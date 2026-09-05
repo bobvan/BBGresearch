@@ -19,10 +19,26 @@ focus on **precise time and frequency**, when GNSS is degraded or denied.
 - **What matters.** Achievable accuracy, coverage and propagation, traceability to UTC,
   resistance to jamming and spoofing, receiver complexity, and cost — versus the alternatives.
 
+## The research record
+
+Results are logged as they are produced, rather than only when a topic is finished — the
+work moves between topics and returns to them, so each result is dated and stands alone.
+
+- **[`docs/measurements/`](docs/measurements/)** — what was measured, under what conditions,
+  and what came out. Including the results that were later **retracted**, which are kept
+  deliberately: a record showing only the findings that survived would overstate how much
+  confidence the survivors deserve.
+- **[`docs/design/`](docs/design/)** — decisions and the reasoning behind them.
+- **[`docs/reference/`](docs/reference/)** — durable how-to and specification material.
+- **[`hw/`](hw/)** — hardware design files.
+
+[`docs/README.md`](docs/README.md) states the conventions.
+
 ## Status
 
-Early-stage research. This repository collects the analysis, comparisons, and annotated
-references as they develop.
+Early-stage research. Measurement work so far covers digital television pilots, FM, AM,
+low-frequency time signals and eLoran, using software-defined radios against a
+GPS-disciplined reference.
 
 ## License
 

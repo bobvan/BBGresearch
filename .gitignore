@@ -8,3 +8,14 @@
 
 # Scratch outputs
 /scratch/
+
+# KiCad build outputs and caches — regenerate from the schematic/board
+*.rpt
+*.net
+*-backups/
+fp-info-cache
+*.kicad_prl
+
+# Generated interchange exports (IPC-2581/ODB++/netlists) — regenerate with kicad-cli.
+# These embed absolute source paths, so they must never be committed.
+/hw/interchange/

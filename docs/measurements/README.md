@@ -1,0 +1,79 @@
+# Measurement record
+
+Every result this project has produced, with its status. Entries marked **retracted** are
+kept deliberately: a record showing only the findings that survived would overstate how
+much confidence the survivors deserve.
+
+Instruments referred to below: a **USRP X310** with WBX-120 receivers, GPSDO-locked; an
+**RTL-SDR** (Blog V1, later V3); an **SDRplay RSPduo**; and public **KiwiSDR** receivers
+for observations outside the local metro. Unless stated otherwise, measurements are from a
+single site in the Chicago metropolitan area.
+
+## Signal surveys
+
+| Date | Result | Status |
+|---|---|---|
+| 2026-08-29 | **FM band survey.** Strongest local carrier 32.7 dB SNR; relative levels verified linear across 24 dB of gain, so cross-channel comparison is sound. | measured |
+| 2026-08-29 | **FM residual carrier is unusable for phase.** The 19 kHz stereo pilot gives 0.1°/s; two stations 800 kHz apart drift independently by 3.5 ppm. | measured |
+| 2026-08-30 | **FM carrier phase is not recoverable at all.** A station's own frequency wanders 127–367 Hz RMS at sub-Hz rates. This is fundamental to the transmitter; an external rubidium reference cannot fix it. | measured |
+| 2026-08-30 | **Six FM transmitters, no two sharing a reference.** 7 ppm spread across the band — 25 ms per hour. | measured |
+| 2026-08-31 | **ATSC 8VSB pilot survey.** ~20 pilots located against a GPS reference. The pilot sits **309,440.559 Hz** above the lower band edge. | measured |
+| 2026-08-31 | **VHF band, complete.** RF 7/9/10 are genuine low-power stations. **RF 12 carries no 8VSB pilot** — it is the ATSC 3.0 lighthouse, which is exactly why it is the interesting channel. | measured |
+| 2026-09-01 | **Transmitter drift bounded.** Over 2 h every clean ATSC channel stayed within 0.87 ppb (best 0.13 ppb); drift −0.41 to +0.16 ppb/hr. | measured |
+| 2026-09-02 | **Overnight band survey.** 23 ATSC pilots giving TDEV 0.275 ns at 1 s — **33× better than FM**. 15 cellular cells; weather-radio modulation index confirmed. | measured |
+| 2026-09-03 | **Wider window, first true transmitter-to-transmitter differential.** An 8 MHz window gives TDEV 299 ps at 1 s, 44× better than FM. | measured |
+
+## Stability and holdover
+
+| Date | Result | Status |
+|---|---|---|
+| 2026-08-31 | **Two co-located VHF channels do not share a clock.** 35 ps TDEV at 0.1 s on the better one — but the *differential* is worse than either channel alone, which is only possible if the two transmitters are independent. | measured |
+| 2026-09-01 | **One UHF channel is the standout.** ADEV 5.97e−12 at 10 s, alone rather than differentially. | measured |
+| 2026-09-01 | **6-hour holdover run.** Free-running, OCXO-class: ADEV 9.3e−12 at 30 s. Sub-nanosecond holdover requires re-observation about every **130 s**. | measured |
+| 2026-09-02 | **The 108 ns wander over 6 h is the transmitter, not multipath.** But beyond τ ≈ 100 s the common-mode reference dominates the measurement, so the transmitter's own TDEV(100 s) is ≈ 0.37 ns. | derived |
+| 2026-09-02 | **Meteorological correlation is real but small.** Phase tracks temperature (r = 0.47), yet the troposphere explains only ~0.6 ns of the 108 ns. Instrument temperature must be logged or the two cannot be separated. | measured |
+
+## Geometry
+
+| Date | Result | Status |
+|---|---|---|
+| 2026-09-01 | **Co-sited full-power transmitters give singular geometry.** All the horizontal dilution of precision comes from scattered low-power stations (HDOP 0.70 with all sites included). **The weak signals carry the positioning value.** | derived |
+| 2026-09-03 | **Weather-radio transmitters give better geometry than TV.** Four of them yield HDOP 1.07. | derived |
+
+## Low frequency and AM
+
+| Date | Result | Status |
+|---|---|---|
+| 2026-09-03 | **AM carriers are numerous but phase-noisy.** 21 carriers found; 18 m of phase scatter — the gap to the VHF rung is not closed by AM alone. | measured |
+| 2026-09-03 | **AM skywave is diurnal, as expected.** 0.59 m of phase scatter in daylight, 3.02 m after sunset. The ladder closes **by day**, which is sufficient because AM is only needed for a cold start. | measured |
+| 2026-09-04 | **eLoran is receivable in Europe.** GRI 6731 from Anthorn measured at 41 dB in London on a public receiver; DCF77 at 58 dB near Frankfurt; MSF at 41 dB near London. | measured |
+| 2026-09-05 | **AM works by direct sampling on an RTL-SDR V3.** Six genuine carriers, strongest at 31.3 dB — on a VHF dipole, i.e. an antenna roughly λ/400 at the frequency of interest. A floor, not a ceiling. | measured |
+
+## Instrumentation
+
+| Date | Result | Status |
+|---|---|---|
+| 2026-08-29 | **Antenna gain does not buy phase resolution.** A folded-T beat a whip by ~47 dB of signal, and phase resolution did not improve — the floor is propagation and transmitter, not receiver sensitivity. | measured |
+| 2026-08-30 | **A pulse-per-second edge is detectable in an RTL-SDR stream.** 60 of 60 pulses, 581 ns RMS, with the dongle's clock error recovered as a by-product. | measured |
+| 2026-09-02 | **Receiver timestamp bias is measurable and rate-dependent.** +1767.2 ns at 12.5 MS/s, ±1.3 ns, shown to be digital-downconverter group delay rather than a fixed offset. | measured |
+| 2026-09-05 | **RTL-SDR V3 clock error is +1.2 ppm**, consistent to 0.375 ppm across four channels spanning 186–542 MHz — matching its 1 ppm TCXO specification. | measured |
+
+## Retracted and corrected
+
+Each of these looked like a result and was not. They are listed because the failure modes
+recur.
+
+| Date | Claim | What actually happened |
+|---|---|---|
+| 2026-09-01 | A 4 ps differential between two adjacent UHF channels | **Did not reproduce** — 116 ps on repeat, limited by the weaker channel's SNR. The original was a favourable-noise artifact. |
+| 2026-09-01 | A 2441.9 Hz line in a pager band | **Search artifact.** Retracted. |
+| 2026-09-01 | One UHF channel "looks disciplined" | **Free-running.** A steady offset plus an ADEV minimum at 30 s is the signature of a good free-running oscillator, not of discipline. |
+| 2026-09-03 | An eLoran GRI at ~23.4 Hz | **The receiver's own audio frame rate** (12000/512 = 23.4375 Hz). |
+| 2026-09-03 | A 50 dB AM carrier at 1100 kHz | **The DC spike** — the receiver had been tuned to a valid channel on the raster. |
+| 2026-09-05 | An AM carrier at 36.95 dB | **The same DC-spike error, repeated.** Tuning 5.5 kHz off the raster gave its true 11.3 dB. |
+| 2026-09-05 | FM SNRs measured at maximum gain | **51.8% ADC clipping.** Valid only at 8.7 dB of gain on this antenna — 41 dB below the previous operating point. |
+
+Two patterns are worth naming. **Tuning a receiver to exactly the frequency of interest
+puts the DC offset on top of the signal**, and it has produced a false carrier twice.
+**A result that does not reproduce was never a result** — the 4 ps figure survived in notes
+for days before a repeat run contradicted it.
