@@ -1,0 +1,4 @@
+(sym_lib_table
+  (version 7)
+  (lib (name "injector")(type "KiCad")(uri "${KIPRJMOD}/injector.kicad_sym")(options "")(descr "BBG injector local symbols"))
+)

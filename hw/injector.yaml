@@ -1,0 +1,246 @@
+# BBG PPS + comb injector - proof of concept, hand-wired
+# EDIT VALUES HERE after experiment; Claude reads this file back.
+# Values marked TBD are to be determined on the bench.
+
+meta:
+  name: bbg-injector-poc
+  revision: 0.4
+  date: 2026-09-01
+  purpose: >
+    Generate a 1 PPS epoch marker and a 100 kHz comb from one oscillator,
+    phase-rigid by construction, for injection into an SDR antenna port.
+  units: R=ohms, C=farads unless noted
+  rev_history:
+    0.1: "first cut - attenuation external"
+    0.2: >
+      Attenuation moved INSIDE the shield. In 0.1 the box shielded the
+      generator and then ran a full-amplitude CMOS output straight out of
+      it, so the signal path bypassed the shield. See isolation_budget.
+    0.4: >
+      Raspberry Pi HAT form factor (65 x 56, R3, 2.75 mm M2.5 NPTH holes at the
+      four corners - spec says do NOT connect them to GND). Clock standardised
+      on 20 MHz: /2 = 10 MHz for external distribution, /200 = 100 kHz comb,
+      5 MHz instruction rate = 200 ns phase steps. Two RF lines, one per
+      RTL-SDR, SMAs 28 mm apart (y=14 / y=42) sharing ONE comb+PPS source so
+      the injector delay cancels in an A-vs-B differential. Anchor provisions
+      added DNP (ext clock front end, ext PPS, SYNC/ARM pads, PPS OUT buffer).
+      KiCad board: hw/injector/injector.kicad_pcb.
+    0.3: >
+      Single 4-layer PCB replaces the hand-wired 2-compartment box. Two
+      PE4312 DSAs replace the fixed pads. Rail drops to 3.0 V. Isolation
+      budget CORRECTED - the 110 dB figure in 0.2 compared total broadband
+      power against a per-line target, which are not the same quantity.
+      KiCad project: hw/injector/ (schematic ERC-clean, footprints pending).
+
+# ---------------------------------------------------------------------------
+# THE GOVERNING CONSTRAINT
+# ---------------------------------------------------------------------------
+isolation_budget:
+  # CORRECTED in 0.3. The 0.2 figure of 110 dB compared TOTAL BROADBAND power
+  # (+10 dBm) against a PER-LINE target (-100 dBm). Wrong comparison. Evaluated
+  # per frequency, against the comb line that actually exists there:
+  required_isolation_at_100MHz_dB: 76    # line is -52 dBm there
+  required_isolation_at_200MHz_dB: 70    # line is -58 dBm
+  required_isolation_at_500MHz_dB: 46    # line is -86 dBm
+  rule: >
+    Comfortable for a shield can over the digital section plus a solid ground
+    plane and a via fence. No single barrier needs 110 dB.
+  consequence: >
+    No fixed pad is needed on either leg. At UHF the raw line is already near
+    the wanted level; required attenuation swings ~30 dB from FM to UHF, which
+    is what the DSAs are for. Optional pi-pad footprints remain, fitted with
+    0R links, in case measurement surprises us.
+
+# ---------------------------------------------------------------------------
+pcb:
+  layers: 4
+  stackup_note: >
+    JLCPCB standard 1.6 mm 4-layer is ASYMMETRIC (approx 0.2 / 1.065 / 0.2 mm),
+    so an L3 trace is 0.2 mm from L4 but 1.065 mm from L2 - offset stripline
+    dominated by the near plane, not balanced stripline. Confirm against their
+    current published stackup before computing trace width (~0.3 mm for 50 ohm).
+  L1: "components, digital, high-level comb - under the shield can"
+  L2: "solid ground - the barrier. NO splits under the RF path."
+  L3: "antenna stripline (protected path) + power islands"
+  L4: "solid ground"
+  via_fence_mm: 3.0        # harmonics die ~1 GHz; lambda/20 in FR4 there is ~7 mm
+  can: "two-piece - soldered frame + removable lid, so rework is possible"
+  wall_crossing: >
+    PCB equivalent of a feedthrough cap: series bead or resistor plus shunt 1 nF
+    AT the can wall, cap ground via in the ring itself. One per crossing line.
+  delay_stability: >
+    ~350 ps for 50 mm of stripline; delay tempco ~half the Dk tempco, about
+    0.035 ps/degC, so ~1 ps over a 30 degC swing. Below the 4 ps floor - the
+    board is not the limit, the connectors/cable/SDR are.
+  tap_package: >
+    Use 0402 for the tap resistors. An 0402's ~0.05 pF parallels 1 kohm down to
+    ~865 ohm at 500 MHz, so coupling rises ~1.3 dB VHF->UHF. A 1206 is worse and
+    adds phase. The 0.2 dB insertion figure holds; "flat with frequency" was
+    true of the resistance, not the package.
+
+hat:
+  board_mm: [65, 56]
+  corner_radius_mm: 3
+  mounting_holes: [[3.5,3.5],[61.5,3.5],[3.5,52.5],[61.5,52.5]]
+  hole_drill_mm: 2.75            # M2.5; NON-PLATED, and per spec NOT tied to GND
+  gpio_connector_centre: [32.5, 52.5]
+  pin1_orientation: UNVERIFIED   # <-- eyeball against a real Pi before fab
+  rf_lines:
+    line_A_y_mm: 42
+    line_B_y_mm: 14
+    separation_mm: 28            # = RTL-SDR body width; 14 is the minimum
+    note: >
+      Straight, parallel, identical. Only the ANT->tap segment is uncalibrated
+      by the comb, and equal bx on two identical lines matches it by
+      construction. Everything downstream of the DSA output IS calibrated.
+  id_eeprom: "24LC32A @0x50 on hdr pins 27/28 with 3k9 pull-ups to Pi 3V3"
+
+clock:
+  # 16 MHz chosen so the PIC's f/4 instruction rate divides EXACTLY:
+  # 20 MHz standardises contributor AND anchor nodes on one rate:
+  #   20 MHz / 2   = 10 MHz exactly, for external distribution
+  #   20 MHz / 200 = 100 kHz comb, exactly, from hardware PWM at Fosc
+  #   20 MHz / 4   = 5 MHz instruction rate -> 200 ns phase-step granularity
+  # NOTE: the earlier claim that 10 MHz "cannot make 100 kHz" was wrong - it
+  # gives exactly 25 instructions per period. What 10 MHz cannot do is a 50%
+  # duty (12.5 per half), and we want a NARROW pulse anyway.
+  # PWM phase CANNOT be reset from an external pin: PWMxOFS/PWMxLDS select only
+  # OF1/OF2/OF3 and LD1/LD2/LD3 - all internal. SYNC and ARM must be CPU
+  # instructions, as picDIV does them. Hardware PWM buys duty resolution, not
+  # phase resolution.
+  comb_pulse_width: "1-2 PWM counts (50-100 ns). Sinc nulls sit at multiples of
+    1/t_w, so narrow = widely spaced nulls (20 MHz at 50 ns vs 5 MHz if
+    bit-banged). Make t_w a runtime parameter so a null can be moved off a band
+    of interest - we measure comb PHASE, not amplitude, so a null only matters
+    if it drops a line below the noise."
+  tcxo_hz: 20000000
+  tcxo_type: "3.3V CMOS half-size DIP oscillator"
+  tcxo_stability_ppm: 1.0
+
+# ---------------------------------------------------------------------------
+# COMB SPECTRUM - the envelope is steeply tilted, so the right pad is
+# band-dependent. Calculated from a 50% square, 0.825 V peak into 50 ohm.
+# ---------------------------------------------------------------------------
+comb_envelope_calculated:
+  # line level BEFORE any attenuation; 74AC04 tr ~1.5-2 ns puts the
+  # second breakpoint near 160-210 MHz, beyond which rolloff steepens.
+  at_100_MHz_dBm: -52
+  at_200_MHz_dBm: -58
+  at_500_MHz_dBm: -86      # includes ~20 dB of rise-time rolloff
+  measured_100_MHz_dBm: TBD
+  measured_200_MHz_dBm: TBD
+  measured_500_MHz_dBm: TBD
+  note: >
+    A 50% duty square gives ODD harmonics only - effective spacing 200 kHz,
+    not 100 kHz. Asymmetric duty fills in the even lines at the cost of
+    amplitude. Decide after measuring; the PIC firmware makes duty a
+    one-line change.
+  if_UHF_lines_too_weak: >
+    Substitute 74AUC04 (tr ~0.5 ns) for 74AC04. That moves the rise-time
+    breakpoint from ~180 MHz to ~600 MHz and buys roughly 20 dB at 500 MHz.
+    Same pinout, 1.8-2.5 V part - check rail compatibility before swapping.
+
+outputs:
+  comb:
+    frequency_hz: 100000
+    duty: 0.5
+    series_R: 39            # with 74AC04 Zout ~11 ohm -> ~50 ohm source
+    internal_pad_dB: 40     # 2 x 20 dB pi-pad, second one link-bypassable
+    internal_pad_selected_dB: TBD
+    external_trim_dB: TBD   # fine trim only, from the SMA attenuator kit
+    notes: "keep BELOW the noise floor; recovered by integration (VLBI practice)"
+  pps:
+    frequency_hz: 1
+    pulse_width_us: 100
+    series_R: 39
+    internal_pad_dB: 20     # 1 x 20 dB pi-pad
+    external_trim_dB: 10    # 30 dB total was good on RTL-SDR; 60 was undetectable
+    notes: >
+      Only the EDGES carry RF energy - a 100 us pulse has nothing at 500 MHz
+      on its own. Detection is of two impulses 100 us apart, so edge speed
+      matters and pulse width does not.
+
+pi_pad_20dB:
+  # 50 ohm, E24 values
+  R_shunt: 62             # exact 61.1
+  R_series: 240           # exact 247.5
+  achieved_dB: TBD        # measure; expect < 20 if strays bridge it
+
+tap:
+  # Injection into the antenna line. One resistor beats a combiner:
+  #   coupling      = -26.6 dB
+  #   insertion loss = -0.21 dB   (a resistive combiner would cost 6 dB)
+  #   flat with frequency, unlike a capacitive tap or quarter-wave coupler
+  R_series: 1000
+  measured_coupling_dB: TBD
+  measured_insertion_loss_dB: TBD
+
+power:
+  input_V: 5.0
+  rail_V: 3.3
+  ldo: "MCP1700-3302E/TO"
+  feedthrough_caps: 2      # +5V and COMB_EN, so RF cannot escape along DC leads
+
+bom:
+  - {ref: U1, part: "MCP1700-3302E/TO", pkg: TO-92,  desc: "3.3 V LDO"}
+  - {ref: U2, part: "TCXO 16.000 MHz", pkg: "DIP-8 half-can", desc: "3.3 V CMOS, 1 ppm"}
+  - {ref: U3, part: "PIC12F1572-I/P",  pkg: DIP-8,  desc: "isochronous divider"}
+  - {ref: U4, part: "74AC04N",         pkg: DIP-14, desc: "buffer / edge sharpener"}
+  - {ref: R1, value: 39,    desc: "PPS series match (compartment A)"}
+  - {ref: R2, value: 39,    desc: "COMB series match (compartment A)"}
+  - {ref: R3, value: 10000, desc: "COMB_EN pull-down"}
+  - {ref: R4, value: 62,    desc: "PPS pad shunt, A side"}
+  - {ref: R5, value: 240,   desc: "PPS pad series, THROUGH THE WALL"}
+  - {ref: R6, value: 62,    desc: "PPS pad shunt, B side"}
+  - {ref: R7, value: 62,    desc: "COMB pad 1 shunt, A side"}
+  - {ref: R8, value: 240,   desc: "COMB pad 1 series, THROUGH THE WALL"}
+  - {ref: R9, value: 62,    desc: "COMB pad 1 shunt, B side"}
+  - {ref: R10, value: 62,   desc: "COMB pad 2 shunt (bypassable via JP1)"}
+  - {ref: R11, value: 240,  desc: "COMB pad 2 series"}
+  - {ref: R12, value: 62,   desc: "COMB pad 2 shunt"}
+  - {ref: C1, value: 10e-6, desc: "LDO input bulk"}
+  - {ref: C2, value: 1e-6,  desc: "LDO output"}
+  - {ref: C3, value: 100e-9, desc: "TCXO decoupling"}
+  - {ref: C4, value: 100e-9, desc: "PIC decoupling"}
+  - {ref: C5, value: 100e-9, desc: "74AC04 decoupling"}
+  - {ref: J1, part: "SMA jack", desc: "PPS out (compartment B)"}
+  - {ref: J2, part: "SMA jack", desc: "COMB out (compartment B)"}
+  - {ref: JP1, part: "wire link", desc: "bypass COMB pad 2 for UHF work"}
+  - {ref: FT1, part: "feedthrough cap 1000 pF", desc: "+5 V entry, wall of A"}
+  - {ref: FT2, part: "feedthrough cap 1000 pF", desc: "COMB_EN entry, wall of A"}
+
+acceptance_tests:
+  leakage:
+    # COMB_EN exists FOR this test - it gives an in-situ A/B with nothing
+    # moved, so nothing about the geometry changes between the two spectra.
+    method: >
+      Three states, same antenna, same gain, same integration:
+        1. cable connected, COMB_EN high   -> wanted level
+        2. cable connected, COMB_EN low    -> residual with the box powered
+        3. cable REMOVED and box output terminated in 50 ohm, COMB_EN high
+           -> pure radiated path
+      State 3 minus state 1 is the number that matters.
+    pass: "state 3 at least 20 dB below state 1"
+    result_state1_dBm: TBD
+    result_state2_dBm: TBD
+    result_state3_dBm: TBD
+    margin_dB: TBD
+    notes: >
+      CRITICAL. The lab Rb already radiates a comb into every antenna here, and
+      27 of 230 lines in the 150-600 MHz sweep were our own reference - the
+      strongest single line in that whole sweep, 72.9 dB, was our own 600 MHz
+      harmonic. A comb arriving by BOTH cable and radiation has two delays and
+      corrupts exactly the phase it was built to calibrate.
+    if_it_fails: >
+      Add a third compartment and split the comb pad across two walls before
+      reaching for better gaskets. Compartment count buys more than seam
+      quality at these isolation numbers.
+  comb_flatness:
+    method: "sweep the SDR across 100-600 MHz, record each comb line's amplitude"
+    result: TBD
+  tap_coupling:
+    method: "compare a known source through the tap vs direct"
+    result: TBD
+  pad_achieved:
+    method: "measure each pi-pad standalone before installing"
+    result: TBD
