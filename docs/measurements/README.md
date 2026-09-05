@@ -57,6 +57,7 @@ single site in the Chicago metropolitan area.
 | 2026-08-30 | **A pulse-per-second edge is detectable in an RTL-SDR stream.** 60 of 60 pulses, 581 ns RMS, with the dongle's clock error recovered as a by-product. | measured |
 | 2026-09-02 | **Receiver timestamp bias is measurable and rate-dependent.** +1767.2 ns at 12.5 MS/s, ±1.3 ns, shown to be digital-downconverter group delay rather than a fixed offset. | measured |
 | 2026-09-05 | **RTL-SDR V3 clock error is +1.2 ppm**, consistent to 0.375 ppm across four channels spanning 186–542 MHz — matching its 1 ppm TCXO specification. | measured |
+| 2026-09-05 | **Two receiver generations compared on the same antenna** ([full record](2026-09-05-v1-v3-ab.md)). Equivalent on AM to within ±1.6 dB; clock error −3.04 vs +1.20 ppm; identical overload behaviour. | measured |
 
 ## Retracted and corrected
 
@@ -72,8 +73,15 @@ recur.
 | 2026-09-03 | A 50 dB AM carrier at 1100 kHz | **The DC spike** — the receiver had been tuned to a valid channel on the raster. |
 | 2026-09-05 | An AM carrier at 36.95 dB | **The same DC-spike error, repeated.** Tuning 5.5 kHz off the raster gave its true 11.3 dB. |
 | 2026-09-05 | FM SNRs measured at maximum gain | **51.8% ADC clipping.** Valid only at 8.7 dB of gain on this antenna — 41 dB below the previous operating point. |
+| 2026-09-05 | Direct sampling is a newer-generation capability | **Wrong — assumed, never tested.** The older receiver direct-samples just as well, finding the same carriers at the same levels. |
+| 2026-09-05 | One receiver 5.5 dB more sensitive than the other at 90.9 MHz | **Within the scatter.** 24 repeats on one receiver span 10.6 dB, because integrated FM channel power follows the programme material. Use the 19 kHz pilot instead. |
 
-Two patterns are worth naming. **Tuning a receiver to exactly the frequency of interest
+One more pattern, and it is the most expensive: **an assumption carried in from a
+datasheet is not a measurement.** The claim that direct sampling required the newer
+receiver went unchallenged into a script comment and into written analysis before anyone
+tried it on the older one.
+
+Two further patterns are worth naming. **Tuning a receiver to exactly the frequency of interest
 puts the DC offset on top of the signal**, and it has produced a false carrier twice.
 **A result that does not reproduce was never a result** — the 4 ps figure survived in notes
 for days before a repeat run contradicted it.
