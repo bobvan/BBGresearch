@@ -60,6 +60,13 @@ single site in the Chicago metropolitan area.
 | 2026-09-05 | **RTL-SDR V3 clock error is +1.2 ppm**, consistent to 0.375 ppm across four channels spanning 186–542 MHz — matching its 1 ppm TCXO specification. | measured |
 | 2026-09-05 | **Two receiver generations compared on the same antenna** ([full record](2026-09-05-v1-v3-ab.md)). Equivalent on AM to within ±1.6 dB; clock error −3.04 vs +1.20 ppm; identical overload behaviour. | measured |
 
+## Instrumentation and environment
+
+| Date | Result | Status |
+|---|---|---|
+| 2026-09-06 | **PoE splitter RFI comparison** ([full record](2026-09-06-poe-splitter-rfi.md)). Three splitters; unloaded they are indistinguishable, and the whole difference is load-current coupling (load penalty roughly 1 : 6 : 12). One carries a 186.59 kHz converter whose 3rd, 4th, 5th and 7th harmonics land inside the AM band. | measured |
+| 2026-09-06 | **Floor comparisons reproduce to 0.00–0.10 dB; discrete lines do not.** One line moved 14.5 dB between two identical runs, so single-line changes below ~15 dB carry no information. | measured |
+
 ## Retracted and corrected
 
 Each of these looked like a result and was not. They are listed because the failure modes
@@ -76,6 +83,7 @@ recur.
 | 2026-09-05 | FM SNRs measured at maximum gain | **51.8% ADC clipping.** Valid only at 8.7 dB of gain on this antenna — 41 dB below the previous operating point. |
 | 2026-09-05 | Direct sampling is a newer-generation capability | **Wrong — assumed, never tested.** The older receiver direct-samples just as well, finding the same carriers at the same levels. |
 | 2026-09-05 | The AM differential run is SNR-limited; fix the antenna | **Estimator bug, not noise.** A phase-slope fit after block-mean decimation tracked AM modulation sidebands. Fixing it improved precision 2000–35000×. The −0.989 correlation with SNR was real but not the cause. |
+| 2026-09-06 | A line at 1735 kHz is a load-bank emission | **Not attributable.** It moved 14.5 dB between two identical baseline runs with nothing changed. Caught by a repeat control that was run specifically to test this. |
 | 2026-09-05 | One receiver 5.5 dB more sensitive than the other at 90.9 MHz | **Within the scatter.** 24 repeats on one receiver span 10.6 dB, because integrated FM channel power follows the programme material. Use the 19 kHz pilot instead. |
 
 One more pattern, and it is the most expensive: **an assumption carried in from a
