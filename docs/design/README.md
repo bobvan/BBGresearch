@@ -41,3 +41,22 @@ budget of a rung whose purpose is a ~100 ns bootstrap. See
 **Weak signals carry the positioning value.** Co-sited high-power transmitters give
 singular geometry no matter how strong they are; the dilution of precision comes entirely
 from scattered low-power sites.
+
+## Instrumentation built into the hardware
+
+**Two clocks can measure each other.** The network controller's second timestamp channel is
+brought out to a coaxial connector alongside a buffered copy of the node's own
+pulse-per-second output, so a pair of clocks can cross-connect and timestamp each other.
+That yields the pair's relative time directly, independent of any broadcast path — the
+measurement calibration and performance testing actually need, and the input to any
+three-cornered-hat analysis.
+
+Two consequences follow. The pulse output now has three destinations, so it needs a fanout
+buffer rather than a single driver. And the incoming connector is the **only externally
+exposed input on the board**, arriving from another chassis over a cable, so it needs
+clamping and protection that none of the internal signals require.
+
+**Power monitoring is a control input, not telemetry.** With under a watt of headroom
+against the power budget, the useful behaviour is shedding load *before* the supply trips —
+stop charging, then drop to one receiver — which needs a current monitor with an alert
+output rather than a periodic reading.
