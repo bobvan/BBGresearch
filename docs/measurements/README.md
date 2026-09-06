@@ -47,6 +47,7 @@ single site in the Chicago metropolitan area.
 | 2026-09-03 | **AM carriers are numerous but phase-noisy.** 21 carriers found; 18 m of phase scatter — the gap to the VHF rung is not closed by AM alone. | measured |
 | 2026-09-03 | **AM skywave is diurnal, as expected.** 0.59 m of phase scatter in daylight, 3.02 m after sunset. The ladder closes **by day**, which is sufficient because AM is only needed for a cold start. | measured |
 | 2026-09-04 | **eLoran is receivable in Europe.** GRI 6731 from Anthorn measured at 41 dB in London on a public receiver; DCF77 at 58 dB near Frankfurt; MSF at 41 dB near London. | measured |
+| 2026-09-05 | **No two AM transmitters share a reference** ([full record](2026-09-05-am-transmitter-differential.md)). Pairwise ADEV 3.2e−9 to 2.0e−8, spread only 6.1×. Gives a **~66 s correction-latency budget**, an order of magnitude more than FM's 3.2 s. | measured |
 | 2026-09-05 | **AM works by direct sampling on an RTL-SDR V3.** Six genuine carriers, strongest at 31.3 dB — on a VHF dipole, i.e. an antenna roughly λ/400 at the frequency of interest. A floor, not a ceiling. | measured |
 
 ## Instrumentation
@@ -74,6 +75,7 @@ recur.
 | 2026-09-05 | An AM carrier at 36.95 dB | **The same DC-spike error, repeated.** Tuning 5.5 kHz off the raster gave its true 11.3 dB. |
 | 2026-09-05 | FM SNRs measured at maximum gain | **51.8% ADC clipping.** Valid only at 8.7 dB of gain on this antenna — 41 dB below the previous operating point. |
 | 2026-09-05 | Direct sampling is a newer-generation capability | **Wrong — assumed, never tested.** The older receiver direct-samples just as well, finding the same carriers at the same levels. |
+| 2026-09-05 | The AM differential run is SNR-limited; fix the antenna | **Estimator bug, not noise.** A phase-slope fit after block-mean decimation tracked AM modulation sidebands. Fixing it improved precision 2000–35000×. The −0.989 correlation with SNR was real but not the cause. |
 | 2026-09-05 | One receiver 5.5 dB more sensitive than the other at 90.9 MHz | **Within the scatter.** 24 repeats on one receiver span 10.6 dB, because integrated FM channel power follows the programme material. Use the 19 kHz pilot instead. |
 
 One more pattern, and it is the most expensive: **an assumption carried in from a
