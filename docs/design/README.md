@@ -60,3 +60,22 @@ clamping and protection that none of the internal signals require.
 against the power budget, the useful behaviour is shedding load *before* the supply trips —
 stop charging, then drop to one receiver — which needs a current monitor with an alert
 output rather than a periodic reading.
+
+## Powering a single-board computer through its expansion header
+
+Feeding 5.0 V exactly is not enough. Measured on a machine already powered this way: the
+input rail sits at **4.786 V**, 214 mV below nominal, and the processor reports
+**under-voltage and throttling simultaneously**, with over 1300 such events across five
+weeks of uptime and still cycling.
+
+The manufacturer's own supply outputs **5.1 V**, deliberately, to leave headroom for drop
+through connectors and traces. So a board that powers the computer through its header should
+regulate to about **5.15 V** — comfortably inside the 5 V +5% ceiling, with margin the
+nominal value does not give — and should use every available supply and ground pin, since
+the header typically provides only two contacts for the positive rail.
+
+**Reverse polarity on a DC input barrel or terminal is worth a transistor, not a diode.** A
+series silicon diode wastes 700 mV and over a watt at 1.5 A; a high-side P-channel MOSFET
+with its gate pulled to the ground rail conducts at a few tens of millivolts and blocks
+completely when the supply is reversed, because both the channel and the body diode are then
+reverse-biased.
