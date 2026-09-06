@@ -1027,7 +1027,7 @@
       )
     )
   )
-  (symbol "Conn_01x02_VLF"
+  (symbol "Conn_01x02_LF"
     (pin_numbers (hide no))
     (pin_names (offset 0.508))
     (exclude_from_sim no) (in_bom yes) (on_board yes)
@@ -1035,11 +1035,11 @@
     (property "Value" "LOOPSTICK" (at 0 -6.35 0) (effects (font (size 1.27 1.27))))
     (property "Footprint" "bbg:PinHeader_1x02_P2.54mm_Vertical" (at 0 0 0) (effects (font (size 1.27 1.27)) (hide yes)))
     (property "Datasheet" "" (at 0 0 0) (effects (font (size 1.27 1.27)) (hide yes)))
-    (symbol "Conn_01x02_VLF_0_1"
+    (symbol "Conn_01x02_LF_0_1"
       (rectangle (start -2.54 3.81) (end 2.54 -3.81)
         (stroke (width 0.254) (type default)) (fill (type background)))
     )
-    (symbol "Conn_01x02_VLF_1_1"
+    (symbol "Conn_01x02_LF_1_1"
       (pin passive line (at -7.62 1.27 0) (length 2.54)
         (name "LOOP+" (effects (font (size 1.27 1.27))))
         (number "1" (effects (font (size 1.27 1.27))))

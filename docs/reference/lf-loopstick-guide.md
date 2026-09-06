@@ -1,4 +1,10 @@
-# VLF loopstick shopping guide
+# LF loopstick shopping guide
+
+> **Band naming.** This work sits in **LF (30–300 kHz)** — WWVB and MSF at 60 kHz, DCF77 at
+> 77.5, eLoran at 100. It is *not* VLF (3–30 kHz), and the AM broadcast band (530–1700 kHz)
+> is **MF (300 kHz–3 MHz)**. Earlier drafts of this project said "VLF" loosely; the bands
+> above are the correct names.
+
 
 Buying or winding a ferrite rod antenna for **60–100 kHz** — WWVB, MSF, DCF77 and eLoran —
 for an **untuned, transimpedance** front end.
@@ -113,7 +119,7 @@ operate at.
 
 ## Buy three rods, not two
 
-Two matched VLF rods mounted orthogonally let the receive null be steered in software as
+Two matched LF rods mounted orthogonally let the receive null be steered in software as
 `A·cos θ + B·sin θ`, so local switching noise can be nulled without physically rotating
 anything.
 
@@ -125,7 +131,7 @@ it. It has to be separate for three reasons:
 2. **Coupling.** Windings on a shared rod are transformer-coupled, so a calibration comb on
    one chain injects straight into the other — bad when both are doing precision timing.
 3. **It would break the nulling.** An AM winding sharing a rod inherits whatever
-   orientation the VLF null demands, losing independent control of the AM pattern in the
+   orientation the LF null demands, losing independent control of the AM pattern in the
    band whose whole job is surviving a noisy environment.
 
 Do not be tempted by a two-winding AM rod as a two-band solution. That second small winding

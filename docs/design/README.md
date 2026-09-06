@@ -36,7 +36,7 @@ conflating the two produced a design error early on.
 2Q/ω₀, so a fractional resonance shift ε produces 2Qε radians of phase. A Q of 200 turns
 ordinary component drift into roughly 106 ns of timing error — which would consume the whole
 budget of a rung whose purpose is a ~100 ns bootstrap. See
-[../reference/vlf-loopstick-guide.md](../reference/vlf-loopstick-guide.md).
+[../reference/lf-loopstick-guide.md](../reference/lf-loopstick-guide.md).
 
 **Weak signals carry the positioning value.** Co-sited high-power transmitters give
 singular geometry no matter how strong they are; the dilution of precision comes entirely

@@ -192,7 +192,7 @@ though nothing happened. The standards-compliant way to fail loudly is to demote
 rather than inheriting a confident wrong answer. A BBG clock that quietly serves bad
 time is precisely the adversary its own threat model warns about.
 
-## VLF receiver notes
+## LF receiver notes
 
 ### WWVB needs its BPSK stripped; MSF and DCF77 do not
 
@@ -216,18 +216,18 @@ noise); or decode the frame and de-rotate coherently (full gain, needs frame loc
 **European clocks need none of this** — MSF and DCF77 can be tracked with a plain
 narrowband carrier loop.
 
-Consequence for the project: **Chicago has the weakest VLF position of the three metros**
+Consequence for the project: **Chicago has the weakest LF position of the three metros**
 (WWVB only, 1300 km, BPSK to strip, no eLoran), yet it is the prototype site. Anything
-proven about the VLF rung here will understate London and Frankfurt.
+proven about the LF rung here will understate London and Frankfurt.
 
-### No VLF comb, and no resonating
+### No LF comb, and no resonating
 
-The comb is **never injected into the VLF path** — it enters the RF lines through the tap
+The comb is **never injected into the LF path** — it enters the RF lines through the tap
 resistors, while the loopstick is a separate antenna on a separate input, and the 100 pF
 high-pass already strips the comb fundamental by 56 dB. Comb lines (50/150/250 kHz) also
 miss every station.
 
-**The VLF chain is synchronous by construction**: the SAR ADC's convert edge comes from
+**The LF chain is synchronous by construction**: the SAR ADC's convert edge comes from
 the node reference, so sample instants are known. No tuner PLL, no USB resampling, nothing
 for a comb to calibrate. What a comb *would* have calibrated is analog group delay — so
 keep Q low. A Q=200 resonant loopstick has **1.06 ms** of group delay and turns a 100 ppm
