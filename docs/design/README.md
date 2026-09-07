@@ -8,6 +8,7 @@ answer to change.
 |---|---|
 | [flight-procedure.md](flight-procedure.md) | Calibrating a clock outdoors and carrying it into a building without sky view |
 | [why-bps-is-television.md](why-bps-is-television.md) | Why a broadcast timing standard landed on television rather than radio — the economics, not the physics |
+| [board-outline-and-enclosure.md](board-outline-and-enclosure.md) | Why one board rather than a stack, and why the enclosure — not the fan — does the cooling |
 
 ## Decisions settled so far
 
@@ -38,6 +39,18 @@ conflating the two produced a design error early on.
 ordinary component drift into roughly 106 ns of timing error — which would consume the whole
 budget of a rung whose purpose is a ~100 ns bootstrap. See
 [../reference/lf-loopstick-guide.md](../reference/lf-loopstick-guide.md).
+
+**The 65 mm expansion-board outline is a clearance rule, not a size limit.** It exists to
+clear the host computer's Ethernet and USB stack; an 18 mm standoff already does. The usable
+outline is the host's own footprint, 85 × 56 mm, which takes a single combined board from
+60% fill to 46% and removes the reason to split it into a stack. See
+[board-outline-and-enclosure.md](board-outline-and-enclosure.md).
+
+**Inside a sealed enclosure, a processor fan removes no heat.** It moves heat off the die
+into the internal air; every watt still leaves through the walls. The enclosure is the
+heatsink and has to be sized as one — which a large plastic box does by brute force, before
+any vent is cut. Mixing the internal air is separately good for the oscillator, because a
+well-stirred box is isothermal and gradients are what an oscillator responds to.
 
 **Weak signals carry the positioning value.** Co-sited high-power transmitters give
 singular geometry no matter how strong they are; the dilution of precision comes entirely
