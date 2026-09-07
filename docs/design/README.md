@@ -7,6 +7,7 @@ answer to change.
 | Document | Covers |
 |---|---|
 | [flight-procedure.md](flight-procedure.md) | Calibrating a clock outdoors and carrying it into a building without sky view |
+| [why-bps-is-television.md](why-bps-is-television.md) | Why a broadcast timing standard landed on television rather than radio — the economics, not the physics |
 
 ## Decisions settled so far
 
