@@ -19,6 +19,7 @@ for an **untuned, transimpedance** front end.
 | Winding | Litz, pie or basket wound in 3–5 sections |
 | Accept if | **Self-resonance ≥ 300 kHz**, measured on arrival |
 | Quantity | Two matched, mounted orthogonally |
+| E-field rejection | Balanced winding into a differential front end, or a **gapped** electrostatic screen |
 
 ## Why self-resonance is the spec, not sensitivity
 
@@ -77,6 +78,94 @@ Self-capacitance is set by how much voltage sits between physically **adjacent**
 Litz wire helps copper loss, and therefore the coil's own noise contribution, but does
 nothing for self-capacitance. Sectioning does.
 
+## Rejecting the E-field, and the differential-pair trick
+
+A ferrite rod is sold as an H-field antenna, and its wanted response is magnetic. But the
+winding also has stray capacitance to everything around it, so it responds to the **electric**
+field as well — the "antenna effect." At LF that matters more than it sounds, because
+**E-field coupling is the dominant path for local man-made noise**: switching supplies, LED
+drivers, powerline networking, and — in an integrated instrument — the noise generated inside
+its own enclosure, a few centimetres away and squarely in the near field where the E-field
+term is large.
+
+The two responses have different symmetry, which is what makes them separable:
+
+| | H-field (wanted) | E-field (antenna effect) |
+|---|---|---|
+| Appears as | **Differential** — an EMF driven around the loop | **Common mode** — the whole winding rising and falling against ground through its strays |
+| Reverses if the winding sense is reversed | Yes | No |
+
+So anything that responds only to the differential component keeps the signal and discards
+the interference. There are two practical ways to build that.
+
+**1. A balanced pair into a differential front end.** Two matched rods on the *same* axis,
+their windings in series with the **junction taken as the reference** and the two outer ends
+going to the two inputs. The magnetic EMFs add across the outer pair; the capacitively
+coupled voltage appears equally on both and is rejected as common mode. The physical
+symmetry is the point — it is what makes the two halves' stray capacitances match, and the
+achieved rejection is limited by that matching, not by the amplifier. Expect **30–40 dB** in
+practice, not the 60–80 dB an op-amp datasheet quotes for CMRR at 100 kHz.
+
+**2. An electrostatic screen.** A conductive sleeve around the winding, grounded at one
+point, shunts the E-field before it reaches the coil. **It must be gapped along its length.**
+An unbroken conductive tube around a ferrite rod is a shorted turn: it will kill the
+inductance and add loss, and it will do so quietly enough that the fault looks like a bad rod.
+
+The two approaches are not exclusive; a screened balanced pair is better than either.
+
+**This has to be reconciled with the transimpedance front end** this guide insists on
+elsewhere, since a transimpedance amplifier is a single-ended virtual ground and "differential
+input" sounds like the opposite. It is not: build it as **two transimpedance amplifiers, one
+per outer end, sharing a reference**, and subtract afterwards. Both winding ends still sit at
+a virtual ground, so the self-resonance stays damped and the response stays flat in loop
+*current* — the whole reason for the topology — while the common-mode capacitive current
+enters both amplifiers equally and cancels in the subtraction. Nothing about the untuned
+argument is given up.
+
+### What the pairing does and does not buy here
+
+A second rod on the same axis, series-aiding, doubles the induced voltage — **+6 dB of
+signal, +3 dB of signal-to-noise** — *but only if the receiver is limited by its own preamp
+noise.* At LF that is usually not the case, and this guide already relies on the opposite: once
+there are enough turns for atmospheric noise to dominate, more capture area buys no
+signal-to-noise at all.
+
+Which regime applies is decided by rod length, and this is worth working through because it
+explains a design seen in the wild:
+
+| | Miniature receiver, 8 × 50 mm rod | This guide's target, 10 × 150 mm rod |
+|---|---|---|
+| Length / diameter | 6.25 | 15 |
+| μ_eff (shape-limited) | **≈ 18** | **≈ 60** |
+| Induced EMF at 100 µV/m, 200 turns | ≈ 38 nV | ≈ 130 nV |
+| Preamp noise, 30 kHz band, 1–2 nV/√Hz | 173–346 nV | 173–346 nV |
+| Limited by | **its own preamp** | atmospheric noise |
+| Gains SNR from a second rod | **Yes, +3 dB** | **No** |
+
+A commercial eLoran receiver built around a 55 mm antenna has capped its own rod length, so
+its μ_eff is shape-limited to roughly 18 no matter how good the ferrite is, and it lands
+below the preamp noise floor even before processing gain. Pairing rods is how it buys back
+the aperture it gave up to the form factor. **That constraint is not shared by an instrument
+with room for a 150–200 mm rod**, where one long rod beats several short ones by about 14 dB
+on μ_eff alone, at a quarter of the amplifier count.
+
+**So copy the balance, not the aperture.** The E-field rejection is worth having in any
+enclosure that contains its own switching supplies. The extra 6 dB is a miniaturisation fix
+for a problem a full-size rod does not have.
+
+### The channel-count cost
+
+Pairing in **hardware** — two rods series-aiding into one differential front end — keeps one
+receiver channel per axis, so a two-axis installation still needs only two channels. That is
+what fits a dual simultaneous-sampling converter.
+
+Pairing in **software** — digitising all four rods separately and combining numerically —
+would extend the existing null-steering scheme from `A·cos θ + B·sin θ` to a four-element
+combination, and would additionally make the *difference* between paired rods available as a
+near-field noise reference. It costs **four channels rather than two**, which is a second
+converter. Worth knowing the option exists; not worth the part unless a measurement shows the
+hardware pair leaves rejection on the table.
+
 ## Acceptance test
 
 Do this on arrival, before designing anything around the part. It is the number the vendor
@@ -121,7 +210,9 @@ operate at.
 
 Two matched LF rods mounted orthogonally let the receive null be steered in software as
 `A·cos θ + B·sin θ`, so local switching noise can be nulled without physically rotating
-anything.
+anything. That nulling works on the *magnetic* response and against a noise source in a
+particular direction; it is not a substitute for the E-field rejection above, which works
+against near-field capacitive coupling from any direction. Both are wanted.
 
 The **third rod is a separate AM antenna**, and a cheap 640 µH AM loopstick is right for
 it. It has to be separate for three reasons:
