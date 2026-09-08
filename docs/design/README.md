@@ -9,6 +9,7 @@ answer to change.
 | [flight-procedure.md](flight-procedure.md) | Calibrating a clock outdoors and carrying it into a building without sky view |
 | [why-bps-is-television.md](why-bps-is-television.md) | Why a broadcast timing standard landed on television rather than radio — the economics, not the physics |
 | [board-outline-and-enclosure.md](board-outline-and-enclosure.md) | Why one board rather than a stack, and why the enclosure — not the fan — does the cooling |
+| [adc-clock-and-comb.md](adc-clock-and-comb.md) | The 500 kHz conversion clock and the ÷20 comb, measured on hardware against GPS |
 
 ## Decisions settled so far
 
@@ -24,6 +25,14 @@ needs 2.3e−10, which an OCXO meets and a TCXO misses by about 100×. So: **ove
 that will be carried, temperature-compensated crystal on one that will not.** This does not
 contradict the 10 ns target above; holdover during a flight and accuracy while locked are
 different requirements.
+
+**The conversion clock and the comb come from the timing hardware, and they track it.**
+Measured: a periodic output drives 500 kHz on a software-defined pin, an edge coincides with
+the pulse-per-second, and both outputs follow frequency steering — commanding +10,000 ppb
+gave +9948 ns/s against GPS. The period must divide one second exactly, which rules out
+450 kHz. Divide by **20**, not 10: a 50 kHz comb puts every line on a broadcast carrier,
+while 25 kHz puts every line mid-channel. See
+[adc-clock-and-comb.md](adc-clock-and-comb.md).
 
 **The comb is local metrology, not a time source.** Its job is to tie a receiver's sample
 stream to the node's timebase. It is free-running by design, and nothing about it needs to
