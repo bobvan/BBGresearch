@@ -22,7 +22,7 @@ single site in the Chicago metropolitan area.
 | 2026-09-01 | **Transmitter drift bounded.** Over 2 h every clean ATSC channel stayed within 0.87 ppb (best 0.13 ppb); drift −0.41 to +0.16 ppb/hr. | measured |
 | 2026-09-02 | **Overnight band survey.** 23 ATSC pilots giving TDEV 0.275 ns at 1 s — **33× better than FM**. 15 cellular cells; weather-radio modulation index confirmed. | measured |
 | 2026-09-03 | **Wider window, first true transmitter-to-transmitter differential.** An 8 MHz window gives TDEV 299 ps at 1 s, 44× better than FM. | measured |
-| 2026-09-08 | **[Hanoi LF/MF survey](2026-09-07-hanoi-lf-mf-survey.md).** No Loran chain detected at 100 kHz in 1505 s, despite a chain station 220 km away — the LF band there is sferic-dominated (kurtosis 684 against 3.0 for Gaussian). MF band populated, strongest group 540–558 kHz at +49 dB. | measured (null) |
+| 2026-09-08 | **[Hanoi LF/MF survey](2026-09-07-hanoi-lf-mf-survey.md).** No Loran chain detected at 100 kHz in 1505 s, night **or** first light, despite a chain station 220 km away — the LF band there is sferic-dominated (kurtosis 686 against 3.0 for Gaussian) and local sunrise does not change it. No positive control was on air during either run. MF band populated, strongest group 540–558 kHz at +49 dB. | measured (null) |
 
 ## Stability and holdover
 

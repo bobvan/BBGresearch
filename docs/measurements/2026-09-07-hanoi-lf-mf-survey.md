@@ -120,6 +120,45 @@ the discriminator: noise peaks are not.
 *Dwell was only 1.6 s per slice, giving ~2 FFT averages, so single-slice levels are noisy;
 the raster test is what makes the list trustworthy, not the per-slice SNR.*
 
+## Daylight repeat — same null, and the sferics do not care about local sunrise
+
+Repeated at **06:10–06:35 Hanoi local**, identical in every other respect: same receiver,
+same 100 kHz, same 1505 s, same analysis.
+
+| GRI | chain | z (night) | z (daylight) |
+|---|---|---|---|
+| 6780 | China South Sea | +1.1 | **−0.7** |
+| 7430 | China North Sea | +0.3 | +2.1 |
+| 9930 | Korea Pohang | +0.3 | +2.1 |
+| 9970 | NW Pacific Japan | +2.0 | +1.1 |
+| 7950 | Russia Chayka E | +0.5 | +1.1 |
+| 8390 | China East Sea | −0.5 | +0.4 |
+| 6000 | BPL (off air both runs) | −0.6 | −4.2 |
+
+Null distribution mean 3.10, sd 0.34, 5σ threshold 4.81. **Nothing detected**, and 6780 is
+now below the control mean. The chain ranking reshuffles between runs, which is what
+uncorrelated noise does.
+
+The noise statistics are the more interesting half of this result — they are **unchanged**:
+
+| run | mean \|x\| | kurtosis (I) | peak/rms | p99.9/median | samples > 3× median |
+|---|---|---|---|---|---|
+| night, 05:30 local | 471.2 | 685.7 | 27.9 | 90.3 | 6.75% |
+| daylight, 06:10 local | 466.5 | 692.4 | 26.5 | 91.1 | 6.44% |
+
+**Caveat, and it is a real one: this is first light, not daylight.** The run began about 25
+minutes after local sunrise. The D layer takes hours to build, and — more to the point —
+sferics arrive from thunderstorms spread over thousands of kilometres, most of which were
+still in darkness. Local sunrise is close to irrelevant to the impulsive noise floor, which
+is exactly what the table shows.
+
+**The proper test is local midday, 12:30–15:00 Hanoi = 05:30–08:00 UTC**, which has the
+further advantage of overlapping BPL's transmit window (05:30–13:30 UTC), so a midday run
+would test a known-on-air 100 kHz transmitter as a positive control. Both runs so far have
+had BPL off air, meaning **no positive control has ever been present** — worth stating
+plainly, because a null with no positive control cannot separate "no signal" from "no
+sensitivity."
+
 ## Conditions and caveats
 
 - Single long-wire E-field antenna, urban site, receiver's self-reported SNR metric 12 dB
@@ -134,8 +173,11 @@ the raster test is what makes the list trustworthy, not the per-slice SNR.*
 
 ## What would settle it
 
-1. A daytime run, when sferic activity is lower and groundwave is undisturbed.
+1. A true midday run — the first-light repeat showed the sferic floor is unchanged by local sunrise.
 2. A receiver with a magnetic (loop or loopstick) antenna rather than a long wire, which is
    the standard LF answer to local E-field noise — the same argument as
    [../reference/lf-loopstick-guide.md](../reference/lf-loopstick-guide.md).
 3. Any GPS-locked receiver in the region, which would make phase work possible at all.
+4. **A midday run, for the positive control.** BPL transmits 05:30–13:30 UTC and has never
+   been on air during a run so far. Until a known-on-air 100 kHz transmitter has been
+   detected through this path, the null is not fully diagnostic.
