@@ -1,4 +1,41 @@
-# LF/MF survey from Hanoi — no Loran detected, and the band is sferic-dominated
+# RETRACTED — LF/MF survey from Hanoi
+
+> **RETRACTED 2026-09-08.** The capture code parsed the KiwiSDR audio stream at the wrong
+> byte offset. In IQ mode the receiver prepends a **20-byte** header (an extra GPS timestamp
+> block); this code skipped **10**. Every conclusion below that depends on sample values is
+> therefore unsound, and the two headline findings are withdrawn:
+>
+> 1. **"The LF band is sferic-dominated (kurtosis 684 against 3.0 for Gaussian)" — WRONG.**
+>    The 10-byte misalignment injected five header words — sequence counters and GPS
+>    nanoseconds, which are large numbers — into the sample stream once per 512-sample
+>    frame. That is the entire source of the impulsiveness. It also explains the otherwise
+>    odd signature that should have caught my attention at the time: 62–72% of the large
+>    excursions were spaced exactly one packet apart (42.67 ms = 512/12000), which no
+>    atmospheric process produces.
+> 2. **The Loran non-detections are not supported.** They were computed on mis-parsed data,
+>    with a detector that was never validated against a known signal.
+>
+> A further consequence: the misalignment is an odd number of samples, so I and Q were
+> swapped, mirroring the spectrum about DC. **The MF carrier frequencies below may be
+> reflected to the wrong side of each slice centre** and should not be relied on either.
+>
+> Separately, the detector itself does not work and is not merely mis-fed. Tested against
+> synthetic Loran injected into real receiver noise:
+> - the **median-across-periods** estimator used below fails at 0 dB pulse-to-noise
+>   (z = 3.5 against a 4.8 threshold) — far too insensitive to say anything about a weak
+>   signal;
+> - switching to a **mean-across-periods** estimator returns z ≈ 18 at −40 dB, *higher*
+>   than at 0 dB, i.e. it is dominated by periodic structure in the stream rather than by
+>   the signal.
+>
+> **Nothing here should be cited.** What survives is not measurement: the receiver
+> inventory, the station geometry, and the literature (see below). What is needed before
+> any retry is a detector validated end-to-end against an injected signal of known
+> amplitude, and a positive control — a transmitter known to be on air — in the same
+> capture.
+
+---
+
 
 *2026-09-08 (local), remote measurement through the single public KiwiSDR in Hanoi
 (21.04 N, 105.81 E, 30 m ASL, long wire, 0–30 MHz). Local time 05:00–06:00,

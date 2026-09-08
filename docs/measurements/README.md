@@ -22,7 +22,7 @@ single site in the Chicago metropolitan area.
 | 2026-09-01 | **Transmitter drift bounded.** Over 2 h every clean ATSC channel stayed within 0.87 ppb (best 0.13 ppb); drift −0.41 to +0.16 ppb/hr. | measured |
 | 2026-09-02 | **Overnight band survey.** 23 ATSC pilots giving TDEV 0.275 ns at 1 s — **33× better than FM**. 15 cellular cells; weather-radio modulation index confirmed. | measured |
 | 2026-09-03 | **Wider window, first true transmitter-to-transmitter differential.** An 8 MHz window gives TDEV 299 ps at 1 s, 44× better than FM. | measured |
-| 2026-09-08 | **[Hanoi LF/MF survey](2026-09-07-hanoi-lf-mf-survey.md).** No Loran chain detected at 100 kHz in 1505 s, night **or** first light, despite a chain station 220 km away — the LF band there is sferic-dominated (kurtosis 686 against 3.0 for Gaussian) and local sunrise does not change it. No positive control was on air during either run. MF band populated, strongest group 540–558 kHz at +49 dB. | measured (null) |
+| 2026-09-08 | **[Hanoi LF/MF survey](2026-09-07-hanoi-lf-mf-survey.md).** | **RETRACTED** |
 
 ## Stability and holdover
 
@@ -76,6 +76,7 @@ recur.
 | Date | Claim | What actually happened |
 |---|---|---|
 | 2026-09-01 | A 4 ps differential between two adjacent UHF channels | **Did not reproduce** — 116 ps on repeat, limited by the weaker channel's SNR. The original was a favourable-noise artifact. |
+| 2026-09-08 | **Hanoi LF/MF survey.** KiwiSDR IQ frames parsed at a 10-byte offset instead of 20, injecting header words into the samples once per frame. The "sferic-dominated band, kurtosis 684" finding was that artifact; the Loran nulls rest on mis-parsed data and an unvalidated detector. | [detail](2026-09-07-hanoi-lf-mf-survey.md) |
 | 2026-09-01 | A 2441.9 Hz line in a pager band | **Search artifact.** Retracted. |
 | 2026-09-01 | One UHF channel "looks disciplined" | **Free-running.** A steady offset plus an ADEV minimum at 30 s is the signature of a good free-running oscillator, not of discipline. |
 | 2026-09-03 | An eLoran GRI at ~23.4 Hz | **The receiver's own audio frame rate** (12000/512 = 23.4375 Hz). |
