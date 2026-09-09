@@ -5,6 +5,7 @@ returns to a topic months later.
 
 | Document | Covers |
 |---|---|
+| [eloran-signal-spec.md](eloran-signal-spec.md) | The UrsaNav ILA-40 eLoran signal specification tutorial — citation and why it matters (PDF in the shared doc cache, not the repo) |
 | [kiwisdr-capture-notes.md](kiwisdr-capture-notes.md) | Capturing IQ from a KiwiSDR: the 20-byte IQ header, keepalive, `ext_api`, and why a null needs a positive control |
 | [lf-loopstick-guide.md](lf-loopstick-guide.md) | Buying or winding a 60–100 kHz ferrite rod antenna |
 | [1990-tv-carrier-frequency-transfer.md](1990-tv-carrier-frequency-transfer.md) | Prior art: broadcast carriers for frequency transfer, and why its enabling condition is gone |
