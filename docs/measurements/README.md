@@ -22,6 +22,7 @@ single site in the Chicago metropolitan area.
 | 2026-09-01 | **Transmitter drift bounded.** Over 2 h every clean ATSC channel stayed within 0.87 ppb (best 0.13 ppb); drift −0.41 to +0.16 ppb/hr. | measured |
 | 2026-09-02 | **Overnight band survey.** 23 ATSC pilots giving TDEV 0.275 ns at 1 s — **33× better than FM**. 15 cellular cells; weather-radio modulation index confirmed. | measured |
 | 2026-09-03 | **Wider window, first true transmitter-to-transmitter differential.** An 8 MHz window gives TDEV 299 ps at 1 s, 44× better than FM. | measured |
+| 2026-09-08 | **[The comb reaches 1.2 GHz](2026-09-08-comb-reach.md).** A 500 kHz periodic output from the timing hardware puts real comb lines 19 dB above the comb-off floor at 1.2 GHz, well past the 700 MHz design ceiling. Implied edge rate ~1 ns, which downgrades the fast-edge buffer from necessary to nice. Duty cycle could NOT be measured — path mismatch, not receiver nonlinearity. | measured |
 | 2026-09-08 | **[Hanoi LF/MF survey](2026-09-07-hanoi-lf-mf-survey.md).** | **RETRACTED** |
 
 ## Stability and holdover
