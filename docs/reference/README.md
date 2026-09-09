@@ -5,6 +5,7 @@ returns to a topic months later.
 
 | Document | Covers |
 |---|---|
+| [disciplining-a-nic-phc-to-an-external-pps.md](disciplining-a-nic-phc-to-an-external-pps.md) | Locking a NIC's hardware clock to an external PPS: the both-edges-only limitation, tools that fail silently on negative arguments, and why a residual phase offset is the calibration rather than a fault |
 | [tone-frequency-estimation.md](tone-frequency-estimation.md) | Matching the FFT interpolator to the window — a mismatch biases by up to 0.7 bins, and the bias vanishes at the bin centre so it hides well |
 | [eloran-signal-spec.md](eloran-signal-spec.md) | The UrsaNav ILA-40 eLoran signal specification tutorial — citation and why it matters (PDF in the shared doc cache, not the repo) |
 | [kiwisdr-capture-notes.md](kiwisdr-capture-notes.md) | Capturing IQ from a KiwiSDR: the 20-byte IQ header, keepalive, `ext_api`, and why a null needs a positive control |
