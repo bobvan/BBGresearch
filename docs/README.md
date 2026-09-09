@@ -74,3 +74,10 @@ Durable knowledge from this project splits two ways. Distilled, agent-facing fac
 a separate memory store; **human-facing prose lives here.** The two should agree. Where
 this directory and a memory disagree, whichever cites a measurement with its conditions
 wins.
+
+## `docs/research/`
+
+Added 2026-09-09. Standing research questions, kept separate from results and decisions: a
+question, what is established, what is open, and the order to attack it. Where
+`measurements/` records what was found and `design/` records what was decided,
+`research/` records what is still being asked. See [research/README.md](research/README.md).
