@@ -43,33 +43,63 @@ Confirm with `dpkg -L` before writing a replacement.
 
 ## What actually worked
 
-`ts2phc` sees the pulse correctly and identifies the edges, but with a generic
-time-of-day source it reports `source ts not valid` continuously in linuxptp 4.2 here —
-including after the clock was coarsely set to within milliseconds, so a large offset is not
-the cause.
+`ts2phc` is the right tool and it does work here. Two things had to be fixed first, and
+neither was obvious from the symptom.
 
-For a **one-shot calibration** a servo is not needed anyway. Measure the error and its slope
-over a few edges, apply one frequency correction and one phase step:
+**The tool looked absent when it was not.** `ts2phc` lives in `/usr/sbin`, off the path for
+a non-login shell, so `command -v ts2phc` finds nothing on a host where linuxptp is fully
+installed. Confirm with `dpkg -L` before concluding anything.
 
-| | before | after |
+**`source ts not valid` was a leap-second problem, and it said so.** The generic
+pulse-source's `getppstime()` reads the kernel's TAI offset via `adjtimex`; if that is zero
+it falls back to a leap-second table, and on failure returns −1, which surfaces as
+"source ts not valid". On this host the kernel TAI offset is **0** — nothing had set it,
+which is normally the time daemon's job — so it fell back to linuxptp's *built-in* table,
+which has expired. Adding one line fixes it:
+
+```
+leapfile /usr/share/zoneinfo/leap-seconds.list
+```
+
+**The diagnostic was in the output from the first attempt.** Every event logged
+`UTC time is past leap second table expiry date`, which is the error naming its own cause.
+It was filtered out as boilerplate for several rounds of debugging. *Read the warnings you
+are about to suppress.*
+
+With that, ts2phc locks immediately: servo state `s2`, offset within **±17 ns**, frequency
+converging to **+11090 ppb**.
+
+**The underlying kernel TAI offset of 0 is the real defect**; the leapfile is a workaround
+resting on a table that expires. Setting the kernel offset properly is the time daemon's
+responsibility and belongs in that configuration, not in the ts2phc config.
+
+## RETRACTED: the residual phase offset was not path latency
+
+An earlier version of this note reported a stable **−1.84 µs** residual as "fixed latency in
+the timestamp path — cable delay plus the controller's input timestamp latency". **That was
+wrong.** It was an artefact of hand-rolled clock stepping, and the sign should have given it
+away: a physical latency produces a *positive* offset, and stepping the clock should still
+move the measured error. Ours was negative and would not move.
+
+Measuring `clock_adjtime(ADJ_SETOFFSET)` against step size on this controller shows why:
+
+| requested | observed | applied |
 |---|---|---|
-| frequency error | +10.96 ppm | **+0.25 ppb residual** |
-| phase | −863 µs | **−1.84 µs, stable** |
+| 100 ns | **−1724 ns** | **−1724%** |
+| 1 µs | **−862 ns** | **−86%** |
+| 10 µs | +8158 ns | 82% |
+| 100 µs | +98183 ns | 98% |
+| 1 ms | +998176 ns | 99.8% |
+| 10 ms | +9998203 ns | 100% |
 
-**Result: the controller's clock is frequency-locked to the reference to a quarter of a part
-per billion**, with a constant phase offset.
+**Small steps come back sign-inverted.** Large ones apply correctly. Any servo built on this
+primitive would chase its own tail near lock, which is precisely where it matters.
 
-## The phase floor is real, and it is not a failure
-
-A large step (863 µs) applies almost exactly. A small one (1.8 µs) does not move the result
-at all — the timestamp settles at a constant ≈ −1.84 µs however often it is stepped. That
-residual is a fixed latency in the timestamp path — cable delay plus the controller's own
-input timestamp latency — and no amount of clock stepping removes it, because stepping moves
-the clock and the timestamp together.
-
-**For calibration this is the desired outcome, not a defect.** A stable, measurable offset is
-exactly what gets subtracted. `ts2phc.extts_correction` exists to hold precisely this number.
-What would be a problem is an offset that drifts, and this one does not.
+**The lesson is not about this controller.** Stepping and slewing a hardware clock correctly
+is a solved problem that took real effort to get right elsewhere in this fleet, and it should
+not be re-solved here. Use `ts2phc` for pulse-to-clock, `phc2sys` for clock-to-system, and
+the time daemon for coarse time. Bespoke code is fine for *observing* a clock — reading
+timestamp events, driving periodic outputs for a test — and not for *disciplining* one.
 
 ## Frequency, measured three independent ways
 
