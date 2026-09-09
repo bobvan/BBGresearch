@@ -1,5 +1,28 @@
 # How well a shared comb equalises two free-running receivers
 
+> **PROVISIONAL — the 51 ns floor is probably a limit of the measurement method, not of
+> the hardware.** Two checks, added 2026-09-09:
+>
+> 1. **It is ~1100× worse than the estimator's own thermal limit.** The Cramér–Rao bound
+>    for a tone's frequency at 74 dB SNR in a 2 s capture is 5.5e-5 Hz — 1.55e-12
+>    fractional, or **0.046 ns at τ = 30 s**. Nothing about the signal-to-noise ratio
+>    requires a 51 ns floor.
+> 2. **The shape is wrong for an oscillator.** TDEV flat with τ is white or flicker
+>    *phase* noise; a drifting oscillator gives TDEV *rising* with τ. The flat region from
+>    15 to 60 s therefore looks like a measurement artefact, and only the rise past 120 s
+>    looks like real wander.
+>
+> The prime suspect is per-capture frequency estimation: an interpolation bias of 1–2% of
+> an FFT bin reproduces the observed floor almost exactly (1% → 8.3 ns, 2% → 16.5 ns at
+> τ = 30 s). A second suspect is pickup — the resistive splitter was unshielded and sitting
+> close to the host processor.
+>
+> **Treat the ladder and null-depth tables below as lower bounds on performance, not as
+> settled limits.** If the floor is method-limited, every conclusion drawn from it improves.
+> Two follow-ups are in progress: a two-channel run on a single-clock instrument, where the
+> clock contribution to the differential is structurally zero and the residual *is* the
+> measurement floor; and a repeat with the splitter moved away from the host.
+
 *2026-09-08/09, 7.5 hours, 1800 points at 15 s cadence, zero failed. Two RTL-SDR Blog V3s
 fed the same comb line at 35.5 MHz through a resistive splitter, so the source's own drift
 is common-mode and cancels in the difference. What remains is the two temperature-
