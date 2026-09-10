@@ -92,3 +92,64 @@ Measurements whose observable is a **frequency** are untouched, and several of t
 independently corroborate this one: broadcast transmitter offsets have been reported in
 ppb throughout, and a free-running local reference showing up as an offset comb is a
 known feature of this bench. It is specifically **absolute-time** work that was ruined.
+
+---
+
+## Addendum: mechanism resolved from the driver source
+
+The section above recorded the magnitude agreement and explicitly declined to claim a
+mechanism. The `igc` source settles it, and refines the headline.
+
+`igc_ptp.c` implements **two** periodic-output modes and chooses between them purely on
+period, where `ns` is the half-period:
+
+```c
+if (on && (ns <= 70000000LL || ns == 125000000LL || ns == 250000000LL))
+        use_freq = 1;
+```
+
+| mode | registers used | behaviour |
+|---|---|---|
+| target-time (`use_freq = 0`) | `TSAUXC_EN_TT`, `TRGTTIML/H`, `TSICR_TT` interrupt | each edge is **scheduled at an absolute PHC time**; the driver reprograms the next target every period, so the output **inherits the clock's discipline** |
+| frequency (`use_freq = 1`) | `TSAUXC_EN_CLK` + `ST`, `FREQOUT` | a **hardware clock generator**, seeded once at the start time and **free-running at the crystal rate** thereafter |
+
+Applied to the two signals in use:
+
+| output | half-period | mode | disciplined |
+|---|---|---|---|
+| 1 PPS, 1 Hz | 500 ms | target-time | **yes** |
+| comb, 500 kHz | 1 µs | frequency | **no** |
+
+**The earlier headline needs correcting: the periodic output is not on the disciplined
+timebase is true of the COMB and false of the PPS.** Only the fast output free-runs, and
+that is the one carrying the 11.1 ppm error.
+
+The cut-off — half-period ≤ 70 ms, i.e. **any output above 7.14 Hz** — is structural
+rather than an oversight. Target-time mode requires one interrupt per edge to program the
+next target; at 500 kHz that would be 500 000 interrupts per second.
+
+This also dissolves two apparent contradictions. An earlier bench test found the PEROUT
+*did* respond to deliberate frequency steering, and a scope observation found the 1 PPS
+and the 500 kHz output holding perfect phase **to each other** while both moved against
+GPS. Both follow naturally: the two outputs share one crystal, the comb is seeded from a
+target time and then free-runs, and steering the clock moves the seed.
+
+Worth noting that the PPS patch installed on this host exists for exactly this boundary —
+its comment records that `500000000LL` was removed from the frequency-mode condition so
+that a 1 Hz request uses target-time mode instead of producing a free-running square wave.
+
+## Revised consequences
+
+There is **no driver mode that will phase-control a comb**. Three ways forward:
+
+1. **Discipline the 25 MHz crystal itself.** Then frequency mode is correct too, because
+   the free-running divider is dividing a correct clock. This is the strongest fix and it
+   promotes an idea previously filed as a nice-to-have to the primary path.
+2. **Use the PPS for the epoch and the comb only for interpolation, with its frequency
+   measured rather than assumed.** The PPS is phase-controlled and disciplined; the comb's
+   offset is large but stable and can be measured against it continuously. This needs no
+   hardware change and is exactly the division of labour the architecture already assumes:
+   the pulse resolves the integer, the comb interpolates between.
+3. Re-seed frequency mode often — weak, since it free-runs between seeds.
+
+Option 2 is available immediately and should be tried before any hardware change.
