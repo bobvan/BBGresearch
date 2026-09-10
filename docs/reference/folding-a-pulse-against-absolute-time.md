@@ -133,3 +133,83 @@ binding limit.
 5. Run the source-OFF control **in the same session**, and report its σ next to ON.
 6. Verify the output is aligned, not merely that the servo is locked.
 7. Suspect any "drift" whose rate matches the fractional part of your loop period.
+
+---
+
+## Addendum, same day: three more, and one real result
+
+The checklist above was written before the session finished. It was incomplete.
+
+### 5. The wrong port returns clean, well-formed noise
+
+Every capture was on **RX2** while the split signal was on **TX/RX**. An unconnected
+SDR port does not announce itself — it returns a perfectly healthy stream at a
+plausible noise floor, and an ON/OFF control across it returns a tidy null result
+(2.1 σ against 2.1 σ). Nothing in the data says "no cable".
+
+Log the antenna in every result, and prefer **RX2** for receive-only work: it is
+UHD's default, so a script that forgets `set_rx_antenna` is right rather than
+silently wrong, and it avoids the T/R switch.
+
+### 6. An "off" that does not turn anything off
+
+Our `phcout.py off` released the pin mux (`pin_set(pin, PF_NONE, 0)`) but never
+disabled the PEROUT **channel**, which kept running inside the PHC. Every ON/OFF
+control taken before this was comparing two *running* outputs.
+
+The fix is to disable the channel first, then release the pin:
+
+```python
+req = struct.pack("<qIIqIIIIqII", 0,0,0, 0,0,0, chan, 0, 0,0,0)  # period 0
+fcntl.ioctl(fd, PEROUT2, req)
+pin_set(fd, pin, PF_NONE, 0)
+```
+
+A control is only a control if you have verified it changes the thing you think it
+changes. Check the subprocess return code too — an unchecked failure makes ON and
+OFF the same state, which looks exactly like a null result.
+
+### 7. The loudest pulse in the path was not ours
+
+The RF path already carries the **M600 PPS**, and it wins every `argmax` in *both*
+states. Taking the largest peak of either state just re-finds it. Isolating the
+signal under test requires **differencing the ON and OFF averaged envelopes**.
+
+### The one real result
+
+That interloper is worth keeping. The M600 pulse lands at **+1770.7 / +1795.8 /
++1800.5 ns** at 12.5 MS/s across independent runs, against **+1767.2 ns** measured
+for it on 2026-08-31 by a different script. An independent reproduction of the
+X310 receive-chain DDC group delay, to a few nanoseconds.
+
+It also shows the measurement is capable: 33 σ through a 30 dB pad.
+
+### Where the PHC pulse actually stands
+
+**Not detected.** Interleaved ON/OFF, 74 ON and 69 OFF captures, differenced:
+largest positive excursion **+4.8 σ** against a most-negative excursion of
+**−3.9 σ**. Symmetric extremes over ~46 000 samples are what noise looks like.
+
+The discrepancy that matters: the **M600** PPS is unmistakable at 33 σ through
+**30 dB**, while the **PHC** PPS through **10 dB** is invisible — more than 20 dB
+in the wrong direction. Either SDP0 is not reaching the combiner, or the i226's SDP
+cannot drive a 50 Ω path with a fast enough edge to put usable energy in a 12.5 MHz
+band at 50 MHz. The comb from SDP1 is meanwhile healthy (25/25 lines above +10 dB,
+best +52.8 dB), so the injection path itself works and the SDPs are alive.
+
+That distinction is a **design question for BBG, not just a bench annoyance**: a
+comb concentrates its energy into lines that integrate over the whole capture,
+while a single 1 Hz edge spreads its energy across the band and appears for
+nanoseconds. If a bare SDP edge cannot be seen at 50 MHz, the injector needs to
+shape or gate the pulse, and the PPS rung cannot be assumed free.
+
+### Also worth recording
+
+The X310 control channel is **unstable on this host**: recurring
+`x300 fw poke32 - reply timed out` and `OpTimeout: Control operation timed out
+waiting for ACK`, recovered by bouncing `eth0` (the X310 is on eth0/macb) and
+waiting ~20 s before reopening — a first open after a bounce usually fails.
+Sustained 10 MS/s also outruns a Python `recv` loop at ~27 k packets/s; short
+timed windows avoid it entirely.
+
+`GAIN=45` was silently clamped all day: the WBX-120 range is **0–37.5 dB**.
