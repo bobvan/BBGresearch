@@ -216,8 +216,38 @@ that always reports at sample 0; only an overflow after data has started flowing
 loss, and rejecting on the first one throws away every capture.
 
 The residual 0.29 ppm scatter is simply integration time: 14 ms of data against the 0.5 s
-used for the 0.003 ppm figure obtained with the X310. BBG2's clock error has **not** been
-measured — it needs a swap.
+used for the 0.003 ppm figure obtained with the X310.
+
+### Both clock errors, and they differ by ~4 ppm
+
+| dongle | clock error | block | note |
+|---|---|---|---|
+| **BBG0** (2026) | **+0.44 ± 0.29 ppm** | 14 ms | |
+| **BBG2** (2022 V3) | **−3.48 ± 0.37 ppm** | 27 ms | robust fit |
+
+BBG2 first appeared hopelessly noisy — ±2.5 ppm at 14 ms blocks, and ±5.1 ppm at 7 ms —
+which was puzzling because it has *more* comb signal than BBG0. Three things were separated:
+
+- **Not warm-up.** All ten reps spanned 4.4 s, far too short for a thermal transient.
+- **Not broadcast contamination.** Direct sampling has no front-end filter, so the whole HF
+  band folds in and a shortwave carrier near a comb bin can drag that line. A robust fit
+  (reject lines >3σ from the fit, refit) rejected only **0.9 lines per capture** and moved
+  the answer by 0.08 ppm. Within each capture the low-half and high-half estimates agree
+  (−0.40 ± 0.98 ppm), so the lines are consistent with one another.
+- **It was integration time**, compounded by contiguity. At 27 ms the scatter falls to
+  0.37 ppm. Frequency precision scales as 1/T, so shorter blocks are genuinely worse — the
+  earlier impression that shorter blocks helped came from comparing standard deviations of
+  four or five samples, which carry ~35 % uncertainty each and cannot support that
+  conclusion.
+
+**This agrees with earlier work on these units**, which measured −3.04 and +1.20 ppm for the
+two dongles — the same ~4 ppm separation, same signs, from an independent measurement.
+
+**Contiguity limits both, at different lengths.** BBG2 could not produce a single clean
+55 ms block in ten attempts; BBG0 failed at 109 ms. Both manage 27 ms and 14 ms. The
+thresholds are not directly comparable because the intermediate lengths were not tested on
+both, but long-block capture through SoapySDR is the practical ceiling on this path for
+either unit.
 
 ### Earlier, superseded: confirmed on a second dongle, 2026-09-11
 
