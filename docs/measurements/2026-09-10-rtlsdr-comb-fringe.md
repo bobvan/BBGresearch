@@ -97,6 +97,36 @@ it only needs to be good to a few microseconds — far easier than the nanosecon
 detection attempted earlier, and comfortably inside the 2.1 µs that published RTL-SDR pulse
 work achieves.
 
+## Retried 2026-09-11 in direct sampling, over the direct librtlsdr path
+
+Both of the *fixable* obstacles are now gone, and the result isolates the one that is not.
+
+| rate | n | coherence | top/2nd peak | delay across captures |
+|---|---|---|---|---|
+| 1.2 MS/s | 16 | **1.000** | 1.16 | −37 ± **2747** ns |
+| 2.4 MS/s | 16 | **0.997** | 2.07 | +124 ± **2158** ns |
+
+- **Fringe ambiguity: fixed.** Coherence 0.997–1.000 against 0.678 through the tuner.
+- **Sample loss: fixed.** 32 clean captures out of 32 at 109 ms each, where SoapySDR could
+  not deliver one.
+- **The epoch: unchanged, and fundamental.** Across-capture scatter of ±2158 and ±2747 ns
+  against **2887 ns** for a distribution uniform over the 10 µs ambiguity — the delay is
+  still essentially random from capture to capture. The naive τ difference comes out
+  **+161 ± 3494 ns**, scatter far exceeding the value.
+
+So the conclusion of the original measurement stands unchanged, but for one reason instead
+of two: **the RTL-SDR has no hardware timestamps, so each capture begins at an arbitrary
+moment and the comb epoch is unrecoverable.** No improvement in the receiver, the capture
+path, or the estimator can supply it.
+
+**The epoch has to come from the injected PPS**, which is exactly what the architecture has
+always said the pulse is for. That is now the single remaining blocker, and the case for
+testing PPS detectability in direct sampling is correspondingly sharper.
+
+One detail for the next attempt: at 1.2 MS/s the top/second-peak ratio is only **1.16**,
+against 2.07 at 2.4 MS/s. The narrower band gives fewer comb lines and a broader fringe, so
+the low-rate end of a two-rate pair is the weaker measurement and wants more averaging.
+
 ## Next
 
 1. Test the dispersion hypothesis: fit φ(f) with a quadratic term; if the second peak
