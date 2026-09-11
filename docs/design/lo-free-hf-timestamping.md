@@ -119,3 +119,20 @@ The X310 HF-board half of the plan is unaffected and could be done independently
 script killed by `timeout` prints nothing at all. It looked like an instant silent failure
 when it was a hang inside the first capture. Use `python3 -u` for anything that may be
 killed.*
+
+### Confirmed on a second dongle, 2026-09-11
+
+Bob swapped in the other dongle — now re-serialised **BBG0**, which incidentally fixes the
+identical-serial problem that stopped SoapySDR selecting between them. It fails identically:
+**0 bytes** for `-D 2` at 2.4 and 1.024 MS/s and `-D 3` at 2.048 MS/s, while a normal
+capture moments later returns 25 MB. Tested from a verified-clean device using a graceful
+SIGINT rather than SIGKILL, with no USB complaints in `dmesg`.
+
+So this is not a property of either unit. **Direct sampling does not stream on this
+host/hardware combination**, and the LO-free experiment needs different hardware — a dongle
+with the V3 direct-sampling path actually wired, or the X310 HF boards, whose half of the
+plan remains unaffected and untried.
+
+*Operational note: `usb_claim_interface error -6` appears when a `timeout`-killed `rtl_sdr`
+has not released the interface. Check for stray processes before drawing conclusions from a
+failed capture.*
