@@ -90,3 +90,32 @@ at 50 MHz, roughly 14 dB in our favour. And the RTL-SDR's direct-sampling range 
 3. **WWV as the on-air reference**, replacing the FM carrier in the three-way comparison.
    The accuracy floor then stops being the transmitter.
 4. **X310 HF board against the dongle**, both LO-free, once the above works.
+
+---
+
+## Attempted 2026-09-10: blocked on hardware, not on principle
+
+Step 1 could not be run. On the dongle currently connected, `rtl_sdr -D 2` reports
+
+```
+Enabled direct sampling mode, input 2/Q.
+Reading samples in async mode...
+Allocating 15 zero-copy buffers
+```
+
+and then delivers **zero bytes** — at 2.048, 1.024 and 0.25 MS/s, and with `-D 3`. A normal
+tuner capture on the same dongle moments later returns 54 MB in 12 s, and
+`usbfs_memory_mb` is 1000, so this is not the usbfs stall that has caught us before. Direct
+sampling specifically produces no data on this unit.
+
+An earlier characterisation found that the V1 dongle here *can* direct sample. That is the
+other dongle — the one unplugged when its antenna was moved to the X310's RF A RX2 input.
+**The test needs that dongle plugged back in**, and it remains worth running: it is still
+the cheapest decisive answer to whether the R820T's IF filter causes the two-peak fringe.
+
+The X310 HF-board half of the plan is unaffected and could be done independently.
+
+*Debugging note, since it cost time: `python3` block-buffers stdout to a pipe or file, so a
+script killed by `timeout` prints nothing at all. It looked like an instant silent failure
+when it was a hang inside the first capture. Use `python3 -u` for anything that may be
+killed.*
