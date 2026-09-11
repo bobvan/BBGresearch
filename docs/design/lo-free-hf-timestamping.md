@@ -1,0 +1,92 @@
+# What an LO hides, and what removing it would let us measure
+
+*Design note, 2026-09-10, prompted by Bob's question: the X310's HF boards have no LO, and
+the RTL-SDR can direct-sample. With no LO in the way, what can we measure about
+timestamping that we currently cannot?*
+
+**Short answer: yes, there is a real difference, and one specific unresolved question would
+be settled immediately.** But "no LO" removes one of the two unknowns in our measurements,
+not both — the capture-start epoch survives untouched.
+
+## What an analog LO actually does to us
+
+1. **Its phase is arbitrary.** At capture start the LO sits at an unknown phase. That phase
+   is *common* to every comb line, so it moves the fringe intercept and leaves the slope —
+   and therefore the group delay — alone. This is why comb fringe work survives an LO at
+   all. But it means the absolute phase of any *single* carrier is unknowable, so one
+   carrier can never supply absolute time.
+2. **Retuning resets it.** Each tune draws a fresh arbitrary phase, so phase measurements
+   cannot be chained across retunes.
+3. **It couples frequency error into the RF axis.** On the RTL-SDR the tuner LO and the
+   sample clock come from one 28.8 MHz crystal, so a fractional error scales the whole
+   absolute frequency — the effect measured directly in the three-way comparison, where it
+   was −0.985 ppm and the comb removed it to −0.090 ppm.
+4. **Its IF filter disperses.** Group delay varies across the passband, so phase is not
+   linear in frequency and no single delay fits all comb lines.
+
+Point 4 is the live one. On the RTL-SDR the fringe function has **two comparable peaks,
+3.43 µs apart at coherence 0.678 and 0.654**, and the `argmax` hops between them —
+manufacturing every spurious "drift" measured in that session. The leading hypothesis is
+the R820T's IF filter, and it is currently **untested**.
+
+## What direct sampling changes
+
+With no mixer, downconversion is a digital NCO derived from the sample clock itself, so the
+phase relationship between the RF and the sample clock is preserved by construction rather
+than randomised by an analog oscillator. Concretely:
+
+- **The dispersion question gets a decisive answer.** If the second fringe peak collapses
+  in direct-sampling mode, the R820T's IF filter is confirmed as the cause; if it survives,
+  the cause is in the RTL2832U's decimation chain or in our own estimator, and the
+  hypothesis on record is wrong. Either outcome is worth more than the current uncertainty.
+- **Carrier phase becomes meaningful within a capture.** With the RF-to-sample-clock
+  relationship rigid, the phase of a carrier is tied to the sample index. A feature located
+  in the stream — the injected PPS edge — then fixes the phase of everything else exactly,
+  making the PPS → comb → carrier chain coherent rather than three loosely coupled
+  measurements.
+- **Group delay becomes predictable.** Without an analog IF filter, the delay is dominated
+  by digital decimation stages whose response is calculable, so a measured τ can be checked
+  against theory instead of only against another instrument.
+- **It removes a difference between the two receivers.** An X310 HF board and an RTL-SDR in
+  direct-sampling mode are both LO-free, so a comparison between them isolates ADC, filters
+  and clock — no mixer in either path.
+
+## What it does *not* change
+
+**The epoch.** Direct sampling makes the LO phase deterministic; it does not give the
+RTL-SDR a hardware timestamp. The capture still starts at an arbitrary moment, so the comb
+still fixes delay only modulo its ambiguity and the absolute cycle count is still unknown.
+The PPS remains mandatory on a cheap receiver — direct sampling makes the PPS *more*
+useful, not less necessary.
+
+Worth being precise about the wording too: what replaces the analog LO is a **digital NCO**,
+not nothing. Its phase is deterministic given the sample clock and the tune, which is the
+property we want, but it is only truly absent if the band is captured with no digital shift
+at all.
+
+## The bonus that may matter most: a traceable on-air reference
+
+The three-way comparison had to use an FM carrier, which is a poor reference — FM
+transmitters here wander by 127–367 Hz RMS, and the FM band forced a ±3 kHz search window
+to stop the receivers locking onto different stations. The GPS-referenced VHF ATSC pilots
+would be far better, but the X310 loses the comb entirely at 180 MHz.
+
+**HF has WWV**, at 5, 10 and 15 MHz — a transmitter that is itself traceable, which neither
+FM nor (for our purposes) ATSC gives us. Measuring a traceable carrier with a comb-
+disciplined cheap receiver is a much stronger statement than measuring a wandering one.
+
+Two supporting points: comb lines are **stronger** at HF, since a square wave's harmonic
+amplitude at a fixed RF falls as `f0/f` — at 10 MHz the harmonic number is 200 against 1000
+at 50 MHz, roughly 14 dB in our favour. And the RTL-SDR's direct-sampling range (to about
+14.4 MHz, Nyquist of 28.8 MHz) covers 5 and 10 MHz WWV comfortably.
+
+## Recommended experiment, in order
+
+1. **RTL-SDR in direct-sampling mode (`-D 2`), comb only, at ~10 MHz.** Look at the fringe
+   function. One peak or two? This settles the dispersion question and costs one capture.
+2. If the fringe cleans up, repeat the **two-rate τ separation** there. It failed before for
+   two reasons; this removes one of them and leaves the epoch as the sole obstacle, which
+   is a much sharper statement than the current mixed result.
+3. **WWV as the on-air reference**, replacing the FM carrier in the three-way comparison.
+   The accuracy floor then stops being the transmitter.
+4. **X310 HF board against the dongle**, both LO-free, once the above works.
