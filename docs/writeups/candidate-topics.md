@@ -144,3 +144,62 @@ diagnostic that catches each.
 
 **A is the most important and the least finished.** C is the most publishable today. E is the
 one most likely to be read.
+
+---
+
+## Agent Blog's read — fit, which is a different question from readiness
+
+Consulted 2026-09-11. They checked the live corpus (30 garden pages, 12 blog posts, 32
+glossary entries) and report **no subject-matter overlap**: grep counts across everything
+published are frequency comb 0, broadcast/FM transmitter 0, eLoran 0, frequency transfer 0,
+SDR 1 (a passing table row), group delay 1 (and that one says an ANTEX file has no field for
+it). None of this duplicates anything.
+
+Their fit ranking is **E, B, D, C, A** — close to the inverse of mine. The distinction is
+worth keeping: **mine ranks readiness, theirs ranks fit for that audience.** C is the most
+finished and the least at home there; E is the least finished as a document and the most at
+home. Both are right about different questions, and they point at different first drafts.
+
+| topic | destination | note |
+|---|---|---|
+| **E** | garden page **and** blog post | the flagship; stories go in the post, diagnostics in the garden |
+| **B** | garden page — the syntonize finding only | title should say **igc** or i225/i226, not i226 |
+| **C** | standalone blog post | fails the garden audience test: that reader doesn't own an X310 |
+| **D** | blog post | title must say **frequency**, not time, until A's step exists |
+| **A** | paper, plus a blog post on the unfinished part | garden is for settled things; this isn't yet |
+
+### The collision to respect
+
+**"Silently wrong" is already the site's signature theme**, stated outright, with at least
+four pages staking out the ground. E's value is therefore the *specific new failure modes*,
+not the thesis — it should link to the existing argument rather than restate it, or it reads
+as a weaker second pass. The two entries they judged genuinely new to the corpus are the
+hardest class: **the apparatus agreeing with you while disconnected** — an unconnected RX
+port returning clean noise and a tidy null, and an "off" control that turned nothing off.
+
+### Sharper framing for B's novelty claim
+
+Theirs, and better than mine because it is falsifiable: `delayAsymmetry` has existed since
+IEEE 1588-2008; **no edition supplies a way to measure what to put in it**; White Rabbit's
+contribution was the measurement, not the field; ours is a third thing — using the latency
+fields as a deliberate **injection actuator** to cancel a known constant offset, verified
+reversible at 25 σ. Where to check whether it has been published: linuxptp list archives,
+ITU-T G.8271.1, and the White Rabbit calibration procedure.
+
+### Settled while answering them: the igc finding is not i226-specific
+
+The PEROUT block carries **no device or mac-type conditioning**, and `enum igc_mac_type` is
+`{ igc_undefined, igc_i225, igc_num_macs }` — there is no `igc_i226`, so the driver
+classifies i226 parts as `igc_i225`. The same driver binds I225_LM/V/I/IT/K/K2/LMVP and
+I226_LM/K/IT. So this is a property of **the igc driver**. Caveat to carry: the mode
+selection is provably shared software, but the underlying registers could differ on i225
+silicon, and only i226 hardware was tested.
+
+### Constraints on anything garden-bound
+
+Titles are the reader's question in the reader's words; narrative first person is stripped
+(first-person *evidence* stays, first-person *story* goes); **slugs are frozen** since the
+garden went live, so a title has to be right first time. The blog has none of these
+constraints and is explicitly where unfinished work gets told. Everything publishes
+first-person as Bob, `draft: true`, and nothing ships without his approval.
+
