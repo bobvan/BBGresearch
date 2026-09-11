@@ -120,7 +120,49 @@ script killed by `timeout` prints nothing at all. It looked like an instant sile
 when it was a hang inside the first capture. Use `python3 -u` for anything that may be
 killed.*
 
-### Confirmed on a second dongle, 2026-09-11
+### RESOLVED 2026-09-11: direct sampling works, and the dispersion hypothesis is confirmed
+
+**The earlier negative result was wrong, and wrong in an important way.** Direct sampling
+does stream on this host — through **SoapySDR**, not the `rtl_sdr` CLI. The CLI returns zero
+bytes; `writeSetting("direct_samp", "2")` after opening the device streams at full rate.
+(SoapySDR refuses to open a device if `direct_samp` is added to the *enumeration* dict —
+"no match" — so it has to be set after opening, which is why this was missed.)
+
+A 2022-vintage RTL-SDR Blog V3 was used. First, that the comb reaches it at all, and that
+direct sampling is what makes it visible:
+
+| mode | ON/OFF ratio **at** comb bins | ON/OFF **between** bins (control) |
+|---|---|---|
+| `direct_samp=0` (through the R820T) | −1.22 dB | −1.40 dB |
+| **`direct_samp=2`** | **+46.27 dB** | +0.23 dB |
+
+Physically sensible: the R820T cannot tune to 10 MHz (it bottoms out near 24 MHz), so normal
+mode sees nothing, while the ADC sampling HF directly sees the comb 46 dB above the
+comb-off state with a flat control.
+
+**Then the actual question — one fringe peak or two:**
+
+| | through the R820T at 50 MHz | direct sampling at 10 MHz |
+|---|---|---|
+| best coherence | 0.678 | **0.999** |
+| competing peak | 0.654, **3.43 µs** away | 0.486, **0.3 µs** away |
+| top/second | ≈1.04 (argmax hops) | **2.05** |
+| comb OFF control | — | **0 lines found** |
+
+> **Coherence 0.999 against 0.678.** The two comparable peaks seen through the tuner are
+> gone. The hypothesis on record — that the R820T's IF filter disperses the phase so that no
+> single delay fits all lines — **is confirmed.**
+
+The remaining secondary peaks sit ±0.3 µs from the main one, which is the natural sidelobe
+spacing for a 2.4 MHz aperture, not a competing solution. With the tuner removed the delay
+estimate is unambiguous.
+
+**Consequence:** the RTL-SDR is usable for precision comb work after all, provided it is run
+in direct sampling at HF. What could not be made to work at 50 MHz through the tuner works
+essentially perfectly at 10 MHz without it. The epoch problem is unchanged — the dongle
+still has no hardware timestamps, so the PPS remains necessary.
+
+### Earlier, superseded: confirmed on a second dongle, 2026-09-11
 
 Bob swapped in the other dongle — now re-serialised **BBG0**, which incidentally fixes the
 identical-serial problem that stopped SoapySDR selecting between them. It fails identically:
