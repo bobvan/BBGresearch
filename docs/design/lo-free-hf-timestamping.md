@@ -128,6 +128,10 @@ identical-serial problem that stopped SoapySDR selecting between them. It fails 
 capture moments later returns 25 MB. Tested from a verified-clean device using a graceful
 SIGINT rather than SIGKILL, with no USB complaints in `dmesg`.
 
+Both units have since been tested separately — they are now re-serialised **BBG0** and
+**BBG1**, each verified to report its own EEPROM serial across a full USB re-enumeration —
+and both fail identically.
+
 So this is not a property of either unit. **Direct sampling does not stream on this
 host/hardware combination**, and the LO-free experiment needs different hardware — a dongle
 with the V3 direct-sampling path actually wired, or the X310 HF boards, whose half of the
