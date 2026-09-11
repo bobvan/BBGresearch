@@ -162,6 +162,63 @@ in direct sampling at HF. What could not be made to work at 50 MHz through the t
 essentially perfectly at 10 MHz without it. The epoch problem is unchanged — the dongle
 still has no hardware timestamps, so the PPS remains necessary.
 
+### Both dongles do HF, and they are near-identical where it matters
+
+BBG0 (an early-2026 RTL-SDR Blog unit) was tested the same way for comparison with BBG2
+(the 2022 V3). Both stream direct-sampling at full rate through SoapySDR, and the branch
+selectivity is clean on both — only the Q branch is wired:
+
+| BBG0 mode | comb at bins | control between bins |
+|---|---|---|
+| `direct_samp=2` (Q) | **+40.00 dB** | +2.98 dB |
+| `direct_samp=1` (I) | +1.29 dB | +3.00 dB |
+| `direct_samp=0` (tuner) | +0.04 dB | −1.17 dB |
+
+| | BBG0 (2026) | BBG2 (2022 V3) |
+|---|---|---|
+| comb line median | 45.3 dB | **51.4 dB** |
+| comb ON/OFF at bins | +40.0 dB | **+46.3 dB** |
+| control between bins | +2.98 dB | **+0.23 dB** |
+| **fringe coherence** | **0.998** | **0.999** |
+| top/second peak | **2.21** | 2.05 |
+| comb-off control | 1 line | 0 lines |
+
+**The headline is that coherence is the same** — 0.998 against 0.999. The LO-free advantage
+is a property of bypassing the tuner, not of the particular vintage, so it is not confined
+to the older V3. BBG2 does deliver about **6 dB more comb** and a markedly cleaner
+between-bins control (+0.23 dB against +2.98 dB), which makes it the better unit for
+marginal work, but both are usable.
+
+The recovered fringe delays (+2.449 µs for BBG0, −4.264 µs for BBG2) are **not comparable**:
+the comb was re-armed between the two runs, and frequency-mode PEROUT takes an arbitrary
+phase at each arming, so the epoch differs.
+
+### Clock error, and what limits measuring it
+
+BBG0's own sample-clock error, from the comb's line spacing (the comb is a GNSS-traceable
+ruler when `ts2phc` is healthy — it divides the disciplined SYSTIM and sits within ~1 ppb):
+
+> **+0.44 ± 0.29 ppm**, consistent with the TCXO these units carry.
+
+Getting even that took care, and the constraint is worth recording: **SoapySDR cannot
+deliver long contiguous blocks through Python on this host.**
+
+| block length | outcome |
+|---|---|
+| 262144 (109 ms) | every capture had a mid-block overflow — no result at all |
+| 65536 (27 ms) | +1.371 ppm, sd 2.081 (one 5.5 ppm outlier) |
+| **32768 (14 ms)** | **+0.442 ppm, sd 0.288** |
+
+Shorter blocks give *better* answers, which is the signature of dropped samples rather than
+of noise — a drop corrupts the time axis and therefore every frequency derived from it. Note
+also that the overflow flag on the **first** read after activation is a stale-buffer artefact
+that always reports at sample 0; only an overflow after data has started flowing means real
+loss, and rejecting on the first one throws away every capture.
+
+The residual 0.29 ppm scatter is simply integration time: 14 ms of data against the 0.5 s
+used for the 0.003 ppm figure obtained with the X310. BBG2's clock error has **not** been
+measured — it needs a swap.
+
 ### Earlier, superseded: confirmed on a second dongle, 2026-09-11
 
 Bob swapped in the other dongle — now re-serialised **BBG0**, which incidentally fixes the
