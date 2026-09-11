@@ -1,6 +1,6 @@
 # Finding the injected PPS on an RTL-SDR, with no timestamps at all
 
-**2026-09-11, MadHat, dongle BBG2 in direct sampling at 10 MHz.** The epoch has been the one
+**2026-09-11, dongle BBG2 in direct sampling at 10 MHz.** The epoch has been the one
 unfixable obstacle to absolute timing on a cheap receiver: the dongle has no hardware
 timestamps, so every capture begins at an arbitrary moment and the comb resolves delay only
 modulo its ambiguity. The architecture has always said the pulse supplies the epoch. This

@@ -1,6 +1,6 @@
 # Syntonizing a PHC, and steering PTP's idea of time away from it
 
-**2026-09-10/11, MadHat.** Three questions, run overnight at Bob's direction: can the PHC be
+**2026-09-10/11.** Three questions, run overnight at Bob's direction: can the PHC be
 held at a *constant* offset rather than steered to zero; is that offset also constant as seen
 through PTP from a grandmaster; and can the per-interface bias knobs cancel it.
 
@@ -161,7 +161,7 @@ temperature-stable oscillator.
 - The 25 σ bias result rests on 13–14 samples per phase with 2.4–6.5 µs of scatter, on a
   free-running grandmaster. It should be repeated against a stable reference before the
   ratio is quoted as anything better than "unity within 4 %".
-- Nothing here was tested with MadHat acting as a *grandmaster*. The algebra for a GM
+- Nothing here was tested with this host acting as a *grandmaster*. The algebra for a GM
   announcing a biased time is the mirror of the client case and is expected to work, but it
   is expectation, not measurement.
 - The syntonizer is research code. The standing rule — production-proven software

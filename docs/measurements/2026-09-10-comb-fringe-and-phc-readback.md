@@ -1,6 +1,6 @@
 # Comb phase by fringe search, and what the PHC frequency readback is good for
 
-**2026-09-10, MadHat.** The first clean result in this line of work. It also settles a
+**2026-09-10.** The first clean result in this line of work. It also settles a
 design question: given a free-running comb, can the PHC's own frequency adjustment —
 which `ts2phc` updates continuously as the crystal's temperature changes — be read back
 and used to carry the comb's phase between measurements?

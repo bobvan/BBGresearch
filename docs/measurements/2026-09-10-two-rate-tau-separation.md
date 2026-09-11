@@ -1,6 +1,6 @@
 # Separating receive-chain delay from comb epoch, by alternating sample rates
 
-**2026-09-10, MadHat.** The comb fringe delay is `T + τ` — comb epoch plus receive-chain
+**2026-09-10.** The comb fringe delay is `T + τ` — comb epoch plus receive-chain
 group delay — which one measurement cannot separate. But **τ depends on sample rate while
 T does not**, and T slides while τ is static. Alternating rates separates them.
 

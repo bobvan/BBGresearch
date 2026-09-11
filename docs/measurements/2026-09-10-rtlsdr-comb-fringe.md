@@ -1,6 +1,6 @@
 # Taking the comb method to an RTL-SDR: what works, and what does not
 
-**2026-09-10, MadHat.** The X310 was only ever a methodology check; the RTL-SDR is the
+**2026-09-10.** The X310 was only ever a methodology check; the RTL-SDR is the
 target. The splitter outputs were moved to the dongles and the two-rate τ separation
 retried. Part of it transfers. The part that matters most does not — for two distinct
 reasons, one fundamental and one probably fixable.

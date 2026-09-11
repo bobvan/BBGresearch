@@ -1,6 +1,6 @@
 # The injector's RF path delay, separated from the receiver's group delay
 
-**2026-09-11, MadHat.** With the injected PPS finally detectable, its arrival time can be
+**2026-09-11.** With the injected PPS finally detectable, its arrival time can be
 measured — but that time is dominated by the X310's own DDC group delay, which is ~50 times
 larger than the path delay being sought. The two separate cleanly because only one of them
 depends on sample rate.

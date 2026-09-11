@@ -1,6 +1,6 @@
 # A time daemon that ran for 25 hours without servoing anything
 
-**2026-09-10, MadHat.** Found while starting unrelated work. It is recorded because the
+**2026-09-10.** Found while starting unrelated work. It is recorded because the
 failure mode is silent by construction, it invalidates a conclusion drawn the previous day,
 and the accident produced a holdover measurement worth keeping.
 

@@ -1,6 +1,6 @@
 # One on-air carrier, measured three ways
 
-**2026-09-10, MadHat.** An FM-band carrier at 98.4859 MHz, captured simultaneously by an
+**2026-09-10.** An FM-band carrier at 98.4859 MHz, captured simultaneously by an
 X310 and an RTL-SDR sharing one injected comb, and measured three ways: the dongle
 disciplined by the comb, the X310 disciplined by the same comb, and the X310 on its own
 GPS-locked reference as the truth.

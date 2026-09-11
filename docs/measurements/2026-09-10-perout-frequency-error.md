@@ -1,6 +1,6 @@
 # The periodic output is not on the disciplined timebase
 
-**2026-09-10, MadHat.** A day of failed attempts to detect an injected 1 PPS in an
+**2026-09-10.** A day of failed attempts to detect an injected 1 PPS in an
 X310's RF path ended in a single measurement that explains all of them.
 
 ## Conditions
