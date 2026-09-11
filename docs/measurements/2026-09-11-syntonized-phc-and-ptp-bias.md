@@ -35,6 +35,14 @@ oscillated and the phase wandered 735 ns in 4 minutes. Non-overlapping windows f
 **Result (window 60 s):** over 16 minutes after settling, phase error mean +97.0 µs,
 **sd 499 ns, span 1.6 µs**, residual drift +1.6 ppb.
 
+Left running across the rest of the night's measurements, the full **32.5 minute** run gives
+mean +98.0 µs, **sd 740 ns, span 2.5 µs**, residual drift **−1.31 ppb (−4.7 µs/hour)**.
+Per-5-minute drift oscillates between −4.3 and +2.8 ppb about roughly zero, and per-bucket
+scatter ranges 39–178 ns. So the offset holds inside a **±1 µs band over half an hour**
+while the loop continuously fights the crystal. Correlation with CPU temperature is only
+−0.12 — CPU temperature is a poor proxy for the NIC's crystal, which is the sensor actually
+wanted.
+
 ## 2. What actually limits it: the crystal, not the loop
 
 A loop that looks unstable and a loop that is merely *late* produce the same logs. Two
