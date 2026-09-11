@@ -67,9 +67,20 @@ the thermal attribution is inference from the arithmetic, not measurement.
 
 ## Practice changes
 
-1. **A tool that borrows a shared resource must give it back.** The helper now has to leave
-   the EXTTS pin as it found it, or not touch a pin another daemon owns.
+1. **A tool that borrows a shared resource must give it back.** `phcout.py` has been fixed:
+   `read_extts` now records the pin's previous function on entry and restores it on exit
+   instead of zeroing it, and warns if the pin was already configured for EXTTS on the same
+   channel — the signature of another daemon owning it.
 2. **Liveness is not health.** For `ts2phc`, health is *recent log output*, not
-   `is-active`. A check worth having: no servo line within the last N seconds is a fault.
+   `is-active`. The concrete check, which takes a second and would have caught this
+   immediately:
+
+   ```
+   journalctl -u ts2phc --since -60s | grep -c offset     # 0 means SILENT FAILURE
+   ```
+
+   A healthy servo prints one line per PPS (120 in 60 s here, since verbose logging goes to
+   both syslog and stdout). Zero, with the unit still `active`, is the failure this document
+   describes.
 3. **Check the servo before trusting anything derived from the clock.** Several hours of
    comb measurements were taken against a clock nobody was steering.
