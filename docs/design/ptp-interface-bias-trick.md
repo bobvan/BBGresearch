@@ -132,11 +132,33 @@ Two independent gains are at work, and the second is the larger:
 - **Coherent averaging.** A stationary pulse averages as √n; a drifting one does not average
   at all. This is what took the detection from nothing to 270 σ.
 
-The recovered position is consistent with the physics: **+1840 ns** against a
-receive-chain group delay independently measured at **+1767.2 ns** for this rate, leaving
-**~73 ns** for the RF path from the SDP through the pad and combiner — the first real
-measurement of the injector chain's delay. (Bin size is 80 ns here, so that residual is
-bin-limited and wants a finer-grained run before it is quoted precisely.)
+### It reproduces the rate dependence, which is the real check
+
+Repeating at three sample rates, with a 200 µs window around the second:
+
+| rate | PPS position | ON σ | OFF σ | bin | DDC delay measured 2026-08-31 | residual |
+|---|---|---|---|---|---|---|
+| 25 MS/s | +920 ns | 155.0 | 28.5 | 40 ns | +831.5 ns | +88.5 ns |
+| 12.5 MS/s | +1920 ns | **322.6** | 44.1 | 80 ns | +1767.2 ns | +152.8 ns |
+| 6.25 MS/s | +3680 ns | 257.5 | 42.5 | 160 ns | +3662.6 ns | +17.4 ns |
+
+The positions track the independently measured receive-chain group delay across a 4×
+range of sample rate — which is the strongest evidence that what is being detected really
+is a pulse arriving through the receive chain, and not an artefact.
+
+**The residual is the RF path delay, and it is bin-limited, not resolved.** The three
+values scatter over 135 ns while the bins are 40/80/160 ns, and a repeat at 12.5 MS/s moved
+the peak one bin (+1840 → +1920 ns). So the honest statement is **path delay ≈ 86 ± 68 ns**,
+and extracting a real number needs sub-bin interpolation on the envelope rather than the
+argmax bin. Taking the differences instead of the absolute positions gives the same picture:
+1000 ns measured between 25 and 12.5 MS/s against 935.7 ns expected, and 1760 ns between
+12.5 and 6.25 against 1895.4 ns — agreement at the one-to-two-bin level.
+
+One detail worth noting: the OFF control peaks in the *same bin* as the ON peak at every
+rate. That is expected rather than suspicious — both the injected pulse and the internal
+coupling arrive within tens of nanoseconds of the second, while the DDC delay they share is
+measured in microseconds, so at these bin sizes they are indistinguishable in position and
+separable only by the ON−OFF difference.
 
 ## Caveats
 
