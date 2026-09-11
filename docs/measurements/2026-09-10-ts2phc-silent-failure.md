@@ -101,3 +101,48 @@ above caught it within seconds, which is the point of having it. And a lesson do
 one file does not fix the same bug in another — the tidy-up that triggers cleanup handlers
 is exactly when shared resources get stolen, and every tool touching a shared pin needed the
 same treatment, not just the one that caused the original incident.
+
+## A fourth mechanism, and this one is in my own recovery procedure
+
+**2026-09-11.** ts2phc went silent again, and the kernel log named the cause:
+
+```
+[Fri Sep 11 07:29:31] igc 0001:01:00.0 eth1: NIC Link is Up 1000 Mbps Full Duplex
+```
+
+The last servo line was at **07:29:20** — the moment the link went *down*.
+
+**Bouncing the NIC that hosts the PHC resets the igc hardware and clears its EXTTS
+configuration.** `ts2phc` keeps running on a file descriptor that remains perfectly valid
+and simply never receives another event. Same silent signature as before.
+
+This one is worse than the others because **the bounce is part of the standard recovery for
+the X310**, whose control channel wedges regularly and is cleared by exactly
+`ip link set eth1 down/up`. The fix for one instrument silently disables the reference for
+the other.
+
+It cost a 25-minute measurement. The RF path-delay sweep ran immediately afterwards against
+a free-running PHC: the PPS drifted ~11 µs/s, averaged to nothing, and returned positions
+scattered from −10 µs to +77 µs at 4–11 σ, where the same measurement minutes earlier had
+given 270 σ. Nothing in the run indicated a problem — the captures were clean, the
+statistics were computed correctly, and the answer was meaningless.
+
+### What was ruled out on the way
+
+Worth recording, because each looked plausible:
+
+- **`phcout.py` arming/disarming the PPS** — tested directly: `off`, `perout --align`, and
+  five rapid off/arm cycles all left ts2phc at a full 20 offset lines per 10 s.
+- **Interrupt starvation from X310 streaming** — the X310 shares this NIC, so heavy RX
+  might have starved the timestamp interrupts. Tested: 60 s of sustained 25 MS/s,
+  1500 Msamples, and ts2phc came through untouched at 1 ns offset.
+
+### Practice
+
+**After any `ip link` operation on the interface hosting the PHC, restart `ts2phc`.**
+
+And the general form, now demonstrated four separate ways: *this daemon fails silently by
+construction.* It has no way to distinguish "no events yet" from "no events ever again", so
+every measurement that depends on the PHC should check its health, not assume it. The
+path-delay script now refuses to start, and stops between sample rates, if ts2phc has not
+logged a servo line recently.
