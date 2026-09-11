@@ -83,6 +83,28 @@ adapter_unsynced` was tried first and returned nonsense on this driver — `ts_s
 > **PHC − GM + path delay = +106.096 µs, sd 361 ns, span 1.9 µs, residual trend
 > +0.52 ppb.**
 
+### The same measurement with `ts2phc` synchronizing, for comparison
+
+Production state was restored afterwards and the identical measurement repeated, so the two
+modes differ only in how the clock is steered:
+
+| PHC steered by | mean (PHC − GM + path delay) | sd | span | residual trend |
+|---|---|---|---|---|
+| **syntonizer** (frequency only) | **+106.096 µs** | 361 ns | 1.9 µs | +0.52 ppb |
+| **ts2phc** (synchronizing) | **+8.821 µs** | 213 ns | 1.2 µs | −0.16 ppb |
+
+Synchronizing is about 1.7× steadier in scatter and 3× better in residual trend, which is
+expected: `ts2phc` corrects phase continuously, while the syntonizer corrects only frequency
+and lets the phase ride the crystal. The price is that every one of those phase corrections
+moves the PPS and the comb.
+
+**An unplanned cross-check falls out of the pair.** The difference of the two means is
+**97.275 µs** — the constant the syntonizer had parked at. The EXTTS log against the M600
+PPS put that same offset at **+97.4 to +98.0 µs** over the same period. Two entirely
+independent paths — a GPS-disciplined PPS timestamped on EXTTS, and PTP Sync messages from
+an unrelated grandmaster timestamped by `SO_TIMESTAMPING` — agree on it to within a few
+hundred nanoseconds.
+
 So yes — with the PHC syntonized rather than synchronized, the offset a PTP client sees is
 constant to a few hundred nanoseconds over ten minutes. The residual drift measured this way
 (+0.52 ppb) agrees with the drift measured independently against the M600 PPS (+1.6 ppb) to
