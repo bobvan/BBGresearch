@@ -25,8 +25,16 @@ limit that pins the published prior art.
 - Prior art bar for pulse-into-cheap-SDR is **2.1 µs**; comb generators as phase standards
   are established (IEEE TIM) but not combined with a pulse.
 
-**Missing.** The two have not yet been *used together* — the pulse's position has not been
-used to pin the comb's epoch. That is the one step between this and a real claim.
+**~~Missing~~ — DONE 2026-09-11.** The two have now been used together on the X310 +
+BasicRX: one 20 ms capture yields both, the pulse's absolute position resolves the comb's
+arbitrary epoch, and the pin **agrees to 23.2 ns across two sample rates whose DDC delays
+differ by 1871 ns** — which a meaningless constant would not do. Pulse detected at 1067 σ
+with the comb running. See `docs/measurements/2026-09-11-comb-epoch-pinned.md`.
+
+**Still missing:** the same combination on a receiver with *no* timestamps, which is the
+architecture's actual point. Both halves work on the RTL-SDR separately (pulse 91.9 σ, clean
+fringe) but have not been combined there, and there is no GPS-locked timestamp to check the
+answer against — so it needs a different validation strategy.
 
 **Audience.** Time-and-frequency, SDR metrology. Strongest paper candidate of the four.
 
