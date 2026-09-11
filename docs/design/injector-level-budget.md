@@ -74,3 +74,52 @@ characterising the other.
   3 dB suggestion, and is cheap.
 - **Do not take the PPS pad to 0 dB.** The edge is a fast transient at 2.2 V into 50 Ω, and
   the value of the remaining few dB is protecting the front end, not the measurement.
+
+---
+
+## Measured after the change (comb 20→30 dB, PPS 10→3 dB)
+
+Predictions were made before the pads were swapped. Four of five held; the fifth did not, and
+it is the interesting one.
+
+| quantity | before | predicted | **measured** | |
+|---|---|---|---|---|
+| comb median line SNR | 58.1 dB | ~48 dB | **50.0 dB** | ✓ |
+| comb fringe coherence | 0.9929 | ~0.99, unchanged | **0.9999** | ✓ better |
+| PPS alone | 91.9 / 86.8 σ | ~200 σ | **61.0 / 83.8 / 81.0 σ** | ✗ |
+| PPS + comb, notched | 24.3 / 21.7 σ | much improved | **65.3 / 51.1 σ** | ✓ 2.5× |
+| PPS + comb, un-notched | 11.3 / 8.1 σ, wrong period | detectable | **16.4 / 11.0 σ at −3.6/−3.0 ppm** | ✓ |
+
+**The rebalance achieved what it was for.** PPS-with-comb went up 2.5×, and the un-notched
+case now finds the pulse at the *correct* period (−3.6 and −3.0 ppm, matching BBG2's
+−3.48 ppm clock error) where before it returned a meaningless +0.60 ppm. The comb is still
+excellent at 50 dB with 22 lines.
+
+**An unexpected bonus: the comb's coherence improved**, 0.9929 → 0.9999. Reducing a signal
+does not normally improve the measurement made on it, so the most likely reading is that at
+58 dB the comb was mildly compressing the dongle's front end. If so, the old level was
+costing accuracy as well as costing the pulse.
+
+### The prediction that failed, and what it rules out
+
+The PPS gained 7 dB of drive and **no detection significance at all**. Two explanations were
+tested and eliminated:
+
+- **Not ADC clipping.** Peak |x| is 0.248 against full scale 1.0, with **zero** samples at
+  the rail and none within 8 codes of it. The pulse *is* larger than before — peak 0.248
+  with the pulse on against 0.089 with it off — so the extra drive did reach the ADC.
+- **Not a saturating statistic.** Recomputing σ with the noise estimated from bins
+  *excluding* the top 2% — so the pulse cannot inflate its own noise floor — gives **83.4**
+  against 81.0 for all bins. The metric is honest.
+
+So the pulse's amplitude grew and its detectability did not, and there is no confirmed
+explanation. The likeliest candidate is that the limit is set by something scaling with the
+pulse itself — ringing or reflection in the RF path spreading its energy across fold bins —
+rather than by the additive noise floor. It is also possible the change is simply hidden in
+run-to-run scatter: 92/87 before against 61/84/81 after is a 14 % decrease against a spread
+of similar size, which on three samples is not significant either way.
+
+**Consequence for the board:** the useful lever is the *comb* pad, not the PPS pad. Going
+below ~3 dB on the pulse is unlikely to buy anything, and the front-end protection argument
+for keeping a few dB stands. If more pulse margin is needed, the thing to investigate is
+what limits it — not more drive.
