@@ -153,3 +153,54 @@ There is **no driver mode that will phase-control a comb**. Three ways forward:
 3. Re-seed frequency mode often — weak, since it free-runs between seeds.
 
 Option 2 is available immediately and should be tried before any hardware change.
+
+---
+
+## CORRECTION, 2026-09-11: frequency mode *does* follow the discipline
+
+The measurement above stands — the comb really was ~11 ppm fast. **The interpretation was
+wrong.** Frequency mode does not free-run on the raw crystal; it divides the *disciplined*
+SYSTIM and tracks the frequency correction exactly.
+
+Measured directly, with `ts2phc` stopped so its servo could not undo the step:
+
+| | |
+|---|---|
+| comb as-is, servo healthy | **+0.0012 ppm** (i.e. nominal to 1.2 ppb) |
+| after a deliberate **+5.000 ppm** step to the PHC | **+5.0014 ppm** |
+| **ratio** | **+1.0001** |
+
+(An earlier attempt at this gave ratio 0.089 because `ts2phc` was left running and pulled
+the frequency back while the measurement was in progress. Stop the servo, or measure what
+the servo is doing rather than what you asked for.)
+
+### So why was the comb 11 ppm off?
+
+Because **the comb's error was the PHC's own frequency error** — they are the same clock.
+`ts2phc` had been silently dead for 25.5 hours with its correction frozen and increasingly
+stale against a drifting crystal, so the PHC was running fast, and the comb with it. Every
+comb measurement in that period was measuring the outage, not the driver.
+
+### The distinction that actually holds
+
+| output | mode | follows frequency | follows phase steps |
+|---|---|---|---|
+| 1 PPS | target-time | yes | **yes** |
+| comb | frequency | **yes** | **no** |
+
+Frequency mode is seeded once and then counts; a phase *step* moves the PHC's time without
+moving the divider, so the comb's phase relative to the second shifts while its rate stays
+correct.
+
+### Why this is good news
+
+The earlier reading implied the injector could never be frequency-locked without
+disciplining the crystal itself. It can. And the true distinction is more useful than the
+false one: since the comb follows frequency but not phase steps, **a syntonized PHC keeps
+the PPS and comb in a fixed relative phase indefinitely**, while a synchronizing one breaks
+that alignment at every correction. That is precisely the argument for the interface bias
+trick — see `docs/design/ptp-interface-bias-trick.md`.
+
+The recommendation to discipline the 25 MHz crystal is accordingly **downgraded**: it would
+still help with the ±8 ppb of thermal wander, but it is no longer needed to get the comb on
+frequency at all.
