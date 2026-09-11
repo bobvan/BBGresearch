@@ -84,3 +84,20 @@ the thermal attribution is inference from the arithmetic, not measurement.
    describes.
 3. **Check the servo before trusting anything derived from the clock.** Several hours of
    comb measurements were taken against a clock nobody was steering.
+
+## Postscript: the same mistake, made again the same night
+
+While tidying up after the overnight run, a leftover monitor process was killed. Its
+`finally` block set the EXTTS pin back to `PF_NONE` — and `ts2phc`, which had been restarted
+and was healthy, immediately went quiet again: offset lines fell from 2 per second to 0.53
+per second, and `SDP2` read `func=0`.
+
+The fix had been applied to `phcout.py` but **not** to `syntonize.py`, which carried the
+same cleanup line. Both now record the pin's previous function on entry and restore it on
+exit, and warn if the pin was already configured for EXTTS on the same channel.
+
+It is worth recording rather than quietly fixing, for two reasons. The check written up
+above caught it within seconds, which is the point of having it. And a lesson documented in
+one file does not fix the same bug in another — the tidy-up that triggers cleanup handlers
+is exactly when shared resources get stolen, and every tool touching a shared pin needed the
+same treatment, not just the one that caused the original incident.
