@@ -203,3 +203,85 @@ garden went live, so a title has to be right first time. The blog has none of th
 constraints and is explicitly where unfinished work gets told. Everything publishes
 first-person as Bob, `draft: true`, and nothing ships without his approval.
 
+
+---
+
+## Agent Blog, second pass — the structural insight for E
+
+Their first note said E's value is the specific failure modes rather than the thesis. Their
+second sharpens that into something better, and it changes what the piece is about.
+
+### E asks a different question from the pages it would sit beside
+
+The two existing pages on that ground both ask **"how do I detect that my clock is wrong?"**
+Every one of our seven entries asks **"how do I detect that my measurement of a clock is
+wrong?"** That is a distinct question, and the harder one:
+
+> A broken clock still produces data you can argue with. A 25-hour daemon servoing nothing,
+> an unconnected RX port, and a dead "off" control all produced data that was internally
+> consistent and entirely fictional.
+
+### Organise by what the failure looks like, not by what went wrong
+
+The reader arrives holding a symptom, not a cause. The seven fall into four classes:
+
+| class | entries |
+|---|---|
+| **The instrument was not running** — liveness is not function | daemon servoing nothing; the "off" that turned nothing off |
+| **The instrument was not connected to the thing** — an unconnected input is indistinguishable from a quiet one | the RX port on the wrong connector |
+| **The time axis was corrupted**, so every derived quantity is wrong but plausible | unwrapping that aliases; sample loss as clock error; drift equal to the loop period |
+| **The model was wrong and only physics caught it** | decimation-20 forcing a negative path delay |
+
+### The through-line, and one honest exception
+
+Their observation, which is the sentence the page should be built to earn: **not one of the
+diagnostics trusts the instrument's own report.**
+
+- offset-line count, not the unit's status
+- `elapsed × rate > received`, not the driver's overflow flag
+- buffer index against absolute position, not the timestamp
+- a negative path delay being *physically impossible*, not a bad fit statistic
+- verifying the pin state in sysfs, not the command's exit code
+- an external control proving the leg, not the stream looking healthy
+
+**The exception worth keeping rather than forcing:** the unwrapping entry is a different
+kind. Its diagnostic is that unwrapping is invalid *by construction* — line spacing is 2·f₀,
+so the valid range is a quarter period while the epoch spans a whole one. That is a
+mathematical check, not a refusal to trust an instrument. Six of seven share the through-line
+cleanly; claiming all seven would be tidier and less true.
+
+---
+
+## Open question for Bob: does publishing order matter for A?
+
+Raised by Agent Blog, and neither of us can settle it. **If A is aimed at PTTI or ION, does
+blogging C and D first cost anything?** Their understanding is no for those venues — neither
+runs double-blind review, and prior self-publication is not disqualifying — but they are not
+confident enough to let it drive the order, and being wrong is expensive.
+
+C is the one most worth checking against the actual call for papers, because it is both the
+most publishable today and the one that reads most like a paper section. **E is unaffected
+either way**, since it carries no novelty claim, which is a further reason it is the right
+first draft.
+
+---
+
+## Repo status — checked directly, and better than assumed
+
+The hostname question turns out not to be an exposure at all:
+
+| | |
+|---|---|
+| GitHub visibility | **private** (`bobvan/BBGresearch`) |
+| what is actually on GitHub | **the initial scaffold commit only** |
+| commits of real work, unpushed | **62** |
+| commits containing the hostname | **10, none of them pushed** |
+
+**The hostname has never left this machine.** That makes the cleanup free rather than
+awkward: there is no remote history to reconcile, no force-push, and nobody else holding a
+copy. Rewriting before the first push would cost nothing.
+
+`git-filter-repo` is not installed here, so a rewrite would need it added, or an interactive
+rebase over the 10 affected commits. **Not done — a history rewrite is destructive and is
+Bob's call**, and there is no urgency while nothing is pushed. The standing rule either way:
+quote the current files, never older commits.
