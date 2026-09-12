@@ -1,0 +1,81 @@
+# Overnight three-way comparison across three WWV frequencies
+
+**2026-09-12, 03:04–10:11 UTC.** Seven hours, 49 blocks, ~1215 simultaneous captures,
+cycling WWV 10 → 5 → 2.5 MHz. The X310 and the RTL-SDR share one splitter and capture
+together, so transmitter and propagation are common-mode; each block is one invocation with
+its own comb arming.
+
+## Result
+
+**Per block**, because that is the unit over which the comb's phase is fixed:
+
+| WWV | carrier SNR | blocks | reps | X310 comb+PPS vs GPS | **RTL comb+PPS vs X310 GNSS** |
+|---|---|---|---|---|---|
+| 10 MHz | 57.3 dB | 17 | 415 | 2.84 ns | **5.69 ns** |
+| 5 MHz | 25.7 dB | 16 | 400 | 2.93 ns | 60.83 ns |
+| 2.5 MHz | 18.9 dB | 16 | 400 | 2.71 ns | 108.65 ns |
+
+(medians of the per-block standard deviations)
+
+**The X310 arm is independent of frequency at 2.7–2.9 ns**, as it must be — it is the same
+hardware comparing two clocks on identical samples, and the broadcast carrier is only the
+readout. **The RTL arm is entirely governed by carrier SNR**, degrading 19× from 10 MHz to
+2.5 MHz. At 10 MHz the 5.69 ns is consistent with the two receivers' own comb-epoch
+qualities added in quadrature (√(4.9² + 2.8²) = 5.6 ns), so the carrier is not the limit
+there; at 5 and 2.5 MHz it plainly is.
+
+The practical reading: **this method needs a strong carrier.** It is not a 2.5 MHz technique.
+
+## A cross-rate confirmation of the DDC delay, for the fourth time
+
+The X310's offset sits at **+1869 ns at 12.5 MS/s and +944 ns at 25 MS/s**. The difference,
+925 ns, against 23.2 output samples of DDC group delay predicting 23.2 × (1/12.5 − 1/25) µs
+= **928 ns**. That figure was measured in an unrelated experiment and has now survived at
+four sample rates.
+
+## Why the block *means* move, and why that is not receiver performance
+
+Aggregating the night gives a misleadingly large scatter (25 ns for the X310 arm, 25–110 ns
+for the RTL arm) because **the comb is re-armed at the start of every block**, and a
+frequency-mode PEROUT takes whatever phase it has at arming. The absolute offset therefore
+moves between blocks while staying fixed within one.
+
+That explanation is testable, and it passes: block means divided by the 25 ns comb cell
+leave a residual of **1.99 ns at 10 MHz and 4.77 ns at 5 MHz** — i.e. the means move in
+whole cells. (At 2.5 MHz the residual is 6.79 ns, but there the block means are themselves
+uncertain by ~22 ns, so the test has no power.)
+
+A pleasing detail: the comb cell is **25 ns at all three frequencies**. The comb's 15.625 µs
+ambiguity times each carrier leaves fractional 0.25, 0.125 and 0.0625 cycles, and multiplied
+back by each period that is 25 ns every time.
+
+## A ~49 ns two-level effect, not explained
+
+The X310's own comb-vs-GPS offset takes two values all night, about 49 ns apart, at both
+rates:
+
+```
+12.5 MS/s   1869 1871 1871 1822 1823 1868 1872 1819 1868 ...
+25   MS/s    944  950  944  944  901  902  950  944  900 ...
+```
+
+Blocks with intermediate means (1830, 1840, 1843, 1860) and 22–26 ns scatter are ones where
+it switched *during* the block.
+
+**My first explanation was wrong and the log disproves it.** I guessed ts2phc was stepping
+the PHC. It never steps: every entry all night is `s2`, frequency-only, holding a median
+offset of 0 ns with p10/p90 at ∓5 ns. But its offset *tail* reaches **min −47, max +51 ns** —
+the same ~49 ns quantum. So something in the i226's PPS timestamping or PEROUT arming has a
+~50 ns granularity, and both ts2phc and our epoch see it. Not diagnosed further.
+
+It moves the between-block level only; within a block the X310 arm is 2.7–2.9 ns regardless.
+
+## What this adds
+
+- The **10 MHz figure now rests on 415 captures across 17 independent comb armings**, not a
+  single run of 16.
+- **Cross-frequency agreement**: the same technique on three independent carriers gives
+  block means consistent with a common offset plus whole comb cells, which one frequency
+  could not have shown.
+- **A scaling law worth knowing**: the comparison degrades as the carrier weakens, and at
+  10 MHz it has already stopped being carrier-limited.
