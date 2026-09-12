@@ -61,11 +61,48 @@ What survived:
 |---|---|
 | 113.000 MHz | mostly a comb artefact 558 Hz away; the real signal beneath is only 14.4 dB |
 | **118.225 MHz** | a **real** transmission — 25.3 dB comb-off — but **intermittent** ATC voice, not a beacon. It vanished mid-sweep and the search wandered to −545 Hz |
-| NOAA 162.425–162.550 | present but narrowband FM: frequency scatter 180–600 Hz, unusable as a phase reference for the same reason FM is |
+| NOAA 162.425–162.550 | **see the correction below — this line was wrong** |
 
-**No continuous stable-carrier beacon was found in these bands.** VOR should be exactly the
-right thing — continuous AM, constant carrier — and is worth another look with the comb off
-and more gain, since the one candidate here was swamped.
+### Correction: NOAA weather radio *does* give a recoverable carrier
+
+The line above was wrong, and an earlier survey in this repo had already established why.
+Two mistakes made it: a **±800 Hz search in 100 ms windows**, wide enough to land on the
+first voice sidebands, and **31 dB of WBX gain with the comb running** — inside the
+compression measured in the same session.
+
+Redone at 18 dB gain, ±120 Hz, 1 s estimates, five runs per state:
+
+| channel | comb OFF level / spread | comb ON level / spread | note |
+|---|---|---|---|
+| 162.400 | 21.5 dB / 59.2 Hz | 43.8 dB / 2.4 Hz | **our comb's 5075th harmonic sits on it** |
+| 162.425 | 41.2 dB / 74.6 Hz | 43.5 dB / 6.2 Hz | |
+| 162.500 | 17.5 dB / 65.9 Hz | 17.7 dB / 0.3 Hz | |
+| **162.550** | **25.0 dB / 3.3 Hz** | 21.0 dB / 62.1 Hz | clean in the comb-off pass |
+
+So a clean carrier is certainly there — but **which** channel shows it changes between passes
+taken minutes apart. That is the point: NOAA transmits continuous synthesised **voice**, so
+the residual carrier is strong during pauses and collapses during speech, exactly as J0(β)
+says. Narrowband FM works where broadcast FM cannot because β ≈ 1–2 keeps J0 positive, while
+broadcast FM's β ≈ 5–50 makes J0 oscillate through zero.
+
+The earlier survey found 162.400 and 162.500 repeating to **1.0 Hz** over three runs, with
+162.425 wandering at 441 Hz, and explained the counter-intuitive ordering: the *weaker*
+transmitters give the *cleaner* carrier, because a distant station's sidebands fall below the
+noise leaving only the residual carrier, while a strong local one's sidebands rise above it
+and the peak hops onto a sideband. Tonight's ranking differs, which is consistent with a
+time-varying, speech-gated phenomenon rather than a fixed property of each channel.
+
+**Revised verdict.** NOAA weather radio is a usable carrier source with an availability
+caveat, not an unusable one — and it carries a geometric bonus the FM band does not: four
+separate transmitters give HDOP 1.07. A deployed receiver would take the carrier when it is
+clean and skip when it is not, which is the same availability engineering the ATSC pilot
+already needs.
+
+**Also note 162.400 is now spoiled by our own comb** (5075 × 32 kHz lands exactly on it), one
+more instance of the 25 kHz-grid coincidence.
+
+VOR remains untested in earnest — continuous AM with a constant carrier is exactly the right
+shape, and the one candidate here was swamped by a comb artefact 558 Hz away.
 
 ## One incidental finding worth keeping
 

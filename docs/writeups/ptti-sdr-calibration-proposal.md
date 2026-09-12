@@ -124,3 +124,94 @@ new technique. The venue has the session, its own recent papers name the gap, an
 the results the earlier assessment said we lacked. The two things to fix before submitting
 are the receiver count and the externally verified delay; both are small and neither needs
 BBG to exist.
+
+---
+
+# Closing the external-verification gap with a TICC
+
+*Added 2026-09-12.* The list above named four things missing from a credible submission, and
+said the fourth — **an externally verified absolute delay** — was the real one. We have
+several TAPR TICC time-interval counters with 60 ps single-shot resolution. They do not close
+the gap by themselves, but they close it in the way that matters most to a reviewer.
+
+## What the gap actually is
+
+Our DDC group delay (23.2 output samples) and RF path delay are measured by comparing a
+receiver's own timestamps against **our own injected signals**, interpreted through **our own
+model**. The two-rate separation is genuinely powerful — it isolates the rate-dependent term
+from the rate-independent one, and the rate-dependent part has now been confirmed at four
+sample rates. But every one of those cross-checks shares the same injector and the same
+model, so **a common-mode error is invisible to all of them**. And the rate-*independent*
+intercept, which is the absolute path delay, is precisely the quantity none of them tests.
+
+We already have one instance of exactly this failure mode on record: a comb frequency that
+was silently +64 ppm produced a fit residual of 0.3 mHz and a WWV reading wrong by exactly
+−640 Hz. Nothing internal could see it; an external reference exposed it in one measurement.
+
+## What a TICC can and cannot do here
+
+**It can** measure the interval between two electrical edges to 60 ps single-shot, averaging
+down over many pulses.
+
+**It cannot** measure the SDR's internal delay directly, because the "stop" event is a number
+in a data stream, not a voltage transition. That is the whole difficulty of absolute receiver
+calibration, and it is why the GNSS community leans on *relative* calibration with travelling
+receivers.
+
+## Three uses, in order of value
+
+### 1. Differential cable test — the one to build the paper on
+
+Measure a set of cable delays with the TICC, then insert each between the injector and the
+receiver and confirm **the method reports the same delta**. A 10 ns line known to 60 ps, and
+our method reporting 10.0 ± *x* ns, tests scale, linearity and repeatability against an
+external standard.
+
+Its virtue is that it **sidesteps the reference-plane problem entirely**. We never have to
+define where "the signal arrived" — only that a known *change* produces the right *change*.
+That is the claim a calibration reviewer will accept, and it needs no agreement about what an
+SDR's timestamp means.
+
+### 2. Anchoring the injector chain
+
+Measure PHC PEROUT edge → injector RF output, and the cable from there to the receiver's
+connector. Everything except the receiver's internal delay is then externally measured, so
+what our method reports can be **attributed to the receiver** rather than to the chain that
+feeds it. This turns "the system delay is X" into "the *receiver's* delay is X", which is the
+number anyone else would want to reuse.
+
+### 3. Testing the reference and the unexplained 49 ns
+
+Measuring the PEROUT pin against the M600 PPS directly gives the ts2phc servo's phase error
+at 60 ps — independent of the i226's own EXTTS timestamps, whose granularity is the leading
+suspect for the **unexplained ~49 ns two-level effect** seen all through the overnight runs.
+That effect currently sits in our results as an honest unknown; a TICC could settle it in an
+afternoon, and settling it would remove the most obvious question a reader could raise.
+
+## The caveat to state in the paper, not hide
+
+A TICC measures a **voltage threshold crossing**; a receiver reports a **bandlimited
+waveform's estimated arrival**. These coincide only for a symmetric pulse through a symmetric
+filter, and our injector's pulse passes a high-pass on the way out. So the absolute tie will
+always carry a definitional term that is not measurement error.
+
+This is not a weakness to apologise for — it is the reason the differential test is primary.
+A paper that states the distinction clearly and then measures the differential is doing
+better than one that quotes an absolute number and leaves the definition implicit.
+
+## Practical notes
+
+- The injector output is padded (comb 30 dB, PPS 3 dB). The pulse at the RF connector may be
+  below a TICC's threshold; measure **before** the pad, or interpose a comparator, and
+  account for the pad's own delay separately.
+- 60 ps single-shot, averaged over even a hundred pulses, is far below our 2 ns figure — the
+  counter will not be the limit.
+- Cable sets should span a useful range (1, 3, 10, 30 ns) so linearity is tested, not just a
+  single point.
+
+## What this changes in the proposal
+
+The paper's claim moves from *"internally consistent across four sample rates"* to
+*"the reported delay tracks an externally measured change to within x ps, and the receiver's
+own contribution is separated from the chain feeding it."* That is the difference between a
+characterisation and a calibration, and it is the difference this venue will care about.
