@@ -59,10 +59,14 @@ different techniques and should not be folded together.
 
 ## Caveat on the reference
 
-Bob has observed the M600's PPS edge moving ~5 ns/s against more stable clocks on a scope,
-and an SXT-D GNSSDO is available for a formal round later. Our own data bounds this usefully:
-through the overnight HF runs the X310's comb-vs-GPS offset held to **2.7–2.9 ns within each
-~9-minute block**, and that difference *is* M600-versus-PHC (the PHC being disciplined by an
-independent M8T). At 5 ns/s the two would have diverged by microseconds inside a single
-block. So whatever the scope showed was transient or referred to something else — the M600 is
-not the limiting term in any result here. Worth re-running on the SXT-D regardless.
+**CORRECTED 2026-09-12.** An earlier version of this section claimed the PHC runs on an
+independent M8T and therefore that our data bounds the M600's drift. **There is no M8T.**
+The M600's PPS feeds both the X310 and SDP2, so the comb and the X310 share one reference.
+
+That changes the reading in both directions. Our results are **immune** to the M600's
+absolute quality, because it is common-mode and cancels — a ~5 ns/s wander on the M600 would
+move both arms together and leave every difference here untouched. But by the same token
+these measurements say **nothing** about the M600, and cannot bound the drift seen on the
+scope. What the "comb vs GPS" figures actually measure is the PHC's servo tracking its own
+reference. An SXT-D swap would test the reference; only a second, independent GNSS source
+can do that.
