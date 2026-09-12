@@ -1,0 +1,68 @@
+# VHF three-way on the ATSC ch10 pilot — frequency closes, timing does not
+
+**2026-09-12.** Splitter moved to the WBX-120 on RX2; both receivers now tuned (WBX and
+R820T2), the first configuration where the X310 has an LO of its own. Target is the ATSC
+ch10 8VSB pilot at 192 309 440.559 Hz, whose transmitter is GNSS-locked and therefore serves
+as external truth. Reference is still the M600 GPSDO, for comparability with the HF runs.
+
+## Frequency: closes, on a carrier 19× higher than WWV
+
+| | measured | vs the GNSS-locked transmitter | per-rep sd |
+|---|---|---|---|
+| X310 + GNSS | 192 309 440.5140 Hz | −0.045 Hz (**−0.23 ppb**) | 0.062 Hz |
+| RTL-SDR + comb only | 192 309 440.5592 Hz | **+0.0002 Hz (+0.00 ppb)** | 0.819 Hz |
+| RTL − X310 | | +0.045 Hz (+0.23 ppb) | |
+
+A dongle calibrated by nothing but the injected comb lands on a broadcast carrier's known
+frequency to **0.0002 Hz at 192 MHz**. That is a second independent external-truth closure
+alongside WWV at 10 MHz, at a frequency 19× higher, and it is the third time the comb
+calibration has come out unbiased against a reference this lab does not control.
+
+The dongle's per-rep scatter is 13× the X310's, which is the expected consequence of a 48 dB
+pilot read through a cheap tuner against a GPS-disciplined instrument — the *mean* is what
+external truth tests, and the mean is exact.
+
+## Timing: does not resolve at VHF, for a reason already predicted
+
+| | result |
+|---|---|
+| pilot period | **5.20 ns** |
+| scatter pure chance would give (uniform over one period) | 1.50 ns |
+| RTL vs X310-GNSS | −0.08 ± **1.25 ns** (n=14) |
+| RTL vs X310-comb | +1.85 ± 1.43 ns |
+
+At 1.25 ns against a 1.50 ns chance level with n=14, the measurement sits about 1 σ below
+uniform — **not distinguishable from random**. This is not a receiver limitation and not a
+surprise: the results matrix already recorded that the comb's VHF epoch jitter (8.1 ns)
+**exceeds one carrier period (5.20 ns)**, so the phase difference is randomised however good
+the carrier is. Confirmed rather than discovered, but now measured.
+
+**The X310's pulse detection is also unreliable up here.** Its comb-vs-GPS epoch, which is
+measured directly in samples and is unambiguous, landed on the correct +1835 ns (matching the
+DDC group delay at 12.5 MS/s) in only about 4 of 14 reps; the rest found noise at +17, +64,
++95 and +111 µs. Pulse significance was 8–16 σ.
+
+Interestingly the pulse is *stronger* at VHF than at 10 MHz — 17–25 σ in a clean-window test
+against 7 σ at 10 MHz — because the WBX brings 28 dB of gain and, for the first time all
+night, the antenna matches the band. Stronger, but still not reliable enough to pick a cell.
+
+## Two consequences
+
+**The ladder's intermediate rungs are not optional at VHF.** Getting from a comb whose epoch
+is good to ~8 ns onto a 5.2 ns carrier cannot be done in one step. That was an inference from
+a single earlier measurement; it is now a direct observation with the full three-way in place.
+
+**Both receivers now need the comb's common-mode phase.** With the WBX the X310 is a tuned
+receiver like the dongle, so its LO phase must be removed the same way. The "new column"
+flagged when the matrix was first drawn is real: DDC-at-zero and tuned are materially
+different techniques and should not be folded together.
+
+## Caveat on the reference
+
+Bob has observed the M600's PPS edge moving ~5 ns/s against more stable clocks on a scope,
+and an SXT-D GNSSDO is available for a formal round later. Our own data bounds this usefully:
+through the overnight HF runs the X310's comb-vs-GPS offset held to **2.7–2.9 ns within each
+~9-minute block**, and that difference *is* M600-versus-PHC (the PHC being disciplined by an
+independent M8T). At 5 ns/s the two would have diverged by microseconds inside a single
+block. So whatever the scope showed was transient or referred to something else — the M600 is
+not the limiting term in any result here. Worth re-running on the SXT-D regardless.
