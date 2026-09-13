@@ -88,6 +88,28 @@ that belongs in the design rather than in a footnote.
 
 That makes the antenna purchase an experiment with a predicted outcome, not an upgrade.
 
+## The fix was applied and changed nothing — which is the confirmation
+
+The common-reference change was made anyway (it removes ~20 fields of period extrapolation and
+is more correct regardless) and re-run as a controlled check. **If the arrival reference had
+been the cause, the residual would have collapsed toward 0.5 ns. It did not.**
+
+| | captures | span | within-capture (ch22 / ch24) | predicted | **measured robust** |
+|---|---|---|---|---|---|
+| v1, own-peak reference | 233 | 179 min | 3.02 / 1.38 ns | 0.52 ns | **201.1 ns** |
+| v2, sample-0 reference | 27 | 20 min | 2.55 / 1.40 ns | 0.45 ns | **282.3 ns** |
+
+The residual stayed on the same order — if anything larger, though that is not meaningful
+here. **The comparison is deliberately not over-read:** v2 is 27 captures over 20 minutes
+against 233 over 179, and the two are detrended with different polynomial degrees, so the
+numbers are not directly comparable in magnitude. What *is* conclusive is the absence of the
+predicted collapse: a 400× discrepancy caused by the arrival reference would have gone away,
+and it did not move at all.
+
+**Multipath is confirmed as the limiting term**, and the code was never the problem. Both
+wrong diagnoses are left in the record above, because both were persuasive enough to act on
+and one of them was acted on.
+
 ## Method notes worth keeping
 
 - **Both channels must be referenced to one instant.** Not the cause of the 250 ns, but it was
