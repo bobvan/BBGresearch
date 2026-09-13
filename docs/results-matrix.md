@@ -74,6 +74,35 @@ against X310+GNSS over the same splitter, and report the scatter with no modulo.
 the more interesting case: its 100 kHz carrier inside the pulse makes it a two-rung problem
 in miniature — envelope for the cycle, carrier phase for precision.
 
+### 04a — ATSC PN511 partly fills it (2026-09-13)
+
+The feature/carrier framing above is not quite the right axis: **bandwidth is.** WWV's 5 ms
+tick is a ~1 kHz feature and lands in the millisecond class; ATSC's Field Sync PN511 runs at
+10.76 Msym/s and lands in the nanosecond class, unambiguous over its whole 47.5 µs. See
+[the measurement](measurements/2026-09-13-pn511-atsc-rung.md).
+
+| | detection | notes |
+|---|---|---|
+| UHF ch22, full 12.5 MS/s | **165/165 fields > 8σ, median 22.8σ, best 33.1σ** | controls 7.0–8.2σ |
+| UHF ch24 / ch20 | 28.3σ / 15.9σ | |
+| VHF ch10 | **6.4σ = nothing** | no payload at this antenna despite a 22.7 dB pilot |
+
+**It is coherent with the pilot**, so it genuinely lifts the carrier ambiguity: transmitter
+clock error appears equally in both observables (ch22 1.6σ, ch24 0.5σ, on channels whose
+errors differ 15-fold).
+
+**But it needs ≥4 MHz.** Narrowing the same capture digitally: 137 detections at 4.0 MHz,
+**zero at 3.0 MHz and below**. So this rung belongs in the X310/RSPduo column and **cannot
+appear in the RTL-SDR column at all** — the first row of this matrix where the cheap receiver
+is excluded by bandwidth rather than by precision.
+
+**Arrival-time precision, full bandwidth: 6.40 ns robust (9.14 ns rms), 83 fields on ch22.**
+At 41 fields/s that resolves a 5.20 ns VHF pilot cycle in ~0.15 s but needs ~2.7 s for a
+1.93 ns UHF cycle. Precision *against bandwidth* is not yet measurable — the digital
+narrowing uses a brick-wall mask whose ringing destabilises the peak position, though not its
+height, so the bandwidth cliff above rests on detection counts (reproduced over 1 s, 2 s and
+4 s captures) rather than on timing.
+
 ## 05 — How this extends to VHF
 
 VHF adds **rows, not columns**. When the splitter moves to the WBX:
