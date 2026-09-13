@@ -35,19 +35,21 @@ The measurement chain is shared, single-instance hardware:
 log continuously to a file and are safe to kill — killing one deliberately is far better than
 silently corrupting it *and* the thing you were doing.
 
-### The lock, and why it is `flock` on the measurement host
+### The lock, and why it is `flock` on the measurement host — one holder **per radio**
 
 A rule that depends on every agent remembering to ask fails the same silent way as everything
 else on this page, so it is backed by an advisory lock — `radiolock.py`, on the host that owns
 the hardware.
 
-    python3 radiolock.py --status          # FREE, or who holds it and since when
+    python3 radiolock.py --status          # every radio on the bench, FREE or who holds it
 
     from radiolock import radio
-    with radio("my-session", "what I am doing"):
+    with radio("my-session", "what I am doing", resource="addr=..."):
         ...capture...
 
-Three properties, each chosen against a specific failure:
+`flock` is per-file, so N radios are N lock files and N independent holders — the mechanism
+scaled to a multi-radio bench without changing. Three properties, each chosen against a
+specific failure:
 
 - **The kernel releases it when the holder dies.** `flock(2)`, not a PID or token file. A
   crash, a killed session or a reboot frees it instantly. A token file outlives its owner, and
@@ -65,9 +67,28 @@ started before it existed:
 
     radiolock.py --hold-for <pid> --who NAME --what "description"
 
+Three further decisions, each trading convenience for a loud failure:
+
+- **Naming a radio is always required** — not "required once there is more than one". A rule
+  that only bites later is one nobody has practised when it starts to matter, and the failure
+  it prevents (taking the wrong radio's lock) is silent. Unconditional means a four-radio
+  bench needs no behaviour change and nothing remembered.
+- **The vocabulary is committed; the wiring is not.** `tools/radios.json` names devices and is
+  shared by every worktree. Addresses, serials and absolute paths are site configuration and
+  live in a local map on the measurement host — this repo goes public.
+- **Prefer `resource=` to `device=`.** A script that *declares* `"usrp"` and then opens a
+  different USRP is unprotected, silently. Resolving the lock from the same string the script
+  hands the driver removes the gap between what it claims and what it touches. Every capture
+  script here now uses one constant for both.
+
 **Honest limit: this is advisory.** It protects code that asks for it, which is why the rule
-stays in `CLAUDE.md` as well. The lock makes the common case safe and the failure legible; the
-rule covers everything else.
+stays in `CLAUDE.md` as well.
+
+**And the call sites are the real work, not the lock.** Auditing this bench found **94 scripts
+that open the USRP** — the seven recently-written ones were locked and the other 87 were not.
+A new agent running any legacy script would have bypassed the lock entirely and silently. All
+94 now acquire before opening. The lesson generalises: *adding an enforcement mechanism is the
+small half; finding every path that predates it is the large half.*
 
 ## 1. Never retype a reference sequence. Generate it.
 

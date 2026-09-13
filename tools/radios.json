@@ -1,0 +1,23 @@
+{
+  "_comment": [
+    "Shared device vocabulary for the bench. Committed, so every worktree agrees on what",
+    "a device is CALLED. Deliberately holds no addresses, serials or absolute paths --",
+    "those are site configuration and live in the local map on the measurement host",
+    "(see radiolock.py: LOCAL_MAP). This repo goes public; the vocabulary is safe, the",
+    "wiring is not.",
+    "",
+    "Adding a radio is a change to THIS file plus the local map -- never a code change."
+  ],
+  "devices": {
+    "usrp": {
+      "kind": "uhd",
+      "lock": ".radio.lock",
+      "desc": "X310, WBX daughterboard -- the original bench radio"
+    },
+    "rtl-BBG2": {
+      "kind": "rtl",
+      "lock": ".radio-rtl-BBG2.lock",
+      "desc": "RTL-SDR V3 (2022), the one that direct-samples"
+    }
+  }
+}
