@@ -10,6 +10,7 @@ citations forward from the founding paper.
 | **1967** | Tolman, Ptáček, Souček, Stecher, *"Microsecond Clock Comparison by Means of TV Synchronizing Pulses"*, IEEE Trans. Instrum. Meas. **16**(3) 247–254. [doi:10.1109/TIM.1967.4313630](https://doi.org/10.1109/TIM.1967.4313630) | **The founding paper.** 43 citations; every modern work traces here. |
 | 1990 | Burkhardt, *"Precise Frequency Calibration Using Television Video Carriers"*, PTTI 22 pp. 231–233 | [Separate note](1990-tv-carrier-frequency-transfer.md). **Cited by nobody** — see below. |
 | 1998–2019 | Šojdr 1998; Guo 2009; Priyam 2019 | The same idea via **satellite** television |
+| **2001–05** | Rabinowitz & Spilker / **Rosum Corp**, DTV positioning from ATSC sync codes. [Separate note](prior-art-rosum-dtv.md) | **Architecturally the closest work to BBG** — GPS-referenced monitor units publish transmitter clock offsets over the Internet for indoor use. Positioning, not timing; receiver delay *eliminated* rather than calibrated. |
 | **2009** | Boehm, White, Mitchell, Powers, *"Clock Comparison Using Digital Television Signals"*, PTTI 2009 pp. 319–326 | The step from **analog to digital** television |
 | 2010 | Lombardi, *"A Common-View Disciplined Oscillator"* (NIST) | Disciplining a local oscillator from common view |
 | 2022 | Lombardi, *"Multi-Source Common-View Disciplined Clock: A Fail-Safe Clock…"* (NIST) | **Multi-source** common view for resilience |
