@@ -31,11 +31,43 @@ The measurement chain is shared, single-instance hardware:
   while tracking a reference that is still acquiring. Judge readiness on the servo's
   *frequency drift*, never on its offset.
 
-**Therefore:** exactly one agent should touch the radio at a time, and it should be explicit
-who. Before starting any capture, check for a running campaign (long runs log continuously to
-a file and are safe to kill — killing one is far better than silently corrupting it and the
-thing you were doing). A long run in progress is stated in the most recent `docs/measurements/`
-entry and in the session that started it.
+**Therefore:** exactly one agent holds the radio at a time, and it is explicit who. Long runs
+log continuously to a file and are safe to kill — killing one deliberately is far better than
+silently corrupting it *and* the thing you were doing.
+
+### The lock, and why it is `flock` on the measurement host
+
+A rule that depends on every agent remembering to ask fails the same silent way as everything
+else on this page, so it is backed by an advisory lock — `radiolock.py`, on the host that owns
+the hardware.
+
+    python3 radiolock.py --status          # FREE, or who holds it and since when
+
+    from radiolock import radio
+    with radio("my-session", "what I am doing"):
+        ...capture...
+
+Three properties, each chosen against a specific failure:
+
+- **The kernel releases it when the holder dies.** `flock(2)`, not a PID or token file. A
+  crash, a killed session or a reboot frees it instantly. A token file outlives its owner, and
+  a stale lock blocking every future capture is just a new silent failure with the opposite
+  sign — everything reports "busy" forever and nobody can distinguish that from a real run.
+- **It lives beside the hardware, not in a worktree.** Worktrees are precisely the thing that
+  does *not* share state; the measurement host is shared by construction. This also covers a
+  human at a shell, not only agents.
+- **It fails loudly and never retries.** Acquisition is non-blocking; failure prints the
+  holder and exits. Attempt-and-retry is exactly how two agents end up interleaved on one
+  streamer.
+
+An already-running campaign can be adopted, so the lock tells the truth about work that
+started before it existed:
+
+    radiolock.py --hold-for <pid> --who NAME --what "description"
+
+**Honest limit: this is advisory.** It protects code that asks for it, which is why the rule
+stays in `CLAUDE.md` as well. The lock makes the common case safe and the failure legible; the
+rule covers everything else.
 
 ## 1. Never retype a reference sequence. Generate it.
 
