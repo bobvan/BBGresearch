@@ -68,8 +68,14 @@ Rosum's priority date to the BPS paper, nobody in this lineage calibrates the re
 absolute delay** — they either solve it out (Rosum, legitimate for position) or estimate it
 geometrically (BPS). That is a clean and citable framing for the comb+PPS abstract.
 
-**2. Position, not time.** The claims are positioning claims. Time appears only as a
-nuisance parameter and as the monitor units' shared reference.
+**2. Position-derived time, not time as a product.** *(Amended 2026-09-13: the original
+wording "position, not time" was too strong — [US 8,125,389](https://patents.google.com/patent/US8125389B1/en)
+claims positioning, navigation **and timing**, and the portfolio covers fine timing
+assistance for A-GPS.)* The distinction that survives is structural: their time falls out
+of an over-determined solve for `(x, y, b)` across ≥3 transmitters, which is precisely why
+the receiver's delay can be a nuisance parameter. A clock at a *surveyed* site seeing one
+or two transmitters has no redundancy to absorb `b`. See
+[why-rosum-failed-and-whether-it-transfers](../research/why-rosum-failed-and-whether-it-transfers.md).
 
 **3. Indoor *positioning*, not indoor *timing*.** Their indoor case is well developed and
 was the company's whole pitch. Ours must be the indoor *timing* case, which is a different
