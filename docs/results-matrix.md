@@ -91,10 +91,11 @@ tick is a ~1 kHz feature and lands in the millisecond class; ATSC's Field Sync P
 clock error appears equally in both observables (ch22 1.6σ, ch24 0.5σ, on channels whose
 errors differ 15-fold).
 
-**But it needs ≥4 MHz.** Narrowing the same capture digitally: 137 detections at 4.0 MHz,
-**zero at 3.0 MHz and below**. So this rung belongs in the X310/RSPduo column and **cannot
-appear in the RTL-SDR column at all** — the first row of this matrix where the cheap receiver
-is excluded by bandwidth rather than by precision.
+**Bandwidth — corrected 2026-09-13.** The earlier "≥4 MHz, zero below 3 MHz" used a brick-wall
+mask and is **retracted**. Tapered, detection degrades gracefully and holds to **2.0 MHz**, so
+a single RTL-SDR at 2.4 MS/s reaches 12.0σ on 81 of 82 fields — **this rung does belong in the
+RTL-SDR column.** A second dongle adds only ~1.1× and needs no coherent stitching. See
+[two-dongle sub-bands](measurements/2026-09-13-two-dongle-subbands.md).
 
 **Arrival-time precision, full bandwidth: 6.40 ns robust (9.14 ns rms), 83 fields on ch22.**
 At 41 fields/s that resolves a 5.20 ns VHF pilot cycle in ~0.15 s but needs ~2.7 s for a
