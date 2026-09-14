@@ -100,54 +100,92 @@ arms see the same conditions, rather than running one then the other.
 > the gap between them is widest when the new situation does not resemble the one that taught
 > the lesson.
 
-## Two things this run does NOT settle
+## What this run left open, and how it was closed
 
-**1. The absolute epoch moved 8.6 µs — RESOLVED 2026-09-13, and it was us.**
+**1. The absolute epoch moved 8.6 µs — RESOLVED 2026-09-14: a stale time latch.**
 
-*Original text: "not explained… an 8.6 µs step was observed during acquisition while `ts2phc`
-was still pulling in, which is the likely cause… check the AtomiChron's cable-delay setting
-first." **Both halves of that were wrong.** Found by Caleb, from the record, with no hardware
-touched.*
+> **This section has been wrong twice, in opposite directions, and both wrong versions are
+> preserved below.** That is not tidiness for its own sake: the second wrong version was a
+> *half-correction* — a banner reading RESOLVED over a conclusion already refuted — written in
+> the document about silent failures, within hours of my telling Caleb that a CORRECTED banner
+> above stale text buys the reader's trust and then spends it. We did the thing.
 
-- **`ts2phc` never stepped.** The whole window 07:00–13:00 CDT is 43,378 entries, **all `s2`,
-  zero `s0`, zero `s1`**. The PHC's phase never moved, so "a step during acquisition" is
-  eliminated outright.
-- **`refbase.py` re-arms the comb on every invocation, unaligned.** Line 67 arms the comb with
-  **no** `--align`; line 68 arms the PPS **with** it. The script ran twice — once per
-  reference.
-- **The number is an ordinary uniform draw.** 10444.73 − 1847.77 = 8596.96 ns, which is
-  **0.5502** of the 15.625 µs comb ambiguity and sits 7028 ns from the nearest integer
-  multiple — so not a cell-selection slip either.
+### The answer
 
-**The AtomiChron's cable-delay setting is innocent.** The shift is our own arming phase.
+`refbase.py` calls `set_time_next_pps` **once**, at 13:10:19. The reference was physically
+changed at ~13:16, and the X310's notion of the second was never re-established. **Every
+absolute number for the following four hours is referred to a timebase that no longer existed.**
 
-**Why this doc's conditions line was misleading:** it says the comb was "armed once", which is
-true *within* each run and false *across the pair* — and the entire before/after comparison
-rests on the pair.
+The timeline settles it on its own, at per-second resolution:
 
-**The two-level conclusion is unaffected**, because it is a statement about *spread*, and
-spread does not care about a constant offset. Everything in the table above stands.
+| time (UTC) | event |
+|---|---|
+| 13:10:19 | `refbase.py` latches the X310's second — **once** |
+| 13:16:20 | epoch 1894.6, `ts2phc` offsets ±10 ns, normal |
+| **13:16:56** | **epoch steps to 10489.2 and stays** — +8530 ns |
+| 13:17–13:18:40 | epoch ~10490, `ts2phc` **still normal at ±10 ns** |
+| 13:18:41 | `ts2phc` −87.7 ms → +99.8 ms, frequency railed ±62,499,999 ppb |
+| 13:19:07 | relocked, offset +54 ns |
 
-### The reasoning error worth keeping
+**The epoch stepped 105 seconds before the PHC was disturbed at all.** Any explanation routed
+through the servo or the comb needs the PHC's phase to move first. It had not.
 
-The objection raised against this — that an arbitrary comb phase at arming is *designed for*,
-since the pulse need only land within ±7.8 µs to pick the right cell — **is wrong, and
-instructively so.** The fringe peaks at `φ + n·A`. The pulse picks **n**. It does not touch
-**φ**, which survives into the reported epoch untouched. So a re-arm moves the answer by Δφ
-while every quality indicator stays perfect: the pulse still lands, the coherence is still
-0.99, nothing flags it.
+**The AtomiChron's cable-delay setting is innocent** — and note this is *not* evidence that the
+two GNSSDOs' pulses differ by 8.5 µs either. The disturbance is in the X310's counter, not in a
+measured difference between references.
 
-The design note's line that *"the comb-to-PPS offset is an observable, not an assumption"*
-remains true and still does not rescue the comparison — **comb−PPS is an observable that
-contains φ.** The comb is a valid *relative* instrument within a single arming and an invalid
-*absolute* one across two.
+### The two wrong versions, kept
 
-That makes this the third result today whose apparent physics turned out to be our own
-procedure, after the brick-wall mask and the float64 epoch. The common shape: **a defect in
-method leaves every health indicator green**, because the indicators were designed to catch
-the signal going wrong, not the procedure.
+**Wrong version 1 (original):** *"an 8.6 µs step was observed during acquisition while `ts2phc`
+was still pulling in… check the AtomiChron's cable-delay setting first."* Sent a peer chasing a
+setting on a box that never had a problem.
 
-**2. A quiet interval is still not proof.** The M600 should get a matched *long* run to
+**Wrong version 2 (commit 9c2603a):** recorded Caleb's first hypothesis as the resolution. Two
+claims in it are false, and he refuted both himself within hours:
+
+- *"`ts2phc` never stepped… all `s2`… the PHC's phase never moved."* **The premise is true and
+  the conclusion does not follow.** The PHC moved ±100 ms at 13:18:41 while reporting `s2`
+  throughout. That is [silent failure #5](../reference/agent-handoff-gotchas.md) — *state is
+  not magnitude* — and here it fooled the people who had just documented it.
+- *"The shift is our own arming phase… an ordinary uniform draw."* **Measured false.** 15
+  interleaved armings give a `comb_pps` range of **6.8 ns** unaligned and 13.5 ns aligned out of
+  15625; a KS test rejects uniformity at **p = 1.8 × 10⁻⁵**. Re-arming does not move the phase
+  and `--align` is a no-op, because `1e9 mod 31250 = 0`. That 8596.96 ns is 0.5502 of the
+  ambiguity remains a true statement *about the number* and is not evidence of a draw, because
+  there is no draw.
+
+**Why this mattered more than an ordinary error:** version 2 told the next reader the fix was
+arming discipline. Acting on it means adding `--align` to line 67, measuring no change, and
+having no idea why.
+
+### The reasoning error worth keeping — now with its premise withdrawn
+
+The objection originally raised — that an arbitrary comb phase at arming is *designed for*,
+since the pulse need only land within ±7.8 µs to pick the right cell — was answered with: the
+fringe peaks at `φ + n·A`, the pulse picks **n**, and **φ survives into the reported epoch
+untouched**, so *comb−PPS is an observable that contains φ*.
+
+**That argument is still sound and its premise is false.** φ would indeed survive the pulse if
+it changed — but it does not change, because the comb period divides one second exactly and
+both PEROUTs are SYSTIM-referenced. The comb is a valid absolute instrument across armings
+after all.
+
+Keeping it improves the lesson rather than weakening it: **a correct chain of reasoning resting
+on an unmeasured premise is indistinguishable from a right answer until somebody measures the
+premise.** Nobody had, for two separate hypotheses, for a day.
+
+### What the whole episode is actually an instance of
+
+Four results in two days whose apparent physics was our own procedure — a brick-wall mask, a
+float64 epoch, a stale latch, and this document's own two corrections. The common shape stands:
+**a defect in method leaves every health indicator green**, because the indicators watch the
+signal going wrong, not the procedure. Full reasoning and the measurements that settled it:
+[what moves the calibration](2026-09-14-what-moves-the-calibration.md).
+
+**The two-level conclusion is unaffected throughout**, because it is a statement about *spread*,
+and spread does not care about a constant offset. Everything in the result table above stands.
+
+**2. A quiet interval is still not proof** — *this one genuinely is still open.* The M600 should get a matched *long* run to
 confirm the effect reappears with the old reference and is not something that merely stopped
 happening on its own this afternoon. That is the remaining control.
 
