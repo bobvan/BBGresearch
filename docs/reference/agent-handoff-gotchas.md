@@ -18,11 +18,14 @@ The measurement chain is shared, single-instance hardware:
 - **The SDR takes one streamer at a time.** Two agents capturing concurrently do not get half
   the samples each; they get overflows, or a failed stream, or — worst — a short record that
   still analyses cleanly.
-- **The comb is one PEROUT, and re-arming it mid-campaign corrupts the campaign.** A
-  frequency-mode PEROUT adopts whatever phase it has at arming. Scripts that re-armed per
-  invocation once injected block-to-block shifts into an overnight dataset that were very
-  nearly written up as physics. If a run is in progress, *do not re-arm the comb*, even in a
-  script that "just sets things up".
+- **The comb is one PEROUT — but re-arming it is NOT the hazard we thought.** *Corrected
+  2026-09-14.* Arming a frequency-mode PEROUT whose period divides one second is
+  **deterministic**: 15 interleaved armings span 6.8 ns out of 15625, and a KS test rejects
+  uniformity at p = 1.8×10⁻⁵. The block-to-block shifts once nearly written up as physics were
+  **cell-selection slips driven by weak pulse detection**, not arming phase — they moved in
+  *whole cells*, which an arbitrary phase cannot do. The rule that replaces it is a startup
+  assertion, `1e9 % per_ns == 0`. **The 1 Hz pulse on pin 0 is a different case and still wants
+  `--align`** — see [folding a pulse](folding-a-pulse-against-absolute-time.md).
 - **`ts2phc` dies silently on any `ip link` bounce of its NIC** — which is also the documented
   recovery step for the SDR's link. So an agent recovering the radio can stop the PHC
   discipline for everyone. Health is **recent log output**, not `systemctl status`: it has

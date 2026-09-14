@@ -104,6 +104,16 @@ pulse to ~+300 µs.
 
 Every path-bias number taken before that re-arm was measuring an arbitrary phase.
 
+> **This remains true for the 1 Hz pulse, and is NOT contradicted by the comb result.**
+> *Added 2026-09-14.* Arming a **comb**-rate frequency-mode PEROUT is deterministic, and
+> `--align` is a no-op there. That result was measured only on pin 1 at 32 kHz. **The 1 Hz
+> pulse on pin 0 was never tested**, and the observation above — a 1 Hz output sitting 395 ms
+> off the second until re-armed with an aligned start — says `--align` does something real
+> there, even though `1e9 mod 1e9 = 0` and the divisor rule alone predicts a lock. The likely
+> explanation is that the driver uses the divider path only for short periods and target-time
+> for long ones, where the start time *is* the phase; that is a hypothesis, not a measurement.
+> **Do not strip `--align` from the PPS arming on the strength of the comb result.**
+
 **Check the output, not the servo.** A locked servo and an aligned output are
 different claims, and only one of them is what the measurement depends on.
 

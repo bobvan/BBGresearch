@@ -116,9 +116,10 @@ from phase corrections is worth the bias machinery — and we have already shown
 - **Tune the servo.** Lag-1 autocorrelation of +0.572 on stock defaults says the loop is
   sluggish for this TCXO. Tightening it attacks the 52.6 ppb wander directly, which is the
   thing limiting the comb's epoch over long spans.
-- **Stop re-arming the comb.** Our test scripts call `phcout perout` at every invocation,
-  which re-randomises the comb's phase and injected block-to-block level shifts into the
-  overnight data. Arm once; never re-arm inside a measurement campaign.
+- ~~**Stop re-arming the comb.**~~ **REFUTED 2026-09-14 — re-arming does not re-randomise
+  anything.** Arming is deterministic for any period dividing one second. What the scripts
+  should assert instead is `1e9 % per_ns == 0` at startup. *(The 1 Hz pulse on pin 0 is a
+  separate, untested case that empirically does need `--align`.)*
 - **Measure in matched short windows.** Independent of the design choice: taking the comb and
   the signal over the same short window makes the servo's wander common-mode, which is worth
   an order of magnitude on its own.

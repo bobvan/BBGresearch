@@ -54,10 +54,12 @@ the X310's DDC rather than of any particular front end or estimator.
 ## What the intercept is, and is not
 
 Solving the two points gives an intercept of **−35.4 ns**. A negative *path* delay is
-impossible, and here it is not one: with a comb in frequency mode the epoch is arbitrary,
-because the output takes whatever phase it has at arming. So the intercept is
-**(comb epoch offset + path delay) modulo 10 µs**, and a negative value is perfectly
-ordinary.
+impossible, and here it is not one: the intercept is **(comb epoch offset + path delay) modulo
+10 µs**, and a negative value is perfectly ordinary. **The conclusion stands; the reason given
+for it originally does not.** It said the epoch is *arbitrary* because the output takes whatever
+phase it has at arming. Arming is in fact deterministic, so the comb epoch offset is a fixed
+constant rather than a random one — still unknown, still folded into the intercept, but
+reproducible. *(Mechanism corrected 2026-09-14: arming a frequency-mode PEROUT whose period divides one second is **deterministic**, not arbitrary — 15 interleaved armings span 6.8 ns of 15625, KS rejects uniformity at p = 1.8e-5. See [the divisor rule](../design/phc-phase-vs-syntonization.md).)*
 
 This is a clean confirmation of the division of labour the architecture assumes, seen from
 the other side:
