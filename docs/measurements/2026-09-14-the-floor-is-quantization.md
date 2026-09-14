@@ -1,5 +1,42 @@
 # The floor is EXTTS quantization, and it is correlated — which is why averaging fails
 
+> ## ⚠ ATTRIBUTION DOWNGRADED 2026-09-14 — the title is stronger than the evidence
+>
+> Prompted by the lead agent's toy PI-loop simulation, which predicted our bench should
+> *dither* where we measure flat TDEV. Chasing that contradiction against our own numbers:
+>
+> - **The bench is not in the no-dither limit.** Per-sample phase wander is ~3 ns against an
+>   8 ns tick (**wander/tick ≈ 0.38**), and the identical-adjacent fraction is ~15% — the
+>   reading **moves 85% of the time**. That is a quantizer crossing bin boundaries constantly,
+>   not a frozen one.
+> - **A dithering quantizer contributes white PM, and white PM is excluded by our own TDEV.**
+>   A 2.31 ns white term on top of *any* flicker floor forces a visible fall over τ×256:
+>   1.83× under a 1.5 ns floor, 1.36× under 2.5 ns, 1.29× under 2.8 ns. **We measure 1.00×,
+>   flat to ~2%.** There is essentially no white component at the level quantization would
+>   contribute.
+>
+> So the two legs of the argument below pull against each other: the **magnitude** match wants
+> a non-dithering quantizer, and the **flatness** we measure is inconsistent with a dithering
+> one contributing at that magnitude. Both cannot be satisfied by the simple model.
+>
+> **What survives:** 8 ns quantization is real (PePPAR-Fix measured it on this part family) and
+> it bounds a term of order 2.3–3.3 ns. **What does not:** that it *is* our 2.8 ns floor. The
+> magnitude agreement may be coincidence, and the flat TDEV may belong to an unidentified
+> flicker source. *Attribution: plausible, not established.*
+>
+> **This is the same failure I spent the night documenting** — a confirming test read for its
+> headline and not its shape. "Everything now fits" below was assembled without checking that
+> the dither and TDEV legs were mutually consistent.
+>
+> **The decisive measurement is now necessary rather than confirmatory:** the
+> identical-adjacent fraction on **raw** EXTTS timestamps, and a TDEV comparison against an
+> external reference that is not itself quantized.
+>
+> The **design** consequence in
+> [quantization in a closed timing loop](../design/quantization-in-a-closed-timing-loop.md) is
+> **not** affected: it rests on the mechanism and on clock-rate arithmetic, not on this
+> attribution.
+
 **2026-09-14.** Resolves the 2.8–3.4 ns floor left open by
 [the baseline](2026-09-14-corrected-baseline.md) and
 [the load test](2026-09-14-load-test-the-floor-survives.md). **It is not the servo.** The load
@@ -63,7 +100,7 @@ and **flat TDEV**, which is what we observe.
 *Caveat: these are the servo's reported offsets, not raw EXTTS timestamps, so the statistic is
 indicative rather than the literal one PePPAR-Fix defines.*
 
-## Everything now fits
+## What was claimed to fit — see the banner, these legs conflict
 
 | observation | explained by |
 |---|---|

@@ -64,7 +64,7 @@ That makes the options exhaustive, and leaves one:
 | option | verdict |
 |---|---|
 | **calibration** | cannot track a per-lock reroll |
-| **averaging** | cannot touch a standing bias — see the flat TDEV over 256× in τ |
+| **averaging** | cannot touch a standing bias — true by definition of a standing bias, and independent of whether our bench floor is one |
 | **dither** | converts the per-lock constant into zero-mean noise that *does* average |
 
 **So dither is not the best option; it is the only one.** It must be a *designed input*, sized
@@ -79,21 +79,49 @@ is a few lines.
 1. **The flown module's EXTINT time-mark granularity.** Gating. It sets both the standing bias if
    the loop is tight and the required dither amplitude if it is not. This is now a product
    parameter, not a curiosity.
-2. **Is the per-lock draw actually uniform?** The table above assumes it is, giving sd = q/√12.
-   But a loop that consistently approaches its bin from the same side would settle near that
-   edge, concentrating the bias near ±½ tick rather than spreading it — **worse than uniform, not
-   better.** Which applies depends on approach direction and whether the crystal's drift
-   randomises it. Untested.
+2. **Is the approach direction repeatable across power cycles?** This replaces the narrower
+   question "is the draw uniform", and it is the one that matters, because **the two candidate
+   answers pull in opposite directions and one of them partly rescues calibration:**
+
+   | approach direction | bias magnitude | across locks | calibratable? |
+   |---|---|---|---|
+   | consistent | larger | **repeatable** | **partly yes** |
+   | random | smaller | **rerolls** | no |
+
+   So the fallback above is not quite empty: if the approach is repeatable, a per-unit
+   calibration recovers some of it. Dither fixes both cases, so the requirement stands — but the
+   doc should not imply calibration is categorically dead until this is measured.
+
+   A toy PI loop (lead agent, **crude model, not evidence**) suggests the settling point is
+   neither uniform nor edge-seeking but a deterministic function of loop gains — with the sign
+   *opposite* the approach direction, from integrator overshoot — and that the
+   standing-bias/dither boundary is sharp. It also predicted our bench should dither where we
+   measure flat TDEV, which is why it is labelled a model and not a result.
+
+   **The upshot is the negative one: this cannot be settled by argument.** The settling
+   behaviour depends on gains and residual drift in a way that neither "uniform" nor
+   "edge-seeking" captured, and small differences in residual flip the regime.
 3. **Confirm both ticks by measurement**, not from clock rates — a GCD over random subsets of raw
    timestamps (not one GCD over everything: a single non-conforming sample collapses it to 1).
 4. **UBX-TIM-TM2 carries no qErr.** The app note's compensation path is TIM-**TP**, and is "only
    valid if a 1 Hz time pulse is used", so per-sample subtraction is unavailable on the time-mark
    path. Filtering only — which works *only if it dithers*, i.e. only if item 1 is handled.
 
-## The diagnostic, for both benches
+## The diagnostic — necessary, not confirmatory
 
 The **fraction of identical adjacent timestamps** (PePPAR-Fix). Near 0% means healthy dither;
 high means a dead zone. It works unchanged on an EXTTS series and an EXTINT series, and it is a
 few lines. On our bench, computed indirectly from `ts2phc`'s own per-second offsets, it is
-**14.5% and 15.4%** across two independent windows — intermediate, and consistent with the flat
-TDEV we measure.
+**14.5% and 15.4%** across two independent windows — i.e. the reading **moves 85% of the time**,
+which is *not* a dead zone.
+
+That sits awkwardly with our flat TDEV rather than confirming it, and chasing the discrepancy is
+what downgraded the bench attribution
+([see the banner](../measurements/2026-09-14-the-floor-is-quantization.md)). A quantizer crossing
+bins 85% of the time should contribute white PM, and white PM at 2.31 ns would force a visible
+fall in TDEV that we do not see.
+
+**Nothing in this design note depends on resolving that.** The argument here is mechanism plus
+clock-rate arithmetic: *if* a loop holds its residual below its own tick, *then* it manufactures
+a per-lock standing bias, and at 20.83 ns that bias exceeds the gen-1 budget. Whether our
+particular bench is currently in that regime is a separate question — and an unresolved one.
