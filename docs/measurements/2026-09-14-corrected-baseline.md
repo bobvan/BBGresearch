@@ -102,6 +102,11 @@ internal to the instrument.
 > load square wave on the host, per the 2026-09-09 method. If the 2.8 ns moves with load it is
 > pickup; if it does not, the servo becomes the leading suspect and priority 7 is the way in.
 > Interleave the load phases rather than sweeping them.
+>
+> **RUN 2026-09-14, and the floor survived it** — load raised CPU temperature 9.9 °C and the
+> scatter by +0.152 ± 0.201 ns (0.76 σ), against the 2.9× that pickup would give, with no step
+> at the edges. Not host switching noise. See
+> [the load test](2026-09-14-load-test-the-floor-survives.md).
 
 The figure also **reproduces**: the AtomiChron run gave epoch sd 2.74 ns over 225 minutes,
 against 2.78 ns here over 221. Two runs, different days, same floor.
