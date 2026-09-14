@@ -155,7 +155,28 @@ TDEV result — turned out to carry **no detectable payload at all**.
 measurement bandwidth, and it must be stated with one.** Record which observable was strong,
 in what bandwidth, and what that predicts for every other observable on the same signal.
 
-## The habits behind all four
+## 4. A quantity that gets *larger* when things get *better* is not an error metric
+
+Two references were compared on the scatter of their `ts2phc` **frequency correction**, and
+the one with the larger scatter was reported as worse. That is the wrong axis entirely: the
+frequency correction is the servo's **control signal**, not its residual. A loop working
+harder and succeeding produces *more* correction activity and *less* offset.
+
+**The tell is the pairing:** larger frequency sd *alongside* smaller offset sd. No error
+metric behaves that way.
+
+A colleague on a neighbouring project keeps the same rule one level out — *a disciplined
+clock's correction series is servo tracking error, not oscillator noise; never A/B it against
+a free-running one* — with its own diagnostic signatures (offsets near 1e-15, bounded phase,
+ADEV falling as 1/τ: the fingerprints of a control loop rather than a physical oscillator).
+Both are the same mistake, and both are caught by asking **which direction does this number
+move when the system improves?**
+
+Generalised: before comparing two systems on any quantity, check that it is an *output error*
+and not an *input effort*. Effort metrics — correction magnitude, retry counts, iterations to
+converge, gain applied — all get worse-looking as the thing they serve gets better.
+
+## The habits behind all five
 
 These are the repo's standing rules, and each was earned by a retraction:
 

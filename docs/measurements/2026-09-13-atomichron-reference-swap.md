@@ -84,10 +84,21 @@ So the M600 is marginally better at millisecond scales and the AtomiChron is dec
 from minutes upward, which is the sensible shape: short-term is dominated by the local crystal
 and servo, long-term by the reference's own stability and — here — by the bimodal defect.
 
-**The millisecond row is not clean enough to lean on.** The two runs were at different times of
-day under different RF conditions, and the AtomiChron run had lower pulse detection sigma
-(16.8 vs 20.0), so part of that 0.28 ns could be conditions rather than reference. It is
-reported because it points the opposite way to everything else, not because it is established.
+**The millisecond row is not yet even a hypothesis.** Three confounds — time of day, RF
+conditions, and a lower pulse detection sigma on the AtomiChron run (16.8 vs 20.0) — any one
+of which could produce 0.28 ns, and **sequential runs cannot separate them.** It is reported
+because it points the opposite way to everything else, not because it is established.
+
+Testing it needs an **interleaved** A/B: alternate the references on a short cycle so both
+arms see the same conditions, rather than running one then the other.
+
+> **This project already had that rule and still missed it.** `docs/research/comb-disciplined-sdr.md`
+> has carried *"interleave every condition — a sequential sweep attributes drift to whatever
+> was being swept"* since 2026-09-12, written after a paired test overturned an apparent gain
+> effect. The reference comparison was then run sequentially anyway, because a hardware swap
+> does not *look* like a swept condition. **A rule written down is not a rule applied**, and
+> the gap between them is widest when the new situation does not resemble the one that taught
+> the lesson.
 
 ## Two things this run does NOT settle
 
