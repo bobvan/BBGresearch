@@ -132,6 +132,30 @@ is a few lines.
    Two consequences. For the field design, **do not assume the loop will average the quantizer
    away**; on the bench it demonstrably would not. And for priority 7, the servo is
    under-damped by default and nobody chose that.
+
+   **The lever, quantified.** Scaling `kp` alone is the obvious reach and it is **wrong** — it
+   changes damping, barely moves bandwidth, and is non-monotonic in N:
+
+   | `kp` | 0.70 | 0.40 | 0.10 | 0.05 |
+   |---|---|---|---|---|
+   | ζ | 0.639 | 0.365 | 0.091 | 0.046 |
+   | N | 0.90 | 1.12 | 0.54 | 0.29 |
+
+   Scaling **both** gains — `kp`×f and `ki`×f² — leaves ζ exactly invariant (the f cancels in
+   `kp/2√ki`) and lowers only the bandwidth. That averages properly:
+
+   | scale f | 1.00 | 0.30 | **0.10** | 0.05 | 0.03 |
+   |---|---|---|---|---|---|
+   | ωₙ (rad/s) | 0.548 | 0.164 | **0.055** | 0.027 | 0.016 |
+   | N | 0.9 | 5.0 | **16.9** | 34.6 | 58.2 |
+
+   **A loop 10× slower at the same damping reaches N ≈ 17.** So the lever is *loop speed at
+   constant damping*, and the required factor is about ten.
+
+   That also sharpens the field trade into a genuine optimum rather than a direction: slower
+   averages the quantizer away but tracks oscillator wander worse, so the answer sits between
+   "tight enough to hold the TCXO" and "slow enough to average a 20.83 ns tick".
+   *(Lever found by the lead agent; independently reproduced here.)*
 4. **Confirm both ticks by measurement**, not from clock rates — a GCD over random subsets of raw
    timestamps (not one GCD over everything: a single non-conforming sample collapses it to 1).
 5. **UBX-TIM-TM2 carries no qErr.** The app note's compensation path is TIM-**TP**, and is "only

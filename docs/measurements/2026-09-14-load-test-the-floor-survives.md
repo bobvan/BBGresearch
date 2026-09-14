@@ -86,6 +86,21 @@ alternative has just been eliminated, and the test that settles it is a delibera
 **This promotes priority 7 (servo design) from "limits everything beyond a few ms" to "the
 leading candidate for the floor we actually have".**
 
+## A positive result hiding inside the null (added 2026-09-14)
+
+The load test's headline is a null — load does not change our epoch scatter. But the servo's own
+statistics are **not** null across the same phases:
+
+| | ts2phc offset lag-1 | our epoch sd |
+|---|---|---|
+| load off | +0.112 | 3.208 ± 0.292 ns |
+| load on | **+0.243** | 3.360 ± 0.397 ns |
+
+**CPU load changes the loop's character while leaving our measurement untouched.** That is a
+clean separation of two things this project has been conflating since the 2026-09-09 pickup work
+— "the host affects the servo" and "the host affects our numbers" are different claims, and here
+the first is true and the second is not.
+
 ## Limits, stated plainly
 
 - **Only CPU switching noise was driven.** Other environmental mechanisms — the splitter's
