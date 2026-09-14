@@ -30,6 +30,27 @@ loop that drives the arrival to a fixed position against its own quantizer — t
 loop, not the hardware. Reasoning about the oscillators while ignoring the feedback path gets
 this backwards.
 
+### The wrong turn, recorded
+
+The first reading of this was that field BBG escapes the problem by topology: the PHC becomes its
+own GPSDO, disciplined from EXTINT timestamps against the TCXO *inside* the GNSS module rather
+than from the PPS it is itself timestamping, so the two oscillators are independent and the
+module's free wander supplies the dither the bench lacks.
+
+**That is wrong, and the way it is wrong is the reason this note exists.** The field loop is not
+open. Our servo drives the PHC's pulse to a target *as measured by the module*, and a closed loop
+that succeeds is precisely one that drives its arrival to a fixed position against its own
+quantizer — that is what "locked" means. Independence of the two oscillators does not survive the
+feedback path that couples them. Swapping `ts2phc` for our own code changes the implementation
+and not the structure.
+
+The error was reasoning about the hardware while ignoring the feedback path, and it is the same
+shape as reading a servo's correction series as though it were oscillator noise. Both forget that
+a loop is in the picture. What replaces it is not a statement about topology at all: **does the
+residual wander at the quantizer exceed one tick?**
+
+*(The wrong turn was mine; the diagnosis and this paragraph are the lead agent's.)*
+
 ## Two quantizers, and the field one is worse
 
 | | clock | tick | uniform RMS | standing bias |

@@ -28,6 +28,28 @@
 > headline and not its shape. "Everything now fits" below was assembled without checking that
 > the dither and TDEV legs were mutually consistent.
 >
+> ### A candidate resolution, which reduces the tension without closing it
+>
+> The lead agent proposes that the two legs *can* both hold: dithered quantization enters as
+> white PM **at the quantizer**, but what reaches our epoch is the **loop's output**, and a servo
+> that averages N samples emits w₀/√N. At N ≳ 16 the quantization becomes invisible under a
+> 2.8 ns flicker floor (fall 1.021×), which would reconcile "the bench dithers" with "TDEV is
+> flat". The mechanism is correct and I had ignored it — I compared the quantizer's white noise
+> to our output as though the loop were not between them.
+>
+> **But it does not close with the loop we appear to have.** Measured on the load-run offset
+> series (n = 4201): **integrated correlation time 5.7 samples**, lag-1 +0.213. At N = 5.7 the
+> predicted fall is **1.058×** against a measured **1.000×** with 1.1% scatter across the nine
+> τ points — roughly a 5 σ shortfall. The resolution needs N ≳ 16.
+>
+> *Caveat that cuts both ways:* the integrated correlation time of the **offset** series is a
+> proxy for the loop's noise-to-output transfer, not that transfer itself. It is the best number
+> we have and it is not the right one.
+>
+> *Also worth flagging on its own:* lag-1 is **+0.213** here against **+0.572** quoted in the
+> design note from an earlier run. The loop's behaviour is not stationary between runs, which
+> matters for anyone planning to tune it.
+>
 > **The decisive measurement is now necessary rather than confirmatory:** the
 > identical-adjacent fraction on **raw** EXTTS timestamps, and a TDEV comparison against an
 > external reference that is not itself quantized.
