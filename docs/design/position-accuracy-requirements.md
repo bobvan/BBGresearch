@@ -122,3 +122,79 @@ post-processed solution is not a compromise — it is the preferred answer.
   plus a stated offset — but only if the record can hold the offset alongside.
 - **A transmitter's phase centre may not be a point.** A large panel array's radiation centre
   can vary with azimuth, which puts a floor on how well the inverted solve can ever do.
+
+---
+
+## How much anchor dispersion does the transmitter solve need?
+
+*Added 2026-09-13, answering Bob directly. Anchors survey themselves to centimetres; the
+transmitter solve is then the **dual** of ordinary GNSS DOP — the anchors are the "satellites",
+seen from the transmitter, and the transmitter's clock is the nuisance parameter that the
+receiver clock usually is.*
+
+Design-matrix row per anchor: the unit vector from transmitter toward that anchor, plus 1 for
+the clock. HDOP for N anchors spread uniformly over an azimuth span, **as seen from the
+transmitter**:
+
+| span | N=3 | N=4 | N=6 | N=8 | N=12 |
+|---|---|---|---|---|---|
+| 10° | 322 | 296 | 269 | 248 | 218 |
+| 30° | 36.1 | 33.1 | 30.1 | 27.8 | 24.4 |
+| 60° | 9.25 | 8.52 | 7.74 | 7.14 | 6.25 |
+| 90° | 4.30 | 3.98 | 3.60 | 3.32 | 2.89 |
+| 120° | 2.58 | 2.40 | 2.17 | 1.99 | 1.73 |
+| **180°** | **1.41** | **1.32** | **1.17** | **1.06** | **0.91** |
+| 240° | 1.15 | 1.03 | 0.88 | 0.78 | 0.66 |
+| 360° | 1.15 | 1.00 | 0.82 | 0.71 | 0.58 |
+
+**Span dominates count, and not by a little.** Going from 3 anchors to 12 buys ~1.5×. Going
+from 30° to 180° buys ~25×. **Three anchors spread over 180° beat twelve packed into 30°** by
+a factor of 17. Anchor siting is a geometry problem, not a headcount problem.
+
+**It saturates around 180–240°.** Past that there is essentially nothing left to win, which is
+fortunate here: Lake Michigan removes roughly the eastern half of the azimuth circle around
+the downtown towers, so **~180° is Chicago's practical ceiling — and 180° already gives
+HDOP ≈ 1.** The lake costs us almost nothing.
+
+### Two structural points that fall out
+
+**Height is unobservable; do not solve for it.** Every anchor sits at essentially zero
+elevation angle from a tower a few hundred metres up, so the vertical is ill-conditioned no
+matter how many anchors there are. Constrain height from tower records and solve the
+horizontal only. This is the one place the satellite analogy breaks down — GNSS gets its
+vertical from elevation diversity we structurally cannot have.
+
+**Equal ranges make radial position degenerate with the transmitter clock.** Move the
+transmitter along the mean line of sight and a clock shift absorbs it exactly. Azimuth spread
+breaks the degeneracy along with everything else — condition number of the design matrix runs
+5615 at 5° span, 155 at 30°, 16 at 90°, **3.6 at 180°.** Range diversity helps too, but wide
+azimuth makes it unnecessary to engineer separately.
+
+### The binding constraint is not geometry
+
+With HDOP ≈ 1, transmitter position error ≈ the per-anchor **range** error. That is where the
+problem actually lives:
+
+| term | current value |
+|---|---|
+| needed for a 10 km metro baseline (see above) | **0.9 m** |
+| within-capture timing, best channel | 1.4 ns = **0.4 m** |
+| capture-to-capture, measured | 250 ns = **75 m** |
+
+**The geometry requirement is nearly free and the per-anchor multipath is ~80× too large.**
+Worse, [the 250 ns is flicker-PM with flat TDEV](../measurements/2026-09-13-pn511-two-transmitter-differential.md)
+from 46 s to 25 minutes, so it does not average down on any timescale we have tested.
+
+There is one important caveat that could shrink it a lot: **a transmitter's own clock wander is
+common to every anchor and is absorbed by the clock parameter**, so only the *site-specific*
+part of that 250 ns maps into position error. We cannot separate the two with one receiver.
+
+> **The experiment that matters, therefore, is two receivers on one transmitter, differenced.**
+> That isolates per-site multipath from transmitter wander, and it decides whether the
+> transmitter census is limited at 75 m or at something far better. It needs the second
+> receiver chain arriving this week, and it should come before any census attempt.
+
+Note the asymmetry this creates with our own timing use: a per-anchor multipath **bias** that is
+static does not hurt that anchor's timing (it calibrates out with everything else in the path)
+but **does** bias the transmitter solve, because it is not common to the other anchors. Clean
+line of sight matters more for a census anchor than for a timing-only node.
