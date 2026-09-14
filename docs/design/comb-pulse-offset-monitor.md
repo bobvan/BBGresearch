@@ -1,0 +1,99 @@
+# A procedure assertion for the injector: the comb–pulse offset monitor
+
+*2026-09-13. Specified, not built. Prompted by three separate results in one day whose
+apparent physics turned out to be our own method — a brick-wall spectral mask, a float64
+epoch, and an unaligned comb re-arm — and by a
+[PePPAR](../reference/agent-handoff-gotchas.md) monitor called **qVIR** that exists for no
+purpose except to prove that a correlation is still working.*
+
+## The gap this fills
+
+Every quality indicator we have watches **the signal**: pulse detection sigma, comb coherence,
+fringe jitter, ts2phc offset. Not one of them watches **the procedure**.
+
+That is exactly how tonight's 8.6 µs got through. An unaligned comb re-arm between two runs
+moved the reported epoch by 8596.96 ns — and pulse detection stayed at 17σ, coherence stayed
+at 0.99, ts2phc stayed `s2` at ±5 ns. **Every light stayed green while the instrument's zero
+moved by half a comb cell.**
+
+qVIR's shape is the one to copy: cheap, continuous, fails loud, measures nothing about signal
+quality, and carries a categorical rule rather than a judgement call.
+
+## The observable
+
+Both signals are already in every capture, so this costs nothing to compute:
+
+    m  =  ((t_comb − t_pps) + A/2) mod A  −  A/2        A = 15.625 µs
+
+the comb grid's phase relative to the pulse, reduced to ±A/2. **It should be a constant.**
+
+It is constant under everything the system is supposed to do — including frequency steering,
+because both PEROUTs integrate the same rate, so their mutual offset is rigid and diverges
+only under a phase *step*, which `ts2phc` does not perform while in `s2`.
+
+## Two assertions, both procedural
+
+**A1 — STABILITY. `m` must not move.** A jump means a procedural event, and its *size*
+classifies it:
+
+| jump in `m` | meaning | action |
+|---|---|---|
+| ≲ 1 ns | nothing; that is jitter | — |
+| a **fraction** of A | the comb was **re-armed** | every absolute epoch before and after is on a different zero |
+| an **integer multiple** of A | not `m` at all — see A2 | |
+
+This is the `mod A` histogram used to diagnose the 8.6 µs, run continuously instead of
+forensically.
+
+**A2 — MARGIN. `|m|` must stay well below A/2.** A cell-selection slip happens when pulse
+detection error exceeds the distance to the cell boundary. So
+
+    margin = A/2 − |m| = 7812.5 ns − |m|
+
+is the **slip headroom**, and it is *predictive* rather than diagnostic: it says slips are
+becoming likely **before** any occur. Pair it with the measured driver — slip rate was 20.6%
+in the lowest pulse-sigma decile against 0.3% elsewhere — and the alarm is a joint one: small
+margin **and** low pulse sigma.
+
+## The categorical rules
+
+Stated as rules, not guidance, because that is what makes qVIR work:
+
+1. **If `m` moves by more than a few ns inside a campaign, the campaign's absolute epochs are
+   void across the jump.** Spreads computed within each segment survive; anything comparing
+   across it does not.
+2. **Never compare absolute epochs from two invocations without asserting `m` matched.** A
+   campaign that spans two invocations is still one campaign.
+3. **If `margin` falls below ~1 µs, stop trusting cell selection** and fix the pulse before
+   continuing.
+
+## Why this is the right shape
+
+- **It is an observable, not bookkeeping.** An arming counter in a file would also catch a
+  re-arm, but only one we performed ourselves through our own wrapper. `m` catches a re-arm
+  from any cause, including one nobody logged.
+- **It separates the two failures that look identical in the output.** Both a re-arm and a
+  slip move the reported epoch by comb-ambiguity-sized amounts. Fractional versus integer
+  distinguishes them, and they have entirely different fixes — one is an arming discipline
+  problem, the other a pulse-drive problem.
+- **It cannot be satisfied by a healthy signal.** That is the whole point, and it is why no
+  existing indicator substitutes for it.
+
+## Handover
+
+**`refbase.py` and the injector scripts belong to Caleb**, who holds the radio and is running
+a pre-registered arming experiment tonight on precisely this question. This is a
+specification for him to implement, adapt, or reject on the evidence — tonight's unaligned
+versus `--align` arms will say what the arming call actually does, which is a better basis
+than this note's assumptions.
+
+Two things that note deliberately does not decide:
+
+- **Whether `--align` on a *frequency-mode* PEROUT does what it does on target-time mode.**
+  Our own record says frequency mode ignores phase steps and follows frequency only, so the
+  flag may not mean what it appears to.
+- **Whether the real fix is to stop re-arming entirely.** Our standing rule is never to re-arm
+  inside a campaign, and `refbase.py` violates that rule on every invocation. A monitor that
+  reliably detects a thing we should not be doing is a weaker fix than not doing it — but it
+  is still worth having, because the rule has now been broken by our own code while every
+  indicator read healthy.
