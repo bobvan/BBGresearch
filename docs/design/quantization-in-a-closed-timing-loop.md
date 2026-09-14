@@ -1,0 +1,99 @@
+# Quantization in a closed timing loop: why dither is the only fix
+
+**Design note, 2026-09-14.** Arising from a bench measurement
+([the floor is quantization](../measurements/2026-09-14-the-floor-is-quantization.md)) that turns
+out to constrain the **field** design harder than the bench one. This is the first result that
+bears directly on whether the gen-1 10 ns target closes.
+
+## The mechanism, stated generally
+
+Any servo that disciplines a clock from a **quantized** measurement of its own output faces this.
+The loop drives the measured error to zero; the measurement can only resolve one tick; so the
+loop stops as soon as the *measured* error reads zero — which is true for any true error inside
+that bin. Where in the bin it stops is set by the path it took getting there.
+
+The single question that decides the character of the result:
+
+```
+does the RESIDUAL WANDER AT THE QUANTIZER exceed one tick?
+
+    residual >> tick    arrival sweeps the grid, errors decorrelate, averages as 1/√N
+    residual << tick    the same error every time: a STANDING BIAS, up to ±½ tick
+```
+
+**A tighter loop makes it worse.** This is the counter-intuitive part and the one most likely to
+be got wrong: the instinct on meeting a floor is to tighten the servo, and tightening drives the
+residual further below the tick and locks the bias in harder.
+
+It is also why "independent oscillators" is not a defence. A closed loop that succeeds *is* a
+loop that drives the arrival to a fixed position against its own quantizer — the coupling is the
+loop, not the hardware. Reasoning about the oscillators while ignoring the feedback path gets
+this backwards.
+
+## Two quantizers, and the field one is worse
+
+| | clock | tick | uniform RMS | standing bias |
+|---|---|---|---|---|
+| **bench** — i226 EXTTS, `ts2phc` from an external GPSDO | 125 MHz | 8.00 ns | 2.31 ns | ±4.00 ns |
+| **field** — u-blox EXTINT time mark, our own servo | 48 MHz | **20.83 ns** | **6.01 ns** | **±10.42 ns** |
+
+The field quantizer is **2.6× coarser**, and against the 10 ns gen-1 target
+([accuracy goals](../../docs/design/README.md)) a ±10.42 ns standing bias is **104% of the
+budget** on its own.
+
+*Confidence: **derived**, both rows.* They come from clock rates — the i226's 125 MHz SYSTIM
+(PePPAR-Fix measured 8 ns directly on this part family) and u-blox's stated 48 MHz internal clock
+— **not** from timestamps we have taken. Neither has been confirmed by a GCD test on raw
+timestamps here.
+
+The 48 MHz figure is from `Timing_AppNote_(GPS.G6-X-11007)`, which is **u-blox 6 era**. The module
+actually flown must be measured.
+
+## Why calibration cannot fix it — the step that closes the argument
+
+A standing bias is constant *while the loop holds one bin*, which makes it look exactly like the
+thing this project already measures for a living: a fixed receiver delay. **That is the wrong
+reach.**
+
+**The constant is re-drawn on every lock.** A reboot, a GNSS outage, any reacquisition — the loop
+settles in a different bin, and the bias is a fresh draw each time. A deployed clock restarts.
+**A calibration cannot remove a constant that changes every time the unit power-cycles.**
+
+That makes the options exhaustive, and leaves one:
+
+| option | verdict |
+|---|---|
+| **calibration** | cannot track a per-lock reroll |
+| **averaging** | cannot touch a standing bias — see the flat TDEV over 256× in τ |
+| **dither** | converts the per-lock constant into zero-mean noise that *does* average |
+
+**So dither is not the best option; it is the only one.** It must be a *designed input*, sized
+against the quantizer (~21 ns in the field), not a fallback.
+
+There is a real advantage to the field design here, and it is worth naming: on the bench,
+`ts2phc` is stock and dither is **not injectable at all**. In the field the servo is ours, so it
+is a few lines.
+
+## Open, and worth resolving before the design is committed
+
+1. **The flown module's EXTINT time-mark granularity.** Gating. It sets both the standing bias if
+   the loop is tight and the required dither amplitude if it is not. This is now a product
+   parameter, not a curiosity.
+2. **Is the per-lock draw actually uniform?** The table above assumes it is, giving sd = q/√12.
+   But a loop that consistently approaches its bin from the same side would settle near that
+   edge, concentrating the bias near ±½ tick rather than spreading it — **worse than uniform, not
+   better.** Which applies depends on approach direction and whether the crystal's drift
+   randomises it. Untested.
+3. **Confirm both ticks by measurement**, not from clock rates — a GCD over random subsets of raw
+   timestamps (not one GCD over everything: a single non-conforming sample collapses it to 1).
+4. **UBX-TIM-TM2 carries no qErr.** The app note's compensation path is TIM-**TP**, and is "only
+   valid if a 1 Hz time pulse is used", so per-sample subtraction is unavailable on the time-mark
+   path. Filtering only — which works *only if it dithers*, i.e. only if item 1 is handled.
+
+## The diagnostic, for both benches
+
+The **fraction of identical adjacent timestamps** (PePPAR-Fix). Near 0% means healthy dither;
+high means a dead zone. It works unchanged on an EXTTS series and an EXTINT series, and it is a
+few lines. On our bench, computed indirectly from `ts2phc`'s own per-second offsets, it is
+**14.5% and 15.4%** across two independent windows — intermediate, and consistent with the flat
+TDEV we measure.
