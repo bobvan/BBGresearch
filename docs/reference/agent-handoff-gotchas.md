@@ -8,6 +8,30 @@ If you read nothing else: **the lab is a set of singletons, the reference sequen
 generated and never typed, peak height is trustworthy where peak position is not, and a
 strong carrier says nothing about the payload behind it.**
 
+## Index by the claim you are about to make
+
+*Added 2026-09-14, for a specific reason. Three times in two days the applicable rule was
+already written here and was not reached for. Caleb diagnosed why: **every rule below is
+indexed by the situation that taught it** ("when you sweep a condition…", "when you use
+`pgrep`…"), and a rule indexed by its setup only fires when the setup looks familiar. A clean
+overnight baseline does not resemble a noisy afternoon with a splitter on the bench. **A rule
+indexed by the question you are asking gets reached for.** So: find your claim, not your
+apparatus.*
+
+| If you are about to say… | Ask first |
+|---|---|
+| "this is a **floor** — it doesn't average down" | Was the suspected cause *driven*? A flat TDEV is equally the signature of a stationary interferer (§6). Stationary load makes pickup look like a floor. |
+| "**it reproduced**, so it's real" | Reproducibility separates a real effect from *noise*, never from a *constant artifact* (§6). |
+| "**A is better than B**" | Is that quantity an output *error* or an input *effort*? Effort gets larger as things improve (§4). |
+| "this channel is **strong** / usable" | Strong in what bandwidth? A carrier says nothing about the payload behind it (§3). |
+| "the **test confirms** my hypothesis" | Does its *shape* agree, or only its headline? Whole-cell quantisation once "confirmed" a mechanism that predicts a uniform spread. |
+| "these two runs are **comparable**" | Interleaved or sequential? Anything re-armed, re-latched, or reconfigured between them? |
+| "the **run started** / finished" | Wait on an artefact, never a process match — `pgrep -f` matches its own command line. |
+| "this **timing number** is real" | Peak *position* is not peak *height*; brick-wall masks destabilise position; never do ns arithmetic on an absolute Unix epoch. |
+| "the reference **sequence** is right" | Generated from the spec at run time, or typed? A wrong PN correlates to noise and looks like an absent signal (§1). |
+| "**nothing else** is using the hardware" | Check the lock. Worktrees isolate git, not instruments (§0). |
+| "every **indicator is green**" | Do any of them watch the *procedure*? Ours watch the signal, and the procedure is what has failed (§5, and the whole page). |
+
 ## 0. Worktrees isolate git. They do not isolate the instruments.
 
 This is the one that has no defence in code, and it is new — it did not matter while a single
