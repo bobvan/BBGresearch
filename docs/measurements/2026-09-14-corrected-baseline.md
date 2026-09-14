@@ -1,6 +1,6 @@
 # A 3.7-hour baseline with the procedure corrected: what the floor actually is
 
-**2026-09-14, 07:23–11:06 UTC.** The first long run taken after
+**2026-09-14, 03:23–07:05 UTC.** The first long run taken after
 [the calibration-shift investigation](2026-09-14-what-moves-the-calibration.md), instrumented
 against every failure mode that investigation turned up. Its purpose is not a new technique but
 a **floor**: with nothing moving the instrument, how stable is the measurement, and what limits
