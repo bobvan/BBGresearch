@@ -189,9 +189,10 @@ to the older V3. BBG2 does deliver about **6 dB more comb** and a markedly clean
 between-bins control (+0.23 dB against +2.98 dB), which makes it the better unit for
 marginal work, but both are usable.
 
-The recovered fringe delays (+2.449 µs for BBG0, −4.264 µs for BBG2) are **not comparable**:
-the comb was re-armed between the two runs, and frequency-mode PEROUT takes an arbitrary
-phase at each arming, so the epoch differs.
+The recovered fringe delays (+2.449 µs for BBG0, −4.264 µs for BBG2) are **not comparable** —
+but *not* for the reason given here originally. **Corrected 2026-09-14:** re-arming does not
+randomise the phase. They are incomparable because they are **two different receivers** with
+their own path delays, measured **without any pulse**, so neither has an epoch at all. *(Mechanism corrected 2026-09-14: arming a frequency-mode PEROUT whose period divides one second is **deterministic**, not arbitrary — 15 interleaved armings span 6.8 ns of 15625, KS rejects uniformity at p = 1.8e-5. See [the divisor rule](../design/phc-phase-vs-syntonization.md).)*
 
 ### Clock error, and what limits measuring it
 

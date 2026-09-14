@@ -160,9 +160,11 @@ passive correlation whenever the suspected cause can be driven.
 
 **Added 2026-09-12, each earned the hard way:**
 
-- **Never re-arm the comb inside a campaign.** A frequency-mode PEROUT takes whatever phase it
-  has at arming, and scripts that re-armed per invocation injected block-to-block level shifts
-  into an overnight dataset that were then nearly mistaken for physics.
+- ~~**Never re-arm the comb inside a campaign.**~~ **REFUTED 2026-09-14.** Arming is
+  deterministic when the period divides one second (15 armings, 6.8 ns of 15625, KS
+  p = 1.8×10⁻⁵). The block-to-block shifts were **cell slips from weak pulse detection** — they
+  moved in whole cells, which an arbitrary arming phase cannot produce. Replaced by the startup
+  assertion `1e9 % per_ns == 0`.
 - **Interleave every condition.** The epoch varies on a timescale of tens of seconds with the
   servo, so a sequential sweep attributes that variation to whatever was being swept. A paired
   interleaved test overturned an apparent gain effect.

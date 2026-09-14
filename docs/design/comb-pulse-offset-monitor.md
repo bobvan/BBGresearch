@@ -39,7 +39,7 @@ classifies it:
 | jump in `m` | meaning | action |
 |---|---|---|
 | ≲ 1 ns | nothing; that is jitter | — |
-| a **fraction** of A | the comb was **re-armed** | every absolute epoch before and after is on a different zero |
+| a **fraction** of A | something moved the comb grid. **Not a re-arm** — arming is deterministic (corrected 2026-09-14) | check the divisor assertion; nothing else we have tried can do this |
 | an **integer multiple** of A | not `m` at all — see A2 | |
 
 This is the `mod A` histogram used to diagnose the 8.6 µs, run continuously instead of

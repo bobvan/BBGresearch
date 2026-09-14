@@ -35,15 +35,41 @@ four sample rates.
 
 ## Why the block *means* move, and why that is not receiver performance
 
-Aggregating the night gives a misleadingly large scatter (25 ns for the X310 arm, 25–110 ns
-for the RTL arm) because **the comb is re-armed at the start of every block**, and a
-frequency-mode PEROUT takes whatever phase it has at arming. The absolute offset therefore
-moves between blocks while staying fixed within one.
+**The observation below is sound and its original explanation was refuted on 2026-09-14. The
+evidence offered as confirmation actually refutes it, which is why this is kept in full.**
 
-That explanation is testable, and it passes: block means divided by the 25 ns comb cell
-leave a residual of **1.99 ns at 10 MHz and 4.77 ns at 5 MHz** — i.e. the means move in
-whole cells. (At 2.5 MHz the residual is 6.79 ns, but there the block means are themselves
-uncertain by ~22 ns, so the test has no power.)
+Aggregating the night gives a misleadingly large scatter (25 ns for the X310 arm, 25–110 ns
+for the RTL arm). The absolute offset moves between blocks while staying fixed within one —
+**that part stands and is the useful result: analyse this run per block, never pooled.**
+
+*Original explanation, now withdrawn:* "**the comb is re-armed at the start of every block**,
+and a frequency-mode PEROUT takes whatever phase it has at arming."
+
+*Original test, which the doc reported as passing:* block means divided by the 25 ns comb cell
+leave a residual of **1.99 ns at 10 MHz and 4.77 ns at 5 MHz** — i.e. **the means move in whole
+cells**. (At 2.5 MHz the residual is 6.79 ns, but there the block means are themselves uncertain
+by ~22 ns, so the test has no power.)
+
+> ### The test passed, and it was evidence against the hypothesis
+>
+> **Whole cells is a cell-selection signature, not an arming-phase one.** An arbitrary arming
+> phase would move the means *uniformly* over the cell, not quantise them to integer multiples
+> of it. The very residuals quoted as confirmation — 1.99 and 4.77 ns against a 25 ns cell — are
+> the fingerprint of the pulse picking a different cell between blocks.
+>
+> Arming was measured on 2026-09-14 to be **deterministic** (15 interleaved armings spanning
+> 6.8 ns of 15625; KS rejects uniformity at p = 1.8×10⁻⁵), so the withdrawn mechanism cannot
+> produce this at all.
+>
+> **The correct attribution is weak pulse detection**, the same mechanism as the
+> [16-of-751 cell slips](2026-09-13-atomichron-reference-swap.md) measured later, where slip
+> rate ran 20.6% in the lowest pulse-sigma decile against 0.3% elsewhere. **This run's `psig`
+> column should be re-read against its block means** — that is an open analysis task on existing
+> data, needing no bench time.
+>
+> The general lesson is the sharper one: **a test that confirms a hypothesis while its
+> *quantisation* contradicts it has been read for its headline and not its shape.** "The test
+> passes" was true. It was passing for the other side.
 
 A pleasing detail: the comb cell is **25 ns at all three frequencies**. The comb's 15.625 µs
 ambiguity times each carrier leaves fractional 0.25, 0.125 and 0.0625 cycles, and multiplied
