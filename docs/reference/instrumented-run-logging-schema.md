@@ -102,6 +102,13 @@ still computes, still looks like nanoseconds, and no longer means what its colum
 That is the difference between an assertion that protects a measurement's precision and one
 that protects its *meaning*.
 
+> **Scope, because this document is meant to be reused.** The divisor result is measured on the
+> **comb** — a short-period, frequency-mode PEROUT. It is **not** a statement about the 1 Hz
+> pulse, which was never tested and which uses a different PEROUT path (target-time, where the
+> start time *is* the phase). A 1 Hz output has been observed 395 ms off the second until
+> re-armed with an aligned start, despite `1e9 mod 1e9 = 0`. **Do not conclude from any of this
+> that `--align` can be dropped from the pulse arming.**
+
 The last item is not an assertion but belongs here: `phcout` programs an integer-nanosecond period,
 so asking for 450 kHz gets 450045.0 Hz. Placing lines at the requested frequency correlates
 against lines that are not there, and the failure signature is *low coherence* — which reads as
