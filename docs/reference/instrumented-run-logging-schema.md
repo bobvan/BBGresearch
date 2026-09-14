@@ -1,0 +1,109 @@
+# What an instrumented run must log
+
+*2026-09-14. Derived from the failure modes this project has actually hit, not from what was
+convenient to record. Every field below exists because its absence once produced a wrong number
+that looked right.*
+
+The organising principle: **our indicators watch the signal, and almost every expensive failure
+here has been the procedure instead.** Pulse σ, coherence and fringe jitter all stayed healthy
+through a re-arm, a 100 ms servo excursion, and four hours of a stale time latch. A logging
+schema that only records signal quality cannot catch any of those.
+
+## The rule that generates the schema
+
+> **Log the quantity that would have to change for each known failure mode to be invisible.**
+
+Six failure modes are on record. Three were already known; #5 and #6 were found on
+2026-09-14 ([what moves the calibration](../measurements/2026-09-14-what-moves-the-calibration.md)).
+
+| # | failure | what it looks like | field that catches it |
+|---|---|---|---|
+| 1 | `ts2phc` dies silently (EXTTS pin stolen) | servo `active`, logs nothing, correction frozen | `servo_n` — count of offset lines in the last 60 s; **0 is the alarm** |
+| 2 | any `ip link` bounce kills `ts2phc` | same as #1, and it is the documented X310 recovery step | `servo_n`, plus a NIC-event marker |
+| 3 | GNSSDO still acquiring | small offsets while tracking a reference that is not ready | `servo_freq_sd`, `servo_freq_drift` — judge on **frequency**, never offset |
+| 4 | comb re-armed mid-campaign | block-to-block level shifts that look like physics | `comb_armed_at`, and `comb_pps` |
+| 5 | **`ts2phc` reports `s2` through a ±100 ms slew** | state token says locked while the clock moves 100 ms | `servo_off_absmax`, `servo_freq_absmax` — **magnitude, never the state token** |
+| 6 | **stale `set_time_next_pps` latch** | every absolute number after a reference change is referred to a timebase that no longer exists | `latch_age_s`, and re-latch on a timer |
+
+## Minimum schema
+
+Per measurement:
+
+| field | why |
+|---|---|
+| `t` | wall clock, for correlating against external events |
+| `pps_gps` | injected pulse − receiver's latched second. **Never log only the sum.** |
+| `comb_pps` | comb fringe − pulse, wrapped to ±A/2. Structurally 0; see below |
+| `epoch` | the sum, for continuity with the existing record |
+| `psig` | pulse detection σ — **gate cell selection at ≥ 15** |
+| `coh` | comb fringe coherence |
+| `latch_age_s` | seconds since `set_time_next_pps`. Failure #6 |
+| `block` | so the run can be analysed per block, never pooled |
+
+Per block:
+
+| field | why |
+|---|---|
+| `servo_n`, `servo_off_sd`, `servo_off_absmax` | failures #1, #2, #5 |
+| `servo_freq_mean`, `servo_freq_sd` | failure #3 |
+| `latch_t` | failure #6 |
+| `comb_armed_at`, `comb_hz`, `per_ns`, `slip_ns_per_s` | failure #4, and the assertion below |
+| `phc_realtime_ns` | must stay ≈ −37 s, or `ts2phc` locked to the wrong second |
+
+## `comb_pps` deserves its own note
+
+It is the cheapest diagnostic here and was absent from every run before 2026-09-14. Both
+signals are already in every capture, so it costs nothing, and it is **structurally pinned at
+zero** whenever `1e9 % per_ns == 0`. That makes every departure diagnostic rather than noisy:
+
+| observed | meaning | fix |
+|---|---|---|
+| 0 ± ~10 ns | healthy (1 σ ≈ 3 ns measured) | — |
+| **integer multiple** of the ambiguity | cell slip — the pulse picked the wrong cell | more pulse drive; gate on `psig` |
+| **fraction** of the ambiguity | something moved the comb grid | check the divisor assertion; nothing else we tried can do this |
+| **a steady slope** | the comb period does not divide one second | the assertion below would have refused the arming |
+
+Because `epoch` is the sum of `pps_gps` and `comb_pps`, logging only `epoch` makes a reference
+event and a cell slip indistinguishable — which is exactly what delayed the 8.6 µs diagnosis by
+a day.
+
+## The startup assertions
+
+Cheaper than any monitor, and each retires a whole class:
+
+```python
+assert 1e9 % per_ns == 0          # else the comb walks at (1e9 % per_ns) ns/s
+assert abs(phc_realtime_ns + 37e9) < 1e6      # else ts2phc locked to the wrong second
+assert servo_n > 0                # else ts2phc is alive but servoing nothing
+comb_lines = [k * (1e9/per_ns) for k in ...]  # realisable frequency, NEVER the requested one
+```
+
+The last is not an assertion but belongs here: `phcout` programs an integer-nanosecond period,
+so asking for 450 kHz gets 450045.0 Hz. Placing lines at the requested frequency correlates
+against lines that are not there, and the failure signature is *low coherence* — which reads as
+a weak signal rather than a modelling error, so the natural response (more gain, more drive)
+never works.
+
+## Analysis-side rules that belong beside the schema
+
+Recorded here because a correct log analysed wrongly is no better than a wrong log:
+
+- **Taper, never brick-wall.** A rectangular spectral mask overturned two results in one day —
+  destabilising peak position once, suppressing peak height and manufacturing a bandwidth cliff
+  the other.
+- **Peak height is trustworthy; peak position is not.** Any timing estimator needs a rejecting
+  line fit, a tight re-search, zero-padded interpolation, and a MAD scatter beside the RMS.
+- **Never do nanosecond arithmetic on an absolute Unix epoch** — float64 quantises at 238 ns.
+- **TDEV slope, not lag-1 autocorrelation**, to name a noise type.
+- **Analyse per block, then across blocks.** Pooling a night has already produced a
+  misleadingly large scatter that was an artefact of re-arming between blocks.
+- **`ps` is authoritative, `pgrep` is not** — it matches its own command line, and did so again
+  on 2026-09-14 while checking whether a run had started.
+
+## What this schema still does not cover
+
+It instruments the **injector and the clock**. It says nothing about the **receiver's own
+absolute delay**, which is the quantity the calibration argument actually rests on and which
+remains tied to no external standard. No amount of logging closes that; it needs the TICC
+differential-cable measurement. A run that passes every check above is a run whose instrument
+did not move — a precondition for the measurement, not the measurement.

@@ -137,14 +137,19 @@ coherence at the same time as the divisor, leaving four candidate explanations f
 the test uses a **matched pair 5 Hz apart**, where only the divisor property differs.
 Alternating 5-minute blocks, comb re-armed at each block:
 
-| comb requested | `per_ns` | `1e9 mod per_ns` | ambiguity | lines | coherence | predicted | **measured slope** |
-|---|---|---|---|---|---|---|---|
-| 25000 Hz | 40000 | **0** | 20000.0 ns | 224 | 0.9820 | 0 | **−0.004 ± 0.004 ns/s** |
-| 25005 Hz | 39992 | **40** | 19996.0 ns | 224 | 0.9811 | 40 | **−40.046 ± 0.189 ns/s** |
+| comb requested | `per_ns` | `1e9 mod per_ns` | ambiguity | lines | coherence | **predicted** | **measured slope** | agreement |
+|---|---|---|---|---|---|---|---|---|
+| 25000 Hz | 40000 | **0** | 20000.0 ns | 224 | 0.9820 | **−0.0 ns/s** | **−0.004 ± 0.004 ns/s** | 1.0 σ |
+| 25005 Hz | 39992 | **40** | 19996.0 ns | 224 | 0.9831 | **−40.0 ns/s** | **−40.010 ± 0.007 ns/s** | 1.4 σ |
 
-**The walk rate matches the arithmetic to 0.1%**, and the locked arm is flat to 4 ps/s. Line
-count, ambiguity and coherence are equal to within 0.2%, so nothing but the divisor can account
-for the difference. This converts a derived rejection into a measured rule.
+**The sign is predicted, not merely the magnitude.** 39992 × 25005 = 999,999,960, so the nearest
+comb edge sits 40 ns *before* the second mark and `comb_pps` must fall at −40 ns/s. Both arms
+land within 1.5 σ of a value derived from the arithmetic rather than fitted to the data — 0.03%
+in magnitude on the walking arm, and flat to 4 ps/s on the locked one.
+
+Line count, ambiguity and coherence are equal to within 0.2% across the pair, so nothing but the
+divisor can account for the difference. This converts `adc-clock-and-comb.md`'s derived
+rejection of 450 kHz into a measured rule.
 
 *Confidence: measured.*
 
