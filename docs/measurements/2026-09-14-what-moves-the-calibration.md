@@ -233,11 +233,17 @@ The excursion is also a free measurement of the recovery: railed frequency, ~26 
 
 ## Answers to the two questions as asked
 
-**1. What makes the calibration move?** Not re-arming the comb, not `--align`, not a PHC phase
-step, not closing and reopening the receiver. What moved the number on the record was a
+**1. What makes the calibration move?** Not re-arming the comb, not `--align`, and not a PHC
+phase step — those three are measured nulls. What moved the number on the record was a
 **reference changeover under a stale `set_time_next_pps` latch**. The general failure is a
 receiver whose absolute time was latched once and never re-established after the thing it was
 latched to changed.
+
+> **Not a tested null: closing and reopening the receiver.** That arm was planned and not run
+> (see *What was not done*). What can be said is weaker and incidental: five separate process
+> invocations across the night each opened the X310 fresh and re-latched, and `pps_gps` returned
+> to 1840 ± 1 ns every time. That is consistent with the receiver carrying no epoch state, but
+> it is an observation across uncontrolled conditions, not a measurement of one.
 
 **2. Should the PPS and the comb be phase-locked, and how do we measure and report it?**
 They already are, structurally and more robustly than we had documented — provided the comb
