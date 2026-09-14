@@ -31,6 +31,8 @@ apparatus.*
 | "the reference **sequence** is right" | Generated from the spec at run time, or typed? A wrong PN correlates to noise and looks like an absent signal (§1). |
 | "**nothing else** is using the hardware" | Check the lock. Worktrees isolate git, not instruments (§0). |
 | "every **indicator is green**" | Do any of them watch the *procedure*? Ours watch the signal, and the procedure is what has failed (§5, and the whole page). |
+| "this quantity is **quantized at Q**" | Did you exclude zero? **Zero is a multiple of everything**, so any distribution peaked at zero shows spurious divisibility by every candidate Q. Test the non-zero values, and check that ±Q *exceeds* ±(Q−1) — a real grid elevates its own multiples, an artifact does not. |
+| "the **floor will average down**" | Only if the errors are independent. A quantizer whose grid is *coherent* with the signal gives a standing bias no averaging removes — and white PM must show TDEV falling as τ^−½, so a flat TDEV falsifies the averaging model outright. |
 
 ## 0. Worktrees isolate git. They do not isolate the instruments.
 
