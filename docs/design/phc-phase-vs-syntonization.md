@@ -16,14 +16,47 @@ From the PHC, two PEROUTs feed the injector:
 | pin | signal | PEROUT mode | behaviour under correction |
 |---|---|---|---|
 | SDP0 | 1 PPS | **target-time** | follows the PHC's time, **including phase steps** |
-| SDP1 | comb | **frequency** | follows the PHC's **frequency only**; ignores phase steps |
+| SDP1 | comb | **frequency** | ~~follows frequency only; ignores phase steps~~ → **also follows phase steps** |
+
+> ## ⚠ CORRECTED 2026-09-13 — the comb does NOT ignore phase steps
+>
+> **Measured by Caleb, directly.** With `ts2phc` stopped so nothing could absorb it, a
+> deliberate **−5265 ns** step (deliberately non-integer, −0.1685 comb periods, so a residue
+> could not hide) gave:
+>
+> | quantity | before | after | change |
+> |---|---|---|---|
+> | pps−gps | 1680.3 | −3650.1 | **−5330 ns** — matches the applied step |
+> | comb−pps | 16.2 | 23.1 | **0 ns** — inside the ±10 ns scatter |
+>
+> **Both PEROUTs moved together.** The i226's frequency-mode output is referenced to SYSTIM in
+> hardware, so a SYSTIM step carries it along exactly as it carries the target-time pulse.
+>
+> **And a second mechanism keeps them pinned in steady state:** `phcout` programs the period as
+> an integer number of nanoseconds, so the comb walks against the second by `1e9 mod per_ns`
+> ns/s. For 32 kHz that is `1e9 mod 31250 = 0` — **a comb edge lands on every whole PHC
+> second**, re-establishing the offset each second regardless of what happened to the clock.
+>
+> That single arithmetic fact explains three separate null results in one night: re-arming does
+> nothing, `--align` does nothing, and a phase step does nothing. **comb−pps is structurally
+> pinned at zero**, and cannot drift.
+>
+> **This makes design A stronger, not weaker.** The "robustness" row below lists "a phase step
+> breaks comb↔PPS alignment" as design A's cost. That cost does not exist. The decision stands
+> and one of its caveats evaporates.
+>
+> **The rule that replaces it:** the comb frequency's period must be an exact integer-nanosecond
+> divisor of one second. 32, 50, 64 and 500 kHz qualify; **450 kHz does not** — `per_ns = 2222`,
+> `1e9 mod 2222 = 10`, so it walks 10 ns/s and saw-tooths through its 1111 ns ambiguity every
+> ~111 s. That is a *startup assertion*, not a continuous monitor.
 
 ## The dichotomy, sharpened
 
 The intuitive framing — "ts2phc keeps PPS on GPS but leaves the comb merely syntonized" — is
-not quite the mechanism. Under **frequency-only** steering both outputs integrate the *same*
-rate, so their mutual phase offset is rigid in either design. They can only diverge when a
-**phase step** is applied, because that is the one correction the two modes treat differently.
+not quite the mechanism, but the correction above shows the original sharpening was wrong too.
+Under **frequency-only** steering both outputs integrate the same rate, so their mutual phase
+offset is rigid — *and it stays rigid under a phase step as well*, because both outputs are
+SYSTIM-referenced. There is no correction the two modes treat differently.
 
 So the real choice is not "aligned or not". It is **what the PHC's phase is locked to**:
 
@@ -31,10 +64,10 @@ So the real choice is not "aligned or not". It is **what the PHC's phase is lock
 |---|---|---|
 | PHC phase | driven to GPS phase | free; drifts by the integral of frequency error |
 | injected PPS marks | **true GPS seconds** | PHC seconds, offset from GPS by a measured amount |
-| comb ↔ PPS | rigid while no step occurs | rigid always, by construction |
+| comb ↔ PPS | **rigid always** (corrected — both outputs are SYSTIM-referenced) | rigid always, by construction |
 | PTP clients | correct with no trick | need `egressLatency`/`ingressLatency` bias, updated as the offset drifts |
 | absolute time for a receiver | free | must carry the measured PHC−GPS offset in software |
-| robustness | a phase step breaks comb↔PPS alignment | immune: the servo can never step what it does not touch |
+| robustness | **no comb↔PPS cost** — a phase step moves both together (measured 2026-09-13) | immune: the servo can never step what it does not touch |
 
 Design B is not hypothetical — it is proven here: frequency-only steering held +106.096 µs
 against a grandmaster to 361 ns sd, and the interface-bias trick cancelled it to 0.964 ns at

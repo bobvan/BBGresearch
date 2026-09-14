@@ -155,7 +155,48 @@ TDEV result — turned out to carry **no detectable payload at all**.
 measurement bandwidth, and it must be stated with one.** Record which observable was strong,
 in what bandwidth, and what that predicts for every other observable on the same signal.
 
-## The habits behind all four
+## 4. A quantity that gets *larger* when things get *better* is not an error metric
+
+Two references were compared on the scatter of their `ts2phc` **frequency correction**, and
+the one with the larger scatter was reported as worse. That is the wrong axis entirely: the
+frequency correction is the servo's **control signal**, not its residual. A loop working
+harder and succeeding produces *more* correction activity and *less* offset.
+
+**The tell is the pairing:** larger frequency sd *alongside* smaller offset sd. No error
+metric behaves that way.
+
+A colleague on a neighbouring project keeps the same rule one level out — *a disciplined
+clock's correction series is servo tracking error, not oscillator noise; never A/B it against
+a free-running one* — with its own diagnostic signatures (offsets near 1e-15, bounded phase,
+ADEV falling as 1/τ: the fingerprints of a control loop rather than a physical oscillator).
+Both are the same mistake, and both are caught by asking **which direction does this number
+move when the system improves?**
+
+Generalised: before comparing two systems on any quantity, check that it is an *output error*
+and not an *input effort*. Effort metrics — correction magnitude, retry counts, iterations to
+converge, gain applied — all get worse-looking as the thing they serve gets better.
+
+## 5. Build the reference at the frequency you can HAVE, not the one you asked for
+
+`phcout` programs a PEROUT period as an **integer number of nanoseconds**, so most requested
+frequencies are not the frequency you get. Asking for 450 kHz yields `per_ns = 2222`, which is
+**450045.0 Hz** — 45 Hz out at the fundamental and 540 Hz out by the twelfth harmonic. An
+analysis that places its comb lines at the *requested* frequency is then correlating against
+lines that are not there: coherence collapsed to 0.68 at 450 kHz against 0.97 at 32 kHz, which
+reads exactly like a weak signal rather than a modelling error.
+
+Always derive the line frequencies from `1e9 / per_ns`, never from the requested value.
+
+This is the same family as an earlier one: a **64 kHz comb is silently +64 ppm**, because its
+half-period of 7812.5 ns is not expressible in integer nanoseconds. Both failures hide inside a
+fitted scale factor and look like poor SNR.
+
+**A corollary, and the rule that makes the whole class go away:** require
+`1e9 % per_ns == 0` as a *startup assertion*. It guarantees the requested frequency is
+realisable exactly, that a comb edge lands on every whole second, and therefore that comb−PPS
+is structurally pinned. See [the PHC design note](../design/phc-phase-vs-syntonization.md).
+
+## The habits behind all six
 
 These are the repo's standing rules, and each was earned by a retraction:
 

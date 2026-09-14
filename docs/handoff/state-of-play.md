@@ -58,8 +58,54 @@ actually is; then [the retraction index](../README.md).
    where TDEV said flicker, and sent a day's diagnosis the wrong way.
 5. **Generate reference sequences at run time; never retype them.** A wrong PN511 correlates to
    noise and is indistinguishable from an absent signal.
-6. **`ps` is authoritative, `pgrep` is not** — it has misled twice, including matching its own
-   ssh command line.
+6. **Wait on an ARTEFACT, never on a process match.** `pgrep -f <script>` matches its own
+   command line, and over ssh the remote shell's argv contains the pattern, so the match
+   succeeds whether or not the job runs. **Three strikes in one day**, in both directions: a
+   loop that spun 10 hours after its job finished, and a waiter that reported a run had started
+   when it had not — which would have silently cost a 3.6 h overnight baseline had `ps` not
+   been checked for an unrelated reason. `tools/waitfor.py` has **no process mode**; use it, or
+   check `ps`. A rule this reliably forgotten needs to be made impossible rather than
+   remembered.
+
+## What the night of 2026-09-13 changed
+
+*Caleb's overnight campaign. Recorded here because it changes what is settled, not what is
+prioritised — and because the distinction is easy to lose.*
+
+**Settled, and measured rather than inferred.** The comb's period must be an exact
+integer-nanosecond divisor of one second. Demonstrated on a matched pair chosen so nothing but
+the divisor could differ — 25000 vs 25005 Hz, 224 lines each, ambiguity and coherence equal to
+0.2%:
+
+| comb | per_ns | 1e9 mod | predicted | measured |
+|---|---|---|---|---|
+| 25000 Hz | 40000 | 0 | 0 ns/s | **−0.004 ± 0.004 ns/s** |
+| 25005 Hz | 39992 | 40 | −40 ns/s | **−40.036 ± 0.046 ns/s** |
+
+0.8σ from prediction, sign included — the 40 ns remainder puts the edge 40 ns *early* each
+second. **One startup assertion, `1e9 % per_ns == 0`, retires five separate concerns**: phase
+residue, re-arming, `--align`, the 450 kHz rejection, and requested-versus-realisable frequency.
+
+**Three documented claims fell.** The comb does *not* ignore phase steps (both PEROUTs are
+SYSTIM-referenced and move together, so design A loses a cost it was charged); `--align` is a
+no-op for any period dividing one second; and the unexplained 8.6 µs was never the AtomiChron —
+it was a stale `set_time_next_pps` latch, called once at startup and never refreshed while the
+reference was physically changed underneath it.
+
+**Two new silent-failure modes**, bringing the catalogue to six: `ts2phc` reporting `s2`
+throughout a ±100 ms excursion (state is not magnitude), and the stale latch above, which
+silently invalidates every absolute number after any mid-run reference disturbance.
+
+### What it did NOT buy — and this matters for the abstract
+
+**Nothing in the night measured the receiver's contribution.** Every null says the *injector*
+is innocent, and the single positive result is about a *latch*. The absolute-delay question the
+comb+PPS abstract actually rests on — an externally verified figure, which still means the TICC
+— is exactly where it was.
+
+What the night bought is that **the instrument no longer moves under us**, which is a
+precondition for that work rather than the work itself. Priority 4 below is unchanged in rank
+and more load-bearing than before, because there is now less excuse for the gap.
 
 ## Priorities
 
@@ -113,4 +159,5 @@ under-damped. Control theory, not radio.
   not a survey; our data are worked examples, not the claim. Read `docs/README.md`'s retraction
   index first: several headline results here were overturned and the survivors only mean
   something against that record.
-- **main:** prior art, prioritisation, the BBG architecture questions, and holding the radio.
+- **BBGresearch (the lead):** prior art, prioritisation, the BBG architecture questions, and
+  holding the radio. (`main` is the git branch this worktree tracks, not the agent's name.)
