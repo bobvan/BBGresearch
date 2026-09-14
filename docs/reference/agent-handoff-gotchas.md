@@ -8,6 +8,32 @@ If you read nothing else: **the lab is a set of singletons, the reference sequen
 generated and never typed, peak height is trustworthy where peak position is not, and a
 strong carrier says nothing about the payload behind it.**
 
+## Index by the claim you are about to make
+
+*Added 2026-09-14, for a specific reason. Three times in two days the applicable rule was
+already written here and was not reached for. Caleb diagnosed why: **every rule below is
+indexed by the situation that taught it** ("when you sweep a condition…", "when you use
+`pgrep`…"), and a rule indexed by its setup only fires when the setup looks familiar. A clean
+overnight baseline does not resemble a noisy afternoon with a splitter on the bench. **A rule
+indexed by the question you are asking gets reached for.** So: find your claim, not your
+apparatus.*
+
+| If you are about to say… | Ask first |
+|---|---|
+| "this is a **floor** — it doesn't average down" | Was the suspected cause *driven*? A flat TDEV is equally the signature of a stationary interferer (§6). Stationary load makes pickup look like a floor. |
+| "**it reproduced**, so it's real" | Reproducibility separates a real effect from *noise*, never from a *constant artifact* (§6). |
+| "**A is better than B**" | Is that quantity an output *error* or an input *effort*? Effort gets larger as things improve (§4). |
+| "this channel is **strong** / usable" | Strong in what bandwidth? A carrier says nothing about the payload behind it (§3). |
+| "the **test confirms** my hypothesis" | Does its *shape* agree, or only its headline? Whole-cell quantisation once "confirmed" a mechanism that predicts a uniform spread. |
+| "these two runs are **comparable**" | Interleaved or sequential? Anything re-armed, re-latched, or reconfigured between them? |
+| "the **run started** / finished" | Wait on an artefact, never a process match — `pgrep -f` matches its own command line. |
+| "this **timing number** is real" | Peak *position* is not peak *height*; brick-wall masks destabilise position; never do ns arithmetic on an absolute Unix epoch. |
+| "the reference **sequence** is right" | Generated from the spec at run time, or typed? A wrong PN correlates to noise and looks like an absent signal (§1). |
+| "**nothing else** is using the hardware" | Check the lock. Worktrees isolate git, not instruments (§0). |
+| "every **indicator is green**" | Do any of them watch the *procedure*? Ours watch the signal, and the procedure is what has failed (§5, and the whole page). |
+| "this quantity is **quantized at Q**" | Did you exclude zero? **Zero is a multiple of everything**, so any distribution peaked at zero shows spurious divisibility by every candidate Q. Test the non-zero values, and check that ±Q *exceeds* ±(Q−1) — a real grid elevates its own multiples, an artifact does not. |
+| "the **floor will average down**" | Only if the errors are independent. A quantizer whose grid is *coherent* with the signal gives a standing bias no averaging removes — and white PM must show TDEV falling as τ^−½, so a flat TDEV falsifies the averaging model outright. |
+
 ## 0. Worktrees isolate git. They do not isolate the instruments.
 
 This is the one that has no defence in code, and it is new — it did not matter while a single
@@ -199,7 +225,39 @@ fitted scale factor and look like poor SNR.
 realisable exactly, that a comb edge lands on every whole second, and therefore that comb−PPS
 is structurally pinned. See [the PHC design note](../design/phc-phase-vs-syntonization.md).
 
-## The habits behind all six
+## 6. A flat TDEV is the signature of a floor **and** of a stationary interferer
+
+They are indistinguishable from the curve alone, and this project has already mistaken one for
+the other once. `2026-09-09-pickup-vs-oscillator.md` records a TDEV **flat from 15 to 90 s** and
+calls that "the signature of a floor" — then moves the splitter away from the processor, idles
+the host, and watches it **fall 57 → 28.6 ns**, which is measurement noise averaging down as it
+should. Driving the suspected cause settled it in one test: a five-minute square wave in host
+load stepped the scatter **2.9× within a single 15 s sample** of the load edge, far too fast to
+be thermal.
+
+**So a "floor" measured under stationary load is not yet a floor.** Continuous streaming at a
+constant cadence makes load stationary *by construction*, which is exactly the condition under
+which pickup imitates a floor.
+
+### And reproducibility does not rescue it
+
+This is the part that is easy to get wrong, because reproducing a number feels like the strong
+form of evidence:
+
+> **Reproducibility distinguishes a real effect from noise. It does not distinguish a real
+> effect from a constant artifact.**
+
+A persistent interferer reproduces across days exactly as a physical floor does. The same 2.8 ns
+appearing on two different days is consistent with both, and discriminates neither.
+
+**The test is always the same one:** drive the suspected cause and see whether the number moves.
+That rule was already written down here — *prefer an active test over a passive correlation
+whenever the suspected cause can be driven* — which makes this the third occasion in two days
+where the applicable rule existed and was not reached for. The pattern is worth more than the
+instance: **a rule is reached for when the situation resembles the one that taught it**, and a
+clean overnight baseline does not resemble a noisy afternoon with a splitter on the bench.
+
+## The habits behind all seven
 
 These are the repo's standing rules, and each was earned by a retraction:
 

@@ -50,6 +50,10 @@ From the PHC, two PEROUTs feed the injector:
 > `1e9 mod 2222 = 10`, so it walks 10 ns/s and saw-tooths through its 1111 ns ambiguity every
 > ~111 s. That is a *startup assertion*, not a continuous monitor.
 
+> **See also, 2026-09-14:** [comb phase and PPS phase, bench to field](comb-phase-tracking-bench-to-field.md)
+> — what tracks what, why it costs nothing, and why design B's retention rationale weakened when
+> the phase-step cost was measured away.
+
 ## The dichotomy, sharpened
 
 The intuitive framing — "ts2phc keeps PPS on GPS but leaves the comb merely syntonized" — is

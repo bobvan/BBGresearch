@@ -116,6 +116,40 @@ and more load-bearing than before, because there is now less excuse for the gap.
 
 ## Priorities
 
+### 0 — ANSWERED 2026-09-14: the floor is not pickup
+
+Pre-registered three-way load test, 907 measurements over 12 interleaved phases, zero failed
+captures. Load off: epoch sd **3.208 ± 0.292 ns**. Load on: **3.360 ± 0.397 ns**. Difference
+**+0.152 ± 0.201 = 0.76σ**, and **no step at the phase edges** — the fast discriminator. The
+load was real (+9.9 °C on all six cycles), and pickup at the 2026-09-09 magnitude would have put
+the loaded scatter at 9.30 ns. 95% upper bound on any load-induced increase is +17%, against
++190% for the precedent.
+
+*Worth keeping: the **mean** moved −0.85 ns under 10 °C (≈ −0.085 ns/°C) while the scatter did
+not. Same structure as the 2026-09-09 case with the roles swapped — there load added noise
+without biasing, here it biases without adding noise. Immaterial at 3 ns, real below 1 ns.*
+
+So the servo was promoted to leading suspect — **but priority 7 is now gated, see below.**
+
+### 0b — Turn the `comb−pps` log into an actual check *(cheap, protects everything else)*
+
+`comb−pps` is **structurally pinned at zero** whenever `1e9 % per_ns == 0`, which makes every
+departure self-classifying: an **integer multiple** of the 15625 ns ambiguity is a cell slip, a
+**fraction** means something moved the grid, a **steady slope** means the divisor was violated.
+Spec: [the comb–pulse offset monitor](../design/comb-pulse-offset-monitor.md).
+
+**What exists:** the startup assertion is live (`phcout.py` refuses to arm on a divisor
+violation), and 7 scripts log `comb_pps` separately.
+
+**What does not:** **95 of 102 scripts that open the USRP do not log it**, and nothing alarms on
+it anywhere — the classification table is applied by a human who happens to look.
+
+**Scope deliberately:** do *not* retrofit 95 scripts. Cover the ones that produce numbers we
+would quote; for the rest a missing column is honest about what was not checked. Thresholds from
+measurement: healthy is |comb−pps| ≲ 15 ns (3σ of a 4.3 ns scatter that is mostly pulse-location
+noise, not grid movement); a slip is 15625 ns, or **3625×** that scatter, so the two cannot be
+confused. The slope check is a backstop for arming paths that bypass `phcout`.
+
 ### 1 — RTL-SDR noise figure at UHF *(no new hardware; highest information per hour)*
 This decides the cheap-node question and nothing else does. Bandwidth is *not* the constraint —
 one dongle covers enough. The open question is whether the R820T2 can see the ATSC payload at
@@ -151,7 +185,17 @@ A resilience story that has not been compared against **a rubidium in the rack**
 fibre from a site with sky view, and White Rabbit is not yet an argument. This is analysis, not
 measurement.
 
-### 7 — Servo design
+### 7 — Servo design *(GATED: establish loop reproducibility first)*
+
+The load test promotes the servo to leading suspect, but **lag-1 autocorrelation spans 0.012 to
+0.572 across four windows**, including one with no load cycling at all — so the loop is not the
+same between runs. **Tuning against a characterisation is meaningless if the loop is not the
+same next week.** Establish reproducibility before tuning anything.
+
+Two things already known without tuning: **ζ = 0.639** from linuxptp's documented defaults
+(nobody chose it — it is what you get by not setting anything), and the loop provides **no noise
+averaging** (Σh² = 1.11, N ≈ 0.9 — it slightly amplifies). The lever for averaging is **loop
+speed at constant damping**: 10× slower gives N ≈ 17.
 Limits everything beyond a few ms, and is on stock linuxptp defaults with no tuning. Visibly
 under-damped. Control theory, not radio.
 

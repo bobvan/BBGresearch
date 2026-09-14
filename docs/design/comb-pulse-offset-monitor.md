@@ -36,16 +36,27 @@ only under a phase *step*, which `ts2phc` does not perform while in `s2`.
 **A1 — STABILITY. `m` must not move.** A jump means a procedural event, and its *size*
 classifies it:
 
+> **Scale corrected 2026-09-14, from a 3321-measurement baseline.** `m`'s own scatter is
+> **4.31 ns**, and it is **mostly pulse-location noise rather than grid instability**. Both
+> `pps−gps` and `comb−pps` are measured against the pulse's *located* position, so a location
+> error moves them oppositely: sd 4.15 and 4.31 with correlation **−0.784**, giving an `epoch`
+> sd of **2.78 ns** — the sum is tighter than either part, and the arithmetic closes exactly.
+> So **do not quote `m` as a 4 ns measurement of the grid.** It is not. Slip detection is
+> untouched: a slip is 15625 ns, or **3625×** this scatter.
+
 | jump in `m` | meaning | action |
 |---|---|---|
-| ≲ 1 ns | nothing; that is jitter | — |
+| ≲ 5 ns | nothing; that is pulse-location noise, not the grid | — |
 | a **fraction** of A | something moved the comb grid. **Not a re-arm** — arming is deterministic (corrected 2026-09-14) | check the divisor assertion; nothing else we have tried can do this |
 | an **integer multiple** of A | not `m` at all — see A2 | |
 
 This is the `mod A` histogram used to diagnose the 8.6 µs, run continuously instead of
 forensically.
 
-**A2 — MARGIN. `|m|` must stay well below A/2.** A cell-selection slip happens when pulse
+**A2 — MARGIN. `|m|` must stay well below A/2.** *(Measured margin is excellent: `m` sits at
+−1.9 ns against A/2 = 7812.5 ns, and a 3321-measurement run produced **zero** slips at pulse
+sigma median 26.4 — where 16 of 751 slipped at median 16.8. The alarm is real but it is not
+close to firing when the pulse is healthy.)* A cell-selection slip happens when pulse
 detection error exceeds the distance to the cell boundary. So
 
     margin = A/2 − |m| = 7812.5 ns − |m|
