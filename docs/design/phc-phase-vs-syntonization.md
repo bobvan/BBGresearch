@@ -64,10 +64,10 @@ So the real choice is not "aligned or not". It is **what the PHC's phase is lock
 |---|---|---|
 | PHC phase | driven to GPS phase | free; drifts by the integral of frequency error |
 | injected PPS marks | **true GPS seconds** | PHC seconds, offset from GPS by a measured amount |
-| comb ↔ PPS | rigid while no step occurs | rigid always, by construction |
+| comb ↔ PPS | **rigid always** (corrected — both outputs are SYSTIM-referenced) | rigid always, by construction |
 | PTP clients | correct with no trick | need `egressLatency`/`ingressLatency` bias, updated as the offset drifts |
 | absolute time for a receiver | free | must carry the measured PHC−GPS offset in software |
-| robustness | a phase step breaks comb↔PPS alignment | immune: the servo can never step what it does not touch |
+| robustness | **no comb↔PPS cost** — a phase step moves both together (measured 2026-09-13) | immune: the servo can never step what it does not touch |
 
 Design B is not hypothetical — it is proven here: frequency-only steering held +106.096 µs
 against a grandmaster to 361 ns sd, and the interface-bias trick cancelled it to 0.964 ns at
