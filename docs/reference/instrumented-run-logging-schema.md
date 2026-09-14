@@ -78,13 +78,31 @@ a day.
 Cheaper than any monitor, and each retires a whole class:
 
 ```python
-assert 1e9 % per_ns == 0          # else the comb walks at (1e9 % per_ns) ns/s
+assert 1e9 % per_ns == 0          # see below -- this one is load-bearing, not hygiene
 assert abs(phc_realtime_ns + 37e9) < 1e6      # else ts2phc locked to the wrong second
 assert servo_n > 0                # else ts2phc is alive but servoing nothing
 comb_lines = [k * (1e9/per_ns) for k in ...]  # realisable frequency, NEVER the requested one
 ```
 
-The last is not an assertion but belongs here: `phcout` programs an integer-nanosecond period,
+### Why the divisor assertion is a precondition, not hygiene
+
+It looks like it only prevents a slow walk. It does more than that, and the consequence is
+severe enough to state separately.
+
+`1e9 % per_ns == 0` puts a comb edge on **every** whole PHC second. A 50% square carries only
+odd harmonics, so the coherent line sum peaks at the rising edge — which means **the comb
+grid's zero *is* the second, and the comb's epoch offset is structurally zero.** That is what
+makes a comb fringe intercept a *path delay* rather than an uninterpretable constant.
+Measured: comb fringe minus pulse edge is **−1.86 ± 4.73 ns** and **−1.19 ± 3.90 ns** over two
+independent blocks, and the pulse is second-aligned by construction.
+
+So if a future comb frequency violates the divisor, the failure is **not** merely that the comb
+walks. **Every intercept quoted from that run silently stops being a path delay** — the number
+still computes, still looks like nanoseconds, and no longer means what its column heading says.
+That is the difference between an assertion that protects a measurement's precision and one
+that protects its *meaning*.
+
+The last item is not an assertion but belongs here: `phcout` programs an integer-nanosecond period,
 so asking for 450 kHz gets 450045.0 Hz. Placing lines at the requested frequency correlates
 against lines that are not there, and the failure signature is *low coherence* — which reads as
 a weak signal rather than a modelling error, so the natural response (more gain, more drive)

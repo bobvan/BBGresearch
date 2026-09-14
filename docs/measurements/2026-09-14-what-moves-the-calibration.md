@@ -29,6 +29,12 @@ That single check disposes of the phase-residue worry, the re-arm worry, the `--
 question, `adc-clock-and-comb.md`'s rejection of 450 kHz, and the requested-versus-realisable
 frequency trap. It is worth more than any individual number below.
 
+**And it is load-bearing rather than hygiene.** Because it puts a comb edge on every whole PHC
+second, the comb's epoch offset is structurally zero — which is what makes a comb fringe
+intercept a *path delay* rather than an uninterpretable constant. Violate it and every intercept
+quoted from that run silently stops meaning what its column heading says. See
+[the logging schema](../reference/instrumented-run-logging-schema.md).
+
 **And the 8.6 µs on the record was none of those.** It was a `set_time_next_pps` latch taken
 once at the start of a run that then outlived the reference it was latched to.
 
