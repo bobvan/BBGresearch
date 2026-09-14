@@ -102,12 +102,50 @@ arms see the same conditions, rather than running one then the other.
 
 ## Two things this run does NOT settle
 
-**1. The absolute epoch moved 8.6 µs, and that is not explained.** M600 1847.77 ns →
-AtomiChron 10444.73 ns. Bob expected under 5 ns from the PPS re-routing. An 8.6 µs step was
-observed during acquisition while `ts2phc` was still pulling in, which is the likely cause,
-but "likely" is not measured. It does not affect anything above — the two-level question is
-about spread, not absolute value — but it must be resolved before any absolute delay is
-quoted against this reference. Check the AtomiChron's cable-delay setting first.
+**1. The absolute epoch moved 8.6 µs — RESOLVED 2026-09-13, and it was us.**
+
+*Original text: "not explained… an 8.6 µs step was observed during acquisition while `ts2phc`
+was still pulling in, which is the likely cause… check the AtomiChron's cable-delay setting
+first." **Both halves of that were wrong.** Found by Caleb, from the record, with no hardware
+touched.*
+
+- **`ts2phc` never stepped.** The whole window 07:00–13:00 CDT is 43,378 entries, **all `s2`,
+  zero `s0`, zero `s1`**. The PHC's phase never moved, so "a step during acquisition" is
+  eliminated outright.
+- **`refbase.py` re-arms the comb on every invocation, unaligned.** Line 67 arms the comb with
+  **no** `--align`; line 68 arms the PPS **with** it. The script ran twice — once per
+  reference.
+- **The number is an ordinary uniform draw.** 10444.73 − 1847.77 = 8596.96 ns, which is
+  **0.5502** of the 15.625 µs comb ambiguity and sits 7028 ns from the nearest integer
+  multiple — so not a cell-selection slip either.
+
+**The AtomiChron's cable-delay setting is innocent.** The shift is our own arming phase.
+
+**Why this doc's conditions line was misleading:** it says the comb was "armed once", which is
+true *within* each run and false *across the pair* — and the entire before/after comparison
+rests on the pair.
+
+**The two-level conclusion is unaffected**, because it is a statement about *spread*, and
+spread does not care about a constant offset. Everything in the table above stands.
+
+### The reasoning error worth keeping
+
+The objection raised against this — that an arbitrary comb phase at arming is *designed for*,
+since the pulse need only land within ±7.8 µs to pick the right cell — **is wrong, and
+instructively so.** The fringe peaks at `φ + n·A`. The pulse picks **n**. It does not touch
+**φ**, which survives into the reported epoch untouched. So a re-arm moves the answer by Δφ
+while every quality indicator stays perfect: the pulse still lands, the coherence is still
+0.99, nothing flags it.
+
+The design note's line that *"the comb-to-PPS offset is an observable, not an assumption"*
+remains true and still does not rescue the comparison — **comb−PPS is an observable that
+contains φ.** The comb is a valid *relative* instrument within a single arming and an invalid
+*absolute* one across two.
+
+That makes this the third result today whose apparent physics turned out to be our own
+procedure, after the brick-wall mask and the float64 epoch. The common shape: **a defect in
+method leaves every health indicator green**, because the indicators were designed to catch
+the signal going wrong, not the procedure.
 
 **2. A quiet interval is still not proof.** The M600 should get a matched *long* run to
 confirm the effect reappears with the old reference and is not something that merely stopped
