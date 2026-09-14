@@ -6,7 +6,7 @@ that looked right.*
 
 The organising principle: **our indicators watch the signal, and almost every expensive failure
 here has been the procedure instead.** Pulse σ, coherence and fringe jitter all stayed healthy
-through a re-arm, a 100 ms servo excursion, and four hours of a stale time latch. A logging
+through a 100 ms servo excursion and four hours of a stale time latch. A logging
 schema that only records signal quality cannot catch any of those.
 
 ## The rule that generates the schema
@@ -24,7 +24,7 @@ point of having a generative rule rather than a checklist.
 | 1 | `ts2phc` dies silently (EXTTS pin stolen) | servo `active`, logs nothing, correction frozen | `servo_n` — count of offset lines in the last 60 s; **0 is the alarm** |
 | 2 | any `ip link` bounce kills `ts2phc` | same as #1, and it is the documented X310 recovery step | `servo_n`, plus a NIC-event marker |
 | 3 | GNSSDO still acquiring | small offsets while tracking a reference that is not ready | `servo_freq_sd`, `servo_freq_drift` — judge on **frequency**, never offset |
-| 4 | comb re-armed mid-campaign | block-to-block level shifts that look like physics | `comb_armed_at`, and `comb_pps` |
+| 4 | comb re-armed mid-campaign | *believed* to cause block-to-block shifts — **the mechanism is refuted**; re-arming does not move the phase while the divisor holds. Log it anyway: it is free, and it is the field that would expose the real cause if shifts recur | `comb_armed_at`, and `comb_pps` |
 | 5 | **`ts2phc` reports `s2` through a ±100 ms slew** | state token says locked while the clock moves 100 ms | `servo_off_absmax`, `servo_freq_absmax` — **magnitude, never the state token** |
 | 6 | **stale `set_time_next_pps` latch** | every absolute number after a reference change is referred to a timebase that no longer exists | `latch_age_s`, and re-latch on a timer |
 | 7 | **the reference was changed and nothing recorded it** | `latch_age_s` catches the *consequence*; nothing says a swap happened | `reference_id` |
@@ -102,7 +102,9 @@ Recorded here because a correct log analysed wrongly is no better than a wrong l
 - **Never do nanosecond arithmetic on an absolute Unix epoch** — float64 quantises at 238 ns.
 - **TDEV slope, not lag-1 autocorrelation**, to name a noise type.
 - **Analyse per block, then across blocks.** Pooling a night has already produced a
-  misleadingly large scatter that was an artefact of re-arming between blocks.
+  misleadingly large scatter. It was attributed to re-arming between blocks; that mechanism is
+  refuted, and the surviving evidence — block means moving in **whole comb cells** — points at
+  cell selection, i.e. pulse σ, instead.
 - **`ps` is authoritative, `pgrep` is not** — it matches its own command line, and did so again
   on 2026-09-14 while checking whether a run had started.
 - **Verify a run started by its ARTEFACT, never by a process match.** `pgrep -f <script>` run

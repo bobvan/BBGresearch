@@ -70,12 +70,27 @@ the condition.
 | re-armed, no `--align` | 15 | 2.5 ns | **6.8 ns** of 15625 | p = 1.8e−5, **rejected** |
 | re-armed, with `--align` | 15 | 3.4 ns | **13.5 ns** of 15625 | p = 5.8e−8, **rejected** |
 
-**`--align` is a no-op**, and the arithmetic says why. `--align` sets the PEROUT start to
-(PHC second + 2, nsec **0**); no `--align` sets it to (second **0**, nsec **0**). Both are
-whole-second boundaries, and 32 kHz has a 31250 ns period with 10⁹/31250 = 32000 exactly. The
-phase is identical either way. The same holds for every comb frequency in this repo — 50 kHz
-and 500 kHz also divide one second — so **the flag has never done anything on any run we have
-taken.**
+**`--align` is a no-op *on the comb***, and the arithmetic says why. `--align` sets the PEROUT
+start to (PHC second + 2, nsec **0**); no `--align` sets it to (second **0**, nsec **0**). Both
+are whole-second boundaries, and 32 kHz has a 31250 ns period with 10⁹/31250 = 32000 exactly.
+The phase is identical either way. The same divisor holds for the other comb frequencies in this
+repo — 50 kHz and 500 kHz.
+
+> **Scope this claim carefully — it is measured for the comb and NOT for the pulse.** Everything
+> above is pin 1, 32 kHz, frequency-mode. The **1 PPS on pin 0 was never tested**, and there is
+> a documented counter-example: `folding-a-pulse-against-absolute-time.md` records a 1 Hz PEROUT
+> sitting **395 ms off the second** until it was re-armed with an aligned start. 1 Hz has
+> `per_ns` = 10⁹ and `10⁹ mod 10⁹ = 0`, so the divisor rule alone predicts it should have been
+> locked, and it was not.
+>
+> The likely reason is that these are **different PEROUT modes**: the i226 driver uses the
+> frequency/divider path only for short periods and target-time for long ones, and in
+> target-time mode the start time *is* the phase, so `--align` is load-bearing. That is a
+> hypothesis, not a measurement — testing it means re-arming the PPS, which would have disturbed
+> the baseline that was running.
+>
+> **Practical consequence: do not strip `--align` from the PPS arming on the strength of this
+> result.** Every capture script passes it on pin 0, and nothing here shows that is unnecessary.
 
 *Confidence: measured.* The fix this hypothesis implied — adding one word to `refbase.py` — would
 have changed nothing, and would have been recorded as a fix.
