@@ -64,8 +64,30 @@ showed the effect in a window shorter than a single dwell.
 
 The pilot is the arm that tests the reference's 10 MHz against a GNSS-locked transmitter
 rather than against ourselves: **unchanged at −0.014 Hz**, so both references' frequency is
-right and the swap did not buy or cost accuracy there. The AtomiChron's frequency **drift**
-is 9× lower, which is the expected benefit; its short-term frequency sd is slightly worse.
+right and the swap did not buy or cost accuracy there.
+
+> **Do not read the ts2phc frequency rows as error.** They are the servo's *control signal*,
+> not its residual. A larger frequency sd with a smaller offset sd means the loop is working
+> harder and succeeding — it is not a cost. Comparing references on frequency-correction
+> scatter is a category error, and one made in this project's own correspondence before it
+> was caught.
+
+**On residual-error measures the comparison is τ-dependent, and not in the obvious direction:**
+
+| timescale | measure | M600 | AtomiChron | better |
+|---|---|---|---|---|
+| ~5 ms blocks | comb epoch jitter | **0.529 ns** | 0.809 ns | **M600** |
+| ~70 s | ts2phc offset sd | 3.52 ns | **3.23 ns** | AtomiChron |
+| whole run | epoch sd (unwrapped) | 19.97 ns | **2.74 ns** | **AtomiChron** |
+
+So the M600 is marginally better at millisecond scales and the AtomiChron is decisively better
+from minutes upward, which is the sensible shape: short-term is dominated by the local crystal
+and servo, long-term by the reference's own stability and — here — by the bimodal defect.
+
+**The millisecond row is not clean enough to lean on.** The two runs were at different times of
+day under different RF conditions, and the AtomiChron run had lower pulse detection sigma
+(16.8 vs 20.0), so part of that 0.28 ns could be conditions rather than reference. It is
+reported because it points the opposite way to everything else, not because it is established.
 
 ## Two things this run does NOT settle
 
