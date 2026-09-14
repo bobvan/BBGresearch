@@ -53,23 +53,62 @@ the X310's DDC rather than of any particular front end or estimator.
 
 ## What the intercept is, and is not
 
-Solving the two points gives an intercept of **−35.4 ns**. A negative *path* delay is
-impossible, and here it is not one: the intercept is **(comb epoch offset + path delay) modulo
-10 µs**, and a negative value is perfectly ordinary. **The conclusion stands; the reason given
-for it originally does not.** It said the epoch is *arbitrary* because the output takes whatever
-phase it has at arming. Arming is in fact deterministic, so the comb epoch offset is a fixed
-constant rather than a random one — still unknown, still folded into the intercept, but
-reproducible. *(Mechanism corrected 2026-09-14: arming a frequency-mode PEROUT whose period divides one second is **deterministic**, not arbitrary — 15 interleaved armings span 6.8 ns of 15625, KS rejects uniformity at p = 1.8e-5. See [the divisor rule](../design/phc-phase-vs-syntonization.md).)*
+**Corrected twice. The current reading is that the intercept is a real path delay.**
 
-This is a clean confirmation of the division of labour the architecture assumes, seen from
-the other side:
+Solving the two points gives an intercept of **−35.4 ns**.
 
-- **The comb** gives a precise delay *difference* — ±1.0 ns here — but cannot give an
-  absolute delay, because its own epoch is arbitrary.
-- **The pulse**, in target-time mode, is aligned to the second, so *its* intercept is a real
-  path delay. That is how the +19 ± 20 ns figure was obtained through the WBX.
+*Original claim (withdrawn):* the epoch is *arbitrary* because a frequency-mode output takes
+whatever phase it has at arming, so the intercept is only meaningful modulo the ambiguity.
+**Arming is deterministic** — 15 interleaved armings span 6.8 ns of the cell, KS rejecting
+uniformity at p = 1.8×10⁻⁵.
 
-Neither is sufficient alone, which is the whole argument for combining them.
+*Second version (also withdrawn):* deterministic but *unknown* — a fixed constant still folded
+into the intercept.
+
+**What the evidence actually supports.** The comb's epoch is not merely reproducible, it is
+**structurally zero**: the comb grid's zero *is* the PHC second.
+
+- A 50% square carries only odd harmonics, so the coherent line sum has half-wave symmetry and
+  |fringe| peaks at **both** edges — which is why the ambiguity is half the period, not the
+  period.
+- `phcout` starts the output on a whole PHC second, and `1e9 mod per_ns = 0` (here `= 0` for the
+  50 kHz comb's 20000 ns period) reproduces that alignment every second thereafter.
+
+So what remains in the intercept is **injector path + receiver delay** — physical, shared with
+the pulse, and exactly the quantity wanted.
+
+**Measured, 2026-09-14.** Comb fringe minus pulse edge, in the same capture, over two
+independent 10-minute blocks: **−1.86 ± 4.73 ns** (n=150) and **−1.19 ± 3.90 ns** (n=151).
+Nothing constrains that difference to zero — it is a difference of two independently located
+features, and an arbitrary comb phase would make it uniform over the ambiguity. It is not.
+
+**And this doc's own numbers corroborate it.** Comb intercept −35.4 ns against a pulse intercept
+of +19 ± 20 ns through the WBX: **54 ns apart.** If the comb epoch were an unknown constant
+anywhere in the 10 µs ambiguity, landing that close is a **1.08%** coincidence. *The original
+text reported the agreement and then explained it away* — which is the tell worth keeping, since
+an explanation that makes its own corroborating evidence a coincidence is usually the wrong
+explanation.
+
+### The division of labour, corrected
+
+- **The comb** gives a precise delay — ±1.0 ns here — and **its intercept is a real path delay**,
+  ambiguous only modulo the cell.
+- **The pulse** supplies **which cell**, not the absolute reference.
+
+*The original text promoted the pulse from cell-picker to sole source of absolute time, which
+also contradicted [the comb explainer](../reference/frequency-comb-to-time-comb.md), whose
+ladder lists the pulse's job as "which comb cell".* **"Neither is sufficient alone" survives** —
+but because the comb is ambiguous modulo the cell, not because its epoch is unknown.
+
+### What this does NOT do
+
+**It does not close the absolute-delay gap and does not reduce the need for the TICC.** There is
+still no external standard here: the comb and the pulse traverse the **same injector**, so their
+agreement is a consistency check between two of our own observables, not truth. What changed is
+narrower — the two-rate intercept goes from *uninterpretable* to *a path delay we can quote and
+cross-check against the pulse*, a cross-check the original text forbade.
+
+*Argument and measurement: Caleb, 2026-09-14.*
 
 ## Why BasicRX is the better instrument for this
 
