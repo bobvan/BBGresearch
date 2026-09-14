@@ -43,8 +43,35 @@
 > τ points — roughly a 5 σ shortfall. The resolution needs N ≳ 16.
 >
 > *Caveat that cuts both ways:* the integrated correlation time of the **offset** series is a
-> proxy for the loop's noise-to-output transfer, not that transfer itself. It is the best number
-> we have and it is not the right one.
+> proxy for the loop's noise-to-output transfer, not that transfer itself — and it errs in a
+> specific direction, since the error signal carries the high-pass `(1−H)` path while the clock's
+> phase carries the low-pass `H`. A short correlation time in the error is therefore consistent
+> with a *slow* loop and a *large* N.
+>
+> **Settled from the servo's own constants instead.** `ts2phc.conf` sets none, so linuxptp 4.2
+> defaults apply. Its documented formula, at the 1 s sync interval, with hardware timestamping:
+>
+>     kp = min(0.7 · sync^−0.3, 0.7/sync) = 0.700
+>     ki = min(0.3 · sync^+0.4, 0.3/sync) = 0.300
+>     damping ζ = kp / (2√ki) = 0.639        <- UNDER-damped, from the constants
+>
+> Simulating that loop's measurement-noise-to-clock-phase impulse response gives
+> **Σh² = 1.11**, i.e. **N ≈ 0.9** — the loop provides **no averaging at all**, and slightly
+> *amplifies*, which is what ζ = 0.64 means. Against N ≳ 16, the resolution fails by more than a
+> decade.
+>
+> **And that makes the original contradiction worse, not better:** at N ≈ 0.9 a dithering
+> quantizer should put ~2.44 ns of white PM on the clock and force a **1.325×** TDEV fall. We
+> measure **1.000 ± 0.011** — a **30 σ** discrepancy.
+>
+> **A 30 σ contradiction is a wrong premise, not a discovery.** The most economical candidate is
+> the one the banner already states: the 8 ns quantization does not reach our epoch at the
+> ~2.3 ns level at all, and the magnitude agreement that started this was a coincidence. Further
+> modelling cannot settle it — every route now runs through a quantity we have not measured.
+>
+> *Caveat on my own model:* the impulse response is from my transcription of linuxptp's PI
+> update, not from its source. ζ = 0.639 follows from the documented formula alone and is solid;
+> N ≈ 0.9 depends on the transcription.
 >
 > *Also worth flagging on its own:* lag-1 is **+0.213** here against **+0.572** quoted in the
 > design note from an earlier run. The loop's behaviour is not stationary between runs, which

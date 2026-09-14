@@ -122,9 +122,19 @@ is a few lines.
    **The upshot is the negative one: this cannot be settled by argument.** The settling
    behaviour depends on gains and residual drift in a way that neither "uniform" nor
    "edge-seeking" captured, and small differences in residual flip the regime.
-3. **Confirm both ticks by measurement**, not from clock rates — a GCD over random subsets of raw
+3. **The loop is under-damped and provides no noise averaging — derived, 2026-09-14.**
+   `ts2phc.conf` sets no servo constants, so linuxptp 4.2 defaults apply: at a 1 s sync interval
+   `kp = 0.700`, `ki = 0.300`, giving **ζ = 0.639**. That is under-damped, and it confirms from
+   the constants what the design note had inferred from an autocorrelation. A simulation of that
+   loop gives an effective averaging of measurement noise into clock phase of **N ≈ 0.9** — no
+   averaging, slight amplification.
+
+   Two consequences. For the field design, **do not assume the loop will average the quantizer
+   away**; on the bench it demonstrably would not. And for priority 7, the servo is
+   under-damped by default and nobody chose that.
+4. **Confirm both ticks by measurement**, not from clock rates — a GCD over random subsets of raw
    timestamps (not one GCD over everything: a single non-conforming sample collapses it to 1).
-4. **UBX-TIM-TM2 carries no qErr.** The app note's compensation path is TIM-**TP**, and is "only
+5. **UBX-TIM-TM2 carries no qErr.** The app note's compensation path is TIM-**TP**, and is "only
    valid if a 1 Hz time pulse is used", so per-sample subtraction is unavailable on the time-mark
    path. Filtering only — which works *only if it dithers*, i.e. only if item 1 is handled.
 
