@@ -57,8 +57,37 @@ and with no `qErr` it can only be filtered, never subtracted per sample. Second,
 module's timestamp granularity a **gating measurement for the design**, not a detail: it sets
 the standing bias if the loop is tight, and the required dither amplitude if it is not.
 
-**Against a 10 ns gen-1 budget, a ±4 ns standing bias is 40% of the budget** — so this is a
-product-spec question, not an instrument curiosity.
+### Measured 2026-09-14: the field quantizer is 2.6× coarser
+
+From u-blox's own timing app note (`Timing-AppNote-GPS-G6-X-11007`, now in doclib): the time
+pulse is derived from a **48 MHz** internal clock.
+
+| | clock | tick | RMS (q/√12) | standing bias (±q/2) | of a 10 ns budget |
+|---|---|---|---|---|---|
+| bench, i226 | 125 MHz | 8.00 ns | 2.31 ns | ±4.00 ns | 40% |
+| **field, u-blox** | **48 MHz** | **20.83 ns** | **6.01 ns** | **±10.42 ns** | **104%** |
+
+**A standing bias that consumes the entire gen-1 budget on its own.** *(Both rows are derived
+from clock rates, not yet measured. The bench figure is pending the raw-timestamp GCD test; the
+48 MHz figure is u-blox 6 era and the module actually flown must be measured.)*
+
+### Why this is a product problem and not a calibration one
+
+A standing bias is constant while the loop holds one bin, which makes it *look* like something a
+one-time calibration removes — and this project has a whole technique for measuring constant
+receiver delays.
+
+**It is not, because the constant is re-drawn on every lock.** A reboot, a GNSS outage, or any
+reacquisition lets the loop settle in a *different* bin, so the bias is a fresh draw
+`~ U(−10.42, +10.42) ns`, sd 6.01 ns, each time. **A calibration cannot remove a constant that
+changes every time the unit restarts** — and a deployed clock restarts.
+
+That is the argument that turns dither from an optimisation into a requirement: it is the only
+one of the three options that works. Calibration cannot track a per-lock reroll; averaging cannot
+touch a standing bias; dither converts the per-lock constant into zero-mean noise that does
+average.
+
+**So this is a product-spec question, not an instrument curiosity.**
 
 ## The test, and the honest status
 
