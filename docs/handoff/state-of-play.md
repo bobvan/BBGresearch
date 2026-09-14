@@ -86,6 +86,13 @@ the divisor could differ — 25000 vs 25005 Hz, 224 lines each, ambiguity and co
 second. **One startup assertion, `1e9 % per_ns == 0`, retires five separate concerns**: phase
 residue, re-arming, `--align`, the 450 kHz rejection, and requested-versus-realisable frequency.
 
+**The 8.6 µs answer changed twice before settling.** It was never the AtomiChron and never the
+comb's arming phase — it was a **stale `set_time_next_pps` latch**, called once at startup while
+the reference was physically changed underneath it. The epoch stepped **105 seconds before** the
+PHC was disturbed at all, which excludes both the servo and the comb on timing alone. Both wrong
+versions are kept in the record, including one written as a `RESOLVED` banner over an already
+refuted conclusion — a half-correction committed in the document about silent failures.
+
 **Three documented claims fell.** The comb does *not* ignore phase steps (both PEROUTs are
 SYSTIM-referenced and move together, so design A loses a cost it was charged); `--align` is a
 no-op for any period dividing one second; and the unexplained 8.6 µs was never the AtomiChron —
