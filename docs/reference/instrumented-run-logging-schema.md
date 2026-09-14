@@ -138,6 +138,33 @@ Recorded here because a correct log analysed wrongly is no better than a wrong l
   procedure failure with a healthy-looking indicator — the class this whole document is about —
   and it caught two agents on the same day.
 
+## Validating a check — the standard, not a suggestion
+
+A check is code that decides whether to trust a measurement, so it needs the same evidence any
+other instrument does. The standard this project now uses:
+
+> **Validate a check against data whose answer you already know, and include at least one known
+> failure.**
+
+`tools/combcheck.py` was validated against five recorded datasets — two known-good runs, two
+known-bad ones, and a run whose failure had been **built deliberately two days earlier for an
+unrelated purpose** and which the check named unprompted.
+
+**That is what found the errors.** Two thresholds in the check's own specification were wrong,
+in a spec its author had reviewed:
+
+- a per-sample limit set at a defensible 3.5 σ fired on **38 of 3321** samples in a run with
+  **zero** failures — a 1.14% false-alarm rate on a monitor whose entire value is failing loud;
+- the predictive arm was specified on a statistic that only moves once the failure is already
+  imminent.
+
+Neither was visible by inspection. Both were obvious in one run against known answers.
+
+**The known-failure case is the load-bearing half.** A check validated only against good data
+proves it does not cry wolf; it proves nothing about whether it fires when it should. If no real
+failure is on record, build one on purpose — the deliberately-walking comb run cost five minutes
+and is the strongest single row in the validation table.
+
 ## What this schema still does not cover
 
 It instruments the **injector and the clock**. It says nothing about the **receiver's own
