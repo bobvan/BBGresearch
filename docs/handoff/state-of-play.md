@@ -116,6 +116,25 @@ and more load-bearing than before, because there is now less excuse for the gap.
 
 ## Priorities
 
+### 0 — Is the 2.8 ns internal floor real, or host pickup? *(no hardware, settles two priorities at once)*
+
+The overnight baseline found TDEV **flat at 2.8 ns across a factor of 256 in τ**, with both
+signals injected so there is no propagation path — which reads as an instrument floor and
+reproduces across days (2.78 vs 2.74). **Neither fact establishes it.** Load was stationary by
+construction (continuous 12.5 MS/s streaming), which is precisely when pickup imitates a floor,
+and a persistent interferer reproduces across days just as a floor does. No active test was run.
+
+**The experiment:** repeat the baseline with a deliberate square wave in host load, interleaved
+rather than swept, per the [2026-09-09 method](../measurements/2026-09-09-pickup-vs-oscillator.md).
+
+- **Moves with load ⇒ pickup.** The fix is physical, and priority 7 is not the way in.
+- **Does not move ⇒ the servo becomes the leading suspect**, and priority 7 is the way in.
+
+It also disposes of a coincidence more economically than either causal story: `ts2phc` offset sd
+2.77 ns against epoch sd 2.78 ns, with the i226's PHC on the host's own NIC. If host switching
+noise limits both the EXTTS timestamping and our epoch, the two are equal **with neither driving
+the other**. *(Caleb's analysis; he would pick this up first.)*
+
 ### 1 — RTL-SDR noise figure at UHF *(no new hardware; highest information per hour)*
 This decides the cheap-node question and nothing else does. Bandwidth is *not* the constraint —
 one dongle covers enough. The open question is whether the R820T2 can see the ATSC payload at

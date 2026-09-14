@@ -199,7 +199,39 @@ fitted scale factor and look like poor SNR.
 realisable exactly, that a comb edge lands on every whole second, and therefore that comb−PPS
 is structurally pinned. See [the PHC design note](../design/phc-phase-vs-syntonization.md).
 
-## The habits behind all six
+## 6. A flat TDEV is the signature of a floor **and** of a stationary interferer
+
+They are indistinguishable from the curve alone, and this project has already mistaken one for
+the other once. `2026-09-09-pickup-vs-oscillator.md` records a TDEV **flat from 15 to 90 s** and
+calls that "the signature of a floor" — then moves the splitter away from the processor, idles
+the host, and watches it **fall 57 → 28.6 ns**, which is measurement noise averaging down as it
+should. Driving the suspected cause settled it in one test: a five-minute square wave in host
+load stepped the scatter **2.9× within a single 15 s sample** of the load edge, far too fast to
+be thermal.
+
+**So a "floor" measured under stationary load is not yet a floor.** Continuous streaming at a
+constant cadence makes load stationary *by construction*, which is exactly the condition under
+which pickup imitates a floor.
+
+### And reproducibility does not rescue it
+
+This is the part that is easy to get wrong, because reproducing a number feels like the strong
+form of evidence:
+
+> **Reproducibility distinguishes a real effect from noise. It does not distinguish a real
+> effect from a constant artifact.**
+
+A persistent interferer reproduces across days exactly as a physical floor does. The same 2.8 ns
+appearing on two different days is consistent with both, and discriminates neither.
+
+**The test is always the same one:** drive the suspected cause and see whether the number moves.
+That rule was already written down here — *prefer an active test over a passive correlation
+whenever the suspected cause can be driven* — which makes this the third occasion in two days
+where the applicable rule existed and was not reached for. The pattern is worth more than the
+instance: **a rule is reached for when the situation resembles the one that taught it**, and a
+clean overnight baseline does not resemble a noisy afternoon with a splitter on the bench.
+
+## The habits behind all seven
 
 These are the repo's standing rules, and each was earned by a retraction:
 
