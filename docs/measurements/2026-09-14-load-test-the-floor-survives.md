@@ -71,6 +71,13 @@ nanosecond.
 **The 2.8–3.2 ns floor is not host CPU switching noise.** The one mechanism that has previously
 masqueraded as a floor in this project has been driven directly and does not account for it.
 
+> **WITHDRAWN 2026-09-14, same day.** The paragraph below names the servo as the leading
+> suspect. That was wrong: a third mechanism — **EXTTS quantization at 8 ns** — had never been
+> on the list, and it explains the floor's magnitude, its flat TDEV, and its immunity to this
+> test at once. See [the floor is quantization](2026-09-14-the-floor-is-quantization.md). The
+> error is kept because its shape is instructive: having eliminated one of two hypotheses I
+> promoted the other, instead of asking what was missing from the list.
+
 **So the servo becomes the leading suspect**, and the `ts2phc` coincidence looks less like a
 shared cause and more like a causal link: the servo's own offset sd was 2.77 ns against a
 baseline epoch sd of 2.78 ns, and 4.14 ns against this run's 3.36 ns. Both moved in the same
