@@ -113,4 +113,5 @@ under-damped. Control theory, not radio.
   not a survey; our data are worked examples, not the claim. Read `docs/README.md`'s retraction
   index first: several headline results here were overturned and the survivors only mean
   something against that record.
-- **main:** prior art, prioritisation, the BBG architecture questions, and holding the radio.
+- **BBGresearch (the lead):** prior art, prioritisation, the BBG architecture questions, and
+  holding the radio. (`main` is the git branch this worktree tracks, not the agent's name.)
