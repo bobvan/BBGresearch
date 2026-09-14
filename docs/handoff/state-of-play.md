@@ -58,8 +58,14 @@ actually is; then [the retraction index](../README.md).
    where TDEV said flicker, and sent a day's diagnosis the wrong way.
 5. **Generate reference sequences at run time; never retype them.** A wrong PN511 correlates to
    noise and is indistinguishable from an absent signal.
-6. **`ps` is authoritative, `pgrep` is not** — it has misled twice, including matching its own
-   ssh command line.
+6. **Wait on an ARTEFACT, never on a process match.** `pgrep -f <script>` matches its own
+   command line, and over ssh the remote shell's argv contains the pattern, so the match
+   succeeds whether or not the job runs. **Three strikes in one day**, in both directions: a
+   loop that spun 10 hours after its job finished, and a waiter that reported a run had started
+   when it had not — which would have silently cost a 3.6 h overnight baseline had `ps` not
+   been checked for an unrelated reason. `tools/waitfor.py` has **no process mode**; use it, or
+   check `ps`. A rule this reliably forgotten needs to be made impossible rather than
+   remembered.
 
 ## What the night of 2026-09-13 changed
 
