@@ -13,17 +13,21 @@ schema that only records signal quality cannot catch any of those.
 
 > **Log the quantity that would have to change for each known failure mode to be invisible.**
 
-Six failure modes are on record. Three were already known; #5 and #6 were found on
-2026-09-14 ([what moves the calibration](../measurements/2026-09-14-what-moves-the-calibration.md)).
+**Eight failure modes are on record.** Four were already known; #5 and #6 were found on
+2026-09-14 ([what moves the calibration](../measurements/2026-09-14-what-moves-the-calibration.md)),
+and #0 and #7 were added by applying the rule above to failures outside that set — which is the
+point of having a generative rule rather than a checklist.
 
 | # | failure | what it looks like | field that catches it |
 |---|---|---|---|
+| 0 | **concurrent radio access** | a second capture opened underneath a run gives overflows, a short record, or a clean-looking record that is simply wrong | `lock_holder`, `lock_pid` |
 | 1 | `ts2phc` dies silently (EXTTS pin stolen) | servo `active`, logs nothing, correction frozen | `servo_n` — count of offset lines in the last 60 s; **0 is the alarm** |
 | 2 | any `ip link` bounce kills `ts2phc` | same as #1, and it is the documented X310 recovery step | `servo_n`, plus a NIC-event marker |
 | 3 | GNSSDO still acquiring | small offsets while tracking a reference that is not ready | `servo_freq_sd`, `servo_freq_drift` — judge on **frequency**, never offset |
 | 4 | comb re-armed mid-campaign | block-to-block level shifts that look like physics | `comb_armed_at`, and `comb_pps` |
 | 5 | **`ts2phc` reports `s2` through a ±100 ms slew** | state token says locked while the clock moves 100 ms | `servo_off_absmax`, `servo_freq_absmax` — **magnitude, never the state token** |
 | 6 | **stale `set_time_next_pps` latch** | every absolute number after a reference change is referred to a timebase that no longer exists | `latch_age_s`, and re-latch on a timer |
+| 7 | **the reference was changed and nothing recorded it** | `latch_age_s` catches the *consequence*; nothing says a swap happened | `reference_id` |
 
 ## Minimum schema
 
@@ -49,6 +53,8 @@ Per block:
 | `latch_t` | failure #6 |
 | `comb_armed_at`, `comb_hz`, `per_ns`, `slip_ns_per_s` | failure #4, and the assertion below |
 | `phc_realtime_ns` | must stay ≈ −37 s, or `ts2phc` locked to the wrong second |
+| `lock_holder`, `lock_pid` | failure #0 — read from `tools/radiolock.py` at block start. Nothing else in this schema would show a concurrent capture *afterwards* |
+| `reference_id` | failure #7 — the only field here recording an **operator action** rather than a machine state, which is probably why it was missed: everything else is readable from the system. Hand-set is fine; `"m600"` / `"atomichron"` would have made the 8.6 µs a five-second diagnosis instead of a day |
 
 ## `comb_pps` deserves its own note
 
@@ -99,6 +105,11 @@ Recorded here because a correct log analysed wrongly is no better than a wrong l
   misleadingly large scatter that was an artefact of re-arming between blocks.
 - **`ps` is authoritative, `pgrep` is not** — it matches its own command line, and did so again
   on 2026-09-14 while checking whether a run had started.
+- **Verify a run started by its ARTEFACT, never by a process match.** `pgrep -f <script>` run
+  over ssh matches the ssh command line carrying that string and reports a run that does not
+  exist. Wait on the output file appearing, not on a process being found. This is itself a
+  procedure failure with a healthy-looking indicator — the class this whole document is about —
+  and it caught two agents on the same day.
 
 ## What this schema still does not cover
 
