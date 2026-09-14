@@ -75,11 +75,33 @@ way.
 is the same at 4 s and at 17 minutes. Any scheme that hopes to beat it by integrating longer
 will not.
 
-This is the same shape as the 51 ns comb-equalisation floor and the ~19 ns multipath floor —
-but here there is no propagation path at all, because both signals are injected. **So this
-floor is internal to the instrument**, and it is not the servo in any obvious way: `ts2phc`'s
-own offset sd over the run is 2.77 ns, which is suspiciously equal to the epoch sd and worth
-chasing rather than assuming.
+Here there is no propagation path at all, because both signals are injected, so this floor is
+internal to the instrument.
+
+> ### A flat TDEV is not by itself evidence of a floor — this project has been here before
+>
+> The 51 ns comb-equalisation "floor" was flat over 15–60 s and was **largely environmental**.
+> [An active test](2026-09-09-pickup-vs-oscillator.md) drove the host processor in a five-minute
+> square wave and the scatter stepped **2.9× within one sample of the load edge** — far too fast
+> to be thermal. With the splitter moved and the processor idle, TDEV **fell 57 → 28.6 ns
+> instead of sitting flat.** *A floor that becomes a slope was interference.*
+>
+> **A stationary interferer produces a flat TDEV.** During this run the host streamed
+> continuously at 12.5 MS/s with a constant 4 s analysis cadence — i.e. **load was stationary by
+> construction**, which is exactly the condition under which pickup masquerades as a floor.
+> **The active test has not been run on this 2.8 ns figure.** Until it has, "internal to the
+> instrument" means *not propagation*; it does not yet mean *fundamental*.
+>
+> This also offers a tidier explanation of the `ts2phc` coincidence than either causal story:
+> the servo's offset sd is **2.77 ns** against an epoch sd of **2.78 ns**, and the i226's PHC
+> sits on the host's own NIC. If host switching noise limits both the EXTTS timestamping and our
+> epoch, the two numbers would be equal **without either driving the other** — which is what a
+> shared cause looks like.
+>
+> **The experiment is cheap and needs no new hardware:** repeat this baseline with a deliberate
+> load square wave on the host, per the 2026-09-09 method. If the 2.8 ns moves with load it is
+> pickup; if it does not, the servo becomes the leading suspect and priority 7 is the way in.
+> Interleave the load phases rather than sweeping them.
 
 The figure also **reproduces**: the AtomiChron run gave epoch sd 2.74 ns over 225 minutes,
 against 2.78 ns here over 221. Two runs, different days, same floor.
@@ -115,7 +137,8 @@ Two consequences:
   reference. The absolute delay is untouched and still needs the TICC differential-cable test.
 - **One receiver, one site, one night**, on the wrong antenna for the UHF work — though nothing
   here depends on the antenna, since both signals are injected.
-- **The 2.8 ns floor is not attributed.** That `ts2phc`'s offset sd is 2.77 ns against an epoch
-  sd of 2.78 ns is the obvious lead and is not evidence on its own; the two could share a cause
-  rather than one driving the other. Separating them wants the servo tuned and the measurement
-  repeated, which is priority 7 and is control theory rather than radio.
+- **The 2.8 ns floor is not attributed, and is not yet shown to be a floor at all.** See the
+  box above: a stationary interferer produces a flat TDEV, host load was stationary throughout,
+  and the active test that settled this once already has not been run here. Two candidate
+  causes remain open — host pickup and the servo — and they are separable by one cheap
+  experiment each.
