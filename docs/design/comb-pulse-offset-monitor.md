@@ -1,5 +1,44 @@
 # A procedure assertion for the injector: the comb–pulse offset monitor
 
+> ## BUILT 2026-09-14 — `tools/combcheck.py`
+>
+> Specified here, implemented there, and **validated against five datasets whose answers were
+> already known**. Two things in this spec were wrong and the validation is what found them.
+>
+> **1. The assertion belongs on the LEVEL of `m`, not on individual samples.** A per-sample
+> limit at ~15 ns — a reasonable 3.5 σ of the measured 4.31 ns scatter — fired on **38 of 3321**
+> samples in a run with **zero** slips. `m` is Gaussian to 2 σ (158 observed against 151
+> expected) and then grows heavy tails: **24× Gaussian at 3.5 σ, 119× at 4 σ**. A monitor whose
+> entire value is failing loud cannot have a 1.1% false-alarm rate.
+>
+> The tails are not grid instability. Those outliers carry **pulse σ median 17.7 against 26.4**
+> for the rest, and they are isolated across 19 of 22 blocks — pulse-*location* error on weak
+> pulses, the same mechanism as a cell slip. Meanwhile the **level** is superb: per-block
+> medians span −1.53…−0.42 ns, **sd 0.29 ns**, across 22 blocks. So the implementation asserts
+> on a windowed median with a 5 ns limit, which is ~17 σ of that.
+>
+> **2. That gives A2 a better form than "margin".** The outlier *rate* is driven by the same
+> weak-pulse mechanism as slips, so it is **predictive** in the way the margin was meant to be —
+> and unlike the margin it moves long before a slip occurs. The check reports it against the
+> 1.1% baseline and pairs it with the pulse-σ gate.
+>
+> **A slip cannot appear in `m` at all**, because `m` is wrapped to ±A/2. It has to be found in
+> the *epoch* series as an integer multiple of A. The spec's table implies this; the
+> implementation has to act on it, and takes both series for that reason.
+>
+> **Validation — five datasets, answers known in advance:**
+>
+> | dataset | expected | result |
+> |---|---|---|
+> | 2026-09-13 AtomiChron run | FAIL — 16 slip pairs + one 8530 ns fractional step | **FAIL**, 31 slips + 3 fractional steps |
+> | 2026-09-13 M600 run | PASS — no jumps | **PASS** |
+> | 3.7 h corrected baseline | PASS — zero slips | **PASS**, level span 1.41 ns, outliers 0.9% |
+> | load test | PASS — zero slips | **PASS**, level span 2.76 ns, outliers 0.1% |
+> | 25005 Hz walking run *(failure built on purpose)* | FAIL — walks 40 ns/s | **FAIL**, level moved 1872 ns |
+>
+> The last is the one worth having: a deliberately broken run, and the check names the right
+> cause. Run as `python3 tools/combcheck.py <logs...>`; exits non-zero if any run fails.
+
 *2026-09-13. Specified, not built. Prompted by three separate results in one day whose
 apparent physics turned out to be our own method — a brick-wall spectral mask, a float64
 epoch, and an unaligned comb re-arm — and by a
