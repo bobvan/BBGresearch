@@ -50,6 +50,24 @@ From the PHC, two PEROUTs feed the injector:
 > `1e9 mod 2222 = 10`, so it walks 10 ns/s and saw-tooths through its 1111 ns ambiguity every
 > ~111 s. That is a *startup assertion*, not a continuous monitor.
 
+> ### ⚠ SCOPE CORRECTION 2026-09-14 (later the same day) — "`--align` does nothing" is true of PHASE only
+>
+> The sentence above — *"re-arming does nothing, `--align` does nothing, and a phase step
+> does nothing"* — was measured on the **i226**, and it is a statement about the comb's
+> **phase**. It is still correct in that scope. It says nothing about whether the output
+> **starts**, because on the i226 it always did.
+>
+> **On the i210 it does not.** An unaligned arming (`start = 0`) puts the target time
+> ~1.79×10⁹ s in the PHC's past, and the part walks to the present one period per 8 ns SYSTIM
+> tick: **14 s at 1 Hz, 29 s at 2 Hz, 5.3 days at 32 kHz.** The pin is muxed and the channel
+> is programmed the whole time, so every remote "is it armed?" probe reports success while
+> nothing toggles. `--align` is therefore **mandatory on the i210**, and `phcout.py` now
+> aligns by default.
+>
+> Full account, including the second difference (`PTP_PEROUT_DUTY_CYCLE` returns `EOPNOTSUPP`
+> on `igb`) and how a correct measurement became an incorrect rule:
+> [driving PEROUT on the i210](../reference/perout-on-the-i210.md).
+
 > **See also, 2026-09-14:** [comb phase and PPS phase, bench to field](comb-phase-tracking-bench-to-field.md)
 > — what tracks what, why it costs nothing, and why design B's retention rationale weakened when
 > the phase-step cost was measured away.
@@ -124,6 +142,12 @@ from phase corrections is worth the bias machinery — and we have already shown
   anything.** Arming is deterministic for any period dividing one second. What the scripts
   should assert instead is `1e9 % per_ns == 0` at startup. *(The 1 Hz pulse on pin 0 is a
   separate, untested case that empirically does need `--align`.)*
+  **AMENDED 2026-09-14:** on the **i210**, `--align` is required at *every* frequency, not
+  just on pin 0 — without it the output does not start for `phc_seconds × 8 ns ÷ period`.
+  And the pin-0 note above may have a different cause than assumed: an undisciplined PHC sits
+  799.33 s from UTC, so a whole PHC second is ~330 ms from a whole UTC second, which is the
+  right order for the "395 ms off the second" that prompted the special case. Unresolved; see
+  [driving PEROUT on the i210](../reference/perout-on-the-i210.md).
 - **Measure in matched short windows.** Independent of the design choice: taking the comb and
   the signal over the same short window makes the servo's wander common-mode, which is worth
   an order of magnitude on its own.
