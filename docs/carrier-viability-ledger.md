@@ -324,6 +324,13 @@ Six traps, every one of them already paid for in this record:
 6. **Peak height is trustworthy; peak position is not.** Expect σ to improve honestly; treat any
    timing improvement as suspect until it survives a rejecting line fit, a tight re-search,
    zero-padded interpolation, and a MAD scatter quoted beside the RMS.
+7. **Run `tools/combcheck.py` over any log before quoting an absolute number from it.** The
+   instrument's epoch is only trustworthy within a run where `comb−pps` holds its level, and that
+   quantity is structurally pinned at zero — so every departure self-classifies (an integer
+   multiple of 15625 ns is a cell slip, a fraction means the grid moved, a slope means the
+   divisor was violated). It caught 31 cell slips and a fractional grid step in a four-hour run
+   **whose every signal indicator read healthy.** An antenna comparison is exactly the situation
+   where a run gets quoted for its levels and its epoch is never questioned.
 
 ## What the old-antenna baseline actually is
 
