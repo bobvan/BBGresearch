@@ -24,6 +24,38 @@
 > magnitude agreement may be coincidence, and the flat TDEV may belong to an unidentified
 > flicker source. *Attribution: plausible, not established.*
 >
+> ### The magnitude argument is weaker still — there are FOUR candidate values, not one
+>
+> *Added 2026-09-15, from a PePPAR-Fix correction relayed by Survey.* Their docs carried two
+> unlabelled i226 figures, now reconciled at their end (`36cd8ac`): the capture path **adds
+> ~1.7 ns**, and the "~2.9 ns" elsewhere is an **RSS total**, not an addition —
+> `hypot(2.3, 1.7) = 2.86`, where 2.3 ns is the F9T's *real* PPS movement on a 2 h TICC
+> baseline. A third of their docs had attributed the 2.9 to 8 ns quantization, which is wrong
+> twice: quantization alone is `8/√12 = 2.31`, and the 1.7 is a separate capture-path term.
+>
+> So the numbers now available to "match" against are:
+>
+> | value | what it is |
+> |---|---|
+> | 1.70 ns | i226 capture-path addition |
+> | 2.31 ns | 8 ns quantization alone |
+> | 2.86 ns | RSS total, **including real PPS movement** |
+> | **2.78 / 3.36 ns** | **our floor** |
+>
+> They span a factor of two, so **any of them "matches" our floor to within the spread of the
+> others.** Three plausible values within a factor of two is precisely the situation in which a
+> coincidence gets promoted to a mechanism — which is what happened here the first time.
+>
+> And PePPAR-Fix's own caution argues against their number mattering, which is why it is worth
+> repeating: their 2.9 ns is a **TDEV(1 s) that includes real PPS movement**, while ours is **a
+> floor that does not average down**. Different quantities. A match between them would not mean
+> what it appears to.
+>
+> *They also note the withdrawal was right for a better reason than either of us gave: their
+> prediction of a high identical-adjacent fraction assumed a loop tight enough to freeze the
+> sub-tick phase, and `ts2phc` steering **frequency** does not do that. Our measured ~15%
+> falsified it.*
+>
 > **This is the same failure I spent the night documenting** — a confirming test read for its
 > headline and not its shape. "Everything now fits" below was assembled without checking that
 > the dither and TDEV legs were mutually consistent.
