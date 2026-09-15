@@ -1,0 +1,344 @@
+# Carrier viability ledger — what limits each signal, and what would move it
+
+**Assembled 2026-09-15 from the existing record.** No new measurement: every number here was
+measured earlier and is cited to the run that produced it. The companion to
+[`results-matrix.md`](results-matrix.md) — that one indexes what the *instrument* can do, this
+one indexes what the *sky* offers.
+
+The question this answers is the one a survey has to answer before any of the timing work means
+anything: **which carriers are limited by something we can fix, and which are limited by the
+transmitter or by physics?** A signal that is merely weak is a purchase order. A signal whose own
+clock wanders is a dead end no receiver can rescue.
+
+## How the limits are named
+
+Every row is assigned **one binding limit**. The classes are chosen so that each implies a
+different action, and two of them imply *stop*:
+
+| class | meaning | what moves it |
+|---|---|---|
+| **SNR-limited** | our noise floor, not the transmitter's stability, sets the number | antenna, gain, bandwidth, integration |
+| **propagation-limited** | multipath or ionosphere, not the transmitter | directivity, siting, a second node, time of day |
+| **transmitter-clock-limited** | the source's own reference wanders more than we need | nothing we own — pick a different transmitter |
+| **observable-limited** | the quantity is coarse by construction, however well measured | a higher-frequency observable on the same signal |
+| **physically absent** | there is no carrier there to track | nothing; stop |
+| **availability-limited** | good when present, not present enough | scheduling, or a different signal |
+
+The discriminator between the first and the third is the one the record keeps re-teaching:
+**an ADEV still falling at the longest τ you measured means you have not reached the
+transmitter yet.** The number is yours, not its.
+
+## The ledger
+
+Ranked by timing usefulness, best first. "Conditions" is compressed; each row cites the record
+that carries the full set.
+
+### 1 — UHF ATSC 8VSB pilot · the best timing observable in the project
+
+| | |
+|---|---|
+| **best figure** | ch26 TDEV **0.023 ns @ τ=1 s**, ADEV 5.63e−12 @ 30 s **and still falling** (2026-08-31) |
+| conditions | X310 + WBX-120, VHF dipole, gain 31.5 dB, 12.5 MS/s, 300 s, GPS-disciplined M600 reference, both pilots of a ch26/27 pair in one capture |
+| overnight | 6 h: ADEV minimum **9.34e−12 @ 30 s** then rising — free-running, OCXO-class. Offset steady at **−5.30 ppb**, repeating to 0.01 ppb across 120 s / 2 h / 6 h runs |
+| **binding limit** | **propagation-limited beyond ~100 s** (and SNR-limited on the *partner* channel, not on ch26) |
+
+The 6 h run wandered **108 ns pk-pk** while amplitude swung **32 dB**, and one receiver cannot
+separate transmitter instability from multipath — that separation is what a second node is for.
+Attribution as far as it goes: the wander is the transmitter rather than the troposphere
+(temperature correlation r = 0.47 explains only ~0.6 ns of the 108 ns), but beyond τ ≈ 100 s the
+common-mode reference dominates the measurement and ch26's own TDEV(100 s) is ≈ 0.37 ns
+(*derived*).
+
+**Holdover consequence, which is the number that sizes a node:** sub-ns needs re-observation
+about every **130 s**, 10 ns about every **900 s**.
+
+*Do not quote the 4 ps differential.* It did not reproduce — 116 ps on repeat, SNR-limited by
+ch27, which is 8.8 dB down on ch26. ch26 **alone** is the standout, and the pair is always
+limited by whichever channel is worse.
+
+### 2 — VHF ATSC 8VSB pilot · the disciplined ones, and the control
+
+| | |
+|---|---|
+| **best figure** | ch10 TDEV **0.035 ns @ τ=0.1 s, absolute against GPS**; 0.061 ns @ 1 s |
+| conditions | X310 + M600, one 12.5 MS/s capture centred 189.309441 MHz (ch9 at −3 MHz, ch10 at +3 MHz), 300 s, zero overflows, VHF dipole |
+| discipline | ch9 **−0.086 ppb**, ch10 **−0.047 ppb** — GPS-locked exciters. ch7 (WCHU-LD) **+634 ppb** in the same capture on the same antenna |
+| **binding limit** | **SNR on ch9** (its pilot is 14–15 dB below ch10's, and the differential tracks ch9) |
+
+These are **low-power stations** — KPDS-LD and WTVK — and the counterintuitive result stands:
+the LPTV operators are GPS-locked while the UHF majors run free. ch7 is the undisciplined control
+in the same band, same antenna, same capture, 5,700× further off nominal.
+
+**ch9 and ch10 do not share a clock**, proven the hard way: their differential is *worse* than
+either channel alone at long τ (12.5 ns vs 4.9 and 7.8 at 100 s). Independent wander adds.
+
+### 3 — VOR 108–118 MHz · the best non-broadcast candidate, and unfinished
+
+| | |
+|---|---|
+| **figure** | 112.000 MHz carrier: TDEV 4.71 ns @ 1 s, 18.2 ns @ 30 s — **but ADEV still falling at τ=30 s** |
+| conditions | X310 + M600, **VHF dipole cut for ~190 MHz**, 140 s track, amplitude 9.4e−5 (far below the ATSC pilots), carrier +98 Hz (+880 ppb, well inside VOR's ±0.002%) |
+| **binding limit** | **SNR-limited — explicitly not stability-limited** |
+
+The falling ADEV is the whole point: **VOR's true stability is better than this measurement can
+resolve**, and the antenna is four-fifths of an octave off-band. It is continuous (unlike
+airband), reasonably powerful, carries real periodic structure (30 Hz reference plus a 9960 Hz
+FM subcarrier), and at 110–118 MHz has the best building penetration of anything surveyed.
+
+**This is the single row most likely to be re-ranked by an antenna.** It has never been measured
+on an antenna that suits it.
+
+### 4 — NOAA weather radio 162 MHz · the J0 escape, and the only shared-reference candidate
+
+| | |
+|---|---|
+| **figure** | carrier line **33.8 dB** (vs 3–5 dB for broadcast FM); 4 of 7 channels carry real signals |
+| conditions | RSPduo + rabbit ears at 46.11 cm/leg (a bent half-wave at 162.55 MHz — the one antenna in the record actually cut for its signal), passive, three repeat captures requiring the peak to recur within 10 Hz |
+| **binding limit** | **availability-limited** — 28% of 50 ms blocks usable, mean clean run 0.30 s, longest 1.65 s in 15 min, **no useful periodicity** (autocorrelation +0.11 at three different lags) |
+
+Narrowband FM runs β ≈ 1–2 where J0(β) stays positive, so the carrier survives — the predictive
+rule that broadcast FM (β ≈ 5–50) fails. This is the class prediction that was made before
+measuring and then held.
+
+Two things worth keeping:
+
+- **The weaker transmitters give the cleaner carrier.** 162.400 and 162.500 repeat to **1.0 Hz**
+  across three runs; the strong 162.425 spreads **441 Hz** because its sidebands stand above the
+  noise and the peak hops onto one during speech. Strength is not quality.
+- **162.425 vs 162.525 sit 8.5 ppb apart** — against 6.7 ppm across the other channels. That is
+  **the only candidate common reference anywhere in this project**, and it has never been tested
+  directly. Everything else surveyed has come back independent.
+
+Geometry bonus: four weather transmitters give **HDOP 1.07**, better than the TV sites
+(*derived*).
+
+### 5 — AM / MF broadcast carriers · the cold-start rung, daylight only
+
+| | |
+|---|---|
+| **figure** | pairwise ADEV floors **3.19e−9 to 1.96e−8** across five carriers — a spread of only 6.1× |
+| conditions | RTL-SDR V1 **direct sampling**, VHF dipole (≈ λ/400 — a floor, not a ceiling), 882 captures over 4.90 h daytime, whole band in one 2.048 MHz window so the receiver clock cancels exactly, Jacobsen interpolation on a 2²³ FFT |
+| **binding limit** | **propagation-limited (skywave) at night; co-channel by day** |
+
+The useful number is the **correction-latency budget: ~66 s**, roughly 10× FM's 3.2 s, because
+the budget is half a carrier cycle and AM's cycles are long. That is exactly the property a
+cold-start bootstrap rung wants.
+
+Diurnal, measured across one sunset: differential TDEV @1 s goes **0.59 m → 3.02 m**, starting to
+degrade about an hour *before* sunset as the D-layer decays. The threshold to fix the 1.85 m lane
+at 162 MHz is 0.92 m, so **the rung closes in daylight and fails after dark** — an operational
+constraint rather than a disqualification, since AM is only needed for cold start.
+
+**37% of the band was lost to co-channel interference**, including one carrier proved to be two
+signals 875 Hz apart (a histogram of 882 peak positions with exactly two occupied bins, 778 of
+them on the wrong one).
+
+### 6 — FM 19 kHz stereo pilot · usable, coarse, and not a shared reference
+
+| | |
+|---|---|
+| **figure** | 0.10° RMS per station @ 1 s, **0.13–0.14° differential ≈ 20 ns**; differential TDEV 13 ns @ 1 s, 157 ns @ 100 s |
+| conditions | RTL-SDR, folded-T dipole, both stations in one capture; 3000 s run for the ADEV/TDEV |
+| **binding limit** | **observable-limited** (1° at 19 kHz is 146 ns; the same angular precision at 530 MHz is 5.2 ps — **28,000×** better) **and transmitter-clock-limited across stations** |
+
+Six Chicago transmitters, **no two sharing a reference**: pairwise spreads 2.076 to 7.006 ppm,
+which accumulates **25 ms per hour**. All are individually inside the FCC ±2 Hz pilot tolerance —
+the spec was written for stereo decoding, not time transfer. Correction latency: **3.2 s**.
+
+Not every station carries a pilot at all (100.1 MHz had none), so an FM-based scheme loses
+stations for free.
+
+**The antenna proof is in this row, and it is the most important negative in the ledger.** A
+folded-T beat a 6" whip by ~47 dB of captured power (+29.9 dB SNR on 90.9) and the differential
+phase scatter went 0.14° → 0.13° — *nothing*. The thermal limit at that pilot SNR is ~0.006°, so
+the floor sits ~20× above thermal and is propagation plus transmitter. **Signal gain does not buy
+timing unless the term was SNR-limited.**
+
+### 7 — FM residual carrier · physically absent
+
+| | |
+|---|---|
+| **binding limit** | **physically absent. Do not retry this.** |
+
+β ≈ 5–50 on programme audio, so J0(β) oscillates through zero and there is no carrier to
+average toward — integrating longer makes it worse. Confirmed from the other side by measuring
+the stations' own instantaneous frequency: **127 Hz and 367 Hz RMS wander** at sub-Hz rates,
+990 and 2631 Hz pk-pk. A designed 3-stage Kaiser filter chain (100 dB stopband, 0.5 Hz passband)
+rejected 0–4 dB of the modulation, because there is no spectral gap between "modulation" and
+"reference drift" to filter in.
+
+**An external reference cannot fix this** — the wander is transmitter-side. Do not spend the Rb
+on it.
+
+### 8 — ATSC payload (PN511 field sync) · the ambiguity rung, bandwidth-hungry
+
+| | |
+|---|---|
+| **figure** | **28–31σ** on UHF ch22/24, and **coherent with the pilot** (1.6σ and 0.5σ on two channels whose clock errors differ 15-fold) |
+| **binding limit** | **SNR/bandwidth at the receiver** — graceful down to 2.0 MHz tapered, one dongle reaching 12.0σ |
+
+Two standing corrections live here. The "bandwidth cliff below 3 MHz" was **retracted** — it was
+a brick-wall mask, wrong by 2× in bandwidth. And **a strong pilot says nothing about the
+payload**: ch10 has a 22.7 dB pilot and *no detectable 8-VSB payload at all*. The pilot is 6.9% of
+total 8VSB power, so in an FFT of bin width `df` a noise-free channel must show the pilot standing
+`(0.069/0.931)·(5.38e6/df)` above the payload PSD — predict that gap before believing a channel
+is usable.
+
+### 9 — ATSC 3.0 / RF12 WBBM-TV · the lighthouse, undetected, detector-limited
+
+| | |
+|---|---|
+| **binding limit** | **detector-limited, not signal-limited** |
+
+No 8VSB pilot by construction — ATSC 3.0 is OFDM, so a pilot detector *must* return nothing, and
+that null is correct rather than informative. Everything else tried came back honest-negative:
+wideband power equal across RF10–13 within noise, a cyclic-prefix detector scoring the *empty*
+channel as high or higher (Rayleigh statistics), and the antenna-minus-terminated difference
+showing only the antenna's own smooth roll-off with no channel-shaped plateau anywhere.
+
+**The control that matters:** RF10 is equally invisible by these tests, and WTVK demonstrably
+transmits there. So "no haystack" proves nothing about occupancy. Detecting ATSC 3.0 needs the
+**bootstrap** — a known 4.5 MHz synchronisation sequence — which is a different processing chain
+and still unbuilt. This is the channel BPS actually rides on.
+
+### 10 — Cellular LTE 700 / 1900 MHz · below broadcast, and structurally awkward
+
+5 ms PSS frame structure weakly seen (+16.4 dB and +11.6 dB against a *local* baseline) on a VHF
+dipole four octaves out of band. **Binding limit: SNR-limited**, but it ranks below broadcast for
+structural reasons that no antenna changes — no metro coverage guarantee, FDD cells frequently
+not GPS-synchronised, and **no bearing from a single antenna**. The first version of this
+detector compared against a *global* median and "found" LTE structure in all four bands including
+one it simultaneously classed as noise; always use a local baseline.
+
+### 11 — HF WWV · coarse, but independent of GNSS infrastructure
+
+Confirmed on 5 and 15 MHz by its 600 Hz tone (31.5 and 34.4 dB over local noise). **Binding
+limit: propagation-limited (skywave ruins the phase).** Its value is not precision: it is a
+UTC-traceable reference that **shares no infrastructure with GNSS**, which is what integrity
+monitoring against a spoofed anchor needs. Buried at 10 MHz by the lab Rb's leak.
+
+### 12 — Disqualified, with reasons
+
+| signal | why |
+|---|---|
+| **Paging 929–932 MHz** | carriers are real (29–46.8 dB, continuous) but the 2441.9 Hz "symbol clock" was **RETRACTED** as a search artifact; no frame sync recovered |
+| **Airband 118–137 MHz** | carrier exists only while someone is talking — **availability-limited** by design. Also: one wideband AM transmission reads as ~13 peaks to a 40 kHz dedup picker |
+| **Low VHF ch2–6** | empty; US broadcasters abandoned it |
+| **HD Radio** | test void — 99.94% clipping, autogain failed |
+
+## What the ledger says when you stand back
+
+**Three claims survive across every band measured, and they are what a survey talk is actually
+for:**
+
+1. **Strength and usability are close to unrelated.** 47 FM channels above threshold, none
+   usable. A 22.7 dB pilot with no payload behind it. The weakest NOAA channels give the
+   cleanest carriers. The strongest FM station forces the gain down and desensitises the band.
+
+2. **Accuracy and stability are independent axes.** ch26 is 13.2 ppb off nominal and holds
+   5.63e−12 at 30 s — free-running with an excellent oscillator. ch9/ch10 are inside 0.1 ppb and
+   noisier — disciplined, carrying their loop's noise. *Offset from nominal diagnoses discipline;
+   ADEV diagnoses the oscillator.* Inferring "GPS-locked" from stability alone is a mistake this
+   project made.
+
+3. **No two transmitters share a reference — anywhere.** Six FM stations, ch9/ch10, ch26/ch27,
+   five AM carriers: every pairwise test has come back independent. The one exception worth
+   chasing is the **NOAA 162.425/162.525 pair at 8.5 ppb**, never tested directly. This is the
+   finding that decides whether common-view differential transfer is available at all, and so far
+   the answer is no.
+
+---
+
+# The antenna change — registered 2026-09-15, before any capture
+
+A **directional TV antenna** was fitted on 2026-09-15, replacing the VHF dipole that carried
+every X310 row above. Bob has asked for a now-versus-then comparison. **This section is written
+before the first capture on the new antenna** and is a prediction, not a summary — the project's
+own rule, and the reason the load test was believable.
+
+**Assumption to be filled in:** the antenna's band, gain *G* and front-to-back ratio *F/B* are not
+yet recorded. Predictions below are stated in terms of them; the magnitudes firm up once the model
+is known.
+
+## What must move
+
+| row | prediction | why |
+|---|---|---|
+| **VOR 112 MHz** | large improvement, or **nothing at all** | SNR-limited, so it moves with gain — *unless* the antenna is UHF-only, in which case VOR may get **worse**. This row is a thermometer for the antenna's low-VHF response |
+| **ch9 pilot, ch9/ch10 differential** | improves toward ch10's figure | the differential is SNR-limited by ch9 specifically |
+| **ch26/ch27 differential** | improves toward ch26's figure | same mechanism, ch27 is 8.8 dB down |
+| **PN511 σ on ch22/24** | rises roughly with *G* | detection σ is a peak height against a MAD floor — the one quantity that scales cleanly with SNR |
+| **RF12 occupancy** | still undetected | detector-limited, not SNR-limited. If RF12 suddenly "appears", suspect the detector |
+| **capture-to-capture differential residual (~250 ns)** | **falls by roughly *F/B*, or does not move at all** | this is priority 2, and it is the decisive one — see below |
+
+## What must NOT move — these are the controls
+
+If any of these changes, the antenna is not the only thing that changed, and the comparison is
+void until that is explained:
+
+| quantity | value it must keep |
+|---|---|
+| ch9, ch10 offsets vs GPS | −0.086 ppb, −0.047 ppb |
+| ch7 offset | +634 ppb |
+| ch26 steady offset | −5.30 ppb |
+| FM 90.1 vs 90.9 pilot difference | +3.49 ppm (it already reproduced to **0.006 ppm** across one antenna swap) |
+| "no two transmitters share a reference" | still no pair near zero |
+
+That FM pair is the strongest control available: it has already survived a 47 dB antenna change
+unmoved, so it is a known-good invariant rather than a hopeful one.
+
+## The decisive test, stated so it can fail
+
+Timing is multipath-limited at ~19 ns *within* a capture and ~250 ns *capture-to-capture*, with
+**flat TDEV — so averaging does not help.** A directional antenna should collapse the
+capture-to-capture residual by roughly its front-to-back ratio while leaving the within-capture
+SNR-limited scatter alone.
+
+**If the 250 ns does not move, it is the transmitters**, and broadcast-differential timing carries
+a hard correction-latency budget that belongs in the BBG design rather than in a list of things
+to fix. That is a real result either way, which is why it is worth registering before looking.
+
+Willis and Hancock are ~2–3° apart in azimuth from the suburbs, so one directional antenna covers
+both sites — the differential does not have to be sacrificed to point at one.
+
+## How to run it so the comparison survives contact
+
+Six traps, every one of them already paid for in this record:
+
+1. **Re-optimise gain per antenna, and prove no clipping.** 49.6 dB was clean on the whip and gave
+   **51.8% ADC clipping** on the dipole. A level comparison across antennas at a fixed gain
+   setting is not a comparison. Record the clipping fraction alongside every number.
+2. **Never compare antennas on a single FM channel-power reading.** Integrated FM channel power
+   carries ~3 dB sd and ~10 dB span from programme material alone. Use the 19 kHz pilot, or ≥20
+   repeats and compare distributions.
+3. **Channel count is not a cross-antenna metric.** The noise floor is estimated as the 10th
+   percentile of band PSD, which *rises* when the band is more occupied — the better antenna
+   scored *fewer* channels above threshold last time.
+4. **Interleave, do not sweep.** The lesson that cost a reference comparison: *a hardware swap
+   does not look like a swept condition*, so the rule gets forgotten exactly when it applies. If
+   the dipole can be re-fitted, run dipole → directional → dipole. If it cannot, at minimum
+   bracket the directional run with the invariants above.
+5. **Measure each pilot's offset first and pass it as a residual mix.** A 0.1 s block has only
+   ~±5 Hz of bandwidth, so a pilot a few Hz off nominal is filtered out and the tracker follows
+   noise — smoothly and believably. This has bitten twice.
+6. **Peak height is trustworthy; peak position is not.** Expect σ to improve honestly; treat any
+   timing improvement as suspect until it survives a rejecting line fit, a tight re-search,
+   zero-padded interpolation, and a MAD scatter quoted beside the RMS.
+
+## What the old-antenna baseline actually is
+
+For the comparison to be a comparison, here is which antenna carried which row. This is the part
+most likely to be wrong from memory, so it is written down:
+
+| antenna | rows it carries |
+|---|---|
+| 6" whip | the first FM survey only (superseded) |
+| folded-T FM dipole | FM pilot phase, multi-station FM, the 8 h overnight band survey |
+| rabbit ears, 46.11 cm/leg (cut 162.55 MHz) | NOAA weather radio, the RSPduo VHF TV pilots |
+| 39.4 / 46 cm dipole | AM and HF on the RSPduo |
+| **VHF dipole (cut ~190 MHz)** | **all X310 ATSC work — ch7/9/10, ch26/27, the 6 h holdover, VOR, cellular, RF12 — and AM by direct sampling** |
+| **directional TV antenna** | **from 2026-09-15** |
+
+The bolded row is the one the A/B is against. Note what it means for the non-TV rows: VOR,
+cellular and AM were all measured on an antenna cut for 190 MHz, which is *why* they are
+SNR-limited, and the new antenna will not necessarily help them — it may hurt.
