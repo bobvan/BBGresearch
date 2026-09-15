@@ -20,10 +20,10 @@ the RJ45 to the left.
 | 3 | mid-left | **GND** | DMM continuity to bracket |
 | 4 | mid-right | **SDP1** | PPS applied, timestamped by EXTTS on SDP1 |
 | 5 | bottom-left | **not any SDP** | 1 kΩ to GND; PPS at 2.36 V invisible to all four SDPs |
-| 6 | bottom-right | **unknown** | ~60 Ω to GND, **asymmetric** — untested |
+| 6 | bottom-right | **`NVM_SI`** (i210 pin 12) | traced to W25Q16JV pin 5 (flash DI); see below |
 
-**So the card gives two usable SDPs, not four.** jclark's guess that bottom-right might be
-SDP2 is unresolved; bottom-*left* is now ruled out.
+**So the card gives two usable SDPs, not four** — pins 5 and 6 are a flash-security jumper,
+not SDPs at all. jclark's guess that bottom-right might be SDP2 is **wrong**: it is `NVM_SI`.
 
 ## Why pin 6 was not tested
 
@@ -36,6 +36,57 @@ above the SDP rating.
 The safe test, not yet run: 3.3 V through **10 kΩ**, limiting current to ~0.33 mA regardless
 of what is on the other side. Too weak to overcome pin 5's 1 kΩ pull-down, but ample for a
 high-impedance input.
+
+## Pin 6 identified: it is `NVM_SI`, the flash-security strap
+
+**Traced on the board 2026-09-15 (Bob):** header pin 6 goes to **pin 5 of a Winbond
+W25Q16JVNIQ**, a 2 MB SPI flash. On the WSON-8 package pin 5 is **DI** — the flash's data
+*input*.
+
+The i210 datasheet (333016 rev 3.7) names its NVM pins from the **flash's** perspective, which
+is the opposite of the natural reading and worth stating plainly:
+
+```
+NVM_SI    pin 12    T/s   Output   Connect this lead to the input of the Flash.
+NVM_SO    pin 14    T/s   Input    Connect this lead to the output of the Flash.
+```
+
+So header **pin 6 = i210 pin 12 = `NVM_SI`**, an output driving the flash's DI. That explains
+the electrical signature that stopped us probing it: **~60 Ω, asymmetric, sourcing current** is
+a driven SPI line, not a floating GPIO.
+
+### What shorting pins 5 and 6 does
+
+Table 2-1 lists `NVM_SI` with an external `PD/PU` and footnote 4:
+
+> **"When pulled up, Flash security features are enabled."**
+
+`NVM_SI` is the **`SECURITY_EN` strap**. Pin 5's 1 kΩ to ground is the provisioned pull-down,
+so **the jumper disables NVM security**. §3.4.3 gives the intent:
+
+> "By disabling the `SECURITY_EN` strapping option, the iNVM lines left blank become writable
+> again… useful for fixing iNVM values that were programmed wrongly, or if boards are resold to
+> a third party who wants to further customize the iNVM. For example, the third party might
+> want a different MAC address or device ID."
+
+And §3.3: with an invalid NVM Validity field or no Flash detected, auto-load from Flash is not
+performed — the blank-NVM fallback that the Intel support forums describe reaching with this
+same jumper.
+
+### Why this matters to BBG more than the pinout does
+
+The custom-board option for the **i225/i226 was blocked by an RSA-signed 1 MB NVM image** that
+cannot be synthesised ([[i225-vs-i226-and-nvm]] in memory). The i210 instead has a **documented
+Intel mechanism for precisely our case** — a third party programming their own MAC and device
+ID. With flashless iNVM operation, a custom BBG HAT needs no signed image and no flash chip.
+
+**Three cautions.** It is a **reset-time strap**, so jumper before power-up. The datasheet says
+`SECURITY_EN` must be **re-enabled after** an iNVM write cycle. And this is the pin that bricks
+cards: security off plus a bad write is how boards end up needing an external SPI programmer.
+
+> **A distinction this project had blurred:** memory records the i210 as needing "NO external
+> flash (iNVM flashless)". That is true as a *capability*. **This card nonetheless carries a
+> W25Q16JV.** Flashless-capable and shipped-flashless are different claims.
 
 ## Method — and the control that makes the nulls mean anything
 
