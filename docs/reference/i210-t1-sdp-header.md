@@ -39,7 +39,7 @@ high-impedance input.
 
 ## Pin 6 identified: it is `NVM_SI`, the flash-security strap
 
-**Traced on the board 2026-09-15 (Bob):** header pin 6 goes to **pin 5 of a Winbond
+**Traced on the board 2026-09-14 (Bob):** header pin 6 goes to **pin 5 of a Winbond
 W25Q16JVNIQ**, a 2 MB SPI flash. On the WSON-8 package pin 5 is **DI** — the flash's data
 *input*.
 
