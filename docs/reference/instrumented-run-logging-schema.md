@@ -165,6 +165,23 @@ proves it does not cry wolf; it proves nothing about whether it fires when it sh
 failure is on record, build one on purpose — the deliberately-walking comb run cost five minutes
 and is the strongest single row in the validation table.
 
+## Thresholds are bench-specific — re-baseline them after any hardware change
+
+`tools/combcheck.py` carries numbers calibrated on the **i226** chain: `m` scatter 4.31 ns, level
+stability sd 0.29 ns across block medians, a 1.1% outlier rate at pulse σ median 26.4. The live
+bench moved to a reworked **I210-T1** on 2026-09-14, and **capture-path noise is physical** — it
+does not transfer across silicon, board and routing, even where the timing architecture is
+shared.
+
+So the check's *logic* transfers and its *numbers* do not. **Re-baseline on a known-good run
+before trusting a verdict on new hardware**, the same way the originals were set. Until then the
+level assertion is still meaningful in a relative sense (it watches for a shift within one run)
+but the outlier-rate arm has no calibrated reference.
+
+**The general form, worth more than the instance:** a check whose thresholds came from data
+carries an implicit claim about the bench that produced them. Record which bench, and treat a
+hardware change as invalidating the numbers rather than merely as context.
+
 ## What this schema still does not cover
 
 It instruments the **injector and the clock**. It says nothing about the **receiver's own
