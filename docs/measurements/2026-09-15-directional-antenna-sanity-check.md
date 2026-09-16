@@ -776,3 +776,74 @@ similar raster. This measurement cannot separate those.
 +47 dB over local median**, and they are not the lab reference. The confirmation test is a
 **different SFP — ideally fibre rather than copper** — which moves or removes the emitter without
 touching anything else in the chain.
+
+---
+
+## 50 Ω on RX2: the control passes, and it overturns the previous section
+
+| LO | floor | our 32 kHz comb − control | 156.25 kHz comb − control | exact n×10 MHz | pilots |
+|---|---|---|---|---|---|
+| 80.137 | +1.08 | +0.24 | −0.34 | — | — |
+| 150.137 | −0.12 | +0.22 | −0.04 | — | — |
+| 189.397 | −0.69 | +0.16 | −0.20 | **+20.89** | ch9 +11.5, ch10 +10.9 |
+| 521.397 | −4.25 | −0.03 | +1.06 | **+26.45** | **ch22 +24.5** |
+| 545.397 | −4.44 | −0.26 | +0.51 | **+36.97** | — |
+
+**The control passes.** Our injected 32 kHz comb is conducted by construction and it is **gone** —
+every reading sits within 0.3 dB of its matched control. The termination is real, which is
+exactly what the earlier "antenna terminated" test could not say.
+
+### The 156.25 kHz comb is NOT internal to the X310 — I had that wrong
+
+It vanishes too. So it does not survive a terminated input, and **the dongle-ratio conclusion that
+it is "generated inside the X310" is withdrawn.** It arrives *through the RX2 connector*.
+
+**What survives of the hypothesis, and it is most of it.** The 21.9 dB dongle-vs-X310 asymmetry
+is still real and still needs explaining, and conducted arrival through the shared divider cannot
+explain it — that would reach both receivers equally. The reading that fits both results is that
+the emitter is still the X310's copper SFP, but the **victim is the RX2 coax just outside the
+box** rather than anything inside it: a short cable running beside the Ethernet, radiated into,
+and removed the instant a terminator replaces it at the connector. That preserves the frequency
+evidence (156.25 kHz = 125 MHz/800, −5.095 ppm from a free-running PHY crystal) while correcting
+the coupling path from *internal* to *radiation into the attached cable*.
+
+It also predicts the fix, and it is a better one than shielding the box: **route the RX2 coax away
+from the Ethernet, or use fibre.**
+
+### What genuinely is internal
+
+- **The lines at exactly n × 10 MHz survive**: +20.9 dB at 190 MHz, +26.5 at 521, **+37.0 at
+  545**. With the Rb and the distribution amp off and RX2 terminated, nothing external can
+  explain them. **These are the X310's own spurs**, derived from the 10 MHz reference it needs,
+  so they cannot be switched off. That answers the question left open earlier, and it means any
+  narrow line within a few Hz of a 10 MHz multiple on this receiver is suspect by default.
+- **Off-air pickup partly survives**: ch22's pilot still reads **+24.5 dB** with the input
+  terminated, against +46.3 dB with the RF path connected. So ~22 dB of the pickup was the RF
+  path and the rest gets into the box by another route — case, power, or the Ethernet. Real, but
+  secondary. (ch9 and ch10 at +11.5 and +10.9 dB are only ~2 dB above this estimator's
+  max-of-window bias and should not be called detections.)
+
+### The receiver response, which is the number this evening has been missing
+
+With a genuine termination the floor is the receiver's own `kTB·NF` through its own gain, so its
+shape *is* the gain-versus-frequency curve:
+
+| | 80 MHz | 150 MHz | 190 MHz | 521 MHz | 545 MHz |
+|---|---|---|---|---|---|
+| floor, relative to 80 MHz | 0.00 | −1.19 | −1.77 | −5.33 | **−5.51 dB** |
+
+**The WBX falls only 5.5 dB from 80 to 545 MHz.** The floor difference measured with the antenna
+connected was 24.40 dB — so **18.9 dB of that was ambient noise and only 5.5 dB was receiver
+response.** The gain confound that made the comb's excess roll-off a 24 dB-wide bound is now
+measured and it is small.
+
+Re-deriving the comb roll-off with it, from the lid-on capture pair:
+
+| assumed S/N at 545 MHz | line difference 150 → 545 | − receiver response | roll-off | − envelope | **excess** |
+|---|---|---|---|---|---|
+| ≤ 5 dB | 28.36 dB | 4.32 dB | 24.04 dB | 11.20 dB | **≥ +12.8 dB** |
+| ≤ 3 dB | 30.36 dB | 4.32 dB | 26.04 dB | 11.20 dB | **≥ +14.8 dB** |
+
+So the excess roll-off is **real and at least ~13 dB**, against an earlier bound that spanned
++1.2 to +25.6 dB and could not exclude zero. The frequency-flat "weak drive alone" explanation is
+excluded; something genuinely rolls off with frequency between the i210's pin and the receiver.
