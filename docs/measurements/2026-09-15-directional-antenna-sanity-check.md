@@ -527,3 +527,65 @@ earlier +1.2 to +25.6 dB bound, and it rules out a **frequency-flat drive defici
 story**, since that predicts an excess near zero. A genuine frequency-dependent roll-off is
 present. How much of the remainder is drive rather than edges is still open, because that needs a
 real detection at 545 MHz rather than a bound.
+
+---
+
+## After removing the coax stub: 5 dB of OTA gone, and the 10 MHz comb is the elephant
+
+**Same evening**, after a short length of antenna coax running a few inches from the terminated
+combiner was removed.
+
+### OTA pickup is down, not out
+
+| | on the antenna | terminated | stub removed |
+|---|---|---|---|
+| ch22 WLS-TV pilot, over floor | +54.4 dB | +40.8 dB | **+35.6 dB** |
+
+About 5 dB from removing the stub, ~19 dB from the whole exercise, and **35 dB of pilot still
+arriving**. VHF is the same story: ch9 and ch10 still read +25.4 and +24.3 dB over floor. The
+combiner is unshielded and the local signals are strong, so case and connector pickup is
+plausible, but nothing here identifies the entry point — that needs the components stripped one
+at a time.
+
+### The dominant signal in every capture is the free-running rubidium
+
+| slice | line | over local median |
+|---|---|---|
+| 189.397 MHz | **190 MHz, −924.5 Hz = −4.866 ppm** | **+70.63 dB** |
+| | 190 MHz, −0.7 Hz — exact | +49.29 dB |
+| 545.397 MHz | **550 MHz, −2677.8 Hz = −4.869 ppm** | **+61.27 dB** |
+| | 550 MHz, +1.5 Hz — exact | +47.95 dB |
+
+**The offset line is the free-running Rb and the discriminator is airtight:** −4.866 ppm at
+190 MHz against −4.869 ppm at 550 MHz, agreeing to **0.003 ppm across a 2.9× frequency ratio**.
+A true comb's offset scales linearly with frequency; nothing else does. It is consistent with the
+−5.009 ppm measured on 2026-08-31, allowing for this unit's known day-to-day drift.
+
+**This changes the priority of shutting it down.** At 190 MHz the Rb line stands **+70.6 dB over
+the floor while the injected comb's own lines stand at +22.1 dB** — the contaminant is 48 dB
+stronger than the signal the injector exists to provide. The comb's *total* power is what drives
+a front end into compression (15 dB of desense measured on a signal 3 MHz away), and the Rb's
+comb is far stronger than ours. So removing it is not only hygiene: it may recover front-end
+headroom that the UHF comb detection actually needs.
+
+**But it will not remove everything.** The line at *exactly* n × 10 MHz — +49.3 dB at 190 MHz,
++48.0 dB at 550 — is either the disciplined reference radiating or the X310's own spur, since the
+receiver's clocks are derived from that same 10 MHz. Switching the Rb off cannot touch it, and
+**the test that separates those two is a 50 Ω load directly on the receiver's RX2 input**: an
+internal spur survives it and a radiated one does not.
+
+Also present and unexplained: lines at **+4.075 ppm** and at **±13 ppm** (190 MHz), and a cluster
+within a few kHz of the Rb line at 550 MHz that is most likely its sidebands.
+
+### Comb status across the band, same run
+
+| | discriminant (odd − even) | |
+|---|---|---|
+| 80 MHz *(earlier run)* | **+25.99 dB** | detected |
+| 150.137 MHz | **+7.22 dB** | detected |
+| 189.397 MHz | **+7.90 dB** | detected |
+| 521.397 MHz | −0.15 dB | **not detected** |
+| 545.397 MHz | +2.77 dB | **not detected** |
+
+150 MHz is chosen deliberately: it sits **above the planned 100 MHz high-pass**, so it remains a
+valid reference point after that filter is fitted, where 80 MHz does not.
