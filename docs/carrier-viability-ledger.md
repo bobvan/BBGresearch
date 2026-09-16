@@ -324,7 +324,13 @@ Six traps, every one of them already paid for in this record:
 6. **Peak height is trustworthy; peak position is not.** Expect σ to improve honestly; treat any
    timing improvement as suspect until it survives a rejecting line fit, a tight re-search,
    zero-padded interpolation, and a MAD scatter quoted beside the RMS.
-7. **Run `tools/combcheck.py` over any log before quoting an absolute number from it.** The
+7. **Set `clock_source` explicitly, and check it in the output.** Measured 2026-09-15: the X310
+   on the current host was running on its **internal TCXO**, putting **+1.35 ppm** on every
+   absolute frequency, and *no capture script on that host requests the external reference*.
+   `ref_locked` reads `true` either way, so it is not a test. The dipole-era rows in this ledger
+   were taken with the external reference in place on the previous host — so an A/B that does not
+   set it is comparing an antenna change against a reference change.
+8. **Run `tools/combcheck.py` over any log before quoting an absolute number from it.** The
    instrument's epoch is only trustworthy within a run where `comb−pps` holds its level, and that
    quantity is structurally pinned at zero — so every departure self-classifies (an integer
    multiple of 15625 ns is a cell slip, a fraction means the grid moved, a slope means the
@@ -344,7 +350,7 @@ most likely to be wrong from memory, so it is written down:
 | rabbit ears, 46.11 cm/leg (cut 162.55 MHz) | NOAA weather radio, the RSPduo VHF TV pilots |
 | 39.4 / 46 cm dipole | AM and HF on the RSPduo |
 | **VHF dipole (cut ~190 MHz)** | **all X310 ATSC work — ch7/9/10, ch26/27, the 6 h holdover, VOR, cellular, RF12 — and AM by direct sampling** |
-| **directional TV antenna** | **from 2026-09-15** |
+| **directional TV antenna** (Mornixol, "70-mile", specs unpublished) | **from 2026-09-15** — first light measured: 8 pilots dual-LO confirmed, 26.3–54.4 dB. See [the sanity check](measurements/2026-09-15-directional-antenna-sanity-check.md) |
 
 The bolded row is the one the A/B is against. Note what it means for the non-TV rows: VOR,
 cellular and AM were all measured on an antenna cut for 190 MHz, which is *why* they are

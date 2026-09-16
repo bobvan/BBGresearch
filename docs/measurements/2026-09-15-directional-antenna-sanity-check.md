@@ -1,0 +1,175 @@
+# Directional TV antenna: first light, and the receiver was not on its reference
+
+**2026-09-15.** A directional TV antenna replaced the VHF dipole that had carried every X310
+result since 2026-08-31. This is the sanity check before any before/after comparison: are we
+hearing television on both receivers, and is the injected comb still arriving?
+
+Both answers are yes. The check also found that **the X310 has been running on its internal
+TCXO, not the lab's GPS-disciplined 10 MHz**, which puts a +1.35 ppm scale error on every
+absolute frequency measured on this host — and which nearly caused this document to report,
+wrongly, that the comb had stopped arriving.
+
+## Conditions
+
+| | |
+|---|---|
+| antenna | Mornixol outdoor TV antenna, "70-mile range", fitted 2026-09-15, **aimed at Willis/Hancock**. Type, gain and front-to-back are **not published by the vendor** and are not yet measured |
+| X310 | WBX-120, RX2, gain **31.5 dB**, 12.5 MS/s (decimation 16, even), 0.45 s per capture, 2²² point FFT = **2.98 Hz bins** |
+| X310 reference | **`internal` as found**; switched to `external` mid-session (see below) |
+| dongle | RTL-SDR `BBG2`, 2.4 MS/s; tuner mode at gain 30 dB for television, direct sampling for the comb |
+| comb | 32 kHz on the i210's SDP1, armed aligned 02:55:01 UTC the same day by the radio holder; **not re-armed or toggled for this work** |
+| discipline | `ts2phc` holding `s2` at ±1–24 ns throughout |
+| method | dual-LO spur rejection (211 kHz, non-round); pilot never placed at DC; `get_rx_freq()` for the actual LO; one streamer; 12 tune requests total |
+
+Saturation was nil everywhere: peak |I| ≤ 0.35 on the TV slices, 0.83 at 80 MHz, and **0.000%
+of samples above 0.95 of full scale** on every capture. No overflows. So these levels are not
+clipped, and the gain is not yet the limit.
+
+## 1 — Eight ATSC pilots, every one dual-LO confirmed
+
+| ch | station | pilot SNR | dual-LO RF agreement |
+|---|---|---|---|
+| 22 | WLS-TV | **54.4 dB** | 2.5 Hz |
+| 19 | WGN-TV | 52.6 dB | 0.4 Hz |
+| 27 | — | 52.3 dB | 2.5 Hz |
+| 33 | WMAQ-TV | 48.9 dB | 0.4 Hz |
+| 34 | — | 48.5 dB | 0.4 Hz |
+| 26 | — | 46.9 dB | 2.5 Hz |
+| 10 | WTVK | 43.1 dB | 0.4 Hz |
+| 9 | KPDS-LD | 26.3 dB | 0.4 Hz |
+
+A receiver spur sits at a fixed *baseband* offset and moves in RF when the LO moves; all eight
+lines held the same absolute RF across a 211 kHz LO step, to within 2.5 Hz.
+
+## 2 — The receiver was not on its reference, and the pilots proved it
+
+Every measured offset was **positive**, and in fractional terms they clustered hard:
+
+| ch | offset | ppm |
+|---|---|---|
+| 9 | +253.20 Hz | +1.3590 |
+| 10 | +259.40 Hz | +1.3489 |
+| 19 | +634.67 Hz | +1.2686 |
+| 22 | +108.66 Hz | +0.2096 |
+| 26 | +743.45 Hz | +1.3709 |
+| 27 | +770.51 Hz | +1.4052 |
+| 33 | +780.70 Hz | +1.3361 |
+| 34 | +804.78 Hz | +1.3633 |
+
+**Median +1.3539 ppm, MAD 0.017 ppm.** Eight independently-referenced transmitters cannot drift
+together, so a common fractional term is the receiver's own frequency scale.
+
+Remove it and each channel returns to its own recorded character:
+
+| ch | residual | the 2026-09-01 record |
+|---|---|---|
+| 9 | +0.95 Hz | −0.086 ppb — GPS-locked |
+| 10 | −0.98 Hz | −0.047 ppb — GPS-locked |
+| 19 | −42.72 Hz | **−46.31 Hz** |
+| 22 | −593.10 Hz | **−589.14 Hz** |
+| 26 | +9.19 Hz | **+8.0 Hz** |
+| 27 | +28.13 Hz | **+29.1 Hz** |
+
+Four channels reproduce their historical offsets to within 4 Hz across a fortnight, and the two
+GPS-locked LPTV stations come back to ±1 Hz. That is simultaneously a **confirmation that these
+are genuine pilots** — a spur does not reproduce a per-channel signature measured two weeks
+earlier — and a confirmation that the common term is ours.
+
+**Cause: `clock_source = internal`, `time_source = internal`.** No capture script on this host
+sets either. +1.35 ppm is TCXO-grade, consistent with an X310 running free.
+
+**`ref_locked` read `true` the whole time.** It reports the internal PLL locked to *whatever
+source is selected*, so it is `true` on the internal TCXO as well. An indicator that is green in
+both states is not a test — which is why the clock source was never questioned.
+
+### The reference is connected; it was only never requested
+
+Requesting `external` locked immediately, and two independent quantities confirmed it:
+
+| | internal | external |
+|---|---|---|
+| WLS-TV pilot offset | +110.37 Hz (+0.2129 ppm) | **−592.97 Hz (−1.1440 ppm)** — historical −589.14 |
+| comb lines vs exact 32 kHz multiples | +108.08 Hz = **+1.3525 ppm** | **−0.56 Hz = −0.0071 ppm**, spread 0.9 Hz |
+
+The comb check is the stronger of the two, because the comb comes from the GNSS-disciplined PHC
+and has no transmitter in the path: with a traceable receiver scale its lines must land on exact
+multiples of 32 kHz, and they do, to **half a hertz at 80 MHz**. The +1.3525 ppm it reports on
+the internal TCXO agrees with the +1.3539 ppm derived from eight transmitters — two entirely
+separate routes to the same number.
+
+**The X310 was left on `external`.** Every absolute frequency taken on this host before today,
+by anyone, carries the +1.35 ppm unless its script set the source — and none does.
+
+## 3 — The comb arrives, and the first pass said it did not
+
+| receiver | where | odd harmonics | even (control) | discriminant |
+|---|---|---|---|---|
+| X310 | 80 MHz | **+34.97 dB** over local median, 32 of 32 lines > 10 dB | +15.57 dB | **+19.40 dB** |
+| X310 | 545 MHz | +7.31 dB | +6.05 dB | +1.25 dB — **not detected** |
+| dongle | direct sampling, 0.1–1.1 MHz | **+49 to +50 dB**, 15 of 15 lines | +29 to +31 dB | **+19 to +20 dB** |
+
+A 50% square carries odd harmonics only, so odd-present/even-absent is a control that a gain
+change cannot fake and that needs no ON/OFF toggle.
+
+**The first pass reported no comb anywhere, including at 80 MHz where the radio holder had
+measured +7.08 dB that morning.** The detector searched within ±6 Hz of each line's nominal
+frequency, and the receiver's 1.35 ppm scale error displaces an 80 MHz line by 108 Hz and a
+545 MHz line by 738 Hz. **It was looking between the lines.** Corrected, the odd lines land
+−0.6 ± 0.9 Hz from prediction and stand 35 dB up.
+
+This is the project's own standing trap arriving from a new direction: *a detector that has only
+ever said no is indistinguishable from a broken one.* It was caught only because the same scale
+error had already been measured on the pilots — had the comb been checked first, "the comb
+stopped arriving after the antenna change" is exactly the wrong conclusion that would have been
+reported, and it would have looked like an RF-distribution fault.
+
+**Not detected at 545 MHz.** A square wave's harmonic amplitude falls as 1/n, and n is ~17,000
+at 545 MHz against ~2,500 at 80 MHz — about 17 dB before any cable or injector loss, against a
+30 dB pad. Worth stating plainly because it bounds what the comb can currently calibrate: **the
+comb reaches the receivers at VHF-low, and does not reach them at the UHF frequencies where the
+TV work now is.** The 2026-09-08 comb-reach result (lines 19 dB up at 1.2 GHz) was a different
+configuration; this is not a contradiction of it, but it is not a confirmation either.
+
+## 4 — The dongle hears television, and cross-validates the X310
+
+| ch | pilot SNR through the tuner |
+|---|---|
+| 19 | **57.1 dB** |
+| 22 | **58.1 dB** |
+
+Higher than the X310's figures, though the two are not comparable — different gains, bandwidths,
+and integration times.
+
+The ch19 line was confirmed off-air by stepping the requested LO over 334 kHz in three
+non-round places: the baseband position moved **333,988 Hz** while the implied RF held to
+**50 Hz**. A fixed-baseband spur cannot do that.
+
+**The one apparent inconsistency resolved into a cross-check.** The dongle's implied clock error
+came out +3.45 ppm on ch19 and +2.41 ppm on ch22 — 1 ppm apart, where one crystal should give
+one number. The difference is **WLS-TV's own −593 Hz**, which the X310 had measured independently
+against GPS an hour earlier. Predicting the dongle's ch22 reading from its ch19-derived scale
+*and* the X310's transmitter offset leaves a residual of **+15.6 Hz** at 518 MHz. Two receivers
+on two unrelated clocks agree about one transmitter to 16 Hz.
+
+## What this does not show
+
+- **No before/after.** Nothing here is comparable to the dipole-era numbers: the antenna changed,
+  and so did the clock source, and the dipole-era X310 work ran with the external reference in
+  place on the previous host. A comparison needs matched conditions on both arms.
+- **No timing.** Detection and level only. No TDEV, no differential, no epoch.
+- **Nothing about the antenna itself.** Gain, pattern and front-to-back are unmeasured and
+  unpublished; "we hear eight pilots" is not an antenna characterisation.
+- **Levels are single captures**, 0.45 s, not a characterisation of anything.
+
+## Loose ends, recorded rather than explained
+
+- **Even harmonics are present on both receivers**, 19–20 dB below the odd ones. A 50% square
+  should produce none. Consistent across two independent receivers, so it is in the injected
+  signal or the injector path rather than in one analysis — a few percent of duty asymmetry
+  would do it. The ON/OFF measurement of 2026-09-14 reported even lines at +0.27 dB, i.e. absent;
+  the two results should be reconciled.
+- **The comb sits −0.0071 ppm from exact** under the external reference. Small, but both sources
+  are meant to be traceable, so it is not obviously zero.
+- The R820T's programmed LO is not its synthesised LO (`rtlsdr_get_center_freq` returns what was
+  requested), so the dongle cannot give an absolute RF without calibrating its actual LO — which
+  is what the comb is for, and the comb is present on the dongle at ~+50 dB.
