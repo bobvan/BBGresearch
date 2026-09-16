@@ -159,6 +159,63 @@ antenna-port test settles that for the price of one 50 Ω terminator. **The coll
 however, is not confounded by anything**, because it is arithmetic. It stands on its own and is a
 reason to prefer an odd frequency whatever the reach turns out to be.
 
+## ⚠ The pulse-margin threshold used throughout this project is unsound
+
+**Every comb-frequency argument here and in [[comb-frequency-vs-reach]] compares the pulse window
+against "±250 ns, the worst quoted pulse-edge location noise". That number does not survive
+contact with our own slip data, and the ratios built on it are meaningless.**
+
+Treat 250 ns as a Gaussian σ and the predicted slip rates are:
+
+| f_c | window | ratio | predicted slip rate |
+|---|---|---|---|
+| 32 000 | ±7812 ns | 31.3× | **2 × 10⁻²¹⁴** |
+| 78 125 | ±3200 ns | 12.8× | 2 × 10⁻³⁷ |
+| 200 000 | ±1250 ns | 5.0× | 6 × 10⁻⁷ |
+| 390 625 | ±640 ns | 2.6× | 1.0 × 10⁻² |
+| 500 000 | ±500 ns | 2.0× | 4.6 × 10⁻² |
+
+**2 × 10⁻²¹⁴ is not a rate, it is a sign the model is wrong.** We have **16 slips in 751
+measurements** at exactly that window ([the reference swap](../measurements/2026-09-13-atomichron-reference-swap.md)).
+
+Inverting the observed rates at the same window gives the σ that would explain them:
+
+| observed | condition | implied σ |
+|---|---|---|
+| 20.6% | lowest pulse-σ decile | **6177 ns** |
+| 0.3% | after gating | **2632 ns** |
+
+Microseconds — while the bench comb-pulse offset scatter is about **5 ns**. So the pulse-error
+distribution is a **tight core plus a rare heavy tail**: ordinary scatter of a few nanoseconds,
+punctuated by discrete failures (missed detection, wrong peak, multipath) landing microseconds
+out. **250 ns describes neither part**, and no single σ describes both.
+
+### What the real question is
+
+Not "how many σ of margin", but: **what fraction of the tail lies between ±640 ns and
+±7812 ns?** If the tail is genuinely discrete microsecond-scale failures, narrowing the window
+costs little and 390 625 is viable. If it is continuous, it costs a great deal.
+
+**This is answerable from data we already hold.** The 751-measurement run recorded pulse σ and
+epoch per measurement, so the empirical distribution of pulse-edge location error — its mass
+beyond 640 ns and beyond 3200 ns, after gating at `psig ≥ 15` — is recoverable by analysis, with
+no bench time at all. **That measurement settles the comb frequency.**
+
+### The recommendation, on grounds that do not depend on it
+
+**78 125 Hz**, argued from **evidence coverage** rather than from a margin ratio:
+
+- It wins on reach, collisions, tick alignment and raster-control isolation — all exact arithmetic,
+  none of it dependent on the pulse distribution.
+- Its ±3200 ns window is within a factor of 2.4 of the **current** ±7812 ns, where we hold 751
+  measurements of real behaviour.
+- **390 625 Hz moves the window 12× into a regime we have never operated in and cannot presently
+  characterise.**
+
+390 625 is **not refuted** — if the tail analysis shows little mass between 640 ns and 7812 ns it
+returns with 13.9 dB in hand. It is deferred for want of evidence, which is a different status and
+should not be recorded as a rejection.
+
 ## What this does not cover
 
 Only the **156.25 kHz raster**. A PHY radiates other spurs — 25 MHz and 125 MHz themselves, and
