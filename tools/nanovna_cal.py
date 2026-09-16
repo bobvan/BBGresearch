@@ -17,24 +17,26 @@ So this does three things the front panel does not make easy:
   3. VERIFIES afterwards against physics rather than against a status string. The device
      says "cal'ed" whether or not the result is usable.
 
-TWO RANGES ARE NEEDED, and this is not fussiness. 801 points is the firmware maximum
-(measured: 801 returned for 1001 requested). A single wide sweep puts its first point at
-1.125 MHz, and **98.87% of a 32 kHz comb's power lies below that**, so it cannot resolve
-the low end at all. Hence:
+ONE RANGE IS ENOUGH -- 1 MHz to 900 MHz, 801 points, 1.12 MHz spacing.
 
-    LOW     1 MHz -  30 MHz, 801 pts,   36 kHz spacing
-    HIGH   30 MHz - 900 MHz, 801 pts, 1.09 MHz spacing   cutoff, passband, nulls
+An earlier version of this note argued for a second low sweep because 98.87% of a 32 kHz
+comb's power lies below 1.125 MHz, and the instrument clamps its start to 1 MHz however
+low you ask. **That was the wrong quantity.** What matters is not where the comb's power
+is before the filter, but how much gets THROUGH it. For a 3rd-order high-pass at 300 MHz:
 
-MEASURED INSTRUMENT FLOOR: 1 MHz, despite `info` advertising "50k ~ 6.3GHz". Asking for
-10/50/100/200/500 kHz all come back clamped to 1000000. **So this instrument cannot see
-the filter where 98.7% of a 32 kHz comb's power lies**, and the total-power question
-cannot be settled on the VNA. Measure the low end in situ with the comb itself instead --
-the comb IS a signal generator at exactly the frequencies that matter, and an RTL-SDR in
-direct sampling already reads its lines at +21.3 dB.
+    band                 share of the power the filter PASSES
+    32 kHz -   1 MHz                 0.00%
+     1 MHz -  30 MHz                 0.00%
+    30 MHz - 300 MHz                16.66%
+      > 300 MHz                     86.89%
+
+Below 1 MHz that filter is already past -149 dB. The band contributes nothing, no
+instrument can measure it, and none needs to. So the 1 MHz floor does not bind, a
+lower-reaching VNA buys nothing here, and one calibration covers the whole job.
 
 Usage:
-    nanovna_cal.py --low              calibrate  1 MHz - 30 MHz  -> slot 0
-    nanovna_cal.py --high             calibrate 30 MHz - 900 MHz -> slot 1
+    nanovna_cal.py --high             calibrate  1 MHz - 900 MHz -> slot 1   <-- THIS ONE
+    nanovna_cal.py --low              optional zoom, 1 - 30 MHz  -> slot 0
     nanovna_cal.py --range F0 F1 --slot N
     nanovna_cal.py --verify           re-check the cal now loaded, change nothing
 """
@@ -148,17 +150,17 @@ def verify(v, f0, f1):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port")
-    ap.add_argument("--low", action="store_true", help="1 MHz - 30 MHz -> slot 0")
-    ap.add_argument("--high", action="store_true", help="30 MHz - 900 MHz -> slot 1")
+    ap.add_argument("--low", action="store_true", help="optional zoom 1 - 30 MHz -> slot 0")
+    ap.add_argument("--high", action="store_true", help="1 MHz - 900 MHz -> slot 1 (the main one)")
     ap.add_argument("--range", nargs=2, type=float, metavar=("F0", "F1"))
     ap.add_argument("--slot", type=int)
     ap.add_argument("--verify", action="store_true", help="verify only, change nothing")
     a = ap.parse_args()
 
-    if a.low:
+    if a.low:                      # kept for a zoomed look at the cutoff region
         f0, f1, slot = 1e6, 30e6, 0
-    elif a.high:
-        f0, f1, slot = 30e6, 900e6, 1
+    elif a.high:                   # the one that matters: the whole usable span
+        f0, f1, slot = 1e6, 900e6, 1
     elif a.range:
         f0, f1 = a.range
         slot = a.slot
