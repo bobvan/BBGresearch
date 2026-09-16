@@ -116,6 +116,15 @@ transmitter.
 
 ## Limits
 
+- **The arrival-jitter figures are MAD-based and are therefore blind to tails.** Quoted above
+  as "143–166 ns across all 2160 blocks", which is a statement that the **cores are consistent**
+  and says nothing whatever about outliers: MAD is robust by construction, and corrupting 1% of
+  a block's fields to 50 µs moves it by **1.5 ns** while the rms goes to 5.5 µs. That robustness
+  is deliberate — MAD entered this project's estimators precisely because the first arrival-time
+  estimator was outlier-driven — but it means **no MAD figure anywhere in this record can be
+  cited as evidence against a heavy tail.** Tail questions need the per-field residuals, which
+  this run does not log. *Raised by the lead 2026-09-16 after I offered exactly this dataset as
+  evidence of no tail; the statistic cannot answer it.*
 - **Uncalibrated**, so every figure bounds the transmitter rather than measuring it.
 - One channel, one antenna, one receiver, one night.
 - The two-dongle differential — which would cancel the transmitter and give the true
