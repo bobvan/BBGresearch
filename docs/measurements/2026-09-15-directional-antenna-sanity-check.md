@@ -108,8 +108,18 @@ by anyone, carries the +1.35 ppm unless its script set the source — and none d
 | X310 | 545 MHz | +7.31 dB | +6.05 dB | +1.25 dB — **not detected** |
 | dongle | direct sampling, 0.1–1.1 MHz | **+49 to +50 dB**, 15 of 15 lines | +29 to +31 dB | **+19 to +20 dB** |
 
-A 50% square carries odd harmonics only, so odd-present/even-absent is a control that a gain
-change cannot fake and that needs no ON/OFF toggle.
+A 50% square carries odd harmonics only, and no off-air signal preferentially lands on odd
+multiples of 32 kHz, so a consistent odd-over-even **separation** across 32 lines is real evidence
+of a square-wave comb — a control that a gain change cannot fake and that needs no ON/OFF toggle.
+
+**Stated precisely, because the loose wording is the error this document elsewhere corrects:**
+what is ~19 dB here is the *separation*, not the absence. The even lines lift too (+15.57 dB over
+local median on the X310, +29 to +31 dB on the dongle). And the control carries a validity
+condition: **both line sets must be above the noise floor**, or the "even" figure is a floor
+rather than a measurement and the difference is a **lower bound on the ratio, not the ratio**.
+That is why the ON−OFF discriminants of 2026-09-14 (+7.08 dB) and the same evening (+5.55 dB)
+are bounds and not ratios — their even lines sat ~13 dB under the floor. **The ratio to carry
+forward is the 19.4 dB measured here**, where both sets are above it.
 
 **The first pass reported no comb anywhere, including at 80 MHz where the radio holder had
 measured +7.08 dB that morning.** The detector searched within ±6 Hz of each line's nominal
