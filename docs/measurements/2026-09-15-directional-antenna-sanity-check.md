@@ -674,3 +674,66 @@ XO or TCXO far better than it fits a rubidium's physics package.
 a free-running source in a single capture and separates it from a disciplined one, and the
 agreement to 0.001–0.003 ppm across a 2.9× frequency ratio is what makes the identification
 airtight rather than suggestive. This works on any radiator with a periodic output.
+
+---
+
+## The radiator found: a 156.25 kHz comb, not a 10 MHz one
+
+**The mistake was in the question.** Every measurement so far tested points that are multiples of
+10 MHz and found lines there — which never established that the source *was* a 10 MHz source,
+because 190 and 550 MHz are also multiples of 1, 2 and 5 MHz. Looking at every strong line in a
+full 12.5 MHz window instead of only at the points we expected settles it immediately.
+
+**37 lines spanning 11.9 MHz fit a single comb:**
+
+| | |
+|---|---|
+| spacing | **156,249.2039 Hz** |
+| residual | **0.9 Hz rms over 37 lines** — a fit to 6 parts in 10⁹ |
+| intercept | −3.6 Hz, i.e. the comb runs from DC: a true harmonic series |
+| offset from nominal | **−5.095 ppm**, matching the "10 MHz" offset exactly |
+| level | 37–45 dB over local median, every 156.25 kHz, right across the VHF TV band |
+
+**156,250 Hz is 10 MHz / 64.** So every 64th line of this comb lands exactly on a multiple of
+10 MHz — which is the entire reason it has been read as a 10 MHz reference leak. The lines at
+190 and 550 MHz are members of this comb (190 MHz = 1216 × 156.25 kHz exactly), not a separate
+phenomenon.
+
+The 192.000000 MHz line in the same capture sits +0.4 Hz from a 32 kHz multiple and is **our own
+injected comb**, cleanly separated by its 0 ppm offset.
+
+### What it is not
+
+- **Not the rubidium, and not the distribution amplifier** — both powered off, line unchanged.
+- **Not PiFace or PiPuss** — PiFace off changed only the *exact* n × 10 MHz line (−11.1 dB at
+  190 MHz); PiPuss has been down for weeks.
+- **Not the i210 in the host.** `ts2phc` runs a frequency correction of ≈ −29,330 ppb, implying
+  its crystal is tens of ppm from nominal, against this comb's −5.095 ppm.
+
+### What it almost certainly is
+
+**156,250 Hz = 125 MHz / 800 = 25 MHz / 160** — the clock tree of a gigabit Ethernet PHY. A PHY's
+25 MHz crystal is free-running, independent of any timing reference, and −5 ppm is an entirely
+ordinary value for one. It also explains every otherwise puzzling observation at once:
+
+- switching off every 10 MHz source in the lab changed nothing;
+- the level is enormous (+71 dB) because **the X310's lid is off** and the source is inside or
+  beside the chassis rather than across the room;
+- the drift is a decelerating thermal transient, which is what a crystal does as its enclosure
+  settles.
+
+**The test is the lid.** If this comb collapses when the chassis is closed, it is radiated into
+an open receiver and the whole thing is an artifact of the current bench state.
+
+### ⚠ Consequence for every band survey this project has done
+
+The standing rule has been *"reject the Rb and M600 comb lines at n × 10 MHz before believing any
+narrow line"*. **That rule rejects one line in sixty-four.** The contaminating comb is spaced
+156.25 kHz, so in any 6 MHz television channel there are ~38 of its lines, at 37–45 dB over local
+median — comfortably strong enough to be logged as a signal.
+
+This does not overturn the ATSC pilot results, which are identified by a *different* signature
+(a pilot sits 309,440.559 Hz above a channel's lower edge, and 156.25 kHz multiples do not land
+there systematically). But **any survey that accepted narrow lines on strength alone needs
+re-checking against a 156.25 kHz raster**, and the rejection rule in the shared memory is
+corrected accordingly.
