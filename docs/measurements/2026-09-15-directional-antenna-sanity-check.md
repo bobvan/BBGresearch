@@ -641,3 +641,36 @@ OTA problem was the open chassis and none of the RF-path stripping was needed.
 The comb is still detected at 150 and 190 MHz and still absent at 521 and 545 MHz
 (discriminants −0.39 and −0.10). Nothing in this run touched the injector, so that is expected;
 it is recorded to show the UHF question is untouched by the Rb work.
+
+### Distribution amp off as well: still there, and now the pattern identifies it
+
+| config | 190 MHz | 550 MHz | agreement | level |
+|---|---|---|---|---|
+| Rb on, amp on | −4.866 ppm | −4.869 ppm | 0.003 ppm | +70.63 dB |
+| Rb off, amp on | −5.023 ppm | −5.020 ppm | 0.003 ppm | +70.93 dB |
+| **Rb off, amp off** | **−5.070 ppm** | **−5.069 ppm** | 0.001 ppm | **+71.97 dB** |
+
+**Neither the rubidium nor the distribution amplifier is the radiator.** And the three runs
+together say more than any one of them:
+
+- **It is ONE source, not two.** The offset moves **−0.157 then −0.047 ppm** — monotonic and
+  decelerating. Switching between two units gives a discontinuous step that can go either way;
+  a single oscillator drifting gives exactly this.
+- **It is thermally coupled to what was switched off.** Monotonic, decelerating drift is the
+  signature of a thermal transient, and two heat sources in the rack were removed between the
+  first and last run. That localises the source to the same enclosure or rack rather than
+  identifying it.
+- **The measured level rose slightly (+70.63 → +71.97 dB) while floors fell 1–4 dB**, which is
+  what a front end coming out of compression looks like — consistent with the total-power
+  desense mechanism, though 1.3 dB is small enough to be run-to-run variation.
+
+Candidates, from the lab's own reference chain: the **TICC reference oscillators** (five TICCs,
+each needing a 10 MHz reference), the **"2nd OCXO" in each clock prototype** — documented as
+free-running and existing only so a TICC has a usable reference — the **second rubidium**, and
+any bench instrument with a 10 MHz output. −5 ppm is crystal-grade, which fits a free-running
+XO or TCXO far better than it fits a rubidium's physics package.
+
+**Method note worth keeping:** measuring the offset at two widely separated harmonics identifies
+a free-running source in a single capture and separates it from a disciplined one, and the
+agreement to 0.001–0.003 ppm across a 2.9× frequency ratio is what makes the identification
+airtight rather than suggestive. This works on any radiator with a periodic output.
