@@ -210,10 +210,38 @@ mass**, and the analysis needs no distributional assumption, no fit, and no σ:
 Three points on one empirical CDF. Falsifiable in a way a fitted σ is not. *(Sharpening due to
 Survey.)*
 
-**This is answerable from data we already hold.** The 751-measurement run recorded pulse σ and
-epoch per measurement, so the empirical distribution of pulse-edge location error — its mass
-beyond 640 ns and beyond 3200 ns, after gating at `psig ≥ 15` — is recoverable by analysis, with
-no bench time at all. **That measurement settles the comb frequency.**
+### ⚠ CORRECTED — the data does not exist, and this needs a run
+
+This document previously claimed the three points were recoverable from the existing
+751-measurement run "with no bench time at all". **That is wrong**, checked against the files:
+
+| | header |
+|---|---|
+| the 751-measurement run, 2026-09-13 12:10 | `# t epoch_ns jitter_ns pilot_hz psig coh …` |
+| `refbase.py` as it now stands, 2026-09-14 11:27 | `# t epoch_ns `**`pps_gps_ns comb_pps_ns`**` latch_age_s …` |
+| any run file carrying the new columns | **none** |
+
+**The run logged only the sum**, and the sum is exactly where the pulse error disappears:
+`epoch = pps_gps + comb_pps`, and the pulse's own error enters those two terms with **opposite
+signs**, so it cancels. Slips remain visible — a wrong *cell* is a discrete whole-ambiguity jump
+that does not cancel — which is why the 0.3% figure exists at all. The continuous sub-ambiguity
+distribution does not, and no analysis recovers it.
+
+> This is precisely the failure the logging schema was written to correct — *"Never log only the
+> sum"* — and `refbase.py` was fixed **23 hours after** the run that needed it. The rule and the
+> tool are both right now; what is missing is a run made with them.
+
+**So the measurement that decides the comb frequency is a bench run, not an afternoon of
+analysis.** The good news is that no new tooling is required: the current `refbase.py` already
+logs `pps_gps_ns`, `comb_pps_ns` and `psig` per measurement, which is exactly the three-point CDF
+above. At the 751-run's cadence (~3.3 measurements/minute) an overnight run yields a few thousand
+samples — enough to resolve a tail fraction to a few tenths of a percent, which is the scale that
+separates "390 625 is fine" from "390 625 slips 1% of the time".
+
+**And Survey's framing should be kept:** we currently hold **no measurement of pulse-error tail
+mass on any path**. The 0.3% beyond ±7812 ns is a single point; every MAD figure in the record is
+blind to tails by construction; the per-field residuals are not logged anywhere. The three-point
+CDF is not a refinement of existing evidence — **it is the first evidence**.
 
 ### The gate is a third lever, and it is paid for in availability
 
