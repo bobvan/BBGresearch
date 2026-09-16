@@ -117,6 +117,49 @@ Distinguishing them is a scope measurement at the injector, not a spectrum one: 
 rise and fall edges of the 32 kHz square at the pad.** Recorded as an open loose end rather than
 resolved.
 
+## Comb reach: ~25 dB of excess roll-off by 545 MHz (2026-09-15)
+
+Survey reported the comb undetectable at 545 MHz and flagged it as provisional, since the RF
+distribution may have been rewired. A candidate explanation — a directional UHF antenna raising
+the noise floor and so depressing an ON−OFF ratio — is **refuted by the absolute levels**:
+
+| FC | OFF floor | comb ON−OFF | odd-vs-even discriminant |
+|---|---|---|---|
+| 80 MHz | **+13.3 dB** | +5.73 dB | +5.55 dB |
+| 545 MHz | **−11.1 dB** | +0.19 dB | −0.07 dB |
+
+The 545 MHz floor is **24 dB LOWER**. The detector is therefore *more* sensitive there, and the
+null is not a floor artifact. (The floor is set by antenna and front-end noise; the comb arrives
+through the injector. The two are independent, which is what lets this comparison work.)
+
+Inverting for comb power, in the same arbitrary FFT scale at matched gain and rate:
+
+| | |
+|---|---|
+| 80 MHz: +5.73 dB over floor | line/noise = 10^0.573 − 1 = **2.74** → line ≈ **+17.7 dB** |
+| 545 MHz: < +0.19 dB over floor | line/noise < 0.045 → line **< −24.6 dB** |
+| **implied roll-off** | **> 42 dB** |
+| 1/f envelope of an ideal square over 80 → 545 MHz | 20·log₁₀(545/80) = **16.7 dB** |
+| **excess** | **≈ 25 dB** |
+
+So there is a real low-pass between the PEROUT pin and the receiver, beyond the harmonic
+envelope. **Cause unresolved**, three candidates and we cannot separate them from here:
+
+1. **The rewired RF distribution** — a splitter was reportedly replaced with an SMA tee, and
+   nobody analysing the data knows the current path. Bob is the only one who does.
+2. **The i210's SDP edge rate.** The datasheet rates the SDPs at **6 mA** IOL/IOH. A slower edge
+   rolls the harmonic envelope off directly, and this is a 2013 1 GbE part.
+3. Cabling or connector loss at UHF that was not in the earlier path.
+
+**Candidate 2 matters to the hardware design and is the one to settle first**, because the comb
+on the i226 bench was previously measured reaching **1.2 GHz** at 19–61 dB above floor. If the
+i210's edges are the limit rather than the wiring, a comb intended to reach ATSC UHF channels
+needs a buffer or a faster driver on the board, not just a different pad.
+
+The separation is straightforward once the wiring is known: measure the comb on a path whose
+distribution is documented, or put a scope on the pad and measure the edge rate directly —
+the same measurement the even-harmonic question needs.
+
 ## What this does not show
 
 Nothing here measures *timing*. These are detection and level results only: they establish
