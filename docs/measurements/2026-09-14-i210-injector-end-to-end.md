@@ -145,6 +145,47 @@ Inverting for comb power, in the same arbitrary FFT scale at matched gain and ra
 So there is a real low-pass between the PEROUT pin and the receiver, beyond the harmonic
 envelope. **Cause unresolved.**
 
+> ### ⚠ CAVEAT 2026-09-15 — the excess is APPARENT, uncalibrated in receiver gain
+>
+> The figures above compare the comb line at 80 MHz against 545 MHz **in arbitrary FFT units**,
+> and the measured noise floors at those two frequencies differ by **24.4 dB** (+13.3 vs −11.1).
+> That difference is antenna noise plus the WBX's own conversion gain versus frequency.
+> Converting an arbitrary-unit level into a roll-off assumes that gain is **flat** from 80 to
+> 545 MHz. It is not.
+>
+> This is the trap already recorded in [ATSC 3.0 RF12 search](../../README.md): *wideband power
+> comparison measures **antenna response**, not occupancy — RF10 read lowest despite a 37.5 dB
+> pilot.* Same error, different band, committed in this document while citing the memory that
+> warns about it.
+>
+> **Read every excess figure here as "apparent, ±the receiver's gain slope."** If the WBX has
+> 10 dB less conversion gain at 545 MHz, then 10 dB of the excess is receiver response and never
+> reached the injector. The number is large enough that something is probably still there, but
+> it is not a measurement of the injector until the gain is calibrated.
+>
+> **Consequence: no candidate should be ranked on this number.** The size of what any mechanism
+> has to explain is currently unknown.
+>
+> **And it promotes the scope trace from decisive to the only clean route.** A scope at the pad
+> measures rise time and amplitude directly — no receiver response, no antenna noise, no
+> arbitrary units anywhere in the chain. Every spectral route we have is confounded by something
+> the scope does not have.
+
+### Slow edges and weak drive are different failures
+
+Worth separating, because they have different fixes and the 6 mA IOL/IOH rating on the i210's
+SDPs is a **drive** limit as much as an edge-rate one:
+
+| | signature | fixed by |
+|---|---|---|
+| **slow edges** | deficit **grows** with frequency | buffer, or a faster driver |
+| **weak drive** | deficit **flat** across frequency | buffer, or less pad |
+
+Which dominates decides whether raising the comb frequency is sufficient or merely helps: a
+frequency-independent deficit is **not** fixed by moving the comb up, whereas a knee-limited one
+partly is. Separating them needs the receiver gain calibrated at both frequencies — the same
+blocker as the caveat above.
+
 ### ⚠ CORRECTED SAME DAY — the i226 comparison that motivated this was invalid
 
 The original text ranked "the i210's SDP edge rate" first, on the grounds that *"the comb on the
