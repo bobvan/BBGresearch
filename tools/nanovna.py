@@ -72,15 +72,29 @@ class NanoVNA:
                          "and powered on?")
             port = cand[0]
         self.port = port
-        self.ser = serial.Serial(port, baud, timeout=timeout)
+        # write_timeout matters as much as timeout: if the device stops draining its
+        # USB OUT endpoint, an unguarded write() blocks FOREVER. That is what wedged a
+        # calibration run for 37 minutes -- the read deadline below was never reached
+        # because the script never got past the write.
+        self.ser = serial.Serial(port, baud, timeout=timeout, write_timeout=5.0)
         time.sleep(0.2)
         self.ser.reset_input_buffer()
 
-    def cmd(self, s, settle=0.0):
-        """Send one command, return everything up to the next prompt, echo stripped."""
+    class Unresponsive(RuntimeError):
+        pass
+
+    def cmd(self, s, settle=0.0, required=False):
+        """Send one command, return everything up to the next prompt, echo stripped.
+
+        `required=True` raises Unresponsive instead of returning a partial or empty
+        string. An earlier version always returned quietly, so a caller printing "done"
+        could not tell a completed command from a dead device -- and did not."""
         self.ser.reset_input_buffer()
-        self.ser.write((s + "\r").encode())
-        self.ser.flush()
+        try:
+            self.ser.write((s + "\r").encode())
+            self.ser.flush()
+        except Exception as e:
+            raise self.Unresponsive(f"write of {s!r} failed: {e}")
         if settle:
             time.sleep(settle)
         buf = b""
@@ -91,11 +105,24 @@ class NanoVNA:
                 time.sleep(0.02)
                 continue
             buf += chunk
+        if PROMPT not in buf:
+            msg = (f"no prompt after {s!r} within the deadline -- the device has stopped "
+                   f"responding. Power-cycle it; a wedged NanoVNA does not recover on its own.")
+            if required:
+                raise self.Unresponsive(msg)
+            sys.stderr.write("  !! " + msg + "\n")
         out = buf.split(PROMPT)[0].decode(errors="replace").replace("\r", "")
         lines = out.split("\n")
         if lines and lines[0].strip() == s.strip():      # device echoes the command
             lines = lines[1:]
         return "\n".join(l for l in lines if l.strip() != "")
+
+    def alive(self):
+        """Cheap liveness probe -- does the shell answer at all?"""
+        try:
+            return bool(self.cmd("version", required=True).strip())
+        except self.Unresponsive:
+            return False
 
     def identify(self):
         """Model and firmware decide the usable range AND the S21 dynamic range, so this

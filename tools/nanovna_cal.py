@@ -81,8 +81,16 @@ def step(v, standard, where, f0, f1, note=""):
     v.segment(f0, f1, POINTS)          # blocks for the whole sweep
     print(f" {time.time()-t0:.1f} s")
     print(f"    capturing 'cal {standard}' ...", end="", flush=True)
-    v.cmd(f"cal {standard}", settle=0.3)
-    time.sleep(2.0)
+    try:
+        v.cmd(f"cal {standard}", settle=0.3, required=True)
+        time.sleep(2.0)
+        if not v.alive():
+            raise v.Unresponsive("device stopped answering after the capture")
+    except v.Unresponsive as e:
+        print(" FAILED")
+        print(f"\n  !! {e}")
+        print("  The calibration is INCOMPLETE. Power-cycle the NanoVNA and start again.")
+        sys.exit(2)
     print(" done")
 
 
@@ -205,13 +213,25 @@ def main():
         step(v, "thru",  "PORT 1 to PORT 2 with the THRU", f0, f1,
              "this is the term that was missing before -- S21 is uncorrected without it")
 
-        print("\n    applying 'cal done' ...", end="", flush=True)
-        v.cmd("cal done", settle=0.3); time.sleep(1.0)
-        print(" done")
-        print(f"    saving to slot {slot} ...", end="", flush=True)
-        v.cmd(f"save {slot}", settle=0.3); time.sleep(1.0)
-        print(" done")
-        print(f"    cal state: {v.cmd('cal')}")
+        try:
+            print("\n    applying 'cal done' ...", end="", flush=True)
+            v.cmd("cal done", settle=0.3, required=True); time.sleep(1.0)
+            print(" ok")
+            print(f"    saving to slot {slot} ...", end="", flush=True)
+            v.cmd(f"save {slot}", settle=0.3, required=True); time.sleep(1.0)
+            print(" ok")
+            # CONFIRM the save rather than announcing it. The previous version printed
+            # "done" unconditionally, then printed an EMPTY cal state -- the device was
+            # already dead and the save almost certainly never happened.
+            st = v.cmd("cal", required=True).strip()
+            print(f"    cal state: {st!r}")
+            if not st or "cal'ed" not in st:
+                raise v.Unresponsive(f"cal state reads {st!r} -- the save did not take")
+        except v.Unresponsive as e:
+            print(" FAILED")
+            print(f"\n  !! {e}")
+            print(f"  Slot {slot} may be unwritten or corrupt. Power-cycle and re-run.")
+            sys.exit(2)
 
         ok = verify(v, f0, f1)
         if ok:
