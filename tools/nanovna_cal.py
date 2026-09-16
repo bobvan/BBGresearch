@@ -17,16 +17,23 @@ So this does three things the front panel does not make easy:
   3. VERIFIES afterwards against physics rather than against a status string. The device
      says "cal'ed" whether or not the result is usable.
 
-TWO RANGES ARE NEEDED, and this is not fussiness. 801 points is the firmware maximum.
-A single 50 kHz - 900 MHz sweep puts its first point at 1.125 MHz, and **98.87% of a
-32 kHz comb's power lies below that** -- so a wide sweep cannot measure the total-power
-question at all. Hence:
+TWO RANGES ARE NEEDED, and this is not fussiness. 801 points is the firmware maximum
+(measured: 801 returned for 1001 requested). A single wide sweep puts its first point at
+1.125 MHz, and **98.87% of a 32 kHz comb's power lies below that**, so it cannot resolve
+the low end at all. Hence:
 
-    LOW    50 kHz -  30 MHz, 801 pts,   37 kHz spacing   99.96% of comb power
+    LOW     1 MHz -  30 MHz, 801 pts,   36 kHz spacing
     HIGH   30 MHz - 900 MHz, 801 pts, 1.09 MHz spacing   cutoff, passband, nulls
 
+MEASURED INSTRUMENT FLOOR: 1 MHz, despite `info` advertising "50k ~ 6.3GHz". Asking for
+10/50/100/200/500 kHz all come back clamped to 1000000. **So this instrument cannot see
+the filter where 98.7% of a 32 kHz comb's power lies**, and the total-power question
+cannot be settled on the VNA. Measure the low end in situ with the comb itself instead --
+the comb IS a signal generator at exactly the frequencies that matter, and an RTL-SDR in
+direct sampling already reads its lines at +21.3 dB.
+
 Usage:
-    nanovna_cal.py --low              calibrate 50 kHz - 30 MHz  -> slot 0
+    nanovna_cal.py --low              calibrate  1 MHz - 30 MHz  -> slot 0
     nanovna_cal.py --high             calibrate 30 MHz - 900 MHz -> slot 1
     nanovna_cal.py --range F0 F1 --slot N
     nanovna_cal.py --verify           re-check the cal now loaded, change nothing
@@ -48,16 +55,32 @@ def ask(prompt):
         sys.exit(130)
 
 
-def step(v, standard, where, note=""):
+def step(v, standard, where, f0, f1, note=""):
+    """Connect, then force a COMPLETE fresh sweep, and only then capture.
+
+    `cal <standard>` captures whatever sweep the device currently holds. The first
+    version of this script issued it immediately after the Enter prompt, so each
+    standard was taken from a sweep that was still running -- or that had begun before
+    the standard was connected. Measured: an 801-point sweep takes 6.5 s at 1-30 MHz
+    and 10.9 s at 30-900 MHz, against the 1.8 s that version waited. The calibration
+    completed, reported "cal'ed", and was unusable.
+
+    The explicit `scan` below blocks for a full sweep, so the data `cal` captures is
+    guaranteed to be of the standard that is actually connected."""
     print()
     print("  " + "-" * 66)
     print(f"  CONNECT: {where}")
     if note:
         print(f"           {note}")
     ask(f"  press Enter when the {standard.upper()} is connected (Ctrl-C aborts) ")
-    print(f"    running 'cal {standard}' ...", end="", flush=True)
+    print("    taking a complete fresh sweep with the standard connected ...",
+          end="", flush=True)
+    t0 = time.time()
+    v.segment(f0, f1, POINTS)          # blocks for the whole sweep
+    print(f" {time.time()-t0:.1f} s")
+    print(f"    capturing 'cal {standard}' ...", end="", flush=True)
     v.cmd(f"cal {standard}", settle=0.3)
-    time.sleep(1.5)
+    time.sleep(2.0)
     print(" done")
 
 
@@ -125,7 +148,7 @@ def verify(v, f0, f1):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port")
-    ap.add_argument("--low", action="store_true", help="50 kHz - 30 MHz -> slot 0")
+    ap.add_argument("--low", action="store_true", help="1 MHz - 30 MHz -> slot 0")
     ap.add_argument("--high", action="store_true", help="30 MHz - 900 MHz -> slot 1")
     ap.add_argument("--range", nargs=2, type=float, metavar=("F0", "F1"))
     ap.add_argument("--slot", type=int)
@@ -133,7 +156,7 @@ def main():
     a = ap.parse_args()
 
     if a.low:
-        f0, f1, slot = 50e3, 30e6, 0
+        f0, f1, slot = 1e6, 30e6, 0
     elif a.high:
         f0, f1, slot = 30e6, 900e6, 1
     elif a.range:
@@ -174,10 +197,10 @@ def main():
         v.cmd("cal reset", settle=0.3)
         time.sleep(0.5)
 
-        step(v, "open",  "OPEN standard on PORT 1")
-        step(v, "short", "SHORT standard on PORT 1")
-        step(v, "load",  "50 ohm LOAD on PORT 1")
-        step(v, "thru",  "PORT 1 to PORT 2 with the THRU",
+        step(v, "open",  "OPEN standard on PORT 1", f0, f1)
+        step(v, "short", "SHORT standard on PORT 1", f0, f1)
+        step(v, "load",  "50 ohm LOAD on PORT 1", f0, f1)
+        step(v, "thru",  "PORT 1 to PORT 2 with the THRU", f0, f1,
              "this is the term that was missing before -- S21 is uncorrected without it")
 
         print("\n    applying 'cal done' ...", end="", flush=True)

@@ -84,7 +84,7 @@ class NanoVNA:
         if settle:
             time.sleep(settle)
         buf = b""
-        deadline = time.time() + 30
+        deadline = time.time() + 90   # an 801-point 30-900 MHz sweep measures 10.9 s
         while PROMPT not in buf and time.time() < deadline:
             chunk = self.ser.read(4096)
             if not chunk:
