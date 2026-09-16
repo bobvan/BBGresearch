@@ -895,3 +895,40 @@ just rewired into it — then its internal TCXO is exactly the kind of free-runn
 10 MHz source this line looks like. **The test is now free: after a successful rewire the amp's
 radiated comb should sit at 0 ppm, not −5.** It does not, which says either the lock has not taken
 or the amplifier is not the source.
+
+### The distribution amp's own TCXO, measured — and it is not the radiator
+
+The amplifier was switched to its internal TCXO deliberately, to see it come off frequency. It
+does, but the amount matters more than the fact.
+
+**The trap in this configuration:** the amp feeds the X310's reference, so when the X310 locks to
+it, the amp's own radiated comb lands at exactly 0 ppm and is indistinguishable from an internal
+spur. The offsets measured in external mode are all referred to the amp's TCXO, not to GPS, so
+they cannot be read at face value.
+
+**An off-air transmitter breaks the circularity**, because its frequency does not care what our
+reference does. WLS-TV's ch22 pilot was pinned at **−592.97 Hz (−1.144 ppm)** against the
+GPS-disciplined reference earlier tonight, and it still leaks into the terminated receiver at
+~18 dB:
+
+| receiver reference | ch22 pilot reads | implied error of that clock |
+|---|---|---|
+| external = the amp's TCXO | −515.48 Hz (−0.995 ppm) | **−0.149 ppm** |
+| internal = the X310's TCXO | +98.45 Hz (+0.190 ppm) | **−1.334 ppm** |
+
+The second row is a free check on the method: **−1.334 ppm against the +1.354 ppm** measured
+independently from eight ATSC pilots hours earlier, on a completely different signal set.
+
+**So the distribution amp's internal TCXO sits at 10 MHz − 1.49 Hz, i.e. −0.149 ppm.** Confirmed
+off frequency — and a good TCXO, better than its class typically manages.
+
+**But that rules it out as the radiator we have been chasing.** The mystery comb is at about
+**−5.1 ppm**, which is **34× further off** than the amp's TCXO. Whatever is putting a −5 ppm
+10 MHz comb into the X310 through its case, power or Ethernet, it is not this amplifier — on
+either of its two sources.
+
+**One line did get identified.** With the amp on its TCXO, a new line appeared at 550 MHz at
+**+1.336 ppm in the X310-internal scale**, which is exactly where a GPS-locked signal sits in that
+scale (+1.334 ppm by the row above). That is the GNSSDO's 10 MHz radiating directly — visible now
+that the amplifier is no longer passing it, and distinguishable only because a swap was available
+to move the scale under it.
