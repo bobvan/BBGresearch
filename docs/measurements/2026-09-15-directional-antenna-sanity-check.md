@@ -737,3 +737,42 @@ This does not overturn the ATSC pilot results, which are identified by a *differ
 there systematically). But **any survey that accepted narrow lines on strength alone needs
 re-checking against a 156.25 kHz raster**, and the rejection rule in the shared memory is
 corrected accordingly.
+
+### The comb is generated inside the X310 — the lid was not the answer
+
+**Closing the lid changed nothing** (lines at 46.9, 41.3, 47.0 dB against 43.6, 38.7, 43.3 before
+— slightly *higher*, consistent with the floor falling rather than the line rising). So it is not
+radiated pickup through an open chassis.
+
+The decisive test uses the **dongle as a control**, because both receivers sit on the same
+combiner and divider: anything conducted reaches both. **Our injected 32 kHz comb is conducted by
+construction**, which makes it the natural normaliser — path loss, receiver gain and antenna
+response all cancel in the difference:
+
+| receiver | our 32 kHz comb | 156.25 kHz comb | **mystery − ours** |
+|---|---|---|---|
+| **X310** (1 GbE on a copper SFP inside the box) | +9.56 dB excess | +27.29 dB excess | **+17.73 dB** |
+| **dongle** (USB only, no Ethernet) | +13.70 dB excess | +9.57 dB excess | **−4.14 dB** |
+
+**Difference: 21.9 dB.** Every set is measured against a matched offset control — the even
+multiples for our comb, the half-spacing points for the mystery one — so the max-of-window bias
+is subtracted rather than assumed. The two rasters coincide only every 40 MHz
+(`lcm(64 kHz, 156.25 kHz)`), and such lines are dropped.
+
+**The 156.25 kHz comb reaches the X310 about 22 dB more efficiently than a conducted signal
+does.** It is generated inside or couples internally into that receiver, and the copper SFP
+carrying 1 GbE *into the enclosure* is the obvious source: a 1000BASE-T PHY runs a 125 MHz clock
+tree, **125 MHz / 800 = 156.25 kHz**, from its own free-running 25 MHz crystal — which explains
+the −5.095 ppm offset, independent of the X310's 10 MHz reference, and explains why the lid is
+irrelevant when the emitter is inside it.
+
+**Not zero on the dongle**, though: +9.57 dB of excess at the same raster. Either some of the
+X310's emission leaks back into the shared RF path, or the dongle's own USB clocking produces a
+similar raster. This measurement cannot separate those.
+
+### What this means for the survey work
+
+**Every X310 capture this project has taken is contaminated by lines every 156.25 kHz at up to
++47 dB over local median**, and they are not the lab reference. The confirmation test is a
+**different SFP — ideally fibre rather than copper** — which moves or removes the emitter without
+touching anything else in the chain.
