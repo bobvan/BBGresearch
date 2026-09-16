@@ -23,7 +23,7 @@ carrier are indistinguishable in a single capture.
 | receiver | signal | metric | result |
 |---|---|---|---|
 | X310 @ 40 MHz | **PPS** | fold σ | **41.7 σ**, 20 µs peak width |
-| X310 @ 80 MHz | **comb** | odd-vs-even discriminant | **+7.08 dB** (odd +7.35, even +0.27) |
+| X310 @ 80 MHz | **comb** | odd-vs-even discriminant | **+7.08 dB** (odd +7.35, even +0.27 — see the 2026-09-15 correction: the even figure is a sensitivity floor, not an absence) |
 | dongle | **comb** | lines detected | **14 of 14**, median **+25.4 dB** |
 | dongle | **PPS** | fold σ, ON − OFF | **+99.7 σ** (106.1 armed, 6.5 disarmed) |
 
@@ -59,6 +59,63 @@ detector was looking exactly at the nulls.
 
 The older `combsee.py` had it right — `np.arange(COMB, 0.45*RATE, 2*COMB)` — so the knowledge
 existed in the project and was lost when the newer script was written.
+
+## ⚠ CORRECTED 2026-09-15 — the even-harmonic "control" had no sensitivity
+
+Survey measured the same comb the next day with a within-capture metric and found **even
+harmonics present on BOTH receivers, 19–20 dB below the odd ones**. That appears to contradict
+the table above, which reports even lines at **+0.27 dB** and calls them absent.
+
+**It does not contradict it. The two agree quantitatively, and the error is mine.**
+
+Work out what a 19.4 dB-down even harmonic should produce in an ON−OFF measurement whose odd
+lines only reached +7.35 dB:
+
+| step | value |
+|---|---|
+| odd ON−OFF = +7.35 dB → line/noise | 10^0.735 − 1 = **4.43** |
+| even line at −19.4 dB relative | 4.43 × 10^(−1.94) = **0.0509** |
+| predicted even ON−OFF | 10·log₁₀(1.0509) = **+0.22 dB** |
+| **measured even ON−OFF** | **+0.27 dB** |
+
+Agreement to 0.05 dB. **The even harmonics were in this data the whole time**, at exactly the
+predicted level, and were reported as absent.
+
+### The reasoning error, which is the point worth keeping
+
+The original text called the even positions a **"built-in control"** and said a detection was
+"self-validating rather than resting on an ON/OFF difference that a gain change could fake."
+That claim is only true if the control has the **sensitivity** to see the thing it is
+controlling for. With the odd lines a mere 7 dB above the floor, anything 19 dB below them sat
+13 dB *under* the noise and could not have appeared whatever the truth was.
+
+So the control could only ever return "absent". **A control that cannot fail is not a control**
+— it is the same defect as the never-validated detectors this document criticises, committed in
+the act of criticising them, in the sentence claiming the fix.
+
+**What survives:** the comb detection itself. Odd lines rose 7.35 dB on arming and that is real.
+**What does not:** the claim that the even positions validated anything, and the claim that the
+even harmonics were absent.
+
+**The rule this earns:** a control needs a stated detection floor. "Even lines did not move"
+means nothing until you can say what movement you could have resolved.
+
+### Why the even harmonics exist
+
+Open, with a leading candidate. A 50% square produces none, so either the duty is not 50% or
+the path is asymmetric. Duty is the *less* likely of the two: `igb` writes FREQOUT as an exact
+half-period, and `PTP_PEROUT_DUTY_CYCLE` is rejected on this part so nothing can perturb it —
+yet the ratio implies **~3.4% duty error** (`even/odd = |cos(πd)| ≈ π·δ`), which is far more
+than a register-exact half-period should give.
+
+The **injector path** is the better suspect. It is high-passed, so what reaches the receiver is
+an impulse at each *edge*; any difference between the rising and falling edge — rate, amplitude,
+or the driver's asymmetric source impedance — puts energy on the even harmonics directly,
+without the duty cycle being wrong at all. A few percent of edge asymmetry is unremarkable.
+
+Distinguishing them is a scope measurement at the injector, not a spectrum one: **compare the
+rise and fall edges of the 32 kHz square at the pad.** Recorded as an open loose end rather than
+resolved.
 
 ## What this does not show
 
