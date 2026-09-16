@@ -169,6 +169,10 @@ def db(z):
     return 20 * math.log10(a) if a > 0 else -200.0
 
 
+def deg(z):
+    return math.degrees(math.atan2(z.imag, z.real))
+
+
 def sweep(vna, f0, f1, nseg, points, label):
     """Segmented + stitched.  Segment boundaries are recorded: a stitching step is
     indistinguishable from filter structure unless you can see where the joins are."""
@@ -180,7 +184,9 @@ def sweep(vna, f0, f1, nseg, points, label):
         fs, s11, s21 = vna.segment(a, b, points)
         bounds.append(fs[0])
         for f, r, t in zip(fs, s11, s21):
-            rows.append((f, db(r), db(t)))
+            # PHASE IS KEPT. Magnitude alone is enough for a filter's insertion loss, and
+            # useless for a one-port: impedance needs the complex reflection coefficient.
+            rows.append((f, db(r), db(t), deg(r), deg(t)))
     rows.sort()
     return rows, bounds
 
@@ -188,9 +194,11 @@ def sweep(vna, f0, f1, nseg, points, label):
 def write_csv(path, rows, meta):
     with open(path, "w") as fh:
         fh.write("# " + json.dumps(meta) + "\n")
-        fh.write("freq_hz,s11_db,s21_db\n")
-        for f, r, t in rows:
-            fh.write(f"{f:.0f},{r:.3f},{t:.3f}\n")
+        fh.write("freq_hz,s11_db,s21_db,s11_deg,s21_deg\n")
+        for row in rows:
+            f, r, t = row[0], row[1], row[2]
+            rp, tp = (row[3], row[4]) if len(row) >= 5 else (0.0, 0.0)
+            fh.write(f"{f:.0f},{r:.3f},{t:.3f},{rp:.2f},{tp:.2f}\n")
     print(f"  wrote {len(rows)} points -> {path}")
 
 
@@ -206,9 +214,62 @@ def read_csv(path):
         if line.startswith("freq"):
             continue
         p = line.strip().split(",")
-        if len(p) >= 3:
+        if len(p) >= 5:
+            rows.append((float(p[0]), float(p[1]), float(p[2]),
+                         float(p[3]), float(p[4])))
+        elif len(p) >= 3:      # older files carry magnitude only
             rows.append((float(p[0]), float(p[1]), float(p[2])))
     return rows, meta
+
+
+def impedance(rows, probes, z0=50.0):
+    """One-port report: is this input near 50 ohm, or high-Z as a tee-split would need?"""
+    if len(rows[0]) < 5:
+        sys.exit("  this CSV has no phase columns -- re-sweep with the current tool")
+    print(f"\n  {'f MHz':>8} {'|S11| dB':>9} {'phase':>8} {'|Z| ohm':>9} "
+          f"{'R':>8} {'X':>9}  reading")
+    for fp in probes:
+        f, m, _t, ph, _tp = min(rows, key=lambda r: abs(r[0] - fp))
+        g = 10 ** (m / 20.0) * complex(math.cos(math.radians(ph)), math.sin(math.radians(ph)))
+        if abs(1 - g) < 1e-9:
+            print(f"  {f/1e6:8.1f}  open circuit"); continue
+        z = z0 * (1 + g) / (1 - g)
+        if m > -1.0:
+            # |S11| ~ 0 dB means fully reflective, and that is EXACTLY what a genuine
+            # high-Z input looks like -- the case a tee split would need. It is also what
+            # a disconnected cable looks like. Phase separates open-like from short-like,
+            # but NOT a real high-Z input from nothing at all.
+            if abs(ph) < 45:
+                rd = f"OPEN-like (Z~{abs(z):.0f} ohm) -- high-Z OR nothing connected"
+            elif abs(abs(ph) - 180) < 45:
+                rd = "SHORT-like -- shorted or a cable fault"
+            else:
+                rd = f"fully reflective, phase {ph:+.0f} deg -- reactive"
+        elif m > -6.0:
+            rd = "badly matched"
+        elif m > -10.0:
+            rd = "poorly matched"
+        else:
+            rd = "reasonably matched"
+        print(f"  {f/1e6:8.1f} {m:9.2f} {ph:8.1f} {abs(z):9.1f} {z.real:8.1f} "
+              f"{z.imag:+9.1f}  {rd}")
+    print()
+    print("  A tee split to two receivers needs inputs MUCH higher than 50 ohm, the way a")
+    print("  scope probe is. Near 50 ohm, two on a tee present ~25 ohm to the source and")
+    print("  each sees a level that moves with the other one's gain setting.")
+    print()
+    print("  IF ANY ROW READS OPEN-LIKE: that is ambiguous on its own -- a real high-Z")
+    print("  input and an unplugged cable are identical to a VNA. Separate them by")
+    print("  POWERING the dongle and changing its TUNER GAIN between sweeps. The R820T2's")
+    print("  input impedance moves with its LNA gain, so S11 that SHIFTS with gain is the")
+    print("  receiver; S11 that does not move at all is a passive termination or nothing.")
+    print()
+    print("  Mismatch loss = -10*log10(1-|S11|^2): how much injected power never gets in.")
+    for fp in probes:
+        f, m, _t, _ph, _tp = min(rows, key=lambda r: abs(r[0] - fp))
+        g2 = 10 ** (m / 10.0)
+        ml = -10 * math.log10(max(1 - g2, 1e-12))
+        print(f"    {f/1e6:8.1f} MHz: {ml:5.2f} dB never enters the receiver")
 
 
 def at(rows, f):
@@ -352,8 +413,17 @@ def main():
     ap.add_argument("-o", "--out")
     ap.add_argument("--analyse", help="analyse a CSV instead of sweeping")
     ap.add_argument("--floor-file")
+    ap.add_argument("--z", help="one-port impedance report on a CSV (dongle input, etc.)")
+    ap.add_argument("--probes", default="80,190,521,545",
+                    help="MHz, comma separated, for the impedance report")
     a = ap.parse_args()
 
+    if a.z:
+        rows, meta = read_csv(a.z)
+        print(f"  {a.z}: {len(rows)} points, "
+              f"{rows[0][0]/1e6:.3f} - {rows[-1][0]/1e6:.1f} MHz")
+        impedance(rows, [float(x) * 1e6 for x in a.probes.split(",")])
+        sys.exit(0)
     if a.analyse:
         rows, meta = read_csv(a.analyse)
         if meta:
