@@ -293,3 +293,84 @@ on two unrelated clocks agree about one transmitter to 16 Hz.
 - The R820T's programmed LO is not its synthesised LO (`rtlsdr_get_center_freq` returns what was
   requested), so the dongle cannot give an absolute RF without calibrating its actual LO — which
   is what the comb is for, and the comb is present on the dongle at ~+50 dB.
+
+---
+
+## Addendum, same evening: the RF path is known, and it points at the edge rate
+
+Bob supplied the distribution: **SDP0 (1 PPS) → 3 dB pad, SDP1 (32 kHz comb) → 30 dB pad;
+antenna + injected signals → 2-way resistive combiner → 2-way resistive divider → X310 and
+dongle.** That removes one candidate and promotes another.
+
+**Path ripple is now the weak candidate, not the strong one.** Resistive combiners and dividers
+are flat to well past UHF and — unlike reactive ones — present a good match on every port; and a
+30 dB pad shows ~60 dB of return loss looking back at the CMOS driver. There is no high-Q
+mismatch left in the comb path to ring. The 2026-09-08 ripple attribution was made about a
+*different* fixture (40 dB of in-line attenuators into an RTL-SDR's poorly-matched input), and
+should not be carried across to this one without re-measuring.
+
+**Which means I was wrong to tell the radio holder to drop the edge-rate candidate**, and the
+correction is worth stating precisely because my objection was half right. His raw comparison —
+"+18.8 dB at 1.2 GHz on the i226 versus nothing at 545 MHz on the i210" — *is* confounded by comb
+frequency, and that objection stands. But the **excess over the 1/f envelope** is a
+comb-frequency-independent quantity, and comparing *those* is legitimate:
+
+| | fixture | implied edge |
+|---|---|---|
+| 2026-09-08, i226 | 500 kHz comb, 40 dB pad, RTL-SDR | fitted **0.9–1.0 ns** |
+| 2026-09-15, i210 | 32 kHz comb, 30 dB pad, WBX | **several ns to tens of ns** (below) |
+
+Two independent routes to the same conclusion:
+
+**1. Absolute level.** The design note estimates a 3.3 V CMOS 50% square at **−85 dBm per line at
+500 MHz**. Through 30 dB of pad and 12 dB of resistive combiner-plus-divider that is −127 dBm at
+each receiver, against a −161 dBm noise floor in a 2.98 Hz bin at 8 dB NF — **+34 dB of SNR, and
+it would have been unmissable.** Observed: at best a few dB over local median. **~30 dB missing.**
+
+**2. Shape.** A trapezoidal edge adds a breakpoint at `f_k = 1/(π·t_r)`, above which the envelope
+falls an extra 20 dB/decade. At `t_r = 1 ns` the knee is 318 MHz and 545 MHz sits only 4.7 dB
+into it; at `t_r ≳ 5 ns` both 80 and 545 MHz are above the knee and the roll-off between them
+doubles to 33.4 dB against the envelope's 16.7 dB.
+
+The measured roll-off is **> 42 dB**, so even a fully-above-knee trapezoid does not account for
+all of it — the remainder is plausibly cable and connector loss at UHF, and the fact that a real
+edge falls off faster than a first-order trapezoid. **The data cannot pin `t_r`**, because the
+model saturates once both frequencies are above the knee; what it does establish is that the edge
+is an order of magnitude slower than the i226-era figure and is the dominant term.
+
+**A buffer would recover ~20 dB** at 545 MHz (74LVC1G04, ~1 ns, knee ~320 MHz), which the board
+design already specifies — *"edge speed is a first-order design parameter, not a detail"*. That
+line was written before this measurement and is now supported by one.
+
+### The three levers, ranked, with what the record already says about each
+
+| lever | worth | cost | status |
+|---|---|---|---|
+| **comb frequency 32 → 200 kHz** | **+15.9 dB** | ambiguity ±7.81 → ±1.25 µs | no hardware; testable immediately |
+| **high-pass + smaller pad** | **~+30 dB** | one capacitor; loses the comb below the corner | **already the board design decision** |
+| **edge buffer** | **~+20 dB** | a part and a rework | gated on the scope trace |
+| smaller pad *alone* | +30 dB on every line | **compression** | **measured bad — do not** |
+
+**Why the smaller pad alone is the wrong lever, and why the high-pass makes it the right one.**
+The comb's *total* power drives the front end into compression — 15 dB of desense on a signal
+3 MHz away at 31.5 dB WBX gain, with the ADC at 2% of full scale, so this is analog compression
+and not converter clipping. The comb also already runs with ~30 dB of headroom it does not need
+(usable to ~20 dB per line, running at 58 dB). So dropping the pad spends dynamic range on lines
+that are 38 dB too strong at VHF in order to fix UHF.
+
+A high-pass removes the problem rather than trading against it, because the power and the signal
+live at opposite ends of the spectrum. For a 32 kHz comb, **99.996% of the total power lies below
+300 MHz** (everything above it sums to −43.7 dB). So a high-pass at 300 MHz plus a 0 dB pad
+delivers **13.7 dB *less* total power to the front end than today while raising every UHF line by
+30 dB.** The design note reaches the same place from the radiated-emissions side and names the
+part: *"a single 100 pF series capacitor costs <0.5 dB at 100 MHz and nothing at UHF, but is
+−30 dB at 1 MHz and −56 dB at 50 kHz … right filter, wrong instinct to pad."*
+
+**The one thing a high-pass costs is the low-frequency rungs.** The AM and LF work uses comb lines
+at 0.1–1.5 MHz, which is exactly what the filter removes — so this wants a diplexer, or the
+acceptance that the UHF and MF configurations are different setups. That is a real tradeoff, not
+a detail.
+
+**A stub does not do this job.** A stub is a narrowband element — it notches or peaks at one
+frequency and its odd multiples — whereas what is wanted is a broadband change to the envelope's
+corner frequency. That is an active buffer.
