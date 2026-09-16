@@ -129,12 +129,62 @@ stands **+34.71 dB at the nominal positions** with an odd-line residual of **+0.
 earlier now finds nothing (−1.95 dB). The correction and the reference are the same fact seen
 twice, and each is wrong exactly where the other is right.
 
-**Not detected at 545 MHz.** A square wave's harmonic amplitude falls as 1/n, and n is ~17,000
-at 545 MHz against ~2,500 at 80 MHz — about 17 dB before any cable or injector loss, against a
-30 dB pad. Worth stating plainly because it bounds what the comb can currently calibrate: **the
-comb reaches the receivers at VHF-low, and does not reach them at the UHF frequencies where the
-TV work now is.** The 2026-09-08 comb-reach result (lines 19 dB up at 1.2 GHz) was a different
-configuration; this is not a contradiction of it, but it is not a confirmation either.
+**Not detected at 545 MHz** — and the radio holder measured the absolute levels the same
+evening, which upgrades this from a bound to a result. The obvious alternative (the directional
+antenna raised the noise floor and depressed a ratio) is refuted by the floors themselves: the
+545 MHz floor is **24 dB lower** than the 80 MHz one, so the detector is *more* sensitive up
+there, not less. The comb arrives through the injector while the floor is set by antenna and
+front-end noise — independent paths, which is what lets absolute levels arbitrate.
+
+| | OFF floor | comb ON−OFF | implied line |
+|---|---|---|---|
+| 80 MHz | +13.3 dB | +5.73 dB | **+17.7 dB** |
+| 545 MHz | −11.1 dB | +0.19 dB | **below −24.6 dB** |
+
+Implied roll-off **> 42 dB**, against the 16.7 dB the 1/f envelope predicts over 80 → 545 MHz —
+about **25 dB of excess low-pass** between the pin and the receiver. *So the comb does not reach
+the UHF frequencies where the best timing observable in this project lives*, and that is a
+measured fact rather than a bound.
+
+### But the prior that framed it does not transfer, and the even-harmonic question is already settled
+
+Two corrections from the 2026-09-08 record, neither of which either agent reached for at the
+time:
+
+**The 1.2 GHz reach was measured with a 500 kHz comb, not this 32 kHz one.** A square's harmonic
+amplitude falls as 1/n and n = f_RF/f_comb, so at the *same* RF a 500 kHz comb's line stands
+`20·log₁₀(500/32) = 23.9 dB` above a 32 kHz comb's. Propagating that, 2026-09-08's **+18.8 dB at
+1.2 GHz becomes −5.1 dB for a 32 kHz comb** — undetectable. It was also a different receiver
+(RTL-SDR through 40 dB of in-line attenuators, not a WBX at 30 dB), and a different NIC. So
+"the i226 bench reached 1.2 GHz and the i210 does not reach 545 MHz" is **not** evidence about
+the i210's edge rate; the two measurements never overlapped in comb frequency, receiver or path.
+*The 23.9 dB is not the explanation of the 25 dB excess either* — that excess is measured within
+one comb, where f_comb cancels. The two numbers being close is a coincidence worth not tripping
+over.
+
+**The even harmonics were characterised a week ago, and the fixture was ruled unfit to measure
+them.** 2026-09-08 measured even-to-odd at **−13.4 to −15.4 dB at 100 MHz and +4.7 to +7.0 dB at
+400 MHz** — the even harmonic *stronger* than its odd neighbour, which **duty error cannot
+produce, since duty can only make evens weaker.** Receiver nonlinearity was excluded by
+gain-invariance across 30 dB. The explanation recorded there is **path mismatch**: a CMOS output
+driving coax through attenuators is badly mismatched, and standing waves put frequency-dependent
+ripple on the comb envelope — which also explains why that document's implied rise times
+scattered 0.65–1.6 ns with one point *negative*.
+
+That document ends with a standing instruction: *"To measure duty cycle this way the path has to
+be matched. Until then the even-harmonic method should not be used, and no duty figure should be
+quoted from this setup."* Tonight both agents used exactly that method and proposed mechanisms
+for its result — duty asymmetry, then edge asymmetry — for a quantity the project had already
+ruled uninterpretable in this fixture. **A rule filed under the conditions that taught it does
+not fire under conditions that look different**, which is the failure this repo added to its
+claim index the same morning.
+
+**Consequences.** Frequency-dependent envelope ripple from an unmatched path is a fourth
+candidate for the 545 MHz excess, alongside the rewired distribution, the i210's edge rate and
+UHF cable loss — and it is the one the existing record already supports. The scope test both
+questions point at therefore needs a **matched** path, or it will characterise the fixture again.
+And if the comb is wanted at UHF, **comb frequency is a 23.9 dB lever** that costs nothing but
+ambiguity: 500 kHz satisfies the `1e9 % per_ns == 0` divisor rule as surely as 32 kHz does.
 
 ## 4 — The dongle hears television, and cross-validates the X310
 
