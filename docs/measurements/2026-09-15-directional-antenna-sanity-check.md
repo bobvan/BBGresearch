@@ -932,3 +932,60 @@ either of its two sources.
 scale (+1.334 ppm by the row above). That is the GNSSDO's 10 MHz radiating directly — visible now
 that the amplifier is no longer passing it, and distinguishable only because a swap was available
 to move the scale under it.
+
+---
+
+## 100 MHz high-pass + 6 dB pad: the control failed, and it failed informatively
+
+Configuration: antenna port of the combiner terminated, both SDRs connected, comb path now
+**100 MHz high-pass + 6 dB pad** in place of the 30 dB pad, RX2 coax rerouted away from the
+Ethernet as far as a workbench allows.
+
+**The filter carries its own control: at 80 MHz, below the cutoff, the comb must be GONE.**
+
+| | comb discriminant | verdict |
+|---|---|---|
+| 80.137 MHz — *below* the filter | **+20.89 dB** | **present** |
+| 189.397 MHz — in the passband | **−2.79 dB** | **absent** |
+| 545.397 MHz — in the passband | +1.95 dB | absent |
+
+That is a high-pass filter's response **inverted**. Putting it on an absolute scale — line level
+is floor plus line-over-floor, in the same arbitrary units throughout — and against the +24 dB
+that dropping the pad from 30 to 6 dB must deliver:
+
+| | before (30 dB pad, no filter) | now | change | expected | **implied loss** |
+|---|---|---|---|---|---|
+| 80 MHz | +60.20 | +66.61 | +6.41 | +24.00 | **17.6 dB** |
+| 190 MHz | +43.99 | <+34.64 | <−9.35 | +24.00 | **≥ 33.4 dB** |
+
+**Loss increases with frequency.** A 100 MHz high-pass must do the opposite — heavy loss at
+80 MHz, none at 190 or 545. Whatever is in the comb line behaves as a **low-pass**, and the
+likeliest explanations are a mislabelled or misidentified part, or a filter installed in a line
+it was not intended for. It is worth reading the markings before drawing any conclusion about
+comb reach from this run, because at present the filter is attenuating exactly the band the
+exercise exists to improve.
+
+**Nothing here bears on the comb-reach question yet.** The 545 MHz non-detection in this
+configuration is the filter's doing, not the injector's, so the ~13 dB excess roll-off bounded
+earlier is untouched — neither confirmed nor refuted.
+
+**The compression check is also void** for the same reason: the comb is not detected at either
+gain in the passband, so the 4.8 dB difference between 31.5 and 24 dB of gain is a comparison of
+two noise readings.
+
+### One thing that did work: the cable rerouting
+
+| | before | after rerouting |
+|---|---|---|
+| 156.25 kHz SFP comb at 190 MHz | **+27.29 dB** | **+8.36 dB** |
+
+**18.9 dB better.** That comb is picked up on the RX2 coax and passes through neither the comb pad
+nor the filter, so the improvement is the cable routing alone — which is also the strongest
+confirmation yet that the coupling path is radiation from the chassis into the attached coax,
+exactly as the terminated-RX2 result implied.
+
+### And a reminder that the RF path is a pickup route too
+
+With RX2 reconnected the n × 10 MHz lines jump to **+61.7 dB at 190 MHz and +56.8 dB at 545**,
+against +27 and +38 dB with the input terminated. So the −5 ppm radiator couples into the RF
+network as well as into the box, and reconnecting the receivers restores most of it.
