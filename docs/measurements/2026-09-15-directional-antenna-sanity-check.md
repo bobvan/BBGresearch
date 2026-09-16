@@ -464,3 +464,66 @@ inferred is not two numbers agreeing but one number twice. Withdrawn as support;
 entry now carries a provenance warning. **Only Bob can say whether it was ever measured.** If it
 was, it is the only frequency-resolved data on this injector that predates the argument, and it
 becomes the most valuable number in the discussion.
+
+---
+
+## The terminated-port test: the control failed, and the result survives as a bound
+
+**2026-09-15, later.** Bob terminated the combiner's antenna port and the test was run. **Its
+own control failed**, so nothing here is the clean measurement that was designed — but the
+failure biases in a known direction, so a bound survives.
+
+### The control, which is the most important line in this section
+
+| | on the antenna | "terminated" |
+|---|---|---|
+| ch22 WLS-TV pilot | +54.4 dB | **+40.8 dB** |
+
+**13.6 dB down is not gone.** Off-air signal is still reaching the receiver, so the floor is not
+the receiver's own `kTB·NF` and the precondition of the whole test is unmet. Either the
+terminator is not on the port we think, or the disconnected antenna feed is coupling — a
+resistive combiner offers only a few dB of port-to-port isolation, and a live feedline lying
+beside it is a real path.
+
+*My script printed its own verdict — "STILL ON THE ANTENNA — stop here" — and then continued and
+printed the numbers anyway. It should have exited. A control that is evaluated and then ignored
+is worse than no control, because the output looks the same as a passing run.*
+
+### What the numbers say despite that
+
+| | 80 MHz | 545.4 MHz |
+|---|---|---|
+| floor (arbitrary units) | +23.36 dB | +11.20 dB |
+| odd lines over floor | **+36.84 dB** (32 of 32 > 10 dB) | +10.53 dB |
+| even control over floor | +10.85 dB | +8.71 dB |
+| **discriminant** | **+25.99 dB — real** | **+1.82 dB — not detected** |
+
+**The +10.53 dB at 545 MHz is not a line.** The matched even control reads +8.71 dB, which is
+the max-of-window bias for an 81-bin search (≈6.4 dB expected for exponential noise), and the
+odd set is 1.82 dB from it. There is still no comb at 545 MHz.
+
+**The gain confound is now partly decomposed**, which is the one thing the run did deliver:
+the floor difference between 80 and 545 MHz falls from **+24.40 dB** with the antenna to
+**+12.16 dB** here. So **ambient noise accounted for at least 12.2 dB** of the original figure,
+and conversion gain for at most 12.2 dB.
+
+### The bound
+
+Treating the 545 MHz noise as if it were a line understates the roll-off. With a generous
+detection bound of S/N ≤ 5 dB there:
+
+| assumed S/N at 545 MHz | comb roll-off | excess over the 16.7 dB envelope |
+|---|---|---|
+| 10.53 dB (noise read as a line) | 26.3 dB | +9.6 dB |
+| **5 dB (detection bound)** | **31.8 dB** | **+15.1 dB** |
+| 3 dB | 33.8 dB | +17.1 dB |
+
+**And the failed control biases the same way**: residual off-air noise inflates the 80 MHz floor,
+which overstates the gain difference, which subtracts too much, which understates the roll-off.
+Both errors point in one direction.
+
+**So the excess is ≥ ~10 dB and most likely ≥ 15 dB.** That excludes the "no anomaly" end of the
+earlier +1.2 to +25.6 dB bound, and it rules out a **frequency-flat drive deficit as the whole
+story**, since that predicts an excess near zero. A genuine frequency-dependent roll-off is
+present. How much of the remainder is drive rather than edges is still open, because that needs a
+real detection at 545 MHz rather than a bound.
