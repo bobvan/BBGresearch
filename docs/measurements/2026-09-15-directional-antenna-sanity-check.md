@@ -183,8 +183,24 @@ claim index the same morning.
 candidate for the 545 MHz excess, alongside the rewired distribution, the i210's edge rate and
 UHF cable loss — and it is the one the existing record already supports. The scope test both
 questions point at therefore needs a **matched** path, or it will characterise the fixture again.
-And if the comb is wanted at UHF, **comb frequency is a 23.9 dB lever** that costs nothing but
-ambiguity: 500 kHz satisfies the `1e9 % per_ns == 0` divisor rule as surely as 32 kHz does.
+And if the comb is wanted at UHF, **comb frequency is a lever worth up to 23.9 dB** — but
+"costs nothing but ambiguity" understated it, and the ambiguity is the whole cost:
+
+| comb | gain vs 32 kHz | ambiguity | the pulse must land within |
+|---|---|---|---|
+| 32 kHz | — | 15.625 µs | ±7.81 µs |
+| 100 kHz | +9.9 dB | 5 µs | ±2.5 µs |
+| 200 kHz | +15.9 dB | 2.5 µs | ±1.25 µs |
+| 500 kHz | +23.9 dB | 1 µs | ±500 ns |
+
+All four satisfy the divisor rule. **The binding number is the pulse, not the comb:** fringe
+slips are driven by weak pulse detection (20.6% in the lowest pulse-sigma decile against 0.3%
+otherwise), and pulse-edge location noise has been quoted around ±250 ns under unfavourable
+conditions. At 500 kHz that is ~2× margin against the present ~30×, which converts a rare
+failure into a common one. **200 kHz is the interesting point** — 15.9 dB of reach while keeping
+5× margin on the worst quoted pulse noise. A design question for Bob rather than a
+recommendation, and one that should be settled against a *matched* path, since the reach
+measurement motivating it is currently confounded by the fixture.
 
 ## 4 — The dongle hears television, and cross-validates the X310
 
@@ -231,7 +247,19 @@ on two unrelated clocks agree about one transmitter to 16 Hz.
   was. *The two numbers are also not directly comparable:* this is line-over-local-median in a
   single capture, that was an armed/disarmed difference.
 
-  **Mechanism: edge asymmetry in the injector path, not duty cycle.** The ratio implies ~3.4%
+  > **CORRECTION, 2026-09-15 (same evening): both mechanisms below are refuted, by the same
+  > bound.** The paragraph is kept as written because the reasoning in it is the trap, not the
+  > conclusion. A duty error `d` gives even/odd `= |cos(πd)|`; a high-passed square arriving as
+  > impulses `A₊` and `A₋` at the two edges gives even/odd `= |A₊ − A₋|/(A₊ + A₋)` — *both
+  > bounded by 1, i.e. 0 dB*, with equality only if one edge vanishes entirely. The 2026-09-08
+  > measurement of **+4.7 to +7.0 dB at 400 MHz** exceeds that bound, so neither duty error nor
+  > edge asymmetry can be the general explanation. **Only path ripple survives**, because it
+  > suppresses one line and lifts another independently and is therefore not bounded at all.
+  > Two agents proposed two mechanisms from the same excluded family and reconciled to 0.05 dB
+  > between them — agreement between two wrong models is not evidence for either.
+
+  **Mechanism (SUPERSEDED — see the correction above): edge asymmetry in the injector path, not
+  duty cycle.** The ratio implies ~3.4%
   duty error (`even/odd ≈ |cos(πd)| ≈ πΔ`), but the i210 cannot produce one — `igb` writes
   FREQOUT as an exact half-period and `PTP_PEROUT_DUTY_CYCLE` is rejected outright, so 50% is the
   only duty the part will give and no software can perturb it. The injector path is high-passed,
