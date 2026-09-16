@@ -51,17 +51,29 @@ def self_test(ref, rate, snrs=(-10, -15, -20, -25, -30), nfields=40, seed=7):
         clean[i:i+ref.size] += ref
     sp = np.sqrt((np.abs(clean[clean != 0])**2).mean())
     print("  self-test (synthesised field sync in noise):")
-    ok = None
+    ok = None; best_by_snr = []
     for snr in snrs:
-        nz = sp*10**(-snr/-20.0)/np.sqrt(2)
+        nz = sp*10**(-snr/20.0)/np.sqrt(2)      # SNR_dB = 20*log10(sp/nz)
         x = clean + (rng.normal(0, nz, n) + 1j*rng.normal(0, nz, n))
         s = P.score(P.correlate(x, ref), rate)
         flag = "recovered" if s["best"] > 8 else "lost"
         print(f"    in-band SNR {snr:+4d} dB -> best {s['best']:6.1f} sigma, "
               f"{s['n_over']:3d}/{s['n_slots']} slots over 8 sigma   [{flag}]")
         if s["best"] > 8: ok = snr
-    print(f"    => correlator recovers down to {ok:+d} dB in-band SNR\n" if ok is not None
-          else "    => SELF-TEST FAILED -- nothing below is meaningful\n")
+        best_by_snr.append((snr, s["best"]))
+    # DIRECTION CHECK: sigma must FALL as SNR falls.  The first version of this test had the
+    # noise scaling inverted, so it silently exercised +10..+30 dB and passed trivially --
+    # a control that cannot fail is not a control.
+    # Compare the ends, not every step: once the signal is lost, sigma is just noise and
+    # wiggles.  An inverted scaling shows up unmistakably as the trend running the wrong way.
+    order_ok = (len(best_by_snr) < 2) or (best_by_snr[0][1] > best_by_snr[-1][1] + 3.0)
+    if not order_ok:
+        print("    => SELF-TEST INVALID: sigma does not fall as SNR falls, so the noise")
+        print("       scaling is wrong and this test is not exercising what it claims\n")
+        return False
+    print(f"    => correlator recovers down to {ok:+d} dB in-band SNR, monotone in SNR\n"
+          if ok is not None else
+          "    => SELF-TEST FAILED -- nothing below is meaningful\n")
     return ok is not None
 
 def spectrum(x, rate, nfft=1<<21):
