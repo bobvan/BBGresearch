@@ -989,3 +989,60 @@ exactly as the terminated-RX2 result implied.
 With RX2 reconnected the n × 10 MHz lines jump to **+61.7 dB at 190 MHz and +56.8 dB at 545**,
 against +27 and +38 dB with the input terminated. So the −5 ppm radiator couples into the RF
 network as well as into the box, and reconnecting the receivers restores most of it.
+
+---
+
+## Filter removed, 6 dB pad alone: the first UHF comb detection, in an overloaded receiver
+
+With the filter pulled the comb path is a flat 6 dB pad — 24 dB more drive than the 30 dB pad
+that carried every earlier measurement.
+
+### The headline: the comb reaches 545 MHz
+
+**Discriminant +10.20 dB at 545.397 MHz, 24 dB of WBX gain** (odd lines +18.18, even control
++7.98). It has never been detected there before tonight. The 24 dB of pad really does buy UHF
+reach.
+
+### But the receiver is no longer linear, and the control says so
+
+A gain sweep at three frequencies, three tunes with gain changed underneath each:
+
+| | 6 dB | 12 dB | 18 dB | 24 dB | 31.5 dB |
+|---|---|---|---|---|---|
+| 80 MHz discriminant | +3.83 | +4.79 | **+8.28** | +6.53 | +1.27 |
+| 190 MHz | **+8.56** | **+8.68** | −3.09 | +0.47 | −2.65 |
+| 545 MHz | −0.53 | +1.63 | +2.28 | **+10.20** | +7.49 |
+
+**The tell is in the control, not the signal.** At 190 MHz with 31.5 dB of gain, comparing the
+two pad settings on the same receiver with everything else unchanged:
+
+| pad | odd lines | even control (should be noise) |
+|---|---|---|
+| 30 dB | **+26.42** | +14.73 |
+| 6 dB | +20.79 | **+23.44** |
+
+**24 dB more drive made the wanted lines 5.6 dB weaker and the control 8.7 dB stronger.** A 50%
+square puts nothing on the even positions, so that energy is being *manufactured in the
+receiver* — compression generating harmonics and intermodulation, filling in exactly the
+positions the control depends on being empty. ADC peak reaches 0.78 of full scale at 80 MHz.
+
+**And the usable gain differs by frequency, which it should not if the instrument were linear.**
+190 MHz wants 6–12 dB and collapses above; 545 MHz wants 24 dB and is invisible below. There is
+**no single gain at which both are linear and detected.**
+
+### What this settles
+
+The level-budget work predicted this — *"the comb has 30 dB of headroom and that excess is not
+free"* — and the board design note reached the same place from the emissions side: *"right
+filter, wrong instinct to pad."* **Both halves are now measured rather than argued:**
+
+- **30 dB of flat pad**: linear, but no comb at UHF.
+- **6 dB of flat pad**: comb at UHF, but an overloaded receiver whose own control is
+  contaminated.
+- **A high-pass is the only way to have both**, because it removes the low-frequency power that
+  forces the compression while leaving the UHF lines that need the gain untouched.
+
+**No roll-off figure should be taken from this run.** The linear regime differs by frequency and
+the control is contaminated at precisely the gains where the low-frequency comb is strong, so the
+~13 dB excess bounded earlier stands unchanged — still neither confirmed nor refuted, and now
+waiting on a filter that does what it says.
