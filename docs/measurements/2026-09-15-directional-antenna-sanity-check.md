@@ -847,3 +847,51 @@ Re-deriving the comb roll-off with it, from the lid-on capture pair:
 So the excess roll-off is **real and at least ~13 dB**, against an earlier bound that spanned
 +1.2 to +25.6 dB and could not exclude zero. The frequency-flat "weak drive alone" explanation is
 excluded; something genuinely rolls off with frequency between the i210's pin and the receiver.
+
+---
+
+## Reference swap: which spurs are the receiver's own
+
+**RX2 still terminated** (our injected comb absent in every state, within 0.13 dB of its control),
+so this measures only what gets into the box by routes other than the RF connector. The X310's
+10 MHz now comes from the GNSSDO through the distribution amplifier.
+
+**The discriminator, and why a reference swap is a clean one:** the receiver's measurement scale
+comes from the same clock as its internal spurs. An internal spur therefore lands at *exactly*
+n × 10 MHz in the receiver's own scale **whichever reference is selected**, while an external
+signal shifts by the difference between the two references.
+
+**It validates against an independent number.** The external lines shift by **+1.333 ppm** between
+states, against the X310's internal TCXO error of **+1.354 ppm** measured earlier from eight ATSC
+pilots — agreement to 0.02 ppm.
+
+| line | level | behaviour across the swap | verdict |
+|---|---|---|---|
+| 550 MHz, +0.003 ppm | **+38.3 dB** | unmoved | **internal X310 spur** |
+| 190 MHz, −5.023 → −3.690 ppm | +27.2 dB | shifts by the TCXO error | **external** |
+| 190 MHz, −0.004 ppm | +13.5 dB | unmoved | **internal X310 spur** |
+| 550 MHz, −5.64 → −4.31 ppm | +21.5 dB | shifts | external |
+
+### Two conclusions, and they point in different directions
+
+**The strongest spur at UHF is the receiver's own.** +38.3 dB at 550 MHz, unmoved by the swap,
+present with the input terminated and with both lab 10 MHz sources off. No amount of lab hygiene
+will remove it — it is generated from the reference the X310 requires in order to work. Any narrow
+line within a few hertz of a 10 MHz multiple on this receiver is its own until proven otherwise.
+
+**And there is a second external radiator that does not enter through the RF path.** The
+−5.02 ppm line survives a terminated RX2 at +27 dB, so it arrives through the case, the power, or
+the Ethernet. Critically, **the dense 156.25 kHz comb is gone while its 10 MHz members remain** —
+so this surviving comb is spaced **10 MHz, not 156.25 kHz**. That makes it a *different source*
+from the SFP comb, which entered through the RX2 cable and disappeared with it.
+
+Two distinct radiators, both near −5 ppm, which is a coincidence only in the sense that both are
+ordinary crystals.
+
+**A specific candidate for the 10 MHz one, worth checking while the bench is open:** the
+distribution amplifier has been documented as *running on its own internal TCXO* since its GPSDO
+was lost to a storm. If it is still doing so — or if it is not actually locking to the GNSSDO feed
+just rewired into it — then its internal TCXO is exactly the kind of free-running crystal-grade
+10 MHz source this line looks like. **The test is now free: after a successful rewire the amp's
+radiated comb should sit at 0 ppm, not −5.** It does not, which says either the lock has not taken
+or the amplifier is not the source.
