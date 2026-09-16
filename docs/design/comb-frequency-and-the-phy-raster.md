@@ -196,10 +196,46 @@ Not "how many σ of margin", but: **what fraction of the tail lies between ±640
 ±7812 ns?** If the tail is genuinely discrete microsecond-scale failures, narrowing the window
 costs little and 390 625 is viable. If it is continuous, it costs a great deal.
 
+**The core contributes nothing, so this is a pure tail CDF — three numbers, no model.** With a
+~5 ns core, ±640 ns is 128 core-σ and ±3200 ns is 640 core-σ; the core's contribution underflows
+floating point at every candidate window. So `slip(W) = P(|pulse error| > W)` is **entirely tail
+mass**, and the analysis needs no distributional assumption, no fit, and no σ:
+
+| window | f_c | what we need |
+|---|---|---|
+| ±7812 ns | 32 000 | **known: 0.3%** after gating |
+| ±3200 ns | 78 125 | empirical fraction beyond |
+| ±640 ns | 390 625 | empirical fraction beyond |
+
+Three points on one empirical CDF. Falsifiable in a way a fitted σ is not. *(Sharpening due to
+Survey.)*
+
 **This is answerable from data we already hold.** The 751-measurement run recorded pulse σ and
 epoch per measurement, so the empirical distribution of pulse-edge location error — its mass
 beyond 640 ns and beyond 3200 ns, after gating at `psig ≥ 15` — is recoverable by analysis, with
 no bench time at all. **That measurement settles the comb frequency.**
+
+### The gate is a third lever, and it is paid for in availability
+
+The 20.6% → 0.3% split **is** pulse-σ gating. So a narrower window can be bought back with a
+stricter gate, and the design surface is three-dimensional — **comb frequency × gate threshold ×
+availability** — not the two-dimensional reach-versus-margin trade this document has been arguing
+inside. A reader shown only reach-versus-window will not think to spend availability.
+
+**And availability has a price already characterised elsewhere.** Gated-out measurements are
+measurements you do not have, so a gate rejecting a fraction `g` stretches the effective
+re-observation interval by `1/(1−g)`. That feeds straight into the holdover requirement, where
+sub-ns holdover needs re-observation about every 130 s ([[ch26-overnight-holdover]]), and thence
+into the oscillator class ([[bbg-accuracy-goals]]):
+
+| gate rejects | cadence stretch | verdict |
+|---|---|---|
+| 10% | ×1.11 | cheap |
+| 25% | ×1.33 | tolerable |
+| 50% | ×2.00 | pushes the oscillator requirement |
+
+So the third axis is not free, but it is **priceable**, and at high measurement availability there
+may be a good deal of it to spend. *(Axis identified by Survey.)*
 
 ### The recommendation, on grounds that do not depend on it
 
