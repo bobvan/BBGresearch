@@ -105,11 +105,32 @@ Use **`(2j + 1.5) × f_c`**. That is a half-integer number of hertz, so it canno
 raster line, and it is not a harmonic of our own square either — immune to both combs at once,
 by the same parity reasoning.
 
-> **The parity guarantee is 0.5 Hz; the actual separation is 39,062.5 Hz.** Worth stating
-> explicitly, because a 0.5 Hz guarantee would be *useless* at our bin widths (1526 Hz for an
-> 8192-point FFT at 12.5 MS/s). Enumerated over 60 control positions, the distance to the nearest
-> raster line is **exactly 39,062.5 Hz for both candidates**, and the distance to our own nearest
-> harmonic is **39,062.5 Hz** as well. Resolved comfortably by anything we run.
+> **The parity guarantee is 0.5 Hz; the actual separations are tens of kilohertz.** Worth
+> stating explicitly, because a 0.5 Hz guarantee would be *useless* at our bin widths (1526 Hz
+> for an 8192-point FFT at 12.5 MS/s) and a reader checking the guarantee against the instrument
+> would discard the fix.
+
+| | to nearest **raster** line | to nearest **own** harmonic |
+|---|---|---|
+| f_c = 78 125 | 39,062.5 Hz | 39,062.5 Hz |
+| **f_c = 390 625** | 39,062.5 Hz | **195,312.5 Hz** |
+
+**The two columns have different origins and only one of them is constant.**
+
+- **Raster separation is constant at 39,062.5 Hz for every odd candidate**, and it is exactly
+  a quarter of the raster spacing: `(2j+1.5)·5^a / 156250 = (4j+3)·5^(a−7) / 4`, whose numerator
+  is odd, so it is a quarter-integer and never nearer than `156250/4`. That constancy is the
+  parity structure again, not a coincidence of the construction.
+- **Own-harmonic separation is `f_c/2`** and therefore **scales with the comb frequency**. It is
+  five times larger for 390 625 than for 78 125.
+
+> *Corrected 2026-09-16: this table previously reported 39,062.5 Hz in both columns for both
+> candidates. That figure was computed for `f_c = 78 125` only and asserted for both — and it
+> made the lower-frequency candidate look as safe as the higher one on an axis where it is not.
+> Caught by Survey.*
+
+At the coarsest resolution we use, 39 kHz is **25.6 bins**; on a 2²¹-point dongle FFT it is
+about 34,000. Resolved comfortably by anything we run.
 
 It is also a **better** control on its own merits, because it assumes nothing about duty cycle.
 That matters here: our even positions are **not empty anyway** — measured 19–20 dB below the odd
