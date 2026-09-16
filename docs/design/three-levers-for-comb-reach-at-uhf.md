@@ -30,7 +30,7 @@ usable margin. Everything below is measured against that.
 ```
 high-pass + 0 dB pad    +30.0 dB on UHF lines   and −13.6 dB TOTAL power   UNCONDITIONAL
 comb 32 k → 200 kHz     +15.9 dB                 costs ambiguity            UNCONDITIONAL
-edge 9 ns → 0.3 ns      +34.0 dB at 545 MHz      only if edge-limited       CONDITIONAL
+edge 9 ns → 0.3 ns      +29.5 dB at 545 MHz      only if edge-limited       CONDITIONAL
 ```
 
 **Any one of the three covers the deficit.** That is the useful shape of the answer, and it is
@@ -105,7 +105,7 @@ sparse where 5 MHz puts a collision in every TV channel. *(Collision arithmetic:
 
 | t_r | 190 MHz | 545 MHz |
 |---|---|---|
-| 9 ns | −16.6 dB | **−34.4 dB** |
+| 9 ns | −16.6 dB | −34.4 dB *(point; −23.8 on the envelope — see below)* |
 | 3 ns | −5.3 | −15.0 |
 | 1 ns | −0.5 | −4.8 |
 | 0.3 ns | −0.0 | **−0.4** |
@@ -170,7 +170,10 @@ wait on the measurement.
    needs a part that is actually a high-pass — the current one is not, and is on a VNA.
 2. **Move the comb to 200 kHz** if more is wanted. Unconditional +15.9 dB, 5× pulse margin
    retained, and it does not wait on any open measurement.
-3. **Measure the edge at the pad with a scope, on a matched path.** It is gain-independent,
-   unlike every spectral route, and it is the only thing that says whether a 34 dB lever is
-   sitting there unused. A terminated-antenna-port spectral test is the alternative: a flat drive
+3. **Measure the edge shape.** Two routes, and the spectral one may be better than the scope:
+   a **fine-grid comb sweep** reads `t_r` off the null *spacing* if the edge is trapezoidal or off
+   the knee if it is RC — and a spacing is a frequency, so it survives any gain error, which no
+   other spectral route here does. A scope at the pad is the direct alternative and is also
+   gain-independent, but it needs a matched path or it characterises the fixture again. Either
+   says whether a ~29 dB lever is sitting unused. A terminated-antenna-port spectral test is the alternative: a flat drive
    deficit gives exactly the 16.7 dB 1/f envelope and slow edges give more.
