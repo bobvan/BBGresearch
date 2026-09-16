@@ -123,6 +123,12 @@ error had already been measured on the pilots — had the comb been checked firs
 stopped arriving after the antenna change" is exactly the wrong conclusion that would have been
 reported, and it would have looked like an RF-distribution fault.
 
+**Confirmed by inversion after the reference was corrected.** Re-run on `external`, the comb
+stands **+34.71 dB at the nominal positions** with an odd-line residual of **+0.0 Hz (spread
+0.8 Hz), 32 of 32 lines** — while the +1.3539 ppm correction that had been necessary an hour
+earlier now finds nothing (−1.95 dB). The correction and the reference are the same fact seen
+twice, and each is wrong exactly where the other is right.
+
 **Not detected at 545 MHz.** A square wave's harmonic amplitude falls as 1/n, and n is ~17,000
 at 545 MHz against ~2,500 at 80 MHz — about 17 dB before any cable or injector loss, against a
 30 dB pad. Worth stating plainly because it bounds what the comb can currently calibrate: **the
@@ -163,11 +169,37 @@ on two unrelated clocks agree about one transmitter to 16 Hz.
 
 ## Loose ends, recorded rather than explained
 
-- **Even harmonics are present on both receivers**, 19–20 dB below the odd ones. A 50% square
-  should produce none. Consistent across two independent receivers, so it is in the injected
-  signal or the injector path rather than in one analysis — a few percent of duty asymmetry
-  would do it. The ON/OFF measurement of 2026-09-14 reported even lines at +0.27 dB, i.e. absent;
-  the two results should be reconciled.
+- **Even harmonics are present on both receivers**, 19–20 dB below the odd ones, where a 50%
+  square should produce none.
+
+  **Reconciled with the 2026-09-14 ON/OFF measurement the same evening, and there was never a
+  disagreement.** That run reported odd +7.35 dB and even +0.27 dB ON−OFF. Propagating the ratio
+  measured here: odd +7.35 dB is a line/noise of `10^0.735 − 1 = 4.43`, so even lines 19.4 dB
+  down give `4.43 × 10^−1.94 = 0.0509`, predicting an even ON−OFF of **+0.22 dB** against the
+  **+0.27 dB** measured. The even lines were in that data too, at exactly the level this result
+  predicts — they sat 13 dB below its noise floor and could not have appeared whatever the truth
+  was. *The two numbers are also not directly comparable:* this is line-over-local-median in a
+  single capture, that was an armed/disarmed difference.
+
+  **Mechanism: edge asymmetry in the injector path, not duty cycle.** The ratio implies ~3.4%
+  duty error (`even/odd ≈ |cos(πd)| ≈ πΔ`), but the i210 cannot produce one — `igb` writes
+  FREQOUT as an exact half-period and `PTP_PEROUT_DUTY_CYCLE` is rejected outright, so 50% is the
+  only duty the part will give and no software can perturb it. The injector path is high-passed,
+  so what reaches either receiver is an **impulse at each edge** rather than a square; any
+  difference between the rising and falling edge — slew, amplitude, or the driver's asymmetric
+  source impedance into an AC-coupled load — puts energy straight onto the even harmonics with
+  the duty cycle perfectly correct, and would do so identically on both receivers, which is what
+  was observed. **Open, with a decisive test named:** compare the rise and fall edges of the
+  32 kHz square at the pad on a scope. This is a scope measurement, not a spectrum one.
+
+  **The general rule this produced**, which matters more than the harmonics: *a control that
+  cannot fail is not a control.* An even-harmonic "control" whose noise floor sits above the
+  level it is controlling for can only ever return "absent". **State a control's detection floor,
+  or "it did not move" means nothing.**
+
+- **The RF distribution may have moved under both of us.** An 80 MHz re-run the same evening gave
+  **+5.60 dB** odd ON−OFF where the morning gave +7.35 dB. Nobody has confirmed the current
+  splitter arrangement, so treat cross-run level comparisons on this bench as provisional.
 - **The comb sits −0.0071 ppm from exact** under the external reference. Small, but both sources
   are meant to be traceable, so it is not obviously zero.
 - The R820T's programmed LO is not its synthesised LO (`rtlsdr_get_center_freq` returns what was

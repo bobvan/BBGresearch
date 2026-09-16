@@ -276,16 +276,24 @@ is known.
 If any of these changes, the antenna is not the only thing that changed, and the comparison is
 void until that is explained:
 
-| quantity | value it must keep |
-|---|---|
-| ch9, ch10 offsets vs GPS | −0.086 ppb, −0.047 ppb |
-| ch7 offset | +634 ppb |
-| ch26 steady offset | −5.30 ppb |
-| FM 90.1 vs 90.9 pilot difference | +3.49 ppm (it already reproduced to **0.006 ppm** across one antenna swap) |
-| "no two transmitters share a reference" | still no pair near zero |
+**And every one of them carries a resolution, because a control without one is not a control.**
+*Added 2026-09-15, after the radio holder and I reconciled a disagreement that turned out to be
+his control's sensitivity floor rather than a conflict: his "even harmonics absent" could not
+have detected even harmonics at the level I measured, because they sat 13 dB below his noise.
+His rule, and it applies to this table one level up:* **"it did not move" means nothing until you
+state what movement you could have resolved.**
+
+| quantity | value it must keep | what I can actually resolve |
+|---|---|---|
+| ch9, ch10 offsets vs GPS | −0.086 ppb, −0.047 ppb | **~±1 Hz** — measured 2026-09-15, both returned to ±1 Hz after removing a known scale term |
+| ch7 offset | +634 ppb | ~±4 Hz (≈7 ppb at VHF) |
+| ch26 steady offset | −5.30 ppb | **~±4 Hz** — ch19/22/26/27 all reproduced their 2026-09-01 offsets within 4 Hz |
+| FM 90.1 vs 90.9 pilot difference | +3.49 ppm | **0.006 ppm** — demonstrated across the last antenna swap, i.e. 0.17% of the value |
+| "no two transmitters share a reference" | no pair near zero | a shared reference would show as a pair inside ~0.01 ppm; the closest measured pair is **2.076 ppm** |
 
 That FM pair is the strongest control available: it has already survived a 47 dB antenna change
-unmoved, so it is a known-good invariant rather than a hopeful one.
+unmoved, so it is a known-good invariant rather than a hopeful one — *and* its resolution is
+known, which is what makes the two claims separable.
 
 ## The decisive test, stated so it can fail
 
@@ -297,6 +305,13 @@ SNR-limited scatter alone.
 **If the 250 ns does not move, it is the transmitters**, and broadcast-differential timing carries
 a hard correction-latency budget that belongs in the BBG design rather than in a list of things
 to fix. That is a real result either way, which is why it is worth registering before looking.
+
+**The floor on that test, stated in advance:** the within-capture scatter is ~19 ns and is
+SNR-limited rather than multipath-limited, so it does not fall with directivity. A collapse of
+the 250 ns can therefore be resolved down to about 19 ns — **a factor of ~13, no further.** If
+the residual lands at the within-capture floor, the honest statement is "reduced to the limit of
+this measurement", not "eliminated"; and a front-to-back ratio implying more than ~13× cannot be
+confirmed by this test at all.
 
 Willis and Hancock are ~2–3° apart in azimuth from the suburbs, so one directional antenna covers
 both sites — the differential does not have to be sacrificed to point at one.
