@@ -433,3 +433,34 @@ frequency) from **weak drive** (deficit flat with frequency). Both are i210 SDP 
 are fixed by a buffer, so the ranking of levers is unaffected — but the distinction decides
 whether moving the comb to 200 kHz is *sufficient* or merely *helps*, since a frequency-flat
 deficit is not fixed by moving the comb up.
+
+### Two further corrections: the test as I stated it does not work, and my last piece of support is gone
+
+**The terminated-floor test must terminate the COMBINER'S ANTENNA PORT, not the receiver input.**
+As I first wrote it, it would have terminated the comb along with the sky and left nothing to
+measure — the injection and the antenna share a combiner, so killing the receiver input kills
+both. Terminating the combiner's antenna port with 50 Ω leaves the injector connected, removes
+the off-air noise, and makes the floor the receivers' own `kTB·NF` plus the resistive network's
+flat loss. Line and floor still pass through the same `G(f)`, so it cancels; NF varies a few dB
+over 80–545 MHz against the 24.4 dB being removed. **One terminator, two captures**, and it
+retires the widest uncertainty in this document.
+
+It also separates the two failure modes *spectrally*, which had been assigned to the scope alone:
+a **weak-drive** deficit is frequency-flat and gives a drop of exactly the 16.7 dB envelope, while
+**slow edges** give more. The scope is still better — it measures `t_r` directly rather than
+inferring it, and it cannot saturate the way the knee model does — but it is no longer the only
+route.
+
+**And the design note's −59/−85 dBm pair should not have been cited as support.** I offered it as
+independent evidence of a growing deficit "from a source with no stake in tonight's argument".
+Checking: **the pair appears nowhere in `docs/`, `hw/` or `NOTES/`** — its only home is a memory
+entry, phrased derivationally ("from a 3.3 V CMOS 50% square"). And it fits a model: against an
+ideal 1/n line from a 3.3 V square (fundamental +16.4 dBm) the pair implies deficits of 9.4 dB at
+100 MHz and 21.4 dB at 500 MHz, which a single **`t_r ≈ 9 ns`** reproduces as 9.0 and 23.0 dB.
+
+So it is almost certainly an assumed rise time coming back out — **the same circularity as the
+absolute-level route, one level further back**, and its agreement with the ~10 ns my shape route
+inferred is not two numbers agreeing but one number twice. Withdrawn as support; the memory
+entry now carries a provenance warning. **Only Bob can say whether it was ever measured.** If it
+was, it is the only frequency-resolved data on this injector that predates the argument, and it
+becomes the most valuable number in the discussion.
