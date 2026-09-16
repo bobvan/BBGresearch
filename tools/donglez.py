@@ -1,0 +1,357 @@
+#!/usr/bin/env python3
+"""Measure an RTL-SDR's antenna-port S11 while it is powered, tuned, and at a known gain.
+
+WHY THIS AND NOT A BARE VNA SWEEP. Three things have to be true at once and none of them
+holds by default:
+
+  1. THE BIAS TEE MUST BE OFF *BEFORE THE CABLE GOES ON*. It is software-controlled
+     (rtlsdr_set_bias_tee / GPIO -- there is no hardware switch), so its state is whatever
+     the last program to touch it left behind, and it survives while the dongle stays
+     powered. It puts DC on the centre conductor, and DC into a VNA port is not a
+     recoverable mistake. So this script forces it off FIRST and only then asks for the
+     cable: connecting before running it would defeat the whole precaution.
+  2. THE TUNER MUST BE POWERED AND PROGRAMMED. An unplugged or unconfigured dongle has a
+     different input impedance from a working one, so a sweep of an idle dongle answers a
+     question nobody asked.
+  3. THE HANDLE MUST STAY OPEN ACROSS EVERY SWEEP. Closing the device reverts the tuner
+     (and re-arms the bias-tee hazard), so the dongle is opened once and HELD for the
+     whole run -- which is also why one process drives both instruments rather than two
+     terminals and a race.
+
+THE QUESTION. Bob's proposal was to split one injector across two SDRs with an SMA tee,
+on the reasoning that receiver inputs may be high impedance the way a scope probe is. That
+works only if the input really is much higher than 50 ohm. Near 50 ohm, two on a tee
+present ~25 ohm to the source and each sees a level that moves with the OTHER dongle's
+gain setting.
+
+AND A SECOND QUESTION WORTH MORE. Mismatch loss, -10*log10(1-|S11|^2), is power that never
+enters the receiver at all. If BBG's input is badly matched at UHF, part of what we have
+been calling a comb DRIVE deficit is really mismatch -- a third candidate alongside drive
+and edges that nobody has measured, and the only one of the three that costs nothing to
+fix.
+
+THE GAIN SWEEP IS THE CONTROL, NOT A LUXURY. |S11| ~ 0 dB is what a genuine high-Z input
+looks like AND what a disconnected cable looks like; a VNA cannot tell them apart. But the
+R820T2's input impedance moves with its LNA gain. S11 that SHIFTS between gains is the
+receiver. S11 that does not move is a passive termination, or nothing connected.
+
+TWO CAVEATS TO CARRY INTO ANY WRITE-UP:
+  * The VNA drives the input with its own test signal, and at high tuner gain the LNA may
+    be compressed, so what is measured is the impedance AT THAT OPERATING POINT, not the
+    small-signal one. It does not change a 50-ohm-versus-high-Z verdict; it should not be
+    quoted as a small-signal figure.
+  * The gain actually applied is the nearest value the tuner supports, not the one asked
+    for. Both are printed and the APPLIED one is what lands in the CSV.
+
+THE TWO INSTRUMENTS MAY NOT FIT ON ONE HOST. Measured 2026-09-16: a Pi 5 with
+`usb_max_current_enable=0` budgets **600 mA across all four USB ports together**, not per
+port. A NanoVNA-F V3 (which charges an internal battery over USB) and an RTL-SDR
+(~280-350 mA) each fit alone and do not fit together -- plugging the dongle in alongside
+the VNA dropped the VNA in the same second and started an over-current loop that
+re-enumerated the dongle 103 times in four minutes. That is why this script can hold the
+dongle on a DIFFERENT HOST from the VNA:
+
+    --hold                  be the holder: open the dongle, force the bias tee off, and
+                            obey a line protocol on stdin. Run this on the dongle's host.
+    --holder-cmd "<cmd>"    drive the VNA locally and run <cmd> for the holder, typically
+                            an ssh command. Without it the holder runs in-process, which
+                            is right when both instruments share one host.
+
+The calibration lives in RAM only (`save` wedges this instrument), so the VNA must not
+have been unplugged since nanovna_cal.py ran. This checks the cal state before measuring
+and refuses if it is gone.
+
+Usage, both instruments on one host (a powered hub, or a PSU the firmware trusts):
+    donglez.py --serial BBG1 --gains 0,24,40 --out bbg1
+
+Usage, dongle on another host:
+    donglez.py --gains 0,24,40 --out bbg1 \
+               --holder-cmd "ssh otherhost python3 donglez.py --hold --serial BBG1"
+
+    nanovna.py --z bbg1_g24.csv         # re-read one sweep later
+"""
+import argparse, ctypes, shlex, subprocess, sys, time
+sys.path.insert(0, "/home/bob")
+sys.path.insert(0, "/home/bob/tools")   # radiolock lives here on the bench host
+sys.path.insert(0, ".")
+from nanovna import NanoVNA, sweep, write_csv, read_csv, impedance
+
+# The driver is loaded LAZILY, so the analysis half of this file imports on a host with
+# no librtlsdr -- which is what lets the control table below be tested against known
+# answers away from the bench.
+_lib = None
+
+
+def load_driver():
+    global _lib
+    if _lib is not None:
+        return _lib
+    for _n in ("librtlsdr.so.0", "librtlsdr.so.2", "librtlsdr.so"):
+        try:
+            _lib = ctypes.CDLL(_n); break
+        except OSError:
+            pass
+    if _lib is None:
+        sys.exit("  librtlsdr not found")
+    _lib.rtlsdr_open.argtypes = [ctypes.POINTER(ctypes.c_void_p), ctypes.c_uint32]
+    _lib.rtlsdr_close.argtypes = [ctypes.c_void_p]
+    _lib.rtlsdr_set_sample_rate.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    _lib.rtlsdr_set_center_freq.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    _lib.rtlsdr_get_center_freq.argtypes = [ctypes.c_void_p]
+    _lib.rtlsdr_get_center_freq.restype = ctypes.c_uint32
+    _lib.rtlsdr_set_tuner_gain_mode.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    _lib.rtlsdr_set_tuner_gain.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    _lib.rtlsdr_get_tuner_gain.argtypes = [ctypes.c_void_p]
+    _lib.rtlsdr_get_tuner_gain.restype = ctypes.c_int
+    _lib.rtlsdr_set_bias_tee.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    _lib.rtlsdr_get_device_count.restype = ctypes.c_uint32
+    _lib.rtlsdr_get_device_usb_strings.argtypes = [ctypes.c_uint32] + [ctypes.c_char_p] * 3
+    return _lib
+
+
+def serial_of(i):
+    m = ctypes.create_string_buffer(256); p = ctypes.create_string_buffer(256)
+    s = ctypes.create_string_buffer(256)
+    if _lib.rtlsdr_get_device_usb_strings(i, m, p, s) != 0:
+        return "?"
+    return s.value.decode(errors="replace")
+
+
+class Dongle:
+    """Open once, force the bias tee OFF, and HOLD. Gain is retuned in place."""
+
+    def __init__(self, index, freq, rate=2.4e6):
+        self.dev = ctypes.c_void_p()
+        if _lib.rtlsdr_open(ctypes.byref(self.dev), index) != 0:
+            sys.exit(f"  rtlsdr_open({index}) failed -- is another capture holding it?")
+        rc = _lib.rtlsdr_set_bias_tee(self.dev, 0)
+        if rc != 0:
+            self.close()
+            sys.exit(f"  !! rtlsdr_set_bias_tee returned {rc}: could NOT force the bias "
+                     f"tee off.\n  DO NOT CONNECT THE VNA to this dongle.")
+        print(f"  bias tee forced OFF (rc 0) -- no DC on the centre conductor")
+        _lib.rtlsdr_set_sample_rate(self.dev, int(rate))
+        _lib.rtlsdr_set_center_freq(self.dev, int(freq))
+        _lib.rtlsdr_set_tuner_gain_mode(self.dev, 1)     # manual; 0 would be AGC
+        self.freq = _lib.rtlsdr_get_center_freq(self.dev)
+
+    def gain(self, want_db):
+        """Set gain, and return what the tuner ACTUALLY applied (nearest supported)."""
+        _lib.rtlsdr_set_tuner_gain(self.dev, int(round(want_db * 10)))
+        time.sleep(0.2)
+        return _lib.rtlsdr_get_tuner_gain(self.dev) / 10.0
+
+    def close(self):
+        try:
+            _lib.rtlsdr_set_bias_tee(self.dev, 0)
+            _lib.rtlsdr_close(self.dev)
+        except Exception:
+            pass
+
+
+# ---------------------------------------------------------------------------
+# THE HOLDER. Whoever owns the dongle must keep ONE handle open for the whole
+# run: closing it reverts the tuner and re-arms the bias tee. When the dongle
+# and the VNA are on different hosts that holder is a separate process, spoken
+# to over a line protocol on stdin/stdout. LocalHolder and RemoteHolder present
+# the same three calls so the measurement code below cannot tell which it has.
+# ---------------------------------------------------------------------------
+
+def hold_main(a):
+    """Be the holder. Prints READY once the bias tee is off, then obeys stdin."""
+    load_driver()
+    index = resolve(a.serial)
+    from radiolock import radio as _radio
+    with _radio("caleb", f"donglez.py --hold {a.serial}", resource=f"rtl={a.serial}"):
+        d = Dongle(index, a.tune)
+        try:
+            print(f"READY {a.serial} {d.freq}", flush=True)
+            for line in sys.stdin:
+                w = line.split()
+                if not w or w[0] == "quit":
+                    break
+                if w[0] == "gain":
+                    print(f"GAIN {d.gain(float(w[1])):.1f}", flush=True)
+                else:
+                    print(f"ERR unknown {w[0]!r}", flush=True)
+        finally:
+            d.close()
+    print("BYE", flush=True)
+
+
+class LocalHolder:
+    """Both instruments on one host -- hold the dongle in this process."""
+
+    def __init__(self, serial, tune):
+        self.serial = serial
+        load_driver()
+        self.d = Dongle(resolve(serial), tune)
+        self.freq = self.d.freq
+        from radiolock import radio as _radio
+        self.lock = _radio("caleb", f"donglez.py S11 on {serial}",
+                           resource=f"rtl={serial}")
+        self.lock.__enter__()
+
+    def gain(self, want):
+        return self.d.gain(want)
+
+    def close(self):
+        self.d.close()
+        self.lock.__exit__(None, None, None)
+
+
+class RemoteHolder:
+    """Dongle on another host. The child holds the handle; we hold the VNA.
+
+    If the child dies the handle closes and the tuner reverts, so every reply is
+    checked and a missing one is fatal rather than assumed."""
+
+    def __init__(self, cmd):
+        self.cmd = cmd
+        print(f"  holder: {cmd}")
+        self.p = subprocess.Popen(shlex.split(cmd), stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE, text=True, bufsize=1)
+        line = self._line()
+        if not line.startswith("READY"):
+            sys.exit(f"  !! holder did not come up: {line!r}")
+        _, self.serial, freq = line.split()
+        self.freq = int(freq)
+
+    def _line(self):
+        line = self.p.stdout.readline().strip()
+        if not line:
+            sys.exit("  !! the holder exited. Its dongle handle is closed, so the tuner "
+                     "state is gone -- nothing measured after this would be at a known "
+                     "gain.")
+        return line
+
+    def gain(self, want):
+        self.p.stdin.write(f"gain {want}\n"); self.p.stdin.flush()
+        line = self._line()
+        if not line.startswith("GAIN"):
+            sys.exit(f"  !! holder said {line!r}")
+        return float(line.split()[1])
+
+    def close(self):
+        try:
+            self.p.stdin.write("quit\n"); self.p.stdin.flush()
+            self.p.wait(timeout=10)
+        except Exception:
+            self.p.kill()
+
+
+def resolve(serial):
+    """Find a dongle BY SERIAL. The USB index is not stable -- index 0 used to be
+    BBG2 and is now BBG0 -- and opening the wrong radio is a silent failure."""
+    n = _lib.rtlsdr_get_device_count()
+    found = {serial_of(i): i for i in range(n)}
+    print(f"  {n} rtl-sdr device(s): " + ", ".join(f"{s!r}@{i}" for s, i in found.items()))
+    if serial not in found:
+        sys.exit(f"  !! no dongle with serial {serial!r}. Refusing to guess.")
+    print(f"  using {serial!r} at index {found[serial]}")
+    return found[serial]
+
+
+def ask(prompt):
+    try:
+        return input(prompt)
+    except (EOFError, KeyboardInterrupt):
+        print("\n\n  ABORTED.")
+        sys.exit(130)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--port")
+    ap.add_argument("--serial", default="BBG1",
+                    help="which dongle, BY SERIAL. The USB index is not stable -- index 0 "
+                         "used to be BBG2 and is now BBG0 -- so the serial is what is "
+                         "resolved, locked, and recorded.")
+    ap.add_argument("--gains", default="0,24,40",
+                    help="requested tuner gains in dB; the applied value is recorded")
+    ap.add_argument("--tune", type=float, default=545e6,
+                    help="where the tuner sits during the sweep (UHF comb line by default)")
+    ap.add_argument("--range", nargs=2, type=float, default=[1e6, 900e6])
+    ap.add_argument("--points", type=int, default=801)
+    ap.add_argument("--out", default="dongle")
+    ap.add_argument("--probes", default="80,190,521,545")
+    ap.add_argument("--hold", action="store_true",
+                    help="be the holder: open the dongle, force its bias tee off, and "
+                         "obey a line protocol on stdin. Run this on the DONGLE's host.")
+    ap.add_argument("--holder-cmd",
+                    help="run this command as the holder instead of holding the dongle "
+                         "in-process -- typically an ssh command, for when the dongle and "
+                         "the VNA cannot share one host's USB power budget.")
+    a = ap.parse_args()
+    if a.hold:
+        return hold_main(a)
+    gains = [float(g) for g in a.gains.split(",")]
+    f0, f1 = a.range
+    probes = [float(x) * 1e6 for x in a.probes.split(",")]
+
+    # THE BIAS TEE GOES OFF BEFORE THE CABLE GOES ON. Its state is whatever the last
+    # program to touch it left behind and it persists while the dongle is powered, so
+    # the holder is started -- and reports the tee off -- BEFORE the cable is asked for.
+    print("\n  Leave the VNA DISCONNECTED from the dongle for a moment.")
+    h = RemoteHolder(a.holder_cmd) if a.holder_cmd else LocalHolder(a.serial, a.tune)
+    rows_by_gain = []
+    try:
+        print(f"  {h.serial} tuned to {h.freq/1e6:.3f} MHz, manual gain mode")
+        v = NanoVNA(a.port)
+        try:
+            st = v.cmd("cal", required=True).strip()
+            print(f"  VNA cal state: {st!r}")
+            if "cal'ed" not in st:
+                sys.exit("  !! the VNA is not calibrated (the RAM cal is lost on unplug)."
+                         "\n  Run nanovna_cal.py --high, then re-run this.")
+            ask("\n  Now connect VNA PORT 1 to the dongle's ANTENNA port, then press Enter ")
+            for want in gains:
+                got = h.gain(want)
+                print(f"\n  --- tuner gain requested {want:.1f} dB, "
+                      f"applied {got:.1f} dB ---")
+                rows, _ = sweep(v, f0, f1, 1, a.points, "dongle")
+                path = f"{a.out}_g{got:.0f}.csv"
+                write_csv(path, rows, {
+                    "dut": "rtl-sdr antenna port", "dongle": h.serial,
+                    "gain_req_db": want, "gain_applied_db": got,
+                    "tuned_hz": int(h.freq), "bias_tee": "off, forced",
+                    "f0": f0, "f1": f1, "points": a.points,
+                    "holder": a.holder_cmd or "in-process",
+                    "cal": "in-RAM SOLT, not saved to flash", "t": time.time()})
+                rows_by_gain.append((got, path, rows))
+        finally:
+            v.close()
+    finally:
+        h.close()
+
+    for got, path, rows in rows_by_gain:
+        print(f"\n  ============= applied tuner gain {got:.1f} dB  ({path}) =============")
+        impedance(rows, probes)
+
+    control(rows_by_gain, probes)
+
+
+def control(rows_by_gain, probes):
+    if len(rows_by_gain) > 1:
+        print("\n  === THE CONTROL: does S11 move with tuner gain? ===")
+        print("  Movement means we are measuring the receiver's own input. No movement")
+        print("  means a passive termination or nothing connected -- which a VNA alone")
+        print("  cannot tell apart from a genuine high-Z input.\n")
+        hdr = " ".join(f"{'g=' + format(g, '.0f'):>9}" for g, _, _ in rows_by_gain)
+        print(f"  {'f MHz':>8} {hdr} {'spread':>8}")
+        for fp in probes:
+            vals = [min(r, key=lambda x: abs(x[0] - fp))[1] for _, _, r in rows_by_gain]
+            print(f"  {fp/1e6:8.1f} " + " ".join(f"{x:9.2f}" for x in vals)
+                  + f" {max(vals)-min(vals):8.2f}")
+        print("\n  A spread of a few tenths of a dB is measurement noise. A dB or more is")
+        print("  the LNA, and settles that the dongle -- not the cable -- is what we swept.")
+        worst = max(max(vals) - min(vals) for vals in
+                    ([min(r, key=lambda x: abs(x[0] - fp))[1] for _, _, r in rows_by_gain]
+                     for fp in probes))
+        print(f"\n  VERDICT: largest spread {worst:.2f} dB -> " + (
+            "the RECEIVER (S11 tracks the LNA)" if worst >= 1.0 else
+            "NOT distinguishable from a passive termination or an unplugged cable"))
+
+
+if __name__ == "__main__":
+    main()
