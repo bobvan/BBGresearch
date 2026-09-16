@@ -292,20 +292,44 @@ def analyse(rows, floor_rows=None):
     print("\n  === 5. measured total power vs today's 30 dB flat pad ===")
     print("      comb harmonic power goes as 1/n^2 over odd n; weight it by measured |S21|^2")
     f0 = 32e3
-    num = den = 0.0
-    for n in range(1, int(rows[-1][0] / f0) + 1, 2):
-        f = n * f0
-        if f < rows[0][0] or f > rows[-1][0]:
-            continue
-        p = 1.0 / (n * n)
-        den += p
-        num += p * 10 ** (at(rows, f)[2] / 10.0)
-    if den > 0:
-        rel = 10 * math.log10(num / den)
-        print(f"      filter passes {rel:+.2f} dB of total comb power")
-        print(f"      a 30 dB flat pad passes -30.00 dB")
-        print(f"      -> filter delivers {rel + 30:+.2f} dB relative to the pad "
-              f"({'LESS' if rel < -30 else 'MORE'} total power into the front end)")
+    TOT = math.pi ** 2 / 8            # sum of 1/n^2 over ODD n -- the WHOLE comb
+    fmin, fmax = rows[0][0], rows[-1][0]
+    s_lo = 10 ** (at(rows, fmin)[2] / 10.0)
+    bands = [(f0, fmin, "below the sweep (modelled)"), (fmin, 30e6, "1-30 MHz"),
+             (30e6, 100e6, "30-100 MHz"), (100e6, 300e6, "100-300 MHz"),
+             (300e6, fmax, "300 MHz - top")]
+    parts, passed, out_of_band = [], 0.0, 0.0
+    for lo, hi, lbl in bands:
+        acc = 0.0
+        for n in range(1, int(fmax / f0) + 1, 2):
+            f = n * f0
+            if not (lo <= f < hi):
+                continue
+            # Below the sweep the filter is UNMEASURED. Pin it at the lowest measured
+            # value -- conservative, since a high-pass only rejects harder as f falls.
+            t = s_lo if f < fmin else 10 ** (at(rows, f)[2] / 10.0)
+            acc += (1.0 / (n * n)) * t
+        parts.append((lbl, acc)); passed += acc
+        if hi <= fmin:
+            out_of_band += acc
+
+    # THE BUG THIS REPLACES: the first version normalised by IN-BAND power only, which
+    # for a 1-900 MHz sweep is 1.265% of a 32 kHz comb. Dropping 98.7% of the weight
+    # inverted the answer -- it reported the filter passing MORE power than the pad when
+    # it passes far less. Normalise by the WHOLE comb.
+    rel = 10 * math.log10(passed / TOT)
+    opt = 10 * math.log10(max(passed - out_of_band, 1e-30) / TOT)
+    print(f"      filter passes {rel:+.2f} dB of total comb power "
+          f"(optimistic bound {opt:+.2f} dB if the unmeasured tail is truly negligible)")
+    print(f"      a 30 dB flat pad passes -30.00 dB")
+    print(f"      -> filter delivers {rel + 30:+.2f} dB relative to the pad "
+          f"({'LESS' if rel < -30 else 'MORE'} total power into the front end)")
+    print("\n      where the power that reaches the front end comes from:")
+    for lbl, acc in parts:
+        print(f"        {lbl:<28} {acc / passed * 100:6.2f}%")
+    checks.append(("total power vs the pad", rel < -30,
+                   f"{rel + 30:+.1f} dB vs the pad" if rel < -30 else
+                   f"{rel + 30:+.1f} dB -- the filter passes MORE power than the pad it replaces"))
 
     print("\n  === verdict ===")
     allok = True
