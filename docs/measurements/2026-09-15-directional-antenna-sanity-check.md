@@ -374,3 +374,62 @@ a detail.
 **A stub does not do this job.** A stub is a narrowband element — it notches or peaks at one
 frequency and its odd multiples — whereas what is wanted is a broadband change to the envelope's
 corner frequency. That is an active buffer.
+
+### Correction to the addendum, same evening: both routes above are weaker than stated
+
+The radio holder flagged a gain confound in his number; working it through, it is worse than he
+put it, and it also breaks one of my two "independent" routes.
+
+**The absolute-level route was partly circular, and that is my error.** I used **−85 dBm/line at
+500 MHz** from the board design note as the "fast-edge" prediction. But that note's own pair of
+figures — **−59 dBm at 100 MHz and −85 dBm at 500 MHz** — differ by 26 dB where a 1/f envelope
+over a 5× frequency ratio gives 14 dB. **It already embeds ~12 dB of edge roll-off**, so it is
+not an ideal-square figure at all. Using it to argue that the edges are slow assumes part of the
+conclusion. A clean ideal-square value from the documented drive (a transient at 2.2 V into 50 Ω,
+`docs/design/injector-level-budget.md`) is **−71.0 dBm/line at 500 MHz** — 14 dB higher — which
+makes the missing amount larger but the argument no longer independent of the shape route.
+
+**And the shape route is uncalibrated in receiver gain.** The excess compares arbitrary FFT units
+at two frequencies, which assumes the WBX's conversion gain is flat from 80 to 545 MHz. It is
+not, and this is the trap the RF12 occupancy work already recorded — *wideband power comparison
+measures antenna response, not occupancy*. The measured floors differ by 24.4 dB, and that figure
+is **conversion gain and input-referred noise mixed together**:
+
+| if this much of the 24.4 dB is input noise | comb roll-off | excess over the 16.7 dB envelope |
+|---|---|---|
+| 24.4 dB | 42.3 dB | **+25.6 dB** |
+| 16.0 dB | 33.9 dB | +17.2 dB |
+| 8.0 dB | 25.9 dB | +9.2 dB |
+| 0.0 dB | 17.9 dB | **+1.2 dB** |
+
+**So the excess is somewhere between ~1 and ~25 dB and the anomaly may not exist at all.**
+
+### What survives, and it is the part that matters here
+
+**The drop in the comb's line-to-noise ratio is gain-free.** Conversion gain multiplies the line
+and the noise equally, so it cancels exactly in an ON−OFF ratio:
+
+    line/noise  80 MHz   2.741  (+4.4 dB)
+    line/noise 545 MHz  <0.045  (−13.5 dB)
+    drop                 17.9 dB — measured, with no gain assumption anywhere
+
+And line-to-noise is precisely what decides the question this survey cares about: **whether the
+comb can be detected and phase-measured at UHF.** It cannot — that conclusion needs no
+calibration and stands unchanged. What is confounded is the *attribution*: how much of the drop
+is the injector rolling off versus the noise environment improving.
+
+### The gain-free spectral test, which does not need a scope
+
+The holder's point that a scope trace is gain-independent is right, but "the only clean route
+available" is too strong. **Terminate the receiver input.** The floor then becomes `kTB·NF`,
+which is flat in *absolute* terms to the flatness of NF, and it passes through the same `G(f)` as
+the comb line — so **line-over-terminated-floor at 80 and 545 MHz gives the comb's roll-off
+directly, with gain cancelled.** That is the same manoeuvre as the antenna-minus-terminated
+measurement that settled the RF12 occupancy question, pointed at the injector instead of the sky,
+and it costs one termination and two captures.
+
+The scope still answers what the spectrum cannot: it separates **slow edges** (deficit grows with
+frequency) from **weak drive** (deficit flat with frequency). Both are i210 SDP limits and both
+are fixed by a buffer, so the ranking of levers is unaffected — but the distinction decides
+whether moving the comb to 200 kHz is *sufficient* or merely *helps*, since a frequency-flat
+deficit is not fixed by moving the comb up.
