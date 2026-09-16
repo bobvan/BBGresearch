@@ -206,6 +206,34 @@ Still one trace answering both questions, but **the path must be matched first**
 characterises the fixture exactly as the 2026-09-08 duty attempt did. The fixture is part of the
 measurement, not a detail of it.
 
+### What the odd/even ratio is still good for — and the condition that makes my figures lower bounds
+
+The **quantitative** reading is prohibited in this fixture, but the **detection** control
+survives, with a validity condition worth stating because this document violated it.
+
+A ratio *below* 0 dB diagnoses nothing: duty error and edge asymmetry are both bounded in
+[0, 1] and ripple is unbounded, so any sub-unity value is consistent with all three. Only a
+ratio **above** 0 dB is informative, and then only by excluding the first two.
+
+As a **detector**, though, "odd lines exceed even lines by ~19 dB, consistently across 32 lines"
+is strong evidence of a square-wave comb, because no off-air signal preferentially lands on odd
+multiples of 32 kHz. That still works.
+
+> **The condition: both line sets must be above the noise floor.** If the even lines are below
+> it, the "even" number is a *floor*, not a measurement, and the difference is a **lower bound on
+> the ratio rather than the ratio**.
+
+**This document's own discriminants violate that**, and they are therefore understated:
+
+| | reported here | actual |
+|---|---|---|
+| 80 MHz discriminant | **+7.08 dB**, later +5.55 dB | **≥** that — even lines were 13 dB *under* the floor |
+| true odd/even ratio | — | **~19.4 dB** (Survey, both sets above floor) |
+
+So the figures are not wrong as *bounds*, and they were never the ratio. Same root cause as the
+sensitivity correction above: a control quoted without its detection floor. The number to carry
+forward is Survey's ~19.4 dB, not either of this document's.
+
 ### The comb-frequency lever, and what it costs
 
 `f_comb/f_RF` cuts both ways: a **higher comb frequency buys reach at UHF**, and every candidate
