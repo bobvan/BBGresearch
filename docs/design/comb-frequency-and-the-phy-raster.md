@@ -69,6 +69,57 @@ so `f_c` divides `10⁹ = 2⁹ × 5⁹`. The **odd** divisors are exactly the po
 is 1600 and 320 against 3906.25. Not a requirement — the i210 carries a fractional residue
 register — but it removes a deterministic edge-placement jitter term for free.
 
+## ⚠ The same parity that protects the signal destroys the control
+
+**Found by Survey immediately after the above, and it is structural rather than a coincidence
+to work around.**
+
+Our detection control is the **even** harmonic positions — odd lines lift, even lines do not —
+which is what makes a detection self-validating without an ON/OFF toggle. For an odd `f_c`,
+`even × odd` is **even**, so the control set is not parity-protected. It is worse than
+unprotected:
+
+```
+2 × 78 125  = 156 250   = the raster fundamental itself
+2 × 390 625 = 781 250   = 5 × the raster fundamental
+```
+
+In general `2 × 5^a` is a multiple of `2 × 5⁷` for every `a ≥ 7` — and every odd divisor of 10⁹
+that beats 32 kHz for reach is a power of five with `a ≥ 7`. Verified by direct enumeration:
+
+| f_c | even harmonics landing exactly on a raster line |
+|---|---|
+| 32 000 *(current)* | **0 of the first 39** |
+| 78 125 | **39 of 39** |
+| 390 625 | **39 of 39** |
+
+So the property that makes a frequency parity-safe for the **signal** makes it maximally unsafe
+for the **control**. The control positions would carry raster lines at 37–45 dB over local
+median, the odd-minus-even discriminant would go meaningless or strongly negative, and **a real
+comb would read as absent** — the failure mode this project has already met twice from the other
+direction.
+
+### The fix: put the control at half-odd multiples
+
+Use **`(2j + 1.5) × f_c`**. That is a half-integer number of hertz, so it cannot equal an integer
+raster line, and it is not a harmonic of our own square either — immune to both combs at once,
+by the same parity reasoning.
+
+> **The parity guarantee is 0.5 Hz; the actual separation is 39,062.5 Hz.** Worth stating
+> explicitly, because a 0.5 Hz guarantee would be *useless* at our bin widths (1526 Hz for an
+> 8192-point FFT at 12.5 MS/s). Enumerated over 60 control positions, the distance to the nearest
+> raster line is **exactly 39,062.5 Hz for both candidates**, and the distance to our own nearest
+> harmonic is **39,062.5 Hz** as well. Resolved comfortably by anything we run.
+
+It is also a **better** control on its own merits, because it assumes nothing about duty cycle.
+That matters here: our even positions are **not empty anyway** — measured 19–20 dB below the odd
+lines on two independent receivers — and that is precisely the quantity 2026-09-08 prohibited
+from being read quantitatively in this fixture.
+
+**Adopting an odd `f_c` therefore REQUIRES moving the control off the even harmonics.** The two
+changes go together and must be written down together, or a later agent meets a comb that reads
+as absent and has no way to know why.
+
 ## Recommendation, and what it is gated on
 
 **78 125 Hz is a strictly-better drop-in for 32 kHz**: +7.8 dB of reach, no raster collisions, an
