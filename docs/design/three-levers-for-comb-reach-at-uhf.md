@@ -84,8 +84,20 @@ The cost is ambiguity, and the binding constraint is the **pulse**, not the comb
 | **200 kHz** | **+15.9 dB** | 2.5 µs | ±1250 ns | **5.0×** |
 | 500 kHz | +23.9 dB | 1.0 µs | ±500 ns | **2.0×** |
 
-All satisfy `1e9 % per_ns == 0`. **200 kHz is the defensible one** — 5× margin keeps cell
-selection a rare failure, where 500 kHz at 2× converts it into a common one.
+All satisfy `1e9 % per_ns == 0`.
+
+**The lever costs a second thing besides ambiguity, and it should be stated.** Our comb lines and
+the SFP's Ethernet comb (156.25 kHz) coincide wherever the two grids share a multiple:
+
+| comb | line spacing | collides with the SFP comb every |
+|---|---|---|
+| 32 kHz | 64 kHz | **40.0 MHz** |
+| 200 kHz | 400 kHz | 10.0 MHz |
+| 500 kHz | 1 MHz | **5.0 MHz — once per 6 MHz television channel** |
+
+**200 kHz is the defensible one on both counts** — 5× pulse margin keeps cell selection a rare
+failure where 500 kHz at 2× makes it common, and 10 MHz collision spacing keeps interference
+sparse where 5 MHz puts a collision in every TV channel. *(Collision arithmetic: Survey.)*
 
 ### 3. The edge lever — large, and the one that actually depends on the open question
 
@@ -98,10 +110,38 @@ selection a rare failure, where 500 kHz at 2× converts it into a common one.
 | 1 ns | −0.5 | −4.8 |
 | 0.3 ns | −0.0 | **−0.4** |
 
+> **Corrected: −34.4 dB is a NULL DEPTH, not an envelope value** (Survey, and they are right).
+> A trapezoid's `sinc` has **nulls every `1/t_r`** — for 9 ns, at 111, 222, 333, 444 and
+> **555.6 MHz**. And **545 MHz sits 10.6 MHz from that fifth null**, so the point value carries a
+> **10.6 dB lobe penalty** that the envelope does not:
+>
+> | f | sinc (point) | envelope 1/x | lobe penalty | comb detected? |
+> |---|---|---|---|---|
+> | 150 MHz | −13.6 | −12.5 | −1.0 | **yes** |
+> | 190 MHz | −16.6 | −14.6 | −2.0 | **yes** |
+> | 521 MHz | −25.0 | −23.4 | −1.6 | no |
+> | **545 MHz** | **−34.4** | −23.8 | **−10.6** | no |
+>
+> So the honest figure for a buffer is the **envelope** one: 9 ns → 0.3 ns is worth **+29.5 dB**
+> at 545 MHz, not +34. Still more than the deficit; still the largest lever. But quoting a lobe
+> depth as an envelope would have overstated it, and a real edge is RC- or slew-limited and rolls
+> off **smoothly with no nulls at all**.
+>
+> **This makes the measurement sharper, not softer, and Survey's form of it is the right one:**
+> sweep comb amplitude on a **fine frequency grid**, not three points. Regular nulls at ~111 MHz
+> spacing say trapezoid and give `t_r` directly *from the spacing*; a monotone roll-off says RC
+> and gives `t_r` from the knee. **Null spacing is a frequency, not a level, so it survives any
+> gain error entirely** — which no other spectral route here does.
+>
+> One concrete prediction to test it with data we could take today: if the edge is ~9 ns, the comb
+> should be **9.4 dB stronger at 521 MHz than at 545 MHz** from null proximity alone. Both were
+> undetected, so this does not yet discriminate — but it means **545 MHz was an unlucky choice of
+> test frequency**, and part of the apparent UHF deficit may be where we happened to look.
+
 If the edge really is ~9 ns — which the design note's own −59 dBm at 100 MHz against −85 at
-500 MHz implies, 26 dB where 1/f alone gives 14 — then **the edge buffer alone is worth 34 dB at
-545 MHz**, more than the whole deficit. If the edge is already ~1 ns, it is worth only 4.4 dB and
-is not the answer.
+500 MHz implies, 26 dB where 1/f alone gives 14 — then **the edge buffer alone is worth ~29.5 dB
+at 545 MHz** on the envelope, more than the whole deficit. If the edge is already ~1 ns, it is
+worth 4.4 dB and is not the answer.
 
 **So drive-versus-edges decides whether the edge lever exists. It does not decide whether the
 frequency lever works.** Those had been coupled, and uncoupling them means the design need not

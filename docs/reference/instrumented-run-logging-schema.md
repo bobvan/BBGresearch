@@ -132,6 +132,12 @@ Recorded here because a correct log analysed wrongly is no better than a wrong l
   cell selection, i.e. pulse σ, instead.
 - **`ps` is authoritative, `pgrep` is not** — it matches its own command line, and did so again
   on 2026-09-14 while checking whether a run had started.
+- **Agreement between two wrong models is not evidence for either.** Two mechanisms proposed for
+  the same even/odd ratio were reconciled to 0.05 dB and it read as confirmation; both were then
+  refuted by a single bound (duty asymmetry gives |cos πd| ≤ 1, edge asymmetry
+  |A₊−A₋|/(A₊+A₋) ≤ 1, and the measurement exceeded both). This belongs beside *a control that
+  cannot fail is not a control*: one names a test incapable of failing, the other an agreement
+  incapable of failing.
 - **Verify a run started by its ARTEFACT, never by a process match.** `pgrep -f <script>` run
   over ssh matches the ssh command line carrying that string and reports a run that does not
   exist. Wait on the output file appearing, not on a process being found. This is itself a
