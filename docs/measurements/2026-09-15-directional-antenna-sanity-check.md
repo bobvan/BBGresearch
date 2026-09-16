@@ -589,3 +589,55 @@ within a few kHz of the Rb line at 550 MHz that is most likely its sidebands.
 
 150 MHz is chosen deliberately: it sits **above the planned 100 MHz high-pass**, so it remains a
 valid reference point after that filter is fitted, where 80 MHz does not.
+
+---
+
+## After the Rb was switched off: it is still radiating, and the pickup got worse
+
+**Same evening.** Same script, same gain, same rate, so the arbitrary-unit columns are directly
+comparable between runs.
+
+### The free-running 10 MHz source is still on
+
+| | before | after "off" |
+|---|---|---|
+| 190 MHz offset line | −4.866 ppm, **+70.63 dB** | **−5.023 ppm, +70.93 dB** |
+| 550 MHz offset line | −4.869 ppm, +61.27 dB | **−5.020 ppm, +59.70 dB** |
+| exact n × 10 MHz line | +49.29 / +47.95 dB | +44.02 / +46.04 dB |
+
+**Unchanged in level, and still a single true comb** — −5.023 against −5.020 ppm across a 2.9×
+frequency ratio, agreeing to 0.003 ppm exactly as before. Whatever was switched off is not the
+source feeding the radiator.
+
+The offset moved by **0.157 ppm** between the two runs, which is either this unit's known
+hour-to-hour drift or **a second unit with a similar offset** — the lab inventory lists *two*
+rubidium oscillators, and the documented radiator is the distribution amplifier they feed, not
+the oscillator itself. Two samples an hour apart cannot separate "same unit, drifted" from
+"different unit, switched". A third measurement after identifying the source would.
+
+### The off-air pickup got ~10 dB worse, and that is the useful signal
+
+| | stub removed | after Rb work |
+|---|---|---|
+| ch22 pilot, absolute | +48.46 dB | **+58.22 dB** |
+| ch22 pilot, over floor | +35.58 dB | **+46.26 dB** |
+
+Nothing in the RF path was changed between these two runs — only work around the bench. **A
+10 dB swing in off-air coupling from physical activity near the chassis is itself a measurement**,
+and it points at a pickup path that is sensitive to what is near it rather than to what is
+connected to it.
+
+**The X310 is running with its lid off**, exposing the WBX daughterboard's own front end and the
+unused BasicRX inputs. That is consistent with everything seen: an unshielded receiver front end
+picking up strong local television directly, with a coupling that changes by ~10 dB when things
+move nearby. It also explains why removing the antenna feed, the coax stub and 19 dB of pilot
+still left 35–46 dB of it — the signal was never arriving through the RF path being stripped.
+
+**Replacing the lid is now the top candidate and is free.** If it removes the pilots, the entire
+OTA problem was the open chassis and none of the RF-path stripping was needed.
+
+### Everything else, unchanged
+
+The comb is still detected at 150 and 190 MHz and still absent at 521 and 545 MHz
+(discriminants −0.39 and −0.10). Nothing in this run touched the injector, so that is expected;
+it is recorded to show the UHF question is untouched by the Rb work.
