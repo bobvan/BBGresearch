@@ -143,22 +143,92 @@ Inverting for comb power, in the same arbitrary FFT scale at matched gain and ra
 | **excess** | **≈ 25 dB** |
 
 So there is a real low-pass between the PEROUT pin and the receiver, beyond the harmonic
-envelope. **Cause unresolved**, three candidates and we cannot separate them from here:
+envelope. **Cause unresolved.**
 
-1. **The rewired RF distribution** — a splitter was reportedly replaced with an SMA tee, and
-   nobody analysing the data knows the current path. Bob is the only one who does.
-2. **The i210's SDP edge rate.** The datasheet rates the SDPs at **6 mA** IOL/IOH. A slower edge
-   rolls the harmonic envelope off directly, and this is a 2013 1 GbE part.
-3. Cabling or connector loss at UHF that was not in the earlier path.
+### ⚠ CORRECTED SAME DAY — the i226 comparison that motivated this was invalid
 
-**Candidate 2 matters to the hardware design and is the one to settle first**, because the comb
-on the i226 bench was previously measured reaching **1.2 GHz** at 19–61 dB above floor. If the
-i210's edges are the limit rather than the wiring, a comb intended to reach ATSC UHF channels
-needs a buffer or a faster driver on the board, not just a different pad.
+The original text ranked "the i210's SDP edge rate" first, on the grounds that *"the comb on the
+i226 bench was previously measured reaching 1.2 GHz at 19–61 dB above floor."*
 
-The separation is straightforward once the wiring is known: measure the comb on a path whose
-distribution is documented, or put a scope on the pad and measure the edge rate directly —
-the same measurement the even-harmonic question needs.
+**That run used a 500 kHz comb, not 32 kHz** ([2026-09-08](2026-09-08-comb-reach.md)), through
+40 dB of in-line attenuators into an RTL-SDR V3 — a different comb frequency, a different
+receiver, a different path and a different NIC. A square's line amplitude goes as `f_comb/f_RF`,
+so at equal RF a 500 kHz comb sits `20·log₁₀(500/32) = 23.9 dB` above a 32 kHz one. Propagating
+it: **+18.8 dB at 1.2 GHz becomes −5.1 dB** for the comb we actually run. Undetectable.
+
+The two measurements never overlapped in comb frequency, receiver, or path, so the comparison
+was never evidence about the i210's edges. **Candidate 2 is unmotivated — not refuted, but it
+has no support and should not have been ranked first.** *(Caught by Survey.)*
+
+> **Do not let these two numbers merge.** The 23.9 dB comb-frequency correction and the ~25 dB
+> excess roll-off are **unrelated, and their closeness is a coincidence.** The excess is measured
+> **within one comb at two RF frequencies**, where `f_comb` cancels exactly. A reader who sees
+> 23.9 and 25 side by side will assume one explains the other. It does not.
+
+### The candidate the existing record already supports: an unmatched path
+
+The same 2026-09-08 document records even-to-odd ratios of **−13.4 to −15.4 dB at 100 MHz but
++4.7 to +7.0 dB at 400 MHz** — the even harmonic *stronger* than its odd neighbour — and
+attributes it to **path mismatch**: a CMOS output driving coax through attenuators, with standing
+waves putting frequency-dependent ripple on the comb envelope. Receiver nonlinearity was excluded
+by gain-invariance across 30 dB. The same ripple explains that run's rise-time scatter and its one
+**negative** excess-loss point, i.e. a line *above* the 1/f envelope.
+
+Ripple of that depth is exactly what a 42 dB reading against a 16.7 dB envelope looks like, so
+**an unmatched path is a fourth candidate and the only one with prior evidence behind it.**
+
+### This also kills BOTH of the even-harmonic hypotheses above
+
+An even harmonic **stronger** than its odd neighbour cannot come from duty error, and cannot come
+from edge asymmetry either:
+
+| mechanism | even/odd ratio | bound |
+|---|---|---|
+| duty error `d` | `\|cos πd\|` | **≤ 1** |
+| rising/falling amplitude `A₊`, `A₋` | `\|A₊−A₋\| / (A₊+A₋)` | **≤ 1** |
+
+Both are bounded by unity. The measured +4.7 to +7.0 dB exceeds it, so **neither duty nor edge
+asymmetry can be the general explanation** — and that includes the edge-asymmetry candidate this
+document proposed as "the better suspect" a few hours earlier. Ripple on an unmatched path can
+produce any ratio, because it suppresses one line and lifts another independently.
+
+> **The instruction was already written down.** 2026-09-08 closes: *"To measure duty cycle this
+> way the path has to be matched. Until then the even-harmonic method should not be used, and no
+> duty figure should be quoted from this setup."* Two agents then spent an evening proposing
+> mechanisms for a quantity this project had declared uninterpretable in this fixture, and
+> reconciled to 0.05 dB on it. **A rule filed under the conditions that taught it does not fire
+> under conditions that look different** — the same failure as the interleaving rule in
+> [the reference swap](2026-09-13-atomichron-reference-swap.md).
+
+### What the scope test now has to be
+
+Still one trace answering both questions, but **the path must be matched first**, or it
+characterises the fixture exactly as the 2026-09-08 duty attempt did. The fixture is part of the
+measurement, not a detail of it.
+
+### The comb-frequency lever, and what it costs
+
+`f_comb/f_RF` cuts both ways: a **higher comb frequency buys reach at UHF**, and every candidate
+divides 1 s exactly, so the `1e9 % per_ns == 0` rule is satisfied throughout. What it spends is
+**ambiguity**, since a 50% square's ambiguity is the *half* period:
+
+| comb | gain vs 32 kHz | ambiguity | pulse must land within |
+|---|---|---|---|
+| 32 kHz | — | 15.625 µs | ±7.81 µs |
+| 100 kHz | **+9.9 dB** | 5 µs | ±2.5 µs |
+| 200 kHz | **+15.9 dB** | 2.5 µs | ±1.25 µs |
+| 500 kHz | **+23.9 dB** | 1 µs | **±500 ns** |
+
+**This is not free, and the binding number is the pulse, not the comb.** Comb fringe slips are
+caused by a *weak pulse* — 20.6% slip rate when pulse σ is in the lowest decile against 0.3%
+otherwise ([reference swap](2026-09-13-atomichron-reference-swap.md)) — and pulse-edge location
+noise has been quoted around ±250 ns under unfavourable conditions. At 500 kHz that leaves about
+2× margin instead of the present 30×, which would convert a rare failure into a common one.
+
+**200 kHz looks like the interesting point** — 15.9 dB of reach for ±1.25 µs of margin, still 5×
+the worst quoted pulse noise. Flagged as a design question for the HAT, not a decision, and it is
+worth settling against a *matched* path since the reach measurement that motivates it is currently
+confounded by the fixture.
 
 ## What this does not show
 
