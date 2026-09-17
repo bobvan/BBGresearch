@@ -284,6 +284,10 @@ def main():
     ap.add_argument("--hold", action="store_true",
                     help="be the holder: open the dongle, force its bias tee off, and "
                          "obey a line protocol on stdin. Run this on the DONGLE's host.")
+    ap.add_argument("--calibrate", action="store_true",
+                    help="run the SOLT walkthrough first, in THIS session. Needed because "
+                         "the cal lives in RAM: `save` wedges this instrument and is never "
+                         "issued, so the cal dies whenever the VNA loses power.")
     ap.add_argument("--holder-cmd",
                     help="run this command as the holder instead of holding the dongle "
                          "in-process -- typically an ssh command, for when the dongle and "
@@ -307,11 +311,24 @@ def main():
     cal_id = f"{int(time.time())}"
     per_dongle = {}
     try:
+        if a.calibrate:
+            calibrate(v, f0, f1, a.points)
         st = v.cmd("cal", required=True).strip()
         print(f"\n  VNA cal state: {st!r}")
         if "cal'ed" not in st:
-            sys.exit("  !! the VNA is not calibrated (the RAM cal is lost on unplug)."
-                     "\n  Run nanovna_cal.py --high, then re-run this.")
+            sys.exit("  !! the VNA is not calibrated. Re-run with --calibrate."
+                     "\n  (Do NOT use nanovna_cal.py --high: it issues `save`, which "
+                     "wedges this instrument.)")
+        got = v.cmd("sweep", required=True).strip().split()
+        if len(got) >= 2 and (abs(float(got[0]) - f0) > 1e3 or abs(float(got[1]) - f1) > 1e3):
+            # A NanoVNA calibration binds to the range it was taken over. Used anywhere
+            # else the device silently substitutes INTERPOLATION for correction, and still
+            # reports "cal'ed". A SOL-only cal over a junk range was found here doing
+            # exactly that after a power interruption: "load open short cal'ed",
+            # 915 MHz to MINUS 30 MHz.
+            sys.exit(f"  !! the loaded cal is over {got[0]}-{got[1]} Hz but we sweep "
+                     f"{f0:.0f}-{f1:.0f}. That is interpolation, not correction."
+                     f"\n  Re-run with --calibrate.")
         if len(serials) > 1:
             print(f"  measuring {len(serials)} dongles against THIS ONE calibration: "
                   + ", ".join(serials))
@@ -366,6 +383,44 @@ def main():
     if len(per_dongle) > 1:
         across(per_dongle, probes)
     return
+
+
+def calibrate(v, f0, f1, points):
+    """SOLT in THIS session, and never `save`.
+
+    `save <slot>` wedges this NanoVNA-F V3 -- reproduced twice at 801 points, all four
+    standards captured, `cal done` ok, and `save 1` never answered again; only a power
+    cycle recovers it. A SOLT calibration is LIVE IN RAM the moment `cal done` returns, and
+    `save` only persists it across power cycles. So calibrate and measure back to back and
+    the broken path is never exercised. The cost is that the cal dies with the VNA's power,
+    which is exactly what happened when the USB rail collapsed.
+    """
+    from nanovna_cal import step, verify
+    print(f"\n  CALIBRATING {f0/1e6:.3f} - {f1/1e6:.1f} MHz, {points} points")
+    print("  This erases the calibration on the instrument. Nothing is written to flash.")
+    if ask("  type 'yes' to proceed: ").strip().lower() != "yes":
+        sys.exit("  nothing changed.")
+    v.cmd(f"sweep {int(f0)} {int(f1)} {points}", settle=0.3, required=True)
+    time.sleep(1.0)
+    print(f"    device reports: {v.cmd('sweep', required=True)}")
+    v.cmd("cal reset", settle=0.3, required=True)
+    time.sleep(0.5)
+    step(v, "open",  "OPEN standard on PORT 1", f0, f1)
+    step(v, "short", "SHORT standard on PORT 1", f0, f1)
+    step(v, "load",  "50 ohm LOAD on PORT 1", f0, f1)
+    step(v, "thru",  "PORT 1 to PORT 2 with the THRU", f0, f1,
+         "S11 does not need this, but taking it now means the same session can also "
+         "measure a filter without recalibrating")
+    print("\n    applying 'cal done' ...", end="", flush=True)
+    v.cmd("cal done", settle=0.3, required=True)
+    time.sleep(1.0)
+    st = v.cmd("cal", required=True).strip()
+    print(f" ok   cal state: {st!r}")
+    if "cal'ed" not in st:
+        sys.exit(f"  !! cal state reads {st!r} -- the calibration did not take")
+    print("    NOT saving to flash, deliberately.")
+    if not verify(v, f0, f1):
+        sys.exit("  Calibration failed verification. Not measuring against it.")
 
 
 def control(rows_by_gain, probes):
