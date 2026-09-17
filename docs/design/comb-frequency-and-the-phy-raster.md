@@ -46,6 +46,39 @@
 >
 > Kept rather than deleted because the reasoning is the instructive part.
 
+> ## ✅ CONVERGED 2026-09-17: **64 kHz**, chosen on raster collisions, not reach
+>
+> Caleb measured the fitter's real floor (**20 lines**, not the 40 its threshold asserted — that
+> was set alongside a residual criterion and never derived) and the acquisition headroom. With
+> 30–50 dB of headroom and acquisition rather than SNR binding, **per-line gain buys nothing
+> anyone can spend**, so the frequency should be picked on `lcm(f_c, 156250)` alone:
+>
+> | f_c | lines in 2.4 MHz | fitter viable | after combination | **collision every** |
+> |---|---|---|---|---|
+> | 32 000 *(today)* | 75 | yes | — | 20.0 MHz |
+> | 50 000 | 48 | yes | +1.9 dB | **1.25 MHz — worse than today** |
+> | **64 000** | **37.5** | **yes** | **+3.0 dB** | **40.0 MHz — best available** |
+> | 78 125 | 31 | yes | +3.9 dB | 0.156 MHz — every raster line |
+> | 100 000 | 24 | yes | +4.9 dB | **2.5 MHz — worse than today** |
+> | 200 000 | 12 | marginal | +8.0 dB | 5.0 MHz |
+> | 320 000 | 7.5 | **no** | +10.0 dB | 40.0 MHz |
+>
+> **The axis is NOT monotonic.** 50 kHz and 100 kHz are both *worse* than what we run today.
+> Any choice made on reach alone lands badly, which is how this document reached three wrong
+> answers in a day.
+>
+> **64 kHz is the only frequency that is fitter-viable AND beats 32 kHz on raster clearance** —
+> 40 MHz against 20 MHz. The +3 dB after coherent combination is a bonus, not the reason.
+>
+> **320 kHz is unavailable**, and that part is the problem rather than a threshold: 7.5 lines in
+> a 2.4 MHz window is not a comb you can fit, and the dongle window is not negotiable because
+> **the dongle is the product**. The X310 would hold 40 lines to 312 kHz and is not what ships.
+>
+> **Carry this caveat into the spec:** 37.5 lines is comfortably above the measured floor of 20
+> but half what we run now, so the grid residual will be looser than the 0.6 Hz seen at 32 kHz.
+> Fine for detection and for the on-grid/mid-grid control; **re-check before relying on 64 kHz
+> for phase measurement at the nanosecond level.**
+
 **2026-09-16.** Survey identified a 156,249.2039 Hz comb — **125 MHz / 800**, the clock tree of a
 gigabit Ethernet PHY — radiating into the receiver's coax at **37–45 dB over local median**
 across the VHF TV band, and localised it by elimination and by an 18.9 dB improvement from
