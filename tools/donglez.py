@@ -166,9 +166,18 @@ class Dongle:
     def gain(self, want_db):
         """Set gain and PROVE it took, or raise.
 
-        The tuner snaps to its own discrete steps, so the applied value is expected to
-        differ from the request -- but it is not free to be anything. We know the step
-        list, so we know which step the request must land on, and we check it."""
+        CAREFUL ABOUT WHAT THE READBACK PROVES. rtlsdr_get_tuner_gain returns a CACHED
+        COPY of the request: librtlsdr sets dev->gain = gain when the tuner call succeeds
+        and dev->gain = 0 when it fails. So it echoes rather than measures, and asking for
+        24.0 dB -- which is not an R820T2 step -- reads back as 24.0 dB.
+
+        Two consequences. The RETURN CODE is the real protection, and it is checked. And
+        the recorded gain is only truthful because we snap to the tuner's own step list
+        HERE, before asking: the readback would have happily confirmed a value the
+        hardware never used.
+
+        The readback is still worth checking, because dev->gain = 0 on failure is exactly
+        what the stale-handle case produced."""
         expect = min(self.steps, key=lambda g: abs(g - want_db))
         rc = _lib.rtlsdr_set_tuner_gain(self.dev, int(round(expect * 10)))
         if rc != 0:

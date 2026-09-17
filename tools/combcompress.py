@@ -77,7 +77,42 @@ NSAMP = 1 << 20
 # differ by 24.4 dB and conversion gain cannot be separated from input noise. One extra
 # tune collapses that.
 FREQS = [80e6, 190e6, 521e6, 545e6]
-GAINS = [0.0, 8.7, 16.6, 24.0, 32.8, 40.2]
+# ASK THE TUNER WHICH GAINS IT HAS, and snap to those, rather than naming round numbers.
+# 24.0 dB is NOT an R820T2 step -- the ones either side are 22.9 and 25.4 -- and the
+# hardware silently used one of those while every row recorded "24.0". The readback cannot
+# catch it: rtlsdr_get_tuner_gain returns a CACHED COPY of the request (librtlsdr sets
+# dev->gain = gain on success, and dev->gain = 0 on failure), so it echoes rather than
+# measures. Snapping here is what makes the recorded condition true.
+GAINS_WANTED = [0.0, 8.7, 16.6, 24.0, 32.8, 40.2]
+
+
+def tuner_steps(index=0):
+    import ctypes
+    lib = ctypes.CDLL("librtlsdr.so.0")
+    lib.rtlsdr_open.argtypes = [ctypes.POINTER(ctypes.c_void_p), ctypes.c_uint32]
+    lib.rtlsdr_get_tuner_gains.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_int)]
+    lib.rtlsdr_get_tuner_gains.restype = ctypes.c_int
+    dev = ctypes.c_void_p()
+    if lib.rtlsdr_open(ctypes.byref(dev), index) != 0:
+        raise RuntimeError("rtlsdr_open failed while reading the gain steps")
+    try:
+        n = lib.rtlsdr_get_tuner_gains(dev, None)
+        buf = (ctypes.c_int * n)()
+        lib.rtlsdr_get_tuner_gains(dev, buf)
+        return [g / 10.0 for g in buf[:n]]
+    finally:
+        lib.rtlsdr_close(dev)
+
+
+def snap(wanted, steps):
+    out = []
+    for w in wanted:
+        g = min(steps, key=lambda s: abs(s - w))
+        if abs(g - w) > 0.05:
+            print(f"  gain {w:.1f} dB is not a tuner step -- using {g:.1f} dB")
+        if g not in out:
+            out.append(g)
+    return out
 
 
 def lines(fc_actual, rate, nfft):
@@ -136,6 +171,10 @@ def one(dev, fc, gain):
 
 
 def run(cfg, out):
+    global GAINS
+    GAINS = snap(GAINS_WANTED, tuner_steps(0))
+    print(f"\n  gains (snapped to this tuner's own steps): "
+          + ", ".join(f"{g:.1f}" for g in GAINS))
     print(f"\n  CONFIG DECLARED: {cfg!r}")
     print("  The script cannot verify what is physically in the chain. Everything below")
     print("  is labelled with what you type here, and a wrong label is indistinguishable")
@@ -167,9 +206,13 @@ def run(cfg, out):
 
 
 def compare(a_path, b_path):
+    global GAINS
     def rd(p):
         return [json.loads(l) for l in open(p) if json.loads(l).get("cond") == "m"]
     A, B = rd(a_path), rd(b_path)
+    GAINS = sorted({round(r["gain"], 1) for r in A} & {round(r["gain"], 1) for r in B})
+    if not GAINS:
+        sys.exit("  the two files share no gain setting -- nothing is comparable.")
     ca = A[0]["config"] if A else "?"
     cb = B[0]["config"] if B else "?"
     print(f"\n  A = {ca!r} ({a_path})    B = {cb!r} ({b_path})\n")
