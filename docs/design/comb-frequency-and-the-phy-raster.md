@@ -1,5 +1,51 @@
 # Choosing a comb frequency that cannot collide with the node's own Ethernet PHY
 
+> # ⛔ RETRACTED 2026-09-17 — the parity argument is wrong, and its recommendation is the worst option
+>
+> **Measured by Caleb: the comb's line spacing is 32 kHz, not 64 kHz. Both odd and even
+> harmonics are present at the source.** The whole document below rests on "a 50% square emits
+> odd harmonics only", which is false of the real signal.
+>
+> **My bound was wrong for a reason worth stating.** I derived `even/odd = |cos(πd)|` and called
+> it bounded by unity. That is the ratio of harmonic **2** to harmonic **1**. I applied it at
+> **n = 17 031** (545 MHz on a 32 kHz comb). The correct form for duty `0.5 + e` is
+> `|sin(πk(0.5+e))|/k`, whose even/odd ratio goes as `|tan(πne)|` and is **unbounded**:
+>
+> | duty error | even/odd at 80 MHz (n=2500) | at 545 MHz (n=17030) |
+> |---|---|---|
+> | 1×10⁻⁵ | −22.1 dB | **−4.5 dB** |
+> | 1×10⁻⁴ | 0.0 dB | **+2.6 dB** |
+>
+> A duty error of one part in 10⁵ is enough. Right for n = 2, wrong everywhere we measure —
+> the same "correct within its case, used outside it" failure this project keeps finding.
+>
+> **With all harmonics present the ranking inverts, and the recommendation below is the worst
+> available choice.** Collisions fall at `lcm(f_c, 156250)`:
+>
+> | f_c | reach vs 32 kHz | collision every |
+> |---|---|---|
+> | 32 000 *(current)* | — | 20 MHz |
+> | **64 000** | +6.0 dB | **40 MHz** |
+> | **78 125** ← *recommended below* | +7.8 dB | **0.156 MHz — every raster line** |
+> | 200 000 | +15.9 dB | 5 MHz |
+> | **320 000** | **+20.0 dB** | **40 MHz** |
+> | 390 625 | +21.7 dB | 0.78 MHz |
+>
+> **The corrected recommendation is 320 kHz** — +20 dB of reach with collisions only every
+> 40 MHz, strictly better than 200 kHz on both axes and better than the current 32 kHz on both.
+> 64 kHz is the conservative step at +6 dB.
+>
+> **What also dies with it:** the odd/even detection control. Use **on-grid vs mid-grid**
+> instead — midpoints are empty for *any* duty cycle, and the same captures give 24.9 dB of
+> separation against 1.1 dB. And the 2026-09-08 attribution of even-above-odd to path ripple
+> loses the argument that supported it; a duty error explains it without invoking the path.
+>
+> **Two things survive.** The 156.25 kHz raster is real, it is a gigabit PHY clock tree, and
+> every BBG node will contain one. And the layout finding stands: 18.9 dB from re-routing one
+> cable. Everything below about parity does not.
+>
+> Kept rather than deleted because the reasoning is the instructive part.
+
 **2026-09-16.** Survey identified a 156,249.2039 Hz comb — **125 MHz / 800**, the clock tree of a
 gigabit Ethernet PHY — radiating into the receiver's coax at **37–45 dB over local median**
 across the VHF TV band, and localised it by elimination and by an 18.9 dB improvement from
