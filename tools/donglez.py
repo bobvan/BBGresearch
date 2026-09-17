@@ -103,6 +103,8 @@ def load_driver():
     _lib.rtlsdr_set_tuner_gain.argtypes = [ctypes.c_void_p, ctypes.c_int]
     _lib.rtlsdr_get_tuner_gain.argtypes = [ctypes.c_void_p]
     _lib.rtlsdr_get_tuner_gain.restype = ctypes.c_int
+    _lib.rtlsdr_get_tuner_gains.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_int)]
+    _lib.rtlsdr_get_tuner_gains.restype = ctypes.c_int
     _lib.rtlsdr_set_bias_tee.argtypes = [ctypes.c_void_p, ctypes.c_int]
     _lib.rtlsdr_get_device_count.restype = ctypes.c_uint32
     _lib.rtlsdr_get_device_usb_strings.argtypes = [ctypes.c_uint32] + [ctypes.c_char_p] * 3
@@ -115,6 +117,17 @@ def serial_of(i):
     if _lib.rtlsdr_get_device_usb_strings(i, m, p, s) != 0:
         return "?"
     return s.value.decode(errors="replace")
+
+
+class DeviceGone(RuntimeError):
+    """The handle went stale. Every sweep after this is of an UNKNOWN state.
+
+    It happens: on 2026-09-16 the powered hub itself disconnected and re-enumerated
+    while an SMA connector was being mated, taking the dongle from device 10 to device
+    13. The old handle then returned -4 (LIBUSB_ERROR_NO_DEVICE) on every register
+    access -- and the first version of this script sailed past that, swept five times,
+    reported "applied 0.0 dB" for five different requested gains, and printed a verdict.
+    A control that never ran must not produce a verdict."""
 
 
 class Dongle:
@@ -134,12 +147,42 @@ class Dongle:
         _lib.rtlsdr_set_center_freq(self.dev, int(freq))
         _lib.rtlsdr_set_tuner_gain_mode(self.dev, 1)     # manual; 0 would be AGC
         self.freq = _lib.rtlsdr_get_center_freq(self.dev)
+        if self.freq == 0:
+            self.close(); sys.exit("  !! the tuner did not take a frequency")
+        # Ask the tuner which gains it HAS, so the expected applied value is known in
+        # advance and can be checked, rather than inferred from the readback alone --
+        # get_tuner_gain returns 0 both for "0.0 dB" and for "the device is gone".
+        n = _lib.rtlsdr_get_tuner_gains(self.dev, None)
+        buf = (ctypes.c_int * n)()
+        _lib.rtlsdr_get_tuner_gains(self.dev, buf)
+        self.steps = [g / 10.0 for g in buf[:n]]
+        print(f"  tuner offers {n} gain steps, {self.steps[0]:.1f} to "
+              f"{self.steps[-1]:.1f} dB")
+
+    def alive(self):
+        """A liveness probe whose failure is unambiguous."""
+        return _lib.rtlsdr_get_center_freq(self.dev) == self.freq
 
     def gain(self, want_db):
-        """Set gain, and return what the tuner ACTUALLY applied (nearest supported)."""
-        _lib.rtlsdr_set_tuner_gain(self.dev, int(round(want_db * 10)))
+        """Set gain and PROVE it took, or raise.
+
+        The tuner snaps to its own discrete steps, so the applied value is expected to
+        differ from the request -- but it is not free to be anything. We know the step
+        list, so we know which step the request must land on, and we check it."""
+        expect = min(self.steps, key=lambda g: abs(g - want_db))
+        rc = _lib.rtlsdr_set_tuner_gain(self.dev, int(round(expect * 10)))
+        if rc != 0:
+            raise DeviceGone(f"rtlsdr_set_tuner_gain returned {rc}"
+                             + (" (-4 = NO_DEVICE: the handle is stale, the dongle "
+                                "re-enumerated under us)" if rc == -4 else ""))
         time.sleep(0.2)
-        return _lib.rtlsdr_get_tuner_gain(self.dev) / 10.0
+        got = _lib.rtlsdr_get_tuner_gain(self.dev) / 10.0
+        if abs(got - expect) > 0.05:
+            raise DeviceGone(f"asked for {want_db:.1f} dB, which is step {expect:.1f} dB, "
+                             f"but the tuner reports {got:.1f} dB -- the gain did not take")
+        if not self.alive():
+            raise DeviceGone("the device stopped answering after the gain was set")
+        return got
 
     def close(self):
         try:
@@ -171,7 +214,14 @@ def hold_main(a):
                 if not w or w[0] == "quit":
                     break
                 if w[0] == "gain":
-                    print(f"GAIN {d.gain(float(w[1])):.1f}", flush=True)
+                    try:
+                        print(f"GAIN {d.gain(float(w[1])):.1f}", flush=True)
+                    except DeviceGone as e:
+                        print(f"ERR {e}", flush=True)
+                elif w[0] == "steps":
+                    print("STEPS " + ",".join(f"{g:.1f}" for g in d.steps), flush=True)
+                elif w[0] == "check":
+                    print("ALIVE" if d.alive() else "GONE", flush=True)
                 else:
                     print(f"ERR unknown {w[0]!r}", flush=True)
         finally:
@@ -185,15 +235,31 @@ class LocalHolder:
     def __init__(self, serial, tune):
         self.serial = serial
         load_driver()
-        self.d = Dongle(resolve(serial), tune)
-        self.freq = self.d.freq
+        index = resolve(serial)
+        # LOCK FIRST, THEN OPEN. The first version opened the dongle and took the lock
+        # afterwards, which leaves a window where another agent's capture and this one
+        # both hold the device.
         from radiolock import radio as _radio
         self.lock = _radio("caleb", f"donglez.py S11 on {serial}",
                            resource=f"rtl={serial}")
         self.lock.__enter__()
+        try:
+            self.d = Dongle(index, tune)
+        except BaseException:
+            self.lock.__exit__(None, None, None); raise
+        self.freq = self.d.freq
 
     def gain(self, want):
         return self.d.gain(want)
+
+    def check(self):
+        if not self.d.alive():
+            sys.exit("  !! the dongle stopped answering DURING the sweep. That sweep is "
+                     "of an unknown state -- discard it and start again.")
+
+    @property
+    def steps(self):
+        return self.d.steps
 
     def close(self):
         self.d.close()
@@ -216,6 +282,8 @@ class RemoteHolder:
             sys.exit(f"  !! holder did not come up: {line!r}")
         _, self.serial, freq = line.split()
         self.freq = int(freq)
+        self.p.stdin.write("steps\n"); self.p.stdin.flush()
+        self.steps = [float(x) for x in self._line().split(None, 1)[1].split(",")]
 
     def _line(self):
         line = self.p.stdout.readline().strip()
@@ -231,6 +299,13 @@ class RemoteHolder:
         if not line.startswith("GAIN"):
             sys.exit(f"  !! holder said {line!r}")
         return float(line.split()[1])
+
+    def check(self):
+        self.p.stdin.write("check\n"); self.p.stdin.flush()
+        line = self._line()
+        if line != "ALIVE":
+            sys.exit(f"  !! the dongle stopped answering DURING the sweep ({line!r}). "
+                     f"That sweep is of an unknown state -- discard it and start again.")
 
     def close(self):
         try:
@@ -353,12 +428,22 @@ def main():
                 print(f"  {h.serial} tuned to {h.freq/1e6:.3f} MHz, manual gain mode")
                 ask(f"\n  Now connect VNA PORT 1 to {serial}'s ANTENNA port, "
                     f"then press Enter ")
-                for want in gains:
+                applied = []
+                for gi, want in enumerate(gains):
                     got = h.gain(want)
                     print(f"\n  --- {serial}: gain requested {want:.1f} dB, "
                           f"applied {got:.1f} dB ---")
+                    applied.append(got)
                     rows, _ = sweep(v, f0, f1, 1, a.points, "dongle")
-                    path = f"{a.out}_{serial}_g{got:.0f}.csv"
+                    # The tuner is checked AFTER the sweep too. A dongle that fell off
+                    # the bus mid-sweep gives a perfectly clean-looking CSV of the wrong
+                    # thing, and nothing downstream could ever tell.
+                    h.check()
+                    # Named by INDEX and by the REQUESTED gain, never by the applied one.
+                    # The first version named files by the applied gain; when the tuner
+                    # was not being programmed at all, five sweeps returned 0.0 dB and
+                    # all five wrote one file, each silently destroying the last.
+                    path = f"{a.out}_{serial}_{gi}_req{want:.0f}_got{got:.0f}.csv"
                     write_csv(path, rows, {
                         "dut": "rtl-sdr antenna port", "dongle": serial,
                         "gain_req_db": want, "gain_applied_db": got,
@@ -367,6 +452,13 @@ def main():
                         "holder": cmd or "in-process", "cal_session": cal_id,
                         "cal": "in-RAM SOLT, not saved to flash", "t": time.time()})
                     rows_by_gain.append((got, path, rows))
+                if len(set(round(x, 1) for x in applied)) < len(set(
+                        round(min(h.steps, key=lambda g: abs(g - w)), 1) for w in gains)):
+                    sys.exit(f"  !! the applied gains {applied} do not span as many "
+                             f"distinct steps as the requested ones do.\n"
+                             f"  The gain control did not vary, so the control did NOT "
+                             f"run -- and a control that did not run must not be given a "
+                             f"verdict.")
             finally:
                 h.close()
             per_dongle[serial] = rows_by_gain
