@@ -345,15 +345,27 @@ def compare(a_path, b_path):
                 continue
             do = rb["on_db"] - ra["on_db"]
             de = rb["mid_db"] - ra["mid_db"]
-            # compression = wanted lines gain less than the control does
-            v = "COMPRESSING" if de > do + 3 else ("linear" if de < 3 else "marginal")
+            # COMPRESSION IS A RACE BETWEEN THE TWO, not a threshold on the control.
+            # The old rule ("linear" only if the control moved less than 3 dB) was written
+            # when the control was supposed to be empty by construction. It is not: the
+            # comb carries its own broadband pedestal, measured by switching the comb off,
+            # so the control moves whenever the comb does. Judging that as "marginal"
+            # labelled a clean linear result marginal in 18 of 20 rows.
+            v = ("COMPRESSING" if de > do else
+                 "linear" if do - de > 3 else "marginal")
             print(f"  {fc/1e6:8.1f} {g:6.1f} | {ra['on_db']:7.2f} {rb['on_db']:7.2f} "
                   f"{do:+7.2f} | {ra['mid_db']:7.2f} {rb['mid_db']:7.2f} {de:+7.2f} | "
                   f"{ra['discriminant_db']:8.2f} {rb['discriminant_db']:8.2f} | {v}")
-    print("\n  'COMPRESSING' = the MID-GRID control gained more than the comb lines did.")
-    print("  That is the signature: drive making the wanted lines relatively weaker.")
+    print("\n  'COMPRESSING' = the MID-GRID control gained MORE than the comb lines did.")
+    print("  The control is not expected to stay put: the comb carries its own pedestal")
+    print("  (confirmed by switching the comb off), so it rises with the comb. What must")
+    print("  not happen is the control gaining FASTER than the lines.")
     # the free rider
-    print("\n  === edge test: 521 vs 545 MHz (a ~9 ns edge predicts 521 stronger by ~9.4 dB) ===")
+    print("\n  === edge test: 521 vs 545 MHz ===")
+    print("  A trapezoid envelope |sinc(pi*t_r*f)| makes this ratio depend on the edge")
+    print("  rate alone. A ~9 ns edge predicts 521 stronger by ~9.4 dB. NOTE the ratio is")
+    print("  NON-MONOTONIC in t_r -- it swings through nulls -- so one frequency pair can")
+    print("  refute a value but cannot determine one. That needs a sweep.")
     for name, S in (("A/" + ca, A), ("B/" + cb, B)):
         for g in GAINS:
             r521 = next((r for r in S if abs(r["fc"] - 521e6) < 2e6 and abs(r["gain"] - g) < .5), None)
