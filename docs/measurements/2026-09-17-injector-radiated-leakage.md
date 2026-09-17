@@ -56,6 +56,63 @@ is 1/f, so if it radiates anywhere it radiates hardest there.
 So the statement is: *no comb above roughly −87 dBm at the whip in the AM band, or
 −109 dBm at 1–1.5 MHz, at this coupling.*
 
+## Antenna fitted — still null, but now the control question bites
+
+**Bob's observation, and it reframes the first run: the terminated sweep was the CONTROL,
+not the measurement.** It establishes what the enclosure and cabling radiate. With a real
+antenna on the injector's port, anything *extra* has come out of that port.
+
+Repeated with the antenna fitted, identical settings and bands:
+
+| band | terminated, ON−OFF | antenna, ON−OFF |
+|---|---|---|
+| 0.20–0.70 MHz | +0.72 dB | −0.50 dB |
+| 1.00–1.50 MHz | −1.00 dB | +0.00 dB |
+| 0.10–0.80 MHz | +1.64 dB | +2.05 dB |
+
+Point-by-point median(ON−OFF) is **0.00 dB in every band in both runs**. Still null.
+
+## ⚠ THE POSITIVE CONTROL FAILED, SO THIS NULL BOUNDS NOTHING
+
+A null is only worth its demonstrated sensitivity, and this one has none.
+
+The gigabit-PHY raster at 156.25 kHz spacing is the natural positive control — Survey
+measured it at 37–45 dB over local median, and **NewHat has two gigabit PHYs linked at
+1000 Mbit/s a few inches away** (`eth0` and `eth1`, both `carrier=1 speed=1000`), so the
+source is definitely live. Testing the whip's sweeps on a 156.25 kHz grid:
+
+| band | PHY raster 156.25 kHz | our comb 32 kHz |
+|---|---|---|
+| 88–92 MHz | +1.00 dB | −0.50 dB |
+| 0.10–0.80 MHz | −0.36 dB | −0.62 dB |
+| 520–524 MHz | +0.75 dB | +0.50 dB |
+
+**The whip cannot see the PHY raster either.** An unbiased cepstral search over the same
+sweeps finds no periodic line structure at any spacing that differs between comb on and
+comb off.
+
+So the measurement has not been shown capable of detecting a radiated comb, and
+**"no leakage detected" cannot be distinguished from "no sensitivity".** No leakage bound
+should be quoted from these runs.
+
+## What it does suggest, and what to measure instead
+
+That the raster is invisible to a whip a few inches from two live gigabit PHYs, while
+Survey measured it strongly in the X310's RX2 coax — *and* recovered 18.9 dB by re-routing
+that coax, and lost it entirely by terminating RX2 — points one way: **this class of
+interference couples into cable, it does not radiate into the room.** Near-field coupling
+into the antenna feed, not far-field emission.
+
+If that holds, the injector's threat model is **conducted port isolation**, not radiated
+emission — which is convenient, because conducted is the measurement with guaranteed
+sensitivity: the comb level going in is known, so the level coming out the antenna port is
+a direct number and a PCB-specifiable one.
+
+**Next measurement:** tinySA on the injector's antenna port in place of the antenna, with
+the comb level at the receiver as the reference. Needs an external pad first — the comb
+through a resistive combiner with no pad could be strong, and a tinySA Ultra's damage
+threshold is around +10 dBm.
+
 ## What this does not establish
 
 - **No antenna factor.** Without a calibrated antenna and a known distance this cannot be
