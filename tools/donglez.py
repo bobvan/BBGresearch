@@ -264,11 +264,17 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port")
     ap.add_argument("--serial", default="BBG1",
-                    help="which dongle, BY SERIAL. The USB index is not stable -- index 0 "
-                         "used to be BBG2 and is now BBG0 -- so the serial is what is "
-                         "resolved, locked, and recorded.")
-    ap.add_argument("--gains", default="0,24,40",
-                    help="requested tuner gains in dB; the applied value is recorded")
+                    help="which dongle(s), BY SERIAL, comma-separated. The USB index is "
+                         "not stable -- index 0 used to be BBG2 and is now BBG0 -- so the "
+                         "serial is what is resolved, locked, and recorded. Give several "
+                         "to measure them against ONE calibration (see below).")
+    # Real R820T2 steps, read off this tuner: 0.0 0.9 1.4 2.7 3.7 7.7 8.7 12.5 14.4 15.7
+    # 16.6 19.7 20.7 22.9 25.4 28.0 29.7 32.8 33.8 36.4 37.2 38.6 40.2 42.1 43.4 43.9
+    # 44.5 48.0 49.6. The default names five of them spanning the whole range, because
+    # the control is "does S11 MOVE", and the widest lever gives it the best chance.
+    ap.add_argument("--gains", default="0.0,12.5,25.4,37.2,49.6",
+                    help="requested tuner gains in dB; the APPLIED value is recorded, "
+                         "since the tuner snaps to its own discrete steps")
     ap.add_argument("--tune", type=float, default=545e6,
                     help="where the tuner sits during the sweep (UHF comb line by default)")
     ap.add_argument("--range", nargs=2, type=float, default=[1e6, 900e6])
@@ -285,50 +291,81 @@ def main():
     a = ap.parse_args()
     if a.hold:
         return hold_main(a)
+    serials = [x.strip() for x in a.serial.split(",") if x.strip()]
     gains = [float(g) for g in a.gains.split(",")]
     f0, f1 = a.range
     probes = [float(x) * 1e6 for x in a.probes.split(",")]
 
-    # THE BIAS TEE GOES OFF BEFORE THE CABLE GOES ON. Its state is whatever the last
-    # program to touch it left behind and it persists while the dongle is powered, so
-    # the holder is started -- and reports the tee off -- BEFORE the cable is asked for.
-    print("\n  Leave the VNA DISCONNECTED from the dongle for a moment.")
-    h = RemoteHolder(a.holder_cmd) if a.holder_cmd else LocalHolder(a.serial, a.tune)
-    rows_by_gain = []
+    # ONE CALIBRATION, EVERY DONGLE. Two units measured in separate sessions carry two
+    # separate calibrations, and a difference between them could be either the units or
+    # the two cals. Swapped against a single in-RAM cal, the calibration is common mode
+    # and a difference is the hardware. That is only possible because the hub lets the
+    # dongle be swapped without disturbing the VNA -- unplug the VNA and the cal dies.
+    v = NanoVNA(a.port)
+    # Stamped into every CSV so files from ONE calibration can be told from files that
+    # merely look alike. Cross-dongle comparison is only valid within a single cal_session.
+    cal_id = f"{int(time.time())}"
+    per_dongle = {}
     try:
-        print(f"  {h.serial} tuned to {h.freq/1e6:.3f} MHz, manual gain mode")
-        v = NanoVNA(a.port)
-        try:
-            st = v.cmd("cal", required=True).strip()
-            print(f"  VNA cal state: {st!r}")
-            if "cal'ed" not in st:
-                sys.exit("  !! the VNA is not calibrated (the RAM cal is lost on unplug)."
-                         "\n  Run nanovna_cal.py --high, then re-run this.")
-            ask("\n  Now connect VNA PORT 1 to the dongle's ANTENNA port, then press Enter ")
-            for want in gains:
-                got = h.gain(want)
-                print(f"\n  --- tuner gain requested {want:.1f} dB, "
-                      f"applied {got:.1f} dB ---")
-                rows, _ = sweep(v, f0, f1, 1, a.points, "dongle")
-                path = f"{a.out}_g{got:.0f}.csv"
-                write_csv(path, rows, {
-                    "dut": "rtl-sdr antenna port", "dongle": h.serial,
-                    "gain_req_db": want, "gain_applied_db": got,
-                    "tuned_hz": int(h.freq), "bias_tee": "off, forced",
-                    "f0": f0, "f1": f1, "points": a.points,
-                    "holder": a.holder_cmd or "in-process",
-                    "cal": "in-RAM SOLT, not saved to flash", "t": time.time()})
-                rows_by_gain.append((got, path, rows))
-        finally:
-            v.close()
+        st = v.cmd("cal", required=True).strip()
+        print(f"\n  VNA cal state: {st!r}")
+        if "cal'ed" not in st:
+            sys.exit("  !! the VNA is not calibrated (the RAM cal is lost on unplug)."
+                     "\n  Run nanovna_cal.py --high, then re-run this.")
+        if len(serials) > 1:
+            print(f"  measuring {len(serials)} dongles against THIS ONE calibration: "
+                  + ", ".join(serials))
+            print("  Do NOT unplug the VNA between them -- the calibration is in RAM only.")
+
+        for si, serial in enumerate(serials):
+            print("\n  " + "=" * 68)
+            print(f"  DONGLE {si+1}/{len(serials)}: {serial}")
+            print("  " + "=" * 68)
+            # THE BIAS TEE GOES OFF BEFORE THE CABLE GOES ON. Its state is whatever the
+            # last program to touch it left behind and it persists while the dongle is
+            # powered, so the holder starts -- and reports the tee off -- FIRST.
+            ask(f"  Plug in {serial} with its antenna port NOT yet connected to the VNA,"
+                f"\n  then press Enter ")
+            cmd = a.holder_cmd.replace("{serial}", serial) if a.holder_cmd else None
+            h = RemoteHolder(cmd) if cmd else LocalHolder(serial, a.tune)
+            rows_by_gain = []
+            try:
+                if h.serial != serial:
+                    sys.exit(f"  !! asked for {serial!r} but the holder opened "
+                             f"{h.serial!r}. Refusing -- this is the silent failure.")
+                print(f"  {h.serial} tuned to {h.freq/1e6:.3f} MHz, manual gain mode")
+                ask(f"\n  Now connect VNA PORT 1 to {serial}'s ANTENNA port, "
+                    f"then press Enter ")
+                for want in gains:
+                    got = h.gain(want)
+                    print(f"\n  --- {serial}: gain requested {want:.1f} dB, "
+                          f"applied {got:.1f} dB ---")
+                    rows, _ = sweep(v, f0, f1, 1, a.points, "dongle")
+                    path = f"{a.out}_{serial}_g{got:.0f}.csv"
+                    write_csv(path, rows, {
+                        "dut": "rtl-sdr antenna port", "dongle": serial,
+                        "gain_req_db": want, "gain_applied_db": got,
+                        "tuned_hz": int(h.freq), "bias_tee": "off, forced",
+                        "f0": f0, "f1": f1, "points": a.points,
+                        "holder": cmd or "in-process", "cal_session": cal_id,
+                        "cal": "in-RAM SOLT, not saved to flash", "t": time.time()})
+                    rows_by_gain.append((got, path, rows))
+            finally:
+                h.close()
+            per_dongle[serial] = rows_by_gain
     finally:
-        h.close()
+        v.close()
 
-    for got, path, rows in rows_by_gain:
-        print(f"\n  ============= applied tuner gain {got:.1f} dB  ({path}) =============")
-        impedance(rows, probes)
+    for serial, rows_by_gain in per_dongle.items():
+        for got, path, rows in rows_by_gain:
+            print(f"\n  ===== {serial} at applied gain {got:.1f} dB  ({path}) =====")
+            impedance(rows, probes)
+        print(f"\n  ##### {serial}: the gain control #####")
+        control(rows_by_gain, probes)
 
-    control(rows_by_gain, probes)
+    if len(per_dongle) > 1:
+        across(per_dongle, probes)
+    return
 
 
 def control(rows_by_gain, probes):
@@ -351,6 +388,39 @@ def control(rows_by_gain, probes):
         print(f"\n  VERDICT: largest spread {worst:.2f} dB -> " + (
             "the RECEIVER (S11 tracks the LNA)" if worst >= 1.0 else
             "NOT distinguishable from a passive termination or an unplugged cable"))
+
+
+def across(per_dongle, probes):
+    """Compare dongles AT MATCHED GAIN, against the one calibration they share.
+
+    This is the comparison the single-session swap buys. Two units measured in two
+    sessions differ by units + calibration and the two cannot be separated; here the
+    calibration is common mode, so a difference is the hardware."""
+    print("\n  " + "=" * 68)
+    print("  ACROSS DONGLES, one shared calibration -- differences here are the hardware")
+    print("  " + "=" * 68)
+    names = list(per_dongle)
+    # match on APPLIED gain: the tuners snap to their own steps and need not agree
+    common = set(round(g, 1) for g, _, _ in per_dongle[names[0]])
+    for n in names[1:]:
+        common &= set(round(g, 1) for g, _, _ in per_dongle[n])
+    if not common:
+        print("  no gain was applied identically on every dongle -- nothing to compare.")
+        return
+    for g in sorted(common):
+        print(f"\n  applied gain {g:.1f} dB")
+        print(f"  {'f MHz':>8} " + " ".join(f"{n:>10}" for n in names) + f" {'spread':>8}")
+        for fp in probes:
+            vals = []
+            for n in names:
+                rows = next(r for gg, _, r in per_dongle[n] if round(gg, 1) == g)
+                vals.append(min(rows, key=lambda x: abs(x[0] - fp))[1])
+            print(f"  {fp/1e6:8.1f} " + " ".join(f"{x:10.2f}" for x in vals)
+                  + f" {max(vals)-min(vals):8.2f}")
+    print("\n  Mismatch loss is what this is for: -10*log10(1-|S11|^2) is power that never")
+    print("  enters the receiver. A dongle that is several dB worse matched at UHF is")
+    print("  losing comb drive before the LNA ever sees it -- which would be part of the")
+    print("  deficit we have been attributing to the injector and the edge rate.")
 
 
 if __name__ == "__main__":

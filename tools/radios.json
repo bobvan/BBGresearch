@@ -9,15 +9,25 @@
     "Adding a radio is a change to THIS file plus the local map -- never a code change."
   ],
   "devices": {
-    "usrp": {
-      "kind": "uhd",
-      "lock": ".radio.lock",
-      "desc": "X310, WBX daughterboard -- the original bench radio"
+    "rtl-BBG0": {
+      "kind": "rtl",
+      "lock": ".radio-rtl-BBG0.lock",
+      "desc": "RTL-SDR (2026), the receiver in the injector comb chain"
+    },
+    "rtl-BBG1": {
+      "kind": "rtl",
+      "lock": ".radio-rtl-BBG1.lock",
+      "desc": "RTL-SDR (2026), same model as BBG0 -- its stand-in, so BBG0 need not leave the chain"
     },
     "rtl-BBG2": {
       "kind": "rtl",
       "lock": ".radio-rtl-BBG2.lock",
       "desc": "RTL-SDR V3 (2022), the one that direct-samples"
+    },
+    "usrp": {
+      "kind": "uhd",
+      "lock": ".radio.lock",
+      "desc": "X310, WBX daughterboard -- the original bench radio"
     }
   }
 }
