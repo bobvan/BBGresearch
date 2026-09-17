@@ -17,13 +17,43 @@ lower and carried up the ladder, or the comb needs far more UHF drive.
 
 ## Sizing the deficit
 
+> ## ⚠ CORRECTION 2026-09-17 — THE DEFICIT WAS NEVER ~24 dB, AND MAY NOT EXIST
+>
+> **Both rows below were obtained with the odd-versus-even control, which is invalid.** The
+> comb's measured line spacing is 32 kHz, not 64 kHz: both odd and even harmonics are present
+> at the source, so the "even positions are empty by construction" premise is false and the
+> statistic was comparing two populations of real comb lines. `even/odd = |tan(π·n·e)|` is
+> unbounded, and at `n = f/32 kHz` (17031 at 545 MHz) ~14 ppm of duty error accounts for
+> everything observed. The i210 cannot set PEROUT duty at all (EOPNOTSUPP). See
+> `docs/measurements/2026-09-16-comb-reaches-uhf.md`.
+>
+> **Re-measured 2026-09-17 with on-grid versus mid-grid**, which is empty for *any* duty
+> cycle, on BBG0 with the **same 30 dB pad**, three captures per point, all grid fits passing:
+>
+> | tuner gain | 521 MHz | 545 MHz |
+> |---|---|---|
+> | 8.7 dB | +7.39 | +2.98 |
+> | 16.6 dB | +11.15 | +7.67 |
+> | 22.9 dB | +15.73 | +13.18 |
+> | 32.8 dB | +18.47 | +15.73 |
+> | 40.2 dB | **+19.74** | **+16.75** |
+>
+> **The comb is plainly detectable at both UHF frequencies through the 30 dB pad.** The
+> "undetectable" row below is withdrawn. So the ~24 dB deficit that this whole document is
+> sized against was an artefact of the control, and the levers below are solutions to a
+> problem that was overstated and may not exist in the form described.
+>
+> What the high-pass actually buys, measured arm-for-arm under one tool: **+17.5 dB of comb
+> line level at 521 MHz** (and +25.6 dB corrected for the filter's own response), taking the
+> discriminant from +15.73 to +24.35 at matched gain. Real and worth having — but an
+> improvement, not a rescue.
+
 | comb path | result at ~545 MHz |
 |---|---|
-| 30 dB flat pad | **undetectable** |
-| 6 dB flat pad | **+10.2 dB** discriminant — but the receiver is nonlinear |
+| 30 dB flat pad | ~~**undetectable**~~ **WITHDRAWN — measures +16.75 dB, see above** |
+| 6 dB flat pad | ~~**+10.2 dB** discriminant~~ **WITHDRAWN — invalid control** |
 
-24 dB of extra drive bought roughly 24 dB of discriminant, so **call the deficit ~24 dB** to a
-usable margin. Everything below is measured against that.
+~~24 dB of extra drive bought roughly 24 dB of discriminant, so **call the deficit ~24 dB**.~~
 
 ## The three levers
 
@@ -32,6 +62,22 @@ high-pass + 0 dB pad    +30.0 dB on UHF lines   and −13.6 dB TOTAL power   UNC
 comb 32 k → 200 kHz     +15.9 dB                 costs ambiguity            UNCONDITIONAL
 edge 9 ns → 0.3 ns      +29.5 dB at 545 MHz      only if edge-limited       CONDITIONAL
 ```
+
+> **CORRECTION 2026-09-17, as measured:**
+>
+> | lever | as written | as measured |
+> |---|---|---|
+> | high-pass | +30.0 dB | **+25.6 dB** — delivered, and the front end stays linear |
+> | comb frequency | +15.9 dB (32 k → 200 k) | **stands**, and the underlying `1/n` law is now measured to 0.35 dB over 11:1. The lead makes 320 kHz worth +20 dB and better on raster collisions |
+> | edge rate | +29.5 dB | **≤ +2 dB. The lever is spent** — measured `t_r < 0.75 ns`, so the 9 ns premise is false |
+>
+> **"Any one of the three covers the deficit" no longer holds** — there are two levers, not
+> three, against a deficit that was itself mis-sized.
+>
+> One caution on the comb-frequency lever that is not in the arithmetic above: raising `f_c`
+> by 10× raises each line by 20 dB but *divides the number of lines in a 2.4 MHz window by
+> 10* (75 → 7.5). Coherent combination across lines is worth `10·log₁₀(N)`, so ~10 dB of that
+> is handed back. Still a net win, but nearer +10 dB than +20 dB in effective timing terms.
 
 **Any one of the three covers the deficit.** That is the useful shape of the answer, and it is
 more encouraging than the bench result alone suggests.
@@ -138,10 +184,24 @@ sparse where 5 MHz puts a collision in every TV channel. *(Collision arithmetic:
 > undetected, so this does not yet discriminate — but it means **545 MHz was an unlucky choice of
 > test frequency**, and part of the apparent UHF deficit may be where we happened to look.
 
-If the edge really is ~9 ns — which the design note's own −59 dBm at 100 MHz against −85 at
-500 MHz implies, 26 dB where 1/f alone gives 14 — then **the edge buffer alone is worth ~29.5 dB
-at 545 MHz** on the envelope, more than the whole deficit. If the edge is already ~1 ns, it is
-worth 4.4 dB and is not the answer.
+~~If the edge really is ~9 ns ... then the edge buffer alone is worth ~29.5 dB at 545 MHz.~~
+
+> **RESOLVED 2026-09-17 — the edge is not 9 ns, and this lever is spent.** A 19-point sweep
+> from 80 to 900 MHz, corrected for the filter's own response and for receiver input mismatch,
+> finds the comb envelope is **pure 1/f**: predicted fall 21.02 dB, measured 20.67 dB,
+> agreement **0.35 dB over an 11.2:1 span**. Fitting `(1/f)·|sinc(π·t_r·f)|` the best fit is
+> `t_r → 0`; every non-zero `t_r` fits worse. **Bound: `t_r < 0.75 ns`, first null above
+> 1.33 GHz.**
+>
+> At 545 MHz the sinc loss is 34.39 dB at 9 ns but **2.53 dB at 0.75 ns** and 0.39 dB at
+> 0.3 ns, so improving the edge is worth **at most ~2 dB**. The sentence above anticipated
+> exactly this case ("if the edge is already ~1 ns... it is not the answer") — that is the
+> case we are in.
+>
+> The null-spacing prediction is also void: **there are no nulls below 1.33 GHz**, so 545 MHz
+> was not an unlucky test frequency and the 9.4 dB 521-versus-545 prediction fails (measured
+> +3.4 dB, and the sweep shows even that is scatter rather than envelope structure).
+> `docs/measurements/2026-09-17-comb-envelope-is-one-over-f.md`.
 
 **So drive-versus-edges decides whether the edge lever exists. It does not decide whether the
 frequency lever works.** Those had been coupled, and uncoupling them means the design need not
