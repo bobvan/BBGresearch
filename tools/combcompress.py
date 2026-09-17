@@ -60,6 +60,10 @@ from radiolock import radio as _radio
 DEVSTR = "rtl=BBG0"
 
 COMB = 32e3
+# How far the cepstral peak at the comb period must stand above the cepstral background
+# before a comb counts as detected. Calibrated on measured captures: 35.8 at 521 MHz and
+# 22.8 at 545 MHz with the comb plainly present; rows with no visible comb sit near 1.
+FIT_Q_MIN = 4.0
 RATE = 2.4e6
 NSAMP = 1 << 20
 # 80 MHz is carried for the lead: with the antenna terminated the floor is the receiver's
@@ -107,22 +111,58 @@ def snap(wanted, steps):
     return out
 
 
-def fit_grid(P, fc, rate, nfft, lo=31.98e3, hi=32.02e3, steps=401, sub=8):
-    """Find the comb's spacing and phase FROM THE SPECTRUM, not from the tuning request.
+def fit_grid(P, fc, rate, nfft, spacing=None, tol=0.2):
+    """Spacing and phase from DETECTED LINE POSITIONS, not from a scan of trial grids.
 
-    The dongle's LO and sample clock share one crystal, so its reported centre frequency
-    and rate are both off by its clock error. Assuming them exact put the search window
-    thousands of bins from the real lines."""
-    f = fc + (np.arange(nfft) - nfft // 2) * (rate / nfft)
+    A phase-coherent scan over trial spacings looks like the obvious method and is not
+    usable here: in absolute frequency the grid realigns whenever the spacing changes by
+    sp^2/fc -- about 2 Hz at 521 MHz -- so the scan is a picket fence of ~50 equally good
+    aliases and argmax lands on an arbitrary one, frequently at the scan boundary. A grid
+    on the wrong alias still aligns across the band, but the phase that comes with it does
+    not, and the on/mid split then reads the midpoints as lines.
+
+    Taking the median gap between consecutive detected lines has no alias to be confused
+    by: it measures the spacing directly, and averaging many gaps sharpens it.
+    """
+    binhz = rate / nfft
+    f = fc + (np.arange(nfft) - nfft // 2) * binhz
     med = float(np.median(P))
-    w = 10 ** ((P - med) / 10.0)
-    fs, ws = f[::sub], w[::sub]
-    best = None
-    for sp in np.linspace(lo, hi, steps):
-        z = (ws * np.exp(2j * np.pi * (fs / sp))).sum()
-        if best is None or abs(z) > best[0]:
-            best = (abs(z), sp, np.angle(z) / (2 * np.pi) % 1.0)
-    return f, med, best[1], best[2]
+    # local maxima well clear of the floor
+    hi = np.where((P[1:-1] > P[:-2]) & (P[1:-1] > P[2:]) & (P[1:-1] > med + 15))[0] + 1
+    if len(hi) < 20:
+        return f, med, float(spacing or COMB), 0.0, 0
+    lf = f[hi]
+    g = np.diff(lf)
+    tgt = spacing or COMB
+    near = g[(g > (1 - tol) * tgt) & (g < (1 + tol) * tgt)]
+    if len(near) < 10:
+        return f, med, float(tgt), 0.0, len(near)
+    sp = float(np.median(near))
+    # phase: energy-weighted circular mean of each line's position modulo the spacing
+    w = np.clip(P[hi] - med, 0, None)
+    z = (w * np.exp(2j * np.pi * lf / sp)).sum()
+    ph0 = float(np.angle(z) / (2 * np.pi) % 1.0)
+    return f, med, sp, ph0, len(near)
+
+
+def comb_q(P, rate, nfft, spacing=COMB, width=0.15):
+    """Is a comb of roughly this spacing present at all?
+
+    A comb is a PERIODIC structure in the spectrum, so the magnitude spectrum of the
+    power spectrum has a peak at the comb's period. Unlike the spacing scan this has one
+    peak, not an alias comb, so peak-over-background is a meaningful detection statistic.
+    Measured on real captures: 22-36x with the comb plainly present."""
+    x = (P - P.mean()) * np.hanning(len(P))
+    C = np.abs(np.fft.rfft(x))
+    q_idx = np.arange(len(C))
+    binhz = rate / nfft
+    with np.errstate(divide="ignore"):
+        period = np.where(q_idx > 0, nfft * binhz / np.maximum(q_idx, 1), np.inf)
+    near = np.abs(period - spacing) < width * spacing
+    back = (period > 5e3) & (period < 400e3)
+    if not near.any() or not back.any():
+        return 0.0
+    return float(C[near].max() / np.median(C[back]))
 
 
 def on_and_mid(P, f, med, sp, ph0, tol=0.10):
@@ -166,19 +206,22 @@ def one(dev, fc, gain):
     nfft = 1 << 20
     X = np.fft.fftshift(np.fft.fft(x[:nfft] * np.hanning(nfft).astype(np.float32)))
     P = 20 * np.log10(np.abs(X) + 1e-20)
-    f, floor, sp, ph0 = fit_grid(P, fc_a, rate_a, nfft)
+    f, floor, sp, ph0, ngap = fit_grid(P, fc_a, rate_a, nfft)
+    q = comb_q(P, rate_a, nfft)
     on, mid, non, nmid = on_and_mid(P, f, floor, sp, ph0)
     if on is None or mid is None:
         return None, {"clean": False, "why": "too few grid points in band"}
-    # A RAILED FIT IS NOT A FIT. When the comb is below the noise, or when strong off-air
-    # signals dominate the energy-weighted scan (190 MHz is a busy VHF band and does this
-    # reliably), the best spacing lands on the edge of the search range and the numbers
-    # that follow are meaningless -- but they still look like numbers. Flag it.
-    railed = min(abs(sp - 31.98e3), abs(sp - 32.02e3)) < 0.5
+    # NO COMB FOUND IS NOT A MEASUREMENT OF ZERO COMB. When the comb is under the noise,
+    # or when strong off-air signals dominate the energy-weighted scan (190 MHz is a busy
+    # VHF band and does this reliably), the scan still returns a best spacing and
+    # everything after it still looks like a number. Q below the bar means the grid was
+    # not found, so the row says nothing about drive or compression either way.
+    railed = q < FIT_Q_MIN
     return {
         "fc": fc_a, "gain": gain_a, "gain_req": gain, "rate": rate_a,
-        "spacing_hz": sp, "grid_phase": ph0,
-        "on_db": on, "mid_db": mid, "discriminant_db": on - mid,
+        "spacing_hz": sp, "grid_phase": ph0, "n_gaps": ngap,
+        "on_db": on, "mid_db": mid, "discriminant_db": on - mid, "fit_q": q,
+        "line_abs_db": on + floor,
         "n_on": non, "n_mid": nmid,
         "floor_db": floor,
         "adc_peak": pk, "clip_frac": clip, "fit_railed": bool(railed),
@@ -202,7 +245,7 @@ def run(cfg, out):
     fh.write(json.dumps({"cond": "_meta", "config": cfg, "comb_hz": COMB,
                          "rate": RATE, "nsamp": NSAMP, "t": time.time()}) + "\n")
     print(f"\n  {'freq MHz':>9} {'gain dB':>8} {'on-grid':>8} {'mid':>8} {'discrim':>9} "
-          f"{'spacing':>10} {'floor':>7} {'ADC pk':>7} {'clip%':>7}")
+          f"{'spacing':>10} {'Q':>6} {'floor':>7} {'ADC pk':>7} {'clip%':>7}")
     for fc in FREQS:
         for g in GAINS:
             res, rep = one(0, fc, g)
@@ -214,10 +257,10 @@ def run(cfg, out):
             fh.write(json.dumps(res) + "\n"); fh.flush()
             flag = "  <- CLIPPING" if res["clip_frac"] > 1e-4 else ""
             if res["fit_railed"]:
-                flag += "  <- GRID FIT RAILED, row not usable"
+                flag += f"  <- NO GRID FOUND (Q={res['fit_q']:.1f}), row not usable"
             print(f"  {fc/1e6:9.1f} {g:8.1f} {res['on_db']:8.2f} {res['mid_db']:8.2f} "
                   f"{res['discriminant_db']:9.2f} {res['spacing_hz']:9.1f}H "
-                  f"{res['floor_db']:7.1f} {res['adc_peak']:7.3f} "
+                  f"{res['fit_q']:6.1f} {res['floor_db']:7.1f} {res['adc_peak']:7.3f} "
                   f"{res['clip_frac']*100:7.3f}{flag}")
     fh.close()
     print(f"\n  wrote {out}")
