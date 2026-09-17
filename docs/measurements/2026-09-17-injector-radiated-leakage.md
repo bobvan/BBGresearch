@@ -1,4 +1,4 @@
-# The injector radiates no detectable comb — a null, with its sensitivity stated
+# Injector comb leakage: nothing detectable, conducted or radiated
 
 **Date:** 2026-09-17 · **Confidence:** measured (null result)
 
@@ -112,6 +112,55 @@ a direct number and a PCB-specifiable one.
 the comb level at the receiver as the reference. Needs an external pad first — the comb
 through a resistive combiner with no pad could be strong, and a tinySA Ultra's damage
 threshold is around +10 dBm.
+
+## CONDUCTED at the antenna port — the measurement with guaranteed sensitivity
+
+tinySA in place of the antenna, through a **30 dB external pad**, comb switched at the PHC.
+Unlike the whip runs this has a known reference: the pad is a fixed offset, so a level here
+converts directly to the power a fitted antenna would receive.
+
+**Safety order.** Started at maximum internal attenuation (30 dB) and worked down, because
+the comb reaches this port through a resistive combiner with no attenuation of its own and
+a tinySA Ultra's damage threshold is ~+10 dBm.
+
+**A real distribution check, not just extremes.** The probe's readings tracked internal
+attenuation almost exactly (−31 dB from att30 to att0), which is the signature of an
+instrument floor displayed input-referred, not of a signal. Confirmed by distribution:
+
+| band | sd | distinct values | reading |
+|---|---|---|---|
+| 520–524 MHz | 1.73 dB | 21 | **instrument floor** (quantised, clustered at −115) |
+| 88–92 MHz | 2.80 dB | 59 | floor plus a few real carriers |
+| 0.2–0.7 MHz | **7.12 dB** | **311** | **real spectrum with structure** |
+
+### Result — no comb at the port
+
+| band | on−mid, comb ON | comb OFF | median(ON−OFF) | bound at the port |
+|---|---|---|---|---|
+| 0.2–0.7 MHz | −1.56 dB | +0.69 dB | +0.25 dB | **−56.6 dBm** |
+| 1.0–1.5 MHz | +2.00 dB | +0.00 dB | +0.50 dB | **−86.1 dBm** |
+| 88–92 MHz | +2.03 dB | +0.50 dB | +1.50 dB | **−86.7 dBm** |
+| 520–524 MHz | +0.00 dB | −0.50 dB | +0.50 dB | **−85.5 dBm** |
+
+The LF band does carry real structure, but it is **not comb-correlated**: on-grid changes
+−1.22 dB between comb on and off while mid-grid changes +1.03 dB, and the largest
+single-point excess (+17.5 dB, 0.3949 MHz) falls at **12.340 harmonics of 32 kHz** — not a
+multiple, so not ours. It is ambient coupling, most likely AM broadcast.
+
+**So: no comb escapes the antenna port above −86 dBm at VHF/UHF, or −57 dBm in the AM band.**
+
+### The pad is now the binding limit
+
+Sensitivity is set by the 30 dB pad, not by the instrument. It was the right call while the
+port level was unknown, but the port has proven quiet: the largest real content is
+≈ −42.8 dBm, which is ~53 dB below the tinySA's damage threshold. **Removing the pad buys
+exactly 30 dB**, taking the bounds to ≈ −116 dBm at VHF/UHF and ≈ −87 dBm at LF.
+
+### Gap: the PPS was not controlled for
+
+Only the comb was switched. The PPS is present in both arms, it reaches the same port, and
+a 1 Hz pulse is broadband with its energy weighted low — so it is a candidate for some of
+the LF structure above. Testing it needs SDP0 switched the same way the comb was.
 
 ## What this does not establish
 
