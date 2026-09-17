@@ -50,10 +50,42 @@ Terminated-port comb measurements overstate what a deployed node will see.
 - **No pad:** comb usable (23.7 dB), but the pedestal costs the weaker channel its PN511
   entirely and 4.7 dB of pilot SNR.
 - **30 dB pad:** pilot and PN511 fully restored, but the comb is gone (2.8 dB) and the
-  calibration it exists to provide cannot be made.
+  calibration it exists to provide cannot be made. Worse, it is not merely weak but
+  **unstable** — the ch22 discriminant wanders 1.9–8.2 dB minute to minute against the
+  ambient band.
 
 **We have not yet found a setting that delivers both at UHF.** Every measurement to date has
 had one or the other.
+
+## The PPS is not the lever — tested, and it is a clean negative
+
+The comb is not the only thing injected: the PPS runs through its own **3 dB** pad, ten
+times less attenuation than the comb now has, and a 1 Hz pulse is broadband by construction.
+If it were contributing to the noise the pilot is measured against, padding the *pulse*
+would buy reception back without spending the comb. It had never been controlled for —
+every leakage and pedestal measurement today switched the comb and left the PPS running in
+both arms.
+
+Switched off (SDP0 chan 0, restored from the recorded map; ts2phc takes its reference on
+SDP2 as an input and is untouched), the between-line level moves by **−0.08, −0.12 and
+−0.27 dB** across three tunings. **The PPS does not raise the UHF noise floor.** That lever
+is closed.
+
+### And a non-result worth recording, because it nearly became a result
+
+The first run also showed the comb's on-grid level *rising* 5.6 dB when the PPS was switched
+off (14.00 → 19.63 dB at 519 MHz), with the floor unmoved and the restore returning it to
+13.81. That looks exactly like the pulse suppressing the comb — a real lever, and a
+surprising one.
+
+**A repeat inverted it**: 19.22 → 15.07 dB, the opposite sign. So there is no PPS effect on
+the comb. What there is, is **instability**: the ch22 comb discriminant wanders between
+**1.9 and 8.2 dB** across measurements minutes apart in this configuration, which is what
+competing against a live ambient band looks like. The apparent effect was that wander
+sampled twice.
+
+This is the third surprising result today that did not survive its own repeat, and the only
+reason it did not get written up as a finding is that it was repeated before being believed.
 
 ## What this says about the injector PCB
 
