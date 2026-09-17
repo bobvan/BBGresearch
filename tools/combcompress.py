@@ -1,51 +1,43 @@
 #!/usr/bin/env python3
 """Does the front end stay linear with the comb pad removed and the high-pass fitted?
 
-The VNA settled the FILTER: -3 dB at 89.8 MHz, passband 450-700 MHz at -0.29 dB, and
--38.90 dB of total comb power against the 30 dB pad's -30.00 -- 8.9 dB LESS into the front
-end while lifting UHF lines +29.7 dB. What it cannot settle is a property of the real
-chain: whether the receiver COMPRESSES.
+THE ODD/EVEN CONTROL THIS SCRIPT ORIGINALLY USED IS INVALID, AND IS REPLACED. The
+original argument was that a 50% square carries only ODD harmonics, so even positions are
+empty by construction and anything appearing there is made by the receiver. Measured
+2026-09-16: the comb lines are spaced **32 kHz, not 64 kHz** -- both odd and even
+harmonics are present at the source, so the "control" was measuring comb power.
 
-THE OBSERVABLE, and why it is trustworthy. A 50% square carries ONLY ODD harmonics, so
-the even positions between them are empty by construction. Anything appearing there is
-made by the receiver. That gives a control which cannot be faked by a strong signal --
-the failure mode every other indicator here has had.
+The reason is quantitative and unfixable here. For a pulse train of duty 0.5 + e, even
+harmonic n has amplitude proportional to |sin(pi*n*e)|, so evens stay suppressed only
+while n*e << 1. At 545 MHz the harmonic number is n = 17031, which demands a duty cycle
+correct to 3e-5. The i210 cannot set PEROUT duty at all -- it returns EOPNOTSUPP -- so we
+get whatever igb emits, and no un-settable duty is going to land within 3e-5 of 50% by
+luck. The method cannot work at these harmonic numbers even in principle.
 
-    odd lines UP, even control at noise      -> linear
-    odd lines DOWN, even control UP          -> COMPRESSION
+This also explains, without appeal to path ripple, the 2026-09-08 observation of evens
+STRONGER than odds at 400 MHz: at n ~ 12000 the odd/even distinction is simply washed out.
 
-The second is not hypothetical. At 190 MHz, changing only the pad, odd lines went
-+26.42 -> +20.79 dB while the even control went +14.73 -> +23.44, with ADC peak at 0.78 of
-full scale: 24 dB more drive made the WANTED lines weaker and the CONTROL stronger.
+THE REPLACEMENT CONTROL: ON-GRID versus MID-GRID. A comb has energy only at multiples of
+its spacing, whatever its duty cycle, so the positions that are empty by construction are
+the MIDPOINTS -- n*32 kHz + 16 kHz. Those stay empty for any duty. Validated on the same
+captures where odd/even gave ~1 dB: on-grid vs mid-grid separates by 24.9 dB at 521 MHz
+and 19.5 dB at 545 MHz.
 
-ONLY THE SEPARATION IS USED, NEVER THE RATIO. `2026-09-08-comb-reach.md` prohibits
-quantitative even/odd readings in this fixture -- it measured evens STRONGER than odds at
-400 MHz, which exceeds the bound for both duty asymmetry (|cos pi*d| <= 1) and edge
-asymmetry (|A+ - A-|/(A+ + A-) <= 1), so only unmatched-path ripple can produce it. What
-survives is that no off-air signal preferentially lands on odd multiples of 32 kHz, so a
-consistent odd-over-even SEPARATION is real evidence of a square-wave comb.
+AND THE GRID IS FITTED, NEVER ASSUMED. The first version computed bin positions as
+n*COMB - fc_reported, trusting the dongle's reported centre frequency and sample rate to
+be exact. They are not, and the displacement is thousands of bins against a search window
+of +/-3 -- so every reading was noise at both positions, which is exactly why the
+discriminants came out near zero with no consistent sign. The spacing and phase of the
+grid are now fitted from the spectrum itself.
 
-PRE-REGISTERED PREDICTIONS, written before any data:
+WHAT THE A/B STILL TESTS. With a real control, the question stands: does removing the pad
+and fitting the high-pass drive the front end into compression?
 
-  LINEAR (expected)   filter/no-pad raises the odd-line discriminant at 521 and 545 MHz
-                      from the recorded -0.12/-0.14/-0.18 dB (at 20/30/40 dB gain, 30 dB
-                      pad) to clearly positive; the even control stays within a dB or two
-                      of the noise; ADC peak FALLS, since total power is 8.9 dB lower.
-  COMPRESSED          the even control rises with the odd lines, or the odd lines fall as
-                      gain increases. ADC peak approaches 1.0.
-  NO CHANGE           discriminant stays near zero at UHF -> the deficit was never drive,
-                      and the edge is the remaining suspect.
+    on-grid lines UP, mid-grid at noise      -> linear
+    on-grid DOWN, or mid-grid rising         -> COMPRESSION (intermodulation fills the gaps)
 
-TWO FREE RIDERS, same run, no extra setup:
-  * 521 vs 545 MHz. If the edge is ~9 ns, the trapezoid null at 555.6 MHz should make 521
-    read about 9.4 dB stronger than 545. First real data on the drive-versus-edges fork.
-  * 80 MHz with the antenna terminated, which collapses the lead's 24 dB-wide bound on
-    comb reach -- see the FREQS comment. Note their caution: "excess over the 1/f
-    envelope" is comb-frequency-independent but NOT receiver-gain-independent, which is
-    why 521-vs-545 is a clean pair (G(f) barely moves) where 80-vs-545 is not.
-  * the gain sweep. Usable gain was frequency-DEPENDENT before (190 MHz wanted 6-12 dB,
-    545 wanted 24, no single gain both linear and detected). Whether that resolves says
-    whether the filter fixed the actual problem.
+ADC headroom is recorded alongside, and it is the independent witness: compression with
+falling ADC peak would be incoherent.
 
 THE CONFIG IS OPERATOR-DECLARED AND THE SCRIPT CANNOT CHECK IT. It is recorded in every
 row and confirmed at the prompt, because this project has twice attributed a result to the
@@ -115,19 +107,46 @@ def snap(wanted, steps):
     return out
 
 
-def lines(fc_actual, rate, nfft):
-    """Baseband bins of the odd comb lines and of the even control positions."""
-    half = 0.45 * rate
-    odd, even = [], []
-    n0 = int((fc_actual - half) / COMB)
-    n1 = int((fc_actual + half) / COMB)
-    for n in range(max(n0, 1), n1 + 1):
-        off = n * COMB - fc_actual
-        if abs(off) > half or abs(off) < 25e3:      # skip DC: the RTL-SDR spike lives there
-            continue
-        b = int(round(off / rate * nfft)) % nfft
-        (odd if n % 2 else even).append(b)
-    return odd, even
+def fit_grid(P, fc, rate, nfft, lo=31.98e3, hi=32.02e3, steps=401, sub=8):
+    """Find the comb's spacing and phase FROM THE SPECTRUM, not from the tuning request.
+
+    The dongle's LO and sample clock share one crystal, so its reported centre frequency
+    and rate are both off by its clock error. Assuming them exact put the search window
+    thousands of bins from the real lines."""
+    f = fc + (np.arange(nfft) - nfft // 2) * (rate / nfft)
+    med = float(np.median(P))
+    w = 10 ** ((P - med) / 10.0)
+    fs, ws = f[::sub], w[::sub]
+    best = None
+    for sp in np.linspace(lo, hi, steps):
+        z = (ws * np.exp(2j * np.pi * (fs / sp))).sum()
+        if best is None or abs(z) > best[0]:
+            best = (abs(z), sp, np.angle(z) / (2 * np.pi) % 1.0)
+    return f, med, best[1], best[2]
+
+
+def on_and_mid(P, f, med, sp, ph0, tol=0.10):
+    """Median line level ON the comb grid and at the MIDPOINTS between lines.
+
+    Midpoints are empty for ANY duty cycle, which is what makes them a control. Even
+    positions are empty only for a duty of exactly 0.5, which is what made them not one."""
+    x = f / sp - ph0
+    k = np.round(x)
+    def collapse(mask, key):
+        idx = np.where(mask)[0]
+        if len(idx) < 50:
+            return None, 0
+        best = {}
+        for i in idx:
+            kk = key[i]
+            if kk not in best or P[i] > best[kk]:
+                best[kk] = P[i]
+        return float(np.median(list(best.values()))) - med, len(best)
+    onk = k.astype(np.int64)
+    midk = np.floor(x).astype(np.int64)
+    on, non = collapse(np.abs(x - k) < tol, onk)
+    mid, nmid = collapse(np.abs(x - np.floor(x) - 0.5) < tol, midk)
+    return on, mid, non, nmid
 
 
 def one(dev, fc, gain):
@@ -135,7 +154,7 @@ def one(dev, fc, gain):
     r = Rtl(0, rate=RATE, freq=fc, direct=0, gain=gain)
     try:
         x, rep = r.capture(NSAMP)
-        fc_a, rate_a = float(r.freq), float(r.rate)
+        fc_a, rate_a, gain_a = float(r.freq), float(r.rate), r.gain
     finally:
         r.close()
     if x is None or not rep.get("clean"):
@@ -145,28 +164,24 @@ def one(dev, fc, gain):
     clip = float(np.mean((np.abs(x.real) >= 1.0) | (np.abs(x.imag) >= 1.0)))
 
     nfft = 1 << 20
-    w = np.hanning(nfft).astype(np.float32)
-    X = np.fft.fft(x[:nfft] * w)
+    X = np.fft.fftshift(np.fft.fft(x[:nfft] * np.hanning(nfft).astype(np.float32)))
     P = 20 * np.log10(np.abs(X) + 1e-20)
-    odd_b, even_b = lines(fc_a, rate_a, nfft)
-    if len(odd_b) < 8 or len(even_b) < 8:
-        return None, {"clean": False, "why": "too few comb lines in band"}
-
-    def peak(b, w_=3):
-        return max(P[(b + d) % nfft] for d in range(-w_, w_ + 1))
-    floor = float(np.median(P))
-    o = [peak(b) - floor for b in odd_b]
-    e = [peak(b) - floor for b in even_b]
+    f, floor, sp, ph0 = fit_grid(P, fc_a, rate_a, nfft)
+    on, mid, non, nmid = on_and_mid(P, f, floor, sp, ph0)
+    if on is None or mid is None:
+        return None, {"clean": False, "why": "too few grid points in band"}
+    # A RAILED FIT IS NOT A FIT. When the comb is below the noise, or when strong off-air
+    # signals dominate the energy-weighted scan (190 MHz is a busy VHF band and does this
+    # reliably), the best spacing lands on the edge of the search range and the numbers
+    # that follow are meaningless -- but they still look like numbers. Flag it.
+    railed = min(abs(sp - 31.98e3), abs(sp - 32.02e3)) < 0.5
     return {
-        "fc": fc_a, "gain": gain, "rate": rate_a,
-        "odd_db": float(np.median(o)), "even_db": float(np.median(e)),
-        # absolute floor, same arbitrary FFT units at every tune and gain. With the
-        # antenna terminated this IS the receiver's own noise, which is what makes
-        # line-over-floor comparable across frequency.
+        "fc": fc_a, "gain": gain_a, "gain_req": gain, "rate": rate_a,
+        "spacing_hz": sp, "grid_phase": ph0,
+        "on_db": on, "mid_db": mid, "discriminant_db": on - mid,
+        "n_on": non, "n_mid": nmid,
         "floor_db": floor,
-        "discriminant_db": float(np.median(o) - np.median(e)),
-        "n_odd": len(o), "n_even": len(e),
-        "adc_peak": pk, "clip_frac": clip,
+        "adc_peak": pk, "clip_frac": clip, "fit_railed": bool(railed),
     }, rep
 
 
@@ -186,8 +201,8 @@ def run(cfg, out):
     fh = open(out, "a")
     fh.write(json.dumps({"cond": "_meta", "config": cfg, "comb_hz": COMB,
                          "rate": RATE, "nsamp": NSAMP, "t": time.time()}) + "\n")
-    print(f"\n  {'freq MHz':>9} {'gain dB':>8} {'odd':>8} {'even':>8} {'discrim':>9} "
-          f"{'floor':>8} {'ADC pk':>7} {'clip%':>7}")
+    print(f"\n  {'freq MHz':>9} {'gain dB':>8} {'on-grid':>8} {'mid':>8} {'discrim':>9} "
+          f"{'spacing':>10} {'floor':>7} {'ADC pk':>7} {'clip%':>7}")
     for fc in FREQS:
         for g in GAINS:
             res, rep = one(0, fc, g)
@@ -198,9 +213,12 @@ def run(cfg, out):
             res.update(cond="m", config=cfg, t=time.time())
             fh.write(json.dumps(res) + "\n"); fh.flush()
             flag = "  <- CLIPPING" if res["clip_frac"] > 1e-4 else ""
-            print(f"  {fc/1e6:9.1f} {g:8.1f} {res['odd_db']:8.2f} {res['even_db']:8.2f} "
-                  f"{res['discriminant_db']:9.2f} {res['floor_db']:8.1f} "
-                  f"{res['adc_peak']:7.3f} {res['clip_frac']*100:7.3f}{flag}")
+            if res["fit_railed"]:
+                flag += "  <- GRID FIT RAILED, row not usable"
+            print(f"  {fc/1e6:9.1f} {g:8.1f} {res['on_db']:8.2f} {res['mid_db']:8.2f} "
+                  f"{res['discriminant_db']:9.2f} {res['spacing_hz']:9.1f}H "
+                  f"{res['floor_db']:7.1f} {res['adc_peak']:7.3f} "
+                  f"{res['clip_frac']*100:7.3f}{flag}")
     fh.close()
     print(f"\n  wrote {out}")
 
@@ -217,21 +235,24 @@ def compare(a_path, b_path):
     cb = B[0]["config"] if B else "?"
     print(f"\n  A = {ca!r} ({a_path})    B = {cb!r} ({b_path})\n")
     print(f"  {'freq':>8} {'gain':>6} | {'odd A':>7} {'odd B':>7} {'d odd':>7} | "
-          f"{'even A':>7} {'even B':>7} {'d even':>7} | {'discr A':>8} {'discr B':>8} | verdict")
+          f"{'mid A':>7} {'mid B':>7} {'d mid':>7} | {'discr A':>8} {'discr B':>8} | verdict")
     for fc in FREQS:
         for g in GAINS:
             ra = next((r for r in A if abs(r["fc"] - fc) < 2e6 and abs(r["gain"] - g) < .5), None)
             rb = next((r for r in B if abs(r["fc"] - fc) < 2e6 and abs(r["gain"] - g) < .5), None)
             if not ra or not rb:
                 continue
-            do = rb["odd_db"] - ra["odd_db"]
-            de = rb["even_db"] - ra["even_db"]
+            if ra.get("fit_railed") or rb.get("fit_railed"):
+                print(f"  {fc/1e6:8.1f} {g:6.1f} | grid fit railed in one arm -- skipped")
+                continue
+            do = rb["on_db"] - ra["on_db"]
+            de = rb["mid_db"] - ra["mid_db"]
             # compression = wanted lines gain less than the control does
             v = "COMPRESSING" if de > do + 3 else ("linear" if de < 3 else "marginal")
-            print(f"  {fc/1e6:8.1f} {g:6.1f} | {ra['odd_db']:7.2f} {rb['odd_db']:7.2f} "
-                  f"{do:+7.2f} | {ra['even_db']:7.2f} {rb['even_db']:7.2f} {de:+7.2f} | "
+            print(f"  {fc/1e6:8.1f} {g:6.1f} | {ra['on_db']:7.2f} {rb['on_db']:7.2f} "
+                  f"{do:+7.2f} | {ra['mid_db']:7.2f} {rb['mid_db']:7.2f} {de:+7.2f} | "
                   f"{ra['discriminant_db']:8.2f} {rb['discriminant_db']:8.2f} | {v}")
-    print("\n  'COMPRESSING' = the EVEN control gained more than the ODD lines did.")
+    print("\n  'COMPRESSING' = the MID-GRID control gained more than the comb lines did.")
     print("  That is the signature: drive making the wanted lines relatively weaker.")
     # the free rider
     print("\n  === edge test: 521 vs 545 MHz (a ~9 ns edge predicts 521 stronger by ~9.4 dB) ===")
@@ -241,7 +262,7 @@ def compare(a_path, b_path):
             r545 = next((r for r in S if abs(r["fc"] - 545e6) < 2e6 and abs(r["gain"] - g) < .5), None)
             if r521 and r545:
                 print(f"    {name:<12} gain {g:5.1f}: 521 - 545 = "
-                      f"{r521['odd_db'] - r545['odd_db']:+6.2f} dB")
+                      f"{r521['on_db'] - r545['on_db']:+6.2f} dB")
 
 
 if __name__ == "__main__":
