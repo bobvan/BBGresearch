@@ -14,10 +14,19 @@ whole run.
 | injection | comb at a 30 dB pad, PPS at 3 dB — **neither usable at this frequency**, see below |
 | blocks | 2.0 s capture every 10.0 s, 6.00 h, 2160 blocks, **0 failed**, saturation 0.0000% throughout |
 
-**Everything here contains the dongle's own TCXO and it cannot be removed.** The comb is not
-visible on this receiver at UHF at any gain (measured: discriminant −0.12 to −0.18 dB across
-20 dB of gain), so there is no calibration available at the frequency being measured. Every
-stability figure below is therefore an **upper bound** on the transmitter's own.
+**Everything here contains the dongle's own TCXO and it cannot be removed** — *because this run
+did not reference it, not because it could not have been.* Every stability figure below is
+therefore an **upper bound** on the transmitter's own.
+
+> **CORRECTION 2026-09-17 to the reason, not the result.** This originally said the comb is not
+> visible on this receiver at UHF at any gain, citing a −0.12 to −0.18 dB discriminant. That used
+> the odd-vs-even control, which is **invalid at high harmonic number** — the comb's spacing is
+> 32 kHz not 64, and the even/odd ratio goes as the unbounded |tan(πne)|. Re-measured on-grid
+> versus mid-grid at the same 30 dB pad, the comb stands **+15.7 dB at 521 MHz and +13.2 dB at
+> 545 MHz at 22.9 dB of tuner gain**. So the calibration *was* available and this run simply did
+> not use it. **The ADEV and TDEV figures are unaffected** — they are what an *uncalibrated* node
+> sees, which is a real and useful quantity — but a comb-referenced repeat should now separate
+> the transmitter from the receiver, which is the measurement this run could not make.
 
 ## Availability: the axis surveys leave out
 
