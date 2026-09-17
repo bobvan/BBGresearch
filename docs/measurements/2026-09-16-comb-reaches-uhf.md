@@ -100,7 +100,60 @@ power than the 30 dB pad while lifting UHF.
 At minimum gain the comb is under the noise (discriminant ≈ 0 at 0.0 dB, and at 545 MHz
 still marginal at 8.7 dB). Useful gain at UHF starts around 16.6 dB.
 
-## What is NOT delivered: the pad-versus-filter A/B
+## How the quoted numbers are sampled
+
+A discriminant like "+25.7 dB" is **one capture, one periodogram — no temporal
+averaging — but the median across ~75 comb lines.** Concretely: 2²¹ samples (0.87 s), FFT
+of the first 2²⁰ (0.437 s), Hanning, single periodogram; for each grid point the peak
+within its window; the quoted figure is the median over all ~75 grid points in the band,
+and the control is the same over the ~75 midpoints. So it folds across **frequency**, not
+across time.
+
+That means the original figures carried **no error bar**. Every point is now **three
+independent captures** with the full spread recorded. Measured spreads are 0.2–2.9 dB,
+tightest where the comb is strongest (0.28 dB at 521 MHz / 32.8 dB gain).
+
+## The pad arm, and a matched-gain A/B
+
+**Update 2026-09-17.** The grid-phase fault described below is fixed (band-centre
+referencing; see the tool commit), validated against three known answers — a half-spacing
+shift flips the discriminant's sign exactly, synthetic noise reads +0.25 dB, and synthetic
+combs at 32000.0 and 31985.0 Hz are recovered to 0.03 and 0.00 Hz with zero phase error.
+
+The pad arm then ran cleanly: **15 of 24 rows usable**, the rejects being every gain-0.0
+row (no comb: 15–23 lines fitted, absurd spacings such as 34656 Hz) and all of 190 MHz
+(off-air signals capture the line picker, 4.7–6.1% residuals throughout).
+
+Re-running the saved filter-config spectra through the *same* code gives a matched-gain
+comparison. **Caveat: the filter side is a single capture; the pad side is the median of
+three.** A full A/B needs the high-pass refitted and the filter arm re-run under the
+current tool.
+
+| tune | gain | pad line | filter line | **lift** | pad control | filter control |
+|---|---|---|---|---|---|---|
+| 521 MHz | 22.9 dB | 37.1 | 62.7 | **+25.6 dB** | 21.4 | 38.5 |
+| 545 MHz | 22.9 dB | 33.9 | 56.1 | **+22.2 dB** | 20.9 | 38.8 |
+| 80 MHz | 16.6 dB | 38.9 | 65.6 | +26.7 dB | 27.6 | 52.1 |
+
+**The filter delivers close to what the VNA predicted.** Its measured S21 against a 30 dB
+flat pad predicts **+29.7 dB** at UHF; the comb lines actually lift **+25.6 dB at 521 MHz**
+and +22.2 dB at 545.
+
+**But the control lifts too — by +17.1 dB at 521 MHz — and that is a finding in itself.**
+The discriminant therefore moves only +8.4 dB while the line moves +25.6 dB. With the pad
+in, the between-line region sits ~11 dB above the median floor, which is what the
+max-over-window statistic gives for pure noise. With the filter in, it sits ~21 dB above
+the floor: about **10 dB more energy between the lines than receiver noise accounts for.**
+
+It is not the PPS, which passes through its own unchanged 3 dB pad in both arms. It is not
+window leakage, which is negligible half a spacing away from a Hanning-windowed line. The
+straightforward reading is that **the comb carries its own broadband pedestal, roughly
+24 dB below its line level**, which the 30 dB pad previously buried under receiver noise.
+If that holds up it caps the achievable on/mid contrast at ~24 dB regardless of drive —
+consistent with the 521 MHz discriminant plateauing at 25.7 dB. It should be confirmed
+against a comb-off capture before being relied on.
+
+## Superseded: the earlier grid-phase failure
 
 The pad arm was taken (Bob refitted the 30 dB pad in place of the high-pass, changing
 nothing else) but **its numbers are not usable**, and the reason is in the analysis, not
@@ -116,7 +169,7 @@ the bench:
   landed on the midpoints in several pad-arm rows — 521 MHz at 40.2 dB read on = 11.67,
   mid = 31.81 dB, a clean half-spacing error.
 
-A detection statistic is in place and does work: the cepstral peak at the comb period
+**Resolved 2026-09-17** — see "The pad arm, and a matched-gain A/B" above.
 scores 22–41 when a comb is present and ~2 when it is not, so rows without a comb are now
 flagged rather than reported as numbers. What is still needed is a grid **phase** that is
 robust when the comb is weak. Until then the A/B is open.
