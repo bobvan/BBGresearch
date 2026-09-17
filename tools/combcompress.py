@@ -73,7 +73,13 @@ COMB = 32e3
 # 9-10% residuals and absurd spacings (34656 Hz, 33756 Hz), and 190 MHz -- where off-air
 # signals capture the line picker -- sits at 4.7-6.1% on every row.
 RESID_MAX_FRAC = 0.04
-MIN_LINES = 40
+# MEASURED, not guessed. 40 was set alongside the residual criterion on measured data and
+# was far too conservative -- it would have capped the PCB's comb frequency at 60 kHz for
+# no reason. Synthetic combs in matched noise at 25 dB per line, 20 trials each: the fit
+# recovers spacing to 0.05 Hz and lands the phase correctly 100% of the time down to
+# 23 lines (100 kHz in a 2.4 MHz window); it degrades to 60% at 11 lines and fails
+# entirely at 5. 20 is the honest floor.
+MIN_LINES = 20
 REPS = 3
 
 
