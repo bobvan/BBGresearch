@@ -81,7 +81,7 @@ So of the comb's difficulty reaching UHF, about **2.1–2.3 dB is the receiver r
 accept the power** — a term we had not been counting, and one that is free to recover with
 a matching network rather than more drive.
 
-**But keep it in proportion.** `three-levers-for-comb-reach-at-uhf.md` puts the available
+**But keep it in proportion.** `comb-reach-at-uhf.md` puts the available
 levers at +29.7 dB (high-pass), +15.9 dB (comb 32 k → 200 k) and +29.5 dB (edge 9 ns →
 0.3 ns). A 2.1 dB term is real and now measured, but it is **not** the explanation for the
 UHF deficit and should not be promoted to one. It is a third contributor, and the smallest

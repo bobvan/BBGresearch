@@ -53,7 +53,7 @@ has to be in the model or it gets absorbed into `t_r` â€” the best fit is `t_r â
 
 ## Consequence: the edge-rate lever is spent
 
-`three-levers-for-comb-reach-at-uhf.md` lists **+29.5 dB** from taking the edge from 9 ns
+`comb-reach-at-uhf.md` lists **+29.5 dB** from taking the edge from 9 ns
 to 0.3 ns. That arithmetic is right; its premise is not. The edge is not 9 ns.
 
 At 545 MHz the sinc loss is 34.39 dB for a 9 ns edge but only **2.53 dB at 0.75 ns** and

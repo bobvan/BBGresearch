@@ -1,4 +1,41 @@
-# Comb reach at UHF: three levers against a ~24 dB deficit, and which of them are conditional
+# Comb reach at UHF: the deficit was mis-sized, and two levers remain
+
+> ## ⚠ READ THIS FIRST — 2026-09-17
+>
+> **The premise of this document is withdrawn. There was no ~24 dB UHF deficit.**
+>
+> It was built on the odd-versus-even comb control, which is invalid: the comb's measured
+> line spacing is 32 kHz, not 64 kHz, so both harmonic sets are real comb lines and the
+> statistic compared two populations rather than signal against an empty control.
+> `even/odd = |tan(π·n·e)|` is unbounded, and ~14 ppm of duty error accounts for everything
+> observed. Re-measured with **on-grid versus mid-grid** — empty for any duty cycle — through
+> the **same 30 dB pad**, on BBG0, three captures per point, all grid fits passing:
+>
+> | tuner gain | 521 MHz | 545 MHz |
+> |---|---|---|
+> | 22.9 dB | +15.73 | +13.18 |
+> | 40.2 dB | **+19.74** | **+16.75** |
+>
+> where the original reported −0.12 / −0.14 / −0.18 dB at 20 / 30 / 40 dB gain. **The same
+> configuration, with a control that works, gives the opposite answer.**
+>
+> **A cheap node CAN be comb-referenced at UHF, at the 30 dB pad, given ~23 dB of tuner
+> gain.** Useful gain starts near 16.6 dB. The sentence below — "the cheap node can use the
+> signal but cannot be calibrated at the frequency where it lives" — was the most
+> consequential claim in this note and it was an artefact.
+>
+> **Of the three levers, one is spent and the others address a problem that is much smaller
+> than described.** The edge lever is gone: measured `t_r < 0.75 ns` against the 9 ns it
+> assumed, worth ≤2 dB rather than +29.5. The high-pass is real and delivered (+17.5 dB of
+> line level at 521 MHz at matched gain) but it is an improvement, not a rescue. Comb
+> frequency is the one axis still worth having, and it is now **cheap margin rather than a
+> necessary fix**.
+>
+> The body below is kept as the record. Read it knowing the deficit it argues against was
+> not there.
+>
+> Sources: `docs/measurements/2026-09-16-comb-reaches-uhf.md`,
+> `docs/measurements/2026-09-17-comb-envelope-is-one-over-f.md`.
 
 **Design note, 2026-09-16.** Taken over from Survey's bench work, which established the problem
 and most of the numbers; this adds the lever arithmetic and **corrects one caution that would
@@ -6,14 +43,17 @@ have blocked the cheapest option.**
 
 ## The problem, in one line
 
-An RTL-SDR receives the **ATSC payload** at 518 MHz comfortably — PN511 at 20.2σ on 83 of 83
+~~An RTL-SDR receives the **ATSC payload** at 518 MHz comfortably — PN511 at 20.2σ on 83 of 83
 field syncs — while **the comb is not detectable there at all** (odd-vs-even discriminant −0.12 /
-−0.14 / −0.18 dB at 20 / 30 / 40 dB tuner gain, 30 dB comb pad). The same comb on the same
-dongle in **direct sampling reads +21.3 dB**, so neither the comb nor the dongle is at fault.
+−0.14 / −0.18 dB at 20 / 30 / 40 dB tuner gain, 30 dB comb pad).~~ **WITHDRAWN — see the
+correction above; the comb reads +15.73 to +19.74 dB at 521 MHz through that same pad.** The
+same comb on the same dongle in **direct sampling reads +21.3 dB**, which was read as evidence
+that the tuner path was at fault; on the corrected numbers the tuner path is only a few dB
+behind direct sampling, which is unremarkable.
 
-**The cheap node can use the signal but cannot be calibrated at the frequency where it lives.**
-That is why this matters to BBG and not merely to the bench: either the calibration is taken
-lower and carried up the ladder, or the comb needs far more UHF drive.
+~~**The cheap node can use the signal but cannot be calibrated at the frequency where it
+lives.**~~ **WITHDRAWN.** It can be calibrated there. The ladder-carrying argument below is
+therefore a contingency, not a requirement.
 
 ## Sizing the deficit
 
