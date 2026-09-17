@@ -435,6 +435,7 @@ def main():
                           f"applied {got:.1f} dB ---")
                     applied.append(got)
                     rows, _ = sweep(v, f0, f1, 1, a.points, "dongle")
+                    passive_check(rows, serial, got)
                     # The tuner is checked AFTER the sweep too. A dongle that fell off
                     # the bus mid-sweep gives a perfectly clean-looking CSV of the wrong
                     # thing, and nothing downstream could ever tell.
@@ -475,6 +476,36 @@ def main():
     if len(per_dongle) > 1:
         across(per_dongle, probes)
     return
+
+
+def passive_check(rows, serial, gain):
+    """Free standing-wave sanity on the DUT sweep itself -- no standards needed.
+
+    This is the one calibration test that costs the operator nothing, so it runs on every
+    sweep whether or not the cal was taken this session. It is the test that caught the
+    bad calibration originally: a SOL-only cal over the wrong range put ALL 101 points
+    above |S11| = 1, which is impossible for something that only reflects.
+
+    But a powered dongle is NOT purely passive, so this reports rather than aborts. The
+    R820T2 runs a local oscillator, and LO leakage back out of the antenna port can add
+    energy at specific frequencies -- which would push |S11| above 1 honestly. Either
+    reading is worth having: a few isolated spikes are the tuner talking back, while a
+    broad excess is the calibration."""
+    over = [(f, m) for f, m, _t, _p, _tp in rows if m > 0.18]     # ~1.02 in magnitude
+    if not over:
+        return
+    worst = max(over, key=lambda t: t[1])
+    frac = len(over) / len(rows)
+    print(f"    NOTE: {len(over)} of {len(rows)} points have |S11| > 1 "
+          f"(worst {worst[1]:+.2f} dB at {worst[0]/1e6:.1f} MHz)")
+    if frac > 0.10:
+        print("    That is BROAD -- a passive network cannot reflect more than it")
+        print("    receives, so this points at the calibration, not the dongle. Re-run")
+        print("    with --calibrate before believing any of these numbers.")
+    else:
+        print(f"    Narrow ({frac*100:.1f}% of points). A powered tuner is not passive:")
+        print(f"    this is most likely LO leakage out of {serial}'s antenna port at")
+        print(f"    gain {gain:.1f} dB, which is a real finding rather than a cal fault.")
 
 
 def calibrate(v, f0, f1, points):
