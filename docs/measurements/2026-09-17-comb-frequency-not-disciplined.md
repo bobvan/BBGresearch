@@ -1,4 +1,33 @@
-# The comb is not frequency-disciplined — the correction injects the injector's own drift
+# The comb correction degraded the run — and my diagnosis of WHY was wrong
+
+> ## ⚠ CORRECTION, same day: the comb IS frequency-disciplined
+>
+> The title below and the attribution in "What this means" are **withdrawn**. Bob pointed
+> out that he had seen PPS and comb on a scope with **perfect edge alignment**, and that
+> settles it by argument rather than by correlation:
+>
+> - `1e9 mod 31250 = 0`, so the comb has **exactly 32000 cycles per PHC second** — verified
+>   again today, the divisor rule still holds.
+> - ts2phc held PHC **time** to 2–9 ns against GNSS throughout this run.
+>
+> An edge landing on every whole second, where the second is itself correct, means the comb
+> is at 32000 Hz SI. The discipline cannot fail to reach the PEROUT under those two facts.
+>
+> There is also independent evidence I failed to weigh: `wwv-external-truth` records a
+> comb-calibrated dongle measuring caesium-referenced WWV to **+0.12 ppb** = 0.00012 ppm. A
+> comb drifting 0.31 ppm could not have produced that.
+>
+> **So `corr(r, ts2phc) = −0.998` was common thermal drive, not causation.** Everything in
+> that room drifts with temperature: the i210 crystal ts2phc is compensating, the dongle's
+> TCXO, and the R820T2's LO error. I read a correlation as a mechanism — the same error this
+> project has made repeatedly, and I made it while holding the disproof in our own notes.
+>
+> **The real cause is the fault I had already proven and then under-weighted**: `r` differs
+> by **1.1049 ppm between 519 and 543 MHz, stable to 0.0108 ppm**, which is an LO error. I
+> treated its magnitude as established and its drift as someone else's problem; there was
+> never a reason for one to be real and the other not.
+>
+> The measurements below stand. The fault attribution does not.
 
 **Date:** 2026-09-17 · **Confidence:** measured · **Status:** the run's headline, and it is negative
 
@@ -62,9 +91,9 @@ calling "the dongle's clock error" is dominated by the injector's own frequency 
 Correcting a carrier by it injects the i210's uncorrected crystal drift into a measurement
 that did not have it.
 
-## What this means
+## ~~What this means~~ WITHDRAWN — see the correction at the top
 
-**The comb's frequency is not reaching us GNSS-disciplined on this hardware.** ts2phc keeps
+~~**The comb's frequency is not reaching us GNSS-disciplined on this hardware.**~~ ts2phc keeps
 PHC *time* correct — offsets ran 2–9 ns throughout — but the comb we receive carries the
 drift that ts2phc is compensating for, rather than the compensated rate.
 
@@ -96,11 +125,10 @@ so δ **cancels** in `f_pilot_apparent − f_comb_apparent`, and
 needs only a coarse `r`, because it multiplies a ~690 kHz difference rather than a 518 MHz
 absolute: `r` known to 1 ppm leaves 0.69 Hz.
 
-That does **not** fix fault 3. If the comb's own frequency is drifting, no formulation
-recovers what the comb does not carry. That is a hardware question — whether the PEROUT can
-be made to follow ADJ_FREQUENCY on igb — and it is now the most important open item for the
-injector PCB, because the PCB's whole premise is that a PHC-derived comb is a disciplined
-reference.
+~~That does not fix fault 3.~~ **With fault 3 withdrawn, the difference formulation is
+expected to be the whole fix**, and that is a testable prediction rather than a hope: if the
+LO error was the cause, correcting via the difference form should turn the correction from
+harmful into helpful. If it does not, something else is wrong and the attribution is still
+open.
 
-**Next:** store a comb-line frequency per block so the difference form can be computed;
-test PEROUT frequency discipline directly by stepping the PHC rate and watching the comb.
+**Next:** store a comb-line frequency per block and re-run with the difference form.
