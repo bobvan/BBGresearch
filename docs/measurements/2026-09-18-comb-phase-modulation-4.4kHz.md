@@ -56,18 +56,97 @@ modulation harmonics mean the waveform is not sinusoidal and the single-tone
 inversion is biased. Quote 2.4–2.5 ns; treat the trend as the method's limit, not
 a real dependence.
 
-**For scale: the project's corrected baseline floor is TDEV 2.8 ns flat**
-(`corrected-baseline-floor`). A 2.45 ns periodic timing modulation on the comb
-itself is the same size as the floor we have been quoting.
+**On the resemblance to our 2.8 ns floor — it is NOT evidence they are the same
+thing.** The lead caught this and is right. Both quantities are one SYSTIM tick's
+worth of quantization, so both land near 8/sqrt(12) = 2.31 ns by construction;
+matching magnitude is *expected* and carries no information. The timescales argue
+against identity outright: a 4394 Hz dither completes ~1920 cycles inside a
+0.437 s capture and averages down by at least sqrt(1920) = 44x, to roughly 55 ps,
+so it should be invisible at the tau where the 2.8 ns floor lives. An earlier
+draft of this document implied the two might be the same; that implication is
+withdrawn.
 
-## Where it is NOT from — two facts that narrow the hunt
+## MECHANISM: CONFIRMED. The PEROUT edge is quantized to the SYSTIM tick
+
+Proposed by the lead and verified here with **no free parameters**.
+
+SYSTIM increments in 8 ns steps. The comb period 31250 ns is **3906.25 ticks** —
+not an integer — so the ideal edge walks against the tick grid and the placement
+error is a **sawtooth** whose rate is the fractional part, scaled by the frequency
+correction the servo is applying:
+
+    f_m   = f_comb * frac( per_ns / (8 * (1 + adj)) )        [aliased to <= 1/2]
+    depth = one tick peak-to-peak  ->  8/sqrt(12) = 2.31 ns rms
+
+The only input is `adj`, and it is **measured independently** — it is the
+correction ts2phc reports it is applying, read straight from its log.
+
+### Verification: 14 paired samples over 282 s
+
+`/dev/ptp0` correction from ts2phc (−28.81 to −28.84 ppm) against f_m measured by
+folding the spectrum, at the same moment:
+
+| | |
+|---|---|
+| mean f_m **predicted from the servo correction alone** | **4396.78 Hz** |
+| mean f_m **measured** | **4396.72 Hz** |
+| **difference** | **−0.06 Hz (14 ppm of f_m)** |
+| correlation(servo correction, f_m) | **+0.918** |
+| slope | +151.7 ± 18.9 Hz/ppm, against **+125 predicted** (1.4 σ) |
+| predicted depth | 2.31 ns rms, against 2.45 measured (6%) |
+
+**f_m tracks the servo in real time.** As ts2phc steers by hundredths of a ppm,
+f_m moves by several Hz, and it moves the predicted way. This also explains the
+730 ppm wander reported below: it is not a free-running oscillator at all, it is
+the servo hunting, amplified by d(f_m)/d(adj) = f_comb·per_ns/8 = 125 Hz/ppm.
+
+### Two things this resolves elsewhere
+
+* **The drifting τ is explained.** Inverting J₁/J₀ gave τ rising from 2.40 to
+  3.59 ns with RF, which I recorded as the method's limit. The mechanism says the
+  modulation is a **sawtooth, not a tone**, so Bessel functions are the wrong
+  family and the inversion was always going to drift. The anomaly and the
+  mechanism are the same fact.
+* **`max_adj` confirms the frequency choice.** `/sys/class/ptp/ptp0/max_adjustment`
+  reads **62499999 ppb**. Nulling the 0.25 nominal frac at 32 kHz would need
+  **64 ppm**, which is outside that range by 2.4% — so f_m can never be steered to
+  zero and the dither always stays fast enough to average. See below.
+
+### Consequence for choosing a comb frequency
+
+The depth is **fixed at one tick (~2.31 ns rms) whatever the comb frequency** —
+only f_m changes. So the criterion is not "make it smaller", it is **"keep the
+dither fast enough to average away inside an integration time"**:
+
+| f_comb | per_ns | ticks/period | nominal frac | adj to null it | reachable? |
+|---|---|---|---|---|---|
+| 32 kHz | 31250 | 3906.2500 | 0.25 | 64 ppm | **no** (max_adj 62.5) |
+| **64 kHz** | 15625 | 1953.1250 | 0.125 | 64 ppm | **no** |
+| 50 kHz | 20000 | 2500.0000 | **0** | 0 ppm | **yes — hazard** |
+| 100 kHz | 10000 | 1250.0000 | **0** | 0 ppm | **yes — hazard** |
+| 200 kHz | 5000 | 625.0000 | **0** | 0 ppm | **yes — hazard** |
+
+A comb period that is an exact multiple of 8 ns is **worse**, counter-intuitively:
+its frac is set by the correction alone, so as the crystal or the discipline
+improves f_m falls toward zero and the artefact degenerates from a fast dither
+into a **static ~4 ns offset** that no averaging removes. Better discipline, worse
+artefact.
+
+**This independently favours 64 kHz**, agreeing with the PHY-raster-collision
+argument (`comb-frequency-pcb-choice`) rather than fighting it. The 2.4% margin by
+which 64 ppm exceeds `max_adj` is uncomfortably thin and belongs in the spec as a
+stated assumption, not as luck.
+
+## Where it is NOT from — two facts that narrowed the hunt (superseded by the mechanism above)
 
 **1. Not commensurate with the comb.** 32000 / 4395 = **7.28**, not an integer and
 not a simple ratio. A divider, counter or dither artefact in PEROUT generation
 would land on a submultiple of 32 kHz. This does not, so it is not produced by the
 comb generator's arithmetic.
 
-**2. Not derived from any clock in the system.** Measured four times over 108 s:
+**2. Not derived from any clock in the system.** — **SUPERSEDED.** The wander is
+the ts2phc servo hunting, amplified 125 Hz per ppm. At the time, measured four
+times over 108 s:
 
 | t (s) | f_m (Hz), mean of five harmonics | spread across harmonics |
 |---|---|---|
@@ -78,9 +157,12 @@ comb generator's arithmetic.
 
 Within a block the five harmonics agree to 0.1–0.8 Hz, so the measurement
 resolves ~0.2 Hz (45 ppm). Between blocks it wanders **3.2 Hz — about 730 ppm**,
-fifteen times the measurement precision. **Nothing crystal-derived wanders by
-730 ppm in two minutes.** This is a free-running oscillator: a switching supply, a
-fan controller, a PWM loop.
+fifteen times the measurement precision. At the time I concluded "nothing crystal-derived wanders by 730 ppm in two
+minutes, so this is a free-running oscillator". **That was wrong.** The
+amplification factor is the thing I had not derived: 0.03 ppm of servo motion
+becomes 4 Hz of f_m. The inference was sound given what I knew and the conclusion
+was still false — worth keeping as a reminder that "too big to be a clock" needs
+the transfer function before it means anything.
 
 The lid being off is not a plausible route to this: the modulation is on the comb
 itself, seen identically at 30–90 MHz, and the RSPduo saw the same effect hours
