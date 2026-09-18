@@ -28,6 +28,11 @@
       "kind": "uhd",
       "lock": ".radio.lock",
       "desc": "X310, WBX daughterboard -- the original bench radio"
+    },
+    "rspduo": {
+      "kind": "sdrplay",
+      "lock": ".radio-rspduo.lock",
+      "desc": "SDRplay RSPduo -- 1 kHz-2 GHz, 8 MHz window; the mid-grade receiver between the dongles and the X310"
     }
   }
 }
