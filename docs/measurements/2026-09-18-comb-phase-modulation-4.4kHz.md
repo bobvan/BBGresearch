@@ -308,3 +308,55 @@ reports. The dongle's own LO offset displaces the whole profile by an unknown
 amount, so k cannot be identified and a null cannot be distinguished from a
 shift. The null test needs an LO-free receiver, and BasicRX cannot reach 125 MHz
 (200 MS/s Nyquist). Left undone rather than fudged.
+
+## The 125 MHz null: attempted, and INCONCLUSIVE for a third reason
+
+The null and the crossover measure the same quantity — the carrier amplitude is
+`sinc(f/f_tick)`, so the null sits at `f_tick` and the crossover at `f_tick/2` —
+and the null is by far the sharper. It was worth attempting because the measured
+crossover interpolated to 61.5 MHz rather than the predicted 62.5, and an 8.13 ns
+tick would put the null at 123.0 MHz instead of 125.0.
+
+**It failed, and the reason is identifiable: 118–137 MHz is the aeronautical AM
+voice band, and the whole sweep sits inside it.** Ranking the folded profile's
+lines (a ratio between lines, so immune to the dongle's unknown displacement —
+this part of the method was sound) returns persistent peaks at **−390 Hz** and
+**+10930 Hz** at *every* tuning, neither a multiple of f_m. Those are real air
+traffic carriers surviving the fold: a strong carrier lands in one offset bin and
+averaging 60 comb periods only suppresses it by ~18 dB. So the "second line" was
+never a modulation sideband and the contrast metric measured nothing.
+
+Not a failure of the model, and not a failure of the ranking idea. A band choice
+that cannot work on a receiver with no front-end filtering.
+
+## Best current estimate of the tick, and it does not resolve the question
+
+Fitting `f_tick` as a free parameter to the whole crossover curve — all five
+points, not just the crossing:
+
+```
+  best fit   f_tick = 123.39 MHz   (tick 8.1044 ns)
+  1 sigma            122.23 .. 124.57 MHz
+  chi2_min = 4.49 on 4 dof
+
+  8.00 ns (nominal)                 chi2 6.35   consistent
+  8.13 ns (from the 61.5 crossing)  chi2 4.60   consistent
+```
+
+**Both survive.** The data mildly prefer 8.10 ns but cannot separate them, and the
+whole apparent discrepancy rests on **one point**: 62.496 MHz sits 0.51 dB low at
+−2.3 σ, while the other four fit the nominal 8.00 ns at +0.3, +0.7, +0.5 and
+−0.4 σ. One outlier with the tightest error bar of the five is not a result.
+
+### How to settle it, and where the leverage actually is
+
+Not more passes at the crossing — the ratio is *flattest* there. The sensitivity
+to `f_tick` is greatest at the ends of the curve: a 1.6% change in `f_tick` moves
+the predicted ratio by **0.16 dB at 30 MHz but 0.57 dB at 95 MHz**. So a wide
+sweep across 30–95 MHz on the LO-free BasicRX, several passes per point, fitting
+the whole envelope, is worth more than any number of repeats at 62.5 MHz.
+
+The alternative is the null on the **WBX**, which does escape the k-identification
+objection — its LO is GNSS-disciplined and `get_rx_freq()` returns the actual
+tuned frequency ([[tv-survey-method]]) — but it would still be looking into the
+air band, and it needs the feed moved back to RF A.
