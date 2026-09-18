@@ -103,6 +103,43 @@ rather than on the "headroom for a deficit" argument, which was withdrawn earlie
 pedestal most of the way while leaving the comb 10 dB or more above the control. That is a
 prediction to test, not a recommendation.
 
+## RESOLVED the same evening: 13 dB is the setting
+
+Bob fitted a **13 dB pad**, inside the 10–15 dB window predicted above before the test.
+
+| | no pad | 30 dB pad | **13 dB pad** |
+|---|---|---|---|
+| ch22 PN511 | 14.5 σ | 18.7 σ | **18.3 σ, 13/13** |
+| ch22 pilot | 53.7 dB | 54.8 dB | **54.7 dB** |
+| ch22 comb discriminant | 23.7 dB | **2.8 dB** (unstable 1.9–8.2) | **14.5 dB (13.1–16.2), stable** |
+| ch22 pedestal | 13.6 | 11.7 | **12.1** (noise value) |
+| ch22 clock fit | — | **+2103 ppm, sd 1366** | **+0.043 ppm, sd 0.032** |
+
+**13 dB delivers calibration and reception together at UHF**, which neither 0 nor 30 dB
+could. The prediction was recorded before the pad was fitted, so it counts as a test.
+
+### And it exposed a fit bug that had been hiding behind the pad
+
+At 13 dB, ch26 still refused to give a clock reading — **despite a better comb discriminant
+than ch22** (16.6 vs 14.5 dB). Lines found on both; the straight-line fit residual was
+0.07 Hz on ch22 and **860.84 Hz** on ch26. The grid was wrong, not the peaks.
+
+Cause: harmonic numbers were assigned per line as `round(f/32000)`. With the LO −14.8 kHz
+off, every line lands at `n − 0.46` — **0.04 from flipping to n−1** — so one line pulled
+~1.2 kHz by an ambient signal flips, and one flip among 41 wrecks the fit. Indexing off the
+grid makes one rounding decision instead of 41:
+
+| ch | residual before | after | clock after |
+|---|---|---|---|
+| 22 | 0.07 Hz | **0.06 Hz** | +0.0693 ppm |
+| 26 | **860.84 Hz** | **0.03 Hz** | +0.0701 ppm |
+
+Both channels now agree on the crystal to **0.0008 ppm**, 24 MHz apart through one dongle.
+
+**The shape of the error is the lesson**: it presented as a property of ch26 and was a
+coin flip landing badly on one of two channels — the same shape as the ch26 PN511 claim
+withdrawn earlier the same day.
+
 ## What is not established
 
 - One site, one antenna, one evening. The ambient band is the confounder and it is exactly
