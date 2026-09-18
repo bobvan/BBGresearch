@@ -97,16 +97,28 @@ def _level_once(r, fc, nfft, nsamp):
 
 def probe(r, fc, nfft, nsamp, ifgr_hi, ifgr_lo, tol_db, reps=2, min_disc=6.0):
     """Measure at two gains and verify the receiver was linear at this frequency."""
-    r.set_ifgr(ifgr_hi)                      # more reduction = less signal
+    applied_hi = r.set_ifgr(ifgr_hi)          # more reduction = less signal
     a = level(r, fc, nfft, nsamp, reps)
-    r.set_ifgr(ifgr_lo)
+    applied_lo = r.set_ifgr(ifgr_lo)
     b = level(r, fc, nfft, nsamp, reps)
-    out = {"fc": fc, "hi": a, "lo": b, "ifgr_hi": ifgr_hi, "ifgr_lo": ifgr_lo}
+    out = {"fc": fc, "hi": a, "lo": b,
+           "ifgr_hi": ifgr_hi, "ifgr_lo": ifgr_lo,
+           "ifgr_hi_applied": applied_hi, "ifgr_lo_applied": applied_lo}
+    # The EXPECTED step comes from what the hardware applied, never from what we
+    # asked for.  A radio that snaps to its own gain steps will quietly use a
+    # different number, and a linearity check against the request would then pass
+    # or fail for the wrong reason.
+    expect = applied_hi - applied_lo
+    if abs(expect) < 1.0:
+        out["ok"] = False
+        out["why"] = (f"the two gain settings landed on the SAME applied value "
+                      f"({applied_hi}) -- the linearity check proves nothing")
+        return out
     if a["ok"] and b["ok"]:
         step = b["line_db"] - a["line_db"]
         out["gain_step_db"] = step
-        out["expected_step_db"] = ifgr_hi - ifgr_lo
-        out["linear"] = abs(step - (ifgr_hi - ifgr_lo)) <= tol_db
+        out["expected_step_db"] = expect
+        out["linear"] = abs(step - expect) <= tol_db
         # report the level referred to the HIGH-reduction (safe) setting
         out["line_db"] = a["line_db"]
         out["discriminant_db"] = a["discriminant_db"]
