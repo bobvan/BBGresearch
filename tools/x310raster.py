@@ -58,6 +58,8 @@ def main():
     ap.add_argument("--base-every", type=int, default=4,
                     help="re-measure the base frequency every N points, to track drift")
     ap.add_argument("--seed", type=int, default=20260918)
+    ap.add_argument("--comb", type=float, default=None,
+                    help="the comb frequency actually injected, Hz")
     ap.add_argument("--config", default=None)
     ap.add_argument("--out", default="x310raster.jsonl")
     ap.add_argument("--who", default="caleb")
@@ -88,7 +90,7 @@ def main():
             for d in plan:
                 req = a.base + d
                 got = r.set_freq_checked(req, tol_hz=1e6)
-                res = analyse_block(r, a.nfft, nsamp)
+                res = analyse_block(r, a.nfft, nsamp, a.comb)
                 row = {"t": time.time(), "delta_hz": d, "requested_hz": req,
                        "reported_hz": got, "reported_minus_request": got - req,
                        "config": a.config, **res}
@@ -107,11 +109,11 @@ def main():
     print(f"\n  wrote {a.out}")
 
 
-def analyse_block(r, nfft, nsamp):
+def analyse_block(r, nfft, nsamp, comb_hz=None):
     x, rep = r.capture(nsamp)
     if x is None or not rep["clean"]:
         return {"why": "capture not clean", "capture": rep}
-    res = analyse(x, r.freq, r.rate, nfft)
+    res = analyse(x, r.freq, r.rate, nfft, comb_hz)
     del x
     c = res.get("comb") or {}
     return {"lo_err_hz": c.get("lo_err_hz"), "ppm": c.get("ppm"),

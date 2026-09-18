@@ -50,7 +50,32 @@ from radiolock import radio
 from rspcap import Rsp
 
 
-def analyse(x, fc, rate, nfft):
+# How far the MEASURED grid spacing may differ from the DECLARED comb frequency
+# before we refuse the block.  A wrong comb frequency is the failure this guard
+# exists for: it does not throw an error, it hides inside the fitted scale and
+# comes back as a clean, precise, wrong clock ratio (`comb-frequency-choice`
+# records 64 kHz reading as a silent +64 ppm).  The coarse grid resolves the
+# spacing to ~1 part in 10^3, so 5% is loose enough never to fire on a real fit
+# and tight enough to catch a comb that is not the one we were told.
+COMB_MISMATCH_FRAC = 0.05
+
+
+def comb_guard(spacing_hz, comb_hz):
+    """Refuse a fit whose measured spacing is not the comb we were told about.
+
+    Returns None if consistent, else a string saying what was found.
+    """
+    if not spacing_hz or not comb_hz:
+        return "no spacing or no declared comb frequency"
+    err = abs(spacing_hz - comb_hz) / comb_hz
+    if err > COMB_MISMATCH_FRAC:
+        return (f"declared comb {comb_hz:.1f} Hz but the grid measures "
+                f"{spacing_hz:.1f} Hz ({err*1e2:.1f}% out) -- refusing rather "
+                f"than folding the difference into the fitted scale")
+    return None
+
+
+def analyse(x, fc, rate, nfft, comb_hz=None):
     """One block -> grid fit + two-parameter clock/LO fit.  Same path as combrun."""
     if len(x) < nfft:
         return {"error": f"block too short: {len(x)} < {nfft}"}
@@ -70,20 +95,26 @@ def analyse(x, fc, rate, nfft):
     P = 20 * np.log10(np.abs(Xc) + 1e-20)
     del Xc
     binhz = rate / nfft
+    comb = float(comb_hz) if comb_hz else COMB_HZ
     out = {"floor_db": float(np.median(P)), "binhz": binhz,
-           "adc_peak": adc_peak, "clip_frac": clip_frac}
+           "adc_peak": adc_peak, "clip_frac": clip_frac, "comb_hz": comb}
 
-    g = cc.fit_grid(P, fc, rate, nfft)
+    g = cc.fit_grid(P, fc, rate, nfft, comb=comb)
     if g is None:
         out["comb"] = None
         out["why"] = "no grid found"
         return out
     S, b0, nline, rms = g
     sp = S * binhz
+    bad = comb_guard(sp, comb)
+    if bad:
+        out["comb"] = None
+        out["why"] = bad
+        return out
     on, mid, non, nmid, _ = cc.on_and_mid(P, nfft, S, b0)
     del P
     Pz, Lz, nz = zp_spectrum(x[:nfft])
-    cr = clock_ratio(Pz, Lz, nz, fc, rate, S, b0, binhz)
+    cr = clock_ratio(Pz, Lz, nz, fc, rate, S, b0, binhz, comb_hz=comb)
     del Pz, Lz
     out["comb"] = {
         "spacing_hz": sp, "resid_hz": rms * binhz, "n_lines": nline,
@@ -148,6 +179,11 @@ def main():
                          "compressed, so it cannot anchor a transfer curve.")
     ap.add_argument("--rfgr", default="0",
                     help="RF gain reduction / LNA state, comma-separated to sweep")
+    ap.add_argument("--comb", type=float, default=COMB_HZ,
+                    help="the comb frequency actually being injected, in Hz. "
+                         "SET THIS EXPLICITLY on any path that assumes 32 kHz: a "
+                         "wrong value does not fail, it hides inside the fitted "
+                         "scale and returns a clean wrong clock ratio.")
     ap.add_argument("--config", default=None,
                     help="what is physically in the RF chain, e.g. 'pad13'. "
                          "Recorded verbatim; the script cannot verify it, and a "
@@ -172,7 +208,7 @@ def main():
     else:
         print(f"  CONFIG DECLARED: {a.config!r} -- unverifiable by this script.")
 
-    print(f"  comb {COMB_HZ:.0f} Hz · rate {a.rate/1e6:.3f} MS/s · nfft {a.nfft} "
+    print(f"  comb {a.comb:.0f} Hz · rate {a.rate/1e6:.3f} MS/s · nfft {a.nfft} "
           f"({a.nfft/a.rate*1e3:.0f} ms analysed of {nsamp/a.rate*1e3:.0f} ms captured)")
     print(f"  IFGR {a.ifgr} dB (a REDUCTION), RFGR {a.rfgr}")
 
@@ -204,7 +240,7 @@ def main():
                                                  "conditions": cond, "capture": rep,
                                                  "excluded": True}) + "\n")
                             continue
-                        res = analyse(x, fc, r.rate, a.nfft)
+                        res = analyse(x, fc, r.rate, a.nfft, a.comb)
                         del x
                         rows.append(res)
                         fh.write(json.dumps({"t": time.time(), "fc": fc,
@@ -264,7 +300,7 @@ def main():
                 r.close()
 
     if summaries and sweeping:
-        print(f"\n  GAIN TRANSFER (config {a.config!r}, {COMB_HZ:.0f} Hz comb, "
+        print(f"\n  GAIN TRANSFER (config {a.config!r}, {a.comb:.0f} Hz comb, "
               f"{a.nfft/a.rate*1e3:.0f} ms analysed)")
         print("  THE COMPRESSION TEST IS THE SLOPE OF line_abs_db AGAINST -IFGR.")
         print("  In the linear region it is 1.00 dB/dB.  The discriminant is NOT a")
@@ -297,7 +333,7 @@ def main():
     elif summaries:
         print("\n  SUMMARY (conditions: RSPduo, "
               f"{a.rate/1e6:.3f} MS/s, IFGR {a.ifgr} dB, RFGR {a.rfgr}, "
-              f"{a.nfft/a.rate*1e3:.0f} ms analysed, {COMB_HZ:.0f} Hz comb, "
+              f"{a.nfft/a.rate*1e3:.0f} ms analysed, {a.comb:.0f} Hz comb, "
               f"config {a.config!r})")
         print("     centre        clock ppm            LO offset Hz        resid  parity")
         for s in summaries:

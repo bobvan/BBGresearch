@@ -33,14 +33,14 @@ from x310cap import X310
 MIN_DISC_DB = 6.0
 
 
-def measure(r, fc, nfft, nsamp, reps=1):
+def measure(r, fc, nfft, nsamp, reps=1, comb_hz=None):
     out = []
     r.set_freq_checked(fc, tol_hz=1e3)
     for _ in range(reps):
         x, rep = r.capture(nsamp)
         if x is None or not rep["clean"]:
             continue
-        res = analyse(x, r.freq, r.rate, nfft)
+        res = analyse(x, r.freq, r.rate, nfft, comb_hz)
         del x
         c = res.get("comb") or {}
         if c.get("lo_err_hz") is None:
@@ -77,6 +77,8 @@ def main():
     ap.add_argument("--antenna", default="B")
     ap.add_argument("--refine-khz", type=float, default=50.0)
     ap.add_argument("--seed", type=int, default=20260918)
+    ap.add_argument("--comb", type=float, default=None,
+                    help="the comb frequency actually injected, Hz")
     ap.add_argument("--config", default=None)
     ap.add_argument("--out", default="x310step.jsonl")
     ap.add_argument("--who", default="caleb")
@@ -98,7 +100,7 @@ def main():
         try:
             for i in order:
                 fc = float(grid[i])
-                m = measure(r, fc, a.nfft, nsamp, a.reps)
+                m = measure(r, fc, a.nfft, nsamp, a.reps, a.comb)
                 rec = {"t": time.time(), "fc": fc, "config": a.config,
                        "coarse": True, **(m or {"why": "no trusted fit"})}
                 fh.write(json.dumps(rec) + "\n"); fh.flush()
@@ -137,7 +139,7 @@ def main():
             below_is_low = v[k] < mid
             while (hi_f - lo_f) > a.refine_khz * 1e3:
                 mfq = 0.5 * (lo_f + hi_f)
-                m = measure(r, mfq, a.nfft, nsamp, a.reps)
+                m = measure(r, mfq, a.nfft, nsamp, a.reps, a.comb)
                 rec = {"t": time.time(), "fc": mfq, "config": a.config,
                        "bisect": True, **(m or {"why": "no trusted fit"})}
                 fh.write(json.dumps(rec) + "\n"); fh.flush()

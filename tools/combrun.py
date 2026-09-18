@@ -94,7 +94,7 @@ def peak_at(P, L, n, fc, rate, want_hz, search_hz):
     return {"hz": float(fc) + off, "snr_db": local}
 
 
-def clock_ratio(P, L, n, fc, rate, S_bins, b0_bins, binhz, nlines=41):
+def clock_ratio(P, L, n, fc, rate, S_bins, b0_bins, binhz, nlines=41, comb_hz=None):
     """Separate the SAMPLE-CLOCK ratio from the LO offset by a two-parameter fit.
 
     The model, writing LO_act for the LO the tuner actually produced and LO_rep for what it
@@ -115,6 +115,12 @@ def clock_ratio(P, L, n, fc, rate, S_bins, b0_bins, binhz, nlines=41):
     precision -- the coarse fit works at bin resolution and returned +11.6 and -109.7 ppm on
     the two channels. The fine line positions fitted over the full span are the way to get
     both properties at once."""
+    # The comb frequency is a CONDITION of the measurement, not a constant of the
+    # universe.  It defaults to COMB_HZ so existing callers are unchanged, but any
+    # code path that depends on it being 32 kHz should pass it explicitly -- a
+    # wrong comb frequency does not fail, it hides inside the fitted scale
+    # (`comb-frequency-choice`: 64 kHz reads as a silent +64 ppm).
+    COMB = float(comb_hz) if comb_hz else COMB_HZ
     found = []
     rs, ws, ns, fs, ks_used = [], [], [], [], []
     half = nlines//2
@@ -122,10 +128,10 @@ def clock_ratio(P, L, n, fc, rate, S_bins, b0_bins, binhz, nlines=41):
         f_coarse = fc + (b0_bins + k*S_bins)*binhz
         if not (fc - 0.45*rate < f_coarse < fc + 0.45*rate):
             continue
-        pk = peak_at(P, L, n, fc, rate, f_coarse, 0.10*COMB_HZ)
+        pk = peak_at(P, L, n, fc, rate, f_coarse, 0.10*COMB)
         if pk is None or pk["snr_db"] < 6:
             continue
-        if abs(pk["hz"] - f_coarse) > 0.25*COMB_HZ:
+        if abs(pk["hz"] - f_coarse) > 0.25*COMB:
             continue
         # HARMONIC NUMBERS COME FROM THE GRID INDEX, NOT FROM 41 SEPARATE ROUNDINGS.
         # Rounding each line independently is one coin-flip per line, and the coin is
@@ -144,14 +150,14 @@ def clock_ratio(P, L, n, fc, rate, S_bins, b0_bins, binhz, nlines=41):
         return None
     # one rounding, on the line closest to band centre
     k_ref, pk_ref = min(found, key=lambda t: abs(t[0]))
-    n_ref = round(pk_ref["hz"]/COMB_HZ)
+    n_ref = round(pk_ref["hz"]/COMB)
     if n_ref <= 0:
         return None
     for k, pk in found:
         nh = n_ref + (k - k_ref)
         ns.append(float(nh)); fs.append(pk["hz"]); ks_used.append(k)
         ws.append(10**(pk["snr_db"]/10.0))
-        rs.append(nh*COMB_HZ/pk["hz"])
+        rs.append(nh*COMB/pk["hz"])
     if len(ns) < 8:
         return None
     ns = np.array(ns); fs = np.array(fs); ws = np.array(ws); rs = np.array(rs)
@@ -226,7 +232,7 @@ def clock_ratio(P, L, n, fc, rate, S_bins, b0_bins, binhz, nlines=41):
         keep = new
     if slope is None or keep.sum() < 8:
         return None
-    r_slope = COMB_HZ/slope
+    r_slope = COMB/slope
     resid = fs[keep] - (slope*ns[keep] + intercept)
     n_trimmed = int((~keep).sum())
     # THE LO OFFSET, from the intercept. Model: f_app = [LO_rep - LO_act/r] + (32000/r)*n,

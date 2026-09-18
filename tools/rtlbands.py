@@ -130,6 +130,8 @@ def main():
     ap.add_argument("--f-lo", type=float, default=25e6)
     ap.add_argument("--f-hi", type=float, default=260e6)
     ap.add_argument("--points", type=int, default=48)
+    ap.add_argument("--comb", type=float, default=None,
+                    help="the comb frequency actually injected, Hz")
     ap.add_argument("--config", default=None)
     ap.add_argument("--out", default="rtlbands.jsonl")
     ap.add_argument("--who", default="caleb")
@@ -153,8 +155,9 @@ def main():
             for fc in grid:
                 got = r.set_freq_checked(float(fc))
                 p = probe(r, got, a.nfft, nsamp, a.ifgr_hi, a.ifgr_lo,
-                          a.linear_tol_db, a.reps, a.min_discriminant)
+                          a.linear_tol_db, a.reps, a.min_discriminant, a.comb)
                 p["config"] = a.config; p["t"] = time.time(); p["radio"] = "rtl"
+                p["comb_hz"] = a.comb
                 pts.append(p)
                 fh.write(json.dumps(p) + "\n"); fh.flush()
                 if p.get("ok"):

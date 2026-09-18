@@ -47,9 +47,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import combcompress as cc
 from radiolock import radio
 from rspcap import Rsp
+from rspclock import comb_guard
 
 
-def level(r, fc, nfft, nsamp, reps=3):
+def level(r, fc, nfft, nsamp, reps=3, comb_hz=None):
     """Median on-grid comb line level, in the same dB units as combrun's P.
 
     MEDIAN OF SEVERAL BLOCKS, not one.  The received level toggles by ~5 dB
@@ -59,11 +60,11 @@ def level(r, fc, nfft, nsamp, reps=3):
     outlier would manufacture an edge that is not there."""
     got = []
     for _ in range(reps):
-        one = _level_once(r, fc, nfft, nsamp)
+        one = _level_once(r, fc, nfft, nsamp, comb_hz)
         if one["ok"]:
             got.append(one)
     if not got:
-        return _level_once(r, fc, nfft, nsamp)
+        return _level_once(r, fc, nfft, nsamp, comb_hz)
     got.sort(key=lambda d: d["line_db"])
     out = dict(got[len(got) // 2])
     out["n_reps_ok"] = len(got)
@@ -71,7 +72,7 @@ def level(r, fc, nfft, nsamp, reps=3):
     return out
 
 
-def _level_once(r, fc, nfft, nsamp):
+def _level_once(r, fc, nfft, nsamp, comb_hz=None):
     x, rep = r.capture(nsamp)
     if x is None:
         return {"fc": fc, "ok": False, "why": "capture failed", "capture": rep}
@@ -81,11 +82,16 @@ def _level_once(r, fc, nfft, nsamp):
     P = 20 * np.log10(np.abs(Xc) + 1e-20)
     del Xc, x
     floor = float(np.median(P))
-    g = cc.fit_grid(P, fc, r.rate, nfft)
+    comb = float(comb_hz) if comb_hz else cc.COMB
+    g = cc.fit_grid(P, fc, r.rate, nfft, comb=comb)
     if g is None:
         return {"fc": fc, "ok": False, "why": "no grid", "floor_db": floor,
                 "adc_peak": adc_peak}
     S, b0, nline, rms = g
+    bad = comb_guard(S * (r.rate / nfft), comb)
+    if bad:
+        return {"fc": fc, "ok": False, "why": bad, "floor_db": floor,
+                "adc_peak": adc_peak}
     on, mid, non, nmid, _ = cc.on_and_mid(P, nfft, S, b0)
     if on is None:
         return {"fc": fc, "ok": False, "why": "no on-grid lines",
@@ -95,12 +101,13 @@ def _level_once(r, fc, nfft, nsamp):
             "discriminant_db": float(on - mid) if mid is not None else None}
 
 
-def probe(r, fc, nfft, nsamp, ifgr_hi, ifgr_lo, tol_db, reps=2, min_disc=6.0):
+def probe(r, fc, nfft, nsamp, ifgr_hi, ifgr_lo, tol_db, reps=2, min_disc=6.0,
+          comb_hz=None):
     """Measure at two gains and verify the receiver was linear at this frequency."""
     applied_hi = r.set_ifgr(ifgr_hi)          # more reduction = less signal
-    a = level(r, fc, nfft, nsamp, reps)
+    a = level(r, fc, nfft, nsamp, reps, comb_hz)
     applied_lo = r.set_ifgr(ifgr_lo)
-    b = level(r, fc, nfft, nsamp, reps)
+    b = level(r, fc, nfft, nsamp, reps, comb_hz)
     out = {"fc": fc, "hi": a, "lo": b,
            "ifgr_hi": ifgr_hi, "ifgr_lo": ifgr_lo,
            "ifgr_hi_applied": applied_hi, "ifgr_lo_applied": applied_lo}
@@ -164,6 +171,9 @@ def main():
                          "is treated as a candidate filter edge")
     ap.add_argument("--refine-khz", type=float, default=200.0,
                     help="bisect each candidate edge to this resolution; 0 = skip")
+    ap.add_argument("--comb", type=float, default=None,
+                    help="the comb frequency actually injected, Hz. Set it "
+                         "explicitly; a wrong value hides inside the fitted scale.")
     ap.add_argument("--config", default=None)
     ap.add_argument("--out", default="rspbands.jsonl")
     ap.add_argument("--who", default="caleb")
@@ -186,8 +196,8 @@ def main():
             for fc in grid:
                 got = r.set_freq_checked(fc)
                 p = probe(r, got, a.nfft, nsamp, a.ifgr_hi, a.ifgr_lo,
-                          a.linear_tol_db, a.reps, a.min_discriminant)
-                p["config"] = a.config
+                          a.linear_tol_db, a.reps, a.min_discriminant, a.comb)
+                p["config"] = a.config; p["comb_hz"] = a.comb
                 p["t"] = time.time()
                 pts.append(p)
                 fh.write(json.dumps(p) + "\n"); fh.flush()
@@ -253,8 +263,8 @@ def main():
                     m = 0.5 * (lo_f + hi_f)
                     got = r.set_freq_checked(m)
                     p = probe(r, got, a.nfft, nsamp, a.ifgr_hi, a.ifgr_lo,
-                              a.linear_tol_db, a.reps, a.min_discriminant)
-                    p["config"] = a.config; p["t"] = time.time(); p["bisect"] = True
+                              a.linear_tol_db, a.reps, a.min_discriminant, a.comb)
+                    p["config"] = a.config; p["comb_hz"] = a.comb; p["t"] = time.time(); p["bisect"] = True
                     fh.write(json.dumps(p) + "\n"); fh.flush()
                     if not (p["ok"] and p.get("grid_trusted")):
                         print(f"     {m/1e6:.3f} MHz unusable ({p.get('why')}) "
