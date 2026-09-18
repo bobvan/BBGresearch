@@ -69,6 +69,69 @@ evidence of identity. And the timescales argue against it: a 4394 Hz dither aver
 `√1920 = 44×` inside a 0.437 s capture, to about **53 ps**, so it should be invisible at the τ
 where the floor lives.
 
+## CONFIRMED 2026-09-18, and the sideband family is sinc
+
+Caleb read the servo correction directly (−28.79 to −28.84 ppm) and logged it against `f_m` 14
+times over 282 s:
+
+| | |
+|---|---|
+| predicted from the servo alone | 4396.78 Hz |
+| **measured** | **4396.72 Hz** — 14 ppm of `f_m` |
+| correlation with the servo | **+0.918** |
+| slope | +151.7 ± 18.9 Hz/ppm vs **125 predicted** (1.4σ) |
+
+**`f_m` tracks the servo in real time.** And the slope has a prettier form than either of us first
+wrote: `d(f_m)/d(adj) = f_comb × per_ns/8`, and `per_ns = 10⁹/f_comb`, so **`f_comb` cancels** —
+it is `10⁹/8 = 125 Hz/ppm` **for any comb frequency**. The nominal fraction sets the *offset*;
+nothing sets the *slope*. (My earlier claim that 32 kHz "hides" the servo dependence was wrong:
+it displaces it, and the servo test needed no comb change at all.)
+
+### The sidebands follow sinc, not Bessel
+
+The modulation is a **sawtooth**, so Bessel functions do not apply. For a phase ramp of
+peak-to-peak excursion `Δ = 2πf·8 ns`, the line amplitudes are **`sinc(f/125 MHz − k)`**. Two
+predictions fall out, and the first lands on a decimal place Caleb had already measured:
+
+- **carrier and first sideband are EQUAL at exactly 62.5 MHz** (= 125 MHz ÷ 2) — measured as
+  "above ~62 MHz the first sideband is stronger than the carrier";
+- **the carrier NULLS at `f = n × 125 MHz`**, where the sawtooth spans exactly 2π and the
+  modulation degenerates into a pure frequency shift.
+
+| f_RF | f/125 MHz | carrier | k=1 | dominant k | apparent offset |
+|---|---|---|---|---|---|
+| 30 MHz | 0.240 | −0.8 dB | −10.9 | 0 | 0 |
+| **62.5 MHz** | 0.500 | −3.9 dB | −3.9 | 0 | **crossover** |
+| 125 MHz | 1.000 | **null** | 0.0 | 1 | 4.40 kHz |
+| 521 MHz | 4.168 | −28.3 dB | −25.9 | **4** | **17.59 kHz** |
+| 545 MHz | 4.360 | −23.6 dB | −21.3 | **4** | **17.59 kHz** |
+
+### The artefact looks exactly like a receiver clock error
+
+The dominant line is `k = round(f/125 MHz)`, so the apparent frequency error is **`k·f_m`** — not
+a flat 4394 Hz. And since `k ≈ f/125 MHz`,
+
+```
+k·f_m / f  ≈  f_m / 125 MHz  =  35.2 ppm,  constant in fractional terms
+```
+
+**A constant fractional frequency error is indistinguishable from a receiver clock error**, which
+raises a question worth settling before any of it is published: is the RTL-SDR's "−14.8 kHz LO
+offset that its driver misreports" this artefact rather than a receiver quirk? The model gives
+17.59 kHz at 500 MHz and 13.19 kHz at ~420 MHz, and −14.8 kHz sits between them.
+
+> **The test needs no new work.** The artefact is a property of the **comb**, not of any
+> receiver, so at the same RF it must appear **identically on the X310, the RSPduo and the
+> RTL-SDR**. Receiver-specific → a real quirk. Common to all three → ours. A simultaneous
+> multi-SDR capture settles it.
+
+### A consistency check nobody chose
+
+Every absolute comb-referenced result this project trusts sits **below 62.5 MHz**, where `k = 0`
+and the artefact vanishes — WWV at 10 MHz to +0.12 ppb, the AM carriers near 1 MHz, the LF work.
+Every suspect one is above. **The model predicts exactly where our record is clean**, and that
+split was not chosen by anyone.
+
 ## Consequences already banked
 
 - **Absolute comb-referenced frequencies above ~62 MHz are suspect.** Above that the first
