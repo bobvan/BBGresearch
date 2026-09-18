@@ -116,7 +116,7 @@ def clock_ratio(P, L, n, fc, rate, S_bins, b0_bins, binhz, nlines=41):
     the two channels. The fine line positions fitted over the full span are the way to get
     both properties at once."""
     found = []
-    rs, ws, ns, fs = [], [], [], []
+    rs, ws, ns, fs, ks_used = [], [], [], [], []
     half = nlines//2
     for k in range(-half, half+1):
         f_coarse = fc + (b0_bins + k*S_bins)*binhz
@@ -149,25 +149,90 @@ def clock_ratio(P, L, n, fc, rate, S_bins, b0_bins, binhz, nlines=41):
         return None
     for k, pk in found:
         nh = n_ref + (k - k_ref)
-        ns.append(float(nh)); fs.append(pk["hz"])
+        ns.append(float(nh)); fs.append(pk["hz"]); ks_used.append(k)
         ws.append(10**(pk["snr_db"]/10.0))
         rs.append(nh*COMB_HZ/pk["hz"])
     if len(ns) < 8:
         return None
     ns = np.array(ns); fs = np.array(fs); ws = np.array(ws); rs = np.array(rs)
-    # weighted straight-line fit of f against n
-    W = ws/ws.sum()
-    mn, mf = float((W*ns).sum()), float((W*fs).sum())
-    cov = float((W*(ns-mn)*(fs-mf)).sum()); var = float((W*(ns-mn)**2).sum())
-    if var <= 0:
+    ks = np.array(ks_used, float)
+
+    # TWO INTERLEAVED COMBS ARE POSSIBLE, so fit each PARITY and keep the better.
+    #
+    # Measured at 543 MHz: the window holds two line sets, each spaced exactly 64000 Hz,
+    # offset from each other by 29817.6 Hz -- not the 32000 that one comb would give. The
+    # stronger set (35-37 dB) sits at mod 32000 ~ 17290, consistent with our comb plus the
+    # -14.8 kHz LO offset; the weaker (30-32 dB) is something else. A fitter assuming one
+    # 32 kHz grid alternates between them and produces residuals that flip sign every line:
+    # +1125, -1054, +1129, -1050, ... Trimming cannot help, because it is not an outlier --
+    # half the points are systematically wrong.
+    #
+    # Fitting by parity costs nothing when there is only one comb (both halves give the
+    # same answer) and rescues the case when there are two.
+    def fit_subset(sel):
+        if sel.sum() < 8:
+            return None
+        W = ws[sel]/ws[sel].sum()
+        n_, f_ = ns[sel], fs[sel]
+        mn, mf = float((W*n_).sum()), float((W*f_).sum())
+        var = float((W*(n_-mn)**2).sum())
+        if var <= 0:
+            return None
+        sl = float((W*(n_-mn)*(f_-mf)).sum())/var
+        ic = mf - sl*mn
+        return sl, ic, float(np.std(f_ - (sl*n_ + ic))), int(sel.sum())
+
+    cands = []
+    for lab, sel in (("all", np.ones(len(ns), bool)),
+                     ("even", (ks % 2) == 0), ("odd", (ks % 2) != 0)):
+        got = fit_subset(sel)
+        if got:
+            cands.append((got[2], lab, sel, got))
+    if not cands:
         return None
-    slope = cov/var
-    intercept = mf - slope*mn
+    cands.sort(key=lambda t: t[0])
+    _, parity, best_sel, _ = cands[0]
+
+    # ROBUST straight-line fit on the chosen subset: fit, reject outliers, refit.
+    #
+    # A comb line's search window can be captured by something that is not a comb line.
+    # ch26's 2.4 MHz window sits INSIDE the ATSC channel (541.8-544.2 MHz), so live
+    # payload -- which moves with programme content -- sometimes wins the argmax within
+    # 0.25 of a spacing. A single captured line among 41 wrecks a plain least-squares fit
+    # while leaving every other diagnostic looking healthy: measured on two runs an hour
+    # apart, same code and same pad, 73 lines found and 41 used in both, discriminant 16.2
+    # against 16.5 dB, and fit residuals of 0.03 Hz and 1087.76 Hz.
+    #
+    # Trimming is the whole fix. The comb lines are exactly collinear by construction, so
+    # anything far off the line is not one of them.
+    keep = best_sel.copy()
+    slope = intercept = None
+    for _ in range(4):
+        W = ws[keep]/ws[keep].sum()
+        n_, f_ = ns[keep], fs[keep]
+        mn, mf = float((W*n_).sum()), float((W*f_).sum())
+        var = float((W*(n_-mn)**2).sum())
+        if var <= 0 or keep.sum() < 8:
+            return None
+        slope = float((W*(n_-mn)*(f_-mf)).sum())/var
+        intercept = mf - slope*mn
+        res = fs - (slope*ns + intercept)
+        sd = float(np.std(res[keep]))
+        if sd <= 0:
+            break
+        new = best_sel & (np.abs(res) < max(4.0*sd, 5.0))   # 5 Hz floor
+        if new.sum() < 8 or (new == keep).all():
+            break
+        keep = new
+    if slope is None or keep.sum() < 8:
+        return None
     r_slope = COMB_HZ/slope
-    resid = fs - (slope*ns + intercept)
+    resid = fs[keep] - (slope*ns[keep] + intercept)
+    n_trimmed = int((~keep).sum())
     # the LO offset implied by the intercept, in Hz at the tuning
     lo_err = float(intercept - fc*(1.0 - 1.0/r_slope)) if r_slope else None
-    return {"r": float(r_slope), "n_used": len(ns),
+    return {"r": float(r_slope), "n_used": int(keep.sum()), "n_trimmed": n_trimmed,
+            "parity": parity,
             "scatter_ppm": float(np.std(rs)*1e6),
             "sem_ppm": float(np.std(rs)/math.sqrt(len(rs))*1e6),
             "r_abs": float(np.sum(rs*ws)/np.sum(ws)),
@@ -237,6 +302,8 @@ def block(a, nfft, tune, carrier_hz):
                        "r_abs": (cr or {}).get("r_abs"),
                        "ppm_abs": ((cr["r_abs"]-1)*1e6 if cr and cr.get("r_abs") else None),
                        "fit_resid_hz": (cr or {}).get("fit_resid_hz"),
+                       "n_trimmed": (cr or {}).get("n_trimmed"),
+                       "parity": (cr or {}).get("parity"),
                        "lo_err_hz": (cr or {}).get("lo_err_hz"),
                        "anchor_hz": (anchor or {}).get("hz"),
                        "anchor_snr_db": (anchor or {}).get("snr_db"),
