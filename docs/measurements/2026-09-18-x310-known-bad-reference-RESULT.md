@@ -82,16 +82,61 @@ Three facts that constrain it, and do not yet explain it:
 resolved.** The clock ratio (slope) and every differential result are unaffected;
 the anchor-referenced absolute frequency is.
 
-### The decisive test, not yet run
+### RESULT of the decisive test: there is no tuning raster
 
-Sweep the X310's requested frequency in small steps **in shuffled order** — the
-design that broke the drift/RF confound in
-`2026-09-18-rspduo-clock-and-lo.md` — and watch the fitted LO offset. If it
-tracks the request in a sawtooth, it is a synthesiser tuning raster that
-`get_rx_freq()` is not fully reporting, and the X310's GNSS-locked LO is innocent.
-If it does not move, the offset belongs to the comb and the injector is where to
-look. The X310 is the right instrument for this precisely because its reference is
-known good.
+Run 2026-09-18, `tools/x310raster.py`. 49 points, deltas from ±1 Hz to ±100 kHz
+in **shuffled order**, with the base frequency re-measured every four points so
+drift is measured rather than assumed. 49/49 usable.
+
+```
+  DRIFT, from the base points ALONE: +12.50 Hz/min (scatter about it 5.67 Hz)
+  d(lo_err) / d(request) = +0.0098      (-1 = LO stuck on a raster; 0 = LO tracks)
+```
+
+**+0.0098, not −1.** Move the request by a full comb spacing and the fitted offset
+does not follow. `get_rx_freq()` returns the request exactly at every point. Per
+delta, once drift is removed, every step from ±50 Hz to ±64 kHz gives a ratio of
+0.000 to 0.04; the ±1 to ±20 Hz points scatter by ±5–10 Hz, which is the
+measurement noise (5.67 Hz) and carries no information either way. Two outliers of
+38 — the −64 kHz and +100 kHz points, +4354 and +6389 Hz — are not multiples of a
+spacing and are unexplained; they do not change the slope.
+
+**So the X310's LO tracks where it is told, and the offset is not a synthesiser
+raster.** Combined with the reference being GNSS-disciplined, the tuning path is
+exonerated.
+
+### A second, independent argument from the same run
+
+The base points — one frequency, measured eleven times across the run — drift at
+**+12.50 Hz/min**, which at 516.5 MHz is **+0.024 ppm/min**. A GNSS-disciplined
+reference does not drift at 1.5 ppm/hour. So whatever is drifting, it is not the
+X310's reference either.
+
+Both arguments point the same way: **away from the receiver, toward the comb or
+the analysis.** Note that this morning's RSPduo run measured −12.8 Hz/min at
+521 MHz — the same magnitude, the opposite sign, hours apart on a different
+receiver. Suggestive, but two points is not a pattern and the sign disagrees.
+
+### What separates the last two candidates — and the instrument is already here
+
+At one tuning the fit determines the offset only **modulo one comb spacing**:
+−14,580 Hz and +17,420 Hz are the same measurement. So a real comb offset and a
+harmonic-numbering artefact cannot be told apart at UHF from this data.
+
+**The BasicRX on the X310's slot B settles it by construction.** It is LO-free —
+no mixer, no synthesiser, straight to the ADC — so the LO-offset term *cannot
+exist*. If `lo_err` still reads non-zero there, the offset lives in the comb or in
+the analysis and every receiver is exonerated at once. If it reads zero, the
+tuning path is implicated after all and the two arguments above are wrong.
+
+It also covers DC–250 MHz, bracketing the 10 MHz point where the RSPduo read
+**+0.9 Hz** — so one board, one clock, one analysis can measure the offset where
+it is negligible and where it is large. It has hardware timestamps too
+([[basicrx-two-rate]]).
+
+Requires moving the feed from RF A RX2 to RF B RX2. Nothing else changes.
+
+
 
 ## Conditions
 
