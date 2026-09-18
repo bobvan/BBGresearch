@@ -51,6 +51,37 @@ can transmit into its own receiver with no external anything.
 | **EXTTS input, with a positive control** | a pin is wired and can receive | `tools/sdpin.py` | four consecutive nulls that were not evidence, because the detector had never detected anything |
 | **Capture losslessness** — short buffers, wall-clock vs sample count, signal continuity | the samples are all there | `rtldirect.py` | dropped samples the driver never reports |
 
+## ⚠ A check we LOST, and the fix — front-end compression
+
+**Added 2026-09-18.** Retiring the odd/even comb control removed our only compression detector,
+and nothing replaced it.
+
+The old signature worked because **compression generates even harmonics**: at 190 MHz, raising
+gain drove the odd lines +26.42 → +20.79 dB while the even positions went +14.73 → **+23.44**,
+with the ADC peak at 0.78 of full scale. Odd down, even up, unmistakable.
+
+Two things then happened. The absolute even/odd ratio became **confounded**, because the source
+itself emits even harmonics at `|tan(πne)|` from a ~13.7 ppm duty error. And the replacement
+control — **on-grid versus mid-grid — is blind to compression by construction**, because
+compression products are harmonics of the comb and therefore land *on* the grid, never at the
+midpoints.
+
+> **The fix: use the old signature differentially in gain, not absolutely.** A duty error does
+> not change with receiver gain; compression does.
+>
+> | even/odd as gain rises | means |
+> |---|---|
+> | **flat** | the even content is the source's duty error — the front end is linear |
+> | **rises** | compression, and the rate of rise is the margin |
+>
+> Still a within-capture control, immune to the duty confound, and it costs one extra column on
+> a gain sweep that is usually being run anyway.
+
+**This is the instrument needed before changing the injector pad**, and it belongs in Tier 2.
+Until it is written, any statement that the front end is linear at a new drive level rests on
+arithmetic rather than measurement — and this project has been wrong about level arguments
+before.
+
 ## Tier 3 — calibrations. Minutes to overnight, external reference or human.
 
 Not POST candidates. Listed so bring-up knows what still has to be done by hand.
