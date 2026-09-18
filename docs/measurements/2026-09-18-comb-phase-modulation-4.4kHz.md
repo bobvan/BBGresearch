@@ -360,3 +360,63 @@ The alternative is the null on the **WBX**, which does escape the k-identificati
 objection — its LO is GNSS-disciplined and `get_rx_freq()` returns the actual
 tuned frequency ([[tv-survey-method]]) — but it would still be looking into the
 air band, and it needs the feed moved back to RF A.
+
+## RESOLVED: the tick is nominal. 8.13 ns is excluded
+
+`tools/combtick.py`, 17 points 30–95 MHz on the LO-free BasicRX, 3 passes each,
+fitting the whole sinc envelope rather than hunting the crossing.
+
+| MHz | carrier dB | k1 dB | carrier − k1 | spread |
+|---|---|---|---|---|
+| 30.016 | 63.44 | 52.92 | **+10.53** | 0.78 |
+| 38.112 | 63.30 | 56.14 | +7.17 | 0.47 |
+| 46.240 | 59.55 | 55.46 | +4.09 | 0.58 |
+| 54.368 | 57.26 | 54.84 | +2.42 | 0.10 |
+| 58.432 | 55.98 | 54.45 | +1.53 | 0.58 |
+| 66.560 | 48.32 | 49.29 | −0.97 | 0.78 |
+| 70.624 | 48.47 | 50.93 | −2.47 | 0.69 |
+| 78.752 | 43.66 | 48.19 | −4.54 | 0.45 |
+| 82.816 | 39.61 | 45.64 | **−6.04** | 0.70 |
+
+```
+  12 clean points
+  f_tick = 126.380 MHz   (tick 7.9126 ns)
+  1 sigma  125.510 .. 127.260 MHz
+  chi2_min 7.47 on 11 dof
+
+  8.0000 ns (nominal, 125 MHz)   delta-chi2   2.59   CONSISTENT (1.6 sigma)
+  8.1300 ns (123.001 MHz)        delta-chi2  16.02   EXCLUDED (4 sigma)
+```
+
+**The nominal 8 ns SYSTIM tick stands, and the 61.5 MHz crossing was scatter** —
+as suspected, it rested on a single −2.3 σ point. The best fit sits 1.1% high at
+7.91 ns, 1.6 σ from nominal, which is not a discrepancy worth chasing.
+
+The ratio spans +10.53 to −6.04 dB across the sweep, against ±1.8 dB over the
+earlier five-point crossover range. That 5× larger lever is the whole reason this
+worked where the crossover did not, and it is why the null was never needed.
+
+### Two flaws in this run, neither fatal, both worth knowing
+
+**1. The contamination monitor mostly flagged a real comb line.** The persistent
+peak at **+13170 Hz is 3·f_m = 13190 Hz** — the k=3 sideband. My exclusion list
+covered only k = 0, ±1, ±2, so the monitor reported the receiver's own signal as
+a contaminant on nearly every row. It did not corrupt the fit (those rows were
+kept), but the monitor was not doing the job it was built for, and on a row where
+a *genuine* carrier appeared it would have been indistinguishable. Extend the
+exclusion to ±3 before reusing this.
+
+**2. Five points were excluded, and only some deserved it.** 62.496 MHz was
+dropped on a +2193 Hz peak — half of f_m, which is not a line the model predicts
+and is worth understanding. 86.9/90.9/95.0 MHz sit in the FM broadcast band and
+show both a rising spread (2.7, 2.4, 1.7 dB against ≤0.8 elsewhere) and a
+collapsing carrier level, so those exclusions are sound.
+
+## Where this leaves the artefact
+
+The mechanism is settled: **SYSTIM tick quantization, 8 ns nominal, sawtooth phase
+modulation at `f_m = f_comb·frac(per_ns/(8(1+adj)))`, depth one tick, line
+amplitudes `|sinc(f/125 MHz − k)|`.** Predicted from the ts2phc correction to
+0.06 Hz in frequency and 0.40 dB RMS in amplitude, seen identically on three
+receiver architectures, and it accounts for every "LO offset" this project has
+measured above 62.5 MHz.
