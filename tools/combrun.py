@@ -229,19 +229,43 @@ def clock_ratio(P, L, n, fc, rate, S_bins, b0_bins, binhz, nlines=41):
     r_slope = COMB_HZ/slope
     resid = fs[keep] - (slope*ns[keep] + intercept)
     n_trimmed = int((~keep).sum())
-    # the LO offset implied by the intercept, in Hz at the tuning
-    lo_err = float(intercept - fc*(1.0 - 1.0/r_slope)) if r_slope else None
+    # THE LO OFFSET, from the intercept. Model: f_app = [LO_rep - LO_act/r] + (32000/r)*n,
+    # so intercept = LO_rep - LO_act/r with LO_rep = fc, giving LO_act = (fc - intercept)*r
+    # and the offset delta = LO_rep - LO_act. Logged per block because
+    # rtlsdr_get_center_freq reports the REQUEST, not the reality -- so storing the measured
+    # offset makes every absolute frequency in the file retrospectively correctable.
+    lo_err = float(fc - (fc - intercept)*r_slope) if r_slope else None
+
+    # THE OTHER PARITY IS THE INTERFERER. Two interleaved 64 kHz combs are present; we fit
+    # the stronger and discard the weaker, so its parameters are already in hand. Recording
+    # them costs nothing and answers "was an unidentified comb in the band during this
+    # measurement" from data rather than from memory.
+    other = None
+    other_sel = ((ks % 2) != 0) if parity == "even" else ((ks % 2) == 0)
+    if parity != "all" and other_sel.sum() >= 8:
+        g2 = fit_subset(other_sel)
+        if g2:
+            sl2, ic2, res2, n2 = g2
+            # offset between the two grids at band centre, and how strong it is
+            f_mid_ours = slope*float(np.median(ns[keep])) + intercept
+            f_mid_other = sl2*float(np.median(ns[keep])) + ic2
+            other = {"spacing_hz": float(sl2), "n_lines": int(n2),
+                     "resid_hz": float(res2),
+                     "offset_hz": float(f_mid_other - f_mid_ours),
+                     "level_db": float(10*np.log10(np.mean(ws[other_sel]))),
+                     "level_rel_db": float(10*np.log10(np.mean(ws[other_sel])
+                                                       / np.mean(ws[keep])))}
     return {"r": float(r_slope), "n_used": int(keep.sum()), "n_trimmed": n_trimmed,
             "parity": parity,
             "scatter_ppm": float(np.std(rs)*1e6),
             "sem_ppm": float(np.std(rs)/math.sqrt(len(rs))*1e6),
             "r_abs": float(np.sum(rs*ws)/np.sum(ws)),
             "fit_resid_hz": float(np.std(resid)),
-            "lo_err_hz": lo_err}
+            "lo_err_hz": lo_err, "interferer": other}
 
 
-def block(a, nfft, tune, carrier_hz):
-    r = Rtl(0, rate=a.rate, freq=tune, direct=0, gain=a.gain)
+def block(a, nfft, tune, carrier_hz, index=0):
+    r = Rtl(index, rate=a.rate, freq=tune, direct=0, gain=a.gain)
     try:
         t0 = time.time()
         x, rep = r.capture(a.nsamp)
@@ -305,6 +329,7 @@ def block(a, nfft, tune, carrier_hz):
                        "n_trimmed": (cr or {}).get("n_trimmed"),
                        "parity": (cr or {}).get("parity"),
                        "lo_err_hz": (cr or {}).get("lo_err_hz"),
+                       "interferer": (cr or {}).get("interferer"),
                        "anchor_hz": (anchor or {}).get("hz"),
                        "anchor_snr_db": (anchor or {}).get("snr_db"),
                        "anchor_n": (round(anchor["hz"]*r_clock/COMB_HZ)
@@ -353,6 +378,10 @@ def main():
                          "flagged is already being taken either way -- and 12/12 smoke "
                          "blocks were clean.")
     ap.add_argument("--serial", default="BBG0")
+    ap.add_argument("--dongles", default="BBG0:22,BBG1:19/22",
+                    help="serial:chan[/chan2] per dongle, comma separated. A second "
+                         "channel switches at --switch-hours.")
+    ap.add_argument("--switch-hours", type=float, default=4.0)
     ap.add_argument("--pn511", action="store_true",
                     help="also score PN511 field syncs per block (Survey's callable)")
     ap.add_argument("--search-hz", type=float, default=20e3)
@@ -366,71 +395,94 @@ def main():
     nfft = 1 << 20
     if a.pn511 and not load_pn511():
         a.pn511 = False
+    CH = {"19": (501.0e6, 500.309441e6), "22": (519.0e6, 518.309441e6),
+          "26": (543.0e6, 542.309441e6), "27": (549.0e6, 548.309441e6)}
 
-    chans = []
-    for spec in a.channels.split(","):
-        ch, tu, pi = spec.split(":")
-        chans.append({"chan": ch, "tune": float(tu), "pilot": float(pi)})
-    meta = {"cond": "_meta", "channels": chans, "serial": a.serial,
-            "rate": a.rate, "nsamp": a.nsamp, "gain": a.gain, "period": a.period,
-            "hours": a.hours, "comb_hz": COMB_HZ, "nfft": nfft, "t0": time.time(),
-            "chain": "comb->highpass no pad; PPS->3dB pad; resistive splitter; ANTENNA fitted"}
-    for c in chans:
-        print(f"  ch{c['chan']}: tune {c['tune']/1e6:.4f} MHz, pilot "
-              f"{c['pilot']/1e6:.6f} MHz ({(c['pilot']-c['tune'])/1e3:+.1f} kHz off centre)")
-    print(f"  {a.hours:.1f} h at one block per {a.period:.0f} s "
-          f"= ~{int(a.hours*3600/a.period)} blocks\n")
-    deadline = time.time() + a.hours*3600
+    # TWO DONGLES, ONE SCHEDULE, NEVER CONCURRENT. Two simultaneous librtlsdr async reads
+    # hang on this host, so B is captured immediately after A inside one loop iteration --
+    # an offset of a few seconds, not zero. Far better than the 25 s alternation a single
+    # dongle needs, but it is NOT true simultaneity and a differential should not be quoted
+    # below ~30 s.
+    #
+    # B's channel switches once. Survey's call, and it is the right way round: BBG1 is
+    # coldest at the start (measured within-hour scatter falls 14.49 -> 1.81 ppb over six
+    # hours, monotonic), and the two-receiver run is a FLOOR measurement, so contamination
+    # inflates it and makes the calibration look worse than it is. The cross-transmitter
+    # differential hunts a parts-per-million effect and tolerates a warm dongle.
+    plan = []
+    for spec in a.dongles.split(","):
+        ser, chans = spec.split(":")
+        plan.append((ser, chans.split("/")))
+    # RESOLVE BY SERIAL, never by index. Index order is not stable across replug -- index 0
+    # used to be BBG2 and is now BBG0 -- and opening the wrong radio is a silent failure.
+    from rtldirect import serial_of as _ser
+    import ctypes as _ct
+    _lib = _ct.CDLL("librtlsdr.so.0")
+    _lib.rtlsdr_get_device_count.restype = _ct.c_uint32
+    found = {}
+    for i in range(_lib.rtlsdr_get_device_count()):
+        try:
+            found[_ser(i)] = i
+        except Exception:
+            pass
+    print(f"  {len(found)} dongle(s): " + ", ".join(f"{k!r}@{v}" for k, v in found.items()))
+    devs = []
+    for ser, chans in plan:
+        if ser not in found:
+            sys.exit(f"  !! no dongle with serial {ser!r} -- refusing to guess.")
+        devs.append({"serial": ser, "index": found[ser], "chans": chans})
+
+    meta = {"cond": "_meta", "serial": a.serial, "rate": a.rate, "nsamp": a.nsamp,
+            "gain": a.gain, "period": a.period, "hours": a.hours, "comb_hz": COMB_HZ,
+            "nfft": nfft, "t0": time.time(),
+            "plan": [{"serial": d["serial"], "chans": d["chans"]} for d in devs],
+            "switch_h": a.switch_hours,
+            "chain": "comb->13 dB pad; PPS->3dB pad; WILKINSON injector; ANTENNA fitted"}
+    for d in devs:
+        print(f"  {d['serial']} (index {d['index']}): "
+              + " then ".join(f"ch{c}" for c in d["chans"]))
+    print(f"  switch at {a.switch_hours:.1f} h; {a.hours:.1f} h total, "
+          f"one pass per {a.period:.0f} s\n")
+
+    t_end = time.time() + a.hours*3600
+    t0 = time.time()
     n = ok = 0
-    with radio("caleb", f"combrun.py {a.hours:.1f} h comb-referenced run, ch"
-                        + "/ch".join(c["chan"] for c in chans),
-               resource=f"rtl={a.serial}"):
+    from radiolock import radio as _radio
+    import contextlib
+    with contextlib.ExitStack() as stack:
+        for d in devs:
+            stack.enter_context(_radio("caleb", f"combrun.py {a.hours:.1f} h overnight",
+                                       resource=f"rtl={d['serial']}"))
         with open(a.out, "a") as fh:
             fh.write(json.dumps(meta) + "\n"); fh.flush()
-            while time.time() < deadline:
-                t_start = time.time()
-                ch = chans[n % len(chans)]
-                try:
-                    r = block(a, nfft, ch["tune"], ch["pilot"])
-                except Exception as e:
-                    r = {"t": time.time(), "clean": False, "why": f"exception: {e}"}
-                r["cond"] = "m"; r["chan"] = ch["chan"]; r["serial"] = a.serial
-                r["pilot_nominal_hz"] = ch["pilot"]
-                fh.write(json.dumps(r) + "\n"); fh.flush()
-                n += 1
-                good = bool(r.get("comb") and r["comb"].get("fit_ok")
-                            and r["comb"].get("ppm") is not None
-                            and r.get("carrier") and r.get("carrier_corrected_hz"))
-                if good:
-                    ok += 1
-                # A PROGRESS LINE MUST NEVER KILL THE RUN. The first launch died three
-                # blocks in because ppm was None on a block with too few usable comb
-                # lines and the format string could not take it -- the data was already
-                # safely on disk, and a cosmetic print threw away seven hours.
-                if n % 40 == 1:
+            while time.time() < t_end:
+                t_pass = time.time()
+                elapsed_h = (time.time() - t0)/3600.0
+                for d in devs:
+                    ch = d["chans"][0] if (len(d["chans"]) == 1 or
+                                           elapsed_h < a.switch_hours) else d["chans"][1]
+                    tune, pilot = CH[ch]
                     try:
-                        if good:
-                            c = r["comb"]
-                            pn = r.get("pn511")
-                            pnstr = (f"pn511 {pn['best']:4.1f}s {pn['n_over']:2d}/{pn['n_slots']}"
-                                     if pn else "pn511 -")
-                            print(f"  [{n:5d}] {time.strftime('%H:%M:%S')} "
-                                  f"ch{ch['chan']:>2s} ppm {c['ppm']:+8.3f} "
-                                  f"+/-{c['r_sem_ppm']:.4f} lines {c['lines_used']:3d} "
-                                  f"discrim {c['discriminant_db']:5.1f} "
-                                  f"pilot {r['carrier']['snr_db']:5.1f}dB {pnstr}",
-                                  flush=True)
-                        else:
-                            why = r.get("why") or ("no comb grid" if not r.get("comb")
-                                                   else "comb fit not usable")
-                            print(f"  [{n:5d}] {time.strftime('%H:%M:%S')} "
-                                  f"ch{ch['chan']:>2s} unusable: {why}", flush=True)
+                        r = block(a, nfft, tune, pilot, index=d["index"])
                     except Exception as e:
-                        print(f"  [{n:5d}] progress print failed: {e}", flush=True)
-                sleep = a.period - (time.time() - t_start)
+                        r = {"t": time.time(), "clean": False, "why": f"exception: {e}"}
+                    r["cond"] = "m"; r["chan"] = ch; r["serial"] = d["serial"]
+                    r["pilot_nominal_hz"] = pilot
+                    fh.write(json.dumps(r) + "\n"); fh.flush()
+                    n += 1
+                    if r.get("comb") and r["comb"].get("ppm") is not None \
+                            and r.get("carrier_corrected_hz"):
+                        ok += 1
+                if n % 80 < len(devs):
+                    try:
+                        print(f"  [{n:6d}] {time.strftime('%H:%M:%S')} "
+                              f"{elapsed_h:4.2f}h  {ok}/{n} usable", flush=True)
+                    except Exception:
+                        pass
+                sleep = a.period - (time.time() - t_pass)
                 if sleep > 0:
                     time.sleep(sleep)
-    print(f"\n  {n} blocks, {ok} usable -> {a.out}")
+    print(f"\n  {n} rows, {ok} usable -> {a.out}")
 
 
 if __name__ == "__main__":
