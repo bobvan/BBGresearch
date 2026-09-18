@@ -160,6 +160,35 @@ class Rsp:
         self.gain_overall = self.dev.getGain(SOAPY_SDR_RX, 0)
         return self.ifgr
 
+    def set_freq(self, hz):
+        """Retune, and return what the tuner reports.
+
+        Exists so no caller has to type a Soapy direction constant.  Passing 0
+        positionally means SOAPY_SDR_TX -- on a receive-only device that call
+        silently does NOTHING, and a whole frequency scan then measures one
+        frequency while printing the numbers it was asked for.  Verify the
+        readback against the request; see `set_freq_checked`.
+        """
+        self.dev.setFrequency(SOAPY_SDR_RX, 0, float(hz))
+        self.freq = self.dev.getFrequency(SOAPY_SDR_RX, 0)
+        self.freq_req = float(hz)
+        return self.freq
+
+    def set_freq_checked(self, hz, tol_hz=2e3):
+        """Retune and REFUSE to continue if the tuner did not go there.
+
+        The readback is the tuner's idea of where it is, not the truth -- the comb
+        measures a real LO offset of up to -14.4 kHz that this will never show.
+        It does catch the failure that matters here: a retune that did not happen
+        at all.
+        """
+        got = self.set_freq(hz)
+        if abs(got - float(hz)) > tol_hz:
+            raise RuntimeError(
+                f"retune refused: asked {hz/1e6:.6f} MHz, tuner reports "
+                f"{got/1e6:.6f} MHz (>{tol_hz:.0f} Hz away)")
+        return got
+
     def set_rfgr(self, rfgr):
         self.dev.setGain(SOAPY_SDR_RX, 0, "RFGR", float(rfgr))
         self.rfgr = self.dev.getGain(SOAPY_SDR_RX, 0, "RFGR")

@@ -54,6 +54,10 @@ def analyse(x, fc, rate, nfft):
     """One block -> grid fit + two-parameter clock/LO fit.  Same path as combrun."""
     if len(x) < nfft:
         return {"error": f"block too short: {len(x)} < {nfft}"}
+    # Clipping evidence FIRST, on the raw block, because every level number below
+    # is meaningless if the ADC was against the rail.
+    adc_peak = float(max(np.abs(x.real).max(), np.abs(x.imag).max()))
+    clip_frac = float(np.mean((np.abs(x.real) >= 0.999) | (np.abs(x.imag) >= 0.999)))
     # P MUST BE IN dB, exactly as combrun.block() builds it.  fit_grid ->
     # pick_lines thresholds at `median + 12`, and on_and_mid subtracts a median:
     # both are dB statements.  Handed linear magnitude they still "work" and
@@ -66,7 +70,8 @@ def analyse(x, fc, rate, nfft):
     P = 20 * np.log10(np.abs(Xc) + 1e-20)
     del Xc
     binhz = rate / nfft
-    out = {"floor_db": float(np.median(P)), "binhz": binhz}
+    out = {"floor_db": float(np.median(P)), "binhz": binhz,
+           "adc_peak": adc_peak, "clip_frac": clip_frac}
 
     g = cc.fit_grid(P, fc, rate, nfft)
     if g is None:
@@ -83,6 +88,12 @@ def analyse(x, fc, rate, nfft):
     out["comb"] = {
         "spacing_hz": sp, "resid_hz": rms * binhz, "n_lines": nline,
         "on_db": on, "mid_db": mid,
+        # ABSOLUTE line level, not line-over-floor.  on_and_mid subtracts the
+        # median, which is right for a discriminant and wrong for a gain
+        # transfer curve: compression is a departure from 1 dB/dB in the LINE
+        # level, and if the floor compresses too the ratio hides it.
+        "line_abs_db": (on + out["floor_db"]) if on is not None else None,
+        "mid_abs_db": (mid + out["floor_db"]) if mid is not None else None,
         "discriminant_db": (on - mid) if (on is not None and mid is not None) else None,
         "fit_ok": bool(cc.fit_ok({"spacing_hz": sp, "resid_hz": rms * binhz,
                                   "n_lines": nline})),
@@ -130,10 +141,17 @@ def main():
     ap.add_argument("--rate", type=float, default=2e6)
     ap.add_argument("--bandwidth", type=float, default=None)
     ap.add_argument("--antenna", default=None)
-    ap.add_argument("--ifgr", type=float, default=40.0,
-                    help="IF gain REDUCTION in dB (larger = less signal). "
-                         "40 is well clear of the compressed IFGR-20 anchor.")
-    ap.add_argument("--rfgr", type=float, default=0.0)
+    ap.add_argument("--ifgr", default="40",
+                    help="IF gain REDUCTION in dB, comma-separated to sweep "
+                         "(LARGER = LESS signal).  Stay above ~26: IFGR 20 "
+                         "measured a peak of 0.86 full scale and is already "
+                         "compressed, so it cannot anchor a transfer curve.")
+    ap.add_argument("--rfgr", default="0",
+                    help="RF gain reduction / LNA state, comma-separated to sweep")
+    ap.add_argument("--config", default=None,
+                    help="what is physically in the RF chain, e.g. 'pad13'. "
+                         "Recorded verbatim; the script cannot verify it, and a "
+                         "wrong label is indistinguishable from a wrong result.")
     ap.add_argument("--blocks", type=int, default=5)
     ap.add_argument("--nfft", type=int, default=1 << 20)
     ap.add_argument("--capture-s", type=float, default=2.2,
@@ -144,7 +162,15 @@ def main():
     a = ap.parse_args()
 
     freqs = [float(v) for v in a.freqs.split(",")]
+    ifgrs = [float(v) for v in str(a.ifgr).split(",")]
+    rfgrs = [float(v) for v in str(a.rfgr).split(",")]
     nsamp = max(a.nfft, int(a.capture_s * a.rate))
+    sweeping = (len(ifgrs) > 1 or len(rfgrs) > 1)
+    if a.config is None:
+        print("  NO --config GIVEN.  Rows will be unlabelled, and an unlabelled "
+              "row cannot be A/B'd against a pad change later.")
+    else:
+        print(f"  CONFIG DECLARED: {a.config!r} -- unverifiable by this script.")
 
     print(f"  comb {COMB_HZ:.0f} Hz · rate {a.rate/1e6:.3f} MS/s · nfft {a.nfft} "
           f"({a.nfft/a.rate*1e3:.0f} ms analysed of {nsamp/a.rate*1e3:.0f} ms captured)")
@@ -154,56 +180,125 @@ def main():
     with radio(a.who, a.what, resource=a.devargs), open(a.out, "a") as fh:
         for fc_req in freqs:
             r = Rsp(a.devargs, rate=a.rate, freq=fc_req, bandwidth=a.bandwidth,
-                    antenna=a.antenna, ifgr=a.ifgr, rfgr=a.rfgr)
+                    antenna=a.antenna, ifgr=ifgrs[0], rfgr=rfgrs[0])
             try:
-                cond = r.conditions()
                 fc = r.freq          # what the tuner reports, not what we asked
                 print(f"\n  == {fc/1e6:.3f} MHz (requested {fc_req/1e6:.3f}) · "
                       f"bw {r.bandwidth/1e6:.3f} MHz · {r.antenna} ==")
-                rows = []
-                for i in range(a.blocks):
-                    x, rep = r.capture(nsamp)
-                    if x is None or not rep["clean"]:
-                        print(f"   blk {i}: CAPTURE NOT CLEAN -- excluded  "
-                              f"{ {k: rep[k] for k in ('received','overflows','timeouts','rate_check')} }")
+                if sweeping:
+                    print("   IFGR RFGR  line dB  mid dB  discrim  ADCpk  clip%  "
+                          "resid Hz       ppm       LO Hz")
+                for ifgr in ifgrs:
+                  for rfgr in rfgrs:
+                    r.set_ifgr(ifgr); r.set_rfgr(rfgr)
+                    cond = r.conditions()
+                    cond["config"] = a.config
+                    rows = []
+                    for i in range(a.blocks):
+                        x, rep = r.capture(nsamp)
+                        if x is None or not rep["clean"]:
+                            print(f"   IFGR {r.ifgr:4.0f} blk {i}: CAPTURE NOT CLEAN"
+                                  f" -- excluded  "
+                                  f"{ {k: rep[k] for k in ('received','overflows','timeouts','rate_check')} }")
+                            fh.write(json.dumps({"t": time.time(), "fc": fc,
+                                                 "conditions": cond, "capture": rep,
+                                                 "excluded": True}) + "\n")
+                            continue
+                        res = analyse(x, fc, r.rate, a.nfft)
+                        del x
+                        rows.append(res)
                         fh.write(json.dumps({"t": time.time(), "fc": fc,
                                              "conditions": cond, "capture": rep,
-                                             "excluded": True}) + "\n")
-                        continue
-                    res = analyse(x, fc, r.rate, a.nfft)
-                    del x
-                    rows.append(res)
-                    fh.write(json.dumps({"t": time.time(), "fc": fc,
-                                         "conditions": cond, "capture": rep,
-                                         "analysis": res}) + "\n")
-                    fh.flush()
-                    c = res.get("comb")
-                    if not c:
-                        print(f"   blk {i}: {res.get('why', 'no comb')}")
-                    elif c.get("ppm") is None:
-                        print(f"   blk {i}: grid found ({c['n_lines']} lines, "
-                              f"resid {c['resid_hz']:.2f} Hz) but the line fit failed")
-                    else:
-                        itf = c.get("interferer")
-                        print(f"   blk {i}: clock {c['ppm']:+10.4f} ppm   "
-                              f"LO {c['lo_err_hz']:+10.1f} Hz   "
-                              f"resid {c['fit_resid_hz']:7.3f} Hz   "
-                              f"{c['lines_used']:2d} lines ({c['parity']}, "
-                              f"{c['n_trimmed']} trimmed)   "
-                              f"discrim {c['discriminant_db']:.1f} dB"
-                              + (f"   [interferer {itf['spacing_hz']:.0f} Hz @ "
-                                 f"{itf['level_rel_db']:+.1f} dB]" if itf else ""))
-                s = summarise(rows, f"{fc/1e6:.3f} MHz")
-                if s:
-                    summaries.append(s)
-                    fh.write(json.dumps({"t": time.time(), "summary": s}) + "\n")
+                                             "analysis": res}) + "\n")
+                        fh.flush()
+                        c = res.get("comb")
+                        if sweeping:
+                            if not c or c.get("line_abs_db") is None:
+                                print(f"   {r.ifgr:4.0f} {r.rfgr:4.0f}   "
+                                      f"{'-- no grid --':>36}  "
+                                      f"{res.get('adc_peak', float('nan')):5.3f}  "
+                                      f"{res.get('clip_frac', 0)*100:5.2f}")
+                            else:
+                                print(f"   {r.ifgr:4.0f} {r.rfgr:4.0f}  "
+                                      f"{c['line_abs_db']:7.2f} {c['mid_abs_db']:7.2f}  "
+                                      f"{c['discriminant_db']:7.2f}  "
+                                      f"{res['adc_peak']:5.3f}  {res['clip_frac']*100:5.2f}  "
+                                      f"{(c.get('fit_resid_hz') or float('nan')):8.3f}  "
+                                      f"{(c.get('ppm') if c.get('ppm') is not None else float('nan')):+8.4f}  "
+                                      f"{(c.get('lo_err_hz') if c.get('lo_err_hz') is not None else float('nan')):+10.1f}")
+                        elif not c:
+                            print(f"   blk {i}: {res.get('why', 'no comb')}")
+                        elif c.get("ppm") is None:
+                            print(f"   blk {i}: grid found ({c['n_lines']} lines, "
+                                  f"resid {c['resid_hz']:.2f} Hz) but the line fit failed")
+                        else:
+                            itf = c.get("interferer")
+                            print(f"   blk {i}: clock {c['ppm']:+10.4f} ppm   "
+                                  f"LO {c['lo_err_hz']:+10.1f} Hz   "
+                                  f"resid {c['fit_resid_hz']:7.3f} Hz   "
+                                  f"{c['lines_used']:2d} lines ({c['parity']}, "
+                                  f"{c['n_trimmed']} trimmed)   "
+                                  f"discrim {c['discriminant_db']:.1f} dB"
+                                  + (f"   [interferer {itf['spacing_hz']:.0f} Hz @ "
+                                     f"{itf['level_rel_db']:+.1f} dB]" if itf else ""))
+                    lab = (f"{fc/1e6:.3f} MHz  IFGR {r.ifgr:.0f}  RFGR {r.rfgr:.0f}"
+                           if sweeping else f"{fc/1e6:.3f} MHz")
+                    sm = summarise(rows, lab)
+                    if sm:
+                        sm["config"] = a.config
+                        sm["ifgr"] = r.ifgr
+                        sm["rfgr"] = r.rfgr
+                        sm["fc"] = fc
+                        lv = [x["comb"]["line_abs_db"] for x in rows
+                              if x.get("comb") and x["comb"].get("line_abs_db") is not None]
+                        pk = [x["adc_peak"] for x in rows if "adc_peak" in x]
+                        cl = [x["clip_frac"] for x in rows if "clip_frac" in x]
+                        sm["line_abs_db_mean"] = float(np.mean(lv)) if lv else None
+                        sm["floor_db_mean"] = float(np.mean(
+                            [x["floor_db"] for x in rows if "floor_db" in x])) or None
+                        sm["adc_peak_max"] = float(np.max(pk)) if pk else None
+                        sm["clip_frac_max"] = float(np.max(cl)) if cl else None
+                        summaries.append(sm)
+                        fh.write(json.dumps({"t": time.time(), "summary": sm}) + "\n")
             finally:
                 r.close()
 
-    if summaries:
+    if summaries and sweeping:
+        print(f"\n  GAIN TRANSFER (config {a.config!r}, {COMB_HZ:.0f} Hz comb, "
+              f"{a.nfft/a.rate*1e3:.0f} ms analysed)")
+        print("  THE COMPRESSION TEST IS THE SLOPE OF line_abs_db AGAINST -IFGR.")
+        print("  In the linear region it is 1.00 dB/dB.  The discriminant is NOT a")
+        print("  compression detector: compression products of a comb land ON the")
+        print("  grid, so they raise the lines and the discriminant together.")
+        by_fc = {}
+        for s in summaries:
+            by_fc.setdefault(s["fc"], []).append(s)
+        for fc in sorted(by_fc):
+            g = sorted(by_fc[fc], key=lambda s: -s["ifgr"])
+            print(f"\n   {fc/1e6:.3f} MHz")
+            print("     IFGR  line dB   floor dB  discrim  ADCpk  clip%   "
+                  "d(line)/d(-IFGR)")
+            prev = None
+            for s in g:
+                slope = ""
+                if prev and s["line_abs_db_mean"] is not None \
+                        and prev["line_abs_db_mean"] is not None:
+                    dg = prev["ifgr"] - s["ifgr"]
+                    if dg:
+                        slope = f"{(s['line_abs_db_mean']-prev['line_abs_db_mean'])/dg:+8.3f}"
+                print(f"     {s['ifgr']:4.0f}  "
+                      f"{(s['line_abs_db_mean'] if s['line_abs_db_mean'] is not None else float('nan')):7.2f}  "
+                      f"{(s['floor_db_mean'] if s['floor_db_mean'] is not None else float('nan')):8.2f}  "
+                      f"{s['discriminant_db_median']:7.2f}  "
+                      f"{(s['adc_peak_max'] or float('nan')):5.3f}  "
+                      f"{(s['clip_frac_max'] or 0)*100:5.2f}   {slope}")
+                prev = s
+        print(f"\n  wrote {a.out}")
+    elif summaries:
         print("\n  SUMMARY (conditions: RSPduo, "
               f"{a.rate/1e6:.3f} MS/s, IFGR {a.ifgr} dB, RFGR {a.rfgr}, "
-              f"{a.nfft/a.rate*1e3:.0f} ms analysed, {COMB_HZ:.0f} Hz comb)")
+              f"{a.nfft/a.rate*1e3:.0f} ms analysed, {COMB_HZ:.0f} Hz comb, "
+              f"config {a.config!r})")
         print("     centre        clock ppm            LO offset Hz        resid  parity")
         for s in summaries:
             sem = f"+-{s['ppm_sem']:.4f}" if s["ppm_sem"] is not None else ""
