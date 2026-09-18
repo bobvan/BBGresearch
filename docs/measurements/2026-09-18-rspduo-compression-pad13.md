@@ -100,6 +100,65 @@ ripple — a live confounder given the 7–16 Ω input impedance measured at UHF
 (`dongle-input-impedance`) — is periodic in linear frequency and a filter edge
 sits at a frequency.
 
+### Result: one boundary located, at 419.92 MHz
+
+200 points, 5–1000 MHz, 5 MHz spacing, IFGR 59 and 50, 131 ms analysed, two
+blocks per gain. 143/200 usable (19 compressed, 38 untrusted grid).
+
+```
+EDGE at 419.9219 MHz +-78 kHz     level steps 19.6 -> 33.8 dB   (+14.2 dB)
+```
+
+The step is +14.2 dB against a **local median change between neighbouring points
+of 0.42 dB** — a ratio of 34, by far the sharpest feature in the scan, and
+420 MHz is where the RSP family's band plan is usually described as switching.
+
+**Five other candidates were found and all five collapsed under bisection.** The
+grid fit fails between 685 and 875 MHz (discriminants −0.2 to +3.3 dB), so those
+candidates were artefacts of untrustworthy neighbours. The trust gate refusing to
+manufacture five boundaries is the gate working.
+
+**This matters to us directly.** A 14 dB step in how much comb reaches the
+receiver is a 14 dB change in the compression budget, and the UHF work at
+521 MHz sits *above* this edge while all the VHF work sits below it. It is
+consistent with the P1dB table: 21.6 dB of headroom at 521 MHz against 30.3 dB at
+190 MHz, with this boundary between them.
+
+### No boundary detectable between 5 and 260 MHz
+
+Re-scanned at **four times the processing gain** (1M-point FFT, 524 ms analysed)
+over 5–260 MHz at 5 MHz spacing. The measurement got cleaner — median level change
+between adjacent points fell from ~4 to 2.23 dB — and **no step cleared the
+threshold**. The band plan would put edges near 12, 30, 60, 120 and 250 MHz; none
+of them produces a step comparable to 420 MHz at this resolution. They are not
+excluded, but they are not there at the size 420 MHz is.
+
+### An unexplained hole: no comb between about 20 and 75 MHz
+
+Eleven consecutive points from 25 to 75 MHz return a discriminant of **−2.1 to
++3.2 dB** — the grid is landing on the midpoints, meaning there is no comb line
+structure to find. This is **not** a sensitivity limit: quadrupling the processing
+gain did not improve it, while the same fit gives 22.6 dB at 10 MHz and 24.1 dB at
+125 MHz. There is plenty of *power* in the band (levels 28–49 dB, and 42–49 dB
+from 60–75 MHz) — it simply is not our comb.
+
+| 5–15 MHz | 20–75 MHz | 80–140 MHz |
+|---|---|---|
+| 48.8–53.8 dB, discriminant 16–23 | 28–49 dB, discriminant ≈ **0** | 48–57 dB, discriminant 6–24 |
+
+**Ruled out: the receiver's notch filters.** The RSPduo has switchable FM (RF) and
+DAB notches, and `SoapySDRUtil --probe` annotates both `default=true`. Read back
+from the live device, `rfnotch_ctrl` and `dabnotch_ctrl` are both **`false`** —
+they are off. (Note the trap for later: the probe's `default=` annotation does not
+describe the live state. Read the setting, do not infer it.) Neither notch covers
+20–75 MHz in any case.
+
+**Not yet distinguished:** whether the hole is in the injected comb or in the
+receiver. The scan measures the whole path. The decisive test needs no new
+hardware — run the same scan with an RTL-SDR on the *same* chain, which covers
+roughly 24 MHz upward, and see whether the hole moves. Whatever moves is the
+receiver.
+
 ## Two bugs of mine, both silent, both corrected
 
 1. **`setFrequency(0, 0, f)` retunes nothing.** The positional `0` is
