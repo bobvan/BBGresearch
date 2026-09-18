@@ -115,6 +115,7 @@ def clock_ratio(P, L, n, fc, rate, S_bins, b0_bins, binhz, nlines=41):
     precision -- the coarse fit works at bin resolution and returned +11.6 and -109.7 ppm on
     the two channels. The fine line positions fitted over the full span are the way to get
     both properties at once."""
+    found = []
     rs, ws, ns, fs = [], [], [], []
     half = nlines//2
     for k in range(-half, half+1):
@@ -126,9 +127,28 @@ def clock_ratio(P, L, n, fc, rate, S_bins, b0_bins, binhz, nlines=41):
             continue
         if abs(pk["hz"] - f_coarse) > 0.25*COMB_HZ:
             continue
-        nh = round(pk["hz"]/COMB_HZ)
-        if nh <= 0:
-            continue
+        # HARMONIC NUMBERS COME FROM THE GRID INDEX, NOT FROM 41 SEPARATE ROUNDINGS.
+        # Rounding each line independently is one coin-flip per line, and the coin is
+        # nearly fair: the LO sits about -14.8 kHz off, so every line lands at n - 0.46,
+        # only 0.04 from flipping to n-1. A line pulled ~1.2 kHz by an ambient signal
+        # flips, and ONE flipped line among 41 injects a ~800 Hz residual into a fit whose
+        # clean value is 0.07 Hz -- measured: ch22 0.07 Hz, ch26 860.84 Hz, same code,
+        # same block count, 24 MHz apart.
+        #
+        # Consecutive detected lines differ by exactly one harmonic, so indexing off the
+        # grid makes ONE rounding decision instead of 41. An error then shifts every line
+        # together, which shows up as a constant offset and is obvious, rather than as
+        # scatter that quietly wrecks the slope.
+        found.append((k, pk))
+    if len(found) < 8:
+        return None
+    # one rounding, on the line closest to band centre
+    k_ref, pk_ref = min(found, key=lambda t: abs(t[0]))
+    n_ref = round(pk_ref["hz"]/COMB_HZ)
+    if n_ref <= 0:
+        return None
+    for k, pk in found:
+        nh = n_ref + (k - k_ref)
         ns.append(float(nh)); fs.append(pk["hz"])
         ws.append(10**(pk["snr_db"]/10.0))
         rs.append(nh*COMB_HZ/pk["hz"])
