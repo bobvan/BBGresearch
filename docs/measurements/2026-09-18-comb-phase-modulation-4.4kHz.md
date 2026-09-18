@@ -202,3 +202,109 @@ X310 F4BF0A · BasicRX RF B connector B, antenna `B`, ADC-digital gain 6.0 dB ·
 interpolation · centre snapped to a multiple of 32 kHz so the fold aligns with the
 n·32000 grid · 100 comb periods averaged · 32 kHz GNSS-disciplined comb, 7 dB pad ·
 NewHat.
+
+---
+
+# THE SIDEBAND MODEL, AND A RETRACTION IT FORCES
+
+Added 2026-09-18 after the mechanism was confirmed. The lead derived the line
+amplitudes; the verification here is mine.
+
+## The amplitudes are sinc, not Bessel
+
+The edge error is a **sawtooth** of one tick, so at RF frequency *f* the phase
+ramps through `Delta = 2*pi*f*8ns` per modulation period. For a linear phase ramp
+the Fourier coefficients are
+
+    |c_k| = |sinc(a - k)|,      a = f / 125 MHz,      sinc(x) = sin(pi x)/(pi x)
+
+**Not Bessel functions** — those are for sinusoidal PM, and assuming them is what
+made my inverted tau drift from 2.40 to 3.59 ns.
+
+Two consequences follow with no free parameters:
+
+* the carrier and the k=1 line are **equal at f = 62.5 MHz exactly** (a = 0.5);
+* the carrier **nulls completely at f = n x 125 MHz**, where the sawtooth spans
+  exactly 2*pi and the modulation degenerates into a pure frequency shift.
+
+### Measured, 5 passes per point, medians (X310 BasicRX, LO-free)
+
+| RF MHz | a | measured carrier − k1 | predicted | diff |
+|---|---|---|---|---|
+| 56.000 | 0.4480 | **+1.93** ± 0.43 | +1.81 | +0.12 |
+| 59.008 | 0.4721 | **+1.37** ± 0.56 | +0.97 | +0.40 |
+| 62.496 | 0.5000 | **−0.51** ± 0.22 | +0.00 | −0.51 |
+| 65.504 | 0.5240 | **−0.61** ± 0.45 | −0.84 | +0.23 |
+| 68.992 | 0.5519 | **−2.05** ± 0.68 | −1.81 | −0.24 |
+
+Residuals 0.40 dB RMS, no systematic sign. The measured zero crossing
+interpolates to **61.5 MHz against 62.5 predicted** — 1 MHz low, which at the
+0.29 dB/MHz slope and ~0.5 dB of scatter is about 1σ. Confirmed, with that
+stated.
+
+## The dominant line is k = round(a), so the error is k·f_m — NOT a flat offset
+
+| receiver | RF MHz | k | predicted, wrapped to ±16 kHz | **measured** | diff |
+|---|---|---|---|---|---|
+| RSPduo | 10.0 | 0 | 0.0 | +0.9 | +0.9 |
+| X310 BasicRX | 50.0 | 0 | 0.0 | −0.1 | −0.1 |
+| RSPduo | 80.0 | 1 | +4396.7 | +4406.1 | +9.4 |
+| X310 BasicRX | 80.0 | 1 | +4396.7 | +4389.9 | −6.8 |
+| RSPduo | 190.0 | 2 | +8793.4 | +8820.0 | +26.6 |
+| X310 WBX | 516.5 | 4 | −14413.1 | −14436.0 | −22.9 |
+| RSPduo | 521.0 | 4 | −14413.1 | −14354.9 | +58.2 |
+| **RTL-SDR** | **519.0** | **4** | **−14413.1** | **−14800.0** | **−386.9** |
+
+Every entry within ~60 Hz on one parameter, and that parameter was itself
+predicted from the ts2phc correction. The fit determines the intercept only
+modulo one comb spacing, which is why 4·f_m = +17,587 Hz appears as −14,413.
+
+**In fractional terms the error is k·f_m/f ≈ f_m/125 MHz = 35.2 ppm, constant** —
+which is indistinguishable from a receiver clock error, and that is exactly how
+we mis-read it.
+
+## RETRACTION: the RTL-SDR's −14.8 kHz "LO offset" is our comb artefact
+
+`rtlsdr-lo-offset-not-clock` records −14.8 kHz as an offset "the R820T2 PLL puts
+on the tuning". It was derived from the *frequency-dependence* of apparent ppm
+across ch22 (519 MHz) and ch26 (543 MHz). **Both have k = 4**, so the artefact is
+a fixed −14,413 Hz across both tunings — precisely what that derivation attributes
+to an LO. The residual −387 Hz (−0.75 ppm at 519 MHz) is a plausible real R820T2
+offset, so the figure is roughly **97% ours and 3% the receiver**.
+
+**Everything methodological in that memory stands**: use the slope not the ratio
+of absolute positions, index harmonics off the grid, and a contaminated `r` makes
+a corrected carrier worse. Only the causal attribution is withdrawn.
+
+There is a tidy confirmation inside it. That memory warns "every line lands at
+n − 0.46, only 0.04 from flipping". **14,413 / 32,000 = 0.4504.** The near
+coin-flip that cost so much debugging is a direct consequence of 4·f_m landing
+near half a comb spacing.
+
+## Three receivers, three architectures, one f_m
+
+| receiver | architecture | f_m measured |
+|---|---|---|
+| X310 BasicRX | no mixer, no LO | 4393–4422 Hz |
+| RSPduo | analog tuner | consistent with 4397 (via k·f_m at 80/190/521 MHz) |
+| RTL-SDR BBG0 | R820T2 tuner | 4415–4431 Hz at 140 MHz, harmonics to ±3 |
+
+Common to all three ⇒ it belongs to the comb, not to any receiver. That was the
+lead's proposed discriminator and it is passed.
+
+## The consistency check nobody chose
+
+Every absolute comb-referenced result we trust sits **below 62.5 MHz, where
+k = 0 and the artefact vanishes**: WWV at 10 MHz to +0.12 ppb
+(`wwv-external-truth`), the AM carriers near 1 MHz, the LF work. Every suspect
+result is above it. The model predicts exactly where the record is clean and
+where it is not, and that split was not chosen by anyone.
+
+## What did NOT work, recorded so it is not repeated
+
+**The 125 MHz carrier-null test on an RTL-SDR is not interpretable.** The fold's
+"offset 0" is a true multiple of 32 kHz only if the receiver is tuned where it
+reports. The dongle's own LO offset displaces the whole profile by an unknown
+amount, so k cannot be identified and a null cannot be distinguished from a
+shift. The null test needs an LO-free receiver, and BasicRX cannot reach 125 MHz
+(200 MS/s Nyquist). Left undone rather than fudged.
