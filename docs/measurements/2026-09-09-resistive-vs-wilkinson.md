@@ -22,7 +22,39 @@ differential barely changed, while the comb — which sits close to its theoreti
 tracked its own signal-to-noise. That independently confirms the earlier conclusion that the
 pilot's excess is intrinsic to the signal rather than a noise limit.
 
-## The Wilkinsons had a passband hole
+## ~~The Wilkinsons had a passband hole~~ — REFUTED 2026-09-17 by direct measurement
+
+> **The dividers have no hole at 200–300 MHz.** Swept on a calibrated NanoVNA (full SOLT,
+> 1–900 MHz, 801 points), input to port 1, one output to port 2, the other terminated:
+>
+> | f | measured S21 | measured S11 | inferred here in 2026-09-09 |
+> |---|---|---|---|
+> | 200 MHz | **−2.64 dB** | −10.9 dB | "+0.9 dB", read as a near-total block |
+> | 300 MHz | **−2.43 dB** | −13.7 dB | "−3.0 dB", read as a block |
+> | 519 MHz | −2.44 dB | −22.5 dB | — |
+> | 900 MHz | −2.91 dB | −30.1 dB | — |
+>
+> **Transmission is flat at −2.4 to −2.9 dB across the entire 10–900 MHz sweep.** The claim
+> below that "around 200–300 MHz they block almost completely" is a property of neither the
+> part nor its passband.
+>
+> **What IS band-limited is the ISOLATION, not the transmission.** Measured out-to-out with
+> the input terminated: 25.6 dB at 519 MHz and 24.1 dB at 543 MHz, but only 9.2 dB at 200 MHz
+> and 5.7 dB at 100 MHz — i.e. below ~200 MHz it degrades to roughly what a resistive star
+> gives. That is the real frequency limit of a Wilkinson and it was never the one described.
+>
+> **So what produced the 2026-09-09 numbers?** Not the divider's own response. The likely
+> candidate is the configuration: that run passed the signal through **three cascaded
+> Wilkinsons**, and cascading stages whose match is only −11 to −14 dB at those frequencies
+> can build a deep interference null that no single stage shows. That is a hypothesis, not a
+> measurement — what is measured is that one divider, alone, has no hole.
+>
+> **What still stands from the original:** resistive dividers are flat from DC and have a good
+> match everywhere, which a Wilkinson does not below ~350 MHz (−10 dB at 10 MHz). And the
+> warning against a Wilkinson for a broadband PULSE is **not** refuted here — that depends on
+> group delay through the quarter-wave sections, and this sweep recorded magnitude only.
+
+### Original text, kept as the record
 
 Comb level above the comb-off floor, identical setup either side:
 
@@ -37,8 +69,10 @@ Comb level above the comb-off floor, identical setup either side:
 | 584.5 | +24.8 | +23.4 |
 | 700.5 | +29.8 | +44.0 |
 
-The dividers are specified from 500 MHz; below that their quarter-wave sections misbehave,
-and around 200–300 MHz they block almost completely. Resistive dividers are flat from DC
+~~The dividers are specified from 500 MHz; below that their quarter-wave sections misbehave,
+and around 200–300 MHz they block almost completely.~~ **WITHDRAWN — see above. Measured S21
+is −2.64 dB at 200 MHz and −2.43 dB at 300 MHz, and the match is good from ~350 MHz to at
+least 900 MHz, not merely from 500.** Resistive dividers are flat from DC
 upward and are **better at most frequencies despite costing 6 dB more insertion loss** —
 because a hole in the response costs more than attenuation does.
 
