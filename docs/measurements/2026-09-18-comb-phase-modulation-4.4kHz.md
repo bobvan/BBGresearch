@@ -107,10 +107,13 @@ the servo hunting, amplified by d(f_m)/d(adj) = f_comb·per_ns/8 = 125 Hz/ppm.
   modulation is a **sawtooth, not a tone**, so Bessel functions are the wrong
   family and the inversion was always going to drift. The anomaly and the
   mechanism are the same fact.
-* **`max_adj` confirms the frequency choice.** `/sys/class/ptp/ptp0/max_adjustment`
-  reads **62499999 ppb**. Nulling the 0.25 nominal frac at 32 kHz would need
-  **64 ppm**, which is outside that range by 2.4% — so f_m can never be steered to
-  zero and the dither always stays fast enough to average. See below.
+* **~~`max_adj` confirms the frequency choice.~~ — RETRACTED 2026-09-19, see the
+  correction below.** I read `max_adjustment = 62499999` as 62.5 ppm. It is in
+  **parts per billion**, so it is **62,500 ppm = 6.25%** — a factor of 1000 larger,
+  and it matches the silicon exactly (TIMINCA Incvalue is 31 bits of 2⁻³² ns, i.e.
+  ±0.5 ns on an 8 ns tick = 6.25%). The +64 ppm null is therefore *well inside*
+  the steering range, not outside it. What actually keeps us away from it is the
+  Ethernet crystal tolerance, not the driver.
 
 ### Consequence for choosing a comb frequency
 
@@ -118,13 +121,17 @@ The depth is **fixed at one tick (~2.31 ns rms) whatever the comb frequency** �
 only f_m changes. So the criterion is not "make it smaller", it is **"keep the
 dither fast enough to average away inside an integration time"**:
 
-| f_comb | per_ns | ticks/period | nominal frac | adj to null it | reachable? |
-|---|---|---|---|---|---|
-| 32 kHz | 31250 | 3906.2500 | 0.25 | 64 ppm | **no** (max_adj 62.5) |
-| **64 kHz** | 15625 | 1953.1250 | 0.125 | 64 ppm | **no** |
-| 50 kHz | 20000 | 2500.0000 | **0** | 0 ppm | **yes — hazard** |
-| 100 kHz | 10000 | 1250.0000 | **0** | 0 ppm | **yes — hazard** |
-| 200 kHz | 5000 | 625.0000 | **0** | 0 ppm | **yes — hazard** |
+| f_comb | per_ns | ticks/period | nominal frac | adj to nearest null | null spacing | in range? |
+|---|---|---|---|---|---|---|
+| 32 kHz | 31250 | 3906.2500 | 0.25 | +64 ppm | 256 ppm | yes (all of them) |
+| **64 kHz** | 15625 | 1953.1250 | 0.125 | +64 ppm | 512 ppm | yes |
+| 50 kHz | 20000 | 2500.0000 | **0** | **0 ppm** | 400 ppm | **yes — hazard** |
+| 100 kHz | 10000 | 1250.0000 | **0** | **0 ppm** | 800 ppm | **yes — hazard** |
+| 200 kHz | 5000 | 625.0000 | **0** | **0 ppm** | 1600 ppm | **yes — hazard** |
+
+*(“in range?” corrected 2026-09-19: `max_adj` is 62,500 ppm, so every null in this
+table is reachable — roughly 244 of them at 32 kHz. The column no longer
+discriminates between the rows and is kept only to record the correction.)*
 
 A comb period that is an exact multiple of 8 ns is **worse**, counter-intuitively:
 its frac is set by the correction alone, so as the crystal or the discipline
@@ -133,9 +140,45 @@ into a **static ~4 ns offset** that no averaging removes. Better discipline, wor
 artefact.
 
 **This independently favours 64 kHz**, agreeing with the PHY-raster-collision
-argument (`comb-frequency-pcb-choice`) rather than fighting it. The 2.4% margin by
-which 64 ppm exceeds `max_adj` is uncomfortably thin and belongs in the spec as a
-stated assumption, not as luck.
+argument (`comb-frequency-pcb-choice`) rather than fighting it — the non-zero frac
+is what keeps f_m away from DC when the discipline is good.
+
+### CORRECTION 2026-09-19 — what really keeps us off the null
+
+The retracted argument said the +64 ppm null was unreachable. It is reachable;
+what keeps us away from it is that **`adj` is not a free parameter**. ts2phc drives
+`adj` to whatever cancels the crystal's own error, so the operating point is set by
+the crystal, and the distance to the null is `64 ppm − (crystal error)`:
+
+| crystal error | distance to null | f_m | cycles per 109 ms block |
+|---|---|---|---|
+| 0 ppm | 64.0 | 8000 Hz | 872 |
+| 20 ppm | 44.0 | 5500 Hz | 600 |
+| **28.8 ppm (measured, this board)** | **35.2** | **4400 Hz** | **480** |
+| 40 ppm | 24.0 | 3000 Hz | 327 |
+| 50 ppm (Ethernet limit) | 14.0 | 1750 Hz | 191 |
+| 60 ppm | 4.0 | 500 Hz | 55 |
+| 63 ppm | 1.0 | 125 Hz | 14 |
+
+The measured 28.8 ppm predicts **4400 Hz** against the **4395 Hz** measured — an
+independent confirmation of the mechanism that costs nothing, since neither number
+was fitted to the other.
+
+**So the real guarantee is the Ethernet crystal tolerance, not the driver.** The
+i226/i210 share one 25 MHz crystal between the PCS and the PHC
+([[i226-clocking-and-synce]]), and 802.3 allows ±50 ppm on the line rate. A crystal
+inside spec can therefore never sit closer than **14 ppm** to the null, which floors
+f_m at **1750 Hz** — still ~190 cycles inside a 109 ms block, fast enough to average.
+That is a real margin, but it is only 14 ppm wide, and it is *assumed* rather than
+enforced by anything in the timing path. It belongs in the spec as a stated
+assumption, and the detector for it is simply: **if f_m falls below ~500 Hz, the
+crystal has drifted toward the null and the comb is no longer self-averaging.**
+
+This also revives the question Bob asked directly: *could we deliberately drive the
+PHC 64 ppm to sit on the null?* On range, yes — TIMINCA reaches it easily. But
+`adj = +64 ppm` with a disciplined PHC requires the **crystal** to be 64 ppm slow,
+which is outside the ±50 ppm Ethernet budget by itself, with nothing left for
+temperature or ageing. The answer stays no; only the reason changes.
 
 ## Where it is NOT from — two facts that narrowed the hunt (superseded by the mechanism above)
 
