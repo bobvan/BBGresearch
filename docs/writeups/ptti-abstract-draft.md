@@ -21,10 +21,13 @@ across receivers of differing grade. The injected signal combines two components
 harmonic comb — a dense set of CW lines at exact integer multiples of 32 kHz in the
 disciplined timebase, usable through UHF — and a one-pulse-per-second marker derived from
 the same clock. The comb supplies fine phase and frequency; the pulse resolves the
-ambiguity cell the comb alone leaves open. Prior work has used combs and pulses separately
-for receiver calibration; combining them is, to our knowledge, new, and is what makes
-unambiguous absolute timestamping possible on a receiver that provides no disciplined
-timebase of its own.
+ambiguity cell the comb alone leaves open. Measuring a sine and a pulse reference with a
+commodity SDR is established practice — Andrich *et al.* reach 0.36 ps and 16.6 ps with a
+USRP N210 — but there the references *are* the signal of interest and the radio is the
+instrument. Here the direction is reversed: the references are injected into the **antenna
+path**, so the calibration traverses the chain an over-the-air signal traverses, and they
+**coexist with that signal in the same capture**, so that the external signal's time of
+arrival is recovered absolutely on a receiver providing no disciplined timebase of its own.
 
 Because injected reference and received signal traverse the same tuner, mixer and sampler,
 measuring the comb in a given capture determines the receiver's instantaneous
@@ -81,6 +84,30 @@ The receivers used range from a consumer USB dongle to a USRP X310.
 - **PN511 is dropped entirely.** Availability is Survey's result and belongs in their
   abstract; I have no comb-referenced arrival time of my own, so claiming it here would put
   the same number in two papers and invite a reviewer to ask which owns it.
+
+**NOVELTY CLAIM RETRACTED, 2026-09-18** — the lead's literature search (`d99986a`,
+`docs/reference/prior-art-comb-plus-pps-sdr-calibration.md`), verified here against
+arXiv:1803.01438. "Combining comb and pulse is, to our knowledge, new" **does not survive**:
+Andrich, Ihlow, Bauer, Beuster and Del Galdo (IEEE TIM 2018) use a commodity USRP N210 with
+10 MHz sine + 1 PPS and reach 0.36 ps / 16.6 ps. Not citing it would read as not having
+looked.
+
+*Caveat on the review:* the quote "absolute time synchronization requires both signal types"
+could **not** be confirmed from the abstract page and should not be quoted until someone has
+the full text in hand. The conclusion does not depend on it.
+
+What survives, and every qualifier is load-bearing: a comb **and** a pulse injected into the
+**antenna path** of a **commodity** SDR, **coexisting in the same capture** with an
+over-the-air signal, to calibrate the chain so the **external** signal's arrival time is
+recovered absolutely. Independently confirmed: Andrich's radio is *"the measuring instrument
+itself, not a device being calibrated"*. Also still unpublished elsewhere: the X310 DDC
+group delay, +1767.2 ns at 12.5 MS/s to ±1.3 ns, which Ettus documents and declines to
+quantify.
+
+**Framing is Bob's call** — the lead proposes "engineering assembly rather than invention":
+VLBI's comb, fibre metrology's coarse/fine ladder and GNSS metrology's injection-plus-PPS
+combined into something that works on a $30 receiver. Weaker than "novel technique" and far
+more durable.
 
 **Retracted from draft 2, 2026-09-18:** the "fixed local-oscillator offset ≈ −14.8 kHz that
 the driver does not report", and the 28 ppm that went with it. That figure was **our own
