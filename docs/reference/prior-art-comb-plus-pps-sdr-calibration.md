@@ -1,0 +1,144 @@
+# Prior art: comb + PPS injection to calibrate an SDR
+
+**2026-09-18. Question asked, for a PTTI abstract making a novelty claim: is "comb plus PPS to
+calibrate a software-defined radio" new?**
+
+> ## The headline, stated plainly because an abstract depends on it
+>
+> **No. The combination of a fine periodic reference and a coarse 1 PPS, measured with a
+> commodity SDR to obtain absolute time, is published — Andrich et al., IEEE Trans. Instrum.
+> Meas., 2018.** They say outright that *"absolute time synchronization requires both signal
+> types"*, and they demonstrate it on a USRP N210 at **0.36 ps (sine) and 16.6 ps (pulse)**.
+>
+> **A claim that the combination itself is novel will not survive a referee who knows that
+> paper.** What survives is narrower, and the narrower claim is defensible — see
+> "What is actually left" below.
+
+Supersedes the weaker conclusion in [prior-art-sdr-timestamp-calibration](prior-art-sdr-timestamp-calibration.md)
+and in the `comb-timestamping-prior-art` memory, both of which said "the halves exist separately,
+the combination looks like the gap" on the strength of two searches. **The combination does not
+look like a gap once you search for it in instrumentation literature rather than radio astronomy.**
+
+## The closest prior art, in order of closeness
+
+### 1. Andrich, Ihlow, Bauer, Beuster, Del Galdo (2018) — the one that matters
+
+*"High-Precision Measurement of Sine and Pulse Reference Signals using Software-Defined Radio"*,
+IEEE Trans. Instrum. Meas.; arXiv:1803.01438.
+
+- **Commodity SDR** (USRP N210) used as the measurement instrument, explicitly replacing a Time
+  Interval Counter and a Dual Mixer Time Difference setup.
+- **10 MHz sine + 1 PPS**, and the reasoning is ours: a periodic signal gives fine resolution but
+  *"cannot provide an absolute time base"*; the pulse supplies it; *"absolute time
+  synchronization requires both signal types."*
+- **0.36 ps** and **16.6 ps** standard deviation respectively; outperforms a high-grade DSO.
+
+**Three distinctions, and they are what the claim must rest on:**
+
+| | Andrich 2018 | BBG |
+|---|---|---|
+| which is the DUT | the **reference signals** are measured; the SDR is the instrument | the **SDR** is characterised; the references are the ruler |
+| where it enters | fed **directly into the SDR input** as the signal of interest | injected into the **antenna path**, so it traverses the same chain as the signal being measured |
+| fine rung | a **single 10 MHz tone** | a **comb**, so group delay comes from phase slope across lines, not phase at one frequency |
+| coexistence | a dedicated measurement | shares the capture with the over-the-air signal being timestamped |
+
+The direction is reversed. They measure a reference *with* an SDR; we calibrate an SDR *with* a
+reference so it can timestamp something else.
+
+### 2. BIPM's absolute GNSS receiver calibration — injection + PPS, traceable to UTC
+
+Operational practice, not a paper: a **GNSS hardware simulator** feeds RF plus a PPS to the
+receiver under test, a TIC measures receiver-PPS against simulator-PPS, and the result is an
+absolute delay traceable to UTC. **So "inject a signal alongside a PPS to obtain an absolute,
+UTC-traceable receiver delay" is established at national-metrology-lab level.**
+
+Distinction: the injected signal is a **replica GNSS constellation from a simulator costing more
+than the receiver**, and it calibrates *GNSS receivers specifically*. It is not a comb, it is not
+cheap, and it does not generalise to an arbitrary SDR receiving an arbitrary signal.
+
+### 3. Dong, Wang, Gao, Wang (2016) — the coarse/fine ladder, in fibre
+
+*"Accurate and fast fiber transfer delay measurement based on phase discrimination and frequency
+measurement"*, arXiv:1604.00628.
+
+The paper states the ladder explicitly as the **previously established** method it improves on:
+a phase measurement locked to the transfer delay leaves an integer ambiguity `N`, and *"a coarse
+FTD measurement using conventional pulse method is employed to resolve this ambiguity."* 1 ps
+accuracy.
+
+**So the coarse-pulse-resolves-fine-phase ladder is not ours either.** It is standard in fibre
+delay metrology, and was standard before 2016. Ours is the same idea applied to a receive chain.
+
+### 4. VLBI phase calibration — the comb, without an absolute epoch
+
+*"Fast Multi-tone Phase Calibration Signal Extraction"*, arXiv:2501.05993 (Jan 2025), plus the
+decades of operational pcal already recorded in `comb-timestamping-prior-art`.
+
+The 2025 paper is useful because it states the limitation precisely: *"Phase calibration can
+detect relative phase changes over time, but there is a 2π phase wrapping ambiguity. It can be
+somewhat eased using absolute cable delay measurement, tracking closure phase across baseband
+channels, and by using multi- instead of single-tone calibration signal injection."*
+
+**VLBI resolves the ambiguity with cable-delay measurement systems and closure phase — not with a
+pulse — and pcal yields *instrumental* delay, not absolute time.** The station's epoch comes from
+its maser, separately. That distinction is real and worth stating.
+
+### 5. Trimble, US 5,949,372 (filed 1997) — injection at the antenna port, no comb, no epoch
+
+*"Signal injection for calibration of pseudo-range errors in satellite positioning system
+receivers"*. A **replica satellite signal** is combined in a **directional coupler after the
+antenna and before the LNA**, to measure and remove receiver group delay.
+
+**So antenna-path injection for receive-chain group delay is patented prior art from 1997.** No
+comb, no pulse, no epoch mechanism — but any claim phrased as "we inject a calibration signal at
+the antenna port to characterise the receive chain" lands squarely on it.
+
+### 6. RTL-SDR + GPS PPS (IEEE 9092398) — the cheap-receiver bar
+
+PPS injected at the **IF stage** of an RTL-SDR, detected by correlation: **worst case 2.1 µs** at
+2.4 MS/s. Already in our record. This is the number that makes the case for a comb, and it stays
+useful.
+
+## What is actually left
+
+Stripping out everything above, the defensible claim is narrow and specific:
+
+> **A comb and a pulse injected into the *antenna path* of a *commodity* SDR, coexisting in the
+> same capture with an over-the-air signal, to calibrate the receive chain so that the *external*
+> signal's time of arrival is recovered absolutely.**
+
+Each qualifier is load-bearing:
+
+- **antenna path, not the input** — the calibration traverses the chain the signal traverses;
+  Andrich's references do not.
+- **commodity** — BIPM does this with a simulator; VLBI with purpose-built receivers and a maser.
+- **coexisting with the signal** — the calibration is not a separate measurement, it is present in
+  every capture of the thing being measured.
+- **an external over-the-air signal** — the object is a broadcast transmitter's timing, not the
+  reference's.
+
+**And the honest framing of the contribution is engineering, not invention:** assembling
+established components — VLBI's comb, fibre metrology's coarse/fine ladder, GNSS metrology's
+injection-plus-PPS — into a chain that works on a $30 receiver. That is a weaker claim than
+"novel technique" and a much more durable one.
+
+## What should be cited regardless
+
+- **Andrich et al. 2018** — mandatory. Not citing it reads as not having looked.
+- **Dong et al. 2016** — for the ladder.
+- **arXiv 2501.05993 + VLBI pcal** — for the comb, and for the ambiguity limitation.
+- **US 5,949,372** — for antenna-port injection.
+- **IEEE 9092398** — for the cheap-SDR bar at 2.1 µs.
+- **BIPM GNSS calibration guidelines** — for injection + PPS traceable to UTC.
+- **NAB, *Delivering Traceable Reference Time for ATSC 3.0*** — the BPS context, and directly on
+  topic for a broadcast-timing venue.
+- **NIST / *Metrologia*: SDR receivers in two-way satellite time transfer for UTC computation** —
+  precedent for commodity SDRs inside operational UTC.
+
+## Caveat on this review
+
+Six searches plus five documents read in full. **Better grounded than the two-search reviews it
+supersedes, and still not exhaustive** — patent literature especially, where the search was one
+pass and US 5,949,372 turned up immediately, which suggests there is more. A published novelty
+claim deserves a professional search; this is enough to stop us claiming something that is
+demonstrably not new.
