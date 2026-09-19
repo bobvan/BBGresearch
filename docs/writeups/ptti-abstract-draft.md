@@ -21,13 +21,14 @@ across receivers of differing grade. The injected signal combines two components
 harmonic comb — a dense set of CW lines at exact integer multiples of 32 kHz in the
 disciplined timebase, usable through UHF — and a one-pulse-per-second marker derived from
 the same clock. The comb supplies fine phase and frequency; the pulse resolves the
-ambiguity cell the comb alone leaves open. Measuring a sine and a pulse reference with a
-commodity SDR is established practice — Andrich *et al.* reach 0.36 ps and 16.6 ps with a
-USRP N210 — but there the references *are* the signal of interest and the radio is the
-instrument. Here the direction is reversed: the references are injected into the **antenna
-path**, so the calibration traverses the chain an over-the-air signal traverses, and they
-**coexist with that signal in the same capture**, so that the external signal's time of
-arrival is recovered absolutely on a receiver providing no disciplined timebase of its own.
+ambiguity cell the comb alone leaves open. Andrich *et al.* have shown that an SDR can
+measure sine and pulse references to 0.36 ps and 16.6 ps; there the references are the
+signal of interest and the radio is the instrument. **Here the direction is reversed.** The
+references are injected into the **antenna path**, where they traverse the same chain as an
+arriving signal and **coexist with it in the same capture**, so that the **time of arrival
+of an over-the-air signal** is recovered absolutely on a receiver that provides no
+disciplined timebase of its own. That is the measurement positioning and timing from
+broadcast signals of opportunity depends on.
 
 Because injected reference and received signal traverse the same tuner, mixer and sampler,
 measuring the comb in a given capture determines the receiver's instantaneous
@@ -37,10 +38,12 @@ two effects that any single-line measurement conflates: the slope yields the sam
 ratio, while the intercept absorbs any fixed frequency offset in the path. **The distinction
 is not cosmetic — correcting a carrier from absolute line positions rather than from the
 slope was worse than not correcting it at all, 131 Hz of residual scatter against 22 Hz
-uncorrected over 6.2 h.** Our own comb generator proved imperfect, placing deterministic
-sidebands on every harmonic; the slope was immune to them where absolute positions were not.
-We characterise those sidebands, and the conditions under which they may be neglected, in
-the full paper.
+uncorrected over 6.2 h.** A comb generator need not be ideal. Quantisation of its edge
+placement phase-modulates every harmonic, putting **deterministic spurs** beside each line
+which, above a threshold frequency, displace the strongest line and masquerade as a receiver
+clock error. **We show how to detect this, how to correct for it, and how to choose
+generator parameters that avoid it**, and note that a fit to the slope is immune to it where
+absolute line positions are not.
 
 Accuracy was established across instrument grades under conditions that isolate the method.
 Comparing GNSS hardware timestamps against comb-and-pulse timestamps **on identical samples**
@@ -103,6 +106,13 @@ recovered absolutely. Independently confirmed: Andrich's radio is *"the measurin
 itself, not a device being calibrated"*. Also still unpublished elsewhere: the X310 DDC
 group delay, +1767.2 ns at 12.5 MS/s to ±1.3 ns, which Ettus documents and declines to
 quantify.
+
+**Do not distinguish on cost class** (Bob, 2026-09-18). Andrich's own abstract calls the
+N210 "off-the-shelf", and it is a sibling of our X310; arguing "commodity" or "cheap" invites
+a fight over a word and is not the point even though an N210 and a dongle differ by two
+orders of magnitude. **Distinguish on what is being timestamped**: comb+PPS injection gives
+precise time of arrival for the over-the-air signals that PNT from broadcast signals of
+opportunity needs. That is the BBG context and the real difference.
 
 **Framing is Bob's call** — the lead proposes "engineering assembly rather than invention":
 VLBI's comb, fibre metrology's coarse/fine ladder and GNSS metrology's injection-plus-PPS
