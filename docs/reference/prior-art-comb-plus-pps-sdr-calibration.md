@@ -83,6 +83,37 @@ channels, and by using multi- instead of single-tone calibration signal injectio
 pulse — and pcal yields *instrumental* delay, not absolute time.** The station's epoch comes from
 its maser, separately. That distinction is real and worth stating.
 
+### 4b. How VLBI actually resolves its ambiguity — and why it does not transfer
+
+Worth setting out, because it is the sharpest available statement of what our pulse is *for*.
+**VLBI has two separate ambiguity problems and resolves each without a pulse — but both methods
+work by already knowing the answer approximately.**
+
+**Problem one: the pcal comb's own ambiguity.** Tones are spaced **1 MHz** (pulses every 1 µs),
+so the group delay from the phase slope across tones is ambiguous modulo **1 µs**. Instrumental
+delay — cable plus electronics — is comfortably less than that. **So the integer is zero by
+construction: they do not resolve the ambiguity, they choose a spacing that makes it larger than
+the quantity being measured.** The single-tone 2π wrap is separately avoided by using the *slope*
+across many tones rather than the phase of one. A Cable Delay Measurement System independently
+tracks the maser-to-receiver cable, which is the part that drifts.
+
+**Problem two: the observation's own group delay.** Bandwidth synthesis across widely spaced
+channels gives a fine group delay but introduces *"an unknown number of integer ambiguities…
+proportional to the channel spacing"* — about **50 ns** for a typical X-band distribution. That
+one is genuinely resolved, and the resolver is the **a priori model**: station coordinates, Earth
+orientation and source position predict the delay to better than half an ambiguity, so the
+integer is read off. (Automated L1-norm estimation handles the residual cases.)
+
+> **Both methods require prior knowledge of the answer.** VLBI knows where its telescopes are and
+> where the source is. **A BBG receiver at an unsurveyed indoor location knows neither** — that is
+> precisely the unknown it exists to solve — and "which UTC second" has no bound at all, so the
+> make-the-ambiguity-larger trick cannot reach it either.
+
+**So the injected pulse plays the role that VLBI's a priori geometric model plays.** It is an
+independent coarse measurement substituting for prior knowledge that does not exist in our case.
+That is a cleaner statement of the contribution than "comb plus pulse", and it explains *why*
+the combination is needed here and not there.
+
 ### 5. Trimble, US 5,949,372 (filed 1997) — injection at the antenna port, no comb, no epoch
 
 *"Signal injection for calibration of pseudo-range errors in satellite positioning system
