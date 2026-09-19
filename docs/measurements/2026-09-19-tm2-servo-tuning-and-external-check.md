@@ -1,0 +1,174 @@
+# Tuning the TM2 servo to 10 ns, and checking it from outside the loop
+
+**Date:** 2026-09-19 · **Host:** clkPoC3 · **Tool:** `tools/tm2servo.py`
+**Steered clock:** Intel i210 PHC (`/dev/ptp1`), PPS on SDP0
+**Error signal:** UBX-TIM-TM2 from a ZED-X20P whose EXTINT is fed by that same SDP0 edge
+**External instrument:** TAPR TICC #4 (`/dev/ticc4`), chA = a second copy of the SDP0 edge,
+chB = lab GNSSDO+ 1 PPS, reference = Geppetto GPSDO OCXO (warming)
+
+## Result
+
+`kp = 0.352, ki = 0.064` holds the PHC to **10.2 ns RMS** as measured in-loop and
+**9.9 ns detrended sd** as measured by an instrument that shares no hardware and no
+code with the loop. The target was 15 ns.
+
+| arm | kp | ki | τ | TM2 RMS (in-loop) | TICC A−B detrended sd | A−B mean |
+|---|---|---|---|---|---|---|
+| baseline | 0.044 | 0.001 | 45 s | ~26 ns¹ | — | — |
+| x2 | 0.088 | 0.004 | 22 s | 75.3 ns | 49.8 ns | −57.1 ns |
+| x4 | 0.176 | 0.016 | 11 s | 27.1 ns | 28.3 ns | −46.2 ns |
+| **x8** | **0.352** | **0.064** | **5.6 s** | **10.2 ns** | **9.9 ns** | −47.7 ns |
+
+¹ see "the baseline arm is not a measurement" below.
+
+Arms scale at constant damping: a loop *f* times faster is `kp·f`, `ki·f²`
+(ωₙ = √ki, ζ = kp/2√ki = 0.7 throughout).
+
+Conditions: 300 s per arm, statistics over t ≥ 120 s (180 samples at 1 Hz).
+TICC windows are the matching 150 s, paired by PePPAR-Fix `load_pairs`.
+
+## Why the external check was the point
+
+The servo's only error signal was also its only performance metric. A loop measured
+by the signal it steers on cannot be contradicted by its own measurement, and the
+specific way that goes wrong here is not subtle: past some bandwidth the servo stops
+tracking GNSS and starts copying the **receiver's own** TCXO wander and quantisation
+into our PHC — and TM2 reports that as *improvement*.
+
+So the test is not whether the number falls. It is whether the two instruments
+**diverge** as the loop tightens. They do not:
+
+```
+x4   TM2 27.1   external 28.3     agree to 4%
+x8   TM2 10.2   external  9.9     agree to 3%
+```
+
+The A−B mean sits at −46 to −48 ns across both windows. That is the fixed cable
+delay between the two PPS feeds — a calibration constant, not an error — and its
+stability across disjoint windows is what identifies it as such. Percentiles of
+|Δ| are dominated by it and are **not** comparable to an in-loop RMS whose mean the
+servo drives to zero by construction; only the detrended sd belongs in that column.
+
+## What limits it
+
+The disturbance is external to the loop and is plausibly our own i210 crystal.
+
+**Evidence it is external.** Frequency command range is nearly identical across arms —
+34.0, 32.6, 30.9 ppb p2p for x2/x4/x8 — while phase error falls 75 → 27 → 10 ns. To
+hold phase against a frequency disturbance the actuator must cancel that disturbance's
+actual excursion, which is a property of the plant, not of the gains; phase error is a
+property of the loop. Materially different frequency ranges between arms would instead
+suggest the servo generating its own excursions.
+
+**Evidence it is ours, not the receiver's.** Free-run detrended residual is 135 ns sd
+over 100 s. First-order suppression τ/T against that predicts:
+
+| arm | τ | predicted | observed (external) |
+|---|---|---|---|
+| x2 | 22 s | 29.7 ns | 49.8 |
+| x4 | 11 s | 14.9 ns | 28.3 |
+| x8 | 5.6 s | 7.6 ns | 9.9 |
+
+Right trend; x8 within 30%. This is where our bench differs from PePPAR-Fix's. They
+chased a visually identical mid-τ wander and found it was **not** their oscillator —
+an OCXO at ADEV(1 s) ≈ 1e-11 free-runs only ~0.1–0.2 ns per 20 s, 15–50× short of what
+they saw, which is how they identified the receiver's clock instead. Our crystal is
+nowhere near that good, so the same symptom has a different cause here and their
+finding does not transfer.
+
+## The short-term floor, measured externally
+
+TDEV(1 s) on our PPS, from the TICC, on two disjoint slices: **2.541 ns** and
+**2.504 ns** (1.5% apart). The lab GNSSDO+ reads 0.042–0.046 ns on the same slices.
+
+We had two derived floor figures: SYSTIM tick quantisation **2.31 ns** rms and TM2
+measurement noise **2.19 ns**/sample. A single number agreeing with both would be
+luck, and stating it that way was sloppy. The correct reading is due to
+`peppar-fix-30`: if both terms were present in the signal you would see their RSS,
+√(2.31² + 2.19²) = **3.18 ns**. We see 2.54 ns because **TM2 noise lives in the
+observer, not in the edge** — it is the receiver's error in *reading* the pulse and
+never reaches the pulse. An instrument watching the physical PPS should see the
+quantisation, which is genuinely in the edge, and should *not* see the TM2 term.
+Backing out leaves √(2.54² − 2.31²) ≈ 1.06 ns for DO wander plus the TICC's own 60 ps.
+
+The term that should be absent is absent. That is a confirmation of the
+*decomposition*, which is much harder to obtain by coincidence than a number matching.
+
+## Pitfalls
+
+**The baseline arm is not a measurement.** It ran first, from 6.9 µs out — accumulated
+while the PHC free-ran between sessions — and spent 240 of its 300 s pulling in:
+
+```
+t=  0- 59s  RMS 19364 ns
+t= 60-119s  RMS  8159
+t=120-179s  RMS  1837
+t=180-239s  RMS   340
+t=240-299s  RMS    26.2   <- the only honest minute
+```
+
+Its `t ≥ 120 s` figure is 1079 ns. Reported beside the fast arms' tens of nanoseconds
+it would have "demonstrated" a 30× improvement manufactured entirely by running it
+first. A control re-run from an already-converged PHC is the only comparable number.
+
+**The first sweep could not rank anything.** The disturbance period (~150–250 s), the
+x2 arm's natural period (139 s, ωₙ = √ki = 0.0632 rad/s) and the 300 s measurement
+window are all the same timescale. At ~1.5 disturbance cycles per arm, each RMS is set
+largely by which part of a cycle its window caught — which is why x2 reads *worse* than
+both its neighbours rather than fitting a monotonic trend. The durable output of that
+sweep is therefore a **lower bound on run length**: about ten cycles per arm, so ~1800 s,
+to resolve tens-of-percent differences.
+
+All three of these are one hazard: **a measurement whose window is defined by the thing
+being measured.** It has now appeared three times on this project — a late-edge predictor
+fitted against accepted-sample index, an arm measured across its own pull-in, and a sweep
+windowed at the disturbance's own period.
+
+**The commanded-vs-wander discriminator is circular if applied in-loop.** Correlating
+commanded Δfreq against the TM2 error gives 0.92–0.97 and means nothing: a PI controller
+computes that command *from* that error, so Δfreq ≈ kp·Δphase by construction. Against
+*externally measured* Δphase it gives **0.808 (x4), 0.787 (x8)** — the output moves
+because we command it, i.e. plant-following rather than limit-cycling.
+
+## Provenance
+
+TICC handling is entirely PePPAR-Fix's (`scripts/ticc_capture.py`, `scripts/ticc.py`,
+`scripts/compare_clocks.py`, `tools/plot_tch.py`) at `4e2b63b`, per Bob's instruction not
+to write our own — opening the port drops DTR on close so the *next* open reboots the
+Arduino, `dsrdtr=False` does not prevent it, and only clearing `HUPCL` does. Our code
+filters CSV rows by timestamp; every timestamp parse and chA/chB pairing stays in theirs.
+
+**The TICC steered nothing.** EXTINT remained the sole input to the PHC throughout.
+
+## Not yet established
+
+- Whether x16 (kp 0.704, ki 0.256, τ 2.8 s) improves on x8. Interleaved
+  x8/x16/x8/x16 at 900 s is running. **Predictions registered before the run:**
+
+  | | x16 prediction |
+  |---|---|
+  | naive τ/T | 3.8 ns |
+  | bias-corrected (×1.63) | 6.1 ns |
+  | RSS with the 2.5 ns floor | **6.6 ns** |
+
+  The τ/T model **under-predicts at all three measured arms** — obs/pred = 1.68,
+  1.90, 1.30, mean **1.63** — so the naive figure is optimistic by a measured
+  factor and 6.6 ns is the number to test against. This matters because it decides
+  what the run means: against a 3.8 ns prediction a result near 6 ns reads as *"the
+  quantisation floor bit"*, while against 6.1 ns the same result reads as *"the model
+  held and the floor has not bitten yet."* Same measurement, opposite conclusion,
+  settled by which prediction was written down first — hence writing both down first.
+
+  Why it under-predicts, and it is the same hazard a fourth time: `135 ns sd over
+  100 s` is **a single disturbance figure whose value is set by the window it was
+  measured in**, then applied to loops with τ from 22 s down to 2.8 s. That scaling
+  is only valid if the wander is a linear ramp; any random-walk content makes the
+  effective disturbance at 2.8 s larger than 1/36 of the 100 s figure. The systematic
+  (not scattered) under-prediction across three arms is the signature of exactly that.
+  The proper fix is a free-run ADEV/TDEV curve read off at each arm's τ rather than one
+  number — a capture we can already take with the TICC. Credit: `peppar-fix-30`.
+- A three-cornered hat over {PHC, GNSSDO+, Geppetto} is **not** trustworthy here: all
+  three corners are GNSS-disciplined, so they share the GPS ensemble at long τ.
+  `plot_tch.py --groslambert` guarded 10 τ points with negative variances and NaN'd
+  chB on the first attempt, which is the estimator declaring the model violated.
+  Informative at short τ only.
