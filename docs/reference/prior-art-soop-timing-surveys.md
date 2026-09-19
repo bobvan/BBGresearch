@@ -70,7 +70,52 @@ Three elements carry it, and each is something the literature above does not do:
    spread; ch9/ch10 2.9 ppb apart but independent) is the kind of negative result a methods paper
    has no reason to produce, and it changes what a network can assume.
 
-**And one honest caution:** much of our survey's value is in the *retractions* — the bandwidth
-cliff, the AM SNR limit, the pager line, the Hanoi LF result. A survey paper that reports only
-the survivors would misrepresent the reliability of the survivors, and a survey paper that
-reports the retractions is unusual enough that it needs framing rather than apology.
+## The third element: pitfalls, framed for the reader rather than for us
+
+**Bob's framing, 2026-09-19, and it is the right one for a paper:** *"pitfalls" is better than
+"retractions" — others considering similar survey work want to know where not to step, which is
+different from describing how we misstepped.*
+
+The distinction is between two different objects:
+
+| | object | job | audience |
+|---|---|---|---|
+| **retraction** | *our record* — "we said X, X was wrong" | lets someone audit our reliability | anyone checking our claims |
+| **pitfall** | *the domain* — "method M fails under condition C" | saves a stranger three days | anyone about to do this work |
+
+Same underlying event, different useful content. *"We retracted the 3 MHz bandwidth cliff"* is
+only interesting if you care about us. *"A brick-wall spectral mask suppresses correlation peak
+height and manufactures an apparent bandwidth cliff — taper it"* is actionable without knowing we
+exist.
+
+**Both framings stay, in different places.** The repo keeps retractions as retractions — that is
+the standing convention here and it exists because a record showing only survivors would
+overstate how much confidence the survivors deserve. The paper carries the same material as
+pitfalls.
+
+> **What keeps the pitfall framing honest:** say which ones we walked into. Not at length — but
+> "we lost three days to this" is evidence that the warning is real, and a list of pitfalls
+> presented as foresight reads as though we knew all along. **The specific misstep is often what
+> makes the warning land**: "a control with no sensitivity is not a control" is abstract advice,
+> while "our control read −0.07 dB where the signal was plainly present, because a 13.7 ppm duty
+> error had put the control positions level with the signal positions" is a measurement.
+
+### Candidate list, survey-relevant, in rough order of how much time each cost
+
+| pitfall | the trap |
+|---|---|
+| **Brick-wall spectral masks** | destabilise peak *position* and suppress peak *height*, manufacturing a bandwidth cliff that is not there. Taper (Tukey). |
+| **Wideband power ≠ occupancy** | it measures **antenna response**. One channel read lowest of all while carrying a 37.5 dB pilot. |
+| **Co-siting does not imply a shared reference** | measured repeatedly — six FM transmitters spanning 7 ppm; two TV channels 2.9 ppb apart and independent. Assuming otherwise changes what a network can do. |
+| **Retuning is not free** | it can wedge the receiver, and an off-by-one in a retune loop corrupts a whole sweep silently. Prefer wide slices; check each channel against the previous. |
+| **Use the actual LO, not the requested one** | they differ, and the difference lands directly in every absolute frequency. |
+| **FM channel power is programme material** | ~10 dB of scatter. Use the 19 kHz pilot. |
+| **Outlier-driven estimators** | ours returned 3.6 / 9.5 / 18.2 / 33.9 / 110 ns on one signal and *improved as bandwidth was removed* — physically backwards, and the tell. Rejecting fit, and MAD beside rms. |
+| **MAD cannot see a tail** | robustness is the point of it, so it is blind by construction to exactly the question you may be asking. |
+| **A control with no sensitivity is not a control** | state the detection floor, or "it did not move" means nothing. |
+| **Name noise types from the TDEV slope** | not from lag-1 autocorrelation. |
+| **Interleave every condition** | a sequential sweep attributes drift to whatever was being swept. A hardware swap does not *look* like a swept condition, which is how we missed it after writing the rule down. |
+| **Check the reference is selected** | a receiver ran on its internal TCXO at +1.35 ppm while its lock indicator read true in both states. |
+
+That list is the part of a survey paper most likely to be cited, because it is the part that
+transfers to a different city and a different receiver.
