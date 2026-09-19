@@ -29,11 +29,26 @@ was buried at 13 dB.  If it scales with comb drive, 7 dB leaves it ~2 dB above
 noise, costing ~1 dB of sigma.  Expect **ch22 at 17-18 sigma, ch26 at 12-14
 sigma, both detecting on essentially every block**.
 
-DECISION RULE, fixed in advance so it needs no re-litigating at 3 a.m.:
-  * ch26 holds above ~12 sigma with NO lost blocks  -> 7 dB is safe, keep it.
-  * ch26 below ~10 sigma, OR dropping blocks at all -> the pedestal is rising
-    faster than linear scaling predicts, 7 dB is too hot, and 13 dB is the
-    settled compromise.  The extra 2.8 dB of UHF comb is not worth a channel.
+DECISION RULE -- RESTATED BY SURVEY 2026-09-19 FOR SHORT BLOCKS, still before
+any data.  The original rule said "above ~12 sigma with NO lost blocks", written
+for 2 s blocks carrying ~37 field syncs.  At 109 ms there are 4-5 slots per block
+and a block scoring 0/4 is a routine fluctuation, not a channel going away, so
+"lost blocks" is not a meaningful event at this length.  Judge in AGGREGATE:
+
+  * ch26 SAFE at 7 dB if the POOLED slot-detection fraction (total slots detected
+    / total slots, over the whole run) stays above ~0.9 AND the median of the
+    per-block best-sigma distribution sits above ~12.
+  * ch26 TOO HOT if the pooled fraction falls below ~0.6 OR the median best-sigma
+    drops under ~10.  Then 13 dB is the settled compromise and the extra 2.8 dB
+    of UHF comb is not worth a channel.
+  * ch22 unchanged as the control.  If it moves materially, suspect something
+    other than the pedestal.
+
+Two mechanical consequences of 4-5 slots, expected and not faults:
+  * `jitter_ns` returns None on most blocks -- score() needs >=6 slots above
+    threshold for its rejecting line fit.
+  * `median` is computed over very few slots, so USE `best` as the per-block
+    statistic and let the block count do the averaging.
 
 COMB-OFF BRACKETING.  At 13 dB the pedestal was "buried at the noise statistic",
 which is a bound and not a value.  Comb-off blocks turn it into a measured level
