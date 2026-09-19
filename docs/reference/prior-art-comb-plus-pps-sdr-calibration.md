@@ -130,6 +130,48 @@ PPS injected at the **IF stage** of an RTL-SDR, detected by correlation: **worst
 2.4 MS/s. Already in our record. This is the number that makes the case for a comb, and it stays
 useful.
 
+## The venue search (step 1): the gap is named by the authoritative source
+
+Searched PTTI, ION, EFTF/IFCS and *Metrologia*. Nothing closer than Andrich turned up — **but the
+most useful finding of the whole review is here**, in the paper closest to our venue and topic.
+
+**Mondal (NAB), Sherman (NIST), Howe (NIST/CU Boulder), *"Time Transfer Performance of the
+Broadcast Positioning System (BPS)"*, ION ITM 2025, peer reviewed.** On the KWGN Denver
+transmitter and NIST Boulder/Fort Collins receivers:
+
+> *"All BPS receivers were programmed with **fixed signal delay estimates** close to values given
+> by the geometrical range and estimated index of refraction. **In full operation, all delays in
+> the transmission chain will require absolute measurement, calculation, or calibration.**
+> Receivers (especially mobile types) must accurately figure the signal delay given their
+> estimated position… **These issues are reserved for future study** and are not critical for time
+> transfer between fixed stations where a one-time calibration (e.g., using GNSS) is tolerable."*
+
+Three things follow, and they are worth more to the abstract than the novelty claim we lost:
+
+1. **Receiver-chain absolute calibration is explicitly open**, stated as future work by NAB and
+   NIST in the venue's own literature. We are not claiming a gap; we are answering one they named.
+2. **Their stated fallback does not cover our case.** A one-time GNSS calibration requires GNSS
+   *at the receiver*. A BBG clock indoors or under denial has none — which is the entire premise
+   of the project. **The workaround fails exactly where BBG applies.**
+3. **They used fixed estimates, not measurement.** Delays were computed from geometric range and
+   an assumed refractive index. That is the quantity our injection measures directly.
+
+Also noted from its references and worth following: **Tarasov et al. (2023)** on 6 MHz spread
+spectrum with commercial SDR hardware, cited there as prior signals-of-opportunity work.
+
+### Other venue hits, none closer
+
+- **Sensors 20(21):6063 (2020)**, absolute calibration of GNSS receiver delay via clock-steering
+  characterisation — a "universal method for all receiver types", but GNSS receivers, using a
+  simulator.
+- **US 7,388,541**, self-calibrating position location using periodic codes in broadcast digital
+  transmissions (Rosum family); **US 9,213,083**, hyperbolic DTV positioning with monitor-receiver
+  ranging; **US 9,681,408**, clock drift from signals of opportunity. The DTV-positioning patent
+  family already recognises that *"equipment delay time from antennas to receivers must be
+  measured and subtracted"* — so the *problem* is well known in the broadcast-positioning
+  literature even though the *injection method* is not applied there.
+- **arXiv:2605.26545**, receiver-centric TDOA on DAB signals under synchronisation impairments.
+
 ## What is actually left
 
 Stripping out everything above, the defensible claim is narrow and specific:
