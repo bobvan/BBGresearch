@@ -420,3 +420,46 @@ amplitudes `|sinc(f/125 MHz − k)|`.** Predicted from the ts2phc correction to
 0.06 Hz in frequency and 0.40 dB RMS in amplitude, seen identically on three
 receiver architectures, and it accounts for every "LO offset" this project has
 measured above 62.5 MHz.
+
+## The other half of the model, confirmed: 100 kHz predicts 3594 Hz
+
+The servo test varied `adj` at a fixed comb. This varies the **nominal fractional
+term** at fixed `adj`, which that test could not reach. 100 kHz has
+`per_ns/8 = 1250` exactly (r = 0), so its frac comes from the correction alone.
+
+```
+  servo at -28.752 ppm
+  predicted f_m   3594.0 Hz
+  measured        3595.853 Hz   (four harmonics agreeing to 0.107 Hz)
+  error           1.9 Hz = 0.05%
+
+  32 kHz baseline immediately before   4404.859 Hz  (five harmonics, 0.035 Hz)
+  32 kHz restored immediately after    4401.465 Hz  (servo wander, as expected)
+```
+
+f_m moved 809 Hz where 812 was predicted. **Both terms of the model are now
+confirmed independently of each other.**
+
+### An unpredicted consequence that the model produced anyway
+
+The sideband **asymmetry flipped**. At 32 kHz the +1 line dominates (57.6 against
+40.6 dB); at 100 kHz the −1 does (66.7 against 62.3). The effective frac is
+**+0.138** at 32 kHz and **−0.036** at 100 kHz — it crosses an integer, so the
+sawtooth runs the other way and the asymmetry reverses with it. It also flips the
+sign of `lo_err` at 80 MHz, from +4406 to −3598. Nobody predicted this in advance.
+
+### Coarser is fine; only denser is harmful
+
+| | 32 kHz | 100 kHz |
+|---|---|---|
+| 50 MHz | resid 0.00060 Hz, disc 9.17 dB | **0.00039 Hz, 11.70 dB** |
+| 59 MHz | 0.00127 Hz, 8.65 dB | 0.00190 Hz, 7.05 dB |
+| 80 MHz | 0.0033 Hz, 8.86 dB | **0.00115 Hz, 14.97 dB** |
+
+18 lines used against 20–21, but spanning 1.8 MHz instead of 640 kHz — 2.8× the
+leverage on the slope, which is why the residual improves. With 12.8 kHz failing
+outright, the density axis now has points on both sides: **denser is harmful,
+coarser is not.**
+
+Chain restored to 32 kHz and verified by re-measurement; pin functions unchanged
+and ts2phc active throughout.
