@@ -67,7 +67,28 @@ MAX_PLAUSIBLE_PPM = 1.0
 # them was meaningless, while 50% of 20 MHz blocks were below 6 dB and diluted
 # the result 2:1.  Gating on it turned "the correction makes things worse" into
 # "the correction improves the median 48-fold".  It costs blocks and buys truth.
-MIN_DISCRIMINANT_DB = 6.0
+# GATE ON THE FIT RESIDUAL, NOT PRIMARILY ON THE DISCRIMINANT.
+# MEASURED overnight 2026-09-18/19 on 1020 usable blocks, separating the broken
+# 10 MHz population from the sound 15/20 MHz one:
+#     residual      broken p10 0.0044 Hz   vs   sound p90 0.0006 Hz   -- 7x gap
+#     discriminant  broken p90 -22.3 dB    vs   sound p10   +5.1 dB   -- sign only
+# Both separate cleanly, but the residual separates by a factor and the
+# discriminant only by a sign -- and a 6 dB discriminant gate ALSO rejected half
+# the 20 MHz blocks, whose comb is weak (1/f envelope) but whose fits were sound
+# at 0.0004 Hz.  That threw away 274 good blocks on the one frequency with a
+# 74 dB carrier.
+MAX_FIT_RESID_HZ = 0.002
+
+# The residual is computed AFTER robust trimming, so in principle a fit could
+# make it small by discarding evidence.  CHECKED on the same data and it did not
+# happen -- broken fits used a median of 20 lines against 21 for sound ones -- but
+# the mechanism is real, so the residual is paired with a floor on lines kept.
+MIN_LINES_USED = 12
+
+# Kept as a cheap secondary, at a threshold low enough not to reject a weak but
+# sound comb.  A midpoint lock is strongly NEGATIVE (-22 dB and below), so this
+# catches it without touching the 5-6 dB fits the old 6 dB gate was discarding.
+MIN_DISCRIMINANT_DB = 0.0
 
 # TUNE TO A COMB LINE, NEVER TO THE CARRIER.
 # `fit_grid` references the grid phase to BAND CENTRE.  When the centre sits
@@ -126,12 +147,28 @@ def one(r, carrier_hz, nfft, nsamp, comb_hz, search_hz, max_ppm):
                 "carrier_snr_db": pk["snr_db"], "off_ppm": off_ppm,
                 "capture": rep}
     d = c.get("discriminant_db")
+    fr = c.get("fit_resid_hz")
+    lu = c.get("lines_used") or 0
+    if fr is None or fr > MAX_FIT_RESID_HZ:
+        return {"ok": False,
+                "why": f"comb fit residual {fr} Hz exceeds {MAX_FIT_RESID_HZ} -- "
+                       f"the fitted lines are not collinear, so the clock ratio "
+                       f"is not a measurement of one comb",
+                "fit_resid_hz": fr, "discriminant_db": d,
+                "carrier_snr_db": pk["snr_db"], "capture": rep}
+    if lu < MIN_LINES_USED:
+        return {"ok": False,
+                "why": f"only {lu} lines survived trimming (need "
+                       f"{MIN_LINES_USED}) -- a small residual on few lines is "
+                       f"collinearity by selection, not by measurement",
+                "lines_used": lu, "fit_resid_hz": fr,
+                "carrier_snr_db": pk["snr_db"], "capture": rep}
     if d is None or d < MIN_DISCRIMINANT_DB:
         return {"ok": False,
-                "why": f"comb discriminant {d} dB -- the grid is not on the comb, "
-                       f"so its clock ratio is a fit to empty spectrum",
-                "discriminant_db": d, "carrier_snr_db": pk["snr_db"],
-                "capture": rep}
+                "why": f"comb discriminant {d} dB -- negative means the grid is "
+                       f"on the MIDPOINTS and its clock ratio fits empty spectrum",
+                "discriminant_db": d, "fit_resid_hz": fr,
+                "carrier_snr_db": pk["snr_db"], "capture": rep}
     rr = 1.0 + (c["ppm"] * 1e-6)
     corrected = pk["hz"] * rr
     return {"ok": True, "capture_clean": rep["clean"],
@@ -150,6 +187,10 @@ def one(r, carrier_hz, nfft, nsamp, comb_hz, search_hz, max_ppm):
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--radio", default="x310", choices=["x310", "rtl"])
+    ap.add_argument("--index", type=int, default=0, help="rtl device index")
+    ap.add_argument("--device", default="rtl-BBG0", help="rtl lock name")
+    ap.add_argument("--gain", type=float, default=40.2, help="rtl tuner gain dB")
     ap.add_argument("--addr", default="addr=192.168.10.2")
     ap.add_argument("--subdev", default="Basic")
     ap.add_argument("--antenna", default="B")
@@ -179,6 +220,11 @@ def main():
 
     nsamp = max(a.nfft, int(a.capture_s * a.rate))
     freqs = [float(v) for v in a.freqs.split(",")]
+    if a.radio == "rtl":
+        for f in freqs:
+            if f > 14.4e6:
+                raise SystemExit(f"{f/1e6} MHz is above the dongle's 14.4 MHz "
+                                 "direct-sampling Nyquist and would alias")
     for f in freqs:
         if f >= 62.5e6:
             raise SystemExit(f"{f/1e6} MHz is above 62.5 MHz -- k != 0 and the "
@@ -188,9 +234,20 @@ def main():
           f"{a.nfft/a.rate*1e3:.0f} ms analysed · until {time.ctime(t_end)}")
     print("  all frequencies below 62.5 MHz: k = 0, comb sideband artefact absent\n")
 
-    with radio(a.who, a.what, resource=a.addr), open(a.out, "a") as fh:
-        r = X310(a.addr, rate=a.rate, freq=freqs[0], gain_reduction=0.0,
-                 subdev_match=a.subdev, antenna=a.antenna)
+    lockkw = {"resource": a.addr} if a.radio == "x310" else {"device": a.device}
+    with radio(a.who, a.what, **lockkw), open(a.out, "a") as fh:
+        if a.radio == "x310":
+            r = X310(a.addr, rate=a.rate, freq=freqs[0], gain_reduction=0.0,
+                     subdev_match=a.subdev, antenna=a.antenna)
+        else:
+            # DIRECT SAMPLING (Q branch): the dongle bypasses its tuner and the
+            # RTL2832 downconverts from its own 28.8 MHz ADC, so HF is genuine
+            # rather than aliased -- but only below 14.4 MHz.  15 and 20 MHz
+            # would fold and are refused above.
+            from rtlbands import RtlAdapter, tuner_steps
+            r = RtlAdapter(a.index, a.rate, tune_for(freqs[0], a.comb),
+                           tuner_steps(a.index), direct=2)
+            r.set_ifgr(r.gmax - a.gain)
         try:
             n = 0
             while time.time() < t_end:
@@ -204,10 +261,11 @@ def main():
                         continue
                     rec = one(r, fc, a.nfft, nsamp, a.comb, a.search_hz, a.max_ppm)
                     rec.update({"t": time.time(), "fc": r.freq,
+                                "radio": a.radio,
                                 "label": WWV.get(fc, f"{fc/1e6} MHz"),
                                 "comb_hz": a.comb, "config": a.config,
-                                "clock_source": r.clock_source,
-                                "ref_locked": r.ref_locked})
+                                "clock_source": getattr(r, "clock_source", None),
+                                "ref_locked": getattr(r, "ref_locked", None)})
                     fh.write(json.dumps(rec) + "\n"); fh.flush()
                     n += 1
                     if not rec["ok"]:

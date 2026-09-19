@@ -116,10 +116,10 @@ orders of magnitude. **Distinguish on what is being timestamped**: comb+PPS inje
 precise time of arrival for the over-the-air signals that PNT from broadcast signals of
 opportunity needs. That is the BBG context and the real difference.
 
-**Framing is Bob's call** — the lead proposes "engineering assembly rather than invention":
-VLBI's comb, fibre metrology's coarse/fine ladder and GNSS metrology's injection-plus-PPS
-combined into something that works on a $30 receiver. Weaker than "novel technique" and far
-more durable.
+**FRAMING DECIDED (Bob, 2026-09-19): engineering assembly, not invention.** VLBI's comb,
+fibre metrology's coarse/fine ladder and GNSS metrology's injection-plus-PPS, assembled into
+a chain that recovers time of arrival for over-the-air signals. A weaker claim than "novel
+technique" and a far more durable one, and it is what we actually did.
 
 **Retracted from draft 2, 2026-09-18:** the "fixed local-oscillator offset ≈ −14.8 kHz that
 the driver does not report", and the 28 ppm that went with it. That figure was **our own

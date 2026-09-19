@@ -44,8 +44,9 @@ class RtlAdapter:
     what makes the recorded condition true.
     """
 
-    def __init__(self, index, rate, freq, steps):
+    def __init__(self, index, rate, freq, steps, direct=0):
         self.index, self.rate_req = index, float(rate)
+        self.direct = int(direct)
         self.steps = sorted(steps)
         self.gmax = self.steps[-1]
         self.freq_req = float(freq)
@@ -61,7 +62,7 @@ class RtlAdapter:
             except Exception:
                 pass
         self.dev = Rtl(self.index, rate=self.rate_req, freq=self.freq_req,
-                       direct=0, gain=self.gain)
+                       direct=self.direct, gain=self.gain)
         self.rate = float(self.dev.rate)
         self.freq = float(self.dev.freq)
 
@@ -88,6 +89,7 @@ class RtlAdapter:
 
     def conditions(self):
         return {"radio": "rtl", "serial": serial_of(self.index),
+                "direct_sampling": self.direct,
                 "rate_hz": self.rate, "freq_hz": self.freq,
                 "gain_db": self.gain, "gain_max_db": self.gmax,
                 "ifgr_equivalent_db": self.ifgr, "hw_timestamps": False}
