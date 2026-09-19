@@ -59,7 +59,10 @@ ATSC pilot, one of our own comb lines, a WWV carrier — and useless for clearin
 
 ## The budget that binds is not the Ethernet spec
 
-`max_adj` on the i210 is **±62,499,999 ppb = ±62.5 ppm**, and the deliberate offset **shares that
+`max_adj` on the i210 is **±62,499,999 ppb = ±62,500 ppm (6.25%)** — *corrected 2026-09-19; this
+document previously said ±62.5 ppm, a 1000× unit error.* **The steering range is therefore not
+the binding budget at all** — the Ethernet ±100 ppm spec binds first, which reverses this
+section's conclusion. The deliberate offset **shares that
 range with the crystal's own error**, because the servo must absorb both.
 
 | oscillator | its own error | offset still available |

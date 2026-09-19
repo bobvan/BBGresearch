@@ -51,7 +51,11 @@ discipline improves. A perfectly disciplined clock at 50 kHz gets a **static ~4 
 instead of a fast dither that averages away. *Better discipline, worse artefact.*
 
 32 kHz and 64 kHz have nominal fractions of 0.25 and 0.125, and cancelling those needs **64 ppm**
-of correction — **just outside the i210's ±62.5 ppm `max_adj`**. So `f_m` can never reach zero
+of correction. **CORRECTED 2026-09-19: `max_adj` is 62,500 ppm, not 62.5 — a 1000× unit error,
+measured by applying 1,000,000 ppb and observing exactly the 1e-3 rate change it implies.** So
+the null IS reachable and is not structurally excluded; what keeps us out of it is that the
+applied correction equals the crystal error (~28 ppm measured), not the steering limit. `f_m`
+reaches zero only if a crystal sits near 64 ppm
 within the steering range and the dither stays fast enough to average.
 
 > **That margin is 2.4% and should be stated in the spec rather than relied on.** A part with a
