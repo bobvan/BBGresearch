@@ -163,28 +163,54 @@ filters CSV rows by timestamp; every timestamp parse and chA/chB pairing stays i
 
 ## Not yet established
 
-- Whether x16 (kp 0.704, ki 0.256, τ 2.8 s) improves on x8. Interleaved
-  x8/x16/x8/x16 at 900 s is running. **Prediction registered before the run: 2.3–7.2 ns,
-  a range and not a point.**
+- Whether x16 (kp 0.704, ki 0.256, τ_loop 2.8 s) improves on x8.
+  **Prediction registered before the run: 3.4 ns.**
 
-  An earlier revision of this file registered a single bias-corrected figure of 6.6 ns,
-  from an obs/pred ratio of 1.63 that looked systematic across the three arms then
-  available. **The control run retracted it.** With the baseline included the ratio
-  scatters 0.61–1.91 and the baseline *over*-predicts, so there is no systematic bias to
-  correct for — only a factor-of-two model with window-sampling scatter on top.
+  This supersedes two earlier registered predictions in this file, both now withdrawn:
+  a bias-corrected point of 6.6 ns (retracted when the control arm showed the obs/pred
+  ratio was scatter, not bias) and a range of 2.3–7.2 ns from a τ^0.64 power-law fit.
+  Both rested on `135 ns sd over 100 s` — one disturbance figure whose value was set by
+  the window it was measured in.
 
-  The honest consequence is that this run **cannot** cleanly discriminate "the
-  quantisation floor bit" from "the model held", because 2.3–7.2 ns straddles both
-  readings. Saying so in advance is the point of registering it: a 6.6 ns point
-  prediction would have made whatever came back look decisive.
+  **That number has now been replaced by a measurement.** An aborted run left the PHC
+  free-running open-loop for 62 minutes while the TICC kept capturing, which is exactly
+  the free-run characterisation this file said was needed. TDEV of the open-loop PHC
+  against the lab GNSSDO+:
 
-  Why the model is only worth a factor of two, and it is the same hazard a fourth time:
-  `135 ns sd over 100 s` is **a single disturbance figure whose value is set by the
-  window it was measured in**, then applied to loops with τ from 45 s down to 2.8 s.
-  That scaling holds only if the wander is a linear ramp; any random-walk content breaks
-  it. The proper instrument is a free-run ADEV/TDEV curve read off at each arm's τ rather
-  than one number — a capture the TICC can already take. Credit for identifying the
-  window dependence: `peppar-fix-30`.
+  | τ | 1 | 2 | 4 | 8 | 16 | 32 | 64 | 128 | 256 | 512 |
+  |---|---|---|---|---|---|---|---|---|---|---|
+  | TDEV ns | 3.11 | 2.02 | 5.84 | 18.1 | 52.8 | 136 | 301 | 717 | 1717 | 3434 |
+
+  Rising as roughly τ^1.2 above τ=8 s — between flicker FM and random-walk FM, which is
+  what a plain crystal looks like. Parked frequency offset was +0.520 ppb.
+
+  **The predictor is the free-run TDEV read off at each loop's own time constant**, since
+  a loop tracks out disturbance slower than τ_loop and passes what is faster:
+
+  | arm | τ_loop | free-run TDEV | observed | obs/pred | window/τ_loop |
+  |---|---|---|---|---|---|
+  | base | 45 s | 201 ns | 36.9 | 0.18 | 3.3 |
+  | x2 | 22 s | 81.6 ns | 49.8 | 0.61 | 6.8 |
+  | x4 | 11 s | 29.6 ns | 28.3 | **0.96** | 13.6 |
+  | x8 | 5.6 s | 10.1 ns | 9.9 | **0.98** | 26.8 |
+
+  x4 and x8 match to 4%. This is a real model, not a factor-of-two one.
+
+  **And it explains the two arms that could not be ranked.** obs/pred rises monotonically
+  with window/τ_loop and saturates at 1.0 past ~13 τ_loop. base and x2 read *low* because
+  a 150 s window cannot express the residual of a 45 s or 22 s loop — the window hazard a
+  fifth time, now quantified rather than merely named. It is **not** resonance: at ζ=0.7
+  there is no resonant amplification to invoke (|S| at ω_n is 1/2ζ = 0.71, a suppression,
+  and |S| does not reach 1 until ω = 5ω_n).
+
+  **This is falsifiable against the resonance hypothesis** (`peppar-fix-30`): re-run base
+  and x2 with a 900 s window. Under-sampling predicts they read **worse** — approaching
+  201 and 82 ns — and lose the anomaly. Resonance predicts the anomaly **reproduces** in
+  the same direction. The two accounts differ in sign of the change, so one run settles it.
+
+  For x16 the free-run curve gives TDEV(2.8 s) = 3.38 ns. No RSS against the 2.31 ns
+  quantisation figure: the free-run curve was measured on the real edge and **already
+  contains** the quantisation, so adding it again would double-count.
 
 - A three-cornered hat over {PHC, GNSSDO+, Geppetto} is **not** trustworthy here: all
   three corners are GNSS-disciplined, so they share the GPS ensemble at long τ.
