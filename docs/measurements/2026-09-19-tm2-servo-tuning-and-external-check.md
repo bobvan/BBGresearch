@@ -12,14 +12,28 @@ chB = lab GNSSDO+ 1 PPS, reference = Geppetto GPSDO OCXO (warming)
 **9.9 ns detrended sd** as measured by an instrument that shares no hardware and no
 code with the loop. The target was 15 ns.
 
-| arm | kp | ki | τ | TM2 RMS (in-loop) | TICC A−B detrended sd | A−B mean |
-|---|---|---|---|---|---|---|
-| baseline | 0.044 | 0.001 | 45 s | ~26 ns¹ | — | — |
-| x2 | 0.088 | 0.004 | 22 s | 75.3 ns | 49.8 ns | −57.1 ns |
-| x4 | 0.176 | 0.016 | 11 s | 27.1 ns | 28.3 ns | −46.2 ns |
-| **x8** | **0.352** | **0.064** | **5.6 s** | **10.2 ns** | **9.9 ns** | −47.7 ns |
+Both columns are **detrended sd**, so they are the same statistic. An in-loop RMS is
+not comparable to an external one: the servo drives the in-loop mean to zero by
+construction, while the external series carries a fixed cable offset.
 
-¹ see "the baseline arm is not a measurement" below.
+| arm | kp | ki | τ | TM2 detrended sd | TICC A−B detrended sd | A−B mean |
+|---|---|---|---|---|---|---|
+| baseline¹ | 0.044 | 0.001 | 45 s | 39.2 ns | 36.9 ns | −138.3 ns² |
+| x2 | 0.088 | 0.004 | 22 s | 63.4 ns | 49.8 ns | −57.1 ns² |
+| x4 | 0.176 | 0.016 | 11 s | 27.1 ns | 28.3 ns | −46.2 ns |
+| **x8** | **0.352** | **0.064** | **5.6 s** | **10.1 ns** | **9.9 ns** | −47.7 ns |
+
+¹ a control re-run from an already-converged PHC; the baseline's *sweep* arm is not a
+measurement at all — see Pitfalls.
+² the A−B mean is the fixed cable delay only where the arm is well locked. The two
+loose arms were still drifting (−0.81 and +1.47 ns/s), which walks their mean. The
+delay is **≈ −47 ns**, recoverable from x4 and x8, whose means agree to 1.5 ns across
+disjoint windows.
+
+**Only x4 and x8 separate cleanly.** Baseline and x2 are not distinguishable from each
+other — the *slower* arm reads better (39 vs 63 ns), which cannot be a real ordering and
+is the window-sampling scatter described in Pitfalls. The x8 result is the solid one,
+and it is solid in both instruments.
 
 Arms scale at constant damping: a loop *f* times faster is `kp·f`, `ki·f²`
 (ωₙ = √ki, ζ = kp/2√ki = 0.7 throughout).
@@ -36,11 +50,14 @@ tracking GNSS and starts copying the **receiver's own** TCXO wander and quantisa
 into our PHC — and TM2 reports that as *improvement*.
 
 So the test is not whether the number falls. It is whether the two instruments
-**diverge** as the loop tightens. They do not:
+**diverge** as the loop tightens. They do not — and they agree across all four arms,
+including the two that are individually unreliable:
 
 ```
-x4   TM2 27.1   external 28.3     agree to 4%
-x8   TM2 10.2   external  9.9     agree to 3%
+base TM2 39.2   external 36.9     agree to  6%
+x2   TM2 63.4   external 49.8     differ by 24%
+x4   TM2 27.1   external 28.3     agree to  4%
+x8   TM2 10.1   external  9.9     agree to  2%
 ```
 
 The A−B mean sits at −46 to −48 ns across both windows. That is the fixed cable
@@ -63,13 +80,17 @@ suggest the servo generating its own excursions.
 **Evidence it is ours, not the receiver's.** Free-run detrended residual is 135 ns sd
 over 100 s. First-order suppression τ/T against that predicts:
 
-| arm | τ | predicted | observed (external) |
-|---|---|---|---|
-| x2 | 22 s | 29.7 ns | 49.8 |
-| x4 | 11 s | 14.9 ns | 28.3 |
-| x8 | 5.6 s | 7.6 ns | 9.9 |
+| arm | τ | predicted | observed (external) | obs/pred |
+|---|---|---|---|---|
+| baseline | 45 s | 60.8 ns | 36.9 | 0.61 |
+| x2 | 22 s | 29.7 ns | 49.8 | 1.68 |
+| x4 | 11 s | 14.8 ns | 28.3 | 1.91 |
+| x8 | 5.6 s | 7.6 ns | 9.9 | 1.31 |
 
-Right trend; x8 within 30%. This is where our bench differs from PePPAR-Fix's. They
+Right order of magnitude, but **the ratio scatters 0.61–1.91 with no systematic
+direction** — the baseline over-predicts while the middle arms under-predict. The model
+is worth about a factor of two and no more, and should not be used for a point
+prediction. This is where our bench differs from PePPAR-Fix's. They
 chased a visually identical mid-τ wander and found it was **not** their oscillator —
 an OCXO at ADEV(1 s) ≈ 1e-11 free-runs only ~0.1–0.2 ns per 20 s, 15–50× short of what
 they saw, which is how they identified the receiver's clock instead. Our crystal is
@@ -143,30 +164,28 @@ filters CSV rows by timestamp; every timestamp parse and chA/chB pairing stays i
 ## Not yet established
 
 - Whether x16 (kp 0.704, ki 0.256, τ 2.8 s) improves on x8. Interleaved
-  x8/x16/x8/x16 at 900 s is running. **Predictions registered before the run:**
+  x8/x16/x8/x16 at 900 s is running. **Prediction registered before the run: 2.3–7.2 ns,
+  a range and not a point.**
 
-  | | x16 prediction |
-  |---|---|
-  | naive τ/T | 3.8 ns |
-  | bias-corrected (×1.63) | 6.1 ns |
-  | RSS with the 2.5 ns floor | **6.6 ns** |
+  An earlier revision of this file registered a single bias-corrected figure of 6.6 ns,
+  from an obs/pred ratio of 1.63 that looked systematic across the three arms then
+  available. **The control run retracted it.** With the baseline included the ratio
+  scatters 0.61–1.91 and the baseline *over*-predicts, so there is no systematic bias to
+  correct for — only a factor-of-two model with window-sampling scatter on top.
 
-  The τ/T model **under-predicts at all three measured arms** — obs/pred = 1.68,
-  1.90, 1.30, mean **1.63** — so the naive figure is optimistic by a measured
-  factor and 6.6 ns is the number to test against. This matters because it decides
-  what the run means: against a 3.8 ns prediction a result near 6 ns reads as *"the
-  quantisation floor bit"*, while against 6.1 ns the same result reads as *"the model
-  held and the floor has not bitten yet."* Same measurement, opposite conclusion,
-  settled by which prediction was written down first — hence writing both down first.
+  The honest consequence is that this run **cannot** cleanly discriminate "the
+  quantisation floor bit" from "the model held", because 2.3–7.2 ns straddles both
+  readings. Saying so in advance is the point of registering it: a 6.6 ns point
+  prediction would have made whatever came back look decisive.
 
-  Why it under-predicts, and it is the same hazard a fourth time: `135 ns sd over
-  100 s` is **a single disturbance figure whose value is set by the window it was
-  measured in**, then applied to loops with τ from 22 s down to 2.8 s. That scaling
-  is only valid if the wander is a linear ramp; any random-walk content makes the
-  effective disturbance at 2.8 s larger than 1/36 of the 100 s figure. The systematic
-  (not scattered) under-prediction across three arms is the signature of exactly that.
-  The proper fix is a free-run ADEV/TDEV curve read off at each arm's τ rather than one
-  number — a capture we can already take with the TICC. Credit: `peppar-fix-30`.
+  Why the model is only worth a factor of two, and it is the same hazard a fourth time:
+  `135 ns sd over 100 s` is **a single disturbance figure whose value is set by the
+  window it was measured in**, then applied to loops with τ from 45 s down to 2.8 s.
+  That scaling holds only if the wander is a linear ramp; any random-walk content breaks
+  it. The proper instrument is a free-run ADEV/TDEV curve read off at each arm's τ rather
+  than one number — a capture the TICC can already take. Credit for identifying the
+  window dependence: `peppar-fix-30`.
+
 - A three-cornered hat over {PHC, GNSSDO+, Geppetto} is **not** trustworthy here: all
   three corners are GNSS-disciplined, so they share the GPS ensemble at long τ.
   `plot_tch.py --groslambert` guarded 10 τ points with negative variances and NaN'd
