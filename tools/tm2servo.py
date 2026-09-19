@@ -257,7 +257,10 @@ elif cmd == "step":
 
 elif cmd == "run":
     secs = float(sys.argv[4]) if len(sys.argv) > 4 else 120.0
-    KP, KI = 0.044, 0.001                                 # zeta 0.7, omega_n = sqrt(Ki) -> ~45 s
+    # Tunable from the environment so a sweep does not need an edit per point.
+    # zeta = kp / (2*sqrt(ki)); omega_n = sqrt(ki); time constant ~ 1/(zeta*omega_n).
+    KP = float(os.environ.get("KP", 0.044))
+    KI = float(os.environ.get("KI", 0.001))
     f0 = phc.get_freq_ppb()
     servo = PIServo(KP, KI, initial_freq=f0)
     # MEASURED 2026-09-19: the late-edge filter belongs OUTSIDE this loop, not inside it.
@@ -271,6 +274,7 @@ elif cmd == "run":
     filt = LateEdgeFilter(reject_ns=rej) if rej > 0 else None
     print(f"  PI kp={KP} ki={KI}  starting from adjfine {f0:+.1f} ppb, {secs:.0f} s")
     print(f"  {'t':>5} {'phase ns':>10} {'freq ppb':>11}  notes")
+    logf = open(os.environ["LOG"], "w") if os.environ.get("LOG") else None
     t0 = time.time(); hist = []
     for ph, acc, ok in tm2_stream(fd, secs):
         note = ""
@@ -278,6 +282,7 @@ elif cmd == "run":
         if filt and not filt.accept(time.time()-t0, ph): print(f"  {time.time()-t0:5.0f} {ph:10d} {'--':>11}  late-edge reject"); continue
         f = servo.update(float(ph), 1.0)
         phc.set_freq_ppb(f); hist.append(ph)
+        if logf: logf.write(f"{time.time()-t0:.3f},{ph},{f:.1f}\n"); logf.flush()
         if len(hist) % 5 == 1 or abs(ph) < 100:
             print(f"  {time.time()-t0:5.0f} {ph:10d} {f:+11.1f}  {note}")
     if len(hist) > 10:
