@@ -13,7 +13,7 @@ generator we happened to build it with.
 
 ---
 
-## Calibrated comb-and-pulse injection for phase timestamping and frequency recovery in software-defined radios
+## Comb-and-pulse injection for absolute timestamping of over-the-air signals with software-defined radios
 
 We describe a receiver-calibration technique in which a GNSS-disciplined reference is
 injected directly into a software-defined radio's antenna path, and report its accuracy
@@ -61,9 +61,11 @@ crossover is set by the ratio of the comb measurement's own noise (2.9×10⁻⁸
 the receiver oscillator's short-term stability (2.5×10⁻⁹): correction necessarily *adds*
 noise until the oscillator has drifted further than the comb can resolve, so the method is a
 long-τ instrument and short-τ comparisons misrepresent it.** Injection level is a two-sided
-constraint — the comb carries a broadband pedestal 19–25 dB below its own lines, which at
+constraint: the comb carries a broadband pedestal 19–25 dB below its own lines, which at
 full drive cost the weaker of two channels its data-field recovery entirely, while 30 dB of
-attenuation rendered the comb unusable; an intermediate 13 dB satisfied both.
+attenuation rendered the comb unusable. **Within that window the level matters more than
+expected** — reducing attenuation from 13 dB to 7 dB delivered 2.8 dB more comb at UHF,
+halved the two-parameter fit residual and improved block-to-block clock scatter 3.5-fold.
 
 The receivers used range from a consumer USB dongle to a USRP X310.
 
@@ -139,6 +141,18 @@ slope alone is used:
 **Standing rule:** the idealised-comb framing is safe for describing the technique. It is
 **not** a licence to quote any number taken above 62.5 MHz that used absolute line positions
 rather than the slope. None currently does.
+
+**Open before submission (2026-09-18):**
+- **The desense side of the 7 dB pad is NOT re-verified.** 7 dB was chosen on comb-quality
+  grounds alone; whether it still leaves the weaker channel its data-field recovery — the
+  constraint that ruled out full drive — has not been measured at that level. The sentence
+  above deliberately claims only the comb-side result.
+- **"How to choose generator parameters that avoid it" rests on a derivation plus ONE
+  negative test** (12.8 kHz failing where 32 kHz worked). Enough to state the rule, not
+  enough to call it demonstrated. It is the weakest sentence in the abstract.
+- **The WWV +0.12 ppb / +3.6 ppm pair deserves re-derivation** on the LO-free GNSS-referenced
+  BasicRX rather than the dongle it came from. k = 0 at 10 MHz so the comb artefact is
+  genuinely absent, but that reasoning should not be leaned on twice.
 
 **What this abstract still cannot claim:**
 
