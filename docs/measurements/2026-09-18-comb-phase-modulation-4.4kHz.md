@@ -6,6 +6,26 @@ error can enter · 4 MS/s, 2.0 s blocks, 0.5 Hz bins · 32 kHz comb, 7 dB pad ·
 **Confidence:** measured. **Caveat:** X310 lid off (not a plausible route to this
 result — see below).
 
+> ### ⛔ CORRECTION 2026-09-19 — a conclusion here was load-bearing and is withdrawn
+>
+> This document originally argued that the +64 ppm null in f_m was **unreachable**,
+> sitting "2.4% outside `max_adj`", and that this made the 32/64 kHz comb choice
+> **safe by construction**. That was a 1000× unit error: `max_adj` is in parts per
+> **billion**, so it is **62,500 ppm (6.25%)**, and the null sits at 0.1% of range —
+> comfortably inside.
+>
+> **The measurements below are unaffected.** What is withdrawn is the *guarantee*.
+> Nothing in the hardware keeps us off the null; what keeps us off it is that `adj`
+> tracks the crystal's error, which is an assumption about the crystal rather than a
+> property of the timing path. Full treatment, and what replaces the guarantee, under
+> **"CORRECTION 2026-09-19 — what really keeps us off the null"**.
+>
+> **One thing this sharpens rather than weakens:** 32 kHz and 64 kHz have the *same*
+> +64 ppm null, so this argument never discriminated between them in the first place —
+> it discriminates against **25/50/100/200 kHz**, whose null is at `adj = 0` exactly.
+> That hazard is untouched by the correction and is the part worth carrying into the
+> PCB decision.
+
 ## What was found
 
 Every comb line carries **sidebands at ±4395 Hz, ±8790, ±13185** — a decaying

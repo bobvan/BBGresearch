@@ -86,7 +86,7 @@ def peak_near(off, prof, target, halfwidth, binhz):
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--radio", default="x310", choices=["x310", "rsp"])
+    ap.add_argument("--radio", default="x310", choices=["x310", "rsp", "rtl"])
     ap.add_argument("--addr", default="addr=192.168.10.2")
     ap.add_argument("--devargs", default="driver=sdrplay")
     ap.add_argument("--subdev", default="Basic")
@@ -95,6 +95,9 @@ def main():
                     help="the comb frequency ACTUALLY being injected, in Hz")
     ap.add_argument("--freqs", default="59e6")
     ap.add_argument("--rate", type=float, default=4e6)
+    ap.add_argument("--index", type=int, default=0, help="rtl device index")
+    ap.add_argument("--device", default="rtl-BBG0", help="rtl lock name")
+    ap.add_argument("--gain-reduction", type=float, default=0.0)
     ap.add_argument("--seconds", type=float, default=2.0)
     ap.add_argument("--sidebands", type=int, default=3)
     ap.add_argument("--fm", type=float, default=None,
@@ -112,16 +115,23 @@ def main():
     print(f"  nfft {nfft} ({nfft/a.rate:.3f} s, {binhz:.4f} Hz/bin), "
           f"{bpc} bins per comb period -- exact, no interpolation\n")
 
-    resource = a.addr if a.radio == "x310" else a.devargs
-    with radio(a.who, a.what, resource=resource), open(a.out, "a") as fh:
+    lockkw = ({"resource": a.addr} if a.radio == "x310"
+              else {"resource": a.devargs} if a.radio == "rsp"
+              else {"device": a.device})
+    with radio(a.who, a.what, **lockkw), open(a.out, "a") as fh:
         freqs = [float(v) for v in a.freqs.split(",")]
         if a.radio == "x310":
             from x310cap import X310
             r = X310(a.addr, rate=a.rate, freq=freqs[0], gain_reduction=0.0,
                      subdev_match=a.subdev, antenna=a.antenna)
-        else:
+            r.set_ifgr(a.gain_reduction)
+        elif a.radio == "rsp":
             from rspcap import Rsp
             r = Rsp(a.devargs, rate=a.rate, freq=freqs[0], ifgr=59.0, rfgr=0.0)
+        else:
+            from rtlbands import RtlAdapter, tuner_steps
+            r = RtlAdapter(a.index, a.rate, freqs[0], tuner_steps(a.index))
+            r.set_ifgr(a.gain_reduction)
         try:
             for want in freqs:
                 got, meta = fold_once(r, a.comb, want, nfft, bpc)
@@ -161,6 +171,14 @@ def main():
                           f"{w['offset_hz']:+10.3f} Hz  "
                           f"{w['db_over_median']:7.2f} dB   "
                           f"implies f_m {w['implied_fm_hz']:9.3f} Hz")
+                if rows:
+                    best = max(rows, key=lambda d: d["db_over_median"])
+                    others = [w["db_over_median"] for w in rows if w is not best]
+                    contrast = (best["db_over_median"] - max(others)) if others else None
+                    top = max(best["db_over_median"], rec["carrier_db"] or -99)
+                    print(f"     strongest line {top:.2f} dB; "
+                          f"carrier-to-strongest-sideband "
+                          f"{(rec['carrier_db'] or float('nan')) - best['db_over_median']:+.2f} dB")
                 got_fm = [w["implied_fm_hz"] for w in rows]
                 if len(got_fm) > 1:
                     print(f"     f_m = {np.mean(got_fm):.3f} Hz "
