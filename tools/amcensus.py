@@ -132,6 +132,25 @@ def peaks_near(P, L, n, fc, rate, target, halfwidth, binhz_zp, ntop=2, minsep=10
     return out
 
 
+def null_stamp(comb_hz, block_s, ptp_dev="/dev/ptp0"):
+    """Witness (never a gate) for the TIMINCA-null hazard -- see tools/combnull.py.
+
+    A null freezes the PEROUT edge sawtooth into an unknown per-boot bias of up
+    to 8 ns and is SILENT: clean residual, healthy discriminant, every gate passes.
+    So each record carries where the comb actually sat. Read failure is recorded,
+    never fatal.
+    """
+    try:
+        from combnull import read_adj_ppm, null_state
+        st = null_state(int(round(1e9 / comb_hz)), read_adj_ppm(ptp_dev),
+                        block_s=block_s)
+        return {k: st[k] for k in ("adj_ppm", "f_m_hz", "dist_to_null_ppm",
+                                   "cycles_per_block", "midpoint_harmonic",
+                                   "verdict")}
+    except Exception as e:
+        return {"verdict": "UNKNOWN", "why_unknown": f"{type(e).__name__}: {e}"}
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -229,6 +248,7 @@ def main():
                     rows.append(row)
                 del Pz, Lz
                 rec["carriers"] = rows
+                rec["comb_null"] = null_stamp(a.comb, a.capture_s)
                 fh.write(json.dumps(rec) + "\n"); fh.flush()
                 n += 1
                 trk = len(rows)

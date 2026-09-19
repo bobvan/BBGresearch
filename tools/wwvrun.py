@@ -184,6 +184,26 @@ def one(r, carrier_hz, nfft, nsamp, comb_hz, search_hz, max_ppm):
             "lines_used": c.get("lines_used")}
 
 
+def null_stamp(comb_hz, block_s, ptp_dev="/dev/ptp0"):
+    """Stamp every record with where the comb sits relative to a TIMINCA null.
+
+    A null freezes the PEROUT edge-placement sawtooth into an unknown per-boot
+    bias of up to 8 ns, and it is SILENT -- clean residual, healthy discriminant,
+    every gate passes. So record the state with each capture rather than trusting
+    that it was fine. Failure to read is recorded, never fatal: this is a witness,
+    not a gate. See tools/combnull.py.
+    """
+    try:
+        from combnull import read_adj_ppm, null_state
+        adj = read_adj_ppm(ptp_dev)
+        s = null_state(int(round(1e9 / comb_hz)), adj, block_s=block_s)
+        return {k: s[k] for k in ("adj_ppm", "f_m_hz", "dist_to_null_ppm",
+                                  "cycles_per_block", "midpoint_harmonic",
+                                  "verdict")}
+    except Exception as e:
+        return {"verdict": "UNKNOWN", "why_unknown": f"{type(e).__name__}: {e}"}
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -265,7 +285,8 @@ def main():
                                 "label": WWV.get(fc, f"{fc/1e6} MHz"),
                                 "comb_hz": a.comb, "config": a.config,
                                 "clock_source": getattr(r, "clock_source", None),
-                                "ref_locked": getattr(r, "ref_locked", None)})
+                                "ref_locked": getattr(r, "ref_locked", None),
+                                "comb_null": null_stamp(a.comb, a.capture_s)})
                     fh.write(json.dumps(rec) + "\n"); fh.flush()
                     n += 1
                     if not rec["ok"]:
