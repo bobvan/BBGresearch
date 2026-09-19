@@ -259,9 +259,25 @@ Every entry within ~60 Hz on one parameter, and that parameter was itself
 predicted from the ts2phc correction. The fit determines the intercept only
 modulo one comb spacing, which is why 4·f_m = +17,587 Hz appears as −14,413.
 
-**In fractional terms the error is k·f_m/f ≈ f_m/125 MHz = 35.2 ppm, constant** —
-which is indistinguishable from a receiver clock error, and that is exactly how
-we mis-read it.
+**In fractional terms the error is k·f_m/f**, which is indistinguishable from a
+receiver clock error — exactly how we mis-read it. **It is NOT the constant
+35.2 ppm an earlier draft of this document claimed.** Survey caught that: because
+k is a *rounded* integer the fraction sawtooths, jumping at 62.5, 187.5,
+312.5 MHz…, and 35.2 ppm is only the asymptote:
+
+| f | k | k·f_m | fractional error |
+|---|---|---|---|
+| 70 MHz | 1 | 4400 Hz | **62.9 ppm** |
+| 100 MHz | 1 | 4400 Hz | 44.0 ppm |
+| 150 MHz | 1 | 4400 Hz | 29.3 ppm |
+| **192 MHz** | 2 | 8800 Hz | **45.8 ppm** ← the ch9/ch10 pilot work |
+| 250 MHz | 2 | 8800 Hz | 35.2 ppm |
+| 518 MHz | 4 | 17600 Hz | 34.0 ppm |
+| 545 MHz | 4 | 17600 Hz | 32.3 ppm |
+
+Good to a few percent at UHF, **but 30–80% out at VHF**. Correct with `k·f_m`
+and the k table, never with a single ppm figure — anyone correcting a 192 MHz
+measurement with 35.2 ppm would still be 10.6 ppm out, and at 70 MHz 27.7 ppm out.
 
 ## RETRACTION: the RTL-SDR's −14.8 kHz "LO offset" is our comb artefact
 
