@@ -69,6 +69,24 @@ MAX_PLAUSIBLE_PPM = 1.0
 # "the correction improves the median 48-fold".  It costs blocks and buys truth.
 MIN_DISCRIMINANT_DB = 6.0
 
+# TUNE TO A COMB LINE, NEVER TO THE CARRIER.
+# `fit_grid` references the grid phase to BAND CENTRE.  When the centre sits
+# exactly HALF a comb spacing from a line the phase is degenerate and the fit
+# locks onto the MIDPOINTS -- a negative discriminant and a clock ratio fitted to
+# empty spectrum.  MEASURED 2026-09-19, and it follows the fractional offset and
+# not the frequency:
+#     10.0000 MHz (0.500 of a spacing)  discriminant -24.4 dB, 0 lines   FAILS
+#     10.0040 MHz (0.625)                            +23.4 dB, 63 lines
+#     10.0160 MHz (0.000)                            +21.7 dB, 63 lines
+#     20.0000 MHz (0.000)                             +5.6 dB, 63 lines
+#     20.0160 MHz (0.500)                             +0.5 dB, 0 lines   FAILS
+# WWV sits at exactly 312.5 spacings at 10 MHz, so an overnight run tuned to the
+# carrier lost every one of its 407 ten-megahertz blocks to this.
+# Tuning to the nearest comb LINE costs nothing -- the carrier is at most half a
+# spacing away and stays well inside the passband.
+def tune_for(carrier_hz, comb_hz):
+    return round(float(carrier_hz) / float(comb_hz)) * float(comb_hz)
+
 WWV = {2.5e6: "WWV 2.5 MHz", 5e6: "WWV 5 MHz", 10e6: "WWV 10 MHz",
        15e6: "WWV 15 MHz", 20e6: "WWV 20 MHz"}
 
@@ -180,7 +198,7 @@ def main():
                     if time.time() >= t_end:
                         break
                     try:
-                        r.set_freq_checked(fc, tol_hz=1e3)
+                        r.set_freq_checked(tune_for(fc, a.comb), tol_hz=1e3)
                     except Exception as e:
                         print(f"   {fc/1e6:6.2f} retune failed: {e}")
                         continue

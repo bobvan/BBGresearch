@@ -51,8 +51,40 @@ going from 2.42 ppb uncorrected to 11.82 corrected, 20 MHz from 2.85 to 1.15 and
 it reversed it.** The gate is now in the tool with that measurement as its
 justification.
 
-**Open:** why the 10 MHz comb fit fails *every* time while 15 and 20 MHz succeed
-is not understood and should not be assumed benign.
+### RESOLVED, same morning: tuning exactly half a comb spacing from a line
+
+`fit_grid` references the grid phase to **band centre**. When the centre sits
+exactly **half a comb spacing** from a line the phase is degenerate, and the fit
+locks onto the midpoints. It follows the fractional offset, not the frequency:
+
+| tuned | offset, in spacings | discriminant | lines found |
+|---|---|---|---|
+| **10.0000 MHz** | **0.500** | **−24.4 dB** | **0** |
+| 10.0040 MHz | 0.625 | +23.4 dB | 63 |
+| 10.0080 MHz | 0.750 | +21.3 dB | 63 |
+| 10.0160 MHz | 0.000 | +21.7 dB | 63 |
+| 20.0000 MHz | 0.000 | +5.6 dB | 63 |
+| **20.0160 MHz** | **0.500** | **+0.5 dB** | **0** |
+
+**20.016 MHz fails where 20.000 works**, and 10.004 works where 10.000 fails.
+WWV at 10 MHz is exactly 312.5 spacings, so tuning to the carrier put every
+single block on the degenerate point — all 407 of them.
+
+**Fix: tune to the nearest comb LINE, never to the carrier.** It costs nothing —
+the carrier is then at most half a spacing (16 kHz) away and sits well inside the
+passband. Verified: retuned to 9.984 MHz, 10 MHz now returns +5.6, +2.2, +2.9,
+−2.8, +7.2, −0.5 ppb where it previously returned nothing usable.
+`tools/combfold.py` already snapped the centre this way; `wwvrun.py` did not, and
+now does.
+
+**A second observation from the same test:** 20 MHz returns a discriminant of only
+**5.6–6.0 dB** — the comb is weak up there, consistent with its 1/f envelope — so
+the 6 dB gate cuts straight through the 20 MHz distribution and explains the 50%
+rejection rate. The gate is doing its job but its threshold sits in the worst
+possible place for the one frequency with a 74 dB carrier. Worth revisiting
+whether fit residual is the better discriminator: it separated broken from sound
+fits by a factor of twenty (0.0084 Hz against 0.0003–0.0004) where the
+discriminant separated them by sign alone.
 
 ## AVAILABILITY ACROSS THE NIGHT (% of blocks passing all gates)
 
