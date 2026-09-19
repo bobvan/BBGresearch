@@ -29,10 +29,16 @@ the WWV carrier, and report the carrier corrected by that ratio against its
 nominal.  WWV is caesium-referenced and owes nothing to this laboratory, so the
 residual is an end-to-end error of the whole chain.
 
-NIGHT PROPAGATION is why this runs unattended.  5 and 10 MHz are best after dark.
-The antenna is a TV antenna with no HF resonance, so a null result at some
-frequencies is expected and is recorded rather than retried -- it bounds what the
-technique does on an unsuitable antenna, which is itself worth knowing.
+NIGHT PROPAGATION is why this runs unattended, and why NO FREQUENCY IS EVER
+DROPPED.  Which bands are open changes completely across a night: 2.5 and 5 MHz
+open after midnight as D-layer absorption goes, while 20 MHz fades as the MUF
+falls.  Judging a frequency on early-evening reception and removing it is how you
+miss the hours it was there for -- the per-block gates cost nothing on a dead
+band, and a frequency that is not being scanned cannot come back.
+
+The antenna is a TV antenna with no HF resonance, so poor reception bounds what
+the technique does on an unsuitable antenna rather than characterising the
+frequency.  A better HF antenna is expected before submission.
 """
 import argparse, json, os, sys, time
 import numpy as np
@@ -45,11 +51,29 @@ from x310cap import X310
 
 MIN_CARRIER_SNR_DB = 25.0    # below this the argmax is noise, not the carrier
 
+# A SECOND gate, because SNR alone is not enough.  MEASURED 2026-09-18: a 15 MHz
+# block scraped past at 25.2 dB and returned +6114 ppb -- 6.1 ppm, which a
+# caesium-referenced transmitter cannot be.  On a GNSS-disciplined receiver the
+# UNCORRECTED error cannot plausibly exceed ~1 ppm either, so anything beyond
+# that is a wrong peak and not a measurement.  RAISE THIS for a free-running
+# receiver, where a genuine ppm-scale clock error is exactly what we are there
+# to measure.
+MAX_PLAUSIBLE_PPM = 1.0
+
+# A THIRD gate, and the one this tool shipped without.  A negative discriminant
+# means the grid landed on the MIDPOINTS between comb lines, so the "clock ratio"
+# derived from it is a fit to empty spectrum.  MEASURED overnight 2026-09-18:
+# 100% of 10 MHz blocks came back at -21 to -29 dB and every clock ratio from
+# them was meaningless, while 50% of 20 MHz blocks were below 6 dB and diluted
+# the result 2:1.  Gating on it turned "the correction makes things worse" into
+# "the correction improves the median 48-fold".  It costs blocks and buys truth.
+MIN_DISCRIMINANT_DB = 6.0
+
 WWV = {2.5e6: "WWV 2.5 MHz", 5e6: "WWV 5 MHz", 10e6: "WWV 10 MHz",
        15e6: "WWV 15 MHz", 20e6: "WWV 20 MHz"}
 
 
-def one(r, carrier_hz, nfft, nsamp, comb_hz, search_hz):
+def one(r, carrier_hz, nfft, nsamp, comb_hz, search_hz, max_ppm):
     """Return the carrier corrected by the comb-derived clock ratio."""
     x, rep = r.capture(nsamp)
     if x is None or not rep["clean"]:
@@ -75,6 +99,21 @@ def one(r, carrier_hz, nfft, nsamp, comb_hz, search_hz):
         return {"ok": False, "why": f"carrier only {pk['snr_db']:.1f} dB -- "
                                     f"below {MIN_CARRIER_SNR_DB} dB, not WWV",
                 "carrier_snr_db": pk["snr_db"], "capture": rep}
+    off_ppm = (pk["hz"] / carrier_hz - 1) * 1e6
+    if abs(off_ppm) > max_ppm:
+        return {"ok": False,
+                "why": f"carrier {off_ppm:+.2f} ppm from nominal at "
+                       f"{pk['snr_db']:.1f} dB -- implausible for a caesium "
+                       f"reference, so this is a wrong peak",
+                "carrier_snr_db": pk["snr_db"], "off_ppm": off_ppm,
+                "capture": rep}
+    d = c.get("discriminant_db")
+    if d is None or d < MIN_DISCRIMINANT_DB:
+        return {"ok": False,
+                "why": f"comb discriminant {d} dB -- the grid is not on the comb, "
+                       f"so its clock ratio is a fit to empty spectrum",
+                "discriminant_db": d, "carrier_snr_db": pk["snr_db"],
+                "capture": rep}
     rr = 1.0 + (c["ppm"] * 1e-6)
     corrected = pk["hz"] * rr
     return {"ok": True, "capture_clean": rep["clean"],
@@ -103,10 +142,17 @@ def main():
     ap.add_argument("--search-hz", type=float, default=200.0)
     ap.add_argument("--min-snr", type=float, default=10.0)
     ap.add_argument("--hours", type=float, default=9.0)
-    ap.add_argument("--freqs", default="10e6,15e6,20e6",
-                    help="2.5 and 5 MHz are omitted by default: on a TV antenna "
-                         "their carriers did not clear the SNR gate and the "
-                         "argmax found noise instead")
+    ap.add_argument("--freqs", default="2.5e6,5e6,10e6,15e6,20e6",
+                    help="ALL FIVE, always. An earlier version dropped 2.5 and "
+                         "5 MHz because they were dead in the early evening -- "
+                         "which is exactly backwards: those are the frequencies "
+                         "that come alive after midnight as D-layer absorption "
+                         "goes, while 20 MHz fades as the MUF drops. The gates "
+                         "reject a dead band per block at no cost; a dropped "
+                         "frequency cannot come back.")
+    ap.add_argument("--max-ppm", type=float, default=MAX_PLAUSIBLE_PPM,
+                    help="reject a 'carrier' further than this from nominal; "
+                         "raise it for a free-running receiver")
     ap.add_argument("--config", default=None)
     ap.add_argument("--out", default="wwvrun.jsonl")
     ap.add_argument("--who", default="caleb")
@@ -138,7 +184,7 @@ def main():
                     except Exception as e:
                         print(f"   {fc/1e6:6.2f} retune failed: {e}")
                         continue
-                    rec = one(r, fc, a.nfft, nsamp, a.comb, a.search_hz)
+                    rec = one(r, fc, a.nfft, nsamp, a.comb, a.search_hz, a.max_ppm)
                     rec.update({"t": time.time(), "fc": r.freq,
                                 "label": WWV.get(fc, f"{fc/1e6} MHz"),
                                 "comb_hz": a.comb, "config": a.config,
