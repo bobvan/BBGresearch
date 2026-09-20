@@ -34,9 +34,9 @@ Rising ~2 ns/s at first, decelerating to ~0.17 ns/s. It is the only field in the
 that moved. **The squelch belongs on `accEst`, and it is a graded quantity, not a
 boolean** — which matters, because the right response is a weight, not a gate (below).
 
-## Result 3 — squelching would have made it WORSE here, by ~25x
+## Result 3 — the servo followed the degraded receiver to 104 ns in six minutes
 
-Measured from outside the loop, the servo following the degrading receiver:
+Measured from outside the loop:
 
 | window | A−B mean | drift | detrended sd |
 |---|---|---|---|
@@ -46,33 +46,69 @@ Measured from outside the loop, the servo following the degrading receiver:
 | +4–6 min | −149.8 | −0.495 | 10.3 |
 
 The PHC was walked **104 ns off true time in six minutes**, a sustained ~0.4 ns/s
-(≈0.4 ppb induced frequency error, ~1.4 µs/hour extrapolated). The loop kept tracking
-tightly throughout — short-term sd only degraded 5.8 → ~14 ns — so the servo was healthy
-and the *reference* was wrong.
+(≈0.4 ppb induced frequency error). The loop kept tracking tightly throughout — its
+short-term sd only degraded 5.8 → ~14 ns — so the servo was healthy and the *reference*
+was wrong. **This arm is solid.**
 
-Against that, coasting: the free-run curve measured on this PHC the same night gives
-TDEV ≈ 717 ns at 128 s and 1.7 µs at 256 s, so squelching and holding last-good frequency
-would have cost roughly **a microsecond** over the same six minutes.
+### The comparison against coasting is NOT yet established — three withdrawn attempts
 
-**Following a degraded receiver beat coasting by about 25x.**
+An earlier revision of this file claimed squelching would have been ~25× worse. **That
+claim is withdrawn, along with two successors.** All three compared this well-measured
+following arm against a coasting arm that was wrong in a different way each time:
 
-### Why, and when it inverts
+| attempt | figure | defect |
+|---|---|---|
+| TDEV-derived | 25× | coasting estimated from a TDEV curve, never measured |
+| measured coast #1 | 34.8× | the coast inherited ~10 ppb of frequency error from the poorly-converged **baseline** arm, not from the x16 tuning actually running |
+| measured coast #2 | 49× | froze the servo's **output**, which carries a −12.7 ppb proportional kick (below) |
 
-Bob's framing, and it is the whole point: **the GNSS module has a TCXO and the NIC has a
-plain XO.** The receiver free-running on its own oscillator is simply a better clock than
-our i210 crystal, so deferring to it remains correct even after it has lost its fix. The
-I210-T1 was designed to be a good NIC; we are pressing it into service as a timekeeping
-PHC ([[bbg-accuracy-goals]] — BBG hardware will choose the oscillator deliberately).
+Each looked like a refinement of the last. That is the danger: **a comparison whose arms
+differ in something other than the variable under test survives refinement**, because both
+arms are genuinely measured and the defect lives in provenance, which is not visible in the
+data. 34.8× "improving on" 25× reads as convergence; it was the same flaw measured more
+precisely. Naming credit: `peppar-fix-30`.
+
+**Current honest position: the receiver-following arm is 104 ns over six minutes, and the
+coasting arm has never been measured correctly. Whether squelching helps or hurts on this
+bench is UNRESOLVED.**
+
+### What the third failure taught, which outlives the test
+
+**A squelch must hold the servo's frequency ESTIMATE, not its output.** A PI output is
+`kp·offset + ki·integral`; the proportional term is a response to the current sample's
+noise and is no part of the frequency estimate. Freezing the output freezes that kick:
+
+```
+phase at stop          -18 ns
+commanded freq       27792.4 ppb   <- what was frozen
+proportional term     0.704 x -18 = -12.7 ppb
+integral (estimate)  27805.1 ppb
+mean over 120 s      27812.9 ppb   <- the correct hold value
+error introduced       -20.5 ppb
+```
+
+The resulting coast drifted at −17.5 ppb — essentially all artefact. At x16 the
+proportional term jitters ±4.4 ppb sample to sample, so freezing the output picks a
+**random** frequency error of that size and holds it for the whole outage. A holdover that
+begins by injecting several ppb has spent its budget before the oscillator has drifted at
+all. Implemented as `PIServo.hold_freq()`.
+
+### Why the answer is expected to differ by bench regardless
+
+Bob's framing: **the GNSS module has a TCXO and the NIC has a plain XO.** The receiver
+free-running on its own oscillator may well remain a better clock than our i210 crystal,
+in which case deferring to it stays correct even after it has lost its fix. The I210-T1
+was designed to be a good NIC; we are pressing it into service as a timekeeping PHC.
 
 **So the squelch is not a safety property of the receiver; it is a comparison between two
-degrading sources, and its correct answer depends on which oscillator is better.** On
-this bench, never squelch. On BBG hardware with a proper oscillator the ranking inverts
-and the squelch becomes right. A gate hard-coded either way is wrong on one of the two.
+degrading sources, and its correct answer depends on which oscillator is better.** On BBG
+hardware with a deliberate oscillator the ranking inverts. A gate hard-coded either way is
+wrong on one of the two — and that conclusion does not depend on the unresolved factor
+above, only on the ranking existing at all.
 
 This is the ensemble-weighting logic arriving one level lower than expected: `accEst` is
-the receiver's own contribution to its weight, and the local oscillator's free-run curve
-is ours. The decision is `which source has the smaller projected error at the horizon I
-care about` — and both sides of that comparison are now measured quantities.
+the receiver's own contribution to its weight, and the local oscillator's free-run curve is
+ours. Both sides are measurable; neither is currently wired to the decision.
 
 ## Result 4 — re-acquisition arrives as a single-sample step
 
@@ -114,5 +150,5 @@ a glitch.** Not yet implemented.
 - One pull, one receiver, six minutes. Not a characterisation of ZED-X20P holdover.
 - The receiver was indoors-adjacent with the antenna simply unplugged; a jamming or
   spoofing scenario may drive different flag behaviour.
-- The 25x figure compares a measured walk-off against a TDEV-derived coasting estimate,
-  not against an actual coasting run. The order of magnitude is safe; the factor is not.
+- **No coasting comparison is quoted**, because none has yet been measured correctly.
+  Three attempts were withdrawn; see Result 3.
