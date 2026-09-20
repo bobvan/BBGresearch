@@ -6,7 +6,8 @@
 
 ## Headline
 
-At 10 MHz, SNR ≥ 25 dB, **n = 1787**:
+At 10 MHz, **n = 1787 — every block in the run, no selection applied** (see the
+conditioning check below):
 
 | | median | sd (per block) |
 |---|---|---|
@@ -96,3 +97,34 @@ and does not transfer.
 Their comb fits were fine (residuals 0.009–0.019 Hz), which is itself useful: it
 separates "no carrier" from "no comb", a distinction the old early-return code
 destroyed.
+
+
+## Conditioning check — is this number itself a selected sample?
+
+Applying the rule from `selecting-on-a-two-cause-statistic` to this result, after
+Survey followed the same rule into her ledger's headline claim. I reported "SNR ≥ 25
+dB, n = 1787", which *reads* like a selection. It is not:
+
+| cut | n | median | s.e. |
+|---|---|---|---|
+| every block with a measurement | 1787 | −14.90 | 18.88 |
+| SNR ≥ 25 dB (as reported) | 1787 | −14.90 | 18.88 |
+| SNR ≥ 50 dB | 1787 | −14.90 | 18.88 |
+| **SNR ≥ 54 dB** | **1158** | **+74.45** | **15.95** |
+
+**Every 10 MHz block in the run produced a comb fit and a carrier, and all 1787 sat
+above 50 dB.** So the stated SNR gate removed nothing and there is no hidden
+within-series cut: the number is over the whole population, not a survivor set.
+
+**But the hazard was live, not absent.** At a 54 dB threshold the cut finally bites
+and the estimate moves **89 ppb**. The gate was vacuous because 10 MHz happened to be
+strong all morning — luck of conditions, not design. On a night where the carrier sat
+near the threshold, the same reported cut would have silently selected.
+
+The `capture_clean` cut is likewise negligible here (3 not-clean blocks of 1787;
+removing them moves the median 0.07 ppb) — but note it removed 720 of 11,273 blocks
+overnight, so it is not always negligible.
+
+**Stated correctly: −14.9 ± 18.9 ppb over every 10 MHz block observed, with no cut
+applied that removed any block.** That is a stronger claim than the one first written,
+and it is only checkable because gates now record alongside measurements.
