@@ -112,76 +112,101 @@ WWV = {2.5e6: "WWV 2.5 MHz", 5e6: "WWV 5 MHz", 10e6: "WWV 10 MHz",
        15e6: "WWV 15 MHz", 20e6: "WWV 20 MHz"}
 
 
-def one(r, carrier_hz, nfft, nsamp, comb_hz, search_hz, max_ppm):
-    """Return the carrier corrected by the comb-derived clock ratio."""
+def one(r, carrier_hz, nfft, nsamp, comb_hz, search_hz, max_ppm,
+        max_resid=None):
+    """Measure the carrier corrected by the comb-derived clock ratio.
+
+    EVERY GATE IS A FLAG, NEVER AN EARLY RETURN.  The measurement is computed
+    whenever the ingredients exist and is recorded next to the verdict, so a
+    threshold that turns out to be wrong can be revisited in analysis instead of
+    destroying the night.
+
+    MEASURED 2026-09-19/20, which is why this was rewritten: 11,273 blocks
+    returned ok=0 because MAX_FIT_RESID_HZ = 0.002 -- earned on a
+    GNSS-disciplined X310 at 1.2 s blocks -- was applied unchanged to a
+    free-running dongle at 0.109 s, where the median residual is 0.137 Hz and
+    the best of 3,515 blocks was 0.0267 Hz.  10 MHz had a 53 dB carrier and a
+    23.6 dB comb discriminant all night.  The old code returned before computing
+    `ppm`, so not one of those blocks could be recovered afterwards at a saner
+    threshold.  A gate that deletes its evidence turns a mis-set constant into
+    an unrecoverable loss, which also contradicts this project's rule that a
+    wrong result is amended and never deleted.
+    """
+    max_resid = MAX_FIT_RESID_HZ if max_resid is None else max_resid
     x, rep = r.capture(nsamp)
-    if x is None or not rep["clean"]:
-        return {"ok": False, "why": "capture not clean", "capture": rep}
+    if x is None:
+        return {"ok": False, "why": "capture returned no samples",
+                "gates": {"capture": False}, "capture": rep}
+
     res = analyse(x, r.freq, r.rate, nfft, comb_hz)
-    c = res.get("comb")
-    if not c or c.get("r_clock") is None and c.get("ppm") is None:
-        del x
-        return {"ok": False, "why": res.get("why", "no comb fit"),
-                "capture": rep}
+    c = res.get("comb") or {}
     Pz, Lz, nz = zp_spectrum(x[:nfft])
     del x
     pk = peak_at(Pz, Lz, nz, r.freq, r.rate, carrier_hz, search_hz)
     del Pz, Lz
-    if pk is None:
-        return {"ok": False, "why": "carrier not found", "comb": c,
-                "capture": rep}
-    # A weak "carrier" in a +-200 Hz window is whatever noise won the argmax, not
-    # WWV.  MEASURED: 2.5 and 5 MHz on a TV antenna returned -8935, -40049 and
-    # -19972 ppb -- tens of ppm, which a caesium-referenced transmitter cannot do.
-    # Those are wrong peaks and must be refused, not averaged in.
-    if pk["snr_db"] < MIN_CARRIER_SNR_DB:
-        return {"ok": False, "why": f"carrier only {pk['snr_db']:.1f} dB -- "
-                                    f"below {MIN_CARRIER_SNR_DB} dB, not WWV",
-                "carrier_snr_db": pk["snr_db"], "capture": rep}
-    off_ppm = (pk["hz"] / carrier_hz - 1) * 1e6
-    if abs(off_ppm) > max_ppm:
-        return {"ok": False,
-                "why": f"carrier {off_ppm:+.2f} ppm from nominal at "
-                       f"{pk['snr_db']:.1f} dB -- implausible for a caesium "
-                       f"reference, so this is a wrong peak",
-                "carrier_snr_db": pk["snr_db"], "off_ppm": off_ppm,
-                "capture": rep}
-    d = c.get("discriminant_db")
-    fr = c.get("fit_resid_hz")
-    lu = c.get("lines_used") or 0
-    if fr is None or fr > MAX_FIT_RESID_HZ:
-        return {"ok": False,
-                "why": f"comb fit residual {fr} Hz exceeds {MAX_FIT_RESID_HZ} -- "
-                       f"the fitted lines are not collinear, so the clock ratio "
-                       f"is not a measurement of one comb",
-                "fit_resid_hz": fr, "discriminant_db": d,
-                "carrier_snr_db": pk["snr_db"], "capture": rep}
-    if lu < MIN_LINES_USED:
-        return {"ok": False,
-                "why": f"only {lu} lines survived trimming (need "
-                       f"{MIN_LINES_USED}) -- a small residual on few lines is "
-                       f"collinearity by selection, not by measurement",
-                "lines_used": lu, "fit_resid_hz": fr,
-                "carrier_snr_db": pk["snr_db"], "capture": rep}
-    if d is None or d < MIN_DISCRIMINANT_DB:
-        return {"ok": False,
-                "why": f"comb discriminant {d} dB -- negative means the grid is "
-                       f"on the MIDPOINTS and its clock ratio fits empty spectrum",
-                "discriminant_db": d, "fit_resid_hz": fr,
-                "carrier_snr_db": pk["snr_db"], "capture": rep}
-    rr = 1.0 + (c["ppm"] * 1e-6)
-    corrected = pk["hz"] * rr
-    return {"ok": True, "capture_clean": rep["clean"],
-            "carrier_apparent_hz": pk["hz"], "carrier_snr_db": pk["snr_db"],
-            "r_clock": rr, "ppm": c["ppm"],
-            "carrier_corrected_hz": corrected,
-            "err_uncorrected_hz": pk["hz"] - carrier_hz,
-            "err_corrected_hz": corrected - carrier_hz,
-            "err_uncorrected_ppb": (pk["hz"] / carrier_hz - 1) * 1e9,
-            "err_corrected_ppb": (corrected / carrier_hz - 1) * 1e9,
-            "lo_err_hz": c.get("lo_err_hz"), "fit_resid_hz": c.get("fit_resid_hz"),
-            "discriminant_db": c.get("discriminant_db"),
-            "lines_used": c.get("lines_used")}
+
+    out = {"capture": rep, "capture_clean": bool(rep["clean"]),
+           "fit_resid_hz": c.get("fit_resid_hz"),
+           "discriminant_db": c.get("discriminant_db"),
+           "lines_used": c.get("lines_used"),
+           "lo_err_hz": c.get("lo_err_hz"),
+           "ppm": c.get("ppm")}
+    if not c:
+        out["comb_why"] = res.get("why", "no comb fit")
+    if pk is not None:
+        out["carrier_apparent_hz"] = pk["hz"]
+        out["carrier_snr_db"] = pk["snr_db"]
+        out["off_ppm"] = (pk["hz"] / carrier_hz - 1) * 1e6
+
+    # THE MEASUREMENT -- computed whenever both halves exist, gates notwithstanding.
+    ppm = c.get("ppm")
+    if pk is not None and ppm is not None:
+        rr = 1.0 + (ppm * 1e-6)
+        corrected = pk["hz"] * rr
+        out.update({"r_clock": rr, "carrier_corrected_hz": corrected,
+                    "err_uncorrected_hz": pk["hz"] - carrier_hz,
+                    "err_corrected_hz": corrected - carrier_hz,
+                    "err_uncorrected_ppb": (pk["hz"] / carrier_hz - 1) * 1e9,
+                    "err_corrected_ppb": (corrected / carrier_hz - 1) * 1e9})
+
+    fr, lu, d = c.get("fit_resid_hz"), (c.get("lines_used") or 0), c.get("discriminant_db")
+    snr = pk["snr_db"] if pk is not None else None
+    g, why = {}, []
+    g["capture_clean"] = bool(rep["clean"])
+    if not g["capture_clean"]:
+        why.append("capture not clean")
+    g["comb_fit"] = ppm is not None
+    if not g["comb_fit"]:
+        why.append(res.get("why", "no comb fit"))
+    g["carrier_found"] = pk is not None
+    if not g["carrier_found"]:
+        why.append("carrier not found")
+    g["carrier_snr"] = snr is not None and snr >= MIN_CARRIER_SNR_DB
+    if pk is not None and not g["carrier_snr"]:
+        why.append(f"carrier only {snr:.1f} dB -- below {MIN_CARRIER_SNR_DB} dB, "
+                   f"not WWV")
+    g["carrier_plausible"] = pk is not None and abs(out["off_ppm"]) <= max_ppm
+    if pk is not None and not g["carrier_plausible"]:
+        why.append(f"carrier {out['off_ppm']:+.2f} ppm from nominal -- implausible "
+                   f"for a caesium reference, so this is a wrong peak")
+    g["fit_resid"] = fr is not None and fr <= max_resid
+    if fr is not None and not g["fit_resid"]:
+        why.append(f"comb fit residual {fr:.5f} Hz exceeds {max_resid} -- the "
+                   f"fitted lines are not collinear (MEASUREMENT IS STILL RECORDED)")
+    g["lines_used"] = lu >= MIN_LINES_USED
+    if c and not g["lines_used"]:
+        why.append(f"only {lu} lines survived trimming (need {MIN_LINES_USED}) -- "
+                   f"a small residual on few lines is collinearity by selection")
+    g["discriminant"] = d is not None and d >= MIN_DISCRIMINANT_DB
+    if d is not None and not g["discriminant"]:
+        why.append(f"comb discriminant {d:.1f} dB -- negative means the grid is on "
+                   f"the MIDPOINTS and its clock ratio fits empty spectrum")
+
+    out["gates"] = g
+    out["ok"] = all(g.values())
+    if not out["ok"]:
+        out["why"] = "; ".join(why) or "failed a gate"
+    return out
 
 
 def null_stamp(comb_hz, block_s, ptp_dev="/dev/ptp0"):
@@ -229,6 +254,13 @@ def main():
                          "goes, while 20 MHz fades as the MUF drops. The gates "
                          "reject a dead band per block at no cost; a dropped "
                          "frequency cannot come back.")
+    ap.add_argument("--max-resid", type=float, default=MAX_FIT_RESID_HZ,
+                    help="fit-residual gate in Hz. MUST be recalibrated per "
+                         "instrument AND block length: 0.002 was earned on a "
+                         "GNSS-disciplined X310 at 1.2 s blocks, where the median "
+                         "was 0.0006 Hz; a free-running dongle at 0.109 s blocks "
+                         "medians 0.137 Hz, 222x worse. The measurement is now "
+                         "recorded regardless, so this only sets the `ok` flag.")
     ap.add_argument("--max-ppm", type=float, default=MAX_PLAUSIBLE_PPM,
                     help="reject a 'carrier' further than this from nominal; "
                          "raise it for a free-running receiver")
@@ -279,7 +311,8 @@ def main():
                     except Exception as e:
                         print(f"   {fc/1e6:6.2f} retune failed: {e}")
                         continue
-                    rec = one(r, fc, a.nfft, nsamp, a.comb, a.search_hz, a.max_ppm)
+                    rec = one(r, fc, a.nfft, nsamp, a.comb, a.search_hz, a.max_ppm,
+                              max_resid=a.max_resid)
                     rec.update({"t": time.time(), "fc": r.freq,
                                 "radio": a.radio,
                                 "label": WWV.get(fc, f"{fc/1e6} MHz"),
@@ -290,8 +323,16 @@ def main():
                     fh.write(json.dumps(rec) + "\n"); fh.flush()
                     n += 1
                     if not rec["ok"]:
+                        # Show the measurement even when gated out -- it is recorded
+                        # now, so the threshold can be judged DURING the run instead
+                        # of discovering in the morning that nothing passed.
+                        m = ""
+                        if rec.get("err_corrected_ppb") is not None:
+                            m = (f"  [gated, but: corrected "
+                                 f"{rec['err_corrected_ppb']:+8.2f} ppb  resid "
+                                 f"{rec['fit_resid_hz']:.4f} Hz]")
                         print(f"   {time.strftime('%H:%M')} {fc/1e6:6.2f} MHz  "
-                              f"-- {rec.get('why')}")
+                              f"-- {rec.get('why')}{m}")
                     elif rec["carrier_snr_db"] < a.min_snr:
                         print(f"   {time.strftime('%H:%M')} {fc/1e6:6.2f} MHz  "
                               f"carrier only {rec['carrier_snr_db']:.1f} dB "
