@@ -397,3 +397,42 @@ most likely to be wrong from memory, so it is written down:
 The bolded row is the one the A/B is against. Note what it means for the non-TV rows: VOR,
 cellular and AM were all measured on an antenna cut for 190 MHz, which is *why* they are
 SNR-limited, and the new antenna will not necessarily help them — it may hurt.
+
+## Comb/channel-grid collisions — which carriers the comb can and cannot audit
+
+Added 2026-09-20, from a Survey/Caleb exchange. The comb is GNSS-disciplined, so its lines are
+**known truth** and can audit an estimator in the same capture as the carrier. That only works
+where a comb line does not land *on* the carrier being measured. Which carriers collide is pure
+arithmetic on the channel grid, and it is decidable in advance.
+
+**ATSC pilots are structurally immune to a 32 kHz comb — no channel can ever collide.**
+Every US TV channel's lower edge is a multiple of 2 MHz (54, 174, 470 MHz, all in 6 MHz steps),
+and 2 MHz = **62.5** comb spacings, so an edge always sits at fractional position **0 or 0.5** of
+a comb interval. The pilot is the edge + 309,440.559 Hz = **9.670017** spacings, fractional part
+**0.670017**. Adding 0 or 0.5 to 0.670017 cannot reach an integer, so the pilot is never on a
+line. Across all VHF-high and UHF channels the pilot sits at exactly one of two distances from
+the nearest comb line: **5440.6 Hz or 10559.4 Hz**. Both are ~10³ times any search window we use.
+
+*This retroactively clears every ATSC result in this ledger of comb-collision risk* — the ch26/ch22
+desense check and the whole UHF pilot survey included (ch22 and ch26 both sit 5440.6 Hz off).
+It is a structural argument, not a measurement, so it does not need a run to confirm.
+
+**AM and NOAA are not immune, and the collisions are enumerable:**
+
+| comb | AM carriers lost (kHz) | NOAA channels lost |
+|---|---|---|
+| **32 kHz** (current, per `comb-frequency-choice`) | 7 — 640, 800, 960, 1120, 1280, 1440, 1600 | 1 — **162.400** |
+| 64 kHz | 4 — 640, 960, 1280, 1600 | 0 |
+
+Consequence for the **NOAA shared-reference test** as scoped: the candidate pair 162.425 /
+162.525 is clear (7.0 and 3.0 kHz from the nearest line), so the comb can be armed during that
+run purely as an **estimator audit** without touching either arm. **162.400 must be excluded, or
+measured comb-off.**
+
+The general rule this came from (Caleb's): *a differential between two channels cancels a constant
+offset by construction, so a differential can never audit its own estimator.* Keep at least one
+observable with external truth in any campaign, or estimator bias is structurally undetectable —
+the comb is unnecessary for the NOAA measurement and necessary for its audit.
+
+*(The 64 kHz row is recorded as an input to the 32-vs-64 decision, not a proposal. Changing the
+comb frequency mid-campaign breaks comparability with everything above, and the choice is Bob's.)*
