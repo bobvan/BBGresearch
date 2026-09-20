@@ -152,14 +152,50 @@ def refuse_if_odd_period(per_ns):
     if per_ns % 2 == 0:
         return
     emitted = 1e9 / float(per_ns - 1)
-    f = 1e9 / per_ns
+    f = 1e9 / per_ns          # what the PERIOD implies -- NOT necessarily what was requested
     sys.stderr.write(
         f"\n  *** REFUSING: per_ns={per_ns} is ODD, so its half-period is {per_ns/2} ns\n"
-        f"      and cannot be programmed.  The part would emit ~{emitted:.3f} Hz instead of\n"
-        f"      {f:g} Hz -- {(emitted/f - 1)*1e6:+.2f} ppm, absorbed entirely into the fitted\n"
-        f"      frequency scale and UNDETECTABLE downstream.\n"
+        f"      and cannot be programmed.  That period implies {f:g} Hz, but the part would\n"
+        f"      emit ~{emitted:.3f} Hz -- {(emitted/f - 1)*1e6:+.2f} ppm, absorbed entirely\n"
+        f"      into the fitted frequency scale and UNDETECTABLE downstream.\n"
         f"      Realisable comb frequencies are f = 2^c * 5^d, c <= 8:\n"
         f"      `python3 tools/comb_arm_guard.py --list` lists them.\n"
+        f"      Nothing has been armed.\n\n")
+    sys.exit(2)
+
+def refuse_if_not_realised(freq, per_ns):
+    """PURE.  The THIRD arming rule: did we actually get the frequency that was asked for?
+
+    `per_ns = round(1e9/freq)` silently snaps any request within half a nanosecond of a
+    realisable period onto that period.  The result passes BOTH other rules -- the period
+    divides one second and is even -- while emitting something else:
+
+        32000.4 Hz -> per_ns 31250 -> emits 32000.0000 Hz, -12.50 ppm
+
+    and it is invisible downstream by exactly the route that made 64 kHz invisible: the
+    error is linear in harmonic number, so it is absorbed into the fitted frequency scale.
+    The difference is that 64 kHz lies about the PERIOD and this lies about the REQUEST --
+    the analysis uses the number the operator typed, and the part emits a different one.
+
+    The window is +-0.5 ns around every valid period, so it is narrow and nobody types
+    32000.4 on purpose.  It is guarded anyway because the cost of missing it is a silent
+    ppm-level scale error and the cost of checking it is one comparison.
+
+    Found by Survey (413585a) while fixing the error-reporting order in comb_arm_guard;
+    the same hole was here.  Runs LAST: when a request both walks and is unrealised, the
+    walk is the more useful diagnosis, and when it is odd, the parity rule names the cause."""
+    realised = 1e9 / float(per_ns)
+    if abs(realised / float(freq) - 1.0) < 1e-12:
+        return
+    ppm = (realised / float(freq) - 1.0) * 1e6
+    sys.stderr.write(
+        f"\n  *** REFUSING: {freq:g} Hz is not realisable as an integer-ns period.\n"
+        f"      The nearest is per_ns={per_ns}, which emits {realised:.4f} Hz --\n"
+        f"      {ppm:+.2f} ppm from the request.  That error is absorbed entirely into the\n"
+        f"      fitted frequency scale and is UNDETECTABLE downstream, so it is refused here\n"
+        f"      rather than discovered as a scale offset weeks later.\n"
+        f"      Ask for {realised:g} Hz if that is what you meant, or see\n"
+        f"      `python3 tools/comb_arm_guard.py --list` for the realisable set.\n"
         f"      Nothing has been armed.\n\n")
     sys.exit(2)
 
@@ -262,6 +298,7 @@ if a.align:
 # --- all refusals happen here, before the mux is touched ---------------------
 per_ns, _ = refuse_if_walking(a.freq, a.allow_walk)
 refuse_if_odd_period(per_ns)
+refuse_if_not_realised(a.freq, per_ns)
 refuse_if_duty_unsupported(a.duty, drv)
 refuse_if_start_in_past(fd, per_ns, a.start_in_past)
 
