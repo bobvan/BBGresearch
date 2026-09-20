@@ -155,3 +155,75 @@ at different places* from everything computed in `perout-tick-quantization-desig
 Any BBG design built on an i226 rather than an i210 must re-derive them. Settling it
 needs EXTTS timestamp quantisation — which needs a PPS into an SDP, and MadHat's is
 not connected.
+
+
+## ADDENDUM 2 — the TimeHAT's TCXO, measured (not from logs)
+
+Bob asked whether the TimeHAT's frequency offset could be recovered from `ts2phc`
+history. **It cannot — there is none** — but the number is obtainable by direct
+measurement, which is better.
+
+**Log archaeology came up empty.** The board lives on its own host (the i226 PHC
+there reports `clock_name = 54494d45006b`, which is ASCII **"TIME"** in the MAC —
+a nice confirmation of identity). That host has **zero** `ts2phc` freq lines and no
+`ts2phc` running. MadHat has zero, and its journal only reaches 2026-09-09, after
+the TimeHAT left. clkPoC3 has 269,353 freq lines but they are all April 2026 and
+overwhelmingly railed at −100,000,000 ppb (a servo that never locked); the few sane
+values (~−7.1 ppm) cannot be attributed to a specific board without more work.
+
+**Measured instead.** The TimeHAT's PHC is free-running (`adj` exactly +0.000000),
+so its raw oscillator is directly observable:
+
+> **PHC vs CLOCK_REALTIME = +0.6064 ± 0.0096 ppm** (fit over 41 samples / 300 s)
+
+The ± is statistical only. `CLOCK_REALTIME` there is disciplined by
+`systemd-timesyncd`, whose own frequency error is plausibly a few tenths of a ppm,
+so the honest claim is **"the TCXO is within about 1 ppm of nominal"**, not 0.61 ppm.
+That is enough to settle the design question.
+
+### Four oscillators, and the TCXO prediction is confirmed
+
+| oscillator | part | error | vs nominal |
+|---|---|---|---|
+| crystal | i210, NewHat | −28.44 ppm | |
+| crystal | i210, clkPoC3 | −27.84 ppm | same lot as above |
+| crystal | commodity i226 NIC | +11.79 ppm | different lot/era |
+| **TCXO** | **TimeHAT i226** | **+0.6 ± ~0.5 ppm** | **20–50× closer than any crystal** |
+
+This confirms, on hardware, a claim that was previously **derived and never
+observed**: a TCXO parks `adj` within ~1 ppm of zero — which is squarely the
+midpoint-collision regime, since `per_ns` is an integer and `adj = 0` forces frac
+to an exact eighth with a harmonic k ≤ 4 on the comb-grid midpoint.
+
+**Consequence for the design:** if we adopt a TCXO, the deliberate ~16 ppm offset
+is not optional garnish — it is the part doing the work. The TCXO removes the
+crystal scatter that currently dithers us off the eighths *by luck*, and puts
+nothing in its place.
+
+### A trap that nearly produced a spectacular false result
+
+The TimeHAT's host shows **963,837 PPS asserts**, so I tried using the pulse count
+as a frequency reference. It returned **+0.0084 ppm** — OCXO-class, and wrong.
+
+**The tell was arithmetic, not physics:** the two terms (REALTIME vs PPS = −0.5980,
+PHC vs REALTIME = +0.6064) were near-exact negatives, cancelling to 1.4% of either.
+That is what a circular reference looks like.
+
+**Cause:** the pin map reads `SDP0 = 2 0`, `SDP3 = 2 1` (both **PEROUT**), with
+`SDP1`/`SDP2` unassigned — **no EXTTS pin is configured at all**. Those "PPS
+asserts" are therefore the PHC's *own* second boundaries, delivered by the driver's
+internal PPS (`pps_available = 1`) and timestamped in system time. The measurement
+compared the clock against itself.
+
+**Rule: a `/sys/class/pps/ppsN` device whose `name` is `ptpN` may be the PHC's own
+internal PPS rather than an external pulse. Check the pin map for a function-1
+(EXTTS) assignment before treating it as a reference.**
+
+Incidentally this also confirms `max_adjustment = 62499999` on the i226, matching
+the i210 and the corrected 62,500 ppm reading.
+
+### What would give a real number
+
+`SDP1` and `SDP2` are unassigned on the TimeHAT. An external PPS into one of them
+configured as EXTTS, plus `ts2phc`, would pin the TCXO to ppb and remove the
+timesyncd reference entirely. That is a cabling job, not an analysis one.
