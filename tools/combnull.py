@@ -38,6 +38,7 @@ import argparse, ctypes, ctypes.util, json, math, os, re, sys, time
 
 CLOCKFD = 3
 ADJ_NONE = 0
+_ADJ_CACHE = None   # (t, ppm) for the log fallback; see read_adj_ppm_logged
 
 # Call glibc's clock_adjtime wrapper rather than syscall(N, ...). The raw syscall
 # number is per-architecture (305 on x86_64, 266 on aarch64, ...) and hardcoding
@@ -89,9 +90,19 @@ def read_adj_ppm_logged(max_age_s=120.0):
     ts2phc dies, its last log line stays readable forever.
     """
     import subprocess, time as _t
+    # Cache briefly. This is called once per captured record -- potentially tens of
+    # thousands of times overnight -- and each call forks journalctl. The servo moves
+    # ~0.1 ppm over MINUTES, so a few seconds of staleness costs nothing, while an
+    # uncached call puts a fork (and a possible journald stall) inside the capture
+    # loop. Short timeout for the same reason: a diagnostic must never be able to
+    # hold up the measurement it is annotating.
+    global _ADJ_CACHE
+    nowt = _t.time()
+    if _ADJ_CACHE is not None and nowt - _ADJ_CACHE[0] < 5.0:
+        return _ADJ_CACHE[1]
     out = subprocess.run(
         ["journalctl", "-t", "ts2phc", "-n", "1", "-o", "short-unix", "--no-pager"],
-        capture_output=True, text=True, timeout=10).stdout.strip()
+        capture_output=True, text=True, timeout=3).stdout.strip()
     if not out:
         raise OSError(2, "no ts2phc log lines")
     m = re.search(r"freq\s+([-+]?\d+)", out)
@@ -101,7 +112,9 @@ def read_adj_ppm_logged(max_age_s=120.0):
     age = _t.time() - ts
     if age > max_age_s:
         raise OSError(2, f"ts2phc log line is {age:.0f}s stale (>{max_age_s:.0f})")
-    return -int(m.group(1)) / 1000.0          # ppb, negated -> ppm
+    val = -int(m.group(1)) / 1000.0           # ppb, negated -> ppm
+    _ADJ_CACHE = (nowt, val)
+    return val
 
 
 def read_adj_ppm(ptp_dev="/dev/ptp0"):
