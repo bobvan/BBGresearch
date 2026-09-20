@@ -14,6 +14,14 @@ whole run.
 | injection | comb at a 30 dB pad, PPS at 3 dB — **neither usable at this frequency**, see below |
 | blocks | 2.0 s capture every 10.0 s, 6.00 h, 2160 blocks, **0 failed**, saturation 0.0000% throughout |
 
+**On the gates, stated precisely** *(added 2026-09-20)*: every figure below is over **every block
+observed**, with **no cut having removed any block** — the clean-capture and fit requirements
+were applied and were vacuous on this run. That is a statement about this night, not about the
+gates: the same clean-capture requirement removed **720 of 11,273 blocks** on another overnight
+run. A gate that *happened* to remove nothing is not a gate that *could not* remove anything,
+and the two are indistinguishable in the usual phrasing ("n = 2160, clean only"). Where a gate
+does bite, the fraction belongs beside the result.
+
 **Everything here contains the dongle's own TCXO and it cannot be removed** — *because this run
 did not reference it, not because it could not have been.* Every stability figure below is
 therefore an **upper bound** on the transmitter's own.
