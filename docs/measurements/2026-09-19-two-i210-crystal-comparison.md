@@ -1,4 +1,4 @@
-# Two i210 crystals agree to 0.6 ppm — so the null hazard is lot-correlated
+# Two i210 crystals agree to 0.6 ppm; a different-lot i226 sits 40 ppm away
 
 **Date:** 2026-09-19 · **Instruments:** the two i210 cards in the project — NewHat
 (live, ts2phc locked to GNSS) and clkPoC3 (ts2phc ran 13:02–14:13 today, then
@@ -72,3 +72,63 @@ clkPoC3 and re-read once it locks.
 Two samples also cannot establish a lot distribution. The correlation claim is
 "consistent with, and most simply explained by, a shared reel" — not a measured
 manufacturing spread.
+
+
+## ADDENDUM 2026-09-19 — a third part, from a different lot and era
+
+Bob asked how the i226 in MadHat compares. It is a genuinely discriminating test,
+because there was an alternative explanation for the 0.6 ppm agreement that I had
+not stated: **if the driver's nominal TIMINCA increment were slightly wrong, every
+i210 would report the same non-zero `adj` with a perfect crystal** — a systematic,
+not a shared reel. The i226 is different silicon on a different driver (`igc`), so
+it separates the two.
+
+| part | host | crystal error | how obtained |
+|---|---|---|---|
+| i210 | NewHat | **−28.44 ppm** (slow) | `adj` while GNSS-locked |
+| i210 | clkPoC3 | **−27.84 ppm** (slow) | `adj`, GNSS-derived, 5 h stale |
+| **i226** | MadHat | **+11.79 ppm (FAST)** | free-running PHC drift vs ntpd-disciplined REALTIME |
+
+**The systematic hypothesis is dead.** A wrong nominal increment would push all
+parts the same way; the i226 sits 40.2 ppm from the i210 pair and on the *opposite
+side of zero*. The two i210s clustering inside 0.61 ppm while a different-lot part
+lands 40 ppm away is what lot-correlated crystal error looks like.
+
+Caveat on the i226 number: a free-running measurement gives crystal error **plus**
+any error in that driver's nominal increment, and one part cannot separate them.
+The sign-and-magnitude difference is decisive regardless. The ±0.009 ppm on the fit
+is statistical only; `ntpd` had settled over 5 days, so its own frequency error is
+probably <0.5 ppm, but that is an assumption, not a measurement.
+
+Were the i226 disciplined and driving a 32 kHz comb, `adj = −11.79 ppm` would put
+it **75.8 ppm from the nearest null, f_m = 9474 Hz** — healthier than either i210,
+and on the far side of zero from them. Three parts, three different distances to
+the null, none of them chosen.
+
+### A live silent failure found on the way
+
+`ts2phc.service` on MadHat has been **active and running since 2026-09-14** — five
+days — with the applied correction at **exactly +0.0000000 ppm** and the PPS assert
+counters reading `#0`, i.e. zero events ever received. The crystal is 11.8 ppm off,
+so a working servo would have parked near −11.8 ppm within seconds. The unit is
+green, the process is alive, and it has never disciplined anything. This is the
+failure mode in `ts2phc-silent-failure`, seen in the wild; the bench moved to NewHat
+and the service was left running. Benign here only because nothing depends on
+MadHat's PHC.
+
+### An attempted measurement that FAILED, and why it is recorded
+
+I tried to measure the i226's SYSTIM increment directly by testing whether PHC
+reads are congruent modulo a candidate tick. **The i210 control falsified the
+method**: a part known to have an 8 ns tick showed no congruence at 8 ns. PHC
+software reads include the sub-nanosecond `SYSTIMR` residue, so they do not
+quantise at the tick — the 8 ns granularity governs *edge latching* (EXTTS/PEROUT),
+not register reads. The control is the only reason this is not being reported as a
+result.
+
+**So the i226's tick period remains OPEN, and it matters**: the null positions are
+`(per_ns mod tick)/per_ns`, so an i226 with a 5 ns tick would have *different nulls
+at different places* from everything computed in `perout-tick-quantization-design`.
+Any BBG design built on an i226 rather than an i210 must re-derive them. Settling it
+needs EXTTS timestamp quantisation — which needs a PPS into an SDP, and MadHat's is
+not connected.
