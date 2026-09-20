@@ -19,17 +19,17 @@
     "rtl-BBG2": {
       "kind": "rtl",
       "lock": ".radio-rtl-BBG2.lock",
-      "desc": "RTL-SDR V3 (2022), the one documented to direct-sample -- unplugged 2026-09-15"
+      "desc": "RTL-SDR V3 (2022) -- unplugged 2026-09-15. Better for marginal direct-sampling work (6 dB more comb, cleaner control) but NOT uniquely capable: BBG0 measured +40.0 dB comb ON/OFF and 0.998 fringe coherence in direct sampling. It is the tuner bypass, not the vintage."
     },
     "rtl-BBG0": {
       "kind": "rtl",
       "lock": ".radio-rtl-BBG0.lock",
-      "desc": "RTL-SDR (2026), matched pair with BBG1"
+      "desc": "RTL-SDR Blog (2026), matched pair with BBG1. DIRECT-SAMPLES (Q branch, direct_samp=2): measured +40.0 dB comb ON/OFF, 0.998 fringe coherence, and WWVB 60 kHz at 53 dB -- the X310 BasicRX cannot hear 60 kHz at all."
     },
     "rtl-BBG1": {
       "kind": "rtl",
       "lock": ".radio-rtl-BBG1.lock",
-      "desc": "RTL-SDR (2026), matched pair with BBG0"
+      "desc": "RTL-SDR Blog (2026), matched pair with BBG0. Direct-sampling capability as BBG0 -- see that entry."
     }
   }
 }
