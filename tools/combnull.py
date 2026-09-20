@@ -32,7 +32,7 @@ READ-ONLY.  clock_adjtime(modes=0) is a pure read and does not perturb ts2phc.
 Touches no radio, so it needs no radiolock.
 """
 
-import argparse, ctypes, ctypes.util, json, math, os, sys, time
+import argparse, ctypes, ctypes.util, json, math, os, re, sys, time
 
 # ---------------------------------------------------------------- kernel access
 
@@ -72,8 +72,50 @@ class Timex(ctypes.Structure):
     ]
 
 
+def read_adj_ppm_logged(max_age_s=120.0):
+    """Fallback for non-root callers: recover adj from ts2phc's own log.
+
+    /dev/ptp0 is root-only, but the capture tools run as an ordinary user, so
+    without this every record would stamp UNKNOWN and the detector would be
+    decorative.
+
+    ts2phc's logged `freq` is the NEGATIVE of what clock_adjtime reports. Verified
+    2026-09-19 on NewHat, same instant, same magnitude: the log read -28650 ppb
+    while the kernel read +28.6496 ppm. Taking the log's sign at face value
+    predicts f_m = 11540 Hz where the kernel's predicts 4445 Hz against 4395
+    measured -- so the sign flip is not cosmetic.
+
+    Refuses a stale line rather than returning a confidently wrong number: if
+    ts2phc dies, its last log line stays readable forever.
+    """
+    import subprocess, time as _t
+    out = subprocess.run(
+        ["journalctl", "-t", "ts2phc", "-n", "1", "-o", "short-unix", "--no-pager"],
+        capture_output=True, text=True, timeout=10).stdout.strip()
+    if not out:
+        raise OSError(2, "no ts2phc log lines")
+    m = re.search(r"freq\s+([-+]?\d+)", out)
+    if not m:
+        raise OSError(2, f"no freq in ts2phc line: {out[:80]}")
+    ts = float(out.split()[0])
+    age = _t.time() - ts
+    if age > max_age_s:
+        raise OSError(2, f"ts2phc log line is {age:.0f}s stale (>{max_age_s:.0f})")
+    return -int(m.group(1)) / 1000.0          # ppb, negated -> ppm
+
+
 def read_adj_ppm(ptp_dev="/dev/ptp0"):
-    """Currently applied PHC frequency correction, in ppm. Read-only."""
+    """Currently applied PHC frequency correction, in ppm. Read-only.
+
+    Prefers the kernel; falls back to ts2phc's log when not root (see above).
+    """
+    try:
+        return _read_adj_kernel(ptp_dev)
+    except PermissionError:
+        return read_adj_ppm_logged()
+
+
+def _read_adj_kernel(ptp_dev="/dev/ptp0"):
     libc = ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True)
     if not hasattr(libc, "clock_adjtime"):
         raise OSError(38, "glibc has no clock_adjtime wrapper")
