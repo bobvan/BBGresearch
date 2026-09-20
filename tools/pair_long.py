@@ -22,8 +22,11 @@ Robustness, because this runs unattended for hours:
 Usage: pair_long.py <chan> <hours> [--secs S] [--period P] [--gain G] [--out FILE]
 """
 import sys, os, time, argparse, threading, numpy as np
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# Own directory FIRST. Inserting /home/bob last makes it win, and it holds stale copies
+# (an rtldirect.py that wedges the dongle above ~2^19 samples, a combcompress.py with no
+# fit_grid). It also silently re-orders sys.path for whatever imported THIS module.
 sys.path.insert(0, "/home/bob")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pn511_core as P
 from radiolock import radio as _radio
 from rtldirect import Rtl, serial_of, _lib
