@@ -68,9 +68,29 @@ arms are genuinely measured and the defect lives in provenance, which is not vis
 data. 34.8× "improving on" 25× reads as convergence; it was the same flaw measured more
 precisely. Naming credit: `peppar-fix-30`.
 
-**Current honest position: the receiver-following arm is 104 ns over six minutes, and the
-coasting arm has never been measured correctly. Whether squelching helps or hurts on this
-bench is UNRESOLVED.**
+### RESOLVED, on the fourth attempt
+
+Both arms from a converged x16 state, coast holding the **integral** (not the output),
+both measured externally over six minutes:
+
+| arm | endpoint | RMS | max \|err\| |
+|---|---|---|---|
+| coast (integral held) | 3731 ns | 1306 ns | 3731 ns |
+| follow the degraded receiver | 114 ns | **66 ns** | 134 ns |
+
+**Coasting is 20x worse by RMS, 33x by endpoint. Following a fix-less receiver wins on
+this bench.** The corrected coast held to **+4.1 ppb** of frequency error (against −17.5
+when the output was frozen), so `hold_freq()` worked and the remaining 3.7 µs is genuine
+crystal wander rather than artefact.
+
+The original conclusion survives — but it took four attempts to measure it in a way that
+tested what it claimed, and the first three all pointed the same direction while being
+wrong. Agreement with a prior wrong answer is not confirmation.
+
+**Residual caveat, not resolved:** the two arms ran ~25 minutes apart (00:56 and 01:24),
+so they do not share thermal conditions. That is the same provenance asymmetry in a weaker
+form, and only interleaving would remove it — which needs repeated antenna pulls. One
+realisation each.
 
 ### What the third failure taught, which outlives the test
 
