@@ -408,8 +408,14 @@ def main():
     CH = {"19": (501.0e6, 500.309440559e6), "22": (519.0e6, 518.309440559e6),
           "26": (543.0e6, 542.309440559e6), "27": (549.0e6, 548.309440559e6)}
 
-    # TWO DONGLES, ONE SCHEDULE, NEVER CONCURRENT. Two simultaneous librtlsdr async reads
-    # hang on this host, so B is captured immediately after A inside one loop iteration --
+    # TWO DONGLES, ONE SCHEDULE. Concurrency is TUNER-MODE-ONLY blocked, not universal --
+    # MEASURED 2026-09-20 on MadHat with the fixed rtldirect: through the R820T two
+    # simultaneous captures both return 0 samples with r82xx i2c write failures; in
+    # DIRECT SAMPLING (tuner bypassed) they run clean 15/15 with 0.10 ms median start
+    # skew. The old note said they "hang" -- they no longer hang, they fail fast, which
+    # is the cancel-off-thread fix. This loop stays sequential because it uses the TUNER;
+    # an HF/direct-sampling run may capture both dongles in parallel.
+    # B is captured immediately after A inside one loop iteration --
     # an offset of a few seconds, not zero. Far better than the 25 s alternation a single
     # dongle needs, but it is NOT true simultaneity and a differential should not be quoted
     # below ~30 s.
