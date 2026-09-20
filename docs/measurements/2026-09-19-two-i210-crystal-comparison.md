@@ -315,4 +315,44 @@ chain while assuming the premise that the crystal is stable.
 Read `adj` **before and after** any move, on the same host, so a third possibility —
 that handling itself shifts it — is also visible.
 
+### A MEASURED bound on the spontaneous-drift alternative
+
+The null detector stamps `adj` on every captured record, so an undisturbed-bench
+baseline already exists — **15 408 records over 11.2 h** across the WWV overnight, the
+AM census and the WWV morning run:
+
+| run | n | span | median adj | sd | peak-to-peak |
+|---|---|---|---|---|---|
+| WWV overnight | 11 273 | 7.0 h | +28.5560 | 0.0518 | 0.252 ppm |
+| AM census (same night) | 560 | 7.0 h | +28.5540 | 0.0517 | 0.242 ppm |
+| WWV morning | 3 575 | 3.0 h | +28.4910 | 0.0428 | 0.250 ppm |
+| **all** | **15 408** | **11.2 h** | | | **0.319 ppm** |
+
+**Largest step between consecutive records (<60 s apart): 0.038 ppm.**
+
+So on an undisturbed bench this crystal holds to **0.32 ppm peak-to-peak over 11 hours
+— 1.5% of the 21.4 ppm shift** — and never steps by more than 0.04 ppm. **Spontaneous
+drift at this scale is excluded by measurement, not by assertion**, which leaves the
+shift correlated with the one thing that did happen: the move.
+
+It also confirms the thermal coefficient in-house rather than from a datasheet. The
+median moved 0.065 ppm between the overnight and morning runs — ~6 °C at the ~10 ppb/°C
+of `i226-phc-freq-control-verified`, an unremarkable indoor swing. The same coefficient
+puts 21.4 ppm at roughly 2000 °C.
+
+### Design consequence, and the part that is ours
+
+The lead's point: a crystal that can shift 21.4 ppm from handling is a **mechanical
+robustness requirement**, separate from the stability spec in `bbg-accuracy-goals`. At
+startup it is harmless (well inside the 6.25% range); **during operation a 21.4 ppm step
+is 21.4 µs/s of phase rate**, giving ~60 µs of excursion against a ~2.8 s loop — roughly
+3.8 orders outside the 10 ns gen-1 budget, then a slew back.
+
+**The refinement that is ours: this failure is invisible without external truth.** A PHC
+frequency step moves the PEROUT comb with it, and a comb error is *absorbed into the
+fitted scale* — every carrier measured against it shifts by the same amount and the fit
+residual stays clean. The system cannot self-diagnose it. **Only an externally-referenced
+observable catches it** — which is what WWV is for, and another reason to keep it in the
+rotation even when it is not the measurement.
+
 **Recorded as unexplained rather than resolved to the least-dead hypothesis.**
