@@ -1,4 +1,4 @@
-# High-pass vs 7 dB flat pad: the high-pass dominates — but **neither** makes ch26 usable
+# High-pass vs 7 dB flat pad: the high-pass wins AT UHF and destroys HF — **neither** makes ch26 usable
 
 **Date:** 2026-09-20 · Arm A 11:54–12:57, arm B 13:09–14:16 CDT, one hardware swap
 between · RTL-SDR BBG0, 2.4 MS/s, 2^18 samples, ch26 measurement / ch22 control, 25 s
@@ -71,3 +71,47 @@ independent knobs that have only ever been tested as alternatives.
   --comb-off-blocks 6` tagged by `--config`.
 * **336/336 captures clean**, against 27/150 on 2026-09-19 with the pre-fix
   `rtldirect`. Both arms ran on the repaired capture path.
+
+
+## ⛔ CORRECTION, same day — "dominates" is WRONG, it is a BAND TRADE
+
+Bob asked whether the filter's cutoff is itself a cost. **It is, and it invalidates the
+word "dominates" above.** This A/B measured **only ch22 and ch26, both UHF**, so it is
+structurally blind to what the filter does below its corner.
+
+Measured response (`2026-09-16-highpass-filter-measured.md`, SOLT-calibrated):
+**−3 dB at 89.8 MHz, −20 dB at 40.3 MHz, −40 dB at 16.7 MHz**, stopband below 100 MHz
+≥ 55 dB (instrument-limited).
+
+Every HF/MF measurement this project makes sits deep in that stopband:
+
+| work | frequency | comb discriminant with the 7 dB pad | with the high-pass |
+|---|---|---|---|
+| WWV comb calibration | 2.5 / 5 / **9.984 MHz** | **+23.6 dB** | ≤ −16 dB — **gone** |
+| Survey's AM census | 0.53–1.7 MHz | **+33.4 dB** | ≤ −7 dB, and deeper — **gone** |
+
+**So the high-pass buys +1.5 dB of UHF comb and −1.09 dB of UHF desense by giving up
+the comb below ~40 MHz entirely.** That is a band-selective trade, not a dominant
+option, and the correct conclusion is that **the filter must be switchable per campaign
+rather than fitted permanently.** With it in the line, the WWV calibration and the AM
+census cannot run at all.
+
+The A/B's UHF conclusions stand. The word "dominates" does not, and it was reached by
+measuring only the band the filter favours — the same shape of error as a decision rule
+that cannot return one of its verdicts (`selecting-on-a-two-cause-statistic`).
+
+### Pad sizing for a third arm, if the bench is committed to UHF
+
+From arm B's measured +3.69 dB floor rise (P_comb/N = 1.34):
+
+| pad | predicted ch26 floor rise | ch26 discriminant |
+|---|---|---|
+| 0 dB | 3.69 dB | 17.7 dB |
+| 3 dB | 2.23 dB | 14.7 dB |
+| **6 dB** | **1.26 dB** | **11.7 dB** |
+| 10 dB | 0.55 dB | 7.7 dB |
+
+**6 dB** is the recommended first trial: it removes two thirds of the desense while
+keeping the discriminant near 12 dB. Note the discriminant column is a warning, not a
+limit — the usable-comb floor in `injector-level-budget` is ~20 dB per *line*, and
+discriminant is not line SNR.
