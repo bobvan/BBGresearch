@@ -94,11 +94,34 @@ parts the same way; the i226 sits 40.2 ppm from the i210 pair and on the *opposi
 side of zero*. The two i210s clustering inside 0.61 ppm while a different-lot part
 lands 40 ppm away is what lot-correlated crystal error looks like.
 
-Caveat on the i226 number: a free-running measurement gives crystal error **plus**
+**What the i226 actually is (Bob, after this was first written):** an ordinary
+off-the-shelf Intel i226 NIC card on a PCIe baseboard — *not* the TimeHAT. I had
+hedged that the oscillator might be a modified one, because MadHat's history
+includes a failed TCXO→OCXO conversion. That conversion was on the **TimeHAT**,
+which Bob removed from MadHat entirely rather than repair; the TimeHAT still
+carries its **stock TCXO** and lives elsewhere. So the hedge is withdrawn in the
+favourable direction: a commodity NIC is a *cleaner* independent draw than the
+TimeHAT would have been — different vendor, lot and era from both i210 cards.
+
+Caveat that does remain: a free-running measurement gives crystal error **plus**
 any error in that driver's nominal increment, and one part cannot separate them.
 The sign-and-magnitude difference is decisive regardless. The ±0.009 ppm on the fit
 is statistical only; `ntpd` had settled over 5 days, so its own frequency error is
 probably <0.5 ppm, but that is an assumption, not a measurement.
+
+### The TimeHAT already uses a TCXO — corroboration, and a testable prediction
+
+Worth recording for the hardware decision: the OCP TAP TimeHAT ships a **stock
+TCXO** for its i226. That is independent corroboration of the TCXO recommendation
+arrived at here from the null analysis — a board designed for timing by people who
+were not thinking about our comb reached the same part choice.
+
+It also offers a clean test of a prediction that is currently **derived, never
+observed**: that a TCXO parks `adj` near 0, which is exactly the midpoint-collision
+case (`per_ns` is an integer, so `adj = 0` forces frac to an exact eighth and puts a
+harmonic k ≤ 4 on the comb-grid midpoint). Reading `adj` on a disciplined TimeHAT
+would show directly whether a TCXO lands in that regime. It needs the TimeHAT
+powered somewhere with a PPS, which it currently is not.
 
 Were the i226 disciplined and driving a 32 kHz comb, `adj = −11.79 ppm` would put
 it **75.8 ppm from the nearest null, f_m = 9474 Hz** — healthier than either i210,
