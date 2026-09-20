@@ -134,6 +134,35 @@ def refuse_if_walking(freq, allow_walk):
         sys.exit(2)
     return per_ns, slip
 
+def refuse_if_odd_period(per_ns):
+    """PURE.  The SECOND arming rule, independent of the walk check above.
+
+    A PEROUT is programmed as a HALF-period in integer ns, so a period that divides one
+    second can still be unemittable if it is ODD.  64 kHz is exactly that case: per_ns is
+    15625, `1e9 % 15625 == 0` so refuse_if_walking() passes it, the half-period is 7812.5,
+    the part programs 7812, and it emits 64004.096 Hz -- +64.00 ppm.
+
+    This has to be refused HERE or not at all.  A comb-frequency error is linear in harmonic
+    number, and so is every line's baseband position, so it is absorbed completely into the
+    fitted frequency scale: the line-fit residual stayed at 0.3 mHz while the answer was
+    64 ppm wrong.  Nothing downstream can see it.
+
+    Rule and self-test from tools/comb_arm_guard.py (Survey, 6b2fd49); this is the call site
+    it was missing.  Together the two rules give f = 2^c * 5^d with c <= 8."""
+    if per_ns % 2 == 0:
+        return
+    emitted = 1e9 / float(per_ns - 1)
+    f = 1e9 / per_ns
+    sys.stderr.write(
+        f"\n  *** REFUSING: per_ns={per_ns} is ODD, so its half-period is {per_ns/2} ns\n"
+        f"      and cannot be programmed.  The part would emit ~{emitted:.3f} Hz instead of\n"
+        f"      {f:g} Hz -- {(emitted/f - 1)*1e6:+.2f} ppm, absorbed entirely into the fitted\n"
+        f"      frequency scale and UNDETECTABLE downstream.\n"
+        f"      Realisable comb frequencies are f = 2^c * 5^d, c <= 8:\n"
+        f"      `python3 tools/comb_arm_guard.py --list` lists them.\n"
+        f"      Nothing has been armed.\n\n")
+    sys.exit(2)
+
 def refuse_if_duty_unsupported(duty, drv):
     """PURE.  igb returns EOPNOTSUPP for PTP_PEROUT_DUTY_CYCLE -- catch it before the mux."""
     if duty is None or drv != "igb":
@@ -232,6 +261,7 @@ if a.align:
 
 # --- all refusals happen here, before the mux is touched ---------------------
 per_ns, _ = refuse_if_walking(a.freq, a.allow_walk)
+refuse_if_odd_period(per_ns)
 refuse_if_duty_unsupported(a.duty, drv)
 refuse_if_start_in_past(fd, per_ns, a.start_in_past)
 
