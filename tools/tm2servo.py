@@ -18,11 +18,24 @@ LIFTED FROM PePPAR-Fix, with thanks -- their answers saved a week:
 
 THREE THINGS THIS GUARDS AGAINST, each because somebody already got bitten:
 
-  1. SQUELCH.  If the receiver loses GNSS it may keep time-marking on its own free-running
-     clock, producing a well-formed garbage error signal.  We gate on `timeBase == UTC and
-     valid`.  PePPAR does NOT do this (they log flags as an opaque byte) and agree it is a
-     gap -- so treat the gate as necessary and NOT yet proven sufficient until somebody
-     pulls an antenna and watches the flags.
+  1. SQUELCH -- **THE GATE BELOW DOES NOT WORK.  MEASURED 2026-09-20, antenna pull.**
+     The premise was right: the receiver does keep time-marking on a dead fix.  The gate
+     was wrong.  Over six minutes with the antenna physically disconnected the TIM-TM2
+     flags did not change by a single BIT -- flags=0xF5, timeBase=2 (UTC), valid=1,
+     identical to the locked state, zero squelched samples.  `timeBase == UTC and valid`
+     is INERT on a ZED-X20P: it is not merely insufficient, it never fires at all.
+
+     `accEst` is the field that responds -- 30 -> 127 ns over those six minutes, monotonic,
+     and the only thing in the message that moved.  It is GRADED, not boolean.
+
+     The gate is left in place because it still checks message validity, which is all it
+     ever actually tested.  It is NOT a fix-loss detector and must not be relied on as one.
+
+     And squelching is not obviously right even when you can detect the loss: following the
+     fix-less receiver beat coasting by 20x here (66 ns RMS vs 1306 ns over six minutes),
+     because the GNSS module has a TCXO and this NIC has a plain XO.  The decision is a
+     COMPARISON between two degrading sources and inverts on hardware with a better local
+     oscillator.  See docs/measurements/2026-09-20-antenna-pull-extint-squelch.md.
   2. RINGING.  A receiver's EXTINT input-shaping network can ring below logic-low and
      re-cross, producing a spurious LATE edge that wins by last-write-wins.  Measured on an
      F9P: 425 ns fixed delay, +180-400 ns spurious edges, 24.8% of edges, 308 us excursion
