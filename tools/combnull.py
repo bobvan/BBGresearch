@@ -38,7 +38,11 @@ import argparse, ctypes, ctypes.util, json, math, os, sys, time
 
 CLOCKFD = 3
 ADJ_NONE = 0
-SYS_clock_adjtime = 305          # x86_64
+
+# Call glibc's clock_adjtime wrapper rather than syscall(N, ...). The raw syscall
+# number is per-architecture (305 on x86_64, 266 on aarch64, ...) and hardcoding
+# x86_64's produced ENOSYS on the aarch64 bench -- a failure that looks like "the
+# kernel lacks this feature" rather than "you dialled the wrong number".
 
 
 class Timex(ctypes.Structure):
@@ -71,15 +75,21 @@ class Timex(ctypes.Structure):
 def read_adj_ppm(ptp_dev="/dev/ptp0"):
     """Currently applied PHC frequency correction, in ppm. Read-only."""
     libc = ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True)
+    if not hasattr(libc, "clock_adjtime"):
+        raise OSError(38, "glibc has no clock_adjtime wrapper")
+    libc.clock_adjtime.argtypes = [ctypes.c_int, ctypes.POINTER(Timex)]
+    libc.clock_adjtime.restype = ctypes.c_int
     fd = os.open(ptp_dev, os.O_RDONLY)
     try:
         clockid = ctypes.c_int((~fd << 3) | CLOCKFD)
         tx = Timex()
         tx.modes = ADJ_NONE
-        rc = libc.syscall(SYS_clock_adjtime, clockid, ctypes.byref(tx))
+        ctypes.set_errno(0)
+        rc = libc.clock_adjtime(clockid, ctypes.byref(tx))
         if rc < 0:
             e = ctypes.get_errno()
             raise OSError(e, f"clock_adjtime({ptp_dev}): {os.strerror(e)}")
+        # rc >= 0 is a valid TIME_* state, not an error.
         return tx.freq / 65536.0
     finally:
         os.close(fd)
