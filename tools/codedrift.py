@@ -19,8 +19,18 @@ Three states are reported, and the third is the one nobody looks for:
   SHADOW   host has a file under a tool's FORMER name      -> the fossil case: renames
            do not delete the old copy, so the host keeps a findable, plausible,
            guard-less version.  This is the one nobody looks for.
-  scratch  everything else -- counted, not listed.  A bench accumulates hundreds of
-           one-off scripts and listing them buries the three lines that matter.
+  LIBRARY  untracked, but OTHER SCRIPTS IMPORT IT -> a de-facto dependency with no
+           history, no review, and no way to tell which host has which version.
+  scratch  untracked and imported by nothing -- counted, not listed.  A bench
+           accumulates hundreds of one-off scripts and listing them buries the
+           lines that matter.
+
+  The LIBRARY class was added after this tool MISSED a real hazard: MadHat carried an
+  `rtldirect.py` from 2026-09-16 that cancels from the libusb callback -- the version
+  that wedged a dongle above 2^19 samples -- fixed that morning elsewhere and imported
+  by six scripts.  The first version of this tool counted it among 190 "scratch"
+  files and printed nothing.  Survey found it by reading code.  Suppressing noise
+  suppressed the signal, so the discriminator is now "does anything import it".
 
 Compares against `git show <ref>:<path>`, NOT the working tree, so a dirty checkout
 on gt cannot mask a divergence on the host.
@@ -71,21 +81,29 @@ def main():
             drift.append(base)
         else:
             ok.append(base)
-    shadow = []
+    # Which untracked files are imported by something?  Those are libraries.
+    imp = sh("ssh", "-o", "ConnectTimeout=10", host,
+             f"cd {hostdir} 2>/dev/null && grep -ho '^\\s*\\(import\\|from\\) [A-Za-z_][A-Za-z0-9_]*' *.py 2>/dev/null "
+             f"| awk '{{print $2}}' | sort -u")
+    imported = {m.strip() + ".py" for m in imp.stdout.split() if m.strip()}
+    library, shadow = [], []
     for base in onhost:
         if base in seen:
             continue
         if base in ALIASES:
             shadow.append(f"{base} (superseded by {ALIASES[base]})")
+        elif base in imported:
+            library.append(base)
         else:
             untracked.append(base)
 
     print(f"host {host}  vs  {ref}  ({sh('git','rev-parse','--short',ref).stdout.strip()})")
-    for label, items in (("DRIFT  ", drift), ("SHADOW ", shadow), ("MISSING", missing)):
+    for label, items in (("DRIFT  ", drift), ("SHADOW ", shadow),
+                         ("LIBRARY", library), ("MISSING", missing)):
         for i in sorted(items):
             print(f"  {label} {i}")
     print(f"  ok: {len(ok)} matched, {len(untracked)} untracked scratch scripts (not listed)")
-    return 1 if (drift or shadow) else 0
+    return 1 if (drift or shadow or library) else 0
 
 if __name__ == "__main__":
     sys.exit(main())
