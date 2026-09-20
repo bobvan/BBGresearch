@@ -227,3 +227,54 @@ the i210 and the corrected 62,500 ppm reading.
 `SDP1` and `SDP2` are unassigned on the TimeHAT. An external PPS into one of them
 configured as EXTTS, plus `ts2phc`, would pin the TCXO to ppb and remove the
 timesyncd reference entirely. That is a cabling job, not an analysis one.
+
+
+## ⛔ OPEN ANOMALY 2026-09-20: the SAME CARD reads 21.4 ppm differently on two hosts
+
+The i210 that read **+28.44 ppm on NewHat** was physically moved to MadHat (Bob
+confirms it is the same card) and now reads **+7.21 ppm**. A crystal cannot move
+21.4 ppm — `i226-phc-freq-control-verified` puts it at ~10 ppb/°C, so that would need
+thousands of degrees.
+
+**Every explanation offered has been excluded:**
+
+| hypothesis | killed by |
+|---|---|
+| thermal | 10 ppb/°C ⇒ needs ~2000 °C |
+| different driver/nominal SYSTIM increment | **both hosts run kernel 6.18.39+rpt-rpi-2712 with in-tree `igb`** (the lead) |
+| NewHat's reference was ~21 ppm fast | **the WWV data, below** |
+| MadHat's reference is bad | PHC keeps true time to **−0.015 ± 0.002 ppm** vs ntpd |
+| I read one from ts2phc's log, not the kernel | both are `clock_adjtime` reads; `a583264` records both sources at the same instant |
+
+### The WWV result independently verifies NewHat's PHC
+
+A check I already had and had not extracted. `wwvrun` declares `--comb 32000` and
+derives the dongle's clock ratio from the comb **line spacing**. If NewHat's PHC ran
+fast by ε, its PEROUT comb was 32000(1+ε), and ε goes straight into the fitted scale —
+the same "absorbed into the fitted scale" failure documented for 64 kHz. The corrected
+WWV error would then *be* ε.
+
+> measured corrected error, 2026-09-20 morning: **−14.9 ± 18.9 ppb**
+> a 21.4 ppm comb error would have read **~21 400 ppb**
+
+**So NewHat's PHC was within ~0.02 ppm of true rate.** Both hosts were keeping true
+time, with `adj` values 21.4 ppm apart on one card and one driver.
+
+### Consequence for the lot-correlation result above
+
+**The 0.61 ppm agreement between NewHat and clkPoC3 must now be treated as provisional.**
+If `adj` is not portable across hosts for a reason we cannot name, then comparing two
+cards *on two different hosts* may not be comparing two crystals. The i226's +11.79 ppm
+still refutes the driver-systematic hypothesis, because that was measured free-running
+against ntpd rather than through a servo — but the tightness of the i210 pair is no
+longer established.
+
+### What would still discriminate, neither needing a card swap
+* **NewHat's `eth1` link state and speed.** MadHat's is 1000 Mbps full. Some Intel parts
+  derive SYSTIM from the PHY, so link state could in principle move the nominal on an
+  identical driver. 21.4 ppm looks like the wrong magnitude, but it is the only runtime
+  difference anyone can name.
+* **NewHat's i210 MAC.** MadHat's is `00:1b:21:ef:d8:bf`; nobody recorded NewHat's. It
+  would close off "different card" for good.
+
+**Recorded as unexplained rather than resolved to the least-dead hypothesis.**
