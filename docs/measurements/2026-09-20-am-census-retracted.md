@@ -123,6 +123,20 @@ they fall**, and higher orders vanish. So the check is not *"is it near a sideba
 sideband be strong enough to be found at all"* — and below 62.5 MHz it cannot, which is the same
 fact as `k = 0` in the sideband-displacement rule, seen from the other side.
 
+### ⚠ The filter licenses PER-CHANNEL reporting only — not a band statistic
+
+*Added 2026-09-20 after the lead tested the between-series claim on his own data.* A
+between-series cut is invariant **per surviving series** and still **biased when pooled across
+them**, because pooling changes which series contribute even though it changes nothing any
+series says. He measured 70 ppb of movement in a pooled median from a cut that provably could
+not touch a single individual estimate.
+
+So: **720 kHz at +1.12 Hz and 890 kHz at +0.03 Hz are safe to quote. "The median AM station
+offset" over the survivors is not**, nor is any band-wide figure, nor a geometry statistic
+weighted by which carriers passed the filter. A survey's natural output is exactly the
+population statistic this forbids, which makes it worth stating rather than assuming the next
+reader will notice.
+
 ## What survives
 
 Two carriers, both well inside the FCC ±20 Hz tolerance:

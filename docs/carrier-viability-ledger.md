@@ -226,6 +226,33 @@ monitoring against a spoofed anchor needs. Buried at 10 MHz by the lab Rb's leak
 | **Low VHF ch2–6** | empty; US broadcasters abandoned it |
 | **HD Radio** | test void — 99.94% clipping, autogain failed |
 
+## ⚠ Everything in this ledger is conditioned on detectability
+
+*Added 2026-09-20.* Every row here describes a carrier **we could measure**, and the selection
+is by received strength — which correlates with transmitter power and distance. The surviving
+population is therefore not a random sample of transmitters, and any statement made *across*
+rows inherits that.
+
+This matters most for the claim the ledger leans on hardest:
+
+> **"No two transmitters share a reference"** is established over the *detected* population.
+> Six FM stations, ch9/ch10, ch26/ch27, five AM carriers — every pairwise test came back
+> independent. But a selection by received strength preferentially removes **low-power and
+> co-sited stations**, and those are arguably *where a shared reference is most likely* — one
+> operator, one site, one house standard feeding several transmitters. The one candidate shared
+> pair anywhere in this record, **NOAA 162.425/162.525 at 8.5 ppb**, sits among the weaker
+> signals, which is a hint in exactly that direction.
+
+So the defensible form is **"no two transmitters strong enough to measure here share a
+reference"**, and the untested question is whether the stations the selection removes behave
+differently. That is a real gap in the common-reference map, not a quibble: differential
+transfer would be deployed against whatever transmitters a site can hear, but the *architecture*
+question is whether shared references exist at all.
+
+The same conditioning applies to the geometry figures (HDOP is computed over detected sites) and
+to the deficit ordering (six channels, all detected). Per-row statements are safe; statements
+across rows carry the selection.
+
 ## What the ledger says when you stand back
 
 **Three claims survive across every band measured, and they are what a survey talk is actually
