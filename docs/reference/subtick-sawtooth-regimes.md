@@ -196,17 +196,36 @@ and subtract in quadrature at the intervening τ:
 σ_stair(τ) = sqrt( σ²_total(τ) − σ²_other,interpolated(τ) )
 ```
 
-Tested against synthetic data with a realistic noise background, recovering a known staircase:
+**⚠ The precision is governed by a RATIO, not by an amplitude in nanoseconds.** An earlier version
+of this section gave a table of errors against staircase amplitude (1.3% at 8 ns pk-pk, 13% at
+2.4 ns, 77% at 0.8 ns). Those numbers are correct *for the noise background they were computed
+under* and silently wrong outside it — PePPAR-Fix reproduced them almost exactly at that
+background and got **ten times worse** under one 3× heavier. Kept here as the instance, since a
+figure that is right in its own frame is this project's most repeated failure.
 
-| staircase amplitude | mean error in recovered amplitude |
+The frame-free statement. Let `r = σ_stair(τ)/σ_other(τ)` — the staircase-to-background ratio at
+the τ being recovered. Propagating a fractional error `ε` in the interpolated baseline through
+`σ_stair = √(σ²_total − σ²_other)` gives
+
+```
+fractional error in the recovered amplitude  ≈  ε / r²
+```
+
+Verified across a 155× span in `r` (5 backgrounds × 5 amplitudes): `err · r²` holds at
+**10.4%**, spread 7.7–12.4%. The collapse is the point — amplitude and background do not enter
+separately.
+
+| `r` | recovery |
 |---|---|
-| 8.0 ns pk-pk (full tick) | **1.3%** |
-| 2.4 ns pk-pk | 13% |
-| 0.8 ns pk-pk | 77% — at this level only an upper bound is meaningful |
+| ≥ 3 | ~1–2% — a measurement |
+| ~1 | ~10–20% — an estimate |
+| < 0.5 | > 40% — **bound only** |
 
-So the test has three outcomes rather than two: **nulls present and deep** → measure the term;
-**nulls present and shallow** → measure it less precisely; **no dip** → quote an *upper bound*,
-which is a result. There is no "inconclusive" branch.
+So the test has three outcomes rather than two: **r large** → measure the term; **r ≈ 1** →
+estimate it; **no visible dip** → quote an *upper bound*, which is a result. There is no
+"inconclusive" branch. **Estimate `r` before quoting any precision**, and note that the `ε/r²`
+scaling means precision degrades as the *square* — a factor of 3 in background costs a factor
+of 10 in recovered accuracy.
 
 ## ⚠ Using this on ARCHIVED data: `f_m` must come from that run's own `adj`
 
