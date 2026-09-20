@@ -17,7 +17,7 @@ the fixed version before accepting the constraint.
 | configuration | outcome |
 |---|---|
 | sequential, tuner mode | **clean 2/2**, 393 216 samples each (control — the rig works) |
-| concurrent, tuner mode | **both return 0 samples**, `r82xx_write: i2c wr failed=-1` |
+| concurrent, tuner mode | **fails at OPEN**, `r82xx_write: i2c wr failed=-1` (a USB control-transfer failure reported in I2C language) |
 | concurrent, **direct sampling** | **clean 15/15 on both**, 393 216 each |
 
 **Start skew between the two concurrent captures: median 0.10 ms, max 0.17 ms.**
@@ -26,12 +26,26 @@ the fixed version before accepting the constraint.
 release, which is the cancel-off-thread fix. And the block is **tuner-specific**, not
 universal.
 
-## Why direct sampling escapes it
+## Where it fails — CORRECTED, and the mechanism is NOT established
 
-The failure is `r82xx` **I2C** traffic — communication with the R820T tuner. Direct
-sampling bypasses the tuner entirely ([[rtlsdr-direct-sampling-works]]), so there is no
-tuner I2C to clash. Staggering the *opens* by 0.5 s or 2.0 s does **not** help in tuner
-mode, so the clash is in capture, not in initialisation.
+**First attribution was wrong and is withdrawn.** I wrote that the clash was in *capture*
+and was an I2C conflict. Bob pushed back that two USB dongles cannot conflict over I2C,
+and he is right: each R820T sits on its own I2C bus **inside its own can**. There is no
+shared bus. librtlsdr merely reports USB **control-transfer** failures in I2C language.
+
+Re-tested with stderr markers bracketing each phase:
+
+* **The errors occur during OPEN**, not capture, even with the opens staggered 2.0 s.
+* **Not power.** `dmesg` over-current events are all at 16:23:25–27 (Bob's cabling);
+  **zero** during the tests. The brownout hypothesis is unsupported.
+* **Not bandwidth.** Direct sampling moves the same 4.8 MB/s per dongle and works.
+* **Nothing is damaged** — afterwards both dongles capture clean in both modes one at a
+  time.
+
+**So: opening a second dongle's TUNER while another is open fails; the mechanism is not
+established.** A plausible candidate is that R820T init is a long timing-sensitive I2C
+sequence and the other device's USB traffic perturbs its scheduling — but that is a
+hypothesis, not a finding, and it is recorded as one.
 
 ## What this enables
 
