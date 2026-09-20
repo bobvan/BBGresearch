@@ -128,3 +128,28 @@ overnight, so it is not always negligible.
 **Stated correctly: −14.9 ± 18.9 ppb over every 10 MHz block observed, with no cut
 applied that removed any block.** That is a stronger claim than the one first written,
 and it is only checkable because gates now record alongside measurements.
+
+
+## Estimator audit — the +214.85 ppb is the dongle, not a half-bin artefact
+
+Prompted by Survey finding a fixed **half-bin** offset in her own pilot estimator
+(`pilot_freq` returned bin + 0.5000 bin for tones at exact bin centres). The measured
+dongle clock error here is **+214.85 ppb = 2.145 Hz**, and half a bin at this
+configuration is **2.288 Hz** — 6% away. Close enough that the headline could have
+been mostly estimator bias.
+
+`peak_at` + `zp_spectrum` tested against synthetic tones of exactly known frequency,
+swept across one bin (rate 2.4 MS/s, nfft 524288, bin 4.578 Hz):
+
+| tone position in bin | error |
+|---|---|
+| 0.00, 0.10, 0.25, 0.50, 0.75, 0.90 | **≤ 0.01 ppb** |
+
+**Clean — no constant offset, no scalloping.** The near-match to half a bin was a
+coincidence and the clock error is real.
+
+Worth stating why this was checkable at all: a constant offset is invisible to every
+difference-based statistic (ADEV, stability, differentials, availability, or coherence
+between two observables that both carry it) and shows up **only against an external
+known truth**. WWV is caesium-referenced, so this campaign has one. See
+`constant-offset-needs-known-truth`.
