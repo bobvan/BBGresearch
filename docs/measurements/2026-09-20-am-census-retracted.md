@@ -83,6 +83,46 @@ A rule indexed by the apparatus that taught it does not fire when the apparatus 
 That is the third instance of this shape in a fortnight, and it is the reason the claim index in
 `docs/reference/agent-handoff-gotchas.md` exists.
 
+## Two checks the filter has to pass, and why it passes them differently than expected
+
+**The threshold sweep.** A selection that tightens a *continuum* biases what survives; a
+selection that separates *populations* does not. The test is to slide the threshold and watch
+the **estimate**, not the scatter — scatter always improves under tightening and is never
+evidence. Swept from 0.1 Hz to 38 Hz:
+
+| sd_max | channels kept | 720 kHz | 890 kHz |
+|---|---|---|---|
+| 0.1 → 38 Hz | **2 at every value** | **+1.1230 Hz** | **+0.0330 Hz** |
+
+Identical at every threshold. But the flatness is **structural, not lucky, and for a reason
+worth separating from the case that prompted the test**: a residual gate of the kind that
+biased the WWV calibration selects *blocks within a series*, so the surviving blocks determine
+the estimate. This filter selects *series between channels* — it never removes a block from a
+surviving channel, so it cannot move that channel's median at all. **A between-series cut is a
+structurally safer class than a within-series gate**, and the sweep confirms membership is
+stable rather than proving the estimate is unbiased, because the estimate could not have moved.
+
+*The within-series selection that does exist here* is the per-block detection requirement.
+**720 kHz is immune: 560 of 560 blocks detected, so nothing was selected.** 890 kHz drops 28 of
+560 (5%), which is small but not nil, and is the one place a weak-block bias could enter.
+
+**The stable-artefact limit, tested.** The filter cannot see an artefact that is *steady* —
+anything phase-locked to the receiver's own timebase — and the comb's PM sidebands are exactly
+that, sitting at a fixed offset from every line. 890 kHz has a sideband **508 Hz** away, inside
+the search window.
+
+It is still not one, and the reason is better than proximity:
+
+| | modulation index β = 2πf·Δt | first sideband |
+|---|---|---|
+| 720 kHz | 0.0111 rad | **−45 dB** |
+| 890 kHz | 0.0137 rad | **−43 dB** |
+
+At MF the index is so small that sidebands are 43–45 dB below their line **regardless of where
+they fall**, and higher orders vanish. So the check is not *"is it near a sideband"* but *"can a
+sideband be strong enough to be found at all"* — and below 62.5 MHz it cannot, which is the same
+fact as `k = 0` in the sideband-displacement rule, seen from the other side.
+
 ## What survives
 
 Two carriers, both well inside the FCC ±20 Hz tolerance:
