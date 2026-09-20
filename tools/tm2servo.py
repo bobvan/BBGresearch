@@ -109,6 +109,23 @@ class PIServo:
         if self.ki != 0: self.integral = current_freq / self.ki
         self.freq = current_freq
 
+    def hold_freq(self):
+        """The frequency to hold when the error signal stops being trustworthy.
+
+        NOT self.freq.  The output is kp*offset + ki*integral, and the
+        proportional term is a response to the CURRENT sample's noise -- it is
+        not part of the frequency estimate.  Freezing the output freezes that
+        kick along with the estimate.
+
+        MEASURED 2026-09-20: stopping the servo at x16 with a -18 ns sample on
+        the input froze kp*(-18) = -12.7 ppb into the held frequency.  The
+        resulting coast drifted at -17.5 ppb and walked 5.1 us in 5.3 min --
+        essentially all of it this artefact, since the correct hold value was
+        20.5 ppb away.  At x16 the proportional term jitters +-4.4 ppb sample
+        to sample, so freezing the output picks a random frequency error of
+        that size.  The integral alone is the estimate."""
+        return self.ki * self.integral
+
 # ---------------------------------------------------------------- one-sided late-edge filter
 class LateEdgeFilter:
     """PePPAR's ExtintLateEdgeFilter design, with two fixes earned the hard way here.
@@ -181,8 +198,13 @@ def open_raw(dev):
     return fd
 
 def tm2_stream(fd, seconds):
-    """Yield (phase_signed_ns, accEst, ok) for each TIM-TM2 rising edge.
-    ok is the SQUELCH: timeBase == UTC and the valid bit set."""
+    """Yield (phase_signed_ns, accEst, ok, flags, timeBase, valid) per rising edge.
+    ok is the SQUELCH: timeBase == UTC and the valid bit set.
+
+    The raw bits are exposed because the question an antenna pull asks is not
+    "did we squelch" but WHICH bit dropped and HOW LONG after the fix was lost.
+    A receiver that keeps asserting valid/UTC on a dead fix is a different, and
+    much worse, failure than one that drops them promptly."""
     buf = b""; end = time.time() + seconds
     while time.time() < end:
         r, _, _ = select.select([fd], [], [], max(0.0, end - time.time()))
@@ -206,7 +228,8 @@ def tm2_stream(fd, seconds):
             timeBase = (flags >> 3) & 0x03; valid = bool(flags & 0x40)
             ns = towMsR*1_000_000 + towSubMsR
             ph = ns % 1_000_000_000
-            yield (ph - 1_000_000_000 if ph > 500_000_000 else ph), accEst, (timeBase == 2 and valid)
+            yield ((ph - 1_000_000_000 if ph > 500_000_000 else ph), accEst,
+                   (timeBase == 2 and valid), flags, timeBase, valid)
 
 # ---------------------------------------------------------------- commands
 dev, ser, cmd = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -215,7 +238,7 @@ phc = Phc(dev); fd = open_raw(ser)
 def drift_over(seconds, label):
     """Return ns/s of phase slope, and the samples, printing squelch/filter health."""
     xs, sq = [], 0
-    for ph, acc, ok in tm2_stream(fd, seconds):
+    for ph, acc, ok, _fl, _tb, _v in tm2_stream(fd, seconds):
         if not ok: sq += 1; continue
         xs.append(ph)
     if len(xs) < 4: sys.exit(f"  only {len(xs)} usable samples ({sq} squelched) -- aborting")
@@ -276,13 +299,21 @@ elif cmd == "run":
     print(f"  {'t':>5} {'phase ns':>10} {'freq ppb':>11}  notes")
     logf = open(os.environ["LOG"], "w") if os.environ.get("LOG") else None
     t0 = time.time(); hist = []
-    for ph, acc, ok in tm2_stream(fd, secs):
+    for ph, acc, ok, _fl, _tb, _v in tm2_stream(fd, secs):
         note = ""
-        if not ok: print(f"  {time.time()-t0:5.0f} {ph:10d} {'--':>11}  SQUELCHED (not UTC/valid)"); continue
+        if not ok:
+            # A squelched sample used to be printed and dropped.  During an
+            # antenna pull the squelched samples ARE the measurement, so they
+            # are logged with their flag bits and never silently discarded.
+            if logf:
+                logf.write(f"{time.time()-t0:.3f},{ph},SQUELCHED,{_fl},{_tb},{int(_v)},{acc}\n"); logf.flush()
+            print(f"  {time.time()-t0:5.0f} {ph:10d} {'--':>11}  SQUELCHED  "
+                  f"flags=0x{_fl:02x} timeBase={_tb} valid={int(_v)}")
+            continue
         if filt and not filt.accept(time.time()-t0, ph): print(f"  {time.time()-t0:5.0f} {ph:10d} {'--':>11}  late-edge reject"); continue
         f = servo.update(float(ph), 1.0)
         phc.set_freq_ppb(f); hist.append(ph)
-        if logf: logf.write(f"{time.time()-t0:.3f},{ph},{f:.1f}\n"); logf.flush()
+        if logf: logf.write(f"{time.time()-t0:.3f},{ph},{f:.1f},{_fl},{_tb},{int(_v)},{acc}\n"); logf.flush()
         if len(hist) % 5 == 1 or abs(ph) < 100:
             print(f"  {time.time()-t0:5.0f} {ph:10d} {f:+11.1f}  {note}")
     if len(hist) > 10:
@@ -292,3 +323,32 @@ elif cmd == "run":
         else:    print(f"\n  filter: DISABLED (receiver measured clean)")
         print(f"  last {len(tail)} samples: mean {statistics.mean(tail):+.1f} ns  "
               f"RMS {(sum(x*x for x in tail)/len(tail))**0.5:.1f} ns  sd {statistics.pstdev(tail):.1f} ns")
+
+elif cmd == "coast":
+    # Converge, then SQUELCH CORRECTLY and let the PHC coast.
+    #
+    # This is the holdover arm of "is it better to follow a degraded receiver or
+    # to stop listening?".  Getting it right requires holding the servo's
+    # frequency ESTIMATE (the integral), not its instantaneous output -- see
+    # PIServo.hold_freq.  Three earlier attempts at this measurement were all
+    # too pessimistic about coasting, twice because the coast inherited a bad
+    # frequency from a poorly-converged arm and once because it froze the
+    # proportional kick.
+    secs = float(sys.argv[4]) if len(sys.argv) > 4 else 300.0
+    KP = float(os.environ.get("KP", 0.704)); KI = float(os.environ.get("KI", 0.256))
+    f0 = phc.get_freq_ppb()
+    servo = PIServo(KP, KI, initial_freq=f0)
+    logf = open(os.environ["LOG"], "w") if os.environ.get("LOG") else None
+    print(f"  converging {secs:.0f} s at kp={KP} ki={KI} from {f0:+.1f} ppb")
+    t0 = time.time(); n = 0
+    for ph, acc, ok, _fl, _tb, _v in tm2_stream(fd, secs):
+        if not ok: continue
+        f = servo.update(float(ph), 1.0); phc.set_freq_ppb(f); n += 1
+        if logf: logf.write(f"{time.time()-t0:.3f},{ph},{f:.1f},{_fl},{_tb},{int(_v)},{acc}\n"); logf.flush()
+    hold = servo.hold_freq()
+    print(f"\n  converged on {n} samples")
+    print(f"  instantaneous output : {servo.freq:+.1f} ppb   <- freezing THIS is the bug")
+    print(f"  held (integral only) : {hold:+.1f} ppb")
+    print(f"  difference           : {servo.freq - hold:+.1f} ppb of proportional kick discarded")
+    phc.set_freq_ppb(hold)
+    print(f"\n  COAST START {time.strftime('%H:%M:%S', time.gmtime())} UTC -- PHC now open loop at {hold:+.1f} ppb")
