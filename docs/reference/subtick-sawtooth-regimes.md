@@ -215,17 +215,54 @@ Verified across a 155× span in `r` (5 backgrounds × 5 amplitudes): `err · r²
 **10.4%**, spread 7.7–12.4%. The collapse is the point — amplitude and background do not enter
 separately.
 
-| `r` | recovery |
-|---|---|
-| ≥ 3 | ~1–2% — a measurement |
-| ~1 | ~10–20% — an estimate |
-| < 0.5 | > 40% — **bound only** |
+### ⚠ The prefactor is not universal either — and the reason is EXTRAPOLATION, not the background
 
-So the test has three outcomes rather than two: **r large** → measure the term; **r ≈ 1** →
+PePPAR-Fix reproduced the `r²` scaling independently (77× span in `r`, raw error spanning 2000×
+collapsing to 3.3×) but got a prefactor of **29.7%** against my **10.4%**. Chasing that difference
+found the real variable, and it is not the noise background at all.
+
+Both of our τ sets put roughly half their points **below the first null**, where the baseline is
+*extrapolated* rather than interpolated. Separating the two regimes:
+
+| τ placement | `err · r²` | spread | error at `r ≈ 1.3` |
+|---|---|---|---|
+| **below the first null (extrapolated)** | **18.4%** | 13.1–20.4% (**factor 1.6**) | 15% |
+| **strictly between two nulls (interpolated)** | not constant — error is dominated by something else | — | **0.4%** |
+
+So the `ε/r²` law is really a law about an **extrapolated** baseline, where it is tight; and in
+the interpolated regime the error is simply *~25× smaller at the same `r`* and the scaling stops
+mattering. Our two prefactors were different mixtures of the two regimes.
+
+*(A cross-validation idea — estimate `ε` by leave-one-null-out and normalise by it — was tried and
+**failed**: `err·r²/ε` spread by a factor of 144. Recorded so nobody re-tries it. The prefactor is
+not simply the baseline's own fractional error.)*
+
+### The rule this produces, which removes the problem instead of calibrating it
+
+> **Recover only at τ strictly between two measured nulls. Never below the first or above the
+> last.**
+
+With that, interior-only recovery against a known staircase:
+
+| `r` | error | verdict |
+|---|---|---|
+| ≥ 1 | **< 0.5%** | a measurement |
+| ~0.5 | ~3% | a good estimate |
+| ~0.15 | ~11% | an estimate |
+| < 0.1 | > 50% | **bound only** |
+
+**This moves the bound threshold from `r ≈ 1` down to `r ≈ 0.1`.** A PHC on a plain XO sitting
+near `r ≈ 1` is therefore in the *measurement* branch, not the estimate branch — provided the
+recovery stays interior. That materially improves the conclusion both projects had converged on.
+
+Two practical notes: the measured nulls are only those τ where `n/f_m` lands on a sampled τ (for
+`f_m` = 0.375 Hz that is 8, 16, 24 — not 2.67 or 5.33), so the interior is 9…23 in both worked
+cases; and within that span `σ_stair` still dips at the *unsampled* nulls, so choose recovery τ
+away from them, where `r` is largest.
+
+So the test has three outcomes rather than two: **r ≳ 1** → measure the term; **r ≈ 0.1–0.5** →
 estimate it; **no visible dip** → quote an *upper bound*, which is a result. There is no
-"inconclusive" branch. **Estimate `r` before quoting any precision**, and note that the `ε/r²`
-scaling means precision degrades as the *square* — a factor of 3 in background costs a factor
-of 10 in recovered accuracy.
+"inconclusive" branch.
 
 ## ⚠ Using this on ARCHIVED data: `f_m` must come from that run's own `adj`
 
