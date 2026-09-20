@@ -42,16 +42,17 @@ class CombFrequencyError(ValueError):
 
 
 def period_ns(freq_hz):
-    """Exact integer PEROUT period for `freq_hz`, or raise saying why there isn't one."""
+    """The per_ns the DRIVER will use for `freq_hz` -- i.e. rounded, exactly as it rounds.
+
+    It deliberately does NOT refuse a non-integer period.  `sdpout.py` computes
+    `per_ns = round(1e9/freq)` and proceeds, so a guard that refuses here reports a
+    different failure from the one the hardware would actually have, and hides the
+    reasoning (grid walk, epoch) that the caller most needs.  Model the rounding, then
+    let the rules below judge the period the part will really be given.
+    """
     if freq_hz <= 0:
         raise CombFrequencyError(f"comb frequency must be positive, got {freq_hz}")
-    per = NS_PER_S / float(freq_hz)
-    if per != int(per):
-        raise CombFrequencyError(
-            f"{freq_hz} Hz needs a period of {per:.4f} ns, which is not an integer "
-            f"number of nanoseconds -- the part cannot express it."
-        )
-    return int(per)
+    return int(round(NS_PER_S / float(freq_hz)))
 
 
 def check(freq_hz=None, per_ns=None):
@@ -62,6 +63,7 @@ def check(freq_hz=None, per_ns=None):
     """
     if (freq_hz is None) == (per_ns is None):
         raise TypeError("give exactly one of freq_hz= or per_ns=")
+    want = float(freq_hz) if freq_hz is not None else None
     if per_ns is None:
         per_ns = period_ns(freq_hz)
     per_ns = int(per_ns)
@@ -84,6 +86,18 @@ def check(freq_hz=None, per_ns=None):
             f"{f:g} Hz (per_ns={per_ns}) does not divide one second: remainder {walk} ns, so "
             f"the comb grid walks {walk} ns/s against the PPS. comb-pps stops being pinned at "
             f"zero and the fringe intercept stops meaning a path delay."
+            + (f" It would also emit {f:.4f} Hz, {(f/want - 1)*1e6:+.2f} ppm off the "
+               f"request." if want else "")
+        )
+
+    # (3) The realisable period must actually BE the requested frequency.  A request within
+    # half a nanosecond of a good period rounds onto it and is accepted while emitting
+    # something else -- the same invisible scale error arriving by a third route.
+    if want is not None and abs(f - want) > 1e-9 * want:
+        raise CombFrequencyError(
+            f"{want:g} Hz rounds onto per_ns={per_ns}, which is realisable but emits "
+            f"{f:.4f} Hz -- {(f/want - 1)*1e6:+.2f} ppm off the request, and that error is "
+            f"absorbed into the fitted frequency scale where nothing can detect it."
         )
     return per_ns
 
@@ -93,18 +107,24 @@ def assert_armable(freq_hz):
     return check(freq_hz=freq_hz)
 
 
-def realisable(lo_hz=1, hi_hz=1_000_000):
-    """Every emittable comb frequency in [lo, hi], by brute force over the period."""
-    out = []
-    for per in range(2, NS_PER_S + 1, 2):
-        if NS_PER_S % per:
-            continue
-        f = NS_PER_S // per
-        if lo_hz <= f <= hi_hz:
-            out.append(f)
-        if f < lo_hz:
-            break
-    return sorted(out)
+def realisable(lo_hz, hi_hz):
+    """Every emittable comb frequency in [lo, hi], found WITHOUT assuming 1e9 = 2^9*5^9.
+
+    Divisors are found by trial division to sqrt(1e9) -- ~31623 steps regardless of the
+    range asked for.  The previous version scanned every even integer downward from 1e9,
+    so a caller who omitted `lo_hz` did ~5e8 iterations before the break could fire; the
+    bounds are now required rather than defaulted, because there is no safe default.
+    """
+    if lo_hz <= 0 or hi_hz < lo_hz:
+        raise ValueError(f"need 0 < lo_hz <= hi_hz, got {lo_hz}, {hi_hz}")
+    divs = set()
+    d = 1
+    while d * d <= NS_PER_S:
+        if NS_PER_S % d == 0:
+            divs.add(d); divs.add(NS_PER_S // d)
+        d += 1
+    return sorted(NS_PER_S // per for per in divs
+                  if per % 2 == 0 and lo_hz <= NS_PER_S // per <= hi_hz)
 
 
 def _closed_form(lo_hz=1, hi_hz=1_000_000):
@@ -143,14 +163,31 @@ def _selftest():
     else:
         raise AssertionError("450 kHz was accepted")
 
-    # A frequency with no integer period at all is refused before either rule.
-    for bad in (7, 33000, 3):
-        try:
-            period_ns(bad)
-        except CombFrequencyError:
-            pass
-        else:
-            raise AssertionError(f"{bad} Hz was accepted")
+    # 12.8 kHz -- the same parity failure as 64 kHz, and it HAS been used on this bench.
+    try:
+        check(freq_hz=12800)
+    except CombFrequencyError as e:
+        assert "ODD period" in str(e) and "+12.80 ppm" in str(e), str(e)
+    else:
+        raise AssertionError("12.8 kHz was accepted")
+
+    # A frequency with no exact period is judged on the period the DRIVER would use,
+    # so it reports the real consequence rather than "no integer period exists".
+    try:
+        check(freq_hz=450000)
+    except CombFrequencyError as e:
+        assert "does not divide one second" in str(e), (
+            f"450 kHz should be refused for walking, not for lacking an exact period: {e}")
+    else:
+        raise AssertionError("450 kHz was accepted")
+
+    # Rule 3: a request that ROUNDS onto a good period but is not that frequency.
+    try:
+        check(freq_hz=32000.4)
+    except CombFrequencyError as e:
+        assert "off the request" in str(e), str(e)
+    else:
+        raise AssertionError("32000.4 Hz was accepted -- it would emit 32000 Hz")
 
     # Negative control: the guard must not simply reject everything.
     ok = [f for f in _closed_form(5000, 300000) if check(freq_hz=f)]
