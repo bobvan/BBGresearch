@@ -377,7 +377,7 @@ def block(a, nfft, tune, carrier_hz, index=0):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--channels", default="22:519.0e6:518.309441e6,26:543.0e6:542.309441e6",
+    ap.add_argument("--channels", default="22:519.0e6:518.309440559e6,26:543.0e6:542.309440559e6",
                     help="chan:tune_hz:pilot_hz, comma separated. Blocks alternate between "
                          "them on ONE dongle. This costs nothing extra because a fresh "
                          "open+tune already happens every block, so the retune risk Survey "
@@ -401,8 +401,12 @@ def main():
     nfft = 1 << 20
     if a.pn511 and not load_pn511():
         a.pn511 = False
-    CH = {"19": (501.0e6, 500.309441e6), "22": (519.0e6, 518.309441e6),
-          "26": (543.0e6, 542.309441e6), "27": (549.0e6, 548.309441e6)}
+    # ATSC pilot = lower band edge + 309,440.559 Hz exactly = (4.5/286)*(59/3) MHz.
+    # NOT 309,441: the rounded value puts a constant -0.441 Hz on every channel,
+    # which reads as a 2.3 ppb reference error (see ch9-ch10-gps-referenced -- it
+    # cost real time once already). desense7.py had it right; this file did not.
+    CH = {"19": (501.0e6, 500.309440559e6), "22": (519.0e6, 518.309440559e6),
+          "26": (543.0e6, 542.309440559e6), "27": (549.0e6, 548.309440559e6)}
 
     # TWO DONGLES, ONE SCHEDULE, NEVER CONCURRENT. Two simultaneous librtlsdr async reads
     # hang on this host, so B is captured immediately after A inside one loop iteration --
