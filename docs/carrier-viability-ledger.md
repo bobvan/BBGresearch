@@ -422,7 +422,37 @@ It is a structural argument, not a measurement, so it does not need a run to con
 | comb | AM carriers lost (kHz) | NOAA channels lost |
 |---|---|---|
 | **32 kHz** (current, per `comb-frequency-choice`) | 7 — 640, 800, 960, 1120, 1280, 1440, 1600 | 1 — **162.400** |
-| 64 kHz | 4 — 640, 960, 1280, 1600 | 0 |
+| ~~64 kHz~~ | ~~4 — 640, 960, 1280, 1600~~ | ~~0~~ |
+
+⚠ **The 64 kHz row is struck 2026-09-20: that frequency is not achievable on a PEROUT.** Its
+period is 15625 ns, which is odd, so the half-period is 7812.5 ns; the part programs 7812 and
+emits **64004.096 Hz (+64.00 ppm)** — the invisible scale error already recorded in
+`comb-frequency-choice`. The achievable set is `f = 2^c·5^d` with **c ≤ 8** (the period must
+divide one second *and* the half-period must be an integer ns), which between 5 and 300 kHz is
+only: 5, 6.25, 6.4, 8, 10, 12.5, 15.625, 16, 20, 25, 31.25, 32, 40, 50, 62.5, 78.125, 80, 100,
+125, 156.25, 160, 200, 250 kHz. **156.25 kHz is achievable and must be blacklisted** — it is
+exactly the gigabit PHY raster (10 MHz/64) identified as this bench's interference source.
+
+**Evaluated over the real achievable set** (all hits are *exact* coincidences, so the numbers do
+not depend on a search-window choice):
+
+| comb | AM lost | NOAA lost | FM lost | WWV lost | worst ATSC pilot |
+|---|---|---|---|---|---|
+| 6.4 / **32** / 160 kHz | 7 | 162.400 | 0 | 20 MHz | 5441 Hz |
+| 15.625 / 31.25 / 62.5 / 125 kHz | 4 | 162.500 | 20 | all six | 3059 Hz |
+| 78.125 kHz | **1** | 162.500 | 4 | all six | 3059 Hz |
+| 80 kHz | 15 | 162.400 | 0 | 10, 20 MHz | 10559 Hz |
+
+Two facts fall out. **The trade is by prime family, not by band:** 2-rich frequencies (`2^8·5^d`)
+keep FM and WWV and spend AM; 5-rich ones (multiples of 15625) spend FM and *all* of WWV to save
+AM. AM and NOAA losses move together, so a per-band comb frequency buys far less than it appears
+to. **And no achievable frequency clears all of NOAA:** 162.400 MHz = 2^8·5^5·7·29 divides by any
+`f` with c ≤ 8, d ≤ 5, and escaping it (d ≥ 6) lands on 162.500 instead. One NOAA channel is
+always lost — only *which* is a choice.
+
+Note also that ATSC's immunity is a property of the **pair**, not of ATSC alone: the worst-case
+pilot-to-line distance ranges from 559 Hz (a 5 or 10 kHz comb) to 90 kHz (200 kHz). It must be
+recomputed for any new comb frequency, not assumed.
 
 Consequence for the **NOAA shared-reference test** as scoped: the candidate pair 162.425 /
 162.525 is clear (7.0 and 3.0 kHz from the nearest line), so the comb can be armed during that
@@ -434,5 +464,27 @@ offset by construction, so a differential can never audit its own estimator.* Ke
 observable with external truth in any campaign, or estimator bias is structurally undetectable —
 the comb is unnecessary for the NOAA measurement and necessary for its audit.
 
-*(The 64 kHz row is recorded as an input to the 32-vs-64 decision, not a proposal. Changing the
-comb frequency mid-campaign breaks comparability with everything above, and the choice is Bob's.)*
+## Can the comb frequency be chosen per job?
+
+Asked by Bob 2026-09-20. **Yes in principle, because the comb never leaves the node** — it is
+injected into the local receiver's own antenna path and is never transmitted or shared, so unlike
+the carrier it carries *no interoperability constraint*. Different nodes may use different comb
+frequencies, and one node may change between jobs.
+
+**Switching is cheap in the thing you would most fear.** Every achievable period divides one
+second, so the comb epoch is re-pinned at zero after a change — there is no arbitrary phase to
+re-acquire. And comb processing gain is spent by ~0.9 s, so time-multiplexing at multi-second
+cadence costs almost no coherent gain.
+
+**The cost is that each comb frequency is a distinct instrument state**, needing its own
+calibration: envelope, UHF reach (`f_comb/f_RF` buys reach and spends ambiguity), desense, and
+the LO placement that avoids the half-spacing fit degeneracy all change with it. The ambiguity
+the pulse must resolve is `1/f`: 31.25 µs at 32 kHz is 54σ against a dongle's 581 ns PPS, but
+4 µs at 250 kHz is only 6.9σ — so the top of the achievable range is not available on a cheap
+node at all.
+
+**Therefore: a validated table of allowed frequencies with per-frequency calibration, not free
+choice** — plus an assertion before arming (`per_ns % 2 == 0 and 1e9 % per_ns == 0`) that makes
+the +64 ppm trap unreachable. That guard matters far more once the frequency is a variable than
+it did when it was a constant. A frequency change *inside* a measurement series is a hardware
+swap and obeys the interleave rule, not the sweep.
