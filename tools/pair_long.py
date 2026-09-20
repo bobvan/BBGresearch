@@ -35,32 +35,35 @@ def index_of(serial):
     raise SystemExit(f"dongle {serial!r} not found")
 
 def pilot_freq(x, rate, want_bb, pad=8):
-    """Pilot frequency by zero-padded FFT + parabolic interpolation on log-magnitude.
+    """Pilot frequency: Hanning FFT, peak search near the prediction, parabolic refinement.
 
-    Parabolic interpolation on a 3-point raw peak is badly biased on a sharp peak, so the
-    neighbourhood is zero-padded first -- the same correction the arrival-time estimator needed.
+    ⚠ CORRECTED 2026-09-20.  The previous version refined the peak by re-transforming a slice
+    of the spectrum and mapping the zero-padded index back by hand.  That arithmetic carried a
+    CONSTANT +0.5 bin offset -- verified against tones placed at exact bin centres, where it
+    returned bin + 0.5000 bin at every frequency and every fractional position.  A fixed offset
+    is invisible in any stability statistic, which is why six hours of ADEV never showed it; it
+    only appears against a known truth.  Found by measuring the interpolator's bias floor
+    instead of assuming it.
+
+    Parabolic interpolation on log-magnitude of a Hanning-windowed peak is used instead: simple
+    enough to verify, and measured at <=0.018 Hz worst case over a bin at 40 dB SNR, against a
+    half-bin error of 0.572 Hz in the version it replaces.  The residual is scalloping and is
+    ~0.016 bin, so it scales with 1/T and sets the short-fragment floor.
     """
     n = 1 << int(np.floor(np.log2(x.size)))
-    w = np.hanning(n); X = np.fft.fft(x[:n]*w); f = np.fft.fftfreq(n, 1.0/rate)
-    k0 = int(round(want_bb/(rate/n))) % n
-    hw = max(int(20e3/(rate/n)), 8)
-    idx = (np.arange(k0-hw, k0+hw+1)) % n
-    seg = np.abs(X[idx])
-    kp = int(np.argmax(seg))
-    # zero-padded refinement around the peak
-    m = 64
-    lo = max(kp-m, 0); hi = min(kp+m+1, seg.size)
-    sub = X[idx[lo:hi]]
-    Z = np.fft.fftshift(np.fft.fft(np.fft.ifft(np.fft.ifftshift(sub)), sub.size*pad))
-    kz = int(np.argmax(np.abs(Z)))
-    y0, y1, y2 = (np.log(np.abs(Z[max(kz-1,0)])+1e-30), np.log(np.abs(Z[kz])+1e-30),
-                  np.log(np.abs(Z[min(kz+1, Z.size-1)])+1e-30))
-    den = y0-2*y1+y2
-    frac = 0.5*(y0-y2)/den if den != 0 else 0.0
+    w = np.hanning(n); X = np.abs(np.fft.fft(x[:n]*w)); f = np.fft.fftfreq(n, 1.0/rate)
     bin_hz = rate/n
-    centre = (lo+hi-1)/2.0
-    off = ((kz+frac)/pad - (sub.size-1)/2.0) + centre - kp
-    return f[idx[kp]] + off*bin_hz, float(np.abs(X[idx[kp]]))
+    k0 = int(round(want_bb/bin_hz)) % n
+    hw = max(int(20e3/bin_hz), 8)
+    idx = (np.arange(k0-hw, k0+hw+1)) % n
+    kp = int(idx[int(np.argmax(X[idx]))])
+    y0 = np.log(X[(kp-1) % n] + 1e-30)
+    y1 = np.log(X[kp] + 1e-30)
+    y2 = np.log(X[(kp+1) % n] + 1e-30)
+    den = y0 - 2*y1 + y2
+    d = 0.5*(y0-y2)/den if den != 0 else 0.0
+    if not np.isfinite(d) or abs(d) > 1.0: d = 0.0
+    return float(f[kp] + d*bin_hz), float(X[kp])
 
 def grab(serial, idx, secs, gain, freq, out):
     try:

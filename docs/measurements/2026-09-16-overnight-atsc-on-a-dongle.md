@@ -131,6 +131,30 @@ is the pilot/symbol-clock coherence measured continuously for six hours rather t
 capture — and because both observables drift *together*, the drift is in the receiver, not the
 transmitter.
 
+## ⚠ Estimator correction, 2026-09-20 — a constant half-bin bias, and what it does not touch
+
+The frequency estimator used for this run (`pilot_freq`) carried a **constant +0.5 bin
+systematic offset**. Verified against tones placed at exact bin centres: it returned
+`bin + 0.5000 bin` at every frequency and every fractional position. The fault was in
+hand-mapping a zero-padded index back to the original bin scale; it is replaced by parabolic
+interpolation on the log-magnitude of the Hanning peak, measured at **≤0.018 Hz worst case over
+a bin** against the old **0.572 Hz**.
+
+**What it does not affect: every stability figure in this document.** ADEV, TDEV, the
+warm-up transient, the re-observation cadence and the availability statistics are all
+differential in time, and a constant offset cancels identically. Nothing above changes.
+
+**What it shifts, negligibly:** the mean fractional offset, quoted as **−1.2691 ppm**. At 2 s
+blocks the bin is 0.572 Hz, so half a bin is 0.286 Hz — **0.00055 ppm** at 518.3 MHz. The
+corrected value is −1.2697 ppm and no conclusion drawn from it moves.
+
+**Why it survived six hours undetected**, which is the transferable part: *a constant offset is
+invisible to every statistic this run computed.* Stability measures differences; availability
+counts detections; the coherence check compares two observables that both carried it. It is
+only visible against a **known truth**, and the run had none — the comb was not used. It was
+found by measuring the estimator's bias against synthesised tones, which is a check that costs
+minutes and that I had demanded of a colleague's estimator without applying to my own.
+
 ## Limits
 
 - **The arrival-jitter figures are MAD-based and are therefore blind to tails.** Quoted above
