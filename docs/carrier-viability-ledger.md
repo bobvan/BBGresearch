@@ -443,6 +443,15 @@ not depend on a search-window choice):
 | 78.125 kHz | **1** | 162.500 | 4 | all six | 3059 Hz |
 | 80 kHz | 15 | 162.400 | 0 | 10, 20 MHz | 10559 Hz |
 
+⚠ **CORRECTED 2026-09-20 (same day): most of the rows above are not available.** The table is
+right about *collisions* and wrong about what can be *chosen* — see the constraint chain in the
+next section. Every frequency in the 5-rich row (15.625 / 31.25 / 62.5 / 125 kHz) and 78.125 kHz
+has `c ≤ 6`, which puts a PEROUT tick null at `adj = 0` and makes the phase artefact **worse as
+the oscillator improves**. They are excluded on that ground regardless of their collision count.
+Of everything below, only **6.4, 16, 32, 80, 160 kHz** survive, and only 32 kHz survives all five
+constraints. *The same failure shape this ledger keeps recording: a table correct on the axis it
+computed, presenting a menu that does not exist.*
+
 Two facts fall out. **The trade is by prime family, not by band:** 2-rich frequencies (`2^8·5^d`)
 keep FM and WWV and spend AM; 5-rich ones (multiples of 15625) spend FM and *all* of WWV to save
 AM. AM and NOAA losses move together, so a per-band comb frequency buys far less than it appears
@@ -463,6 +472,68 @@ The general rule this came from (Caleb's): *a differential between two channels 
 offset by construction, so a differential can never audit its own estimator.* Keep at least one
 observable with external truth in any campaign, or estimator bias is structurally undetectable —
 the comb is unnecessary for the NOAA measurement and necessary for its audit.
+
+## Why the comb is 32 kHz — the full constraint chain
+
+Closed 2026-09-20, jointly with Caleb (who owns the null half and `comb-frequency-choice`; this
+is the ledger half). **This supersedes the collision-only reasoning above as the basis for the
+choice.** Five constraints, applied in order, reduce every candidate to one:
+
+| # | constraint | rule | eliminates | kind |
+|---|---|---|---|---|
+| 1 | **period divides one second** | `1e9 mod per_ns = 0` | everything off the `2^a·5^b` lattice | arithmetic |
+| 2 | **half-period an integer ns** | `c ≤ 8` | 12.8, 64 kHz (+12.80, +64.00 ppm, *invisible*) | arithmetic |
+| 3 | **no tick null at `adj = 0`** | `c ≥ 7` | 5, 6.25, 8, 10, 12.5, 15.625, 20, 25, 31.25, 40, 50, 62.5, 78.125, 100, 125, 156.25, 200, 250 kHz | arithmetic |
+| 4 | **c = 8 dominates c = 7** | — | 16, 80 kHz | arithmetic |
+| 5 | **null must be far from the crystal**, and **ambiguity must exceed the fringe hop** | — | 6.4 kHz, 160 kHz | **measured** |
+
+**Constraints 1–3 give `c ∈ {7, 8}`** — realisability bounds `c` from above, null-safety from
+below. Since `per_ns = 2^(9−c)·5^(9−d)` and every power of five is odd, `per_ns mod 8` depends
+**only on `c`**: `c ≤ 6` → divisible by 8 → null at `adj = 0`; `c = 7` → `r = 4`; `c = 8` → `r = 2`.
+That cuts 23 realisable frequencies to five: **6.4, 16, 32, 80, 160 kHz**.
+
+**Constraint 4** is a clean dominance, not a trade:
+
+| | AM lost | WWV lost |
+|---|---|---|
+| c = 7 (16, 80 kHz) | **15** | **10 and 20 MHz** |
+| c = 8 (6.4, 32, 160 kHz) | **7** | 20 MHz only |
+
+(20 MHz = 2^8·5^7 divides by every `f` with `c ≤ 8`, so it is unavoidable either way.) No axis
+favours `c = 7`.
+
+**Constraint 5** decides among the three c = 8 candidates, and is the only empirical one:
+
+| | null margin | ambiguity | fringe hop as % of a cell | ATSC clearance | reach/line |
+|---|---|---|---|---|---|
+| 6.4 kHz | **12.8 ppm** ⚠ | 156.25 µs | 2.2% | 959 Hz | −7.0 dB |
+| **32 kHz** | 64 ppm | 31.25 µs | **11.0%** | 5441 Hz | — |
+| 160 kHz | **320 ppm** | 6.25 µs | **54.9%** ⚠ | **10559 Hz** | **+7.0 dB** |
+
+6.4 kHz puts its null at 12.8 ppm and our crystals sit at 28.6–28.8 ppm — a part that drifts onto
+it, not a margin. 160 kHz wins on *every* theoretical axis, and is excluded because the measured
+fringe-argmax hop of **3.43 µs** (`rtlsdr-comb-fringe`) is **55% of its ambiguity cell**; past half
+a cell an integer error is unrecoverable. Note the σ figure (10.8σ against a 581 ns PPS) said
+160 kHz was safe — *the σ was the wrong statistic, because the failure mode is a deterministic hop,
+not noise.*
+
+> ### ⚠ Constraint 5 is RECEIVER-SPECIFIC. The other four are not.
+> Caleb's scope limit, and it is load-bearing. Constraints 1–4 are arithmetic and hold for any
+> receiver forever. **The fringe hop was measured on an RTL-SDR**, and `rtlsdr-comb-fringe` ties it
+> to that class — *"with no hardware timestamps there is no epoch at all."* The X310 has hardware
+> timestamps and may not show it.
+>
+> **So the honest statement is: 160 kHz is excluded _for the cheap-dongle class_.** That binds for
+> BBG, whose whole point is cheap nodes, so the conclusion stands. But a design built on a
+> timestamping receiver must **re-derive** constraint 5 rather than inherit it — and might then
+> prefer 160 kHz for its 5× null margin and +7 dB per line. Those are real advantages being given
+> up for a receiver-specific reason, and that should be visible rather than buried in "160 kHz is
+> out."
+
+**What this changes about the stated reason.** `comb-frequency-choice` justified 32 kHz on the WWV
+argument. That argument is sound but is **neither the only nor the binding constraint** — the
+binding ones are null-safety (3) and a measured fringe hop (5). Anything citing WWV as *the* reason
+is citing the weakest link in the chain.
 
 ## Can the comb frequency be chosen per job?
 
