@@ -52,7 +52,7 @@ Let `N_obs = f_m·T_obs` and `N_run = f_m·T_run`.
 | regime | condition | what you see | severity |
 |---|---|---|---|
 | **dithers** | `N_obs ≫ 1` | averages away inside each observation; residual ≤ `T/(2N_obs)` | benign |
-| **noisy** | `N_run ≫ 1 ≫ N_obs` | parked within an observation, different each time → white noise of ~2.3 ns rms, no bias | tolerable; averages over the run |
+| **noisy** | `N_run ≫ 1 ≫ N_obs` | parked within an observation, different each time → a **deterministic periodic** ~2.3 ns rms component at `f_m`, no bias (**not white — see below**) | tolerable; averages over the run |
 | **⚠ masquerades** | `N_run ≈ 1–10` | sweeps once or a few times across the run → **looks exactly like clock wander or drift** | **worst** |
 | **parks** | `N_run ≪ 1` | one static offset, uniform in ±4 ns, **different on every host** | bias, not noise |
 
@@ -115,6 +115,41 @@ increasing order of ambition:
    `adjfine`); only its phase is unknown, which is a **one-parameter fit** over a run. Subtracting
    a fitted sawtooth is far cheaper than new silicon. *Derived, not yet demonstrated on either
    project's data — worth trying before anyone specifies a clock generator to escape it.*
+
+### ⚠ CORRECTION — the "noisy" regime is NOT white noise
+
+An earlier version of this table called the noisy regime "white noise of ~2.3 ns rms." **That is
+wrong, and in a way that gives away a much better test.** The residue is
+
+```
+e_k = T · (1 − frac(k·P/T))
+```
+
+— SYSTIM fires at the first tick at or past the target `k·P`, so `e_k` is **deterministic in the
+cycle index `k`**. Sampling it once per output cycle does not randomise it; it reproduces the
+sawtooth exactly. For a 1 Hz output the residue is a *staircase*, not a noise floor:
+
+| host | `adj` | `φ = frac(−adj_ppb/8)` | sequence |
+|---|---|---|---|
+| clkPoC3 | +21 ppb | 3/8 | 8, 5, 2, 7, 4, 1, 6, 3, **repeat** — period 8 s |
+| PiFace | −135 ppb | 7/8 | 8, 1, 2, 3, 4, 5, 6, 7, **repeat** — period 8 s |
+
+For a 1 Hz output `φ = frac(−adj_ppb/8)` exactly, so an **integer-ppb `adj` gives an exactly
+8-second periodic staircase of 8 levels, 1 ns apart, spanning the full 8 ns tick.**
+
+Three consequences, all favourable:
+
+1. **Detection predicts a FREQUENCY, not an amplitude.** Look for a spectral line at the predicted
+   `f_m` in the phase residuals. A matched periodicity is far stronger evidence than a matched
+   magnitude — a lesson this project has paid for more than once
+   (`docs/reference/agent-handoff-gotchas.md`, the four-candidates coincidence).
+2. **The ADEV/TDEV signature is a bump near `τ ≈ 1/(2 f_m)`, not a white-phase slope.** Anyone
+   reading it as white phase noise will mis-identify the noise type and mis-set a correction
+   cadence.
+3. **It is a ZERO-parameter prediction, not the one-parameter fit claimed above.** `e_k` depends
+   only on `k` and `T`, and both are logged — `T` from `adjfine`, `k` from the cycle count. In
+   practice reserve one phase parameter to absorb the counter origin / arming epoch, and accumulate
+   `φ` over the log rather than assuming it constant, since `adj` moves.
 
 ## For a different estimator, the boundary is different
 
