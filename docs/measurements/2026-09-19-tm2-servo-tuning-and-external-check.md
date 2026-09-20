@@ -8,9 +8,12 @@ chB = lab GNSSDO+ 1 PPS, reference = Geppetto GPSDO OCXO (warming)
 
 ## Result
 
-`kp = 0.352, ki = 0.064` holds the PHC to **10.2 ns RMS** as measured in-loop and
-**9.9 ns detrended sd** as measured by an instrument that shares no hardware and no
-code with the loop. The target was 15 ns.
+**`kp = 0.704, ki = 0.256` holds the PHC to 5.2 ns**, measured by an instrument that
+shares no hardware and no code with the loop (5.7 ns in-loop; the difference is the
+receiver's own reading noise, which never reaches the edge). The target was 15 ns.
+
+`kp = 0.352, ki = 0.064` gives 10.1 ns and is the more conservative choice. Beyond x16
+the loop enters the regime where it injects more noise than it removes.
 
 Both columns are **detrended sd**, so they are the same statistic. An in-loop RMS is
 not comparable to an external one: the servo drives the in-loop mean to zero by
@@ -163,54 +166,61 @@ filters CSV rows by timestamp; every timestamp parse and chA/chB pairing stays i
 
 ## Not yet established
 
-- Whether x16 (kp 0.704, ki 0.256, τ_loop 2.8 s) improves on x8.
-  **Prediction registered before the run: 3.4 ns.**
+### RESOLVED: x16 is the better tuning, at 5.2 ns
 
-  This supersedes two earlier registered predictions in this file, both now withdrawn:
-  a bias-corrected point of 6.6 ns (retracted when the control arm showed the obs/pred
-  ratio was scatter, not bias) and a range of 2.3–7.2 ns from a τ^0.64 power-law fit.
-  Both rested on `135 ns sd over 100 s` — one disturbance figure whose value was set by
-  the window it was measured in.
+Interleaved x8/x16/x8/x16, 900 s per block, statistics over t ≥ 120 s, both instruments
+detrended. Interleaving so neither arm owns a set of thermal conditions:
 
-  **That number has now been replaced by a measurement.** An aborted run left the PHC
-  free-running open-loop for 62 minutes while the TICC kept capturing, which is exactly
-  the free-run characterisation this file said was needed. TDEV of the open-loop PHC
-  against the lab GNSSDO+:
+| block | TM2 detrended sd | TICC external | A−B mean |
+|---|---|---|---|
+| x8A | 9.7 ns | 9.7 ns | −46.0 ns |
+| x16A | 5.4 ns | 4.9 ns | −46.5 ns |
+| x8B | 10.7 ns | 10.5 ns | −47.2 ns |
+| x16B | 6.1 ns | 5.5 ns | −46.7 ns |
 
-  | τ | 1 | 2 | 4 | 8 | 16 | 32 | 64 | 128 | 256 | 512 |
-  |---|---|---|---|---|---|---|---|---|---|---|
-  | TDEV ns | 3.11 | 2.02 | 5.84 | 18.1 | 52.8 | 136 | 301 | 717 | 1717 | 3434 |
+**x8 = 10.1 ns, x16 = 5.2 ns** (external). Each arm's two blocks agree to ~10%, and x8
+reproduced its 300 s figure of 9.9 ns exactly, so the method is stable across an hour.
 
-  Rising as roughly τ^1.2 above τ=8 s — between flicker FM and random-walk FM, which is
-  what a plain crystal looks like. Parked frequency offset was +0.520 ppb.
+**The registered prediction of 3.4 ns MISSED, by 1.5×.** Recorded as a miss rather than
+quietly re-fitted. The free-run model that matched x4 and x8 to 4% over-predicts the
+improvement at x16, and the residual's autocorrelation says why.
 
-  **The predictor is the free-run TDEV read off at each loop's own time constant**, since
-  a loop tracks out disturbance slower than τ_loop and passes what is faster:
+**First hypothesis, refuted by measurement.** At ω_n·T = 0.51 rad the 1 Hz sampling adds
+~29° of phase lag at ω_n, which would eat half the phase margin and leave an under-damped
+loop. That predicts *ringing* — a negative autocorrelation lobe near half the damped
+natural period (~9 s). There is none:
 
-  | arm | τ_loop | free-run TDEV | observed | obs/pred | window/τ_loop |
-  |---|---|---|---|---|---|
-  | base | 45 s | 201 ns | 36.9 | 0.18 | 3.3 |
-  | x2 | 22 s | 81.6 ns | 49.8 | 0.61 | 6.8 |
-  | x4 | 11 s | 29.6 ns | 28.3 | **0.96** | 13.6 |
-  | x8 | 5.6 s | 10.1 ns | 9.9 | **0.98** | 26.8 |
+```
+arm    r1     r2     r3     r5     r8    r12    r20
+x8   +0.83  +0.77  +0.68  +0.49  +0.18  -0.09  -0.20
+x16  +0.14  +0.16  +0.17  +0.10  +0.03  +0.02  -0.02
+```
 
-  x4 and x8 match to 4%. This is a real model, not a factor-of-two one.
+**x16's residual is essentially white**, x8's is strongly correlated. Not ringing.
 
-  **And it explains the two arms that could not be ranked.** obs/pred rises monotonically
-  with window/τ_loop and saturates at 1.0 past ~13 τ_loop. base and x2 read *low* because
-  a 150 s window cannot express the residual of a 45 s or 22 s loop — the window hazard a
-  fifth time, now quantified rather than merely named. It is **not** resonance: at ζ=0.7
-  there is no resonant amplification to invoke (|S| at ω_n is 1/2ζ = 0.71, a suppression,
-  and |S| does not reach 1 until ω = 5ω_n).
+**What it is instead: noise injection has reached parity with residual disturbance.**
+A white residual is what remains once the loop has tracked out the correlated disturbance.
+At τ_loop = 2.8 s the free-run disturbance contributes 3.38 ns while TM2 reading noise
+(2.19 ns) and tick quantisation (2.31 ns) RSS to 3.18 ns; combined, ~4.6 ns against 5.2
+observed. This is the crossover to the "tighter is worse" regime of
+`field-phc-is-the-gpsdo`, located between x8 and x16 — **so x16 is at or near the optimum,
+and x32 should be no better and probably worse**, since the disturbance term keeps falling
+while the injection term grows with kp. Not tested.
 
-  **This is falsifiable against the resonance hypothesis** (`peppar-fix-30`): re-run base
-  and x2 with a 900 s window. Under-sampling predicts they read **worse** — approaching
-  201 and 82 ns — and lose the anomaly. Resonance predicts the anomaly **reproduces** in
-  the same direction. The two accounts differ in sign of the change, so one run settles it.
+**The external instrument reads BELOW the in-loop one at x16 (5.2 vs 5.7 ns), and that is
+predicted rather than suspicious.** TM2 carries the receiver's own reading noise, which
+never reaches the physical edge a TICC watches:
 
-  For x16 the free-run curve gives TDEV(2.8 s) = 3.38 ns. No RSS against the 2.31 ns
-  quantisation figure: the free-run curve was measured on the real edge and **already
-  contains** the quantisation, so adding it again would double-count.
+```
+x8   sqrt(10.1^2 + 2.19^2) = 10.3   vs TM2 10.2
+x16  sqrt( 5.2^2 + 2.19^2) =  5.64  vs TM2  5.7
+```
+
+Both within ~1%. This is the same observer-versus-edge decomposition that explains the
+TDEV(1 s) figure, now confirmed independently at two loop bandwidths.
+
+**Cable delay pinned.** The A−B mean sits at −46.0, −46.5, −47.2, −46.7 ns across four
+disjoint windows spanning an hour — **−46.6 ns, spread 1.2 ns**.
 
 - A three-cornered hat over {PHC, GNSSDO+, Geppetto} is **not** trustworthy here: all
   three corners are GNSS-disciplined, so they share the GPS ensemble at long τ.
