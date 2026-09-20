@@ -177,6 +177,37 @@ does not help at all**; a stronger sideband stays stronger.
 > being too STRONG, and `f_m` only sets where it sits.** Same artefact, opposite remedies —
 > do not carry a boundary from one to the other.
 
+### The null is in ONE COMPONENT — which makes it a measurement, not just a flag
+
+*PePPAR-Fix's caveat, and it governs whether the test can succeed at all:* in real data the
+staircase is one term among several (oscillator noise, measurement noise, servo residual).
+Variances add, so `σ²_total(τ) = σ²_stair(τ) + σ²_other(τ)`, and what is observable is a **local
+minimum in the total curve** — visible only where the staircase is a meaningful fraction of the
+total at that τ. **Absence of a visible dip therefore bounds the staircase's size; it does not
+disprove the mechanism.** Worth stating loudly, because a flat curve read as a refutation would
+retire a real effect.
+
+But the same arithmetic turns that limitation into a method. **The staircase contributes exactly
+zero at the nulls, so the curve reads off `σ_other` there directly.** Interpolate that baseline
+across the nulls (in log–log — a linear interpolation biases high, since `σ_other` falls steeply)
+and subtract in quadrature at the intervening τ:
+
+```
+σ_stair(τ) = sqrt( σ²_total(τ) − σ²_other,interpolated(τ) )
+```
+
+Tested against synthetic data with a realistic noise background, recovering a known staircase:
+
+| staircase amplitude | mean error in recovered amplitude |
+|---|---|
+| 8.0 ns pk-pk (full tick) | **1.3%** |
+| 2.4 ns pk-pk | 13% |
+| 0.8 ns pk-pk | 77% — at this level only an upper bound is meaningful |
+
+So the test has three outcomes rather than two: **nulls present and deep** → measure the term;
+**nulls present and shallow** → measure it less precisely; **no dip** → quote an *upper bound*,
+which is a result. There is no "inconclusive" branch.
+
 ## ⚠ Using this on ARCHIVED data: `f_m` must come from that run's own `adj`
 
 `f_m = frac(125×10⁶ · adj)` and `d f_m/d adj = 125×10⁶`, so **1 ppb of servo motion sweeps `f_m`
