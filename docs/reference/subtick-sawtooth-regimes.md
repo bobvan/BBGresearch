@@ -143,9 +143,20 @@ Three consequences, all favourable:
    `f_m` in the phase residuals. A matched periodicity is far stronger evidence than a matched
    magnitude — a lesson this project has paid for more than once
    (`docs/reference/agent-handoff-gotchas.md`, the four-candidates coincidence).
-2. **The ADEV/TDEV signature is a bump near `τ ≈ 1/(2 f_m)`, not a white-phase slope.** Anyone
-   reading it as white phase noise will mis-identify the noise type and mis-set a correction
-   cadence.
+2. **The ADEV/TDEV signature is a null structure, not a white-phase slope.**
+   ⚠ *An earlier version of this said "a bump near `τ ≈ 1/(2 f_m)`". **That is the wrong feature
+   to look for** and would produce a false negative.* A periodic phase term gives an envelope
+   falling as ~1/τ punctuated by **local minima at `τ ≈ n/f_m`**, dropping to an **exact null**
+   wherever `n/f_m` lands on a sampled τ. Computed on the staircase above:
+
+   | | `n/f_m` (s) | ADEV minima at integer τ |
+   |---|---|---|
+   | clkPoC3, `f_m` = 0.375 Hz | 2.67, 5.33, **8.00**, 10.67 | dips at τ = 3, 5, **exact null at 8** |
+   | PiFace, `f_m` = 0.125 Hz | **8.00**, **16.0**, **24.0** | **exact nulls at 8, 16, 24** |
+
+   **Noise does not make minima.** The null *positions* are the test, and they are computable in
+   advance — a far stronger signature than any peak, because a peak can be matched by a
+   coincidence and a set of nulls at predicted τ cannot.
 3. **It is a ZERO-parameter prediction, not the one-parameter fit claimed above.** `e_k` depends
    only on `k` and `T`, and both are logged — `T` from `adjfine`, `k` from the cycle count. In
    practice reserve one phase parameter to absorb the counter origin / arming epoch, and accumulate
@@ -165,6 +176,22 @@ does not help at all**; a stronger sideband stays stronger.
 > **Time-domain: the enemy is `f_m` being too SLOW. Frequency-domain: the enemy is the sideband
 > being too STRONG, and `f_m` only sets where it sits.** Same artefact, opposite remedies —
 > do not carry a boundary from one to the other.
+
+## ⚠ Using this on ARCHIVED data: `f_m` must come from that run's own `adj`
+
+`f_m = frac(125×10⁶ · adj)` and `d f_m/d adj = 125×10⁶`, so **1 ppb of servo motion sweeps `f_m`
+by 0.125 Hz and moves every null.** Two consequences for retrospective testing:
+
+- **Compute `f_m` from the `adjfine` logged during that run, never from the current value.** A
+  null at the τ predicted by today's `adj` in a run taken at a different `adj` is a coincidence,
+  not a confirmation; and a null at the "wrong" τ is not a refutation.
+- **If `adj` moved appreciably *within* a run, `f_m` swept and the nulls smear.** The signature
+  then presents as elevated broadband TDEV across a decade rather than as sharp minima — so a
+  smeared curve is consistent with the mechanism, not evidence against it. Segment long runs by
+  `adj` before looking.
+
+This is the ordinary form of a mistake this project has named before: *a number generalised past
+the case computed is a new claim.* The τ values here belong to one `adj` each.
 
 ## Credit
 
