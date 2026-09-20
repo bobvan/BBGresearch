@@ -269,12 +269,50 @@ still refutes the driver-systematic hypothesis, because that was measured free-r
 against ntpd rather than through a servo — but the tightness of the i210 pair is no
 longer established.
 
-### What would still discriminate, neither needing a card swap
-* **NewHat's `eth1` link state and speed.** MadHat's is 1000 Mbps full. Some Intel parts
-  derive SYSTIM from the PHY, so link state could in principle move the nominal on an
-  identical driver. 21.4 ppm looks like the wrong magnitude, but it is the only runtime
-  difference anyone can name.
-* **NewHat's i210 MAC.** MadHat's is `00:1b:21:ef:d8:bf`; nobody recorded NewHat's. It
-  would close off "different card" for good.
+### Both remaining discriminators came back negative (the lead, same day)
+* **Same card, proven without Bob's word.** NewHat's PHC `clock_name` read
+  `001b21efd8bf` *before* the move; MadHat reads `001b21efd8bf` now. Also in
+  `newhat-measurement-host` from 2026-09-15 — three records, one predating the move.
+* **Same link speed.** Both 1000 Mb/s full (NewHat necessarily so: it carried the X310
+  at 25 MS/s = 100 MB/s, impossible below 1 GbE).
+
+### And the nominal-increment hypothesis is dead BY DATASHEET, not by driver equality
+
+i210 datasheet **§7.8.3.2**:
+
+> *"the SYSTIM timer value … is updated periodically **each 8 nS clock cycle** …
+> INC_TIME = 8 nsec ± TIMINCA.Incvalue × 2⁻³² nsec"*
+
+**The 8 ns is the hardware clock cycle, not a programmable base.** TIMINCA supplies only
+a fractional correction around it — which is exactly why `max_adj` is
+(2³¹−1)×2⁻³²/8 = 6.25%. **There is no nominal to differ**, so no register comparison can
+resolve this and none is needed. (An `ethtool -d` dump would not have helped regardless:
+`igb_get_regs()` omits the PTP block entirely — checked, 592 lines, no TIMINCA or
+SYSTIM.)
+
+With the nominal fixed in hardware, `adj = −(crystal error)` exactly on both hosts, and
+one card must give one answer. It gave two.
+
+### The one hypothesis nobody had named: the move physically shifted the crystal
+
+The card was handled and moved between machines. Mechanical stress on the PCB, a
+disturbed load capacitor, a marginal joint, contamination near the crystal — all shift a
+crystal, and 21.4 ppm is at the high end but not out of range for physical damage.
+
+**It is the only surviving candidate that requires nothing impossible.** And note what
+it implies: *neither measurement is wrong.* Every check we ran tested the measurement
+chain while assuming the premise that the crystal is stable.
+
+### The decisive test is one number, and needs no registers
+
+**Put the card back on NewHat and read `adj`:**
+
+| reading | conclusion |
+|---|---|
+| ~+7.2 ppm | the change **travelled with the card** → physical, the crystal really shifted |
+| ~+28.6 ppm | the change **stayed with the host** → genuinely host-dependent, and unexplained |
+
+Read `adj` **before and after** any move, on the same host, so a third possibility —
+that handling itself shifts it — is also visible.
 
 **Recorded as unexplained rather than resolved to the least-dead hypothesis.**
