@@ -8,7 +8,9 @@
     "",
     "Adding a radio is a change to THIS file plus the local map -- never a code change.",
     "",
-    "Dongles are addressed by SERIAL (rtl=BBG0), never by USB index: index order is not stable across replug, and taking the wrong radio's lock is a silent failure."
+    "Dongles are addressed by SERIAL (rtl=BBG0), never by USB index: index order is not stable across replug, and taking the wrong radio's lock is a silent failure.",
+    "",
+    "NOT EVERY SHARED RESOURCE IS A RECEIVER. 'comb' is the PHC's SDP1 comb generator. It is not a radio, but it is bench-wide: it feeds the injector that reaches every dongle and the RSPduo at once, so arming it changes what EVERY receiver hears. Holding a receiver's lock does NOT protect anyone else's capture from you arming the comb -- that is a silent corruption route with no error anywhere. Take device='comb' around any arm/disarm."
   ],
   "devices": {
     "usrp": {
@@ -30,6 +32,11 @@
       "kind": "rtl",
       "lock": ".radio-rtl-BBG1.lock",
       "desc": "RTL-SDR Blog (2026), matched pair with BBG0. Direct-sampling capability as BBG0 -- see that entry."
+    },
+    "comb": {
+      "kind": "phc",
+      "lock": ".radio-comb.lock",
+      "desc": "PHC SDP1 comb generator (PEROUT). Bench-wide: arming it injects into the shared splitter feeding BBG0/BBG1/RSPduo, so it must be locked independently of any receiver."
     }
   }
 }
