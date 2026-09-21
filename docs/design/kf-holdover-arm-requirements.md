@@ -92,6 +92,87 @@ averaging and nothing more. The practical consequence:
 This is the argument for a receiver that can watch several transmitters at once, and it is
 also the argument for not trying to rescue the AM rung by adding stations.
 
+## 3a. CORRECTION 2026-09-21 — arm correlation is now MEASURED, and my caveat named the wrong mechanism
+
+Section 3 assumed independent arms, and the caveat below originally justified treating its
+numbers as an upper bound by claiming that **multipath is common-mode across co-sited arms**.
+**That reasoning is wrong and is withdrawn.** If multipath were common-mode it would cancel
+in a two-transmitter differential. Measured, it does not: the PN511 differential retains
+**273.8 ns rms about a quadratic**, and that residual *is* the multipath. A residual that
+survives differencing is by definition not common-mode — each transmitter has its own path,
+so the errors add in quadrature. Credit for the inversion: Survey.
+
+**The conclusion survives with a different and now-measured mechanism.** Arm correlation is
+real, it is small, and it comes out of tables already on file. From
+`var(A-B) = var(A) + var(B) - 2·rho·sigma_A·sigma_B` applied to pairs where both arms and
+their differential were recorded:
+
+| pair | tau | rho |
+|---|---|---|
+| ch9/ch10 VHF | 0.1 s | +0.123 |
+| ch9/ch10 VHF | 1.0 s | +0.141 |
+| ch9/ch10 VHF | 10 s | +0.140 |
+| ch26/ch27 UHF | 0.1 s | +0.049 |
+| ch26/ch27 UHF | 1.0 s | −0.220 |
+
+**Median rho = +0.123.** Two ATSC arms through one antenna and one receiver are only weakly
+correlated, which *supports* the independence assumption rather than undermining it. Method
+credit: Survey — the number required no new capture, only reading existing TDEV tables the
+other way round.
+
+### What correlation actually costs, simulated at 400 seeds
+
+RMS phase error at 300 s, arms at 10 ns, versus the analytic combiner bound
+`sqrt(N/(1+(N-1)rho))`:
+
+| N | independent | rho = 0.14 | rho = 0.30 | analytic, rho = 0.14 |
+|---|---|---|---|---|
+| 2 | 1.30x | 1.24x | 1.19x | 1.32x |
+| 3 | 1.61x | 1.45x | 1.33x | 1.53x |
+| 5 | 1.84x | 1.56x | 1.35x | 1.79x |
+| **8** | **2.38x** | **1.80x** | 1.48x | **2.01x** |
+
+Standard errors 0.10–0.24 ns on the underlying RMS values.
+
+**At the measured correlation, eight arms buy 1.8x instead of 2.4x — correlation costs 24%
+of the multi-arm benefit.** The analytic formula predicts a 29% cost and is therefore a good
+and slightly conservative guide, not a contradicted one.
+
+Two structural points, both of which reproduced exactly:
+
+- **The analytic formula is an upper bound on the benefit, and the filter runs at 82–97% of
+  it** across every N and both correlations. Averaging N correlated measurements once is the
+  best any combiner can do; the filter is also weighting them against its own clock model
+  over a 300 s outage, which is strictly harder. Framing credit: Survey.
+- **Correlated arm BIASES cost nothing at all.** Adding a shared component to the true biases,
+  on top of correlated noise, changed the holdover error by zero to the printed digit. While
+  EXTINT is up, each bias is observed individually as `z_i − phase`, so a shared component in
+  the true biases never enters. **Correlated noise hurts; correlated bias does not** — which
+  means the quantity Survey measured is the quantity that matters.
+
+### An exploratory claim of mine, withdrawn
+
+Before converging this, two short runs (25–60 seeds) suggested correlation roughly *halved*
+the benefit, and I told Survey the analytic formula was optimistic in a way my runs
+contradicted. **At 400 seeds it does not**: 1.80x against a predicted 2.01x. The early runs
+were sampling noise on a median of |error| over a random walk, and they disagreed with each
+other as much as with the formula. Recorded because the temptation was to quote the more
+interesting of two unconverged runs.
+
+### What is still not measured
+
+**Co-sited correlation.** Every rho above is from pairs not confirmed to share a tower, so
+`rho ~ 0.12` bounds the NON-co-sited case and says nothing about two arms on one mast — which
+was the original concern. Measuring it needs two co-sited full-power pilots in one capture
+window; Chicago's full-power stations are co-sited, but they are at least 6 MHz apart and no
+receiver now on the bench spans that. The RSPduo's 8 MHz window could have. **If a margin
+ever depends on this number, it is a hardware question, not an analysis one.**
+
+**Correlated bias DRIFT** — all arms' biases wandering together during an outage — remains the
+one mechanism that would genuinely break holdover, because it is indistinguishable from a
+clock phase error. That is a correlated `Q_BIAS`, and `Q_BIAS` itself is still unmeasured, so
+it is two unknowns deep. The single-arm measurement comes first.
+
 ## 4. An independent check that the clock model is right
 
 The "no-arm coast" column is an identical filter with no arms, predicting open loop on the
@@ -114,10 +195,11 @@ coverage — and the first that checks the end-to-end path rather than the const
 - **The arm is assumed continuously available at 1 Hz throughout the outage.** Real
   broadcast arms fade, and a 300 s outage with a 50% duty arm is not modelled here. This
   is the largest unmodelled optimism in the analysis.
-- **Arm biases are assumed independent.** They are not, for arms sharing one antenna and
-  one receiver: the PN511 differential's ~250 ns residual is multipath, which is common-mode
-  across co-sited arms. Correlated biases would flatten the sqrt(N) curve in section 3, so
-  **treat the multi-arm numbers as an upper bound on the benefit.**
+- **Arm noise was assumed independent; it is weakly correlated and this is now measured.**
+  See section 3a: median `rho = +0.123`, costing 24% of the multi-arm benefit at N = 8. The
+  original form of this bullet blamed common-mode multipath and was wrong — withdrawn in 3a.
+  The multi-arm numbers in section 3 remain an upper bound, for the measured reason rather
+  than the assumed one.
 - **The clock is the bench i210's commodity crystal**, which is not the field part. A
   better oscillator shifts the no-arm coast column and therefore every "gain" figure, but
   does not change the arm-quality threshold in section 2 — that is set by the arm.
