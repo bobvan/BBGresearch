@@ -241,11 +241,25 @@ what triggered this — a specific paper, threat, hardware idea, or downstream u
   for time yet weak for position; keep the two accuracy budgets separate.
 - **Flag uncertainty.** Mark unverified claims; don't launder a plausible number into a fact.
 
-## Repo hygiene — EVENTUALLY PUBLIC (read before every commit)
+## Publishing — this research is MEANT to be public (Bob, 2026-09-20)
 
-**This file is now TRACKED, so it goes public with everything else — and a private→public
-flip exposes the ENTIRE history**, so anything committed once and removed later is still
-exposed.  What that actually forbids is narrower than it first appears.
+**Bob's default stance: the research should be public.  Privacy protects personal details
+for him and his family, and nothing else.**  Read that as permission, not as a warning —
+the failure mode to avoid here is an agent hedging or scrubbing legitimate research content
+because "the repo goes public."  It is *supposed* to.
+
+**This repo is private today for COHERENCE, not privacy.**  Bob wanted it to mature —
+along with his own thinking — before publishing, because an unfinished public record would
+have been confusing.  So "not yet public" is an editorial judgement about readiness and
+carries no implication that the contents are sensitive.
+
+**`timelab` is the deliberately never-public repo.**  Part of why it exists is to have a
+venue for things that must never be published.  If something genuinely cannot be public, it
+goes there or in `NOTES/` — it does not get written vaguely here.
+
+The one mechanical caution: a private→public flip exposes the **ENTIRE history**, so
+anything in a NEVER row below must never be committed even once.  Everything else is fine,
+and the list is shorter than instinct suggests.
 
 **Calibrated against PePPAR-Fix, which is already PUBLIC** (verified 2026-09-20; `timelab`
 and this repo are the private ones).  Its published tree carries **2,237** hostname
@@ -292,9 +306,11 @@ survives the hardware being replaced — but it is a style preference, not a pri
 This repo is private now but intended to go public. **A private→public flip exposes the
 ENTIRE git history**, so a secret committed once and "removed" later is still exposed.
 Therefore:
-- **Never commit** secrets/tokens/keys, homelab addresses or network topology, internal
-  hostnames/IPs, or anything private about Bob or third parties. Keep research content
-  generic and citable.
+- **Never commit** anything in a NEVER row above: positions that locate the residence,
+  credentials, tailnet/VPN identifiers, or personal details about Bob, his family or third
+  parties.  **Hostnames, RFC1918 addresses and home paths are FINE** — the superseded version
+  of this line forbade them, which was wrong and would have had you writing vaguely about
+  your own bench.  Research content should be specific and citable, not generic.
 - The **scaffolding stays out of the repo** (`CLAUDE.md`, `glossary.md`, `tmux-up`,
   `NOTES/`) via `.git/info/exclude` — it's agent/host-specific, not project content. Commit
   only the real research artifacts (`README.md`, analyses, figures, bibliographies).
