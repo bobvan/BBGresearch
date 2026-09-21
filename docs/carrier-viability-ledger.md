@@ -608,9 +608,20 @@ so against a **bound** rather than an average, more arms do not rescue a bad one
 > come from **empty** channels (see `docs/measurements/` for the positive-control record). Two
 > routes, one with the comb and one without, agreeing.
 >
+> **And a third route, from the sensitivity to a known injection.** Three blocks of that run
+> were contaminated by deliberate SDP toggles. Recomputed both ways the whole-run answer is
+> **identical** — 239 blocks excluded and 242 included both give 7 / 8 / 9 at sd < 0.1 / 1 / 5 Hz
+> — yet in a *sliding* n=100 analysis the same three blocks moved the count from **39 to 8**.
+> Both are true, and the reason is the same split: **contamination's lever depends on where the
+> population sits relative to the bar.** At n=239 only the most robust slots pass and a 44 dB
+> carrier does not care about comb lines 32 kHz away; at n=100 most passing slots are marginal,
+> and marginal slots are exactly what three bad blocks push across. The contaminated blocks
+> perturbed the **artefact** population and left the **carrier** population untouched.
+>
 > **Still open, and deliberately not resolved here:** that run is not finished and its
 > post-sunset half is still ahead, so 7 is provisional and skywave may move it. *Confidence:
-> measured for the table, derived for the reconciliation with the census.*
+> measured for the table and for the both-ways check, derived for the reconciliation with the
+> census.*
 
 Pending that, it stays what `datacenter-timing-case` says it is, a cold-start rung.
 
