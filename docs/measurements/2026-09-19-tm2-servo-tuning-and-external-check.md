@@ -8,6 +8,15 @@ chB = lab GNSSDO+ 1 PPS, reference = Geppetto GPSDO OCXO (warming)
 
 ## Result
 
+> **⚠ SCOPE NOTE added 2026-09-21 — this figure is `tm2servo`'s, and `tm2servo` is
+> usually not the servo that is running.** On 2026-09-21 the live servo was `ts2phc`
+> steering from SDP2, with no `tm2servo`, `phc2sys` or `chronyd` process at all — and
+> nothing in any log says so. **5.2 ns is what this tuning achieves while `tm2servo`
+> holds the clock; it is not a standing statement about the PHC's performance.** Check
+> `ps` before quoting it as current. Related: with `ts2phc` steering, a passive
+> UBX-TIM-TM2 series is servo residual plus the inter-receiver term, NOT free-running
+> wander — the coast figure remains 3731 ns in 6 min.
+
 **`kp = 0.704, ki = 0.256` holds the PHC to 5.2 ns**, measured by an instrument that
 shares no hardware and no code with the loop (5.7 ns in-loop; the difference is the
 receiver's own reading noise, which never reaches the edge). The target was 15 ns.

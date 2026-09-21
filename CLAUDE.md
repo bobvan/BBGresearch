@@ -152,7 +152,7 @@ should make you go and look. Keywords are deliberate: grep this section first.
 | confirm a comb is really in the RF | `tools/combverify.py`, notch carriers first | an armed pin is not a connected injector; a lone carrier scores every rival alike |
 | pick a comb frequency | `tools/comb_arm_guard.py --list` | realisable set is `2^c·5^d, c≤8`; **64 kHz and 12.8 kHz are impossible** and fail *silently* at +64/+12.8 ppm |
 | read EXTTS timestamps | `tools/sdpin.py` | TSSDP is sticky; see `tools/sdprelease.py` |
-| steer a PHC from a GNSS receiver | `tools/tm2servo.py` | PI servo off UBX-TIM-TM2; `kp=0.704 ki=0.256` gives 5.2 ns |
+| steer a PHC from a GNSS receiver | `tools/tm2servo.py` | PI servo off UBX-TIM-TM2; `kp=0.704 ki=0.256` gives 5.2 ns **when it is running**. ⚠ It usually is NOT — `ts2phc` from SDP2 is the live servo, and `ps` is the only thing that says which. Check before quoting 5.2 ns as current performance |
 | decide whether to trust a GNSS arm | `accEst`, **not** the TM2 flags | flags stay bit-identical on a dead antenna; accEst responds immediately |
 | stop listening to a degraded receiver | think first — it is a **comparison** | on TCXO-receiver/XO-NIC hardware, *following* a fix-less receiver beat coasting 20× |
 | hold a frequency when an error signal dies | `PIServo.hold_freq()` | freeze the **integral**, never the output — the P term is last sample's noise |
