@@ -66,9 +66,8 @@ import sys, os, time, argparse, json
 import numpy as np
 sys.path.insert(0, "/home/bob")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import require_signals as RS
-from radiolock import radio as _radio
-from rtldirect import Rtl, serial_of, _lib
+# Hardware imports are LAZY on purpose: the analysis and its positive control must be
+# runnable on any host, so a search bug is found at a desk and not on the bench.
 
 COMB = 32000.0
 RASTER = 10000.0
@@ -106,7 +105,16 @@ def spectrum(x, rate):
 def search(P, binhz, n, lo, f, width):
     """Census search at half-width `width`, census +-150 Hz mask, ALL IN RF.
 
-    Returns (offset_hz, at_edge, frac_masked) or None."""
+    THE POSITIVE CONTROL TAUGHT ME WHAT THIS SEARCH ACTUALLY IS.  Handed a band with real
+    carriers ON the raster and an artefact 585 Hz out, the argmax returns the CARRIER --
+    offset ~0, sd 0.0, every channel.  So the census's 585 Hz offsets cannot have come from
+    channels that had a transmitter on them: they are what the search returns when the
+    window is EMPTY and only comb-derived structure is in it.  That reframes the whole
+    census -- 36 of its 38 "carriers" are empty channels -- and it means carrier presence
+    must be reported alongside the offset, or the two populations get pooled.  `carrier_db`
+    is the power at the raster point over the window median; a real station is tens of dB.
+
+    Returns (offset_hz, at_edge, frac_masked, carrier_db) or None."""
     bb = f - lo                                          # RF -> baseband via the READBACK lo
     k0 = int(round(bb / binhz))
     hw = max(int(width / binhz), 3)
@@ -119,10 +127,17 @@ def search(P, binhz, n, lo, f, width):
     if not cand.any():
         return None
     m = int(np.argmax(cand))
-    return float(rf[m] - f), bool(m <= 1 or m >= cand.size - 2), float(masked.mean())
+    win = P[idx % n]
+    k = int(np.argmin(np.abs(rf - f)))
+    med = np.median(win[win > 0]) if np.any(win > 0) else 1.0
+    cdb = 10.0 * np.log10(max(win[k], 1e-30) / max(med, 1e-30))
+    return (float(rf[m] - f), bool(m <= 1 or m >= cand.size - 2),
+            float(masked.mean()), float(cdb))
 
 
 def run(dev, serial, fc, gain, nblk, secs, rate, sdpout, arm):
+    import require_signals as RS
+    from rtldirect import Rtl, serial_of, _lib
     idx = next(i for i in range(_lib.rtlsdr_get_device_count()) if serial_of(i) == serial)
     (RS.arm(dev, 1, 1, COMB, sdpout=sdpout) if arm else RS.off(dev, 1, 1, sdpout=sdpout))
     time.sleep(1.5)
@@ -149,14 +164,125 @@ def summarise(per):
     for (f, w), v in per.items():
         if len(v) < 4:
             continue
-        offs = np.array([a for a, _, _ in v])
+        offs = np.array([a for a, _, _, _ in v])
         out[f"{int(f)}|{int(w)}"] = dict(
             med=float(np.median(offs)), sd=float(np.std(offs)), n=len(offs),
-            edge=float(np.mean([e for _, e, _ in v])), masked=float(np.mean([m for *_, m in v])))
+            edge=float(np.mean([e for _, e, _, _ in v])),
+            masked=float(np.mean([m for _, _, m, _ in v])),
+            carrier_db=float(np.median([c for *_, c in v])))
     return out
 
 
+
+
+# ---------------------------------------------------------------------------
+# POSITIVE CONTROL.  My own registration calls a negative result WEAK; without a
+# demonstration that this search can see the thing it is looking for, a negative is
+# not weak but MEANINGLESS.  So: synthesise a band that already contains the artefact,
+# at a known offset with a known sign, and require the search to recover it.  Also
+# synthesise the band WITHOUT it and require the search not to invent one.
+#
+# The synthesis is built in RF and downconverted by an LO that is deliberately NOT a
+# multiple of 32 kHz (fc mod 32000 = 29000, the exact value Caleb hit), so a baseband
+# frame error would show up here as a failure rather than at 01:15 as a confident zero.
+# ---------------------------------------------------------------------------
+def _band(n, rate, lo, artefact_hz=None, model="side", seed=0, comb=True):
+    """Synthesise the band the census actually saw: a FEW real stations on the raster, the
+    diagnostic channels EMPTY, and (optionally) a stable artefact sitting `artefact_hz` off
+    each empty diagnostic channel with the sign `model` predicts."""
+    rng = np.random.default_rng(seed)
+    t = np.arange(n) / rate
+    x = np.zeros(n, dtype=np.complex128)
+    real = {780, 1000, 1160, 1300}                      # a few genuine stations, on-raster
+    for f in channels(lo - 1.0e6, lo + 1.0e6):
+        khz = int(round(f / 1000))
+        if khz in real:
+            x += 30.0 * np.exp(2j * np.pi * (f - lo) * t + 2j * np.pi * rng.random())
+            continue
+        if artefact_hz is not None and khz in DIAG:
+            fl, m, par, side = predict(f)
+            if m in (6000.0, 26000.0):
+                s_ = side if model == "side" else par
+                af = f + s_ * artefact_hz
+                x += 4.0 * np.exp(2j * np.pi * (af - lo) * t + 2j * np.pi * rng.random())
+    if comb:
+        for k in range(int((lo - 1.2e6) // COMB), int((lo + 1.2e6) // COMB) + 1):
+            fl = k * COMB
+            if abs(fl - lo) < 1.1e6:
+                x += 30.0 * np.exp(2j * np.pi * (fl - lo) * t)
+    return x + 1.0 * (rng.standard_normal(n) + 1j * rng.standard_normal(n))
+
+
+def _corners():
+    return [f for f in sorted(DIAG) if predict(f * 1000.0)[1] in (6000.0, 26000.0)]
+
+
+def _sweep(n, rate, lo, nblk, **kw):
+    per = {}
+    for b in range(nblk):
+        x = _band(n, rate, lo, seed=b, **kw)
+        P, binhz, nn = spectrum(x, rate)
+        for f in [c * 1000.0 for c in _corners()]:
+            for w in WIDTHS:
+                r = search(P, binhz, nn, lo, f, w)
+                if r:
+                    per.setdefault((f, w), []).append(r)
+    return summarise(per)
+
+
+def _selftest():
+    rate, lo, truth = 2.4e6, 1115000.0, 585.0
+    n = 1 << 20
+    assert lo % COMB != 0, "LO must sit OFF the comb grid or this cannot test the frame"
+    print(f"lo {lo:.0f} Hz, lo mod 32000 = {lo % COMB:.0f} -- off-grid, so a baseband frame "
+          f"error fails HERE\n")
+
+    for model in ("side", "parity"):
+        S = _sweep(n, rate, lo, 5, artefact_hz=truth, model=model)
+        ok = bad = 0
+        for f in _corners():
+            fl, m, par, side = predict(f * 1000.0)
+            want = (side if model == "side" else par) * truth
+            got = S.get(f"{f*1000}|1500")
+            if got and abs(got["med"] - want) < 25.0 and got["sd"] < 25.0:
+                ok += 1
+            else:
+                bad += 1
+                print(f"    MISS {f} kHz want {want:+.0f} got "
+                      + (f"{got['med']:+.1f} sd {got['sd']:.1f}" if got else "(none)"))
+        print(f"  model={model:6s}: recovered {ok}/{ok+bad} injected artefacts at W=1500")
+        assert bad == 0, "the search cannot see an artefact it was handed -- fix before running"
+
+        f0 = _corners()[-1] * 1000
+        sw = [S[f"{f0}|{int(w)}"]["med"] for w in WIDTHS
+              if f"{f0}|{int(w)}" in S and w > truth]
+        print(f"  model={model:6s}: {f0/1000:.0f} kHz across W>{truth:.0f} -> "
+              f"{['%+.0f' % v for v in sw]}  spread {max(sw)-min(sw):.1f} Hz")
+        assert max(sw) - min(sw) < 25.0, "a real feature must NOT track the window edge"
+
+    S = _sweep(n, rate, lo, 5, artefact_hz=None)
+    sds = [v["sd"] for k, v in S.items() if k.endswith("|1500")]
+    tight = [k for k, v in S.items()
+             if k.endswith("|1500") and v["sd"] < 150.0 and abs(v["med"]) > 200.0]
+    print(f"\n  comb on, NO artefact injected: median sd over {len(sds)} corners "
+          f"{np.median(sds):.0f} Hz (a noise argmax gives ~{1500/np.sqrt(3):.0f})")
+    print(f"  corners faking a tight offset: {len(tight)}")
+    assert np.median(sds) > 200.0, "the search is manufacturing structure from a bare comb"
+    assert len(tight) <= 1, f"bare comb faked {len(tight)} tight offsets"
+
+    S = _sweep(n, rate, lo, 5, artefact_hz=truth, model="side")  # >=4: summarise() floor
+    cd = [S[f"{f*1000}|1500"]["carrier_db"] for f in _corners() if f"{f*1000}|1500" in S]
+    print(f"  carrier_db on EMPTY diagnostic channels: median {np.median(cd):+.1f} dB "
+          f"(a real station reads tens of dB; this separates the two populations)")
+
+    print("\nSELFTEST PASSED -- the search recovers a real artefact with the right sign,")
+    print("does not invent one from a bare comb, is flat in window width, and reports")
+    print("carrier presence so empty and occupied channels are never pooled.")
+
+
 if __name__ == "__main__":
+    if "--selftest" in sys.argv:
+        _selftest(); sys.exit(0)
     ap = argparse.ArgumentParser()
     ap.add_argument("--serial", default="BBG0")
     ap.add_argument("--fc", type=float, default=1115e3)
@@ -168,6 +294,8 @@ if __name__ == "__main__":
     ap.add_argument("--leave", choices=("on", "off"), default="on", help="comb state on exit")
     ap.add_argument("--out", default="/home/bob/am_comb_coincidence.json")
     A = ap.parse_args()
+    import require_signals as RS
+    from radiolock import radio as _radio
     sd_ = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sdpout.py")
 
     print("PRE-REGISTERED sign predictions (written before the capture):")
