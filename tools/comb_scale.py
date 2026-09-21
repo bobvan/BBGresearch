@@ -17,7 +17,27 @@ displace every line by the SAME amount, so they enter the fitted intercept and c
 slope.  A frequency de-embedding off the slope is immune to them; an epoch claim off the phase
 is not -- and before 2026-09-21 the comb's rising edges were 15,625 ns off the second anyway.
 
-PRECISION SCALES AS T^-1.69, NOT T^-0.5.  Measured on non-overlapping segments inside one
+⚠ FALSIFIED OUT OF RANGE 2026-09-21. The T^-1.69 law below is EARNED OVER 0.032-0.256 s AND
+DOES NOT EXTRAPOLATE. Pre-registered prediction sd(A-B) = 0.0021 ppm at T = 1.748 s; Caleb
+measured 0.0075, with reference wander independently bounded at <= 2.85 ppb so it is the
+estimator. Two things came out of the post-mortem:
+
+  * THE LAW WAS PHYSICALLY SOUND INSIDE ITS RANGE. Line count grows as T^+0.217 (40 -> 63 of
+    ~75), contributing T^-0.109, leaving per-line precision at T^-1.585 against a single-tone
+    CRB of -1.5. So it was integration plus line recruitment in the proportions predicted.
+    Lines reach 75 at T ~ 0.45 s, which is the knee, and it sits between the fitted range and
+    where the prediction failed.
+  * BUT IT IS A FLOOR, NOT A SLOPE CHANGE. Extrapolating the 0.256 s anchor under WHITE noise
+    -- the slowest improvement any estimator can have -- still predicts 2.98 ppb against 5.31
+    measured. Nothing that is still improving can do that. The estimator stops improving
+    somewhere below 1.75 s.
+
+⚠ AND THE ANCHOR ITSELF MAY BE OPTIMISTIC. Those figures come from consecutive segments inside
+ONE capture. Anything common to a capture but varying between them -- LO settle, tuner gain
+state, a DC/IQ transient -- cancels in within-capture scatter and does not cancel in use. Until
+two SEPARATE captures are differenced, treat every number here as a LOWER BOUND on the error.
+
+PRECISION SCALES AS T^-1.69 OVER 0.032-0.256 s ONLY.  Measured on non-overlapping segments inside one
 capture, so real drift cannot inflate it: sd 1.2496 ppm at 0.032 s, 0.4668 at 0.064, 0.1236 at
 0.128, 0.0389 at 0.256.  Far steeper than white because two effects compound -- longer coherent
 integration sharpens each line, AND more lines clear the threshold (40 -> 63 across that span).
