@@ -99,5 +99,62 @@ the folded partner's weight is `m/900`:
 already queued to discriminate the +280 ppb, so one measurement answers both — and it now
 carries a quantitative prediction rather than a qualitative one.
 
+## ✅ THE AM RUNG IS NEARLY FOLD-FREE — and that needs no front-end assumption
+
+How badly a carrier is contaminated depends on where its partner lands. Using **only the
+measured 1/f comb envelope** (`comb-envelope-one-over-f`), the folded weight is
+`w = (m/p)/(1 + m/p)` with `p = 900 − m`:
+
+| carrier | m | partner | partner freq | w |
+|---|---|---|---|---|
+| **AM 720 kHz** | 22 | 878 | 28.096 MHz | **0.024** |
+| **AM 1 MHz** | 31 | 869 | 27.808 MHz | **0.034** |
+| **AM 1.6 MHz** | 50 | 850 | 27.200 MHz | **0.056** |
+| WWV 5 MHz | 156 | 744 | 23.808 MHz | 0.173 |
+| WWV 10 MHz | 312 | 588 | 18.816 MHz | 0.347 |
+| Nyquist | 450 | 450 | 14.400 MHz | 0.500 |
+
+**An AM carrier's fold partner sits just below the sample rate**, where the comb envelope
+has already fallen ~32 dB. So `w` is a few percent and the reading is within a few percent
+of truth. **HF is where this bites; the AM rung is not materially affected** — which matters
+because AM is the cold-start rung in `datacenter-timing-case`, and "every direct-sampled
+result is suspect" would have been the wrong conclusion to draw from the 10 MHz work.
+Credit: Survey.
+
+## ⚠ The exclusion argument, and what it actually rests on
+
+The fold's effect on a **slope** estimator depends on the weight's **gradient**, not its
+level:
+
+```
+  reported ≈ a · (1 − 900 · dw/dm)
+```
+
+| w(m) | dw/dm | reported |
+|---|---|---|
+| 0 (no fold) | 0 | +0.798 = truth |
+| m/900 (pure 1/f) | +1.11e−3 | 0.000 |
+| **any constant, including 1.0** | **0** | **+0.798 = truth** |
+| ~1/m (decreasing) | −1.14e−3 | **+1.609 — ABOVE truth** |
+
+**A constant w reports truth whatever its level**, because a uniform displacement is an
+intercept and the estimator fits a slope. This is why "the fold always reads low" is false.
+
+Since `w = R(p·C)/[R(m·C) + R(p·C)]`, a **monotonically decreasing** response R gives
+`dw/dm > 0` and therefore reported < truth. So:
+
+> **The fold cannot explain the +280 ppb IF the front-end response is monotonic across
+> 8.9–11.2 MHz and 17.6–19.9 MHz — and nobody has measured that.**
+
+The measured +1.090 against truth +0.798 corresponds to a **mildly decreasing** w, which a
+resonance in the dongle's uncharacterised direct-sampling LC network at 18–20 MHz would
+produce. That is the default expectation for an uncharacterised passive network, not an
+exotic one. **The fold stays on the candidate list.**
+
+**Falsifiable prediction for the queued 5/10 MHz run:** 5 MHz's partner (23.8 MHz) is
+further up the rolloff than 10 MHz's (18.8 MHz), so **5 MHz should read closer to truth**.
+If 5 MHz comes back *worse*, the response is non-monotonic and the resonance is
+demonstrated without sweeping anything.
+
 Related: `comb-frequency-choice`, `perout-tick-quantization-design`,
-`2026-09-21-comb-estimator-noise-by-split-half.md`.
+`comb-envelope-one-over-f`, `2026-09-21-comb-estimator-noise-by-split-half.md`.
