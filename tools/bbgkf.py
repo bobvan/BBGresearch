@@ -256,10 +256,92 @@ def _demo(seed=7, warm_s=1200, out_s=600):
     return log
 
 
+
+# ---------------------------------------------------------------------------------
+# warmup -- how long must a BBG clock see the sky before an arm is worth having?
+# ---------------------------------------------------------------------------------
+def _warmup(seeds=40, out_s=300, warms=(60, 300, 900, 1800, 3600, 7200),
+            q_bias_list=(0.005**2, 0.02**2, 0.10**2), arm_sigma=1.0, verbose=True):
+    """Sweep GNSS-present duration and report the holdover error it buys.
+
+    THE DESIGN QUESTION THIS ANSWERS.  A BBG clock sited indoors, or one whose GNSS has
+    just dropped, holds over on arms whose biases were learned earlier.  "Earlier" has a
+    price: until an arm's bias is learned, the arm contributes a confident wrong answer.
+    So a deployed clock needs a stated minimum sky time before its holdover claim means
+    anything, and a clock that has never seen the sky has no holdover claim at all.
+
+    WHAT IS MEASURED HERE AND WHAT IS ASSUMED.  The clock's Q is measured (see Q_FREQ).
+    The arm noise is measured for the classes we have (ATSC pilot ~1 ns, AM worse).
+    **Q_BIAS IS NOT MEASURED.**  It is the rate at which an arm's receiver delay,
+    transmitter clock offset and ambiguity wander, and nothing on this bench has yet
+    watched one arm long enough to bound it.  It is also the constant the answer is most
+    sensitive to, which is why this sweeps it rather than picking one -- the spread across
+    the q_bias column IS the uncertainty in the answer, and it is not small.
+
+    Reported as a MEDIAN over seeds.  A single realisation of a random walk says almost
+    nothing, and reporting one is how Q came to be 5.6x overconfident the first time.
+    """
+    import random, statistics
+    global Q_BIAS
+    q_saved = Q_BIAS
+    rows = []
+    try:
+        for qb in q_bias_list:
+            Q_BIAS = qb
+            for warm in warms:
+                errs, sds, coasts = [], [], []
+                for sd_i in range(seeds):
+                    rng = random.Random(1000 + sd_i)
+                    arms = [Arm("extint", 2.19, bias=False), Arm("soop", arm_sigma)]
+                    kf = BBGKalman(arms)
+                    # The control, and the only thing that makes the numbers mean
+                    # anything: an identical clock with NO arm, coasting open loop on
+                    # the same random draws.  Without it "0.5 ns" is unreadable.
+                    solo = BBGKalman([Arm("extint", 2.19, bias=False)])
+                    TRUE_B = 137.0
+                    t_phase = t_freq = 0.0
+                    for t in range(warm + out_s):
+                        t_freq += rng.gauss(0.0, math.sqrt(Q_FREQ))
+                        t_phase += t_freq
+                        kf.predict(1.0); solo.predict(1.0)
+                        if t < warm:
+                            z_e = t_phase + rng.gauss(0, 2.19)
+                            kf.update("extint", z_e, accest_to_sigma(30.0))
+                            solo.update("extint", z_e, accest_to_sigma(30.0))
+                        kf.update("soop", t_phase + TRUE_B + rng.gauss(0, arm_sigma))
+                        if t == warm - 1:
+                            sds.append(kf.bias_sd("soop"))
+                    errs.append(abs(kf.phase - t_phase))
+                    coasts.append(abs(solo.phase - t_phase))
+                rows.append((qb, warm, statistics.median(sds), statistics.median(errs),
+                             sorted(errs)[int(0.9*len(errs))],
+                             statistics.median(coasts)))
+    finally:
+        Q_BIAS = q_saved
+
+    if verbose:
+        print(f"  one SoOP arm at {arm_sigma} ns, EXTINT at 2.19 ns, 1 Hz, "
+              f"{out_s} s outage, median of {seeds} seeds")
+        print(f"  Q_BIAS is an ASSUMPTION, not a measurement -- the spread down the "
+              f"table is the honest uncertainty\n")
+        print(f"  {'Q_BIAS sd':>10} {'sky time':>9} {'bias sd learned':>16} "
+              f"{'holdover err':>13} {'p90':>8} {'NO-ARM coast':>13} {'gain':>7}")
+        last_q = None
+        for qb, warm, bsd, med, p90, coast in rows:
+            qs = f"{math.sqrt(qb):.3f}" if qb != last_q else ""
+            last_q = qb
+            print(f"  {qs:>10} {warm:>8}s {bsd:>15.2f}n {med:>12.1f}n {p90:>7.1f}n"
+                  f" {coast:>12.0f}n {coast/max(med,1e-9):>6.0f}x")
+    return rows
+
+
 if __name__ == "__main__":
     import sys
-    if len(sys.argv) > 1 and sys.argv[1] == "demo":
+    cmd = sys.argv[1] if len(sys.argv) > 1 else ""
+    if cmd == "demo":
         _demo()
+    elif cmd == "warmup":
+        _warmup()
     else:
         print(__doc__.strip().split("\n")[0])
-        print("usage: bbgkf.py demo")
+        print("usage: bbgkf.py demo | warmup")
