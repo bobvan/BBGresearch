@@ -581,6 +581,36 @@ so against a **bound** rather than an average, more arms do not rescue a bad one
 > so every level was a floor) and receiver (BasicRX against RTL-SDR direct sampling).
 > **If the denominator turns out to be tens rather than 2, AM's problem was never the station
 > count, and this row needs rewriting rather than confirming.**
+>
+> ---
+>
+> **UPDATE, 2026-09-21 later the same evening — the 55 was the window-length arm, and the
+> denominator is converging on the census, not away from it.** Re-run on **216 clean blocks**
+> instead of 22, same night, same comb-free receiver and antenna, same sd < 0.1 Hz bar:
+>
+> | sd bar | slots | median SNR |
+> |---|---|---|
+> | **< 0.1 Hz** | **7** | **44.4 dB** |
+> | 0.1 – 5 Hz | 2 | 34.9 |
+> | 5 – 50 Hz | 22 | 24.1 |
+> | ≥ 50 Hz | 87 | 21.7 |
+>
+> **7, not 55** — so three of the four confounding arms are now closed in the direction the
+> census predicted, and 7 at n=216 against 2 at n=560 is a *window-length* gap, not a physical
+> one. **N ≈ 40 against a census of 2 is not refuted.** This row stands.
+>
+> **And the mechanism is now independent of the comb.** In that same comb-*disarmed* run,
+> `corr(SNR, log10 sd) = −0.724`, and **0 of the 7 stable slots sit below 20 dB SNR**. Stability
+> and occupancy are one population: a slot is stable because a transmitter is holding it, and
+> where no transmitter is, the search window is empty and its argmax wanders. That is the same
+> conclusion reached independently from the comb side — a peak search over a window containing a
+> real carrier returns *the carrier*, so the census's shared-offset families can only ever have
+> come from **empty** channels (see `docs/measurements/` for the positive-control record). Two
+> routes, one with the comb and one without, agreeing.
+>
+> **Still open, and deliberately not resolved here:** that run is not finished and its
+> post-sunset half is still ahead, so 7 is provisional and skywave may move it. *Confidence:
+> measured for the table, derived for the reconciliation with the census.*
 
 Pending that, it stays what `datacenter-timing-case` says it is, a cold-start rung.
 
