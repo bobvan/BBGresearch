@@ -249,15 +249,35 @@ def perout(fd, chan, freq, duty, start_in_past, per_ns):
     flags, on_s, on_ns = 0, 0, 0
     if duty is not None:
         on_ns = int(per_ns * duty / 100.0); flags |= PEROUT_DUTY_CYCLE
+
+    # START SPECIFIES THE FALLING EDGE, NOT THE RISING ONE.  On igb/igc the `start`
+    # field of PTP_PEROUT_REQUEST is the start of LOW, so start_nsec=0 puts the FALLING
+    # edge on the whole second and the RISING edge half a period later.  At 1 Hz that is
+    # the classic 500 ms offset; at 32 kHz it is 15.6 us, which silently breaks the
+    # "comb epoch is structurally zero" property that makes a fringe intercept a path
+    # delay rather than an uninterpretable constant.
+    #
+    # Root cause and fix are PePPAR-Fix's (2026-04-12, `500ms PEROUT root cause`), found
+    # by comparing against SatPulse, which applies startOff = Period/2 for BOTH igb and
+    # igc.  They verified it on MadHat: TICC errors fell from 500 ms to sub-4 ns.
+    #
+    # MEASURED HERE 2026-09-20 before the fix: TICC #4 put our SDP0 edge 497.5002 ms from
+    # the lab GPS PPS, stable to 1.5 us over 349 s -- i.e. 500 ms of this bug minus the
+    # 2.4998 ms ts2phc phase error, which ts2phc's own log independently reported as
+    # +-2.51 ms.  Two instruments, four digits.
+    start_ns = per_ns // 2
+    start_s += start_ns // 1000000000          # carry, for periods longer than 2 s
+    start_ns %= 1000000000
     fcntl.ioctl(fd, PEROUT2, struct.pack("<qIIqIIIIqII",
-        start_s, 0, 0, per_ns // 1000000000, per_ns % 1000000000, 0,
+        start_s, start_ns, 0, per_ns // 1000000000, per_ns % 1000000000, 0,
         chan, flags, on_s, on_ns, 0))
     print(f"  period {per_ns} ns = {1e9/per_ns:.4f} Hz   "
           f"duty {'50% (only option on igb)' if duty is None else str(duty)+'%'}")
     print(f"  1 s / period = {1e9/per_ns:.6f} cycles -> INTEGER, an edge lands on every "
           f"whole second")
     if start_s:
-        print(f"  start at PHC second {start_s} -> first edge in ~2 s")
+        print(f"  start at PHC second {start_s} + {start_ns} ns (half a period: the START "
+              f"field is the FALLING edge, so this puts the RISING edge on the second)")
     else:
         print(f"  start at 0 -- UNALIGNED, first edge delayed by the catch-up above")
 
