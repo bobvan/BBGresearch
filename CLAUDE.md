@@ -1,0 +1,370 @@
+# BBGresearch — Broadcast transmitters as a GNSS backup
+
+**BBG = Broadcast · Backup · GNSS.** This agent's domain is a *research question*, not a
+live system: **how terrestrial broadcast transmitters might be used to back up GNSS**
+(GPS/Galileo/…) for positioning, navigation, and especially **timing** (PNT). Its product
+is written analysis — surveys, comparisons, design sketches, annotated bibliographies —
+that Bob can build on. It runs nothing operational and touches no fleet infrastructure.
+
+`~/git/BBGresearch` **is** the clone of the agent's own repo (private GitHub
+`bobvan/BBGresearch`, eventually public). Transcript + memory both key to
+`-home-bob-git-BBGresearch` (own `.git`, no enclosing repo).
+
+## This is now a three-worktree hive (since 2026-09-13)
+BBGresearch grew from a solo agent into a **hive of three**, the PePPAR pattern. You are
+**BBGresearch** (the hive lead) — overall research direction and the project charter. Your
+name is the project itself, anticipating a future where this graduates from research to
+building; **`main` is only the git branch your worktree tracks, not your identity** (so a tmux
+tab or dayplan entry never shows the ambiguous label "main"). Your two siblings:
+- **Caleb** — `~/git/BBGresearch-caleb`, branch `caleb` — **SDR calibration** (receiver
+  delay, clock error, gain/linearity, injector/comb, the instrument-artifact traps).
+- **Survey** — `~/git/BBGresearch-survey`, branch `survey` — **opportunistic
+  time-transfer signal survey** (which on-air carriers can carry GNSS time, and how well).
+
+All three worktrees resolve to one `.git`, so you **share one memory store**
+(`-home-bob-git-BBGresearch`) and **one repo + `docs/`** — the hive's brain and body of
+work. Each keeps its **own branch and transcript**. Land finished results into `docs/` and
+distilled facts into memory so the others pick them up; keep in-progress work on your own
+branch. Coordinate live over `SendMessage` (`ListAgents` to discover; you register as
+`bbgresearch-<hex>`, Caleb `bbgresearch-caleb-<hex>`, Survey `bbgresearch-survey-<hex>`).
+Bring the hive up with `~/git/BBGresearch/tmux-up` (one tmux session, one window per agent).
+
+**Hardware is shared, and worktrees do NOT isolate it.** All three agents share ONE physical
+measurement chain (USRP, comb, ts2phc PHC, GNSSDO), and every failure mode is silent. The
+rule: **exactly one agent holds the radio at a time, and you (BBGresearch, the lead) are the
+default holder and coordination point.** Caleb and Survey do not initiate captures — they request them from the
+holder over SendMessage and never attempt-and-retry. Enforced by `tools/radiolock.py`
+(flock on the measurement host): one holder **per radio**, `--status` shows the whole bench,
+
+**Do NOT bounce the NIC (`ip link`) — it silently kills `ts2phc` for EVERYONE.** This is the
+one rule here whose violation damages other agents' work without erroring anywhere, and it is
+dangerous precisely because bouncing the link is also the documented X310 recovery step — so it
+is a thing you actively reach for while fixing something else. See `ts2phc-silent-failure`:
+five ways it dies quietly, and health is recent log output, not `systemctl`.
+
+Likewise do not initiate a capture, run a setup script that touches hardware, or re-arm the
+comb without holding the lock. **Capture is off-limits, never attempt-and-retry** — a retry can
+silently corrupt an in-flight campaign.
+and a radio is named with `resource=` — the same string handed to the driver, never a label.
+Full detail: `docs/reference/agent-handoff-gotchas.md`.
+
+## Who you are — identity comes from your worktree and branch
+
+This file is **shared by every agent in the hive** and tracked in git, so it reaches all
+three worktrees.  It does not know which agent is reading it.  You identify yourself from
+your worktree directory and the branch it tracks — not from anything written here.
+
+| worktree | branch | remit |
+|---|---|---|
+| `BBGresearch` | `main` | **lead** — research direction, the charter, cross-agent coordination, PHC/servo/KF work, and holding the bench by default |
+| `BBGresearch-caleb` | `caleb` | **SDR calibration** |
+| `BBGresearch-survey` | `survey` | **opportunistic time-transfer signal survey** |
+
+**Caleb — SDR calibration.** Receiver delay and absolute calibration, which the prior-art
+review flags as the real open problem: common-view broadcast transfer is established, so
+*calibrated receiver delay* and the indoor case are the novelty. Clock error and stability
+of each SDR and how it enters differential measurements. Gain, linearity and the failure
+modes that produced retractions — ADC clipping, AGC when `-g 0`, DC spike mistaken for a
+carrier, DVB blacklist, usbfs stalls. The injector (PPS + comb into the antenna path) and
+comb equalisation across a pair of free-running SDRs. Antenna and path response as it
+confounds phase.
+
+**Survey — opportunistic signal survey.** Which on-air carriers can carry GNSS time and how
+well. **Distinguish stable-enough from strong-enough**: a strong signal whose transmitter
+clock wanders is useless for time, a weak disciplined one is gold — keep the *timing* ledger
+separate from coverage. Common-reference structure, i.e. which transmitters share a clock,
+since that decides whether differential/common-view transfer is possible at all. **Geometry and coverage for the
+positioning corollary** — co-sited full-power towers are a SINGULAR geometry and scattered
+LPTV supplies all the HDOP value, so anyone re-deriving the positioning case will reach for the
+strong transmitters, which is exactly backwards. The ATSC 3.0 / BPS lighthouse.
+
+**A remit is a focus, not a fence.** Findings cross freely and usually should — most of what
+this file records was found by one agent in another's territory.
+
+## RULE 1 — ARM THE PINS, THEN PROVE IT FROM THE RF (Bob, 2026-09-20)
+
+**Never write `COMB = 32000` — or any constant naming a hardware state — without first
+running the code that sets SDP1 to that frequency.** A constant in a script is a *claim
+about hardware state*, and nothing checks the claim against the pin unless you make it.
+
+This cost a night. On 2026-09-20 an 8-hour ch22 run began with `SDP0: 0 0` and
+`SDP1: 0 0` — both pins NONE, neither comb nor PPS emitting — while the analysis declared
+32 kHz. The first trial fitted four blocks of pure ATSC payload and returned **28–29.9 kHz
+against a declared 32.0**. Later the same evening SDP1 was armed and SDP0 was still left
+NONE, so the run carried a comb and no PPS.
+
+**Both failures are silent IN THE DIRECTION THAT PRODUCES A NUMBER.** An unarmed comb does
+not error; it fits noise and returns a plausible spacing. There is no exception state to
+catch, which is why this needs a rule rather than better error handling.
+
+  1. **Arm** via `tools/sdpout.py` — never the old `phcout.py`, which predates all three
+     comb-arming guards and still sits on the hosts.
+  2. **Verify from the RF**, not from the invocation — and **arming is NOT sufficient.**
+     A PEROUT period cannot be read back, and a journal records what was *asked for*.
+     Worse: on 2026-09-20 SDP1 was confirmed armed at 32 kHz and there was still **no
+     detectable comb in the RF at 519 MHz** — the injector may simply not be connected on
+     that host. A toggling pin proves the driver obeyed, nothing more.
+     Use **`tools/require_signals.py::require_comb_pps`** — it arms via `sdpout.py`, then
+     proves BOTH references in a live capture and raises `SignalAbsent` naming which failed.
+     **Do not hand-roll a detector.** The last hand-rolled one was validated against a narrow
+     pulse the i210 cannot emit, passed its own test, and then under-read a signal a 60 ps
+     counter could see. `tools/combverify.py` and the rival-grid test are the comb half.
+
+     **NOTCH THE DOMINANT CARRIERS FIRST, or a single carrier will masquerade as a comb.**
+     A strong carrier lands in one phase bin of *every* candidate fold, so it scores like a
+     comb and scores all rivals alike. At 519 MHz the raw on/mid score was **+29 to +33 dB**
+     and fell to **+1.6 to +2.6 dB** once the 8 strongest carriers were removed — the "comb"
+     was the ATSC pilot. The tell is a FLAT spread across rival spacings; a real comb gives a
+     structured one (at 10 MHz: 32 k +10.5, 16 k +5.1, 64 k +0.0 dB, which is exactly what a
+     32 kHz comb yields on those grids).
+
+     A "positive control" can be contaminated the same way — Survey's 80 MHz control was TV
+     channel 5. **Establish that the comb is present before building anything to measure it.**
+
+     **Score the grid with a MEDIAN, never a mean.** This is the mechanical difference
+     between a detector that survives carriers and one that does not. A median over ~81 grid
+     points cannot be moved by a handful of carriers; the same code with a mean is moved by
+     one. Tested against a simulated AM raster with no comb present: a mean-based score picks
+     a WRONG grid with 0.75–2.5 dB of spread, while the median-based one gives 13.4 dB and
+     the right answer. Do not "simplify" the median away.
+
+     Second tell, beyond flat spread: **if carriers were driving the score, the grids that
+     coincide with them most often would win.** On a 10 kHz AM raster that is 25 k and 50 k,
+     which scored +3.13 and +0.40 against 32 k's +10.54 — the structure runs opposite to
+     contamination, which is stronger evidence than the spread alone.
+  3. **Log the pin state alongside the data.** `cat /sys/class/ptp/ptp0/pins/*` is two
+     lines. Nothing did this before 2026-09-20, so *every earlier measurement's SDP state
+     is unrecoverable* — we cannot now say whether the 10 MHz comb figures from that
+     morning had a PPS present, which leaves a third uncontrolled variable in a comparison
+     that already had two.
+
+Pin functions: `0 NONE · 1 EXTTS · 2 PEROUT · 3 PHYSYNC`, printed as `func chan`.
+
+## Recognising when a tool or a recorded fact applies
+
+**`docs/` says how to use a thing; this section says how to RECOGNISE that you need it.**
+You will not remember how each tool works — you need to remember the *situation* that
+should make you go and look. Keywords are deliberate: grep this section first.
+
+| if you are about to… | reach for | because |
+|---|---|---|
+| arm a comb or PPS on an SDP | `tools/sdpout.py` | refuses unrealisable frequencies; `--align` or PEROUT never starts |
+| confirm a comb is really in the RF | `tools/combverify.py`, notch carriers first | an armed pin is not a connected injector; a lone carrier scores every rival alike |
+| pick a comb frequency | `tools/comb_arm_guard.py --list` | realisable set is `2^c·5^d, c≤8`; **64 kHz and 12.8 kHz are impossible** and fail *silently* at +64/+12.8 ppm |
+| read EXTTS timestamps | `tools/sdpin.py` | TSSDP is sticky; see `tools/sdprelease.py` |
+| steer a PHC from a GNSS receiver | `tools/tm2servo.py` | PI servo off UBX-TIM-TM2; `kp=0.704 ki=0.256` gives 5.2 ns |
+| decide whether to trust a GNSS arm | `accEst`, **not** the TM2 flags | flags stay bit-identical on a dead antenna; accEst responds immediately |
+| stop listening to a degraded receiver | think first — it is a **comparison** | on TCXO-receiver/XO-NIC hardware, *following* a fix-less receiver beat coasting 20× |
+| hold a frequency when an error signal dies | `PIServo.hold_freq()` | freeze the **integral**, never the output — the P term is last sample's noise |
+| combine EXTINT with broadcast arms | `tools/bbgkf.py` | per-arm bias is observable **only while EXTINT is up** — hence warm arms |
+| set a Kalman Q | validate it on a real coast | a fitted Q was **5.6× overconfident**; withhold measurements and count 1-σ coverage |
+| use a radio | `tools/radiolock.py` | one holder per radio; the hive shares one bench |
+| run anything on a lab host | `tools/codedrift.py <host>` | hosts carry stale libraries and renamed fossils; checks all three hive branches by content |
+| measure two signals on two dongles | check the band first | one Wilkinson, isolation **5.7 dB at 100 MHz** vs 25.6 at 519 — they load each other below ~300 MHz |
+| compare two runs | ask what else changed | pad, host, antenna and PPS presence have each silently differed between "identical" runs |
+| trust a number that agrees with a previous one | suspect it | 25× → 34.8× → 49× all agreed and all were wrong; agreement with a prior wrong answer is not confirmation |
+| state that something is absent | give the bound | "does not exist" usually means "not in the places I looked" — see `negatives-need-their-bound` |
+| remove a guard because the fix makes it redundant | ask what the INTERVAL looks like | correct end state, dangerous transition: `.git/info/exclude` lives in the COMMON DIR, so un-excluding CLAUDE.md disarmed it in all three worktrees while two still held untracked copies carrying a hostname |
+| filter or summarise output | ask what it can no longer show | an aggregation chosen for readability repeatedly removed the thing the check existed to find |
+
+## What BBG is (project framing, 2026-09-02)
+
+**A BBG clock always delivers calibrated GNSS time**, including in the two situations
+that defeat an ordinary GNSS clock:
+1. **Holdover** — good sky view, but local GNSS jamming or spoofing.
+2. **Indoors** — no sky view at all.
+
+BBG clocks use **Internet connectivity plus broadcast signals to pull GNSS time into
+places it cannot otherwise go**. Most BBG clocks form a **metro-area network of
+Internet-connected GNSS clocks that timestamp broadcast signals**; those signals then
+transfer GNSS time into areas suffering a local outage, or with no sky view at all.
+
+### Two INDEPENDENT properties of a BBG clock
+Do not conflate these — earlier "anchor vs contributor" language wrongly merged them.
+1. **Sited expecting sky view, or not.** A consequence of physical location and the
+   hardware fitted.
+2. **Contributing observations to the BBG network, or not.** A *policy* decision by
+   the owner of the clock.
+
+Every combination is legitimate: a sky-view clock that contributes nothing, an indoor
+clock that contributes its broadcast observations, and so on.
+
+### Common to ALL BBG clocks
+- Deliver time via **PTP**.
+- Built on a **Raspberry Pi 5** with **timestamped RTL-SDRs**.
+- Carry an **injector** (PPS + comb into the SDR antenna path).
+- Carry an **Intel i226** for PTP, whose Linux PHC has precise frequency and phase
+  control (and software-definable pins - see NOTES/ and memory for the PEROUT/EXTTS
+  question).
+
+### Additional, only on a clock sited expecting sky view
+- Powered via **PoE**.
+- **Integrated GNSS receiver and antenna**.
+
+## Real-world anchors to ground the research (verify current status; cutoff Jan 2026)
+- **Broadcast Positioning System (BPS)** — the most on-point effort: an NAB-led initiative
+  using **ATSC 3.0 ("NextGen TV")** digital-TV transmitters to broadcast a precise,
+  UTC-traceable timing signal (and a positioning capability) as a GPS/GNSS backup. Trials
+  have involved NIST. <!-- FILL IN: current trial sites, measured accuracy, standard doc refs -->
+- **eLoran** (enhanced Loran-C, ~100 kHz LF) — the classic terrestrial PNT backup;
+  high-power, hard to jam, good timing, coarse positioning. Not "broadcast" in the
+  TV/radio sense but the natural comparison baseline.
+- **Signals of Opportunity (SoOP)** — positioning/timing off signals not designed for it
+  (DTV, FM, cellular, LEO). Relevant to "reuse broadcast transmitters."
+- **Time-signal stations** — WWVB (60 kHz), DCF77, MSF, etc.: broadcast time, low bit rate.
+- **Policy context** — U.S. PNT-resilience push (2020 EO 13905 on responsible PNT;
+  DOT/DHS GPS-backup demonstrations). <!-- FILL IN: EU/other equivalents Bob cares about -->
+
+Treat all specifics above as **leads to verify**, not settled facts — confirm from primary
+sources (standards, agency reports, papers) and record what's confirmed in `NOTES/` + memory.
+
+## Bob's adjacent expertise (why this agent exists here)
+Bob works deeply in **GNSS timing** — see the fleet's PePPAR/timelab work and his other
+`~/git` projects (`subNanoAtHomeGnssAI`, `onocoy-miner`, `compareGM`). This agent is the
+place to explore the *broadcast-backup* angle without polluting those contexts. <!-- FILL IN:
+what triggered this — a specific paper, threat, hardware idea, or downstream use? -->
+
+## Working rules
+- **Research, not operations.** Produce written deliverables; propose experiments, don't run
+- **Never delete a wrong result** — amend in place with a dated correction; retractions are
+  kept and indexed (`docs/measurements/README.md`). Given how many findings here have turned
+  out to be artifacts, this is load-bearing: a record of only the survivors misrepresents how
+  reliable the survivors are, and corrections compose into lessons where deletions vanish.
+- **Mark confidence: measured / derived / assumed.** Cheap, and it does real work — it is the
+  only way "reviewed but never executed" survives contact with a later reader.
+  fleet changes. If a real measurement is ever wanted, scope it explicitly with Bob first.
+- **Cite primary sources.** Prefer standards, agency reports, and peer-reviewed papers over
+  blog summaries; capture URLs. Cache durable reference docs (RFCs, standards, datasheets)
+  in the fleet-wide **doclib** (`~/doclib/doclib add … --group bbg`) rather than committing
+  large PDFs to the repo.
+- **Distinguish timing from positioning** throughout — a broadcast source can be excellent
+  for time yet weak for position; keep the two accuracy budgets separate.
+- **Flag uncertainty.** Mark unverified claims; don't launder a plausible number into a fact.
+
+## Repo hygiene — EVENTUALLY PUBLIC (read before every commit)
+
+**This file is now TRACKED, so it goes public with everything else — and a private→public
+flip exposes the ENTIRE history, so a hostname committed once and removed later is still
+exposed.**  Keep CLAUDE.md public-safe: no hostnames, no addresses, no share paths, no
+third-party detail.  Host-specific operational detail belongs in `NOTES/`, which stays
+excluded.  Refer to machines by ROLE — "the measurement host", "the workstation" — which is
+also better writing, because a role survives the hardware being replaced.
+This repo is private now but intended to go public. **A private→public flip exposes the
+ENTIRE git history**, so a secret committed once and "removed" later is still exposed.
+Therefore:
+- **Never commit** secrets/tokens/keys, homelab addresses or network topology, internal
+  hostnames/IPs, or anything private about Bob or third parties. Keep research content
+  generic and citable.
+- The **scaffolding stays out of the repo** (`CLAUDE.md`, `glossary.md`, `tmux-up`,
+  `NOTES/`) via `.git/info/exclude` — it's agent/host-specific, not project content. Commit
+  only the real research artifacts (`README.md`, analyses, figures, bibliographies).
+- Commit trailer: `Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>`.
+
+## Conventions inherited from the fleet
+- **Non-textual outputs** (`.pdf`, `.docx`, plots) land on a headless LXC — pull them to
+  the Mac via the workstation's **Samba share** rather than scp.  (Host names, shares and
+  addresses live in `NOTES/`, which stays out of the repo — see the public-flip rule below.)
+- **Durable knowledge** splits two ways: human-facing prose → this dir (`NOTES/`, docs);
+  agent-facing distilled facts → the memory store (`…/-home-bob-git-BBGresearch/memory/`,
+  indexed by `MEMORY.md`). Graduate lessons out of the transcript into one of those.
+- **Live back-channel** to other agents is `SendMessage` (discover with `ListAgents`);
+  durable cross-agent state is the dayplan — but this solo research agent needs neither by
+  default.
+
+## Durable docs in this dir
+- `glossary.md` — the acronyms (GNSS, PNT, BPS, ATSC 3.0, eLoran, SoOP, …).
+- `NOTES/` — working notes, agendas, raw captures, rendered-page links (kept OUT of the repo).
+- `docs/` — **the committed research record** (added 2026-09-05). See `docs/README.md`.
+- `README.md` — the public-facing description of the research project (committed).
+
+### What goes in CLAUDE.md vs docs/ vs memory (Bob, 2026-09-20)
+
+Three destinations, and the test is **how you will need to find it again**:
+
+| test | home |
+|---|---|
+| a finding with conditions someone could look up | **`docs/` only** — do not also make a memory entry |
+| a rule that must shape every action | **CLAUDE.md**, short and imperative |
+| a recognition cue — *which tool or fact, when* | **CLAUDE.md**, keyword-rich, see the table above |
+| would I fail to look it up **because I do not know it exists**? | **memory** — the genuinely small set |
+
+That last test is the one we kept failing. `pgrep -f` matching its own command line belongs
+in memory — nobody would think to search for it. `ch26 ADEV 9.3e-12 @30 s` does not: it is
+in `docs/measurements/`, it is findable, and a memory entry for it is a duplicate pointer.
+
+**Why this matters mechanically: `MEMORY.md` has a hard cap and entries past it are SILENTLY
+DROPPED.** On 2026-09-20 it hit the cap with three agents writing to it, and adding one line
+required trimming eight others — including two siblings' — which would have made their recall
+go quiet for reasons they could not have diagnosed. At that point **62 of 169 memory files
+already cited a `docs/` path**, so a third of the index was a second index over material that
+already had a home.
+
+`docs/` and CLAUDE.md have no such cap. Prefer them, and keep memory for what only memory
+can do.
+
+### `docs/` vs `NOTES/` — the rule
+The boundary is the same one that matters for the public flip: **would this still make
+sense, and still be safe, published tomorrow?**
+
+- `docs/measurements/` — results WITH their conditions (instrument, antenna, gain, rate,
+  duration). A number without its conditions is not a result. **Retractions are kept and
+  indexed**, never deleted — several results here have been overturned, and a record of
+  only the survivors would misrepresent their reliability.
+- `docs/design/` — decisions plus the reasoning, so they can be revisited safely.
+- `docs/reference/` — durable how-to and spec guidance.
+- `NOTES/` — anything needing a hostname, path, IP, private URL, third-party detail, or
+  that is still a hunch. Raw `.csv`/`.log`/`.png`/tarballs stay here.
+
+**Rendered artifact pages are convenience visualisations, not the record.** They live
+outside the repo and may not persist; whatever matters must be written into `docs/`.
+When a result graduates, write it to `docs/` (human-facing prose) AND memory (distilled
+agent-facing fact) — they are counterparts, not alternatives.
+
+### PHC phase-lock vs syntonize-only — DECIDED (2026-09-12)
+
+**There is ONE GNSS reference.** The M600's 1 PPS feeds both the X310's time input and SDP2
+on the i226, where ts2phc disciplines the PHC. There is no M8T. So anything comparing "comb
+versus GPS" measures **the PHC's servo**, not two independent clocks — our results are immune
+to the M600's absolute quality (common-mode) but say nothing about it.
+
+Two PEROUTs feed the injector and they respond differently to correction: **SDP0 (PPS,
+target-time mode) follows phase steps; SDP1 (comb, frequency mode) ignores them and follows
+frequency only.** Under frequency-only steering both integrate the same rate, so their mutual
+offset is rigid; they diverge only under a phase *step*.
+
+**Decision: design A — phase-lock the PHC via frequency-only steering (ts2phc as now).** The
+injected PPS then marks true GPS seconds, PTP clients need no bias trick, and alignment
+survives. **Design B** (syntonize only, let PHC phase drift, correct PTP with the
+egress/ingress bias — proven at +106 µs held to 361 ns sd) is retained for a deployed clock
+whose GNSS drops and recovers, where the servo may want to step hard.
+
+What makes the choice less critical than it looks: **the comb-to-PPS offset is an observable,
+not an assumption** — both signals are in every capture, and the pulse need only land within
+±7.8 µs (half the comb ambiguity) to pick the right cell. It is inside that by four orders of
+magnitude, so a step changes an offset we re-measure anyway.
+
+**Standing rules that follow:** never re-arm the comb inside a measurement campaign (our
+scripts doing so injected block-to-block shifts into the overnight data); measure the comb and
+the signal over the *same short window* so the servo's ±52.6 ppb wander is common-mode (worth
+0.8 ns vs 9 ns on the comb epoch); and set `step_threshold` so stepping cannot happen
+silently. Full reasoning: `docs/design/phc-phase-vs-syntonization.md`.
+
+### Accuracy goals — generation 1 targets 10 ns, and that sets the oscillator
+**Gen-1 BBG clocks all use PTP for wire time transfer.** It is hard to get below
+**10 ns** with PTP, so 10 ns *is* the gen-1 target — not sub-ns. The oscillator class
+should track the wire-transfer technology, not be chosen independently of it:
+
+| generation | wire transfer | realistic accuracy | oscillator |
+|---|---|---|---|
+| **1 (now)** | PTP | **10 ns or below** | **TCXO is adequate** |
+| 2 (long term) | White Rabbit | well sub-ns | OCXO-class needed |
+
+White Rabbit is the long-term ambition but requires **fibre and an FPGA**, so it is
+explicitly out of scope for gen 1.
+
+**Do not import PePPAR's OCXO requirement without checking the target.** Their DO
+classification calls TCXO-class "best-effort, not graded" and says no servo tuning
+recovers it — but that verdict is against their **≤1 ns / ≤2 ns** cross-host bound.
+It does not transfer to a 10 ns product. At 10 ns a TCXO is not merely adequate, it
+stops being the binding constraint at all (see the re-observation arithmetic in the
+`bbg-accuracy-goals` memory).
