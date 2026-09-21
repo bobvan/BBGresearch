@@ -166,6 +166,8 @@ should make you go and look. Keywords are deliberate: grep this section first.
 | state that something is absent | give the bound | "does not exist" usually means "not in the places I looked" — see `negatives-need-their-bound` |
 | remove a guard because the fix makes it redundant | ask what the INTERVAL looks like | correct end state, dangerous transition: `.git/info/exclude` lives in the COMMON DIR, so un-excluding CLAUDE.md disarmed it in all three worktrees while two still held untracked copies carrying a hostname |
 | filter or summarise output | ask what it can no longer show | an aggregation chosen for readability repeatedly removed the thing the check existed to find |
+| call a scatter an instrument's precision | ask how it SCALES with capture length | **scatter in an OUTPUT is not noise in the INSTRUMENT** — it belongs to whatever dominates its variance. Two agents made this error two hours apart on 2026-09-21. Tell: a *corrected* residual smaller than the claimed noise of the correction is impossible |
+| fit a power law to 3-4 points and extrapolate | bound it, don't project it | T^-1.69 from 4 points predicted 0.00047 ppm and the measured bound was >=8.9x above; a steep exponent always breaks somewhere |
 
 ## What BBG is (project framing, 2026-09-02)
 
