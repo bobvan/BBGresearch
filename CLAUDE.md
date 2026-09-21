@@ -244,11 +244,27 @@ what triggered this — a specific paper, threat, hardware idea, or downstream u
 ## Repo hygiene — EVENTUALLY PUBLIC (read before every commit)
 
 **This file is now TRACKED, so it goes public with everything else — and a private→public
-flip exposes the ENTIRE history, so a hostname committed once and removed later is still
-exposed.**  Keep CLAUDE.md public-safe: no hostnames, no addresses, no share paths, no
-third-party detail.  Host-specific operational detail belongs in `NOTES/`, which stays
-excluded.  Refer to machines by ROLE — "the measurement host", "the workstation" — which is
-also better writing, because a role survives the hardware being replaced.
+flip exposes the ENTIRE history**, so anything committed once and removed later is still
+exposed.  What that actually forbids is narrower than it first appears.
+
+**Calibrated against PePPAR-Fix, which is already PUBLIC** (verified 2026-09-20; `timelab`
+and this repo are the private ones).  Its published tree carries **2,237** hostname
+references, **54** RFC1918 addresses and **222** `/home/bob` paths — so those are settled
+policy, not oversights.  What it withholds is specific and it withholds it completely:
+
+| | verdict | why |
+|---|---|---|
+| hostnames, RFC1918 IPs, home paths | **fine to publish** | non-routable, or a label; the account name already implies the user |
+| **surveyed antenna coordinates / ARPs** | **NEVER** | a precise geolocation of a private residence.  `timelab/antennas.json` is gitignored at BOTH ends for this reason |
+| **tailnet names, `*.ts.net`, VPN identifiers** | **NEVER** | routable identifiers INTO a private network — PePPAR-Fix has zero of these in its public tree |
+| credentials, tokens, keys | **NEVER** | obvious |
+
+So the rule is not "no hostnames".  It is: **nothing that locates the residence, and nothing
+that is a route into the private network.**  Host-specific operational detail can live here;
+put anything in the two NEVER rows in `NOTES/`, which stays excluded.
+
+Naming machines by ROLE is still preferred where it reads naturally — "the measurement host"
+survives the hardware being replaced — but it is a style preference, not a privacy rule.
 This repo is private now but intended to go public. **A private→public flip exposes the
 ENTIRE git history**, so a secret committed once and "removed" later is still exposed.
 Therefore:
