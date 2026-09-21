@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""Measure the receiver's frequency-scale error from the comb, to de-embed its own oscillator.
+
+WHY THIS EXISTS.  Every stability figure from a free-running dongle carries that dongle's TCXO,
+and cannot be separated from the transmitter afterwards.  The comb is GNSS-disciplined, so its
+line SPACING is known truth: measuring the apparent spacing gives the receiver's scale error
+directly, and the same capture carries both, so nothing can drift between them.
+
+SIGN, because getting it backwards DOUBLES the error instead of removing it and looks entirely
+plausible: a crystal error eps puts the LO at LO_req*(1+eps) and the rate at R_req*(1+eps), so a
+signal at true RF f lands at apparent baseband b = f/(1+eps) - LO_req, and the comb's 32 kHz
+spacing appears as 32000/(1+eps).  Hence (1+eps) = COMB/measured_spacing and
+f_true = (LO_req + b) * scale.
+
+ONLY THE SPACING IS USED, never the grid phase.  The comb's PM sidebands sit at k*f_m and
+displace every line by the SAME amount, so they enter the fitted intercept and cancel out of the
+slope.  A frequency de-embedding off the slope is immune to them; an epoch claim off the phase
+is not -- and before 2026-09-21 the comb's rising edges were 15,625 ns off the second anyway.
+
+⚠ THIS FAILED THREE TIMES BEFORE, AGAINST A COMB THAT WAS NOT THERE.  Earlier versions returned
++285 ppm, then -5.9 ppm, then noise, on data where a +13 dB prominence test found 2-4 lines of
+75 -- because the injector was padded 30 dB and the comb never reached the receiver.  With the
+pad at 13 dB and the comb PROVED by toggle, 65 of 75 lines clear the same test.  **Gate on
+require_signals.comb_grid_db before trusting anything here**: this estimator cannot tell an
+absent comb from a hard one, and it will return a confident number either way.
+"""
+import sys, os
+import numpy as np
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import require_signals as _RS
+
+COMB = 32000.0
+MIN_LINES = 20
+RESID_MAX_HZ = 50.0        # fit residual; a good fit on real data sits far below this
+
+
+def comb_scale(x, rate, comb=COMB, notch_bb=(), prom_db=10.0):
+    """Return (scale, spacing_hz, n_lines, resid_hz). scale is (1+eps); f_true = f_apparent*scale."""
+    per = int(round(rate / comb))
+    if abs(rate / comb - per) > 1e-9:
+        raise ValueError(f"rate/comb = {rate/comb} must be an integer for an exact fold")
+    spb = 1 << int(np.floor(np.log2(x.size / per)))
+    n = per * spb
+    if n > x.size:
+        return float("nan"), float("nan"), 0, float("nan")
+    binhz = rate / n
+    X = np.fft.fft(x[:n] * np.hanning(n))
+    Pw = X.real.astype(np.float64) ** 2 + X.imag.astype(np.float64) ** 2
+
+    # The ATSC pilot is 5441 Hz off-grid -- never ON a line, but well inside a line-search
+    # window and ~25 dB above the comb. Notch it and any other dominant carrier first.
+    for bb in notch_bb:
+        k = int(round(bb / binhz)) % n
+        w = max(int(25e3 / binhz), 4)
+        Pw[(np.arange(k - w, k + w + 1)) % n] = np.median(Pw)
+    Pw = _RS._notch_carriers(Pw, rate, n, k=4)
+
+    # Fold for the grid phase -- 75 lines coherently, which is where the SNR is -- then
+    # measure each line WHERE IT IS PREDICTED rather than where the biggest peak happens to be.
+    fold = Pw.reshape(per, spb).mean(axis=0)
+    k0 = int(np.argmax(fold))
+    w = max(int(0.004 * spb), 8)
+    pos = []
+    for j in range(per):
+        c = j * spb + k0
+        if c - w < 1 or c + w + 1 >= n:
+            continue
+        seg = Pw[c - w: c + w + 1]
+        m = int(np.argmax(seg))
+        if m == 0 or m == 2 * w:
+            continue
+        if seg[m] < np.median(seg) * 10.0 ** (prom_db / 10.0):
+            continue                      # prominence against the window's OWN floor
+        y0, y1, y2 = (np.log(seg[m - 1] + 1e-300), np.log(seg[m] + 1e-300),
+                      np.log(seg[m + 1] + 1e-300))
+        den = y0 - 2 * y1 + y2
+        d = 0.5 * (y0 - y2) / den if den != 0 else 0.0
+        if not np.isfinite(d) or abs(d) > 1.0:
+            d = 0.0
+        pos.append(c - w + m + d)
+    if len(pos) < MIN_LINES:
+        return float("nan"), float("nan"), len(pos), float("nan")
+
+    # REGRESS AGAINST HARMONIC INDEX, NOT BLOCK INDEX. Bin position wraps at n (negative
+    # baseband lives at the top of the array) and the comb does not fill the band edge to
+    # edge, so block index is not line index and fitting against it bakes a step into the
+    # slope -- measured -5.9 ppm for a true +12.0. Recover the index from each line's own
+    # frequency instead, via the median gap, which survives both the wrap and any gaps.
+    pos = np.asarray(pos, float)
+    bb = np.where(pos > n / 2.0, pos - n, pos) * binhz
+    bb = np.sort(bb)
+    g = float(np.median(np.diff(bb)))
+    if not (0.5 * comb < g < 1.5 * comb):
+        return float("nan"), g, len(bb), float("nan")
+    idx = np.concatenate([[0.0], np.cumsum(np.round(np.diff(bb) / g))])
+    for _ in range(4):
+        A = np.vstack([idx, np.ones(idx.size)]).T
+        sl, ic = np.linalg.lstsq(A, bb, rcond=None)[0]
+        r = bb - (sl * idx + ic)
+        sd = float(np.std(r))
+        keep = np.abs(r) < 2.5 * sd if sd > 0 else np.ones(idx.size, bool)
+        if keep.all() or keep.sum() < MIN_LINES:
+            break
+        idx, bb = idx[keep], bb[keep]
+    resid = float(np.std(bb - (sl * idx + ic)))
+    if not (sl > 0 and idx.size >= MIN_LINES and resid < RESID_MAX_HZ):
+        return float("nan"), float(sl), int(idx.size), resid
+    return comb / float(sl), float(sl), int(idx.size), resid
+
+
+def _selftest():
+    rate, lo, nsamp = 2.4e6, 519.209e6, 2457600
+    pilot = 518.309440559e6
+    rng = np.random.default_rng(3)
+    for eps in (+12e-6, -30e-6, 0.0):
+        t = np.arange(nsamp) / rate
+        x = (0.05 * (rng.standard_normal(nsamp) + 1j * rng.standard_normal(nsamp))).astype(np.complex64)
+        for k in range(int(np.ceil((lo - 1.15e6) / COMB)), int((lo + 1.15e6) / COMB) + 1):
+            x += (0.02 * np.exp(2j * np.pi * ((k * COMB) / (1 + eps) - lo) * t)).astype(np.complex64)
+        x += (0.5 * np.exp(2j * np.pi * (pilot / (1 + eps) - lo) * t)).astype(np.complex64)
+        sc, sp, nl, rs = comb_scale(x, rate, notch_bb=(pilot / (1 + eps) - lo,))
+        err = (sc - 1.0 - eps) * 1e6
+        print(f"  eps {eps*1e6:+7.2f} ppm -> fit {(sc-1)*1e6:+7.2f} ppm  ({nl} lines, "
+              f"resid {rs:.3f} Hz)  error {err:+.4f} ppm")
+        assert abs(err) < 0.5, f"scale wrong by {err:+.3f} ppm"
+    print("selftest OK -- and note this passing says NOTHING about a real capture; gate on"
+          "\n  require_signals.comb_grid_db, because an absent comb also yields a number.")
+
+
+if __name__ == "__main__":
+    _selftest()
