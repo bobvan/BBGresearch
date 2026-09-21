@@ -280,9 +280,117 @@ def _selftest():
     print("carrier presence so empty and occupied channels are never pooled.")
 
 
+def report(path):
+    """Verdict against the pre-registration.  WRITTEN BEFORE THE DATA EXISTS, on purpose: the
+    cut points and the comparisons are fixed here so they cannot be chosen after seeing which
+    ones flatter a model."""
+    R = json.load(open(path))
+    M = R.get("_meta", {})
+    print(f"=== {path} ===")
+    print(f"fc {M.get('fc',0)/1e3:.0f} kHz  gain {M.get('gain')}  {M.get('blocks')} blocks "
+          f"x {M.get('secs')} s per phase\n")
+
+    # --- frame + toggle proof: without this, nothing below means anything -------------
+    los = {k: R[k] for k in R if k.endswith("_lo")}
+    print("FRAME + TOGGLE")
+    for k in ("OFF1", "ON", "OFF2"):
+        lo = R.get(k + "_lo"); cd = R.get(k + "_combdb")
+        if lo is None:
+            continue
+        print(f"  {k:5s} lo {lo:.1f} Hz (mod 32000 = {lo % COMB:.0f})   "
+              f"comb on-vs-mid {cd[0]:+6.2f} dB  sd {cd[1]:.2f}")
+    if len(set(round(v) for v in los.values())) > 1:
+        print("  *** LO MOVED BETWEEN PHASES -- offsets are not comparable ***")
+    on, o1, o2 = (R.get(k + "_combdb", [None])[0] for k in ("ON", "OFF1", "OFF2"))
+    if None not in (on, o1, o2):
+        d = on - max(o1, o2)
+        print(f"  comb delta ON - OFF = {d:+.2f} dB;  OFF bracket |OFF1-OFF2| = "
+              f"{abs(o1-o2):.2f} dB")
+        if d < 6.0:
+            print("  *** THE COMB WAS NOT PROVED PRESENT. Everything below is void. ***")
+        if abs(o1 - o2) > 3.0:
+            print("  *** OFF readings disagree -- something other than the comb moved. ***")
+
+    def get(tag, f, w):
+        return R.get(tag, {}).get(f"{int(f*1000)}|{int(w)}")
+
+    # --- occupancy: the census pooled these two populations --------------------------
+    print("\nOCCUPANCY (carrier_db at the raster point, comb ON, W=1500)")
+    occ = {}
+    for f in sorted(DIAG):
+        g = get("ON", f, 1500)
+        if not g:
+            continue
+        occ[f] = g["carrier_db"] >= 10.0
+        print(f"  {f:5d} kHz {DIAG[f]:16s} carrier {g['carrier_db']:+6.1f} dB  "
+              f"{'OCCUPIED -- sign reading VOID' if occ[f] else 'empty'}")
+
+    # --- TEST 2 first: it can void both sign models ----------------------------------
+    print("\nTEST 2  WINDOW SWEEP (empty corners only; a real feature is FLAT in W)")
+    for f in _corners():
+        if occ.get(f, True):
+            continue
+        row = [(w, get("ON", f, w)) for w in WIDTHS]
+        row = [(w, g["med"]) for w, g in row if g]
+        if len(row) < 3:
+            continue
+        big = [v for w, v in row if w > 700]
+        flat = (max(big) - min(big)) < 50.0 if len(big) > 1 else None
+        print(f"  {f:5d} kHz  " + "  ".join(f"{int(w)}:{v:+7.1f}" for w, v in row)
+              + f"   {'FLAT' if flat else 'TRACKS W' if flat is False else ''}")
+
+    # --- TEST 1 structural, then TEST 3 sign -----------------------------------------
+    print("\nTEST 1/3  OFFSET AND SIGN AT W=1500 (empty corners only)")
+    print(f"  {'chan':>6} {'class':>10} {'comb OFF':>18} {'comb ON':>18}  parity side  agrees")
+    # Only the corners where the models DISAGREE are evidence. On 570/710/890 both predict
+    # the same sign, so a match there confirms an artefact is present but chooses no model --
+    # counting it for whichever branch is tested first would invent a majority.
+    tally = {"parity": 0, "side": 0, "neither": 0}
+    agree_ok = agree_n = 0
+    for f in _corners():
+        if occ.get(f, True):
+            continue
+        fl, m, par, side = predict(f * 1000.0)
+        a, b = get("OFF1", f, 1500), get("ON", f, 1500)
+        if not (a and b):
+            continue
+        cls = f"{int(m/1000)}k/{'odd' if fl % 2 else 'even'}"
+        sgn = np.sign(b["med"])
+        tight = b["sd"] < 150.0 and abs(b["med"]) > 200.0
+        if not tight:
+            who = "-"
+        elif par == side:                       # models agree here: consistency check only
+            agree_n += 1
+            agree_ok += int(sgn == par)
+            who = "consistent" if sgn == par else "BOTH WRONG"
+        else:
+            who = "parity" if sgn == par else "side" if sgn == side else "neither"
+            tally[who] += 1
+        print(f"  {f:5d}k {cls:>10} {a['med']:+9.1f}+-{a['sd']:<6.1f} "
+              f"{b['med']:+9.1f}+-{b['sd']:<6.1f}  {par:+d}    {side:+d}   {who}")
+    n_ev = tally["parity"] + tally["side"]
+    print(f"\n  DISCRIMINATING corners (models predict opposite signs): "
+          f"parity {tally['parity']}, side {tally['side']}")
+    print(f"  AGREEING corners (both models same sign -- confirms an artefact, chooses no "
+          f"model): {agree_ok}/{agree_n} consistent")
+    if n_ev:
+        w = "side" if tally["side"] > tally["parity"] else \
+            "parity" if tally["parity"] > tally["side"] else "neither"
+        print(f"  -> {w} wins {max(tally['parity'], tally['side'])} of {n_ev}"
+              if w != "neither" else "  -> split; no winner")
+    n_ev = n_ev + tally["neither"] + agree_n
+    if n_ev == 0:
+        print("\n  NO TIGHT OFFSETS ON ANY EMPTY CORNER -> the census families did NOT")
+        print("  reproduce. Per the pre-registration this is a WEAK negative: the census's")
+        print("  own code is gone and this is a re-implementation. It does NOT exonerate")
+        print("  the comb, and it must not be written up as though it did.")
+
+
 if __name__ == "__main__":
     if "--selftest" in sys.argv:
         _selftest(); sys.exit(0)
+    if "--report" in sys.argv:
+        report(sys.argv[sys.argv.index("--report") + 1]); sys.exit(0)
     ap = argparse.ArgumentParser()
     ap.add_argument("--serial", default="BBG0")
     ap.add_argument("--fc", type=float, default=1115e3)
