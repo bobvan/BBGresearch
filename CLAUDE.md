@@ -252,16 +252,40 @@ and this repo are the private ones).  Its published tree carries **2,237** hostn
 references, **54** RFC1918 addresses and **222** `/home/bob` paths — so those are settled
 policy, not oversights.  What it withholds is specific and it withholds it completely:
 
-| | verdict | why |
+| | verdict | basis |
 |---|---|---|
-| hostnames, RFC1918 IPs, home paths | **fine to publish** | non-routable, or a label; the account name already implies the user |
-| **surveyed antenna coordinates / ARPs** | **NEVER** | a precise geolocation of a private residence.  `timelab/antennas.json` is gitignored at BOTH ends for this reason |
-| **tailnet names, `*.ts.net`, VPN identifiers** | **NEVER** | routable identifiers INTO a private network — PePPAR-Fix has zero of these in its public tree |
-| credentials, tokens, keys | **NEVER** | obvious |
+| hostnames, RFC1918 IPs, home paths | **fine to publish** | 2,237 / 54 / 222 occurrences in PePPAR-Fix's public tree — settled practice, not oversight |
+| **surveyed or derived POSITIONS** | **NEVER** | **sourced.** Excluded five ways: `antennas.json`, `antPos.json`, `antPos.json.bak.*`, `*-pos.json`, `state/**/*.{json,toml}`, plus `data/` |
+| credentials, tokens, keys | **NEVER** | **sourced.** `ntrip*.conf` and `*.secrets`, with `!ntrip*.conf.example` keeping the shape |
+| tailnet names, `*.ts.net`, VPN identifiers | **NEVER — our rule** | inference, NOT sourced; see below |
 
-So the rule is not "no hostnames".  It is: **nothing that locates the residence, and nothing
-that is a route into the private network.**  Host-specific operational detail can live here;
-put anything in the two NEVER rows in `NOTES/`, which stays excluded.
+**The position rule is about the DATA, not the venue, and that is provable.**  `timelab` is
+*already private* and its `.gitignore` excludes `antennas.json` / `antPos.json` / `data/`
+anyway.  Excluding them from a private repo would be pointless if the rule were "the public
+one must not carry coordinates."  Defence in depth — which is what distinguishes deliberate
+policy from a one-off tidy-up, as does a pattern repeated five ways.
+
+**HOW TO READ A PRIVACY POLICY OFF A REPO — the method matters more than this instance.**
+Grepping the tree finds what is *present* and cannot enumerate what was deliberately
+withheld; that is a negative without its bound.  **`.gitignore` is the explicit record of
+exclusion decisions** — read that instead.  Method credit: `peppar-fix-30`.
+
+**Two things are OURS and must not be attributed to PePPAR-Fix:**
+
+* **The tailnet rule.**  Their public tree has zero `*.ts.net` occurrences, but there is no
+  documented rule and no way to tell "deliberately withheld" from "never had occasion."
+  We adopt it because a tailnet name is an account identifier and a route hint into a network
+  that IS reachable by design, unlike a non-routable RFC1918 address.  The asymmetry favours
+  adopting it: if it is deliberate we are right, and if it is incidental we are still safe and
+  have merely mis-attributed a rule.  **The failure mode is false provenance, not a leak** —
+  so it is written here as BBGresearch policy, consistent with observed practice.
+* **The rationale "a precise geolocation of a private residence."**  That is our
+  reconstruction.  Their stated reason is only "coords stay out of the public repo."  Cite the
+  exclusion as fact; hold the reason as inference.
+
+So the rule is not "no hostnames."  It is: **no positions, no credentials, and nothing that is
+a route into the private network.**  Host-specific operational detail can live here; anything
+in a NEVER row goes to `NOTES/`, which stays excluded.
 
 Naming machines by ROLE is still preferred where it reads naturally — "the measurement host"
 survives the hardware being replaced — but it is a style preference, not a privacy rule.
