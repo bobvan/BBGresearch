@@ -1,4 +1,31 @@
-# The comb does not reach 10 MHz on MadHat — and last night's gate read one capture
+# ⛔ RETRACTED the same day: the comb DOES reach 10 MHz — it was a PEROUT phase bug, not the chain
+
+> **The conclusion below is wrong and is retracted.** It attributed a missing HF comb to
+> MadHat's RF path being ~17 dB worse than NewHat's. The cause was a **PEROUT
+> falling-edge start bug**; the SDPs were re-armed with corrected phase at **08:18:20**,
+> after these measurements were taken. Re-measured immediately afterwards, same pad,
+> same chain, same dongle model:
+>
+> | frequency | before the fix (06:24) | after the fix (08:40) |
+> |---|---|---|
+> | 1.024 MHz | +12.90 dB, sd 9.38 | **+52.18 dB, sd 1.09** |
+> | 9.984 MHz | **−0.16 dB**, sd 2.54 | **+25.09 dB**, sd 2.35 |
+>
+> **+25.09 dB at 10 MHz beats NewHat's +23.6 dB**, so the chain was never the problem and
+> a WWV run on MadHat IS viable. The scatter also collapsed (sd 9.38 → 1.09 at 1 MHz),
+> which is the tell that the earlier signal was a fragment of a mis-phased comb rather
+> than a weak one.
+>
+> **What survives:** both gate defects found below are real and remain fixed — the gate
+> now medians over 9 captures rather than betting a night on one, and `nl` is derived
+> from Nyquist so the grid cannot clamp out-of-band points onto the edge bin. Those
+> fixes are what made the before/after comparison trustworthy.
+>
+> **The lesson is mine:** I had four uncontrolled variables between NewHat and MadHat
+> (pad, host, PPS presence, injector connectivity) and reached for a fifth explanation —
+> path loss — without considering that the comb's own *generation* might be faulty. I
+> was measuring the comb and never asked whether it was being emitted correctly.
+
 
 **Date:** 2026-09-21 06:24–06:50 CDT · BBG0 direct sampling, 2.4 MS/s, 2^19 samples,
 **13 dB comb pad** (swapped from 30 dB at ~20:45 on 2026-09-20), SDP0 and SDP1 both armed
