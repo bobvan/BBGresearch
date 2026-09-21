@@ -246,8 +246,9 @@ def arm_and_verify(comb_hz, radio_obj, ptp_dev="/dev/ptp0", pin=1, chan=1):
     return verify_comb_spacing(comb_hz, radio_obj)
 
 
-def verify_comb_spacing(declared_hz, r, nfft=1 << 19, rivals=(12800, 16000, 25000,
-                                                              32000, 50000, 64000, 80000)):
+def verify_comb_spacing(declared_hz, r, nfft=1 << 19, min_spread_db=6.0,
+                        rivals=(12800, 16000, 25000,
+                                32000, 50000, 64000, 80000)):
     """Confirm from the RF that the armed comb matches what we declare.
 
     Scores the on-grid minus mid-grid discriminant on each candidate grid; the
@@ -270,8 +271,36 @@ def verify_comb_spacing(declared_hz, r, nfft=1 << 19, rivals=(12800, 16000, 2500
         return pw(0.0) - pw(sp / 2)
     scores = {sp: disc(float(sp)) for sp in rivals}
     best = max(scores, key=scores.get)
+    spread = max(scores.values()) - min(scores.values())
     line = "  ".join(f"{k/1000:g}k:{v:+.1f}" for k, v in sorted(scores.items()))
-    print(f"  comb verify: {line}")
+    print(f"  comb verify: {line}   spread {spread:.1f} dB")
+
+    # A STRONG CARRIER SCORES LIKE A COMB AND SCORES EVERY RIVAL ALIKE.
+    # Survey, 2026-09-20: what read as "+31 to +36 dB at every frequency tried"
+    # at 519 MHz was the ATSC pilot -- notching 8 carriers dropped it to
+    # +1.6..+2.6 dB. There was no comb to fit.
+    #
+    # The invariant is the SPREAD, not the peak. A lone carrier or a raster of
+    # them produces a FLAT spread; a real comb produces a structured one, because
+    # rival grids that are sub/super-multiples of the true spacing score
+    # predictably (a 32 kHz comb gives 64 kHz exactly 0, since on- AND mid-grid
+    # both land on lines, and 16 kHz an intermediate value).
+    #
+    # SIMULATED, no comb present: lone carrier -> 2.5 dB spread; the AM 10 kHz
+    # raster -> 0.75 dB spread, best grid WRONG. MEASURED with a real comb:
+    # 13.4 dB spread, and the grids AM contaminates most (25/50 kHz, coinciding
+    # every 50 kHz) scored LOWEST -- the opposite of contamination.
+    #
+    # The median over 2*nl+1 grid points is what confers the immunity: a handful
+    # of carriers cannot move a median over 81 samples. Do not change it to a
+    # mean, which a single carrier does move.
+    if spread < min_spread_db:
+        raise SystemExit(
+            f"NO COMB DETECTED: rival-grid spread {spread:.1f} dB is below "
+            f"{min_spread_db} dB, which is what a carrier or an empty band gives. "
+            f"A flat spread means every grid scored alike, so nothing comb-shaped "
+            f"is present. Arming the pin proves the driver obeyed, NOT that the "
+            f"comb reaches the receiver -- check the injector is actually cabled.")
     if abs(best - declared_hz) > 1:
         raise SystemExit(
             f"COMB MISMATCH: declared {declared_hz:g} Hz but the RF best matches "
