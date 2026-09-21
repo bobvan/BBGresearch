@@ -17,6 +17,19 @@ displace every line by the SAME amount, so they enter the fitted intercept and c
 slope.  A frequency de-embedding off the slope is immune to them; an epoch claim off the phase
 is not -- and before 2026-09-21 the comb's rising edges were 15,625 ns off the second anyway.
 
+PRECISION SCALES AS T^-1.69, NOT T^-0.5.  Measured on non-overlapping segments inside one
+capture, so real drift cannot inflate it: sd 1.2496 ppm at 0.032 s, 0.4668 at 0.064, 0.1236 at
+0.128, 0.0389 at 0.256.  Far steeper than white because two effects compound -- longer coherent
+integration sharpens each line, AND more lines clear the threshold (40 -> 63 across that span).
+
+⚠ **DO NOT QUOTE A METHOD FLOOR FROM A RUN WHOSE REFERENCE WAS MOVING.**  Across the 24
+overnight snapshots the scale scattered by 0.088 ppm, and I reported that as the method's
+precision.  It is ~7x the estimator's own noise at the same capture length (~0.012 ppm
+extrapolated).  The difference was the COMB side wandering: ts2phc's frequency corrections
+were alternating between -7,209 and -4,274,949 ppb that night.  An estimator noise floor and a
+wandering reference scale DIFFERENTLY with capture length, which is how it was caught --
+asking how the number scales, not waiting to be contradicted.  The floor is still unmeasured.
+
 ⚠ THIS FAILED THREE TIMES BEFORE, AGAINST A COMB THAT WAS NOT THERE.  Earlier versions returned
 +285 ppm, then -5.9 ppm, then noise, on data where a +13 dB prominence test found 2-4 lines of
 75 -- because the injector was padded 30 dB and the comb never reached the receiver.  With the
