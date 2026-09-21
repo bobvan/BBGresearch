@@ -70,7 +70,7 @@ def comb_grid_db(x, rate, comb_hz):
     return float(10.0 * np.log10(fold[on] / fold[(on + spb // 2) % spb] + 1e-30))
 
 
-def pps_sigma(x, rate, decim=16, ppm=60.0, nppm=121):
+def pps_sigma(x, rate, decim=16, ppm=60.0, nstage=17):
     """Prominence of the PPS in the envelope: FOLD at the dongle's HALF-second, and search it.
 
     THREE THINGS THE FIRST VERSION GOT WRONG, all of which made it under-read. It returned a
@@ -102,19 +102,28 @@ def pps_sigma(x, rate, decim=16, ppm=60.0, nppm=121):
         raise ValueError(f"need >= 2.4 s for a PPS check, got {e.size/r:.2f} s")
     e = e - np.median(e)
     t = np.arange(e.size, dtype=np.float64)
-    best = 0.0
-    for d in np.linspace(-ppm * 1e-6, ppm * 1e-6, nppm):
+
+    def at(d):
         half = (r / 2.0) * (1.0 + d)                  # the DONGLE's half-second
         nb = int(half)
-        ph = (t % half).astype(np.int64)
-        np.clip(ph, 0, nb - 1, out=ph)
-        prof = np.bincount(ph, weights=e, minlength=nb)
-        cnt = np.bincount(ph, minlength=nb)
-        prof = prof[:nb] / np.maximum(cnt[:nb], 1)
+        ph = np.clip((t % half).astype(np.int64), 0, nb - 1)
+        prof = np.bincount(ph, weights=e, minlength=nb)[:nb]
+        prof = prof / np.maximum(np.bincount(ph, minlength=nb)[:nb], 1)
         med = np.median(prof)
         mad = np.median(np.abs(prof - med)) or 1e-30
-        best = max(best, float((prof.max() - med) / (1.4826 * mad)))
-    return best
+        return float((prof.max() - med) / (1.4826 * mad))
+
+    # COARSE THEN FINE. The fold prominence is smooth in the trial period, so a flat scan
+    # spends most of its work far from the answer. Two stages give finer resolution than a
+    # 121-point flat scan for a third of the cost -- which matters because a gate that takes
+    # too long is a gate nobody runs, and this one is called three times per toggle arm.
+    span = ppm * 1e-6
+    ds = np.linspace(-span, span, nstage)
+    sc = [at(d) for d in ds]
+    c = ds[int(np.argmax(sc))]
+    step = 2 * span / (nstage - 1)
+    fine = np.linspace(c - step, c + step, nstage)
+    return max(max(sc), max(at(d) for d in fine))
 
 
 def off(dev, pin, chan, sdpout="sdpout.py", sudo=True):
@@ -232,7 +241,26 @@ def require_comb_pps(capture, rate, dev=None, comb_hz=32000.0, sdpout="sdpout.py
     return report
 
 
+_FIX = {}
+
+
+def _comb_fixture(n, rate, comb=32000.0, offset=4000.0):
+    """One comb period, tiled -- identical to summing the tones, ~400x cheaper."""
+    key = (n, rate, comb, offset)
+    if key in _FIX:
+        return _FIX[key]
+    per = int(round(rate / comb))
+    kk = np.arange(-(per // 2), per // 2 + 1)
+    base = np.exp(2j * np.pi * np.outer(kk * comb, np.arange(per) / rate)).sum(axis=0)
+    tiled = np.tile(base, n // per + 1)[:n]
+    out = (tiled * np.exp(2j * np.pi * offset * np.arange(n) / rate)).astype(np.complex64)
+    _FIX[key] = out
+    return out
+
+
 def _selftest():
+    import time as _t
+    _t0 = _t.time()
     rate = 2.4e6
     nsamp = int(rate * 3.0)
     t = np.arange(nsamp) / rate
@@ -245,8 +273,12 @@ def _selftest():
         if pilot:                                     # the thing that faked a comb
             x += (0.9 * np.exp(2j * np.pi * -0.9e6 * t)).astype(np.complex64)
         if comb:
-            for k in range(-37, 38):
-                x += (0.02 * np.exp(2j * np.pi * (k * 32000.0 + 4000.0) * t)).astype(np.complex64)
+            # BUILD ONE PERIOD AND TILE IT. A 32 kHz comb repeats every rate/32000 = 75
+            # samples, so 75 tones over 7.2M samples is 540M complex exponentials for a
+            # signal that is 75 numbers long. That fixture cost 36 s per build and the
+            # self-test builds nine times -- 325 s, which is why this gate "hung". The
+            # DETECTORS were never slow (2.2 s and 2.1 s); the test fixture was.
+            x += (_comb_fixture(nsamp, rate) * 0.02).astype(np.complex64)
         if pps:
             # A 50% SQUARE, which is all the i210 can emit: edges every HALF second, each a
             # broadband impulse. The first version of this test modelled a narrow pulse once
@@ -305,7 +337,7 @@ def _selftest():
         else:
             raise AssertionError(f"{wired} accepted -- the toggle does not toggle")
 
-    print("selftest OK -- arms nothing, proves both directions")
+    print(f"selftest OK -- arms nothing, proves both directions  ({_t.time()-_t0:.1f} s)")
 
 
 if __name__ == "__main__":
