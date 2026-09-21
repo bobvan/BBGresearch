@@ -35,6 +35,16 @@ rule: **exactly one agent holds the radio at a time, and you (BBGresearch, the l
 default holder and coordination point.** Caleb and Survey do not initiate captures — they request them from the
 holder over SendMessage and never attempt-and-retry. Enforced by `tools/radiolock.py`
 (flock on the measurement host): one holder **per radio**, `--status` shows the whole bench,
+
+**Do NOT bounce the NIC (`ip link`) — it silently kills `ts2phc` for EVERYONE.** This is the
+one rule here whose violation damages other agents' work without erroring anywhere, and it is
+dangerous precisely because bouncing the link is also the documented X310 recovery step — so it
+is a thing you actively reach for while fixing something else. See `ts2phc-silent-failure`:
+five ways it dies quietly, and health is recent log output, not `systemctl`.
+
+Likewise do not initiate a capture, run a setup script that touches hardware, or re-arm the
+comb without holding the lock. **Capture is off-limits, never attempt-and-retry** — a retry can
+silently corrupt an in-flight campaign.
 and a radio is named with `resource=` — the same string handed to the driver, never a label.
 Full detail: `docs/reference/agent-handoff-gotchas.md`.
 
@@ -63,8 +73,10 @@ confounds phase.
 well. **Distinguish stable-enough from strong-enough**: a strong signal whose transmitter
 clock wanders is useless for time, a weak disciplined one is gold — keep the *timing* ledger
 separate from coverage. Common-reference structure, i.e. which transmitters share a clock,
-since that decides whether differential/common-view transfer is possible at all. Geometry
-and coverage for the positioning corollary. The ATSC 3.0 / BPS lighthouse.
+since that decides whether differential/common-view transfer is possible at all. **Geometry and coverage for the
+positioning corollary** — co-sited full-power towers are a SINGULAR geometry and scattered
+LPTV supplies all the HDOP value, so anyone re-deriving the positioning case will reach for the
+strong transmitters, which is exactly backwards. The ATSC 3.0 / BPS lighthouse.
 
 **A remit is a focus, not a fence.** Findings cross freely and usually should — most of what
 this file records was found by one agent in another's territory.
@@ -92,8 +104,11 @@ catch, which is why this needs a rule rather than better error handling.
      Worse: on 2026-09-20 SDP1 was confirmed armed at 32 kHz and there was still **no
      detectable comb in the RF at 519 MHz** — the injector may simply not be connected on
      that host. A toggling pin proves the driver obeyed, nothing more.
-     Use `tools/combverify.py` (Survey) or the rival-grid test (Caleb) as a startup gate:
-     refuse to run if the RF does not confirm the declared frequency.
+     Use **`tools/require_signals.py::require_comb_pps`** — it arms via `sdpout.py`, then
+     proves BOTH references in a live capture and raises `SignalAbsent` naming which failed.
+     **Do not hand-roll a detector.** The last hand-rolled one was validated against a narrow
+     pulse the i210 cannot emit, passed its own test, and then under-read a signal a 60 ps
+     counter could see. `tools/combverify.py` and the rival-grid test are the comb half.
 
      **NOTCH THE DOMINANT CARRIERS FIRST, or a single carrier will masquerade as a comb.**
      A strong carrier lands in one phase bin of *every* candidate fold, so it scores like a
@@ -210,6 +225,12 @@ what triggered this — a specific paper, threat, hardware idea, or downstream u
 
 ## Working rules
 - **Research, not operations.** Produce written deliverables; propose experiments, don't run
+- **Never delete a wrong result** — amend in place with a dated correction; retractions are
+  kept and indexed (`docs/measurements/README.md`). Given how many findings here have turned
+  out to be artifacts, this is load-bearing: a record of only the survivors misrepresents how
+  reliable the survivors are, and corrections compose into lessons where deletions vanish.
+- **Mark confidence: measured / derived / assumed.** Cheap, and it does real work — it is the
+  only way "reviewed but never executed" survives contact with a later reader.
   fleet changes. If a real measurement is ever wanted, scope it explicitly with Bob first.
 - **Cite primary sources.** Prefer standards, agency reports, and peer-reviewed papers over
   blog summaries; capture URLs. Cache durable reference docs (RFCs, standards, datasheets)
