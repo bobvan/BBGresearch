@@ -45,6 +45,7 @@ import pn511_core as P
 from radiolock import radio as _radio
 from rtldirect import Rtl, serial_of, _lib
 from pair_long import pilot_freq, RATE
+import require_signals as _RS
 
 # LOAD combcompress BY EXPLICIT PATH, not by name.  An imported module can re-order
 # sys.path underneath us -- pair_long did exactly that, re-inserting /home/bob at position
@@ -70,131 +71,28 @@ if "timeout_factor" not in inspect.signature(Rtl.capture).parameters:
         f"{int(RATE*2.0):,}.")
 
 
-def comb_scale(x, rate, notch_bb=(), notch_hz=25e3, comb=None):
-    """Dongle frequency-scale error from the comb grid: returns (scale, spacing_hz, n, resid).
+def comb_present_db(x, rate, comb_hz):
+    """Per-block comb PRESENCE: on-grid vs MID-grid in dB, dominant carriers notched first.
 
-    `scale` is (1+eps) with f_true = f_apparent * scale.  Sign derivation, because getting it
-    backwards DOUBLES the error instead of removing it and looks entirely plausible: a crystal
-    error eps puts the LO at LO_req*(1+eps) and the rate at R_req*(1+eps), so a signal at true
-    RF f lands at apparent baseband b = f/(1+eps) - LO_req and the 32 kHz comb appears as
-    32000/(1+eps).  Hence (1+eps) = COMB/measured_spacing.  Asserted in --selftest.
+    WHAT THIS REPLACED, AND WHY.  An earlier version estimated the comb's SPACING per block and
+    used it to remove the dongle's TCXO from the pilot.  It passed a synthetic self-test, failed
+    on real data, and three successive rewrites failed for the same undiagnosed reason: THE COMB
+    WAS NOT IN THE CAPTURE AT ALL.  Its apparent +29..+33 dB was the ATSC pilot landing in one
+    phase bin of the fold.  The last version would have made the answer WORSE -- on synthetic
+    truth it turned a raw -12.00 ppm error into -18.10 ppm.
 
-    FOLD FIRST, THEN FIT -- and this is not the obvious way round.
-    combcompress.fit_grid picks the strongest local maxima and fits them.  That is right on a
-    quiet band and WRONG here: this capture sits inside a full-power ATSC channel, so the
-    payload's random peaks outrank individual comb lines and the picker returns a mixture.
-    Measured on real data: it reported spacings of 28.0-29.9 kHz against a true 32.0 kHz, with
-    3 kHz residuals, on four consecutive blocks -- while a fold of the SAME captures showed the
-    comb at +35.5 dB.  The lines were never missing; they were never individually dominant.
+    So the scale estimator is deleted rather than kept as a diagnostic.  An estimator that fails
+    its own test but still emits numbers invites someone to read those numbers later.  What
+    remains is the presence metric from require_signals, validated in both directions -- it says
+    yes to a synthetic comb and no to a pilot alone -- and it is exactly what this run lacked:
+    a continuous record of whether the reference was ever there.
 
-    So: fold modulo the comb spacing (averaging all 75 lines at once, which suppresses payload
-    peaks by ~sqrt(75)), take the grid phase from the fold, and only then measure each line
-    where it is PREDICTED to be.  nfft is chosen so the spacing is an integer number of bins
-    (32 kHz = 32768 bins at 2.4 MS/s, nfft 2457600) so the fold needs no interpolation.
-
-    Only the SPACING is returned.  The grid PHASE is discarded: the comb's PM sidebands sit at
-    k*f_m and displace every line by the same amount, entering the fitted intercept and
-    cancelling out of the slope.  Frequency de-embedding off the slope is immune to them; an
-    epoch claim off the phase is not, and must not be made from this data.
+    Rebuild the scale estimator only against captures where this metric is comfortably positive.
     """
-    comb = COMB if comb is None else comb
-    per = int(round(rate / comb))                 # 75 spacings across the band
-    if abs(rate / comb - per) > 1e-9:
-        raise ValueError(f"rate/comb = {rate/comb} is not an integer; the fold needs it to be")
-    spb = 1 << int(np.floor(np.log2(x.size / per)))   # bins per spacing, a power of two
-    n = per * spb
-    if n > x.size:
-        return float("nan"), float("nan"), 0, float("nan")
-    binhz = rate / n
-    X = np.fft.fft(x[:n] * np.hanning(n))
-    Pw = (X.real.astype(np.float64)**2 + X.imag.astype(np.float64)**2)
-
-    # Notch the pilot: it is 5441 Hz off-grid (it can never be ON a 32 kHz line -- see the
-    # ledger) but that is well inside a line-search window, and it is ~25 dB above the comb.
-    for bb in notch_bb:
-        k = int(round(bb / binhz)) % n
-        w = max(int(notch_hz / binhz), 4)
-        idx = (np.arange(k - w, k + w + 1)) % n
-        Pw[idx] = np.median(Pw)
-
-    # MEASURE THE ENSEMBLE, NOT THE LINES.  Individual comb lines do not clear their local
-    # floor inside an occupied ATSC channel: measured on real captures, a +13 dB prominence
-    # test found 2-4 lines of 75 at 519 MHz while a fold of the same data showed the comb at
-    # +35 dB.  The signal-to-noise is in the ENSEMBLE -- folding 75 lines buys ~19 dB -- so
-    # the estimator has to live there.  Fold GROUPS of blocks, take each group's grid phase,
-    # and fit phase against group position: the slope is the spacing error directly.
-    full = Pw.reshape(per, spb).mean(axis=0)
-    k0 = int(np.argmax(full))
-    snr_fold = 10.0 * np.log10(full[k0] / np.median(full) + 1e-30)
-    if snr_fold < 8.0:
-        return float("nan"), float("nan"), 0, snr_fold
-
-    G = 5                                   # 5 groups x 15 lines: ~12 dB of fold gain each
-    gsz = per // G
-    ctr, ph = [], []
-    for gi in range(G):
-        sub = Pw[gi * gsz * spb:(gi + 1) * gsz * spb].reshape(gsz, spb).mean(axis=0)
-        m = int(np.argmax(np.roll(sub, spb // 2 - k0)))   # search near the full-band phase
-        m = (m + k0 - spb // 2) % spb
-        if sub[m] < np.median(sub) * 10.0 ** (6.0 / 10.0):
-            continue
-        y0, y1, y2 = (np.log(sub[(m - 1) % spb] + 1e-300), np.log(sub[m] + 1e-300),
-                      np.log(sub[(m + 1) % spb] + 1e-300))
-        den = y0 - 2 * y1 + y2
-        d = 0.5 * (y0 - y2) / den if den != 0 else 0.0
-        if not np.isfinite(d) or abs(d) > 1.0:
-            d = 0.0
-        pp = m + d
-        if ph and pp - ph[-1] > spb / 2: pp -= spb        # keep the progression continuous
-        if ph and pp - ph[-1] < -spb / 2: pp += spb
-        ctr.append((gi + 0.5) * gsz); ph.append(pp)
-    if len(ctr) < 3:
-        return float("nan"), float("nan"), len(ctr), snr_fold
-
-    ctr = np.asarray(ctr, float); ph = np.asarray(ph, float)
-    A = np.vstack([ctr, np.ones(ctr.size)]).T
-    sl, ic = np.linalg.lstsq(A, ph, rcond=None)[0]
-    resid = float(np.std(ph - (sl * ctr + ic)))
-    sp = (spb + sl) * binhz                 # bins per line = nominal + measured drift per line
-    if not (0.5 * comb < sp < 1.5 * comb):
-        return float("nan"), sp, len(ctr), resid
-    return comb / sp, sp, len(ctr), resid
-
-
-def _selftest():
-    """Recover a KNOWN dongle scale error from a synthetic comb. The point is the SIGN.
-
-    Built the way the hardware builds it: true eps, comb lines at exact multiples of 32 kHz,
-    a pilot at a known true RF, each mapped to apparent baseband by b = f/(1+eps) - LO_req.
-    A returned 1/(1+eps) instead of (1+eps) doubles the error rather than removing it, and
-    every number still looks plausible -- so the test asserts the direction, not just the size.
-    Payload noise is included at a level that defeats a strongest-peaks picker, which is the
-    condition that broke the first implementation on real data.
-    """
-    rate, lo = RATE, 519.209e6
-    nsamp = 2457600
-    pilot_true = 518.309440559e6
-    rng = np.random.default_rng(3)
-    for eps in (+12e-6, -30e-6, 0.0):
-        t = np.arange(nsamp) / rate
-        x = (0.05 * (rng.standard_normal(nsamp) + 1j * rng.standard_normal(nsamp))).astype(np.complex64)
-        for k in range(int(np.ceil((lo - 1.15e6) / COMB)), int((lo + 1.15e6) / COMB) + 1):
-            b = (k * COMB) / (1.0 + eps) - lo
-            x += (0.02 * np.exp(2j * np.pi * b * t)).astype(np.complex64)
-        x += (0.5 * np.exp(2j * np.pi * (pilot_true / (1.0 + eps) - lo) * t)).astype(np.complex64)
-        sc, sp, nl, rs = comb_scale(x, rate, notch_bb=(pilot_true / (1.0 + eps) - lo,))
-        fbb, _ = pilot_freq(x, rate, pilot_true - lo)
-        raw, corr = lo + fbb, (lo + fbb) * sc
-        er, ec = ((raw - pilot_true) / pilot_true * 1e6, (corr - pilot_true) / pilot_true * 1e6)
-        print(f"  eps {eps*1e6:+7.2f} ppm | fit {(sc-1)*1e6:+7.2f} ppm, {nl} groups, "
-              f"resid {rs:.2f} Hz | raw {er:+7.3f} ppm -> corrected {ec:+8.4f} ppm")
-        assert nl >= 3, f"only {nl} groups"   # nl is now GROUPS, not lines
-        assert abs((sc - 1.0) - eps) < 0.5e-6, f"scale wrong: {(sc-1)*1e6:+.3f} vs {eps*1e6:+.3f}"
-        assert abs(ec) < 0.05, f"error not removed: {ec:+.4f} ppm"
-        if eps != 0.0:
-            assert abs(ec) < abs(er) / 10, f"SIGN INVERTED: {er:+.3f} -> {ec:+.3f} ppm"
-    print("selftest OK -- scale recovered, sign correct, error removed not doubled")
-
+    try:
+        return _RS.comb_grid_db(x, rate, comb_hz)
+    except Exception:
+        return float("nan")
 
 def index_of(serial):
     """Address the dongle by SERIAL, never by USB index -- index order is not stable across
@@ -206,7 +104,9 @@ def index_of(serial):
 
 if __name__ == "__main__":
     if "--selftest" in sys.argv:
-        _selftest(); raise SystemExit(0)
+        raise SystemExit("The comb SCALE estimator was removed -- see comb_present_db().\n"
+                         "The presence metric that replaced it is tested in both directions\n"
+                         "by:  python3 require_signals.py")
     ap = argparse.ArgumentParser()
     ap.add_argument("chan", type=int); ap.add_argument("hours", type=float)
     ap.add_argument("--secs", type=float, default=2.0)
@@ -217,6 +117,10 @@ if __name__ == "__main__":
     ap.add_argument("--iq-every", dest="iq_every", type=int, default=0,
                     help="save 2^21 raw samples every N blocks, for offline comb work")
     ap.add_argument("--iqdir", default="/home/bob/iq")
+    ap.add_argument("--comb-ref", dest="comb_ref", action="store_true",
+                    help="comb-reference the run: ARMS comb+PPS and REFUSES to start unless "
+                         "both are PROVED present in a live capture")
+    ap.add_argument("--ptp-dev", dest="ptp_dev", default="/dev/ptp0")
     ap.add_argument("--stop", default="/home/bob/STOP_ATSC")
     A = ap.parse_args()
 
@@ -244,12 +148,39 @@ if __name__ == "__main__":
 
     with _radio("bbgresearch-survey-11", f"overnight ch{A.chan} on {A.serial}",
                 resource=f"rtl={A.serial}"):
+        # THE RULE (Bob, 2026-09-20): code that requires comb+PPS must enable their generation
+        # AND look for them in the captured signal, failing LOUDLY if absent. Both halves were
+        # violated here on one night: an unarmed SDP1 returned plausible comb spacings of
+        # 28.0-29.9 kHz against a declared 32.0, and later an ARMED SDP1 with nothing in the RF
+        # path scored +29..+33 dB that was the ATSC pilot. Neither errored. Inside the radio
+        # lock, because the proof capture is a capture.
+        if A.comb_ref:
+            sd = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sdpout.py")
+            print(f"  arming comb {COMB/1000:g} kHz on SDP1 and 1 PPS on SDP0 ...", flush=True)
+            _RS.arm(A.ptp_dev, 1, 1, COMB, sdpout=sd)
+            _RS.arm(A.ptp_dev, 0, 0, 1, sdpout=sd)
+
+            def _probe():
+                RX = Rtl(index=idx, rate=RATE, freq=tune, direct=0, gain=A.gain)
+                try:
+                    return RX.capture(int(RATE * 3.0))[0]   # >=2.4 s: two PPS pulses minimum
+                finally:
+                    RX.close()
+
+            r = _RS.require_comb_pps(_probe, RATE, comb_hz=COMB)   # raises SignalAbsent
+            print(f"  references PROVED: comb on/mid {r['comb_grid_db']:+.2f} dB, "
+                  f"PPS {r['pps_sigma']:.1f} sigma", flush=True)
+        else:
+            print("  NOT comb-referenced (pass --comb-ref to require it). Every stability "
+                  "figure from this run is an UPPER BOUND on the transmitter: the dongle's "
+                  "own TCXO is in each one and cannot be removed afterwards.", flush=True)
+
         new = not os.path.exists(A.out)
         fh = open(A.out, "a")
         if new:
-            fh.write("# t_unix,blk,pilot_hz,f_meas_hz,f_corr_hz,comb_ppm,comb_sp_hz,"
-                     "comb_n,comb_resid_hz,amp,sigma_best,sigma_med,n_over,"
-                     "n_slots,jitter_ns,field_ppm,sat,clean\n")
+            fh.write(f"# comb_ref={int(A.comb_ref)} gain={A.gain} comb_hz={COMB:.0f}\n")
+            fh.write("# t_unix,blk,pilot_hz,f_meas_hz,comb_gridmid_db,amp,sigma_best,"
+                     "sigma_med,n_over,n_slots,jitter_ns,field_ppm,sat,clean\n")
         blk = 0; nbad = 0
         ref = None
         while time.time() < deadline and not os.path.exists(A.stop):
@@ -270,9 +201,7 @@ if __name__ == "__main__":
                 # would produce a plausible number with nothing to check it against, which is
                 # this project's most repeated failure.  So: record what the comb does, save
                 # raw IQ periodically, and finish the estimator offline where it can be judged.
-                sc, sp, nl, rs = comb_scale(x, RATE, notch_bb=(pilot - lo,))
-                fcorr = fm * sc if np.isfinite(sc) else float("nan")
-                cppm = (sc - 1.0) * 1e6 if np.isfinite(sc) else float("nan")
+                comb_db = comb_present_db(x, RATE, COMB)
                 if A.iq_every and blk % A.iq_every == 0:
                     np.save(f"{A.iqdir}/ch{A.chan}_{int(t0)}.npy", x[:1 << 21])
                 if ref is None or abs(lo-ref_lo) > 1.0:
@@ -282,15 +211,14 @@ if __name__ == "__main__":
                 del x
                 fppm = ((s.get("field_period_s", float("nan"))-P.FIELD_T)/P.FIELD_T*1e6
                         if s.get("field_period_s") else float("nan"))
-                fh.write(f"{t0:.3f},{blk},{pilot:.4f},{fm:.4f},{fcorr:.4f},"
-                         f"{cppm:.6f},{sp:.6f},{nl},{rs:.4f},{amp:.1f},"
+                fh.write(f"{t0:.3f},{blk},{pilot:.4f},{fm:.4f},{comb_db:.3f},{amp:.1f},"
                          f"{s['best']:.2f},{s['median']:.2f},{s['n_over']},{s['n_slots']},"
                          f"{s.get('jitter_ns',float('nan')):.2f},{fppm:.4f},"
                          f"{sat:.5f},{1 if rep.get('clean') else 0}\n")
             except Exception as ex:
                 nbad += 1
-                fh.write(f"{t0:.3f},{blk},{pilot:.4f},nan,nan,nan,nan,0,nan,"
-                         f"nan,nan,nan,0,0,nan,nan,nan,0\n")
+                fh.write(f"{t0:.3f},{blk},{pilot:.4f},nan,nan,nan,nan,nan,0,0,"
+                         f"nan,nan,nan,0\n")
                 print(f"  blk {blk} FAILED: {ex}", flush=True)
             fh.flush()
             if blk % 60 == 0:
