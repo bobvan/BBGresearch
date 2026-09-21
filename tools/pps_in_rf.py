@@ -28,11 +28,15 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--serial", default="BBG1")
 ap.add_argument("--gain", type=float, default=29.7)
 ap.add_argument("--chan", type=int, default=22)
+ap.add_argument("--freq", type=float, default=None,
+                help="tune here instead of the channel. A PPS is TWO broadband edges per "
+                     "second against the comb's 32000 concentrated into lines, so a UHF null "
+                     "needs a low-frequency positive control before it means anything.")
 ap.add_argument("--ptp-dev", dest="ptp_dev", default="/dev/ptp0")
 A = ap.parse_args()
 
 idx = next(i for i in range(_lib.rtlsdr_get_device_count()) if serial_of(i) == A.serial)
-tune = P.channel_edge(A.chan) + P.PILOT_OFFSET + 0.9e6
+tune = A.freq if A.freq else P.channel_edge(A.chan) + P.PILOT_OFFSET + 0.9e6
 sd = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sdpout.py")
 
 def probe():
@@ -44,11 +48,11 @@ def probe():
 
 with _radio("bbgresearch-survey-11", "PPS-in-RF toggle, SDP0 only, ~20 s",
             resource=f"rtl={A.serial}"):
-    import time, datetime
+    import time
     def stamp(tag):
         t = time.time()
-        print(f"  {tag} {t:.3f}  ({datetime.datetime.utcfromtimestamp(t).strftime('%H:%M:%S.%f')[:-3]} UTC)",
-              flush=True)
+        print(f"  {tag} {t:.3f}  ({time.strftime('%H:%M:%S', time.gmtime(t))}."
+              f"{int((t%1)*1000):03d} UTC)", flush=True)
         return t
     print(f"  toggling SDP0 only (comb on SDP1 untouched), {A.serial} at {tune/1e6:.3f} MHz",
           flush=True)
