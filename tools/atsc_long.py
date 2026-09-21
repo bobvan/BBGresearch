@@ -121,6 +121,9 @@ if __name__ == "__main__":
                     help="comb-reference the run: ARMS comb+PPS and REFUSES to start unless "
                          "both are PROVED present in a live capture")
     ap.add_argument("--ptp-dev", dest="ptp_dev", default="/dev/ptp0")
+    ap.add_argument("--skip-pps", dest="skip_pps", action="store_true",
+                    help="prove the COMB only. Deliberate opt-out, recorded in the output: "
+                         "use when the PPS is known absent and no epoch claim will be made")
     ap.add_argument("--stop", default="/home/bob/STOP_ATSC")
     A = ap.parse_args()
 
@@ -156,9 +159,8 @@ if __name__ == "__main__":
         # lock, because the proof capture is a capture.
         if A.comb_ref:
             sd = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sdpout.py")
-            print(f"  arming comb {COMB/1000:g} kHz on SDP1 and 1 PPS on SDP0 ...", flush=True)
-            _RS.arm(A.ptp_dev, 1, 1, COMB, sdpout=sd)
-            _RS.arm(A.ptp_dev, 0, 0, 1, sdpout=sd)
+            print(f"  proving comb {COMB/1000:g} kHz (SDP1) and 1 PPS (SDP0) by ON/OFF "
+                  f"toggle -- ~6 captures, one minute ...", flush=True)
 
             def _probe():
                 RX = Rtl(index=idx, rate=RATE, freq=tune, direct=0, gain=A.gain)
@@ -167,9 +169,11 @@ if __name__ == "__main__":
                 finally:
                     RX.close()
 
-            r = _RS.require_comb_pps(_probe, RATE, comb_hz=COMB)   # raises SignalAbsent
-            print(f"  references PROVED: comb on/mid {r['comb_grid_db']:+.2f} dB, "
-                  f"PPS {r['pps_sigma']:.1f} sigma", flush=True)
+            if A.skip_pps:
+                print("  --skip-pps: proving the COMB only. The PPS is NOT being verified, so "
+                      "NO epoch or ambiguity claim may be made from this run.", flush=True)
+            r = _RS.require_comb_pps(_probe, RATE, dev=A.ptp_dev, comb_hz=COMB, sdpout=sd,
+                                     need_pps=not A.skip_pps)
         else:
             print("  NOT comb-referenced (pass --comb-ref to require it). Every stability "
                   "figure from this run is an UPPER BOUND on the transmitter: the dongle's "
@@ -178,7 +182,8 @@ if __name__ == "__main__":
         new = not os.path.exists(A.out)
         fh = open(A.out, "a")
         if new:
-            fh.write(f"# comb_ref={int(A.comb_ref)} gain={A.gain} comb_hz={COMB:.0f}\n")
+            fh.write(f"# comb_ref={int(A.comb_ref)} pps_proved={int(A.comb_ref and not A.skip_pps)}"
+                     f" gain={A.gain} comb_hz={COMB:.0f}\n")
             fh.write("# t_unix,blk,pilot_hz,f_meas_hz,comb_gridmid_db,amp,sigma_best,"
                      "sigma_med,n_over,n_slots,jitter_ns,field_ppm,sat,clean\n")
         blk = 0; nbad = 0
