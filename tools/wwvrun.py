@@ -209,6 +209,79 @@ def one(r, carrier_hz, nfft, nsamp, comb_hz, search_hz, max_ppm,
     return out
 
 
+def arm_and_verify(comb_hz, radio_obj, ptp_dev="/dev/ptp0", pin=1, chan=1):
+    """Bob's rule: never declare a comb frequency without first ARMING it, then
+    prove from the RF that the pin is doing what the constant claims.
+
+    "never write code containing something like COMB=32000 without first running
+    the code that sets SDP1 to that frequency" -- Bob, 2026-09-20.
+
+    A constant in a script is a CLAIM ABOUT HARDWARE STATE and nothing in the
+    tooling checked it. Both of that night's failures were silent in the
+    direction that produces a number: Survey's run fitted four blocks of pure
+    ATSC payload and returned 28-29.9 kHz against a declared 32.0, because
+    nothing was armed. An unarmed comb does not error -- it fits noise and
+    returns a plausible spacing.
+
+    ARM, then VERIFY. The verification is the rival-grid test: score the on-grid
+    minus mid-grid discriminant on candidate spacings and require the declared
+    one to win. It works BELOW THE NOISE FLOOR, where peak-finding fails --
+    measured 2026-09-20 with lines only 6-8 dB over the floor, where 32 kHz
+    scored +10.54 dB against +0.00 for 64 kHz and +5.10 for 16 kHz.
+    """
+    import subprocess, os
+    here = os.path.dirname(os.path.abspath(__file__))
+    sdpout = os.path.join(here, "sdpout.py")
+    if not os.path.exists(sdpout):
+        raise SystemExit(f"cannot arm: {sdpout} not found. Refusing to run on an "
+                         f"unverified comb -- see Bob's rule above.")
+    r = subprocess.run(["sudo", "-n", "python3", sdpout, ptp_dev, "perout",
+                        "--pin", str(pin), "--chan", str(chan),
+                        "--freq", str(int(comb_hz)), "--align"],
+                       capture_output=True, text=True, timeout=60)
+    if r.returncode != 0:
+        raise SystemExit(f"ARMING REFUSED for {comb_hz:g} Hz -- not running.\n"
+                         f"  {r.stdout.strip()} {r.stderr.strip()}")
+    print(f"  armed SDP{pin} chan {chan} at {comb_hz:g} Hz")
+    return verify_comb_spacing(comb_hz, radio_obj)
+
+
+def verify_comb_spacing(declared_hz, r, nfft=1 << 19, rivals=(12800, 16000, 25000,
+                                                              32000, 50000, 64000, 80000)):
+    """Confirm from the RF that the armed comb matches what we declare.
+
+    Scores the on-grid minus mid-grid discriminant on each candidate grid; the
+    grid matching reality wins. Works below the noise floor, which is the comb's
+    whole point, so it does not need strong lines.
+
+    A PEROUT period CANNOT be read back from the hardware, so this is the only
+    evidence of what is actually being emitted.
+    """
+    x, rep = r.capture(nfft)
+    if x is None:
+        raise SystemExit("comb verification: capture failed")
+    w = np.hanning(len(x)).astype(np.float32)
+    P = np.abs(np.fft.fftshift(np.fft.fft(x * w))) ** 2
+    f = np.fft.fftshift(np.fft.fftfreq(len(x), 1.0 / r.rate))
+    def disc(sp, nl=40):
+        def pw(off):
+            v = [P[int(np.argmin(np.abs(f - (n * sp + off))))] for n in range(-nl, nl + 1)]
+            return 10 * np.log10(np.median(v) + 1e-30)
+        return pw(0.0) - pw(sp / 2)
+    scores = {sp: disc(float(sp)) for sp in rivals}
+    best = max(scores, key=scores.get)
+    line = "  ".join(f"{k/1000:g}k:{v:+.1f}" for k, v in sorted(scores.items()))
+    print(f"  comb verify: {line}")
+    if abs(best - declared_hz) > 1:
+        raise SystemExit(
+            f"COMB MISMATCH: declared {declared_hz:g} Hz but the RF best matches "
+            f"{best} Hz ({scores[best]:+.2f} dB vs {scores.get(declared_hz, float('nan')):+.2f}). "
+            f"Refusing to run -- a wrong comb frequency is absorbed into the fitted "
+            f"scale and leaves the residual clean.")
+    print(f"  comb VERIFIED at {declared_hz:g} Hz ({scores[best]:+.2f} dB)")
+    return scores
+
+
 def null_stamp(comb_hz, block_s, ptp_dev="/dev/ptp0"):
     """Stamp every record with where the comb sits relative to a TIMINCA null.
 
@@ -240,6 +313,10 @@ def main():
     ap.add_argument("--subdev", default="Basic")
     ap.add_argument("--antenna", default="B")
     ap.add_argument("--comb", type=float, default=32000.0)
+    ap.add_argument("--no-arm", action="store_true",
+                    help="skip arm-and-verify. ONLY for analysing a chain someone "
+                         "else armed and verified -- the default arms SDP1 to --comb "
+                         "and proves from the RF that the pin matches the constant.")
     ap.add_argument("--rate", type=float, default=2e6)
     ap.add_argument("--nfft", type=int, default=1 << 21)
     ap.add_argument("--capture-s", type=float, default=1.2)
@@ -300,6 +377,20 @@ def main():
             r = RtlAdapter(a.index, a.rate, tune_for(freqs[0], a.comb),
                            tuner_steps(a.index), direct=2)
             r.set_ifgr(r.gmax - a.gain)
+
+        # ARM THEN VERIFY, before a single measurement block is taken.
+        # `--comb` is a CLAIM ABOUT HARDWARE STATE; arm it and prove it from the
+        # RF, or refuse. An unarmed comb does not error -- it fits noise and
+        # returns a plausible spacing (28-29.9 kHz against a declared 32.0 on
+        # 2026-09-20), and a wrong comb frequency is absorbed into the fitted
+        # scale leaving the residual clean.
+        if a.no_arm:
+            print("  *** --no-arm: the comb is NOT armed or verified by this run. "
+                  "Every number below assumes someone else armed "
+                  f"{a.comb:g} Hz and checked it. ***")
+        else:
+            arm_and_verify(a.comb, r)
+
         try:
             n = 0
             while time.time() < t_end:
