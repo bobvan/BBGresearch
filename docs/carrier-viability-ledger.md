@@ -576,15 +576,28 @@ and their differential:
 **Median ρ = +0.123.** Two ATSC arms through one antenna are only weakly correlated, which
 *supports* the independence assumption.
 
-⚠ **What that correlation COSTS is not settled, and my figure is an optimistic bound.**
-`√(N/(1+(N−1)ρ))` gives 2.83× → **2.01×** at N = 8, i.e. ~29%. But that formula describes
-**averaging N correlated measurements once**, and the filter is also weighting them against its
-own clock model across a 300 s outage — a different and harder problem. The lead's exploratory
-runs put the cost **roughly at halving** rather than shaving 29%, though their two runs disagree
-with each other by as much as they disagree with the formula (25–60 seeds is not enough for a
-median of |error| on a random walk); a 400-seed version is running. **Treat 2.01× as an upper
-bound on the benefit** — averaging is the best a combiner can do, so the filter can only be
-worse. Quote the simulated number when it settles, not this one.
+**SETTLED at 400 seeds** (the lead, `478780a` §3a), RMS phase error at 300 s with 10 ns arms:
+
+| N | independent | ρ = 0.14 | ρ = 0.30 | `√(N/(1+(N−1)ρ))` @ 0.14 |
+|---|---|---|---|---|
+| 2 | 1.30× | 1.24× | 1.19× | 1.32× |
+| 3 | 1.61× | 1.45× | 1.33× | 1.53× |
+| 5 | 1.84× | 1.56× | 1.35× | 1.79× |
+| **8** | **2.38×** | **1.80×** | 1.48× | 2.01× |
+
+**Correlation costs 24% of the multi-arm benefit at N = 8** (2.38 → 1.80). Standard errors
+0.10–0.24 ns, so converged.
+
+*Two framings that sound opposite and are both true, because the baselines differ.* Against the
+**filter's own independent case** (2.38×) the analytic 29% over-states the cost — the real cost
+is 24%. Against **ideal √N** (2.83×) the analytic 2.01× over-states the achievable benefit — the
+filter reaches 1.80×. The filter simply never achieves √N: it is at **84% of ideal** even with
+independent arms, because it is also estimating a clock model across the outage.
+
+**The cleanest fact is neither headline: the filter runs at 82–97% of the analytic bound across
+every N and both correlations**, and the efficiency *rises* with ρ — when arms are correlated
+there is less to gain and so less to lose. So `√(N/(1+(N−1)ρ))` is a sound planning tool for this
+survey, within ~10–20%, and **it bounds the benefit from above** as an averaging argument must.
 
 **Correlated BIAS costs nothing; correlated NOISE is what hurts.** Confirmed in simulation, identical
 to the digit across both runs: while EXTINT is up, each arm's bias is observed individually as
