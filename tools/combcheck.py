@@ -2,7 +2,7 @@
 """The comb-pulse offset assertion, as a check rather than a logged column.
 
 Spec: docs/design/comb-pulse-offset-monitor.md.  We already ASSERT the comb and pulse
-are aligned (phcout refuses to arm on a divisor violation) and we LOG the evidence
+are aligned (sdpout refuses to arm on a divisor violation) and we LOG the evidence
 (comb_pps beside epoch).  This is the missing third piece: applying the classification
 continuously instead of leaving it to whoever happens to look.
 

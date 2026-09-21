@@ -1,0 +1,121 @@
+# Prior art: surveying signals of opportunity for timing
+
+**2026-09-19.** Companion to [the common-view lineage](prior-art-lineage.md), which covers time
+transfer *methods*. This covers the separate question: **has anyone surveyed what signals are out
+there and how good each is for time?**
+
+**The genre exists. A cross-band comparison at carrier-phase precision does not.**
+
+## The closest work
+
+### Winter, Morrison & Sokolova (NTNU / SINTEF), Sensors 24(1):213, Dec 2023
+
+*"Analysis of 5G and LTE Signals for Opportunistic Navigation and Time Holdover."* This is the
+same *kind* of study we are doing, executed well, on one signal family:
+
+- over-the-air phase stability measured against a local atomic clock and differentially;
+- **modified Allan deviation** against averaging time, so noise type is separated by timescale;
+- finding that instability is *"highly variable and dependent on the implementation choices of
+  the operator"*, best near **τ ≈ 0.01 s**;
+- and a result worth copying the honesty of: the pair with the **worse peak-to-peak** variation
+  was **more stable at most timescales** than the visually steadier pair.
+
+**Scope: cellular only.** No broadcast, no LF, no cross-family comparison.
+
+### "Analysis and Evaluation of Broadcast Timing and Monitoring Performance", *Electronics* 15(7):1374
+
+Comparative across broadcast families, and the numbers locate it precisely:
+
+| source | accuracy quoted |
+|---|---|
+| LF timecode (BPC) | ~**1 ms**, wide coverage |
+| FM broadcast time (FMBT) | **sub-ms**, mean deviation < 500 µs over long-term monitoring |
+| eLoran | **sub-ms**, high-power dedicated transmitters |
+| HDTV (NIST) | **< 10 ps** at τ > 100 s — *co-located nodes*, i.e. a residual noise floor |
+
+> **These are timecode results, not carrier-phase results.** Sub-millisecond is what you get
+> decoding a time *message*. Our survey measures **carrier and pilot phase** — ATSC pilots at
+> **TDEV 0.275 ns @ 1 s**, FM differential at 13 ns @ 1 s, AM ADEV 3×10⁻⁹–2×10⁻⁸. **Six orders of
+> magnitude apart, and a different observable.** The one carrier-phase figure in that table
+> (NIST's 10 ps) is a co-located noise floor rather than an operational link.
+
+### Pollastri 2024, *SDR Common View on Generic Signals* (arXiv:2406.13596)
+
+Deliberately **signal-agnostic** — any signal of sufficient bandwidth *"regardless of its content
+and modulation"*, reaching tens of ns. **It is the opposite of a survey**: it avoids needing to
+know which signals are good. Useful to cite precisely for that contrast.
+
+### Already in our record
+
+Tolman 1967, Boehm 2009, Lombardi 2010/2022, Tarasov 2023, Rosum — all in
+[prior-art-lineage](prior-art-lineage.md). All are **methods on a chosen signal**, not surveys of
+the choice.
+
+## What is left for us
+
+Not "nobody has surveyed signals of opportunity." The defensible statement is narrower:
+
+> **A cross-band comparative survey of one metro's signals — VHF/UHF television, FM, AM, LF time
+> stations, weather radio, aeronautical beacons, cellular — measured with one methodology at
+> carrier-phase precision, and reporting which sources share references and which do not.**
+
+Three elements carry it, and each is something the literature above does not do:
+
+1. **Cross-band with one method.** Winter does cellular; *Electronics* compares families at
+   timecode accuracy from published specifications rather than one measurement campaign.
+2. **Carrier phase, not timecode.** Different observable, ~10⁶ better, and it is the observable
+   that makes an ambiguity ladder possible at all.
+3. **Reference independence measured, not assumed.** Our repeated finding that co-sited or
+   same-operator transmitters do **not** share a reference (six Chicago FM stations, 7 ppm
+   spread; ch9/ch10 2.9 ppb apart but independent) is the kind of negative result a methods paper
+   has no reason to produce, and it changes what a network can assume.
+
+## The third element: pitfalls, framed for the reader rather than for us
+
+**Bob's framing, 2026-09-19, and it is the right one for a paper:** *"pitfalls" is better than
+"retractions" — others considering similar survey work want to know where not to step, which is
+different from describing how we misstepped.*
+
+The distinction is between two different objects:
+
+| | object | job | audience |
+|---|---|---|---|
+| **retraction** | *our record* — "we said X, X was wrong" | lets someone audit our reliability | anyone checking our claims |
+| **pitfall** | *the domain* — "method M fails under condition C" | saves a stranger three days | anyone about to do this work |
+
+Same underlying event, different useful content. *"We retracted the 3 MHz bandwidth cliff"* is
+only interesting if you care about us. *"A brick-wall spectral mask suppresses correlation peak
+height and manufactures an apparent bandwidth cliff — taper it"* is actionable without knowing we
+exist.
+
+**Both framings stay, in different places.** The repo keeps retractions as retractions — that is
+the standing convention here and it exists because a record showing only survivors would
+overstate how much confidence the survivors deserve. The paper carries the same material as
+pitfalls.
+
+> **What keeps the pitfall framing honest:** say which ones we walked into. Not at length — but
+> "we lost three days to this" is evidence that the warning is real, and a list of pitfalls
+> presented as foresight reads as though we knew all along. **The specific misstep is often what
+> makes the warning land**: "a control with no sensitivity is not a control" is abstract advice,
+> while "our control read −0.07 dB where the signal was plainly present, because a 13.7 ppm duty
+> error had put the control positions level with the signal positions" is a measurement.
+
+### Candidate list, survey-relevant, in rough order of how much time each cost
+
+| pitfall | the trap |
+|---|---|
+| **Brick-wall spectral masks** | destabilise peak *position* and suppress peak *height*, manufacturing a bandwidth cliff that is not there. Taper (Tukey). |
+| **Wideband power ≠ occupancy** | it measures **antenna response**. One channel read lowest of all while carrying a 37.5 dB pilot. |
+| **Co-siting does not imply a shared reference** | measured repeatedly — six FM transmitters spanning 7 ppm; two TV channels 2.9 ppb apart and independent. Assuming otherwise changes what a network can do. |
+| **Retuning is not free** | it can wedge the receiver, and an off-by-one in a retune loop corrupts a whole sweep silently. Prefer wide slices; check each channel against the previous. |
+| **Use the actual LO, not the requested one** | they differ, and the difference lands directly in every absolute frequency. |
+| **FM channel power is programme material** | ~10 dB of scatter. Use the 19 kHz pilot. |
+| **Outlier-driven estimators** | ours returned 3.6 / 9.5 / 18.2 / 33.9 / 110 ns on one signal and *improved as bandwidth was removed* — physically backwards, and the tell. Rejecting fit, and MAD beside rms. |
+| **MAD cannot see a tail** | robustness is the point of it, so it is blind by construction to exactly the question you may be asking. |
+| **A control with no sensitivity is not a control** | state the detection floor, or "it did not move" means nothing. |
+| **Name noise types from the TDEV slope** | not from lag-1 autocorrelation. |
+| **Interleave every condition** | a sequential sweep attributes drift to whatever was being swept. A hardware swap does not *look* like a swept condition, which is how we missed it after writing the rule down. |
+| **Check the reference is selected** | a receiver ran on its internal TCXO at +1.35 ppm while its lock indicator read true in both states. |
+
+That list is the part of a survey paper most likely to be cited, because it is the part that
+transfers to a different city and a different receiver.

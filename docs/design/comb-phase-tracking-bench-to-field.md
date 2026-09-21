@@ -69,6 +69,25 @@ The whole thing costs exactly one startup check: `assert 1e9 % per_ns == 0`. 32,
 500 kHz qualify. **450 kHz does not** — `per_ns = 2222`, remainder 10, so it walks 10 ns/s, which
 we measured on a control pair (25000 Hz: −0.004 ± 0.004 ns/s; 25005 Hz: −40.011 ± 0.005 ns/s).
 
+> ### ⚠ CORRECTION 2026-09-20 — one check is not enough, and **64 kHz is the counter-example**
+>
+> The sentence above lists 64 kHz as qualifying. It does qualify *on this rule* — `per_ns` is
+> 15625 and `1e9 % 15625 == 0` — and it is still **unemittable**, because a PEROUT is programmed
+> as a **half**-period in integer nanoseconds and 15625/2 = 7812.5 ns. The part programs 7812 and
+> emits **64004.096 Hz, +64.00 ppm**, which `comb-frequency-choice` records as invisible: the
+> error is linear in harmonic number, as is every line's baseband position, so it is absorbed
+> completely into the fitted frequency scale. The line-fit residual stayed at 0.3 mHz while the
+> answer was 64 ppm wrong.
+>
+> **The arming guard therefore needs two assertions, not one:**
+> ```python
+> assert per_ns % 2 == 0        # half-period is programmable   <- NEW, catches 64 kHz
+> assert 1e9 % per_ns == 0      # epoch is pinned               <- the rule above, unchanged
+> ```
+> They are independent: 64 kHz passes the second and fails the first; 450 kHz passes the first
+> and fails the second. Together they give the realisable set `f = 2^c·5^d, c ≤ 8`.
+> Implemented with its own self-test in `tools/comb_arm_guard.py`.
+
 ## Does the PTP port-offset trick survive? No, and its rationale weakened further
 
 Under **design A** — phase-lock the PHC via frequency-only steering — the injected PPS marks true

@@ -78,6 +78,7 @@ a day.
 Cheaper than any monitor, and each retires a whole class:
 
 ```python
+assert per_ns % 2 == 0            # half-period must be programmable; catches 64 kHz (+64 ppm)
 assert 1e9 % per_ns == 0          # see below -- this one is load-bearing, not hygiene
 assert abs(phc_realtime_ns + 37e9) < 1e6      # else ts2phc locked to the wrong second
 assert servo_n > 0                # else ts2phc is alive but servoing nothing
