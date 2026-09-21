@@ -103,6 +103,7 @@ checkable on disk rather than remembered:
 |---|---|---|
 | 08:50:50 | `wwv-pilot.jsonl` gate record, `32000` scored **23.79 dB**, rivals max 19.14 | working |
 | 14:29:46 – **15:00:44** | `splithalf-3s.jsonl`, **40 comb-referenced blocks** returning ppm ~1.08 with diff_ppm ~0.005 | working |
+| **15:02:41** | `combcurve.json`: `comb_verified: true` with `SDP1: "2 1"` armed | working |
 | **16:55:02** | host boot — the PSU swap and hub removal | — |
 | ~17:30 | `prerun.py` RF proof, both dongles | **undetectable** |
 
@@ -114,6 +115,21 @@ leg. Mechanical cause, frequency-dependent signature.
 
 The PSU/hub work sits inside the bracket and is the leading suspect, **not a proven cause** —
 the window also contains anything else that happened in those two hours, unobserved.
+
+**A fourth citation was offered and is deliberately absent above.** The same run was reported
+as scoring `+24.11 dB, spread 40.0 dB`. That number is **not on disk** — `arm_and_verify`
+returns the rival-grid score dict, and the caller did `ok = bool(arm_and_verify(...))`,
+keeping the truthiness and discarding the evidence, so the score existed only in a terminal.
+It is almost certainly real. **Real and checkable are different properties and only one of
+them belongs in a citation**, so the row above quotes the verdict and the pin state, which
+are on disk, and not the number, which is not. Fixed at source in `d555353`.
+
+The instructive part is where the rule already lived. `wwvrun.py` states it in its own
+comments — *"The verification is a CONDITION OF THE RUN, so it is written into the output
+file, not merely printed. A gate whose result lives only in a log cannot be checked against
+the data afterwards"* — and `combcurve.py` **imports its verifier from that file**.
+Importing a verifier does not import its discipline: the gate was treated as a precondition
+to pass rather than as data to keep.
 
 ## What this changes
 
