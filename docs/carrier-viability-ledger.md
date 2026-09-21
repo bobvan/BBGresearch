@@ -535,6 +535,64 @@ argument. That argument is sound but is **neither the only nor the binding const
 binding ones are null-safety (3) and a measured fringe hop (5). Anything citing WWV as *the* reason
 is citing the weakest link in the chain.
 
+## ⚠ THE RANKING CRITERION HAS CHANGED: an arm must beat ~10 ns RMS
+
+2026-09-21. The multi-arm KF now sets a **spec** on this survey rather than consuming whatever
+it is given (`docs/design/kf-holdover-arm-requirements.md`, the lead). This ledger has ranked
+carriers by what *binds* them; that stays, but there is now a **pass/fail line** across it.
+
+> **An arm must beat ~10 ns RMS to carry a 300 s holdover inside the gen-1 10 ns budget at p90.**
+> A 10 ns arm gives 9.5 ns p90 — exactly on the line.
+
+**Quantity does not substitute for quality.** Eight arms beat one by 2.4×, against an ideal
+√8 = 2.83. Five arms at 50 ns match one arm at 10 ns *at the median* but sit at 18.6 ns at p90,
+so against a **bound** rather than an average, more arms do not rescue a bad one.
+
+### How the ledger sorts against it
+
+| carrier | figure | verdict |
+|---|---|---|
+| **ATSC pilot, single channel** | **1–2.4 ns** | **passes with margin** |
+| ATSC pilot differential (ch26/ch27) | 0.116 ns @ 0.1 s | passes |
+| PN511 two-transmitter differential | ~250 ns (multipath) | **fails, by 25×** |
+| AM transmitter differential | ~60 ns | **fails, by 6×** |
+| FM 19 kHz pilot differential | 13 ns @ 1 s, 157 ns @ 100 s | fails at the τ that matters |
+
+**And √N cannot rescue AM.** At the measured ρ below, reaching a 10 ns arm from 60 ns needs
+**N ≈ 40** stations. The AM census found 2 real carriers of 38 detections. There is no version
+of this where AM becomes a holdover arm — it stays what `datacenter-timing-case` says it is, a
+cold-start rung.
+
+### Measured arm-to-arm correlation, because the KF assumes independence
+
+`var(A−B) = var(A)+var(B) − 2ρ·σ_A·σ_B`, applied to pairs where this ledger records both arms
+and their differential:
+
+| pair | τ (s) | ρ |
+|---|---|---|
+| ch9/ch10 VHF | 0.1 / 1 / 10 | +0.123 / +0.141 / +0.140 |
+| ch26/ch27 UHF | 0.1 / 1 | +0.049 / −0.220 |
+
+**Median ρ = +0.123.** Two ATSC arms through one antenna are only weakly correlated, which
+*supports* the independence assumption. Cost of that residual correlation: at ρ = 0.14 the
+√N benefit falls from 2.83× to **2.01×** at N = 8 — real, but not a collapse.
+
+⚠ **Multipath is NOT common-mode, and the intuition that it is should be resisted.** If it
+were, it would cancel in a two-transmitter differential. It does not: the PN511 differential
+retains **273.8 ns rms about a quadratic**, which is the multipath. Each transmitter has its own
+path, so multipath **adds** — which is also why every differential above is worse than its
+better arm alone.
+
+⚠ **These ρ bound the NON-co-sited case.** ch9/ch10 are low-power stations and may not share a
+tower. Two co-sited full-power arms could be worse and **have never been measured** — it needs
+two co-sited pilots in one capture window, which the RSPduo's 8 MHz could have done and which
+no receiver now on the bench can.
+
+⚠ **The KF assumes an arm continuously available at 1 Hz through the whole outage.** No real
+broadcast arm is. The ch22 overnight run reached 100.00% field-sync availability over 8 h, which
+is the best evidence we have that the assumption is not absurd for ATSC — and it is a single
+channel, single night, single antenna.
+
 ## Can the comb frequency be chosen per job?
 
 Asked by Bob 2026-09-20. **Yes in principle, because the comb never leaves the node** — it is
