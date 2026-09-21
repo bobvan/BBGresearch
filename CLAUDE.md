@@ -168,6 +168,8 @@ should make you go and look. Keywords are deliberate: grep this section first.
 | filter or summarise output | ask what it can no longer show | an aggregation chosen for readability repeatedly removed the thing the check existed to find |
 | call a scatter an instrument's precision | ask how it SCALES with capture length | **scatter in an OUTPUT is not noise in the INSTRUMENT** — it belongs to whatever dominates its variance. Two agents made this error two hours apart on 2026-09-21. Tell: a *corrected* residual smaller than the claimed noise of the correction is impossible |
 | fit a power law to 3-4 points and extrapolate | bound it, don't project it | T^-1.69 from 4 points predicted 0.00047 ppm and the measured bound was >=8.9x above; a steep exponent always breaks somewhere |
+| set a numeric threshold on a residual, score or error | gate on a MULTIPLE OF THE RUN'S OWN MEDIAN, never a constant | the WWV fit residual runs 0.137 Hz at 0.218 s blocks to 0.00024 Hz at 3.495 s — **570x**, so no constant sits above one and below the other. The same gate was 222x TOO TIGHT (destroyed 11,273 blocks) and then 700x TOO LOOSE (11 of 12 blocks reading ±1e6 ppb passed every gate), two days apart |
+| retract or supersede a memory | rewrite its `description:` FIRST, not just the body | **the body is the record; the description is the index.** Recall matches on the description, so a correction that lives only in the body is a correction the reader never reaches. Found live in three files on 2026-09-21, incl. a stale SDP map that would put a driven signal on a strapping pin |
 
 ## What BBG is (project framing, 2026-09-02)
 
