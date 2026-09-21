@@ -70,31 +70,51 @@ def comb_grid_db(x, rate, comb_hz):
     return float(10.0 * np.log10(fold[on] / fold[(on + spb // 2) % spb] + 1e-30))
 
 
-def pps_sigma(x, rate, decim=64, tol_ppm=200.0):
-    """Prominence of a 1 Hz pulse train in the envelope, in units of the envelope's own MAD.
+def pps_sigma(x, rate, decim=16, ppm=60.0, nppm=121):
+    """Prominence of the PPS in the envelope: FOLD at the dongle's HALF-second, and search it.
 
-    Needs >= ~2.5 s so at least two pulses are present: the test is not "there is a big spike"
-    (a burst of interference is also a big spike) but "there are spikes ONE SECOND APART to
-    within the dongle's ppm", which interference does not do."""
+    THREE THINGS THE FIRST VERSION GOT WRONG, all of which made it under-read. It returned a
+    delta of +0.06 on a signal the TICC can see, and that nearly sent someone hunting a cable.
+
+    1. **The i210 cannot emit a pulse.** `PTP_PEROUT_DUTY_CYCLE` returns EOPNOTSUPP on igb, so
+       SDP0 is a 50% SQUARE WAVE -- two edges per second, 500 ms apart, each a broadband
+       impulse. Folding at 1 s uses half the edges; folding at the HALF-second aligns both and
+       doubles the folds. (Bob read this straight off two TICC trigger LEDs flashing ~500 ms
+       apart; the counter then measured chB-chA = 497.5002 ms, stable to 1.5 us over 349 s.)
+    2. **It did not fold at all** -- it took the strongest sample and looked one second away.
+       Folding is where the sensitivity is: our own working method got 91.9 sigma that way.
+    3. **decim=64 averaged over 26.7 us** while a 2.4 MHz-limited edge is ~0.4 us wide,
+       diluting the impulse by ~18 dB before anything else happened.
+
+    The period must be SEARCHED because the dongle's clock is ppm off, and a fixed lag drifts
+    the fold apart over a multi-second capture.
+
+    Returns the best fold prominence over the search. Absolute value carries a
+    multiple-comparisons bias (more bins -> larger max by chance) which is exactly why this is
+    only ever used inside prove_by_toggle: OFF and ON carry the SAME bias and it cancels in
+    the delta.
+    """
     e = np.abs(x).astype(np.float64) ** 2
     m = (e.size // decim) * decim
     e = e[:m].reshape(-1, decim).mean(axis=1)
     r = rate / decim
     if e.size < 2.4 * r:
         raise ValueError(f"need >= 2.4 s for a PPS check, got {e.size/r:.2f} s")
-    base = np.median(e)
-    mad = np.median(np.abs(e - base)) or 1e-30
-    z = (e - base) / (1.4826 * mad)
-    lag = int(round(r))
-    w = max(int(lag * tol_ppm * 1e-6), 2)
-    # Pair up: for the strongest sample, is there another ~1 s away?
-    i = int(np.argmax(z))
+    e = e - np.median(e)
+    t = np.arange(e.size, dtype=np.float64)
     best = 0.0
-    for s in (+1, -1):
-        j0 = i + s * lag
-        for j in range(max(j0 - w, 0), min(j0 + w + 1, z.size)):
-            best = max(best, min(z[i], z[j]))
-    return float(best)
+    for d in np.linspace(-ppm * 1e-6, ppm * 1e-6, nppm):
+        half = (r / 2.0) * (1.0 + d)                  # the DONGLE's half-second
+        nb = int(half)
+        ph = (t % half).astype(np.int64)
+        np.clip(ph, 0, nb - 1, out=ph)
+        prof = np.bincount(ph, weights=e, minlength=nb)
+        cnt = np.bincount(ph, minlength=nb)
+        prof = prof[:nb] / np.maximum(cnt[:nb], 1)
+        med = np.median(prof)
+        mad = np.median(np.abs(prof - med)) or 1e-30
+        best = max(best, float((prof.max() - med) / (1.4826 * mad)))
+    return best
 
 
 def off(dev, pin, chan, sdpout="sdpout.py", sudo=True):
@@ -228,9 +248,14 @@ def _selftest():
             for k in range(-37, 38):
                 x += (0.02 * np.exp(2j * np.pi * (k * 32000.0 + 4000.0) * t)).astype(np.complex64)
         if pps:
-            for s in range(3):
-                i = int(s * rate + 0.12 * rate)
-                x[i:i + 60] += 6.0
+            # A 50% SQUARE, which is all the i210 can emit: edges every HALF second, each a
+            # broadband impulse. The first version of this test modelled a narrow pulse once
+            # per second -- a signal the hardware cannot produce -- so the detector was
+            # validated against the wrong thing and passed while under-reading the real one.
+            for s in range(6):
+                i = int(s * rate / 2 + 0.12 * rate)
+                if i + 60 < nsamp:
+                    x[i:i + 60] += 6.0
         return x
 
     # A FAKE GENERATOR the capture actually follows, so the toggle test is exercised
