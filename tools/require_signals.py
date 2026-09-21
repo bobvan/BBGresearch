@@ -30,8 +30,19 @@ import numpy as np
 
 COMB_MIN_DB = 8.0        # on-grid vs mid-grid with the comb ON, carriers notched
 COMB_MIN_DELTA_DB = 6.0  # and it must RISE by this much when the comb is switched on
-PPS_MIN_SIGMA = 8.0      # paired-pulse prominence with the PPS ON
-PPS_MIN_DELTA = 4.0      # and it must RISE by this much when the PPS is switched on
+# ⚠ THE PPS NULL IS NOT 1.0 AND IT MOVES WITH THE BIN COUNT.
+# pps_sigma returns prof.max(), a maximum over every phase bin, so the null is inflated by
+# multiple comparisons. MEASURED on pure noise plus ATSC-like payload, 12 trials each:
+#     decim  8  (150000 fold bins)  null median 6.48, max 7.87
+#     decim 16  ( 75000 fold bins)  null median 6.12, max 6.74
+#     decim 32  ( 37500 fold bins)  null median 5.41, max 7.12
+# The first version of this file used PPS_MIN_SIGMA = 8.0 -- barely above an observed null
+# maximum of 7.87, i.e. roughly one standard deviation of margin, and a noise realisation
+# could have passed it. A real pulse reads ~1900 sigma, so the dynamic range between null and
+# detection is >100x and raising the bar costs nothing.
+# ⚠ RE-DERIVE THESE IF `decim` CHANGES: the null rises with the number of fold bins.
+PPS_MIN_SIGMA = 15.0     # ~14 sd above the measured null median; a real pulse is ~1900
+PPS_MIN_DELTA = 8.0      # null-to-null swing is <= 2.5; this is >3x that
 BRACKET_TOL_DB = 3.0     # the two OFF readings must agree, or something else moved
 
 
@@ -70,7 +81,7 @@ def comb_grid_db(x, rate, comb_hz):
     return float(10.0 * np.log10(fold[on] / fold[(on + spb // 2) % spb] + 1e-30))
 
 
-def pps_sigma(x, rate, decim=16, ppm=60.0, nstage=17):
+def pps_sigma(x, rate, decim=16, ppm=60.0, nstage=17, return_phase=False):
     """Prominence of the PPS in the envelope: FOLD at the dongle's HALF-second, and search it.
 
     THREE THINGS THE FIRST VERSION GOT WRONG, all of which made it under-read. It returned a
@@ -103,6 +114,8 @@ def pps_sigma(x, rate, decim=16, ppm=60.0, nstage=17):
     e = e - np.median(e)
     t = np.arange(e.size, dtype=np.float64)
 
+    best_ph = [0.0, 0.0]
+
     def at(d):
         half = (r / 2.0) * (1.0 + d)                  # the DONGLE's half-second
         nb = int(half)
@@ -111,7 +124,10 @@ def pps_sigma(x, rate, decim=16, ppm=60.0, nstage=17):
         prof = prof / np.maximum(np.bincount(ph, minlength=nb)[:nb], 1)
         med = np.median(prof)
         mad = np.median(np.abs(prof - med)) or 1e-30
-        return float((prof.max() - med) / (1.4826 * mad))
+        sig = float((prof.max() - med) / (1.4826 * mad))
+        if sig > best_ph[0]:
+            best_ph[:] = [sig, int(np.argmax(prof)) / r]   # phase within the half-second, s
+        return sig
 
     # COARSE THEN FINE. The fold prominence is smooth in the trial period, so a flat scan
     # spends most of its work far from the answer. Two stages give finer resolution than a
@@ -123,7 +139,13 @@ def pps_sigma(x, rate, decim=16, ppm=60.0, nstage=17):
     c = ds[int(np.argmax(sc))]
     step = 2 * span / (nstage - 1)
     fine = np.linspace(c - step, c + step, nstage)
-    return max(max(sc), max(at(d) for d in fine))
+    out = max(max(sc), max(at(d) for d in fine))
+    # THE ARGMAX IS A PHASE, and it is free -- but it is referenced to the CAPTURE START,
+    # not to the second. The dongle has no hardware timestamps, so "present at +499.97 ms
+    # past the second" is NOT available from this alone. It becomes an absolute phase only
+    # when referenced to the comb grid in the SAME capture, which is the comb-epoch
+    # machinery, not a byproduct of this detector.
+    return (out, best_ph[1]) if return_phase else out
 
 
 def off(dev, pin, chan, sdpout="sdpout.py", sudo=True):
