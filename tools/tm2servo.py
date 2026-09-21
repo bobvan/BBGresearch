@@ -245,123 +245,127 @@ def tm2_stream(fd, seconds):
                    (timeBase == 2 and valid), flags, timeBase, valid)
 
 # ---------------------------------------------------------------- commands
-dev, ser, cmd = sys.argv[1], sys.argv[2], sys.argv[3]
-phc = Phc(dev); fd = open_raw(ser)
+# Guarded so this file can be IMPORTED as a library.  It could not be: argv was parsed at
+# module level, so `from tm2servo import tm2_stream` raised IndexError on sys.argv[2].
+# The KF needs tm2_stream as the EXTINT arm's reader, and sdpout.py has the same wart.
+if __name__ == "__main__":
+    dev, ser, cmd = sys.argv[1], sys.argv[2], sys.argv[3]
+    phc = Phc(dev); fd = open_raw(ser)
 
-def drift_over(seconds, label):
-    """Return ns/s of phase slope, and the samples, printing squelch/filter health."""
-    xs, sq = [], 0
-    for ph, acc, ok, _fl, _tb, _v in tm2_stream(fd, seconds):
-        if not ok: sq += 1; continue
-        xs.append(ph)
-    if len(xs) < 4: sys.exit(f"  only {len(xs)} usable samples ({sq} squelched) -- aborting")
-    n = len(xs); t = list(range(n)); mt = sum(t)/n; mv = sum(xs)/n
-    b = sum((a-mt)*(v-mv) for a, v in zip(t, xs))/sum((a-mt)**2 for a in t)
-    print(f"  {label}: n={n} squelched={sq}  slope {b:+.1f} ns/s  mean phase {mv/1e6:+.3f} ms")
-    return b, xs
+    def drift_over(seconds, label):
+        """Return ns/s of phase slope, and the samples, printing squelch/filter health."""
+        xs, sq = [], 0
+        for ph, acc, ok, _fl, _tb, _v in tm2_stream(fd, seconds):
+            if not ok: sq += 1; continue
+            xs.append(ph)
+        if len(xs) < 4: sys.exit(f"  only {len(xs)} usable samples ({sq} squelched) -- aborting")
+        n = len(xs); t = list(range(n)); mt = sum(t)/n; mv = sum(xs)/n
+        b = sum((a-mt)*(v-mv) for a, v in zip(t, xs))/sum((a-mt)**2 for a in t)
+        print(f"  {label}: n={n} squelched={sq}  slope {b:+.1f} ns/s  mean phase {mv/1e6:+.3f} ms")
+        return b, xs
 
-if cmd == "gain":
-    f0 = phc.get_freq_ppb()
-    print(f"  current adjfine = {f0:+.1f} ppb")
-    d0, _ = drift_over(20, "baseline")
-    TEST = 100_000.0                                      # +100 ppm
-    phc.set_freq_ppb(f0 + TEST); print(f"  applied {f0+TEST:+.1f} ppb (+100 ppm test)")
-    d1, _ = drift_over(20, "stepped ")
-    phc.set_freq_ppb(f0); print(f"  restored {f0:+.1f} ppb")
-    dd = d1 - d0
-    print(f"\n  drift changed {dd:+.1f} ns/s for {TEST/1000:+.0f} ppb applied")
-    print(f"  gain = {dd/TEST:+.4f} ns/s per ppb.  Expect -1.0000:")
-    print(f"    a POSITIVE frequency adjustment speeds the PHC up, so our edge arrives EARLIER")
-    print(f"    each second and the measured phase DECREASES.")
-    print(f"  => servo sign is {'CORRECT as written' if dd < 0 else '*** INVERTED -- flip it ***'}")
+    if cmd == "gain":
+        f0 = phc.get_freq_ppb()
+        print(f"  current adjfine = {f0:+.1f} ppb")
+        d0, _ = drift_over(20, "baseline")
+        TEST = 100_000.0                                      # +100 ppm
+        phc.set_freq_ppb(f0 + TEST); print(f"  applied {f0+TEST:+.1f} ppb (+100 ppm test)")
+        d1, _ = drift_over(20, "stepped ")
+        phc.set_freq_ppb(f0); print(f"  restored {f0:+.1f} ppb")
+        dd = d1 - d0
+        print(f"\n  drift changed {dd:+.1f} ns/s for {TEST/1000:+.0f} ppb applied")
+        print(f"  gain = {dd/TEST:+.4f} ns/s per ppb.  Expect -1.0000:")
+        print(f"    a POSITIVE frequency adjustment speeds the PHC up, so our edge arrives EARLIER")
+        print(f"    each second and the measured phase DECREASES.")
+        print(f"  => servo sign is {'CORRECT as written' if dd < 0 else '*** INVERTED -- flip it ***'}")
 
-elif cmd == "step":
-    _, xs = drift_over(10, "before  ")
-    ph = xs[-1]
-    print(f"  stepping PHC by {-ph} ns (from TM2, i.e. PPS-latched truth, not a clock read)")
-    phc.step_ns(-ph)
-    time.sleep(2)
-    _, xs2 = drift_over(10, "after   ")
-    print(f"\n  phase {ph/1e6:+.3f} ms -> {xs2[-1]/1e6:+.3f} ms")
-    if abs(xs2[-1]) > 400_000_000:
-        print("  *** REFUSING: |phase| > 400 ms after a step.  Stepping a PHC with PEROUT armed")
-        print("      produced a 500 MS PEROUT OFFSET in 9 of 10 PePPAR runs on an i226 -- and")
-        print("      500 ms is exactly our +/-500 ms wrap boundary, so the error is of")
-        print("      ambiguous sign and a servo would chase it. Re-arm the PEROUT and retry.")
-        sys.exit(2)
-    print("  (the inversion is compensated inside step_ns; a DOUBLING here would mean it is not)")
+    elif cmd == "step":
+        _, xs = drift_over(10, "before  ")
+        ph = xs[-1]
+        print(f"  stepping PHC by {-ph} ns (from TM2, i.e. PPS-latched truth, not a clock read)")
+        phc.step_ns(-ph)
+        time.sleep(2)
+        _, xs2 = drift_over(10, "after   ")
+        print(f"\n  phase {ph/1e6:+.3f} ms -> {xs2[-1]/1e6:+.3f} ms")
+        if abs(xs2[-1]) > 400_000_000:
+            print("  *** REFUSING: |phase| > 400 ms after a step.  Stepping a PHC with PEROUT armed")
+            print("      produced a 500 MS PEROUT OFFSET in 9 of 10 PePPAR runs on an i226 -- and")
+            print("      500 ms is exactly our +/-500 ms wrap boundary, so the error is of")
+            print("      ambiguous sign and a servo would chase it. Re-arm the PEROUT and retry.")
+            sys.exit(2)
+        print("  (the inversion is compensated inside step_ns; a DOUBLING here would mean it is not)")
 
-elif cmd == "run":
-    secs = float(sys.argv[4]) if len(sys.argv) > 4 else 120.0
-    # Tunable from the environment so a sweep does not need an edit per point.
-    # zeta = kp / (2*sqrt(ki)); omega_n = sqrt(ki); time constant ~ 1/(zeta*omega_n).
-    KP = float(os.environ.get("KP", 0.044))
-    KI = float(os.environ.get("KI", 0.001))
-    f0 = phc.get_freq_ppb()
-    servo = PIServo(KP, KI, initial_freq=f0)
-    # MEASURED 2026-09-19: the late-edge filter belongs OUTSIDE this loop, not inside it.
-    # Raw TM2 with the servo disconnected gave 0 late / 0 early beyond 50 ns in 184
-    # predictions -- the ZED-X20P shows no ringing (the F9P showed 24.8%).  Inside the loop
-    # the same filter rejected 31% of edges, because a PI changes the frequency every sample
-    # and a LINEAR predictor cannot track a drift the servo is actively bending.  The filter
-    # was rejecting the servo's own control action.
-    #   reject_ns=0 disables it; pass a threshold to re-enable on a receiver that needs one.
-    rej = float(sys.argv[5]) if len(sys.argv) > 5 else 0.0
-    filt = LateEdgeFilter(reject_ns=rej) if rej > 0 else None
-    print(f"  PI kp={KP} ki={KI}  starting from adjfine {f0:+.1f} ppb, {secs:.0f} s")
-    print(f"  {'t':>5} {'phase ns':>10} {'freq ppb':>11}  notes")
-    logf = open(os.environ["LOG"], "w") if os.environ.get("LOG") else None
-    t0 = time.time(); hist = []
-    for ph, acc, ok, _fl, _tb, _v in tm2_stream(fd, secs):
-        note = ""
-        if not ok:
-            # A squelched sample used to be printed and dropped.  During an
-            # antenna pull the squelched samples ARE the measurement, so they
-            # are logged with their flag bits and never silently discarded.
-            if logf:
-                logf.write(f"{time.time()-t0:.3f},{ph},SQUELCHED,{_fl},{_tb},{int(_v)},{acc}\n"); logf.flush()
-            print(f"  {time.time()-t0:5.0f} {ph:10d} {'--':>11}  SQUELCHED  "
-                  f"flags=0x{_fl:02x} timeBase={_tb} valid={int(_v)}")
-            continue
-        if filt and not filt.accept(time.time()-t0, ph): print(f"  {time.time()-t0:5.0f} {ph:10d} {'--':>11}  late-edge reject"); continue
-        f = servo.update(float(ph), 1.0)
-        phc.set_freq_ppb(f); hist.append(ph)
-        if logf: logf.write(f"{time.time()-t0:.3f},{ph},{f:.1f},{_fl},{_tb},{int(_v)},{acc}\n"); logf.flush()
-        if len(hist) % 5 == 1 or abs(ph) < 100:
-            print(f"  {time.time()-t0:5.0f} {ph:10d} {f:+11.1f}  {note}")
-    if len(hist) > 10:
-        import statistics
-        tail = hist[-min(30, len(hist)//2):]
-        if filt: print(f"\n  filter: accepted {filt.n_acc} rejected {filt.n_rej} rebaselined {filt.n_rebase}")
-        else:    print(f"\n  filter: DISABLED (receiver measured clean)")
-        print(f"  last {len(tail)} samples: mean {statistics.mean(tail):+.1f} ns  "
-              f"RMS {(sum(x*x for x in tail)/len(tail))**0.5:.1f} ns  sd {statistics.pstdev(tail):.1f} ns")
+    elif cmd == "run":
+        secs = float(sys.argv[4]) if len(sys.argv) > 4 else 120.0
+        # Tunable from the environment so a sweep does not need an edit per point.
+        # zeta = kp / (2*sqrt(ki)); omega_n = sqrt(ki); time constant ~ 1/(zeta*omega_n).
+        KP = float(os.environ.get("KP", 0.044))
+        KI = float(os.environ.get("KI", 0.001))
+        f0 = phc.get_freq_ppb()
+        servo = PIServo(KP, KI, initial_freq=f0)
+        # MEASURED 2026-09-19: the late-edge filter belongs OUTSIDE this loop, not inside it.
+        # Raw TM2 with the servo disconnected gave 0 late / 0 early beyond 50 ns in 184
+        # predictions -- the ZED-X20P shows no ringing (the F9P showed 24.8%).  Inside the loop
+        # the same filter rejected 31% of edges, because a PI changes the frequency every sample
+        # and a LINEAR predictor cannot track a drift the servo is actively bending.  The filter
+        # was rejecting the servo's own control action.
+        #   reject_ns=0 disables it; pass a threshold to re-enable on a receiver that needs one.
+        rej = float(sys.argv[5]) if len(sys.argv) > 5 else 0.0
+        filt = LateEdgeFilter(reject_ns=rej) if rej > 0 else None
+        print(f"  PI kp={KP} ki={KI}  starting from adjfine {f0:+.1f} ppb, {secs:.0f} s")
+        print(f"  {'t':>5} {'phase ns':>10} {'freq ppb':>11}  notes")
+        logf = open(os.environ["LOG"], "w") if os.environ.get("LOG") else None
+        t0 = time.time(); hist = []
+        for ph, acc, ok, _fl, _tb, _v in tm2_stream(fd, secs):
+            note = ""
+            if not ok:
+                # A squelched sample used to be printed and dropped.  During an
+                # antenna pull the squelched samples ARE the measurement, so they
+                # are logged with their flag bits and never silently discarded.
+                if logf:
+                    logf.write(f"{time.time()-t0:.3f},{ph},SQUELCHED,{_fl},{_tb},{int(_v)},{acc}\n"); logf.flush()
+                print(f"  {time.time()-t0:5.0f} {ph:10d} {'--':>11}  SQUELCHED  "
+                      f"flags=0x{_fl:02x} timeBase={_tb} valid={int(_v)}")
+                continue
+            if filt and not filt.accept(time.time()-t0, ph): print(f"  {time.time()-t0:5.0f} {ph:10d} {'--':>11}  late-edge reject"); continue
+            f = servo.update(float(ph), 1.0)
+            phc.set_freq_ppb(f); hist.append(ph)
+            if logf: logf.write(f"{time.time()-t0:.3f},{ph},{f:.1f},{_fl},{_tb},{int(_v)},{acc}\n"); logf.flush()
+            if len(hist) % 5 == 1 or abs(ph) < 100:
+                print(f"  {time.time()-t0:5.0f} {ph:10d} {f:+11.1f}  {note}")
+        if len(hist) > 10:
+            import statistics
+            tail = hist[-min(30, len(hist)//2):]
+            if filt: print(f"\n  filter: accepted {filt.n_acc} rejected {filt.n_rej} rebaselined {filt.n_rebase}")
+            else:    print(f"\n  filter: DISABLED (receiver measured clean)")
+            print(f"  last {len(tail)} samples: mean {statistics.mean(tail):+.1f} ns  "
+                  f"RMS {(sum(x*x for x in tail)/len(tail))**0.5:.1f} ns  sd {statistics.pstdev(tail):.1f} ns")
 
-elif cmd == "coast":
-    # Converge, then SQUELCH CORRECTLY and let the PHC coast.
-    #
-    # This is the holdover arm of "is it better to follow a degraded receiver or
-    # to stop listening?".  Getting it right requires holding the servo's
-    # frequency ESTIMATE (the integral), not its instantaneous output -- see
-    # PIServo.hold_freq.  Three earlier attempts at this measurement were all
-    # too pessimistic about coasting, twice because the coast inherited a bad
-    # frequency from a poorly-converged arm and once because it froze the
-    # proportional kick.
-    secs = float(sys.argv[4]) if len(sys.argv) > 4 else 300.0
-    KP = float(os.environ.get("KP", 0.704)); KI = float(os.environ.get("KI", 0.256))
-    f0 = phc.get_freq_ppb()
-    servo = PIServo(KP, KI, initial_freq=f0)
-    logf = open(os.environ["LOG"], "w") if os.environ.get("LOG") else None
-    print(f"  converging {secs:.0f} s at kp={KP} ki={KI} from {f0:+.1f} ppb")
-    t0 = time.time(); n = 0
-    for ph, acc, ok, _fl, _tb, _v in tm2_stream(fd, secs):
-        if not ok: continue
-        f = servo.update(float(ph), 1.0); phc.set_freq_ppb(f); n += 1
-        if logf: logf.write(f"{time.time()-t0:.3f},{ph},{f:.1f},{_fl},{_tb},{int(_v)},{acc}\n"); logf.flush()
-    hold = servo.hold_freq()
-    print(f"\n  converged on {n} samples")
-    print(f"  instantaneous output : {servo.freq:+.1f} ppb   <- freezing THIS is the bug")
-    print(f"  held (integral only) : {hold:+.1f} ppb")
-    print(f"  difference           : {servo.freq - hold:+.1f} ppb of proportional kick discarded")
-    phc.set_freq_ppb(hold)
-    print(f"\n  COAST START {time.strftime('%H:%M:%S', time.gmtime())} UTC -- PHC now open loop at {hold:+.1f} ppb")
+    elif cmd == "coast":
+        # Converge, then SQUELCH CORRECTLY and let the PHC coast.
+        #
+        # This is the holdover arm of "is it better to follow a degraded receiver or
+        # to stop listening?".  Getting it right requires holding the servo's
+        # frequency ESTIMATE (the integral), not its instantaneous output -- see
+        # PIServo.hold_freq.  Three earlier attempts at this measurement were all
+        # too pessimistic about coasting, twice because the coast inherited a bad
+        # frequency from a poorly-converged arm and once because it froze the
+        # proportional kick.
+        secs = float(sys.argv[4]) if len(sys.argv) > 4 else 300.0
+        KP = float(os.environ.get("KP", 0.704)); KI = float(os.environ.get("KI", 0.256))
+        f0 = phc.get_freq_ppb()
+        servo = PIServo(KP, KI, initial_freq=f0)
+        logf = open(os.environ["LOG"], "w") if os.environ.get("LOG") else None
+        print(f"  converging {secs:.0f} s at kp={KP} ki={KI} from {f0:+.1f} ppb")
+        t0 = time.time(); n = 0
+        for ph, acc, ok, _fl, _tb, _v in tm2_stream(fd, secs):
+            if not ok: continue
+            f = servo.update(float(ph), 1.0); phc.set_freq_ppb(f); n += 1
+            if logf: logf.write(f"{time.time()-t0:.3f},{ph},{f:.1f},{_fl},{_tb},{int(_v)},{acc}\n"); logf.flush()
+        hold = servo.hold_freq()
+        print(f"\n  converged on {n} samples")
+        print(f"  instantaneous output : {servo.freq:+.1f} ppb   <- freezing THIS is the bug")
+        print(f"  held (integral only) : {hold:+.1f} ppb")
+        print(f"  difference           : {servo.freq - hold:+.1f} ppb of proportional kick discarded")
+        phc.set_freq_ppb(hold)
+        print(f"\n  COAST START {time.strftime('%H:%M:%S', time.gmtime())} UTC -- PHC now open loop at {hold:+.1f} ppb")
