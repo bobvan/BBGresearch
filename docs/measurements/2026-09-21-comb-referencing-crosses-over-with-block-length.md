@@ -9,7 +9,7 @@ the long-block end is a 5-block pilot and will firm up from the run in progress.
 | | short blocks | long blocks |
 |---|---|---|
 | samples / block | 524 288 (0.218 s) | **8 400 000 (3.495 s)** |
-| host / pad | NewHat, 7 dB | MadHat, 13 dB, **post-phase-fix comb** |
+| host / comb pad | NewHat, 7 dB | MadHat, **7 dB** (same card, relocated), **post-phase-fix comb** |
 | comb fit residual (median) | 0.137 Hz | **0.00017 Hz** |
 | uncorrected scatter | 17 ppb | 12.01 ppb |
 | **comb-corrected scatter** | **635 ppb** | **4.18 ppb** |
@@ -19,10 +19,46 @@ the long-block end is a 5-block pilot and will firm up from the run in progress.
 more noise than the error it removes; at 3.5 s it removes nearly three quarters of the
 scatter. **The crossover lies between 0.22 s and 3.5 s and is unmeasured.**
 
-Note the two ends differ in host, pad and comb phase as well as block length, so the
-bracket is not a controlled sweep. What makes it usable anyway is the direction and
-magnitude of the change — a 48×/2.9× sign reversal is not produced by a 6 dB pad
-difference.
+Note the two ends differ in host and comb phase as well as block length, so the bracket is
+not a controlled sweep. But **the pad is not one of the differences, and that is measured,
+not remembered** — see below. What makes the bracket usable is the direction and magnitude
+of the change: a 48×/2.9× sign reversal is not produced by the ~2 dB of comb level that
+separates the two ends.
+
+## ⚠ CORRECTION 2026-09-21 — the long-block arm ran behind 7 dB, not 13 dB
+
+The table first recorded the long-block arm as "MadHat, 13 dB". **That was wrong**, and it
+was wrong in the way this project keeps retracting numbers for: I wrote a condition from
+memory instead of reading it off the data. 13 dB is a real value the comb pad has held —
+it was the settled setting from 2026-09-17 until Bob moved it to 7 dB on 2026-09-18 — and
+a separate 30 dB→13 dB swap was discussed the night before the long-block arm and **did
+not happen**. Either could have put the number in my head; neither was true of the run.
+
+The comb's own level settles it, on the same dongle at the same 10 MHz:
+
+| run | block | host | comb discriminant (median) | carrier SNR |
+|---|---|---|---|---|
+| 2026-09-19 22:12 → 09-20 05:12 | 0.110 s | NewHat | 23.64 dB (sd 3.77, n=3515) | 53.02 dB |
+| 2026-09-20 06:23 → 09:23 · **short arm** | 0.218 s | NewHat | **24.28 dB** (sd 4.72, n=1787) | 54.91 dB |
+| 2026-09-21 08:52 · **long arm** | 3.495 s | MadHat | **26.20 dB** (sd 1.90, n=5) | 59.64 dB |
+| 2026-09-21 09:08 → (run in progress) | 3.495 s | MadHat | 25.43 dB (n=28) | 59.85 dB |
+
+**Total spread 2.6 dB across a 32× change in block length, a host change and the comb
+phase fix.** A 6 dB pad step does not fit inside that, and the 17 dB step of a 30→13 dB
+swap is not close. The pad did not move: **both arms ran behind the same 7 dB comb pad.**
+
+Two consequences, and the first is the one that matters:
+
+- **The caveat above gets stronger, not weaker.** Pad comes off the list of uncontrolled
+  differences entirely, leaving host, comb phase and date. The sign reversal now has to be
+  explained against ~2 dB of comb level rather than 6.
+- **"Different host" overstates the change.** The same i210 card, comb generation and
+  injector chain were physically moved from NewHat to MadHat between the two arms. The
+  comb source is not a second instrument; it is the same one, relocated.
+
+Correction prompted by the lead, who noticed the table asserted a pad it could not source
+and asked for it to be checked against something measured. A pad value is a condition, and
+a number without its conditions is not a result — including when the number is mine.
 
 ## The comb estimate is tracking real wander, not adding noise
 

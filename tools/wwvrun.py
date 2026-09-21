@@ -247,6 +247,7 @@ def arm_and_verify(comb_hz, radio_obj, ptp_dev="/dev/ptp0", pin=1, chan=1):
 
 
 def verify_comb_spacing(declared_hz, r, nfft=1 << 19, min_spread_db=6.0,
+                        n_captures=9,
                         rivals=(12800, 16000, 25000,
                                 32000, 50000, 64000, 80000)):
     """Confirm from the RF that the armed comb matches what we declare.
@@ -258,18 +259,42 @@ def verify_comb_spacing(declared_hz, r, nfft=1 << 19, min_spread_db=6.0,
     A PEROUT period CANNOT be read back from the hardware, so this is the only
     evidence of what is actually being emitted.
     """
-    x, rep = r.capture(nfft)
-    if x is None:
-        raise SystemExit("comb verification: capture failed")
-    w = np.hanning(len(x)).astype(np.float32)
-    P = np.abs(np.fft.fftshift(np.fft.fft(x * w))) ** 2
-    f = np.fft.fftshift(np.fft.fftfreq(len(x), 1.0 / r.rate))
-    def disc(sp, nl=40):
-        def pw(off):
-            v = [P[int(np.argmin(np.abs(f - (n * sp + off))))] for n in range(-nl, nl + 1)]
-            return 10 * np.log10(np.median(v) + 1e-30)
-        return pw(0.0) - pw(sp / 2)
-    scores = {sp: disc(float(sp)) for sp in rivals}
+    # MEDIAN OVER N CAPTURES, never one.
+    # MEASURED 2026-09-21: single-capture spread is sd 2.54 dB at 9.984 MHz
+    # (range -2.15..+5.70 over 12 captures) and sd 9.38 dB at 1.024 MHz
+    # (+9.6..+38.4). A gate reading one capture is reading noise -- the
+    # 2026-09-20 stand-down quoted "+3.1 dB at 10 MHz" from a single capture,
+    # which sits inside the spread of a distribution whose median is -0.16 dB.
+    # The verdict was right; the number it rested on was not measured.
+    #
+    # nl is also capped so the grid stays inside Nyquist: at 32 kHz on a
+    # 2.4 MS/s capture the last fully in-band index is 37, and beyond it
+    # argmin CLAMPS out-of-band points onto the edge bin, folding
+    # filter-rolloff samples into the median (measured: +15.2 dB at nl=37
+    # degrading to +9.1 dB at nl=45 on one capture).
+    f = np.fft.fftshift(np.fft.fftfreq(nfft, 1.0 / r.rate))
+    w = np.hanning(nfft).astype(np.float32)
+    nyq = r.rate / 2.0
+    per_capture = []
+    for _ in range(n_captures):
+        x, rep = r.capture(nfft)
+        if x is None or not rep.get("clean"):
+            continue
+        P = np.abs(np.fft.fftshift(np.fft.fft(x[:nfft] * w))) ** 2
+        def disc(sp):
+            nl = int(nyq // sp) - 1            # stay strictly in band
+            def pw(off):
+                v = [P[int(np.argmin(np.abs(f - (k * sp + off))))]
+                     for k in range(-nl, nl + 1)]
+                return 10 * np.log10(np.median(v) + 1e-30)
+            return pw(0.0) - pw(sp / 2)
+        per_capture.append({sp: disc(float(sp)) for sp in rivals})
+    if len(per_capture) < max(3, n_captures // 2):
+        raise SystemExit(f"comb verification: only {len(per_capture)} clean captures "
+                         f"of {n_captures} -- not enough to judge")
+    import statistics as _st
+    scores = {sp: _st.median([c[sp] for c in per_capture]) for sp in rivals}
+    print(f"  comb verify: median of {len(per_capture)} captures")
     best = max(scores, key=scores.get)
     spread = max(scores.values()) - min(scores.values())
     line = "  ".join(f"{k/1000:g}k:{v:+.1f}" for k, v in sorted(scores.items()))
