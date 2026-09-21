@@ -76,10 +76,28 @@ def load(path):
     return blocks
 
 
+NOMINAL_PINS = {"SDP0": "2 0", "SDP1": "0 0"}
+
+
 def count_vs_time(blocks, n, sd_max=SD_MAX):
-    """Sliding windows of n blocks; each reported at the time of its FIRST block."""
+    """Sliding windows of n blocks; each reported at the time of its FIRST block.
+
+    BLOCKS WHOSE PIN STATE IS OFF-NOMINAL ARE FORCED TO NaN, which makes every window
+    containing one fail rather than average it in.  This is the entire purpose of
+    logging the pin state per block, and omitting it produced a spurious result on the
+    first real run: three contaminated blocks near 23:06-23:10 UTC dragged the n=100
+    count to 7-8, and when the sliding window finally cleared them the count "rose" to
+    39.  That reads exactly like a sunset onset and is nothing but our own comb tests
+    leaving the window.  A condition column that is recorded but not APPLIED is worse
+    than none, because it looks like diligence.
+    """
     slots = sorted({int(k) for b in blocks for k in b["offsets"]})
-    series = {s: np.array([b["offsets"].get(str(s), np.nan) for b in blocks], float)
+
+    def ok(b):
+        return all(b.get("pins", {}).get(k) == v for k, v in NOMINAL_PINS.items())
+
+    series = {s: np.array([b["offsets"].get(str(s), np.nan) if ok(b) else np.nan
+                           for b in blocks], float)
               for s in slots}
     out = []
     for a in range(0, len(blocks) - n + 1):
@@ -110,7 +128,13 @@ def main():
     dirty = [b for b in blocks if not b.get("clean", True)]
     armed = {b["pins"].get("SDP1", "?") for b in blocks if "pins" in b}
     print(f"{len(blocks)} blocks  {blocks[0]['utc']} -> {blocks[-1]['utc']}")
+    offnom = [b for b in blocks
+              if not all(b.get("pins", {}).get(k) == v for k, v in NOMINAL_PINS.items())]
     print(f"  not-clean blocks: {len(dirty)}   SDP1 states seen: {armed or '(none logged)'}")
+    print(f"  OFF-NOMINAL pin state: {len(offnom)} blocks, excluded (every window "
+          f"containing one fails)"
+          + ("".join(f"\n    {b['utc']} SDP0={b['pins']['SDP0']} SDP1={b['pins']['SDP1']}"
+                     for b in offnom) if offnom else ""))
     if armed - {"0 0"}:
         print("  ** SDP1 WAS ARMED IN SOME BLOCKS -- the comb contaminant returned mid-run **")
 
