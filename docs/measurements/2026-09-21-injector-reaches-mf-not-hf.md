@@ -88,11 +88,37 @@ All three failures pointed the same way — toward confirming the belief already
 was only reached because a colleague's framing made the negative result expensive enough
 to test properly.
 
+## ⚠ CORRECTION, same evening: this is a REGRESSION, not a design roll-off
+
+The first version of this section called the frequency dependence a roll-off and named the
+7 dB comb pad against the comb's 1/f envelope as the leading cause. **That is wrong, and it
+is wrong in the direction that would have made Bob stop looking**, because a roll-off is a
+characteristic you live with while a regression is a fault you find. Credit: Caleb, who
+produced the history.
+
+**The 10 MHz path was verified working two hours before it vanished**, and both ends are
+checkable on disk rather than remembered:
+
+| time | evidence | 10 MHz comb |
+|---|---|---|
+| 08:50:50 | `wwv-pilot.jsonl` gate record, `32000` scored **23.79 dB**, rivals max 19.14 | working |
+| 14:29:46 – **15:00:44** | `splithalf-3s.jsonl`, **40 comb-referenced blocks** returning ppm ~1.08 with diff_ppm ~0.005 | working |
+| **16:55:02** | host boot — the PSU swap and hub removal | — |
+| ~17:30 | `prerun.py` RF proof, both dongles | **undetectable** |
+
+So both facts hold at once and they are not in tension: **the effect is frequency-dependent
+(MF present, 10 MHz absent, same dongle, same evening) AND the 10 MHz path was good hours
+earlier.** Together they describe a fault introduced inside that window whose loss rises
+with frequency — a partially seated connector, a disturbed pad, a cracked joint on the comb
+leg. Mechanical cause, frequency-dependent signature.
+
+The PSU/hub work sits inside the bracket and is the leading suspect, **not a proven cause** —
+the window also contains anything else that happened in those two hours, unobserved.
+
 ## What this changes
 
-- The injector is **not disconnected**. Something rolls off toward HF — the 7 dB comb pad
-  against the comb's 1/f envelope is the leading candidate, and the level, not the cabling,
-  is what needs attention.
+- The injector is **not disconnected**, and it is **not a design limit either**. It is a
+  regression with a last-known-good timestamp, which is a much smaller thing to hunt.
 - **Comb-referenced work at MF is available now.** An earlier note declaring all
   comb-referenced measurement blocked was wrong; it is blocked at 10 MHz, not at MF.
 - BBG1's leg remains untested at MF, and a null at 10 MHz — the frequency where the comb
