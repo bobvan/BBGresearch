@@ -574,8 +574,28 @@ and their differential:
 | ch26/ch27 UHF | 0.1 / 1 | +0.049 / −0.220 |
 
 **Median ρ = +0.123.** Two ATSC arms through one antenna are only weakly correlated, which
-*supports* the independence assumption. Cost of that residual correlation: at ρ = 0.14 the
-√N benefit falls from 2.83× to **2.01×** at N = 8 — real, but not a collapse.
+*supports* the independence assumption.
+
+⚠ **What that correlation COSTS is not settled, and my figure is an optimistic bound.**
+`√(N/(1+(N−1)ρ))` gives 2.83× → **2.01×** at N = 8, i.e. ~29%. But that formula describes
+**averaging N correlated measurements once**, and the filter is also weighting them against its
+own clock model across a 300 s outage — a different and harder problem. The lead's exploratory
+runs put the cost **roughly at halving** rather than shaving 29%, though their two runs disagree
+with each other by as much as they disagree with the formula (25–60 seeds is not enough for a
+median of |error| on a random walk); a 400-seed version is running. **Treat 2.01× as an upper
+bound on the benefit** — averaging is the best a combiner can do, so the filter can only be
+worse. Quote the simulated number when it settles, not this one.
+
+**Correlated BIAS costs nothing; correlated NOISE is what hurts.** Confirmed in simulation, identical
+to the digit across both runs: while EXTINT is up, each arm's bias is observed individually as
+`z_i − phase`, so a shared component in the true biases never enters. That means ρ above — a
+*noise* correlation — is the quantity that matters, and it is the one measured here.
+
+⚠ **The unmeasured danger is neither of those: correlated bias DRIFT.** All arms' biases
+wandering together during an outage is indistinguishable from a clock phase error, which is the
+degeneracy the filter depends on not happening. That is a correlated `Q_BIAS`, and single-arm
+`Q_BIAS` is itself still unmeasured — so its correlation is doubly unmeasured. Not worth a
+capture until the single-arm number exists.
 
 ⚠ **Multipath is NOT common-mode, and the intuition that it is should be resisted.** If it
 were, it would cancel in a two-transmitter differential. It does not: the PN511 differential
