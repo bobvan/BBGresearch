@@ -559,9 +559,30 @@ so against a **bound** rather than an average, more arms do not rescue a bad one
 | FM 19 kHz pilot differential | 13 ns @ 1 s, 157 ns @ 100 s | fails at the τ that matters |
 
 **And √N cannot rescue AM.** At the measured ρ below, reaching a 10 ns arm from 60 ns needs
-**N ≈ 40** stations. The AM census found 2 real carriers of 38 detections. There is no version
-of this where AM becomes a holdover arm — it stays what `datacenter-timing-case` says it is, a
-cold-start rung.
+**N ≈ 40** stations. The AM census found 2 real carriers of 38 detections.
+
+> ⚠ **DENOMINATOR UNDER REVISION, 2026-09-21 — do not quote "2" as settled.** It is now known to
+> be comb-contaminated in a *demonstrated* way rather than a suspected one. Four census channels
+> (880 / 1200 / 1360 / 1680 kHz) shared `|offset| = 739.97 Hz` with sd 70.78–70.80, which four
+> transmitters cannot do, and all four sit at `f mod 32000 = 16000` — exactly **mid-grid**, the
+> position furthest from a comb line and most exposed to it. Re-measured **with the comb
+> disarmed**, those four read **+30.581, −26.381, +1.006, +4.075**: the shared value has no
+> successor, and *a coincidence cannot be deleted by a change of window, antenna or receiver.*
+>
+> **Three of the four flipped to REAL; 1360 did not.** So removing the comb does not shift
+> everything — it reveals whether a carrier was underneath. And 720 kHz is *also* mid-grid and
+> was REAL in the census, which completes the mechanism: **mid-grid is exposure, not doom**, and
+> a strong carrier wins anyway.
+>
+> **The replacement number is NOT established and will not be tonight.** A pre-sunset snapshot
+> showed 55 slots at sd < 0.1 Hz, but that comparison differs from the census in **four arms at
+> once**: comb presence, window length (22 blocks against 100 — sd of integrated noise roughly
+> *doubles* over that range), antenna (the census used a directional TV antenna, *λ/300 at 1 MHz*,
+> so every level was a floor) and receiver (BasicRX against RTL-SDR direct sampling).
+> **If the denominator turns out to be tens rather than 2, AM's problem was never the station
+> count, and this row needs rewriting rather than confirming.**
+
+Pending that, it stays what `datacenter-timing-case` says it is, a cold-start rung.
 
 ### Measured arm-to-arm correlation, because the KF assumes independence
 
