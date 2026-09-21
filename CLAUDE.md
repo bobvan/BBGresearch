@@ -241,20 +241,76 @@ what triggered this — a specific paper, threat, hardware idea, or downstream u
   for time yet weak for position; keep the two accuracy budgets separate.
 - **Flag uncertainty.** Mark unverified claims; don't launder a plausible number into a fact.
 
-## Repo hygiene — EVENTUALLY PUBLIC (read before every commit)
+## Publishing — this research is MEANT to be public (Bob, 2026-09-20)
 
-**This file is now TRACKED, so it goes public with everything else — and a private→public
-flip exposes the ENTIRE history, so a hostname committed once and removed later is still
-exposed.**  Keep CLAUDE.md public-safe: no hostnames, no addresses, no share paths, no
-third-party detail.  Host-specific operational detail belongs in `NOTES/`, which stays
-excluded.  Refer to machines by ROLE — "the measurement host", "the workstation" — which is
-also better writing, because a role survives the hardware being replaced.
+**Bob's default stance: the research should be public.  Privacy protects personal details
+for him and his family, and nothing else.**  Read that as permission, not as a warning —
+the failure mode to avoid here is an agent hedging or scrubbing legitimate research content
+because "the repo goes public."  It is *supposed* to.
+
+**This repo is private today for COHERENCE, not privacy.**  Bob wanted it to mature —
+along with his own thinking — before publishing, because an unfinished public record would
+have been confusing.  So "not yet public" is an editorial judgement about readiness and
+carries no implication that the contents are sensitive.
+
+**`timelab` is the deliberately never-public repo.**  Part of why it exists is to have a
+venue for things that must never be published.  If something genuinely cannot be public, it
+goes there or in `NOTES/` — it does not get written vaguely here.
+
+The one mechanical caution: a private→public flip exposes the **ENTIRE history**, so
+anything in a NEVER row below must never be committed even once.  Everything else is fine,
+and the list is shorter than instinct suggests.
+
+**Calibrated against PePPAR-Fix, which is already PUBLIC** (verified 2026-09-20; `timelab`
+and this repo are the private ones).  Its published tree carries **2,237** hostname
+references, **54** RFC1918 addresses and **222** `/home/bob` paths — so those are settled
+policy, not oversights.  What it withholds is specific and it withholds it completely:
+
+| | verdict | basis |
+|---|---|---|
+| hostnames, RFC1918 IPs, home paths | **fine to publish** | 2,237 / 54 / 222 occurrences in PePPAR-Fix's public tree — settled practice, not oversight |
+| **surveyed or derived POSITIONS** | **NEVER** | **sourced.** Excluded five ways: `antennas.json`, `antPos.json`, `antPos.json.bak.*`, `*-pos.json`, `state/**/*.{json,toml}`, plus `data/` |
+| credentials, tokens, keys | **NEVER** | **sourced.** `ntrip*.conf` and `*.secrets`, with `!ntrip*.conf.example` keeping the shape |
+| tailnet names, `*.ts.net`, VPN identifiers | **NEVER — our rule** | inference, NOT sourced; see below |
+
+**The position rule is about the DATA, not the venue, and that is provable.**  `timelab` is
+*already private* and its `.gitignore` excludes `antennas.json` / `antPos.json` / `data/`
+anyway.  Excluding them from a private repo would be pointless if the rule were "the public
+one must not carry coordinates."  Defence in depth — which is what distinguishes deliberate
+policy from a one-off tidy-up, as does a pattern repeated five ways.
+
+**HOW TO READ A PRIVACY POLICY OFF A REPO — the method matters more than this instance.**
+Grepping the tree finds what is *present* and cannot enumerate what was deliberately
+withheld; that is a negative without its bound.  **`.gitignore` is the explicit record of
+exclusion decisions** — read that instead.  Method credit: `peppar-fix-30`.
+
+**Two things are OURS and must not be attributed to PePPAR-Fix:**
+
+* **The tailnet rule.**  Their public tree has zero `*.ts.net` occurrences, but there is no
+  documented rule and no way to tell "deliberately withheld" from "never had occasion."
+  We adopt it because a tailnet name is an account identifier and a route hint into a network
+  that IS reachable by design, unlike a non-routable RFC1918 address.  The asymmetry favours
+  adopting it: if it is deliberate we are right, and if it is incidental we are still safe and
+  have merely mis-attributed a rule.  **The failure mode is false provenance, not a leak** —
+  so it is written here as BBGresearch policy, consistent with observed practice.
+* **The rationale "a precise geolocation of a private residence."**  That is our
+  reconstruction.  Their stated reason is only "coords stay out of the public repo."  Cite the
+  exclusion as fact; hold the reason as inference.
+
+So the rule is not "no hostnames."  It is: **no positions, no credentials, and nothing that is
+a route into the private network.**  Host-specific operational detail can live here; anything
+in a NEVER row goes to `NOTES/`, which stays excluded.
+
+Naming machines by ROLE is still preferred where it reads naturally — "the measurement host"
+survives the hardware being replaced — but it is a style preference, not a privacy rule.
 This repo is private now but intended to go public. **A private→public flip exposes the
 ENTIRE git history**, so a secret committed once and "removed" later is still exposed.
 Therefore:
-- **Never commit** secrets/tokens/keys, homelab addresses or network topology, internal
-  hostnames/IPs, or anything private about Bob or third parties. Keep research content
-  generic and citable.
+- **Never commit** anything in a NEVER row above: positions that locate the residence,
+  credentials, tailnet/VPN identifiers, or personal details about Bob, his family or third
+  parties.  **Hostnames, RFC1918 addresses and home paths are FINE** — the superseded version
+  of this line forbade them, which was wrong and would have had you writing vaguely about
+  your own bench.  Research content should be specific and citable, not generic.
 - The **scaffolding stays out of the repo** (`CLAUDE.md`, `glossary.md`, `tmux-up`,
   `NOTES/`) via `.git/info/exclude` — it's agent/host-specific, not project content. Commit
   only the real research artifacts (`README.md`, analyses, figures, bibliographies).
