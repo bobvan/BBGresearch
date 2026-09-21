@@ -164,6 +164,7 @@ should make you go and look. Keywords are deliberate: grep this section first.
 | compare two runs | ask what else changed | pad, host, antenna and PPS presence have each silently differed between "identical" runs |
 | trust a number that agrees with a previous one | suspect it | 25× → 34.8× → 49× all agreed and all were wrong; agreement with a prior wrong answer is not confirmation |
 | state that something is absent | give the bound | "does not exist" usually means "not in the places I looked" — see `negatives-need-their-bound` |
+| remove a guard because the fix makes it redundant | ask what the INTERVAL looks like | correct end state, dangerous transition: `.git/info/exclude` lives in the COMMON DIR, so un-excluding CLAUDE.md disarmed it in all three worktrees while two still held untracked copies carrying a hostname |
 | filter or summarise output | ask what it can no longer show | an aggregation chosen for readability repeatedly removed the thing the check existed to find |
 
 ## What BBG is (project framing, 2026-09-02)
