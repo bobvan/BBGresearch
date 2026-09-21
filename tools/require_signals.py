@@ -40,7 +40,18 @@ COMB_MIN_DELTA_DB = 6.0  # and it must RISE by this much when the comb is switch
 # maximum of 7.87, i.e. roughly one standard deviation of margin, and a noise realisation
 # could have passed it. A real pulse reads ~1900 sigma, so the dynamic range between null and
 # detection is >100x and raising the bar costs nothing.
-# ⚠ RE-DERIVE THESE IF `decim` CHANGES: the null rises with the number of fold bins.
+# ⚠⚠ A NULL IS A PROPERTY OF THE BAND AND THE MOMENT, NOT OF THE DETECTOR.
+# The figures above were characterised at 519 MHz against ATSC payload. Measured elsewhere
+# on the same detector, same settings:
+#     519 MHz (ATSC payload)   OFF arms ~5.5      -- as characterised
+#      80 MHz (TV ch5 + FM)    OFF arms 10.2-11.7 -- a busy band lifts the envelope floor
+#     BBG0, generator OFF      OFF arm  26.00     -- above the 15.0 bar, with nothing injected
+# That last one would have been reported as a PPS that is not there, by a presence-only test,
+# on the very run that proved the injector was disconnected.
+# **So PPS_MIN_SIGMA is a SANITY CHECK, not a gate.** The gate is the DELTA, judged against
+# OFF arms measured in that band at that moment -- which is the only thing that adapts. Any
+# fixed bar has this defect; do not fix it by raising the number.
+# ⚠ RE-DERIVE THESE IF `decim` CHANGES: the null also rises with the number of fold bins.
 PPS_MIN_SIGMA = 15.0     # ~14 sd above the measured null median; a real pulse is ~1900
 PPS_MIN_DELTA = 8.0      # null-to-null swing is <= 2.5; this is >3x that
 BRACKET_TOL_DB = 3.0     # the two OFF readings must agree, or something else moved
