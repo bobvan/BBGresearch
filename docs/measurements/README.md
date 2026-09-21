@@ -66,6 +66,7 @@ single site in the Chicago metropolitan area.
 | 2026-09-05 | **RTL-SDR V3 clock error is +1.2 ppm**, consistent to 0.375 ppm across four channels spanning 186–542 MHz — matching its 1 ppm TCXO specification. | measured |
 | 2026-09-05 | **Two receiver generations compared on the same antenna** ([full record](2026-09-05-v1-v3-ab.md)). Equivalent on AM to within ±1.6 dB; clock error −3.04 vs +1.20 ppm; identical overload behaviour. | measured |
 | 2026-09-21 | **Comb referencing helps at 3.5 s and hurts at 0.22 s** ([full record](2026-09-21-comb-referencing-crosses-over-with-block-length.md)). 2.9x better at T=3.495 s, 48x worse at T=0.218 s; the crossover between them is unmeasured. Also bounds the comb estimator's own noise at <= 4.18 ppb and retires a retracted T^-1.69 extrapolation. | preliminary |
+| 2026-09-21 | **Which reference steers the PHC** ([full record](2026-09-21-which-reference-steers-the-phc.md)). The TICC comparison is a loop-closure check, not an independent one — but the two references agree to 2.54 ns, so the circularity is free. Records the statistic that CANNOT discriminate, which two agents reached for first. | measured |
 
 ## Instrumentation and environment
 
