@@ -43,6 +43,11 @@ docs/
   reference/      durable how-to and specification guidance
 ```
 
+Two top-level syntheses index across all of the above rather than adding to it:
+[`results-matrix.md`](results-matrix.md) — what each instrument number is and is not — and
+[`carrier-viability-ledger.md`](carrier-viability-ledger.md) — what limits each surveyed
+carrier, and what would move it.
+
 ## Conventions
 
 **One result per document, dated in the filename.** `YYYY-MM-DD-short-slug.md`. A

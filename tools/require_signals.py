@@ -1,0 +1,312 @@
+#!/usr/bin/env python3
+"""Preconditions for any run that DEPENDS on the comb or the PPS: arm them, then PROVE them.
+
+THE RULE (Bob, 2026-09-20).  Code that requires comb+PPS must (1) enable their generation and
+(2) look for them in the captured signal, and it MUST FAIL LOUDLY if they are not there.
+
+WHY BOTH HALVES.  Each was violated on the same night, separately.
+
+  * Not armed.  `SDP1` read function NONE and the analysis did not error: it fitted ATSC
+    payload structure and returned comb spacings of 28.0-29.9 kHz against a declared 32.0.
+    A constant like COMB = 32000 in a script is a CLAIM ABOUT HARDWARE STATE and nothing
+    checked it against the pin.
+  * Armed and still absent.  With `SDP1` confirmed at function PEROUT/32 kHz, four captures
+    showed on-grid/mid-grid of +29..+33 dB -- which was reported as "the comb is there" and
+    was the ATSC PILOT.  Notching the eight strongest carriers dropped it to +1.6..+2.6 dB.
+    An armed pin is not a signal in the RF path; a cable is also part of the claim.
+
+So arming is not sufficient and neither is a journal entry: a PEROUT period cannot be read
+back from the part, and a log records the invocation rather than the outcome. **The capture is
+the only thing that settles it**, which is why the check lives here and not in the arming tool.
+
+WHAT "LOUDLY" MEANS HERE.  Raise, name which signal is missing, give the measured number and
+the threshold it failed, and do not return a degraded result.  A run that silently proceeds
+without its reference produces plausible numbers with nothing to check them against -- which is
+this project's most repeated failure, and the reason three comb estimators were built in one
+evening against a signal that was not present.
+"""
+import subprocess, sys, time
+import numpy as np
+
+COMB_MIN_DB = 8.0        # on-grid vs mid-grid with the comb ON, carriers notched
+COMB_MIN_DELTA_DB = 6.0  # and it must RISE by this much when the comb is switched on
+PPS_MIN_SIGMA = 8.0      # paired-pulse prominence with the PPS ON
+PPS_MIN_DELTA = 4.0      # and it must RISE by this much when the PPS is switched on
+BRACKET_TOL_DB = 3.0     # the two OFF readings must agree, or something else moved
+
+
+class SignalAbsent(RuntimeError):
+    """A required reference signal is not in the capture. Never catch this to continue."""
+
+
+def _notch_carriers(Pw, rate, n, k=8, width_hz=20e3):
+    """Remove dominant SINGLE carriers before any grid statistic.
+
+    One strong carrier lands in a single phase bin of EVERY candidate fold, whatever the
+    spacing, so it scores like a comb and scores every rival alike. Measured: an un-notched
+    ATSC pilot gave 8/12.5/16/32/64/100 kHz all within 0.5 dB of each other."""
+    w = max(int(width_hz / (rate / n)), 8)
+    for _ in range(k):
+        i = int(np.argmax(Pw))
+        Pw[(np.arange(i - w, i + w + 1)) % n] = np.median(Pw)
+    return Pw
+
+
+def comb_grid_db(x, rate, comb_hz):
+    """On-grid vs MID-grid power in dB -- duty-independent, and blind to the comb's phase.
+
+    Mid-grid points are empty BY CONSTRUCTION whatever the duty cycle, which is why this
+    replaces the odd-vs-even discriminant (even/odd = |tan(pi*n*e)| is unbounded and says
+    nothing at high harmonic number)."""
+    per = int(round(rate / comb_hz))
+    if abs(rate / comb_hz - per) > 1e-9:
+        raise ValueError(f"rate/comb = {rate/comb_hz} must be an integer for an exact fold")
+    spb = 1 << int(np.floor(np.log2(x.size / per)))
+    n = per * spb
+    X = np.fft.fft(x[:n] * np.hanning(n))
+    Pw = _notch_carriers(X.real.astype(np.float64)**2 + X.imag.astype(np.float64)**2, rate, n)
+    fold = Pw[:n].reshape(per, spb).mean(axis=0)
+    on = int(np.argmax(fold))
+    return float(10.0 * np.log10(fold[on] / fold[(on + spb // 2) % spb] + 1e-30))
+
+
+def pps_sigma(x, rate, decim=16, ppm=60.0, nppm=121):
+    """Prominence of the PPS in the envelope: FOLD at the dongle's HALF-second, and search it.
+
+    THREE THINGS THE FIRST VERSION GOT WRONG, all of which made it under-read. It returned a
+    delta of +0.06 on a signal the TICC can see, and that nearly sent someone hunting a cable.
+
+    1. **The i210 cannot emit a pulse.** `PTP_PEROUT_DUTY_CYCLE` returns EOPNOTSUPP on igb, so
+       SDP0 is a 50% SQUARE WAVE -- two edges per second, 500 ms apart, each a broadband
+       impulse. Folding at 1 s uses half the edges; folding at the HALF-second aligns both and
+       doubles the folds. (Bob read this straight off two TICC trigger LEDs flashing ~500 ms
+       apart; the counter then measured chB-chA = 497.5002 ms, stable to 1.5 us over 349 s.)
+    2. **It did not fold at all** -- it took the strongest sample and looked one second away.
+       Folding is where the sensitivity is: our own working method got 91.9 sigma that way.
+    3. **decim=64 averaged over 26.7 us** while a 2.4 MHz-limited edge is ~0.4 us wide,
+       diluting the impulse by ~18 dB before anything else happened.
+
+    The period must be SEARCHED because the dongle's clock is ppm off, and a fixed lag drifts
+    the fold apart over a multi-second capture.
+
+    Returns the best fold prominence over the search. Absolute value carries a
+    multiple-comparisons bias (more bins -> larger max by chance) which is exactly why this is
+    only ever used inside prove_by_toggle: OFF and ON carry the SAME bias and it cancels in
+    the delta.
+    """
+    e = np.abs(x).astype(np.float64) ** 2
+    m = (e.size // decim) * decim
+    e = e[:m].reshape(-1, decim).mean(axis=1)
+    r = rate / decim
+    if e.size < 2.4 * r:
+        raise ValueError(f"need >= 2.4 s for a PPS check, got {e.size/r:.2f} s")
+    e = e - np.median(e)
+    t = np.arange(e.size, dtype=np.float64)
+    best = 0.0
+    for d in np.linspace(-ppm * 1e-6, ppm * 1e-6, nppm):
+        half = (r / 2.0) * (1.0 + d)                  # the DONGLE's half-second
+        nb = int(half)
+        ph = (t % half).astype(np.int64)
+        np.clip(ph, 0, nb - 1, out=ph)
+        prof = np.bincount(ph, weights=e, minlength=nb)
+        cnt = np.bincount(ph, minlength=nb)
+        prof = prof[:nb] / np.maximum(cnt[:nb], 1)
+        med = np.median(prof)
+        mad = np.median(np.abs(prof - med)) or 1e-30
+        best = max(best, float((prof.max() - med) / (1.4826 * mad)))
+    return best
+
+
+def off(dev, pin, chan, sdpout="sdpout.py", sudo=True):
+    """Stop a PEROUT. Used to take the OFF arm of a toggle test."""
+    cmd = (["sudo"] if sudo else []) + [sys.executable, sdpout, dev, "off",
+                                        "--pin", str(pin), "--chan", str(chan)]
+    p = subprocess.run(cmd, capture_output=True, text=True)
+    if p.returncode != 0:
+        raise SignalAbsent(f"disarming pin {pin} FAILED:\n{p.stdout}{p.stderr}")
+    return p.stdout
+
+
+def prove_by_toggle(name, capture, measure, turn_on, turn_off,
+                    min_on, min_delta, bracket_tol, settle=1.0):
+    """Prove a signal is OURS by switching it OFF, ON, OFF and requiring the reading to follow.
+
+    WHY A SINGLE CAPTURE IS NOT ENOUGH (Bob, 2026-09-20).  A one-shot presence test asks "is
+    there structure at my grid", and ANYTHING periodic in the band can answer yes.  Measured
+    the same night: a single ATSC pilot scored +29..+33 dB on-grid/mid-grid and was reported
+    as the comb.  Notching carriers fixed that particular impostor, but the general form is
+    unfixable by cleverness -- **the only thing that ties a received signal to OUR generator
+    is that it goes away when we switch the generator off.**
+
+    THE BRACKET IS NOT DECORATION.  OFF -> ON -> OFF, and the two OFF readings must agree to
+    `bracket_tol`.  Without it a rising interferer, an AGC settle or a thermal drift during
+    the test reads exactly like a working comb.  This is the interleave rule the ledger
+    already carries for antenna swaps ("a hardware swap does not look like a swept
+    condition"), applied at the smallest scale there is.
+
+    Leaves the signal ON, and re-arms it even if the test fails, so a refusal never leaves
+    the bench in a state nobody chose.
+    """
+    try:
+        turn_off(); time.sleep(settle)
+        off1 = measure(capture())
+        turn_on(); time.sleep(settle)
+        on = measure(capture())
+        turn_off(); time.sleep(settle)
+        off2 = measure(capture())
+    finally:
+        turn_on(); time.sleep(settle)          # always leave it ON
+
+    rep = {"off1": off1, "on": on, "off2": off2,
+           "delta": on - max(off1, off2), "drift": abs(off1 - off2)}
+    if rep["drift"] > bracket_tol:
+        raise SignalAbsent(
+            f"{name}: the two OFF readings disagree by {rep['drift']:.2f} "
+            f"(> {bracket_tol:.2f}) -- {off1:.2f} then {off2:.2f}. Something other than the "
+            f"generator changed during the test, so it proves nothing either way. Re-run.")
+    # DELTA BEFORE LEVEL, deliberately. Both fire when a generator is armed but not wired,
+    # and the delta is the DIAGNOSIS ("switching it on changed nothing") while the level is
+    # only a symptom ("it is quiet"). Reporting the symptom sends someone to check the pad
+    # when the cable is the problem.
+    if rep["delta"] < min_delta:
+        raise SignalAbsent(
+            f"{name}: switching the generator on changed the reading by only "
+            f"{rep['delta']:+.2f} ({off1:.2f}/{off2:.2f} OFF -> {on:.2f} ON), below the "
+            f"{min_delta:.2f} required. Whatever is being measured is NOT ours -- the pin is "
+            f"toggling and the receiver cannot tell, so check that the injector is actually "
+            f"wired into the RF path.")
+    if on < min_on:
+        raise SignalAbsent(
+            f"{name}: the generator IS ours (switching it on moved the reading "
+            f"{rep['delta']:+.2f}) but the level with it ON is {on:.2f}, below the "
+            f"{min_on:.2f} required. It is connected and too weak -- reduce the pad.")
+    return rep
+
+
+def arm(dev, pin, chan, freq, sdpout="sdpout.py", sudo=True):
+    """Arm one PEROUT via sdpout.py -- which refuses frequencies the part cannot emit."""
+    cmd = (["sudo"] if sudo else []) + [sys.executable, sdpout, dev, "perout",
+                                        "--pin", str(pin), "--chan", str(chan),
+                                        "--freq", str(int(freq)), "--align"]
+    p = subprocess.run(cmd, capture_output=True, text=True)
+    if p.returncode != 0:
+        raise SignalAbsent(f"arming pin {pin} at {freq} Hz FAILED:\n{p.stdout}{p.stderr}")
+    return p.stdout
+
+
+def require_comb_pps(capture, rate, dev=None, comb_hz=32000.0, sdpout="sdpout.py",
+                     need_comb=True, need_pps=True, comb_pin=(1, 1), pps_pin=(0, 0),
+                     sudo=True, settle=1.0):
+    """Prove BOTH references are ours, by switching each one off and on. Raises SignalAbsent.
+
+    Call inside the radio lock, before the first block. Each signal is tested with the OTHER
+    left alone, so a failure names one generator rather than the pair. Both are left ARMED.
+    """
+    report = {}
+
+    def _say(nm, r, unit):
+        print(f"  {nm}: OFF {r['off1']:+7.2f}/{r['off2']:+7.2f}{unit} -> ON {r['on']:+7.2f}{unit}"
+              f"   delta {r['delta']:+.2f}, bracket drift {r['drift']:.2f}  PROVED", flush=True)
+
+    if need_comb:
+        if dev is None:
+            raise ValueError("need dev= to toggle the comb; a presence-only check is no longer "
+                             "accepted -- see prove_by_toggle")
+        report["comb"] = prove_by_toggle(
+            f"COMB {comb_hz/1000:g} kHz", capture,
+            lambda x: comb_grid_db(x, rate, comb_hz),
+            lambda: arm(dev, comb_pin[0], comb_pin[1], comb_hz, sdpout, sudo),
+            lambda: off(dev, comb_pin[0], comb_pin[1], sdpout, sudo),
+            COMB_MIN_DB, COMB_MIN_DELTA_DB, BRACKET_TOL_DB, settle)
+        _say(f"COMB {comb_hz/1000:g} kHz", report["comb"], " dB")
+    if need_pps:
+        if dev is None:
+            raise ValueError("need dev= to toggle the PPS")
+        report["pps"] = prove_by_toggle(
+            "PPS 1 Hz", capture,
+            lambda x: pps_sigma(x, rate),
+            lambda: arm(dev, pps_pin[0], pps_pin[1], 1, sdpout, sudo),
+            lambda: off(dev, pps_pin[0], pps_pin[1], sdpout, sudo),
+            PPS_MIN_SIGMA, PPS_MIN_DELTA, BRACKET_TOL_DB * 2, settle)
+        _say("PPS 1 Hz", report["pps"], " s")
+    return report
+
+
+def _selftest():
+    rate = 2.4e6
+    nsamp = int(rate * 3.0)
+    t = np.arange(nsamp) / rate
+    rng = np.random.default_rng(1)
+
+    def build(comb=True, pps=True, payload=True, pilot=True):
+        x = (0.05 * (rng.standard_normal(nsamp) + 1j * rng.standard_normal(nsamp))).astype(np.complex64)
+        if payload:                                   # an occupied ATSC channel
+            x += (0.30 * (rng.standard_normal(nsamp) + 1j * rng.standard_normal(nsamp))).astype(np.complex64)
+        if pilot:                                     # the thing that faked a comb
+            x += (0.9 * np.exp(2j * np.pi * -0.9e6 * t)).astype(np.complex64)
+        if comb:
+            for k in range(-37, 38):
+                x += (0.02 * np.exp(2j * np.pi * (k * 32000.0 + 4000.0) * t)).astype(np.complex64)
+        if pps:
+            # A 50% SQUARE, which is all the i210 can emit: edges every HALF second, each a
+            # broadband impulse. The first version of this test modelled a narrow pulse once
+            # per second -- a signal the hardware cannot produce -- so the detector was
+            # validated against the wrong thing and passed while under-reading the real one.
+            for s in range(6):
+                i = int(s * rate / 2 + 0.12 * rate)
+                if i + 60 < nsamp:
+                    x[i:i + 60] += 6.0
+        return x
+
+    # A FAKE GENERATOR the capture actually follows, so the toggle test is exercised
+    # end to end rather than stubbed. `state` is what the hardware would be doing.
+    state = {"comb": False, "pps": False}
+
+    def cap():
+        return build(comb=state["comb"], pps=state["pps"])
+
+    def mk(key, val):
+        def f(): state[key] = val
+        return f
+
+    def run(comb_wired=True, pps_wired=True):
+        """comb_wired=False models an ARMED generator that is not in the RF path."""
+        state.update(comb=False, pps=False)
+        return require_comb_pps(
+            cap, rate, dev="/dev/null",
+            need_comb=True, need_pps=True, settle=0.0,
+            sdpout="", sudo=False) if False else _run_fake(comb_wired, pps_wired, cap, state, rate)
+
+    def _run_fake(comb_wired, pps_wired, cap, state, rate):
+        rep = {}
+        rep["comb"] = prove_by_toggle(
+            "COMB 32 kHz", cap, lambda x: comb_grid_db(x, rate, 32000.0),
+            mk("comb", bool(comb_wired)), mk("comb", False),
+            COMB_MIN_DB, COMB_MIN_DELTA_DB, BRACKET_TOL_DB, settle=0.0)
+        rep["pps"] = prove_by_toggle(
+            "PPS 1 Hz", cap, lambda x: pps_sigma(x, rate),
+            mk("pps", bool(pps_wired)), mk("pps", False),
+            PPS_MIN_SIGMA, PPS_MIN_DELTA, BRACKET_TOL_DB * 2, settle=0.0)
+        return rep
+
+    r = run()
+    print(f"  both wired         -> comb {r['comb']['off1']:+.2f}/{r['comb']['off2']:+.2f} OFF "
+          f"-> {r['comb']['on']:+.2f} ON (delta {r['comb']['delta']:+.2f});  "
+          f"pps {r['pps']['delta']:+.1f} sigma  PASS")
+
+    # THE CASE THIS REWRITE EXISTS FOR: the pin is armed, the signal never reaches the
+    # receiver, and a one-shot presence test cannot tell. The toggle can.
+    for wired, want in (((False, True), "COMB"), ((True, False), "PPS")):
+        try:
+            _run_fake(wired[0], wired[1], cap, state, rate)
+        except SignalAbsent as e:
+            assert want in str(e) and "NOT ours" in str(e), str(e)
+            print(f"  {want} armed, not wired -> refused, naming it and saying NOT ours   PASS")
+        else:
+            raise AssertionError(f"{wired} accepted -- the toggle does not toggle")
+
+    print("selftest OK -- arms nothing, proves both directions")
+
+
+if __name__ == "__main__":
+    _selftest()
