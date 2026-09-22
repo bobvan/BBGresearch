@@ -62,13 +62,63 @@ MINUTE_CODE_MIN_DB = 20.0   # +2.9 dB above the observed null max
 # shape as the PPS parity gate, and it needs the same warning.
 
 
-def envelope(x, rate, audio_rate=4000.0):
-    """AM-demodulate and decimate to an audio rate that still resolves a 5 ms tick."""
-    e = np.abs(np.asarray(x)).astype(np.float64)
+def envelope(x, rate, audio_rate=4000.0, bw_hz=2000.0):
+    """AM-demodulate -- FILTERING BEFORE the nonlinearity, which is the whole trick.
+
+    *** THE BUG THIS REPLACES, because it is the instructive part. ***
+    The first version took |x| over the FULL capture bandwidth and decimated afterwards.
+    That cannot work, and the arithmetic says why. Caleb measures WWV 10 MHz at 60.4 dB
+    SNR -- but in an 8,388,608-point FFT bin, 0.286 Hz wide. Spread over a 250 kHz
+    capture that is a carrier-to-noise of **+1.0 dB**. Envelope detection is QUADRATIC,
+    so it needs the carrier above noise in the DEMODULATION bandwidth, not in an FFT
+    bin: at +1 dB wideband, |x| is dominated by noise times noise and there is nothing
+    to demodulate. Filtering to +-2 kHz first buys 18 dB and gives +18.9 dB C/N.
+
+    Measured consequence, WWV 10 MHz with our own comb and PPS both disarmed: the
+    envelope showed NOTHING at 100 Hz (WWV's BCD subcarrier), 440/500/600 Hz (its
+    standard tones) or 1000 Hz (the tick tone) -- 8 to 10 dB, i.e. the floor. The
+    station's carrier was plainly there and its modulation was not, because the
+    demodulator was being asked to work 18 dB below where it can.
+
+    AND THE CONTROL DID NOT CATCH IT, which is the lesson. The synthetic test built a
+    tick 12 dB above noise IN THE ENVELOPE, by construction -- so it exercised the
+    pattern logic and never once exercised the demodulation chain in front of it.
+    A control that starts downstream of the defect cannot see it: ask which branch has
+    never executed (Survey, 2026-09-22).
+    """
+    x = np.asarray(x)
+    n = x.size
+    X = np.fft.fft(x)
+    k0 = int(np.argmax(np.abs(X)))            # the carrier
+    half = max(1, int(bw_hz * n / rate))
+    mask = np.zeros(n, dtype=bool)
+    mask[(np.arange(k0 - half, k0 + half + 1)) % n] = True
+    X[~mask] = 0.0
+    e = np.abs(np.fft.ifft(X)).astype(np.float64)
     k = max(1, int(rate // audio_rate))
-    n = (e.size // k) * k
-    e = e[:n].reshape(-1, k).mean(axis=1)
+    m = (e.size // k) * k
+    e = e[:m].reshape(-1, k).mean(axis=1)
     return e - e.mean(), rate / k
+
+
+def tone_power(e, arate, tone_hz=1000.0, bw_hz=150.0):
+    """Instantaneous power in the tick's TONE band -- the stage that was missing.
+
+    WWV's second marker is 5 ms of 1000 Hz, not a bare pulse. So after AM demodulation
+    its energy sits at 1000 Hz GATED at 1 Hz, and folding the raw audio at 1 Hz looks
+    for a line that is not there. Measured on synthetic data at +7.4 dB wideband C/N:
+    the 1 Hz line reads +9.1 dB (the noise floor) while the 1000 Hz line reads +19.9.
+
+    So the chain is RF filter -> AM demod -> BANDPASS AT THE TONE -> envelope -> fold.
+    Two nonlinearities, each of which must be preceded by its own filter. Omitting
+    either one leaves the detector looking at noise and reporting honestly that it
+    found nothing.
+    """
+    n = e.size
+    E = np.fft.rfft(e)
+    f = np.fft.rfftfreq(n, 1.0 / arate)
+    E[(f < tone_hz - bw_hz) | (f > tone_hz + bw_hz)] = 0.0
+    return np.abs(np.fft.irfft(E, n)).astype(np.float64)
 
 
 def second_profile(e, arate, secs):
