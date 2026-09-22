@@ -166,7 +166,117 @@ def _selftest():
     print("refuses to call anything absent while the comb is running.")
 
 
+def report(path):
+    """Paired comb-ON/comb-OFF verdicts, PER FREQUENCY.
+
+    ⚠ DOES NOT AVERAGE THE DESENSE ACROSS THE BAND, and the refusal is deliberate. The comb
+    envelope is 1/f, so 2.5 MHz carries ~12 dB more comb power than 10 MHz, and the compression
+    that drives desense follows TOTAL injected power. Desense is therefore genuinely
+    frequency-dependent, and one averaged number would hide exactly the structure worth having
+    -- `aggregation-hides-the-signal` applied to a quantity that really does vary."""
+    R = json.load(open(path))
+    on, off = R.get("comb_on", {}), R.get("comb_off", {})
+    print(f"as found: {R['_asfound'].get('ptp0/SDP0')} / {R['_asfound'].get('ptp0/SDP1')}"
+          f"   restored: {R.get('_restored',{}).get('ptp0/SDP0')} / "
+          f"{R.get('_restored',{}).get('ptp0/SDP1')}")
+    print(f"\n{'station':10s} {'obs MHz':>8}  {'SNR on':>8} {'SNR off':>8} {'desense':>8}"
+          f"  {'floor off':>9}  verdict")
+    for nm, rf, obs, ident in STATIONS:
+        a, b = on.get(nm), off.get(nm)
+        if not b:
+            continue
+        de = (b["snr"] - a["snr"]) if a else float("nan")
+        v = classify(b["snr"], comb_on=False, identity=None)
+        al = " ALIASED-needs-identity" if b["aliased"] else ""
+        print(f"{nm:10s} {obs/1e6:8.3f}  {a['snr'] if a else float('nan'):8.2f} "
+              f"{b['snr']:8.2f} {de:+8.2f}  {b['floor']:9.2f}  {v}{al}")
+    if off:
+        f5 = next((v for k, v in off.items() if abs(v["obs"] - 5e6) < 3e5), None)
+        f10 = next((v for k, v in off.items() if abs(v["obs"] - 10e6) < 3e5), None)
+        if f5 and f10:
+            d = f5["floor"] - f10["floor"]
+            print(f"\nANTENNA-LEG CROSS-CHECK, comb-OFF so no 1/f assumption:")
+            print(f"  floor(5) - floor(10) = {d:+.2f} dB   "
+                  f"(night atmospheric noise predicts +10 to +20 dB)")
+            print(f"  => {'CONFIRMS a 5 MHz attenuation of %.0f-%.0f dB' % (10-d, 20-d) if d < 5 else 'does NOT confirm the deficit -- the comb-on route needs re-examining'}")
+
+
+def sweep(idx, rate, gain, nblk, secs, phase):
+    from rtldirect import Rtl
+    rows = {}
+    for nm, rf, obs, ident in STATIONS:
+        fc = obs + 300e3                      # keep the carrier off the DC spike
+        per = []
+        for b in range(nblk):
+            RX = Rtl(index=idx, rate=rate, freq=fc, direct=2, gain=gain)
+            try:
+                x, _ = RX.capture(int(rate * secs)); lo = float(RX.freq)
+            finally:
+                RX.close()
+            per.append(carrier_snr(x, rate, obs - lo))
+        snr = np.array([r[0] for r in per]); fl = np.array([r[1] for r in per])
+        rows[nm] = dict(rf=rf, obs=obs, aliased=abs(rf - obs) > 1.0, lo=lo,
+                        snr=float(np.median(snr)), snr_sd=float(np.std(snr)),
+                        floor=float(np.median(fl)), off=float(np.median([r[2] for r in per])),
+                        n=len(per), phase=phase)
+        print(f"  {phase:8s} {nm:9s} {obs/1e6:7.3f} MHz  SNR {np.median(snr):6.2f} dB "
+              f"(sd {np.std(snr):.2f})  floor {np.median(fl):7.2f} dB"
+              f"{'  [ALIASED]' if abs(rf-obs)>1.0 else ''}", flush=True)
+    return rows
+
+
 if __name__ == "__main__":
     if "--selftest" in sys.argv:
         _selftest(); sys.exit(0)
-    print(__doc__)
+    if "--report" in sys.argv:
+        report(sys.argv[sys.argv.index("--report") + 1]); sys.exit(0)
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--serial", default="BBG0")
+    ap.add_argument("--gain", type=float, default=40.2)
+    ap.add_argument("--rate", type=float, default=2.4e6)
+    ap.add_argument("--blocks", type=int, default=5)
+    ap.add_argument("--secs", type=float, default=2.0)
+    ap.add_argument("--ptp-dev", dest="dev", default="/dev/ptp0")
+    ap.add_argument("--comb-hz", type=float, default=32000.0)
+    ap.add_argument("--out", default="/home/bob/timestation_map.json")
+    A = ap.parse_args()
+    sys.path.insert(0, "/home/bob"); sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import require_signals as RS
+    from radiolock import radio as _radio
+    from rtldirect import serial_of, _lib
+    sd_ = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sdpout.py")
+
+    on0, pps0, raw0 = comb_state()            # EXACT state to restore, read not assumed
+    print(f"as found on {raw0['_host']}: comb_on={on0} pps_on={pps0}")
+    print("  " + "  ".join(f"{k}={v}" for k, v in sorted(raw0.items())
+                           if k.startswith("ptp0/") ))
+
+    idx = next(i for i in range(_lib.rtlsdr_get_device_count()) if serial_of(i) == A.serial)
+    out = {"_asfound": raw0, "_meta": dict(gain=A.gain, rate=A.rate, blocks=A.blocks,
+                                           secs=A.secs, comb_hz=A.comb_hz, t=time.time())}
+    with _radio("bbgresearch-survey-11", "time-station map: comb+PPS toggled, Bob authorised",
+                device="comb"), \
+         _radio("bbgresearch-survey-11", "time-station availability map",
+                resource=f"rtl={A.serial}"):
+        try:
+            # PAIRED. The comb-off half is what licenses an absence; the comb-on half measures
+            # the desense that the rule rests on, so the run validates its own premise.
+            if on0:
+                out["comb_on"] = sweep(idx, A.rate, A.gain, A.blocks, A.secs, "comb-ON")
+            RS.off(A.dev, 1, 1, sdpout=sd_); RS.off(A.dev, 0, 0, sdpout=sd_)
+            time.sleep(1.5)
+            now_on, now_pps, _ = comb_state()
+            assert not now_on and not now_pps, "comb/PPS did not actually go off -- refusing"
+            out["comb_off"] = sweep(idx, A.rate, A.gain, A.blocks, A.secs, "comb-OFF")
+        finally:
+            if on0:
+                RS.arm(A.dev, 1, 1, A.comb_hz, sdpout=sd_)
+            if pps0:
+                RS.arm(A.dev, 0, 0, 1, sdpout=sd_)
+            back_on, back_pps, raw1 = comb_state()
+            out["_restored"] = raw1
+            ok = (back_on == on0 and back_pps == pps0)
+            print(f"\nRESTORED comb_on={back_on} pps_on={back_pps}  "
+                  f"({'matches as-found' if ok else '*** DOES NOT MATCH AS-FOUND ***'})")
+    json.dump(out, open(A.out, "w"), indent=1)
+    print(f"wrote {A.out}")
