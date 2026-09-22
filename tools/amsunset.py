@@ -111,6 +111,16 @@ def main():
     ap.add_argument("--period", type=float, default=10.0, help="seconds between blocks")
     ap.add_argument("--minutes", type=float, default=140.0)
     ap.add_argument("--out", default=os.path.expanduser("~/amsunset.jsonl"))
+    ap.add_argument("--iq-every", type=int, default=50,
+                    help="retain the raw IQ of 1 block in N (0 = none). THE REDUCTION IS "
+                         "IRREVERSIBLE: every question a run's own result raises -- a different "
+                         "search window, a better occupancy classifier, a second FFT length -- "
+                         "needs the samples back. The 2026-09-21 run kept 3.7 MB of offsets and "
+                         "ZERO IQ, so its own follow-up costs another bench window on a band that "
+                         "only offers the test in daylight. Full IQ was never possible (31 GB for "
+                         "810 blocks against 4.2 GB free) but 1-in-50 is 0.62 GB and 1-in-20 is "
+                         "1.56 GB. Sample the raw; do not discard it.")
+    ap.add_argument("--iq-dir", default=os.path.expanduser("~/amsunset-iq"))
     a = ap.parse_args()
 
     if abs((a.fc % RASTER) - RASTER / 2) > 500:
@@ -183,6 +193,11 @@ def main():
                        "pins": pins,
                        "offsets": {str(k): v[0] for k, v in sorted(got.items())},
                        "snr": {str(k): v[1] for k, v in sorted(got.items())}}
+                if a.iq_every and nb % a.iq_every == 0:
+                    os.makedirs(a.iq_dir, exist_ok=True)
+                    f = os.path.join(a.iq_dir, f"blk{nb:05d}-{rec['utc'].replace(':','')}.npy")
+                    np.save(f, x.astype(np.complex64))
+                    rec["iq"] = os.path.basename(f)
                 fh.write(json.dumps(rec) + "\n"); fh.flush()
                 nb += 1
                 if nb == 1 or nb % 10 == 0:
