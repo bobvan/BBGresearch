@@ -22,10 +22,26 @@ in the same blocks** — same gain, same LO, same minute. The census retuned bet
 comb was present, was switched, and nothing else moved.
 
 > ⚠ **The comb-OFF baseline is +12.98 dB, not 0 — and that is a property of the AM band, not of
-> the comb.** `comb_grid_db` folds into `rate/comb = 75` phase bins and takes the **argmax**
-> over them. `gcd(32000, 10000) = 2000`, so carriers on the 10 kHz raster occupy only **16 of
-> those 75 bins**, and `_notch_carriers` removes just 8 carriers. The statistic then compares
-> the strongest occupied bin against a bin 16 kHz away that may hold no carrier at all.
+> the comb.** `comb_grid_db` folds the spectrum at the comb spacing and takes the **argmax**
+> over the phase axis. `gcd(32000, 10000) = 2000`, so carriers on the 10 kHz raster occupy only
+> **16 distinct phase positions** — in baseband at this LO, the odd multiples of 1000 Hz — and
+> `_notch_carriers` removes just 8 carriers. The statistic then compares the strongest occupied
+> position against one 16 kHz away that may hold no carrier at all.
+>
+> **CORRECTION 2026-09-22, caught by the lead: the denominator above was wrong in the first
+> version of this document.** It said "16 of those 75 bins". The fold is
+> `Pw[:n].reshape(per, spb).mean(axis=0)`, which averages over `per = rate/comb = 75` rows and
+> leaves a phase axis of length **`spb`**, not `per`. For a 2 s block at 2.4 MS/s,
+> `spb = 32768` bins of 0.977 Hz spanning exactly one 32 kHz spacing. So it is **16 positions
+> out of 32768 bins** — carriers occupy roughly 48 bins, about **0.15%** of the search space.
+> *The 16 is the load-bearing number and it is right; only the denominator was wrong, and the
+> effect is worse than the original text implied, not better.* The conclusion is unchanged,
+> because the simulated nulls below were produced by running the real function.
+>
+> The partner position is **also** a carrier position (an odd multiple of 1000 Hz plus 16000 is
+> still an odd multiple of 1000), so the ratio compares two carrier *groups*, each the
+> fold-average of ~7–8 channels. A position whose channels all happen to be weak gives the
+> enormous ratios below — which is why the null is worst when the band is sparse.
 > Simulated with **no comb present**: +65.07 / +0.42 / +63.87 / +63.53 dB with 20 carriers,
 > +3.54 / +7.98 / +2.49 / +2.22 with 40, +1.81 / +3.52 / +1.75 / +16.12 with 60 — **worst when
 > the band is SPARSE**, which is the opposite of intuition. `COMB_MIN_DB = 8.0` is therefore
@@ -96,5 +112,20 @@ nominal bin, and it must land before this test is repeated.
 Re-pick the eight corners from **measured** night-time occupancy rather than from the raster,
 using this run and the 810-block sunset data. The mod-6000/odd and mod-26000/even sets contain
 only 550, 870 and 1690 that are empty after dark, which is too few to decide a sign — so the
-discriminating test may only be available **by day**, when [[am-skywave-diurnal]] says far fewer
-channels are occupied. That is a scheduling constraint, not a defect in the design.
+discriminating test may only be available **by day**, when far fewer channels are occupied.
+That is a scheduling constraint, not a defect in the design.
+
+**These two results constrain each other, and that is the useful part.** The same-night sunset
+run found that the AM band *gains* 2.4 dB of median SNR while *losing* 38% of its usable
+carriers, because arriving skywave lands co-channel on the 10 kHz raster — and specifically
+because **new carriers arrive on the empty channels**. The empty channels were this entire
+experiment. So the sunset result predicts this run's failure mode directly: run the sign test
+in daylight, when the corners are empty and the census's own conditions actually obtain.
+
+**One hypothesis worth testing and not testable here.** The sd matched across two receivers,
+two antennas and two nights (38.6 against 38.0, 1.6%) while the magnitude missed by 20%
+(+583.74 against +702.7). That pairing suggests the sd belongs to the feature and the magnitude
+to the analysis — so the offset may be a fixed number of **FFT bins** rather than a fixed
+frequency, which would also explain why the census saw two magnitudes (585 and 740) rather than
+one. Closing it needs the census's FFT length and sample rate, and **the census code is gone
+from disk**, so this is recorded as open rather than attempted. *Confidence: assumed.*
