@@ -133,6 +133,54 @@ constraint rather than a disqualification, since AM is only needed for cold star
 signals 875 Hz apart (a histogram of 882 peak positions with exactly two occupied bins, 778 of
 them on the wrong one).
 
+#### The band gets LOUDER and LESS USABLE at the same time — measured across one sunset
+
+2026-09-21/22, **810 blocks over 22:58–01:13 UTC**, RTL-SDR direct sampling, **comb disarmed
+throughout**, zero not-clean blocks, contaminated blocks excluded. Sliding window n=12:
+
+| stable-slot bar | pre-sunset | post-sunset | Δ |
+|---|---|---|---|
+| sd < 0.1 Hz | 64 | **38** | **−26** |
+| sd < 1.0 Hz | 68 | 48 | −20 |
+| sd < 5.0 Hz | 81 | 69 | −12 |
+
+**Negative at every bar — while the band's median SNR RISES from 22.4 to 24.8 dB.** Over fixed
+windows (23:15–23:45 against 00:40–01:14, 118 slots in both) stable slots fall **34 → 21**, and
+the 23 that lost stability moved sd **0.053 → 8.589 Hz, a factor of 160, on a median SNR change
+of only −5.4 dB**. A 160× scatter move on a 5 dB level move is not a noise effect.
+
+> **This is the ledger's founding distinction measured directly, with the two axes moving in
+> OPPOSITE directions in one dataset: +2.4 dB of signal, −38% of usable carriers.** Anyone
+> ranking AM by night-time coverage gets the sign of the timing answer backwards.
+
+**Two opposing mechanisms, separated by SNR.** Across the 29 slots surviving at sd < 5 Hz in
+both windows the median sd ratio is 1.65 but spans **0.03 to 37.45** from the 10th to the 90th
+percentile, and it splits cleanly: `corr(SNR, log10 ratio) = +0.315`, with
+
+| population | n | median sd ratio |
+|---|---|---|
+| strong (SNR ≥ 35 dB) | 7 | **1.96** — coherence lost |
+| weak (SNR < 25 dB) | 7 | **0.07** — coherence *gained* |
+| controls 720 / 890 kHz | 2 | 1.90 / 1.96 |
+
+- **Occupied channels lose coherence.** Arriving skywave lands *co-channel* on the 10 kHz
+  raster and beats against the incumbent, so the composite peak wanders. The controls make this
+  unarguable: 720 kHz holds SNR at 49.5 dB to a tenth of a dB and still doubles its sd, so the
+  effect survives on a 49 dB local and is not a level effect.
+- **Empty channels gain carriers.** A slot with no transmitter has a wandering argmax and a
+  large sd; a distant arrival gives it something to lock onto and its sd *collapses* 14×.
+
+The net is negative because the strong slots pushed up cross the 0.1 Hz bar while the
+newly-arrived weak ones do not improve enough to reach it.
+
+**So darkness does not rescue the AM counting argument — it worsens it.** The `N ≈ 40` arm
+requirement was derived against a *daytime* census, and "more stations audible at night" is the
+intuitive escape. More are audible; fewer are usable.
+
+*Caveat, stated by the measurer: the "pre" window is 23:15–23:45 against a ~23:45 sunset, so it
+is near-sunset rather than true daytime. The real contrast is probably larger, not smaller.*
+*Confidence: measured. Mechanism: derived.*
+
 ### 6 — FM 19 kHz stereo pilot · usable, coarse, and not a shared reference
 
 | | |
