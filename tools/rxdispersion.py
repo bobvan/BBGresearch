@@ -79,6 +79,292 @@ def group_delay(x, rate, fc, comb_hz, offset_hz, min_snr_db=10.0):
             "resid_rad": float(np.std(resid)), "median_snr": float(np.median(sn))}
 
 
+def delay_xcorr(x, rate, comb_hz, min_snr_db=6.0, fine=1501, flo=0.05, fhi=0.42, X=None):
+    """Group delay by MATCHED FILTER, with no phase unwrapping anywhere.
+
+    The comb IS a pulse train, so keeping only its line bins, flattening their magnitudes
+    and inverse-transforming returns a train of impulses whose position is the chain delay.
+    Unambiguous over one comb period -- 625 us at 1600 Hz, 31.25 us at 32 kHz -- far beyond
+    any plausible receiver delay, so nothing has to be unwrapped.
+
+    WHY THE SLOPE FIT FAILED AND WHY THIS SHOULD NOT. A slope fit needs the phases
+    UNWRAPPED, so one mis-stepped line poisons every line above it and the error is
+    unbounded. A matched filter SUMS the lines: a bad line contributes 1/N of noise and
+    nothing else. That difference also predicts the symptom we saw -- residuals got WORSE
+    with more integration, which noise cannot do but a progressive unwrap failure can.
+
+    THREE THINGS HAVE TO BE RIGHT AND ONLY ONE IS OBVIOUS.
+
+    1. Flatten the magnitudes.  The comb envelope is 1/f (measured 80-900 MHz), so without
+       this the few strongest lines dominate and the "wideband" estimate is narrowband.
+
+    2. FIT THE GRID, do not assume it.  The receiver's clock and the comb's clock differ,
+       so in the receiver's timebase the spacing is comb_hz*(1+eps) and the whole comb is
+       offset by the LO.  Assuming the nominal grid walks the assumed line away from the
+       real one as |k| grows -- structured, worse with more bandwidth, and the leading
+       suspect for the bench fit failures.  So the line frequencies are measured and then
+       least-squares fitted to f_k = f0 + k*s, which absorbs both.
+
+    3. CORRECT THE BIN PHASE.  A line almost never sits on a bin centre, and for a window
+       symmetric about (n-1)/2 the DFT phase at the nearest bin is
+           arg X[j] = phi + pi*delta*(n-1)/n,  delta = f/df - j
+       (verified numerically to 1e-13 rad).  Skipping this term costs ~0.26 samples of
+       delay -- 129 ns at 2.048 MS/s, which is the size of the effect being looked for, and
+       it survives averaging because delta is a deterministic sawtooth in line index, not
+       noise.  This is the same shape of error as the unwrap failure: it LOOKS like scatter
+       and is not.
+    """
+    n = x.size if x is not None else X.size
+    if X is None:
+        X = np.fft.fft(np.asarray(x, dtype=np.complex128) * np.hanning(n))
+    df = rate / n
+    P = np.abs(X) ** 2
+    med = float(np.median(P))
+    half = max(1, int(0.45 * comb_hz / df))
+    lo_i, hi_i = int(flo * rate / df), int(fhi * rate / df)
+    anchor = lo_i + int(np.argmax(P[lo_i:hi_i]))
+    step = comb_hz / df
+    ev_floor_db = 10 * np.log10(2 * np.log(max(3, 2 * half + 1)) / np.log(2))
+    ks, js, fmeas = [], [], []
+    for k in range(-int((anchor - lo_i) / step), int((hi_i - anchor) / step) + 1):
+        c0 = int(round(anchor + k * step))
+        a_, b_ = max(c0 - half, 2), min(c0 + half + 1, P.size - 2)
+        if b_ - a_ < 3:
+            continue
+        j = a_ + int(np.argmax(P[a_:b_]))
+        # THE THRESHOLD MUST KNOW HOW MANY BINS IT SEARCHED.  P[j] is a window MAXIMUM,
+        # not a sample, so comparing it to the global median is an extreme-value test
+        # wearing an SNR test's clothes.  For exponential noise the max of M bins already
+        # sits 10log10(ln M / ln 2) above the median -- +8.2 dB at M=755 -- so a nominal
+        # "3 dB" gate passed EVERY empty window, and those noise picks then dragged the
+        # grid fit off the comb.  min_snr_db is therefore a margin above this floor.
+        if 10 * np.log10(P[j] / med) <= min_snr_db + ev_floor_db:
+            continue
+        la, lb, lc = (np.log(np.abs(X[j + d]) + 1e-300) for d in (-1, 0, 1))
+        den = la - 2 * lb + lc
+        d = 0.5 * (la - lc) / den if den < 0 else 0.0     # dB-quadratic bin interpolator
+        if abs(d) > 0.6:
+            continue
+        ks.append(k); js.append(j); fmeas.append((j + d) * df)
+    if len(ks) < 8:
+        return None
+    ks = np.asarray(ks, float); js = np.asarray(js, int); fmeas = np.asarray(fmeas)
+
+    # (2) fit the grid the RECEIVER sees, absorbing clock ratio and LO offset.
+    # REJECT OUTLIERS WHILE FITTING.  A search window holding no line still returns an
+    # argmax, and a plain least-squares fit lets those few points drag the whole grid --
+    # which then walks the model line away from the real one as |k| grows and destroys
+    # every phase.  Seen: one bad run fitted 1597.25 Hz for a 1600 Hz comb, putting the
+    # assumed frequency 326 BINS from the true one at the band edge.
+    keep = np.ones(ks.size, bool)
+    for _ in range(4):
+        A = np.column_stack([np.ones(keep.sum()), ks[keep]])
+        (f0, spacing), *_ = np.linalg.lstsq(A, fmeas[keep], rcond=None)
+        r = fmeas - (f0 + spacing * ks)
+        new_keep = np.abs(r) < max(0.2 * abs(spacing), 4 * np.median(np.abs(r[keep])) + 1e-9)
+        if new_keep.sum() < 8 or (new_keep == keep).all():
+            break
+        keep = new_keep
+    ks, js, fmeas = ks[keep], js[keep], fmeas[keep]
+    f = f0 + spacing * ks
+    grid_resid_hz = float(np.std(fmeas - f))
+    good = np.abs(f / (rate / n) - js) < 0.6        # model must still point at its own bin
+    if good.sum() < 8:
+        return None
+    ks, js, fmeas, f = ks[good], js[good], fmeas[good], f[good]
+
+    # (3) phase at the true line frequency, not at the bin centre
+    delta = f / df - js
+    phi = np.angle(X[js]) - np.pi * delta * (n - 1) / n
+    Yv = np.exp(1j * phi)
+
+    # SCAN ONE WHOLE COMB PERIOD DIRECTLY.  The earlier version took an IFFT and folded
+    # it into one period to stack the repeats, which is where the last bug lived: the fold
+    # binned a non-integer period to integer samples, so the wrap bin collected two slices
+    # and sometimes outscored the real peak.  There is no need for any of it -- the
+    # correlation is a sum over a few hundred lines, so it can simply be EVALUATED at every
+    # offset in one period.  Cost is lines x points, which is milliseconds, and it removes
+    # the FFT grid from the answer entirely.
+    period = 1.0 / spacing
+    npts = int(min(200000, max(4096, 4 * period * rate)))
+    ts = np.linspace(0.0, period, npts, endpoint=False)
+    cc = np.abs(np.exp(2j * np.pi * np.outer(ts, f)) @ Yv)
+    t0 = float(ts[int(np.argmax(cc))])
+
+    # FINE: shrink onto the peak.  Parabolic interpolation is not usable here -- across the
+    # full comb the peak is about one SAMPLE wide, and a parabola through three points of a
+    # 1-sample peak is good to maybe 0.1 sample (49 ns at 2.048 MS/s), which is the size of
+    # the effect being looked for.
+    span = 2.0 * (ts[1] - ts[0])
+    for _ in range(3):
+        tf = t0 + np.linspace(-span, span, fine)
+        cf = np.abs(np.exp(2j * np.pi * np.outer(tf, f)) @ Yv)
+        t0 = float(tf[int(np.argmax(cf))])
+        span = 3.0 * (tf[1] - tf[0])
+    cc = cf
+    period = 1.0 / spacing
+    tau = t0 % period
+    if tau > period / 2:
+        tau -= period
+    return {"n_lines": len(ks), "tau_ns": tau * 1e9, "period_us": period * 1e6,
+            "ev_floor_db": ev_floor_db,
+            "spacing_hz": float(spacing), "spacing_ppm": (spacing / comb_hz - 1) * 1e6,
+            "grid_resid_hz": grid_resid_hz, "f_mean_hz": float(np.mean(f)),
+            "coherence": float(np.max(cc)) / len(ks)}
+
+
+def delay_split(x, rate, comb_hz, min_snr_db=6.0, guard=0.02):
+    """Dispersion WITHIN one capture: delay of the upper comb half minus the lower half.
+
+    THIS IS THE ONLY FORM OF THE MEASUREMENT AN UNTIMESTAMPED RECEIVER CAN SUPPORT, and
+    that is not a detail -- it is the whole reason the previous approach could not work.
+    The RSPduo reports `Timestamps: NO`, so the absolute start time of each capture is
+    unknown.  An unknown start t0 adds to every delay in that capture equally, so a tau
+    compared BETWEEN two captures carries a nuisance offset spread uniformly over a whole
+    comb period: +-15.6 us at 32 kHz, +-312 us at 1600 Hz.  Any real receiver dispersion is
+    ns-to-us.  The nuisance is three to five orders of magnitude larger than the signal, so
+    band-to-band comparison on this receiver is not a hard measurement, it is an
+    unobservable one -- no estimator, however good, recovers it.
+
+    Splitting the comb inside ONE capture removes t0 by subtraction, because both halves
+    share it exactly.  What survives is d(tau) across the split, which is dispersion.
+
+    The cost is bandwidth: each half has half the lines, so each peak is twice as wide.
+    The gain is that the answer means something.
+    """
+    n = x.size
+    X = np.fft.fft(np.asarray(x, dtype=np.complex128) * np.hanning(n))
+    mid = 0.5 * (0.05 + 0.42)
+    lo = delay_xcorr(None, rate, comb_hz, min_snr_db, flo=0.05, fhi=mid - guard, X=X)
+    hi = delay_xcorr(None, rate, comb_hz, min_snr_db, flo=mid + guard, fhi=0.42, X=X)
+    if lo is None or hi is None:
+        return None
+    period = 1e9 / comb_hz
+    d = (hi["tau_ns"] - lo["tau_ns"] + period / 2) % period - period / 2
+    df = hi["f_mean_hz"] - lo["f_mean_hz"]
+    return {"d_tau_ns": d, "lo": lo, "hi": hi, "df_hz": df,
+            "slope_ns_per_mhz": d / (df / 1e6),
+            "coherence": min(lo["coherence"], hi["coherence"])}
+
+
+def _selftest_split():
+    """Can it see a dispersion that IS there, and report zero when it is not?
+
+    The injected quantity is a GROUP delay slope, written as a quadratic phase.  Writing it
+    instead as a frequency-dependent phase delay -- the obvious-looking way -- makes the
+    truth value wrong by exactly 2x, because group delay is d(f*tau_phase)/df and picks up
+    the tau term twice.  The first version of this control had that error and blamed the
+    estimator for it.
+    """
+    rate, comb, n = 2.048e6, 32000.0, 1 << 19
+    ok = True
+    print(f"    {'injected':>18} {'recovered':>18} {'d_tau ns':>10} {'lever MHz':>10} {'coh':>6}")
+    for g_ns_mhz in (0.0, 50.0, -200.0):
+        g_si = g_ns_mhz * 1e-9 / 1e6                 # seconds of delay per Hz
+        t = np.arange(n) / rate
+        ks = np.arange(-int(0.40 * rate / comb), int(0.40 * rate / comb) + 1)
+        f = ks * comb + 137.0
+        keep = (f > 0.06 * rate) & (f < 0.41 * rate)
+        f = f[keep]
+        f0 = 0.2 * rate
+        # phase = -2pi[ f*tau0 + g/2*(f-f0)^2 ]  ->  group delay tau0 + g*(f-f0)
+        ph = -2 * np.pi * (f * 1200e-9 + 0.5 * g_si * (f - f0) ** 2)
+        amp = 1.0 / (1.0 + np.abs(ks[keep]) * 0.02)
+        x = np.zeros(n, dtype=complex)
+        for i0 in range(0, n, 1 << 16):
+            sl = slice(i0, min(i0 + (1 << 16), n))
+            x[sl] = np.exp(2j * np.pi * np.outer(t[sl], f) + 1j * ph) @ amp
+        rng = np.random.default_rng(3)
+        x += (rng.standard_normal(n) + 1j * rng.standard_normal(n)) * 0.05 * np.abs(x).std()
+        r = delay_split(x, rate, comb, min_snr_db=3.0)
+        if r is None:
+            print(f"    {g_ns_mhz:12.1f} ns/MHz  NO FIT"); ok = False; continue
+        err = r["slope_ns_per_mhz"] - g_ns_mhz
+        good = abs(err) < max(6.0, 0.10 * abs(g_ns_mhz))
+        ok &= good
+        print(f"    {g_ns_mhz:12.1f} ns/MHz {r['slope_ns_per_mhz']:12.1f} ns/MHz "
+              f"{r['d_tau_ns']:10.1f} {r['df_hz']/1e6:10.3f} {r['coherence']:6.3f}"
+              f"  {'OK' if good else 'FAIL'}")
+    print("  " + ("split selftest PASSED" if ok else "split selftest FAILED"))
+    return ok
+
+
+def _synth_comb(rate, comb_hz, n, tau_ns, ppm=0.0, lo_hz=0.0, noise=0.0, seed=1):
+    """Synthetic comb with a DELAY and, deliberately, a CLOCK-RATIO error.
+
+    The ratio is the point.  The slope fit degraded with longer captures, which noise
+    cannot do, so the standing suspect is the comb and the receiver running on different
+    clocks -- and a control that omits the suspected cause cannot clear the method of it.
+    `lo_hz` additionally moves the comb off the assumed grid, the other standing suspect.
+    """
+    scale = 1.0 + ppm * 1e-6
+    ks = np.arange(-int(0.40 * rate / comb_hz), int(0.40 * rate / comb_hz) + 1)
+    f = (ks * comb_hz + lo_hz) * scale
+    keep = (f > 0.06 * rate) & (f < 0.41 * rate)
+    f = f[keep]
+    amp = 1.0 / (1.0 + np.abs(ks[keep]) * 0.02)          # the measured 1/f-ish envelope
+    t = np.arange(n) / rate
+    x = np.zeros(n, dtype=complex)
+    for i0 in range(0, n, 1 << 16):                       # chunked: the full outer product
+        sl = slice(i0, min(i0 + (1 << 16), n))            # would be tens of GB
+        x[sl] = np.exp(2j * np.pi * np.outer(t[sl] - tau_ns * 1e-9, f)) @ amp
+    if noise:
+        rng = np.random.default_rng(seed)
+        x += (rng.standard_normal(n) + 1j * rng.standard_normal(n)) * noise * np.abs(x).std()
+    return x
+
+
+def _selftest_xcorr():
+    """FAIL FIRST -- and fail on the mechanisms actually suspected, not just on noise."""
+    ok = True
+    cases = [
+        # rate,  comb,     n,     tau_ns,  ppm,  lo_hz, noise, label
+        (250e3, 1600.0, 1 << 17,      0.0,  0.0,    0.0, 0.05, "zero"),
+        (250e3, 1600.0, 1 << 17,   1200.0,  0.0,    0.0, 0.05, "plain delay"),
+        (250e3, 1600.0, 1 << 17, -45000.0,  0.0,    0.0, 0.05, "large negative"),
+        (250e3, 1600.0, 1 << 17,   1200.0,  1.0,    0.0, 0.05, "clock ratio 1 ppm"),
+        (250e3, 1600.0, 1 << 17,   1200.0, 20.0,    0.0, 0.05, "clock ratio 20 ppm"),
+        (250e3, 1600.0, 1 << 17,   1200.0,  1.0,  137.0, 0.05, "ratio + off-grid LO"),
+        (250e3, 1600.0, 1 << 17,   1200.0,  1.0,  137.0, 0.3, "ratio + LO + noise"),
+        (250e3, 1600.0, 1 << 17, 143000.0,  1.0,  137.0, 0.1, "the 143 us we saw"),
+        (2.048e6, 1600.0, 1 << 19, 1200.0,  1.0,  137.0, 0.1, "AT THE REAL RATE"),
+        (2.048e6, 32000.0, 1 << 19, 1200.0, 1.0,  137.0, 0.1, "at 32 kHz comb"),
+    ]
+    print(f"    {'case':>22} {'inject ns':>10} {'recovered':>11} {'err ns':>9} {'lines':>6}")
+    for rate, comb, n, tau, ppm, lo, nf, label in cases:
+        x = _synth_comb(rate, comb, n, tau, ppm=ppm, lo_hz=lo, noise=nf)
+        g = delay_xcorr(x, rate, comb, min_snr_db=3.0)
+        if g is None:
+            print(f"    {label:>22} {tau:10.1f} {'NO FIT':>11}"); ok = False; continue
+        period = 1e9 / comb
+        err = (g["tau_ns"] - tau + period / 2) % period - period / 2
+        good = abs(err) < 50.0
+        ok &= good
+        print(f"    {label:>22} {tau:10.1f} {g['tau_ns']:11.1f} {err:+9.1f} "
+              f"{g['n_lines']:6d}  {'OK' if good else 'FAIL'}")
+    # NEGATIVE CONTROLS.  A control that only ever passes has not been shown to be able
+    # to fail, and this estimator ALWAYS returns a peak -- an argmax over one period cannot
+    # decline.  So the question is whether `coherence` separates a real comb from no comb.
+    rng = np.random.default_rng(11)
+    rate, comb, n = 250e3, 1600.0, 1 << 17
+    negs = []
+    x = (rng.standard_normal(n) + 1j * rng.standard_normal(n))
+    negs.append(("pure noise, no comb", delay_xcorr(x, rate, comb, min_snr_db=3.0)))
+    x = _synth_comb(rate, comb, n, 1200.0, noise=0.05)
+    X = np.fft.fft(x)
+    X *= np.exp(2j * np.pi * rng.random(n))           # comb present, phases destroyed
+    negs.append(("comb, phases scrambled", delay_xcorr(np.fft.ifft(X), rate, comb, min_snr_db=3.0)))
+    for label, g in negs:
+        coh = None if g is None else g["coherence"]
+        shown = "NO FIT" if g is None else f"coh {coh:.3f}"
+        bad = (g is not None) and coh > 0.5
+        ok &= not bad
+        print(f"    {label:>22} {'':10} {shown:>11} {'':9} {'':6}  "
+              f"{'LEAKS' if bad else 'rejected'}")
+    print("  " + ("xcorr selftest PASSED" if ok else "xcorr selftest FAILED"))
+    return ok
+
+
 def _selftest():
     """FAIL FIRST: recover a KNOWN delay from a synthetic comb before trusting a real one.
 
@@ -114,67 +400,82 @@ def main():
     ap.add_argument("--offset", type=float, default=0.0)
     ap.add_argument("--ifgr", type=float, default=40.0)
     ap.add_argument("--antenna", default="Tuner 1 50 ohm")
-    ap.add_argument("--min-snr", type=float, default=25.0,
+    ap.add_argument("--min-snr", type=float, default=8.0,
                     help="per-line SNR floor; weak lines carry random phase")
-    ap.add_argument("--max-resid", type=float, default=0.5,
-                    help="reject a band whose phase-vs-frequency fit is not linear to "
-                         "this many radians -- the fit quality IS the result")
+    ap.add_argument("--min-coh", type=float, default=0.5,
+                    help="reject a band whose matched-filter peak is not coherent; the "
+                         "peak quality IS the result, and an argmax cannot decline")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
 
     if a.selftest:
-        sys.exit(0 if _selftest() else 1)
+        a_ok = _selftest()
+        print("  --- matched filter ---")
+        b_ok = _selftest_xcorr()
+        print("  --- within-capture dispersion ---")
+        c_ok = _selftest_split()
+        sys.exit(0 if (a_ok and b_ok and c_ok) else 1)
 
     import rspcap
     from radiolock import radio
     bands = [float(b) for b in a.bands.split(",")]
     print(f"  comb {a.comb_hz/1000:g} kHz, {a.rate/1e6:.3f} MS/s, {a.secs}s per band")
-    print(f"  {'band':>10} {'lines':>6} {'group delay ns':>15} {'fit resid rad':>14} "
-          f"{'med SNR dB':>11}")
+    print("  WITHIN-CAPTURE split: upper comb half minus lower half.  The RSPduo has NO")
+    print("  timestamps, so a tau compared BETWEEN captures carries an unknown start")
+    print("  offset spread over a whole comb period -- that comparison is unobservable,")
+    print("  not merely noisy.  Splitting inside one capture cancels the offset exactly.")
+    print(f"  {'tune':>10} {'lines lo/hi':>12} {'d_tau ns':>10} {'lever MHz':>10} "
+          f"{'ns/MHz':>9} {'coh':>6}")
+    out = []
     with radio("rxdisp", what="receiver dispersion via comb-line phase", device="rspduo"), \
          radio("rxdisp", what="comb on/off", device="comb"):
         arm_comb(True, int(a.comb_hz))
-        out = []
-        for fc in bands:
+        for fc in bands + [None]:                 # None = the comb-OFF control, last
+            if fc is None:
+                # RULE 1, the negative half: prove the answer came from the COMB.  Run the
+                # control LAST and once, because toggling the comb moves its epoch and
+                # would shift every band relative to the others if done in between.
+                arm_comb(False, int(a.comb_hz))
+                fc, label = bands[0], "COMB OFF"
+            else:
+                label = f"{fc/1e6:.3f}M"
             try:
                 r = rspcap.Rsp(devargs="driver=sdrplay,mode=ST", rate=a.rate, freq=fc,
                                bandwidth=a.bandwidth, antenna=a.antenna,
                                ifgr=a.ifgr, rfgr=0.0, agc=False)
             except Exception as e:
-                print(f"  {fc/1e6:9.3f}M  open failed: {str(e)[:48]}"); continue
+                print(f"  {label:>10}  open failed: {str(e)[:48]}"); continue
             x, rep = r.capture(int(r.rate * a.secs))
-            fcr = r.freq
             del r
             if x is None or not rep.get("clean"):
-                print(f"  {fc/1e6:9.3f}M  capture not clean"); continue
-            g = group_delay(x, a.rate, fcr, a.comb_hz, a.offset,
-                            min_snr_db=a.min_snr)
+                print(f"  {label:>10}  capture not clean"); continue
+            g = delay_split(x, a.rate, a.comb_hz, min_snr_db=a.min_snr)
             if g is None:
-                print(f"  {fc/1e6:9.3f}M  too few comb lines above threshold"); continue
-            # GATE ON THE FIT, NOT ON THE NUMBER. A linear phase-vs-frequency model with a
-            # residual of several radians has not measured a group delay -- it has fitted
-            # noise and produced a plausible nanosecond figure. Three runs of this tool
-            # reported delays from -14868 to +17216 ns with residuals up to 23 rad before
-            # this gate existed. The fit quality is the result; tau is only meaningful
-            # once the fit is.
-            good = g["resid_rad"] < a.max_resid
-            if good:
+                print(f"  {label:>10}  too few comb lines above threshold"); continue
+            ok = g["coherence"] >= a.min_coh
+            note = "" if ok else f"REJECTED: coherence {g['coherence']:.3f} < {a.min_coh}"
+            if label == "COMB OFF":
+                note = ("CONTROL LEAKS -- the signal is not the comb" if ok
+                        else "control clean (no coherent peak without the comb)")
+            elif ok:
                 out.append((fc, g))
-            print(f"  {fc/1e6:9.3f}M {g['n_lines']:6d} "
-                  f"{g['tau_ns']:15.1f} {g['resid_rad']:14.4f} {g['median_snr']:11.1f}"
-                  f"  {'' if good else 'REJECTED: fit is not linear'}")
+            print(f"  {label:>10} {g['lo']['n_lines']:5d}/{g['hi']['n_lines']:<6d} "
+                  f"{g['d_tau_ns']:10.1f} {g['df_hz']/1e6:10.3f} "
+                  f"{g['slope_ns_per_mhz']:9.1f} {g['coherence']:6.3f}  {note}")
         arm_comb(True, int(a.comb_hz))
-    if len(out) < 2:
-        print(f"\n  {len(out)} band(s) produced a valid fit -- NOT ENOUGH TO ANSWER THE")
-        print("  QUESTION. rx dispersion is UNMEASURED, not measured-as-zero.")
+    if len(out) < 1:
+        print("\n  NO band produced a coherent split.  rx dispersion is UNMEASURED,")
+        print("  not measured-as-zero.")
         return
+    sl = [g["slope_ns_per_mhz"] for _, g in out]
+    print(f"\n  dispersion within the capture band, {len(out)} tune point(s): "
+          f"{np.mean(sl):+.1f} ns/MHz (spread {max(sl)-min(sl):.1f})")
     if len(out) >= 2:
-        taus = [g["tau_ns"] for _, g in out]
-        print(f"\n  group delay spread across {len(out)} bands: "
-              f"{max(taus)-min(taus):+.1f} ns  (min {min(taus):.1f}, max {max(taus):.1f})")
-        print("  rx CONSTANT across frequency -> the bipartite row structure holds.")
-        print("  rx VARYING -> an observer has one delay PER BAND and the network solve")
-        print("  needs rx_j split per band, which costs rank.")
+        taus = [g["d_tau_ns"] for _, g in out]
+        print(f"  d_tau across tune points: {max(taus)-min(taus):+.1f} ns")
+    print("  rx CONSTANT across frequency -> the bipartite row structure holds and one")
+    print("  rx_j per observer is enough.  rx VARYING -> rx_j must be split per band,")
+    print("  which costs rank in the network solve.")
 
 
 if __name__ == "__main__":
