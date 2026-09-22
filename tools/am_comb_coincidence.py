@@ -135,7 +135,14 @@ def search(P, binhz, n, lo, f, width):
             float(masked.mean()), float(cdb))
 
 
-def run(dev, serial, fc, gain, nblk, secs, rate, sdpout, arm):
+def run(dev, serial, fc, gain, nblk, secs, rate, sdpout, arm, iqdir=None, iqn=2, tag=""):
+    """Capture one phase.  `iqdir` saves the first `iqn` blocks' raw IQ.
+
+    SAVE THE IQ.  This run could not test whether the artefact's offset is a fixed number of
+    FFT BINS rather than a fixed frequency -- the hypothesis that would explain an sd matching
+    to 1.6% across two receivers while the magnitude missed by 20% -- because answering it
+    needs the same capture re-analysed at a second FFT length, and no IQ was kept.  Two blocks
+    per phase is ~40 MB and removes a whole return trip to the bench."""
     import require_signals as RS
     from rtldirect import Rtl, serial_of, _lib
     idx = next(i for i in range(_lib.rtlsdr_get_device_count()) if serial_of(i) == serial)
@@ -149,6 +156,10 @@ def run(dev, serial, fc, gain, nblk, secs, rate, sdpout, arm):
         finally:
             RX.close()
         lo_seen = lo
+        if iqdir and b < iqn:
+            os.makedirs(iqdir, exist_ok=True)
+            np.save(os.path.join(iqdir, f"{tag}_b{b}_lo{int(lo)}_r{int(rate)}.npy"),
+                    x.astype(np.complex64))
         combdb.append(float(RS.comb_grid_db(x, rate, COMB)))
         P, binhz, n = spectrum(x, rate)
         for f in channels(lo - 1.0e6, lo + 1.0e6):
@@ -400,6 +411,8 @@ if __name__ == "__main__":
     ap.add_argument("--secs", type=float, default=2.0)
     ap.add_argument("--ptp-dev", dest="dev", default="/dev/ptp0")
     ap.add_argument("--leave", choices=("on", "off"), default="on", help="comb state on exit")
+    ap.add_argument("--iqdir", default=None, help="save the first --iqn blocks of each phase")
+    ap.add_argument("--iqn", type=int, default=2)
     ap.add_argument("--out", default="/home/bob/am_comb_coincidence.json")
     A = ap.parse_args()
     import require_signals as RS
@@ -430,7 +443,7 @@ if __name__ == "__main__":
         try:
             for tag, arm in (("OFF1", False), ("ON", True), ("OFF2", False)):
                 per, lo, cdb = run(A.dev, A.serial, A.fc, A.gain, A.blocks, A.secs,
-                                   A.rate, sd_, arm)
+                                   A.rate, sd_, arm, iqdir=A.iqdir, iqn=A.iqn, tag=tag)
                 res[tag] = summarise(per)
                 res[tag + "_lo"] = lo
                 res[tag + "_combdb"] = [float(np.median(cdb)), float(np.std(cdb))]
