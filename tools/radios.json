@@ -35,6 +35,11 @@
       "kind": "sdrplay",
       "lock": ".radio-rspduo.lock",
       "desc": "SDRplay RSPduo -- 1 kHz-2 GHz, 8 MHz window; the mid-grade receiver between the dongles and the X310"
+    },
+    "comb": {
+      "kind": "injector",
+      "lock": ".radio-comb.lock",
+      "desc": "the PHC injector chain (SDP0 PPS + SDP1 comb). NOT a receiver -- hold it for the DURATION of any run that DEPENDS on the comb, not merely while arming it: a sibling disarmed SDP1 under a live 2 h run on 2026-09-21 because both tools locked only the receiver, and nothing errored."
     }
   }
 }
