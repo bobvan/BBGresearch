@@ -101,6 +101,53 @@ def envelope(x, rate, audio_rate=4000.0, bw_hz=2000.0):
     return e - e.mean(), rate / k
 
 
+def coherent_demod(x, rate, offset_hz, bw_hz=1200.0, search_hz=200.0):
+    """Synchronous DSB-AM demodulation. Bob, 2026-09-22, and it is the right call twice.
+
+    WHY COHERENT, NOT ENVELOPE. |x| is quadratic and has a THRESHOLD -- below roughly
+    10 dB C/N it collapses into noise times noise. Multiplying by a recovered carrier is
+    LINEAR in the signal and degrades gracefully. WWV is DSB-AM with a full carrier, so
+    the carrier is sitting there to be recovered; no PLL is needed. Bandpass +-5 Hz to get
+    the carrier ALONE, normalise it to unit magnitude, and multiply. That tracks drift for
+    free.
+
+    *** AND TUNE OFF THE STATION. *** `offset_hz` is how far the station sits from the
+    tune frequency, and it must not be zero. In direct sampling the receiver's DC offset
+    lands EXACTLY at the tune frequency, so tuning to 10.000 MHz puts a 72 dB spike on top
+    of WWV. Measured: with the receiver tuned to the station, the strongest line in the
+    capture was at +0.00 Hz -- the spike -- and every detector downstream spent the
+    morning demodulating it. Tuned 25 kHz low, the carrier appears at +5.7 Hz of its
+    nominal, against +10.1 Hz expected from the dongle's own clock error, and the audio
+    appears with it.
+
+    This is `rtlsdr-v3-characterisation` trap 8, the same rule `amsunset` ENFORCES by
+    refusing an on-raster tune -- walked into from the other direction because there is no
+    raster here to check against.
+
+    MEASURED RESULT, 10 MHz, 120 s, comb and PPS disarmed:
+        600 Hz +28.4 dB (WWV's standard tone)   1000 Hz +16.7 dB (the seconds tick)
+        500 Hz  +9.7 dB (floor -- correctly absent, the tones alternate by minute)
+    """
+    n = x.size
+    X = np.fft.fft(np.asarray(x))
+    df = rate / n
+    k_want = int(round(offset_hz / df))
+    span = max(1, int(search_hz / df))
+    cand = (np.arange(k_want - span, k_want + span + 1)) % n
+    k0 = int(cand[np.argmax(np.abs(X[cand]) ** 2)])      # the carrier, where it MUST be
+
+    def cut(half):
+        Y = np.zeros(n, complex)
+        idx = (np.arange(k0 - half, k0 + half + 1)) % n
+        Y[idx] = X[idx]
+        return np.fft.ifft(Y)
+
+    car = cut(max(1, int(5.0 / df)))                     # carrier alone
+    y = cut(max(1, int(bw_hz / df))) * np.conj(car / (np.abs(car) + 1e-30))
+    a = np.real(y)
+    return a - a.mean(), (k0 if k0 < n // 2 else k0 - n) * df
+
+
 def tone_power(e, arate, tone_hz=1000.0, bw_hz=150.0):
     """Instantaneous power in the tick's TONE band -- the stage that was missing.
 
