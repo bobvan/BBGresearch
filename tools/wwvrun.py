@@ -461,7 +461,21 @@ def main():
         a.device = _dev
         lockkw = {"device": _dev}
         print(f"  lock device {_dev} (derived from serial at index {a.index})")
-    with radio(a.who, a.what, **lockkw), open(a.out, "a") as fh:
+    # HOLD THE COMB LOCK FOR THE WHOLE RUN, not just while arming.
+    #
+    # MEASURED COST, 2026-09-21: a sibling's pre-run tool disarmed and re-armed SDP1
+    # four times underneath a live two-hour run of THIS script, because it held only
+    # the receiver lock -- and so did this script.  The comb was absent for roughly
+    # half of the first eight minutes and nothing errored: blocks kept arriving, the
+    # fitter kept returning a plausible spacing, and the only trace was in a sibling's
+    # transcript.
+    #
+    # The rule the gap exposes: a run DEPENDS on the comb whether or not it ARMED it,
+    # so the dependency -- not the act of arming -- is what has to be locked.  Holding
+    # it only across the arming call protects the two seconds that were never at risk.
+    with radio(a.who, a.what, **lockkw), \
+         radio(a.who, f"comb {a.comb:g} Hz for: {a.what}", device="comb"), \
+         open(a.out, "a") as fh:
         if a.radio == "x310":
             r = X310(a.addr, rate=a.rate, freq=freqs[0], gain_reduction=0.0,
                      subdev_match=a.subdev, antenna=a.antenna)
