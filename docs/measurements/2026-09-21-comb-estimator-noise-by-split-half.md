@@ -94,3 +94,50 @@ and a fixed threshold has been wrong in both directions within three days: 0.002
 destroyed all 11,273 blocks of one run, and 0.5 Hz passed 11 of 12 blocks whose corrected
 error reached ±10⁶ ppb. See
 `2026-09-21-comb-referencing-crosses-over-with-block-length.md`.
+
+## ⚠ CORRECTION, same night — EVERY σ_est ABOVE IS CONDITIONED ON A WEAK COMB
+
+**The estimator is SNR-limited, not floor-limited, and the comb level was 30 dB below what
+the bench can deliver.** Measured on the same 3.495 s blocks with the same analysis:
+
+| | comb verified at | comb-corrected scatter |
+|---|---|---|
+| BBG0, morning | **+22.25 dB** | **4.07 ppb** (n=460) |
+| BBG1, night | **+53.83 dB** | **2.91 ppb** (n=94) |
+
+A 31.6 dB stronger comb gives 1.40× less scatter. **So the σ_est figures in this document —
+5.31 ppb at 1.748 s and 3.66 ppb at 3.495 s — are properties of THAT CONFIGURATION, not of
+the method.** Anyone budgeting from them under-rates the technique.
+
+Three consequences:
+
+- **The floor hypothesis is dead at every level we tested.** Survey proposed the estimator
+  bottoms out near 5 ppb; the between-capture bound killed that, and 2.91 ppb on a stronger
+  comb kills any floor above ~3 ppb too.
+- **The lever is comb LEVEL, not integration time.** The slope argument we spent the evening
+  on — T^−0.5 versus T^−1.69 versus a floor — was measuring the wrong axis. The 1.748→3.495 s
+  slope had a 95% CI of [−0.98, +0.02] and could not distinguish white from flat; a 31.6 dB
+  comb change moved the scatter by a clear 1.40× in one step.
+- **Every σ_est must be quoted with its comb level attached.** A number without its
+  conditions is not a result, and "comb discriminant" is one of the conditions.
+
+**And the comb is ~30 dB hotter than it needs to be for desense reasons**
+(`comb-desense-and-compression`: the excess eats 8-bit dynamic range and drops PPS detection
+from 92 to 24 σ). This result says backing the comb *down* costs estimator precision — so
+the pad setting is a genuine trade between calibration precision and receiver dynamic range,
+not a free choice. That trade was previously scored on comb quality alone.
+
+## The +280 ppb is chain-independent
+
+| | | |
+|---|---|---|
+| BBG0, morning, comb +22.25 dB | n=460 | **+279.90 ppb** |
+| BBG1, night, comb +53.83 dB | n=94 | **+280.19 ± 0.30 ppb** |
+
+Fourteen hours, two dongles, two injector legs, 30 dB of comb level — and it moves by
+0.3 ppb. **Whatever it is, it is not the chain.** The comb's own estimate also agrees with
+itself to **1.7 ppb** across 5 and 10 MHz on one crystal, so the reference is sound and the
+carrier is sound at 10 MHz; it is their difference that is unexplained. Diagnostic in
+progress: hold the carrier fixed and vary the comb reference across 6.4 / 32 / 160 kHz,
+which separates an additive-Hz error in the slope fit (residual ∝ 1/f_comb) from a
+fractional error in the reference (residual constant in ppb).
