@@ -216,7 +216,13 @@ def sweep(idx, rate, gain, nblk, secs, phase):
     from rtldirect import Rtl
     rows = {}
     for nm, rf, obs, ident in STATIONS:
-        fc = obs + 300e3                      # keep the carrier off the DC spike
+        # ⚠ 0.7 MHz, NEVER 0.3. This dongle has an internal spur at a FIXED +300.664 kHz
+        # baseband offset, independent of tuning, and `rtlsdr-two-receiver-traps` carries the
+        # rule verbatim: "never tune target-0.3 MHz. Use ~0.7 MHz." The first version of this
+        # file used 300e3 and parked every one of the eight targets beside it, which
+        # manufactured a 30 dB "CHU 7.85" that vanished with the comb. The tell is in that
+        # memory too: a peak whose offset repeats to 0.1 Hz across independent blocks.
+        fc = obs + 700e3
         per = []
         for b in range(nblk):
             RX = Rtl(index=idx, rate=rate, freq=fc, direct=2, gain=gain)
@@ -227,15 +233,23 @@ def sweep(idx, rate, gain, nblk, secs, phase):
             per.append(carrier_snr(x, rate, obs - lo))
         snr = np.array([r[0] for r in per]); fl = np.array([r[1] for r in per])
         nedge = sum(1 for r in per if r[3])
+        offs = np.array([r[2] for r in per])
+        # A real carrier's apparent offset wanders with noise; a receiver spur does not.
+        # Two free oscillators can never agree to the last digit -- if the offset is
+        # bit-identical across independent blocks, you are sitting on a spur.
+        spur = len(per) > 2 and float(offs.max() - offs.min()) < 0.05
         rows[nm] = dict(rf=rf, obs=obs, aliased=abs(rf - obs) > 1.0, lo=lo,
                         snr=float(np.median(snr)), snr_sd=float(np.std(snr)),
                         floor=float(np.median(fl)), off=float(np.median([r[2] for r in per])),
-                        n=len(per), n_edge=nedge, phase=phase)
+                        n=len(per), n_edge=nedge, off_spread=float(offs.max()-offs.min()),
+                        spur=bool(spur), phase=phase)
         print(f"  {phase:8s} {nm:9s} {obs/1e6:7.3f} MHz  SNR {np.median(snr):6.2f} dB "
               f"(sd {np.std(snr):.2f})  floor {np.median(fl):7.2f} dB"
               f"{'  [ALIASED]' if abs(rf-obs)>1.0 else ''}"
               f"{'  *** %d/%d AT WINDOW EDGE -- SNR NOT OF A CARRIER ***' % (nedge, len(per))
-                 if nedge else ''}", flush=True)
+                 if nedge else ''}"
+              f"{'  *** OFFSET BIT-IDENTICAL (%.3f Hz spread) -- THIS IS A SPUR ***'
+                 % float(offs.max()-offs.min()) if spur else ''}", flush=True)
     return rows
 
 
