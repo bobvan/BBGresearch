@@ -65,7 +65,27 @@ def comb_grid_db(x, rate, comb_hz):
     n = per * spb
     X = np.fft.fft(x[:n] * np.hanning(n))
     Pw = _notch_carriers(X.real.astype(np.float64)**2 + X.imag.astype(np.float64)**2, rate, n)
-    fold = Pw[:n].reshape(per, spb).mean(axis=0)
+    # MEDIAN, NOT MEAN, ACROSS THE FOLD ROWS. This is RULE 1's own protection -- "a median
+    # over grid points cannot be moved by a handful of carriers; the same code with a mean
+    # is moved by one" -- and this function did not have it.
+    #
+    # A comb line lands at the SAME phase in every period, so a median over periods keeps
+    # it. A single carrier lands in ONE period, so a median discards it while a mean
+    # spreads 1/per of its power into that phase bin -- which for a 60 dB carrier is
+    # +41.6 dB, six times the 8 dB gate. Positive control, synthetic, _selftest_fold():
+    #
+    #                                     mean-fold   median-fold
+    #     noise only                        +2.48        +3.58
+    #     ONE strong carrier, NO comb      +41.54        +4.41     <-- mean fabricates a comb
+    #     8 carriers, NO comb              +41.85        +2.28
+    #     real comb, no carriers           +21.30       +23.86     <-- median is also BETTER
+    #
+    # This is why the statistic read 65 dB at MF with no comb present, why notching it
+    # "clean" needed 96 notches covering more bandwidth than the band, and why a rival-grid
+    # test built on it returned a confident NO COMB on a leg that had one. Caught by Caleb,
+    # from my own dilution-by-75 arithmetic: that arithmetic describes a MEAN, so if the
+    # code means, the fault I was warning them about was mine.
+    fold = np.median(Pw[:n].reshape(per, spb), axis=0)
     on = int(np.argmax(fold))
     return float(10.0 * np.log10(fold[on] / fold[(on + spb // 2) % spb] + 1e-30))
 
@@ -328,7 +348,33 @@ def require_comb_pps(capture, rate, dev=None, comb_hz=32000.0, sdpout="sdpout.py
     return report
 
 
+def _selftest_fold(seed=5):
+    """Make the fold statistic FIRE on the case it must reject: one carrier, no comb."""
+    rng = np.random.default_rng(seed)
+    per, spb = 75, 1 << 14
+    n = per * spb
+
+    def score(P, agg):
+        fold = agg(P.reshape(per, spb), axis=0)
+        on = int(np.argmax(fold))
+        return 10 * np.log10(fold[on] / fold[(on + spb // 2) % spb] + 1e-30)
+
+    P = rng.exponential(1.0, n)
+    P[rng.integers(0, n)] += 10 ** 6.0                 # one 60 dB carrier, no comb
+    mean_db, med_db = score(P, np.mean), score(P, np.median)
+    assert mean_db > 30.0, f"control is broken: a mean fold should fake a comb, got {mean_db}"
+    assert med_db < COMB_MIN_DB, f"median fold FAKES a comb at {med_db:.2f} dB"
+
+    Q = rng.exponential(1.0, n)
+    Q[np.arange(0, n, spb) + 1234] += 10 ** 2.0        # a real comb, no carriers
+    assert score(Q, np.median) > COMB_MIN_DB, "median fold MISSES a real comb"
+    print(f"  fold: one carrier no comb -> mean {mean_db:+.2f} dB (fakes it), "
+          f"median {med_db:+.2f} dB (rejects it); real comb -> "
+          f"{score(Q, np.median):+.2f} dB   OK")
+
+
 def _selftest():
+    _selftest_fold()
     rate = 2.4e6
     nsamp = int(rate * 3.0)
     t = np.arange(nsamp) / rate
