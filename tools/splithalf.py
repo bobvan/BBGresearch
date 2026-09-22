@@ -47,7 +47,35 @@ from radiolock import radio
 from rspclock import analyse
 from wwvrun import tune_for, arm_and_verify, read_sdp_pins, null_stamp
 
-RESID_MULT = 6.0          # gate at 6x the run's own median residual
+RESID_MULT = 6.0
+
+def device_for(index, declared=None):
+    """Derive the radiolock device name from the dongle's SERIAL, never from a default.
+
+    MEASURED HAZARD, 2026-09-21: BBG0 failed to enumerate in the morning, so USB
+    index 0 WAS BBG1 and every tool here defaulted to `--index 0 --device rtl-BBG1`.
+    When Bob's PSU fix brought BBG0 back, index 0 became BBG0 and those defaults
+    began locking rtl-BBG1 while opening BBG0 -- the exact case radiolock documents
+    as silently unprotected, because the lock is advisory and protects whatever
+    string you hand it, not the hardware you actually opened.
+
+    Nothing errors in that state.  Two agents can hold "different" radios and drive
+    the same dongle.  So the device name is DERIVED and a declared name that
+    disagrees is a refusal, not a warning.
+    """
+    from rtldirect import serial_of
+    ser = serial_of(index)
+    if not ser:
+        raise SystemExit(f"no dongle at index {index} (serial empty) -- refusing")
+    dev = f"rtl-{ser}"
+    if declared and declared != dev:
+        raise SystemExit(
+            f"DEVICE MISMATCH: index {index} is {dev!r} but --device says "
+            f"{declared!r}.\n  Refusing: the lock would protect {declared!r} while "
+            f"the capture drives {dev!r}, which is silently unprotected.\n"
+            f"  Pass --device {dev} or a different --index.")
+    return dev
+          # gate at 6x the run's own median residual
 
 
 def halves(x, fc, rate, nhalf, comb_hz):
@@ -66,7 +94,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--index", type=int, default=0)
-    ap.add_argument("--device", default="rtl-BBG1")
+    ap.add_argument("--device", default=None,
+                    help="optional cross-check; derived from the serial if omitted")
     ap.add_argument("--rate", type=float, default=2.4e6)
     ap.add_argument("--gain", type=float, default=40.2)
     ap.add_argument("--carrier", type=float, default=10e6)
@@ -84,7 +113,7 @@ def main():
           f"({nsamp/a.rate:.3f} s), halves {a.nhalf/a.rate:.3f} s each")
     print(f"  Survey's registered prediction: sd(diff) = 0.0021 ppm\n")
 
-    with radio(a.who, a.what, device=a.device), open(a.out, "a") as fh:
+    with radio(a.who, a.what, device=device_for(a.index, a.device)), open(a.out, "a") as fh:
         r = RtlAdapter(a.index, a.rate, tune_for(a.carrier, a.comb),
                        tuner_steps(a.index), direct=2)
         r.set_ifgr(r.gmax - a.gain)
