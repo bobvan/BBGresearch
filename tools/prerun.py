@@ -213,9 +213,13 @@ def main():
     ap.add_argument("--proof-secs", type=float, default=0.5,
                     help="block length for each toggle arm; the comb needs ~0.9 s before "
                          "coherence is lost, so 0.5 s is inside the processing-gain window")
-    ap.add_argument("--pps-secs", type=float, default=3.0,
-                    help="block length for the PPS arm; pps_sigma REFUSES under 2.4 s, so "
-                         "it cannot share the comb's short block")
+    ap.add_argument("--pps-secs", type=float, default=5.0,
+                    help="block length for the PPS arm. The parity gate needs the 1 Hz "
+                         "harmonics RESOLVED, and LONGER IS NOT BETTER. Measured null at "
+                         "10 MHz: 3 s overlaps and discriminates nothing (armed +5.9 vs "
+                         "disarmed +5.6); 5 s gives null +2.34 sd 0.65 with a 37.0 dB "
+                         "margin; 8 s gives null +5.30 sd 1.37 and only 33.5 dB. 5 s is "
+                         "the sweet spot in both directions")
     ap.add_argument("--out", help="write the provenance JSON here")
     a = ap.parse_args()
 
@@ -237,14 +241,22 @@ def main():
             # The lock is held across the WHOLE proof, because the proof TOGGLES the
             # injector: another agent capturing mid-toggle gets a block with no comb
             # and no error.  One holder per radio -- see agent-handoff-gotchas.
-            with radio(a.who, what="prerun proof", resource=a.radio):
+            # THE COMB LOCK IS NOT OPTIONAL HERE. Phase 2 toggles SDP1, which is
+            # BENCH-WIDE: it feeds the splitter reaching every dongle, so holding a
+            # receiver lock protects the receiver and nobody else's premise. On
+            # 2026-09-22 this tool -- holding only the receiver lock -- disarmed and
+            # re-armed the comb underneath a live two-hour twofreq run on the OTHER
+            # dongle, four times, and nothing errored anywhere. combmeter took the comb
+            # lock; this did not, because I added it to the copy and not the original.
+            with radio(a.who, what="prerun proof", resource=a.radio), \
+                 radio(a.who, what="prerun toggles SDP1 (bench-wide)", device="comb"):
                 dev = rtldirect.Rtl(index=a.rtl_index, rate=a.rate, freq=a.freq,
                                     direct=a.direct)
                 try:
                     # require_signals calls capture() with NO arguments -- it decides
                     # the block length itself so every toggle arm is identical.
                     ns = int(a.rate * a.proof_secs)
-                    nl = int(a.rate * max(a.pps_secs, 2.5))
+                    nl = int(a.rate * max(a.pps_secs, 5.0))
                     proof = phase2_arm_and_prove(
                         c, lambda: dev.capture(ns)[0], lambda: dev.capture(nl)[0],
                         a.rate, a.ptp, a.comb_hz)

@@ -70,6 +70,88 @@ def comb_grid_db(x, rate, comb_hz):
     return float(10.0 * np.log10(fold[on] / fold[(on + spb // 2) % spb] + 1e-30))
 
 
+PPS_MIN_SPLIT_DB   = 12.0   # MEASURED armed +37.7/+42.8, disarmed +5.2/+5.5 -> 12 sits between
+PPS_SPLIT_MIN_SECS = 5.0    # AND LONGER IS NOT BETTER -- measured, 10 MHz, n=8 nulls:
+                            #   3 s  harmonics OVERLAP (+-2 bins = +-0.67 Hz vs 1 Hz spacing):
+                            #        armed +5.9 vs disarmed +5.6 -- NO discrimination at all
+                            #   5 s  null +2.34 sd 0.65, armed +39.30  -> margin 37.0 dB
+                            #   8 s  null +5.30 sd 1.37, armed +38.76  -> margin 33.5 dB
+                            # 5 s wins on both the null and its scatter. The 3-sigma bracket
+                            # implied by that scatter is 1.6 dB, INSIDE the existing 3.0 dB
+                            # tolerance -- so nothing had to be loosened to make this pass.
+
+
+def pps_parity_db(x, rate, nh=12, floor_lo=0.5, floor_hi=1200.0):
+    """Prominence of OUR PPS by the PARITY of its 1 Hz harmonic family. Credit: Caleb.
+
+    SDP0 runs at 50% duty -- the i210 returns EOPNOTSUPP for PTP_PEROUT_DUTY_CYCLE, so
+    there is no choice about it -- and a 50% square wave has ODD harmonics only. The
+    excess of the odd harmonics over the even ones is therefore a signature of the
+    WAVEFORM, and nothing that merely raises the envelope floor can fake it.
+
+    WHY THIS REPLACES pps_sigma IN THE GATE. Two independent reasons, both measured:
+
+      * IT IS DIFFERENTIAL. A floor change lifts odd and even together and cancels. On
+        BBG0 at 925 kHz the odd-harmonic MEAN moved only 3.8 dB across a toggle -- inside
+        what you would argue about -- while the SPLIT moved 8.1 dB.
+
+      * IT LOOKS WHERE MAINS IS NOT. `pps_sigma` FOLDS the envelope, which aliases every
+        harmonic into one profile including the 60 Hz supply family -- and every one of
+        60, 120, ... 960 Hz is an exact multiple of 1 Hz, so the whole family sums
+        coherently and reads as a pulse. That is why an OFF arm measured 26.0 sigma with
+        the generator disarmed. Scoring only the first ~12 harmonics of 1 Hz puts mains
+        at harmonic 60, outside the window entirely.
+
+    Measured with the generator toggled, armed -> disarmed -> re-armed:
+        BBG0 @ 925 kHz    +7.1 -> -1.0 -> +7.4
+        BBG0 @ 10 MHz    +47.2 -> +1.1 -> +46.9
+
+    *** HARD PRECONDITION: THIS WORKS ONLY FOR A ~50% DUTY SOURCE (credit: Caleb). ***
+    A 50% square suppresses even harmonics, and that suppression IS the signal. A NARROW
+    pulse has odd and even harmonics of roughly equal amplitude, so the split is ~0 and
+    this gate reads ABSENT on a perfectly good pulse. The lab GNSSDO's PPS is 5.02 ms
+    wide -- narrow -- so pointing this at an external PPS, or at an SDP0 whose duty has
+    changed, FALSE-NEGATIVES. We are safe today only because the i210 returns EOPNOTSUPP
+    for PTP_PEROUT_DUTY_CYCLE and is therefore stuck at 50%.
+
+    It fails toward ABSENCE, which is the invisible direction, so `duty_is_square()`
+    below distinguishes "no pulse" from "a pulse that is not ours" rather than reporting
+    both as absent. This is `tested-only-on-its-own-axis`: the method was derived on the
+    one waveform we happen to emit.
+
+    `pps_sigma` is KEPT, not deleted: the 91.9-sigma detection and the 60/60-pulses
+    result were measured with it, and a record is not invalidated by a better statistic.
+    """
+    if x.size / rate < PPS_SPLIT_MIN_SECS:
+        raise ValueError(f"need >= {PPS_SPLIT_MIN_SECS} s for the parity check, "
+                         f"got {x.size/rate:.2f} s")
+    e = np.abs(x).astype(np.float64)
+    e -= e.mean()
+    n = e.size
+    E = np.abs(np.fft.rfft(e * np.hanning(n))) ** 2
+    df = rate / n
+    band = E[int(floor_lo / df):int(floor_hi / df)]
+    med = float(np.median(band)) if band.size else 1e-30
+    h = []
+    for k in range(1, nh + 1):
+        i = int(round(k / df))
+        h.append(10.0 * np.log10(float(E[max(i - 2, 0):i + 3].max()) / (med + 1e-30)))
+    odd = float(np.mean(h[0::2]))
+    even = float(np.mean(h[1::2]))
+    return odd - even
+
+
+def duty_is_square(x, rate, nh=12, flat_tol_db=3.0):
+    """Is the 1 Hz family shaped like a 50% square, or flat like a narrow pulse?
+
+    Returns (is_square, split_db). A 50% square gives odd harmonics well above even; a
+    narrow pulse gives a roughly flat family. Lets a caller say "present but NOT our
+    SDP0" instead of collapsing that case into "absent".
+    """
+    split = pps_parity_db(x, rate, nh=nh)
+    return (split > flat_tol_db), split
+
+
 def pps_sigma(x, rate, decim=16, ppm=60.0, nppm=121):
     """Prominence of the PPS in the envelope: FOLD at the dongle's HALF-second, and search it.
 
@@ -238,11 +320,11 @@ def require_comb_pps(capture, rate, dev=None, comb_hz=32000.0, sdpout="sdpout.py
             raise ValueError("need dev= to toggle the PPS")
         report["pps"] = prove_by_toggle(
             "PPS 1 Hz", capture,
-            lambda x: pps_sigma(x, rate),
+            lambda x: pps_parity_db(x, rate),
             lambda: arm(dev, pps_pin[0], pps_pin[1], 1, sdpout, sudo),
             lambda: off(dev, pps_pin[0], pps_pin[1], sdpout, sudo),
-            PPS_MIN_SIGMA, PPS_MIN_DELTA, BRACKET_TOL_DB * 2, settle)
-        _say("PPS 1 Hz", report["pps"], " s")
+            PPS_MIN_SPLIT_DB, PPS_MIN_SPLIT_DB, BRACKET_TOL_DB, settle)
+        _say("PPS 1 Hz", report["pps"], " dB")
     return report
 
 
