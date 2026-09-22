@@ -158,7 +158,8 @@ should make you go and look. Keywords are deliberate: grep this section first.
 | hold a frequency when an error signal dies | `PIServo.hold_freq()` | freeze the **integral**, never the output — the P term is last sample's noise |
 | combine EXTINT with broadcast arms | `tools/bbgkf.py` | per-arm bias is observable **only while EXTINT is up** — hence warm arms |
 | set a Kalman Q | validate it on a real coast | a fitted Q was **5.6× overconfident**; withhold measurements and count 1-σ coverage |
-| use a radio | `tools/radiolock.py` | one holder per radio; the hive shares one bench |
+| use a radio | `tools/radiolock.py` | one holder per radio; the hive shares one bench. **Lock what you DEPEND on, not what you TOUCH** — a run needs the comb for its whole length whether or not it armed it, so a lock held only across the arming call protects the two seconds that were never at risk. `device="comb"` is bench-wide: it feeds every dongle at once |
+| kill a process over ssh | kill by PID from a prior `pgrep`, never `pkill -f` in the same line as the restart | the `[w]` bracket idiom stops the pattern matching ITSELF, and that is all it stops. Put the kill and the relaunch in one `bash -c` and the relaunch supplies an UNBRACKETED copy of the pattern — `pkill` then matches the shell running it and the command dies mid-line, so the target stops, the `mv` never runs and the restart never happens |
 | run anything on a lab host | `tools/codedrift.py <host>` | hosts carry stale libraries and renamed fossils; checks all three hive branches by content |
 | measure two signals on two dongles | check the band first | one Wilkinson, isolation **5.7 dB at 100 MHz** vs 25.6 at 519 — they load each other below ~300 MHz |
 | compare two runs | ask what else changed | pad, host, antenna and PPS presence have each silently differed between "identical" runs |
