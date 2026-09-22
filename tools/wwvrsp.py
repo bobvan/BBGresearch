@@ -62,7 +62,7 @@ def main():
     from radiolock import radio
 
     with radio("wwvrsp", what=f"WWV tick chain at {a.station/1e6:.3f} MHz",
-               resource="rspduo"):
+               device="rspduo"):
         r = rspcap.Rsp(rate=a.rate, freq=a.station - a.offset,
                        bandwidth=a.bandwidth, ifgr=a.ifgr, rfgr=a.rfgr, agc=False)
         print(f"  RSPduo: rate {r.rate/1e6:.3f} MS/s  tuned {r.freq/1e6:.6f} MHz  "
