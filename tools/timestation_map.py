@@ -95,10 +95,13 @@ def alias_of(f_rf, adc=ADC_HZ):
 
 
 def carrier_snr(x, rate, f_bb, halfwidth=400.0, guard=2000.0):
-    """Peak-vs-local-floor in dB, plus the floor level, both at baseband offset f_bb.
+    """Peak-vs-local-floor in dB, the floor level, the offset, and an edge flag.
 
-    The floor is a MEDIAN over the guard annulus -- a mean is moved by one neighbouring
-    carrier, and this band is full of them."""
+    The floor is a MEDIAN over the guard annulus, never a mean. Two reasons, and the second is
+    specific to these stations: a mean is moved by one neighbouring carrier, and WWV's own
+    500/600 Hz AM tone sidebands land INSIDE the 400-2000 Hz annulus. They occupy ~20 bins of
+    ~5600, so a median ignores them and a mean would quietly raise the floor and understate
+    every WWV SNR in the map."""
     n = 1 << int(np.floor(np.log2(x.size)))
     X = np.fft.fft(np.asarray(x[:n], dtype=np.complex128) * np.hanning(n))
     P = X.real**2 + X.imag**2
@@ -111,8 +114,16 @@ def carrier_snr(x, rate, f_bb, halfwidth=400.0, guard=2000.0):
                           P[(np.arange(k0 + hw + 1, k0 + g)) % n]])
     floor = float(np.median(ann))
     peak = float(sig.max())
-    off = (int(np.argmax(sig)) - hw) * binhz
-    return 10 * np.log10(peak / max(floor, 1e-30)), 10 * np.log10(max(floor, 1e-30)), off
+    m = int(np.argmax(sig))
+    off = (m - hw) * binhz
+    # ⚠ AN ARGMAX AT THE WINDOW EDGE IS NOT A MEASUREMENT OF A CARRIER. If the receiver's
+    # clock error pushes the carrier past +-halfwidth, the peak pins to the boundary and the
+    # SNR is of whatever sits there. Measured in the AM band tonight, carriers on this dongle
+    # sit +2.4 to +5.9 Hz off nominal, so 400 Hz is generous -- but "generous by the numbers I
+    # have" is how tonight's occupancy classifier called two 50 kW stations empty.
+    edge = abs(off) > 0.8 * halfwidth
+    return (10 * np.log10(peak / max(floor, 1e-30)),
+            10 * np.log10(max(floor, 1e-30)), off, edge)
 
 
 def classify(snr_db, comb_on, identity=None, min_snr=12.0):
@@ -142,7 +153,7 @@ def _selftest():
         a = 10 ** (want / 20) * 0.02
         x = a * np.exp(2j * np.pi * 137000.0 * t) + 0.02 * (
             rng.standard_normal(n) + 1j * rng.standard_normal(n))
-        snr, fl, off = carrier_snr(x, rate, 137000.0)
+        snr, fl, off, edge = carrier_snr(x, rate, 137000.0)
         print(f"  injected {want:5.1f} dB -> measured {snr:6.1f} dB, offset {off:+.2f} Hz")
         assert snr > want, "processing gain should put measured ABOVE the injected ratio"
 
@@ -215,13 +226,16 @@ def sweep(idx, rate, gain, nblk, secs, phase):
                 RX.close()
             per.append(carrier_snr(x, rate, obs - lo))
         snr = np.array([r[0] for r in per]); fl = np.array([r[1] for r in per])
+        nedge = sum(1 for r in per if r[3])
         rows[nm] = dict(rf=rf, obs=obs, aliased=abs(rf - obs) > 1.0, lo=lo,
                         snr=float(np.median(snr)), snr_sd=float(np.std(snr)),
                         floor=float(np.median(fl)), off=float(np.median([r[2] for r in per])),
-                        n=len(per), phase=phase)
+                        n=len(per), n_edge=nedge, phase=phase)
         print(f"  {phase:8s} {nm:9s} {obs/1e6:7.3f} MHz  SNR {np.median(snr):6.2f} dB "
               f"(sd {np.std(snr):.2f})  floor {np.median(fl):7.2f} dB"
-              f"{'  [ALIASED]' if abs(rf-obs)>1.0 else ''}", flush=True)
+              f"{'  [ALIASED]' if abs(rf-obs)>1.0 else ''}"
+              f"{'  *** %d/%d AT WINDOW EDGE -- SNR NOT OF A CARRIER ***' % (nedge, len(per))
+                 if nedge else ''}", flush=True)
     return rows
 
 
