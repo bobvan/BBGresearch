@@ -209,6 +209,25 @@ def one(r, carrier_hz, nfft, nsamp, comb_hz, search_hz, max_ppm,
     return out
 
 
+def read_sdp_pins(ptp="/dev/ptp0"):
+    """Record the pin FUNCTIONS alongside the data.
+
+    Nothing logged pin state with any measurement before 2026-09-20, so whether
+    a PPS was present during the earlier runs is now unrecoverable -- a variable
+    that cannot be reconstructed after the fact. Cheap to record, impossible to
+    recover. 0=none 1=extts 2=perout 3=physync.
+    """
+    import glob, os
+    out = {}
+    base = "/sys/class/ptp/" + os.path.basename(ptp) + "/pins"
+    for p in sorted(glob.glob(base + "/*")):
+        try:
+            out[os.path.basename(p)] = open(p).read().strip()
+        except Exception:
+            pass
+    return out
+
+
 def arm_and_verify(comb_hz, radio_obj, ptp_dev="/dev/ptp0", pin=1, chan=1):
     """Bob's rule: never declare a comb frequency without first ARMING it, then
     prove from the RF that the pin is doing what the constant claims.
@@ -361,7 +380,9 @@ def main():
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--radio", default="x310", choices=["x310", "rtl"])
     ap.add_argument("--index", type=int, default=0, help="rtl device index")
-    ap.add_argument("--device", default="rtl-BBG0", help="rtl lock name")
+    ap.add_argument("--device", default=None,
+                    help="rtl lock name; DERIVED from the dongle serial if omitted, "
+                         "and a declared name that disagrees is refused")
     ap.add_argument("--gain", type=float, default=40.2, help="rtl tuner gain dB")
     ap.add_argument("--addr", default="addr=192.168.10.2")
     ap.add_argument("--subdev", default="Basic")
@@ -417,7 +438,29 @@ def main():
           f"{a.nfft/a.rate*1e3:.0f} ms analysed · until {time.ctime(t_end)}")
     print("  all frequencies below 62.5 MHz: k = 0, comb sideband artefact absent\n")
 
-    lockkw = {"resource": a.addr} if a.radio == "x310" else {"device": a.device}
+    # THE LOCK MUST NAME THE HARDWARE WE ACTUALLY OPEN.  MEASURED 2026-09-21: BBG0
+    # failed to enumerate in the morning, so USB index 0 WAS BBG1 and this default
+    # said rtl-BBG0 while opening BBG1.  When BBG0 returned, index 0 became BBG0 and
+    # the default silently became correct again -- for the wrong reason.  An index is
+    # a POSITION, a serial is an IDENTITY, and the mapping moves when hardware comes
+    # and goes.  radiolock is advisory: it guards the string you hand it, not the
+    # device you opened, so a mismatch is unprotected and nothing errors.
+    if a.radio == "x310":
+        lockkw = {"resource": a.addr}
+    else:
+        from rtldirect import serial_of
+        _ser = serial_of(a.index)
+        if not _ser:
+            raise SystemExit(f"no dongle at index {a.index} (serial empty) -- refusing")
+        _dev = f"rtl-{_ser}"
+        if a.device and a.device != _dev:
+            raise SystemExit(
+                f"DEVICE MISMATCH: index {a.index} is {_dev!r} but --device says "
+                f"{a.device!r}.\n  Refusing -- the lock would protect {a.device!r} "
+                f"while the capture drives {_dev!r}.")
+        a.device = _dev
+        lockkw = {"device": _dev}
+        print(f"  lock device {_dev} (derived from serial at index {a.index})")
     with radio(a.who, a.what, **lockkw), open(a.out, "a") as fh:
         if a.radio == "x310":
             r = X310(a.addr, rate=a.rate, freq=freqs[0], gain_reduction=0.0,
@@ -438,12 +481,26 @@ def main():
         # returns a plausible spacing (28-29.9 kHz against a declared 32.0 on
         # 2026-09-20), and a wrong comb frequency is absorbed into the fitted
         # scale leaving the residual clean.
+        # The verification is a CONDITION OF THE RUN, so it is written into the
+        # output file, not merely printed. A gate whose result lives only in a
+        # log cannot be checked against the data afterwards -- and nothing
+        # logged pin state alongside any measurement before 2026-09-20, which
+        # is why the PPS presence during earlier runs is now unrecoverable.
+        gate = {"kind": "gate", "t": time.time(), "comb_hz": a.comb,
+                "config": a.config, "no_arm": bool(a.no_arm)}
         if a.no_arm:
             print("  *** --no-arm: the comb is NOT armed or verified by this run. "
                   "Every number below assumes someone else armed "
                   f"{a.comb:g} Hz and checked it. ***")
+            gate["verified"] = False
         else:
-            arm_and_verify(a.comb, r)
+            gate["scores"] = {str(k): float(v)
+                              for k, v in arm_and_verify(a.comb, r).items()}
+            gate["verified"] = True
+        gate["comb_null"] = null_stamp(a.comb, a.capture_s)
+        gate["sdp_pins"] = read_sdp_pins()
+        fh.write(json.dumps(gate, default=float) + "\n"); fh.flush()
+        print(f"  gate recorded: pins {gate['sdp_pins']}")
 
         try:
             n = 0
