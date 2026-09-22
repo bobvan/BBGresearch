@@ -102,3 +102,4 @@ Two further patterns are worth naming. **Tuning a receiver to exactly the freque
 puts the DC offset on top of the signal**, and it has produced a false carrier twice.
 **A result that does not reproduce was never a result** — the 4 ps figure survived in notes
 for days before a repeat run contradicted it.
+- [2026-09-22 AM comb coincidence](2026-09-22-am-comb-coincidence.md) — the comb creates a stable +702.7 Hz feature on empty 570 kHz (sd 38.0 vs census 38.6); the eight-corner sign test did NOT run because 6 of 8 corners are occupied at night; occupancy classifier bug.
