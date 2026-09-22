@@ -31,6 +31,21 @@ sys.path.insert(0, HERE)
 SD = os.path.join(HERE, "sdpout.py")
 
 
+def line_spacing(perout_hz):
+    """The comb's LINE SPACING is TWICE the PEROUT frequency, not equal to it.
+
+    The i210 forces 50% duty -- `PTP_PEROUT_DUTY_CYCLE` returns EOPNOTSUPP -- and a 50%
+    square wave has only ODD harmonics.  So a 32 kHz PEROUT puts lines at 32, 96, 160 kHz:
+    spacing 64 kHz.  Analysing it on a 32 kHz grid is not merely wasteful, it is actively
+    wrong: every even-harmonic window is EMPTY, so its argmax latches onto a neighbouring
+    line's PM SIDEBAND (+-4.46 kHz, the SYSTIM 8 ns tick quantisation) and those junk
+    picks drag the grid fit off the comb.  MEASURED on the bench 2026-09-22: fitting at
+    32 kHz gave a residual of 9737 Hz and no usable line; at 64 kHz, 72 lines with uniform
+    spacing, residual 0.034 Hz and a fitted 63999.9996 Hz.
+    """
+    return 2.0 * perout_hz
+
+
 def arm_comb(on, hz=32000):
     a = ["sudo", "python3", SD, "/dev/ptp0"] + (
         ["perout", "--pin", "1", "--chan", "1", "--freq", str(int(hz)), "--align"]
@@ -399,12 +414,18 @@ def main():
     ap.add_argument("--comb-hz", type=float, default=32000.0)
     ap.add_argument("--offset", type=float, default=0.0)
     ap.add_argument("--ifgr", type=float, default=40.0)
-    ap.add_argument("--antenna", default="Tuner 1 50 ohm")
+    ap.add_argument("--antenna", default="Tuner 1 50 ohm",
+                    help="RSPduo tuner, or X310 BasicRX port (A = RX-A)")
     ap.add_argument("--min-snr", type=float, default=8.0,
                     help="per-line SNR floor; weak lines carry random phase")
     ap.add_argument("--min-coh", type=float, default=0.5,
                     help="reject a band whose matched-filter peak is not coherent; the "
                          "peak quality IS the result, and an argmax cannot decline")
+    ap.add_argument("--radio", default="rspduo", choices=["rspduo", "x310"])
+    ap.add_argument("--addr", default="192.168.10.2")
+    ap.add_argument("--subdev", default="Basic",
+                    help="X310 RX subdev match; Basic RX is LO-FREE, so a retune cannot "
+                         "land the LO on a new arbitrary phase and fake a delay change")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
 
@@ -416,63 +437,117 @@ def main():
         c_ok = _selftest_split()
         sys.exit(0 if (a_ok and b_ok and c_ok) else 1)
 
-    import rspcap
+    import numpy as np
     from radiolock import radio
     bands = [float(b) for b in a.bands.split(",")]
-    print(f"  comb {a.comb_hz/1000:g} kHz, {a.rate/1e6:.3f} MS/s, {a.secs}s per band")
-    print("  WITHIN-CAPTURE split: upper comb half minus lower half.  The RSPduo has NO")
-    print("  timestamps, so a tau compared BETWEEN captures carries an unknown start")
-    print("  offset spread over a whole comb period -- that comparison is unobservable,")
-    print("  not merely noisy.  Splitting inside one capture cancels the offset exactly.")
+    x310 = a.radio == "x310"
+
+    if x310:
+        import x310cap
+    else:
+        import rspcap
+    print(f"  PEROUT {a.comb_hz/1000:g} kHz -> LINE SPACING {line_spacing(a.comb_hz)/1000:g} kHz "
+          f"(50% duty, odd harmonics only), {a.rate/1e6:.3f} MS/s, {a.secs}s/band, radio={a.radio}")
+    print("  WITHIN-CAPTURE split (upper comb half - lower half) is valid on any receiver:")
+    print("  an unknown capture start adds equally to both halves and cancels exactly.")
+    if x310:
+        print("  ABSOLUTE tau is ALSO valid here, because the X310 timestamps sample 0 in")
+        print("  its own PPS-disciplined time.  Both it and the comb are locked to the same")
+        print("  M600, so the epoch offset between them is CONSTANT and cancels when bands")
+        print("  are differenced -- that, not the shared 10 MHz, is why this receiver can")
+        print("  answer the question at all.")
+    else:
+        print("  ABSOLUTE tau is NOT valid on this receiver (Timestamps: NO) -- the")
+        print("  band-to-band column is omitted rather than printed and disbelieved.")
     print(f"  {'tune':>10} {'lines lo/hi':>12} {'d_tau ns':>10} {'lever MHz':>10} "
-          f"{'ns/MHz':>9} {'coh':>6}")
+          f"{'ns/MHz':>9} {'coh':>6} {'abs tau ns':>12}")
+
     out = []
-    with radio("rxdisp", what="receiver dispersion via comb-line phase", device="rspduo"), \
-         radio("rxdisp", what="comb on/off", device="comb"):
+    dev = "usrp" if x310 else "rspduo"
+    with radio("rxdisp", what="receiver dispersion via comb-line phase", device=dev), \
+         radio("rxdisp", what="comb on/off (bench-wide)", device="comb"):
         arm_comb(True, int(a.comb_hz))
-        for fc in bands + [None]:                 # None = the comb-OFF control, last
+        r = None
+        if x310:
+            r = x310cap.X310(addr=f"addr={a.addr}", rate=a.rate, freq=bands[0],
+                             gain_reduction=a.ifgr, subdev_match=a.subdev,
+                             antenna=a.antenna)
+            # USE THE RATE THE HARDWARE RETURNED.  The X310 divides a 200 MHz master
+            # clock by an integer, so a requested 2.048 MS/s becomes something else and
+            # the analysis would fit the comb grid against a rate the receiver never
+            # used -- which looks exactly like a clock-ratio error and is one.
+            if abs(r.rate - a.rate) > 1.0:
+                print(f"  rate snapped: asked {a.rate:.1f}, hardware gives {r.rate:.1f}")
+            a.rate = r.rate
+            print(f"  {r.subdev} ant={r.antenna} clk={r.clock_source}/"
+                  f"{r.time_source} ref_locked={r.ref_locked}")
+        for fc in bands + [None]:                 # None = the comb-OFF control, LAST
             if fc is None:
                 # RULE 1, the negative half: prove the answer came from the COMB.  Run the
-                # control LAST and once, because toggling the comb moves its epoch and
-                # would shift every band relative to the others if done in between.
+                # control LAST and once -- toggling the comb moves its epoch, which would
+                # shift every band relative to the others if it were done in between.
                 arm_comb(False, int(a.comb_hz))
                 fc, label = bands[0], "COMB OFF"
             else:
                 label = f"{fc/1e6:.3f}M"
             try:
-                r = rspcap.Rsp(devargs="driver=sdrplay,mode=ST", rate=a.rate, freq=fc,
-                               bandwidth=a.bandwidth, antenna=a.antenna,
-                               ifgr=a.ifgr, rfgr=0.0, agc=False)
+                if x310:
+                    r.set_freq(fc)
+                    fcr = r.freq
+                else:
+                    rr = rspcap.Rsp(devargs="driver=sdrplay,mode=ST", rate=a.rate, freq=fc,
+                                    bandwidth=a.bandwidth, antenna=a.antenna,
+                                    ifgr=a.ifgr, rfgr=0.0, agc=False)
+                    r, fcr = rr, rr.freq
             except Exception as e:
-                print(f"  {label:>10}  open failed: {str(e)[:48]}"); continue
-            x, rep = r.capture(int(r.rate * a.secs))
-            del r
+                print(f"  {label:>10}  open/tune failed: {str(e)[:48]}"); continue
+            x, rep = r.capture(int(a.rate * a.secs))
+            if not x310:
+                del r; r = None
             if x is None or not rep.get("clean"):
-                print(f"  {label:>10}  capture not clean"); continue
-            g = delay_split(x, a.rate, a.comb_hz, min_snr_db=a.min_snr)
+                print(f"  {label:>10}  capture not clean: {str(rep)[:60]}"); continue
+            spacing_hz = line_spacing(a.comb_hz)
+            g = delay_split(x, a.rate, spacing_hz, min_snr_db=a.min_snr)
             if g is None:
                 print(f"  {label:>10}  too few comb lines above threshold"); continue
+            # ABSOLUTE tau needs the sample-0 epoch.  Referencing the peak to the start of
+            # the capture and calling it absolute is the exact error this whole tool was
+            # rebuilt to avoid, so it is computed only when the epoch is actually there.
+            t0 = rep.get("t0_secs")
+            period_ns = 1e9 / spacing_hz
+            if t0 is None:
+                abs_ns, abs_s = None, "n/a"
+            else:
+                whole = delay_xcorr(x, a.rate, spacing_hz, min_snr_db=a.min_snr)
+                abs_ns = ((t0 * 1e9 + whole["tau_ns"]) % period_ns) if whole else None
+                abs_s = "n/a" if abs_ns is None else f"{abs_ns:12.1f}"
             ok = g["coherence"] >= a.min_coh
             note = "" if ok else f"REJECTED: coherence {g['coherence']:.3f} < {a.min_coh}"
             if label == "COMB OFF":
                 note = ("CONTROL LEAKS -- the signal is not the comb" if ok
                         else "control clean (no coherent peak without the comb)")
             elif ok:
-                out.append((fc, g))
+                out.append((fcr, g, abs_ns))
             print(f"  {label:>10} {g['lo']['n_lines']:5d}/{g['hi']['n_lines']:<6d} "
                   f"{g['d_tau_ns']:10.1f} {g['df_hz']/1e6:10.3f} "
-                  f"{g['slope_ns_per_mhz']:9.1f} {g['coherence']:6.3f}  {note}")
+                  f"{g['slope_ns_per_mhz']:9.1f} {g['coherence']:6.3f} {abs_s:>12}  {note}")
         arm_comb(True, int(a.comb_hz))
-    if len(out) < 1:
+    if not out:
         print("\n  NO band produced a coherent split.  rx dispersion is UNMEASURED,")
         print("  not measured-as-zero.")
         return
-    sl = [g["slope_ns_per_mhz"] for _, g in out]
-    print(f"\n  dispersion within the capture band, {len(out)} tune point(s): "
+    sl = [g["slope_ns_per_mhz"] for _, g, _ in out]
+    print(f"\n  WITHIN-capture dispersion, {len(out)} tune point(s): "
           f"{np.mean(sl):+.1f} ns/MHz (spread {max(sl)-min(sl):.1f})")
-    if len(out) >= 2:
-        taus = [g["d_tau_ns"] for _, g in out]
-        print(f"  d_tau across tune points: {max(taus)-min(taus):+.1f} ns")
+    absv = [t for _, _, t in out if t is not None]
+    if len(absv) >= 2:
+        period_ns = 1e9 / line_spacing(a.comb_hz)
+        ref = absv[0]
+        rel = [((t - ref + period_ns / 2) % period_ns) - period_ns / 2 for t in absv]
+        print(f"  BETWEEN-capture tau vs the first band: "
+              f"{', '.join(f'{v:+.1f}' for v in rel)} ns")
+        print(f"  spread {max(rel)-min(rel):.1f} ns across "
+              f"{min(f for f,_,_ in out)/1e6:.1f}-{max(f for f,_,_ in out)/1e6:.1f} MHz")
     print("  rx CONSTANT across frequency -> the bipartite row structure holds and one")
     print("  rx_j per observer is enough.  rx VARYING -> rx_j must be split per band,")
     print("  which costs rank in the network solve.")
