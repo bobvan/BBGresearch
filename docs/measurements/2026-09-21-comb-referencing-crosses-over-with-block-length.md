@@ -1,8 +1,8 @@
 # Comb referencing is 48× harmful at 0.22 s blocks and 2.9× helpful at 3.5 s
 
-**Dates:** 2026-09-20 06:24–09:24 (short blocks) and 2026-09-21 08:52 (long blocks) ·
-RTL-SDR direct sampling, 2.4 MS/s, WWV 10 MHz, 32 kHz comb · **Confidence:** measured;
-the long-block end is a 5-block pilot and will firm up from the run in progress.
+**Dates:** 2026-09-20 06:24–09:24 (short blocks) and 2026-09-21 08:56–13:55 (long blocks) ·
+RTL-SDR direct sampling, 2.4 MS/s, WWV 10 MHz, 32 kHz comb · **Confidence:** measured.
+**Long-block end SETTLED 2026-09-21 on 460 blocks over 5.0 h** (was a 5-block pilot).
 
 ## The bracket
 
@@ -10,10 +10,14 @@ the long-block end is a 5-block pilot and will firm up from the run in progress.
 |---|---|---|
 | samples / block | 524 288 (0.218 s) | **8 400 000 (3.495 s)** |
 | host / comb pad | NewHat, 7 dB | MadHat, **7 dB** (same card, relocated), **post-phase-fix comb** |
-| comb fit residual (median) | 0.137 Hz | **0.00017 Hz** |
-| uncorrected scatter | 17 ppb | 12.01 ppb |
-| **comb-corrected scatter** | **635 ppb** | **4.18 ppb** |
-| **effect of correcting** | **48× WORSE** | **2.9× BETTER** |
+| blocks | 1787 | **460** (of 472; 12 rejected, below) |
+| comb fit residual (median) | 0.137 Hz | **0.00024 Hz** |
+| uncorrected scatter | 17 ppb | **19.70 ppb** |
+| **comb-corrected scatter** | **635 ppb** | **4.07 ppb** |
+| **effect of correcting** | **48× WORSE** | **4.85× BETTER** |
+
+The 5-block pilot said 2.9×. On 460 blocks it is **4.85×** — the pilot understated it, and the
+sign and order of magnitude were right.
 
 **Comb referencing changes sign with block length.** At 0.22 s the correction injects far
 more noise than the error it removes; at 3.5 s it removes nearly three quarters of the
@@ -62,16 +66,17 @@ a number without its conditions is not a result — including when the number is
 
 ## The comb estimate is tracking real wander, not adding noise
 
-At 3.5 s, the three scatters are mutually consistent and imply a strong correlation:
+On 460 blocks the three scatters close exactly, and the correlation is higher than the
+pilot suggested:
 
 ```
-  var(corr) = var(unc) + var(est) − 2·cov
-  4.18²     = 12.01²   + 10.45²   − 2·cov     →  cov = 118.0
-  r(uncorrected, comb estimate) = 0.94  →  r² = 88% shared variance
+  uncorrected sd 19.701 ppb    comb estimate sd 19.971 ppb    corrected sd 4.065 ppb
+  var(corr) = var(unc) + var(est) − 2·cov   →   16.53 = 16.53     (exact)
+  r(uncorrected, comb estimate) = 0.979   →   r² = 95.9%
 ```
 
-**88% of the comb estimate's scatter is the real dongle clock wander**, which is precisely
-why subtracting it helps.
+**96% of the comb estimate's scatter is the real dongle clock wander** — the estimate and
+the truth are very nearly the same signal, which is precisely why subtracting it helps.
 
 ## ⚠ Scatter in an OUTPUT is not noise in the INSTRUMENT
 
@@ -110,3 +115,44 @@ wander is common to both halves and cancels; what remains is √2 × the estimat
 noise, with no reference in the loop. It needs no bench time and no extra capture — only
 that the pipeline retain enough per-block detail to fit two grids. `wwvrun` currently fits
 one, so this is a post-run change. Design credit: the lead.
+
+## ⚠ A SILENT FAILURE MODE THE GATES DID NOT CATCH
+
+Of 472 blocks, **12 returned corrected errors up to ±10⁶ ppb** — six orders of magnitude
+wrong — in two consecutive bursts (09:26–09:29 and 10:45–10:49). **Eleven of the twelve
+passed every gate**: capture clean, 20 lines used, carrier SNR normal, discriminant normal.
+Only one tripped `fit_resid`.
+
+They are not subtle once you look at the right statistic. The fit residual separates them
+**perfectly, with a factor-2.2 gap and no overlap**:
+
+| | residual |
+|---|---|
+| good blocks, median | 0.00023 Hz |
+| good blocks, p99 | 0.00058 Hz |
+| good blocks, **maximum** | **0.00067 Hz** |
+| bad blocks, **minimum** | **0.00148 Hz** |
+
+Any cut between 0.0007 and 0.0014 Hz catches **12 of 12 bad and discards 0 good**. The run
+used `--max-resid 0.5`, which is **700× too loose**.
+
+### The lesson is that an ABSOLUTE residual threshold cannot work
+
+The same gate was wrong in the opposite direction two days earlier: `MAX_FIT_RESID_HZ =
+0.002`, earned on a GNSS-disciplined X310 at 1.2 s blocks, discarded **all 11,273 blocks**
+of a free-running dongle at 0.109 s.
+
+The reason is visible in this very bracket — **the residual scales with block length**:
+
+| block | median fit residual |
+|---|---|
+| 0.218 s | 0.137 Hz |
+| 3.495 s | 0.00024 Hz |
+
+**A 570× range.** No constant can sit above one and below the other. The gate must be
+**relative to the run's own residual distribution** — a multiple of the median — which is
+what `tools/splithalf.py` now does (`RESID_MULT × median`, computed after the fact).
+
+**Confidence: measured.** Cause of the two bursts not established; they are time-clustered
+rather than scattered, which argues for something transient rather than a per-block
+coin-flip.

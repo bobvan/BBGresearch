@@ -95,7 +95,22 @@ def peak_at(P, L, n, fc, rate, want_hz, search_hz):
 
 
 def clock_ratio(P, L, n, fc, rate, S_bins, b0_bins, binhz, nlines=41, comb_hz=None):
-    """Separate the SAMPLE-CLOCK ratio from the LO offset by a two-parameter fit.
+    # ddof=2 ON EVERY RESIDUAL STD BELOW -- these are residuals from a TWO-parameter
+    # (slope, intercept) fit, so the unbiased divisor is n-2, not n.  numpy defaults to
+    # ddof=0, which biases every residual low by sqrt((n-2)/n): 5.1% at n=20, 2.5% at
+    # n=41, 1.5% at n=67.  Three consequences, all measured 2026-09-21:
+    #   * the PARITY SELECTION below compares subsets of DIFFERENT SIZE, so the small
+    #     one gets a 2.7% systematic head start.  Simulated 20,000 trials with one comb
+    #     and all subsets drawn identical: the correct 41-point set won 0.0% of the time
+    #     at ddof=0 and 6.0% at ddof=2.  (The residual 94% is a separate variance effect
+    #     -- see the parity note below -- which is why the real fix is to gate the split.)
+    #   * the TRIMMING threshold 4.0*sd is correspondingly tight, so the fit trims harder
+    #     the fewer lines it has.
+    #   * `fit_resid_hz` is a QUALITY figure that is not comparable between captures with
+    #     different line counts -- which matters directly when raising `nlines`.
+    # Credit: Survey isolated ddof as the second, independent bias after our two
+    # simulations of the same selection disagreed (0.0% vs 4.1%).
+    r"""Separate the SAMPLE-CLOCK ratio from the LO offset by a two-parameter fit.
 
     The model, writing LO_act for the LO the tuner actually produced and LO_rep for what it
     reported, and r for the sample-clock ratio:
@@ -186,7 +201,7 @@ def clock_ratio(P, L, n, fc, rate, S_bins, b0_bins, binhz, nlines=41, comb_hz=No
             return None
         sl = float((W*(n_-mn)*(f_-mf)).sum())/var
         ic = mf - sl*mn
-        return sl, ic, float(np.std(f_ - (sl*n_ + ic))), int(sel.sum())
+        return sl, ic, float(np.std(f_ - (sl*n_ + ic), ddof=2)), int(sel.sum())
 
     cands = []
     for lab, sel in (("all", np.ones(len(ns), bool)),
@@ -223,7 +238,7 @@ def clock_ratio(P, L, n, fc, rate, S_bins, b0_bins, binhz, nlines=41, comb_hz=No
         slope = float((W*(n_-mn)*(f_-mf)).sum())/var
         intercept = mf - slope*mn
         res = fs - (slope*ns + intercept)
-        sd = float(np.std(res[keep]))
+        sd = float(np.std(res[keep], ddof=2))
         if sd <= 0:
             break
         new = best_sel & (np.abs(res) < max(4.0*sd, 5.0))   # 5 Hz floor
@@ -266,7 +281,7 @@ def clock_ratio(P, L, n, fc, rate, S_bins, b0_bins, binhz, nlines=41, comb_hz=No
             "scatter_ppm": float(np.std(rs)*1e6),
             "sem_ppm": float(np.std(rs)/math.sqrt(len(rs))*1e6),
             "r_abs": float(np.sum(rs*ws)/np.sum(ws)),
-            "fit_resid_hz": float(np.std(resid)),
+            "fit_resid_hz": float(np.std(resid, ddof=2)),
             "lo_err_hz": lo_err, "interferer": other}
 
 
