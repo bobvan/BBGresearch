@@ -160,10 +160,15 @@ def phase1_host(c, ptp="/dev/ptp0", iface_pins="/sys/class/ptp/ptp0/pins"):
 
 
 # ---------------------------------------------------------- phase 2: arm + prove
-def phase2_arm_and_prove(c, capture, rate, dev, comb_hz, sudo=True):
+def phase2_arm_and_prove(c, capture_short, capture_long, rate, dev, comb_hz, sudo=True):
     print("\nPHASE 2 -- ARM, THEN PROVE FROM THE RF (an armed pin is not a signal)\n")
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    here = os.path.dirname(os.path.abspath(__file__))
+    sys.path.insert(0, here)
     import comb_arm_guard, require_signals
+    # ABSOLUTE path: require_signals shells out to sdpout.py by name, so a bare name
+    # silently requires CWD == tools/.  Bob hit this on combmeter at the bench; the same
+    # defect was in here, because I fixed the copy and not the original.
+    sdpout = os.path.join(here, "sdpout.py")
 
     try:
         comb_arm_guard.assert_armable(comb_hz)
@@ -171,14 +176,24 @@ def phase2_arm_and_prove(c, capture, rate, dev, comb_hz, sudo=True):
     except Exception as e:
         c.add(f"comb {comb_hz/1000:g} kHz realisable", FAIL, str(e)[:70]); return None
 
-    try:
-        rep = require_signals.require_comb_pps(capture, rate, dev=dev, comb_hz=comb_hz, sudo=sudo)
-        for k, v in rep.items():
-            c.add(f"{k} proved in the RF", OK, f"delta {v['delta']:+.2f}, drift {v['drift']:.2f}")
-        return rep
-    except Exception as e:
-        c.add("comb/PPS proved in the RF", FAIL, f"{type(e).__name__}: {str(e)[:60]}")
-        return None
+    # THE TWO CHECKS NEED DIFFERENT BLOCK LENGTHS AND CANNOT SHARE ONE CAPTURE.
+    # The comb loses coherence past ~0.9 s, so a short block scores it best; `pps_sigma`
+    # folds at the dongle half-second and REFUSES anything under 2.4 s. Running both off
+    # one 0.5 s capture failed the PPS arm with "need >= 2.4 s" after the comb had already
+    # PROVED -- a real result thrown away by a block length.
+    rep = {}
+    for label, kw, cap in (("comb", dict(need_pps=False), capture_short),
+                           ("pps", dict(need_comb=False), capture_long)):
+        try:
+            r = require_signals.require_comb_pps(cap, rate, dev=dev, comb_hz=comb_hz,
+                                                 sdpout=sdpout, sudo=sudo, **kw)
+            rep.update(r)
+            for k, v in r.items():
+                c.add(f"{k} proved in the RF", OK,
+                      f"delta {v['delta']:+.2f}, bracket drift {v['drift']:.2f}")
+        except Exception as e:
+            c.add(f"{label} proved in the RF", FAIL, f"{type(e).__name__}: {str(e)[:58]}")
+    return rep or None
 
 
 def main():
@@ -198,6 +213,9 @@ def main():
     ap.add_argument("--proof-secs", type=float, default=0.5,
                     help="block length for each toggle arm; the comb needs ~0.9 s before "
                          "coherence is lost, so 0.5 s is inside the processing-gain window")
+    ap.add_argument("--pps-secs", type=float, default=3.0,
+                    help="block length for the PPS arm; pps_sigma REFUSES under 2.4 s, so "
+                         "it cannot share the comb's short block")
     ap.add_argument("--out", help="write the provenance JSON here")
     a = ap.parse_args()
 
@@ -225,9 +243,11 @@ def main():
                 try:
                     # require_signals calls capture() with NO arguments -- it decides
                     # the block length itself so every toggle arm is identical.
-                    nsamp = int(a.rate * a.proof_secs)
+                    ns = int(a.rate * a.proof_secs)
+                    nl = int(a.rate * max(a.pps_secs, 2.5))
                     proof = phase2_arm_and_prove(
-                        c, lambda: dev.capture(nsamp)[0], a.rate, a.ptp, a.comb_hz)
+                        c, lambda: dev.capture(ns)[0], lambda: dev.capture(nl)[0],
+                        a.rate, a.ptp, a.comb_hz)
                 finally:
                     dev.close()
         else:

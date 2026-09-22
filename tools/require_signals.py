@@ -127,8 +127,22 @@ def off(dev, pin, chan, sdpout="sdpout.py", sudo=True):
     return p.stdout
 
 
+def _median_of(capture, measure, reps):
+    """Median of `reps` captures per toggle arm, NOT one.
+
+    A single capture at MF spreads ~4-6 dB block to block, so two OFF arms can differ by
+    more than the 3 dB bracket tolerance from noise alone -- which raised a spurious
+    SignalAbsent on a leg that was working (2026-09-22, 10 MHz after an SMA reseat:
+    single-shot bracket drift 3.10 dB and FAILED; median of 5 gave 0.60 dB and +11.18 dB
+    of signal). The failure mode is the dangerous direction: it reports a good bench as
+    broken, and the natural response is to go and disturb hardware that was fine.
+    """
+    import statistics
+    return statistics.median([measure(capture()) for _ in range(max(1, reps))])
+
+
 def prove_by_toggle(name, capture, measure, turn_on, turn_off,
-                    min_on, min_delta, bracket_tol, settle=1.0):
+                    min_on, min_delta, bracket_tol, settle=1.0, reps=3):
     """Prove a signal is OURS by switching it OFF, ON, OFF and requiring the reading to follow.
 
     WHY A SINGLE CAPTURE IS NOT ENOUGH (Bob, 2026-09-20).  A one-shot presence test asks "is
@@ -149,11 +163,11 @@ def prove_by_toggle(name, capture, measure, turn_on, turn_off,
     """
     try:
         turn_off(); time.sleep(settle)
-        off1 = measure(capture())
+        off1 = _median_of(capture, measure, reps)
         turn_on(); time.sleep(settle)
-        on = measure(capture())
+        on = _median_of(capture, measure, reps)
         turn_off(); time.sleep(settle)
-        off2 = measure(capture())
+        off2 = _median_of(capture, measure, reps)
     finally:
         turn_on(); time.sleep(settle)          # always leave it ON
 
