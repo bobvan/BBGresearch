@@ -235,7 +235,7 @@ def refuse_if_start_in_past(fd, per_ns, start_in_past):
 
 # ---------------------------------------------------------------- arming
 
-def perout(fd, chan, freq, duty, start_in_past, per_ns):
+def perout(fd, chan, freq, duty, start_in_past, per_ns, start_ns_override=None):
     if start_in_past:
         start_s = 0
     else:
@@ -246,6 +246,26 @@ def perout(fd, chan, freq, duty, start_in_past, per_ns):
             print("  NOTE: PHC is NOT near UTC -- start time is in PHC time, as it must be.")
             print("        A whole PHC second is NOT a whole UTC second on this host.")
         start_s = psec + 2
+    # *** DISABLE FIRST, ALWAYS. RE-ARMING AN ENABLED CHANNEL IS A NO-OP. ***
+    # MEASURED 2026-09-22 on this i210: with SDP0 already running, re-issuing
+    # PTP_PEROUT_REQUEST2 with a different `start` changed NOTHING -- start_ns=0 and
+    # start_ns=500000000 both left the rising edge at -500.0000 ms. Disable the channel
+    # first and the same two requests give no rising edge at all, and +50.0 ns. The
+    # driver keeps the original start time and ignores the new one.
+    #
+    # THIS IS A HOLE UNDER RULE 1, not a detail. "Arm the pins, then prove from the RF"
+    # assumes arming does something. On an already-armed pin it does not, so a pin left
+    # at a WRONG PHASE by an earlier arming stays wrong through every later arm -- while
+    # the RF proof passes, because the signal is genuinely there. Presence was proved and
+    # phase was not. That is how SDP0 sat 5.0000 ms late for hours with `2 0` in every
+    # provenance record.
+    disable = struct.pack("<qIIqIIIIqII", 0, 0, 0, 0, 0, 0, chan, 0, 0, 0, 0)
+    try:
+        fcntl.ioctl(fd, PEROUT2, disable)
+    except OSError:
+        pass
+    time.sleep(0.05)
+
     flags, on_s, on_ns = 0, 0, 0
     if duty is not None:
         on_ns = int(per_ns * duty / 100.0); flags |= PEROUT_DUTY_CYCLE
@@ -265,7 +285,11 @@ def perout(fd, chan, freq, duty, start_in_past, per_ns):
     # the lab GPS PPS, stable to 1.5 us over 349 s -- i.e. 500 ms of this bug minus the
     # 2.4998 ms ts2phc phase error, which ts2phc's own log independently reported as
     # +-2.51 ms.  Two instruments, four digits.
-    start_ns = per_ns // 2
+    # --start-ns overrides the half-period default, so the START-field convention can be
+    # MEASURED on the hardware in front of us instead of inherited. 2026-09-22: the
+    # half-period default put the rising edge at -500 ms on this host, i.e. exactly the
+    # offset it exists to remove, so the convention needs re-testing rather than trusting.
+    start_ns = per_ns // 2 if start_ns_override is None else int(start_ns_override)
     start_s += start_ns // 1000000000          # carry, for periods longer than 2 s
     start_ns %= 1000000000
     fcntl.ioctl(fd, PEROUT2, struct.pack("<qIIqIIIIqII",
@@ -290,6 +314,9 @@ ap.add_argument("--align", action="store_true",
 ap.add_argument("--start-in-past", action="store_true",
                 help="arm with start=0 (the old default).  On the i210 the output does not "
                      "appear until the part has walked ~1.79e9 s at one period per 8 ns tick")
+ap.add_argument("--start-ns", type=int, default=None,
+                help="override the start field (default: half a period). Use to MEASURE "
+                     "which edge the START field names on this part.")
 ap.add_argument("--allow-walk", action="store_true",
                 help="arm even if the period does not divide 1 s (the output will walk)")
 a = ap.parse_args()
@@ -329,7 +356,7 @@ except OSError:
 print(f"  setting {name} (pin {a.pin}) -> perout chan {a.chan}   [driver {drv}]")
 pin_set(fd, a.pin, PF_PEROUT, a.chan)
 try:
-    perout(fd, a.chan, a.freq, a.duty, a.start_in_past, per_ns)
+    perout(fd, a.chan, a.freq, a.duty, a.start_in_past, per_ns, a.start_ns)
 except OSError as e:
     pin_set(fd, a.pin, prev_func, prev_chan)
     sys.exit(f"\n  *** arming FAILED: {e}\n"

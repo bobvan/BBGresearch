@@ -300,7 +300,13 @@ def prove_by_toggle(name, capture, measure, turn_on, turn_off,
 
 
 def arm(dev, pin, chan, freq, sdpout="sdpout.py", sudo=True):
-    """Arm one PEROUT via sdpout.py -- which refuses frequencies the part cannot emit."""
+    """Arm one PEROUT via sdpout.py -- which refuses frequencies the part cannot emit.
+
+    sdpout now DISABLES the channel before re-arming, because re-arming an enabled PEROUT
+    is a no-op on this part: the driver keeps the original start time. Without that, a pin
+    left at the wrong PHASE by an earlier arming stays wrong through every later arm while
+    still emitting, so an RF presence proof passes and the phase is silently stale.
+    """
     cmd = (["sudo"] if sudo else []) + [sys.executable, sdpout, dev, "perout",
                                         "--pin", str(pin), "--chan", str(chan),
                                         "--freq", str(int(freq)), "--align"]
