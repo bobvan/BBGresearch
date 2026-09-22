@@ -106,6 +106,39 @@ def minute_code_score(amp, omitted=OMITTED):
     return best, 20.0 * np.log10(max(scores[best], 1e-30) / (med + 1e-30))
 
 
+def discover_pattern(amp, min_minutes=3, z=3.0):
+    """Find the omission code WITHOUT being told it. Returns (seconds, z_scores, n_min).
+
+    WHY THIS EXISTS RATHER THAN A LOOKUP TABLE (Survey's objection, and it makes the gate
+    better than the supervised version it replaces). A WWV-shaped matched filter reads CHU
+    as ABSENT with the station plainly there, because CHU does not use the 29/59 scheme --
+    a false negative on 7.85 MHz, the frequency a hardware decision turns on.
+
+    But the filter never needed the pattern in advance. Fold to 60 seconds over several
+    minutes and ask which second positions are CONSISTENTLY low. Any stable 60-second
+    structure is already strong evidence of a time station, whatever its code, and it is
+    HARDER to fake than matching a known pattern: noise can accidentally align with one
+    template, but it cannot hold the same gaps minute after minute.
+
+    Then compare the discovered code with a published one for identity. Discovery answers
+    "is this a time station"; the comparison answers "which".
+
+    Deliberately robust: a MEDIAN across minutes, and a z-score against the MEDIAN and MAD
+    of the other seconds. One loud second, one burst of interference, one dropped block
+    cannot manufacture a gap.
+    """
+    n = 60
+    nmin = amp.size // n
+    if nmin < min_minutes:
+        raise ValueError(f"need >= {min_minutes} minutes to discover a code, got {nmin}")
+    m = amp[:nmin * n].reshape(nmin, n)
+    med = np.median(m, axis=0)                    # per-second, across minutes
+    c = float(np.median(med))
+    mad = float(np.median(np.abs(med - c))) * 1.4826 + 1e-30
+    zs = (c - med) / mad                          # positive = consistently LOW
+    return tuple(int(i) for i in np.flatnonzero(zs > z)), zs, nmin
+
+
 def _selftest():
     """Built to FAIL first: a detector that passes on noise is not a detector."""
     rng = np.random.default_rng(3)
@@ -141,6 +174,34 @@ def _selftest():
     assert wwv_db > noise_db + 6, "detector does not separate WWV from noise"
     assert wwv_db > nogap_db + 6, "detector cannot tell WWV from a plain 1 Hz tick train"
     print("  OK -- separates noise, plain ticks, and the WWV omission pattern")
+
+    # DISCOVERY: recover the code without being told it, and find none in noise.
+    amp, _, _ = second_profile(synth(True, True, 12), arate, nsec)
+    found, zs, nmin = discover_pattern(amp)
+    amp_n, _, _ = second_profile(synth(False, False, 0), arate, nsec)
+    found_n, _, _ = discover_pattern(amp_n)
+    print(f"  discovery on WWV   -> {found} over {nmin} minutes "
+          f"(z = {', '.join(f'{zs[i]:.1f}' for i in found) if found else '-'})")
+    print(f"  discovery on noise -> {found_n or '()'}")
+    assert set(found) == set(OMITTED), f"discovery failed: got {found}, want {OMITTED}"
+    assert not found_n, f"discovery FABRICATED a code in noise: {found_n}"
+
+    # A DIFFERENT code must be discovered too -- this is the CHU case.
+    def synth_other(gaps):
+        e = rng.standard_normal(nsec * spb)
+        amp_ = 10 ** (12 / 20.0)
+        for s2 in range(nsec):
+            if (s2 % 60) in gaps:
+                continue
+            st = s2 * spb + 1500
+            e[st:st + int(0.005 * arate)] += amp_
+        return e - e.mean()
+    other = (7, 8, 51)
+    amp_o, _, _ = second_profile(synth_other(other), arate, nsec)
+    found_o, _, _ = discover_pattern(amp_o)
+    print(f"  discovery on a NON-WWV code {other} -> {found_o}")
+    assert set(found_o) == set(other), f"cannot discover an unknown code: {found_o}"
+    print("  OK -- discovers WWV's code, a foreign code, and none in noise")
 
 
 if __name__ == "__main__":
