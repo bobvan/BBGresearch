@@ -70,6 +70,30 @@ nothing is left over to check it with. M = 6 leaves four spare equations, which 
 first configuration that can detect an inconsistent observer. For a network whose whole
 premise is cross-checking peers, **six is the first useful number, not four.**
 
+### Seeding a position prior dissolves this requirement
+
+The four-observer threshold above assumes the transmitter position is **unknown**. It is
+not: broadcast transmitters are licensed, and the licence carries coordinates. Seeding the
+position state with those coordinates and a covariance reflecting how far the *phase
+centre* can sit from the licensed point turns the geometry from an unknown to be solved
+into a prior to be refined.
+
+**That changes the character of the requirement, not just its difficulty.** Unseeded, four
+spread observers are needed before the problem is solvable AT ALL. Seeded, a two-observer
+network runs immediately and simply does not improve the geometry. **Seeding converts an
+OBSERVABILITY requirement into a PRECISION requirement**, which is a far more forgiving
+thing to design a rollout against — a metro can start with two clocks and get better,
+rather than being unable to start.
+
+Licensed coordinates at roughly 30 m are roughly 100 ns, about ten times the gen-1 budget,
+so the prior must still be refined. It is nonetheless an enormous improvement on the 1e8
+ns² prior a cold state carries.
+
+**And it is a natural bbgnd function precisely because of Result 4: height is the one
+component the network solver structurally cannot produce.** A service that supplies the
+number the solver cannot derive, from a public filing, is a clean division of labour rather
+than a convenience.
+
 ## Result 3 — rank is binary, conditioning is the quantity
 
 This correction was made mid-analysis and is the most transferable part of the document.
@@ -148,6 +172,67 @@ fixed delays. **For an indoor clock that may never see GNSS at all, `tx` is prec
 half it could never determine alone**, so seeding is not an optimisation for that case —
 it is the only path to being time-traceable.
 
+## Result 7 — once solved, a single observer holds, and the two halves age differently
+
+The GNSS analogy is exact and worth stating plainly: broadcast ephemeris is a global
+network solving satellite orbits and clocks, after which a **single receiver consumes the
+solution without re-solving**. A BBG clock consumes `tx_i` and a phase centre the same way.
+
+But the two halves of what the network hands over age completely differently:
+
+| quantity | ages by | refresh needed |
+|---|---|---|
+| **phase centre** | does not drift — it only **steps**, when the transmitter moves | none, plus a step detector |
+| **`tx_i`** | drifts continuously at that transmitter's `tx_q` | continuous, at a rate the signal sets |
+
+**Position is durable; the transmitter clock is perishable.** A lone observer's copy of the
+geometry stays good indefinitely while its copy of the clock decays, so only the second
+requires the network to come back. That asymmetry should be visible in the data model — a
+single "last solved" timestamp for a transmitter conflates a fact that does not expire with
+one that does.
+
+## Result 8 — one residual test separates three different faults
+
+The bipartite structure earns its keep in fault detection, because a fault in a row, a
+fault in a column, and a fault that splits by geometry are distinguishable:
+
+| residual pattern | meaning |
+|---|---|
+| a step in **one observer's** residuals across all its transmitters | that **observer** (row): retune, clock glitch, antenna |
+| a step in **one transmitter's** residuals across all observers, simultaneously | that **transmitter** (column) **moved or switched exciter** |
+| residuals that split **by observer geometry**, not by time | **two physical transmitters being modelled as one** |
+
+**Backup transmitter sites are the second row and they are common.** A switch changes
+position (kilometres, so microseconds) and clock (a different exciter) abruptly and
+together, and the signature is a *coordinated* step across every observer at once. On
+detection the right action is to **reset that transmitter to prior — position, `tx`, and
+confidence — across the metro**, not to delete the arm: every clock must stop trusting the
+stale value immediately, and re-solving is wanted, forgetting is not.
+
+**The third row is frequency reuse, and it is the reason a metro pool needs admission
+control.** Signals with deliberately limited range — cellular base beacons are the clear
+case — are reused across a metro. Two towers on one frequency, admitted to the pool as one
+transmitter, produce a solve that is not merely wrong but *plausible*: a phase centre
+somewhere between them and a clock that fits neither.
+
+Two defences, and both are wanted:
+
+- **A prior.** bbgnd should carry, per signal, an approximate coverage radius, an
+  approximate location, and the count of observing clocks. A signal whose observers lie
+  outside its plausible coverage radius should not be pooled. This prevents the mistake
+  from being made.
+- **A detector.** The geometry-correlated residual split above catches it when the prior is
+  wrong — which is the case that matters, because the prior encodes what we already
+  expected.
+
+Note the consequence for tiering: **a short-range signal can be a perfectly good FREQUENCY
+reference — locally observed, locally found stable — while never becoming a PHASE
+reference**, because the dispersed observations needed to solve its position may never
+exist. That is not a defect in the signal; it is the remote-holdover tier doing its job,
+and it is why the tiers are properties of the observation path rather than of the signal.
+A dense-rooftop area with many independent operators could eventually promote such a
+signal; most places will not.
+
 ## On widelane / narrowlane
 
 WL/NL needs **two coherent frequencies from one transmitter**, and an ATSC transmitter
@@ -180,10 +265,15 @@ RTK meets, and the ladder is our answer to it.
 
 ## Caveats
 
-- Everything here is derived from the stated observation model. It assumes the split
-  `z = tx + path + rx` with `rx` constant per observer across transmitters — **worth
-  testing**, since a receiver delay that varies with frequency breaks the row structure
-  that makes the bipartite solve work.
+- Everything here is derived from the stated observation model, which assumes `rx` is
+  **constant per observer across transmitters**. That row structure is what makes the
+  bipartite solve work, and a receiver delay varying with frequency would collapse it.
+  **TESTED 2026-09-22 AND STILL UNMEASURED.** `tools/rxdispersion.py` fits comb-line phase
+  against frequency — group delay with no absolute phase reference — and recovers injected
+  delays to 0.00 ns on synthetic data. On the bench it produced no valid fit in any of four
+  bands across three comb spacings, residuals 0.4 to 23 radians, so it now rejects every
+  band and reports the assumption as untested rather than confirmed. **This document rests
+  on it.**
 - 2-D and 3-D geometry treated with straight-line propagation. Real paths bend and reflect;
   multipath is the residual and it is not modelled here at all.
 - `Q_BIAS` / `tx_q` — the rate at which `tx_i` goes stale — is still **unmeasured**. It
