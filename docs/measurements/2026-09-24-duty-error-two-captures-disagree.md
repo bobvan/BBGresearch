@@ -52,3 +52,45 @@ band-reconciliation was never evidence. Parity at a single known `n` is. So
 `rxdispersion.line_spacing()`'s caveat should become: **verify the even/odd ratio per
 capture by parity; never infer comb spacing from a spacing fit, and never infer a global
 duty error from a multi-band amplitude match.**
+
+## Update: Caleb's provenance closes four candidates, and the surviving one is the ARM PHASE
+
+`combcurve.json`: RTL-SDR dongle, `direct=2`, 2.4 MS/s, tune 9.984 MHz, **comb 32 000.0 Hz**,
+2026-09-21 15:02 CDT; `adj` bracketed at **28.31–28.35 ppm** all that day. So both captures
+were 32 kHz at ~28 ppm `adj`.
+
+**My aliasing argument was wrong in the way Caleb said, and verified:** `200e6/32000 = 6250`
+is even, so `m mod 6250` and `6250 − m` both preserve parity — 0 parity violations in 20000
+harmonics. Even→even, odd→odd. And the `1/m²` envelope means the aliased sum reads within
+0.43 dB of the clean single-harmonic `|tan(πne)|` (the m=312 term dominates the m=5938 alias
+by 25 dB). So aliasing neither mixes parity nor shifts the ratio. **Both measurements are
+clean reads of `|tan(πne)|`** — which makes the disagreement worse, not better.
+
+**And my −36.9 dB is robust to the harmonic-number uncertainty** (combcap's tune isn't in
+the `.npy`): at e = 14 ppm the ratio is −41 to −28 dB across n = 200–900, because the wrap
+period is 1/(2e) = 35,700 harmonics. To read −37 dB at e = 238 ppm would need n within ~19
+of a 4202-harmonic wrap; the plausible n≈333 gives −12 dB. So my capture is **not** e = 238
+under any reasonable tune. The two captures genuinely have different `e`.
+
+**Four candidates now dead** (comb frequency, servo, aliasing, PPS-filling-evens — the last
+because the PPS's 32 kHz harmonic is ~36 dB below a comb odd line, 24 dB too weak). What
+survives:
+
+1. **The receiver** — dongle vs BasicRX impose different even/odd responses. Testable.
+2. **A real PEROUT state change between 09-21 and 09-22.** And the specific mechanism I'd
+   propose: **`e` depends on the PEROUT start phase relative to the SYSTIM tick grid, which
+   RESETS on every re-arm.** `e` is set by where *both* edges land on the 8 ns tick grid,
+   and that depends on the epoch, not only on `adj` and period. SDP1 was re-armed many times
+   across 09-21/22 (the prerun incident, the campaign restarts). If arm phase sets `e`, then
+   two arms at identical `adj` and frequency give different `e` — exactly what we see, with
+   no contradiction. This would make `e` a **per-arm** property, not a fixed one.
+
+## The discriminator, refined
+
+Caleb's "one fresh dongle capture at 9.984/32 kHz, parity + `adj`" separates *receiver* from
+*PEROUT-changed*. But a fresh capture is a new arm, so if it reads −37 that could be either
+"PEROUT changed" **or** "this arm's phase differs from combcurve's." The clean test of the
+arm-phase hypothesis is **capture → re-arm SDP1 → capture again, one session, same `adj`**:
+if `e` (by parity) changes across the re-arm with nothing else touched, arm phase is
+confirmed as the hidden variable, and it belongs in the watermark provenance as a per-arm
+quantity measured after each arm — not assumed from `adj`.
