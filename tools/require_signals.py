@@ -386,15 +386,25 @@ def _selftest():
     t = np.arange(nsamp) / rate
     rng = np.random.default_rng(1)
 
+    # BUILD THE COMB ONCE.  75 full-length complex exponentials over 7.2 M samples, inside a
+    # function the toggle test calls repeatedly, put the full selftest past 120 s on gt --
+    # and 'the selftest timed out' is indistinguishable from 'the selftest failed' to anyone
+    # following the run-selftests-after-merge rule (Caleb, 2026-09-24).  The comb is
+    # deterministic, so caching it changes nothing about what is asserted; the 3.0 s
+    # duration stays because pps_sigma needs >= 2.4 s (six half-second edges).
+    comb_arr = np.zeros(nsamp, np.complex64)
+    for k in range(-37, 38):
+        comb_arr += (0.02 * np.exp(2j * np.pi * (k * 32000.0 + 4000.0) * t)).astype(np.complex64)
+    pilot_arr = (0.9 * np.exp(2j * np.pi * -0.9e6 * t)).astype(np.complex64)
+
     def build(comb=True, pps=True, payload=True, pilot=True):
         x = (0.05 * (rng.standard_normal(nsamp) + 1j * rng.standard_normal(nsamp))).astype(np.complex64)
         if payload:                                   # an occupied ATSC channel
             x += (0.30 * (rng.standard_normal(nsamp) + 1j * rng.standard_normal(nsamp))).astype(np.complex64)
         if pilot:                                     # the thing that faked a comb
-            x += (0.9 * np.exp(2j * np.pi * -0.9e6 * t)).astype(np.complex64)
+            x += pilot_arr
         if comb:
-            for k in range(-37, 38):
-                x += (0.02 * np.exp(2j * np.pi * (k * 32000.0 + 4000.0) * t)).astype(np.complex64)
+            x += comb_arr
         if pps:
             # A 50% SQUARE, which is all the i210 can emit: edges every HALF second, each a
             # broadband impulse. The first version of this test modelled a narrow pulse once
