@@ -132,11 +132,19 @@ def delay_xcorr(x, rate, comb_hz, min_snr_db=6.0, fine=1501, flo=0.05, fhi=0.42,
     n = x.size if x is not None else X.size
     if X is None:
         X = np.fft.fft(np.asarray(x, dtype=np.complex128) * np.hanning(n))
+    # WORK ON THE SHIFTED SPECTRUM so bin index maps monotonically to SIGNED frequency.
+    # The capture is complex, so the negative baseband carries just as many comb lines as
+    # the positive one; using only the positive half threw away half the RF span for no
+    # reason.  Spanning both doubles the frequency lever inside a single capture, which
+    # matters because every cross-capture comparison costs a time reference.
+    Xs = np.fft.fftshift(X)
+    half_n = n // 2
     df = rate / n
-    P = np.abs(X) ** 2
+    P = np.abs(Xs) ** 2
     med = float(np.median(P))
     half = max(1, int(0.45 * comb_hz / df))
-    lo_i, hi_i = int(flo * rate / df), int(fhi * rate / df)
+    lo_i = half_n + int(flo * rate / df)
+    hi_i = half_n + int(fhi * rate / df)
     anchor = lo_i + int(np.argmax(P[lo_i:hi_i]))
     step = comb_hz / df
     ev_floor_db = 10 * np.log10(2 * np.log(max(3, 2 * half + 1)) / np.log(2))
@@ -155,12 +163,12 @@ def delay_xcorr(x, rate, comb_hz, min_snr_db=6.0, fine=1501, flo=0.05, fhi=0.42,
         # grid fit off the comb.  min_snr_db is therefore a margin above this floor.
         if 10 * np.log10(P[j] / med) <= min_snr_db + ev_floor_db:
             continue
-        la, lb, lc = (np.log(np.abs(X[j + d]) + 1e-300) for d in (-1, 0, 1))
+        la, lb, lc = (np.log(np.abs(Xs[j + d]) + 1e-300) for d in (-1, 0, 1))
         den = la - 2 * lb + lc
         d = 0.5 * (la - lc) / den if den < 0 else 0.0     # dB-quadratic bin interpolator
         if abs(d) > 0.6:
             continue
-        ks.append(k); js.append(j); fmeas.append((j + d) * df)
+        ks.append(k); js.append(j); fmeas.append((j + d - half_n) * df)
     if len(ks) < 8:
         return None
     ks = np.asarray(ks, float); js = np.asarray(js, int); fmeas = np.asarray(fmeas)
@@ -183,14 +191,14 @@ def delay_xcorr(x, rate, comb_hz, min_snr_db=6.0, fine=1501, flo=0.05, fhi=0.42,
     ks, js, fmeas = ks[keep], js[keep], fmeas[keep]
     f = f0 + spacing * ks
     grid_resid_hz = float(np.std(fmeas - f))
-    good = np.abs(f / (rate / n) - js) < 0.6        # model must still point at its own bin
+    good = np.abs(f / df - (js - half_n)) < 0.6        # model must still point at its own bin
     if good.sum() < 8:
         return None
     ks, js, fmeas, f = ks[good], js[good], fmeas[good], f[good]
 
     # (3) phase at the true line frequency, not at the bin centre
-    delta = f / df - js
-    phi = np.angle(X[js]) - np.pi * delta * (n - 1) / n
+    delta = f / df - (js - half_n)
+    phi = np.angle(Xs[js]) - np.pi * delta * (n - 1) / n
     Yv = np.exp(1j * phi)
 
     # SCAN ONE WHOLE COMB PERIOD DIRECTLY.  The earlier version took an IFFT and folded
@@ -249,9 +257,8 @@ def delay_split(x, rate, comb_hz, min_snr_db=6.0, guard=0.02):
     """
     n = x.size
     X = np.fft.fft(np.asarray(x, dtype=np.complex128) * np.hanning(n))
-    mid = 0.5 * (0.05 + 0.42)
-    lo = delay_xcorr(None, rate, comb_hz, min_snr_db, flo=0.05, fhi=mid - guard, X=X)
-    hi = delay_xcorr(None, rate, comb_hz, min_snr_db, flo=mid + guard, fhi=0.42, X=X)
+    lo = delay_xcorr(None, rate, comb_hz, min_snr_db, flo=-0.42, fhi=-guard, X=X)
+    hi = delay_xcorr(None, rate, comb_hz, min_snr_db, flo=guard, fhi=0.42, X=X)
     if lo is None or hi is None:
         return None
     period = 1e9 / comb_hz
@@ -274,14 +281,15 @@ def _selftest_split():
     rate, comb, n = 2.048e6, 32000.0, 1 << 19
     ok = True
     print(f"    {'injected':>18} {'recovered':>18} {'d_tau ns':>10} {'lever MHz':>10} {'coh':>6}")
+    # the lever is now the WHOLE complex band, not half of it
     for g_ns_mhz in (0.0, 50.0, -200.0):
         g_si = g_ns_mhz * 1e-9 / 1e6                 # seconds of delay per Hz
         t = np.arange(n) / rate
         ks = np.arange(-int(0.40 * rate / comb), int(0.40 * rate / comb) + 1)
         f = ks * comb + 137.0
-        keep = (f > 0.06 * rate) & (f < 0.41 * rate)
+        keep = (np.abs(f) > 0.06 * rate) & (np.abs(f) < 0.41 * rate)
         f = f[keep]
-        f0 = 0.2 * rate
+        f0 = 0.0                                   # baseband centre, now that both signs are used
         # phase = -2pi[ f*tau0 + g/2*(f-f0)^2 ]  ->  group delay tau0 + g*(f-f0)
         ph = -2 * np.pi * (f * 1200e-9 + 0.5 * g_si * (f - f0) ** 2)
         amp = 1.0 / (1.0 + np.abs(ks[keep]) * 0.02)
@@ -315,7 +323,7 @@ def _synth_comb(rate, comb_hz, n, tau_ns, ppm=0.0, lo_hz=0.0, noise=0.0, seed=1)
     scale = 1.0 + ppm * 1e-6
     ks = np.arange(-int(0.40 * rate / comb_hz), int(0.40 * rate / comb_hz) + 1)
     f = (ks * comb_hz + lo_hz) * scale
-    keep = (f > 0.06 * rate) & (f < 0.41 * rate)
+    keep = (np.abs(f) > 0.06 * rate) & (np.abs(f) < 0.41 * rate)
     f = f[keep]
     amp = 1.0 / (1.0 + np.abs(ks[keep]) * 0.02)          # the measured 1/f-ish envelope
     t = np.arange(n) / rate
