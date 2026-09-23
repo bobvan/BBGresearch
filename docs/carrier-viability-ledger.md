@@ -72,7 +72,41 @@ in the same band, same antenna, same capture, 5,700× further off nominal.
 **ch9 and ch10 do not share a clock**, proven the hard way: their differential is *worse* than
 either channel alone at long τ (12.5 ns vs 4.9 and 7.8 at 100 s). Independent wander adds.
 
-### 3 — VOR 108–118 MHz · the best non-broadcast candidate, and unfinished
+### 3 — VOR 108–118 MHz · ⚠ UNDER TEST — this row may be our own comb
+
+> **⚠ REGISTERED 2026-09-23, BEFORE THE TEST RUNS, so the doubt is on the record rather than
+> retrofitted to the result.** This row rests on a single line at **112.0001 MHz, 41.4 dB**,
+> measured 2026-09-01. Five things are now known that were not then:
+>
+> 1. **There is no VOR on 112.0 MHz in this region.** Nearest are Pullman 112.10 and Joliet
+>    112.30. Checked against the navaid list for the Chicago area.
+> 2. **112.000 MHz is exactly harmonic 3500 of the 32 kHz comb** — an exact hit, not a near one.
+> 3. **The detection sat 100 Hz off a round MHz**, read through an X310 that was then running on
+>    its internal TCXO at +1.35 ppm (±151 Hz at 112 MHz) — which is what an exactly-on-frequency
+>    *internal* source looks like through an uncalibrated receiver.
+> 4. **Every other line that survey reported in 108–137 MHz sits exactly on a 100 kHz grid**
+>    (118.4, 120.0, 125.0, 128.4, 134.8), and the source document already calls 120.0000 and
+>    125.0000 "almost certainly internal/reference" without extending the suspicion two lines up.
+> 5. **A 100 kHz comb lands on half of every VOR channel in the band** — 100 of the 200 channels
+>    on the 50 kHz VOR raster — so the collision is structural rather than bad luck.
+>
+> **SDP pin state was not logged before 2026-09-20**, so the comb state on 2026-09-01 is
+> unrecoverable from the record and this cannot be settled by re-reading it. `tools/vor_comb_check.py`
+> settles it with a toggle, using **DPA 108.40 as the control**: DPA is a real VOR and
+> sits at `h=3387.5` — exactly mid-grid, where a comb cannot put energy whatever its duty cycle —
+> so one channel is simultaneously a positive control and a null position.
+>
+> **Pre-registered outcomes.** 112.000 tracks the comb and the mid-grid channels do not → this
+> row is our own comb and falls. Neither tracks → the row stands and the missing navaid needs
+> another explanation. **Both track → the toggle is moving something bench-wide, and the test is
+> VOID rather than negative.**
+>
+> Note what is *not* in doubt: VOR as a **class** may still be a good candidate — it is
+> continuous, reasonably powerful, and penetrates buildings well. What is in doubt is whether we
+> have ever measured one. The row's own caveat already said it had "never been measured on an
+> antenna that suits it"; it may also never have been measured at all.
+
+#### The original row, kept per the retraction rule — VOR 108–118 MHz · the best non-broadcast candidate, and unfinished
 
 | | |
 |---|---|
