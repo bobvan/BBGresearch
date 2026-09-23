@@ -99,3 +99,42 @@ one-line homes, all from material already present:
 | **Conclusions** | single-digit nanoseconds on instrument-grade hardware; a long-τ instrument; requires a strong carrier; injection level two-sided |
 | **Innovative steps** | the reversed direction (references injected, signal measured); the frequency axis as a line not a scale; the PM-spur handling |
 | **Significance** | this is the calibrated-receiver-delay measurement that broadcast PNT depends on, and the offset result generalises to every direct-sampling SDR |
+
+---
+
+## 5. THE TERM, AND A PRECISION IT FORCES (added 2026-09-23, after Bob's decision)
+
+**"Timing watermark"** for the composite — comb, PPS, filtering, dynamic attenuation — with
+components keeping their own names and "injector" still naming the hardware. Adopted here.
+The rejection of "fingerprint" is right for a reason worth keeping: **RF fingerprinting
+already means transmitter identification by impairment**, so a referee from the security
+literature would read the opposite of what we mean. A watermark is *added, in-band, and
+recoverable*, which is exactly our object.
+
+**And the term forces a distinction the abstract currently blurs.** The watermark has two
+halves and **they do different jobs**:
+
+| component | what it delivers | which of our results depend on it |
+|---|---|---|
+| **comb** | the receiver's frequency axis — scale *and* offset — and fine phase | the WWV accuracy figures, the ADEV crossover, the frequency-transfer numbers |
+| **PPS** | resolution of the comb's ambiguity cell, hence **absolute** time | the 2.6–3.3 ns and 5.7 ns timestamp agreements |
+
+**So the WWV result is a frequency measurement that uses only the comb half of the
+watermark.** The abstract's headline claim is absolute *time* of arrival, and a referee will
+ask which numbers support which claim. Being explicit costs one clause and forecloses the
+question:
+
+> The comb alone establishes the receiver's frequency axis, which is what the WWV comparison
+> tests; the pulse is required only to resolve the comb's ambiguity cell and so to convert a
+> phase into an absolute time.
+
+**This also sharpens where the technique's weight sits.** Our tightest external-truth number
+is a frequency (+15 ppb against caesium, four arms) and our timing numbers are internal
+comparisons (receiver against receiver, or hardware timestamps against watermark timestamps
+on identical samples). That is not a weakness — it is the honest shape of the evidence — but
+stating it is better than having it inferred.
+
+**For the characterisation programme**, the two-instrument provenance record is now **the
+receiver** and **the watermark chain**, which is both shorter and more accurate than "comb
+generation and injection chain": the chain includes the pad and the filtering, and those have
+already invalidated results twice this week.
