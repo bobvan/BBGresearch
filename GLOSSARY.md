@@ -27,6 +27,12 @@ here and send a change notice (see CLAUDE.md). One line per term; put the reason
   cepstrum at 521/545 MHz, no 64 kHz term, odd−even +1.1 dB). An earlier version of this
   entry stated 2× unconditionally; Survey caught it within hours of the glossary becoming
   required reading. `even-harmonic-method-prohibited`.
+  **The duty error `e` is a function of the PHC's `adj`** (d(duty)/d(adj) = 0.5002), but both
+  PEROUT edges truncate onto the same SYSTIM ticks and their errors cancel (mean −0.001 ppm,
+  per-period sd ~50–65 ppm), so a steady ~15 ppm is a real i210 edge asymmetry, not
+  quantisation — record it *with the `adj` it was measured at*. Its only discontinuity in
+  range is at **adj = +64.0 ppm, which IS the `combnull` null**: one hazard, two detectors
+  (Caleb, 2026-09-24).
 - **PPS** — the one-pulse-per-second component of the watermark, from the same clock as the
   comb; resolves the ambiguity cell the comb alone leaves open.
 - **Injector** — the hardware that applies the watermark to the antenna path.
