@@ -16,8 +16,17 @@ here and send a change notice (see CLAUDE.md). One line per term; put the reason
   transmitter identification by impairment. `docs/design/timing-watermark-term.md`.
 - **Comb** — the fine-phase/frequency component of the watermark: an RF harmonic comb of
   CW lines at exact integer multiples of a PEROUT frequency in the PHC's disciplined
-  timebase, usable through UHF. **Line spacing is 2× the PEROUT frequency** — the i210
-  forces 50% duty, so only odd harmonics exist (a 32 kHz PEROUT gives 64 kHz lines).
+  timebase, usable through UHF. **Line spacing depends on where you look.** The i210 forces
+  ~50% duty; for duty `0.5 + e` the even/odd amplitude ratio at harmonic `n` is
+  **`|tan(π·n·e)|`** — unbounded, and set by `n·e`, not by `e` alone. Our duty error is
+  ~15 ppm, so: at **HF** (n ≈ 300 at 10 MHz) the evens are ~37 dB down and *undetectable* —
+  a 32 kHz grid search finds nothing at the even positions and latches onto PM sidebands,
+  so **fit at 2× PEROUT** (measured 2026-09-22: 72 lines at 64 kHz, 0.034 Hz residual; the
+  32 kHz fit failed at 9737 Hz). At **VHF/UHF** (n ≈ 3500–17,000) the evens are within
+  ~16 to ~1 dB of the odds — **fit at PEROUT** (measured 2026-09-16: 32.000 kHz spacing by
+  cepstrum at 521/545 MHz, no 64 kHz term, odd−even +1.1 dB). An earlier version of this
+  entry stated 2× unconditionally; Survey caught it within hours of the glossary becoming
+  required reading. `even-harmonic-method-prohibited`.
 - **PPS** — the one-pulse-per-second component of the watermark, from the same clock as the
   comb; resolves the ambiguity cell the comb alone leaves open.
 - **Injector** — the hardware that applies the watermark to the antenna path.
