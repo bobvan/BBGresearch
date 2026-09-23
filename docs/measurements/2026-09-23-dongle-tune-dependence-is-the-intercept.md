@@ -77,3 +77,71 @@ this mode, ADC peak 0.26–0.29 recorded per block. Injection chain: single feed
 2026-09-22, PPS(SDP0)+comb(SDP1) resistively combined with the directional TV antenna,
 comb armed once and toggle-proved at both tunes before the campaign (+39.32 / +34.09 dB,
 bracket drift 0.064 / 0.155), then untouched. `~/NOTES/bbg0-tune-test.jsonl`.
+
+---
+
+## CORRECTED the same day, by the BBG2 run: the tune effect is REAL on both dongles; the "intercept" mechanism is NOT established, and my two-parameter formula is WRONG
+
+**BBG2, same script, same feed, same tunes, 300 blocks, 1 h, ADC peak 0.32 on every block.**
+
+| | BBG0 10.300 | BBG0 9.984 | BBG2 10.300 | BBG2 9.984 |
+|---|---|---|---|---|
+| clock from slope | −154 ppb | −162 | **+3590 ppb** | +3590 |
+| comb intercept `lo_err_hz` | +3.07 Hz | +4.17 | **+38.53 Hz** | **+38.53** |
+| carrier, uncorrected | +317 ppb | +430 | +3761 | +3873 |
+| **slope-only (what `wwvrun` reports)** | **+172** | **+274** | **+169** | **+282** |
+| between tunes, uncorrected | +113 ppb | | +112 ppb | |
+| between tunes, intercept | **+1.10 Hz** | | **+0.005 Hz** | |
+
+### What is settled
+
+**1. The dongle is excluded as the cause of +0.12 ppb.** BBG2 on today's chain at 10.300 MHz
+reads **+169 ppb slope-only — the same as BBG0's +172**, not +0.12. Tune was excluded by the
+BBG0 run; dongle identity is excluded by this one. **What remains is the chain and
+conditions between 2026-09-11 and 2026-09-21** — the Wilkinson was in circuit then, the pad
+was 13 dB until 09-18, the antenna may have differed. That is the whole search space now.
+
+**2. The ~110 ppb tune effect is robust — it reproduces on a second dongle to within 1 ppb**
+(+113 on BBG0, +112 on BBG2, on the *uncorrected* carrier). Whatever the RTL2832's
+direct-sampling DDC does between 9.984 and 10.300 MHz, it shifts the apparent frequency of a
+fixed carrier by ~1.1 Hz on both units, and the slope-only comb correction does not remove
+it on either. **Caleb's tune hypothesis stands, on two units.**
+
+**3. The two dongles have very different clocks — BBG2 is +3.59 ppm, BBG0 is −0.15 ppm** —
+and the comb slope measures both cleanly (discriminants 21–22 dB on all four arms).
+
+### What I over-claimed, and retract
+
+The section above says the tune dependence "IS the comb intercept leaking through a
+slope-only correction," on the evidence that BBG0's intercept moved +1.10 Hz between tunes
+while its carrier moved +1.13 Hz. **On BBG2 the intercept moves 0.005 Hz between tunes while
+the carrier still moves 1.12 Hz.** The match on BBG0 was a coincidence on one unit, and the
+hypothesis fails the second. **The mechanism of the tune effect is not established.** What
+is established is only the effect itself.
+
+**And the two-parameter formula I used — `(apparent − lo_err_hz) / r_clock` — is wrong.**
+On BBG2 it returns +3500 ppb, which is absurd for a caesium-referenced carrier. The cause is
+visible in the table: BBG2's intercept is +38.5 Hz, which is very nearly its clock error
+times the tune (3.59 ppm × 10 MHz = 35.9 Hz). So `lo_err_hz` as `combrun` defines it
+**already contains the clock-scaled displacement of the grid**, and subtracting it *and*
+dividing by `r_clock` double-counts the clock. It looked fine on BBG0 only because BBG0's
+clock is 25× smaller, so the double-count was ~1.5 Hz and hid inside the scatter.
+
+I applied a formula to `lo_err_hz` without first establishing what `combrun` means by it.
+That is the same error as last night — citing a comb-derived quantity without knowing its
+definition — one level deeper, and this time I sent a peer a "one-line fix" built on it.
+Retracted to Caleb the same hour.
+
+### Where this leaves the abstract's number
+
+- **+280 ppb** is `wwvrun`'s slope-only value at 9.984 MHz on BBG0/BBG1: reproduced today at
+  +274 (BBG0) and +282 (BBG2). It is a real, repeatable *reading*, ~110 ppb of which is a
+  tune effect of unknown mechanism.
+- **+170 ppb** is the same reading at 10.300 MHz, on both dongles.
+- **+0.12 ppb** (BBG2, 10.300 MHz, 2026-09-11) is reproduced by *neither* dongle at that tune
+  today. Tune and dongle are both excluded; the difference lies in the chain or conditions
+  of that day.
+
+**The abstract cannot cite +0.12 ppb until the 09-11 conditions are recovered or the result
+is re-derived on a chain we can describe.** The ~170 ppb reading is repeatable across two
+dongles and two hours; it is not yet explained.
