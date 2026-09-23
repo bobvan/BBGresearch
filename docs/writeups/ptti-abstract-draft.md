@@ -336,11 +336,21 @@ fire in the new one and neither fires in the old.** Verified arithmetically:
 | | 10.3 MHz (gave +0.12 ppb) | 9.984 MHz (gives +280 ppb) |
 |---|---|---|
 | tune ÷ 32 kHz | 321.875 — **off-line** | **312.000 — exactly ON a comb line** |
-| WWV offset from tune | −9.375 spacings | **+0.5000 spacings — exactly MID-GRID** |
+| WWV offset from tune | −9.375 spacings | +0.5000 spacings |
 
-On-line tuning puts the dongle's DC offset spike on comb line **k = 0**, the line
-`clock_ratio` takes `n_ref` from; mid-grid is `comb-grid-half-spacing-degeneracy`, where
-`fit_grid` can lock onto the midpoints. Caleb's per-line data shows it: k = 0 sat 8 Hz off
+**CORRECTED 2026-09-22, same day: only ONE mechanism differs, not two.** I first wrote that
+both known grid traps fire at 9.984 MHz. That is wrong, and it overstated Caleb's own
+hypothesis back at him. The half-spacing degeneracy is a property of where **BAND CENTRE**
+sits on the grid, not where the carrier sits — `wwvrun`'s own measured table is explicit
+(tune 10.0000 MHz, 0.500 of a spacing: discriminant −24.4 dB, 0 lines, FAILS; tune
+10.0160 MHz, 0.000: +21.7 dB, 63 lines). At 9.984 MHz band centre sits at **0.000 of a
+spacing — the documented GOOD case, which is exactly why `tune_for` rounds to a comb line.**
+The carrier then sitting half a spacing away is the intended, documented consequence and
+costs nothing; `tune_for`'s comment says so. 10.3 MHz gives 0.875, also clear of 0.500.
+
+**So the two configurations differ in exactly one respect: whether the dongle's DC offset
+spike lands on comb line k = 0**, the line `clock_ratio` takes `n_ref` from. Caleb had this
+right and I added a second mechanism that is not there. Caleb's per-line data shows it: k = 0 sat 8 Hz off
 the local trend at SNR 51.7 dB against 59–62 dB for its neighbours — a centre line *weaker*
 than its neighbours and displaced is a DC spike, not a comb line.
 
