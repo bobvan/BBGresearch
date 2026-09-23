@@ -112,6 +112,13 @@ WWV = {2.5e6: "WWV 2.5 MHz", 5e6: "WWV 5 MHz", 10e6: "WWV 10 MHz",
        15e6: "WWV 15 MHz", 20e6: "WWV 20 MHz"}
 
 
+# Keep the ADC inside its linear region.  `rspduo-compression-and-bands`: keep peak
+# below 0.4.  Applied to every receiver because the failure is generic -- compression
+# suppresses a weak comb line relative to a strong carrier, which is exactly the
+# quantity the clock ratio depends on.
+MAX_ADC_PEAK = 0.4
+
+
 def one(r, carrier_hz, nfft, nsamp, comb_hz, search_hz, max_ppm,
         max_resid=None):
     """Measure the carrier corrected by the comb-derived clock ratio.
@@ -150,7 +157,23 @@ def one(r, carrier_hz, nfft, nsamp, comb_hz, search_hz, max_ppm,
            "discriminant_db": c.get("discriminant_db"),
            "lines_used": c.get("lines_used"),
            "lo_err_hz": c.get("lo_err_hz"),
-           "ppm": c.get("ppm")}
+           "ppm": c.get("ppm"),
+           # ADC HEADROOM, RECORDED ON EVERY BLOCK.
+           #
+           # `analyse` has always computed these and this function silently dropped
+           # them, so not one of ~2300 WWV blocks taken 2026-09-19..22 carries the
+           # headroom it was measured at -- which means compression cannot be ruled
+           # out retrospectively for ANY of them, including the +280 ppb.
+           #
+           # MEASURED 2026-09-22 on the RSPduo: a campaign ran at ADC peak 1.04 with
+           # 6.33% of samples over 0.4, against our own documented peak < 0.4
+           # (`rspduo-compression-and-bands`).  Correcting the gain moved the comb
+           # grid 16.47 -> 38.73 dB and the gate pass rate 3% -> 99%, and collapsed a
+           # tune asymmetry we had built four mechanisms to explain from 8.5 to
+           # 0.75 dB.  The knowledge that would have prevented it was already in
+           # memory and nothing evaluated it.
+           "adc_peak": res.get("adc_peak"),
+           "clip_frac": res.get("clip_frac")}
     if not c:
         out["comb_why"] = res.get("why", "no comb fit")
     if pk is not None:
@@ -173,6 +196,14 @@ def one(r, carrier_hz, nfft, nsamp, comb_hz, search_hz, max_ppm,
     snr = pk["snr_db"] if pk is not None else None
     g, why = {}, []
     g["capture_clean"] = bool(rep["clean"])
+    # A number taken outside the linear envelope is not a measurement of the signal.
+    # Recorded as a flag so the block survives for re-analysis, never discarded.
+    ap = res.get("adc_peak")
+    g["adc_headroom"] = (ap is not None and ap < MAX_ADC_PEAK)
+    if not g["adc_headroom"]:
+        why.append(f"ADC peak {ap} exceeds {MAX_ADC_PEAK} -- the receiver is outside "
+                   f"its linear envelope, so compression can move a weak comb line "
+                   f"relative to a strong carrier and the clock ratio is not trustworthy")
     if not g["capture_clean"]:
         why.append("capture not clean")
     g["comb_fit"] = ppm is not None
@@ -278,6 +309,22 @@ def verify_comb_spacing(declared_hz, r, nfft=1 << 19, min_spread_db=6.0,
     A PEROUT period CANNOT be read back from the hardware, so this is the only
     evidence of what is actually being emitted.
     """
+    # THE DECLARED FREQUENCY MUST BE IN THE RIVAL SET OR IT CANNOT WIN.
+    #
+    # MEASURED 2026-09-22: a comb-reference sweep declared 6400 and 160000 Hz, both
+    # outside the fixed rival tuple, so scores[declared] was NaN and the gate refused
+    # both -- "declared 6400 Hz but the RF best matches 32000 (+16.87 vs +nan)".
+    # The REFUSAL was correct (never run on an unverified comb) but the cause was the
+    # gate's own vocabulary, not the hardware: SDP1 really was at 6400 Hz.
+    #
+    # Note WHY 32 kHz scored +16.87 on a 6.4 kHz comb: 32000 = 5 x 6400, so a 32 kHz
+    # grid is a SUBSET of a 6.4 kHz comb's lines and scores legitimately.  Likewise
+    # 80 kHz on a 160 kHz comb.  A harmonically related rival is not a false positive
+    # -- it is a coarser view of the same comb -- so the declared spacing must be
+    # scored alongside them and is expected to win by having empty midpoints where
+    # the superharmonic grids do not.
+    rivals = tuple(sorted(set(rivals) | {int(declared_hz)}))
+
     # MEDIAN OVER N CAPTURES, never one.
     # MEASURED 2026-09-21: single-capture spread is sd 2.54 dB at 9.984 MHz
     # (range -2.15..+5.70 over 12 captures) and sd 9.38 dB at 1.024 MHz
