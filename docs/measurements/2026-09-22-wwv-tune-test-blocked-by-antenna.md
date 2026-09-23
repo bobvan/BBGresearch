@@ -76,3 +76,39 @@ just raggedness.
 
 **To separate them:** many more reps per arm so comb strength varies *within* each arm, or
 equalise the arms by injector level. Either is cheap once an HF antenna is on the receiver.
+
+---
+
+## RESOLVED the same night: it was the antenna AND the receiver, and the RSPduo can do it
+
+The test was declared blocked above. It is not — it is blocked **on a dongle**.
+
+Through the **same antenna and the same feed**, measured within the hour:
+
+| receiver | WWV 10 MHz carrier SNR |
+|---|---|
+| BBG0, RTL-SDR direct sampling | **8.5–13.9 dB** (needs 25) |
+| RSPduo, Tuner 1 50 Ω, IFGR 40 | **52–62 dB** |
+
+**Direct sampling bypasses the tuner, so an RTL-SDR has no HF gain at all.** That is ~50 dB,
+and it is the difference between a measurement and a noise argmax. The dongle remains fine
+for the *injected* comb — strong and local — and is useless for a weak off-air HF carrier.
+
+So the earlier conclusion needs splitting in two, because only one half survives:
+
+- **"The TV directional has poor HF response"** — still true, and it is why 25 dB is not
+  comfortably exceeded even on the RSPduo's own terms at some frequencies.
+- **"Therefore the test cannot run"** — FALSE. It was a statement about the dongle
+  generalised to the bench, which is the same shape as the 2026-09-21 error of inferring a
+  frequency-independent property from a measurement at one frequency.
+
+The comb is also stronger on the RSPduo, and shows the **same tune asymmetry on both
+receivers**: +19.63 dB at 10.3 MHz against +11.17 dB at 9.984 MHz (RSPduo, bracket drifts
+0.05 and 0.03), same direction as on BBG0. Two receivers, one sign — the direction the
+DC-spike-on-line-k=0 mechanism predicts, now measured rather than inferred.
+
+An overnight campaign is running on the RSPduo carrying **both** open items in the same
+blocks, since they are the same measurement: Caleb's pre-registered lever 2 (proportional
+predicts ≈ −9.7 ppb, fixed offset predicts +280 ppb) and the tune-dependence test,
+interleaved block-by-block. Comb armed once, toggle-proved at both tunes, then untouched.
+`~/NOTES/rspduo-wwv-night.jsonl`.
