@@ -48,6 +48,64 @@ silently corrupt an in-flight campaign.
 and a radio is named with `resource=` — the same string handed to the driver, never a label.
 Full detail: `docs/reference/agent-handoff-gotchas.md`.
 
+## Change notices — shared lab state that OUTLIVES a lock (Bob, 2026-09-23)
+
+**`radiolock` governs USE for a duration. A change notice governs STATE that persists after
+the lock is released.** Moving a cable, removing a splitter, changing a pad, swapping an
+antenna, re-arming the comb, changing a receiver's default gain, plugging a receiver into a
+different host — none of these are "locked" events, and every one changes what every
+subsequent measurement *means*. On 2026-09-22 a splitter removal, an IFGR change, a branch
+setting and a pad were all in play; none was announced; each cost hours of misdirected work,
+and two of the memories loaded at session start were wrong by the time anyone read them.
+
+**The test for "material":** does this change alter what a measurement taken AFTERWARDS
+means, or what another agent's loaded context asserts? If yes, notice.
+
+| material — notice it | not material |
+|---|---|
+| physical RF: cable move, combiner/divider/splitter add or remove, pad change, antenna change, **which receiver is on which feed** | reading, analysis, committing to your own branch |
+| receivers: plug/unplug, which host, which USB port (the 600 mA budget), serial↔role | a capture under a held lock that leaves state as it was found |
+| reference/timing: **comb re-arm (the epoch moves)**, PEROUT frequency, ts2phc restart or config, PHC steering, X310 clock/time source | |
+| persisting instrument settings: gain defaults, direct-sampling branch, sample rate | |
+| host/software: a tool version pushed to a lab host, a gate threshold changed, a service restarted | |
+| a long run started or ended (the bench is held or freed) | |
+
+**Mechanism — three paths, and the third is what makes it survive a missed notice:**
+
+1. **Fast path.** `SendMessage` to every live peer (`ListAgents`), fixed shape:
+   *WHAT changed · WHEN · WHAT IT INVALIDATES* (which state docs, which characterisations).
+   Low overhead; agents will comply.
+2. **Durable path, in the same action.** Update the state doc. A notice to a session that is
+   not running is lost; the state doc is what the next session loads at startup. **Rewrite
+   the `description:` first** — recall matches on it.
+3. **Bob's changes.** Bob tells whichever agent he is talking to; **that agent does 1 and 2.**
+   Bob does not broadcast — his own prediction is that he is the most likely to change
+   something without saying so (`wiring-history-is-the-suspect`), so the protocol must not
+   depend on him. The safety net for what nobody announced is **`prerun` DETECTING it**:
+   receiver serial, input branch, ADC level, chain fingerprint. Notices are the fast path;
+   detection is the floor.
+
+**Trigger index — the STATE documents.** A result doc carries its conditions and cannot go
+stale; a state doc asserts *current* truth and goes stale silently. These are the ones a
+notice must send you to:
+
+| a notice about… | check |
+|---|---|
+| which host is the bench | `newhat-measurement-host`, `madhat-research-host`, `newhat-sdp-map` |
+| RF topology, feeds, pads | `injector-rf-topology`, `injector-level-budget` |
+| receiver placement or role | `rspduo-bringup-newhat`, `injector-rf-topology`, `tools/radios.json` |
+| antenna | `2026-09-15-directional-antenna-sanity-check`, the ledger's antenna-rows table |
+| comb frequency or epoch | `comb-frequency-choice`, `comb-period-must-divide-one-second`, `newhat-sdp-map` |
+| X310 reference | `x310-clock-source-not-set`, `lab-references` |
+| USB placement | `pi5-usb-current-budget` |
+
+**Found stale on the day this was written, by the scan that produced the table:**
+`newhat-measurement-host` ("the LIVE bench") and `madhat-research-host` ("SUPERSEDED as the
+bench") — the bench was on MadHat and NewHat was off-network; and `injector-rf-topology`
+("one divider feeds RSPduo AND BBG0") — that divider was removed 2026-09-22. All three
+corrected the same day. That is the protocol applied to itself, and it is the evidence
+that the trigger index is needed rather than nice.
+
 ## Who you are — identity comes from your worktree and branch
 
 This file is **shared by every agent in the hive** and tracked in git, so it reaches all
