@@ -52,6 +52,9 @@ that a slope fit is immune where absolute line positions are not.
 samples** from one instrument-grade receiver agree to **2.6–3.3 ns**. A consumer receiver
 and an instrument-grade receiver on **one splitter, capturing simultaneously**, agree to
 **5.7 ns** on a strong carrier, degrading to 61 and 109 ns as carrier signal-to-noise falls.
+Against external truth owing nothing to this laboratory, a comb-calibrated consumer receiver
+measures the caesium-referenced WWV 10 MHz carrier to **+15 ppb** (two dongles, two tunes,
+901 blocks), against +3.6 ppm uncorrected.
 Over an 8 h observation of a digital television pilot at 518.3 MHz, corrected frequency
 reaches an overlapping Allan deviation of **1.7×10⁻⁹ against 9.2×10⁻⁹** at τ = 7.7×10³ s,
 crossing below the uncorrected value at τ ≈ 2×10³ s: correction *adds* noise at short τ and
@@ -65,6 +68,16 @@ nothing — one LO-free and unfiltered, one a tuned superheterodyne — return t
 variation, placing it in the RF path rather than in either radio. It is therefore
 deterministic and calibratable, and cancels when signals are compared at equal offsets from
 the tuned frequency; a signal timestamped at an arbitrary offset carries a bias of that size.
+
+**Recovering the watermark also exposes receiver behaviour that enters at the level of the
+result, not the noise, and must be accounted for in the timestamping system as a whole
+rather than in the receiver alone.** Correcting only for a dongle's measured sampling
+frequency left several hundred ppb of apparent carrier error; most of it is the RTL2832's
+22-bit DDC frequency register, whose 6.87 Hz quantisation step shifts the apparent comb-line
+intercept. Because that shift is fixed in hertz its fractional-frequency cost scales
+inversely with the carrier — from a few hundred ppb near 10 MHz to over two thousand near
+the bottom of the HF band — and it vanishes only when the comb's fitted intercept, not its
+slope alone, is applied, recovering the +15 ppb above.
 
 **We conclude that injected comb-and-pulse calibration recovers the absolute arrival time of
 an over-the-air signal on receivers that cannot timestamp at all, to a few nanoseconds where
@@ -358,3 +371,29 @@ figure cannot be published as it stands.
 was itself taken at 9.984 MHz**, the suspect configuration. It is probably robust — the DC
 spike is at the same frequency in both halves and cancels in the difference — but that is an
 argument, not a check, and it should be stated wherever that 7× is cited.
+
+---
+
+## Added 2026-09-24 — draft 3 edits (Bob-authorised)
+
+Two changes Bob approved, plus the term:
+
+- **WWV result is +15 ppb, not +0.12.** Draft 3's trim had dropped the WWV external-truth
+  line entirely; it is restored as the *full-model* number — +15 ppb across two dongles
+  (BBG0, BBG2), two tunes, 901 blocks (`2026-09-23-dongle-tune-dependence-is-the-intercept`).
+  The +0.12 ppb from 2026-09-11 is **not** cited: it cannot be reproduced on today's chain
+  and its run recorded no antenna, pad, splitter, or tune.
+- **The DDC finding is stated as a system-level limit, not a receiver quirk**, per Bob:
+  *"skip the configuration examples — they detract from the larger point about the
+  timestamping system as a whole."* So no direct-vs-mixer / which-ADC-input list; the point
+  is that watermark recovery exposes behaviour entering at result-level. Wording follows
+  Bob's: several hundred ppb when correcting only for the measured sampling frequency, most
+  of it the 22-bit DDC register's 6.87 Hz step shifting the comb intercept.
+- **ppb given as a band-scaled range, not two points** (Bob): a few hundred ppb near 10 MHz
+  to over two thousand near 2.5 MHz, from the fixed 6.87 Hz step scaling as 1/f_carrier
+  (max per carrier: 687 ppb at 10 MHz, 2747 at 2.5, 275 at 25). Measured at 10 MHz,
+  scale-only: +172 to +282 ppb across tunes — consistent with a partial-step residual.
+- **Term: "timing watermark"** for the injected composite (`timing-watermark-term.md`).
+
+**Length:** the two additions are ~110 words; draft 3 was ~657, so it is back near 770 and
+the injection-level detail (flagged unverified below) should be the cut that pays for it.
