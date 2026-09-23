@@ -112,10 +112,16 @@ WWV = {2.5e6: "WWV 2.5 MHz", 5e6: "WWV 5 MHz", 10e6: "WWV 10 MHz",
        15e6: "WWV 15 MHz", 20e6: "WWV 20 MHz"}
 
 
-# Keep the ADC inside its linear region.  `rspduo-compression-and-bands`: keep peak
-# below 0.4.  Applied to every receiver because the failure is generic -- compression
-# suppresses a weak comb line relative to a strong carrier, which is exactly the
-# quantity the clock ratio depends on.
+# Keep the ADC inside its linear region.  Compression suppresses a weak comb line
+# relative to a strong carrier, which is exactly the quantity the clock ratio depends
+# on, so the FAILURE MODE is generic to every receiver.
+#
+# THE THRESHOLD IS NOT.  0.4 is established for the RSPduo only
+# (`rspduo-compression-and-bands`) and is used here as a CONSERVATIVE DEFAULT for
+# everything else, not as a measured limit.  Establishing each receiver's own linear
+# envelope is step one of the characterisation programme; until a unit has one, this
+# gate is a guard rather than a specification.  Corrected 2026-09-23 -- the earlier
+# comment said "the failure is generic" in a way that read as though the NUMBER were.
 MAX_ADC_PEAK = 0.4
 
 

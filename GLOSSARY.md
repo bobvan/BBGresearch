@@ -44,11 +44,16 @@ here and send a change notice (see CLAUDE.md). One line per term; put the reason
   A PEROUT period cannot be read back: arm it, then **prove it from the RF**.
 - **Direct sampling** — RTL-SDR mode that bypasses the tuner and feeds RF straight to one
   of the RTL2832's two ADC inputs (the I or Q *branch*). Required below the tuner's
-  ~24 MHz floor. **Only the Q branch (`direct=2`) is wired on our units**; there is no gain
-  control in this mode — the pad is the only lever.
+  ~24 MHz floor. **Only the Q branch (`direct=2`) is wired on the RTL-SDR Blog units**
+  (the I branch reads its own empty-spectrum control); there is no gain control in this
+  mode — the pad is the only lever. ⚠ **Not a property of the mode but of the board:** a
+  stock NooElec R820T has *neither* branch wired — the ADC inputs ship floating — so it is
+  tuner-mode only and cannot do HF at all. Verify per board, never per class.
 - **DDC** — digital downconverter. On the RTL2832 a **22-bit** register loaded by integer
-  division, so the tune truncates onto a **6.866 Hz grid** (28.8 MHz crystal): a residual
-  that is constant in hertz and therefore band-dependent in ppb.
+  division, so the tune truncates onto a grid of `f_xtal / 2²²` — 6.866 Hz at 28.8 MHz: a
+  residual constant in hertz and therefore band-dependent in ppb (148 at 10.3 MHz, 2441 at
+  2.5 MHz, 15 ppm at 60 kHz). **Read the crystal, never assume it** (`rtlsdr_get_xtal_freq`):
+  a 28.0 MHz board's grid differs by 3.8 Hz, which is larger than the effect being measured.
 - **radiolock / the registry** — one holder per radio, enforced by flock; the registry
   (`tools/radios.json`) is *vocabulary, not presence* — `FREE` means unheld, not present.
 - **Operating envelope** — the region of gain/level/rate settings inside which a receiver's
