@@ -91,20 +91,56 @@ Q_FREQ  = 3.0               # ppb^2 per second  (RWFM   -> random walk in freque
 Q_BIAS = 0.02**2            # ns^2 per second
 
 
+Q_PATH = 0.001**2           # ns^2/s -- the local half of the bias is essentially STATIC
+
+
 class Arm:
-    """One measurement source.  `bias` False for the arm that DEFINES phase (EXTINT)."""
-    def __init__(self, name, sigma_ns, bias=True):
+    """One measurement source.  `bias` False for the arm that DEFINES phase (EXTINT).
+
+    `tx_q_ns2_s` is the process noise on the TRANSMITTER half of this arm's bias, in
+    ns^2 per second. It is a PER-ARM property because it is a property of that
+    transmitter's oscillator, and it is what makes a bias go stale at a rate the signal
+    chooses rather than one we assume. Default falls back to the global Q_BIAS.
+    """
+    def __init__(self, name, sigma_ns, bias=True, tx_q_ns2_s=None):
         self.name, self.sigma_ns, self.bias = name, float(sigma_ns), bool(bias)
+        self.tx_q = Q_BIAS if tx_q_ns2_s is None else float(tx_q_ns2_s)
 
 
 class BBGKalman:
+    """State: [phase_ns, freq_ppb, tx_1..tx_N, path_1..path_N].
+
+    THE BIAS IS SPLIT, AND THE SPLIT IS THE WHOLE POINT OF A NETWORK.
+
+        b_i  =  tx_i  +  path_i
+                 |         |
+                 |         +-- propagation to US plus OUR receiver delay. Ours alone,
+                 |             and essentially static once calibrated (Q_PATH).
+                 +------------ the TRANSMITTER's clock offset. SHARED with every other
+                               BBG clock watching the same transmitter, and drifting at
+                               that transmitter's own rate (per-arm tx_q).
+
+    A remote peer measures tx_i against THEIR GNSS. They cannot tell us path_i, so a
+    remote report observes ONE TERM of the sum and not the sum.
+
+    OBSERVABILITY, AND IT IS THE TIER BOUNDARY IN ONE SENTENCE: locally, tx_i and path_i
+    appear only as their sum and are NOT separately observable -- the filter tracks the
+    sum perfectly well and the split stays at its prior. The split becomes observable the
+    moment a remote report arrives. So "remote GNSS" versus "remote holdover" is not a
+    mode we switch, it is whether a state has become observable.
+    """
+
     def __init__(self, arms, phase0=0.0, freq0=0.0):
         self.arms = list(arms)
-        self.bias_index = {}
+        self.tx_index, self.path_index = {}, {}
         n = 2
         for a in self.arms:
             if a.bias:
-                self.bias_index[a.name] = n; n += 1
+                self.tx_index[a.name] = n; n += 1
+        for a in self.arms:
+            if a.bias:
+                self.path_index[a.name] = n; n += 1
+        self.bias_index = self.tx_index          # back-compat for existing callers
         self.n = n
         self.x = [0.0]*n
         self.x[0], self.x[1] = float(phase0), float(freq0)
@@ -113,7 +149,9 @@ class BBGKalman:
         self.P = [[0.0]*n for _ in range(n)]
         self.P[0][0] = 1e6
         self.P[1][1] = 1e4
-        for i in self.bias_index.values():
+        for i in self.tx_index.values():
+            self.P[i][i] = 1e8
+        for i in self.path_index.values():
             self.P[i][i] = 1e8
 
     def predict(self, T=1.0):
@@ -128,8 +166,11 @@ class BBGKalman:
         P[0][1] += Q_FREQ*T*T/2.0
         P[1][0] += Q_FREQ*T*T/2.0
         P[1][1] += Q_FREQ*T
-        for i in self.bias_index.values():
-            P[i][i] += Q_BIAS*T
+        for a in self.arms:                       # per-arm transmitter drift
+            if a.bias:
+                P[self.tx_index[a.name]][self.tx_index[a.name]] += a.tx_q*T
+        for i in self.path_index.values():
+            P[i][i] += Q_PATH*T
 
     def update(self, arm_name, z_ns, sigma_ns=None):
         """Fold in one measurement.  Returns (innovation, innovation_sigma)."""
@@ -139,7 +180,8 @@ class BBGKalman:
         H = [0.0]*n
         H[0] = 1.0
         if arm.bias:
-            H[self.bias_index[arm_name]] = 1.0
+            H[self.tx_index[arm_name]] = 1.0
+            H[self.path_index[arm_name]] = 1.0
         PH = [sum(P[r][c]*H[c] for c in range(n)) for r in range(n)]
         S  = sum(H[r]*PH[r] for r in range(n)) + R
         K  = [PH[r]/S for r in range(n)]
@@ -158,18 +200,160 @@ class BBGKalman:
         self.P = newP
         return y, math.sqrt(S)
 
+    def observe_tx(self, arm_name, z_ns, sigma_ns):
+        """A BIAS OBSERVATION: someone tells us this transmitter's clock offset.
+
+        LOCAL  -- we have GNSS, so we computed tx_i + path_i ourselves; publishing it
+                  lets peers who cannot see GNSS use this transmitter.
+        REMOTE -- a peer with GNSS measured tx_i and sent it. H picks out tx_i ALONE,
+                  because their path is not ours.
+
+        This is the measurement that turns a frequency reference into a phase reference.
+        Without it tx_i random-walks at the transmitter's rate and the arm decays to
+        carrying rate only; with it tx_i stays pinned and the arm carries phase.
+        """
+        n, x, P = self.n, self.x, self.P
+        H = [0.0]*n
+        H[self.tx_index[arm_name]] = 1.0
+        PH = [sum(P[r][c]*H[c] for c in range(n)) for r in range(n)]
+        S  = sum(H[r]*PH[r] for r in range(n)) + float(sigma_ns)**2
+        K  = [PH[r]/S for r in range(n)]
+        y  = float(z_ns) - sum(H[c]*x[c] for c in range(n))
+        for r in range(n):
+            x[r] += K[r]*y
+        KH = [[K[r]*H[c] for c in range(n)] for r in range(n)]
+        newP = [[P[r][c] - sum(KH[r][k]*P[k][c] for k in range(n)) for c in range(n)]
+                for r in range(n)]
+        for r in range(n):
+            for c in range(r, n):
+                v = 0.5*(newP[r][c] + newP[c][r]); newP[r][c] = newP[c][r] = v
+        self.P = newP
+        return y, math.sqrt(S)
+
     # ---- readouts -----------------------------------------------------------------
     @property
     def phase(self): return self.x[0]
     @property
     def freq(self):  return self.x[1]
-    def bias(self, name):     return self.x[self.bias_index[name]]
+    def bias(self, name):
+        """tx + path -- the total, which is what a local observation sees."""
+        return self.x[self.tx_index[name]] + self.x[self.path_index[name]]
+
     def bias_sd(self, name):
-        i = self.bias_index[name]; return math.sqrt(max(self.P[i][i], 0.0))
+        i, j = self.tx_index[name], self.path_index[name]
+        v = self.P[i][i] + self.P[j][j] + 2*self.P[i][j]
+        return math.sqrt(max(v, 0.0))
+
+    def tx(self, name):    return self.x[self.tx_index[name]]
+    def tx_sd(self, name):
+        i = self.tx_index[name]; return math.sqrt(max(self.P[i][i], 0.0))
+    def path(self, name):  return self.x[self.path_index[name]]
+    def path_sd(self, name):
+        i = self.path_index[name]; return math.sqrt(max(self.P[i][i], 0.0))
     @property
     def phase_sd(self): return math.sqrt(max(self.P[0][0], 0.0))
     @property
     def freq_sd(self):  return math.sqrt(max(self.P[1][1], 0.0))
+
+
+def _cov_update(P, n, H, R):
+    """The covariance half of a Kalman update. Returns a NEW P.
+
+    *** THIS IS WHY PRIORITISATION IS POSSIBLE AT ALL. *** P+ = (I-KH)P depends on H and R
+    and NOT on the measurement value, so the uncertainty an observation will remove can be
+    computed BEFORE taking it. The state update needs the number; the covariance update
+    does not.
+    """
+    PH = [sum(P[r][c] * H[c] for c in range(n)) for r in range(n)]
+    S = sum(H[r] * PH[r] for r in range(n)) + R
+    K = [PH[r] / S for r in range(n)]
+    KH = [[K[r] * H[c] for c in range(n)] for r in range(n)]
+    out = [[P[r][c] - sum(KH[r][k] * P[k][c] for k in range(n)) for c in range(n)]
+           for r in range(n)]
+    for r in range(n):
+        for c in range(r, n):
+            v = 0.5 * (out[r][c] + out[c][r]); out[r][c] = out[c][r] = v
+    return out
+
+
+def _predict_cov(P, n, T, q_bias_idx, per_arm=None):
+    P = [row[:] for row in P]
+    for r in range(n): P[r][0] += P[r][1] * T
+    for c in range(n): P[0][c] += P[1][c] * T
+    P[0][0] += Q_PHASE * T + Q_FREQ * T**3 / 3.0
+    P[0][1] += Q_FREQ * T * T / 2.0
+    P[1][0] += Q_FREQ * T * T / 2.0
+    P[1][1] += Q_FREQ * T
+    for i in q_bias_idx: P[i][i] += (per_arm or {}).get(i, Q_BIAS) * T
+    return P
+
+
+def holdover_phase_sd(kf, horizon_s, step_s=5.0, P=None):
+    """Predicted phase sd `horizon_s` after EXTINT vanishes, SoOP arms still feeding.
+
+    THIS IS THE OBJECTIVE, AND IT IS NOT GENERIC INFORMATION. A BBG clock exists to hold
+    GNSS time when GNSS goes away, so an observation is worth what it does to the phase
+    error we would deliver during an outage -- not what it does to the determinant of P.
+    An observation that sharpens a bias we will never use scores zero here, correctly.
+    """
+    n = kf.n
+    P = [row[:] for row in (kf.P if P is None else P)]
+    bidx = list(kf.tx_index.values()) + list(kf.path_index.values())
+    soop = [a for a in kf.arms if a.bias]
+    qmap = {}
+    for a in soop:
+        qmap[kf.tx_index[a.name]] = a.tx_q
+        qmap[kf.path_index[a.name]] = Q_PATH
+    steps = max(1, int(round(horizon_s / step_s)))
+    for _ in range(steps):
+        P = _predict_cov(P, n, step_s, bidx, per_arm=qmap)
+        for a in soop:                       # EXTINT is gone; these keep reporting
+            H = [0.0] * n; H[0] = 1.0
+            H[kf.tx_index[a.name]] = 1.0; H[kf.path_index[a.name]] = 1.0
+            for _ in range(int(step_s)):     # once a second
+                P = _cov_update(P, n, H, a.sigma_ns ** 2)
+    return math.sqrt(max(P[0][0], 0.0))
+
+
+def prioritise(kf, candidates, horizon_s=300.0):
+    """Rank candidate observations by how much they cut the HOLDOVER phase error.
+
+    `candidates`: [{name, arm, sigma_ns, secs, n_updates}] -- `secs` is the SDR time it
+    costs, which is what makes the ranking a schedulable quantity rather than a wish list.
+
+    Returns rows with the holdover sd before and after, the bits of information gained
+    (0.5*log2 of the variance ratio on phase), and value per second of radio time.
+
+    *** WHAT THIS CANNOT PRICE, and it matters for Bob's own worked example. *** A band
+    survey does not update the filter, so its covariance reduction is exactly zero and it
+    ranks last here -- yet it may be the most valuable thing a new clock can do, because it
+    changes WHICH ARMS EXIST to be observed later. That is option value, not information
+    gain, and it needs a second currency. Ranking a survey at zero is this function being
+    correct about a question it was not asked, which is worse than an error because it
+    looks like an answer.
+    """
+    base = holdover_phase_sd(kf, horizon_s)
+    n = kf.n
+    rows = []
+    for c in candidates:
+        if c.get("kind") == "survey" or c["arm"] not in kf.bias_index:
+            rows.append({**c, "before_ns": base, "after_ns": base, "gain_ns": 0.0,
+                         "bits": 0.0, "per_s": 0.0,
+                         "note": "not priced: does not update the filter"})
+            continue
+        P = [row[:] for row in kf.P]
+        H = [0.0] * n; H[0] = 1.0
+        H[kf.tx_index[c["arm"]]] = 1.0; H[kf.path_index[c["arm"]]] = 1.0
+        for _ in range(int(c.get("n_updates", 1))):
+            P = _cov_update(P, n, H, c["sigma_ns"] ** 2)
+        after = holdover_phase_sd(kf, horizon_s, P=P)
+        bits = 0.5 * math.log2(max(kf.P[0][0], 1e-30) / max(P[0][0], 1e-30))
+        gain = base - after
+        rows.append({**c, "before_ns": base, "after_ns": after, "gain_ns": gain,
+                     "bits": bits, "per_s": gain / max(c.get("secs", 1.0), 1e-9),
+                     "note": ""})
+    rows.sort(key=lambda r: -r["per_s"])
+    return rows
 
 
 def accest_to_sigma(acc_ns, floor_ns=2.19):
@@ -335,13 +519,123 @@ def _warmup(seeds=40, out_s=300, warms=(60, 300, 900, 1800, 3600, 7200),
     return rows
 
 
+def _demo_network(seed=11):
+    """Exhibit the three properties Bob asked about, rather than asserting them."""
+    import random, statistics
+    rng = random.Random(seed)
+
+    # -- 1. OBSERVABILITY: the split is invisible locally and appears with the network --
+    arms = [Arm("extint", 2.19, bias=False), Arm("ch26", 1.0, tx_q_ns2_s=0.05**2)]
+    kf = BBGKalman(arms)
+    TRUE_TX, TRUE_PATH = -137.0, +412.0
+    tp = tf = 0.0
+    for _ in range(600):
+        tf += rng.gauss(0, math.sqrt(Q_FREQ)); tp += tf
+        kf.predict(1.0)
+        kf.update("extint", tp + rng.gauss(0, 2.19), accest_to_sigma(30.0))
+        kf.update("ch26", tp + TRUE_TX + TRUE_PATH + rng.gauss(0, 1.0))
+    print("  1. OBSERVABILITY -- local data alone cannot split tx from path")
+    print(f"     true tx {TRUE_TX:+.1f}  path {TRUE_PATH:+.1f}  sum {TRUE_TX+TRUE_PATH:+.1f}")
+    print(f"     after 600 s LOCAL only:  tx {kf.tx('ch26'):+8.1f} +-{kf.tx_sd('ch26'):8.1f}"
+          f"   path {kf.path('ch26'):+8.1f} +-{kf.path_sd('ch26'):8.1f}"
+          f"   SUM {kf.bias('ch26'):+7.2f} +-{kf.bias_sd('ch26'):.2f}")
+    kf.observe_tx("ch26", TRUE_TX + rng.gauss(0, 2.0), 2.0)      # one peer report
+    print(f"     after ONE remote report: tx {kf.tx('ch26'):+8.1f} +-{kf.tx_sd('ch26'):8.1f}"
+          f"   path {kf.path('ch26'):+8.1f} +-{kf.path_sd('ch26'):8.1f}"
+          f"   SUM {kf.bias('ch26'):+7.2f} +-{kf.bias_sd('ch26'):.2f}")
+    print("     the SUM barely moves -- it was already known. The SPLIT is what arrives.")
+
+    # -- 2. TRUST: grade a peer from the innovations of its own reports -----------------
+    print("\n  2. TRUST -- a GNSS-equipped clock grades a peer by ITS OWN residuals")
+    print(f"     {'peer':>10} {'true err sd':>12} {'claimed':>9} {'meas sd':>9} {'meas mean':>9}  verdict")
+    for label, true_sd, bias_ns in (("good", 2.0, 0.0), ("noisy", 25.0, 0.0),
+                                    ("skewed", 2.0, 40.0)):
+        k2 = BBGKalman([Arm("extint", 2.19, bias=False), Arm("ch26", 1.0)])
+        t2 = 0.0
+        innov = []
+        for i in range(900):
+            k2.predict(1.0)
+            k2.update("extint", t2 + rng.gauss(0, 2.19), accest_to_sigma(30.0))
+            k2.update("ch26", t2 + TRUE_TX + TRUE_PATH + rng.gauss(0, 1.0))
+            if i % 30 == 0:                       # a peer report every 30 s
+                z = TRUE_TX + bias_ns + rng.gauss(0, true_sd)
+                y, _ = k2.observe_tx("ch26", z, 2.0)   # CLAIMED sigma is 2.0 for all
+                innov.append(y)
+        # DISCARD THE BURN-IN. tx starts at a 1e8 ns^2 prior, so the FIRST reports have
+        # innovations of hundreds of ns no matter how good the peer is -- they measure
+        # our ignorance, not its error. Grading a peer on those makes every peer look
+        # terrible, which is what the first version of this demo did.
+        innov = innov[5:]
+        meas = statistics.pstdev(innov)
+        mean = statistics.mean(innov)
+        sem = meas / math.sqrt(max(len(innov), 1))
+        skew = abs(mean) > 3 * sem
+        verdict = ("DISTRUST: skewed" if skew else
+                   "DISTRUST: noisy" if meas > 3 * 2.0 else "trusted")
+        print(f"     {label:>10} {true_sd:12.1f} {2.0:9.1f} {meas:9.1f} {mean:+9.1f}"
+              f"  {verdict}")
+    print("     NOTE THE FAILURE: the skewed peer reads as TRUSTED. A CONSTANT offset is")
+    print("     absorbed into tx and leaves the residuals clean -- residuals can measure a")
+    print("     peer's NOISE but never its BIAS. That is constant-offset-needs-known-truth")
+    print("     one level up, and it is a property of the estimator, not of this code.")
+
+    # TWO peers on the same transmitter DO expose a constant offset, by disagreeing.
+    print("\n     with TWO peers on the same transmitter, the skew becomes visible:")
+    k4 = BBGKalman([Arm("extint", 2.19, bias=False), Arm("ch26", 1.0)])
+    t4 = 0.0
+    dis = []
+    for i in range(900):
+        k4.predict(1.0)
+        k4.update("extint", t4 + rng.gauss(0, 2.19), accest_to_sigma(30.0))
+        k4.update("ch26", t4 + TRUE_TX + TRUE_PATH + rng.gauss(0, 1.0))
+        if i % 30 == 0:
+            a_rep = TRUE_TX + rng.gauss(0, 2.0)            # honest peer
+            b_rep = TRUE_TX + 40.0 + rng.gauss(0, 2.0)     # skewed peer, same transmitter
+            dis.append(b_rep - a_rep)
+            k4.observe_tx("ch26", a_rep, 2.0)
+    m, sd = statistics.mean(dis), statistics.pstdev(dis)
+    sem = sd / math.sqrt(len(dis))
+    print(f"     peerB - peerA over {len(dis)} reports: {m:+.1f} +- {sem:.1f} ns "
+          f"({abs(m)/sem:.0f} sigma)  -> one of them is skewed by ~{abs(m):.0f} ns")
+    print("     which of the two is wrong still needs a third peer, or a known path delay.")
+    print("     a clock with NO GNSS cannot run ANY of this -- it has no truth to residual")
+    print("     against, so trust must be inherited from clocks that do. That is a network")
+    print("     problem with its own failure modes, not a filter problem.")
+
+    # -- 3. DECAY -> CADENCE: revisit rate falls out of the transmitter's own stability --
+    print("\n  3. DECAY -- how long a bias stays good is set by the SIGNAL, not by us")
+    print(f"     {'arm':>12} {'tx_q sd':>9} {'holdover ns after idle:':>26}")
+    print(f"     {'':>12} {'ns/sqrt(s)':>9} {'0':>8} {'10 min':>8} {'1 h':>8} {'6 h':>8}")
+    for name, q in (("stable tx", 0.005), ("typical", 0.02), ("wandering", 0.20)):
+        row = []
+        for idle in (0, 600, 3600, 21600):
+            k3 = BBGKalman([Arm("extint", 2.19, bias=False),
+                            Arm("a", 1.0, tx_q_ns2_s=q**2)])
+            for _ in range(600):
+                k3.predict(1.0); k3.update("extint", 0.0, accest_to_sigma(30.0))
+                k3.update("a", 0.0)
+            P = [r[:] for r in k3.P]
+            bidx = list(k3.tx_index.values()) + list(k3.path_index.values())
+            qm = {k3.tx_index["a"]: q**2, k3.path_index["a"]: Q_PATH}
+            for _ in range(int(idle)):
+                P = _predict_cov(P, k3.n, 1.0, bidx, per_arm=qm)
+                H = [0.0]*k3.n; H[0] = 1.0
+                P = _cov_update(P, k3.n, H, accest_to_sigma(30.0)**2)
+            row.append(holdover_phase_sd(k3, 300.0, P=P))
+        print(f"     {name:>12} {q:9.3f} " + " ".join(f"{v:8.2f}" for v in row))
+    print("     same receiver, same 1 ns arm -- only the TRANSMITTER differs.")
+    print("     So revisit cadence is not a policy: it is what the signal's drift demands.")
+
+
 if __name__ == "__main__":
     import sys
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
     if cmd == "demo":
         _demo()
+    elif cmd == "network":
+        _demo_network()
     elif cmd == "warmup":
         _warmup()
     else:
         print(__doc__.strip().split("\n")[0])
-        print("usage: bbgkf.py demo | warmup")
+        print("usage: bbgkf.py demo | network | warmup")

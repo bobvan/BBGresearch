@@ -173,7 +173,8 @@ class X310:
         nsamp = int(nsamp)
         out = np.empty(nsamp, np.complex64)
         rep = {"requested": nsamp, "received": 0, "reads": 0, "errors": [],
-               "overflows": 0, "timestamp_gaps": [], "lost_samples_ts": 0}
+               "overflows": 0, "timestamp_gaps": [], "lost_samples_ts": 0,
+               "t0_secs": None}
 
         cmd = uhd.types.StreamCMD(uhd.types.StreamMode.num_done)
         cmd.num_samps = nsamp
@@ -197,6 +198,15 @@ class X310:
                 continue
             if self._md.has_time_spec:
                 t = self._md.time_spec.get_real_secs()
+                if rep["t0_secs"] is None:
+                    # THE EPOCH OF SAMPLE 0, in the receiver's own disciplined time.
+                    # Loss detection only ever used timestamp DIFFERENCES, so this value
+                    # was computed and thrown away.  It is the one thing that makes a
+                    # delay comparable BETWEEN captures: without it an unknown start time
+                    # adds to every delay in the capture, and a band-to-band comparison
+                    # is unobservable rather than merely noisy -- which is the state the
+                    # untimestamped receivers are permanently in.
+                    rep["t0_secs"] = float(t)
                 if t_expect is not None:
                     # a gap here is loss, and its size names the lost samples
                     gap = (t - t_expect) * self.rate
