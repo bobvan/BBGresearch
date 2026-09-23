@@ -29,10 +29,13 @@ here and send a change notice (see CLAUDE.md). One line per term; put the reason
   required reading. `even-harmonic-method-prohibited`.
   **The duty error `e` is a function of the PHC's `adj`** (d(duty)/d(adj) = 0.5002), but both
   PEROUT edges truncate onto the same SYSTIM ticks and their errors cancel (mean −0.001 ppm,
-  per-period sd ~50–65 ppm), so a steady ~15 ppm is a real i210 edge asymmetry, not
+  per-period sd ~50–65 ppm — 47.8 normalised by the actual next-rise interval, 65.2 by
+  nominal T; same conclusion), so a steady ~15 ppm is a real i210 edge asymmetry, not
   quantisation — record it *with the `adj` it was measured at*. Its only discontinuity in
   range is at **adj = +64.0 ppm, which IS the `combnull` null**: one hazard, two detectors
-  (Caleb, 2026-09-24).
+  (Caleb, 2026-09-24). A zero-mean per-period jitter puts a PEDESTAL (mid-grid) and no line; a fixed
+  asymmetry puts a LINE (on-grid) — so `on_and_mid` separates them, and the even/odd ratio
+  is flat in integration time for a fixed asymmetry but falls ~3 dB per doubling for jitter.
 - **PPS** — the one-pulse-per-second component of the watermark, from the same clock as the
   comb; resolves the ambiguity cell the comb alone leaves open.
 - **Injector** — the hardware that applies the watermark to the antenna path.
