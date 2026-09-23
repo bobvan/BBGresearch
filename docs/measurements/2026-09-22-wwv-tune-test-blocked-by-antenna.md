@@ -226,3 +226,69 @@ without checking what it was. It is the *comb fit's intercept* — so I used a c
 quantity to argue the comb was trustworthy, which is exactly the circularity Caleb was
 objecting to. The conclusion survives, but the justification was luck: the intercept happens
 to be our own documented way of watching the reference.
+
+## RETRACTED, same night: the "complementary failure" reading had the arms BACKWARDS
+
+The section above concluded the on-line tune's intercept was degenerate and the off-line
+arm's slope was clean, and recommended reading lever 2 on the off-line arm. **Both halves
+are wrong.** Two mechanisms were proposed and both are now refuted by measurement.
+
+### Refuted 1 — my conditioning story
+
+I claimed a comb line at band centre leaves "nothing to determine the intercept with", so
+the error is "thrown into the slope". **Least-squares slope is invariant to the origin**
+(Caleb), so no re-parameterisation can move error from intercept to slope. And the second
+half was backwards too: a point at the origin has *full* leverage on the intercept.
+
+### Refuted 2 — the linear-power weighting story
+
+`combrun` weights lines by `10**(snr_db/10)`, so a DC spike coinciding with line k = 0 at an
+on-line tune would anchor it with enormous weight. Tested on a **retained raw capture** from
+the on-line tune:
+
+| k | baseband Hz | SNR dB |
+|---|---|---|
+| −1 | −32000 | 10.75 |
+| **0** | **0** | **8.82** |
+| +1 | +32000 | 10.85 |
+
+k = 0 is **−1.31 dB** against its neighbours — not elevated. Caleb's BBG1 dongle capture
+said the same (51.7 vs 59–62 dB). The mechanism does not fire on either receiver.
+
+*(This is the first time the 1-in-100 raw retention rule has paid for itself: the question
+was not answerable from the summary, and the capture was there.)*
+
+### What neither of us checked: is the intercept simply CORRECT?
+
+| tune | spacings | intercept EXPECTED | intercept MEASURED | discriminant | resid |
+|---|---|---|---|---|---|
+| 9.984 MHz | 312.000 | −0 Hz | **−1.41 Hz** ✓ | 2.86 dB | 1.61 Hz |
+| 10.300 MHz | 321.875 | **+4000 Hz** | **−15993.4 Hz = −0.4998 spacings** ✗ | 1.89 dB | 0.0027 Hz |
+
+**The off-line arm's intercept is parked at exactly half a spacing where it should read
++4000 Hz** — the `comb-grid-half-spacing-degeneracy` signature, `fit_grid` locked onto the
+MIDPOINTS. That also explains why it looked like the *good* arm: midpoints are regularly
+spaced, so a degenerate fit onto empty spectrum returns a beautifully small residual. The
+memory's own phrase is "a clock ratio fitted to empty spectrum".
+
+**So −7.78 ppb ± 78 is not a measurement of the sampling clock**, and the recommendation to
+pin lever 2 on that arm is withdrawn. The failure was in the dangerous direction: the low
+residual made the broken arm look trustworthy.
+
+### The likely truth, and what it dissolves
+
+Both discriminants are low — **1.89 and 2.86 dB against the ~20 dB a healthy fit gives** —
+so **neither arm is producing a reliable comb fit in this run**. The apparent contrast
+between them is largely the difference between failing noisily and failing silently onto
+midpoints, which removes the need for any exotic mechanism to explain a 163× scatter ratio.
+
+**The toggle proof does not contradict this.** `comb_grid_db` folds ~64 lines and asks *is a
+comb present*; the fit's discriminant asks *did I lock onto the right grid*. +11.17 and
++19.63 dB answer the first question only. **The comb is present and the fit is not finding
+it** — and treating a presence proof as licence for fit quality is the error underneath this
+whole section.
+
+**Consequence: no lever-2 number should be read from this run until discriminant-vs-tune is
+established.** The fractional-offset sweep should therefore measure **discriminant versus
+fractional grid position** first; "where does the fit lock correctly" now precedes any
+mechanism for the scatter.
