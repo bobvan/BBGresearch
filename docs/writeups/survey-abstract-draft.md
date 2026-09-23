@@ -59,9 +59,9 @@ Independence is otherwise an asset, since multi-arm averaging depends on it.
 before measurement; the coarse/fine pairing of pilot with field sync — the same relationship as
 an injected comb with its pulse, one layer up (cf. Rabinowitz & Spilker); availability as a
 duty-cycle statistic; pairwise reference-independence testing; and the self-interference
-discipline a survey needs when run with an injected comb, where grid collisions recur every
-f/gcd(f, s) channels and only an on/off test is proof — six apparently stable airband carriers
-here were our own comb.
+discipline a survey needs when run with an injected **timing watermark**, where the comb
+component's grid collisions recur every f/gcd(f, s) channels and only an on/off test is proof —
+six apparently stable airband carriers here were our own comb.
 
 **Significance.** These observables are ~10⁶ finer than the broadcast-timecode literature's
 sub-millisecond figures, and the taxonomy tells a network designer which stations to build
@@ -69,6 +69,19 @@ against and what each costs in ambiguity. The holdover cadences size the node; t
 catalogue transfers unchanged to another city and receiver.
 
 ---
+
+## Terminology
+
+Per `docs/design/timing-watermark-term.md` (Bob): **the composite injected into the
+antenna-to-SDR path — comb, PPS, filtering, dynamic attenuation — is the "timing watermark."**
+"Comb" and "PPS" remain the names of the components where a component is what is meant, and
+"injector" remains the hardware. This abstract uses the term for the composite and keeps "comb"
+for the grid-collision rule, which is a property of the comb specifically.
+
+Worth noting for a survey paper: the choice also avoids a live collision, since **"RF
+fingerprinting" already means identifying a transmitter by its own impairments** — the opposite
+of what we do, and in a paper about distinguishing our own signals from transmitters' the wrong
+word would have been actively confusing.
 
 ## Prior-art search
 
