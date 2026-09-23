@@ -215,3 +215,61 @@ ddc_offset_hz` is constant across tunes on any one unit.**
 **Consequence for +280 ppb:** it is ~+170 ppb of real residual plus **+1.13 Hz (113 ppb) of
 22-bit truncation at 9.984 MHz**. Deterministic, and now derivable from a datasheet-level
 fact rather than fitted.
+
+---
+
+## RESOLVED: +0.12 and +280 are TWO ESTIMATORS, not two measurements (Caleb's claim, confirmed on both units)
+
+Caleb found that `2026-09-11-broadcast-timestamped-against-comb.md` §"Why two parameters,
+not one" states the model `f_true = A + B·f_baseband` (A = the LO actually mixed by,
+B = R_true/R_reported), notes that scale-only leaves a 3.7 Hz residual because *"no scale
+factor can absorb a constant offset"* — and that `wwvrun` fits only the scale. **So the
++0.12 ppb run used the two-parameter method and the +280 runs used half of it.**
+
+**Verified from the code, not from memory.** `wwvrun.py:165`: `corrected = apparent × rr`,
+scale only. `combrun.py:253`: `f_app = [LO_rep − LO_act/r] + (32000/r)·n`, which for any
+true frequency F is `f_app = LO_rep + (F − LO_act)/r`, inverting to
+
+    F = (fc − lo_err_hz) + (f_app − fc) · r_clock        (LO_rep = fc; LO_act = fc − lo_err, line 258)
+
+That is the 09-11 model exactly. Applied to today's data — 601 + 300 blocks:
+
+| | `wwvrun` (scale only) | **combrun's full model** | lo_err | fc·(r−1) |
+|---|---|---|---|---|
+| BBG0 10.300 | +171.6 ppb | **+15.3 ppb** (IQR +11..+19) | +3.072 Hz | −1.590 Hz |
+| BBG0 9.984 | +273.7 | **+14.0** (IQR +10..+18) | +4.168 | −1.621 |
+| BBG2 10.300 | +169.1 | **+16.8** (IQR +13..+20) | +38.533 | −37.008 |
+| BBG2 9.984 | +281.9 | **+16.2** (IQR +13..+20) | +38.528 | −35.871 |
+
+**Four arms, two units with clocks 25× apart, a 110 ppb tune term — all collapse to
++14–17 ppb.** Tune-independent to ~1 ppb on each unit; unit-independent to ~2 ppb.
+
+### What this settles
+
+- **The abstract's +280 ppb is an artefact of a half-applied model**, not a property of the
+  dongle, the chain, or the day. The same data, corrected by the model the project already
+  had on 2026-09-11, reads ~+15 ppb.
+- **The "~+170 ppb unexplained residual" reported earlier in this file is withdrawn.** It
+  was `−(lo_err + fc·e)` on both units.
+- **The 22-bit DDC term is inside the intercept**, as the mechanism section says. On BBG0
+  `lo_err` carries the 1.1 Hz between tunes; on BBG2 `fc·e` carries it (and the two are
+  degenerate there, which is why only BBG0 discriminated the mechanism). The model uses the
+  sum, so it works on both.
+- **The morning's retraction was right about its specific claim and wrong about the
+  conclusion.** "The tune dependence IS `lo_err` leaking through" was false on BBG2 — but
+  "the tune dependence is the *intercept* leaking through," with the intercept properly
+  defined as `lo_err + fc·e`, is true on both. I retracted the variable, not the mechanism,
+  and should have said so.
+
+### What it does not settle
+
+**+15 ppb today against +0.12 ppb on 2026-09-11 — a 0.15 Hz question, not a 28 Hz one.**
+That residual is now small enough that chain, antenna, and day are all plausible, and the
+09-11 run's unrecorded conditions (antenna, pad, splitter, tune) are exactly what would
+decide it. Caleb owns that reconstruction.
+
+**Confidence on the correction:** derived from `combrun`'s own stated model and reproduced
+against the 09-11 method by two independent routes (doc text; code), then confirmed on 901
+blocks across two units. Not yet: validated with per-block `intercept_hz` recorded by the
+tool itself — Caleb's `7991c74` now does that, and the NooElec/BBG2 run is the confirmation
+with a sharp expected value: **~+15 ppb on both tunes.**
