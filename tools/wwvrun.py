@@ -226,9 +226,28 @@ def one(r, carrier_hz, nfft, nsamp, comb_hz, search_hz, max_ppm,
         #
         # The old value is kept as `err_corrected_slope_only_ppb` so every number this
         # tool produced before today stays reproducible and the change is auditable.
+        # ⛔ DEMOTED 2026-09-23, same day: the slope+intercept form is RECORDED as a
+        # candidate, NOT applied.  It reproduced beautifully on BBG0 -- +13.4 and
+        # +14.3 ppb across two tunes, spread 0.92 ppb, against slope-only's 102 ppb --
+        # and I committed it on that.  ONE UNIT.
+        #
+        # On BBG2 it cannot be validated either way from the run summaries, because
+        #     lo_err_hz = intercept - fc*(r_clock - 1)
+        # so the RAW intercept carries a clock-scaled band-centre term.  BBG2's clock is
+        # +3.59 ppm against BBG0's -0.15 -- 24x larger -- so on BBG2 that fc*e term
+        # alone differs by 1.14 Hz between the two tunes, which is the whole of the
+        # observed intercept difference.  Real DDC movement is not separable from it
+        # without PER-BLOCK intercept_hz, which no existing data carries.
+        #
+        # So `err_corrected_ppb` keeps its historical slope-only definition and the
+        # candidate rides alongside as `err_corrected_with_intercept_ppb`.  Applying an
+        # unvalidated correction to the number that goes in the abstract is the failure
+        # we are trying to avoid, and validating on one unit is how the retracted
+        # version of this got committed in the first place.
         icept = c.get("intercept_hz")
         slope_only = pk["hz"] * rr
-        corrected = (pk["hz"] - icept) * rr if icept is not None else slope_only
+        with_icept = (pk["hz"] - icept) * rr if icept is not None else None
+        corrected = slope_only
         out.update({"r_clock": rr, "carrier_corrected_hz": corrected,
                     "intercept_hz": icept,
                     "ddc_offset_hz": rtl_ddc_offset_hz(getattr(r, "freq", None)),
@@ -236,8 +255,9 @@ def one(r, carrier_hz, nfft, nsamp, comb_hz, search_hz, max_ppm,
                     "err_corrected_hz": corrected - carrier_hz,
                     "err_uncorrected_ppb": (pk["hz"] / carrier_hz - 1) * 1e9,
                     "err_corrected_ppb": (corrected / carrier_hz - 1) * 1e9,
-                    "err_corrected_slope_only_ppb":
-                        (slope_only / carrier_hz - 1) * 1e9})
+                    "err_corrected_with_intercept_ppb":
+                        ((with_icept / carrier_hz - 1) * 1e9
+                         if with_icept is not None else None)})
 
     fr, lu, d = c.get("fit_resid_hz"), (c.get("lines_used") or 0), c.get("discriminant_db")
     snr = pk["snr_db"] if pk is not None else None
