@@ -225,3 +225,37 @@ subject:
 
 **Every one of these was learned from a specific failure in this project.** None is
 hypothetical, and the list is a debt register as much as a checklist.
+
+## First subject characterised under the programme: NooElec R820T ("00000001"), 2026-09-23
+
+Step one on an unknown board — branch A/B before anything else — and it answered the
+question before any frequency-dependent number was computed.
+
+| mode | comb grid | WWV 10 MHz | ADC peak | rms | crystal |
+|---|---|---|---|---|---|
+| `direct=2` (Q) | 2.57 dB | 9.2 dB | 0.0055 | 0.00000 | 28.8 / 28.8 MHz |
+| `direct=1` (I) | 2.65 dB | 10.4 dB | 0.0055 | 0.00000 | 28.8 / 28.8 MHz |
+| tuner, 90.9 MHz FM | — | — | 1.414 (**98.9% clipping**) | 0.1517 | 19 kHz pilot **48.5 dB** |
+
+**Both direct-sampling branches read the unconnected-pin signature** (peak 0.0055,
+rms 0.00000 — identical to BBG0's dead I branch), **while tuner mode hears FM strongly
+through the same feed.** So the feed is connected and the board has **no direct-sampling
+path**: a stock NooElec ships with the RTL2832's ADC inputs unconnected. **This dongle
+cannot do HF at all** without a hardware modification — the R820T's floor is ~24 MHz and
+there is no bypass. Named configuration: NooElec R820T, serial 00000001, unmodified, usual
+single feed, 2026-09-23.
+
+Two process notes from the same ten minutes:
+
+- **`radiolock` refused the device** — `RadioUnknown: 'rtl-00000001'`. The registry is
+  vocabulary, and this device has no word. It must be added to `tools/radios.json` *and*
+  the host's `LOCAL_MAP` before anyone can hold its lock; that is a shared-file change and
+  carries a notice. The A/B captures above ran **unlocked** because the refusal was in a
+  filtered line — a miss by the lead, on an idle bench, recorded here rather than tidied.
+- **Crystal read on the first artefact** (Caleb's addition): 28.8 MHz on both RTL2832 and
+  tuner, so the 22-bit DDC grid would be the same 6.866 Hz as the Blog units — moot here,
+  since the DDC path is not reachable on this board.
+
+**Consequence for the validation run:** it needs a direct-sampling-capable second unit —
+BBG1 or BBG2 — not this one. The NooElec remains usable for VHF/UHF work in tuner mode,
+with gain reduced: at full gain on the directional it clips 98.9% of samples.
