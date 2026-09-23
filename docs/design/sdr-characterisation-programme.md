@@ -109,3 +109,37 @@ does:
   prevents publishing a number taken outside an envelope — which is what nearly happened.
 - **After:** the full matrix, including the new receivers, at leisure and without a deadline
   shaping which results are convenient.
+
+## How exposed are we? 10 of 91
+
+Audited 2026-09-23, after the overdrive night. Of **91 documents in `docs/measurements/`,
+10 record an ADC level or clipping condition** in any form:
+
+```
+2026-09-05-rtlsdr-v3            2026-09-16-pn511-on-a-dongle
+2026-09-12-vhf-epoch-and-beacon 2026-09-16-comb-reaches-uhf
+2026-09-13-injection-level-sweep 2026-09-18-rspduo-compression-pad13
+2026-09-15-directional-antenna  2026-09-22-rspduo-compression-was-the-cause
+2026-09-16-highpass-filter      2026-09-16-overnight-atsc-on-a-dongle
+```
+
+**This is not a claim that the other 81 are wrong.** Many do not need it — VNA work,
+literature review, analyses of retained data, measurements where level cannot matter. The
+claim is narrower and worse: **for most of our record we cannot tell.** A run taken outside
+the linear envelope produces plausible numbers, a clean capture report, and passing gates —
+that is exactly what 2026-09-22 looked like for six hours — so the absence of the condition
+is not neutral. It means the question cannot be asked afterwards.
+
+Two datapoints from one night bound what that costs:
+
+- The overnight RSPduo campaign at IFGR 58 **can** be cleared: the 1-in-100 retained raw
+  carries each capture's peak (median 0.2661, 0 of 18 over the 0.4 guidance), so +53.35 ppb
+  is known to have been taken inside the envelope.
+- The IFGR-40 run that preceded it **cannot**, and neither can the ~2300 dongle WWV blocks
+  behind the +280 ppb the PTTI abstract contrasts. Those are simply unrecoverable.
+
+**This is the quantitative case for the charter's framing.** A characterisation that ends in
+a table leaves 81 documents in the same state; one that ends in a `prerun` assertion writing
+the operating point into every provenance record does not. The cheapest immediate mitigation
+is not re-measurement — it is `--keep-raw` plus per-block level recording on everything from
+here, so that future questions nobody has thought of yet remain askable.
