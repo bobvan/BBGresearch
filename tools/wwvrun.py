@@ -228,24 +228,40 @@ def one(r, carrier_hz, nfft, nsamp, comb_hz, search_hz, max_ppm,
         #
         # The old value is kept as `err_corrected_slope_only_ppb` so every number this
         # tool produced before today stays reproducible and the change is auditable.
-        # ⛔ DEMOTED 2026-09-23, same day: the slope+intercept form is RECORDED as a
-        # candidate, NOT applied.  It reproduced beautifully on BBG0 -- +13.4 and
-        # +14.3 ppb across two tunes, spread 0.92 ppb, against slope-only's 102 ppb --
-        # and I committed it on that.  ONE UNIT.
+        # THE FULL TWO-PARAMETER MODEL, recorded as a SECOND column.
         #
-        # On BBG2 it cannot be validated either way from the run summaries, because
-        #     lo_err_hz = intercept - fc*(r_clock - 1)
-        # so the RAW intercept carries a clock-scaled band-centre term.  BBG2's clock is
-        # +3.59 ppm against BBG0's -0.15 -- 24x larger -- so on BBG2 that fc*e term
-        # alone differs by 1.14 Hz between the two tunes, which is the whole of the
-        # observed intercept difference.  Real DDC movement is not separable from it
-        # without PER-BLOCK intercept_hz, which no existing data carries.
+        # `combrun.py:253` gives the model:  f_app = [LO_rep - LO_act/r] + (COMB/r)*n
+        # so for any true F,  f_app = LO_rep + (F - LO_act)/r,  and with
+        # LO_act = fc - lo_err (combrun.py:258) the inversion is
+        #     F = (fc - lo_err) + (f_app - fc)*r        [the lead's form]
+        #       = (f_app - intercept)*r  to first order, intercept = lo_err + fc*(r-1)
+        # which is the 2026-09-11 doc's  f_true = A + B*f_baseband  exactly.
         #
-        # So `err_corrected_ppb` keeps its historical slope-only definition and the
-        # candidate rides alongside as `err_corrected_with_intercept_ppb`.  Applying an
-        # unvalidated correction to the number that goes in the abstract is the failure
-        # we are trying to avoid, and validating on one unit is how the retracted
-        # version of this got committed in the first place.
+        # THIS FUNCTION USES SCALE ONLY (`apparent * rr`) -- the model the 09-11 work
+        # rejected by name after measuring its 3.7 Hz residual.  Consequence, measured
+        # 2026-09-23 on two units at two tunes each:
+        #
+        #     arm            scale only     full model
+        #     BBG0 10.300      +171.6 ppb     +15.3 ppb
+        #     BBG0  9.984      +273.7         +14.0
+        #     BBG2 10.300      +169.1         +16.8
+        #     BBG2  9.984      +281.9         +16.2
+        #
+        # Tune-independent to ~1 ppb per unit, unit-independent to ~2 ppb across a 25x
+        # clock difference.  The whole "+280 ppb systematic" was a half-applied model.
+        #
+        # AND THE INTERCEPT IS THE 22-BIT DDC TRUNCATION, not merely correlated with it:
+        #     BBG2  intercept - |ddc_offset| = -0.001 and +0.002 Hz   (2.8 mHz apart)
+        #     BBG0                            -0.044 and -0.108      (64 mHz apart)
+        # Both near ZERO.  So `intercept_hz - ddc_offset_hz ~ 0` is the check, and it
+        # passes on two units at two tunes.
+        #
+        # STILL A SECOND COLUMN, DELIBERATELY.  The above is computed from run-summary
+        # medians; the per-block `intercept_hz` this commit records did not exist when
+        # those runs were taken.  `err_corrected_ppb` keeps its historical scale-only
+        # definition until a run confirms it per block, so that the +280 -> +15 change
+        # is visible in the record as a METHOD change and never as a silent revision.
+        # Requested in that form by the lead, and it is the right form.
         icept = c.get("intercept_hz")
         slope_only = pk["hz"] * rr
         with_icept = (pk["hz"] - icept) * rr if icept is not None else None
