@@ -21,26 +21,24 @@ AM/MF, NOAA weather radio, VOR and airband, paging, cellular and HF time station
 that **the carrier is frequently not the usable observable, and that the reason it fails
 predicts what to use instead.**
 
-**Results.** Four failure modes emerged, each with its own fallback. *Absent by construction:*
+**Results.** Four failure modes emerged, each with its fallback. *Absent by construction:*
 broadcast FM gave 47 channels above threshold and **no usable carrier** — at modulation index
 β ≈ 5–50 the Bessel term J0(β) passes through zero, and the transmitters' own centre frequencies
 wander **127 and 367 Hz RMS** at sub-hertz rates, which no external reference repairs. The same
 argument predicted the escape before measurement (narrowband FM at β ≈ 1–2 keeps its carrier;
 NOAA returned **33.8 dB** against 3–5 dB for broadcast FM) and named the fallback: the **19 kHz
-stereo pilot**, a deterministic subcarrier untouched by programme material, at **0.13–0.14°
-differential ≈ 20 ns**.
-*Present but ambiguous:* the 8VSB television pilot is the finest observable found, **TDEV
-0.023 ns at τ = 1 s**, reaching ADEV 9.3×10⁻¹² at τ = 30 s over six hours before rising —
+stereo pilot**, a deterministic subcarrier untouched by programme material, at **20 ns**
+differential. *Present but ambiguous:* the 8VSB television pilot is the finest observable found,
+**TDEV 0.023 ns at τ = 1 s**, reaching ADEV 9.3×10⁻¹² at τ = 30 s over six hours before rising —
 implying re-observation every ≈130 s for sub-nanosecond holdover — but its phase wraps every
 5.2 ns at 518 MHz, and the PN511 field sync, recovered at **28–31σ and coherent with the
-pilot**, supplies the coarse mark that resolves the cycle. *Intermittently corrupted:* NOAA's
-peak is captured by speech sidebands, so the observable is gated on modulation state and
-availability governs — **28 % of 50 ms blocks, mean clean run 0.30 s, no useful periodicity.**
-*Phase destroyed in the channel:* HF time stations are skywave-limited, leaving a coarse but
-UTC-traceable demodulated time mark that shares no infrastructure with GNSS. Counterintuitively
-the **low-power** VHF stations are GPS-disciplined to −0.09 and −0.05 ppb while the full-power
-majors free-run. Across one sunset the AM band **gained 2.4 dB of median SNR while losing 38 %
-of its usable carriers.**
+pilot**, resolves the cycle. *Intermittently corrupted:* NOAA's peak is captured by speech
+sidebands, so the observable is gated on modulation state and availability governs — **28 % of
+50 ms blocks, mean clean run 0.30 s, no useful periodicity.** *Phase destroyed in the channel:*
+HF time stations are skywave-limited, leaving a coarse but UTC-traceable time mark sharing no
+infrastructure with GNSS. Counterintuitively the **low-power** VHF stations are GPS-disciplined
+to −0.09 and −0.05 ppb while the full-power majors free-run. Across one sunset the AM band
+**gained 2.4 dB of median SNR while losing 38 % of its usable carriers.**
 
 **Conclusions.** Selecting by received power selects the wrong signals, and selecting by carrier
 alone discards stations usable one layer down; where the carrier fails, the *mode* of failure
@@ -50,8 +48,7 @@ run length and predictability, not presence. Across every pair we could test —
 transmitters spanning 7 ppm, two television pilots, five AM carriers — **no two transmitters
 shared a reference.** That is an architectural constraint rather than a performance result: it
 forecloses cancelling a common clock by differencing two transmitters without a network link,
-and it requires one correction stream per transmitter, which sizes base-station density.
-Independence is otherwise an asset, since multi-arm averaging depends on it.
+and requires one correction stream per transmitter, which sizes base-station density.
 
 **Key innovative steps.** A failure-mode taxonomy mapping *why* a carrier is unusable onto
 *which* observable replaces it; a predictive rule from J0(β) deciding a whole signal family
@@ -60,16 +57,17 @@ an injected comb with its pulse, one layer up (cf. Rabinowitz & Spilker); availa
 duty-cycle statistic; pairwise reference-independence testing; and the self-interference
 discipline a survey needs when run with an injected **timing watermark**. Grid collisions recur
 every f/gcd(f, s) channels, but **the watermark's reach is wider than its grid**: the comb's
-phase-modulation sidebands at ±k·4.46 kHz spoil a neighbourhood ±16 kHz wide around every line,
-so a collision table from grid arithmetic alone is a *lower bound*. **Only an on/off toggle is
-proof.** A 41 dB "carrier" that had been ranked third in our own viability ledger for three
-weeks proved to be our own comb, removed by a single toggle read against a real transmitter
-occupying a mid-grid control position in the same capture.
+phase-modulation sidebands at ±k·4.46 kHz spoil a band ±16 kHz wide around every line, so a
+collision table from grid arithmetic alone is a *lower bound*. **Only an on/off toggle is
+proof** — a 41 dB "carrier" ranked third in our own ledger for three weeks proved to be our own
+comb, removed by one toggle read against a real transmitter at a mid-grid control position in
+the same capture.
 
 **Significance.** These observables are ~10⁶ finer than the broadcast-timecode literature's
 sub-millisecond figures, and the taxonomy tells a network designer which stations to build
 against and what each costs in ambiguity. The holdover cadences size the node; the pitfall
 catalogue transfers unchanged to another city and receiver.
+
 
 ---
 
