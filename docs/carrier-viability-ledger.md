@@ -446,6 +446,38 @@ The bolded row is the one the A/B is against. Note what it means for the non-TV 
 cellular and AM were all measured on an antenna cut for 190 MHz, which is *why* they are
 SNR-limited, and the new antenna will not necessarily help them — it may hurt.
 
+### ⚠ The table above is indexed by RESULT ROW, and that is the wrong shape
+
+*Added 2026-09-23, after it failed the first question actually asked of it.* A peer asked which
+antenna **BBG2** had on **2026-09-11**. The table cannot answer, because it maps *results* to
+antennas rather than *dates* to chain state — its only HF entry is "on the RSPduo", which says
+nothing about a dongle, and the source document
+(`measurements/2026-09-11-wwv-external-truth-and-comb-choice.md`) records receiver, mode and
+frequency but **no antenna, no pad and no splitter state**.
+
+**A table you cannot query by "what was true on day X" cannot support a before/after comparison**,
+which is the only reason to keep it. So, the chain chronology, with sources, and with the gaps
+left visibly open rather than reconstructed:
+
+| date | change | source | confidence |
+|---|---|---|---|
+| ≤ 2026-09-14 | Wilkinson divider feeds RSPduo **and** BBG0 | `injector-rf-topology` | measured |
+| **2026-09-15** | **directional TV antenna (Mornixol) replaces the VHF dipole**, aimed Willis/Hancock | `2026-09-15-directional-antenna-sanity-check.md` | measured |
+| 2026-09-15 | X310 found running on **internal TCXO, +1.35 ppm**, switched to external mid-session | same | measured |
+| ~2026-09-18 | comb pad 13 dB → 7 dB | abstract revision `f3a5c29` | derived |
+| 2026-09-21 | comb pad back to **13 dB** | Bob, in session | measured |
+| **2026-09-22** | **Wilkinson removed — ONE feed, moved by hand**; bench consolidated on MadHat | change notice, Bob | measured |
+| 2026-09-22 → 23 | receivers on USB change repeatedly: BBG0+BBG1 → BBG0 only → BBG2 only | measured each time | measured |
+
+**What is NOT recorded, and should not be guessed:** the antenna on any **dongle** before
+2026-09-15, including BBG2 on 09-11. The directional arrived after that date, so it was *not*
+the Mornixol; beyond that the record does not narrow it. Any A/B spanning 09-11 inherits this
+as an uncontrolled variable and must say so.
+
+**The general rule this cost us:** a conditions block that names the receiver and the signal but
+not the *chain* is not a conditions block. Antenna, pad and splitter state belong in every one,
+because they are exactly what a later comparison turns on.
+
 ## Comb/channel-grid collisions — which carriers the comb can and cannot audit
 
 Added 2026-09-20, from a Survey/Caleb exchange. The comb is GNSS-disciplined, so its lines are
