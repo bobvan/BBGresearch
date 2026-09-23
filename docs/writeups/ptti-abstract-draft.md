@@ -397,3 +397,20 @@ Two changes Bob approved, plus the term:
 
 **Length:** the two additions are ~110 words; draft 3 was ~657, so it is back near 770 and
 the injection-level detail (flagged unverified below) should be the cut that pays for it.
+
+## Added 2026-09-24 — sideband reach: a full-paper point, NOT an abstract edit
+
+Survey established (VOR comb-coincidence, `2026-09-24-vor-112-is-the-comb`) that the comb's
+SYSTIM PM sidebands contaminate out to **±16 kHz from every line** (the half-spacing), 5.5×
+the line clearance, and amended the ledger's ATSC immunity margin accordingly. I said I'd
+widen the abstract's spur sentence to match — but on checking, **the abstract body makes no
+clearance or immunity claim to amend.** Its only "immune" is *a slope fit is immune to the
+spur where absolute line positions are not* — the comb's effect on its OWN clock estimate,
+which is correct and unchanged. The ±16 kHz reach is about the comb spoiling *other* carriers
+(survey/ledger territory), not about calibrating the receiver (this abstract's subject).
+
+So no body edit. **The point is captured here for the full paper's "how to choose generator
+parameters" section**, where avoiding the SoOP carrier you intend to timestamp — keeping it
+clear of the sideband family, not merely the lines — is a real design consideration worth
+stating at length. Forcing it into the abstract would add tangential content to a piece that
+is already at 817 words with no length pressure to justify padding.
