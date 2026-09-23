@@ -40,6 +40,11 @@
       "kind": "injector",
       "lock": ".radio-comb.lock",
       "desc": "the PHC injector chain (SDP0 PPS + SDP1 comb). NOT a receiver -- hold it for the DURATION of any run that DEPENDS on the comb, not merely while arming it: a sibling disarmed SDP1 under a live 2 h run on 2026-09-21 because both tools locked only the receiver, and nothing errored."
+    },
+    "rtl-00000001": {
+      "kind": "rtl",
+      "lock": ".radio-rtl-00000001.lock",
+      "desc": "NooElec R820T (Bob's, first seen 2026-09-23). Named by its GENERIC serial because wwvrun derives the lock name from serial_of() -- every unmodified generic dongle ships with 00000001, so if two are ever present, identify by USB device number. NO direct-sampling path: both ADC branches read the unconnected-pin signature while tuner mode hears FM at a 48.5 dB pilot. Tuner-mode VHF/UHF only; R820T floor ~24 MHz; clips 98.9% at full gain on the directional -- reduce gain. Crystal 28.8/28.8 MHz."
     }
   }
 }
