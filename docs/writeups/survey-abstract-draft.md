@@ -15,28 +15,34 @@ Structured against the call: objectives, results, conclusions, innovative steps,
 which transmitters are strong or which channels are occupied. **It is which observable a station
 offers, and at what precision and ambiguity.** Occupancy methodology answers presence above a
 threshold; signals-of-opportunity navigation mostly assumes a signal and solves for position.
-With one receiver chain and one analysis we measured every class of signal audible at one site —
-VHF and UHF television, FM, AM/MF, NOAA weather radio, VOR and airband, paging, cellular and HF
-time stations — and found that **the carrier is frequently not the usable observable, and that
-the reason it fails predicts what to use instead.**
+With one receiver chain and one analysis we measured every class audible at one site — VHF and
+UHF television, FM, AM/MF, NOAA weather radio, VOR and airband, paging, cellular and HF time
+stations — and found that **the carrier is frequently not the usable observable, and that the
+reason it fails predicts what to use instead.**
 
-**Results.** Four failure modes emerged, each with its fallback. *Absent by construction:*
-broadcast FM gave 47 channels above threshold and **no usable carrier** — at modulation index
-β ≈ 5–50 the Bessel term J0(β) passes through zero, and the transmitters' own centre frequencies
-wander **127 and 367 Hz RMS** at sub-hertz rates, which no external reference repairs. The same
-argument predicted the escape before measurement (narrowband FM at β ≈ 1–2 keeps its carrier;
-NOAA returned **33.8 dB** against 3–5 dB for broadcast FM) and named the fallback: the **19 kHz
-stereo pilot**, a deterministic subcarrier untouched by programme material, at **20 ns**
-differential. *Present but ambiguous:* the 8VSB television pilot is the finest observable found,
-**TDEV 0.023 ns at τ = 1 s** and ADEV 9.3×10⁻¹² at τ = 30 s over six hours — implying
-re-observation every ≈130 s for sub-nanosecond holdover — but its phase wraps every 5.2 ns at
-518 MHz, and the PN511 field sync at **28–31σ, coherent with the pilot**, resolves the cycle. *Intermittently corrupted:* NOAA's peak is captured by speech
-sidebands, so the observable is gated on modulation state and availability governs — **28 % of
-50 ms blocks, mean clean run 0.30 s, no useful periodicity.** *Phase destroyed in the channel:*
-HF time stations are skywave-limited, leaving a coarse but UTC-traceable time mark owing nothing
-to GNSS infrastructure. Counterintuitively the **low-power** VHF stations are GPS-disciplined to
-−0.09 and −0.05 ppb while the full-power majors free-run; and across one sunset the AM band
-**gained 2.4 dB of median SNR while losing 38 % of its usable carriers.**
+**Results.** One rule organises the survey: **a carrier survives where the modulation is on
+amplitude and dies where it is on frequency or phase.** AM/MF broadcast, VOR, airband and the
+8VSB pilot — a deliberate residual in a vestigial-sideband system — all retain carriers;
+frequency-modulated services destroy their own. Four failure modes follow. *Absent by
+construction:* broadcast FM gave 47 channels above threshold and **no usable carrier**, because
+β = 5–2500 across the audio band drives J0(β) through zero, and the transmitters' own centre
+frequencies wander **127 and 367 Hz RMS** at sub-hertz rates, which no external reference
+repairs; the fallback is a subcarrier the audio never touches, the **19 kHz stereo pilot**, at
+**20 ns** differential. VOR shows the rule's other face — its 9960 Hz reference is
+frequency-modulated onto a *subcarrier* which is then amplitude-modulated onto the RF, so the
+carrier is untouched at **69 dB** while the subcarrier line is suppressed exactly as J0(16)
+predicts. *Present but ambiguous:* the 8VSB pilot is the finest observable found, **TDEV
+0.023 ns at τ = 1 s** and ADEV 9.3×10⁻¹² at τ = 30 s over six hours — implying re-observation
+every ≈130 s for sub-nanosecond holdover — but its phase wraps every 5.2 ns at 518 MHz, and the
+PN511 field sync at **28–31σ, coherent with the pilot**, resolves the cycle. *Intermittently
+absent:* NOAA is frequency-modulated too and equally destroyed while speech is present
+(β = 16.7 at 300 Hz), but deviation falls to zero between syllables and the carrier returns, so
+availability governs — **28 % of 50 ms blocks, mean clean run 0.30 s**. Broadcast FM never gets
+those gaps: audio processing pins its deviation near maximum continuously. *Phase destroyed in
+the channel:* HF time stations are skywave-limited, leaving a coarse but UTC-traceable time mark
+owing nothing to GNSS infrastructure. Counterintuitively the **low-power** VHF stations are
+GPS-disciplined to −0.09 and −0.05 ppb while the full-power majors free-run; and across one
+sunset the AM band **gained 2.4 dB of median SNR while losing 38 % of its usable carriers.**
 
 **Conclusions.** Selecting by received power selects the wrong signals, and selecting by carrier
 alone discards stations usable one layer down; where the carrier fails, the *mode* of failure
@@ -44,21 +50,21 @@ names the fallback. The operational discriminant is carrier frequency repeatabil
 successive short windows, which decides in seconds, and availability must be reported as duty
 cycle and run length rather than presence. Across every pair we could test — six FM transmitters
 spanning 7 ppm, two television pilots, five AM carriers — **no two transmitters shared a
-reference**: an architectural constraint rather than a performance result, foreclosing the
-cancellation of a common clock by differencing two transmitters without a network link, and
-requiring one correction stream per transmitter.
+reference**: an architectural constraint rather than a performance result, foreclosing
+link-free cancellation of a common clock and requiring one correction stream per transmitter.
 
 **Key innovative steps.** A failure-mode taxonomy mapping *why* a carrier is unusable onto
-*which* observable replaces it; a predictive rule from J0(β) deciding a whole signal family
-before measurement; the coarse/fine pairing of pilot with field sync — the same relationship as
+*which* observable replaces it; a predictive rule — carriers survive amplitude modulation and die
+under frequency modulation — that decides a whole signal family before any of it is measured; the coarse/fine pairing of pilot with field sync — the same relationship as
 an injected comb with its pulse, one layer up (cf. Rabinowitz & Spilker); availability as a
 duty-cycle statistic; pairwise reference-independence testing; and the self-interference
-discipline a survey needs when run with an injected **timing watermark**. Grid collisions recur
-every f/gcd(f, s) channels, but **its reach is wider than its grid**: the comb's phase-modulation
-sidebands at ±k·4.46 kHz spoil a band ±16 kHz wide around every line, so a collision table from
-grid arithmetic alone is a *lower bound*. **Only an on/off toggle is proof** — a 41 dB "carrier"
-ranked third in our own ledger for three weeks proved to be our own comb, removed by one toggle
-read against a real transmitter at a mid-grid control position in the same capture.
+discipline a survey needs when run with an injected **timing watermark**, whose **reach is wider
+than its grid**: beyond collisions recurring every f/gcd(f, s) channels, the comb's
+phase-modulation sidebands at ±k·4.46 kHz spoil a band ±16 kHz wide around every line, so a
+collision table from grid arithmetic alone is a *lower bound*. **Only an on/off toggle is
+proof** — a 41 dB "carrier" ranked third in our own ledger for three weeks proved to be our own
+comb, removed by one toggle read against a real transmitter at a mid-grid control position in
+the same capture.
 
 **Significance.** These observables are ~10⁶ finer than the broadcast-timecode literature's
 sub-millisecond figures, and the taxonomy tells a network designer which stations to build

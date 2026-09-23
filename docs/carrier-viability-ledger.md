@@ -155,6 +155,19 @@ Narrowband FM runs β ≈ 1–2 where J0(β) stays positive, so the carrier surv
 rule that broadcast FM (β ≈ 5–50) fails. This is the class prediction that was made before
 measuring and then held.
 
+> ⚠ **CORRECTED 2026-09-24 — the prediction held, but not for this reason.** β ≈ 1–2 is only the
+> *top* of the voice band. NOAA's ±5 kHz deviation against speech energy at 300 Hz gives
+> **β = 16.7, J0 = −0.19** — as destroyed as broadcast FM. What actually saves the carrier is
+> **intermittency**: deviation falls to zero between syllables and the carrier returns fully,
+> which is exactly what "28 % of 50 ms blocks usable, mean clean run 0.30 s" measures. Broadcast
+> FM has pauses too and does not benefit, because audio processing pins its deviation near
+> maximum continuously.
+>
+> **The rule that does the work is one level up: a carrier survives where the modulation is on
+> AMPLITUDE and dies where it is on FREQUENCY or PHASE.** That predicts every row in this ledger
+> — AM/MF, VOR, airband and the 8VSB pilot keep carriers; FM services destroy theirs; NBFM
+> destroys it and hands it back in the gaps. β then explains *how completely*, not *whether*.
+
 Two things worth keeping:
 
 - **The weaker transmitters give the cleaner carrier.** 162.400 and 162.500 repeat to **1.0 Hz**

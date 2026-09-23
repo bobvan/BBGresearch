@@ -96,6 +96,15 @@ Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the 
   and its *timing usability* are independent axes and can move in opposite directions:
   measured across one sunset, the AM band gained **2.4 dB of median SNR while losing 38 % of
   its usable carriers**. Ranking candidates by received power selects the wrong ones.
+- **Carrier survival rule** — **a carrier survives where the modulation is on AMPLITUDE and dies
+  where it is on FREQUENCY or PHASE.** AM/MF broadcast, VOR, airband and the 8VSB pilot (a
+  deliberate residual in a vestigial-sideband system) all retain carriers; FM services destroy
+  their own, J0(β) passing through zero at β = 5–2500 across broadcast FM's audio band. Predicts
+  a whole signal class before any of it is measured. ⚠ It is about *which parameter* is
+  modulated, not about deviation: VOR frequency-modulates a 9960 Hz **subcarrier** which is then
+  amplitude-modulated onto the RF, so the RF carrier is untouched (69 dB) while the subcarrier
+  line is suppressed as J0(16) predicts — the same physics one level down, where it costs
+  nothing.
 - **Observable hierarchy** — a station offers several observables, and the carrier is
   frequently not the usable one. The *mode* of the carrier's failure names the fallback:
   absent by construction (wideband FM, the J0(β) null) → a deterministic subcarrier, the
