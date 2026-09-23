@@ -16,10 +16,9 @@ Positioning rules from `ptti-paper-positioning` are unchanged and still govern: 
 the technique, never with cost; the comb is described as idealised; spur compensation is a
 contribution, not an apology; consumer-grade hardware working is a closing note.
 
-**UNKNOWN AND IT MATTERS: the word limit.** Draft 3 is now **817 words** (was ~640 before
-the 2026-09-24 WWV and DDC additions). If the call caps at 300 the cuts are structural, not
-cosmetic, and the injection-level and ADEV paragraphs are the first to go. Bob has not yet
-confirmed the limit — this is the one number that could force a rewrite rather than an edit.
+**Word limit: none** (Bob confirmed 2026-09-24 — the Call for Abstracts gives no count). So
+the 817-word draft 3 stands as-is; the earlier worry about a 300-word cap is resolved and no
+structural trim is forced.
 
 ---
 
