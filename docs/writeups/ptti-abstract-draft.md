@@ -59,10 +59,8 @@ comb-calibrated consumer receiver measures the caesium-referenced WWV 10 MHz car
 **+0.12 ppb**, against +3.6 ppm uncorrected. Over an 8 h observation of a digital television
 pilot at 518.3 MHz, corrected frequency reaches an overlapping Allan deviation of
 **1.7×10⁻⁹ against 9.2×10⁻⁹** at τ = 7.7×10³ s, crossing below the uncorrected value at
-τ ≈ 2×10³ s. **The crossover is set by the ratio of the comb measurement's own noise to the
-receiver oscillator's short-term stability: correction necessarily *adds* noise until the
-oscillator has drifted further than the comb can resolve, so this is a long-τ instrument and
-short-τ comparisons misrepresent it.**
+τ ≈ 2×10³ s. **Correction *adds* noise at short τ and removes drift at long τ, so this is a
+long-τ instrument and short-τ comparisons misrepresent it.**
 
 **The same comb also measures what limits the method.** Used as a matched filter within a
 single capture, it resolves group delay across the received band without any external
@@ -294,3 +292,64 @@ deterministic. It does **not** yet support a general statement about SDR front e
 A direct periodicity test, which would identify a reflection and name its distance, came out
 **inconclusive** and is recorded as such: the strongest period landed at exactly the Nyquist
 limit of the sweep step, an unresolved artifact rather than a detection.
+
+---
+
+## Added 2026-09-22 — two corrections from Caleb, both accepted, one of them mine
+
+### The crossover MECHANISM is withdrawn; the crossover itself is not
+
+Draft 3 said the τ ≈ 2×10³ s crossover was *"set by the ratio of the comb measurement's own
+noise (2.9×10⁻⁸ per block) to the receiver oscillator's short-term stability (2.5×10⁻⁹)."*
+**That attribution is wrong and the sentence is now cut.** 2.9×10⁻⁸ is the comb estimate's
+**output scatter**, not the estimator's noise — and `2026-09-21-comb-estimator-noise-by-
+split-half.md` establishes that r = 0.979 against the dongle's true wander, so **~96% of
+that scatter is the quantity being measured, not error.** The estimator's own noise,
+measured by differencing two grids on disjoint halves of one capture so no reference is in
+the loop, is **~7× smaller**.
+
+This is the `scatter-in-an-output-is-not-instrument-noise` rule, which is in CLAUDE.md
+because this project keeps making it. I wrote the sentence anyway, three days after the rule
+went in. Caleb caught it with the rule itself.
+
+**But the repair is NOT to substitute the smaller number, and this is the part worth
+keeping.** The τ ≈ 2×10³ s crossover is a **measured feature of the 8 h ADEV curves**, not a
+prediction. A noise term ~7× smaller predicts a crossover **much earlier** than the one
+observed. So the corrected mechanism does not fit the measurement either, and the honest
+state is: **the crossover is measured, its mechanism is unexplained, and the abstract now
+describes it without claiming a cause.** Plugging in the better number would have replaced a
+wrong explanation with a different wrong explanation that happened to cite a good
+measurement.
+
+*(Distinct from the crossover in `2026-09-21-comb-referencing-crosses-over-with-block-
+length.md`, which is a crossover in BLOCK LENGTH — between 0.22 s and 3.5 s, and explicitly
+unmeasured. Two different quantities, easily conflated, and they must not be cited for each
+other.)*
+
+### The WWV external-truth number needs a stated condition, and possibly re-derivation
+
+Caleb reports the same measurement now reading **+279.90 ppb (n=460)** and **+280.19 ±
+0.30 ppb (n=94)** against the abstract's **+0.12 ppb** — roughly 900σ apart on the old
+result's own SEM. The configurations differ in tune frequency, and **both known grid traps
+fire in the new one and neither fires in the old.** Verified arithmetically:
+
+| | 10.3 MHz (gave +0.12 ppb) | 9.984 MHz (gives +280 ppb) |
+|---|---|---|
+| tune ÷ 32 kHz | 321.875 — **off-line** | **312.000 — exactly ON a comb line** |
+| WWV offset from tune | −9.375 spacings | **+0.5000 spacings — exactly MID-GRID** |
+
+On-line tuning puts the dongle's DC offset spike on comb line **k = 0**, the line
+`clock_ratio` takes `n_ref` from; mid-grid is `comb-grid-half-spacing-degeneracy`, where
+`fit_grid` can lock onto the midpoints. Caleb's per-line data shows it: k = 0 sat 8 Hz off
+the local trend at SNR 51.7 dB against 59–62 dB for its neighbours — a centre line *weaker*
+than its neighbours and displaced is a DC spike, not a comb line.
+
+Caleb is right to flag rather than claim: a centre point has near-zero leverage on a fitted
+slope, so this need not bias the ratio much. **Until it is resolved the abstract must carry
+the tune condition with the number**, and if 10.3 MHz does not reproduce +0.12 ppb the
+figure cannot be published as it stands.
+
+**One coupling neither of us should miss: the split-half estimator-noise measurement above
+was itself taken at 9.984 MHz**, the suspect configuration. It is probably robust — the DC
+spike is at the same frequency in both halves and cancels in the difference — but that is an
+argument, not a check, and it should be stated wherever that 7× is cited.
