@@ -91,6 +91,30 @@ support. *This is a null on the sign models and a weak negative on the census fa
 per the pre-registration, a negative here is weak by construction: the census's own code is
 gone and this re-implements its search from prose. **It does not exonerate the comb.**
 
+## ⚠ CORRECTION 2026-09-23 — "it was the receiver spur" was over-attributed
+
+The commit that retracted this run's SNR column blamed the dongle's documented internal spur at
+a **fixed +300.664 kHz baseband offset**, on the strength of the standing rule "never tune
+target − 0.3 MHz". The retraction stands; **the attribution does not.**
+
+    feature measured at RF 7,849,828.34 Hz, LO 8,150,000 -> baseband -300,171.66 Hz
+    documented spur                                      -> baseband +300,663.93 Hz
+
+**Opposite sign, and 492 Hz different in magnitude.** The documented spur was confirmed at
+`LO + 300663.93 Hz` at two different tunes, i.e. on the *positive* side only; no mirror has ever
+been demonstrated. So the feature is not that spur, and saying so was a confident identification
+that does not survive arithmetic I could have done at the time.
+
+**What the data actually supports, and it is stranger:** a feature that is **comb-dependent**
+(17.8 dB step tracking SDP1 across four interleaved ON/OFF cycles) and **perfectly stable**
+(offset bit-identical at −171.66 Hz, spread 0.00 Hz over 12 blocks). A pure receiver spur would
+not switch with the comb; a real station would not have zero offset scatter. **Mechanism
+unresolved, and recorded as unresolved.**
+
+Unchanged by this correction: CHU 7.85 is **not detected** on this leg (12.40 ± 1.05 dB comb-off
+with a wandering argmax), the SNR column is retracted, and the 0.7 MHz tuning rule is kept —
+it is right for the documented spur regardless of what this particular artefact was.
+
 ## ⚠ The occupancy classifier was wrong, and it is the fix before any re-run
 
 `carrier_db` sampled **the single FFT bin at the exact raster frequency**. Bin width is
