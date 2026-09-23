@@ -66,6 +66,33 @@ class RtlAdapter:
         self.rate = float(self.dev.rate)
         self.freq = float(self.dev.freq)
 
+    def __getattr__(self, name):
+        """Fall through to the wrapped `Rtl` for anything this adapter does not define.
+
+        MEASURED 2026-09-23: `_open()` copied `rate` and `freq` ACROSS BY HAND, so when
+        `Rtl` grew `xtal_hz` the adapter silently returned nothing for it -- and
+        `wwvrun.one()`'s `getattr(r, "xtal_hz", None)` therefore recorded
+        `ddc_offset_hz = None` on every block of a validation run whose entire purpose
+        was that observable.  Seven minutes of bench lost, and only because the
+        refuse-to-guess default made the absence visible; a 28.8 MHz default would have
+        recorded a plausible wrong number instead.
+
+        It is a cousin of "computed and then dropped": the value was computed, it was
+        reachable, and it was never reached.  **A wrapper that WHITELISTS attributes
+        goes stale every time the wrapped class grows one; delegation cannot.**  So this
+        forwards rather than adding `xtal_hz` to the list and waiting for the next one.
+
+        `rate` and `freq` stay explicit above because the adapter converts them to float
+        and re-reads them on retune; normal lookup finds those first and never gets here.
+        """
+        # Guard the pre-`_open` window and dunder probing, or this recurses.
+        if name.startswith("_"):
+            raise AttributeError(name)
+        dev = self.__dict__.get("dev")
+        if dev is None:
+            raise AttributeError(name)
+        return getattr(dev, name)
+
     def set_freq_checked(self, hz, tol_hz=2e3):
         self.freq_req = float(hz)
         self._open()
