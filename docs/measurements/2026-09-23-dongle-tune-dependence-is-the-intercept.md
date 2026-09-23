@@ -178,3 +178,40 @@ the ledger's antenna table is indexed by result row rather than by date × recei
 is adding a date-indexed column. **A table you cannot query by "what was true on day X" is
 the wrong shape for provenance**, and that is the same defect as the 10-of-91 audit above,
 seen from the index side.
+
+## MECHANISM ESTABLISHED (Caleb, from the code; verified by the lead): 22-bit DDC quantisation
+
+`rtlsdr_set_if_freq` programs the RTL2832's DDC NCO into a **22-bit register** as
+`if_freq = (f · 2²²) / xtal` by **integer division**. At 28.8 MHz that is a
+**6.866455 Hz grid**, and the tune truncates onto it. Verified arithmetic:
+
+| tune | truncation residual |
+|---|---|
+| 9.984 MHz | 2.655 Hz |
+| 10.300 MHz | 1.526 Hz |
+| **predicted carrier shift between tunes** | **+1.129 Hz** |
+| measured, BBG0 | +1.133 Hz |
+| measured, BBG2 | +1.120 Hz |
+
+**Why two units with different clocks was the decisive design, not just twice the data.**
+The rival mechanism — the clock-scaled shift of band centre, `fc·e` over the 316 kHz tune
+step — predicts −0.049 Hz on BBG0 (e = −0.15 ppm) and **+1.134 Hz on BBG2** (e = +3.59 ppm).
+On BBG2 the two mechanisms are degenerate to 5 mHz; **only BBG0 discriminates, and it picks
+the register.** A single-unit result on BBG2 could not have told them apart.
+
+**What this licenses:** the ~110 ppb tune effect is deterministic, computable from the
+requested frequency alone, and identical across every RTL2832 with a 28.8 MHz crystal. It
+is therefore **correctable without measurement**: `ddc_offset_hz = f_req mod 6.866455`
+(sign per the DDC landing low). Caleb records it per block as `ddc_offset_hz` (`7991c74`).
+
+**What it does NOT license yet:** applying it. `lo_err_hz` (combrun.py:258) is
+`intercept − fc·(r_clock − 1)` — the synthesiser's landing error with the clock term
+*removed* — so `(apparent − lo_err_hz)/r_clock` double-counts the clock, which is exactly
+the +3500 ppb on BBG2 above. Caleb's raw-intercept form `(reported − intercept)·r` is
+model-correct but validated on one unit; he has demoted it to a side column pending per-block
+`intercept_hz` on ≥2 units. The sharp prediction for that run: **`intercept_hz −
+ddc_offset_hz` is constant across tunes on any one unit.**
+
+**Consequence for +280 ppb:** it is ~+170 ppb of real residual plus **+1.13 Hz (113 ppb) of
+22-bit truncation at 9.984 MHz**. Deterministic, and now derivable from a datasheet-level
+fact rather than fitted.
