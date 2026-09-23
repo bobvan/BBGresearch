@@ -119,7 +119,7 @@ WWV = {2.5e6: "WWV 2.5 MHz", 5e6: "WWV 5 MHz", 10e6: "WWV 10 MHz",
 MAX_ADC_PEAK = 0.4
 
 
-def rtl_ddc_offset_hz(tune_hz, xtal_hz=28_800_000.0):
+def rtl_ddc_offset_hz(tune_hz, xtal_hz=None):
     """The RTL2832's DDC truncation offset, computed rather than fitted.
 
     librtlsdr's `rtlsdr_set_if_freq` programs the NCO into a 22-bit register
@@ -139,7 +139,9 @@ def rtl_ddc_offset_hz(tune_hz, xtal_hz=28_800_000.0):
     contributing and is worth knowing about.
     """
     import math
-    if not tune_hz:
+    if not tune_hz or not xtal_hz:
+        # No assumed default.  A wrong crystal computes a wrong offset that looks
+        # exactly as authoritative as a right one; None says "not known" instead.
         return None
     ex = float(tune_hz) * (2 ** 22) / float(xtal_hz)
     return float((math.floor(ex) - ex) * float(xtal_hz) / (2 ** 22))
@@ -250,7 +252,9 @@ def one(r, carrier_hz, nfft, nsamp, comb_hz, search_hz, max_ppm,
         corrected = slope_only
         out.update({"r_clock": rr, "carrier_corrected_hz": corrected,
                     "intercept_hz": icept,
-                    "ddc_offset_hz": rtl_ddc_offset_hz(getattr(r, "freq", None)),
+                    "ddc_offset_hz": rtl_ddc_offset_hz(getattr(r, "freq", None),
+                                                       getattr(r, "xtal_hz", None)),
+                    "xtal_hz": getattr(r, "xtal_hz", None),
                     "err_uncorrected_hz": pk["hz"] - carrier_hz,
                     "err_corrected_hz": corrected - carrier_hz,
                     "err_uncorrected_ppb": (pk["hz"] / carrier_hz - 1) * 1e9,
