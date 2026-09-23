@@ -273,3 +273,47 @@ against the 09-11 method by two independent routes (doc text; code), then confir
 blocks across two units. Not yet: validated with per-block `intercept_hz` recorded by the
 tool itself — Caleb's `7991c74` now does that, and the NooElec/BBG2 run is the confirmation
 with a sharp expected value: **~+15 ppb on both tunes.**
+
+---
+
+## VALIDATED 2026-09-24, with the tool's own per-block observable (BBG2, 300 blocks)
+
+The run the previous section called for: same script, `wwvrun` now recording `intercept_hz`,
+`ddc_offset_hz` and `xtal_hz` (28.8 MHz, read from the device) on every block. Two
+predictions were written before the data; here is what each did.
+
+| | 10.300 MHz (n=150) | 9.984 MHz (n=150) |
+|---|---|---|
+| ADC peak median / max | 0.324 / 0.384 | 0.323 / 0.430 |
+| `wwvrun`, scale only | +168.8 ppb | +281.3 ppb |
+| **full model, `(f_app − intercept_hz)·r`** | **+16.3 ppb** (IQR +14..+21, sd 5.2) | **+15.7 ppb** (IQR +12..+19, sd 5.8) |
+| full model via `lo_err` (cross-check) | +16.3 | +15.7 |
+| `intercept_hz` (measured by the fit) | **+1.524 Hz** | **+2.654 Hz** |
+| `ddc_offset_hz` (computed from the register) | **−1.526 Hz** | **−2.655 Hz** |
+| `intercept_hz + ddc_offset_hz` | −0.002 Hz (sd 0.004) | −0.001 Hz (sd 0.008) |
+
+**Prediction 1 — "~+15 ppb on both tunes" — CONFIRMED.** 15.7 vs 16.3, on the tool's own
+recorded intercept with no reconstruction. The two algebraic forms of the model agree to
+the last digit.
+
+**Prediction 2 — "`intercept − ddc_offset` constant across tunes, ≈ 0" — FAILED AS WRITTEN,
+and the failure is a sign convention.** The difference reads +5.31 vs +3.05 Hz. But the
+*pairs* are equal and opposite to 2 mHz on both tunes: the fitted intercept is
+`−ddc_offset_hz` because `wwvrun.rtl_ddc_offset_hz` returns `(floor(ex) − ex)·xtal/2²²`,
+negative when the DDC lands low, while the fit's intercept `LO_rep − LO_act/r` is positive
+for the same event. **The invariant is the SUM, and it holds at −0.002 and −0.001 Hz with
+sd < 0.01 Hz.** Reported as a failed prediction first, per the agreement with Caleb; the
+explanation is arithmetic, not a story.
+
+**What the sum being zero means:** the comb fit's measured intercept — an observable — equals
+the 22-bit truncation residual computed from nothing but the requested frequency and the
+crystal. **The register model predicts the tool's own observable with no free parameter.**
+That is the third and strongest leg of the confirmation: the 09-11 document's method, the
+model line in `combrun.py:253`, and now the instrument's own per-block recording, all
+agreeing. On this unit and this crystal, `ddc_offset_hz` could replace the fitted intercept
+outright; on a receiver with an unknown or drifting DDC it could not, which is why
+`comb_scale.correct()` prefers the measured intercept where one exists.
+
+**Gates:** 212 of 300 pass all gates. The new `adc_headroom` gate flagged blocks above 0.4
+(max 0.430 on the on-line arm); the `fit_resid` gate remains uncalibrated for dongles.
+Both are flags; every block is recorded.
