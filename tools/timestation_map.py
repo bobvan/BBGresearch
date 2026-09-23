@@ -253,6 +253,29 @@ def sweep(idx, rate, gain, nblk, secs, phase):
     return rows
 
 
+def find_dongle(serial):
+    """Index of the dongle with this serial, or a clear failure naming what IS present.
+
+    The bare `next(...)` this replaces raised StopIteration with no message when the named
+    receiver was absent -- and receivers have been swapped four times in two days, so absent
+    is the normal case rather than the exceptional one. A factory-default serial of
+    `00000001` means either an unwritten dongle or one that has not been physically replugged
+    since its EEPROM was written (see `rtlsdr-two-receiver-traps`); both are ambiguous and
+    neither can be locked until it has a registry entry."""
+    from rtldirect import serial_of, _lib
+    present = {}
+    for i in range(_lib.rtlsdr_get_device_count()):
+        present[serial_of(i)] = i
+    if serial in present:
+        return present[serial]
+    raise SystemExit(
+        f"receiver {serial!r} is not on this host.\n"
+        f"  present: {sorted(present) or '(none)'}\n"
+        f"  Pass --serial with one of those, and check it has a radios.json entry -- an\n"
+        f"  unregistered receiver cannot be locked, and an unlocked capture is how a\n"
+        f"  neighbour's campaign gets corrupted silently.")
+
+
 if __name__ == "__main__":
     if "--selftest" in sys.argv:
         _selftest(); sys.exit(0)
@@ -279,7 +302,7 @@ if __name__ == "__main__":
     print("  " + "  ".join(f"{k}={v}" for k, v in sorted(raw0.items())
                            if k.startswith("ptp0/") ))
 
-    idx = next(i for i in range(_lib.rtlsdr_get_device_count()) if serial_of(i) == A.serial)
+    idx = find_dongle(A.serial)
     out = {"_asfound": raw0, "_meta": dict(gain=A.gain, rate=A.rate, blocks=A.blocks,
                                            secs=A.secs, comb_hz=A.comb_hz, t=time.time())}
     with _radio("bbgresearch-survey-11", "time-station map: comb+PPS toggled, Bob authorised",
