@@ -145,3 +145,36 @@ Retracted to Caleb the same hour.
 **The abstract cannot cite +0.12 ppb until the 09-11 conditions are recovered or the result
 is re-derived on a chain we can describe.** The ~170 ppb reading is repeatable across two
 dongles and two hours; it is not yet explained.
+
+## The 09-11 run's TUNE is not in its measurement doc either (Survey, 2026-09-23)
+
+Survey checked `2026-09-11-wwv-external-truth-and-comb-choice.md` for the +0.12 ppb run's
+conditions: **no antenna, no pad, no splitter state** — and, on my re-check, **no tune
+frequency**. The only source for "tune 10.3 MHz" is line 30 of the `wwv-external-truth`
+memory note ("keep the carrier off DC — centre 10.3 MHz for a 10 MHz target"). A memory note
+is not a measurement record.
+
+Two things corroborate 10.3 without proving it:
+
+- The doc's own line 16 says the DDC "mixed nowhere near where it was", i.e. the centre was
+  off the carrier — consistent with 10.3, silent on the number.
+- **10.000 MHz as a tune is the half-spacing degeneracy** (312.5 spacings): `wwvrun`'s
+  measured table gives "10.0000 MHz (0.500 of a spacing) discriminant −24.4 dB, 0 lines,
+  FAILS". The 09-11 run produced n=8 valid fits, which it could not have done at that tune.
+  So the tune was *not* 10.000; that it was 10.3 rather than some other off-grid value rests
+  on the memory alone.
+
+**So "tune is excluded" should read: excluded, assuming the 09-11 tune was 10.3 MHz as the
+memory states and as the fit's success implies.** Survey's proposed re-measurement at
+10.000 MHz would not close this — it would return 0 lines by the degeneracy — and the direct
+comparison at 10.3 is already done (BBG2 today: +169 ppb).
+
+One consistency check that does hold: the 09-11 doc records BBG2's crystal as "3.6 ppm off";
+today's comb slope on BBG2 gives **+3.59 ppm**. Same unit, same clock, twelve days apart.
+
+**The antenna narrows to the pre-09-15 set** (6" whip, folded-T, rabbit ears, the 39.4/46 cm
+dipole, or the VHF dipole) because the directional arrived 09-15 — and no further, because
+the ledger's antenna table is indexed by result row rather than by date × receiver. Survey
+is adding a date-indexed column. **A table you cannot query by "what was true on day X" is
+the wrong shape for provenance**, and that is the same defect as the 10-of-91 audit above,
+seen from the index side.
