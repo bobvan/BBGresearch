@@ -52,6 +52,13 @@ cycle and run length rather than presence. Across every pair we could test — s
 spanning 7 ppm, two television pilots, five AM carriers — **no two transmitters shared a
 reference**: an architectural constraint rather than a performance result, foreclosing
 link-free cancellation of a common clock and requiring one correction stream per transmitter.
+**That claim is bounded by detectability.** Our population is selected by received strength,
+which preferentially discards the low-power co-sited stations where a shared reference is most
+plausible — and the single candidate anywhere in the record, two weather channels **8.5 ppb
+apart against 6.7 ppm across their neighbours**, sits among the *weakest* signals. The
+defensible form is therefore *no two transmitters strong enough to measure here share a
+reference*, and the untested remainder decides whether differential transfer is available at
+all.
 
 **Key innovative steps.** A failure-mode taxonomy mapping *why* a carrier is unusable onto
 *which* observable replaces it; a predictive rule — carriers survive amplitude modulation and die
@@ -65,6 +72,15 @@ collision table from grid arithmetic alone is a *lower bound*. **Only an on/off 
 proof** — a 41 dB "carrier" ranked third in our own ledger for three weeks proved to be our own
 comb, removed by one toggle read against a real transmitter at a mid-grid control position in
 the same capture.
+
+**Conditions and limits.** One site, one receiver chain, one metropolitan area. Levels are
+relative — dB over a local spectral median, not dBµV/m, with no calibrated antenna factor — so
+comparisons between channels sharing one capture are meaningful and absolute field strength is
+not claimed. Campaigns run hours where an occupancy survey would run weeks. Several rows are
+bounded by our antenna rather than by the signal and are marked as such: the MF and HF work used
+a VHF dipole, and the best non-broadcast candidate has never been measured on an antenna cut for
+it. These are the reasons the contribution is the *criteria* rather than a characterisation of
+this particular metro.
 
 **Significance.** These observables are ~10⁶ finer than the broadcast-timecode literature's
 sub-millisecond figures, and the taxonomy tells a network designer which stations to build
