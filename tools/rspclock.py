@@ -135,6 +135,7 @@ def analyse(x, fc, rate, nfft, comb_hz=None):
             "lines_used": cr["n_used"], "n_trimmed": cr["n_trimmed"],
             "parity": cr["parity"], "fit_resid_hz": cr["fit_resid_hz"],
             "lo_err_hz": cr["lo_err_hz"], "interferer": cr["interferer"],
+            "intercept_hz": cr.get("intercept_hz"),
             "r_abs": cr["r_abs"], "ppm_abs": (cr["r_abs"] - 1) * 1e6,
             "r_scatter_ppm": cr["scatter_ppm"], "r_sem_ppm": cr["sem_ppm"],
         })

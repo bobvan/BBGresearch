@@ -282,7 +282,27 @@ def clock_ratio(P, L, n, fc, rate, S_bins, b0_bins, binhz, nlines=41, comb_hz=No
             "sem_ppm": float(np.std(rs)/math.sqrt(len(rs))*1e6),
             "r_abs": float(np.sum(rs*ws)/np.sum(ws)),
             "fit_resid_hz": float(np.std(resid, ddof=2)),
-            "lo_err_hz": lo_err, "interferer": other}
+            "lo_err_hz": lo_err, "interferer": other,
+            # THE MODEL'S FIXED-OFFSET TERM, exposed because the CARRIER correction needs
+            # it and lo_err_hz is a derived quantity, not this.  The model in this
+            # function's docstring is  reported = intercept + true/r,  so the inversion
+            # is  true = (reported - intercept) * r.  Correcting by the slope ALONE
+            # leaves the intercept in the answer.
+            #
+            # MEASURED 2026-09-23 on BBG0, 601 blocks, two tunes interleaved: slope-only
+            # gave +274 and +172 ppb (102 ppb of pure TUNE DEPENDENCE); slope+intercept
+            # gave +13.4 and +14.3 ppb, spread 0.92 ppb.  So ~260 ppb of what we had been
+            # calling a clock error was the intercept, and the tune dependence was 99%
+            # of it.
+            #
+            # The intercept is also DERIVABLE for this chip: librtlsdr programs the DDC
+            # NCO into a 22-bit register (regs 0x19/0x1a/0x1b) as
+            # if_freq = (f * 2^22) / xtal with INTEGER division, so the truncation
+            # residual is (floor(x)-x) * xtal/2^22 with a step of 6.866455 Hz at
+            # xtal = 28.8 MHz.  Computed: 2.655 Hz at 9.984 MHz, 1.526 at 10.300.
+            # Fitted intercept: 2.604 and 1.573.  Agreement 0.05 Hz at both tunes,
+            # from chip arithmetic and an RF fit independently.
+            "intercept_hz": float(intercept) if intercept is not None else None}
 
 
 def block(a, nfft, tune, carrier_hz, index=0):

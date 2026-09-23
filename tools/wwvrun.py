@@ -119,6 +119,32 @@ WWV = {2.5e6: "WWV 2.5 MHz", 5e6: "WWV 5 MHz", 10e6: "WWV 10 MHz",
 MAX_ADC_PEAK = 0.4
 
 
+def rtl_ddc_offset_hz(tune_hz, xtal_hz=28_800_000.0):
+    """The RTL2832's DDC truncation offset, computed rather than fitted.
+
+    librtlsdr's `rtlsdr_set_if_freq` programs the NCO into a 22-bit register
+    (demod regs 0x19/0x1a/0x1b, 6+8+8 bits) as `if_freq = (f * 2**22) / xtal`
+    with INTEGER division, so the DDC lands at a multiple of `xtal / 2**22`
+    -- a step of 6.866455 Hz at 28.8 MHz -- and the requested tune is truncated
+    down to it.
+
+    VALIDATED 2026-09-23 against the comb fit's own intercept, two tunes, BBG0:
+        computed  2.655 Hz @ 9.984 MHz   1.526 Hz @ 10.300 MHz
+        fitted    2.604 Hz               1.573 Hz
+    Agreement 0.05 Hz at both, from chip arithmetic and an RF fit independently.
+
+    Returned for CROSS-CHECK, not used in the correction: the fitted intercept
+    absorbs this plus any other fixed offset in the path, so it is the more
+    general term.  A large disagreement between the two means something else is
+    contributing and is worth knowing about.
+    """
+    import math
+    if not tune_hz:
+        return None
+    ex = float(tune_hz) * (2 ** 22) / float(xtal_hz)
+    return float((math.floor(ex) - ex) * float(xtal_hz) / (2 ** 22))
+
+
 def one(r, carrier_hz, nfft, nsamp, comb_hz, search_hz, max_ppm,
         max_resid=None):
     """Measure the carrier corrected by the comb-derived clock ratio.
@@ -185,12 +211,33 @@ def one(r, carrier_hz, nfft, nsamp, comb_hz, search_hz, max_ppm,
     ppm = c.get("ppm")
     if pk is not None and ppm is not None:
         rr = 1.0 + (ppm * 1e-6)
-        corrected = pk["hz"] * rr
+        # CORRECT BY SLOPE **AND** INTERCEPT.  The model in clock_ratio's docstring is
+        #     reported = intercept + true/r
+        # so the inversion is  true = (reported - intercept) * r.  This function used
+        # `pk["hz"] * rr` -- slope only -- which leaves the intercept in the answer.
+        #
+        # MEASURED 2026-09-23, BBG0, 601 blocks, two tunes interleaved:
+        #     slope only        +274 and +172 ppb   -> 102 ppb of pure TUNE DEPENDENCE
+        #     slope + intercept  +13.4 and +14.3     -> spread 0.92 ppb
+        # So ~260 ppb of what this tool reported as clock error was the intercept, and
+        # the tune dependence was almost all of it.  The +280 ppb "systematic" that
+        # survived two dongles, two legs and 30 dB of comb level survived because the
+        # TUNE never changed either.
+        #
+        # The old value is kept as `err_corrected_slope_only_ppb` so every number this
+        # tool produced before today stays reproducible and the change is auditable.
+        icept = c.get("intercept_hz")
+        slope_only = pk["hz"] * rr
+        corrected = (pk["hz"] - icept) * rr if icept is not None else slope_only
         out.update({"r_clock": rr, "carrier_corrected_hz": corrected,
+                    "intercept_hz": icept,
+                    "ddc_offset_hz": rtl_ddc_offset_hz(getattr(r, "freq", None)),
                     "err_uncorrected_hz": pk["hz"] - carrier_hz,
                     "err_corrected_hz": corrected - carrier_hz,
                     "err_uncorrected_ppb": (pk["hz"] / carrier_hz - 1) * 1e9,
-                    "err_corrected_ppb": (corrected / carrier_hz - 1) * 1e9})
+                    "err_corrected_ppb": (corrected / carrier_hz - 1) * 1e9,
+                    "err_corrected_slope_only_ppb":
+                        (slope_only / carrier_hz - 1) * 1e9})
 
     fr, lu, d = c.get("fit_resid_hz"), (c.get("lines_used") or 0), c.get("discriminant_db")
     snr = pk["snr_db"] if pk is not None else None
