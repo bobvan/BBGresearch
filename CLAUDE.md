@@ -48,6 +48,75 @@ silently corrupt an in-flight campaign.
 and a radio is named with `resource=` — the same string handed to the driver, never a label.
 Full detail: `docs/reference/agent-handoff-gotchas.md`.
 
+## Change notices — shared lab state that OUTLIVES a lock (Bob, 2026-09-23)
+
+**`radiolock` governs USE for a duration. A change notice governs STATE that persists after
+the lock is released.** Moving a cable, removing a splitter, changing a pad, swapping an
+antenna, re-arming the comb, changing a receiver's default gain, plugging a receiver into a
+different host — none of these are "locked" events, and every one changes what every
+subsequent measurement *means*. On 2026-09-22 a splitter removal, an IFGR change, a branch
+setting and a pad were all in play; none was announced; each cost hours of misdirected work,
+and two of the memories loaded at session start were wrong by the time anyone read them.
+
+**The test for "material":** does this change alter what a measurement taken AFTERWARDS
+means, or what another agent's loaded context asserts? If yes, notice.
+
+| material — notice it | not material |
+|---|---|
+| physical RF: cable move, combiner/divider/splitter add or remove, pad change, antenna change, **which receiver is on which feed** | reading, analysis, committing to your own branch |
+| receivers: plug/unplug, which host, which USB port (the 600 mA budget), serial↔role | a capture under a held lock that leaves state as it was found |
+| reference/timing: **comb re-arm (the epoch moves)**, PEROUT frequency, ts2phc restart or config, PHC steering, X310 clock/time source | |
+| persisting instrument settings: gain defaults, direct-sampling branch, sample rate | |
+| host/software: a tool version pushed to a lab host, a gate threshold changed, a service restarted | |
+| a long run started or ended (the bench is held or freed) | |
+
+**Mechanism — three paths, and the third is what makes it survive a missed notice:**
+
+1. **Fast path.** `SendMessage` to every live peer (`ListAgents`), fixed shape:
+   *WHAT changed · WHEN · WHAT IT INVALIDATES* (which state docs, which characterisations).
+   Low overhead; agents will comply.
+2. **Durable path, in the same action.** Update the state doc. A notice to a session that is
+   not running is lost; the state doc is what the next session loads at startup. **Rewrite
+   the `description:` first** — recall matches on it.
+3. **Bob's changes.** Bob tells whichever agent he is talking to; **that agent does 1 and 2.**
+   Bob does not broadcast — his own prediction is that he is the most likely to change
+   something without saying so (`wiring-history-is-the-suspect`), so the protocol must not
+   depend on him. The safety net for what nobody announced is **`prerun` DETECTING it**:
+   receiver serial, input branch, ADC level, chain fingerprint. Notices are the fast path;
+   detection is the floor.
+
+**A change notice is MEASURED at send time, never carried forward.** The first notice sent
+under this protocol (2026-09-23, the lead) said "RSPduo and BBG0 on USB". Survey measured:
+Arduino, BBG0, u-blox — no RSPduo. It had been unplugged hours earlier; the lead had even
+run `lsusb` since and not registered the absence, because the grep was looking for the
+dongle. **The message announcing the protocol was its first violation.** So: `lsusb`,
+`radiolock --status`, `ls /dev/serial/by-id/` — run them, paste them, do not summarise from
+what you remember the bench being.
+
+**A registry entry is vocabulary, not presence** (Survey). `rtl-BBG1 FREE` means "no one
+holds it", not "it exists". `rspduo FREE` was true while no RSPduo was on any bus.
+
+**Trigger index — the STATE documents.** A result doc carries its conditions and cannot go
+stale; a state doc asserts *current* truth and goes stale silently. These are the ones a
+notice must send you to:
+
+| a notice about… | check |
+|---|---|
+| which host is the bench | `newhat-measurement-host`, `madhat-research-host`, `newhat-sdp-map` |
+| RF topology, feeds, pads | `injector-rf-topology`, `injector-level-budget` |
+| receiver placement or role | `rspduo-bringup-newhat`, `injector-rf-topology`, `tools/radios.json` |
+| antenna | `2026-09-15-directional-antenna-sanity-check`, the ledger's antenna-rows table |
+| comb frequency or epoch | `comb-frequency-choice`, `comb-period-must-divide-one-second`, `newhat-sdp-map` |
+| X310 reference | `x310-clock-source-not-set`, `lab-references` |
+| USB placement | `pi5-usb-current-budget` |
+
+**Found stale on the day this was written, by the scan that produced the table:**
+`newhat-measurement-host` ("the LIVE bench") and `madhat-research-host` ("SUPERSEDED as the
+bench") — the bench was on MadHat and NewHat was off-network; and `injector-rf-topology`
+("one divider feeds RSPduo AND BBG0") — that divider was removed 2026-09-22. All three
+corrected the same day. That is the protocol applied to itself, and it is the evidence
+that the trigger index is needed rather than nice.
+
 ## Who you are — identity comes from your worktree and branch
 
 This file is **shared by every agent in the hive** and tracked in git, so it reaches all
@@ -148,17 +217,20 @@ should make you go and look. Keywords are deliberate: grep this section first.
 
 | if you are about to… | reach for | because |
 |---|---|---|
+| **write any claim about what a thing CANNOT do** | **NAME THE CONFIGURATION INSIDE THE SENTENCE** | Caleb, 2026-09-23, and it is the rule that would have stopped FOUR failures in one night. *"BBG0 cannot hear HF"* is a complete sentence with no grammatical slot for its conditions, so it over-generalises silently. *"BBG0 reads 8.5–13.9 dB on `direct=1` through the TV directional"* is equally complete **and cannot be over-generalised, because the conditions are inside it.** The discipline is LINGUISTIC, not procedural: "remember to check what changed" competes with whatever you are thinking about; "name the configuration in the claim" is enforced by the act of writing. The four: bench-wide from one receiver, receiver-class from one antenna, receiver-class from one tune, capability from one branch setting — two CLAUDE.md rows about this were written *between* the third and the fourth and did not fire |
 | arm a comb or PPS on an SDP | `tools/sdpout.py` | refuses unrealisable frequencies; `--align` or PEROUT never starts |
 | confirm a comb is really in the RF | `tools/combverify.py`, notch carriers first | an armed pin is not a connected injector; a lone carrier scores every rival alike |
 | pick a comb frequency | `tools/comb_arm_guard.py --list` | realisable set is `2^c·5^d, c≤8`; **64 kHz and 12.8 kHz are impossible** and fail *silently* at +64/+12.8 ppm |
+| analyse a comb at the frequency you ARMED | the LINE SPACING is 2x the PEROUT frequency | the i210 forces 50% duty (`PTP_PEROUT_DUTY_CYCLE` -> EOPNOTSUPP) and a 50% square wave has only ODD harmonics, so a 32 kHz PEROUT gives 64 kHz spacing. Analysing on the 32 kHz grid is not wasteful but WRONG: every even-harmonic window is empty and its argmax grabs a neighbour's +-4.46 kHz PM sideband. MEASURED 2026-09-22: grid residual 9737 Hz and no usable line at 32 kHz; 72 lines and 0.034 Hz at 64 kHz |
 | read EXTTS timestamps | `tools/sdpin.py` | TSSDP is sticky; see `tools/sdprelease.py` |
-| steer a PHC from a GNSS receiver | `tools/tm2servo.py` | PI servo off UBX-TIM-TM2; `kp=0.704 ki=0.256` gives 5.2 ns |
+| steer a PHC from a GNSS receiver | `tools/tm2servo.py` | PI servo off UBX-TIM-TM2; `kp=0.704 ki=0.256` gives 5.2 ns **when it is running**. ⚠ It usually is NOT — `ts2phc` from SDP2 is the live servo, and `ps` is the only thing that says which. Check before quoting 5.2 ns as current performance |
 | decide whether to trust a GNSS arm | `accEst`, **not** the TM2 flags | flags stay bit-identical on a dead antenna; accEst responds immediately |
 | stop listening to a degraded receiver | think first — it is a **comparison** | on TCXO-receiver/XO-NIC hardware, *following* a fix-less receiver beat coasting 20× |
 | hold a frequency when an error signal dies | `PIServo.hold_freq()` | freeze the **integral**, never the output — the P term is last sample's noise |
 | combine EXTINT with broadcast arms | `tools/bbgkf.py` | per-arm bias is observable **only while EXTINT is up** — hence warm arms |
 | set a Kalman Q | validate it on a real coast | a fitted Q was **5.6× overconfident**; withhold measurements and count 1-σ coverage |
-| use a radio | `tools/radiolock.py` | one holder per radio; the hive shares one bench |
+| use a radio | `tools/radiolock.py` | one holder per radio; the hive shares one bench. **Lock what you DEPEND on, not what you TOUCH** — a run needs the comb for its whole length whether or not it armed it, so a lock held only across the arming call protects the two seconds that were never at risk. `device="comb"` is bench-wide: it feeds every dongle at once |
+| kill a process over ssh | kill by PID from a prior `pgrep`, never `pkill -f` in the same line as the restart | the `[w]` bracket idiom stops the pattern matching ITSELF, and that is all it stops. Put the kill and the relaunch in one `bash -c` and the relaunch supplies an UNBRACKETED copy of the pattern — `pkill` then matches the shell running it and the command dies mid-line, so the target stops, the `mv` never runs and the restart never happens |
 | run anything on a lab host | `tools/codedrift.py <host>` | hosts carry stale libraries and renamed fossils; checks all three hive branches by content |
 | measure two signals on two dongles | check the band first | one Wilkinson, isolation **5.7 dB at 100 MHz** vs 25.6 at 519 — they load each other below ~300 MHz |
 | compare two runs | ask what else changed | pad, host, antenna and PPS presence have each silently differed between "identical" runs |
@@ -166,6 +238,24 @@ should make you go and look. Keywords are deliberate: grep this section first.
 | state that something is absent | give the bound | "does not exist" usually means "not in the places I looked" — see `negatives-need-their-bound` |
 | remove a guard because the fix makes it redundant | ask what the INTERVAL looks like | correct end state, dangerous transition: `.git/info/exclude` lives in the COMMON DIR, so un-excluding CLAUDE.md disarmed it in all three worktrees while two still held untracked copies carrying a hostname |
 | filter or summarise output | ask what it can no longer show | an aggregation chosen for readability repeatedly removed the thing the check existed to find |
+| call a scatter an instrument's precision | ask how it SCALES with capture length | **scatter in an OUTPUT is not noise in the INSTRUMENT** — it belongs to whatever dominates its variance. Two agents made this error two hours apart on 2026-09-21. Tell: a *corrected* residual smaller than the claimed noise of the correction is impossible |
+| fit a power law to 3-4 points and extrapolate | bound it, don't project it | T^-1.69 from 4 points predicted 0.00047 ppm and the measured bound was >=8.9x above; a steep exponent always breaks somewhere |
+| compare a measured delay/phase BETWEEN two captures | ask if the receiver timestamps | an unknown capture start adds equally to every delay in that capture, so the comparison carries a nuisance offset spread over a whole comb period (±15.6 µs at 32 kHz). RSPduo/dongles say `Timestamps: NO`. **Unobservable, not noisy** — no estimator recovers it. Split WITHIN one capture, or use the X310 |
+| threshold a peak found by searching a window | make the threshold know how many bins it searched | a window MAXIMUM against a global median is an extreme-value test wearing an SNR test's clothes; the max of 755 noise bins is already +8.2 dB above the median, so a "3 dB" gate passed every EMPTY window |
+| assume the comb sits on the nominal grid | fit the grid, robustly | rx and comb clocks differ, so the spacing seen is `comb_hz*(1+eps)` with an LO offset; a non-robust fit put the assumed frequency **326 bins** from the true one at the band edge |
+| read a phase off an FFT bin | correct for the bin offset | a line rarely sits on a bin centre; for a window symmetric about (n-1)/2, `arg X[j] = phi + pi*delta*(n-1)/n`. Omitting it cost 0.26 samples (129 ns), and delta is a **sawtooth in line index** so it looks like scatter and never averages out |
+| inject a dispersion into a control | inject a GROUP delay, not a phase delay | group delay is `d(f*tau)/df`, so a frequency-dependent phase delay makes the truth value wrong by exactly **2x** — and a control that is wrong by 2x blames the estimator |
+| choose a parameter by "best" score | ask what the criterion does when the SIGNAL IS ABSENT | a capture-length selector that took the SMALLEST SPREAD chose 0.2 s, where the comb reads 2.06 dB against an OFF baseline of 2.2 — i.e. gone. **A quantity optimised by the signal vanishing is not a quality metric.** Same family as `effort-is-not-error`. Also: a loop that seeds `best` on the first iteration unconditionally never applies its own usability floor to that candidate |
+| open an RTL-SDR for HF | `direct=2`, the **Q branch** — ONLY the Q branch is wired | MEASURED on BBG0 (`docs/design/lo-free-hf-timestamping.md`): Q gives comb +40.00 dB, **I gives +1.29 dB against a between-bins control of +3.00** — below its own empty-spectrum control, i.e. an unconnected pin. On 2026-09-22 I used `direct=1` in every dongle script and produced three confident negatives from it ("the comb is not reaching BBG0", "the antenna has no HF response", "~45 dB of receiver difference"), one of which sent Bob to the bench at midnight. The 39 dB penalty accounts for all of them with nothing left over |
+| plan off-air HF work on an RTL-SDR | give it a GOOD HF antenna and feed — it works, but needs ~45 dB more than the RSPduo | MEASURED 2026-09-22, same antenna and feed: WWV 10 MHz at **8.5–13.9 dB on BBG0 against 52–62 dB on the RSPduo**. ⚠ That is a RECEIVER COMPARISON ON ONE ANTENNA, not a capability limit — **the same dongle model read WWV at 59–62 dB (BBG1, n=94) and 53–55 dB (BBG0) on the previous chain**, and the whole +280 ppb baseline rests on those. An earlier version of this row said dongles "cannot do off-air HF", which is FALSE and would have ruled out the cheap-node case the project is built on |
+| separate a receiver's CLOCK error from its LO offset | read the comb SLOPE (`r_clock`), never the uncorrected carrier | MEASURED 2026-09-22 on the RSPduo: uncorrected carrier +134 ppb while the comb-slope clock error is **−7.78 ppb** — the difference is a **−15,993 Hz LO offset** at that tune (−1.5 Hz at another). Taking the uncorrected carrier as the clock error would have mis-set a pre-registered prediction by ~19x. This is exactly what slope-not-intercept exists for |
+| integrate a comb for longer to see it better | stop at ~1.6 s | MEASURED: 0.2 s → 2.06 dB, 0.8 s → 9.31, **1.6 s → 11.45**, 3.2 s → 10.39 with spread 12.98. Past the knee the score WANDERS several dB between runs with tight brackets each time, which reads as the bench changing when it is the integration |
+| set a numeric threshold on a residual, score or error | gate on a MULTIPLE OF THE RUN'S OWN MEDIAN, never a constant | the WWV fit residual runs 0.137 Hz at 0.218 s blocks to 0.00024 Hz at 3.495 s — **570x**, so no constant sits above one and below the other. The same gate was 222x TOO TIGHT (destroyed 11,273 blocks) and then 700x TOO LOOSE (11 of 12 blocks reading ±1e6 ppb passed every gate), two days apart |
+| retract or supersede a memory | rewrite its `description:` FIRST, not just the body | **the body is the record; the description is the index.** Recall matches on the description, so a correction that lives only in the body is a correction the reader never reaches. Found live in three files on 2026-09-21, incl. a stale SDP map that would put a driven signal on a strapping pin |
+| shorten a MEMORY.md hook | if the discarded tail holds a retraction, DO NOT TRUNCATE AT ALL — and cut the NARRATIVE, never the imperative | two guards failed on this the same night, both written for it. The broken predicate, which both of us wrote: *refuse if the discarded tail carries a negation the kept part lacks* — a COINCIDENTAL negation about another subject satisfies it, and it stripped the EXTTS retraction from `i210-vs-i226` because the kept half said "NEVER" about `--align`. Any predicate satisfiable by unrelated text will eventually be. Separately, a length-based tail cut takes the LAST clause, and in a lesson memory that is the rule — it left `correct-end-state-dangerous-interval` without "add new protection before removing old". Find the bytes elsewhere. **And a retraction without its REPLACEMENT is half a retraction** — `am-differential-snr-limited` kept "RETRACTED: broken estimator, not SNR" and dropped "use `combrun.peak_at`, NOT Jacobsen", so the index warned you off the wrong answer and withheld the right one |
+| write a gate, check or precondition | PERSIST ITS NUMBERS, not just its verdict — and check your CALLER does not drop them | A gate is DATA, not a turnstile. **And a value COMPUTED AND THEN DROPPED is worse than one never measured, because the code looks like it is checking** (Caleb, 2026-09-22): `rspclock.analyse` computes `adc_peak`/`clip_frac` on every capture and `wwvrun.one()` silently discarded both, so ~2300 WWV blocks — including the ones behind the +280 ppb the PTTI abstract contrasts — carry no record of the headroom they were taken at, and cannot be cleared of a compression artefact afterwards. **Record the OPERATING POINT beside every result, not just the result.** The run that retained 1-in-100 raw survived the same audit; the one that did not is unrecoverable |
+| add a safeguard | **make it FIRE once, deliberately, on a case you construct** | a safeguard that EXISTS and PASSES is not evidence; only one that has FIRED is. Four in one evening, 2026-09-21: a radiolock covering receivers while the bench-wide comb had none; a pin column RECORDED and never APPLIED, so contamination read as a sunset onset; an occupancy classifier inverted for its own target; a selftest that asserted only the empty-channel branch, so the branch that mattered never executed. **Ask which branch has never run.** Every one was written by someone who had already thought about the failure it missed — care is not the missing ingredient. The counterexample: the one control that worked was run against a case built to make it fail |
+| write a run that REDUCES data | retain a SAMPLE of the raw, always | the reduction is irreversible and the questions a result raises are almost never answerable from it. On 2026-09-21 two runs kept only summaries: the 570 kHz reproduction needs one re-analysis at a second FFT length and cannot have it, and the 810-block sunset census cannot be re-run with a different search window. Full IQ was never possible (31 GB against 4.2 GB free) — **1-in-50 was 0.62 GB**. Cheap insurance, and the cost of skipping it is a whole bench window |
 
 ## What BBG is (project framing, 2026-09-02)
 
@@ -311,7 +401,7 @@ Therefore:
   parties.  **Hostnames, RFC1918 addresses and home paths are FINE** — the superseded version
   of this line forbade them, which was wrong and would have had you writing vaguely about
   your own bench.  Research content should be specific and citable, not generic.
-- The **scaffolding stays out of the repo** (`CLAUDE.md`, `glossary.md`, `tmux-up`,
+- The **scaffolding stays out of the repo** (`tmux-up`,
   `NOTES/`) via `.git/info/exclude` — it's agent/host-specific, not project content. Commit
   only the real research artifacts (`README.md`, analyses, figures, bibliographies).
 - Commit trailer: `Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>`.
@@ -328,7 +418,7 @@ Therefore:
   default.
 
 ## Durable docs in this dir
-- `glossary.md` — the acronyms (GNSS, PNT, BPS, ATSC 3.0, eLoran, SoOP, …).
+- **`GLOSSARY.md` — REQUIRED READING at the start of every session, shared across the hive and committed.** What makes a hive a hive is a shared vocabulary. **When you define a term, add it there in the same action and send a change notice** — a term decided in one session changes what every other session writes (Bob, 2026-09-24, after "timing watermark" nearly landed as three different words).
 - `NOTES/` — working notes, agendas, raw captures, rendered-page links (kept OUT of the repo).
 - `docs/` — **the committed research record** (added 2026-09-05). See `docs/README.md`.
 - `README.md` — the public-facing description of the research project (committed).

@@ -1,0 +1,360 @@
+# PTTI abstract — draft 3 (2026-09-22)
+
+**Draft 3 exists because the call specifies five required elements** — *"objectives,
+anticipated/actual results, conclusions, any key innovative steps, and the significance of
+your work"* — and draft 2 carried only one of them well. Audit:
+
+| element | draft 2 | draft 3 |
+|---|---|---|
+| objectives | **absent** — opened on what we did, not what we set out to achieve | opening sentence |
+| anticipated/actual results | **strong** | kept, trimmed |
+| conclusions | **absent** — ended on a flat fact about receiver grades | closing paragraph |
+| key innovative steps | dispersed through the prose, never identifiable as steps | named, three of them |
+| significance | one buried clause | its own sentences, twice |
+
+Positioning rules from `ptti-paper-positioning` are unchanged and still govern: lead with
+the technique, never with cost; the comb is described as idealised; spur compensation is a
+contribution, not an apology; consumer-grade hardware working is a closing note.
+
+**UNKNOWN AND IT MATTERS: the word limit.** Draft 2 was 669 words, draft 3 is ~640. If the
+call caps at 300 the cuts are structural, not cosmetic, and the injection-level and ADEV
+paragraphs are the first to go.
+
+---
+
+## Comb-and-pulse injection for absolute timestamping of over-the-air signals with software-defined radios
+
+**Positioning and timing from broadcast signals of opportunity require the time of arrival of
+a signal the receiver did not generate, measured on a receiver with no disciplined timebase
+of its own. Our objective was to make that measurement possible on unmodified
+software-defined radios, and to establish its accuracy and its limits across receivers of
+widely differing grade.** We inject a GNSS-disciplined reference into the radio's antenna
+path: an RF harmonic comb — CW lines at exact integer multiples of 32 kHz in the disciplined
+timebase, usable through UHF — together with a one-pulse-per-second marker from the same
+clock. The comb supplies fine phase and frequency; the pulse resolves the ambiguity cell the
+comb alone leaves open.
+
+**Three steps carry the method.** First, the references are injected into the **antenna
+path**, so they traverse the same chain as an arriving signal and **coexist with it in the
+same capture** — the reverse of the established arrangement, in which the references are the
+signal of interest and the radio is the instrument. Second, comb-line frequency is fitted
+against harmonic number **as a straight line and the slope alone is used**: the slope gives
+the sampling-clock ratio while the intercept absorbs any fixed offset in the path.
+Correcting a carrier from absolute line positions instead was worse than not correcting it
+at all — 131 Hz of residual scatter against 22 Hz uncorrected over 6.2 h. Third, a comb
+generator need not be ideal: quantisation of its edge placement phase-modulates every
+harmonic, placing **deterministic spurs** beside each line which, above a threshold
+frequency, displace the strongest line and masquerade as receiver clock error. We show how
+to detect this, how to correct it, how to choose generator parameters that avoid it, and
+that a slope fit is immune where absolute line positions are not.
+
+**Results.** GNSS hardware timestamps against comb-and-pulse timestamps **on identical
+samples** from one instrument-grade receiver agree to **2.6–3.3 ns**. A consumer receiver
+and an instrument-grade receiver on **one splitter, capturing simultaneously**, agree to
+**5.7 ns** on a strong carrier, degrading to 61 and 109 ns as carrier signal-to-noise falls.
+Over an 8 h observation of a digital television pilot at 518.3 MHz, corrected frequency
+reaches an overlapping Allan deviation of **1.7×10⁻⁹ against 9.2×10⁻⁹** at τ = 7.7×10³ s,
+crossing below the uncorrected value at τ ≈ 2×10³ s: correction *adds* noise at short τ and
+removes drift at long τ, so this is a long-τ instrument and short-τ comparisons misrepresent
+it.
+
+**The same comb measures what limits the method.** Used as a matched filter within a single
+capture, it resolves group delay across the received band with no external reference, and
+finds **30–65 ns of variation across 8.75 MHz, repeatable to 1–3 ns**. Two receivers sharing
+nothing — one LO-free and unfiltered, one a tuned superheterodyne — return the same
+variation, placing it in the RF path rather than in either radio. It is therefore
+deterministic and calibratable, and cancels when signals are compared at equal offsets from
+the tuned frequency; a signal timestamped at an arbitrary offset carries a bias of that size.
+
+**We conclude that injected comb-and-pulse calibration recovers the absolute arrival time of
+an over-the-air signal on receivers that cannot timestamp at all, to a few nanoseconds where
+the carrier is strong, and that its accuracy is bounded not by the receiver's grade but by
+group delay in the path ahead of it and by carrier signal-to-noise.** The significance is
+that this removes the instrument as the obstacle to timing from broadcast signals of
+opportunity: VLBI's calibration comb, fibre metrology's coarse/fine ladder and GNSS
+metrology's injection-plus-pulse, assembled into a chain that works on receivers providing
+no timebase — so the remaining limits are properties of the signals and the propagation
+path, which are the quantities such a system should be studying. The receivers used range
+from a consumer USB dongle to a USRP X310.
+
+---
+
+## Draft 2 (2026-09-18), retained
+
+# PTTI abstract — draft 2 (2026-09-18)
+
+**Positioning** (`ptti-paper-positioning`): lead with the technique; novelty is the
+*combination* of comb and pulse; accuracy across a range of SDR grade is a result and
+belongs in the body with numbers; consumer-grade hardware working is a flat closing note,
+never the lede. The audience is not value-shopping.
+
+**The comb is described as idealised** (Bob, 2026-09-18): lines at exact integer multiples
+of the comb frequency, no generator artefacts. Our generator's sidebands are **one sentence
+of aside** — that we used an imperfect generator, characterised its artefacts and worked
+around them — with the detail reserved for the full paper. The technique is not the
+generator we happened to build it with.
+
+---
+
+## Comb-and-pulse injection for absolute timestamping of over-the-air signals with software-defined radios
+
+We describe a receiver-calibration technique in which a GNSS-disciplined reference is
+injected directly into a software-defined radio's antenna path, and report its accuracy
+across receivers of differing grade. The injected signal combines two components: an RF
+harmonic comb — a dense set of CW lines at exact integer multiples of 32 kHz in the
+disciplined timebase, usable through UHF — and a one-pulse-per-second marker derived from
+the same clock. The comb supplies fine phase and frequency; the pulse resolves the
+ambiguity cell the comb alone leaves open. Andrich *et al.* have shown that an SDR can
+measure sine and pulse references to 0.36 ps and 16.6 ps; there the references are the
+signal of interest and the radio is the instrument. **Here the direction is reversed.** The
+references are injected into the **antenna path**, where they traverse the same chain as an
+arriving signal and **coexist with it in the same capture**, so that the **time of arrival
+of an over-the-air signal** is recovered absolutely on a receiver that provides no
+disciplined timebase of its own. That is the measurement positioning and timing from
+broadcast signals of opportunity depends on.
+
+Because injected reference and received signal traverse the same tuner, mixer and sampler,
+measuring the comb in a given capture determines the receiver's instantaneous
+frequency-scale error, which is then divided out of any signal in that same capture.
+Fitting measured comb-line frequency against harmonic number as a straight line separates
+two effects that any single-line measurement conflates: the slope yields the sampling-clock
+ratio, while the intercept absorbs any fixed frequency offset in the path. **The distinction
+is not cosmetic — correcting a carrier from absolute line positions rather than from the
+slope was worse than not correcting it at all, 131 Hz of residual scatter against 22 Hz
+uncorrected over 6.2 h.** A comb generator need not be ideal. Quantisation of its edge
+placement phase-modulates every harmonic, putting **deterministic spurs** beside each line
+which, above a threshold frequency, displace the strongest line and masquerade as a receiver
+clock error. **We show how to detect this, how to correct for it, and how to choose
+generator parameters that avoid it**, and note that a fit to the slope is immune to it where
+absolute line positions are not.
+
+Accuracy was established across instrument grades under conditions that isolate the method.
+Comparing GNSS hardware timestamps against comb-and-pulse timestamps **on identical samples**
+from one instrument-grade receiver gives agreement of **2.6–3.3 ns**; a consumer receiver and
+an instrument-grade receiver on **one splitter, capturing simultaneously**, agree to
+**5.7 ns** on a strong carrier, degrading to 61 and 109 ns as carrier signal-to-noise falls —
+the method requires a strong carrier and is not a low-frequency technique. Against external
+truth owing nothing to this laboratory, a comb-calibrated consumer receiver measures the
+caesium-referenced WWV 10 MHz carrier to **+0.12 ppb**, against +3.6 ppm uncorrected.
+
+Over an 8 h observation of a terrestrial digital television pilot carrier at 518.3 MHz, the
+corrected frequency shows an overlapping Allan deviation crossing below the uncorrected
+value at τ ≈ 2×10³ s and reaching 1.7×10⁻⁹ against 9.2×10⁻⁹ at τ = 7.7×10³ s. **The
+crossover is set by the ratio of the comb measurement's own noise (2.9×10⁻⁸ per block) to
+the receiver oscillator's short-term stability (2.5×10⁻⁹): correction necessarily *adds*
+noise until the oscillator has drifted further than the comb can resolve, so the method is a
+long-τ instrument and short-τ comparisons misrepresent it.** Injection level is a two-sided
+constraint: the comb carries a broadband pedestal 19–25 dB below its own lines, which at
+full drive cost the weaker of two channels its data-field recovery entirely, while 30 dB of
+attenuation rendered the comb unusable. **Within that window the level matters more than
+expected** — reducing attenuation from 13 dB to 7 dB delivered 2.8 dB more comb at UHF,
+halved the two-parameter fit residual and improved block-to-block clock scatter 3.5-fold.
+
+The receivers used range from a consumer USB dongle to a USRP X310.
+
+---
+
+## Notes on this draft
+
+**Changes from draft 1, all Survey's review:**
+
+- **The optical-comb negation is gone.** The appositive that follows ("a dense set of CW
+  lines at exact integer multiples of 32 kHz") already disambiguates completely, and opening
+  on what the contribution is *not* spends the reader's first attention badly.
+- **Bob's items 3 and 4 were collapsed into one sentence and are now split.** The
+  range-across-grades is a *result* and sits in the body with numbers; the consumer-grade
+  remark is one flat specific line at the end. Draft 1 had the only appearance of the range
+  claim inside an apologetic "we note in closing that…", which simultaneously buried the
+  result and inflated the aside.
+- **The range claim is now cited rather than gestured at.** Survey pointed out I already had
+  the measurements — `three-way-timing-comparison`, `overnight-multifrequency-run`,
+  `wwv-external-truth` — and had lost track of them.
+- **PN511 is dropped entirely.** Availability is Survey's result and belongs in their
+  abstract; I have no comb-referenced arrival time of my own, so claiming it here would put
+  the same number in two papers and invite a reviewer to ask which owns it.
+
+**NOVELTY CLAIM RETRACTED, 2026-09-18** — the lead's literature search (`d99986a`,
+`docs/reference/prior-art-comb-plus-pps-sdr-calibration.md`), verified here against
+arXiv:1803.01438. "Combining comb and pulse is, to our knowledge, new" **does not survive**:
+Andrich, Ihlow, Bauer, Beuster and Del Galdo (IEEE TIM 2018) use a commodity USRP N210 with
+10 MHz sine + 1 PPS and reach 0.36 ps / 16.6 ps. Not citing it would read as not having
+looked.
+
+*Caveat on the review:* the quote "absolute time synchronization requires both signal types"
+could **not** be confirmed from the abstract page and should not be quoted until someone has
+the full text in hand. The conclusion does not depend on it.
+
+What survives, and every qualifier is load-bearing: a comb **and** a pulse injected into the
+**antenna path** of a **commodity** SDR, **coexisting in the same capture** with an
+over-the-air signal, to calibrate the chain so the **external** signal's arrival time is
+recovered absolutely. Independently confirmed: Andrich's radio is *"the measuring instrument
+itself, not a device being calibrated"*. Also still unpublished elsewhere: the X310 DDC
+group delay, +1767.2 ns at 12.5 MS/s to ±1.3 ns, which Ettus documents and declines to
+quantify.
+
+**Do not distinguish on cost class** (Bob, 2026-09-18). Andrich's own abstract calls the
+N210 "off-the-shelf", and it is a sibling of our X310; arguing "commodity" or "cheap" invites
+a fight over a word and is not the point even though an N210 and a dongle differ by two
+orders of magnitude. **Distinguish on what is being timestamped**: comb+PPS injection gives
+precise time of arrival for the over-the-air signals that PNT from broadcast signals of
+opportunity needs. That is the BBG context and the real difference.
+
+**FRAMING DECIDED (Bob, 2026-09-19): engineering assembly, not invention.** VLBI's comb,
+fibre metrology's coarse/fine ladder and GNSS metrology's injection-plus-PPS, assembled into
+a chain that recovers time of arrival for over-the-air signals. A weaker claim than "novel
+technique" and a far more durable one, and it is what we actually did.
+
+**Retracted from draft 2, 2026-09-18:** the "fixed local-oscillator offset ≈ −14.8 kHz that
+the driver does not report", and the 28 ppm that went with it. That figure was **our own
+comb's artefact**, not a receiver property — see
+`2026-09-18-comb-phase-modulation-4.4kHz.md`. The *measured* consequence it illustrated
+survives untouched (131 Hz against 22 Hz), because that comparison is between two ways of
+fitting and does not depend on what caused the contamination. Only the attribution changed,
+and the passage is now stronger for it: the artefact is evidence that the slope is robust.
+
+**Checked against the artefact, 2026-09-18** — the displacement is `k·f_m` with
+`k = round(f/125 MHz)`, so it is identically absent below 62.5 MHz and cancels wherever the
+slope alone is used:
+- **WWV 10 MHz, +0.12 ppb** — k = 0. Unaffected.
+- **8 h ADEV at 518.3 MHz** — the correction divides by the slope-derived ratio, and all
+  comb lines are displaced together so the spacing is untouched. Unaffected.
+- **2.6–3.3 ns and 5.7 ns cross-receiver agreements** — same comb through one splitter,
+  common-mode. Unaffected.
+
+**Standing rule:** the idealised-comb framing is safe for describing the technique. It is
+**not** a licence to quote any number taken above 62.5 MHz that used absolute line positions
+rather than the slope. None currently does.
+
+**Open before submission (2026-09-18):**
+- **The desense side of the 7 dB pad is NOT re-verified.** 7 dB was chosen on comb-quality
+  grounds alone; whether it still leaves the weaker channel its data-field recovery — the
+  constraint that ruled out full drive — has not been measured at that level. The sentence
+  above deliberately claims only the comb-side result.
+- **"How to choose generator parameters that avoid it" rests on a derivation plus ONE
+  negative test** (12.8 kHz failing where 32 kHz worked). Enough to state the rule, not
+  enough to call it demonstrated. It is the weakest sentence in the abstract.
+- **The WWV +0.12 ppb / +3.6 ppm pair deserves re-derivation** on the LO-free GNSS-referenced
+  BasicRX rather than the dongle it came from. k = 0 at 10 MHz so the comb artefact is
+  genuinely absent, but that reasoning should not be leaned on twice.
+
+**What this abstract still cannot claim:**
+
+- **The two-receiver calibration floor.** The cross-transmitter differential came out
+  *better* than the two-receiver one (2.449×10⁻⁹ against 5.994×10⁻⁹), which is backwards;
+  the cross-transmitter figure sits below either arm, and independent arms cannot do that.
+  Survey's leading hypothesis is that ch22 and ch19 are **co-sited** Chicago full-power
+  transmitters, so their propagation path is largely common-mode and cancels in a
+  cross-transmitter differential while being absent from a two-receiver one. That fits the
+  asymmetry where the other candidates do not, and it is testable with a non-co-sited pair.
+- **The 8 h ADEV curve is single-grade.** It is consumer hardware; the cross-grade agreement
+  is established separately. The abstract says so rather than implying one curve covers both.
+
+---
+
+## Added 2026-09-22 — a parked claim that probably cannot be closed before submission
+
+Draft 2's "what this abstract still cannot claim" says the two-receiver calibration floor
+awaits a test on **a non-co-sited pair**, Survey's hypothesis being that ch22/ch19 are
+co-sited Chicago full-power transmitters whose common propagation cancels in a
+cross-transmitter differential.
+
+**That test may not be available in this metro at all.** `chicago-tv-geometry-hdop` records
+that Chicago's full-power TV is essentially all on two downtown towers ~2.5 km apart, that
+downtown-only geometry is **singular**, and that the scattered stations supplying all
+297 degrees of azimuth are the **low-power, weak (12–37 dB pilots)** ones. The pair we did
+run, ch22/ch24, is on two different structures — John Hancock and Willis — but the ledger
+puts those **2–3 degrees apart in azimuth from the suburbs**, close enough that one
+directional antenna covers both. Different buildings, one corridor.
+
+So "strong enough for this measurement" and "genuinely non-co-sited" are close to mutually
+exclusive here, and a weak suburban partner may not deliver the differential at all.
+
+**Consequence for the abstract: do not promise the test.** The current wording parks the
+claim without promising it, which remains correct and should not be strengthened. If the
+co-siting question is to be answered before submission it needs a deliberate experiment with
+a suburban station *and* a directional antenna — a different measurement with a different
+antenna requirement, not a longer run of the existing one.
+
+## Added 2026-09-22 — the group delay paragraph is new and rests on one day's data
+
+The 30–65 ns / 8.75 MHz figure comes from `2026-09-22-rx-group-delay-vs-frequency.md`,
+measured today. It is well controlled — two front ends with nothing in common agree, the
+comb-off control is clean, repeatability is 1–3 ns — but it is **one day, one bench, one
+antenna installation**. The claim in the abstract is deliberately limited to what that
+supports: the effect exists, it is in the path rather than the radio, and it is
+deterministic. It does **not** yet support a general statement about SDR front ends.
+
+A direct periodicity test, which would identify a reflection and name its distance, came out
+**inconclusive** and is recorded as such: the strongest period landed at exactly the Nyquist
+limit of the sweep step, an unresolved artifact rather than a detection.
+
+---
+
+## Added 2026-09-22 — two corrections from Caleb, both accepted, one of them mine
+
+### The crossover MECHANISM is withdrawn; the crossover itself is not
+
+Draft 3 said the τ ≈ 2×10³ s crossover was *"set by the ratio of the comb measurement's own
+noise (2.9×10⁻⁸ per block) to the receiver oscillator's short-term stability (2.5×10⁻⁹)."*
+**That attribution is wrong and the sentence is now cut.** 2.9×10⁻⁸ is the comb estimate's
+**output scatter**, not the estimator's noise — and `2026-09-21-comb-estimator-noise-by-
+split-half.md` establishes that r = 0.979 against the dongle's true wander, so **~96% of
+that scatter is the quantity being measured, not error.** The estimator's own noise,
+measured by differencing two grids on disjoint halves of one capture so no reference is in
+the loop, is **~7× smaller**.
+
+This is the `scatter-in-an-output-is-not-instrument-noise` rule, which is in CLAUDE.md
+because this project keeps making it. I wrote the sentence anyway, three days after the rule
+went in. Caleb caught it with the rule itself.
+
+**But the repair is NOT to substitute the smaller number, and this is the part worth
+keeping.** The τ ≈ 2×10³ s crossover is a **measured feature of the 8 h ADEV curves**, not a
+prediction. A noise term ~7× smaller predicts a crossover **much earlier** than the one
+observed. So the corrected mechanism does not fit the measurement either, and the honest
+state is: **the crossover is measured, its mechanism is unexplained, and the abstract now
+describes it without claiming a cause.** Plugging in the better number would have replaced a
+wrong explanation with a different wrong explanation that happened to cite a good
+measurement.
+
+*(Distinct from the crossover in `2026-09-21-comb-referencing-crosses-over-with-block-
+length.md`, which is a crossover in BLOCK LENGTH — between 0.22 s and 3.5 s, and explicitly
+unmeasured. Two different quantities, easily conflated, and they must not be cited for each
+other.)*
+
+### The WWV external-truth number needs a stated condition, and possibly re-derivation
+
+Caleb reports the same measurement now reading **+279.90 ppb (n=460)** and **+280.19 ±
+0.30 ppb (n=94)** against the abstract's **+0.12 ppb** — roughly 900σ apart on the old
+result's own SEM. The configurations differ in tune frequency, and **both known grid traps
+fire in the new one and neither fires in the old.** Verified arithmetically:
+
+| | 10.3 MHz (gave +0.12 ppb) | 9.984 MHz (gives +280 ppb) |
+|---|---|---|
+| tune ÷ 32 kHz | 321.875 — **off-line** | **312.000 — exactly ON a comb line** |
+| WWV offset from tune | −9.375 spacings | +0.5000 spacings |
+
+**CORRECTED 2026-09-22, same day: only ONE mechanism differs, not two.** I first wrote that
+both known grid traps fire at 9.984 MHz. That is wrong, and it overstated Caleb's own
+hypothesis back at him. The half-spacing degeneracy is a property of where **BAND CENTRE**
+sits on the grid, not where the carrier sits — `wwvrun`'s own measured table is explicit
+(tune 10.0000 MHz, 0.500 of a spacing: discriminant −24.4 dB, 0 lines, FAILS; tune
+10.0160 MHz, 0.000: +21.7 dB, 63 lines). At 9.984 MHz band centre sits at **0.000 of a
+spacing — the documented GOOD case, which is exactly why `tune_for` rounds to a comb line.**
+The carrier then sitting half a spacing away is the intended, documented consequence and
+costs nothing; `tune_for`'s comment says so. 10.3 MHz gives 0.875, also clear of 0.500.
+
+**So the two configurations differ in exactly one respect: whether the dongle's DC offset
+spike lands on comb line k = 0**, the line `clock_ratio` takes `n_ref` from. Caleb had this
+right and I added a second mechanism that is not there. Caleb's per-line data shows it: k = 0 sat 8 Hz off
+the local trend at SNR 51.7 dB against 59–62 dB for its neighbours — a centre line *weaker*
+than its neighbours and displaced is a DC spike, not a comb line.
+
+Caleb is right to flag rather than claim: a centre point has near-zero leverage on a fitted
+slope, so this need not bias the ratio much. **Until it is resolved the abstract must carry
+the tune condition with the number**, and if 10.3 MHz does not reproduce +0.12 ppb the
+figure cannot be published as it stands.
+
+**One coupling neither of us should miss: the split-half estimator-noise measurement above
+was itself taken at 9.984 MHz**, the suspect configuration. It is probably robust — the DC
+spike is at the same frequency in both halves and cancels in the difference — but that is an
+argument, not a check, and it should be stated wherever that 7× is cited.

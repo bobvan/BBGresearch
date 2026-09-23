@@ -8,21 +8,9 @@
     "",
     "Adding a radio is a change to THIS file plus the local map -- never a code change.",
     "",
-    "Dongles are addressed by SERIAL (rtl=BBG0), never by USB index: index order is not stable across replug, and taking the wrong radio's lock is a silent failure.",
-    "",
-    "NOT EVERY SHARED RESOURCE IS A RECEIVER. 'comb' is the PHC's SDP1 comb generator. It is not a radio, but it is bench-wide: it feeds the injector that reaches every dongle and the RSPduo at once, so arming it changes what EVERY receiver hears. Holding a receiver's lock does NOT protect anyone else's capture from you arming the comb -- that is a silent corruption route with no error anywhere. Take device='comb' around any arm/disarm."
+    "Dongles are addressed by SERIAL (rtl=BBG0), never by USB index: index order is not stable across replug, and taking the wrong radio's lock is a silent failure."
   ],
   "devices": {
-    "usrp": {
-      "kind": "uhd",
-      "lock": ".radio.lock",
-      "desc": "X310, WBX daughterboard -- the original bench radio"
-    },
-    "rtl-BBG2": {
-      "kind": "rtl",
-      "lock": ".radio-rtl-BBG2.lock",
-      "desc": "RTL-SDR V3 (2022) -- unplugged 2026-09-15. Better for marginal direct-sampling work (6 dB more comb, cleaner control) but NOT uniquely capable: BBG0 measured +40.0 dB comb ON/OFF and 0.998 fringe coherence in direct sampling. It is the tuner bypass, not the vintage."
-    },
     "rtl-BBG0": {
       "kind": "rtl",
       "lock": ".radio-rtl-BBG0.lock",
@@ -33,10 +21,25 @@
       "lock": ".radio-rtl-BBG1.lock",
       "desc": "RTL-SDR Blog (2026), matched pair with BBG0. Direct-sampling capability as BBG0 -- see that entry."
     },
+    "rtl-BBG2": {
+      "kind": "rtl",
+      "lock": ".radio-rtl-BBG2.lock",
+      "desc": "RTL-SDR V3 (2022) -- unplugged 2026-09-15. Better for marginal direct-sampling work (6 dB more comb, cleaner control) but NOT uniquely capable: BBG0 measured +40.0 dB comb ON/OFF and 0.998 fringe coherence in direct sampling. It is the tuner bypass, not the vintage."
+    },
+    "usrp": {
+      "kind": "uhd",
+      "lock": ".radio.lock",
+      "desc": "X310, WBX daughterboard -- the original bench radio"
+    },
+    "rspduo": {
+      "kind": "sdrplay",
+      "lock": ".radio-rspduo.lock",
+      "desc": "SDRplay RSPduo -- 1 kHz-2 GHz, 8 MHz window; the mid-grade receiver between the dongles and the X310"
+    },
     "comb": {
-      "kind": "phc",
+      "kind": "injector",
       "lock": ".radio-comb.lock",
-      "desc": "PHC SDP1 comb generator (PEROUT). Bench-wide: arming it injects into the shared splitter feeding BBG0/BBG1/RSPduo, so it must be locked independently of any receiver."
+      "desc": "the PHC injector chain (SDP0 PPS + SDP1 comb). NOT a receiver -- hold it for the DURATION of any run that DEPENDS on the comb, not merely while arming it: a sibling disarmed SDP1 under a live 2 h run on 2026-09-21 because both tools locked only the receiver, and nothing errored."
     }
   }
 }

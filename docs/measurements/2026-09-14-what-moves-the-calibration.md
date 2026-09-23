@@ -17,6 +17,30 @@ i226 PHC disciplined by `ts2phc` from the bench GNSSDO on SDP2; injected PPS on 
 Comb ambiguity **A = 1/(2·32 kHz) = 15.625 µs**. Radio held under `tools/radiolock.py`
 throughout, handed over explicitly by the lead agent.
 
+> ## ⚠ MEASURED ON A BENCH THAT IS NO LONGER THE BENCH
+>
+> Everything here was measured on an **Intel i226** (`igc`). The live measurement chain moved to a
+> reworked **Intel I210-T1** (`igb`) on 2026-09-14, on a different host. What carries
+> over is not uniform, and one result **inverts**:
+>
+> | result | transfers? | why |
+> |---|---|---|
+> | the divisor rule, `1e9 % per_ns == 0` | **yes** | integer-ns PEROUT periods are a PTP-API property |
+> | ζ = 0.639, N ≈ 0.9 (no noise averaging) | **yes** — verified | linuxptp 4.2 defaults; the new host sets no PI constants either |
+> | the closed-loop standing-bias mechanism | **yes** | general to any servo on a quantized measurement |
+> | the stale `set_time_next_pps` latch | **yes** | a property of the capture script, not the NIC |
+> | the 8 ns tick | **probably** | i210/i225/i226 share a timing core — but unverified on the i210 |
+> | the 2.78 / 3.36 ns floor | **no** | capture-path noise is physical: different silicon, board, routing |
+> | −0.085 ns/°C thermal coefficient | **no** | physical |
+> | **"`--align` is a no-op"** | **NO — IT INVERTS** | on the i210 an **unaligned PEROUT never starts at all**: 32 kHz unaligned gives nothing, ever |
+>
+> **The borrowing rule** (PePPAR-Fix, via Survey): **quantization is architectural; path noise is
+> physical.** Share a timing core and the tick transfers; capture-path figures do not.
+>
+> `phcout.py` on the new host has already been reworked — alignment is the default there and an
+> unaligned start is refused — so the tool is safe. This banner exists because **the prose was
+> not**, and someone reading the `--align` result without the part name could have stripped it.
+
 ## The one-line summary
 
 **One startup assertion retires five separate concerns:**

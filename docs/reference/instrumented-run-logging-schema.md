@@ -133,6 +133,12 @@ Recorded here because a correct log analysed wrongly is no better than a wrong l
   cell selection, i.e. pulse σ, instead.
 - **`ps` is authoritative, `pgrep` is not** — it matches its own command line, and did so again
   on 2026-09-14 while checking whether a run had started.
+- **Agreement between two wrong models is not evidence for either.** Two mechanisms proposed for
+  the same even/odd ratio were reconciled to 0.05 dB and it read as confirmation; both were then
+  refuted by a single bound (duty asymmetry gives |cos πd| ≤ 1, edge asymmetry
+  |A₊−A₋|/(A₊+A₋) ≤ 1, and the measurement exceeded both). This belongs beside *a control that
+  cannot fail is not a control*: one names a test incapable of failing, the other an agreement
+  incapable of failing.
 - **Verify a run started by its ARTEFACT, never by a process match.** `pgrep -f <script>` run
   over ssh matches the ssh command line carrying that string and reports a run that does not
   exist. Wait on the output file appearing, not on a process being found. This is itself a
@@ -165,6 +171,23 @@ Neither was visible by inspection. Both were obvious in one run against known an
 proves it does not cry wolf; it proves nothing about whether it fires when it should. If no real
 failure is on record, build one on purpose — the deliberately-walking comb run cost five minutes
 and is the strongest single row in the validation table.
+
+## Thresholds are bench-specific — re-baseline them after any hardware change
+
+`tools/combcheck.py` carries numbers calibrated on the **i226** chain: `m` scatter 4.31 ns, level
+stability sd 0.29 ns across block medians, a 1.1% outlier rate at pulse σ median 26.4. The live
+bench moved to a reworked **I210-T1** on 2026-09-14, and **capture-path noise is physical** — it
+does not transfer across silicon, board and routing, even where the timing architecture is
+shared.
+
+So the check's *logic* transfers and its *numbers* do not. **Re-baseline on a known-good run
+before trusting a verdict on new hardware**, the same way the originals were set. Until then the
+level assertion is still meaningful in a relative sense (it watches for a shift within one run)
+but the outlier-rate arm has no calibrated reference.
+
+**The general form, worth more than the instance:** a check whose thresholds came from data
+carries an implicit claim about the bench that produced them. Record which bench, and treat a
+hardware change as invalidating the numbers rather than merely as context.
 
 ## What this schema still does not cover
 

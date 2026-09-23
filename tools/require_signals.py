@@ -87,12 +87,114 @@ def comb_grid_db(x, rate, comb_hz):
     n = per * spb
     X = np.fft.fft(x[:n] * np.hanning(n))
     Pw = _notch_carriers(X.real.astype(np.float64)**2 + X.imag.astype(np.float64)**2, rate, n)
-    fold = Pw[:n].reshape(per, spb).mean(axis=0)
+    # MEDIAN, NOT MEAN, ACROSS THE FOLD ROWS. This is RULE 1's own protection -- "a median
+    # over grid points cannot be moved by a handful of carriers; the same code with a mean
+    # is moved by one" -- and this function did not have it.
+    #
+    # A comb line lands at the SAME phase in every period, so a median over periods keeps
+    # it. A single carrier lands in ONE period, so a median discards it while a mean
+    # spreads 1/per of its power into that phase bin -- which for a 60 dB carrier is
+    # +41.6 dB, six times the 8 dB gate. Positive control, synthetic, _selftest_fold():
+    #
+    #                                     mean-fold   median-fold
+    #     noise only                        +2.48        +3.58
+    #     ONE strong carrier, NO comb      +41.54        +4.41     <-- mean fabricates a comb
+    #     8 carriers, NO comb              +41.85        +2.28
+    #     real comb, no carriers           +21.30       +23.86     <-- median is also BETTER
+    #
+    # This is why the statistic read 65 dB at MF with no comb present, why notching it
+    # "clean" needed 96 notches covering more bandwidth than the band, and why a rival-grid
+    # test built on it returned a confident NO COMB on a leg that had one. Caught by Caleb,
+    # from my own dilution-by-75 arithmetic: that arithmetic describes a MEAN, so if the
+    # code means, the fault I was warning them about was mine.
+    fold = np.median(Pw[:n].reshape(per, spb), axis=0)
     on = int(np.argmax(fold))
     return float(10.0 * np.log10(fold[on] / fold[(on + spb // 2) % spb] + 1e-30))
 
 
-def pps_sigma(x, rate, decim=16, ppm=60.0, nstage=17, return_phase=False):
+PPS_MIN_SPLIT_DB   = 12.0   # MEASURED armed +37.7/+42.8, disarmed +5.2/+5.5 -> 12 sits between
+PPS_SPLIT_MIN_SECS = 5.0    # AND LONGER IS NOT BETTER -- measured, 10 MHz, n=8 nulls:
+                            #   3 s  harmonics OVERLAP (+-2 bins = +-0.67 Hz vs 1 Hz spacing):
+                            #        armed +5.9 vs disarmed +5.6 -- NO discrimination at all
+                            #   5 s  null +2.34 sd 0.65, armed +39.30  -> margin 37.0 dB
+                            #   8 s  null +5.30 sd 1.37, armed +38.76  -> margin 33.5 dB
+                            # 5 s wins on both the null and its scatter. The 3-sigma bracket
+                            # implied by that scatter is 1.6 dB, INSIDE the existing 3.0 dB
+                            # tolerance -- so nothing had to be loosened to make this pass.
+
+
+def pps_parity_db(x, rate, nh=12, floor_lo=0.5, floor_hi=1200.0):
+    """Prominence of OUR PPS by the PARITY of its 1 Hz harmonic family. Credit: Caleb.
+
+    SDP0 runs at 50% duty -- the i210 returns EOPNOTSUPP for PTP_PEROUT_DUTY_CYCLE, so
+    there is no choice about it -- and a 50% square wave has ODD harmonics only. The
+    excess of the odd harmonics over the even ones is therefore a signature of the
+    WAVEFORM, and nothing that merely raises the envelope floor can fake it.
+
+    WHY THIS REPLACES pps_sigma IN THE GATE. Two independent reasons, both measured:
+
+      * IT IS DIFFERENTIAL. A floor change lifts odd and even together and cancels. On
+        BBG0 at 925 kHz the odd-harmonic MEAN moved only 3.8 dB across a toggle -- inside
+        what you would argue about -- while the SPLIT moved 8.1 dB.
+
+      * IT LOOKS WHERE MAINS IS NOT. `pps_sigma` FOLDS the envelope, which aliases every
+        harmonic into one profile including the 60 Hz supply family -- and every one of
+        60, 120, ... 960 Hz is an exact multiple of 1 Hz, so the whole family sums
+        coherently and reads as a pulse. That is why an OFF arm measured 26.0 sigma with
+        the generator disarmed. Scoring only the first ~12 harmonics of 1 Hz puts mains
+        at harmonic 60, outside the window entirely.
+
+    Measured with the generator toggled, armed -> disarmed -> re-armed:
+        BBG0 @ 925 kHz    +7.1 -> -1.0 -> +7.4
+        BBG0 @ 10 MHz    +47.2 -> +1.1 -> +46.9
+
+    *** HARD PRECONDITION: THIS WORKS ONLY FOR A ~50% DUTY SOURCE (credit: Caleb). ***
+    A 50% square suppresses even harmonics, and that suppression IS the signal. A NARROW
+    pulse has odd and even harmonics of roughly equal amplitude, so the split is ~0 and
+    this gate reads ABSENT on a perfectly good pulse. The lab GNSSDO's PPS is 5.02 ms
+    wide -- narrow -- so pointing this at an external PPS, or at an SDP0 whose duty has
+    changed, FALSE-NEGATIVES. We are safe today only because the i210 returns EOPNOTSUPP
+    for PTP_PEROUT_DUTY_CYCLE and is therefore stuck at 50%.
+
+    It fails toward ABSENCE, which is the invisible direction, so `duty_is_square()`
+    below distinguishes "no pulse" from "a pulse that is not ours" rather than reporting
+    both as absent. This is `tested-only-on-its-own-axis`: the method was derived on the
+    one waveform we happen to emit.
+
+    `pps_sigma` is KEPT, not deleted: the 91.9-sigma detection and the 60/60-pulses
+    result were measured with it, and a record is not invalidated by a better statistic.
+    """
+    if x.size / rate < PPS_SPLIT_MIN_SECS:
+        raise ValueError(f"need >= {PPS_SPLIT_MIN_SECS} s for the parity check, "
+                         f"got {x.size/rate:.2f} s")
+    e = np.abs(x).astype(np.float64)
+    e -= e.mean()
+    n = e.size
+    E = np.abs(np.fft.rfft(e * np.hanning(n))) ** 2
+    df = rate / n
+    band = E[int(floor_lo / df):int(floor_hi / df)]
+    med = float(np.median(band)) if band.size else 1e-30
+    h = []
+    for k in range(1, nh + 1):
+        i = int(round(k / df))
+        h.append(10.0 * np.log10(float(E[max(i - 2, 0):i + 3].max()) / (med + 1e-30)))
+    odd = float(np.mean(h[0::2]))
+    even = float(np.mean(h[1::2]))
+    return odd - even
+
+
+def duty_is_square(x, rate, nh=12, flat_tol_db=3.0):
+    """Is the 1 Hz family shaped like a 50% square, or flat like a narrow pulse?
+
+    Returns (is_square, split_db). A 50% square gives odd harmonics well above even; a
+    narrow pulse gives a roughly flat family. Lets a caller say "present but NOT our
+    SDP0" instead of collapsing that case into "absent".
+    """
+    split = pps_parity_db(x, rate, nh=nh)
+    return (split > flat_tol_db), split
+
+
+def pps_sigma(x, rate, decim=16, ppm=60.0, nppm=121):
     """Prominence of the PPS in the envelope: FOLD at the dongle's HALF-second, and search it.
 
     THREE THINGS THE FIRST VERSION GOT WRONG, all of which made it under-read. It returned a
@@ -124,39 +226,19 @@ def pps_sigma(x, rate, decim=16, ppm=60.0, nstage=17, return_phase=False):
         raise ValueError(f"need >= 2.4 s for a PPS check, got {e.size/r:.2f} s")
     e = e - np.median(e)
     t = np.arange(e.size, dtype=np.float64)
-
-    best_ph = [0.0, 0.0]
-
-    def at(d):
+    best = 0.0
+    for d in np.linspace(-ppm * 1e-6, ppm * 1e-6, nppm):
         half = (r / 2.0) * (1.0 + d)                  # the DONGLE's half-second
         nb = int(half)
-        ph = np.clip((t % half).astype(np.int64), 0, nb - 1)
-        prof = np.bincount(ph, weights=e, minlength=nb)[:nb]
-        prof = prof / np.maximum(np.bincount(ph, minlength=nb)[:nb], 1)
+        ph = (t % half).astype(np.int64)
+        np.clip(ph, 0, nb - 1, out=ph)
+        prof = np.bincount(ph, weights=e, minlength=nb)
+        cnt = np.bincount(ph, minlength=nb)
+        prof = prof[:nb] / np.maximum(cnt[:nb], 1)
         med = np.median(prof)
         mad = np.median(np.abs(prof - med)) or 1e-30
-        sig = float((prof.max() - med) / (1.4826 * mad))
-        if sig > best_ph[0]:
-            best_ph[:] = [sig, int(np.argmax(prof)) / r]   # phase within the half-second, s
-        return sig
-
-    # COARSE THEN FINE. The fold prominence is smooth in the trial period, so a flat scan
-    # spends most of its work far from the answer. Two stages give finer resolution than a
-    # 121-point flat scan for a third of the cost -- which matters because a gate that takes
-    # too long is a gate nobody runs, and this one is called three times per toggle arm.
-    span = ppm * 1e-6
-    ds = np.linspace(-span, span, nstage)
-    sc = [at(d) for d in ds]
-    c = ds[int(np.argmax(sc))]
-    step = 2 * span / (nstage - 1)
-    fine = np.linspace(c - step, c + step, nstage)
-    out = max(max(sc), max(at(d) for d in fine))
-    # THE ARGMAX IS A PHASE, and it is free -- but it is referenced to the CAPTURE START,
-    # not to the second. The dongle has no hardware timestamps, so "present at +499.97 ms
-    # past the second" is NOT available from this alone. It becomes an absolute phase only
-    # when referenced to the comb grid in the SAME capture, which is the comb-epoch
-    # machinery, not a byproduct of this detector.
-    return (out, best_ph[1]) if return_phase else out
+        best = max(best, float((prof.max() - med) / (1.4826 * mad)))
+    return best
 
 
 def off(dev, pin, chan, sdpout="sdpout.py", sudo=True):
@@ -169,8 +251,22 @@ def off(dev, pin, chan, sdpout="sdpout.py", sudo=True):
     return p.stdout
 
 
+def _median_of(capture, measure, reps):
+    """Median of `reps` captures per toggle arm, NOT one.
+
+    A single capture at MF spreads ~4-6 dB block to block, so two OFF arms can differ by
+    more than the 3 dB bracket tolerance from noise alone -- which raised a spurious
+    SignalAbsent on a leg that was working (2026-09-22, 10 MHz after an SMA reseat:
+    single-shot bracket drift 3.10 dB and FAILED; median of 5 gave 0.60 dB and +11.18 dB
+    of signal). The failure mode is the dangerous direction: it reports a good bench as
+    broken, and the natural response is to go and disturb hardware that was fine.
+    """
+    import statistics
+    return statistics.median([measure(capture()) for _ in range(max(1, reps))])
+
+
 def prove_by_toggle(name, capture, measure, turn_on, turn_off,
-                    min_on, min_delta, bracket_tol, settle=1.0):
+                    min_on, min_delta, bracket_tol, settle=1.0, reps=3):
     """Prove a signal is OURS by switching it OFF, ON, OFF and requiring the reading to follow.
 
     WHY A SINGLE CAPTURE IS NOT ENOUGH (Bob, 2026-09-20).  A one-shot presence test asks "is
@@ -191,11 +287,11 @@ def prove_by_toggle(name, capture, measure, turn_on, turn_off,
     """
     try:
         turn_off(); time.sleep(settle)
-        off1 = measure(capture())
+        off1 = _median_of(capture, measure, reps)
         turn_on(); time.sleep(settle)
-        on = measure(capture())
+        on = _median_of(capture, measure, reps)
         turn_off(); time.sleep(settle)
-        off2 = measure(capture())
+        off2 = _median_of(capture, measure, reps)
     finally:
         turn_on(); time.sleep(settle)          # always leave it ON
 
@@ -226,7 +322,13 @@ def prove_by_toggle(name, capture, measure, turn_on, turn_off,
 
 
 def arm(dev, pin, chan, freq, sdpout="sdpout.py", sudo=True):
-    """Arm one PEROUT via sdpout.py -- which refuses frequencies the part cannot emit."""
+    """Arm one PEROUT via sdpout.py -- which refuses frequencies the part cannot emit.
+
+    sdpout now DISABLES the channel before re-arming, because re-arming an enabled PEROUT
+    is a no-op on this part: the driver keeps the original start time. Without that, a pin
+    left at the wrong PHASE by an earlier arming stays wrong through every later arm while
+    still emitting, so an RF presence proof passes and the phase is silently stale.
+    """
     cmd = (["sudo"] if sudo else []) + [sys.executable, sdpout, dev, "perout",
                                         "--pin", str(pin), "--chan", str(chan),
                                         "--freq", str(int(freq)), "--align"]
@@ -266,11 +368,11 @@ def require_comb_pps(capture, rate, dev=None, comb_hz=32000.0, sdpout="sdpout.py
             raise ValueError("need dev= to toggle the PPS")
         report["pps"] = prove_by_toggle(
             "PPS 1 Hz", capture,
-            lambda x: pps_sigma(x, rate),
+            lambda x: pps_parity_db(x, rate),
             lambda: arm(dev, pps_pin[0], pps_pin[1], 1, sdpout, sudo),
             lambda: off(dev, pps_pin[0], pps_pin[1], sdpout, sudo),
-            PPS_MIN_SIGMA, PPS_MIN_DELTA, BRACKET_TOL_DB * 2, settle)
-        _say("PPS 1 Hz", report["pps"], " s")
+            PPS_MIN_SPLIT_DB, PPS_MIN_SPLIT_DB, BRACKET_TOL_DB, settle)
+        _say("PPS 1 Hz", report["pps"], " dB")
     return report
 
 
@@ -291,9 +393,35 @@ def _comb_fixture(n, rate, comb=32000.0, offset=4000.0):
     return out
 
 
+def _selftest_fold(seed=5):
+    """Make the fold statistic FIRE on the case it must reject: one carrier, no comb."""
+    rng = np.random.default_rng(seed)
+    per, spb = 75, 1 << 14
+    n = per * spb
+
+    def score(P, agg):
+        fold = agg(P.reshape(per, spb), axis=0)
+        on = int(np.argmax(fold))
+        return 10 * np.log10(fold[on] / fold[(on + spb // 2) % spb] + 1e-30)
+
+    P = rng.exponential(1.0, n)
+    P[rng.integers(0, n)] += 10 ** 6.0                 # one 60 dB carrier, no comb
+    mean_db, med_db = score(P, np.mean), score(P, np.median)
+    assert mean_db > 30.0, f"control is broken: a mean fold should fake a comb, got {mean_db}"
+    assert med_db < COMB_MIN_DB, f"median fold FAKES a comb at {med_db:.2f} dB"
+
+    Q = rng.exponential(1.0, n)
+    Q[np.arange(0, n, spb) + 1234] += 10 ** 2.0        # a real comb, no carriers
+    assert score(Q, np.median) > COMB_MIN_DB, "median fold MISSES a real comb"
+    print(f"  fold: one carrier no comb -> mean {mean_db:+.2f} dB (fakes it), "
+          f"median {med_db:+.2f} dB (rejects it); real comb -> "
+          f"{score(Q, np.median):+.2f} dB   OK")
+
+
 def _selftest():
     import time as _t
     _t0 = _t.time()
+    _selftest_fold()
     rate = 2.4e6
     nsamp = int(rate * 3.0)
     t = np.arange(nsamp) / rate
