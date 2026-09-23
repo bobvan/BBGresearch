@@ -12,6 +12,25 @@ signal at true RF f lands at apparent baseband b = f/(1+eps) - LO_req, and the c
 spacing appears as 32000/(1+eps).  Hence (1+eps) = COMB/measured_spacing and
 f_true = (LO_req + b) * scale.
 
+⚠ THAT RECIPE IS INCOMPLETE -- CORRECTED 2026-09-23.  It is right about the SCALE and wrong
+about the LO, and the omission is frequency-dependent, which is the dangerous part.  The
+RTL2832's DDC register is 22 bits, loaded by INTEGER DIVISION from the nominal request, so the
+achieved centre is TRUNCATED onto a 6.866455 Hz grid:
+
+    n = int(f_req * 2**22 / xtal)   ->   LO_actual = (f_req - d) * (1+eps)
+    hence  f_true = (LO_req - d + b) * scale,  not (LO_req + b) * scale
+
+The omitted term is the truncation residual `d`, up to a full grid step.  As a fraction of the
+reading it is **largest at LOW frequency** -- 2441 ppb at a 2.5 MHz tune, 1068 at 5 MHz, 148 at
+10.3 MHz -- so it does NOT cancel in a cross-band comparison, which is precisely what this
+ledger's band rankings and the time-station availability map are.  **Use `correct()` below.**
+
+Mechanism derived by Caleb from `rtlsdr_set_if_freq` and confirmed against a measured +1.133 Hz
+(BBG0) / +1.120 Hz (BBG2) shift between 9.984 and 10.300 MHz; the same omission accounted for a
+"+280 ppb unexplained residual" that has since been withdrawn.  **Where a comb FIT is available,
+prefer its intercept** -- that measures LO_actual rather than modelling it, and so also absorbs
+any LO error the truncation model does not predict.
+
 ONLY THE SPACING IS USED, never the grid phase.  The comb's PM sidebands sit at k*f_m and
 displace every line by the SAME amount, so they enter the fitted intercept and cancel out of the
 slope.  A frequency de-embedding off the slope is immune to them; an epoch claim off the phase
@@ -67,8 +86,25 @@ MIN_LINES = 20
 RESID_MAX_HZ = 50.0        # fit residual; a good fit on real data sits far below this
 
 
+def correct(f_apparent_hz, lo_req_hz, scale, direct=True, intercept_lo_err_hz=None):
+    """Apparent absolute frequency -> true, with the DDC truncation term included.
+
+    `intercept_lo_err_hz`, when the comb fit provides it, MEASURES the LO error and is used in
+    preference to the truncation model.  Otherwise the model supplies it, and in tuner mode
+    (`direct=False`) neither applies -- the R820T does the conversion and the 22-bit DDC
+    truncation has not been shown to bite there."""
+    from dongle_tune import ddc_residual
+    b = f_apparent_hz - lo_req_hz
+    if intercept_lo_err_hz is not None:
+        return (lo_req_hz - intercept_lo_err_hz + b) * scale
+    return (lo_req_hz - ddc_residual(lo_req_hz, applies=direct) + b) * scale
+
+
 def comb_scale(x, rate, comb=COMB, notch_bb=(), prom_db=10.0):
-    """Return (scale, spacing_hz, n_lines, resid_hz). scale is (1+eps); f_true = f_apparent*scale."""
+    """Return (scale, spacing_hz, n_lines, resid_hz). scale is (1+eps).
+
+    ⚠ Do NOT write `f_true = f_apparent * scale` -- that omits the DDC truncation term and is
+    wrong by up to 2441 ppb at a 2.5 MHz tune. Use `correct()`."""
     per = int(round(rate / comb))
     if abs(rate / comb - per) > 1e-9:
         raise ValueError(f"rate/comb = {rate/comb} must be an integer for an exact fold")
