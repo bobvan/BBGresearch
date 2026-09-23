@@ -87,3 +87,44 @@ here and send a change notice (see CLAUDE.md). One line per term; put the reason
 - **EO 13905** — the 2020 US Executive Order on responsible PNT use (policy driver).
 - *Open:* which timing-hierarchy vocabulary (stratum / PTP clockClass tiers) to standardise
   on — Bob's call.
+
+## The survey
+
+Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the reasoning.
+
+- **Stable-enough vs strong-enough** — the ledger's founding distinction. A signal's *level*
+  and its *timing usability* are independent axes and can move in opposite directions:
+  measured across one sunset, the AM band gained **2.4 dB of median SNR while losing 38 % of
+  its usable carriers**. Ranking candidates by received power selects the wrong ones.
+- **Observable hierarchy** — a station offers several observables, and the carrier is
+  frequently not the usable one. The *mode* of the carrier's failure names the fallback:
+  absent by construction (wideband FM, the J0(β) null) → a deterministic subcarrier, the
+  19 kHz pilot; present but ambiguous (the 8VSB pilot wrapping every 5.2 ns at 518 MHz) → a
+  coarse modulation mark, PN511 field sync; intermittently corrupted (NOAA speech sidebands)
+  → gate on modulation state; phase destroyed in the channel (HF skywave) → the demodulated
+  time mark. The second case is the same coarse/fine relationship as comb-and-pulse, one
+  layer up.
+- **Availability** — for timing this means **duty cycle, run length and predictability**, not
+  presence above a threshold. "Usable in 28 % of 50 ms blocks, in unpredictable 0.3 s runs"
+  is actionable; "present at 41 dB" is not. Distinct from the occupancy sense in ITU-R
+  SM.2256/SM.1880, which asks a regulatory question.
+- **Common-reference structure** — which transmitters share a clock, measured pairwise rather
+  than inferred from co-siting or common ownership. Every pair tested here came back
+  independent (six FM transmitters spanning 7 ppm; two television pilots; five AM carriers).
+  The defensible form is **"no two transmitters strong enough to measure here share a
+  reference"** — the population is conditioned on detectability, which preferentially
+  discards the low-power co-sited stations where sharing is most likely.
+- **Co-sited** — transmitters on the same tower or close enough in azimuth that one
+  directional antenna covers both. Chicago's full-power TV is essentially all on two downtown
+  towers ~2.5 km apart, 2–3° apart from the suburbs. Consequences run opposite for the two
+  services: co-sited strong stations carry the **timing** value and give a **singular**
+  positioning geometry, while the scattered low-power stations supply all the HDOP value —
+  the inverse of what SNR suggests.
+- **Correction-latency budget** — how stale a transmitter-clock correction may be before it
+  exceeds the error budget; half a carrier cycle sets it. **~66 s for AM, 3.2 s for FM.** It
+  sizes the link, not the receiver.
+- **Pitfall (vs retraction)** — same event, two objects. A *retraction* is about our record
+  ("we said X, X was wrong") and lets a reader audit our reliability; a *pitfall* is about the
+  domain ("method M fails under condition C") and saves a stranger three days. The repo keeps
+  retractions; a paper carries the same material as pitfalls. Bob's framing, 2026-09-19.
+
