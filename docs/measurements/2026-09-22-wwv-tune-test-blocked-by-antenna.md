@@ -112,3 +112,63 @@ blocks, since they are the same measurement: Caleb's pre-registered lever 2 (pro
 predicts ≈ −9.7 ppb, fixed offset predicts +280 ppb) and the tune-dependence test,
 interleaved block-by-block. Comb armed once, toggle-proved at both tunes, then untouched.
 `~/NOTES/rspduo-wwv-night.jsonl`.
+
+## CORRECTED again, same night — "dongles cannot do off-air HF" is FALSE
+
+Caleb caught this and he is right. The section above concluded a dongle has *"no HF gain
+whatever"* and *"cannot do off-air HF on a UHF/VHF antenna."* **The same dongle model read
+WWV 10 MHz at 59–62 dB (BBG1, n=94) yesterday and 53–55 dB (BBG0) the night before** — and
+the entire +280 ppb baseline rests on those captures.
+
+What survives is the **comparison**, which is the useful part and is what was actually
+measured: on tonight's antenna and feed, the RSPduo reads WWV at 52–62 dB where the dongle
+reads 8.5–13.9 — about **45 dB of HF sensitivity difference**. So a dongle needs a far
+better HF antenna and feed than the RSPduo does. The previous chain supplied that; tonight's
+does not.
+
+**The error is the same one this file already documents, committed again in the opposite
+direction**: earlier I inferred a bench-wide property from one receiver; here I inferred a
+receiver-class capability from one antenna. Generalising past the variable actually changed
+is apparently not cured by having just written it down.
+
+## The comb slope is the clock error — NOT the uncorrected carrier
+
+Caleb proposed rescaling the pre-registered lever-2 prediction using the uncorrected
+reading, taking `uncorrected +147 ppb → true clock error −147 ppb`, giving −56.3 ppb for
+the proportional branch instead of the registered −9.7 ppb.
+
+**The data says otherwise, and the reason is the LO.** From tonight's run:
+
+| tune | comb-slope clock error (`r_clock`) | uncorrected carrier | `lo_err_hz` |
+|---|---|---|---|
+| 10.300 MHz | **−7.78 ppb** (sd 12.66) | +134.17 ppb | **−15,993.4 Hz** |
+| 9.984 MHz | −1272 ppb (sd 2066) | +135.21 ppb | −1.5 Hz |
+
+The uncorrected carrier is dominated by a **−16 kHz LO offset**, not by the sampling clock —
+consistent with the RSPduo's documented LO behaviour (+0.9 Hz to −14.4 kHz across its
+range). The sampling-clock error measured by the comb *slope* is **−7.78 ppb**, close to the
+recorded −0.035 ppm and nowhere near −147.
+
+This is precisely the separation the slope-not-intercept method exists for, and which the
+PTTI abstract already claims: *the slope yields the sampling-clock ratio while the intercept
+absorbs any fixed offset in the path.* Using the uncorrected carrier as the clock error
+would have mis-set the prediction by about 19×.
+
+With Caleb's own ratio (bias / true clock error = 0.3833) and a = −7.78 ppb, the branches
+are **proportional ≈ −3.0 ppb** against **fixed ≈ +279 ppb** — ~90× apart and opposite in
+sign, so the test is *more* decisive than registered, not less.
+
+## Early and unconfounded support for the DC-spike mechanism
+
+The same table carries the strongest evidence yet for Caleb's hypothesis. At the **on-line**
+tune, where the receiver's DC offset lands on comb line k = 0 — the line `clock_ratio` takes
+`n_ref` from — the clock-error estimate is **−1272 ppb with sd 2066**. At the off-line tune
+it is **−7.78 ppb with sd 12.66**. That is a **163× difference in scatter**.
+
+Comb strength still differs between the arms (+19.63 dB at 10.3 vs +11.17 dB at 9.984), so
+strength and tune are not fully separated. But an 8.5 dB amplitude difference would move
+SNR-limited scatter by roughly 2.7×, not 163×. **The effect is far too large to be comb
+strength**, which is the confound that made the earlier dongle result uncitable.
+
+Early: 22 blocks, 1 passing all gates per arm. Not a result yet — recorded so the reading is
+fixed before the night's data lands, not after.
