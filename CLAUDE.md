@@ -85,6 +85,17 @@ means, or what another agent's loaded context asserts? If yes, notice.
    receiver serial, input branch, ADC level, chain fingerprint. Notices are the fast path;
    detection is the floor.
 
+**A change notice is MEASURED at send time, never carried forward.** The first notice sent
+under this protocol (2026-09-23, the lead) said "RSPduo and BBG0 on USB". Survey measured:
+Arduino, BBG0, u-blox — no RSPduo. It had been unplugged hours earlier; the lead had even
+run `lsusb` since and not registered the absence, because the grep was looking for the
+dongle. **The message announcing the protocol was its first violation.** So: `lsusb`,
+`radiolock --status`, `ls /dev/serial/by-id/` — run them, paste them, do not summarise from
+what you remember the bench being.
+
+**A registry entry is vocabulary, not presence** (Survey). `rtl-BBG1 FREE` means "no one
+holds it", not "it exists". `rspduo FREE` was true while no RSPduo was on any bus.
+
 **Trigger index — the STATE documents.** A result doc carries its conditions and cannot go
 stale; a state doc asserts *current* truth and goes stale silently. These are the ones a
 notice must send you to:
