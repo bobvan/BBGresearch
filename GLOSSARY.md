@@ -60,6 +60,10 @@ here and send a change notice (see CLAUDE.md). One line per term; put the reason
   that is constant in hertz and therefore band-dependent in ppb.
 - **radiolock / the registry** — one holder per radio, enforced by flock; the registry
   (`tools/radios.json`) is *vocabulary, not presence* — `FREE` means unheld, not present.
+  Device names derive from the serial (`rtl-<serial>`), never from the USB index: **an index
+  is a position, a serial is an identity, and a vendor-default serial (`00000001`) is
+  neither** — two stock dongles would derive one lock name, so `radiolock` refuses shared
+  serials and names the fix (`rtl_eeprom -s`). (Caleb, 2026-09-24.)
 - **Operating envelope** — the region of gain/level/rate settings inside which a receiver's
   characterisation is valid. `prerun` should assert it; **ADC peak < 0.4** is the RSPduo's.
 
