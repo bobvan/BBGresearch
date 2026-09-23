@@ -143,3 +143,85 @@ a table leaves 81 documents in the same state; one that ends in a `prerun` asser
 the operating point into every provenance record does not. The cheapest immediate mitigation
 is not re-measurement — it is `--keep-raw` plus per-block level recording on everything from
 here, so that future questions nobody has thought of yet remain askable.
+
+---
+
+# This is lab procedure, arrived at the hard way (Bob, 2026-09-23)
+
+> *"For every data collection run, you log the serial number of the instrument used, the
+> calibration date, the instrument settings relevant to the measurement, and of course, the
+> thing being measured. One tricky thing here is that 'instrument' can be seen as describing
+> the SDRs, but it should also be seen as the comb generation and injection chain. They're
+> separable, but their effects combine so we must document both."*
+
+**We did not lack the knowledge in a single case.** The `ADC peak < 0.4` guidance existed;
+the Q-branch A/B existed, measured on the very dongle involved; the ~1.6 s integration limit
+existed. What was missing every time was **the record that this run used them.**
+
+## THE INSTRUMENT IS TWO INSTRUMENTS
+
+Bob's sharpest point. The SDR and the comb generation + injection chain are **separable** —
+a NanoVNA characterises one without the other — but **their effects combine in every number
+we produce**, and on 2026-09-22 both were mis-set at once: wrong ADC branch on the receiver,
+wrong gain into compression. A provenance record naming only the SDR catches neither.
+
+So every record carries **two instrument blocks**, each with identity, calibration validity,
+and settings.
+
+## The gap we have no concept of at all: CALIBRATION DATE
+
+Ours would read "IFGR envelope measured 2026-09-23", "comb toggle-proved 14:32",
+"injection chain VNA'd 2026-09-23" — and, critically, **whether that characterisation is
+still valid for this run**. Removing a splitter invalidates the chain's; changing the
+antenna invalidates the envelope's.
+
+**`prerun` cannot assert this today because nothing records when a characterisation was last
+true.** That is the missing primitive, not a missing check.
+
+## Proposed provenance record
+
+```
+run:
+  what, when, who, git sha of every tool used
+instrument_receiver:
+  serial                     <- NOT the index; index is not stable across re-plug
+  model, mode                <- e.g. "RTL-SDR Blog, direct sampling"
+  input_branch               <- direct=2 (Q). ONLY Q is wired on our units
+  gain_settings              <- or "none: no tuner gain exists in this mode"
+  rate_requested / rate_achieved
+  antenna_port
+  envelope_characterised_on  <- calibration date
+  envelope_still_valid       <- false if antenna or chain changed since
+instrument_injection_chain:
+  topology                   <- combiner/divider arrangement, by part
+  pad_values                 <- PPS pad, comb pad
+  comb_source, comb_hz, LINE SPACING (= 2x PEROUT: 50% duty, odd harmonics only)
+  chain_characterised_on     <- VNA date
+  chain_still_valid
+measured_operating_point:    <- FROM THIS RUN, not from the characterisation
+  adc_peak, clip_frac
+  comb_toggle: off1/on/off2, delta, bracket_drift
+  carrier_snr
+  fit discriminant, residual, lines_used
+subject:
+  what is actually being measured
+```
+
+## Expanded `prerun`, and what each check exists to stop
+
+| check | the failure it stops |
+|---|---|
+| receiver **serial**, not index | index 0 became a different dongle when one returned |
+| **input branch** is the wired one | `direct=1` gave three confident negatives and sent Bob to the bench at midnight |
+| **ADC peak < 0.4, clip_frac = 0** | six hours of an overdriven RSPduo producing plausible numbers |
+| gain settings, **or a statement that none exist** | in direct sampling there is no tuner gain, so the only lever is the pad — an absent setting changes what remediation is even possible |
+| **rate achieved vs requested** | the X310 divides 200 MHz by an integer; a requested rate you did not get looks exactly like a clock error |
+| **comb toggle proof** with delta AND bracket drift | a single-shot toggle grazed its gate and refused a working bench |
+| comb **LINE SPACING = 2x PEROUT** | analysing a 32 kHz PEROUT on a 32 kHz grid fits sidebands and midpoints |
+| **integration length inside the coherent window** | 4.0 s wandered several dB between runs and read as the bench changing |
+| **calibration validity** of both instruments | the one nothing can assert yet |
+| **chain fingerprint** vs last characterisation | a removed splitter silently invalidated the dispersion baseline |
+| retain **1-in-N raw** | answered three questions in one night that the summaries could not |
+
+**Every one of these was learned from a specific failure in this project.** None is
+hypothetical, and the list is a debt register as much as a checklist.
