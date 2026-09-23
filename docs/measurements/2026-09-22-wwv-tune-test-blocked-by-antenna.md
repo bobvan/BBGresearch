@@ -172,3 +172,57 @@ strength**, which is the confound that made the earlier dongle result uncitable.
 
 Early: 22 blocks, 1 passing all gates per arm. Not a result yet — recorded so the reading is
 fixed before the night's data lands, not after.
+
+## The two tunes fail COMPLEMENTARILY — and the on-line failure is a degeneracy, not noise
+
+45 blocks into the overnight run, the clearest result of the night:
+
+| tune | intercept `lo_err_hz` | slope `r_clock` | uncorrected carrier |
+|---|---|---|---|
+| 9.984 MHz (on-line) | −1.07 Hz = **−0.0000 spacings**, sd 1.5 | −1919 ppb, **sd 1945** | +125.7 ppb, sd 10.3 |
+| 10.300 MHz (off-line) | −4494 Hz, **sd 8364** | **−7.78 ppb**, sd 78 | +116.0 ppb, sd 225 |
+
+**On-line: intercept pinned, slope useless. Off-line: slope clean, intercept useless.**
+
+The on-line intercept is not *stable*, it is **degenerate**. It reads −0.0000 spacings to
+four decimal places because a comb line sits exactly at band centre, so the fit has no
+observable with which to determine the intercept at all — it is pinned at zero by
+construction, and the error it should have absorbed is thrown into the slope. That explains
+both halves of the row with one mechanism.
+
+This sharpens Caleb's DC-on-k=0 hypothesis rather than merely supporting it: **the damage is
+not noise injected into line k = 0, it is loss of the observable that separates intercept
+from slope.** Prediction, checkable and not yet tested: the effect should depend only on the
+tune's fractional position on the comb grid, and a deliberate sweep of fractional offsets
+should reproduce it.
+
+**Consequence for lever 2: it must be read on the OFF-LINE arm only.** The on-line arm
+cannot measure the sampling clock, so a number taken from it is not a weak measurement but
+an absent one.
+
+### Why the uncorrected carrier is not ground truth about the clock either
+
+Caleb argued the carrier is caesium-anchored truth and the comb is the quantity under test,
+so the comb cannot be used to declare the carrier contaminated. **The principle is right**
+and the version of this file above got it wrong in his favour's opposite direction.
+
+But the carrier measures **clock and synthesiser landing offset together**, and on this
+receiver the second dominates:
+
+- `rspduo-clock-and-lo` records the LO offset as **"not a fractional error; the synthesiser
+  simply lands elsewhere"**, and that **`getFrequency()` reports the REQUEST**, so the
+  software never learns it.
+- Therefore `LO_act = LO_req + δ`, not `LO_req(1+a)`, and the cancellation that would make
+  `uncorrected = −a` does not hold.
+- Numerically: the intercept on the good arm is −1.07 Hz, which alone predicts **+107 ppb**
+  of apparent carrier error against **+125.7 ppb** observed. About 85% of the uncorrected
+  reading is synthesiser landing, not clock.
+
+So WWV is caesium truth about the **sum**, not about the clock alone, and separating the two
+is precisely what the two-parameter fit exists for. Neither term is ground truth by itself.
+
+**A methodological note against myself:** I originally cited `lo_err_hz` as "the LO offset"
+without checking what it was. It is the *comb fit's intercept* — so I used a comb-derived
+quantity to argue the comb was trustworthy, which is exactly the circularity Caleb was
+objecting to. The conclusion survives, but the justification was luck: the intercept happens
+to be our own documented way of watching the reference.
