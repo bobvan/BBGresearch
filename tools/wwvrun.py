@@ -565,6 +565,15 @@ def main():
 
         try:
             n = 0
+            # ANNOUNCE A NEW GATE THE FIRST TIME IT FIRES.
+            #
+            # `adc_headroom` was added 2026-09-22 and rejects blocks outside the
+            # receiver's linear envelope.  A campaign that used to report 99% ok can
+            # now report far less, and to anyone not reading the gate list that looks
+            # like a regression rather than a gate doing its job.  So say it once,
+            # loudly, with the remedy: a silent change in pass rate is a change
+            # notice nobody sent.  Suggested by the lead on receiving the notice.
+            announced = set()
             while time.time() < t_end:
                 for fc in freqs:
                     if time.time() >= t_end:
@@ -583,6 +592,18 @@ def main():
                                 "clock_source": getattr(r, "clock_source", None),
                                 "ref_locked": getattr(r, "ref_locked", None),
                                 "comb_null": null_stamp(a.comb, a.capture_s)})
+                    for _g, _ok in (rec.get("gates") or {}).items():
+                        if _ok is False and _g not in announced:
+                            announced.add(_g)
+                            _note = {"adc_headroom":
+                                     f"ADC peak exceeded {MAX_ADC_PEAK}: the receiver is "
+                                     f"OUTSIDE ITS LINEAR ENVELOPE. Lower the gain (RSPduo: "
+                                     f"RAISE IFGR) or pad the input. This is the gate "
+                                     f"working, NOT a regression -- the measurement is "
+                                     f"still recorded and can be re-analysed."}
+                            print(f"\n  *** GATE {_g!r} FIRED for the first time, block "
+                                  f"{n} ***\n      "
+                                  f"{_note.get(_g, 'see the why field in the record')}\n")
                     fh.write(json.dumps(rec) + "\n"); fh.flush()
                     n += 1
                     if not rec["ok"]:
