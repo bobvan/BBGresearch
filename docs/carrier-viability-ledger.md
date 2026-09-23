@@ -72,7 +72,28 @@ in the same band, same antenna, same capture, 5,700× further off nominal.
 **ch9 and ch10 do not share a clock**, proven the hard way: their differential is *worse* than
 either channel alone at long τ (12.5 ns vs 4.9 and 7.8 at 100 s). Independent wander adds.
 
-### 3 — VOR 108–118 MHz · ⚠ UNDER TEST — this row may be our own comb
+### 3 — ⚠ STRUCK 2026-09-24 — VOR 112.0 was OUR OWN COMB, and this row is withdrawn
+
+**The pre-registered toggle ran and 112.000 MHz is ours.** Measured on the VOR dipole Bob fitted,
+BBG0, tuner mode, OFF → ON → OFF, median of 5 per arm:
+
+| channel | grid | comb OFF | comb ON | comb OFF | Δ | verdict |
+|---|---|---|---|---|---|---|
+| **112.00** | ON-GRID | 28.17 | **39.86** | 30.01 | **+9.85** | **tracks the comb — OURS** |
+| 108.40 DPA | MID-GRID | 37.30 | 36.97 | 37.71 | −0.74 | real VOR, comb-independent |
+| 110.00 | MID-GRID | 70.06 | 69.53 | — | −0.53 | real, and the strongest in the band |
+| 114.20 CGT | off-grid | 38.42 | 38.41 | — | −0.01 | real |
+
+**The control did its job:** DPA is a real VOR sitting exactly mid-grid, so the
+antenna is demonstrably working and the stop-condition did not fire. **Rank 3 rested on a
+measurement of our own injector**, and the ranking above is renumbered accordingly.
+
+**What is NOT withdrawn:** VOR as a *class*. It is continuous, reasonably powerful, and
+penetrates buildings better than anything else surveyed — and **110.00 MHz returned 70.06 dB,
+comb-independent and stable**, which is the strongest carrier anywhere in this ledger. VOR may
+well deserve a row. It has simply never had one built on a measurement of a VOR.
+
+#### The withdrawn row, kept per the retraction rule — VOR 108–118 MHz
 
 > **⚠ REGISTERED 2026-09-23, BEFORE THE TEST RUNS, so the doubt is on the record rather than
 > retrofitted to the result.** This row rests on a single line at **112.0001 MHz, 41.4 dB**,
@@ -530,6 +551,24 @@ the nearest comb line: **5440.6 Hz or 10559.4 Hz**. Both are ~10³ times any sea
 *This retroactively clears every ATSC result in this ledger of comb-collision risk* — the ch26/ch22
 desense check and the whole UHF pilot survey included (ch22 and ch26 both sit 5440.6 Hz off).
 It is a structural argument, not a measurement, so it does not need a run to confirm.
+
+> ⚠ **AMENDED 2026-09-24 — the margin is 983.5 Hz, not 5440.6, because the comb is not only its
+> lines.** The 2026-09-24 VOR toggle showed the comb contaminating channels **up to 16 kHz from
+> the nearest line**, and the contaminating features are the **SYSTIM PM sidebands at
+> ±k·4457.1 Hz**. Five channels were measured whose comb-ON peak landed on a sideband to within
+> 30 Hz — k = +1, +1, +2, +3 — which a broadband pedestal cannot do, because a pedestal lifts the
+> whole window rather than putting the argmax on a specific line.
+>
+> Applied to the pilot: 5440.6 − 4457.1 = **983.5 Hz** to the first-order sideband, and
+> 10559.4 − 8914.2 = **1645.2 Hz** to the second. **The immunity survives** — every ATSC pilot
+> search here uses a window far narrower than 983 Hz — but the claim "~10³ times any search
+> window" was computed against the lines alone and the true clearance is **5.5× smaller**.
+>
+> **The general correction, which matters more than the ATSC case:** a collision table computed
+> from grid arithmetic alone **understates the comb's reach**. Every entry below enumerates exact
+> coincidences with comb *lines*; the sidebands extend contamination to a neighbourhood of
+> roughly ±(k·4457) Hz around each of them, and the order k that lands inside a given search
+> window depends on the window. Treat the tables as a lower bound on what is spoiled.
 
 **AM and NOAA are not immune, and the collisions are enumerable:**
 
