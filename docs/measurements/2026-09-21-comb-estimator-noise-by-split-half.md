@@ -141,3 +141,54 @@ carrier is sound at 10 MHz; it is their difference that is unexplained. Diagnost
 progress: hold the carrier fixed and vary the comb reference across 6.4 / 32 / 160 kHz,
 which separates an additive-Hz error in the slope fit (residual ∝ 1/f_comb) from a
 fractional error in the reference (residual constant in ppb).
+
+## ⛔ DOWNGRADED 2026-09-22 — "SNR-limited" is CONFOUNDED and internally inconsistent
+
+The correction above concluded the estimator is SNR-limited from 4.07 ppb at +22.25 dB comb
+against 2.91 ppb at +53.83 dB. **That attribution does not survive its own standard.** The
+two measurements differ in at least four things besides comb level:
+
+| | morning run | night run |
+|---|---|---|
+| dongle | **BBG0** | **BBG1** — different unit |
+| injector leg | BBG0's | BBG1's |
+| chain state | before the fault | **after Bob reseated a partially seated SMA** |
+| comb | +22.25 dB | +53.83 dB |
+| time | midday | night |
+
+**The comb-level change is almost certainly an effect of the SMA repair rather than an
+independent variable** — the fault appeared at ~16:55, between the two runs, and the repair
+is what restored comb level. So this compares a broken chain to a repaired one and attributes
+the difference to a symptom of the break.
+
+**And it is inconsistent with the only other comb-level datapoint we have:**
+
+```
+  pad 13 -> 7 dB   (+6 dB of comb)    claimed  3.5x better clock scatter
+  comb +22 -> +54 dB (+31.6 dB)       measured 1.40x better
+```
+
+**A monotonic relationship cannot have the smaller change produce the larger gain.** Six dB
+giving 3.5× while 31.6 dB gives 1.40× means at least one of the two is dominated by something
+other than comb level. Both are confounded: the pad A/B was a different day and the 13 dB
+figure has its own dated correction, and the 1.40× spans a dongle swap and a repair.
+
+**So the claim reverts to unestablished**, and the three consequences drawn from it must go
+with it:
+
+- "the lever is comb LEVEL, not integration time" — **not shown.** The slope CI [−0.98, +0.02]
+  genuinely could not separate white from flat, but that does not license the alternative.
+- "the pad is a genuine trade between calibration precision and dynamic range" — **premature.**
+  The precision side of that trade has no clean measurement.
+- "every σ_est is conditioned on a weak comb" — **this part stands**, and independently of the
+  causal claim: 5.31 and 3.66 ppb were measured at a particular comb level, and conditions
+  belong with numbers whether or not they are causal.
+
+**THE CLEAN TEST, and it is cheap:** one dongle, one chain, one session, two pad settings
+back to back, ~15 minutes each. Everything except comb level held. Nothing else will settle
+it, and the PCB pad decision should not be made on the confounded version.
+
+**Why this was worth catching on myself:** the rule I applied to two siblings' results all
+day — *ask what else changed between two runs* — is in CLAUDE.md's recognition table
+because of pad, host, antenna and PPS presence silently differing. I wrote a correction in
+those terms at 21:19 and committed this claim at 23:57 without applying it.
