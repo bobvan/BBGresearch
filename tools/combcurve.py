@@ -22,7 +22,8 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from radiolock import radio
-from wwvrun import tune_for, arm_and_verify, read_sdp_pins
+from wwvrun import (tune_for, arm_and_verify, read_sdp_pins, null_stamp,
+                    rtl_ddc_intercept_hz)
 
 def device_for(index, declared=None):
     """Derive the radiolock device name from the dongle's SERIAL, never from a default.
@@ -127,6 +128,24 @@ def main():
                 "comb_hz": a.comb, "gain_db": a.gain, "direct": 2,
                 "dtype": "complex64", "clean": bool(rep.get("clean")),
                 "comb_verified": ok, "sdp_pins": pins,
+                # THE PHC's adj AND THE BOARD's CRYSTAL ARE CONDITIONS OF THE CAPTURE.
+                #
+                # MEASURED COST, 2026-09-24: two captures of the same 32 kHz comb gave
+                # duty errors 17x apart (238 vs ~14 ppm).  Five mechanisms were excluded
+                # and `adj` had to be BRACKETED from neighbouring runs' gate records
+                # rather than read, because this tool recorded the pins and the comb
+                # frequency and not the timebase they were generated against.  `wwvrun`
+                # stamps comb_null (which carries adj_ppm) on every block; the capture
+                # tool did not -- the same "the observable exists and the tool didn't
+                # take it" shape as adc_peak and xtal_hz.
+                #
+                # A saved capture is analysed by people who were not there.  Everything
+                # needed to interpret it has to be IN it.
+                "comb_null": null_stamp(a.comb, a.nsamp / r.rate),
+                "xtal_hz": getattr(r, "xtal_hz", None),
+                "tuner_xtal_hz": getattr(r, "tuner_xtal_hz", None),
+                "ddc_intercept_hz": rtl_ddc_intercept_hz(getattr(r, "freq", None),
+                                                         getattr(r, "xtal_hz", None)),
                 "comb_scores": {str(k): float(v) for k, v in (scores or {}).items()},
                 "comb_spread_db": (float(max(scores.values()) - min(scores.values()))
                                    if scores else None),
