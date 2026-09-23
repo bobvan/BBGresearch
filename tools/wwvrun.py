@@ -125,7 +125,7 @@ WWV = {2.5e6: "WWV 2.5 MHz", 5e6: "WWV 5 MHz", 10e6: "WWV 10 MHz",
 MAX_ADC_PEAK = 0.4
 
 
-def rtl_ddc_offset_hz(tune_hz, xtal_hz=None):
+def rtl_ddc_intercept_hz(tune_hz, xtal_hz=None):
     """The RTL2832's DDC truncation offset, computed rather than fitted.
 
     librtlsdr's `rtlsdr_set_if_freq` programs the NCO into a 22-bit register
@@ -139,10 +139,31 @@ def rtl_ddc_offset_hz(tune_hz, xtal_hz=None):
         fitted    2.604 Hz               1.573 Hz
     Agreement 0.05 Hz at both, from chip arithmetic and an RF fit independently.
 
-    Returned for CROSS-CHECK, not used in the correction: the fitted intercept
-    absorbs this plus any other fixed offset in the path, so it is the more
-    general term.  A large disagreement between the two means something else is
-    contributing and is worth knowing about.
+    SIGN CONVENTION -- deliberately the comb fit's, not the DDC's.  Returns
+    `requested - achieved`, which is POSITIVE when truncation lands the DDC low, and
+    is therefore directly comparable to `clock_ratio`'s intercept
+    (`LO_rep - LO_act/r`).  The invariant is then a DIFFERENCE near zero:
+
+        intercept_hz - ddc_intercept_hz  ~  0
+
+    MEASURED 2026-09-23, BBG2, 300 blocks, per-block, crystal read from the device:
+        10.300 MHz   intercept +1.524 Hz   predicted +1.526   difference -0.002 (sd 0.004)
+         9.984 MHz   intercept +2.654 Hz   predicted +2.655   difference -0.001 (sd 0.008)
+    **Two mHz, on both tunes, with NO free parameter** -- the register width and the
+    crystal alone predict the instrument's own fitted intercept.
+
+    RENAMED from `rtl_ddc_offset_hz`, which returned `achieved - requested` -- the
+    opposite sign.  Renamed rather than sign-flipped in place, because a field that
+    keeps its name and changes its sign is not comparable across the commit and
+    nothing announces it: data carrying `ddc_offset_hz` is unambiguously the old
+    convention, data carrying `ddc_intercept_hz` the new.  Same reasoning as the
+    ddof=2 change to `fit_resid_hz`.  Sign issue caught by the lead, who predicted
+    the old one would be re-derived as a bug in six months.
+
+    Recorded as a CROSS-CHECK, not used in the correction: the fitted intercept
+    absorbs this plus anything else fixed in the path, so it is the more general
+    term, and on an unknown DDC the prediction would not exist.  A disagreement
+    between them says something else is contributing.
     """
     import math
     if not tune_hz or not xtal_hz:
@@ -150,7 +171,8 @@ def rtl_ddc_offset_hz(tune_hz, xtal_hz=None):
         # exactly as authoritative as a right one; None says "not known" instead.
         return None
     ex = float(tune_hz) * (2 ** 22) / float(xtal_hz)
-    return float((math.floor(ex) - ex) * float(xtal_hz) / (2 ** 22))
+    # requested - achieved, i.e. the comb fit's intercept convention
+    return float((ex - math.floor(ex)) * float(xtal_hz) / (2 ** 22))
 
 
 def one(r, carrier_hz, nfft, nsamp, comb_hz, search_hz, max_ppm,
@@ -257,9 +279,9 @@ def one(r, carrier_hz, nfft, nsamp, comb_hz, search_hz, max_ppm,
         # clock difference.  The whole "+280 ppb systematic" was a half-applied model.
         #
         # AND THE INTERCEPT IS THE 22-BIT DDC TRUNCATION, not merely correlated with it:
-        #     BBG2  intercept - |ddc_offset| = -0.001 and +0.002 Hz   (2.8 mHz apart)
+        #     BBG2  intercept - ddc_intercept = -0.001 and +0.002 Hz   (2.8 mHz apart)
         #     BBG0                            -0.044 and -0.108      (64 mHz apart)
-        # Both near ZERO.  So `intercept_hz - ddc_offset_hz ~ 0` is the check, and it
+        # Both near ZERO.  So `intercept_hz - ddc_intercept_hz ~ 0` is the check, and it
         # passes on two units at two tunes.
         #
         # STILL A SECOND COLUMN, DELIBERATELY.  The above is computed from run-summary
@@ -274,8 +296,8 @@ def one(r, carrier_hz, nfft, nsamp, comb_hz, search_hz, max_ppm,
         corrected = slope_only
         out.update({"r_clock": rr, "carrier_corrected_hz": corrected,
                     "intercept_hz": icept,
-                    "ddc_offset_hz": rtl_ddc_offset_hz(getattr(r, "freq", None),
-                                                       getattr(r, "xtal_hz", None)),
+                    "ddc_intercept_hz": rtl_ddc_intercept_hz(getattr(r, "freq", None),
+                                                             getattr(r, "xtal_hz", None)),
                     "xtal_hz": getattr(r, "xtal_hz", None),
                     "err_uncorrected_hz": pk["hz"] - carrier_hz,
                     "err_corrected_hz": corrected - carrier_hz,
