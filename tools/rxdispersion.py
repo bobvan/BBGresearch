@@ -43,6 +43,10 @@ def line_spacing(perout_hz):
     32 kHz gave a residual of 9737 Hz and no usable line; at 64 kHz, 72 lines with uniform
     spacing, residual 0.034 Hz and a fitted 63999.9996 Hz.
     """
+    # REGIME CAVEAT (Survey, 2026-09-24): 2x holds at HF only.  even/odd = |tan(pi*n*e)| with
+    # our ~15 ppm duty error is -37 dB at n=312 (10 MHz) but -0.3 dB at n=16281 (521 MHz),
+    # where the measured spacing is 32.000 kHz with no 64 kHz term.  This tool runs at HF, so
+    # 2x is right HERE; do not lift this function into a VHF/UHF analysis.  GLOSSARY: Comb.
     return 2.0 * perout_hz
 
 
