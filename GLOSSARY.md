@@ -98,5 +98,9 @@ here and send a change notice (see CLAUDE.md). One line per term; put the reason
 - **WWVB / DCF77 / MSF** — LF time-signal stations (60 / 77.5 / 60 kHz). **WWV** — HF
   time-signal station (2.5/5/10/15/20/25 MHz), caesium-referenced: our external truth.
 - **EO 13905** — the 2020 US Executive Order on responsible PNT use (policy driver).
-- *Open:* which timing-hierarchy vocabulary (stratum / PTP clockClass tiers) to standardise
-  on — Bob's call.
+- **Time-source tiers** — DECIDED (Bob, 2026-09-24): use the **PTP `clockClass` tiers**, not
+  stratum. Stratum numbers a hierarchy in which accuracy is *necessarily lost* moving down
+  the tree; the BBG tiers describe the **provenance** of the time reference, not its
+  accuracy — and provenance and accuracy are independent here, e.g. **remote holdover can be
+  more accurate than local holdover**. The four: local GNSS, remote GNSS, remote holdover,
+  local holdover (`bbg-clock-definition`, and the PTP traceability mapping).
