@@ -68,18 +68,27 @@ def grid_position(f_hz, comb=COMB):
     return "off-grid"
 
 
-def line_level(x, rate, f_bb, halfwidth=300.0, guard=30e3):
-    """Level at f_bb over the local median floor, in dB, plus the offset and an edge flag."""
+def line_level(x, rate, f_bb, halfwidth=5000.0, guard=(8e3, 25e3)):
+    """Level at f_bb over the local median floor, in dB, plus the offset and an edge flag.
+
+    ⚠ THE WINDOW IS +-5 kHz BECAUSE THE RECEIVER'S OWN CLOCK MOVES THE LINE, and the first
+    version of this file used +-300 Hz, which covers only +-2.7 ppm at 112 MHz. An RTL TCXO
+    runs 1-50 ppm, so a 10 ppm dongle puts a line 1120 Hz out and the tool would have reported
+    NOTHING HERE on a signal 40 dB over the floor. Caught before the run, not after.
+
+    +-5 kHz is still safe on both sides: VOR channels are 50 kHz apart and comb lines 32 kHz
+    apart, so the window cannot reach a neighbour of either kind. The guard annulus starts
+    beyond the search window and stops short of the nearest comb line."""
     n = 1 << int(np.floor(np.log2(x.size)))
     X = np.fft.fft(np.asarray(x[:n], dtype=np.complex128) * np.hanning(n))
     P = X.real**2 + X.imag**2
     binhz = rate / n
     k0 = int(round(f_bb / binhz))
     hw = max(int(halfwidth / binhz), 3)
-    g = max(int(guard / binhz), hw + 20)
+    g0, g1 = max(int(guard[0] / binhz), hw + 20), int(guard[1] / binhz)
     sig = P[(np.arange(k0 - hw, k0 + hw + 1)) % n]
-    ann = np.concatenate([P[(np.arange(k0 - g, k0 - hw)) % n],
-                          P[(np.arange(k0 + hw + 1, k0 + g)) % n]])
+    ann = np.concatenate([P[(np.arange(k0 - g1, k0 - g0)) % n],
+                          P[(np.arange(k0 + g0, k0 + g1)) % n]])
     fl = float(np.median(ann))
     m = int(np.argmax(sig))
     return (10 * np.log10(float(sig.max()) / max(fl, 1e-30)),
@@ -112,10 +121,12 @@ def sweep(idx, rate, gain, nblk, secs, phase):
             cid=cid, name=name, mhz=mhz, real=real, grid=grid_position(f),
             db=float(np.median(lv)), sd=float(np.std(lv)),
             off=float(np.median(offs)), off_spread=float(max(offs) - min(offs)),
-            adc_peak=float(np.median(pk)), n=nblk, n_edge=edge, phase=phase)
+            adc_peak=float(np.median(pk)), n=nblk, n_edge=edge, phase=phase,
+            ppm=float(np.median(offs)) / (mhz * 1e6) * 1e6)
         r = rows[f"{mhz:.2f}"]
         print(f"  {phase:8s} {cid:4s} {mhz:7.2f} {r['grid']:9s} {r['db']:7.2f} dB "
-              f"(sd {r['sd']:.2f})  off {r['off']:+7.1f} Hz  ADC {r['adc_peak']:.2f}"
+              f"(sd {r['sd']:.2f})  off {r['off']:+8.1f} Hz ({r['ppm']:+6.2f} ppm)  "
+              f"ADC {r['adc_peak']:.2f}"
               f"{'  SPUR? offset spread %.2f Hz' % r['off_spread'] if nblk > 2 and r['off_spread'] < 0.05 else ''}",
               flush=True)
     return rows
