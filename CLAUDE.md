@@ -401,7 +401,7 @@ Therefore:
   parties.  **Hostnames, RFC1918 addresses and home paths are FINE** — the superseded version
   of this line forbade them, which was wrong and would have had you writing vaguely about
   your own bench.  Research content should be specific and citable, not generic.
-- The **scaffolding stays out of the repo** (`CLAUDE.md`, `glossary.md`, `tmux-up`,
+- The **scaffolding stays out of the repo** (`tmux-up`,
   `NOTES/`) via `.git/info/exclude` — it's agent/host-specific, not project content. Commit
   only the real research artifacts (`README.md`, analyses, figures, bibliographies).
 - Commit trailer: `Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>`.
@@ -418,7 +418,7 @@ Therefore:
   default.
 
 ## Durable docs in this dir
-- `glossary.md` — the acronyms (GNSS, PNT, BPS, ATSC 3.0, eLoran, SoOP, …).
+- **`GLOSSARY.md` — REQUIRED READING at the start of every session, shared across the hive and committed.** What makes a hive a hive is a shared vocabulary. **When you define a term, add it there in the same action and send a change notice** — a term decided in one session changes what every other session writes (Bob, 2026-09-24, after "timing watermark" nearly landed as three different words).
 - `NOTES/` — working notes, agendas, raw captures, rendered-page links (kept OUT of the repo).
 - `docs/` — **the committed research record** (added 2026-09-05). See `docs/README.md`.
 - `README.md` — the public-facing description of the research project (committed).
