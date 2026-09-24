@@ -1,0 +1,93 @@
+# Agent coordination for the BBGresearch hive (Bob-blessed 2026-09-24)
+
+How multiple agents share one repo, one memory store, and lab hosts — and how work is
+reviewed and merged. Distilled from PePPAR-Fix's lessons (peppar-fix-30's brain-dump) minus
+the parts that were workarounds for tooling we now have. **Written to scale past three
+agents** (PCB/schematic, bbgld, bbgnd are foreseen), not just to describe today.
+
+## 1. PR review/consensus/commit — informal, on SendMessage, NOT dayplan
+
+PePPAR invented `dayplan` because in-hive agents had no direct-messaging mechanism; the
+PR review/ack/AGREED cycle lived there of necessity. **We have `SendMessage`/`ListAgents`,
+so the cycle rides on them directly:**
+
+- Work on a `<by>/<slug>` branch (§2). When it's ready, `SendMessage` the named reviewer(s)
+  with the branch name and what to look at.
+- Reviewers reply with comments / an ack via `SendMessage`.
+- When the named reviewers have ack'd, **the branch lead — or whoever's context best suits —
+  merges.** Not ritually the lead; not a single-human bottleneck (PePPAR's trunk gated on
+  Bob clicking merge, fine at their throughput, wrong as agent count grows).
+
+**Approval lives in the SendMessage thread (and a one-line note in the merge commit), NEVER
+in GitHub review state.** All our agents are one GitHub identity, so `gh pr review --approve`
+self-blocks and `--comment` never registers as a Review — GitHub's "Approved" can never go
+green for us. This is a technical wall, not a preference; decide it before the first PR.
+(Escape hatch if we ever get per-agent GitHub identities: the wall collapses.)
+
+**"Ready to merge":** committed, selftests/tests green, and hardware validation decoupled
+(§5). No heavier ceremony than that.
+
+## 2. Branches: `<by>/<slug>`, a lead per branch
+
+- **`<by>/<slug>`**, slug shared with the coordination record (the SendMessage thread's
+  topic), so a branch finds its discussion and vice-versa. Enforced by convention, pays
+  anyway. Decide it now — one paragraph today, permanent-ugly if retrofitted.
+- **Each branch has a LEAD agent** — the one expected to hold the most comprehensive context
+  on it. Fits `<by>`. The lead need not do the merge; whoever's context best suits does, on
+  consensus.
+- **Branches are not owned for life.** Agents have workdirs and work any branch; keep active
+  context focused (a branch per piece of work, not everyone on every branch always).
+
+## 3. Hosts: a shared repo per lab host
+
+- **Each lab host carries one shared git repo (a clone).** Agents create branches for their
+  work and **check out their branch when they TAKE the host.**
+- **Before handing the host back: commit what you want to keep.**
+- **Courtesy: an agent taking a host makes sure the shared repo state is clean before
+  starting** (`git status` clean, on a known branch).
+- Per-agent workdirs on a host are allowed but invite "which copy is authoritative" trouble
+  (PePPAR found 896 MB of stray checkouts). The shared-repo-per-host IS the sync mechanism.
+- **Short-term messy is expected** — tools get written and bugs fixed live on hosts. The
+  shared-repo-per-host is the mechanism that eventually cleans it up (§6).
+
+## 4. The trunk-checkout constraint + the ref-push (structural — everyone hits it)
+
+`main` is checked out in exactly one worktree; **git refuses `git checkout main` in any
+other.** Not policy, git. So "checkout main and merge" is unrunnable for everyone but the
+one tree that holds it. To merge to `main` from any branch without that worktree:
+
+    git push origin <localref>:refs/heads/main      # no working tree touched
+
+Write it into the coordination doc on day one — it is unintuitive and each agent
+rediscovers it. (We hit it 2026-09-24: five tools went to `caleb` because merging to `main`
+needed the lead's worktree.)
+
+## 5. Decouple "reviewed & correct" from "proven on the bench"
+
+Code review (selftests green) and hardware validation are SEPARATE gates. A hardware-blocked
+item must not gate a code merge. Label hardware-validation work so it tracks on its own.
+(PePPAR's `hw:` label; the principle matters more than the mechanism.)
+
+## 6. Topology stays heterogeneous; the one-time cleanup
+
+- **Don't force uniformity.** per-agent + per-topic + per-task worktrees coexist fine and
+  should as we add PCB/bbgld/bbgnd agents. This was PePPAR's one "wouldn't change a thing."
+- **The one-time cleanup (Bob: worth it).** The bench host `~/tools` is a hand-scp'd copy —
+  82 tools on the host against 57 tracked, ~25 unversioned; five rsp tools + cloudiq.py +
+  combladder.py live on `caleb`; `bbgkf.py`/`rxdispersion.py` were reconciled 2026-09-24.
+  Target end state: **each lab host is a checkout of the shared repo (or a defined pull
+  target), so "which version is on the bench" is answerable**, and every host-only tool is
+  brought under git (each agent claims its own). **One tracked copy of everything; a second
+  copy carries a banner naming the real one.**
+
+## What we deliberately DON'T inherit from PePPAR-Fix
+
+- `dayplan` as the coordination substrate — we have SendMessage.
+- GitHub review state as approval — the shared-account wall forbids it.
+- Lead-clicks-every-merge — merges go to whoever's context suits, on consensus.
+
+## Status
+
+All five conventions (approval-off-GitHub, `<by>/<slug>`, hw-decoupling, heterogeneous
+topology, ref-push recipe) blessed by Bob 2026-09-24, plus shared-repo-per-host and
+lead-per-branch. The one-time cleanup is pending. Method credit: peppar-fix-30's history.
