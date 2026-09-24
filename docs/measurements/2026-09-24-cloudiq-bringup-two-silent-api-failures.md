@@ -98,9 +98,32 @@ asked for."** That rule is right for the RSPduo, whose rate request is silently 
 2 MS/s. Here the **request is the reliable half and the readback is the broken one.**
 
 **A flush loop is not a fix**, because the lag is unbounded. `set_freq` now RAISES on an
-unconfirmed retune rather than caching a stale value. **The working pattern is a fresh
-device per tune** — a new connection has no accumulated queue, and 8 of 8 tunes read
-correctly when nothing had retuned before them.
+unconfirmed retune rather than caching a stale value.
+
+### It is the CAPTURE that desynchronises the readback, not the retune
+
+Corrected the same day, before this note was used for anything: an earlier draft of this
+paragraph said the readback fails after several retunes on one connection. That is not what
+the evidence says. Three controls, each 5 tunes on one connection:
+
+| | retunes | readback |
+|---|---|---|
+| stream never activated | 5 | **5/5 correct** |
+| stream active, no capture between | 5 | **5/5 correct** |
+| deactivate → retune → reactivate | 5 | **5/5 correct** |
+| stream active, **one capture between each** | 8 | correct for 2, then **fails from the 3rd** |
+
+So **15 of 15 retunes read back correctly with no capture in the loop**, and adding a
+capture between them is what breaks it. The retune count is not the variable; the capture
+is. Mechanism not established — plausibly `readStream` issues control traffic of its own
+that the reply pipeline then serves out of order — and stated as *derived*, not measured.
+
+**The working pattern is therefore a fresh device per tune**, and it works for a sharper
+reason than "no accumulated queue": each connection performs exactly **one** retune
+*before* its first capture, which is the case all three controls show to be safe. The same
+reasoning gives a cheaper alternative where a caller must retune in place — **read the
+frequency back before capturing on that connection, never after** — which is untested here
+and should be treated as a hypothesis.
 
 ### What it cost, recorded because the near-miss is the lesson
 
