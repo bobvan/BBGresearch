@@ -473,3 +473,76 @@ stood: first the peak became a dip, now the significant rise moved to a differen
 conclusion is robust to which points support it precisely because "monotonic" is the only
 falsifying outcome — but no individual feature of the shape has survived re-measurement yet,
 and none should be cited.
+
+## The ATT axis: the even family at 10 MHz is INJECTED, and the receiver-distortion story dies
+
+ATT sits in the **receiver**, downstream of the injector, so it changes the drive into the
+receiver and leaves every injected ratio untouched — the cleanest available separation, and it
+needs no pad handling. Injected even content scales with the odd lines and leaves the split
+flat; receiver-made second-order content falls 2 dB per dB of input against the odd lines'
+1 dB, so the split would rise with attenuation.
+
+Pad 13, PPS armed, only ATT moving, each tune bracketed by a return to ATT 0:
+
+| tune | n | peak @ −10 | ATT 0 | −10 | −20 | −30 | range | bracket drift |
+|---|---|---|---|---|---|---|---|---|
+| 2.0 | 63 | 0.1117 | +49.17 | +52.32 | +51.10 | +52.65 | 3.48 | **0.03** |
+| 2.3 | 71 | 0.1024 | +50.63 | +52.08 | +52.69 | +51.92 | 2.06 | 0.56 |
+| 2.9 | 91 | 0.2157 | +52.55 | +51.55 | +51.99 | +51.44 | 1.11 | 0.48 |
+| 10.0 | 313 | 0.0500 | +41.50 | +41.31 | +41.54 | +41.41 | **0.23** | 0.52 |
+
+### The test that matters: does the implied receiver-made fraction grow with drive?
+
+Sorted by drive rather than by tune:
+
+| peak | tune | first 10 dB step | implied α |
+|---|---|---|---|
+| 0.0500 | 10.0 MHz | −0.19 | 0.00 |
+| 0.1024 | 2.3 MHz | +1.45 | 0.32 |
+| 0.1117 | 2.0 MHz | **+3.15** | **0.57** |
+| 0.2157 | 2.9 MHz | −1.00 | 0.00 |
+
+**α is largest at the second-LOWEST drive and zero at the HIGHEST — it anti-correlates with
+drive.** Second-order distortion must grow with drive. So the ATT dependence at 2 MHz is real
+(bracket drift 0.03 dB) but it is **not receiver second order**, and an α ≈ 0.57 derived from
+that one step does not survive the multi-tune measurement. Nor is it a distortion curve of any
+order: 2 MHz runs 49.17 → 52.32 → 51.10 → 52.65, **non-monotonic in ATT**.
+
+**10 MHz is flat to 0.23 dB across 30 dB of drive.** That is the only clean null in the set,
+and it says the even family there is **injected**, not made in the receiver.
+
+### Two guards, recast for over-floor units, and one fires
+
+Survey identified a false-positive path: if the even lines reach the noise floor at deep
+attenuation, the measured even power saturates and differences between tunes compress — which
+mimics the drive hypothesis *in the direction being predicted*. Their guards, recast (ATT
+scales line and floor together, so an over-floor ratio should be **invariant**, not fall by the
+ATT step):
+
+**(a) Odd-over-floor invariance — FIRES.** 2.0 MHz drops 5.07 dB and 10.0 MHz 4.04 dB at ATT
+−30 (2.3 and 2.9 MHz are fine at 1.32 and 0.44). So at ATT −30 the *floor* at those tunes is
+receiver noise rather than signal-derived. The **splits survive** it, because a split is a
+difference of two over-floor ratios and a common floor shift cancels — but the guard correctly
+flags those points as no longer measuring what the shallower ones measure.
+
+**(b) Even-line margin above the +9.5 dB ladder noise level — PASSES**, 16–25 dB everywhere.
+So the false-positive path is **closed on this data**: the split is not a report on the noise
+floor at any ATT used, and the saturation that would have manufactured the expected answer did
+not occur.
+
+That guard pair is worth more than the result. **The insensitive condition would have produced
+the answer being predicted, so it would have been confirmed rather than caught** — a control
+with no sensitivity, in the one orientation where its failure is invisible.
+
+### What this does to the drive audit
+
+A correlation of r = −0.844 between split and drive across the n-sweep is real, but **the
+mechanism it implies is absent at the high-drive end**: the n=81 dip sits at drive 0.215, the
+same drive as n=91, where α measures 0.00. So receiver second order cannot explain the dip, and
+"the dip is a drive artefact" — which had been accepted — does not hold.
+
+That does **not** revive the dip. It is one run old, the tune that would settle it (2.6 MHz)
+was omitted from the ATT sweep, and no feature of this shape has yet survived its own
+re-measurement. The state is: **no evidence excludes additive models, and no evidence
+establishes the structure.** Both claims are open, which is a more honest position than either
+side of the argument occupied for most of the day.
