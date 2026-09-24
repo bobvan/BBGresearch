@@ -25,13 +25,13 @@ armed — and it is the band with the best propagation.
 | band | SNR med | offset med | offset sd | verdict |
 |---|---|---|---|---|
 | **WWV 10** | **56.84 dB** | +1.35 Hz | **0.05 Hz** | detected |
-| **WWV 20** | **48.02** | −69.11 | 0.18 | detected |
+| **WWV 20** | **48.02** | −69.11 | 0.18 | detected ⚠ compressed |
 | WWV 15 | 22.77 | +0.90 | 10.70 | detected |
-| WWV 2.5 | 23.19 | −129.36 | 18.39 | detected |
-| WWV 5 | 23.59 | +0.98 | 152.75 | intermittent |
-| CHU 3.33 | 12.54 | −338.28 | 258.57 | **not detected** |
-| CHU 7.85 | 10.39 | −32.16 | 226.93 | **not detected** |
-| CHU 14.67 | 11.00 | +108.72 | 201.24 | **not detected** |
+| WWV 2.5 | 23.19 | −129.36 | 18.39 | detected ⚠ compressed |
+| WWV 5 | 23.59 | +0.98 | 152.75 | intermittent ⚠ compressed |
+| CHU 3.33 | 12.54 | −338.28 | 258.57 | ⚠ **not detected, COMPRESSED** — see correction below |
+| CHU 7.85 | 10.39 | −32.16 | 226.93 | ⚠ **not detected, COMPRESSED** — see correction below |
+| CHU 14.67 | 11.00 | +108.72 | 201.24 | **not detected** (clean headroom — the load-bearing row) |
 
 **The offset scatter is the discriminator, not the level.** A real carrier repeats its offset;
 an argmax chasing noise wanders over the search window. All three CHU frequencies wander by
