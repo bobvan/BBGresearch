@@ -191,6 +191,55 @@ compression. The claim narrows from three CHU frequencies to one cleanly-bounded
 budget pull in opposite directions, and nothing errors when the wrong one wins.** The operating
 point was recorded faithfully and sat unread in the file for a day.
 
+#### The calibration was RIGHT. The run violated it and nothing compared them.
+
+Re-reading the tool rather than the data: `ADC_TARGET, ADC_CEIL = 0.30, 0.40` are **named
+constants**, `calibrate()` picks per band the trial nearest 0.30 among those **≤ 0.40**, and it
+even prints *"cannot reach ceiling — hot band"* when it cannot. The calibration did its job and
+chose gains measuring ≤ 0.40. The run then read **0.67–0.74** at those same nominal gains.
+
+**Capture length is not the cause.** Calibration captures 0.25 s (N = 5×10⁵), the run 2.0 s
+(N = 4×10⁶); a Gaussian maximum grows as √(2 ln N), so 8× the samples is a **1.076×** peak —
+0.40 → 0.43, not 0.67. Settling immediately after `set_freq`/`set_ifgr` is the leading candidate,
+and **it cannot be tested, because `calibrate()` PRINTS its per-band peaks and never writes
+them.** The numbers that would settle it exist only in terminal scrollback. *The retain-the-raw
+rule applies to a calibration, not only to a measurement* — a calibration **is** a measurement,
+and this one reduced itself to a single chosen integer.
+
+**But the defect worth fixing is not the cause.** It is that the ceiling was a constant in the
+file, `adc_peak` was computed on every block and written to every record, and **the two were
+never compared.** Both fixed in `tools/hf_timestation_survey.py`: the run loop now marks
+`over_ceil` in the row and says so once per band, and `calibrate()` persists every trial into the
+header as `cal_trials`.
+
+**Fired against the run's own data, because a guard that has only ever passed is not evidence:**
+
+| | |
+|---|---|
+| first warning | **cycle 0, 0.0 s** — WWV 2.5 at 0.656 |
+| all five bands flagged by | **18.0 s** |
+| blocks it would have marked | 985 of 1576 (62%) |
+| run length | 6720 s |
+
+**The entire run was diagnosable in its first 18 seconds**, from a comparison between two values
+already present in the same source file.
+
+#### ⚠ And the audit's own limit: `adc_peak` cannot see front-end compression
+
+Caleb's finding the same evening, on the X310 but general: **a clip check at the measurement
+centre frequency cannot see a clip that is out of band.** Tuned to DC the LFRX reported 3.03% of
+samples at full scale; tuned to 6.25 MHz, **0.0000%** — the flat top that is clipping is out of
+band, the clip is upstream of the DDC, and the DDC then reports honestly on an already-destroyed
+signal.
+
+On the RSPduo `adc_peak` is measured **after** the tuner and IF filter, so the same hole applies:
+**front-end compression in the LNA/mixer happens before the filter and is invisible to it.** So
+the clean/compressed split above is a statement about **ADC headroom only**. The three "clean"
+rows mean *the ADC was not clipping*, **not** *the front end was not compressed* — and 0.5–1.7 MHz
+MW broadcast is exactly the kind of out-of-band overload an HF survey sits next to. Settling that
+needs a separate low-rate look near DC with **its** clip fraction recorded alongside, which this
+run does not have.
+
 ### The injector is not in these numbers either — checked, not assumed (added 2026-09-24)
 
 Caleb reported the same day that **the comb is 87% of the receiver noise floor at 2 MHz** and 18%

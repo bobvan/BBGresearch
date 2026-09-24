@@ -39,6 +39,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 COMB, FM_PM = 32000.0, 4457.1
 WINDOW_HZ = 400.0
 ADC_TARGET, ADC_CEIL = 0.30, 0.40
+CAL_TRIALS = {}   # per-band calibration trials, written into the run header (see calibrate)
 
 STATIONS = [
     ("WWV2.5",    2.500e6), ("CHU3.33",  3.330e6), ("WWV5",     5.000e6),
@@ -117,6 +118,12 @@ def calibrate(r, bands, offset, rate, fallback_ifgr):
         else:
             pk, gi, gr = float("nan"), fallback_ifgr, 0
         out[nm] = (gi, gr)
+        # Persist the trials, not just the choice. On 2026-09-24 the run read 0.67-0.74
+        # where calibration had measured <= 0.40 at the same nominal gain, and the cause
+        # could not be diagnosed because these peaks lived only in terminal scrollback.
+        # A calibration IS a measurement and the retain-the-raw rule applies to it.
+        CAL_TRIALS[nm] = {"chosen": [gi, gr], "chosen_peak": pk, "cap_secs": 0.25,
+                          "trials": [[t[0], t[1], t[2]] for t in trials]}
         flag = "" if not (pk > ADC_CEIL) else "   *** cannot reach ceiling -- hot band ***"
         print(f"  {nm:12s} IFGR {gi:3d} RFGR {gr}  ADC {pk:.2f}{flag}", flush=True)
     return out
@@ -202,8 +209,10 @@ def main():
                 fh.write(json.dumps({"kind": "hdr", "t": time.time(), "pins": p0,
                                      "rate": A.rate, "secs": A.secs, "offset": A.offset,
                                      "gains": {k: list(v) for k, v in gains.items()},
+                                     "cal_trials": CAL_TRIALS,
                                      "conditions": r.conditions()}) + "\n")
                 fh.flush()
+                _warned_hot = set()
                 while time.time() < t_end:
                     for nm, f in bands:
                         if time.time() >= t_end:
@@ -223,6 +232,24 @@ def main():
                         except Exception as e:
                             rec = dict(kind="blk", cyc=cyc, t=t0, name=nm, f=f,
                                        err=repr(e)[:160])
+                        # THE CHECK THAT WAS MISSING, 2026-09-24. ADC_CEIL was a named
+                        # constant, adc_peak was computed on every block, and the two were
+                        # never compared -- so 985 of 1576 blocks in a 68-minute run
+                        # exceeded the ceiling the calibration had just enforced, and five
+                        # bands' verdicts had to be downgraded afterwards. A gate is DATA:
+                        # record it in the row AND say it out loud once per band, so it is
+                        # visible in the first minute rather than in a later audit.
+                        pk = rec.get("adc_peak")
+                        if pk is not None and pk > ADC_CEIL:
+                            rec["over_ceil"] = True
+                            if nm not in _warned_hot:
+                                _warned_hot.add(nm)
+                                print(f"  *** {nm}: ADC peak {pk:.3f} EXCEEDS ceiling "
+                                      f"{ADC_CEIL} at IFGR {gi} -- band is COMPRESSED and "
+                                      f"its rows are not comparable with clean ones. "
+                                      f"Calibration chose this gain at <= {ADC_CEIL}, so "
+                                      f"something changed between calibration and run.",
+                                      flush=True)
                         fh.write(json.dumps(rec) + "\n")
                         fh.flush()
                         if cyc % 5 == 0:
