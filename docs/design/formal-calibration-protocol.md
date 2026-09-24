@@ -31,15 +31,21 @@ starting from a known-clean input and adding exactly one variable per step, each
    (comb through a modest attenuator) should be strong enough not to need one; if the
    terminator scan floor is ADC-quantisation-limited, an LNA is required and that is itself a
    finding. Keep ADC peak in the linear region and record it every capture.
-4. Rate: 200 MS/s ADC, but the LFRX LPF removes >30 MHz *before* the ADC, so the aliasing
-   that spoiled the BasicRX is suppressed — verify that in Phase 1/2 rather than assume it.
+4. Rate: the ADC runs at 200 MS/s but **we never stream it** — MadHat's NIC dies above
+   12.5 MS/s (discipline block). Capture 12.5 MHz DDC-selected slices; the DDC decimation
+   filter anti-aliases everything the LFRX's analogue LPF passed, and the LPF's own job
+   (killing 30–100 MHz *before* the ADC, which no digital filter can undo) is untouched by
+   the lower rate — so Phase 4's LFRX-vs-BasicRX still isolates exactly the aliasing term.
 
 ## Phase 1 — TERMINATOR: the receiver's own spectrum
 
-50 Ω terminator on the LFRX input, nothing else. Full-band capture (DC→Nyquist).
+50 Ω terminator on the LFRX input, nothing else. **Tile DC–30 MHz with 12.5 MS/s DDC-selected captures** (~5 overlapping 12.5 MHz slices) — NEVER a full-rate stream (see the discipline block; this is a safety cap, not just a throughput one).
 **Catalogue every feature above the noise floor** — birdies/internal spurs, the DC spike,
 clock-related lines — each with frequency, level, and whether it moves with ADC attenuation
-(a real spur and a digital artefact scale differently). Record the floor.
+(a real spur and a digital artefact scale differently). Record the floor. *This is a
+RECEIVER-gain sweep and the discipline block's "vary level by the source" rule does NOT
+apply here — cataloguing the receiver's OWN spectrum is legitimately a downstream question.
+The source rule governs from Phase 2 on, where the watermark is the subject.*
 
 *This is the baseline that makes everything after it attributable.* Any later feature that
 coincides with a catalogued one is the receiver, not the watermark — which is exactly the
@@ -69,8 +75,9 @@ sidebands. The point is characterising the receiver and the watermark, not the d
 
 SDP0 (PPS) → known attenuator → LFRX, comb physically disconnected (not NONE). Measure the
 PPS spectrum (1 Hz harmonics, edge structure) and, using the X310 timestamps, its absolute
-timing. This is where "the PPS is not neutral to the comb evens" gets re-measured cleanly —
-but only in Phase 5, when both are present through the combiner.
+timing. **Phase 3 measures the PPS ALONE and cannot produce a PPS↔comb interaction number** — that
+effect is an interaction through the combiner and belongs to Phase 5. Expect no interaction
+result here; this phase characterises the PPS spectrum in isolation.
 
 ## Phase 4 — second receiver, chosen to ISOLATE one variable
 
@@ -85,7 +92,9 @@ truncation. Pick the comparison receiver to isolate a specific effect, not at ra
    what does the combiner do to the comb (loss, reflections/ripple)?
 2. Add SDP0 → attenuator → combiner port B. Run the **IN / OUT / FLOAT** test on the second
    branch — driven (IN), removed-and-terminated (OUT), connected-but-undriven (FLOAT) —
-   against the known receiver. This characterises how one PEROUT's state moves the other
+   against the known receiver. **Specify the pin's FUNCTION during FLOAT** (a defined physical
+   condition: connected, undriven, presenting its physical impedance) — do NOT leave it
+   `func=NONE`, which latches. FLOAT and NONE are both "undriven" but only FLOAT is controlled. This characterises how one PEROUT's state moves the other
    through the combiner (the load-dependence and the NONE/float effect), now with a defined
    receiver and defined loads instead of the latching software toggle that confounded it.
 
@@ -98,6 +107,11 @@ truncation. Pick the comparison receiver to isolate a specific effect, not at ra
   bounds only downstream nonlinearity.
 - Report no n-dependent quantity (duty, even/odd) without an n-sweep in the same run.
 - Index comb harmonics by absolute number, never by offset from a fitted grid origin.
+- **NEVER exceed 12.5 MS/s on this host.** 25 MS/s kills the NIC link in ~3 min, and its
+  documented recovery is an `ip link` bounce on eth1 — which silently kills `ts2phc` for
+  EVERY agent, the one prohibited action. So a high-rate capture's *recovery* forces the
+  prohibited action: the failure path leads somewhere worse than the failure. Tile instead
+  (Caleb, 2026-09-24). This is a stronger reason than packet loss.
 
 ## Ownership
 
