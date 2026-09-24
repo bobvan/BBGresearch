@@ -1,0 +1,173 @@
+# The Cloud-IQ works, and both of its API failure modes are silent
+
+**Date:** 2026-09-24 · **Receiver:** RFSPACE Cloud-IQ, SN CI000023, BOOT 2 FW 16 HW 2
+FPGA 1/7 · **Host:** MadHat · **Antenna:** VOR dipole (cut for ~108–118 MHz, used across
+2–50 MHz, i.e. an octave-plus below resonance) · **Chain:** the single antenna + comb + PPS
+feed, resistively combined, on antenna 1 · **Confidence:** measured unless marked
+
+Bob moved the feed onto the Cloud-IQ overnight for an initial calibration. The receiver
+works. What this note is really about is that **its two failure modes both produce
+confident wrong numbers and neither raises anything**, and one of them invalidated a
+complete analysis before it was caught.
+
+## What it is, and what it cannot do
+
+| | |
+|---|---|
+| Coverage | 0–56 MHz, direct sampling, **no tuner** — one analogue configuration across all of HF |
+| Gain | **attenuator ONLY**, −30…0 dB in 10 dB steps, four settings. No LNA, `Supports AGC: NO` |
+| Rates | discrete list to 1.80706 MS/s max |
+| Format | **CF32 only**, native, full-scale 1 |
+| Timestamps | none |
+| External reference | none — see `receivers-without-reference-ports`; and do NOT confuse it with the **CloudSDR**, which does have 10 MHz and 1 PPS in |
+| Addressing | **network**, `driver=rfspace,cloudiq=<host>:<port>` |
+
+**The devargs key is `cloudiq=`, not `addr=` or `address=`.** Both of those silently find
+nothing; the key was read off the module's own strings. UDP discovery on 48321 does not
+answer on this network either, so bare `SoapySDRUtil --find` reports **zero devices, and
+that is not evidence of absence** — the device answers a direct devargs perfectly.
+
+**Being on the network means opening it proves nothing about the chain.** Every other
+receiver here is at least in the room. This one answers from any host that can route to it
+and will return a beautifully clean capture of an antenna port with nothing on it. RULE 1
+is load-bearing here rather than ceremonial.
+
+**No gain means a poor antenna cannot be compensated.** At ATT 0 dB on the VOR dipole at
+10 MHz the ADC peak is 0.094 — 20 dB of converter unused with nothing left to turn up.
+On the RSPduo you answer a weak antenna with IFGR; here there is no such move.
+
+## Trap 1 — the IQ path is UDP, and loss is reported to a stderr nobody reads
+
+TCP 50000 is **control only**. The samples arrive over UDP, and when packets go missing
+the module prints `Lost N packets from <host>:<port>` to **stderr**, where `readStream`'s
+return code knows nothing about it.
+
+Driven both ways, 5 captures each, 10 MHz / 1.024 MS/s / 2 s:
+
+| | packets lost | blocks dirty |
+|---|---|---|
+| stream **cycled** per capture | **262,144** | 4 of 5 |
+| stream **held** across captures | 0 | 0 of 5 |
+
+And on the cycled blocks **every check we owned passed**: overflows 0, timeouts 0,
+wall-clock rate error **+1 ppm**, while 65,536 packets per capture were gone. Kernel
+counters read `0 receive buffer errors` and `306,004 packets to unknown port`, so this is
+the stream **transition** — the device keeps sending after the stop and the socket is gone
+— and **not** buffer pressure. Raising `rmem_max` would have done nothing.
+
+Three details that make this hard to notice:
+
+1. **The first capture in a fresh process is always clean.** The loss starts from the
+   second cycle, so a first look looks perfect. Ours did.
+2. **Activation itself loses packets**, ~4,000 per `activateStream`. Wrapping the read loop
+   alone left 11,789 lost packets unaccounted for in an attenuator sweep that printed
+   `Lost 4126 / 3984 / 3679` *before its first row* while every row reported `lost=0`. The
+   rule is therefore **no path that talks to the device may write a loss report to a
+   stderr nobody reads** — `capture`, `activate`, `set_att` and `set_freq` are all wrapped
+   — and **discard the first block after an activate** rather than trusting it.
+3. The writer is C++, so reassigning `sys.stderr` does nothing. Capture must be at the
+   **file-descriptor** level.
+
+`tools/cloudiq.py` now makes reported loss vote on `clean`. The check was made to **fire**
+on a constructed case before being trusted, because a safeguard that exists and passes is
+not evidence.
+
+## Trap 2 — `getFrequency` returns the reply to a PREVIOUS query, and the lag grows
+
+This one is worse, because it inverts the house rule.
+
+Retuning on a live stream with captures between, asking and reading back:
+
+```
+asked   5.000 MHz -> agreed after 3 reads:  0.335877, 0.335877, 5.0
+asked   7.000 MHz -> agreed after 6 reads:  5.0 x3, 0.335877 x2, 7.0
+asked  10.000 MHz -> agreed after 8 reads:  7.0 x5, 0.335877 x2, 10.0
+asked  20.000 MHz -> NEVER agreed in 8:     10.0 returned all 8 times
+asked  50.000 MHz -> NEVER agreed in 8:     20.0 returned all 8 times
+```
+
+The replies are **the values we asked for, in order, arriving late**. So `setFrequency` is
+honoured and the control channel's reply pipeline runs behind, with the lag **growing per
+retune** on one connection. `0.335877 MHz` is a mis-parsed reply that appears between them.
+The same off-by-one appeared earlier the same day reading the target name and serial over
+raw SDR-IP, where the first `recv` timed out and every later read returned the previous
+item's reply — one fault, met twice, and not connected until it had cost something.
+
+**This receiver is the exception to "read back what the hardware took, never what you
+asked for."** That rule is right for the RSPduo, whose rate request is silently promoted to
+2 MS/s. Here the **request is the reliable half and the readback is the broken one.**
+
+**A flush loop is not a fix**, because the lag is unbounded. `set_freq` now RAISES on an
+unconfirmed retune rather than caching a stale value. **The working pattern is a fresh
+device per tune** — a new connection has no accumulated queue, and 8 of 8 tunes read
+correctly when nothing had retuned before them.
+
+### What it cost, recorded because the near-miss is the lesson
+
+A 10-tune HF sweep reported **0.336 MHz for every tune after the first**, and a full
+analysis was computed on top of it: `e` ranging 20 to 2873 ppm, a fitted law `e ~ n^-1.728`
+against a model predicting `n^0`, a verdict of "NOT a pure duty error", and a **clock error
+of −5921 ppm**. Every number was attached to a frequency that was never verified. The tell
+was not any of the absurd values — it was the **second column repeating 0.336**, which is
+the kind of thing an aggregated summary would not have shown. `Rsp.set_freq_checked` exists
+for precisely this failure and was not used.
+
+## The attenuator envelope, and a result that fell out of it
+
+10 MHz, 1.024 MS/s, 5 s, stream held, `adj` +27.87 ppm, null verdict OK (distance 36.13 ppm),
+SDP0 `2 0` / SDP1 `2 1`:
+
+| ATT dB | ADC peak | clip % | odd-n dB | even-n dB | split dB | e ppm | clean |
+|---|---|---|---|---|---|---|---|
+| −30 | 0.0057 | 0.000 | +73.77 | +32.89 | +40.87 | 9.197 | ✓ |
+| −20 | 0.0182 | 0.000 | +77.17 | +35.76 | +41.41 | 8.641 | ✓ |
+| −10 | 0.0489 | 0.000 | +77.88 | +36.61 | +41.27 | 8.781 | ✓ |
+| 0 | 0.0939 | 0.000 | +78.04 | +36.95 | +41.09 | 8.972 | ✓ |
+
+**The even/odd harmonic split is flat to 0.54 dB across 24.4 dB of ADC drive.** A
+second-order product scales as amplitude² while the odd family scales as amplitude¹, so a
+ratio produced in the *receiver* must move the full 24.4 dB. It moved 0.54. **Receiver
+even-order nonlinearity therefore accounts for at most 0.54/24.4 = 2.2% of the split** —
+a bound, not a hand-wave, and it is the control the duty-error question had been missing.
+
+Implied duty error **e = 8.90 ± 0.24 ppm** (n = 4 settings, sd 2.7%) at harmonic n ≈ 313.
+Conditions that bound it: **one tune, one receiver, one adj.** The attenuator does not move
+n, so these rows test level and nothing else.
+
+Against the other two legs of the open question, all at adj ≈ 28 ppm: BasicRX **14 ppm**,
+which equals the tick model's `0.5002 × adj` = 13.94 almost exactly; dongle **238 ppm**,
+which would need adj = 476 ppm and is therefore *not* the tick model at all. The Cloud-IQ's
+8.90 is 64% of the model's prediction and **1.57× from the BasicRX — that is not
+agreement**, and it relocates the anomaly to a receiver-dependent even/odd bias at one adj
+rather than resolving it.
+
+## Two measurement notes worth keeping
+
+**`comb_grid_db` is sign-blind.** It takes `on = argmax(fold)`, so its score says one
+parity family is N dB above the other and **not which one**. A +17.1 dB reading at a
+declared 64 kHz does not identify the spacing.
+
+**10 MHz is exactly half a comb spacing from a line** — 10e6/32000 = 312.5 — so every
+WWV-at-10-MHz measurement with a 32 kHz comb sits precisely on the
+`comb-grid-half-spacing-degeneracy` condition. The fold handles it; `fit_grid` can lock
+onto midpoints there. The fitted offset decomposes as −15,987.79 Hz = −16,000.00 (geometry)
++ **12.21 Hz**, and that residual is ≈ **+1.22 ppm** apparent at 10 MHz — *preliminary*,
+and not yet separated into clock slope versus DDC intercept.
+
+## Rate choice
+
+Prefer **1.024 MS/s** (or 0.512). At a 32 kHz PEROUT both 1024000/32000 = 32 and
+1024000/64000 = 16 are exact and **even**, so the fold preserves harmonic parity and cannot
+wash an even/odd ratio toward equality. Avoid **0.096 MS/s** — ratio 3, **odd**, which
+flips parity — and the non-integer ratios (1.2288, 0.24, 1.80706).
+
+## Still open on this receiver
+
+- **RULE 1's toggle half is NOT done.** Comb and PPS are confirmed *present* — comb +28.1 dB
+  on the 32 kHz grid with a structured 26.5 dB spread across rival spacings, PPS odd/even
+  split +15.7 dB against a 12 dB gate — but not yet proven *ours* by switching each
+  generator off. The first attempt was killed by its own 560 s timeout, which also left
+  SDP1 disarmed until it was re-armed and re-verified.
+- Clock error and DDC intercept, from the two-parameter fit rather than one tune's offset.
+- Whether the 1.57× against the BasicRX is a fold-weighting bias, which the n-sweep across
+  2–50 MHz tests: real duty error keeps `e` constant while n moves 25×.

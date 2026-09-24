@@ -149,8 +149,28 @@ class CloudIQ(Rsp):
 
     # ---- stream lifecycle, owned here because the TRANSITION is what loses data ----
     def activate(self):
-        self.dev.activateStream(self.stream)
+        """Activate, WITH fd 2 captured -- the transition itself loses packets.
+
+        MEASURED 2026-09-24: an attenuator sweep printed "Lost 4126 / 3984 / 3679 packets"
+        BEFORE its first row, while every row reported lost=0.  The loss was real and
+        happened outside any wrapped window -- activate() and set_att() were not covered,
+        so 11,789 lost packets reached a stderr nobody was reading and no report recorded
+        them.  Wrapping the read loop alone is not enough: ANY path that talks to this
+        device can emit a loss line, and an unwrapped one is a silent hole in the check.
+        The samples immediately after an activate are therefore suspect; discard a block.
+        """
+        with _capture_fd2() as read_err:
+            self.dev.activateStream(self.stream)
+            err = read_err()
         self._active = True
+        self.startup_lost = sum(int(m.group(1)) for m in _LOST_RE.finditer(err))
+        if err.strip():
+            print(err.rstrip(), file=sys.stderr, flush=True)
+        if self.startup_lost:
+            print(f"  NOTE: {self.startup_lost} packets lost at stream activation -- "
+                  f"expected on this part; discard the first block rather than trusting it.",
+                  flush=True)
+        return self.startup_lost
 
     def deactivate(self):
         if getattr(self, "_active", False):
@@ -188,12 +208,70 @@ class CloudIQ(Rsp):
 
     # ---- gain: an attenuator, and ONLY an attenuator ------------------------
     def set_att(self, db):
-        """Set the ATT element.  Returns the readback, which is the recorded value."""
-        self.dev.setGain(SOAPY_SDR_RX, 0, "ATT", float(db))
+        """Set the ATT element.  Returns the readback, which is the recorded value.
+
+        fd 2 is captured here too: a gain change on a live UDP stream can drop packets,
+        and an unwrapped path is a hole in the loss check (see activate()).
+        """
+        with _capture_fd2() as read_err:
+            self.dev.setGain(SOAPY_SDR_RX, 0, "ATT", float(db))
+            err = read_err()
+        lost = sum(int(m.group(1)) for m in _LOST_RE.finditer(err))
+        self.att_change_lost = getattr(self, "att_change_lost", 0) + lost
+        if err.strip():
+            print(err.rstrip(), file=sys.stderr, flush=True)
         self.att = self.dev.getGain(SOAPY_SDR_RX, 0, "ATT")
         self.gain_overall = self.dev.getGain(SOAPY_SDR_RX, 0)
         self.att_req = float(db)
         return self.att
+
+    def set_freq(self, hz, tries=8, tol_hz=2e3):
+        """Retune and CONFIRM it, or raise.  Never cache an unconfirmed frequency.
+
+        *** getFrequency() ON THIS MODULE IS NOT TRUSTWORTHY, AND THAT INVERTS THE HOUSE
+        RULE. *** Everywhere else here the discipline is "read back what the hardware took,
+        never what you asked for" -- correct for the RSPduo, whose rate request is silently
+        promoted.  On the Cloud-IQ the REQUEST is the reliable half and the READBACK is the
+        broken one.
+
+        MEASURED 2026-09-24, retuning on a live stream with captures between:
+
+            asked   5.000 -> agreed after 3 reads:  0.335877, 0.335877, 5.0
+            asked   7.000 -> agreed after 6 reads:  5.0 x3, 0.335877 x2, 7.0
+            asked  10.000 -> agreed after 8 reads:  7.0 x5, 0.335877 x2, 10.0
+            asked  20.000 -> NEVER agreed in 8:     20.0 asked, 10.0 returned 8 times
+            asked  50.000 -> NEVER agreed in 8:     50.0 asked, 20.0 returned 8 times
+
+        The replies are the values we asked for, IN ORDER, arriving LATE -- so setFrequency
+        is honoured and the control channel's reply pipeline runs behind, with the lag
+        GROWING per retune (and 0.335877 MHz appearing as a mis-parsed reply).  Because the
+        lag grows without bound, a flush loop is not a fix, which is why this raises instead
+        of retrying forever.
+
+        THE WORKING PATTERN IS A FRESH DEVICE PER TUNE.  A new connection has no accumulated
+        queue: the constructor's read is the first control read and is correct, and 8/8
+        tunes read correctly when nothing had retuned before them.  See cloudiqsweep.py.
+
+        This also invalidated a whole sweep before it was caught: every row after the first
+        reported 0.336 MHz, and the derived numbers (e from 20 to 2873 ppm, a "clock error"
+        of -5921 ppm) were computed against a tune that was never where the readback said.
+        `Rsp.set_freq_checked` existed for exactly this and was not used.
+        """
+        self.dev.setFrequency(SOAPY_SDR_RX, 0, float(hz))
+        seen = []
+        for _ in range(int(tries)):
+            got = float(self.dev.getFrequency(SOAPY_SDR_RX, 0))
+            seen.append(got)
+            if abs(got - float(hz)) <= tol_hz:
+                self.freq = float(hz)          # the REQUEST, now corroborated
+                self.freq_req = float(hz)
+                return self.freq
+        raise RuntimeError(
+            f"Cloud-IQ retune to {hz/1e6:.6f} MHz could not be CONFIRMED in {tries} reads; "
+            f"getFrequency returned {[round(v/1e6, 6) for v in seen]}. The reply pipeline "
+            f"on this module runs behind and the lag GROWS per retune, so this is expected "
+            f"after a few retunes on one connection. Open a FRESH device per tune instead "
+            f"of retuning -- a new connection reads correctly.")
 
     def _no_such_gain(self, which):
         raise NotImplementedError(
@@ -216,7 +294,9 @@ class CloudIQ(Rsp):
                 "stream_format": "CF32", "full_scale": 1.0,
                 "mtu_samples": self.mtu,
                 # Recorded so a later reader does not have to rediscover either.
-                "hw_timestamps": False, "external_ref": False}
+                "hw_timestamps": False, "external_ref": False,
+                "startup_packets_lost": getattr(self, "startup_lost", None),
+                "att_change_packets_lost": getattr(self, "att_change_lost", 0)}
 
 
 def adc_peak(x):
