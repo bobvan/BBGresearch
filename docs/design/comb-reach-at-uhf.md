@@ -19,6 +19,36 @@
 > where the original reported −0.12 / −0.14 / −0.18 dB at 20 / 30 / 40 dB gain. **The same
 > configuration, with a control that works, gives the opposite answer.**
 >
+> ### Addendum 2026-09-24 — the *explanation* above is now also withdrawn; the verdict is not
+>
+> Caleb reports that with SDP0 disarmed the even/odd split is **flat at +30.2…+33.2 dB across
+> n = 63–625**, where `|tan(π·n·e)|` requires a **19.9 dB fall** over that range. So the split
+> does not measure duty error, and the "~14 ppm" above was never a measurement — it was a
+> parameter fitted to make a broken statistic come out right.
+>
+> **Both datasets are nonetheless consistent, under one additional term.** Survey's three points
+> at n = 312 / 3500 / 16281 *did* fall: +36.6, +15.6, +0.3 dB. Add a **constant even-harmonic
+> floor** at ≈ −31 dB relative to odd — injected content that is not duty error — to a duty term
+> at e ≈ 15 ppm:
+>
+> | n | RF | duty term alone | with the floor | Caleb measured |
+> |---|---|---|---|---|
+> | 63 | 2 MHz | +50.5 | **+31.0** | +30.2…+33.2 (flat) |
+> | 625 | 20 MHz | +30.6 | **+27.8** | +30.2…+33.2 (flat) |
+> | 3500 | 112 MHz | +15.6 | +15.5 | — |
+> | 16281 | 521 MHz | +0.3 | +0.3 | — |
+>
+> Below n ≈ 600 the floor dominates and the ratio flattens exactly as Caleb measures; above it
+> the duty term takes over and the ratio falls exactly as Survey measures. **The split measures
+> duty only where the duty term exceeds the floor, and every band either agent surveys sits on
+> the wrong side of that crossing.** *Confidence: derived — a two-parameter fit to two datasets
+> taken on different chains, not an independent measurement of either term.*
+>
+> **This changes nothing about the verdict**, because on-grid versus mid-grid replaced the split
+> before either number was in dispute. It does change what a *future* even/odd result means:
+> the statistic has a floor, so a flat reading is the expected outcome and not evidence of a
+> clean comb.
+
 > **A cheap node CAN be comb-referenced at UHF, at the 30 dB pad, given ~23 dB of tuner
 > gain.** Useful gain starts near 16.6 dB. The sentence below — "the cheap node can use the
 > signal but cannot be calibrated at the frequency where it lives" — was the most

@@ -638,10 +638,20 @@ left visibly open rather than reconstructed:
 | ≤ 2026-09-14 | Wilkinson divider feeds RSPduo **and** BBG0 | `injector-rf-topology` | measured |
 | **2026-09-15** | **directional TV antenna (Mornixol) replaces the VHF dipole**, aimed Willis/Hancock | `2026-09-15-directional-antenna-sanity-check.md` | measured |
 | 2026-09-15 | X310 found running on **internal TCXO, +1.35 ppm**, switched to external mid-session | same | measured |
-| ~2026-09-18 | comb pad 13 dB → 7 dB | abstract revision `f3a5c29` | derived |
-| 2026-09-21 | comb pad back to **13 dB** | Bob, in session | measured |
+| ~~~2026-09-18~~ | ~~comb pad 13 dB → 7 dB~~ **RETRACTED 2026-09-24** | abstract revision `f3a5c29` | ~~derived~~ **refuted** |
+| 2026-09-21 | comb pad **13 dB** | Bob, in session | measured |
+| **2026-09-24** | **comb pad 13 dB → 33 dB** | change notice, Caleb | measured |
 | **2026-09-22** | **Wilkinson removed — ONE feed, moved by hand**; bench consolidated on MadHat | change notice, Bob | measured |
 | 2026-09-22 → 23 | receivers on USB change repeatedly: BBG0+BBG1 → BBG0 only → BBG2 only | measured each time | measured |
+
+**The 7 dB row was the chronology failing in its own way, 2026-09-24.** Caleb reports the pad
+was **13 dB, not 7**, and that its start date is unknown. I derived the 7 from a number written
+in an abstract revision — i.e. from *prose about* the chain rather than from the chain. That is
+the same class of error the table was built to prevent, committed while building it: a source
+column that says `abstract revision f3a5c29` looks like provenance, but a document is only as
+good as whatever *it* was reading, and nothing recorded that. **A chronology row needs a source
+that touched the hardware.** Rows whose source is another document should be marked derived and
+treated as a lead, which this one was — and it was still wrong for three days.
 
 **What is NOT recorded, and should not be guessed:** the antenna on any **dongle** before
 2026-09-15, including BBG2 on 09-11. The directional arrived after that date, so it was *not*

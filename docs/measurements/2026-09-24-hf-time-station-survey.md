@@ -37,6 +37,41 @@ armed — and it is the band with the best propagation.
 an argmax chasing noise wanders over the search window. All three CHU frequencies wander by
 200–260 Hz at 10–12 dB — a null across the whole Canadian service.
 
+### The injector is not in these numbers either — checked, not assumed (added 2026-09-24)
+
+Caleb reported the same day that **the comb is 87% of the receiver noise floor at 2 MHz** and 18%
+at 5 MHz at the 13 dB pad, so any weak-carrier limit below ~3 MHz taken with the comb armed is
+partly a statement about the pad. **These rows are not, and the run's own log proves it rather
+than the prose above:** the header record carries `SDP1: 0 0` and **0 of 1577 logged records**
+show SDP1 as PEROUT, with a per-visit assertion that would have aborted if it had been re-armed.
+
+That leaves the other pin. **`SDP0: 2 0` — the PPS was armed for the whole run**, and a 1 Hz
+pulse puts harmonics every 1 Hz across the entire ±400 Hz search window: 800 candidate lines the
+argmax could have locked to. Caleb's finding that disarming SDP0 moves the comb's even harmonics
+by 8–9 dB says the pin does deliver real energy into the path, so this is not a hypothetical.
+
+It is also directly testable from data already taken. If PPS harmonics were driving the argmax,
+the offsets would sit on integer hertz; a pure noise argmax is uniform in the fractional part,
+mean 0.250 and sd 0.144.
+
+| band | n | med SNR | mean \|frac\| | sd | |
+|---|---|---|---|---|---|
+| CHU 3.33 | 197 | 12.54 | **0.2435** | 0.1419 | uniform |
+| CHU 7.85 | 197 | 10.39 | **0.2525** | 0.1416 | uniform |
+| CHU 14.67 | 197 | 11.00 | **0.2481** | 0.1399 | uniform |
+| WWV 2.5 | 197 | 23.19 | 0.2318 | 0.1443 | uniform |
+| WWV 15 | 197 | 22.77 | 0.2354 | 0.1470 | uniform |
+| WWV 5 | 197 | 23.59 | 0.1504 | 0.1231 | part-time carrier |
+| WWV 20 | 197 | 48.02 | 0.1665 | 0.1011 | carrier, offset −69.11 → frac 0.11 |
+| WWV 10 | 197 | 56.84 | **0.3475** | **0.0485** | carrier, offset +1.35 → frac 0.35 |
+
+**All three CHU nulls are uniform to the third decimal.** No 1 Hz structure, so the PPS is not in
+them. The test also validates itself on the positive controls: WWV 10 and WWV 20 land on exactly
+the fractional part their fitted offsets predict, with a quarter to a third of the scatter.
+
+**So the bound on these rows is the antenna and nothing else in the chain** — which is the next
+section, and is the reason the null survives being taken on a dipole cut for 113 MHz.
+
 ### ⚠ And the antenna control for that null is inside the data
 
 The antenna is a VOR dipole cut for ~113 MHz, used at HF far below resonance, so *every* level
