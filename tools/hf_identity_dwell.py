@@ -60,6 +60,21 @@ def dwell(r, wwvtick, f_hz, offset, rate, secs, chunk_s=None):
     Continuity is bought with SAMPLE RATE instead of chunking: 100 s at 2 MS/s is 1.6 GB, at
     250 kS/s it is 200 MB, and the demodulator only needs +-2 kHz around the carrier anyway.
     """
+    # ⚠ THE DECIMATED RATE MUST BE AN INTEGER NUMBER OF SAMPLES PER SECOND.
+    # `second_profile` does `spb = int(round(arate))` and folds on that, so a fractional
+    # arate accumulates phase error across the record: at 250 kS/s, envelope() picks
+    # k = int(250000//4000) = 62 and arate = 4032.2581 Hz -- 64 ppm, which slips the fold
+    # 12.8 ms over 200 s against a 5 ms tick and smears it to nothing. It is invisible at
+    # short dwells and gets WORSE the longer you look, which is the opposite of how a
+    # detection is supposed to behave, and is why 12 s scored 7.7 dB and 200 s scored 1.2.
+    k = max(1, int(rate // 4000.0))
+    arate_pred = rate / k
+    if abs(arate_pred - round(arate_pred)) > 1e-9:
+        raise SystemExit(
+            f"rate {rate:.0f} gives a fractional audio rate {arate_pred:.4f} Hz "
+            f"({abs(arate_pred-round(arate_pred))/arate_pred*1e6:.0f} ppm). The 1 Hz fold "
+            f"would smear. Use a rate where rate/int(rate//4000) is integral -- "
+            f"500000 gives exactly 4000.")
     lo = r.set_freq(f_hz - offset)
     x, _ = r.capture(int(rate * secs))
     if x is None:
@@ -115,8 +130,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--bands", default=",".join(DEFAULT_BANDS))
     ap.add_argument("--secs", type=float, default=100.0, help=">=60 for the minute code")
-    ap.add_argument("--rate", type=float, default=250e3,
-                    help="LOW on purpose: the dwell must be ONE continuous capture")
+    ap.add_argument("--rate", type=float, default=500e3,
+                    help="one continuous capture, and rate/int(rate//4000) MUST be integral")
     ap.add_argument("--offset", type=float, default=25e3)
     ap.add_argument("--ifgr", type=float, default=50.0)
     ap.add_argument("--rfgr", type=float, default=0.0)
