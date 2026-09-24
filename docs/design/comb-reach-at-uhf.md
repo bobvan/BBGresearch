@@ -286,21 +286,44 @@
 > | 10.0 | 0.0500 | 0.00 | 8.0 |
 >
 > Perfect rank ordering (Spearman −0.85; Pearson only −0.62 because 10 MHz is a leverage point —
-> read the ordering, not the r). **Hypothesis: the ATT dependence is a front-end STATE change, not
-> a level change.** SDRplay RSP front ends switch filter banks at band boundaries and switch
-> discrete LNA stages with attenuation rather than scaling smoothly, which is the only kind of
-> thing that explains 2.0 MHz being **non-monotonic in ATT** (49.17 → 52.32 → 51.10 → 52.65)
-> against 0.03 dB of bracket drift. It survives dropping the one guard-flagged point: 49.17 →
-> 52.32 → 51.10 is still non-monotonic.
+> read the ordering, not the r). **Hypothesis: the ATT dependence is a STATE change, not a level
+> change** — the only class of thing that explains 2.0 MHz being **non-monotonic in ATT**
+> (49.17 → 52.32 → 51.10 → 52.65) against 0.03 dB of bracket drift. It survives dropping the one
+> guard-flagged point: 49.17 → 52.32 → 51.10 is still non-monotonic.
+>
+> ⚠ **RETRACTED THE SAME EVENING: my first mechanism named the wrong receiver.** I attributed
+> this to SDRplay RSP filter-bank and LNA switching. **Every capture in this thread is on the
+> RFSPACE Cloud-IQ**, which direct-samples 0–56 MHz with **no tuner, no LO, one fixed 34 MHz
+> front-end LPF, no LNA and no AGC** — its gain is an attenuator only. There is no filter bank to
+> switch and no LO to move one with, so **there are no band boundaries here and this thread has
+> NOT reached Bob's RSPduo bandpass question.** The RSPduo has been on USB with no antenna all day.
+>
+> **This is worse than the unsourced 2 MHz boundary I flagged**, and the flag did not save me: our
+> own records already say the Cloud-IQ is attenuator-only with no LNA. I pattern-matched "HF
+> receiver with an attenuator" to the RSPduo because the RSPduo is the receiver in *my* HF survey,
+> and applied a mechanism from the wrong part while holding the disqualifying fact. **Marking a
+> claim low-confidence does not protect a claim that is about the wrong object.**
+>
+> **Caleb's translation, which survives the correction:** the Cloud-IQ's attenuator is **four
+> discrete switched sections, each with its own input impedance**, and that impedance loads the
+> **resistive combiner** that sums comb and PPS. So a discrete per-setting effect exists with no
+> filter bank — same class (state, not level), different part. It predicts something sharper than
+> the ordering does, because the PPS is what the comb is being re-ratioed *against*:
+>
+> | | predicted ATT range at 2 MHz |
+> |---|---|
+> | SDP0 armed | ~3.5 dB (as measured) |
+> | **SDP0 NONE** | **collapses — nothing left to re-ratio against** |
+>
+> Consistent with the frequency trend already in hand: the SDP0 toggle is worth 5.39 dB at 2 MHz
+> and 2.90 at 5 MHz, and the ATT range runs 3.48 / 2.06 / 1.11 / 0.23 dB at 2.0 / 2.3 / 2.9 / 10.
+> Both fall with frequency — but that is confounded *with* frequency, so the crossed test is the
+> evidence, not the correlation.
 >
 > ⚠ *Confidence: assumed.* Four points, and **the 2 MHz boundary is recalled, not sourced** —
 > doclib holds nothing on the RSPduo. **What settles it is free: read the actual band and LNA state
 > back from the API per capture instead of logging the requested ATT.** Constant state with a
 > 3.48 dB swing kills the hypothesis.
->
-> **If it holds, this thread has walked into the RSPduo calibration task from the other side** —
-> Bob's standing request to look for "the boundaries as the bandpass filters change with LO
-> frequency" — and the deliverable is a band-boundary map rather than a comb result.
 >
 > **The guard pair worked, including against its author's expectation.** Guard (a)
 > (odd-over-floor invariance) **fired** at ATT −30 on 2.0 and 10.0 MHz, correctly flagging that
