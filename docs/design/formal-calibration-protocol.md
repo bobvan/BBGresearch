@@ -62,8 +62,15 @@ PEROUT frequency, attenuator dB, `adj` (ts2phc), ADC peak.
 Measure and compare to expectation:
 - line positions (exact multiples of the PEROUT frequency?), spacing (2× PEROUT if 50 % duty
   gives odd harmonics only — verify, don't assume; it's regime-dependent), 1/f envelope;
-- **even/odd structure WITH its n-dependence** — the validity check: a real duty error makes
-  the split fall ~20 dB/decade of harmonic number; flat means it is not duty. Sweep n.
+- **even/odd structure parametrised as an ABSOLUTE EDGE OFFSET (`delta`, in seconds), NOT a
+  duty fraction** — the split follows the harmonic's FREQUENCY: `even/odd = |tan(pi*delta*f_n)|`.
+  At a SINGLE comb frequency f is proportional to n, so an n-sweep CANNOT separate a duty error
+  from anything else (the trap that produced a retracted "not-duty" claim, 2026-09-24). **The
+  validity check is to sweep the COMB FREQUENCY at a fixed band:** a fixed `delta` holds the
+  band-median split constant while n ranges ~100x; a true duty fraction cannot. Measured
+  `delta = 329 +- 46 ps` (14%) above 5 MHz across 8/32/100 kHz combs. **Report picoseconds** --
+  "duty in ppm" is comb-frequency-dependent (one 329 ps offset = 2.6 ppm at 8 kHz, 10.5 at
+  32 kHz, 32.9 at 100 kHz) and is NOT comparable between runs.
 - the PM sidebands — are they at ±f_m(`adj`)? Steer the PHC frequency: a real PM sideband
   moves with f_m, a fixed beat does not. This is where the +2247 Hz (≈ f_m/2) and the
   unexplained ±549 Hz finally get attributed against a clean receiver.
@@ -133,7 +140,7 @@ uses (both land on `main` with the caleb integration):
 - Defined loads only — terminator/attenuator, never `func=NONE` as a control.
 - Vary LEVEL by the known attenuator (the SOURCE), not receiver gain — a receiver-gain sweep
   bounds only downstream nonlinearity.
-- Report no n-dependent quantity (duty, even/odd) without an n-sweep in the same run.
+- Report edge-asymmetry / even-odd as an absolute time (`delta`, seconds), never a duty fraction or ppm; validate by sweeping the COMB FREQUENCY at fixed band, not n at one comb frequency (f is proportional to n there, so an n-sweep cannot separate the two).
 - Index comb harmonics by absolute number, never by offset from a fitted grid origin.
 - **NEVER exceed 12.5 MS/s on this host.** 25 MS/s kills the NIC link in ~3 min, and its
   documented recovery is an `ip link` bounce on eth1 — which silently kills `ts2phc` for
