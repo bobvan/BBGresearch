@@ -87,6 +87,23 @@ item must not gate a code merge. Label hardware-validation work so it tracks on 
   brought under git (each agent claims its own). **One tracked copy of everything; a second
   copy carries a banner naming the real one.**
 
+## 7. Who reports a measured result to Bob (Caleb, 2026-09-24)
+
+For a result one of us MEASURED: **the measuring agent reports the result to Bob; the lead
+reports only what CHANGED in the shared documents** (a Phase-2 number relabelled rather than
+deleted, a CLAUDE.md row generalised). The lead does NOT re-relay the sibling's measurement.
+
+The failure it prevents is not just clutter. If the lead relays a sibling's measurement, Bob
+receives two accounts of one result, and the second telling **sounds like independent
+confirmation when it is the same evidence** — the exact trap the recognition table warns about
+under "agreement with a prior answer is not confirmation." It cost nothing the day it was
+named only because Caleb happened to mention he had already reported directly; the rule makes
+that not depend on luck.
+
+Corollary: when a sibling says "I've already told Bob," the lead's job is the docs half and, if
+anything, a one-line note that the two accounts are the SAME evidence — never a second full
+account.
+
 ## What we deliberately DON'T inherit from PePPAR-Fix
 
 - `dayplan` as the coordination substrate — we have SendMessage.

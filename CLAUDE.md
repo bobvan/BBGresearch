@@ -68,6 +68,11 @@ Full plan: `docs/design/agent-coordination.md`. The load-bearing rules:
   merge to main from any branch without that worktree: `git push origin <localref>:refs/heads/main`.
 - **"Reviewed & correct" (selftests green) is separate from "proven on the bench."** A
   hardware-blocked item does not gate a code merge.
+- **Reporting a MEASURED result to Bob: the measuring agent reports the result; the lead
+  reports only what CHANGED in the shared docs, not the result again.** Otherwise Bob hears one
+  measurement twice, and the second telling reads as independent confirmation when it is the
+  same evidence (Caleb, 2026-09-24). Same family as "agreement with a prior answer is not
+  confirmation."
 
 ## Change notices — shared lab state that OUTLIVES a lock (Bob, 2026-09-23)
 
