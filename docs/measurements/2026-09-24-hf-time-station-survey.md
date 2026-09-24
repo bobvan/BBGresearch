@@ -29,9 +29,9 @@ armed — and it is the band with the best propagation.
 | WWV 15 | 22.77 | +0.90 | 10.70 | detected |
 | WWV 2.5 | 23.19 | −129.36 | 18.39 | detected ⚠ compressed |
 | WWV 5 | 23.59 | +0.98 | 152.75 | intermittent ⚠ compressed |
-| CHU 3.33 | 12.54 | −338.28 | 258.57 | ⚠ **not detected, COMPRESSED** — see correction below |
+| CHU 3.33 | 12.54 | ~~−338.28~~ | 258.57 | ⚠ **not detected, COMPRESSED**; offset is a WINDOW ARTEFACT |
 | CHU 7.85 | 10.39 | −32.16 | 226.93 | ⚠ **not detected, COMPRESSED** — see correction below |
-| CHU 14.67 | 11.00 | +108.72 | 201.24 | **not detected** (clean headroom — the load-bearing row) |
+| CHU 14.67 | 11.00 | ~~+108.72~~ | 201.24 | **not detected** (clean headroom — load-bearing); offset clipped |
 
 **The offset scatter is the discriminator, not the level.** A real carrier repeats its offset;
 an argmax chasing noise wanders over the search window. All three CHU frequencies wander by
@@ -122,6 +122,34 @@ carries the same doubt more weakly (sd 1.50, −51.7 ppm implied).
 **The method point stands regardless of what the control finds: fading is a free liveness test
 for any off-air HF claim, and it needs no extra capture — only the variability of data already
 taken.** This run had 197 visits per band and the test was available from the first hour.
+
+#### And the ±400 Hz search window CLIPS two of the CHU rows
+
+Caleb's window lesson from the same evening — *a search window is a **condition** of the
+measurement and must be sized from the feature's own measured wander, which means the wander has
+to be measured first* — applied to this run. A window narrower than the wander piles counts at
+the edge and biases the median toward centre. Over a half-width W a noise argmax is uniform with
+sd = W/√3 = 230.9 Hz, and ~2 of 197 blocks should land in the outermost 1% of the window:
+
+| band | median | sd | at −W | at +W | reading |
+|---|---|---|---|---|---|
+| **CHU 3.33** | −338.28 | 258.57 | **25** | 2 | **CLIPPED — 12.7× the uniform expectation** |
+| CHU 14.67 | +108.72 | 201.24 | 1 | **6** | pile-up, ~3×, marginal |
+| CHU 7.85 | −32.16 | 226.93 | 2 | 1 | uniform, as expected for noise |
+| WWV 2.5 / 5 / 10 / 15 / 20 | | 0.05–152.75 | 0 | 0 | well inside |
+
+**What this does and does not change.** The verdicts are unaffected — the pile-up is at the
+*edge*, not at zero, and CHU's carrier would sit near zero offset, so this is not CHU appearing
+after all. **But the quoted offsets for the two CHU rows are window artefacts, not measurements**:
+−338.28 and +108.72 Hz are where a clipped distribution's median falls, and they should not be
+read as anything about those frequencies. Something real sits at or beyond the low edge at
+3.33 MHz and the window was too narrow to characterise it.
+
+**It also shows the limit of the fractional-part control above.** That test found CHU 3.33
+"uniform to the third decimal" — and it still does, because the fractional part of a clipped
+distribution is uniform too. **The two tests are complementary: one asks whether the argmax sits
+on a 1 Hz grid, the other whether it fits inside the window.** Passing the first says nothing
+about the second, and I read the first as though it characterised the distribution.
 
 ### ⚠ CORRECTION 2026-09-24 — 62% of these blocks were COMPRESSED, and two CHU nulls are downgraded
 
