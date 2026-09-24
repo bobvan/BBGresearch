@@ -216,10 +216,48 @@
 > repo has one**, including the 14 and 238 ppm figures, which came off a BasicRX and a dongle at
 > unrecorded operating points.
 >
+> **Drive explains the structure BETTER than n does** (Caleb, from the raw columns):
+> `r(split, drive) = −0.844` against `r(split, log n) = −0.580`. So the variable the whole
+> n-argument was built on is the *weaker* correlate, and solving the n=71→81 step as pure drive
+> gives **α = 0.357 — enough to account for the entire dip with no comb physics.**
+>
+> **The discriminator, and its false-positive path.** Repeat the n-sweep at a *much deeper* ATT
+> (−25, not merely different — the clean sweep was already at −10). Comb physics holds 3.54 dB at
+> every ATT; a drive-driven dip collapses as `α_eff` falls:
+>
+> | ATT | α_eff | predicted dip if drive-driven |
+> |---|---|---|
+> | −10 | 0.357 | 3.53 dB |
+> | −15 | 0.149 | 1.83 |
+> | −20 | 0.053 | 0.74 |
+> | −25 | 0.017 | **0.26** |
+>
+> ⚠ **But a noise floor mimics the drive hypothesis.** The even lines sit ~50 dB below the odd
+> ones; at ATT −25 the comb is 15 dB below where α was measured. If the evens reach the noise, the
+> measured even power saturates, the split saturates at (odd − noise), and differences *between*
+> tunes compress — reading exactly like "the dip shrank", in the direction being predicted. **Two
+> guards, both from data already in the capture:** (a) the **odd** lines must fall *exactly* 15 dB
+> from −10 to −25, being linear in drive — a control with a known truth value, the only kind worth
+> having here; (b) report the **even-line margin above the noise floor** at each ATT and require
+> ~10 dB, below which the split reports the noise floor. The test degrades gracefully: 0.74 dB at
+> −20 and 1.83 dB at −15 still stand against 3.54, so use the deepest ATT whose margin can be
+> **proven**, not the deepest available.
+>
+> This is "a control with no sensitivity is not a control" again — with the twist that here the
+> insensitive condition produces the *expected* result, so it would have been confirmed, not caught.
+>
 > **Method note, since this is the fourth reversal in one day on one statistic:** the conclusion
 > survived three changes of evidence before failing, and that pattern was itself the warning. A
 > claim that keeps its verdict while every supporting measurement is replaced is not being
 > confirmed — it is being *protected*, because only one outcome was ever treated as falsifying.
+>
+> **And the second pattern is about how the failures were FOUND, not made.** Each of the three legs
+> was killed by a measurement *the other agent had already taken and reported* — the restored-pad
+> finding, the compression finding, the ADC column. **All three were in the data before either
+> agent doubted the conclusion.** The failure was never in the measuring; it was that neither
+> tested the claim they most wanted to keep, and a second reader looking at the same table found it
+> in minutes each time. A concrete argument for exchanging **raw columns rather than conclusions**
+> between agents — which is what happened here, but only by accident.
 
 > **None of this changes the verdict**, because on-grid versus mid-grid replaced the split before
 > any of these numbers was in dispute. It changes what a *future* even/odd result means.
