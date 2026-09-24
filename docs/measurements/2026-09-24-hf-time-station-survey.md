@@ -35,7 +35,30 @@ armed — and it is the band with the best propagation.
 
 **The offset scatter is the discriminator, not the level.** A real carrier repeats its offset;
 an argmax chasing noise wanders over the search window. All three CHU frequencies wander by
-200–260 Hz at 10–12 dB — a clean null across the whole Canadian service on this antenna.
+200–260 Hz at 10–12 dB — a null across the whole Canadian service.
+
+### ⚠ And the antenna control for that null is inside the data
+
+The antenna is a VOR dipole cut for ~113 MHz, used at HF far below resonance, so *every* level
+here is a property of that antenna as much as of the band — a negative taken on it would
+normally be weak. **It is not weak here, because WWV and CHU provide their own control:**
+
+| pair | separation | WWV | CHU | gap |
+|---|---|---|---|---|
+| **WWV 15.000 vs CHU 14.670** | **330 kHz, 2.2 %** | 22.77 dB | 11.00 dB | **+11.77** |
+| WWV 2.5 vs CHU 3.33 | 830 kHz | 23.19 | 12.54 | +10.65 |
+| WWV 5 vs CHU 7.85 | 2850 kHz | 23.59 | 10.39 | +13.20 |
+
+**WWV 15.000 and CHU 14.670 are 2.2 % apart in frequency.** A dipole 8× below resonance has
+essentially flat response across that span, as does the feed and the receiver behind it; both
+were measured in the same cycle, minutes apart, at the same gain. WWV is **11.8 dB stronger and
+holds its offset to 10.7 Hz while CHU wanders 201 Hz.**
+
+So the null is **not an antenna artefact**: same antenna, same feed, same receiver, same minute,
+2.2 % apart, one detected and the other not. What it remains bounded by is *this site on this
+night* — CHU is lower-powered than WWV and the paths differ — so the defensible claim is **"CHU
+was not receivable here on this night while WWV was, on an antenna that heard WWV at 23 dB on
+the adjacent frequency"**, which is a far stronger negative than the antenna alone would allow.
 
 **Two anomalies.** WWV 2.5 holds a *stable* carrier at **−52 ppm** where 5/10/15 all agree near
 +0.1 ppm; WWV 20 sits at −69 Hz, or −3.4 ppm. Either those are not WWV or something shares
