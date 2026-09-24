@@ -273,3 +273,86 @@ within one run, the number is not a duty error and must not be reported as one.*
 So re-taking the BasicRX under a declared PPS state is necessary but not sufficient: it needs
 declared SDP0, declared pads, *and* an n-sweep in the same run. A few extra tunes, not a new
 campaign — and without it the re-take reproduces the original defect.
+
+## Signal or impedance? Bob's question, and it is the SIGNAL
+
+SDP0 and SDP1 are combined **resistively**, so disarming SDP0 changes two things at once and
+every toggle test so far conflated them: the PPS *signal* disappears, **and** the pin stops
+driving, changing the impedance at the combining node. Bob's point, and it was not controlled.
+
+Pin **function** is independent of **frequency** (`0 NONE · 1 EXTTS · 2 PEROUT · 3 PHYSYNC`),
+so the two can be separated. Driving 1 Hz versus driving 32 kHz holds the output impedance
+fixed and changes only the spectrum:
+
+| SDP0 state | driving? | 2 MHz split | 5 MHz split |
+|---|---|---|---|
+| PEROUT 1 Hz | yes | **+49.21** | **+45.94** |
+| NONE | no | +43.82 | +43.04 |
+| PEROUT 32 kHz | yes | +44.03 | +44.22 |
+| PEROUT 1 Hz again | yes | +49.45 | +45.93 |
+| | | *drift 0.23* | *drift 0.01* |
+
+Conditions: SDP1 = 32 kHz comb behind **13 dB**, SDP0 behind **3 dB** (Bob-confirmed, so the
+PPS arrives **10 dB stronger** than the comb), receiver ATT 0 dB, 5 s, stream held, all rows
+clean.
+
+**Registered predictions and the outcome:**
+
+* *impedance* → the two driving states agree and NONE differs. **Not what happened.**
+* *signal* → the two driving states differ. **This is what happened:** 5.18 dB at 2 MHz and
+  1.72 dB at 5 MHz, against a bracket drift of 0.23 and 0.01 dB.
+
+And driving-vs-not-driving (NONE → 32 kHz) moves the split only **0.21 and 1.18 dB**, small at
+both tunes. So **the parity structure follows what SDP0 EMITS, not whether it drives.**
+
+**Honest limit on that.** It applies to the *split*. The odd family and the total power do move
+with SDP0's state (odd +2.97 dB at 2 MHz going to NONE; ADC peak 0.189 → 0.145), but that is
+the PPS's own power and its contribution to the noise floor leaving the band, and the
+over-floor normalisation cannot separate a loading change from a floor change. A loading effect
+on absolute levels is **not** excluded — only on the parity structure, which is what the duty
+question rests on.
+
+**Direction: the PPS SUPPRESSES the comb's even harmonics**, by 5.4 dB at comb pad 13 dB and
+9.2 dB at pad 33 dB — larger where the comb's own evens are weaker, as a fixed-amplitude
+contribution should be. Suppression rather than addition means **cancellation**, and both
+generators are PEROUTs off the same PHC with 32 kHz an exact multiple of 1 Hz, so their
+harmonic families are phase-locked rather than independent. Mechanism still derived, not
+measured — the phase has not been established.
+
+### A control worth keeping for its own sake
+
+**SDP0 driving 32 kHz and SDP1 driving 32 kHz give the same split (+44.03 vs +43.82 at 2 MHz,
++44.22 vs +43.04 at 5 MHz).** So the even-harmonic content is **generic to the i210 PEROUT**,
+not a defect of one pin or one pad path. That also means swapping the two roles would be a
+null experiment for parity — worth knowing before spending bench time on it.
+
+**Not yet done, and it needs the pads equalised first:** an actual SDP0/SDP1 role swap. With
+10 dB between the two paths a swap changes which pin generates the comb *and* the comb's level
+at once, so a difference could not be attributed. Equalise the pads, then swap.
+
+## The even family has TWO components, which resolves an apparent conflict
+
+Survey independently measured the split at much higher harmonic number — n = 312 / 3500 /
+16281 giving +36.6 / +15.6 / +0.3 dB — and it *does* fall there, while this note measures it
+flat at low n. Their proposal: a constant even-harmonic floor plus a duty term.
+
+The shape is right and the pad sweep forces one refinement. A floor at a fixed level *relative
+to odd* would cap the split, but at pad 13 the split is +44 to +49 dB, 13–18 dB above the
+~31 dB their fit implies. It behaves like a **fixed absolute** contribution whose relative size
+depends on the comb pad:
+
+| comb pad | 2 MHz split |
+|---|---|
+| 13 dB | +48.55 |
+| 23 dB | +49.86 |
+| 33 dB | +38.93 |
+
+A purely comb-proportional even family holds the split constant across all three; a purely
+fixed-absolute one drops it 1 dB per dB of pad. **Neither happens**, so the even family has
+both components — which is also why 13→23 moved it only +1.31 dB while 23→33 collapsed it
+10.93: the fixed part takes over as the comb is padded away. And the toggle test above
+identifies a large part of that fixed component as **the PPS**.
+
+**Operationally unchanged and agreed: a flat even/odd reading is the EXPECTED outcome at low n
+or high pad, not evidence of a clean comb.** Anyone re-deriving duty error from the split below
+~20 MHz is measuring the floor.
