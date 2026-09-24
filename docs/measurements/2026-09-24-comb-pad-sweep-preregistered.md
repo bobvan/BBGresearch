@@ -203,3 +203,73 @@ measurement in that window.
 It also vindicates the odd-family check added an hour before the sweep. It was put in to catch
 a mislabelled pad and instead caught real physics — and the *split* is immune to all of it,
 because a floor common to both families cancels in a ratio.
+
+## The clean measurement: with the PPS off, the split does NOT measure duty error
+
+SDP0 disarmed, comb pad 33 dB, 7 tunes, every row clean with 0 packets lost:
+
+| n | tune MHz | split dB | "e" ppm |
+|---|---|---|---|
+| 63 | 2 | +30.17 | 156.7 |
+| 93 | 3 | +33.67 | 70.9 |
+| 157 | 5 | +32.61 | 47.5 |
+| 219 | 7 | +33.62 | 30.3 |
+| 313 | 10 | +34.70 | 18.7 |
+| 437 | 14 | +32.78 | 16.7 |
+| 625 | 20 | +33.22 | 11.1 |
+
+**The split is flat.** `even/odd = |tan(πne)| ≈ πne`, so a duty error requires the split to
+fall **20 dB per decade of n** — 19.9 dB across this 9.9× range. It *rises* 3 dB instead. The
+even/odd ratio is **independent of harmonic number**, and the `e` column (156.7 → 11.1 ppm,
+with `e·n` ≈ 7240 roughly constant) is simply the artefact of forcing a constant ratio through
+a model that assumes ratio ∝ n.
+
+### It is real injected content, not a receiver floor
+
+At this pad the ADC peak is 0.0018–0.0257, 30–55 dB below the 0.3 operating point, so the flat
+result had one live alternative: the receiver's own spurious content sitting on the even
+positions would also look level-independent. Stepping the **receiver** ATT discriminates —
+real content keeps the split fixed, a fixed artefact shrinks it by the ATT step:
+
+| | ATT 0 | ATT −10 | ATT −20 | Δ split |
+|---|---|---|---|---|
+| 2 MHz | +30.09 | +30.35 | +30.88 | **+0.78** |
+| 5 MHz | +32.86 | +32.97 | +32.73 | **−0.13** |
+
+Invariant across **20 dB of drive** to within 0.8 dB, against a 20 dB effect if it were an
+artefact. So the even harmonics are genuinely in the injected signal and proportional to the
+comb.
+
+### The conclusion, which does not depend on identifying the mechanism
+
+| condition | split vs n, measured | model requires |
+|---|---|---|
+| pad 13, PPS **on** | falls 15.8 dB over 13.9× | falls 22.9 dB |
+| pad 33, PPS **off** | **rises 3.0 dB** over 9.9× | falls 19.9 dB |
+
+**The split's n-dependence itself changes with the operating point, and a duty error's
+n-dependence is fixed by `|tan(πne)|`.** No duty error can do that. So the split is not
+duty-dominated in *either* condition, and the difference between them is not a correction to
+apply — it is evidence that the quantity measured is not the one the model names.
+
+**Every number in the open standoff comes from this split**: BasicRX 14 ppm (SDP0 state
+unrecorded), dongle 238 ppm (SDP0 armed), Cloud-IQ 8.9 ppm (SDP0 armed). None of them is
+established as a duty error.
+
+What the even family actually is remains open. It is real, injected, proportional to the comb,
+~33 dB below the odd family, and n-independent. A duty (timing) error grows as n and is
+excluded. Two interleaved comb families have been seen on this bench before — `combrun`'s
+parity-fitting note records two line sets at 543 MHz spaced 64 kHz and offset 29817.6 Hz — so
+a second source filling the even positions is the shape to look at next.
+
+### Protocol consequence: a duty measurement must carry its own n-sweep
+
+The model makes a sharp, cheap, falsifiable prediction about its **own** n-dependence — 20 dB
+per decade — and a single-tune number cannot test it. An `e` reported without an n-sweep is
+**unfalsified by construction**, which is precisely how three numbers from three receivers came
+to be compared as though they measured the same thing. **If the split does not scale as 1/n
+within one run, the number is not a duty error and must not be reported as one.**
+
+So re-taking the BasicRX under a declared PPS state is necessary but not sufficient: it needs
+declared SDP0, declared pads, *and* an n-sweep in the same run. A few extra tunes, not a new
+campaign — and without it the re-take reproduces the original defect.
