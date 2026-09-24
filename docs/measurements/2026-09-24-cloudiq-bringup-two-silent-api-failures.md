@@ -243,11 +243,33 @@ rather than pretending the notch fires. A safeguard that cannot be made to fire 
 where it would help is not protection but false confidence — the "a safeguard must fire once"
 rule read in the other direction.
 
-**The live candidate is upstream distortion.** Even-harmonic content generated before the
-receiver's attenuator is worst where the comb is strongest, and on a 1/f envelope that is the
-lowest tune. 2 MHz has the strongest odd family of any row (+89.4 dB, against +80.3 at
-2.5 MHz and +78.0 at 10 MHz) — the tune with the most comb power is the one whose even family
-is anomalously high. Until a comb-level sweep separates that, **this receiver's `e` should not
+**The live candidate is upstream distortion — as a hypothesis with no supporting evidence
+here.** Even-harmonic content generated before the receiver's attenuator would be worst where
+the comb is strongest, and absolute comb power at the injector *is* 1/f, so the lowest tune
+is where to look.
+
+> **Corrected, same day, after a peer challenge.** This paragraph first argued the mechanism
+> from the comb's over-floor level: "2 MHz has the strongest odd family of any row (+89.4 dB,
+> against +80.3 at 2.5 MHz and +78.0 at 10 MHz)". That was **selective comparison** — it
+> quoted the two rows that supported the claim and omitted 5 MHz at +87.1 dB, nearly as
+> strong and with an entirely in-family `e` of 9.66 ppm. The full column refutes the argument
+> outright:
+>
+> | tune MHz | 2.0 | 2.5 | 3.0 | 3.5 | 5.0 | 7.0 | 10 | 14 | 20 | 28 |
+> |---|---|---|---|---|---|---|---|---|---|---|
+> | odd over floor, dB | +89.3 | +80.2 | +74.9 | +72.7 | +87.1 | +84.3 | +77.8 | +79.3 | +82.3 | +80.4 |
+> | e, ppm | 20.40 | 11.29 | 11.01 | 10.59 | 9.66 | 9.34 | 8.60 | 10.76 | 9.56 | 9.00 |
+>
+> It spans 16.6 dB with **no trend in frequency at all** — it bounces. 3.5 MHz has the
+> *lowest* comb-to-floor and an in-family `e`; 5 MHz has nearly the highest and also an
+> in-family `e`. Correlation of `e` against over-floor level is r = +0.471 over all ten
+> tunes and **r = −0.394 with 2 MHz excluded — the sign flips**, so the correlation was
+> entirely one point.
+>
+> The reason the column cannot carry the mechanism is structural: it is a comb-to-**local
+> floor** ratio, and across HF that floor varies enormously with band occupancy and with the
+> VOR dipole's wild off-resonance response. It measures the antenna and the band, not comb
+> power. Until a comb-level sweep separates that, **this receiver's `e` should not
 be used as a third leg of the BasicRX-vs-dongle comparison**: the flat 8.6–11.3 ppm is a real
 measurement of *something* sitting 25–40% below the tick model's 0.5002 × 27.95 = 13.98, but
 whether that something is the PEROUT's duty or the injector's second order is exactly what is
