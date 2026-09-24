@@ -312,8 +312,31 @@ over-floor normalisation cannot separate a loading change from a floor change. A
 on absolute levels is **not** excluded — only on the parity structure, which is what the duty
 question rests on.
 
-**Direction: the PPS SUPPRESSES the comb's even harmonics**, by 5.4 dB at comb pad 13 dB and
-9.2 dB at pad 33 dB — larger where the comb's own evens are weaker, as a fixed-amplitude
+> ### ⚠ RETRACTED — the direction below is not a property of the PPS
+>
+> "The PPS suppresses the comb's even harmonics by 8–9 dB" **does not hold.** It compares an
+> ARMED state against `SDP0 = NONE`, and NONE is **not a reproducible electrical state.**
+> MEASURED at 2 MHz / pad 13 / ATT 0: within one run, three alternations give NONE's even
+> family at 39.76 / 39.73 / 39.60 dB — **tight to 0.16 dB.** Across runs at identical
+> conditions it reads **49.55 / 37.41 / 39.7 dB — a 12 dB spread, and the toggle's SIGN
+> reverses.** The ARMED state is consistent everywhere (41.19 / 41.72 / 41.6, 0.5 dB).
+>
+> So a pin left `func=NONE` **latches** — static high, static low or high-Z depending on where
+> in its cycle it was disabled — holds that for the session, and presents the resistive
+> combiner a different load next time. `SDP0 = NONE` is therefore **not a control arm**, and
+> every result using it as the OFF state is a comparison against an undefined condition.
+>
+> **What survives** is the comparison between two *driven* states, which is defined: PEROUT
+> 1 Hz versus PEROUT 32 kHz differ by 5.18 dB at 2 MHz and 1.72 dB at 5 MHz at identical output
+> impedance. That is a real signal-dependence on SDP0's emitted spectrum. The conclusion
+> "signal, not impedance" stands because it rests on that pair; the magnitude attributed to
+> "the PPS" does not.
+>
+> **Consequence for the method:** SDP0's contribution cannot be *removed*, only *changed to
+> another defined driven state*. Any experiment needing a PPS-absent arm has no clean one.
+
+**Direction as first reported (see retraction above): the PPS appeared to SUPPRESS the comb's
+even harmonics**, by 5.4 dB at comb pad 13 dB and 9.2 dB at pad 33 dB — larger where the comb's own evens are weaker, as a fixed-amplitude
 contribution should be. Suppression rather than addition means **cancellation**, and both
 generators are PEROUTs off the same PHC with 32 kHz an exact multiple of 1 Hz, so their
 harmonic families are phase-locked rather than independent. Mechanism still derived, not
@@ -591,3 +614,27 @@ the problem was not certainty about the proposition but having the wrong subject
 Survey for both the hypothesis and the diagnosis of how it failed; the guard that follows is
 linguistic, like RULE 1's: *when a mechanism comes from a different instrument than the data,
 name the instrument out loud* — naming the subject does what hedging the predicate cannot.
+
+## The crossed test, and what it cost
+
+ATT ladder at 2 MHz crossed with SDP0 state, bracketed:
+
+| | ATT 0 | −10 | −20 | −30 | range |
+|---|---|---|---|---|---|
+| SDP0 armed | +48.53 | +52.07 | +51.26 | +52.82 | 4.29 |
+| SDP0 NONE | +54.70 | +57.47 | +58.15 | +59.34 | 4.63 |
+| SDP0 armed again | +48.27 | +52.17 | +51.10 | +52.63 | 4.35 |
+
+**The ATT range SURVIVES with SDP0 disarmed** (4.29 → 4.63 → 4.35, bracket 0.06 dB). So the
+per-setting ATT structure is **not** combiner loading re-ratioing comb against PPS — it is
+inside the receiver. Survey's registered prediction, falsified in its own terms.
+
+But the same table exposed the NONE problem: its absolute splits sit ~6 dB **above** the armed
+ones, where this morning's identical measurement put them ~5 dB **below**. That reversal is
+what prompted the reproducibility test and the retraction above. **The crossed test's verdict
+survives it** — the verdict is about the ATT *range within each state*, and each state's range
+was measured internally consistently (4.29 / 4.63 / 4.35 with a 0.06 dB bracket), so an
+undefined absolute offset in the NONE arm does not touch it.
+
+That distinction is worth keeping: a comparison **within** an undefined state can be valid while
+a comparison **against** it is not.
