@@ -33,6 +33,13 @@ with radio("caleb", "duty vs receiver second order, by frequency slope", device=
      radio("caleb", "comb for: duty vs second order", device="comb"):
     pins = read_sdp_pins()
     print("  pins:", pins, " adj:", null_stamp(COMB, SECS).get("adj_ppm"), "ppm")
+    # RULE 1 from the pins, then from the RF below: SDP0's edges must form a clean alternating
+    # 500 ms sequence and the comb's harmonics must be measurable, or nothing is reconstructed.
+    for _p in ("SDP0", "SDP1"):
+        if pins.get(_p, "").split()[:1] != ["2"]:
+            raise SystemExit(f"RULE 1: {_p} is not PEROUT (pins {pins}); this measurement is a "
+                             f"comparison between SDP0's two DRIVEN states and is meaningless "
+                             f"if it is not driving.")
     r = X310(addr="addr=192.168.10.2", rate=RATE, freq=0.0, subdev_match="LF", antenna="A",
              clock_source="external", time_source="external")
     try:
