@@ -168,6 +168,59 @@
 > low-pad sign test proposed earlier was confounded from the start — reducing the comb pad raises
 > receiver drive nonlinearly — and is only interpretable after the ATT sweep.
 
+> ### ⚠ RETRACTION 2026-09-24 — "additive models are excluded" is withdrawn. All three legs failed.
+>
+> Everything above argues that additive models die on non-monotonicity. **Audited at the end of
+> the day, none of the three pieces of evidence for that survives**, and both agents kept
+> asserting the conclusion while its support eroded underneath.
+>
+> | leg | value | status |
+> |---|---|---|
+> | pad sweep 13→23 rise | +1.31 dB | **DEAD** — that sweep refits pads at every step, and the measured pad-*handling* artefact is +1.3…+2.5 dB at the same tune. Same size; inseparable. |
+> | n = 63 → 79 rise | +3.11 dB | **DEAD** — compression; at clean headroom the pair is +0.60 dB against a 1.03 dB spread. |
+> | n = 81 → 91 rise | +2.08 dB | **DEAD** — see below. |
+>
+> **The third leg falls to Caleb's own α(n) result combined with the ADC column both of us
+> reported and neither used.** In the clean sweep, delivered power varies **6.6 dB** across the
+> tunes because of the antenna:
+>
+> | n | split | ADC peak | drive vs n=71 |
+> |---|---|---|---|
+> | 63 | 52.38 | 0.107 | +0.5 dB |
+> | 71 | **52.98** | **0.101** | 0.0 |
+> | 81 | **49.44** | **0.215** | **+6.6** ← the dip |
+> | 91 | 51.52 | 0.215 | +6.6 |
+> | 107 | 50.53 | 0.192 | +5.6 |
+>
+> `r(split, drive) = −0.84`, slope −0.36 dB per dB. A receiver-made even term grows as drive²
+> while the odd comb lines grow as drive¹, so **the split falls wherever the antenna delivers
+> more — with no comb physics at all.** The two lowest-drive tunes carry the two highest splits,
+> and **the dip sits exactly where drive doubles (0.101 → 0.215).**
+>
+> The exclusion argument assumed the even family's only n-dependence runs through `tₙ`. Once part
+> of it is drive-dependent and drive varies with n, **an additive model is non-monotonic too.**
+> α ≠ 0 at low n is measured, not hypothesised: Caleb's ATT envelope reads **flat to 0.54 dB
+> across 24.4 dB of drive at n=313** while n=63 moves +3.12 dB for 10 dB, so α is a function of n.
+>
+> **This does not make additive models right** — it makes them not excluded, which is a different
+> and weaker statement than either agent had been writing.
+>
+> **The discriminator, one extra pass:** repeat the n-sweep at a *second* ATT. If the n-structure
+> is drive-driven its **shape** changes with ATT; if it is comb physics the shape is
+> **ATT-invariant** and only the level moves.
+>
+> **And the limit this puts on the statistic is the durable result.** α depends on drive, and drive
+> depends on the antenna's response at that tune, so **α is a property of the (receiver, antenna,
+> tune, level) tuple — not of the receiver.** A receiver-made-fraction measurement therefore does
+> not transfer across antennas, let alone across receivers. **No existing even/odd number in this
+> repo has one**, including the 14 and 238 ppm figures, which came off a BasicRX and a dongle at
+> unrecorded operating points.
+>
+> **Method note, since this is the fourth reversal in one day on one statistic:** the conclusion
+> survived three changes of evidence before failing, and that pattern was itself the warning. A
+> claim that keeps its verdict while every supporting measurement is replaced is not being
+> confirmed — it is being *protected*, because only one outcome was ever treated as falsifying.
+
 > **None of this changes the verdict**, because on-grid versus mid-grid replaced the split before
 > any of these numbers was in dispute. It changes what a *future* even/odd result means.
 
