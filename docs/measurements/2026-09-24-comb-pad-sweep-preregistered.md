@@ -35,10 +35,23 @@ breaks the duty model's monotonicity); 5 MHz is the in-family control (e ≈ 9.7
 - only 2 MHz moves → the effect is **specific to low harmonic number**
 - neither moves → the pad is **not the variable**, and 2 MHz needs a third explanation
 
-## Baseline, comb pad 7 dB (DECLARED, not read back)
+## Baseline, comb pad 13 dB (DECLARED, not read back)
 
 There is no software control of the injector attenuators, so every pad value here is a
 **claim about hardware state** set by hand. Recorded as declared.
+
+> **The first declared value was WRONG, and this is the failure mode the field was added
+> for.** This baseline was captured and committed as "7 dB", taken from
+> `injector-rf-topology`, which records *"13 dB until 2026-09-18 ~11:50, 7 dB after"*. Bob:
+> *"We've been running the comb on 13 dB pad. Not sure when that started… it's been at least
+> a few days."* So the pad is **13 dB**, the state record has been wrong since some point
+> before the change-notice protocol existed, and **nothing in the measurement complained** —
+> a mislabelled axis on a pad sweep is silent, exactly as the `--pad-db` help text warns.
+>
+> **It does not invalidate this experiment**, because the discriminator is the *slope* of
+> split against pad and a slope needs only the **delta**, which is whatever is added to
+> whatever is there. It does invalidate the absolute label, and it means the comb has been
+> **6 dB weaker** than the record claimed for days — see the consequences section.
 
 | tune MHz | n | ADC peak | odd-n dB | even-n dB | **split dB** | e ppm |
 |---|---|---|---|---|---|---|
@@ -65,8 +78,25 @@ Baseline 7 dB is taken. Wanted, in order of value:
 3. If only the known 13 dB pad is to hand, **13 dB** (+6 dB) still resolves the question:
    6 dB against 0.05 dB repeatability.
 
-Each pad move is a **change notice**, and the pad must be restored to 7 dB afterwards or its
-new value announced.
+Each pad move is a **change notice**, and the pad must be restored to its starting value
+afterwards or its new value announced.
+
+## The odd family verifies the pad delta — so a wrong declared value cannot fool this
+
+Added after the 7-vs-13 dB discovery, and it closes the gap that discovery exposed. The two
+families answer different questions:
+
+* **The ODD family is linear in comb level.** It must fall **exactly 1 dB per 1 dB of added
+  pad**. So it is not a result — it is the *verification that the pad actually moved by what
+  was declared*, read from the RF rather than taken on trust. If the odd family moves by 10 dB
+  when +10 dB was declared, the delta is confirmed; if it moves by 4, the declared value is
+  wrong and the row is labelled from the data instead.
+* **The SPLIT (odd − even) tests the mechanism**, per the registered prediction above.
+
+This is the same discipline as RULE 1 one level down: a hand-set pad is a *claim about
+hardware state*, and the only thing that settles a claim about hardware state is the received
+signal. The absolute pad value remains unverifiable from one capture — but every **delta**
+from here on is verifiable, which is what the sweep needs.
 
 ## Results
 
