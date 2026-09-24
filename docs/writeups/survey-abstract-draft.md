@@ -9,98 +9,85 @@ Structured against the call: objectives, results, conclusions, innovative steps,
 
 ---
 
-## What observable does a broadcast station offer for timing? A cross-band survey of carriers, subcarriers and modulation features
+## What role can a broadcast signal play in backing up GNSS? A cross-band survey against five roles, and one with no complete ladder
 
-**Objectives.** For backing up GNSS timing across a metropolitan area, the first question is not
-which transmitters are strong or which channels are occupied. **It is which observable a station
-offers, and at what precision and ambiguity.** Occupancy methodology answers presence above a
-threshold; signals-of-opportunity navigation mostly assumes a signal and solves for position.
-With one receiver chain and one analysis we measured every class audible at one site — VHF and
-UHF television, FM, AM/MF, NOAA weather radio, VOR and airband, paging, cellular and HF time
-stations — and found that **the carrier is frequently not the usable observable, and that the
-reason it fails predicts what to use instead.**
+**Objectives.** Signals of opportunity are usually ranked as if "good for timing" were one
+quality. It is not. **We define five roles a broadcast signal can play in a GNSS backup —
+holdover extension, ambiguity bootstrap, positioning geometry, integrity cross-check, and cold
+bootstrap from no GNSS at all — and rank each signal class against each**, because the roles
+have different currencies and a class can be excellent in one and useless in another. With one
+receiver chain and one analysis we measured every class audible at one site: VHF and UHF
+television, FM, AM/MF, NOAA weather radio, VOR and airband, paging, cellular and HF time
+stations.
 
-**Results.** One rule organises the survey: **a carrier survives where the modulation is on
-amplitude and dies where it is on frequency or phase.** AM/MF broadcast, VOR, airband and the
-8VSB pilot — a deliberate residual in a vestigial-sideband system — all retain carriers;
-frequency-modulated services destroy their own. Four failure modes follow. *Absent by
-construction:* broadcast FM gave 47 channels above threshold and **no usable carrier**, because
-β = 5–2500 across the audio band drives J0(β) through zero, and the transmitters' own centre
-frequencies wander **127 and 367 Hz RMS** at sub-hertz rates, which no external reference
-repairs; the fallback is a subcarrier the audio never touches, the **19 kHz stereo pilot**, at
-**20 ns** differential. VOR shows the rule's other face — its 9960 Hz reference is
-frequency-modulated onto a *subcarrier* which is then amplitude-modulated onto the RF, so the
-carrier is untouched at **69 dB** while the subcarrier line is suppressed exactly as J0(16)
-predicts. *Present but ambiguous:* the 8VSB pilot is the finest observable found, **TDEV
-0.023 ns at τ = 1 s** and ADEV 9.3×10⁻¹² at τ = 30 s over six hours — implying re-observation
-every ≈130 s for sub-nanosecond holdover — but its phase wraps every 5.2 ns at 518 MHz, and the
-PN511 field sync at **28–31σ, coherent with the pilot**, resolves the cycle. *Intermittently
-absent:* NOAA is frequency-modulated too and equally destroyed while speech is present
-(β = 16.7 at 300 Hz), but deviation falls to zero between syllables and the carrier returns, so
-availability governs — **28 % of 50 ms blocks, mean clean run 0.30 s**. Broadcast FM never gets
-those gaps: audio processing pins its deviation near maximum continuously. *Phase destroyed in
-the channel:* HF time stations are skywave-limited, leaving a coarse but UTC-traceable time mark
-owing nothing to GNSS infrastructure. Counterintuitively the **low-power** VHF stations are
-GPS-disciplined to −0.09 and −0.05 ppb while the full-power majors free-run; and across one
-sunset the AM band **gained 2.4 dB of median SNR while losing 38 % of its usable carriers.**
+**Which observable, before how good.** One rule organises the survey: **a carrier survives where
+the modulation is on amplitude and dies where it is on frequency or phase.** AM/MF, VOR, airband
+and the 8VSB pilot — a deliberate residual in a vestigial-sideband system — retain carriers;
+frequency-modulated services destroy their own. So broadcast FM gave **47 channels above
+threshold and no usable carrier** (β = 5–2500 drives J0(β) through zero, and the transmitters'
+own centre frequencies wander **127 and 367 Hz RMS**), and the fallback is a subcarrier the audio
+never touches — the **19 kHz stereo pilot**. NOAA is frequency-modulated too and equally
+destroyed while speech is present, but its deviation falls to zero between syllables, so
+availability governs: **28 % of 50 ms blocks, mean clean run 0.30 s**. VOR shows the rule's other
+face — its 9960 Hz reference is FM'd onto a *subcarrier* that is then AM'd onto the RF, leaving
+the carrier untouched at **69 dB**. **Where a carrier fails, the mode of failure names the
+fallback.**
 
-**Conclusions — and the ranking axis, because it inverts.** Candidates rank on **fractional**
-stability, never on absolute frequency scatter. Time error is `τ·σ_y(τ)/√3`, which contains no
-carrier frequency: a transmitter at σ_y = 10⁻⁸ delivers 115.5 ns at τ = 20 s whether it sits at
-720 kHz or 518 MHz. Ranked in Hz, AM at 720 kHz (0.008 Hz) beats VOR at 110 MHz (0.370 Hz) by
-46×; ranked fractionally, **VOR wins by 3×** — the same two measurements, opposite verdicts,
-because the Hz column reports the carrier frequency rather than the transmitter. What carrier
-frequency *does* set is the **ambiguity**: one cycle is **1389 ns at 720 kHz against 1.9 ns at
-518 MHz**, so AM earns its place in a coarse-to-fine ladder through its long cycle and not
-through its stability. Every candidate therefore carries **two independent numbers**, and the
-8VSB pilot wins by being good on both — high frequency *and* GPS-disciplined. **The FM 19 kHz
-stereo pilot is where the two axes disagree most, and it is the only rung-to-rung step in the
-survey that closes**: a poor precision observable, `observable-limited` at 13 ns because 1° of
-phase at 19 kHz is 146 ns — but with a **52.6 µs cycle, a 9.8-mile ambiguity cell**, it resolves
-an AM carrier's 1389 ns cycle with 53× margin. Beyond that the natural ladder breaks, AM falling
-short of a VOR carrier and VOR short of an 8VSB pilot by more than an order of magnitude each,
-which is the gap an injected timing watermark exists to bridge in one step. Selecting by
-received power selects the wrong signals, and selecting by carrier alone discards stations
-usable one layer down; where the carrier fails, the *mode* of failure names the fallback. The operational discriminant is carrier frequency repeatability across
-successive short windows, which decides in seconds, and availability must be reported as duty
-cycle and run length rather than presence. Across every pair we could test — six FM transmitters
-spanning 7 ppm, two television pilots, five AM carriers — **no two transmitters shared a
-reference**: an architectural constraint rather than a performance result, foreclosing
-link-free cancellation of a common clock and requiring one correction stream per transmitter.
-**That claim is bounded by detectability.** Our population is selected by received strength,
-which preferentially discards the low-power co-sited stations where a shared reference is most
-plausible — and the single candidate anywhere in the record, two weather channels **8.5 ppb
-apart against 6.7 ppm across their neighbours**, sits among the *weakest* signals. The
-defensible form is therefore *no two transmitters strong enough to measure here share a
-reference*, and the untested remainder decides whether differential transfer is available at
-all.
+**Ranked by role, the orderings invert.** The 8VSB pilot is the best holdover source measured —
+**TDEV 0.023 ns at τ = 1 s**, ADEV 9.3×10⁻¹² at τ = 30 s, implying re-observation every ≈130 s
+for sub-nanosecond holdover — but its phase wraps every 5.2 ns at 518 MHz and the PN511 field
+sync at **28–31σ** is what resolves the cycle. It is also among the *worst* for integrity,
+because the disciplined stations are **GPS**-disciplined: a spoofed GNSS and a GPS-locked
+transmitter fail together. HF WWV is the reverse — coarse and propagation-limited, and the only
+source here sharing **no infrastructure with GNSS**. The FM pilot ranks poorly on stability
+(13 ns at τ = 1 s, 157 ns at 100 s) and is the **best ambiguity rung in the survey**.
+Counterintuitively the **low-power** VHF stations are GPS-disciplined to −0.09 and −0.05 ppb
+while the full-power majors free-run; and across one sunset the AM band **gained 2.4 dB of median
+SNR while losing 38 % of its usable carriers**. *A backup's value is not only its accuracy.*
 
-**Key innovative steps.** A failure-mode taxonomy mapping *why* a carrier is unusable onto
-*which* observable replaces it; a predictive rule — carriers survive amplitude modulation and die
-under frequency modulation — that decides a whole signal family before any of it is measured; the coarse/fine pairing of pilot with field sync — the same relationship as
-an injected comb with its pulse, one layer up (cf. Rabinowitz & Spilker); availability as a
-duty-cycle statistic; pairwise reference-independence testing; and the self-interference
-discipline a survey needs when run with an injected **timing watermark**, whose **reach is wider
-than its grid**: beyond collisions recurring every f/gcd(f, s) channels, the comb's
-phase-modulation sidebands at ±k·4.46 kHz spoil a band ±16 kHz wide around every line, so a
-collision table from grid arithmetic alone is a *lower bound*. **Only an on/off toggle is
-proof** — a 41 dB "carrier" ranked third in our own ledger for three weeks proved to be our own
-comb, removed by one toggle read against a real transmitter at a mid-grid control position in
-the same capture.
+**⚠ One role we defined, searched for, and did not find.** Cold bootstrap — absolute time to
+nanoseconds with no GNSS ever — requires every rung to resolve the next one's integer. Against
+our own figures **one of four rungs closes**: a ms-class time code misses the FM pilot's 26.3 µs
+cell by 38×; the FM pilot resolves an AM carrier with **53× margin**; AM misses a VOR carrier by
+13×; VOR misses the 8VSB pilot by 4×. **Cold bootstrap is not available from broadcast signals of
+opportunity alone** — not because any class is poor, but because the ladder breaks at top, middle
+and bottom. A network that can get time *in*, by sky view or by link, then holds and extends it
+very well; a receiver that has never had time cannot climb. **That is a measured argument for
+broadcast BACKING GNSS rather than replacing it.**
+
+**Conclusions.** Rank on **fractional** stability, never on absolute frequency scatter: `TDEV =
+τ·σ_y(τ)/√3` contains no carrier frequency, so ranked in Hz an AM carrier beats a VOR carrier by
+46× and ranked fractionally VOR wins by 3× — the same two measurements, opposite verdicts. What
+carrier frequency *does* set is the ambiguity, from **52.6 µs at 19 kHz to 1.9 ns at 518 MHz**.
+Availability must be reported as duty cycle and run length, not presence. And across every pair
+we could test — six FM transmitters spanning 7 ppm, two television pilots, five AM carriers —
+**no two transmitters shared a reference**, foreclosing link-free cancellation of a common clock
+and requiring one correction stream per transmitter. **That claim is bounded by detectability**:
+selection by received strength preferentially discards the low-power co-sited stations where
+sharing is most plausible, and the one candidate in the record — two weather channels **8.5 ppb
+apart against 6.7 ppm across their neighbours** — sits among the weakest signals.
+
+**Key innovative steps.** Fitness-for-role as the organising frame, with a distinct ranking
+currency per role; a failure-mode taxonomy mapping *why* a carrier is unusable onto *which*
+observable replaces it, rooted in the amplitude-versus-frequency rule that decides a whole class
+before measurement; the coarse/fine pairing of pilot with field sync — the same relationship as
+an injected comb with its pulse, one layer up (cf. Rabinowitz & Spilker); pairwise
+reference-independence testing; and the self-interference discipline a survey needs when run with
+an injected **timing watermark**, whose **reach is wider than its grid** — phase-modulation
+sidebands at ±k·4.46 kHz spoil a band ±16 kHz wide around every line, so a collision table from
+grid arithmetic alone is a *lower bound*. **Only an on/off toggle is proof**: a 41 dB "carrier"
+ranked third in our own ledger for three weeks proved to be our own comb.
 
 **Conditions and limits.** One site, one receiver chain, one metropolitan area. Levels are
-relative — dB over a local spectral median, not dBµV/m, with no calibrated antenna factor — so
-comparisons between channels sharing one capture are meaningful and absolute field strength is
-not claimed. Campaigns run hours where an occupancy survey would run weeks. Several rows are
-bounded by our antenna rather than by the signal and are marked as such: the MF and HF work used
-a VHF dipole, and the best non-broadcast candidate has never been measured on an antenna cut for
-it. These are the reasons the contribution is the *criteria* rather than a characterisation of
-this particular metro.
+relative — dB over a local spectral median, not dBµV/m — so comparisons between channels sharing
+one capture hold and absolute field strength is not claimed. Campaigns run hours where an
+occupancy survey runs weeks. Several rows are bounded by our antenna rather than by the signal
+and are marked as such.
 
 **Significance.** These observables are ~10⁶ finer than the broadcast-timecode literature's
-sub-millisecond figures, and the taxonomy tells a network designer which stations to build
-against and what each costs in ambiguity. The holdover cadences size the node; the pitfall
-catalogue transfers unchanged to another city and receiver.
+sub-millisecond figures, and the role table tells a network designer which stations to build
+against for *which purpose*. The holdover cadences size the node; the pitfall catalogue transfers
+unchanged to another city and receiver.
 
 
 ---
