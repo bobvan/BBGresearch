@@ -1,3 +1,24 @@
+# ⚠ SUPERSEDED-IN-DOUBT 2026-09-24 (same day): the split may not be a duty error at all
+
+Everything below reads the even/odd split as a duty error `e`. **Caleb's clean n-sweep
+(Cloud-IQ, PPS OFF, pad 33 dB, 7 tunes) shows the split FLAT — rising 3 dB over 9.9× in n
+where a duty error requires a 19.9 dB FALL (`|tan(πne)|` ≈ πne, 20 dB/decade).** And the
+n-dependence itself changes with operating point (pad-13/PPS-on: −15.8 dB; pad-33/PPS-off:
++3 dB), which a fixed duty law cannot do. So the `e` values in this file (14, 238, 8.9) are
+likely the artefact of forcing a constant even/odd ratio through a model that assumes the
+ratio ∝ n — NOT PEROUT duty errors. The tick-model "fit" to the BasicRX 14 (0.5002×28≈14)
+was a single-tune coincidence, never validated against the n-dependence it predicts.
+
+**NOT yet settled:** at pad 33 the ADC peak is 0.0018–0.0257 (30–55 dB below operating), so
+"flat in n" could be the receiver floor on the even positions. Caleb is running the
+discriminator (ATT 0/−10/−20 with PPS off: split unchanged = real content; split shrinks
+with ATT = fixed receiver artefact). And a proper re-take needs declared SDP0, declared
+comb+PPS pads, AND an n-sweep in one run — the last is the validity check this whole file
+lacked. Kept in full below per the never-delete rule; read it as "what we thought before the
+n-sweep," not as duty measurements.
+
+---
+
 # The comb duty error differs between two captures, and nothing we've named explains it
 
 **2026-09-24 · direct even/odd parity (no fit), on retained raw · Confidence: measured, OPEN**
