@@ -43,39 +43,44 @@ FREQ = {"WWV2.5": 2.500e6, "WWV5": 5.000e6, "WWV10": 10.000e6, "WWV15": 15.000e6
         "WWV20": 20.000e6, "CHU3.33": 3.330e6, "CHU7.85": 7.850e6, "CHU14.67": 14.670e6}
 
 
-def dwell(r, wwvtick, f_hz, offset, rate, secs, chunk_s):
-    """Capture `secs` in chunks, keep only the demodulated envelope, then score it."""
+def dwell(r, wwvtick, f_hz, offset, rate, secs, chunk_s=None):
+    """ONE CONTINUOUS capture, then demodulate and score it.
+
+    ⚠ IT MUST BE CONTINUOUS, AND THE FIRST VERSION WAS NOT. `second_profile` folds the
+    envelope at 1 Hz, which requires unbroken timing. Capturing in chunks and concatenating
+    the envelopes inserts an unknown gap at every boundary -- retune, FFT, allocation -- so the
+    tick phase slips between chunks and the 1 Hz fold smears away. Measured: WWV 10 MHz with a
+    57 dB carrier returned fold 1.48 dB, i.e. no periodic structure at all, purely because the
+    record was stitched.
+
+    The selftest cannot catch this: it hands `second_profile` a synthetic CONTINUOUS envelope,
+    so the defect sits upstream of where the control begins. `wwvtick.envelope` records the
+    same lesson one layer down -- ask which branch has never executed.
+
+    Continuity is bought with SAMPLE RATE instead of chunking: 100 s at 2 MS/s is 1.6 GB, at
+    250 kS/s it is 200 MB, and the demodulator only needs +-2 kHz around the carrier anyway.
+    """
     lo = r.set_freq(f_hz - offset)
-    env, arate, peaks = [], None, []
-    n_chunks = max(1, int(round(secs / chunk_s)))
-    for _ in range(n_chunks):
-        x, _ = r.capture(int(rate * chunk_s))
-        if x is None:
-            continue
-        peaks.append(float(np.abs(x).max()))
-        e, ar = wwvtick.envelope(x, rate)
-        env.append(e)
-        arate = ar
-        del x
-    if not env or arate is None:
+    x, _ = r.capture(int(rate * secs))
+    if x is None:
         return None
-    e = np.concatenate(env)
+    peak = float(np.abs(x).max())
+    e, arate = wwvtick.envelope(x, rate)
+    del x
     secs_have = e.size / arate
     amp, phase, fold = wwvtick.second_profile(e, arate, int(secs_have))
     best, code_db = wwvtick.minute_code_score(amp)
-    out = dict(lo=lo, secs=float(secs_have), arate=float(arate),
-               adc_peak=float(np.median(peaks)) if peaks else float("nan"),
+    out = dict(lo=lo, secs=float(secs_have), arate=float(arate), adc_peak=peak,
                tick_phase_ms=float(phase * 1000.0),
                fold_db=float(10 * np.log10(float(np.max(fold)) / float(np.median(fold)) + 1e-30)),
                minute_rotation=int(best), minute_code_db=float(code_db))
     if secs_have >= 180:
         try:
-            found, *rest = wwvtick.discover_pattern(amp)
+            found, *_ = wwvtick.discover_pattern(amp)
             out["discovered"] = list(found)
         except Exception as ex:
             out["discovered_err"] = repr(ex)[:120]
     return out
-
 
 
 def install_unwind_handlers():
@@ -110,8 +115,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--bands", default=",".join(DEFAULT_BANDS))
     ap.add_argument("--secs", type=float, default=100.0, help=">=60 for the minute code")
-    ap.add_argument("--chunk", type=float, default=5.0, help="capture chunk, bounds memory")
-    ap.add_argument("--rate", type=float, default=2e6)
+    ap.add_argument("--rate", type=float, default=250e3,
+                    help="LOW on purpose: the dwell must be ONE continuous capture")
     ap.add_argument("--offset", type=float, default=25e3)
     ap.add_argument("--ifgr", type=float, default=50.0)
     ap.add_argument("--rfgr", type=float, default=0.0)
@@ -164,7 +169,7 @@ def main():
               r.set_rfgr(gr)
               t0 = time.time()
               try:
-                  d = dwell(r, wwvtick, FREQ[b], A.offset, A.rate, A.secs, A.chunk)
+                  d = dwell(r, wwvtick, FREQ[b], A.offset, A.rate, A.secs)
               except Exception as ex:
                   d = {"err": repr(ex)[:160]}
               if d is None:
