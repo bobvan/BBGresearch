@@ -640,7 +640,8 @@ left visibly open rather than reconstructed:
 | 2026-09-15 | X310 found running on **internal TCXO, +1.35 ppm**, switched to external mid-session | same | measured |
 | ~~~2026-09-18~~ | ~~comb pad 13 dB → 7 dB~~ **RETRACTED 2026-09-24** | abstract revision `f3a5c29` | ~~derived~~ **refuted** |
 | 2026-09-21 | comb pad **13 dB** | Bob, in session | measured |
-| **2026-09-24** | **comb pad 13 dB → 33 dB** | change notice, Caleb | measured |
+| **2026-09-24** | comb pad 13 dB → 33 dB, **then back to 13 within the hour** — transient, do not plan around it | change notices, Caleb | measured |
+| 2026-09-24 | PPS pad **3 dB** — the PPS arrives **10 dB STRONGER than the comb**, opposite to what our diagrams suggest | change notice, Caleb | measured |
 | **2026-09-22** | **Wilkinson removed — ONE feed, moved by hand**; bench consolidated on MadHat | change notice, Bob | measured |
 | 2026-09-22 → 23 | receivers on USB change repeatedly: BBG0+BBG1 → BBG0 only → BBG2 only | measured each time | measured |
 
@@ -652,6 +653,14 @@ column that says `abstract revision f3a5c29` looks like provenance, but a docume
 good as whatever *it* was reading, and nothing recorded that. **A chronology row needs a source
 that touched the hardware.** Rows whose source is another document should be marked derived and
 treated as a lead, which this one was — and it was still wrong for three days.
+
+**Caleb's corollary, and it is the sharper half: for the injector, even a hardware-touching
+source is a DECLARED value, because a pad has no readback.** Someone who sets a pad and writes
+it down is reporting an intent, not a measurement. **What is verifiable is the DELTA** — the odd
+harmonic family is linear in comb level, so it must fall 1 dB per dB of added pad, and a claimed
+pad change that does not move it by that much did not happen. A chronology row for a pad should
+carry the odd-family level it was checked against, which would have caught the 7-vs-13 error the
+first time anything was measured through it.
 
 **What is NOT recorded, and should not be guessed:** the antenna on any **dongle** before
 2026-09-15, including BBG2 on 09-11. The directional arrived after that date, so it was *not*

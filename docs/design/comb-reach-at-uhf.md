@@ -19,35 +19,54 @@
 > where the original reported −0.12 / −0.14 / −0.18 dB at 20 / 30 / 40 dB gain. **The same
 > configuration, with a control that works, gives the opposite answer.**
 >
-> ### Addendum 2026-09-24 — the *explanation* above is now also withdrawn; the verdict is not
+> ### Addendum 2026-09-24 — the *explanation* above is withdrawn; the verdict is not
 >
-> Caleb reports that with SDP0 disarmed the even/odd split is **flat at +30.2…+33.2 dB across
-> n = 63–625**, where `|tan(π·n·e)|` requires a **19.9 dB fall** over that range. So the split
+> Caleb reports that with SDP0 disarmed the even/odd split is **flat at +30.2…+34.7 dB across
+> n = 63–625** at the 33 dB pad, where `|tan(π·n·e)|` requires a **19.9 dB fall**. So the split
 > does not measure duty error, and the "~14 ppm" above was never a measurement — it was a
 > parameter fitted to make a broken statistic come out right.
 >
-> **Both datasets are nonetheless consistent, under one additional term.** Survey's three points
-> at n = 312 / 3500 / 16281 *did* fall: +36.6, +15.6, +0.3 dB. Add a **constant even-harmonic
-> floor** at ≈ −31 dB relative to odd — injected content that is not duty error — to a duty term
-> at e ≈ 15 ppm:
+> **The even family has a second contributor, and it CANCELS rather than adds.** My first
+> reconciliation here proposed a constant floor *relative to* the odd family; Caleb's pad sweep
+> refutes that within a day, and the refutation is parameter-free. At 2 MHz (n = 63), PPS armed:
 >
-> | n | RF | duty term alone | with the floor | Caleb measured |
-> |---|---|---|---|---|
-> | 63 | 2 MHz | +50.5 | **+31.0** | +30.2…+33.2 (flat) |
-> | 625 | 20 MHz | +30.6 | **+27.8** | +30.2…+33.2 (flat) |
-> | 3500 | 112 MHz | +15.6 | +15.5 | — |
-> | 16281 | 521 MHz | +0.3 | +0.3 | — |
+> | comb pad | split |
+> |---|---|
+> | 13 dB | +48.55 |
+> | 23 dB | **+49.86** |
+> | 33 dB | +38.93 |
 >
-> Below n ≈ 600 the floor dominates and the ratio flattens exactly as Caleb measures; above it
-> the duty term takes over and the ratio falls exactly as Survey measures. **The split measures
-> duty only where the duty term exceeds the floor, and every band either agent surveys sits on
-> the wrong side of that crossing.** *Confidence: derived — a two-parameter fit to two datasets
-> taken on different chains, not an independent measurement of either term.*
+> A comb-proportional even family gives a split **constant** in pad. A fixed-absolute one gives
+> a fall of **1 dB per dB**. Any positive mixture of the two lies between, and is **monotonically
+> decreasing** — padding can only make a fixed contribution *relatively* larger. **The 13 → 23
+> step goes up by 1.31 dB**, against a bracket drift of 0.23. No additive mixture can do that.
 >
-> **This changes nothing about the verdict**, because on-grid versus mid-grid replaced the split
-> before either number was in dispute. It does change what a *future* even/odd result means:
-> the statistic has a floor, so a flat reading is the expected outcome and not evidence of a
-> clean comb.
+> Subtraction can. With `E = |C·t_n + F·e^{jφ}|`, padding drives the comb-proportional term down
+> *toward* the fixed one, `E` collapses faster than the odd family, and the split **rises** — to a
+> maximum at `C·t_n = F`, beyond which `E → F` and the split falls 1 dB/dB. That is the measured
+> shape, and it requires cancellation.
+>
+> **The prediction, which is the part worth testing:** the split is **non-monotonic in pad, with a
+> maximum near 21–23 dB** at 2 MHz. Every additive model is monotonic, so one intermediate point
+> separates them. *Confidence: derived.* ⚠ Three points and three parameters is an **exact solve
+> with zero degrees of freedom**, not a fit — the 0.006 dB residual is arithmetic, not agreement.
+>
+> **And the two-component model is ALREADY over-constrained by data in hand.** Caleb's SDP0
+> toggle at the same band and pad shows the 1 Hz PPS *suppressing* the evens by **5.39 dB**
+> (+49.21 armed vs +43.82 with SDP0 NONE) — which independently confirms cancellation, since an
+> independent contributor could only add. But the achievable suppression is capped by the phase
+> alone at `−10·log₁₀(1 − cos²φ)`, so 5.39 dB **requires φ ≥ 147.5°**, while the pad sweep gives
+> **139.6°**, whose ceiling is 3.77 dB. **The mechanism is supported by two independent routes;
+> the two-component model is not, and these numbers must not be used as a calibration.**
+>
+> **What survives for a reader, and it is the operational form:** the even/odd statistic has a
+> second contributor whose *relative* level depends on the comb pad and on SDP0's state. A flat
+> reading is the expected outcome at high pad — and near the cancellation pad the statistic is
+> hypersensitive to everything else, so a duty error derived anywhere near it is meaningless.
+> **Anyone re-deriving duty error from the split below ~20 MHz is measuring the other contributor.**
+>
+> **None of this changes the verdict**, because on-grid versus mid-grid replaced the split before
+> any of these numbers was in dispute. It changes what a *future* even/odd result means.
 
 > **A cheap node CAN be comb-referenced at UHF, at the 30 dB pad, given ~23 dB of tuner
 > gain.** Useful gain starts near 16.6 dB. The sentence below — "the cheap node can use the
