@@ -504,8 +504,13 @@ def main():
                 label = f"{fc/1e6:.3f}M"
             try:
                 if x310:
-                    r.set_freq(fc)
-                    fcr = r.freq
+                    # set_freq_CHECKED: a retuning loop that trusts the readback attaches
+                    # its numbers to a frequency the hardware may not be at, silently. The
+                    # X310's readback is the true LO so this passes, but the guard is the
+                    # rule (Caleb, 2026-09-24: the Cloud-IQ's getFrequency LAGS per retune
+                    # and a loop on it computed a whole bogus e-vs-n law before the tune was
+                    # ever confirmed). Any receiver wired in here later inherits the check.
+                    fcr = r.set_freq_checked(fc)
                 else:
                     rr = rspcap.Rsp(devargs="driver=sdrplay,mode=ST", rate=a.rate, freq=fc,
                                     bandwidth=a.bandwidth, antenna=a.antenna,
