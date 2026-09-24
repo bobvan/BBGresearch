@@ -98,6 +98,108 @@ hardware state*, and the only thing that settles a claim about hardware state is
 signal. The absolute pad value remains unverifiable from one capture — but every **delta**
 from here on is verifiable, which is what the sweep needs.
 
-## Results
+## Results — three pad settings, and both registered hypotheses fail
 
-*(to be filled as pad settings are captured)*
+Bob stepped the comb pad by hand, 13 → 23 → 33 dB declared, receiver ATT fixed at 0 dB
+throughout. Two tunes twice at each setting; every row clean with 0 packets lost.
+
+| | pad 13 | pad 23 | pad 33 | 13→23 | 23→33 |
+|---|---|---|---|---|---|
+| **2 MHz** odd | +90.77 | +87.36 | +77.17 | −3.42 | −10.19 |
+| even | +42.23 | +37.50 | +38.24 | −4.73 | **+0.74** |
+| **split** | **+48.55** | **+49.86** | **+38.93** | **+1.31** | **−10.93** |
+| **5 MHz** odd | +85.37 | +76.15 | +65.80 | −9.22 | −10.35 |
+| even | +38.75 | +27.93 | +25.17 | −10.82 | −2.76 |
+| **split** | **+46.62** | **+48.22** | **+40.63** | **+1.60** | **−7.59** |
+
+### Upstream second-order distortion: EXCLUDED as the dominant source
+
+The registered prediction was +1 dB of split per +1 dB of pad. The first step gave **+1.31 and
++1.60 dB for +10 dB** — **13% and 16% of its own prediction**, against a within-setting
+repeatability of 0.04–0.34 dB. So the even harmonics are not predominantly made in the
+injector. Both the lead and I had this as the live candidate; its own control killed it.
+
+The split is not perfectly level-independent either — +1.3/+1.6 dB is far above repeatability
+— so a genuine ~15% level-dependent component exists. That is a residual, not the headline.
+
+### The second step then collapsed the split, and that is what mattered
+
+13 → 23 moved the split **up** ~1.5 dB; 23 → 33 moved it **down** 10.93 and 7.59 dB.
+Non-monotonic, and inconsistent with *both* registered hypotheses (0 dB and +10 dB per step).
+
+The tell is the **even** row: at 2 MHz it stopped falling and *rose* 0.74 dB while the odd
+family fell 10.19 dB. The even family had stopped tracking the comb — so something
+level-independent was holding it up. That sent the investigation to the PPS.
+
+### The PPS contaminates the even harmonics by 8–9 dB
+
+Same pad (33 dB), same receiver setting, **only SDP0 toggled**:
+
+| | PPS ON | PPS OFF | PPS BACK | OFF−ON | bracket drift |
+|---|---|---|---|---|---|
+| 2 MHz odd | +77.17 | +77.05 | +76.69 | **−0.12** | |
+| 2 MHz even | +38.43 | **+47.50** | +39.09 | **+9.06** | |
+| 2 MHz split | +38.73 | +29.55 | +37.59 | −9.18 | 1.14 |
+| 5 MHz odd | +65.66 | +65.04 | +65.64 | **−0.62** | |
+| 5 MHz even | +25.19 | **+32.66** | +25.00 | **+7.47** | |
+| 5 MHz split | +40.46 | +32.38 | +40.64 | −8.08 | 0.18 |
+
+**The PPS acts only on the even harmonics**, leaves the odd family alone to within 0.6 dB,
+and with it armed it *suppresses* the evens by 8–9 dB. Reversible and bracketed, the effect
+being 8× the drift.
+
+> **Two failures of mine, recorded because the second is the more instructive.**
+> The registered prediction was that the PPS *adds* a pedestal, so disarming it would **lower**
+> the even family and **raise** the split. **The sign came out opposite.** And the test script
+> printed `THE PEDESTAL IS THE PPS` regardless — because the gate was written as
+> `|split change| > 3 dB and > 2×drift`, **a magnitude test for a directional prediction.** It
+> could not distinguish "even fell" from "even rose", so it confirmed a hypothesis its own data
+> refuted. A gate must be able to fail in the direction the hypothesis forbids, not merely
+> detect that something moved.
+
+**Mechanism — derived, not measured.** SDP0 and SDP1 are both PEROUTs off the *same* PHC and
+32000 is an exact multiple of 1 Hz, so the PPS's harmonic family and the comb's harmonics are
+**phase-locked, not independent**. The comb's even harmonics exist only via duty error and sit
+~40 dB below its odd ones, so a comparable PPS harmonic at the same frequency can partially
+**cancel** them, while the odd family is far too strong to be affected. That fits every number
+above. The phase has not been established, so the cancellation reading is a hypothesis; the
+8–9 dB dependence on SDP0 state is not.
+
+### Consequence: the split does not measure duty error while the PPS is armed
+
+Every `e` in this note and in the n-sweep — and **the BasicRX's 14 ppm and the dongle's
+238 ppm** — is derived from this split. And **PPS presence has differed between runs on this
+bench**: RULE 1's own history records the 2026-09-20 run that carried "a comb and no PPS", and
+CLAUDE.md states that every pre-09-20 measurement's SDP state is unrecoverable, calling it
+"a third uncontrolled variable in a comparison that already had two."
+
+An 8–9 dB shift in the even family is a factor of ~2.5–2.8 in extracted `e`, with the sign
+depending on which run had the PPS. That does not span 14 → 238, but it is a large
+uncontrolled term sitting in the middle of the comparison, and **neither number records its
+SDP0 state.** Until they do, the standoff is not yet a physics question.
+
+**Protocol change that follows: measure duty error with SDP0 DISARMED.** It removes the
+contaminant outright, and it is viable at this pad — with the PPS off the even family reads
++47.5 dB at 2 MHz and +32.7 at 5 MHz, both far above the +9.5 dB ladder noise level.
+
+## A separate finding: at 2 MHz the comb IS the receiver's noise floor
+
+The odd family is linear in comb level, so it should fall 1 dB per dB of pad. It did at
+5 MHz (−9.22 dB for +10) and did **not** at 2 MHz (−3.42 dB for +10). The shortfall is not a
+pad error — it is the **local floor falling with the comb**, because the floor is partly
+comb-derived. Solving the two-component floor:
+
+| tune | odd fell | floor fell | comb share of floor POWER at pad 13 |
+|---|---|---|---|
+| 2 MHz | 3.42 dB | 6.58 dB | **87%** |
+| 5 MHz | 9.22 dB | 0.78 dB | 18% |
+
+Consistent with the comb's 1/f envelope. **So the comb pad is not only a comb-level knob — at
+the bottom of HF it sets the receiver's noise floor**, which is `comb-desense-and-compression`
+appearing on a new receiver. This is what makes the 7-vs-13 dB desync consequential rather
+than merely untidy: a silently-changed pad silently changed the *sensitivity* of every low-HF
+measurement in that window.
+
+It also vindicates the odd-family check added an hour before the sweep. It was put in to catch
+a mislabelled pad and instead caught real physics — and the *split* is immune to all of it,
+because a floor common to both families cancels in a ratio.
