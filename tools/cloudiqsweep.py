@@ -100,7 +100,16 @@ def main():
                                          if q["n_abs"] % 2 == sup]))
                 ratio = 10 ** (-abs(mo - me) / 20.0)
                 e_ppm = float(np.arctan(ratio) / (np.pi * n_sup) * 1e6) if n_sup else np.nan
-                off = meta["offset_hz"]
+                # SUBTRACT THE TUNE-TO-GRID GEOMETRY before calling this a frequency
+                # error.  The fold locates the comb modulo the spacing, so the raw offset
+                # is dominated by how far the TUNE happens to sit from the nearest comb
+                # line -- which is arithmetic, not a receiver property.  Omitting it gave
+                # a "clock error" of +50.9 ppm with a 9436 Hz residual from data that
+                # actually carries +1.08 ppm with a 0.36 Hz residual.  At 10 MHz the
+                # geometry is -16000 Hz and the receiver's own error is +11.7 Hz: a factor
+                # of 1365 between the nuisance term and the signal.
+                geom = round(r.freq / a.comb) * a.comb - r.freq
+                off = meta["offset_hz"] - geom
                 while off > a.comb / 2:  off -= a.comb
                 while off < -a.comb / 2: off += a.comb
                 off_ppm = off / r.freq * 1e6
@@ -116,38 +125,50 @@ def main():
                              "suppressed_parity": ("even" if sup == 0 else "odd"),
                              "n_suppressed": n_sup, "duty_error_ppm": e_ppm,
                              "grid_offset_hz": off, "grid_offset_ppm": off_ppm,
+                             "grid_offset_raw_hz": meta["offset_hz"], "geometry_hz": geom,
                              "noise_max_db": meta["noise_max_db"],
                              "noise_ladder_max_db": meta["noise_ladder_max_db"]})
             finally:
                 r.close()
 
-    good = [q for q in rows if q["clean"] and np.isfinite(q["duty_error_ppm"])]
     print()
-    if len(good) >= 3:
-        nn = np.array([q["n_suppressed"] for q in good])
-        sp = np.array([q["split_db"] for q in good])
-        ee = np.array([q["duty_error_ppm"] for q in good])
-        print(f"  n spans {nn.min():.0f} to {nn.max():.0f}  ({nn.max()/nn.min():.1f}x)")
-        print(f"  THE MODEL PREDICTS the split falls {20*np.log10(nn.max()/nn.min()):.1f} dB "
-              f"over that span; MEASURED {sp.max()-sp.min():.1f} dB "
-              f"({sp.max():+.1f} at n={nn[sp.argmax()]:.0f} -> {sp.min():+.1f} at "
-              f"n={nn[sp.argmin()]:.0f})")
-        # The real test: is e CONSTANT?  A slope in log(e) vs log(n) is the model failing.
-        sl = np.polyfit(np.log(nn), np.log(ee), 1)[0]
-        print(f"  extracted e: {ee.mean():.3f} +- {ee.std(ddof=1):.3f} ppm "
-              f"({100*ee.std(ddof=1)/ee.mean():.1f}%), and e ~ n^{sl:+.3f} "
-              f"(the model says n^0)")
-        print(f"  => {'CONSISTENT with duty error' if abs(sl) < 0.15 else 'NOT a pure duty error -- e depends on n, so something else is setting the even family'}")
-        # Frequency axis: clock (ppm, a slope in Hz vs tune) vs fixed path offset (Hz).
-        ft = np.array([q["tune_hz"] for q in good])
-        fo = np.array([q["grid_offset_hz"] for q in good])
+    clean = [q for q in rows if q["clean"] and np.isfinite(q["duty_error_ppm"])]
+    if len(clean) >= 3:
+        ft = np.array([q["tune_hz"] for q in clean])
+        fo = np.array([q["grid_offset_hz"] for q in clean])
         A = np.vstack([ft, np.ones_like(ft)]).T
-        (slope, icept), res, *_ = np.linalg.lstsq(A, fo, rcond=None)
-        resid = float(np.std(fo - (slope * ft + icept), ddof=2))
-        print(f"  frequency axis: clock error {slope*1e6:+.4f} ppm, fixed offset "
-              f"{icept:+.3f} Hz, residual {resid:.3f} Hz over {len(good)} tunes")
-        print(f"     (a CLOCK error is constant ppm and so grows in Hz with the tune; a "
-              f"fixed LO/DDC offset is constant Hz. This is the slope/intercept split.)")
+        (sl, ic), *_ = np.linalg.lstsq(A, fo, rcond=None)
+        res = float(np.std(fo - (sl * ft + ic), ddof=2))
+        print(f"  FREQUENCY AXIS, {len(clean)} tunes {ft.min()/1e6:g}-{ft.max()/1e6:g} MHz:")
+        print(f"    clock error  {sl*1e6:+.4f} ppm   fixed offset {ic:+.4f} Hz   "
+              f"residual {res:.4f} Hz over a {fo.max()-fo.min():.1f} Hz span")
+        print(f"    (clock = constant ppm, so a SLOPE in Hz vs tune; path = constant Hz. "
+              f"Offsets are bin-quantised at {a.rate/ (1<<22):.4f} Hz, so the intercept is "
+              f"only marginally resolved -- use combrun's fine fit for precision.)")
+
+        # A DUTY-ERROR VERDICT IS SELECTION-SENSITIVE, so print the variants rather than
+        # picking one.  Measured 2026-09-24: the same 10 tunes give e ~ n^-0.060 with every
+        # row, n^-0.212 under a defensible floor gate, and n^-0.033 if the lowest tune is
+        # also dropped -- and there was no a priori reason to drop it (it was not even the
+        # hottest row).  Choosing after seeing e is `selecting-on-a-two-cause-statistic`.
+        noise = clean[0]["noise_ladder_max_db"]
+        def variant(sel, label):
+            if len(sel) < 3:
+                print(f"    {label:<44} too few rows ({len(sel)})"); return
+            nn = np.array([q["n_suppressed"] for q in sel])
+            ee = np.array([q["duty_error_ppm"] for q in sel])
+            sp = np.array([q["split_db"] for q in sel])
+            slp = np.polyfit(np.log(nn), np.log(ee), 1)[0]
+            print(f"    {label:<44} n={len(sel):2d} lever {nn.max()/nn.min():5.1f}x  "
+                  f"e = {ee.mean():6.3f} +- {ee.std(ddof=1):5.3f} ppm "
+                  f"({100*ee.std(ddof=1)/ee.mean():4.1f}%)  e~n^{slp:+.3f}  "
+                  f"split pred {20*np.log10(nn.max()/nn.min()):5.1f} meas {sp.max()-sp.min():5.1f} dB")
+        print(f"\n  DUTY ERROR -- the model says e ~ n^0.  Variants, so the cut is visible:")
+        variant(clean, "every clean row")
+        gated = [q for q in clean if q["median_even_n_db"] >= noise + 6.0]
+        variant(gated, f"floor gate: even-n >= noise_ladder+6 = {noise+6:.1f} dB")
+        print(f"    the floor gate is a VALIDITY condition set before looking at e; any "
+              f"further cut is not, and must be argued on its own evidence.")
     if a.json:
         with open(a.json, "a") as fh:
             fh.write(json.dumps({"utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
