@@ -117,6 +117,57 @@
 > single safe tune — and possibly no single crossing.** The hazard is a function of exactly the
 > configuration nobody was recording.
 
+> ### Both models are now dead, and about half the even power is made in the RECEIVER
+>
+> Caleb's headroom-corrected n-sweep (comb pad 13, PPS armed, receiver ATT −10 dB so every point
+> is under 0.22 ADC peak, two interleaved passes) settles it against **both** models:
+>
+> | n | mean split | within-tune spread |
+> |---|---|---|
+> | 63 | +52.39 | 1.03 |
+> | 71 | +52.98 | 0.10 |
+> | **81** | **+49.44** | 0.19 — **a DIP** |
+> | 91 | +51.52 | 0.03 |
+> | 107 | +50.54 | 1.65 |
+>
+> **Additive dies on non-monotonicity; cancellation dies on the sign.** `|t + v·e^{jφ}|² =
+> t² + v² + 2tv·cos φ` is a **parabola in t opening upward** — it has a minimum and no interior
+> maximum, so the two-component model can make the split *peak* and can never make it *dip*.
+> A dip at n=81 is outside its reach. Two symmetric refutations, neither needing a fit.
+>
+> ⚠ **The scatter is NOT the hypersensitivity effect predicted above, and should not be cited as
+> it.** Hypersensitivity at a crossing predicts maximum scatter *at* the crossing; the scatter is
+> **tightest there** (0.19) and largest at the two **endpoints** (1.03, 1.65). n=107 is 3.42 MHz at
+> the edge of the tropical broadcast band and n=63 is 2.00 MHz — both sit near strong,
+> time-varying broadcasters where delivered power swings hugely, and the middle tunes do not. A
+> night-versus-day repeat separates the two readings. The prediction may still hold; **this is not
+> evidence for it.** Likewise the "4.5 dB spread at one tune" across three runs spans **two known
+> changes** — a pad-handling event (+1.3) and the ATT step (+3.1) — so it is two confounds, not an
+> unstable observable. Real within-session repeatability is 0.03–0.19 dB at the stable tunes.
+>
+> **The ATT step is the most informative number in the sequence, and it was incidental.** ATT sits
+> in the **receiver**, downstream of the injector:
+>
+> | where the even content arises | what 10 dB of ATT does to the split |
+> |---|---|
+> | injected with the comb | scales odd and even alike → **unchanged** |
+> | generated in the receiver (2nd order) | evens fall 2 dB/dB, odds 1 dB/dB → **rises ~10 dB** |
+>
+> Measured **+3.1 dB for 10 dB**. Solving `−10log₁₀[(1−α) + 0.1α] = 3.1` gives **α ≈ 0.57 — roughly
+> half the even POWER is made inside the receiver and was never a property of the comb.** If that
+> survives, it **supersedes** the duty-error discussion rather than refining it: the statistic was
+> never measuring the injector. It also accounts for every loose end at once — why `F` is not
+> fixed, why the suppression grows with pad, why compression mattered so much, and why the
+> n-structure is not a single crossing. *Confidence: derived, from one incidental step.*
+>
+> **The experiment, registered:** sweep **ATT at fixed tune and fixed pad** (0/−10/−20/−30 dB) at
+> n=91 and n=71, the tunes with 0.03–0.10 dB repeats. Split should **rise ~3 dB per 10 dB** if
+> α ≈ 0.57, and be **flat** if the even family is purely injected. **Flat is the falsifying
+> outcome.** Its virtue is separating two axes we had been conflating: **pad** changes the injected
+> ratio *and* the receiver drive; **ATT** changes the receiver drive *only*. Which means the
+> low-pad sign test proposed earlier was confounded from the start — reducing the comb pad raises
+> receiver drive nonlinearly — and is only interpretable after the ATT sweep.
+
 > **None of this changes the verdict**, because on-grid versus mid-grid replaced the split before
 > any of these numbers was in dispute. It changes what a *future* even/odd result means.
 
