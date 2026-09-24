@@ -36,7 +36,12 @@
       "lock": ".radio-rspduo.lock",
       "desc": "SDRplay RSPduo -- 1 kHz-2 GHz, 8 MHz window; the mid-grade receiver between the dongles and the X310"
     },
-    "comb": {
+    "cloudiq": {
+   "kind": "rfspace",
+   "lock": ".radio-cloudiq.lock",
+   "desc": "RFSPACE Cloud-IQ -- 0-56 MHz direct-sampling HF receiver, NETWORK attached (TCP 50000, not USB), so it is reachable from any host and being able to open it proves nothing about which antenna it is on. SoapySDR devargs are driver=rfspace,cloudiq=<host>:<port> -- the key is cloudiq=, not addr=, and UDP discovery on 48321 does not answer here, so --find alone shows nothing. Gain is an ATTENUATOR only: -30..0 dB in 10 dB steps, four settings, no LNA and no AGC. No hardware timestamps, no external reference input."
+  },
+  "comb": {
       "kind": "injector",
       "lock": ".radio-comb.lock",
       "desc": "the PHC injector chain (SDP0 PPS + SDP1 comb). NOT a receiver -- hold it for the DURATION of any run that DEPENDS on the comb, not merely while arming it: a sibling disarmed SDP1 under a live 2 h run on 2026-09-21 because both tools locked only the receiver, and nothing errored."

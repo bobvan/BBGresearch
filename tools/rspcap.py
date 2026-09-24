@@ -73,7 +73,8 @@ import time
 import numpy as np
 
 import SoapySDR
-from SoapySDR import SOAPY_SDR_RX, SOAPY_SDR_CS16, SOAPY_SDR_OVERFLOW, SOAPY_SDR_TIMEOUT
+from SoapySDR import (SOAPY_SDR_RX, SOAPY_SDR_CS16, SOAPY_SDR_CF32,
+                      SOAPY_SDR_OVERFLOW, SOAPY_SDR_TIMEOUT)
 
 # A number below which we would rather fail than report.  A real capture that
 # genuinely ran 5000 ppm slow is a broken capture either way.
@@ -142,7 +143,8 @@ class Rsp:
         self.rate_req, self.freq_req = float(rate), float(freq)
         self.ifgr_req, self.rfgr_req = ifgr, rfgr
 
-        self.stream = self.dev.setupStream(SOAPY_SDR_RX, SOAPY_SDR_CS16)
+        self.fmt = SOAPY_SDR_CS16
+        self.stream = self.dev.setupStream(SOAPY_SDR_RX, self.fmt)
         self.mtu = int(self.dev.getStreamMTU(self.stream))
 
     # ---- conditions, for the record that goes with every number -------------
@@ -208,7 +210,7 @@ class Rsp:
 
     # ---- the capture --------------------------------------------------------
     def capture(self, nsamp, settle_reads=4, settle_max_s=1.0,
-                timeout_us=1_000_000):
+                timeout_us=1_000_000, manage_stream=True):
         """Return (iq complex64 of length nsamp, report dict).
 
         report['clean'] is the verdict; a False verdict means DISCARD, not
@@ -217,13 +219,34 @@ class Rsp:
         """
         nsamp = int(nsamp)
         out = np.empty(nsamp, dtype=np.complex64)
-        buf = np.empty(2 * self.mtu, dtype=np.int16)
+        # The wire format is a per-RECEIVER property, not a policy choice: the
+        # RSPduo offers CS16 natively and the RFSPACE Cloud-IQ offers ONLY CF32
+        # (`Stream formats: CF32`, native, full-scale 1).  Asking a device for a
+        # format it does not list makes readStream fill the buffer through a
+        # converter, or fail -- so the format is read off the subclass and the
+        # de-interleave below follows it.  Everything else in this method is
+        # format-independent and MUST NOT be duplicated per receiver: the loss
+        # discipline is the whole value of this file.
+        if self.fmt == SOAPY_SDR_CS16:
+            buf = np.empty(2 * self.mtu, dtype=np.int16)
+        elif self.fmt == SOAPY_SDR_CF32:
+            buf = np.empty(self.mtu, dtype=np.complex64)
+        else:
+            raise ValueError(f"unsupported stream format {self.fmt!r}")
 
         rep = {"requested": nsamp, "received": 0, "reads": 0, "zero_reads": 0,
                "overflows": 0, "timeouts": 0, "errors": [], "settle_reads": 0,
                "settle_overflows": 0}
 
-        self.dev.activateStream(self.stream)
+        # manage_stream=False leaves activate/deactivate to the CALLER, for receivers
+        # where the transition itself loses data.  MEASURED on the RFSPACE Cloud-IQ
+        # 2026-09-24: its IQ path is UDP, and cycling the stream per capture produced
+        # "Lost 20004 packets" from the module plus 306,004 UDP datagrams to an unknown
+        # port -- the device keeps sending after the stop and the socket is gone.  Kernel
+        # counters showed 0 receive buffer errors, so this is NOT buffer pressure and
+        # raising rmem would not have touched it.
+        if manage_stream:
+            self.dev.activateStream(self.stream)
         try:
             # --- settle: discard a COUNT of reads, not a duration, so the ring
             # buffer is in steady state before the clock starts.  A duration
@@ -284,15 +307,21 @@ class Rsp:
                     continue
                 arrived += n
                 keep = min(n, nsamp - got)
-                # CS16 -> complex64 once, here, not per sample in a hot loop
-                pair = buf[:2 * keep].astype(np.float32) / 32768.0
-                out[got:got + keep] = pair[0::2] + 1j * pair[1::2]
+                if self.fmt == SOAPY_SDR_CS16:
+                    # CS16 -> complex64 once, here, not per sample in a hot loop
+                    pair = buf[:2 * keep].astype(np.float32) / 32768.0
+                    out[got:got + keep] = pair[0::2] + 1j * pair[1::2]
+                else:
+                    # CF32 is already full-scale +-1; no scaling, and scaling it
+                    # by 32768 would put every ADC-headroom check off by 90 dB.
+                    out[got:got + keep] = buf[:keep]
                 got += keep
                 t_last = time.time()
                 if t0 is None:
                     t0, n_first = t_last, n
         finally:
-            self.dev.deactivateStream(self.stream)
+            if manage_stream:
+                self.dev.deactivateStream(self.stream)
 
         rep["received"] = got
 
