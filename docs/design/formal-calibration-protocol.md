@@ -101,6 +101,31 @@ truncation. Pick the comparison receiver to isolate a specific effect, not at ra
    through the combiner (the load-dependence and the NONE/float effect), now with a defined
    receiver and defined loads instead of the latching software toggle that confounded it.
 
+## Complementary instruments (added 2026-09-24)
+
+Two pieces of bench gear supplement the receivers, and their limits are as important as their
+uses (both land on `main` with the caleb integration):
+
+- **An independent spectrum analyzer (tinySA Ultra, `tools/tinysa.py`, kind `analyzer` in
+  `radios.json`; the tool takes the bench lock in `__enter__` because two openers of its single
+  serial port get a misleading "device disconnected" error, not a clean one).** It attacks
+  attribution the way a second receiver cannot: put it at the input connector and it tests
+  whether a catalogued line is present *at the connector* (external pickup, or reverse leakage
+  out the RX port) versus *generated downstream* inside the receiver — a one-directional
+  discriminator (doesn't-see-it is a clean "made inside"). It is also the second front end for
+  any slope/ratio: on the comb envelope the tinySA and the X310/LFRX agreed to 0.9 dB/decade,
+  which puts the slope in the signal, not either receiver. Caveat: min RBW ~200 Hz resolves
+  sideband families but NOT sub-Hz offsets — keep those on the X310.
+
+- **A broadband noise source is a complementary check, not a core step.** An *uncalibrated*
+  source (the common AliExpress unit) has only one informative outcome: FLAT bounds the chain's
+  contribution, but SLOPED is unattributable between the source's own rolloff and the chain —
+  measured here at −12.8 dB/decade, 3× the effect it was brought in to resolve. So do NOT use it
+  to measure receiver frequency response. Its one earned use is a **notch/continuity check** (no
+  traps or suckouts above 25 MHz), which no comb can give because a comb only samples its own
+  harmonics. For a slope or ratio, prefer two independent front ends over one uncalibrated
+  reference. Full detail: `docs/reference/noise-source-what-it-can-and-cannot-settle.md`.
+
 ## Discipline that applies to every phase
 
 - Full two-instrument provenance per capture: receiver (serial, **asserted** clock source,
