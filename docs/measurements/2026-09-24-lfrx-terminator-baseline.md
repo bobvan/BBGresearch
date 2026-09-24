@@ -219,3 +219,86 @@ band). Result recorded in the commit that follows.
 - **Odd envelope 1/f to 0.41 dB/decade** below n≈200, steepening to ~24 dB/decade above. The
   steepening is in the *signal*: a tinySA Ultra gives −24.0 dB/decade over n = 195…3125 against
   the X310's −24.9 over n = 195…351, two front ends sharing nothing downstream of the pad.
+
+# Phase 3: the PPS, and the LFRX does not reach DC
+
+**Date:** 2026-09-24 · **Chain:** SDP0 → 13 dB pad → LFRX RX A, SDP1 physically disconnected,
+RX B terminated · **Confidence:** measured
+
+## The LFRX is 30 Hz – 32 MHz, not DC – 30 MHz
+
+A 500 ms level from SDP0 arrives as a ~5.9 ms pulse whose two edges are exactly **500.000000 ms**
+apart. The 500 ms spacing is SDP0's own 50/50 signature, so this is the injected PPS, not
+something else — and only a high-pass turns a level into a pulse. Neither a 13 dB resistive pad
+nor short coax can produce milliseconds, so it is the board.
+
+Fitting `A·exp(−t/τ)` to the decay after each edge, over the 80%→5% region:
+
+```
+tau = 5.242 +- 0.001 ms   (n = 12 edges)      high-pass corner 30.36 Hz
+fit residual 0.0011 (positive edges) / 0.0130 (negative edges), in log space
+```
+
+**So the LFRX's usable range is 30 Hz – 32 MHz.** Ettus specify "DC – 30 MHz"; it does not reach
+DC. For a 50 Ω source that τ would need 105 µF, so the coupling is into a high impedance —
+~0.1 µF into ~50 kΩ, consistent with the board's differential-amplifier input.
+
+### What this changes about Phase 3
+
+**The LFRX is the wrong receiver for the PPS's low-frequency SPECTRUM and the right one for its
+TIMING.** A 1 Hz pulse's first ten harmonics are all below 30 Hz and therefore attenuated, so
+`pps_parity_db` — which scores the odd/even split of the first ~12 harmonics of 1 Hz — is
+measuring suppressed content on this board. A 30 Hz high-pass leaves **edge timing untouched**
+(it removes the plateau, not the transition), which is why the temporal measurement below is
+clean to sub-sample repeatability.
+
+Nothing in the comb work is affected: every comb measurement is above 1 MHz, five decades clear
+of the corner.
+
+One asymmetry left unexplained: positive and negative transients share τ to 0.001 ms but their
+fit residuals differ 12-fold (0.0011 vs 0.0130). Noted, not interpreted.
+
+## Absolute edge timing, and the 24 µs was the DDC
+
+The X310's time was aligned with `set_time_next_pps` and **verified** —
+`get_time_last_pps() = 0.000000000` — because `stale-time-latch` records an 8.6 µs error from an
+alignment that was latched once and then trusted. `x310cap` sets the time *source* but never the
+*time*, so an unaligned run's "position in the second" is meaningless; only its repeatability is.
+
+The edge then sits **24.2–24.9 µs** into the second at 1 MS/s. That is not a delay:
+
+| rate | decimation | offset | in output samples |
+|---|---|---|---|
+| 1.0 MS/s | 200 | +24.24 µs | 24.24 |
+| 12.5 MS/s | 16 | +1.99 µs | 24.94 |
+| 12.5 MS/s, gain 0 | 16 | +1.98 µs | 24.81 |
+
+**A fixed number of output samples, not a fixed time** — so it is the DDC's group delay, which
+UHD's timestamps do not correct for. Consistent with the record's 23.212 output samples
+(`rf-path-delay-measured`) and 23.361 (`basicrx-two-rate`). Level-independent: halving the gain
+moved it 0.13 samples.
+
+## The tee made no difference
+
+SDP0 was tee'd three ways as used on the bench — X20P EXTINT, TICC #4 chA, and the pad. Removing
+the two stubs:
+
+| quantity | with tee | tee off | change |
+|---|---|---|---|
+| offset @ 1 MS/s | 24.87 samples | 24.24 | 0.63 µs |
+| offset @ 12.5 MS/s | 25.00 | 24.94 | **5 ns** |
+| events/second | 2.00 | 2.00 | none |
+| pulse width | 6.02 ms | 5.94 ms | 0.08 ms |
+
+**5 ns at 12.5 MS/s.** The X20P's capacitive load was not delaying the PPS measurably. A
+reasonable worry, cleanly excluded.
+
+## Two of my own suspicions, both wrong
+
+**"An impulsive population on the SDP0 node"** — retracted. A 12σ threshold on a robust sigma of
+0.000362 sat inside the noise and reported 605 transients. The rate-versus-threshold table is
+what caught it: **2.00 events/s at every threshold from 1% to 60% of peak** means one population,
+with nothing between. The node is clean.
+
+**"The pulse is clipping"** — retracted. 0.0000% of samples above 0.95 full scale at every
+setting. The flat-bottomed pulse was never saturation; it is the high-pass above.
