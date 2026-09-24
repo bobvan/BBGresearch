@@ -75,15 +75,26 @@ Measure and compare to expectation:
   `delta = 329 +- 46 ps` (direct, no combiner, no PPS) is NOT "the" delta -- it is a 1 s average
   over a ~50/50 mixture of TWO STATES. **delta is SLAVED TO SDP0's LOGIC LEVEL** (Caleb,
   2026-09-24, a sound within-capture control: SDP0 drives both arms itself, 8x interleaved, 500 ms
-  each, differing only in its level). SDP0 LOW gives delta 212 ps with the cleanest fixed-time
-  slope yet, +1.045; SDP0 HIGH gives 437 ps; a +6.18 dB even/odd step (68 sd) and a 0.044 dB ODD
-  step between them (duty cannot move the odd family, so the load really changes). The whole
-  246-372 ps family the bench produced was different 50/50 mixtures of these two -- not the load,
-  gain, combiner or hour. So an absolute delta is meaningless without SDP0's STATE (or a window
-  long enough to average both at a stated duty). The fixed-time-not-fraction conclusion is
-  STRENGTHENED. Candidate mechanism, NOT established: SDP0's own output transistor as a nonlinear
-  termination (PMOS high / NMOS low) making even harmonics at second order -- a linear passive
-  network cannot be parity-selective, a nonlinear element can. **Report picoseconds** --
+  each, differing only in its level; floor-subtracted, 400 ms windows, all evens >=15 dB clear):
+  - **SDP0 LOW: delta CONSTANT at 235-248 ps (+-6 ps) across 1.3-5.0 MHz (3.9:1), slope +1.083.**
+    fixed-time-not-fraction is here MEASURED DIRECTLY, not inferred from a slope -- the strongest
+    form of that result on this bench.
+  - **SDP0 HIGH: delta FALLS with frequency (881 -> 573 -> 440 ps, slope +0.50) -- NOT a time
+    offset at all.**
+  - +7.11 dB even/odd step and +0.054 dB ODD step between the states (duty cannot move the odd
+    family, so the load really changes). SECOND finding: the noise FLOOR is modulated 2.25 dB the
+    OTHER way (quieter when HIGH) -- SDP0's driver noise differs between on-states -- and it had
+    biased the first (un-subtracted) measurement AGAINST the effect, so the earlier 6.18 dB
+    understated it.
+  The whole 246-372 ps family the bench produced was different 50/50 mixtures of the two states --
+  not the load, gain, combiner or hour. So an absolute delta is meaningless without SDP0's STATE
+  (or a window averaging both at a stated duty). Candidate mechanism, NOT established: SDP0's
+  output transistor as a nonlinear termination making even harmonics at second order (a linear
+  passive network cannot be parity-selective, a nonlinear element can); the state-dependent
+  even/odd is FLAT in frequency (slope -0.019), which rules out duty but does NOT establish second
+  order -- flat is also an additive contribution carrying the comb's own 1/f envelope. **The
+  discriminating test is a COMB-LEVEL (pad) SWEEP** (SDP1 13->23->33 dB), not another slope fit:
+  second order scales 2 dB per dB of comb level, additive 1 dB/dB, duty not at all. **Report picoseconds** --
   "duty in ppm" is comb-frequency-dependent (one 329 ps offset = 2.6 ppm at 8 kHz, 10.5 at
   32 kHz, 32.9 at 100 kHz) and is NOT comparable between runs.
 - the PM sidebands — are they at ±f_m(`adj`)? Steer the PHC frequency: a real PM sideband
@@ -157,11 +168,11 @@ uses (both land on `main` with the caleb integration):
   bounds only downstream nonlinearity.
 - Report edge-asymmetry / even-odd as an absolute time (`delta`, seconds), never a duty fraction or ppm; validate by sweeping the COMB FREQUENCY at fixed band, not n at one comb frequency (f is proportional to n there, so an n-sweep cannot separate the two).
 - An absolute delta needs SDP0's LOGIC STATE inside the sentence, plus configuration and window
-  length: delta is a two-state quantity slaved to SDP0's level (SDP0 LOW 212 ps / HIGH 437 ps,
-  Caleb 2026-09-24), so a window that averages both gives neither state's value and its run-to-run
-  scatter is just the 50/50 mixture varying. Report SDP0 state (or a window long enough to average
-  both at a stated duty) and n; a single-capture cross-config delta difference is underpowered.
-  (Same gain and same source impedance per port is good hygiene but does NOT explain the spread.)
+  length: delta is a two-state quantity slaved to SDP0's level (SDP0 LOW delta constant 235-248 ps;
+  HIGH falls with frequency and is not a time offset -- Caleb 2026-09-24, floor-subtracted), so a
+  window that averages both gives neither state's value. Report SDP0 state (or a window averaging
+  both at a stated duty) and n. (Same gain and same source impedance per port is good hygiene but
+  does NOT explain the spread.)
 - Index comb harmonics by absolute number, never by offset from a fitted grid origin.
 - **NEVER exceed 12.5 MS/s on this host.** 25 MS/s kills the NIC link in ~3 min, and its
   documented recovery is an `ip link` bounce on eth1 — which silently kills `ts2phc` for
