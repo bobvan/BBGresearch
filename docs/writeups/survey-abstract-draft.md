@@ -53,7 +53,13 @@ because the Hz column reports the carrier frequency rather than the transmitter.
 frequency *does* set is the **ambiguity**: one cycle is **1389 ns at 720 kHz against 1.9 ns at
 518 MHz**, so AM earns its place in a coarse-to-fine ladder through its long cycle and not
 through its stability. Every candidate therefore carries **two independent numbers**, and the
-8VSB pilot wins by being good on both — high frequency *and* GPS-disciplined. Selecting by
+8VSB pilot wins by being good on both — high frequency *and* GPS-disciplined. **The FM 19 kHz
+stereo pilot is where the two axes disagree most, and it is the only rung-to-rung step in the
+survey that closes**: a poor precision observable, `observable-limited` at 13 ns because 1° of
+phase at 19 kHz is 146 ns — but with a **52.6 µs cycle, a 9.8-mile ambiguity cell**, it resolves
+an AM carrier's 1389 ns cycle with 53× margin. Beyond that the natural ladder breaks, AM falling
+short of a VOR carrier and VOR short of an 8VSB pilot by more than an order of magnitude each,
+which is the gap an injected timing watermark exists to bridge in one step. Selecting by
 received power selects the wrong signals, and selecting by carrier alone discards stations
 usable one layer down; where the carrier fails, the *mode* of failure names the fallback. The operational discriminant is carrier frequency repeatability across
 successive short windows, which decides in seconds, and availability must be reported as duty
