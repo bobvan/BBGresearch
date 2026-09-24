@@ -525,10 +525,20 @@ def main():
             # ABSOLUTE tau needs the sample-0 epoch.  Referencing the peak to the start of
             # the capture and calling it absolute is the exact error this whole tool was
             # rebuilt to avoid, so it is computed only when the epoch is actually there.
+            # GUARD ON REFERENCED, NOT ON PRESENT. 2026-09-24: the original test was
+            # `if t0 is None`, i.e. does the value EXIST -- and it always did, because
+            # x310cap never called set_time_next_pps and t0_secs was seconds since device
+            # creation. Reducing that mod the comb period produced a confident absolute
+            # phase from an epoch referenced to nothing. The comment above says absolute
+            # tau needs the sample-0 epoch and the code then checked the wrong property of
+            # it, which is the failure this guard exists to make impossible.
             t0 = rep.get("t0_secs")
+            referenced = rep.get("time_referenced")
+            if referenced is None and t0 is not None:
+                referenced = t0 > 1e8      # older captures predate the flag
             period_ns = 1e9 / spacing_hz
-            if t0 is None:
-                abs_ns, abs_s = None, "n/a"
+            if t0 is None or not referenced:
+                abs_ns, abs_s = None, ("n/a" if t0 is None else "UNREFERENCED")
             else:
                 whole = delay_xcorr(x, a.rate, spacing_hz, min_snr_db=a.min_snr)
                 abs_ns = ((t0 * 1e9 + whole["tau_ns"]) % period_ns) if whole else None

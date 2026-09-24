@@ -40,6 +40,10 @@ import time
 import numpy as np
 import uhd
 
+# A referenced device clock reads a real epoch (~1.8e9 s); an unreferenced one reads
+# seconds since device creation (~1 s). Five orders apart, so no value can straddle.
+TIME_REFERENCED_MIN_SECS = 1e8
+
 WBX_FLOOR_HZ = 25e6     # MEASURED from the device: WBX-120 RX is 25-2200 MHz.
                         # An older note here said 50 MHz; the hardware disagrees.
 
@@ -207,6 +211,18 @@ class X310:
                     # is unobservable rather than merely noisy -- which is the state the
                     # untimestamped receivers are permanently in.
                     rep["t0_secs"] = float(t)
+                    # ...BUT ONLY IF IT IS REFERENCED TO ANYTHING. Caleb, 2026-09-24:
+                    # this class sets time_source=external and verifies the readback, and
+                    # NEVER CALLS set_time_next_pps -- so the device clock starts at zero
+                    # on creation and t0_secs is TIME SINCE DEVICE CREATION. It came back
+                    # ~1.624 s on every run regardless of when the run happened, and was
+                    # used to gate PPS-containing versus PPS-free windows that were
+                    # therefore neither. A TIMESTAMP THAT EXISTS IS NOT A TIMESTAMP THAT
+                    # IS REFERENCED, and `has_time_spec: True` is true and useless for
+                    # absolute work. Referenced device time is a real epoch (~1.8e9 s);
+                    # unreferenced is seconds-since-boot. The separation is ~5 orders, so
+                    # the test is blunt on purpose and cannot straddle.
+                    rep["time_referenced"] = bool(t > TIME_REFERENCED_MIN_SECS)
                 if t_expect is not None:
                     # a gap here is loss, and its size names the lost samples
                     gap = (t - t_expect) * self.rate
