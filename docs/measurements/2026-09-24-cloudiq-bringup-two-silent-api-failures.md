@@ -149,9 +149,19 @@ SDP0 `2 0` / SDP1 `2 1`:
 
 **The even/odd harmonic split is flat to 0.54 dB across 24.4 dB of ADC drive.** A
 second-order product scales as amplitude² while the odd family scales as amplitude¹, so a
-ratio produced in the *receiver* must move the full 24.4 dB. It moved 0.54. **Receiver
-even-order nonlinearity therefore accounts for at most 0.54/24.4 = 2.2% of the split** —
-a bound, not a hand-wave, and it is the control the duty-error question had been missing.
+ratio produced *after the attenuator* must move the full 24.4 dB. It moved 0.54. **Even-order
+nonlinearity downstream of the attenuator therefore accounts for at most 0.54/24.4 = 2.2% of
+the split** — a bound, not a hand-wave.
+
+> **Scope correction, same day.** This was first written, and relayed, as excluding "receiver
+> even-order nonlinearity" without qualification. That overstates it. **The attenuator is
+> inside the receiver, so stepping it bounds only what lies downstream of the attenuator.**
+> Anything generating even harmonics *upstream* — the injector, the resistive combiner, the
+> pads, the cabling — scales with **comb** level, not receiver level, and this control is
+> blind to it. The artefact is correct; the scope was wrong
+> (`nothing-wrong-only-the-scope`). The missing control is a **comb-level sweep**, which
+> needs the pad changed by hand: no software control of the injector attenuators exists on
+> the host.
 
 Implied duty error **e = 8.90 ± 0.24 ppm** (n = 4 settings, sd 2.7%) at harmonic n ≈ 313.
 Conditions that bound it: **one tune, one receiver, one adj.** The attenuator does not move
@@ -183,6 +193,66 @@ Prefer **1.024 MS/s** (or 0.512). At a 32 kHz PEROUT both 1024000/32000 = 32 and
 1024000/64000 = 16 are exact and **even**, so the fold preserves harmonic parity and cannot
 wash an even/odd ratio toward equality. Avoid **0.096 MS/s** — ratio 3, **odd**, which
 flips parity — and the non-integer ratios (1.2288, 0.24, 1.80706).
+
+## The n-sweep: the duty-error law is flat above n ≈ 79 and breaks at n = 63
+
+Sweeping the tune sweeps the harmonic number, and a constant duty error requires the
+extracted `e` to be constant in n. 18 captures, 10 tunes 2–28 MHz, all tunes confirmed, all
+rows clean with 0 packets lost:
+
+| n | tune MHz | split dB | e ppm | reps |
+|---|---|---|---|---|
+| 63 | 2.0 | +47.88 | **20.398** | 3, spread 3.4% |
+| 79 | 2.5 | +51.05 | 11.285 | 2, 0.5% |
+| 93 | 3.0 | +49.85 | 11.010 | 2, 3.0% |
+| 109 | 3.5 | +48.81 | 10.590 | 3, 2.4% |
+| 157 | 5.0 | +46.44 | 9.655 | |
+| 219 | 7.0 | +43.84 | 9.338 | |
+| 313 | 10.0 | +41.46 | 8.604 | 3, 6.8% |
+| 437 | 14.0 | +36.61 | 10.762 | |
+| 625 | 20.0 | +34.53 | 9.557 | |
+| 875 | 28.0 | +32.13 | 8.998 | |
+
+A whole-set power-law fit gives `e ~ n^−0.238`, four times its own uncertainty against a
+worst within-tune repeatability of 6.8% — so the deviation is not noise. **But quoting that
+exponent flatters the data.** For n ≥ 79 the values are *flat*: 11.29 → 9.00 over an 11×
+range, `n^−0.094`, with scatter comparable to the repeatability. **The entire slope is one
+step**, n = 63 → 79, a factor of 1.81.
+
+And n = 63 breaks the model's monotonicity outright. `|tan(πne)|` grows with n, so the split
+must be **largest at the smallest n** — and 2 MHz reads +47.9 against 2.5 MHz's +51.1.
+Something adds to the even family at 2 MHz, and it repeats to 3.4% over three captures.
+
+**A hypothesis raised and killed by its own selftest**, kept because the refutation is the
+reusable part. 2 MHz is the only tune whose 1.024 MS/s window (1.488–2.512 MHz) contains any
+of the AM broadcast band, and an AM 10 kHz raster meets a 32 kHz comb grid every 160 kHz —
+about 6 hits per window, ~3 on even rungs. So: carrier contamination, fixed by notching.
+Neither half survived:
+
+* **A few contaminated rungs cannot move the answer.** The family figure is a median over 16
+  rungs, so inflating the top 3 never reaches the 8th/9th. Verified synthetically: median
+  unmoved to 0.0 dB.
+* **A notch cannot help where it would matter.** A carrier landing exactly *on* a comb line
+  is indistinguishable from the line by position, and the notch must spare on-grid bins or it
+  eats a comb sitting +78 dB over its floor. An off-grid carrier reaches the answer only via
+  the row's floor — a median over ~131,000 bins — and 12 of them moved neither family by
+  0.0 dB.
+
+So notching is **off by default** in `combladder`, and its selftest asserts the *robustness*
+rather than pretending the notch fires. A safeguard that cannot be made to fire on a case
+where it would help is not protection but false confidence — the "a safeguard must fire once"
+rule read in the other direction.
+
+**The live candidate is upstream distortion.** Even-harmonic content generated before the
+receiver's attenuator is worst where the comb is strongest, and on a 1/f envelope that is the
+lowest tune. 2 MHz has the strongest odd family of any row (+89.4 dB, against +80.3 at
+2.5 MHz and +78.0 at 10 MHz) — the tune with the most comb power is the one whose even family
+is anomalously high. Until a comb-level sweep separates that, **this receiver's `e` should not
+be used as a third leg of the BasicRX-vs-dongle comparison**: the flat 8.6–11.3 ppm is a real
+measurement of *something* sitting 25–40% below the tick model's 0.5002 × 27.95 = 13.98, but
+whether that something is the PEROUT's duty or the injector's second order is exactly what is
+untested. Note this confound is *not* removed by choosing a filtered, LO-free receiver — the
+injector is upstream of every receiver on the bench.
 
 ## Still open on this receiver
 
