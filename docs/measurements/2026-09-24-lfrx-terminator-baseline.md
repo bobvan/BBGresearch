@@ -302,3 +302,113 @@ with nothing between. The node is clean.
 
 **"The pulse is clipping"** — retracted. 0.0000% of samples above 0.95 full scale at every
 setting. The flat-bottomed pulse was never saturation; it is the high-pass above.
+
+---
+
+## Phase 5 step 2 — comb AND PPS together through the combiner (2026-09-24)
+
+**Wiring.** `SDP1 ──[13 dB]──► combiner port A`, `SDP0 ──[3 dB]──► combiner port B`, combiner
+output → LFRX RX A. X310 on external clock and time, `ref_locked=true`. 12.5 MS/s, centre
+6.25 MHz, 1 s, harmonics n = 40..351. Pads DECLARED, not read back.
+
+Bob could not supply a second 13 dB attenuator and proposed 3 dB on the PPS, restoring the
+combiner network the bench had used previously. Accepted: the run below is of the
+configuration that was actually in use, which is the configuration the retracted
+"PPS suppresses the evens by 8–9 dB" claim concerned.
+
+### The headroom check has to be run at DC, not at the measurement centre
+
+**MEASURED, same wiring, minutes apart:** LFRX gain 6 with SDP0 through 3 dB clips
+**3.03 % of samples** when the receiver is tuned to DC, and **0.0000 %** when it is tuned to
+6.25 MHz. At 6.25 MHz the captured samples carry only the *edge* content of the PPS; the flat
+top and the 5.24 ms high-pass decay are 6.25 MHz out of band. The clip is upstream of the
+DDC, and the DDC is then an honest reporter of a signal that was already destroyed. A headroom
+gate run at the measurement centre frequency **cannot see the thing it exists to catch**, and
+the first version of this measurement passed its own clip check while clipping.
+
+Consequence: **gain 0 is the only usable gain with 3 dB on the PPS** (max |x| 0.780,
+clip 0.0000 %), and every gain-6 number taken with the PPS connected is discarded.
+
+### The PPS proved from the RF, not from the pin
+
+At DC: **4 transients in 2 s, gaps 500 / 500 / 500 ms**, decay τ ≈ 5.37 ms (consistent with
+the 30.36 Hz high-pass established in Phase 3), transient phases **95.50 and 595.50 ms** into
+the receiver's own disciplined second. A pin reading `2 0` proves only that the driver accepted
+a PEROUT request; the period cannot be read back.
+
+### The PPS is not separable by amplitude at 6.25 MHz — so gate on absolute time
+
+The comb's own impulses sit at the 99.9th percentile |x| = 0.313 and the record maximum is
+0.483, a ratio of **1.54**: there is no second population to find, and a count-versus-threshold
+ladder returns nothing at every threshold from 1.5× to 10×. A square wave seen through
+0–12.5 MHz is a train of impulses — 64,000/s from a 32 kHz comb, two more from the PPS. The
+X310 timestamps its samples, so the transient positions are *known* from the DC-measured phase
+plus `rep['t0_secs']`, and the segments are gated by absolute time instead.
+
+### Result — the within-capture control
+
+Two contiguous 0.40 s segments from ONE capture, same gain, same wiring, same second; one
+contains a PPS transient, one does not (± 25 ms guard):
+
+| | ODD median | EVEN median | split | δ above 5 MHz |
+|---|---|---|---|---|
+| has a PPS transient | −70.54 dBFS | −113.31 dBFS | +42.77 dB | 355.7 ± 42.1 ps |
+| no PPS transient | −70.61 dBFS | −117.38 dBFS | +46.77 dB | 246.1 ± 29.1 ps |
+| **difference** | **+0.07 dB** | **+4.06 dB** | **−4.00 dB** | |
+
+**The odd family does not move (0.07 dB) and the even family rises 4.06 dB.** So the PPS does
+not act on the comb; it adds energy that the *even* measurement picks up, and the derived δ
+inflates from 246 to 356 ps as a result.
+
+**The added energy is coherent with the comb grid, not broadband.** In the PPS-containing
+segment all 156 even lines sit on their nominal frequencies with sd **0.065 Hz** (|max|
+0.374 Hz); in the PPS-free segment 8 of 156 even windows return an argmax off the grid by up
+to 208 Hz. Mechanism: the PPS transient recurs at exactly 1 Hz phase-locked to the comb (same
+PHC, and the comb period divides one second), so its harmonics fall on **every integer Hz** —
+including every even comb harmonic at 64000·k Hz. On the odd harmonics the same lines are
+buried 43 dB down by the comb itself. Because the addition is coherent, **averaging does not
+remove it.**
+
+A position gate (|offset| ≤ 0.5 Hz) changes the medians by ≤ 0.03 dB and δ by ≤ 0.6 ps — the
+medians were already robust to the off-grid argmaxes, which is the median doing its job.
+
+### What this does to the δ history — one number is now suspect, and it is not the new one
+
+| configuration | gain | δ above 5 MHz |
+|---|---|---|
+| comb direct through 13 dB, no combiner | 6 | 333.9 ± 20.0 ps |
+| comb via combiner, port B **terminated** | 6 | 362.1 ± 17.0 ps |
+| comb via combiner, port B = PPS + 3 dB, **PPS-free segment** | 0 | **246.1 ± 29.1 ps** |
+| comb via combiner, port B = PPS + 3 dB, full 1 s | 0 | 261.2 ± 12.4 ps |
+
+The earlier flag that **δ may depend on load** (334 → 362 ps) is *not* supported by the new
+point: adding a driven source to port B, if anything, should raise δ, and the PPS-free δ is
+**100 ps lower** than the terminated-port-B run. Two variables differ between those rows —
+**receiver gain (6 → 0)** and port B — and they are not separated. The gain cannot be A-B'd in
+this wiring because gain 6 clips on the PPS, so the separation needs the port-B OUT arm, where
+gain 6 has headroom again. **Until then no δ value here is attributable to load**, and "329 ps"
+/ "334 ps" / "362 ps" should be read as a family of measurements whose spread is not yet
+explained rather than as a load effect.
+
+### Tooling
+
+`tools/combpps.py` (selftest: `--selftest`, 27 checks). Three of its safeguards were written,
+fired on a constructed case, and had to be rebuilt:
+
+1. an envelope event detector referenced to the **median** — a record whose transients occupy
+   more than half the blocks pulls its own baseline into the transient and the detector then
+   reports a few plausible events in the wrong places, without erroring. Replaced with a low-
+   quantile baseline that survives a majority-loud record, and it now returns the hot fraction
+   so the assumption is a number the caller can check.
+2. a fixed "8 σ" threshold against a robust scale — with ~1000 blocks screened, the maximum of
+   N standard normals sits near √(2 ln N) = 3.72, so the gate passed empty blocks by
+   construction and reported 3 events in a record built with 2. `k_eff` now grows with N.
+3. a fixed "4× the comb's impulses" PPS gate — the real separation was 4.07×, so the criterion
+   was a coin toss in a criterion's clothing, and it duly found 2 on the bench and 0 on the
+   synthetic case. Replaced with a count-versus-threshold plateau, requiring three consecutive
+   ratios to agree; a lone sample no longer constitutes a plateau.
+
+Also fixed: `set_rx_gain` **did not take effect on the following capture** — a run printed
+gain 6.0 back from `get_rx_gain` while the comb read at the gain-0 level (ODD −71.17 where
+gain 6 gives −64.98). The readback agreed with the request and disagreed with the data. A
+fresh device per gain cures it, the same fix as the Cloud-IQ retune.
