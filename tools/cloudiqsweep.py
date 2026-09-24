@@ -53,6 +53,11 @@ def main():
     ap.add_argument("--who", default="caleb")
     ap.add_argument("--what", default="Cloud-IQ HF sweep: frequency axis + duty-error law")
     ap.add_argument("--json", default=None)
+    ap.add_argument("--pad-db", type=float, default=None,
+                    help="the COMB-path pad in dB, as set by hand. DECLARED, not read back: "
+                         "no software control of the injector attenuators exists, so this is "
+                         "a claim about hardware state and is recorded as such. Getting it "
+                         "wrong mislabels the axis of a pad sweep and nothing will complain.")
     a = ap.parse_args()          # -h returns here, before ANY hardware is touched
 
     import cloudiq, combladder
@@ -71,6 +76,7 @@ def main():
          radio(a.who, f"comb for: {a.what}", device="comb"):
         print(f"  {a.rate:.0f} S/s  ATT {a.att:+.0f} dB  {a.secs:g} s  "
               f"comb {a.comb/1000:g} kHz  adj {null_stamp(a.comb, a.secs).get('adj_ppm')} ppm"
+              f"   COMB PAD {a.pad_db if a.pad_db is not None else '?'} dB (DECLARED)"
               f"   (one FRESH device per tune -- see set_freq)")
         print(f"  {'tune MHz':>9} {'peak':>7} {'lost':>5} {'n':>5} {'oddN':>7} {'evenN':>7} "
               f"{'split':>7} {'e ppm':>7} {'off Hz':>10} {'off ppm':>8}  clean")
@@ -173,6 +179,7 @@ def main():
         with open(a.json, "a") as fh:
             fh.write(json.dumps({"utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                                  "conditions": {"rate_hz": a.rate, "att_db": a.att,
+                                                "comb_pad_db_declared": a.pad_db,
                                                 "secs": a.secs, "comb_hz": a.comb,
                                                 "antenna": "VOR dipole, used below resonance"},
                                  "comb_null": null_stamp(a.comb, a.secs),
