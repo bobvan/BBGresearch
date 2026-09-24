@@ -9,7 +9,7 @@ starting from a known-clean input and adding exactly one variable per step, each
 **Why the design is right (not just cautious):**
 - **X310 + LFRX is the correct first receiver** — it is the only one on the bench with *none*
   of the pathologies we catalogued: LO-free (no LO lag/offset like the Cloud-IQ/RSPduo),
-  ~30 MHz analog LPF ahead of the ADC (no BasicRX-style aliasing), no tuner DDC truncation
+  ~32 MHz analog LPF ahead of the ADC (32 MHz corner measured, not the nominal 30; no BasicRX-style aliasing), no tuner DDC truncation
   (the dongles' 22-bit grid), PPS-disciplined timestamps, and it takes the lab 10 MHz
   reference (traceable, not free-running). Bob's pick is the trustworthy anchor.
 - **Physical defined loads (terminator, attenuator) replace software toggling.** This is the
@@ -22,24 +22,27 @@ starting from a known-clean input and adding exactly one variable per step, each
 1. Seat the LFRX on the X310. `uhd_usrp_probe --args addr=192.168.10.2` — confirm the RX
    daughterboard **binds and reports an ID**. (Also settles the "MicroEmbedded" provenance:
    a genuine-design LFRX identifies as LFRX; a clone either matches the ID electrically or
-   reports blank.)
+   reports blank.) **SETTLED 2026-09-24: reports `LF RX (0x630f)`, a genuine Ettus ID —
+   the MicroEmbedded label is a manufacturing mark, not a clone.**
 2. `set_clock_source("external")` + `set_time_source("external")`, then **ASSERT
    `get_clock_source()=="external"`** — do NOT trust `ref_locked`, which reads true on the
    internal TCXO too (the +1.35 ppm trap, `x310-clock-source-not-set`). Record what the
    hardware says, per capture.
-3. **Level reality:** the LFRX has NO gain (Ettus: "use an external LNA"). Calibration inputs
-   (comb through a modest attenuator) should be strong enough not to need one; if the
-   terminator scan floor is ADC-quantisation-limited, an LNA is required and that is itself a
-   finding. Keep ADC peak in the linear region and record it every capture.
+3. **Level reality (ANSWERED 2026-09-24, Caleb):** the board reports a **0–6 dB gain element
+   (`gain 6.0 of 6.0 dB`)** even though `uhd_usrp_probe` prints `Gain Elements: None` — do NOT
+   trust the probe here; set and record the gain explicitly. The terminator floor moves
+   −145.7 → −151.5 dBFS/bin across the 6 dB step, i.e. it **tracks the gain**, so the floor is
+   **input-noise-limited, NOT ADC-quantisation-limited: no external LNA is required.** Keep ADC
+   peak in the linear region and record gain + ADC peak every capture.
 4. Rate: the ADC runs at 200 MS/s but **we never stream it** — MadHat's NIC dies above
    12.5 MS/s (discipline block). Capture 12.5 MHz DDC-selected slices; the DDC decimation
    filter anti-aliases everything the LFRX's analogue LPF passed, and the LPF's own job
-   (killing 30–100 MHz *before* the ADC, which no digital filter can undo) is untouched by
+   (killing 32–100 MHz *before* the ADC, which no digital filter can undo) is untouched by
    the lower rate — so Phase 4's LFRX-vs-BasicRX still isolates exactly the aliasing term.
 
 ## Phase 1 — TERMINATOR: the receiver's own spectrum
 
-50 Ω terminator on the LFRX input, nothing else. **Tile DC–30 MHz with 12.5 MS/s DDC-selected captures** (~5 overlapping 12.5 MHz slices) — NEVER a full-rate stream (see the discipline block; this is a safety cap, not just a throughput one).
+50 Ω terminator on the LFRX input, nothing else. **Tile DC–32 MHz with 12.5 MS/s DDC-selected captures** (~5 overlapping 12.5 MHz slices) — NEVER a full-rate stream (see the discipline block; this is a safety cap, not just a throughput one).
 **Catalogue every feature above the noise floor** — birdies/internal spurs, the DC spike,
 clock-related lines — each with frequency, level, and whether it moves with ADC attenuation
 (a real spur and a digital artefact scale differently). Record the floor. *This is a
@@ -82,7 +85,7 @@ result here; this phase characterises the PPS spectrum in isolation.
 ## Phase 4 — second receiver, chosen to ISOLATE one variable
 
 Repeat Phases 1–2 on the **BasicRX** (same X310, same clock, LO-free — differs from the LFRX
-*only* in the absent 30 MHz LPF). The LFRX-vs-BasicRX difference is then a clean measurement
+*only* in the absent 32 MHz LPF). The LFRX-vs-BasicRX difference is then a clean measurement
 of the aliasing/filter contribution, nothing else. A dongle third isolates the DDC
 truncation. Pick the comparison receiver to isolate a specific effect, not at random.
 
