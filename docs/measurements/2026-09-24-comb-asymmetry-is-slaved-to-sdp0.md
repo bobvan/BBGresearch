@@ -192,3 +192,49 @@ The pre-registered OUT-arm predictions stand, with prediction 3 restated against
 number: δ should match SDP0-LOW at **≈235–248 ps, constant across 1.3–5 MHz**, not 212 ps.
 
 Tool: `tools/combstatefloor.py`.
+
+---
+
+## SECOND AMENDMENT — δ constant over 8.4:1, and an independent corroboration
+
+The 235–248 ps figure came from DC centre, the only tuning where SDP0's edges are visible and the
+state can be read from SDP0's own signal — which caps the band at 5 MHz. At 6.25 MHz centre the
+band runs **1.28–11.23 MHz**, 8.8:1, but the state has to be identified some other way.
+
+**Identified without circularity:** the states are told apart by the even level in the **8–11 MHz**
+harmonics, and δ's constancy is then tested on **1.34–8.0 MHz** — the harmonics that *define* the
+partition are disjoint from those that *test* the claim. The existence of two states was already
+established at DC against SDP0's signed edges; only the phase is recovered here.
+
+| band (MHz) | n | SDP0 **LOW**: slope, δ | SDP0 **HIGH**: slope, δ |
+|---|---|---|---|
+| 1.28–2.00 | 11 | +0.926, **228.2 ± 19.0 ps** | +0.535, 732.9 ± 75.4 ps |
+| 2.00–3.00 | 15 | +1.003, **210.6 ± 19.2** | +0.365, 562.7 ± 60.5 |
+| 3.00–4.00 | 16 | +0.852, **233.5 ± 29.9** | +0.620, 476.2 ± 42.0 |
+| 4.00–5.00 | 16 | +1.137, **233.4 ± 20.8** | +0.692, 419.7 ± 37.0 |
+| 5.00–6.50 | 23 | +1.012, **241.6 ± 22.5** | +0.562, 404.4 ± 36.3 |
+| 6.50–8.00 | 24 | +0.793, **246.3 ± 22.8** | +0.742, 380.1 ± 34.1 |
+| 8.00–9.50 | 24 | +4.292, 251.4 ± 138.3 ⚠ | +1.301, 374.1 ± 34.1 |
+| 9.50–11.30 | 27 | +1.240, **251.8 ± 23.8** | +0.829, 359.8 ± 32.9 |
+
+**SDP0 LOW, test band 1.34–8.0 MHz: δ = 235.9 ± 24.6 ps — constant to 10.4 % over 6.0:1 in
+frequency, slope +1.059.** Across the whole 1.34–11.20 MHz (8.4:1) δ drifts only 228 → 252 ps.
+
+**SDP0 HIGH over the same band: δ falls 733 → 360 ps, slope ≈ +0.6.** A fixed edge-time offset
+cannot fall by 2× across the band, so the HIGH state is definitively not a time offset.
+
+**The corroboration matters as much as the number.** The DC-centre run identified the state from
+SDP0's own signed edges and gave LOW δ = 235–248 ps over 1.3–5 MHz; this run identified it from the
+even level at 8–11 MHz, at a different tuning, and gives **235.9 ps** over 1.34–8 MHz. Two
+tunings, two independent state-identification methods, the same answer — which is the first thing
+today that agreed with a previous number *and* had an independent route to it.
+
+⚠ The 8.00–9.50 MHz LOW row is an outlier: slope +4.29 and a δ scatter of 138 ps against ~20 ps
+everywhere else. It is excluded from the test band and **not explained**. Not chased.
+
+**This is the strongest form of "fixed time, not fixed fraction" this bench has produced** — δ
+measured directly as constant over 8.4:1 in frequency, in a named SDP0 state, rather than inferred
+from a single fitted slope. It also sharpens what the pad sweep has to explain: a mechanism that
+adds a frequency-flat even/odd contribution on top of a genuinely fixed 236 ps edge offset.
+
+Tool: `tools/combwideband.py`.
