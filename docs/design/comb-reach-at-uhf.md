@@ -251,6 +251,63 @@
 > claim that keeps its verdict while every supporting measurement is replaced is not being
 > confirmed — it is being *protected*, because only one outcome was ever treated as falsifying.
 >
+> ### ⚠ CORRECTION 2026-09-24, same evening — the leg-3 kill above is WITHDRAWN
+>
+> The retraction table calls leg 3 dead "on drive". **That is wrong**, and Caleb's multi-tune ATT
+> sweep (pad 13, PPS armed, only ATT moving, bracketed by a return to 0) is what refutes it:
+>
+> | tune | n | peak @−10 | ATT 0 | −10 | −20 | −30 | bracket drift | implied α |
+> |---|---|---|---|---|---|---|---|---|
+> | 2.0 MHz | 63 | 0.1117 | +49.17 | +52.32 | +51.10 | +52.65 | **0.03** | 0.57 |
+> | 2.3 | 71 | 0.1024 | +50.63 | +52.08 | +52.69 | +51.92 | 0.56 | 0.32 |
+> | 2.9 | 91 | 0.2157 | +52.55 | +51.55 | +51.99 | +51.44 | 0.48 | **0.00** |
+> | 10.0 | 313 | 0.0500 | +41.50 | +41.31 | +41.54 | +41.41 | 0.52 | **0.00** |
+>
+> **α ANTI-correlates with drive** (`r = −0.18`), and second-order distortion *requires* it to
+> grow with drive. Decisively: **α = 0.00 at n=91, drive 0.2157 — the same drive as the dip at
+> n=81.** The mechanism the leg-3 kill invoked is absent exactly where it was needed. The
+> correlation `r(split, drive) = −0.844` is real; the mechanism attached to it was not.
+>
+> **Leg 3 is therefore NOT dead on drive — but it is not alive either:** one run old, and it still
+> needs the deep-ATT test at 2.6 MHz. It sits where additive models sit, at *not excluded*.
+> Symmetric ignorance is the honest state, and this document should not be read as saying more.
+>
+> **The one clean null in the set:** 10 MHz is **flat to 0.23 dB across 30 dB of drive**, so the
+> even family there is **injected, not receiver-made**. That is a real bound, and it is where the
+> well-behaved measurements have been all along.
+>
+> **A better ordering than drive — and it points at the receiver's front end, not the comb.**
+>
+> | tune | drive | α | \|f − 2 MHz\| |
+> |---|---|---|---|
+> | 2.0 | 0.1117 | 0.57 | 0.0 |
+> | 2.3 | 0.1024 | 0.32 | 0.3 |
+> | 2.9 | 0.2157 | 0.00 | 0.9 |
+> | 10.0 | 0.0500 | 0.00 | 8.0 |
+>
+> Perfect rank ordering (Spearman −0.85; Pearson only −0.62 because 10 MHz is a leverage point —
+> read the ordering, not the r). **Hypothesis: the ATT dependence is a front-end STATE change, not
+> a level change.** SDRplay RSP front ends switch filter banks at band boundaries and switch
+> discrete LNA stages with attenuation rather than scaling smoothly, which is the only kind of
+> thing that explains 2.0 MHz being **non-monotonic in ATT** (49.17 → 52.32 → 51.10 → 52.65)
+> against 0.03 dB of bracket drift. It survives dropping the one guard-flagged point: 49.17 →
+> 52.32 → 51.10 is still non-monotonic.
+>
+> ⚠ *Confidence: assumed.* Four points, and **the 2 MHz boundary is recalled, not sourced** —
+> doclib holds nothing on the RSPduo. **What settles it is free: read the actual band and LNA state
+> back from the API per capture instead of logging the requested ATT.** Constant state with a
+> 3.48 dB swing kills the hypothesis.
+>
+> **If it holds, this thread has walked into the RSPduo calibration task from the other side** —
+> Bob's standing request to look for "the boundaries as the bandpass filters change with LO
+> frequency" — and the deliverable is a band-boundary map rather than a comb result.
+>
+> **The guard pair worked, including against its author's expectation.** Guard (a)
+> (odd-over-floor invariance) **fired** at ATT −30 on 2.0 and 10.0 MHz, correctly flagging that
+> the floor there is receiver noise. Guard (b) (even-line margin) **passed** at 16–25 dB
+> everywhere, closing the false-positive path: the split was never a report on the noise floor.
+> Splits survive a common floor shift because a split is a *difference* of two over-floor ratios.
+
 > **And the second pattern is about how the failures were FOUND, not made.** Each of the three legs
 > was killed by a measurement *the other agent had already taken and reported* — the restored-pad
 > finding, the compression finding, the ADC column. **All three were in the data before either
