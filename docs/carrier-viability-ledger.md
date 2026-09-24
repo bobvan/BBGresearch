@@ -654,6 +654,14 @@ good as whatever *it* was reading, and nothing recorded that. **A chronology row
 that touched the hardware.** Rows whose source is another document should be marked derived and
 treated as a lead, which this one was — and it was still wrong for three days.
 
+**And a RESTORED pad is not the same pad (Caleb, 2026-09-24).** After Bob removed the 13 dB pad,
+fitted 23, fitted 33 and refitted 13, the even/odd split at the *same tune and same declared pad*
+moved **+1.3 dB at n=63 and +2.5 dB at n=107**, against within-session repeatability of
+0.05–0.30 dB. So a chronology row that returns to a previous value does **not** return to the
+previous measurement: connector torque, a different physical part, contact resistance — the
+handling event itself is material. **Record pad HANDLING, not just pad VALUE**, and treat a
+before/after spanning one as uncontrolled even when the value is unchanged.
+
 **Caleb's corollary, and it is the sharper half: for the injector, even a hardware-touching
 source is a DECLARED value, because a pad has no readback.** Someone who sets a pad and writes
 it down is reporting an intent, not a measurement. **What is verifiable is the DELTA** — the odd

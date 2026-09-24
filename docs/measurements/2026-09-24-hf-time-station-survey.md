@@ -37,6 +37,46 @@ armed — and it is the band with the best propagation.
 an argmax chasing noise wanders over the search window. All three CHU frequencies wander by
 200–260 Hz at 10–12 dB — a null across the whole Canadian service.
 
+### ⚠ CORRECTION 2026-09-24 — 62% of these blocks were COMPRESSED, and two CHU nulls are downgraded
+
+Caleb hit ADC compression on an unrelated sweep the same day and named the confound. I had
+**logged `adc_peak` on every block of this run and never evaluated it** — the third silent
+variant in CLAUDE.md's row on this (measured, then never evaluated), committed by someone who
+had just quoted the rule. Against the RSPduo's 0.4 ceiling:
+
+| band | over 0.4 | median peak | IFGR | med SNR | |
+|---|---|---|---|---|---|
+| WWV 2.5 | **100%** | 0.671 | 32 | 23.19 | **compressed** |
+| CHU 3.33 | **100%** | 0.680 | 32 | 12.54 | **compressed** |
+| WWV 5 | **100%** | 0.698 | 20 | 23.59 | **compressed** |
+| CHU 7.85 | **100%** | 0.739 | 20 | 10.39 | **compressed** |
+| WWV 20 | **100%** | 0.681 | 20 | 48.02 | **compressed** |
+| WWV 10 | 0% | 0.313 | 50 | 56.84 | clean |
+| CHU 14.67 | 0% | 0.334 | 50 | 11.00 | clean |
+| WWV 15 | 0% | 0.270 | 50 | 22.77 | clean |
+
+**985 of 1576 blocks, 62%.** And the mechanism is in the IFGR column, which makes it a design
+error rather than bad luck: IFGR is a *reduction*, so 20 is more gain than 50. **The per-band
+gain calibration optimised for SNR and not for headroom** — it turned gain up wherever the
+antenna delivered least, which is precisely where I most wanted sensitivity, and drove exactly
+those bands into compression. A calibration that maximises signal walks into this every time.
+
+**What this costs.** Compression desenses a weak carrier in the presence of strong ones, which
+is the direction that matters for a null: it makes a real signal *less* detectable. So
+**CHU 3.33 and CHU 7.85 are downgraded from "not detected" to "not detected, compressed" —
+they no longer bound the Canadian service.** The uniform fractional-part result above still says
+nothing was detected, but it cannot separate "no carrier present" from "carrier desensed away".
+
+**What survives, and it is the headline.** The antenna control was always the load-bearing part
+of this null, and **both of its members are clean**: WWV 15 at 0.270 and CHU 14.67 at 0.334, the
+same IFGR 50, 2.2% apart in frequency, +11.77 dB apart in level. So *"CHU is absent where WWV is
+present, at effectively the same frequency through the same antenna"* is unaffected by
+compression. The claim narrows from three CHU frequencies to one cleanly-bounded one.
+
+**The general lesson is not "check headroom".** It is that **a gain calibration and a headroom
+budget pull in opposite directions, and nothing errors when the wrong one wins.** The operating
+point was recorded faithfully and sat unread in the file for a day.
+
 ### The injector is not in these numbers either — checked, not assumed (added 2026-09-24)
 
 Caleb reported the same day that **the comb is 87% of the receiver noise floor at 2 MHz** and 18%
