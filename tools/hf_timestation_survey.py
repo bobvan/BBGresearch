@@ -162,6 +162,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--rate", type=float, default=2e6)
     ap.add_argument("--offset", type=float, default=25e3, help="tune BELOW the station")
+    ap.add_argument("--ab-gain-step", type=int, default=12, metavar="DB",
+                    help="interleave a quieter arm this many IFGR steps down on odd "
+                         "cycles, so headroom is tested WITHIN each band instead of "
+                         "being confounded with it. 0 disables.")
     ap.add_argument("--ifgr", type=float, default=52.0, help="fallback; REDUCTION, lower = more")
     ap.add_argument("--rfgr", type=float, default=0.0)
     ap.add_argument("--secs", type=float, default=2.0)
@@ -213,12 +217,26 @@ def main():
                                      "conditions": r.conditions()}) + "\n")
                 fh.flush()
                 _warned_hot = set()
+                arm = None
                 while time.time() < t_end:
                     for nm, f in bands:
                         if time.time() >= t_end:
                             break
                         t0 = time.time()
                         gi, gr = gains.get(nm, (A.ifgr, A.rfgr))
+                        # HEADROOM A/B, INTERLEAVED WITHIN THE BAND (Caleb, 2026-09-24:
+                        # "a control where the signal supplied both arms itself, so no
+                        # configuration could differ between them -- worth more than
+                        # repeats"). The 2026-09-24 run gave every band ONE gain, so
+                        # headroom was PERFECTLY CONFOUNDED WITH BAND: all five compressed
+                        # bands sat at IFGR 20/32 and all three clean ones at 50, and
+                        # "this band is compressed" could not be separated from "this band
+                        # is different". Alternating the gain by cycle puts both arms under
+                        # the same propagation, the same minute and the same antenna, so
+                        # the difference is the gain and nothing else.
+                        if A.ab_gain_step:
+                            gi = min(59, gi + A.ab_gain_step) if (cyc % 2) else gi
+                            arm = "quiet" if (cyc % 2) else "base"
                         try:
                             r.set_ifgr(gi)
                             r.set_rfgr(gr)
@@ -227,6 +245,7 @@ def main():
                             snr, off, edge = carrier(x, A.rate, f - lo)
                             rec = dict(kind="blk", cyc=cyc, t=t0, name=nm, f=f, lo=lo,
                                        ifgr=gi, rfgr=gr, snr_db=snr, off_hz=off, edge=edge,
+                                       arm=(arm if A.ab_gain_step else None),
                                        adc_peak=float(np.abs(x).max()),
                                        comb_clear_hz=comb_clearance(f))
                         except Exception as e:
