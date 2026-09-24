@@ -44,9 +44,18 @@ owing nothing to GNSS infrastructure. Counterintuitively the **low-power** VHF s
 GPS-disciplined to −0.09 and −0.05 ppb while the full-power majors free-run; and across one
 sunset the AM band **gained 2.4 dB of median SNR while losing 38 % of its usable carriers.**
 
-**Conclusions.** Selecting by received power selects the wrong signals, and selecting by carrier
-alone discards stations usable one layer down; where the carrier fails, the *mode* of failure
-names the fallback. The operational discriminant is carrier frequency repeatability across
+**Conclusions — and the ranking axis, because it inverts.** Candidates rank on **fractional**
+stability, never on absolute frequency scatter. Time error is `τ·σ_y(τ)/√3`, which contains no
+carrier frequency: a transmitter at σ_y = 10⁻⁸ delivers 115.5 ns at τ = 20 s whether it sits at
+720 kHz or 518 MHz. Ranked in Hz, AM at 720 kHz (0.008 Hz) beats VOR at 110 MHz (0.370 Hz) by
+46×; ranked fractionally, **VOR wins by 3×** — the same two measurements, opposite verdicts,
+because the Hz column reports the carrier frequency rather than the transmitter. What carrier
+frequency *does* set is the **ambiguity**: one cycle is **1389 ns at 720 kHz against 1.9 ns at
+518 MHz**, so AM earns its place in a coarse-to-fine ladder through its long cycle and not
+through its stability. Every candidate therefore carries **two independent numbers**, and the
+8VSB pilot wins by being good on both — high frequency *and* GPS-disciplined. Selecting by
+received power selects the wrong signals, and selecting by carrier alone discards stations
+usable one layer down; where the carrier fails, the *mode* of failure names the fallback. The operational discriminant is carrier frequency repeatability across
 successive short windows, which decides in seconds, and availability must be reported as duty
 cycle and run length rather than presence. Across every pair we could test — six FM transmitters
 spanning 7 ppm, two television pilots, five AM carriers — **no two transmitters shared a
