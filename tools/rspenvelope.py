@@ -45,14 +45,25 @@ TARGET_PEAK = 0.30
 CEILING = 0.40          # rspduo-compression-and-bands
 
 
-def adc_peak(r, nsamp):
-    """ADC peak and rail fraction from one capture.  NaN if the capture is not clean --
-    a lossy block's peak is not the peak of a contiguous record."""
-    x, rep = r.capture(nsamp)
-    if x is None or not rep.get("clean"):
-        return float("nan"), float("nan")
-    a = np.abs(x)
-    return float(a.max()), float(np.mean(a >= 0.999))
+def adc_peak(r, nsamp, tries=3):
+    """ADC peak and rail fraction, RETRYING a not-clean capture.
+
+    A lossy block's peak is not the peak of a contiguous record, so a dirty capture
+    must not be used -- but nor should one dirty capture end the measurement.  The
+    RSPduo re-enumerates spontaneously (Survey measured USB dev 058 -> 059 mid-sweep,
+    recovering on its own; three more during this tool's first run), so a transient
+    is the expected case and a retry is the right response.
+
+    Returns NaN only after `tries` failures, and the caller MUST distinguish that
+    from a real out-of-range reading -- see find_ifgr.
+    """
+    for _ in range(tries):
+        x, rep = r.capture(nsamp)
+        if x is not None and rep.get("clean"):
+            a = np.abs(x)
+            return float(a.max()), float(np.mean(a >= 0.999))
+        time.sleep(0.5)
+    return float("nan"), float("nan")
 
 
 def find_ifgr(devargs, freq, rate, bw, ant, secs, lo=20.0, hi=59.0, tol=0.5):
@@ -69,11 +80,20 @@ def find_ifgr(devargs, freq, rate, bw, ant, secs, lo=20.0, hi=59.0, tol=0.5):
             del r
     p_lo, _, actual_rate, actual_bw = peak_at(lo)     # most gain  -> highest peak
     p_hi, _, _, _ = peak_at(hi)                       # least gain -> lowest peak
+    # A FAILED CAPTURE IS NOT AN UNBRACKETED TARGET.  The first version compared NaN
+    # against the target -- always False -- and reported "NO -- edge", so a USB
+    # transient came out looking like a band the IFGR range cannot reach.  MEASURED
+    # 2026-09-24: 7.85 MHz read "edge at 0.100" purely because its low-IFGR probe was
+    # lost to a re-enumeration.  Two unrelated findings under one label.
+    if np.isnan(p_lo) or np.isnan(p_hi):
+        return (float("nan"), float("nan"), float("nan"),
+                actual_rate, actual_bw, "capture_failed")
     if not (p_hi < TARGET_PEAK < p_lo):
-        # target not bracketed: say so rather than return the nearest edge as if found
+        # genuinely out of reach: report the edge AND the direction, never as found
         edge = lo if abs(p_lo - TARGET_PEAK) < abs(p_hi - TARGET_PEAK) else hi
         pk, rail, _, _ = peak_at(edge)
-        return edge, pk, rail, actual_rate, actual_bw, False
+        why = "too_hot_at_min_gain" if p_hi > TARGET_PEAK else "too_cold_at_max_gain"
+        return edge, pk, rail, actual_rate, actual_bw, why
     while hi - lo > tol:
         mid = (lo + hi) / 2.0
         p, _, _, _ = peak_at(mid)
@@ -83,7 +103,7 @@ def find_ifgr(devargs, freq, rate, bw, ant, secs, lo=20.0, hi=59.0, tol=0.5):
             hi = mid
     g = hi
     pk, rail, _, _ = peak_at(g)
-    return g, pk, rail, actual_rate, actual_bw, True
+    return g, pk, rail, actual_rate, actual_bw, "ok"
 
 
 def main():
@@ -103,7 +123,7 @@ def main():
     print(f"  target ADC peak {TARGET_PEAK} (ceiling {CEILING}), "
           f"{a.secs:.2f} s captures, rate requested {a.rate/1e6:.3f} MS/s")
     print(f"  {'tune MHz':>9} {'IFGR':>6} {'ADC pk':>7} {'rail%':>7} "
-          f"{'rate MS/s':>10} {'BW kHz':>8}  bracketed")
+          f"{'rate MS/s':>10} {'BW kHz':>8}  status")
     with radio("caleb", "RSPduo per-band linear envelope", device="rspduo"), \
          open(a.out, "a") as fh:
         for f in freqs:
@@ -117,10 +137,10 @@ def main():
                    "rail_frac": rail, "rate_req": a.rate, "rate_actual": ar,
                    "bandwidth_hz": abw, "secs": a.secs, "antenna": a.antenna,
                    "devargs": a.devargs, "target_peak": TARGET_PEAK,
-                   "bracketed": bool(ok)}
+                   "status": ok}
             fh.write(json.dumps(rec, default=float) + "\n"); fh.flush()
             print(f"  {f/1e6:9.3f} {g:6.1f} {pk:7.3f} {100*rail:6.2f}% "
-                  f"{ar/1e6:10.3f} {abw/1e3:8.1f}  {'yes' if ok else 'NO -- edge'}")
+                  f"{ar/1e6:10.3f} {abw/1e3:8.1f}  {ok}")
             if ar != a.rate:
                 print(f"      ** rate PROMOTED: asked {a.rate/1e6:.3f}, got "
                       f"{ar/1e6:.3f} MS/s -- recorded as actual")
