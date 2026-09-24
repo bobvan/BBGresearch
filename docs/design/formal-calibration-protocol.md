@@ -73,11 +73,15 @@ Measure and compare to expectation:
   validity check is to sweep the COMB FREQUENCY at a fixed band:** a fixed `delta` holds the
   band-median split constant while n ranges ~100x; a true duty fraction cannot. Measured
   `delta = 329 +- 46 ps` (14%) above 5 MHz across 8/32/100 kHz combs (direct, no combiner, no
-  PPS). The fixed-time-not-fraction conclusion is robust; the ABSOLUTE value is config-dependent
-  (a 246-362 ps family) -- do not treat 329 as universal. Measure even/odd PPS-FREE (see the
-  discipline note): with the PPS in the RF path the figure is coherently contaminated and
-  unstable per capture. Among PPS-free rows a ~100 ps gain-vs-combiner gap remains, being
-  separated by the port-B OUT arm (Caleb, in progress). **Report picoseconds** --
+  PPS). The fixed-time-not-fraction conclusion is robust; the ABSOLUTE value is NOT a constant of
+  the chain -- a single-capture delta has run-to-run sd ~33-69 ps (7 repeats, gain 0), because the
+  EVEN family (hence delta) is a window-average of something varying on a sub-second timescale
+  (even median swings 1-2 dB run to run and 3-4 dB between two 0.4 s windows of ONE capture, sign
+  varying; the odd family is rock-solid at 0.02 dB). So do not treat 329 as universal, and treat
+  every single-capture delta comparison as UNDERPOWERED: a ~100 ps difference between two lone
+  captures is ~2 sigma. Report configuration, WINDOW LENGTH, and n -- compare with n, not one
+  (Caleb, 2026-09-24; whether delta is even well-defined is under test via sub-window analysis).
+  **Report picoseconds** --
   "duty in ppm" is comb-frequency-dependent (one 329 ps offset = 2.6 ppm at 8 kHz, 10.5 at
   32 kHz, 32.9 at 100 kHz) and is NOT comparable between runs.
 - the PM sidebands — are they at ±f_m(`adj`)? Steer the PHC frequency: a real PM sideband
@@ -150,14 +154,12 @@ uses (both land on `main` with the caleb integration):
 - Vary LEVEL by the known attenuator (the SOURCE), not receiver gain — a receiver-gain sweep
   bounds only downstream nonlinearity.
 - Report edge-asymmetry / even-odd as an absolute time (`delta`, seconds), never a duty fraction or ppm; validate by sweeping the COMB FREQUENCY at fixed band, not n at one comb frequency (f is proportional to n there, so an n-sweep cannot separate the two).
-- An even/odd or edge-asymmetry figure is comparable ONLY to one taken at the SAME receiver
-  gain, the SAME source impedance on every combiner port, and with the **PPS ABSENT FROM THE RF
-  PATH -- armed is not connected** (Caleb, 2026-09-24). With the PPS in the path the split is
-  phase-unstable BY CONSTRUCTION: a comb even harmonic and the PPS 1 Hz-grid line both fall on
-  64000*k Hz coherently, so they add with a phase set by the capture start time (constructive one
-  capture, destructive the next) -- which accounts for the whole 261-356 ps PPS-present scatter,
-  and **averaging makes it WORSE, not better**, because the contamination is coherent. Measure
-  even/odd PPS-free; the scatter vanishes there (two 246 ps repeats).
+- An absolute delta needs its CONFIGURATION, WINDOW LENGTH, and n inside the sentence: a
+  single-capture delta has run-to-run sd ~33-69 ps (Caleb, 2026-09-24, 7 repeats), because the
+  even family is a window-average of a sub-second-varying quantity, not a chain constant. A ~100 ps
+  difference between two lone captures is ~2 sigma -- underpowered. Compare with n, not one. (Same
+  gain and same source impedance per combiner port is good hygiene, but it is NOT what explains the
+  spread.)
 - Index comb harmonics by absolute number, never by offset from a fitted grid origin.
 - **NEVER exceed 12.5 MS/s on this host.** 25 MS/s kills the NIC link in ~3 min, and its
   documented recovery is an `ip link` bounce on eth1 — which silently kills `ts2phc` for
