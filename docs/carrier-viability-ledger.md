@@ -28,6 +28,50 @@ The discriminator between the first and the third is the one the record keeps re
 **an ADEV still falling at the longest τ you measured means you have not reached the
 transmitter yet.** The number is yours, not its.
 
+## ⚠ The ranking axis, and the mistake it exists to prevent
+
+*Added 2026-09-24 after making the mistake in this document's own summary.* Signals here are
+ranked on **fractional** stability, never on absolute frequency scatter in Hz, and the reason is
+worth stating because the Hz number is the one that falls out of every measurement first.
+
+**Time error does not depend on carrier frequency.** `TDEV = τ·σ_y(τ)/√3` contains no `f₀`, so a
+transmitter at `σ_y = 10⁻⁸` delivers **115.5 ns at τ = 20 s whether it is at 720 kHz, 110 MHz or
+518 MHz**. Rank on σ_y.
+
+Ranking on Hz inverts the answer. Measured here:
+
+| | carrier sd | in Hz | fractional |
+|---|---|---|---|
+| AM 720 kHz | 0.008 Hz | *46× better* | **11.1 ppb** |
+| VOR 110 MHz | 0.370 Hz | — | **3.4 ppb** — *3× better* |
+
+Same two measurements, opposite verdicts. The Hz column is reporting the carrier frequency, not
+the transmitter.
+
+**Carrier frequency governs two other things, both real and neither stability:**
+
+1. **Ambiguity — and lower is better.** One cycle is **1389 ns at 720 kHz, 9.1 ns at 110 MHz,
+   1.9 ns at 518 MHz**, so the integer must be pinned to better than half of that from somewhere
+   else. **This is why AM is in the ladder at all**: its value is the long cycle, not its
+   stability. A row can be excellent on this axis and mediocre on the other.
+2. **The measurement floor — and higher is better.** A fixed phase precision in degrees converts
+   to time in proportion to `f₀`, so a higher carrier lets a better transmitter be *seen*. It
+   buys nothing once the row is transmitter-limited, which AM and VOR both are.
+
+So every row carries **two independent numbers**: where it sits on stability (σ_y) and where it
+sits on ambiguity (the carrier period). ATSC wins because it is good on both — high frequency
+*and* GPS-disciplined. AM is poor on stability and excellent on ambiguity. VOR is high-frequency
+and free-running, so it has neither the discipline of television nor the easy integer of AM,
+which is what makes it a weak row rather than an obviously bad signal.
+
+⚠ **AND COMPARE LIKE WITH LIKE.** The AM figures above are from a **comb-free** run, so they
+contain the receiver's own TCXO — 1.8–14.5 ppb over windows of this length, *the same order as
+the numbers themselves*. They are **upper bounds on those transmitters**. The VOR figure is
+comb-referenced and has the receiver divided out. The fair AM comparison is this ledger's
+**pairwise** figure, 3.2×10⁻⁹–2.0×10⁻⁸, measured with the whole band in one window so the
+receiver cancels exactly. Against that, VOR's 7×10⁻⁹ sits inside AM's range — the same
+conclusion, but reached without comparing a referenced measurement to an unreferenced one.
+
 ## The ledger
 
 Ranked by timing usefulness, best first. "Conditions" is compressed; each row cites the record
