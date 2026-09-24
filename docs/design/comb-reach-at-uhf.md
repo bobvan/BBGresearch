@@ -65,6 +65,58 @@
 > hypersensitive to everything else, so a duty error derived anywhere near it is meaningless.
 > **Anyone re-deriving duty error from the split below ~20 MHz is measuring the other contributor.**
 >
+> ### The n axis is the better experiment, and it buries the two-component model
+>
+> Caleb's improvement, same day: **the pad is not the only axis through the crossing.** `u = C·tₙ/F`
+> scales with the pad through `C` *and* with the tune through `tₙ`, and the tune is free,
+> software-only, same-session, and — unlike a pad — **confirmable against the request**. Sweeping
+> n at fixed pad walks the same ratio through the same cancellation. At pad 13, PPS armed:
+>
+> | n | RF | split | reps |
+> |---|---|---|---|
+> | 63 | 2.00 MHz | +47.94 | spread 0.30 |
+> | **79** | **2.50 MHz** | **+51.05** | spread 0.05 — **maximum** |
+> | 93 | 3.00 | +49.85 | |
+> | 109 | 3.50 | +48.74 | |
+> | 157 … 875 | | +46.44 … +32.13 | monotone fall |
+>
+> **This kills additive models on a second axis**, parameter-free: raising n raises `tₙ`, so an
+> additive denominator `C·tₙ + F` can only grow and the split can only fall. A +3.11 dB rise
+> against 0.05–0.30 dB repeatability is not available to any positive mixture. It also resolves
+> the standing "2 MHz anomaly" — that point is the far side of the crossing, not its own effect.
+>
+> **But it contradicts the two-component model quantitatively, and that is the useful part.** The
+> two axes do not peak in the same place, which is a hard link rather than a free parameter:
+>
+> | axis | what moves | maximum at |
+> |---|---|---|
+> | pad | `u` alone | `u = 1` |
+> | n | `u` and `tₙ` together | `u = −cos φ` |
+>
+> since `d(split)/d(ln tₙ) = −(20/ln10)·u(u+c)/(u²+1+2uc)`. The pad solve puts n = 63 at `u = 3.26`,
+> above both, so the model requires the n-sweep to **fall monotonically** from n = 63. It rises:
+> −2.37 dB predicted against +3.11 measured, **wrong sign and 5.5 dB out**. And in the same sweep
+> the far tail falls only 15.81 dB where duty alone requires 22.90 — *shallower* than duty, which
+> is the **additive** signature. One sweep showing cancellation at low n and addition at high n is
+> not one second contributor.
+>
+> **Three independent strains, all from data taken before the model existed:**
+>
+> 1. the SDP0 toggle needs `φ ≥ 147.5°`; the pad sweep gives 139.6°;
+> 2. the toggle's suppression **grows with pad** (5.39 dB at 13, 9.18 dB at 33) where a fixed phase
+>    caps it at one value;
+> 3. the n-sweep peaks on the wrong side of the pad solve's `u`, with a tail shallower than duty.
+>
+> **The two-component model is dead as a quantitative description.** What survives every strain is
+> the shape — **subtraction is required, and the statistic is non-monotonic in whatever scales the
+> comb** — because that needs only the crossing to exist. The most likely reading is more than two
+> contributors, or an `F` with structure: the PPS is a 1 Hz harmonic family whose own level varies
+> across the span and is therefore not "fixed" in the sense the model assumes.
+>
+> **Consequence for anyone using the statistic:** the crossing moves with the pad, so **there is no
+> single safe tune — and possibly no single crossing.** The hazard is a function of exactly the
+> configuration nobody was recording.
+
 > **None of this changes the verdict**, because on-grid versus mid-grid replaced the split before
 > any of these numbers was in dispute. It changes what a *future* even/odd result means.
 
