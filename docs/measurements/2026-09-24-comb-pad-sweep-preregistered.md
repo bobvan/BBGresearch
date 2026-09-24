@@ -356,3 +356,76 @@ identifies a large part of that fixed component as **the PPS**.
 **Operationally unchanged and agreed: a flat even/odd reading is the EXPECTED outcome at low n
 or high pad, not evidence of a clean comb.** Anyone re-deriving duty error from the split below
 ~20 MHz is measuring the floor.
+
+## Sweeping n instead of the pad: non-monotonic, with structure, and unstable where it matters
+
+The cancellation crossing can be swept in **tune** as well as pad — both scale the
+comb-proportional even term against the fixed one — and the tune axis is free, same-session,
+and confirmed against the request where a pad never is.
+
+**Registered prediction** (Survey's, replacing my narrower one): **non-monotonic**, with
+structure or multiple crossings permitted, since more than two contributors allow more than one
+crossing. **Monotonic is the only falsifying outcome.** My first registration said "a single
+smooth maximum near n=79", which would have made extra structure read as refutation when it is
+the opposite.
+
+Comb pad 13 dB, PPS armed, receiver **ATT −10 dB** to hold headroom, two interleaved passes:
+
+| n | pass 1 | pass 2 | mean | spread |
+|---|---|---|---|---|
+| 63 | +52.90 | +51.87 | +52.39 | 1.03 |
+| 71 | +52.93 | +53.03 | +52.98 | 0.10 |
+| 81 | +49.34 | +49.53 | **+49.44** | 0.19 |
+| 91 | +51.53 | +51.50 | +51.52 | 0.03 |
+| 107 | +51.36 | +49.71 | +50.54 | 1.65 |
+
+**Non-monotonic, with a 3.5 dB DIP at n=81** whose flanks repeat to 0.10 and 0.19 dB. So
+additive models stay excluded — a fixed even contribution can only make the split fall as the
+comb-proportional term grows — but there is no single crossing.
+
+### Two failures of my own in getting here
+
+**I did not gate on ADC headroom, and the antenna punished it.** The first fine sweep ran ATT 0
+and four of nine tunes came back over the 0.4 ceiling — peaks 0.530, 0.497, 0.453, 0.413 —
+because the delivered power swings hugely across 2–3 MHz with WWV 2.5 MHz and the tropical
+broadcast band inside those windows. Compression restructures harmonic families directly, and
+the compressed points were exactly the ones in the middle of the supposed peak. **The
+receiver's attenuator is the lever for this and needs no pad change** — it was available the
+whole time.
+
+**I reported the peak location as established when it was not.** Before: apparent peak at
+n=79. After headroom correction: a dip at n=81. The non-monotonicity reproduces; the *shape*
+did not survive its own first re-measurement.
+
+### The scatter is n-dependent, and that is the real finding
+
+n=71/81/91 repeat to **0.03–0.19 dB**. n=63 and n=107 repeat to **1.03 and 1.65 dB**. And the
+same quantity at n=63, pad 13, has now read **47.94, 49.26 and 52.39** across three runs — a
+**4.5 dB spread at one tune**, against sub-0.2 dB repeatability elsewhere.
+
+That is Survey's hypersensitivity prediction appearing as **measurement instability rather than
+bias**: near a cancellation condition the statistic responds to everything else, so it does not
+merely read wrong, it stops being a stable observable. Which is the strongest possible form of
+"do not derive a duty error from this" — the number is not reproducible at the tunes where the
+mechanism is most active.
+
+## A RESTORED PAD IS NOT THE SAME PAD
+
+Splits at the **same tune** and the **same declared 13 dB**, across the pad-handling event
+(Bob removed the 13 dB pad, fitted 23, fitted 33, refitted 13):
+
+| n | before handling | after | shift |
+|---|---|---|---|
+| 63 | 47.75 / 47.83 / 48.05 | 49.26 | **+1.3 dB** |
+| 107–109 | 48.74 / 48.75 / 48.95 | 51.21 | **+2.5 dB** |
+
+Within-session repeatability at the time was 0.05–0.30 dB, so these are systematic at 4–50× the
+noise. **Returning a pad to its previous value does not return the measurement to its previous
+state** — connector torque, a different physical part, contact resistance, whatever it is, it is
+worth 1–2.5 dB here.
+
+This extends the pad-provenance problem past "a pad value is declared, never read back": **the
+same declared value is not the same hardware state across a handling event.** So a chronology
+row needs the odd-family level it was checked against *and* a note that a handling event
+occurred — and results from either side of one cannot be stitched together, including two of
+mine an hour apart.
