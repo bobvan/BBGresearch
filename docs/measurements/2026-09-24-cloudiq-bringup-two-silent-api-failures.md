@@ -254,13 +254,40 @@ whether that something is the PEROUT's duty or the injector's second order is ex
 untested. Note this confound is *not* removed by choosing a filtered, LO-free receiver — the
 injector is upstream of every receiver on the bench.
 
+## RULE 1 satisfied: both generators proved by toggling
+
+Comb and PPS were confirmed *present* early — but presence is not proof, since anything
+periodic in the band scores on a grid. Switching each generator off and on, 3 reps per arm,
+5 s blocks, stream held:
+
+```
+COMB 32 kHz:  OFF +2.20 / +2.39 dB -> ON +29.06 dB   delta +26.67, bracket drift 0.19  PROVED
+PPS 1 Hz:     OFF +5.62 / +4.48 dB -> ON +18.40 dB   delta +12.78, bracket drift 1.14  PROVED
+```
+
+Both left armed (`SDP0 2 0`, `SDP1 2 1`). **The entire 18-capture proof ran with 0 packets
+lost** and all three checks having power, against a first attempt that was killed by its own
+560 s timeout after losing 20,004 packets — and that kill left SDP1 disarmed until it was
+re-armed and re-verified. Holding the stream fixed both the loss and the throughput
+(1.4 minutes of toggling versus 9+).
+
+Note the OFF arms: the comb reads +2.2/+2.4 dB disarmed and the PPS +5.6/+4.5 dB, both
+comfortably below their gates, and the brackets agree to 0.19 and 1.14 dB. That is what makes
+the ON readings attributable to our generators rather than to the band.
+
+## A third unreliable readback: bandwidth
+
+`getBandwidth(SOAPY_SDR_RX, 0)` returns **0.0 Hz**, while the probe lists 34 MHz as the
+device's only filter bandwidth. This is *not* the TX-direction mistake that produced a 0.0
+once before — the direction constant is correct here and the module simply does not report it.
+So the anti-alias filter is a **known constant from the probe, not a recorded readback**, and
+`bandwidth_hz` in this receiver's conditions should be read as "not reported" rather than
+"zero". Together with the frequency pipeline, that is three of this module's readbacks that
+cannot be trusted; the request and the probe are the reliable sources.
+
 ## Still open on this receiver
 
-- **RULE 1's toggle half is NOT done.** Comb and PPS are confirmed *present* — comb +28.1 dB
-  on the 32 kHz grid with a structured 26.5 dB spread across rival spacings, PPS odd/even
-  split +15.7 dB against a 12 dB gate — but not yet proven *ours* by switching each
-  generator off. The first attempt was killed by its own 560 s timeout, which also left
-  SDP1 disarmed until it was re-armed and re-verified.
+- ~~RULE 1's toggle half~~ — **DONE, both generators PROVED ours** (see below).
 - Clock error and DDC intercept, from the two-parameter fit rather than one tune's offset.
 - Whether the 1.57× against the BasicRX is a fold-weighting bias, which the n-sweep across
   2–50 MHz tests: real duty error keeps `e` constant while n moves 25×.
