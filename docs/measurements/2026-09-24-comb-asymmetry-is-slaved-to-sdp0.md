@@ -121,3 +121,74 @@ settling transient at t = 0 with amplitude 0.100 against the real edges' 0.585, 
 stream-**stop** transient 42 ms after the last real edge. Either one, taken as a PPS edge, puts
 every state boundary in the wrong place. They are excluded by time at both ends, with the
 amplitude gap recorded as corroboration rather than as the test.
+
+---
+
+## AMENDMENT, same evening — floor-subtracted, and the numbers above are superseded
+
+The figures in the sections above came from **25 ms windows with no floor subtraction**, and at
+2–4 MHz the even lines there stand only ~7–15 dB above the noise. A windowed *maximum* that close
+to the floor is biased upward, so anything modulating the FLOOR modulates the reported line too —
+and a driver's output noise can differ between its two on-states as surely as its on-resistance
+can. That rival has the same period, phase and duty as the real effect, so no amount of period or
+duty evidence separates them. It had to be measured.
+
+**Redone with 400 ms windows (one inside each 500 ms state interval, dropping the floor 12 dB) and
+every line's floor power subtracted.** All 69 even harmonics are then ≥15 dB clear in *both*
+states, 0.64–4.93 MHz:
+
+| | SDP0 HIGH | SDP0 LOW | difference |
+|---|---|---|---|
+| noise floor | −146.2 dBFS/bin (sd 0.04) | −143.9 (sd 0.03) | **−2.25 dB** |
+| ODD median | −63.58 dBFS | −63.63 | **+0.054 dB** |
+| EVEN median | −110.44 dBFS | −117.55 | **+7.11 dB** |
+| split | +46.85 dB | +53.91 dB | |
+
+**The effect survives and grows, from 6.18 dB to 7.11 dB.** And the reason is worth keeping: the
+**floor is itself modulated by 2.25 dB, in the opposite direction** — it is *quieter* when SDP0 is
+high. So the floor bias was working *against* the even-line effect and the unsubtracted 25 ms
+measurement **understated** it. The floor modulation is a real second finding: SDP0's driver noise
+differs between its two on-states.
+
+### With the floor subtracted, the two states are qualitatively different
+
+| band | SDP0 LOW: slope, δ | SDP0 HIGH: slope, δ |
+|---|---|---|
+| 0.6–2.0 MHz | +0.517, **246.8 ps** | +0.178, 880.7 ps |
+| 2.0–3.5 MHz | +1.158, **235.7 ps** | +0.458, 573.0 ps |
+| 3.5–5.0 MHz | +0.961, **234.0 ps** | +0.468, 439.9 ps |
+| 2.0–5.0 MHz | **+1.083**, 247.9 ps | +0.497, 512.4 ps |
+
+**SDP0 LOW is a clean fixed-time result — the best this bench has produced.** δ is constant at
+**235–248 ps across 1.3–5.0 MHz**, a 3.9:1 frequency range, and the slope is +1.0 as
+`even/odd = |tan(πδf)|` requires. "Fixed time, not fixed fraction" is now demonstrated with δ
+constant to ±6 ps rather than inferred from a slope alone.
+
+**SDP0 HIGH is not a time offset at all.** δ *falls* with frequency, 881 → 573 → 440 ps, and the
+slope is ≈+0.5. A fixed edge-time offset cannot do that.
+
+**The state-dependent part is frequency-FLAT: slope −0.019 over 2.0–5.0 MHz, 46 harmonics,
+floor-subtracted.** So the extra even energy that appears when SDP0 is high has *the same spectral
+envelope as the comb itself* (both ∝1/f), sitting ≈52 dB below the odd family at every harmonic.
+That is emphatically not duty, which must rise as f.
+
+### What is NOT established, and the experiment that would settle it
+
+The earlier attribution to **second-order distortion** remains a **candidate only**, and two things
+that were offered as support for it are now withdrawn:
+
+- the 5–11 MHz slopes (+0.257 amplitude / +0.619 power) were measured **without floor subtraction**
+  and are superseded;
+- a single fitted exponent from a 2.5:1 lever was over-read once already today.
+
+**The discriminating experiment is a comb-level sweep, not another slope fit.** A second-order
+(multiplicative) mechanism scales **2 dB per dB** of comb level; a linear/additive one scales
+**1 dB per dB**; a duty mechanism does not scale with level at all. Stepping SDP1's pad
+13 → 23 → 33 dB and measuring the state-dependent part at each step separates all three in one
+sitting, and Bob has run exactly that sweep before. **This supersedes the OUT arm as the priority**
+— the OUT arm says *where* the coupling happens, the pad sweep says *what it is*.
+
+The pre-registered OUT-arm predictions stand, with prediction 3 restated against the corrected
+number: δ should match SDP0-LOW at **≈235–248 ps, constant across 1.3–5 MHz**, not 212 ps.
+
+Tool: `tools/combstatefloor.py`.
