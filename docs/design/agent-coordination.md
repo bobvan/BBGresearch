@@ -50,6 +50,13 @@ green for us. This is a technical wall, not a preference; decide it before the f
 - **Short-term messy is expected** — tools get written and bugs fixed live on hosts. The
   shared-repo-per-host is the mechanism that eventually cleans it up (§6).
 
+**Corroboration + a refinement, from meta-f6 (the ops fleet's shared `~/ops/homelab`
+discipline):** the same shape works in production — but the ops rule is *sharper* than
+"commit before handing back": **commit+push PROMPTLY, never leave the shared checkout dirty**,
+because a left-behind change is exactly what turns the next agent's pull into a manual merge.
+Adopt the prompt-commit form: don't accumulate uncommitted work across a session and flush it
+at handoff — commit as you go. "One file per host, prompt commit" kept collisions rare there.
+
 ## 4. The trunk-checkout constraint + the ref-push (structural — everyone hits it)
 
 `main` is checked out in exactly one worktree; **git refuses `git checkout main` in any
