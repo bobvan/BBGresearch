@@ -546,3 +546,48 @@ was omitted from the ATT sweep, and no feature of this shape has yet survived it
 re-measurement. The state is: **no evidence excludes additive models, and no evidence
 establishes the structure.** Both claims are open, which is a more honest position than either
 side of the argument occupied for most of the day.
+
+## The attenuator setting is a CONDITION at 2 MHz, not a scaling
+
+Three full passes of the ATT ladder, asking whether each **setting** returns its own value
+rather than whether the trend has a shape:
+
+| | ATT 0 | −10 | −20 | −30 | between | within |
+|---|---|---|---|---|---|---|
+| **2 MHz** | +49.18 ±0.42 | +52.15 ±0.23 | +51.46 ±0.57 | +52.75 ±0.26 | **3.57 dB** | 0.57 dB |
+| **10 MHz** | +41.55 ±0.19 | +41.49 ±0.59 | +41.92 ±0.27 | +41.29 ±0.85 | 0.63 dB | 0.85 dB |
+
+At 2 MHz the between-setting spread is **6.3×** the within-setting spread, and each setting is
+reproducible to 0.23–0.57 dB across passes. So this is **discrete per-setting structure, not a
+level dependence** — which is why no distortion model of any order fitted it. **The ATT setting
+is a condition of the measurement and does not divide out.** At 10 MHz there is no such
+dependence (between < within).
+
+Consistent with the Cloud-IQ's attenuator being four **switched sections**, each presenting a
+different input impedance and so loading the **resistive combiner** differently — which changes
+the comb-to-PPS combining ratio. That is Bob's impedance mechanism, at the receiver end rather
+than the generator end.
+
+### What the device exposes, which bounds what can be attributed
+
+```
+gain elements: ['ATT']
+settings:      []
+bandwidths:    [34000000.0]
+```
+
+**ATT and nothing else.** No band state, no LNA stage, no filter selection, one fixed
+bandwidth. So a band-switching or LNA-stage explanation is excluded **from the API**, not
+merely from the datasheet — and no other internal state can ever be recorded or blamed on this
+receiver. A null answer to "what state does this expose" is a result, because it bounds
+attribution.
+
+That also settled a misattribution: the mechanism had been proposed as SDRplay RSP filter-bank
+and LNA switching, which describes a **different receiver**. The RSPduo has been on USB with no
+antenna all day and is in none of these captures. The disqualifying fact was already written in
+three places — `receivers-without-reference-ports`, `radios.json`, and the morning's change
+notice — and was not applied. **Marking the claim low-confidence did not protect it, because
+the problem was not certainty about the proposition but having the wrong subject.** Credit to
+Survey for both the hypothesis and the diagnosis of how it failed; the guard that follows is
+linguistic, like RULE 1's: *when a mechanism comes from a different instrument than the data,
+name the instrument out loud* — naming the subject does what hedging the predicate cannot.
