@@ -5,6 +5,57 @@ ATT **fixed at 0 dB** · **Rate:** 1.024 MS/s · **Capture:** 5 s, stream held �
 32 kHz, `adj` +27.95 ppm · **Antenna:** VOR dipole · **Status of the prediction below: written
 BEFORE any pad was moved.**
 
+## What to believe, as of the end of 2026-09-24
+
+This note grew through a day of controls, and **five claims in it were retracted by later
+measurements in the same note** — all kept in place per the never-delete rule. Read this
+section first; the body is the working record and the reasoning, not a summary.
+
+### Established, with its conditions
+
+| result | conditions |
+|---|---|
+| **Upstream second-order distortion is NOT the dominant source of the even harmonics** — 13–16% of its own prediction | comb pad 13→23 dB, +1.31/+1.60 dB against a +10 dB prediction, 2 and 5 MHz |
+| **At 2 MHz the comb is 87% of the receiver's noise floor** (18% at 5 MHz), so the comb pad sets *sensitivity* at low HF, not just comb level | derived from the odd family falling 3.42 dB at 2 MHz vs 9.22 at 5 MHz for a 10 dB pad step |
+| **At 10 MHz the even family is real INJECTED content**, not receiver-made | split flat to **0.23 dB across 30 dB** of receiver drive |
+| **The even-harmonic content is generic to the i210 PEROUT**, not one pin or pad path | SDP0 at 32 kHz and SDP1 at 32 kHz give the same split (+44.03 vs +43.82) |
+| **SDP0's emitted spectrum moves the comb's even harmonics — signal, not impedance** | two DRIVEN states, 1 Hz vs 32 kHz: 5.18 dB at 2 MHz, 1.72 dB at 5 MHz, bracket 0.23/0.01 |
+| **The ATT setting is a CONDITION at 2 MHz, not a scaling** — record it beside every result | between-setting 3.57 dB vs within-setting 0.57 dB, 3 passes. Absent at 10 MHz (0.63 vs 0.85) |
+| **That ATT structure is inside the RECEIVER, not combiner loading** | crossed test: ATT range survives with SDP0 disarmed, 4.29 → 4.63 → 4.35 dB, bracket 0.06 |
+| **A restored pad is not the same pad** | same tune, same declared 13 dB, +1.3 and +2.5 dB across a handling event, vs 0.05–0.30 dB repeatability |
+| **`func=NONE` LATCHES and is not a control arm** | 0.16 dB within a run, **12 dB across runs**, sign reverses |
+| **The Cloud-IQ exposes `ATT` and nothing else** — no band, LNA or filter state | `gain elements: ['ATT']`, `settings: []`, `bandwidths: [34 MHz]` |
+
+### Retracted in this note
+
+1. **"The PPS suppresses the comb's even harmonics by 8–9 dB"** — rests on `SDP0 = NONE`, which
+   latches. Neither magnitude nor sign is stable.
+2. **"Upstream distortion is the live candidate, evidenced by comb-to-floor level"** — the
+   correlation's sign flips without one point (r = +0.471 → **−0.394**).
+3. **"The n-structure excludes additive models"** — three independent legs, all fell: the pad
+   rise to pad-handling, the n=63→79 rise to compression, the n=81→91 rise to a drive audit.
+4. **"The scatter shows hypersensitivity near the crossing"** — the scatter is *tightest* there.
+5. **Every shape feature**: `e ~ n^−0.238`, the peak at n=79, the dip at n=81. No feature of the
+   shape has survived its own re-measurement.
+
+### Open
+
+- **Whether the even/odd split has any n-structure at all.** Nothing excludes additive models
+  and nothing establishes structure — symmetric ignorance, which is the honest state.
+- **What the 2 MHz anomaly is.** Real (0.03 dB bracket, 3.15 dB effect), reproducible per
+  attenuator setting, and *not*: receiver second-order (α anti-correlates with drive), carrier
+  contamination (medians are immune), comb-to-floor level, or combiner loading.
+- **The +2247 Hz and ±549 Hz sidebands** on the even positions. `f_m/2 = 2257.9` from `combnull`
+  is 0.47% away and testable by steering `adj`; ±549 Hz has no candidate.
+
+### The bottom line
+
+**There is no duty-error measurement on any receiver.** The BasicRX's 14 ppm, the dongle's
+238 ppm and the Cloud-IQ's 8.9 ppm all derive from a statistic that is not established to
+measure duty, whose configuration dependence is still being mapped, and whose value depends on
+the (receiver, antenna, tune, level, pad, SDP0-state) tuple. No existing number records that
+tuple.
+
 ## Why this is the decisive control
 
 The even/odd harmonic split has been read as the comb generator's **duty error**, `e`, via
