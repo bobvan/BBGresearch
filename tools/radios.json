@@ -41,6 +41,11 @@
    "lock": ".radio-cloudiq.lock",
    "desc": "RFSPACE Cloud-IQ -- 0-56 MHz direct-sampling HF receiver, NETWORK attached (TCP 50000, not USB), so it is reachable from any host and being able to open it proves nothing about which antenna it is on. SoapySDR devargs are driver=rfspace,cloudiq=<host>:<port> -- the key is cloudiq=, not addr=, and UDP discovery on 48321 does not answer here, so --find alone shows nothing. Gain is an ATTENUATOR only: -30..0 dB in 10 dB steps, four settings, no LNA and no AGC. No hardware timestamps, no external reference input."
   },
+  "tinysa": {
+   "kind": "analyzer",
+   "lock": ".radio-tinysa.lock",
+   "desc": "tinySA Ultra (tinySA4, HW V0.4.5.1) -- a scriptable spectrum analyser on USB serial, NOT a receiver, but bench hardware that ONE agent must hold at a time: it has a single serial port and two concurrent openers get 'device reports readiness to read but returned no data (multiple access on port?)', which reads like a disconnect rather than a collision. Min RBW 200 Hz, so it cannot resolve sub-kHz offsets -- those stay on the X310. Reaches GHz, which is its unique value: it carries a comb measurement far past the LFRX's 32 MHz ceiling. Level-calibrated internally to ~1-2 dB; its own noise floor at 3 kHz RBW is around -83 to -98 dBm, which is NOT enough to see the comb's even harmonics."
+  },
   "comb": {
       "kind": "injector",
       "lock": ".radio-comb.lock",
