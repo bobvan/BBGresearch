@@ -28,6 +28,68 @@ The discriminator between the first and the third is the one the record keeps re
 **an ADEV still falling at the longest τ you measured means you have not reached the
 transmitter yet.** The number is yours, not its.
 
+## Roles — what a signal is FOR, before how good it is
+
+*Added 2026-09-24, Bob's framing.* A single ranking hides the finding. Signals are not better or
+worse in general; they are **fit or unfit for a role**, and the roles have different currencies.
+Ranking everything on ADEV says the FM pilot is mediocre and AM is poor, which is true and
+misses that one of them is the only rung in the whole survey that closes.
+
+**Five roles, each with its own ranking currency:**
+
+| role | what it must do | ranked by |
+|---|---|---|
+| **Holdover extension** | keep time at a node that has lost GNSS, using corrections computed elsewhere | ADEV/TDEV at the correction latency |
+| **Ambiguity bootstrap** | supply the integer cycle of a finer observable | ambiguity cell, and precision against the next rung's half-cycle |
+| **Positioning geometry** | TDOA across transmitters | HDOP, azimuth spread, transmitter separation |
+| **Integrity cross-check** | detect a spoofed or wrong GNSS solution | **independence from GNSS infrastructure** — precision barely matters |
+| **Cold bootstrap** | absolute time from nothing, no GNSS ever | a **complete ladder** from an absolute mark to the target precision |
+
+Two more properties cut **across** all five and belong in their own columns, because they are
+set by physics rather than by role: **building penetration** (wavelength) and **availability**
+(duty cycle, and diurnal behaviour).
+
+### The ranking, by role
+
+| class | holdover | bootstrap rung | geometry | integrity | penetration | availability |
+|---|---|---|---|---|---|---|
+| **UHF ATSC pilot** | **best** — TDEV 0.023 ns @1 s, ADEV 9.3e−12 @30 s, re-observe ≈130 s | consumer only; nothing feeds its 1.9 ns cell | poor — co-sited majors are a **singular** geometry | weak — the disciplined ones are *GPS*-disciplined | moderate | continuous |
+| **VHF ATSC pilot** | very good — 0.035 ns @0.1 s absolute | consumer only | **good** — the scattered LPTV carry the HDOP | weak, same reason | good | continuous |
+| **FM 19 kHz pilot** | poor — 13 ns @1 s → 157 ns @100 s, fails the 10 ns arm | **best in the survey** — 52.6 µs cell, resolves AM with **53× margin** | poor — narrowband, so an SFN cannot be resolved from one antenna | weak | good | continuous |
+| **AM/MF carrier** | poor — 3.2e−9…2.0e−8, 66 s latency budget | good cell (1389 ns) but its 60 ns precision **misses VOR by 13×** | untested | moderate | **best** | **daylight only** |
+| **NOAA 162 MHz** | availability-limited | — | **best — HDOP 1.07** | moderate | good | **28 % of 50 ms blocks** |
+| **VOR 108–118** | AM class — 7e−9, minimum at τ≈20 s | nothing feeds its 9.1 ns cell | untested | moderate | **best of the VHF set** | continuous |
+| **HF WWV** | poor — propagation-limited | supplies only ms-class absolute time | — | **best — caesium-referenced and shares NO infrastructure with GNSS** | good | diurnal |
+
+**Read the integrity column against the holdover column.** The best holdover sources are the
+GPS-disciplined television stations, which is exactly why they are **worthless for integrity**:
+a spoofed GNSS and a GPS-disciplined transmitter fail together. WWV is the reverse — coarse, and
+the only thing here that could catch that failure. *A backup's value is not only its accuracy.*
+
+### ⚠ Cold bootstrap: the role we defined, searched for, and did not find
+
+Can a receiver with **no GNSS at all** reach nanoseconds from broadcast alone? That needs every
+rung to resolve the next one's integer. Measured against this ledger's own figures:
+
+| rung | cell | best precision | resolves the next? |
+|---|---|---|---|
+| WWV/WWVB time code | 1 s | ~1 ms | → FM pilot (26.3 µs) — **NO, short by 38×** |
+| FM 19 kHz pilot | 52.6 µs | 13 ns | → AM (694 ns) — **YES, 53× margin** |
+| AM 720 kHz | 1389 ns | 60 ns | → VOR (4.55 ns) — **NO, short by 13×** |
+| VOR 110 MHz | 9.1 ns | 4.3 ns | → ATSC (0.97 ns) — **NO, short by 4×** |
+| ATSC pilot 518 MHz | 1.93 ns | 2.4 ns | top of the ladder |
+
+> **One of four rungs closes.** Cold bootstrap to nanoseconds is **not available from broadcast
+> signals of opportunity alone** — and not because any one signal is poor. Every class here is
+> individually useful; the ladder simply has three breaks, at the top, the middle and the bottom.
+
+**This is the strongest argument in the survey for BACKING rather than REPLACING GNSS**, and it
+is a measurement rather than a position. A network that can get time *in* — by GNSS at a
+sky-view node, or over a link — can then hold and extend it very well indeed. A receiver that
+has never had time cannot climb to nanoseconds from these signals. **That is what an injected
+timing watermark is for: it spans in one step what no pair of broadcast observables spans
+between them.**
+
 ## ⚠ The ranking axis, and the mistake it exists to prevent
 
 *Added 2026-09-24 after making the mistake in this document's own summary.* Signals here are
