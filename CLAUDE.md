@@ -48,6 +48,27 @@ silently corrupt an in-flight campaign.
 and a radio is named with `resource=` — the same string handed to the driver, never a label.
 Full detail: `docs/reference/agent-handoff-gotchas.md`.
 
+## Agent coordination — branches, review, hosts (Bob-blessed 2026-09-24)
+
+Full plan: `docs/design/agent-coordination.md`. The load-bearing rules:
+
+- **PR review rides on `SendMessage`, not a dayplan.** Branch → message the reviewer(s) with
+  the branch and what to look at → they ack by message → the branch lead OR whoever's context
+  suits merges on consensus. **Approval lives in the message thread, NEVER GitHub review
+  state** — all agents are one GitHub identity, so `gh pr review --approve` self-blocks and
+  comments never register as reviews; GitHub "Approved" can never go green for us.
+- **Branches are `<by>/<slug>`** (slug shared with the coordination thread), each with a
+  **lead agent** holding the most context on it. Branches are not owned for life — work any
+  branch from your workdir, but keep active context focused.
+- **One shared repo per lab host.** Take the host → checkout your branch. Hand it back →
+  commit what you want to keep. **Courtesy: confirm the repo is clean (`git status`, known
+  branch) before you start.** Short-term messy (tools fixed live on a host) is expected; the
+  shared-repo-per-host is how it gets cleaned up.
+- **`main` is checked out in ONE worktree — git refuses `git checkout main` elsewhere.** To
+  merge to main from any branch without that worktree: `git push origin <localref>:refs/heads/main`.
+- **"Reviewed & correct" (selftests green) is separate from "proven on the bench."** A
+  hardware-blocked item does not gate a code merge.
+
 ## Change notices — shared lab state that OUTLIVES a lock (Bob, 2026-09-23)
 
 **`radiolock` governs USE for a duration. A change notice governs STATE that persists after
