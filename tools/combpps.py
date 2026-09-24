@@ -489,15 +489,50 @@ def pps_at_dc(addr, subdev, antenna, gains, rate=1e6, secs=2.0, peak_max=0.85):
                     feats.append((i, j)); i = j + 1
                 else:
                     i += 1
-            gaps = [(feats[k+1][0] - feats[k][0]) * 1e-3 for k in range(len(feats) - 1)]
-            n_expect = int(round(2 * secs))
-            pps_ok = (len(feats) == n_expect
+            # DROP THE STREAM-START SETTLING TRANSIENT.  MEASURED: an extra feature appears
+            # 175-278 ms before the first PPS, at a DIFFERENT offset on every run, and on one
+            # run it landed inside the segment this script had labelled PPS-FREE -- raising
+            # that segment's floor by 8.7 dB and inflating its delta from 246 to 336 ps.  A
+            # control window is only a control if nothing else is in it, and the thing most
+            # likely to be in it is the receiver's own settling, which no amount of care about
+            # the PPS will exclude.  It is also why the count test below could not simply
+            # demand 2*secs features.
+            settle_s = 0.025
+            all_feats = feats
+            feats = [(i0, i1) for (i0, i1) in feats if i0 * 1e-3 >= settle_s]
+            n_dropped = len(all_feats) - len(feats)
+
+            # WHICH FEATURES LIE ON A 0.5 s LATTICE -- the PPS is identified by its PERIODICITY,
+            # not by its count.  Counting alone cannot survive one extra feature from any
+            # source; asking which features are mutually consistent with 500 ms spacing can.
+            times = [i0 * 1e-3 for (i0, _) in feats]
+            support, anchor = 0, None
+            for t in times:
+                k = sum(1 for u in times
+                        if abs(((u - t) / 0.5) - round((u - t) / 0.5)) * 0.5 <= 0.005)
+                if k > support:
+                    support, anchor = k, t
+            lattice = [t for t in times
+                       if anchor is not None
+                       and abs(((t - anchor) / 0.5) - round((t - anchor) / 0.5)) * 0.5 <= 0.005]
+            gaps = [lattice[k+1] - lattice[k] for k in range(len(lattice) - 1)]
+            n_expect = int(np.floor(2 * (secs - settle_s)))
+            pps_ok = (len(lattice) >= n_expect and len(lattice) >= 2
                       and all(abs(gp - 0.5) <= 0.01 for gp in gaps))
-            phases = sorted({round(((rep["t0_secs"] + i0 * 1e-3) % 1.0), 4)
-                             for i0, _ in feats}) if rep["t0_secs"] is not None else []
+            off_lattice = [t for t in times if t not in lattice]
+            # Phases for gating: the PPS lattice PLUS anything off-lattice, because an
+            # unexplained transient still has to be kept OUT of the control window. Gating
+            # only on what you have identified leaves the thing you have not identified
+            # inside the segment you are calling clean -- which is exactly how a stream-start
+            # transient inflated a "PPS-free" delta from 246 to 336 ps.
+            phases = sorted({round(((rep["t0_secs"] + t) % 1.0), 4)
+                             for t in (lattice + off_lattice)}
+                            ) if rep["t0_secs"] is not None else []
             hdr_ok = (mx <= peak_max and cf == 0.0)
             print(f"  gain {gg:4.1f}  max |x| {mx:.5f}  clip {cf*100:.4f}%  "
-                  f"{len(feats)} transients in {secs:g} s  gaps "
+                  f"{len(lattice)} on a 0.5 s lattice of {len(feats)} transients "
+                  f"({n_dropped} dropped as stream-start settling, "
+                  f"{len(off_lattice)} off-lattice)  gaps "
                   f"{[f'{gp*1e3:.0f}' for gp in gaps][:4]} ms  "
                   f"{'PPS OK' if pps_ok else 'PPS NOT PROVEN'}  "
                   f"{'HEADROOM OK' if hdr_ok else 'TOO HOT'}")
@@ -506,7 +541,9 @@ def pps_at_dc(addr, subdev, antenna, gains, rate=1e6, secs=2.0, peak_max=0.85):
                       f"the receiver's second")
             out[g] = {"ok": bool(pps_ok and hdr_ok), "pps_ok": bool(pps_ok),
                       "headroom_ok": bool(hdr_ok), "max_abs": mx, "clip_frac": cf,
-                      "n_transients": len(feats), "gaps_s": gaps, "phases_s": phases,
+                      "n_transients": len(feats), "n_on_lattice": len(lattice),
+                      "n_dropped_settling": n_dropped, "off_lattice_s": off_lattice,
+                      "gaps_s": gaps, "phases_s": phases,
                       "env_peak": pk, "t0_secs": rep["t0_secs"], "clean": rep["clean"]}
             del x, a
         finally:
@@ -548,7 +585,8 @@ def segments_from_phase(n, rate, t0_secs, phases_s, seg_s, pad_s=0.025):
         hot = (s0, s0 + seg)
     quiet = None
     step = max(1, seg // 40)
-    for s0 in range(0, n - seg + 1, step):
+    skip = int(0.025 * rate)          # the receiver's own stream-start settling, as at DC
+    for s0 in range(skip, n - seg + 1, step):
         if all(b <= s0 or a2 >= s0 + seg for a2, b in spans):
             quiet = (s0, s0 + seg)
             break
