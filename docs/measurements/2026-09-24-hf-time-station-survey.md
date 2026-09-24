@@ -25,7 +25,7 @@ armed — and it is the band with the best propagation.
 | band | SNR med | offset med | offset sd | verdict |
 |---|---|---|---|---|
 | **WWV 10** | **56.84 dB** | +1.35 Hz | **0.05 Hz** | detected |
-| **WWV 20** | **48.02** | −69.11 | 0.18 | detected ⚠ compressed |
+| **WWV 20** | **48.02** | −69.11 | 0.18 | ⚠ **QUESTIONED** — stable wrong offset; see below |
 | WWV 15 | 22.77 | +0.90 | 10.70 | detected |
 | WWV 2.5 | 23.19 | −129.36 | 18.39 | detected ⚠ compressed |
 | WWV 5 | 23.59 | +0.98 | 152.75 | intermittent ⚠ compressed |
@@ -36,6 +36,48 @@ armed — and it is the band with the best propagation.
 **The offset scatter is the discriminator, not the level.** A real carrier repeats its offset;
 an argmax chasing noise wanders over the search window. All three CHU frequencies wander by
 200–260 Hz at 10–12 dB — a null across the whole Canadian service.
+
+### ⚠ QUESTIONED 2026-09-24 — WWV 20's "detection" may not be WWV
+
+Prompted by Caleb finding a **stable −100 dBFS carrier 47 Hz from 10 MHz on a *terminated*
+X310/LFRX input** — i.e. generated inside the box. That is not retroactive here (this run is on
+the RSPduo), but it is the right question to ask of my own rows, and one fails it.
+
+If every offset were one receiver clock error, the implied ppm must be constant:
+
+| band | offset | sd | implied ppm | headroom |
+|---|---|---|---|---|
+| WWV 10 | +1.35 | 0.05 | +0.135 | clean |
+| WWV 15 | +0.90 | 10.70 | +0.060 | clean |
+| **WWV 20** | **−69.11** | **0.18** | **−3.455** | compressed |
+| WWV 2.5 | −129.36 | 18.39 | −51.744 | compressed |
+
+**WWV 20 is 25× larger than WWV 10's implied ppm and opposite in sign, yet its sd of 0.18 Hz is
+the second tightest in the run.** A wrong-frequency feature held to 0.18 Hz is not WWV wandering.
+The RSPduo's clock error is −0.035 ppm (one value over 52:1 of RF), so −3.455 ppm is three orders
+off it and nothing here is the clock.
+
+**Two candidate causes, and I am not picking one:**
+
+1. **Uncorrected LO offset** — benign, and the RSPduo's LO offset is *documented* to run +0.9 Hz
+   to −14.4 kHz depending on tune. A fixed per-tune LO error lands directly in the offset and
+   would be exactly this stable. This is CLAUDE.md's own "use the actual LO, not the requested
+   one" pitfall.
+2. **An internal spur or an intermodulation product** — malignant. Note that **both questionable
+   rows (WWV 20, WWV 2.5) are compressed and both clean rows are not**, and compression
+   manufactures products that are stable because their parents are.
+
+**They are distinguished by one cheap control: a terminated-input capture at the same tunes.** An
+internal feature survives disconnection; an off-air carrier does not; an LO offset produces no
+carrier at all. That is the control Caleb used, and it is the one this run lacks.
+
+**Why this matters more than an ordinary doubt: stability is the survey's ranking axis.** A
+spurious internal carrier does not merely intrude on a measurement — *it ranks well*, because it
+inherits the stability of whatever generated it. Any survey that ranks candidates by stability
+must include a terminated-input control, or its best-looking entries are its most suspect ones.
+
+**Status: WWV 20 is questioned, not retracted.** It may be a correct detection with an
+uncorrected LO offset. The row stands with this attached until the terminated control is run.
 
 ### ⚠ CORRECTION 2026-09-24 — 62% of these blocks were COMPRESSED, and two CHU nulls are downgraded
 

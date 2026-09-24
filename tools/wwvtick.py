@@ -31,6 +31,16 @@ CHU 14.67 sit above the 14.4 MHz direct-sampling Nyquist but fold into the band 
 8.80 and 14.13 MHz -- normally untrustworthy because you cannot tell what you are hearing
 from where you heard it. With a structure test you can.
 
+A SEARCH WINDOW IS A LICENCE TO FIND A SPUR, 2026-09-24. `coherent_demod` searches +-200 Hz
+by default and `tone_power` passes 850-1150 Hz. On the X310/LFRX a stable carrier sits 47 Hz
+from 10 MHz on a TERMINATED input -- generated inside the box -- modulated at ~939 Hz and
+visible to 4th order. Both of those land inside those windows. The failure is not that the
+chain would fail: it is that it would SUCCEED, locking to an internal carrier that is more
+stable than the off-air one because it is coherent with the receiver's own reference. A survey
+that ranks candidates by stability will rank such a spur FIRST. So: any positive identification
+needs a TERMINATED-INPUT CONTROL at the same tune. An internal feature survives disconnection,
+an off-air carrier does not, and nothing in this file can tell them apart.
+
 THE RATE TRAP THAT COST A NIGHT, 2026-09-24. `spb = int(round(arate))` below assumes the
 decimated audio rate is an integer. It often is not: 250 kS/s with the decimation used for
 the identity dwells gives arate = 4032.2581 Hz, and rounding to 4032 is a 64 ppm error in
