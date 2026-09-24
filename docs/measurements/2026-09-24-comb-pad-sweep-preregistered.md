@@ -429,3 +429,47 @@ same declared value is not the same hardware state across a handling event.** So
 row needs the odd-family level it was checked against *and* a note that a handling event
 occurred — and results from either side of one cannot be stitched together, including two of
 mine an hour apart.
+
+### Both runs kept side by side, and it moves which points carry the conclusion
+
+Survey's request, and it was the right one: keep the compressed points beside the clean ones
+rather than replacing them, so the compression confound can be bounded rather than assumed
+away. Overlapping tunes, same declared pad, same session:
+
+| n | ATT 0 split | peak | compressed? | ATT −10 split | peak | spread | diff |
+|---|---|---|---|---|---|---|---|
+| 63 | +49.26 | 0.187 | — | +52.38 | 0.107 | 1.03 | **+3.12** |
+| 71 | +50.15 | 0.175 | — | +52.98 | 0.101 | 0.10 | **+2.83** |
+| 81 | +50.52 | 0.497 | **yes** | +49.44 | 0.215 | 0.19 | −1.09 |
+| 91 | +52.89 | 0.413 | **yes** | +51.52 | 0.215 | 0.03 | −1.38 |
+| 107 | +51.21 | 0.292 | — | +50.53 | 0.192 | 1.65 | −0.68 |
+
+**The two points that were never compressed moved MORE than the two that were** (+3.12 and
++2.83 against −1.09 and −1.38). So compression is *not* the dominant between-run term, and the
+pair does not isolate it — whatever is moving n=63 and n=71 is larger than the confound the
+comparison was built to bound. Both runs are the same pad, same session, minutes apart; the
+only declared difference is ATT, and the split was separately shown ATT-invariant to 0.8 dB
+over 20 dB of drive **at pad 33 with the PPS off**. That invariance evidently does not carry
+to pad 13 with the PPS armed, which is another way of saying the low-n region is where
+everything moves.
+
+### Which adjacent pairs are actually significant
+
+| pair | Δ split | spreads | verdict |
+|---|---|---|---|
+| 63 → 71 | +0.60 | 1.03 / 0.10 | not significant |
+| 71 → 81 | −3.55 | 0.10 / 0.19 | **significant** |
+| 81 → 91 | **+2.08** | 0.19 / 0.03 | **significant — a RISE** |
+| 91 → 107 | −0.98 | 0.03 / 1.65 | not significant |
+
+**Additive models remain excluded**, because a rise anywhere excludes them — a fixed even
+contribution can only make the split fall as the comb-proportional term grows. But the
+exclusion now rests on **n=81 → 91**, not on the n=63 → 71 rise that was first reported. At
+clean headroom the n=63 → 71 rise is +0.60 dB against a 1.03 dB spread at n=63 and carries
+nothing.
+
+That is the second time the *evidence* for this conclusion has moved while the conclusion
+stood: first the peak became a dip, now the significant rise moved to a different pair. The
+conclusion is robust to which points support it precisely because "monotonic" is the only
+falsifying outcome — but no individual feature of the shape has survived re-measurement yet,
+and none should be cited.
