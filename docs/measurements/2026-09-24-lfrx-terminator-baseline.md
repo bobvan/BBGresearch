@@ -133,3 +133,89 @@ prohibited action, so it is a safety rule.
 - The **0–8 MHz tile**, still capped.
 - **Antenna B**, which showed a 26 dB higher ADC peak than A in the Phase 0 check, so the two
   inputs are not equivalent and B needs its own catalogue.
+
+# Phase 2: the asymmetry is a fixed TIME, not a fixed duty fraction
+
+**Date:** 2026-09-24 · **Chain:** SDP1 → 13 dB pad → LFRX RX A, no combiner, no antenna, no
+PPS · **Receiver:** X310/LFRX, reference asserted external, 12.5 MS/s (decimation 16, three
+halfbands) · **Confidence:** measured
+
+## The correction that makes everything else fall into place
+
+Every earlier statement of the model here and in the Cloud-IQ work read *"a duty error requires
+the even/odd ratio to scale with harmonic number n."* **That is the wrong variable.** Writing the
+duty error as `e = δ/T` for an absolute edge offset δ and period T:
+
+```
+tan(pi * n * e) = tan(pi * n * delta / T) = tan(pi * delta * f_n)
+```
+
+The ratio depends on the harmonic's **frequency** and on the **absolute edge offset in seconds**
+— not on n independently. At a single comb frequency f ∝ n, so the two parametrisations are
+identical and nothing earlier is invalidated by this. **Across comb frequencies they separate**,
+and that separation is the measurement.
+
+## Two comb frequencies, same band, same pad, same receiver
+
+The 32 kHz baseline first reproduced across a disconnect and reconnect of the cable — ADC peak
+0.57282 → 0.57308, split +43.44 → +43.27 dB. **0.17 dB**, so the reconnection is not a confound.
+(Worth contrasting with the earlier pad result: swapping *different pad units* of nominally the
+same value moved things 1.3–2.5 dB, while re-mating *the same part* reproduces to 0.17 dB.)
+
+| comb | harmonics | ODD median | EVEN median | split |
+|---|---|---|---|---|
+| 32 kHz | n = 40…351 | −57.88 dBFS | −101.14 | +43.27 dB |
+| 8 kHz | n = 157…1406 | −69.95 | −113.93 | +43.98 dB |
+
+**Four times the harmonic number and the split does not move.** A fixed duty *fraction* requires
+it to fall 20log10(4) = 12.04 dB. Pooled across both settings, the split fits **frequency** with
+a 1.28 dB residual and **harmonic number** with 3.82 dB — so frequency is the variable, which is
+what the corrected model says.
+
+## δ, and it is constant
+
+| comb | band MHz | δ (ps) | sd | e (ppm) |
+|---|---|---|---|---|
+| 32 | 1.2–3.0 | **609.0** | 109.6 | 19.49 |
+| 32 | 3.0–6.0 | 397.0 | 38.6 | 12.71 |
+| 32 | 6.0–9.0 | 335.4 | 16.1 | 10.73 |
+| 32 | 9.0–11.3 | 319.1 | 12.8 | 10.21 |
+| 8 | 1.2–3.0 | 323.1 | 22.5 | 2.59 |
+| 8 | 3.0–6.0 | 319.1 | 20.4 | 2.55 |
+| 8 | 6.0–9.0 | 324.5 | 23.3 | 2.60 |
+| 8 | 9.0–11.3 | 338.0 | 79.5 | 2.70 |
+
+**At 8 kHz: δ = 325.7 ± 43.0 ps (13%), δ ~ f^+0.014 across a 9× frequency range.** Essentially
+constant. Cross-comb median ratio **0.89**, where a fixed *time* requires 1.00 and a fixed *duty
+fraction* requires 0.25.
+
+So the generator has a **fixed absolute edge asymmetry of ≈ 320 ps** — physically sensible, since
+a propagation-delay difference between rising and falling edges is a time, not a fraction of a
+period.
+
+### Consequence: "duty error in ppm" was never a comparable quantity
+
+`e = δ · f_comb`, so the *same* physical defect reports a different ppm at every comb frequency —
+2.6 ppm at 8 kHz and 10.2 ppm at 32 kHz for one 320 ps offset. **Report picoseconds.** The
+14 / 238 / 8.9 ppm figures that generated a day of argument were only comparable to the extent
+they shared a comb frequency, and none of them recorded δ.
+
+## The residual, and it tracks harmonic number after all
+
+Both settings agree on δ ≈ 320 ps **above ~6 MHz**. The 32 kHz excess is confined to 1.2–3 MHz,
+which is n = 40–90 *there*; 8 kHz never samples n below 157 and shows no excess at the same
+frequencies. So the excess follows **low harmonic number, not low frequency** — the same shape as
+the Cloud-IQ's 2 MHz / n=63 anomaly, which is now placed rather than merely repeated.
+
+Tested directly by moving low n to *high* frequency with a 100 kHz comb (n = 13…112 in the same
+band). Result recorded in the commit that follows.
+
+## What the comb is, measured
+
+- **Line positions exact** — odd family offsets sd 0.0196 Hz, fitted slope −0.00322 ppm across
+  the band. The PHC comb (ts2phc-steered) and the GNSSDO+ reference (via the X310) agree to
+  **3.2 ppb through entirely separate GNSS paths.**
+- **Odd harmonics only**, split +43 dB, so 50% duty gives 64 kHz spacing — verified, not assumed.
+- **Odd envelope 1/f to 0.41 dB/decade** below n≈200, steepening to ~24 dB/decade above. The
+  steepening is in the *signal*: a tinySA Ultra gives −24.0 dB/decade over n = 195…3125 against
+  the X310's −24.9 over n = 195…351, two front ends sharing nothing downstream of the pad.
