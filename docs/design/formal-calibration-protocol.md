@@ -74,8 +74,10 @@ Measure and compare to expectation:
   band-median split constant while n ranges ~100x; a true duty fraction cannot. Measured
   `delta = 329 +- 46 ps` (14%) above 5 MHz across 8/32/100 kHz combs (direct, no combiner, no
   PPS). The fixed-time-not-fraction conclusion is robust; the ABSOLUTE value is config-dependent
-  and its 246-362 ps spread across load/PPS conditions is not yet explained -- do not treat 329
-  as universal. **Report picoseconds** --
+  (a 246-362 ps family) -- do not treat 329 as universal. Measure even/odd PPS-FREE (see the
+  discipline note): with the PPS in the RF path the figure is coherently contaminated and
+  unstable per capture. Among PPS-free rows a ~100 ps gain-vs-combiner gap remains, being
+  separated by the port-B OUT arm (Caleb, in progress). **Report picoseconds** --
   "duty in ppm" is comb-frequency-dependent (one 329 ps offset = 2.6 ppm at 8 kHz, 10.5 at
   32 kHz, 32.9 at 100 kHz) and is NOT comparable between runs.
 - the PM sidebands — are they at ±f_m(`adj`)? Steer the PHC frequency: a real PM sideband
@@ -148,6 +150,14 @@ uses (both land on `main` with the caleb integration):
 - Vary LEVEL by the known attenuator (the SOURCE), not receiver gain — a receiver-gain sweep
   bounds only downstream nonlinearity.
 - Report edge-asymmetry / even-odd as an absolute time (`delta`, seconds), never a duty fraction or ppm; validate by sweeping the COMB FREQUENCY at fixed band, not n at one comb frequency (f is proportional to n there, so an n-sweep cannot separate the two).
+- An even/odd or edge-asymmetry figure is comparable ONLY to one taken at the SAME receiver
+  gain, the SAME source impedance on every combiner port, and with the **PPS ABSENT FROM THE RF
+  PATH -- armed is not connected** (Caleb, 2026-09-24). With the PPS in the path the split is
+  phase-unstable BY CONSTRUCTION: a comb even harmonic and the PPS 1 Hz-grid line both fall on
+  64000*k Hz coherently, so they add with a phase set by the capture start time (constructive one
+  capture, destructive the next) -- which accounts for the whole 261-356 ps PPS-present scatter,
+  and **averaging makes it WORSE, not better**, because the contamination is coherent. Measure
+  even/odd PPS-free; the scatter vanishes there (two 246 ps repeats).
 - Index comb harmonics by absolute number, never by offset from a fitted grid origin.
 - **NEVER exceed 12.5 MS/s on this host.** 25 MS/s kills the NIC link in ~3 min, and its
   documented recovery is an `ip link` bounce on eth1 — which silently kills `ts2phc` for
