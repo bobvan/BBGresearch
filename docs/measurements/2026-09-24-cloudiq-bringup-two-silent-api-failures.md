@@ -174,6 +174,62 @@ which would need adj = 476 ppm and is therefore *not* the tick model at all. The
 agreement**, and it relocates the anomaly to a receiver-dependent even/odd bias at one adj
 rather than resolving it.
 
+## The frequency axis: clock error and fixed path offset
+
+**This is the calibration result the receiver was brought up to get, and it is separable
+from a single sweep** because a clock error and a path offset have different signatures: a
+clock error is a constant *ppm* and so grows in Hz with the tune, while an LO/DDC offset is a
+constant number of *Hz*. Fitting the comb's grid offset against tune frequency therefore
+splits them — the same two-parameter logic as the comb-line fit, one level up.
+
+Ten tunes 2–50 MHz, 1.024 MS/s, ATT 0 dB, 5 s, fresh device per tune with the frequency
+confirmed against the request, all rows clean with 0 packets lost, `adj` +27.95 ppm:
+
+| tune MHz | n | geometry Hz | measured Hz | receiver Hz | receiver ppm |
+|---|---|---|---|---|---|
+| 2.0 | 63 | −16000 | −15997.803 | +2.197 | +1.0986 |
+| 3.5 | 109 | −12000 | −11996.094 | +3.906 | +1.1161 |
+| 5.0 | 157 | −8000 | −7994.141 | +5.859 | +1.1719 |
+| 7.0 | 219 | +8000 | +8008.057 | +8.057 | +1.1509 |
+| 10.0 | 313 | −16000 | −15988.281 | +11.719 | +1.1719 |
+| 14.0 | 437 | +16000 | −15984.131 | +15.869 | +1.1335 |
+| 20.0 | 625 | 0 | +22.217 | +22.217 | +1.1108 |
+| 28.0 | 875 | 0 | +30.273 | +30.273 | +1.0812 |
+| 40.0 | 1249 | 0 | +41.748 | +41.748 | +1.0437 |
+| 50.0 | 1563 | −16000 | −15949.707 | +50.293 | +1.0059 |
+
+Fitted over the eight tunes 2–28 MHz that pass the even-family floor gate:
+
+```
+clock error   +1.0814 ppm
+fixed offset  +0.4144 Hz
+residual       0.3614 Hz  over a 28.1 Hz span
+```
+
+**The interesting half is the intercept.** +0.41 Hz against a 0.36 Hz residual is consistent
+with zero at about 1.1σ, so this receiver shows **no significant fixed path offset** —
+contrast the RTL2832's −2.655 Hz DDC truncation, which is 6× larger and unambiguous, and is
+computable from its 22-bit register width. Consistent with an NCO of adequate word length.
+
+Two limits on that, both real: the measured offsets are **quantised to one FFT bin**
+(0.2441 Hz) and all eight land on exact bin multiples, so the intercept is only marginally
+resolved by the coarse fold — `combrun`'s fine line fit is the instrument for precision, and
+until then "intercept ≈ 0" is a **bound, not a measurement**. And the fresh-device-per-tune
+pattern means each tune is a separate connection, so a level difference between tunes is a
+per-connection difference too; the *offsets* are unaffected by that, the dB columns elsewhere
+in this note are not.
+
+### The geometry term is not optional
+
+The `geometry Hz` column above is `round(f_tune / f_comb) · f_comb − f_tune`: how far the tune
+happens to sit from the nearest comb line. The fold locates the comb only *modulo* the
+spacing, so **the raw offset is dominated by that arithmetic and not by the receiver.** At
+10 MHz the geometry is −16,000 Hz and the receiver's own error is +11.7 Hz — a factor of
+**1365** between nuisance and signal. Omitting the subtraction produced a fitted "clock error
+of **+50.9 ppm** with a 9436 Hz residual" from data that actually carries +1.08 ppm at
+0.36 Hz. Same shape as the DDC-intercept work: the geometry is arithmetic, and the receiver
+term is what is left once it is removed.
+
 ## Two measurement notes worth keeping
 
 **`comb_grid_db` is sign-blind.** It takes `on = argmax(fold)`, so its score says one
@@ -309,7 +365,24 @@ cannot be trusted; the request and the probe are the reliable sources.
 
 ## Still open on this receiver
 
-- ~~RULE 1's toggle half~~ — **DONE, both generators PROVED ours** (see below).
-- Clock error and DDC intercept, from the two-parameter fit rather than one tune's offset.
-- Whether the 1.57× against the BasicRX is a fold-weighting bias, which the n-sweep across
-  2–50 MHz tests: real duty error keeps `e` constant while n moves 25×.
+- **The comb-pad sweep — the one control nothing here can substitute for**, and it needs the
+  pad moved by hand (no software control of the injector attenuators exists on the host, and
+  moving it is a change notice). The form matters: **2 MHz *and* an in-family tune such as
+  5 MHz, at each pad setting, receiver ATT held fixed.** One tune cannot separate the three
+  outcomes — both splits move → the injector is generating the even family generally; only
+  2 MHz moves → the effect is specific to low harmonic number; neither moves → the pad is not
+  the variable and 2 MHz needs a third explanation. Until this runs, this receiver's `e`
+  **must not** be used as a third leg against the BasicRX's 14 ppm and the dongle's 238.
+- **The fine fit for the intercept.** `clock_ratio`'s two-parameter fit on individual line
+  positions, rather than the coarse fold, is what turns "intercept ≈ 0 within 0.36 Hz" from a
+  bound into a measurement.
+- **What 2 MHz is.** Reproducible to 3.4%, breaks the duty model's monotonicity, and not
+  explained by carrier contamination (the medians are immune) nor by comb-to-floor level (the
+  correlation's sign flips without it). Genuinely unexplained.
+
+### Closed by this note
+
+- RULE 1's toggle half — **both generators PROVED ours**, see above.
+- Clock error and fixed path offset — **measured**, +1.0814 ppm and +0.4144 Hz, see above.
+- Whether the split is receiver even-order nonlinearity *downstream of the attenuator* —
+  **bounded to ≤2.2%**. Upstream of it is untested and is the pad sweep's job.
