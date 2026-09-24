@@ -33,7 +33,11 @@ starting from a known-clean input and adding exactly one variable per step, each
    trust the probe here; set and record the gain explicitly. The terminator floor moves
    −145.7 → −151.5 dBFS/bin across the 6 dB step, i.e. it **tracks the gain**, so the floor is
    **input-noise-limited, NOT ADC-quantisation-limited: no external LNA is required.** Keep ADC
-   peak in the linear region and record gain + ADC peak every capture.
+   peak in the linear region and record gain + ADC peak every capture. **Run the headroom/clip
+   check TUNED TO DC, separately, and keep its numbers** (Caleb, 2026-09-24): a square wave's
+   clipping flat top is low-frequency content, so a `clip_frac` measured at an offset tune reads
+   0.0000% while the chain clips 3% at DC — the clip is upstream of the DDC, which then reports
+   honestly on an already-destroyed signal. A clip gate at the measurement tune is blind to it.
 4. Rate: the ADC runs at 200 MS/s but **we never stream it** — MadHat's NIC dies above
    12.5 MS/s (discipline block). Capture 12.5 MHz DDC-selected slices; the DDC decimation
    filter anti-aliases everything the LFRX's analogue LPF passed, and the LPF's own job
@@ -68,7 +72,10 @@ Measure and compare to expectation:
   from anything else (the trap that produced a retracted "not-duty" claim, 2026-09-24). **The
   validity check is to sweep the COMB FREQUENCY at a fixed band:** a fixed `delta` holds the
   band-median split constant while n ranges ~100x; a true duty fraction cannot. Measured
-  `delta = 329 +- 46 ps` (14%) above 5 MHz across 8/32/100 kHz combs. **Report picoseconds** --
+  `delta = 329 +- 46 ps` (14%) above 5 MHz across 8/32/100 kHz combs (direct, no combiner, no
+  PPS). The fixed-time-not-fraction conclusion is robust; the ABSOLUTE value is config-dependent
+  and its 246-362 ps spread across load/PPS conditions is not yet explained -- do not treat 329
+  as universal. **Report picoseconds** --
   "duty in ppm" is comb-frequency-dependent (one 329 ps offset = 2.6 ppm at 8 kHz, 10.5 at
   32 kHz, 32.9 at 100 kHz) and is NOT comparable between runs.
 - the PM sidebands — are they at ±f_m(`adj`)? Steer the PHC frequency: a real PM sideband
