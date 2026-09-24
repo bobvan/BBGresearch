@@ -25,7 +25,7 @@ armed — and it is the band with the best propagation.
 | band | SNR med | offset med | offset sd | verdict |
 |---|---|---|---|---|
 | **WWV 10** | **56.84 dB** | +1.35 Hz | **0.05 Hz** | detected |
-| **WWV 20** | **48.02** | −69.11 | 0.18 | ⚠ **QUESTIONED** — stable wrong offset; see below |
+| ~~WWV 20~~ | 48.02 | −69.11 | 0.18 | ⚠ **NOT a WWV detection** — does not fade; see below |
 | WWV 15 | 22.77 | +0.90 | 10.70 | detected |
 | WWV 2.5 | 23.19 | −129.36 | 18.39 | detected ⚠ compressed |
 | WWV 5 | 23.59 | +0.98 | 152.75 | intermittent ⚠ compressed |
@@ -76,8 +76,52 @@ spurious internal carrier does not merely intrude on a measurement — *it ranks
 inherits the stability of whatever generated it. Any survey that ranks candidates by stability
 must include a terminated-input control, or its best-looking entries are its most suspect ones.
 
-**Status: WWV 20 is questioned, not retracted.** It may be a correct detection with an
-uncorrected LO offset. The row stands with this attached until the terminated control is run.
+#### It does not fade — and that settles it on the balance of evidence
+
+Caleb ran the no-antenna control on the RSPduo (open port, not 50 Ω — so it picks up *more*,
+which makes a positive weak and a negative strong) and found a feature **+20.98 Hz from 20 MHz
+at +38.1 dB, holding to 0.01 Hz across a 26 dB change in drive.** At 10 MHz the no-antenna
+feature is at −1155.85 Hz, ~1157 Hz from my +1.35 Hz — **a different feature, so the clean
+10 MHz row is not threatened.** Absolute offsets are not comparable between our sessions (the
+RSPduo's LO offset is unstable between tunes and sessions), so only *presence* transfers.
+
+But the decisive test was already in my own data and neither of us had run it. **An off-air HF
+carrier fades; an internal feature does not.** Sorting the run's bands by SNR variability:
+
+| band | med SNR | sd | range | headroom | verdict |
+|---|---|---|---|---|---|
+| **WWV 20** | 48.02 | **0.50** | **2.38** | compressed | **questioned** |
+| CHU 7.85 | 10.39 | 0.86 | 4.60 | compressed | not detected |
+| CHU 14.67 | 11.00 | 0.98 | 5.32 | clean | not detected |
+| WWV 2.5 | 23.19 | 1.50 | 8.63 | compressed | questioned |
+| WWV 10 | 56.84 | 1.87 | 7.34 | clean | detected |
+| CHU 3.33 | 12.54 | 2.19 | 10.24 | compressed | not detected |
+| WWV 5 | 23.59 | 4.21 | 18.69 | compressed | detected |
+| WWV 15 | 22.77 | 4.87 | 24.97 | clean | detected |
+
+**WWV 20 is the flattest band in the run, and it groups with the non-detections rather than the
+detections.** Two things resist explaining that away:
+
+1. **Higher SNR should mean *less* scatter, not more.** WWV 10 is 8.8 dB stronger than WWV 20
+   and **3.7× more variable**. Measurement noise cannot produce that ordering; propagation can,
+   and a signal that is not propagating has neither.
+2. **Compression does not sort it.** If the flatness came from compression the compressed bands
+   would cluster — they do not. WWV 5 is compressed with sd 4.21, second *highest* in the run,
+   while clean CHU 14.67 sits at 0.98.
+
+And the physics agrees: the run is **20:28–22:20 local**, and a ~1500 km path at 20 MHz is
+normally **closed after dark**. A 48 dB carrier steady to 2.38 dB peak-to-peak across 68 minutes
+of darkness is not a 20 MHz skywave signal.
+
+**Status: WWV 20 is NOT a WWV detection on the balance of evidence** — wrong offset, no fading,
+grouped with the nulls, present without the antenna, and against propagation. It is **not yet
+attributed**, because an open port is not a terminated one and the LO-offset explanation is not
+excluded; a 50 Ω terminated capture in one session would settle where it comes from. WWV 2.5
+carries the same doubt more weakly (sd 1.50, −51.7 ppm implied).
+
+**The method point stands regardless of what the control finds: fading is a free liveness test
+for any off-air HF claim, and it needs no extra capture — only the variability of data already
+taken.** This run had 197 visits per band and the test was available from the first hour.
 
 ### ⚠ CORRECTION 2026-09-24 — 62% of these blocks were COMPRESSED, and two CHU nulls are downgraded
 
