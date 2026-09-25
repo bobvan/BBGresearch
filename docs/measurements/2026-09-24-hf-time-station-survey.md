@@ -224,6 +224,31 @@ header as `cal_trials`.
 **The entire run was diagnosable in its first 18 seconds**, from a comparison between two values
 already present in the same source file.
 
+#### The blank channel this run lacked, and why the fix is measured not transferred
+
+All eight tunes sat on real station frequencies, so **nothing ever measured what `carrier()`
+returns where no carrier exists.** And the omission is structural: the floor is the median of an
+annulus from ±1500 to ±12000 Hz, so **it never samples inside the ±400 Hz search window.** A spur
+inside the window is found by the argmax *and* excluded from the floor — counted twice in the same
+direction, an SNR that **rises as the interference gets worse**. WWV 20 read 48.02 dB that way.
+
+`tools/hf_timestation_survey.py --blank-every 3` now measures a blank beside every band, rotating
+four offsets (137.3 / 211.7 / 283.9 / 367.1 kHz) checked against the 5 kHz broadcast raster and
+the 32/64 kHz comb grids; 449.3 kHz was rejected for sitting 0.02 of a step off the 64 kHz grid.
+All four are recorded per band rather than only their median, because the things a blank must also
+miss — LO-offset spurs, images of strong in-band carriers — have **no grid and move with the
+tune**, so an offset clear at one band can be occupied at the next.
+
+⚠ **A floor figure from another chain is a bound, not a correction.** Caleb measures the discrete
+spur background 11–14 dB above the noise median — on the **LFRX at gain 0, through a resistive
+combiner, with two driven PEROUTs on the node**, where the forest is substantially the bench's own
+injector. Applied to the pessimistic end it would move this run's detections from 22.8–23.6 dB to
+**8.8–9.6 dB** and leave the three CHU nulls *more* clearly null (their verdict came from offset
+scatter, not level, and WWV 10 keeps 42.8 dB). **That column is an upper bound on a hypothetical,
+not a restatement of these margins** — the RSPduo on an antenna will have a different and probably
+smaller forest. It motivates the blank; it does not replace it. The blanks will give the real
+per-band figure, which is worth more than anything transferred from another chain.
+
 #### ⚠ And the audit's own limit: `adc_peak` cannot see front-end compression
 
 Caleb's finding the same evening, on the X310 but general: **a clip check at the measurement
