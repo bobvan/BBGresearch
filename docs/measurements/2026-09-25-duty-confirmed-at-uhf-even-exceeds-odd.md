@@ -60,3 +60,64 @@ Treat a grid coincidence as a **real collision above 30 MHz**, and note that **a
 harmonics are as strong as or stronger than the odd ones**, so the "odd-only comb" simplification fails
 completely there. Plan the collision table on **every** multiple of the PEROUT frequency at UHF — 800 kHz
 against a 25 kHz grid — with no parity exemption at all.
+
+---
+
+## AMENDMENT — the rising term's ε clusters by chain, and PAD is a confounder with a measured size
+
+Survey found that the implied duty error ε clusters by receiver rather than by n, which a pure
+source-side term cannot do. **Checked with consistent extraction, and it survives.**
+
+First, the extraction matters, because at the 1.2 GHz point the ratio exceeds 1:
+
+| method at n = 37500, split −1.94 dB | ε |
+|---|---|
+| small-angle, ε ≈ r/(πn) | 10.61 ppm |
+| correct, ε = atan(r)/(πn) | **7.61 ppm** |
+
+**43 % apart** — so any comparison of ε across tunes must use the atan form, and a cluster separation
+could be an artefact of mixing the two. It is not, here:
+
+Two-parameter fit (flat term ⊕ duty, atan form, flat fitted **per chain**):
+
+| chain | fitted ε | fitted flat | rms |
+|---|---|---|---|
+| X310 WBX RX2 — 30 MHz / 300 MHz / 1.2 GHz | **7.40 ppm** | 8.3 dB | 0.06 dB |
+| RTL-SDR BBG0 — 190 / 521 / 545 MHz (2026-09-16) | **12.36 ppm** | 7.3 dB | 0.24 dB |
+| LFRX bench measurement (δ = 212 ps at 32 kHz) | **6.78 ppm** | — | — |
+
+**1.67× apart between chains**, and both fits are tight, so it is not fitting noise. Survey's conclusion
+holds: **a term rising as ~n is present and is not purely source-side.**
+
+### Two observations that sharpen it
+
+**The split is by BOX, not by front end.** The LFRX (direct-sampling, no mixer, 0.6–5 MHz) and the WBX
+(superheterodyne, 30 MHz–1.2 GHz) agree to **9 %** — 6.78 against 7.40 ppm — while the dongle sits
+1.67–1.8× away. Two front ends with nothing in common give the same ε; a third chain gives a different
+one. So whatever is receiver-side is **not** the mixer, the LNA, or the tuner.
+
+**PAD IS A CONFOUNDER, AND ITS SIZE IS MEASURED.** The 2026-09-16 dongle data was taken *with the pad
+removed* — about 13 dB more comb than my 13 dB pad. And the even/odd ratio is **level-dependent by
+measurement**: ratio ∝ level^−1.69 in the distortion-dominated regime (2026-09-24). So the two chains
+differ in a parameter already known to move this quantity, and "receiver-dependent" is not the only
+reading of a 1.67× separation.
+
+The direction does not obviously fit — more level should give *less* relative distortion, and the
+higher-level chain shows the *higher* ε — which is itself informative: it means the rising term's level
+dependence, if any, is not the same as the flat term's. But it leaves pad confounded with receiver.
+
+### Consequence for the third-receiver test: hold the pad fixed
+
+Survey's proposal — the same two UHF tunes on a third receiver, antenna port terminated — is the right
+experiment, and it needs one addition to be interpretable:
+
+> **The third receiver must run at the SAME comb pad as the X310 points (13 dB).** Otherwise pad and
+> receiver move together again and the result cannot separate them, exactly as the existing two datasets
+> cannot.
+
+Better still, and cheaper than a third chain: **re-run the existing two UHF tunes on the X310 at a
+second pad.** That varies level with the receiver held fixed, which is the clean design, and it needs a
+pad change rather than a cable move. If ε is level-dependent, the clustering may be pad all along.
+
+**Neither is runnable without Bob** — the third receiver needs the injector moved to the RSPduo with its
+antenna port terminated, and the pad sweep needs the attenuator changed.
