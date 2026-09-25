@@ -74,3 +74,62 @@ still open.**
 Any LFRX measurement taken after ~22:00 on 2026-09-24 has **no comb**, and `injector-rf-topology`
 must not be loaded as current until Bob has answered. The state doc is genuinely contradicted now —
 on this evidence, which is what the earlier "contradicted" label lacked.
+
+---
+
+## AMENDMENT 2026-09-25 — Bob did not move the injector. Two hypotheses remain, and neither needs a cable moved.
+
+**Bob, asked the narrow question: "No, I didn't move the injector."** So the attribution offered
+above — "the combiner output was moved when the VOR dipole was connected" — is **withdrawn as the
+leading explanation.** The measurement stands unchanged; only the cause is reopened.
+
+### First, my framing of the question was weaker than I claimed
+
+I justified asking Bob rather than measuring by citing `wiring-history-is-the-suspect`: his recall of
+a **new connection** is reliable, his recall of an **unplug** is not. But *moving* the combiner output
+is an unplug followed by a replug, and **the unplug is the half he is documented to miss.** So "did
+you move the injector" is partly a question in the unreliable direction, and I should have said so
+when I proposed it. His answer is good evidence, not conclusive evidence — and the two live
+hypotheses below are both consistent with it anyway.
+
+### Hypothesis A — the conducted path opened mechanically
+
+A connector backed off, or a cable or pad failed, while he was working on the adjacent board's
+cabling. Requires no deliberate act, so it is fully consistent with "no". It predicts one thing that
+is checkable: **an open cable end radiates**, so if the combiner output came off at the LFRX the comb
+should be *stronger* at the nearby dipole than with the cable properly seated.
+
+### Hypothesis B — SDP1 is armed but has stopped emitting
+
+**There is direct precedent on this exact hardware.** On 2026-09-20 SDP1 was *confirmed armed at
+32 kHz* and there was still **no detectable comb in the RF** — the failure that RULE 1 exists for. A
+pin function of `2 1` proves the driver accepted a PEROUT request and nothing more; the period cannot
+be read back and the pin's *activity* is not visible from sysfs. This explains the absence on all
+four LFRX inputs with **no cable touched at all**, which fits "no" without any strain.
+
+### The evidence that would have separated them is contaminated
+
+"The generator must be alive, because Survey saw the comb at 162 MHz on the dipole" — **that is not
+safe.** Her 162 MHz grid test ran with a **~20 dB NOAA carrier in band**, and a strong carrier lands
+in one phase bin of *every* candidate fold, so it scores like a comb and scores all rivals alike. Her
++12.78 dB grid excess is exactly the magnitude that trap produces (at 519 MHz the raw score was +29
+to +33 dB and fell to +1.6–2.6 dB once the eight strongest carriers were notched). The standing rule
+is **notch the dominant carriers first**, and a carrier-contaminated detection cannot establish that
+the comb generator is alive. Her *pivot* remains correct regardless — she moved away from a band
+where our own comb has a line 7.0 kHz from the channel, and that line's existence does not depend on
+detecting it.
+
+### The distinguishing test, and why it has to wait
+
+**Re-arm SDP1 and re-test the LFRX.** A re-arm is what recovered the 2026-09-20 case, so:
+
+- comb returns after a re-arm → **hypothesis B**, the generator had stopped, nothing is unplugged
+- comb still absent after a re-arm → **hypothesis A**, the conducted path is open, and it is now a
+  physical inspection with the fault localised to SDP1 → pad → combiner → LFRX RX A
+
+**It cannot be run during Survey's campaign.** She asked explicitly that SDP1 not be armed or
+disarmed, because the comb's measured absence at 527 MHz is a recorded condition of her run and
+changing it splits her population. Her run has ~9 h left. This waits for it, or for her consent.
+
+**Until then the topology is UNKNOWN, not merely questioned:** the comb reaches no LFRX input, and
+whether it is being generated at all is untested.
