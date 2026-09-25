@@ -166,6 +166,12 @@ if __name__ == "__main__":
     ap.add_argument("--out", default="/home/bob/vor_comb_check.json")
     A = ap.parse_args()
     import require_signals as RS
+    # BEFORE ANYTHING TOUCHES A PIN. The restore at the bottom of this function is in a
+    # `finally`, and a `finally` does not run on SIGTERM without this -- which is exactly how
+    # the comb was left down across the shared bench on 2026-09-24. This guard was added to
+    # the two HF tools that day and not propagated here; found 2026-09-24 when Caleb asked
+    # whether our restore branches had ever actually executed.
+    RS.install_unwind_handlers()
     from radiolock import radio as _radio
     from rtldirect import serial_of, _lib
     sd_ = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sdpout.py")

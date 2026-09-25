@@ -134,6 +134,15 @@ if __name__ == "__main__":
     ap.add_argument("--hours", type=float, default=3.0)
     ap.add_argument("--out", default="/home/bob/vorlong.jsonl")
     A = ap.parse_args()
+    # A SIGTERM here skips `RX.close()`, and a dongle cancelled from the wrong thread
+    # WEDGES until replug -- see `rtldirect-capture-runaway`. This tool does not restore
+    # a pin, so the comb is safe either way, but the radio is not.
+    try:
+        import require_signals as _RS
+        _RS.install_unwind_handlers()
+    except Exception:
+        pass
+
     from radiolock import radio as _radio
     from rtldirect import Rtl, serial_of, _lib
     from vor_comb_check import find_dongle, pins

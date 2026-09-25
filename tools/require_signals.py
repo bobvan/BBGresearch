@@ -241,6 +241,36 @@ def pps_sigma(x, rate, decim=16, ppm=60.0, nppm=121):
     return best
 
 
+def install_unwind_handlers():
+    """Make SIGTERM/SIGHUP unwind the stack so `finally` blocks actually run.
+
+    ⚠ CANONICAL COPY. Any tool that calls `off()` or `arm()` and restores the pin in a
+    `finally` MUST call this first, or the restore is decorative. Python's default SIGTERM
+    disposition terminates the process WITHOUT unwinding, so a restore written in a
+    `finally` specifically to survive a kill does not survive `kill`. On 2026-09-24 the HF
+    survey was stopped with SIGTERM, its SDP1 restore never ran, the next tool read the comb
+    as "already off" and skipped its own restore in turn, and the comb stayed down across a
+    bench the whole hive shares.
+
+    It lives here rather than in each tool because the guard was added to two tools on
+    2026-09-24 and NOT propagated to `vor_comb_check.py` or `vor_long.py`, both of which
+    restore comb state in a `finally`. A fix applied where it was learned and not where it
+    is needed is most of a fix. (Caleb's framing, same day: a restore path that has never
+    executed is not a restore path -- the safeguards-that-never-fire rule applied to
+    cleanup code.)
+    """
+    import signal
+
+    def _unwind(signum, _frame):
+        raise KeyboardInterrupt(f"signal {signal.Signals(signum).name}")
+
+    for s_ in (signal.SIGTERM, signal.SIGHUP):
+        try:
+            signal.signal(s_, _unwind)
+        except (ValueError, OSError):
+            pass
+
+
 def off(dev, pin, chan, sdpout="sdpout.py", sudo=True):
     """Stop a PEROUT. Used to take the OFF arm of a toggle test."""
     cmd = (["sudo"] if sudo else []) + [sys.executable, sdpout, dev, "off",
