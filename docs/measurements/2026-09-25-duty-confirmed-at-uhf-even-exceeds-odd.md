@@ -1,4 +1,9 @@
-# Duty error CONFIRMED at UHF — the even family exceeds the odd at 1.2 GHz (2026-09-25)
+# ~~Duty error CONFIRMED at UHF~~ — RETRACTED the same day by a pad change (2026-09-25)
+
+> **⚠ THE TITLE CLAIM IS RETRACTED. Read the amendment at the foot of this page first.** The 1.2 GHz
+> even/odd inversion is real and reproduced; attributing it to **duty error** is not. A 10 dB comb-level
+> change collapsed it, and duty is level-independent by construction. Kept in place per the
+> never-delete rule — the measurements stand, the attribution does not.
 
 **Survey's pre-registered UHF discriminator, run. Their model is confirmed and my "duty is excluded"
 framing was wrong — duty is excluded as *dominant* below ~300 MHz and becomes *dominant* at UHF, exactly
@@ -121,3 +126,55 @@ pad change rather than a cable move. If ε is level-dependent, the clustering ma
 
 **Neither is runnable without Bob** — the third receiver needs the injector moved to the RSPduo with its
 antenna port terminated, and the pad sweep needs the attenuator changed.
+
+
+---
+
+## RETRACTED — the pad change kills the duty attribution, and the thread is parked
+
+Bob moved SDP1's pad 13 → 23 dB. Re-measured, pre-registering three hypotheses for how the even/odd
+ratio should respond to 10 dB less comb. **None matched.**
+
+| | 13 dB pad | 23 dB pad | predicted for 23 dB |
+|---|---|---|---|
+| 300 MHz (n = 9376) | +7.00 dB | **+8.76 dB** | +7.06 / −1.84 / −8.63 |
+| 1.2 GHz (n = 37500) | −1.94 dB | **+10.32 dB** | −1.94 / −4.62 / −9.37 |
+
+With less comb the even family got *relatively weaker* — by 1.8 dB at 300 MHz and **12.3 dB at 1.2 GHz**.
+Implied level exponents of the ratio: **+0.18 at 300 MHz, +1.23 at 1.2 GHz.**
+
+**Duty's even/odd ratio is level-INDEPENDENT.** So whatever produced the 1.2 GHz inversion is not duty,
+and the quantitative agreement reported above — a two-parameter fit landing within 1.1 dB of three
+points — was weaker evidence than I treated it as. **The inversion is real and reproduced; the
+attribution is withdrawn.**
+
+**What the level exponent points at instead:** second-order intermodulation of the comb *with itself* in
+the WBX front end. Two odd harmonics sum to an even one, which predicts ratio ∝ level¹ against the +1.2
+measured. That is **receiver-side**, which also accounts for Survey's finding that the implied duty error
+clusters by chain rather than by harmonic number.
+
+### The gate fired twice in ten minutes, and it mattered both times
+
+The first 1.2 GHz capture at 23 dB gave **+13.95 dB** with the even family only 13 dB above the floor —
+below my own 15 dB bar. A 16-second capture gave **+10.32 dB**. **A 3.6 dB error, in the direction that
+would have exaggerated the effect being claimed.** Detection count is part of the measurement.
+
+### PARKED — what a later session needs, and the one thing that must change first
+
+**The VOR antenna is still combined into WBX RX2**, so every number above was taken with an antenna
+sharing the port. That is a genuine confound and it must be removed before the level sweep is
+load-bearing:
+
+> **Terminate the combiner port the antenna feeds, keeping `SDP1 ──[pad]──► port A` and
+> `SDP0 ──[3 dB]──► port B` into WBX RX2.** Then four captures — 300 MHz and 1.2 GHz at two pads —
+> settle the level exponent cleanly.
+
+Three reasons the antenna matters: on-air signals give the front end extra mixing partners and
+comb-on-comb products land *exactly on the even harmonics*; the band changes between captures taken
+hours apart, so anything varying on air is folded into what is attributed to the pad; and the comparable
+2026-09-16 dongle dataset was taken **terminated**, so matching it is what makes the two chains
+comparable at all.
+
+**Standing honest position:** a term rising with n is present and dominates the even family at UHF and
+high comb level; it is **strongly level-dependent** and therefore not duty; a **flat-in-n** term is
+present at all levels; and δ = 212 ± 20 ps remains measured on the LFRX at HF and untested at UHF.
