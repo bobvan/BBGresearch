@@ -78,16 +78,40 @@ sidebands at ±k·4.46 kHz spoil a band ±16 kHz wide around every line, so a co
 grid arithmetic alone is a *lower bound*. **Only an on/off toggle is proof**: a 41 dB "carrier"
 ranked third in our own ledger for three weeks proved to be our own comb.
 
+And the discipline generalises into the survey's central methodological claim: **a
+stability-ranked survey is selectively blind to precisely the artefacts that matter, because the
+ranking criterion and the artefact signature are the same property — coherence with a receiver's
+own reference.** A spurious internal carrier does not merely intrude on such a survey; *it ranks
+well*, inheriting the stability of whatever generated it. So the top of the ranking is its
+least-verified part, and controls belong inside the ranking method rather than appended to it.
+Three measured instances: a **48 dB, 0.18 Hz-stable** 20 MHz "carrier" that was the *flattest* of
+eight bands across 68 minutes and grouped with the non-detections — not the time station, and
+ranked second-best on stability while it lasted; an SNR whose noise floor is an annulus median
+**that structurally excludes its own search window**, so the statistic *rises* as in-window
+interference worsens; and a per-band gain calibration that drove the weakest bands into
+compression, because maximising signal and preserving headroom pull in opposite directions and
+neither errors when the wrong one wins. Each inverts a naive procedure: **fading is a free
+liveness test** that outperforms an expensive terminated control because it needs only the
+variance of data already taken; a ratio measured *within* one signal must be taken at the
+**highest** level the converter accepts, not padded down, since a fixed-scale nonlinearity's
+relative contribution grows as the signal shrinks; and two interleaved conditions need **coprime
+periods**, or one nests silently inside the other and a cell of the design is never sampled.
+
 **Conditions and limits.** One site, one receiver chain, one metropolitan area. Levels are
 relative — dB over a local spectral median, not dBµV/m — so comparisons between channels sharing
-one capture hold and absolute field strength is not claimed. Campaigns run hours where an
+one capture hold and absolute field strength is not claimed; and that median is measured in an
+annulus *outside* the search window, so it estimates noise and not the discrete-spur background,
+which on an adjacent chain sits 11–14 dB higher. Blank-channel offsets now measure that background
+per band rather than inheriting it. Campaigns run hours where an
 occupancy survey runs weeks. Several rows are bounded by our antenna rather than by the signal
 and are marked as such.
 
 **Significance.** These observables are ~10⁶ finer than the broadcast-timecode literature's
 sub-millisecond figures, and the role table tells a network designer which stations to build
-against for *which purpose*. The holdover cadences size the node; the pitfall catalogue transfers
-unchanged to another city and receiver.
+against for *which purpose*. The holdover cadences size the node. And the blindness result is
+transferable in a way a list of mistakes is not: any survey that ranks candidates by stability
+will promote its own instrument's artefacts first, so the controls above are a requirement of the
+method rather than local hygiene.
 
 
 ---
