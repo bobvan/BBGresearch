@@ -94,16 +94,29 @@ carriers rather than any transmitter's. **Four of the seven weather frequencies 
 re-used by two sites**, which is a confound for any carrier measurement on them and one we had not
 accounted for.
 
-**And geography makes a common standard for that service implausible on its face.** Its eleven
-transmitters occupy eleven distinct sites spanning ~130 miles. Distributing one physical reference
-across that to 300 W unattended sites is not credible; **the only mechanism that scales is
-per-site GNSS discipline — which is precisely the kind of sharing that is worthless here**, since a
-spoofed or jammed GNSS takes every site together and that is the failure the integrity role exists
-to survive. *For a geographically distributed service, finding a shared reference would be bad
-news rather than good:* the useful sharing is a common **local** standard, and distance rules it
-out. That reasoning generalises to any wide-area broadcast service and predicts where sharing
-*could* exist — co-sited or campus-scale transmitters, which is also where received strength makes
-them hardest to separate.
+**And geography makes a common *local* standard implausible for that service, which matters less
+than it first appears.** Its eleven transmitters occupy eleven distinct sites spanning ~130 miles;
+distributing one physical reference across that to 300 W unattended sites is not credible, so the
+only mechanism that scales is **per-site GNSS discipline**. That is not a weakness, and saying so
+requires subdividing GNSS failure — which is the distinction the whole case rests on:
+
+**Local, sub-metro denial is the routine threat, and it is what BBG targets.** Jamming, spoofing,
+urban canyon, indoors: transmitters outside the affected area keep good GNSS, and the broadcast
+carries that time **across the denial boundary**. The reference is not gone, it is *elsewhere*. For
+this class, **a geographically distributed, GNSS-referenced transmitter network is exactly what is
+wanted**, and the ~130 mile dispersion is the **asset** — no sub-metro event covers eleven sites,
+so a healthy reference is guaranteed to exist somewhere in the network. A common *local* standard
+would be **worse** here, not better: one more clock not traceable to UTC, when UTC is the
+deliverable. **Metro-wide or systemic loss is the other class**, every site loses reference
+together, broadcast only extends holdover, and we say so.
+
+**The sign of "is GNSS discipline good news?" therefore inverts by role** — which is the same
+inversion this abstract is built on, applied to infrastructure rather than to stability.
+Independence from GNSS is what **integrity cross-check** needs and the only role that needs it;
+holdover, ambiguity bootstrap and outdoor→indoor transfer all want a transmitter whose time *is*
+GNSS time, sited outside the outage. A shared *local* standard remains predictable where it could
+exist — co-sited or campus-scale transmitters, which is also where received strength makes them
+hardest to separate — but that is a rarer and narrower benefit than intra-metro transfer needs.
 
 **Key innovative steps.** Fitness-for-role as the organising frame, with a distinct ranking
 currency per role; a failure-mode taxonomy mapping *why* a carrier is unusable onto *which*

@@ -390,16 +390,41 @@ Two things worth keeping:
 > | **each site independently GNSS-disciplined** | **the only mechanism that scales** |
 > | free-running per site | plausible, and gives **no** sharing |
 >
-> **The middle row is the trap, and it is the durable point.** "Shares a reference" *via GNSS
-> discipline* is the one kind of sharing that is **worthless for GNSS backup** — a spoofed or
-> jammed GNSS takes every site together, which is the failure the integrity role exists to
-> survive. **For a geographically distributed service, finding a shared reference would be bad
-> news rather than good.** The useful sharing is a common *local* standard, and distance rules it
-> out.
+> ### ⚠ CORRECTED SAME DAY — I had the middle row exactly backwards (Bob, 2026-09-25)
 >
-> That also predicts **where** sharing could exist: co-sited or campus-scale transmitters — which
-> is exactly where received strength makes them hardest to separate, and why this ledger's
-> detectability bound felt load-bearing before the geography was checked.
+> I wrote that per-site GNSS discipline is "the one kind of sharing that is worthless for GNSS
+> backup", because a spoofed GNSS takes every site together. **That is true only for one of the
+> two failure classes, and it is the one BBG is not aimed at.** GNSS failures must be subdivided,
+> and the split is Bob's own and is the project's central framing:
+>
+> | failure class | frequency | what a GNSS-referenced distributed network does |
+> |---|---|---|
+> | **local / sub-metro** — jamming, spoofing, urban canyon, indoors | **the routine threat** | **exactly what we want.** Sites outside the affected area keep good GNSS, and the broadcast carries that time **across the denial boundary**. The reference is not gone; it is *elsewhere*. |
+> | metro-wide or systemic | rare | every site loses reference together; broadcast only extends holdover, and the circularity objection holds. Admitted. |
+>
+> **So geographic spread is the ASSET, not the obstacle.** Eleven weather transmitters over
+> ~130 miles cannot all sit inside a sub-metro jamming footprint — that dispersion is precisely
+> what guarantees a healthy reference somewhere in the network. A common *local* standard would be
+> **worse** for this purpose, not better: it would be one more clock not traceable to UTC, when
+> UTC is the thing we are trying to deliver.
+>
+> **Where my error came from is worth recording, because this ledger's whole organising device is
+> the one I tripped over: I applied the INTEGRITY column's currency to the TRANSFER roles.**
+> Independence from GNSS infrastructure is what integrity cross-check needs and the *only* role
+> that needs it. Holdover extension, ambiguity bootstrap and outdoor→indoor transfer all want the
+> opposite — a transmitter whose time *is* GNSS time, sited outside the outage. Ranked by role the
+> orderings invert, and that includes the sign of "is GNSS discipline good news?"
+>
+> **What survives unchanged:** the 8.5 ppb retraction (162.525 is two co-channel transmitters, so
+> the measurement was never well-defined), and the prediction of **where** a common *local*
+> standard could exist — co-sited or campus-scale transmitters, which is where received strength
+> makes them hardest to separate. That prediction is now a statement about a *different and rarer*
+> benefit than the one that matters for intra-metro transfer.
+>
+> ⚠ **And note where this framing was living.** The local/global decomposition is recorded in the
+> agent-facing memory store as "the most important framing in the document" — and appears **nowhere
+> in `docs/`**. That is why it did not shape the abstract: the committed record never carried it.
+> Fixed here; it belongs in the charter or the design record, not only in a capped index.
 
 Geometry bonus: four weather transmitters give **HDOP 1.07**, better than the TV sites
 (*derived*).
