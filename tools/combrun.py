@@ -28,7 +28,20 @@ import argparse, json, math, os, sys, time
 import numpy as np
 sys.path.insert(0, "/home/bob"); sys.path.insert(0, "/home/bob/tools")
 from radiolock import radio
-from rtldirect import Rtl
+# CAPTURE IMPORTS ARE LAZY-TOLERANT, 2026-09-24. `from rtldirect import Rtl` at module level
+# made this file unimportable wherever librtlsdr is absent -- which now includes the bench
+# itself, since no RTL-SDR is on any bus. That took the ANALYSIS half down with the capture
+# half: `zp_spectrum` and `peak_at` are pure numpy and are the estimators our own record says
+# to use in preference to a hand-rolled interpolator, so a dongle library must not gate them.
+# Failing here also fails LOUDLY AND LATE -- at the first call rather than at import -- which
+# is the right time, because a caller that only analyses never reaches it.
+try:
+    from rtldirect import Rtl
+except OSError as _e:                                    # librtlsdr not present
+    _RTL_IMPORT_ERROR = _e
+
+    def Rtl(*a, **k):                                    # noqa: N802 -- matches the class name
+        raise OSError(f"rtldirect unavailable in this process: {_RTL_IMPORT_ERROR}")
 import combcompress as cc
 
 COMB_HZ = 32000.0
