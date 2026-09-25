@@ -180,3 +180,15 @@ RSPduo 1905005D32 · `mode=ST` · Tuner 1 50 Ω · RFGR 0 · AGC off · 2.000 MS
 1.536 MHz bandwidth · CS16 native · 2.2 s captured, 524 ms analysed, 2 blocks per
 point · 32 kHz GNSS-disciplined comb, **13 dB pad** · NewHat · `tools/rspclock.py`
 and `tools/rspbands.py` at this commit.
+
+---
+
+## Headline figure, added 2026-09-25 when the distilled memory graduated here
+
+The RSPduo's compression is set by **one fixed internal limit at a 65–69 dB line level**, not by a
+per-band threshold: P1dB sits at IFGR 43 / 43 / 29 / 37 for 10 / 80 / 190 / 521 MHz, which are four
+different gain settings reaching the **same** internal ceiling. Operationally: **keep ADC peak under
+0.4.**
+
+The 65–69 dB internal-limit figure is what makes the four P1dB numbers one fact rather than four, and it
+was absent from this page.

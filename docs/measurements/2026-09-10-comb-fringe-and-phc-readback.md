@@ -108,3 +108,14 @@ single measurement cannot separate. **τ is static while T slides**, and τ addi
 depends on sample rate while T does not — so measuring at two sample rates in quick
 succession should separate them. That is the route to calibrating the X310 from the comb
 rather than from a pulse, and it is the obvious next experiment.
+
+---
+
+## Headline figure, added 2026-09-25 when the distilled memory graduated here
+
+Fringe search recovers comb delay to **1.2–2.4 ns** where phase unwrapping aliases by construction. The
+PHC frequency readback resolves the integer wrap and flags a rate change, but it is **250× too coarse to
+carry the phase itself** — so it is a wrap resolver, never a phase source.
+
+The 250× factor is the reason the readback cannot substitute for the fringe search, and it was absent
+from this page.

@@ -96,3 +96,15 @@ the VHF arm is run.
 Two of three arms are solid, the mechanism for simultaneous capture works, and the method
 itself is worth 2–4 ns. The third arm needs the absolute epoch identification resolved
 before the splitter is moved to the WBX for VHF.
+
+---
+
+## Headline figure, added 2026-09-25 when the distilled memory graduated here
+
+**The comb+PPS chain on an RTL-SDR agrees with a GPS-disciplined X310 to 11 ns** — and the **350 ns**
+that preceded that number was the **DDC LO phase**, which is arbitrary on every capture for a tuned
+receiver and is removed by the comb's common-mode phase.
+
+Recorded explicitly because the figure was absent from this page while the memory index carried it. It
+is a headline result of the project, so it must live where it can be found rather than only in a
+one-line index entry that is about to be removed.
