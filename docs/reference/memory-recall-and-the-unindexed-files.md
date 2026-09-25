@@ -173,25 +173,64 @@ pointer-into-an-unindexed-file problem recorded above, one level further out.
 **The rule to add:** when content moves *into* a kept file, update that file's `MEMORY.md` hook
 as well as its `description:`. A merge is not finished at the record.
 
-### The hook has a second, harder constraint: it is length-capped and the enumeration IS the index
+### ~~The hook has a second, harder constraint: it is length-capped and the enumeration IS the index~~
 
-Hooks are kept under 150 characters. An enumerating hook — *"usbfs stall, `-g 0` means AGC, `-n`
-broken, DVB blacklist"* — is therefore a **fixed-size list of search terms**, and adding a term
-means removing one. That is a real editorial decision, not a formatting chore:
+> **CORRECTED 2026-09-25, same day, before anyone acted on it.** The trade-off described below
+> **does not exist.** I measured the 150-character guideline against the **whole `MEMORY.md`
+> line** when it is stated on the **hook** — the text after the `— ` — and the line carries a
+> 61-character `- [Title](file.md) — ` prefix. So the old four-trap hook was **87 characters, not
+> 148**, and there were 63 characters free the entire time. All six traps fit with nothing
+> dropped, `usbfs stall` and `DVB` included:
+>
+> `— SIX: usbfs stall, \`-g 0\`=AGC, \`-n\` broken, DVB, \`-D\` takes no arg, soname .so.0. Read before any SDR capture.`
+>
+> **109 hook characters.** For scale: across the 107 hooks in the index the median is **74** and
+> the longest is **257** — so the guideline is loose in practice as well as un-breached here. The
+> scarcity was false twice over. Caught by the lead before it hardened into guidance.
+>
+> **The three-layer finding above STANDS** — the hook genuinely had not been updated, and that is
+> the durable point. What was wrong was my analysis of the *fix*.
 
-- An enumeration **falsely implies completeness.** Four named traps in a record that holds six
-  reads as "these are the four", so `SIX traps incl. …` is more honest than a longer list of
-  four.
-- **Which terms survive the trim is a retrieval decision.** Prefer the trap that presents as a
-  *hang or a plausible wrong number* over the one that presents as an error — the former is what
-  someone searches for having no idea what is wrong. By that test "usbfs stall" outranks "DVB
-  blacklist".
-- Keep the **imperative** (*"Read before any SDR capture"*) over any enumerated term, per the
-  existing cut-the-narrative-never-the-imperative rule.
+**What the error is worth keeping for: a length constraint measured against the wrong span
+manufactures a false scarcity, and the scarcity then pressures you to drop exactly the
+highest-value content.** I was one step from recommending that `usbfs stall` be deleted from the
+index — the single best search term in the record, because it presents as a *hang* rather than an
+error — in order to satisfy a limit that was never binding. Same family as gating on the wrong
+statistic: the arithmetic was right and the span was wrong, so the answer was confidently wrong
+with nothing in it looking wrong.
 
-**And note the constraint that bites is the 150-character guideline, not the byte cap.** With
-~8,800 bytes of headroom, seven more characters cost nothing against the cap; they cost
-scannability, which is what the guideline is actually protecting. Worth saying out loud because
-the two limits have been conflated before, and they call for different judgements — the cap is a
-hard silent-truncation boundary, the guideline is a readability preference that a high-value
-search term can legitimately outweigh.
+**And the failure was self-confirming, which is the part with a reusable tell.** I generated three
+rounds of candidates and every one came back OVER — 149, 151, 155, 156, 157, 159, 166, 176 — and
+those repeated failures *felt like* mounting evidence that the constraint was real and tight. They
+were all the same error, eight times. Notice the shape: a constant 61-character prefix added to
+every candidate moves the whole family by the same amount, so they cluster just past the
+threshold. **When every candidate fails by a similar small margin, suspect the measurement, not
+the candidates** — clustering near a limit is what a constant offset looks like, and a constant
+offset is an *intercept* (see `slope-estimator-not-point-estimator`, which records the same
+arithmetic in an estimator rather than a guideline).
+
+**Practically: measure the span the guideline names.** Quote the guideline's own words before
+applying it. This one says *"Keep hooks <150 chars"*, and the same header defines the format as
+`- [Title](file.md) — hook`, so the file itself says which span is meant. I had both lines in
+context and applied the number without re-reading the noun it attached to.
+
+### What is still true about editing a hook
+
+Stripped of the false scarcity, two of the editorial points survive on their own merits and one
+does not:
+
+- **An enumeration implies completeness.** Four named traps in a record holding six reads as
+  "these are the four". `SIX: …` fixes that by stating the count, which is better than either a
+  longer list or a truncated one. **Survives — it was never a length argument.**
+- **Keep the imperative over any enumerated term** (*"Read before any SDR capture"*), per the
+  existing cut-the-narrative-never-the-imperative rule. **Survives.**
+- ~~Which terms survive the trim is a retrieval decision, preferring the trap that presents as a
+  hang.~~ **Moot here** — nothing had to be trimmed. The *principle* is sound if a hook ever does
+  overflow, but it must not be reached for before checking whether the limit binds at all.
+
+**And keep the two limits distinct**, which is what made the error possible: the **24,400-byte
+cap** on the whole file is a hard boundary that silently truncates, while **<150 characters per
+hook** is a readability guideline. They differ in span, in units, in consequence, and in how
+strictly they are enforced. Conflating them has now caused trouble twice in this repo — once by
+reading the cap as 24.4 × 1024 and dropping four entries, and once here by reading the guideline
+against the wrong span and nearly dropping the best search term in a record.
