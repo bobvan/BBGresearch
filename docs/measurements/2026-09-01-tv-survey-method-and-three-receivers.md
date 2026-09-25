@@ -1,0 +1,302 @@
+# Survey method, and the same channels on three receivers — X310, RSPduo, $25 dongle
+
+*Graduated 2026-09-25 from `tv-survey-method`, `rspduo-atsc-differential`, `dongle-atsc-cheap-node`
+and `atsc3-rf12-search`. Four ORIGINAL-kind entries: the memories were the record. Full bodies read.*
+
+## 1 · The survey method: four designs failed first, and each produced plausible wrong answers
+
+**Wide slices, not per-channel retunes.** A 25 MS/s slice spans four 6 MHz TV channels, so the whole
+VHF+UHF plan takes ~13 slices (26 captures with the dual-LO check) instead of ~70 retunes. 0.5 s per
+capture gives 2 Hz resolution, ample for detection.
+
+**Dual-LO spur rejection.** Capture every slice at two LO placements offset by a **non-round** amount
+(211 kHz). A real transmitter sits at the same **absolute RF** frequency both times; a receiver spur
+sits at a fixed **baseband** offset and therefore moves in RF. Keep only lines matching within 25 Hz.
+
+### ⚠ The four failure modes
+
+1. **Retuning kills the X310.** ~280 tune requests backed up the RFNoC command queue — *"Control
+   operation timed out waiting for space in command buffer"* — and every channel from ch19 onward
+   failed. **Minimise retunes; that is the binding constraint, not throughput.**
+2. **Round LO offsets land on spurs.** Placing the pilot at +500 kHz from the LO put the search
+   window on receiver spur content, producing *identical* "offsets" on several channels at once:
+   **+2424.24 Hz on ch12/13/15**, **−221.25 on ch17/18**, **+11.34 at 54.9 dB on ch18/19/20.**
+   **Identical offsets across different channels is the tell.**
+3. **Requested LO ≠ actual LO.** Computing RF as `requested_lo + baseband` made two measurements
+   disagree by the difference in their LO errors, so the matcher **rejected genuine 42 dB pilots.**
+   Always use `get_rx_freq()`.
+4. **Naive verdict logic.** Comparing single peaks and demanding agreement labels a channel a spur
+   whenever a stronger spur masks the pilot in *one* of the two measurements. Take the top ~12 peaks
+   from each and match by RF.
+
+### The wide sweep is the better tool, and it found our own reference
+
+`scan_lines2.py` (25 MHz slices, 1.5 s settle, dual LO, 150–600 MHz) found **230 matched lines in
+~4 minutes** and filled every gap the per-channel survey missed (ch26, 27, 28, 32, 33, 34).
+Categorised: **20 ATSC pilots** (all ending in `.30944` — the pilot offset is a signature),
+**27 lines that are our own 10 MHz reference comb**, and **183 unidentified**.
+
+⚠ **The strongest line in the entire sweep was 600.00000 MHz at 72.9 dB — our own reference**, which
+is exactly the contamination that would otherwise be logged as a transmitter.
+
+Merging survey and sweep gives **25 ATSC pilots**. No pilot on ch2, 3, 4, 5, 8, 9, **12**, 13, 15, 16.
+Strongest unidentified: **549.44799 MHz at 69.0 dB**. Note `518.30885` fell outside a 400 Hz
+classifier window — that is ch22, genuinely ~590 Hz off, which independently confirms its offset.
+
+**19 confirmed pilots at t0** (VHF dipole on RX2, gain 31.5 dB). Cross-checks validating the method:
+**ch7 at +110.58 Hz** (independently +110.5 with a different antenna and method) and **ch22 at
+−588.23 Hz** (earlier −588). Strongest: ch35 59.2 dB, ch19 57.2, ch22 53.3, ch25 52.5, ch24 51.9,
+ch23 48.7. Near nominal: ch10 +5.3 ppb, ch11 +1.6, ch14 +6.1, ch23 +8.3. Far off: ch7 +634 ppb,
+ch22 −1135, ch17 −452, ch25 −436.
+
+### ⚠ The survey CANNOT measure drift — twice, the bin was the limit
+
+0.5 s at 25 MS/s gives **~3 Hz bins**. Repeating two hours later produced a drift column reading
+**exactly 0.000 Hz on 7 of 8 channels** — not stability, both measurements landing in the same bin.
+Only ch35 moved (−1.49 Hz).
+
+Moving to 8 s at 1 MS/s (**0.238 Hz** bins) did it again: **four of five channels reported exactly
+0.000 Hz** and ch21 moved exactly one bin (+0.239 Hz) — a **bound** (<~0.5 ppb over 15 min at
+500 MHz), not a measurement. **Fix: parabolic interpolation on the log-magnitude**, which with
+54–68 dB peaks resolves ~1/100 of a bin. Sub-bin fractions then spread across **−0.372…+0.399**,
+confirming genuine interpolation rather than snapping to bin centres.
+
+**Use the survey for DETECTION and coarse offset (±3 Hz); use the 8 s interpolated tool for drift.**
+Interpolated baseline g1, 2026-09-01 10:19:45: ch17 −220.8708, ch19 −46.3125, ch21 −18.3370,
+ch22 −589.1371, ch23 +3.1710, ch24 −41.1551, ch25 −233.9979, ch31 −103.6734, ch35 −61.4447 Hz.
+(Earlier non-interpolated: ch17 −220.871, ch19 −46.110, ch21 −18.454, ch22 −588.989, ch23 +3.242,
+ch24 −41.103.)
+
+⚠ **Two RFNoC repeat offences.** `get_rx_stream()` must be called **ONCE** — calling it again on the
+same port raises *"Attempting to reconnect output port"*. Already recorded once and re-committed
+anyway in a band scanner that recreated the streamer per band. **Create the streamer once and change
+`set_rx_rate` underneath it.** And UHD wants larger socket buffers than the default:
+`net.core.wmem_max=8388608` / `rmem_max=33554432` removed a class of short-capture failures.
+
+## 2 · RSPduo: the first true transmitter-to-transmitter differential
+
+Folded-T through a 3 dB resistive splitter to both tuner inputs. Detected as `1df7:3020`, serial
+**1905005D32**. Debian ships nothing for SDRplay: API **3.15.2** (the standalone API, *not* the
+`install.sh` that installs the SDRconnect GUI) plus **SoapySDRPlay3 0.5.2** built from source.
+
+⚠ **Two gotchas.** `SoapySDR.Device(<enumerate dict>)` fails with "no match" — use the **string**
+form `"driver=sdrplay"`. And **gain is INVERTED**: Soapy's value behaves as gain *reduction* — gain 0
+gives −12.6 dBFS, gain 48 gives −64.8 dBFS. **Low number = sensitive.** An autogain written for the
+RTL-SDR picks exactly the wrong end.
+
+**Mode determines bandwidth, and this is the key fact:**
+
+| mode | channels | max rate |
+|---|---|---|
+| `MA` (Master) | 1 | 2 MSps |
+| `DT` (Dual Tuner) | 2 coherent | 2 MSps each |
+| *(omit mode)* single tuner | 1 | **10.66 MSps** |
+
+**At 8 MSps the window spans 523.309–531.309 MHz, holding ch23 and ch24 in ONE capture through ONE
+LO** — the result the RTL-SDR could never produce. Pilots at **−2.9 and −47.7 Hz** from nominal,
+lines 54/58 dB.
+
+- **Static differential: measured spacing − 6 MHz = −44.8 Hz ≈ 85 ppb.** FM's two stations were
+  3500 ppb apart, so **ATSC is ~40× tighter**, measured directly.
+- **Accidental validation:** between runs the RSPduo LO drifted ~18 Hz (both pilots moved together)
+  but the **difference reproduced to 0.1 Hz** (−44.56 vs −44.44). Exactly the common-mode
+  cancellation the architecture rests on.
+- **720 s phase run: differential TDEV 299 ps at τ = 1 s** (ADEV 5.18e−10) against FM's 13300 ps —
+  **44× better.** Differential ADEV roughly *flat* at 3–5e−10 from τ = 1 to 200 s: flicker frequency.
+- ⚠ **Still not LO-limited:** per-station scatter 243° and 148° gave a differential of **264°** —
+  *worse* than either, combining in quadrature. Independent per-transmitter and propagation effects
+  dominate, as with FM.
+- Pilot amplitude fades: **p10/median ~0.3**, so availability is the weak point, not precision.
+- ⚠ **Rb caveat:** the RSPduo's external reference input expects **24 MHz**, not the 10 MHz a lab Rb
+  provides. Verify before wiring.
+- `duo_pilots.py` must accumulate the single-frequency DFT **chunk by chunk** — buffering a whole
+  second of 8 MSps (64 MB) and concatenating cannot keep up and the stream overflows. Runs at 0.99×
+  realtime with 1 discarded chunk in 720 s.
+
+### ⭐ This is independently confirmed 26 days later, by a different receiver
+
+The **2026-09-24/25 overnight run** measured the *same* ch23/ch24 pair on the X310 WBX at 12.5 MS/s
+through a VOR dipole, 2565 blocks over 10.74 h:
+
+| | date | receiver | differential |
+|---|---|---|---|
+| RSPduo, 8 MS/s, folded-T via splitter | 2026-08-30 | RSPduo | **−44.80 Hz = −84.48 ppb** |
+| X310 WBX, 12.5 MS/s, VOR dipole | 2026-09-25 | X310 | **−44.38 Hz = −83.696 ppb** (sd 0.199) |
+
+**Agreement 0.42 Hz = 0.78 ppb across 26 days**, and the RSPduo figure was quoted only to 0.1 Hz, so
+most of that gap is the older measurement's resolution rather than drift. **Different receiver,
+antenna, sample rate and analysis chain.**
+
+**Two things follow.** The overnight result is independently confirmed — which matters because a
+single night cannot distinguish a real offset from a systematic. And **the pair's relative offset is
+stable over WEEKS while being nowhere near zero**, which is a stronger form of the
+no-shared-reference finding than one night can support: they are not locked to each other, yet
+neither wanders much relative to the other. See
+[`the overnight differential`](2026-09-24-atsc-ch23-ch24-overnight-differential.md).
+
+## 3 · A $25 dongle holds the pilot for six hours — *already in the record*
+
+**This one is DERIVED, not original**: both results have full pages already, and this section
+deliberately does not restate them.
+
+- [`2026-09-16-pn511-on-a-dongle.md`](2026-09-16-pn511-on-a-dongle.md) — PN511 on six UHF channels
+  on one RTL-SDR at 2.4 MS/s, **ch22 20.2σ on 83/83**, and the negative that matters: **ch10 has
+  the highest pilot of all seven (54.3 dB) and 7.8σ on 0/83 field syncs**, while ch33's pilot is
+  **20.5 dB weaker and detects on 25/83**. Carrier strength is not payload strength.
+- [`2026-09-16-overnight-atsc-on-a-dongle.md`](2026-09-16-overnight-atsc-on-a-dongle.md) —
+  2160 blocks, zero failures, **availability 100%**, σ median 20.10 → 20.07 through 7.1 dB of
+  pilot fading; steady-state **TDEV 1.0 ns @10 s**, re-observe **~75 s for 10 ns**; NOAA weather
+  radio for contrast was usable in **28% of 50 ms blocks**.
+- [`2026-09-16-comb-reaches-uhf.md`](2026-09-16-comb-reaches-uhf.md) — the retraction that matters
+  architecturally: **the comb IS visible at UHF** (+15.7 dB at 521 MHz, +13.2 at 545 at 22.9 dB
+  tuner gain; useful gain starts ~16.6 dB). The superseded claim was built on an **odd-vs-even**
+  control, invalid at high harmonic number — see §5.
+
+**What only memory held, and therefore what actually had to move:**
+
+⚠ **THE FIRST HOUR IS WARM-UP AND MUST BE DISCARDED** — within-hour sd falls **14.49 → 1.81 ppb**
+across hours 0→5, total drift +0.082 ppm, and steady state is ~2× better at long τ. This is a
+**method directive** for every cheap-node run, not a statistic about one run.
+
+⚠ **Every dongle figure is an UPPER BOUND on the transmitter**, because the dongle's TCXO is in all
+of them and that run did not reference it. The comb retraction above is what makes the follow-up
+possible: a comb-referenced repeat would separate transmitter from receiver, and that is the
+measurement this run could not make.
+
+⚠ **The two-dongle hang is SUPERSEDED, not merely stale.** The memory carried it as a hazard plus
+two change notices (2026-09-22 separate xHCI root hubs, 2026-09-23 that topology already gone).
+[`2026-09-20-two-dongle-concurrency.md`](2026-09-20-two-dongle-concurrency.md) settles it: they no
+longer hang, they **fail fast at OPEN**, and the block is **tuner-specific** — concurrent direct
+sampling is clean 15/15, skew median 0.10 ms. **Do not quote the bus assignment from any of those
+readings; re-measure it.** A lock registry lists BBG1/BBG2 as FREE whether or not they are plugged
+in — vocabulary, not presence.
+
+## 4 · RF 12 / ATSC 3.0: a well-characterised null, and two retractions worth keeping
+
+The null itself is recorded in the ledger (§9) and the
+[Chicago TV survey page](2026-08-31-chicago-tv-survey-stability-geometry.md): **no 8VSB pilot at
+204.309441 MHz** (correct by construction — ATSC 3.0 is OFDM), wideband power equal across RF10–13 within
+noise (25 MS/s, **even** decimation 8, one capture: RF10 **+1.61**, RF11 **+1.80**, RF12 **+1.29**,
+RF13 **+0.00** dB), a cyclic-prefix detector scoring the **empty** channel as high or higher, and
+antenna-minus-terminated showing only the antenna's own roll-off. What follows is what those pages
+do **not** carry.
+
+### The key asymmetry: why 8VSB is easy and ATSC 3.0 is hard
+
+An **8VSB pilot is a coherent CW line**: at ~3 Hz resolution it stands about **51 dB above its own
+signal's data spectral density**, so a weak LPTV station shows a strong pilot while its 6 MHz
+haystack sits *below* the noise floor. That is why pilots were detectable on RF 7/9/10 while **no
+VHF channel shows a visible haystack at all — including RF 10, which definitely transmits.**
+⚠ **So "no haystack" proves nothing about occupancy.** **OFDM has no coherent line to integrate**,
+so detecting ATSC 3.0 below the noise floor requires exploiting structure — exactly what BPS
+receivers do.
+
+### ⚠ Two measurement traps
+
+1. **Odd decimation corrupts occupancy tests.** At 8 MS/s the decimation is 25 (odd) and UHD warns
+   of CIC passband rolloff. An occupancy metric comparing in-channel power against band edges then
+   measures **the receiver's own filter skirt** — it produced a bogus **"+10.7 dB occupied, smooth
+   dome"** on RF 12. Use even decimations and compare channels within one capture.
+2. **A strong CW carrier flattens the CP metric.** RF 10 scored *lowest* (1.28–1.38) not for lack
+   of structure but because its 8VSB pilot makes `x[n]·conj(x[n+L])` uniform, raising the mean. A
+   useful control — **but do not read low peak/mean as "no signal".**
+
+Detector figures, for the record: peak/mean at Nfft 8192/16384/32768 with lag = round(Nfft×25/6.912)
+gave RF12 **3.14/4.18/3.51** against empty RF13 **3.23/3.41/5.80**. Antenna delivery (RX2 vs CAL)
+is flat: +36.1 dB at 186 MHz, +40.9 at 192, **+35.5 at 204, +35.3 at 207**. Per-channel
+antenna-minus-terminated across 195–219 MHz declined smoothly +37.4 → +31 dB: RF10 +36.75,
+RF11 +32.95, RF12 +35.23, RF13 +33.53 dB.
+
+### ⚠⚠ TWO RETRACTED OCCUPANCY CLAIMS — kept per the retraction rule
+
+Bob fitted a dipole with **34 in per side** (a half-wave for ~87 MHz; ch12 wants ~13.5 in, so at
+207 MHz each leg is ~0.6 λ). It changed the pattern, and **two attempts to claim RF 12 occupied
+had to be withdrawn.**
+
+1. **RETRACTED — "RF12 is occupied, +5.5 dB".** LO at 210 MHz gave RF12 − RF13 = +5.5 dB. Varying
+   the LO showed the excess tracks **where the channel sits in the window**, not which channel it
+   is: **+7.7 dB with RF12 low in the window, +1.0 dB centred, +1.4 dB high.** The low half of
+   every window reads several dB below the high half, and **RX2−CAL does not cancel that
+   asymmetry.**
+2. **RETRACTED as uninformative — the per-channel-centre measurement.** Tuning each channel on its
+   own centre gave excellent repeatability (spread **0.02–0.33 dB**) and a self-contradictory
+   answer: **RF10 read LOWEST (+30.9 dB) despite carrying WTVK's 37.5 dB pilot, while RF9 read
+   HIGHEST (+39.8 dB) with its pilot down at noise.**
+
+**The metric measures the ANTENNA'S FREQUENCY RESPONSE, not occupancy** — the ~9 dB spread across
+RF9–RF13 is where the dipole is efficient (peaking 186–192 MHz). ⚠ **A repeatable number is not a
+meaningful one**, and that is the whole lesson: retraction 2 had *better* precision than
+retraction 1 and was no more informative.
+
+### The real constraint is the ANTENNA, not the analysis
+
+The antenna sits **~35 dB above a terminated load on ambient noise alone**, and every TV signal
+here is beneath that. Only coherent pilots escape, buying ~51 dB of integration gain. Working back
+from WTVK's **45 dB pilot** gives a wideband SNR of about **−6 dB** — six dB *below* the noise
+floor. ATSC 3.0 has no equivalent line, so **it cannot appear**, and no amount of further
+processing changes that.
+
+**So the highest-value next step is a proper VHF-high directional antenna** aimed at the downtown
+antenna farm — **not more signal processing.** WBBM is full power; with a real antenna it should be
+obvious rather than marginal.
+
+**Then** the detector: an **ATSC 3.0 bootstrap correlator** (A/321) — 4 symbols of 500 µs at each
+frame start, 4.5 MHz wide, sample rate 6.144 MHz, 2048-point IFFT with cyclic prefix/suffix,
+symbol 0 built on a Zadoff-Chu sequence. Matched filtering buys perhaps **25–30 dB over 500 µs**
+where CP autocorrelation buys nothing. A crude "edge-quiet" detector was also tried (the bootstrap
+is 4.5 MHz while the payload fills ~5.83 MHz, so channel edges go quiet ~2 ms per frame) and needs
+raw SNR we do not have — **edge/core stayed within 1.2 dB over 2 s.**
+
+**Standing: occupancy unresolved, and it is ANTENNA-limited before it is detector-limited.**
+
+
+## 5 · The comb-coincidence formula, corrected — and the correction axis is HARMONIC NUMBER
+
+A survey must know which of its "carriers" are its own comb. The rule as first written:
+
+> With PEROUT frequency `f` and channel spacing `s`, coincidences repeat every `f/gcd(f,s)`
+> channels — every **800 kHz** for 32 kHz against the 25 kHz VHF grid.
+
+**Caleb's correction (2026-09-25) is right in mechanism.** The i210 forces 50% duty
+(`PTP_PEROUT_DUTY_CYCLE` → `EOPNOTSUPP`) and a 50% square has **odd harmonics only**, so the line
+set is 32 kHz × odd. Solving `32000(2k+1) = 25000m` under that parity constraint, the step in
+harmonic number is 25 — itself odd — so coincidences **alternate odd/even** and the surviving ones
+repeat every **1.6 MHz**, not 800 kHz. The clean statement, which cannot be misapplied: **solve on
+the LINE SET, not the PEROUT frequency.**
+
+### ⚠ But the suppression is NOT a constant 43 dB, and that changes the conclusion
+
+A 50% square has no even harmonics only if the duty is *exactly* 50%. With duty error δ the even
+coefficient goes as `sin(πnd)`, giving an even/odd amplitude ratio of **|tan(πnδ)| ≈ πnδ** — it
+**grows linearly with harmonic number** and is unbounded. This is the same mechanism that forced the
+dongle UHF retraction in §3, where n ≈ 16,000–17,000 made the odd/even discriminant collapse
+entirely. **Our measured duty error is 6–28 ppm** (the seven-discriminant inversion).
+
+Evaluated at the harmonic numbers actually in play:
+
+| harmonic n | regime | even family suppressed by |
+|---|---|---|
+| 313 | HF, direct sampling | **31–45 dB** |
+| 1000 | low VHF | 21–35 dB |
+| **3750–5075** | **VHF air/marine band — the case at issue** | **6–23 dB** |
+| 16000 | UHF | 0–10 dB (**inverts**: even can exceed odd) |
+
+**So Caleb's ~43 dB holds only at low harmonic number.** At the VHF harmonics of his own six-entry
+table the even family is **6–23 dB down**, which means **120.000 MHz is DOWNGRADED, not removed** —
+a 9 dB-down coincidence is still a coincidence in a weak-signal survey.
+
+**And his measured +9 dB is explained by the duty error alone**, with nothing left over: at
+n = 5075 the prediction from 6–28 ppm is **6.4–20.4 dB down**. He attributed it to front-end
+nonlinearity inflating the even family 17×; the duty error covers it without invoking the front end
+([[diagnostic-tells]] — one cause explaining a symptom fully).
+
+### The rule to carry
+
+**The axis is harmonic number `n = f_RF / f_comb`, not the front end.**
+
+- **n ≲ 1000** (direct sampling, HF): plan on **1.6 MHz** — the even family is genuinely 20–45 dB
+  down and safe to discount.
+- **n ≳ 3000** (VHF and above, any receiver): plan on **800 kHz** — assume *every* coincidence is
+  real, because the duty error has lifted the even family to within ~10–20 dB.
+- **Never treat "odd harmonics only" as exact at high n.** It is the assumption that produced a
+  retracted UHF negative once already.

@@ -101,6 +101,30 @@ compression knee.
 32 kHz against the 25 kHz aviation/weather grid, which also takes **120.000, 120.800, 122.400,
 125.600 and 127.200 MHz.**
 
+> ### ⚠ CORRECTION 2026-09-25 — the formula needs the LINE SET, and the fix is n-dependent
+>
+> Caleb pointed out that the i210 forces 50% duty (`PTP_PEROUT_DUTY_CYCLE` → `EOPNOTSUPP`), so a
+> perfect square wave has **odd harmonics only** and the line spacing is 64 kHz, not 32. Solving
+> under that parity constraint, the step in harmonic number is 25 (odd), so coincidences alternate
+> odd/even and the surviving ones repeat every **1.6 MHz**. **Solve on the LINE SET, not the PEROUT
+> frequency** — the form above is right only for a comb with a line at every multiple of `f`.
+>
+> **But the even family is not absent, and its suppression grows with harmonic number.** With duty
+> error δ the even/odd amplitude ratio is `|tan(πnδ)| ≈ πnδ`. Our measured δ is **6–28 ppm**, so at
+> the harmonics here (n ≈ 3750–5075) the even family is only **6–23 dB down** — not the ~43 dB that
+> holds at HF harmonic numbers (n ≈ 313). At UHF (n ≈ 16,000) it inverts entirely, which is the
+> mechanism behind the retracted dongle UHF negative.
+>
+> **So the entries STAND, 120.000 MHz included.** It is downgraded from an exact-line coincidence to
+> an even-harmonic one ~9 dB down, which in a weak-signal survey is still a coincidence — **and it
+> was MEASURED at ≈0.0 Hz with sub-Hz scatter**, so a parity argument cannot remove it. An argument
+> may question an attribution; it must not overturn a detection.
+>
+> **Rule to carry: the axis is harmonic number `n = f_RF/f_comb`, not the front end.** Plan the
+> collision table on **1.6 MHz** for n ≲ 1000 (direct sampling, HF) and on **800 kHz** for n ≳ 3000
+> (VHF and up, any receiver). Full derivation:
+> [`2026-09-01-tv-survey-method-and-three-receivers.md`](2026-09-01-tv-survey-method-and-three-receivers.md) §5.
+
 Offsets span **−832 to +252 Hz (~6.7 ppm)**, so these are independently referenced.
 
 > ⚠ **RETRACTED 2026-09-25.** This entry read the 6.7 ppm spread as the norm and treated an
