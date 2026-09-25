@@ -81,7 +81,26 @@ here and send a change notice (see CLAUDE.md). One line per term; put the reason
   it by leap-second offsets (PHC − REALTIME should read +37 s).
 - **Holdover** — how long a local clock keeps time within spec after its reference is
   lost; a backup's job is to extend or replace it.
-- **Jamming / spoofing** — the GNSS-denial threats a backup exists to survive.
+- **Jamming / spoofing** — the GNSS-denial threats a backup exists to survive. ⚠ **They subdivide,
+  and the split is the project's central framing** — *local / sub-metro* denial (the routine threat,
+  and BBG's target: the reference still exists, it is just elsewhere, so broadcast carries it across
+  the denial boundary) versus *metro-wide / systemic* loss (every site loses reference together;
+  broadcast only extends holdover, and the circularity objection holds). See
+  `docs/design/gnss-failure-classes.md`.
+- **LF · MF · VLF — get these right, we had them wrong** (Bob, 2026-09-06: *"I've been sloppy when
+  I said 'VLF.' We're not going that low."*):
+
+  | band | range | ours |
+  |---|---|---|
+  | VLF | 3–30 kHz | **not us** |
+  | **LF** | **30–300 kHz** | WWVB/MSF 60, DCF77 77.5, **eLoran 100** |
+  | **MF** | **300 kHz – 3 MHz** | **AM broadcast 530–1700 kHz** |
+
+  So the loopstick chain is **LF**, never VLF, and AM broadcast is **MF**. The project called the
+  60–100 kHz work "VLF" throughout — wrong by a decade of frequency, and it reads as an error to
+  anyone in the field. Injector schematic nets were renamed `VLF_*` → `LF_*` and
+  `docs/reference/lf-loopstick-guide.md` likewise; **two memory filenames still carry the old name
+  (`vlf-loopstick-design`, `vlf-europe-measured`) with their contents corrected.**
 - **WWVB / DCF77 / MSF** — LF time-signal stations (60 / 77.5 / 60 kHz). **WWV** — HF
   time-signal station (2.5/5/10/15/20/25 MHz), caesium-referenced: our external truth.
 - **EO 13905** — the 2020 US Executive Order on responsible PNT use (policy driver).
