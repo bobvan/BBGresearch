@@ -377,3 +377,79 @@ split stays ~−8 dB at 1.2 GHz the duty term is absent and a flat mechanism own
 it rises toward −1 dB, duty is present and subdominant exactly as modelled. ⚠ **Either way the
 operational rule is unchanged**, since both models say *treat every coincidence above 30 MHz as
 real* — this decides the mechanism, not the band plan.
+
+### ⭐ RESULT 2026-09-25 — the UHF tune was run, and THE SPLIT INVERTS. A rising term is required.
+
+Caleb ran it (51/51 harmonics above floor+15, ODD −102.59, EVEN −100.65, floor −132.1 dBFS/bin, ADC
+peak 0.0138 at gain 30, no clipping):
+
+| tune | n | flat-only | flat ⊕ duty (ε = 6.78 ppm) | **MEASURED** |
+|---|---|---|---|---|
+| 30.016 MHz | 938 | +8.39 | +8.38 *(fitted)* | **+8.38 dB** |
+| 300.032 MHz | 9376 | +8.39 | +7.33 | **+7.00 dB** |
+| **1200 MHz** | **37500** | **+8.39** | **+1.06** | **−1.94 dB** |
+
+**At 1.2 GHz the even harmonics are 1.94 dB STRONGER than the odd — the split has inverted.** A flat
+term cannot do that at any frequency: its ceiling is +8.39 dB and the even family stays weaker by
+construction. **So a term rising with n is required, not merely preferred**, and "duty is excluded"
+is refuted. ([`2026-09-25-the-even-family-at-vhf-is-not-duty.md`](2026-09-25-the-even-family-at-vhf-is-not-duty.md), and Caleb has withdrawn the exclusion.)
+
+### ⚠ A free third confirmation that predates the dispute — and it splits BY RECEIVER
+
+[`2026-09-16-comb-reaches-uhf.md`](2026-09-16-comb-reaches-uhf.md) already carried a four-tune
+odd/even dataset, on an **RTL-SDR** with the **injector's antenna port terminated**, and nobody had
+read it as a test of this. **521 and 545 MHz read +1.1 and +1.3 dB — near parity, within ~50 MHz of
+where the model puts the crossover (572 MHz).** Independent receiver, independent chain, taken nine
+days before the question was asked.
+
+**But the implied ε is not one number, and it clusters by RECEIVER rather than drifting with n:**
+
+| receiver | tunes | implied ε |
+|---|---|---|
+| **RTL-SDR BBG0** (terminated antenna port) | 190, 521, 545 MHz | **16.5, 15.5, 14.4 ppm** |
+| **X310 WBX RX2** | 300 MHz, 1.2 GHz | **7.9, 10.1 ppm** |
+
+Within each receiver ε is consistent to ~15%; **between them it differs by ~1.7×.** A pure
+source-side duty error must give the *same* ε on both, so **part of the rising term is
+receiver-side** — which means the 1.2 GHz test does not measure duty's presence on its own, and the
+rising term is no more purely source-side than the flat one. (The 80 MHz row implies 249 ppm and is
+discarded: at minimum gain that capture has the comb under the noise, i.e. the gate below.)
+
+⚠ **So the honest standing is narrower than the confirmation looks.** Established: **a term rising
+as roughly n¹ is present and dominates above ~600 MHz.** *Not* established: that it is exactly duty
+at a single δ, or that it is entirely source-side. The two datasets also differ in pad, chain, date
+and gain, and the older one is one capture per line with no temporal averaging.
+
+**One measurement settles both open questions** — the same two tunes on a **third receiver** (RSPduo
+or a dongle) at UHF. If its implied ε joins the RTL-SDR cluster or the X310 cluster, the rising term
+is receiver-dependent; if it lands between them, the split is chain-dependent instead. That is also
+the measurement the *flat* term needs, so it is one bench session for two answers.
+
+### ⚠⚠ THE GATE THIS TEST NEEDS — a split between two floor-limited families tends to 0 dB
+
+**Caleb's, and it must travel with the arithmetic above.** At gain 0 the same test gave **+3.65 dB at
+600 MHz and +4.16 dB at 1.2 GHz** — values that look exactly like intermediates between the two
+models and are nothing of the kind. **Detection counts were 9/51 and 12/51 above floor+15, with the
+odd median itself below the bar.**
+
+**A split measured between two floor-limited families tends to 0 dB regardless of the physics.** So a
+falling split can mean the rising term is taking over *or* that the signal is vanishing, and the
+split alone cannot tell them apart. **THE DETECTION COUNT IS THE GATE**: 50/51 and 51/51 at the valid
+tunes, 9/51 and 12/51 at the invalid ones. **Never quote a split without it** — without the count,
+either of those two numbers reads as support for whichever model the reader already holds.
+
+⚠ **600 MHz is unusable on that chain even at gain 30** — 3/51 detected, floor −106.0 dBFS/bin. The
+floor rose **31 dB for 30 dB of gain**, so it is **analogue, not quantisation**: RX2 carries the
+antenna as well as the comb and **600 MHz is live UHF television.** The band is occupied; the
+measurement is not weak. **On a chain where the injector port is also an antenna port, any comb-reach
+measurement in an occupied band is fighting the occupants.** Note the contrast that makes this
+diagnosis solid: the RTL-SDR read **+25.7 dB at 521 MHz** in the same band **with the antenna port
+terminated**. Same frequencies, opposite outcome, and the difference is the antenna — so the earlier
+comb-reach figures are *not* affected by this, having been taken terminated.
+
+### The band plan, strengthened — NO PARITY EXEMPTION AT UHF
+
+Above ~600 MHz the even harmonics are **as strong as or stronger than** the odd, so the odd-only
+simplification fails completely there. **Plan the collision table on EVERY multiple of the PEROUT
+frequency at UHF — 800 kHz against a 25 kHz grid, with no parity exemption.** That is stronger than
+"downgraded, not removed": **at UHF there is nothing to downgrade.**
