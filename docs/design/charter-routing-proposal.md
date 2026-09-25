@@ -52,3 +52,50 @@ or agent-authored under your project.md?**
 3. The CLAUDE.md directive set in §B — confirmed? And is the publishing policy charter or a separate governed doc?
 4. Are the three agent *mandates* Bob-governed, or agent-authored under your project.md?
 5. The governance mechanism — is "only Bob merges anything under docs/charter/" the rule you want, backed by a CODEOWNERS-style guard that flags any `charter/` diff for you?
+
+---
+
+## Bob's decisions — RESOLVED (2026-09-25)
+1. **bbg-accuracy-goals → docs/charter/project.md.** (goal)
+2. **gnss-failure-classes → project.md, as FRAMING** — how we position our work relative to others.
+   By the same principle, **bbg-clock-definition → project.md** (mission framing). "Framing =
+   positioning relative to others" is the rule for what belongs in project.md.
+3. **Publishing policy → project.md** — but Bob reviews the NEVER rows first (below).
+4. **Agent mandates are Bob's** — he changes them, slowly (weeks/months) but they will change. Start
+   point: a BRIEF self-draft from each agent (past work + current direction), which Bob then owns/edits.
+5. **Charter merges are Bob-only** — the merge responsibility for `docs/charter/` differs from the rest
+   of `docs/` (peer consensus); only Bob approves a charter merge, backed by a guard flagging any
+   `charter/` diff for him.
+
+## NEVER rows — FOR BOB'S REVIEW (currently in CLAUDE.md's publishing policy; → project.md)
+The public-flip exposes ENTIRE history, so a NEVER-row item must never be committed even once. Current
+rows (confirm / adjust):
+
+| category | verdict | basis |
+|---|---|---|
+| surveyed or derived **POSITIONS** | **NEVER** | sourced — excluded 5 ways (`antennas.json`, `antPos.json`, `antPos.json.bak.*`, `*-pos.json`, `state/**/*.{json,toml}`, `data/`); rationale: they locate the residence |
+| **credentials, tokens, keys** | **NEVER** | sourced — `ntrip*.conf`, `*.secrets` (with `!ntrip*.conf.example` keeping the shape) |
+| **tailnet names, `*.ts.net`, VPN identifiers** | **NEVER (our rule)** | inference, not sourced; a route INTO the reachable private network |
+| personal details about Bob / family / third parties | **NEVER** | privacy |
+
+For contrast, the **FINE-to-publish** boundary (settled against PePPAR-Fix's public tree — 2,237
+hostnames / 54 RFC1918 / 222 home paths): **hostnames, RFC1918 IPs, `/home/bob` paths, and
+host-specific operational detail (SDP maps, bench topology) are all publishable.** Only the NEVER rows
+above are withheld. (Verified this session: the committed CLAUDE.md history contains none of the NEVER
+categories — only the policy text describing them.)
+
+## Agent-mandate seeds (brief self-drafts → docs/charter/agents/<name>.md; Bob owns thereafter)
+
+### bbgresearch (lead) — draft
+I hold the research direction and charter for using terrestrial broadcast transmitters to back up GNSS
+for timing (PNT). **Past work:** set the project framing (BBG clock definition, gen-1 accuracy goals,
+prior-art positioning); ran the PHC/servo/KF timing chain and the comb+PPS "timing watermark"; authored
+the PTTI abstract and the formal bottom-up calibration protocol; and coordinated the hive — the
+agent-coordination conventions, the change-notice protocol, default radio-holder at the bench, and the
+current memory/knowledge-architecture cleanup. **Current direction:** keep the work pointed at gen-1
+(10 ns over PTP, TCXO adequate); drive calibration-before-survey with Caleb and the timing/
+common-reference ledger with Survey; land the PTTI paper; and steward the knowledge architecture
+(charter + lean recalled memory + governed docs).
+
+### caleb — (awaiting Caleb's self-draft)
+### survey — (awaiting Survey's self-draft)
