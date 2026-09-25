@@ -103,11 +103,13 @@ Measure and compare to expectation:
   degrades at 23 (slope -0.23, scatter explodes) and reads a meaningless 3060 ps at 33 dB; the LOW
   side is the strongly nonlinear one (NMOS conducting). A pre-registered like-for-like 13 dB point
   (slope +1.0 +-0.15 predicted) is the outstanding confirmation.
-  **MEASURE delta AT THE HIGHEST COMB LEVEL THE ADC WILL TAKE (checked at DC -- see the clip row),
-  never a comfortable padded-down one:** padding for headroom moves the measurement INTO the
-  distortion-dominated regime and destroys the quantity. And the clean 13 dB `delta = 236 ps` still
-  carries ~1 dB of distortion in the ratio, ~12% of delta -- a FLOOR on how well delta is knowable
-  in this configuration, not a number more averaging improves. **Report picoseconds** --
+  **delta is a ratio WITHIN the comb signal, so MEASURE IT AT THE HIGHEST COMB LEVEL THE ADC WILL
+  TAKE (ceiling = the DC clip check), never a comfortable padded-down one:** padding for headroom
+  moves the measurement INTO the distortion-dominated regime and destroys the quantity. (This is the
+  WITHIN-signal case; the opposite holds for a BETWEEN-signal ratio like the comb desensing an AM
+  carrier, which you pad DOWN -- see the CLAUDE.md level-setting row.) And the clean 13 dB
+  `delta = 236 ps` still carries ~1 dB of distortion in the ratio, ~12% of delta -- a FLOOR on how
+  well delta is knowable in this configuration, not a number more averaging improves. **Report picoseconds** --
   "duty in ppm" is comb-frequency-dependent (one 329 ps offset = 2.6 ppm at 8 kHz, 10.5 at
   32 kHz, 32.9 at 100 kHz) and is NOT comparable between runs.
 - the PM sidebands — are they at ±f_m(`adj`)? Steer the PHC frequency: a real PM sideband
@@ -187,6 +189,9 @@ uses (both land on `main` with the caleb integration):
   both at a stated duty) and n. (Same gain and same source impedance per port is good hygiene but
   does NOT explain the spread.)
 - Index comb harmonics by absolute number, never by offset from a fitted grid origin.
+- Interleaved arms/conditions must have COPRIME periods, and simulate the schedule + print the cell
+  counts before trusting the interleave (Survey, 2026-09-24): gcd>1 silently empties a cell (a blank
+  every 4th cycle vs a gain A/B every cycle put all blanks on one arm).
 - **NEVER exceed 12.5 MS/s on this host.** 25 MS/s kills the NIC link in ~3 min, and its
   documented recovery is an `ip link` bounce on eth1 — which silently kills `ts2phc` for
   EVERY agent, the one prohibited action. So a high-rate capture's *recovery* forces the
