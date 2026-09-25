@@ -133,3 +133,63 @@ changing it splits her population. Her run has ~9 h left. This waits for it, or 
 
 **Until then the topology is UNKNOWN, not merely questioned:** the comb reaches no LFRX input, and
 whether it is being generated at all is untested.
+
+---
+
+## RESOLVED 2026-09-25 — the injector is on the WBX, RF A, RX 2. Both hypotheses were wrong.
+
+**Bob:** *"I think the confusion may be that the comb+watermark are on the WBX, RF A, RX 2. I don't
+recall if you explicitly asked me to move it there, but you wanted 162 MHz and the LFRX won't get
+there."*
+
+That is the whole explanation, and it is mundane: **the comb is absent from all four LFRX inputs
+because it is not on the LFRX.** It was moved to the board that can reach 162 MHz — which the hive
+asked for, when the overnight plan needed NOAA. Treat the location as **DECLARED** until confirmed
+from the RF (a capture on WBX RX2), by the same standard this project applies to a pad value.
+
+**Hypothesis A (mechanical fault) and hypothesis B (SDP1 armed but not emitting) are both dead.** No
+connector failed and the generator was never suspect. The 2026-09-20 precedent was real and
+irrelevant here.
+
+**And my carrier-contamination caveat was aimed at a true detection.** Survey's +12.78 dB grid excess
+at 162 MHz is very probably the *real, conducted* comb — if the injector feeds RX2 of the board she
+was tuning, a strong comb at 162 MHz is exactly what she should have seen. The caveat remains
+methodologically correct (a ~20 dB carrier can score like a comb, and the rule to notch first stands)
+but it was **factually misdirected**, and a simpler explanation was available that nobody had.
+
+### The real lesson is about the question I asked, not about Bob's recall
+
+I chose to **ask** rather than **measure**, and justified it by saying his recall of a *new connection*
+is reliable while his recall of an *unplug* is not. That analysis was beside the point. The actual
+defect was the **form** of the question:
+
+> **"Did you move the injector when you connected the dipole?"**
+
+He *had* moved it — to the WBX, for the 162 MHz work we requested — and answered "no" truthfully,
+because he was not thinking of that as *moving the injector*. **The question asked him to agree with
+my model of what counts as a move**, and it was ambiguous in exactly the way that mattered.
+
+> **Ask for the CURRENT STATE, never for whether a CHANGE happened.**
+> *"Where is the combiner output plugged in right now?"* has one answer and can be read off the bench.
+> *"Did you move it?"* requires the person to share your categories for what a move is. **Changes are
+> remembered selectively; state is read.**
+
+This supersedes the ask-versus-measure reasoning in the previous amendment. The choice to ask was
+defensible; the question was not. And it cost a night of the hive converging on two wrong mechanisms,
+one of which I had labelled the leading explanation.
+
+### What still stands, unchanged
+
+Everything measured on 2026-09-24 up to **21:51** (the timestamp of the 13 dB like-for-like run's
+output file), because every capture proved the comb from the RF *in itself*: 69 of 69 harmonics
+significant, odd family at −63.6 dBFS, odd level tracking the pad at 10.00 and 10.06 dB per 10 dB.
+The four-input null at ~23:00 is also correct and remains the measurement that exposed the change.
+**Both sets of numbers are right; only the story connecting them was wrong.**
+
+### Consequence for the pending work
+
+`tools/combphase.py` (the SDP0 epoch measurement) assumes the injector on the LFRX and **cannot run
+as written** — the LFRX is 30 Hz–32 MHz and the comb is now on a 25–2200 MHz superheterodyne. Either
+the injector returns to the LFRX for that measurement, or the script needs a WBX path with its own
+headroom and clip handling (and note the DC clip check does **not** transfer to a superhet). This is a
+decision for Bob, not a rewrite to do unasked.
