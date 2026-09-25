@@ -132,7 +132,7 @@ tuning path is implicated after all and the two arguments above are wrong.
 It also covers DC–250 MHz, bracketing the 10 MHz point where the RSPduo read
 **+0.9 Hz** — so one board, one clock, one analysis can measure the offset where
 it is negligible and where it is large. It has hardware timestamps too
-([[basicrx-two-rate]]).
+([the two-rate separation on BasicRX](2026-09-11-two-rate-basicrx.md)).
 
 Requires moving the feed from RF A RX2 to RF B RX2. Nothing else changes.
 

@@ -85,7 +85,7 @@ is the field's, and using it makes the work legible to the timing community.
 The closest prior art to the BBG injector is PPS injection into an RTL-SDR's IF
 stage, detected by correlating an expected pulse shape against the samples. Reported
 accuracy: **worst case 5 samples, up to 2.1 µs at 2.4 MS/s** (see also
-[[comb-timestamping-prior-art]] in memory).
+[the comb + PPS prior-art review](prior-art-comb-plus-pps-sdr-calibration.md)).
 
 Two things follow. First, that is the bar: BBG's gen-1 target of 10 ns would be
 **two orders of magnitude** better. Second, it is independent evidence for what we

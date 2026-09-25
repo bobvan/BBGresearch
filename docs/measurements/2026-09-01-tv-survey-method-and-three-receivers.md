@@ -288,7 +288,7 @@ a 9 dB-down coincidence is still a coincidence in a weak-signal survey.
 **And his measured +9 dB is explained by the duty error alone**, with nothing left over: at
 n = 5075 the prediction from 6–28 ppm is **6.4–20.4 dB down**. He attributed it to front-end
 nonlinearity inflating the even family 17×; the duty error covers it without invoking the front end
-([[diagnostic-tells]] — one cause explaining a symptom fully).
+(one cause explaining a symptom fully, and another barely, is two causes — here the second is not needed).
 
 ### The rule to carry
 
@@ -345,7 +345,7 @@ Caleb's first message keyed the rule to the front end (*"1.6 MHz for a direct-sa
 800 kHz for anything with a tuner ahead of the ADC"*). I argued him onto a harmonic-number axis; his
 own measurement supports his original instinct. **Recorded because the failure mode is mine and it is
 reusable: a correct derivation is not evidence that the mechanism it describes is the one operating.**
-[[tested-only-on-its-own-axis]] — I checked my model where I derived it and never against a second n.
+I checked my model where I derived it and never against a second n.
 
 ### The one part of the duty model that survives, and the test that settles it
 
