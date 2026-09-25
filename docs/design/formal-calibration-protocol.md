@@ -102,7 +102,7 @@ Measure and compare to expectation:
   comb level, the distortion dominates above. That is why delta_LOW is clean at 13 dB (slope +1.05),
   degrades at 23 (slope -0.23, scatter explodes) and reads a meaningless 3060 ps at 33 dB; the LOW
   side is the strongly nonlinear one (NMOS conducting). A pre-registered like-for-like 13 dB point
-  (slope +1.0 +-0.15 predicted) is the outstanding confirmation.
+  (slope +1.0 +-0.15 predicted) CONFIRMED it 2026-09-24 (73d362e): SDP0-LOW split +54.36 dB, delta 212.3 ps slope +1.123, ODD step +0.040 dB, scatter +-19.5 ps -- all four pre-registered predictions passed.
   **delta is a ratio WITHIN the comb signal, so MEASURE IT AT THE HIGHEST COMB LEVEL THE ADC WILL
   TAKE (ceiling = the DC clip check), never a comfortable padded-down one:** padding for headroom
   moves the measurement INTO the distortion-dominated regime and destroys the quantity. (This is the
