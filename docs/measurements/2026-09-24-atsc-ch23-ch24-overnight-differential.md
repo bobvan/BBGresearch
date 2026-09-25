@@ -1,7 +1,7 @@
 # ATSC ch23/ch24 pilot differential, overnight — conditions, and three targets it is not
 
-**2026-09-24 23:20 CDT onward, ~10.5 h.** *Conditions recorded while the run is live; results to
-follow. A number without its conditions is not a result, and this run reached its target by
+**2026-09-24 23:20 CDT → 2026-09-25 10:05, 10.74 h. COMPLETE: 2565 blocks, 2565/2565 clean,
+0 over the ADC ceiling.** A number without its conditions is not a result, and this run reached its target by
 elimination, so the eliminations are part of the conditions.*
 
 ## What is running
@@ -22,6 +22,48 @@ elimination, so the eliminations are part of the conditions.*
 **Pre-flight gate, GREEN:** pilots at **60.94 / 60.12 dB**, `adc_peak` 0.0755 against a 0.40
 ceiling, no clip, front end **linear to 0.37 dB** at the run's gain, comb grid excess **+0.12 dB**
 over 176/176 points.
+
+## RESULT: ch23 and ch24 do NOT share a reference
+
+| | median | sd | drift over 10.74 h |
+|---|---|---|---|
+| **ch23** (524.309441) | **+5.273 ppb** | **0.0330 ppb** | −0.0152 ppb (−3.4×10⁻¹¹/day) |
+| **ch24** (530.309441) | **−78.477 ppb** | **0.1977 ppb** | −0.0289 ppb (−6.5×10⁻¹¹/day) |
+| difference | −83.696 ppb | 0.1993 ppb | −0.0140 ppb |
+
+⚠ **The obvious statistic is trivially true here and must not be the argument.** `sd(diff)` /
+quadrature-sum = 0.994 looks like a decisive "independent", but ch24's 0.198 ppb *dominates* the
+quadrature sum, so `sd(diff) ≈ sd(ch24)` whether or not the pair shares a clock. Quoting it would
+be reasoning from a ratio that cannot come out otherwise.
+
+**The non-trivial argument: two channels on one reference cannot wander by different amounts.**
+A shared clock's wander appears in *both* series identically. ch23 shows **0.0330 ppb** of wander
+against ch24's **0.1977 — a factor of 6** — so at most 0.033 of ch24's 0.198 can be common, i.e.
+**≥ 83% of ch24's wander is its own.** They are independent.
+
+**And the contaminated estimator agrees, which is the direction that counts.** `r(ch23, ch24) =
++0.0352`. That estimator is biased *toward* +1 by the common receiver clock (an additive term in
+both series), so a near-zero reading is a negative arrived at **against** its own bias rather than
+with it. Had it returned +0.9 the result would have been uninterpretable; returning +0.04 is worth
+more than the clean estimator's silence would have been.
+
+**So the survey's standing negative now extends to a UHF television pair on adjacent channels,
+measured across a full night at ~0.2 ppb resolution.** That is the strongest instance of it in the
+record: previous tests were minutes-to-hours and at coarser resolution, and this one had 10.74 h to
+find a common drift and found none.
+
+### ⚠ What cannot be claimed: ch23's own stability
+
+Each series is **(transmitter − receiver)**, and the X310 is locked to the M600 GPSDO. ch23's
+0.0330 ppb is **3.3×10⁻¹¹ fractional**, and a GPSDO at τ = 30 s sits around 10⁻¹¹–10⁻¹². *Those are
+the same order*, so ch23 is a **bound**: the transmitter is at least this good and the measurement
+may be reading our own reference. **ch24 is resolved**, because its wander is 6× anything the
+reference could contribute.
+
+Recording ch23 as a bound rather than a result is not caution for its own sake — an ADEV of
+4.85×10⁻¹² at τ = 30 s would be the best transmitter figure in this survey (better than ch26's
+9.3×10⁻¹²), and that is exactly the circumstance in which a reference-limited number gets quoted
+as a source-limited one. Separating them needs a better reference than the one we measured against.
 
 ## The measurement, and its two estimators
 
