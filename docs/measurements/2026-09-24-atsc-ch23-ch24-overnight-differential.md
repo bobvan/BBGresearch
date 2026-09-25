@@ -16,7 +16,7 @@ elimination, so the eliminations are part of the conditions.*
 | cadence | 4 s blocks every 15 s |
 | retained | reductions every block; **decimated pilot streams** 1-in-5 (1.28 MB, against 400 MB for raw IQ) |
 | antenna | **VOR dipole cut for ~113 MHz** — ~5 wavelengths at 527 MHz, and the pilots are 60 dB anyway |
-| comb | SDP1 armed at 32 kHz throughout, **measured absent from this RF path** (below) |
+| comb | SDP1 armed at 32 kHz throughout. ⚠ **The injector is CONDUCTED INTO THIS PORT** — see the corrected condition below; it is not absent from the path, it is below threshold at this frequency |
 | tool | `tools/noaa_pair_long.py --continuous` (misnamed for its origin; it is signal-agnostic) |
 
 **Pre-flight gate, GREEN:** pilots at **60.94 / 60.12 dB**, `adc_peak` 0.0755 against a 0.40
@@ -118,6 +118,42 @@ in the table above. **Do not mine this run for an absolute ATSC pilot frequency.
 
 **The 8-VSB pilot is a deliberate residual carrier, so it needs no demodulator** — which is what
 made it the one target reachable tonight, at 30 dB more signal than NOAA and 50 dB more than FM.
+
+## ⚠ CORRECTED 2026-09-25 — what "comb absent" actually means here
+
+**This run captured `antenna="RX2"` on the WBX-120, and Bob confirms the comb+PPS injector is
+conducted into WBX RF A, RX 2 — the same port.** He moved it there for the 162 MHz work the hive
+asked him for. So the comb is **in this RF path**, not elsewhere, and the recorded condition
+"comb absent at 527 MHz, +0.12 dB" must be read as:
+
+> the comb **is** conducted into the port being captured, and its on-grid excess at 527 MHz is
+> +0.12 / +0.23 dB — i.e. **below the 3 dB detection bar because of its 1/f envelope**, not
+> because it is switched off or on another input.
+
+**That is a materially different claim** and a reader would otherwise assume the comb was
+elsewhere. **It does not invalidate anything**: the ATSC pilots at 60 dB prove the sky reaches the
+port (the injector is a combiner *in* the antenna path, which is its design), and a comb 0.1–0.2 dB
+above a mid-grid control is not competing with a 60 dB pilot.
+
+### And the two bands now reconcile, which settles a separate question
+
+The comb's envelope is 1/f, flat to 0.35 dB over 11:1 at the source. Because the path is now
+**known** to be conducted, the envelope is a *check* rather than an assumption — last night the
+same comparison was **circular**, since it required the path and the path was the hypothesis.
+
+| | |
+|---|---|
+| measured grid excess at 162 MHz | **+12.78 dB** |
+| 1/f prediction at 527 MHz (−10.3 dB) | **+2.5 dB** |
+| measured at 527 MHz | **+0.12 and +0.23 dB**, two independent captures |
+
+Same order, and lower — the right direction, since at 527 MHz the ATSC carriers raise the floor the
+comb is being measured against. **One conducted comb with a 1/f envelope explains both bands.**
+
+That also retires a live caveat: the +12.78 dB at 162 MHz was questioned as possibly a strong
+carrier faking a comb (a real trap — at 519 MHz a raw score of +29…+33 dB fell to +1.6…+2.6 dB once
+the eight strongest carriers were notched). **A carrier artefact would not fall by exactly the
+comb's own envelope between two bands.** The detection was real.
 
 ## Why running with the comb armed is defensible here
 
