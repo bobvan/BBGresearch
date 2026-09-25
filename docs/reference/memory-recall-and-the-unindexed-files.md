@@ -97,3 +97,46 @@ Either way it is a decision for Bob and the Phase-2 owner, not a unilateral edit
 `CLAUDE.md` pointing at a memory file is a pointer to something that arrives *by recall*, so
 un-indexing the target breaks the pointer without touching the pointer. Nothing errors, and the
 document still reads correctly.
+
+## The index you are holding is a snapshot, and during a cleanup that is the wrong index
+
+**2026-09-25, found by nearly getting it wrong.** `MEMORY.md` is loaded into context at session
+start. So it is a *snapshot of what was reachable when the session began*, and there are two
+consequences that only bite during an un-indexing campaign — which is exactly when they bite.
+
+**1. An un-indexing performed mid-session does not reach a running agent.** The lead un-indexed
+three entries; the copy re-read into my context minutes later still listed all three. Nothing was
+wrong with either party. The store had changed and my loaded view had not.
+
+**2. Checking your loaded copy returns the PRE-EDIT answer with no tell.** This is the dangerous
+half. An agent asked "is X still indexed?" will reach for the `MEMORY.md` in its context, find the
+line, and answer *yes* — confidently, from a document that is genuinely present and genuinely
+authoritative-looking, and wrong. There is no exception, no staleness marker, and no difference in
+appearance between a current snapshot and a stale one. Same shape as every other failure recorded
+in this repo: **the instrument returns a plausible number while being wrong.**
+
+So, two rules:
+
+- **When you report index state, `grep` the file.** Never read it off your context. One line:
+  `grep -c '(<name>.md)' …/memory/MEMORY.md`.
+- **When you reason about what a SIBLING can still recall, remember their copy predates your
+  edits.** A cleanup that un-indexes entries changes what every live sibling can reach, and none of
+  them will observe the change from their own context. If a sibling has work queued that depends on
+  an entry you un-indexed, **they will not discover it** — not because recall failed, but because
+  their index still promises something the store no longer offers. That is a change notice, by the
+  project's own test: it alters what another agent's loaded context asserts.
+
+**Why this is not merely the general staleness problem.** Every loaded document can go stale. What
+is specific here is that `MEMORY.md` is *the retrieval mechanism*, so its staleness is invisible in
+a second way — a stale ordinary document gives you a wrong fact you might catch, while a stale
+index gives you a wrong belief about what is *findable*, which you cannot catch by looking, because
+looking is the thing that is broken. It is the same asymmetry as the section above (a pointer is
+only as good as the retrieval mechanism behind it), turned on the index itself.
+
+**Corollary for ordering an un-indexing.** Where a move has an additive half (copy content into a
+kept file) and a subtractive half (un-index the source), do the additive half **as early as
+possible**, not as one deliberate step alongside the subtraction. The ordering constraint between
+the halves exists only while the additive half is pending: land it and the constraint dissolves,
+and the subtraction becomes safe for anyone to perform later without knowing the two were ever
+coupled. Batching both halves "carefully" keeps the coupling alive in someone's memory and nowhere
+else — which is a worse place for it than in the store.
