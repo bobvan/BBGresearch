@@ -35,7 +35,7 @@ worse in general; they are **fit or unfit for a role**, and the roles have diffe
 Ranking everything on ADEV says the FM pilot is mediocre and AM is poor, which is true and
 misses that one of them is the only rung in the whole survey that closes.
 
-**Five roles, each with its own ranking currency:**
+**Six roles, each with its own ranking currency:**
 
 | role | what it must do | ranked by |
 |---|---|---|
@@ -44,10 +44,77 @@ misses that one of them is the only rung in the whole survey that closes.
 | **Positioning geometry** | TDOA across transmitters | HDOP, azimuth spread, transmitter separation |
 | **Integrity cross-check** | detect a spoofed or wrong GNSS solution | **independence from GNSS infrastructure** — precision barely matters |
 | **Cold bootstrap** | absolute time from nothing, no GNSS ever | a **complete ladder** from an absolute mark to the target precision |
+| **Outdoor→indoor transfer** | carry a clock that HAS a fix into a place that has none, without losing time | the **ambiguity cell against the displacement delay** (blind), or the **update rate against speed ÷ ½λ** (tracked) |
 
-Two more properties cut **across** all five and belong in their own columns, because they are
+Two more properties cut **across** all six and belong in their own columns, because they are
 set by physics rather than by role: **building penetration** (wavelength) and **availability**
 (duty cycle, and diurnal behaviour).
+
+### 6 — Outdoor→indoor transfer · the role that does NOT need a complete ladder
+
+**Bob's use case, 2026-09-24:** stand a BBG clock in a datacenter's parking lot where the sky
+view is good, join it to the network over cellular, then **run it on battery and carry it
+inside** — a move of at most ~2000 ft. It is the indoor case that motivates the whole project,
+approached by moving the clock rather than by pulling time through a wall.
+
+**This role is the answer to the cold-bootstrap null, and that is why it matters.** The ladder in
+§5 fails because a receiver that has *never* had time cannot climb from a millisecond mark to a
+nanosecond one — one of four rungs closes. **Carrying a fix inside needs no ladder at all.** The
+fix supplies the integer; the broadcast signal only has to avoid losing it. *A gap in the ladder
+is a barrier to cold start and has no bearing on transferring time you already hold.*
+
+**Blind move (signal dropped, re-acquired inside).** A displacement `d` changes the path delay by
+`d/c`; 2000 ft = 609.6 m = **2.033 µs**. Compare each signal's half-cell:
+
+| signal | half-cell | max blind move | 2000 ft costs | |
+|---|---|---|---|---|
+| **FM stereo pilot** 19 kHz | 26.3 µs | **7889 m** | 0.039 cell | **26× margin** |
+| WWVB 60 kHz | 8.33 µs | 2498 m | 0.122 cell | 8× margin |
+| AM 720 kHz | 694 ns | 208 m | 1.46 cells | **integer lost** |
+| NOAA 162.55 MHz | 3.08 ns | 0.92 m | 331 cells | lost |
+| UHF ATSC pilot 518 MHz | 0.965 ns | **0.29 m** | 1054 cells | lost after **11 inches** |
+
+**The ranking inverts for the third time in this ledger.** The FM pilot is the *worst* surveyed
+signal for holdover — TDEV 13 ns @ 1 s against the 8VSB pilot's 0.023 — and it is the *only* one
+that carries an integer across a blind 2000 ft with margin. The 8VSB pilot, best for holdover,
+loses it in under a foot. *Confidence: derived, from measured half-cells and geometry.*
+
+**Tracked move (continuous observation).** Then the limit is a speed, not a distance: the phase
+must not advance half a cycle between updates, i.e. `v < ½λ · rate`.
+
+| signal | 1 Hz | 10 Hz | 100 Hz |
+|---|---|---|---|
+| FM pilot | 7889 m/s | 78 893 m/s | — |
+| AM 720 kHz | 208 m/s | 2082 m/s | — |
+| UHF ATSC pilot | **0.3 m/s** | **2.9 m/s** | 28.9 m/s |
+
+Walking is ~1.4 m/s, so **at 10 Hz every signal here tracks a walk except the UHF pilot, which
+needs ~100 Hz** — a cheap fix. On the FM pilot a 1.4 m/s cart has 5600× margin.
+
+#### ⚠ But the ambiguity is not what binds, and the two things that do are both measurable
+
+1. **You cannot coast.** A gen-1 TCXO at 10 ppb allows a **1.0 s** coast at a 10 ns budget; a
+   move takes minutes (10 ppb × 300 s = 3 µs). **So the broadcast signal must be tracked
+   *through* the move, not re-acquired after it** — which rules out the blind case above as an
+   operating mode and leaves it only as a robustness margin.
+2. **Tracking through the move makes the displacement a real phase change**, and from **one**
+   transmitter "my clock drifted" and "I moved" are indistinguishable — 2000 ft looks exactly
+   like 2033 ns of clock error, and 10 ft looks like 10.2 ns. **The displacement must be known to
+   3.00 m for a 10 ns budget.**
+
+   Two ways out. **Survey it** — a parking-lot-to-rack vector is fixed and 3 m is a tape measure;
+   it is *not* the FM pilot's own job, which resolves 0.1° ≈ 4.4 m ≈ 14.6 ns at 19 kHz and so
+   sits just short. Or **use ≥2 transmitters with angular separation**: the clock error is common
+   to every arm while the path changes are not, because they project differently onto the motion.
+
+**So this role depends on the positioning-geometry column**, and that is where this survey's
+least convenient finding lives: Chicago's full-power towers are **co-sited**, a singular geometry,
+and the scattered low-power stations supply all the angular diversity. Anyone reaching for the
+strong transmitters for a carry-in clock will reach exactly backwards.
+
+**What is not yet measured.** Cycle-slip-free continuity over the duration of a move has never
+been demonstrated here — we hold 3000 s of FM pilot ADEV and have never tracked a pilot for
+hours. *That is the gap this role opens, and it is a cheap one to close.*
 
 ### The ranking, by role
 

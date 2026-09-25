@@ -9,13 +9,14 @@ Structured against the call: objectives, results, conclusions, innovative steps,
 
 ---
 
-## What role can a broadcast signal play in backing up GNSS? A cross-band survey against five roles, and one with no complete ladder
+## What role can a broadcast signal play in backing up GNSS? A cross-band survey against six roles, and one with no complete ladder
 
 **Objectives.** Signals of opportunity are usually ranked as if "good for timing" were one
-quality. It is not. **We define five roles a broadcast signal can play in a GNSS backup —
-holdover extension, ambiguity bootstrap, positioning geometry, integrity cross-check, and cold
-bootstrap from no GNSS at all — and rank each signal class against each**, because the roles
-have different currencies and a class can be excellent in one and useless in another. With one
+quality. It is not. **We define six roles a broadcast signal can play in a GNSS backup —
+holdover extension, ambiguity bootstrap, positioning geometry, integrity cross-check, cold
+bootstrap from no GNSS at all, and carrying a clock that *has* a fix from open sky into a place
+that has none — and rank each signal class against each**, because the roles have different
+currencies and a class can be excellent in one and useless in another. With one
 receiver chain and one analysis we measured every class audible at one site: VHF and UHF
 television, FM, AM/MF, NOAA weather radio, VOR and airband, paging, cellular and HF time
 stations.
@@ -54,6 +55,22 @@ opportunity alone** — not because any class is poor, but because the ladder br
 and bottom. A network that can get time *in*, by sky view or by link, then holds and extends it
 very well; a receiver that has never had time cannot climb. **That is a measured argument for
 broadcast BACKING GNSS rather than replacing it.**
+
+**And one role that turns the null around.** The motivating indoor case can be served by
+*carrying* a clock rather than by pulling time through a wall: stand it where the sky view is
+good, join it to the network, then move it inside on battery. **This needs no ladder at all** —
+the fix supplies the integer and the broadcast signal only has to avoid losing it, so the gap
+that defeats cold bootstrap is simply not in the path. Its currency is the **ambiguity cell
+against the displacement delay**, and it inverts the ranking a third time: a 2000 ft move changes
+the path by **2.03 µs**, which is 3.9% of the **FM pilot's** 26.3 µs half-cell — a **26× margin**
+for the worst-ranked holdover signal in the survey — while the 8VSB pilot, the best, loses the
+integer after **11 inches** (0.29 m). Tracked continuously the limit becomes a speed rather than
+a distance, and at a 10 Hz update every signal here follows a walk except the UHF pilot, which
+needs ~100 Hz. **What binds is not the ambiguity but the displacement**: a 10 ppb TCXO permits a
+1 s coast at 10 ns, so the signal must be tracked *through* the move, and then 2000 ft of
+displacement is indistinguishable from 2033 ns of clock error at a single transmitter — the
+position must be known to **3 m**, or resolved by **two transmitters with angular separation**,
+which makes this role depend on the geometry column where co-siting is a singular case.
 
 **Conclusions.** Rank on **fractional** stability, never on absolute frequency scatter: `TDEV =
 τ·σ_y(τ)/√3` contains no carrier frequency, so ranked in Hz an AM carrier beats a VOR carrier by
