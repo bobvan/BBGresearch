@@ -238,3 +238,51 @@ from a single fitted slope. It also sharpens what the pad sweep has to explain: 
 adds a frequency-flat even/odd contribution on top of a genuinely fixed 236 ps edge offset.
 
 Tool: `tools/combwideband.py`.
+
+---
+
+## PRE-REGISTRATION for the comb-level sweep (written before the 23 dB measurement)
+
+Bob moved SDP1's pad from **13 dB to 23 dB** — 10 dB less comb at the combining node and at the
+receiver, and **no change at the i210's output driver**, because the pad is downstream of it. That
+is what makes this sweep decide *where* the extra even energy is generated, not merely what its
+order is.
+
+Reference numbers at 13 dB (DC centre, 400 ms state windows, floor-subtracted, 0.64–4.93 MHz):
+
+| | SDP0 HIGH | SDP0 LOW |
+|---|---|---|
+| ODD median | −63.58 dBFS | −63.63 |
+| EVEN median | −110.44 dBFS | −117.55 |
+| split | +46.85 dB | +53.91 dB |
+| EVEN step | **+7.11 dB** | |
+
+### The three hypotheses make different predictions, and they do not overlap
+
+The even/odd **ratio** is what matters, because the pad changes both families equally.
+
+| where the extra even energy is generated | how its even/odd ratio scales | **predicted EVEN step at 23 dB** |
+|---|---|---|
+| **at the source** — SDP0's state modulating SDP1's edge inside the i210 | it is part of the generated waveform, so it scales exactly like the comb: ratio **unchanged** | **+7.1 dB, unchanged** |
+| **downstream of the pad** — a second-order nonlinearity at the combining node (SDP0's output transistor) or in the receiver | products go as (level)², odd as level, so the ratio falls **1 dB per dB** | **step collapses to ≈1 dB** |
+| **downstream of the pad, but linear/additive** | ratio unchanged — *not* separated from the source case by this test, but already excluded for the HIGH state by its frequency slope (+0.5, and δ falling 733→360 ps, which no additive-with-the-comb's-envelope term produces) | — |
+
+**So the single discriminating observable is whether the +7.11 dB step survives.**
+
+### Built-in control
+
+**δ in the SDP0-LOW state must not change.** It is a property of the generated waveform, so it
+should stay at **236 ± 25 ps** independent of the pad. If δ_LOW moves with the pad, the model is
+wrong and the step comparison means nothing — this is the arm that can invalidate the whole
+measurement rather than merely answer it.
+
+### One method change, and why it is not a thumb on the scale
+
+10 dB less comb costs 10 dB of margin on the even lines, which are the weak ones. So the peak
+search window in `measure_lines` is narrowed from **±400 Hz to ±25 Hz**. Justification is measured,
+not assumed: the comb and the receiver are both GNSS-derived and the fitted line offsets run
+**0.02–0.05 Hz** (odd family sd 0.017–0.039 dB, offsets |max| 0.08 Hz), so ±25 Hz is three orders
+of margin over the observed wander. The benefit is that a windowed maximum over ~17 bins carries
+~4 dB less extreme-value bias than one over ~268 bins, which is exactly the bias that matters when
+a line is close to the floor. Results are reported at margins of both 15 dB and 10 dB so the
+sensitivity to that choice is visible rather than buried.
