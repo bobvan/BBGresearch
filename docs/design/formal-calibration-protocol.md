@@ -93,10 +93,21 @@ Measure and compare to expectation:
   step grows with comb level (+0.054 -> +0.424 -> +1.670 dB, monotonic but non-geometric), and a
   linear resistance cannot have a level-dependent loss -- higher comb current drives the two logic
   states closer. This family is clean (60 dB above the spur forest, within-run differential so the
-  pad cancels). STILL OPEN: whether that nonlinearity makes the EVEN family and at what order --
-  the state-dependent even/odd is FLAT in frequency (rules out duty) but flat is also additive with
-  the comb's own 1/f envelope, and the even-family scaling across pads is not yet interpretable
-  (mixed search windows; needs the 13 dB point re-measured with the current tool). **Report picoseconds** --
+  pad cancels). RESOLVED (Caleb, 2026-09-24, comb moved 32->100 kHz): the even family is
+  COMB-DERIVED (it follows the comb -- at 100 kHz only the 3 predicted 64k*k coincidences remain on
+  the 64 kHz grid), made by a FIXED-KINK I-V nonlinearity in SDP0's stage (switching threshold /
+  subthreshold / body diode), whose RELATIVE contribution GROWS as the comb shrinks (ratio ~
+  level^-1.69). Two terms add in the even/odd ratio and CROSS OVER just above the 13 dB pad: the
+  genuine edge asymmetry (level-independent, slope +1 in frequency, delta ~236 ps) dominates at low
+  comb level, the distortion dominates above. That is why delta_LOW is clean at 13 dB (slope +1.05),
+  degrades at 23 (slope -0.23, scatter explodes) and reads a meaningless 3060 ps at 33 dB; the LOW
+  side is the strongly nonlinear one (NMOS conducting). A pre-registered like-for-like 13 dB point
+  (slope +1.0 +-0.15 predicted) is the outstanding confirmation.
+  **MEASURE delta AT THE HIGHEST COMB LEVEL THE ADC WILL TAKE (checked at DC -- see the clip row),
+  never a comfortable padded-down one:** padding for headroom moves the measurement INTO the
+  distortion-dominated regime and destroys the quantity. And the clean 13 dB `delta = 236 ps` still
+  carries ~1 dB of distortion in the ratio, ~12% of delta -- a FLOOR on how well delta is knowable
+  in this configuration, not a number more averaging improves. **Report picoseconds** --
   "duty in ppm" is comb-frequency-dependent (one 329 ps offset = 2.6 ppm at 8 kHz, 10.5 at
   32 kHz, 32.9 at 100 kHz) and is NOT comparable between runs.
 - the PM sidebands — are they at ±f_m(`adj`)? Steer the PHC frequency: a real PM sideband
