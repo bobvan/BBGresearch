@@ -124,7 +124,7 @@ hours. *That is the gap this role opens, and it is a cheap one to close.*
 | **VHF ATSC pilot** | very good — 0.035 ns @0.1 s absolute | consumer only | **good** — the scattered LPTV carry the HDOP | weak, same reason | good | continuous |
 | **FM 19 kHz pilot** | poor — 13 ns @1 s → 157 ns @100 s, fails the 10 ns arm | **best in the survey** — 52.6 µs cell, resolves AM with **53× margin** | poor — narrowband, so an SFN cannot be resolved from one antenna | weak | good | continuous |
 | **AM/MF carrier** | poor — 3.2e−9…2.0e−8, 66 s latency budget | good cell (1389 ns) but its 60 ns precision **misses VOR by 13×** | untested | moderate | **best** | **daylight only** |
-| **NOAA 162 MHz** | availability-limited | — | **best — HDOP 1.07** | moderate | good | **28 % of 50 ms blocks** |
+| **NOAA 162 MHz** | availability-limited | — | ⚠ **HDOP 1.07, but UNVERIFIED — see the flag in §4** | moderate | good | **28 % of 50 ms blocks** |
 | **VOR 108–118** | AM class — 7e−9, minimum at τ≈20 s | nothing feeds its 9.1 ns cell | untested | moderate | **best of the VHF set** | continuous |
 | **HF WWV** | poor — propagation-limited | supplies only ms-class absolute time | — | **best — caesium-referenced and shares NO infrastructure with GNSS** | good | diurnal |
 
@@ -352,6 +352,28 @@ Two things worth keeping:
 
 Geometry bonus: four weather transmitters give **HDOP 1.07**, better than the TV sites
 (*derived*).
+
+> ⚠ **FLAGGED 2026-09-25 — that HDOP rests on positions this repo never recorded, and the one
+> position now sourced is the worst case for it.** Bob asked for the transmitter behind 162.550
+> and it is **KWO39, atop Willis Tower**, 300 W, ~40 mile nominal range — sourced from the NWS
+> Chicago office's own page (`weather.gov/lot/KWO39`), against a fan wiki and a directory that
+> disagreed with each other (one said Chicago Heights). **Willis is exactly where the co-sited
+> full-power television majors are** — the arrangement this ledger calls *a SINGULAR geometry*.
+>
+> So one of the four weather transmitters carrying "best — HDOP 1.07" in the role table is
+> **co-located with the transmitters whose co-siting makes the TV geometry singular.** That does
+> not refute the figure: three other sites could still supply the angular spread. But **no NOAA
+> site position appears anywhere in `docs/`**, so the HDOP has no sourced geometry behind it, and
+> the first site to be checked turned out to sit on the singular structure. Until the other three
+> are sourced, read the NOAA positioning row as *unverified* rather than as *best*.
+>
+> **The general shape, which is why this is flagged and not just fixed:** a *derived* figure was
+> allowed to fill a role-table cell as "best" while the inputs it was derived from were never
+> written down. `derived` marks how the number was obtained and says nothing about whether its
+> inputs are recoverable — and a geometry claim whose positions are unrecoverable cannot be
+> re-checked by anyone, including us.
+>
+> *Sourced 2026-09-25: <https://www.weather.gov/lot/KWO39>.*
 
 ### 5 — AM / MF broadcast carriers · the cold-start rung, daylight only
 
