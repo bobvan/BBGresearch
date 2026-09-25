@@ -300,3 +300,80 @@ nonlinearity inflating the even family 17×; the duty error covers it without in
   real, because the duty error has lifted the even family to within ~10–20 dB.
 - **Never treat "odd harmonics only" as exact at high n.** It is the assumption that produced a
   retracted UHF negative once already.
+
+### ⚠⚠ CORRECTION, same day — MY MECHANISM IS REFUTED. The duty model is not the dominant term.
+
+Caleb ran the two-tune measurement the section above asked for, on **one receiver** so the front end
+is held fixed (X310 WBX RX2, 2 MS/s, gain 0, SDP1 pad 13 dB, 50–51 harmonics per tune above
+floor+15 dB):
+
+| tune | n | even/odd split |
+|---|---|---|
+| 30.016 MHz | 938 | **+8.38 dB** |
+| 300.032 MHz | 9376 | **+7.00 dB** |
+
+**A duty error requires the ratio to be LINEAR in n — a log-log slope of +1, i.e. 20.1 dB across a
+10× change in n. The measured slope is +0.069.** So duty cannot be the dominant term, and the
+refutation does not depend on the value of δ: *any* duty error gives slope +1.
+[`2026-09-25-the-even-family-at-vhf-is-not-duty.md`](2026-09-25-the-even-family-at-vhf-is-not-duty.md).
+
+**The table above is wrong and is superseded.** At n = 1000 it predicted 21–35 dB of suppression; the
+measurement says **8.4 dB**. It was an arithmetically correct model of a mechanism that is not in
+charge.
+
+**What replaces it — measured, not modelled, and with no mechanism attached:**
+
+| regime | even-harmonic suppression |
+|---|---|
+| **HF, direct sampling** (n ≲ 200) | **~43 dB** |
+| **anything above 30 MHz through a tuner** (n ≳ 900) | **~7–9 dB, and FLAT with frequency** |
+
+⚠ **Treat a grid coincidence as a REAL collision anywhere above 30 MHz.** This needs neither δ nor
+the receiver to apply, which is what makes it usable by a band-planner. **The operational conclusion
+of §5 is unchanged — plan the table at 800 kHz — but it now rests on a measurement instead of on my
+model.**
+
+### ⚠ And the axis is the PATH, not n — which was Caleb's ORIGINAL rule, and I pushed him off it
+
+The 35 dB step between the HF and VHF figures **cannot be an n effect.** Joining them requires a
+log-log slope of **2.58**, against duty's +1 and the measured +0.07 — no single power law in n fits.
+The HF figure was taken in **direct sampling** and the VHF ones through the **WBX tuner and mixer**,
+so path and n differ together; since n is now measured flat over a decade, **path is the only
+remaining candidate.**
+
+Caleb's first message keyed the rule to the front end (*"1.6 MHz for a direct-sampling front end,
+800 kHz for anything with a tuner ahead of the ADC"*). I argued him onto a harmonic-number axis; his
+own measurement supports his original instinct. **Recorded because the failure mode is mine and it is
+reusable: a correct derivation is not evidence that the mechanism it describes is the one operating.**
+[[tested-only-on-its-own-axis]] — I checked my model where I derived it and never against a second n.
+
+### The one part of the duty model that survives, and the test that settles it
+
+Duty is excluded as *dominant*, but **not as present** — and the residual Caleb called flat is close
+to what it predicts. Taking his δ = 212 ps (ε = 6.78 ppm at a 32 kHz comb) and adding the duty term
+**in quadrature** with a flat term fitted on the **low tune alone**:
+
+| | n = 938 (fitted) | n = 9376 (predicted) |
+|---|---|---|
+| flat term only | −8.39 dB | −8.39 dB (**1.39 dB** from measurement) |
+| flat ⊕ duty | −8.39 dB | **−7.34 dB** (**0.34 dB** from measurement) |
+| measured | −8.38 dB | −7.00 dB |
+
+**Duty accounts for 1.06 dB of the 1.38 dB rise — 77% of an excursion a flat term cannot explain at
+all** — from a one-parameter fit predicting a second point. Two points is not a result, so this is
+*suggestive only*.
+
+**But it makes a sharp prediction, because the two terms cross.** Duty equals the flat term at
+**n ≈ 17,900, i.e. 572 MHz** at a 32 kHz comb, and dominates above:
+
+| tune | n | flat-only predicts | flat ⊕ duty predicts | separation |
+|---|---|---|---|---|
+| 300 MHz | 9,375 | −8.39 dB | −7.34 dB | 1.06 dB |
+| 572 MHz | 17,875 | −8.39 dB | −5.38 dB | 3.01 dB |
+| **1200 MHz** | **37,500** | **−8.39 dB** | **−1.06 dB** | **7.33 dB** |
+
+**A third tune at UHF discriminates them by 7 dB**, and the comb is known to reach 1.2 GHz. If the
+split stays ~−8 dB at 1.2 GHz the duty term is absent and a flat mechanism owns the whole effect; if
+it rises toward −1 dB, duty is present and subdominant exactly as modelled. ⚠ **Either way the
+operational rule is unchanged**, since both models say *treat every coincidence above 30 MHz as
+real* — this decides the mechanism, not the band plan.

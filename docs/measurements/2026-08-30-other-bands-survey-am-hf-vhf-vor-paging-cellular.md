@@ -124,6 +124,24 @@ compression knee.
 > collision table on **1.6 MHz** for n ≲ 1000 (direct sampling, HF) and on **800 kHz** for n ≳ 3000
 > (VHF and up, any receiver). Full derivation:
 > [`2026-09-01-tv-survey-method-and-three-receivers.md`](2026-09-01-tv-survey-method-and-three-receivers.md) §5.
+>
+> ### ⚠⚠ SUPERSEDED, same day — the duty mechanism above is REFUTED
+>
+> Caleb measured the odd/even split on ONE receiver at two tunes a decade apart in n (X310 WBX RX2):
+> **938 → +8.38 dB, 9376 → +7.00 dB, a log-log slope of +0.069.** A duty error requires slope **+1**
+> (20.1 dB across 10× in n), so **duty is not the dominant term** — and that holds for any δ. My
+> n-table (21–35 dB at n ≈ 1000) predicted 8.4 dB wrongly by ~25 dB.
+>
+> **Replace the mechanism with the measurement, which is simpler and needs neither δ nor the
+> receiver:** even-harmonic suppression is **~43 dB at HF in direct sampling** and **~7–9 dB anywhere
+> above 30 MHz through a tuner, flat with frequency.** ⚠ **Treat a grid coincidence as a REAL
+> collision anywhere above 30 MHz.** The 35 dB HF→VHF step cannot be an n effect (it needs slope
+> 2.58) — **the axis is the signal PATH, not harmonic number.**
+>
+> **The conclusion of this section is unchanged: the entries all STAND and the table is planned at
+> 800 kHz.** Only the reason changed, from my model to a measurement.
+> [`2026-09-25-the-even-family-at-vhf-is-not-duty.md`](2026-09-25-the-even-family-at-vhf-is-not-duty.md)
+> and [`2026-09-01-tv-survey-method-and-three-receivers.md`](2026-09-01-tv-survey-method-and-three-receivers.md) §5.
 
 Offsets span **−832 to +252 Hz (~6.7 ppm)**, so these are independently referenced.
 
