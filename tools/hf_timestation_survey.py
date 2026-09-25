@@ -41,6 +41,25 @@ WINDOW_HZ = 400.0
 ADC_TARGET, ADC_CEIL = 0.30, 0.40
 CAL_TRIALS = {}   # per-band calibration trials, written into the run header (see calibrate)
 
+# BLANK OFFSETS -- the control this survey did not have. Every one of the eight tunes sits on a
+# real station frequency, so nothing ever measured what `carrier()` returns where no carrier is
+# expected. Worse, and structurally: the floor is the median of an annulus from +-1500 to
+# +-12000 Hz, so IT NEVER SAMPLES INSIDE THE +-400 Hz SEARCH WINDOW. A spur inside the window is
+# found by the argmax AND excluded from the floor, counted twice in the same direction -- an SNR
+# that RISES as the interference gets worse. WWV 20 read 48.02 dB that way.
+#
+# Offsets are checked against every grid on this bench: the 5 kHz HF broadcast raster, the
+# 32 kHz PEROUT and the 64 kHz line spacing it actually produces. 449300 was rejected for
+# sitting 0.02 of a step from the 64 kHz grid.
+#
+# ⚠ THE GRID CHECK IS NECESSARY, NOT SUFFICIENT (Caleb, 2026-09-24): an off-air blank must also
+# miss things that have NO grid -- the receiver's LO-offset spur family, the fixed +300.664 kHz
+# dongle spur, and images of strong in-band carriers. Those move with the TUNE, so an offset
+# clear at one band can be occupied at the next. Hence FOUR offsets, and RECORD ALL FOUR rather
+# than only their median: if they disagree by more than a few dB at some band, that band's blank
+# is saying something the median would hide.
+BLANK_OFFSETS_HZ = (137300.0, 211700.0, 283900.0, 367100.0)
+
 STATIONS = [
     ("WWV2.5",    2.500e6), ("CHU3.33",  3.330e6), ("WWV5",     5.000e6),
     ("CHU7.85",   7.850e6), ("WWV10",   10.000e6), ("CHU14.67", 14.670e6),
@@ -162,6 +181,17 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--rate", type=float, default=2e6)
     ap.add_argument("--offset", type=float, default=25e3, help="tune BELOW the station")
+    # DEFAULT 3, NOT 4, AND THE REASON IS ARITHMETIC: the gain A/B alternates every cycle,
+    # so a blank cadence sharing a factor of 2 with it puts every blank on the SAME arm --
+    # gcd(4,2)=2 gave 30 base-arm blanks and ZERO quiet-arm ones, leaving the quiet arm with
+    # no background of its own. gcd(3,2)=1 alternates. Interleaving two conditions is not
+    # enough; their PERIODS must be coprime or one silently nests inside the other.
+    ap.add_argument("--blank-every", type=int, default=3, metavar="N",
+                    help="every N cycles, also measure a BLANK offset beside each band, "
+                         "rotating through BLANK_OFFSETS_HZ. This is the control the "
+                         "2026-09-24 run lacked: all eight tunes were real stations, so "
+                         "nothing measured what carrier() returns where no carrier exists. "
+                         "Costs ~1/N of the run's visits. 0 disables.")
     ap.add_argument("--ab-gain-step", type=int, default=12, metavar="DB",
                     help="interleave a quieter arm this many IFGR steps down on odd "
                          "cycles, so headroom is tested WITHIN each band instead of "
@@ -222,60 +252,70 @@ def main():
                     for nm, f in bands:
                         if time.time() >= t_end:
                             break
-                        t0 = time.time()
-                        gi, gr = gains.get(nm, (A.ifgr, A.rfgr))
-                        # HEADROOM A/B, INTERLEAVED WITHIN THE BAND (Caleb, 2026-09-24:
-                        # "a control where the signal supplied both arms itself, so no
-                        # configuration could differ between them -- worth more than
-                        # repeats"). The 2026-09-24 run gave every band ONE gain, so
-                        # headroom was PERFECTLY CONFOUNDED WITH BAND: all five compressed
-                        # bands sat at IFGR 20/32 and all three clean ones at 50, and
-                        # "this band is compressed" could not be separated from "this band
-                        # is different". Alternating the gain by cycle puts both arms under
-                        # the same propagation, the same minute and the same antenna, so
-                        # the difference is the gain and nothing else.
-                        if A.ab_gain_step:
-                            gi = min(59, gi + A.ab_gain_step) if (cyc % 2) else gi
-                            arm = "quiet" if (cyc % 2) else "base"
-                        try:
-                            r.set_ifgr(gi)
-                            r.set_rfgr(gr)
-                            lo = r.set_freq(f - A.offset)
-                            x, _ = r.capture(int(A.rate * A.secs))
-                            snr, off, edge = carrier(x, A.rate, f - lo)
-                            rec = dict(kind="blk", cyc=cyc, t=t0, name=nm, f=f, lo=lo,
-                                       ifgr=gi, rfgr=gr, snr_db=snr, off_hz=off, edge=edge,
-                                       arm=(arm if A.ab_gain_step else None),
-                                       adc_peak=float(np.abs(x).max()),
-                                       comb_clear_hz=comb_clearance(f))
-                        except Exception as e:
-                            rec = dict(kind="blk", cyc=cyc, t=t0, name=nm, f=f,
-                                       err=repr(e)[:160])
-                        # THE CHECK THAT WAS MISSING, 2026-09-24. ADC_CEIL was a named
-                        # constant, adc_peak was computed on every block, and the two were
-                        # never compared -- so 985 of 1576 blocks in a 68-minute run
-                        # exceeded the ceiling the calibration had just enforced, and five
-                        # bands' verdicts had to be downgraded afterwards. A gate is DATA:
-                        # record it in the row AND say it out loud once per band, so it is
-                        # visible in the first minute rather than in a later audit.
-                        pk = rec.get("adc_peak")
-                        if pk is not None and pk > ADC_CEIL:
-                            rec["over_ceil"] = True
-                            if nm not in _warned_hot:
-                                _warned_hot.add(nm)
-                                print(f"  *** {nm}: ADC peak {pk:.3f} EXCEEDS ceiling "
-                                      f"{ADC_CEIL} at IFGR {gi} -- band is COMPRESSED and "
-                                      f"its rows are not comparable with clean ones. "
-                                      f"Calibration chose this gain at <= {ADC_CEIL}, so "
-                                      f"something changed between calibration and run.",
-                                      flush=True)
-                        fh.write(json.dumps(rec) + "\n")
-                        fh.flush()
-                        if cyc % 5 == 0:
-                            print(f"  cyc {cyc:4d} {nm:12s} "
-                                  f"SNR {rec.get('snr_db', float('nan')):6.2f} dB  "
-                                  f"off {rec.get('off_hz', float('nan')):+8.2f} Hz  "
-                                  f"adc {rec.get('adc_peak', float('nan')):.2f}", flush=True)
+                        # One blank per band every --blank-every cycles, rotating through the
+                        # four offsets so each band accumulates all four over the run.
+                        visits = [(nm, f, None)]
+                        if A.blank_every and cyc % A.blank_every == 0:
+                            bo = BLANK_OFFSETS_HZ[(cyc // A.blank_every) % len(BLANK_OFFSETS_HZ)]
+                            visits.append((nm, f + bo, bo))
+                        for nm_, f_, blank_off in visits:
+                            if time.time() >= t_end:
+                                break
+                            t0 = time.time()
+                            gi, gr = gains.get(nm_, (A.ifgr, A.rfgr))
+                            # HEADROOM A/B, INTERLEAVED WITHIN THE BAND (Caleb, 2026-09-24:
+                            # "a control where the signal supplied both arms itself, so no
+                            # configuration could differ between them -- worth more than
+                            # repeats"). The 2026-09-24 run gave every band ONE gain, so
+                            # headroom was PERFECTLY CONFOUNDED WITH BAND: all five compressed
+                            # bands sat at IFGR 20/32 and all three clean ones at 50, and
+                            # "this band is compressed" could not be separated from "this band
+                            # is different". Alternating the gain by cycle puts both arms under
+                            # the same propagation, the same minute and the same antenna, so
+                            # the difference is the gain and nothing else.
+                            if A.ab_gain_step:
+                                gi = min(59, gi + A.ab_gain_step) if (cyc % 2) else gi
+                                arm = "quiet" if (cyc % 2) else "base"
+                            try:
+                                r.set_ifgr(gi)
+                                r.set_rfgr(gr)
+                                lo = r.set_freq(f_ - A.offset)
+                                x, _ = r.capture(int(A.rate * A.secs))
+                                snr, off, edge = carrier(x, A.rate, f_ - lo)
+                                rec = dict(kind="blk", cyc=cyc, t=t0, name=nm_, f=f_, lo=lo,
+                                           ifgr=gi, rfgr=gr, snr_db=snr, off_hz=off, edge=edge,
+                                           arm=(arm if A.ab_gain_step else None),
+                                           blank_off_hz=blank_off,
+                                           adc_peak=float(np.abs(x).max()),
+                                           comb_clear_hz=comb_clearance(f_))
+                            except Exception as e:
+                                rec = dict(kind="blk", cyc=cyc, t=t0, name=nm_, f=f_,
+                                           err=repr(e)[:160])
+                            # THE CHECK THAT WAS MISSING, 2026-09-24. ADC_CEIL was a named
+                            # constant, adc_peak was computed on every block, and the two were
+                            # never compared -- so 985 of 1576 blocks in a 68-minute run
+                            # exceeded the ceiling the calibration had just enforced, and five
+                            # bands' verdicts had to be downgraded afterwards. A gate is DATA:
+                            # record it in the row AND say it out loud once per band, so it is
+                            # visible in the first minute rather than in a later audit.
+                            pk = rec.get("adc_peak")
+                            if pk is not None and pk > ADC_CEIL and blank_off is None:
+                                rec["over_ceil"] = True
+                                if nm_ not in _warned_hot:
+                                    _warned_hot.add(nm_)
+                                    print(f"  *** {nm_}: ADC peak {pk:.3f} EXCEEDS ceiling "
+                                          f"{ADC_CEIL} at IFGR {gi} -- band is COMPRESSED and "
+                                          f"its rows are not comparable with clean ones. "
+                                          f"Calibration chose this gain at <= {ADC_CEIL}, so "
+                                          f"something changed between calibration and run.",
+                                          flush=True)
+                            fh.write(json.dumps(rec) + "\n")
+                            fh.flush()
+                            if cyc % 5 == 0:
+                                print(f"  cyc {cyc:4d} {nm_:12s} "
+                                      f"SNR {rec.get('snr_db', float('nan')):6.2f} dB  "
+                                      f"off {rec.get('off_hz', float('nan')):+8.2f} Hz  "
+                                      f"adc {rec.get('adc_peak', float('nan')):.2f}", flush=True)
                     cyc += 1
             print(f"done: {cyc} cycles -> {A.out}")
         finally:
