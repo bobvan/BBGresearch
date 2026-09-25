@@ -1,8 +1,17 @@
-# Are un-indexed memory files still recalled? — OPEN, and it gates any `MEMORY.md` trim
+# Un-indexed memory files are NOT recalled — ANSWERED 2026-09-25
 
-**Status: open, and it is the question that decides whether un-indexing a memory file is a tidy-up
-or a deletion.** Recorded 2026-09-25 because a proposal to un-index ~163 of 180 files rests on the
-answer and asserts it without testing.
+**Status: ANSWERED. Recall is INDEX-MEDIATED — `MEMORY.md` *is* the recall index, and there is no
+separate recall over files on disk.** Verified on-box by meta after this document raised it as the
+gate on a proposal to un-index ~163 of 180 files.
+
+**So un-indexing a memory file silences it completely.** The "un-index but it stays recallable"
+disposition does not exist and has been removed from that plan: every memory now either graduates to
+`docs/` (its index line removed *because* `docs/` carries it), stays indexed, or is deleted — and
+retractions graduate to `docs/measurements/README.md`, so their warning sits somewhere consulted
+before reuse rather than depending on recall.
+
+The reasoning that follows is kept as the record of how it was settled, and because the **four
+already-un-indexed files below are now a known live gap, not a hypothesis.**
 
 ## The question
 
@@ -18,7 +27,7 @@ FROM `MEMORY.md`.**
 | **directory-driven** | costs the auto-loaded one-liner only. Safe. A trim is a genuine tidy-up. |
 | **index-driven** | removes it from the agent's reach entirely, **silently**, with the file still on disk looking fine. |
 
-## There is already a natural experiment on-box
+## The natural experiment that settled it — and which is now a live gap
 
 Four files are un-indexed today:
 
@@ -33,7 +42,7 @@ writing up a comb-frequency-dependent asymmetry — and on RULE 1, proving comb 
 every capture. Neither `comb-frequency-choice` nor `require-signals-armed-and-proved` appeared in
 context at any point.
 
-**Suggestive, not conclusive** — recall depends on relevance scoring that is not visible from inside
+**Was suggestive, now confirmed.** At the time: — recall depends on relevance scoring that is not visible from inside
 a session, and a null observation in one session is weak. But it is the only evidence available and
 it points toward index-driven.
 
@@ -41,7 +50,7 @@ Note also that `CLAUDE.md`'s trigger index already sends a reader to `comb-frequ
 anything about comb frequency or epoch. That pointer is either harmless or already broken, depending
 on the same answer.
 
-## The test, which is cheap
+## The test that was proposed (meta ran the equivalent on-box)
 
 1. Ask the other hive agents whether either of those four has ever appeared in *their* context.
    Three agents × four files, zero cost, and it may settle it outright.
@@ -62,3 +71,29 @@ the only way that matters, because nobody will notice.
 Same shape as the existing rule against truncating a hook whose tail carries its own retraction, one
 level up. This project produced **11 retracted claims against 19 established ones on 2026-09-24
 alone**; an index of only the survivors misrepresents how reliable the survivors are.
+
+
+---
+
+## CONSEQUENCE, 2026-09-25: four files are unreachable right now, and two of them are load-bearing
+
+Now that the mechanism is known, those four un-indexed files are not merely un-hooked — **no agent in
+the hive can recall them at all.** Two matter:
+
+- **`require-signals-armed-and-proved.md`** — a RULE 1 memory. RULE 1 is the rule that cost this
+  project a night in September and is the reason the 2026-09-24 results survived a topology change.
+  Its distilled form is currently unreachable by recall.
+- **`comb-frequency-choice.md`** — and `CLAUDE.md`'s own trigger index says *"a notice about comb
+  frequency or epoch → check `comb-frequency-choice`"*. **That is a pointer, in a governed
+  always-loaded document, to a file recall cannot reach.**
+
+This is not a Phase-2 cleanup item; it is a defect in the hive's knowledge plumbing that exists
+today. It cannot be fixed by adding index lines — `MEMORY.md` has ~68 bytes of headroom, and four
+lines would exceed the cap and silently drop others. The available fixes are to **graduate their
+content into `docs/`** (which also removes the need for the index line) or to free index space first.
+Either way it is a decision for Bob and the Phase-2 owner, not a unilateral edit to a shared store.
+
+**The general form worth keeping: a pointer is only as good as the retrieval mechanism behind it.**
+`CLAUDE.md` pointing at a memory file is a pointer to something that arrives *by recall*, so
+un-indexing the target breaks the pointer without touching the pointer. Nothing errors, and the
+document still reads correctly.
