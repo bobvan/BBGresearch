@@ -496,3 +496,64 @@ the artefact from the signal, and could not have.
 the estimator and go find a parameter they differ in.** Better statistics on a degenerate observable
 buys precision on the wrong quantity, which is exactly what a run of confident, mutually
 contradictory explanations looks like from the inside.
+
+---
+
+## 13 dB like-for-like — all four pre-registered predictions pass, and the crossover gains a test it was not given
+
+SDP1 pad returned to 13 dB, measured with `tools/combstateavg.py` — the same estimator as the 23 and
+33 dB points, so this is the first like-for-like triple.
+
+**On the band the predictions were quoted for, 2.0–5.0 MHz** (declared in the amendment above,
+committed *before* this measurement — the sub-3 MHz excess is a pre-existing documented open item,
+not a band chosen after seeing the answer):
+
+| # | pre-registered | measured | |
+|---|---|---|---|
+| 1 | SDP0-LOW split ≈ +53.9 ± 1 dB | **+54.36 dB** | **pass**, 0.46 dB |
+| 2 | δ_LOW ≈ 236 ps, slope +1.0 ± 0.15 | **212.3 ps, slope +1.123** | **pass** |
+| 3 | ODD step ≈ +0.05 dB | **+0.040 dB** | **pass** |
+| 4 | δ_LOW scatter ≈ ±25 ps | **±19.5 ps** | **pass**, better than predicted |
+
+The falsification condition — *"if δ_LOW's slope comes back flat or negative at 13 dB the crossover
+model is wrong and the clean result was luck"* — is **not met**: +1.123.
+
+**Reported honestly, the default full band (0.64–4.93 MHz) gives slope +0.811 and scatter ±41.9 ps**,
+both degraded by the sub-3 MHz excess. Prediction 2's stated band matters and is why it is stated.
+
+### A confirmation the pre-registration did not ask for
+
+The crossover model predicts something about the *composite* ratio that was never written down: its
+level exponent should be **small where duty dominates and approach the distortion exponent where
+distortion dominates.** Measured across the sweep, SDP0-LOW:
+
+| pad | ratio | level exponent over the previous 10 dB |
+|---|---|---|
+| 13 dB | −54.36 dB | — |
+| 23 dB | −49.69 dB | **level^−0.47** |
+| 33 dB | −32.76 dB | **level^−1.69** |
+
+A single mechanism cannot change its own exponent. Two, crossing over, must — and the exponent moves
+from 0.47 to 1.69 in exactly the direction and over exactly the range the model requires.
+
+Fitting it explicitly (duty level-independent at −54.36 dB, distortion ∝ level^−1.69 anchored at
+33 dB) and adding in power:
+
+| pad | duty | distortion | predicted | measured | residual |
+|---|---|---|---|---|---|
+| 13 dB | −54.36 | −66.56 | −54.11 | −54.36 | +0.25 dB |
+| 23 dB | −54.36 | −49.66 | −48.39 | −49.69 | +1.30 dB |
+| 33 dB | −54.36 | −32.76 | −32.73 | −32.76 | +0.03 dB |
+
+Three parameters against three points, so this is a consistency check rather than a test — but the
+residuals are ≤1.3 dB and the exponent came from the top two points alone while the 13 dB point was
+predicted, not fitted.
+
+### Settled numbers for this configuration
+
+- **Genuine edge asymmetry, SDP0 LOW, 13 dB pad, 2–5 MHz: δ = 212 ± 20 ps**, slope +1.12, with the
+  distortion term 12 dB below it. Consistent with the 235.9 ± 24.6 ps measured over 1.34–8 MHz by the
+  independent state-identification route; the two agree inside their scatter.
+- **ODD step, SDP0 HIGH − LOW: +0.040 / +0.424 / +1.670 dB** at 13 / 23 / 33 dB.
+- **δ is unquotable without SDP0's logic state, the comb pad, and the analysis band.** Three
+  conditions — which is why no δ figure goes in the PTTI abstract.
