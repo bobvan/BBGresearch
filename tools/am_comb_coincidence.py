@@ -73,6 +73,11 @@ COMB = 32000.0
 RASTER = 10000.0
 WIDTHS = (400.0, 600.0, 800.0, 1100.0, 1500.0, 2000.0)   # test 2: the window sweep
 MASK_HZ = 150.0          # the census's exclusion around comb lines and their PM sidebands
+# How far a real carrier may sit from its nominal raster point in OUR frame. Dominated by
+# receiver clock error: 3.59 ppm on BBG2 is 2.2 Hz at 620 kHz and 6.1 Hz at 1700 kHz, so
+# 50 Hz covers every dongle we have with two orders of margin while staying far inside the
+# 10 kHz channel raster -- it cannot reach a neighbouring station.
+CARRIER_PULL_HZ = 50.0
 PM_HZ = 4460.0           # SYSTIM tick sidebands, measured on this bench
 
 # the diagnostic set: 8 discriminating corners + 890 control + 4 mid-grid + 2 census points
@@ -128,7 +133,19 @@ def search(P, binhz, n, lo, f, width):
         return None
     m = int(np.argmax(cand))
     win = P[idx % n]
-    k = int(np.argmin(np.abs(rf - f)))
+    # PEAK WITHIN +-CARRIER_PULL_HZ OF THE RASTER, NOT THE EXACT RASTER BIN.
+    # The exact-bin version called WGN (49.5 dB) and WLS (40.2 dB) EMPTY on 2026-09-22: a
+    # station's carrier does not land on its nominal frequency in OUR frame, because the
+    # receiver's clock error displaces it a few Hz, and at these FFT lengths a few Hz is
+    # several bins. Occupancy then had to be recovered from BEHAVIOUR (an offset of ~0 with
+    # sd 0.0 means a carrier) instead of being read off the level that exists for the
+    # purpose. Sampling one bin to answer "is anything here" fails whenever the thing is
+    # allowed to move, which is always.
+    near = np.abs(rf - f) <= CARRIER_PULL_HZ
+    if not near.any():
+        near = np.abs(rf - f) <= 3.0 * binhz
+    kk = np.flatnonzero(near)
+    k = int(kk[int(np.argmax(win[kk]))])
     med = np.median(win[win > 0]) if np.any(win > 0) else 1.0
     cdb = 10.0 * np.log10(max(win[k], 1e-30) / max(med, 1e-30))
     return (float(rf[m] - f), bool(m <= 1 or m >= cand.size - 2),

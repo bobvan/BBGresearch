@@ -153,3 +153,34 @@ to the analysis — so the offset may be a fixed number of **FFT bins** rather t
 frequency, which would also explain why the census saw two magnitudes (585 and 740) rather than
 one. Closing it needs the census's FFT length and sample rate, and **the census code is gone
 from disk**, so this is recorded as open rather than attempted. *Confidence: assumed.*
+
+## ⚠ FIXED 2026-09-24 — `carrier_db` sampled ONE bin, which is why WGN and WLS read empty
+
+`carrier_db` took the power at `argmin|rf − f|`, i.e. the single bin nearest the nominal raster
+point. **A station's carrier does not sit on its nominal frequency in our frame** — the
+receiver's clock error displaces it, and at this FFT length one bin is **2.29 Hz**. BBG2's
++3.59 ppm alone is 2.23 Hz at 620 kHz and 6.1 Hz at 1700 kHz, so every real carrier was one to
+three bins off the bin being sampled.
+
+Demonstrated against a synthetic 50 dB carrier, the old test versus the fix:
+
+| displacement | exact bin | ±50 Hz peak | old verdict at a 10 dB gate |
+|---|---|---|---|
+| 0.0 Hz | 50.0 dB | 50.0 dB | occupied |
+| 1.0 Hz | **0.0 dB** | 50.0 dB | **EMPTY — wrong** |
+| 2.2 Hz | **0.0 dB** | 50.0 dB | **EMPTY — wrong** |
+| 6.1 Hz | **0.0 dB** | 50.0 dB | **EMPTY — wrong** |
+
+**A carrier had to move one bin to vanish.** That is why WGN (49.5 dB) and WLS (40.2 dB) were
+called empty here, and why occupancy had to be recovered from *behaviour* — an offset near zero
+with sd 0.0 means a carrier — rather than read off the level that exists for the purpose.
+
+Fixed to the peak within `CARRIER_PULL_HZ = 50.0`, chosen to cover every dongle we have with two
+orders of margin while staying far inside the 10 kHz channel raster, so it cannot reach a
+neighbour. **The conclusions of this run are unaffected** — occupancy was recovered correctly by
+the behavioural route and the comb-coincidence verdict never used `carrier_db` — but the AM map
+should not be re-run until this fix is in, which it now is.
+
+**The general form is worth more than the fix:** *sampling one bin to answer "is anything here"
+fails whenever the thing is allowed to move, which is always.* Same family as a search window
+sized without measuring the wander first.
