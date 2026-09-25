@@ -1,0 +1,112 @@
+# ATSC ch23/ch24 pilot differential, overnight — conditions, and three targets it is not
+
+**2026-09-24 23:20 CDT onward, ~10.5 h.** *Conditions recorded while the run is live; results to
+follow. A number without its conditions is not a result, and this run reached its target by
+elimination, so the eliminations are part of the conditions.*
+
+## What is running
+
+| | |
+|---|---|
+| receiver | X310, **Radio#0, WBX-120 RX+GDB**, antenna `RX2`, gain **25 dB fixed** |
+| reference | `clock_source` and `time_source` external; `ref_locked` true — **⚠ see the clock audit below** |
+| tune | **527.309441 MHz**, one centre all night, never retuned |
+| rate | **12.5 MS/s** — 6 MHz of channel separation plus margin, and this host's measured NIC ceiling (25 MS/s kills the link) |
+| channels | **ch23 pilot 524.309441 MHz** and **ch24 pilot 530.309441 MHz**, both in one capture |
+| cadence | 4 s blocks every 15 s |
+| retained | reductions every block; **decimated pilot streams** 1-in-5 (1.28 MB, against 400 MB for raw IQ) |
+| antenna | **VOR dipole cut for ~113 MHz** — ~5 wavelengths at 527 MHz, and the pilots are 60 dB anyway |
+| comb | SDP1 armed at 32 kHz throughout, **measured absent from this RF path** (below) |
+| tool | `tools/noaa_pair_long.py --continuous` (misnamed for its origin; it is signal-agnostic) |
+
+**Pre-flight gate, GREEN:** pilots at **60.94 / 60.12 dB**, `adc_peak` 0.0755 against a 0.40
+ceiling, no clip, front end **linear to 0.37 dB** at the run's gain, comb grid excess **+0.12 dB**
+over 176/176 points.
+
+## The measurement, and its two estimators
+
+The question is the ledger's oldest structural one: **do two transmitters share a reference?** No
+pair tested in this survey ever has. Both pilots sit in **one capture**, so the LO offset, antenna
+response, multipath and any compression are common-mode and cancel in the difference.
+
+⚠ **But the receiver's CLOCK does not cancel, and all three agents asserted otherwise until a
+selftest refused it.** An *additive* common error cancels exactly; a **sample-clock scale error**
+does not, because the channel separation scales with it and the residual carries `separation × ε`:
+
+| receiver clock error | leak | vs the signal |
+|---|---|---|
+| 1 ppb (GPS-referenced) | 0.0006 ppb | invisible |
+| 1.35 ppm (the internal-TCXO failure) | **1.04 ppb** | ~1% of the 84 ppb separation |
+| 20 ppm | 12.3 ppb | would swamp an 8.5 ppb question |
+
+**Two estimators are recorded separately and neither may stand alone** — the instantaneous
+differential (both channels in one sub-segment, receiver clock cancels) and the two independent
+series (high yield, clock-contaminated as a *common additive* term, which inflates a correlation
+toward +1 and would produce a shared-reference answer by construction).
+
+## ⚠ The clock audit is UNAVAILABLE, and that is recorded rather than assumed
+
+`ref_locked` reads true — and this X310 has run on its **internal TCXO at +1.35 ppm with
+`ref_locked` true in both states**. The intended proof was a comb bracket on Radio#1 before and
+after. It reports **comb NOT DETECTED** (grid excess −0.25 and −0.86 dB), independently confirmed:
+Caleb found the comb absent from **all four LFRX inputs**, 70 dB below a pre-registered
+expectation, with the noise floor *falling* to −148…−152 dBFS/bin as the "comb is 87% of floor
+power at 2 MHz" figure requires.
+
+So **absolute frequencies from this run are unverified**; the differential is not, for the reason
+in the table above. **Do not mine this run for an absolute ATSC pilot frequency.**
+
+## Three targets this run is not, and why each was eliminated
+
+1. **NOAA 162.425/162.525** — the intended run, and the ledger's *only* shared-reference candidate
+   (8.5 ppb where neighbours span 6.7 ppm). Eliminated twice over. **162.525 fails a liveness
+   test:** NOAA is 28% duty and speech drops its carrier 14 dB, so a real channel *must* swing
+   between repeats — 162.425 swings 22.8 dB and 162.400 swings 10.6 dB, while 162.525 swings
+   **2.4 dB**, like the DC spike's 1.5 dB. The 2026-09-12 survey independently listed the live
+   channels as 162.400/425/500/550. **And the comb is in that antenna path at 162 MHz:** grid
+   excess **+12.78 dB** over 138 points, against a null validated at −0.19 dB *with a strong
+   station sitting exactly on a harmonic*. A 20–28 dB carrier cannot be measured against that.
+2. **162.425/162.550** (Bob's retarget; both confirmed live by their 11 dB swing) — same comb
+   problem, which is band-specific and not channel-specific.
+3. **FM stereo pilots** — eliminated by a **conceptual** error, not a bug: at RF there is **no
+   discrete line at carrier + 19 kHz**, because wideband FM smears it. That is exactly why this
+   survey's own rule says to take the pilot *after demodulation*. Measured as a spectral peak it
+   gave 10 dB and a ±280 Hz wandering offset, i.e. noise. A live scan also showed the comb spoils
+   the strongest channels' pilots (90.9 at 7 kHz, 90.7 at 1 kHz) while only 90.1 was clear.
+
+**The 8-VSB pilot is a deliberate residual carrier, so it needs no demodulator** — which is what
+made it the one target reachable tonight, at 30 dB more signal than NOAA and 50 dB more than FM.
+
+## Why running with the comb armed is defensible here
+
+**Not by arithmetic.** The ledger claims ATSC pilots are structurally comb-immune (always 5440.6
+or 10559.4 Hz from a line); that counts only the grid, and with SYSTIM PM sidebands at
+±k·4457.1 Hz the real clearance is **983.5 Hz**. The justification is **empirical and measured
+twice**: the grid excess at 527 MHz is +0.12 and +0.23 dB over 176 points, and the 8-hour ch22 run
+of 2026-09-20/21 had the comb *proved present* all night and still returned PN511 σ 20.93 at 100%
+field-sync availability.
+
+## Interruption at block 46, and the bound it establishes
+
+The run was stopped at 46 blocks to give Caleb a 60 s window, and restarted. Part 1 median
+−83.647 ppb, part 2 −83.728, **difference 0.081 ppb**. ⚠ That is **1.4 σ against the 0.059 ppb SEM
+of the difference** — consistent with no step, but the honest statement is a **bound**: any step
+from the stop/restart is **below 0.12 ppb at 2 σ** on 11 blocks. *Comparing it against the 0.18 ppb
+per-block sd, as this file first did, uses the wrong denominator.* The bound tightens to ~0.05 ppb
+by morning with no action, so **re-derive it then rather than quoting tonight's.**
+
+The stop also exercised the SIGTERM unwind handler on the real tool for the first time:
+`KeyboardInterrupt` from inside the measurement, stack unwound, pin state printed unchanged,
+`radiolock` released.
+
+## Open for the morning
+
+- **Did the injector move when the dipole was connected to Radio#0?** One word from Bob settles it;
+  per `wiring-history-is-the-suspect` his recall of a *new* connection is the reliable kind. If no,
+  the well-posed test is the comb's envelope **shape** across 100–300 MHz — conducted preserves the
+  source envelope times a flat loss, radiated multiplies by coupling × antenna response, which
+  cannot be flat over an octave. *Reconciling levels across the two receivers via the 1/f envelope
+  is circular: it requires dividing out the path, which is the hypothesis.*
+- **The 8.5 ppb candidate needs re-measuring on a comb-clean path**, and the likely outcome — that the pair
+  is not a shared reference — would turn the abstract's one *bounded* claim into a general one.
+- `KWO39` unverified: believed the Chicago NWS callsign on 162.550, **not sourced**.
