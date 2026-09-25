@@ -70,7 +70,16 @@ perfectly good for an interval ratio.
 import argparse, json, math, os, shutil, sys, time
 import numpy as np
 
-CH_LO_HZ, CH_HI_HZ = 162.425e6, 162.525e6
+# CHANGED 2026-09-24 after the pre-flight: 162.425 and 162.550, NOT 162.425/162.525.
+# The ledger's "only candidate common reference in this project", 162.425 vs 162.525 at
+# 8.5 ppb, does not survive a liveness test. All seven NOAA allocations read "detected" at
+# ~20 dB -- including 162.475, which is the TUNE CENTRE, i.e. the DC spike. NOAA is 28% duty
+# and speech drops its carrier 14 dB, so a real channel MUST swing between repeats. Measured
+# over three repeats: 162.425 swings 22.8 dB and 162.400 swings 10.6 dB (real); 162.525
+# swings 2.4 dB (steady, like the DC spike's 1.5 dB). The 2026-09-12 survey independently
+# listed the live channels as 162.400/425/500/550 -- 162.525 was never among them.
+# Bob's recollection agrees: 162.550 was the strongest here by ear, callsign KWO39.
+CH_LO_HZ, CH_HI_HZ = 162.425e6, 162.550e6
 CENTRE_HZ = 0.5 * (CH_LO_HZ + CH_HI_HZ)          # 162.475 -- both channels inside +-250 kHz
 RATE_HZ = 500e3
 SEARCH_HZ = 400.0        # per-channel search half-width about nominal
@@ -98,6 +107,10 @@ DISK_FLOOR_MB = 500.0    # abort below this; root is at 86% and ts2phc's journal
 # PEROUT latches to an undefined DC level -- harmless here only because the RF path blocks
 # DC. Know it rather than discover it.)
 CROSSTALK_FAIL_DB = 60.0
+WIDE_RATE_HZ = 10e6      # the overload look: a superhet can be driven into compression by
+                         # energy far outside a 500 kS/s window, and a narrow clip check cannot
+                         # see it. This is NOT the near-DC check, which is for the
+                         # direct-sampling LFRX and does not transfer to a tuned front end.
 
 
 def measure(seg, rate, lo_hz):
@@ -391,7 +404,7 @@ def _preflight(A):
     from radiolock import radio as _radio
     from x310cap import X310
     from combrun import zp_spectrum, peak_at
-    with _radio("usrp", who="survey:noaa-preflight"):
+    with _radio("survey", what="NOAA pair pre-flight gate", device="usrp"):
         r = X310(addr=A.addr, rate=A.rate, freq=CENTRE_HZ,
                  subdev_match="WBX", antenna=A.antenna)
         try:
@@ -413,32 +426,56 @@ def _preflight(A):
                              "hi_snr_db": snr["hi"][0], "hi_off_hz": snr["hi"][1],
                              "clean": rep.get("clean")})
                 print(f"  gain {g:5.1f} dB  adc_peak {pk:.4f}  clip {clip:.2e}  "
-                      f"162.425 {snr['lo'][0]:6.2f} dB  162.525 {snr['hi'][0]:6.2f} dB"
+                      f"{CH_LO_HZ/1e6:.3f} {snr['lo'][0]:6.2f} dB  "
+                      f"{CH_HI_HZ/1e6:.3f} {snr['hi'][0]:6.2f} dB"
                       f"{'   *** OVER CEILING ***' if pk > ADC_CEIL else ''}", flush=True)
             # WIDEBAND OVERLOAD, at the widest the board will give -- a superhet can be driven
             # into compression by energy far outside the 500 kS/s window, and a narrow clip
             # check cannot see it. This is NOT the DC check, which is for the direct-sampling
             # LFRX and does not transfer.
-            best = max((q for q in rows if q["adc_peak"] <= ADC_CEIL),
-                       key=lambda q: min(q["lo_snr_db"] or -99, q["hi_snr_db"] or -99),
-                       default=None)
+            # CHOOSE ON HEADROOM, NOT ON SNR. Today's HF survey lost five bands' verdicts to a
+            # calibration that maximised signal: a gain calibration and a headroom budget pull
+            # in opposite directions and nothing errors when the wrong one wins. Worse here, the
+            # SNR readings are CONTAMINATED BY PROGRAMME MATERIAL -- adc_peak swung 0.004-0.037
+            # non-monotonically in gain because each 2 s capture caught a different speech
+            # state, which is the same effect as FM channel power's ~10 dB of scatter. So pick
+            # the most gain that still leaves 20 dB of room for loud speech, and let the
+            # clean-segment gating in the run deal with the modulation.
+            ok = [q for q in rows if q["adc_peak"] <= ADC_CEIL / 10.0]
+            best = max(ok, key=lambda q: q["gain_db"], default=None)
             wide = None
             if best is not None:
-                r.u.set_rx_gain(best["gain_db"], 0)
+                # WIDEBAND OVERLOAD, DONE PROPERLY. The first version called r.set_rate() behind
+                # a hasattr() guard -- X310 has no such method, so the guard made it a SILENT
+                # NO-OP that re-measured the same 500 kS/s window and printed a plausible
+                # number. A check that cannot fail is not a check, and `hasattr` turned a
+                # missing capability into a passing test. Widening needs a new device at the
+                # new rate, so that is what this does.
+                r.close()
+                rw = X310(addr=A.addr, rate=WIDE_RATE_HZ, freq=CENTRE_HZ,
+                          subdev_match="WBX", antenna=A.antenna)
                 try:
-                    r.set_rate(10e6) if hasattr(r, "set_rate") else None
-                except Exception:
-                    pass
-                xw, _ = r.capture(int(min(A.rate, 10e6) * 0.5))
-                wide = {"rate_hz": float(r.rate), "adc_peak": float(np.abs(xw).max()),
-                        "clip_frac": float(np.mean(np.abs(xw) >= 0.99))}
-                print(f"  wideband look at {r.rate/1e6:.2f} MS/s: adc_peak "
-                      f"{wide['adc_peak']:.4f}, clip {wide['clip_frac']:.2e}")
+                    rw.u.set_rx_gain(best["gain_db"], 0)
+                    xw, _ = rw.capture(int(rw.rate * 0.25))
+                    wide = {"rate_hz": float(rw.rate), "requested_hz": WIDE_RATE_HZ,
+                            "adc_peak": float(np.abs(xw).max()),
+                            "clip_frac": float(np.mean(np.abs(xw) >= 0.99)),
+                            "widened": bool(rw.rate > 1.5 * A.rate)}
+                    print(f"  wideband look at {rw.rate/1e6:.2f} MS/s "
+                          f"({rw.rate/A.rate:.0f}x the run's window): adc_peak "
+                          f"{wide['adc_peak']:.4f}, clip {wide['clip_frac']:.2e}"
+                          f"{'' if wide['widened'] else '   *** DID NOT WIDEN ***'}")
+                finally:
+                    rw.close()
+                r = X310(addr=A.addr, rate=A.rate, freq=CENTRE_HZ,
+                         subdev_match="WBX", antenna=A.antenna)
+                r.u.set_rx_gain(best["gain_db"], 0)
             verdict = (best is not None
                        and (best["lo_snr_db"] or -99) > 15.0
                        and (best["hi_snr_db"] or -99) > 15.0
                        and best["clip_frac"] < 1e-6
-                       and (wide is None or wide["clip_frac"] < 1e-6))
+                       and wide is not None and wide["widened"]
+                       and wide["clip_frac"] < 1e-6)
             print("\nGATE: " + ("GREEN -- both carriers usable, no clip, no overload"
                                 if verdict else
                                 "HOLD -- see numbers above; do NOT commit the night"))
@@ -506,7 +543,8 @@ def main():
     bracket0 = comb_bracket(A.addr)
     print(f"  {len(bracket0['lines'])} comb lines, median {bracket0['median_ppm']} ppm "
           f"-> {bracket0['verdict']}")
-    with _radio("usrp", who="survey:noaa-pair"):
+    with _radio("survey", what="NOAA 162.425/162.525 overnight differential",
+                device="usrp"):
         r = X310(addr=A.addr, rate=A.rate, freq=CENTRE_HZ,
                  subdev_match="WBX", antenna=A.antenna)
         try:
