@@ -61,7 +61,7 @@ single site in the Chicago metropolitan area.
 | Date | Result | Status |
 |---|---|---|
 | 2026-08-29 | **Antenna gain does not buy phase resolution.** A folded-T beat a whip by ~47 dB of signal, and phase resolution did not improve — the floor is propagation and transmitter, not receiver sensitivity. | measured |
-| 2026-08-30 | **A pulse-per-second edge is detectable in an RTL-SDR stream.** 60 of 60 pulses, 581 ns RMS, with the dongle's clock error recovered as a by-product. | measured |
+| 2026-08-30 | **A pulse-per-second edge is detectable in an RTL-SDR stream** ([full record](2026-09-01-pps-detected-on-an-rtlsdr.md)). 60 of 60 pulses, 581 ns RMS on an RTL2838 at 50 MHz / 2.4 MS/s / 35 dB gain through 30 dB of pad, with the dongle's clock error recovered as a by-product. Comparable to the literature, not better (2778 ns worst pulse vs a published 2100 ns worst case). The full record is dated 2026-09-01; which date is right is unresolved. | measured |
 | 2026-09-02 | **Receiver timestamp bias is measurable and rate-dependent.** +1767.2 ns at 12.5 MS/s, ±1.3 ns, shown to be digital-downconverter group delay rather than a fixed offset. | measured |
 | 2026-09-05 | **RTL-SDR V3 clock error is +1.2 ppm**, consistent to 0.375 ppm across four channels spanning 186–542 MHz — matching its 1 ppm TCXO specification. | measured |
 | 2026-09-05 | **Two receiver generations compared on the same antenna** ([full record](2026-09-05-v1-v3-ab.md)). Equivalent on AM to within ±1.6 dB; clock error −3.04 vs +1.20 ppm; identical overload behaviour. | measured |

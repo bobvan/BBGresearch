@@ -109,3 +109,12 @@ Two things would change the answer, in order:
 
 Until then the i210 remains the part we can build with, and this document is the reason why
 rather than an unexamined default.
+
+## Related
+
+[ax88279-as-an-i226-alternative.md](ax88279-as-an-i226-alternative.md) — the other alternative
+surveyed, and the mirror image of this one. ASIX's part has no timing pins in its shipping driver
+at all (`n_pins = 0`), and even the one open board that gets a pulse out of it has a single
+bidirectional pin, so it can never do pulse in and comb out at once. **Both surveys ended at the
+driver rather than the silicon** — which is the pattern to expect, and the reason a pin count in a
+datasheet is not a capability.
