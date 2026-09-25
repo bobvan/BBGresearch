@@ -453,3 +453,46 @@ And the re-arm failed the first time at `open('/dev/ptp0')` with EACCES — safe
 **the restore-on-exit path failed identically**, and a restore path that cannot run is not a restore
 path. Both now go through `sudo -n`, and the restore is registered *before* the arm so an exception
 between them still restores.
+
+---
+
+## Why this took five retractions, structurally — and the only method that worked
+
+Worth stating plainly, because a reader seeing five retractions in one day will assume carelessness,
+and the real cause is worse than carelessness: **the artefact and the measurand were the same
+observable.**
+
+The edge asymmetry δ is read from the comb's **even-harmonic family**. The contaminating distortion
+from SDP0's output stage also lands **on the even-harmonic family**, at the same frequencies, phase-
+coherent with the comb, with a similar 1/f envelope. There is no amount of care about the even family
+that separates them, because every property that identifies a comb even-harmonic also identifies the
+artefact. That is why each of the day's explanations *fitted* — a windowed maximum, a floor
+modulation, a PPS transient, a coherent 1 Hz grid, a second-order product — and why agreement with
+the data was worth so little.
+
+**Survey's parallel is the same structure in the other remit**, and having it stated twice from
+different directions is what makes it a general rule rather than an anecdote: *a stability-ranked
+survey is selectively blind to precisely the artefacts that matter, because the ranking criterion and
+the artefact signature are the same property* — coherence with the receiver's own reference. A
+spurious internal carrier does not merely intrude; it ranks well.
+
+### What actually worked, and it was never a better estimator
+
+Every resolution today came from finding a **lever the artefact and the measurand respond to
+differently**, never from measuring the same observable more carefully:
+
+| lever | measurand response | artefact response | what it settled |
+|---|---|---|---|
+| **SDP0's logic level**, 500 ms at a time in one capture | unchanged | changes | δ is two-state; the co-driver matters |
+| **comb level** (pad 13/23/33 dB) | ratio level-independent | ratio ∝ level^−1.69 | the crossover, hence which regime to trust |
+| **comb frequency** (32 → 100 kHz) | lines move with it | — | the family is comb-derived (69/69 → 5/69 bins) |
+| **receiver tuning** (DC vs 6.25 MHz centre) | same δ | — | corroboration by an independent state-identification route |
+
+Three of those four are things the *generator* does, not things the analysis does. The one estimator
+improvement that mattered — the between-lines blank — only removed a background; it never separated
+the artefact from the signal, and could not have.
+
+**The transferable rule: when an artefact shares its observable with the measurand, stop improving
+the estimator and go find a parameter they differ in.** Better statistics on a degenerate observable
+buys precision on the wrong quantity, which is exactly what a run of confident, mutually
+contradictory explanations looks like from the inside.
