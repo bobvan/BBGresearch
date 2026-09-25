@@ -100,14 +100,24 @@ in the table above. **Do not mine this run for an absolute ATSC pilot frequency.
 
 ## Three targets this run is not, and why each was eliminated
 
-1. **NOAA 162.425/162.525** — the intended run, and the ledger's *only* shared-reference candidate
-   (8.5 ppb where neighbours span 6.7 ppm). Eliminated twice over. **162.525 fails a liveness
-   test:** NOAA is 28% duty and speech drops its carrier 14 dB, so a real channel *must* swing
-   between repeats — 162.425 swings 22.8 dB and 162.400 swings 10.6 dB, while 162.525 swings
-   **2.4 dB**, like the DC spike's 1.5 dB. The 2026-09-12 survey independently listed the live
-   channels as 162.400/425/500/550. **And the comb is in that antenna path at 162 MHz:** grid
-   excess **+12.78 dB** over 138 points, against a null validated at −0.19 dB *with a strong
-   station sitting exactly on a harmonic*. A 20–28 dB carrier cannot be measured against that.
+1. **NOAA 162.425/162.525** — the intended run, and the ledger's then-*only* shared-reference
+   candidate (8.5 ppb). Eliminated on the night by two arguments, and **the first of them turned
+   out to be right for the wrong reason:**
+   - *On the night:* 162.525 swings only **2.4 dB** between repeats where a real NBFM channel must
+     swing ~14 dB (speech collapses the carrier), and 162.425 swings 22.8 dB. I read that as
+     "not a live channel".
+   - *⚠ Corrected 2026-09-25, from the NWS transmitter list:* **162.525 is TWO co-channel
+     transmitters** — Dixon and Kankakee, 300 W each, at different distances. A **beat between two
+     carriers does not track either one's modulation**, so it reads steady. The observation was
+     sound; the explanation was wrong, and the channel is live. The liveness test also needs its
+     sensitivity condition stated — it discriminates only where the carrier dominates its own
+     measurement, which a 300 W site at 60–95 miles does not.
+   - *And the real disqualifier is stronger than either:* the pair was never a comparison between
+     two **transmitter** frequencies, so **retiring this target was right and the 8.5 ppb candidate
+     is now retracted outright** rather than deferred.
+   - *Independently:* **the comb is in that RF path at 162 MHz** — grid excess **+12.78 dB** over
+     138 points against a null validated at −0.19 dB *with a strong station sitting exactly on a
+     harmonic*. A 20–28 dB carrier cannot be measured against that.
 2. **162.425/162.550** (Bob's retarget; both confirmed live by their 11 dB swing) — same comb
    problem, which is band-specific and not channel-specific.
 3. **FM stereo pilots** — eliminated by a **conceptual** error, not a bug: at RF there is **no
@@ -185,6 +195,14 @@ The stop also exercised the SIGTERM unwind handler on the real tool for the firs
   source envelope times a flat loss, radiated multiplies by coupling × antenna response, which
   cannot be flat over an octave. *Reconciling levels across the two receivers via the 1/f envelope
   is circular: it requires dividing out the path, which is the hypothesis.*
-- **The 8.5 ppb candidate needs re-measuring on a comb-clean path**, and the likely outcome — that the pair
-  is not a shared reference — would turn the abstract's one *bounded* claim into a general one.
-- `KWO39` unverified: believed the Chicago NWS callsign on 162.550, **not sourced**.
+- ~~The 8.5 ppb candidate needs re-measuring on a comb-clean path.~~ **CLOSED 2026-09-25, and not
+  by measurement: RETRACTED.** The NWS transmitter list shows 162.525 is **two** co-channel sites
+  (Dixon and Kankakee, 300 W each), so it was never a transmitter frequency and no re-measurement
+  could rescue the comparison. Four of the seven weather frequencies here are re-used by two sites.
+- ~~`KWO39` unverified.~~ **SOURCED**: KWO39, 162.550 MHz, **atop Willis Tower**, 300 W, ~40 mi
+  nominal range — `weather.gov/lot/KWO39`. Note it is **co-channel with WNG-536 DeKalb**, also
+  300 W, so 162.550 carries the same two-transmitter confound.
+- **⚠ The liveness test needs its sensitivity condition attached wherever it is cited.** It
+  discriminates only where the carrier dominates its own measurement; at ~20 dB over floor from a
+  300 W site 60–95 miles away it does not, and a *beat between two carriers* reads steady for a
+  reason that has nothing to do with the channel being absent.

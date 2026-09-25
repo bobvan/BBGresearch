@@ -346,9 +346,60 @@ Two things worth keeping:
 - **The weaker transmitters give the cleaner carrier.** 162.400 and 162.500 repeat to **1.0 Hz**
   across three runs; the strong 162.425 spreads **441 Hz** because its sidebands stand above the
   noise and the peak hops onto one during speech. Strength is not quality.
-- **162.425 vs 162.525 sit 8.5 ppb apart** — against 6.7 ppm across the other channels. That is
+- ~~**162.425 vs 162.525 sit 8.5 ppb apart** — against 6.7 ppm across the other channels. That is
   **the only candidate common reference anywhere in this project**, and it has never been tested
-  directly. Everything else surveyed has come back independent.
+  directly.~~ **RETRACTED 2026-09-25 — see below.** Everything else surveyed has come back
+  independent, and that negative is now *unbounded* rather than bounded by detectability.
+
+> ### ⚠ RETRACTION 2026-09-25 — the 8.5 ppb candidate was not weak, it was ILL-DEFINED
+>
+> Bob supplied the NWS Chicago office's transmitter list (`weather.gov/lot/NWR`), and it dissolves
+> the measurement rather than weakening it:
+>
+> | frequency | transmitters |
+> |---|---|
+> | 162.425 | KZZ-81 Lockport, 1000 W — **one** |
+> | **162.525** | **KZZ-55 Dixon 300 W *and* KZZ-58 Kankakee 300 W — CO-CHANNEL PAIR** |
+>
+> So *"the frequency of 162.525"* was never a transmitter's frequency. It is an **argmax over two
+> beating carriers** of comparable power at different distances, and the 8.5 ppb "agreement"
+> compared one real transmitter against an artefact of two others. **No amount of re-measuring
+> makes that comparison mean anything**, which is why this is a retraction and not a downgrade.
+>
+> **Four of the seven weather frequencies in this market are re-used by two sites** — 162.450
+> (Hebron 300 W + Odell 1000 W), 162.500 (Crystal Lake + Crescent City), 162.525 (Dixon +
+> Kankakee), 162.550 (**Chicago/Willis** + DeKalb). That is a standing confound for *any* carrier
+> measurement on those four, and it was not in this record.
+>
+> **It also retires a claim of mine from the same day.** I argued 162.525 was not a live channel
+> because it swings only 2.4 dB where a real NBFM channel swings 10–23 dB. A beat between two
+> carriers **does not track either one's speech modulation**, so it reads steady — the observation
+> was right and my explanation was wrong, and the liveness test additionally needs its own
+> sensitivity condition stated: *it discriminates only where the carrier dominates its own
+> measurement*, which a 300 W site at 60–95 miles does not.
+>
+> ### Geography makes a common standard implausible for this service — Bob, 2026-09-25
+>
+> Eleven transmitters at **eleven distinct sites** — Chicago (Willis), Lockport, Rockford, DeKalb,
+> Dixon, Hebron, Crystal Lake, Plano, Odell, Crescent City, Kankakee — spanning **~130 miles**
+> (*approximate, from the town locations*). Three ways to share a frequency standard across that:
+>
+> | mechanism | verdict |
+> |---|---|
+> | one physical reference distributed to every site | **not credible** — ~130 mi of cable or fibre to 300 W unattended sites |
+> | **each site independently GNSS-disciplined** | **the only mechanism that scales** |
+> | free-running per site | plausible, and gives **no** sharing |
+>
+> **The middle row is the trap, and it is the durable point.** "Shares a reference" *via GNSS
+> discipline* is the one kind of sharing that is **worthless for GNSS backup** — a spoofed or
+> jammed GNSS takes every site together, which is the failure the integrity role exists to
+> survive. **For a geographically distributed service, finding a shared reference would be bad
+> news rather than good.** The useful sharing is a common *local* standard, and distance rules it
+> out.
+>
+> That also predicts **where** sharing could exist: co-sited or campus-scale transmitters — which
+> is exactly where received strength makes them hardest to separate, and why this ledger's
+> detectability bound felt load-bearing before the geography was checked.
 
 Geometry bonus: four weather transmitters give **HDOP 1.07**, better than the TV sites
 (*derived*).
@@ -550,9 +601,12 @@ This matters most for the claim the ledger leans on hardest:
 > Six FM stations, ch9/ch10, ch26/ch27, five AM carriers — every pairwise test came back
 > independent. But a selection by received strength preferentially removes **low-power and
 > co-sited stations**, and those are arguably *where a shared reference is most likely* — one
-> operator, one site, one house standard feeding several transmitters. The one candidate shared
-> pair anywhere in this record, **NOAA 162.425/162.525 at 8.5 ppb**, sits among the weaker
-> signals, which is a hint in exactly that direction.
+> operator, one site, one house standard feeding several transmitters. ~~The one candidate shared
+> pair anywhere in this record, NOAA 162.425/162.525 at 8.5 ppb, sits among the weaker signals,
+> which is a hint in exactly that direction.~~ **That candidate is RETRACTED (see §4): 162.525 is
+> two co-channel transmitters, so it was never a transmitter frequency.** The *reasoning* survives
+> and is sharpened — sharing needs co-siting or campus scale, because ~130 miles of separation
+> admits only GNSS discipline, and GNSS discipline is the one sharing that is useless here.
 
 So the defensible form is **"no two transmitters strong enough to measure here share a
 reference"**, and the untested question is whether the stations the selection removes behave
@@ -579,11 +633,13 @@ for:**
    ADEV diagnoses the oscillator.* Inferring "GPS-locked" from stability alone is a mistake this
    project made.
 
-3. **No two transmitters share a reference — anywhere.** Six FM stations, ch9/ch10, ch26/ch27,
-   five AM carriers: every pairwise test has come back independent. The one exception worth
-   chasing is the **NOAA 162.425/162.525 pair at 8.5 ppb**, never tested directly. This is the
-   finding that decides whether common-view differential transfer is available at all, and so far
-   the answer is no.
+3. **No two transmitters share a reference — anywhere, and the bound is now off.** Six FM
+   stations, ch9/ch10, ch26/ch27, five AM carriers, and **ch23/ch24 continuously for 10.7 h**:
+   every pairwise test has come back independent. ~~The one exception worth chasing is the NOAA
+   162.425/162.525 pair at 8.5 ppb.~~ **RETRACTED 2026-09-25** — 162.525 is two co-channel
+   transmitters, so the pair was never a comparison between two transmitter frequencies. This is
+   the finding that decides whether common-view differential transfer is available at all, and the
+   answer is no **without a standing exception**.
 
 ---
 

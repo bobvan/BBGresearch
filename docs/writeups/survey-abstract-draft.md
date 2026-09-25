@@ -77,12 +77,33 @@ which makes this role depend on the geometry column where co-siting is a singula
 46× and ranked fractionally VOR wins by 3× — the same two measurements, opposite verdicts. What
 carrier frequency *does* set is the ambiguity, from **52.6 µs at 19 kHz to 1.9 ns at 518 MHz**.
 Availability must be reported as duty cycle and run length, not presence. And across every pair
-we could test — six FM transmitters spanning 7 ppm, two television pilots, five AM carriers —
-**no two transmitters shared a reference**, foreclosing link-free cancellation of a common clock
-and requiring one correction stream per transmitter. **That claim is bounded by detectability**:
-selection by received strength preferentially discards the low-power co-sited stations where
-sharing is most plausible, and the one candidate in the record — two weather channels **8.5 ppb
-apart against 6.7 ppm across their neighbours** — sits among the weakest signals.
+we could test — six FM transmitters spanning 7 ppm, two television pilots, five AM carriers, and a
+pair of **adjacent-channel UHF television pilots measured continuously for 10.7 h** — **no two
+transmitters shared a reference**, foreclosing link-free cancellation of a common clock and
+requiring one correction stream per transmitter. The television pair is the strongest instance: the
+two channels wander by **0.033 and 0.198 ppb**, a factor of six, and *a shared clock's wander
+appears in both series identically*, so at least 83% of the noisier channel's wander is its own —
+while the deliberately **clock-contaminated** estimator, biased toward finding correlation, returns
+**r = +0.035**.
+
+**We previously bounded this negative by detectability and now withdraw that bound.** The one
+apparent candidate — two weather-radio channels 8.5 ppb apart — was not a weak measurement but an
+**ill-defined** one: the published transmitter list shows the upper channel is shared by **two
+transmitters** 300 W each at different distances, so its "frequency" was an argmax over two beating
+carriers rather than any transmitter's. **Four of the seven weather frequencies in this market are
+re-used by two sites**, which is a confound for any carrier measurement on them and one we had not
+accounted for.
+
+**And geography makes a common standard for that service implausible on its face.** Its eleven
+transmitters occupy eleven distinct sites spanning ~130 miles. Distributing one physical reference
+across that to 300 W unattended sites is not credible; **the only mechanism that scales is
+per-site GNSS discipline — which is precisely the kind of sharing that is worthless here**, since a
+spoofed or jammed GNSS takes every site together and that is the failure the integrity role exists
+to survive. *For a geographically distributed service, finding a shared reference would be bad
+news rather than good:* the useful sharing is a common **local** standard, and distance rules it
+out. That reasoning generalises to any wide-area broadcast service and predicts where sharing
+*could* exist — co-sited or campus-scale transmitters, which is also where received strength makes
+them hardest to separate.
 
 **Key innovative steps.** Fitness-for-role as the organising frame, with a distinct ranking
 currency per role; a failure-mode taxonomy mapping *why* a carrier is unusable onto *which*
