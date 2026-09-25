@@ -104,6 +104,11 @@ Corollary: when a sibling says "I've already told Bob," the lead's job is the do
 anything, a one-line note that the two accounts are the SAME evidence — never a second full
 account.
 
+Same family, for CHANGE notices (Caleb, 2026-09-24): a change notice reports a **verified state
+transition, never an intent** — read the new bench state back, THEN announce it. An announced-but-
+failed re-arm (EACCES, not root) was wrong for the mirror reason the first-ever notice was, which
+described state from memory. Full rule in the CLAUDE.md change-notices section.
+
 ## What we deliberately DON'T inherit from PePPAR-Fix
 
 - `dayplan` as the coordination substrate — we have SendMessage.

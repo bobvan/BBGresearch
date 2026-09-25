@@ -88,13 +88,15 @@ Measure and compare to expectation:
     understated it.
   The whole 246-372 ps family the bench produced was different 50/50 mixtures of the two states --
   not the load, gain, combiner or hour. So an absolute delta is meaningless without SDP0's STATE
-  (or a window averaging both at a stated duty). Candidate mechanism, NOT established: SDP0's
-  output transistor as a nonlinear termination making even harmonics at second order (a linear
-  passive network cannot be parity-selective, a nonlinear element can); the state-dependent
-  even/odd is FLAT in frequency (slope -0.019), which rules out duty but does NOT establish second
-  order -- flat is also an additive contribution carrying the comb's own 1/f envelope. **The
-  discriminating test is a COMB-LEVEL (pad) SWEEP** (SDP1 13->23->33 dB), not another slope fit:
-  second order scales 2 dB per dB of comb level, additive 1 dB/dB, duty not at all. **Report picoseconds** --
+  (or a window averaging both at a stated duty). Mechanism, now PARTLY established: SDP0's output stage IS a nonlinear
+  element in the comb's path (Caleb, 2026-09-24, pad sweep 13/23/33 dB): the SDP0 HIGH-LOW odd
+  step grows with comb level (+0.054 -> +0.424 -> +1.670 dB, monotonic but non-geometric), and a
+  linear resistance cannot have a level-dependent loss -- higher comb current drives the two logic
+  states closer. This family is clean (60 dB above the spur forest, within-run differential so the
+  pad cancels). STILL OPEN: whether that nonlinearity makes the EVEN family and at what order --
+  the state-dependent even/odd is FLAT in frequency (rules out duty) but flat is also additive with
+  the comb's own 1/f envelope, and the even-family scaling across pads is not yet interpretable
+  (mixed search windows; needs the 13 dB point re-measured with the current tool). **Report picoseconds** --
   "duty in ppm" is comb-frequency-dependent (one 329 ps offset = 2.6 ppm at 8 kHz, 10.5 at
   32 kHz, 32.9 at 100 kHz) and is NOT comparable between runs.
 - the PM sidebands — are they at ±f_m(`adj`)? Steer the PHC frequency: a real PM sideband
