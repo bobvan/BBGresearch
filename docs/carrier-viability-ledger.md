@@ -124,7 +124,7 @@ hours. *That is the gap this role opens, and it is a cheap one to close.*
 | **VHF ATSC pilot** | very good — 0.035 ns @0.1 s absolute | consumer only | **good** — the scattered LPTV carry the HDOP | weak, same reason | good | continuous |
 | **FM 19 kHz pilot** | poor — 13 ns @1 s → 157 ns @100 s, fails the 10 ns arm | **best in the survey** — 52.6 µs cell, resolves AM with **53× margin** | poor — narrowband, so an SFN cannot be resolved from one antenna | weak | good | continuous |
 | **AM/MF carrier** | poor — 3.2e−9…2.0e−8, 66 s latency budget | good cell (1389 ns) but its 60 ns precision **misses VOR by 13×** | untested | moderate | **best** | **daylight only** |
-| **NOAA 162 MHz** | availability-limited | — | ⚠ **HDOP 1.07, but UNVERIFIED — see the flag in §4** | moderate | good | **28 % of 50 ms blocks** |
+| **NOAA 162 MHz** | availability-limited | — | ⚠ **NOT best. HDOP 1.07 unverified, and BEATEN by TV — see §4** | moderate | good | **28 % of 50 ms blocks** |
 | **VOR 108–118** | AM class — 7e−9, minimum at τ≈20 s | nothing feeds its 9.1 ns cell | untested | moderate | **best of the VHF set** | continuous |
 | **HF WWV** | poor — propagation-limited | supplies only ms-class absolute time | — | **best — caesium-referenced and shares NO infrastructure with GNSS** | good | diurnal |
 
@@ -444,6 +444,17 @@ Geometry bonus: four weather transmitters give **HDOP 1.07**, better than the TV
 > site position appears anywhere in `docs/`**, so the HDOP has no sourced geometry behind it, and
 > the first site to be checked turned out to sit on the singular structure. Until the other three
 > are sourced, read the NOAA positioning row as *unverified* rather than as *best*.
+>
+> **⚠ AND IT IS NOT MERELY UNVERIFIED — IT IS BEATEN, found 2026-09-25 while graduating the TV
+> geometry memory.** The comparison "better than the TV sites" was made against the *singular
+> downtown subset*. The full television set gives **HDOP 0.70** across 11 sites with **297° of
+> azimuth spread**, and even **four suburban TV sites alone give 1.03** — both better than NOAA's
+> 1.07. So the role table's "best for positioning geometry" cell was wrong twice over: its own
+> positions were never recorded, and the class it claimed to beat already beats it once the
+> low-power stations are counted. **Corrected: TV holds the positioning-geometry role.**
+> (And note **Plano carries both a TV site and NOAA's KXI-58 on 162.400** — the two
+> services partly share sites, so their geometries are not independent either.)
+> Full figures: [`2026-08-31-chicago-tv-survey-stability-geometry.md`](measurements/2026-08-31-chicago-tv-survey-stability-geometry.md).
 >
 > **The general shape, which is why this is flagged and not just fixed:** a *derived* figure was
 > allowed to fill a role-table cell as "best" while the inputs it was derived from were never
