@@ -141,7 +141,7 @@ notice must send you to:
 | RF topology, feeds, pads | `injector-rf-topology`, `injector-level-budget` |
 | receiver placement or role | `rspduo-bringup-newhat`, `injector-rf-topology`, `tools/radios.json` |
 | antenna | `2026-09-15-directional-antenna-sanity-check`, the ledger's antenna-rows table |
-| comb frequency or epoch | `comb-frequency-choice`, `comb-period-must-divide-one-second`, `newhat-sdp-map` |
+| comb frequency or epoch | `docs/design/comb-frequency-choice.md`, `comb-period-must-divide-one-second`, `newhat-sdp-map` |
 | X310 reference | `x310-clock-source-not-set`, `lab-references` |
 | USB placement | `pi5-usb-current-budget` |
 
