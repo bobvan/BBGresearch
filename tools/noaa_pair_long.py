@@ -123,7 +123,7 @@ import numpy as np
 # DRIFT together, which is the shared-reference question the NOAA pair was meant to answer.
 CH_LO_HZ = 524.309441e6                  # ch23 pilot, 50.51 dB
 CH_HI_HZ = 530.309441e6                  # ch24 pilot, 49.85 dB
-CENTRE_HZ = 0.5 * (CH_LO_HZ + CH_HI_HZ)  # 90.619 MHz, so both pilots sit inside +-0.45*rate
+CENTRE_HZ = 0.5 * (CH_LO_HZ + CH_HI_HZ)
 RATE_HZ = 12.5e6         # 6 MHz of channel separation plus margin; also the NIC's
                          # measured safe ceiling on this host (25 MS/s kills the link)
 SEARCH_HZ = 400.0        # per-channel search half-width about nominal
@@ -138,6 +138,7 @@ BLOCK_EVERY_S = 15.0     # 40% duty. At 500 kS/s we are ~25x under the NIC cap, 
                          # is limited by RETAINED DISK, not the link -- and only RAW is big.
                          # Reductions are kept for every block; raw is 1-in-RAW_EVERY.
 RAW_EVERY = 5
+LOCK_LABEL = (f"overnight pair differential {CH_LO_HZ/1e6:.3f}/{CH_HI_HZ/1e6:.3f} MHz")
 DISK_FLOOR_MB = 500.0    # abort below this; root is at 86% and ts2phc's journal lives there
 
 # CROSSTALK PASS/FAIL, DECLARED BEFORE THE CHECK RUNS so it can fail rather than reassure.
@@ -155,6 +156,11 @@ DISK_FLOOR_MB = 500.0    # abort below this; root is at 86% and ts2phc's journal
 # 3 dB is generous: the real comb reads +10 to +40 dB where it is present, and the measured
 # noise-only spread of this statistic is under 1 dB over ~150 grid points.
 CROSSTALK_FAIL_DB = 3.0
+# THE LOCK LABEL IS DERIVED, NOT TYPED. It read "NOAA 162.425/162.525 overnight differential"
+# for 12 minutes while the run actually measured two ATSC pilots at 527 MHz, because the string
+# was a literal and the channels were not. A stale label on a HELD resource is what another
+# agent reads off `radiolock --status`, so it is exactly the wrong place for a hand-maintained
+# copy of a fact that lives elsewhere. Derived above, where the channels are defined.
 WIDE_RATE_HZ = 10e6      # the overload look: a superhet can be driven into compression by
                          # energy far outside a 500 kS/s window, and a narrow clip check cannot
                          # see it. This is NOT the near-DC check, which is for the
@@ -613,7 +619,7 @@ def _preflight(A):
     from radiolock import radio as _radio
     from x310cap import X310
     from combrun import zp_spectrum, peak_at
-    with _radio("survey", what="NOAA pair pre-flight gate", device="usrp"):
+    with _radio("survey", what=LOCK_LABEL + " -- pre-flight gate", device="usrp"):
         r = X310(addr=A.addr, rate=A.rate, freq=CENTRE_HZ,
                  subdev_match="WBX", antenna=A.antenna)
         try:
@@ -811,7 +817,7 @@ def main():
     bracket0 = comb_bracket(A.addr)
     print(f"  {len(bracket0['lines'])} comb lines, median {bracket0['median_ppm']} ppm "
           f"-> {bracket0['verdict']}")
-    with _radio("survey", what="NOAA 162.425/162.525 overnight differential",
+    with _radio("survey", what=LOCK_LABEL,
                 device="usrp"):
         r = X310(addr=A.addr, rate=A.rate, freq=CENTRE_HZ,
                  subdev_match="WBX", antenna=A.antenna)
