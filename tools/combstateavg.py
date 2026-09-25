@@ -38,7 +38,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.expanduser("~/tools"))
 import numpy as np
 
-RATE, COMB = 12.5e6, 32000.0
+RATE = 12.5e6
+COMB = 32000.0        # overridden by --comb
 
 
 def peak_powers(x, rate, fc, freqs, search_hz):
@@ -93,6 +94,14 @@ def signed_edges(re_part, rate):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--comb", type=float, default=32000.0,
+                    help="PEROUT Hz on SDP1. Changing it MOVES THE COMB EPOCH -- a "
+                         "material change needing a notice to every agent.")
+    ap.add_argument("--restore-comb", type=float, default=None,
+                    help="after the run, re-arm SDP1 to this frequency. Registered "
+                         "BEFORE the arm so a crash in between still restores.")
+    ap.add_argument("--arm", action="store_true",
+                    help="arm SDP1 to --comb first, via sdpout.py")
     ap.add_argument("--captures", type=int, default=6)
     ap.add_argument("--secs", type=float, default=4.0)
     ap.add_argument("--win", type=float, default=0.40)
@@ -105,13 +114,41 @@ def main():
     ap.add_argument("--json", default=None)
     a = ap.parse_args()
 
+    global COMB
+    COMB = a.comb
     from radiolock import radio
     from x310cap import X310
     from wwvrun import null_stamp, read_sdp_pins
+    globals()["read_sdp_pins"] = read_sdp_pins
     from combdirect import measure_lines
 
     what = f"even/odd by SDP0 state, comb pad {a.pad_comb_db} dB DECLARED"
     with radio(a.who, what, device="usrp"), radio(a.who, f"comb for: {what}", device="comb"):
+        if a.arm:
+            import subprocess
+            # /dev/ptp0 is crw------- root:root, so arming needs root. Without sudo this fails
+            # at open() with EACCES -- which is SAFE (nothing is written) but it also meant the
+            # restore-on-exit path failed identically, and a restore path that cannot run is not
+            # a restore path. Both now go through sudo -n, and the restore is registered BEFORE
+            # the arm so an exception between them still restores.
+            cmd = ["sudo", "-n", sys.executable,
+                   os.path.join(os.path.dirname(os.path.abspath(__file__)), "sdpout.py"),
+                   "/dev/ptp0", "perout", "--pin", "1", "--chan", "1", "--freq", str(a.comb)]
+            restore_hz = a.restore_comb
+            if restore_hz:
+                def _restore(_c=list(cmd), _f=restore_hz):
+                    _c[-1] = str(_f)
+                    print(f"  RESTORING SDP1 to {_f/1e3:g} kHz")
+                    rc = subprocess.run(_c).returncode
+                    print(f"  restore exit {rc}; pins now " + str(read_sdp_pins()))
+                    if rc != 0:
+                        print("  *** RESTORE FAILED -- SDP1 IS NOT AT ITS NOMINAL FREQUENCY. "
+                              "Send a change notice saying so.")
+                import atexit
+                atexit.register(_restore)          # registered BEFORE the arm, deliberately
+            print(f"  arming SDP1 to {a.comb/1e3:g} kHz: {' '.join(cmd)}")
+            subprocess.run(cmd, check=True)
+            print(f"  armed; pins {read_sdp_pins()}")
         pins = read_sdp_pins()
         print(f"  pins: {pins}   adj {null_stamp(COMB, a.secs).get('adj_ppm')} ppm")
         for q in ("SDP0", "SDP1"):
@@ -123,6 +160,7 @@ def main():
 
         seg = {"HIGH": [], "LOW": []}            # per-segment dict n -> blank-subtracted power
         blanks = {"HIGH": [], "LOW": []}         # per-segment dict n -> blank power
+        g64 = {"HIGH": [], "LOW": []}            # the FIXED 64 kHz grid, comb-independent
         floors = {"HIGH": [], "LOW": []}
         n_lo = n_hi = None
         for cap in range(a.captures):
@@ -140,6 +178,8 @@ def main():
                           f"{[round(g,4) for g in gaps]} -- skipped"); del x; continue
                 if n_lo is None:
                     n_lo, n_hi = int(np.ceil(0.6e6 / COMB)), int(5.0e6 / COMB)
+                    print(f"  harmonics {n_lo}..{n_hi} of {COMB/1e3:g} kHz "
+                          f"({n_lo*COMB/1e6:.3f}-{n_hi*COMB/1e6:.3f} MHz)")
                 L = int(a.win * r.rate); used = 0
                 for k in range(len(E) - 1):
                     st = "HIGH" if E[k]["s"] > 0 else "LOW"
@@ -160,6 +200,26 @@ def main():
                     # PM sideband, can reach -- measures spurs and noise together, as found.
                     d = {int(n): float(pl_[i] - pb_[i]) for i, n in enumerate(ns_)}
                     db = {int(n): float(pb_[i]) for i, n in enumerate(ns_)}
+                    # THE DISCRIMINATOR: the 64 kHz grid (even harmonics of a 32 kHz comb) is
+                    # measured whatever --comb is set to. If the mystery family follows the comb
+                    # it vanishes from this fixed grid; if it stays, it is not comb-derived.
+                    # THE BLANK OFFSET MUST NOT LAND ON A LINE OF EITHER GRID. The first
+                    # version used +32 kHz, which is exactly an ODD harmonic of a 32 kHz comb at
+                    # -85 dBFS, so it subtracted a strong line and declared 0 of 69 bins
+                    # significant while the identical frequencies measured as even harmonics read
+                    # -118 dBFS at 68 of 69. Same frequencies, opposite verdict, purely from where
+                    # the background was sampled. Four offsets are used and the MEDIAN taken, so
+                    # one of them landing on something cannot decide the answer.
+                    f64 = np.arange(10, 79) * 64000.0
+                    p64, _m3, _b3 = peak_powers(x[lo:lo + L], r.rate, 0.0, f64, a.search_hz)
+                    _bl = []
+                    for off in (-13000.0, -11000.0, 11000.0, 13000.0):
+                        _p, _m4, _b4 = peak_powers(x[lo:lo + L], r.rate, 0.0,
+                                                   f64 + off, a.search_hz)
+                        _bl.append(_p)
+                    pb64 = np.median(np.vstack(_bl), axis=0)
+                    g64[st].append({int(v/64000.0): float(p64[i] - pb64[i])
+                                    for i, v in enumerate(f64)})
                     seg[st].append(d); blanks[st].append(db)
                     floors[st].append(10*np.log10(med_)); used += 1
                 print(f"  capture {cap}: peak {pk:.5f} clip {cf*100:.4f}% clean={rep['clean']}"
@@ -228,6 +288,22 @@ def main():
                                  "blank": {str(n): bl[n] for n in bl},
                                  "mean": {str(n): mean[n] for n in mean},
                                  "se": {str(n): se[n] for n in se}}
+        print(f"\n  --- the FIXED 64 kHz grid (independent of --comb = {COMB/1e3:g} kHz) ---")
+        for st in ("HIGH", "LOW"):
+            mm, ss = {}, {}
+            for k in range(10, 79):
+                v = np.array([d[k] for d in g64[st] if k in d])
+                if v.size >= 4:
+                    mm[k] = float(v.mean()); ss[k] = float(v.std(ddof=1)/np.sqrt(v.size))
+            sig = [k for k in mm if mm[k] > a.nsig*ss[k]]
+            lv = [10*np.log10(mm[k]) for k in sig]
+            print(f"    SDP0 {st}: {len(sig)} of {len(mm)} bins significant"
+                  + (f", median {np.median(lv):+.2f} dBFS, "
+                     f"0.64-1.5 MHz median "
+                     f"{np.median([10*np.log10(mm[k]) for k in sig if 10 <= k <= 23]):+.2f}"
+                     if sig else ""))
+            out.setdefault("grid64", {})[st] = {"n_sig": len(sig), "n_tot": len(mm),
+                                                "mean": {str(k): mm[k] for k in mm}}
         h, l = out["states"]["HIGH"], out["states"]["LOW"]
         print(f"\n  FLOOR HIGH-LOW {h['floor_mean']-l['floor_mean']:+.2f} dB    "
               f"ODD {h['odd_med']-l['odd_med']:+.3f} dB    "

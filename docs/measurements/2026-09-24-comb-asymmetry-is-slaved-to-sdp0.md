@@ -362,3 +362,94 @@ Tool: `tools/combstateavg.py` — per-segment floor-and-blank-subtracted net pow
 negative values* (gating each segment on being above the floor selects on the statistic being
 measured and biases what survives upward), averaged across segments, reported only where the mean
 exceeds 3× its own standard error.
+
+---
+
+## The anomalous even family IS comb-derived — and that resolves the whole picture
+
+I claimed the 33 dB anomaly "cannot be comb-derived, because it rose 14 dB when the comb fell
+10 dB". **That inference was wrong**, and the test that shows it is a comb-frequency change.
+
+SDP1 re-armed 32 kHz → 100 kHz → 32 kHz (window closed, 32 kHz verified restored). The **fixed
+64 kHz grid** — the even harmonics of a 32 kHz comb — measured at both frequencies:
+
+| comb | bins significant on the fixed 64 kHz grid |
+|---|---|
+| 32 kHz | **69 of 69** |
+| 100 kHz | **5 of 69** |
+
+and the 5 survivors include **exactly the 3 predicted coincidences**, k = 25, 50, 75, where
+64 kHz·k is also a multiple of the 100 kHz comb's 200 kHz line spacing. The family **follows the
+comb**, and it reappears on the new comb's own even grid with the same signature (SDP0-LOW split
++31.35 dB against HIGH +44.98 dB).
+
+### Why a comb-derived signal can rise while the comb falls
+
+Because the element generating it has a **fixed-scale** nonlinearity, so its *relative*
+contribution grows as the signal shrinks. That is not a hypothesis bolted on afterwards — it is the
+same level dependence already measured independently in the odd family (step +0.054 → +0.424 →
++1.670 dB as the comb fell 20 dB). Measured, in the LOW state, with one estimator:
+
+| pad | SDP0-LOW even/odd ratio |
+|---|---|
+| 23 dB | −49.69 dB |
+| 33 dB | −32.76 dB |
+
+**16.9 dB of ratio for 10 dB of level, i.e. ratio ∝ level^−1.69** — so even ∝ level^−0.69 and the
+even level rises as the comb falls. A smooth square-law nonlinearity does the opposite (relative
+distortion *falls* with level); a fixed kink in the I–V curve — a switching threshold, a subthreshold
+or body-diode region — does exactly this.
+
+### The consistency check that makes the picture hang together
+
+Extrapolating the distortion term back from 23 dB at level^−1.69 predicts **−66.6 dB** at the 13 dB
+pad. The measured 13 dB ratio is **−53.91 dB** — 12.7 dB *higher*, i.e. at 13 dB the distortion has
+dropped **below** a level-independent term that dominates instead. A level-independent even/odd
+ratio with slope +1 in frequency is precisely the genuine edge asymmetry, and −53.91 dB corresponds
+to **δ ≈ 236 ps** — the number measured directly, constant over 8.4:1 in frequency, at two tunings
+by two state-identification methods.
+
+**The two contributions cross over just above the 13 dB pad.** Which explains everything that
+looked contradictory today:
+
+- at **13 dB** duty dominates (12.7 dB margin) → SDP0-LOW is the clean state, δ constant, slope +1.05
+- at **23 dB** distortion has caught up → δ_LOW slope goes to −0.23, scatter explodes
+- at **33 dB** distortion dominates by 21 dB → δ_LOW reads 3060 ps, meaningless
+- the HIGH state moves only 1.5 dB between 23 and 33 dB, so **the strongly nonlinear side is the
+  LOW one — NMOS conducting**
+
+### The practical rule, which is the opposite of the instinct
+
+**Measure δ at the HIGHEST comb level the ADC will take, not a comfortable one.** Backing the comb
+off to be safe moves the measurement *into* the distortion-dominated regime. Padding down improves
+headroom and destroys the quantity being measured.
+
+It also means the 13 dB δ = 236 ps still carries roughly **1 dB of distortion in the ratio (~12 % of
+δ)** — consistent with its ±25 ps scatter, and a floor on how well δ can be known in this
+configuration rather than a refinable number.
+
+### PRE-REGISTERED for the return to 13 dB
+
+Measured with `tools/combstateavg.py` (the current estimator, so this is the first like-for-like
+point):
+
+1. SDP0-LOW even/odd ratio **−53.9 ± 1 dB**, i.e. split ≈ +53.9 dB.
+2. δ_LOW ≈ **236 ps**, with a frequency slope of **+1.0 ± 0.15** — the return of duty dominance.
+3. ODD step **≈ +0.05 dB**, resuming the +0.054 / +0.424 / +1.670 dB sequence.
+4. δ_LOW scatter back to **≈ ±25 ps**, not the ±400 ps seen at 23 dB.
+
+If (2) comes back with a flat or negative slope at 13 dB, the crossover model is wrong and the clean
+13 dB result was luck.
+
+### One more self-inflicted trap, for the record
+
+The first version of the fixed-grid check sampled its background **+32 kHz** from each line — exactly
+an *odd* comb harmonic at −85 dBFS. It subtracted a strong line and reported "0 of 69 bins
+significant" for frequencies another estimator read at −118 dBFS. Same data, opposite verdict,
+purely from where the background was sampled. **A background sample is a measurement and needs its
+own grid checked.** Now four offsets and a median, so one collision cannot decide the answer.
+
+And the re-arm failed the first time at `open('/dev/ptp0')` with EACCES — safe, nothing written, but
+**the restore-on-exit path failed identically**, and a restore path that cannot run is not a restore
+path. Both now go through `sudo -n`, and the restore is registered *before* the arm so an exception
+between them still restores.
