@@ -421,10 +421,12 @@ Two things worth keeping:
 > makes them hardest to separate. That prediction is now a statement about a *different and rarer*
 > benefit than the one that matters for intra-metro transfer.
 >
-> ⚠ **And note where this framing was living.** The local/global decomposition is recorded in the
-> agent-facing memory store as "the most important framing in the document" — and appears **nowhere
-> in `docs/`**. That is why it did not shape the abstract: the committed record never carried it.
-> Fixed here; it belongs in the charter or the design record, not only in a capped index.
+> ⚠ **And note where this framing was living.** The local/global decomposition was recorded in the
+> agent-facing memory store as "the most important framing in the document" and appeared **nowhere
+> in `docs/`** — which is why it did not shape the abstract: the committed record never carried it.
+> **Now written up in full at [`docs/design/gnss-failure-classes.md`](design/gnss-failure-classes.md)**,
+> including the link-budget and jamming-asymmetry figures, so it survives outside a capped index.
+> It belongs in `docs/charter/` if that lands, being directive framing rather than a finding.
 
 Geometry bonus: four weather transmitters give **HDOP 1.07**, better than the TV sites
 (*derived*).
