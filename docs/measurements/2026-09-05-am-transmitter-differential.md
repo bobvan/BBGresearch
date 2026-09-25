@@ -27,6 +27,18 @@ answer as FM.
 Five usable carriers held **0.012–0.082 ppm** with drift of −0.006 to −0.054 ppm/h — far
 better than the ±20 Hz (±20 ppm at 1 MHz) regulatory tolerance would suggest.
 
+**Which carriers** *(added 2026-09-25 — this page recorded the statistics without ever naming
+the stations, so the measurement could not be repeated or extended from it)*:
+
+| | channels (kHz) |
+|---|---|
+| **usable** | **670 · 720 · 780 · 1110 · 1160** |
+| excluded, peak-jumping | **890 · 1000 · 1200** |
+| and 1200 sits **+90.9 ppm (109 Hz)** off nominal | may not be a broadcast carrier at all |
+
+The **median pairwise ADEV is 1.3×10⁻⁸**, which is the figure the correction-latency table below
+is derived from. At 1000 kHz the two occupied histogram bins sit at **+9.7 Hz and +885.0 Hz**.
+
 ## What the stability buys: correction latency
 
 Time error grows as ADEV × τ, and the budget is half a carrier cycle, because that is what
