@@ -584,11 +584,35 @@ total 8VSB power, so in an FFT of bin width `df` a noise-free channel must show 
 `(0.069/0.931)·(5.38e6/df)` above the payload PSD — predict that gap before believing a channel
 is usable.
 
-### 9 — ATSC 3.0 / RF12 WBBM-TV · the lighthouse, undetected, detector-limited
+### 9 — ATSC 3.0 / RF12 WBBM-TV · the lighthouse, undetected, ANTENNA-limited
 
 | | |
 |---|---|
-| **binding limit** | **detector-limited, not signal-limited** |
+| **binding limit** | **antenna/SNR-limited** — ~~detector-limited, not signal-limited~~ **CORRECTED 2026-09-25** |
+
+> ### ⚠ CORRECTION 2026-09-25 — the binding limit was backwards
+>
+> This row read **"detector-limited, not signal-limited"**, and it is the wrong way round. The
+> arithmetic that settles it: the antenna sits **~35 dB above a terminated load on ambient noise
+> alone**, and working back from WTVK's **45 dB pilot** on RF 10 gives a wideband SNR of about
+> **−6 dB** — six dB *below* the noise floor. **No detector recovers a signal that is not above the
+> floor**, so the limit is aperture, not processing. The bootstrap correlator's ~25–30 dB over
+> 500 µs is worth building, but only *after* the signal is above noise; built first it would have
+> been a second null with a more expensive explanation.
+>
+> **Why the error was easy to make, and it is the reusable part:** every *individual* negative here
+> is genuinely detector-shaped — a pilot detector on an OFDM signal must return nothing, a CP metric
+> scoring the empty channel higher is a Rayleigh statistic, the odd-decimation occupancy metric
+> measured the receiver's own skirt. Each one invites "build a better detector". The link-budget
+> arithmetic was the only thing that could say they were all downstream of one cause, and it was
+> never done. ⚠ **A stack of detector-shaped negatives is not evidence of a detector limit** —
+> close the link budget before choosing what to build.
+>
+> **Consequence, and it is a hardware line item, not a preference:** RF 12 is the ATSC 3.0 / BPS
+> lighthouse, so a node that must see BPS **needs a VHF-high directional aimed at the downtown
+> antenna farm.** The remedy is aperture. WBBM is full power; with a real antenna it should be
+> obvious rather than marginal. Detail and the two retracted occupancy claims:
+> [`2026-09-01-tv-survey-method-and-three-receivers.md`](measurements/2026-09-01-tv-survey-method-and-three-receivers.md) §4.
 
 No 8VSB pilot by construction — ATSC 3.0 is OFDM, so a pilot detector *must* return nothing, and
 that null is correct rather than informative. Everything else tried came back honest-negative:
@@ -700,7 +724,7 @@ is known.
 | **ch9 pilot, ch9/ch10 differential** | improves toward ch10's figure | the differential is SNR-limited by ch9 specifically |
 | **ch26/ch27 differential** | improves toward ch26's figure | same mechanism, ch27 is 8.8 dB down |
 | **PN511 σ on ch22/24** | rises roughly with *G* | detection σ is a peak height against a MAD floor — the one quantity that scales cleanly with SNR |
-| **RF12 occupancy** | still undetected | detector-limited, not SNR-limited. If RF12 suddenly "appears", suspect the detector |
+| **RF12 occupancy** | **improves with aperture, and may well appear** | **CORRECTED 2026-09-25**: ~~detector-limited, not SNR-limited~~ — it is **antenna/SNR-limited** (WTVK's 45 dB pilot implies ~−6 dB wideband SNR), so a real VHF-high directional is exactly what should move it. The old form told you to *distrust* a detection on the better antenna; the corrected one expects it |
 | **capture-to-capture differential residual (~250 ns)** | **falls by roughly *F/B*, or does not move at all** | this is priority 2, and it is the decisive one — see below |
 
 ## What must NOT move — these are the controls
