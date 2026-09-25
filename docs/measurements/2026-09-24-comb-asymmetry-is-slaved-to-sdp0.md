@@ -286,3 +286,79 @@ of margin over the observed wander. The benefit is that a windowed maximum over 
 ~4 dB less extreme-value bias than one over ~268 bins, which is exactly the bias that matters when
 a line is close to the floor. Results are reported at margins of both 15 dB and 10 dB so the
 sensitivity to that choice is visible rather than buried.
+
+---
+
+## 23 dB pad — the ODD family answers, the EVEN family is not yet comparable
+
+Bob moved SDP1's pad 13 → 23 dB. **The declared change is confirmed from the RF**: the odd family
+fell **10.0 dB** (−63.6 → −73.6 dBFS), which is what a linear-in-level family must do.
+
+### The result: SDP0's output stage is a NONLINEAR element in the comb's path
+
+| comb pad | ODD step, SDP0 HIGH − LOW | scatter across 69 harmonics |
+|---|---|---|
+| 13 dB | **+0.054 dB** | — |
+| 23 dB | **+0.424 dB** | **sd 0.017 dB** |
+
+This is the cleanest number in the whole investigation, and it is clean for a structural reason:
+**the odd family sits ~75 dB above the noise floor and ~60 dB above the spur background**, so no
+weak-line, extreme-value or background-subtraction question touches it. It is also a *within-run*
+differential between SDP0's two states, so the pad's own properties cancel — the pad is identical
+in both arms.
+
+Two things follow:
+
+1. **SDP0's logic state changes the loss of the comb's path**, smoothly across frequency
+   (sd 0.017 dB over 0.6–5 MHz). A frequency-independent loss change is what a change in port B's
+   termination resistance looks like.
+2. **That loss change is LEVEL-DEPENDENT — 8× larger with 10 dB less comb.** A linear resistance
+   cannot do that: a linear divider's loss is independent of signal amplitude. So the element whose
+   resistance differs between SDP0's two states is **nonlinear**, and at higher comb level the comb
+   current drives its two states closer together. That is the nonlinear-termination hypothesis
+   promoted from candidate to **measured, in the odd family, with no background caveat** — and it is
+   Bob's pull-up/pull-down asymmetry (PMOS on when high, NMOS when low) with the nonlinearity made
+   explicit.
+
+### The EVEN comparison between pads is NOT interpretable, and I am not going to interpret it
+
+The 13 dB run used a ±400 Hz search window with median-floor subtraction; the 23 dB run uses ±25 Hz
+with a between-lines blank control. **Different estimators, so the difference between the runs
+mixes a real effect with a method change**, and the even family is exactly where the estimator
+matters — it is the weak one. Specifically at 23 dB:
+
+| band (MHz) | SDP0 LOW: δ | SDP0 HIGH: δ |
+|---|---|---|
+| 0.60–1.50 | 1069.7 ± 315.4 ps | 1048.1 ± 280.5 ps |
+| 1.50–2.50 | 568.8 ± 128.4 | 652.1 ± 95.6 |
+| 2.50–3.50 | 318.3 ± 70.4 | 523.9 ± 52.1 |
+| 3.50–5.00 | **159.4 ± 37.1** | 456.6 ± 47.1 |
+
+The **HIGH** state behaves as it did at 13 dB (δ falling with frequency, 1048 → 457 against
+881 → 440). The **LOW** state does not: δ falls 1070 → 159 where at 13 dB it was constant at
+228–252. That is either a real pad effect or the estimator change, and **the two are not separable
+from these two runs.**
+
+It is not a sensitivity problem — even-harmonic mean/se runs 21–42 median with 0 of 69 below 5 in
+the HIGH state — so more averaging will not fix it. What fixes it is **one estimator across all
+pad values**, which means re-measuring 13 dB with the current tool.
+
+The blank control is worth keeping regardless: the **background is 11–14 dB above the noise
+median**, i.e. a forest of discrete receiver spurs that median-subtraction cannot see and cannot
+remove. Any even-harmonic level within ~10 dB of −135 dBFS at this gain needs it.
+
+### Next, in order
+
+1. **SDP1 pad back to 13 dB**, re-measured with `tools/combstateavg.py` — gives the first
+   like-for-like pair and makes the even-family scaling law readable.
+2. **SDP1 pad to 33 dB**, same tool — the third point, and the one that tests whether the ODD step
+   keeps growing (it should, if the nonlinearity story is right: predict **> +0.424 dB**, and
+   roughly another 8× if the trend is geometric).
+
+**Pre-registered for 33 dB: the ODD step will exceed +0.424 dB.** If it does not grow, the
+level-dependence is not monotonic and the nonlinear-termination reading is wrong.
+
+Tool: `tools/combstateavg.py` — per-segment floor-and-blank-subtracted net power kept *including
+negative values* (gating each segment on being above the floor selects on the statistic being
+measured and biases what survives upward), averaged across segments, reported only where the mean
+exceeds 3× its own standard error.

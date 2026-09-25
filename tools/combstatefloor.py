@@ -28,7 +28,19 @@ from x310cap import X310
 from wwvrun import null_stamp, read_sdp_pins
 from combdirect import measure_lines
 
-RATE, COMB, SECS, GAIN, WIN, MARGIN = 12.5e6, 32000.0, 4.0, 0.0, 0.40, 15.0
+import argparse
+_ap = argparse.ArgumentParser(description="floor-subtracted even/odd by SDP0 logic state")
+_ap.add_argument("--secs", type=float, default=4.0)
+_ap.add_argument("--win", type=float, default=0.40)
+_ap.add_argument("--margin", type=float, default=15.0)
+_ap.add_argument("--search-hz", type=float, default=25.0)
+_ap.add_argument("--pad-comb-db", type=float, default=None, help="DECLARED, SDP1 -> port A")
+_ap.add_argument("--gain", type=float, default=0.0)
+_ap.add_argument("--json", default=os.path.expanduser("~/state-floor.jsonl"))
+_a = _ap.parse_args()
+RATE, COMB = 12.5e6, 32000.0
+SECS, WIN, MARGIN, GAIN = _a.secs, _a.win, _a.margin, _a.gain
+SEARCH = _a.search_hz
 
 with radio("caleb", "does the even-harmonic step survive floor subtraction", device="usrp"), \
      radio("caleb", "comb for: floor-subtracted state test", device="comb"):
@@ -83,11 +95,13 @@ with radio("caleb", "does the even-harmonic step survive floor subtraction", dev
             lo = int((mid - WIN/2)*r.rate)
             if lo < 0 or lo + L > x.size:
                 continue
-            rows, meta = measure_lines(x[lo:lo+L], r.rate, 0.0, COMB, n_lo, n_hi)
+            rows, meta = measure_lines(x[lo:lo+L], r.rate, 0.0, COMB, n_lo, n_hi,
+                                       search_hz=SEARCH)
             acc[st].append((rows, meta))
         print(f"  windows of {WIN*1e3:.0f} ms: HIGH {len(acc['HIGH'])}, LOW {len(acc['LOW'])}")
 
-        out = {"conditions": c, "win_s": WIN, "states": {}}
+        out = {"conditions": c, "win_s": WIN, "margin_db": MARGIN,
+               "search_hz": SEARCH, "pad_comb_db_declared": _a.pad_comb_db, "states": {}}
         for st in ("HIGH", "LOW"):
             if not acc[st]:
                 continue
@@ -113,7 +127,8 @@ with radio("caleb", "does the even-harmonic step survive floor subtraction", dev
             out["states"][st] = {"floor_mean": float(np.mean(floors)),
                                  "floor_sd": float(np.std(floors)), "odd_med": odd_m,
                                  "even_med": ev_m, "n_ok": len(ok), "n_thin": thin,
-                                 "net": {str(n): v for n, (v, _) in net.items()}}
+                                 "net": {str(n): v for n, (v, _) in net.items()},
+                                 "margins": {str(n): m for n, (_, m) in net.items()}}
         if len(out["states"]) == 2:
             h, l = out["states"]["HIGH"], out["states"]["LOW"]
             print(f"\n  FLOOR      HIGH - LOW = {h['floor_mean']-l['floor_mean']:+.2f} dB"
@@ -123,7 +138,36 @@ with radio("caleb", "does the even-harmonic step survive floor subtraction", dev
                   f"   (floor-subtracted, margin-gated)")
             print(f"  split      HIGH {h['odd_med']-h['even_med']:+.2f} dB   "
                   f"LOW {l['odd_med']-l['even_med']:+.2f} dB")
-        with open(os.path.expanduser("~/state-floor.jsonl"), "a") as fh:
+            print(f"\n  --- same data at two margin thresholds, and delta per state ---")
+            for mg_ in (15.0, 10.0):
+                line = f"    margin >= {mg_:4.1f} dB: "
+                sp = {}
+                for st in ("HIGH", "LOW"):
+                    net = {int(k): v for k, v in out["states"][st]["net"].items()}
+                    mgs = out["states"][st].get("margins", {})
+                    f_, rr_ = [], []
+                    for n in sorted(net):
+                        if n % 2 or (n-1) not in net or (n+1) not in net: continue
+                        if net[n] <= 0 or net[n-1] <= 0 or net[n+1] <= 0: continue
+                        if float(mgs.get(str(n), 99)) < mg_: continue
+                        q = np.sqrt(net[n]) / np.sqrt(0.5*(net[n-1]+net[n+1]))
+                        if 0 < q < 0.9:
+                            f_.append(n*COMB); rr_.append(q)
+                    if not f_:
+                        line += f"{st} n/a   "; continue
+                    f_ = np.array(f_); rr_ = np.array(rr_)
+                    dl_ = np.arctan(rr_)/(np.pi*f_)*1e12
+                    sl_ = np.polyfit(np.log10(f_), np.log10(rr_), 1)[0]
+                    ev_ = float(np.median([10*np.log10(net[n]) for n in sorted(net)
+                                           if n % 2 == 0 and net[n] > 0
+                                           and float(mgs.get(str(n), 99)) >= mg_]))
+                    sp[st] = ev_
+                    line += (f"{st} n={len(f_):3d} delta {np.median(dl_):6.1f}"
+                             f"+-{np.std(dl_):5.1f} ps slope {sl_:+.3f}   ")
+                if len(sp) == 2:
+                    line += f"EVEN step {sp['HIGH']-sp['LOW']:+.2f} dB"
+                print(line)
+        with open(_a.json, "a") as fh:
             fh.write(json.dumps(out, default=str) + "\n")
     finally:
         r.close()
