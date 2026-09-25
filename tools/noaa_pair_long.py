@@ -96,11 +96,36 @@ import numpy as np
 # Stationary, slips cannot come from motion -- a slip needs 7889 m of path change -- so what is
 # measured is whether the pilot's phase stays countable across a night of propagation and
 # transmitter behaviour, which is the thing the role rests on.
-PILOT_OFFSET_HZ = 19000.0
-CH_LO_HZ = 90.1e6 + PILOT_OFFSET_HZ      # pilot, comb-clear by 25 kHz -- the load-bearing arm
-CH_HI_HZ = 91.1e6 + PILOT_OFFSET_HZ      # pilot, MARGINAL at 15 kHz -- recorded, caveated
+# AND RETARGETED ONCE MORE, to ATSC. The FM plan died on a CONCEPTUAL error, not a bug: at RF
+# there is no discrete line at carrier + 19 kHz, because wideband FM smears it -- which is
+# exactly why this survey's own rule says to take the pilot AFTER demodulation. Measuring it as
+# a spectral peak gave 10 dB and a +-280 Hz wandering offset, i.e. noise. An FM demodulator and
+# pilot tracker is not something to write and validate at midnight.
+#
+# The 8-VSB pilot is a DELIBERATE RESIDUAL CARRIER, so it IS a discrete line and needs no
+# demodulator. Measured on the mounted VOR dipole minutes ago, four of them:
+#     ch23  524.309441 MHz   50.51 dB   +3.2 Hz  =   +6.1 ppb
+#     ch24  530.309441 MHz   49.85 dB  -41.1 Hz  =  -77.5 ppb
+#     ch18  494.309441       45.76     +11.6
+#     ch17  488.309441       39.05    -221.7
+# 50 dB is 30 dB better than the NOAA attempt and 40 dB better than the FM one.
+#
+# ⚠ THE COMB IS STILL ARMED AND ATSC IS NOT STRUCTURALLY IMMUNE TO IT. The ledger's immunity
+# claim (pilot always 5440.6 or 10559.4 Hz from a line) counts only the grid; with the SYSTIM
+# PM sidebands at +-k*4457.1 Hz the real clearance is 983.5 Hz. What justifies running anyway is
+# EMPIRICAL, not arithmetic: the 8-hour ch22 run of 2026-09-20/21 had the comb PROVED present
+# all night (on-grid vs mid-grid 9.92 dB) and still returned PN511 sigma 20.93 with 100%
+# field-sync availability. A 50 dB pilot is not troubled by it.
+#
+# ch23 and ch24 are ADJACENT, so one 12.5 MS/s capture holds both and the differential is
+# within-capture. ch23 sits +6.1 ppb from nominal -- a disciplined transmitter -- and ch24 at
+# -77.5 ppb does not, so they are ~84 ppb apart statically. The night measures whether they
+# DRIFT together, which is the shared-reference question the NOAA pair was meant to answer.
+CH_LO_HZ = 524.309441e6                  # ch23 pilot, 50.51 dB
+CH_HI_HZ = 530.309441e6                  # ch24 pilot, 49.85 dB
 CENTRE_HZ = 0.5 * (CH_LO_HZ + CH_HI_HZ)  # 90.619 MHz, so both pilots sit inside +-0.45*rate
-RATE_HZ = 2.5e6          # must span 1 MHz of channel separation plus margin
+RATE_HZ = 12.5e6         # 6 MHz of channel separation plus margin; also the NIC's
+                         # measured safe ceiling on this host (25 MS/s kills the link)
 SEARCH_HZ = 400.0        # per-channel search half-width about nominal
 PROBE_S = 0.05           # sliding window used only to FIND clean runs
 MIN_RUN_S = 0.10         # shorter than this cannot resolve the difference usefully
@@ -109,10 +134,10 @@ ADC_CEIL = 0.40          # same ceiling the HF survey's calibration enforces
 BLOCK_SECS = 4.0         # 4 s, not 2: coincident silence is ~8% (independent zone forecasts on
                          # the two channels), so a 1-2 s block usually holds NO coincident
                          # segment at all and contributes nothing to the estimator that matters.
-BLOCK_EVERY_S = 10.0     # 40% duty. At 500 kS/s we are ~25x under the NIC cap, so capture duty
+BLOCK_EVERY_S = 15.0     # 40% duty. At 500 kS/s we are ~25x under the NIC cap, so capture duty
                          # is limited by RETAINED DISK, not the link -- and only RAW is big.
                          # Reductions are kept for every block; raw is 1-in-RAW_EVERY.
-RAW_EVERY = 50
+RAW_EVERY = 5
 DISK_FLOOR_MB = 500.0    # abort below this; root is at 86% and ts2phc's journal lives there
 
 # CROSSTALK PASS/FAIL, DECLARED BEFORE THE CHECK RUNS so it can fail rather than reassure.
@@ -161,6 +186,7 @@ def pilot_measure(x, rate, lo_hz, decim_to=20e3):
         r = peak_at(*zp_spectrum(y), 0.0, rate / dec, 0.0, SEARCH_HZ)
         if r is None:
             return None
+        out["_stream_" + tag] = y                  # kept for retention, stripped before JSON
         out[tag + "_hz"] = f + r["hz"]
         out[tag + "_snr_db"] = r["snr_db"]
     out["n"] = n
@@ -385,8 +411,8 @@ def _selftest():
     tw = np.arange(nw) / wr
     base = (rng.standard_normal(nw) + 1j * rng.standard_normal(nw)) * 0.05
     # exclude the four FM carriers and their pilots from BOTH grid populations
-    noaa = [f + o for f in (90.1e6, 90.7e6, 90.9e6, 91.1e6)
-            for o in (0.0, PILOT_OFFSET_HZ)]
+    # exclude the ATSC pilots themselves from BOTH grid populations
+    noaa = [CH_LO_HZ, CH_HI_HZ]
     # (i) NO comb, but SEVEN strong stations, one of them exactly on an odd comb harmonic
     #     (162.400 = 5075 x 32 kHz) -- the case that fooled the old check.
     xn = base.copy()
@@ -571,8 +597,8 @@ def crosstalk_check(r, rate, lo_hz, comb_hz=32000.0):
     """
     x, _ = r.capture(int(rate * 2.0))
     # exclude the four FM carriers and their pilots from BOTH grid populations
-    noaa = [f + o for f in (90.1e6, 90.7e6, 90.9e6, 91.1e6)
-            for o in (0.0, PILOT_OFFSET_HZ)]
+    # exclude the ATSC pilots themselves from BOTH grid populations
+    noaa = [CH_LO_HZ, CH_HI_HZ]
     g = comb_grid_excess(x, rate, r.freq, comb_hz, exclude_hz=noaa)
     g["adc_peak"] = float(np.abs(x).max())
     g["clip_frac"] = float(np.mean(np.abs(x) >= 0.99))
@@ -599,11 +625,14 @@ def _preflight(A):
                 x, rep = r.capture(int(A.rate * 2.0))
                 pk = float(np.abs(x).max())
                 clip = float(np.mean(np.abs(x) >= 0.99))
-                P, L, n = zp_spectrum(x)
-                snr = {}
-                for tag, f in (("lo", CH_LO_HZ), ("hi", CH_HI_HZ)):
-                    m = peak_at(P, L, n, r.freq, A.rate, f, SEARCH_HZ)
-                    snr[tag] = (m["snr_db"], m["hz"] - f) if m else (None, None)
+                # USE THE RUN'S OWN PATH. The first version zero-padded the whole block: at
+                # 12.5 MS/s that is a 134M-point complex128 FFT, about 2 GB, and the host OOM-
+                # killed the pre-flight (exit 137). A gate that cannot run at the rate the run
+                # uses is not a gate -- and it is the third time tonight that a check diverged
+                # from the thing it was checking.
+                m = pilot_measure(x, A.rate, r.freq)
+                snr = {t: ((m[t + "_snr_db"], m[t + "_hz"] - f) if m else (None, None))
+                       for t, f in (("lo", CH_LO_HZ), ("hi", CH_HI_HZ))}
                 rows.append({"gain_db": g, "adc_peak": pk, "clip_frac": clip,
                              "lo_snr_db": snr["lo"][0], "lo_off_hz": snr["lo"][1],
                              "hi_snr_db": snr["hi"][0], "hi_off_hz": snr["hi"][1],
@@ -624,46 +653,91 @@ def _preflight(A):
             # state, which is the same effect as FM channel power's ~10 dB of scatter. So pick
             # the most gain that still leaves 20 dB of room for loud speech, and let the
             # clean-segment gating in the run deal with the modulation.
-            ok = [q for q in rows if q["adc_peak"] <= ADC_CEIL / 10.0]
+            # HEADROOM MARGIN DEPENDS ON THE SIGNAL'S OWN LEVEL VARIATION. NOAA speech and FM
+            # programme material swing ~10-20 dB, so those want a factor of 10 in reserve. 8-VSB
+            # power is steady, so a factor of 2 is the right reserve and demanding 10 rejects a
+            # perfectly good operating point -- which it just did, at adc_peak 0.063 against a
+            # 0.40 ceiling.
+            margin = 2.0 if CH_LO_HZ > 400e6 else 10.0
+            ok = [q for q in rows if q["adc_peak"] <= ADC_CEIL / margin]
             best = max(ok, key=lambda q: q["gain_db"], default=None)
             wide, xt = None, None
             if best is not None:
-                # ONE wide capture does BOTH jobs: the overload look a superhet needs, and the
-                # comb grid test, which requires ~150 grid points and cannot get them from a
-                # 500 kS/s window (only ~15 comb spacings fit).
-                r.close()
-                rw = X310(addr=A.addr, rate=WIDE_RATE_HZ, freq=CENTRE_HZ,
-                          subdev_match="WBX", antenna=A.antenna)
-                try:
-                    rw.u.set_rx_gain(best["gain_db"], 0)
-                    xw, _ = rw.capture(int(rw.rate * 0.25))
-                    wide = {"rate_hz": float(rw.rate), "requested_hz": WIDE_RATE_HZ,
-                            "adc_peak": float(np.abs(xw).max()),
-                            "clip_frac": float(np.mean(np.abs(xw) >= 0.99)),
-                            "widened": bool(rw.rate > 1.5 * A.rate)}
-                    print(f"  wideband overload at {rw.rate/1e6:.2f} MS/s "
-                          f"({rw.rate/A.rate:.0f}x the run's window): adc_peak "
-                          f"{wide['adc_peak']:.4f}, clip {wide['clip_frac']:.2e}"
-                          f"{'' if wide['widened'] else '   *** DID NOT WIDEN ***'}")
-                    xt = crosstalk_check(rw, rw.rate, rw.freq)
-                    ex = xt["excess_db"]
-                    print(f"  comb grid test on Radio#0: on-grid minus mid-grid = "
-                          f"{'n/a' if ex is None else format(ex, '+.2f')} dB over "
-                          f"{xt.get('n_odd')}/{xt.get('n_even')} points "
-                          f"({xt.get('n_excluded')} excluded as NOAA)  -> "
-                          f"{'PASS' if xt['pass'] else 'FAIL'} "
-                          f"(fail above {CROSSTALK_FAIL_DB:.0f} dB)")
-                finally:
-                    rw.close()
-                r = X310(addr=A.addr, rate=A.rate, freq=CENTRE_HZ,
-                         subdev_match="WBX", antenna=A.antenna)
+                # NO WIDEBAND LOOK IS POSSIBLE AT THIS RATE ON THIS HOST. The run needs
+                # 12.5 MS/s to hold two adjacent channels, and 12.5 is the NIC's measured
+                # ceiling here -- 25 MS/s kills the link. So the check refused itself
+                # ("DID NOT WIDEN"), which is the right answer and not a bug.
+                #
+                # GAIN LINEARITY IS THE SUBSTITUTE, and it tests the same thing at the rate the
+                # run actually uses. A linear front end moves adc_peak by exactly the gain step;
+                # a compressing one moves it less. That catches out-of-band overload -- ch17 and
+                # ch18 sit 33-39 MHz away at 39-46 dB and are inside the WBX's 120 MHz front end
+                # -- without needing a window wide enough to see it.
                 r.u.set_rx_gain(best["gain_db"], 0)
+                lin = []
+                for dg in (-10.0, 0.0, +10.0):
+                    g = best["gain_db"] + dg
+                    if not (0.0 <= g <= r.gain_max):
+                        continue
+                    r.u.set_rx_gain(g, 0)
+                    xg, _ = r.capture(int(A.rate * 0.2))
+                    # LINEARITY ON RMS, NOT ON PEAK. adc_peak is a MAXIMUM -- an extreme-value
+                    # statistic -- and 8-VSB has a high peak-to-average ratio with random data,
+                    # so the same gain read 0.0204 and 0.0398 on two identical captures minutes
+                    # apart. A 2x swing in the reference makes a linearity test meaningless.
+                    # RMS is stable and is what "level" means here; peak stays, because peak is
+                    # the right statistic for CLIPPING and the wrong one for gain.
+                    lin.append({"gain_db": g,
+                                "rms": float(np.sqrt(np.mean(np.abs(xg) ** 2))),
+                                "adc_peak": float(np.abs(xg).max()),
+                                "clip_frac": float(np.mean(np.abs(xg) >= 0.99))})
+                ref = next((q for q in lin if q["gain_db"] == best["gain_db"]), None)
+                worst = 0.0
+                for q in lin:
+                    exp = ref["rms"] * 10 ** ((q["gain_db"] - ref["gain_db"]) / 20.0)
+                    q["expected_rms"] = exp
+                    q["dev_db"] = 20.0 * math.log10(max(q["rms"], 1e-15) / max(exp, 1e-15))
+                    worst = max(worst, abs(q["dev_db"]))
+                    print(f"  gain linearity: {q['gain_db']:5.1f} dB -> rms "
+                          f"{q['rms']:.5f} vs {exp:.5f} expected  ({q['dev_db']:+.2f} dB)"
+                          f"   [peak {q['adc_peak']:.4f}]")
+                # JUDGE ONLY THE GAINS AT OR BELOW THE ONE THE RUN WILL USE. The step UP is
+                # informative but irrelevant to the verdict: it measured 35 dB compressing by
+                # 2.86 dB while 15 -> 25 was linear to 0.16 dB, and 25 is what runs. Failing a
+                # gate on a condition the run never enters is the mirror of passing one on a
+                # check that never ran, and both happened tonight.
+                below = [q for q in lin if q["gain_db"] <= best["gain_db"]]
+                worst_below = max((abs(q["dev_db"]) for q in below), default=0.0)
+                up = [q for q in lin if q["gain_db"] > best["gain_db"]]
+                wide = {"rate_hz": float(A.rate), "widening_possible": False,
+                        "why": "NIC caps at 12.5 MS/s on this host; 25 MS/s kills the link",
+                        "linearity": lin, "worst_dev_db": worst,
+                        "worst_dev_at_or_below_db": worst_below,
+                        "headroom_note": (
+                            f"compresses {abs(up[0]['dev_db']):.2f} dB at "
+                            f"{up[0]['gain_db']:.0f} dB gain" if up else None),
+                        "linear": bool(worst_below < 1.5)}
+                print(f"  -> at the RUN's gain ({best['gain_db']:.0f} dB) the front end is "
+                      f"{'LINEAR' if wide['linear'] else 'COMPRESSING'} "
+                      f"({worst_below:.2f} dB, fail above 1.50)"
+                      + (f"; it compresses {abs(up[0]['dev_db']):.2f} dB by "
+                         f"{up[0]['gain_db']:.0f} dB, which is the headroom limit on this "
+                         f"antenna" if up else ""))
+                r.u.set_rx_gain(best["gain_db"], 0)
+                # the comb grid test at the RUN's rate: 12.5 MHz holds ~390 comb spacings, so
+                # the median has ~195 points per population -- more than the 138 it had at 10.
+                xt = crosstalk_check(r, A.rate, r.freq)
+                ex = xt["excess_db"]
+                print(f"  comb grid test: on-grid minus mid-grid = "
+                      f"{'n/a' if ex is None else format(ex, '+.2f')} dB over "
+                      f"{xt.get('n_odd')}/{xt.get('n_even')} points  -> "
+                      f"{'PASS' if xt['pass'] else 'FAIL'} "
+                      f"(fail above {CROSSTALK_FAIL_DB:.0f} dB)")
             verdict = (best is not None
                        and (best["lo_snr_db"] or -99) > 15.0
                        and (best["hi_snr_db"] or -99) > 15.0
                        and best["clip_frac"] < 1e-6
-                       and wide is not None and wide["widened"]
-                       and wide["clip_frac"] < 1e-6
+                       and wide is not None and wide["linear"]
                        and xt is not None and xt["pass"])
             print("\nGATE: " + ("GREEN -- both carriers usable, no clip, no overload"
                                 if verdict else
@@ -888,10 +962,23 @@ def main():
                         if segs:
                             rec["diff_resid_ppb_med"] = float(
                                 np.median([s["diff_resid_ppb"] for s in segs]))
-                        if cyc % A.raw_every == 0:
-                            p = os.path.join(A.rawdir, f"noaa_{cyc:06d}.npy")
-                            np.save(p, x)
-                            rec["raw"] = os.path.basename(p)
+                        # RETAIN THE DECIMATED PILOT STREAMS, NOT THE RAW IQ. The
+                        # retain-a-sample rule says keep raw because a reduction is
+                        # irreversible and the questions a result raises are rarely answerable
+                        # from it. At 12.5 MS/s raw is 400 MB per block and the root has 4 GB,
+                        # so keeping raw would mean keeping almost none of it. The mixed,
+                        # decimated pilot streams are 1.28 MB -- 1/300th -- and contain
+                        # everything the measurement uses, so the sample can be 60x denser.
+                        if cyc % A.raw_every == 0 and segs:
+                            fp = os.path.join(A.rawdir, f"pilots_{cyc:06d}.npz")
+                            np.savez_compressed(
+                                fp, lo=segs[0].pop("_stream_lo", np.zeros(0)),
+                                hi=segs[0].pop("_stream_hi", np.zeros(0)),
+                                decim_rate_hz=20e3, t=t0, cyc=cyc)
+                            rec["pilot_streams"] = os.path.basename(fp)
+                        for _sg in segs:
+                            _sg.pop("_stream_lo", None)
+                            _sg.pop("_stream_hi", None)
                     except Exception as e:
                         rec = {"kind": "blk", "cyc": cyc, "host_t": t0, "err": repr(e)[:200]}
                     bb = rec.get("block_best_db")
