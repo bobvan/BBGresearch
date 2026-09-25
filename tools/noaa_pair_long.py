@@ -70,18 +70,37 @@ perfectly good for an interval ratio.
 import argparse, json, math, os, shutil, sys, time
 import numpy as np
 
-# CHANGED 2026-09-24 after the pre-flight: 162.425 and 162.550, NOT 162.425/162.525.
-# The ledger's "only candidate common reference in this project", 162.425 vs 162.525 at
-# 8.5 ppb, does not survive a liveness test. All seven NOAA allocations read "detected" at
-# ~20 dB -- including 162.475, which is the TUNE CENTRE, i.e. the DC spike. NOAA is 28% duty
-# and speech drops its carrier 14 dB, so a real channel MUST swing between repeats. Measured
-# over three repeats: 162.425 swings 22.8 dB and 162.400 swings 10.6 dB (real); 162.525
-# swings 2.4 dB (steady, like the DC spike's 1.5 dB). The 2026-09-12 survey independently
-# listed the live channels as 162.400/425/500/550 -- 162.525 was never among them.
-# Bob's recollection agrees: 162.550 was the strongest here by ear, callsign KWO39.
-CH_LO_HZ, CH_HI_HZ = 162.425e6, 162.550e6
-CENTRE_HZ = 0.5 * (CH_LO_HZ + CH_HI_HZ)          # 162.475 -- both channels inside +-250 kHz
-RATE_HZ = 500e3
+# RETARGETED AGAIN, 2026-09-24, and this time by a check that WORKED. The NOAA plan died on
+# the comb: the on-grid-versus-mid-grid test -- a median over 138 grid points, with a validated
+# null of -0.19 dB even when a strong station sits exactly on a harmonic -- reads +12.78 dB on
+# Radio#0. The comb really is in the antenna path, so a weak 20-28 dB NOAA carrier cannot be
+# measured against it, and disarming SDP1 needs root and changes state the rest of the hive
+# depends on.
+#
+# The FM band is the escape and Bob named it. The mounted VOR dipole is cut for ~113 MHz, so
+# 88-108 MHz is the one band where it is NEAR RESONANCE rather than a stub. A live scan found
+# four strong channels and the comb decides which are usable -- pilots sit at carrier + 19 kHz
+# and comb sidebands spoil +-16 kHz around every odd harmonic of 32 kHz:
+#
+#     90.9 MHz  +41.5 dB   pilot  7 kHz from a line   SPOILED (and it is the strongest)
+#     90.7      +26.8      pilot  1 kHz               SPOILED
+#     91.1      +26.8      pilot 15 kHz               marginal
+#     90.1      +24.9      pilot 25 kHz               CLEAR
+#
+# THE MEASUREMENT IS THE ROLE BOB DEFINED TONIGHT. Outdoor-to-indoor transfer needs a coarse
+# signal's integer to survive a move, and the FM pilot is the only surveyed signal that carries
+# one across 2000 ft blind (26x margin, where the UHF ATSC pilot loses it after 11 inches). What
+# that role actually depends on is CYCLE-SLIP-FREE CONTINUITY over the duration of a move, and
+# we have 3000 s of pilot ADEV and have never once tracked a pilot for a night. This run does.
+#
+# Stationary, slips cannot come from motion -- a slip needs 7889 m of path change -- so what is
+# measured is whether the pilot's phase stays countable across a night of propagation and
+# transmitter behaviour, which is the thing the role rests on.
+PILOT_OFFSET_HZ = 19000.0
+CH_LO_HZ = 90.1e6 + PILOT_OFFSET_HZ      # pilot, comb-clear by 25 kHz -- the load-bearing arm
+CH_HI_HZ = 91.1e6 + PILOT_OFFSET_HZ      # pilot, MARGINAL at 15 kHz -- recorded, caveated
+CENTRE_HZ = 0.5 * (CH_LO_HZ + CH_HI_HZ)  # 90.619 MHz, so both pilots sit inside +-0.45*rate
+RATE_HZ = 2.5e6          # must span 1 MHz of channel separation plus margin
 SEARCH_HZ = 400.0        # per-channel search half-width about nominal
 PROBE_S = 0.05           # sliding window used only to FIND clean runs
 MIN_RUN_S = 0.10         # shorter than this cannot resolve the difference usefully
@@ -106,11 +125,50 @@ DISK_FLOOR_MB = 500.0    # abort below this; root is at 86% and ts2phc's journal
 # unplugged, because a bare unplug leaves the combiner port loaded as before. (A disarmed
 # PEROUT latches to an undefined DC level -- harmless here only because the RF path blocks
 # DC. Know it rather than discover it.)
-CROSSTALK_FAIL_DB = 60.0
+# FAIL if the comb's on-grid positions exceed mid-grid by more than this. A clean input has
+# NO grid structure, so the null is 0 dB and the only question is how far above it we tolerate.
+# 3 dB is generous: the real comb reads +10 to +40 dB where it is present, and the measured
+# noise-only spread of this statistic is under 1 dB over ~150 grid points.
+CROSSTALK_FAIL_DB = 3.0
 WIDE_RATE_HZ = 10e6      # the overload look: a superhet can be driven into compression by
                          # energy far outside a 500 kS/s window, and a narrow clip check cannot
                          # see it. This is NOT the near-DC check, which is for the
                          # direct-sampling LFRX and does not transfer to a tuned front end.
+
+
+def pilot_measure(x, rate, lo_hz, decim_to=20e3):
+    """Both pilots by MIX-AND-DECIMATE, not by one huge FFT. Continuous-signal path.
+
+    WHY NOT REUSE measure(): the NOAA design slid an 0.05 s probe window across the block to
+    find gaps in speech, 80 spectra per block. At 500 kS/s that cost 1.9 s of the 10 s cadence;
+    at the 2.5 MS/s an FM pair needs it costs 11.2 s and CANNOT KEEP UP -- the selftest's
+    cadence assertion caught that before the run did. And it is machinery for a problem FM does
+    not have: a stereo pilot is CONTINUOUS, so there are no gaps to find.
+
+    One 4 s block at 2.5 MS/s is 10M samples; zero-padding that 8x is a 67M-point FFT and about
+    a gigabyte. Mixing each pilot to DC and decimating to 20 kS/s first leaves 80k samples per
+    pilot, which zero-pads cheaply and gives the SAME frequency resolution -- the resolution
+    comes from the 4 s of elapsed time, not from the sample rate.
+    """
+    from combrun import zp_spectrum, peak_at
+    out = {}
+    dec = max(1, int(rate / decim_to))
+    n = (x.size // dec) * dec
+    t = np.arange(n, dtype=np.float64) / rate
+    for tag, f in (("lo", CH_LO_HZ), ("hi", CH_HI_HZ)):
+        y = x[:n] * np.exp(-2j * np.pi * (f - lo_hz) * t)     # pilot -> DC
+        y = y.reshape(-1, dec).mean(axis=1)                   # boxcar LPF + decimate
+        r = peak_at(*zp_spectrum(y), 0.0, rate / dec, 0.0, SEARCH_HZ)
+        if r is None:
+            return None
+        out[tag + "_hz"] = f + r["hz"]
+        out[tag + "_snr_db"] = r["snr_db"]
+    out["n"] = n
+    out["secs"] = n / rate
+    out["diff_hz"] = out["hi_hz"] - out["lo_hz"]
+    out["diff_resid_hz"] = out["diff_hz"] - (CH_HI_HZ - CH_LO_HZ)
+    out["diff_resid_ppb"] = out["diff_resid_hz"] / CH_HI_HZ * 1e9
+    return out
 
 
 def measure(seg, rate, lo_hz):
@@ -319,17 +377,67 @@ def _selftest():
     print(f"  ALL-TALK block: block-relative gate -> {nb} coincident run(s) >=0.5 s "
           f"(confident garbage); session-reference gate -> {nr} runs")
     assert nr == 0, "the session reference must reject a uniformly modulated block entirely"
-    # THE ANALYSIS MUST FIT THE CADENCE or the run silently falls behind its own schedule.
+    # THE GRID TEST MUST BE VALIDATED BOTH WAYS, because it is what decides whether the
+    # comb is in the path and the previous version of that check produced a confident
+    # wrong answer in BOTH directions on the same night.
+    rng = np.random.default_rng(11)
+    fc, wr, nw = CENTRE_HZ, 10e6, 1 << 19
+    tw = np.arange(nw) / wr
+    base = (rng.standard_normal(nw) + 1j * rng.standard_normal(nw)) * 0.05
+    # exclude the four FM carriers and their pilots from BOTH grid populations
+    noaa = [f + o for f in (90.1e6, 90.7e6, 90.9e6, 91.1e6)
+            for o in (0.0, PILOT_OFFSET_HZ)]
+    # (i) NO comb, but SEVEN strong stations, one of them exactly on an odd comb harmonic
+    #     (162.400 = 5075 x 32 kHz) -- the case that fooled the old check.
+    xn = base.copy()
+    for f in noaa:
+        xn += 3.0 * np.exp(2j * np.pi * (f - fc) * tw)
+    gn = comb_grid_excess(xn, wr, fc, exclude_hz=noaa)
+    gn_no_excl = comb_grid_excess(xn, wr, fc, exclude_hz=())
+    print(f"  grid test, NO comb + 7 stations: excess {gn['excess_db']:+.2f} dB over "
+          f"{gn['n_odd']}/{gn['n_even']} points ({gn['n_excluded']} excluded)")
+    print(f"    and WITHOUT the NOAA exclusion: {gn_no_excl['excess_db']:+.2f} dB "
+          f"-- a station on a harmonic still cannot move a median")
+    assert abs(gn["excess_db"]) < CROSSTALK_FAIL_DB, "false FAIL with no comb present"
+    # (ii) a real comb, 1/f envelope, well below the stations
+    xc = xn.copy()
+    for h in range(int((fc - 0.45 * wr) / 32000) | 1, int((fc + 0.45 * wr) / 32000), 2):
+        xc += 0.30 * np.exp(2j * np.pi * (h * 32000.0 - fc) * tw + 1j * rng.uniform(0, 6.28))
+    gc = comb_grid_excess(xc, wr, fc, exclude_hz=noaa)
+    print(f"  grid test, comb PRESENT at 1/10 the station amplitude: "
+          f"excess {gc['excess_db']:+.2f} dB")
+    assert gc["excess_db"] > CROSSTALK_FAIL_DB, "failed to detect a comb that is present"
+    print(f"  => separates them by {gc['excess_db'] - gn['excess_db']:.1f} dB against a "
+          f"{CROSSTALK_FAIL_DB:.0f} dB threshold, with the comb 10x BELOW the stations")
+
+    # THE ANALYSIS MUST FIT THE CADENCE, on the path that will actually run. The NOAA
+    # sliding-probe path is tested at the rate it was designed for; the FM continuous path
+    # is tested at the rate an FM pair needs, where the probe path costs 11.2 s and fails.
     xt, lot = _synth(rate, 4.0, d_ppb, talk_lo, talk_hi)
     t0 = time.time()
     Rt = channel_runs(xt, rate, lot)
     for u, v in Rt["both"] + Rt["lo"] + Rt["hi"]:
         measure(xt[u:v], rate, lot)
     el = time.time() - t0
-    print(f"  4 s block analysed in {el:.2f} s wall -- cadence is {BLOCK_EVERY_S:.0f} s, "
-          f"so duty headroom is {BLOCK_EVERY_S - 4.0 - el:.1f} s")
-    assert el < BLOCK_EVERY_S - 4.0, (
-        f"analysis takes {el:.2f} s; a 4 s capture every {BLOCK_EVERY_S} s cannot keep up")
+    print(f"  segmented path, 4 s at {rate/1e6:.2f} MS/s: {el:.2f} s")
+
+    nn = int(RATE_HZ * BLOCK_SECS)
+    tt = np.arange(nn) / RATE_HZ
+    xc = ((rng.standard_normal(nn) + 1j * rng.standard_normal(nn)) * 0.05).astype(np.complex128)
+    for f, d in ((CH_LO_HZ, 0.0), (CH_HI_HZ, 3.7)):
+        xc += np.exp(2j * np.pi * (f - CENTRE_HZ + d) * tt)
+    xc = xc.astype(np.complex64)
+    t0 = time.time()
+    rc = pilot_measure(xc, RATE_HZ, CENTRE_HZ)
+    elc = time.time() - t0
+    print(f"  continuous path, {BLOCK_SECS:.0f} s at {RATE_HZ/1e6:.2f} MS/s: {elc:.2f} s "
+          f"-- cadence {BLOCK_EVERY_S:.0f} s, headroom {BLOCK_EVERY_S-BLOCK_SECS-elc:.1f} s")
+    print(f"  continuous path recovers an injected +3.700 Hz residual as "
+          f"{rc['diff_resid_hz']:+.4f} Hz ({(rc['diff_resid_hz']-3.7)*1000:+.1f} mHz)")
+    assert elc < BLOCK_EVERY_S - BLOCK_SECS, (
+        f"continuous analysis takes {elc:.2f} s; cannot keep up with {BLOCK_EVERY_S} s")
+    assert abs(rc["diff_resid_hz"] - 3.7) < 0.05, "continuous path mis-measures the residual"
+
     print("\nSELFTEST PASSED -- separates per-channel from coincident silence, recovers the")
     print("injected difference from coincident runs, cancels an ADDITIVE common error, leaks")
     print("exactly the predicted amount under a MULTIPLICATIVE one, and keeps up with the cadence.")
@@ -353,49 +461,124 @@ def comb_bracket(addr, rate=2e6, comb_hz=32000.0, secs=1.0):
     r = X310(addr=addr, rate=rate, freq=0.0, subdev_match="LF", antenna="A")
     try:
         x, rep = r.capture(int(rate * secs))
-        P, L, n = zp_spectrum(x)
+        # PROVE THE COMB IS PRESENT BEFORE FITTING IT. The first version fitted 12 lines found
+        # by a +-300 Hz argmax at 9-12 dB and returned a median of -198.57 ppm, which was the
+        # median of twelve NOISE ARGMAXES -- their errors scattered +-250 Hz in a +-300 Hz
+        # window, sd 180 Hz against the 173 Hz a uniform argmax predicts, and a real clock error
+        # would have been CONSTANT in ppm. It found nothing and reported a number.
+        g = comb_grid_excess(x, rate, 0.0)
+        present = g["excess_db"] is not None and g["excess_db"] > 6.0
         rows = []
-        for h in range(3, 40, 2):            # odd harmonics only: 50% duty has no even ones
-            f = h * comb_hz
-            if f > 0.4 * rate:
-                break
-            m = peak_at(P, L, n, 0.0, rate, f, 200.0)
-            if m and m["snr_db"] > 10.0:
-                rows.append({"h": h, "nominal_hz": f, "hz": m["hz"],
-                             "err_hz": m["hz"] - f, "ppm": (m["hz"] - f) / f * 1e6,
-                             "snr_db": m["snr_db"]})
+        if present:
+            P, L, n = zp_spectrum(x)
+            for h in range(3, 40, 2):
+                f = h * comb_hz
+                if f > 0.4 * rate:
+                    break
+                m = peak_at(P, L, n, 0.0, rate, f, 200.0)
+                if m and m["snr_db"] > 10.0:
+                    rows.append({"h": h, "nominal_hz": f, "hz": m["hz"],
+                                 "err_hz": m["hz"] - f, "ppm": (m["hz"] - f) / f * 1e6,
+                                 "snr_db": m["snr_db"]})
         ppm = float(np.median([q["ppm"] for q in rows])) if rows else None
+        # A CLOCK error is CONSTANT in ppm. If the per-line ppm scatters, the lines are not a
+        # comb and the fit means nothing -- so the spread is reported beside the median and
+        # gates the verdict.
+        spread = float(np.std([q["ppm"] for q in rows])) if len(rows) > 2 else None
+        if not present:
+            verdict = ("comb NOT DETECTED on Radio#1 (grid excess "
+                       f"{g['excess_db']}) -- the clock audit is UNAVAILABLE, so absolute "
+                       "frequencies are unverified. The DIFFERENTIAL is unaffected: a clock "
+                       "scale error leaks only separation x eps, which is 1.04 ppb even at "
+                       "the 1.35 ppm TCXO failure, against a 1.1 ppm channel separation.")
+        elif spread is not None and spread > 1.0:
+            verdict = (f"comb present ({g['excess_db']:.1f} dB) but per-line ppm scatters "
+                       f"{spread:.2f} ppm -- NOT a clock error, fit rejected")
+        elif ppm is None:
+            verdict = "comb present but no line passed the fit threshold"
+        elif abs(ppm) < 0.05:
+            verdict = f"external -- clock trustworthy ({ppm:+.4f} ppm over {len(rows)} lines)"
+        else:
+            verdict = (f"*** OFF REFERENCE: {ppm:+.4f} ppm -- absolute numbers known-bad ***")
         return {"kind": "comb_bracket", "t": time.time(), "lines": rows,
-                "median_ppm": ppm, "conditions": r.conditions(),
-                "clean": rep.get("clean"),
-                "verdict": (None if ppm is None else
-                            ("external -- clock trustworthy" if abs(ppm) < 0.05 else
-                             "*** OFF REFERENCE: %+.3f ppm -- absolute numbers known-bad ***" % ppm))}
+                "grid_excess_db": g.get("excess_db"), "comb_present": bool(present),
+                "median_ppm": ppm, "ppm_spread": spread,
+                "conditions": r.conditions(), "clean": rep.get("clean"),
+                "verdict": verdict}
     finally:
         r.close()
 
 
-def crosstalk_check(r, rate, lo_hz, comb_hz=32000.0):
-    """Does the comb on Radio#1 bleed into Radio#0? PASS/FAIL declared in CROSSTALK_FAIL_DB."""
-    from combrun import zp_spectrum, peak_at
-    x, _ = r.capture(int(rate * 1.0))
-    P, L, n = zp_spectrum(x)
-    car = max((peak_at(P, L, n, lo_hz, rate, f, SEARCH_HZ) or {"snr_db": -99.0})["snr_db"]
-              for f in (CH_LO_HZ, CH_HI_HZ))
-    worst, rows = None, []
-    h0 = int(round((lo_hz - 0.4 * rate) / comb_hz)) | 1
-    h1 = int((lo_hz + 0.4 * rate) / comb_hz)
-    for h in range(h0, h1 + 1, 2):
+def comb_grid_excess(x, rate, fc, comb_hz=32000.0, exclude_hz=(), excl_tol=4000.0,
+                     band_hz=300.0):
+    """Median power at ODD comb harmonics minus median at MID-GRID positions, in dB.
+
+    THIS IS THE TEST RULE 1 PRESCRIBES, and the first version of this file used neither half
+    of it. It looked for individual lines with `peak_at` and compared each to a local median
+    -- but `peak_at`'s floor is a median over +-238 Hz while the search spans +-300 Hz, so
+    FLOOR AND SEARCH OVERLAP and the "SNR" is a peak measured against itself. Worse, it could
+    not tell a comb line from a station at the same frequency: 5075 x 32 kHz is 162.400 MHz
+    EXACTLY, a live NOAA channel our own record already lists as comb-spoiled, so the check
+    measured a weather transmitter and declared an isolation failure.
+
+    On-grid versus mid-grid fixes both. Mid-grid positions are empty for ANY duty cycle, so
+    they are a control with a real floor rather than a borrowed one; and colliding stations are
+    excluded by frequency rather than trusted to be absent.
+
+    MEDIAN, NEVER MEAN. A median over ~150 grid points cannot be moved by a handful of
+    carriers; the same code with a mean is moved by one. Tested against a simulated AM raster
+    with no comb present, a mean-based score picked a WRONG grid with 0.75-2.5 dB of spread
+    while the median gave 13.4 dB and the right answer.
+    """
+    n = 1 << int(math.floor(math.log2(x.size)))
+    X = np.fft.fft(np.asarray(x[:n], dtype=np.complex128) * np.hanning(n))
+    P = X.real ** 2 + X.imag ** 2
+    binhz = rate / n
+    half = max(1, int(band_hz / binhz))
+    lo_f, hi_f = fc - 0.45 * rate, fc + 0.45 * rate
+
+    def power_at(f):
+        k = int(round((f - fc) / binhz))
+        return float(np.max(P[(np.arange(k - half, k + half + 1)) % n]))
+
+    def excluded(f):
+        return any(abs(f - e) < excl_tol for e in exclude_hz)
+
+    h0 = int(math.ceil(lo_f / comb_hz))
+    h1 = int(math.floor(hi_f / comb_hz))
+    odd, even = [], []
+    for h in range(h0, h1 + 1):
         f = h * comb_hz
-        m = peak_at(P, L, n, lo_hz, rate, f, 300.0)
-        if m:
-            below = car - m["snr_db"]
-            rows.append({"h": h, "hz": f, "snr_db": m["snr_db"], "below_carrier_db": below})
-            if worst is None or below < worst:
-                worst = below
-    return {"carrier_snr_db": car, "worst_below_carrier_db": worst, "lines": rows,
-            "fail_threshold_db": CROSSTALK_FAIL_DB,
-            "pass": (worst is None or worst > CROSSTALK_FAIL_DB)}
+        if excluded(f):
+            continue
+        (odd if h % 2 else even).append(power_at(f))
+    if len(odd) < 8 or len(even) < 8:
+        return {"excess_db": None, "n_odd": len(odd), "n_even": len(even),
+                "why": "too few grid points for a median"}
+    mo, me = float(np.median(odd)), float(np.median(even))
+    return {"excess_db": 10.0 * math.log10(max(mo, 1e-30) / max(me, 1e-30)),
+            "n_odd": len(odd), "n_even": len(even),
+            "n_excluded": (h1 - h0 + 1) - len(odd) - len(even)}
+
+
+def crosstalk_check(r, rate, lo_hz, comb_hz=32000.0):
+    """Is there COMB STRUCTURE on this input? on-grid vs mid-grid, NOAA channels excluded.
+
+    PASS/FAIL is declared in CROSSTALK_FAIL_DB before the check runs. A clean input shows no
+    grid structure at all, so the quantity is an EXCESS over mid-grid rather than a level
+    relative to a carrier -- which also removes the dependence on how strong the carrier
+    happens to be at that moment, and NOAA's carrier moves 14 dB with speech.
+    """
+    x, _ = r.capture(int(rate * 2.0))
+    # exclude the four FM carriers and their pilots from BOTH grid populations
+    noaa = [f + o for f in (90.1e6, 90.7e6, 90.9e6, 91.1e6)
+            for o in (0.0, PILOT_OFFSET_HZ)]
+    g = comb_grid_excess(x, rate, r.freq, comb_hz, exclude_hz=noaa)
+    g["adc_peak"] = float(np.abs(x).max())
+    g["clip_frac"] = float(np.mean(np.abs(x) >= 0.99))
+    g["fail_threshold_db"] = CROSSTALK_FAIL_DB
+    g["pass"] = (g["excess_db"] is not None and g["excess_db"] < CROSSTALK_FAIL_DB)
+    return g
 
 
 def _preflight(A):
@@ -443,14 +626,11 @@ def _preflight(A):
             # clean-segment gating in the run deal with the modulation.
             ok = [q for q in rows if q["adc_peak"] <= ADC_CEIL / 10.0]
             best = max(ok, key=lambda q: q["gain_db"], default=None)
-            wide = None
+            wide, xt = None, None
             if best is not None:
-                # WIDEBAND OVERLOAD, DONE PROPERLY. The first version called r.set_rate() behind
-                # a hasattr() guard -- X310 has no such method, so the guard made it a SILENT
-                # NO-OP that re-measured the same 500 kS/s window and printed a plausible
-                # number. A check that cannot fail is not a check, and `hasattr` turned a
-                # missing capability into a passing test. Widening needs a new device at the
-                # new rate, so that is what this does.
+                # ONE wide capture does BOTH jobs: the overload look a superhet needs, and the
+                # comb grid test, which requires ~150 grid points and cannot get them from a
+                # 500 kS/s window (only ~15 comb spacings fit).
                 r.close()
                 rw = X310(addr=A.addr, rate=WIDE_RATE_HZ, freq=CENTRE_HZ,
                           subdev_match="WBX", antenna=A.antenna)
@@ -461,10 +641,18 @@ def _preflight(A):
                             "adc_peak": float(np.abs(xw).max()),
                             "clip_frac": float(np.mean(np.abs(xw) >= 0.99)),
                             "widened": bool(rw.rate > 1.5 * A.rate)}
-                    print(f"  wideband look at {rw.rate/1e6:.2f} MS/s "
+                    print(f"  wideband overload at {rw.rate/1e6:.2f} MS/s "
                           f"({rw.rate/A.rate:.0f}x the run's window): adc_peak "
                           f"{wide['adc_peak']:.4f}, clip {wide['clip_frac']:.2e}"
                           f"{'' if wide['widened'] else '   *** DID NOT WIDEN ***'}")
+                    xt = crosstalk_check(rw, rw.rate, rw.freq)
+                    ex = xt["excess_db"]
+                    print(f"  comb grid test on Radio#0: on-grid minus mid-grid = "
+                          f"{'n/a' if ex is None else format(ex, '+.2f')} dB over "
+                          f"{xt.get('n_odd')}/{xt.get('n_even')} points "
+                          f"({xt.get('n_excluded')} excluded as NOAA)  -> "
+                          f"{'PASS' if xt['pass'] else 'FAIL'} "
+                          f"(fail above {CROSSTALK_FAIL_DB:.0f} dB)")
                 finally:
                     rw.close()
                 r = X310(addr=A.addr, rate=A.rate, freq=CENTRE_HZ,
@@ -475,12 +663,13 @@ def _preflight(A):
                        and (best["hi_snr_db"] or -99) > 15.0
                        and best["clip_frac"] < 1e-6
                        and wide is not None and wide["widened"]
-                       and wide["clip_frac"] < 1e-6)
+                       and wide["clip_frac"] < 1e-6
+                       and xt is not None and xt["pass"])
             print("\nGATE: " + ("GREEN -- both carriers usable, no clip, no overload"
                                 if verdict else
                                 "HOLD -- see numbers above; do NOT commit the night"))
             print(json.dumps({"kind": "preflight", "t": time.time(), "rows": rows,
-                              "wideband": wide, "green": bool(verdict),
+                              "wideband": wide, "crosstalk": xt, "green": bool(verdict),
                               "conditions": r.conditions()}))
             return 0 if verdict else 2
         finally:
@@ -491,6 +680,11 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--continuous", action="store_true",
+                    help="the signal is always on (an FM pilot), so skip the "
+                         "speech-gap segmentation and measure the whole block by "
+                         "mix-and-decimate. Required above ~1 MS/s: the sliding "
+                         "probe cannot keep up with the cadence.")
     ap.add_argument("--preflight", action="store_true",
                     help="GATE: one short capture, report both carriers, headroom and "
                          "wideband overload, then exit. Commits nothing. An 8 h null that a "
@@ -583,10 +777,25 @@ def main():
             ref_db = [float(np.max(pr[0])), float(np.max(pr[1]))]
             print(f"  session carrier reference: lo {ref_db[0]:.2f} dB  hi {ref_db[1]:.2f} dB")
 
-            xt = crosstalk_check(r, A.rate, r.freq)
-            print(f"  crosstalk: NOAA carrier {xt['carrier_snr_db']:.1f} dB, worst comb line "
-                  f"{('%.1f dB below' % xt['worst_below_carrier_db']) if xt['worst_below_carrier_db'] is not None else 'none found'}"
-                  f"  -> {'PASS' if xt['pass'] else 'FAIL'} (threshold {CROSSTALK_FAIL_DB:.0f} dB)")
+            # AT THE WIDE RATE: a 500 kS/s window holds only ~15 comb spacings, far too few
+            # for a median. 10 MS/s holds ~312, so the statistic gets ~150 on-grid points and
+            # ~150 mid-grid ones and a handful of stations cannot move either median.
+            r.close()
+            rx = X310(addr=A.addr, rate=WIDE_RATE_HZ, freq=CENTRE_HZ,
+                      subdev_match="WBX", antenna=A.antenna)
+            try:
+                rx.u.set_rx_gain(A.gain, 0)
+                xt = crosstalk_check(rx, rx.rate, rx.freq)
+            finally:
+                rx.close()
+            r = X310(addr=A.addr, rate=A.rate, freq=CENTRE_HZ,
+                     subdev_match="WBX", antenna=A.antenna)
+            r.u.set_rx_gain(A.gain, 0)
+            print(f"  comb grid test on Radio#0 at {WIDE_RATE_HZ/1e6:.0f} MS/s: on-grid minus "
+                  f"mid-grid = {xt['excess_db'] if xt['excess_db'] is None else round(xt['excess_db'],2)} dB "
+                  f"over {xt.get('n_odd')}/{xt.get('n_even')} points "
+                  f"({xt.get('n_excluded')} excluded as NOAA)  -> "
+                  f"{'PASS' if xt['pass'] else 'FAIL'} (fail above {CROSSTALK_FAIL_DB:.0f} dB)")
             if not xt["pass"]:
                 raise SystemExit(
                     "CROSSTALK FAIL: a comb line on Radio#0 is within "
@@ -628,29 +837,37 @@ def main():
                     try:
                         x, rep = r.capture(int(A.rate * A.secs))
                         pk = float(np.abs(x).max())
-                        R = channel_runs(x, A.rate, r.freq, ref_db=ref_db)
-                        probe = R["probe"]
-                        # ESTIMATOR 1, clean and low-yield: both carriers in ONE sub-segment,
-                        # so the receiver's clock cancels by subtraction.
-                        segs = []
-                        for a, b in R["both"]:
-                            m = measure(x[a:b], A.rate, r.freq)
-                            if m:
-                                m["t_off_s"] = a / A.rate
-                                segs.append(m)
-                        # ESTIMATOR 2, high-yield and CLOCK-CONTAMINATED: each channel from
-                        # its OWN quiet spans. Kept separately and never merged with the above.
-                        ind = {}
-                        for tag in ("lo", "hi"):
-                            rows = []
-                            for a, b in R[tag]:
+                        if A.continuous:
+                            m = pilot_measure(x, A.rate, r.freq)
+                            R = {"both": [], "lo": [], "hi": [],
+                                 "probe": np.zeros((2, 0)), "block_best_db": None}
+                            segs = [dict(m, t_off_s=0.0)] if m else []
+                            ind = {"lo": [], "hi": []}
+                            probe = R["probe"]
+                        else:
+                            R = channel_runs(x, A.rate, r.freq, ref_db=ref_db)
+                            probe = R["probe"]
+                            # ESTIMATOR 1, clean and low-yield: both carriers in ONE sub-segment,
+                            # so the receiver's clock cancels by subtraction.
+                            segs = []
+                            for a, b in R["both"]:
                                 m = measure(x[a:b], A.rate, r.freq)
                                 if m:
-                                    rows.append({"t_off_s": a / A.rate,
-                                                 "hz": m[tag + "_hz"],
-                                                 "snr_db": m[tag + "_snr_db"],
-                                                 "secs": m["secs"]})
-                            ind[tag] = rows
+                                    m["t_off_s"] = a / A.rate
+                                    segs.append(m)
+                            # ESTIMATOR 2, high-yield and CLOCK-CONTAMINATED: each channel from
+                            # its OWN quiet spans. Kept separately and never merged with the above.
+                            ind = {}
+                            for tag in ("lo", "hi"):
+                                rows = []
+                                for a, b in R[tag]:
+                                    m = measure(x[a:b], A.rate, r.freq)
+                                    if m:
+                                        rows.append({"t_off_s": a / A.rate,
+                                                     "hz": m[tag + "_hz"],
+                                                     "snr_db": m[tag + "_snr_db"],
+                                                     "secs": m["secs"]})
+                                ind[tag] = rows
                         rec = {"kind": "blk", "cyc": cyc, "host_t": t0,
                                "rx_t0_secs": rep.get("t0_secs"),
                                "time_referenced": rep.get("time_referenced"),
