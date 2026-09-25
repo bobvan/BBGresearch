@@ -189,9 +189,10 @@ uses (both land on `main` with the caleb integration):
   both at a stated duty) and n. (Same gain and same source impedance per port is good hygiene but
   does NOT explain the spread.)
 - Index comb harmonics by absolute number, never by offset from a fitted grid origin.
-- Interleaved arms/conditions must have COPRIME periods, and simulate the schedule + print the cell
-  counts before trusting the interleave (Survey, 2026-09-24): gcd>1 silently empties a cell (a blank
-  every 4th cycle vs a gain A/B every cycle put all blanks on one arm).
+- Interleaved arms/conditions must have COPRIME periods (rule of thumb: an ODD cadence against any
+  A/B), and PRINT THE DESIGN-MATRIX CELLS looking for a zero -- the failure is invisible in ordinary
+  output (Survey, 2026-09-24): gcd>1 silently empties a cell (a blank every 4th cycle vs a gain A/B
+  every cycle put all 30 blanks on one arm), and counting totals or per-band sees nothing wrong.
 - **NEVER exceed 12.5 MS/s on this host.** 25 MS/s kills the NIC link in ~3 min, and its
   documented recovery is an `ip link` bounce on eth1 — which silently kills `ts2phc` for
   EVERY agent, the one prohibited action. So a high-rate capture's *recovery* forces the
