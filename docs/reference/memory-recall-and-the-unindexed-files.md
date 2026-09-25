@@ -140,3 +140,58 @@ the halves exists only while the additive half is pending: land it and the const
 and the subtraction becomes safe for anyone to perform later without knowing the two were ever
 coupled. Batching both halves "carefully" keeps the coupling alive in someone's memory and nowhere
 else — which is a worse place for it than in the store.
+
+## There are THREE index layers, and the outermost is the one that gets forgotten
+
+**2026-09-25, found by verifying a merge that was otherwise correct.** A distilled fact is
+indexed three times over, not twice:
+
+| layer | lives in | what it does |
+|---|---|---|
+| the **hook** | `MEMORY.md`, one line per memory | what a *scan* of the index sees |
+| the **description** | the memory file's `description:` | what *recall* matches on |
+| the **body** | the memory file | the record itself |
+
+The project's standing rule — *retract or supersede by rewriting the `description:` first, not
+just the body* — names the middle layer and the inner one. It does not name the outer one, and
+that is exactly the layer that gets missed, because **the hook lives in a different file from the
+content it describes.** The rule that fires is phrased about the description, so the description
+gets fixed and the hook does not.
+
+**The instance.** Two tool traps were merged into `rtlsdr-on-madhat-gotchas` from a memory that
+was then un-indexed. Content: correct. `description:` rewritten from "Four ... traps" to "Six ...
+traps" naming both new ones: correct. The `MEMORY.md` hook still enumerated the original four. So
+a reader scanning the index for *"my ctypes `CDLL` fails to load"* or *"`-D` silently wrote a file
+called 2"* was sent nowhere — while the only other indexed file that carried those words had just
+been un-indexed as part of the same merge.
+
+**Net effect: the merge slightly REDUCED the searchable surface of the two traps at the hook
+layer, while correctly preserving them at the record layer.** Nothing went dark, no retraction
+went missing, so this is the mild form of the defect. It is the same family as the
+pointer-into-an-unindexed-file problem recorded above, one level further out.
+
+**The rule to add:** when content moves *into* a kept file, update that file's `MEMORY.md` hook
+as well as its `description:`. A merge is not finished at the record.
+
+### The hook has a second, harder constraint: it is length-capped and the enumeration IS the index
+
+Hooks are kept under 150 characters. An enumerating hook — *"usbfs stall, `-g 0` means AGC, `-n`
+broken, DVB blacklist"* — is therefore a **fixed-size list of search terms**, and adding a term
+means removing one. That is a real editorial decision, not a formatting chore:
+
+- An enumeration **falsely implies completeness.** Four named traps in a record that holds six
+  reads as "these are the four", so `SIX traps incl. …` is more honest than a longer list of
+  four.
+- **Which terms survive the trim is a retrieval decision.** Prefer the trap that presents as a
+  *hang or a plausible wrong number* over the one that presents as an error — the former is what
+  someone searches for having no idea what is wrong. By that test "usbfs stall" outranks "DVB
+  blacklist".
+- Keep the **imperative** (*"Read before any SDR capture"*) over any enumerated term, per the
+  existing cut-the-narrative-never-the-imperative rule.
+
+**And note the constraint that bites is the 150-character guideline, not the byte cap.** With
+~8,800 bytes of headroom, seven more characters cost nothing against the cap; they cost
+scannability, which is what the guideline is actually protecting. Worth saying out loud because
+the two limits have been conflated before, and they call for different judgements — the cap is a
+hard silent-truncation boundary, the guideline is a readability preference that a high-value
+search term can legitimately outweigh.
