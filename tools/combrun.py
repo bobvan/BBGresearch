@@ -107,6 +107,45 @@ def peak_at(P, L, n, fc, rate, want_hz, search_hz):
     return {"hz": float(fc) + off, "snr_db": local}
 
 
+def _sample_lines(ns, fs, ws, ks, keep, slope, intercept):
+    """Retain a plottable SAMPLE of the (harmonic number, measured frequency) pairs.
+
+    Everything clock_ratio returns besides this is a REDUCTION: slope, intercept, residual
+    and line count cannot reconstruct the scatter they came from.  On 2026-09-26 a request
+    for the obvious diagnostic plot -- measured line frequency against harmonic number, the
+    picture that *defines* what slope and intercept mean -- could not be answered from any
+    artifact we hold, for every run ever taken with this function.  That is the standing
+    retain-a-sample-of-the-raw rule biting the tool whose own docstring argues for the fit.
+
+    THE DECIMATION KEEPS EVERY REJECTED LINE AND SAMPLES ONLY THE KEPT ONES.  An even
+    decimation over all lines would drop the trimmed outliers, and those are the entire
+    reason the trimming loop exists: a captured line that moved the fit is precisely what a
+    reader needs to see.  Same failure as any aggregation chosen for readability -- it
+    removes the thing the record existed to show.  Rejected lines are few by construction
+    (0-3 of 41 in healthy data), so keeping all of them is cheap and keeping none is fatal.
+
+    Returns None rather than raising: a diagnostic must never be able to fail a measurement.
+    """
+    try:
+        rej = np.flatnonzero(~keep)
+        kep = np.flatnonzero(keep)
+        budget = max(0, LINES_SAMPLE_MAX - len(rej))
+        take = (kep if len(kep) <= budget
+                else kep[np.linspace(0, len(kep)-1, budget).round().astype(int)])
+        idx = np.sort(np.concatenate([rej, take]).astype(int))
+        return [{"n": int(ns[i]), "hz": float(fs[i]),
+                 "snr_db": float(10*np.log10(ws[i])),
+                 "resid_hz": float(fs[i] - (slope*ns[i] + intercept)),
+                 "k": int(ks[i]), "kept": bool(keep[i])} for i in idx]
+    except Exception:
+        return None
+
+
+# How many (n, f) pairs to retain per fit.  Small on purpose: the point is a plottable
+# SAMPLE, not the raw record.  Every REJECTED line is kept regardless of this cap.
+LINES_SAMPLE_MAX = 64
+
+
 def clock_ratio(P, L, n, fc, rate, S_bins, b0_bins, binhz, nlines=41, comb_hz=None):
     # ddof=2 ON EVERY RESIDUAL STD BELOW -- these are residuals from a TWO-parameter
     # (slope, intercept) fit, so the unbiased divisor is n-2, not n.  numpy defaults to
@@ -291,6 +330,11 @@ def clock_ratio(P, L, n, fc, rate, S_bins, b0_bins, binhz, nlines=41, comb_hz=No
                                                        / np.mean(ws[keep])))}
     return {"r": float(r_slope), "n_used": int(keep.sum()), "n_trimmed": n_trimmed,
             "parity": parity,
+            # the fit's INPUTS, decimated -- see _sample_lines.  slope/intercept are the
+            # line through these; plot hz against n to see what the fit actually saw.
+            "lines": _sample_lines(ns, fs, ws, ks, keep, slope, intercept),
+            "lines_total": int(len(ns)),
+            "slope_hz_per_n": float(slope), "intercept_hz": float(intercept),
             "scatter_ppm": float(np.std(rs)*1e6),
             "sem_ppm": float(np.std(rs)/math.sqrt(len(rs))*1e6),
             "r_abs": float(np.sum(rs*ws)/np.sum(ws)),
@@ -423,6 +467,68 @@ def block(a, nfft, tune, carrier_hz, index=0):
     return out
 
 
+def _selftest():
+    """Hardware-free check of the line-sample retention.  Returns before any capture.
+
+    The point of this selftest is the FOURTH assertion.  A safeguard that exists and passes
+    is not evidence; only one that has FIRED is.  So the case is built to make a naive
+    decimation lose the trimmed line -- and the control asserts that a naive one DOES lose
+    it, so a future 'simplification' of _sample_lines to an even sample over all lines will
+    fail here instead of silently shipping a record with the outliers combed out.
+    """
+    fails = []
+    def chk(name, ok, detail=""):
+        print(f"  {'PASS' if ok else 'FAIL'}  {name}" + (f"  -- {detail}" if detail else ""))
+        if not ok:
+            fails.append(name)
+
+    N = 200
+    ns = np.arange(9377, 9377 + 2*N, 2, dtype=float)
+    slope, intercept = 31999.9995, -14812.0
+    fs = slope*ns + intercept
+    ws = np.full(N, 10**3.5)
+    ks = np.arange(-N//2, N//2, dtype=float)*2
+    keep = np.ones(N, bool)
+    fs[137] += 860.0          # a captured line: the 1087 Hz-residual failure mode, real
+    keep[137] = False         # which the trimming loop rejects
+
+    out = _sample_lines(ns, fs, ws, ks, keep, slope, intercept)
+    chk("returns a sample", bool(out), f"{len(out) if out else 0} of {N} lines")
+    chk("respects the cap", out is not None and len(out) <= LINES_SAMPLE_MAX,
+        f"{len(out)} <= {LINES_SAMPLE_MAX}" if out else "")
+
+    rej = [d for d in (out or []) if not d["kept"]]
+    chk("THE REJECTED LINE SURVIVES DECIMATION",
+        len(rej) == 1 and rej[0]["n"] == int(ns[137]),
+        f"kept {len(rej)} rejected line(s)" + (f", n={rej[0]['n']}" if rej else ""))
+    chk("    and carries its residual, not a cleaned value",
+        bool(rej) and abs(rej[0]["resid_hz"] - 860.0) < 1e-6,
+        f"resid {rej[0]['resid_hz']:.3f} Hz" if rej else "")
+    naive = np.linspace(0, N-1, LINES_SAMPLE_MAX).round().astype(int)
+    chk("    (control) a naive even decimation DROPS it, as designed", 137 not in naive)
+
+    kept = [d for d in (out or []) if d["kept"]]
+    nn = np.array([d["n"] for d in kept], float)
+    ff = np.array([d["hz"] for d in kept])
+    A = np.vstack([nn, np.ones_like(nn)]).T
+    sl2, ic2 = np.linalg.lstsq(A, ff, rcond=None)[0]
+    chk("kept sample recovers the slope", abs(sl2 - slope) < 1e-6, f"{sl2:.7f}")
+    chk("kept sample recovers the intercept", abs(ic2 - intercept) < 1e-3, f"{ic2:.3f}")
+
+    e = np.array([])
+    chk("empty input returns empty, not an exception",
+        _sample_lines(e, e, e, e, np.array([], bool), 1.0, 0.0) == [])
+    chk("all-rejected input keeps them all",
+        len(_sample_lines(ns[:5], fs[:5], ws[:5], ks[:5], np.zeros(5, bool),
+                          slope, intercept)) == 5)
+    chk("a diagnostic failure returns None rather than raising",
+        _sample_lines(None, None, None, None, None, None, None) is None)
+
+    print()
+    print("FAILURES: " + (", ".join(fails) if fails else "none"))
+    return 1 if fails else 0
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--channels", default="22:519.0e6:518.309440559e6,26:543.0e6:542.309440559e6",
@@ -550,4 +656,7 @@ def main():
 
 
 if __name__ == "__main__":
+    # BEFORE main(), so --selftest takes no radio lock and touches no hardware.
+    if "--selftest" in sys.argv:
+        sys.exit(_selftest())
     main()
