@@ -1,4 +1,4 @@
-# The PEROUT edge BEHAVES AS a 16 ns ramp at UHF on MadHat — the tick itself is NOT established
+# One 8 ns tick on both hosts — the 2× in f_m is WHICH INTERVAL the sawtooth accumulates
 
 *(Original title: "RULING: the PEROUT edge-placement granularity is 16 ns, not 8 ns". Retitled after three amendments; see them in reverse order below.)*
 
@@ -6,6 +6,67 @@
 **16 ns** tick, while the record says **8 ns** (`comb-phase-modulation-4400hz`: *"CONFIRMED:
 SYSTIM 8 ns tick quantization"*, and CLAUDE.md's *"±4.46 kHz PM sideband"*). **The ruling is
 16 ns for edge placement, with a scope limit that matters.**
+
+> ## ⚠⚠⚠⚠⚠ FIFTH AMENDMENT — THERE IS NO 16 ns TICK. THE 2× IS *WHICH INTERVAL* THE SAWTOOTH ACCUMULATES.
+>
+> **`tools/sdpout.py` had the answer, measured, with the factor of two named in so many words** —
+> written twelve days before the question arose. `catchup_seconds`:
+>
+> > *"the part walks to the present one HALF period per SYSTIM tick. **FREQOUT holds the toggle
+> > interval, i.e. half the period** — MEASURED 2026-09-14: 4 Hz unaligned took 118.1 s against
+> > 114.5 s predicted this way (+3.1 %). **The first version of this used the full period and was
+> > wrong by exactly 2×.**"*
+>
+> The sawtooth accumulates against **whatever interval the register holds**. With one 8 ns tick,
+> identical silicon and identical driver on both hosts:
+>
+> | | quantised interval | N | f_m predicted | observed | |
+> |---|---|---|---|---|---|
+> | NewHat 09-18 | **full period** 31250 ns | 3906.2500 | **4,400.1 Hz** | 4,395.0 | ✓ |
+> | MadHat 09-26 | **toggle interval** 15625 ns (FREQOUT) | 1953.1250 | **2,256.3 Hz** | 2,256.7 | ✓ |
+>
+> ### The identity that produced the entire 16 ns illusion
+>
+> > `half-period / 8 ns = 1953.1250`
+> > `full-period / 16 ns = 1953.1250`   — **identical**
+>
+> *"Behaves as a 16 ns ramp"* and *"8 ns ticks accumulating the half period"* are **the same N**.
+> They were never two hypotheses about hardware; they are one number reached two ways. **Every
+> f_m-based argument on this page was arguing about a tick when the free parameter was which
+> interval the register holds.**
+>
+> So Bob's prior is right — the silicon does not differ — **and** the data still differ by 2×,
+> because the two days armed PEROUT differently (09-18 predates `sdpout.py`, so `phcout.py`).
+>
+> ### This changes the test plan: the counter no longer settles the 2×
+>
+> Edge times modulo 8 ns land on 8 ns boundaries under **both** readings. So the counter pins the
+> **tick** at 8 ns and retires the 16 ns reading — worth having — but it **cannot** explain the 2×,
+> which lives in the accumulated interval. **Only a re-arm in the other mode separates them.**
+>
+> 1. Confirm from the record which mode each day used. Prediction: 09-18 full-period, 09-26 FREQOUT.
+> 2. **Re-arm MadHat's SDP1 in the other mode** under the comb lock and fold: f_m halves or doubles,
+>    or it does not. The only test that settles the *why*.
+> 3. Counter modulo 8 ns — settles the tick, no longer needed for the 2×.
+> 4. The crossover sweep should now show **62.5 MHz on both hosts**.
+>
+> ### And the residual I could not explain two amendments ago dissolves
+>
+> Under 8 ns everywhere, `(m+½)/T_edge` puts the order 0→1 step at **62.5 MHz**, and the 09-18
+> bracket was **60–70 MHz**. It fits. **The step was never evidence for 16 ns — it was evidence for
+> 8 ns all along**, and I read it as 16 ns only because I had the crossover at `1/T` instead of
+> `1/(2T)`. The unexplained residual was created by my own error and removed by correcting it.
+>
+> **Not claimed:** that 09-18 definitely used full-period arming (the record decides), or that the
+> 2× is explained until a re-arm shows it moving. A measured mechanism plus two matching numbers is
+> better than where this page started and is not the same as settled.
+>
+> ### What five amendments actually add up to
+>
+> Each one was a **free parameter somebody did not know they were choosing**: the tick, the sign of
+> adj, the printed-versus-applied convention, the sideband crossover criterion, and now the
+> accumulated interval. Five, on one quantity, among three agents and a recognition row, in a day.
+> **That is the finding** — not the tick value.
 
 > ## ⚠⚠⚠⚠ FOURTH AMENDMENT — THE FORMULA'S SIGN IS SETTLED BY MEASUREMENT. THE AMBIGUITY MOVES TO ts2phc's PRINTED SIGN.
 >
