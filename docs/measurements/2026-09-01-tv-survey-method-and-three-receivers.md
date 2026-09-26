@@ -271,7 +271,8 @@ A 50% square has no even harmonics only if the duty is *exactly* 50%. Write the 
 giving an even/odd amplitude ratio of **|tan(π·n·ε_duty)| ≈ π·n·ε_duty** — it
 **grows linearly with harmonic number** and is unbounded. This is the same mechanism that forced the
 dongle UHF retraction in §3, where n ≈ 16,000–17,000 made the odd/even discriminant collapse
-entirely. **Our measured duty error is ε_duty = 6–28 ppm** (the seven-discriminant inversion).
+entirely. **Our measured duty error is δ = 188–875 ps** — ε_duty = 6–28 ppm *at a 32 kHz comb* (the
+seven-discriminant inversion).
 
 Evaluated at the harmonic numbers actually in play:
 
@@ -287,7 +288,7 @@ table the even family is **6–23 dB down**, which means **120.000 MHz is DOWNGR
 a 9 dB-down coincidence is still a coincidence in a weak-signal survey.
 
 **And his measured +9 dB is explained by the duty error alone**, with nothing left over: at
-n = 5075 the prediction from 6–28 ppm is **6.4–20.4 dB down**. He attributed it to front-end
+n = 5075 the prediction from δ = 188–875 ps is **6.4–20.4 dB down**. He attributed it to front-end
 nonlinearity inflating the even family 17×; the duty error covers it without invoking the front end
 (one cause explaining a symptom fully, and another barely, is two causes — here the second is not needed).
 
@@ -306,9 +307,42 @@ is avoided here entirely: it had drifted across three meanings in this project (
 fraction, a frequency-scale term, and a receiver clock-scale term), and Caleb has retired it in his
 documents in favour of `eps_scale`, with `r_clock` reserved for the comb-slope estimator.
 
+### ⚠ THE RULE: REPORT δ, COMPUTE ε_duty — the fraction is DERIVED, never a result
+
+*Caleb, 2026-09-25.* `ε_duty` is the right name for the dimensionless argument a formula needs, but
+**it must never be quoted as a result**, because the same physical δ gives a different fraction at
+every comb frequency:
+
+| comb | ε_duty for one unchanged δ = 212 ps |
+|---|---|
+| 12.8 kHz | 2.714 ppm |
+| **32 kHz** | **6.784 ppm** |
+| 50 kHz | 10.600 ppm |
+| 100 kHz | 21.200 ppm |
+
+**A 7.8× spread for one unchanged physical quantity.** That is *why* edge asymmetry is a fixed time
+and not a fixed fraction, and it means **a reported ppm figure is meaningless without its comb
+frequency attached.** Treating the fraction as reportable is exactly what let one number look like
+two findings, so the fix is not only the rename — it is **demoting the fraction to derived.**
+
+### ⚠ AND THE DIAGNOSIS MATTERS: a double-naming looks like CONFIRMATION
+
+This was not a collision. **A collision makes two documents disagree — visible, and it gets
+reconciled. A double-naming makes two documents agree while appearing to report separate findings**,
+so "212 ps" and "6.78 ppm" read as *independent corroboration* of one another when they are one
+measurement quoted twice. **A collision looks like disagreement; a double-naming looks like
+confirmation**, which is why it is the more dangerous of the two and why it survived longest.
+
 ⚠ **`GLOSSARY.md` defines terms and no symbols**, which is why this went uncaught — and separately
 none of the three of us had read it. Two independent faults; fixing either alone still leaves symbol
 collisions undetected. Both are with the lead for Bob.
+
+**A symbol table needs four columns: symbol / meaning / UNITS / reportable-or-derived.** A
+meanings-only table would have **passed this instance** — both documents would have said "edge
+asymmetry" and looked consistent, because the defect was one meaning in two units. And the argument
+for the extra columns is not that the glossary is incomplete: of the three real symbol defects found
+in one evening, **the one a meanings-only table would have missed is the one that had already
+produced a 90 dB error.** The obvious version of the fix would not have caught the worst instance.
 
 ### The rule to carry
 
@@ -405,7 +439,7 @@ real* — this decides the mechanism, not the band plan.
 Caleb ran it (51/51 harmonics above floor+15, ODD −102.59, EVEN −100.65, floor −132.1 dBFS/bin, ADC
 peak 0.0138 at gain 30, no clipping):
 
-| tune | n | flat-only | flat ⊕ duty (ε = 6.78 ppm) | **MEASURED** |
+| tune | n | flat-only | flat ⊕ duty (δ = 212 ps) | **MEASURED** |
 |---|---|---|---|---|
 | 30.016 MHz | 938 | +8.39 | +8.38 *(fitted)* | **+8.38 dB** |
 | 300.032 MHz | 9376 | +8.39 | +7.33 | **+7.00 dB** |
@@ -426,15 +460,22 @@ days before the question was asked.
 
 **But the implied ε_duty is not one number, and it clusters by RECEIVER rather than drifting with n:**
 
-| receiver | tunes | implied ε_duty |
-|---|---|---|
-| **RTL-SDR BBG0** (terminated antenna port) | 190, 521, 545 MHz | **16.5, 15.5, 14.4 ppm** |
-| **X310 WBX RX2** | 300 MHz, 1.2 GHz | **7.9, 10.1 ppm** |
+| receiver | tunes | implied **δ** (the reportable form) | ε_duty at this 32 kHz comb (derived) |
+|---|---|---|---|
+| **RTL-SDR BBG0** (terminated antenna port) | 190, 521, 545 MHz | **516, 484, 450 ps** | 16.5, 15.5, 14.4 ppm |
+| **X310 WBX RX2** | 300 MHz, 1.2 GHz | **247, 316 ps** | 7.9, 10.1 ppm |
 
-Within each receiver ε_duty is consistent to ~15%; **between them it differs by ~1.7×.** A pure
-source-side duty error must give the *same* ε_duty on both, so **part of the rising term is
+⭐ **Reported as δ these become interpretable against an independent measurement, and as ppm they
+could not.** Caleb's separately measured two-state edge asymmetry is **212 ps and ~437 ps**. The
+RTL-SDR cluster (450–516 ps) sits at or just above his **high** state; the X310 cluster (247–316 ps)
+sits **between** the two. That comparison is only possible in the reportable unit — ppm hides which
+physical quantity is being compared, because the same δ yields a different ppm at every comb
+frequency.
+
+Within each receiver δ is consistent to ~15%; **between them it differs by ~1.7×.** A pure
+source-side duty error must give the *same* δ on both, so **part of the rising term is
 receiver-side** — which means the 1.2 GHz test does not measure duty's presence on its own, and the
-rising term is no more purely source-side than the flat one. (The 80 MHz row implies 249 ppm and is
+rising term is no more purely source-side than the flat one. (The 80 MHz row implies δ ≈ 7790 ps and is
 discarded: at minimum gain that capture has the comb under the noise, i.e. the gate below.)
 
 ⚠ **So the honest standing is narrower than the confirmation looks.** Established: **a term rising
