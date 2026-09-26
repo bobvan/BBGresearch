@@ -164,9 +164,31 @@ still has no hardware timestamps, so the PPS remains necessary.
 
 ### Both dongles do HF, and they are near-identical where it matters
 
+> ## ⚠ WHICH BRANCH IS WIRED IS PER UNIT, NOT PER RTL-SDR (amended 2026-09-26)
+>
+> Everything below is measured on **RTL-SDR Blog** units, where the **Q** branch (`direct=2`)
+> is the wired one. **A NooElec NESDR SMArt v5 is the OPPOSITE:** measured 2026-09-26 on the
+> bench, `direct=1` (**I**) gives MF 8.0 dB and HF 7.4 dB of comb discriminant, while
+> `direct=2` (Q) reads 2.5 dB — absent. `direct=2` additionally **rails at LF/MF (ADC peak
+> 1.000)** on that unit.
+>
+> So "only the Q branch is wired" is true of the Blog units and **false as a statement about
+> RTL-SDRs**. Applied to a NESDR it selects the dead branch, returns nothing, and invites the
+> conclusion that the receiver cannot do HF — which is the identical failure this document was
+> written to correct, one hardware generation later. The last time that happened it produced
+> three confident negatives and sent Bob to the bench at midnight.
+>
+> **Try both branches on any unwrapped unit and record which one answered**, as a condition of
+> every HF result. The discriminant is cheap: the wired branch beats its between-bins control
+> by tens of dB and the unwired one sits at or below it.
+>
+> `CLAUDE.md`'s recognition row still reads *"open an RTL-SDR for HF → `direct=2`, the Q branch
+> — ONLY the Q branch is wired"*. Its evidence column names BBG0; **its action column does
+> not**, and the action column is the half that fires. Flagged for Bob — CLAUDE.md is his.
+
 BBG0 (an early-2026 RTL-SDR Blog unit) was tested the same way for comparison with BBG2
 (the 2022 V3). Both stream direct-sampling at full rate through SoapySDR, and the branch
-selectivity is clean on both — only the Q branch is wired:
+selectivity is clean on both — **on these units** only the Q branch is wired:
 
 | BBG0 mode | comb at bins | control between bins |
 |---|---|---|
