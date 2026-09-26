@@ -317,7 +317,7 @@ BBG0, tuner mode, OFF → ON → OFF, median of 5 per arm:
 | 110.00 | MID-GRID | 70.06 | 69.53 | — | −0.53 | real, and the strongest in the band |
 | 114.20 CGT | off-grid | 38.42 | 38.41 | — | −0.01 | real |
 
-**The control did its job:** DPA is a real VOR sitting exactly mid-grid, so the
+**The control did its job:** DPA is a real VOR, received at 38.4 dB, sitting exactly mid-grid, so the
 antenna is demonstrably working and the stop-condition did not fire. **Rank 3 rested on a
 measurement of our own injector**, and the ranking above is renumbered accordingly.
 
@@ -346,8 +346,8 @@ well deserve a row. It has simply never had one built on a measurement of a VOR.
 >
 > **SDP pin state was not logged before 2026-09-20**, so the comb state on 2026-09-01 is
 > unrecoverable from the record and this cannot be settled by re-reading it. `tools/vor_comb_check.py`
-> settles it with a toggle, using **DPA 108.40 as the control**: DPA is a real VOR and
-> sits at `h=3387.5` — exactly mid-grid, where a comb cannot put energy whatever its duty cycle —
+> settles it with a toggle, using **DPA 108.40 as the control**: DPA is a real VOR received at
+> 38.4 dB and sits at `h=3387.5` — exactly mid-grid, where a comb cannot put energy whatever its duty cycle —
 > so one channel is simultaneously a positive control and a null position.
 >
 > **Pre-registered outcomes.** 112.000 tracks the comb and the mid-grid channels do not → this
@@ -829,7 +829,7 @@ the residual lands at the within-capture floor, the honest statement is "reduced
 this measurement", not "eliminated"; and a front-to-back ratio implying more than ~13× cannot be
 confirmed by this test at all.
 
-Willis and Hancock are ~2–3° apart in azimuth from the suburbs, so one directional antenna covers
+Willis and Hancock fall within a single beamwidth from here, so one directional antenna covers
 both sites — the differential does not have to be sacrificed to point at one.
 
 ## How to run it so the comparison survives contact
