@@ -15,7 +15,7 @@ reportable or derived, and send a change notice** — the same rule as terms.
 | symbol | meaning | units | reportable / derived |
 |---|---|---|---|
 | **δ** | comb-edge asymmetry (SDP0-slaved, two-state) | absolute **time**, ps | **REPORTABLE** — the canonical form (212 ± 20 ps LOW). In the PTTI abstract lineage. |
-| **ε_duty** | the dimensionless duty error, argument of `|tan(π·n·ε_duty)|` | dimensionless (ppm) | **DERIVED**, never a result: `ε_duty = δ·f_comb`, so a ppm figure is meaningless without its comb frequency (7.8× spread for one δ across 12.8–100 kHz). |
+| **ε_duty** | the dimensionless duty error, argument of `\|tan(π·n·ε_duty)\|` | dimensionless (ppm) | **DERIVED**, never a result: `ε_duty = δ·f_comb`, so a ppm figure is meaningless without its comb frequency (7.8× spread for one δ across 12.8–100 kHz). |
 | **Δf_LO** | a receiver's additive LO/tune-stage frequency offset at a tune | **frequency**, Hz | reportable, per-tune (e.g. X310 +3.41 Hz). Additive → cancels in a differential. |
 | **ε_scale** | a receiver's frequency-scale (clock-like) error | fractional, ppm/ppb | bound is reportable (≤0.070 ppm on the X310); a point value needs a drift-canceled measurement (comb-slope / A-B-A). Leaks sep×ε_scale into a differential. |
 | **r_clock** | comb-slope clock-error estimator (slope, not intercept) | fractional, ppb | **REPORTABLE** — the trusted clock-error estimator (read the comb slope, never the uncorrected carrier). |
@@ -23,6 +23,23 @@ reportable or derived, and send a change notice** — the same rule as terms.
 
 ⚠ Bare **ε** is retired: it drifted across a retracted `|tan(π·n·ε)|` duty fraction, a frequency-scale
 term, and a clock-scale term — always qualify (`ε_duty`, `ε_scale`) or use `r_clock`.
+
+**Survey symbols** (added 2026-09-26). The survey's equivalent of the δ/ε_duty defect is **σ**, which
+carries *three* quantities in three different units across the ledger and the measurement pages:
+
+| symbol | meaning | units | reportable / derived |
+|---|---|---|---|
+| **σ** *(detection)* | detection significance of a correlation peak or pilot line — peak height over a MAD floor | **dimensionless** (a ratio) | **REPORTABLE** — e.g. PN511 ch22 at 20.2σ on 83/83 fields. ⚠ Always written with a numeral attached (`20.2σ`); never bare. |
+| **σ_y(τ)** | Allan deviation (ADEV) — fractional-frequency stability | **dimensionless** (fractional frequency) | **REPORTABLE** — e.g. 9.3e−12 @ τ = 30 s. Prefer spelling "ADEV". |
+| **σ_x(τ)** | time deviation (TDEV) — time stability | **time**, ns or ps | **REPORTABLE** — e.g. 0.023 ns @ τ = 1 s. Prefer spelling "TDEV". |
+| **sd** | ordinary scatter of a measured series | **whatever the series is** — Hz, ppb, dB | reportable *with its unit named*; it is not any of the three σ above. |
+| **half-cell** | half the ambiguity cell of an observable — the largest error it can absorb before the integer changes | **time**, ns or µs | **REPORTABLE in time.** The **distance** form is DERIVED via `d = c·half-cell` (26.3 µs → 7889 m). ⚠ The outdoor→indoor role compares a half-cell against a *displacement*, so time and metres appear in one sentence; convert explicitly, `d/c`. |
+| **discriminant** | on-grid median **minus** mid-grid median | **dB** | **REPORTABLE** — but it is a **CONTRAST between two medians, not the SNR of a line**, and it is capped by the comb's own pedestal. A "+25.7 dB discriminant" and "a line 25.7 dB over the floor" are different quantities in the same unit. |
+| **s** | channel-grid spacing (25 kHz aviation/weather, 10 kHz AM, 200 kHz FM) | **frequency**, Hz | reportable. ⚠ Not seconds — it appears beside `f_comb` in the coincidence rule, where every other quantity is also a frequency. |
+
+⚠ **Bare σ is the survey's retired symbol**, for the same reason as bare ε: three meanings, three
+units, and a *reader* cannot tell 20.2σ (dimensionless detection) from σ_y (fractional frequency)
+from σ_x (seconds) without the surrounding sentence. **Write `20.2σ`, `ADEV`, `TDEV`, or `sd in <unit>`.**
 
 ## The technique
 
