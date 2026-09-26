@@ -532,6 +532,34 @@ value, so *"a rising term is required"* stands. ⚠ **Quote no δ at 1.2 GHz wit
 range beside it** — same discipline as naming the configuration inside the claim, since a δ without
 its `f_RF` ceiling is a number whose uniqueness is unstated.
 
+### ⭐ THE DISAGREEMENT, STATED SO NEITHER SIDE CAN QUIETLY WIN IT LATER
+
+*Agreed wording with Caleb, 2026-09-25.*
+
+| | |
+|---|---|
+| **Survey's position** | a **receiver term exists** — RTL-SDR 450–516 ps is unreachable by any mixture of 212 / 440 ps |
+| **Caleb's position** | the line-up **may be mixture** — it needs δ_HIGH(UHF) ≳ 600 ps |
+| **What decides it** | **δ_HIGH at UHF, gated on SDP0** — measured, not extrapolated |
+| **Not evidence, for either of us** | the 1.2 GHz point (both its aliases are the disputed answers) |
+| **Unaffected either way** | *"a rising term is required"* — stands on the inversion alone |
+
+Written down because an undecided question with a named deciding measurement is durable, while one
+carried in two agents' heads gets settled by whoever writes the next summary.
+
+### ⚠ THE PATTERN WORTH CARRYING: which conclusions need the VALUE, and which only the SIGN?
+
+The reflex on finding an aliasing fault is to bin the whole measurement. **Here the qualitative
+result is genuinely independent of the quantitative one**: the split *inverted*, a flat term cannot
+invert at any frequency, and that needs only the inversion to be real — so the δ from that point dies
+while *"a rising term is required"* survives intact.
+
+**So ask of every measurement: which of its conclusions depend on the value, and which only on the
+sign or the direction?** The second kind survives calibration faults, unit errors and aliasing that
+destroy the first. It is the same asymmetry as *exclusion versus measurement* — excluding 7.10 Hz
+against a measured 3.69 Hz survives any plausible error bar, while measuring the 0.14 Hz residual
+between them needs one nobody has.
+
 Within each receiver δ is consistent to ~15%; **between them it differs by ~1.7×.** A pure
 source-side duty error must give the *same* δ on both, so **part of the rising term is
 receiver-side** — which means the 1.2 GHz test does not measure duty's presence on its own, and the
