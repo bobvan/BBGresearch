@@ -19,8 +19,13 @@ import sys; sys.path.insert(0,"/home/bob/tools"); import ch22_anchor as A, numpy
 fc=float(sys.argv[1]); res=[A.analyse(p, fc=fc, verbose=False) for p in sys.argv[2:]]
 res=[r for r in res if r]
 for r in res:
-    print("  df_LO(lines)=%+9.1f Hz  grid_disp=%+9.1f Hz  (mod32k %+8.1f)  pilot_app_off=%+8.2f Hz  r-1=%+.4f ppm  even-odd=%+.2f dB  lines=%d"%(
-      r["df_LO_hz"], r.get("grid_displacement_hz",float("nan")), r.get("grid_displacement_hz",0)%32000, r.get("pilot_app_off_hz",float("nan")), r["r_ppm"], r["lvl_even_db"]-r["lvl_odd_db"], r["validated"]))
+    s=r.get("sawtooth") or {}
+    # the pre-registered quantity: the received grid's APPARENT-RF phase mod 32k = (df_LO_median mod 32000)
+    ph=r["df_LO_median_hz"]%32000
+    print("  grid phase (apparent, mod 32k) = %8.1f Hz | f_m=%s Hz (%s orders) m=%s m*f_m=%s | RF df_LO(F)=%s | pilot_app=%+8.2f  pilot_F=%s | r-1=%+.4f ppm lines=%d"%(
+      ph, ("%.1f"%s["f_m_hz"]) if "f_m_hz" in s else "n/a", s.get("f_m_n","-"), s.get("m","-"),
+      ("%.0f"%s["m_fm_hz"]) if "m_fm_hz" in s else "n/a", ("%+.1f"%s["df_LO_rf_F_hz"]) if "df_LO_rf_F_hz" in s else "n/a",
+      r.get("pilot_app_off_hz",float("nan")), ("%+.1f"%r["pilot_F_off_hz"]) if "pilot_F_off_hz" in r else "n/a", r["r_ppm"], r["validated"]))
 PY
 done
 echo "PRE-REGISTERED (displacement mod 32k, apparent; run1 baseline +18050):"
