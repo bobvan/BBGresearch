@@ -79,8 +79,8 @@ def analyse(path, fc=519.0e6, rate=2.4e6, verbose=True):
     out["sawtooth"] = saw
     if pil:
         true = (pil["hz"] - dflo) / rr
-        if saw and \"m\" in saw:
-            out[\"pilot_F_off_hz\"] = (pil[\"hz\"] - saw[\"df_LO_rf_F_hz\"]) / rr - NOM
+        if saw and "m" in saw:
+            out["pilot_F_off_hz"] = (pil["hz"] - saw["df_LO_rf_F_hz"]) / rr - NOM
         dflo_rf = pil["hz"] - (NOM + CONTROL[0]) * rr             # RF-path LO offset IF the control is right
         out["df_LO_rf_from_control_hz"] = dflo_rf
         out["grid_displacement_hz"] = dflo - dflo_rf                  # comb grid vs true harmonic grid
