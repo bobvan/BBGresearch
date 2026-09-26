@@ -12,9 +12,9 @@ rows=[r for r in rows if "pilot_app_off_hz" in r and (r.get("sawtooth") or {}).g
 rows.sort(key=lambda r:r["file"])
 if skip: rows=[r for r in rows if r["t_block"]-rows[0]["t_block"]>=3600]
 log=np.array([[float(a),float(b)] for a,b in (l.split() for l in open(ts) if l.strip())])
-T=np.array([r["t_block"] for r in rows]); adj=np.interp(T,log[:,0],log[:,1])*1e-9
+T=np.array([r["t_block"] for r in rows]); adj=-np.interp(T,log[:,0],log[:,1])*1e-9   # APPLIED = -printed (ts2phc prints -adj)
 cover=(T>=log[0,0])&(T<=log[-1,0])
-fm_j=32000*np.mod(0.125+1953.125*adj,1.0)
+fm_j=32000*np.mod(1953.125/(1.0+adj),1.0)                                                # N_eff = P/(tick*(1+adj)): DIVIDE
 fm_f=np.array([r["sawtooth"]["f_m_hz"] for r in rows]); nk=np.array([r["sawtooth"]["f_m_n"] for r in rows])
 app=np.array([r["pilot_app_off_hz"] for r in rows]); app_hz=np.array([r["pilot_app_hz"] for r in rows])
 gi=np.array([r["pilot_off_hz"] for r in rows]); rr=np.array([r["r"] for r in rows]); dl=np.array([r["df_LO_median_hz"] for r in rows])
@@ -26,7 +26,7 @@ dl_pure_j=d_j-(rr-1)*NOM
 def sl(y,x): return float(np.polyfit(x-x.mean(),y-y.mean(),1)[0])
 n=len(rows); span_h=(T[-1]-T[0])/3600
 print(f"{n} blocks, {span_h:.2f} h span{' (first hour skipped)' if skip else ''}; servo journal covers {cover.mean()*100:.0f}% of block times")
-print(f"adj: {adj.min()*1e9:.0f}..{adj.max()*1e9:.0f} ppb (p-p {np.ptp(adj)*1e9:.0f});  f_m(journal) {fm_j.min():.1f}..{fm_j.max():.1f} Hz;  f_m(fold) median {np.median(fm_f):.1f} sd {fm_f.std(ddof=1):.1f}, orders used {np.bincount(nk).nonzero()[0].tolist()}")
+print(f"applied adj: {adj.min()*1e9:+.0f}..{adj.max()*1e9:+.0f} ppb (p-p {np.ptp(adj)*1e9:.0f});  f_m(journal) {fm_j.min():.1f}..{fm_j.max():.1f} Hz;  f_m(fold) median {np.median(fm_f):.1f} sd {fm_f.std(ddof=1):.1f}, orders used {np.bincount(nk).nonzero()[0].tolist()}")
 print(f"fold minus journal f_m: median {np.median(fm_f-fm_j):+.2f} Hz, sd {(fm_f-fm_j).std(ddof=1):.2f}  <- model check (16 ns tick, no free parameters)")
 print("\nestimator [f_m source]              median (Hz)   sd     SEM    vs control    drift slope vs apparent (F: 0)")
 for lbl,y in (("apparent, raw",app),("naive grid-indexed",gi),("sawtooth-corrected [FOLD]",pf),("sawtooth-corrected [JOURNAL]",pj)):

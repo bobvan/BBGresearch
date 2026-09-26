@@ -41,12 +41,17 @@ print(f"     grid-indexed sd over the run {G.std(ddof=1):.2f} Hz vs apparent p-p
 T = np.array([r.get("t_block", r.get("t", 0)) for r in rows])
 if TS2PHC:
     log = np.array([[float(a), float(b)] for a, b in (l.split() for l in open(TS2PHC) if l.strip())])
-    adj = np.interp(T, log[:, 0], log[:, 1]) * 1e-9
-    fm = 32000 * np.mod(0.125 + 1953.125 * adj, 1.0)
+    # CONVENTIONS PINNED (lead, from linuxptp 4.2 ts2phc.c and Caleb's ADJ_FREQUENCY measurement):
+    #   * the journal PRINTS the NEGATIVE of what it applies -> applied = -printed
+    #   * a positive applied adj SPEEDS the clock: increment = tick*(1+adj), so N_eff = P/(tick*(1+adj)) -- DIVIDE
+    # An earlier version used printed-sign adj with a multiply form; the two errors cancelled to the same number.
+    adj_printed = np.interp(T, log[:, 0], log[:, 1]) * 1e-9
+    adj = -adj_printed                                          # applied
+    fm = 32000 * np.mod(1953.125 / (1.0 + adj), 1.0)             # P/T_16 = 31250/16 = 1953.125
     m = 8
     pred = -m * (fm - fm[0]); obsG = G - G[0]
     sl = float(np.polyfit(pred, obsG, 1)[0]) if np.ptp(pred) > 0.5 else float("nan")
-    print(f"  SERVO -> GRID-INDEXED PREDICTION (F, m={m}, T_edge 16 ns): adj moved {(adj[-1]-adj[0])*1e9:+.0f} ppb over the run")
+    print(f"  SERVO -> GRID-INDEXED PREDICTION (F, m={m}, 16 ns edge behaviour, applied-sign adj, divide form): applied adj moved {(adj[-1]-adj[0])*1e9:+.0f} ppb over the run")
     print(f"     predicted f_m drift {fm[-1]-fm[0]:+.2f} Hz -> grid-indexed drift {pred[-1]:+.1f} Hz;  OBSERVED grid-indexed drift {obsG[-1]:+.1f} Hz;  regression slope obs/pred = {sl:+.2f} (F predicts +1)")
     print(f"     residual after removing the servo term: sd {np.std(obsG - pred, ddof=1):.1f} Hz (was {G.std(ddof=1):.1f} Hz raw)")
 PF = np.array([r["pilot_F_off_hz"] for r in rows if "pilot_F_off_hz" in r])
