@@ -456,17 +456,36 @@ def block(a, nfft, tune, carrier_hz, index=0):
         # OFF-GRID feature was silently promoted to a labelled harmonic and everything downstream
         # treated n*32000 as absolute truth.
         #
-        # MEASURED 2026-09-26 (Survey, ch22 at 519.0 MHz, BBG0 tuner, comb otherwise proven --
-        # 4/4 clean, discriminant 12.5-13.2 dB, 20 lines, r_clock -0.17 ppm +-0.003 SEM): it
-        # locked to 518.322094 MHz and reported anchor_n=16198.  That point is +18,094 Hz above
-        # odd 16197 and -13,906 Hz below even 16198 -- OFF-GRID IN BOTH PARITIES, so it is not a
-        # comb line at all.  The reported lo_err_hz of -13,906 was just the distance to the
-        # mislabelled line, and carrier_diff_hz was built on it.
+        # ⚠ THE MOTIVATING CASE WAS RETRACTED THE SAME DAY, and the corrected version is a
+        # BETTER argument for this design rather than a weaker one.  Recorded in full because the
+        # retracted reading is the one a reader will reconstruct from the old code.
         #
-        # NOT an even-window-is-empty effect: |tan(pi*n*e)| puts the even family at -8.9 dB for
-        # delta = 212 ps and -0.4 dB for a 15 ppm duty error at this n.  Even windows are
-        # POPULATED at UHF, so restricting to odd parity would halve the usable lines and would
-        # not have prevented this.  The fix is on-grid VALIDATION, not parity.
+        # First reading (WRONG): at ch22 / 519.0 MHz the old anchor locked to 518.322094 MHz and
+        # labelled it 16198; that point is +18,094 Hz above odd 16197 and -13,906 Hz below even
+        # 16198, so it was called off-grid in both parities and not a comb line.
+        #
+        # Corrected (Survey, 32 clean blocks, robust estimator, +-1.5 kHz windows, 71 lines per
+        # block on-grid to 0.07 Hz rms): THE RECEIVED COMB GRID IS DISPLACED from the nominal
+        # harmonic grid by -13,950 +- 6 Hz on EVERY line, both parities, while the ch22 pilot
+        # shows only ~-37 Hz.  Comb and pilot see different offsets.  So the received line 16198
+        # sits at 16198*32000 - 13,950 = 518,322,050, the anchor found 518,322,094 -- 44 Hz away,
+        # a REAL LINE CORRECTLY LABELLED.  "Off-grid in both parities" was true against NOMINAL
+        # and false against the FIT.  lo_err_hz = -13,906 was the displacement; the arithmetic
+        # was right.
+        #
+        # SO WHY KEEP THIS FIX?  Because `round(found/COMB)` indexes against the NOMINAL grid, and
+        # is therefore correct only while |displacement| < COMB/2 = 16,000 Hz.  On this case it
+        # was right with 2,050 Hz to spare -- 87% of the way to mislabelling -- and the RSPduo on
+        # the same bench sits 7 Hz from that boundary with Delta_f_LO drifting +18 Hz/60 s as it
+        # warms.  Deriving n from the FIT removes the ambiguity entirely, because the fit knows
+        # where the lines actually are.  The old rule was not wrong here; it was LUCKY, by a
+        # margin smaller than one receiver's measured drift.
+        #
+        # Parity was never the issue either way: |tan(pi*n*e)| puts the even family at -8.9 dB for
+        # delta = 212 ps and -0.4 dB for a 15 ppm duty error at this n, so even windows are
+        # POPULATED at these harmonic numbers.  Odd-only would halve the usable lines and prevent
+        # nothing.  ⚠ And under a reflected-grid (image) mechanism parity LABELS can invert, so
+        # any parity-derived quantity at these n is held pending the mechanism.
         anchor = None
         if cr and cr.get("slope_hz_per_n") and cr.get("intercept_hz") is not None:
             sl, ic = cr["slope_hz_per_n"], cr["intercept_hz"]
@@ -607,16 +626,38 @@ def _selftest():
     good = _validate_anchor(f_pred + 120.0, n_odd, f_pred, tol)
     chk("on-grid candidate is ACCEPTED with n from the fit",
         bool(good) and good["n"] == n_odd, f"n={good['n'] if good else None}")
-    bad_hz = 518.322094e6                # what it actually locked to
-    chk("THE OFF-GRID MIS-ANCHOR IS REJECTED",
-        _validate_anchor(bad_hz, n_odd, f_pred, tol) is None,
-        f"{bad_hz - f_pred:+.0f} Hz from the fitted line, tol {tol:.0f}")
-    chk("    (control) the OLD round() rule would have MISLABELLED it",
-        round(bad_hz/COMBHZ) == 16198,
-        "round(518.322094e6/32000) = 16198, an even line it is 13,906 Hz below")
-    chk("    and it is off-grid in BOTH parities, so no parity rule would have helped",
-        min(abs(bad_hz - 16197*COMBHZ), abs(bad_hz - 16198*COMBHZ)) > tol,
-        "+18,094 above odd, -13,906 below even")
+
+    # THE REAL CASE, on the CORRECTED premise: the received grid is DISPLACED by -13,950 Hz,
+    # so 518.322094 MHz IS line 16198 and must be accepted.  An earlier version of this test
+    # asserted its REJECTION, having placed the fitted line at nominal -- it encoded a premise
+    # that was retracted the same day.
+    DISP, n_even = -13950.0, 16198
+    f_disp = sl*n_even + DISP
+    real = _validate_anchor(518.322094e6, n_even, f_disp, tol)
+    chk("A DISPLACED GRID IS HANDLED: the real line is ACCEPTED as 16198",
+        bool(real) and real["n"] == n_even,
+        f"{518.322094e6 - f_disp:+.0f} Hz from the displaced fitted line, tol {tol:.0f}")
+
+    # and a genuinely off-grid feature against that SAME displaced fit is still refused
+    sideband = f_disp + 4460.0            # one SYSTIM PM spacing off the line
+    chk("a genuine off-grid feature IS REJECTED against the same fit",
+        _validate_anchor(sideband, n_even, f_disp, tol) is None,
+        f"+4,460 Hz (one PM spacing) from the line, tol {tol:.0f}")
+
+    # THE LATENT HAZARD, demonstrated rather than asserted: round() indexes against NOMINAL, so
+    # it is correct only while |displacement| < COMB/2.  At the MEASURED -13,950 it is right with
+    # 2,050 Hz to spare; push the displacement past the limit and it mislabels while the
+    # fit-derived n stays correct.
+    chk("    round() is RIGHT at the measured displacement -- by 2,050 Hz of luck",
+        round((sl*n_even + DISP)/COMBHZ) == n_even,
+        f"margin {COMBHZ/2 - abs(DISP):.0f} Hz of {COMBHZ/2:.0f}; the RSPduo sits 7 Hz from it")
+    BIG = -16500.0
+    f_big = sl*n_even + BIG
+    chk("    but round() MISLABELS once the displacement exceeds COMB/2",
+        round(f_big/COMBHZ) != n_even, f"round() gives {round(f_big/COMBHZ)}, not {n_even}")
+    chk("    while the fit-derived anchor is still CORRECT there",
+        (_validate_anchor(f_big, n_even, f_big, tol) or {}).get("n") == n_even)
+
     chk("a None candidate is rejected, not defaulted",
         _validate_anchor(None, n_odd, f_pred, tol) is None)
 
