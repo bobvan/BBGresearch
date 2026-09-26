@@ -1,4 +1,7 @@
-# f_m is a product of FOUR quantities each uncertain by 2× — which is why five people got five answers
+# RESOLVED: 8 ns on both hosts — the "16 ns" was a 0.27 ns subharmonic whose sidebands grow with n
+
+*And the durable method finding: f_m is a product of four quantities each uncertain by 2×, which is why
+five readers got five self-consistent wrong answers. Eight amendments, newest first.*
 
 *Five amendments, each one a free parameter nobody knew they were choosing. Read them bottom-up; the
 sixth is first.*
@@ -10,7 +13,64 @@ sixth is first.*
 SYSTIM 8 ns tick quantization"*, and CLAUDE.md's *"±4.46 kHz PM sideband"*). **The ruling is
 16 ns for edge placement, with a scope limit that matters.**
 
-> ## ⚑ SEVENTH AND LAST — ALL CANDIDATES REFUTED. THE 2× IS **UNEXPLAINED**, AND THAT IS THE HONEST STATE.
+> ## ✅ EIGHTH AND CLOSING — **RESOLVED: 8 ns ON BOTH HOSTS.** Bob was right, and the "16 ns" was a separate subharmonic.
+>
+> **Survey's 190 MHz fold decides it with no free parameter**, M coming from n alone:
+>
+> | | M | m0 | m1 | m2 | m3 |
+> |---|---|---|---|---|---|
+> | **8 ns** | 1.52 | −10.0 | **−0.7** | **0.0** | −9.8 |
+> | 16 ns | 3.04 | −37.6 | −34.2 | −28.3 | **0.0** |
+> | **observed** | | −9.8 | **−0.8** | **0.0** | −9.7 |
+>
+> **Orders 1 and 2 equal to 0.8 dB with the flanks symmetric at ≈ −10** — the 8 ns prediction to
+> about 0.1 dB across three orders. A 16 ns ramp requires the *middle* line to dominate by ~28 dB;
+> it was observed **12.8 dB below** its neighbours. Cross-checked at 700 MHz: 8 ns predicts order 6
+> over order 5 by **+3.5 dB**, observed **+3.4**.
+>
+> **So: MadHat 8 ns, NewHat 8 ns, 09-18 consistent, the host 2× dissolved, and "16 ns" retracted
+> entirely.** The identical-silicon prior was right all along.
+>
+> ### What "behaves as 16 ns" actually was
+>
+> A **separate, small period-2 edge pattern** — β ≈ 0.9 rad at n ≈ 16,200, depth **≈ 0.27 ns** —
+> whose half-order sidebands **grow with n**. At UHF they fill in the half-orders and an 8 ns ramp
+> reads as a 16 ns ladder; at VHF they sink into the noise and the true 8 ns ladder shows plainly.
+>
+> **That frequency dependence is precisely why every f_m argument failed.** The apparent ladder
+> *changes character with n*, so measurements taken at different harmonic numbers genuinely appear
+> to disagree about the tick — and each reader, sampling one n, got a self-consistent wrong answer.
+> The four-factor finding below explains why the arithmetic could not adjudicate; **this** explains
+> why the data looked contradictory.
+>
+> ### And my restatement was over-cautious: the original headline is vindicated
+>
+> Survey's two E-killers, both by E's own predictions: the **rate step** left the grid at 17,950 Hz
+> at *both* 2.048 and 1.024 MS/s where an ADC-direct replica required 17,000 / 28,000; and the
+> **gain step** moved grid **+19.1 dB** against pilot **+19.3 dB** from 20.7 → 40.2 dB of *tuner*
+> gain. **The comb rides the tuner path.** E is dead.
+>
+> So **"the comb reaches UHF on a $30 dongle" was TRUE**, and I withdrew it on 2026-09-26 out of
+> caution about a hypothesis that has since died. My **−38.6 dB level budget** was the thing that
+> was wrong — the pads, which is exactly the prediction I logged against myself when the
+> mislabelled-attenuator finding landed.
+>
+> **Recorded as its own kind of error, because it is not the same as the others on this page:** the
+> other seven amendments retracted things that were *wrong*. This one retracted something that was
+> **right**, on the strength of an unconfirmed alternative. **Over-caution has a cost and it is not
+> zero** — a correct headline spent a day withdrawn, and a reader in that window would have drawn a
+> weaker conclusion than the evidence supported. The lesson is not "retract less"; it is that a
+> retraction pending an *untested* hypothesis should be marked as **provisional on that test**,
+> which mine was not.
+>
+> ### Still mine, and now the only open item
+>
+> **Characterising the subharmonic**: a period-2 edge pattern at ≈ 0.27 ns whose sideband strength
+> grows with n. What sets its depth, whether it is the SYSTIM fractional-increment residual, and
+> whether it is stable against adj. The counter on SDP1 becomes **confirmation of a settled reading**
+> rather than the settler — still worth running, with the arming parameters recorded.
+
+> ## ⚑ SEVENTH AMENDMENT — ALL CANDIDATES REFUTED. THE 2× WAS **UNEXPLAINED** AT THIS POINT.
 >
 > **Everything proposed tonight is dead, including two attributions of mine:**
 >
