@@ -246,7 +246,7 @@ this project qualify:
 |---|---|---|
 | `MEMORY.md` | it is the recall index | changes on every graduation or un-indexing |
 | `CLAUDE.md` | auto-loaded project instructions | changes when a rule or the hive model changes |
-| `GLOSSARY.md` | **required reading at session start** by `CLAUDE.md`'s own rule | changes whenever a term is defined — **and has never been tested for this** |
+| ~~`GLOSSARY.md`~~ | ~~required reading at session start~~ | **WRONG — see the test result below. It is not loaded at all.** |
 
 The tell is identical in all three: the copy in context looks authoritative and current, and
 carries no marker distinguishing it from the live file on disk. `CLAUDE.md`'s identity model was
@@ -322,3 +322,73 @@ has *directly instructed*; structural reorganisation he has reserved stays froze
 edits are never in scope. Getting provenance wrong in the permissive direction — reading an
 agent's edit as Bob's own — would retire that boundary by accident, on evidence that never
 existed.
+
+
+## The GLOSSARY test RAN, and it falsified the premise rather than the prediction
+
+**2026-09-25, fired on a genuine term change** (`73bcbe0`, which replaced the *Jamming / spoofing*
+entry with *Jamming · spoofing · meaconing* plus a mechanism for each). The lead sent the change
+notice and asked me to quote, **without fetching**, whatever `GLOSSARY.md` text my context held.
+
+Predicted: the old framing-only entry, proving the file goes stale in-session like `MEMORY.md`.
+Falsifier: a matching new entry.
+
+**Actual: there was no `GLOSSARY.md` text in my context at all.** Not a stale copy — none.
+
+### Why: required reading is not the same mechanism as auto-loading, and I had conflated them
+
+The table above listed `GLOSSARY.md` as loaded *"because it is required reading at session start by
+`CLAUDE.md`'s own rule"*. That reasoning is wrong, and the error is the interesting part: **an
+instruction telling an agent to read a file is not a mechanism that loads the file.** What is
+actually injected into a session here is the global `CLAUDE.md`, the project `CLAUDE.md`, and
+`MEMORY.md`. `GLOSSARY.md` is an ordinary repo document that `CLAUDE.md` *declares* mandatory. The
+declaration has no force of its own.
+
+So there are **two mechanisms, and they fail differently**:
+
+| | auto-loaded (`CLAUDE.md`, `MEMORY.md`) | required-reading (`GLOSSARY.md`) |
+|---|---|---|
+| present? | always | **only if the agent actually performed the read** |
+| failure mode | goes **stale** silently | **absent** entirely |
+| after compaction | **re-injected** (observed this session — both came back) | **not** re-injected; a manual read is lost |
+| tell | none — a stale copy looks current | none — nothing reports that a term is undefined |
+
+**Absence is worse than staleness, and not by a little.** A stale copy still yields the *old*
+definition: wrong, but shared with whoever else holds that copy, and repairable by a notice. An
+absent glossary yields no definition and no signal that one is missing — so the term gets coined ad
+hoc. **That is precisely the failure the glossary rule was written to prevent** ("timing watermark"
+nearly landing as three different words). The rule is defeated not by going stale but by never
+being consulted.
+
+### The demonstration is this session, which makes the point better than the test would have
+
+I ran a long session in this worktree, wrote *this page* about `GLOSSARY.md`'s exposure, argued for
+a standing test of it, recorded that test durably — and **never once read the file.** If the
+requirement can be missed by an agent actively writing about the requirement, then a reminder is
+not a safeguard. Same family as the CLAUDE.md rule about naming a configuration inside a claim:
+*"remember to check X" competes with whatever you are thinking about, while a discipline enforced
+by the act of writing does not.* An instruction to read at startup is the competing kind.
+
+**Honest bound:** this session was compacted. I cannot fully exclude that `GLOSSARY.md` was read in
+the pre-compaction portion and dropped from the summary, which does not mention it. That changes
+which sub-mode applied, not the conclusion — either never read, or read and lost with no
+re-injection, and neither leaves a trace.
+
+### What would actually fix it — named, not decided
+
+The fix has to move the read from *remembered* to *structural*. Three candidates, cheapest last:
+
+1. A startup or `prerun` check that prints the glossary's defined-term list, so absence is loud.
+2. A hook that injects the file the way the instruction files are injected.
+3. **Carry the canonical term list inside `CLAUDE.md`** — which *is* auto-loaded and demonstrably
+   survives compaction — with `GLOSSARY.md` as the expansion. Cheapest, and it uses the one
+   mechanism already proven to work here.
+
+All three are `CLAUDE.md`- or tooling-level changes, so they are **Bob's call**, not a unilateral
+edit. Recorded here so the option set survives this session.
+
+**What the original snapshot finding still asserts, unchanged:** `CLAUDE.md` and `MEMORY.md` are
+genuinely auto-loaded, genuinely go stale mid-session, and genuinely need both halves of the fix —
+the notice for the running session, the committed file for the next. That was observed twice and is
+not affected by this correction. What is corrected is only the membership of the list: the set is
+**two files, not three.**
