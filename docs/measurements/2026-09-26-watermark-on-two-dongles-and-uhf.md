@@ -16,13 +16,28 @@ the resistive split couples them and that is a condition rather than a schedule.
 > that the comb arrived **by the RF path through the tuner**, and toggling SDP1 cannot separate
 > those, because it removes the comb from every path at once.
 >
-> **My own data argues against the RF reading, and I should have noticed when I wrote it.** The
-> X310 with a WBX needed the comb pad **OFF plus a high-pass** to reach +25.7 dB at 521 MHz
-> ([2026-09-08-comb-reach.md](2026-09-08-comb-reach.md) and the UHF reach record). A $30 dongle
-> got **+19 dB at a 13 dB pad with neither**. Either a dongle beats an instrument receiver at UHF
-> comb reception, which is implausible, or the dongle's detection is not arriving through the
-> tuner. The arithmetic agrees: harmonic n ≈ 16,281 sits 20·log₁₀(16281) ≈ **84 dB** below the
-> comb fundamental on a 1/f envelope, which should be under the floor.
+> **My own data argues against the RF reading, and the comparison is on ONE receiver.**
+> *(Corrected 2026-09-26: an earlier version of this box compared an X310 against a dongle. Wrong
+> — [2026-09-16-comb-reaches-uhf.md](2026-09-16-comb-reaches-uhf.md) was measured on **BBG0**, the
+> same dongle. I asserted a cross-instrument comparison from memory inside a passage whose whole
+> point was that I had failed to check something. The single-receiver version below is stronger.)*
+>
+> | same receiver, BBG0, 521 MHz | configuration | discriminant |
+> |---|---|---|
+> | 2026-09-16 | comb **no pad** + high-pass fitted, injector antenna port **terminated** | **+25.7 dB** |
+> | 2026-09-26 | comb **13 dB pad**, no high-pass, TV antenna **live** | **+19.04 dB** |
+>
+> What the RF path predicts for the second configuration: **−13.0 dB** for the pad and **−25.6 dB**
+> for losing the high-pass (that record measures the filter's UHF lift at +25.6 dB) — **−38.6 dB**
+> in total, which puts the comb at −12.9 dB, i.e. **under the floor**. And swapping a terminator
+> for a live antenna adds noise, making detection harder still.
+>
+> **Observed: +19.04 dB.** The discriminant saturates once the comb clears the noise, so this is
+> not a level measurement — but it is a **threshold** argument, which is the one that bites: with
+> 38.6 dB less comb the line should have vanished into the floor, and it did not.
+>
+> The harmonic arithmetic agrees independently: n ≈ 16,281 sits 20·log₁₀(16281) ≈ **84 dB** below
+> the comb fundamental on a 1/f envelope.
 >
 > **Pre-registered consequence** (the lead's hypothesis, unconfirmed): if the comb is entering the
 > RTL2832U's ADC directly through the permanently-connected direct-sampling tap, then because
