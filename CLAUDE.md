@@ -524,10 +524,13 @@ agent-facing fact) — they are counterparts, not alternatives.
 
 ### PHC phase-lock vs syntonize-only — DECIDED (2026-09-12)
 
-**There is ONE GNSS reference.** The M600's 1 PPS feeds both the X310's time input and SDP2
-on the i226, where ts2phc disciplines the PHC. There is no M8T. So anything comparing "comb
-versus GPS" measures **the PHC's servo**, not two independent clocks — our results are immune
-to the M600's absolute quality (common-mode) but say nothing about it.
+**There is ONE GNSS reference — the GNSSDO+.** Its 1 PPS feeds both the X310's time input and the
+i210 **SDP2** (where ts2phc disciplines the PHC) through an **SMA TEE, equal legs to within ~10 cm**,
+so the two share one clock and comb-vs-GPS stays **common-mode**. It replaced the Meinberg M600 in
+this role (cleaner PPS, better oscillator; the M600 had ~49 ns two-level PPS disturbances — see
+`lab-references`). There is no M8T. So anything comparing "comb versus GPS" measures **the PHC's
+servo**, not two independent clocks — our results are immune to the GNSSDO+'s absolute quality
+(common-mode) but say nothing about it.
 
 Two PEROUTs feed the injector and they respond differently to correction: **SDP0 (PPS,
 target-time mode) follows phase steps; SDP1 (comb, frequency mode) ignores them and follows
