@@ -69,6 +69,17 @@ Write it into the coordination doc on day one — it is unintuitive and each age
 rediscovers it. (We hit it 2026-09-24: five tools went to `caleb` because merging to `main`
 needed the lead's worktree.)
 
+## 4b. Cherry-pick TOOL commits freely; take a PAGE only when it has settled (Caleb, 2026-09-26)
+
+A tool commit is a unit: selftest-green, reviewed, done — cherry-pick it to main the moment it
+is acked. A **measurement page under active amendment is not a unit**. Cherry-picking it mid-
+amendment leaves main carrying claims its author has already retracted on the branch (the
+worse failure), and guarantees a conflict on the author's next merge of main — on 2026-09-26
+the PEROUT-granularity page was picked at amendment 2 while the branch ran to 7, so main held
+a retracted "16 ns" for hours. Rule: for a page the author says is still moving, **wait for
+"settled" and then take the file wholesale from the branch tip**; if a citation on main needs
+the page earlier, cite the branch commit and say so. The author owns the call on "settled".
+
 ## 5. Decouple "reviewed & correct" from "proven on the bench"
 
 Code review (selftests green) and hardware validation are SEPARATE gates. A hardware-blocked
