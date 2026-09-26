@@ -61,6 +61,7 @@ single site in the Chicago metropolitan area.
 
 | Date | Result | Status |
 |---|---|---|
+| 2026-09-26 | **A terminated noise-floor and birdie sweep is step one for any receiver** ([full record](2026-09-26-nesdr1-terminated-baseline.md)). NESDR SMArt v5 on the I branch is clean: no birdie clears an extreme-value gate, and the features that come close are at exact multiples of rate/64 and rate/14 **from the tune**, i.e. DDC artifacts avoidable by tune choice rather than fixed birdies. Noise floor varies 11.8 dB over 0–14.4 MHz. 34 s, persisted and diffable — the only receiver measurement that is exactly reproducible later. | measured |
 | 2026-08-29 | **Antenna gain does not buy phase resolution.** A folded-T beat a whip by ~47 dB of signal, and phase resolution did not improve — the floor is propagation and transmitter, not receiver sensitivity. | measured |
 | 2026-08-30 | **A pulse-per-second edge is detectable in an RTL-SDR stream** ([full record](2026-09-01-pps-detected-on-an-rtlsdr.md)). 60 of 60 pulses, 581 ns RMS on an RTL2838 at 50 MHz / 2.4 MS/s / 35 dB gain through 30 dB of pad, with the dongle's clock error recovered as a by-product. Comparable to the literature, not better (2778 ns worst pulse vs a published 2100 ns worst case). The full record is dated 2026-09-01; which date is right is unresolved. | measured |
 | 2026-09-02 | **Receiver timestamp bias is measurable and rate-dependent.** +1767.2 ns at 12.5 MS/s, ±1.3 ns, shown to be digital-downconverter group delay rather than a fixed offset. | measured |
