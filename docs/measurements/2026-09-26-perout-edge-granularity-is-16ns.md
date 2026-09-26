@@ -5,6 +5,55 @@
 SYSTIM 8 ns tick quantization"*, and CLAUDE.md's *"±4.46 kHz PM sideband"*). **The ruling is
 16 ns for edge placement, with a scope limit that matters.**
 
+> ## ⚠⚠ SECOND AMENDMENT — NEITHER DAY NEEDS RETRACTING. I HAD THE CROSSOVER CRITERION WRONG, AND THE TWO HOSTS DIFFER.
+>
+> **The ruling below is now: NewHat's i210 places PEROUT edges on 8 ns, MadHat's on 16 ns.** Both
+> days' data are correct; each is internally consistent on three or four numbers; the disagreement
+> is between *hosts*, not within either day's record.
+>
+> **My error was the sideband-crossover criterion, and it is a factor of two.** For sawtooth PM the
+> ladder is `sinc(M − m)` — Survey's own fitted form — so `|sinc|` peaks at the integer *nearest*
+> `M` and **the dominant order steps 0→1 at M = 0.5, not at M = 1**. With `M = f_RF·T_edge`, the
+> step therefore sits at **`1/(2·T_edge)`**, not `1/T_edge`:
+>
+> | T_edge | step at 1/(2T) — correct | what I claimed, 1/T |
+> |---|---|---|
+> | 8 ns | **62.50 MHz** | 125.0 MHz |
+> | 16 ns | 31.25 MHz | 62.5 MHz |
+>
+> The 09-18 bracket is **60–70 MHz**, i.e. `T_edge` = 7.14–8.33 ns. **8 ns is inside it; 16 ns is
+> not.** I had read a NewHat *8 ns* step as evidence for 16 ns by placing the crossover an octave
+> out — and that mis-read was the whole reason the 09-18 record appeared to contradict itself.
+>
+> ### Each day is self-consistent once the criterion is right
+>
+> | | 09-18, NewHat | 09-26, MadHat |
+> |---|---|---|
+> | `f_m` | 4,395 measured vs **4,400.1** for 8 ns | — |
+> | slope `df_m/dadj` | 151.7 ± 18.9 vs **125.0** for 8 ns (1.4 σ) | — |
+> | intercept step **size** = `f_m` | +4,388 measured vs 4,395 | — |
+> | step **location** | 60–70 MHz vs **62.5 MHz** for 8 ns | — |
+> | sideband ladder, `M` fitted | — | **8.34 / 8.34 / 8.35** vs 8.30 for 16 ns; orders 6–10 within 2.1 dB |
+> | ⇒ `T_edge` | **8 ns**, four independent numbers | **16.07 ns**, direct from M/f_RF, adj-free and sign-free |
+>
+> **So nothing is retracted except two of my own inferences.** The 09-18 memory's *"CONFIRMED"* was
+> confirmed correctly **for NewHat**; its error is only the unstated scope — it reads as a property
+> of the i210 when it is a property of *that* i210 as configured that day. That is the
+> name-the-configuration-inside-the-claim rule, on a hardware constant.
+>
+> **What this predicts, and it is cheap to falsify:** MadHat should show its 0→1 step at
+> **31.25 MHz**, and `f_m ≈ 2,200 Hz` at adj ≈ +28.8 ppm. Either measurement kills the
+> two-host reading outright if it comes back at 62.5 MHz or 4,400 Hz.
+>
+> **Why two i210s would differ is not established** and must not be guessed: candidates are a
+> different SYSTIM increment configuration, a driver or firmware difference, or a different PEROUT
+> target-register granularity. Worth naming as open rather than filling in.
+>
+> *(The first amendment below stands as history: my sign error in `f_m`, and my false premise that
+> the 09-18 adj was unrecorded. Survey's ladder fit has since killed the harmonic candidate that
+> amendment proposed — orders 6–10 sit on a plain sawtooth ladder, and a 2nd harmonic strong enough
+> to make 2,200 read as 4,395 would have lifted the evens clear of it.)*
+
 > ## ⚠ AMENDED SAME DAY — MY NUMERICAL CONFIRMATION WAS A SIGN ERROR, AND THE RESOLUTION IS A DEGENERACY
 >
 > **Retracted below:** the claim that `f_m` at Survey's measured adj confirms 16 ns "with no free
