@@ -442,15 +442,41 @@ def _selftest():
     t = np.arange(nsamp) / rate
     rng = np.random.default_rng(1)
 
-    # BUILD THE COMB ONCE.  75 full-length complex exponentials over 7.2 M samples, inside a
-    # function the toggle test calls repeatedly, put the full selftest past 120 s on gt --
-    # and 'the selftest timed out' is indistinguishable from 'the selftest failed' to anyone
-    # following the run-selftests-after-merge rule (Caleb, 2026-09-24).  The comb is
-    # deterministic, so caching it changes nothing about what is asserted; the 3.0 s
-    # duration stays because pps_sigma needs >= 2.4 s (six half-second edges).
-    comb_arr = np.zeros(nsamp, np.complex64)
-    for k in range(-37, 38):
-        comb_arr += (0.02 * np.exp(2j * np.pi * (k * 32000.0 + 4000.0) * t)).astype(np.complex64)
+    # BUILD THE COMB ONCE, AND BUILD IT CHEAPLY.  Two INDEPENDENT costs, and fixing either one
+    # alone leaves most of the bill -- the reason this needed two passes to get right:
+    #   * hoisting the build out of `build()`, which the toggle test calls repeatedly, turned
+    #     9 constructions into 1 and took the selftest 325 s -> 90.7 s;
+    #   * TILING turns the surviving construction from 75 full-length complex exponentials
+    #     over 7.2 M samples into one 75-sample period, MEASURED 21.20 s -> 0.392 s (54x).
+    # 'The selftest timed out' is indistinguishable from 'the selftest failed' to anyone
+    # following the run-selftests-after-merge rule (Caleb, 2026-09-24), so headroom under the
+    # timeout is the deliverable here, not tidiness.  The 3.0 s duration stays because
+    # pps_sigma needs >= 2.4 s (six half-second edges).
+    #
+    # WHY TILING IS EXACT, not an approximation: a sum of harmonics of f_comb is periodic in
+    # rate/f_comb samples, which is exactly 75 here.  That holds ONLY for an integer ratio, so
+    # it is asserted rather than assumed -- at a non-integer rate the tile boundary would put a
+    # phase step into every period and the comb detector would be validated against a signal
+    # the hardware cannot emit.  The 4 kHz offset is NOT periodic at that length and so is
+    # applied after tiling.  Tiling is also 14x MORE accurate than the sum (6.8e-08 vs 9.4e-07
+    # against a float64 reference) because it avoids 75 float32 accumulations.
+    per = int(round(rate / 32000.0))
+    assert abs(rate / 32000.0 - per) < 1e-9, (
+        "comb tiling requires rate/f_comb to be an integer; got %r" % (rate / 32000.0,))
+    kk = np.arange(-(per // 2), per // 2 + 1)
+    _base = np.exp(2j * np.pi * np.outer(kk * 32000.0, np.arange(per) / rate)).sum(axis=0)
+    _tile = lambda n: (0.02 * np.tile(_base, n // per + 1)[:n]
+                       * np.exp(2j * np.pi * 4000.0 * np.arange(n) / rate)).astype(np.complex64)
+    # Equivalence guard, run at FOUR PERIODS so it costs nothing: the naive sum is affordable
+    # at 300 samples and unaffordable at 7.2 M, which is the whole point.  A fixture rewrite
+    # must not change what the assertions downstream are asserting ON.
+    _n0 = 4 * per
+    _ref = np.zeros(_n0, np.complex64)
+    for k in kk:
+        _ref += (0.02 * np.exp(2j * np.pi * (k * 32000.0 + 4000.0)
+                               * (np.arange(_n0) / rate))).astype(np.complex64)
+    assert np.abs(_tile(_n0) - _ref).max() < 1e-4, "tiled comb != summed comb"
+    comb_arr = _tile(nsamp)
     pilot_arr = (0.9 * np.exp(2j * np.pi * -0.9e6 * t)).astype(np.complex64)
 
     def build(comb=True, pps=True, payload=True, pilot=True):
