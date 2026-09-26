@@ -90,7 +90,7 @@ means, or what another agent's loaded context asserts? If yes, notice.
 | material — notice it | not material |
 |---|---|
 | physical RF: cable move, combiner/divider/splitter add or remove, pad change, antenna change, **which receiver is on which feed** | reading, analysis, committing to a topic branch |
-| receivers: plug/unplug, which host, which USB port (the 600 mA budget), serial↔role | a capture under a held lock that leaves state as it was found |
+| receivers: plug/unplug, which host, which USB port (the shared USB current budget — 1.6 A on MadHat's 5 A supply, was 600 mA), serial↔role | a capture under a held lock that leaves state as it was found |
 | reference/timing: **comb re-arm (the epoch moves)**, PEROUT frequency, ts2phc restart or config, PHC steering, X310 clock/time source | |
 | persisting instrument settings: gain defaults, direct-sampling branch, sample rate | |
 | host/software: a tool version pushed to a lab host, a gate threshold changed, a service restarted | |
