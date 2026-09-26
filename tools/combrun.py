@@ -141,6 +141,26 @@ def _sample_lines(ns, fs, ws, ks, keep, slope, intercept):
         return None
 
 
+def _validate_anchor(cand_hz, n_anchor, f_pred, tol_hz):
+    """Accept a candidate anchor ONLY if it sits on the fitted grid.  Returns a dict or None.
+
+    The defect this replaces: harmonic number was assigned by `round(found_hz*r/COMB)`, and
+    round() always yields an integer -- so an OFF-GRID feature was silently promoted to a
+    labelled harmonic and n*COMB was then used as absolute truth downstream.
+
+    Pure arithmetic on purpose, so it can be tested without a spectrum.  Returning None rather
+    than a best guess is the point: a default here looks authoritative and is computed from
+    nothing.
+    """
+    if cand_hz is None or not n_anchor or n_anchor <= 0 or not tol_hz or tol_hz <= 0:
+        return None
+    off = float(cand_hz) - float(f_pred)
+    if abs(off) > tol_hz:
+        return None
+    return {"n": int(n_anchor), "pred_hz": float(f_pred),
+            "offgrid_hz": off, "tol_hz": float(tol_hz)}
+
+
 # How many (n, f) pairs to retain per fit.  Small on purpose: the point is a plottable
 # SAMPLE, not the raw record.  Every REJECTED line is kept regardless of this cap.
 LINES_SAMPLE_MAX = 64
@@ -409,10 +429,45 @@ def block(a, nfft, tune, carrier_hz, index=0):
         #     F_pilot = F_anchor + (f_pilot_app - f_anchor_app) * r
         # needs only a coarse r, because it multiplies a ~690 kHz difference rather than a
         # 518 MHz absolute: r good to 1 ppm leaves 0.69 Hz.
-        k_anchor = round((carrier_hz - (fc_a + b0*binhz)) / (S*binhz))
-        f_anchor_pred = fc_a + (b0 + k_anchor*S)*binhz
-        anchor = peak_at(Pz, Lz, nz, fc_a, rate_a, f_anchor_pred, 0.10*COMB_HZ)
         cr = clock_ratio(Pz, Lz, nz, fc_a, rate_a, S, b0, binhz)
+        # ANCHOR ON A FIT-VALIDATED ON-GRID LINE, INDEXED BY n FROM THE FIT.
+        #
+        # This was a windowed argmax around a COARSE-grid prediction, with the harmonic number
+        # then assigned by `round(anchor_hz*r/COMB)`.  round() always returns an integer, so an
+        # OFF-GRID feature was silently promoted to a labelled harmonic and everything downstream
+        # treated n*32000 as absolute truth.
+        #
+        # MEASURED 2026-09-26 (Survey, ch22 at 519.0 MHz, BBG0 tuner, comb otherwise proven --
+        # 4/4 clean, discriminant 12.5-13.2 dB, 20 lines, r_clock -0.17 ppm +-0.003 SEM): it
+        # locked to 518.322094 MHz and reported anchor_n=16198.  That point is +18,094 Hz above
+        # odd 16197 and -13,906 Hz below even 16198 -- OFF-GRID IN BOTH PARITIES, so it is not a
+        # comb line at all.  The reported lo_err_hz of -13,906 was just the distance to the
+        # mislabelled line, and carrier_diff_hz was built on it.
+        #
+        # NOT an even-window-is-empty effect: |tan(pi*n*e)| puts the even family at -8.9 dB for
+        # delta = 212 ps and -0.4 dB for a 15 ppm duty error at this n.  Even windows are
+        # POPULATED at UHF, so restricting to odd parity would halve the usable lines and would
+        # not have prevented this.  The fix is on-grid VALIDATION, not parity.
+        anchor = None
+        if cr and cr.get("slope_hz_per_n") and cr.get("intercept_hz") is not None:
+            sl, ic = cr["slope_hz_per_n"], cr["intercept_hz"]
+            n_anchor = int(round((carrier_hz - ic) / sl)) if sl else None
+            if n_anchor and n_anchor > 0:
+                f_pred = sl*n_anchor + ic
+                # NARROW window: a fitted line is known to the fit residual, not to +-10% of a
+                # comb spacing.  Widening this is what let a sideband win.
+                tol = max(4.0*(cr.get("fit_resid_hz") or 0.0), 0.02*COMB_HZ)
+                cand = peak_at(Pz, Lz, nz, fc_a, rate_a, f_pred, tol)
+                v = _validate_anchor((cand or {}).get("hz"), n_anchor, f_pred, tol)
+                if v:
+                    anchor = dict(cand); anchor.update(v)
+                else:
+                    # REFUSE, rather than label whatever was found. A default here is worse than
+                    # a missing value: it looks authoritative and is computed from nothing.
+                    anchor = None
+                    anchor_reject = {"n_tried": n_anchor, "pred_hz": f_pred, "tol_hz": float(tol),
+                                     "found_hz": (cand or {}).get("hz"),
+                                     "why": "no on-grid line within tolerance of the FITTED grid"}
         r_clock = cr["r"] if cr else None
         n0 = cr["n_used"] if cr else 0
         f0 = None
@@ -436,8 +491,11 @@ def block(a, nfft, tune, carrier_hz, index=0):
                        "interferer": (cr or {}).get("interferer"),
                        "anchor_hz": (anchor or {}).get("hz"),
                        "anchor_snr_db": (anchor or {}).get("snr_db"),
-                       "anchor_n": (round(anchor["hz"]*r_clock/COMB_HZ)
-                                    if (anchor and r_clock) else None),
+                       # n COMES FROM THE FIT and is None when no on-grid line validated.
+                       "anchor_n": (anchor or {}).get("n"),
+                       "anchor_offgrid_hz": (anchor or {}).get("offgrid_hz"),
+                       "anchor_tol_hz": (anchor or {}).get("tol_hz"),
+                       "anchor_rejected": (None if anchor else locals().get("anchor_reject")),
                        "r_scatter_ppm": (cr or {}).get("scatter_ppm"),
                        "r_sem_ppm": (cr or {}).get("sem_ppm"),
                        "ppm": (r_clock - 1)*1e6 if r_clock else None,
@@ -521,6 +579,28 @@ def _selftest():
     chk("kept sample recovers the slope", abs(sl2 - slope) < 1e-6, f"{sl2:.7f}")
     chk("kept sample recovers the intercept", abs(ic2 - intercept) < 1e-3, f"{ic2:.3f}")
 
+    # ---- the anchor validator, on the REAL mis-anchor from 2026-09-26 ----
+    COMBHZ = 32000.0
+    sl, ic = COMBHZ, 0.0                 # an ideal fitted grid, for clarity
+    n_odd = 16197
+    f_pred = sl*n_odd + ic               # 518.304 MHz, the odd line
+    tol = 0.02*COMBHZ                    # 640 Hz
+    good = _validate_anchor(f_pred + 120.0, n_odd, f_pred, tol)
+    chk("on-grid candidate is ACCEPTED with n from the fit",
+        bool(good) and good["n"] == n_odd, f"n={good['n'] if good else None}")
+    bad_hz = 518.322094e6                # what it actually locked to
+    chk("THE OFF-GRID MIS-ANCHOR IS REJECTED",
+        _validate_anchor(bad_hz, n_odd, f_pred, tol) is None,
+        f"{bad_hz - f_pred:+.0f} Hz from the fitted line, tol {tol:.0f}")
+    chk("    (control) the OLD round() rule would have MISLABELLED it",
+        round(bad_hz/COMBHZ) == 16198,
+        "round(518.322094e6/32000) = 16198, an even line it is 13,906 Hz below")
+    chk("    and it is off-grid in BOTH parities, so no parity rule would have helped",
+        min(abs(bad_hz - 16197*COMBHZ), abs(bad_hz - 16198*COMBHZ)) > tol,
+        "+18,094 above odd, -13,906 below even")
+    chk("a None candidate is rejected, not defaulted",
+        _validate_anchor(None, n_odd, f_pred, tol) is None)
+
     e = np.array([])
     chk("empty input returns empty, not an exception",
         _sample_lines(e, e, e, e, np.array([], bool), 1.0, 0.0) == [])
@@ -556,7 +636,15 @@ def main():
     ap.add_argument("--gain", type=float, default=22.9)
     ap.add_argument("--period", type=float, default=10.0, help="seconds between blocks")
     ap.add_argument("--hours", type=float, default=8.0)
+    ap.add_argument("--no-comb-lock", action="store_true",
+                    help="skip the bench-wide comb lock -- ONLY when a peer already "
+                         "holds it for you; otherwise the comb is unprotected")
     ap.add_argument("-o", "--out", default="/home/bob/combrun.jsonl")
+    # THE LOCK HOLDER IS NOT A CONSTANT. Hardcoding it made `radiolock --status` name
+    # "caleb" during anyone else's run, so the one place that answers "who has the bench"
+    # lied by construction.
+    ap.add_argument("--who", default=os.environ.get("RADIO_WHO", "unknown"),
+                    help="lock holder recorded in radiolock --status; SET THIS")
     a = ap.parse_args()
     nfft = 1 << 20
     if a.pn511 and not load_pn511():
@@ -627,8 +715,18 @@ def main():
     import contextlib
     with contextlib.ExitStack() as stack:
         for d in devs:
-            stack.enter_context(_radio("caleb", f"combrun.py {a.hours:.1f} h overnight",
+            stack.enter_context(_radio(a.who, f"combrun.py {a.hours:.1f} h overnight",
                                        resource=f"rtl={d['serial']}"))
+        # DEFECT 2 -- LOCK WHAT YOU DEPEND ON, NOT WHAT YOU TOUCH. This run depends on the
+        # comb for its whole length whether or not it armed it, and the comb is bench-wide:
+        # it feeds every dongle at once. Taking only the rtl locks left it unprotected.
+        # ⚠ DEPLOYMENT ORDERING: a peer working around this defect by holding "comb"
+        # separately will already hold that flock, so this line makes combrun exit busy
+        # against them. Land it coordinated with whoever runs next -- correct end state,
+        # dangerous interval.
+        if not a.no_comb_lock:
+            stack.enter_context(_radio(a.who, "combrun.py depends on the comb",
+                                       device="comb"))
         with open(a.out, "a") as fh:
             fh.write(json.dumps(meta) + "\n"); fh.flush()
             while time.time() < t_end:
