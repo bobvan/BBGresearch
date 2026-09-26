@@ -658,7 +658,9 @@ def _selftest():
         f"{518.322094e6 - f_disp:+.0f} Hz from the displaced fitted line, tol {tol:.0f}")
 
     # and a genuinely off-grid feature against that SAME displaced fit is still refused
-    sideband = f_disp + 4460.0            # one SYSTIM PM spacing off the line
+    sideband = f_disp + 4460.0            # a sawtooth PM sideband offset off the line.
+    # NOT a hardware constant: f_m is a function of the servo's adj (2026-09-26 ruling), so
+    # 4,460 Hz is one servo state's value, not 'the' PM spacing. Any number >> tol works here.
     chk("a genuine off-grid feature IS REJECTED against the same fit",
         _validate_anchor(sideband, n_even, f_disp, tol) is None,
         f"+4,460 Hz (one PM spacing) from the line, tol {tol:.0f}")
