@@ -75,9 +75,15 @@ if TS2PHC:
     # An earlier version used printed-sign adj with a multiply form; the two errors cancelled to the same number.
     adj_printed = np.interp(T, log[:, 0], log[:, 1]) * 1e-9
     adj = -adj_printed                                          # applied
-    fm = 32000 * np.mod(1953.125 / (1.0 + adj), 1.0)             # P/T_16 = 31250/16 = 1953.125
+    fm = 32000 * np.mod(1953.125 / (1.0 + adj), 1.0)
+    _adj_med = float(np.median(adj)); _jok = np.abs(adj - _adj_med) <= 1e-6
+    if (~_jok).any():
+        print(f"  JOURNAL GATE: {int((~_jok).sum())} blocks with interpolated |adj - median| > 1 ppm excluded from the servo prediction")
+        Gj, Tj, adjj, fmj = G[_jok], T[_jok], adj[_jok], fm[_jok]
+    else:
+        Gj, Tj, adjj, fmj = G, T, adj, fm             # P/T_16 = 31250/16 = 1953.125
     m = 8
-    pred = -m * (fm - fm[0]); obsG = G - G[0]
+    pred = -m * (fmj - fmj[0]); obsG = Gj - Gj[0]
     sl = float(np.polyfit(pred, obsG, 1)[0]) if np.ptp(pred) > 0.5 else float("nan")
     print(f"  SERVO -> GRID-INDEXED PREDICTION (F, m={m}, 16 ns edge behaviour, applied-sign adj, divide form): applied adj moved {(adj[-1]-adj[0])*1e9:+.0f} ppb over the run")
     print(f"     predicted f_m drift {fm[-1]-fm[0]:+.2f} Hz -> grid-indexed drift {pred[-1]:+.1f} Hz;  OBSERVED grid-indexed drift {obsG[-1]:+.1f} Hz;  regression slope obs/pred = {sl:+.2f} (F predicts +1)")

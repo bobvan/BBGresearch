@@ -38,11 +38,17 @@ import time as _time
 _gi_med=float(np.median([r["pilot_off_hz"] for r in rows])); _fm_med=float(np.median([r["sawtooth"]["f_m_hz"] for r in rows if (r.get("sawtooth") or {}).get("f_m_hz")]))
 _all=len(rows); _bad=[r for r in rows if not block_ok(r,_gi_med,_fm_med)]; rows=[r for r in rows if block_ok(r,_gi_med,_fm_med)]
 print(f"GATE: {len(rows)} of {_all} blocks pass (validated>=60, |r-1|<=0.5 ppm, sawtooth found, |f_m-median|<=60 Hz, |grid-indexed-median|<=300 Hz); excluded: {', '.join(r['file'][4:9] for r in _bad) or 'none'}")
-for t0,t1,w in servo_transients(log):
-    print(f"  SERVO TRANSIENT in the journal: {_time.strftime('%H:%M:%SZ',_time.gmtime(t0))}-{_time.strftime('%H:%M:%SZ',_time.gmtime(t1))} ({t1-t0:.0f} s), worst freq {w:+.0f} ppb")
+_tr=servo_transients(log); _long=[x for x in _tr if x[1]-x[0]>=5]; _iso=[x for x in _tr if x[1]-x[0]<5]
+for t0,t1,w in _long:
+    print(f"  SERVO SLEW in the journal: {_time.strftime('%H:%M:%SZ',_time.gmtime(t0))}-{_time.strftime('%H:%M:%SZ',_time.gmtime(t1))} ({t1-t0:.0f} s), worst freq {w:+.0f} ppb")
+if _iso: print(f"  plus {len(_iso)} isolated <5 s journal entries beyond 100 ppm between {_time.strftime('%H:%M:%SZ',_time.gmtime(_iso[0][0]))} and {_time.strftime('%H:%M:%SZ',_time.gmtime(_iso[-1][1]))}, worst {min(x[2] for x in _iso):+.0f} ppb -- suspected second-clock lines in the same journal, NOT resolved")
 T=np.array([r["t_block"] for r in rows]); adj=-np.interp(T,log[:,0],log[:,1])*1e-9   # APPLIED = -printed (ts2phc prints -adj)
 cover=(T>=log[0,0])&(T<=log[-1,0])
-fm_j=32000*np.mod(1953.125/(1.0+adj),1.0)                                                # N_eff = P/(tick*(1+adj)): DIVIDE
+fm_j=32000*np.mod(1953.125/(1.0+adj),1.0)
+_adj_med=float(np.median(adj)); _jok=np.abs(adj-_adj_med)<=1e-6
+print(f"JOURNAL GATE: {int(_jok.sum())} of {len(adj)} blocks have interpolated |adj - median| <= 1 ppm (the rest sit inside servo slews; excluded from JOURNAL-sourced columns only)")
+_keep=np.where(_jok)[0]
+rows=[rows[i] for i in _keep]; T=T[_keep]; adj=adj[_keep]; fm_j=fm_j[_keep]; cover=cover[_keep]                                                # N_eff = P/(tick*(1+adj)): DIVIDE
 fm_f=np.array([r["sawtooth"]["f_m_hz"] for r in rows]); nk=np.array([r["sawtooth"]["f_m_n"] for r in rows])
 app=np.array([r["pilot_app_off_hz"] for r in rows]); app_hz=np.array([r["pilot_app_hz"] for r in rows])
 gi=np.array([r["pilot_off_hz"] for r in rows]); rr=np.array([r["r"] for r in rows]); dl=np.array([r["df_LO_median_hz"] for r in rows])
