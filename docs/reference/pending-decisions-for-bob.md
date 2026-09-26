@@ -49,6 +49,35 @@ authority ruling. Recorded here as drafts.
 | **trust a stated pad, attenuator or gain value** | **STEP IT and watch the level move** | a declared pad is a *claim about hardware* and nothing checks it unless you make it — RULE 1 one layer out from the pins. On 2026-09-26 in-line SMA attenuators with tiny markings read 30+2 dB where 1+2 was believed, so a nominal 30 dB change moved the comb by ±0.5 dB and two legs nominally 3 and 33 dB differed by 5.6 dB. The comb's own linearity in pad **is** the attenuator calibration (10.00 and 10.06 dB per 10 dB over 20 dB) — it is a **precondition**, not a result. And test a pad by **ADDING** a known one in series, never by removing one: removal put +4 to +11 dBm onto an RTL2832U direct-sampling input, five to twelve times over full scale, continuous, tuner bypassed. Additive can only lower the level, needs no knowledge of what is fitted, and localises the path. Bob caught the removal hazard |
 | **compare two receivers' sensitivity** | **set and record the GAIN CONFIGURATION on both, including in direct-sampling mode** | `tools/rtldirect.py` set tuner gain mode only when `direct == 0` and did not bind `rtlsdr_set_agc_mode` at all, so direct-sampling captures inherited an unset, unrecorded and — since librtlsdr has no getter — **unreadable** AGC state. That made a 56.6 dB dongle-to-dongle difference uninterpretable. **An AGC has a tell: peak pinned at exactly full scale, and OFF-brackets that disagree between captures.** Both were present on the louder unit and neither on the quieter one. Bob asked the question that found it |
 
+### Proposed as an AMENDMENT, not a new row — CLAUDE.md line 280
+
+The lead asked for a new row on truncated searches. **I am proposing an amendment to the
+existing row instead**, for two reasons: line 280 already covers this ground
+(*"filter or summarise output | ask what it can no longer show | an aggregation chosen for
+readability repeatedly removed the thing the check existed to find"*), and **item 1 of this list
+is splitting that table because it is unwieldy** — so adding a near-duplicate row makes the
+problem the split exists to fix slightly worse.
+
+**Current:**
+
+> | filter or summarise output | ask what it can no longer show | an aggregation chosen for readability repeatedly removed the thing the check existed to find |
+
+**Proposed:**
+
+> | filter or summarise output — **especially when the question is "is this anywhere?"** | ask what it can no longer show, and **never conclude an ABSENCE from a truncated search** | an aggregation chosen for readability repeatedly removed the thing the check existed to find. **`head`, `tail` and `--max-count` make a negative MEANINGLESS**; for an absence question the only safe reductions are `wc -l` and `-c`, which cannot hide a hit. MEASURED 2026-09-26: `grep -rn "25.7" docs/ \| head -5` was read as proving a figure absent from `docs/`; the full grep returns **13 hits, four of them in the very file claimed to lack it**. And a negative from ONE PLACE is not a negative — `negatives-need-their-bound` applies to your own greps, not only to literature |
+
+**Why it earns the space:** three times on 2026-09-26 a filter chosen for readability removed the
+thing the check existed to find — two index-dedupe predicates (the lead's, both reverted) and this
+truncated grep (mine). The existing row's *"ask what it can no longer show"* is a reminder, and
+reminders lose to whatever you are actually thinking about; **"never conclude an absence from a
+truncated search" is a rule you can apply without remembering to ask anything.** That is the
+same linguistic-not-procedural distinction as the name-the-configuration-in-the-claim row.
+
+**One judgement for Bob that changes who can land it:** amending an existing row's *evidence* cell
+with a measured instance is arguably a fact-fix, which the lead may do under the 2026-09-26 ruling.
+Adding a new **imperative** to the action cell is new guidance, i.e. structural. This proposal does
+both, so I have treated the whole thing as structural and brought it here rather than splitting it.
+
 ## Resolved (kept, so the list is not read as longer than it is)
 
 | decision | how it resolved |
