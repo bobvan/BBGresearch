@@ -164,8 +164,9 @@ if __name__ == "__main__":
         if r and jl:
             r["t_block"] = os.path.getmtime(p)
             with open(jl, "a") as fh: fh.write(json.dumps(r, default=float) + "\n")
+            eo = (r["lvl_even_db"] - r["lvl_odd_db"]) if (r.get("lvl_even_db") is not None and r.get("lvl_odd_db") is not None) else float("nan")
             print(f"  {r['file']}: grid-indexed {r.get('pilot_off_hz', float('nan')):+.1f}  df_LO {r['df_LO_hz']:+.1f}  "
-                  f"pilot_app {r.get('pilot_app_off_hz', float('nan')):+.1f}  even-odd {r['lvl_even_db']-r['lvl_odd_db']:+.2f} dB", flush=True)
+                  f"pilot_app {r.get('pilot_app_off_hz', float('nan')):+.1f}  even-odd {eo:+.2f} dB", flush=True)
         res.append(r)
     res = [r for r in res if r and "pilot_off_hz" in r]
     if len(res) > 1:
