@@ -4,6 +4,7 @@ drift TOGETHER (slope +1: comb shares the direct RF path) or OPPOSITE (slope −
 mixer)? Reports slope, r, n, and the displacement's stability. Partial files are labelled partial."""
 import json, sys, numpy as np
 rows = [json.loads(l) for l in open(sys.argv[1])]
+TS2PHC = sys.argv[2] if len(sys.argv) > 2 else None      # optional: "epoch ppb" per line from journalctl
 rows = [r for r in rows if "pilot_app_off_hz" in r and r.get("validated", 0) >= 40]
 rows.sort(key=lambda r: r["file"])
 L = np.array([r["df_LO_hz"] for r in rows]); Pp = np.array([r["pilot_app_off_hz"] for r in rows])
@@ -34,4 +35,22 @@ ratio = dG / dPp if abs(dPp) > 3 else float("nan")
 print(f"  DRIFT TEST at the pilot frequency: apparent moved {dPp:+.1f} Hz, grid-indexed moved {dG:+.1f} Hz  ->  ratio {ratio:+.2f}")
 print(f"     shared direct path -> 0 ;  image -> +2 ;  post-LO (comb bypasses the tuner LO) -> +1")
 print(f"     grid-indexed sd over the run {G.std(ddof=1):.2f} Hz vs apparent p-p {np.ptp(Pp):.1f} Hz")
+# --- F: the grid-indexed pilot is pilot_true - m*f_m(t); f_m rides the servo correction adj(t).
+# With T_edge = 16 ns, f_m = 32000*frac(0.125 + 1953.125*adj) -> df_m/dadj = 62.5 Hz/ppm -> grid-indexed
+# moves -m*62.5 = -500 Hz/ppm of adj. That is a PREDICTION from the servo's own log, not a fit.
+T = np.array([r.get("t_block", r.get("t", 0)) for r in rows])
+if TS2PHC:
+    log = np.array([[float(a), float(b)] for a, b in (l.split() for l in open(TS2PHC) if l.strip())])
+    adj = np.interp(T, log[:, 0], log[:, 1]) * 1e-9
+    fm = 32000 * np.mod(0.125 + 1953.125 * adj, 1.0)
+    m = 8
+    pred = -m * (fm - fm[0]); obsG = G - G[0]
+    sl = float(np.polyfit(pred, obsG, 1)[0]) if np.ptp(pred) > 0.5 else float("nan")
+    print(f"  SERVO -> GRID-INDEXED PREDICTION (F, m={m}, T_edge 16 ns): adj moved {(adj[-1]-adj[0])*1e9:+.0f} ppb over the run")
+    print(f"     predicted f_m drift {fm[-1]-fm[0]:+.2f} Hz -> grid-indexed drift {pred[-1]:+.1f} Hz;  OBSERVED grid-indexed drift {obsG[-1]:+.1f} Hz;  regression slope obs/pred = {sl:+.2f} (F predicts +1)")
+    print(f"     residual after removing the servo term: sd {np.std(obsG - pred, ddof=1):.1f} Hz (was {G.std(ddof=1):.1f} Hz raw)")
+PF = np.array([r["pilot_F_off_hz"] for r in rows if "pilot_F_off_hz" in r])
+if len(PF) == n and n >= 6:
+    dF = PF[-1] - PF[0]
+    print(f"  DRIFT TEST on the SAWTOOTH-CORRECTED pilot: apparent moved {dPp:+.1f} Hz, corrected moved {dF:+.1f} Hz -> ratio {dF/dPp:+.2f}  (shared RF path -> 0; post-LO -> +1; image -> +2)")
 print(f"  grid-indexed pilot: median {np.median(G):+.1f} Hz sd {G.std(ddof=1):.2f}   even−odd {np.median(EV):+.2f} ± {EV.std(ddof=1):.2f} dB   r−1 {np.median(R):+.4f} ± {R.std(ddof=1):.4f} ppm")
