@@ -42,7 +42,7 @@ misses that one of them is the only rung in the whole survey that closes.
 | **Holdover extension** | keep time at a node that has lost GNSS, using corrections computed elsewhere | ADEV/TDEV at the correction latency |
 | **Ambiguity bootstrap** | supply the integer cycle of a finer observable | ambiguity cell, and precision against the next rung's half-cycle |
 | **Positioning geometry** | TDOA across transmitters | HDOP, azimuth spread, transmitter separation |
-| **Integrity cross-check** | detect a spoofed or wrong GNSS solution | **independence from GNSS infrastructure** — precision barely matters |
+| **Integrity cross-check** | detect a jammed, spoofed or **meaconed** GNSS solution | **continuity against a converged local frequency model, plus ≥3 independent sources** — see *Integrity cross-check, re-derived* below. Independence from GNSS infrastructure is required only against the *systemic* failure class; ~~precision barely matters~~ **CORRECTED 2026-09-25** |
 | **Cold bootstrap** | absolute time from nothing, no GNSS ever | a **complete ladder** from an absolute mark to the target precision |
 | **Outdoor→indoor transfer** | carry a clock that HAS a fix into a place that has none, without losing time | the **ambiguity cell against the displacement delay** (blind), or the **update rate against speed ÷ ½λ** (tracked) |
 
@@ -116,6 +116,55 @@ strong transmitters for a carry-in clock will reach exactly backwards.
 been demonstrated here — we hold 3000 s of FM pilot ADEV and have never tracked a pilot for
 hours. *That is the gap this role opens, and it is a cheap one to close.*
 
+### Integrity cross-check, re-derived · the currency is CONTINUITY, not precision
+
+*Bob's framing, 2026-09-25, and it lowers this role's bar substantially.* Spoofing and meaconing
+both have a **temporal signature**: to move a clock they must step its time or change its frequency.
+Neither is a quiet change to a clock that has been running. **So the integrity discriminator is
+continuity against a converged local frequency model — not the precision of an absolute reference.**
+
+A meacon replays the genuine signal, so its error is exactly the relay's path excess: 0.33 µs at
+100 m, 3.3 µs at 1 km, 33 µs at 10 km, arriving as a **step**. Against our measured free-running
+TCXO figures a 1 km meacon is **invisible within 1.7 s while the ±2 ppm crystal offset is unknown**
+and **conspicuous for half an hour once the frequency is known to 1.81 ppb**. Full arithmetic, the
+≥3-source falseticker threshold, the hours-scale convergence figures and the resulting
+`clockClass` design rule are in
+[`gnss-failure-classes.md`](design/gnss-failure-classes.md) § *Spoofing and meaconing have a
+temporal signature*.
+
+**What this means for the ledger specifically:**
+
+1. **The independent source does not need to be precise.** ms-class NTP over the Internet is useless
+   as an absolute reference at our target and *entirely sufficient* to estimate frequency over hours
+   and to witness a µs-class step — **provided NTS asserts source identity**, without which the
+   attacker holding your network path holds your integrity check too.
+2. **Every broadcast source in the table gains integrity value against the LOCAL class**, including
+   the GPS-disciplined ones, because a sub-metro attacker cannot reach the transmitter.
+3. **The residual vulnerability is startup, and no signal in this survey fixes it.** It is not a
+   detectability problem, so no antenna, receiver or carrier choice touches it. It is closed by
+   *withholding the accuracy claim* until ≥3 sources and a converged frequency estimate exist.
+
+> ### ⚠ A NULL I REPORTED THE SAME DAY, AND WHY IT WAS WRONG
+>
+> On 2026-09-25, on first reading the new *meaconing* definition, I reported that **meaconing
+> detection is a second structural null** alongside cold bootstrap: detecting it appeared to need
+> independence from GNSS *and* µs-class absolute time in one source, and every candidate here has one
+> or the other — the precise sources are GPS-disciplined, and the independent one (WWV, ms-class)
+> is coarse by three orders of magnitude. The arithmetic was right: **WWV resolves a meacon only if
+> the relay's path excess exceeds ~300 km**, which no local meaconer looks like.
+>
+> **The null was an artefact of the question, not a property of the signals.** I had assumed a *cold
+> absolute* comparison, in which the only available yardstick is the independent source itself. Given
+> a running clock the yardstick is the **local oscillator**, and then the independent source supplies
+> only the *independence* while the precision comes from the flywheel. **I required one source to
+> carry both halves of a conjunction that two components satisfy jointly** — the same shape as
+> demanding a single signal be both stable enough and strong enough when a ladder exists.
+>
+> Kept because the error is instructive and cheap to repeat: **when a requirement is a conjunction,
+> check whether it must be met by one component before declaring a null.** Cold bootstrap is a real
+> null precisely because there the conjunction *cannot* be split — a receiver that has never had time
+> has no flywheel to appeal to. That contrast is the whole content of the distinction.
+
 ### The ranking, by role
 
 | class | holdover | bootstrap rung | geometry | integrity | penetration | availability |
@@ -129,9 +178,20 @@ hours. *That is the gap this role opens, and it is a cheap one to close.*
 | **HF WWV** | poor — propagation-limited | supplies only ms-class absolute time | — | **best — caesium-referenced and shares NO infrastructure with GNSS** | good | diurnal |
 
 **Read the integrity column against the holdover column.** The best holdover sources are the
-GPS-disciplined television stations, which is exactly why they are **worthless for integrity**:
-a spoofed GNSS and a GPS-disciplined transmitter fail together. WWV is the reverse — coarse, and
-the only thing here that could catch that failure. *A backup's value is not only its accuracy.*
+GPS-disciplined television stations, and under **systemic** loss that is exactly why they are
+worthless for integrity: a spoofed GNSS and a GPS-disciplined transmitter fail together. WWV is the
+reverse — coarse, and the only thing here that could catch *that* failure. *A backup's value is not
+only its accuracy.*
+
+> ⚠ **CORRECTED 2026-09-25 — the integrity column is ONLY valid against the systemic class.** Every
+> "weak — the disciplined ones are *GPS*-disciplined" cell above is a statement about **metro-wide**
+> failure. Against **local** denial — the routine threat and BBG's actual target — a GNSS-disciplined
+> transmitter 30 km away is *outside the attacker's footprint* and is therefore a perfectly good
+> integrity witness: an attacker would have to compromise the site **and** the transmitter. **So the
+> best holdover sources are also good local-integrity sources, and the column inverts by threat
+> class exactly as everything else in this ledger inverts by role.** See *Integrity cross-check,
+> re-derived* above and
+> [`gnss-failure-classes.md`](design/gnss-failure-classes.md).
 
 ### ⚠ Cold bootstrap: the role we defined, searched for, and did not find
 

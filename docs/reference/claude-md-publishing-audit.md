@@ -50,3 +50,58 @@ There is nothing to scrub, so **the answer to "rewrite history or accept and scr
 accept** — a history rewrite would buy no privacy and cost real risk across three worktrees. Re-run
 this audit before the public flip rather than trusting this entry, and re-run it over the whole tree
 and not just `CLAUDE.md`; the method above is the part worth reusing.
+
+---
+
+# The whole repo, whole history — done 2026-09-25
+
+**Verdict: nothing on the NEVER list is anywhere in this repo's history. The flip is safe on that
+axis.** This closes the scope gap the section above asks for in its own last sentence: that audit's
+method line is `git log --all -p -- CLAUDE.md`, so it verified one file thoroughly and **the repo had
+never been scanned.** Anyone reading "audited, verdict yes" at the flip would reasonably assume more
+coverage than existed.
+
+## Method
+
+Two passes over **719 commits on every ref**, because the two question shapes need different tools:
+
+* **Fixed strings → `git log --all -S<string>`.** The pickaxe answers "did this ever appear in any
+  commit", which is the right question for a literal identifier.
+* **Patterns → `git log --all -p` filtered to added lines.** Needed for coordinates and RFC1918,
+  which are shapes rather than strings.
+
+## Result
+
+| category | commits | what the hits actually are |
+|---|---|---|
+| `.ts.net` | 3 | `CLAUDE.md`, `charter-routing-proposal.md` — **the policy text stating the rule** |
+| `tailscale` | 1 | this audit page itself |
+| `antPos`, `antennas.json` | 5 | policy text citing PePPAR-Fix's exclusions |
+| `BEGIN RSA/OPENSSH PRIVATE KEY`, `api_key`, `password`, `secret`, `bearer` | **0, ever** | — |
+| **paired decimal coordinates** | **0, ever** | every match is frequencies, phase values or KiCad board coordinates |
+| `latitude` / `longitude` / `ecef` keys | 2 | prose about arcsecond rounding; a KiCad UUID beginning with the hex `ecef` |
+| RFC1918 addresses | present | USRP `192.168.10.2/.3`, CloudIQ `10.168.60.1` — **on the FINE list**, and the calibration is PePPAR-Fix's public 54 |
+
+**The pitfall from the section above reproduced exactly at repo scale**: every tailnet and position
+hit is the prohibition rather than an instance, and the three files that score worst are the three
+files *about* the policy. Inspected, not counted.
+
+## ⚠ Two bounds on this negative, because a privacy scan's dangerous failure is the FALSE one
+
+1. **Reachability.** It covers commits reachable from current refs. That includes the deleted
+   `survey` branch, since it was merged to `main` first. Unreachable local objects are never pushed,
+   so a flip cannot expose them — but **a branch deleted *without* merging would leave work this
+   scan does not see and a flip does not publish.** Both halves matter: it is out of scope *because*
+   it is out of reach.
+2. **Pattern-shaped, not semantic.** It catches coordinates in the forms we store them in. **It
+   would not catch a position written out in words**, or a landmark description that locates by
+   inference rather than by number. No such thing was found in the reading done for this pass, but
+   that is a weaker statement than the table above.
+
+⚠ **And an anchoring lesson from running it.** An unanchored coordinate pattern matched the words
+*longer*, *accumulates* and *alone*. Those were harmless false positives, but a loose privacy grep's
+**dangerous** failure is the opposite one — a real identifier missed because the pattern drifted —
+and a scan that produces noisy hits invites relaxing it further. **Anchor the pattern, or run a
+second independent scanner; do not tune a privacy grep for a quiet output.** Both were done here: the
+scan was run independently of the lead's, which is the point — two scans catch what one shared blind
+spot cannot.
