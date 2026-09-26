@@ -10,6 +10,45 @@ sixth is first.*
 SYSTIM 8 ns tick quantization"*, and CLAUDE.md's *"±4.46 kHz PM sideband"*). **The ruling is
 16 ns for edge placement, with a scope limit that matters.**
 
+> ## ⚑ SEVENTH AND LAST — ALL CANDIDATES REFUTED. THE 2× IS **UNEXPLAINED**, AND THAT IS THE HONEST STATE.
+>
+> **Everything proposed tonight is dead, including two attributions of mine:**
+>
+> | candidate | refuted by |
+> |---|---|
+> | (a) different **arming mode** per day | `igb_ptp.c` routes every period ≤ 70 ms to FREQOUT — the *driver* decides, not the tool |
+> | | **and by physics:** holding the toggle interval does **not** halve the rate. Each rising edge still advances 2 × 1953.125 = 3906.25 ticks per period, so the rising-edge sawtooth is still `frac(3906.25/(1+adj))`. The half-period residual appears as a fixed **rising-vs-falling offset — a duty term — not as f_m/2.** (the lead) |
+> | (b) different **kernel** on 09-18 | NewHat's 6.18.50 was installed after its boot and never booted; it runs 6.18.39, the same package MadHat runs, `vmlinuz` dated 07-29 on both. No 6.12 kernel on NewHat at all |
+> | (c) 4,395 as a **2nd harmonic** | the 09-18 fold shows a decaying series at 4,395 / 8,790 / 13,185 and **no line at ±2,200** in 0.5 Hz bins — plus the zero intercept out to 62 MHz |
+>
+> **So the state is:** identical silicon, identical kernel and driver, identical FREQOUT routing,
+> both sign conventions pinned, no harmonic confusion — and a **4,395 Hz fundamental on NewHat**
+> (measured two independent ways) against a **2,256 Hz fundamental on MadHat** (odd orders on an
+> M = 8.34 sinc ladder). **A clean factor of two, cause unknown.**
+>
+> **Recorded as UNEXPLAINED rather than attributed.** After five wrong factor-of-two mechanisms from
+> arithmetic, a sixth would be luck. The four-factor structure above is *why* the arithmetic route
+> cannot close this, and the honest end of that argument is to stop using it.
+>
+> ### What the record does supply about the vanished tool
+>
+> `phcout.py` was never committed and is absent from both hosts, but its behaviour is documented and
+> it **closes** a possibility rather than opening one: it programmed a PEROUT period as an **integer
+> number of nanoseconds**, and for 32 kHz `1e9 mod 31250 = 0` — so there was no period truncation on
+> 09-18 and the requested frequency was the frequency obtained. Stated as a fact for whoever runs the
+> re-arm, **not** as a mechanism.
+>
+> ### The only routes left that do not multiply ambiguities
+>
+> 1. **A counter on SDP1 on BOTH hosts**, with the arming parameters recorded at the same instant.
+>    No model, no convention, no crossover criterion.
+> 2. **The re-arm falsifier on MadHat** — arm SDP1 by the other request form under the comb lock and
+>    fold: f_m doubles or it does not.
+> 3. **The two I210-T1 cards' NVM/firmware versions** — the *only* "identical silicon" assumption
+>    nobody has actually checked, and the only remaining lead that is not factor-of-two arithmetic.
+>    Needs a root read on Bob's hosts (`ethtool` absent, `/dev/ptp0` unreadable by `bob`), so it is
+>    his call, not ours.
+
 > ## ⚠⚠⚠⚠⚠⚠ SIXTH AMENDMENT — THE FIFTH'S *ATTRIBUTION* IS REFUTED, AND HERE IS WHY f_m COULD NEVER HAVE SETTLED THIS
 >
 > **`igb_ptp.c` routes every period ≤ 70 ms to FREQOUT regardless of which tool asked** — the driver
