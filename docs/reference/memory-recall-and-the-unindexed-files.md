@@ -234,3 +234,75 @@ hook** is a readability guideline. They differ in span, in units, in consequence
 strictly they are enforced. Conflating them has now caused trouble twice in this repo — once by
 reading the cap as 24.4 × 1024 and dropping four entries, and once here by reading the guideline
 against the wrong span and nearly dropping the best search term in a record.
+
+## Every always-loaded file is a snapshot — not just `MEMORY.md`
+
+**2026-09-25, second instance the same day.** The section above records that the loaded
+`MEMORY.md` is a snapshot and goes stale invisibly during an un-indexing. That is not a property
+of the memory store. It is a property of **being loaded at session start**, and three files in
+this project qualify:
+
+| file | loaded because | exposure |
+|---|---|---|
+| `MEMORY.md` | it is the recall index | changes on every graduation or un-indexing |
+| `CLAUDE.md` | auto-loaded project instructions | changes when a rule or the hive model changes |
+| `GLOSSARY.md` | **required reading at session start** by `CLAUDE.md`'s own rule | changes whenever a term is defined — **and has never been tested for this** |
+
+The tell is identical in all three: the copy in context looks authoritative and current, and
+carries no marker distinguishing it from the live file on disk. `CLAUDE.md`'s identity model was
+changed mid-session on this date; the copy loaded in this session still described the retired
+per-agent branch model, and nothing about reading it would have revealed that.
+
+**The two halves of the fix are different mechanisms and both are needed:**
+
+- **A change notice is the fast path** — it repairs the understanding of a session that is
+  already running. It cannot repair a session that starts later.
+- **The committed file is the floor** — it repairs every session that starts afterwards. It
+  cannot repair one already running.
+
+So after a notice about an instruction file, **fast-forward the worktree**. The stale copy sits on
+disk, and that is the copy the next session in that directory auto-loads. Accepting the notice and
+leaving the file behind fixes exactly one session and leaves the defect in place for all the
+others. This is the same shape as the three-layer point above: the content moved and an enclosing
+layer did not.
+
+**`GLOSSARY.md` is the highest-exposure member and the untested one** — required at startup,
+shared across the hive, and edited whenever a term is agreed. A term redefined mid-session reaches
+no running sibling, and each of them holds a copy that still gives the old definition with full
+apparent authority. Worth a deliberate test rather than waiting for it to bite.
+
+### Verifying a notice: the git author line carries NO provenance here
+
+**Found by getting it wrong, same day.** Verifying the `CLAUDE.md` change notice, I read
+`Author: Bob Van Valzah` off the commit and concluded it was Bob editing the file himself rather
+than an agent acting on his instruction. **That inference is worthless in this repo.**
+
+    $ git log --format='%an <%ae>' | sort -u
+    Bob Van Valzah <Bob@VanValzah.Com>
+
+**One identity across the entire history.** Every agent commits as Bob, so the author field
+distinguishes nothing — and it was never going to, which makes it precisely the failure this repo
+keeps recording: *a field that returns a plausible, authoritative-looking value while carrying no
+information at all.* Worse, the actual discriminator was in the text I had already printed — the
+`Co-Authored-By: Claude …` trailer, three lines below the author line I reasoned from.
+
+**What the trailer does and does not prove**, measured over the last 200 commits — 198 carry it,
+2 do not:
+
+- **Presence proves an agent made the commit.** Reliable; the trailer is required by convention
+  and is consistently applied.
+- **Absence proves nothing.** The two without it are auto-generated merge commits
+  (`Merge branch 'main' into …`), not human ones. Nothing forces a human commit to omit the
+  trailer either.
+
+So **git history cannot cleanly answer "did Bob do this himself?"** — it can only answer "was an
+agent involved". The provenance that matters for an instruction-file edit — *did Bob direct this
+specific change* — lives in the conversation, not in the metadata, and the honest move is to ask
+rather than to infer. A bounded negative, per `negatives-need-their-bound`.
+
+**Why this one is worth a paragraph rather than a shrug:** the boundary it touches is the one that
+governs when an instruction file may be edited at all. An agent may make a `CLAUDE.md` edit Bob
+has *directly instructed*; structural reorganisation he has reserved stays frozen; unilateral
+edits are never in scope. Getting provenance wrong in the permissive direction — reading an
+agent's edit as Bob's own — would retire that boundary by accident, on evidence that never
+existed.
