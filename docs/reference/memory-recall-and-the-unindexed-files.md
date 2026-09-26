@@ -269,7 +269,23 @@ layer did not.
 **`GLOSSARY.md` is the highest-exposure member and the untested one** — required at startup,
 shared across the hive, and edited whenever a term is agreed. A term redefined mid-session reaches
 no running sibling, and each of them holds a copy that still gives the old definition with full
-apparent authority. Worth a deliberate test rather than waiting for it to bite.
+apparent authority. That is the failure the glossary rule was written for in the first place:
+a term decided in one session changes what every other session writes.
+
+**STANDING TEST, agreed 2026-09-25 — fires on the next genuine `GLOSSARY.md` edit**, not on a
+manufactured one, since the outcome is already predicted with high confidence from the two
+observed `MEMORY.md` instances and a fabricated term-change would spend two sessions to confirm a
+known mechanism. The protocol: **define the term, send the change notice, then have a sibling
+report that term's definition from its own context, and compare.** A match falsifies the
+prediction and is the more interesting result; a mismatch confirms that the notice is the only
+thing closing the gap for a running session.
+
+Recorded here rather than held in whichever session agreed it, because a standing test that lives
+in one agent's working memory does not survive that session ending — the same fragile coupling as
+a two-part edit held together "carefully" instead of landing its additive half early. Whoever next
+edits `GLOSSARY.md` is the one who needs to see this, and this is a place they can be sent.
+**Until it runs, the two-mechanism rule above covers `GLOSSARY.md` anyway:** notice for the
+running session, fast-forward for the next one.
 
 ### Verifying a notice: the git author line carries NO provenance here
 
