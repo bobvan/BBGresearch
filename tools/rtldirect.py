@@ -31,6 +31,14 @@ _lib.rtlsdr_set_center_freq.argtypes=[ctypes.c_void_p, ctypes.c_uint32]
 _lib.rtlsdr_get_center_freq.argtypes=[ctypes.c_void_p]; _lib.rtlsdr_get_center_freq.restype=ctypes.c_uint32
 _lib.rtlsdr_set_direct_sampling.argtypes=[ctypes.c_void_p, ctypes.c_int]
 _lib.rtlsdr_get_direct_sampling.argtypes=[ctypes.c_void_p]
+# THE CRYSTAL IS A CONDITION, NOT A CONSTANT.  librtlsdr programs the DDC NCO as
+# if_freq = (f * 2**22) / xtal, so the frequency grid the tune truncates onto is set
+# by THIS BOARD's crystal.  28.8 MHz is the RTL2832 reference design, not a guarantee:
+# a board with a different reference has a different grid, and assuming 28.8 would
+# compute the wrong truncation offset while looking exactly as authoritative.
+_lib.rtlsdr_get_xtal_freq.argtypes=[ctypes.c_void_p,
+                                    ctypes.POINTER(ctypes.c_uint32),
+                                    ctypes.POINTER(ctypes.c_uint32)]
 _lib.rtlsdr_set_tuner_gain_mode.argtypes=[ctypes.c_void_p, ctypes.c_int]
 _lib.rtlsdr_set_tuner_gain.argtypes=[ctypes.c_void_p, ctypes.c_int]
 _lib.rtlsdr_get_tuner_gain.argtypes=[ctypes.c_void_p]
@@ -67,6 +75,12 @@ class Rtl:
         self.rate=_lib.rtlsdr_get_sample_rate(self.dev)
         self.freq=_lib.rtlsdr_get_center_freq(self.dev)
         self.direct=_lib.rtlsdr_get_direct_sampling(self.dev)
+        _rtl=ctypes.c_uint32(0); _tun=ctypes.c_uint32(0)
+        self.xtal_hz=(float(_rtl.value)
+                      if _lib.rtlsdr_get_xtal_freq(self.dev, ctypes.byref(_rtl),
+                                                   ctypes.byref(_tun)) == 0 and _rtl.value
+                      else None)
+        self.tuner_xtal_hz=float(_tun.value) or None
         # Record the gain as a CONDITION, not as a request. The readback is a
         # cached echo (librtlsdr sets dev->gain = gain on success, 0 on failure),
         # so it is the caller's job to snap to a real tuner step first --

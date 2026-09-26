@@ -75,3 +75,13 @@ of four in significance. Since both are injected deliberately, their relative am
 design parameter, not a fact — and it now has a measured cost function attached to it.
 Attenuating the comb further would buy back PPS margin at the expense of comb SNR, and the
 optimum depends on how much of each the final measurement needs.
+
+---
+
+## Headline figure, added 2026-09-25 when the distilled memory graduated here
+
+**The injected PPS is detectable on a timestamp-less RTL-SDR at 91.9 σ**, by folding the envelope at the
+**dongle's own half-second** and searching the period. So the epoch is obtainable on a receiver that
+cannot timestamp at all — and **the comb must be notched for the two to coexist** in one capture.
+
+The 91.9 σ figure was absent from this page while the memory index carried it.

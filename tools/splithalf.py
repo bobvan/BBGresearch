@@ -67,6 +67,35 @@ def device_for(index, declared=None):
     ser = serial_of(index)
     if not ser:
         raise SystemExit(f"no dongle at index {index} (serial empty) -- refusing")
+
+    # ⚠ GENERIC SERIALS CANNOT BE DISAMBIGUATED, SO REFUSE RATHER THAN GUESS.
+    #
+    # `00000001` is the serial every unmodified RTL2832 ships with, so two stock
+    # dongles produce the SAME derived name and the lock cannot tell them apart --
+    # two agents would hold "the same" radio while driving different hardware, or
+    # one would believe itself protected while another drove its board.  An explicit
+    # --device does not help: the collision is in the name, not in how it is chosen.
+    #
+    # So this refuses when the chosen index's serial is shared, and names the fix.
+    # Raised by the lead on registering the NooElec as rtl-00000001, which is what
+    # this derivation yields and therefore what the registry must call it.
+    _seen = []
+    for _i in range(8):
+        try:
+            _s = serial_of(_i)
+        except Exception:
+            break
+        if not _s:
+            break
+        _seen.append(_s)
+    if _seen.count(ser) > 1:
+        raise SystemExit(
+            f"SERIAL {ser!r} IS SHARED by {_seen.count(ser)} connected devices "
+            f"{_seen} -- refusing.\n"
+            f"  The lock name is derived from the serial, so it cannot distinguish "
+            f"them and would protect the wrong board.\n"
+            f"  Fix: disconnect all but one, or give each a unique serial with "
+            f"`rtl_eeprom -d <index> -s <serial>`.")
     dev = f"rtl-{ser}"
     if declared and declared != dev:
         raise SystemExit(

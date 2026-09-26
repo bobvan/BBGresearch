@@ -22,7 +22,8 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from radiolock import radio
-from wwvrun import tune_for, arm_and_verify, read_sdp_pins
+from wwvrun import (tune_for, arm_and_verify, read_sdp_pins, null_stamp,
+                    rtl_ddc_intercept_hz)
 
 def device_for(index, declared=None):
     """Derive the radiolock device name from the dongle's SERIAL, never from a default.
@@ -42,6 +43,35 @@ def device_for(index, declared=None):
     ser = serial_of(index)
     if not ser:
         raise SystemExit(f"no dongle at index {index} (serial empty) -- refusing")
+
+    # ⚠ GENERIC SERIALS CANNOT BE DISAMBIGUATED, SO REFUSE RATHER THAN GUESS.
+    #
+    # `00000001` is the serial every unmodified RTL2832 ships with, so two stock
+    # dongles produce the SAME derived name and the lock cannot tell them apart --
+    # two agents would hold "the same" radio while driving different hardware, or
+    # one would believe itself protected while another drove its board.  An explicit
+    # --device does not help: the collision is in the name, not in how it is chosen.
+    #
+    # So this refuses when the chosen index's serial is shared, and names the fix.
+    # Raised by the lead on registering the NooElec as rtl-00000001, which is what
+    # this derivation yields and therefore what the registry must call it.
+    _seen = []
+    for _i in range(8):
+        try:
+            _s = serial_of(_i)
+        except Exception:
+            break
+        if not _s:
+            break
+        _seen.append(_s)
+    if _seen.count(ser) > 1:
+        raise SystemExit(
+            f"SERIAL {ser!r} IS SHARED by {_seen.count(ser)} connected devices "
+            f"{_seen} -- refusing.\n"
+            f"  The lock name is derived from the serial, so it cannot distinguish "
+            f"them and would protect the wrong board.\n"
+            f"  Fix: disconnect all but one, or give each a unique serial with "
+            f"`rtl_eeprom -d <index> -s <serial>`.")
     dev = f"rtl-{ser}"
     if declared and declared != dev:
         raise SystemExit(
@@ -98,6 +128,24 @@ def main():
                 "comb_hz": a.comb, "gain_db": a.gain, "direct": 2,
                 "dtype": "complex64", "clean": bool(rep.get("clean")),
                 "comb_verified": ok, "sdp_pins": pins,
+                # THE PHC's adj AND THE BOARD's CRYSTAL ARE CONDITIONS OF THE CAPTURE.
+                #
+                # MEASURED COST, 2026-09-24: two captures of the same 32 kHz comb gave
+                # duty errors 17x apart (238 vs ~14 ppm).  Five mechanisms were excluded
+                # and `adj` had to be BRACKETED from neighbouring runs' gate records
+                # rather than read, because this tool recorded the pins and the comb
+                # frequency and not the timebase they were generated against.  `wwvrun`
+                # stamps comb_null (which carries adj_ppm) on every block; the capture
+                # tool did not -- the same "the observable exists and the tool didn't
+                # take it" shape as adc_peak and xtal_hz.
+                #
+                # A saved capture is analysed by people who were not there.  Everything
+                # needed to interpret it has to be IN it.
+                "comb_null": null_stamp(a.comb, a.nsamp / r.rate),
+                "xtal_hz": getattr(r, "xtal_hz", None),
+                "tuner_xtal_hz": getattr(r, "tuner_xtal_hz", None),
+                "ddc_intercept_hz": rtl_ddc_intercept_hz(getattr(r, "freq", None),
+                                                         getattr(r, "xtal_hz", None)),
                 "comb_scores": {str(k): float(v) for k, v in (scores or {}).items()},
                 "comb_spread_db": (float(max(scores.values()) - min(scores.values()))
                                    if scores else None),

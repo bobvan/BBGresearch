@@ -10,6 +10,8 @@ answer to change.
 | [why-bps-is-television.md](why-bps-is-television.md) | Why a broadcast timing standard landed on television rather than radio — the economics, not the physics |
 | [board-outline-and-enclosure.md](board-outline-and-enclosure.md) | Why one board rather than a stack, and why the enclosure — not the fan — does the cooling |
 | [adc-clock-and-comb.md](adc-clock-and-comb.md) | The 500 kHz conversion clock and the ÷20 comb, measured on hardware against GPS |
+| [lan743x-as-an-i210-alternative.md](lan743x-as-an-i210-alternative.md) | Microchip LAN743x as the timing part: periodic outputs yes, external timestamps refused by the driver |
+| [ax88279-as-an-i226-alternative.md](ax88279-as-an-i226-alternative.md) | ASIX AX88279 USB 2.5GbE as the timing part: zero timing pins in the shipping driver |
 
 ## Decisions settled so far
 

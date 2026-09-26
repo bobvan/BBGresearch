@@ -1,3 +1,138 @@
+# PTTI abstract — draft 4 (2026-09-24)
+
+**Draft 4 exists for one edit, made at Bob's direction after the 2026-09-24 injector work.**
+Draft 3 is retained below unchanged, as draft 2 is below that.
+
+## What changed, and what deliberately did not
+
+**CHANGED — the third innovative step now covers the COMBINING NETWORK, not just the
+generator.** Draft 3 said "a comb generator need not be ideal" and described edge-placement
+quantisation. Measured 2026-09-24: combining the comb and the pulse at a **resistive node**
+puts the pulse driver's output stage inside the comb's signal path, where it is a **nonlinear**
+element. Its logic state then changes both the path's loss (odd-harmonic step **+0.040 dB**,
+sd 0.013–0.017 dB over 69 harmonics) and the comb's even-harmonic structure (**+7.4 dB**), and
+the effect is **level-dependent** — the odd step runs +0.040 / +0.424 / +1.670 dB as the comb
+is padded 13 / 23 / 33 dB, which a linear resistance cannot do. Full account:
+`docs/measurements/2026-09-24-comb-asymmetry-is-slaved-to-sdp0.md`.
+
+The clause is phrased to carry the contribution rather than the apparatus: the first artefact
+is **corrected in analysis**, the second is **removed by architecture**. That distinction is
+the useful part for anyone building an injector, and it is a stronger statement than a
+correction.
+
+**NOT CHANGED — no number from 2026-09-24 enters the abstract, deliberately.** The edge
+asymmetry is now measured at **212 ± 20 ps** (and 235.9 ± 24.6 ps by an independent route),
+but quoting it honestly requires **three** conditions: the pulse driver's logic state, the
+comb attenuation, and the analysis band. Three conditions is a paper table, not an abstract
+sentence, and an unconditioned version would be exactly the error corrected five times over
+in the course of establishing it. The standing "no duty-error figure" decision is reinforced.
+
+**ALREADY ABSENT — the pad sentence.** Today's work independently undermines draft 2's
+*"reducing attenuation from 13 dB to 7 dB delivered 2.8 dB more comb at UHF"*: **2.8 dB for
+6 dB of pad is 0.47 dB per dB, while the comb's odd family measures 10.00 and 10.06 dB per
+10 dB over a 20 dB range** — exactly linear, as a pad must be. A sub-linear response means
+either the declared pad was not what it said (and 7 dB is the very value later found to have
+been mis-recorded for days) or that measurement was compressed. Draft 3 had already cut the
+sentence for length; it should now stay cut on grounds of correctness.
+
+## Two earlier proposals from the calibration side are STILL UNAPPLIED — Bob's call
+
+Neither is in draft 4, because neither was in the instruction and both change the word budget.
+Both are in `ptti-abstract-caleb-proposed-edits.md` (2026-09-23) with full reasoning:
+
+1. **The external-truth result is currently missing entirely.** Draft 3 cut the WWV sentence
+   along with the unsupportable **+0.12 ppb** (a single run whose antenna, pad, splitter and
+   tune were never recorded). The corrected version is **+15 ppb — four independent arms on
+   two receivers at two tunes agreeing to 2 ppb — against +3.9 ppm uncorrected, 260×**, with
+   an explicit sentence declining the old number. *Cost ≈ 45 words.* This is the only claim in
+   the paper resting on a reference this laboratory does not own, and its absence is a real
+   weakness.
+2. **The 22-bit tune-truncation step.** The RTL2832 programs its downconverter by integer
+   division into a 22-bit register, so the achieved tune is truncated onto an `f_xtal/2²²`
+   grid (6.87 Hz at 28.8 MHz), predictable from the requested frequency and the crystal alone
+   and confirmed against the fitted intercept to **2.8 mHz** and **0.1 Hz** on two units. It
+   appears as ~**150 ppb** of apparent clock error at 10.3 MHz, growing as 1/f to **15 ppm at
+   60 kHz** — largest exactly where time signals live. *Cost ≈ 90 words.* It is a class of
+   error in every direct-sampling SDR measurement of absolute frequency, not a caveat about
+   our apparatus.
+
+**Word count: draft 4 body is 674 words against draft 3's 661** — the new clause was paid for by tightening the group-delay and significance sentences, not by cutting a claim. The call's limit is still
+unknown; if it caps at 300 the cuts are structural and the ADEV and group-delay paragraphs
+go first.
+
+## One systematic to settle before submission, found 2026-09-24
+
+A duty offset δ shifts **every** odd harmonic's phase by exactly **δ/2 as a common group
+delay** — for a pulse of width *T*/2 + δ the harmonic phase is −π*n*/2 − π*f_n*δ, and the
+second term is a pure delay independent of harmonic number. So if the genuine δ differs
+between the pulse driver's two logic states, the comb's apparent **epoch moves, locked to the
+pulse's 50 % duty cycle**. Bounding it with the whole SDP0-HIGH even/odd ratio treated as duty
+gives **≤ 89 ps**, and the true value is smaller. The **2.6–3.3 ns** claim therefore survives
+comfortably — it is a 3 % systematic — but it sits inside the headline number and is unmeasured.
+The test is cheap: compare the odd family's **phase** between the two logic states, exactly as
+its amplitude was compared on 2026-09-24.
+
+---
+
+## Comb-and-pulse injection for absolute timestamping of over-the-air signals with software-defined radios
+
+**Positioning and timing from broadcast signals of opportunity require the time of arrival of
+a signal the receiver did not generate, on a receiver with no disciplined timebase of its
+own. Our objective was to make that measurement possible on unmodified
+software-defined radios, and to establish its accuracy and its limits across receivers of
+widely differing grade.** We inject a GNSS-disciplined reference into the radio's antenna
+path: an RF harmonic comb — CW lines at exact integer multiples of 32 kHz in that
+timebase, usable through UHF — with a one-pulse-per-second marker from the same clock. The comb supplies fine phase and frequency; the pulse resolves the ambiguity cell the
+comb alone leaves open.
+
+**Three steps carry the method.** First, the references go into the **antenna
+path**, so they traverse the same chain as an arriving signal and **coexist with it in the
+same capture** — the reverse of the established arrangement, where the references are the
+signal of interest and the radio is the instrument. Second, comb-line frequency is fitted
+against harmonic number **as a straight line and the slope alone is used**: the slope gives
+the sampling-clock ratio, the intercept absorbs any fixed offset in the path. Correcting a
+carrier from absolute line positions instead was worse than not correcting at all — 131 Hz of residual scatter against 22 Hz uncorrected over 6.2 h. Third, **the
+generator need not be ideal — and the network combining the references is part of the
+generator.** Edge-placement quantisation phase-modulates every harmonic, placing
+**deterministic spurs** beside each line which, above a threshold frequency, displace the
+strongest line and masquerade as receiver clock error; and combining the references at a
+resistive node puts one driver's output stage in the other's signal path, where it is
+nonlinear, so its logic state modulates the comb's harmonic structure. We show how to detect
+both, that a slope fit is immune where absolute line positions are not, and that the first is
+corrected in analysis while the second is removed by architecture.
+
+**Results.** GNSS hardware timestamps against comb-and-pulse timestamps **on identical
+samples** from one instrument-grade receiver agree to **2.6–3.3 ns**. A consumer receiver and
+an instrument-grade receiver on **one splitter, capturing simultaneously**, agree to
+**5.7 ns** on a strong carrier, degrading to 61 and 109 ns as carrier signal-to-noise falls.
+Over 8 h on a digital television pilot at 518.3 MHz, corrected frequency reaches an
+overlapping Allan deviation of **1.7×10⁻⁹ against 9.2×10⁻⁹** at τ = 7.7×10³ s, crossing below
+uncorrected at τ ≈ 2×10³ s: correction *adds* noise at short τ and
+removes drift at long τ, so this is a long-τ instrument.
+
+**The same comb measures what limits the method.** As a matched filter within one capture it
+resolves group delay across the received band with no external reference, finding **30–65 ns
+of variation across 8.75 MHz, repeatable to 1–3 ns**. Two receivers with nothing in common —
+one LO-free and unfiltered, one a tuned superheterodyne — return the same variation, placing
+it in the RF path, not the radio. It is therefore deterministic and calibratable, cancelling
+when signals are compared at equal offsets from the tuned frequency; at an arbitrary offset a
+signal carries a bias of that size.
+
+**We conclude that injected comb-and-pulse calibration recovers the absolute arrival time of
+an over-the-air signal on receivers that cannot timestamp at all, to a few nanoseconds where
+the carrier is strong, and that its accuracy is bounded not by the receiver's grade but by
+group delay ahead of it and by carrier signal-to-noise.** The significance is
+that this removes the instrument as the obstacle to timing from broadcast signals of
+opportunity: VLBI's calibration comb, fibre metrology's coarse/fine ladder and GNSS
+metrology's injection-plus-pulse, assembled into a chain that works on receivers providing
+no timebase — so the remaining limits belong to the signals and the propagation path, the
+quantities such a system should be studying. The receivers used range from a consumer USB
+dongle to a USRP X310.
+
+---
+
+## Draft 3 (2026-09-22), retained
+
 # PTTI abstract — draft 3 (2026-09-22)
 
 **Draft 3 exists because the call specifies five required elements** — *"objectives,

@@ -41,6 +41,7 @@ docs/
   measurements/   what was measured, how, and what came out — including what failed
   design/         decisions and the reasoning behind them
   reference/      durable how-to and specification guidance
+  papers/         a paper's skeleton and its claim register — never the numbers themselves
 ```
 
 Two top-level syntheses index across all of the above rather than adding to it:

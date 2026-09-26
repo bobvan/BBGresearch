@@ -112,6 +112,69 @@ WWV = {2.5e6: "WWV 2.5 MHz", 5e6: "WWV 5 MHz", 10e6: "WWV 10 MHz",
        15e6: "WWV 15 MHz", 20e6: "WWV 20 MHz"}
 
 
+# Keep the ADC inside its linear region.  Compression suppresses a weak comb line
+# relative to a strong carrier, which is exactly the quantity the clock ratio depends
+# on, so the FAILURE MODE is generic to every receiver.
+#
+# THE THRESHOLD IS NOT.  0.4 is established for the RSPduo only
+# (`rspduo-compression-and-bands`) and is used here as a CONSERVATIVE DEFAULT for
+# everything else, not as a measured limit.  Establishing each receiver's own linear
+# envelope is step one of the characterisation programme; until a unit has one, this
+# gate is a guard rather than a specification.  Corrected 2026-09-23 -- the earlier
+# comment said "the failure is generic" in a way that read as though the NUMBER were.
+MAX_ADC_PEAK = 0.4
+
+
+def rtl_ddc_intercept_hz(tune_hz, xtal_hz=None):
+    """The RTL2832's DDC truncation offset, computed rather than fitted.
+
+    librtlsdr's `rtlsdr_set_if_freq` programs the NCO into a 22-bit register
+    (demod regs 0x19/0x1a/0x1b, 6+8+8 bits) as `if_freq = (f * 2**22) / xtal`
+    with INTEGER division, so the DDC lands at a multiple of `xtal / 2**22`
+    -- a step of 6.866455 Hz at 28.8 MHz -- and the requested tune is truncated
+    down to it.
+
+    VALIDATED 2026-09-23 against the comb fit's own intercept, two tunes, BBG0:
+        computed  2.655 Hz @ 9.984 MHz   1.526 Hz @ 10.300 MHz
+        fitted    2.604 Hz               1.573 Hz
+    Agreement 0.05 Hz at both, from chip arithmetic and an RF fit independently.
+
+    SIGN CONVENTION -- deliberately the comb fit's, not the DDC's.  Returns
+    `requested - achieved`, which is POSITIVE when truncation lands the DDC low, and
+    is therefore directly comparable to `clock_ratio`'s intercept
+    (`LO_rep - LO_act/r`).  The invariant is then a DIFFERENCE near zero:
+
+        intercept_hz - ddc_intercept_hz  ~  0
+
+    MEASURED 2026-09-23, BBG2, 300 blocks, per-block, crystal read from the device:
+        10.300 MHz   intercept +1.524 Hz   predicted +1.526   difference -0.002 (sd 0.004)
+         9.984 MHz   intercept +2.654 Hz   predicted +2.655   difference -0.001 (sd 0.008)
+    **Two mHz, on both tunes, with NO free parameter** -- the register width and the
+    crystal alone predict the instrument's own fitted intercept.
+
+    RENAMED from `rtl_ddc_offset_hz`, which returned `achieved - requested` -- the
+    opposite sign.  Renamed rather than sign-flipped in place, because a field that
+    keeps its name and changes its sign is not comparable across the commit and
+    nothing announces it: data carrying `ddc_offset_hz` is unambiguously the old
+    convention, data carrying `ddc_intercept_hz` the new.  Same reasoning as the
+    ddof=2 change to `fit_resid_hz`.  Sign issue caught by the lead, who predicted
+    the old one would be re-derived as a bug in six months.
+
+    Recorded as a CROSS-CHECK, not used in the correction: the fitted intercept
+    absorbs this plus anything else fixed in the path, so it is the more general
+    term, and on an unknown DDC the prediction would not exist.  A disagreement
+    between them says something else is contributing.
+    """
+    import math
+    if not tune_hz or not xtal_hz:
+        # No assumed default.  A wrong crystal computes a wrong offset that looks
+        # exactly as authoritative as a right one; None says "not known" instead.
+        return None
+    ex = float(tune_hz) * (2 ** 22) / float(xtal_hz)
+    # requested - achieved, i.e. the comb fit's intercept convention
+    return float((ex - math.floor(ex)) * float(xtal_hz) / (2 ** 22))
+
+
 def one(r, carrier_hz, nfft, nsamp, comb_hz, search_hz, max_ppm,
         max_resid=None):
     """Measure the carrier corrected by the comb-derived clock ratio.
@@ -150,7 +213,23 @@ def one(r, carrier_hz, nfft, nsamp, comb_hz, search_hz, max_ppm,
            "discriminant_db": c.get("discriminant_db"),
            "lines_used": c.get("lines_used"),
            "lo_err_hz": c.get("lo_err_hz"),
-           "ppm": c.get("ppm")}
+           "ppm": c.get("ppm"),
+           # ADC HEADROOM, RECORDED ON EVERY BLOCK.
+           #
+           # `analyse` has always computed these and this function silently dropped
+           # them, so not one of ~2300 WWV blocks taken 2026-09-19..22 carries the
+           # headroom it was measured at -- which means compression cannot be ruled
+           # out retrospectively for ANY of them, including the +280 ppb.
+           #
+           # MEASURED 2026-09-22 on the RSPduo: a campaign ran at ADC peak 1.04 with
+           # 6.33% of samples over 0.4, against our own documented peak < 0.4
+           # (`rspduo-compression-and-bands`).  Correcting the gain moved the comb
+           # grid 16.47 -> 38.73 dB and the gate pass rate 3% -> 99%, and collapsed a
+           # tune asymmetry we had built four mechanisms to explain from 8.5 to
+           # 0.75 dB.  The knowledge that would have prevented it was already in
+           # memory and nothing evaluated it.
+           "adc_peak": res.get("adc_peak"),
+           "clip_frac": res.get("clip_frac")}
     if not c:
         out["comb_why"] = res.get("why", "no comb fit")
     if pk is not None:
@@ -162,17 +241,84 @@ def one(r, carrier_hz, nfft, nsamp, comb_hz, search_hz, max_ppm,
     ppm = c.get("ppm")
     if pk is not None and ppm is not None:
         rr = 1.0 + (ppm * 1e-6)
-        corrected = pk["hz"] * rr
+        # CORRECT BY SLOPE **AND** INTERCEPT.  The model in clock_ratio's docstring is
+        #     reported = intercept + true/r
+        # so the inversion is  true = (reported - intercept) * r.  This function used
+        # `pk["hz"] * rr` -- slope only -- which leaves the intercept in the answer.
+        #
+        # MEASURED 2026-09-23, BBG0, 601 blocks, two tunes interleaved:
+        #     slope only        +274 and +172 ppb   -> 102 ppb of pure TUNE DEPENDENCE
+        #     slope + intercept  +13.4 and +14.3     -> spread 0.92 ppb
+        # So ~260 ppb of what this tool reported as clock error was the intercept, and
+        # the tune dependence was almost all of it.  The +280 ppb "systematic" that
+        # survived two dongles, two legs and 30 dB of comb level survived because the
+        # TUNE never changed either.
+        #
+        # The old value is kept as `err_corrected_slope_only_ppb` so every number this
+        # tool produced before today stays reproducible and the change is auditable.
+        # THE FULL TWO-PARAMETER MODEL, recorded as a SECOND column.
+        #
+        # `combrun.py:253` gives the model:  f_app = [LO_rep - LO_act/r] + (COMB/r)*n
+        # so for any true F,  f_app = LO_rep + (F - LO_act)/r,  and with
+        # LO_act = fc - lo_err (combrun.py:258) the inversion is
+        #     F = (fc - lo_err) + (f_app - fc)*r        [the lead's form]
+        #       = (f_app - intercept)*r  to first order, intercept = lo_err + fc*(r-1)
+        # which is the 2026-09-11 doc's  f_true = A + B*f_baseband  exactly.
+        #
+        # THIS FUNCTION USES SCALE ONLY (`apparent * rr`) -- the model the 09-11 work
+        # rejected by name after measuring its 3.7 Hz residual.  Consequence, measured
+        # 2026-09-23 on two units at two tunes each:
+        #
+        #     arm            scale only     full model
+        #     BBG0 10.300      +171.6 ppb     +15.3 ppb
+        #     BBG0  9.984      +273.7         +14.0
+        #     BBG2 10.300      +169.1         +16.8
+        #     BBG2  9.984      +281.9         +16.2
+        #
+        # Tune-independent to ~1 ppb per unit, unit-independent to ~2 ppb across a 25x
+        # clock difference.  The whole "+280 ppb systematic" was a half-applied model.
+        #
+        # AND THE INTERCEPT IS THE 22-BIT DDC TRUNCATION, not merely correlated with it:
+        #     BBG2  intercept - ddc_intercept = -0.001 and +0.002 Hz   (2.8 mHz apart)
+        #     BBG0                            -0.044 and -0.108      (64 mHz apart)
+        # Both near ZERO.  So `intercept_hz - ddc_intercept_hz ~ 0` is the check, and it
+        # passes on two units at two tunes.
+        #
+        # STILL A SECOND COLUMN, DELIBERATELY.  The above is computed from run-summary
+        # medians; the per-block `intercept_hz` this commit records did not exist when
+        # those runs were taken.  `err_corrected_ppb` keeps its historical scale-only
+        # definition until a run confirms it per block, so that the +280 -> +15 change
+        # is visible in the record as a METHOD change and never as a silent revision.
+        # Requested in that form by the lead, and it is the right form.
+        icept = c.get("intercept_hz")
+        slope_only = pk["hz"] * rr
+        with_icept = (pk["hz"] - icept) * rr if icept is not None else None
+        corrected = slope_only
         out.update({"r_clock": rr, "carrier_corrected_hz": corrected,
+                    "intercept_hz": icept,
+                    "ddc_intercept_hz": rtl_ddc_intercept_hz(getattr(r, "freq", None),
+                                                             getattr(r, "xtal_hz", None)),
+                    "xtal_hz": getattr(r, "xtal_hz", None),
                     "err_uncorrected_hz": pk["hz"] - carrier_hz,
                     "err_corrected_hz": corrected - carrier_hz,
                     "err_uncorrected_ppb": (pk["hz"] / carrier_hz - 1) * 1e9,
-                    "err_corrected_ppb": (corrected / carrier_hz - 1) * 1e9})
+                    "err_corrected_ppb": (corrected / carrier_hz - 1) * 1e9,
+                    "err_corrected_with_intercept_ppb":
+                        ((with_icept / carrier_hz - 1) * 1e9
+                         if with_icept is not None else None)})
 
     fr, lu, d = c.get("fit_resid_hz"), (c.get("lines_used") or 0), c.get("discriminant_db")
     snr = pk["snr_db"] if pk is not None else None
     g, why = {}, []
     g["capture_clean"] = bool(rep["clean"])
+    # A number taken outside the linear envelope is not a measurement of the signal.
+    # Recorded as a flag so the block survives for re-analysis, never discarded.
+    ap = res.get("adc_peak")
+    g["adc_headroom"] = (ap is not None and ap < MAX_ADC_PEAK)
+    if not g["adc_headroom"]:
+        why.append(f"ADC peak {ap} exceeds {MAX_ADC_PEAK} -- the receiver is outside "
+                   f"its linear envelope, so compression can move a weak comb line "
+                   f"relative to a strong carrier and the clock ratio is not trustworthy")
     if not g["capture_clean"]:
         why.append("capture not clean")
     g["comb_fit"] = ppm is not None
@@ -278,6 +424,22 @@ def verify_comb_spacing(declared_hz, r, nfft=1 << 19, min_spread_db=6.0,
     A PEROUT period CANNOT be read back from the hardware, so this is the only
     evidence of what is actually being emitted.
     """
+    # THE DECLARED FREQUENCY MUST BE IN THE RIVAL SET OR IT CANNOT WIN.
+    #
+    # MEASURED 2026-09-22: a comb-reference sweep declared 6400 and 160000 Hz, both
+    # outside the fixed rival tuple, so scores[declared] was NaN and the gate refused
+    # both -- "declared 6400 Hz but the RF best matches 32000 (+16.87 vs +nan)".
+    # The REFUSAL was correct (never run on an unverified comb) but the cause was the
+    # gate's own vocabulary, not the hardware: SDP1 really was at 6400 Hz.
+    #
+    # Note WHY 32 kHz scored +16.87 on a 6.4 kHz comb: 32000 = 5 x 6400, so a 32 kHz
+    # grid is a SUBSET of a 6.4 kHz comb's lines and scores legitimately.  Likewise
+    # 80 kHz on a 160 kHz comb.  A harmonically related rival is not a false positive
+    # -- it is a coarser view of the same comb -- so the declared spacing must be
+    # scored alongside them and is expected to win by having empty midpoints where
+    # the superharmonic grids do not.
+    rivals = tuple(sorted(set(rivals) | {int(declared_hz)}))
+
     # MEDIAN OVER N CAPTURES, never one.
     # MEASURED 2026-09-21: single-capture spread is sd 2.54 dB at 9.984 MHz
     # (range -2.15..+5.70 over 12 captures) and sd 9.38 dB at 1.024 MHz
@@ -452,6 +614,35 @@ def main():
         _ser = serial_of(a.index)
         if not _ser:
             raise SystemExit(f"no dongle at index {a.index} (serial empty) -- refusing")
+
+        # ⚠ GENERIC SERIALS CANNOT BE DISAMBIGUATED, SO REFUSE RATHER THAN GUESS.
+        #
+        # `00000001` is the serial every unmodified RTL2832 ships with, so two stock
+        # dongles produce the SAME derived name and the lock cannot tell them apart --
+        # two agents would hold "the same" radio while driving different hardware, or
+        # one would believe itself protected while another drove its board.  An explicit
+        # --device does not help: the collision is in the name, not in how it is chosen.
+        #
+        # So this refuses when the chosen index's serial is shared, and names the fix.
+        # Raised by the lead on registering the NooElec as rtl-00000001, which is what
+        # this derivation yields and therefore what the registry must call it.
+        _seen = []
+        for _i in range(8):
+                try:
+                        _s = serial_of(_i)
+                except Exception:
+                        break
+                if not _s:
+                        break
+                _seen.append(_s)
+        if _seen.count(_ser) > 1:
+                raise SystemExit(
+                        f"SERIAL {_ser!r} IS SHARED by {_seen.count(_ser)} connected devices "
+                        f"{_seen} -- refusing.\n"
+                        f"  The lock name is derived from the serial, so it cannot distinguish "
+                        f"them and would protect the wrong board.\n"
+                        f"  Fix: disconnect all but one, or give each a unique serial with "
+                        f"`rtl_eeprom -d <index> -s <serial>`.")
         _dev = f"rtl-{_ser}"
         if a.device and a.device != _dev:
             raise SystemExit(
@@ -518,6 +709,15 @@ def main():
 
         try:
             n = 0
+            # ANNOUNCE A NEW GATE THE FIRST TIME IT FIRES.
+            #
+            # `adc_headroom` was added 2026-09-22 and rejects blocks outside the
+            # receiver's linear envelope.  A campaign that used to report 99% ok can
+            # now report far less, and to anyone not reading the gate list that looks
+            # like a regression rather than a gate doing its job.  So say it once,
+            # loudly, with the remedy: a silent change in pass rate is a change
+            # notice nobody sent.  Suggested by the lead on receiving the notice.
+            announced = set()
             while time.time() < t_end:
                 for fc in freqs:
                     if time.time() >= t_end:
@@ -536,6 +736,18 @@ def main():
                                 "clock_source": getattr(r, "clock_source", None),
                                 "ref_locked": getattr(r, "ref_locked", None),
                                 "comb_null": null_stamp(a.comb, a.capture_s)})
+                    for _g, _ok in (rec.get("gates") or {}).items():
+                        if _ok is False and _g not in announced:
+                            announced.add(_g)
+                            _note = {"adc_headroom":
+                                     f"ADC peak exceeded {MAX_ADC_PEAK}: the receiver is "
+                                     f"OUTSIDE ITS LINEAR ENVELOPE. Lower the gain (RSPduo: "
+                                     f"RAISE IFGR) or pad the input. This is the gate "
+                                     f"working, NOT a regression -- the measurement is "
+                                     f"still recorded and can be re-analysed."}
+                            print(f"\n  *** GATE {_g!r} FIRED for the first time, block "
+                                  f"{n} ***\n      "
+                                  f"{_note.get(_g, 'see the why field in the record')}\n")
                     fh.write(json.dumps(rec) + "\n"); fh.flush()
                     n += 1
                     if not rec["ok"]:

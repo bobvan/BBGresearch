@@ -134,3 +134,13 @@ the low-rate end of a two-rate pair is the weaker measurement and wants more ave
    delay plus dispersion rather than delay alone.
 2. Inject the PPS alongside the comb and use it to resolve the comb's 10 µs ambiguity. Only
    then is a τ measurement — absolute or two-rate — meaningful on this receiver.
+
+---
+
+## Headline figure, added 2026-09-25 when the distilled memory graduated here
+
+The comb **lines** transfer to an RTL-SDR cleanly — **22 of 22 at 33–41 dB** — but the **fringe delay
+search does not**: two comparable peaks **3.43 µs apart** make the argmax hop between them, and with no
+hardware timestamps there is no epoch to break the tie.
+
+The 3.43 µs separation is the whole content of the negative result and was absent from this page.

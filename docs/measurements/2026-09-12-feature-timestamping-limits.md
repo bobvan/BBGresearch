@@ -75,3 +75,13 @@ only the first is ours to control:
 
 The matrix row stays open, but it is now open for a quantified reason rather than an
 unexamined one.
+
+---
+
+## Headline figure, added 2026-09-25 when the distilled memory graduated here
+
+Broadcast time-station **modulation** cannot be timestamped better than ~ms — a **10⁶ gap below carrier
+phase**. Concretely: **WWV ticks come in below 2 σ**, and WWVB is inaudible to the BasicRX.
+
+The `< 2 σ` detection strength is what turns "modulation is worse" into "modulation is not usable", and
+it was absent from this page.

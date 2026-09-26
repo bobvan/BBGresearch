@@ -12,3 +12,4 @@ returns to a topic months later.
 | [lf-loopstick-guide.md](lf-loopstick-guide.md) | Buying or winding a 60–100 kHz ferrite rod antenna |
 | [1990-tv-carrier-frequency-transfer.md](1990-tv-carrier-frequency-transfer.md) | Prior art: broadcast carriers for frequency transfer, and why its enabling condition is gone |
 | [prior-art-lineage.md](prior-art-lineage.md) | The established literature on broadcast common-view time transfer, and what remains distinctive here |
+| [memory-recall-and-the-unindexed-files.md](memory-recall-and-the-unindexed-files.md) | How agent recall actually resolves: it is index-mediated, a memory is indexed at THREE layers (`MEMORY.md` hook → file `description:` → body), the loaded index is a stale snapshot during any un-indexing, and the byte cap and the per-hook length guideline are different limits |
