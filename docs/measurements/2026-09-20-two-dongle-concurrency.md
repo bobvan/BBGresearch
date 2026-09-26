@@ -63,9 +63,9 @@ The number to beat is the **51 ns** floor in [the comb-equalisation overnight ru
 **Not available for UHF/ATSC work**, which needs the tuner. Those runs stay sequential.
 
 ## Traps that still apply
-* **+300.664 kHz spur** ([[rtlsdr-two-receiver-traps]]): if the two dongles return
+* **+300.664 kHz spur**: if the two dongles return
   *bit-identical* readings that is not agreement, it is both sitting on the same fixed
   spur. Guard for it in analysis.
-* **USB current** ([[pi5-usb-current-budget]]): 600 mA across all ports together. Two
+* **USB current**: 600 mA across all ports together. Two
   dongles sit close to it, and an over-current storm hits every port without naming the
   culprit.

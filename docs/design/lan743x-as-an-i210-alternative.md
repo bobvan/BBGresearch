@@ -69,7 +69,8 @@ the stock driver does not expose, fixed by a patch we wrote once before.
 the injector, and the GNSS PPS *in* for `ts2phc`. The LAN743x supplies the two outputs and not
 the input. Note the consequence is narrower than it looks: **an indoor clock disciplined over PTP
 by `ptp4l` never uses EXTTS**, so the part would serve there. But splitting the fleet across two
-NICs contradicts [[bbg-clock-definition]], whose whole point is that every clock carries the same
+NICs contradicts the BBG clock definition in `CLAUDE.md` (*What BBG is*), whose whole point is
+that every clock carries the same
 timing chain and only GNSS+PoE differ.
 
 **`max_adj` halved, and it cuts both ways.**

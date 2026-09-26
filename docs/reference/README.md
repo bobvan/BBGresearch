@@ -3,6 +3,11 @@
 Durable how-to and specification material — the things worth re-reading when the work
 returns to a topic months later.
 
+**This table is a complete index of the directory.** It was 8 rows against 30 pages until
+2026-09-25, so most of the section was unreachable for anyone browsing rather than grepping —
+the same failure as an un-indexed memory, one layer out. **Add a row in the same commit that
+adds a page.**
+
 | Document | Covers |
 |---|---|
 | [disciplining-a-nic-phc-to-an-external-pps.md](disciplining-a-nic-phc-to-an-external-pps.md) | Locking a NIC's hardware clock to an external PPS: the both-edges-only limitation, tools that fail silently on negative arguments, and why a residual phase offset is the calibration rather than a fault |
@@ -13,3 +18,25 @@ returns to a topic months later.
 | [1990-tv-carrier-frequency-transfer.md](1990-tv-carrier-frequency-transfer.md) | Prior art: broadcast carriers for frequency transfer, and why its enabling condition is gone |
 | [prior-art-lineage.md](prior-art-lineage.md) | The established literature on broadcast common-view time transfer, and what remains distinctive here |
 | [memory-recall-and-the-unindexed-files.md](memory-recall-and-the-unindexed-files.md) | How agent recall actually resolves: it is index-mediated, a memory is indexed at THREE layers (`MEMORY.md` hook → file `description:` → body), the loaded index is a stale snapshot during any un-indexing, and the byte cap and the per-hook length guideline are different limits |
+| [rtlsdr-lossless-capture.md](rtlsdr-lossless-capture.md) | Capturing from an RTL-SDR without losing samples: use `librtlsdr` async via `ctypes`, never SoapySDR, and keep all three loss checks because no single one suffices |
+| [rtldirect-capture-runaway-and-usb-recovery.md](rtldirect-capture-runaway-and-usb-recovery.md) | The `rtldirect` runaway (a cancel issued from libusb's own callback thread, delivering 113× the requested samples), its fix, and the three checks that tell a wedged dongle from one a person unplugged — the error text is byte-identical |
+| [simultaneous-capture-on-a-pi.md](simultaneous-capture-on-a-pi.md) | Running an X310 at 100 MB/s and an RTL-SDR at once on a Pi 5 — the overflows were a one-packet receive buffer, not contention |
+| [noise-source-what-it-can-and-cannot-settle.md](noise-source-what-it-can-and-cannot-settle.md) | A cheap broadband noise source: which question it answers, and why one of its two outcomes is uninformative before you start |
+| [folding-a-pulse-against-absolute-time.md](folding-a-pulse-against-absolute-time.md) | Folding a pulse against absolute time — four ways to measure nothing, and the scope of the defect each one introduces |
+| [frequency-comb-to-time-comb.md](frequency-comb-to-time-comb.md) | The comb as a ruler: sharp in time ⇔ sparse in frequency, and why that duality is the whole engineering idea |
+| [subtick-sawtooth-regimes.md](subtick-sawtooth-regimes.md) | Sub-tick sawtooth on a PHC periodic output, stated generally — written after the `r = 0` correction propagated from PePPAR-Fix |
+| [perout-on-the-i210.md](perout-on-the-i210.md) | Driving PEROUT on the i210 and what differs from the i226 |
+| [ptp-grandmaster-offset-from-phc.md](ptp-grandmaster-offset-from-phc.md) | Whether a PTP grandmaster can announce a time offset from its own PHC, worked through per scenario |
+| [i226-clocking-and-synce.md](i226-clocking-and-synce.md) | i226 clocking: ONE 25 MHz crystal (not two), XTAL1 capped at 2 V, and no SyncE in either the part or the driver |
+| [igc-pps-driver-faults.md](igc-pps-driver-faults.md) | Three PPS faults in the stock `igc` driver — the BBG design depends on all three fixes |
+| [i210-t1-sdp-header.md](i210-t1-sdp-header.md) | The retail I210-T1's 6-pin SDP header, measured: which pins are SDPs, which are ground, and which is unsafe to drive |
+| [i210-public-design-resources.md](i210-public-design-resources.md) | The i210 is far better documented publicly than the i226 — all-public sources for schematic-level design |
+| [i225-i226-interchange-and-signed-nvm.md](i225-i226-interchange-and-signed-nvm.md) | An i225 schematic transfers to an i226, but the part needs a signed NVM image |
+| [prior-art-soop-timing-surveys.md](prior-art-soop-timing-surveys.md) | Surveying signals of opportunity for timing: the prior work, and a growing list of pitfalls each paper paid for |
+| [prior-art-comb-plus-pps-sdr-calibration.md](prior-art-comb-plus-pps-sdr-calibration.md) | Is "comb plus PPS to calibrate an SDR" new? Asked because a PTTI abstract's novelty claim depends on the answer |
+| [prior-art-sdr-timestamp-calibration.md](prior-art-sdr-timestamp-calibration.md) | Calibrating the absolute delay of an SDR receive chain — including an independent confirmation of our own measurement |
+| [prior-art-rosum-dtv.md](prior-art-rosum-dtv.md) | Rosum / Rabinowitz & Spilker DTV positioning (2001–2011): structurally the BBG contributing-clock network, with a 2001 priority date |
+| [agent-handoff-gotchas.md](agent-handoff-gotchas.md) | What will silently produce wrong answers on this bench — the shared-hardware rules, and the failure modes that do not error |
+| [hardware-self-tests.md](hardware-self-tests.md) | An inventory of every check this project has built, what each one actually proves, and which have never fired |
+| [instrumented-run-logging-schema.md](instrumented-run-logging-schema.md) | What an instrumented run must log: the quantity that would have to change for each known failure mode to stay invisible |
+| [claude-md-publishing-audit.md](claude-md-publishing-audit.md) | Whether the committed `CLAUDE.md` is safe to publish, audited against this repo's NEVER list across all branches |
