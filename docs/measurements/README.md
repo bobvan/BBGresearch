@@ -32,6 +32,8 @@ single site in the Chicago metropolitan area.
 
 ## Stability and holdover
 
+| Date | Result | Status |
+|---|---|---|
 | 2026-08-31 | **Two co-located VHF channels do not share a clock.** 35 ps TDEV at 0.1 s on the better one — but the *differential* is worse than either channel alone, which is only possible if the two transmitters are independent. | measured |
 | 2026-09-01 | **One UHF channel is the standout.** ADEV 5.97e−12 at 10 s, alone rather than differentially. | measured |
 | 2026-09-01 | **6-hour holdover run.** Free-running, OCXO-class: ADEV 9.3e−12 at 30 s. Sub-nanosecond holdover requires re-observation about every **130 s**. | measured |
@@ -40,11 +42,15 @@ single site in the Chicago metropolitan area.
 
 ## Geometry
 
+| Date | Result | Status |
+|---|---|---|
 | 2026-09-01 | **Co-sited full-power transmitters give singular geometry.** All the horizontal dilution of precision comes from scattered low-power stations (HDOP 0.70 with all sites included). **The weak signals carry the positioning value.** | derived |
 | 2026-09-03 | **Weather-radio transmitters give better geometry than TV.** Four of them yield HDOP 1.07. | derived |
 
 ## Low frequency and AM
 
+| Date | Result | Status |
+|---|---|---|
 | 2026-09-03 | **AM carriers are numerous but phase-noisy.** 21 carriers found; 18 m of phase scatter — the gap to the VHF rung is not closed by AM alone. | measured |
 | 2026-09-03 | **AM skywave is diurnal, as expected.** 0.59 m of phase scatter in daylight, 3.02 m after sunset. The ladder closes **by day**, which is sufficient because AM is only needed for a cold start. | measured |
 | 2026-09-04 | **eLoran is receivable in Europe.** GRI 6731 from Anthorn measured at 41 dB in London on a public receiver; DCF77 at 58 dB near Frankfurt; MSF at 41 dB near London. | measured |
@@ -53,6 +59,8 @@ single site in the Chicago metropolitan area.
 
 ## Instrumentation
 
+| Date | Result | Status |
+|---|---|---|
 | 2026-09-26 | **The comb reaches UHF on a $30 dongle, alongside a real ATSC pilot** ([full record](2026-09-26-watermark-on-two-dongles-and-uhf.md)). Toggle-proved at 521 MHz on both BBG0 (+19.04 dB) and NESDR1 (+19.13), with channel 22's pilot at 518.309 MHz at +46 to +49 dB in the same capture — the cheap-node concept demonstrated. But the two models are **56.6 dB apart** on direct-sampling MF and only equivalent at UHF, so one injector level cannot serve both. The injected PPS is still unrecovered on a dongle. | measured |
 | 2026-09-26 | **A terminated noise-floor and birdie sweep is step one for any receiver** ([full record](2026-09-26-nesdr1-terminated-baseline.md)). NESDR SMArt v5 on the I branch is clean: no birdie clears an extreme-value gate, and the features that come close are at exact multiples of rate/64 and rate/14 **from the tune**, i.e. DDC artifacts avoidable by tune choice rather than fixed birdies. Noise floor varies 11.8 dB over 0–14.4 MHz. 34 s, persisted and diffable — the only receiver measurement that is exactly reproducible later. | measured |
 | 2026-08-29 | **Antenna gain does not buy phase resolution.** A folded-T beat a whip by ~47 dB of signal, and phase resolution did not improve — the floor is propagation and transmitter, not receiver sensitivity. | measured |
@@ -66,6 +74,8 @@ single site in the Chicago metropolitan area.
 
 ## Instrumentation and environment
 
+| Date | Result | Status |
+|---|---|---|
 | 2026-09-06 | **PoE splitter RFI comparison** ([full record](2026-09-06-poe-splitter-rfi.md)). Three splitters; unloaded they are indistinguishable, and the whole difference is load-current coupling (load penalty roughly 1 : 6 : 12). One carries a 186.59 kHz converter whose 3rd, 4th, 5th and 7th harmonics land inside the AM band. | measured |
 | 2026-09-06 | **Floor comparisons reproduce to 0.00–0.10 dB; discrete lines do not.** One line moved 14.5 dB between two identical runs, so single-line changes below ~15 dB carry no information. | measured |
 
@@ -75,6 +85,7 @@ Each of these looked like a result and was not. They are listed because the fail
 recur.
 
 | Date | Claim | What actually happened |
+|---|---|---|
 | 2026-09-01 | A 4 ps differential between two adjacent UHF channels | **Did not reproduce** — 116 ps on repeat, limited by the weaker channel's SNR. The original was a favourable-noise artifact. |
 | 2026-09-08 | **Hanoi LF/MF survey.** KiwiSDR IQ frames parsed at a 10-byte offset instead of 20, injecting header words into the samples once per frame. The "sferic-dominated band, kurtosis 684" finding was that artifact; the Loran nulls rest on mis-parsed data and an unvalidated detector. | [detail](2026-09-07-hanoi-lf-mf-survey.md) |
 | 2026-09-01 | A 2441.9 Hz line in a pager band | **Search artifact.** Retracted. |
