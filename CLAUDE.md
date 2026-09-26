@@ -474,7 +474,9 @@ Therefore:
   default.
 
 ## Durable docs in this dir
-- **`GLOSSARY.md` — REQUIRED READING at the start of every session, shared across the hive and committed.** What makes a hive a hive is a shared vocabulary. **When you define a term, add it there in the same action and send a change notice** — a term decided in one session changes what every other session writes (Bob, 2026-09-24, after "timing watermark" nearly landed as three different words).
+- **`GLOSSARY.md` — REQUIRED READING at the start of every session, shared across the hive and committed.** What makes a hive a hive is a shared vocabulary. **When you define a term, add it there in the same action and send a change notice** — a term decided in one session changes what every other session writes (Bob, 2026-09-24, after "timing watermark" nearly landed as three different words). The **`@GLOSSARY.md` import on the line below** is what actually loads it: a Claude Code `@`-import inlines the file into every session at launch and re-injects it after compaction (verified 2026-09-26), so "required reading" is enforced by the loader rather than by hoping an agent reads it.
+
+@GLOSSARY.md
 - `NOTES/` — working notes, agendas, raw captures, rendered-page links (kept OUT of the repo).
 - `docs/` — **the committed research record** (added 2026-09-05). See `docs/README.md`.
 - `README.md` — the public-facing description of the research project (committed).

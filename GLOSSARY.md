@@ -17,8 +17,8 @@ reportable or derived, and send a change notice** — the same rule as terms. An
 | **f_comb** | the **PEROUT frequency** (32 kHz on this bench) — **not** the line spacing, which is 2× it | **frequency**, Hz | the grid everything is indexed on. Say which you mean: the two differ by 2× and only one makes `n`'s parity meaningful. |
 | **δ** | comb-edge asymmetry (SDP0-slaved, two-state) | absolute **time**, ps | **REPORTABLE** — the canonical form (212 ± 20 ps). In the PTTI abstract lineage. **Never quote it bare:** it needs its **SDP0 state** (LOW 212 ps; HIGH falls 881→440 ps), its **band** (measured 1.3–11.2 MHz; a real excess below ~3 MHz), and — if quoted at an RF tune — that tune's **uniqueness ceiling** δ < 0.5/f_RF (417 ps at 1.2 GHz). An **ungated** measurement returns a *mixture* of the two states, not a δ. |
 | **ε_duty** | the dimensionless duty error, argument of `\|tan(π·n·ε_duty)\|` | dimensionless (ppm) | **DERIVED**, never a result: `ε_duty = δ·f_comb`, so a ppm figure is meaningless without its comb frequency (7.8× spread for one δ across 12.8–100 kHz). |
-| **Δf_LO** | a receiver's additive LO/tune-stage frequency offset at a tune | **frequency**, Hz | reportable, **per-tune per-receiver** (e.g. X310 +3.41 Hz). Cancels in a differential taken **at one tune on one receiver** — it does **NOT** cancel between tunes or between receivers, because it is a property of each. Mistaking it for common is what made a two-tune ε_scale estimate degenerate with reference drift. |
-| **ε_scale** | a receiver's frequency-scale (clock-like) error | fractional, ppm/ppb | bound is reportable (**≤0.070 ppm**, a *cross-receiver* check — and derived **FROM** that agreement, so it **caps the leak rather than independently confirming it**); a point value needs a drift-cancelled measurement (comb-slope preferred, A–B–A second). Leaks sep×ε_scale into a differential. |
+| **Δf_LO** | a receiver's additive frequency offset at a tune — the **intercept** of its comb-line fit (measured line frequency vs harmonic number): the gap between the frequency it was *commanded* to tune and the one it actually realized, so a signal at its true frequency appears displaced by Δf_LO | **frequency**, Hz | reportable, **per-tune per-receiver** (e.g. X310 +3.41 Hz). Cancels in a differential taken **at one tune on one receiver** — it does **NOT** cancel between tunes or between receivers, because it is a property of each. Mistaking it for common is what made a two-tune ε_scale estimate degenerate with reference drift. |
+| **ε_scale** | a receiver's frequency-scale (clock-like) error — the **slope** of that same comb-line fit (its sample-clock ratio); what `r_clock` estimates | fractional, ppm/ppb | bound is reportable (**≤0.070 ppm**, a *cross-receiver* check — derived **FROM** that agreement, so it **caps** the leak rather than independently confirming it); a point value needs a drift-cancelled measurement (comb-slope preferred, A–B–A second). **What leaks:** a scale error *multiplies* frequency, so a differential between two channels a distance `sep` apart keeps a residual **sep × ε_scale** — it does NOT cancel the way the additive Δf_LO does. |
 | **r_clock** | comb-slope clock-error estimator (slope, not intercept) | fractional, ppb | **REPORTABLE** — the trusted clock-error estimator (read the comb slope, never the uncorrected carrier). |
 | **n** | absolute harmonic number, `n = f_RF / f_comb`, **f_comb being the PEROUT frequency** | dimensionless (integer) | index — the true axis for parity/even-odd, never offset `k` from a fitted grid origin. **Parity is only defined on the PEROUT grid:** populated lines are **odd** n, the empty windows whose power is the duty signature are **even** n. Both families are spaced 64 kHz and differ only by a **32 kHz origin offset**, so indexing on the 64 kHz *line spacing* gives half-integer n and destroys parity — and a bare `64k·m` grid lands on the **empty** family. |
 
@@ -151,7 +151,10 @@ from σ_x (seconds) without the surrounding sentence. **Write `20.2σ`, `ADEV`, 
   replace. Timing is the hardest to replace cheaply.
 - **BPS** — Broadcast Positioning System: the NAB-led effort to carry UTC-traceable timing
   (and positioning) over ATSC 3.0 as a GPS backup.
+- **NAB** — National Association of Broadcasters, the US broadcasters' trade association; leads the BPS initiative.
 - **ATSC 3.0** — "NextGen TV", the IP-based digital terrestrial TV standard BPS rides on.
+- **ATSC / ATSC 1.0** — the legacy US digital-TV standard; unqualified "ATSC" means **1.0**, modulation **8VSB**, distinct from ATSC 3.0. Its residual **pilot** carrier is the survey's main timing observable.
+- **8VSB** — 8-level vestigial-sideband, ATSC 1.0's RF modulation; the vestigial format leaves a deliberate low-power **pilot** near the lower channel edge — an amplitude feature, so it survives (carrier-survival rule) and is trackable for timing.
 - **eLoran** — enhanced Loran-C, ~100 kHz terrestrial PNT: the established backup benchmark.
 - **SoOP** — Signals of Opportunity: PNT from signals not designed for it (DTV, FM,
   cellular, LEO). The technique behind "reuse broadcast transmitters."
@@ -161,9 +164,9 @@ from σ_x (seconds) without the surrounding sentence. **Write `20.2σ`, `ADEV`, 
   lost; a backup's job is to extend or replace it.
 - **Jamming · spoofing · meaconing** — the GNSS denial and deception threats a backup exists to
   survive. *Jamming* floods the band with noise to overpower the satellite signal and deny a fix —
-  the crude, common threat and the basic reason a backup is needed. *Spoofing* transmits counterfeit
-  satellite signals so the receiver computes a false position or time while believing its fix is valid
-  — deception rather than denial. *Meaconing* intercepts the genuine GNSS signal and rebroadcasts it,
+  the crude, common threat and the basic reason a backup is needed. *Spoofing* transmits counterfeit **but valid**
+  satellite signals — well-formed and passing the receiver's own checks — so it computes a false
+  position or time while believing its fix is genuine — deception rather than denial. *Meaconing* intercepts the genuine GNSS signal and rebroadcasts it,
   delayed and at higher power, so nearby receivers lock onto the authentic-but-relayed copy and take a
   position/time offset set by the relay's delay and location; because it replays the real signal rather
   than forging one, it slips past authentication that checks a signal is genuine but not that it arrived
@@ -209,7 +212,7 @@ Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the 
 - **Carrier survival rule** — **a carrier survives where the modulation is on AMPLITUDE and dies
   where it is on FREQUENCY or PHASE.** AM/MF broadcast, VOR, airband and the 8VSB pilot (a
   deliberate residual in a vestigial-sideband system) all retain carriers; FM services destroy
-  their own, J0(β) passing through zero at β = 5–2500 across broadcast FM's audio band. Predicts
+  their own, J0(β) — the zeroth-order Bessel function, whose roots null the residual carrier — passing through zero at β = 5–2500 across broadcast FM's audio band. Predicts
   a whole signal class before any of it is measured. ⚠ It is about *which parameter* is
   modulated, not about deviation: VOR frequency-modulates a 9960 Hz **subcarrier** which is then
   amplitude-modulated onto the RF, so the RF carrier is untouched (69 dB) while the subcarrier
@@ -219,7 +222,7 @@ Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the 
   frequently not the usable one. The *mode* of the carrier's failure names the fallback:
   absent by construction (wideband FM, the J0(β) null) → a deterministic subcarrier, the
   19 kHz pilot; present but ambiguous (the 8VSB pilot wrapping every 5.2 ns at 518 MHz) → a
-  coarse modulation mark, PN511 field sync; intermittently corrupted (NOAA speech sidebands)
+  coarse modulation mark, PN511 field sync (the 511-chip pseudo-noise sequence in ATSC 1.0's field-sync segment, a coarse timing mark); intermittently corrupted (NOAA speech sidebands)
   → gate on modulation state; phase destroyed in the channel (HF skywave) → the demodulated
   time mark. The second case is the same coarse/fine relationship as comb-and-pulse, one
   layer up.
