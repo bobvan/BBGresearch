@@ -1,0 +1,101 @@
+# The watermark on two dongles: 56 dB apart at MF, equivalent at UHF — and the comb reaches UHF on a $30 receiver
+
+**2026-09-26, FoB0.** Directional TV antenna resistively split to **BBG0** (RTL-SDR Blog, Q
+branch) and **NESDR1** (NooElec NESDR SMArt v5, I branch), with the injected watermark on the
+same feed: **SDP0 PPS 3 dB pad, SDP1 comb 13 dB pad** (Bob, triple-checked after the attenuator
+mislabelling described in [the terminated baseline](2026-09-26-nesdr1-terminated-baseline.md)).
+2.4 MS/s. Every measurement declares the **other** dongle parked on the tuner branch, because
+the resistive split couples them and that is a condition rather than a schedule.
+
+## Headline: the comb reaches UHF on both dongles, through the tuner
+
+Toggle-proved at **521 MHz**, comb switched off and on with the bracket drift recorded:
+
+| unit | OFF / OFF | ON | delta | bracket drift |
+|---|---|---|---|---|
+| BBG0 | +1.85 / +1.97 dB | +21.01 dB | **+19.04 dB** | 0.13 dB |
+| NESDR1 | +1.88 / +2.15 dB | +21.28 dB | **+19.13 dB** | 0.27 dB |
+
+**And a real ATSC pilot is in the same capture** — channel 22's pilot at **518.309 MHz**, at
+**+46.25 dB** (BBG0) and **+49.20 dB** (NESDR1) over the window median, exactly where 518 MHz +
+0.31 MHz puts it.
+
+**That pair in one capture is the cheap-node concept demonstrated**: a broadcast carrier and the
+local GNSS-disciplined timebase, measured against each other, on a $30 receiver. Previous UHF
+comb reach was measured on the X310; this is the first on dongles, and it needed no high-pass
+and no pad removal, contrary to the earlier X310 result's conditions.
+
+## The two models are NOT interchangeable, and the gap is 56 dB
+
+At 1 MHz on each unit's own direct-sampling branch, same split, same watermark:
+
+| | NESDR1 (I branch) | BBG0 (Q branch) | difference |
+|---|---|---|---|
+| I / Q peak | 0.043 / 0.043 | **1.0000** / 0.890 | |
+| I rms | 0.027 | 0.111 | 12 dB |
+| clipped (≥0.98, per channel) | 0.0000 % | 0.0001 % | |
+| comb on-grid | −103.82 dB | **−47.22 dB** | |
+| comb toggle delta | +12.87 dB | **+55.80 dB** | **42.9 dB** |
+
+**BBG0's comb is 56.6 dB stronger on the same feed.** The coupling between the two dongles is
+bounded at ~3.2 dB, so this is the receiver path and not the chain. **Note BBG0 is at the edge of
+its converter** — peak exactly 1.0000 with 0.0001 % of samples at or above 0.98, i.e. touching
+full scale rather than grossly clipping. NESDR1 is using 3 % of full scale at the same time.
+
+**So one pad cannot serve both.** They sit on one splitter and one of them is 56 dB from where it
+wants to be whichever value you choose.
+
+**At UHF through the tuner they are equivalent** (+19.04 against +19.13 dB). The disparity belongs
+entirely to the direct-sampling path, which is consistent with the branch asymmetry: the Blog
+units tap HF through a dedicated transformer on Q, and whatever the NESDR does on I couples far
+less well.
+
+### Consequence for the FoB1 receiver choice, which is what this campaign is for
+
+- **If FoB1 needs MF/HF** — the AM rung, WWV — **NESDR1 is a poor choice** and BBG0-class units
+  are 56 dB better placed.
+- **If FoB1 needs VHF/UHF only**, the two are equivalent and NESDR1 is fine.
+- **Sending two DIFFERENT models to one node costs a per-receiver pad.** This tempers advice
+  given earlier the same day that two different models are better because their failure modes
+  are independent: that remains true, and it now carries a price — a single injector level cannot
+  put both in range. Two of the same model share a failure mode but share an operating point.
+  It is a genuine trade, not a preference.
+
+## The PPS is still not recovered on a dongle
+
+| unit | result |
+|---|---|
+| NESDR1 | **absent** — toggling changed the reading by −0.73 dB against 12.00 required |
+| BBG0 | **inconclusive, and correctly so** — the two OFF brackets disagreed by 3.75 dB (> 3.00), so the test refused to conclude either way |
+
+BBG0's unstable brackets are consistent with its converter sitting at full scale: a clipped
+capture does not preserve pulse structure. The honest position is that the injected PPS has still
+never been recovered on a dongle, and the next attempt wants BBG0 backed off from full scale
+first.
+
+**Both PPS attempts used ≥5 s captures deliberately.** `PPS_SPLIT_MIN_SECS` is 5 s for a measured
+reason: at 3 s the 1 Hz harmonics overlap within ±2 bins and armed reads +5.9 against disarmed
++5.6 — no discrimination at all. Comb and PPS therefore need different capture lengths in the
+same run.
+
+## Open, with the puzzle stated rather than waved at
+
+A strong narrow line sits within ~100 Hz of **520.000 MHz**, at +41 to +44 dB over the median on
+both units. 520.000 MHz is exactly 16250 × 32 kHz, so a comb line is the obvious candidate.
+
+**What does not fit:** the two dongles agree on its absolute frequency to about **120 Hz, i.e.
+0.23 ppm**, while their measured clock errors differ by roughly **4 ppm** (BBG0 −3.04, a V3
++1.20). Two receivers 4 ppm apart should disagree by ~2 kHz on a 520 MHz absolute. Either the
+line is not what I think, or my model of how a dongle's reported absolute frequency depends on
+its crystal is wrong — and the second is squarely
+[`rtlsdr-lo-offset-not-clock`](../design/lo-free-hf-timestamping.md) territory, where an
+uncorrected carrier and a comb-slope clock error differed by a −15,993 Hz LO offset.
+
+**A method note on why this is still open:** my discriminating test searched only ±20 bins
+(±23 Hz) around 520.000 MHz, and the feature sits 40–80 Hz away, so the narrow window missed it
+at two of three tunes and reported a weak neighbouring bin instead — while the *global* argmax
+found it. A search window narrower than the thing's own frequency uncertainty is a test that can
+only fail. Needs a ±5 kHz window across several tunes to settle.
+
+**Also still open:** whether the comb pad now behaves linearly with the correctly-labelled
+attenuators. That needs a pad step, and the pads cannot be changed remotely.
