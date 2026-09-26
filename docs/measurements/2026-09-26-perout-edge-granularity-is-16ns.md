@@ -5,6 +5,53 @@
 SYSTIM 8 ns tick quantization"*, and CLAUDE.md's *"±4.46 kHz PM sideband"*). **The ruling is
 16 ns for edge placement, with a scope limit that matters.**
 
+> ## ⚠ AMENDED SAME DAY — MY NUMERICAL CONFIRMATION WAS A SIGN ERROR, AND THE RESOLUTION IS A DEGENERACY
+>
+> **Retracted below:** the claim that `f_m` at Survey's measured adj confirms 16 ns "with no free
+> parameter". I computed `T_p/T_t·(1+adj)` where the established form
+> ([`comb-phase-modulation-4400hz`](../../README.md), verified 2026-09-18) **divides**:
+> `f_m = f_comb·frac(per_ns / (tick·(1+adj)))`. Under the documented convention, 16 ns at −27.9 ppm
+> predicts **5,744 Hz**, not the 2,256 I reported. My "0.5 Hz agreement" came from the wrong sign.
+>
+> **Also retracted:** my premise that the 09-18 adj was not recorded. It was — ≈ +28.8 ppm, with
+> **14 paired samples**, a slope fit, and a depth check. I had read the memory's `description:` and
+> not its body, which is the same failure as concluding an absence from a truncated grep. Caught by
+> the lead, who read it.
+>
+> **So the 09-18 numbers are stronger than I allowed, and they say 8 ns:** predicted 4,400.1 against
+> **4,395 measured**, and a sign-independent slope of **151.7 ± 18.9 Hz/ppm** against 125 for 8 ns
+> (1.4 σ) and 62.5 for 16 ns (**4.7 σ**).
+>
+> ### And yet the ruling survives, because those two facts are DEGENERATE
+>
+> | | f_m at +28.8 ppm | f_m at −27.9 ppm | slope |
+> |---|---|---|---|
+> | 8 ns, **fundamental** | 4,400.1 Hz | 11,487.6 Hz | 125.0 Hz/ppm |
+> | 16 ns, **2nd harmonic** | **4,400.1 Hz** | **11,487.6 Hz** | **125.0 Hz/ppm** |
+> | 16 ns, fundamental | 2,200.1 Hz | 5,743.8 Hz | 62.5 Hz/ppm |
+>
+> **"8 ns fundamental" and "16 ns second harmonic" are identical in `f_m` and identical in its
+> slope** — exactly, not approximately, because halving the tick doubles both. A sawtooth has every
+> harmonic, so `f_m` and its slope **cannot** separate them however precisely they are measured.
+> The 09-18 *"CONFIRMED, no free parameters"* agreement was real **and** uninformative about the
+> tick, which is this repo's own
+> [degenerate-branch-is-the-agreeing-one](../reference/degeneracies-that-present-as-agreement.md)
+> pattern, found in the strongest-looking result in the record.
+>
+> **What does separate them is `M = f_RF · T_edge`, which contains no harmonic order and no adj:**
+> the order-0→1 step at `1/T_edge` (62.5 vs 125 MHz, measured bracket **60–70 MHz**) and the order
+> at 519 MHz (8.30 vs 4.15, measured **8.00**). Both say 16 ns.
+>
+> **One account fits all four numbers with one tick:** `T_edge = 16 ns` throughout, with 09-18
+> having tracked **m = 2** (4,400 = 2 × 2,200, hence its 125 Hz/ppm slope) and 09-26 tracking
+> **m = 1** (2,256 observed against 2,200 predicted, 2.5 %). No alternative single-tick reading
+> accounts for the step and the order.
+>
+> **Discriminating measurement, for Survey's fold:** look for the **m = 1 fundamental near 2,200 Hz
+> in the 09-18 regime**, or the **m = 2 line near 4,512 Hz in the 09-26 regime**. A sawtooth's
+> harmonics fall as 1/m, so the fundamental should be ~6 dB *above* the second — if 09-18 saw only
+> 4,400, something suppressed or skipped the fundamental and that is the fact still missing.
+
 ## Why the displacement cannot decide it, and the spacing can
 
 The received comb line is the **M-th sawtooth PM sideband**, displaced by `M·f_m`. Because
