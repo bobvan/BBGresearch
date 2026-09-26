@@ -25,7 +25,45 @@ local GNSS-disciplined timebase, measured against each other, on a $30 receiver.
 comb reach was measured on the X310; this is the first on dongles, and it needed no high-pass
 and no pad removal, contrary to the earlier X310 result's conditions.
 
-## The two models are NOT interchangeable, and the gap is 56 dB
+## ~~The two models are NOT interchangeable, and the gap is 56 dB~~
+
+> ## ⚠ WITHDRAWN 2026-09-26, same day — THE GAIN CONFIGURATION WAS NEVER CONTROLLED
+>
+> Bob asked whether BBG0 could simply have been in **AGC** while NESDR1 sat at a low fixed gain.
+> Checking the tooling rather than reasoning about it: **`rtlsdr_set_agc_mode` was not bound in
+> `tools/rtldirect.py` at all**, and `rtlsdr_set_tuner_gain_mode` was called **only when
+> `direct == 0`** — so every direct-sampling capture inherited whatever gain state the device was
+> last left in. `self.gain` was set to `None` in that mode, so the condition was not even
+> recorded. And librtlsdr exports **`rtlsdr_set_agc_mode` with no getter**, so the prior state is
+> not merely unrecorded but **unreadable**.
+>
+> **Two independent signatures point at an active AGC on BBG0:**
+> - it read **peak exactly 1.0000** with modest rms, which is what an AGC does — it raises gain
+>   until peaks hit the rail — where a fixed-gain receiver lands wherever the signal puts it;
+> - its two PPS **OFF brackets disagreed by 3.75 dB** while NESDR1's were stable to 0.3 dB. An
+>   AGC re-ranging between captures produces exactly that, and it is why the PPS test on BBG0
+>   returned *inconclusive* rather than a verdict.
+>
+> **So 56.6 dB is not a receiver-path difference. It is a difference measured in an uncontrolled
+> gain configuration, and it is fully consistent with one unit auto-ranging.** The number stands
+> as an observation of what two differently-configured receivers reported; it establishes nothing
+> about their relative sensitivity, and the FoB1 conclusions drawn from it below are suspended.
+>
+> Fixed in `tools/rtldirect.py`: `set_agc_mode` bound, AGC and tuner gain mode set
+> **unconditionally** including in direct sampling, and both recorded in a `conditions` dict that
+> labels the AGC value as *commanded* rather than confirmed — because no readback exists and
+> implying one would be worse than admitting the gap.
+>
+> **The UHF result is unaffected**, and for a stated reason rather than by luck: it was taken on
+> the **tuner branch with gain explicitly set to 20.7 dB on both units**, and both reported that
+> value back. The comb reach at 521 MHz (+19.04 and +19.13 dB) and the ATSC pilot at 518.309 MHz
+> stand.
+>
+> **Re-measurement needed:** repeat the 1 MHz comparison with AGC commanded off and the same
+> configuration on both units. That needs the bench, which is currently released to Survey.
+
+### The original claim, retained
+
 
 At 1 MHz on each unit's own direct-sampling branch, same split, same watermark:
 

@@ -39,6 +39,15 @@ _lib.rtlsdr_get_direct_sampling.argtypes=[ctypes.c_void_p]
 _lib.rtlsdr_get_xtal_freq.argtypes=[ctypes.c_void_p,
                                     ctypes.POINTER(ctypes.c_uint32),
                                     ctypes.POINTER(ctypes.c_uint32)]
+# THE RTL2832U's OWN DIGITAL AGC IS IN THE DIRECT-SAMPLING PATH, and librtlsdr gives you NO
+# WAY TO READ IT BACK -- rtlsdr_set_agc_mode exists, rtlsdr_get_agc_mode does not.  So the only
+# way to have a known state is to SET it every time and record what was set.  Until 2026-09-26
+# this binding was absent entirely, so the AGC was in whatever state the device was last left
+# in, on a bench where BBG0 has years of use and NESDR1 is new.  That made a 56.6 dB
+# dongle-to-dongle difference in measured comb level uninterpretable: an active AGC drives peaks
+# to the rail, and BBG0 read peak exactly 1.0000 while NESDR1 used 3% of full scale.  Caught by
+# Bob asking whether one could simply be in AGC.
+_lib.rtlsdr_set_agc_mode.argtypes=[ctypes.c_void_p, ctypes.c_int]
 _lib.rtlsdr_set_tuner_gain_mode.argtypes=[ctypes.c_void_p, ctypes.c_int]
 _lib.rtlsdr_set_tuner_gain.argtypes=[ctypes.c_void_p, ctypes.c_int]
 _lib.rtlsdr_get_tuner_gain.argtypes=[ctypes.c_void_p]
@@ -61,7 +70,7 @@ def serial_of(index=0):
     return s.value.decode(errors="replace")
 
 class Rtl:
-    def __init__(self, index=0, rate=2.4e6, freq=10e6, direct=0, gain=None):
+    def __init__(self, index=0, rate=2.4e6, freq=10e6, direct=0, gain=None, agc=0):
         self.dev=ctypes.c_void_p()
         if _lib.rtlsdr_open(ctypes.byref(self.dev), index) != 0:
             raise RuntimeError("rtlsdr_open failed")
@@ -69,9 +78,16 @@ class Rtl:
         # direct sampling BEFORE tuning: the mode changes what set_center_freq programs
         _lib.rtlsdr_set_direct_sampling(self.dev, int(direct))
         _lib.rtlsdr_set_center_freq(self.dev, int(freq))
-        if direct == 0:
-            _lib.rtlsdr_set_tuner_gain_mode(self.dev, 1)
-            if gain is not None: _lib.rtlsdr_set_tuner_gain(self.dev, int(round(gain*10)))
+        # SET THE GAIN CONFIGURATION UNCONDITIONALLY, including in direct-sampling mode.
+        # The old code did this only for direct == 0, so a direct-sampling capture inherited
+        # whatever gain mode and AGC state the device happened to hold -- neither set nor
+        # recorded.  The tuner is bypassed when direct != 0, but the RTL2832U's digital AGC is
+        # NOT, and it is the stage that can silently supply tens of dB.
+        self.agc_req = int(agc)
+        _lib.rtlsdr_set_agc_mode(self.dev, self.agc_req)       # write-only: no getter exists
+        _lib.rtlsdr_set_tuner_gain_mode(self.dev, 1)           # manual, so nothing auto-ranges
+        if direct == 0 and gain is not None:
+            _lib.rtlsdr_set_tuner_gain(self.dev, int(round(gain*10)))
         self.rate=_lib.rtlsdr_get_sample_rate(self.dev)
         self.freq=_lib.rtlsdr_get_center_freq(self.dev)
         self.direct=_lib.rtlsdr_get_direct_sampling(self.dev)
@@ -87,6 +103,12 @@ class Rtl:
         # combcompress.py does. 24.0 dB is not an R820T2 step.
         self.gain=(_lib.rtlsdr_get_tuner_gain(self.dev)/10.0) if direct==0 else None
         self.gain_req=gain
+        # RECORD THE OPERATING POINT, not just the request.  agc has no readback, so what is
+        # recorded is what was COMMANDED -- say so, rather than implying a confirmation.
+        self.conditions = {"direct": self.direct, "rate_hz": self.rate, "freq_hz": self.freq,
+                           "tuner_gain_db": self.gain, "tuner_gain_mode": "manual",
+                           "agc_mode_commanded": self.agc_req,
+                           "agc_mode_readback": "NOT AVAILABLE -- librtlsdr has no getter"}
     def close(self):
         try: _lib.rtlsdr_close(self.dev)
         except Exception: pass

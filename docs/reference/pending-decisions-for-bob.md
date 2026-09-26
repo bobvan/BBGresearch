@@ -38,6 +38,17 @@ as accepted is fine; one that is merely unnoticed is not. Either answer wants a 
 The distinction that holds either way is **fact versus structure** — correcting *"only the Q
 branch is wired"* is a different act from splitting the table or un-tracking the file.
 
+## Proposed CLAUDE.md recognition-table rows — structural, so Bob's
+
+The lead correctly declined to add these himself: a **new row is new guidance**, which is
+structural rather than a factual correction, and structure stays Bob's under the 2026-09-26
+authority ruling. Recorded here as drafts.
+
+| if you are about to… | reach for | because |
+|---|---|---|
+| **trust a stated pad, attenuator or gain value** | **STEP IT and watch the level move** | a declared pad is a *claim about hardware* and nothing checks it unless you make it — RULE 1 one layer out from the pins. On 2026-09-26 in-line SMA attenuators with tiny markings read 30+2 dB where 1+2 was believed, so a nominal 30 dB change moved the comb by ±0.5 dB and two legs nominally 3 and 33 dB differed by 5.6 dB. The comb's own linearity in pad **is** the attenuator calibration (10.00 and 10.06 dB per 10 dB over 20 dB) — it is a **precondition**, not a result. And test a pad by **ADDING** a known one in series, never by removing one: removal put +4 to +11 dBm onto an RTL2832U direct-sampling input, five to twelve times over full scale, continuous, tuner bypassed. Additive can only lower the level, needs no knowledge of what is fitted, and localises the path. Bob caught the removal hazard |
+| **compare two receivers' sensitivity** | **set and record the GAIN CONFIGURATION on both, including in direct-sampling mode** | `tools/rtldirect.py` set tuner gain mode only when `direct == 0` and did not bind `rtlsdr_set_agc_mode` at all, so direct-sampling captures inherited an unset, unrecorded and — since librtlsdr has no getter — **unreadable** AGC state. That made a 56.6 dB dongle-to-dongle difference uninterpretable. **An AGC has a tell: peak pinned at exactly full scale, and OFF-brackets that disagree between captures.** Both were present on the louder unit and neither on the quieter one. Bob asked the question that found it |
+
 ## Resolved (kept, so the list is not read as longer than it is)
 
 | decision | how it resolved |
