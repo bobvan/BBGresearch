@@ -259,7 +259,7 @@ swung from −718 to −550 Hz; the corrected pilot read **−590.7, −591.4, �
 — a 7 Hz spread, against the −588.23 ± 4 control, with `f_m` taken from each block's own fold and no
 knowledge of the retune. An estimator that does not care where the LO landed is what "comb-referenced"
 is supposed to mean, and this one earned it under a 170 Hz perturbation.
-TODO(rate step, gain step, 190 MHz, 700 MHz results).
+**All post-test rows above are measured (`posttests.sh`, 2026-09-26 19:14–19:20Z).**
 
 **The drift test, and a third confirmation from the servo's own log.** Over the first 32 blocks the
 apparent pilot moved **−27.5 Hz** (LO warm-up) while the naive grid-indexed pilot moved **+21.2 Hz** —
