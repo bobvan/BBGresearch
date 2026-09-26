@@ -140,6 +140,14 @@ from σ_x (seconds) without the surrounding sentence. **Write `20.2σ`, `ADEV`, 
   serials and names the fix (`rtl_eeprom -s`). (Caleb, 2026-09-24.)
 - **Operating envelope** — the region of gain/level/rate settings inside which a receiver's
   characterisation is valid. `prerun` should assert it; **ADC peak < 0.4** is the RSPduo's.
+- **Sites — the FoB scheme** — observation sites are named **FoB*n*** ("Friend of Bob"), numbered as
+  they join, so any measurement can name where it was taken. **FoB0** = the lab here — the reference
+  site and current home of the bench, sky-view GNSS via the GNSSDO+. **FoB1** = the first remote
+  observation site, where **MadHat** will deploy. The two-node common-view and in-place-commissioning
+  work (`docs/design/indoor-commissioning-alternatives.md`) is FoB0 ↔ FoB1. ⚠ The **names and roles**
+  are publishable; a site's physical **location is NOT** — a deployed site is a private residence, and
+  positions are a NEVER row (CLAUDE.md publishing policy). Refer to a site by its label, never by
+  address, coordinates, or a distance that locates it.
 
 ## The domain
 
