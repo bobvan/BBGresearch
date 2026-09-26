@@ -10,13 +10,13 @@ here and send a change notice (see CLAUDE.md). One line per term; put the reason
 
 Four columns on purpose: a meanings-only table would have passed the δ-vs-ε_duty defect that cost
 90 dB (2026-09-26). **When you introduce a symbol, add it here with its UNITS and whether it is
-reportable or derived, and send a change notice** — the same rule as terms.
+reportable or derived, and send a change notice** — the same rule as terms. And **check the row renders**: escape pipes inside code spans (`\|…\|`) so a formula-bearing cell doesn't split into extra columns — a symbols table is the one table where a malformed row is invisible to the author (who knows what it means) and misleading to the reader, so *does it render as four cells* belongs beside *name the units*.
 
 | symbol | meaning | units | reportable / derived |
 |---|---|---|---|
 | **f_comb** | the **PEROUT frequency** (32 kHz on this bench) — **not** the line spacing, which is 2× it | **frequency**, Hz | the grid everything is indexed on. Say which you mean: the two differ by 2× and only one makes `n`'s parity meaningful. |
 | **δ** | comb-edge asymmetry (SDP0-slaved, two-state) | absolute **time**, ps | **REPORTABLE** — the canonical form (212 ± 20 ps). In the PTTI abstract lineage. **Never quote it bare:** it needs its **SDP0 state** (LOW 212 ps; HIGH falls 881→440 ps), its **band** (measured 1.3–11.2 MHz; a real excess below ~3 MHz), and — if quoted at an RF tune — that tune's **uniqueness ceiling** δ < 0.5/f_RF (417 ps at 1.2 GHz). An **ungated** measurement returns a *mixture* of the two states, not a δ. |
-| **ε_duty** | the dimensionless duty error, argument of `|tan(π·n·ε_duty)|` | dimensionless (ppm) | **DERIVED**, never a result: `ε_duty = δ·f_comb`, so a ppm figure is meaningless without its comb frequency (7.8× spread for one δ across 12.8–100 kHz). |
+| **ε_duty** | the dimensionless duty error, argument of `\|tan(π·n·ε_duty)\|` | dimensionless (ppm) | **DERIVED**, never a result: `ε_duty = δ·f_comb`, so a ppm figure is meaningless without its comb frequency (7.8× spread for one δ across 12.8–100 kHz). |
 | **Δf_LO** | a receiver's additive LO/tune-stage frequency offset at a tune | **frequency**, Hz | reportable, **per-tune per-receiver** (e.g. X310 +3.41 Hz). Cancels in a differential taken **at one tune on one receiver** — it does **NOT** cancel between tunes or between receivers, because it is a property of each. Mistaking it for common is what made a two-tune ε_scale estimate degenerate with reference drift. |
 | **ε_scale** | a receiver's frequency-scale (clock-like) error | fractional, ppm/ppb | bound is reportable (**≤0.070 ppm**, a *cross-receiver* check — and derived **FROM** that agreement, so it **caps the leak rather than independently confirming it**); a point value needs a drift-cancelled measurement (comb-slope preferred, A–B–A second). Leaks sep×ε_scale into a differential. |
 | **r_clock** | comb-slope clock-error estimator (slope, not intercept) | fractional, ppb | **REPORTABLE** — the trusted clock-error estimator (read the comb slope, never the uncorrected carrier). |
@@ -48,6 +48,23 @@ Survey — who also checked her own published `n` values against both convention
 on the PEROUT grid, with only one of her three tunes (30.016 MHz: 938 even on PEROUT, 469 odd on the
 spacing grid) discordant. **That distribution is the worst case** — one discordant point among three
 reads as an outlier to discard rather than as a systematic.
+
+**Survey symbols** (added 2026-09-26). The survey's equivalent of the δ/ε_duty defect is **σ**, which
+carries *three* quantities in three different units across the ledger and the measurement pages:
+
+| symbol | meaning | units | reportable / derived |
+|---|---|---|---|
+| **σ** *(detection)* | detection significance of a correlation peak or pilot line — peak height over a MAD floor | **dimensionless** (a ratio) | **REPORTABLE** — e.g. PN511 ch22 at 20.2σ on 83/83 fields. ⚠ Always written with a numeral attached (`20.2σ`); never bare. |
+| **σ_y(τ)** | Allan deviation (ADEV) — fractional-frequency stability | **dimensionless** (fractional frequency) | **REPORTABLE** — e.g. 9.3e−12 @ τ = 30 s. Prefer spelling "ADEV". |
+| **σ_x(τ)** | time deviation (TDEV) — time stability | **time**, ns or ps | **REPORTABLE** — e.g. 0.023 ns @ τ = 1 s. Prefer spelling "TDEV". |
+| **sd** | ordinary scatter of a measured series | **whatever the series is** — Hz, ppb, dB | reportable *with its unit named*; it is not any of the three σ above. |
+| **half-cell** | half the ambiguity cell of an observable — the largest error it can absorb before the integer changes | **time**, ns or µs | **REPORTABLE in time.** The **distance** form is DERIVED via `d = c·half-cell` (26.3 µs → 7889 m). ⚠ The outdoor→indoor role compares a half-cell against a *displacement*, so time and metres appear in one sentence; convert explicitly, `d/c`. |
+| **discriminant** | on-grid median **minus** mid-grid median | **dB** | **REPORTABLE** — but it is a **CONTRAST between two medians, not the SNR of a line**, and it is capped by the comb's own pedestal. A "+25.7 dB discriminant" and "a line 25.7 dB over the floor" are different quantities in the same unit. |
+| **s** | channel-grid spacing (25 kHz aviation/weather, 10 kHz AM, 200 kHz FM) | **frequency**, Hz | reportable. ⚠ Not seconds — it appears beside `f_comb` in the coincidence rule, where every other quantity is also a frequency. |
+
+⚠ **Bare σ is the survey's retired symbol**, for the same reason as bare ε: three meanings, three
+units, and a *reader* cannot tell 20.2σ (dimensionless detection) from σ_y (fractional frequency)
+from σ_x (seconds) without the surrounding sentence. **Write `20.2σ`, `ADEV`, `TDEV`, or `sd in <unit>`.**
 
 ## The technique
 
