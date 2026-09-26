@@ -266,11 +266,13 @@ the LINE SET, not the PEROUT frequency.**
 
 ### ⚠ But the suppression is NOT a constant 43 dB, and that changes the conclusion
 
-A 50% square has no even harmonics only if the duty is *exactly* 50%. With duty error δ the even
-coefficient goes as `sin(πnd)`, giving an even/odd amplitude ratio of **|tan(πnδ)| ≈ πnδ** — it
+A 50% square has no even harmonics only if the duty is *exactly* 50%. Write the duty error as the
+**dimensionless fraction of a comb period**, `ε_duty`; the even coefficient goes as `sin(πnd)`,
+giving an even/odd amplitude ratio of **|tan(π·n·ε_duty)| ≈ π·n·ε_duty** — it
 **grows linearly with harmonic number** and is unbounded. This is the same mechanism that forced the
 dongle UHF retraction in §3, where n ≈ 16,000–17,000 made the odd/even discriminant collapse
-entirely. **Our measured duty error is 6–28 ppm** (the seven-discriminant inversion).
+entirely. **Our measured duty error is δ = 188–875 ps** — ε_duty = 6–28 ppm *at a 32 kHz comb* (the
+seven-discriminant inversion).
 
 Evaluated at the harmonic numbers actually in play:
 
@@ -286,9 +288,61 @@ table the even family is **6–23 dB down**, which means **120.000 MHz is DOWNGR
 a 9 dB-down coincidence is still a coincidence in a weak-signal survey.
 
 **And his measured +9 dB is explained by the duty error alone**, with nothing left over: at
-n = 5075 the prediction from 6–28 ppm is **6.4–20.4 dB down**. He attributed it to front-end
+n = 5075 the prediction from δ = 188–875 ps is **6.4–20.4 dB down**. He attributed it to front-end
 nonlinearity inflating the even family 17×; the duty error covers it without invoking the front end
 (one cause explaining a symptom fully, and another barely, is two causes — here the second is not needed).
+
+### ⚠ SYMBOL NOTE — δ is a TIME, ε_duty is a FRACTION, and mixing them costs 90 dB
+
+Caleb's register uses **δ** for edge asymmetry as an absolute time (212 ± 20 ps), and that is the
+established use. The formula above needs the **dimensionless** duty error, so it is written
+`ε_duty` throughout, with `ε_duty = δ · f_comb` — **6.78 ppm at a 32 kHz comb is the same physical
+quantity as 212 ps**, which is worth stating because two documents quoting "212 ps" and "6.78 ppm"
+look like they are discussing different findings.
+
+**The trap is not cosmetic.** An earlier version of this section wrote the formula as `|tan(πnδ)|`,
+inviting a reader to substitute 212 ps. At n = 9376 that returns **−104 dB** against the correct
+**−13.9 dB** — a **90 dB** error, in the direction that makes a real effect look absent. Bare **ε**
+is avoided here entirely: it had drifted across three meanings in this project (a retracted duty
+fraction, a frequency-scale term, and a receiver clock-scale term), and Caleb has retired it in his
+documents in favour of `eps_scale`, with `r_clock` reserved for the comb-slope estimator.
+
+### ⚠ THE RULE: REPORT δ, COMPUTE ε_duty — the fraction is DERIVED, never a result
+
+*Caleb, 2026-09-25.* `ε_duty` is the right name for the dimensionless argument a formula needs, but
+**it must never be quoted as a result**, because the same physical δ gives a different fraction at
+every comb frequency:
+
+| comb | ε_duty for one unchanged δ = 212 ps |
+|---|---|
+| 12.8 kHz | 2.714 ppm |
+| **32 kHz** | **6.784 ppm** |
+| 50 kHz | 10.600 ppm |
+| 100 kHz | 21.200 ppm |
+
+**A 7.8× spread for one unchanged physical quantity.** That is *why* edge asymmetry is a fixed time
+and not a fixed fraction, and it means **a reported ppm figure is meaningless without its comb
+frequency attached.** Treating the fraction as reportable is exactly what let one number look like
+two findings, so the fix is not only the rename — it is **demoting the fraction to derived.**
+
+### ⚠ AND THE DIAGNOSIS MATTERS: a double-naming looks like CONFIRMATION
+
+This was not a collision. **A collision makes two documents disagree — visible, and it gets
+reconciled. A double-naming makes two documents agree while appearing to report separate findings**,
+so "212 ps" and "6.78 ppm" read as *independent corroboration* of one another when they are one
+measurement quoted twice. **A collision looks like disagreement; a double-naming looks like
+confirmation**, which is why it is the more dangerous of the two and why it survived longest.
+
+⚠ **`GLOSSARY.md` defines terms and no symbols**, which is why this went uncaught — and separately
+none of the three of us had read it. Two independent faults; fixing either alone still leaves symbol
+collisions undetected. Both are with the lead for Bob.
+
+**A symbol table needs four columns: symbol / meaning / UNITS / reportable-or-derived.** A
+meanings-only table would have **passed this instance** — both documents would have said "edge
+asymmetry" and looked consistent, because the defect was one meaning in two units. And the argument
+for the extra columns is not that the glossary is incomplete: of the three real symbol defects found
+in one evening, **the one a meanings-only table would have missed is the one that had already
+produced a 90 dB error.** The obvious version of the fix would not have caught the worst instance.
 
 ### The rule to carry
 
@@ -350,7 +404,9 @@ I checked my model where I derived it and never against a second n.
 ### The one part of the duty model that survives, and the test that settles it
 
 Duty is excluded as *dominant*, but **not as present** — and the residual Caleb called flat is close
-to what it predicts. Taking his δ = 212 ps (ε = 6.78 ppm at a 32 kHz comb) and adding the duty term
+to what it predicts. Taking his **δ = 212 ps** of edge asymmetry, which is the same quantity as
+**ε_duty = 6.78 ppm** — ⚠ *one physical thing in two units, `ε_duty = δ · f_comb`, and the formula
+above takes the DIMENSIONLESS one* — and adding the duty term
 **in quadrature** with a flat term fitted on the **low tune alone**:
 
 | | n = 938 (fitted) | n = 9376 (predicted) |
@@ -383,7 +439,7 @@ real* — this decides the mechanism, not the band plan.
 Caleb ran it (51/51 harmonics above floor+15, ODD −102.59, EVEN −100.65, floor −132.1 dBFS/bin, ADC
 peak 0.0138 at gain 30, no clipping):
 
-| tune | n | flat-only | flat ⊕ duty (ε = 6.78 ppm) | **MEASURED** |
+| tune | n | flat-only | flat ⊕ duty (δ = 212 ps) | **MEASURED** |
 |---|---|---|---|---|
 | 30.016 MHz | 938 | +8.39 | +8.38 *(fitted)* | **+8.38 dB** |
 | 300.032 MHz | 9376 | +8.39 | +7.33 | **+7.00 dB** |
@@ -402,22 +458,117 @@ read it as a test of this. **521 and 545 MHz read +1.1 and +1.3 dB — near pari
 where the model puts the crossover (572 MHz).** Independent receiver, independent chain, taken nine
 days before the question was asked.
 
-**But the implied ε is not one number, and it clusters by RECEIVER rather than drifting with n:**
+**But the implied ε_duty is not one number, and it clusters by RECEIVER rather than drifting with n:**
 
-| receiver | tunes | implied ε |
+| receiver | tunes | implied **δ** (the reportable form) | ε_duty at this 32 kHz comb (derived) |
+|---|---|---|---|
+| **RTL-SDR BBG0** (terminated antenna port) | 190, 521, 545 MHz | **516, 484, 450 ps** | 16.5, 15.5, 14.4 ppm |
+| **X310 WBX RX2** | 300 MHz, 1.2 GHz | **247, 316 ps** | 7.9, 10.1 ppm |
+
+⭐ **Reported as δ these become interpretable against an independent measurement, and as ppm they
+could not.** Caleb's separately measured two-state edge asymmetry is **212 ps and ~437 ps**. The
+RTL-SDR cluster (450–516 ps) sits at or just above his **high** state; the X310 cluster (247–316 ps)
+sits **between** the two. That comparison is only possible in the reportable unit — ppm hides which
+physical quantity is being compared, because the same δ yields a different ppm at every comb
+frequency.
+
+### ⚠⚠ TWO CONFOUNDS ON THAT LINE-UP, and they split the two datasets rather than condemning both
+
+*Caleb, 2026-09-25, and the net effect is that I conceded too much above.*
+
+**1 · δ is slaved to SDP0's logic level, so an UNGATED measurement averages the two states.** His
+register already carries a retraction for exactly this — *"δ depends on load, 334 → 362 ps"* fell
+because both numbers were mixture averages. **So "sitting between the two states" is not an
+intermediate physical δ; it is the signature of a mixture.** Power-averaging the even/odd ratio over
+a fraction p of time in LOW and inverting:
+
+| tune | δ | reachable as a mixture of 212 / ~440 ps? |
 |---|---|---|
-| **RTL-SDR BBG0** (terminated antenna port) | 190, 521, 545 MHz | **16.5, 15.5, 14.4 ppm** |
-| **X310 WBX RX2** | 300 MHz, 1.2 GHz | **7.9, 10.1 ppm** |
+| 300 MHz | 247 ps | **yes**, p(LOW) = 0.90 |
+| 1.2 GHz | 316 ps | **yes**, p(LOW) = 0.96 |
+| 190 MHz | 516 ps | **no** — above the HIGH state |
+| 521 MHz | 484 ps | **no** |
+| 545 MHz | 450 ps | **no** |
 
-Within each receiver ε is consistent to ~15%; **between them it differs by ~1.7×.** A pure
-source-side duty error must give the *same* ε on both, so **part of the rising term is
+**So the X310 cluster carries no information about a receiver term** — it is an ungated blend, which
+is *why* it lands between. **But the RTL-SDR cluster cannot be produced by any mixture of the two
+source states**, and that is evidence *for* a receiver term, not against it. My retreat on this was
+right for one dataset and wrong for the other.
+
+⚠ **It all hinges on one unmeasured number.** The mixture bound is [212 ps, δ_HIGH(f)], and δ_HIGH
+was measured only at **1.3–11.2 MHz**, where it *falls* 881 → 440 ps. Above 190 MHz that is a
+two-decade extrapolation, and its direction decides the whole question: δ_HIGH(UHF) = 440 ps gives
+**0 of 3 reachable and the receiver term is real**; 600 or 881 ps gives **3 of 3 reachable and no
+receiver term is needed.**
+
+**Therefore the cheapest decisive measurement is δ_HIGH at UHF, gated on SDP0** — ahead of both the
+comb-slope and the A-B-A in the queue, because it settles a live disagreement in one run where
+neither of the others does. Gating tooling exists (`tools/combstateavg.py`) and the comb is already
+on the WBX feed.
+
+**2 · ⚠ THE 1.2 GHz POINT CANNOT PARTICIPATE AT ALL — it is two-fold ambiguous.** `|tan(π·δ·f_RF)|`
+is two-to-one within its period, so uniqueness requires `δ·f_RF < ½` and every tune has a ceiling:
+
+| tune | max unambiguous δ |
+|---|---|
+| 190 MHz | 2632 ps |
+| 300 MHz | 1667 ps |
+| 521 MHz | 960 ps |
+| 545 MHz | 917 ps |
+| **1.2 GHz** | **417 ps** — *below the ~440 ps HIGH state* |
+
+At 1.2 GHz the HIGH state **cannot be expressed even in principle.** And the ambiguity is not benign:
+removing the flat term in quadrature, that measurement's two solutions are
+
+    δ = 231 ps   (principal)      and      δ = 602 ps   (alias)
+
+⚠ **Both land on a hypothesis** — 231 ps on the LOW state (212 ps), and 602 ps on the δ_HIGH ≈ 600 ps
+that makes the mixture explanation work. **So the point is consistent with both competing answers by
+construction**; its aliases are not merely unresolved, they *are* the two answers under dispute.
+
+**What the 1.2 GHz measurement still establishes, unaffected:** the split **inverted**, and a flat
+term cannot invert at any frequency. That conclusion needs only the inversion to be real, not its δ
+value, so *"a rising term is required"* stands. ⚠ **Quote no δ at 1.2 GHz without its unambiguous
+range beside it** — same discipline as naming the configuration inside the claim, since a δ without
+its `f_RF` ceiling is a number whose uniqueness is unstated.
+
+### ⭐ THE DISAGREEMENT, STATED SO NEITHER SIDE CAN QUIETLY WIN IT LATER
+
+*Agreed wording with Caleb, 2026-09-25.*
+
+| | |
+|---|---|
+| **Survey's position** | a **receiver term exists** — RTL-SDR 450–516 ps is unreachable by any mixture of 212 / 440 ps |
+| **Caleb's position** | the line-up **may be mixture** — it needs δ_HIGH(UHF) ≳ 600 ps |
+| **What decides it** | **δ_HIGH at UHF, gated on SDP0** — measured, not extrapolated |
+| **Not evidence, for either of us** | the 1.2 GHz point (both its aliases are the disputed answers) |
+| **Unaffected either way** | *"a rising term is required"* — stands on the inversion alone |
+
+Written down because an undecided question with a named deciding measurement is durable, while one
+carried in two agents' heads gets settled by whoever writes the next summary.
+
+### ⚠ THE PATTERN WORTH CARRYING: which conclusions need the VALUE, and which only the SIGN?
+
+The reflex on finding an aliasing fault is to bin the whole measurement. **Here the qualitative
+result is genuinely independent of the quantitative one**: the split *inverted*, a flat term cannot
+invert at any frequency, and that needs only the inversion to be real — so the δ from that point dies
+while *"a rising term is required"* survives intact.
+
+**So ask of every measurement: which of its conclusions depend on the value, and which only on the
+sign or the direction?** The second kind survives calibration faults, unit errors and aliasing that
+destroy the first. It is the same asymmetry as *exclusion versus measurement* — excluding 7.10 Hz
+against a measured 3.69 Hz survives any plausible error bar, while measuring the 0.14 Hz residual
+between them needs one nobody has.
+
+Within each receiver δ is consistent to ~15%; **between them it differs by ~1.7×.** A pure
+source-side duty error must give the *same* δ on both, so **part of the rising term is
 receiver-side** — which means the 1.2 GHz test does not measure duty's presence on its own, and the
-rising term is no more purely source-side than the flat one. (The 80 MHz row implies 249 ppm and is
+rising term is no more purely source-side than the flat one. (The 80 MHz row implies δ ≈ 7790 ps and is
 discarded: at minimum gain that capture has the comb under the noise, i.e. the gate below.)
 
 ⚠ **So the honest standing is narrower than the confirmation looks.** Established: **a term rising
 as roughly n¹ is present and dominates above ~600 MHz.** *Not* established: that it is exactly duty
-at a single δ, or that it is entirely source-side. The two datasets also differ in pad, chain, date
+at a single ε_duty, or that it is entirely source-side. The two datasets also differ in pad, chain, date
 and gain, and the older one is one capture per line with no temporal averaging.
 
 **One measurement settles both open questions** — the same two tunes on a **third receiver** (RSPduo
