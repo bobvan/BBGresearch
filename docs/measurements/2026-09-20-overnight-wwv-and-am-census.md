@@ -28,7 +28,8 @@ against 1.2 s, and 9.2 Hz bins against 0.95 Hz); the rest is the instrument. The
 unchanged to a free-running dongle at 0.109 s.
 
 The short block is not a free choice: `rtldirect` runs away above 2^19 samples
-([[rtldirect-capture-runaway]]), which caps a 2.4 MS/s capture near 0.218 s. So the
+— cancelling from the libusb callback thread wedges the dongle, so the fix is to cancel
+off-thread behind a hard deadline — which caps a 2.4 MS/s capture near 0.218 s. So the
 gate must scale, or the configuration must change — raising the cap is not available.
 
 ### The worse problem: the gate DISCARDS the measurement

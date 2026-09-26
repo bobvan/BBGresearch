@@ -123,7 +123,7 @@ property for free.
 What *does* change is the PHC↔GPS loop, and that is where the open risk lives — a 2.6× coarser
 quantizer, no `qErr` available in `UBX-TIM-TM2`, and a per-lock standing bias if the loop holds
 its residual below its own tick. See
-[quantization in a closed timing loop](dither-is-a-design-parameter.md).
+[quantization in a closed timing loop](quantization-in-a-closed-timing-loop.md).
 
 ## The plan
 

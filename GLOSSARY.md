@@ -99,11 +99,20 @@ here and send a change notice (see CLAUDE.md). One line per term; put the reason
   it by leap-second offsets (PHC − REALTIME should read +37 s).
 - **Holdover** — how long a local clock keeps time within spec after its reference is
   lost; a backup's job is to extend or replace it.
-- **Jamming / spoofing** — the GNSS-denial threats a backup exists to survive. ⚠ **They subdivide,
-  and the split is the project's central framing** — *local / sub-metro* denial (the routine threat,
-  and BBG's target: the reference still exists, it is just elsewhere, so broadcast carries it across
-  the denial boundary) versus *metro-wide / systemic* loss (every site loses reference together;
-  broadcast only extends holdover, and the circularity objection holds). See
+- **Jamming · spoofing · meaconing** — the GNSS denial and deception threats a backup exists to
+  survive. *Jamming* floods the band with noise to overpower the satellite signal and deny a fix —
+  the crude, common threat and the basic reason a backup is needed. *Spoofing* transmits counterfeit
+  satellite signals so the receiver computes a false position or time while believing its fix is valid
+  — deception rather than denial. *Meaconing* intercepts the genuine GNSS signal and rebroadcasts it,
+  delayed and at higher power, so nearby receivers lock onto the authentic-but-relayed copy and take a
+  position/time offset set by the relay's delay and location; because it replays the real signal rather
+  than forging one, it slips past authentication that checks a signal is genuine but not that it arrived
+  by the right path — the receiver reads a plausible fix while appearing to work normally (a portmanteau
+  of *masking beacon*; [Wikipedia](https://en.wikipedia.org/wiki/Meaconing)).
+  ⚠ **These subdivide by SCALE, and the split is the project's central framing** — *local / sub-metro*
+  denial (the routine threat, and BBG's target: the reference still exists, it is just elsewhere, so
+  broadcast carries it across the denial boundary) versus *metro-wide / systemic* loss (every site
+  loses reference together; broadcast only extends holdover, and the circularity objection holds). See
   `docs/design/gnss-failure-classes.md`.
 - **LF · MF · VLF — get these right, we had them wrong** (Bob, 2026-09-06: *"I've been sloppy when
   I said 'VLF.' We're not going that low."*):
