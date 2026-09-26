@@ -422,3 +422,50 @@ still defines no symbols would have passed the δ/ε_duty 90 dB defect. Both wer
 for that reason, and both were done — the Symbols section landed the same day with a **units**
 column, which then caught two further defects within two days (`f_comb`'s factor-of-2 ambiguity and
 `σ`'s three-meanings-three-units). **The pair is closed; neither half would have sufficed.**
+
+
+## Postscript: the un-indexing verified clean, and a false alarm about it diagnosed
+
+**2026-09-26.** I reported that a dark memory had supplied load-bearing evidence — that
+`+25.7 dB` existed only in the un-indexed `comb-reaches-uhf` and "appears nowhere in `docs/`".
+**That was wrong, and the un-indexing was sound.** Recorded because the false alarm is more
+instructive than the thing it alarmed about.
+
+**The end state, checked mechanically rather than by re-reading the process.** Nothing was
+deleted in the cleanup, so the dark set is computable: files on disk minus files referenced in
+`MEMORY.md`. That is **72 dark of 179**. Extracting the distinctive figures from each dark
+memory's `description:` and searching all of `docs/` for them:
+
+> **0 of 72** dark files have a headline figure with no home in `docs/`.
+
+So every un-indexed entry's distilled claim is findable in the committed record. That is an
+independent confirmation of the end state, which is worth more than the disposition doc's
+record that the gate passed — a fresh check of what is true now, rather than a re-reading of
+what was decided then.
+
+**How the false alarm happened, which is the part to keep.** `grep -rn "25.7" docs/` returns
+**13 hits, four of them in the very file I claimed lacked it**. I had piped it through
+`head -5`, and the hits I needed were beyond the fifth line. **My own output filter removed the
+evidence, and I read the truncated result as an absence.**
+
+That is *aggregation hides the signal* — "an aggregation chosen for readability repeatedly
+removed the thing the check existed to find" — committed by someone who had that rule loaded, in
+a passage correcting two earlier errors. The specific form is worth naming because `head` is
+reached for reflexively:
+
+- **Never conclude an absence from a truncated search.** `head`, `| head -n`, `tail`, and any
+  `--max-count` make a negative result meaningless. If the question is *"is this anywhere?"*, the
+  only safe reductions are `wc -l` and `-c`, which cannot hide a hit.
+- **And a negative from one place is not a negative.** The claim was "nowhere in `docs/`" on the
+  strength of one truncated grep. `negatives-need-their-bound` applies to one's own greps, not
+  only to literature searches.
+
+**Also corrected here rather than in git history:** the commit message of `df3bd1c` asserts
+"+25.7 dB appears NOWHERE in docs/" and that a dark file was load-bearing. Both are false. The
+message is not rewritten — history is kept — so this is where the correction lives, per the
+same rule that keeps retracted measurements in place with a dated amendment.
+
+**What the episode does not overturn:** the threshold argument for restating the UHF headline is
+unaffected and is now better sourced, because every number in it — 25.7 dB, no pad, high-pass
+fitted, antenna port terminated, and the filter's +25.6 dB UHF lift — cites
+`docs/measurements/2026-09-16-comb-reaches-uhf.md` rather than a memory.
