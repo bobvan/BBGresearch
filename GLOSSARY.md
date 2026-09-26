@@ -25,6 +25,30 @@ reportable or derived, and send a change notice** — the same rule as terms.
 ⚠ Bare **ε** is retired: it drifted across a retracted `|tan(π·n·ε)|` duty fraction, a frequency-scale
 term, and a clock-scale term — always qualify (`ε_duty`, `ε_scale`) or use `r_clock`.
 
+⚠ **`n` and `ε_duty` must be on the SAME `f_comb`, and a mixed pairing lands on the other SDP0
+state.** The physical observable is `|tan(π·δ·f_RF)|`, and `n·ε_duty = δ·f_RF` — so a *consistent*
+convention change is **self-cancelling** (PEROUT or line-spacing, both recover δ = 212 ps). The
+danger is **mixing** them:
+
+| pairing | recovered δ |
+|---|---|
+| consistent, either grid | **212.0 ps** ✓ |
+| `n` on the 64 kHz grid, `ε_duty = δ·32 kHz` | **424.0 ps** — ×2 |
+| `n` on the 32 kHz grid, `ε_duty = δ·64 kHz` | 106.0 ps — ×½ |
+
+**424 ps against the measured HIGH state of 437 ps is a ratio of 2.06.** So the ×2 slip does not
+return a wrong-*looking* number — **it returns the other SDP0 state**, and would read as a physical
+finding about state-dependence while corroborating the very structure it was corrupting. The ×½
+direction (106 ps) sits near no state and would be caught; only one of the two mixing directions is
+camouflaged, which is the one to guard.
+
+Parity is a *separate* hazard from this one and is genuinely convention-dependent: window selection
+must be done on the PEROUT grid (see the `n` row). Credit for the state-collision observation:
+Survey — who also checked her own published `n` values against both conventions and confirmed them
+on the PEROUT grid, with only one of her three tunes (30.016 MHz: 938 even on PEROUT, 469 odd on the
+spacing grid) discordant. **That distribution is the worst case** — one discordant point among three
+reads as an outlier to discard rather than as a systematic.
+
 ## The technique
 
 - **Timing watermark** — the composite of everything injected into the antenna-to-SDR
