@@ -125,7 +125,7 @@ No margin, no probability, no dependence on how well anything is disciplined —
 
 ### Which frequencies are available
 
-`f_c` must have an integer-nanosecond period dividing one second ([[comb-period-must-divide-one-second]]),
+`f_c` must have an integer-nanosecond period dividing one second ([the comb/PPS alignment rule](phc-phase-vs-syntonization.md)),
 so `f_c` divides `10⁹ = 2⁹ × 5⁹`. The **odd** divisors are exactly the powers of five.
 
 | f_c (Hz) | per_ns | SYSTIM ticks | reach vs 32 kHz | ambiguity | pulse window | collisions |
@@ -224,7 +224,7 @@ as absent and has no way to know why.
 
 **78 125 Hz is a strictly-better drop-in for 32 kHz**: +7.8 dB of reach, no raster collisions, an
 exact tick boundary, and a ±3.2 µs pulse window that is still **13× the worst quoted pulse-edge
-noise** (~±250 ns, [[atomichron-reference-swap]]).
+noise** (~±250 ns, [the AtomiChron reference swap](../measurements/2026-09-13-atomichron-reference-swap.md)).
 
 **390 625 Hz is the UHF-reach option**, and it is the one to compare against 500 kHz rather than
 500 kHz against 200 kHz. Its ±640 ns window is only ~2.6× the worst pulse noise, so it inherits
@@ -332,8 +332,8 @@ inside. A reader shown only reach-versus-window will not think to spend availabi
 **And availability has a price already characterised elsewhere.** Gated-out measurements are
 measurements you do not have, so a gate rejecting a fraction `g` stretches the effective
 re-observation interval by `1/(1−g)`. That feeds straight into the holdover requirement, where
-sub-ns holdover needs re-observation about every 130 s ([[ch26-overnight-holdover]]), and thence
-into the oscillator class ([[bbg-accuracy-goals]]):
+sub-ns holdover needs re-observation about every 130 s ([the carrier viability ledger](../carrier-viability-ledger.md)), and thence
+into the oscillator class (the accuracy-goals section of `CLAUDE.md`):
 
 | gate rejects | cadence stretch | verdict |
 |---|---|---|

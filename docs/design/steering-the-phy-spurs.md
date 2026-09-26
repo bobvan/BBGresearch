@@ -73,7 +73,8 @@ range with the crystal's own error**, because the servo must absorb both.
 | OCXO | ±0.1 ppm | ±62.4 ppm |
 
 > **This is a new argument for a better oscillator, and it is independent of the accuracy one.**
-> [[bbg-accuracy-goals]] concluded a TCXO is adequate for a 10 ns PTP product and is *not* the
+> The accuracy-goals section of `CLAUDE.md` concluded a TCXO is adequate for a 10 ns PTP product
+> and is *not* the
 > binding constraint. That still holds — but if the crystal offset becomes a *control input*,
 > the oscillator's error is no longer just noise to be corrected, it is **budget consumed from a
 > steering range we want to spend elsewhere.** A plain crystal leaves half the range; a TCXO

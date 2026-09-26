@@ -12,7 +12,9 @@ UHF/VHF TV directional aimed at Willis/Hancock; it has essentially no HF respons
 Every apparent frequency from those blocks is therefore a **noise argmax, not a carrier**.
 That is why they scatter from −9769 to +3219 ppb: a ±200 Hz search window gives a noise
 argmax sd of `W/√3` ≈ 231 Hz ≈ 23,000 ppb at 10 MHz, which is the observed spread.
-See [[windowed-argmax-returns-the-carrier]].
+A window *maximum* against a global median is an extreme-value test wearing an SNR test's
+clothes, so the threshold must know how many bins it searched (`CLAUDE.md` carries this as a
+recognition row).
 
 **So the +0.12 ppb vs +280 ppb question is untouched by this run and needs an HF-capable
 antenna on the receiver that carries the injector.**
@@ -51,7 +53,8 @@ a toggle reading 12.56 dB and then 8.11 dB minutes apart with tight brackets bot
 **A selection trap, recorded because it nearly set the whole run:** an auto-selector that
 picked the *smallest spread* chose 0.2 s — where the comb reads 2.06 dB against an OFF
 baseline of ~2.2, i.e. absent. **A quantity that is best when the signal is GONE is not a
-quality metric** ([[effort-is-not-error]]). It also seeded its best-so-far on the first
+quality metric** — a quantity that gets *larger* when things get *better* is not an error
+metric, and `CLAUDE.md` carries the general form as a recognition row. It also seeded its best-so-far on the first
 iteration unconditionally, so its usability floor never applied to that candidate.
 
 ## Suggestive, NOT established: the comb fit is noisier at the on-line tune

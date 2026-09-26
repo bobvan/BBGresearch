@@ -38,7 +38,7 @@ The measurement is the **RTL-SDR through its R820T tuner at 518 MHz**. Tonight's
 phase 2 runs on two different paths:
 
 * **WWV on the dongle at 2.5/5/10 MHz in DIRECT SAMPLING** — which bypasses the
-  R820T tuner entirely ([[rtlsdr-direct-sampling-works]]). The compression point that
+  R820T tuner entirely ([direct sampling on the dongle](../design/lo-free-hf-timestamping.md)). The compression point that
   desensed ch26 is inside a tuner that is not in that signal path.
 * **The AM census on the X310 BasicRX** — a different receiver, different front end,
   different gain.

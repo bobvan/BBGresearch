@@ -6,7 +6,7 @@ LO-free, GNSS-disciplined, hardware-timestamped — 2.0 MS/s, 1.05 s analysed,
 frequencies scanned throughout. `tools/wwvrun.py`. **Confidence:** measured.
 
 Every frequency is below 62.5 MHz, so k = 0 and the comb's sideband artefact
-([[comb-phase-modulation-4400hz]]) is identically absent. This is the only band
+([the 4.4 kHz comb sideband](2026-09-18-comb-phase-modulation-4.4kHz.md)) is identically absent. This is the only band
 where an absolute comb-referenced number is safe, which is why the test was run
 here.
 
