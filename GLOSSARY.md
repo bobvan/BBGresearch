@@ -10,7 +10,7 @@ here and send a change notice (see CLAUDE.md). One line per term; put the reason
 
 Four columns on purpose: a meanings-only table would have passed the δ-vs-ε_duty defect that cost
 90 dB (2026-09-26). **When you introduce a symbol, add it here with its UNITS and whether it is
-reportable or derived, and send a change notice** — the same rule as terms.
+reportable or derived, and send a change notice** — the same rule as terms. And **check the row renders**: escape pipes inside code spans (`\|…\|`) so a formula-bearing cell doesn't split into extra columns — a symbols table is the one table where a malformed row is invisible to the author (who knows what it means) and misleading to the reader, so *does it render as four cells* belongs beside *name the units*.
 
 | symbol | meaning | units | reportable / derived |
 |---|---|---|---|
