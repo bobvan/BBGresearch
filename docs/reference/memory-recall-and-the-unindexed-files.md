@@ -246,7 +246,7 @@ this project qualify:
 |---|---|---|
 | `MEMORY.md` | it is the recall index | changes on every graduation or un-indexing |
 | `CLAUDE.md` | auto-loaded project instructions | changes when a rule or the hive model changes |
-| ~~`GLOSSARY.md`~~ | ~~required reading at session start~~ | **WRONG — see the test result below. It is not loaded at all.** |
+| `GLOSSARY.md` | **auto-loaded since 2026-09-26** (`@GLOSSARY.md` import in `CLAUDE.md`) | ⚠ was *required reading*, which loaded nothing — see the test result below. Now genuinely auto-loaded, so its failure mode has **changed from ABSENCE to STALENESS** and the two-mechanism rule applies to it: notice for the running session, fast-forward for the next. |
 
 The tell is identical in all three: the copy in context looks authoritative and current, and
 carries no marker distinguishing it from the live file on disk. `CLAUDE.md`'s identity model was
@@ -392,3 +392,33 @@ genuinely auto-loaded, genuinely go stale mid-session, and genuinely need both h
 the notice for the running session, the committed file for the next. That was observed twice and is
 not affected by this correction. What is corrected is only the membership of the list: the set is
 **two files, not three.**
+
+
+## Postscript: the loading defect was fixed at the loader, and that changes the taxonomy
+
+**2026-09-26, later the same day.** Bob asked how to make "required reading" real, and the answer
+was a Claude Code **`@GLOSSARY.md` import** in `CLAUDE.md` — which inlines the file into every
+session at launch and re-injects it after compaction, exactly as the instruction files are.
+
+So `GLOSSARY.md` has **moved between the two categories above**, and its failure mode moved with it:
+
+| | before | after |
+|---|---|---|
+| mechanism | required reading (an instruction, loading nothing) | **auto-loaded** (an import) |
+| fails by | **absence** — no definition, no signal one is missing | **staleness** — the old definition, with full apparent authority |
+| after compaction | not re-injected; a manual read is lost | **re-injected** |
+| the fix | make the read structural | notice for the running session, **fast-forward for the next** |
+
+**Note which option was taken.** Three were on the table: a loud startup check, an injection hook,
+or carrying the term list inside `CLAUDE.md`. The chosen fix is closest to the third and better than
+it — the import reuses the mechanism already proven to load and survive compaction, without
+duplicating the content into `CLAUDE.md` where it would then need keeping in sync. **A fix that
+moves a file into an existing working mechanism beats one that adds a new mechanism**, and it is
+worth recording that the cheapest of the three candidates was also the right one.
+
+**What this does not fix, and the distinction matters:** the loading defect and the *missing symbol
+table* were a companion pair, and only the first is now closed. A glossary that loads reliably and
+still defines no symbols would have passed the δ/ε_duty 90 dB defect. Both were put to Bob together
+for that reason, and both were done — the Symbols section landed the same day with a **units**
+column, which then caught two further defects within two days (`f_comb`'s factor-of-2 ambiguity and
+`σ`'s three-meanings-three-units). **The pair is closed; neither half would have sufficed.**
