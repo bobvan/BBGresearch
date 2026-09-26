@@ -19,7 +19,7 @@ from the record. It has to be measured now.
 Against the 32 kHz comb:
 
     112.00  h=3500.0000  ON GRID   <- the suspect; a comb line lands exactly here
-    108.40  h=3387.5000  MID-GRID  <- DPA Du Page, a REAL VOR (range withheld)
+    108.40  h=3387.5000  MID-GRID  <- DPA Du Page, a REAL off-air VOR, not our injector
     110.00  h=3437.5000  MID-GRID  <- the survey's other "VOR" line
     111.60  h=3487.5000  MID-GRID  <- IKK Kankakee, real
 
