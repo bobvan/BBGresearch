@@ -7,11 +7,39 @@ usage: ch22_final.py anchor_v3.jsonl ts2phc_freq.txt [--skip-first-hour]"""
 import sys, json, numpy as np
 NOM=518309440.559; CTRL=(-588.23,4.0); COMB=32000.0; M_ORDER=8
 jl, ts = sys.argv[1], sys.argv[2]; skip = "--skip-first-hour" in sys.argv
+def block_ok(r, gi_med, fm_med):
+    """Quality gate, stated so it can be audited: a block is used only if the comb grid fit is healthy.
+    Fires on PHC-servo transients (2026-09-26 18:32:41Z: a ~5 ms offset step, minutes of ppm-level slew),
+    during which the comb spacing and f_m are off-nominal and the fit locks onto garbage without erroring."""
+    s = r.get("sawtooth") or {}
+    return (r.get("validated", 0) >= 60 and abs(r.get("r_ppm", 1e9)) <= 0.5 and s.get("m") is not None
+            and abs(s.get("f_m_hz", 0) - fm_med) <= 60.0 and abs(r.get("pilot_off_hz", 1e9) - gi_med) <= 300.0)
+
+def servo_transients(log, ppb_thresh=100000.0):
+    """Windows where |freq - median| > thresh, from the ts2phc journal series. Returns [(t0, t1, worst)]."""
+    import numpy as _np
+    mb = float(_np.median(log[:, 1])); bad = _np.abs(log[:, 1] - mb) > ppb_thresh
+    out = []; i = 0
+    while i < len(log):
+        if bad[i]:
+            j = i
+            while j + 1 < len(log) and bad[j + 1]: j += 1
+            out.append((log[i, 0], log[j, 0], float(log[i:j + 1, 1][_np.argmax(_np.abs(log[i:j + 1, 1] - mb))])))
+            i = j + 1
+        else: i += 1
+    return out
+
 rows=[json.loads(l) for l in open(jl)]
 rows=[r for r in rows if "pilot_app_off_hz" in r and (r.get("sawtooth") or {}).get("m") is not None]
 rows.sort(key=lambda r:r["file"])
 if skip: rows=[r for r in rows if r["t_block"]-rows[0]["t_block"]>=3600]
 log=np.array([[float(a),float(b)] for a,b in (l.split() for l in open(ts) if l.strip())])
+import time as _time
+_gi_med=float(np.median([r["pilot_off_hz"] for r in rows])); _fm_med=float(np.median([r["sawtooth"]["f_m_hz"] for r in rows if (r.get("sawtooth") or {}).get("f_m_hz")]))
+_all=len(rows); _bad=[r for r in rows if not block_ok(r,_gi_med,_fm_med)]; rows=[r for r in rows if block_ok(r,_gi_med,_fm_med)]
+print(f"GATE: {len(rows)} of {_all} blocks pass (validated>=60, |r-1|<=0.5 ppm, sawtooth found, |f_m-median|<=60 Hz, |grid-indexed-median|<=300 Hz); excluded: {', '.join(r['file'][4:9] for r in _bad) or 'none'}")
+for t0,t1,w in servo_transients(log):
+    print(f"  SERVO TRANSIENT in the journal: {_time.strftime('%H:%M:%SZ',_time.gmtime(t0))}-{_time.strftime('%H:%M:%SZ',_time.gmtime(t1))} ({t1-t0:.0f} s), worst freq {w:+.0f} ppb")
 T=np.array([r["t_block"] for r in rows]); adj=-np.interp(T,log[:,0],log[:,1])*1e-9   # APPLIED = -printed (ts2phc prints -adj)
 cover=(T>=log[0,0])&(T<=log[-1,0])
 fm_j=32000*np.mod(1953.125/(1.0+adj),1.0)                                                # N_eff = P/(tick*(1+adj)): DIVIDE

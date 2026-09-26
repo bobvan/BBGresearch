@@ -7,6 +7,34 @@ rows = [json.loads(l) for l in open(sys.argv[1])]
 TS2PHC = sys.argv[2] if len(sys.argv) > 2 else None      # optional: "epoch ppb" per line from journalctl
 rows = [r for r in rows if "pilot_app_off_hz" in r and r.get("validated", 0) >= 40]
 rows.sort(key=lambda r: r["file"])
+def block_ok(r, gi_med, fm_med):
+    """Quality gate, stated so it can be audited: a block is used only if the comb grid fit is healthy.
+    Fires on PHC-servo transients (2026-09-26 18:32:41Z: a ~5 ms offset step, minutes of ppm-level slew),
+    during which the comb spacing and f_m are off-nominal and the fit locks onto garbage without erroring."""
+    s = r.get("sawtooth") or {}
+    return (r.get("validated", 0) >= 60 and abs(r.get("r_ppm", 1e9)) <= 0.5 and s.get("m") is not None
+            and abs(s.get("f_m_hz", 0) - fm_med) <= 60.0 and abs(r.get("pilot_off_hz", 1e9) - gi_med) <= 300.0)
+
+def servo_transients(log, ppb_thresh=100000.0):
+    """Windows where |freq - median| > thresh, from the ts2phc journal series. Returns [(t0, t1, worst)]."""
+    import numpy as _np
+    mb = float(_np.median(log[:, 1])); bad = _np.abs(log[:, 1] - mb) > ppb_thresh
+    out = []; i = 0
+    while i < len(log):
+        if bad[i]:
+            j = i
+            while j + 1 < len(log) and bad[j + 1]: j += 1
+            out.append((log[i, 0], log[j, 0], float(log[i:j + 1, 1][_np.argmax(_np.abs(log[i:j + 1, 1] - mb))])))
+            i = j + 1
+        else: i += 1
+    return out
+
+_gi_med = float(np.median([r["pilot_off_hz"] for r in rows]))
+_fms = [r["sawtooth"]["f_m_hz"] for r in rows if (r.get("sawtooth") or {}).get("f_m_hz")]
+_fm_med = float(np.median(_fms)) if _fms else 0.0
+if _fms:
+    _n0 = len(rows); rows = [r for r in rows if block_ok(r, _gi_med, _fm_med)]
+    print(f"GATE: {len(rows)} of {_n0} blocks pass the comb-fit quality gate")
 L = np.array([r["df_LO_hz"] for r in rows]); Pp = np.array([r["pilot_app_off_hz"] for r in rows])
 G = np.array([r["pilot_off_hz"] for r in rows]); EV = np.array([r["lvl_even_db"] - r["lvl_odd_db"] for r in rows])
 R = np.array([r["r_ppm"] for r in rows]); D = L - Pp
