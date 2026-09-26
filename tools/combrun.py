@@ -427,6 +427,12 @@ def block(a, nfft, tune, carrier_hz, index=0):
                        "n_trimmed": (cr or {}).get("n_trimmed"),
                        "parity": (cr or {}).get("parity"),
                        "lo_err_hz": (cr or {}).get("lo_err_hz"),
+                       # retain a plottable sample of the fit inputs (see _sample_lines) plus
+                       # the RAW slope/intercept, so a future run's (n,f) scatter is re-drawable
+                       "lines": (cr or {}).get("lines"),
+                       "lines_total": (cr or {}).get("lines_total"),
+                       "slope_hz_per_n": (cr or {}).get("slope_hz_per_n"),
+                       "intercept_hz": (cr or {}).get("intercept_hz"),
                        "interferer": (cr or {}).get("interferer"),
                        "anchor_hz": (anchor or {}).get("hz"),
                        "anchor_snr_db": (anchor or {}).get("snr_db"),
