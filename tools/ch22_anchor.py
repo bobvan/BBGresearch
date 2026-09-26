@@ -83,26 +83,33 @@ def analyse(path, fc=519.0e6, rate=2.4e6, verbose=True):
                 dlt = 0.5 * (y0 - y2) / (y0 - 2 * y1 + y2) if (y0 - 2 * y1 + y2) < 0 else 0.0
                 pk.append((b, (b + 0.5 + dlt) * binw, float(y1)))                   # (cell, refined phase Hz, level)
         ph = np.array(sorted(p_ for _, p_, _ in pk))
-        # consecutive orders: keep the run of peaks whose spacings all lie in 1.5-4 kHz
-        gaps = np.diff(ph); good = (gaps > 1500) & (gaps < 4000)
-        if good.sum() >= 2:
-            idx = np.where(good)[0]; run = [idx[0]]
-            for j in idx[1:]:
-                if j == run[-1] + 1: run.append(j)
-            pts = ph[run[0]:run[-1] + 2]                              # phases of consecutive orders
-            k = np.arange(len(pts)); fm = float(np.polyfit(k, pts, 1)[0])  # least-squares spacing
+        gaps = np.diff(ph); cand = gaps[(gaps > 1000) & (gaps < 8000)]
+        if len(cand) >= 2:
+            fm0 = float(np.median(cand))                                # dominant spacing
+            # keep peaks whose offset from the strongest one is an integer number of fm0 (within 8%)
+            p0 = [p_ for _, p_, lv in pk if lv == max(l for _, _, l in pk)][0]
+            k_all = (ph - p0) / fm0; keep_i = np.abs(k_all - np.round(k_all)) < 0.08
+            pts = ph[keep_i]; k = np.round((pts - p0) / fm0)
+            if len(pts) >= 3:
+                fm = float(np.polyfit(k, pts, 1)[0])                    # least squares over CONSISTENT orders only
+            else:
+                fm = fm0
             _M = (NOM / COMB) * COMB * A_PP_S; _m = int(round(_M))
             _dl = float(np.median([r[4] for r in rows]))
             _c = [(_dl % COMB) - _m * fm, (_dl % COMB) - COMB - _m * fm, (_dl % COMB) + COMB - _m * fm]
             saw = {"f_m_hz": fm, "f_m_n": int(len(pts)), "M": _M, "m": _m, "m_fm_hz": _m * fm,
-                   "df_LO_rf_F_hz": min(_c, key=abs), "peak_phases_hz": [float(v) for v in pts]}
+                   "df_LO_rf_F_hz": min(_c, key=abs), "peak_phases_hz": [float(v) for v in pts],
+                   "rejected_peaks": int(len(ph) - len(pts))}
     except Exception as _e:
         saw = {"err": repr(_e)[:160]}
     out["sawtooth"] = saw
     if pil:
         true = (pil["hz"] - dflo) / rr
         if saw and "m" in saw:
-            out["pilot_F_off_hz"] = (pil["hz"] - saw["df_LO_rf_F_hz"]) / rr - NOM
+            # NOT divided by r: df_LO_rf_F was taken from lines that bracket the pilot, so it already
+            # carries the scale term at this frequency; dividing again applied it twice (-52 Hz bias,
+            # +-11 Hz per-block scatter from r's 0.02 ppm noise, and a spurious drift as r settled).
+            out["pilot_F_off_hz"] = pil["hz"] - saw["df_LO_rf_F_hz"] - NOM
         dflo_rf = pil["hz"] - (NOM + CONTROL[0]) * rr             # RF-path LO offset IF the control is right
         out["df_LO_rf_from_control_hz"] = dflo_rf
         out["grid_displacement_hz"] = dflo - dflo_rf                  # comb grid vs true harmonic grid
