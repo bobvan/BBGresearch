@@ -472,6 +472,66 @@ sits **between** the two. That comparison is only possible in the reportable uni
 physical quantity is being compared, because the same δ yields a different ppm at every comb
 frequency.
 
+### ⚠⚠ TWO CONFOUNDS ON THAT LINE-UP, and they split the two datasets rather than condemning both
+
+*Caleb, 2026-09-25, and the net effect is that I conceded too much above.*
+
+**1 · δ is slaved to SDP0's logic level, so an UNGATED measurement averages the two states.** His
+register already carries a retraction for exactly this — *"δ depends on load, 334 → 362 ps"* fell
+because both numbers were mixture averages. **So "sitting between the two states" is not an
+intermediate physical δ; it is the signature of a mixture.** Power-averaging the even/odd ratio over
+a fraction p of time in LOW and inverting:
+
+| tune | δ | reachable as a mixture of 212 / ~440 ps? |
+|---|---|---|
+| 300 MHz | 247 ps | **yes**, p(LOW) = 0.90 |
+| 1.2 GHz | 316 ps | **yes**, p(LOW) = 0.96 |
+| 190 MHz | 516 ps | **no** — above the HIGH state |
+| 521 MHz | 484 ps | **no** |
+| 545 MHz | 450 ps | **no** |
+
+**So the X310 cluster carries no information about a receiver term** — it is an ungated blend, which
+is *why* it lands between. **But the RTL-SDR cluster cannot be produced by any mixture of the two
+source states**, and that is evidence *for* a receiver term, not against it. My retreat on this was
+right for one dataset and wrong for the other.
+
+⚠ **It all hinges on one unmeasured number.** The mixture bound is [212 ps, δ_HIGH(f)], and δ_HIGH
+was measured only at **1.3–11.2 MHz**, where it *falls* 881 → 440 ps. Above 190 MHz that is a
+two-decade extrapolation, and its direction decides the whole question: δ_HIGH(UHF) = 440 ps gives
+**0 of 3 reachable and the receiver term is real**; 600 or 881 ps gives **3 of 3 reachable and no
+receiver term is needed.**
+
+**Therefore the cheapest decisive measurement is δ_HIGH at UHF, gated on SDP0** — ahead of both the
+comb-slope and the A-B-A in the queue, because it settles a live disagreement in one run where
+neither of the others does. Gating tooling exists (`tools/combstateavg.py`) and the comb is already
+on the WBX feed.
+
+**2 · ⚠ THE 1.2 GHz POINT CANNOT PARTICIPATE AT ALL — it is two-fold ambiguous.** `|tan(π·δ·f_RF)|`
+is two-to-one within its period, so uniqueness requires `δ·f_RF < ½` and every tune has a ceiling:
+
+| tune | max unambiguous δ |
+|---|---|
+| 190 MHz | 2632 ps |
+| 300 MHz | 1667 ps |
+| 521 MHz | 960 ps |
+| 545 MHz | 917 ps |
+| **1.2 GHz** | **417 ps** — *below the ~440 ps HIGH state* |
+
+At 1.2 GHz the HIGH state **cannot be expressed even in principle.** And the ambiguity is not benign:
+removing the flat term in quadrature, that measurement's two solutions are
+
+    δ = 231 ps   (principal)      and      δ = 602 ps   (alias)
+
+⚠ **Both land on a hypothesis** — 231 ps on the LOW state (212 ps), and 602 ps on the δ_HIGH ≈ 600 ps
+that makes the mixture explanation work. **So the point is consistent with both competing answers by
+construction**; its aliases are not merely unresolved, they *are* the two answers under dispute.
+
+**What the 1.2 GHz measurement still establishes, unaffected:** the split **inverted**, and a flat
+term cannot invert at any frequency. That conclusion needs only the inversion to be real, not its δ
+value, so *"a rising term is required"* stands. ⚠ **Quote no δ at 1.2 GHz without its unambiguous
+range beside it** — same discipline as naming the configuration inside the claim, since a δ without
+its `f_RF` ceiling is a number whose uniqueness is unstated.
+
 Within each receiver δ is consistent to ~15%; **between them it differs by ~1.7×.** A pure
 source-side duty error must give the *same* δ on both, so **part of the rising term is
 receiver-side** — which means the 1.2 GHz test does not measure duty's presence on its own, and the
