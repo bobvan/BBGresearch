@@ -244,11 +244,30 @@ def clock_ratio(P, L, n, fc, rate, S_bins, b0_bins, binhz, nlines=41, comb_hz=No
     # the slope is fitted from differences in n and so is immune, while the intercept shifts by
     # exactly one spacing, -32,000 Hz, which no control would miss.
     #
-    # What makes it worth a guard rather than a footnote: the RSPduo's measured LO offset at one
-    # tune is -15,993 Hz against a COMB/2 = 16,000 Hz limit -- a margin of SEVEN HERTZ -- while
-    # Survey measured BBG0's Delta_f_LO drifting +18 Hz per 60 s as it warms.  So a receiver can
-    # CROSS the boundary partway through a run, flipping the comb index by one and stepping the
+    # What makes it worth a guard rather than a footnote: the comb grid BBG0 RECEIVES at 519 MHz
+    # is displaced -13,950 +- 6 Hz from nominal on all 71 lines (Survey, 32 blocks, 0.07 Hz rms),
+    # leaving 2,050 Hz of the 16,000 Hz margin -- 87% of the way to mislabelling -- while Survey
+    # also measured Delta_f_LO drifting +18 Hz per 60 s as BBG0 warms.  So a receiver can CROSS
+    # the boundary partway through a run, flipping the comb index by one and stepping the
     # intercept by 32 kHz mid-dataset, with the slope looking perfect either side.
+    #
+    # ⚠ CORRECTED 2026-09-26: an earlier version of this comment cited "the RSPduo's measured LO
+    # offset of -15,993 Hz, a margin of SEVEN HERTZ".  DO NOT REINSTATE THAT NUMBER.  It is
+    # retracted twice over by our own earlier work:
+    #   * 2026-09-22-wwv-tune-test-blocked-by-antenna.md diagnosed -15,993.4 Hz as EXACTLY HALF A
+    #     SPACING (-0.4998), i.e. the comb-grid-half-spacing-degeneracy -- fit_grid locked onto
+    #     the MIDPOINTS on an arm whose discriminant was 1.89 dB, essentially no comb.  Expected
+    #     there was +4,000 Hz.  A degenerate fit onto empty spectrum returns a beautifully small
+    #     residual, which is why it looked like the GOOD arm.
+    #   * 2026-09-18-comb-offset-is-not-an-LO.md had already shown the intercept is not an LO
+    #     offset at all, by measuring it on a BasicRX -- no mixer, no synthesiser, so an LO term
+    #     CANNOT EXIST -- where the fit correctly returned -0.09 to -0.32 Hz at 0.0006 Hz
+    #     residual, then +4,388 Hz above ~62 MHz, agreeing with the RSPduo's +4,406 Hz at 80 MHz.
+    #     Two architectures, one with a mixer and one without, 21 Hz apart on a 4.4 kHz offset:
+    #     the quantity belongs to the COMB or the INJECTOR PATH, not to any receiver's LO.
+    # Half a spacing IS 16,000 Hz, so any hypothesis whose signature is "displacement near
+    # 16,000" collides with this degeneracy and must rule it out FIRST -- check the discriminant
+    # before believing an intercept.
     #
     # DETECTION, not avoidance: because the step is exactly +-COMB and the slope is unaffected,
     # a jump of ~one spacing in `intercept_hz` between consecutive blocks IS the signature.
@@ -650,7 +669,7 @@ def _selftest():
     # fit-derived n stays correct.
     chk("    round() is RIGHT at the measured displacement -- by 2,050 Hz of luck",
         round((sl*n_even + DISP)/COMBHZ) == n_even,
-        f"margin {COMBHZ/2 - abs(DISP):.0f} Hz of {COMBHZ/2:.0f}; the RSPduo sits 7 Hz from it")
+        f"margin {COMBHZ/2 - abs(DISP):.0f} Hz of {COMBHZ/2:.0f} -- 87% of the way to mislabelling")
     BIG = -16500.0
     f_big = sl*n_even + BIG
     chk("    but round() MISLABELS once the displacement exceeds COMB/2",
