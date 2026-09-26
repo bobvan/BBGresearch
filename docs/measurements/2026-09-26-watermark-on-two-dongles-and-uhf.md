@@ -1,4 +1,4 @@
-# The watermark on two dongles: 56 dB apart at MF, equivalent at UHF — and the comb reaches UHF on a $30 receiver
+# The watermark on two dongles: the comb is DETECTABLE on a dongle tuned to UHF, and two models differ at MF
 
 **2026-09-26, FoB0.** Directional TV antenna resistively split to **BBG0** (RTL-SDR Blog, Q
 branch) and **NESDR1** (NooElec NESDR SMArt v5, I branch), with the injected watermark on the
@@ -7,7 +7,38 @@ mislabelling described in [the terminated baseline](2026-09-26-nesdr1-terminated
 2.4 MS/s. Every measurement declares the **other** dongle parked on the tuner branch, because
 the resistive split couples them and that is a condition rather than a schedule.
 
-## Headline: the comb reaches UHF on both dongles, through the tuner
+## Headline: the comb is DETECTABLE on both dongles tuned to UHF
+
+> ## ⚠ RESTATED 2026-09-26, same day — "REACHES UHF" WAS AN OVERCLAIM ABOUT THE PATH
+>
+> This originally read *"the comb reaches UHF through the tuner"*. The toggle proof establishes
+> that **the comb is detectable when the dongle is tuned to 521 MHz** — it does **not** establish
+> that the comb arrived **by the RF path through the tuner**, and toggling SDP1 cannot separate
+> those, because it removes the comb from every path at once.
+>
+> **My own data argues against the RF reading, and I should have noticed when I wrote it.** The
+> X310 with a WBX needed the comb pad **OFF plus a high-pass** to reach +25.7 dB at 521 MHz
+> ([2026-09-08-comb-reach.md](2026-09-08-comb-reach.md) and the UHF reach record). A $30 dongle
+> got **+19 dB at a 13 dB pad with neither**. Either a dongle beats an instrument receiver at UHF
+> comb reception, which is implausible, or the dongle's detection is not arriving through the
+> tuner. The arithmetic agrees: harmonic n ≈ 16,281 sits 20·log₁₀(16281) ≈ **84 dB** below the
+> comb fundamental on a 1/f envelope, which should be under the floor.
+>
+> **Pre-registered consequence** (the lead's hypothesis, unconfirmed): if the comb is entering the
+> RTL2832U's ADC directly through the permanently-connected direct-sampling tap, then because
+> **28,800,000 / 32,000 = 900 exactly** every comb line aliases onto a 32 kHz grid, giving a
+> tune-independent replica. That would make the +19 dB the replica rather than the RF comb.
+> **The discriminating test is one minute: a replica's level is independent of TUNER GAIN and the
+> pilot's is not.** Survey holds the locks for it.
+>
+> **What is unaffected either way:** the ATSC pilot at 518.309 MHz is a real off-air carrier at
+> +46 to +49 dB. And `r_clock` survives, because the replica's line SPACING is still the PHC's —
+> it is the slope, never the intercept, which is exactly what slope-not-intercept is for.
+>
+> The cheap-node claim therefore narrows but does not vanish: **a broadcast pilot and a
+> GNSS-disciplined comb are measurable in one capture on a $30 receiver.** Whether the comb got
+> there through the antenna or through the ADC is open, and it matters for the injector design
+> rather than for the concept.
 
 Toggle-proved at **521 MHz**, comb switched off and on with the bracket drift recorded:
 
