@@ -14,6 +14,7 @@ import combrun as cr
 import combcompress as cc
 
 COMB = 32000.0
+A_PP_S = 16e-9            # PEROUT edge sawtooth, pk-pk: the SIDEBAND SPACING fits 16 ns, not 8
 NOM = 518309440.559
 CONTROL = (-588.23, 4.0)          # X310 GPS-referenced, +-4 Hz (two hosts, one ref-correction)
 
@@ -58,8 +59,28 @@ def analyse(path, fc=519.0e6, rate=2.4e6, verbose=True):
            "r": rr, "r_ppm": (rr - 1) * 1e6, "df_LO_hz": dflo, "line_resid_rms_hz": float(res.std()),
            "df_LO_median_hz": float(np.median([r[4] for r in rows])),
            "second_nearest_resid_median_hz": float(np.median([r[6] for r in rows]))}
+    # --- F: sub-tick sawtooth sideband. At UHF the comb line's carrier is Bessel-suppressed and the received
+    # line is the m-th sideband of the PHC's sub-tick sawtooth (m = round(n*32000*A_pp)), displaced by m*f_m.
+    # f_m is measured from THIS block's own fold (sideband spacing), never assumed.
+    saw = None
+    try:
+        import gridfold as GF, io as _io, contextlib as _cl
+        _buf = _io.StringIO()
+        with _cl.redirect_stdout(_buf): GF.fold(path, fc=fc, rate=rate, binw=10.0)
+        _ph = sorted(float(l.split("phase")[1].split("Hz")[0]) for l in _buf.getvalue().splitlines() if "apparent-RF phase" in l)
+        _sp = [b - a for a, b in zip(_ph, _ph[1:]) if 1500.0 < b - a < 4000.0]
+        if len(_sp) >= 2:
+            _fm = float(np.median(_sp)); _M = (NOM / COMB) * COMB * A_PP_S; _m = int(round(_M))
+            _dl = float(np.median([r[4] for r in rows]))
+            _c = [(_dl % COMB) - _m * _fm, (_dl % COMB) - COMB - _m * _fm, (_dl % COMB) + COMB - _m * _fm]
+            saw = {"f_m_hz": _fm, "f_m_n": len(_sp), "M": _M, "m": _m, "m_fm_hz": _m * _fm, "df_LO_rf_F_hz": min(_c, key=abs)}
+    except Exception as _e:
+        saw = {"err": repr(_e)[:120]}
+    out["sawtooth"] = saw
     if pil:
         true = (pil["hz"] - dflo) / rr
+        if saw and \"m\" in saw:
+            out[\"pilot_F_off_hz\"] = (pil[\"hz\"] - saw[\"df_LO_rf_F_hz\"]) / rr - NOM
         dflo_rf = pil["hz"] - (NOM + CONTROL[0]) * rr             # RF-path LO offset IF the control is right
         out["df_LO_rf_from_control_hz"] = dflo_rf
         out["grid_displacement_hz"] = dflo - dflo_rf                  # comb grid vs true harmonic grid
@@ -83,6 +104,9 @@ def analyse(path, fc=519.0e6, rate=2.4e6, verbose=True):
         if pil:
             print(f"  PILOT apparent {pil['hz']:.2f} Hz ({out['pilot_app_off_hz']:+.2f} from nominal), snr {pil['snr_db']:.1f} dB")
             print(f"  PILOT TRUE     {true:.2f} Hz  ->  offset {out['pilot_off_hz']:+.2f} Hz = {out['pilot_off_ppb']:+.1f} ppb")
+            if saw and "m" in saw:
+                print(f"  SAWTOOTH (F): f_m = {saw['f_m_hz']:.1f} Hz from {saw['f_m_n']} spacings; M = {saw['M']:.2f} -> order m = {saw['m']}; m*f_m = {saw['m_fm_hz']:.0f} Hz; RF-path df_LO = {saw['df_LO_rf_F_hz']:+.1f} Hz")
+                print(f"  PILOT, sawtooth-corrected: {out['pilot_F_off_hz']:+.2f} Hz  (vs control {CONTROL[0]:+.2f}: {out['pilot_F_off_hz']-CONTROL[0]:+.2f} Hz)")
             d = out['pilot_off_hz'] - CONTROL[0]
             print(f"  vs X310 control {CONTROL[0]:+.2f} +- {CONTROL[1]} Hz : difference {d:+.2f} Hz "
                   f"({'INSIDE' if abs(d) <= CONTROL[1] else 'outside'} the control's bound)")
@@ -126,3 +150,7 @@ if __name__ == "__main__":
         print(f"  grid displacement       median {np.median(gd):+.1f} Hz  sd {gd.std(ddof=1):.2f}   (control-dependent)")
         print(f"  r-1 (slope)             median {np.median([r['r_ppm'] for r in res]):+.4f} ppm")
         print(f"  even-minus-odd level    median {np.median(ev):+.2f} dB")
+        pfv = np.array([r["pilot_F_off_hz"] for r in res if "pilot_F_off_hz" in r])
+        if len(pfv) > 1:
+            print(f"  pilot SAWTOOTH-CORRECTED median {np.median(pfv):+.2f} Hz  sd {pfv.std(ddof=1):.2f}  SEM {pfv.std(ddof=1)/np.sqrt(len(pfv)):.2f}  "
+                  f"(vs control {CONTROL[0]:+.2f}: {np.median(pfv)-CONTROL[0]:+.2f} Hz = {(np.median(pfv)-CONTROL[0])/NOM*1e6:+.4f} ppm)")
