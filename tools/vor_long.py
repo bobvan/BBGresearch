@@ -7,7 +7,7 @@ claim -- "ADEV still falling at tau=30 s, therefore SNR-limited not stability-li
 statement about our injector. This rebuilds it on carriers proved real by that same toggle:
 
     110.00 MHz  70.06 dB, comb-independent   <- the strongest carrier anywhere in the ledger
-    108.40 MHz  37.30 dB, DPA Du Page, and exactly MID-GRID
+    108.40 MHz  37.30 dB, DPA Du Page, off-air, and exactly MID-GRID
 
 THREE OBSERVABLES PER BLOCK, because VOR carries more than a carrier.
   * the CARRIER, the fine observable (~9 ns per cycle at 110 MHz);
