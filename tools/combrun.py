@@ -236,6 +236,25 @@ def clock_ratio(P, L, n, fc, rate, S_bins, b0_bins, binhz, nlines=41, comb_hz=No
     if len(found) < 8:
         return None
     # one rounding, on the line closest to band centre
+    #
+    # ⚠ THIS ROUNDING IS UNIQUE ONLY WHILE |apparent LO offset| < COMB/2, AND ONE OF OUR
+    # RECEIVERS IS 7 Hz FROM THAT BOUNDARY.  It is NOT the anchor defect (_validate_anchor):
+    # the lines found here are already on-grid, and every nh indexes off this one rounding, so a
+    # mis-round relabels the WHOLE comb by the same integer.  That is loud rather than silent --
+    # the slope is fitted from differences in n and so is immune, while the intercept shifts by
+    # exactly one spacing, -32,000 Hz, which no control would miss.
+    #
+    # What makes it worth a guard rather than a footnote: the RSPduo's measured LO offset at one
+    # tune is -15,993 Hz against a COMB/2 = 16,000 Hz limit -- a margin of SEVEN HERTZ -- while
+    # Survey measured BBG0's Delta_f_LO drifting +18 Hz per 60 s as it warms.  So a receiver can
+    # CROSS the boundary partway through a run, flipping the comb index by one and stepping the
+    # intercept by 32 kHz mid-dataset, with the slope looking perfect either side.
+    #
+    # DETECTION, not avoidance: because the step is exactly +-COMB and the slope is unaffected,
+    # a jump of ~one spacing in `intercept_hz` between consecutive blocks IS the signature.
+    # Unwrap on that, do not try to pick the right integer from a single block -- a single block
+    # near the boundary genuinely does not determine it.  Print the second-nearest candidate
+    # when the margin is small.
     k_ref, pk_ref = min(found, key=lambda t: abs(t[0]))
     n_ref = round(pk_ref["hz"]/COMB)
     if n_ref <= 0:
