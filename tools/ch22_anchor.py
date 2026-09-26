@@ -61,21 +61,43 @@ def analyse(path, fc=519.0e6, rate=2.4e6, verbose=True):
            "second_nearest_resid_median_hz": float(np.median([r[6] for r in rows]))}
     # --- F: sub-tick sawtooth sideband. At UHF the comb line's carrier is Bessel-suppressed and the received
     # line is the m-th sideband of the PHC's sub-tick sawtooth (m = round(n*32000*A_pp)), displaced by m*f_m.
-    # f_m is measured from THIS block's own fold (sideband spacing), never assumed.
+    # f_m is measured from THIS block: fold the spectrum already in hand modulo the comb spacing (max within
+    # each 2 Hz phase cell, median across periods), find the sideband orders, and fit their spacing by least
+    # squares. Precision matters: the pilot moves m Hz per Hz of f_m error, so neighbour differences at coarse
+    # cells are not good enough (a 10 Hz-cell version missed a planted pilot by 31 Hz on one block).
     saw = None
     try:
-        import gridfold as GF, io as _io, contextlib as _cl
-        _buf = _io.StringIO()
-        with _cl.redirect_stdout(_buf): GF.fold(path, fc=fc, rate=rate, binw=10.0)
-        _ph = sorted(float(l.split("phase")[1].split("Hz")[0]) for l in _buf.getvalue().splitlines() if "apparent-RF phase" in l)
-        _sp = [b - a for a, b in zip(_ph, _ph[1:]) if 1500.0 < b - a < 4000.0]
-        if len(_sp) >= 2:
-            _fm = float(np.median(_sp)); _M = (NOM / COMB) * COMB * A_PP_S; _m = int(round(_M))
+        f_all = fc + (np.arange(nfft) - c0) * binhz
+        keep_f = (np.abs(f_all - NOM) > 25e3) & (np.abs(f_all - fc) < 1.15e6)
+        rel = f_all[keep_f] - fc; Ldb = 20 * np.log10(P[keep_f] + 1e-30)
+        per = np.floor(rel / COMB).astype(int); per -= per.min()
+        binw = 2.0; nb = int(COMB / binw); cell = (np.mod(rel, COMB) / binw).astype(int) % nb
+        Mx = np.full((per.max() + 1, nb), -np.inf); np.maximum.at(Mx, (per, cell), Ldb)
+        Mx[~np.isfinite(Mx)] = np.nan; fold = np.nanmedian(Mx, axis=0); ex = fold - np.nanmedian(fold)
+        # peaks >= 6 dB, separated by > 200 Hz, refined by a 3-point parabola
+        order = np.argsort(np.nan_to_num(ex, nan=-1e9))[::-1]; pk = []
+        for b in order:
+            if ex[b] < 6.0 or len(pk) >= 8: break
+            if all(min(abs(b - q), nb - abs(b - q)) > 100 for q, _, _ in pk):     # q is a CELL index, like b
+                y0, y1, y2 = ex[(b - 1) % nb], ex[b], ex[(b + 1) % nb]
+                dlt = 0.5 * (y0 - y2) / (y0 - 2 * y1 + y2) if (y0 - 2 * y1 + y2) < 0 else 0.0
+                pk.append((b, (b + 0.5 + dlt) * binw, float(y1)))                   # (cell, refined phase Hz, level)
+        ph = np.array(sorted(p_ for _, p_, _ in pk))
+        # consecutive orders: keep the run of peaks whose spacings all lie in 1.5-4 kHz
+        gaps = np.diff(ph); good = (gaps > 1500) & (gaps < 4000)
+        if good.sum() >= 2:
+            idx = np.where(good)[0]; run = [idx[0]]
+            for j in idx[1:]:
+                if j == run[-1] + 1: run.append(j)
+            pts = ph[run[0]:run[-1] + 2]                              # phases of consecutive orders
+            k = np.arange(len(pts)); fm = float(np.polyfit(k, pts, 1)[0])  # least-squares spacing
+            _M = (NOM / COMB) * COMB * A_PP_S; _m = int(round(_M))
             _dl = float(np.median([r[4] for r in rows]))
-            _c = [(_dl % COMB) - _m * _fm, (_dl % COMB) - COMB - _m * _fm, (_dl % COMB) + COMB - _m * _fm]
-            saw = {"f_m_hz": _fm, "f_m_n": len(_sp), "M": _M, "m": _m, "m_fm_hz": _m * _fm, "df_LO_rf_F_hz": min(_c, key=abs)}
+            _c = [(_dl % COMB) - _m * fm, (_dl % COMB) - COMB - _m * fm, (_dl % COMB) + COMB - _m * fm]
+            saw = {"f_m_hz": fm, "f_m_n": int(len(pts)), "M": _M, "m": _m, "m_fm_hz": _m * fm,
+                   "df_LO_rf_F_hz": min(_c, key=abs), "peak_phases_hz": [float(v) for v in pts]}
     except Exception as _e:
-        saw = {"err": repr(_e)[:120]}
+        saw = {"err": repr(_e)[:160]}
     out["sawtooth"] = saw
     if pil:
         true = (pil["hz"] - dflo) / rr
