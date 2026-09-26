@@ -95,7 +95,7 @@ On the bench the emitter is an X310 copper SFP with a free-running crystal, meas
 against the lab references. Its lines drift relative to ours.
 
 **On a BBG node they will not drift, because they share a crystal.** The i210 derives both its
-PHY clocking and SYSTIM from **one 25 MHz crystal** ([[i226-clocking-and-synce]]): 125 MHz is
+PHY clocking and SYSTIM from **one 25 MHz crystal**: 125 MHz is
 25 × 5, and the comb is 125 MHz / 800. Our own comb is a PEROUT divided from the same SYSTIM. So
 the ratio between the interfering raster and our comb is an **exact rational number, independent
 of crystal error, temperature and discipline**.
@@ -228,7 +228,7 @@ noise** (~±250 ns, [[atomichron-reference-swap]]).
 
 **390 625 Hz is the UHF-reach option**, and it is the one to compare against 500 kHz rather than
 500 kHz against 200 kHz. Its ±640 ns window is only ~2.6× the worst pulse noise, so it inherits
-the caveat from [[comb-frequency-vs-reach]]: the **pulse** is the binding constraint, not the comb,
+the caveat recorded above: the **pulse** is the binding constraint, not the comb,
 and slips run 20.6% in the lowest pulse-σ decile.
 
 **Neither should be adopted on reach grounds yet.** The reach measurement motivating a change is
@@ -240,7 +240,7 @@ reason to prefer an odd frequency whatever the reach turns out to be.
 
 ## ⚠ The pulse-margin threshold used throughout this project is unsound
 
-**Every comb-frequency argument here and in [[comb-frequency-vs-reach]] compares the pulse window
+**Every comb-frequency argument here compares the pulse window
 against "±250 ns, the worst quoted pulse-edge location noise". That number does not survive
 contact with our own slip data, and the ratios built on it are meaningless.**
 
@@ -368,7 +368,7 @@ the argument must be redone, though the *method* transfers unchanged.
 
 Nor does it remove the need for layout work. The 18.9 dB Survey recovered by re-routing one cable
 says the coupling is a layout problem with a layout fix, and that belongs in the board and
-enclosure notes alongside the per-frequency isolation treatment in [[injector-shielding-rule]].
+enclosure notes alongside the per-frequency isolation treatment.
 **Avoiding the collision and reducing the coupling are complementary, not alternatives** — parity
 protects our comb's lines, not the 38 raster lines per television channel that land on everything
 else.

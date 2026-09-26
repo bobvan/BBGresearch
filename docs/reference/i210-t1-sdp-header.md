@@ -76,7 +76,7 @@ same jumper.
 ### Why this matters to BBG more than the pinout does
 
 The custom-board option for the **i225/i226 was blocked by an RSA-signed 1 MB NVM image** that
-cannot be synthesised ([[i225-vs-i226-and-nvm]] in memory). The i210 instead has a **documented
+cannot be synthesised. The i210 instead has a **documented
 Intel mechanism for precisely our case** — a third party programming their own MAC and device
 ID. With flashless iNVM operation, a custom BBG HAT needs no signed image and no flash chip.
 

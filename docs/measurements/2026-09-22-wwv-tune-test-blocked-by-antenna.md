@@ -44,7 +44,7 @@ MEASURED, comb ON, 5 reps each, 9.984 MHz:
 | **1.6** | **11.45** | **4.85** |
 | 3.2 | 10.39 | 12.98 |
 
-This is the documented processing-gain curve ([[comb-processing-gain]]: +3 dB per doubling
+This is the documented processing-gain curve (+3 dB per doubling
 to ~0.9 s, ragged by 1.7 s, lost by 7 s). 4.0 s captures sit past the knee, which explains
 a toggle reading 12.56 dB and then 8.11 dB minutes apart with tight brackets both times.
 

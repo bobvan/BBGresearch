@@ -186,7 +186,7 @@ was fitted to the other.
 
 **So the real guarantee is the Ethernet crystal tolerance, not the driver.** The
 i226/i210 share one 25 MHz crystal between the PCS and the PHC
-([[i226-clocking-and-synce]]), and 802.3 allows ±50 ppm on the line rate. A crystal
+, and 802.3 allows ±50 ppm on the line rate. A crystal
 inside spec can therefore never sit closer than **14 ppm** to the null, which floors
 f_m at **1750 Hz** — still ~190 cycles inside a 109 ms block, fast enough to average.
 That is a real margin, but it is only 14 ppm wide, and it is *assumed* rather than
@@ -437,7 +437,7 @@ the whole envelope, is worth more than any number of repeats at 62.5 MHz.
 
 The alternative is the null on the **WBX**, which does escape the k-identification
 objection — its LO is GNSS-disciplined and `get_rx_freq()` returns the actual
-tuned frequency ([[tv-survey-method]]) — but it would still be looking into the
+tuned frequency ([the survey method page](2026-09-01-tv-survey-method-and-three-receivers.md)) — but it would still be looking into the
 air band, and it needs the feed moved back to RF A.
 
 ## RESOLVED: the tick is nominal. 8.13 ns is excluded

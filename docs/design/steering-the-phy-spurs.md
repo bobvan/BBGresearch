@@ -18,7 +18,7 @@ PHY's clock tree. So once the servo is locked, **our comb sits at its nominal re
 while the PHY's comb sits at nominal × (1 + ε)** — and ε is ours to choose.
 
 Measured confirmation that PEROUT follows the discipline: a +10,000 ppb steer moved the output by
-**+9948 ns/s** ([[perout-measured-on-hardware]]).
+**+9948 ns/s** ([the first hardware PEROUT test](adc-clock-and-comb.md)).
 
 > ### ⚠ This corrects a claim made earlier the same day
 >

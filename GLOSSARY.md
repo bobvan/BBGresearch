@@ -99,7 +99,26 @@ here and send a change notice (see CLAUDE.md). One line per term; put the reason
   it by leap-second offsets (PHC − REALTIME should read +37 s).
 - **Holdover** — how long a local clock keeps time within spec after its reference is
   lost; a backup's job is to extend or replace it.
-- **Jamming / spoofing** — the GNSS-denial threats a backup exists to survive.
+- **Jamming / spoofing** — the GNSS-denial threats a backup exists to survive. ⚠ **They subdivide,
+  and the split is the project's central framing** — *local / sub-metro* denial (the routine threat,
+  and BBG's target: the reference still exists, it is just elsewhere, so broadcast carries it across
+  the denial boundary) versus *metro-wide / systemic* loss (every site loses reference together;
+  broadcast only extends holdover, and the circularity objection holds). See
+  `docs/design/gnss-failure-classes.md`.
+- **LF · MF · VLF — get these right, we had them wrong** (Bob, 2026-09-06: *"I've been sloppy when
+  I said 'VLF.' We're not going that low."*):
+
+  | band | range | ours |
+  |---|---|---|
+  | VLF | 3–30 kHz | **not us** |
+  | **LF** | **30–300 kHz** | WWVB/MSF 60, DCF77 77.5, **eLoran 100** |
+  | **MF** | **300 kHz – 3 MHz** | **AM broadcast 530–1700 kHz** |
+
+  So the loopstick chain is **LF**, never VLF, and AM broadcast is **MF**. The project called the
+  60–100 kHz work "VLF" throughout — wrong by a decade of frequency, and it reads as an error to
+  anyone in the field. Injector schematic nets were renamed `VLF_*` → `LF_*` and
+  `docs/reference/lf-loopstick-guide.md` likewise; **two memory filenames still carry the old name
+  (`vlf-loopstick-design`, `vlf-europe-measured`) with their contents corrected.**
 - **WWVB / DCF77 / MSF** — LF time-signal stations (60 / 77.5 / 60 kHz). **WWV** — HF
   time-signal station (2.5/5/10/15/20/25 MHz), caesium-referenced: our external truth.
 - **EO 13905** — the 2020 US Executive Order on responsible PNT use (policy driver).
@@ -109,3 +128,53 @@ here and send a change notice (see CLAUDE.md). One line per term; put the reason
   accuracy — and provenance and accuracy are independent here, e.g. **remote holdover can be
   more accurate than local holdover**. The four: local GNSS, remote GNSS, remote holdover,
   local holdover (`bbg-clock-definition`, and the PTP traceability mapping).
+
+## The survey
+
+Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the reasoning.
+
+- **Stable-enough vs strong-enough** — the ledger's founding distinction. A signal's *level*
+  and its *timing usability* are independent axes and can move in opposite directions:
+  measured across one sunset, the AM band gained **2.4 dB of median SNR while losing 38 % of
+  its usable carriers**. Ranking candidates by received power selects the wrong ones.
+- **Carrier survival rule** — **a carrier survives where the modulation is on AMPLITUDE and dies
+  where it is on FREQUENCY or PHASE.** AM/MF broadcast, VOR, airband and the 8VSB pilot (a
+  deliberate residual in a vestigial-sideband system) all retain carriers; FM services destroy
+  their own, J0(β) passing through zero at β = 5–2500 across broadcast FM's audio band. Predicts
+  a whole signal class before any of it is measured. ⚠ It is about *which parameter* is
+  modulated, not about deviation: VOR frequency-modulates a 9960 Hz **subcarrier** which is then
+  amplitude-modulated onto the RF, so the RF carrier is untouched (69 dB) while the subcarrier
+  line is suppressed as J0(16) predicts — the same physics one level down, where it costs
+  nothing.
+- **Observable hierarchy** — a station offers several observables, and the carrier is
+  frequently not the usable one. The *mode* of the carrier's failure names the fallback:
+  absent by construction (wideband FM, the J0(β) null) → a deterministic subcarrier, the
+  19 kHz pilot; present but ambiguous (the 8VSB pilot wrapping every 5.2 ns at 518 MHz) → a
+  coarse modulation mark, PN511 field sync; intermittently corrupted (NOAA speech sidebands)
+  → gate on modulation state; phase destroyed in the channel (HF skywave) → the demodulated
+  time mark. The second case is the same coarse/fine relationship as comb-and-pulse, one
+  layer up.
+- **Availability** — for timing this means **duty cycle, run length and predictability**, not
+  presence above a threshold. "Usable in 28 % of 50 ms blocks, in unpredictable 0.3 s runs"
+  is actionable; "present at 41 dB" is not. Distinct from the occupancy sense in ITU-R
+  SM.2256/SM.1880, which asks a regulatory question.
+- **Common-reference structure** — which transmitters share a clock, measured pairwise rather
+  than inferred from co-siting or common ownership. Every pair tested here came back
+  independent (six FM transmitters spanning 7 ppm; two television pilots; five AM carriers).
+  The defensible form is **"no two transmitters strong enough to measure here share a
+  reference"** — the population is conditioned on detectability, which preferentially
+  discards the low-power co-sited stations where sharing is most likely.
+- **Co-sited** — transmitters on the same tower or close enough in azimuth that one
+  directional antenna covers both. Chicago's full-power TV is essentially all on two downtown
+  towers ~2.5 km apart, 2–3° apart from the suburbs. Consequences run opposite for the two
+  services: co-sited strong stations carry the **timing** value and give a **singular**
+  positioning geometry, while the scattered low-power stations supply all the HDOP value —
+  the inverse of what SNR suggests.
+- **Correction-latency budget** — how stale a transmitter-clock correction may be before it
+  exceeds the error budget; half a carrier cycle sets it. **~66 s for AM, 3.2 s for FM.** It
+  sizes the link, not the receiver.
+- **Pitfall (vs retraction)** — same event, two objects. A *retraction* is about our record
+  ("we said X, X was wrong") and lets a reader audit our reliability; a *pitfall* is about the
+  domain ("method M fails under condition C") and saves a stranger three days. The repo keeps
+  retractions; a paper carries the same material as pitfalls. Bob's framing, 2026-09-19.
+

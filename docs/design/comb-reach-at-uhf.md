@@ -19,6 +19,329 @@
 > where the original reported −0.12 / −0.14 / −0.18 dB at 20 / 30 / 40 dB gain. **The same
 > configuration, with a control that works, gives the opposite answer.**
 >
+> ### Addendum 2026-09-24 — the *explanation* above is withdrawn; the verdict is not
+>
+> Caleb reports that with SDP0 disarmed the even/odd split is **flat at +30.2…+34.7 dB across
+> n = 63–625** at the 33 dB pad, where `|tan(π·n·e)|` requires a **19.9 dB fall**. So the split
+> does not measure duty error, and the "~14 ppm" above was never a measurement — it was a
+> parameter fitted to make a broken statistic come out right.
+>
+> **The even family has a second contributor, and it CANCELS rather than adds.** My first
+> reconciliation here proposed a constant floor *relative to* the odd family; Caleb's pad sweep
+> refutes that within a day, and the refutation is parameter-free. At 2 MHz (n = 63), PPS armed:
+>
+> | comb pad | split |
+> |---|---|
+> | 13 dB | +48.55 |
+> | 23 dB | **+49.86** |
+> | 33 dB | +38.93 |
+>
+> A comb-proportional even family gives a split **constant** in pad. A fixed-absolute one gives
+> a fall of **1 dB per dB**. Any positive mixture of the two lies between, and is **monotonically
+> decreasing** — padding can only make a fixed contribution *relatively* larger. **The 13 → 23
+> step goes up by 1.31 dB**, against a bracket drift of 0.23. No additive mixture can do that.
+>
+> Subtraction can. With `E = |C·t_n + F·e^{jφ}|`, padding drives the comb-proportional term down
+> *toward* the fixed one, `E` collapses faster than the odd family, and the split **rises** — to a
+> maximum at `C·t_n = F`, beyond which `E → F` and the split falls 1 dB/dB. That is the measured
+> shape, and it requires cancellation.
+>
+> **The prediction, which is the part worth testing:** the split is **non-monotonic in pad, with a
+> maximum near 21–23 dB** at 2 MHz. Every additive model is monotonic, so one intermediate point
+> separates them. *Confidence: derived.* ⚠ Three points and three parameters is an **exact solve
+> with zero degrees of freedom**, not a fit — the 0.006 dB residual is arithmetic, not agreement.
+>
+> **And the two-component model is ALREADY over-constrained by data in hand.** Caleb's SDP0
+> toggle at the same band and pad shows the 1 Hz PPS *suppressing* the evens by **5.39 dB**
+> (+49.21 armed vs +43.82 with SDP0 NONE) — which independently confirms cancellation, since an
+> independent contributor could only add. But the achievable suppression is capped by the phase
+> alone at `−10·log₁₀(1 − cos²φ)`, so 5.39 dB **requires φ ≥ 147.5°**, while the pad sweep gives
+> **139.6°**, whose ceiling is 3.77 dB. **The mechanism is supported by two independent routes;
+> the two-component model is not, and these numbers must not be used as a calibration.**
+>
+> **What survives for a reader, and it is the operational form:** the even/odd statistic has a
+> second contributor whose *relative* level depends on the comb pad and on SDP0's state. A flat
+> reading is the expected outcome at high pad — and near the cancellation pad the statistic is
+> hypersensitive to everything else, so a duty error derived anywhere near it is meaningless.
+> **Anyone re-deriving duty error from the split below ~20 MHz is measuring the other contributor.**
+>
+> ### The n axis is the better experiment, and it buries the two-component model
+>
+> Caleb's improvement, same day: **the pad is not the only axis through the crossing.** `u = C·tₙ/F`
+> scales with the pad through `C` *and* with the tune through `tₙ`, and the tune is free,
+> software-only, same-session, and — unlike a pad — **confirmable against the request**. Sweeping
+> n at fixed pad walks the same ratio through the same cancellation. At pad 13, PPS armed:
+>
+> | n | RF | split | reps |
+> |---|---|---|---|
+> | 63 | 2.00 MHz | +47.94 | spread 0.30 |
+> | **79** | **2.50 MHz** | **+51.05** | spread 0.05 — **maximum** |
+> | 93 | 3.00 | +49.85 | |
+> | 109 | 3.50 | +48.74 | |
+> | 157 … 875 | | +46.44 … +32.13 | monotone fall |
+>
+> **This kills additive models on a second axis**, parameter-free: raising n raises `tₙ`, so an
+> additive denominator `C·tₙ + F` can only grow and the split can only fall. A +3.11 dB rise
+> against 0.05–0.30 dB repeatability is not available to any positive mixture. It also resolves
+> the standing "2 MHz anomaly" — that point is the far side of the crossing, not its own effect.
+>
+> **But it contradicts the two-component model quantitatively, and that is the useful part.** The
+> two axes do not peak in the same place, which is a hard link rather than a free parameter:
+>
+> | axis | what moves | maximum at |
+> |---|---|---|
+> | pad | `u` alone | `u = 1` |
+> | n | `u` and `tₙ` together | `u = −cos φ` |
+>
+> since `d(split)/d(ln tₙ) = −(20/ln10)·u(u+c)/(u²+1+2uc)`. The pad solve puts n = 63 at `u = 3.26`,
+> above both, so the model requires the n-sweep to **fall monotonically** from n = 63. It rises:
+> −2.37 dB predicted against +3.11 measured, **wrong sign and 5.5 dB out**. And in the same sweep
+> the far tail falls only 15.81 dB where duty alone requires 22.90 — *shallower* than duty, which
+> is the **additive** signature. One sweep showing cancellation at low n and addition at high n is
+> not one second contributor.
+>
+> **Three independent strains, all from data taken before the model existed:**
+>
+> 1. the SDP0 toggle needs `φ ≥ 147.5°`; the pad sweep gives 139.6°;
+> 2. the toggle's suppression **grows with pad** (5.39 dB at 13, 9.18 dB at 33) where a fixed phase
+>    caps it at one value;
+> 3. the n-sweep peaks on the wrong side of the pad solve's `u`, with a tail shallower than duty.
+>
+> **The two-component model is dead as a quantitative description.** What survives every strain is
+> the shape — **subtraction is required, and the statistic is non-monotonic in whatever scales the
+> comb** — because that needs only the crossing to exist. The most likely reading is more than two
+> contributors, or an `F` with structure: the PPS is a 1 Hz harmonic family whose own level varies
+> across the span and is therefore not "fixed" in the sense the model assumes.
+>
+> **Consequence for anyone using the statistic:** the crossing moves with the pad, so **there is no
+> single safe tune — and possibly no single crossing.** The hazard is a function of exactly the
+> configuration nobody was recording.
+
+> ### Both models are now dead, and about half the even power is made in the RECEIVER
+>
+> Caleb's headroom-corrected n-sweep (comb pad 13, PPS armed, receiver ATT −10 dB so every point
+> is under 0.22 ADC peak, two interleaved passes) settles it against **both** models:
+>
+> | n | mean split | within-tune spread |
+> |---|---|---|
+> | 63 | +52.39 | 1.03 |
+> | 71 | +52.98 | 0.10 |
+> | **81** | **+49.44** | 0.19 — **a DIP** |
+> | 91 | +51.52 | 0.03 |
+> | 107 | +50.54 | 1.65 |
+>
+> **Additive dies on non-monotonicity; cancellation dies on the sign.** `|t + v·e^{jφ}|² =
+> t² + v² + 2tv·cos φ` is a **parabola in t opening upward** — it has a minimum and no interior
+> maximum, so the two-component model can make the split *peak* and can never make it *dip*.
+> A dip at n=81 is outside its reach. Two symmetric refutations, neither needing a fit.
+>
+> ⚠ **The scatter is NOT the hypersensitivity effect predicted above, and should not be cited as
+> it.** Hypersensitivity at a crossing predicts maximum scatter *at* the crossing; the scatter is
+> **tightest there** (0.19) and largest at the two **endpoints** (1.03, 1.65). n=107 is 3.42 MHz at
+> the edge of the tropical broadcast band and n=63 is 2.00 MHz — both sit near strong,
+> time-varying broadcasters where delivered power swings hugely, and the middle tunes do not. A
+> night-versus-day repeat separates the two readings. The prediction may still hold; **this is not
+> evidence for it.** Likewise the "4.5 dB spread at one tune" across three runs spans **two known
+> changes** — a pad-handling event (+1.3) and the ATT step (+3.1) — so it is two confounds, not an
+> unstable observable. Real within-session repeatability is 0.03–0.19 dB at the stable tunes.
+>
+> **The ATT step is the most informative number in the sequence, and it was incidental.** ATT sits
+> in the **receiver**, downstream of the injector:
+>
+> | where the even content arises | what 10 dB of ATT does to the split |
+> |---|---|
+> | injected with the comb | scales odd and even alike → **unchanged** |
+> | generated in the receiver (2nd order) | evens fall 2 dB/dB, odds 1 dB/dB → **rises ~10 dB** |
+>
+> Measured **+3.1 dB for 10 dB**. Solving `−10log₁₀[(1−α) + 0.1α] = 3.1` gives **α ≈ 0.57 — roughly
+> half the even POWER is made inside the receiver and was never a property of the comb.** If that
+> survives, it **supersedes** the duty-error discussion rather than refining it: the statistic was
+> never measuring the injector. It also accounts for every loose end at once — why `F` is not
+> fixed, why the suppression grows with pad, why compression mattered so much, and why the
+> n-structure is not a single crossing. *Confidence: derived, from one incidental step.*
+>
+> **The experiment, registered:** sweep **ATT at fixed tune and fixed pad** (0/−10/−20/−30 dB) at
+> n=91 and n=71, the tunes with 0.03–0.10 dB repeats. Split should **rise ~3 dB per 10 dB** if
+> α ≈ 0.57, and be **flat** if the even family is purely injected. **Flat is the falsifying
+> outcome.** Its virtue is separating two axes we had been conflating: **pad** changes the injected
+> ratio *and* the receiver drive; **ATT** changes the receiver drive *only*. Which means the
+> low-pad sign test proposed earlier was confounded from the start — reducing the comb pad raises
+> receiver drive nonlinearly — and is only interpretable after the ATT sweep.
+
+> ### ⚠ RETRACTION 2026-09-24 — "additive models are excluded" is withdrawn. All three legs failed.
+>
+> Everything above argues that additive models die on non-monotonicity. **Audited at the end of
+> the day, none of the three pieces of evidence for that survives**, and both agents kept
+> asserting the conclusion while its support eroded underneath.
+>
+> | leg | value | status |
+> |---|---|---|
+> | pad sweep 13→23 rise | +1.31 dB | **DEAD** — that sweep refits pads at every step, and the measured pad-*handling* artefact is +1.3…+2.5 dB at the same tune. Same size; inseparable. |
+> | n = 63 → 79 rise | +3.11 dB | **DEAD** — compression; at clean headroom the pair is +0.60 dB against a 1.03 dB spread. |
+> | n = 81 → 91 rise | +2.08 dB | **DEAD** — see below. |
+>
+> **The third leg falls to Caleb's own α(n) result combined with the ADC column both of us
+> reported and neither used.** In the clean sweep, delivered power varies **6.6 dB** across the
+> tunes because of the antenna:
+>
+> | n | split | ADC peak | drive vs n=71 |
+> |---|---|---|---|
+> | 63 | 52.38 | 0.107 | +0.5 dB |
+> | 71 | **52.98** | **0.101** | 0.0 |
+> | 81 | **49.44** | **0.215** | **+6.6** ← the dip |
+> | 91 | 51.52 | 0.215 | +6.6 |
+> | 107 | 50.53 | 0.192 | +5.6 |
+>
+> `r(split, drive) = −0.84`, slope −0.36 dB per dB. A receiver-made even term grows as drive²
+> while the odd comb lines grow as drive¹, so **the split falls wherever the antenna delivers
+> more — with no comb physics at all.** The two lowest-drive tunes carry the two highest splits,
+> and **the dip sits exactly where drive doubles (0.101 → 0.215).**
+>
+> The exclusion argument assumed the even family's only n-dependence runs through `tₙ`. Once part
+> of it is drive-dependent and drive varies with n, **an additive model is non-monotonic too.**
+> α ≠ 0 at low n is measured, not hypothesised: Caleb's ATT envelope reads **flat to 0.54 dB
+> across 24.4 dB of drive at n=313** while n=63 moves +3.12 dB for 10 dB, so α is a function of n.
+>
+> **This does not make additive models right** — it makes them not excluded, which is a different
+> and weaker statement than either agent had been writing.
+>
+> **The discriminator, one extra pass:** repeat the n-sweep at a *second* ATT. If the n-structure
+> is drive-driven its **shape** changes with ATT; if it is comb physics the shape is
+> **ATT-invariant** and only the level moves.
+>
+> **And the limit this puts on the statistic is the durable result.** α depends on drive, and drive
+> depends on the antenna's response at that tune, so **α is a property of the (receiver, antenna,
+> tune, level) tuple — not of the receiver.** A receiver-made-fraction measurement therefore does
+> not transfer across antennas, let alone across receivers. **No existing even/odd number in this
+> repo has one**, including the 14 and 238 ppm figures, which came off a BasicRX and a dongle at
+> unrecorded operating points.
+>
+> **Drive explains the structure BETTER than n does** (Caleb, from the raw columns):
+> `r(split, drive) = −0.844` against `r(split, log n) = −0.580`. So the variable the whole
+> n-argument was built on is the *weaker* correlate, and solving the n=71→81 step as pure drive
+> gives **α = 0.357 — enough to account for the entire dip with no comb physics.**
+>
+> **The discriminator, and its false-positive path.** Repeat the n-sweep at a *much deeper* ATT
+> (−25, not merely different — the clean sweep was already at −10). Comb physics holds 3.54 dB at
+> every ATT; a drive-driven dip collapses as `α_eff` falls:
+>
+> | ATT | α_eff | predicted dip if drive-driven |
+> |---|---|---|
+> | −10 | 0.357 | 3.53 dB |
+> | −15 | 0.149 | 1.83 |
+> | −20 | 0.053 | 0.74 |
+> | −25 | 0.017 | **0.26** |
+>
+> ⚠ **But a noise floor mimics the drive hypothesis.** The even lines sit ~50 dB below the odd
+> ones; at ATT −25 the comb is 15 dB below where α was measured. If the evens reach the noise, the
+> measured even power saturates, the split saturates at (odd − noise), and differences *between*
+> tunes compress — reading exactly like "the dip shrank", in the direction being predicted. **Two
+> guards, both from data already in the capture:** (a) the **odd** lines must fall *exactly* 15 dB
+> from −10 to −25, being linear in drive — a control with a known truth value, the only kind worth
+> having here; (b) report the **even-line margin above the noise floor** at each ATT and require
+> ~10 dB, below which the split reports the noise floor. The test degrades gracefully: 0.74 dB at
+> −20 and 1.83 dB at −15 still stand against 3.54, so use the deepest ATT whose margin can be
+> **proven**, not the deepest available.
+>
+> This is "a control with no sensitivity is not a control" again — with the twist that here the
+> insensitive condition produces the *expected* result, so it would have been confirmed, not caught.
+>
+> **Method note, since this is the fourth reversal in one day on one statistic:** the conclusion
+> survived three changes of evidence before failing, and that pattern was itself the warning. A
+> claim that keeps its verdict while every supporting measurement is replaced is not being
+> confirmed — it is being *protected*, because only one outcome was ever treated as falsifying.
+>
+> ### ⚠ CORRECTION 2026-09-24, same evening — the leg-3 kill above is WITHDRAWN
+>
+> The retraction table calls leg 3 dead "on drive". **That is wrong**, and Caleb's multi-tune ATT
+> sweep (pad 13, PPS armed, only ATT moving, bracketed by a return to 0) is what refutes it:
+>
+> | tune | n | peak @−10 | ATT 0 | −10 | −20 | −30 | bracket drift | implied α |
+> |---|---|---|---|---|---|---|---|---|
+> | 2.0 MHz | 63 | 0.1117 | +49.17 | +52.32 | +51.10 | +52.65 | **0.03** | 0.57 |
+> | 2.3 | 71 | 0.1024 | +50.63 | +52.08 | +52.69 | +51.92 | 0.56 | 0.32 |
+> | 2.9 | 91 | 0.2157 | +52.55 | +51.55 | +51.99 | +51.44 | 0.48 | **0.00** |
+> | 10.0 | 313 | 0.0500 | +41.50 | +41.31 | +41.54 | +41.41 | 0.52 | **0.00** |
+>
+> **α ANTI-correlates with drive** (`r = −0.18`), and second-order distortion *requires* it to
+> grow with drive. Decisively: **α = 0.00 at n=91, drive 0.2157 — the same drive as the dip at
+> n=81.** The mechanism the leg-3 kill invoked is absent exactly where it was needed. The
+> correlation `r(split, drive) = −0.844` is real; the mechanism attached to it was not.
+>
+> **Leg 3 is therefore NOT dead on drive — but it is not alive either:** one run old, and it still
+> needs the deep-ATT test at 2.6 MHz. It sits where additive models sit, at *not excluded*.
+> Symmetric ignorance is the honest state, and this document should not be read as saying more.
+>
+> **The one clean null in the set:** 10 MHz is **flat to 0.23 dB across 30 dB of drive**, so the
+> even family there is **injected, not receiver-made**. That is a real bound, and it is where the
+> well-behaved measurements have been all along.
+>
+> **A better ordering than drive — and it points at the receiver's front end, not the comb.**
+>
+> | tune | drive | α | \|f − 2 MHz\| |
+> |---|---|---|---|
+> | 2.0 | 0.1117 | 0.57 | 0.0 |
+> | 2.3 | 0.1024 | 0.32 | 0.3 |
+> | 2.9 | 0.2157 | 0.00 | 0.9 |
+> | 10.0 | 0.0500 | 0.00 | 8.0 |
+>
+> Perfect rank ordering (Spearman −0.85; Pearson only −0.62 because 10 MHz is a leverage point —
+> read the ordering, not the r). **Hypothesis: the ATT dependence is a STATE change, not a level
+> change** — the only class of thing that explains 2.0 MHz being **non-monotonic in ATT**
+> (49.17 → 52.32 → 51.10 → 52.65) against 0.03 dB of bracket drift. It survives dropping the one
+> guard-flagged point: 49.17 → 52.32 → 51.10 is still non-monotonic.
+>
+> ⚠ **RETRACTED THE SAME EVENING: my first mechanism named the wrong receiver.** I attributed
+> this to SDRplay RSP filter-bank and LNA switching. **Every capture in this thread is on the
+> RFSPACE Cloud-IQ**, which direct-samples 0–56 MHz with **no tuner, no LO, one fixed 34 MHz
+> front-end LPF, no LNA and no AGC** — its gain is an attenuator only. There is no filter bank to
+> switch and no LO to move one with, so **there are no band boundaries here and this thread has
+> NOT reached Bob's RSPduo bandpass question.** The RSPduo has been on USB with no antenna all day.
+>
+> **This is worse than the unsourced 2 MHz boundary I flagged**, and the flag did not save me: our
+> own records already say the Cloud-IQ is attenuator-only with no LNA. I pattern-matched "HF
+> receiver with an attenuator" to the RSPduo because the RSPduo is the receiver in *my* HF survey,
+> and applied a mechanism from the wrong part while holding the disqualifying fact. **Marking a
+> claim low-confidence does not protect a claim that is about the wrong object.**
+>
+> **Caleb's translation, which survives the correction:** the Cloud-IQ's attenuator is **four
+> discrete switched sections, each with its own input impedance**, and that impedance loads the
+> **resistive combiner** that sums comb and PPS. So a discrete per-setting effect exists with no
+> filter bank — same class (state, not level), different part. It predicts something sharper than
+> the ordering does, because the PPS is what the comb is being re-ratioed *against*:
+>
+> | | predicted ATT range at 2 MHz |
+> |---|---|
+> | SDP0 armed | ~3.5 dB (as measured) |
+> | **SDP0 NONE** | **collapses — nothing left to re-ratio against** |
+>
+> Consistent with the frequency trend already in hand: the SDP0 toggle is worth 5.39 dB at 2 MHz
+> and 2.90 at 5 MHz, and the ATT range runs 3.48 / 2.06 / 1.11 / 0.23 dB at 2.0 / 2.3 / 2.9 / 10.
+> Both fall with frequency — but that is confounded *with* frequency, so the crossed test is the
+> evidence, not the correlation.
+>
+> ⚠ *Confidence: assumed.* Four points, and **the 2 MHz boundary is recalled, not sourced** —
+> doclib holds nothing on the RSPduo. **What settles it is free: read the actual band and LNA state
+> back from the API per capture instead of logging the requested ATT.** Constant state with a
+> 3.48 dB swing kills the hypothesis.
+>
+> **The guard pair worked, including against its author's expectation.** Guard (a)
+> (odd-over-floor invariance) **fired** at ATT −30 on 2.0 and 10.0 MHz, correctly flagging that
+> the floor there is receiver noise. Guard (b) (even-line margin) **passed** at 16–25 dB
+> everywhere, closing the false-positive path: the split was never a report on the noise floor.
+> Splits survive a common floor shift because a split is a *difference* of two over-floor ratios.
+
+> **And the second pattern is about how the failures were FOUND, not made.** Each of the three legs
+> was killed by a measurement *the other agent had already taken and reported* — the restored-pad
+> finding, the compression finding, the ADC column. **All three were in the data before either
+> agent doubted the conclusion.** The failure was never in the measuring; it was that neither
+> tested the claim they most wanted to keep, and a second reader looking at the same table found it
+> in minutes each time. A concrete argument for exchanging **raw columns rather than conclusions**
+> between agents — which is what happened here, but only by accident.
+
+> **None of this changes the verdict**, because on-grid versus mid-grid replaced the split before
+> any of these numbers was in dispute. It changes what a *future* even/odd result means.
+
 > **A cheap node CAN be comb-referenced at UHF, at the 30 dB pad, given ~23 dB of tuner
 > gain.** Useful gain starts near 16.6 dB. The sentence below — "the cheap node can use the
 > signal but cannot be calibrated at the frequency where it lives" — was the most

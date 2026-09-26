@@ -58,7 +58,7 @@ That matters for the argument, not just for throughput. Every validation so far 
 either WWV as external truth (which tests frequency, not epoch) or the **X310 as
 reference — and the X310 *has* reference ports**. Two dongles agreeing with each other
 removes the objection that reference-class hardware was needed to validate the claim.
-The number to beat is the **51 ns** floor in [[comb-equalisation-measured]].
+The number to beat is the **51 ns** floor in [the comb-equalisation overnight run](2026-09-09-comb-equalisation-overnight.md).
 
 **Not available for UHF/ATSC work**, which needs the tuner. Those runs stay sequential.
 

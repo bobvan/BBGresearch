@@ -31,6 +31,30 @@ CHU 14.67 sit above the 14.4 MHz direct-sampling Nyquist but fold into the band 
 8.80 and 14.13 MHz -- normally untrustworthy because you cannot tell what you are hearing
 from where you heard it. With a structure test you can.
 
+A SEARCH WINDOW IS A LICENCE TO FIND A SPUR, 2026-09-24. `coherent_demod` searches +-200 Hz
+by default and `tone_power` passes 850-1150 Hz. On the X310/LFRX a stable carrier sits 47 Hz
+from 10 MHz on a TERMINATED input -- generated inside the box -- modulated at ~939 Hz and
+visible to 4th order. Both of those land inside those windows. The failure is not that the
+chain would fail: it is that it would SUCCEED, locking to an internal carrier that is more
+stable than the off-air one because it is coherent with the receiver's own reference. A survey
+that ranks candidates by stability will rank such a spur FIRST. So: any positive identification
+needs a TERMINATED-INPUT CONTROL at the same tune. An internal feature survives disconnection,
+an off-air carrier does not, and nothing in this file can tell them apart.
+
+THE RATE TRAP THAT COST A NIGHT, 2026-09-24. `spb = int(round(arate))` below assumes the
+decimated audio rate is an integer. It often is not: 250 kS/s with the decimation used for
+the identity dwells gives arate = 4032.2581 Hz, and rounding to 4032 is a 64 ppm error in
+the fold period. The signature is the reason this needs writing down rather than fixing
+quietly -- **it is INVISIBLE at short dwells and gets WORSE the longer you look**, because
+the accumulated slip is what smears the tick: 7.69 dB at a 12 s dwell, 1.17 dB at 200 s.
+Every instinct says a weak fold wants a longer integration, and here that destroys it. The
+fix is upstream: choose a sample rate whose decimation lands on an exact integer (500 kS/s
+gives arate = 4000 exactly), and `hf_identity_dwell.py` now refuses a fractional one rather
+than rounding. Two other things broke the same fold the same night and are worth knowing
+apart from this one: stitching the capture from 5 s chunks (1.48 dB stitched vs 7.69 dB
+continuous -- chunk boundaries are phase discontinuities in the fold), and a SIGTERM
+unwinding past a `finally`.
+
 SCORED WITH A MEDIAN OVER RIVAL ROTATIONS, deliberately. The same argument as RULE 1's
 comb grid, and tonight `comb_grid_db` was found meaning where it should have medianed:
 one carrier faked a comb at +41.5 dB. A mean over rival rotations would let one loud
@@ -170,6 +194,14 @@ def tone_power(e, arate, tone_hz=1000.0, bw_hz=150.0):
 
 def second_profile(e, arate, secs):
     """Per-second tick amplitude: fold to find the tick phase, then score each second."""
+    # A FRACTIONAL arate is the trap documented in the module docstring, and rounding it
+    # away is silent: the fold degrades with dwell length instead of erroring, so a longer
+    # integration -- the obvious response to a weak fold -- makes it worse. Refuse instead.
+    if abs(arate - round(arate)) > 1e-9:
+        raise ValueError(
+            f"arate={arate!r} is not integral; rounding it puts "
+            f"{abs(arate - round(arate)) / arate * 1e6:.1f} ppm of slip into the 1 Hz fold. "
+            "Choose a capture rate whose decimation lands on an exact integer.")
     spb = int(round(arate))                      # samples per second
     nsec = int(min(secs, e.size // spb))
     m = e[:nsec * spb].reshape(nsec, spb)

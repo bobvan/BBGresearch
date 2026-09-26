@@ -30,8 +30,30 @@ import numpy as np
 
 COMB_MIN_DB = 8.0        # on-grid vs mid-grid with the comb ON, carriers notched
 COMB_MIN_DELTA_DB = 6.0  # and it must RISE by this much when the comb is switched on
-PPS_MIN_SIGMA = 8.0      # paired-pulse prominence with the PPS ON
-PPS_MIN_DELTA = 4.0      # and it must RISE by this much when the PPS is switched on
+# ⚠ THE PPS NULL IS NOT 1.0 AND IT MOVES WITH THE BIN COUNT.
+# pps_sigma returns prof.max(), a maximum over every phase bin, so the null is inflated by
+# multiple comparisons. MEASURED on pure noise plus ATSC-like payload, 12 trials each:
+#     decim  8  (150000 fold bins)  null median 6.48, max 7.87
+#     decim 16  ( 75000 fold bins)  null median 6.12, max 6.74
+#     decim 32  ( 37500 fold bins)  null median 5.41, max 7.12
+# The first version of this file used PPS_MIN_SIGMA = 8.0 -- barely above an observed null
+# maximum of 7.87, i.e. roughly one standard deviation of margin, and a noise realisation
+# could have passed it. A real pulse reads ~1900 sigma, so the dynamic range between null and
+# detection is >100x and raising the bar costs nothing.
+# ⚠⚠ A NULL IS A PROPERTY OF THE BAND AND THE MOMENT, NOT OF THE DETECTOR.
+# The figures above were characterised at 519 MHz against ATSC payload. Measured elsewhere
+# on the same detector, same settings:
+#     519 MHz (ATSC payload)   OFF arms ~5.5      -- as characterised
+#      80 MHz (TV ch5 + FM)    OFF arms 10.2-11.7 -- a busy band lifts the envelope floor
+#     BBG0, generator OFF      OFF arm  26.00     -- above the 15.0 bar, with nothing injected
+# That last one would have been reported as a PPS that is not there, by a presence-only test,
+# on the very run that proved the injector was disconnected.
+# **So PPS_MIN_SIGMA is a SANITY CHECK, not a gate.** The gate is the DELTA, judged against
+# OFF arms measured in that band at that moment -- which is the only thing that adapts. Any
+# fixed bar has this defect; do not fix it by raising the number.
+# ⚠ RE-DERIVE THESE IF `decim` CHANGES: the null also rises with the number of fold bins.
+PPS_MIN_SIGMA = 15.0     # ~14 sd above the measured null median; a real pulse is ~1900
+PPS_MIN_DELTA = 8.0      # null-to-null swing is <= 2.5; this is >3x that
 BRACKET_TOL_DB = 3.0     # the two OFF readings must agree, or something else moved
 
 
@@ -219,6 +241,36 @@ def pps_sigma(x, rate, decim=16, ppm=60.0, nppm=121):
     return best
 
 
+def install_unwind_handlers():
+    """Make SIGTERM/SIGHUP unwind the stack so `finally` blocks actually run.
+
+    ⚠ CANONICAL COPY. Any tool that calls `off()` or `arm()` and restores the pin in a
+    `finally` MUST call this first, or the restore is decorative. Python's default SIGTERM
+    disposition terminates the process WITHOUT unwinding, so a restore written in a
+    `finally` specifically to survive a kill does not survive `kill`. On 2026-09-24 the HF
+    survey was stopped with SIGTERM, its SDP1 restore never ran, the next tool read the comb
+    as "already off" and skipped its own restore in turn, and the comb stayed down across a
+    bench the whole hive shares.
+
+    It lives here rather than in each tool because the guard was added to two tools on
+    2026-09-24 and NOT propagated to `vor_comb_check.py` or `vor_long.py`, both of which
+    restore comb state in a `finally`. A fix applied where it was learned and not where it
+    is needed is most of a fix. (Caleb's framing, same day: a restore path that has never
+    executed is not a restore path -- the safeguards-that-never-fire rule applied to
+    cleanup code.)
+    """
+    import signal
+
+    def _unwind(signum, _frame):
+        raise KeyboardInterrupt(f"signal {signal.Signals(signum).name}")
+
+    for s_ in (signal.SIGTERM, signal.SIGHUP):
+        try:
+            signal.signal(s_, _unwind)
+        except (ValueError, OSError):
+            pass
+
+
 def off(dev, pin, chan, sdpout="sdpout.py", sudo=True):
     """Stop a PEROUT. Used to take the OFF arm of a toggle test."""
     cmd = (["sudo"] if sudo else []) + [sys.executable, sdpout, dev, "off",
@@ -354,6 +406,8 @@ def require_comb_pps(capture, rate, dev=None, comb_hz=32000.0, sdpout="sdpout.py
     return report
 
 
+
+
 def _selftest_fold(seed=5):
     """Make the fold statistic FIRE on the case it must reject: one carrier, no comb."""
     rng = np.random.default_rng(seed)
@@ -380,6 +434,8 @@ def _selftest_fold(seed=5):
 
 
 def _selftest():
+    import time as _t
+    _t0 = _t.time()
     _selftest_fold()
     rate = 2.4e6
     nsamp = int(rate * 3.0)
@@ -463,7 +519,7 @@ def _selftest():
         else:
             raise AssertionError(f"{wired} accepted -- the toggle does not toggle")
 
-    print("selftest OK -- arms nothing, proves both directions")
+    print(f"selftest OK -- arms nothing, proves both directions  ({_t.time()-_t0:.1f} s)")
 
 
 if __name__ == "__main__":

@@ -50,10 +50,73 @@ Most of the apparent winners were the injector. **Aviation and weather channels 
 exactly.** 120.000, 120.800, 122.400, 125.600, 127.200 and 162.400 MHz all read offset
 ≈ 0.0 Hz with sub-Hz scatter, and the on/off test confirmed 162.400 as ours (+24.2 dB drop).
 
+> ### ⚠ THE COMB-OFF CONTROL EXISTS FOR ONE OF THE SIX (Caleb, 2026-09-25)
+>
+> The **+24.2 dB drop was measured on 162.400 only.** The other five are attributed to the comb by
+> *grid coincidence alone* — and **120.000, 120.800, 122.400, 125.600 and 127.200 MHz are all live
+> ATC frequencies.**
+>
+> **At a coincidence, "detected on the grid" and "it is our comb" are the same measurement**, because
+> a coincidence means the comb line and the transmitter are at the same frequency *by construction*.
+> A ≈0.0 Hz reading with sub-Hz scatter therefore does not distinguish them: our comb reads ≈0.0 Hz
+> because it shares the receiver's clock, and an ATC carrier on the grid reads ≈0.0 Hz because the
+> grid is what we are measuring against. **Only the comb-off control separates the two**, and it was
+> run once.
+>
+> **This does not weaken the entries for their purpose.** Their purpose is *these channels are
+> unusable as survey carriers*, and that is true under either attribution — a channel where our own
+> comb may be indistinguishable from the transmitter cannot support a clean measurement. What is
+> **not** established is *which* signal each reading was. ⚠ **Do not cite any of the five as evidence
+> that the comb reaches that frequency**; only 162.400 carries a control that supports that.
+>
+> The cheap fix, whenever the bench is next free at low VHF: **comb-off on all six.** Two captures.
+
 The general rule, matching what the AM band taught: with comb frequency `f` and channel
 spacing `s`, coincidences repeat every `f / gcd(f, s)` channels. For 32 kHz against 25 kHz
 that is every 32 channels; moving the comb to 160 kHz would push it to every 160 channels
 (4 MHz), at the cost of a coarser 3.125 µs ambiguity and fewer lines per window.
+
+> ### ⚠ CORRECTION 2026-09-25 — the formula needs the LINE SET, and the fix is n-dependent
+>
+> Caleb pointed out that the i210 forces 50% duty (`PTP_PEROUT_DUTY_CYCLE` → `EOPNOTSUPP`), so a
+> perfect square wave has **odd harmonics only** and the line spacing is 64 kHz, not 32. Solving
+> under that parity constraint, the step in harmonic number is 25 (odd), so coincidences alternate
+> odd/even and the surviving ones repeat every **1.6 MHz**. **Solve on the LINE SET, not the PEROUT
+> frequency** — the form above is right only for a comb with a line at every multiple of `f`.
+>
+> **But the even family is not absent, and its suppression grows with harmonic number.** With duty
+> error δ the even/odd amplitude ratio is `|tan(πnδ)| ≈ πnδ`. Our measured δ is **6–28 ppm**, so at
+> the harmonics here (n ≈ 3750–5075) the even family is only **6–23 dB down** — not the ~43 dB that
+> holds at HF harmonic numbers (n ≈ 313). At UHF (n ≈ 16,000) it inverts entirely, which is the
+> mechanism behind the retracted dongle UHF negative.
+>
+> **So the entries STAND, 120.000 MHz included.** It is downgraded from an exact-line coincidence to
+> an even-harmonic one ~9 dB down, which in a weak-signal survey is still a coincidence — **and it
+> was MEASURED at ≈0.0 Hz with sub-Hz scatter**, so a parity argument cannot remove it. An argument
+> may question an attribution; it must not overturn a detection.
+>
+> **Rule to carry: the axis is harmonic number `n = f_RF/f_comb`, not the front end.** Plan the
+> collision table on **1.6 MHz** for n ≲ 1000 (direct sampling, HF) and on **800 kHz** for n ≳ 3000
+> (VHF and up, any receiver). Full derivation:
+> [`2026-09-01-tv-survey-method-and-three-receivers.md`](2026-09-01-tv-survey-method-and-three-receivers.md) §5.
+>
+> ### ⚠⚠ SUPERSEDED, same day — the duty mechanism above is REFUTED
+>
+> Caleb measured the odd/even split on ONE receiver at two tunes a decade apart in n (X310 WBX RX2):
+> **938 → +8.38 dB, 9376 → +7.00 dB, a log-log slope of +0.069.** A duty error requires slope **+1**
+> (20.1 dB across 10× in n), so **duty is not the dominant term** — and that holds for any δ. My
+> n-table (21–35 dB at n ≈ 1000) predicted 8.4 dB wrongly by ~25 dB.
+>
+> **Replace the mechanism with the measurement, which is simpler and needs neither δ nor the
+> receiver:** even-harmonic suppression is **~43 dB at HF in direct sampling** and **~7–9 dB anywhere
+> above 30 MHz through a tuner, flat with frequency.** ⚠ **Treat a grid coincidence as a REAL
+> collision anywhere above 30 MHz.** The 35 dB HF→VHF step cannot be an n effect (it needs slope
+> 2.58) — **the axis is the signal PATH, not harmonic number.**
+>
+> **The conclusion of this section is unchanged: the entries all STAND and the table is planned at
+> 800 kHz.** Only the reason changed, from my model to a measurement.
+> [`2026-09-25-the-even-family-at-vhf-is-not-duty.md`](2026-09-25-the-even-family-at-vhf-is-not-duty.md)
+> and [`2026-09-01-tv-survey-method-and-three-receivers.md`](2026-09-01-tv-survey-method-and-three-receivers.md) §5.
 
 What survived:
 
