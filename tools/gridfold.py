@@ -36,6 +36,11 @@ def fold(path, fc=519.0e6, rate=2.4e6, binw=20.0):
         tag=('<- received grid (+18050 expected)' if min(abs(pr-18050),COMB-abs(pr-18050))<200 else
              '<- NOMINAL grid: direct-path comb would be here' if min(abs(pr-31963),COMB-abs(pr-31963))<200 else '')
         print(f"   apparent-RF phase {pr:8.0f} Hz   +{e:5.1f} dB over fold baseline   {tag}")
+    # absolute levels for the GAIN-STEP test: a replica that bypasses the tuner stays flat as tuner gain moves
+    if peaks:
+        b0=peaks[0][0]; print(f"   ABS: strongest grid {med[b0]:.1f} dB(P)   fold baseline {base:.1f} dB(P)")
+    pw=np.abs(f-NOM)<1e3
+    if pw.any(): print(f"   ABS: pilot peak {20*np.log10(P[pw].max()+1e-30):.1f} dB(P)   (same units; compare across gains)")
     for tgt,lbl in ((18050,"received grid"),(31963,"nominal grid (-37 Hz)")):
         d=np.minimum(np.abs(ph_rf-tgt),COMB-np.abs(ph_rf-tgt)); loc=np.nanmax(ex[d<=60])
         print(f"   at {lbl:24s} phase {tgt:6d}: +{loc:.1f} dB over fold baseline")
