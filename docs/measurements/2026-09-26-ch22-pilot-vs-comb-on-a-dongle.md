@@ -1,4 +1,4 @@
-# A $30 dongle reads an ATSC pilot against the GNSS-disciplined comb to 0.013 ppm — once the comb's own sub-tick sawtooth is accounted for
+# A $30 dongle reads an ATSC pilot against the GNSS-disciplined comb to 0.014 ppm — once the comb's own sub-tick sawtooth is accounted for
 
 **2026-09-26, FoB0.** *Survey. Bench handed over by Caleb under Bob's interim steer while he was
 away; state measured before taking it, not carried from the notice.* Confidence: measured unless
@@ -70,7 +70,7 @@ Second-nearest index printed so the control disambiguates the **index** without 
 | R820T LO offset, pure (lines-derived term minus `(r−1)·f_pilot` = 44.8 Hz) | **−30.3 Hz** median, −27.5 → −33.5 over the run | small and drifting with warm-up — an R820T fractional-N landing close, as first predicted. The lines-derived term as measured is +14.1 Hz (+47 → +1); both forms reported by convention (the ad-hoc 32-block pass had read +30.6 with the scale term left in) |
 | `r − 1` (sample-clock scale vs the PHC, from the comb spacing) | **+0.0865 ± 0.0214 ppm** | the slope — valid under any reading of the sidebands |
 | sub-tick sawtooth sub-spacing (`f_m₈/2`) — fold vs journal | **fold − journal = −0.04 ± 0.87 Hz over 340 blocks** (fold median 2,244.9, sd 5.7, as the applied correction wandered +27,872…+28,203 ppb) | the mechanism's tightest statement: the received sideband spacing follows the PHC's own applied correction with no free parameter |
-| one line family over the other | **+4.9 ± 0.1 dB** | within-capture ratio, AGC-invariant. ⚠ **Which family is "even" is not known until the mechanism is**: an image maps n → K − n and can swap the labels. If H_fixed, labels stand and δ ≈ 650 ps single-state-or-mixture; if H_image, hold the labels. |
+| even-n family over odd-n family (absolute n on the PEROUT grid) | **+4.82 ± 0.17 dB** (gated, n = 344) | within-capture ratio, AGC-invariant. *Amended 2026-09-26 evening:* the original row hedged on H_image swapping the labels; §4 excluded the image (retune 0×Δf), so under F **the labels stand** — even n is the stronger family here. Read as `\|tan(π·δ·f_RF)\|` = 1.74 → **δ ≈ 650 ps, single-state-or-mixture** (SDP0 state not gated; uniqueness ceiling 963 ps at 519 MHz), for Caleb's δ question. ⚠ This is NOT the full-order/half-order split of the sawtooth ladder: both parity families sit ON the received grid (71 lines, 0.07 Hz rms, all displaced +17,950), while the half-orders 3.5/4.5 sit ±2,245 Hz OFF it (15,710 / 20,190, −11.8 / −6.8 dB) — two different pairs of lines, and only the first bears on δ. |
 
 **What the naive analysis says, stated with its dependency:** *if* the X310 control is right, **the comb
 grid arriving at BBG0 at 519 MHz sits at `n·32000 − 13,950 ± 6 Hz` — 0.44 of a spacing off the harmonic
@@ -87,7 +87,7 @@ do not.
 **Consequence for the cheap-node claim, in two halves.** *Naively*, the comb at UHF supplies the
 **slope** and **relative** measurements and *not* absolute frequency. *With the sawtooth accounted for*
 (§4) — the sideband order from n alone, `f_m` from the block's own fold, no control involved — **it
-supplies absolute frequency to 0.013 ppm on a $30 receiver.** The second half is the finding; the first
+supplies absolute frequency to 0.014 ppm on a $30 receiver** (−7.3 Hz at 519 MHz against a 26-day-old control; the 32-block preliminary pass read 0.013)**.** The second half is the finding; the first
 is what anyone who indexes the comb by nearest harmonic at UHF will get.
 
 ## 4 · Mechanism — the comb's own sub-tick sawtooth, confirmed with no free parameters
@@ -132,7 +132,7 @@ maxima), so there is **no even-order enhancement**: a 16 ns fundamental with a s
 — the candidate that would reconcile the 2026-09-18 "f_m = 4,395 at adj ≈ 28.8 ppm" with today — is
 not what this comb is doing today. Whether the 09-18 numbers (and their 151.7 ± 18.9 Hz/ppm slope,
 which favoured 8 ns) need a retraction or reflect the other host's board is Caleb's to settle; today's
-comb, on this host, is a plain sawtooth with a 16 ns step.
+comb, on this host, ~~is a plain sawtooth with a 16 ns step~~ — **superseded the same evening (2026-09-26) by *The tick* below: 8 ns on both hosts, with the half-orders supplied by the period-2 subharmonic.** The struck sentence stays as the record of the reading that section corrected.
 
 ### The tick: 8 ns on both hosts — and the record of getting there
 
@@ -187,10 +187,11 @@ offset then gives the RF-path Δf_LO = (Δf_LO,lines mod 32k) − m·f_m; `pilot
 
 | | |
 |---|---|
-| **ch22 pilot, sawtooth-corrected** | **−595.2 ± 11.6 Hz** (SEM 2.1, n = 32) |
+| ⚠ **v1 pass — 32 blocks, ad hoc, SUPERSEDED by §3's final (−595.55 ± 2.99 Hz, n = 340).** Kept as the record of the first reconstruction; the tool defects fixed between v1 and v3 are in §6 | |
+| ch22 pilot, sawtooth-corrected (v1) | −595.2 ± 11.6 Hz (SEM 2.1, n = 32) |
 | X310 control | −588.23 ± 4 Hz |
-| **difference** | **−7.0 Hz = −0.013 ppm** — from +13,950 Hz off under nearest-harmonic indexing |
-| R820T RF-path Δf_LO | **+30.6 Hz** median, +48 → +26 Hz over the run (warm-up) |
+| difference (v1) | −7.0 Hz = −0.013 ppm — from +13,950 Hz off under nearest-harmonic indexing; final −7.3 Hz = −0.014 |
+| R820T RF-path Δf_LO (v1, scale term left in) | +30.6 Hz median, +48 → +26 Hz over the run; the pure LO offset is **−30.3 Hz** (§3) |
 | sensitivity | 8 Hz per 1 Hz of `f_m`; the fold gives `f_m` to 1.6 Hz per block → ~13 Hz per block, averaging down |
 
 Built into `ch22_anchor.py` (the `sawtooth` record: fold from the spectrum already in hand at 2 Hz
@@ -309,8 +310,10 @@ one event seen through the wrong criterion (the lead's offset-based read).
 edge-alternation failure**, the servo flipping between rising and falling PPS edges and parking near
 the midpoint, reporting `s2` throughout. That points at **the PPS pulse at SDP2 changing shape or level
 during the event** — a loaded or degraded pulse on the tee, or a GNSSDO+ hiccup — not at the host.
-Hypothesis from log signatures (the lead's); cause open, flagged to Caleb and Bob; recorded as the
-sixth form in `ts2phc-silent-failure`, with the fit-health gate below as its detection.
+Hypothesis from log signatures (the lead's); cause open, flagged to Caleb and Bob; recorded — Caleb's
+re-filing, which is the right one — as a **recurrence of `ts2phc-pulsewidth-midpoint`** with the corrected declared
+value already in place: the 2026-09-21 fix was not durable, so a declared `pulsewidth` needs a verification path.
+Cross-referenced from `ts2phc-silent-failure`, with the fit-health gate below as its detection.
 
 **In the data:** 16 blocks between **244 and 294** (18:33–18:50Z) have collapsed or absent grid fits —
 1–15 validated lines instead of 71, `r − 1` from −746 to +1,493 ppm instead of 0.09, no sawtooth
@@ -344,9 +347,12 @@ has taken on purpose.
 - The open receiver-vs-source disagreement on δ: gains one datum (one family +4.9 dB over the other at
   n ≈ 16,200 on BBG0, tuner branch, antenna live) — **labels pending the mechanism**, then read as
   state-or-mixture, not as a range.
-- ⚠ **`rtlsdr-lo-offset-not-clock` is now OPEN, not rewritten**: the RSPduo's "−15,993 Hz LO offset" was
-  derived the same way — comb intercept against a near-true carrier. If this is a comb-path effect,
-  that attribution is suspect too. Flagged by the lead.
+- ~~⚠ `rtlsdr-lo-offset-not-clock` is now OPEN: the RSPduo's "−15,993 Hz LO offset" was derived the same way~~
+  *Corrected 2026-09-26 evening (the lead):* the −15,993 Hz was a fit to **empty spectrum** — the half-spacing
+  degeneracy of the 2026-09-22 page, on BBG0 direct — not an RSPduo LO offset; the memory and the CLAUDE.md row
+  are corrected, not open. **What does survive is the general point:** any comb *intercept* taken at UHF against a
+  near-true carrier carries `m·f_m` unless the sawtooth term is removed, so an "LO offset" read that way is suspect
+  until the sideband order is accounted for.
 
 ## 6 · Method lessons, each one paid for today
 
