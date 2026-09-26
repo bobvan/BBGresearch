@@ -14,8 +14,8 @@ the band edges**, with total power tracking gain 0 → 20 dB and compressing by 
 the station hump**, because TX/RX pays the T/R-switch insertion loss. **Use RX2.** Receiving on TX/RX is
 safe — UHD never keys the transmitter unless a program issues a TX stream.
 
-⚠ **With NO antenna, RX2 still shows a +24.6 dB hump at 90.9 MHz** — a nearby broadcast transmitter
-couples straight into the board. **Do not mistake that for an antenna signal.**
+⚠ **With NO antenna, RX2 still shows a +24.6 dB hump at 90.9 MHz** — a nearby high-power FM
+transmitter couples straight into the board. **Do not mistake that for an antenna signal.**
 
 ## The defect, characterised precisely
 

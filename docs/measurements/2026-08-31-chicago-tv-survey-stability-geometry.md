@@ -268,8 +268,8 @@ Computed from published transmitter cities plus a generic north-west suburban re
 
 Azimuth spread across all sites: **297°**.
 
-**Chicago's full-power TV is essentially two downtown towers ~2.5 km apart.** From 20–40 km away
-they subtend a few degrees — one azimuth — so the geometry matrix is **singular and no position can
+**Chicago's full-power TV is essentially two downtown towers close together.** From a receiving
+site outside the city they subtend one azimuth — so the geometry matrix is **singular and no position can
 be solved from them at all, however strong they are.**
 
 **The scattered low-power stations supply all of it:** (per-site bearings withheld: they locate the observation region; spread 297° and HDOP kept)

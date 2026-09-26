@@ -55,7 +55,41 @@ and not just `CLAUDE.md`; the method above is the part worth reusing.
 
 # The whole repo, whole history — done 2026-09-25
 
-**Verdict: nothing on the NEVER list is anywhere in this repo's history. The flip is safe on that
+> ## ⚠ VERDICT NARROWED 2026-09-26 — the stated bound fired, and it fired the same week
+>
+> The verdict below said *"nothing on the NEVER list is anywhere in this repo's history."* **That is
+> too strong and is narrowed here.** What the scan actually established stands unchanged: no
+> coordinates, no credentials, no tailnet identifiers, and every keyword hit is the policy text
+> stating the rule.
+>
+> **But the NEVER row is about POSITIONS, not about coordinates**, and on 2026-09-26 an audit
+> prompted by the new site-labelling scheme found a **derivable** position in committed docs: several
+> measured *ranges* to individually named, publicly-located transmitters (FCC/FAA data gives their
+> coordinates), each of which is a circle, plus one angular separation that is a range statement in
+> disguise. Two such circles intersect in two points and a third selects one. **A set of ranges is a
+> position even though no coordinate appears anywhere.** Removed from HEAD in the same pass; the
+> technical claims each range supported were preserved, because in every case the operative datum was
+> a signal level or an operational conclusion and the distance was incidental to it.
+>
+> **The scan was not wrong; its bound was load-bearing and correct.** Bound 2 below says in terms
+> that the method *"catches coordinates in the forms we store them in"* and **"would not catch a
+> position written out in words, or a landmark description that locates by inference rather than by
+> number."** That is exactly the class that was found. So the lesson is not that the audit failed —
+> it is that **a bound written on a negative is what makes the negative safe to act on**, and an
+> unqualified "clean" would have been read as covering this.
+>
+> ⚠ **What this means for the flip is Bob's call, not an agent's.** These are in history, and
+> `CLAUDE.md` has already decided *accept rather than rewrite* on the general question — but that
+> decision was taken when the believed answer was "nothing to scrub", and this is an instance rather
+> than a prohibition. **Surfaced to Bob explicitly.**
+>
+> **And the method needs a third pass that neither of the two below is:** a *semantic* review for
+> locating-by-inference — ranges, bearings, landmark and travel-time descriptions, angular
+> separations between known points. No regex finds these; a reader asking *"could someone
+> triangulate from this?"* does.
+
+**Verdict, as originally written and now narrowed by the block above: nothing on the NEVER list is
+anywhere in this repo's history. The flip is safe on that
 axis.** This closes the scope gap the section above asks for in its own last sentence: that audit's
 method line is `git log --all -p -- CLAUDE.md`, so it verified one file thoroughly and **the repo had
 never been scanned.** Anyone reading "audited, verdict yes" at the flip would reasonably assume more
