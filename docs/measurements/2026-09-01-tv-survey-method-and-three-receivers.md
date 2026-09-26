@@ -266,11 +266,12 @@ the LINE SET, not the PEROUT frequency.**
 
 ### ⚠ But the suppression is NOT a constant 43 dB, and that changes the conclusion
 
-A 50% square has no even harmonics only if the duty is *exactly* 50%. With duty error δ the even
-coefficient goes as `sin(πnd)`, giving an even/odd amplitude ratio of **|tan(πnδ)| ≈ πnδ** — it
+A 50% square has no even harmonics only if the duty is *exactly* 50%. Write the duty error as the
+**dimensionless fraction of a comb period**, `ε_duty`; the even coefficient goes as `sin(πnd)`,
+giving an even/odd amplitude ratio of **|tan(π·n·ε_duty)| ≈ π·n·ε_duty** — it
 **grows linearly with harmonic number** and is unbounded. This is the same mechanism that forced the
 dongle UHF retraction in §3, where n ≈ 16,000–17,000 made the odd/even discriminant collapse
-entirely. **Our measured duty error is 6–28 ppm** (the seven-discriminant inversion).
+entirely. **Our measured duty error is ε_duty = 6–28 ppm** (the seven-discriminant inversion).
 
 Evaluated at the harmonic numbers actually in play:
 
@@ -289,6 +290,25 @@ a 9 dB-down coincidence is still a coincidence in a weak-signal survey.
 n = 5075 the prediction from 6–28 ppm is **6.4–20.4 dB down**. He attributed it to front-end
 nonlinearity inflating the even family 17×; the duty error covers it without invoking the front end
 (one cause explaining a symptom fully, and another barely, is two causes — here the second is not needed).
+
+### ⚠ SYMBOL NOTE — δ is a TIME, ε_duty is a FRACTION, and mixing them costs 90 dB
+
+Caleb's register uses **δ** for edge asymmetry as an absolute time (212 ± 20 ps), and that is the
+established use. The formula above needs the **dimensionless** duty error, so it is written
+`ε_duty` throughout, with `ε_duty = δ · f_comb` — **6.78 ppm at a 32 kHz comb is the same physical
+quantity as 212 ps**, which is worth stating because two documents quoting "212 ps" and "6.78 ppm"
+look like they are discussing different findings.
+
+**The trap is not cosmetic.** An earlier version of this section wrote the formula as `|tan(πnδ)|`,
+inviting a reader to substitute 212 ps. At n = 9376 that returns **−104 dB** against the correct
+**−13.9 dB** — a **90 dB** error, in the direction that makes a real effect look absent. Bare **ε**
+is avoided here entirely: it had drifted across three meanings in this project (a retracted duty
+fraction, a frequency-scale term, and a receiver clock-scale term), and Caleb has retired it in his
+documents in favour of `eps_scale`, with `r_clock` reserved for the comb-slope estimator.
+
+⚠ **`GLOSSARY.md` defines terms and no symbols**, which is why this went uncaught — and separately
+none of the three of us had read it. Two independent faults; fixing either alone still leaves symbol
+collisions undetected. Both are with the lead for Bob.
 
 ### The rule to carry
 
@@ -350,7 +370,9 @@ I checked my model where I derived it and never against a second n.
 ### The one part of the duty model that survives, and the test that settles it
 
 Duty is excluded as *dominant*, but **not as present** — and the residual Caleb called flat is close
-to what it predicts. Taking his δ = 212 ps (ε = 6.78 ppm at a 32 kHz comb) and adding the duty term
+to what it predicts. Taking his **δ = 212 ps** of edge asymmetry, which is the same quantity as
+**ε_duty = 6.78 ppm** — ⚠ *one physical thing in two units, `ε_duty = δ · f_comb`, and the formula
+above takes the DIMENSIONLESS one* — and adding the duty term
 **in quadrature** with a flat term fitted on the **low tune alone**:
 
 | | n = 938 (fitted) | n = 9376 (predicted) |
@@ -402,22 +424,22 @@ read it as a test of this. **521 and 545 MHz read +1.1 and +1.3 dB — near pari
 where the model puts the crossover (572 MHz).** Independent receiver, independent chain, taken nine
 days before the question was asked.
 
-**But the implied ε is not one number, and it clusters by RECEIVER rather than drifting with n:**
+**But the implied ε_duty is not one number, and it clusters by RECEIVER rather than drifting with n:**
 
-| receiver | tunes | implied ε |
+| receiver | tunes | implied ε_duty |
 |---|---|---|
 | **RTL-SDR BBG0** (terminated antenna port) | 190, 521, 545 MHz | **16.5, 15.5, 14.4 ppm** |
 | **X310 WBX RX2** | 300 MHz, 1.2 GHz | **7.9, 10.1 ppm** |
 
-Within each receiver ε is consistent to ~15%; **between them it differs by ~1.7×.** A pure
-source-side duty error must give the *same* ε on both, so **part of the rising term is
+Within each receiver ε_duty is consistent to ~15%; **between them it differs by ~1.7×.** A pure
+source-side duty error must give the *same* ε_duty on both, so **part of the rising term is
 receiver-side** — which means the 1.2 GHz test does not measure duty's presence on its own, and the
 rising term is no more purely source-side than the flat one. (The 80 MHz row implies 249 ppm and is
 discarded: at minimum gain that capture has the comb under the noise, i.e. the gate below.)
 
 ⚠ **So the honest standing is narrower than the confirmation looks.** Established: **a term rising
 as roughly n¹ is present and dominates above ~600 MHz.** *Not* established: that it is exactly duty
-at a single δ, or that it is entirely source-side. The two datasets also differ in pad, chain, date
+at a single ε_duty, or that it is entirely source-side. The two datasets also differ in pad, chain, date
 and gain, and the older one is one capture per line with no temporal averaging.
 
 **One measurement settles both open questions** — the same two tunes on a **third receiver** (RSPduo
