@@ -41,7 +41,7 @@ print(f"GATE: {len(rows)} of {_all} blocks pass (validated>=60, |r-1|<=0.5 ppm, 
 _tr=servo_transients(log); _long=[x for x in _tr if x[1]-x[0]>=5]; _iso=[x for x in _tr if x[1]-x[0]<5]
 for t0,t1,w in _long:
     print(f"  SERVO SLEW in the journal: {_time.strftime('%H:%M:%SZ',_time.gmtime(t0))}-{_time.strftime('%H:%M:%SZ',_time.gmtime(t1))} ({t1-t0:.0f} s), worst freq {w:+.0f} ppb")
-if _iso: print(f"  plus {len(_iso)} isolated <5 s journal entries beyond 100 ppm between {_time.strftime('%H:%M:%SZ',_time.gmtime(_iso[0][0]))} and {_time.strftime('%H:%M:%SZ',_time.gmtime(_iso[-1][1]))}, worst {min(x[2] for x in _iso):+.0f} ppb -- suspected second-clock lines in the same journal, NOT resolved")
+if _iso: print(f"  plus {len(_iso)} isolated <5 s journal entries beyond 100 ppm between {_time.strftime('%H:%M:%SZ',_time.gmtime(_iso[0][0]))} and {_time.strftime('%H:%M:%SZ',_time.gmtime(_iso[-1][1]))}, worst {min(x[2] for x in _iso):+.0f} ppb -- fragments of ONE servo event seen through the wrong criterion: read the journal on OFFSET (|offset| > 100 us) for its true extent")
 T=np.array([r["t_block"] for r in rows]); adj=-np.interp(T,log[:,0],log[:,1])*1e-9   # APPLIED = -printed (ts2phc prints -adj)
 cover=(T>=log[0,0])&(T<=log[-1,0])
 fm_j=32000*np.mod(1953.125/(1.0+adj),1.0)
@@ -61,7 +61,7 @@ def sl(y,x): return float(np.polyfit(x-x.mean(),y-y.mean(),1)[0])
 n=len(rows); span_h=(T[-1]-T[0])/3600
 print(f"{n} blocks, {span_h:.2f} h span{' (first hour skipped)' if skip else ''}; servo journal covers {cover.mean()*100:.0f}% of block times")
 print(f"applied adj: {adj.min()*1e9:+.0f}..{adj.max()*1e9:+.0f} ppb (p-p {np.ptp(adj)*1e9:.0f});  f_m(journal) {fm_j.min():.1f}..{fm_j.max():.1f} Hz;  f_m(fold) median {np.median(fm_f):.1f} sd {fm_f.std(ddof=1):.1f}, orders used {np.bincount(nk).nonzero()[0].tolist()}")
-print(f"fold minus journal f_m: median {np.median(fm_f-fm_j):+.2f} Hz, sd {(fm_f-fm_j).std(ddof=1):.2f}  <- model check (16 ns tick, no free parameters)")
+print(f"fold minus journal f_m: median {np.median(fm_f-fm_j):+.2f} Hz, sd {(fm_f-fm_j).std(ddof=1):.2f}  <- model check (sub-spacing f_m8/2 of the 8 ns tick, no free parameters)")
 print("\nestimator [f_m source]              median (Hz)   sd     SEM    vs control    drift slope vs apparent (F: 0)")
 for lbl,y in (("apparent, raw",app),("naive grid-indexed",gi),("sawtooth-corrected [FOLD]",pf),("sawtooth-corrected [JOURNAL]",pj)):
     s=sl(y,app) if lbl!="apparent, raw" else 1.0

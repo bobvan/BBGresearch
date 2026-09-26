@@ -14,7 +14,11 @@ import combrun as cr
 import combcompress as cc
 
 COMB = 32000.0
-A_PP_S = 16e-9            # PEROUT edge sawtooth, pk-pk: the SIDEBAND SPACING fits 16 ns, not 8
+A_PP_S = 16e-9            # SUB-SPACING constant = 2 x the 8 ns tick, NOT a 16 ns tick (corrected 2026-09-26).
+                          # The received ladder is spaced f_m8/2 (a period-2 edge modulation of the 8 ns
+                          # sawtooth), so order m counts sub-spacings: m = round(n*COMB*16e-9). The
+                          # displacement m*f_m is identical under either description; the tick is 8 ns on
+                          # both hosts (identical i210s; the 190/700 MHz order ladders decide it).
 NOM = 518309440.559
 CONTROL = (-588.23, 4.0)          # X310 GPS-referenced, +-4 Hz (two hosts, one ref-correction)
 

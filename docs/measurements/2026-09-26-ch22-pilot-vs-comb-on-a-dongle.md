@@ -55,7 +55,7 @@ Second-nearest index printed so the control disambiguates the **index** without 
 
 ## 3 · Result: the comb grid this dongle receives is displaced 13.95 kHz from the harmonic grid
 
-TODO(final stats over the full run): blocks N, gated N.
+**360 blocks over 2.0 h; 344 pass the comb-fit gate and 340 also pass the journal gate (§4b). Every number below names its estimator and its `f_m` source; the tables are `ch22_final.py` and `codrift.py` output, saved beside the data as `final_tables.txt` / `codrift_final.txt`.**
 
 | quantity | value | note |
 |---|---|---|
@@ -64,9 +64,12 @@ TODO(final stats over the full run): blocks N, gated N.
 | lines' Δf_LO | **−13,989 ± 12 Hz** | intercept; its scatter is slope–intercept covariance (0.024 ppm × 518 MHz) |
 | pilot, apparent | **−565 ± 1 Hz** from nominal, ~56 dB | drifted −21 Hz from block 0 (warm-up) |
 | pilot, grid-indexed (naive nearest-harmonic) | **+13,362 ± 6 Hz** | **wrong by 13,950 Hz** against −588 ± 4 — see §4 for why |
-| **pilot, sawtooth-corrected (§4, F)** | **PRELIMINARY: −595.2 ± 11.6 Hz** (SEM 2.1, n = 32, ad-hoc pass) | **−7.0 Hz = −0.013 ppm from the control**, which was not used in the reconstruction. ⚠ TODO(final from the v3 pass — see §4 on why the first tool version was wrong and this number was right by accident) |
-| RF-path Δf_LO of the R820T (from F) | **+30.6 Hz** median, +48 → +26 over the run | small, and drifting with warm-up — an R820T fractional-N landing close, as first predicted |
-| sub-tick sawtooth `f_m` (fold) | **2,256.7 ± 1.6 Hz** | predicted 2,252–2,254 from the live PHC correction (−27,937…−27,968 ppb) with a 16 ns tick; the 3–5 Hz gap is ~70 ppb of servo wander |
+| **pilot, sawtooth-corrected — `f_m` from the servo journal** | **−595.55 ± 2.99 Hz** (SEM 0.16, n = 340) | **−7.3 Hz = −0.014 ppm from the control**, which was not used in the reconstruction; quarters −595.27 / −595.89 / −595.37 / −595.71 (sd 2.8–3.2) while the apparent pilot moved −574.7 → −585.1 |
+| **pilot, sawtooth-corrected — `f_m` from each block's own fold** | **−595.18 ± 5.83 Hz** (SEM 0.32, n = 344) | −7.0 Hz; the fold's ~1.6 Hz `f_m` noise × 8 is the extra scatter. First hour skipped (n = 159 / 163): −595.57 ± 3.00 / −595.23 ± 7.60 |
+| drift of the corrected pilot vs the apparent | slope **+0.03** (journal) / **−0.02** (fold); over the run apparent moved −42.9 Hz, corrected **−3.8** | F predicts 0 |
+| R820T LO offset, pure (lines-derived term minus `(r−1)·f_pilot` = 44.8 Hz) | **−30.3 Hz** median, −27.5 → −33.5 over the run | small and drifting with warm-up — an R820T fractional-N landing close, as first predicted. The lines-derived term as measured is +14.1 Hz (+47 → +1); both forms reported by convention (the ad-hoc 32-block pass had read +30.6 with the scale term left in) |
+| `r − 1` (sample-clock scale vs the PHC, from the comb spacing) | **+0.0865 ± 0.0214 ppm** | the slope — valid under any reading of the sidebands |
+| sub-tick sawtooth sub-spacing (`f_m₈/2`) — fold vs journal | **fold − journal = −0.04 ± 0.87 Hz over 340 blocks** (fold median 2,244.9, sd 5.7, as the applied correction wandered +27,872…+28,203 ppb) | the mechanism's tightest statement: the received sideband spacing follows the PHC's own applied correction with no free parameter |
 | one line family over the other | **+4.9 ± 0.1 dB** | within-capture ratio, AGC-invariant. ⚠ **Which family is "even" is not known until the mechanism is**: an image maps n → K − n and can swap the labels. If H_fixed, labels stand and δ ≈ 650 ps single-state-or-mixture; if H_image, hold the labels. |
 
 **What the naive analysis says, stated with its dependency:** *if* the X310 control is right, **the comb
@@ -252,7 +255,7 @@ estimator good enough to *see* the sidebands is not good enough to *use* them.
 | **gain step** 20.7 → 40.2 dB | **grid rises with the pilot** (RF path) | E: grid flat | **grid +19.1 dB, pilot +19.3 dB — dB for dB. The comb rides the tuner path;** the −38.6 dB level budget is what was wrong (pads). ADC peak 0.62 at 40.2 dB, no clip. |
 | **190 MHz** (n = 5,938) | grid moved with n — unique to F; the *tick* decided here | A 18,050; E ≈ 7,000 | **grid at 0 / 4,490 / 6,730 / 8,990 / 13,470; 4,490 and 8,990 strongest and EQUAL; 6,730 12.8 dB down.** A 16 ns ramp (M₁₆ = 3.04) puts 6,730 on top — excluded. An **8 ns ramp (M₈ = 1.52)** predicts orders 1 and 2 equal (−0.7 dB) with 0 and 3 symmetric at −10: observed **−0.8, −9.8, −9.7.** |
 | 700 MHz park (n = 21,875) | grid present, moved with n; pilot gone | E 26,050; A 18,050 | **pilot gone (ADC 0.02); grid at 22,470 / 24,710 / 26,950.** Nothing at 18,050 (+2.4 dB) or at a single 26,050. Under the 8 ns ramp (M₈ = 5.6): orders 5 and 6 of f_m₈ with 6 stronger by 3.2 dB — observed 22,470 / 26,950, **3.4 dB apart**; 24,710 is the subharmonic half-order. |
-| drift test over run1 | LO drift cancels; **but the grid-indexed pilot rides `f_m(t)`, i.e. the servo** — see below | E +1; image +2 | TODO |
+| drift test over run1 | LO drift cancels; **but the grid-indexed pilot rides `f_m(t)`, i.e. the servo** — see below | E +1; image +2 | **corrected pilot: ratio +0.09 (−3.8 Hz against −42.9 apparent). Naive: +92.9 Hz observed vs +89.2 predicted from the journal alone, slope +1.00** |
 **The three-tune test also delivered something not pre-registered: the sawtooth-corrected pilot is
 retune-invariant.** Across the three tunes the R820T's LO landed 170 Hz apart and the *apparent* pilot
 swung from −718 to −550 Hz; the corrected pilot read **−590.7, −591.4, −597.8, −597.5, −595.1, −597.8 Hz**
@@ -270,7 +273,7 @@ ppm of `adj`**. `ts2phc` logs `adj` every second: over those blocks it moved **�
 predicted grid-indexed drift +23.3 Hz; observed +21.2 Hz** (slope 0.79), and the residual scatter halves
 (6.6 → 3.2 Hz) once the servo term is removed. **No free parameters, and a source none of the other
 checks used.** The physically meaningful drift test is therefore on the *sawtooth-corrected* pilot,
-where `f_m` is measured in-block: TODO(v2 ratio; expected ≈ 0 within the 8×`f_m`-noise).
+where `f_m` is measured in-block: **ratio +0.09** over the full run (corrected −3.8 Hz against apparent −42.9), F's 0 within the `f_m` noise. Over the full 340 blocks the servo's applied `adj` moved **+178 ppb → predicted grid-indexed drift +89.2 Hz, observed +92.9, regression slope +1.00, residual sd 3.0 Hz from 45.3 raw**.
 
 ⚠ For anyone using the comb as an absolute reference at UHF: **the servo's ppb-level wander appears
 in the naive estimator multiplied by m × 62.5 Hz/ppm** — here ×500 — which is why "the grid drifted"
@@ -290,25 +293,39 @@ under the floor, yet the lines read +19–21 dB — and the drift data already s
 ≤10 Hz with no free parameters; the *level* budget disagrees by tens of dB on a bench whose pad labels
 were wrong this morning. The gain step reads the path directly. Recorded, not explained away.
 
-## 4b · A PHC servo transient during the run — and why the comb did not error
+## 4b · A PHC servo event during the run — and why the comb did not error
 
-The `ts2phc` journal shows the PHC taking a **~5 ms offset step at 18:32:41Z** (`offset −4,974,675 ns
-… freq −3,502,853`), then slewing at ppm level: 326 journal lines beyond 100 ppm from the steady
-value, worst near −5.2 ppm against a steady −28.1 ppm printed. The servo stayed in state `s2`
-throughout — a clean lock with a huge offset, the `ts2phc` silent-failure family. Cause unknown
-(GNSSDO+ PPS hiccup, a missed or extra EXTTS edge on SDP2, or the host); the SMA tee on that path was
-rewired this morning, which is worth a look only because it is the most recent change.
+The `ts2phc` journal, read on **offset** (|offset| > 100 µs — the right criterion; a frequency band
+is useless because the servo's normal wander exceeds ±100 ppb), shows **one event, 18:30–18:49:25Z**,
+652 lines, largest excursion **+6.9 ms at 18:32:57Z**, plus a 12-line blip at 14:02:54Z coinciding
+with the morning rewire of the tee. Clean since 19:00Z. ⚠ *Corrected 2026-09-26 evening:* my first
+read of the same journal, on frequency, fragmented this into "a ~5 ms step at 18:32:41Z, two slew
+windows, and isolated one-second islands I suspected were a second clock's lines" — retracted; it was
+one event seen through the wrong criterion (the lead's offset-based read).
 
-**In the data:** blocks **244–253** (18:33–18:36Z) and **291–294** (18:48–18:49Z) have collapsed grid
-fits — 1–15 validated lines instead of 71, `r − 1` from −746 to +1,493 ppm instead of 0.13, no sawtooth
+**The signature is a known family.** Offsets cluster at 0–2.5 ms and 4.5–5 ms, alternating in sign at
+~6 s in the worst stretch (+2.52, −2.51, +2.01, −2.51 ms …). `ts2phc.conf` has `pulsewidth 5020000`,
+`extts_polarity both`: ±5 ms is the pulse width, ±2.5 ms its midpoint — the **pulsewidth-midpoint /
+edge-alternation failure**, the servo flipping between rising and falling PPS edges and parking near
+the midpoint, reporting `s2` throughout. That points at **the PPS pulse at SDP2 changing shape or level
+during the event** — a loaded or degraded pulse on the tee, or a GNSSDO+ hiccup — not at the host.
+Hypothesis from log signatures (the lead's); cause open, flagged to Caleb and Bob; recorded as the
+sixth form in `ts2phc-silent-failure`, with the fit-health gate below as its detection.
+
+**In the data:** 16 blocks between **244 and 294** (18:33–18:50Z) have collapsed or absent grid fits —
+1–15 validated lines instead of 71, `r − 1` from −746 to +1,493 ppm instead of 0.09, no sawtooth
 structure — because during a ppm-level slew the comb's spacing and its `f_m` are off-nominal. ⚠ **The
 naive estimator returned confident garbage for those blocks** (grid-indexed −16,212 to +14,067 Hz)
 **without erroring**, and the first "final" tables came out with medians right and standard deviations
-in the tens of kHz — the aggregation-hides-the-signal tell. **The gate, stated so it can be audited:**
-a block is used only if the comb fit is healthy — validated ≥ 60, |r − 1| ≤ 0.5 ppm, sawtooth found,
-|f_m − median| ≤ 60 Hz, |grid-indexed − median| ≤ 300 Hz. It excludes exactly those **11 of 322** and
-no others; the 311 that pass have validated ≥ 70 and `r − 1` sd 0.021 ppm. Gate and transient windows
-are printed by `ch22_final.py` and `codrift.py`.
+in the tens of kHz — the aggregation-hides-the-signal tell. **Two gates, stated so they can be
+audited:** (1) *fit health* — a block is used only if validated ≥ 60, |r − 1| ≤ 0.5 ppm, sawtooth
+found, |f_m − median| ≤ 60 Hz, |grid-indexed − median| ≤ 300 Hz: **344 of 360** (14 blocks never
+produced a sawtooth fit; 250 and 253 fitted one and fail the gate), every exclusion inside
+18:30–18:50Z and none outside; (2) *journal* — a block whose interpolated applied `adj` sits > 1 ppm
+from the run median is excluded from journal-sourced columns only, since a healthy fit can sit next
+to a wild journal value: **340**. Blocks inside the event window that pass both could be marginal
+without failing; the quarters in §3 show no sign of it. Both gates are printed by `ch22_final.py` and
+`codrift.py`.
 
 **Design consequence, which is the reason this section exists:** a PHC servo transient makes the
 injected comb **unusable as a reference for its duration, and nothing in the comb path errors** — the

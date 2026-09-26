@@ -85,7 +85,7 @@ if TS2PHC:
     m = 8
     pred = -m * (fmj - fmj[0]); obsG = Gj - Gj[0]
     sl = float(np.polyfit(pred, obsG, 1)[0]) if np.ptp(pred) > 0.5 else float("nan")
-    print(f"  SERVO -> GRID-INDEXED PREDICTION (F, m={m}, 16 ns edge behaviour, applied-sign adj, divide form): applied adj moved {(adj[-1]-adj[0])*1e9:+.0f} ppb over the run")
+    print(f"  SERVO -> GRID-INDEXED PREDICTION (F, m={m}, f_m8/2 sub-spacing of the 8 ns tick, applied-sign adj, divide form): applied adj moved {(adj[-1]-adj[0])*1e9:+.0f} ppb over the run")
     print(f"     predicted f_m drift {fm[-1]-fm[0]:+.2f} Hz -> grid-indexed drift {pred[-1]:+.1f} Hz;  OBSERVED grid-indexed drift {obsG[-1]:+.1f} Hz;  regression slope obs/pred = {sl:+.2f} (F predicts +1)")
     print(f"     residual after removing the servo term: sd {np.std(obsG - pred, ddof=1):.1f} Hz (was {G.std(ddof=1):.1f} Hz raw)")
 PF = np.array([r["pilot_F_off_hz"] for r in rows if "pilot_F_off_hz" in r])
