@@ -1,4 +1,7 @@
-# One 8 ns tick on both hosts — the 2× in f_m is WHICH INTERVAL the sawtooth accumulates
+# f_m is a product of FOUR quantities each uncertain by 2× — which is why five people got five answers
+
+*Five amendments, each one a free parameter nobody knew they were choosing. Read them bottom-up; the
+sixth is first.*
 
 *(Original title: "RULING: the PEROUT edge-placement granularity is 16 ns, not 8 ns". Retitled after three amendments; see them in reverse order below.)*
 
@@ -6,6 +9,63 @@
 **16 ns** tick, while the record says **8 ns** (`comb-phase-modulation-4400hz`: *"CONFIRMED:
 SYSTIM 8 ns tick quantization"*, and CLAUDE.md's *"±4.46 kHz PM sideband"*). **The ruling is
 16 ns for edge placement, with a scope limit that matters.**
+
+> ## ⚠⚠⚠⚠⚠⚠ SIXTH AMENDMENT — THE FIFTH'S *ATTRIBUTION* IS REFUTED, AND HERE IS WHY f_m COULD NEVER HAVE SETTLED THIS
+>
+> **`igb_ptp.c` routes every period ≤ 70 ms to FREQOUT regardless of which tool asked** — the driver
+> decides, not the caller. A 31.25 µs period goes FREQOUT on both days, so the two days **cannot**
+> have differed in arming mode, and attributing the 2× to it is dead.
+>
+> **That rule is in the `sdpout.py` docstring four lines above the passage I built the hypothesis
+> on. I quoted the passage and reasoned past the rule — having noticed it mid-derivation and carried
+> on.** Credit for catching it: the lead.
+>
+> **What survives** from the fifth amendment is the *identity*, which is structural rather than a
+> hypothesis: `half-period / 8 ns = full-period / 16 ns = 1953.125`. What dies is the attribution.
+>
+> ### NewHat is 8 ns, now measured two independent ways — and the second was my own misread
+>
+> The 09-18 figure was never taken at a tune. The record, verbatim: *"the fit locks onto whichever
+> line is strongest: carrier below ~62 MHz (intercept 0), **first sideband above ~64 MHz (intercept
+> +4395)**"*. So 4,395 is the **order-1 displacement**, measured as a **sweep**, with the 0→1
+> transition at **62–64 MHz**.
+>
+> | | transition at 0.5/T_edge | intercept below it |
+> |---|---|---|
+> | **8 ns** | **62.50 MHz** | zero to 62 MHz ✓ |
+> | 16 ns | 31.25 MHz | would be nonzero from 31 MHz — **refuted** |
+>
+> **So the lead's candidate (c) — 4,395 as the 2nd harmonic of a 2,200 Hz toggle-interval sawtooth —
+> cannot hold**: it puts a nonzero intercept 30 MHz earlier than observed. And the crossover location
+> is the very number I misread as 16 ns in the second amendment by placing the transition at `1/T`
+> instead of `1/(2T)`. Corrected, **it is NewHat's strongest 8 ns datum, not its 16 ns one.**
+>
+> ### Why no amount of f_m arithmetic was ever going to settle this
+>
+> | factor | ×2 ambiguity |
+> |---|---|
+> | rate | PEROUT 32 kHz **or** line spacing 64 kHz |
+> | interval | full period 31250 ns **or** toggle 15625 ns |
+> | tick | 8 ns **or** 16 ns |
+> | order | m = 1 **or** m = 2 |
+>
+> **f_m is a product of four quantities each uncertain by a factor of two.** 2⁴ = 16 combinations
+> collapsing onto a handful of distinct values — so **a confirming fit is available for almost any
+> assumption**, and five separate confirmations were obtained, with five different answers, by five
+> readers each fixing three factors without noticing.
+>
+> **A quantity that is a product of N things each uncertain by 2× cannot determine any one of them.**
+> That is the finding of this page, and it outranks the tick value.
+>
+> **Consequence I am holding myself to:** I have proposed five factor-of-two mechanisms from
+> arithmetic and been wrong five times. A sixth would be luck, not reasoning. **The counter on both
+> hosts, with the arming parameters recorded at the same instant, is the only route that does not
+> multiply ambiguities.** Everything else — including my crossover sweep — is a cross-check.
+>
+> **Live candidate, off-bench and checkable:** NewHat ran a **different kernel** on 09-18. If
+> 6.18.39 landed there after that date, the driver differed **by date rather than by host**, which
+> supplies the mechanism without needing `phcout.py` to have been unusual and without contradicting
+> the identical-silicon prior.
 
 > ## ⚠⚠⚠⚠⚠ FIFTH AMENDMENT — THERE IS NO 16 ns TICK. THE 2× IS *WHICH INTERVAL* THE SAWTOOTH ACCUMULATES.
 >
