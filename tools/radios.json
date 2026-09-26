@@ -8,22 +8,29 @@
     "",
     "Adding a radio is a change to THIS file plus the local map -- never a code change.",
     "",
-    "Dongles are addressed by SERIAL (rtl=BBG0), never by USB index: index order is not stable across replug, and taking the wrong radio's lock is a silent failure."
+    "Dongles are addressed by SERIAL (rtl=BBG0), never by USB index: index order is not stable across replug, and taking the wrong radio's lock is a silent failure.",
+    "direct_branch (rtl only): the ADC branch physically wired for direct sampling -- 2 = Q branch (rtlsdr direct_samp=2), 1 = I branch (direct_samp=1), 0 = neither wired (tuner-mode only, no HF). It is a per-BOARD fact, not a class fact: Blog V3 units are Q, the NESDR SMArt v5 is I, the old R820T is neither. Tools that open an RTL for HF should READ this, never assume. direct_branch_basis records measured/assumed and the evidence."
   ],
   "devices": {
     "rtl-BBG0": {
       "kind": "rtl",
       "lock": ".radio-rtl-BBG0.lock",
+      "direct_branch": 2,
+      "direct_branch_basis": "measured: Q(direct=2) +40.0 dB comb ON/OFF, WWVB 60 kHz 53 dB; I reads the unconnected-pin control",
       "desc": "RTL-SDR Blog (2026), matched pair with BBG1. DIRECT-SAMPLES (Q branch, direct_samp=2): measured +40.0 dB comb ON/OFF, 0.998 fringe coherence, and WWVB 60 kHz at 53 dB -- the X310 BasicRX cannot hear 60 kHz at all."
     },
     "rtl-BBG1": {
       "kind": "rtl",
       "lock": ".radio-rtl-BBG1.lock",
+      "direct_branch": 2,
+      "direct_branch_basis": "assumed: matched pair/same model as BBG0; not independently branch-tested",
       "desc": "RTL-SDR Blog (2026), matched pair with BBG0. Direct-sampling capability as BBG0 -- see that entry."
     },
     "rtl-BBG2": {
       "kind": "rtl",
       "lock": ".radio-rtl-BBG2.lock",
+      "direct_branch": 2,
+      "direct_branch_basis": "assumed: RTL-SDR V3, Q branch per model (direct-sampling variant)",
       "desc": "RTL-SDR V3 (2022) -- unplugged 2026-09-15. Better for marginal direct-sampling work (6 dB more comb, cleaner control) but NOT uniquely capable: BBG0 measured +40.0 dB comb ON/OFF and 0.998 fringe coherence in direct sampling. It is the tuner bypass, not the vintage."
     },
     "usrp": {
@@ -54,11 +61,15 @@
     "rtl-00000001": {
       "kind": "rtl",
       "lock": ".radio-rtl-00000001.lock",
+      "direct_branch": 0,
+      "direct_branch_basis": "measured 2026-09-23: BOTH branches read the unconnected-pin signature; tuner-mode only, no HF",
       "desc": "NooElec R820T (Bob's, first seen 2026-09-23). Named by its GENERIC serial because wwvrun derives the lock name from serial_of() -- every unmodified generic dongle ships with 00000001, so if two are ever present, identify by USB device number. NO direct-sampling path: both ADC branches read the unconnected-pin signature while tuner mode hears FM at a 48.5 dB pilot. Tuner-mode VHF/UHF only; R820T floor ~24 MHz; clips 98.9% at full gain on the directional -- reduce gain. Crystal 28.8/28.8 MHz."
     },
     "rtl-NESDR1": {
       "kind": "rtl",
       "lock": ".radio-rtl-NESDR1.lock",
+      "direct_branch": 1,
+      "direct_branch_basis": "measured 2026-09-26: I(direct=1) MF 8.0/HF 7.4 dB comb; Q(direct=2) 2.5 dB absent -- mirror of the Blog units",
       "desc": "NooElec NESDR SMArt v5 (Bob's, arrived 2026-09-26; EEPROM serial written to NESDR1). Spec'd 100 kHz-1.75 GHz. MEASURED 2026-09-26 (go/no-go, watermark comb): tuner VHF/UHF solid (disc 20.2 dB @112 MHz, 14.7 @519). Direct-samples on the I BRANCH (direct=1): comb HEARD at MF 8.0 dB and HF(10 MHz) 7.4 dB on direct=1, but ABSENT on direct=2 (Q, 2.5 dB) -- the OPPOSITE branch from the Blog units (BBG0/BBG1 are Q/direct=2). I-branch levels look far lower than BBG0's Q-branch (peak 0.004 vs 0.255 @10 MHz) and LF is marginal (4.3 dB); direct=2 rails at LF/MF. Absolute levels confounded by the resistive dongle-split coupling -- quantitative comparison is Caleb's. Travel candidate for FoB1. Spec: https://www.nooelec.com/store/sdr/sdr-receivers/nesdr-smart-sdr.html"
     }
   }
