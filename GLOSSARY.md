@@ -10,7 +10,7 @@ here and send a change notice (see CLAUDE.md). One line per term; put the reason
 
 Four columns on purpose: a meanings-only table would have passed the δ-vs-ε_duty defect that cost
 90 dB (2026-09-26). **When you introduce a symbol, add it here with its UNITS and whether it is
-reportable or derived, and send a change notice** — the same rule as terms. And **check the row renders**: escape pipes inside code spans (`\|…\|`) so a formula-bearing cell doesn't split into extra columns — a symbols table is the one table where a malformed row is invisible to the author (who knows what it means) and misleading to the reader, so *does it render as four cells* belongs beside *name the units*.
+reportable or derived, and send a change notice** — the same rule as terms. And **check the row renders**: escape pipes inside code spans (`\|…\|`) so a formula-bearing cell doesn't split into extra columns — a symbols table is the one table where a malformed row is invisible to the author (who knows what it means) and misleading to the reader, so *does it render as four cells* belongs beside *name the units*. ⚠ **Absolute-value bars are pipes too:** `|x|`, `|adj|`, `|tan(…)|` in a table cell — in prose or in a code span — split the cell exactly like a separator. Escape them (`\|x\|`) or write `abs(x)` / "the magnitude of x". Caught live 2026-09-26: `|adj|` in a CLAUDE.md recognition row turned 3 cells into 5, and a later edit that anchored on "the next pipe" spliced text into the wrong place because of it. The check is *show me the cells*, never *count the pipes*.
 
 | symbol | meaning | units | reportable / derived |
 |---|---|---|---|
