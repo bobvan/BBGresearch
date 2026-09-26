@@ -7,6 +7,65 @@
 SYSTIM 8 ns tick quantization"*, and CLAUDE.md's *"±4.46 kHz PM sideband"*). **The ruling is
 16 ns for edge placement, with a scope limit that matters.**
 
+> ## ⚠⚠⚠⚠ FOURTH AMENDMENT — THE FORMULA'S SIGN IS SETTLED BY MEASUREMENT. THE AMBIGUITY MOVES TO ts2phc's PRINTED SIGN.
+>
+> **The convention is not a choice, and it is settled by a direct experiment rather than by reading
+> POSIX.** [`i226-phc-freq-control-verified`](../../README.md) parked the frequency, measured
+> realised drift against the M600 PPS on EXTTS0 over 90 s, stepped by a known amount and measured
+> again: baseline **+13.09 ppb**, then after applying **+1.000 ppm**, **+1017.62 ppb**.
+> **Ratio realised/applied = +1.005.** A positive `ADJ_FREQUENCY` speeds the clock, exactly POSIX,
+> to 0.5 %.
+>
+> From that the formula follows with no free parameter left:
+>
+> > positive adj speeds the clock → to read fast, SYSTIM must add **more** ns per hardware cycle →
+> > `increment = tick·(1 + adj)` → `P` is commanded in PHC ns and the edge is quantised to one
+> > increment → **`N_eff = P / (tick·(1 + adj))`**
+>
+> **DIVIDE.** The 09-18 form is correct; `N·(1 + adj)` is the wrong sign.
+>
+> ### Recomputed under the one correct convention
+>
+> | | reported adj | observed | 8 ns | 16 ns | |
+> |---|---|---|---|---|---|
+> | 09-18 NewHat | +28.8 ppm | 4,395 Hz | **4,400.1** | 2,200.1 | 8 ns |
+> | 09-26 MadHat | −27.9 ppm | 2,256.7 Hz | 11,487.6 | 5,743.8 | **NEITHER** |
+> | 09-26 *if adj were +27.9* | +27.9 ppm | 2,256.7 Hz | 4,512.6 | **2,256.3** | 16 ns, to 0.4 Hz |
+>
+> **So the 09-26 measurement fits neither tick at its reported sign, and fits 16 ns exactly at the
+> opposite one.** Its apparent agreement came from a multiply convention absorbing a sign error in
+> the adj — two wrongs cancelling, which is why it looked like a fit with no free parameter.
+>
+> ### The live question is now the sign of ts2phc's PRINTED "freq"
+>
+> Whether linuxptp prints the correction it **applies** (same sense as the POSIX adj) or the error
+> it **measured** (opposite) is a *second* convention, it is load-bearing, and it is not settleable
+> from this page — it needs the printed value beside a `clock_adjtime` readback, or the source.
+>
+> **It decides both days at once:**
+>
+> - printed = applied → 09-26 is 16 ns, 09-18 is 8 ns, **the hosts genuinely differ**
+> - printed = inverted → 09-26 is 16 ns, and 09-18's "+28.8" is also a printed value of the opposite
+>   sense, at which it **fits neither** — so that day needs re-deriving too
+>
+> **And there is precedent for exactly this trap on this hardware**, which is why it must not be
+> assumed: the same memory records that `ADJ_SETOFFSET` **phase** stepping comes back
+> **sign-inverted** — 100 ns requested, −1724 ns observed — while frequency control is clean. Two
+> adjacent paths with opposite senses, and the frequency one was itself nearly "fixed" by someone
+> who saw a textbook inversion signature that turned out to be crystal wander.
+>
+> ### Order of operations
+>
+> 1. **Pin the sign of ts2phc's printed freq** — source or a readback. No bench.
+> 2. **Recompute both days under it.** May retract one day outright; may split the hosts.
+> 3. **Counter on SDP1, edge times modulo 8 ns** — settles the tick with no model at all.
+> 4. My crossover sweep as **cross-check only**.
+>
+> **Three of us made the same class of error on this one quantity within a few hours** — the 09-18
+> record, Survey, and me, each adopting a sign without noticing it was a choice, and the lead's
+> recognition row adopting one from the memory for the same reason. **A formula in a recognition row
+> needs its sign DERIVED in the row**, not left for whoever reads it to supply.
+
 > ## ⚠⚠⚠ THIRD AMENDMENT — THE TICK IS NOT ESTABLISHED, AND THE ADJ SIGN IS UNPINNED
 >
 > **Say "behaves as", never "is".** Bob (identical i210s on both hosts, nothing accounting for a
