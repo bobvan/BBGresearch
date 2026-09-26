@@ -11,7 +11,7 @@
 | **112.00** | **on-grid** | 28.17 | **39.86** | 30.01 | **+9.85** | **tracks the comb — OURS** |
 
 The pre-registered 2×2: **the suspect at 112.000 rises 9.85 dB with the comb and the DPA
-control (real VOR, horizontally polarised) stays flat and present.** So 112.000 is the
+control (a real off-air VOR, horizontally polarised) stays flat and present.** So 112.000 is the
 32 kHz comb's 3500th harmonic, **the ledger's rank-3 "VOR, best non-broadcast candidate"
 falls**, and the DPA control both confirms the antenna works and shows the toggle is not
 moving something bench-wide (the stop-condition did not fire).
