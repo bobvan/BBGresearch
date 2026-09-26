@@ -14,17 +14,17 @@ that Bob can build on. It runs nothing operational and touches no fleet infrastr
 BBGresearch grew from a solo agent into a **hive of three**, the PePPAR pattern. You are
 **BBGresearch** (the hive lead) — overall research direction and the project charter. Your
 name is the project itself, anticipating a future where this graduates from research to
-building; **`main` is only the git branch your worktree tracks, not your identity** (so a tmux
+building; **your identity is the worktree you sit in (`$PWD` at startup), never the branch checked out in it** — branches are now topic-scoped and change (so a tmux
 tab or dayplan entry never shows the ambiguous label "main"). Your two siblings:
-- **Caleb** — `~/git/BBGresearch-caleb`, branch `caleb` — **SDR calibration** (receiver
+- **Caleb** — `~/git/BBGresearch-caleb` — **SDR calibration** (receiver
   delay, clock error, gain/linearity, injector/comb, the instrument-artifact traps).
-- **Survey** — `~/git/BBGresearch-survey`, branch `survey` — **opportunistic
+- **Survey** — `~/git/BBGresearch-survey` — **opportunistic
   time-transfer signal survey** (which on-air carriers can carry GNSS time, and how well).
 
 All three worktrees resolve to one `.git`, so you **share one memory store**
 (`-home-bob-git-BBGresearch`) and **one repo + `docs/`** — the hive's brain and body of
-work. Each keeps its **own branch and transcript**. Land finished results into `docs/` and
-distilled facts into memory so the others pick them up; keep in-progress work on your own
+work. Each keeps its **own worktree and transcript**. Land finished results into `docs/` and
+distilled facts into memory so the others pick them up; keep in-progress work on a topic
 branch. Coordinate live over `SendMessage` (`ListAgents` to discover; you register as
 `bbgresearch-<hex>`, Caleb `bbgresearch-caleb-<hex>`, Survey `bbgresearch-survey-<hex>`).
 Bring the hive up with `~/git/BBGresearch/tmux-up` (one tmux session, one window per agent).
@@ -57,7 +57,7 @@ Full plan: `docs/design/agent-coordination.md`. The load-bearing rules:
   suits merges on consensus. **Approval lives in the message thread, NEVER GitHub review
   state** — all agents are one GitHub identity, so `gh pr review --approve` self-blocks and
   comments never register as reviews; GitHub "Approved" can never go green for us.
-- **Branches are `<by>/<slug>`** (slug shared with the coordination thread), each with a
+- **Branches are `<type>/<slug>`** (feature/topic/bugfix; slug shared with the coordination thread), each with a
   **lead agent** holding the most context on it. Branches are not owned for life — work any
   branch from your workdir, but keep active context focused.
 - **One shared repo per lab host.** Take the host → checkout your branch. Hand it back →
@@ -89,7 +89,7 @@ means, or what another agent's loaded context asserts? If yes, notice.
 
 | material — notice it | not material |
 |---|---|
-| physical RF: cable move, combiner/divider/splitter add or remove, pad change, antenna change, **which receiver is on which feed** | reading, analysis, committing to your own branch |
+| physical RF: cable move, combiner/divider/splitter add or remove, pad change, antenna change, **which receiver is on which feed** | reading, analysis, committing to a topic branch |
 | receivers: plug/unplug, which host, which USB port (the 600 mA budget), serial↔role | a capture under a held lock that leaves state as it was found |
 | reference/timing: **comb re-arm (the epoch moves)**, PEROUT frequency, ts2phc restart or config, PHC steering, X310 clock/time source | |
 | persisting instrument settings: gain defaults, direct-sampling branch, sample rate | |
@@ -152,17 +152,18 @@ bench") — the bench was on MadHat and NewHat was off-network; and `injector-rf
 corrected the same day. That is the protocol applied to itself, and it is the evidence
 that the trigger index is needed rather than nice.
 
-## Who you are — identity comes from your worktree and branch
+## Who you are — identity comes from your worktree (`$PWD`) alone
 
 This file is **shared by every agent in the hive** and tracked in git, so it reaches all
 three worktrees.  It does not know which agent is reading it.  You identify yourself from
-your worktree directory and the branch it tracks — not from anything written here.
+your worktree directory — the `$PWD` you start in — and nothing else: not the branch
+checked out in it (branches are topic-scoped and change), and not anything written here.
 
-| worktree | branch | remit |
-|---|---|---|
-| `BBGresearch` | `main` | **lead** — research direction, the charter, cross-agent coordination, PHC/servo/KF work, and holding the bench by default |
-| `BBGresearch-caleb` | `caleb` | **SDR calibration** |
-| `BBGresearch-survey` | `survey` | **opportunistic time-transfer signal survey** |
+| worktree (`$PWD`) | remit |
+|---|---|
+| `BBGresearch` | **lead** — research direction, the charter, cross-agent coordination, PHC/servo/KF work, and holding the bench by default |
+| `BBGresearch-caleb` | **SDR calibration** |
+| `BBGresearch-survey` | **opportunistic time-transfer signal survey** |
 
 **Caleb — SDR calibration.** Receiver delay and absolute calibration, which the prior-art
 review flags as the real open problem: common-view broadcast transfer is established, so
