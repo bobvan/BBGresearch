@@ -37,16 +37,16 @@
       "desc": "SDRplay RSPduo -- 1 kHz-2 GHz, 8 MHz window; the mid-grade receiver between the dongles and the X310"
     },
     "cloudiq": {
-   "kind": "rfspace",
-   "lock": ".radio-cloudiq.lock",
-   "desc": "RFSPACE Cloud-IQ -- 0-56 MHz direct-sampling HF receiver, NETWORK attached (TCP 50000, not USB), so it is reachable from any host and being able to open it proves nothing about which antenna it is on. SoapySDR devargs are driver=rfspace,cloudiq=<host>:<port> -- the key is cloudiq=, not addr=, and UDP discovery on 48321 does not answer here, so --find alone shows nothing. Gain is an ATTENUATOR only: -30..0 dB in 10 dB steps, four settings, no LNA and no AGC. No hardware timestamps, no external reference input."
-  },
-  "tinysa": {
-   "kind": "analyzer",
-   "lock": ".radio-tinysa.lock",
-   "desc": "tinySA Ultra (tinySA4, HW V0.4.5.1) -- a scriptable spectrum analyser on USB serial, NOT a receiver, but bench hardware that ONE agent must hold at a time: it has a single serial port and two concurrent openers get 'device reports readiness to read but returned no data (multiple access on port?)', which reads like a disconnect rather than a collision. Min RBW 200 Hz, so it cannot resolve sub-kHz offsets -- those stay on the X310. Reaches GHz, which is its unique value: it carries a comb measurement far past the LFRX's 32 MHz ceiling. Level-calibrated internally to ~1-2 dB; its own noise floor at 3 kHz RBW is around -83 to -98 dBm, which is NOT enough to see the comb's even harmonics."
-  },
-  "comb": {
+      "kind": "rfspace",
+      "lock": ".radio-cloudiq.lock",
+      "desc": "RFSPACE Cloud-IQ -- 0-56 MHz direct-sampling HF receiver, NETWORK attached (TCP 50000, not USB), so it is reachable from any host and being able to open it proves nothing about which antenna it is on. SoapySDR devargs are driver=rfspace,cloudiq=<host>:<port> -- the key is cloudiq=, not addr=, and UDP discovery on 48321 does not answer here, so --find alone shows nothing. Gain is an ATTENUATOR only: -30..0 dB in 10 dB steps, four settings, no LNA and no AGC. No hardware timestamps, no external reference input."
+    },
+    "tinysa": {
+      "kind": "analyzer",
+      "lock": ".radio-tinysa.lock",
+      "desc": "tinySA Ultra (tinySA4, HW V0.4.5.1) -- a scriptable spectrum analyser on USB serial, NOT a receiver, but bench hardware that ONE agent must hold at a time: it has a single serial port and two concurrent openers get 'device reports readiness to read but returned no data (multiple access on port?)', which reads like a disconnect rather than a collision. Min RBW 200 Hz, so it cannot resolve sub-kHz offsets -- those stay on the X310. Reaches GHz, which is its unique value: it carries a comb measurement far past the LFRX's 32 MHz ceiling. Level-calibrated internally to ~1-2 dB; its own noise floor at 3 kHz RBW is around -83 to -98 dBm, which is NOT enough to see the comb's even harmonics."
+    },
+    "comb": {
       "kind": "injector",
       "lock": ".radio-comb.lock",
       "desc": "the PHC injector chain (SDP0 PPS + SDP1 comb). NOT a receiver -- hold it for the DURATION of any run that DEPENDS on the comb, not merely while arming it: a sibling disarmed SDP1 under a live 2 h run on 2026-09-21 because both tools locked only the receiver, and nothing errored."
@@ -55,6 +55,11 @@
       "kind": "rtl",
       "lock": ".radio-rtl-00000001.lock",
       "desc": "NooElec R820T (Bob's, first seen 2026-09-23). Named by its GENERIC serial because wwvrun derives the lock name from serial_of() -- every unmodified generic dongle ships with 00000001, so if two are ever present, identify by USB device number. NO direct-sampling path: both ADC branches read the unconnected-pin signature while tuner mode hears FM at a 48.5 dB pilot. Tuner-mode VHF/UHF only; R820T floor ~24 MHz; clips 98.9% at full gain on the directional -- reduce gain. Crystal 28.8/28.8 MHz."
+    },
+    "rtl-NESDR1": {
+      "kind": "rtl",
+      "lock": ".radio-rtl-NESDR1.lock",
+      "desc": "NooElec NESDR SMArt v5 (Bob's, arrived 2026-09-26; EEPROM serial written to NESDR1). Spec'd 100 kHz-1.75 GHz. MEASURED 2026-09-26 (go/no-go, watermark comb): tuner VHF/UHF solid (disc 20.2 dB @112 MHz, 14.7 @519). Direct-samples on the I BRANCH (direct=1): comb HEARD at MF 8.0 dB and HF(10 MHz) 7.4 dB on direct=1, but ABSENT on direct=2 (Q, 2.5 dB) -- the OPPOSITE branch from the Blog units (BBG0/BBG1 are Q/direct=2). I-branch levels look far lower than BBG0's Q-branch (peak 0.004 vs 0.255 @10 MHz) and LF is marginal (4.3 dB); direct=2 rails at LF/MF. Absolute levels confounded by the resistive dongle-split coupling -- quantitative comparison is Caleb's. Travel candidate for FoB1. Spec: https://www.nooelec.com/store/sdr/sdr-receivers/nesdr-smart-sdr.html"
     }
   }
 }
