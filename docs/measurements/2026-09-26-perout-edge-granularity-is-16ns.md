@@ -1,9 +1,73 @@
-# RULING: the PEROUT edge-placement granularity is 16 ns, not 8 ns — and the 4.46 kHz sideband was never a tick measurement
+# The PEROUT edge BEHAVES AS a 16 ns ramp at UHF on MadHat — the tick itself is NOT established
+
+*(Original title: "RULING: the PEROUT edge-placement granularity is 16 ns, not 8 ns". Retitled after three amendments; see them in reverse order below.)*
 
 **2026-09-26.** Survey asked me to rule on a conflict: her displaced-grid mechanism needs a
 **16 ns** tick, while the record says **8 ns** (`comb-phase-modulation-4400hz`: *"CONFIRMED:
 SYSTIM 8 ns tick quantization"*, and CLAUDE.md's *"±4.46 kHz PM sideband"*). **The ruling is
 16 ns for edge placement, with a scope limit that matters.**
+
+> ## ⚠⚠⚠ THIRD AMENDMENT — THE TICK IS NOT ESTABLISHED, AND THE ADJ SIGN IS UNPINNED
+>
+> **Say "behaves as", never "is".** Bob (identical i210s on both hosts, nothing accounting for a
+> PEROUT difference) rejected the two-host account, and Survey found that the evidence I leaned on
+> was never a discriminant. Both are right, and there is a third problem underneath that neither
+> account names.
+>
+> **1 · The spacing was NEVER a discriminant — verified.** `N16 = N8/2`, so whenever
+> `floor(N8·(1±adj))` is **even**, halving gives `integer + frac/2` and therefore
+> **`f_m(16 ns) ≡ f_m(8 ns)/2` exactly.** That floor is 3906 — even — at every adj in play
+> (−27.9, +28.8, −5, +13.7 all checked). So "2,256 measured against 2,254 predicted for 16 ns" is
+> *precisely* as much "2,256 = f_m8/2 for 8 ns". **My f_m-based claim is withdrawn as a class**, not
+> merely for the sign error the first amendment found.
+>
+> **2 · What the data does force:** a plain 8 ns single ramp puts **no lines at odd multiples** of
+> 2,256, and Survey measures orders **7 and 9 at −11.6 / −7.1 dB** on one `sinc(M − m)` ladder with
+> M = 8.34. So **MadHat's PEROUT edge BEHAVES AS one 16 ns ramp per sawtooth cycle at UHF.** Whether
+> SYSTIM ticks at 16 ns, or an 8 ns engine places edges on alternate ticks, is **not established** —
+> which is the scope limit this page carried from the first version, now load-bearing.
+>
+> **3 · The visibility rescue does NOT save my 09-18 step.** Survey suggested that at M16 ≈ 1–2 over
+> 50–80 MHz the odd orders might sit under detection, making the visible spacing `2·f_m16 = f_m8`.
+> Checked, and it fails on direction: at M16 = 0.96 / 1.12 / 1.28 (60 / 70 / 80 MHz) the **odd order
+> m = 1 dominates** by 28 / 19 / 13 dB over m = 0 and m = 2. Suppressing *odd* orders is the wrong
+> way round. **So a step at 60–70 MHz is still unexplained under 16-ns-everywhere**, where the
+> nearest `(m+½)/T_edge` crossovers are 31.25 and 93.75 MHz. That residual is real and I am not
+> dissolving it with a prior — Bob's identical-hardware point is strong, and it is an expectation
+> rather than a measurement. He said he would *bet*.
+>
+> **4 · AND THE DEEPER FAULT, which is mine to name because it undercuts my own claims first: the
+> SIGN OF adj IN THE f_m FORMULA IS UNPINNED, AND THE TWO RECORDS USE OPPOSITE CONVENTIONS.**
+>
+> | | observed | `N·(1+adj)` | `N/(1+adj)` |
+> |---|---|---|---|
+> | 09-18 NewHat, adj +28.8 | **4,395 Hz** | 8 ns → 11,600 · 16 ns → 5,800 | **8 ns → 4,400.1** · 16 ns → 2,200 |
+> | 09-26 MadHat, adj −27.9 | **2,256.7 Hz** | 8 ns → 4,512 · **16 ns → 2,256.2** | 8 ns → 11,488 · 16 ns → 5,744 |
+>
+> **Each observation matches only under its own convention, and there is no single
+> (tick, convention) pair that fits both.** The 09-18 record divides; Survey multiplies. **Two
+> agents each picked the sign under which their data confirmed — which is the
+> [degenerate-branch-is-the-agreeing-one](../reference/degeneracies-that-present-as-agreement.md)
+> pattern one level up, with the free parameter being a convention rather than a quantity.**
+>
+> **Until the sign is established, no absolute `f_m` is evidence for anything** — not mine, and not
+> the 09-18 memory's. **And it is probably settleable from the record before any hardware runs:**
+> `i226-phc-freq-control-verified` states ADJ_FREQUENCY is POSIX-correct, which fixes the sign of a
+> commanded adj. That is a lookup, it removes a free parameter, and it should precede the counter.
+>
+> **5 · The settling test is the counter, not my sweep.** Edge times on SDP1 modulo 8 ns, on the
+> 60 ps counter: direct, minutes, and **no model at all** — it cannot be confounded by a ladder, a
+> convention, or a crossover criterion. My 31.25-vs-62.5 MHz crossover sweep is the receiver-side
+> version and is strictly weaker, because it depends on a crossover model **I have already got wrong
+> once on this page**. Run the counter first.
+>
+> **6 · No jitter claim moves until the counter is read.** The 16 ns pk-pk / 4.62 ns rms figure in
+> this page is conditional on a tick that is not established. The 8 ns / 2.31 ns figure is equally
+> conditional. Neither should be quoted.
+>
+> **Untouched by all of this:** the sawtooth-sideband mechanism, Survey's reconstruction, and the
+> servo-log drift prediction, because all three use `M·f_m`, which both readings give identically.
+> And `r_clock`, which uses the slope and never the intercept.
 
 > ## ⚠⚠ SECOND AMENDMENT — NEITHER DAY NEEDS RETRACTING. I HAD THE CROSSOVER CRITERION WRONG, AND THE TWO HOSTS DIFFER.
 >
