@@ -35,7 +35,9 @@ Three states are reported, and the third is the one nobody looks for:
 Compares by CONTENT against `git show <ref>:<path>`, NOT the working tree, so a dirty
 checkout on gt cannot mask a divergence on the host.
 
-THE HIVE HAS THREE BRANCHES AND "IS THIS TRACKED" HAS THREE ANSWERS.  main, caleb and
+THE HIVE HAS SEVERAL BRANCHES AND "IS THIS TRACKED" HAS ONE ANSWER PER BRANCH.  Branches are
+DISCOVERED at run time (see _branches): the per-agent model was retired 2026-09-26, so naming them
+would report false DRIFT the moment one is deleted.  Historically main, caleb and
 survey share one .git and carry 11, 37 and 18 tracked .py files respectively.  The first
 version of this tool compared against HEAD alone, so every file a sibling tracks on its
 own branch read as untracked -- it reported nanovna.py and rtldirect.py as unversioned
@@ -59,7 +61,28 @@ import hashlib, subprocess, sys
 def sh(*a, **k):
     return subprocess.run(a, capture_output=True, text=True, **k)
 
-BRANCHES = ("main", "caleb", "survey")
+# BRANCHES ARE DISCOVERED, NOT NAMED.  This was ("main", "caleb", "survey") -- the per-agent
+# branch model, retired 2026-09-26 when identity moved to $PWD alone and `caleb`/`survey` were
+# deleted.  A hardcoded branch list then FAILS SILENTLY IN THE WRONG DIRECTION: `git ls-files
+# --with-tree=caleb` returns non-zero, the loop `continue`s, that branch contributes no hashes,
+# and a host file that is byte-identical to main is reported as DRIFT because it matches fewer
+# branches than expected.  A tool whose job is "is this tracked" answering "no" for tracked
+# files is worse than the tool not existing.
+#
+# Under branch-per-unit-of-work the set is not knowable in advance, so enumerate what EXISTS.
+def _branches():
+    """Every local and remote branch, main first, deduplicated by name."""
+    r = sh("git", "for-each-ref", "--format=%(refname:short)",
+           "refs/heads", "refs/remotes/origin")
+    names, seen = [], set()
+    for n in r.stdout.split():
+        n = n[len("origin/"):] if n.startswith("origin/") else n
+        if n in ("HEAD",) or n in seen:
+            continue
+        seen.add(n); names.append(n)
+    if "main" in names:
+        names.remove("main"); names.insert(0, "main")
+    return tuple(names) or ("main",)
 
 def committed(ref, path):
     r = sh("git", "show", f"{ref}:{path}")
@@ -68,7 +91,7 @@ def committed(ref, path):
 def branch_versions():
     """basename -> {branch: md5(content)} across every hive branch."""
     out = {}
-    for br in BRANCHES:
+    for br in _branches():
         listing = sh("git", "ls-files", "--with-tree=" + br)
         if listing.returncode:
             continue
@@ -125,7 +148,8 @@ def main():
         if not any(p.split("/")[-1] == base for p in onhost):
             missing.append(base)
 
-    print(f"host {host}  vs branches {'/'.join(BRANCHES)}")
+    brs = _branches()
+    print(f"host {host}  vs {len(brs)} discovered branches: {'/'.join(brs)}")
     for label, items in (("DRIFT  ", drift), ("SHADOW ", shadow),
                          ("LIBRARY", library), ("MISSING", missing)):
         for i in sorted(items):
