@@ -109,6 +109,28 @@ transition, never an intent** — read the new bench state back, THEN announce i
 failed re-arm (EACCES, not root) was wrong for the mirror reason the first-ever notice was, which
 described state from memory. Full rule in the CLAUDE.md change-notices section.
 
+## 8. Who may edit CLAUDE.md — FACT vs STRUCTURE (Bob, 2026-09-26)
+
+**The lead may unilaterally correct FACTUAL errors in CLAUDE.md** — a recognition-table row
+that has gone false against measurement, a stale number, a mis-stated pin — because a wrong
+row in the shared instruction file is a *live hazard*, the correction is verifiable, and
+waiting for Bob is real risk for no gain. **STRUCTURAL changes stay Bob's:** the untracking of
+CLAUDE.md, the recognition-table split, any reorganisation. The line is fact vs structure, not
+lead vs sibling.
+
+Consequences:
+- **Siblings send factual CLAUDE.md fixes to the lead directly**, rather than flagging and
+  waiting — we gain a round-trip. (Before this ruling, Caleb correctly flagged rather than
+  edited, on the older "anything unilateral stays frozen" rule; that flag→edit round-trip is
+  what this retires, for facts only.)
+- **A fact-fix is still a change notice** — it changes what every session reads. The editor
+  commits it and, if it bears on live bench state, sends the notice.
+- The trigger case: row 295 ("open an RTL-SDR for HF") said the direct-sampling branch is
+  "ONLY the Q branch" — true for the Blog units, false the moment NESDR1 (I branch) joined the
+  bench, and a live false-negative trap. Caught by Caleb, corrected by the lead (522473b), and
+  this ruling makes that a legitimate fact-fix rather than an exception. Structural items (the
+  untrack, the table split) remain in Bob's pending pass.
+
 ## What we deliberately DON'T inherit from PePPAR-Fix
 
 - `dayplan` as the coordination substrate — we have SendMessage.

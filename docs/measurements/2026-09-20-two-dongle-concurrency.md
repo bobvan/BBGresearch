@@ -68,4 +68,8 @@ The number to beat is the **51 ns** floor in [the comb-equalisation overnight ru
   spur. Guard for it in analysis.
 * **USB current**: 600 mA across all ports together. Two
   dongles sit close to it, and an over-current storm hits every port without naming the
-  culprit.
+  culprit. *(Update 2026-09-26: this 600 mA figure was the OLD supply. MadHat now runs a
+  5 V 5 A supply, which raises the Pi 5's total USB budget to 1.6 A —
+  `usb_max_current_enable=1`, verified `get_throttled=0x0`, EXT5V 5.10 V, 0 undervoltage.
+  Two dongles are comfortable at 1.6 A; the over-current-storm caution still holds, just
+  with more headroom. See `pi5-usb-current-budget` memory.)*

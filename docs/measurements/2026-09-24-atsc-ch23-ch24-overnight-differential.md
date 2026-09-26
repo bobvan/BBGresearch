@@ -204,5 +204,5 @@ The stop also exercised the SIGTERM unwind handler on the real tool for the firs
   300 W, so 162.550 carries the same two-transmitter confound.
 - **⚠ The liveness test needs its sensitivity condition attached wherever it is cited.** It
   discriminates only where the carrier dominates its own measurement; at ~20 dB over floor from a
-  300 W site 60–95 miles away it does not, and a *beat between two carriers* reads steady for a
+  distant 300 W site it does not, and a *beat between two carriers* reads steady for a
   reason that has nothing to do with the channel being absent.
