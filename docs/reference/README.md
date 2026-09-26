@@ -39,4 +39,4 @@ adds a page.**
 | [agent-handoff-gotchas.md](agent-handoff-gotchas.md) | What will silently produce wrong answers on this bench — the shared-hardware rules, and the failure modes that do not error |
 | [hardware-self-tests.md](hardware-self-tests.md) | An inventory of every check this project has built, what each one actually proves, and which have never fired |
 | [instrumented-run-logging-schema.md](instrumented-run-logging-schema.md) | What an instrumented run must log: the quantity that would have to change for each known failure mode to stay invisible |
-| [claude-md-publishing-audit.md](claude-md-publishing-audit.md) | Whether the committed `CLAUDE.md` is safe to publish, audited against this repo's NEVER list across all branches |
+| [claude-md-publishing-audit.md](claude-md-publishing-audit.md) | Whether this repo is safe to publish, audited against its own NEVER list — `CLAUDE.md` first, then all 719 commits on every ref. Verdict yes, with the two bounds that make the negative honest, and why a leak audit must inspect its hits rather than count them |

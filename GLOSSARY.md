@@ -6,6 +6,24 @@ a term decided in one session is a change to what every other session writes, so
 here and send a change notice (see CLAUDE.md). One line per term; put the reasoning in
 `docs/design/` and link it.
 
+## Symbols
+
+Four columns on purpose: a meanings-only table would have passed the δ-vs-ε_duty defect that cost
+90 dB (2026-09-26). **When you introduce a symbol, add it here with its UNITS and whether it is
+reportable or derived, and send a change notice** — the same rule as terms.
+
+| symbol | meaning | units | reportable / derived |
+|---|---|---|---|
+| **δ** | comb-edge asymmetry (SDP0-slaved, two-state) | absolute **time**, ps | **REPORTABLE** — the canonical form (212 ± 20 ps LOW). In the PTTI abstract lineage. |
+| **ε_duty** | the dimensionless duty error, argument of `|tan(π·n·ε_duty)|` | dimensionless (ppm) | **DERIVED**, never a result: `ε_duty = δ·f_comb`, so a ppm figure is meaningless without its comb frequency (7.8× spread for one δ across 12.8–100 kHz). |
+| **Δf_LO** | a receiver's additive LO/tune-stage frequency offset at a tune | **frequency**, Hz | reportable, per-tune (e.g. X310 +3.41 Hz). Additive → cancels in a differential. |
+| **ε_scale** | a receiver's frequency-scale (clock-like) error | fractional, ppm/ppb | bound is reportable (≤0.070 ppm on the X310); a point value needs a drift-canceled measurement (comb-slope / A-B-A). Leaks sep×ε_scale into a differential. |
+| **r_clock** | comb-slope clock-error estimator (slope, not intercept) | fractional, ppb | **REPORTABLE** — the trusted clock-error estimator (read the comb slope, never the uncorrected carrier). |
+| **n** | absolute harmonic number, `n = f_RF / f_comb` | dimensionless (integer) | index — the true axis for parity/even-odd, never offset `k` from a fitted grid origin. |
+
+⚠ Bare **ε** is retired: it drifted across a retracted `|tan(π·n·ε)|` duty fraction, a frequency-scale
+term, and a clock-scale term — always qualify (`ε_duty`, `ε_scale`) or use `r_clock`.
+
 ## The technique
 
 - **Timing watermark** — the composite of everything injected into the antenna-to-SDR
