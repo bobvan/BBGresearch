@@ -8,6 +8,20 @@
 set -u; cd /home/bob/tools
 B=~/survey_ch22_comb/posttests; mkdir -p $B
 NOTE="same chain as run1; E-discriminants; NESDR1 present, parked tuner branch, untouched"
+# RATE STEP (lead, from librtlsdr 2.0.2 source): the R820T IF the DDC removes is a function of the REQUESTED
+# SAMPLE RATE (int_freq = 1,815,000 @2.4M; 1,625,000 @2.048M; 1,700,000 @1.024M; 3,570,000 @3.2M).
+# E (ADC-direct replica) predicts the grid's apparent phase steps 18,050->17,000->28,000->10,000 with rate;
+# A and F predict it does NOT move. Same tune, same gain: only the rate changes.
+for spec in "519.0e6:20.7:2.048e6" "519.0e6:20.7:1.024e6"; do
+  T=${spec%%:*}; rest=${spec#*:}; G=${rest%%:*}; R=${rest##*:}; D=$B/t${T}_g${G}_r${R}; rm -rf $D
+  python3 rawblocks.py --serial BBG0 --tune $T --rate $R --nsamp 2097152 --gain $G --period 8 --blocks 2 --out $D --note "$NOTE; RATE STEP" > $D.log 2>&1
+  echo "=== tune $T gain $G RATE $R: $(grep -c '"kind": "blk"' $D/blocks.jsonl) blocks, notclean=$(grep -c '"clean": false' $D/blocks.jsonl) ==="
+  python3 - "$T" "$R" $D/blk_00001.npy <<'PY'
+import sys; sys.path.insert(0,"/home/bob/tools"); import gridfold as G
+G.fold(sys.argv[3], fc=float(sys.argv[1]), rate=float(sys.argv[2]))
+PY
+done
+echo "RATE-STEP PRE-REGISTERED: E -> 17,000 @2.048M, 28,000 @1.024M ;  A/F -> 18,050 at both."
 for spec in "519.0e6:20.7" "519.0e6:40.2" "700.0e6:20.7" "190.0e6:20.7"; do
   T=${spec%%:*}; G=${spec##*:}; D=$B/t${T}_g${G}; rm -rf $D
   python3 rawblocks.py --serial BBG0 --tune $T --rate 2.4e6 --nsamp 2097152 --gain $G --period 8 --blocks 2 --out $D --note "$NOTE" > $D.log 2>&1
