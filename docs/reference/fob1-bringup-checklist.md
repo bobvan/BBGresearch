@@ -70,14 +70,22 @@ means something ran `igb_reset`, and the dump is driver state.
 ```
   SDP0 1 Hz PPS  --[3 dB pad]--+                          +--> resistive combiner + WHIP A (72 cm)   --> BBG0   (Q branch, direct=2)
                                +--> resistive combiner --> resistive 2-way split
-  SDP1 32 kHz comb --[13 dB]---+      (= watermark)       +--> resistive combiner + WHIP B (14.4 cm) --> NESDR1 (I branch, direct=1)
+  SDP1 32 kHz comb --[10 dB]---+      (= watermark)       +--> resistive combiner + WHIP B (14.4 cm) --> NESDR1 (I branch, direct=1)
   SDP0 also --tee--> F9T EXTINT         F9T PPS out --> SDP2 (EXTTS logged only, optional cross-check)
 ```
 - Each SDR has its **own antenna**: removes the antenna-side impedance coupling that confounded FoB0's
   shared split (bound 3.17 dB at UHF). The watermark split still couples the two weakly — **declare the
   other SDR's branch state with every capture** (a condition, not a schedule).
-- Resistive everywhere (a Wilkinson would not pass MF/low HF). Each leg costs 6 dB: comb at UHF goes
-  ~+19 → ~+13 dB detection — fine. **The 13 dB comb pad is the field lever.**
+- Resistive everywhere (a Wilkinson would not pass MF/low HF). Each leg costs 6 dB. **NewHat's comb pad is 10 dB**
+  (Bob at the bench, 2026-09-27 — NOT the 13 dB MadHat commonly uses; an earlier version of this line said 13). **The
+  comb pad is the field lever.** ⚠ Prediction kept beside its result: this line predicted "comb at UHF ~+19 → ~+13 dB
+  detection — fine"; **measured 2026-09-27: NOTHING at UHF on either dongle** (NESDR1 Δ −2.1/−1.7 dB, BBG0 +0.9/+0.1,
+  driven→driven, with a +42 dB ATSC pilot proving the antenna). Wrong pad and wrong outcome; the 1/n-rolloff explanation
+  is under test at low FM (pre-registered: +8..+16 dB if rolloff, < +3 dB refutes it).
+- ⚠ **A pad value in the record is UNVERIFIED BY DEFAULT** — three bench-vs-record disagreements in four days (09-24:
+  7-vs-13 state desync; 09-26: 30+2 fitted where 1+2 believed; 09-27: 13 recorded, 10 fitted). Not "check it when it
+  matters": treat it as a claim until stepped. Every ABSOLUTE comb level budget quoted for NewHat before this line was
+  3 dB low; delta-vs-delta at a fixed pad is unaffected.
 - Whips are telescoping: **write the length into the conditions** every time one is touched.
   72 cm ≈ λ/4 at 104 MHz (FM pilot, VOR; HF direct sampling on BBG0's proven Q branch);
   14.4 cm = λ/4 at ch22's 519 MHz (both dongles measured equivalent at UHF at controlled gain).
