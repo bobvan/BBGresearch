@@ -25,6 +25,17 @@ prerun that runtime PM is off on the i210 (`power/control = on`): link loss sche
 `igb_reset`, and `powertop --auto-tune` flips exactly that policy. Nothing below in §2 or §3 can be trusted until a
 pin has been PROVED to emit — and re-proved after eth1 comes up. Full record: Caleb's 2026-09-27 pages.
 
+**SECOND ACTION — after the jumper, and after Survey's run1 has stopped (12:15Z or its STOP file): `~/term_baseline.sh` on
+NewHat (Caleb).** BBG0's terminated baseline before it leaves FoB0: Survey's `nightscan.py` UNCHANGED, `--antenna` naming
+the 50 Ω load — same rate, samples, Welch 2048-pt Hann at 1 kHz bins, DC mask, edge gate and `median_dbp`, so
+`compression(f) = median_dbp(run1, f) − median_dbp(term1, f)` at 2.5/5/7.5/10/12.5 MHz is a subtraction of like from like
+(a second implementation of the floor statistic would diverge silently). Same captures are BBG0's birdie sweep (no
+antenna → every remaining peak is internal). Raw kept for every tune (`--raw-every 1`): a terminated baseline is the one
+receiver measurement exactly reproducible later. Guards, each FIRED deliberately: refuses with no argument; refuses a
+claim that does not name a load; refuses while either dongle lock is held (it printed Survey's holders and STOP path
+against her live run and touched nothing). Prints the pin state before and after — anything other than `2 0 / 2 1`
+means something ran `igb_reset`, and the dump is driver state.
+
 
 - [x] main's `tools/` (main @ `c5290a8`) deployed to NewHat `~/tools` (rsync, scratch scripts kept); **md5-verified**
   against main for `rtldirect`, `combrun`, `overnight_analyse` (⚠ `codedrift` reports false DRIFT on these: its
