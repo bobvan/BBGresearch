@@ -34,7 +34,7 @@ when this was written; it is a snapshot and goes stale — re-run the VERIFY col
 | **Radio vocabulary + local map** | `tools/radios.json` (committed vocabulary, incl. `direct_branch` per BOARD) and `~/.radios.local.json` (site wiring: `by_resource` `rtl=BBG0` → `rtl-BBG0` …) | `python3 ~/tools/radiolock.py --status` | every physically present radio listed; **FREE means unheld, not present** — check `lsusb` beside it | both hosts have the local map |
 | **Direct-sampling branch per board** | recorded in `radios.json` `direct_branch` with its basis | comb or a known MF carrier on `direct=1` vs `direct=2` | Blog V3 = 2 (Q), NESDR SMArt v5 = 1 (I), stock R820T = neither | measured for BBG0 (2026-09-22) and NESDR1 (2026-09-26) |
 | **Python stack** | `python3-numpy python3-scipy` (system packages; no venv on the hosts) | `python3 -c "import numpy,scipy;print(numpy.__version__,scipy.__version__)"` | imports | both: Python 3.13.5, numpy 2.2.4 |
-| **AM-BCB high-pass in the kit** for direct-sampling HF | the V3 HF bypass has no preselector; MF broadcast compresses the converter for every HF capture (gotcha #8) | physical, ~1.8 MHz cut-on | `clip_frac` at a 1.0 MHz tune on the antenna | ~0 | NewHat/BBG0 on a 72 cm whip at FoB0: 4.2e-3 (compressed) |
+| **AM-BCB high-pass in the kit** for direct-sampling HF — the V3 HF bypass has no preselector, so MF broadcast compresses the converter for every HF capture (gotcha #8) | physical, ~1.8 MHz cut-on | `clip_frac` at a 1.0 MHz tune on the antenna | ~0 | NewHat/BBG0 on a 72 cm whip at FoB0: 4.2e-3 (compressed) |
 
 ## 3 · The PHC (I210) — pins, identity, discipline
 
@@ -58,9 +58,9 @@ when this was written; it is a snapshot and goes stale — re-run the VERIFY col
 
 ## 5 · Software, tools, identity of the code
 
-| item | install | VERIFY | expected |
-|---|---|---|---|
-| **Tools deployed from `main`** | `tools/` → `~/tools` on the host | `md5sum ~/tools/<tool>.py` against the repo; `tools/codedrift.py <host>` (⚠ its `BRANCHES` tuple still lists retired branches and reports false DRIFT on identical files — md5 against `main` is the check until fixed) | identical; **commit BEFORE deploy** — run1's exact code was recoverable only by a stated one-line diff |
+| item | install | VERIFY | expected | measured 2026-09-27 |
+|---|---|---|---|---|
+| **Tools deployed from `main`** | `tools/` → `~/tools` on the host | `md5sum ~/tools/<tool>.py` against the repo; `tools/codedrift.py <host>` (⚠ its `BRANCHES` tuple still lists retired branches and reports false DRIFT on identical files — md5 against `main` is the check until fixed) | identical; **commit BEFORE deploy** — run1's exact code was recoverable only by a stated one-line diff | NewHat 105 files, MadHat 115 (incl. fossils; `codrift.py` renamed today) |
 | **Time** | NTP on, tools log UTC | `timedatectl show -p NTPSynchronized --value; date -u` | `yes` | both: yes, TZ America/Chicago (the shell's local time is CDT; every record is epoch/UTC) |
 | **Disk for raw retention** | — | `df -h /` | enough for the run's derived floor (a 2 h dongle run at 2.048 MS/s with 1-in-10 raw ≈ 1 GB; full IQ at 20 s blocks ≈ 3 GB/h) | MadHat 5.5 G free (run1 raw 5.7 G kept), NewHat 19 G |
 | **Memory is not the constraint** | — | `free -m` | a night's capture never held in RAM | NewHat 2 GB ran two dongles at 1.3 % CPU each, 1.4 GB free |
