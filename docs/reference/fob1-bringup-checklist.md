@@ -3,7 +3,17 @@
 One page. Every item is a lesson paid for at FoB0 this week; the parenthetical says which. Confidence
 of the state lines: **verified 2026-09-26 evening unless marked**. The site is referred to as **FoB1** only.
 
-## 0 · Done at FoB0 before power-down (lead, 2026-09-26 evening)
+## 0 · Done at FoB0 before power-down (lead, 2026-09-26 evening) — and what Caleb found at 03:22Z
+
+⚠ **NewHat's i210 is a DIFFERENT card than the record said** (`clock_name 001b21f04ae4`, reworked 2026-09-26; the
+card with all the history, `001b21efd8bf`, is in MadHat). **NewHat's pin map is UNKNOWN** and, measured 2026-09-27
+03:22–03:33Z, **its SDP header reads ZERO in both directions**: no comb on either dongle from SDP0 or SDP1 (12 cells at
+the empty baseline), no TM2 from SDP0 → EXTINT, no EXTTS from the F9T PPS on SDP2 or SDP3 — while everything not
+through the header works (off-air on both dongles; F9T 3D/18SV/tAcc 28 ns). SDP0/SDP1 are stock header pins, so
+that is cabling or a non-emitting PEROUT, not a rework failure. **FIRST ACTION IN THE MORNING: the jumper test** —
+SDP0's header pin to SDP3's, PEROUT 1 Hz on one, EXTTS on the other (`sdpout.py` / `sdpin.py`). Nothing below in
+§2 or §3 can be trusted until a pin has been PROVED to emit. Full record: Caleb's 2026-09-27 measurement page.
+
 
 - [x] main's `tools/` (main @ `c5290a8`) deployed to NewHat `~/tools` (rsync, scratch scripts kept); **md5-verified**
   against main for `rtldirect`, `combrun`, `overnight_analyse` (⚠ `codedrift` reports false DRIFT on these: its
@@ -12,6 +22,11 @@ of the state lines: **verified 2026-09-26 evening unless marked**. The site is r
   `sdpout`, `tm2servo` (self-contained — imports no `ubx`; `ubx.py` is a CLI, not a library), `require_signals`,
   `combrun` (anchor fix), `radios.json` with `rtl-NESDR1`.
 - [x] `~/.radios.local.json` on NewHat knows `NESDR1` (and `BBG0`, `BBG1`).
+- [ ] **The GNSS on NewHat is a u-blox ZED-F9T** (USB `1546:01a9`, `/dev/ttyACM0`), not the X20P. `tm2servo.py`
+  and `ubx.py tm2` only READ `UBX-TIM-TM2` — **neither enables it**. On a receiver with TM2 off, tm2servo waits
+  forever and presents as "not converged", not as an error (Caleb, 2026-09-27). NewHat's F9T happens to have
+  `CFG-MSGOUT-UBX_TIM_TM2_USB = 1` already; **verify with `ubx.py valget`, or set it with `ubx.py tm2on`, before
+  starting the servo.** Whether tm2servo should write to its own reference is pending decision #8 (Bob).
 - [x] **`ts2phc` disabled and stopped** on NewHat (`systemctl is-enabled ts2phc` → disabled; `pgrep ts2phc` empty).
   Its config declared `pulsewidth 5,000,000` for a PPS that will not be connected at FoB1 — a stale
   declared constant is exactly what bit MadHat's servo twice (09-21, 09-26).
@@ -22,7 +37,7 @@ of the state lines: **verified 2026-09-26 evening unless marked**. The site is r
   SDP0 1 Hz PPS  --[3 dB pad]--+                          +--> resistive combiner + WHIP A (72 cm)   --> BBG0   (Q branch, direct=2)
                                +--> resistive combiner --> resistive 2-way split
   SDP1 32 kHz comb --[13 dB]---+      (= watermark)       +--> resistive combiner + WHIP B (14.4 cm) --> NESDR1 (I branch, direct=1)
-  SDP0 also --tee--> X20P EXTINT        X20P PPS out --> SDP2 (EXTTS logged only, optional cross-check)
+  SDP0 also --tee--> F9T EXTINT         F9T PPS out --> SDP2 (EXTTS logged only, optional cross-check)
 ```
 - Each SDR has its **own antenna**: removes the antenna-side impedance coupling that confounded FoB0's
   shared split (bound 3.17 dB at UHF). The watermark split still couples the two weakly — **declare the
@@ -43,15 +58,16 @@ of the state lines: **verified 2026-09-26 evening unless marked**. The site is r
    chrony/NTP when connectivity is up, step the PHC once to within slew range, **then** hand over to the servo.
    Frequency-only after that. (A future `bbgld` must be prepared to step the PHC when it holds a solid
    reference and finds the PHC too far to slew.)
-3. **Start `tm2servo.py` (root)** off `UBX-TIM-TM2` from the X20P; kp 0.704 / ki 0.256 gave 5.2 ns at FoB0.
-   - **Validity = `accEst`, never the TM2 flags** — the X20P asserts UTC/valid on a dead fix.
+3. **Start `tm2servo.py` (root)** off `UBX-TIM-TM2` from the F9T (TM2 output verified enabled first — see §0);
+   kp 0.704 / ki 0.256 gave 5.2 ns at FoB0 with the X20P; the F9T is untested with it.
+   - **Validity = `accEst`, never the TM2 flags** — the X20P asserts UTC/valid on a dead fix; assume the F9T does too.
    - **On loss: `hold_freq()` freezes the INTEGRAL, never the output.**
    - TM2 has **no `qErr`**: filter the quantisation, don't subtract it.
 4. **Health is the servo's own recent log output, not `systemctl`** — and `ps` is the only thing that says
    which servo is live. Check both before quoting any PHC-referenced number.
 5. **Declared constants on the EXTINT path need a verification, not a value:** PEROUT polarity/width as
-   the X20P sees it, cable delay, the X20P EXTINT config. Same lesson as the pads.
-6. Optional cross-check: X20P PPS → SDP2 with EXTTS **logged** (`sdpin.py`; TSSDP is sticky → `sdprelease.py`).
+   the F9T sees it, cable delay, the F9T EXTINT config. Same lesson as the pads.
+6. Optional cross-check: F9T PPS → SDP2 with EXTTS **logged** (`sdpin.py`; TSSDP is sticky → `sdprelease.py`).
    An independent phase read of the servo — the offset is an observable, not an assumption.
 
 ## 3 · RULE 1 — arm the pins, then PROVE it from the RF
@@ -59,7 +75,8 @@ of the state lines: **verified 2026-09-26 evening unless marked**. The site is r
 - `require_signals.py::require_comb_pps` (or `combverify.py`, **carriers notched first**, median score).
   An unarmed comb fits noise at ~28–30 kHz and does not error; an armed-but-disconnected one scores a
   strong carrier as a comb.
-- Log `cat /sys/class/ptp/ptp0/pins/*` beside every run. Expect `SDP0: 2 0 · SDP1: 2 1`.
+- Log `cat /sys/class/ptp/ptp0/pins/*` beside every run. Expect `SDP0: 2 0 · SDP1: 2 1` — **a claim about the
+  driver, not the copper** (both read that at 03:33Z while the header emitted nothing).
 
 ## 4 · Receivers
 
