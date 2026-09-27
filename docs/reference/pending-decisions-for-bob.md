@@ -40,6 +40,66 @@ as accepted is fine; one that is merely unnoticed is not. Either answer wants a 
 The distinction that holds either way is **fact versus structure** — correcting *"only the Q
 branch is wired"* is a different act from splitting the table or un-tracking the file.
 
+## Proposed RULE 2 — Bob's own suggestion, drafted for his wording (2026-09-27)
+
+Bob: *"Even if the PHC is turned on at boot, what if the guy who used the PHC before you left it
+turned off? If code can't run unless the PHC is set a certain way, it should start by setting the
+PHC in the way it needs. Maybe this should be RULE 2?"*
+
+**I think yes, and that it is genuinely distinct from RULE 1 rather than a corollary** — which is
+the test for earning its own number.
+
+| | RULE 1 | proposed RULE 2 |
+|---|---|---|
+| distrusts | **your own** claim about hardware (`COMB = 32000` in a script) | **the previous user's** state — and the previous user is usually you, minutes earlier |
+| failure mode | a plausible number from an unverified claim | a result that is a function of **who ran before you** |
+| remedy | arm, then **prove from the RF** | **establish** every state you depend on, at the top, idempotently |
+| satisfied by | checking and aborting | **not** aborting — setting it |
+
+They compose in order: **establish (2), then prove (1).**
+
+### Draft wording
+
+> **RULE 2 — ESTABLISH THE STATE YOU DEPEND ON. DO NOT INHERIT IT.**
+> If your code cannot run unless the hardware is in a particular state, **set that state at the
+> start of the run.** Assume the previous user left it wrong, because a PEROUT does not survive a
+> reboot, any `igb` reset silently zeroes `TSAUXC`/`TSSDP`, a released pin latches at an undefined
+> level, and nothing on any host re-arms any of it.
+> **Set everything the result depends on — not just the thing you are measuring.**
+> And **depend on nothing you did not either SET or RECORD**: pin state, frequency and gain are
+> settable, so set them; a pad value, a cable route, a whip length or a tool version are not, so
+> record them beside the result.
+> You are also somebody's previous user: **leave the bench in a defined state, never in `NONE`.**
+
+### The instance, and it is mine
+
+2026-09-27: a 2×2 sweep measuring the comb on SDP1 **released SDP0** before each test, because SDP0
+was "not what I was measuring". `func=NONE` latches, presents the resistive combiner an undefined
+load, and moves the comb by a measured **−3.5 dB** (12 dB across runs, sign reversing). **Two false
+negatives were published and retracted** off the back of it, including the headline of a committed
+measurement page. The rule that would have prevented it is one I wrote three days earlier — so the
+gap was not knowledge, it was that "the state I am not measuring" did not feel like a precondition.
+That is exactly what a rule is for.
+
+Second instance the same day, at the other end: NewHat rebooted for transport and came up with all
+four pins `NONE`, with **no systemd unit, no crontab, nothing in `rc.local`** to re-arm them. As
+packed it would have reached FoB1 with no watermark and nothing to turn it on.
+
+### Mechanism, so it is not just advice
+
+`tools/require_signals.py::establish(dev, comb_hz, pps_hz)` — releases both pins, arms both,
+settles, reads back, and **returns the dict it established** for the caller to record. Idempotent;
+safe at the top of every run. Both pins are set unconditionally whichever one the caller cares
+about, which is the clause above enforced in code rather than remembered. Selftest green (15 checks).
+
+### ⚠ What RULE 2 must NOT be read to license
+
+**Do not re-arm periodically to defend against loss.** Re-arming moves the comb epoch, and
+CLAUDE.md already forbids re-arming inside a campaign — our own scripts doing so injected
+block-to-block shifts into overnight data. So: **establish once at the start of a run; detect loss,
+never silently repair it.** And detection cannot be sysfs, because pin state is *driver* state that
+survives the hardware forgetting — which is what makes RULE 1 still necessary after RULE 2 has run.
+
 ## Proposed CLAUDE.md recognition-table rows — structural, so Bob's
 
 The lead correctly declined to add these himself: a **new row is new guidance**, which is

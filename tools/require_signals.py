@@ -368,6 +368,57 @@ def arm(dev, pin, chan, freq, sdpout="sdpout.py", sudo=True):
     return p.stdout
 
 
+def establish(dev, comb_hz=32000.0, pps_hz=1.0, comb_pin=(1, 1), pps_pin=(0, 0),
+              sdpout="sdpout.py", release="sdprelease.py", sudo=True, settle=1.0):
+    """SET every pin this bench's results depend on, then return what was set. RULE 2 (Bob).
+
+    RULE 1 says do not trust YOUR OWN claim about hardware -- arm it and prove it from the RF.
+    This is the other half: **do not trust the state the previous user left**, and the previous
+    user is very often you, minutes earlier. A PEROUT does not survive a reboot, any `igb` reset
+    silently zeroes TSAUXC/TSSDP while sysfs keeps printing PEROUT, and any script that released a
+    pin left it LATCHED. So a run that inherits pin state is a run whose result is a function of
+    who went before it.
+
+    ⚠ THE CLAUSE THAT ACTUALLY BIT, 2026-09-27: **set everything the result depends on, not just
+    the thing you are measuring.** A 2x2 sweep measuring the comb on SDP1 released SDP0 before each
+    test, because SDP0 was "not what I was measuring". `func=NONE` latches, presents the resistive
+    combiner an undefined load, and moves the comb by a MEASURED -3.5 dB (12 dB across runs, sign
+    reversing). Two false negatives were published and retracted off the back of it. Both pins are
+    therefore set here unconditionally, whichever one the caller cares about.
+
+    Returns the dict it established, for the caller to record beside the result -- because the
+    generalisation is *depend on nothing you did not either SET or RECORD*. Pin state is settable,
+    so set it; a pad value, a cable route or a whip length is not, so it has to be recorded instead
+    (and the pad in this project's record has disagreed with the bench three times in four days).
+
+    Idempotent by construction: release both, then arm both. Safe to call at the top of every run.
+    """
+    import os
+    rel = os.path.join(os.path.dirname(os.path.abspath(sdpout)), os.path.basename(release))
+    for pin in sorted({comb_pin[0], pps_pin[0]}):
+        subprocess.run((["sudo"] if sudo else []) + [sys.executable, rel, dev, "--pin", str(pin)],
+                       capture_output=True, text=True)
+    arm(dev, pps_pin[0], pps_pin[1], pps_hz, sdpout, sudo)
+    arm(dev, comb_pin[0], comb_pin[1], comb_hz, sdpout, sudo)
+    time.sleep(settle)
+    state = {f"SDP{i}": _pin_state(i) for i in range(4)}
+    est = {"established": {"comb": {"pin": comb_pin[0], "chan": comb_pin[1], "hz": comb_hz},
+                           "pps": {"pin": pps_pin[0], "chan": pps_pin[1], "hz": pps_hz}},
+           "pins_readback": state,
+           "warning": "pin state is DRIVER state; any igb reset zeroes TSAUXC/TSSDP and this "
+                      "readback keeps printing PEROUT. It is necessary and not sufficient -- "
+                      "prove from the RF (RULE 1)."}
+    return est
+
+
+def _pin_state(i, base="/sys/class/ptp/ptp0/pins"):
+    try:
+        with open(f"{base}/SDP{i}") as fh:
+            return fh.read().strip()
+    except OSError:
+        return "unreadable"
+
+
 def require_comb_pps(capture, rate, dev=None, comb_hz=32000.0, sdpout="sdpout.py",
                      need_comb=True, need_pps=True, comb_pin=(1, 1), pps_pin=(0, 0),
                      sudo=True, settle=1.0):
