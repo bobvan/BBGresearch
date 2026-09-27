@@ -248,6 +248,53 @@ catch, which is why this needs a rule rather than better error handling.
 
 Pin functions: `0 NONE · 1 EXTTS · 2 PEROUT · 3 PHYSYNC`, printed as `func chan`.
 
+## RULE 2 — ESTABLISH THE STATE YOU DEPEND ON. DO NOT INHERIT IT. (Bob, 2026-09-27)
+
+**If your code cannot run unless the hardware is in a particular state, SET that state at the start
+of the run.** Assume the previous user left it wrong — and the previous user is usually **you, minutes
+earlier**. A PEROUT does not survive a reboot; any `igb` reset silently zeroes `TSAUXC`/`TSSDP`; a
+released pin latches at an undefined level; and nothing on any host re-arms any of it.
+
+**RULE 1 distrusts your own claim about hardware. RULE 2 distrusts the previous user's state.**
+RULE 1 is satisfied by checking and aborting; RULE 2 only by setting. **They compose in order:
+establish (2), then prove (1).**
+
+  1. **SET EVERYTHING THE RESULT DEPENDS ON — not just the thing you are measuring.** This is the
+     clause that cost two retracted findings on 2026-09-27. A 2×2 sweep measuring the comb on SDP1
+     **released SDP0** before each test, because SDP0 was "not what I was measuring". `func=NONE`
+     latches, presents the resistive combiner an undefined load, and moves the comb by a measured
+     **−3.5 dB** (12 dB across runs, sign reversing). Two false negatives were published — one the
+     headline of a committed page — and the rule that would have prevented it had been written three
+     days earlier. The gap was not knowledge: *"the state I am not measuring"* did not feel like a
+     precondition.
+  2. **DEPEND ON NOTHING YOU DID NOT EITHER SET OR RECORD.** Pin state, frequency, gain, sample rate
+     and branch are settable — set them. A pad value, a cable route, a whip length, a tool version
+     are not — **record them beside the result.** The pad in this project's record has disagreed with
+     the bench **three times in four days**, so a pad value is a claim until stepped.
+  3. **YOU ARE SOMEBODY'S PREVIOUS USER. Leave the bench DEFINED, never in `NONE`** — and never in
+     `func=NONE` specifically, which is not "off" but *undefined*.
+  4. **Mechanism, so this is not advice:** `tools/require_signals.py::establish(dev, comb_hz, pps_hz)`
+     releases both pins, arms both, settles, reads back, and **returns the dict it established** for
+     the caller to record. Idempotent; safe at the top of every run; sets **both** pins whichever one
+     you care about.
+
+**⚠ WHAT RULE 2 DOES NOT LICENSE: never re-arm periodically to defend against loss.** Re-arming
+moves the comb epoch, and doing it inside a campaign has already injected block-to-block shifts into
+this project's overnight data. **Establish ONCE per run; DETECT loss, never silently repair it.** A
+*read-only* periodic RF check is fine and is the right way to watch a deployed node; a periodic
+re-arm converts a loud failure into a corrupted dataset.
+
+**⚠ AND RULE 2 CANNOT REPLACE RULE 1.** `establish()` sets and reads back *driver* state, which
+survives the hardware forgetting — after any `igb` reset the pin dump still prints `2 1` over a dead
+pin. So the readback is necessary and never sufficient.
+
+**How you know RULE 2 is working — the test is PREDECESSOR-STATE INVARIANCE.** Not "did the unit
+exit 0", which is the driver agreeing with itself. Deliberately vary what the previous user left
+(pins `NONE`; pins armed at the wrong frequency; pins swapped) and require the measured result **not
+to move** beyond the run's own repeatability. Today's failure fails that test — the same comb
+measurement read +2.82 and +12.83 dB depending only on what preceded it — which is what makes it the
+discriminating one.
+
 ## Recognising when a tool or a recorded fact applies
 
 **`docs/` says how to use a thing; this section says how to RECOGNISE that you need it.**
