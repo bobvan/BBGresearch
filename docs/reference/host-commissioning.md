@@ -1,0 +1,98 @@
+# Host commissioning checklist — a Pi 5 that carries SDRs, a PHC and a GNSS receiver
+
+**Written 2026-09-27 on Bob's instruction, the morning after NewHat — commissioned weeks after MadHat
+and deploying to FoB1 that day — turned out to be missing one of the six documented RTL-SDR fixes and
+lost five hours of a one-night baseline to it.** The lesson is not "install the blacklist"; it is that
+every fix on this bench had been applied to *a* host and recorded as if applied to *the* bench.
+So this list has two columns that matter: **VERIFY**, a command that READS the state, and
+**expected**, what it must print. The install column is the easy half. A host is commissioned when
+every VERIFY line reads as expected *on that host*, pasted, not recalled — the same rule as a change
+notice.
+
+Scope: MadHat and NewHat today (Raspberry Pi 5, Raspberry Pi OS trixie, kernel 6.18, Intel I210-T1
+in the PCIe slot, RTL-SDR dongles on USB, u-blox GNSS on USB), and the next BBG node. Items are
+grouped in the order a bring-up naturally runs. "Measured 2026-09-27" is what the two hosts read
+when this was written; it is a snapshot and goes stale — re-run the VERIFY column, do not trust it.
+
+## 1 · Power — the budget every USB device shares
+
+| item | why | install | VERIFY | expected | measured 2026-09-27 |
+|---|---|---|---|---|---|
+| **A genuine 5 V 5 A supply** | the Pi 5 caps USB at **600 mA across ALL FOUR ports** unless the firmware detects a 5 A PSU; then **1.6 A**. One dongle is ~280–350 mA; two dongles + a u-blox fit only under the 1.6 A budget. An over-budget trip reports **over-current on every port at once** and the last-plugged device re-enumerates in a loop (MadHat 2026-09-16: 33,413 events, 103 re-enumerations in 4 min) | the official 27 W PSU or equivalent; **do NOT force `usb_max_current_enable=1` in config.txt** on a weak supply — that trades a loud trip for a silent brownout mid-capture | `od -An -tu4 --endian=big /proc/device-tree/chosen/power/max_current /proc/device-tree/chosen/power/usb_max_current_enable` | `5000` and `1` | MadHat 5000/1, NewHat 5000/1 |
+| **No under-voltage history** | a supply the firmware accepts can still sag under load | — | `vcgencmd get_throttled` | `throttled=0x0` (bit 16 set = under-voltage HAS occurred since boot) | not re-read today; MadHat read `0x50000` on its OLD supply (2026-09-16) |
+| **Powered hub or split hosts** for anything that charges (NanoVNA) | it does not share with a dongle even at 1.6 A | — | `lsusb -v 2>/dev/null \| grep -i maxpower` per device | sum under budget | — |
+
+## 2 · USB / RTL-SDR stack — `rtlsdr-gotchas.md` is the reason for every row
+
+| item | install | VERIFY | expected | measured 2026-09-27 |
+|---|---|---|---|---|
+| **librtlsdr** (2.0.2, Debian) | `apt install librtlsdr2 librtlsdr-dev rtl-sdr` | `ls /usr/lib/aarch64-linux-gnu/librtlsdr.so*` | `librtlsdr.so.0` present (the soname; `.so.2` will NOT load) | both hosts: `.so.0` + `.so.2.0.1` |
+| **udev rules** | ship with the package: `/lib/udev/rules.d/60-librtlsdr0.rules` (plugdev, 0660); RSPduo `66-sdrplay.rules` if the API is installed | `ls /lib/udev/rules.d /etc/udev/rules.d \| grep -i "rtl\|sdr"`; `id -nG \| grep -o plugdev` | rule present; user in `plugdev`. Rules apply on device ADD only — `udevadm trigger` or replug after install | both hosts: `60-librtlsdr0.rules`, `66-sdrplay.rules`; bob in plugdev |
+| **DVB blacklist** — gotcha #4, the one NewHat lacked | `/etc/modprobe.d/blacklist-rtlsdr.conf`: `blacklist dvb_usb_rtl28xxu`, `blacklist rtl2832_sdr`, `blacklist rtl2832`, `blacklist rtl2830`; then `modprobe -r` or reboot | **after** one open/close of a dongle (any capture): `lsmod \| grep -c "rtl2832\|dvb_usb"` | `0` — a re-enumeration silently reloads them if the file is missing | MadHat 0 (installed 2026-08-29); NewHat 0 (installed 2026-09-27 11:38Z after the failure) |
+| **usbfs memory** — gotcha #1 | `/etc/tmpfiles.d/rtlsdr-usbfs.conf`: `w /sys/module/usbcore/parameters/usbfs_memory_mb - - - - 1000`; `systemd-tmpfiles --create` now | `cat /sys/module/usbcore/parameters/usbfs_memory_mb` | `1000` (default 16 stalls streaming with zero samples) | MadHat 1000; NewHat 16 until 11:29Z today, now 1000 and persisted |
+| **Dongle serials in EEPROM** | `rtl_eeprom -d N -s <NAME>` once per dongle (BBG0, BBG1, NESDR1 …); a vendor default `00000001` on two dongles derives ONE lock name and `radiolock` refuses it | `rtl_eeprom -d N \| grep Serial` for each N | unique, matching `tools/radios.json` | BBG0, NESDR1 on NewHat; index order NOT stable (BBG0 was index 1 there) |
+| **Radio vocabulary + local map** | `tools/radios.json` (committed vocabulary, incl. `direct_branch` per BOARD) and `~/.radios.local.json` (site wiring: `by_resource` `rtl=BBG0` → `rtl-BBG0` …) | `python3 ~/tools/radiolock.py --status` | every physically present radio listed; **FREE means unheld, not present** — check `lsusb` beside it | both hosts have the local map |
+| **Direct-sampling branch per board** | recorded in `radios.json` `direct_branch` with its basis | comb or a known MF carrier on `direct=1` vs `direct=2` | Blog V3 = 2 (Q), NESDR SMArt v5 = 1 (I), stock R820T = neither | measured for BBG0 (2026-09-22) and NESDR1 (2026-09-26) |
+| **Python stack** | `python3-numpy python3-scipy` (system packages; no venv on the hosts) | `python3 -c "import numpy,scipy;print(numpy.__version__,scipy.__version__)"` | imports | both: Python 3.13.5, numpy 2.2.4 |
+| **AM-BCB high-pass in the kit** for direct-sampling HF | the V3 HF bypass has no preselector; MF broadcast compresses the converter for every HF capture (gotcha #8) | physical, ~1.8 MHz cut-on | `clip_frac` at a 1.0 MHz tune on the antenna | ~0 | NewHat/BBG0 on a 72 cm whip at FoB0: 4.2e-3 (compressed) |
+
+## 3 · The PHC (I210) — pins, identity, discipline
+
+| item | why | VERIFY | expected | measured 2026-09-27 |
+|---|---|---|---|---|
+| **Card identity, not host identity** | the two I210-T1s swapped hosts ~2026-09-22 and no record could say so; every state doc is keyed by host | `cat /sys/class/ptp/ptp0/clock_name` — log it beside the pin state in EVERY run record | the MAC of the card you think it is | MadHat `001b21efd8bf` (the card the record called NewHat's), NewHat `001b21f04ae4` (reworked 2026-09-26, no measurement history) |
+| **Pin state read, never assumed (RULE 1)** | an unarmed comb fits noise at 28–30 kHz and returns a number | `for p in /sys/class/ptp/ptp0/pins/*; do echo "$(basename $p) $(cat $p)"; done` | `SDP0 2 0` (PPS out) `SDP1 2 1` (comb out) `SDP2 1 0` (PPS in) on the ts2phc bench; **printed state lives in a driver struct — any `igb_ptp_reset` (`ip link`, MTU, `ethtool -K`) wipes TSAUXC/TSSDP while sysfs keeps printing PEROUT** | MadHat 2 0 / 2 1 / 1 0 / 0 0; NewHat 2 0 / 2 1 / 0 0 / 0 0 (armed, header reads zero — cabling open) |
+| **Arm via `tools/sdpout.py`, prove from the RF** | `--align` or PEROUT never starts; realisable set `2^c·5^d, c≤8` | `tools/require_signals.py::require_comb_pps` | both references found in a live capture | see `fob1-bringup-checklist.md` §3 |
+| **The SDP header physically** | pins 1/3 GND, 2 = SDP0, 4 = SDP1, 5 is NOT an SDP, 6 unsafe to drive; SDP1/SDP3 are strapping pins | `i210-t1-sdp-header.md` | — | NewHat's header reads zero on six paths (2026-09-27 03:22Z, Caleb) — open at departure |
+| **Discipline** | ts2phc from a bench PPS (SDP2), or `tm2servo.py` from the GNSS EXTINT when there is no bench PPS | `systemctl is-enabled ts2phc; systemctl is-active ts2phc; journalctl -u ts2phc -n 3` — health is RECENT LOG OUTPUT, not `systemctl`; **read the journal on OFFSET** (a pulsewidth-midpoint failure reports `s2` with ±2.5/±5 ms offsets) | one or the other running; `ts2phc.conf pulsewidth` equals the MEASURED pulse width, `extts_polarity both` | MadHat enabled/active (one event 18:30–18:49Z 2026-09-26); NewHat disabled/inactive by design (FoB1 uses tm2servo) |
+| **The right second** | ts2phc can lock perfectly to the WRONG second | `phc_ctl /dev/ptp0 cmp` | PHC − REALTIME ≈ **+37 s** (TAI − UTC) | not re-read today |
+| **NIC rate limit (Pi 5 macb) for the X310 path** | 25 MS/s kills the link; 12.5 MS/s is safe | — | — | `madhat-nic-rate-limit` |
+
+## 4 · GNSS receiver
+
+| item | VERIFY | expected | note |
+|---|---|---|---|
+| present, by id | `ls /dev/serial/by-id/` | `usb-u-blox_AG_-_www.u-blox.com_u-blox_GNSS_receiver-if00` | index (`ttyACM0`) is not identity |
+| **UBX-TIM-TM2 enabled** | `tools/ubx.py tm2` shows messages | TM2 arriving | `tm2servo.py`/`ubx.py tm2` only READ it; a receiver with TM2 off makes the servo "not converge" forever — `ubx.py tm2on` (Caleb, 2026-09-27) |
+| fix quality read from `accEst`, not the flags | `ubx.py` | `tAcc` in the tens of ns | flags stay valid on a dead antenna |
+
+## 5 · Software, tools, identity of the code
+
+| item | install | VERIFY | expected |
+|---|---|---|---|
+| **Tools deployed from `main`** | `tools/` → `~/tools` on the host | `md5sum ~/tools/<tool>.py` against the repo; `tools/codedrift.py <host>` (⚠ its `BRANCHES` tuple still lists retired branches and reports false DRIFT on identical files — md5 against `main` is the check until fixed) | identical; **commit BEFORE deploy** — run1's exact code was recoverable only by a stated one-line diff |
+| **Time** | NTP on, tools log UTC | `timedatectl show -p NTPSynchronized --value; date -u` | `yes` | both: yes, TZ America/Chicago (the shell's local time is CDT; every record is epoch/UTC) |
+| **Disk for raw retention** | — | `df -h /` | enough for the run's derived floor (a 2 h dongle run at 2.048 MS/s with 1-in-10 raw ≈ 1 GB; full IQ at 20 s blocks ≈ 3 GB/h) | MadHat 5.5 G free (run1 raw 5.7 G kept), NewHat 19 G |
+| **Memory is not the constraint** | — | `free -m` | a night's capture never held in RAM | NewHat 2 GB ran two dongles at 1.3 % CPU each, 1.4 GB free |
+| **Locks** | `tools/radiolock.py` per host | `--status` before every run, pasted | one holder per radio; the comb lock is bench-wide | — |
+| **Passwordless sudo for the bench user** | needed for USB unbind/bind recovery, module removal, tmpfiles | `sudo -n true && echo ok` | `ok` | both hosts |
+
+## 6 · Before the first real run on the host — the fire test
+
+Run, on the host, in this order, and keep the output with the host's record:
+
+1. Every VERIFY line above; paste them.
+2. One capture per dongle through `tools/rtldirect.py` (any tool that uses it) — expect the full
+   sample count, `clean True`, `forced_deadline False`, in ~1 s. Then `lsmod | grep -c "rtl2832\|dvb_usb"`
+   → `0`. That single open/close is what proves the blacklist, not the file's existence.
+3. `tools/require_signals.py` if the watermark is on this host — comb AND PPS proved from the RF.
+4. `tools/prerun.py` — receiver serial, branch, ADC level, chain fingerprint (detection is the floor
+   under every change notice nobody sent).
+5. Record `clock_name`, the pin state, `usbfs_memory_mb`, `lsmod` count and `df` in the run's meta.
+   `tools/nightscan.py` and `tools/rawblocks.py` do the first two; the rest is a line each.
+
+## 7 · What a run's own watch must check (learned 2026-09-27)
+
+A process alive, a file growing and an error count at zero were all true for five hours while
+both dongles delivered nothing. **Liveness is the CONTENT of the last record** — a `median_dbp`, an
+`rms`, a sample count — not the process or the file length. Tools should abort and EXIT after N
+consecutive empty captures (`nightscan.py --dead-after`, default 12) so a dead run is a dead process,
+and the watch should read the last record, not grep for the word "err".
+
+## Related
+- `rtlsdr-gotchas.md` — the nine traps behind §2, each with how it presents
+- `fob1-bringup-checklist.md` — the deployment-specific list this generalises
+- `agent-handoff-gotchas.md` — instruments are shared across worktrees; locks, change notices
+- `hardware-self-tests.md` — the tiered self-test plan a BBG node should run at power-on
+- `perout-does-not-need-link-but-any-igb-reset-wipes-it.md`, `disciplining-a-nic-phc-to-an-external-pps.md`, `i210-t1-sdp-header.md`
+- memories: `pi5-usb-current-budget` (the 600 mA storm), `rtlsdr-on-madhat-gotchas` (now this doc), `ts2phc-silent-failure`, `ts2phc-pulsewidth-midpoint`, `madhat-nic-rate-limit`

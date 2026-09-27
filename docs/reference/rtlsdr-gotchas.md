@@ -1,0 +1,46 @@
+# RTL-SDR gotchas — the traps that present as a hang or a plausible number, not an error
+
+**Graduated from memory (`rtlsdr-on-madhat-gotchas`, written 2026-08-29) on 2026-09-27, the day the
+one item that had never been applied to a second host wedged both dongles for five hours.** Every
+entry here shares one property: the failure mode is *silence or a believable value*, never an
+exception. That is why they need a list rather than better error handling, and why the list has
+to travel with the host, not the person — see `host-commissioning.md` for the install checklist
+and the per-host verification commands.
+
+Conditions: RTL2832U dongles (RTL-SDR Blog V3 "BBG0/BBG1/BBG2", NooElec NESDR SMArt v5 "NESDR1"),
+Raspberry Pi 5 hosts on Raspberry Pi OS / Debian trixie, kernel 6.18, librtlsdr 2.0.2, Python 3.13.
+"MEASURED" marks something seen on this bench; the rest is documented behaviour of the software.
+
+| # | trap | how it presents | cause | fix (and where it persists) |
+|---|---|---|---|---|
+| 1 | **USB streaming stalls at "Allocating N zero-copy buffers"** | zero samples ever arrive; looks like a hang | default `usbfs_memory_mb=16`; `usbcore` is built-in on this kernel so `modprobe.d` does nothing | raise to **1000** via `/etc/tmpfiles.d/rtlsdr-usbfs.conf` (`w /sys/module/usbcore/parameters/usbfs_memory_mb - - - - 1000`); verify with `cat /sys/module/usbcore/parameters/usbfs_memory_mb`. MEASURED 2026-08-29 MadHat |
+| 2 | **`rtl_sdr -g 0` means AUTOMATIC gain, not 0 dB** | a clean-looking scan whose relative levels are meaningless; ~21 % ADC clipping on a strong local signal | the usage string says "default: 0 for auto"; 0 enables tuner AGC *and* the RTL2832's digital AGC | never put 0.0 in a gain list; command AGC off explicitly (`rtlsdr_set_agc_mode(dev, 0)` — write-only, no getter, so RECORD that it was commanded, not that it was confirmed). MEASURED 2026-08-29 |
+| 3 | **`rtl_sdr -n <count>` is non-functional** in librtlsdr 2.0.2 | streams forever | documented option, not implemented | bound the capture yourself: async callback with a hard deadline (`tools/rtldirect.py`), never `-n` |
+| 4 | **The DVB-T kernel drivers claim the dongle** (`dvb_usb_rtl28xxu`, `rtl2832`, `rtl2832_sdr`) | works for hours, then **both dongles go silent — enumerate, answer control requests, deliver zero bulk transfers, no exception**; a stock `rtl_sdr` also reads 0 bytes; recovery needs a POWER CYCLE (replug), not a USB re-enumeration, module removal, or xHCI reset — all three were tried and failed | librtlsdr detaches the kernel driver on every open and it re-attaches and re-probes on every close; after ~2,000–2,500 open/close cycles the streaming path is left wedged. **MEASURED 2026-09-27 NewHat**: BBG0 died at 06:10Z after 2,021 opens, NESDR1 at 06:51Z after 2,557; `dmesg` shows the driver re-registering `swradio0` on each cycle; the memory said "blacklisted" and it was — on MadHat only | `/etc/modprobe.d/blacklist-rtlsdr.conf` (`blacklist dvb_usb_rtl28xxu`, `rtl2832_sdr`, `rtl2832`, `rtl2830`), then `modprobe -r` them or reboot; verify `lsmod \| grep -c "rtl2832\|dvb_usb"` reads **0 after an open/close** — without the blacklist a re-enumeration silently reloads them. The udev rule `60-librtlsdr0.rules` (plugdev, 0660) applies only on device *add*: after installing on an already-plugged dongle, `udevadm trigger` or replug |
+| 5 | **`rtl_sdr -D` takes NO argument** in 2.0.2 | `-D 2` makes `2` the output FILENAME; stdout yields zero bytes and the reader blocks | CLI parsing | set direct sampling through the bindings: `rtlsdr_set_direct_sampling(dev, branch)` BEFORE `set_center_freq`. And the **branch is per BOARD**: Blog V3 = Q (`2`), NESDR SMArt v5 = I (`1`), stock NooElec R820T = neither; the wrong branch reads an unconnected pin 39 dB down and fakes "this receiver cannot do HF" (CLAUDE.md, `tools/radios.json direct_branch`) |
+| 6 | **The soname is `librtlsdr.so.0`**, not `.so.2` | `ctypes.CDLL("librtlsdr.so.2")` fails to load although `librtlsdr.so.2.0.1` is on disk | packaging | load `librtlsdr.so.0` |
+| 7 | **A capture cancelled from inside the libusb callback runs away** | 113× the requested samples, then a wedged dongle | cancel must come from another thread | `tools/rtldirect.py` cancels off-thread with a hard deadline; recovery recipe and the three checks that separate "wedged" from "someone unplugged it" in `rtldirect-capture-runaway-and-usb-recovery.md` |
+| 8 | **In direct sampling the ADC sees 0–14.4 MHz with no preselector; the tune is a DDC applied AFTER the converter** | strong MF broadcast clips the converter; every HF capture on that dongle is through a compressed front end while its own `clip_frac` reads ~0 (the delivered slice is clean, the converter is not) | Blog V3 HF bypass has no filter | MEASURED 2026-09-27 FoB0, BBG0 on a 72 cm whip: `clip_frac 4.2e-3` at the 1.0 MHz tune. Treat HF levels as bounds unless an AM-BCB high-pass (~1.8 MHz) is in line; the compression is measurable as `median_dbp(antenna) − median_dbp(50 Ω load)` at the same tunes with the same analysis code (Caleb) |
+| 9 | **Two capture processes on one dongle** | `usb_claim_interface error -6`, both wedged | no lock in librtlsdr | one holder per radio via `tools/radiolock.py`, devices named by SERIAL (`rtl_eeprom -s`), never USB index — index order changes on replug (MEASURED: BBG0 went bus 1 dev 3 → dev 4 on 2026-09-27) |
+
+## The one that cost the most, and why a list is not enough
+
+Item 4 was documented, fixed and persisted on MadHat on 2026-08-29, and the memory that carried it
+said "all fixes are applied and persist across reboots" — true of one host. NewHat was commissioned
+later, got the udev rules and librtlsdr, and never got the blacklist; nothing checked, because
+the state doc was keyed by host and read as if it were keyed by bench. **A gotcha list says what
+to install; only a per-host verification that READS the state (`lsmod`, `cat`, `ls /etc/modprobe.d`)
+says whether it was.** That is what `host-commissioning.md` adds, and its verification column is
+the deliverable — the install column is the easy half.
+
+The second lesson from the same night: the run that died wrote 6,000 failure records that a
+line count read as data, and the watch on it grepped for errors and pin changes. **Liveness is a
+property of the last record's CONTENT, not of the process or the file length.** `nightscan.py`
+now aborts and exits after 12 consecutive sample-less captures, so a dead run is a dead process.
+
+## Related
+- `host-commissioning.md` — the install + verify checklist that carries these to a new host
+- `rtldirect-capture-runaway-and-usb-recovery.md` — the runaway, the recovery, and "wedged vs unplugged"
+- `rtlsdr-lossless-capture.md` — why librtlsdr via ctypes and not SoapySDR
+- `simultaneous-capture-on-a-pi.md` — two receivers on one Pi 5
+- CLAUDE.md rows: "open an RTL-SDR for HF" (per-board branch), "use a radio" (locks by serial)
