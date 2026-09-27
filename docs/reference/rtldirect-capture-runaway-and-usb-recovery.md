@@ -111,16 +111,54 @@ the dongle, the tooling, or usbfs.**
 
 **Three cheap discriminators, BEFORE reaching for §4's cure:**
 
-| check | wedge | unplugged |
-|---|---|---|
-| `lsusb \| grep -i realtek` | device present | **absent** |
-| `serial_of(0)` | returns a serial | **returns `''`** |
-| `dmesg \| tail` | usbfs / transfer errors | **`USB disconnect` / `unable to enumerate`** |
+| check | wedge | unplugged | **DVB driver claimed it** (2026-09-27) |
+|---|---|---|---|
+| `lsusb \| grep -i realtek` | device present | **absent** | **device present** — looks like a wedge |
+| `serial_of(0)` | returns a serial | **returns `''`** | **either** — one dongle answered, the other did not |
+| `dmesg \| tail` | usbfs / transfer errors | **`USB disconnect` / `unable to enumerate`** | **`dvb_usb_v2 ... in warm state`, `Registered as swradio0`, `successfully deinitialized and disconnected`, cycling** |
+| `lsmod \| grep -E 'dvb\|rtl2832'` | (not diagnostic) | (not diagnostic) | **NON-EMPTY — this is the decisive one** |
+| `ls /etc/modprobe.d/blacklist-rtlsdr.conf` | present | present | **MISSING** |
 
 ⚠ **The usbfs advice in the error text is a red herring in BOTH cases.** It printed with
 `usbfs_memory_mb = 1000` already set and `vcgencmd get_throttled` at `0x0`. **Raising a limit
 that is not binding wastes the diagnosis** — and the error text suggesting it is what makes that
 waste the default action.
+
+## 6 · ⚠ A FOURTH CAUSE with the same symptom, whose cure is the OPPOSITE (2026-09-27)
+
+**The DVB-T kernel driver claiming the dongle produces identical symptoms — no samples,
+`forced_deadline`, no exception — and §4's cure makes it worse.**
+
+Measured on NewHat 2026-09-27: both dongles stopped delivering samples (06:10:06Z and 06:51:05Z,
+41 minutes apart), and `dmesg` showed `dvb_usb_rtl28xxu` claiming the device in a loop —
+*"found ... in warm state"*, `Registered as swradio0`, *"successfully deinitialized and
+disconnected"* — until 06:30:26Z, after which the ring was silent for five hours. `/etc/modprobe.d/`
+held no `blacklist-rtlsdr.conf`. Full account:
+[2026-09-27 NewHat lost both dongles](../measurements/2026-09-27-newhat-lost-both-dongles-three-missing-host-files.md).
+
+**⚠ THE THREE DISCRIMINATORS ABOVE POINTED THE WRONG WAY, and that is why this section exists.**
+Both devices were present in `lsusb`, so the table read "wedge", whose prescribed cure is a USB
+re-enumeration. **Re-enumeration is the cure for a wedge and the TRIGGER for a DVB claim**: each
+unbind/bind handed the device straight back to the kernel driver. Tried and failed in sequence —
+unbind/bind on both devices, `modprobe -r` of all four modules (**they auto-reloaded on the next
+re-enumeration**, so unloading is not a fix), `xhci-hcd` unbind/bind, and the **stock `rtl_sdr`
+CLI**, which also returned 0 bytes and cleared the capture tooling of blame.
+
+**What worked: a physical replug PLUS the blacklist.** Either alone is insufficient — the replug
+without the blacklist re-triggers the claim, and the blacklist without a replug leaves an already
+wedged device wedged.
+
+**So check `lsmod` before reaching for §4.** It costs one command, it is decisive where `lsusb` is
+ambiguous, and the alternative is asking a person to touch hardware for a cause that touching
+hardware does not fix.
+
+**And the deployment lesson, which is bigger than the diagnosis:** the two files that prevent this
+(`blacklist-rtlsdr.conf`, `tmpfiles.d/rtlsdr-usbfs.conf`) were written **2026-08-29** and NewHat
+became the bench on **2026-09-14** without them. A solved problem that was never propagated to a
+second host. **Before a host does SDR work, diff its `modprobe.d`, `tmpfiles.d` and `udev/rules.d`
+against a host that works** — and note that `usbfs_memory_mb` read the correct 1000 at the time
+purely because someone had just set it at runtime; the persistent form was absent, so a reboot
+would have silently reverted it to 16 MB.
 
 **Why the distinction is worth three commands:** the cure for a wedge is a USB re-enumeration,
 which on a shared bench means **asking a person to touch hardware.** Doing that because someone
