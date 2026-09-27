@@ -1,7 +1,33 @@
 # RESOLVED: 8 ns on both hosts — the "16 ns" was a 0.27 ns subharmonic whose sidebands grow with n
 
 *And the durable method finding: f_m is a product of four quantities each uncertain by 2×, which is why
-five readers got five self-consistent wrong answers. Eight amendments, newest first.*
+five readers got five self-consistent wrong answers. Nine amendments, newest first.*
+
+> ## ✳ NINTH — the two hosts were **THE SAME CARD**, which removes the last alternative
+>
+> **2026-09-27, found incidentally while checking NewHat before its deployment.** This document
+> contrasts "NewHat measured 8 ns on 09-18" with "MadHat behaves as a 16 ns ramp on 09-26" and
+> calls it *a real 2× on identical silicon*. Identical silicon understates it: **it was the same
+> physical part.**
+>
+> NewHat's PHC `clock_name` now reads **`001b21f04ae4`**, while the card recorded as NewHat's on
+> 2026-09-15 is **`001b21efd8bf`** — which is the MAC on **MadHat's** `eth1` today
+> (`00:1b:21:ef:d8:bf`). There are two reworked I210-T1s and they are not where the record says;
+> the move dates to ~2026-09-22, i.e. **between** the two measurements this document compares.
+>
+> **This does not change the ruling — it strengthens it.** The resolution (a period-2 subharmonic
+> filling half-orders at UHF, 8 ns on both) survives untouched, and the one hypothesis it could
+> not formally exclude — a per-unit difference between two parts — **is no longer available at
+> all**, because there was only ever one part. The eighth amendment's conclusion is now
+> over-determined rather than merely best-supported.
+>
+> **The method lesson is the durable half, and it is not about ticks.** Every state document in
+> this project is keyed by **host**, and a host name is not a hardware identity. Two measurements
+> filed under two host names were one card; nothing in the record could have said so, because
+> nothing recorded the card. The fix is one line beside the pin state RULE 1 already demands:
+> `cat /sys/class/ptp/ptp0/clock_name`. That is what caught this, and only because the identity
+> had been added to a log line on general principle rather than because anyone suspected a swap.
+> Detail: `docs/measurements/2026-09-26-newhat-sdp-header-reads-zero-in-both-directions.md`.
 
 *Five amendments, each one a free parameter nobody knew they were choosing. Read them bottom-up; the
 sixth is first.*

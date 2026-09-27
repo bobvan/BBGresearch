@@ -58,8 +58,25 @@ branch's version and is the pre-fix code that wedges a dongle above 2^19 samples
 """
 import hashlib, subprocess, sys
 
+class _NoRun:
+    """A failed-command stand-in: returncode 1, empty output. Never None, never a raise."""
+    returncode, stdout, stderr = 1, "", ""
+
+
 def sh(*a, **k):
-    return subprocess.run(a, capture_output=True, text=True, **k)
+    """Run a command; a MISSING BINARY is a failure like any other, not an exception.
+
+    ⚠ 2026-09-26: the branch-discovery fix below replaced a hardcoded branch tuple with
+    `git for-each-ref`, and that turned a graceful degradation into a CRASH on any host
+    without git -- FileNotFoundError, not a non-zero return, so the `or ("main",)` fallback
+    never ran. Caught within minutes of installing it on a host that was about to ship.
+    Correct end state, dangerous interval: the fix was right where git exists and strictly
+    worse where it does not.
+    """
+    try:
+        return subprocess.run(a, capture_output=True, text=True, **k)
+    except (FileNotFoundError, PermissionError, OSError):
+        return _NoRun()
 
 # BRANCHES ARE DISCOVERED, NOT NAMED.  This was ("main", "caleb", "survey") -- the per-agent
 # branch model, retired 2026-09-26 when identity moved to $PWD alone and `caleb`/`survey` were
