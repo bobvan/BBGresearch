@@ -7,17 +7,21 @@ of the state lines: **verified 2026-09-26 evening unless marked**. The site is r
 
 ⚠ **NewHat's i210 is a DIFFERENT card than the record said** (`clock_name 001b21f04ae4`, reworked 2026-09-26; the
 card with all the history, `001b21efd8bf`, is in MadHat). **The watermark is PROVED ON BBG0's LEG ONLY (Caleb, 2026-09-27 morning,
-toggle-proved on BBG0, with Bob's DMM on header pin 2) — NESDR1's leg shows NO comb, cause under test (see below):** SDP0 emits 1 PPS, 50 % duty, 0–2.1 V into a real ~50 Ω load
+toggle-proved on BBG0, with Bob's DMM on header pin 2) — NESDR1's leg is UNVERIFIED: no valid measurement of it exists yet (see below):** SDP0 emits 1 PPS, 50 % duty, 0–2.1 V into a real ~50 Ω load
 (VOH ≥ 2.4 V at −8 mA — an open cable would read higher); PPS on SDP0 OFF +0.5 → ON +25.9 dB (Δ +25.4); PPS on SDP1
 Δ +15.3 dB; comb 32 kHz +9.5 dB at 2.048 MS/s and +10.9 at 2.4 MS/s, clean 4/4, both pins DRIVEN. Header cabling, pads,
-the watermark combiner, the split, and BBG0's whip combiner pass signal. ⚠ **NESDR1's leg does NOT:** on the identical
-driven→driven toggle (SDP1 32 kHz ↔ 1 Hz, both pins driven, I branch, 6.432 MHz, median of 5) NESDR1 reads +3.01 / +3.43 /
-+3.00 dB — a clean negative — where BBG0 reads +9.50. Two candidates, a PPS test on both legs in flight to separate them
-(BBG0's PPS margin is +25.9 dB, so it is the sensitive probe): (a) PPS also absent → NESDR1's whole watermark leg is
-disconnected — one connector, the split output or the watermark port of its whip combiner; its whip works (ATSC, FM heard),
-which is exactly why the dongle looks healthy while the watermark is missing; (b) PPS present, comb absent →
-frequency-selective loss on a branch that was already marginal (+7.4 dB at HF on 09-26). Either way it is one leg of a
-two-leg split, not the header, and not a gate on BBG0. **Do not deploy NESDR1 as watermarked until this reads.** **RETRACTS** the 03:33Z "header reads zero in both
+the watermark combiner, the split, and BBG0's whip combiner pass signal. ⚠ **NESDR1's leg is UNVERIFIED — its 6.432 MHz stream was a DEAD CONSTANT, so no conclusion about the leg (Caleb).**
+The first "clean driven→driven negative" (+3.01 / +3.43 / +3.00 dB) is VOID: NESDR1's capture had rms = peak = envelope
+median = 0.00555 — I and Q both at ±0.5 LSB on every sample, the minimum nonzero magnitude — and it was bit-identical
+between `direct=1` and `direct=2`, which a live receiver never is. **The two ON arms agreed to 0.00 dB *because* the input
+was constant: tight brackets are not evidence of a valid measurement — a dead input gives the tightest brackets there
+are.** The "PPS ABSENT" for NESDR1 was a NaN (log of a zero envelope) compared `>= 12.0` → False → printed as a negative:
+the third verdict today from a reporting path that did not know whether the measuring path produced anything. **Rule for
+every receiver test here: gate on the OPERATING POINT first (peak/rms says live or constant; ADC peak says clip), and a
+NaN is a refusal, never a negative.** BBG0's whip works and so does NESDR1's (ATSC, FM heard) — a working antenna is why a
+dongle can look healthy while its watermark path is unmeasured. MF retest in progress at 992 kHz (an odd, populated line;
+NESDR1's own overnight records show `direct=1` live there, rms 0.024) with an operating-point gate that refuses to score a
+constant stream. Not a gate on BBG0. **Do not deploy NESDR1 as watermarked until a VALID measurement of its leg reads.** **RETRACTS** the 03:33Z "header reads zero in both
 directions" — a false negative: every one of those sweeps released the *other* pin to `func=NONE` first, and a NONE pin
 LATCHES and reloads the combiner (measured this morning: SDP0 NONE vs DRIVEN moves the comb −3.5 dB). **Never release
 the other pin during a test; toggle driven→driven.** The residual gap to the earliest reading is left unexplained.
