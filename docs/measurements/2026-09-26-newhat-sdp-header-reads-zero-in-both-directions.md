@@ -148,12 +148,46 @@ zeros split into two different questions, and conflating them would send someone
 
 | zero | what it can be | what it CANNOT be |
 |---|---|---|
-| comb/PPS out on SDP0, SDP1 | the header pigtails are not cabled to the watermark network, **or** the PEROUT is not actually emitting | a rework failure — these pins are factory-routed |
-| F9T PPS in on SDP3 | not cabled, **or** the rework did not take | — |
+| comb/PPS out on SDP0, SDP1 | the header pigtails are not cabled to the watermark network; **or** the PEROUT is not emitting — for which **`eth1` having no link** is a live candidate, see below | a rework failure — these pins are factory-routed |
+| F9T PPS in on SDP3 | not cabled; **or** the rework did not take; **or** the same no-link question, if it gates the SDP block as a whole | — |
 
 **Remote measurement cannot separate "not cabled" from "not emitting".** A PEROUT period cannot be
 read back and the driver accepting the request proves only that the driver obeyed. The pins were
 left reading `SDP0=[2 0] SDP1=[2 1]` — armed — and that is a claim about the driver, not the copper.
+
+### ⚠ A THIRD CANDIDATE, UNCONSTRAINED BY ANY MEASUREMENT WE HAVE: `eth1` HAS NO LINK
+
+NewHat's `eth1` reads `<NO-CARRIER,BROADCAST,MULTICAST,UP>` — administratively up, **physically
+unplugged**. So there is nothing to "bounce" and nothing I could change remotely; the question is
+whether `igb` will drive an SDP at all with the PHY down.
+
+**Our record cannot answer it, and the reason is a selection effect.** Every comb this project has
+ever measured was taken with `eth1` carrying traffic:
+
+| when | host | `eth1` | comb |
+|---|---|---|---|
+| 2026-09-14 … 09-21 | NewHat (card `001b21efd8bf`) | **UP** — the X310 sat on a private link on it | worked |
+| 2026-09-22 … now | MadHat (same card) | **UP, LOWER_UP** — the X310 moved with it | works |
+| 2026-09-27 | NewHat (card `001b21f04ae4`) | **NO-CARRIER** | absent |
+
+The X310 has always lived on `eth1`, so link-up was never a variable — it came free with every
+measurement. **A condition that has never varied has never been tested**, and it is invisible
+precisely because it was constant; nobody chose it. (Same shape as `decisions-that-didnt-feel-like-decisions`: audit
+what you did *not* argue about.)
+
+I have no basis to predict the answer. SDP output is GPIO off the part and SYSTIM runs from the
+internal 25 MHz, which argues the PHY is irrelevant; against that, an i210 with no link can enter
+reduced-power states, and "SDP survives them" is an assumption, not a datum. **Mark it assumed.**
+
+**Why this one matters more than a cable does: at FoB1 there may be no `eth1` link at all.** The
+X310 is not deploying. If PEROUT needs link, the watermark dies at the remote site for a reason that
+has nothing to do with the rework or the cabling, and it dies *silently* — an unarmed-looking comb
+that fits noise. That makes this a candidate **deployment blocker**, not a bench detail.
+
+**Cheap to settle, and it does not need the jumper:** plug NewHat's `eth1` into any switch (or
+MadHat) so the PHY links, then re-run the comb sweep with nothing else changed. If the comb appears,
+the answer is in hand and both other hypotheses are dead. Order it FIRST — it costs one patch cable
+and it is the only one of the three that could still bite after the header is proved.
 
 ### The one-minute bench test that settles it, and retires an old open risk at the same time
 
