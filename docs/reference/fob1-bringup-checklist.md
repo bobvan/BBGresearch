@@ -80,8 +80,24 @@ means something ran `igb_reset`, and the dump is driver state.
   (Bob at the bench, 2026-09-27 — NOT the 13 dB MadHat commonly uses; an earlier version of this line said 13). **The
   comb pad is the field lever.** ⚠ Prediction kept beside its result: this line predicted "comb at UHF ~+19 → ~+13 dB
   detection — fine"; **measured 2026-09-27: NOTHING at UHF on either dongle** (NESDR1 Δ −2.1/−1.7 dB, BBG0 +0.9/+0.1,
-  driven→driven, with a +42 dB ATSC pilot proving the antenna). Wrong pad and wrong outcome; the 1/n-rolloff explanation
-  is under test at low FM (pre-registered: +8..+16 dB if rolloff, < +3 dB refutes it).
+  driven→driven, with a +42 dB ATSC pilot proving the antenna). Wrong pad and wrong outcome — **and rolloff does NOT explain it** (Caleb, fd2e756): pre-registered +8..+16 dB at
+  low FM if 1/n rolloff, refutation at +3; **measured +0.49 dB at 88.032 MHz.** Six tuner-path nulls, both dongles, 88/90/519 MHz
+  (BBG0 +0.5/+0.7/+0.9, NESDR1 −1.5/+0.2/−2.1), every capture alive, every antenna proven by a +42 dB pilot in the same
+  capture; direct sampling on the same chain reads +8.6 dB at 6.432 MHz and +6.0 at 992 kHz. **The confound is built into the
+  receiver** — direct sampling works below ~14 MHz, the tuner above ~24 MHz, so every detection is one path and every null
+  the other — and it is broken only by the RECORD: these two dongles read the comb THROUGH THE TUNER at 521 MHz at +19 dB
+  on MadHat 2026-09-26. So the ~10 dB, frequency-dependent loss is in NewHat's **watermark branch** (the pilot crosses the
+  same per-leg combiner only 3.7 dB down); a marginal connector fits, cable loss does not (RG-174 needs ~11 m for 10 dB at
+  500 MHz). **Method line (Bob chose the band):** when the hypothesis is "the signal is too small", change the EXPONENT
+  (frequency), not the SCALE (level) — a pad step tests whether you can overcome it, not whether it is the cause.
+- **PRE-DEPARTURE ACTIONS for the watermark branch, in order:** (1) **reseat every connector on the watermark branch** —
+  free, and if the 10 dB comes back the pad stays available as MF headroom; (2) then **step the comb pad 10 → 0 dB at
+  88.032 MHz** — pre-registered: +0.5 → ≥ +8 dB if level-limited; under +3 dB means no pad fixes it.
+- ⚠ **AS FITTED, the watermark is verified ONLY in BBG0's direct-sampling band (MF/HF). At VHF/UHF neither dongle sees the
+  comb.** NESDR1's direct-sampling path is stuck above ~1 MHz and its only working path is the tuner, where the comb is
+  absent — **there is no band in which NESDR1's watermark can be verified as fitted.** "Do not deploy NESDR1 as
+  watermarked" now has a measured reason. BBG0 is watermarked at MF/HF only until the branch is fixed; any VHF/UHF
+  comb-referenced work at FoB1 is gated on (1)–(2) above.
 - ⚠ **A pad value in the record is UNVERIFIED BY DEFAULT** — three bench-vs-record disagreements in four days (09-24:
   7-vs-13 state desync; 09-26: 30+2 fitted where 1+2 believed; 09-27: 13 recorded, 10 fitted). Not "check it when it
   matters": treat it as a claim until stepped. Every ABSOLUTE comb level budget quoted for NewHat before this line was
