@@ -4,7 +4,10 @@
 it is defined.** What makes a hive a hive is a shared vocabulary as much as a shared repo:
 a term decided in one session is a change to what every other session writes, so define it
 here and send a change notice (see CLAUDE.md). One line per term; put the reasoning in
-`docs/design/` and link it.
+`docs/design/` and link it. ⚠ **A bare word can carry two CORRECT readings in two remits** — "terminator" was a
+50 Ω load to calibration and the day/night grey line to the survey, both coherent, no grammatical tell, and it produced
+a wrong instruction before either agent suspected the other reading existed (2026-09-27). When that happens, **retire the
+bare word and define both senses**; the detector was a collision in flight, so do not wait for an audit to find the next one.
 
 ## Symbols
 
