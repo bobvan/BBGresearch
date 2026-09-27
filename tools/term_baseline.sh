@@ -48,7 +48,19 @@ esac
 # So hash the analyse() FUNCTION BODY -- not the file, because the file legitimately changes (a
 # retry-record fix, the rbw_hz field) without touching the statistic. Reference value taken from
 # the copy run1 is actually running, read 2026-09-27 04:5xZ on NewHat.
-ANALYSE_SHA_RUN1=6b2b4e87c9330a4b
+# An ALLOWLIST of analyse() body hashes verified equivalent for median_dbp, each earned by an
+# inspected diff -- NOT widened until it passes.
+#   6b2b4e87c9330a4b  2017 B  run1's code (== committed 9807a74). run1's own file, host-only md5
+#                             1c6255ea, was overwritten 11:38Z and is GONE; its analyse() survives
+#                             only because it was byte-identical to 9807a74's.
+#   093a552dd9548a10  2077 B  run2 / current (b1d01b4, 3191fb8). Differs from the above by EXACTLY
+#                             ONE LINE, purely additive: "rbw_hz", "nfft", "window" appended to the
+#                             out dict. Nothing feeding median_dbp, dc_dbp, occupied_frac_* or the
+#                             peak list changes. Diffed 2026-09-27; median_dbp is the same number.
+# Note for the record: that line is the RBW field I asked Survey for, so this guard's first real
+# firing was on a change I requested. A guard that only ever fires on other people's changes has
+# not been tested.
+ANALYSE_SHA_OK="6b2b4e87c9330a4b 093a552dd9548a10"
 read -r FMD5 ASHA <<EOF
 $(python3 - <<'PY'
 import hashlib, re
@@ -61,23 +73,49 @@ PY
 EOF
 echo "== statistic check =="
 echo "  nightscan.py file md5   $FMD5   (run1 ran 1c6255eaee2b)"
-echo "  analyse() body sha      $ASHA   (run1 ran $ANALYSE_SHA_RUN1)"
-if [ "$ASHA" = "$ANALYSE_SHA_RUN1" ]; then
-  VERIFY="analyse() body sha $ASHA == run1's: median_dbp is the SAME CODE PATH, compression(f) is like-for-like (VERIFIED, not assumed)"
-  echo "  -> IDENTICAL. The subtraction against run1 is like-for-like."
-else
-  VERIFY="⚠ analyse() body sha $ASHA DIFFERS from run1's $ANALYSE_SHA_RUN1 -- median_dbp may not mean the same thing; compression(f) against run1 is NOT verified like-for-like and must be re-derived from retained raw"
-  echo "  ** DIFFERS. median_dbp may not mean the same thing in the two runs."
-  echo "     This is NOT a reason to stop -- raw is retained both sides, so the comparison can be"
-  echo "     re-done from the samples. It IS a reason not to subtract the summaries blind."
-  echo "     Recorded in the note so nobody diffs them without knowing."
-fi
+echo "  analyse() body sha      $ASHA"
+  echo "  verified-equivalent:    $ANALYSE_SHA_OK"
+case " $ANALYSE_SHA_OK " in
+  *" $ASHA "*)
+    VERIFY="analyse() body sha $ASHA is on the verified-equivalent list: median_dbp is the same computation as run1/run2, compression(f) is like-for-like (VERIFIED by diff, not assumed)"
+    echo "  -> ON THE VERIFIED LIST. median_dbp is the same computation; the subtraction is like-for-like."
+    ;;
+  *)
+    # UNVERIFIED IS NOT THE SAME AS INVALID, and the first version of this message conflated them.
+    # It said "may not mean the same thing ... do not subtract", which reads as a verdict on the
+    # data when it is a statement about what has been CHECKED. The only real firing so far was a
+    # one-line additive change that left median_dbp untouched -- so a message that implies the
+    # comparison is broken would have retired a good comparison.
+    VERIFY="⚠ analyse() body sha $ASHA is NOT on the verified-equivalent list ($ANALYSE_SHA_OK) -- like-for-like with run1/run2 is UNVERIFIED (not disproved); resolve by diffing analyse() before subtracting summaries"
+    echo "  ** NOT ON THE LIST. This means UNVERIFIED, not wrong."
+    echo "     Resolve it, do not guess: diff this analyse() against a known-good version and look"
+    echo "     at whether anything feeding median_dbp moved. Additive output fields are harmless;"
+    echo "     a change to the mask, the edge gate, the window or the median is not."
+    echo "       git show 9807a74:tools/nightscan.py   # analyse() sha 6b2b4e87c9330a4b, run1's"
+    echo "     If the statistic is untouched, add the hash to ANALYSE_SHA_OK with the diff as its"
+    echo "     justification. Raw is retained both sides either way, so nothing is lost."
+    echo "     Recorded in the note so nobody diffs the summaries unknowingly."
+    ;;
+esac
 
 echo "== preconditions =="
 BUSY=$(python3 $T/radiolock.py --status | grep -E 'rtl-(BBG0|NESDR1)' | grep -v FREE || true)
 if [ -n "$BUSY" ]; then
   echo "!! a dongle is still HELD -- Survey's night run has not ended:"; echo "$BUSY"
-  echo "   Stop it first:  touch ~/survey_night/run1/STOP   (then wait one tune)"; exit 1
+  # DERIVE the STOP path from the RUNNING process, never hardcode a run name. The first version
+  # said run1; by the time it first mattered the live run was run2, so it pointed at a directory
+  # whose STOP file nothing was watching. A path to shared state that is written down goes stale
+  # exactly when it is needed.
+  # Read argv from /proc for the PYTHON processes only. Matching pgrep's text also matched the
+  # launcher shell, whose command line carries an UNEXPANDED "~/..." -- so the same directory
+  # printed twice, once as ~ and once as /home/bob. A process list is not a process.
+  for OUTD in $(for pid in $(pgrep -f nightscan.py); do
+        [ "$(cat /proc/$pid/comm 2>/dev/null)" = python3 ] || continue
+        tr '\0' '\n' < /proc/$pid/cmdline 2>/dev/null | awk '/^--out$/{getline; print}'
+      done | xargs -r -n1 dirname | sort -u); do
+    echo "   Stop it first:  touch $OUTD/STOP   (then wait one tune)"
+  done
+  exit 1
 fi
 echo "  both dongle locks FREE"
 python3 $T/radiolock.py --status | grep -E 'rtl-(BBG0|NESDR1)|comb'
