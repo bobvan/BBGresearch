@@ -60,6 +60,7 @@ carries *three* quantities in three different units across the ledger and the me
 | **sd** | ordinary scatter of a measured series | **whatever the series is** — Hz, ppb, dB | reportable *with its unit named*; it is not any of the three σ above. |
 | **half-cell** | half the ambiguity cell of an observable — the largest error it can absorb before the integer changes | **time**, ns or µs | **REPORTABLE in time.** The **distance** form is DERIVED via `d = c·half-cell` (26.3 µs → 7889 m). ⚠ The outdoor→indoor role compares a half-cell against a *displacement*, so time and metres appear in one sentence; convert explicitly, `d/c`. |
 | **discriminant** | on-grid median **minus** mid-grid median | **dB** | **REPORTABLE** — but it is a **CONTRAST between two medians, not the SNR of a line**, and it is capped by the comb's own pedestal. A "+25.7 dB discriminant" and "a line 25.7 dB over the floor" are different quantities in the same unit. |
+| **peak-over-median** | a line's peak bin minus the band's median, the survey's usual level figure | **dB** | reportable **only with its RESOLUTION BANDWIDTH**, because a CW line's peak scales with RBW while the noise median does not. ⚠ Measured 2026-09-27, same pilot, same receiver, ~1 h apart: ch22 read **+44.6 dB** at ~9.2 Hz bins and **+20.6 dB** at 1 kHz Welch bins. The 24 dB gap is ~19–20 dB of RBW ratio and says nothing about the signal — but read as a level it is a 24 dB collapse overnight. Quote the bin width beside the number, and never diff two peak-over-median figures taken at different RBW. |
 | **s** | channel-grid spacing (25 kHz aviation/weather, 10 kHz AM, 200 kHz FM) | **frequency**, Hz | reportable. ⚠ Not seconds — it appears beside `f_comb` in the coincidence rule, where every other quantity is also a frequency. |
 
 ⚠ **Bare σ is the survey's retired symbol**, for the same reason as bare ε: three meanings, three
@@ -138,6 +139,22 @@ from σ_x (seconds) without the surrounding sentence. **Write `20.2σ`, `ADEV`, 
   is a position, a serial is an identity, and a vendor-default serial (`00000001`) is
   neither** — two stock dongles would derive one lock name, so `radiolock` refuses shared
   serials and names the fix (`rtl_eeprom -s`). (Caleb, 2026-09-24.)
+- ⚠ **Terminator — TWO MEANINGS IN THIS HIVE, and they are in different sections on purpose.**
+  Always qualify it. **(a) A *load* terminator** — a 50 Ω SMA load fitted in place of an antenna,
+  the subject of "terminator-first" baselining (Bob's method: the trivial bench setup, a property
+  of the receiver alone, and the only receiver measurement exactly reproducible later, so it can
+  be diffed rather than re-quoted). **(b) The *day/night* terminator** — the grey line, the moving
+  boundary between sunlit and dark ionosphere, which is what MF/HF propagation tracks at sunrise
+  and sunset. Write **"a 50 Ω load"** or **"the day/night terminator"**; never the bare word.
+  **Caught live 2026-09-27, having already cost a wrong instruction:** Survey's overnight plan said
+  "terminator at sunrise ~11:45Z" meaning (b), Caleb read (a), and told her to drop a step as
+  physically impossible with Bob asleep — true of (a), irrelevant to (b), and the step was never
+  physical. The collision is structural rather than careless: **(a) is calibration vocabulary and
+  (b) is survey vocabulary, so each agent's own remit makes its reading the obvious one**, and
+  neither has any reason to suspect the other exists. The failure mode is that both readings are
+  *coherent* — there is no grammatical tell, and the error surfaced only because acting on it
+  produced an instruction the other agent could refute. Same family as δ-vs-ε_duty and bare σ:
+  one word, two quantities, and the camouflaged direction is the one that still makes sense.
 - **Operating envelope** — the region of gain/level/rate settings inside which a receiver's
   characterisation is valid. `prerun` should assert it; **ADC peak < 0.4** is the RSPduo's.
 - **Sites — the FoB scheme** — observation sites are named **FoB*n*** ("Friend of Bob"), numbered as
@@ -234,6 +251,11 @@ Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the 
   → gate on modulation state; phase destroyed in the channel (HF skywave) → the demodulated
   time mark. The second case is the same coarse/fine relationship as comb-and-pulse, one
   layer up.
+- **Day/night terminator** — the grey line; MF/HF propagation tracks it at sunrise and sunset, so
+  it sets when a band's availability changes. ⚠ **Say "day/night terminator", never bare
+  "terminator"** — in calibration vocabulary that word means a 50 Ω load. See the entry in **The
+  bench**, which records the 2026-09-27 collision and why both readings look right to their own
+  reader.
 - **Availability** — for timing this means **duty cycle, run length and predictability**, not
   presence above a threshold. "Usable in 28 % of 50 ms blocks, in unpredictable 0.3 s runs"
   is actionable; "present at 41 dB" is not. Distinct from the occupancy sense in ITU-R
