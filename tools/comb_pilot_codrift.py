@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Renamed from codrift.py 2026-09-27 (one character from codedrift.py, an unrelated tool; neither fails in a way that names the other).
 """Co-drift test on run1_anchor.jsonl: do the comb lines' Δf_LO and the pilot's apparent offset
 drift TOGETHER (slope +1: comb shares the direct RF path) or OPPOSITE (slope −1: image through the
 mixer)? Reports slope, r, n, and the displacement's stability. Partial files are labelled partial."""
