@@ -1,4 +1,70 @@
-# NewHat pre-deployment check: the SDP header reads zero in BOTH directions, while everything else works
+# ⚠ RETRACTED 2026-09-27: the watermark WORKS on NewHat — this page's headline was my own false negative
+
+> ## ✅ RETRACTION, 2026-09-27 12:0x–12:4xZ. The comb AND the PPS are in the RF. Nothing was wrong with the hardware.
+>
+> **What settled it: Bob put a DMM on header pin 2.** SDP0 read **1 PPS, 50% duty, 0 to 2.1 V**. The
+> i210 datasheet gives `VOH` ≥ `VCC3P3 − 0.2` (≈3.1 V) at −100 µA and ≥ **2.4 V at −8 mA**, so 2.1 V
+> is *below* the 8 mA figure: the pin was driving a real ~50 Ω load, not an open cable. One
+> ten-second measurement established both that the pin emits and that its cable is connected —
+> neither of which any amount of software could have told us, because a PEROUT period cannot be read
+> back and `SDP0=[2 0]` is driver state.
+>
+> Then, toggle-proved on BBG0 at 6.432 MHz (= 32 kHz × 201, an odd harmonic):
+>
+> | | result |
+> |---|---|
+> | **PPS 1 Hz on SDP0** | **+25.94 dB** (OFF +0.50/+0.55 → ON +25.94), bracket drift 0.06 |
+> | **PPS 1 Hz on SDP1** | **+16.17 dB**, delta +15.29 |
+> | **comb 32 kHz, both pins driven** | **+9.50 dB** at 2.048 MS/s, **+10.85 dB** at 2.4 MS/s, clean 4/4, `short_buffers` 0 |
+>
+> So the header cabling, the pads, the combiner, the split and the per-leg whip combiners all pass
+> signal. **Six paths did not read zero; my measurements of them did.**
+>
+> ### Why the original result was wrong — and one hypothesis I raised and killed myself
+>
+> **The cause I can evidence:** every sweep on this page released the *other* pin to `func=NONE`
+> before each test. That is the CLAUDE.md row **I wrote on 2026-09-24**: `func=NONE` is not an off
+> arm, it **latches** high, low or high-Z depending on where in its cycle it was disabled, and
+> presents the resistive combiner a different load — 0.16 dB tight *within* a run, **12 dB across
+> runs, sign reversing**. I violated it in two consecutive sweeps, in a script whose docstring cited
+> the cumulative-`TSSDP` hazard from the same document.
+>
+> Measured 2026-09-27 with SDP1 held at 32 kHz and only SDP0 changing: `NONE` → **+12.04 / +12.62
+> dB**, driven 1 Hz → **+8.38 / +9.36 dB**. A reproducible **−3.5 dB**, matching the documented
+> 1.7–5.2 dB for SDP0's emitted spectrum.
+>
+> **A hypothesis I proposed and refuted within minutes:** that 2.4 MS/s was dropping samples and
+> destroying comb coherence, since every failing test used 2.4 MS/s and the first passing one used
+> 2.048. Measured: **+10.85 dB at 2.4 MS/s, clean 4/4, `short_buffers` 0** — the rate was never
+> implicated. Recorded because it was my leading theory and it was wrong, and because checking the
+> buffer counters instead of writing it up is the only reason it did not become a second false
+> finding on top of the first.
+>
+> ### ⚠ The honest residual, stated rather than papered over
+>
+> **−3.5 dB does not account for the original +2.82 dB against +12.6 dB in nominally the same
+> configuration hours later**, and the comb clears the +8.00 dB absolute gate in *both* SDP0 states
+> today. So the released pin explains why the measurement was **UNRELIABLE**, not a clean
+> suppression. I am leaving that gap unexplained rather than inventing a second mechanism after the
+> first one died. **What is solid: every reading taken with the other pin DRIVEN shows the comb
+> present, at both rates.** The lesson does not need the mechanism — the arm was against an
+> undefined condition, so no number from it means anything either way.
+>
+> ### What survives from this page
+>
+> - **The card swap** (§ below) stands: NewHat's i210 is `001b21f04ae4`, the card the record calls
+>   NewHat's is in MadHat, and the 8-vs-16 ns tick comparison was one card in two hosts. Independent
+>   of the RF and unaffected.
+> - **SDP2 and SDP3 still see nothing** from the F9T's PPS, and the **F9T's EXTINT still reports zero
+>   TIM-TM2** while SDP0 demonstrably emits. Bob's 2.1 V implies a **single** ~50 Ω load — a tee into
+>   two would read ≈1.54 V — so that specific tee or cable is the suspect. Still open, now scoped to
+>   two legs rather than the whole header, and not a gate on the watermark.
+> - **`tm2servo` and `ubx.py tm2` only READ TIM-TM2 and neither enables it.** Unaffected and still a
+>   real trap.
+>
+> **Everything below is retained as written, and its comb and PPS conclusions are withdrawn.**
+
+# ~~NewHat pre-deployment check: the SDP header reads zero in BOTH directions, while everything else works~~ (RETRACTED, see above)
 
 **2026-09-27 03:22–03:33 UTC** (2026-09-26 evening CDT), on **NewHat**, hours before its FoB1
 deployment. Requested by Bob at bedtime: *"Check you see the expected dongles and comb. Also check
