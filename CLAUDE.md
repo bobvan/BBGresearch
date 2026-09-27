@@ -36,7 +36,7 @@ default holder and coordination point.** Caleb and Survey do not initiate captur
 holder over SendMessage and never attempt-and-retry. Enforced by `tools/radiolock.py`
 (flock on the measurement host): one holder **per radio**, `--status` shows the whole bench,
 
-**Do NOT bounce the NIC (`ip link`) — it silently kills `ts2phc` for EVERYONE.** This is the
+**Do NOT bounce the NIC (`ip link`) — it silently kills `ts2phc` for EVERYONE, and (mechanism found 2026-09-27) it also un-arms the comb and the PPS: `igb_ptp_reset()` zeroes `TSAUXC`/`TSSDP` while the pin dump still says armed.** This is the
 one rule here whose violation damages other agents' work without erroring anywhere, and it is
 dangerous precisely because bouncing the link is also the documented X310 recovery step — so it
 is a thing you actively reach for while fixing something else. See `ts2phc-silent-failure`:
@@ -238,7 +238,10 @@ catch, which is why this needs a rule rather than better error handling.
      which scored +3.13 and +0.40 against 32 k's +10.54 — the structure runs opposite to
      contamination, which is stronger evidence than the spread alone.
   3. **Log the pin state alongside the data.** `cat /sys/class/ptp/ptp0/pins/*` is two
-     lines. Nothing did this before 2026-09-20, so *every earlier measurement's SDP state
+     lines. ⚠ **It is DRIVER state, not hardware (Caleb, 2026-09-27):** any igb reset — `ip link set up`,
+     `ifup`/`dhclient`/NetworkManager, an MTU change, `ethtool -K`, a Tx-timeout reset, resume — runs
+     `igb_ptp_reset()`, which zeroes `TSAUXC`/`TSSDP` and un-arms EVERY PEROUT and EXTTS, while `pins/*`
+     keeps printing them armed. So step 3 never substitutes for step 2; after any of those, RE-ARM and re-prove. Nothing did this before 2026-09-20, so *every earlier measurement's SDP state
      is unrecoverable* — we cannot now say whether the 10 MHz comb figures from that
      morning had a PPS present, which leaves a third uncontrolled variable in a comparison
      that already had two.
