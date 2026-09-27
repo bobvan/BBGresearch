@@ -104,3 +104,66 @@ pad 10 dB, PPS pad 3 dB, resistive throughout. SDP0 driven at 1 Hz throughout ev
 toggled 32 kHz ↔ 1 Hz, **never released to `func=NONE`** (releasing it is what produced this
 morning's retracted false negatives). Tunes are odd multiples of 32 kHz so they land on populated
 lines. `tools/` from `main`; scripts `nh_fm.py`, `nh_uhf.py`, `nh_grid.py` under `/home/bob`.
+
+## ADDENDUM, 2026-09-27 ~21:20Z — after reassembly for transport, the comb is absent at HF TOO
+
+Bob powered NewHat down, reassembled it for transport to FoB1, and brought it back up. All
+peripherals present (BBG0, NESDR1 by serial, ZED-F9T, same i210 `001b21f04ae4`), the morning's host
+fix survived its first reboot (`usbfs_memory_mb` 1000 via `tmpfiles.d`, DVB modules absent), pins
+re-established to `SDP0=[2 0] SDP1=[2 1]`.
+
+**But the comb no longer reaches BBG0 at 6.432 MHz either.** Six measurements, `direct=2`, 2.048 MS/s,
+median of 5, identical to the +9.50 dB result earlier the same day:
+
+| predecessor state the run inherited | `establish()` called | comb |
+|---|---|---|
+| clean | yes | +2.74 dB |
+| SDP0 released, SDP1 armed | **no** | +2.88 dB |
+| SDP0 released, SDP1 armed | yes | +2.98 dB |
+| comb armed at 8 kHz | yes | +3.30 dB |
+| comb on SDP0 instead of SDP1 | yes | +2.60 dB |
+| all pins NONE | yes | +2.98 dB |
+
+**Spread 0.70 dB across every arm.** This morning, same everything, the established state read
+**+9.50 dB**. So ~7 dB went away across a power-down and reassembly, and the only band that still
+worked is now dead too.
+
+**This is corroboration for the connector hypothesis, not a new mystery.** §"Where the deficit is"
+proposed a marginal connection in the **watermark branch** — near-transparent at 6 MHz, badly lossy
+at 519 MHz — as the cause of the ~10 dB VHF/UHF shortfall. A marginal connection is exactly what
+handling converts into an open one. Predicted by that hypothesis, though not proof of it.
+
+**Bench action, before it travels:** the SDP1 → 10 dB pad → combiner → split → whip-combiner path.
+The pins are armed and confirmed, so this is downstream of the header again.
+
+## ⚠ AND THE TEST THAT PRODUCED THAT TABLE REFUSED TO CERTIFY ITSELF — which is the point
+
+Those six arms are a **predecessor-state invariance** test, the falsification test written into
+RULE 2: vary what the previous user left, and require the result not to move. It reported:
+
+```
+INVARIANCE  (established arms agree within 3 dB): PASS
+FIRED       (violation arm differs by >= 2 dB):   FAIL -- test is VACUOUS
+```
+
+**The invariance passed and the test declared itself worthless anyway.** Every arm agreed because
+the comb is absent, so the measurement is blind to predecessor state and agreement is guaranteed for
+a reason that has nothing to do with the rule.
+
+The arm that saved it was included deliberately: one run **violates** RULE 2 (hostile predecessor, no
+`establish()`) and **must** come out different. It came out −0.10 dB away. Without it the run would
+have reported *"INVARIANCE PASS — RULE 2 verified"* from a dead bench, which is the same defect shape
+as every error retracted today: a reporting path that cannot tell whether the measuring path saw
+anything.
+
+**The generalisation, and it is stronger than "add a control":** an invariance or
+agreement-shaped test is satisfied by a measurement that is blind to the thing it varies, so it is
+**exactly the class of test that cannot fail for the wrong reason unless you build in an arm that
+must fail.** A contradiction is self-announcing; an agreement is not
+(`degeneracies-that-present-as-agreement`). RULE 2's own validation is agreement-shaped, so it needs
+its violation arm permanently, not as a one-off check.
+
+**Status of RULE 2's validation: NOT YET DEMONSTRATED.** It is landed in CLAUDE.md on Bob's
+instruction and its mechanism has a green selftest, but the predecessor-invariance test has not been
+run on a bench where the comb is present. It must be re-run once the watermark branch is fixed;
+until then nothing here shows the rule doing its job in the RF.
