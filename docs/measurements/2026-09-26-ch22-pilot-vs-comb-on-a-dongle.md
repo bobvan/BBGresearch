@@ -137,16 +137,20 @@ comb, on this host, ~~is a plain sawtooth with a 16 ns step~~ — **superseded t
 ### The tick: 8 ns on both hosts — and the record of getting there
 
 > **Amended 2026-09-27 (Caleb's change notice, measured 03:22Z, not recalled):** "both hosts" below was
-> **one physical card.** The two reworked I210-T1s swapped hosts ~2026-09-22: MadHat's `clock_name`
-> `001b21efd8bf` is the card the record calls NewHat's, so the 09-18 "NewHat 8 ns" and today's MadHat
-> data are the *same silicon* in two chassis, the move falling between the two measurements. The
-> verdict is unchanged and now **over-determined**: the 190/700 MHz order ladders decide 8 ns on their
-> own, and "a per-unit silicon difference" — the only escape a 16 ns reading ever had — is no longer an
-> available explanation at all. The card now in NewHat (`001b21f04ae4`, reworked 2026-09-26) has **no
-> measurement history**, so nothing on this page speaks for it. Method lesson, Caleb's: every state doc
-> here is keyed by HOST, and a host name is not a hardware identity — log `cat /sys/class/ptp/ptp0/clock_name`
-> beside the pin state RULE 1 already asks for. Ninth amendment on
-> `2026-09-26-perout-edge-granularity-is-16ns.md`.
+> **one physical card.** The two reworked I210-T1s swapped hosts ~2026-09-22. The card that read
+> `clock_name 001b21efd8bf` in MadHat on 2026-09-27 is the card the record calls NewHat's — **and it is
+> attributed to run1 (09-26) on the strength of no notice to the contrary, an inference, not a reading:**
+> run1's `blocks.jsonl` recorded pins and dongle serial but not `clock_name`, and nothing recorded before
+> 2026-09-27 can be read back to a card. Nothing closes that backwards; `rawblocks.py` records it from
+> now on. On that attribution the 09-18 "NewHat 8 ns" and today's data are the *same silicon* in two
+> chassis, the move falling between the two measurements. **Keep two things separate:** the card finding
+> *removes a rival* — "a per-unit silicon difference", the only escape a 16 ns reading ever had — and so
+> over-determines the *mechanism* (period-2 subharmonic fills the half-orders); it adds **no** independent
+> evidence for the tick, which still rests on the 190 MHz ladder and the 62.5 MHz crossover below. The card
+> now in NewHat (`001b21f04ae4`, reworked 2026-09-26) has **no measurement history**; this page does not
+> speak for it. Method lesson (Caleb's): every state doc here is keyed by HOST, and a host name is not a
+> hardware identity — `cat /sys/class/ptp/ptp0/clock_name` beside the pin state (a RULE 1 addition, Bob's
+> call, pending decision #9). Ninth amendment on `2026-09-26-perout-edge-granularity-is-16ns.md`.
 
 **Settled by the post-tests, and Bob called it before the data did.** Three tunes, one model per row,
 M from n alone, no free parameter; levels relative to the strongest full order; orders in units of
