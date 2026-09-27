@@ -10,6 +10,25 @@ Usage:
   ubx.py <dev> ver                -- poll UBX-MON-VER and print the identity strings
   ubx.py <dev> tm2 [seconds]      -- decode UBX-TIM-TM2: the receiver's GNSS-referenced
                                      timestamp of each edge arriving on EXTINT
+  ubx.py <dev> valget KEY...      -- read CFG keys (hex or 0x-prefixed); prints value + size
+  ubx.py <dev> valset KEY=VAL ... -- write CFG keys.  RAM only unless --persist is given
+  ubx.py <dev> pvt [seconds]      -- NAV-PVT: fix type, satellites, and the time-valid flags
+  ubx.py <dev> tm2on [--persist]  -- enable UBX-TIM-TM2 on THIS port, deriving the port's key
+                                     offset from a message already emitting.  Needed before
+                                     tm2 or tm2servo will see anything: NEITHER enables it.
+
+TIM-TM2 IS OFF BY DEFAULT AND NOTHING IN OUR STACK TURNS IT ON.  Measured on the ZED-F9T
+(FWVER=TIM 2.20) 2026-09-27: the receiver emitted TIM-TP, NAV-PVT, NAV-CLOCK and more, and no
+TIM-TM2 at all.  `tm2servo.py` -- the planned FoB1 discipline -- only READS TIM-TM2, so on a
+receiver in this state it would have waited forever on an error signal that was never enabled,
+which is a silent failure in the direction that produces no data rather than bad data.
+
+WHY THE KEY IS DERIVED AND NOT WRITTEN DOWN.  CFG-MSGOUT keys run I2C/UART1/UART2/USB/SPI at
+consecutive IDs, so the port offset is what a recalled constant gets wrong.  `tm2on` VALGETs a
+message that IS currently emitting on this port, takes the offset of whichever of its five port
+keys reads nonzero, and applies that offset to TIM-TM2's base -- then re-scans to confirm
+TIM-TM2 actually appeared.  A remembered key ID would be a declared constant with no
+verification path, which is the class of defect that cost this project two servo failures.
 
 TIM-TM2 IS THE ERROR SIGNAL.  SDP0 drives the receiver's EXTINT, so TM2 reports where our
 pulse landed in GNSS time.  Phase error = (tow of rising edge) mod 1 s, signed to +/-500 ms.
@@ -115,6 +134,135 @@ elif cmd == "tm2":
               f"  peak-to-peak {max(rows)-min(rows)} ns")
         print(f"  successive differences: sd {statistics.pstdev(d):.1f} ns"
               f"   (drift per second = mean {statistics.mean(d):+.1f} ns)")
+
+elif cmd == "pvt":
+    secs = float(sys.argv[3]) if len(sys.argv) > 3 else 6.0
+    FIX = {0: "no fix", 1: "dead reckoning", 2: "2D", 3: "3D", 4: "GNSS+DR", 5: "time only"}
+    n = 0
+    for cls, mid, pl in reader(fd, secs):
+        if (cls, mid) != (0x01, 0x07) or len(pl) < 92:
+            continue
+        fixType, flags, flags2, numSV = pl[20], pl[21], pl[22], pl[23]
+        valid = pl[11]
+        tAcc = struct.unpack("<I", pl[12:16])[0]
+        print(f"  fix {FIX.get(fixType, fixType):<14} numSV {numSV:2d}  gnssFixOK {bool(flags & 1)}"
+              f"  validDate {bool(valid & 1)} validTime {bool(valid & 2)}"
+              f" fullyResolved {bool(valid & 4)} validMag {bool(valid & 8)}"
+              f"  tAcc {tAcc} ns")
+        n += 1
+        if n >= 3:
+            break
+    if not n:
+        print("  no NAV-PVT in the stream")
+
+elif cmd in ("valget", "valset", "tm2on"):
+    # CFG-VALGET 0x06/0x8B, CFG-VALSET 0x06/0x8A, ACK-ACK 0x05/0x01, ACK-NAK 0x05/0x00.
+    # A key's storage size is bits 28-30 of the key ID: 1=bit, 2=1 byte, 3=2, 4=4, 5=8.
+    SIZE = {1: 1, 2: 1, 3: 2, 4: 4, 5: 8}
+    args = sys.argv[3:]
+    persist = "--persist" in args
+    args = [a for a in args if a != "--persist"]
+    LAYERS = 0b111 if persist else 0b001          # RAM | BBR | Flash, or RAM only
+
+    def keysize(k):
+        return SIZE.get((k >> 28) & 0x07, 1)
+
+    def valget(keys):
+        """Return {key: int}.  Missing keys simply do not come back -- that IS the NAK."""
+        pl = struct.pack("<BBH", 0, 0, 0) + b"".join(struct.pack("<I", k) for k in keys)
+        os.write(fd, frame(0x06, 0x8B, pl))
+        out = {}
+        for cls, mid, p in reader(fd, 3.0, want=(0x06, 0x8B)):
+            if (cls, mid) != (0x06, 0x8B):
+                continue
+            b, i = p[4:], 0
+            while i + 4 <= len(b):
+                k = struct.unpack("<I", b[i:i+4])[0]; i += 4
+                n = keysize(k)
+                if i + n > len(b):
+                    break
+                out[k] = int.from_bytes(b[i:i+n], "little"); i += n
+            break
+        return out
+
+    def valset(pairs):
+        """One VALSET per key so a NAK names the key that failed, not the batch."""
+        ok = {}
+        for k, v in pairs:
+            pl = struct.pack("<BBH", 0, LAYERS, 0) + struct.pack("<I", k) \
+                 + int(v).to_bytes(keysize(k), "little")
+            os.write(fd, frame(0x06, 0x8A, pl))
+            ok[k] = None
+            for cls, mid, p in reader(fd, 3.0):
+                if (cls, mid) == (0x05, 0x01) and len(p) >= 2 and p[0] == 0x06 and p[1] == 0x8A:
+                    ok[k] = True; break
+                if (cls, mid) == (0x05, 0x00) and len(p) >= 2 and p[0] == 0x06 and p[1] == 0x8A:
+                    ok[k] = False; break
+        return ok
+
+    if cmd == "valget":
+        got = valget([int(a, 16) for a in args])
+        for a in args:
+            k = int(a, 16)
+            print(f"  {k:#010x}  " + (f"= {got[k]}  ({keysize(k)} byte)" if k in got
+                                      else "NOT RETURNED (bad key, or not in this layer)"))
+
+    elif cmd == "valset":
+        pairs = [(int(a.split("=")[0], 16), int(a.split("=")[1], 0)) for a in args]
+        r = valset(pairs)
+        for k, v in pairs:
+            print(f"  {k:#010x} = {v}  ->  " +
+                  {True: "ACK", False: "NAK", None: "NO REPLY"}[r[k]] +
+                  ("  (RAM+BBR+Flash)" if persist else "  (RAM only -- lost on reset)"))
+
+    else:                                          # tm2on
+        # NAV-PVT is emitting on this port, so its five port keys pin the port offset.
+        PVT_I2C, TM2_I2C = 0x20910006, 0x20910178
+        pvt = valget([PVT_I2C + i for i in range(5)])
+        PORTS = ("I2C", "UART1", "UART2", "USB", "SPI")
+        print("  CFG-MSGOUT-UBX_NAV_PVT_* (the port probe -- NAV-PVT is emitting here):")
+        for i, nm in enumerate(PORTS):
+            k = PVT_I2C + i
+            print(f"    {nm:<6} {k:#010x} = {pvt.get(k, '?')}")
+        live = [i for i in range(5) if pvt.get(PVT_I2C + i, 0)]
+        if len(live) != 1:
+            sys.exit(f"  CANNOT derive the port: {len(live)} of NAV-PVT's port keys are nonzero "
+                     f"({[PORTS[i] for i in live]}).  Refusing to guess -- pass the key to "
+                     f"valset explicitly.")
+        off = live[0]
+        print(f"  -> this port is {PORTS[off]} (offset {off})")
+        tm2k = TM2_I2C + off
+        before = valget([tm2k]).get(tm2k)
+        print(f"  CFG-MSGOUT-UBX_TIM_TM2_{PORTS[off]} = {tm2k:#010x}, currently {before}")
+        if before == 1:
+            print("  already enabled -- nothing to do")
+        else:
+            r = valset([(tm2k, 1)])
+            print(f"  set to 1 -> " + {True: "ACK", False: "NAK", None: "NO REPLY"}[r[tm2k]]
+                  + ("  (RAM+BBR+Flash, survives reset)" if persist
+                     else "  (RAM ONLY -- lost on the next reset; re-run with --persist"
+                          " to make it permanent)"))
+        # CONFIRM FROM THE STREAM, not from the ACK.  An ACK says the receiver accepted a
+        # write; only seeing 0x0d/0x03 arrive says the message is actually being emitted.
+        seen = 0
+        for cls, mid, p in reader(fd, 6.0):
+            if (cls, mid) == (0x0D, 0x03):
+                seen += 1
+        print(f"  CONFIRM: {seen} TIM-TM2 message(s) in 6 s of stream")
+        if seen:
+            print("    -> ENABLED and emitting")
+        elif before == 1:
+            # CONFIGURED-BUT-SILENT IS A DIFFERENT DIAGNOSIS FROM A REFUSED WRITE, and the
+            # first version of this line reported the second for the first -- it would have
+            # sent someone to re-check a config key that was already correct.
+            print("    -> the key was ALREADY 1 and no write was attempted, so this is NOT a"
+                  " failed write.\n"
+                  "       TIM-TM2 is enabled and silent, which means NO EXTINT EDGE HAS BEEN"
+                  " TIMESTAMPED:\n"
+                  "       suspect the pulse is not reaching the EXTINT pin (or the receiver has"
+                  " no time base yet).")
+        else:
+            print("    -> STILL ABSENT after the write -- the write did not take effect")
 
 elif cmd == "ver":
     os.write(fd, frame(0x0A, 0x04))
