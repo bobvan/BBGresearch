@@ -6,27 +6,28 @@ of the state lines: **verified 2026-09-26 evening unless marked**. The site is r
 ## 0 · Done at FoB0 before power-down (lead, 2026-09-26 evening) — and what Caleb found at 03:22Z
 
 ⚠ **NewHat's i210 is a DIFFERENT card than the record said** (`clock_name 001b21f04ae4`, reworked 2026-09-26; the
-card with all the history, `001b21efd8bf`, is in MadHat). **NewHat's pin map is UNKNOWN** and, measured 2026-09-27
-03:22–03:33Z, **its SDP header reads ZERO in both directions**: no comb on either dongle from SDP0 or SDP1 (12 cells at
-the empty baseline), no TM2 from SDP0 → EXTINT, no EXTTS from the F9T PPS on SDP2 or SDP3 — while everything not
-through the header works (off-air on both dongles; F9T 3D/18SV/tAcc 28 ns). SDP0/SDP1 are stock header pins, so
-that is cabling or a non-emitting PEROUT, not a rework failure. **FIRST ACTION IN THE MORNING (Caleb, 2026-09-27): the jumper test, WITH eth1 STILL UNPLUGGED.** SDP0's header pin to
-SDP3's, PEROUT 1 Hz on one, EXTTS on the other (`sdpout.py --align` / `sdpin.py`). Events answer three things at once:
-the stock pin emits, the reworked pin receives, and PEROUT works with no link. (The no-link hypothesis is otherwise
-DEAD by research: SYSTIM advances with the PHY down — measured −27.7 ppm free-running on NewHat at carrier 0 — the i210's
-TIMINCA has no link term, and igb does not reset on link-down; `docs/reference/perout-does-not-need-link-but-any-igb-reset-wipes-it.md`.)
+card with all the history, `001b21efd8bf`, is in MadHat). **The watermark on it is PROVED (Caleb, 2026-09-27 morning,
+toggle-proved on BBG0, with Bob's DMM on header pin 2):** SDP0 emits 1 PPS, 50 % duty, 0–2.1 V into a real ~50 Ω load
+(VOH ≥ 2.4 V at −8 mA — an open cable would read higher); PPS on SDP0 OFF +0.5 → ON +25.9 dB (Δ +25.4); PPS on SDP1
+Δ +15.3 dB; comb 32 kHz +9.5 dB at 2.048 MS/s and +10.9 at 2.4 MS/s, clean 4/4, both pins DRIVEN. Header cabling, pads,
+combiner, split and both per-leg whip combiners all pass signal. **RETRACTS** the 03:33Z "header reads zero in both
+directions" — a false negative: every one of those sweeps released the *other* pin to `func=NONE` first, and a NONE pin
+LATCHES and reloads the combiner (measured this morning: SDP0 NONE vs DRIVEN moves the comb −3.5 dB). **Never release
+the other pin during a test; toggle driven→driven.** The residual gap to the earliest reading is left unexplained.
 
-⚠ **THE THING THAT DOES KILL THE WATERMARK, SILENTLY: any igb reset.** `igb_ptp_reset()` writes `TSAUXC = 0` and
-`TSSDP = 0` — every PEROUT and EXTTS assignment is destroyed in hardware — while `/sys/class/ptp/ptp0/pins/*` is DRIVER
-state and keeps printing `2 0 / 2 1`. Triggers are ordinary: `ip link set up`, `ifup`, `dhclient`, NetworkManager, an
-MTU change, `ethtool -K`, a Tx-timeout reset, resume from suspend, probe. **After ANY of them: re-arm SDP0/SDP1 with
-`sdpout.py --align` and re-prove from the RF (§3). The pin dump never substitutes for the RF proof.** Also assert in
-prerun that runtime PM is off on the i210 (`power/control = on`): link loss schedules a suspend whose resume path is
-`igb_reset`, and `powertop --auto-tune` flips exactly that policy. Nothing below in §2 or §3 can be trusted until a
-pin has been PROVED to emit — and re-proved after eth1 comes up. Full record: Caleb's 2026-09-27 pages.
+**STILL OPEN, both specific and smaller than they looked:**
+1. **F9T EXTINT sees zero TIM-TM2 while SDP0 demonstrably emits.** 2.1 V at the pin implies ONE ~50 Ω load; a tee into
+   two would read ~1.54 V — so the tee/cable to EXTINT is the suspect, not the pin. Meter the EXTINT leg.
+2. **SDP3 (the rework) sees nothing from the F9T PPS.** The one place a jumper (SDP0 pin → SDP3 pin, PEROUT on one,
+   EXTTS on the other) is still worth doing — for the SDP3 path alone, low priority, not a gate on the watermark.
 
-**SECOND ACTION — after the jumper, and after Survey's run1 has stopped (12:15Z or its STOP file): `~/term_baseline.sh` on
-NewHat (Caleb).** BBG0's terminated baseline before it leaves FoB0: Survey's `nightscan.py` UNCHANGED, `--antenna` naming
+**The igb-reset hazard stands:** `igb_ptp_reset()` writes `TSAUXC = 0` and `TSSDP = 0` — every PEROUT and EXTTS gone in
+hardware — while `/sys/class/ptp/ptp0/pins/*` is DRIVER state and keeps printing `2 0 / 2 1`. Triggers: `ip link set up`,
+`ifup`, `dhclient`, NetworkManager, an MTU change, `ethtool -K`, a Tx-timeout reset, resume, probe. **After ANY of them:
+re-arm SDP0/SDP1 with `sdpout.py --align` and re-prove from the RF (§3).** Assert in prerun that runtime PM is off on the
+i210 (`power/control = on`). (Link-down by itself does NOT reset — SYSTIM runs with the PHY down, measured.)
+
+**NEXT ACTION — after Survey's run1 has stopped (12:15Z or its STOP file): `~/term_baseline.sh` on NewHat (Caleb).** BBG0's terminated baseline before it leaves FoB0: Survey's `nightscan.py` UNCHANGED, `--antenna` naming
 the 50 Ω load — same rate, samples, Welch 2048-pt Hann at 1 kHz bins, DC mask, edge gate and `median_dbp`, so
 `compression(f) = median_dbp(run1, f) − median_dbp(term1, f)` at 2.5/5/7.5/10/12.5 MHz is a subtraction of like from like
 (a second implementation of the floor statistic would diverge silently). Same captures are BBG0's birdie sweep (no
