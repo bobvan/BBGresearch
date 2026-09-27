@@ -98,6 +98,12 @@ pin has been PROVED to emit — and re-proved after eth1 comes up. Full record: 
 - Gain baseline 20.7 dB at UHF (both units read it back). Run the **clip check tuned to DC** for any
   direct-sampling capture — a clip at the measurement tune is blind to low-frequency overload.
 - Direct sampling has **no gain control**: the pad is the only lever.
+- **Pack an AM broadcast-band reject filter (high-pass, ~1.8 MHz cut-on) for any direct-sampling HF on BBG0**
+  (Survey, measured at FoB0 2026-09-27 04Z): BBG0 on the 72 cm whip, `direct=2`, **clips on MF broadcast** —
+  clip_frac 4.2e-3 at the 1.0 MHz tune — and because the RTL2832 ADC integrates 0–14.4 MHz with **no preselector**
+  on the V3's HF bypass, every HF capture on that dongle is taken through a compressed front end **while its own
+  clip_frac reads ~0** at the HF tune. FoB1's MF environment is unknown; the filter is cheaper in the kit than
+  discovered there. NESDR1 (14.4 cm, `direct=1`) showed no such clip — antenna-limited at MF, not immune.
 
 ## 5 · The comb as a reference — what FoB0 learned on 2026-09-26
 
