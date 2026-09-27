@@ -80,7 +80,7 @@ def analyse(x, fs, fc, kind, nfft=2048, dc_bins=3, ntop=10):
     valid = np.ones(nfft, bool); valid[mid - dc_bins: mid + dc_bins + 1] = False
     edge = int(nfft * 0.1); valid[:edge] = False; valid[-edge:] = False        # decimation roll-off
     med = float(np.median(db[valid]))
-    out = {"median_dbp": med, "dc_dbp": float(db[mid]),
+    out = {"median_dbp": med, "dc_dbp": float(db[mid]), "rbw_hz": float(fs / nfft), "nfft": nfft, "window": "hann",
            "occupied_frac_6db": float(np.mean(db[valid] > med + 6)),
            "occupied_frac_12db": float(np.mean(db[valid] > med + 12))}
     # local maxima >= 6 dB over the median, best first
@@ -132,6 +132,7 @@ def selftest():
     assert all(abs(p[0] - fc) > 5e3 for p in s["peaks"]), "DC leaked into the peak list"
     assert abs(s["peaks"][0][0] - pil) <= 1e3 and abs(s["peaks"][1][0] - (fc + 300e3)) <= 1e3, s["peaks"][:2]
     assert s["occupied_frac_6db"] < 0.02, s["occupied_frac_6db"]
+    assert s["rbw_hz"] == 1000.0, "RBW must be recorded BESIDE every peak figure (a CW peak scales with RBW, the median does not)"
     # the raw retention path must be lossless on real u8-scaled samples
     u = rng.integers(0, 256, 2 * 4096, dtype=np.uint8)
     xr = from_u8(u); assert np.array_equal(to_u8(xr), u), "u8 round trip not exact"
