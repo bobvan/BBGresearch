@@ -169,6 +169,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--note", default="")
     ap.add_argument("--who", default="survey")
+    ap.add_argument("--dead-after", type=int, default=12, help="consecutive sample-less captures that make the run ABORT and EXIT (a dead process is what every watch sees; a run cycling on failures is not)")
     ap.add_argument("--selftest", action="store_true")
     ap.add_argument("--dry", action="store_true", help="print the plan and exit")
     a = ap.parse_args()
@@ -210,7 +211,7 @@ def main():
     with _radio(a.who, f"nightscan.py {a.serial} {len(P)} tunes every {a.period:.0f} s", device=f"rtl-{a.serial}"), open(jl, "a") as fh:
         fh.write(json.dumps(meta) + "\n"); fh.flush()
         print(f"  {a.serial} is index {idx} of {ndev}; {len(P)} tunes; cycle every {a.period:.0f} s; until {a.until}; STOP={stopfile}", flush=True)
-        cyc = 0; roundtrip_checked = False
+        cyc = 0; roundtrip_checked = False; dead_streak = 0
         while not stop["flag"]:
             if a.cycles and cyc >= a.cycles: stop["why"] = "cycles"; break
             if t_until and time.time() >= t_until: stop["why"] = "deadline"; break
@@ -258,6 +259,14 @@ def main():
                         try: r.close()
                         except Exception: pass
                 fh.write(json.dumps(rec) + "\n"); fh.flush()
+                # LIVENESS: 2026-09-27 both dongles went silent (forced_deadline, zero samples, no exception) and the
+                # run cycled for 5 h writing failures that a line count read as data. N in a row -> abort and EXIT.
+                dead_streak = 0 if "rms" in rec else dead_streak + 1
+                if dead_streak >= a.dead_after:
+                    fh.write(json.dumps({"kind": "abort", "t": time.time(), "why": f"{dead_streak} consecutive captures without samples",
+                                         "last": rec.get("rep"), "pins": read_pins()}) + "\n"); fh.flush()
+                    print(f"ABORT: {dead_streak} consecutive captures without samples (last rep {rec.get('rep')}) -- dongle or USB stack is dead; exiting", flush=True)
+                    stop["flag"] = True; stop["why"] = "dead captures"; break
             if psds:
                 np.savez(os.path.join(a.out, f"psd_c{cyc:04d}.npz"), fc=np.array([P[int(k)][1] for k in psds]), idx=np.array([int(k) for k in psds]),
                          db=np.stack([psds[k] for k in psds]))
