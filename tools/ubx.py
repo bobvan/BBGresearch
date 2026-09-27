@@ -167,12 +167,13 @@ elif cmd in ("valget", "valset", "tm2on"):
     def keysize(k):
         return SIZE.get((k >> 28) & 0x07, 1)
 
-    def valget(keys):
-        """Return {key: int}.  Missing keys simply do not come back -- that IS the NAK."""
+    def _valget_batch(keys):
         pl = struct.pack("<BBH", 0, 0, 0) + b"".join(struct.pack("<I", k) for k in keys)
         os.write(fd, frame(0x06, 0x8B, pl))
-        out = {}
-        for cls, mid, p in reader(fd, 3.0, want=(0x06, 0x8B)):
+        out, nak = {}, False
+        for cls, mid, p in reader(fd, 3.0):
+            if (cls, mid) == (0x05, 0x00) and len(p) >= 2 and p[0] == 0x06 and p[1] == 0x8B:
+                nak = True; break
             if (cls, mid) != (0x06, 0x8B):
                 continue
             b, i = p[4:], 0
@@ -183,6 +184,30 @@ elif cmd in ("valget", "valset", "tm2on"):
                     break
                 out[k] = int.from_bytes(b[i:i+n], "little"); i += n
             break
+        return out, nak
+
+    def valget(keys):
+        """Return {key: int}, querying ONE KEY PER REQUEST.
+
+        ⚠ WHY NOT BATCHED. u-blox VALGET rejects the WHOLE request if ANY single key is invalid --
+        it answers ACK-NAK and returns no values at all. The first version of this sent every key in
+        one frame and reported "NOT RETURNED" per key, so ONE bad key in eleven made all eleven look
+        individually absent. Asked for the 11 CFG-TP keys on 2026-09-27 it reported every one
+        missing, which reads as "the whole group is unsupported" when it means "at least one of your
+        eleven guesses was wrong". A batched request turns a per-key answer into a batch verdict --
+        the aggregation-hides-the-signal shape, in a protocol rather than in a plot.
+
+        One request per key is slower and each answer is unambiguous. The batch NAK is still
+        surfaced, because "this key is invalid" is a genuinely useful answer.
+        """
+        out, bad = {}, []
+        for k in keys:
+            got, nak = _valget_batch([k])
+            if k in got:
+                out[k] = got[k]
+            elif nak:
+                bad.append(k)
+        valget.rejected = bad
         return out
 
     def valset(pairs):
@@ -202,10 +227,16 @@ elif cmd in ("valget", "valset", "tm2on"):
 
     if cmd == "valget":
         got = valget([int(a, 16) for a in args])
+        rej = set(getattr(valget, "rejected", []))
         for a in args:
             k = int(a, 16)
-            print(f"  {k:#010x}  " + (f"= {got[k]}  ({keysize(k)} byte)" if k in got
-                                      else "NOT RETURNED (bad key, or not in this layer)"))
+            if k in got:
+                print(f"  {k:#010x}  = {got[k]}  ({keysize(k)} byte)")
+            elif k in rej:
+                print(f"  {k:#010x}  REJECTED by the receiver (ACK-NAK) -- this key is not valid "
+                      f"on this firmware")
+            else:
+                print(f"  {k:#010x}  no reply (timeout), not a NAK -- retry")
 
     elif cmd == "valset":
         pairs = [(int(a.split("=")[0], 16), int(a.split("=")[1], 0)) for a in args]
