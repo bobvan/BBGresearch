@@ -23,6 +23,14 @@ def read_pins():
     except Exception as e:
         return {"error": repr(e)}
 
+def read_phc_identity():
+    """clock_name identifies the CARD, not the host: the two I210-T1s swapped hosts ~2026-09-22 and no
+    run record could say so (Caleb, 2026-09-27). Read it, never recall it; None if the sysfs node is absent."""
+    try:
+        return open(os.path.join(os.path.dirname(PINS), "clock_name")).read().strip()
+    except Exception:
+        return None
+
 def find_index(serial):
     _lib.rtlsdr_get_device_count.restype = __import__("ctypes").c_uint
     n = _lib.rtlsdr_get_device_count()
@@ -53,7 +61,7 @@ def main():
             "tune_req_hz": a.tune, "rate_hz": a.rate, "nsamp": a.nsamp, "gain_req": a.gain,
             "period_s": a.period, "blocks": a.blocks, "hours": a.hours, "direct": 0,
             "block_bytes": block_bytes, "floor_bytes": floor_bytes, "note": a.note,
-            "pins_before": read_pins(), "argv": sys.argv}
+            "pins_before": read_pins(), "phc_clock_name": read_phc_identity(), "argv": sys.argv}
     stop = {"flag": False}
     def _sig(*_): stop["flag"] = True
     signal.signal(signal.SIGTERM, _sig); signal.signal(signal.SIGINT, _sig)
