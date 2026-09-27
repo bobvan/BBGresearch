@@ -1,0 +1,127 @@
+# FoB1 bring-up checklist — NewHat PoC clock, two SDRs (written 2026-09-26 for the 2026-09-27 deployment)
+
+One page. Every item is a lesson paid for at FoB0 this week; the parenthetical says which. Confidence
+of the state lines: **verified 2026-09-26 evening unless marked**. The site is referred to as **FoB1** only.
+
+## 0 · Done at FoB0 before power-down (lead, 2026-09-26 evening) — and what Caleb found at 03:22Z
+
+⚠ **NewHat's i210 is a DIFFERENT card than the record said** (`clock_name 001b21f04ae4`, reworked 2026-09-26; the
+card with all the history, `001b21efd8bf`, is in MadHat). **NewHat's pin map is UNKNOWN** and, measured 2026-09-27
+03:22–03:33Z, **its SDP header reads ZERO in both directions**: no comb on either dongle from SDP0 or SDP1 (12 cells at
+the empty baseline), no TM2 from SDP0 → EXTINT, no EXTTS from the F9T PPS on SDP2 or SDP3 — while everything not
+through the header works (off-air on both dongles; F9T 3D/18SV/tAcc 28 ns). SDP0/SDP1 are stock header pins, so
+that is cabling or a non-emitting PEROUT, not a rework failure. **FIRST ACTION IN THE MORNING (Caleb, 2026-09-27): the jumper test, WITH eth1 STILL UNPLUGGED.** SDP0's header pin to
+SDP3's, PEROUT 1 Hz on one, EXTTS on the other (`sdpout.py --align` / `sdpin.py`). Events answer three things at once:
+the stock pin emits, the reworked pin receives, and PEROUT works with no link. (The no-link hypothesis is otherwise
+DEAD by research: SYSTIM advances with the PHY down — measured −27.7 ppm free-running on NewHat at carrier 0 — the i210's
+TIMINCA has no link term, and igb does not reset on link-down; `docs/reference/perout-does-not-need-link-but-any-igb-reset-wipes-it.md`.)
+
+⚠ **THE THING THAT DOES KILL THE WATERMARK, SILENTLY: any igb reset.** `igb_ptp_reset()` writes `TSAUXC = 0` and
+`TSSDP = 0` — every PEROUT and EXTTS assignment is destroyed in hardware — while `/sys/class/ptp/ptp0/pins/*` is DRIVER
+state and keeps printing `2 0 / 2 1`. Triggers are ordinary: `ip link set up`, `ifup`, `dhclient`, NetworkManager, an
+MTU change, `ethtool -K`, a Tx-timeout reset, resume from suspend, probe. **After ANY of them: re-arm SDP0/SDP1 with
+`sdpout.py --align` and re-prove from the RF (§3). The pin dump never substitutes for the RF proof.** Also assert in
+prerun that runtime PM is off on the i210 (`power/control = on`): link loss schedules a suspend whose resume path is
+`igb_reset`, and `powertop --auto-tune` flips exactly that policy. Nothing below in §2 or §3 can be trusted until a
+pin has been PROVED to emit — and re-proved after eth1 comes up. Full record: Caleb's 2026-09-27 pages.
+
+
+- [x] main's `tools/` (main @ `c5290a8`) deployed to NewHat `~/tools` (rsync, scratch scripts kept); **md5-verified**
+  against main for `rtldirect`, `combrun`, `overnight_analyse` (⚠ `codedrift` reports false DRIFT on these: its
+  `BRANCHES` tuple still names the retired `caleb`/`survey` branches — follow-up). `~/phcout.py` and `~/extsee.py`
+  renamed `.SUPERSEDED` with a README pointing at `sdpout.py` / `sdpin.py`. Includes `rtldirect` (AGC **commanded off** + manual gain unconditionally),
+  `sdpout`, `tm2servo` (self-contained — imports no `ubx`; `ubx.py` is a CLI, not a library), `require_signals`,
+  `combrun` (anchor fix), `radios.json` with `rtl-NESDR1`.
+- [x] `~/.radios.local.json` on NewHat knows `NESDR1` (and `BBG0`, `BBG1`).
+- [ ] **The GNSS on NewHat is a u-blox ZED-F9T** (USB `1546:01a9`, `/dev/ttyACM0`), not the X20P. `tm2servo.py`
+  and `ubx.py tm2` only READ `UBX-TIM-TM2` — **neither enables it**. On a receiver with TM2 off, tm2servo waits
+  forever and presents as "not converged", not as an error (Caleb, 2026-09-27). NewHat's F9T happens to have
+  `CFG-MSGOUT-UBX_TIM_TM2_USB = 1` already; **verify with `ubx.py valget`, or set it with `ubx.py tm2on`, before
+  starting the servo.** Whether tm2servo should write to its own reference is pending decision #8 (Bob).
+- [x] **`ts2phc` disabled and stopped** on NewHat (`systemctl is-enabled ts2phc` → disabled; `pgrep ts2phc` empty).
+  Its config declared `pulsewidth 5,000,000` for a PPS that will not be connected at FoB1 — a stale
+  declared constant is exactly what bit MadHat's servo twice (09-21, 09-26).
+
+## 1 · RF chain (Bob's topology) — record it as the first capture's conditions
+
+```
+  SDP0 1 Hz PPS  --[3 dB pad]--+                          +--> resistive combiner + WHIP A (72 cm)   --> BBG0   (Q branch, direct=2)
+                               +--> resistive combiner --> resistive 2-way split
+  SDP1 32 kHz comb --[13 dB]---+      (= watermark)       +--> resistive combiner + WHIP B (14.4 cm) --> NESDR1 (I branch, direct=1)
+  SDP0 also --tee--> F9T EXTINT         F9T PPS out --> SDP2 (EXTTS logged only, optional cross-check)
+```
+- Each SDR has its **own antenna**: removes the antenna-side impedance coupling that confounded FoB0's
+  shared split (bound 3.17 dB at UHF). The watermark split still couples the two weakly — **declare the
+  other SDR's branch state with every capture** (a condition, not a schedule).
+- Resistive everywhere (a Wilkinson would not pass MF/low HF). Each leg costs 6 dB: comb at UHF goes
+  ~+19 → ~+13 dB detection — fine. **The 13 dB comb pad is the field lever.**
+- Whips are telescoping: **write the length into the conditions** every time one is touched.
+  72 cm ≈ λ/4 at 104 MHz (FM pilot, VOR; HF direct sampling on BBG0's proven Q branch);
+  14.4 cm = λ/4 at ch22's 519 MHz (both dongles measured equivalent at UHF at controlled gain).
+- Pads are **claims**: step one and demand ~10 dB per 10 dB before trusting any level through it
+  (FoB0 found 30+2 dB fitted where 1+2 was believed).
+
+## 2 · PHC discipline — EXTINT servo, no ts2phc
+
+1. **Arm SDP0 with `sdpout.py … --align`** (an unaligned PEROUT on the i210 starts late or never). Never `phcout.py`.
+2. **Initial acquisition may need ONE step** (Bob, 2026-09-26, softening "never step"): with ts2phc gone the
+   PHC starts wherever it is, and a frequency-only servo cannot slew across seconds. Get system time from
+   chrony/NTP when connectivity is up, step the PHC once to within slew range, **then** hand over to the servo.
+   Frequency-only after that. (A future `bbgld` must be prepared to step the PHC when it holds a solid
+   reference and finds the PHC too far to slew.)
+3. **Start `tm2servo.py` (root)** off `UBX-TIM-TM2` from the F9T (TM2 output verified enabled first — see §0);
+   kp 0.704 / ki 0.256 gave 5.2 ns at FoB0 with the X20P; the F9T is untested with it.
+   - **Validity = `accEst`, never the TM2 flags** — the X20P asserts UTC/valid on a dead fix; assume the F9T does too.
+   - **On loss: `hold_freq()` freezes the INTEGRAL, never the output.**
+   - TM2 has **no `qErr`**: filter the quantisation, don't subtract it.
+4. **Health is the servo's own recent log output, not `systemctl`** — and `ps` is the only thing that says
+   which servo is live. Check both before quoting any PHC-referenced number.
+5. **Declared constants on the EXTINT path need a verification, not a value:** PEROUT polarity/width as
+   the F9T sees it, cable delay, the F9T EXTINT config. Same lesson as the pads.
+6. Optional cross-check: F9T PPS → SDP2 with EXTTS **logged** (`sdpin.py`; TSSDP is sticky → `sdprelease.py`).
+   An independent phase read of the servo — the offset is an observable, not an assumption.
+
+## 3 · RULE 1 — arm the pins, then PROVE it from the RF
+
+- `require_signals.py::require_comb_pps` (or `combverify.py`, **carriers notched first**, median score).
+  An unarmed comb fits noise at ~28–30 kHz and does not error; an armed-but-disconnected one scores a
+  strong carrier as a comb.
+- Log `cat /sys/class/ptp/ptp0/pins/*` beside every run. Expect `SDP0: 2 0 · SDP1: 2 1` — **a claim about the
+  driver, not the copper** (both read that at 03:33Z while the header emitted nothing).
+
+## 4 · Receivers
+
+- `rtldirect` now commands **AGC off + manual tuner gain unconditionally** (incl. direct sampling).
+  Record `agc_mode_commanded` and gain in every block — there is no readback.
+- **Branches are per board:** BBG0 = Q (`direct=2`), NESDR1 = I (`direct=1`). Wrong branch reads an
+  unconnected pin and fakes "cannot do HF".
+- Gain baseline 20.7 dB at UHF (both units read it back). Run the **clip check tuned to DC** for any
+  direct-sampling capture — a clip at the measurement tune is blind to low-frequency overload.
+- Direct sampling has **no gain control**: the pad is the only lever.
+
+## 5 · The comb as a reference — what FoB0 learned on 2026-09-26
+
+- **Naive nearest-harmonic indexing is ~14 kHz wrong at UHF, always.** The received line is the M-th
+  sideband of the PEROUT's sub-tick sawtooth (M ≈ n·32000·8 ns). Use the order from n and
+  `f_m` from each block's own fold (or from the servo's applied adj — record adj beside every block).
+- **Fit health is a GATE, not a diagnostic:** use a block only if validated lines ≥ 60, |r−1| ≤ 0.5 ppm,
+  sawtooth found, `f_m` within 60 Hz of the run median. During a servo transient the comb is present,
+  fits, and is WRONG, and nothing errors.
+- The servo's ppb wander appears in the naive estimator × ~500 Hz/ppm at UHF: "the grid drifted" is the
+  wrong reading, "the correction moved" is the right one.
+- `r_clock` (the slope) is valid under every reading; only the intercept needs the sawtooth treatment.
+
+## 6 · Retain, record, publish
+
+- **Retain raw** (1-in-N at least; every block if disk allows; floor derived from block size, not declared).
+- Every block carries: tune, rate, gain, `agc_mode_commanded`, branch, pins, servo adj, whip lengths,
+  the other SDR's state, pad values (as claimed, or as stepped).
+- **Site label only.** FoB1's location — coordinates, address, ranges/bearings to any public
+  transmitter, travel descriptions — never goes into anything committed.
+
+## 7 · Known unproven at departure
+
+- PPS recovery on a dongle (never achieved; the −6 dB split does not change that in kind).
+- NESDR1 MF/HF sensitivity vs BBG0 with gain controlled (the AGC-off A/B has not run).
+- Origin of the period-2 subharmonic on the PEROUT edge (~0.27 ns); tick is 8 ns on both hosts.
+- The 18:30–18:49Z MadHat servo event's physical cause (PPS pulse at SDP2 changed; tee suspected).
