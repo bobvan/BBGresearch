@@ -164,9 +164,17 @@ source cannot produce.
 
 **Therefore the modulation is generated inside each dongle, and the comb is NOT carrying it.**
 
-This matters for the gen-1 budget, which is what made the lead prioritise it: **0.45 rad at 9.4 MHz
-is 7.6 ns of peak timing modulation**, and on the comb that would consume essentially the whole
-10 ns target. It is not on the comb. It is a receiver-calibration nuisance.
+This matters for the accuracy budget, which is what made the lead prioritise it: **0.45 rad at
+9.4 MHz is 7.6 ns PEAK timing modulation**. It is not on the comb, so it is a receiver-calibration
+nuisance rather than a budget item.
+
+⚠ **Restated against the charter's target, 2026-09-28** — this paragraph first said it would
+"consume essentially the whole 10 ns target", which is wrong twice over. The charter target is
+**20 ns RMS** (`docs/charter/project.md`), not 10 ns; and **7.6 ns peak is not 7.6 ns RMS** — for a
+sinusoidal PM the RMS is peak/√2 = **5.4 ns**. So had it been on the comb it would have been
+**~27 % of the budget**, not ~76 %. Comparing a peak against an RMS budget is this project's own
+recorded error (*peak answers "did it clip", RMS answers "what is the level"*), committed here while
+quoting a target that had already been superseded.
 
 **T5 (swap the dongles between legs) is therefore downgraded from discriminator to confirmation.**
 It should still be run — a passive leg *should* be passive, and "should" has been wrong here before
