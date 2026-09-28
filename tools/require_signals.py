@@ -369,7 +369,7 @@ def arm(dev, pin, chan, freq, sdpout="sdpout.py", sudo=True):
 
 
 def establish(dev, comb_hz=32000.0, pps_hz=1.0, comb_pin=(1, 1), pps_pin=(0, 0),
-              sdpout="sdpout.py", release="sdprelease.py", sudo=True, settle=1.0):
+              sdpout=None, release="sdprelease.py", sudo=True, settle=1.0):
     """SET every pin this bench's results depend on, then return what was set. RULE 2 (Bob).
 
     RULE 1 says do not trust YOUR OWN claim about hardware -- arm it and prove it from the RF.
@@ -394,7 +394,30 @@ def establish(dev, comb_hz=32000.0, pps_hz=1.0, comb_pin=(1, 1), pps_pin=(0, 0),
     Idempotent by construction: release both, then arm both. Safe to call at the top of every run.
     """
     import os
-    rel = os.path.join(os.path.dirname(os.path.abspath(sdpout)), os.path.basename(release))
+    # ⚠ RESOLVE THE HELPERS AGAINST THIS MODULE, NEVER THE CWD, AND CHECK THEM BEFORE
+    # RELEASING ANYTHING.  Both halves were MEASURED failures on 2026-09-28, NewHat:
+    # `sdpout` defaulted to the bare name "sdpout.py", so with cwd=/home/bob it resolved to
+    # /home/bob/sdpout.py (the tools live in /home/bob/tools).  establish() then released
+    # BOTH pins, and only afterwards discovered it could not arm them -- leaving SDP0 and
+    # SDP1 at `0 0` on a host whose comb was feeding a live overnight run, i.e. STRICTLY
+    # WORSE than the state it inherited.  That is `correct-end-state-dangerous-interval`:
+    # this function's end state was always right, and its INTERVAL destroyed the bench.
+    # A release is not recoverable by a later arm if the arm is what failed, so the
+    # preflight has to come first.  See also: a guard that cannot run would not have saved
+    # a crashed measurement either.
+    here = os.path.dirname(os.path.abspath(__file__))
+    sdpout = os.path.join(here, "sdpout.py") if sdpout is None else sdpout
+    if not os.path.isabs(sdpout):
+        cand = os.path.join(here, os.path.basename(sdpout))
+        sdpout = cand if os.path.exists(cand) else os.path.abspath(sdpout)
+    rel = os.path.join(os.path.dirname(sdpout), os.path.basename(release))
+    missing = [q for q in (sdpout, rel) if not os.path.exists(q)]
+    if missing:
+        raise SignalAbsent(
+            "establish() REFUSING TO TOUCH THE PINS: helper(s) not found: "
+            + ", ".join(missing)
+            + ". Nothing has been released, so the bench is exactly as you found it. "
+              "Pass sdpout=<absolute path> or run with the tools dir intact.")
     for pin in sorted({comb_pin[0], pps_pin[0]}):
         subprocess.run((["sudo"] if sudo else []) + [sys.executable, rel, dev, "--pin", str(pin)],
                        capture_output=True, text=True)

@@ -55,6 +55,12 @@ import collections, ctypes, os, select, struct, sys, termios, time
 # ---------------------------------------------------------------- PHC frequency control
 ADJ_FREQUENCY, ADJ_SETOFFSET, ADJ_NANO = 0x0002, 0x0100, 0x2000
 
+# TIM-TM2 accEst sanity bound, nanoseconds.  A sample is used only if the receiver says
+# valid, the time base is traceable (GNSS or UTC), and accEst is at or under this.  See the
+# squelch comment in tm2_stream: this is a SANITY BOUND, not a fix-loss detector.  Override
+# with TM2_ACC_MAX_NS in the environment when characterising a degraded antenna.
+ACC_MAX_NS = int(os.environ.get("TM2_ACC_MAX_NS", "1000"))
+
 class Timex(ctypes.Structure):
     _fields_ = [("modes", ctypes.c_uint), ("offset", ctypes.c_long), ("freq", ctypes.c_long),
                 ("maxerror", ctypes.c_long), ("esterror", ctypes.c_long), ("status", ctypes.c_int),
@@ -241,8 +247,21 @@ def tm2_stream(fd, seconds):
             timeBase = (flags >> 3) & 0x03; valid = bool(flags & 0x40)
             ns = towMsR*1_000_000 + towSubMsR
             ph = ns % 1_000_000_000
+            # SQUELCH.  timeBase: 0 = receiver-local, 1 = GNSS, 2 = UTC.  ACCEPT BOTH
+            # TRACEABLE BASES.  `timeBase == 2` alone was INERT on the ZED-X20P (which
+            # always reports UTC, hence the header note) and TOTAL on this ZED-F9T, which
+            # reports GNSS: it rejected 100% of samples and aborted `step` with "only 0
+            # usable samples (10 squelched)" on 2026-09-28 while accEst was 14-17 ns and
+            # every sample was valid.  One predicate, two receivers, and NEITHER behaviour
+            # was the intended one -- so the base is checked for traceability only, and
+            # accEst carries the numeric gate as the header already argued it should.
+            # ⚠ ACC_MAX_NS is a SANITY BOUND, NOT A FIX-LOSS DETECTOR: the 2026-09-20
+            # antenna pull moved accEst only 30 -> 127 ns over six minutes, well inside
+            # this bound, and the header's point stands that squelching may be the wrong
+            # response anyway (following the fix-less receiver beat coasting by 20x).
+            ok = valid and timeBase in (1, 2) and accEst <= ACC_MAX_NS
             yield ((ph - 1_000_000_000 if ph > 500_000_000 else ph), accEst,
-                   (timeBase == 2 and valid), flags, timeBase, valid)
+                   ok, flags, timeBase, valid)
 
 # ---------------------------------------------------------------- commands
 # Guarded so this file can be IMPORTED as a library.  It could not be: argv was parsed at
