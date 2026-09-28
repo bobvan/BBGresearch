@@ -196,8 +196,9 @@ different hardware.
    wrong-second trap. ⚠ Files NewHat wrote while its clock was 13 d stale carry Sep-14 mtimes (run3's first file: 09-14 21:23Z =
    09-28 01:31Z + 13 d 4 h 7 m 55 s, matching to 18 s); anything sorting or windowing NewHat files by mtime across the step
    mis-orders them. **AND require the RATE, not just the offset** (Caleb, 2026-09-28): read PHC − REALTIME twice ≥ 200 s apart
-   and fit a slope — NewHat's PHC free-runs **17.83 ppm slow vs GNSS, 1.54 s/day** (Caleb's corrected figure; the earlier −21.69 ppm
-   was measured against a system clock that was itself still slewing); a +37 s check passes instantly on a
+   and fit a slope — NewHat's PHC free-runs **~24.1 ppm slow vs GNSS, 2.1 s/day** (three methods agree — comb-grid slope + ch22 pilot on two
+   receivers −24.10/−24.15, and the closed-loop servo's adjfine +23.5 ppm; the earlier 17.83 was a TM2 fit using the message
+   `count` field as a time base, withdrawn 53de33d; the earlier −21.69 was against a still-slewing system clock); a +37 s check passes instantly on a
    clock about to walk off, so the offset check alone certifies a node that fails in transit (the wrong-second trap one level
    up). **A bare step is not the fix — the step and the SERVO bring-up are one action:** step once, start `tm2servo`, arm, prove
    the comb from the RF (§3) — **in that order: the step kills the frequency-mode PEROUT (table in §0).** **DONE — the step
