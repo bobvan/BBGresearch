@@ -98,3 +98,40 @@ disagreed with the bench three times in four days.
 3. **Does 16 bits remove the saturation problem** that caps every MF/HF level we take on a dongle?
 4. **Rand/Dither on vs off** — both are ADC artefacts-suppression features, so they belong in the
    conditions of every capture, and "measured with dither on" is not the same instrument as off.
+
+## Driver research, 2026-09-27 — Bob's link is the original, but not the best Linux path
+
+Bob offered `github.com/ik1xpv/ExtIO_sddc` and asked for independent research. It is the ancestor of
+the whole family and it **does** build on Linux (CMake, `libfftw3-dev`, and a **SoapySDR module**
+added in v1.4, plus `libsddc`), with the FX3 firmware as **`SDDC_FX3.img`** at the repo root.
+
+⚠ **But its README detects only "BBRF103, RX888" at runtime and never mentions the MKII or the
+R828D.** The vendor's listing claims *"the new driver now supports RX888 and RX-888 MKII"*; the
+repository does not say so. **Vendor claim, unconfirmed upstream** — exactly the asymmetry that the
+NooElec "cannot do HF" entry taught us to check rather than inherit.
+
+| option | what it is | fit for us |
+|---|---|---|
+| **`ringof/rx888-firmware` + `librx888`** | open FX3 firmware **written for the mk2**, plus a Linux host library, CLI tools and a GNU Radio 3.10 OOT module | **the most likely path.** Purpose-built for this exact board |
+| **`ka9q-radio`** | native RX888 support, multichannel, claims the **MkII at full 129.6 MSPS** | full rate is quoted for *"a mid-range x86"* — see the Pi question below |
+| **`fventuri/libsddc`** | maintained Linux-focused fork of the sddc lineage | fallback / cross-check |
+| `ik1xpv/ExtIO_sddc` | the original; Windows ExtIO plus `libsddc` | works on Linux, but MKII support unstated |
+
+### ⚠ Two findings that change what can be measured, before any driver is installed
+
+1. **THE R828D VHF TUNER IS DETECTED BUT NOT DRIVEN BY THE OPEN FIRMWARE.** VHF needs a *host-side*
+   tuner driver talking over the FX3's I2C passthrough (`I2CWFX3`/`I2CRFX3`), and that does not
+   exist in a usable form. HF via the LTC2208 works and is quoted as **0–32 MHz** in that stack —
+   not the vendor's 1 kHz–64 MHz. **So the VHF input Bob has terminated may be unusable regardless
+   of the terminator**, and the HF span may be half the advertised figure. Both are software limits,
+   not hardware ones, but they bound what a characterisation can say this week.
+2. **Full rate on a Raspberry Pi is an open question.** 129.6 MSPS × 16 bit = **2.07 Gbit/s**
+   sustained over USB 3 *plus* the host processing. `ka9q-radio` quotes a mid-range **x86** for that;
+   MadHat is a Pi 5, and this project has already met the Pi 5's limits once (the "X310 lockups"
+   that were the `macb` driver, 12.5 MS/s safe and 25 MS/s fatal). **Do not plan a 64 MHz-span
+   measurement on a Pi until the rate is demonstrated.** A reduced-rate mode is the sane first step
+   and is also all a terminated baseline needs.
+
+**Order of work, revised by the above:** get `librx888` + the mk2 firmware, prove enumeration at
+SuperSpeed (`speed == 5000`), take the **HF** terminated baseline at a modest rate, and treat VHF as
+blocked on a tuner driver rather than on the bench.
