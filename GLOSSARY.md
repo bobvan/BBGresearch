@@ -350,6 +350,16 @@ Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the 
   The defensible form is **"no two transmitters strong enough to measure here share a
   reference"** — the population is conditioned on detectability, which preferentially
   discards the low-power co-sited stations where sharing is most likely.
+- **HDOP** — *horizontal dilution of precision*: the dimensionless factor by which the geometry of the transmitters (or
+  satellites) a receiver uses multiplies its ranging error into horizontal position error — `horizontal error ≈ HDOP ×
+  ranging error`. It is set purely by the *angular spread* of the sources as seen from the receiver: sources spread around
+  the horizon give HDOP near 1; sources clustered in one direction give a large HDOP, and sources in exactly one direction
+  give a **singular** geometry — no horizontal fix at all, however strong the signals. That is why the positioning corollary
+  runs opposite to signal strength: Chicago's full-power stations are co-sited on two downtown towers 2–3° apart from the
+  suburbs (HDOP → ∞), and the scattered low-power stations supply all the geometric value. **A timing term it is not** —
+  time transfer from one transmitter has no geometry; keep it in the positioning budget only. (VDOP, PDOP, TDOP are the
+  vertical, position and time counterparts; only HDOP matters for a terrestrial network, whose sources are all near the
+  horizon.)
 - **Co-sited** — transmitters on the same tower or close enough in azimuth that one
   directional antenna covers both. Chicago's full-power TV is essentially all on two downtown
   towers ~2.5 km apart, 2–3° apart from the suburbs. Consequences run opposite for the two
