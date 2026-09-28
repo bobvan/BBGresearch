@@ -71,7 +71,9 @@ nothing ≥ 4 dB at ±8 kHz. Predicted satellites are −15 / −18 dBc, i.e. 4�
 prediction. The dominant order M = 4 sits exactly one spacing up, so the family is on-grid and the plain fold captures it
 fully — the ~18 dB fold deficit at ch22 relative to ch7 is therefore **not** a PM effect. It is the square wave's own 1/n
 amplitude (519/175 → −9.5 dB), the 8VSB denominator (a contrast, not a signal — Caleb's point, the RBW row one level up),
-and whatever the chain does at UHF; the pad step measures the last.
+and whatever the chain does at UHF; the pad step measures the last. **Net: the ch22 deficit is now mostly ACCOUNTED FOR rather
+than open** — −9.5 dB is a predicted term and the 8VSB denominator is a change of contrast, not of signal, so the residual left
+for "chain loss" is small and the pad step is a weaker lever than it looked (Caleb's reading, agreed).
 
 **4 · FM 89 MHz (f_RF·tick = 0.71):** fold profile main + a +8 kHz cell at −1.3 dB below it on only four weak captures
 (3.9 / 2.6 dB) — consistent with the predicted near-equal M=1/M=0 pair, too weak to count as a separate confirmation.
@@ -101,6 +103,27 @@ dongle-specific, not on the comb. A 1000 kHz off-air carrier on BBG0 (WMVP, 50 d
 a receiver AM (would be level-independent) nor a sampling-clock PM (would be 25 dB stronger at 175 MHz). Something in the
 **direct-sampling path** with a ~800 Hz signature, asymmetric (AM + PM mixture). Caleb's remit; not a blocker; named here so
 it is not rediscovered.
+
+**T2 (Caleb's test, run by the lead from the same raw, 2026-09-28):** carrier-referenced complex amplitudes at the exact peak
+frequencies (fine-grid Hann DFT, 0.1 Hz steps) decomposed as `a·e^{jθ} = U/C + conj(L)/conj(C)` (AM) and
+`jφ·e^{j(ψ+θ)} = U/C − conj(L)/conj(C)` (PM), a θ-invariant ratio:
+
+| capture | line | U / L (dBc) | AM index a | PM index φ | arg(PM/AM) | f_sb |
+|---|---|---|---|---|---|---|
+| BBG0 cyc 5 | 9,375,743 | −9.7 / −19.9 | 0.236 | 0.422 rad | −15° | 801.9 Hz |
+| BBG0 cyc 5 | 9,695,734 | −8.9 / −18.5 | 0.243 | 0.476 rad | −8° | 802.0 |
+| BBG0 cyc 20 | 9,375,744 | −9.7 / −19.7 | 0.223 | 0.430 rad | +2° | 799.2 |
+| BBG0 cyc 20 | 9,695,735 | −9.1 / −18.8 | 0.240 | 0.463 rad | −10° | 799.1 |
+| NESDR1 cyc 0 / 2 (lines only ~20 dB over floor) | both | −8 to −10 / −11 to −20 | 0.35–0.45 | 0.21–0.60 | scattered | 812.7–816.8 |
+
+So on BBG0 it is **both**: ~24 % AM and ~0.45 rad PM, **in quadrature** (arg ≈ 0° in this representation means ψ ≈ −90°),
+which is exactly the combination that makes one sideband ~10 dB larger than the other; a and φ agree across two lines and two
+captures five hours apart to ±5 %. Check: a = 0.235, φ = 0.45, ψ = −90° predicts U = −9.3 dBc, L = −19.4 dBc — the measured
+pair. **0.45 rad at 9.4 MHz is 7.6 ns of peak timing modulation at ~800 Hz** — if any of it were on the comb rather than in the
+receiver it would matter for timing, which is why the receiver-vs-comb question is not idle. Note also that the modulation
+frequency **wanders by several Hz between captures** (BBG0 802.0 → 799.2; NESDR1 812.7 → 816.6), so "15 Hz between dongles"
+is only evidence of dongle-specificity when compared within the same cycle: BBG0 cyc 0 read 798.8 against NESDR1 cyc 0 at
+812.7, seconds to minutes apart — that comparison stands, the cross-time one does not.
 
 ## Pitfalls for the next person
 
