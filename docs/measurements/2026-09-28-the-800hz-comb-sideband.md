@@ -357,3 +357,68 @@ not hand-roll a detector"** and **"fit the grid, robustly"**; a peak-finder is n
 anchors from ~0.5 to 12.5 MHz — a 25× range — with the grid fitted by `combverify`/`fit_grid` rather
 than a peak-finder. Until then the frequency dependence of this sideband is **unmeasured**, not
 measured-and-uncertain.
+
+---
+
+## ⚠⚠ 2026-09-28, post-power-cycle — THE SIDEBAND IS CONTROLLED BY THE PHC's `adj` REGISTER. It is COMB-side, not inside the dongle.
+
+**MEASURED on NewHat, BBG0 `direct=2`, 10 MHz, 3-capture averaged spectra, ADC peak 0.55 (unclipped),
+comb proven from the RF at +20.7 dB discriminant.** One register write, reversible, both arms at a
+**defined** `adj` (driven→driven, never an undefined state):
+
+| `adj` | 760–840 Hz max | excess over local pedestal | verdict |
+|---|---|---|---|
+| **+26,591 ppb** (as the servo left it) | −39.2 dBc | +4.0 dB | **absent** |
+| **0 ppb** (run1's condition) | **−11.4 dBc** | **+29.4 dB** | **unmistakable** |
+
+**A 27.8 dB change in the sideband from the PHC's frequency-correction register alone**, and −11.4 dBc
+reproduces the lead's run1 figure of −9 to −11 dBc on the same dongle. Setting `adj = 0` recreates
+run1's condition exactly.
+
+### The frequency moves with `adj` too — linearly, at −29.3 Hz/ppm
+
+| `adj` | feature (strongest in 200–3000 Hz) | dBc |
+|---|---|---|
+| 0 ppb | **+793.8 Hz** | −10.2 |
+| 500 ppb | +782.0 Hz | −10.3 |
+| 1,000 ppb | +764.5 Hz | −9.5 |
+| 2,000 ppb | +735.2 Hz | −10.0 |
+
+**Slope −29.3 Hz/ppm, linear over 0–2 ppm, amplitude flat at ≈ −10 dBc** — then collapsing to
+−39 dBc by 26.6 ppm. So `adj` sets both its frequency and (beyond a few ppm) its visibility.
+
+### WHAT THIS OVERTURNS — the "inside each dongle" conclusion is withdrawn
+
+Earlier in this page the location question was declared **closed**: the legs are passive, two dongles
+fed from one splitter showed different modulation frequencies at the same instant, therefore the
+source is inside each dongle, therefore **"the comb is NOT carrying it"**. **That conclusion is
+withdrawn.** A quantity controlled by the PHC's own frequency register cannot be a dongle-internal
+oscillator. The passive-legs argument was sound and the inference from it was wrong, because the
+premise it rested on — that the two same-instant frequencies were both valid measurements — has since
+been undermined (NESDR1's run1 was on the unwired `direct=1` branch at two ADC codes, and the weak
+maxima I later found at 804.9/814.7 Hz sat only 3.5–6.1 dB over pedestal, i.e. below any honest gate).
+
+### ⚠ AND IT RESURRECTS THE TIMING BUDGET, which I had dismissed on that basis
+
+With the modulation comb-side, the PM part is **timing modulation on our own reference**:
+
+    PM index 0.45 rad at 9.4 MHz  =  7.62 ns PEAK  =  5.39 ns RMS
+    against the charter's 20 ns RMS target       =  27 % of budget
+
+**NewHat ran at `adj = 0` for the whole of run1**, so run1's comb carried this. It is suppressed by
+~28 dB once the PHC is being steered by more than a few ppm, which is the normal disciplined state —
+so the exposure is at **`adj ≈ 0`**, i.e. an undisciplined or just-started PHC, which is exactly the
+condition a cold-starting node passes through.
+
+### Mechanism still OPEN, and the obvious model does not fit
+
+An 8 ns-tick edge sawtooth predicts `f_m = 32000·frac(31250/8/(1+adj))`, giving **−125 Hz/ppm** and
+8,000 Hz at `adj = 0`. Measured: **−29.3 Hz/ppm** (ratio 4.27) and **793.8 Hz**. Neither matches, and
+no single `A·frac(M/(1+adj))` fits both the slope and the offset. So this is **not** the known edge
+sawtooth — it is a second `adj`-dependent structure, and the lead separately confirmed the real f_m
+satellites at ±8000.0 Hz at `adj = 0`, so both exist simultaneously.
+
+**Next, and it is cheap:** map the frequency over a wider `adj` range to find the wrap, which pins
+`A` and `M` separately; and re-measure the AM/PM split (the lead's T2 method) at `adj = 0` now that
+the amplitude is known to be 28 dB larger there than in the servoed state, to confirm the PM index and
+hence the budget number.
