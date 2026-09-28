@@ -360,6 +360,16 @@ Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the 
   time transfer from one transmitter has no geometry; keep it in the positioning budget only. (VDOP, PDOP, TDOP are the
   vertical, position and time counterparts; only HDOP matters for a terrestrial network, whose sources are all near the
   horizon.)
+- **TDOP** — *time dilution of precision*: the geometry factor on the **clock-bias** estimate when a receiver solves
+  position and time *jointly* from ranges — `clock-bias error ≈ TDOP × ranging error` (GDOP² = PDOP² + TDOP²). Two things it
+  says for BBG. (1) **A fixed BBG clock at a known position has no TDOP:** it does not solve for position, so the time from
+  each transmitter is a direct observation and geometry drops out — time transfer from ONE transmitter works, which
+  positioning from one never does. This is the mechanical reason the timing and positioning budgets are separate. (2) When
+  position is *unknown* (a receiver being commissioned, a carried clock after a move), the co-sited geometry hurts time too:
+  with every source in one direction, range along that line and clock bias are degenerate, so TDOP is singular along with
+  HDOP — the joint solve cannot tell "I moved toward the towers" from "my clock is early". That is the outdoor-to-indoor
+  role's requirement in DOP language: the position must be supplied (known to ~3 m) or resolved by transmitters with angular
+  separation before the clock estimate means anything.
 - **Co-sited** — transmitters on the same tower or close enough in azimuth that one
   directional antenna covers both. Chicago's full-power TV is essentially all on two downtown
   towers ~2.5 km apart, 2–3° apart from the suburbs. Consequences run opposite for the two
