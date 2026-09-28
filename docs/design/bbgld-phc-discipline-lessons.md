@@ -222,11 +222,30 @@ decision — `decisions-that-didnt-feel-like-decisions`. `bbgld`'s gains must be
 | `adjfine` overall slope | only −2.3 ppb/min |
 | squelch / filter events in the whole run | **none**; `accEst` steady at 14 ns |
 
-**It is ringing at its own natural frequency, with a clean arm and no disturbance to blame.** The
-nominal damping is ζ = kp/(2√ki) = **0.696**, which cannot sustain oscillation — so the loop carries
-**extra phase lag** beyond the model. The lag is transport delay in the observation path (GNSS
-receiver → USB → parse → actuate) plus the actuator, and at ω_n = 0.0316 rad/s a delay of 20–30 s
-costs 36–54° of phase margin, which is enough.
+**It oscillates with a clean arm and no disturbance to blame.** The nominal damping is
+ζ = kp/(2√ki) = **0.696**, which cannot sustain oscillation, so the loop carries **extra phase lag**
+beyond the model — transport delay in the observation path (GNSS receiver → USB → parse → actuate)
+plus the actuator.
+
+⚠ **CORRECTION, same day.** This paragraph first read *"it is ringing at its own natural
+frequency"*, on a period of 219 s against a natural period of 199 s. **Both the number and the
+conclusion were wrong.** 219 s came from counting sign changes, and a zero-crossing period estimator
+is **biased short by noise** — a second window of the same run gave 127 s, which should have been the
+tell. Measured properly on the resampled series, autocorrelation and a periodogram agree: the
+dominant period is **~600 s** (ACF peak 595 s at 0.325; periodogram 590–610 s). That is **3× the
+natural period**, so the loop is *not* at its natural frequency.
+
+What ~600 s does indicate is a **delay-dominated crossover**: at ω = 0.0105 rad/s the PI plus
+integrator sits at −155°, so **~41 s of loop delay** brings it to −180° and sustains oscillation. A
+hysteretic **limit cycle** is the other candidate (the late-edge filter's force-accept-after-N-rejects
+is exactly that shape), though no force-accept line appears in the log. Either way the actionable
+conclusion below is unchanged, and strengthened: 41 s of delay is far worse than the 20–30 s I first
+guessed.
+
+**Why I got it wrong, which is the reusable part:** the weak estimator returned 219 s, that *agreed*
+with the natural period I was expecting, and I stopped. The house rule is **"trust a number that
+agrees with a previous one → suspect it"** — agreement with one's own hypothesis is the case it was
+written for, and it is the one I did not apply.
 
 **The consequence that matters, and it is counter-intuitive:** tightening the gains makes this
 **worse**. The documented kp=0.704/ki=0.256 give ω_n = 0.506 rad/s — **16× faster** — so the *same*
