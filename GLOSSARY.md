@@ -229,8 +229,11 @@ anything before 2026-09-22 is NewHat, and between 09-22 and 09-27 is MadHat.
 
 ## The domain
 
-- **BBG** — Broadcast · Backup · GNSS: using terrestrial broadcast transmitters to back up
-  GNSS, especially for timing.
+- **BBG** — **Broadcast-Backed GNSS** (charter v1.0, Bob, 2026-09-28): a BBG clock delivers **UTC via GPS**, backed by
+  broadcast time transfer through local GNSS outages and indoors. ⚠ The earlier expansion *"Broadcast · Backup · GNSS"* is
+  RETIRED: it framed broadcast as an alternative to GNSS, and the charter is explicit that BBG is **not** positioned as a GNSS
+  backup or as independent of GNSS — no available reference matches GNSS precision, and even a caesium-referenced BPS station
+  has no independence from GNSS without another traceable path to an NMI (`docs/charter/project.md`).
 - **GNSS** — Global Navigation Satellite System: GPS, Galileo, GLONASS, BeiDou and regional
   systems. Positioning plus precise time.
 - **PNT** — Positioning, Navigation, and Timing: the three services a backup must (partly)
@@ -244,8 +247,10 @@ anything before 2026-09-22 is NewHat, and between 09-22 and 09-27 is MadHat.
 - **eLoran** — enhanced Loran-C, ~100 kHz terrestrial PNT: the established backup benchmark.
 - **SoOP** — Signals of Opportunity: PNT from signals not designed for it (DTV, FM,
   cellular, LEO). The technique behind "reuse broadcast transmitters."
-- **UTC / TAI / GPS time** — UTC is the traceability target; TAI and GPS time differ from
-  it by leap-second offsets (PHC − REALTIME should read +37 s).
+- **UTC via GPS** — the time a BBG clock delivers, and the phrase to use for it (charter v1.0): UTC as realised through the
+  GPS constellation (UTC(USNO)), GPS time being the internal scale. TAI and GPS time differ from UTC by leap-second offsets
+  (PHC − REALTIME should read +37 s; GPS − UTC = +18 s). ⚠ Retired phrasings: *"calibrated GNSS time"*, *"true GPS time"* —
+  three names for one deliverable were in circulation before the charter.
 - **Holdover** — how long a local clock keeps time within spec after its reference is
   lost; a backup's job is to extend or replace it.
 - **Jamming · spoofing · meaconing** — the GNSS denial and deception threats a backup exists to
@@ -280,13 +285,31 @@ anything before 2026-09-22 is NewHat, and between 09-22 and 09-27 is MadHat.
 - **WWVB / DCF77 / MSF** — LF time-signal stations (60 / 77.5 / 60 kHz). **WWV** — HF
   time-signal station (2.5/5/10/15/20/25 MHz), caesium-referenced: our external truth.
 - **EO 13905** — the 2020 US Executive Order on responsible PNT use (policy driver).
-- **Time-source tiers** — DECIDED (Bob, 2026-09-24): use the **PTP `clockClass` tiers**, not
-  stratum. Stratum numbers a hierarchy in which accuracy is *necessarily lost* moving down
-  the tree; the BBG tiers describe the **provenance** of the time reference, not its
-  accuracy — and provenance and accuracy are independent here, e.g. **remote holdover can be
-  more accurate than local holdover**. The four: local GNSS, remote GNSS, remote holdover,
-  local holdover (`bbg-clock-definition`, and the PTP traceability mapping).
+- **Time-source tiers — the four clock classes** — DECIDED (Bob, 2026-09-24; defined in the charter 2026-09-28): use the
+  **PTP `clockClass` tiers**, not stratum. Stratum numbers a hierarchy in which accuracy is *necessarily lost* moving down the
+  tree; the BBG tiers describe the **provenance** of the time reference, not its accuracy — provenance and accuracy are
+  independent here (a remote holdover can be more accurate than a local one). The four:
 
+  | class | the reference is… | what the clock is doing |
+  |---|---|---|
+  | **local GNSS** | this clock's own GNSS receiver, fix valid | disciplining its PHC from its own sky view |
+  | **remote GNSS** | another BBG clock that still has GNSS, reached by **time transfer over SoOP** (and the Internet for observations/corrections) | genuine TIME transfer: this clock's time is set by the remote clock's, across the denial boundary or the wall |
+  | **remote holdover** | a remote clock that has itself lost GNSS and is coasting | time transfer from a source that is only holding over |
+  | **local holdover** | nothing external — the clock's own oscillator | coasting |
+
+  ⚠ **"Holdover" here means FREQUENCY holdover**: the clock keeps time by running on a frequency reference (its oscillator,
+  or a broadcast carrier's stability) with **no time input** — it can only extend, never correct. **Remote GNSS is the
+  contrast BBG exists for**: not holding over, but *transferring* UTC via GPS from a clock that still has it, using the
+  broadcast signal as the transfer medium. Rank and report the class, never just the accuracy.
+- **bbgld** — the *BBG local daemon*: the one process on a BBG clock that OWNS the PHC — disciplines it (from GNSS via
+  EXTINT/TIM-TM2 or a PPS), is the only thing permitted to STEP it, bridges it to `CLOCK_REALTIME` (`phc2sys`), arms the
+  watermark pins, timestamps SoOP observations, and serves NTS when it has GNSS. Planned; `tm2servo`/`ts2phc` are its
+  bench-era stand-ins. A host is either in **ad-hoc mode** (scripts hold the PHC) or **daemon mode** (bbgld holds it) — never
+  both (charter `rules.md`). `docs/design/bbg-time-distribution-and-trust.md`.
+- **bbgnd** — the *BBG network daemon*: the metro-level role that takes observations/corrections and NTS feeds from ALL
+  bbgld hosts, runs the clustering/selection (reject falsetickers, weight survivors, compare against its own timebase) and
+  the network solve, and is the trustworthy reference for hosts booting. **At least two per metro** — two detect a
+  disagreement, three resolve it. `docs/design/bbg-time-distribution-and-trust.md`, `network-observability.md`.
 ## The survey
 
 Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the reasoning.

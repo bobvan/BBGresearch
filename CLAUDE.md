@@ -1,6 +1,6 @@
 # BBGresearch — Broadcast transmitters as a GNSS backup
 
-**BBG = Broadcast · Backup · GNSS.** This agent's domain is a *research question*, not a
+**BBG = Broadcast-Backed GNSS** (charter v1.0, `docs/charter/project.md` — the authority on mission, goals and mandates). This agent's domain is a *research question*, not a
 live system: **how terrestrial broadcast transmitters might be used to back up GNSS**
 (GPS/Galileo/…) for positioning, navigation, and especially **timing** (PNT). Its product
 is written analysis — surveys, comparisons, design sketches, annotated bibliographies —
@@ -365,7 +365,7 @@ should make you go and look. Keywords are deliberate: grep this section first.
 
 ## What BBG is (project framing, 2026-09-02)
 
-**A BBG clock always delivers calibrated GNSS time**, including in the two situations
+**A BBG clock always delivers UTC via GPS** (the charter's phrase — "calibrated GNSS time" and "true GPS time" are retired), including in the two situations
 that defeat an ordinary GNSS clock:
 1. **Holdover** — good sky view, but local GNSS jamming or spoofing.
 2. **Indoors** — no sky view at all.
@@ -606,14 +606,14 @@ the signal over the *same short window* so the servo's ±52.6 ppb wander is comm
 0.8 ns vs 9 ns on the comb epoch); and set `step_threshold` so stepping cannot happen
 silently. Full reasoning: `docs/design/phc-phase-vs-syntonization.md`.
 
-### Accuracy goals — generation 1 targets 10 ns, and that sets the oscillator
+### Accuracy goals — generation 1 targets 20 ns RMS to UTC via GPS (charter v1.0, 2026-09-28; was 10 ns), and that sets the oscillator
 **Gen-1 BBG clocks all use PTP for wire time transfer.** It is hard to get below
-**10 ns** with PTP, so 10 ns *is* the gen-1 target — not sub-ns. The oscillator class
+**10 ns** with PTP, EXTINT timestamps are quantised to 8 ns, and without an NMI calibration our only transfer standard is GNSS itself — so Bob set the prototype target at **20 ns RMS** (25 ns under consideration) rather than make a claim that is easily questioned. The budget's shape is parked in `docs/design/accuracy-budget-shape.md`; not sub-ns. The oscillator class
 should track the wire-transfer technology, not be chosen independently of it:
 
 | generation | wire transfer | realistic accuracy | oscillator |
 |---|---|---|---|
-| **1 (now)** | PTP | **10 ns or below** | **TCXO is adequate** |
+| **1 (now)** | PTP | **20 ns RMS to UTC via GPS** | **TCXO is adequate**; OCXO is an explicit charter NON-GOAL |
 | 2 (long term) | White Rabbit | well sub-ns | OCXO-class needed |
 
 White Rabbit is the long-term ambition but requires **fibre and an FPGA**, so it is
@@ -622,6 +622,6 @@ explicitly out of scope for gen 1.
 **Do not import PePPAR's OCXO requirement without checking the target.** Their DO
 classification calls TCXO-class "best-effort, not graded" and says no servo tuning
 recovers it — but that verdict is against their **≤1 ns / ≤2 ns** cross-host bound.
-It does not transfer to a 10 ns product. At 10 ns a TCXO is not merely adequate, it
+It does not transfer to a 20 ns product. At 20 ns a TCXO is not merely adequate, it
 stops being the binding constraint at all (see the re-observation arithmetic in the
 `bbg-accuracy-goals` memory).
