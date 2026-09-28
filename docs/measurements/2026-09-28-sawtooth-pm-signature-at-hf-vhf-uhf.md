@@ -95,6 +95,23 @@ for "chain loss" is small and the pad step is a weaker lever than it looked (Cal
 
 ## Open item found on the way — the ~800 Hz sideband (now Caleb's; pointer only)
 
+✅ **MECHANISM IDENTIFIED 2026-09-28 (Caleb, later the same day; see his page's final section) — it is a BEAT between the
+PHC's PEROUT edge grid and the RTL2832's 28.8 MHz sampling clock:** `f_beat = 28.8 MHz · |adj + ε_XO − ε_d|`. Four
+quantitative confirmations: the slope 29.0 Hz/ppm *is* the dongle crystal (28.8 Hz/ppm), as f_m's 125.0 Hz/ppm is the i210's
+125 MHz tick; it reflects off zero at adj = 27.2 ppm rather than wrapping; the value at adj = 0 is predicted (793.6 vs
+778–794 measured); and a **pre-registered two-dongle test passed** — the model predicted BBG0 and NESDR1 differ by
+28.8 MHz × Δε_d = +11.6 Hz from my independent tuner-mode ch22-pilot crystal values, measured +12.96 Hz (12 %). The
+day's contradictory history resolves: "dongle-specific" and "adj-controlled" were each half right — the ε_d term and the
+adj + ε_XO term — and "is the comb carrying it" had no answer because it is a beat *between* the two clocks. **So the two
+paragraphs below are superseded in one respect: it is a SAMPLING artefact, the emitted comb is clean, and my "5.39 ns RMS on
+the reference, 27 % of the budget" is withdrawn.** What stands, and is worse for calibration: it sits in the calibration path
+at −6 to −10 dBc on whichever dongle recovers the comb, and it is **irreducible by disciplining the PHC** — the null is where
+the PHC's rate matches the *dongle's* crystal, not GNSS, so a correctly steered node keeps a residual at 28.8 MHz·ε_d
+(10.2 Hz on BBG0, 21.8 Hz on NESDR1). Remedies: trim the dongle crystal, or mask ±28.8 MHz·ε_d around every comb line with
+ε_d from the pilot method, or at minimum record ε_d per receiver beside its branch and crystal. My −0.99 correlation is the
+PHC XO walking with temperature, and the 35,000× ratio is the beat's own lever (3.6 %/ppm). Retired with it: thermal-RC,
+PFM/regulator, supply-modulated delay, and the search for a second frac() process.
+
 ⚠ **REVERSED 2026-09-28 (Caleb, 9d965e3 / be7b004): the feature is COMB-SIDE, not inside the dongle.** Its level is
 controlled by the PHC's `adj` register (−11.4 dBc at adj = 0, −39.2 dBc at +26.6 ppm, one register write, reversible) and its
 frequency is `29.0 Hz/ppm · |adj − 27.2 ppm|` — a BEAT between two processes that coincide at 27.2 ppm, reflecting off zero,
