@@ -2,7 +2,7 @@
 
 **2026-09-28, lead, from Bob's question:** *"Maybe there's another way to do comb detection: look for the PM created by the
 occasional PHC adj step? Would it be hard to mistake for noise? Would it be hard to detect? What if adj is at or near one of
-those places where there is no PM?"* Status: **design + one pre-registered prediction; nothing measured yet.** Confidence
+those places where there is no PM?"* Status: **TESTED 2026-09-28 — the ladder is there** (`docs/measurements/2026-09-28-sawtooth-pm-signature-at-hf-vhf-uhf.md`): satellites at exactly ±8000.0 Hz, −22 dBc at 10 MHz; M=1/M=2 split at 175 MHz; buried at 519 MHz as predicted; f_m = 8000.0 → adj = 0. The "recovers ch22 to within ~6 dB" prediction below is **withdrawn as mis-specified** (a plain fold is blind to a uniform displacement, so it never lost that power); the method's value is the fingerprint and the adj read. Confidence
 tags: derived unless marked.
 
 ## The idea, in its strong form
