@@ -1,8 +1,8 @@
 # Survey abstract — draft 1 (2026-09-22)
 
-> **ION submission requirements (Bob, 2026-09-28): plain text only (no symbols/equations), 500–2,500 words, structured as objectives / methodology / results / conclusions / significance; the text is displayed publicly on the ION program page if accepted.** Details: `ptti-ion-venue-fit.md`, *Submission requirements*. **Plain-text submission draft 2 (2026-09-28): `review-copies/survey-abstract-draft2-plaintext.txt` — 2,449 words, `plaintext_check.py` = 0, ordered objectives / methodology / results / conclusions / significance, charter v1.0 terms (broadcast-backed GNSS, UTC via GPS, 20 ns), no positions.** This markdown remains the working draft with its notes.
+> **ION submission requirements (Bob, 2026-09-28): plain text only (no symbols/equations), 500–2,500 words, structured as objectives / methodology / results / conclusions / significance; the text is displayed publicly on the ION program page if accepted.** Details: `ptti-ion-venue-fit.md`, *Submission requirements*. **Plain-text submission draft 2 (2026-09-28): `review-copies/ptti-survey-abstract-draft2-plaintext.txt` — 2,449 words, `plaintext_check.py` = 0, ordered objectives / methodology / results / conclusions / significance, charter v1.0 terms (broadcast-backed GNSS, UTC via GPS, 20 ns), no positions.** This markdown remains the working draft with its notes.
 
-Companion to `ptti-abstract-draft.md` and non-overlapping with it by construction: that one is
+Companion to `ptti-calibration-abstract-draft.md` and non-overlapping with it by construction: that one is
 **how to calibrate the receiver**, this one is **what to point it at**. Positioning follows
 `survey-talk-proposal.md` — methods-and-criteria, not "a survey of Chicago" — because one site,
 one antenna and hours-not-months cannot support a survey claim, while the *criteria* transfer.

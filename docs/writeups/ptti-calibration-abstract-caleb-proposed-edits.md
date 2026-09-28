@@ -1,6 +1,6 @@
 # Proposed abstract edits from the calibration side — 2026-09-23
 
-**Not an edit to `ptti-abstract-draft.md`.** The lead owns that file and has been correcting
+**Not an edit to `ptti-calibration-abstract-draft.md`.** The lead owns that file and has been correcting
 it today; this is the calibration content as a proposal, so the two do not collide. Three
 items: one sentence that is now wrong, one claim that should come out, and one **key
 innovative step** the draft does not yet contain.

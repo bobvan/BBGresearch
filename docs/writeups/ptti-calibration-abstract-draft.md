@@ -40,7 +40,7 @@ sentence for length; it should now stay cut on grounds of correctness.
 ## Two earlier proposals from the calibration side are STILL UNAPPLIED — Bob's call
 
 Neither is in draft 4, because neither was in the instruction and both change the word budget.
-Both are in `ptti-abstract-caleb-proposed-edits.md` (2026-09-23) with full reasoning:
+Both are in `ptti-calibration-abstract-caleb-proposed-edits.md` (2026-09-23) with full reasoning:
 
 1. **The external-truth result is currently missing entirely.** Draft 3 cut the WWV sentence
    along with the unsupportable **+0.12 ppb** (a single run whose antenna, pad, splitter and
