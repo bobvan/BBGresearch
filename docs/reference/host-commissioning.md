@@ -91,8 +91,34 @@ no in-flight corruption (`docs/design/gnss-failure-classes.md`).
 | 4 | Confirm against a second, independent source | `date -u` vs `ubx.py pvt` (GNSS UTC) to the second; or vs another host | agree to the second |
 | 5 | Persist the check: it belongs in `prerun` and in every run's meta (`nightscan.py` records `t` from this clock — a wrong clock makes the run's UTC deadline unreachable, which is how run3 would have run forever) | `timedatectl` | `System clock synchronized: yes` |
 
-**NewHat, 2026-09-28:** stepped by hand from `pool.ntp.org` at 01:31Z; NTS server set applied ⟶ *see the
-dated line below once applied.*
+**The server set (Bob's homelab list, public Internet, as pasted 2026-09-28; his annotations kept):**
+
+```
+# Public NTP servers supporting Network Time Security:
+server time.cloudflare.com       nts bias -0.0025 # low reachability
+#server ntp1.glypnod.com          nts bias -0.0025 # high jitter, high delay
+server ohio.time.system76.com    nts bias -0.0025 # low jitter, but 2ms offset
+server stratum1.time.cifelli.xyz nts bias -0.0025 # high jitter
+server time.cifelli.xyz          nts bias -0.0025 # high jitter
+server time.txryan.com           nts bias -0.0025 # high jitter
+server ntp1.wiktel.com           nts bias -0.0025
+server ntp2.wiktel.com           nts bias -0.0025
+```
+
+Candidates not yet in the set, from the curated public list (jauderho/nts-servers, read 2026-09-28) —
+North American, worth a trial before FoB1: `time1/time2/time3.mbix.ca` (Manitoba IX, stratum 1, the
+nearest stratum-1 NTS to Chicago on the list), `virginia.time.system76.com` and `oregon.time.system76.com`
+(stratum 2), `nts.amethyst.name` (Raleigh, stratum 2), `time.web-clock.ca` (stratum 1). Only ~60–70
+public NTS servers exist worldwide, so the set is small by nature; Bob's `bias` values are his.
+
+**NewHat, 2026-09-28 (measured):** clock stepped by hand from `pool.ntp.org` at 01:31Z; the set above
+appended to `/etc/ntpsec/ntp.conf` (backup `ntp.conf.bak-20260928`) and `ntpsec` restarted at 02:48:40Z.
+45 s later `ntpq -pn`: all seven NTS servers `reach 1`, stratum 1–3 (`.PPS.`/`.GPS.` on wiktel and
+cifelli), offsets +17…+22 ms (the residual of the hand step) and −1.8 ms (Cloudflare); `ntpq -c nts`
+client sends 7 / recvs good 7 / errors 0; journal `NTSc: certificate is valid … NTS-KE … OK` for each.
+The five lab servers stayed `.INIT.` — unreachable from this subnet, as diagnosed. `System clock
+synchronized` was still `no` at 02:49Z (needs a few polls); verify it reads `yes` before trusting a
+PHC step.
 
 ## 6 · Before the first real run on the host — the fire test
 
