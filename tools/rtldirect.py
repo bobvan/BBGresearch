@@ -69,6 +69,26 @@ def serial_of(index=0):
     _lib.rtlsdr_get_device_usb_strings(index, m, p, s)
     return s.value.decode(errors="replace")
 
+class RetuneModeChange(RuntimeError):
+    """retune() was asked to change the direct-sampling branch. Open a fresh Rtl instead."""
+
+
+def _check_retune_mode(current, requested):
+    """Refuse a branch change inside retune(). Pure, so it is testable without hardware.
+
+    Separated from Rtl.retune so the guard can be FIRED on a constructed case -- a safeguard
+    that exists and passes is not evidence, only one that has fired is.
+    """
+    if requested is None:
+        return
+    if int(requested) != int(current):
+        raise RetuneModeChange(
+            f"retune() refuses to change direct sampling {current} -> {int(requested)}. "
+            "set_direct_sampling must precede the tune and the branch decides which gain "
+            "stages apply, so changing it here would leave a half-configured device. "
+            "Open a fresh Rtl(direct=%d) -- still one open per branch per run." % int(requested))
+
+
 class Rtl:
     def __init__(self, index=0, rate=2.4e6, freq=10e6, direct=0, gain=None, agc=0):
         self.dev=ctypes.c_void_p()
@@ -112,6 +132,51 @@ class Rtl:
     def close(self):
         try: _lib.rtlsdr_close(self.dev)
         except Exception: pass
+
+    def retune(self, freq, direct=None):
+        """Retune the ALREADY-OPEN handle. One open per RUN, not one per capture.
+
+        WHY THIS EXISTS -- it is a reliability fix, not a convenience.  MEASURED 2026-09-27/28
+        on NewHat: a dongle wedges (enumerates, answers control transfers, ZERO bulk
+        transfers) after 2,000 / 2,550 / 3,400 opens on three occasions.  A geometric
+        distribution with sd = mean fits all three from ONE per-open hazard of ~3.8e-4, and
+        the DVB blacklist was installed and confirmed for the third, so the driver re-probe
+        is not the cause.  **Recovery needs VBUS removal** -- USB unbind/bind and
+        re-enumeration do NOT clear it, so the stuck state is in the RTL2832U's own
+        endpoint/FIFO logic, and an unattended node cannot recover itself as wired.
+        Cycling open/close per tune spends ~7 opens per cycle and so wedges in ~380 cycles;
+        one open per run spends ~1 and pushes that out ~700x.  Whichever per-open step is
+        the culprit, doing it two orders of magnitude less often is the deployment answer.
+
+        ⚠ REFUSES A DIRECT-SAMPLING MODE CHANGE.  `set_direct_sampling` must precede the
+        tune (the mode decides what `set_center_freq` programs), and changing branch also
+        changes which gain stages are in play -- so a mode change here would hand back a
+        half-configured device, which is the state RULE 2 exists to forbid.  Open a fresh
+        `Rtl` per branch: that is still one open per branch per run, not one per capture.
+
+        ⚠ THE READBACK IS A CACHED ECHO, NOT A CONFIRMATION.  `rtlsdr_get_center_freq`
+        returns librtlsdr's stored `dev->freq`, so it echoes what was ACCEPTED, not what the
+        hardware realised -- the same caveat this file already records for the gain.  The
+        realised tune truncates onto the DDC grid `f_xtal / 2**22` (6.866 Hz at 28.8 MHz),
+        so the true frequency comes from the crystal and `ddc_offset_hz`, never from here.
+        Verify a retune loop FROM THE DATA; do not trust getter-agrees-with-setter.
+        """
+        _check_retune_mode(self.direct, direct)
+        rc = _lib.rtlsdr_set_center_freq(self.dev, int(freq))
+        if rc != 0:
+            raise RuntimeError(f"rtlsdr_set_center_freq({int(freq)}) failed, rc={rc}")
+        self.freq_req = int(freq)
+        self.freq = _lib.rtlsdr_get_center_freq(self.dev)      # echo, see docstring
+        self.n_retunes = getattr(self, "n_retunes", 0) + 1
+        # UPDATE THE RECORDED OPERATING POINT.  Without this the conditions dict keeps the
+        # freq from __init__ and every post-retune capture is filed under the wrong tune --
+        # the "record the operating point beside every result" failure, made worse because
+        # the record would look complete.
+        self.conditions["freq_hz"] = self.freq
+        self.conditions["freq_hz_requested"] = self.freq_req
+        self.conditions["freq_hz_is_cached_echo"] = True
+        self.conditions["n_retunes"] = self.n_retunes
+        return self.freq
 
     def capture(self, nsamp, bufs=16, buflen=262144, settle=0.25,
                 timeout_factor=4.0):
