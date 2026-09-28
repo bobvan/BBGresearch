@@ -208,6 +208,62 @@ decision — `decisions-that-didnt-feel-like-decisions`. `bbgld`'s gains must be
 
 ---
 
+## 10. PER-ARM LATENCY is as load-bearing as per-arm uncertainty — a delay-limited loop cannot be fixed with gain
+
+**MEASURED on NewHat, 2026-09-28, 55 minutes into the closed loop.** The loop did not converge; it
+**self-oscillates**:
+
+| | |
+|---|---|
+| oscillation period | **219 s** |
+| loop's own natural period, 2π/√ki at ki = 0.001 | **199 s** — ratio 1.10 |
+| peak \|phase\| | **1908 ns** |
+| window medians | 94 → 500 → 116 → 409 → 99 → 502 → 433 → 175 ns |
+| `adjfine` overall slope | only −2.3 ppb/min |
+| squelch / filter events in the whole run | **none**; `accEst` steady at 14 ns |
+
+**It is ringing at its own natural frequency, with a clean arm and no disturbance to blame.** The
+nominal damping is ζ = kp/(2√ki) = **0.696**, which cannot sustain oscillation — so the loop carries
+**extra phase lag** beyond the model. The lag is transport delay in the observation path (GNSS
+receiver → USB → parse → actuate) plus the actuator, and at ω_n = 0.0316 rad/s a delay of 20–30 s
+costs 36–54° of phase margin, which is enough.
+
+**The consequence that matters, and it is counter-intuitive:** tightening the gains makes this
+**worse**. The documented kp=0.704/ki=0.256 give ω_n = 0.506 rad/s — **16× faster** — so the *same*
+transport delay costs **16× more phase lag**. "It is not converging, turn up the gain" is exactly
+the wrong move on a delay-limited loop, and it is the move the numbers invite. This is PePPAR-Fix's
+LQR result again from the other side: **the control law is not the lever.**
+
+**Requirement on `bbgld`, and it is a first-class one I had not written.** Its arms have latencies
+spanning five orders of magnitude:
+
+| arm | observation latency |
+|---|---|
+| GNSS (TM2 over USB) | ~0.1–1 s, and irregular — measured dt histogram 1 s ×332, 5 s ×569 |
+| NTS over WiFi | seconds, with 3.3 ms of path jitter |
+| broadcast SoOP | **a capture plus its analysis** — seconds to minutes |
+| bbgnd corrections | network delay plus bbgnd's own clustering interval |
+
+A filter that treats a delayed observation as current is a loop with unmodelled lag, and it will
+ring exactly as this one does — at its own natural period, with a clean-looking arm and nothing in
+the residuals to indict. So: **every observation carries the timestamp of the instant it describes,
+not the instant it arrived, and the filter fuses retrodictively** (or models the delay explicitly).
+`bbgld`'s bandwidth must then be set by its *slowest load-bearing arm's* latency, not by the
+precision of its best arm — which inverts the intuition that a ps-class SoOP arm should make the
+loop fast.
+
+⚠ And the observation cadence is **irregular**, which is the same hazard one level down: a servo that
+assumes a fixed `dt` per sample mis-scales its integral when samples arrive at 1 s and 5 s in the
+same run. `bbgld` must use *actual elapsed time* between observations, never an assumed interval —
+which is the same conclusion as "a device-supplied counter is not a time base" (#6) reached from the
+control side rather than the measurement side.
+
+**Reporting note, mine.** I twice told Bob the loop was "holding at ~70 ns". 70 ns was one
+favourable window's median, taken 210 s in; the run's peak excursion is 1908 ns and its window
+medians vary 5×. **I reported a transient as a steady state** — the error #9 warns about, committed
+in the same session that wrote #9, and the thing that caught it was a monitor sampling on a schedule
+I did not choose rather than at a moment I did.
+
 ## What to KEEP from `tm2servo` — the parts that earned their place
 
 - **The `PIServo` integral pre-load**, and the recorded lesson that *the sign of a pre-load is part
