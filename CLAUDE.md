@@ -241,7 +241,7 @@ catch, which is why this needs a rule rather than better error handling.
      lines. ⚠ **It is DRIVER state, not hardware (Caleb, 2026-09-27):** any igb reset — `ip link set up`,
      `ifup`/`dhclient`/NetworkManager, an MTU change, `ethtool -K`, a Tx-timeout reset, resume — runs
      `igb_ptp_reset()`, which zeroes `TSAUXC`/`TSSDP` and un-arms EVERY PEROUT and EXTTS, while `pins/*`
-     keeps printing them armed. So step 3 never substitutes for step 2; after any of those, RE-ARM and re-prove. Nothing did this before 2026-09-20, so *every earlier measurement's SDP state
+     keeps printing them armed. **And a PHC clock STEP (`clock_settime`) kills the FREQUENCY-mode PEROUT (SDP1 comb) while the target-time one (SDP0 PPS) keeps pulsing — measured 2026-09-28 (Survey), no link event involved, sysfs still `2 1`: so STEP FIRST, THEN ARM.** So step 3 never substitutes for step 2; after any of those, RE-ARM and re-prove. Nothing did this before 2026-09-20, so *every earlier measurement's SDP state
      is unrecoverable* — we cannot now say whether the 10 MHz comb figures from that
      morning had a PPS present, which leaves a third uncontrolled variable in a comparison
      that already had two.

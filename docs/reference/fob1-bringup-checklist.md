@@ -40,6 +40,20 @@ hardware — while `/sys/class/ptp/ptp0/pins/*` is DRIVER state and keeps printi
 `ifup`, `dhclient`, NetworkManager, an MTU change, `ethtool -K`, a Tx-timeout reset, resume, probe. **After ANY of them:
 re-arm SDP0/SDP1 with `sdpout.py --align` and re-prove from the RF (§3).** Assert in prerun that runtime PM is off on the
 i210 (`power/control = on`). (Link-down by itself does NOT reset — SYSTIM runs with the PHY down, measured.)
+**⚠ A PHC clock STEP is a separate trigger, and it is SELECTIVE (Survey, 2026-09-28 03:36:27Z, measured):** Caleb's
+`clock_settime` step of +1,138,076.346 s killed the **frequency-mode PEROUT (SDP1, comb)** on both dongles' direct captures at
+that second — HF 10 MHz raw fold 26.1/25.7 → 0.7 dB (BBG0), 16.8/18.2 → 0.5 (NESDR1), first post-step peaks at chance on every
+direct tune — while the **target-time PEROUT (SDP0, PPS) kept pulsing** (the F9T still time-marks it) and sysfs still read SDP1
+`2 1`. Not a link event, not an igb reset: the step alone. Mechanism open (Caleb). **So the order in §2 is STEP FIRST, THEN
+ARM, then prove** — an arm before the step is an arm you will lose, and the driver will not tell you. The blocks between the
+step and the re-arm are a comb-free antenna-only control set.
+
+| event | SDP0 PPS (target-time) | SDP1 comb (frequency) | EXTTS | sysfs `pins/*` |
+|---|---|---|---|---|
+| link-down alone | survives | survives | — | truthful |
+| any igb reset (`ip link up`, ifup/dhclient/NM, MTU, `ethtool -K`, Tx-timeout, resume) | **gone** | **gone** | **gone** | still says armed |
+| PHC clock step (`clock_settime`) | survived (edge placement UNVERIFIED — see §2.2) | **gone** | survived (TM2 kept arriving) | still says armed |
+| `func=NONE` release | n/a | latches high/low/high-Z, reloads combiner | — | truthful |
 
 **NEXT ACTION — after Survey's run1 has stopped (12:15Z or its STOP file): `~/term_baseline.sh` on NewHat (Caleb).** BBG0's terminated baseline before it leaves FoB0: Survey's `nightscan.py` UNCHANGED, `--antenna` naming
 the 50 Ω load — same rate, samples, Welch 2048-pt Hann at 1 kHz bins, DC mask, edge gate and `median_dbp`, so
@@ -177,13 +191,20 @@ different hardware.
    wrong-second trap. ⚠ Files NewHat wrote while its clock was 13 d stale carry Sep-14 mtimes (run3's first file: 09-14 21:23Z =
    09-28 01:31Z + 13 d 4 h 7 m 55 s, matching to 18 s); anything sorting or windowing NewHat files by mtime across the step
    mis-orders them. **AND require the RATE, not just the offset** (Caleb, 2026-09-28): read PHC − REALTIME twice ≥ 200 s apart
-   and fit a slope — NewHat's PHC free-runs at **−21.69 ppm ± 0.10 (slow), 1.87 s/day**; a +37 s check passes instantly on a
+   and fit a slope — NewHat's PHC free-runs **17.83 ppm slow vs GNSS, 1.54 s/day** (Caleb's corrected figure; the earlier −21.69 ppm
+   was measured against a system clock that was itself still slewing); a +37 s check passes instantly on a
    clock about to walk off, so the offset check alone certifies a node that fails in transit (the wrong-second trap one level
    up). **A bare step is not the fix — the step and the SERVO bring-up are one action:** step once, start `tm2servo`, arm, prove
-   the comb from the RF (§3). **IN PROGRESS 2026-09-28 ~05Z under Survey, on Bob's direct instruction** ("wiring fixed, EXTINT sees
-   SDP0's PPS, set up NewHat to tune the PHC frequency that way, step to get close if needed") — so the servo input is the F9T
-   timestamping the PHC's OWN SDP0 pulse via EXTINT (TIM-TM2), the `field-phc-is-the-gpsdo` design; ts2phc stays off. Caleb to
-   confirm TM2 arrival; ONE of them runs tm2servo, never both. **Never step the PHC while anyone is RETAINING RAW that contains the comb** — the binding test is
+   the comb from the RF (§3) — **in that order: the step kills the frequency-mode PEROUT (table in §0).** **DONE — the step
+   (Caleb, on Bob's direct instruction: "wiring fixed, EXTINT sees SDP0's PPS, set up NewHat to tune the PHC frequency that way, step to
+   get close if needed"): 2026-09-28 03:36:27Z (REALTIME 1790566587), +1,138,076.346 s; post-step PHC − REALTIME +36.999905 s;
+   TIM-TM2 arriving, accEst 14–17 ns; logged into run5's records with pre/post readings.** The servo input is the F9T timestamping
+   the PHC's OWN SDP0 pulse via EXTINT (TM2), the `field-phc-is-the-gpsdo` design; ts2phc stays off; Caleb runs tm2servo, one
+   runner only. ⚠ **"SDP0 survived" means it kept pulsing, NOT that its edge is on the second:** a target-time PEROUT armed
+   before a step of x.346 s keeps its OLD alignment unless the driver re-targets it, so its edge may now sit +0.346 s (or
+   −0.654 s) from the true second while TM2 happily time-marks it. **Read TM2's fractional second: it must be .000 to within the
+   arm's precision; if not, re-arm SDP0 with `sdpout.py --align` before trusting the PPS as a second marker** (the comb-to-PPS
+   offset is re-measured anyway, but a PPS off-second is the wrong-second trap in a new coat). **Never step the PHC while anyone is RETAINING RAW that contains the comb** — the binding test is
    retained raw, not who holds the comb lock and not whose derived figures use it: a lock and a result both miss raw that
    outlives the campaign, and the discontinuity is unrecoverable from it afterwards. Log the exact second to whoever holds raw.
    ⚠ **The servo's INPUT is unverified** as of 2026-09-28 03Z: no EXTTS armed (SDP2/SDP3 `0 0`), and whether the F9T's PPS
