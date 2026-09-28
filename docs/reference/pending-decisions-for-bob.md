@@ -19,7 +19,7 @@ list that no longer describes what is pending is worse than no list, because it 
 | 3 | **PTTI abstract: restore the external-truth sentence** (+15 ppb / 260×, ~45 words) | editorial call on his abstract | **deadline ~2026-10-02** |
 | 4 | **PTTI abstract: add the 22-bit tune-truncation step** (~90 words) | same | same deadline |
 | 5 | **History rewrite for the DPA locating distance?** | it is a distance to a named navaid, i.e. about *his residence* | the phrase is gone from the tree (`ae6c14b`) but remains in every earlier commit, and a private→public flip exposes all history |
-| 6 | **Authority: may the lead correct FACTUAL errors in `CLAUDE.md` unilaterally?** | it is his file and his boundary | until ruled, the answer defaults to whichever agent moves first |
+| 6 | **Authority: may the lead correct FACTUAL errors in `CLAUDE.md` unilaterally?** | it is his file and his boundary | until ruled, the answer defaults to whichever agent moves first — **and it keeps being exercised.** Instances so far, all self-declared as fact-fixes rather than new guidance: the `direct=2`-for-all-RTL-SDRs row (`522473b`), and on 2026-09-27 **RULE 1 step 3 plus the do-NOT-bounce-the-NIC line**, rewritten by the lead to say the pin dump is DRIVER state that any `igb_reset()` invalidates while it keeps printing `2 1`. That second one is load-bearing and I think it is RIGHT — the old text claimed a capability the pin dump does not have — which is exactly why the ruling matters: **the unruled default is producing good edits, so nothing forces the question, and the precedent accumulates silently.** Deciding it cheaply now is worth more than deciding it after a bad one |
 | 8 | **Should `tm2servo.py` ENABLE UBX-TIM-TM2 itself, or refuse to start without it?** | it mutates a shipping receiver's configuration, and whether a servo may write to its own reference is his call | **FoB1 deploys 2026-09-27.** `tm2servo` is the planned PHC discipline there and it only READS TM2; on a receiver with TM2 off it waits forever on an error signal nobody turned on, and that reads as "not converged yet". NewHat's F9T happens to have it enabled already (`CFG-MSGOUT-UBX_TIM_TM2_USB = 1`), so the deployment is not blocked — but the next receiver is a coin flip. `ubx.py tm2on` now exists as the manual path; the refuse-to-start option costs nothing and writes nothing |
 | 9 | **Record the CARD, not just the host, in every state doc** — and does the lead amend `CLAUDE.md` for it? | it is a change to the shared instruction file, i.e. #6 again | NewHat's i210 turned out to be a different card from the one the record names (`001b21f04ae4`, not `001b21efd8bf` — which is in MadHat now). Two measurements filed under two HOST names were **one card**, and the tick document's "identical silicon" phrase is therefore weaker than the truth. Nothing in the record could have caught it, because nothing recorded the card. The fix is one line beside the pin state RULE 1 already demands: `cat /sys/class/ptp/ptp0/clock_name` |
 | 7 | **Disposition table — the irreversible tier** | destructive/config actions on the shared store | the reversible un-indexing is done; this tier is untouched |
@@ -40,6 +40,66 @@ as accepted is fine; one that is merely unnoticed is not. Either answer wants a 
 The distinction that holds either way is **fact versus structure** — correcting *"only the Q
 branch is wired"* is a different act from splitting the table or un-tracking the file.
 
+## Proposed RULE 2 — Bob's own suggestion, drafted for his wording (2026-09-27)
+
+Bob: *"Even if the PHC is turned on at boot, what if the guy who used the PHC before you left it
+turned off? If code can't run unless the PHC is set a certain way, it should start by setting the
+PHC in the way it needs. Maybe this should be RULE 2?"*
+
+**I think yes, and that it is genuinely distinct from RULE 1 rather than a corollary** — which is
+the test for earning its own number.
+
+| | RULE 1 | proposed RULE 2 |
+|---|---|---|
+| distrusts | **your own** claim about hardware (`COMB = 32000` in a script) | **the previous user's** state — and the previous user is usually you, minutes earlier |
+| failure mode | a plausible number from an unverified claim | a result that is a function of **who ran before you** |
+| remedy | arm, then **prove from the RF** | **establish** every state you depend on, at the top, idempotently |
+| satisfied by | checking and aborting | **not** aborting — setting it |
+
+They compose in order: **establish (2), then prove (1).**
+
+### Draft wording
+
+> **RULE 2 — ESTABLISH THE STATE YOU DEPEND ON. DO NOT INHERIT IT.**
+> If your code cannot run unless the hardware is in a particular state, **set that state at the
+> start of the run.** Assume the previous user left it wrong, because a PEROUT does not survive a
+> reboot, any `igb` reset silently zeroes `TSAUXC`/`TSSDP`, a released pin latches at an undefined
+> level, and nothing on any host re-arms any of it.
+> **Set everything the result depends on — not just the thing you are measuring.**
+> And **depend on nothing you did not either SET or RECORD**: pin state, frequency and gain are
+> settable, so set them; a pad value, a cable route, a whip length or a tool version are not, so
+> record them beside the result.
+> You are also somebody's previous user: **leave the bench in a defined state, never in `NONE`.**
+
+### The instance, and it is mine
+
+2026-09-27: a 2×2 sweep measuring the comb on SDP1 **released SDP0** before each test, because SDP0
+was "not what I was measuring". `func=NONE` latches, presents the resistive combiner an undefined
+load, and moves the comb by a measured **−3.5 dB** (12 dB across runs, sign reversing). **Two false
+negatives were published and retracted** off the back of it, including the headline of a committed
+measurement page. The rule that would have prevented it is one I wrote three days earlier — so the
+gap was not knowledge, it was that "the state I am not measuring" did not feel like a precondition.
+That is exactly what a rule is for.
+
+Second instance the same day, at the other end: NewHat rebooted for transport and came up with all
+four pins `NONE`, with **no systemd unit, no crontab, nothing in `rc.local`** to re-arm them. As
+packed it would have reached FoB1 with no watermark and nothing to turn it on.
+
+### Mechanism, so it is not just advice
+
+`tools/require_signals.py::establish(dev, comb_hz, pps_hz)` — releases both pins, arms both,
+settles, reads back, and **returns the dict it established** for the caller to record. Idempotent;
+safe at the top of every run. Both pins are set unconditionally whichever one the caller cares
+about, which is the clause above enforced in code rather than remembered. Selftest green (15 checks).
+
+### ⚠ What RULE 2 must NOT be read to license
+
+**Do not re-arm periodically to defend against loss.** Re-arming moves the comb epoch, and
+CLAUDE.md already forbids re-arming inside a campaign — our own scripts doing so injected
+block-to-block shifts into overnight data. So: **establish once at the start of a run; detect loss,
+never silently repair it.** And detection cannot be sysfs, because pin state is *driver* state that
+survives the hardware forgetting — which is what makes RULE 1 still necessary after RULE 2 has run.
+
 ## Proposed CLAUDE.md recognition-table rows — structural, so Bob's
 
 The lead correctly declined to add these himself: a **new row is new guidance**, which is
@@ -49,6 +109,8 @@ authority ruling. Recorded here as drafts.
 | if you are about to… | reach for | because |
 |---|---|---|
 | **trust any DECLARED CONSTANT that describes hardware** — a pad or attenuator value, a gain, a configured pulse width, a crystal frequency | **VERIFY IT AGAINST THE HARDWARE, as a precondition** — step the pad and watch the level move; measure the pulse and compare with the declared width | a declared pad is a *claim about hardware* and nothing checks it unless you make it — RULE 1 one layer out from the pins. On 2026-09-26 in-line SMA attenuators with tiny markings read 30+2 dB where 1+2 was believed, so a nominal 30 dB change moved the comb by ±0.5 dB and two legs nominally 3 and 33 dB differed by 5.6 dB. The comb's own linearity in pad **is** the attenuator calibration (10.00 and 10.06 dB per 10 dB over 20 dB) — it is a **precondition**, not a result. And test a pad by **ADDING** a known one in series, never by removing one: removal put +4 to +11 dBm onto an RTL2832U direct-sampling input, five to twelve times over full scale, continuous, tuner bypassed. Additive can only lower the level, needs no knowledge of what is fitted, and localises the path. Bob caught the removal hazard. ⚠ **AND A SECOND INSTANCE THE SAME DAY, in a different subsystem:** `ts2phc.pulsewidth` is declared 5,020,000 ns to match a GNSS PPS pulse **measured once** on 2026-09-21. `igb` cannot do single-edge EXTTS, so `extts_polarity both` is forced and that declared width is load-bearing — it is what discards the unwanted edge. On 2026-09-26 the failure it caused in September **recurred with the corrected value in place**: offsets peaking on the pulsewidth and its midpoint, freq to −3.5 ppm, `s2` throughout, for twenty minutes. A declared constant matching a one-off measurement goes stale when the hardware changes, and nothing reports it. **Two instances, one day, two subsystems, one shape: a constant in a configuration standing in for a measurement, with nothing re-checking it, producing confident non-erroring output.** And where the dependence cannot be removed — as here — verify-once becomes MONITOR |
+| **choose the next measurement when a chain has several suspects** | **move to the axis where the rival hypotheses PREDICT DIFFERENT THINGS — do not try to make the current measurement better** | Caleb + the lead, 2026-09-27, from **three cases in one week that each settled in minutes what a conditioned estimator had argued about for hours.** (1) **Survey's 190 MHz fold** for the PEROUT tick: 8 ns and 16 ns predict the SAME `f_m`, so no `f_m` measurement could ever separate them — sideband ORDERING across tunes does, with M coming from `n` alone. (2) **Bob's low-FM test** for the UHF comb null: 1/n rolloff and a hard threshold predict the same null AT UHF, so no measurement at UHF separates them — an order-of-magnitude step down in frequency predicts +15.4 dB under one and nothing under the other (measured +0.49, rolloff refuted). (3) **Caleb's ADC-liveness sweep** for NESDR1's branch: 'unwired' and 'faulty' predict the SAME dead constant, so the signature separates nothing — the FREQUENCY DEPENDENCE does, because unwired is uniformly stuck and connected-then-cut-off is not. ⚠ **The lead first proposed this as "reach for the observation that needs none of the chain to be working", and that is true of case 3 ONLY.** Cases 1 and 2 both ran through the very comb-line estimator that was in doubt; what they removed was the DEGENERACY, not the instrument. Adopting the stronger phrasing would have ruled out two of its own three examples — the over-generalisation this table's top row exists to catch, in a rule about how to choose experiments. **What all three share is a DEGENERACY BROKEN, not an instrument bypassed.** The practical test: write down what each rival hypothesis predicts for the measurement you are about to take; if the predictions are the same number, that measurement cannot help however well you run it. Corollary and special case: the already-drafted *change the exponent, not the scale* row. |
+| **test a hypothesis of the form "the effect is too SMALL to see"** | **change the EXPONENT, not the SCALE** — move the independent variable the proposed mechanism scales with, and say the scaling law out loud first so someone else can pick the lever | Caleb, 2026-09-27, and **twice this week the discriminating experiment was chosen by someone who did not hold the hypothesis.** I proposed that the comb's absence at UHF was 1/n harmonic rolloff, and my next step was a **pad change** — which tests whether more level overcomes the limit, not whether rolloff is the cause: a null that a bigger signal cures is consistent with *every* too-small hypothesis and distinguishes none of them. Bob instead asked for the **low end of FM**, an order of magnitude down in frequency, which moves `n` by 5.90 (+15.4 dB) and makes the prediction falsifiable. Pre-registered +8..+16 dB, measured **+0.49** — refuted, and the cause turned out to be a ~10 dB frequency-dependent loss in the watermark branch, which no pad would have found. Survey's 190 MHz fold for the PEROUT tick was the same shape a few days earlier: the person holding a hypothesis reaches for the knob that would *rescue* it, and someone else reaches for the axis that would *kill* it. **The transferable habit is therefore linguistic and social, not analytical:** write the scaling law ("if this is 1/n, then X at frequency Y") in the message where you state the hypothesis — stating it exposes the lever to a reader who is not invested in the answer, which is how both of these got decided. Full record: `docs/measurements/2026-09-27-the-uhf-vhf-comb-null-is-newhats-chain.md` |
 | **compare two receivers' sensitivity** | **set and record the GAIN CONFIGURATION on both, including in direct-sampling mode** | `tools/rtldirect.py` set tuner gain mode only when `direct == 0` and did not bind `rtlsdr_set_agc_mode` at all, so direct-sampling captures inherited an unset, unrecorded and — since librtlsdr has no getter — **unreadable** AGC state. That made a 56.6 dB dongle-to-dongle difference uninterpretable. **An AGC has a tell: peak pinned at exactly full scale, and OFF-brackets that disagree between captures.** Both were present on the louder unit and neither on the quieter one. Bob asked the question that found it |
 
 ### Proposed as an AMENDMENT, not a new row — CLAUDE.md line 280
