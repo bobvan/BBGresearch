@@ -119,6 +119,29 @@ from σ_x (seconds) without the surrounding sentence. **Write `20.2σ`, `ADEV`, 
 
 ## The bench
 
+⚠ **"THE BENCH" IS RETIRED AS A UNIT OF CONTENTION (Bob, 2026-09-27).** It was unambiguous while
+FoB0 had one measurement host. It no longer is: **MadHat and NewHat both live at FoB0, with more
+hosts expected**, and on 2026-09-27 NewHat moved to a table in the back yard while MadHat stayed in
+the lab. So *"take the bench"*, *"the bench is free"*, *"hand the bench over"* now each name an
+unknown set of hardware.
+
+**Say what you are contending for, and name it:** a **radio** (by serial — `rtl-BBG0`, `usrp`), a
+**host** (`MadHat`, `NewHat`), an **antenna** (which whip, which feed, which length), or a
+**reference** (which host's comb, which PHC). Contention is over those individually; there is no
+object that is "the bench".
+
+**And this has a mechanical consequence that was silently wrong, not merely vague:** `radiolock` is
+an **flock on one host's own filesystem**, so `device="comb"` is **HOST-wide, not bench-wide** —
+`comb` on NewHat and `comb` on MadHat are *different locks over different hardware*, and holding one
+says nothing about the other. CLAUDE.md's `use a radio` row said *"the hive shares one bench"* and
+*"`device="comb"` is bench-wide"*; both were true of a one-host lab and are corrected as of
+2026-09-27. Two agents can now hold "the comb" simultaneously and both be right.
+
+**The section heading below is legacy.** Read it as *"the measurement hardware"*, and read any
+older document's "the bench" as *"whichever host that document was written about"* — which for
+anything before 2026-09-22 is NewHat, and between 09-22 and 09-27 is MadHat.
+
+
 - **PHC** — PTP Hardware Clock; here the Intel i210's, disciplined by `ts2phc` from the
   GNSS PPS, and the source of both watermark components via its SDPs.
 - **SDP / PEROUT / EXTTS** — the i210's Software-Definable Pins. PEROUT = periodic output
