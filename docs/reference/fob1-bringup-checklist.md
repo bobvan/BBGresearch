@@ -117,6 +117,17 @@ different hardware.
 
 ## 2 · PHC discipline — EXTINT servo, no ts2phc
 
+0. **WALL CLOCK FIRST — verify system time against a REACHABLE NTP source before anything below** (Survey, measured 2026-09-28
+   01:28–01:31Z, NewHat outdoors in the FoB1 network configuration): the Pi has no RTC battery; at boot `rpi-rtc` set 1970,
+   systemd advanced only to the last saved timesync stamp (**13 days stale**), and `ntpsec -g` never stepped because **every
+   server in `/etc/ntpsec/ntp.conf` is a lab host on the wired subnet, unreachable from the WiFi subnet** (`ntpq -pn`: all
+   `.INIT.`, reach 0) while `pool.ntp.org` answers. Stepped by hand at 01:31Z; ntpd still has no reachable server, so the clock
+   free-runs. **This WILL recur at FoB1 unless `ntp.conf` gets a server reachable on that network — a public pool fallback, or a
+   route/DNS to the lab NTP over the VPN — Bob's decision.** Verify: `ntpq -pn` shows a reach > 0 peer, and `date -u` agrees with
+   the GNSS (`ubx.py pvt`) to seconds. **Why it gates §2.2:** the PHC's one allowed initial step comes FROM system time — on a
+   13-day-stale clock that step is 13 days wrong and the servo then "converges" from there. Full row with commands:
+   `docs/reference/host-commissioning.md` (WALL CLOCK). ⚠ Every timestamp read off NewHat between its outdoor boot (~21:20Z
+   2026-09-27 real) and 01:31Z is on the wrong clock: add +13 d 4 h 7 m 18 s.
 1. **Arm SDP0 with `sdpout.py … --align`** (an unaligned PEROUT on the i210 starts late or never). Never `phcout.py`.
 2. **Initial acquisition may need ONE step** (Bob, 2026-09-26, softening "never step"): with ts2phc gone the
    PHC starts wherever it is, and a frequency-only servo cannot slew across seconds. Get system time from
