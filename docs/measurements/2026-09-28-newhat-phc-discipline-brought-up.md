@@ -143,3 +143,55 @@ that a safeguard which merely passes is not evidence.
 - [[ts2phc-wrong-second-trap]], [[dont-hand-roll-phc-discipline]] (one initial step allowed when
   too far to slew — 13 days is emphatically that), [[correct-end-state-dangerous-interval]],
   [[field-phc-is-the-gpsdo]].
+
+
+---
+
+## ⚠ CORRECTION 2026-09-28 — the free-run rate is ~−24 ppm, NOT −17.832 ppm. My TM2 fit used `count` as a time base.
+
+**Three independent methods agree, and mine was the outlier:**
+
+| method | PHC free-run rate | |
+|---|---|---|
+| comb-grid slope + ch22 pilot correction, two receivers (Survey) | **−24.10 / −24.15 ppm** | agree to 0.05 ppm |
+| **the servo's own `adjfine` in closed loop** | **+23.50 ppm of correction** | i.e. cancelling −23.5 ppm |
+| PHC vs the NTS-locked system clock (mine) | −21.685 ppm | ~10 % low |
+| **PHC vs GNSS via TM2 phase walk (mine)** | **−17.832 ppm — WITHDRAWN** | **26 % low** |
+
+**Cause: I fitted TM2 phase against the message's `count` field and labelled ns-per-count as
+ns-per-second.** `count` advances **~1.35 per second** on this receiver (increments of 1 and 2
+between consecutive messages; 120 counts across 90 messages in 90 s), so the slope read low by
+exactly that factor: 17.832 × 1.352 = 24.1 ppm, which is what the RF says.
+
+**I had written the warning and then broke it in the same session.** From the message that reported
+this very number: *"the `count` field went from monotonic to apparently random across the step …
+whatever that column is, it is not a usable edge counter. **Do not use it as a time base in any
+fit**"* — and the fit that produced −17.832 used it as the time base. Flagging a hazard does not
+disarm it; the fix has to be in the code that runs.
+
+**And the independent check was in my own first output.** The very first servo reading said
+*"adjfine +24,177 ppb (17,832 ppb is the free-run error it must cancel)"*. A 6,300 ppb disagreement
+between the commanded correction and my measured error was printed on screen, and I explained it away
+as the servo not having settled. **In closed loop `adjfine` IS the free-run error**, so the servo was
+telling me the answer continuously for two hours. *"Trust a number that agrees with a previous one →
+suspect it"* has a mirror this time: a number that **disagrees** with an independent one is a finding,
+not a nuisance to be explained away.
+
+**The irony worth recording:** I withdrew the 21.685 ppm system-clock figure as contaminated by a
+still-slewing reference and promoted the 17.832 ppm one because its reference was GNSS. The
+contaminated one was within 10 % of the truth; the "better-referenced" one was 26 % low. **A superior
+reference does not survive an inferior time base**, and I discarded the more accurate measurement in
+favour of the more principled one.
+
+### Ringing is NOT indicated — that hypothesis is refuted too
+
+~1.35 counts per second suggested spurious EXTINT edges (the documented F9P signature: +180–400 ns
+late edges, 24.8 % of edges, **strictly one-directional**). **Refuted from the servo log**, 7,945
+samples: phase about its median splits **3,970 above / 3,959 below**, |p99|/|p1| = **0.85**, skew
+(mean − median) = −16.6 ns. A one-sided late population would be unmistakable and is absent. So the
+extra counts are **not** spurious edges; `count` is simply not a 1 Hz edge counter in this firmware —
+consistent with it going non-monotonic across a time step — and its meaning remains unidentified.
+
+**What this does NOT change:** the limit cycle (~500 ns rms, ~600 s) and the ~41 s of implied loop
+delay stand — they were measured from phase and `adjfine`, neither of which used `count`. The lesson-10
+latency conclusion is unaffected.

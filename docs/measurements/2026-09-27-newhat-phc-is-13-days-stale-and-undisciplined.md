@@ -55,7 +55,7 @@ PHC − REALTIME   −1138038.299322 s  →  −1138038.303675 s
 slope            −21.685 ppm        1σ ≈ 0.10 ppm
 ```
 
-**The i210 XO is SLOW by 21.7 ppm**, i.e. **−1.87 s/day**. (My own first output labelled this
+⚠ **SUPERSEDED — see the 2026-09-28 correction below.** This section read *"the i210 XO is SLOW by 21.7 ppm"*, i.e. **−1.87 s/day**. (My own first output labelled this
 "PHC fast" — the arithmetic was right and the word was wrong: PHC − REALTIME growing *more*
 negative is a slow PHC.)
 
@@ -120,3 +120,21 @@ campaign and the discontinuity cannot be recovered from it afterwards.
   days is emphatically that case.
 - `docs/reference/pending-decisions-for-bob.md` — the F9T-PPS-to-SDP3 wiring question gates
   the servo bring-up.
+
+
+## ⚠ CORRECTION 2026-09-28 — the rate is ~−24 ppm; both of this page's estimates were low
+
+Three independent methods (comb slope + pilot on two receivers; the servo's closed-loop `adjfine`;
+Survey's per-capture grid fits) put the PHC free-run rate at **−23.5 to −24.15 ppm**. This page's
+21.685 ppm (vs the NTS system clock) is ~10 % low, and the 17.832 ppm I later promoted as
+"GNSS-referenced" is **26 % low and withdrawn** — it fitted TM2 phase against the `count` field,
+which advances ~1.35 per second, so ns-per-count was reported as ns-per-second.
+
+Full account, including why the servo's own `adjfine` was the available check and was explained away:
+`2026-09-28-newhat-phc-discipline-brought-up.md`, "CORRECTION 2026-09-28".
+
+**The section above claiming the rate is "NOT pinned — three estimates disagree" was right that they
+disagreed and wrong about why.** It attributed the spread to a slewing reference and an unsettled
+servo. The actual cause was a time-base error in one estimate; with that fixed, the remaining
+methods agree to 0.05 ppm and the quantity is well determined after all. **"They disagree, so quote
+a range" was the wrong response — the right one was to find which estimator was broken.**
