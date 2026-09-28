@@ -142,6 +142,23 @@ with a measured instance is arguably a fact-fix, which the lead may do under the
 Adding a new **imperative** to the action cell is new guidance, i.e. structural. This proposal does
 both, so I have treated the whole thing as structural and brought it here rather than splitting it.
 
+## Two more proposed recognition rows — from the NewHat PHC finding (Caleb, 2026-09-28)
+
+Both are new rows, so they are structural and therefore Bob's under rule 8; the evidence is in
+`docs/measurements/2026-09-27-newhat-phc-is-13-days-stale-and-undisciplined.md`.
+
+**Row A — a gate on an OFFSET certifies an instant, not a property.**
+
+| if you are about to… | reach for | because |
+|---|---|---|
+| gate a deployment / handover on a clock OFFSET being correct (`PHC − REALTIME = +37 s`, "synchronized: yes") | **also measure the RATE — two reads ≥200 s apart and a slope** | Caleb, 2026-09-28: NewHat's checklist required +37 s before and after the one initial PHC step, and that check **passes instantly on a PHC walking off at 21.7 ppm** (−1.87 s/day, measured). An offset gate certifies the moment it ran; travel readiness, holdover and "is the servo working" are all rate questions, and the node would have shipped Thursday ~3.5 s out with every gate green. Same shape as `ts2phc-wrong-second-trap` one level up: the instantaneous reading is correct and the property it is supposed to assure is not. **The offset and the rate are independent defects and a step fixes only the first** |
+
+**Row B — "may I disturb shared state" is decided by RETAINED RAW, not by locks.**
+
+| if you are about to… | reach for | because |
+|---|---|---|
+| step the PHC, re-arm the comb, or otherwise move a reference EPOCH, and you have checked that no one holds the lock | **ask who is RETAINING RAW THAT CONTAINS IT** — a lock and a derived result both miss this | Caleb, 2026-09-28: a PHC step on NewHat cleared every existing test — the comb lock was FREE, Survey held only the two dongles, and nothing she derives uses the comb — yet her BBG0 `direct=2` HF **raw contains the comb** (+9.50 dB at 6.432 MHz), so each step writes an unrecoverable comb-epoch discontinuity into kept data. `radiolock` governs USE for a duration and a change notice governs STATE that persists; **neither covers data already on disk that encodes the state you are about to move.** Retained raw outlives the campaign that took it — which is the whole reason we retain it — so it is the longest-lived claim on a reference epoch, and the cheapest accommodation is to batch the disturbance into one event and log the exact second to whoever keeps the raw |
+
 ## Resolved (kept, so the list is not read as longer than it is)
 
 | decision | how it resolved |

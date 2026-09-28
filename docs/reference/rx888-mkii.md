@@ -135,3 +135,84 @@ NooElec "cannot do HF" entry taught us to check rather than inherit.
 **Order of work, revised by the above:** get `librx888` + the mk2 firmware, prove enumeration at
 SuperSpeed (`speed == 5000`), take the **HF** terminated baseline at a modest rate, and treat VHF as
 blocked on a tuner driver rather than on the bench.
+
+---
+
+## 2026-09-27 evening — the FX3 will not stay on the bus, and NEITHER of my two earlier "the firmware doesn't bring up USB" readings was tested
+
+**Status: the upload has never actually run against the hardware.** Three attempts, three
+`LIBUSB_ERROR_NO_DEVICE` at `rx888_open`. I had been reading that as *the image loads and the
+new personality fails to enumerate*. It is not. It means the device was **already gone from the
+bus** when the uploader tried to claim it.
+
+### The control that settles what the message means
+
+Run the identical command with the device **provably absent** (`lsusb -d 04b4:` empty):
+
+```
+$ lsusb -d 04b4:                      # confirmed ABSENT
+$ ./rx888_stream -f firmware/SDDC_FX3.img -s 32000000 -v
+rx888_stream: rx888_open: LIBUSB_ERROR_NO_DEVICE
+```
+
+**Bit-identical to what all three "real" attempts printed.** So the message carries no
+information about the firmware, the image format, the USB speed, or the port — it is the
+absent-device message, and I had been reading a diagnosis into it.
+
+Ruled out at the same time: this is *not* a wrong-PID usage error. `librx888.c` tries the app
+PID and falls back to the boot PID (`find_device(ctx, RX888_PID_APP, …)` at :229, then
+`RX888_PID_BOOT` at :237), so a DFU-mode device is a device it knows how to open.
+
+### What the bus log actually shows
+
+```
+20:22:05  usb 3-1: new high-speed USB device number 88   04b4:00f3  (DFU)
+21:23:15  usb 3-1: USB disconnect, device number 88          lived 61 min
+21:25:25  usb 3-1: new high-speed USB device number 89   04b4:00f3
+21:35:28  usb 3-1: USB disconnect, device number 89          lived 10 min
+21:43:22  usb usb4-port1: config error
+21:56:19  usb usb4-port1: config error
+21:56:23  usb 3-1: new high-speed USB device number 94   04b4:00f3
+21:57:38  usb 3-1: USB disconnect, device number 94          lived 75 s
+          …and nothing since: port 3-1 unbound, device absent 8 s and 5 min later
+```
+
+Two things in there that matter:
+
+- **It leaves the bus and does not come back.** Every recovery so far has needed a physical
+  replug. On the last one, `lsusb` found it present at the top of my command and the uploader
+  got `NO_DEVICE` seconds later — so it dropped off in the window between a sysfs read and a
+  libusb open. The clean `USB disconnect` with no accompanying `-71`/reset/babble line is what
+  the host prints when the device simply stops answering.
+- **`usb usb4-port1: config error`, twice, each time 4 s before a high-speed enumeration.**
+  `usb4` is the SuperSpeed root hub for the *same physical port* as `usb3-1`. So on every plug
+  event the SS link fails to configure and the device falls back to high speed. That is a
+  reproducible host-side SuperSpeed failure on that port, and it is the first
+  hardware-side symptom in this whole chase.
+
+⚠ **This is NOT a revival of "USB 2.0 is the cause", which Bob correctly rejected.** His
+rejection was about *bandwidth*, and he was right: an FX3 in DFU enumerates at high speed
+regardless, so 480 Mbit/s says nothing about the port — a caveat written into this very
+document and then reasoned past. The new claim is different and has its own mechanism: the
+SuperSpeed link on that port **errors on every plug**, and a device whose SS link will not
+configure is a candidate for the instability, independent of how much bandwidth DFU needs.
+
+### The one test that separates the rivals
+
+| hypothesis | predicts |
+|---|---|
+| **H1 electrical/link** — the FX3 or that port cannot hold the device up | a bare **descriptor read** kills it, with no upload attempted |
+| **H2 upload-triggered** — the image transfer resets it and the new image never enumerates | a descriptor read is survivable; only an upload kills it |
+
+`lsusb -v -d 04b4:` is exactly one round of control transfers and uploads nothing, so it
+discriminates in one command. **On the next replug, run that FIRST** and only then the
+uploader. If a bare descriptor read drops the device, no software fix exists and the next move
+is a different port (ideally one whose SS link configures cleanly) or a powered hub.
+
+### Method note
+
+The absent-device control cost one command and invalidated three sessions' worth of
+interpretation. It is the "make the guard fire on a case you construct" discipline applied to
+an **error string**: I had treated `NO_DEVICE` as evidence about the firmware three times
+without once checking what the same command prints when there is provably no device. An error
+message is a measurement, and it needs its negative control like any other.
