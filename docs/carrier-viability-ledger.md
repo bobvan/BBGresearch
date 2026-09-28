@@ -35,7 +35,7 @@ worse in general; they are **fit or unfit for a role**, and the roles have diffe
 Ranking everything on ADEV says the FM pilot is mediocre and AM is poor, which is true and
 misses that one of them is the only rung in the whole survey that closes.
 
-**Six roles, each with its own ranking currency:**
+**Six roles, each with its own ranking currency** — and, since the v1.0 charter (2026-09-28), each maps onto one of the four clock classes in GLOSSARY: *holdover extension* is the **local-holdover** class (frequency holdover from a carrier's stability, no time input — it can extend, never correct); *outdoor→indoor transfer*, *positioning geometry* and *ambiguity bootstrap* are the **remote-GNSS** class (genuine time transfer over SoOP from a clock that still has GNSS, across the wall or the denial boundary); *integrity cross-check* serves both; *cold bootstrap* is remote GNSS with no prior. The distinction is the charter's — and it is why "holdover extension" and "carry a clock indoors" are ranked in different currencies below:
 
 | role | what it must do | ranked by |
 |---|---|---|
@@ -1109,6 +1109,8 @@ carriers by what *binds* them; that stays, but there is now a **pass/fail line**
 
 > **An arm must beat ~10 ns RMS to carry a 300 s holdover inside the gen-1 10 ns budget at p90.**
 > A 10 ns arm gives 9.5 ns p90 — exactly on the line.
+
+> ⚠ *Amended 2026-09-28: the v1.0 charter sets the gen-1 target at **20 ns RMS to UTC via GPS**, not 10 ns (`docs/charter/project.md`; rationale in `docs/design/accuracy-budget-shape.md`). The line above and every 10 ns figure in this section were derived at 10 ns and are kept as derived; at a 20 ns budget the pass/fail line moves to roughly an arm at ~20 ns RMS, pending the lead re-running the KF at 20 ns. The ranking by what BINDS each carrier is unaffected; which carriers clear the line is not, and AM in particular may clear it — see the √N paragraph, whose arithmetic scales with the budget.*
 
 **Quantity does not substitute for quality.** Eight arms beat one by 2.4×, against an ideal
 √8 = 2.83. Five arms at 50 ns match one arm at 10 ns *at the median* but sit at 18.6 ns at p90,

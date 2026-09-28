@@ -9,10 +9,12 @@ Structured against the call: objectives, results, conclusions, innovative steps,
 
 ---
 
-## What role can a broadcast signal play in backing up GNSS? A cross-band survey against six roles, and one with no complete ladder
+## What role can a broadcast signal play in broadcast-backed GNSS? A cross-band survey against six roles, and one with no complete ladder
+
+*Terminology aligned to the v1.0 charter (2026-09-28): BBG = Broadcast-Backed GNSS — broadcast backs GNSS, it does not replace it; the deliverable is UTC via GPS; the earlier "backing up GNSS" title phrase is retired. Draft-1 review copy kept as reviewed.*
 
 **Objectives.** Signals of opportunity are usually ranked as if "good for timing" were one
-quality. It is not. **We define six roles a broadcast signal can play in a GNSS backup —
+quality. It is not. **We define six roles a broadcast signal can play in broadcast-backed GNSS —
 holdover extension, ambiguity bootstrap, positioning geometry, integrity cross-check, cold
 bootstrap from no GNSS at all, and carrying a clock that *has* a fix from open sky into a place
 that has none — and rank each signal class against each**, because the roles have different

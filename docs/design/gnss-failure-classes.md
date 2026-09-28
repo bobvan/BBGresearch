@@ -20,7 +20,7 @@ emergent finding, and it should be Bob-governed.
 | is the circularity objection valid? | **no** — the reference exists, it is elsewhere | **yes**, and we concede it |
 
 **This is the decomposition that answers the obvious objection to the whole project** — *"if your
-transmitters are GNSS-disciplined, how is broadcast a GNSS backup?"* For systemic loss, it isn't,
+transmitters are GNSS-disciplined, how does broadcast back GNSS?"* For systemic loss, it doesn't,
 and we say so. For local denial it plainly is, because **the reference is not gone; it is out of
 reach.** Broadcast's job is to carry it across the boundary.
 
