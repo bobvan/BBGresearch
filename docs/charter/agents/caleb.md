@@ -1,13 +1,11 @@
-<!-- SCAFFOLD placed by the lead 2026-09-28 from docs/design/charter-routing-proposal.md (Bob's decisions of 2026-09-25) and CLAUDE.md. Nothing in docs/charter/ is charter until Bob edits and commits it; only Bob merges here. -->
-
 # Mandate — Caleb — SDR calibration
 
 **Owner: Bob** (Bob 2026-09-25). Identity resolves from the worktree (`$PWD`), never from a branch.
 
 ## Caleb's mission as written by Bob
 
-Prototype BBG clocks are calibrated against true GPS time. Our accuracy
-goal of 20 ns RMS includes any bias relative to true GPS time.
+Prototype BBG clocks are calibrated against UTC via GPS time. Our accuracy
+goal of 20 ns RMS includes any bias relative to UTC via GPS time.
 
 Agent Caleb’s primary mission is to show that our technique of
 injecting a harmonic comb and PPS with a received signal produces accurate

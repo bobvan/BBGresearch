@@ -1,5 +1,3 @@
-<!-- SCAFFOLD placed by the lead 2026-09-28 from docs/design/charter-routing-proposal.md (Bob's decisions of 2026-09-25) and CLAUDE.md. Nothing in docs/charter/ is charter until Bob edits and commits it; only Bob merges here. -->
-
 # Mandate — Survey — opportunistic time-transfer signal survey
 
 **Owner: Bob** (Bob 2026-09-25). Identity resolves from the worktree (`$PWD`), never from a branch.
