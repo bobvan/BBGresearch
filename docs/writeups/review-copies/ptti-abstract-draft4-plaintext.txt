@@ -1,0 +1,57 @@
+PTTI abstract -- PLAIN-TEXT rendering of draft 4 for the ION submission field (2026-09-28)
+[673 words; non-ASCII characters remaining: 0; ION limits 500-2,500 words, text only. Options A/B from the review copy are NOT applied here; apply in the review copy first, then re-render.]
+
+Comb-and-pulse injection for absolute timestamping of over-the-air signals with software-defined radios
+
+**Positioning and timing from broadcast signals of opportunity require the time of arrival of
+a signal the receiver did not generate, on a receiver with no disciplined timebase of its
+own. Our objective was to make that measurement possible on unmodified
+software-defined radios, and to establish its accuracy and its limits across receivers of
+widely differing grade.** We inject a GNSS-disciplined reference into the radio's antenna
+path: an RF harmonic comb -- CW lines at exact integer multiples of 32 kHz in that
+timebase, usable through UHF -- with a one-pulse-per-second marker from the same clock. The comb supplies fine phase and frequency; the pulse resolves the ambiguity cell the
+comb alone leaves open.
+
+Three steps carry the method. First, the references go into the **antenna
+path, so they traverse the same chain as an arriving signal and coexist with it in the
+same capture** -- the reverse of the established arrangement, where the references are the
+signal of interest and the radio is the instrument. Second, comb-line frequency is fitted
+against harmonic number as a straight line and the slope alone is used: the slope gives
+the sampling-clock ratio, the intercept absorbs any fixed offset in the path. Correcting a
+carrier from absolute line positions instead was worse than not correcting at all -- 131 Hz of residual scatter against 22 Hz uncorrected over 6.2 h. Third, **the
+generator need not be ideal -- and the network combining the references is part of the
+generator.** Edge-placement quantisation phase-modulates every harmonic, placing
+deterministic spurs beside each line which, above a threshold frequency, displace the
+strongest line and masquerade as receiver clock error; and combining the references at a
+resistive node puts one driver's output stage in the other's signal path, where it is
+nonlinear, so its logic state modulates the comb's harmonic structure. We show how to detect
+both, that a slope fit is immune where absolute line positions are not, and that the first is
+corrected in analysis while the second is removed by architecture.
+
+Results. GNSS hardware timestamps against comb-and-pulse timestamps **on identical
+samples from one instrument-grade receiver agree to 2.6-3.3 ns**. A consumer receiver and
+an instrument-grade receiver on one splitter, capturing simultaneously, agree to
+5.7 ns on a strong carrier, degrading to 61 and 109 ns as carrier signal-to-noise falls.
+Over 8 h on a digital television pilot at 518.3 MHz, corrected frequency reaches an
+overlapping Allan deviation of 1.7e-9 against 9.2e-9 at tau = 7.7x103 s, crossing below
+uncorrected at tau ~ 2x103 s: correction adds noise at short tau and
+removes drift at long tau, so this is a long-tau instrument.
+
+The same comb measures what limits the method. As a matched filter within one capture it
+resolves group delay across the received band with no external reference, finding **30-65 ns
+of variation across 8.75 MHz, repeatable to 1-3 ns**. Two receivers with nothing in common --
+one LO-free and unfiltered, one a tuned superheterodyne -- return the same variation, placing
+it in the RF path, not the radio. It is therefore deterministic and calibratable, cancelling
+when signals are compared at equal offsets from the tuned frequency; at an arbitrary offset a
+signal carries a bias of that size.
+
+**We conclude that injected comb-and-pulse calibration recovers the absolute arrival time of
+an over-the-air signal on receivers that cannot timestamp at all, to a few nanoseconds where
+the carrier is strong, and that its accuracy is bounded not by the receiver's grade but by
+group delay ahead of it and by carrier signal-to-noise.** The significance is
+that this removes the instrument as the obstacle to timing from broadcast signals of
+opportunity: VLBI's calibration comb, fibre metrology's coarse/fine ladder and GNSS
+metrology's injection-plus-pulse, assembled into a chain that works on receivers providing
+no timebase -- so the remaining limits belong to the signals and the propagation path, the
+quantities such a system should be studying. The receivers used range from a consumer USB
+dongle to a USRP X310.

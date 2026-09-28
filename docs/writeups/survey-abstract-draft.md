@@ -1,5 +1,7 @@
 # Survey abstract — draft 1 (2026-09-22)
 
+> **ION submission requirements (Bob, 2026-09-28): plain text only (no symbols/equations), 500–2,500 words, structured as objectives / methodology / results / conclusions / significance; the text is displayed publicly on the ION program page if accepted.** Details: `ptti-ion-venue-fit.md`, *Submission requirements*.
+
 Companion to `ptti-abstract-draft.md` and non-overlapping with it by construction: that one is
 **how to calibrate the receiver**, this one is **what to point it at**. Positioning follows
 `survey-talk-proposal.md` — methods-and-criteria, not "a survey of Chicago" — because one site,
