@@ -162,7 +162,6 @@ every agent commit carries a `Claude-Session:` / `Co-Authored-By: Claude` traile
 `tools/charter_guard.sh`, installed as the shared repo's `pre-push` hook (the common `.git`, so it covers all three
 worktrees), refuses to push any commit that touches `docs/charter/` and carries an agent trailer. It fired on constructed
 cases before installation (agent-trailer charter commit refused, Bob's own allowed, agent commit outside charter allowed).
-To propose a charter change: edit on a branch, commit normally (the guard lets you push a branch? — no: it refuses the
-commit wherever it is pushed), so instead **write the proposed text into a message or a `docs/design/` proposal page** and
-Bob applies it. `CHARTER_GUARD_BYPASS=1` exists for Bob's explicit word only. `git diff <old>..<new> -- docs/charter/`
+The guard refuses an agent-trailer charter commit on ANY push, branches included, so a charter change is proposed as
+**text — in a message or a `docs/design/` proposal page — and Bob applies and commits it himself.** `CHARTER_GUARD_BYPASS=1` exists for Bob's explicit word only. `git diff <old>..<new> -- docs/charter/`
 answers "did the goalposts move?"
