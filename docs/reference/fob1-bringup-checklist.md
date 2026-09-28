@@ -142,7 +142,12 @@ different hardware.
   on NewHat (→ `tools/`, Survey). The lines' actual UHF displacement (undisciplined PHC tonight → ~+11 kHz at 519 MHz, the
   sawtooth-sideband mechanism) is a fit away in the same raw — and is the likely reason a nominal-grid detector reads nothing
   there. The "RE-MEASURE REQUIRED" above is therefore answered; what remains for the bench toggle is the LEVEL question (why
-  ~18 dB weaker at 519 than 175), not presence. **This rule fired on its first application.** **Method line (Bob chose the band):** when the hypothesis is "the signal is too small", change the EXPONENT
+  ~18 dB weaker at 519 than 175), not presence. **This rule fired on its first application.** **And the fingerprint detector Bob asked for exists (2026-09-28):** the PHC's 8 ns
+  edge sawtooth puts PM satellites at ±M·f_m around every comb line (f_m = 8000.0 Hz at adj = 0; −125 Hz/ppm), found in run1's
+  raw at 10 MHz (±8000.0 Hz, −22 dBc, both dongles), 175 MHz (M=1/M=2 split) and predicted-buried at 519 MHz — line-relative,
+  not USB spurs, not a fold artefact; it read adj = 0 from the RF with no log. `tools/sawtooth_ladder.py`;
+  `docs/measurements/2026-09-28-sawtooth-pm-signature-at-hf-vhf-uhf.md`. ⚠ run1 was FREE-RUNNING (SDP2 `0 0`), not
+  ts2phc-disciplined as labelled; run1 and run5 are comparable. **Method line (Bob chose the band):** when the hypothesis is "the signal is too small", change the EXPONENT
   (frequency), not the SCALE (level) — a pad step tests whether you can overcome it, not whether it is the cause.
 - **PRE-DEPARTURE ACTIONS for the VHF/UHF question, in order (Caleb's queue when the dongles free ~12:30Z):** (1) ~~re-run the
   toggle~~ **presence is settled from raw (above); instead run `require_signals`/`combverify` on the SAME run1 ch7/ch22 blocks the
