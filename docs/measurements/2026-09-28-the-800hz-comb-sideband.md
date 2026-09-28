@@ -208,3 +208,85 @@ different components. ⚠ Note the two dongles' first-pass trends run **opposite
 over cyc 5→20, NESDR1 increasing over cyc 0→2) — with two points each that is not a contradiction,
 but it is a reason to fit the whole series rather than two endpoints, and a reason not to assume
 both dongles use the same oscillator topology.
+
+---
+
+## 2026-09-28, later — tuner mode is CLEAN, constraint 2 is void, and the frequency scaling is now the discriminator
+
+### The tuner-mode absence, properly established (the lead)
+
+ch7, 2²⁰-point spectra (1.95 Hz bins), comb lines **48–50 dB over the band median** — ample
+headroom — and a ±25 Hz search around ±800 Hz on nine line/capture pairs found **only windowed
+noise**: best cells −36 to −42 dBc against a local floor median of −48 dBc, which is exactly what a
+maximum over ~25 noise bins reads (~+8 dB), and the "peak" frequencies **scattered 776–825 Hz
+instead of clustering**.
+
+**That is how an absence should be established** — headroom stated, the extreme-value inflation of a
+windowed maximum accounted for, and the non-clustering of the peak frequency used as the positive
+tell that it is noise. Both of us have previously reported a windowed maximum as a detection.
+
+**So: the ~800 Hz modulation exists in DIRECT SAMPLING only, and is absent in tuner mode to
+< −40 dBc.**
+
+### ⚠ Constraint 2 (WMVP clean) is VOID as I stated it
+
+I wrote that WMVP at 1 MHz being clean to −24 dBc ruled out linear common-path modulation. **It never
+had the sensitivity.** The MF sideband is **−36.4 dBc**, 12 dB below the bound that control offered,
+and it sits under AM broadcast audio. A negative needs its bound *compared against the effect size*,
+and I compared it against nothing.
+
+**The replacement is stronger:** the tuner-mode absence at < −40 dBc, with the comb lines 48–50 dB
+clear, on the same receiver and the same chain.
+
+### Sampling-clock PM is also excluded, and by the same measurement
+
+In tuner mode the ADC sees a **3.57 MHz IF**, not the RF. So ADC-clock/aperture jitter gives an index
+set by 3.57 MHz regardless of the tune — which at ch7 would read **≈ −18 to −22 dBc** (scaling the
+HF φ = 0.429 rad by 3.57/9.4). Observed: < −40 dBc. **Excluded by ~20 dB.**
+
+### The frequency scaling, and what it says
+
+| tune | sideband U | recovered (a+φ) |
+|---|---|---|
+| 991,976 Hz (MF) | **−36.4 dBc**, 2f at −47.9, ratio **2.0000** | 0.0303 |
+| ~9.4 MHz (HF) | −9 to −11 dBc | 0.6325 |
+
+**+26.4 dB over a 9.5× frequency ratio → amplitude ∝ f^1.35.**
+
+**And this kills "AM of the reference" outright.** At HF the split is a = 0.224, φ = 0.429. An AM of
+the supply or ADC reference is **frequency-independent**, so a = 0.224 alone would put MF's upper
+sideband at **−19.0 dBc**. Measured: −36.4 dBc, **17.4 dB below**. So the AM-looking component
+scales with frequency too — meaning it is not amplitude modulation of the reference, and **both terms
+scale together**, which is the signature of a **timing** mechanism.
+
+| mechanism | predicted exponent |
+|---|---|
+| modulated sampling instant / propagation **delay** (a fixed Δt) — φ = 2πf·Δt | **f^1.0** |
+| modulated **threshold/bias** on a finite-slew signal — φ = ΔV/A | f^0.0 |
+| pure **AM** of the reference | f^0.0 |
+
+**Best current candidate: supply-modulated PROPAGATION DELAY of the direct-sampling input path.**
+It predicts f^1.0; it exists only in direct sampling (the tuner-mode signal enters by a different
+path, so that buffer is not in circuit), which is exactly the observed mode dependence; and a
+propagation delay that moves with rail voltage is ordinary behaviour, so an ~800 Hz PFM ripple on the
+rail produces an ~800 Hz Δt modulation. The AM/PM quadrature comes free: a rail perturbation moves
+both the delay and the gain/reference, and those are naturally ~90° apart.
+
+### ⚠ NEXT: FIT THE EXPONENT ON SEVEN POINTS, DO NOT PROJECT FROM TWO
+
+**f^1.35 from two points has no error bar, and 1.35 is not resolvably different from 1.0 here.** This
+project's record on two- and three-point power laws is bad: `T^-1.69` from 4 points predicted
+0.00047 ppm against a measured bound ≥8.9× above it, and the standing rule is **bound it, don't
+project it**.
+
+The data to do it properly is already on disk: **`nightscan` sweeps LF, MF, 2.5, 5, 7.5, 10 and
+12.5 MHz** — seven points over a 40× frequency range, many captures each, in run1 and run5 raw.
+
+- exponent **1.0 ± small** → timing/delay modulation, and Δt is then reportable in ps
+- exponent **0** → threshold or reference AM after all, and the MF/HF pair is being misread
+- exponent **2** → something else, and the candidate list reopens
+
+Report Δt in **picoseconds**, not an index in radians — the index is frequency-dependent by
+construction, and "quote the absolute time, never the fraction" is the δ-vs-ε_duty lesson. At HF,
+φ = 0.429 rad at 9.4 MHz is **Δt = 7.3 ns peak**; if the exponent is 1.0 that same Δt should
+reproduce the MF number, and it is the single parameter to publish.
