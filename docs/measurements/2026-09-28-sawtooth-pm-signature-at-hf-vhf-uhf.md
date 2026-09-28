@@ -93,37 +93,26 @@ for "chain loss" is small and the pad step is a weaker lever than it looked (Cal
   within ~6 dB of ch7". It assumed a plain fold *loses* displaced power; at ch22 the dominant order is on-grid and the fold
   loses nothing. The sawtooth-aware method's value is the fingerprint and the adj read, not fold power.
 
-## Open, recorded because it was seen
+## Open item found on the way — the ~800 Hz sideband (now Caleb's; pointer only)
 
-An **asymmetric sideband pair at ≈ +800 Hz** on every HF comb line, BBG0 (NESDR1's run1 numbers are a floating-input leak, frequency only): BBG0 **+798.8 Hz at −9.4 to −11.3 dBc,
-−798.8 Hz at −20 dBc, +1596 Hz at −24 dBc**, stable over five hours; NESDR1 **+814.5 Hz at −8 to −10 dBc**. The 15 Hz
-difference between dongles (2 %) is far more than any clock scale error, so the modulation is receiver-side and
-dongle-specific, not on the comb. A 1000 kHz off-air carrier on BBG0 (WMVP, 50 dB) shows nothing at +799 Hz above −24 dBc
-(AM audio limits the test), and ch7's comb lines show no ±800 Hz structure ≥ 4 dB in the stacked window — so it is neither
-a receiver AM (would be level-independent) nor a sampling-clock PM (would be 25 dB stronger at 175 MHz). Something in the
-**direct-sampling path** with a ~800 Hz signature, asymmetric (AM + PM mixture). Caleb's remit; not a blocker; named here so
-it is not rediscovered.
+An asymmetric sideband pair at ≈ +800 Hz on every direct-sampling comb line of BBG0 (+798.8 Hz at −9.4 to −11.3 dBc, −798.8 at
+−20 dBc, +1596 at −24). The lead's contributions from run1's retained raw, all folded into Caleb's page
+`docs/measurements/2026-09-28-the-800hz-comb-sideband.md`, which owns the interpretation:
 
-**T2 (Caleb's test, run by the lead from the same raw, 2026-09-28):** carrier-referenced complex amplitudes at the exact peak
-frequencies (fine-grid Hann DFT, 0.1 Hz steps) decomposed as `a·e^{jθ} = U/C + conj(L)/conj(C)` (AM) and
-`jφ·e^{j(ψ+θ)} = U/C − conj(L)/conj(C)` (PM), a θ-invariant ratio:
+- **T2 (AM/PM split):** on BBG0 it is ~24 % AM plus ~0.45 rad PM (7.3 ns peak at 9.4 MHz) **in quadrature** — reproduces the
+  −9.3/−19.4 dBc pair; a = 0.224 ± 0.008, φ = 0.429 ± 0.007 rad over 33 captures / 2.1 h. NESDR1's run1 numbers are void
+  (`direct=1`, one-bit leak).
+- **Mode dependence:** present in direct sampling (−10 dBc at 9.4 MHz, **−36.4 dBc at 992 kHz**, 2f/f = 2.0000), **absent in
+  tuner mode at 175 MHz to < −40 dBc** (nine line/capture pairs 48–50 dB over the floor; the ±25 Hz search returned only
+  windowed-noise, peak frequencies scattered 776–825 Hz). A sampling-clock PM would have put −18 dBc on the 3.57 MHz IF.
+- **T6 (wander):** f_sb 796.6–804.1 Hz over 2.1 h, non-monotonic, depth fixed to 3 % while frequency moves 1 %; no repeating
+  intra-capture ramp (−0.12 ± 0.41 Hz per 0.5 s, 8 × 64 ms sub-windows). **And it tracks the dongle's own crystal:** the comb
+  spacing scale (0.01 ppm resolution from lines 1.024 MHz apart) moved 0.264 ppm over the same span with
+  **corr(f_sb, crystal scale) = −0.99** — one slow common variable (temperature or supply) drives both, at a fractional ratio of
+  ~35,000:1. (An earlier 0.2 ppm-quantised pass read "crystal flat"; withdrawn.)
 
-| capture | line | U / L (dBc) | AM index a | PM index φ | arg(PM/AM) | f_sb |
-|---|---|---|---|---|---|---|
-| BBG0 cyc 5 | 9,375,743 | −9.7 / −19.9 | 0.236 | 0.422 rad | −15° | 801.9 Hz |
-| BBG0 cyc 5 | 9,695,734 | −8.9 / −18.5 | 0.243 | 0.476 rad | −8° | 802.0 |
-| BBG0 cyc 20 | 9,375,744 | −9.7 / −19.7 | 0.223 | 0.430 rad | +2° | 799.2 |
-| BBG0 cyc 20 | 9,695,735 | −9.1 / −18.8 | 0.240 | 0.463 rad | −10° | 799.1 |
-| ~~NESDR1 cyc 0 / 2~~ | — | STRUCK: `direct=1`, one-bit leak; amplitudes are quantisation, not measurement (Survey) | | | | (812.7–816.8 as a frequency only) |
-
-So on BBG0 it is **both**: ~24 % AM and ~0.45 rad PM, **in quadrature** (arg ≈ 0° in this representation means ψ ≈ −90°),
-which is exactly the combination that makes one sideband ~10 dB larger than the other; a and φ agree across two lines and two
-captures five hours apart to ±5 %. Check: a = 0.235, φ = 0.45, ψ = −90° predicts U = −9.3 dBc, L = −19.4 dBc — the measured
-pair. **0.45 rad at 9.4 MHz is 7.6 ns of peak timing modulation at ~800 Hz** — if any of it were on the comb rather than in the
-receiver it would matter for timing, which is why the receiver-vs-comb question is not idle. Note also that the modulation
-frequency **wanders by several Hz between captures** (BBG0 802.0 → 799.2; NESDR1 812.7 → 816.6), so "15 Hz between dongles"
-is only evidence of dongle-specificity when compared within the same cycle: BBG0 cyc 0 read 798.8 against NESDR1 cyc 0 at
-812.7, seconds to minutes apart — that comparison stands, the cross-time one does not.
+Cost for us, per Caleb's page: every window length this project uses resolves 800 Hz out, so no phase cost; a level term of
+J0(0.45) = −0.45 dB inside every direct-sampling comb-line amplitude, which belongs in the level budget.
 
 ## Pitfalls for the next person
 
