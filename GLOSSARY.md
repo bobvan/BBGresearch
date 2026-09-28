@@ -128,9 +128,23 @@ from σ_x (seconds) without the surrounding sentence. **Write `20.2σ`, `ADEV`, 
   of the RTL2832's two ADC inputs (the I or Q *branch*). Required below the tuner's
   ~24 MHz floor. **Only the Q branch (`direct=2`) is wired on the RTL-SDR Blog units**
   (the I branch reads its own empty-spectrum control); there is no gain control in this
-  mode — the pad is the only lever. ⚠ **Not a property of the mode but of the board:** a
-  stock NooElec R820T has *neither* branch wired — the ADC inputs ship floating — so it is
-  tuner-mode only and cannot do HF at all. Verify per board, never per class.
+  mode — the pad is the only lever. ⚠ **Not a property of the mode but of the board** —
+  **verify per board, never per class.** For the NooElec **NESDR SMArt v5** the wired branch is
+  **I (`direct=1`)**, the opposite of the Blog units.
+  ⚠⚠ **CORRECTED 2026-09-27.** This entry previously read *"a stock NooElec R820T has neither
+  branch wired — the ADC inputs ship floating — so it is tuner-mode only and cannot do HF at
+  all."* **That is FALSE for the SMArt v5 and it was false in the dangerous direction**, because
+  it explains away a defect as a design limit and so stops the investigation. The vendor's own
+  product page (doclib `nesdr-smart-sdr`) states: *"HF reception below 25MHz is accomplished with
+  direct sampling"*, *"frequency range is expanded all the way down to 100kHz"*, and *"compared
+  with RTL-SDR v3, HF SNR is improved by up to 15dB"* — i.e. this board should **beat** a Blog V3
+  on HF, not fail to reach it. Bob asked for the page to be cached; it already was, and **nobody
+  had read it against our own measurements** — a doclib entry is only worth what someone checks
+  against it. What is MEASURED on NESDR1 (2026-09-27, NewHat): alive at 1.0 MHz (rms 0.024) and a
+  **dead constant** at 5 and 6.432 MHz — rms = peak = envelope median = 0.00555, i.e. ±0.5 LSB on
+  every sample, *identical on `direct=1` and `direct=2`*, which no working receiver produces. So
+  that unit's direct-sampling path looks **faulty**, not unwired, and the vendor claim is the
+  yardstick that makes it a fault rather than a limit.
 - **DDC** — digital downconverter. On the RTL2832 a **22-bit** register loaded by integer
   division, so the tune truncates onto a grid of `f_xtal / 2²²` — 6.866 Hz at 28.8 MHz: a
   residual constant in hertz and therefore band-dependent in ppb (148 at 10.3 MHz, 2441 at
