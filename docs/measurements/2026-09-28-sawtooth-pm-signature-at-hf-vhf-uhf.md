@@ -95,6 +95,18 @@ for "chain loss" is small and the pad step is a weaker lever than it looked (Cal
 
 ## Open item found on the way — the ~800 Hz sideband (now Caleb's; pointer only)
 
+⚠ **REVERSED 2026-09-28 (Caleb, 9d965e3 / be7b004): the feature is COMB-SIDE, not inside the dongle.** Its level is
+controlled by the PHC's `adj` register (−11.4 dBc at adj = 0, −39.2 dBc at +26.6 ppm, one register write, reversible) and its
+frequency is `29.0 Hz/ppm · |adj − 27.2 ppm|` — a BEAT between two processes that coincide at 27.2 ppm, reflecting off zero,
+not a sawtooth. Every "receiver-side, dongle-specific" statement below is withdrawn with it (the same-instant frequency
+comparison rested on NESDR1's one-bit leak). **My −0.99 correlation reads differently now and supports comb-side:** the
+"crystal scale" I correlated against is the comb's *spacing* scale, which carries the PHC XO's frequency as well as the
+dongle's — with adj = 0 the beat frequency is set by the PHC XO, so f_sb tracking that scale is the comb's own oscillator
+moving, not the dongle's. The T2 split (0.45 rad PM at 9.4 MHz) therefore sits ON THE REFERENCE: **5.39 ns RMS = 27 % of the
+charter's 20 ns budget at adj ≈ 0**, suppressed ~28 dB once the servo holds adj near 27 ppm — i.e. the exposure is a cold or
+undisciplined PHC, which every node passes through at start. Same commits: the PEROUT tick is 8.000 ns to 1 part in 10⁵
+from the f_m-vs-adj map (−125.0 Hz/ppm). Caleb's page owns the rest.
+
 An asymmetric sideband pair at ≈ +800 Hz on every direct-sampling comb line of BBG0 (+798.8 Hz at −9.4 to −11.3 dBc, −798.8 at
 −20 dBc, +1596 at −24). The lead's contributions from run1's retained raw, all folded into Caleb's page
 `docs/measurements/2026-09-28-the-800hz-comb-sideband.md`, which owns the interpretation:
