@@ -14,7 +14,10 @@ the watermark combiner, the split, and BBG0's whip combiner pass signal. ⚠ **N
 dead constant above 2 MHz, so all of them are VOID** ("leg shows no comb", "dead stream negative", "NaN PPS" — none says anything
 about the leg). Two lessons kept: **tight brackets from a constant input are not evidence** (a dead input gives the tightest
 brackets there are), and **a NaN is a refusal, never a negative**; gate every receiver test on the operating point (peak/rms →
-live or constant; ADC peak → clip) before scoring. **Retest NESDR1's leg at HF — 6.432 MHz on `direct=2`** (odd harmonic 32 kHz × 201, the SAME tune as BBG0's +9.50 dB so the legs
+live or constant; ADC peak → clip) before scoring. **Read-only evidence first (Survey, 2026-09-28 03:20Z, from run4/5's retained captures): NESDR1 `direct=2` top peaks sit on the
+odd-32 kHz grid 92–100 % of the time at 2.5–10 MHz (chance 6.25 %), BBG0 `direct=2` 70–100 % in every run from run1 on — the comb IS
+on both HF legs, with one caveat left to Caleb: whether it reaches NESDR1 through its own leg or via the resistive split from BBG0's.**
+**Confirm NESDR1's leg at HF — 6.432 MHz on `direct=2`** (odd harmonic 32 kHz × 201, the SAME tune as BBG0's +9.50 dB so the legs
 compare directly, and clear of the rails: NESDR1 peak 0.35 at 5 MHz, 0.23 at 7). **NOT at MF: MF is SATURATED on both dongles
 on a bare whip** — NESDR1 `direct=2` peak 1.4142 (= both converters railed) at 0.5 and 1.0 MHz, BBG0 1.03–1.15 — and direct
 sampling has no gain control, with no pad in the antenna path. ("Live and hot at MF" in an earlier version of this line used
