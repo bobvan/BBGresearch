@@ -105,7 +105,17 @@ different hardware.
   A transition in BOTH directions across two known mechanical events is the strongest evidence in the file for a marginal
   connector: **the reseat IS credited** (an earlier line here said "not credited" — withdrawn). So the VHF/UHF null is a valid
   measurement of a superseded chain state: *measured 2026-09-27 pre-torque; chain has since changed; RE-MEASURE REQUIRED* —
-  neither confirmed nor withdrawn, and not carried forward as a current property. **Method line (Bob chose the band):** when the hypothesis is "the signal is too small", change the EXPONENT
+  neither confirmed nor withdrawn, and not carried forward as a current property.
+  ⚠ **Bob's reading, 2026-09-28, for the record: flaky connections are NOT the dependent variable here. His best guess is
+  that our comb detection produces MANY FALSE NEGATIVES** — i.e. the ~21:20Z "absent" was the detector, not the chain, and the
+  connector inference above is post-hoc attribution to an uncontrolled mechanical event that nobody tested directly (no one
+  moved a connector and watched the comb come and go). It fits this week's record: every "no comb" so far that was later
+  resolved was resolved AGAINST the detector or its configuration (09-20 unarmed pins; 09-22 `direct=1`; 09-26 NESDR1 "I
+  branch"; 09-27 the twelve `func=NONE` cells), never by finding a bad cable. **Standing consequence until settled:** a
+  negative from one detector is NOT an absence. Every "absent" reading must (a) RETAIN ITS RAW, (b) be run through a second,
+  independent detector on the SAME capture (Survey's on-grid median test and `require_signals`/`combverify` have never yet been
+  compared on one capture — they disagreed across time, never on shared data), and (c) be bracketed by a positive control at
+  the same tune, level and gain that the detector is SEEN to fire on. Fixing the detectors is part of working through this. **Method line (Bob chose the band):** when the hypothesis is "the signal is too small", change the EXPONENT
   (frequency), not the SCALE (level) — a pad step tests whether you can overcome it, not whether it is the cause.
 - **PRE-DEPARTURE ACTIONS for the VHF/UHF question, in order (Caleb's queue when the dongles free ~12:30Z):** (1) **re-run the
   driven→driven toggle at 88.032 / 90.080 / 519.209 MHz on both dongles** in the post-torque chain — if the torque fixed VHF/UHF
