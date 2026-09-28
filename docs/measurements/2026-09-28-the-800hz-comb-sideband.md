@@ -422,3 +422,88 @@ satellites at ±8000.0 Hz at `adj = 0`, so both exist simultaneously.
 `A` and `M` separately; and re-measure the AM/PM split (the lead's T2 method) at `adj = 0` now that
 the amplitude is known to be 28 dB larger there than in the servoed state, to confirm the PM index and
 hence the budget number.
+
+---
+
+## 2026-09-28 — THE adj MAP: f_m confirms an exactly-8 ns tick to 2.4 Hz, and the ~800 Hz feature is a BEAT that NULLS at adj = 27.2 ppm
+
+**MEASURED, BBG0 `direct=2` at 10 MHz, 2-capture averaged spectra, unclipped, comb proven from the
+RF.** `adj` set explicitly, 11 s settle, top offsets 30 Hz–25 kHz from the strongest comb line:
+
+| adj (ppm) | peaks, +Hz(dBc) |
+|---|---|
+| 0 | **786(−10)**  8001(−22)  1571(−24)  8786(−27) |
+| 20 | **208(−9)**  5501(−22)  59(−22)  415(−24) |
+| 25 | **61(−10)**  4876(−21)  124(−24) |
+| 26.5 | 4688(−21)  36(−24) |
+| 27 | 11270(−20)  4626(−22)  10964(−23) |
+| 27.5 | 4565(−23)  9128(−28) |
+| 28 | 11092(−21)  4501(−22) |
+| 31 | **110(−20)**  4126(−22)  4016(−25) |
+| 36 | **255(−19)**  3501(−23)  3755(−25) |
+
+### Result 1 — the PEROUT tick is EXACTLY 8 ns, confirmed to 2.4 Hz over a 36 ppm range
+
+The −22 dBc track is `f_m`. Against `f_m = 32000·frac(3906.25/(1+adj))` with the tick at **exactly
+8.000 ns**:
+
+| adj ppm | measured | predicted | error |
+|---|---|---|---|
+| 0 | 8001 | 8000.0 | +1.0 |
+| 20 | 5501 | 5500.0 | +1.0 |
+| 25 | 4876 | 4875.1 | +0.9 |
+| 27 | 4626 | 4625.1 | +0.9 |
+| 31 | 4126 | 4125.1 | +0.9 |
+| 36 | 3501 | 3500.2 | +0.8 |
+
+**Maximum error 2.4 Hz across nine settings spanning 36 ppm**, with a measured slope of exactly
+**−125.0 Hz/ppm**. Since `f_m` is `32000·frac()` of a ratio, it is **hypersensitive to the tick** — a
+0.006 % tick error moves `f_m` by 1.25 kHz — so agreeing to ~1 Hz over this range pins the tick to
+**~1 part in 10⁵**. This is a far stronger confirmation than the sideband-ordering argument that
+settled 8 ns on 2026-09-26, and it is obtained from one dongle in three minutes.
+
+### Result 2 — the ~800 Hz feature REFLECTS off zero: it is a BEAT, not a sawtooth
+
+Tracking the −10 dBc feature by continuity: **786 → 208 → 61 → (below 30 Hz) → 110 → 255 Hz**. It
+descends, passes through zero, and comes back up at the same rate.
+
+    descending slope  -29.0 Hz/ppm  ->  zero at adj 27.10 ppm
+    ascending  slope  +29.0 Hz/ppm  ->  zero at adj 27.21 ppm
+    two independent zeros agree to 0.10 ppm
+
+**A sawtooth WRAPS — its frequency jumps to `A` when `frac()` crosses zero. An absolute value
+REFLECTS. This reflects.** So the empirical law is
+
+    f_obs  =  29.0 Hz/ppm  x  | adj  -  27.2 ppm |
+
+which means it is a **difference frequency between two things that coincide at adj = 27.2 ppm**, not a
+quantisation sawtooth. That also retires the earlier failed attempt to fit
+`A·frac(M/(1+adj))` — no such form can reflect.
+
+### ⚠ Why it looked "absent with the servo running": NewHat's operating point IS the null
+
+The servo holds `adj` at **+26.6 to +27.2 ppm**, and the null is at **27.2 ppm**. That is coincidence —
+`adj` is set by this XO's error — but it explains the whole earlier confusion, including the −39 dBc
+"absent" reading, which was the feature sitting **below 30 Hz**, not a suppressed amplitude. My
+"collapse at large adj" was a search-window artefact.
+
+### ⚠ CONSEQUENCE — this is the DOMINANT comb artefact and it is a budget item away from the null
+
+It is **−10 dBc against f_m's −22 dBc**, i.e. **12 dB stronger than the known edge sawtooth** — the
+largest structure on our comb lines. And `adj` is set by the XO's temperature: measured excursions
+are **3.4 ppm indoors→outdoors** and **~1.5 ppm over two hours of morning warming**. So on a deployed
+node `adj` wanders several ppm around the null, putting this artefact **0 to ~150 Hz from every comb
+line at −10 dBc for most of the day**.
+
+With the AM/PM split measured in quadrature (PM index 0.45 rad), the timing part is
+
+    0.45 rad at 9.4 MHz  =  7.62 ns peak  =  5.39 ns RMS  =  27 % of the charter's 20 ns RMS target
+
+**on our own reference, whenever `adj` is off the null.** NewHat happens to be parked on the null
+today; that is luck, not design, and it will drift off it as the temperature changes.
+
+**Next:** identify what beats. Two quantisation processes whose difference is 29.0 Hz/ppm, coinciding
+at 27.2 ppm. `f_m`'s own slope is 125.0 Hz/ppm, so the partner would need 96 or 154 Hz/ppm; neither is
+an obvious 8 ns-tick form, so the second process is not yet identified. Re-measuring the AM/PM split
+at `adj` deliberately **off** the null (where the amplitude is 28 dB larger than in the servoed state)
+is the way to confirm the PM index and therefore the budget number.
