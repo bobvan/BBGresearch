@@ -47,11 +47,16 @@ def atsc_edge_hz(ch):
     if 14 <= ch <= 36: return (470 + 6 * (ch - 14)) * 1e6
     raise ValueError(ch)
 
-def plan(direct_branch, hf):
+def plan(direct_branch, hf, lf=None):
     """The tune list for one dongle. Each entry: (label, fc_hz, direct, keep_raw_every_cycle, kind).
     ATSC tunes sit 0.5 MHz ABOVE the pilot so the pilot lands at -500 kHz: inside the 2.048 MS/s span,
     clear of the DC spike and of the decimation-filter roll-off."""
     P = []
+    if direct_branch and lf:
+        # WWVB 60 kHz (and the LF time stations) sit inside the 10 % edge gate of the 1.0 MHz tune, so they
+        # need their own tune: at 0.3 MHz WWVB lands at -240 kHz offset, well inside the valid span, and its
+        # real-signal image (-60 kHz absolute) at -360 kHz -- distinguishable. Raw kept every cycle.
+        P.append(("LF/WWVB", lf, direct_branch, True, "lf"))
     if direct_branch:
         P.append(("MF 0-2 MHz", 1.0e6, direct_branch, True, "mf"))
         for f in hf:
@@ -89,6 +94,14 @@ def analyse(x, fs, fc, kind, nfft=2048, dc_bins=3, ntop=10):
     idx = np.nonzero(lm)[0] + 1
     idx = idx[np.argsort(d[idx])[::-1]][:ntop]
     out["peaks"] = [[float(f[i]), round(float(db[i] - med), 2), round(float(db[i]), 2)] for i in idx]
+    if kind == "lf":
+        out["stations"] = {}
+        for name, fst in (("WWVB", 60e3), ("WWVB_image", -60e3), ("MSF_DCF77_60_77.5k", 77.5e3), ("CHU_3.33_alias", None)):
+            if fst is None: continue
+            w = (np.abs(f - fst) <= 2e3) & valid
+            if w.any():
+                j = int(np.argmax(np.where(w, db, -np.inf)))
+                out["stations"][name] = {"expected_hz": fst, "peak_hz": float(f[j]), "over_median_db": round(float(db[j] - med), 2), "dbp": round(float(db[j]), 2)}
     if kind.startswith("atsc:"):
         ch = int(kind.split(":")[1]); pil = atsc_edge_hz(ch) + PILOT_OFFSET_HZ
         w = (np.abs(f - pil) <= 5e3) & valid
@@ -133,6 +146,12 @@ def selftest():
     assert abs(s["peaks"][0][0] - pil) <= 1e3 and abs(s["peaks"][1][0] - (fc + 300e3)) <= 1e3, s["peaks"][:2]
     assert s["occupied_frac_6db"] < 0.02, s["occupied_frac_6db"]
     assert s["rbw_hz"] == 1000.0, "RBW must be recorded BESIDE every peak figure (a CW peak scales with RBW, the median does not)"
+    # an LF tune finds a 60 kHz tone at -240 kHz offset and reports it as WWVB, image slot separate
+    fc_lf = 0.3e6; xl = (rng.standard_normal(n) + 1j * rng.standard_normal(n)).astype(np.complex64) * 0.01
+    xl += (0.05 * np.exp(2j * np.pi * (60e3 - fc_lf) * t)).astype(np.complex64)
+    sl, _ = analyse(xl, fs, fc_lf, "lf")
+    assert abs(sl["stations"]["WWVB"]["peak_hz"] - 60e3) <= 1e3 and sl["stations"]["WWVB"]["over_median_db"] > 20, sl["stations"]
+    assert sl["stations"]["WWVB_image"]["over_median_db"] < 10, sl["stations"]["WWVB_image"]
     # the raw retention path must be lossless on real u8-scaled samples
     u = rng.integers(0, 256, 2 * 4096, dtype=np.uint8)
     xr = from_u8(u); assert np.array_equal(to_u8(xr), u), "u8 round trip not exact"
@@ -159,6 +178,7 @@ def main():
     ap.add_argument("--direct-branch", type=int, required=True, help="2 = Q (Blog V3), 1 = I (NESDR SMArt v5), 0 = none")
     ap.add_argument("--antenna", required=True, help="recorded VERBATIM as a claim, e.g. '72 cm telescoping whip (per Bob, unverified)'")
     ap.add_argument("--hf", default="2.5,5,7.5,10,12.5", help="HF tunes in MHz for the direct branch")
+    ap.add_argument("--lf", type=float, default=None, help="LF tune in MHz on the direct branch (0.3 puts WWVB 60 kHz at -240 kHz); off by default")
     ap.add_argument("--gain", type=float, default=29.7)
     ap.add_argument("--rate", type=float, default=2.048e6)
     ap.add_argument("--nsamp", type=int, default=1 << 20)
@@ -175,7 +195,7 @@ def main():
     a = ap.parse_args()
     if a.selftest: selftest(); return
     hf = [float(v) * 1e6 for v in a.hf.split(",") if v.strip()]
-    P = plan(a.direct_branch, hf)
+    P = plan(a.direct_branch, hf, a.lf * 1e6 if a.lf else None)
     if a.dry:
         for i, (lab, f, d, k, kind) in enumerate(P): print(f"{i:3d} {lab:22s} {f/1e6:10.4f} MHz direct={d} keep={k} {kind}")
         print(len(P), "tunes"); return

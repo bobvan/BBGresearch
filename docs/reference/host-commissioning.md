@@ -68,6 +68,32 @@ when this was written; it is a snapshot and goes stale — re-run the VERIFY col
 | **Locks** | `tools/radiolock.py` per host | `--status` before every run, pasted | one holder per radio; the comb lock is bench-wide | — |
 | **Passwordless sudo for the bench user** | needed for USB unbind/bind recovery, module removal, tmpfiles | `sudo -n true && echo ok` | `ok` | both hosts |
 
+## 5a · Wall clock for a node OUTSIDE timelab — NTS to public servers, before anything else (Bob, 2026-09-28)
+
+**Rule:** any node that will run where our own NTP servers are not reachable — a FoB site, a friend's
+house, anywhere on someone else's network — gets **NTS (Network Time Security, RFC 8915) to public
+servers** in its `ntp.conf` at commissioning, and this is verified BEFORE the PHC is stepped, before the
+first capture, before anything that stamps a record. The reason is in §5's WALL CLOCK row: a Pi 5
+with no RTC battery boots at 1970, systemd restores whatever timesync stamp it last saved (NewHat's
+was 13 days stale), and `ntpsec -g` steps only if a configured server answers — five lab servers
+that cannot be reached over a residential WiFi subnet mean it never does, silently, and every
+downstream step (the PHC's one allowed initial step is taken FROM system time; `tm2servo` then
+"converges" from wherever that put it) inherits a 13-day error. NTS rather than plain NTP because a
+node on an untrusted network has no other way to know the answer it got came from the server it
+asked — the integrity argument is the same one the project makes for GNSS: identity of the source,
+no in-flight corruption (`docs/design/gnss-failure-classes.md`).
+
+| step | do | VERIFY | expected |
+|---|---|---|---|
+| 1 | `ntpsec` installed (it is on both hosts; `ntpq -c nts` answers). The CA bundle `/etc/ssl/certs/ca-certificates.crt` must be present and the clock must be within the certificate validity window for NTS-KE to succeed — a clock **years** off cannot bootstrap NTS; a clock **days** off can (certificates are valid for months) | `ntpq -c nts` prints counters; `ls /etc/ssl/certs/ca-certificates.crt` | both present |
+| 2 | Add Bob's homelab NTS server set to `/etc/ntpsec/ntp.conf` as `server <host> nts iburst` lines (the set is the one his homelab servers use; it lives in that file on every commissioned node and in the FoB1 checklist). Keep the lab servers as well — they win when reachable | `grep " nts" /etc/ntpsec/ntp.conf` | ≥ 2 NTS servers |
+| 3 | `systemctl restart ntpsec` (with `-g` it may step once at start) — or, if the clock is already far off and the network was down at boot, step first: query one server and `date -u -s @<epoch>`, then restart | `ntpq -pn` | at least one NTS server with `reach` > 0 and `st` < 16 within ~2 min; `ntpq -c nts` "client recvs good" incrementing |
+| 4 | Confirm against a second, independent source | `date -u` vs `ubx.py pvt` (GNSS UTC) to the second; or vs another host | agree to the second |
+| 5 | Persist the check: it belongs in `prerun` and in every run's meta (`nightscan.py` records `t` from this clock — a wrong clock makes the run's UTC deadline unreachable, which is how run3 would have run forever) | `timedatectl` | `System clock synchronized: yes` |
+
+**NewHat, 2026-09-28:** stepped by hand from `pool.ntp.org` at 01:31Z; NTS server set applied ⟶ *see the
+dated line below once applied.*
+
 ## 6 · Before the first real run on the host — the fire test
 
 Run, on the host, in this order, and keep the output with the host's record:
