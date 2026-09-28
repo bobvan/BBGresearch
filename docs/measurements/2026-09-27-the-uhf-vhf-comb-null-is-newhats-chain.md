@@ -167,3 +167,57 @@ its violation arm permanently, not as a one-off check.
 instruction and its mechanism has a green selftest, but the predecessor-invariance test has not been
 run on a bench where the comb is present. It must be re-run once the watermark branch is fixed;
 until then nothing here shows the rule doing its job in the RF.
+
+## ADDENDUM 2, 2026-09-28 ~03:40Z — the connector hypothesis now has a transition in BOTH directions
+
+The first addendum recorded the comb going absent at HF after Bob's reassembly. Bob then
+**torqued every SMA connector** with a torque wrench as travel prep. Survey's overnight
+captures, scored independently of anything here (fraction of recorded top-10 peaks within
+±2 kHz of an **odd** multiple of 32 kHz; chance = 6.25 %), put the comb back:
+
+| when | evidence | comb at HF |
+|---|---|---|
+| 2026-09-27 04:01:29Z (run0) | 70–100 % on-grid, 17–50 dB over median | **present** |
+| 2026-09-27 06:15:48–11:29:25Z (run1) | same | **present** |
+| 2026-09-27 12:04:04–12:05:37Z (run2) | same | **present** |
+| — *Bob reassembles NewHat for transport* — | | |
+| 2026-09-27 ~21:20Z | six driven→driven arms, +2.60 to +3.30 dB, spread 0.70 | **ABSENT** |
+| — *Bob torques every SMA connector* — | | |
+| …–2026-09-28 01:31:37Z (run3) | on-grid | **present** |
+| 2026-09-28 02:41:28Z on (run4/run5) | 92–100 % on-grid at 2.5–10 MHz | **present** |
+
+**The two records do not overlap and therefore do not conflict.** There is no survey capture
+between 12:05:37Z and ~01:31Z; a search for files written in 20:30–22:30Z returns only this
+agent's own scripts. The absence is real, it is bracketed by presence on both sides, and the
+only known interventions in the two gaps are a reassembly and a torque.
+
+**So the reseat IS credited.** An earlier message from this agent said it was not — that was
+correct about the morning's twelve-cell sweep (killed by the released-to-`func=NONE` artefact)
+and wrongly extended to this addendum, which is driven→driven and survives. A hypothesis that
+predicted *"handling converts a marginal connection into an open one"* now also has the repair
+direction, which is much stronger than the one-way improvement it was nearly reduced to.
+
+### ⚠ Therefore the six tuner-path nulls measure a chain state that NO LONGER EXISTS
+
+The nulls at 88.032 / 90.080 / 519.209 MHz stand as measurements — driven→driven, tuner path,
+untouched by the branch error. But they were taken in the **pre-torque** chain, the same state
+that was about to read +2.74 dB at HF. The torque demonstrably changed that chain. So:
+
+**Status of the VHF/UHF null: measured 2026-09-27 pre-torque; the chain has since changed;
+re-measurement required. Neither confirmed nor withdrawn.**
+
+This also retires the "~10 dB frequency-dependent loss in the watermark branch" as a *current*
+open problem — it may simply have been the marginal connector at its frequency-dependent worst,
+in which case the deficit, the pad question and the frequency dependence all close together.
+
+**Re-measure FIRST when the dongles free**, before the pad step: a pad step in a chain that has
+just been repaired confounds the repair with the level, which is the same mistake the original
+plan made and that Bob's choice of FM avoided.
+
+### Filesystem note: the stale clock left Sep-14 mtimes
+
+`run3`'s earliest file is stamped **2026-09-14 21:23:24Z**, written while the system clock was
+13 d 4 h 7 m 55 s behind. Adding that offset gives 2026-09-28 01:31:19Z, matching run3's last
+mtime to 18 s — so **run3 straddles the clock step and its mtimes are not monotonic.** Anything
+that sorts or windows NewHat files by mtime across that boundary will mis-order them. See
+`2026-09-27-newhat-phc-is-13-days-stale-and-undisciplined.md`.
