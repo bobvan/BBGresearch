@@ -179,6 +179,7 @@ def main():
     ap.add_argument("--antenna", required=True, help="recorded VERBATIM as a claim, e.g. '72 cm telescoping whip (per Bob, unverified)'")
     ap.add_argument("--hf", default="2.5,5,7.5,10,12.5", help="HF tunes in MHz for the direct branch")
     ap.add_argument("--lf", type=float, default=None, help="LF tune in MHz on the direct branch (0.3 puts WWVB 60 kHz at -240 kHz); off by default")
+    ap.add_argument("--tunes", default=None, help="REPLACE the built-in plan with an explicit list 'label@MHz[@direct[@keep]]', comma-separated, e.g. 'ATIS ORD@135.4,ATIS MDW@132.75@0@1' -- for a targeted campaign such as the airband voice-weather survey")
     ap.add_argument("--gain", type=float, default=29.7)
     ap.add_argument("--rate", type=float, default=2.048e6)
     ap.add_argument("--nsamp", type=int, default=1 << 20)
@@ -196,6 +197,13 @@ def main():
     if a.selftest: selftest(); return
     hf = [float(v) * 1e6 for v in a.hf.split(",") if v.strip()]
     P = plan(a.direct_branch, hf, a.lf * 1e6 if a.lf else None)
+    if a.tunes:
+        P = []
+        for item in a.tunes.split(","):
+            parts = [x.strip() for x in item.split("@")]
+            lab, f = parts[0], float(parts[1]) * 1e6; d = int(parts[2]) if len(parts) > 2 else 0; keep = bool(int(parts[3])) if len(parts) > 3 else False
+            P.append((lab, f, d, keep, "custom"))
+        assert len({x[1] for x in P}) == len(P), "duplicate tune frequencies in --tunes"
     if a.dry:
         for i, (lab, f, d, k, kind) in enumerate(P): print(f"{i:3d} {lab:22s} {f/1e6:10.4f} MHz direct={d} keep={k} {kind}")
         print(len(P), "tunes"); return
