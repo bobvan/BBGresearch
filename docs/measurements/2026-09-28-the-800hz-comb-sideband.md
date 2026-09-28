@@ -507,3 +507,74 @@ at 27.2 ppm. `f_m`'s own slope is 125.0 Hz/ppm, so the partner would need 96 or 
 an obvious 8 ns-tick form, so the second process is not yet identified. Re-measuring the AM/PM split
 at `adj` deliberately **off** the null (where the amplitude is 28 dB larger than in the servoed state)
 is the way to confirm the PM index and therefore the budget number.
+
+---
+
+## ✅ 2026-09-28 — MECHANISM IDENTIFIED: a beat between the PHC's PEROUT edge grid and the RTL2832's 28.8 MHz sampling clock
+
+    f_beat  =  28.8 MHz  x  | adj  +  eps_XO  -  eps_d |
+
+where `eps_XO` is the i210 XO's fractional error and `eps_d` the dongle crystal's. **Four
+independent quantitative confirmations, one of them pre-registered:**
+
+**1 — the slope is the dongle's crystal.** A beat's slope in Hz per ppm is just the beating
+frequency in MHz. Measured **29.0 Hz/ppm**; the RTL2832 crystal is **28.8 MHz → 28.8 Hz/ppm**. (And
+`f_m`'s 125.0 Hz/ppm is likewise exactly the i210's **125 MHz** SYSTIM tick rate — the two slopes
+identify the two clocks.)
+
+**2 — it REFLECTS off zero rather than wrapping**, which is what an absolute value does and a
+`frac()` sawtooth cannot: 786 → 208 → 61 → (<30 Hz) → 110 → 255 Hz, with descending and ascending
+zeros agreeing to 0.10 ppm.
+
+**3 — the absolute value at `adj = 0` is predicted.** With `eps_XO ≈ −27.2 ppm` and BBG0's
+`eps_d = +0.355 ppm`, the model gives **793.6 Hz**. Measured across three runs: **786, 793.8,
+778.0 Hz** — the ±8 Hz spread being 0.55 ppm of XO drift between runs, consistent with the
+1.5 ppm/2 h warming measured the same morning.
+
+**4 — PRE-REGISTERED two-dongle test, and it passed.** The model says two dongles at one `adj` must
+differ by `28.8 MHz × (eps_d,N − eps_d,B)`. Using the lead's **independent** ch22-pilot values
+(BBG0 +0.355, NESDR1 +0.757 ppm, measured in *tuner* mode on different data) that is **+11.6 Hz with
+NESDR1 higher.** Measured at `adj = 0`: **BBG0 778.03 Hz, NESDR1 790.99 Hz → +12.96 Hz**, implying
+`Δeps_d = 0.450 ppm` against the pilot's 0.402 ppm. **Agreement to 12 % between two instruments that
+share nothing.**
+
+### This resolves the entire contradictory history — both sides were right
+
+| earlier claim | verdict |
+|---|---|
+| "dongle-specific, therefore inside each dongle" | **half right** — the `eps_d` term is real and now quantified |
+| "adj-controlled, therefore comb-side, the dongle claim is withdrawn" | **half right** — the `adj + eps_XO` term is real |
+| "the comb is not carrying it" / "the comb IS carrying it" | **neither** — it is a beat *between* the two clocks |
+
+The wander at fixed `adj = 0` is the PHC's XO walking with temperature (the lead's point, and it also
+explains the 35,000× ratio that puzzled us: 29 Hz/ppm on an 800 Hz beat is **3.6 %/ppm**, so 0.26 ppm
+of XO drift is 0.9 % of the beat — the ratio *was* the beat's own lever).
+
+### ⚠ It is a SAMPLING artefact, so it does NOT degrade the emitted comb — but it is in the calibration path
+
+A beat with the **receiver's own sampling clock cannot exist on the physical signal.** So the
+5.39 ns RMS is **not** carried by the comb we emit, and the budget concern I raised two hours ago is
+withdrawn *again* — this time with a mechanism rather than an inference. The reference is clean.
+
+**But it is in the instrument**, which is worse for my remit than a reference defect: it corrupts any
+timestamp recovered from that comb, at −6 to −10 dBc, on whichever dongle does the recovering.
+
+### ⚠ AND IT IS IRREDUCIBLE FOR A GIVEN DONGLE, which is the deployment consequence
+
+The beat nulls where the PHC's rate matches **the dongle's crystal**. A servo steers the PHC to
+**GNSS**, not to the dongle — so a correctly disciplined node retains
+
+    28.8 MHz x eps_d   =   10.2 Hz (BBG0)   /   21.8 Hz (NESDR1)
+
+and that is exactly why the servoed maxima sat ~10 Hz above zero rather than at zero. **Disciplining
+the clock better cannot remove it.** Three things can:
+
+1. **Trim the dongle crystal** (`rtl_eeprom` offset) to drive `eps_d → 0`;
+2. **Mask ±28.8 MHz·eps_d** around every comb line in analysis — requires `eps_d` per dongle, which
+   the ch22-pilot method already delivers to ~0.01 ppm;
+3. **Accept and record it** as a per-dongle condition, which is the minimum: it belongs in each
+   receiver's characterisation beside its branch and crystal.
+
+**Retired by this result:** the "supply-modulated propagation delay" and PFM/burst-regulator
+hypotheses, the thermal-RC hypothesis, and the search for a second `frac()` process at 96 or
+154 Hz/ppm. There is no second quantisation process — there are two clocks.
