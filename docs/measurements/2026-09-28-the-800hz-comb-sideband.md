@@ -116,3 +116,95 @@ spur" can.
 - CLAUDE.md rows: sweep the SOURCE not the receiver gain; clip-check at DC; set the level by asking
   whether the ratio is WITHIN or BETWEEN signals (this is a ratio **within** one signal, so the
   instinct to pad for headroom is the wrong one — but here padding is the *independent variable*).
+
+---
+
+## T2 RESULT (the lead, 2026-09-28) — it is AM and PM in QUADRATURE, and that closes the location question
+
+Carrier-referenced fine-grid Hann DFT at the exact peak frequencies, θ-invariant ratio. BBG0, two
+lines × two captures 5 h apart:
+
+| | |
+|---|---|
+| AM index | **a = 0.223–0.243** |
+| PM index | **φ = 0.422–0.476 rad** |
+| relative phase | **arg(PM/AM) = −15…+2°**, i.e. **ψ ≈ −90°, QUADRATURE** |
+| consistency | a = 0.235, φ = 0.45, ψ = −90° predicts **U = −9.3, L = −19.4 dBc** = the measured pair |
+
+NESDR1 (lines only ~20 dB over its floor) gives a = 0.35–0.45, φ = 0.21–0.60 with scattered phases
+— **floor-limited, not a disagreement**. Constraint 4 is now a number rather than an exclusion:
+both mechanisms, comparable in effect, in quadrature.
+
+### ⚠ The frequency WANDERS — and it strengthens constraint 1 rather than weakening it
+
+Measured: BBG0 802.0 (cyc 5) → 799.2 (cyc 20); NESDR1 812.7 (cyc 0) → 816.6 (cyc 2). **Several Hz
+per capture.** The lead's caveat is that the 15.7 Hz between dongles is therefore only evidence of
+dongle-specificity *within one cycle* (BBG0 798.8 vs NESDR1 812.7, taken minutes apart — that
+comparison stands).
+
+Two amendments, one in each direction:
+
+- **The cross-time comparison survives better than the caveat allows.** The populations are
+  **disjoint**: BBG0 spans 798.8–802.0, NESDR1 812.7–816.6, a **10.7 Hz gap** against within-dongle
+  wander of only 3.2 and 3.9 Hz. The separation is ~3× the wander. With n=3 each that is not
+  conclusive — the bands could overlap over longer observation — so the same-cycle comparison
+  remains the load-bearing evidence, but the two are consistent rather than in tension.
+- **The wander is itself a new and stronger form of constraint 1.** It is **0.40 % and 0.48 %** —
+  percent-scale over hours. A frequency divided from a 28.8 MHz crystal cannot wander percent-scale
+  over any temperature range the bench sees (<0.01 %). So the wander independently rules out a
+  clock-derived origin, without relying on the between-dongle difference at all.
+
+### THE LOCATION QUESTION IS NOW CLOSED: it is generated inside each dongle
+
+Combine the same-cycle frequency difference with a fact about the chain: **the legs are passive** —
+resistive splitter, pads, cable, whip combiner. An ~800 Hz oscillation requires an **active**
+element, and there is none between the injector and each dongle's ADC input. Two dongles fed from
+one splitter show **different modulation frequencies at the same instant**, which a common upstream
+source cannot produce.
+
+**Therefore the modulation is generated inside each dongle, and the comb is NOT carrying it.**
+
+This matters for the gen-1 budget, which is what made the lead prioritise it: **0.45 rad at 9.4 MHz
+is 7.6 ns of peak timing modulation**, and on the comb that would consume essentially the whole
+10 ns target. It is not on the comb. It is a receiver-calibration nuisance.
+
+**T5 (swap the dongles between legs) is therefore downgraded from discriminator to confirmation.**
+It should still be run — a passive leg *should* be passive, and "should" has been wrong here before
+— but its expected result is now predicted, not open.
+
+### How much does it actually cost us? Much less than 7.6 ns suggests
+
+**It is a resolved spectral feature at ~800 Hz, not a phase-noise floor.** A phase estimate at the
+line bin rejects it whenever the analysis window resolves 800 Hz:
+
+| window | resolution | 800 Hz is | verdict |
+|---|---|---|---|
+| 1.6 s (the comb integration knee) | 0.6 Hz | 1280 bins away | resolved out |
+| 400 ms | 2.5 Hz | 320 bins | resolved out |
+| 25 ms | 40 Hz | 20 bins | resolved out |
+| 1.25 ms | 800 Hz | 1 bin | **NOT resolved** |
+
+**Every window length this project uses resolves it away**, so the 7.6 ns does not enter our phase
+results — it would only bite an analysis with >800 Hz effective bandwidth (windows under ~1.25 ms).
+
+What it *does* cost is **level**: a PM index of 0.45 suppresses the carrier by J0(0.45) = 0.950,
+i.e. **−0.45 dB**, and AM does not suppress the carrier, so ~0.45 dB is the whole effect. Small,
+but it is a systematic sitting inside every direct-sampling comb-line amplitude, and the record
+already contains level comparisons quoted to better than 0.5 dB.
+
+### T6 — NEW, free, and the wander handed it to us: regress the frequency on TEMPERATURE
+
+A percent-scale wander over hours is the signature of an **RC-timed oscillator drifting with
+temperature** — and **NewHat is outdoors on a back-yard table overnight**, which is a large,
+monotonic temperature ramp supplied for free. Every cycle's raw is retained, so the frequency
+series already exists.
+
+- *Thermal RC*: frequency tracks ambient smoothly and roughly monotonically across the night.
+- *Switching regulator*: frequency tracks **load** (CPU/USB activity), not ambient, so it should
+  correlate with capture activity rather than with time-of-night.
+
+These are distinguishable from data on disk plus the Pi's own thermal sensor, and they name
+different components. ⚠ Note the two dongles' first-pass trends run **opposite** (BBG0 decreasing
+over cyc 5→20, NESDR1 increasing over cyc 0→2) — with two points each that is not a contradiction,
+but it is a reason to fit the whole series rather than two endpoints, and a reason not to assume
+both dongles use the same oscillator topology.
