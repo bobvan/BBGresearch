@@ -36,7 +36,7 @@ of 8 kHz and at a fixed level; fold artefacts vanish in an *unfolded* spectrum. 
 |---|---|
 | host / PHC | NewHat, i210 `001b21f04ae4`, **PHC free-running** — `pins_before` in run1's `scan.jsonl` reads SDP2 `0 0` (no EXTTS armed, so no ts2phc was disciplining it); XO 17.83 ppm slow vs GNSS (Caleb, 09-28). ⚠ Survey's run1 label "ts2phc-disciplined" is wrong on this evidence; run1 and run5 are BOTH free-running datasets |
 | watermark | SDP0 `2 0` (1 Hz), SDP1 `2 1` (32 kHz) armed throughout run1; comb + PPS into both dongles' legs per the FoB1 topology |
-| receivers | BBG0 (Blog V3) and NESDR1 (NESDR SMArt v5), `direct=2` at HF, tuner mode with gain 29.7 at VHF/UHF, 2.048 MS/s, 0.512 s blocks, `xtal` 28.8 MHz |
+| receivers | BBG0 (Blog V3), `direct=2` at HF, tuner mode with gain 29.7 at VHF/UHF, 2.048 MS/s, 0.512 s blocks, `xtal` 28.8 MHz. ⚠ **NESDR1's run1 HF captures were `direct=1` — the UNWIRED I branch** (Survey, from the raw: two ADC codes, 127 at 98.7 % / 128 at 1.3 %): what it shows is a ~1 LSB leak into a floating input, hard-limited to one bit; **frequencies usable, amplitudes and sideband ratios void.** NESDR1's valid HF data is run4/run5 (`direct=2`) |
 | captures used | BBG0: HF 10 MHz ×33, FM 89 ×4, ATSC ch7 174.809 MHz ×4, ATSC ch22 518.809 MHz ×32; NESDR1: HF 10 MHz ×3 |
 | spectra | 2²⁰-point Hann on the full block → **1.95 Hz bins** for the sideband reads; 2¹⁸ × 4 averaged (7.8 Hz) for folds; ±0.85 MHz of centre, DC ±3 kHz excluded |
 | adj log | none — NewHat's journal is volatile and the host rebooted 00:52Z 09-28; adj is READ FROM THE DATA via f_m |
@@ -51,8 +51,8 @@ floor, as predicted (−28 dBc against a ~−30 dBc floor).
 
 *Rival checks.* The +8 kHz satellite of the 9,375,742 Hz line sits **258 Hz away from the nearest absolute 8 kHz multiple**
 (9,384,000) — it is line-relative, so not a USB spur family. It is read from the unfolded spectrum, so no fold period is
-involved. It appears on **NESDR1 too** (other dongle, other USB port): +8000.0 Hz at −13 to −17 dBc on lines only 18–26 dB
-over the floor, i.e. at that receiver's floor, consistent with −22 dBc.
+involved. The ±8000.0 Hz positions are also visible through NESDR1's floating-input leak (`direct=1`, see Conditions) — a frequency
+confirmation only; its dBc values are void.
 
 **So f_m = 8000.0 ± 2 Hz → adj = 0 (±0.02 ppm): the frequency-adjust register was never written during run1.** The
 +17.8 ppm "frozen servo value" branch (5775 Hz) is refuted; nothing sits at ±5.8 kHz.
@@ -82,7 +82,7 @@ for "chain loss" is small and the pad step is a weaker lever than it looked (Cal
 
 - **The sawtooth is a usable signature.** Its satellites are where the prediction puts them, at the level the prediction
   puts them, in the band-dependence the prediction requires (−22 dBc at HF, comparable orders at VHF, buried at UHF), and
-  line-relative on two receivers. A carrier cannot fake it; a USB spur cannot fake it; a fold cannot fake it.
+  line-relative, and position-confirmed through a second receiver's leak. A carrier cannot fake it; a USB spur cannot fake it; a fold cannot fake it.
 - **It reads adj from the RF**, here to ±0.02 ppm from the satellite spacing alone, with no log — and says the PHC's adj
   register was 0, which is a fact about NewHat's software state on 09-27 that no other record holds.
 - **Bob's three questions:** hard to mistake for noise — no (deterministic, line-relative, band-scaled); hard to detect —
@@ -95,7 +95,7 @@ for "chain loss" is small and the pad step is a weaker lever than it looked (Cal
 
 ## Open, recorded because it was seen
 
-An **asymmetric sideband pair at ≈ +800 Hz** on every HF comb line, both dongles: BBG0 **+798.8 Hz at −9.4 to −11.3 dBc,
+An **asymmetric sideband pair at ≈ +800 Hz** on every HF comb line, BBG0 (NESDR1's run1 numbers are a floating-input leak, frequency only): BBG0 **+798.8 Hz at −9.4 to −11.3 dBc,
 −798.8 Hz at −20 dBc, +1596 Hz at −24 dBc**, stable over five hours; NESDR1 **+814.5 Hz at −8 to −10 dBc**. The 15 Hz
 difference between dongles (2 %) is far more than any clock scale error, so the modulation is receiver-side and
 dongle-specific, not on the comb. A 1000 kHz off-air carrier on BBG0 (WMVP, 50 dB) shows nothing at +799 Hz above −24 dBc
@@ -114,7 +114,7 @@ frequencies (fine-grid Hann DFT, 0.1 Hz steps) decomposed as `a·e^{jθ} = U/C +
 | BBG0 cyc 5 | 9,695,734 | −8.9 / −18.5 | 0.243 | 0.476 rad | −8° | 802.0 |
 | BBG0 cyc 20 | 9,375,744 | −9.7 / −19.7 | 0.223 | 0.430 rad | +2° | 799.2 |
 | BBG0 cyc 20 | 9,695,735 | −9.1 / −18.8 | 0.240 | 0.463 rad | −10° | 799.1 |
-| NESDR1 cyc 0 / 2 (lines only ~20 dB over floor) | both | −8 to −10 / −11 to −20 | 0.35–0.45 | 0.21–0.60 | scattered | 812.7–816.8 |
+| ~~NESDR1 cyc 0 / 2~~ | — | STRUCK: `direct=1`, one-bit leak; amplitudes are quantisation, not measurement (Survey) | | | | (812.7–816.8 as a frequency only) |
 
 So on BBG0 it is **both**: ~24 % AM and ~0.45 rad PM, **in quadrature** (arg ≈ 0° in this representation means ψ ≈ −90°),
 which is exactly the combination that makes one sideband ~10 dB larger than the other; a and φ agree across two lines and two
