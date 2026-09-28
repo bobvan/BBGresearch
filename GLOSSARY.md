@@ -130,7 +130,10 @@ from σ_x (seconds) without the surrounding sentence. **Write `20.2σ`, `ADEV`, 
   (the I branch reads its own empty-spectrum control); there is no gain control in this
   mode — the pad is the only lever. ⚠ **Not a property of the mode but of the board:** a
   stock NooElec R820T has *neither* branch wired — the ADC inputs ship floating — so it is
-  tuner-mode only and cannot do HF at all. Verify per board, never per class.
+  tuner-mode only and cannot do HF at all. Verify per board, never per class — **and verify it by ADC LIVENESS** (distinct codes per tune, `tools/adcsweep.py`; needs no
+  comb and no antenna), never by a comb discriminant on a signal that is itself in doubt: a dead constant is exactly what an
+  unwired pin looks like. Measured 2026-09-27: **NESDR SMArt v5 (NESDR1) = Q branch (`direct=2`)**, live 0.5–14 MHz and hotter
+  than BBG0 at MF; its 09-26 "I branch" reading is retracted.
 - **DDC** — digital downconverter. On the RTL2832 a **22-bit** register loaded by integer
   division, so the tune truncates onto a grid of `f_xtal / 2²²` — 6.866 Hz at 28.8 MHz: a
   residual constant in hertz and therefore band-dependent in ppb (148 at 10.3 MHz, 2441 at

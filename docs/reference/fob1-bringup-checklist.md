@@ -1,4 +1,4 @@
-# FoB1 bring-up checklist — NewHat PoC clock, two SDRs (written 2026-09-26 for the 2026-09-27 deployment)
+# FoB1 bring-up checklist — NewHat PoC clock, two SDRs (written 2026-09-26; deployment moved to Thursday 2026-10-01)
 
 One page. Every item is a lesson paid for at FoB0 this week; the parenthetical says which. Confidence
 of the state lines: **verified 2026-09-26 evening unless marked**. The site is referred to as **FoB1** only.
@@ -10,18 +10,12 @@ card with all the history, `001b21efd8bf`, is in MadHat). **The watermark is PRO
 toggle-proved on BBG0, with Bob's DMM on header pin 2) — NESDR1's leg is UNVERIFIED: no valid measurement of it exists yet (see below):** SDP0 emits 1 PPS, 50 % duty, 0–2.1 V into a real ~50 Ω load
 (VOH ≥ 2.4 V at −8 mA — an open cable would read higher); PPS on SDP0 OFF +0.5 → ON +25.9 dB (Δ +25.4); PPS on SDP1
 Δ +15.3 dB; comb 32 kHz +9.5 dB at 2.048 MS/s and +10.9 at 2.4 MS/s, clean 4/4, both pins DRIVEN. Header cabling, pads,
-the watermark combiner, the split, and BBG0's whip combiner pass signal. ⚠ **NESDR1's leg is UNVERIFIED — its 6.432 MHz stream was a DEAD CONSTANT, so no conclusion about the leg (Caleb).**
-The first "clean driven→driven negative" (+3.01 / +3.43 / +3.00 dB) is VOID: NESDR1's capture had rms = peak = envelope
-median = 0.00555 — I and Q both at ±0.5 LSB on every sample, the minimum nonzero magnitude — and it was bit-identical
-between `direct=1` and `direct=2`, which a live receiver never is. **The two ON arms agreed to 0.00 dB *because* the input
-was constant: tight brackets are not evidence of a valid measurement — a dead input gives the tightest brackets there
-are.** The "PPS ABSENT" for NESDR1 was a NaN (log of a zero envelope) compared `>= 12.0` → False → printed as a negative:
-the third verdict today from a reporting path that did not know whether the measuring path produced anything. **Rule for
-every receiver test here: gate on the OPERATING POINT first (peak/rms says live or constant; ADC peak says clip), and a
-NaN is a refusal, never a negative.** BBG0's whip works and so does NESDR1's (ATSC, FM heard) — a working antenna is why a
-dongle can look healthy while its watermark path is unmeasured. MF retest in progress at 992 kHz (an odd, populated line;
-NESDR1's own overnight records show `direct=1` live there, rms 0.024) with an operating-point gate that refuses to score a
-constant stream. Not a gate on BBG0. **Do not deploy NESDR1 as watermarked until a VALID measurement of its leg reads.** **RETRACTS** the 03:33Z "header reads zero in both
+the watermark combiner, the split, and BBG0's whip combiner pass signal. ⚠ **NESDR1's watermark leg is UNVERIFIED — every NESDR1 measurement of 2026-09-27 before the ADC sweep used `direct=1`, which is a
+dead constant above 2 MHz, so all of them are VOID** ("leg shows no comb", "dead stream negative", "NaN PPS" — none says anything
+about the leg). Two lessons kept: **tight brackets from a constant input are not evidence** (a dead input gives the tightest
+brackets there are), and **a NaN is a refusal, never a negative**; gate every receiver test on the operating point (peak/rms →
+live or constant; ADC peak → clip) before scoring. **Retest NESDR1's leg on `direct=2` at MF/HF** (it is live and hot there).
+**Do not deploy NESDR1 as watermarked until a valid `direct=2` measurement of its leg reads.** **RETRACTS** the 03:33Z "header reads zero in both
 directions" — a false negative: every one of those sweeps released the *other* pin to `func=NONE` first, and a NONE pin
 LATCHES and reloads the combiner (measured this morning: SDP0 NONE vs DRIVEN moves the comb −3.5 dB). **Never release
 the other pin during a test; toggle driven→driven.** The residual gap to the earliest reading is left unexplained.
@@ -67,10 +61,17 @@ means something ran `igb_reset`, and the dump is driver state.
 
 ## 1 · RF chain (Bob's topology) — record it as the first capture's conditions
 
+**Network at FoB1 = NewHat's configuration NOW (outdoors at FoB0, 2026-09-27): power + WiFi + tailscale only; eth0 and eth1
+carrier 0.** Anything run now is a dress rehearsal on the real path. WiFi read 45 % at 5 GHz outdoors vs 100 % indoors — the
+thing most likely to degrade at FoB1. GNSS outdoors: 21–22 SV, tAcc 25–26 ns (better than the lab bench's 17 SV / 31 ns).
+**"The bench" is retired as a unit of contention (Bob):** contend for a RADIO (by serial), a HOST, an ANTENNA or a REFERENCE,
+named individually; `radiolock` is a per-host flock, so `comb` on NewHat and `comb` on MadHat are different locks over
+different hardware.
+
 ```
   SDP0 1 Hz PPS  --[3 dB pad]--+                          +--> resistive combiner + WHIP A (72 cm)   --> BBG0   (Q branch, direct=2)
                                +--> resistive combiner --> resistive 2-way split
-  SDP1 32 kHz comb --[10 dB]---+      (= watermark)       +--> resistive combiner + WHIP B (14.4 cm) --> NESDR1 (I branch, direct=1)
+  SDP1 32 kHz comb --[10 dB]---+      (= watermark)       +--> resistive combiner + WHIP B (14.4 cm) --> NESDR1 (Q branch, direct=2)
   SDP0 also --tee--> F9T EXTINT         F9T PPS out --> SDP2 (EXTTS logged only, optional cross-check)
 ```
 - Each SDR has its **own antenna**: removes the antenna-side impedance coupling that confounded FoB0's
@@ -96,8 +97,8 @@ means something ran `igb_reset`, and the dump is driver state.
 - ⚠ **AS FITTED, the watermark is verified ONLY in BBG0's direct-sampling band (MF/HF). At VHF/UHF neither dongle sees the
   comb.** NESDR1's direct-sampling path is stuck above ~1 MHz and its only working path is the tuner, where the comb is
   absent — **there is no band in which NESDR1's watermark can be verified as fitted.** "Do not deploy NESDR1 as
-  watermarked" now has a measured reason. BBG0 is watermarked at MF/HF only until the branch is fixed; any VHF/UHF
-  comb-referenced work at FoB1 is gated on (1)–(2) above.
+  watermarked" now has a measured reason. Both dongles are watermarked at MF/HF only (NESDR1 pending its `direct=2` leg test) until the branch is fixed; any
+  VHF/UHF comb-referenced work at FoB1 is gated on (1)–(2) above.
 - ⚠ **A pad value in the record is UNVERIFIED BY DEFAULT** — three bench-vs-record disagreements in four days (09-24:
   7-vs-13 state desync; 09-26: 30+2 fitted where 1+2 believed; 09-27: 13 recorded, 10 fitted). Not "check it when it
   matters": treat it as a claim until stepped. Every ABSOLUTE comb level budget quoted for NewHat before this line was
@@ -140,8 +141,14 @@ means something ran `igb_reset`, and the dump is driver state.
 
 - `rtldirect` now commands **AGC off + manual tuner gain unconditionally** (incl. direct sampling).
   Record `agc_mode_commanded` and gain in every block — there is no readback.
-- **Branches are per board:** BBG0 = Q (`direct=2`), NESDR1 = I (`direct=1`). Wrong branch reads an
-  unconnected pin and fakes "cannot do HF".
+- **Branches are per board, and both these units are Q (`direct=2`)** — measured 2026-09-27 by an ADC-liveness sweep
+  (`tools/adcsweep.py`: distinct ADC codes per tune, no comb, no antenna, no free parameters): NESDR1 `direct=2` live at
+  every tune and HOTTER than BBG0 at MF; `direct=1` a dead constant above 2 MHz. **RETRACTS** this checklist's earlier
+  "NESDR1 = I" (the 09-26 reading scored a dead-constant stream with a comb discriminant under uncontrolled AGC). **A dead
+  constant is exactly what an unwired pin looks like** — BBG0's known-unwired I branch reads 1 code / 0.71 LSB / peak
+  0.0055 at every tune, bit-identical to what was called a fault; only frequency dependence separates them. **Method: when a
+  chain has several suspects, measure the part that needs no other part to be working** — counting ADC codes settled in
+  three minutes what a day of grid/median estimators aimed at a doubtful signal confused.
 - Gain baseline 20.7 dB at UHF (both units read it back). Run the **clip check tuned to DC** for any
   direct-sampling capture — a clip at the measurement tune is blind to low-frequency overload.
 - Direct sampling has **no gain control**: the pad is the only lever.
