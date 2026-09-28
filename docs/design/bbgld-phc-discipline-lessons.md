@@ -1,0 +1,239 @@
+# What `bbgld`'s PHC discipline must inherit from `tm2servo` and `ts2phc`
+
+**Bob's direction, 2026-09-28:** *"We may not need this for deployment of NewHat to FoB1, but we
+want to maintain a vision of a future where we aren't using ad-hoc tools like tm2servo to
+discipline the PHC. Instead, we should be using bbgld to discipline the PHC, based on its KF arms
+fed by NTS, GNSS, broadcast SoOP with corrections from bbgnd, and time stations. I'd rather put
+effort into getting bbgld convergence right than fixing tm2servo. But of course, I want to take
+all the lessons we can from tm2servo."*
+
+So this document is a **harvest, not a repair plan.** `tm2servo` and `ts2phc` stay as they are;
+what follows is what their failures oblige `bbgld` to get right. Everything cited as measured was
+measured, most of it during the 2026-09-27/28 NewHat bring-up
+(`docs/measurements/2026-09-28-newhat-phc-discipline-brought-up.md`).
+
+---
+
+## 0. The unifying lesson: the arms form a LADDER OF AMBIGUITY, and coarse must resolve before fine applies
+
+**Every clock failure of that bring-up was fine information applied before a coarse integer had
+been pinned.** Three instances in ninety minutes:
+
+| failure | scale | what went wrong |
+|---|---|---|
+| PHC 13 d 4 h 7 m behind | days | seeded from a stale `CLOCK_REALTIME`; a servo handed this locks sub-second phase onto a 13-day-wrong second count |
+| `tm2servo step` took PHC−REALTIME to +36.496 s | 494 ms | it nulled the *sub-second* edge phase by moving the *whole* clock, destroying the integer |
+| PPS edge parked at 499.9 ms | 500 ms | exactly the wrap where a signed phase-mod-1-s is sign-undetermined |
+
+These are not three bugs. They are one structural fact: **a fine observable is ambiguous, and an
+ambiguous observable cannot establish the quantity it is ambiguous in.** Bob's arm list spans
+**eleven orders of magnitude** of ambiguity cell:
+
+| arm | fine precision | ambiguity cell | what it may resolve |
+|---|---|---|---|
+| **NTS** | ~1–10 ms | **none** — absolute | the integer second, and the millisecond |
+| **time stations** (WWVB/DCF77/MSF) | ~1–10 ms | 1 minute frame | integer seconds within the minute |
+| **GNSS** (TIM-TM2, PPS) | **14 ns** measured | **1 s** (phase mod 1 s) | sub-second only — **NOT** the integer second |
+| **SoOP: comb** | ns and below | **±15.6 µs** half-cell at 32 kHz | fine phase within a known 31 µs |
+| **SoOP: ATSC pilot** | ps | **5.2 ns** at 518 MHz | ultra-fine phase only |
+| **bbgnd corrections** | — | — | removes transmitter clock error from the SoOP arms |
+
+**The rule that follows: an arm may only contribute at a scale finer than the ambiguity already
+resolved by a coarser arm.** The pilot arm, our best observable, is worthless until something else
+has pinned time to better than 2.6 ns. The GNSS arm, at 14 ns, cannot tell you which second it is
+— and that is precisely how a 13-day error survived a healthy-looking servo.
+
+This is the **observable hierarchy** from `GLOSSARY.md` — where the mode of a carrier's failure
+names its fallback — applied to *the clock* rather than to a station. Same structure, one level up.
+
+**Requirement on the KF.** The state must keep the integer second separate from the fractional
+phase, or equivalently the filter must be forbidden from updating a coarse state from a fine,
+ambiguous arm. A single scalar "phase error" state that wraps is the wrong-second trap with a
+covariance matrix bolted on: it will converge beautifully, report a tiny residual, and be wrong
+by an integer. **Ambiguity is not uncertainty and must not be modelled as variance** — a 5.2 ns
+pilot arm is not "a measurement with 5.2 ns of noise", it is an exact measurement of an unknown
+integer's remainder.
+
+---
+
+## 1. An arm can be precise, healthy, and WRONGLY REFERENCED — epoch provenance is per-arm state
+
+After the 13-day step, SDP0 kept pulsing and the F9T time-marked it at `accEst` **14 ns**, valid
+on every sample — while the edge sat **0.5 s off the true second**. Every health indicator was
+green and the arm was useless.
+
+**Precision and correctness are orthogonal.** So each arm must carry not `(value, uncertainty)`
+but `(value, uncertainty, ambiguity cell, epoch provenance, health)` — and "precise and healthy"
+must never be allowed to imply "correctly referenced". The 2026-09-20 antenna pull is the same
+lesson from the other side: TIM-TM2 flags stayed **bit-identical** on a dead antenna.
+
+---
+
+## 2. Validity predicates must be graded and physical, never a configuration enum
+
+`tm2servo`'s squelch was `timeBase == 2 and valid` — UTC only:
+
+- on a **ZED-X20P** (always reports UTC) it was **INERT**: it never fired, including through six
+  minutes with the antenna disconnected;
+- on this **ZED-F9T** (reports GNSS) it was **TOTAL**: it rejected **100 %** of samples and
+  aborted the servo, while `accEst` was 14–17 ns and every sample was valid.
+
+**One predicate, two receivers, inert on one and total on the other, and neither behaviour was
+the intended one.** The lesson is not "that was the wrong enum value" — it is that **a gate keyed
+on a configuration-dependent enum has no safe default**, and `bbgld` will carry many arms across
+many receiver types and firmware versions.
+
+So: every arm's health is a **graded physical quantity** with a documented scale (`accEst`-like),
+never a flag; and any enum check that remains must **fail open with a warning** rather than fail
+closed silently. A gate that can silence the only observer is worse than no gate — which is also
+why `tm2servo`'s late-edge filter has a force-accept escape hatch after N rejects.
+
+---
+
+## 3. `bbgld` both STEERS the clock and EMITS from it, so a step can kill its own outputs
+
+Measured: a PHC step **stopped SDP1's frequency-mode PEROUT dead** (comb 26.1 → 0.7 dB on
+retained raw, line-bins 54 → 3) and **moved SDP0's edge to an arbitrary phase**, while
+`/sys/class/ptp/ptp0/pins/*` kept printing both armed.
+
+No servo in the PTP literature has this obligation, because no ordinary servo is also the
+station's signal generator. `bbgld` owns the watermark. Therefore its step path is not
+`step()` but:
+
+1. step,
+2. **re-establish every emitter** (RULE 2 — establish, don't inherit),
+3. **prove from the RF** (RULE 1 — driver state is not hardware state),
+4. log the exact second.
+
+Steps 2–4 are not hygiene; omitting them produces a node that is serving correct PTP while
+emitting no watermark, and nothing errors.
+
+---
+
+## 4. A step has a DATA cost, so step policy is a first-class design parameter
+
+Every step moves the comb epoch, which invalidates retained raw and in-flight campaigns. Tonight
+cost two discontinuities in a live overnight run. So the policy is not a threshold — it is a
+**budget**: one step at cold start, frequency-only thereafter, and any later step is an announced
+event with a logged second.
+
+And the binding precondition is **not a lock**. A step on NewHat cleared every existing test — the
+comb lock was free, Survey held only the dongles, nothing she derived used the comb — and was
+still destructive, because her **retained raw contained the comb**. The test is *who is retaining
+raw that encodes the state you are about to move*, since retained raw outlives the campaign that
+took it, which is the whole reason we retain it.
+
+---
+
+## 5. Never read a reference that is itself being steered
+
+The PHC's free-run rate measured against `CLOCK_REALTIME` came out **21.685 ± 0.10 ppm**; against
+GNSS, **17.832 ppm**. The 3.9 ppm gap was the *system clock still slewing* after its own step — so
+that measurement was partly a statement about `ntpsec`, not about the PHC, and its tight error bar
+was meaningless.
+
+**Requirement: `bbgld`'s NTS arm must consume NTS *observations* — its own client, or the daemon's
+reported offsets — never `clock_gettime(CLOCK_REALTIME)`.** Reading the system clock silently
+routes the NTS arm through another servo's loop and makes `bbgld` a cascaded controller with an
+unmodelled inner plant.
+
+---
+
+## 6. A device-supplied counter is not a time base
+
+TM2's `count` field had gaps (≈0.75 msg/s against a 1 Hz pulse) and went to apparently random
+values across a step. A rate fitted against it is a rate per *message*, not per second.
+
+**Timestamp every arm observation with `bbgld`'s own monotonic clock**, and treat any device
+counter as data to be validated, not as an axis.
+
+---
+
+## 7. Three estimates of one rate disagreed beyond their quoted precision — so calibrate Q and R on a coast
+
+21.685, 17.832 and ~24.2 ppm for one quantity, each quoted to more digits than the spread
+justifies. The honest figure was **~20 ± 3 ppm**.
+
+For a KF this is the Q/R problem, and the project already has the lesson recorded: **a fitted Q
+was 5.6× overconfident.** Validate on a real coast — withhold measurements, count 1-σ coverage —
+and never let a filter's own reported covariance stand as evidence about the hardware.
+
+---
+
+## 8. Cold start is an ARM-AVAILABILITY problem, not a clock problem
+
+Root cause of the 13 days, four measured links: the Pi's RTC comes up with no time (`setting
+system clock to 1970-01-01T00:00:12`) → systemd restores from
+`/var/lib/systemd/timesync/clock`, whose mtime is **frozen at 2026-09-14** because `timesyncd` is
+no longer the time daemon → `igb` seeds the PHC from that at `added PHC on eth1` → NTS fixes
+`CLOCK_REALTIME` and **nothing re-seeds the PHC**. The error equals *(boot time − 2026-09-14)* and
+grows a day per day.
+
+So `bbgld` must:
+
+- **not seed from `CLOCK_REALTIME`** at all;
+- **refuse to serve** until at least one *ambiguity-free* arm (NTS, or GNSS with a decoded week
+  number) has pinned the integer second — which is a statement about `clockClass` and traceability,
+  and maps onto the four **time-source tiers** already decided;
+- treat a plausible-looking clock as **unverified until an arm confirms it**, because the failure
+  mode here was not a wild value but a *perfectly well-formed date thirteen days stale*.
+
+An RTC helps step one, but a dead backup cell reproduces the same failure silently, so the
+refuse-to-serve gate is the load-bearing half.
+
+---
+
+## 9. Observability is part of the controller — and a monitor must not perturb what it measures
+
+Two instances in one evening, both mine:
+
+- The servo ran **25 minutes with an empty log**, because Python buffers `stdout` when redirected.
+  There was no way to see convergence without going around the tool.
+- So I went around it — and **every out-of-band `ubx.py` read was a second reader on the same
+  `/dev/ttyACM0` the servo held**, stealing bytes the loop needed. Confirmed by `lsof` (pid 13409,
+  fd 4). Measured effect: with me polling, phase sat at **−1.46 µs (sd 0.52)**; with polling
+  stopped and the servo relaunched unbuffered, **725 → 121 ns in 30 s**. **I was degrading the
+  loop I was trying to measure, and reporting the degraded number as its performance.**
+
+**Requirement: `bbgld` must export its own telemetry** — per-arm residuals, innovations, gate
+decisions, ambiguity resolutions, `adjfine` — on a channel nobody has to contend for, flushed, and
+**no diagnostic may share a device with an arm.** This is `aggregation-hides-the-signal` and
+`effort-is-not-error`' cousin: an instrument that consumes the observable is worse than no
+instrument, because it yields a number.
+
+*(Incidental, same family: `run 36000` makes `tm2servo` derive its gains from the requested
+duration — kp=0.044, ki=0.001 rather than the documented kp=0.704, ki=0.256. A control parameter
+inferred from an argument that looks like a mere runtime is a decision nobody perceives as a
+decision — `decisions-that-didnt-feel-like-decisions`. `bbgld`'s gains must be explicit.)*
+
+---
+
+## What to KEEP from `tm2servo` — the parts that earned their place
+
+- **The `PIServo` integral pre-load**, and the recorded lesson that *the sign of a pre-load is part
+  of the interface between a controller and its actuator, and is invisible in the class* — lifting
+  it without its call site cost a 56,000 ppb discontinuity at t=0.
+- **`hold_freq()` freezes the INTEGRAL, never the output** — freezing the output freezes the
+  proportional term, i.e. one sample of noise, held for the whole outage.
+- **Step from the PPS-latched measurement, not from a clock read.** `phc_ctl set` carries its own
+  write latency into the phase; ours showed up as 34 ms that was never a clock error. Confirmed
+  again tonight: a `clock_settime` landed 95 µs short of +37 s.
+- **The one-sided late-edge filter with its force-accept escape hatch**, for EXTINT ringing
+  (measured on an F9P: 425 ns fixed delay, +180–400 ns spurious late edges, 24.8 % of edges,
+  strictly one-directional — 169 late, 0 early).
+- **`accEst` over flags** as the health signal.
+- **The `ADJ_SETOFFSET` sign inversion on `igb`/`igc`** — asking for −57.7 ms moved phase +58.1 ms;
+  compensate at the lowest level so callers use the honest sign.
+- **PePPAR-Fix's LQR result, which is why this is a PI at all:** a 10× change in LQR phase gain
+  moved TDEV(100 s) from 187 ps to 172 ps. **The control law was not the lever** — process noise,
+  innovation gating and anti-windup slew were. That is the single most important thing to carry
+  into `bbgld`: effort spent on the estimator and its gates will pay, effort spent on the
+  controller will not.
+
+## Related
+
+- `docs/measurements/2026-09-28-newhat-phc-discipline-brought-up.md` — the bring-up and its numbers.
+- `docs/design/bbg-time-distribution-and-trust.md` — bbgld/bbgnd, NTS, quorum, the bootstrap circularity.
+- `docs/design/phc-phase-vs-syntonization.md` — design A, frequency-only steering.
+- [[bbg-kf-multiarm]], [[dont-hand-roll-phc-discipline]], [[pi-squelch-holds-the-integral]],
+  [[ts2phc-wrong-second-trap]], [[extint-squelch-is-a-comparison]], [[bbg-research-control-loop]].
