@@ -14,7 +14,13 @@ the watermark combiner, the split, and BBG0's whip combiner pass signal. ⚠ **N
 dead constant above 2 MHz, so all of them are VOID** ("leg shows no comb", "dead stream negative", "NaN PPS" — none says anything
 about the leg). Two lessons kept: **tight brackets from a constant input are not evidence** (a dead input gives the tightest
 brackets there are), and **a NaN is a refusal, never a negative**; gate every receiver test on the operating point (peak/rms →
-live or constant; ADC peak → clip) before scoring. **Retest NESDR1's leg on `direct=2` at MF/HF** (it is live and hot there).
+live or constant; ADC peak → clip) before scoring. **Retest NESDR1's leg at HF — 6.432 MHz on `direct=2`** (odd harmonic 32 kHz × 201, the SAME tune as BBG0's +9.50 dB so the legs
+compare directly, and clear of the rails: NESDR1 peak 0.35 at 5 MHz, 0.23 at 7). **NOT at MF: MF is SATURATED on both dongles
+on a bare whip** — NESDR1 `direct=2` peak 1.4142 (= both converters railed) at 0.5 and 1.0 MHz, BBG0 1.03–1.15 — and direct
+sampling has no gain control, with no pad in the antenna path. ("Live and hot at MF" in an earlier version of this line used
+RMS to answer a question the PEAK column had already answered — the peak-vs-RMS row.) ⚠ A clipped front end fails QUIETLY in
+the direction that has burned us all day: compression squashes the ON arm toward the OFF arm, so a real comb reads as a small
+delta, and clipping is repeatable, so the brackets are tight. Operating-point gate first, always.
 **Do not deploy NESDR1 as watermarked until a valid `direct=2` measurement of its leg reads.** **RETRACTS** the 03:33Z "header reads zero in both
 directions" — a false negative: every one of those sweeps released the *other* pin to `func=NONE` first, and a NONE pin
 LATCHES and reloads the combiner (measured this morning: SDP0 NONE vs DRIVEN moves the comb −3.5 dB). **Never release
@@ -97,7 +103,7 @@ different hardware.
 - ⚠ **AS FITTED, the watermark is verified ONLY in BBG0's direct-sampling band (MF/HF). At VHF/UHF neither dongle sees the
   comb.** NESDR1's direct-sampling path is stuck above ~1 MHz and its only working path is the tuner, where the comb is
   absent — **there is no band in which NESDR1's watermark can be verified as fitted.** "Do not deploy NESDR1 as
-  watermarked" now has a measured reason. Both dongles are watermarked at MF/HF only (NESDR1 pending its `direct=2` leg test) until the branch is fixed; any
+  watermarked" now has a measured reason. Both dongles are watermarked at HF only (MF saturates on the bare whips; NESDR1 pending its `direct=2` leg test at 6.432 MHz) until the branch is fixed; any
   VHF/UHF comb-referenced work at FoB1 is gated on (1)–(2) above.
 - ⚠ **A pad value in the record is UNVERIFIED BY DEFAULT** — three bench-vs-record disagreements in four days (09-24:
   7-vs-13 state desync; 09-26: 30+2 fitted where 1+2 believed; 09-27: 13 recorded, 10 fitted). Not "check it when it
@@ -143,7 +149,8 @@ different hardware.
   Record `agc_mode_commanded` and gain in every block — there is no readback.
 - **Branches are per board, and both these units are Q (`direct=2`)** — measured 2026-09-27 by an ADC-liveness sweep
   (`tools/adcsweep.py`: distinct ADC codes per tune, no comb, no antenna, no free parameters): NESDR1 `direct=2` live at
-  every tune and HOTTER than BBG0 at MF; `direct=1` a dead constant above 2 MHz. **RETRACTS** this checklist's earlier
+  every tune (higher RMS than BBG0 at MF — but BOTH units are SATURATED below ~2 MHz on a bare whip, so compare at HF);
+  `direct=1` a dead constant above 2 MHz. **RETRACTS** this checklist's earlier
   "NESDR1 = I" (the 09-26 reading scored a dead-constant stream with a comb discriminant under uncontrolled AGC). **A dead
   constant is exactly what an unwired pin looks like** — BBG0's known-unwired I branch reads 1 code / 0.71 LSB / peak
   0.0055 at every tune, bit-identical to what was called a fault; only frequency dependence separates them. **Method: when a
