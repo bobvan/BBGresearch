@@ -20,7 +20,7 @@ Per capture: 0.512 s at 2.048 MS/s, fresh device open per tune, Welch 2048-pt Ha
 
 ## 2 · Three conditions that shape every number
 
-**The comb is in the captures.** NewHat's SDP1 comb was believed absent (six paths read zero, 2026-09-27 03:3xZ). It was not: the recorded top-10 peaks of every direct-sampling capture sit on the 32 kHz PEROUT grid at 70–100 % (chance 6.25 %) on both dongles (`tools/combcheck_peaks.py`), and a 32 kHz fold on the raw with the per-cell median across periods finds it at 175 MHz (23.3 dB against 1.2–1.5 on 30/34 kHz rival grids), 89 MHz (10.4) and, weakly, 519 MHz (5.6 dB BBG0 / 8.0 NESDR1) — `tools/uhfcombfold.py`. The six-paths-read-zero reading was a `func=NONE`-latch false negative (Caleb, retracted); Bob's ruling — "your comb detection gives many false negatives" — is what the raw says. **Consequently every statistic on this page is computed with ±2 kHz around every 32 kHz multiple and ±1.5 kHz around the ±8 kHz sawtooth PM satellites masked** (~22 % of each span). The mask covers both parities because lines at even multiples (1.024, 1.088 MHz) appeared at +43 dB, ~6 dB under the odd ones, in the first (odd-only) pass. **Caleb measured the even family on run5 BBG0 with identical treatment of both parities: even − odd = −6.96 dB at n = 32 (clipped MF), −6.01 at n = 312 and −6.93 at n = 390 (unclipped, peak 0.13–0.20) — flat in n over a 12× span.** A timing (duty) asymmetry grows with n (`|tan(π·n·ε_duty)|`, predicting −64 to −42 dB here) and cannot do that; a frequency-independent amplitude/shape asymmetry can, and the record already has it: SDP0's output stage is a fixed-kink nonlinearity in the comb path that *makes* an even family flat in n (CLAUDE.md edge-asymmetry row). Not clipping (same gap at zero clip), not duty. Consequence: the two effects cross over just above a 13 dB pad and **NewHat's comb pad is 10 dB**, so any δ read from an even/odd ratio on this chain is contaminated until the pad goes to 13 dB. (The 5 MHz row is floor-limited — odd lines only 9 dB up — and excluded from that conclusion.) A masked bin in a comb-free capture costs bandwidth and biases nothing. **What the mask covers and what it does not** (checked against Caleb's and the lead's sideband findings, 2026-09-28): the ~±800 Hz receiver-side sideband on every MF/HF line (−10 dBc) lies inside the ±2 kHz line window, and its copy on the ±8 kHz sawtooth satellites (±8.8 kHz) inside the ±1.5 kHz satellite window, so neither survives as a spurious carrier in the direct rows; at 1 kHz bins the windows are 5 and 3 bins wide. **Known residual:** at VHF the sawtooth family sits +8 kHz off-grid with power split between orders 8 kHz apart, so an order at k·32 kHz ± 16 kHz is *not* masked; at 175 MHz the whole family folds to 23 dB and individual lines sit near the floor, so the residual can inflate `occ6` in the ch7–13 rows slightly and cannot touch the pilot figures (a ±5 kHz window at a frequency that is not on any 8 kHz sub-grid — `pilot_in_comb_mask` is recorded per capture). ⚠ **Found by that check on the first reduction:** every ATSC pilot sits 5.44 or 21.44 kHz above a 32 kHz multiple, so the +8 kHz sawtooth satellite lies 2.56 kHz from it — inside the ±5 kHz pilot window — and an *unmasked* window search reported a comb satellite as the "pilot" in **149 of 2,739 BBG0 and 612 of 5,726 NESDR1 captures**, all on weak channels, inflating their contrast and availability by a few dB / tens of percent. The search now applies the mask (0 of 8,465 inside it); every pilot figure on this page is from the masked search, and `tools/nightreduce.py` carries the reason in a comment.
+**The comb is in the captures.** NewHat's SDP1 comb was believed absent (six paths read zero, 2026-09-27 03:3xZ). It was not: the recorded top-10 peaks of every direct-sampling capture sit on the 32 kHz PEROUT grid at 70–100 % (chance 6.25 %) on both dongles (`tools/combcheck_peaks.py`), and a 32 kHz fold on the raw with the per-cell median across periods finds it at 175 MHz (23.3 dB against 1.2–1.5 on 30/34 kHz rival grids), 89 MHz (10.4) and, weakly, 519 MHz (5.6 dB BBG0 / 8.0 NESDR1) — `tools/uhfcombfold.py`. The six-paths-read-zero reading was a `func=NONE`-latch false negative (Caleb, retracted); Bob's ruling — "your comb detection gives many false negatives" — is what the raw says. **Consequently every statistic on this page is computed with the comb masked twice over: ±2 kHz around every nominal 32 kHz multiple and ±1.5 kHz around the ±8 kHz sawtooth PM satellites, AND an adaptive mask that folds each capture's PSD on 32 kHz (median across periods) and masks the phase where the comb actually sits** — because at VHF/UHF the undisciplined PHC displaced the lines 3–6 kHz off nominal (−24 ppm × 110 MHz ≈ −2.6 kHz plus the sawtooth family offset), and the first two reductions' "strongest lines" in the FM and airband rows were comb pairs exactly 64 kHz apart at phase 5.5 kHz (54–99 % of tuner-row top peaks in one 1 kHz phase cell, `phasecheck`, 2026-09-28). The adaptive mask finds the comb in 98–100 % of FM/airband captures (fold 10–19 dB) and 80–97 % of ATSC captures (fold 5–7 dB); together the masks remove ~40 % of a direct span and ~60 % of a VHF span. The mask covers both parities because lines at even multiples (1.024, 1.088 MHz) appeared at +43 dB, ~6 dB under the odd ones, in the first (odd-only) pass. **Caleb measured the even family on run5 BBG0 with identical treatment of both parities: even − odd = −6.96 dB at n = 32 (clipped MF), −6.01 at n = 312 and −6.93 at n = 390 (unclipped, peak 0.13–0.20) — flat in n over a 12× span.** A timing (duty) asymmetry grows with n (`|tan(π·n·ε_duty)|`, predicting −64 to −42 dB here) and cannot do that; a frequency-independent amplitude/shape asymmetry can, and the record already has it: SDP0's output stage is a fixed-kink nonlinearity in the comb path that *makes* an even family flat in n (CLAUDE.md edge-asymmetry row). Not clipping (same gap at zero clip), not duty. Consequence: the two effects cross over just above a 13 dB pad and **NewHat's comb pad is 10 dB**, so any δ read from an even/odd ratio on this chain is contaminated until the pad goes to 13 dB. (The 5 MHz row is floor-limited — odd lines only 9 dB up — and excluded from that conclusion.) A masked bin in a comb-free capture costs bandwidth and biases nothing. **What the mask covers and what it does not** (checked against Caleb's and the lead's sideband findings, 2026-09-28): the ~±800 Hz receiver-side sideband on every MF/HF line (−10 dBc) lies inside the ±2 kHz line window, and its copy on the ±8 kHz sawtooth satellites (±8.8 kHz) inside the ±1.5 kHz satellite window, so neither survives as a spurious carrier in the direct rows; at 1 kHz bins the windows are 5 and 3 bins wide. **Known residual:** at VHF the sawtooth family sits +8 kHz off-grid with power split between orders 8 kHz apart, so an order at k·32 kHz ± 16 kHz is *not* masked; at 175 MHz the whole family folds to 23 dB and individual lines sit near the floor, so the residual can inflate `occ6` in the ch7–13 rows slightly and cannot touch the pilot figures (a ±5 kHz window at a frequency that is not on any 8 kHz sub-grid — `pilot_in_comb_mask` is recorded per capture). ⚠ **Found by that check on the first reduction:** every ATSC pilot sits 5.44 or 21.44 kHz above a 32 kHz multiple, so the +8 kHz sawtooth satellite lies 2.56 kHz from it — inside the ±5 kHz pilot window — and an *unmasked* window search reported a comb satellite as the "pilot" in **149 of 2,739 BBG0 and 612 of 5,726 NESDR1 captures**, all on weak channels, inflating their contrast and availability by a few dB / tens of percent. The search now applies the mask (0 of 8,465 inside it); every pilot figure on this page is from the masked search, and `tools/nightreduce.py` carries the reason in a comment.
 
 **MF and LF are saturated.** With no pad and no gain control in direct sampling, both converters rail below ~2 MHz on the bare whips (Caleb's ADC sweep: BBG0 |I+jQ| peak 1.13–1.15 at 0.5/1.0 MHz; NESDR1 1.4142 = √2, both rails). BBG0's MF row reads `clip_frac` 4–5e-3, NESDR1's 0.2–0.5. **Every MF and LF amplitude below is an upper bound on a saturated front end**; occupancy and run-length still mean something, absolute levels do not, and a railed waveform manufactures harmonics. Further, in direct sampling the ADC integrates 0–14.4 MHz with no preselector and the DDC selects afterwards, so the MF energy compresses the converter during every HF capture too while those rows' own `clip_frac` reads ~0 — the HF rows are bounds through a compressed front end (`docs/reference/rtlsdr-gotchas.md` #8). An AM-BCB high-pass is now in the FoB1 kit list for this reason.
 
@@ -28,46 +28,46 @@ Per capture: 0.512 s at 2.048 MS/s, fresh device open per tune, Welch 2048-pt Ha
 
 ## 3 · ATSC pilots — per pair, indoor vs outdoor; per band, which pair
 
-Pilot = max within ±5 kHz of `channel_edge + 309.44 kHz`, dB over the capture's masked band median at 1 kHz RBW; **[availability]** = fraction of cycles with the pilot > 6 dB. Indoor n ≈ 39–50 cycles per channel, outdoor n ≈ 52–142.
+Pilot = max within ±5 kHz of `channel_edge + 309.44 kHz`, dB over the capture's masked band median at 1 kHz RBW; **[availability]** = fraction of cycles with the pilot > 6 dB. Indoor n ≈ 39–50 cycles per channel, outdoor n ≈ 52–142. **Channels marked \* (odd numbers): their pilot sits 21.44 kHz above a 32 kHz multiple, and at UHF the displaced comb's phase is 19.5–20.5 kHz, so the pilot window overlaps a comb cell in 23 % of outdoor captures (356 of 1,569 on BBG0, 925 of 4,240 on NESDR1) and is then searched unmasked. Strong pilots are unaffected (the UHF comb lines sit near the floor, fold 6–7 dB); a reading below ~8 dB on an odd channel is not distinguishable from the comb and its availability is an upper bound.**
 
 | ch | BBG0 + 72 cm indoor | outdoor | Δ | NESDR1 + 14.4 cm indoor | outdoor | Δ |
 |---|---|---|---|---|---|---|
-| 7 | 16.8 [1.0] | 6.6 [0.75] | -10.2 | 16.2 [1.0] | 13.6 [0.99] | -2.6 |
-| 8 | 6.4 [0.77] | 0.5 [0.0] | -5.9 | 6.2 [0.66] | 2.2 [0.01] | -4.0 |
-| 9 | 3.2 [0.03] | 0.7 [0.0] | -2.5 | 5.5 [0.04] | 2.5 [0.0] | -3.0 |
-| 10 | 4.9 [0.15] | 7.5 [0.94] | +2.6 | 9.9 [1.0] | 1.0 [0.0] | -8.9 |
-| 11 | 13.7 [1.0] | 8.1 [0.98] | -5.6 | 13.8 [1.0] | 12.4 [0.99] | -1.4 |
-| 12 | 6.3 [0.67] | 0.5 [0.0] | -5.8 | 6.7 [0.88] | 1.6 [0.02] | -5.1 |
-| 13 | 10.0 [1.0] | 4.0 [0.0] | -6.0 | 11.0 [1.0] | 5.0 [0.25] | -6.0 |
-| 14 | 5.0 [0.18] | 1.6 [0.0] | -3.4 | 3.7 [0.0] | 1.0 [0.0] | -2.7 |
-| 15 | 3.8 [0.05] | 2.6 [0.0] | -1.2 | 2.7 [0.0] | 5.4 [0.35] | +2.7 |
-| 16 | 11.6 [1.0] | 10.9 [0.79] | -0.7 | 6.8 [0.6] | 3.8 [0.27] | -3.0 |
-| 17 | 10.4 [0.87] | 16.5 [1.0] | +6.1 | 10.9 [1.0] | 19.3 [1.0] | +8.4 |
-| 18 | 14.2 [1.0] | 20.9 [0.98] | +6.7 | 14.9 [1.0] | 21.4 [0.99] | +6.5 |
-| 19 | 22.5 [1.0] | 26.7 [1.0] | +4.2 | 5.2 [0.5] | 20.3 [1.0] | +15.1 |
-| 20 | 16.6 [1.0] | 18.6 [0.98] | +2.0 | 19.7 [1.0] | 20.1 [1.0] | +0.4 |
-| 21 | 14.0 [1.0] | 18.7 [1.0] | +4.7 | 18.7 [1.0] | 21.6 [1.0] | +2.9 |
-| 22 | 21.4 [1.0] | 19.5 [1.0] | -1.9 | 17.6 [1.0] | 24.5 [1.0] | +6.9 |
-| 23 | 27.1 [1.0] | 27.6 [1.0] | +0.5 | 21.8 [1.0] | 20.3 [1.0] | -1.5 |
-| 24 | 8.1 [0.92] | 19.9 [1.0] | +11.8 | 23.4 [1.0] | 22.8 [1.0] | -0.6 |
-| 25 | 23.0 [1.0] | 14.4 [1.0] | -8.6 | 24.8 [1.0] | 18.8 [1.0] | -6.0 |
-| 26 | 12.8 [1.0] | 21.1 [1.0] | +8.3 | 13.0 [1.0] | 13.0 [1.0] | +0.0 |
-| 27 | 9.2 [1.0] | 14.3 [1.0] | +5.1 | 11.5 [1.0] | 16.1 [1.0] | +4.6 |
-| 28 | 6.8 [0.69] | 7.5 [0.69] | +0.7 | 4.1 [0.08] | 4.0 [0.23] | -0.1 |
-| 29 | 7.9 [1.0] | 13.9 [0.98] | +6.0 | 9.3 [1.0] | 12.0 [0.99] | +2.7 |
-| 30 | 13.3 [1.0] | 13.1 [0.98] | -0.2 | 12.5 [1.0] | 12.7 [0.99] | +0.2 |
-| 31 | 15.9 [1.0] | 23.3 [1.0] | +7.4 | 10.8 [1.0] | 15.8 [0.99] | +5.0 |
-| 32 | 18.2 [1.0] | 15.9 [1.0] | -2.3 | 15.0 [1.0] | 15.5 [1.0] | +0.5 |
-| 33 | 15.6 [1.0] | 26.0 [1.0] | +10.4 | 21.1 [1.0] | 18.3 [0.95] | -2.8 |
-| 34 | 19.6 [1.0] | 25.4 [1.0] | +5.8 | 11.7 [1.0] | 19.0 [1.0] | +7.3 |
-| 35 | 25.5 [1.0] | 23.4 [1.0] | -2.1 | 22.3 [1.0] | 11.4 [1.0] | -10.9 |
-| 36 | 7.4 [0.59] | 14.6 [1.0] | +7.2 | 2.2 [0.27] | 1.6 [0.28] | -0.6 |
+| 7 * | 7.4 [0.87] | 6.7 [0.81] | -0.7 | 5.2 [0.34] | 13.8 [0.97] | +8.6 |
+| 8 | 4.9 [0.05] | 0.7 [0.0] | -4.2 | 4.3 [0.0] | 2.5 [0.06] | -1.8 |
+| 9 * | 1.9 [0.0] | 1.1 [0.0] | -0.8 | 3.6 [0.0] | 6.0 [0.44] | +2.4 |
+| 10 | 5.4 [0.26] | 7.7 [0.96] | +2.3 | 10.6 [1.0] | 0.8 [0.0] | -9.8 |
+| 11 * | 0.5 [0.0] | 5.6 [0.4] | +5.1 | 0.8 [0.02] | 9.8 [0.93] | +9.0 |
+| 12 | 6.9 [0.97] | 0.9 [0.0] | -6.0 | 7.2 [1.0] | 1.4 [0.06] | -5.8 |
+| 13 * | 8.2 [1.0] | 2.9 [0.0] | -5.3 | 9.7 [1.0] | 2.8 [0.08] | -6.9 |
+| 14 | 5.2 [0.21] | 1.8 [0.0] | -3.4 | 3.0 [0.0] | 0.7 [0.0] | -2.3 |
+| 15 * | 4.2 [0.13] | 3.6 [0.15] | -0.6 | 2.6 [0.0] | 11.9 [0.64] | +9.3 |
+| 16 | 12.1 [1.0] | 11.3 [0.81] | -0.8 | 7.2 [0.74] | 3.8 [0.27] | -3.4 |
+| 17 * | 10.6 [0.85] | 16.6 [1.0] | +6.0 | 10.0 [0.82] | 19.4 [1.0] | +9.4 |
+| 18 | 14.4 [1.0] | 21.1 [0.98] | +6.7 | 15.2 [1.0] | 21.6 [0.99] | +6.4 |
+| 19 * | 22.5 [1.0] | 26.8 [1.0] | +4.3 | 5.4 [0.5] | 20.3 [1.0] | +14.9 |
+| 20 | 16.7 [1.0] | 18.8 [0.98] | +2.1 | 19.9 [1.0] | 20.3 [1.0] | +0.4 |
+| 21 * | 14.1 [1.0] | 19.0 [1.0] | +4.9 | 18.9 [1.0] | 21.9 [1.0] | +3.0 |
+| 22 | 21.5 [1.0] | 19.5 [1.0] | -2.0 | 18.0 [1.0] | 24.6 [1.0] | +6.6 |
+| 23 * | 27.2 [1.0] | 27.8 [1.0] | +0.6 | 21.9 [1.0] | 20.3 [1.0] | -1.6 |
+| 24 | 8.1 [0.92] | 20.2 [1.0] | +12.1 | 23.6 [1.0] | 23.1 [1.0] | -0.5 |
+| 25 * | 23.0 [1.0] | 14.8 [1.0] | -8.2 | 24.9 [1.0] | 18.8 [1.0] | -6.1 |
+| 26 | 12.8 [1.0] | 21.4 [1.0] | +8.6 | 13.2 [1.0] | 13.2 [1.0] | +0.0 |
+| 27 * | 9.3 [1.0] | 15.1 [1.0] | +5.8 | 11.7 [1.0] | 16.6 [1.0] | +4.9 |
+| 28 | 6.9 [0.72] | 7.5 [0.67] | +0.6 | 4.2 [0.08] | 4.3 [0.24] | +0.1 |
+| 29 * | 4.8 [0.26] | 14.2 [0.98] | +9.4 | 8.8 [0.82] | 12.4 [0.99] | +3.6 |
+| 30 | 13.4 [1.0] | 13.5 [0.98] | +0.1 | 12.6 [1.0] | 12.7 [0.99] | +0.1 |
+| 31 * | 16.0 [1.0] | 23.4 [1.0] | +7.4 | 11.1 [1.0] | 15.8 [0.99] | +4.7 |
+| 32 | 18.3 [1.0] | 16.1 [1.0] | -2.2 | 15.3 [1.0] | 15.8 [1.0] | +0.5 |
+| 33 * | 15.6 [1.0] | 26.1 [1.0] | +10.5 | 21.2 [1.0] | 18.1 [0.94] | -3.1 |
+| 34 | 19.7 [1.0] | 25.5 [1.0] | +5.8 | 11.9 [1.0] | 19.0 [1.0] | +7.1 |
+| 35 * | 25.6 [1.0] | 23.6 [1.0] | -2.0 | 22.4 [1.0] | 11.4 [1.0] | -11.0 |
+| 36 | 7.5 [0.59] | 14.6 [1.0] | +7.1 | 2.3 [0.27] | 1.7 [0.28] | -0.6 |
 
 **Read across the table:**
 
-- **Outdoors helped UHF and hurt VHF, for both pairs.** UHF (ch 14–36) median pilot contrast: BBG0 14.0 → **18.6 dB** (+4.6), NESDR1 12.5 → **16.1** (+3.6). VHF (ch 7–13): BBG0 6.4 → 4.0 (−2.4), NESDR1 9.9 → 2.5 (−7.4). Per channel the median change is small (BBG0 +0.6 dB, NESDR1 −0.3) with a wide spread (IQR −2.5…+6.0 and −3.0…+2.9): 13/10 channels up by more than 2 dB, 10/11 down. Siting moved individual channels by ±10 dB in both directions (BBG0 ch7 −10.2, ch24 +11.8; NESDR1 ch35 −10.9, ch19 +15.1) — multipath and the tree canopy at UHF, the house at VHF; **which channels a site hears well is a property of the site, not the band.**
-- **Availability is the survey's quantity and it barely moved:** channels with the pilot present in ≥ 90 % of cycles — BBG0 21 indoor / 21 outdoor, NESDR1 21 / 20, of 30. Whip-on-a-table in a back yard and whip-on-a-bench indoors give the same *count* of usable pilots; they disagree about *which*.
-- **Per band, which pair wins outdoors:** UHF — **BBG0 + 72 cm** (18.6 vs 16.1 dB median), despite the 14.4 cm being the λ/4 whip at 519 MHz; VHF — neither: medians 4.0 (BBG0) and 2.5 (NESDR1), both under the 6 dB availability line outdoors. A system statement about the pairs as they will deploy; it says nothing about the receivers alone.
+- **Outdoors helped UHF and hurt VHF, for both pairs.** UHF (ch 14–36) median pilot contrast: BBG0 14.1 → **18.8 dB** (+4.7), NESDR1 12.6 → **16.6** (+4.0). VHF (ch 7–13): BBG0 5.4 → 2.9 (-2.5), NESDR1 5.2 → 2.8 (-2.4). Per channel the median change is small (BBG0 +1.4 dB, NESDR1 +0.3) with a wide spread (IQR -1.7…+6.0 and -2.2…+6.0): 15/13 channels up by more than 2 dB, 6/8 down. Siting moved individual channels by ±10 dB in both directions (BBG0 ch25 −8.2, ch24 +12.1; NESDR1 ch35 −11.0, ch19 +14.9) — multipath and the tree canopy at UHF, the house at VHF; **which channels a site hears well is a property of the site, not the band.**
+- **Availability is the survey's quantity and it barely moved:** channels with the pilot present in ≥ 90 % of cycles — BBG0 19 indoor / 20 outdoor, NESDR1 18 / 20, of 30. Whip-on-a-table in a back yard and whip-on-a-bench indoors give about the same *count* of usable pilots; they disagree about *which*.
+- **Per band, which pair wins outdoors:** UHF — **BBG0 + 72 cm** (18.8 vs 16.6 dB median), despite the 14.4 cm being the λ/4 whip at 519 MHz; VHF — neither: medians 2.9 (BBG0) and 2.8 (NESDR1), both under the 6 dB availability line outdoors. A system statement about the pairs as they will deploy; it says nothing about the receivers alone.
 - The strongest UHF pilots at FoB0 outdoors, either pair: ch19, ch23, ch33, ch34, ch18, ch31, ch22 (20–28 dB). The weakest, both pairs, both sites: ch9, ch14, ch28, ch36 (never available).
 
 ## 4 · FM, VOR/airband, NOAA, cellular/pager
@@ -76,21 +76,21 @@ Floor = masked band median in the run's dB(P) units (gain recorded; comparable o
 
 | band | metric | BBG0 + 72 cm indoor | outdoor | NESDR1 + 14.4 cm indoor | outdoor |
 |---|---|---|---|---|---|
-| FM 88–108 (9 tunes, 90.9 excluded) | band-median floor, dB(P) | -22.9 | -27.7 | -28.7 | -31.2 |
-| FM 88–108 (9 tunes, 90.9 excluded) | strongest line over floor, dB (median of tune medians) | 14.2 | 18.2 | 21.1 | 24.1 |
-| FM 88–108 (9 tunes, 90.9 excluded) | occupancy > 6 dB (fraction of unmasked 1 kHz bins) | 0.10 | 0.14 | 0.15 | 0.17 |
-| VOR/airband 108–134 (8 tunes) | band-median floor, dB(P) | -27.6 | -33.0 | -32.8 | -34.2 |
-| VOR/airband 108–134 (8 tunes) | strongest line over floor, dB (median of tune medians) | 20.9 | 25.2 | 24.7 | 26.4 |
-| VOR/airband 108–134 (8 tunes) | occupancy > 6 dB (fraction of unmasked 1 kHz bins) | 0.11 | 0.14 | 0.17 | 0.16 |
-| NOAA 162.475 | band-median floor, dB(P) | -24.9 | -21.9 | -27.4 | -26.6 |
-| NOAA 162.475 | strongest line over floor, dB (median of tune medians) | 15.7 | 12.5 | 16.2 | 17.4 |
-| NOAA 162.475 | occupancy > 6 dB (fraction of unmasked 1 kHz bins) | 0.16 | 0.10 | 0.14 | 0.15 |
+| FM 88–108 (9 tunes, 90.9 excluded) | band-median floor, dB(P) | -23.5 | -28.7 | -30.6 | -31.6 |
+| FM 88–108 (9 tunes, 90.9 excluded) | strongest line over floor, dB (median of tune medians) | 12.4 | 12.7 | 12.2 | 10.9 |
+| FM 88–108 (9 tunes, 90.9 excluded) | occupancy > 6 dB (fraction of unmasked 1 kHz bins) | 0.04 | 0.11 | 0.08 | 0.10 |
+| VOR/airband 108–134 (8 tunes) | band-median floor, dB(P) | -28.1 | -33.7 | -34.0 | -34.5 |
+| VOR/airband 108–134 (8 tunes) | strongest line over floor, dB (median of tune medians) | 15.9 | 13.9 | 17.5 | 14.4 |
+| VOR/airband 108–134 (8 tunes) | occupancy > 6 dB (fraction of unmasked 1 kHz bins) | 0.05 | 0.05 | 0.06 | 0.07 |
+| NOAA 162.475 | band-median floor, dB(P) | -25.8 | -22.1 | -28.5 | -27.3 |
+| NOAA 162.475 | strongest line over floor, dB (median of tune medians) | 16.5 | 12.6 | 10.9 | 16.8 |
+| NOAA 162.475 | occupancy > 6 dB (fraction of unmasked 1 kHz bins) | 0.12 | 0.07 | 0.10 | 0.10 |
 | cellular/pager 731–1975 (8 tunes) | band-median floor, dB(P) | -33.9 | -29.9 | -30.1 | -31.0 |
-| cellular/pager 731–1975 (8 tunes) | strongest line over floor, dB (median of tune medians) | 7.5 | 8.8 | 10.0 | 7.9 |
+| cellular/pager 731–1975 (8 tunes) | strongest line over floor, dB (median of tune medians) | 7.7 | 8.8 | 10.0 | 7.9 |
 | cellular/pager 731–1975 (8 tunes) | occupancy > 6 dB (fraction of unmasked 1 kHz bins) | 0.00 | 0.00 | 0.00 | 0.00 |
 
-- **Outdoors lowered the FM and VOR floors 3–5 dB on BBG0 and 1.5–2.5 dB on NESDR1 and raised line contrast by the same** — the indoor floor carries the house (LED/switching noise at VHF), not the band. Occupancy at 6 dB over median is 0.10–0.20 across FM and airband for both pairs, both sites: the bands are full, and a whip hears them.
-- **FM line contrast outdoors: NESDR1 + 14.4 cm 24.1 dB vs BBG0 + 72 cm 18.2** — the *shorter* whip wins on the band where the longer one is resonant. Contrast, not level: the 72 cm whip lifts the floor (more band power, more intermodulation in a 29.7 dB front end) as much as the lines. The pairs are different instruments here; this is what "name the whip inside the claim" is for.
+- **Outdoors lowered the FM and VOR floors** — BBG0 -23.5 → -28.7 dB(P) on FM and -28.1 → -33.7 on airband; NESDR1 by 1–1.5 dB — the indoor floor carries the house (LED/switching noise at VHF), not the band. **With the comb masked where it actually sits, the strongest genuine lines in these bands are 10–18 dB over the floor, not the 24–28 dB the first reduction reported (those were comb pairs 64 kHz apart, §2), and occupancy at 6 dB is 0.03–0.12 over the unmasked 40 % of each span.** The bands are populated; a whip hears them; nothing in them is strong.
+- **FM line contrast outdoors: BBG0 + 72 cm 12.7 dB, NESDR1 + 14.4 cm 10.9** — after masking, the two pairs read alike within 2 dB on FM and airband (13.9 vs 14.4); the earlier "shorter whip wins FM by 6 dB" was the comb reading differently through the two chains and is withdrawn. Contrast, not level, throughout.
 - **NOAA 162.475** is the one row where outdoors did not help (BBG0 floor −25.1 → −21.9, contrast 19 → 13 dB): trees at 162 MHz, or the whip on the table seeing a different local source. Both pairs still show the weather-station lines at +13–17 dB median contrast outdoors.
 - Cellular downlinks (731–885 MHz) show as raised floors with no lines (LTE is noise-like at 1 kHz RBW) — the floors rose 1–5 dB outdoors on most tunes (NESDR1's 875 and 1955 MHz fell). Pager 929–930 MHz: lines at +9–25 dB, intermittent. 1955/1975 MHz sit at the tuner's edge; on BBG0 their floors are 10–20 dB below the other cellular tunes.
 
