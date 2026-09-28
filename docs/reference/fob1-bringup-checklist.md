@@ -115,11 +115,24 @@ different hardware.
   negative from one detector is NOT an absence. Every "absent" reading must (a) RETAIN ITS RAW, (b) be run through a second,
   independent detector on the SAME capture (Survey's on-grid median test and `require_signals`/`combverify` have never yet been
   compared on one capture — they disagreed across time, never on shared data), and (c) be bracketed by a positive control at
-  the same tune, level and gain that the detector is SEEN to fire on. Fixing the detectors is part of working through this. **Method line (Bob chose the band):** when the hypothesis is "the signal is too small", change the EXPONENT
+  the same tune, level and gain that the detector is SEEN to fire on. Fixing the detectors is part of working through this.
+  **MADE MEASURABLE 2026-09-28 ~05Z (Survey), from RETAINED RAW, no bench time:** a 32 kHz fold with per-cell MEDIAN across
+  periods (a lone pilot cannot move it) and rival grids for the spread tell, on NewHat's own run1/run5 captures. run1 (indoors,
+  ts2phc-disciplined) BBG0 — scores on the 32 k / 16 k / 30 k / 34 k / 64 k grids: **ATSC ch7 174.8 MHz 23.3 / 14.7 / 1.2 / 1.5 /
+  25.2 dB** (unmistakable); **FM 89 MHz 10.4 / 4.1 / 1.1 / 1.3 / 15.1**; **ATSC ch22 518.8 MHz 5.6 (min 4.2 over 24 captures) /
+  2.4 / 0.4 / 0.5 / 9.0**, ~25 of 53 periods carrying a bin > 8 dB over the band median at the winning phase; **NESDR1 same tune
+  8.0 / 4.1 / 1.1 / 1.0 / 11.5**; run5 outdoors BBG0 ch22 4.6 / 2.4 / 0.8 / 0.9 / 5.5; positive control HF 10 MHz 24.4 / 21.1 /
+  2.0 / 2.0 / 29.7. Structured spread on every row (32 k and 64 k win, 30 k/34 k at the floor) — a real comb, not a carrier. **So
+  the comb IS PRESENT at 89, 175 and — weakly, ~18 dB below its 175 MHz score — 519 MHz on NewHat, on BOTH dongles, and
+  "absent at VHF/UHF" was a detector false negative.** Bob's ruling, confirmed on data we already had. Script `/tmp/uhfcombfold.py`
+  on NewHat (→ `tools/`, Survey). The lines' actual UHF displacement (undisciplined PHC tonight → ~+11 kHz at 519 MHz, the
+  sawtooth-sideband mechanism) is a fit away in the same raw — and is the likely reason a nominal-grid detector reads nothing
+  there. The "RE-MEASURE REQUIRED" above is therefore answered; what remains for the bench toggle is the LEVEL question (why
+  ~18 dB weaker at 519 than 175), not presence. **This rule fired on its first application.** **Method line (Bob chose the band):** when the hypothesis is "the signal is too small", change the EXPONENT
   (frequency), not the SCALE (level) — a pad step tests whether you can overcome it, not whether it is the cause.
-- **PRE-DEPARTURE ACTIONS for the VHF/UHF question, in order (Caleb's queue when the dongles free ~12:30Z):** (1) **re-run the
-  driven→driven toggle at 88.032 / 90.080 / 519.209 MHz on both dongles** in the post-torque chain — if the torque fixed VHF/UHF
-  too, the ~10 dB deficit, the pad step and the frequency-dependent-loss line all close together; (2) only if still null, **step
+- **PRE-DEPARTURE ACTIONS for the VHF/UHF question, in order (Caleb's queue when the dongles free ~12:30Z):** (1) ~~re-run the
+  toggle~~ **presence is settled from raw (above); instead run `require_signals`/`combverify` on the SAME run1 ch7/ch22 blocks the
+  fold scored, so the false-negative mechanism is named** (nominal grid vs displaced grid? threshold? notch?) and fixed before FoB1; (2) only if still null, **step
   the comb pad 10 → 0 dB at 88.032 MHz** (both pins driven throughout) — pre-registered: +0.5 → ≥ +8 dB if level-limited; under
   +3 dB means no pad fixes it; (3) NESDR1 leg-vs-coupling by stepping BBG0's pad (never unplugging — keep the split loaded).
   ⚠ Every SMA on the watermark branch is now torqued; **if a connector is opened again before departure, re-prove the comb at
@@ -167,7 +180,10 @@ different hardware.
    and fit a slope — NewHat's PHC free-runs at **−21.69 ppm ± 0.10 (slow), 1.87 s/day**; a +37 s check passes instantly on a
    clock about to walk off, so the offset check alone certifies a node that fails in transit (the wrong-second trap one level
    up). **A bare step is not the fix — the step and the SERVO bring-up are one action:** step once, start `tm2servo`, arm, prove
-   the comb from the RF (§3). **Never step the PHC while anyone is RETAINING RAW that contains the comb** — the binding test is
+   the comb from the RF (§3). **IN PROGRESS 2026-09-28 ~05Z under Survey, on Bob's direct instruction** ("wiring fixed, EXTINT sees
+   SDP0's PPS, set up NewHat to tune the PHC frequency that way, step to get close if needed") — so the servo input is the F9T
+   timestamping the PHC's OWN SDP0 pulse via EXTINT (TIM-TM2), the `field-phc-is-the-gpsdo` design; ts2phc stays off. Caleb to
+   confirm TM2 arrival; ONE of them runs tm2servo, never both. **Never step the PHC while anyone is RETAINING RAW that contains the comb** — the binding test is
    retained raw, not who holds the comb lock and not whose derived figures use it: a lock and a result both miss raw that
    outlives the campaign, and the discontinuity is unrecoverable from it afterwards. Log the exact second to whoever holds raw.
    ⚠ **The servo's INPUT is unverified** as of 2026-09-28 03Z: no EXTTS armed (SDP2/SDP3 `0 0`), and whether the F9T's PPS
