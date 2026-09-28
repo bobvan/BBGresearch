@@ -254,6 +254,11 @@ nights). **FoB1 design item, KNOWN UNPROVEN:** a capture loop that opens each do
 (`rtldirect` lacks it; librtlsdr supports it) removes ~3,000 opens a night whatever the mechanism — write it before the trip if
 there is time, and either way **pack the ability to power-cycle the dongles remotely** (a switched USB hub or a smart plug on the
 Pi), because a wedged dongle at FoB1 is otherwise a lost night. Survey is amending `rtlsdr-gotchas` #4 and the commissioning row.
+**And NESDR1 followed at 11:03:49Z 09-28** (run5 over; ~9,200 opens since the 21:20Z replug; fourth wedge, same signature). So as
+of 11:03Z **BOTH NewHat dongles are wedged and need VBUS power-cycled before any capture**; both locks FREE; pins `2 0 / 2 1`
+unchanged; tm2servo running. Four wedges in two nights on two different units make the per-tune open/close loop the leading
+suspect over any one dongle — **for FoB1 treat open-once-and-retune-in-place as required, not optional, and remote VBUS
+cycling as the fallback.** Neither sunrise made it into the record (runs died 90 and 41 min short).
 
 - `rtldirect` now commands **AGC off + manual tuner gain unconditionally** (incl. direct sampling).
   Record `agc_mode_commanded` and gain in every block — there is no readback.

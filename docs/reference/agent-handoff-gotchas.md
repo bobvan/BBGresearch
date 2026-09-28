@@ -278,3 +278,14 @@ These are the repo's standing rules, and each was earned by a retraction:
 - **Keep retractions and index them.** Several results here have been overturned. A record of
   only the survivors would misrepresent how much confidence the survivors deserve — see
   `docs/README.md`.
+
+## Chain the check and the commit with `&&` in the SAME command, or the check is decoration (2026-09-28)
+
+Three times in one night (Survey) plus twice for the lead: a script asserts an anchor or renders a table on one line, the
+`git commit` sits on the next line or after a `;`, and the failing assert never gates the commit — the edit silently did not
+happen while the commit (of whatever else was staged) went through and the agent reported "landed". The lead's variant: a
+Python heredoc whose `assert old in s` failed, followed by `git add … && git commit` on a separate line, so the commit carried
+the other files and the checklist pointer it was named for was absent (`7157605` had to redo `b02d381`'s pointer). Rule: **one
+command, `check && edit && commit`**, so a failing check stops everything after it; and after any "landed", `git show --stat`
+the commit and confirm the file you meant to change is in it. Same family as *safeguards that never fire*: a check whose failure
+cannot stop the action it guards is not a check.

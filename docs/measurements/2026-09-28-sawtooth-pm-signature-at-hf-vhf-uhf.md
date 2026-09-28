@@ -102,7 +102,11 @@ An asymmetric sideband pair at ≈ +800 Hz on every direct-sampling comb line of
 - **T2 (AM/PM split):** on BBG0 it is ~24 % AM plus ~0.45 rad PM (7.3 ns peak at 9.4 MHz) **in quadrature** — reproduces the
   −9.3/−19.4 dBc pair; a = 0.224 ± 0.008, φ = 0.429 ± 0.007 rad over 33 captures / 2.1 h. NESDR1's run1 numbers are void
   (`direct=1`, one-bit leak).
-- **Mode dependence:** present in direct sampling (−10 dBc at 9.4 MHz, **−36.4 dBc at 992 kHz**, 2f/f = 2.0000), **absent in
+- **Mode dependence:** present in direct sampling (−10 dBc at 9.4 MHz; ~~−36.4 dBc at 992 kHz~~ **WITHDRAWN — that MF capture is
+  CLIPPED**: ADC peak 1.376, clip 0.43 %, 256 codes (Caleb, from the raw), and a hard limiter suppresses exactly the AM term the
+  argument turned on, so the MF number and any frequency-exponent built on it are void; the lead did not check the headroom of
+  the capture before quoting it — the `gate a capture on ADC clip` rule, unapplied. Clean direct tunes are 5–12.5 MHz only, a
+  2.5× range on which the exponent is unmeasurable from this raw; it needs a padded run), **absent in
   tuner mode at 175 MHz to < −40 dBc** (nine line/capture pairs 48–50 dB over the floor; the ±25 Hz search returned only
   windowed-noise, peak frequencies scattered 776–825 Hz). A sampling-clock PM would have put −18 dBc on the 3.57 MHz IF.
 - **T6 (wander):** f_sb 796.6–804.1 Hz over 2.1 h, non-monotonic, depth fixed to 3 % while frequency moves 1 %; no repeating
