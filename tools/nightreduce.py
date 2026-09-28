@@ -65,9 +65,13 @@ def reduce_dir(d):
         idx = np.nonzero(lm)[0] + 1; idx = idx[np.argsort(dd[idx])[::-1]][:5]
         rec["peaks"] = [[round(float(f[i])), round(float(db[i] - med), 1)] for i in idx]
         if r["kind_tag"].startswith("atsc:"):
-            ch = int(r["kind_tag"][5:]); pil = atsc_edge_hz(ch) + PILOT; w = (np.abs(f - pil) <= 5e3) & valid
+            # the pilot window is searched with the comb MASK APPLIED: every ATSC pilot sits 5.44 or 21.44 kHz
+            # above a 32 kHz multiple, so the +8 kHz sawtooth satellite lies 2.56 kHz from it, inside the +-5 kHz
+            # window -- an unmasked search reported a comb satellite as the "pilot" in 5-10 % of captures
+            # (149 of 2739 on BBG0, 612 of 5726 on NESDR1, found 2026-09-28 by the pilot_in_comb_mask check)
+            ch = int(r["kind_tag"][5:]); pil = atsc_edge_hz(ch) + PILOT; w = (np.abs(f - pil) <= 5e3) & v
             j = int(np.argmax(np.where(w, db, -np.inf))); rec["pilot"] = round(float(db[j] - med), 1); rec["pilot_hz"] = round(float(f[j]))
-            rec["pilot_in_comb_mask"] = bool(cm[j])
+            rec["pilot_in_comb_mask"] = bool(cm[j])   # must now be False by construction; kept as the check
         if r["kind_tag"] == "lf":
             w = (np.abs(f - 60000.0) <= 2e3) & valid; j = int(np.argmax(np.where(w, db, -np.inf))); rec["wwvb"] = round(float(db[j] - med), 1)
         out.append(rec)
