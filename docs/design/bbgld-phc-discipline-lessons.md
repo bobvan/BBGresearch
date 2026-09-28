@@ -283,6 +283,40 @@ medians vary 5×. **I reported a transient as a steady state** — the error #9 
 in the same session that wrote #9, and the thing that caught it was a monitor sampling on a schedule
 I did not choose rather than at a moment I did.
 
+### 10a. CONFIRMED by a thermal ramp: the standing error scales with the DISTURBANCE RATE, and for an outdoor node that peaks at sunrise
+
+**MEASURED 2026-09-28, 11:55–14:01Z, NewHat outdoors** — the loop departed from its overnight limit
+cycle on its own, and the departure is lesson 10's own prediction:
+
+| 10-min bin | servo rms | `adjfine` | `load1` | cpu °C |
+|---|---|---|---|---|
+| 12:05Z | 525 ns | 23,515 ppb | 0.000 | 26.1 |
+| 12:54Z | 682 ns | 24,107 | 0.037 | 28.4 |
+| 13:35Z | 1,508 ns | 24,453 | 0.132 | 28.1 |
+| 13:54Z | **1,768 ns** | 24,861 | 0.132 | 29.1 |
+
+Sunrise was 11:45Z; the board warms in morning sun, the XO drifts, and **`adjfine` ramps +1.5 ppm in
+two hours** while rms grows **3.4×**.
+
+**A PI loop has zero steady-state error to a frequency STEP but a CONSTANT standing error to a
+frequency RAMP, proportional to ramp rate ÷ ki.** Overnight: ~4 ppb/min of ramp, 512 ns rms. Morning:
+**12.5 ppb/min, ~1,700 ns rms** — a 3.1× slope ratio against a 3.3× rms ratio. **The standing error
+tracks the disturbance rate, which is the delay-limited model measuring itself.**
+
+⚠ **The first suspect was me, and it is refuted.** I had just run CPU-heavy FFT passes on this host,
+so self-inflicted load was the obvious candidate — the monitor-must-not-perturb lesson one level up.
+But `load1` never exceeded **0.19** (idle on four cores) and is **0.07** now while rms is still
+elevated, and rms tracks temperature, not load. Worth recording *because* it was the attractive
+answer: the correlation with `load1` was +0.55, which looks supportive and is confounded with
+time-of-day.
+
+**Requirement on `bbgld`, and it is a deployment fact rather than a tuning note:** a node's loop error
+is **worst when its environment changes fastest**, which outdoors means **sunrise and sunset** — the
+same hours the survey most wants MF/HF data, and the hours a thermal ramp is steepest. So the
+bandwidth must be set against the *worst-case disturbance rate*, not a quiet-night average, and a
+node that looks well-disciplined overnight can be 3× worse at dawn with nothing broken. Measure
+holdover and servo performance **across a dawn**, never only through the small hours.
+
 ## What to KEEP from `tm2servo` — the parts that earned their place
 
 - **The `PIServo` integral pre-load**, and the recorded lesson that *the sign of a pre-load is part
