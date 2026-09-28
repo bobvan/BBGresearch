@@ -122,9 +122,12 @@ different hardware.
    systemd advanced only to the last saved timesync stamp (**13 days stale**), and `ntpsec -g` never stepped because **every
    server in `/etc/ntpsec/ntp.conf` is a lab host on the wired subnet, unreachable from the WiFi subnet** (`ntpq -pn`: all
    `.INIT.`, reach 0) while `pool.ntp.org` answers. Stepped by hand at 01:31Z; ntpd still has no reachable server, so the clock
-   free-runs. **This WILL recur at FoB1 unless `ntp.conf` gets a server reachable on that network — a public pool fallback, or a
-   route/DNS to the lab NTP over the VPN — Bob's decision.** Verify: `ntpq -pn` shows a reach > 0 peer, and `date -u` agrees with
-   the GNSS (`ubx.py pvt`) to seconds. **Why it gates §2.2:** the PHC's one allowed initial step comes FROM system time — on a
+   free-runs. **FIXED 2026-09-28 02:48Z on Bob's instruction (Survey):** his homelab public-NTS server set appended to `/etc/ntpsec/ntp.conf`
+   (time.cloudflare.com, system76, cifelli ×2, txryan, wiktel ×2, each `nts`; lab servers left in place; backup `ntp.conf.bak-20260928`);
+   45 s later all seven NTS peers reach 1 at stratum 1–3, `ntpq -c nts` 7/7 good, certificates valid. **VERIFY BEFORE §2.2:**
+   `timedatectl` → `System clock synchronized: yes` (it was still `no` at 02:49Z — a few polls needed), `ntpq -pn` shows reach > 0
+   on the NTS peers, and `date -u` agrees with the GNSS (`ubx.py pvt`) to seconds. Full record, Bob's list and the North-American
+   NTS candidates: `docs/reference/host-commissioning.md` §5a. **Why it gates §2.2:** the PHC's one allowed initial step comes FROM system time — on a
    13-day-stale clock that step is 13 days wrong and the servo then "converges" from there. Full row with commands:
    `docs/reference/host-commissioning.md` (WALL CLOCK). ⚠ Every timestamp read off NewHat between its outdoor boot (~21:20Z
    2026-09-27 real) and 01:31Z is on the wrong clock: add +13 d 4 h 7 m 18 s.
