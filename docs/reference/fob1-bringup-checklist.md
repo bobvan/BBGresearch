@@ -245,6 +245,16 @@ different hardware.
 
 ## 4 · Receivers
 
+⚠ **BBG0 WEDGED AGAIN 2026-09-28 ~05:00Z on NewHat, WITH the DVB blacklist installed** (Survey: lsmod 0 dvb/rtl modules,
+usbfs 1000, 30 °C, throttled 0x0) — the same zero-bulk-transfer signature, after ~3,400 open/close cycles since the 21:20Z replug.
+nightscan's liveness rule aborted cleanly (`rtl-BBG0` FREE since 05:00Z); a USB unbind/bind of BBG0 alone at 05:05Z did NOT
+recover it; **only a power cycle ever has — BBG0 is out until Bob's hands.** NESDR1 continues alone in run5. So the blacklist was
+necessary, not sufficient; residual suspects are the per-tune open/close cycling itself, or the BBG0 unit (it died first both
+nights). **FoB1 design item, KNOWN UNPROVEN:** a capture loop that opens each dongle ONCE per run and retunes in place
+(`rtldirect` lacks it; librtlsdr supports it) removes ~3,000 opens a night whatever the mechanism — write it before the trip if
+there is time, and either way **pack the ability to power-cycle the dongles remotely** (a switched USB hub or a smart plug on the
+Pi), because a wedged dongle at FoB1 is otherwise a lost night. Survey is amending `rtlsdr-gotchas` #4 and the commissioning row.
+
 - `rtldirect` now commands **AGC off + manual tuner gain unconditionally** (incl. direct sampling).
   Record `agc_mode_commanded` and gain in every block — there is no readback.
 - **Branches are per board, and both these units are Q (`direct=2`)** — measured 2026-09-27 by an ADC-liveness sweep
