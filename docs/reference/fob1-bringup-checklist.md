@@ -133,7 +133,11 @@ different hardware.
    2026-09-27 real) and 01:31Z is on the wrong clock: add +13 d 4 h 7 m 18 s.
 1. **Arm SDP0 with `sdpout.py … --align`** (an unaligned PEROUT on the i210 starts late or never). Never `phcout.py`.
 2. **Initial acquisition may need ONE step** (Bob, 2026-09-26, softening "never step"): with ts2phc gone the
-   PHC starts wherever it is, and a frequency-only servo cannot slew across seconds. Get system time from
+   PHC starts wherever it is, and a frequency-only servo cannot slew across seconds. ⚠ **"Wherever it is" can be 13 DAYS
+   (measured 2026-09-28 03:03Z): `igb_ptp_reset()` seeds SYSTIM from `CLOCK_REALTIME`, so a stale wall clock at boot puts the
+   PHC 13 d out, and fixing the wall clock afterwards does NOT fix the PHC — nothing re-reads it.** Read `phc_ctl /dev/ptp0 get`
+   against REALTIME BEFORE and AFTER the step; the difference must be **+37 s exactly** (TAI−UTC) — anything else is the
+   wrong-second trap. **Never step the PHC while anyone holds the comb: it is a comb-epoch move inside a campaign.** Get system time from
    chrony/NTP when connectivity is up, step the PHC once to within slew range, **then** hand over to the servo.
    Frequency-only after that. (A future `bbgld` must be prepared to step the PHC when it holds a solid
    reference and finds the PHC too far to slew.)
