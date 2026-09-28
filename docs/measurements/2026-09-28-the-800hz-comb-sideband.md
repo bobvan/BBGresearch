@@ -290,3 +290,62 @@ Report Δt in **picoseconds**, not an index in radians — the index is frequenc
 construction, and "quote the absolute time, never the fraction" is the δ-vs-ε_duty lesson. At HF,
 φ = 0.429 rad at 9.4 MHz is **Δt = 7.3 ns peak**; if the exponent is 1.0 that same Δt should
 reproduce the MF number, and it is the single parameter to publish.
+
+---
+
+## ⚠ 2026-09-28 — THE MF ANCHOR IS CLIPPED, so the f-scaling argument built on it is WITHDRAWN
+
+**MEASURED, and it should have been the first thing checked.** ADC peak and clip fraction on the
+captures the frequency-scaling argument used:
+
+| dongle / run | tune | peak | clip % | distinct codes | |
+|---|---|---|---|---|---|
+| BBG0 run1 | **1.000 MHz** | **1.3759** | **0.43** | **256** | **CLIPPED** |
+| BBG0 run1 | 2.500 MHz | 0.9149 | 0.0000 | 232 | **CLIPPED** (peak > 0.9) |
+| BBG0 run5 | 0.300 MHz | 1.0855 | 0.0001 | 246 | **CLIPPED** |
+| BBG0 run5 | **1.000 MHz** | **1.1826** | **0.48** | **256** | **CLIPPED** |
+| BBG0 run5 | 2.500 MHz | 0.9628 | 0.0000 | 237 | **CLIPPED** |
+| BBG0 run1/5 | 5 / 7.5 / 10 / 12.5 MHz | 0.13–0.42 | 0.0000 | 31–88 | usable |
+| NESDR1 run5 | 0.300 MHz | **1.4142** | **44.09** | 256 | **RAILED** |
+| NESDR1 run5 | 1.000 MHz | **1.4142** | **23.61** | 256 | **RAILED** |
+
+**Consequence: the −36.4 dBc MF sideband was measured in a CLIPPED capture, and a hard limiter
+REMOVES AMPLITUDE MODULATION.** So a clipped MF anchor reads low *for exactly the reason* that was
+attributed to a frequency-dependent mechanism.
+
+**Therefore the following are withdrawn:**
+
+- the **f^1.35** two-point exponent (its low-frequency anchor is invalid);
+- my inference that *"AM is frequency-independent, MF is 17.4 dB below what a = 0.224 predicts,
+  therefore both terms scale together, therefore it is a TIMING mechanism"* — **that whole step is
+  void**, because clipping suppresses the AM term at MF and produces the same signature;
+- the derived claim that **supply-modulated propagation delay** is the leading candidate *on the
+  strength of the exponent*. The mechanism remains plausible on the mode-dependence evidence (present
+  in direct sampling, absent in tuner mode to < −40 dBc, which is unaffected by this), but it no
+  longer has a scaling argument behind it.
+
+**The rule that would have caught it is already in CLAUDE.md**, twice: *"gate a capture on ADC clip /
+headroom (esp. a comb or any square wave)"* and *"peak answers 'did it clip', RMS answers 'what is
+the level'"*. GLOSSARY's **Direct sampling** entry states outright that **both dongles saturate below
+~2 MHz on a bare whip** and that clean comparison is only possible above ~2.5 MHz. Neither of us
+checked the headroom of the data we were reasoning about.
+
+### And the exponent is NOT recoverable from this raw
+
+Usable direct-sampling tunes are **5, 7.5, 10, 12.5 MHz only** — a **2.5×** range in tune (~3.4×
+counting the ±1 MHz of comb lines inside each capture). An attempt gave **f^1.25 ± 1.09**: the
+uncertainty equals the value, so it cannot distinguish f^0 from f^1 from f^2, and the per-tune medians
+were non-monotonic (−14.3, −19.9, −13.8, −3.5 dBc) rather than following any power law.
+
+⚠ **That attempt was also methodologically wrong and is reported here only as a negative result.** It
+selected "comb lines" with a bare peak-finder (local maxima ≥30 dB over the global median) and found
+**453 peaks across three captures where only ~32 comb lines exist per capture** — so it was treating
+the **±8 kHz PM satellites** (and noise spikes) as carriers and measuring *their* ±800 Hz
+neighbourhoods. The count itself was the available tell and it was not checked. CLAUDE.md says **"do
+not hand-roll a detector"** and **"fit the grid, robustly"**; a peak-finder is neither.
+
+**What the exponent actually needs: bench time, not more analysis.** A deliberate run with the comb
+**padded so that MF is unclipped** (DC-tuned clip check at every pad step, peak < 0.4), giving clean
+anchors from ~0.5 to 12.5 MHz — a 25× range — with the grid fitted by `combverify`/`fit_grid` rather
+than a peak-finder. Until then the frequency dependence of this sideband is **unmeasured**, not
+measured-and-uncertain.
