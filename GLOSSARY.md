@@ -129,8 +129,11 @@ from σ_x (seconds) without the surrounding sentence. **Write `20.2σ`, `ADEV`, 
   ~24 MHz floor. **Only the Q branch (`direct=2`) is wired on the RTL-SDR Blog units**
   (the I branch reads its own empty-spectrum control); there is no gain control in this
   mode — the pad is the only lever. ⚠ **Not a property of the mode but of the board** —
-  **verify per board, never per class.** For the NooElec **NESDR SMArt v5** the wired branch is
-  **I (`direct=1`)**, the opposite of the Blog units.
+  **verify per board, never per class.** For the NooElec **NESDR SMArt v5 the wired branch is
+  Q (`direct=2`) — the SAME as the Blog units**, MEASURED 2026-09-27 by an ADC-liveness sweep.
+  ⚠ An earlier version of this line, and CLAUDE.md's row, said **I (`direct=1`), "the OPPOSITE"** —
+  **RETRACTED**. I repeated it here while correcting a *different* error in the same entry, by
+  carrying the branch assignment forward out of the record I was fixing.
   ⚠⚠ **CORRECTED 2026-09-27.** This entry previously read *"a stock NooElec R820T has neither
   branch wired — the ADC inputs ship floating — so it is tuner-mode only and cannot do HF at
   all."* **That is FALSE for the SMArt v5 and it was false in the dangerous direction**, because
@@ -140,11 +143,18 @@ from σ_x (seconds) without the surrounding sentence. **Write `20.2σ`, `ADEV`, 
   with RTL-SDR v3, HF SNR is improved by up to 15dB"* — i.e. this board should **beat** a Blog V3
   on HF, not fail to reach it. Bob asked for the page to be cached; it already was, and **nobody
   had read it against our own measurements** — a doclib entry is only worth what someone checks
-  against it. What is MEASURED on NESDR1 (2026-09-27, NewHat): alive at 1.0 MHz (rms 0.024) and a
-  **dead constant** at 5 and 6.432 MHz — rms = peak = envelope median = 0.00555, i.e. ±0.5 LSB on
-  every sample, *identical on `direct=1` and `direct=2`*, which no working receiver produces. So
-  that unit's direct-sampling path looks **faulty**, not unwired, and the vendor claim is the
-  yardstick that makes it a fault rather than a limit.
+  against it. **MEASURED 2026-09-27** by sweeping distinct ADC codes over 0.5–14 MHz on
+  both dongles and both branches (`nh_adcsweep.py`): **NESDR1 `direct=2` is LIVE at every tune**
+  (191 codes / 114 LSB rms at 0.5 MHz, falling to 31 / 2.3 LSB at 14 MHz), while **`direct=1` is
+  live only at 0.5 MHz and stuck from 2 MHz up**. At MF `direct=2` runs 114/93 LSB against BBG0's
+  20/23 — **hotter than the Blog V3, consistent with the vendor's "up to 15 dB better on HF"**. So
+  NESDR1 is **NOT faulty**; it was being read on the wrong branch, and every NESDR1 measurement
+  taken on 2026-09-27 before this sweep used `direct=1` and is therefore void.
+  ⚠⚠ **A DEAD CONSTANT IS EXACTLY WHAT AN UNWIRED PIN LOOKS LIKE — the signature proves nothing on
+  its own.** BBG0's I branch is known unwired and reads **1 code, 0.71 LSB rms, peak 0.0055 at
+  every tune 0.5–14 MHz**, bit-identical to the readings that had me calling NESDR1 faulty. What
+  separates a fault from an unwired pin is the **frequency dependence** — unwired is uniformly
+  stuck; a connected-then-cut-off pattern is not — never the dead reading itself.
 - **DDC** — digital downconverter. On the RTL2832 a **22-bit** register loaded by integer
   division, so the tune truncates onto a grid of `f_xtal / 2²²` — 6.866 Hz at 28.8 MHz: a
   residual constant in hertz and therefore band-dependent in ppb (148 at 10.3 MHz, 2441 at
