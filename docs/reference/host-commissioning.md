@@ -117,8 +117,9 @@ appended to `/etc/ntpsec/ntp.conf` (backup `ntp.conf.bak-20260928`) and `ntpsec`
 cifelli), offsets +17…+22 ms (the residual of the hand step) and −1.8 ms (Cloudflare); `ntpq -c nts`
 client sends 7 / recvs good 7 / errors 0; journal `NTSc: certificate is valid … NTS-KE … OK` for each.
 The five lab servers stayed `.INIT.` — unreachable from this subnet, as diagnosed. `System clock
-synchronized` was still `no` at 02:49Z (needs a few polls); verify it reads `yes` before trusting a
-PHC step.
+synchronized` was still `no` at 02:49Z and flipped to **`yes` at 02:56:33Z** — stratum 2, system peer
+`stratum1.time.cifelli.xyz` (.PPS.), Cloudflare / txryan / wiktel as candidates, offset −0.4 ms, sys_jitter
+3.3 ms over WiFi: ~8 min from restart to a selected peer. Verify `yes` before trusting a PHC step.
 
 ## 6 · Before the first real run on the host — the fire test
 
