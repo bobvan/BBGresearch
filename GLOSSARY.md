@@ -13,7 +13,7 @@ bare word and define both senses**; the detector was a collision in flight, so d
 
 Four columns on purpose: a meanings-only table would have passed the δ-vs-ε_duty defect that cost
 90 dB (2026-09-26). **When you introduce a symbol, add it here with its UNITS and whether it is
-reportable or derived, and send a change notice** — the same rule as terms. And **check the row renders**: escape pipes inside code spans (`\|…\|`) so a formula-bearing cell doesn't split into extra columns — a symbols table is the one table where a malformed row is invisible to the author (who knows what it means) and misleading to the reader, so *does it render as four cells* belongs beside *name the units*. ⚠ **Absolute-value bars are pipes too:** `|x|`, `|adj|`, `|tan(…)|` in a table cell — in prose or in a code span — split the cell exactly like a separator. Escape them (`\|x\|`) or write `abs(x)` / "the magnitude of x". Caught live 2026-09-26: `|adj|` in a CLAUDE.md recognition row turned 3 cells into 5, and a later edit that anchored on "the next pipe" spliced text into the wrong place because of it. The check is *show me the cells*, never *count the pipes*.
+reportable or derived, and send a change notice** — the same rule as terms. And **check the row renders**: escape pipes inside code spans (`\|…\|`) so a formula-bearing cell doesn't split into extra columns — a symbols table is the one table where a malformed row is invisible to the author (who knows what it means) and misleading to the reader, so *does it render as four cells* belongs beside *name the units*. ⚠ **Absolute-value bars are pipes too:** `|x|`, `|adj|`, `|tan(…)|` in a table cell — in prose or in a code span — split the cell exactly like a separator. Escape them (`\|x\|`) or write `abs(x)` / "the magnitude of x". Caught live 2026-09-26: `|adj|` in a CLAUDE.md recognition row turned 3 cells into 5, and a later edit that anchored on "the next pipe" spliced text into the wrong place because of it. The check is *show me the cells*, never *count the pipes* — **and the thing showing the cells must parse `\|` as the renderer does** (split on `(?<!\\)\|`): a checker that splits on every pipe fires on exactly the rows that obeyed this rule and invites deleting the escape, which is the one edit that would break them (Caleb, 2026-09-27).
 
 | symbol | meaning | units | reportable / derived |
 |---|---|---|---|
@@ -178,6 +178,16 @@ anything before 2026-09-22 is NewHat, and between 09-22 and 09-27 is MadHat.
   every tune 0.5–14 MHz**, bit-identical to the readings that had me calling NESDR1 faulty. What
   separates a fault from an unwired pin is the **frequency dependence** — unwired is uniformly
   stuck; a connected-then-cut-off pattern is not — never the dead reading itself.
+  ⚠ **HOW TO VERIFY A BRANCH: BY ADC LIVENESS, never by a comb discriminant** — distinct ADC codes
+  per tune (`tools/adcsweep.py`), which needs no comb and no antenna and so cannot be fooled by a
+  reference signal that is itself in doubt. That is the method half of this correction, and it is
+  what the 2026-09-26 "I branch" reading lacked. ⚠ **And both NESDR1 and BBG0 SATURATE below
+  ~2 MHz on a bare whip** — NESDR1 peak 1.4142 (both converters railed), BBG0 1.03–1.15, with no
+  gain control available in direct sampling. **PEAK says so and RMS does not**: reading "NESDR1
+  runs hotter at MF" off RMS was using the wrong statistic for the question, since at MF both are
+  clipped and the comparison is between two saturated numbers. Clean comparison only above
+  ~2.5 MHz, where NESDR1 leads BBG0 by +1 to +4 dB — the vendor's direction, not its magnitude.
+
 - **DDC** — digital downconverter. On the RTL2832 a **22-bit** register loaded by integer
   division, so the tune truncates onto a grid of `f_xtal / 2²²` — 6.866 Hz at 28.8 MHz: a
   residual constant in hertz and therefore band-dependent in ppb (148 at 10.3 MHz, 2441 at

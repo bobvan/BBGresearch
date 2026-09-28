@@ -18,5 +18,5 @@ echo "v3 now $(wc -l < $R/run1_anchor_v3.jsonl) blocks of $(ls $R/run1/blk_*.npy
 # 4. final tables, both windows
 echo; echo "=================== FINAL: all blocks ==================="; python3 ch22_final.py $R/run1_anchor_v3.jsonl $R/ts2phc_freq.txt
 echo; echo "=================== FINAL: first hour skipped ==================="; python3 ch22_final.py $R/run1_anchor_v3.jsonl $R/ts2phc_freq.txt --skip-first-hour
-echo; echo "=================== drift test (v3) ==================="; python3 codrift.py $R/run1_anchor_v3.jsonl $R/ts2phc_freq.txt
+echo; echo "=================== drift test (v3) ==================="; python3 comb_pilot_codrift.py $R/run1_anchor_v3.jsonl $R/ts2phc_freq.txt
 echo; echo "=== $(date -u +%H:%M:%SZ) postrun done; locks: ==="; python3 radiolock.py --status | grep -E "comb|BBG0"; cat /sys/class/ptp/ptp0/pins/*

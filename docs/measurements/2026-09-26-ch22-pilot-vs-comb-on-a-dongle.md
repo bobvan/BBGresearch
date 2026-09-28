@@ -55,7 +55,7 @@ Second-nearest index printed so the control disambiguates the **index** without 
 
 ## 3 · Result: the comb grid this dongle receives is displaced 13.95 kHz from the harmonic grid
 
-**360 blocks over 2.0 h; 344 pass the comb-fit gate and 340 also pass the journal gate (§4b). Every number below names its estimator and its `f_m` source; the tables are `ch22_final.py` and `codrift.py` output, saved beside the data as `final_tables.txt` / `codrift_final.txt`.**
+**360 blocks over 2.0 h; 344 pass the comb-fit gate and 340 also pass the journal gate (§4b). Every number below names its estimator and its `f_m` source; the tables are `ch22_final.py` and `comb_pilot_codrift.py` (renamed from `codrift.py` 2026-09-27: it sat one character from `codedrift.py`, an unrelated tool) output, saved beside the data as `final_tables.txt` / `codrift_final.txt`.**
 
 | quantity | value | note |
 |---|---|---|
@@ -344,7 +344,7 @@ produced a sawtooth fit; 250 and 253 fitted one and fail the gate), every exclus
 from the run median is excluded from journal-sourced columns only, since a healthy fit can sit next
 to a wild journal value: **340**. Blocks inside the event window that pass both could be marginal
 without failing; the quarters in §3 show no sign of it. Both gates are printed by `ch22_final.py` and
-`codrift.py`.
+`comb_pilot_codrift.py`.
 
 **Design consequence, which is the reason this section exists:** a PHC servo transient makes the
 injected comb **unusable as a reference for its duration, and nothing in the comb path errors** — the
