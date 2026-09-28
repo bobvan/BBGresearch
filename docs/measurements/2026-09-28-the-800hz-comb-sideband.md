@@ -578,3 +578,30 @@ the clock better cannot remove it.** Three things can:
 **Retired by this result:** the "supply-modulated propagation delay" and PFM/burst-regulator
 hypotheses, the thermal-RC hypothesis, and the search for a second `frac()` process at 96 or
 154 Hz/ppm. There is no second quantisation process — there are two clocks.
+
+### Does the beat BOUND a recovered timestamp? Derivation says no; my measurement had no power
+
+**Derivation.** The beat is a coherent sinusoidal PM at ~780 Hz with index 0.45 rad. Over one 0.512 s
+capture that is **399 beat cycles**, and a coherent PM averaged over N cycles leaves ~φ/(2πN) =
+**1.8e-4 rad = 0.003 ns** at 9.4 MHz. Separately, at 1.95 Hz resolution a 780 Hz sideband is **400
+bins** from the line, so a line-bin phase estimate does not see it at all. **So the beat should not
+bound a narrowband timestamp, masked or not.** It bounds only estimators whose bandwidth approaches
+the beat frequency — windows under ~1.3 ms, or windowed-max spectral statistics.
+
+**Attempted measurement, reported as a negative with its bound.** Per-line phase residual (converted
+to a delay) with the beat STRONG (`adj = 0`) versus NULLED (`adj = 27.2 ppm`), BBG0, 4 captures each:
+
+| condition | per-line phase residual |
+|---|---|
+| beat strong | 903, 852, 828 ns (one 14,969 ns outlier excluded — phase-unwrap failure) |
+| beat nulled | 934, 989, 893, 869 ns |
+
+Difference **−60 ns**, i.e. the beat-strong case is if anything *lower*. **But the estimator's own
+floor is ~900 ns, which is 300,000x the predicted 0.003 ns effect, so this test has no power and is
+not evidence for the derivation.** The 0.18 rad of per-line scatter is my crude estimator — no carrier
+notching, no robust grid fit, lines of wildly differing SNR, and an unwrap across 43 lines that failed
+outright in one of four captures — not the bench.
+
+⚠ **So there is NO measured post-masking bound, and none should be asserted.** A real test needs the
+proper pipeline (`combrun.peak_at`, robust `fit_grid`) at ps-level per-line precision. The abstract's
+Conclusions correctly omits the beat from its list of bounds.
