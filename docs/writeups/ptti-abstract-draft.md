@@ -1,5 +1,7 @@
 # PTTI abstract — draft 4 (2026-09-24)
 
+> **ION submission requirements (Bob, 2026-09-28): plain text only (no symbols/equations), 500–2,500 words, structured as objectives / methodology / results / conclusions / significance; the text is displayed publicly on the ION program page if accepted.** Details: `ptti-ion-venue-fit.md`, *Submission requirements*.
+
 **Draft 4 exists for one edit, made at Bob's direction after the 2026-09-24 injector work.**
 Draft 3 is retained below unchanged, as draft 2 is below that.
 

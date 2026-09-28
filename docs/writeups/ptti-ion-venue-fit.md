@@ -94,3 +94,19 @@ instrumentation measured over hours.
 - **Co-authorship is the norm here.** Every relevant paper is NAB+NIST, or NIST+Aerospace,
   or NIST+university. A single-author bench-instrumentation paper would be unusual in this
   company; a collaboration with someone holding a reference timescale would not.
+
+## Submission requirements — from the ION submission form (Bob, 2026-09-28)
+
+> The abstract field only accepts text, please omit equations, symbols, images, etc. that cannot be rendered in text. Your
+> abstract should be between 500 and 2,500 words and should describe the objectives, methodology, anticipated or actual
+> results, conclusions and significance of your work. If accepted, the abstract text above will be displayed on the
+> conference program page of the ION site.
+
+Consequences: (1) **plain text only** — no ×, ⁻⁹, σ, τ, µ, ±, →, ≈, subscripts, bold or headings; write `1.7e-9`, `sigma`,
+`tau`, `us`, `+/-`, `->`, `~`. A checker (`docs/writeups/review-copies/plaintext_check.py`) counts non-ASCII characters and
+must report 0 before submission. (2) **500–2,500 words** — the feared 300-word cap does not exist; the PTTI body (~680) fits
+with room, the survey body (~2,000) fits under the ceiling, so "overweight" is now an editorial judgement, not a limit.
+(3) **Five elements** — objectives, methodology, results (actual or anticipated), conclusions, significance — each abstract
+should be checkable against them in order. (4) **The text is public on acceptance** — it is displayed on the ION program
+page, so it is a publication: the NEVER rows apply, and any number in it must already be established in
+`docs/measurements/` with its conditions (the claim-register rule).
