@@ -52,7 +52,7 @@ step and the re-arm are a comb-free antenna-only control set.
 |---|---|---|---|---|
 | link-down alone | survives | survives | — | truthful |
 | any igb reset (`ip link up`, ifup/dhclient/NM, MTU, `ethtool -K`, Tx-timeout, resume) | **gone** | **gone** | **gone** | still says armed |
-| PHC clock step (`clock_settime`) | survived (edge placement UNVERIFIED — see §2.2) | **gone** | survived (TM2 kept arriving) | still says armed |
+| PHC clock step (`clock_settime`) | kept pulsing but **edge moved OFF the second** (343.6 → 499.9 ms; §2.2) — re-arm `--align` | **gone** | survived (TM2 kept arriving) | still says armed |
 | `func=NONE` release | n/a | latches high/low/high-Z, reloads combiner | — | truthful |
 
 **NEXT ACTION — after Survey's run1 has stopped (12:15Z or its STOP file): `~/term_baseline.sh` on NewHat (Caleb).** BBG0's terminated baseline before it leaves FoB0: Survey's `nightscan.py` UNCHANGED, `--antenna` naming
@@ -204,7 +204,12 @@ different hardware.
    before a step of x.346 s keeps its OLD alignment unless the driver re-targets it, so its edge may now sit +0.346 s (or
    −0.654 s) from the true second while TM2 happily time-marks it. **Read TM2's fractional second: it must be .000 to within the
    arm's precision; if not, re-arm SDP0 with `sdpout.py --align` before trusting the PPS as a second marker** (the comb-to-PPS
-   offset is re-measured anyway, but a PPS off-second is the wrong-second trap in a new coat). **Never step the PHC while anyone is RETAINING RAW that contains the comb** — the binding test is
+   offset is re-measured anyway, but a PPS off-second is the wrong-second trap in a new coat). **ANSWERED from Caleb's own TM2
+   readouts (via Survey, 2026-09-28 ~05:30Z): pre-step the SDP0 edge sat at 343.638 ms into the UTC second (walking later at
+   17.8 ppm); post-step at 499.84 → 499.97 ms.** Neither the old placement nor a clean re-target ((343.6 − 346) mod 1000 ≈ 997.6)
+   — so the driver did something else, and **the PPS is ~0.5 s off the second: it MUST be re-armed with `--align` before it is a
+   second marker**, and a servo step routine that refuses above 400 ms meets a half-second ambiguity here first. (The dongle
+   captures cannot see this — untimestamped IQ, capture start unknown to whole seconds; TM2 is the only instrument for it.) **Never step the PHC while anyone is RETAINING RAW that contains the comb** — the binding test is
    retained raw, not who holds the comb lock and not whose derived figures use it: a lock and a result both miss raw that
    outlives the campaign, and the discontinuity is unrecoverable from it afterwards. Log the exact second to whoever holds raw.
    ⚠ **The servo's INPUT is unverified** as of 2026-09-28 03Z: no EXTTS armed (SDP2/SDP3 `0 0`), and whether the F9T's PPS
