@@ -96,13 +96,15 @@ different hardware.
   capture; direct sampling on the same chain reads +8.6 dB at 6.432 MHz and +6.0 at 992 kHz. **The confound is built into the
   receiver** — direct sampling works below ~14 MHz, the tuner above ~24 MHz, so every detection is one path and every null
   the other — and it is broken only by the RECORD: these two dongles read the comb THROUGH THE TUNER at 521 MHz at +19 dB
-  on MadHat 2026-09-26. So the ~10 dB, frequency-dependent loss is in NewHat's **watermark branch** (the pilot crosses the
-  same per-leg combiner only 3.7 dB down); a marginal connector fits, cable loss does not (RG-174 needs ~11 m for 10 dB at
-  500 MHz). **Method line (Bob chose the band):** when the hypothesis is "the signal is too small", change the EXPONENT
+  on MadHat 2026-09-26. ~~So the ~10 dB, frequency-dependent loss is in NewHat's watermark branch … a marginal connector fits~~ **WITHDRAWN
+  2026-09-28 (Caleb):** the comb was on BBG0's HF leg from 04:01Z 09-27, BEFORE the twelve-cell sweep that read zero — those
+  cells were the `func=NONE` artefact, so the "10 dB branch loss" was a chase after it, and **the connector reseat is not
+  credited with anything.** The branch passes the comb at HF. Whether the six driven→driven TUNER-path nulls at 88/90/519 MHz
+  still stand as a VHF/UHF-only absence is Caleb's to confirm; if they do, the cause is open and NOT the branch. **Method line (Bob chose the band):** when the hypothesis is "the signal is too small", change the EXPONENT
   (frequency), not the SCALE (level) — a pad step tests whether you can overcome it, not whether it is the cause.
-- **PRE-DEPARTURE ACTIONS for the watermark branch, in order:** (1) **reseat every connector on the watermark branch** —
-  free, and if the 10 dB comes back the pad stays available as MF headroom; (2) then **step the comb pad 10 → 0 dB at
-  88.032 MHz** — pre-registered: +0.5 → ≥ +8 dB if level-limited; under +3 dB means no pad fixes it.
+- **PRE-DEPARTURE ACTION for the VHF/UHF question:** **step the comb pad 10 → 0 dB at 88.032 MHz** (driven→driven, both pins
+  driven throughout) — pre-registered: +0.5 → ≥ +8 dB if level-limited; under +3 dB means no pad fixes it. (The reseat step is
+  withdrawn with the branch-loss hypothesis.)
 - ⚠ **AS FITTED, the watermark is verified ONLY in BBG0's direct-sampling band (MF/HF). At VHF/UHF neither dongle sees the
   comb.** NESDR1's direct-sampling path is stuck above ~1 MHz and its only working path is the tuner, where the comb is
   absent — **there is no band in which NESDR1's watermark can be verified as fitted.** "Do not deploy NESDR1 as
@@ -140,7 +142,16 @@ different hardware.
    (measured 2026-09-28 03:03Z): `igb_ptp_reset()` seeds SYSTIM from `CLOCK_REALTIME`, so a stale wall clock at boot puts the
    PHC 13 d out, and fixing the wall clock afterwards does NOT fix the PHC — nothing re-reads it.** Read `phc_ctl /dev/ptp0 get`
    against REALTIME BEFORE and AFTER the step; the difference must be **+37 s exactly** (TAI−UTC) — anything else is the
-   wrong-second trap. **Never step the PHC while anyone holds the comb: it is a comb-epoch move inside a campaign.** Get system time from
+   wrong-second trap. **AND require the RATE, not just the offset** (Caleb, 2026-09-28): read PHC − REALTIME twice ≥ 200 s apart
+   and fit a slope — NewHat's PHC free-runs at **−21.69 ppm ± 0.10 (slow), 1.87 s/day**; a +37 s check passes instantly on a
+   clock about to walk off, so the offset check alone certifies a node that fails in transit (the wrong-second trap one level
+   up). **A bare step is not the fix — the step and the SERVO bring-up are one action:** step once, start `tm2servo`, arm, prove
+   the comb from the RF (§3). **Never step the PHC while anyone is RETAINING RAW that contains the comb** — the binding test is
+   retained raw, not who holds the comb lock and not whose derived figures use it: a lock and a result both miss raw that
+   outlives the campaign, and the discontinuity is unrecoverable from it afterwards. Log the exact second to whoever holds raw.
+   ⚠ **The servo's INPUT is unverified** as of 2026-09-28 03Z: no EXTTS armed (SDP2/SDP3 `0 0`), and whether the F9T's PPS
+   physically reaches SDP3 was never settled — the earlier probe had EXTINT and PPS OUT connected together (an output driving
+   an output), so that measurement is void. Verify the pulse at SDP3 (`sdpin.py`) before trusting anything the servo says. Get system time from
    chrony/NTP when connectivity is up, step the PHC once to within slew range, **then** hand over to the servo.
    Frequency-only after that. (A future `bbgld` must be prepared to step the PHC when it holds a solid
    reference and finds the PHC too far to slew.)
