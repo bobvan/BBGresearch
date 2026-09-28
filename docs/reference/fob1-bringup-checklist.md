@@ -14,7 +14,10 @@ the watermark combiner, the split, and BBG0's whip combiner pass signal. ⚠ **N
 dead constant above 2 MHz, so all of them are VOID** ("leg shows no comb", "dead stream negative", "NaN PPS" — none says anything
 about the leg). Two lessons kept: **tight brackets from a constant input are not evidence** (a dead input gives the tightest
 brackets there are), and **a NaN is a refusal, never a negative**; gate every receiver test on the operating point (peak/rms →
-live or constant; ADC peak → clip) before scoring. **Retest NESDR1's leg at HF — 6.432 MHz on `direct=2`** (odd harmonic 32 kHz × 201, the SAME tune as BBG0's +9.50 dB so the legs
+live or constant; ADC peak → clip) before scoring. **Read-only evidence first (Survey, 2026-09-28 03:20Z, from run4/5's retained captures): NESDR1 `direct=2` top peaks sit on the
+odd-32 kHz grid 92–100 % of the time at 2.5–10 MHz (chance 6.25 %), BBG0 `direct=2` 70–100 % in every run from run1 on — the comb IS
+on both HF legs, with one caveat left to Caleb: whether it reaches NESDR1 through its own leg or via the resistive split from BBG0's.**
+**Confirm NESDR1's leg at HF — 6.432 MHz on `direct=2`** (odd harmonic 32 kHz × 201, the SAME tune as BBG0's +9.50 dB so the legs
 compare directly, and clear of the rails: NESDR1 peak 0.35 at 5 MHz, 0.23 at 7). **NOT at MF: MF is SATURATED on both dongles
 on a bare whip** — NESDR1 `direct=2` peak 1.4142 (= both converters railed) at 0.5 and 1.0 MHz, BBG0 1.03–1.15 — and direct
 sampling has no gain control, with no pad in the antenna path. ("Live and hot at MF" in an earlier version of this line used
@@ -37,6 +40,20 @@ hardware — while `/sys/class/ptp/ptp0/pins/*` is DRIVER state and keeps printi
 `ifup`, `dhclient`, NetworkManager, an MTU change, `ethtool -K`, a Tx-timeout reset, resume, probe. **After ANY of them:
 re-arm SDP0/SDP1 with `sdpout.py --align` and re-prove from the RF (§3).** Assert in prerun that runtime PM is off on the
 i210 (`power/control = on`). (Link-down by itself does NOT reset — SYSTIM runs with the PHY down, measured.)
+**⚠ A PHC clock STEP is a separate trigger, and it is SELECTIVE (Survey, 2026-09-28 03:36:27Z, measured):** Caleb's
+`clock_settime` step of +1,138,076.346 s killed the **frequency-mode PEROUT (SDP1, comb)** on both dongles' direct captures at
+that second — HF 10 MHz raw fold 26.1/25.7 → 0.7 dB (BBG0), 16.8/18.2 → 0.5 (NESDR1), first post-step peaks at chance on every
+direct tune — while the **target-time PEROUT (SDP0, PPS) kept pulsing** (the F9T still time-marks it) and sysfs still read SDP1
+`2 1`. Not a link event, not an igb reset: the step alone. Mechanism open (Caleb). **So the order in §2 is STEP FIRST, THEN
+ARM, then prove** — an arm before the step is an arm you will lose, and the driver will not tell you. The blocks between the
+step and the re-arm are a comb-free antenna-only control set.
+
+| event | SDP0 PPS (target-time) | SDP1 comb (frequency) | EXTTS | sysfs `pins/*` |
+|---|---|---|---|---|
+| link-down alone | survives | survives | — | truthful |
+| any igb reset (`ip link up`, ifup/dhclient/NM, MTU, `ethtool -K`, Tx-timeout, resume) | **gone** | **gone** | **gone** | still says armed |
+| PHC clock step (`clock_settime`) | kept pulsing but **edge moved OFF the second** (343.6 → 499.9 ms; §2.2) — re-arm `--align` | **gone** | survived (TM2 kept arriving) | still says armed |
+| `func=NONE` release | n/a | latches high/low/high-Z, reloads combiner | — | truthful |
 
 **NEXT ACTION — after Survey's run1 has stopped (12:15Z or its STOP file): `~/term_baseline.sh` on NewHat (Caleb).** BBG0's terminated baseline before it leaves FoB0: Survey's `nightscan.py` UNCHANGED, `--antenna` naming
 the 50 Ω load — same rate, samples, Welch 2048-pt Hann at 1 kHz bins, DC mask, edge gate and `median_dbp`, so
@@ -93,13 +110,52 @@ different hardware.
   capture; direct sampling on the same chain reads +8.6 dB at 6.432 MHz and +6.0 at 992 kHz. **The confound is built into the
   receiver** — direct sampling works below ~14 MHz, the tuner above ~24 MHz, so every detection is one path and every null
   the other — and it is broken only by the RECORD: these two dongles read the comb THROUGH THE TUNER at 521 MHz at +19 dB
-  on MadHat 2026-09-26. So the ~10 dB, frequency-dependent loss is in NewHat's **watermark branch** (the pilot crosses the
-  same per-leg combiner only 3.7 dB down); a marginal connector fits, cable loss does not (RG-174 needs ~11 m for 10 dB at
-  500 MHz). **Method line (Bob chose the band):** when the hypothesis is "the signal is too small", change the EXPONENT
+  on MadHat 2026-09-26. **Status of this block, settled 2026-09-28 (Caleb, after one reversal):** the twelve-cell `direct=1` sweep that read zero is
+  the `func=NONE` artefact and is struck. The **six driven→driven TUNER-path nulls at 88.032 / 90.080 / 519.209 MHz STAND**
+  (SDP0 driven 1 Hz throughout, SDP1 toggled 32 kHz ↔ 1 Hz, never released) — **but they were measured in the PRE-TORQUE chain,
+  which no longer exists.** Timeline on NewHat: comb PRESENT at HF 04:01Z–12:05Z 09-27 (Survey, on-grid) → Bob reassembles NewHat for
+  transport ~20:xxZ → comb ABSENT at HF ~21:20Z (+2.74 dB, six driven arms, spread 0.70 dB; no survey capture overlaps
+  12:05Z–01:31Z) → **Bob torques every SMA connector** → comb PRESENT from run3 (…–01:31Z 09-28) onward, 92–100 % on-grid.
+  A transition in BOTH directions across two known mechanical events is the strongest evidence in the file for a marginal
+  connector: **the reseat IS credited** (an earlier line here said "not credited" — withdrawn). So the VHF/UHF null is a valid
+  measurement of a superseded chain state: *measured 2026-09-27 pre-torque; chain has since changed; RE-MEASURE REQUIRED* —
+  neither confirmed nor withdrawn, and not carried forward as a current property.
+  ⚠ **Bob's reading, 2026-09-28, for the record: flaky connections are NOT the dependent variable here. His best guess is
+  that our comb detection produces MANY FALSE NEGATIVES** — i.e. the ~21:20Z "absent" was the detector, not the chain, and the
+  connector inference above is post-hoc attribution to an uncontrolled mechanical event that nobody tested directly (no one
+  moved a connector and watched the comb come and go). It fits this week's record: every "no comb" so far that was later
+  resolved was resolved AGAINST the detector or its configuration (09-20 unarmed pins; 09-22 `direct=1`; 09-26 NESDR1 "I
+  branch"; 09-27 the twelve `func=NONE` cells), never by finding a bad cable. **Standing consequence until settled:** a
+  negative from one detector is NOT an absence. Every "absent" reading must (a) RETAIN ITS RAW, (b) be run through a second,
+  independent detector on the SAME capture (Survey's on-grid median test and `require_signals`/`combverify` have never yet been
+  compared on one capture — they disagreed across time, never on shared data), and (c) be bracketed by a positive control at
+  the same tune, level and gain that the detector is SEEN to fire on. Fixing the detectors is part of working through this.
+  **MADE MEASURABLE 2026-09-28 ~05Z (Survey), from RETAINED RAW, no bench time:** a 32 kHz fold with per-cell MEDIAN across
+  periods (a lone pilot cannot move it) and rival grids for the spread tell, on NewHat's own run1/run5 captures. run1 (indoors,
+  ts2phc-disciplined) BBG0 — scores on the 32 k / 16 k / 30 k / 34 k / 64 k grids: **ATSC ch7 174.8 MHz 23.3 / 14.7 / 1.2 / 1.5 /
+  25.2 dB** (unmistakable); **FM 89 MHz 10.4 / 4.1 / 1.1 / 1.3 / 15.1**; **ATSC ch22 518.8 MHz 5.6 (min 4.2 over 24 captures) /
+  2.4 / 0.4 / 0.5 / 9.0**, ~25 of 53 periods carrying a bin > 8 dB over the band median at the winning phase; **NESDR1 same tune
+  8.0 / 4.1 / 1.1 / 1.0 / 11.5**; run5 outdoors BBG0 ch22 4.6 / 2.4 / 0.8 / 0.9 / 5.5; positive control HF 10 MHz 24.4 / 21.1 /
+  2.0 / 2.0 / 29.7. Structured spread on every row (32 k and 64 k win, 30 k/34 k at the floor) — a real comb, not a carrier. **So
+  the comb IS PRESENT at 89, 175 and — weakly, ~18 dB below its 175 MHz score — 519 MHz on NewHat, on BOTH dongles, and
+  "absent at VHF/UHF" was a detector false negative.** Bob's ruling, confirmed on data we already had. Script `/tmp/uhfcombfold.py`
+  on NewHat (→ `tools/`, Survey). The lines' actual UHF displacement (undisciplined PHC tonight → ~+11 kHz at 519 MHz, the
+  sawtooth-sideband mechanism) is a fit away in the same raw — and is the likely reason a nominal-grid detector reads nothing
+  there. The "RE-MEASURE REQUIRED" above is therefore answered; what remains for the bench toggle is the LEVEL question (why
+  ~18 dB weaker at 519 than 175), not presence. **This rule fired on its first application.** **And the fingerprint detector Bob asked for exists (2026-09-28):** the PHC's 8 ns
+  edge sawtooth puts PM satellites at ±M·f_m around every comb line (f_m = 8000.0 Hz at adj = 0; −125 Hz/ppm), found in run1's
+  raw at 10 MHz (±8000.0 Hz, −22 dBc, both dongles), 175 MHz (M=1/M=2 split) and predicted-buried at 519 MHz — line-relative,
+  not USB spurs, not a fold artefact; it read adj = 0 from the RF with no log. `tools/sawtooth_ladder.py`;
+  `docs/measurements/2026-09-28-sawtooth-pm-signature-at-hf-vhf-uhf.md`. ⚠ run1 was FREE-RUNNING (SDP2 `0 0`), not
+  ts2phc-disciplined as labelled; run1 and run5 are comparable. **Method line (Bob chose the band):** when the hypothesis is "the signal is too small", change the EXPONENT
   (frequency), not the SCALE (level) — a pad step tests whether you can overcome it, not whether it is the cause.
-- **PRE-DEPARTURE ACTIONS for the watermark branch, in order:** (1) **reseat every connector on the watermark branch** —
-  free, and if the 10 dB comes back the pad stays available as MF headroom; (2) then **step the comb pad 10 → 0 dB at
-  88.032 MHz** — pre-registered: +0.5 → ≥ +8 dB if level-limited; under +3 dB means no pad fixes it.
+- **PRE-DEPARTURE ACTIONS for the VHF/UHF question, in order (Caleb's queue when the dongles free ~12:30Z):** (1) ~~re-run the
+  toggle~~ **presence is settled from raw (above); instead run `require_signals`/`combverify` on the SAME run1 ch7/ch22 blocks the
+  fold scored, so the false-negative mechanism is named** (nominal grid vs displaced grid? threshold? notch?) and fixed before FoB1; (2) only if still null, **step
+  the comb pad 10 → 0 dB at 88.032 MHz** (both pins driven throughout) — pre-registered: +0.5 → ≥ +8 dB if level-limited; under
+  +3 dB means no pad fixes it; (3) NESDR1 leg-vs-coupling by stepping BBG0's pad (never unplugging — keep the split loaded).
+  ⚠ Every SMA on the watermark branch is now torqued; **if a connector is opened again before departure, re-prove the comb at
+  HF AND VHF/UHF afterwards** — this chain has already flipped twice on mechanical events alone.
 - ⚠ **AS FITTED, the watermark is verified ONLY in BBG0's direct-sampling band (MF/HF). At VHF/UHF neither dongle sees the
   comb.** NESDR1's direct-sampling path is stuck above ~1 MHz and its only working path is the tuner, where the comb is
   absent — **there is no band in which NESDR1's watermark can be verified as fitted.** "Do not deploy NESDR1 as
@@ -117,9 +173,53 @@ different hardware.
 
 ## 2 · PHC discipline — EXTINT servo, no ts2phc
 
+0. **WALL CLOCK FIRST — verify system time against a REACHABLE NTP source before anything below** (Survey, measured 2026-09-28
+   01:28–01:31Z, NewHat outdoors in the FoB1 network configuration): the Pi has no RTC battery; at boot `rpi-rtc` set 1970,
+   systemd advanced only to the last saved timesync stamp (**13 days stale**), and `ntpsec -g` never stepped because **every
+   server in `/etc/ntpsec/ntp.conf` is a lab host on the wired subnet, unreachable from the WiFi subnet** (`ntpq -pn`: all
+   `.INIT.`, reach 0) while `pool.ntp.org` answers. Stepped by hand at 01:31Z; ntpd still has no reachable server, so the clock
+   free-runs. **FIXED 2026-09-28 02:48Z on Bob's instruction (Survey):** his homelab public-NTS server set appended to `/etc/ntpsec/ntp.conf`
+   (time.cloudflare.com, system76, cifelli ×2, txryan, wiktel ×2, each `nts`; lab servers left in place; backup `ntp.conf.bak-20260928`);
+   45 s later all seven NTS peers reach 1 at stratum 1–3, `ntpq -c nts` 7/7 good, certificates valid. **VERIFY BEFORE §2.2:**
+   `timedatectl` → `System clock synchronized: yes` (it was still `no` at 02:49Z — a few polls needed), `ntpq -pn` shows reach > 0
+   on the NTS peers, and `date -u` agrees with the GNSS (`ubx.py pvt`) to seconds. Full record, Bob's list and the North-American
+   NTS candidates: `docs/reference/host-commissioning.md` §5a. **Why it gates §2.2:** the PHC's one allowed initial step comes FROM system time — on a
+   13-day-stale clock that step is 13 days wrong and the servo then "converges" from there. Full row with commands:
+   `docs/reference/host-commissioning.md` (WALL CLOCK). ⚠ Every timestamp read off NewHat between its outdoor boot (~21:20Z
+   2026-09-27 real) and 01:31Z is on the wrong clock: add +13 d 4 h 7 m 18 s.
 1. **Arm SDP0 with `sdpout.py … --align`** (an unaligned PEROUT on the i210 starts late or never). Never `phcout.py`.
 2. **Initial acquisition may need ONE step** (Bob, 2026-09-26, softening "never step"): with ts2phc gone the
-   PHC starts wherever it is, and a frequency-only servo cannot slew across seconds. Get system time from
+   PHC starts wherever it is, and a frequency-only servo cannot slew across seconds. ⚠ **"Wherever it is" can be 13 DAYS
+   (measured 2026-09-28 03:03Z): `igb_ptp_reset()` seeds SYSTIM from `CLOCK_REALTIME`, so a stale wall clock at boot puts the
+   PHC 13 d out, and fixing the wall clock afterwards does NOT fix the PHC — nothing re-reads it.** Read `phc_ctl /dev/ptp0 get`
+   against REALTIME BEFORE and AFTER the step; the difference must be **+37 s exactly** (TAI−UTC) — anything else is the
+   wrong-second trap. ⚠ Files NewHat wrote while its clock was 13 d stale carry Sep-14 mtimes (run3's first file: 09-14 21:23Z =
+   09-28 01:31Z + 13 d 4 h 7 m 55 s, matching to 18 s); anything sorting or windowing NewHat files by mtime across the step
+   mis-orders them. **AND require the RATE, not just the offset** (Caleb, 2026-09-28): read PHC − REALTIME twice ≥ 200 s apart
+   and fit a slope — NewHat's PHC free-runs **17.83 ppm slow vs GNSS, 1.54 s/day** (Caleb's corrected figure; the earlier −21.69 ppm
+   was measured against a system clock that was itself still slewing); a +37 s check passes instantly on a
+   clock about to walk off, so the offset check alone certifies a node that fails in transit (the wrong-second trap one level
+   up). **A bare step is not the fix — the step and the SERVO bring-up are one action:** step once, start `tm2servo`, arm, prove
+   the comb from the RF (§3) — **in that order: the step kills the frequency-mode PEROUT (table in §0).** **DONE — the step
+   (Caleb, on Bob's direct instruction: "wiring fixed, EXTINT sees SDP0's PPS, set up NewHat to tune the PHC frequency that way, step to
+   get close if needed"): 2026-09-28 03:36:27Z (REALTIME 1790566587), +1,138,076.346 s; post-step PHC − REALTIME +36.999905 s;
+   TIM-TM2 arriving, accEst 14–17 ns; logged into run5's records with pre/post readings.** The servo input is the F9T timestamping
+   the PHC's OWN SDP0 pulse via EXTINT (TM2), the `field-phc-is-the-gpsdo` design; ts2phc stays off; Caleb runs tm2servo, one
+   runner only. ⚠ **"SDP0 survived" means it kept pulsing, NOT that its edge is on the second:** a target-time PEROUT armed
+   before a step of x.346 s keeps its OLD alignment unless the driver re-targets it, so its edge may now sit +0.346 s (or
+   −0.654 s) from the true second while TM2 happily time-marks it. **Read TM2's fractional second: it must be .000 to within the
+   arm's precision; if not, re-arm SDP0 with `sdpout.py --align` before trusting the PPS as a second marker** (the comb-to-PPS
+   offset is re-measured anyway, but a PPS off-second is the wrong-second trap in a new coat). **ANSWERED from Caleb's own TM2
+   readouts (via Survey, 2026-09-28 ~05:30Z): pre-step the SDP0 edge sat at 343.638 ms into the UTC second (walking later at
+   17.8 ppm); post-step at 499.84 → 499.97 ms.** Neither the old placement nor a clean re-target ((343.6 − 346) mod 1000 ≈ 997.6)
+   — so the driver did something else, and **the PPS is ~0.5 s off the second: it MUST be re-armed with `--align` before it is a
+   second marker**, and a servo step routine that refuses above 400 ms meets a half-second ambiguity here first. (The dongle
+   captures cannot see this — untimestamped IQ, capture start unknown to whole seconds; TM2 is the only instrument for it.) **Never step the PHC while anyone is RETAINING RAW that contains the comb** — the binding test is
+   retained raw, not who holds the comb lock and not whose derived figures use it: a lock and a result both miss raw that
+   outlives the campaign, and the discontinuity is unrecoverable from it afterwards. Log the exact second to whoever holds raw.
+   ⚠ **The servo's INPUT is unverified** as of 2026-09-28 03Z: no EXTTS armed (SDP2/SDP3 `0 0`), and whether the F9T's PPS
+   physically reaches SDP3 was never settled — the earlier probe had EXTINT and PPS OUT connected together (an output driving
+   an output), so that measurement is void. Verify the pulse at SDP3 (`sdpin.py`) before trusting anything the servo says. Get system time from
    chrony/NTP when connectivity is up, step the PHC once to within slew range, **then** hand over to the servo.
    Frequency-only after that. (A future `bbgld` must be prepared to step the PHC when it holds a solid
    reference and finds the PHC too far to slew.)

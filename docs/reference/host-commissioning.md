@@ -32,7 +32,7 @@ when this was written; it is a snapshot and goes stale — re-run the VERIFY col
 | **usbfs memory** — gotcha #1 | `/etc/tmpfiles.d/rtlsdr-usbfs.conf`: `w /sys/module/usbcore/parameters/usbfs_memory_mb - - - - 1000`; `systemd-tmpfiles --create` now | `cat /sys/module/usbcore/parameters/usbfs_memory_mb` | `1000` (default 16 stalls streaming with zero samples) | MadHat 1000; NewHat 16 until 11:29Z today, now 1000 and persisted |
 | **Dongle serials in EEPROM** | `rtl_eeprom -d N -s <NAME>` once per dongle (BBG0, BBG1, NESDR1 …); a vendor default `00000001` on two dongles derives ONE lock name and `radiolock` refuses it | `rtl_eeprom -d N \| grep Serial` for each N | unique, matching `tools/radios.json` | BBG0, NESDR1 on NewHat; index order NOT stable (BBG0 was index 1 there) |
 | **Radio vocabulary + local map** | `tools/radios.json` (committed vocabulary, incl. `direct_branch` per BOARD) and `~/.radios.local.json` (site wiring: `by_resource` `rtl=BBG0` → `rtl-BBG0` …) | `python3 ~/tools/radiolock.py --status` | every physically present radio listed; **FREE means unheld, not present** — check `lsusb` beside it | both hosts have the local map |
-| **Direct-sampling branch per board** | recorded in `radios.json` `direct_branch` with its basis | comb or a known MF carrier on `direct=1` vs `direct=2` | Blog V3 = 2 (Q), NESDR SMArt v5 = 1 (I), stock R820T = neither | measured for BBG0 (2026-09-22) and NESDR1 (2026-09-26) |
+| **Direct-sampling branch per board** | recorded in `radios.json` `direct_branch` with its basis | `tools/adcsweep.py` (distinct ADC codes vs tune on each branch) | Blog V3 = 2 (Q), **NESDR SMArt v5 = 2 (Q)** (the 2026-09-26 "= 1 (I)" reading RETRACTED 2026-09-27 by ADC-liveness sweep), stock R820T = neither. Prefer `tools/adcsweep.py`: no comb, no antenna, and it separates unwired-stuck from live by frequency dependence | BBG0 Q (2026-09-22); NESDR1 Q (2026-09-27, Caleb) |
 | **Python stack** | `python3-numpy python3-scipy` (system packages; no venv on the hosts) | `python3 -c "import numpy,scipy;print(numpy.__version__,scipy.__version__)"` | imports | both: Python 3.13.5, numpy 2.2.4 |
 | **AM-BCB high-pass in the kit** for direct-sampling HF — the V3 HF bypass has no preselector, so MF broadcast compresses the converter for every HF capture (gotcha #8) | physical, ~1.8 MHz cut-on | `clip_frac` at a 1.0 MHz tune on the antenna | ~0 | NewHat/BBG0 on a 72 cm whip at FoB0: 4.2e-3 (compressed) |
 
@@ -61,11 +61,65 @@ when this was written; it is a snapshot and goes stale — re-run the VERIFY col
 | item | install | VERIFY | expected | measured 2026-09-27 |
 |---|---|---|---|---|
 | **Tools deployed from `main`** | `tools/` → `~/tools` on the host | `md5sum ~/tools/<tool>.py` against the repo; `tools/codedrift.py <host>` (⚠ its `BRANCHES` tuple still lists retired branches and reports false DRIFT on identical files — md5 against `main` is the check until fixed) | identical; **commit BEFORE deploy** — run1's exact code was recoverable only by a stated one-line diff | NewHat 105 files, MadHat 115 (incl. fossils; `codrift.py` renamed today) |
-| **Time** | NTP on, tools log UTC | `timedatectl show -p NTPSynchronized --value; date -u` | `yes` | both: yes, TZ America/Chicago (the shell's local time is CDT; every record is epoch/UTC) |
+| **Wall clock — actually synchronised, on THIS network** | NTP servers REACHABLE from the deployment network, not just configured; a public pool as fallback; RTC noted (the Pi 5 `rpi-rtc` reads 1970 without a battery, so systemd restores the last saved timesync stamp, which can be WEEKS stale) | `timedatectl` → `System clock synchronized: yes`; `ntpq -pn` → `reach` > 0 on at least one server; `date -u` against another host | `yes`; reach non-zero; agreement to the second | **MEASURED 2026-09-28 01:28Z: NewHat, outdoors on the WiFi subnet in its FoB1 network configuration, was 13 d 4 h 7 m 18 s BEHIND.** Booted with RTC at 1970, restored a timesync stamp from 2026-09-14, and `ntpsec -g` never stepped because its five servers are lab hosts on 10.168.60.x — unreachable from 10.168.61.x (UDP 123 timeouts) while `pool.ntp.org` answered. `ntpq -pn` showed all five `.INIT.` reach 0. Stepped by hand from the pool at 01:31Z; **ntp.conf still has no reachable server on this network — Bob's decision (pool fallback, or route/DNS to the lab servers over the VPN) before Thursday.** Two hours of run3 were stamped on the wrong clock (offset recorded in its notes); the run's UTC deadline could never have fired |
+| **Time zone / logging** | tools log UTC | `date -u` | — | both: TZ America/Chicago (the shell's local time is CDT; every record is epoch/UTC) |
 | **Disk for raw retention** | — | `df -h /` | enough for the run's derived floor (a 2 h dongle run at 2.048 MS/s with 1-in-10 raw ≈ 1 GB; full IQ at 20 s blocks ≈ 3 GB/h) | MadHat 5.5 G free (run1 raw 5.7 G kept), NewHat 19 G |
 | **Memory is not the constraint** | — | `free -m` | a night's capture never held in RAM | NewHat 2 GB ran two dongles at 1.3 % CPU each, 1.4 GB free |
 | **Locks** | `tools/radiolock.py` per host | `--status` before every run, pasted | one holder per radio; the comb lock is bench-wide | — |
 | **Passwordless sudo for the bench user** | needed for USB unbind/bind recovery, module removal, tmpfiles | `sudo -n true && echo ok` | `ok` | both hosts |
+
+## 5a · Wall clock for a node OUTSIDE timelab — NTS to public servers, before anything else (Bob, 2026-09-28)
+
+**Rule:** any node that will run where our own NTP servers are not reachable — a FoB site, a friend's
+house, anywhere on someone else's network — gets **NTS (Network Time Security, RFC 8915) to public
+servers** in its `ntp.conf` at commissioning, and this is verified BEFORE the PHC is stepped, before the
+first capture, before anything that stamps a record. The reason is in §5's WALL CLOCK row: a Pi 5
+with no RTC battery boots at 1970, systemd restores whatever timesync stamp it last saved (NewHat's
+was 13 days stale), and `ntpsec -g` steps only if a configured server answers — five lab servers
+that cannot be reached over a residential WiFi subnet mean it never does, silently, and every
+downstream step (the PHC's one allowed initial step is taken FROM system time; `tm2servo` then
+"converges" from wherever that put it) inherits a 13-day error. NTS rather than plain NTP because a
+node on an untrusted network has no other way to know the answer it got came from the server it
+asked — the integrity argument is the same one the project makes for GNSS: identity of the source,
+no in-flight corruption (`docs/design/gnss-failure-classes.md`).
+
+| step | do | VERIFY | expected |
+|---|---|---|---|
+| 1 | `ntpsec` installed (it is on both hosts; `ntpq -c nts` answers). The CA bundle `/etc/ssl/certs/ca-certificates.crt` must be present and the clock must be within the certificate validity window for NTS-KE to succeed — a clock **years** off cannot bootstrap NTS; a clock **days** off can (certificates are valid for months) | `ntpq -c nts` prints counters; `ls /etc/ssl/certs/ca-certificates.crt` | both present |
+| 2 | Add Bob's homelab NTS server set to `/etc/ntpsec/ntp.conf` as `server <host> nts iburst` lines (the set is the one his homelab servers use; it lives in that file on every commissioned node and in the FoB1 checklist). Keep the lab servers as well — they win when reachable | `grep " nts" /etc/ntpsec/ntp.conf` | ≥ 2 NTS servers |
+| 3 | `systemctl restart ntpsec` (with `-g` it may step once at start) — or, if the clock is already far off and the network was down at boot, step first: query one server and `date -u -s @<epoch>`, then restart | `ntpq -pn` | at least one NTS server with `reach` > 0 and `st` < 16 within ~2 min; `ntpq -c nts` "client recvs good" incrementing |
+| 4 | Confirm against a second, independent source | `date -u` vs `ubx.py pvt` (GNSS UTC) to the second; or vs another host | agree to the second |
+| 5 | Persist the check: it belongs in `prerun` and in every run's meta (`nightscan.py` records `t` from this clock — a wrong clock makes the run's UTC deadline unreachable, which is how run3 would have run forever) | `timedatectl` | `System clock synchronized: yes` |
+
+**The server set (Bob's homelab list, public Internet, as pasted 2026-09-28; his annotations kept):**
+
+```
+# Public NTP servers supporting Network Time Security:
+server time.cloudflare.com       nts bias -0.0025 # low reachability
+#server ntp1.glypnod.com          nts bias -0.0025 # high jitter, high delay
+server ohio.time.system76.com    nts bias -0.0025 # low jitter, but 2ms offset
+server stratum1.time.cifelli.xyz nts bias -0.0025 # high jitter
+server time.cifelli.xyz          nts bias -0.0025 # high jitter
+server time.txryan.com           nts bias -0.0025 # high jitter
+server ntp1.wiktel.com           nts bias -0.0025
+server ntp2.wiktel.com           nts bias -0.0025
+```
+
+Candidates not yet in the set, from the curated public list (jauderho/nts-servers, read 2026-09-28) —
+North American, worth a trial before FoB1: `time1/time2/time3.mbix.ca` (Manitoba IX, stratum 1, the
+nearest stratum-1 NTS to Chicago on the list), `virginia.time.system76.com` and `oregon.time.system76.com`
+(stratum 2), `nts.amethyst.name` (Raleigh, stratum 2), `time.web-clock.ca` (stratum 1). Only ~60–70
+public NTS servers exist worldwide, so the set is small by nature; Bob's `bias` values are his.
+
+**NewHat, 2026-09-28 (measured):** clock stepped by hand from `pool.ntp.org` at 01:31Z; the set above
+appended to `/etc/ntpsec/ntp.conf` (backup `ntp.conf.bak-20260928`) and `ntpsec` restarted at 02:48:40Z.
+45 s later `ntpq -pn`: all seven NTS servers `reach 1`, stratum 1–3 (`.PPS.`/`.GPS.` on wiktel and
+cifelli), offsets +17…+22 ms (the residual of the hand step) and −1.8 ms (Cloudflare); `ntpq -c nts`
+client sends 7 / recvs good 7 / errors 0; journal `NTSc: certificate is valid … NTS-KE … OK` for each.
+The five lab servers stayed `.INIT.` — unreachable from this subnet, as diagnosed. `System clock
+synchronized` was still `no` at 02:49Z and flipped to **`yes` at 02:56:33Z** — stratum 2, system peer
+`stratum1.time.cifelli.xyz` (.PPS.), Cloudflare / txryan / wiktel as candidates, offset −0.4 ms, sys_jitter
+3.3 ms over WiFi: ~8 min from restart to a selected peer. Verify `yes` before trusting a PHC step.
 
 ## 6 · Before the first real run on the host — the fire test
 
