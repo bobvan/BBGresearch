@@ -195,6 +195,9 @@ only its accuracy.*
 
 ### ⚠ Cold bootstrap: the role we defined, searched for, and did not find
 
+> *2026-09-29:* the ladder's convention (climbed upward from coarse to fine), its four limits (precision vs half-cell, epoch, path delay to the phase centre, simultaneity), and the reading of cold bootstrap, fly-in and short-baseline bootstrap as **one ladder entered at three heights** are written up for the paper in `docs/writeups/ptti-survey-paper-notes.md` §1. "Integers" is plural there — one per transmitter per observable, solved jointly with position.
+
+
 Can a receiver with **no GNSS at all** reach nanoseconds from broadcast alone? That needs every
 rung to resolve the next one's integer. Measured against this ledger's own figures:
 
