@@ -51,3 +51,16 @@ Sources: `docs/carrier-viability-ledger.md` (roles, ranking by role, cold-bootst
 **Gaps drawn** (a rung is closed at ≥ 3× margin, so the gap runs from the next half-cell up to a third of the reaching rung's precision): 26 µs → 330 µs (a ms mark to the FM pilot, 38× short); 4.5 ns → 20 ns (AM to VOR, 13× short). PN511 spans both. **Entry heights drawn:** cold 1 ms (and no position); blind fly-in 2000 ft → 2.03 µs; short baseline 1 m → 3.3 ns and 0.3 m → 1 ns. **Target:** 20 ns.
 
 **What the figure is meant to make obvious:** the FM pilot is a short blob that reaches far; the pilots are already at the top and barely need to reach; PN511 is the one blob that spans the whole ladder; and the two shaded bands are where the classic path has no blob top above the next blob's half-cell — eLoran erases the lower band, only PN511 (inside ATSC) crosses the upper one.
+
+### 1a · Bob's correction (2026-09-29): the epoch table IS the network — so there are two cases, not three
+
+*"The epoch table would most likely come through a BBG clock network, so I don't see the value in separating it. Around Chicago, you'd still want to have a network to get the epochs and positions so you could work out the integers for a new clock."*
+
+Taken. Separating "a published epoch table" from "the network" invented a case that does not exist in practice: the table is what the network publishes, and a node that can read the table has a link. So the taxonomy above collapses:
+
+| the new clock has… | what the link supplies | what the air supplies | what the clock computes | result |
+|---|---|---|---|---|
+| **a network link, no GNSS** — the practical bootstrap of a new Chicago clock | coarse time (NTS over the same link: ms, enough to fix PN511's 12 ms half-cell — WWV is not needed), every transmitter's **epoch** and **phase-centre position**, and their current corrections | PN511 (0.3 m ranging) from ≥ 3 transmitters at good HDOP, then the pilots | its own **position** and the **integers**, jointly, by TDOA on PN511 and then joint fixing of the pilot integers | nanoseconds, absolute to UTC via the network's GNSS. Fly-in and short-baseline are two shortcuts to the same solve: one brings the integers from its own past, the other from a neighbour's present. Remote-GNSS class. |
+| **no network** — genuinely cold | nothing | a UTC-carrying mark (WWV ~1 ms, or eLoran 100 ns if it existed) plus the SoOP carriers | integers within ATSC (PN511 → pilot), position from TDOA *relative to arbitrary epochs* | **coarse absolute time only** (ms, or 100 ns with eLoran), with a nanosecond-coherent local solution that is not UTC. The ladder's middle gaps are irrelevant here because the epoch problem binds first. |
+
+So the paper should say: **bootstrapping a GNSS-less clock is a network function** — the network supplies the epochs and the transmitter positions, the clock supplies its own position and integers from the air — and "cold bootstrap from broadcast alone" is the degenerate case that produces millisecond time, which the survey's ladder arithmetic shows and the epoch argument shows twice over. The six-role table keeps *cold bootstrap* as the null it measured; the design conclusion it points to is that **the first BBG clock in a metro must have GNSS**, and every later one need not.

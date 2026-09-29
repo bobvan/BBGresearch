@@ -196,6 +196,7 @@ only its accuracy.*
 ### ⚠ Cold bootstrap: the role we defined, searched for, and did not find
 
 > *2026-09-29:* the ladder's convention (climbed upward from coarse to fine), its four limits (precision vs half-cell, epoch, path delay to the phase centre, simultaneity), and the reading of cold bootstrap, fly-in and short-baseline bootstrap as **one ladder entered at three heights** are written up for the paper in `docs/writeups/ptti-survey-paper-notes.md` §1. "Integers" is plural there — one per transmitter per observable, solved jointly with position.
+> *Same day, Bob:* the epoch table a cold clock would need **is** what a BBG network publishes, so the useful bootstrap is **network-assisted** (link supplies epochs, transmitter positions and coarse time; the air supplies PN511 → pilot; the clock solves its position and integers) and the genuinely cold case yields millisecond time only. The first BBG clock in a metro must have GNSS; later ones need not — `ptti-survey-paper-notes.md` §1a.
 
 
 Can a receiver with **no GNSS at all** reach nanoseconds from broadcast alone? That needs every
