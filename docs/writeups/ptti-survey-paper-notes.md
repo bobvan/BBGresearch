@@ -86,3 +86,34 @@ Individually. **Height = log10(cell / reach)** — the decades of the ladder one
 | airport ATIS/AWOS (planned) | 8 ns | 4 ns | 0.3 | no | predicted |
 
 **Read:** PN511 covers 7.4 decades on its own — more than the rest of the survey combined — and is the reason ATSC is the ladder; the FM pilot is the only other signal that covers more than three; the pilots are short because they are already at the top (their value is reach, not height); AM, VOR and airport voice channels cover under 1.5 decades each and none of them is an anchor. The anchors are all references, not signals of opportunity; among SoOP, only the WWVB *carrier* rides on a signal that also carries UTC, and it is the shortest blob in the table.
+
+## 4 · Rank by characteristics, then map roles onto required characteristics (Bob, 2026-09-29)
+
+*Bob: what I called "reach" is **resolution**; what I called "height" is **span**, and span matters more. And: "Maybe we rank SoOP by characteristics like stability, trueness, resolution, span, and HDOP. We could still define roles and map the required characteristics onto them."* Adopted — it separates what is measured (a signal's physics, one table) from what is wanted (a role's requirements, a second table), which the ledger's role-by-role currencies were doing implicitly and inconsistently. Terms below are proposed for the GLOSSARY once Bob settles them; the abstract is his to edit.
+
+**Characteristics — measured per signal class (per transmitter where they differ), each with a unit and a stated condition:**
+
+| characteristic | definition | unit | condition to state | measured by |
+|---|---|---|---|---|
+| **stability** | fractional frequency stability of the received observable (transmitter + path) | ADEV / TDEV at τ | τ; single-station or differential | phase series vs a GNSS-referenced receiver |
+| **trueness** | closeness of the observable's *mean* to UTC: **frequency trueness** (offset from nominal, ppb, and its drift) and **epoch trueness** (does the signal carry UTC — an anchor — or is its epoch arbitrary until a network measures it) | ppb; boolean/ns | vs which reference, over what interval | GNSS-referenced receiver; or the signal's own time code |
+| **resolution** | one-shot precision of the observable — the finest cell it can fix in a rung above it (the blob's top) | s (ns) at τ | τ; SNR/antenna | TDEV at short τ, or the fit's residual |
+| **span** | log10(cell ÷ resolution): the decades of the ladder the signal covers alone (the blob's height) | decades | cell convention (one cycle / one code element); τ of the resolution | derived |
+| **cell** | the ambiguity: one cycle of a carrier, one element of a code, one field of a frame | s, and as distance c·t | which observable of the signal | derived from the signal's structure |
+| **geometry** | distribution of the class's transmitting antennas about the site: HDOP for position, TDOP for time | dimensionless | which transmitters are receivable at this site (conditioned on detectability) | phase-centre positions of the received set |
+| **reference independence** | whether the transmitter's clock shares infrastructure with GNSS (GPS-disciplined) or not | class | per transmitter | the trueness measurement's own result (a GPS-disciplined station is true to ppb; a free-runner is not) |
+| **availability** | duty cycle and run length of a usable observable; diurnal behaviour | fraction, s | block length; threshold; time of day | census over a night |
+| **penetration** | building penetration by wavelength/frequency, and antenna size at that wavelength | qualitative / dB | — | indoor-vs-outdoor pairs (the FoB0 baseline page) |
+
+**Roles — Bob's current six — mapped onto the characteristics they require:**
+
+| role (Bob's draft wording) | requires | ranked on |
+|---|---|---|
+| 1 frequency holdover extension — continue disciplining a local oscillator's frequency from a received SoOP | stability at the correction latency; availability; (frequency trueness only if uncorrected) | stability |
+| 2 integer ambiguity rung — combinations of signals fixing integers for overlapping, successively smaller cells | resolution of this signal vs the half-cell of the next; span | span (and where the resolution sits) |
+| 3 integer ambiguity bootstrap — a complete chain of overlapping cells from an absolute mark | a set property: an anchor (epoch trueness) plus spans overlapping at ≥ 3× margin to the target; epochs and phase centres of every rung — which is why it is network-assisted in practice (§1a) | the set's coverage, not a signal's |
+| 4 outdoor-to-indoor transfer — carry time to an indoor clock from an outdoor one within the radius where the integer does not change (or tracked faster than speed ÷ half-cell) | cell (as distance) vs displacement; stability over the move; penetration; availability | cell, then stability |
+| 5 integrity check — suitability for assessing other signals' integrity | reference independence by threat class; trueness; stability (the continuity model); ≥ 3 sources | independence, then stability |
+| 6 transmitter geometry — favourable distribution of transmitting antennas lowering TDOP and HDOP | geometry of the receivable set; resolution (ranging precision) | HDOP / TDOP |
+
+Two things the mapping makes explicit that the role-first ledger hid: **geometry and availability are properties of the receivable set at a site, not of a signal** — they move when the antenna or the site does; and **the same measurement (trueness vs GNSS) feeds two roles with opposite signs** — a GPS-disciplined transmitter is best for holdover and transfer and worst for systemic integrity, which is the inversion the survey keeps finding, now visible as one row read two ways.
