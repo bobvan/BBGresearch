@@ -29,3 +29,25 @@ So Bob's reading is right and can be made exact: **the three cases are one ladde
 **The paper's sentence:** *broadcast alone can hold and carry GNSS time superbly and cannot originate it* — because the two ways a clock avoids climbing (carrying its integers in time, or receiving them across space from a clock that has GNSS) are exactly the two things a network of GNSS-referenced clocks provides, and the cold case is what remains when it cannot.
 
 Sources: `docs/carrier-viability-ledger.md` (roles, ranking by role, cold-bootstrap ladder, outdoor→indoor role); `docs/design/gnss-failure-classes.md`; memories `lost-integer-recovery`, `datacenter-timing-case`; the survey abstract.
+
+## 2 · Figure: the ambiguity ladder as a blob chart (2026-09-29)
+
+*Rendered as an artifact for Bob (a convenience visualisation; the data below are the record). Log vertical scale, cell in time on the right and the same cell as a distance (c·t) on the left, 100 ms at the bottom to 10 ps at the top — up is fine, a clock climbs upward. One blob per class: its lower edge is the class's ambiguity cell (one cycle, or one code element; a tick marks the half-cell a coarser rung must beat), its upper edge is its one-shot precision — how far up the ladder it can reach. Shaded bands are the gaps of the classic path; dashed lines are the entry heights of the three bootstrap cases; the solid line is the gen-1 target.*
+
+| class | cell (one cycle) | as distance | precision (reach) | as distance | status |
+|---|---|---|---|---|---|
+| ms time mark (WWV tick, WWVB code, NTS) | absolute | — | ~1 ms | 300 km | reference; carries UTC |
+| WWVB carrier, 60 kHz | 16.7 µs | 5.0 km | ~5 µs (1–10, lit.) | 1.5 km | literature |
+| eLoran (hypothetical) | absolute | — | 100 ns | 30 m | hypothetical; carries UTC |
+| FM 19 kHz pilot | 52.6 µs | 15.8 km | 13 ns @1 s | 3.9 m | measured |
+| AM/MF carrier (~720 kHz) | 1389 ns | 416 m | ~60 ns | 18 m | measured |
+| VOR carrier (~110 MHz) | 9.1 ns | 2.7 m | ~4 ns (from the ledger's 4× ratio to the UHF half-cell) | 1.2 m | measured (ratio) |
+| airport ATIS/AWOS (~125 MHz) | 8 ns | 2.4 m | ~4 ns (predicted, VOR class) | 1.2 m | planned |
+| ATSC PN511 field sync | 24.2 ms | 7,260 km | 1.0 ns @10 s | 0.30 m | measured |
+| VHF ATSC pilot (192 MHz) | 5.2 ns | 1.56 m | 0.035 ns @0.1 s | 1.0 cm | measured |
+| UHF ATSC pilot (518 MHz) | 1.93 ns | 0.58 m | 0.023 ns @1 s | 0.7 cm | measured |
+| GNSS timing receiver | absolute | — | 25 ns (tAcc, F9T outdoors) | 7.5 m | reference; carries UTC |
+
+**Gaps drawn** (a rung is closed at ≥ 3× margin, so the gap runs from the next half-cell up to a third of the reaching rung's precision): 26 µs → 330 µs (a ms mark to the FM pilot, 38× short); 4.5 ns → 20 ns (AM to VOR, 13× short). PN511 spans both. **Entry heights drawn:** cold 1 ms (and no position); blind fly-in 2000 ft → 2.03 µs; short baseline 1 m → 3.3 ns and 0.3 m → 1 ns. **Target:** 20 ns.
+
+**What the figure is meant to make obvious:** the FM pilot is a short blob that reaches far; the pilots are already at the top and barely need to reach; PN511 is the one blob that spans the whole ladder; and the two shaded bands are where the classic path has no blob top above the next blob's half-cell — eLoran erases the lower band, only PN511 (inside ATSC) crosses the upper one.
