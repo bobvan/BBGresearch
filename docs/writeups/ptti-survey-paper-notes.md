@@ -64,3 +64,25 @@ Taken. Separating "a published epoch table" from "the network" invented a case t
 | **no network** — genuinely cold | nothing | a UTC-carrying mark (WWV ~1 ms, or eLoran 100 ns if it existed) plus the SoOP carriers | integers within ATSC (PN511 → pilot), position from TDOA *relative to arbitrary epochs* | **coarse absolute time only** (ms, or 100 ns with eLoran), with a nanosecond-coherent local solution that is not UTC. The ladder's middle gaps are irrelevant here because the epoch problem binds first. |
 
 So the paper should say: **bootstrapping a GNSS-less clock is a network function** — the network supplies the epochs and the transmitter positions, the clock supplies its own position and integers from the air — and "cold bootstrap from broadcast alone" is the degenerate case that produces millisecond time, which the survey's ladder arithmetic shows and the epoch argument shows twice over. The six-role table keeps *cold bootstrap* as the null it measured; the design conclusion it points to is that **the first BBG clock in a metro must have GNSS**, and every later one need not.
+
+## 3 · Ranking signals individually by ladder height, with the UTC anchor as a separate flag (Bob, 2026-09-29)
+
+*"When we're ranking SoOP, is that individually or grouped to form a ladder? I'm thinking individually, and ranked by the total height of their blob on your chart. Separately, do they have a UTC anchor."*
+
+Individually. **Height = log10(cell / reach)** — the decades of the ladder one signal covers by itself, i.e. its bootstrap value — with the **reach** (where its top sits) reported beside it, because a tall blob low on the ladder and a short one at the top are worth different things, and with the **UTC anchor** as a separate boolean that no amount of height substitutes for. Forming a ladder is then a design step, not a ranking: choose the smallest set whose blobs overlap with ≥ 3× margin from an anchor to the target. Heights depend on the integration time behind the precision (state the τ) and on the cell convention (one cycle, or one code element).
+
+| signal | cell | reach (precision) | height = log10(cell/reach), decades | UTC anchor | status |
+|---|---|---|---|---|---|
+| eLoran (hypothetical) | absolute | 100 ns | ∞ (anchor) | yes — UTC on the signal | hypothetical |
+| ms time mark: WWV tick / WWVB code / NTS | absolute | 1 ms | ∞ (anchor) | yes | reference |
+| GNSS timing receiver | absolute | 25 ns | ∞ (anchor) | yes | reference |
+| ATSC PN511 field sync | 24.2 ms | 1 ns | 7.4 | no | measured |
+| FM 19 kHz pilot | 52.6 µs | 13 ns | 3.6 | no | measured |
+| VHF ATSC pilot | 5.2 ns | 0.035 ns | 2.2 | no | measured |
+| UHF ATSC pilot | 1.93 ns | 0.023 ns | 1.9 | no | measured |
+| AM/MF carrier | 1.39 µs | 60 ns | 1.4 | no | measured |
+| WWVB carrier (lit.) | 16.7 µs | 5 µs | 0.5 | yes — UTC(NIST) code on the same signal | literature |
+| VOR carrier | 9.1 ns | 4 ns | 0.4 | no | ledger ratio |
+| airport ATIS/AWOS (planned) | 8 ns | 4 ns | 0.3 | no | predicted |
+
+**Read:** PN511 covers 7.4 decades on its own — more than the rest of the survey combined — and is the reason ATSC is the ladder; the FM pilot is the only other signal that covers more than three; the pilots are short because they are already at the top (their value is reach, not height); AM, VOR and airport voice channels cover under 1.5 decades each and none of them is an anchor. The anchors are all references, not signals of opportunity; among SoOP, only the WWVB *carrier* rides on a signal that also carries UTC, and it is the shortest blob in the table.
