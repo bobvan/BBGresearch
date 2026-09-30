@@ -321,7 +321,7 @@ BBG0, tuner mode, OFF → ON → OFF, median of 5 per arm:
 |---|---|---|---|---|---|---|
 | **112.00** | ON-GRID | 28.17 | **39.86** | 30.01 | **+9.85** | **tracks the comb — OURS** |
 | 108.40 DPA | MID-GRID | 37.30 | 36.97 | 37.71 | −0.74 | real VOR, comb-independent |
-| 110.00 | MID-GRID | 70.06 | 69.53 | — | −0.53 | real, and the strongest in the band |
+| 110.00 | MID-GRID | 70.06 | 69.53 | — | −0.53 | not the comb — but ⚠ *corrected 2026-09-30:* **UNIDENTIFIED**, not a VOR: no navaid at 110.00 was ever named, it sits on a round 100 kHz multiple like the 120.0/125.0 lines already called internal, and `vor_comb_check.py` lists it as "survey line, real navaid = False". The identified VORs in the same sweep (DPA 108.4, CGT 114.2) read ~38 dB over the local median at 1.1 Hz bins; **that is the VOR figure**. "Real" here meant only "survives the comb toggle" |
 | 114.20 CGT | off-grid | 38.42 | 38.41 | — | −0.01 | real |
 
 **The control did its job:** DPA is a real off-air VOR received at 38.4 dB, sitting exactly mid-grid, so the
@@ -329,7 +329,7 @@ antenna is demonstrably working and the stop-condition did not fire. **Rank 3 re
 measurement of our own injector**, and the ranking above is renumbered accordingly.
 
 **What is NOT withdrawn:** VOR as a *class*. It is continuous, reasonably powerful, and
-penetrates buildings better than anything else surveyed — and **110.00 MHz returned 70.06 dB,
+penetrates buildings better than anything else surveyed — and **110.00 MHz returned 70.06 dB (⚠ an unidentified line, not a named VOR — see the corrected row above; identified VORs read ~38 dB),
 comb-independent and stable**, which is the strongest carrier anywhere in this ledger. VOR may
 well deserve a row. It has simply never had one built on a measurement of a VOR.
 
