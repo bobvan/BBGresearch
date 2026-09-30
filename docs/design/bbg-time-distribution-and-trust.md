@@ -120,3 +120,15 @@ category error, and the useful framing is Bob's own: *over time it nails the fre
 2026-09-27). The quorum arithmetic and the NTS/TLS bootstrap circularity are **derived**. Key pinning
 and the non-local NTS source are **proposals** of mine, not yet his. Nothing here is implemented:
 `tools/bbgld.py` is a skeleton and there is no `bbgnd`.
+
+## Amendment 2026-09-30 — pinning does not skip certificate dates; the RTC is what closes the boot circularity today
+
+From the homelab ntp agent, who read this page: (1) the name a named NTS source needs is for SNI and certificate matching, not for
+a resolver — **`/etc/hosts` on the node** gives an authenticated source that resolves with no DNS at boot, so the "NTS is named"
+objection to a boot anchor is answered with stock tooling; (2) **stock ntpsec/chrony key- or CA-pinning still enforces
+notBefore/notAfter**, so the key-pinning proposal above does NOT by itself make a node bootable from a stale clock — until a
+build is shown to skip date validation, what works is an **RTC (DS3231 outdoors) that keeps the clock inside a long-validity
+certificate window** plus a bbgnd certificate issued with long validity; pinning remains the endgame; (3) plain-IP anchors for
+the pre-NTS window are untrusted liveness only — never `prefer`red, bounded by the RTC and the step limit so a spoofed plain
+source cannot move the clock further than the RTC makes plausible; (4) one leap-second lane (smeared or not) for the whole
+external set. Details: `docs/reference/host-commissioning.md` §5a.

@@ -118,6 +118,29 @@ The homelab serves no internal NTS (trusted, symmetric LAN; plain NTP mesh with 
 anchor) and consumes NTS only from external upstreams — so there is no internal-NTS config to copy; the mesh *client* pattern
 (IP-pinned stratum-1 prefer+iburst → mesh peers → biased NTS externals → tight restrict lines) is the one to reuse.
 
+**Second round (same day), four more from the ntp agent, adopted:**
+
+4. **`/etc/hosts` is the by-IP pin for a source that must keep its name.** NTS-KE needs the name for SNI and certificate
+   matching, but "needs a name" is not "needs a resolver": put the bbgnd's (or the public NTS server's) name → IP in
+   `/etc/hosts` on the node and the NTS source stays fully named, authenticated, and resolvable with zero DNS at boot. That is
+   the fix for the axis that killed NewHat, applied to an authenticated source, with stock tooling.
+5. **Key-pinning does not bypass certificate dates.** Stock ntpsec `nts ca <file>` and chrony still enforce notBefore/notAfter,
+   so a clock years off fails NTS-KE however the key is pinned. Do not write "pinned ⇒ bootable from 1970" until a build is
+   shown to skip date validation. What ships: **the RTC keeps the clock within minutes across any unpowered stretch, so it is
+   always inside a months-long certificate window** — issue the bbgnd's certificate with long validity and the RTC closes the
+   circularity in practice. Pinning is the cleaner endgame, not the prerequisite.
+6. **Plain-IP anchors are untrusted coarse liveness, never authority.** Keep one or two for the window before NTS is
+   reachable, but (a) bound their power with the RTC and a sane step limit, so a spoofed plain source cannot move the clock
+   beyond what the RTC says is plausible — the RTC bounds the attack as well as the gap; (b) never `prefer` a plain source over
+   authenticated NTS, so once NTS is up it dominates and the anchor is decoration.
+7. **Never mix leap-smeared and non-smeared sources.** Google and Meta smear the leap second over a day; NIST, Cloudflare and
+   most pool servers do not. Mixing them plants a persistent sub-second disagreement the clustering fights around a leap. One
+   lane for the whole set.
+
+The homelab's mesh client config, heavily commented, is at `/home/bob/ops/ntp/mesh-client.conf` (readable, not ours to
+commit): take its §3 external-NTS shape and §4 restrict lines; **do not copy its `bias -0.0025`** — that is the homelab's own
+WAN asymmetry, not ours.
+
 # Public NTP servers supporting Network Time Security:
 server time.cloudflare.com       nts bias -0.0025 # low reachability
 #server ntp1.glypnod.com          nts bias -0.0025 # high jitter, high delay
