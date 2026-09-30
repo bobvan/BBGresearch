@@ -15,6 +15,7 @@
 | run3 | outdoors | 2026-09-27 ~21:17 → ~21:26 (real) | 2 cycles | 2 cycles | STOP (host clock found 13 d 4 h behind; stamped 2026-09-14) | offset recorded; scrap |
 | run4 | outdoors | 2026-09-28 01:31:37 → 02:42 | 18 cycles | 18 cycles | STOP (LF/WWVB tune added) | NESDR1 on `direct=2` (Q) from here — the correct branch |
 | run5 | outdoors | 2026-09-28 02:42:00 → 05:00 / 11:03:49 | 35 cycles | 124 cycles | dongle wedge (both) | LF/WWVB tune; PHC stepped 03:36:27Z and steered from 03:43:04Z (§5); BBG0 wedged 05:00Z, NESDR1 11:03Z — 41 min before sunrise |
+| run6 | **indoors** (same host and whips, moved in for rain) | 2026-09-30 03:35:41 → 12:30 | 134 cycles | 134 cycles | deadline | first open-once run: 268 device opens per dongle, 0 reopens, 0 errors; PHC unstepped/unservoed after the 09-30 reboot (`adj = 0`); §3b |
 
 Per capture: 0.512 s at 2.048 MS/s, fresh device open per tune, Welch 2048-pt Hann → **1 kHz RBW** (every dB-over-median figure below is at that RBW and cannot be compared with figures at another), DC ±3 kHz and the outer 10 % of the span gated, tuner gain 29.7 dB stepped down in-tune on clip and recorded per capture; ATSC tunes 0.5 MHz above the pilot. Raw uint8 IQ retained for all tunes on 1-in-10 cycles and every cycle for LF/MF/WWV/ch22 (`/home/bob/survey_night/run*/` on NewHat, ~10 GB). Tool `tools/nightscan.py`; reduction `tools/nightreduce.py`; per-capture PSDs stored, so every figure here is re-derivable without the raw.
 
@@ -70,6 +71,51 @@ Pilot = max within ±5 kHz of `channel_edge + 309.44 kHz`, dB over the capture's
 - **Per band, which pair wins outdoors:** UHF — **BBG0 + 72 cm** (18.8 vs 16.6 dB median), despite the 14.4 cm being the λ/4 whip at 519 MHz; VHF — neither: medians 2.9 (BBG0) and 2.8 (NESDR1), both under the 6 dB availability line outdoors. A system statement about the pairs as they will deploy; it says nothing about the receivers alone.
 - The strongest UHF pilots at FoB0 outdoors, either pair: ch19, ch23, ch33, ch34, ch18, ch31, ch22 (20–28 dB). The weakest, both pairs, both sites: ch9, ch14, ch28, ch36 (never available).
 
+## 3b · The clean comparison: the same host and whips, outdoors then indoors (run6, 2026-09-30)
+
+*Added 2026-09-30. Bob moved NewHat indoors for rain on the evening of the 29th and asked for run5's plan repeated; run6 ran 03:35–12:30Z, 134 cycles, 8,576 captures per dongle, **0 errors, 0 reopens, 268 device opens per dongle** — the first night on the open-once tool (§6). Same host, same whips (a claim: "moved indoors, whips assumed unchanged"), same tool, same masked reduction; siting is the only intended variable. The Saturday indoor runs (§3) were on the lab bench with NESDR1 on its dead branch; this is the pair the baseline should be read from.*
+
+| ch | BBG0 + 72 cm outdoor | BBG0 indoor (Tue) | Δ | NESDR1 + 14.4 cm outdoor | NESDR1 indoor (Tue) | Δ |
+|---|---|---|---|---|---|---|
+| 7 * | 6.7 [0.81] | 9.5 [0.73] | +2.8 | 13.8 [0.97] | 6.8 [0.97] | -7.0 |
+| 8 | 0.7 [0.0] | 0.3 [0.0] | -0.4 | 2.5 [0.06] | 0.2 [0.0] | -2.3 |
+| 9 * | 1.1 [0.0] | 1.0 [0.0] | -0.1 | 6.0 [0.44] | 0.9 [0.0] | -5.1 |
+| 10 | 7.7 [0.96] | 2.2 [0.0] | -5.5 | 0.8 [0.0] | 1.5 [0.0] | +0.7 |
+| 11 * | 5.6 [0.4] | 5.0 [0.01] | -0.6 | 9.9 [0.93] | 5.7 [0.25] | -4.2 |
+| 12 | 0.9 [0.0] | 2.0 [0.0] | +1.1 | 1.6 [0.06] | 2.1 [0.0] | +0.5 |
+| 13 * | 2.9 [0.0] | 1.5 [0.0] | -1.4 | 3.0 [0.08] | 1.9 [0.01] | -1.1 |
+| 14 | 1.8 [0.0] | 3.8 [0.0] | +2.0 | 0.6 [0.0] | 2.1 [0.0] | +1.5 |
+| 15 * | 3.6 [0.15] | 3.2 [0.0] | -0.4 | 11.9 [0.64] | 2.2 [0.0] | -9.7 |
+| 16 | 11.2 [0.79] | 0.9 [0.0] | -10.3 | 3.7 [0.27] | 2.8 [0.0] | -0.9 |
+| 17 * | 16.6 [1.0] | 12.6 [1.0] | -4.0 | 19.4 [1.0] | 7.6 [0.86] | -11.8 |
+| 18 | 21.1 [0.98] | 13.6 [1.0] | -7.5 | 21.5 [0.99] | 14.6 [1.0] | -6.9 |
+| 19 * | 26.7 [1.0] | 21.1 [1.0] | -5.6 | 20.2 [1.0] | 17.6 [1.0] | -2.6 |
+| 20 | 18.8 [0.98] | 19.6 [1.0] | +0.8 | 20.2 [1.0] | 19.3 [1.0] | -0.9 |
+| 21 * | 18.9 [1.0] | 19.4 [1.0] | +0.5 | 21.9 [1.0] | 15.0 [1.0] | -6.9 |
+| 22 | 19.4 [1.0] | 22.4 [1.0] | +3.0 | 19.9 [1.0] | 25.8 [1.0] | +5.9 |
+| 23 * | 27.8 [1.0] | 19.6 [1.0] | -8.2 | 20.3 [1.0] | 23.7 [1.0] | +3.4 |
+| 24 | 20.3 [1.0] | 20.9 [1.0] | +0.6 | 23.1 [1.0] | 9.6 [0.77] | -13.5 |
+| 25 * | 14.8 [1.0] | 16.6 [1.0] | +1.8 | 18.8 [1.0] | 20.4 [1.0] | +1.6 |
+| 26 | 21.4 [1.0] | 9.8 [0.9] | -11.6 | 13.1 [1.0] | 4.8 [0.21] | -8.3 |
+| 27 * | 15.1 [1.0] | 10.3 [1.0] | -4.8 | 16.6 [1.0] | 9.0 [0.99] | -7.6 |
+| 28 | 7.5 [0.67] | 3.7 [0.0] | -3.8 | 4.3 [0.24] | 2.2 [0.0] | -2.1 |
+| 29 * | 14.2 [0.98] | 5.7 [0.4] | -8.5 | 12.3 [0.99] | 4.5 [0.01] | -7.8 |
+| 30 | 13.5 [0.98] | 7.3 [0.85] | -6.2 | 12.6 [0.99] | 7.2 [0.83] | -5.4 |
+| 31 * | 23.4 [1.0] | 14.1 [1.0] | -9.3 | 15.7 [0.99] | 14.8 [1.0] | -0.9 |
+| 32 | 16.0 [1.0] | 15.9 [1.0] | -0.1 | 15.8 [1.0] | 11.2 [1.0] | -4.6 |
+| 33 * | 26.1 [1.0] | 23.3 [1.0] | -2.8 | 18.0 [0.94] | 15.8 [1.0] | -2.2 |
+| 34 | 25.5 [1.0] | 20.1 [1.0] | -5.4 | 19.0 [1.0] | 15.6 [1.0] | -3.4 |
+| 35 * | 23.5 [1.0] | 19.3 [1.0] | -4.2 | 11.4 [1.0] | 22.1 [1.0] | +10.7 |
+| 36 | 14.6 [1.0] | 7.2 [0.94] | -7.4 | 1.7 [0.28] | 3.2 [0.0] | +1.5 |
+
+- **Indoors costs UHF pilots 5 dB and VHF 1 dB, on both pairs:** UHF median contrast BBG0 18.8 → **14.1** (−4.7), NESDR1 16.6 → **11.2** (−5.4); VHF 2.9 → 2.0 and 3.0 → 1.9. BBG0's indoor UHF median is *identical* to its Saturday bench figure (14.1), which says the house, not the bench, set that number.
+- **Per channel the move is a loss with a wide spread:** median −3.3 dB (BBG0; IQR −6.0…+0.4; 16 channels down more than 2 dB, 12 flat, 2 up) and −2.4 dB (NESDR1; IQR −6.9…+0.2; 18 / 9 / 3). The big losers are 8–13 dB down (BBG0 ch26 −11.6, ch16 −10.3, ch31 −9.3, ch29 −8.5, ch23 −8.2; NESDR1 ch24 −13.5, ch17 −11.8, ch15 −9.7), while a few channels *gain* indoors (ch22 +3.0 / +5.9, NESDR1 ch35 +10.7, ch7 +2.8) — the same lesson as §3, now without the bench confound: **which channels a site hears is a property of the site.**
+- **Availability drops:** pilots present in ≥ 90 % of cycles BBG0 20 → **17**, NESDR1 20 → **14** of 30. That is the survey's number for "indoors on a whip": half to two-thirds of the market's pilots still usable, on a receiver on a table with no antenna to speak of.
+- **FM and airband floors indoors are the outdoor floors, not the Saturday bench's:** BBG0 FM −29.0 dB(P) indoors vs −28.7 outdoors (the bench read −23.5, 5 dB of lab noise); airband −32.8 vs −33.7. Line contrast on FM rose indoors (15.9 vs 12.7 dB) and on airband fell (10.8 vs 13.9); NOAA's floor fell 7 dB indoors on BBG0 (−29.6 vs −22.1) with its lines 2 dB weaker. Occupancy at 6 dB: FM 0.17 indoors vs 0.11 outdoors on BBG0 — the house adds structure to the FM band that the yard did not have.
+- **Direct sampling barely moved:** BBG0's HF floors indoors are within ±1 dB of outdoors at 2.5–10 MHz (12.5 MHz +5 dB indoors); NESDR1's within 1–3 dB; MF and LF remain saturated on both (bounds only). Whips a few thousandths of a wavelength long do not know which side of a wall they are on.
+- **Temperature (SoC proxy, per-minute log for the last hour):** 43.3–49.9 °C indoors, a 6.6 °C swing that tracks CPU load, against 30–34 °C outdoors; the PHC's crystal read **−27.68 / −27.65 ppm** (BBG0 / NESDR1, pilot-corrected) indoors tonight against −24.1 ppm outdoors — quoted as a proxy correlation only, the crystal being on the I210 card (`board-outline-and-enclosure.md`, requirements from the field).
+- **PHC state differs between the two groups and is masked, not ignored:** run6's PHC was unstepped and unservoed (`adj = 0`), which puts the receiver-side beat at −10 dBc 785 Hz from every comb line (inside the ±2 kHz line mask) and the sawtooth satellites at ±8 kHz (inside the fixed satellite windows); run5's servoed portion had them at 4.2–4.7 kHz (masked by the run-specific window in `nightreduce.py`).
+
 ## 4 · FM, VOR/airband, NOAA, cellular/pager
 
 Floor = masked band median in the run's dB(P) units (gain recorded; comparable only within a pair at the same gain — FM 90.9 forced step-downs and is excluded). "Strongest line" = the most frequent top peak's median contrast.
@@ -113,6 +159,7 @@ Floor = masked band median in the run's dB(P) units (gain recorded; comparable o
 
 ## 6 · What broke, and what it cost
 
+- **A third night, indoors, with the open-once tool: 134 cycles, 268 device opens per dongle, 0 reopens, 0 wedges** (run6). At the measured per-open hazard one clean night is 5.7:1 for a per-open cause — suggestive, not a bound; two more nights would make it 32:1 (Caleb's stopping rule). A wedge inside the first ~67 cycles would have been the more informative outcome.
 - **Four dongle wedges in two nights, two units** — 2,000 / 2,550 / 3,400 / 9,200 open/close cycles — each with the same signature: enumerates, answers control, delivers zero bulk transfers, survives bus reset and re-enumeration, clears only on a power cycle. The first two were attributed to the un-blacklisted DVB kernel driver re-probing on every close; the blacklist was installed on NewHat at 11:38Z on the 27th and the last two happened with it in place, so it was **necessary, not sufficient**. The four counts fit one per-open hazard (MLE 1 in ~4,300; NESDR1's second life 3.6× its first — no unit or wear effect), but opens, captures and bytes are perfectly confounded in all four, so "per-open" is unidentified until a capture design that opens once and retunes in place is run (Caleb writing; `docs/reference/rtlsdr-gotchas.md` #4). **Cost: the Sunday sunrise (run1 died 90 min before it) and the Monday sunrise (run5, 41 min) — the survey's primary MF/HF observable, never once captured outdoors.** Run1 also cycled for 5 h writing failure records that a line count read as data; `nightscan.py` now aborts and exits after 12 empty captures, and run5's two deaths were caught within the hour.
 - **NewHat's wall clock was 13 d 4 h 7 m 18 s behind** (the UTC system clock, measured against this host at 01:28Z; the PHC step Caleb applied at 03:36:27Z was +1,138,076.346 s = 13 d 4 h 7 m 56 s, i.e. the same offset plus the +37 s TAI−UTC the PHC was moved onto — two quantities, both correct) at its outdoor boot (no RTC battery → 1970 → stale timesync stamp; `ntpsec -g` never stepped because every configured server is a lab host unreachable from the WiFi subnet). Found from a run record whose `t` disagreed with this host; stepped by hand 01:31Z, Bob's public-NTS server set applied 02:48Z, synchronised 02:56Z. The PHC had been seeded from that clock and was 13 days behind too. Both are now checklist step 0 and `docs/reference/host-commissioning.md` §5 / §5a.
 - **NESDR1's direct-sampling branch was mis-recorded as I for a day**; run1/run2's NESDR1 MF/HF rows are the unwired input (§5). Caleb's ADC-liveness sweep corrected it; the trap — "a dead constant looks like a quiet band; only frequency dependence separates unwired from quiet" — is gotcha #10.
