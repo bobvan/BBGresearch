@@ -37,6 +37,26 @@ while method B returned the correct current time and would have reported OSF cle
 ⚠ And B is one-directional even at boot: do not read a FAILED read as "cell dead"
 without checking errno is EINVAL specifically -- EACCES (not root) and ENODEV look
 nothing like a flat battery but would fail just as hard.
+
+VALIDATED ON TWO HOSTS WITH OPPOSITE ANSWERS (2026-09-30), and note WHICH BRANCH each
+exercised -- on NewHat alone this tool would still be half-untested:
+  * NewHat (Caleb): method A read 0x08 across three genuine power-offs -- OSF CLEAR every
+    time. **So the OSF==1 branch NEVER RAN here.** A tool whose failure branch has never
+    executed is not a tested tool ("ask which branch has never run").
+  * dns4 (the homelab's ntp agent) supplied that branch, and it fired correctly: method A
+    read **0x8A, OSF SET**, on a host up 6 weeks where method B returned the correct
+    current time and would have reported it CLEAR. That disagreement is what forced the
+    boot-time-proxy correction to method B above.
+  * Then, after clearing OSF (0x8A -> 0x0A) and a >3 min genuine power-off, dns4 re-read
+    **0x0A, bit7 = 0** -- the cell holds. So the SET->CLEAR transition is confirmed end to
+    end on real hardware, not reasoned.
+
+⚠ THE ORDERING IS LOAD-BEARING (the ntp agent's point, and what made dns4 answerable):
+**CLEAR OSF FIRST, then the power-off, then re-read.** OSF is a LATCH -- on a chip never
+cleared since fitting it reads 1 from that day forward, so a post-cycle read on an uncleared
+chip cannot distinguish "the cell just failed" from "this bit has been set for six weeks".
+It returns 1 either way and looks like a verdict. dns4 sat in exactly that state and read as
+a dead cell while the cell was fine.
 """
 import ctypes, errno, fcntl, os, struct, sys
 
