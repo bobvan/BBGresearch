@@ -605,3 +605,43 @@ outright in one of four captures — not the bench.
 ⚠ **So there is NO measured post-masking bound, and none should be asserted.** A real test needs the
 proper pipeline (`combrun.peak_at`, robust `fit_grid`) at ps-level per-line precision. The abstract's
 Conclusions correctly omits the beat from its list of bounds.
+
+---
+
+## ✅ 2026-09-30 — CLOSED END TO END: the null predicted from the comb slope in the same session matches the beat's measured null to 0.02 ppm
+
+The beat law `f_beat = 28.8 MHz × |adj + ε_XO − ε_d|` nulls at `adj_null = −(ε_XO − ε_d)`. The comb's
+own spacing scale at `adj = 0` measures exactly `ε_XO − ε_d` — so **the model predicts the null from a
+quantity the same captures contain, with no external input at all.** Both measured 2026-09-30 ~13:xxZ,
+NewHat indoors, BBG0 `direct=2` at 10 MHz, PHC unservoed (`adj = 0`), SoC 44.6 °C:
+
+| measurement | value |
+|---|---|
+| comb spacing scale at `adj = 0`, three captures, 49/49 lines each, residual rms 0.16 Hz | **−27.537 ppm** (sd **0.003**) |
+| → predicted null `adj_null = −scale` | **+27.54 ppm** |
+| beat null from the descending side (24 → 26 ppm: 102.3 → 43.7 Hz, slope 29.3 Hz/ppm) | 27.49 ppm |
+| beat null from the ascending side (29 → 32 ppm: 41.7 → 129.6 Hz, slope 29.3 Hz/ppm) | 27.58 ppm |
+| beat null, both sides fitted with slope fixed at 28.8 Hz/ppm | **27.52 ppm** |
+| **difference, predicted − measured** | **−0.02 ppm** |
+
+Two independent observables — a line-spacing fit across 49 harmonics and a sideband offset tracked
+through zero — agree on where the PHC's rate equals the dongle's crystal rate, to two hundredths of a
+part per million. **The mechanism is not merely consistent with the data; it predicts one measurement
+from the other with nothing left free.**
+
+### And the morning's "prediction of 28.4 ppm" was right in form and stale in input
+
+It used Survey's run6 slope, **−28.35 ppm** (BBG0, n = 57, measured across 03:35–12:30Z). The same
+quantity measured now reads **−27.54**. So the i210 XO moved **+0.81 ppm** (faster) between the
+overnight mean and 13:xxZ — **at an unchanged SoC temperature** (44.6 °C now against 43.9–46.1 °C
+during run6). That is the fourth datum, and the sharpest, for the caveat recorded this morning on the
+PHC page: **SoC temperature is a proxy that does not capture the XO's state.** A 0.8 ppm move with
+no change in the proxy is exactly what a sensor in the wrong place looks like. The sensor at the
+I210-T1 card is now the only regressor worth logging.
+
+### What this settles for the abstract and the paper
+
+The sentence in draft 5 — *"predictable from quantities calibration already measures"* — is now
+demonstrated in its strongest form: the beat's location is predicted from the comb slope alone, in
+the same capture, to 0.02 ppm, and the per-dongle separation (11.6 Hz predicted, 12.96 measured) is
+predicted from the pilot-based crystal offsets. Nothing about it is fitted after the fact.
