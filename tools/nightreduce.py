@@ -39,16 +39,42 @@ def f_m_hz(adj_ppb, tick_ns=8.0, f_comb_hz=32000.0):
         return None
     return f_comb_hz * (((1e9 / f_comb_hz) / tick_ns / (1.0 + adj_ppb * 1e-9)) % 1.0)
 
-def windows_from_adj(rows, margin_hz=200.0):
+def _fold_window(lo_raw, hi_raw, f_comb_hz=32000.0):
+    """Fold an offset window into [0, f_comb/2], where the mask's mirrored test lives. An order past half a
+    spacing is not absent: it appears at (spacing - offset) from the NEXT line, so folding is what makes
+    high orders maskable at all. A window that straddles half a spacing is extended to the half."""
+    half = f_comb_hz / 2.0
+    k = np.floor(lo_raw / f_comb_hz)
+    lo, hi = lo_raw - k * f_comb_hz, hi_raw - k * f_comb_hz
+    if hi - lo >= f_comb_hz:
+        return (0.0, half)
+    if hi > f_comb_hz:                                   # straddles a line: split is not representable, take both ends
+        return (0.0, max(hi - f_comb_hz, f_comb_hz - lo))
+    if hi <= half:
+        return (lo, hi)
+    if lo >= half:
+        return (f_comb_hz - hi, f_comb_hz - lo)
+    return (min(lo, f_comb_hz - hi), half)
+
+def windows_from_adj(rows, margin_hz=200.0, orders=3):
     """Satellite windows computed from the adj THIS RUN RECORDED (nightscan 'cycle' records carry adj_ppb from
     the servo log), instead of a hard-coded era window. Returns [] when no adj was recorded, so the caller
-    falls back to the dated SERVO_WINDOWS rather than to a guess."""
+    falls back to the dated SERVO_WINDOWS rather than to a guess.
+
+    ONE WINDOW PER ORDER M = 1..orders, because the sawtooth family splits its power across orders at M*f_m and
+    masking only +-1*f_m leaves the rest in the median (Caleb, 2026-09-30: the known residual under the old fixed
+    mask was an order at k*32 kHz +- 16 kHz, i.e. order 2 at adj = 0, escaping windows written for order 1).
+    The window width scales with M because the adj spread does."""
     pts = [(r["t"], r["adj_ppb"]) for r in rows if r.get("kind") == "cycle" and r.get("adj_ppb") is not None]
     if not pts:
         return []
     fs = [f_m_hz(a) for _, a in pts]
-    ts = [t for t, _ in pts]
-    return [(min(ts) - 3600.0, max(ts) + 3600.0, max(min(fs) - margin_hz, 0.0), min(max(fs) + margin_hz, 16000.0))]
+    t0, t1 = min(t for t, _ in pts) - 3600.0, max(t for t, _ in pts) + 3600.0
+    out = []
+    for M in range(1, orders + 1):
+        lo, hi = _fold_window(M * min(fs) - margin_hz, M * max(fs) + margin_hz)
+        out.append((t0, t1, max(lo, 0.0), min(hi, 16000.0)))
+    return out
 
 def servo_satellite_mask(f, t, windows=None):
     m = np.zeros(f.shape, bool)
@@ -211,15 +237,21 @@ def selftest():
     assert f_m_hz(None) is None
     rows = [{"kind": "cycle", "t": 1000.0, "adj_ppb": 27240.6}, {"kind": "cycle", "t": 2000.0, "adj_ppb": 29240.6}]
     w = windows_from_adj(rows); (t0, t1, lo, hi) = w[0]
+    assert len(w) == 3, w
     assert t0 < 1000.0 and t1 > 2000.0 and 4100 < lo < 4200 and 4780 < hi < 4810, w
     assert windows_from_adj([{"kind": "cycle", "t": 1.0}]) == [], "no recorded adj must give no window, not a guess"
-    # the mask must FIRE on a line placed at the derived f_m, and NOT on one outside the window
-    f = np.array([32000.0 + a, 32000.0 + 8000.0, 32000.0 + 2500.0])
+    # the mask must FIRE on the derived f_m AND on its orders 2 and 3, and NOT between them or at the adj=0 place
+    f = np.array([32000.0 + a, 32000.0 + 2 * a, 32000.0 + 3 * a, 32000.0 + 11500.0, 32000.0 + 8000.0, 32000.0 + 2500.0])
     m = servo_satellite_mask(f, 1500.0, w)
-    assert m[0] and not m[1] and not m[2], (m, a)
+    assert m[0] and m[1] and m[2], ("orders 1-3 must all mask", m, a)
+    assert not m[3] and not m[4] and not m[5], ("a gap between orders, the adj=0 satellite and a near-line bin must not", m)
+    assert servo_satellite_mask(np.array([32000.0 + 2 * a]), 1500.0, w[:1]).any() == False, "order-1-only windows must MISS order 2 -- the residual this fixes"
     assert not servo_satellite_mask(f, 1500.0, []).any(), "an empty window list masks nothing"
-    print(f"selftest OK: f_m 8000.0 Hz at adj=0, {a:.1f} Hz at +27.24 ppm (-125 Hz/ppm); window {lo:.0f}-{hi:.0f} Hz "
-          f"from two recorded adj; mask fires on the derived satellite and not on the adj=0 one")
+    # folding: an order past half a spacing appears at (spacing - offset) from the next line
+    fw = _fold_window(18000.0, 18400.0); assert abs(fw[0] - 13600.0) < 1e-6 and abs(fw[1] - 14000.0) < 1e-6, fw
+    print(f"selftest OK: f_m 8000.0 Hz at adj=0, {a:.1f} Hz at +27.24 ppm (-125 Hz/ppm), full-period convention on the "
+          f"8 ns tick; {len(w)} order windows from two recorded adj (order 1 {lo:.0f}-{hi:.0f} Hz); mask fires on orders "
+          f"1-3, misses the gaps and the adj=0 satellite, and an order-1-only window MISSES order 2")
 
 def main():
     if sys.argv[1] == "--selftest":
