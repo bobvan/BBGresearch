@@ -12,12 +12,40 @@ attenuation for 15 pF between a 50 Ω leg and a 50 Ω port (`f_c = 1/(2π·100·
 **−46.5 dB at 0.5 MHz, −40.5 dB at 1 MHz, −0.18 dB at 519 MHz**. But the DC-tuned rms fell only
 **20.1 dB**, not 40. ⚠ **That is not a shortfall — it is the observable hitting a floor.** The rms
 integrates the whole ±1.024 MHz span, and once the comb is pushed ~40 dB down, what remains is the
-**antenna plus receiver noise**, which the capacitor does not touch. Supporting evidence: after the
-change NESDR1 reads rms 0.0769 on a **14.4 cm** whip against BBG0's 0.1071 on a **72 cm** whip — a
-2.9 dB spread in the direction whip length predicts, which is what two antenna-dominated receivers
-should look like and *not* what two comb-dominated ones would. **So the capacitor is delivering its
+**antenna plus receiver noise**, which the capacitor does not touch. **So the capacitor is delivering its
 designed ≥40 dB and is over-specified for the job**, and a future U-leg level budget must not read
-the 20.1 dB as the filter's rejection.
+the 20.1 dB as the filter's rejection — it would be wrong by half.
+
+⚠ **A SUPPORTING ARGUMENT OFFERED FOR THAT AND WITHDRAWN (Survey, 2026-09-30, and the refuting datum
+was in the same message that offered it).** I claimed the inter-dongle spread showed **both** receivers
+were antenna-dominated at DC: NESDR1 rms 0.0769 on a **14.4 cm** whip against BBG0's 0.1071 on a
+**72 cm** whip, 2.9 dB in the direction whip length predicts. **BBG0 cannot be antenna-dominated,
+because its DC rms rose +2.32 dB when the change was on the OTHER leg and nothing on its own was
+touched** — a purely antenna-dominated reading cannot respond to a U-leg termination change at all.
+
+Her arithmetic, reproduced here exactly. For BBG0's total to rise 2.32 dB (power ×1.706) with the
+antenna term unchanged, a comb occupying fraction `f` of its DC power must rise by `g = (0.706+f)/f`:
+
+| comb share of BBG0's DC power | required comb rise | |
+|---|---|---|
+| 10 % | **+9.1 dB** | implausible |
+| 30 % | +5.3 dB | plausible |
+| 50 % | +3.8 dB | plausible |
+| 70 % | +3.0 dB | plausible |
+
+And +3 to +4 dB is the right order independently: the capacitor makes the U leg a **near-open at MF**
+where the 3 dB pad presented ~50 Ω, and un-terminating one output of a resistive 2-way splitter
+raises the other by ~2.5 dB. **So BBG0 is COMB-dominated at DC and NESDR1 is plausibly
+antenna-dominated — one of each, not two of a kind, and the 2.9 dB spread agrees with whip length by
+coincidence.** The primary conclusion needs none of it: ≥40 dB of design insertion loss against a
+20.1 dB broadband rms fall is sufficient alone.
+
+**The clean test, not run:** a **driven→driven** SDP1 toggle (1 Hz ↔ 32 kHz, never →`NONE`, which
+latches at an undefined level), capacitor in place, DC-tuned rms on both dongles. NESDR1's 32 kHz rms
+equal to its 1 Hz rms proves the floor directly; the same toggle on BBG0 quantifies its comb share.
+**Deferred to FoB1 rather than interrupting run7** — it needs no sky, no transmitter and nothing
+site-specific, so it is the most portable measurement we have, while run7 is the only post-capacitor
+night available before travel and carries the UHF fold.
 
 ## Why it was fitted: the lead's DC-tuned clip check
 
