@@ -33,6 +33,14 @@ def read_pins():
     except Exception as e:
         return {"error": repr(e)}
 
+def read_soc_temp_c():
+    """Pi SoC temperature (millidegrees in sysfs) -- a PROXY for the enclosure, logged per cycle because the PHC's XO
+    moved ~3.5 ppm between outdoors and indoors (2026-09-28/30) and nobody had a temperature beside the data."""
+    try:
+        return int(open("/sys/class/thermal/thermal_zone0/temp").read().strip()) / 1000.0
+    except Exception:
+        return None
+
 def read_phc_identity():
     """clock_name identifies the CARD, not the host (the two I210-T1s swapped hosts ~2026-09-22)."""
     try:
@@ -238,7 +246,7 @@ def main():
             "antenna_claim": a.antenna, "direct_branch": a.direct_branch, "rate_hz": a.rate, "nsamp": a.nsamp,
             "gain_req": a.gain, "period_s": a.period, "raw_every": a.raw_every, "until": a.until, "stopfile": stopfile,
             "floor_bytes": floor_bytes, "note": a.note, "reference": "NONE -- no comb, no PPS in the RF; frequencies are the dongle TCXO + DDC grid",
-            "pins_before": read_pins(), "phc_clock_name": read_phc_identity(),
+            "pins_before": read_pins(), "phc_clock_name": read_phc_identity(), "soc_temp_c_start": read_soc_temp_c(),
             "plan": [{"i": i, "label": l, "fc_hz": f, "direct": d, "keep": k, "kind": kind} for i, (l, f, d, k, kind) in enumerate(P)],
             "argv": sys.argv}
     stop = {"flag": False, "why": None}
@@ -336,7 +344,8 @@ def main():
             if psds:
                 np.savez(os.path.join(a.out, f"psd_c{cyc:04d}.npz"), fc=np.array([P[int(k)][1] for k in psds]), idx=np.array([int(k) for k in psds]),
                          db=np.stack([psds[k] for k in psds]))
-            print(f"  cycle {cyc} done at {time.strftime('%H:%M:%SZ', time.gmtime())}: {len(psds)}/{len(P)} tunes", flush=True)
+            fh.write(json.dumps({"kind": "cycle", "cyc": cyc, "t": time.time(), "soc_temp_c": read_soc_temp_c(), "tunes_ok": len(psds)}) + "\n"); fh.flush()
+            print(f"  cycle {cyc} done at {time.strftime('%H:%M:%SZ', time.gmtime())}: {len(psds)}/{len(P)} tunes, SoC {read_soc_temp_c()} C", flush=True)
             cyc += 1
             while not stop["flag"] and time.time() < t_next:
                 if os.path.exists(stopfile) or (t_until and time.time() >= t_until): break
