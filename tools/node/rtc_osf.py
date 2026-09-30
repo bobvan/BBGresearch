@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""Read a DS3231's oscillator-stop flag with NOTHING but the Python standard library.
+
+WHY: OSF (status register 0x0F, bit 7) is the only direct evidence that an RTC's cell
+carried the oscillator through a power loss. It latches to 1 whenever the oscillator
+stops -- which needs BOTH VCC and VBAT gone -- and is cleared only by a write. So
+after a genuine mains-off, OSF == 0 proves the cell held.
+
+The usual ways to read it both fail on a de-bloated image:
+  * `i2cget` needs i2c-tools, often absent;
+  * `hwclock` needs util-linux's hwclock, also often absent;
+  * and once `rtc-ds1307` binds the chip, plain I2C access is refused as EBUSY.
+
+Two independent methods here, neither needing a package:
+
+  METHOD A (exact, needs /dev/i2c-N): read register 0x0F over I2C_SLAVE_FORCE, which
+  is how you address a device a kernel driver has claimed. Read-only single byte.
+
+  METHOD B (proxy, needs only /dev/rtcN): issue RTC_RD_TIME. The ds1307 driver
+  REFUSES to report a time while OSF is set and returns EINVAL. So EINVAL <=> OSF set,
+  and a successful read implies OSF clear. This needs no I2C access at all and works
+  even where /dev/i2c-N was never created -- the only method available on a host with
+  I2C char devices missing.
+
+⚠ Method B is a PROXY and only in one direction: a successful read means the driver was
+satisfied, which implies OSF clear. Do not read a FAILED read as "cell dead" without
+checking errno is EINVAL specifically -- EACCES (not root) and ENODEV look nothing like
+a flat battery but would fail just as hard.
+"""
+import ctypes, errno, fcntl, os, struct, sys
+
+I2C_SLAVE_FORCE = 0x0706
+RTC_RD_TIME = 0x80247009  # _IOR('p', 0x09, struct rtc_time) on 64-bit Linux
+DS3231_STATUS = 0x0F
+
+
+def osf_via_i2c(bus=1, addr=0x68, reg=DS3231_STATUS):
+    """METHOD A -> (value, None) or (None, reason)."""
+    path = f"/dev/i2c-{bus}"
+    if not os.path.exists(path):
+        return None, f"{path} does not exist (I2C not enabled, or no i2c-dev module)"
+    try:
+        fd = os.open(path, os.O_RDWR)
+    except OSError as e:
+        return None, f"open {path}: {e.strerror}"
+    try:
+        # FORCE, because rtc-ds1307 has claimed this address; a plain I2C_SLAVE gives EBUSY
+        fcntl.ioctl(fd, I2C_SLAVE_FORCE, addr)
+        os.write(fd, bytes([reg]))
+        return os.read(fd, 1)[0], None
+    except OSError as e:
+        return None, f"i2c read: {e.strerror}"
+    finally:
+        os.close(fd)
+
+
+def osf_via_rtc_ioctl(dev="/dev/rtc0"):
+    """METHOD B -> (True=OSF clear, None) / (False=OSF set, None) / (None, reason)."""
+    if not os.path.exists(dev):
+        return None, f"{dev} does not exist"
+    try:
+        fd = os.open(dev, os.O_RDONLY)
+    except OSError as e:
+        return None, f"open {dev}: {e.strerror} (need root?)"
+    try:
+        buf = bytearray(struct.calcsize("9i"))
+        fcntl.ioctl(fd, RTC_RD_TIME, buf)
+        t = struct.unpack("9i", bytes(buf))
+        return True, ("read OK: %04d-%02d-%02d %02d:%02d:%02d UTC"
+                      % (t[5] + 1900, t[4] + 1, t[3], t[2], t[1], t[0]))
+    except OSError as e:
+        if e.errno == errno.EINVAL:
+            return False, "RTC_RD_TIME -> EINVAL: the driver refuses the time, i.e. OSF IS SET"
+        return None, f"RTC_RD_TIME -> {e.strerror} (errno {e.errno}) -- NOT an OSF verdict"
+    finally:
+        os.close(fd)
+
+
+def main():
+    bus = int(sys.argv[1]) if len(sys.argv) > 1 else 1
+    print(f"DS3231 oscillator-stop flag, stdlib only (bus {bus})")
+
+    val, err = osf_via_i2c(bus=bus)
+    if err:
+        print(f"  A (i2c reg 0x0F) : unavailable -- {err}")
+    else:
+        osf = (val >> 7) & 1
+        print(f"  A (i2c reg 0x0F) : 0x{val:02X}  OSF={osf}  -> "
+              + ("oscillator ran continuously since last set (CELL HELD)" if not osf
+                 else "OSCILLATOR STOPPED since last set (cell did not hold, or never written)"))
+
+    ok, note = osf_via_rtc_ioctl()
+    if ok is None:
+        print(f"  B (RTC_RD_TIME)  : inconclusive -- {note}")
+    elif ok:
+        print(f"  B (RTC_RD_TIME)  : {note}  -> implies OSF CLEAR")
+    else:
+        print(f"  B (RTC_RD_TIME)  : {note}")
+
+    if err is None and ok is not None:
+        agree = (((val >> 7) & 1) == 0) == ok
+        print(f"  methods {'AGREE' if agree else 'DISAGREE -- investigate, do not pick one'}")
+    print("\n  Reminder: OSF==0 only means something across a GENUINE mains-off. A warm")
+    print("  reboot never removes RTC power, so it cannot distinguish a holding cell")
+    print("  from a batteryless RTC.")
+
+
+if __name__ == "__main__":
+    main()
