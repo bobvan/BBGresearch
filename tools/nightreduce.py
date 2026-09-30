@@ -56,6 +56,21 @@ def _fold_window(lo_raw, hi_raw, f_comb_hz=32000.0):
         return (f_comb_hz - hi, f_comb_hz - lo)
     return (min(lo, f_comb_hz - hi), half)
 
+def unmasked_orders(fm, offsets, window_hz=1500.0, max_M=14, f_comb_hz=32000.0):
+    """Which sawtooth orders the satellite mask MISSES, computed rather than assumed.
+
+    "Three orders is enough" is a claim about the WEIGHTS at one tune, and it is not why three is enough here:
+    at NewHat's servoed adj = +27.33 ppm, 7*f_m = 32,086 Hz = one spacing + 86 Hz, so the whole ladder FOLDS
+    onto 7 phase positions spaced f_m apart and every order to |M| = 14 lands within 173 Hz of a masked one.
+    That is arithmetic peculiar to this adj -- at f_m = 5000 Hz, M = 4 folds to 12,000 Hz and is missed by
+    2 kHz -- so the coverage has to be recomputed per run from the recorded adj, and reported beside the
+    result rather than asserted in prose. Returns the sorted list of missed |M|, [] when the fold covers all."""
+    def fold(x):
+        d = abs(x) % f_comb_hz
+        return min(d, f_comb_hz - d)
+    pos = [fold(o) for o in (0.0,) + tuple(offsets)]
+    return [M for M in range(1, max_M + 1) if min(abs(fold(M * fm) - q) for q in pos) > window_hz]
+
 def windows_from_adj(rows, margin_hz=200.0, orders=3):
     """Satellite windows computed from the adj THIS RUN RECORDED (nightscan 'cycle' records carry adj_ppb from
     the servo log), instead of a hard-coded era window. Returns [] when no adj was recorded, so the caller
@@ -294,6 +309,10 @@ def selftest():
     assert u == u2, (u, u2)
     assert 8000.0 in u and any(abs(x - fmm) < 1e-6 for x in u) and any(abs(x - 3 * fmm) < 1e-6 for x in u), u
     assert len(u) == 4, u
+    # coverage is ARITHMETIC PER adj, not a standing claim: tonight's f_m wraps (7*f_m = one spacing + 86 Hz)
+    assert unmasked_orders(fmm, tuple(M * fmm for M in (1, 2, 3))) == [], unmasked_orders(fmm, tuple(M * fmm for M in (1, 2, 3)))
+    miss = unmasked_orders(5000.0, (5000.0, 10000.0, 15000.0))
+    assert 4 in miss, ("at f_m = 5 kHz order 4 folds to 12 kHz and IS missed -- the case that makes this a check", miss)
     print(f"selftest OK: f_m 8000.0 Hz at adj=0, {a:.1f} Hz at +27.24 ppm (-125 Hz/ppm), full-period convention on the "
           f"8 ns tick; adaptive mask puts satellites at M*{fmm:.1f} Hz from the phase it found (5 kHz off grid) and "
           f"leaves the 8 kHz place alone, while the adj=0 arm does the reverse; {len(w)} order windows from two recorded adj (order 1 {lo:.0f}-{hi:.0f} Hz); mask fires on orders "
