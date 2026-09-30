@@ -96,7 +96,7 @@ def comb_mask(f):
         k2 = np.round((f - s) / 32000.0); m |= np.abs(f - s - k2 * 32000.0) <= 1500.0
     return m
 
-def comb_mask_adaptive(f, db, valid, cell_hz=1000.0, min_db=3.0):
+def comb_mask_adaptive(f, db, valid, cell_hz=1000.0, min_db=3.0, sat_offsets=(8000.0,)):
     """Mask the comb WHERE IT ACTUALLY IS. At VHF/UHF the lines sit several kHz off the nominal k*32 kHz grid
     (undisciplined PHC at -24 ppm x 110 MHz = -2.6 kHz, plus the sawtooth family offset), so a fixed nominal mask
     missed them: 54-99 % of the tuner-row top peaks clustered in one 1 kHz phase cell of the 32 kHz grid
@@ -114,8 +114,16 @@ def comb_mask_adaptive(f, db, valid, cell_hz=1000.0, min_db=3.0):
     phase = best * cell_hz + cell_hz / 2
     d = (ph - phase + 16000.0) % 32000.0 - 16000.0
     m = np.abs(d) <= 2000.0
-    for sft in (+8000.0, -8000.0):
-        d2 = (ph - phase - sft + 16000.0) % 32000.0 - 16000.0; m |= np.abs(d2) <= 1500.0
+    # SATELLITES ARE MASKED RELATIVE TO THE PHASE WE FOUND, AT +-M*f_m -- and f_m is NOT 8000 Hz unless adj = 0.
+    # The +-8000 default is the adj = 0 case (run1-run6); with NewHat's PHC servoed at +27.33 ppm f_m is 4583.8 Hz,
+    # so a fixed +-8000 masks empty spectrum and leaves the real satellites in the median. It matters MOST at
+    # VHF/UHF, where the fold finds the DOMINANT order rather than the M = 0 line: at 519 MHz the dominant is
+    # M = 4, displaced +18,335 Hz from nominal, and its neighbours M = 3 and M = 5 sit at -17.6 and -14.9 dBc
+    # exactly +-f_m away from it (tools/sawtooth_ladder.py, the lead) -- so the offsets are spacings of f_m from
+    # whatever the fold located, which is what this loop now does.
+    for sft in sat_offsets:
+        for sgn in (+1.0, -1.0):
+            d2 = (ph - phase - sgn * sft + 16000.0) % 32000.0 - 16000.0; m |= np.abs(d2) <= 1500.0
     return m, phase, score
 
 def atsc_edge_hz(ch):
@@ -125,11 +133,19 @@ def atsc_edge_hz(ch):
     return (470 + 6 * (ch - 14)) * 1e6
 PILOT = 309_440.6
 
-def reduce_dir(d):
+def reduce_dir(d, sat_override=None):
     rows = [json.loads(l) for l in open(os.path.join(d, "scan.jsonl"))]
     meta = [r for r in rows if r["kind"] == "meta"][-1]
     # Satellite windows: the run's OWN recorded adj first (run7 on), the dated era windows otherwise (run1-run6).
     wins = SERVO_WINDOWS + windows_from_adj([r for r in rows if r["t"] >= meta["t"]])
+    # Satellite offsets for the ADAPTIVE mask, from the same recorded adj. Orders 1-3 of f_m when the PHC is
+    # servoed; just +-f_m when it is not, because at adj = 0 order 2 lands on 16,000 Hz -- exactly half a
+    # spacing, the mid-grid reference -- and masking that would remove the very bins the floor is read from.
+    adjs = [r["adj_ppb"] for r in rows if r.get("kind") == "cycle" and r.get("adj_ppb") is not None and r["t"] >= meta["t"]]
+    fm = f_m_hz(float(np.median(adjs))) if adjs else None
+    sat = tuple(M * fm for M in (1, 2, 3)) if fm is not None and abs(fm - 8000.0) > 500.0 else (8000.0,)
+    if sat_override is not None:
+        sat = tuple(sat_override)
     caps = [r for r in rows if r["kind"] == "cap" and "median_dbp" in r and r["t"] >= meta["t"]]
     psds = {}
     for p in glob.glob(os.path.join(d, "psd_c*.npz")):
@@ -143,13 +159,14 @@ def reduce_dir(d):
         f = fc + np.fft.fftshift(np.fft.fftfreq(nfft, 1 / fs)); mid = nfft // 2
         valid = np.ones(nfft, bool); valid[mid - 3: mid + 4] = False
         e = int(nfft * 0.1); valid[:e] = False; valid[-e:] = False
-        cm_nom = comb_mask(f); cm_ad, cphase, cscore = comb_mask_adaptive(f, db, valid)
+        cm_nom = comb_mask(f); cm_ad, cphase, cscore = comb_mask_adaptive(f, db, valid, sat_offsets=sat)
         cm = cm_nom | cm_ad | servo_satellite_mask(f, r["t"], wins); v = valid & ~cm
         med = float(np.median(db[v]))
         rec = {"t": r["t"], "cyc": r["cyc"], "label": r["label"], "kind": r["kind_tag"], "fc": fc, "gain": r.get("gain_db"),
                "rms": r["rms"], "adc_peak": r["adc_peak"], "clip": r["clip_frac"], "direct": r["direct"],
                "median": med, "occ6": float(np.mean(db[v] > med + 6)), "occ12": float(np.mean(db[v] > med + 12)),
                "comb_phase_hz": cphase, "comb_fold_db": round(cscore, 2), "mask_frac": float(np.mean(cm[valid])),
+               "f_m_hz": (round(fm, 2) if fm is not None else None), "sat_offsets_hz": [round(x, 1) for x in sat],
                "comb_line_over_median": float(np.median(db[valid & cm]) - med) if (valid & cm).any() else None,
                "comb_max_over_median": float(np.max(db[valid & cm]) - med) if (valid & cm).any() else None}
         dd = np.where(v, db, -np.inf); lm = (dd[1:-1] > dd[:-2]) & (dd[1:-1] >= dd[2:]) & (dd[1:-1] > med + 6)
@@ -249,9 +266,67 @@ def selftest():
     assert not servo_satellite_mask(f, 1500.0, []).any(), "an empty window list masks nothing"
     # folding: an order past half a spacing appears at (spacing - offset) from the next line
     fw = _fold_window(18000.0, 18400.0); assert abs(fw[0] - 13600.0) < 1e-6 and abs(fw[1] - 14000.0) < 1e-6, fw
+    # the ADAPTIVE mask must place satellites at +-M*f_m from the phase it FOUND, not at a hard-coded +-8 kHz.
+    # Built at the REAL 1 kHz Welch bin width (one bin per 32 kHz period per 1 kHz fold cell) -- a first version
+    # used 100 Hz bins, which put 10 bins in each cell and diluted the line out of the cell MEDIAN, so the fold
+    # scored 0.0 and found nothing. The fold's sensitivity is tied to bin width ~ cell width; a synthetic that
+    # does not honour that tests a configuration we never run.
+    fmm = f_m_hz(27330.7); ph0 = 5000.0
+    fr = np.arange(0.0, 320000.0, 1000.0); dbv = np.zeros_like(fr); vv = np.ones(fr.shape, bool)
+    dbv[np.abs((fr - ph0 + 16000.0) % 32000.0 - 16000.0) < 10.0] = 30.0      # comb line 5 kHz off the nominal grid
+    ma, pf, sc = comb_mask_adaptive(fr, dbv, vv, sat_offsets=tuple(M * fmm for M in (1, 2, 3)))
+    assert pf is not None and abs((pf - ph0 + 16000.0) % 32000.0 - 16000.0) <= 1000.0 and sc > 3.0, (pf, sc)
+    def at(off):
+        # offsets are measured from the phase THE FOLD REPORTS (a 1 kHz cell centre, so up to 500 Hz off the
+        # planted line) -- measuring them from the planted line instead made an 11.5 kHz "gap" land 10.5 kHz
+        # from the mask's own origin, inside order 2's window, and the test failed on correct code.
+        return int(np.argmin(np.abs(fr - (32000.0 + pf + off))))
+    assert ma[at(fmm)] and ma[at(2 * fmm)] and ma[at(3 * fmm)], ("derived satellites must mask", fmm)
+    assert not ma[at(11500.0)], "a gap between derived orders must not be masked"
+    # the discriminating direction: the adj = 0 arm MISSES the servoed satellite -- the defect this fixes
+    ma0, _, _ = comb_mask_adaptive(fr, dbv, vv, sat_offsets=(8000.0,))
+    assert ma0[at(8000.0)] and not ma0[at(fmm)], "an 8 kHz-only mask must miss the 4.58 kHz satellite"
+    # the cross-era union: both eras' offsets present, and the same tuple whichever order the dirs come in
+    saved = globals()["dir_f_m"]
+    globals()["dir_f_m"] = lambda d: {"servoed": 27330.7 and fmm, "unservoed": None}[d]
+    u = union_sat_offsets(["unservoed", "servoed"]); u2 = union_sat_offsets(["servoed", "unservoed"])
+    globals()["dir_f_m"] = saved
+    assert u == u2, (u, u2)
+    assert 8000.0 in u and any(abs(x - fmm) < 1e-6 for x in u) and any(abs(x - 3 * fmm) < 1e-6 for x in u), u
+    assert len(u) == 4, u
     print(f"selftest OK: f_m 8000.0 Hz at adj=0, {a:.1f} Hz at +27.24 ppm (-125 Hz/ppm), full-period convention on the "
-          f"8 ns tick; {len(w)} order windows from two recorded adj (order 1 {lo:.0f}-{hi:.0f} Hz); mask fires on orders "
+          f"8 ns tick; adaptive mask puts satellites at M*{fmm:.1f} Hz from the phase it found (5 kHz off grid) and "
+          f"leaves the 8 kHz place alone, while the adj=0 arm does the reverse; {len(w)} order windows from two recorded adj (order 1 {lo:.0f}-{hi:.0f} Hz); mask fires on orders "
           f"1-3, misses the gaps and the adj=0 satellite, and an order-1-only window MISSES order 2")
+
+def dir_f_m(d):
+    """The f_m this run's own recorded adj implies, or None -- read without reducing, so a comparison can
+    equalise its masks BEFORE any median is computed."""
+    try:
+        rows = [json.loads(l) for l in open(os.path.join(d, "scan.jsonl"))]
+    except OSError:
+        return None
+    meta = [r for r in rows if r["kind"] == "meta"][-1]
+    a = [r["adj_ppb"] for r in rows if r.get("kind") == "cycle" and r.get("adj_ppb") is not None and r["t"] >= meta["t"]]
+    return f_m_hz(float(np.median(a))) if a else None
+
+def union_sat_offsets(dirs):
+    """ONE satellite-offset set for every run in a comparison -- the UNION of what each era needs.
+
+    WHY: masking each run only where ITS OWN satellites are puts a different fraction of the band behind the
+    mask in each run (measured: 0.375 at adj = 0 with one order, 0.688 servoed with three), and the median,
+    occ6 and occ12 a run reports are all functions of which bins survive. Comparing run6 (adj = 0, family at
+    8000 Hz) against run7 (servoed, family at 4584 Hz) under per-run masks would compare two different
+    measurements of the floor and call the difference indoor-vs-indoor repeatability. The union masks the same
+    bins in both, which costs sensitivity equally and is therefore the comparable choice."""
+    offs = set()
+    for d in dirs:
+        fm = dir_f_m(d)
+        if fm is None or abs(fm - 8000.0) <= 500.0:
+            offs.add(8000.0)
+        else:
+            offs.update(M * fm for M in (1, 2, 3))
+    return tuple(sorted(offs))
 
 def main():
     if sys.argv[1] == "--selftest":
@@ -259,8 +334,12 @@ def main():
     if sys.argv[1] == "--table":
         table(json.load(open(sys.argv[2]))["agg"]); return
     out = sys.argv[1]; groups = {}
+    all_dirs = [d for spec in sys.argv[2:] for d in spec.split("=", 1)[1].split(",")]
+    sat = union_sat_offsets(all_dirs)
+    print(f"  satellite offsets, union over {len(all_dirs)} run dirs (identical mask in every group): "
+          f"{', '.join(f'{x:.0f}' for x in sat)} Hz", file=sys.stderr)
     for spec in sys.argv[2:]:
-        g, dirs = spec.split("=", 1); groups[g] = [reduce_dir(d) for d in dirs.split(",")]
+        g, dirs = spec.split("=", 1); groups[g] = [reduce_dir(d, sat_override=sat) for d in dirs.split(",")]
         for red in groups[g]: print(f"  {g}: {red['dir']} {red['serial']} {red['n']} captures reduced", file=sys.stderr)
     agg = aggregate(groups)
     json.dump({"made": time.time(), "groups": {g: [{"dir": r["dir"], "serial": r["serial"], "antenna": r["antenna"], "n": r["n"]} for r in v] for g, v in groups.items()},
