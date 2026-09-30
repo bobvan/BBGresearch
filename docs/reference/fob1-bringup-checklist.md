@@ -260,6 +260,10 @@ of 11:03Z **BOTH NewHat dongles are wedged and need VBUS power-cycled before any
 unchanged; tm2servo running. Four wedges in two nights on two different units make the per-tune open/close loop the leading
 suspect over any one dongle — **for FoB1 treat open-once-and-retune-in-place as required, not optional, and remote VBUS
 cycling as the fallback.** Neither sunrise made it into the record (runs died 90 and 41 min short).
+**CLOSED 2026-09-30 (Survey, run6):** `nightscan` with one handle per branch per cycle, retuning in place, ran a full night
+indoors on both dongles — 134 cycles, 8,576 captures each, **268 device opens per dongle instead of ~8,000, 0 errors, 0 wedges.**
+The per-tune open/close loop was the cause; open-once-and-retune-in-place is the fix and is proven on hardware. Remote VBUS
+cycling stays on the packing list as insurance, not as the plan.
 
 - `rtldirect` now commands **AGC off + manual tuner gain unconditionally** (incl. direct sampling).
   Record `agc_mode_commanded` and gain in every block — there is no readback.
