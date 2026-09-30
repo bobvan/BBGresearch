@@ -72,6 +72,34 @@ still slewing, peers at reach 317). That is the gate doing its job — Bob's rul
 be checked skeptically, and an unsynchronized clock is not a source to step from. **The PHC is
 therefore still at `adj = 0`, not on TAI.** It needs either more ntpsec time or a deliberate step.
 
+## 2b. WHERE THE PPS GOES — answered by Bob 2026-09-30 22:1xZ, previously UNRECORDED
+
+This page originally described only SDP1's split and said nothing about SDP0, and `grep -iE
+'SDP0|PPS'` over it returned **zero hits** — so for several hours the watermark's coarse component
+had no recorded path at all. Bob, verbatim:
+
+> "PPS from SDP0 goes directly into a resistive combiner also fed by a 20 dB pad after a resistive
+> splitter on SDP1. The result then goes to another combiner also fed by the antenna."
+
+The 20 dB pad is the **L leg**, so:
+
+| dongle | leg | comb | PPS | antenna |
+|---|---|---|---|---|
+| **BBG0** | L | SDP1 → splitter → **20 dB pad** | **SDP0 CABLED, NO PAD** | VHF whip (72 cm) |
+| **NESDR1** | U | SDP1 → splitter → **3 dB pad** | **none by design** | UHF whip (14.4 cm) |
+
+**So the U leg is COMB-ONLY.** ⚠ And the PPS now has **no pad at all**, where the 09-26 chain had
+`SDP0 1 Hz PPS --[3 dB pad]--`; it drives the L leg **3 dB harder** than any pre-rebuild figure
+assumed. Record that beside any δ or even/odd result, since SDP0's output stage is the nonlinear
+element in the comb path and its drive level is part of the operating point.
+
+**This resolves the lead's RULE 1 levels rather than conflicting with them.** He measured PPS
+present on BOTH dongles and explicitly refused to read that as topology, listing "cabled to one,
+both, or neither-plus-coupling" as all consistent. Bob's answer picks the first, and the
+**magnitudes support it**: BBG0 +29.6/+35.1 dB (cabled) against NESDR1 +21.8/+14.4 dB — 8 to 21 dB
+lower, which is what coupling through the shared resistive splitter should look like. A hedge that
+later resolves in favour of the mechanism it declined to assume is the right shape.
+
 ## 3. Both legs are connected, and the comb is strong at HF on both
 
 | dongle | leg | 10 MHz comb on/mid | over band median |
