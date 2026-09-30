@@ -206,10 +206,10 @@ Key innovative steps:
 2) Creating a taxonomy for SoOP as timekeeping signals: classes,
    per-signal metrics, per-site class properties, and roles in accurate
    timekeeping
-3) Defining a cell size, span, and UTC anchor for signal classes to
-   assess possible combinations for cold-bootstrapping clocks
-4) Pairwise testing of transmitters for a shared reference and finding
-   none
+3) Using the cell size, span, and UTC anchor for signal classes to
+   assess possible combinations to make a gap-free ladder for
+   cold-bootstrapping clocks
+4) Pairwise testing of transmitters for a shared reference
 
 Significance.
 
