@@ -241,6 +241,27 @@ pool-mobilised ephemerals. So `maxclock` bounds the **candidate set used by the 
 algorithm**, not the number of associations, and the "pruned association" form of the story is
 wrong.
 
+⚠⚠ **AND THE PROVENANCE MATTERS, because it was NOT one agent asserting and another checking.**
+The first version of this correction credited the ntp agent with catching my error from outside.
+They corrected that too: **they had already written the same pruning/crowding mechanism into their
+own memory note AND into the shared mesh template's comment, citing the 3.8x as though the
+mechanism were established, BEFORE their mode-6 read undercut it.** Both of us propagated it. The
+only reason it died in an hour rather than a week is that the refuting observation happened to be
+one they had already made for an unrelated reason.
+
+**So two agents agreeing on the mechanism was never confirmation — it was CORRELATED ERROR FROM A
+COMMON SOURCE, and the source is identifiable: the stale `"pool entries count towards maxclock"`
+comment in the shared template, sitting in a config with no pool lines.** That comment *is* the
+pruning story. It was read (or its belief inherited) on both sides, which then looked like two
+independent judgements arriving at the same place. This is the *"agreement with a prior answer is
+not confirmation"* rule in its least obvious form: not one agent deferring to another, but a stale
+artifact seeding both and being mistaken for corroboration. **When two parties agree about a
+mechanism, ask what they both read.**
+
+Consequence for the template: `tos maxclock 16` stays, but its justification is now *"matches
+intent, costs nothing"* — **not** *"avoids the NewHat slowdown"*, which would have been the wrong
+mechanism baked into every future node built from it.
+
 **What is measured: the timing difference (556 s → 147 s, n = 1 each). What is NOT established:
 why.** Rival explanations that remain open — the five unreachable peers slowing selection through
 `minclock 4 minsane 3` survivor counting, or simply WAN variation between two single trials. Do not
