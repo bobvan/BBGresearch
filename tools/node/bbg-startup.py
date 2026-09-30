@@ -196,11 +196,29 @@ def main():
 
     # ⚠ THE FOURTH STEP, WHICH THE FIRST VERSION OMITTED. The documented order (2026-09-28) is
     # step to an integer UTC offset -> arm with --align -> FINE-STEP from TM2 -> close the loop.
-    # Without the fine-step the TM2 phase still carries the SDP0 pulse-path delay (~4-6 ms), and
+    # ⚠ MISLABEL CORRECTED 2026-09-30 (Bob: "maybe double digit ns, but nothing larger should be
+    # uncorrected"). This comment used to read "the TM2 phase still carries the SDP0 pulse-path
+    # delay (~4-6 ms)". That is WRONG BY SIX ORDERS OF MAGNITUDE and the name is wrong too: the
+    # measured SDP0 pulse-path delay is **+19 +/- 20 ns** (comb-period-must-divide-one-second), and
+    # 10 ms of coax would be ~2000 km. The comment was then repeated in a report as though it were
+    # a measurement of that term -- a mislabelled comment seeding a wrong description, which is the
+    # same failure as the stale "pool entries count towards maxclock" comment found the same night.
+    #
+    # WHAT THE MS-SCALE RESIDUAL ACTUALLY IS: the NTS ERROR THE COARSE STEP INHERITED. The coarse
+    # step sets PHC = REALTIME + 37, and REALTIME is ntpsec's estimate -- good to tens of ms on
+    # WAN NTS peers, not to ns. TM2 then measures the PHC against the GNSS PPS and sees that error.
+    # MEASURED on the 2026-09-30 21:46Z cold boot: ntsgate put the clock at +14.6 ms at the gate;
+    # TM2 read +9.862 ms; the fine-step removed it; TM2 now sits at +185..+206 ns with
+    # PHC - REALTIME = +36.9988 s, where the 1.2 ms is REALTIME's OWN residual, not the PHC's.
+    #
+    # So THIS STEP IS WHAT MAKES THE PHC GNSS-ACCURATE RATHER THAN NTS-ACCURATE -- ms to sub-us.
+    # For a 20 ns product that is not a nicety, it is the step that makes the number possible, and
+    # its magnitude will differ every boot with whatever offset ntpsec happens to carry.
+    # Without the fine-step, `run` tries to servo that ms-scale error out, and
     # `run` tries to servo that out: measured a -242 ppm excursion and multi-ms ringing on a
     # delay-limited loop. With it, the loop started at 3.5 us and walked monotonically in.
     # `step` needs the serial port to itself, so nothing may hold it here.
-    log("fine-step from TM2 (nulls the pulse-path delay before the loop sees it)")
+    log("fine-step from TM2 (removes the NTS error the coarse step inherited -- GNSS-latched)")
     p = subprocess.run([sys.executable, "/home/bob/tools/tm2servo.py", PTP, GNSS, "step"],
                        capture_output=True, text=True, timeout=180)
     for line in (p.stdout + p.stderr).strip().split("\n"):
