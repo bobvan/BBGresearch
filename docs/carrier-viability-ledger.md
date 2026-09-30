@@ -207,6 +207,9 @@ rung to resolve the next one's integer. Measured against this ledger's own figur
 | WWV/WWVB time code | 1 s | ~1 ms | → FM pilot (26.3 µs) — **NO, short by 38×** |
 | FM 19 kHz pilot | 52.6 µs | 13 ns | → AM (694 ns) — **YES, 53× margin** |
 | AM 720 kHz | 1389 ns | 60 ns | → VOR (4.55 ns) — **NO, short by 13×** |
+
+> ⚠ *Amended 2026-09-29 (Bob: "the carrier stability for AM can't be ~60 ns"):* the 60 ns in this row is a **resolution figure for a mixed station set, not a stability**, and it hides a range. The 2026-08-30 diurnal run gives the 720/1000 kHz groundwave pair a differential **TDEV of 2.0 ns at τ = 1 s in daylight (0.59 m), degrading to 10 ns (3.0 m) after dark, ~17 ns (5 m) at τ = 10 s all night**, while pairs including a distant skywave station blow up to 13.6 m (45 ns) — the source of "~60 ns". Median pairwise ADEV 1.3e−8. So the AM rung's precision is **2 ns (local pair, day) to 45+ ns (distant pair, night)**, and against VOR's 4.55 ns half-cell the daytime local case is **~2× margin — marginal, not 13× short**; the 13× stands for the mixed set and for night. Station selection and time of day are inputs to this rung, and the abstract should cite AM as a TDEV(τ) range rather than one number.
+
 | VOR 110 MHz | 9.1 ns | 4.3 ns | → ATSC (0.97 ns) — **NO, short by 4×** |
 | ATSC pilot 518 MHz | 1.93 ns | 2.4 ns | top of the ladder |
 
