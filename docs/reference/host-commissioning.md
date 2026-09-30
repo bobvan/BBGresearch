@@ -258,6 +258,32 @@ not confirmation"* rule in its least obvious form: not one agent deferring to an
 artifact seeding both and being mistaken for corroboration. **When two parties agree about a
 mechanism, ask what they both read.**
 
+⚠ **AND THE SEED WAS ON OUR OWN NODE TOO — found only because the ntp agent pointed out that
+killing the seed matters more than fixing either of our notes.** I had edited NewHat's `ntp.conf`
+three times that evening and never looked. Line 18 read, verbatim:
+
+```
+# This should be maxclock 7, but the pool entries count towards maxclock.
+tos maxclock 11
+```
+
+with **zero active pool lines** — and it also explains where the value came from: someone wanted 7
+and padded to 11 believing pool entries consumed slots. NewHat was hours from travelling to FoB1
+with the seed aboard.
+
+**Replaced 2026-09-30 with a dated retraction in place** (house rule: never delete a wrong result).
+Two deliberate choices in that edit:
+
+* **The value is LEFT AT 11.** With 7 servers configured it is non-binding, and changing it would
+  mean acting on the very mechanism just refuted. *The temptation to "fix" the number while fixing
+  the comment is the same error one layer down.*
+* **The retraction QUOTES the phrase it retracts**, so a future reader who greps for the belief
+  lands on its correction rather than on nothing. Consequence worth knowing: `grep -c` for the
+  phrase still returns 1. **The right test is not "is the phrase absent" but "does any line ASSERT
+  it"** — a retraction that quotes its own subject is indistinguishable from the original to a
+  naive counter, which is the same trap as the MEMORY.md hook-truncation guard that stripped a
+  retraction because the kept half contained a negation.
+
 Consequence for the template: `tos maxclock 16` stays, but its justification is now *"matches
 intent, costs nothing"* — **not** *"avoids the NewHat slowdown"*, which would have been the wrong
 mechanism baked into every future node built from it.
