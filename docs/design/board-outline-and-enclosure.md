@@ -97,6 +97,38 @@ thermally invisible. An OCXO (about 1.5 W steady, 4 W during warm-up, 10–27% o
 is needed only on units destined for a flown indoor calibration. Carry the footprint and the
 thermal provisions; most units never populate it.
 
+## Requirements from the field, for the next prototype (Bob, 2026-09-30)
+
+Written after two nights in which the PHC's crystal moved ~3.5 ppm between the yard and the house and the
+only temperature beside the data was the Pi's SoC — a fan-cooled, load-heated chip 5 cm from a crystal in
+free air with almost no thermal mass, which explained the XO's movement only to ~0.8 ppm (Caleb's dawn
+ramp vs the survey's three-point comparison). The I210 itself has **no thermal sensor or diode** (datasheet
+Table 1-2; only the I350 has one), so on the current card there is nothing to read.
+
+1. **A temperature sensor thermally coupled to the PHC oscillator** — on the same copper as the crystal
+   (or the TCXO/OCXO can, when that variant is fitted), not the SoC and not the board's far corner. It is
+   the regressor `bbgld` needs for an XO model, and it decides whether a frequency step is temperature or a
+   fault. Cheap parts suffice (DS18B20 on 1-Wire, or an I²C TMP117); resolution 0.1 °C, sysfs-readable, no
+   driver work. Until the board exists, the same sensor taped to the I210-T1's crystal is the interim
+   (`docs/reference/host-commissioning.md`, PHC section).
+
+2. **An adjacent resistive PWM heater, thermally coupled to the same oscillator** (Bob's idea). Not an oven —
+   a small heater the daemon can use to *steer the crystal's frequency* by a few ppm when ambient parks the
+   PHC's correction on or near a null it should avoid, or holds it off a null it wants:
+   - the **comb null** at `adj = +64.0 ppm` (`combnull`; `N/(1+adj)` integer), where the PEROUT's edge
+     placement is degenerate and the duty-error signature is discontinuous — a hazard to stay away from;
+   - the **receiver-side beat null** at `adj ≈ −ε_XO + ε_d` (Caleb, 2026-09-30: 27.2 ppm outdoors, predicted
+     ~28.4 indoors as the XO moved), where the ~800 Hz −10 dBc sideband on every comb line *vanishes* — a
+     place one might want to sit.
+   With the crystal's tempco known from (1), the heater's duty cycle becomes a slow, bounded frequency
+   actuator that keeps `adj` in a chosen window without touching the servo's phase loop. Needs only a GPIO
+   PWM, a resistor and a thermal path; the enclosure analysis above already says the box is isothermal
+   enough that a few tens of mW at the crystal will not be seen elsewhere. Log heater duty beside
+   temperature and `adj` so the three can be separated afterwards.
+
+Both belong on the digital board next to the PHC oscillator footprint (`bbg-two-board-split`), on the top
+side with the oscillator per the placement rule above, and both are DNP-able.
+
 ## Open
 
 - Vent position, and therefore all parts placement, waits on the Pi mechanical drawing.
