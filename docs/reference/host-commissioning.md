@@ -229,12 +229,32 @@ the only variable:
 | 7 (NTS only) | **147 s** |
 
 ⚠ **n = 1 per arm and WAN conditions vary, so treat 3.8x as an indication, not a coefficient.**
-But there is a concrete mechanism beyond "fewer peers", and it is worth checking on any node:
-`ntp.conf` carries **`tos maxclock 11`** while **12 servers** were configured, so ntpd was pruning
-one association — and five of the twelve were dead weight competing for those eleven slots, which
-can crowd out a good peer outright. At 7 servers the limit is no longer binding. **Count your
-`server` lines against `maxclock` before blaming the network.** Kernel state after the change:
-`maxerror` 42.7 ms, `STA_UNSYNC` 0, `ntx.tai` 37.
+Kernel state after the change: `maxerror` 42.7 ms, `STA_UNSYNC` 0, `ntx.tai` 37.
+
+⚠⚠ **THE MECHANISM IS A HYPOTHESIS, AND PARTLY REFUTED — do not carry it as established.** This
+page first said ntpd "was pruning one association" because `ntp.conf` carries **`tos maxclock 11`**
+against **12 configured servers**, with five dead ones "competing for those eleven slots". The ntp
+agent then checked their own fleet, which runs the SAME template with 13 server lines against the
+same `maxclock 11`, and observed live over mode 6 that **all 13 associations are present and
+carrying selection tallies — not torn down to 11.** Static `server` lines persist; they are not
+pool-mobilised ephemerals. So `maxclock` bounds the **candidate set used by the clustering
+algorithm**, not the number of associations, and the "pruned association" form of the story is
+wrong.
+
+**What is measured: the timing difference (556 s → 147 s, n = 1 each). What is NOT established:
+why.** Rival explanations that remain open — the five unreachable peers slowing selection through
+`minclock 4 minsane 3` survivor counting, or simply WAN variation between two single trials. Do not
+quote a mechanism here until someone runs it more than once.
+
+**The DIAGNOSTIC still earns its keep, with its interpretation corrected:** `grep -c '^server'`
+against `tos maxclock` costs one command, and a mismatch is worth *knowing*. But a mismatch is not
+automatically harmful — on the ntp agent's fleet it is benign, because their peers are reachable and
+`prefer` is on the good one, so anything the limit could exclude is a worst-ranked high-jitter
+external rather than a useful peer. **NewHat's pathology was specifically the DEAD servers, not the
+mismatch per se.** Their mitigation for new builds: `tos maxclock 16` in the shared mesh template so
+the next node does not inherit the mismatch at all. (They also spotted that the shared template
+still carries a stale *"pool entries count towards maxclock"* comment with no pool lines present — a
+copy artifact, and the likely origin of the belief that associations get pruned.)
 
 ⚠ **And on a node where rule 1 is unsatisfied, the RTC is LOAD-BEARING, not belt-and-braces.**
 NewHat's five lab servers were deleted 2026-09-30 (Bob: unreachable at FoB1 by definition, and
