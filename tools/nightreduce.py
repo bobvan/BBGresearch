@@ -23,6 +23,22 @@ Then: nightreduce.py --table OUT.json   prints the comparison table (markdown).
 import json, os, sys, glob, time
 import numpy as np
 
+# Sawtooth PM satellites sit at +-f_m from every line with f_m = 32000*frac(3906.25/(1+adj)) (8 ns tick, Caleb):
+# adj = 0 (unservoed PHC: run1-run4, run5 before 03:36:27Z, run6) -> 8000 Hz, which the fixed +-8 kHz windows
+# below already cover. run5's SERVOED portion (tm2servo from 03:43:04Z, adj pulling in +30.1 -> ~+26.6 ppm) put
+# them at 4237 -> 4675 Hz, which the fixed windows did NOT cover -- so captures in that window get an extra
+# satellite mask at +-(4000..4900) Hz. Run-specific by timestamp, stated here rather than hard-coded silently.
+SERVO_WINDOWS = [(1790566984.0, 1790593029.0 + 3600.0, 4000.0, 4900.0)]   # (t0, t1, lo_hz, hi_hz) run5 servoed era
+
+def servo_satellite_mask(f, t):
+    m = np.zeros(f.shape, bool)
+    for t0, t1, lo, hi in SERVO_WINDOWS:
+        if t0 <= t <= t1:
+            ph = f % 32000.0
+            for s in (0.0,):
+                m |= ((ph >= lo) & (ph <= hi)) | ((ph >= 32000.0 - hi) & (ph <= 32000.0 - lo))
+    return m
+
 def comb_mask(f):
     """Mask EVERY 32 kHz multiple (both parities) +-2 kHz and the +-8 kHz sawtooth satellites +-1.5 kHz.
     Both parities because the first reduction (odd only) left lines at 1.024 / 1.088 MHz (k = 32, 34) at
@@ -80,7 +96,7 @@ def reduce_dir(d):
         valid = np.ones(nfft, bool); valid[mid - 3: mid + 4] = False
         e = int(nfft * 0.1); valid[:e] = False; valid[-e:] = False
         cm_nom = comb_mask(f); cm_ad, cphase, cscore = comb_mask_adaptive(f, db, valid)
-        cm = cm_nom | cm_ad; v = valid & ~cm
+        cm = cm_nom | cm_ad | servo_satellite_mask(f, r["t"]); v = valid & ~cm
         med = float(np.median(db[v]))
         rec = {"t": r["t"], "cyc": r["cyc"], "label": r["label"], "kind": r["kind_tag"], "fc": fc, "gain": r.get("gain_db"),
                "rms": r["rms"], "adc_peak": r["adc_peak"], "clip": r["clip_frac"], "direct": r["direct"],
