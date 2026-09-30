@@ -200,14 +200,16 @@ into buildings where GNSS is unavailable.  We also found signals useful
 for integrity checks on other timekeeping signals.
 
 Key innovative steps:
+
 1) Conducting metro-area observations of SoOP to form a survey, using
    GNSS-calibrated time stamping SDRs
 2) Creating a taxonomy for SoOP as timekeeping signals: classes,
    per-signal metrics, per-site class properties, and roles in accurate
    timekeeping
-3) Separating properties of the signals themselves from the properties
-   of a class of signals arriving at a receiving site
-4) Definition of timekeeping roles for such signals.
+3) Defining a cell size, span, and UTC anchor for signal classes to
+   assess possible combinations for cold-bootstrapping clocks
+4) Pairwise testing of transmitters for a shared reference and finding
+   none
 
 Significance.
 
