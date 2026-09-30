@@ -1,12 +1,38 @@
 [Unit]
 Description=BBG PoC clock: verify time source, step PHC once to TAI, arm PEROUTs, hand to servo
-After=network-online.target ntpsec.service chrony.service
+Documentation=https://github.com/bobvan/BBGresearch
+# The script needs the network for the NTS gate...
+After=network-online.target ntpsec.service
 Wants=network-online.target
+# ...and it needs /dev/ptp0, which does not exist until the i210 driver has bound eth1.
+# Without this the unit can start before the PHC exists and die on open('/dev/ptp0').
+After=sys-subsystem-net-devices-eth1.device
+Wants=sys-subsystem-net-devices-eth1.device
+# NO ConditionPathExists=/dev/ptp0 ON PURPOSE. A failed Condition makes systemd SKIP the
+# unit, and a skipped unit is silent -- it looks identical to a host that booted fine but
+# happens to be undisciplined. If the PHC is missing we want the script to CRASH and the
+# unit to show `failed`, because that is the state someone will actually notice. Same
+# reasoning as 'a safeguard that has only ever passed is not evidence'.
 
 [Service]
+# Type=simple is correct BECAUSE bbg-startup.py ends in os.execv() into
+#   flock -n /home/bob/.servosup.lock /bin/bash /home/bob/servosup.sh
+# so this unit's MAIN PID becomes the servo supervisor and the unit stays
+# active for as long as the servo runs. Consequences, deliberate:
+#   - `systemctl stop bbg-startup` stops the servo. The unit OWNS the PHC discipline.
+#   - `systemctl status` shows whether this host is disciplined at all.
+#   - flock -n means a restart while a servo already runs FAILS LOUDLY instead of
+#     putting two servos on one PHC (four were observed on 2026-09-30).
 Type=simple
 ExecStart=/usr/bin/python3 -u /home/bob/bbg-startup.py
+# Restart=no ON PURPOSE. A restart re-runs the whole startup including a PHC STEP,
+# and the charter allows exactly one step, at startup. servosup.sh already retries
+# tm2servo internally and deliberately gives up after 3 failures in under 120 s;
+# that give-up must stay visible as a failed unit, not be papered over by systemd.
 Restart=no
+# The script waits up to 600 s for the NTS gate. Type=simple has no start timeout,
+# but say so explicitly so a future edit to Type= does not silently introduce one.
+TimeoutStartSec=infinity
 StandardOutput=append:/home/bob/bbg-startup.log
 StandardError=append:/home/bob/bbg-startup.log
 
