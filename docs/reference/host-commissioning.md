@@ -111,6 +111,37 @@ rules from that exchange, adopted here:
    −40…+85 °C, `dtoverlay=i2c-rtc,ds3231`); for an indoor box the **Pi 5 onboard RTC with the ML2020 on J5** is enough
    (uncompensated — it swings with temperature). ⚠ Many DS3231 breakouts (ZS-042) trickle-charge the cell: fit a LIR2032 or
    remove the charge path; a CR2032 there is a leak/rupture hazard.
+⚠ **CAVEAT ON ITEM 2 — an I2C RTC binds too late to seed a PHC (Caleb, measured 2026-09-30;
+wording agreed with the ntp agent).** MEASURED on NewHat (Pi 5 + Intel i210), one boot:
+
+```
+[ 4.6118] igb 0001:01:00.0: added PHC on eth1      <- seeds SYSTIM from ktime_get_real_ts64()
+[ 5.0239] rtc-ds1307 1-0068: setting system clock to 2026-09-30T19:16:56 UTC
+```
+
+igb seeds the PHC **0.41 s before** the RTC corrects the clock, so the PHC inherits pre-RTC time:
+`PHC − REALTIME = −1,377,134 s`, **15.94 days stale** — the exact bug the RTC was fitted to fix.
+The seed epoch computes to 2026-09-14 20:44:41 UTC against the frozen timesync stamp's 20:44:39.
+The Pi 5 **onboard** RTC binds at **0.4359 s**, before igb, and does seed the PHC correctly.
+
+**So item 2 has an axis beyond tempco: on a PHC-carrying host the onboard RTC is early enough and
+an I2C RTC is not.** ⚠ **Do NOT try to win the probe-order race** (forcing the I2C RTC earlier via
+initramfs or DT) — fragile, and igb is already at 4.6 s. The governing rule is **item 3, not a
+better RTC choice**:
+
+> **A DS3231 fixes the system clock and the tempco, but does NOT seed a PHC in time. Any PTP host
+> must correct the PHC from a daemon regardless of which RTC it carries.**
+
+The RTC recommendation in item 2 stands for the *system* clock; it simply does not reach the PHC.
+Shipped fix: `tools/node/bbg-startup.service`, installed and enabled on NewHat 2026-09-30 — it
+steps the PHC once from the corrected clock after the NTS gate passes.
+
+⚠ **And the ZS-042 trickle-charge warning in item 2 does not apply to a welded-cell 3V3 module.**
+NewHat's is one: powered from **3V3** (the trickle circuit undercharges rather than delivering
+4.67 V), **no AT24C32 at 0x57** so it is not a ZS-042 at all, and its cell is **welded in** — there
+is no CR2032 to mishandle. The warning stays as a general caution for *ZS-042 boards with a
+user-fitted CR2032*. (Confirmed by the ntp agent, who wrote the original warning.)
+
 3. **Do not let a subsystem seed off an unsynced clock.** The PHC inheriting CLOCK_REALTIME at igb reset is our instance;
    MadHat gates ts2phc on the kernel TAI being set for the same reason. A pure resolver runs no PHC and is immune.
 
@@ -122,6 +153,20 @@ anchor) and consumes NTS only from external upstreams — so there is no interna
 Bob's, and the agent does not vouch for that specific list.
 
 **Second round (same day), four more from the ntp agent, adopted:**
+
+⚠ **SCOPE CORRECTION 2026-09-30 (ntp agent, second exchange).** Items 1 and 4 were being carried
+as one fix and they are two, with different scopes — worth keeping distinct so nobody adds a
+needless `/etc/hosts` entry for a source that never needed a name:
+
+| | what it is | scope |
+|---|---|---|
+| **the actual dns4/ntp6 fix** | **(a) `iburst` on every `server` line** — that alone cut cold start **~7 min → ~20 s** — **plus (b) the M600 pinned by IP with `prefer`** | dns4 needed **no** `/etc/hosts`, because the M600 is a plain *internal* NTP source with no name requirement |
+| **item 4, the generalization** | `/etc/hosts` for a source that MUST keep its name (NTS-KE needs it for SNI and certificate matching) | derived *afterwards*; applies to named/NTS sources only |
+
+So: **by-IP + iburst = the dns4 fix; `/etc/hosts` = its extension to named sources.**
+⚠ **And `iburst` is the cheap half we had not applied.** NewHat's five lab `server` lines carry
+`iburst`; its **public NTS lines did not**, which is why `bbg-startup`'s gate waited **251 s** in one
+run and **>370 s** in another.
 
 4. **`/etc/hosts` is the by-IP pin for a source that must keep its name.** NTS-KE needs the name for SNI and certificate
    matching, but "needs a name" is not "needs a resolver": put the bbgnd's (or the public NTS server's) name → IP in
