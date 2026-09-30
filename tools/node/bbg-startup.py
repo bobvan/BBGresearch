@@ -17,7 +17,7 @@ and says so, rather than serving a clean-looking wrong second (the wrong-second 
 
 Run as root. Idempotent: re-running re-steps, which is exactly what a second boot needs.
 """
-import ctypes, os, struct, subprocess, sys, time, termios
+import ctypes, os, re, struct, subprocess, sys, time, termios
 
 PTP = "/dev/ptp0"
 GNSS = "/dev/serial/by-id/usb-u-blox_AG_-_www.u-blox.com_u-blox_GNSS_receiver-if00"
@@ -44,12 +44,59 @@ def decide(nts_synced, gnss_utc, realtime, agree_s=AGREE_S):
 
 # ------------------------------------------------------------------ sources
 def nts_synced():
+    """Is there a TRUSTWORTHY BOUND on the system clock's gross error?
+
+    ⚠ THIS NO LONGER GATES ON `timedatectl NTPSynchronized`, AND THAT IS A BUG FIX, NOT A
+    RELAXATION. MEASURED on NewHat 2026-09-30: that flag reports the INVERSE of the kernel's
+    STA_UNSYNC bit, and the kernel clears STA_UNSYNC only when ntpd reports a small maxerror.
+    On a host whose only reachable sources are WAN NTS peers with ~55 ms jitter, maxerror sits
+    pinned at ntp's 16 s MAXDISPERSE ceiling (read directly: adjtimex status=0x0041, i.e.
+    STA_PLL set AND STA_UNSYNC set, maxerror=16,000,000 us). So the flag is not slow here --
+    it can NEVER become true, and this gate could never pass. It timed out at its full 600 s
+    on a genuine cold boot and left the node undisciplined with pins NONE and the PHC 15.9
+    days stale. An unreachable gate is not a safe gate; it is a node that never starts.
+
+    What we ask instead is the question the gate actually needs answered -- "is my clock
+    bounded, so it is safe to authorise ONE step?" -- via peer agreement (`ntsgate`,
+    formulation from the homelab's ntp agent): >=4 reachable NTS peers agreeing within a
+    generous window, median-based so one falseticker cannot drag it, and high-delay peers
+    trimmed on UNCERTAINTY rather than on their opinion.
+
+    ⚠ A PASS HERE STILL DOES NOT MEAN THE CLOCK IS RIGHT -- it means the error is measurable
+    and bounded. `decide()` remains the thing that refuses, and its GNSS cross-check is
+    unchanged and still does the real work of catching a wrong second.
+    """
+    # ntpd's OWN state, logged for the record. leap 11 = unsynchronised alarm.
+    leap = None
     try:
-        out = subprocess.run(["timedatectl", "show", "-p", "NTPSynchronized", "--value"],
-                             capture_output=True, text=True, timeout=10).stdout.strip()
-        return out == "yes"
+        rv = subprocess.run(["ntpq", "-c", "rv 0 leap,offset"],
+                            capture_output=True, text=True, timeout=10).stdout
+        m = re.search(r"leap=(\d+)", rv)
+        leap = m.group(1) if m else None
     except Exception:
-        return False
+        pass
+    try:
+        td = subprocess.run(["timedatectl", "show", "-p", "NTPSynchronized", "--value"],
+                            capture_output=True, text=True, timeout=10).stdout.strip()
+    except Exception:
+        td = "?"
+
+    try:
+        sys.path.insert(0, "/home/bob")
+        import ntsgate
+        ok, m_ms, bound_ms, d = ntsgate.measure()
+    except Exception as e:
+        log("  gate: ntsgate unavailable (%s) -- FALLING BACK to timedatectl" % e)
+        return td == "yes"
+
+    log("  gate: ntsgate ok=%s  clock error %s  bounded +/-%s  agreeing=%d  "
+        "[ntpd leap=%s, timedatectl=%s, logged not gated]"
+        % (ok, "n/a" if m_ms is None else "%+.1f ms" % m_ms,
+           "n/a" if bound_ms is None else "%.0f ms" % bound_ms,
+           d.get("n_agree", 0), leap, td))
+    for note in d.get("notes", []):
+        log("  gate: " + note)
+    return bool(ok)
 
 def gnss_utc(dev, secs):
     """Minimal NAV-PVT reader: returns the first valid (date+time) UTC as a unix float, or None."""
