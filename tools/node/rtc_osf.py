@@ -16,16 +16,27 @@ Two independent methods here, neither needing a package:
   METHOD A (exact, needs /dev/i2c-N): read register 0x0F over I2C_SLAVE_FORCE, which
   is how you address a device a kernel driver has claimed. Read-only single byte.
 
-  METHOD B (proxy, needs only /dev/rtcN): issue RTC_RD_TIME. The ds1307 driver
-  REFUSES to report a time while OSF is set and returns EINVAL. So EINVAL <=> OSF set,
-  and a successful read implies OSF clear. This needs no I2C access at all and works
-  even where /dev/i2c-N was never created -- the only method available on a host with
-  I2C char devices missing.
+  METHOD B (proxy, needs only /dev/rtcN): issue RTC_RD_TIME. At DRIVER PROBE the
+  ds1307 driver refuses to report a time while OSF is set and returns EINVAL. This
+  needs no I2C access at all and is the only method available where /dev/i2c-N was
+  never created.
 
-⚠ Method B is a PROXY and only in one direction: a successful read means the driver was
-satisfied, which implies OSF clear. Do not read a FAILED read as "cell dead" without
-checking errno is EINVAL specifically -- EACCES (not root) and ENODEV look nothing like
-a flat battery but would fail just as hard.
+⚠⚠ **METHOD B IS A BOOT-TIME PROXY ONLY. ON A LONG-UP HOST A CLEAN B RESULT PROVES
+NOTHING** (ntp agent, measured on dns4 2026-09-30, and it is why this tool prints
+uptime). An earlier version of this docstring said "EINVAL <=> OSF set" flatly, with no
+slot for the conditions -- and it is FALSE at runtime. Mechanism: the kernel's periodic
+RTC sync and shutdown writes keep rewriting valid time into the chip, and the driver's
+RUNTIME read path does a range/validity check, NOT an OSF check. So on a host up for
+weeks, RTC_RD_TIME reads those rewritten registers and succeeds **while the OSF latch is
+still set from before**. Measured on dns4, up since Aug-14: method A read 0x8A (OSF=1)
+while method B returned the correct current time and would have reported OSF clear.
+
+  **On a host with meaningful uptime, method A (direct register) is the ONLY ground
+  truth.** B is trustworthy only at/near boot, or on a freshly re-probed driver.
+
+⚠ And B is one-directional even at boot: do not read a FAILED read as "cell dead"
+without checking errno is EINVAL specifically -- EACCES (not root) and ENODEV look
+nothing like a flat battery but would fail just as hard.
 """
 import ctypes, errno, fcntl, os, struct, sys
 
@@ -78,7 +89,15 @@ def osf_via_rtc_ioctl(dev="/dev/rtc0"):
 
 def main():
     bus = int(sys.argv[1]) if len(sys.argv) > 1 else 1
+    up = None
+    try:
+        up = float(open("/proc/uptime").read().split()[0])
+    except OSError:
+        pass
     print(f"DS3231 oscillator-stop flag, stdlib only (bus {bus})")
+    if up is not None:
+        warn = "  <- long uptime: METHOD B IS NOT AUTHORITATIVE HERE" if up > 3600 else ""
+        print(f"  host uptime: {up:.0f} s ({up/3600:.2f} h){warn}")
 
     val, err = osf_via_i2c(bus=bus)
     if err:
@@ -99,7 +118,16 @@ def main():
 
     if err is None and ok is not None:
         agree = (((val >> 7) & 1) == 0) == ok
-        print(f"  methods {'AGREE' if agree else 'DISAGREE -- investigate, do not pick one'}")
+        if agree:
+            print("  methods AGREE")
+        else:
+            print("  methods DISAGREE.")
+            print("  -> TRUST METHOD A. B's premise (driver refuses the time while OSF is set)")
+            print("     holds at DRIVER PROBE, not at runtime: the kernel's periodic RTC sync")
+            print("     rewrites valid time into the chip, and the runtime read path checks")
+            print("     RANGE, not OSF. So B can read fine with the OSF latch still set.")
+            if up is not None and up > 3600:
+                print(f"     This host has been up {up/3600:.1f} h, which is exactly that case.")
     print("\n  Reminder: OSF==0 only means something across a GENUINE mains-off. A warm")
     print("  reboot never removes RTC power, so it cannot distinguish a holding cell")
     print("  from a batteryless RTC.")
