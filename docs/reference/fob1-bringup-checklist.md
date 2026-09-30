@@ -454,7 +454,48 @@ fixed (§4) but a remote site with no hands still needs a fallback.
 against an 8.0 dB gate; PPS parity split +14.4 to +35.1 dB against +1.1 disarmed). So `bbg-startup`'s boot arming is real in
 the RF, not just in the pin dump, and SDP0 is emitting and reaching both converters.
 
-⚠ **DO BEFORE DEPARTURE (physical, cheap now and impossible at FoB1): pad the U leg's comb, or high-pass it.** The DC-tuned
+⚠ **DO BEFORE DEPARTURE — THE CONCRETE PART: REPLACE THE U LEG'S 3 dB PAD WITH A SERIES 15 pF
+C0G CAPACITOR.** "High-pass it" is not actionable at a bench at midnight, so here is the value and
+why. A series C between the 50 Ω splitter leg and the 50 Ω combiner port gives
+`f_c = 1/(2π·100·C)`; attenuation is `20·log10(100/|100 − j/ωC|)`:
+
+| C (C0G) | f_c | 0.5 MHz | 1 MHz | 10 MHz | 519 MHz |
+|---|---|---|---|---|---|
+| 10 pF | 159 MHz | −50.1 dB | −44.0 dB | −24.1 dB | **−0.39 dB** |
+| **15 pF** | **106 MHz** | **−46.5 dB** | **−40.5 dB** | **−20.6 dB** | **−0.18 dB** |
+| 22 pF | 72 MHz | −43.2 dB | −37.2 dB | −17.3 dB | −0.08 dB |
+
+Any of the three works — use what is in the drawer; 15 pF is the middle. **C0G/NP0, not X7R**, whose
+capacitance is voltage- and temperature-dependent and would make the corner move with the weather at
+an outdoor site.
+
+**Net against the 3 dB pad it replaces: −37.5 dB at MF, +2.8 dB at UHF.** Both directions are the
+ones wanted, which is why this single part fixes two problems at once:
+* **The clip.** NESDR1 needs **19.6 dB** to reach BBG0's headroom (rms 0.780 vs 0.082); 15 pF
+  delivers 40.5 dB at 1 MHz and 46.5 dB at 0.5 MHz. Decisive, with margin.
+* **UHF.** The U leg's whole purpose is UHF and it gains 2.8 dB — the *only* passive change tonight
+  that improves UHF rather than trading it away.
+
+⚠ **Do NOT fit one on the L leg.** BBG0 reads rms 0.082 with 0.000 % clip at DC and *needs* its MF
+comb for the MF/HF calibration work. The clip is a U-leg problem only.
+
+⚠ **AND DO NOT SWAP THE RESISTIVE SPLITTER FOR A WILKINSON — decided 2026-09-30, `5922dd1`.** Loss
+is not the objection (S21 is a measured −2.6 dB at 10 MHz, and a Wilkinson cannot become *lossy*
+below band; it degenerates toward a tee). The objections are: (a) the only END-TO-END comb test of
+these parts on this bench **never delivered the insertion-loss advantage at any of 8 frequencies**
+and read 12.8 and 14.2 dB WORSE at 500.5 and 700.5 MHz — inside the design band, unexplained by the
+single-divider sweep; (b) the page's un-refuted warning that a quarter-wave structure adds an
+**unmeasured group-delay term to the comb path**, and band group delay (30–65 ns over 8.75 MHz,
+repeatable to 1–3 ns) is a published measurand; (c) it risks the WORKING L leg to improve an
+already-broken U leg. An SMA tee is also out: 25 Ω moves the characterised nonlinear driver to an
+uncharacterised operating point and its zero isolation couples the two receivers' chains.
+
+**After fitting: re-prove the comb at HF AND VHF/UHF** (every SMA on this branch is torqued, and the
+chain has flipped twice on mechanical events alone), re-run the **DC-tuned** clip check on BOTH
+dongles, and tell Survey the moment it changes — she will treat run7 as two segments rather than
+pretend it is homogeneous.
+
+*Superseded phrasing:* pad the U leg's comb, or high-pass it. The DC-tuned
 clip check found **NESDR1's Q branch at full scale 52 % of the time** on the U leg's 3 dB comb pad (rms 0.78 against BBG0's
 0.082 on the L leg's 20 dB pad), while the *same* dongle reports clip 0.000 % at 6.432 and 10 MHz — the blindness the
 DC-tuned rule exists for. Until it is padded, **every NESDR1 direct-sampling amplitude is void** (presence survives hard
