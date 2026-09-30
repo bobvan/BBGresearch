@@ -216,6 +216,18 @@ anything before 2026-09-22 is NewHat, and between 09-22 and 09-27 is MadHat.
   *coherent* — there is no grammatical tell, and the error surfaced only because acting on it
   produced an instruction the other agent could refute. Same family as δ-vs-ε_duty and bare σ:
   one word, two quantities, and the camouflaged direction is the one that still makes sense.
+- **Per-receiver claim vs per-leg claim** — a measurement made *at a receiver* supports a claim about **that receiver's
+  converter**, and a claim about **which leg carries what** only if the legs are isolated. **A resistive split never isolates
+  them**, so on this bench the two claims come apart by construction. MEASURED instance, 2026-09-30: the 1 Hz square was
+  proven present at *both* dongles' converters (parity split +14.4 to +35.1 dB against +1.1 disarmed), and Bob's topology then
+  showed the PPS is **cabled to one leg only** — the other receiver was seeing it couple through the shared splitter. Reported
+  as "PPS on both legs" it would have entered the record as a cable that does not exist.
+  **So write the receiver into the sentence** (*"present at NESDR1's converter"*), never the leg, unless a per-leg measurement
+  exists — an isolation measurement, or a toggle of that leg alone. Same shape as **a pad value in the record is unverified
+  until stepped** (Survey's generalisation): in both cases the record names a topology while the measurement only constrains a
+  sum, and in both the honest form is to name the configuration inside the claim. ⚠ It cuts the other way too, and that
+  direction is the camouflaged one: an *absence* at one receiver does not clear its leg either, because the same coupling can
+  be cancelled by a combiner's phase — only a per-leg toggle settles presence OR absence per leg.
 - **Operating envelope** — the region of gain/level/rate settings inside which a receiver's
   characterisation is valid. `prerun` should assert it; **ADC peak < 0.4** is the RSPduo's.
 - **Sites — the FoB scheme** — observation sites are named **FoB*n*** ("Friend of Bob"), numbered as
