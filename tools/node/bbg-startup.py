@@ -57,9 +57,22 @@ def gnss_utc(dev, secs):
         fd = os.open(dev, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
     except OSError:
         return None
+    # ⚠ FULL RAW MODE. The first version disabled ECHO only and left CANONICAL mode on, so
+    # reads waited for a line terminator that binary UBX never sends: NAV-PVT was arriving at
+    # 5 messages per 12 s and the reader saw nothing, so the GNSS cross-check silently fell back
+    # to SINGLE-SOURCE with a 24-SV 3D fix at tAcc 26 ns available. A safety gate that degrades
+    # silently is worse than one that fails, so this is the fix, not a workaround.
     try:
-        attr = termios.tcgetattr(fd); attr[3] &= ~termios.ECHO; termios.tcsetattr(fd, termios.TCSANOW, attr)
-    except termios.error:
+        a = termios.tcgetattr(fd)
+        a[0] &= ~(termios.IXON | termios.IXOFF | termios.ICRNL | termios.INLCR | termios.IGNCR
+                  | termios.BRKINT | termios.INPCK | termios.ISTRIP)
+        a[1] &= ~termios.OPOST
+        a[2] = (a[2] & ~(termios.CSIZE | termios.PARENB)) | termios.CS8
+        a[3] &= ~(termios.ECHO | termios.ECHONL | termios.ICANON | termios.ISIG | termios.IEXTEN)
+        a[6][termios.VMIN] = 0
+        a[6][termios.VTIME] = 0
+        termios.tcsetattr(fd, termios.TCSANOW, a)
+    except (termios.error, OSError):
         pass
     buf = b""; end = time.time() + secs
     try:
@@ -124,8 +137,30 @@ def main():
         log("REFUSING: post-step offset off by %+.3f s -- not arming, not serving" % (off - TAI_UTC)); return 3
     arm(1, 1, 32000); arm(0, 0, 1)
     log("PEROUTs armed with --align: SDP1 32 kHz comb, SDP0 1 Hz PPS  (RULE 1: prove from the RF separately)")
+
+    # ⚠ THE FOURTH STEP, WHICH THE FIRST VERSION OMITTED. The documented order (2026-09-28) is
+    # step to an integer UTC offset -> arm with --align -> FINE-STEP from TM2 -> close the loop.
+    # Without the fine-step the TM2 phase still carries the SDP0 pulse-path delay (~4-6 ms), and
+    # `run` tries to servo that out: measured a -242 ppm excursion and multi-ms ringing on a
+    # delay-limited loop. With it, the loop started at 3.5 us and walked monotonically in.
+    # `step` needs the serial port to itself, so nothing may hold it here.
+    log("fine-step from TM2 (nulls the pulse-path delay before the loop sees it)")
+    p = subprocess.run([sys.executable, "/home/bob/tools/tm2servo.py", PTP, GNSS, "step"],
+                       capture_output=True, text=True, timeout=180)
+    for line in (p.stdout + p.stderr).strip().split("\n"):
+        if line.strip():
+            log("  step: " + line.strip())
+    if p.returncode != 0:
+        log("fine-step did not complete; the loop will pull in from the pulse offset instead")
+
     log("handing to servosup.sh (frequency-only from here; no further steps)")
-    os.execv("/bin/bash", ["/bin/bash", "/home/bob/servosup.sh"])
+    # ⚠ UNDER flock, so a supervisor already running is not duplicated. Two servos on one PHC
+    # each apply their own correction and the loop appears wildly unstable -- observed tonight,
+    # 4 processes on one clock. And NEVER `rm` the lock file to "reset" it: a fresh file is a
+    # fresh inode, the old holder's lock no longer conflicts, and the exclusion silently stops
+    # working. That is how the duplicates arose.
+    os.execv("/usr/bin/flock", ["/usr/bin/flock", "-n", "/home/bob/.servosup.lock",
+                                "/bin/bash", "/home/bob/servosup.sh"])
 
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "--selftest":
