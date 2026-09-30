@@ -75,6 +75,28 @@ Present-on-both is consistent with SDP0 cabled to one combiner, to both, or to n
 doing the work. **The wiring question stays open and is Bob's to answer;** the measurement only
 forecloses "SDP0 is dead or disconnected from everything".
 
+### ✅ ANSWERED 2026-09-30 22:2xZ — Bob's topology, via Caleb and Survey (`run7/AMENDMENT-1.txt`)
+
+**BBG0's L leg carries the comb PLUS a CABLED, UNPADDED PPS. NESDR1's U leg is comb-only by design.** So NESDR1's
++21.78 / +14.40 dB parity split **is coupling through the shared resistive splitter** — the possibility hedged above, now
+confirmed as the stated topology rather than left as one of three.
+
+Two consequences, and one note on why the hedge was load-bearing:
+
+- **The hedge was the difference between a record that is right and one that asserts a cable that does not exist.** Reported
+  without it, "PPS present on both legs" would have entered the record as a PPS feed on the U leg; the measurement never
+  supported that, only "the square reaches both converters". Presence-on-a-receiver and presence-on-a-leg are different
+  claims whenever the legs are joined — and a resistive splitter always joins them.
+- **LEVEL BUDGET: the PPS is now UNPADDED where the old chain had 3 dB** (Survey). Every pre-rebuild PPS level figure
+  therefore **understates this chain by ~3 dB on the L leg**, and `injector-level-budget`'s PPS numbers need that correction
+  applied or re-measurement before they are quoted against this build.
+- **Measured, and worth recording because it is the opposite of what the standing warning predicts:** the unpadded PPS did
+  **not** overload BBG0 — tuned to DC it reads rms 0.082 with **0.000 %** of samples above even 0.90, while NESDR1's padded
+  comb leg rails at 52 %. The standing caution is that a 3V3 square through only 6 dB puts +4…+11 dBm at a dongle, so an
+  unpadded 1 Hz square not overloading anything wants an explanation; the plausible one is that the input network rejects
+  a 1 Hz square's flat portions and passes only its edges, leaving little power. **That mechanism is NOT established here**
+  (`dongle-input-impedance` is the place to settle it) — the measurement is the datum, the reason is a hypothesis.
+
 ## Result 3 — ⚠ the DC-tuned clip check: NESDR1's Q branch is RAILED 52 % OF THE TIME by its own 3 dB comb pad
 
 Tuned to **DC**, `direct=2`, 1 s and re-confirmed at 0.5 s in a second process:
@@ -130,6 +152,7 @@ A statistic that fails in both directions at its own threshold is not a gate at 
 
 - **The comb at VHF/UHF.** These were direct-sampling HF tunes. The U leg carries the UHF whip and
   its comb at 519 MHz is untested tonight (Caleb's item, ~15 min with the bench up).
-- **The PPS cable path** (Result 2) — Bob's answer only.
+- ~~The PPS cable path (Result 2)~~ — **answered, see Result 2's amendment:** cabled and unpadded to BBG0, absent by design
+  on NESDR1's leg.
 - **The pad values as levels** (Result 1) — stepping only.
 - **Anything about NESDR1's direct-sampling levels** (Result 3).

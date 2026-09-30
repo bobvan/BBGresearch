@@ -450,6 +450,11 @@ DC-tuned rule exists for. Until it is padded, **every NESDR1 direct-sampling amp
 limiting; levels, ratios and sidebands do not), which includes the LF/MF/HF rows of any survey run. The alternative, if the U
 leg is UHF-only by design, is to stop capturing direct-sampling rows on NESDR1 and record that as the design.
 
-Still open at departure: the comb at **VHF/UHF** on the U leg (untested; ~15 min with the bench up), the **PPS cable path**
-(unrecorded in the rebuild — Bob's answer only; presence is proven, topology is not), and the **pad values as levels**
-(stepping only).
+**PPS path ANSWERED by Bob the same evening:** BBG0's leg carries the comb plus a **cabled, UNPADDED** PPS; NESDR1's leg is
+comb-only by design, so its parity split was coupling through the shared splitter. ⚠ Two things follow: the PPS carries **no
+pad where the old chain had 3 dB**, so every pre-rebuild PPS level figure understates this chain by ~3 dB on the L leg
+(`injector-level-budget` needs the correction or a re-measurement); and the unpadded PPS did **not** overload BBG0 at DC
+(rms 0.082, 0.000 % clip), which is worth knowing but is not yet explained.
+
+Still open at departure: the comb at **VHF/UHF** on the U leg (untested; ~15 min with the bench up) and the **pad values as
+levels** (stepping only).
