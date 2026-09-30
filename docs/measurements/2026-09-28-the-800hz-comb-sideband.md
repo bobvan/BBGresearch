@@ -645,3 +645,43 @@ The sentence in draft 5 — *"predictable from quantities calibration already me
 demonstrated in its strongest form: the beat's location is predicted from the comb slope alone, in
 the same capture, to 0.02 ppm, and the per-dongle separation (11.6 Hz predicted, 12.96 measured) is
 predicted from the pilot-based crystal offsets. Nothing about it is fitted after the fact.
+
+---
+
+## 2026-09-30 — MF clipping on NewHat is the COMB's doing on BBG0, and comb-on-a-hot-antenna on NESDR1
+
+Bob asked about the comb pad before FoB1 (10 dB now; round values only). The question it turns on is
+whether the MF saturation recorded on 09-28 comes from the comb or the antenna. **Measured by toggling
+the comb driven→driven (32 kHz ↔ 1 Hz on SDP1, never `NONE`), MF 1 MHz, `direct=2`:**
+
+| dongle | comb | ADC peak | clip % |
+|---|---|---|---|
+| BBG0 (72 cm whip) | 32 kHz ON | **1.2035** | **0.473** |
+| BBG0 | 1 Hz (driven OFF) | **0.0337** | 0.000 |
+| NESDR1 (14.4 cm whip) | 32 kHz ON | **1.4142** (railed) | **22.9** |
+| NESDR1 | 1 Hz (driven OFF) | **1.2084** | 0.001 |
+
+**BBG0's MF clipping is entirely the comb** — the antenna contributes 0.034 of full scale. **NESDR1's
+antenna alone is at 1.21** (its Q-branch is much hotter at MF, as measured 09-27: 114/93 vs 21/23 LSB),
+and the comb on top rails it. So on NewHat as built, **every MF/AM capture is corrupted by our own
+instrument on one dongle and by antenna-plus-instrument on the other.** That is the survey's AM rows.
+
+**Consequence for the pad, with round values only (3 / 10 / 20 / 30 dB):**
+
+| pad | BBG0 MF peak (comb-dominated, scales with pad) | HF lines over median (now 30–40 dB) | UHF comb (now a 5.6 dB fold at 519 MHz) |
+|---|---|---|---|
+| 10 (now) | 1.20 — clipped | 30–40 dB | marginal |
+| **20** | **~0.38 — clean, 8 dB of headroom** | **~20–30 dB, fine** | **~−4 dB — likely lost on a whip** |
+| 30 | ~0.12 | ~10–20 dB, marginal for fits | gone |
+
+**Recommendation: 20 dB for FoB1.** It unclips BBG0's MF outright, takes NESDR1 from railed to
+marginal (its residual 1.21 is the antenna and needs an antenna-side attenuator or a shorter whip,
+which no comb pad can fix), keeps HF comb lines strong enough for every fit in this record, and costs
+the UHF comb — which at FoB1 matters less than clean MF/HF: the ATSC pilots are measured against GPS
+truth through the pilot itself, and the comb's UHF role (the tick and the beat) is closed.
+
+Everything closed today (tick, beat, null) was at 10 dB. None of it depends on the pad: the beat's
+frequency is pad-independent by construction (28.8 MHz × a rate difference), and the tick is read from
+`f_m`'s position, not its level. δ is the one thing a pad change touches (distortion ∝ level^−1.69, so
+more pad degrades it) and δ is not planned at FoB1; it wants a round-value SWEEP at FoB0 later, not a
+single setting now.
