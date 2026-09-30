@@ -118,6 +118,9 @@ The homelab serves no internal NTS (trusted, symmetric LAN; plain NTP mesh with 
 anchor) and consumes NTS only from external upstreams — so there is no internal-NTS config to copy; the mesh *client* pattern
 (IP-pinned stratum-1 prefer+iburst → mesh peers → biased NTS externals → tight restrict lines) is the one to reuse.
 
+*Attribution scope:* items 1–7 are the ntp agent's; the public NTS server list above them and its per-server annotations are
+Bob's, and the agent does not vouch for that specific list.
+
 **Second round (same day), four more from the ntp agent, adopted:**
 
 4. **`/etc/hosts` is the by-IP pin for a source that must keep its name.** NTS-KE needs the name for SNI and certificate
@@ -133,6 +136,14 @@ anchor) and consumes NTS only from external upstreams — so there is no interna
    reachable, but (a) bound their power with the RTC and a sane step limit, so a spoofed plain source cannot move the clock
    beyond what the RTC says is plausible — the RTC bounds the attack as well as the gap; (b) never `prefer` a plain source over
    authenticated NTS, so once NTS is up it dominates and the anchor is decoration.
+   ⚠ **Rider (ntp agent): `ntpsec -g` and "the RTC bounds a boot-time spoof" are mutually exclusive.** `-g` permits ONE
+   unlimited step at startup regardless of `tinker panic`, so a node with `-g` accepts an arbitrarily large first correction
+   from whatever source it first trusts — a spoofer included; the step limit does not bind the first step. Choose per node:
+   **high spoof-risk node with a reliable RTC (the outdoor node): drop `-g`, tighten `tinker panic` to a few minutes** — the
+   RTC seeds a close-enough clock, legitimate sources fall inside the threshold, a wild spoofed time is rejected, and the RTC
+   genuinely bounds the attack; **cost:** if the RTC battery dies and the box boots at 1970, ntpsec refuses the step and will
+   not sync unattended. **Availability-first node (a lab host): keep `-g`** and accept the boot-window exposure. Item 1's
+   "`-g` is the step policy" is therefore the availability-first setting, not a universal one.
 7. **Never mix leap-smeared and non-smeared sources.** Google and Meta smear the leap second over a day; NIST, Cloudflare and
    most pool servers do not. Mixing them plants a persistent sub-second disagreement the clustering fights around a leap. One
    lane for the whole set.
