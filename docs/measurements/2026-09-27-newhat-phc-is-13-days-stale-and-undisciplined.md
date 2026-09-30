@@ -138,3 +138,59 @@ disagreed and wrong about why.** It attributed the spread to a slewing reference
 servo. The actual cause was a time-base error in one estimate; with that fixed, the remaining
 methods agree to 0.05 ppm and the quantity is well determined after all. **"They disagree, so quote
 a range" was the wrong response — the right one was to find which estimator was broken.**
+
+## ⚠ 2026-09-30 — THE PREDICTION FIRED. NewHat rebooted and the PHC came up 15.2 days behind.
+
+**The 2026-09-28 root-cause analysis predicted "it will recur on every boot, including at FoB1", and
+that the error "grows a day per day". Both confirmed.** NewHat rebooted at **2026-09-30T01:39:08Z**
+(cause not in the journal — the previous boot's log is gone, so unattributed) and the full chain ran
+again, verbatim:
+
+```
+rpi_rtc: registered as rtc0
+rpi_rtc: setting system clock to 1970-01-01T00:00:16 UTC      <- the RTC holds nothing
+/var/lib/systemd/timesync/clock   mtime 2026-09-14 20:44:39Z  <- STILL frozen, 16 days old
+igb 0001:01:00.0: added PHC on eth1                           <- seeded from the restored stale time
+```
+
+| | 2026-09-28 | 2026-09-30 |
+|---|---|---|
+| PHC − REALTIME | −1,138,038 s = **13 d 4 h** | **−1,313,671 s = 15.2 d** |
+| restore-file age | 13 days | **16 days** |
+
+**The offset grew by 2.0 days in 2 days** — the "grows a day per day" prediction, measured. NTS then
+corrected `CLOCK_REALTIME` (`synchronized: yes`) and left the PHC untouched, exactly as before.
+
+Also lost to the reboot, as expected: **both PEROUTs un-armed** (`SDP0`/`SDP1` at `0 0`), `adjfine`
+back to 0, and the servo plus its supervisor gone. The monitor watching for "supervisor gone" fired,
+which is the one failure that would otherwise have been silent.
+
+**Restored:** both PEROUTs re-armed with `--align`, comb proven from the RF at **+24.58 dB**
+discriminant (ADC peak 0.203, unclipped), so the bench is left DEFINED rather than at `func=NONE`.
+
+**NOT restored, deliberately — and this needs Bob.** The PHC is still **15.2 days behind** and is
+neither stepped nor servoed:
+
+- the charter reserves PHC stepping to **`bbgld`**, which does not exist yet, so there is nothing
+  entitled to make the one step this needs (RULE 0: *"if you're held back from your goals by rules,
+  tell Bob"*);
+- and starting `tm2servo` without a step would be actively worse than leaving it: `run` is
+  frequency-only and servos the **sub-second** phase, so it would report a clean lock while the second
+  count stayed 15 days wrong — the wrong-second trap, made to look healthy.
+
+### The durable fix is the seed, not the step — and the hardware is already fitted
+
+`rpi_rtc` **registers successfully** and then reports 1970, which means the Pi 5's RTC is present and
+simply has **no coin cell on its battery header** (or a dead one). So Bob's earlier question — *"do we
+need an RTC on our Pis?"* — has a concrete answer: **the RTC is already there; it needs a battery.**
+With a cell fitted, a reboot lands within seconds of true time, the PHC seeds sanely, and this failure
+mode disappears at its source.
+
+Belt-and-braces, because a coin cell dies silently and this must not fail quietly again:
+
+1. **fit the coin cell** — removes the cause;
+2. **`fake-hwclock`** (saves time hourly and at shutdown, restores at boot) — bounds the error to
+   hours even with a dead cell;
+3. **`bbgld` refuses to serve** until `PHC − REALTIME` is sane — catches whatever the first two miss.
+
+Only (3) is immune to a hardware failure, which is why it belongs in `bbgld` regardless of (1) and (2).
