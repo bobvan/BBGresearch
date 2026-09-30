@@ -107,3 +107,85 @@ energy in lines rather than spread across a continuum.
 Both failures in this session were caught by the same discipline and neither would have been
 caught without it: **switch the injected signal off and repeat.** The false pulse detection
 looked like 10 to 15 σ until the control was run.
+
+---
+
+## Addendum 2026-09-30 — re-read to answer "what is the Wilkinson's loss on the L (MF/HF) leg?"
+
+Bob asked whether swapping the injector's resistive 2-way splitter for a Wilkinson would cost
+the MF/HF leg its comb, and whether we had measured the loss anywhere but one spot. Re-reading
+this page against that question turns up three things, and the third is the one that matters.
+
+### 1. The low-frequency loss IS measured, and it is small
+
+The 2026-09-17 refutation sweep was **1–900 MHz, 801 points, full SOLT** — not a spot check —
+and it reports **S21 flat at −2.4 to −2.9 dB across the entire 10–900 MHz** span, with
+**S11 −10 dB at 10 MHz** ("the match is good from ~350 MHz to at least 900 MHz, which a
+Wilkinson does not below ~350 MHz (−10 dB at 10 MHz)"). So at 10 MHz — the middle of the band
+the delta/linearity/even-odd work lives in (1.3–11.2 MHz) — insertion loss is **~2.6 dB**, and
+the port still accepts power.
+
+Physics bounds the rest: a Wilkinson does not become *lossy* below its design band. Its
+quarter-wave sections go electrically short as f falls, so the structure degenerates toward a
+direct parallel junction bridged by the isolation resistor — i.e. toward a tee, a few dB per
+leg. What degrades below band is the **isolation and the match**, which is exactly what the
+measurements show (isolation 25.6 dB at 519 MHz → 5.7 dB at 100 MHz, S11 −22.5 → −10 dB).
+**There is no mechanism that produces 20 dB of insertion loss at MF.** Bob's proposed
+mitigation — trade any Wilkinson loss against the existing 20 dB L-leg pad — therefore has
+~20 dB of authority against a few dB of exposure, and covers this risk completely.
+
+### 2. What was swept and never written down, and the raw is gone
+
+The sweep covered 1–900 MHz but this page quotes only **10–900 MHz**, at four spot frequencies
+(200/300/519/900). The sub-10 MHz points were measured and never reported, and **no touchstone
+file was kept** — `find` over the repo and `NOTES/` returns no `.s2p`. So a question the
+instrument already answered has to be re-asked on the bench. This is the
+*retain-a-sample-of-the-raw* lesson landing on a VNA sweep rather than on an IQ run: the
+reduction (four numbers in a table) was irreversible, and the question it cannot answer
+arrived three weeks later. **Save the touchstone next time.**
+
+Also unmeasured: the 09-17 sweep recorded **magnitude only**. This page's own surviving
+warning — that a Wilkinson in a broadband *pulse* path is not cleared, because that depends on
+**group delay through the quarter-wave sections** — therefore still stands untested.
+
+### 3. ⚠ The end-to-end RF test never showed the Wilkinson's insertion-loss advantage AT ANY FREQUENCY
+
+This is new analysis of the original table, not a new measurement. A Wilkinson costs ~3 dB per
+leg against a resistive star's ~6 dB, so through the three-stage 2026-09-09 network the
+Wilkinson build should have read roughly **+9 dB better**. Measured, Wilkinson minus resistive:
+
+| comb line | W − R | vs the +9 dB expected |
+|---|---|---|
+| 60.5 MHz | **−8.1 dB** | 17 dB short |
+| 100.5 | **−7.6** | 17 short |
+| 200.5 | **−27.0** | 36 short |
+| 300.5 | **−34.6** | 44 short |
+| 400.5 | **+2.6** | 6 short |
+| 500.5 | **−12.8** | 22 short |
+| 584.5 | **+1.4** | 8 short |
+| 700.5 | **−14.2** | 23 short |
+
+**Eight frequencies, zero deliveries.** The best case (+2.6 dB at 400.5 MHz) is still 6 dB
+short of the expectation, and the pattern is not a band edge — it alternates (worse at 500.5,
+better at 584.5, worse at 700.5), which is the signature of an **interference null** rather
+than a roll-off, consistent with the cascade hypothesis already recorded here. Note
+particularly that **519 and 700 MHz are inside the design band**, where a single divider
+measures S21 −2.44 dB and S11 −22.5 dB, and the network was still 12.8 and 14.2 dB down. The
+single-divider sweep does not explain the end-to-end result.
+
+**Status: OPEN, and it is a disagreement between two of our own measurements.** The component
+sweep favours the Wilkinson; the only end-to-end comb test of these parts on this bench
+disfavours it at 6 of 8 frequencies and never confirms it at any. The number of stages (three
+then, one in any proposed swap) is the obvious confound and the cascade null the obvious
+bridge, but neither is measured. Until it is, **a Wilkinson does not go into the injector** —
+and specifically not into the comb path, whose group delay across the band is a published
+measurand (30–65 ns over 8.75 MHz, repeatable to 1–3 ns) that a quarter-wave structure would
+add an unmeasured term to.
+
+### The measurement that would settle it
+
+1. One divider alone, **0.3–900 MHz**, S21 + S11 + **phase/group delay**, and **keep the .s2p**.
+2. One Wilkinson vs one resistive star **in the actual injector leg**, comb on/off control at
+   519 MHz and at 10 MHz, everything else held (RULE 2: set both SDPs, record the pads).
+3. If (1) and (2) agree, the cascade hypothesis is confirmed and a single Wilkinson is usable.
+   If they disagree again, the divider is not the variable we think it is.
