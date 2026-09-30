@@ -14,7 +14,11 @@ UTC via GPS, not replacing it.
 
 Methodology.
 
-We define ten classes of SoOP:
+We begin by establishing a taxonomy to classify SoOP and measure them.
+Properties of a signal class observed at a receiving site are carefully separated from the measurements of individual signals.
+Classified signals are then evaluated against their potential roles in timekeeping.
+
+The defined classes of SoOP:
 
 1) FM broadcast 19 kHz stereo pilot
 2) AM broadcast carrier
@@ -37,7 +41,7 @@ services specifically intended for timekeeping:
 4) eLoran (not observed)
 5) GNSS
 
-We define a set of eight metrics for each observed SoOP:
+The defined metrics for each observed SoOP:
 
 1) Frequency trueness: Offset of the observable from nominal, measured
    against GNSS (fractional).
@@ -53,7 +57,7 @@ We define a set of eight metrics for each observed SoOP:
 7) Freqency GNSS dependence: If frequency trueness is derived from GNSS (T/F).
 8) Building penetration: (qualitative).
 
-We further define four properties of an SoOP class at a receiving site:
+The defined properties of an SoOP class at a receiving site:
 
 1) Count: Number of observable signals from the class (n).
 2) Signal strength: Relative level measured in decibels over a local
@@ -63,7 +67,7 @@ We further define four properties of an SoOP class at a receiving site:
 4) Availability: Duty cycle and run length of a usable observable;
    diurnal behavior (fraction, s).
 
-The roles we define for SoOP are:
+The defined roles for SoOP:
 
 1) Frequency holdover extension: Continuing to discipline the frequency
    of a local oscillator based on a received SoOP. Depends on frequency
