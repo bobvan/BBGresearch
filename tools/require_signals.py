@@ -51,6 +51,26 @@ COMB_MIN_DELTA_DB = 6.0  # and it must RISE by this much when the comb is switch
 # **So PPS_MIN_SIGMA is a SANITY CHECK, not a gate.** The gate is the DELTA, judged against
 # OFF arms measured in that band at that moment -- which is the only thing that adapts. Any
 # fixed bar has this defect; do not fix it by raising the number.
+#
+# ⚠⚠ AND IT NOW HAS A RECORDED FALSE **NEGATIVE** AT ITS OWN BAR, WHICH IS THE STRONGER HALF
+# OF THE ARGUMENT (the lead, 2026-09-30, NewHat RULE 1 proof before travel). On four HF direct
+# captures where the PPS is UNAMBIGUOUSLY PRESENT -- the parity split measured it at +14.4 to
+# +35.1 dB on the SAME SAMPLES, and Bob has since confirmed SDP0 is cabled into BBG0's
+# combiner with no pad -- `pps_sigma` read:
+#         5.3    5.8    6.2    14.3      every one BELOW PPS_MIN_SIGMA = 15.0
+# Had that night's travel gate been `pps_sigma`, it would have declared the PPS ABSENT on a
+# node where it is present and cabled, and NewHat would have been held back or shipped with a
+# false negative in its record.
+#
+# So the failures are now documented in BOTH DIRECTIONS on this one statistic: a false POSITIVE
+# at 26.0 with the generator off, and a false NEGATIVE at 5.3-14.3 with the pulse plainly there.
+# That is a much stronger case than the 26.0 arm alone, because a bar that only ever reads HIGH
+# can be defended as conservative -- one that errs both ways cannot be defended at all, and no
+# choice of threshold repairs it. **Use `pps_parity_db`**: it keys on the SHAPE of the 50 %
+# square SDP0 is forced to emit and looks where mains is not, so it is decisive from a single
+# ABSOLUTE reading with no toggle -- which also means it needs no re-arm, and therefore does not
+# move the PEROUT epoch to measure it. `pps_sigma` is KEPT for its 91.9-sigma detection history
+# and as a sanity number printed beside the verdict; it must not be a gate in either direction.
 # ⚠ RE-DERIVE THESE IF `decim` CHANGES: the null also rises with the number of fold bins.
 PPS_MIN_SIGMA = 15.0     # ~14 sd above the measured null median; a real pulse is ~1900
 PPS_MIN_DELTA = 8.0      # null-to-null swing is <= 2.5; this is >3x that
