@@ -30,9 +30,55 @@ import numpy as np
 # satellite mask at +-(4000..4900) Hz. Run-specific by timestamp, stated here rather than hard-coded silently.
 SERVO_WINDOWS = [(1790566984.0, 1790593029.0 + 3600.0, 4000.0, 4900.0)]   # (t0, t1, lo_hz, hi_hz) run5 servoed era
 
-def servo_satellite_mask(f, t):
+def f_m_hz(adj_ppb, tick_ns=8.0, f_comb_hz=32000.0):
+    """The sawtooth PM satellite offset from every comb line, DERIVED from the PHC's APPLIED adj -- never a
+    constant (GLOSSARY, f_m). f_m = f_comb * frac((1e9/f_comb/tick_ns)/(1 + adj)), which is 3906.25 at
+    32 kHz on the settled 8 ns tick: 8000.0 Hz at adj = 0, falling ~125 Hz per +1 ppm. Sign convention: adj
+    is POSITIVE-faster as tm2servo logs it (ts2phc's printed freq is the negative of what it applies)."""
+    if adj_ppb is None:
+        return None
+    return f_comb_hz * (((1e9 / f_comb_hz) / tick_ns / (1.0 + adj_ppb * 1e-9)) % 1.0)
+
+def _fold_window(lo_raw, hi_raw, f_comb_hz=32000.0):
+    """Fold an offset window into [0, f_comb/2], where the mask's mirrored test lives. An order past half a
+    spacing is not absent: it appears at (spacing - offset) from the NEXT line, so folding is what makes
+    high orders maskable at all. A window that straddles half a spacing is extended to the half."""
+    half = f_comb_hz / 2.0
+    k = np.floor(lo_raw / f_comb_hz)
+    lo, hi = lo_raw - k * f_comb_hz, hi_raw - k * f_comb_hz
+    if hi - lo >= f_comb_hz:
+        return (0.0, half)
+    if hi > f_comb_hz:                                   # straddles a line: split is not representable, take both ends
+        return (0.0, max(hi - f_comb_hz, f_comb_hz - lo))
+    if hi <= half:
+        return (lo, hi)
+    if lo >= half:
+        return (f_comb_hz - hi, f_comb_hz - lo)
+    return (min(lo, f_comb_hz - hi), half)
+
+def windows_from_adj(rows, margin_hz=200.0, orders=3):
+    """Satellite windows computed from the adj THIS RUN RECORDED (nightscan 'cycle' records carry adj_ppb from
+    the servo log), instead of a hard-coded era window. Returns [] when no adj was recorded, so the caller
+    falls back to the dated SERVO_WINDOWS rather than to a guess.
+
+    ONE WINDOW PER ORDER M = 1..orders, because the sawtooth family splits its power across orders at M*f_m and
+    masking only +-1*f_m leaves the rest in the median (Caleb, 2026-09-30: the known residual under the old fixed
+    mask was an order at k*32 kHz +- 16 kHz, i.e. order 2 at adj = 0, escaping windows written for order 1).
+    The window width scales with M because the adj spread does."""
+    pts = [(r["t"], r["adj_ppb"]) for r in rows if r.get("kind") == "cycle" and r.get("adj_ppb") is not None]
+    if not pts:
+        return []
+    fs = [f_m_hz(a) for _, a in pts]
+    t0, t1 = min(t for t, _ in pts) - 3600.0, max(t for t, _ in pts) + 3600.0
+    out = []
+    for M in range(1, orders + 1):
+        lo, hi = _fold_window(M * min(fs) - margin_hz, M * max(fs) + margin_hz)
+        out.append((t0, t1, max(lo, 0.0), min(hi, 16000.0)))
+    return out
+
+def servo_satellite_mask(f, t, windows=None):
     m = np.zeros(f.shape, bool)
-    for t0, t1, lo, hi in SERVO_WINDOWS:
+    for t0, t1, lo, hi in (SERVO_WINDOWS if windows is None else windows):
         if t0 <= t <= t1:
             ph = f % 32000.0
             for s in (0.0,):
@@ -82,6 +128,8 @@ PILOT = 309_440.6
 def reduce_dir(d):
     rows = [json.loads(l) for l in open(os.path.join(d, "scan.jsonl"))]
     meta = [r for r in rows if r["kind"] == "meta"][-1]
+    # Satellite windows: the run's OWN recorded adj first (run7 on), the dated era windows otherwise (run1-run6).
+    wins = SERVO_WINDOWS + windows_from_adj([r for r in rows if r["t"] >= meta["t"]])
     caps = [r for r in rows if r["kind"] == "cap" and "median_dbp" in r and r["t"] >= meta["t"]]
     psds = {}
     for p in glob.glob(os.path.join(d, "psd_c*.npz")):
@@ -96,7 +144,7 @@ def reduce_dir(d):
         valid = np.ones(nfft, bool); valid[mid - 3: mid + 4] = False
         e = int(nfft * 0.1); valid[:e] = False; valid[-e:] = False
         cm_nom = comb_mask(f); cm_ad, cphase, cscore = comb_mask_adaptive(f, db, valid)
-        cm = cm_nom | cm_ad | servo_satellite_mask(f, r["t"]); v = valid & ~cm
+        cm = cm_nom | cm_ad | servo_satellite_mask(f, r["t"], wins); v = valid & ~cm
         med = float(np.median(db[v]))
         rec = {"t": r["t"], "cyc": r["cyc"], "label": r["label"], "kind": r["kind_tag"], "fc": fc, "gain": r.get("gain_db"),
                "rms": r["rms"], "adc_peak": r["adc_peak"], "clip": r["clip_frac"], "direct": r["direct"],
@@ -182,7 +230,32 @@ def table(agg):
                     cells.append(f"floor {st['median_dbp']} dB(P); occ6 {st['occ6']:.2f}; top {tl}; g {st['gains']}; clip {st['clip_median']:.0e}" + (f"; comb +{st['comb_line_med']}" if st["comb_line_med"] is not None and st["kind"] in ("mf", "hf") else "") + f" (n {st['n']})")
         print(f"| {lab} | " + " | ".join(cells) + " |")
 
+def selftest():
+    assert abs(f_m_hz(0.0) - 8000.0) < 1e-6, f_m_hz(0.0)
+    a = f_m_hz(27240.6); b = f_m_hz(28240.6)
+    assert 4590 < a < 4600 and abs((a - b) - 125.0) < 1.0, (a, b)          # ~4595 Hz at +27.24 ppm, -125 Hz/ppm
+    assert f_m_hz(None) is None
+    rows = [{"kind": "cycle", "t": 1000.0, "adj_ppb": 27240.6}, {"kind": "cycle", "t": 2000.0, "adj_ppb": 29240.6}]
+    w = windows_from_adj(rows); (t0, t1, lo, hi) = w[0]
+    assert len(w) == 3, w
+    assert t0 < 1000.0 and t1 > 2000.0 and 4100 < lo < 4200 and 4780 < hi < 4810, w
+    assert windows_from_adj([{"kind": "cycle", "t": 1.0}]) == [], "no recorded adj must give no window, not a guess"
+    # the mask must FIRE on the derived f_m AND on its orders 2 and 3, and NOT between them or at the adj=0 place
+    f = np.array([32000.0 + a, 32000.0 + 2 * a, 32000.0 + 3 * a, 32000.0 + 11500.0, 32000.0 + 8000.0, 32000.0 + 2500.0])
+    m = servo_satellite_mask(f, 1500.0, w)
+    assert m[0] and m[1] and m[2], ("orders 1-3 must all mask", m, a)
+    assert not m[3] and not m[4] and not m[5], ("a gap between orders, the adj=0 satellite and a near-line bin must not", m)
+    assert servo_satellite_mask(np.array([32000.0 + 2 * a]), 1500.0, w[:1]).any() == False, "order-1-only windows must MISS order 2 -- the residual this fixes"
+    assert not servo_satellite_mask(f, 1500.0, []).any(), "an empty window list masks nothing"
+    # folding: an order past half a spacing appears at (spacing - offset) from the next line
+    fw = _fold_window(18000.0, 18400.0); assert abs(fw[0] - 13600.0) < 1e-6 and abs(fw[1] - 14000.0) < 1e-6, fw
+    print(f"selftest OK: f_m 8000.0 Hz at adj=0, {a:.1f} Hz at +27.24 ppm (-125 Hz/ppm), full-period convention on the "
+          f"8 ns tick; {len(w)} order windows from two recorded adj (order 1 {lo:.0f}-{hi:.0f} Hz); mask fires on orders "
+          f"1-3, misses the gaps and the adj=0 satellite, and an order-1-only window MISSES order 2")
+
 def main():
+    if sys.argv[1] == "--selftest":
+        selftest(); return
     if sys.argv[1] == "--table":
         table(json.load(open(sys.argv[2]))["agg"]); return
     out = sys.argv[1]; groups = {}
