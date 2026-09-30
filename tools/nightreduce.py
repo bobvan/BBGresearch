@@ -30,9 +30,29 @@ import numpy as np
 # satellite mask at +-(4000..4900) Hz. Run-specific by timestamp, stated here rather than hard-coded silently.
 SERVO_WINDOWS = [(1790566984.0, 1790593029.0 + 3600.0, 4000.0, 4900.0)]   # (t0, t1, lo_hz, hi_hz) run5 servoed era
 
-def servo_satellite_mask(f, t):
+def f_m_hz(adj_ppb, tick_ns=8.0, f_comb_hz=32000.0):
+    """The sawtooth PM satellite offset from every comb line, DERIVED from the PHC's APPLIED adj -- never a
+    constant (GLOSSARY, f_m). f_m = f_comb * frac((1e9/f_comb/tick_ns)/(1 + adj)), which is 3906.25 at
+    32 kHz on the settled 8 ns tick: 8000.0 Hz at adj = 0, falling ~125 Hz per +1 ppm. Sign convention: adj
+    is POSITIVE-faster as tm2servo logs it (ts2phc's printed freq is the negative of what it applies)."""
+    if adj_ppb is None:
+        return None
+    return f_comb_hz * (((1e9 / f_comb_hz) / tick_ns / (1.0 + adj_ppb * 1e-9)) % 1.0)
+
+def windows_from_adj(rows, margin_hz=200.0):
+    """Satellite windows computed from the adj THIS RUN RECORDED (nightscan 'cycle' records carry adj_ppb from
+    the servo log), instead of a hard-coded era window. Returns [] when no adj was recorded, so the caller
+    falls back to the dated SERVO_WINDOWS rather than to a guess."""
+    pts = [(r["t"], r["adj_ppb"]) for r in rows if r.get("kind") == "cycle" and r.get("adj_ppb") is not None]
+    if not pts:
+        return []
+    fs = [f_m_hz(a) for _, a in pts]
+    ts = [t for t, _ in pts]
+    return [(min(ts) - 3600.0, max(ts) + 3600.0, max(min(fs) - margin_hz, 0.0), min(max(fs) + margin_hz, 16000.0))]
+
+def servo_satellite_mask(f, t, windows=None):
     m = np.zeros(f.shape, bool)
-    for t0, t1, lo, hi in SERVO_WINDOWS:
+    for t0, t1, lo, hi in (SERVO_WINDOWS if windows is None else windows):
         if t0 <= t <= t1:
             ph = f % 32000.0
             for s in (0.0,):
@@ -82,6 +102,8 @@ PILOT = 309_440.6
 def reduce_dir(d):
     rows = [json.loads(l) for l in open(os.path.join(d, "scan.jsonl"))]
     meta = [r for r in rows if r["kind"] == "meta"][-1]
+    # Satellite windows: the run's OWN recorded adj first (run7 on), the dated era windows otherwise (run1-run6).
+    wins = SERVO_WINDOWS + windows_from_adj([r for r in rows if r["t"] >= meta["t"]])
     caps = [r for r in rows if r["kind"] == "cap" and "median_dbp" in r and r["t"] >= meta["t"]]
     psds = {}
     for p in glob.glob(os.path.join(d, "psd_c*.npz")):
@@ -96,7 +118,7 @@ def reduce_dir(d):
         valid = np.ones(nfft, bool); valid[mid - 3: mid + 4] = False
         e = int(nfft * 0.1); valid[:e] = False; valid[-e:] = False
         cm_nom = comb_mask(f); cm_ad, cphase, cscore = comb_mask_adaptive(f, db, valid)
-        cm = cm_nom | cm_ad | servo_satellite_mask(f, r["t"]); v = valid & ~cm
+        cm = cm_nom | cm_ad | servo_satellite_mask(f, r["t"], wins); v = valid & ~cm
         med = float(np.median(db[v]))
         rec = {"t": r["t"], "cyc": r["cyc"], "label": r["label"], "kind": r["kind_tag"], "fc": fc, "gain": r.get("gain_db"),
                "rms": r["rms"], "adc_peak": r["adc_peak"], "clip": r["clip_frac"], "direct": r["direct"],
@@ -182,7 +204,26 @@ def table(agg):
                     cells.append(f"floor {st['median_dbp']} dB(P); occ6 {st['occ6']:.2f}; top {tl}; g {st['gains']}; clip {st['clip_median']:.0e}" + (f"; comb +{st['comb_line_med']}" if st["comb_line_med"] is not None and st["kind"] in ("mf", "hf") else "") + f" (n {st['n']})")
         print(f"| {lab} | " + " | ".join(cells) + " |")
 
+def selftest():
+    assert abs(f_m_hz(0.0) - 8000.0) < 1e-6, f_m_hz(0.0)
+    a = f_m_hz(27240.6); b = f_m_hz(28240.6)
+    assert 4590 < a < 4600 and abs((a - b) - 125.0) < 1.0, (a, b)          # ~4595 Hz at +27.24 ppm, -125 Hz/ppm
+    assert f_m_hz(None) is None
+    rows = [{"kind": "cycle", "t": 1000.0, "adj_ppb": 27240.6}, {"kind": "cycle", "t": 2000.0, "adj_ppb": 29240.6}]
+    w = windows_from_adj(rows); (t0, t1, lo, hi) = w[0]
+    assert t0 < 1000.0 and t1 > 2000.0 and 4100 < lo < 4200 and 4780 < hi < 4810, w
+    assert windows_from_adj([{"kind": "cycle", "t": 1.0}]) == [], "no recorded adj must give no window, not a guess"
+    # the mask must FIRE on a line placed at the derived f_m, and NOT on one outside the window
+    f = np.array([32000.0 + a, 32000.0 + 8000.0, 32000.0 + 2500.0])
+    m = servo_satellite_mask(f, 1500.0, w)
+    assert m[0] and not m[1] and not m[2], (m, a)
+    assert not servo_satellite_mask(f, 1500.0, []).any(), "an empty window list masks nothing"
+    print(f"selftest OK: f_m 8000.0 Hz at adj=0, {a:.1f} Hz at +27.24 ppm (-125 Hz/ppm); window {lo:.0f}-{hi:.0f} Hz "
+          f"from two recorded adj; mask fires on the derived satellite and not on the adj=0 one")
+
 def main():
+    if sys.argv[1] == "--selftest":
+        selftest(); return
     if sys.argv[1] == "--table":
         table(json.load(open(sys.argv[2]))["agg"]); return
     out = sys.argv[1]; groups = {}

@@ -18,7 +18,7 @@ The dongle is opened once per direct-sampling branch per CYCLE (one handle at a 
 clock_name are READ at start and end so a reset during the run shows, and the run stops on a STOP
 file, a hard UTC deadline, SIGTERM, or a derived disk floor -- whichever first.
 """
-import argparse, json, os, shutil, signal, sys, time
+import argparse, json, os, re, shutil, signal, sys, time
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -40,6 +40,25 @@ def read_soc_temp_c():
         return int(open("/sys/class/thermal/thermal_zone0/temp").read().strip()) / 1000.0
     except Exception:
         return None
+
+def read_adj_ppb(path):
+    """The PHC's APPLIED frequency offset, in ppb, from the servo's own log -- the operating point the comb's
+    sawtooth satellites are set by (f_m = 32000*frac(3906.25/(1+adj)), -125 Hz per +1 ppm), so a run that does
+    not record it cannot have its satellite mask derived afterwards. tm2servo's converged log is three columns:
+    elapsed_s  phase_ns  adj_ppb. Returns None -- never a guessed default -- if the file is absent or the tail
+    holds no numeric row (CLAUDE.md: a default hides a broken data path behind a plausible value)."""
+    if not path:
+        return None
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(0, 2); fh.seek(max(0, fh.tell() - 8192)); tail = fh.read().decode("utf-8", "replace")
+        for line in reversed(tail.splitlines()):
+            m = re.match(r"^\s*\d+\s+([-+]?\d+(?:\.\d+)?)\s+([-+]?\d+(?:\.\d+)?)\s*$", line)
+            if m:
+                return float(m.group(2))
+    except Exception:
+        return None
+    return None
 
 def read_phc_identity():
     """clock_name identifies the CARD, not the host (the two I210-T1s swapped hosts ~2026-09-22)."""
@@ -173,6 +192,16 @@ def selftest():
             if kind.startswith("atsc:"):
                 assert abs((atsc_edge_hz(int(kind[5:])) + PILOT_OFFSET_HZ) - (f - 0.5e6)) < 1
     import calendar; assert time.strftime("%H:%M", time.gmtime(calendar.timegm(time.strptime("2026-09-27T12:15", "%Y-%m-%dT%H:%M")))) == "12:15"
+    import tempfile
+    with tempfile.NamedTemporaryFile("w", suffix=".log", delete=False) as fh:
+        fh.write("=== supervisor: starting tm2servo run 36000 at 2026-09-30T21:47:47Z ===\n")
+        fh.write("   1315       -211    +27242.7  \n   1333       -180    +27240.6  \n")
+        alog = fh.name
+    assert read_adj_ppb(alog) == 27240.6, read_adj_ppb(alog)
+    with open(alog, "a") as fh: fh.write("Traceback (most recent call last):\n  File x\n")
+    assert read_adj_ppb(alog) == 27240.6, "a non-numeric tail must not hide the last real row"
+    assert read_adj_ppb("/nonexistent/servo.log") is None and read_adj_ppb(None) is None
+    os.unlink(alog)
     print(f"selftest OK: pilot {s['pilot']['over_median_db']} dB over median at {s['pilot']['peak_hz']:.0f}, "
           f"DC {s['dc_dbp']:.1f} dB(P) gated, {len(plan(2,[5e6,10e6]))} tunes in a Q-branch plan")
 
@@ -207,6 +236,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--note", default="")
     ap.add_argument("--who", default="survey")
+    ap.add_argument("--adj-log", default=None, help="servo log to read the PHC's applied adj (ppb) from, per cycle")
     ap.add_argument("--dead-after", type=int, default=12, help="consecutive sample-less captures that make the run ABORT and EXIT (a dead process is what every watch sees; a run cycling on failures is not)")
     ap.add_argument("--selftest", action="store_true")
     ap.add_argument("--dry", action="store_true", help="print the plan and exit")
@@ -247,6 +277,7 @@ def main():
             "gain_req": a.gain, "period_s": a.period, "raw_every": a.raw_every, "until": a.until, "stopfile": stopfile,
             "floor_bytes": floor_bytes, "note": a.note, "reference": "NONE -- no comb, no PPS in the RF; frequencies are the dongle TCXO + DDC grid",
             "pins_before": read_pins(), "phc_clock_name": read_phc_identity(), "soc_temp_c_start": read_soc_temp_c(),
+            "adj_log": a.adj_log, "adj_ppb_start": read_adj_ppb(a.adj_log),
             "plan": [{"i": i, "label": l, "fc_hz": f, "direct": d, "keep": k, "kind": kind} for i, (l, f, d, k, kind) in enumerate(P)],
             "argv": sys.argv}
     stop = {"flag": False, "why": None}
@@ -344,7 +375,8 @@ def main():
             if psds:
                 np.savez(os.path.join(a.out, f"psd_c{cyc:04d}.npz"), fc=np.array([P[int(k)][1] for k in psds]), idx=np.array([int(k) for k in psds]),
                          db=np.stack([psds[k] for k in psds]))
-            fh.write(json.dumps({"kind": "cycle", "cyc": cyc, "t": time.time(), "soc_temp_c": read_soc_temp_c(), "tunes_ok": len(psds)}) + "\n"); fh.flush()
+            fh.write(json.dumps({"kind": "cycle", "cyc": cyc, "t": time.time(), "soc_temp_c": read_soc_temp_c(),
+                                 "adj_ppb": read_adj_ppb(a.adj_log), "tunes_ok": len(psds)}) + "\n"); fh.flush()
             print(f"  cycle {cyc} done at {time.strftime('%H:%M:%SZ', time.gmtime())}: {len(psds)}/{len(P)} tunes, SoC {read_soc_temp_c()} C", flush=True)
             cyc += 1
             while not stop["flag"] and time.time() < t_next:
