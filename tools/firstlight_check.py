@@ -24,7 +24,10 @@ def check(rows, min_pilots=8, min_db=6.0):
     # opens_this_branch is per branch; the two branches each open once per cycle
     v(ncyc and opens <= ncyc + 1 and reopens == 0, "open-once working", f"max opens per branch {opens} for {ncyc} cycles, reopens {reopens}")
     pb, pa = meta.get("pins_before"), (end or {}).get("pins_after")
-    v(pb == pa and pb and pb[0].startswith("2 ") and pb[1].startswith("2 "), "pins armed and unchanged", f"before {pb} after {pa}")
+    # read_pins() returns {"SDP0": "func chan", ...} (a dict keyed by pin name); an earlier version of this line
+    # indexed it as a list and raised KeyError on run6's real record -- the synthetic selftest alone had passed it
+    ok_pins = isinstance(pb, dict) and pb == pa and str(pb.get("SDP0", "")).startswith("2 ") and str(pb.get("SDP1", "")).startswith("2 ")
+    v(ok_pins, "pins armed and unchanged", f"before {pb} after {pa}")
     # direct rows alive: identical medians across cycles = dead constant
     for lab in sorted({c["label"] for c in caps if c.get("direct", 0) != 0}):
         meds = [c["median_dbp"] for c in caps if c["label"] == lab and "median_dbp" in c]
@@ -48,7 +51,7 @@ def main():
     print(f"{'FIRST LIGHT PASS' if not bad else f'FIRST LIGHT FAIL ({bad})'}: {a.dir}"); sys.exit(1 if bad else 0)
 
 def synth(ncyc=3, dead_hf=False, err=False, npil=12, pins_after=None, reopen=0):
-    t = 1000.0; rows = [{"kind": "meta", "t": t, "pins_before": ["2 0", "2 1", "0 0", "0 0"], "plan": []}]
+    t = 1000.0; rows = [{"kind": "meta", "t": t, "pins_before": {"SDP0": "2 0", "SDP1": "2 1", "SDP2": "0 0", "SDP3": "0 0"}, "plan": []}]
     for cyc in range(ncyc):
         for i in range(2):
             rows.append({"kind": "cap", "cyc": cyc, "i": i, "label": f"HF {5*(i+1)} MHz", "t": t + 1, "direct": 2, "median_dbp": -30.0 if dead_hf else -30.0 - 0.1 * cyc - i, "opens_this_branch": cyc + 1, "reopens_this_branch": reopen, "rbw_hz": 1000.0})
@@ -58,14 +61,14 @@ def synth(ncyc=3, dead_hf=False, err=False, npil=12, pins_after=None, reopen=0):
             if err and cyc == 1 and ch == 20: r["err"] = "RuntimeError('capture returned nothing')"
             rows.append(r)
         rows.append({"kind": "cycle", "cyc": cyc, "t": t + 3, "soc_temp_c": 44.0 + cyc})
-    rows.append({"kind": "end", "t": t + 4, "cycles": ncyc, "why": "cycles", "pins_after": pins_after or ["2 0", "2 1", "0 0", "0 0"]})
+    rows.append({"kind": "end", "t": t + 4, "cycles": ncyc, "why": "cycles", "pins_after": pins_after or {"SDP0": "2 0", "SDP1": "2 1", "SDP2": "0 0", "SDP3": "0 0"}})
     return rows
 
 def selftest():
     assert all(ok for ok, _, _ in check(synth())), check(synth())
     # each guard must FIRE on the case built for it
     for kw, name in [({"dead_hf": True}, "direct row alive"), ({"err": True}, "0 errors"), ({"npil": 5}, "ATSC pilots"),
-                     ({"pins_after": ["0 0", "2 1", "0 0", "0 0"]}, "pins armed"), ({"reopen": 1}, "open-once")]:
+                     ({"pins_after": {"SDP0": "0 0", "SDP1": "2 1", "SDP2": "0 0", "SDP3": "0 0"}}, "pins armed"), ({"reopen": 1}, "open-once")]:
         bad = [n for ok, n, _ in check(synth(**kw)) if not ok]
         assert bad and any(name in b for b in bad), (kw, bad)
     print("selftest OK: clean run passes; dead HF row, an error, 5 pilots, SDP0 dropped, and a reopen each FAIL by name")
