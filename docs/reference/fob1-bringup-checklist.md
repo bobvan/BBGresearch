@@ -224,8 +224,10 @@ different hardware.
    chrony/NTP when connectivity is up, step the PHC once to within slew range, **then** hand over to the servo.
    **Boot-time clock, two items from the homelab ntp agent (host-commissioning §5a):** keep the public NTS set AND pin one
    plain NTP source **by IP with `iburst`** that is reachable from FoB1's network, so the boot step has something to step to;
-   **DECIDE (Bob): drop `ntpsec -g` on the outdoor node** — with a DS3231 fitted, `-g` only adds an unlimited first step that a
-   spoofer could supply (host-commissioning §5a item 6 rider); the cost is no unattended recovery if the RTC battery dies; and **fit an RTC** — a DS3231 (TCXO) for an outdoor node, the Pi 5 onboard RTC + ML2020 indoors — so the
+   **DO before departure (Bob, 2026-09-30): fit the RTC** — DS3231 on i2c (`dtparam=i2c_arm=on`, `dtoverlay=i2c-rtc,ds3231`,
+   LIR2032 or charge path removed), or the Pi 5 onboard RTC + ML2020 on J5 if that is what is to hand; verify with
+   `hwclock -r` after a power cycle. **DEFERRED (Bob): the `-g` / `tinker panic` boot policy** — leave `-g` as is for the trip;
+   the trade-off is recorded in host-commissioning §5a item 6 for when the boot sequence gets its own pass; and **fit an RTC** — a DS3231 (TCXO) for an outdoor node, the Pi 5 onboard RTC + ML2020 indoors — so the
    pre-sync minutes are sane and file mtimes stay near-monotonic. The RTC bounds the gap; the reachable server closes it.
    Frequency-only after that. (A future `bbgld` must be prepared to step the PHC when it holds a solid
    reference and finds the PHC too far to slew.)
