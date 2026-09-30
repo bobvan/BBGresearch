@@ -189,6 +189,49 @@ run and **>370 s** in another.
    genuinely bounds the attack; **cost:** if the RTC battery dies and the box boots at 1970, ntpsec refuses the step and will
    not sync unattended. **Availability-first node (a lab host): keep `-g`** and accept the boot-window exposure. Item 1's
    "`-g` is the step policy" is therefore the availability-first setting, not a universal one.
+⚠ **A MARGINAL GATE IS NASTIER THAN AN UNREACHABLE ONE (the ntp agent's framing, 2026-09-30,
+and it is the most transferable thing to come out of this).** Caleb claimed NewHat's
+`timedatectl NTPSynchronized` gate "could never pass" and retracted it: it passes at ~556 s of
+ntpd uptime (maxerror 16 s → 47 ms, `ntx.tai` → 37). The truth was a **race the gate narrowly
+loses** — ~560–620 s needed against a 600 s budget starting ~13 s after ntpd.
+
+**And the marginal version is the worse bug, which is why the retraction improved the finding
+rather than weakening it:**
+
+| | how it behaves | when you find it |
+|---|---|---|
+| **unreachable** gate | fails loudly and identically on every boot | first cold boot, in the lab |
+| **marginal** gate | passes in the lab, passes on warm restarts, fails *sometimes*, in the field | after deployment, intermittently, at the remote site |
+
+So "it always fails" would have been *good news*. What we actually have is the class that a
+commissioning checklist cannot catch by running once. **The countermeasures are exactly the two
+this page recommends: an RTC to bound the pre-sync window, and a gate that resolves from an
+explicit quorum in ~1 s rather than from a status bit whose settling time depends on WAN jitter.**
+
+**Corollary for `ts2phc`: do NOT port the `dtparam`/kernel-TAI gate from a LAN-anchored node to a
+WAN-only one.** Gating `ts2phc` on `ntx.tai != 0` is fine on MadHat (M600 by IP, low jitter) and is
+a coin flip on NewHat, because TAI-set is coupled to STA_UNSYNC clearing. Instead gate on
+**`ntsgate` PASS** (clock bounded, reachable on every node) and **keep the `leapfile`** in
+`ts2phc.conf` — `getppstime` falls back to it when `ntx.tai == 0`, so the +37 s is covered whether
+or not the kernel ever sets TAI. That one design is correct on both node classes.
+
+**The coherent chain this leaves, across both classes:**
+RTC bounds the pre-sync window → NTS-KE lands inside certificate validity → `iburst` builds reach
+fast → quorum gate authorises exactly one step → `leapfile` supplies +37 regardless of `ntx.tai`.
+
+⚠ **And on a node where rule 1 is unsatisfied, the RTC is LOAD-BEARING, not belt-and-braces.**
+NewHat's five lab servers were deleted 2026-09-30 (Bob: unreachable at FoB1 by definition, and
+they only diluted selection against `tos minclock 4 minsane 3`), leaving 7 public NTS peers with
+`iburst` and **no IP-pinned source reachable from the network it boots on**. A travelling box
+cannot pin an address on a network it has not met yet, so the tradeoff is considered rather than an
+oversight — recorded as a comment in `ntp.conf` itself. But it means a dead RTC cell on this node
+reproduces the 15-day-stale failure **with no LAN anchor to rescue it**. NewHat's cell is proven
+across two genuine mains-off intervals (OSF = 0 both times); treat that proof as a requirement for
+any future node in the same posture, not a nicety. If FoB1 turns out to have a usable local source,
+the way to restore rule 1 *without* giving up authentication is the `/etc/hosts`-pinned NTS anchor
+of item 4 — name kept for SNI and certificate matching, resolved with zero DNS, per site and with
+no config rebuild.
+
 7. **Never mix leap-smeared and non-smeared sources.** Google and Meta smear the leap second over a day; NIST, Cloudflare and
    most pool servers do not. Mixing them plants a persistent sub-second disagreement the clustering fights around a leap. One
    lane for the whole set.
