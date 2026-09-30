@@ -160,3 +160,35 @@ J0(0.45) = −0.45 dB inside every direct-sampling comb-line amplitude, which be
 - `pins_before` in a run's record is worth more than its label: "ts2phc-disciplined" was a belief; SDP2 `0 0` is a reading.
 
 Scripts: `tools/sawtooth_ladder.py` (predict / probe / selftest); exploratory folds in the session scratchpad.
+
+## 2026-09-30 — independently reproduced, and used FORWARD on a live servoed PHC
+
+Two things happened to this page's predictor two days after it was written, both worth recording because they are the tests a
+retrospective tool does not usually get.
+
+**1 · An independent implementation agrees to 1 part in 10^5.** Survey's own `f_m_hz`, written separately for the survey's
+satellite mask, returns **4583.76 Hz** at `adj = +27.3307 ppm` against `tools/sawtooth_ladder.py`'s **4583.8 Hz** — 0.04 Hz
+apart. ⚠ **Correction to my own first comparison:** I reported these as agreeing to "0.24 %" (4583.8 vs ~4595), which was a
+comparison at **two different adj values** — her 4595 figure came from a selftest at +27.2406 ppm. At matched adj there is no
+discrepancy to explain. A cross-check between two predictors is only a cross-check **at matched inputs**, and quoting one is a
+way to manufacture a disagreement of exactly the size of the input difference (11 Hz here = 0.09 ppm of servo motion).
+
+**2 · Run forward, it found a live bug that synthetic tests had passed.** On the suggestion that the *order weights*, not just
+`f_m`, decide which cells a mask must cover, Survey ran `predict 519e6 27.3307` and found her `comb_mask_adaptive` had the
+satellites **hard-coded at ±8000 Hz** — the `adj = 0` case only. At 519 MHz and the servo's live adj the dominant order is
+**M = 4, displaced +18,335 Hz**, with M = 3 and M = 5 at −17.5 and −14.8 dBc one `f_m` either side; at `adj = +27.33 ppm`
+`f_m` is 4583.8 Hz, so an 8 kHz-only mask covers **no satellite at all**. Now derived per run from the recorded `adj`, with a
+discriminating selftest arm that asserts the 8 kHz-only mask misses the 4.58 kHz satellite. Ladders for her close-out:
+
+| tune | `f_RF·tick` | dominant | orders within 26 dB of it (offset from the nominal line) |
+|---|---|---|---|
+| ch22 519.209 MHz | 4.154 | **M = 4, +18,335 Hz** | M=5 −14.8 (+22,919) · M=3 −17.5 (+13,751) · M=6 −21.6 (+27,503) · M=2 −22.9 (+9,168) · M=7 −25.4 (+32,086) · M=1 −26.2 (+4,584) |
+| ch7 174.809 MHz | 1.398 | **M = 1, +4,584 Hz** | M=2 −3.6 (+9,168) · M=0 −10.9 (0) · M=3 −12.1 (+13,751) · M=−1 −15.6 (−4,584) · M=4 −16.3 (+18,335) · M=−2 −18.6 (−9,168) · M=5 −19.1 |
+
+So three orders either side of the dominant covers everything above ≈ −26 dBc at UHF, which is the justification for stopping
+there rather than a guess. **And a consequence she found that neither of us was looking for:** three orders put 0.688 of the
+band behind the mask against 0.375 for one, and every floor-derived statistic (median, occupancy) is a function of which bins
+survive — so masking each run *only* where its own satellites are would compare run6's floor measured one way against run7's
+measured another and call the difference indoor repeatability. One comparison therefore masks **one union of offsets** across
+every run in the group. Same family as *an aggregation chosen for readability removed the thing the check existed to find* —
+here the mask itself is the aggregation, and correcting it per-run would have corrupted the comparison it was protecting.
