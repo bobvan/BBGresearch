@@ -185,8 +185,37 @@ discriminating selftest arm that asserts the 8 kHz-only mask misses the 4.58 kHz
 | ch22 519.209 MHz | 4.154 | **M = 4, +18,335 Hz** | M=5 −14.8 (+22,919) · M=3 −17.5 (+13,751) · M=6 −21.6 (+27,503) · M=2 −22.9 (+9,168) · M=7 −25.4 (+32,086) · M=1 −26.2 (+4,584) |
 | ch7 174.809 MHz | 1.398 | **M = 1, +4,584 Hz** | M=2 −3.6 (+9,168) · M=0 −10.9 (0) · M=3 −12.1 (+13,751) · M=−1 −15.6 (−4,584) · M=4 −16.3 (+18,335) · M=−2 −18.6 (−9,168) · M=5 −19.1 |
 
-So three orders either side of the dominant covers everything above ≈ −26 dBc at UHF, which is the justification for stopping
-there rather than a guess. **And a consequence she found that neither of us was looking for:** three orders put 0.688 of the
+~~So three orders either side of the dominant covers everything above ≈ −26 dBc at UHF, which is the justification for
+stopping there rather than a guess.~~ **⚠ WRONG REASONING, RIGHT OUTCOME — corrected 2026-09-30 (Survey), which is the worst
+pair to publish.** Three orders does cover the family, but not because the weights have decayed by then: **the ladder WRAPS.**
+The fold is on the 32 kHz PEROUT grid, so positions live mod 32,000 Hz, and at run7's adj **7·f_m = 32,086.6 Hz = one spacing
++ 86.6 Hz** (f_m = 4583.8 against 32000/7 = 4571.4). The family therefore does not extend away from the line at all — it folds
+onto **seven** positions spaced f_m apart, which is exactly the set that ±3 orders plus the line already masks. Verified
+independently here rather than repeated:
+
+| order M | folds to (mod 32 kHz) | distance to the nearest masked position |
+|---|---|---|
+| 1–3 | 4,583.8 / 9,167.6 / 13,751.4 | **0.0 Hz** (they *are* the masked positions) |
+| 4–6 | 18,335.2 / 22,919.0 / 27,502.8 | 86.6 Hz |
+| 7–10 | 86.6 / 4,670.4 / 9,254.2 / 13,838.0 | 86.6 Hz |
+| 11–14 | 18,421.8 / 23,005.6 / 27,589.4 / 173.2 | 173.2 Hz |
+
+— the wrap error accumulating 86.6 Hz per lap. So the coverage extends to **|M| = 14 within 173 Hz**, and it sweeps up cases my
+weight argument had no business excluding: **ch7's M = 5 at −19.1 dBc** is four orders from that band's dominant, outside
+"three either side" by weight, and lands 86.6 Hz from a masked position by wrap.
+
+**And it is arithmetic peculiar to this adj, not a standing property** — at f_m = 5000 Hz order 4 folds to 20,000 Hz and sits
+**2,000 Hz clear** of every masked position (checked). So the count of orders a mask needs is a function of the run's own adj
+and must be **computed per run** (`unmasked_orders()` in `nightreduce`, 45c6b14, whose selftest asserts tonight's f_m misses
+nothing to |M| = 14 and that f_m = 5 kHz misses order 4), never asserted in prose. The general form worth carrying: **in a
+folded spectrum, coverage of a ladder is set by the WRAP — whether N·f_m falls near the fold spacing for small N — not by
+where the weights decay.** The weights say what a masked position is *worth*; the wrap says *which positions exist*. I had
+substituted the first question for the second.
+
+⚠ Note also what the near-commensurability is: the servo happens to sit where f_m ≈ spacing/7. That is the second time this
+week the bench has landed on a convenient operating point by accident (the ~800 Hz beat's null sat at the servo's own
++27.2 ppm, "parked on the null by luck, not design"). Both times the honest response was the same — compute it per run rather
+than inherit the luck. **And a consequence she found that neither of us was looking for:** three orders put 0.688 of the
 band behind the mask against 0.375 for one, and every floor-derived statistic (median, occupancy) is a function of which bins
 survive — so masking each run *only* where its own satellites are would compare run6's floor measured one way against run7's
 measured another and call the difference indoor repeatability. One comparison therefore masks **one union of offsets** across
