@@ -262,9 +262,20 @@ Files: `tools/node/bbg-startup.py`, `bbg-startup.service`, `servosup.sh`, `ntsga
    *"my clock is right"* — the GNSS cross-check in `bbg-startup`'s `decide()` is what refuses.
    Formulation from the homelab's ntp agent.
 
-   **VERIFY BEFORE §2.2:**
-   `timedatectl` → `System clock synchronized: yes` (it was still `no` at 02:49Z — a few polls needed), `ntpq -pn` shows reach > 0
-   on the NTS peers, and `date -u` agrees with the GNSS (`ubx.py pvt`) to seconds. Full record, Bob's list and the North-American
+   **VERIFY BEFORE §2.2 — and note this block was SELF-CONTRADICTORY until 2026-09-30**, because the
+   warning above was added while this list still told you to wait on the very flag it rejects. What
+   to require, in order:
+   (1) **`python3 tools/node/ntsgate.py` → `ok=True`** — this is THE gate: ≥4 reachable NTS peers
+       agreeing, with the clock's error and its bound printed. **62-79 s from power-on, measured.**
+   (2) `ntpq -pn` shows `reach > 0` on the NTS peers and ideally a `*` system peer; `ntpq -c 'rv 0 leap'`
+       reading `leap=00` is ntpd's own "I have time" and is a good corroborator — it flipped 11 → 00
+       exactly as the quorum formed.
+   (3) `date -u` agrees with the GNSS (`ubx.py pvt`) to seconds. **This is the one that actually
+       catches a wrong second**, and it is what `bbg-startup`'s `decide()` enforces.
+   ⚠ **`timedatectl` → `System clock synchronized: yes` is worth LOGGING and must NOT be waited on.**
+   It read `no` through the entire successful 21:46Z cold boot, including at handoff, and reached
+   `yes` only ~556 s after ntpd started. Recording it beside the verdict is useful; blocking on it
+   is what left this node undisciplined with pins NONE and the PHC 15.9 days stale. Full record, Bob's list and the North-American
    NTS candidates: `docs/reference/host-commissioning.md` §5a. **Why it gates §2.2:** the PHC's one allowed initial step comes FROM system time — on a
    13-day-stale clock that step is 13 days wrong and the servo then "converges" from there. Full row with commands:
    `docs/reference/host-commissioning.md` (WALL CLOCK). ⚠ Every timestamp read off NewHat between its outdoor boot (~21:20Z
