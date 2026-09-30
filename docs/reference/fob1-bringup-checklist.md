@@ -312,3 +312,11 @@ cycling stays on the packing list as insurance, not as the plan.
 - NESDR1 MF/HF sensitivity vs BBG0 with gain controlled (the AGC-off A/B has not run).
 - Origin of the period-2 subharmonic on the PEROUT edge (~0.27 ns); tick is 8 ns on both hosts.
 - The 18:30–18:49Z MadHat servo event's physical cause (PPS pulse at SDP2 changed; tee suspected).
+
+## 8 · Last step — first light at the new site
+
+After the install, run the mid-day acceptance procedure in `host-commissioning.md` §8 *First light at a new site*
+(`tools/firstlight.sh` + `tools/firstlight_check.py`, PASS/FAIL per criterion; its selftest fires every guard). That page is the
+last step of this checklist, not a substitute for it. **Before leaving FoB0:** pull `~/survey_night` (13 GB) off NewHat's card
+and verify checksums before deleting; `tools/codedrift.py newhat`; and **name who at FoB1 can cycle USB power** — the wedge is
+fixed (§4) but a remote site with no hands still needs a fallback.
