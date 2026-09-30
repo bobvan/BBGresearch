@@ -179,6 +179,54 @@ different hardware.
 
 ## 2 · PHC discipline — EXTINT servo, no ts2phc
 
+### 2.1a · `bbg-startup` IS THE BOOT UNIT NOW — the node disciplines itself, unattended (2026-09-30)
+
+**Installed and ENABLED on NewHat.** This is what makes the node come up disciplined after a power
+cut at FoB1 with nobody there, and it replaces every hand-run sequence below. Proven end to end from
+power-on on the 2026-09-30 21:46Z cold boot:
+
+```
+21:46:04  power on
+21:46:08  rtc-ds1307 1-0068: setting system clock to 2026-09-30T21:46:08 UTC
+21:46:21  Started bbg-startup.service                     (MainPID 973)
+21:47:23  gate ok=True  +14.6 ms, bounded +/-67 ms, 5 agreeing peers   [62 s]
+21:47:24  DECISION: STEP -- GNSS UTC agrees to +0.021 s
+21:47:25  PHC stepped +36.999934 s  ->  PEROUTs armed --align
+21:47:47  fine-step +9.862 ms -> +0.324 ms   (from TM2, PPS-latched)
+21:47:47  handed to servosup.sh
+```
+
+**HOW TO CHECK IT, one command:** `systemctl status bbg-startup`. `active` means this host is
+disciplined; `failed` means it is NOT and said so. Its **MainPID IS the flock'd servo supervisor**
+(the script `execv`s into `flock -n .servosup.lock servosup.sh`), so:
+
+* `systemctl stop bbg-startup` **STOPS THE SERVO**. The unit owns the PHC discipline.
+* ⚠ **`systemctl restart` RE-RUNS A PHC STEP**, and the charter allows exactly one, at startup.
+  Never restart it inside a measurement campaign.
+* `flock -n` makes a restart-while-running **fail loudly** rather than put two servos on one PHC —
+  four were observed on one clock on 2026-09-30, each applying its own correction.
+* `Restart=no` is deliberate: `servosup.sh` retries `tm2servo` itself and gives up after 3 failures
+  under 120 s, and that give-up must stay visible as a **failed unit** rather than be papered over.
+* It is ordered `After=sys-subsystem-net-devices-eth1.device` because **`/dev/ptp0` does not exist
+  until igb binds eth1** (verified: `/dev/ptp0` appears at 15:44:42.10, eth1 active the same second).
+* ⚠ **There is deliberately NO `ConditionPathExists=/dev/ptp0`**: a failed Condition makes systemd
+  **SKIP** the unit, and a skipped unit is SILENT — indistinguishable from a host that booted fine
+  but happens to be undisciplined. A crash showing `failed` is the state someone notices.
+
+**What the fine-step is, because the name in the code was wrong until 2026-09-30:** it removes the
+**NTS error the coarse step inherited**, not a path delay. The coarse step sets PHC = REALTIME + 37,
+and REALTIME is ntpsec's estimate — tens of ms on WAN NTS. TM2 then measures the PHC against the
+GNSS PPS and sees exactly that. Bob's catch: *"maybe double digit ns, but nothing larger should be
+uncorrected"* — and the measured SDP0 pulse-path delay is **+19 ± 20 ns** (10 ms of coax is ~2000 km).
+**So this step is what makes the PHC GNSS-accurate rather than NTS-accurate, ms to sub-µs**; for a
+20 ns product it is the step that makes the number reachable. Its magnitude differs every boot with
+whatever offset ntpsec carries. Confirmed after it: TM2 phase settled to **+38 ns**, with the ~1 ms
+in `PHC − REALTIME` being REALTIME's own NTS residual, not the PHC's.
+
+Files: `tools/node/bbg-startup.py`, `bbg-startup.service`, `servosup.sh`, `ntsgate.py`,
+`coldboot_check.sh` (read-only post-boot report).
+
+
 0. **WALL CLOCK FIRST — verify system time against a REACHABLE NTP source before anything below** (Survey, measured 2026-09-28
    01:28–01:31Z, NewHat outdoors in the FoB1 network configuration; ⚠ **the no-RTC premise below is SUPERSEDED as of
    2026-09-30 — a DS3231 is now fitted and PROVEN, see the DONE item in §2.1 — but the failure mode
