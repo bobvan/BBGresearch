@@ -144,9 +144,57 @@ both dongles delivered nothing. **Liveness is the CONTENT of the last record** �
 consecutive empty captures (`nightscan.py --dead-after`, default 12) so a dead run is a dead process,
 and the watch should read the last record, not grep for the word "err".
 
+## 8 · First light at a new site — the short mid-day acceptance run (Bob, 2026-09-30)
+
+NewHat moves to FoB1 on Thursday 2026-10-02. Bob's plan: **a short mid-day run right after installation to
+prove everything works, then surveys there whenever wanted.** §6 proves the *host*; first light proves the
+host **at the site** — its antennas, its network, its power and its clock are the four things the move
+changes, and each has already failed once at FoB0 in a way that produced plausible numbers.
+
+**Before leaving FoB0**
+
+| item | why | check |
+|---|---|---|
+| Pull the run archive off the card | `~/survey_night` held 13 GB with 7.6 GB free on 2026-09-30; a survey night is ~3 GB at `--raw-every 20`, 6 GB at 10 | `df -h ~` ≥ 15 GB free |
+| `tools/codedrift.py newhat`, then md5 the tools you will run | the host's `nightscan.py` was one commit behind `main` on 2026-09-30, found only by md5 before run7 — a host is not a branch | every tool you will run matches `main` |
+| Who can cycle USB power at FoB1 | a wedged dongle clears only on VBUS power (gotcha 4); at FoB1 nobody from the hive is there | a named person and an instruction, or a switched hub |
+| The antenna strings you will pass to the run | they go into the record verbatim; "assumed unchanged" is what the FoB0 pages say now | text ready, no address in it |
+
+**At FoB1, in this order — each step is a precondition of the next**
+
+1. **Wall clock on THIS network** (§5a). `timedatectl` synchronised and `ntpq -pn` reach > 0 on the NTS
+   servers. Nothing else until this holds: the PHC seeds from system time, the run's deadline and every
+   `t` in the record come from it, and on 2026-09-28 the host ran 13 days behind without complaint.
+2. **PHC.** GNSS PPS into the F9T's EXTINT (Bob's wiring, confirmed 2026-09-29); `tm2servo.py` running
+   and reporting; PHC − REALTIME ≈ +37 s. Then arm **SDP0 1 Hz and SDP1 32 kHz with `sdpout.py --align`**
+   and read `2 0 / 2 1`. Order: integer step → `--align` re-arm → fine step → close the loop. On 2026-09-28
+   a phase step killed SDP1's PEROUT while sysfs still said `2 1` (the comb fell 26 → 0.7 dB), so an arm that
+   precedes a step is an arm you must repeat.
+3. **`tools/firstlight.sh FoB1 "<BBG0 antenna>" "<NESDR1 antenna>"`** — three cycles of the standard plan
+   on both dongles in parallel (~12 min), raw kept every cycle, the host state written to `state.txt`, then
+   `tools/firstlight_check.py` on each dongle prints PASS/FAIL per criterion:
+   ended by cycle count · 0 errors · open-once working (≤ 1 open per branch per cycle, 0 reopens) · pins
+   armed and unchanged start → end · every direct-sampling row alive (a dead branch returns one median to
+   1 µdB every cycle) · ≥ 8 ATSC pilots ≥ 6 dB over the band median at the recorded RBW · SoC temperature
+   recorded. The pilot count is a *site* property (FoB0 indoors on a whip: 17 of 30 at ≥ 90 % availability),
+   so the threshold asks only "does the chain hear TV", not "does it match FoB0". The checker's selftest
+   builds a clean run and five broken ones and asserts each guard fires by name.
+4. **Prove the watermark from the RF, not the pins** (RULE 1): `tools/uhfcombfold.py` on one of the run's
+   raw captures at 175 MHz — the fold that read 23 dB at FoB0 — and `require_signals.py` if the PPS matters
+   for the day's work. An armed pin on a disconnected injector passes step 3 and fails here.
+5. **Record it** as the site's baseline in `docs/measurements/` with its conditions, **site by label
+   only**: the pilot table (channels, levels) is publishable; a fit of where the receiver is, or a set of
+   ranges/bearings to named transmitters, is a position and is not.
+
+After that, any survey at FoB1 is a `run<N>.sh` in the shape of `~/survey_night/run7.sh` (dated note,
+`--until` in UTC, `--raw-every` sized to the card), launched under `setsid nohup`, watched by the content of
+its last record (§7), and closed with `nightpeek.py` and a page. The lock, the change notice and the
+"never `ip link`" rule apply at FoB1 exactly as at FoB0 — the bench is wherever the dongles are.
+
 ## Related
 - `rtlsdr-gotchas.md` — the nine traps behind §2, each with how it presents
-- `fob1-bringup-checklist.md` — the deployment-specific list this generalises
+- `fob1-bringup-checklist.md` — the deployment-specific list this generalises; §8 above is its last step
+- `tools/firstlight.sh`, `tools/firstlight_check.py` — the acceptance run and its PASS/FAIL readout
 - `agent-handoff-gotchas.md` — instruments are shared across worktrees; locks, change notices
 - `hardware-self-tests.md` — the tiered self-test plan a BBG node should run at power-on
 - `perout-does-not-need-link-but-any-igb-reset-wipes-it.md`, `disciplining-a-nic-phc-to-an-external-pps.md`, `i210-t1-sdp-header.md`
