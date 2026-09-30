@@ -14,7 +14,7 @@ bins, DC gated, band median, top peaks, and for ATSC tunes the pilot window. Raw
 for every tune on 1-in-N cycles and for KEEP-tagged tunes on every cycle (lossless: the samples are
 u8 scaled, so the round trip is exact and it is asserted on the first capture).
 
-The dongle is closed between tunes, the SDPs and the NIC are never touched, pins and the PHC's
+The dongle is opened once per direct-sampling branch per CYCLE (one handle at a time) and retuned in place within the branch (2026-09-29; per-tune open/close wedged the dongles four times in two nights), the SDPs and the NIC are never touched, pins and the PHC's
 clock_name are READ at start and end so a reset during the run shows, and the run stops on a STOP
 file, a hard UTC deadline, SIGTERM, or a derived disk floor -- whichever first.
 """
@@ -168,6 +168,15 @@ def selftest():
     print(f"selftest OK: pilot {s['pilot']['over_median_db']} dB over median at {s['pilot']['peak_hz']:.0f}, "
           f"DC {s['dc_dbp']:.1f} dB(P) gated, {len(plan(2,[5e6,10e6]))} tunes in a Q-branch plan")
 
+def set_gain(r, g):
+    """Set the tuner gain on an OPEN handle (rtldirect has no setter); the readback is librtlsdr's cached echo."""
+    from rtldirect import _lib
+    _lib.rtlsdr_set_tuner_gain_mode(r.dev, 1)
+    _lib.rtlsdr_set_tuner_gain(r.dev, int(round(g * 10)))
+    r.gain = _lib.rtlsdr_get_tuner_gain(r.dev) / 10.0
+    r.conditions["tuner_gain_db"] = r.gain
+    return r.gain
+
 def step_down(g):
     lower = [s for s in R820T_STEPS if s < g - 1e-6]
     return lower[-1] if lower else g
@@ -240,6 +249,7 @@ def main():
         fh.write(json.dumps(meta) + "\n"); fh.flush()
         print(f"  {a.serial} is index {idx} of {ndev}; {len(P)} tunes; cycle every {a.period:.0f} s; until {a.until}; STOP={stopfile}", flush=True)
         cyc = 0; roundtrip_checked = False; dead_streak = 0
+        handles = {}; opens = {}; reopens = {}                 # per direct-sampling branch: 0 (tuner) / 1 / 2
         while not stop["flag"]:
             if a.cycles and cyc >= a.cycles: stop["why"] = "cycles"; break
             if t_until and time.time() >= t_until: stop["why"] = "deadline"; break
@@ -255,16 +265,43 @@ def main():
                 rec = {"kind": "cap", "cyc": cyc, "i": i, "label": lab, "t": time.time(), "kind_tag": kind}
                 r = None
                 try:
+                    # ONE OPEN PER BRANCH PER CYCLE (rtldirect.retune, Caleb 2026-09-29): the dongles wedged after
+                    # 2,000-9,200 opens on four occasions with per-tune open/close; retune on the open handle spends
+                    # ~2 opens per cycle instead of ~64. A capture that returns nothing closes and
+                    # reopens that branch's handle once (counted), which is also the experiment that separates a
+                    # per-open hazard from a per-capture one.
                     attempts = []
                     for _try in range(5):
-                        r = Rtl(idx, rate=a.rate, freq=f, direct=d, gain=(gains[i] if d == 0 else None), agc=0)
+                        r = handles.get(d)
+                        if r is None:
+                            # ONE HANDLE AT A TIME: a dongle cannot be opened twice (usb_claim_interface -6 killed the
+                            # first open-once run, 2026-09-30 03:32Z), so close the other branch's handle before
+                            # opening this one -- the plan groups tunes by branch, so this is ~2 opens per cycle
+                            for kb, hb in list(handles.items()):
+                                if hb is not None and kb != d:
+                                    try: hb.close()
+                                    except Exception: pass
+                                    handles[kb] = None
+                            r = Rtl(idx, rate=a.rate, freq=f, direct=d, gain=(gains[i] if d == 0 else None), agc=0)
+                            handles[d] = r; opens[d] = opens.get(d, 0) + 1
+                        else:
+                            r.retune(f)
+                            if d == 0: set_gain(r, gains[i])
                         x, rep = r.capture(a.nsamp)
                         clip = float(np.mean((np.abs(x.real) >= 1.0) | (np.abs(x.imag) >= 1.0))) if x is not None else None
                         attempts.append([r.gain, clip])
-                        if x is None or d != 0 or clip <= 1e-4 or gains[i] <= 0.0 or _try == 4: break   # keep the LAST capture even if it still clips
-                        gains[i] = step_down(gains[i]); r.close(); r = None     # clipped: step DOWN and recapture now
+                        if x is None:
+                            # dead capture: drop this handle, reopen once for the next attempt
+                            try: r.close()
+                            except Exception: pass
+                            handles[d] = None; reopens[d] = reopens.get(d, 0) + 1; rec["reopened"] = reopens[d]
+                            if _try >= 1: break
+                            continue
+                        if d != 0 or clip <= 1e-4 or gains[i] <= 0.0 or _try == 4: break   # keep the LAST capture even if it still clips
+                        gains[i] = step_down(gains[i])                             # clipped: step DOWN and recapture now
                     rec.update({"fc_hz": float(r.freq), "rate_hz": float(r.rate), "direct": r.direct, "gain_db": r.gain,
-                                "xtal_hz": r.xtal_hz, "agc_commanded": 0, "gain_attempts": attempts})
+                                "xtal_hz": r.xtal_hz, "agc_commanded": 0, "gain_attempts": attempts,
+                                "opens_this_branch": opens.get(d), "reopens_this_branch": reopens.get(d, 0)})
                     rec["rep"] = {k: rep.get(k) for k in ("clean", "short_buffers", "forced_deadline", "why") if k in rep}
                     if x is not None:
                         x = np.asarray(x, dtype=np.complex64)
@@ -282,10 +319,11 @@ def main():
                             fp = os.path.join(a.out, "raw", f"c{cyc:04d}_t{i:02d}.u8"); u.tofile(fp); rec["raw"] = os.path.relpath(fp, a.out)
                 except Exception as e:
                     rec["err"] = repr(e)[:300]
-                finally:
-                    if r is not None:
-                        try: r.close()
-                        except Exception: pass
+                    # an exception on the open handle (retune failure, claim error) is a reason to reopen next time
+                    try:
+                        if handles.get(d) is not None: handles[d].close()
+                    except Exception: pass
+                    handles[d] = None
                 fh.write(json.dumps(rec) + "\n"); fh.flush()
                 # LIVENESS: 2026-09-27 both dongles went silent (forced_deadline, zero samples, no exception) and the
                 # run cycled for 5 h writing failures that a line count read as data. N in a row -> abort and EXIT.
@@ -303,8 +341,13 @@ def main():
             while not stop["flag"] and time.time() < t_next:
                 if os.path.exists(stopfile) or (t_until and time.time() >= t_until): break
                 time.sleep(1.0)
+        for hnd in handles.values():
+            try:
+                if hnd is not None: hnd.close()
+            except Exception: pass
         fh.write(json.dumps({"kind": "end", "t": time.time(), "cycles": cyc, "why": stop["why"], "pins_after": read_pins(),
-                             "phc_clock_name_after": read_phc_identity(), "gains_final": gains}) + "\n")
+                             "phc_clock_name_after": read_phc_identity(), "gains_final": gains,
+                             "opens_per_branch": opens, "reopens_per_branch": reopens}) + "\n")
         print(f"  end: {cyc} cycles, stop = {stop['why']}; pins_after {read_pins()}", flush=True)
 
 if __name__ == "__main__":
