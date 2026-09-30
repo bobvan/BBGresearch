@@ -158,7 +158,13 @@ different hardware.
   HF AND VHF/UHF afterwards** — this chain has already flipped twice on mechanical events alone.
 - ⚠ **AS FITTED, the watermark is verified ONLY in BBG0's direct-sampling band (MF/HF). At VHF/UHF neither dongle sees the
   comb.** NESDR1's direct-sampling path is stuck above ~1 MHz and its only working path is the tuner, where the comb is
-  absent — **there is no band in which NESDR1's watermark can be verified as fitted.** "Do not deploy NESDR1 as
+  absent — ~~**there is no band in which NESDR1's watermark can be verified as fitted.**~~
+  ⚠ **SUPERSEDED 2026-09-30 by the RULE 1 RF proof (§9): NESDR1's comb IS verified, on `direct=2` at
+  10 MHz (+29.92 dB) and 6.432 MHz (+37.02 dB)** — higher than BBG0's, as the 3 dB vs 20 dB pad
+  split predicts. So the watermark is verifiable on BOTH dongles at HF. What remains true is that
+  **VHF/UHF is still unverified on either leg** and that **NESDR1's direct-sampling AMPLITUDES are
+  void** — the U leg's 3 dB comb pad rails its Q branch at 52 % of full scale (§9). Detection
+  survives hard limiting; levels do not. "Do not deploy NESDR1 as
   watermarked" now has a measured reason. Both dongles are watermarked at HF only (MF saturates on the bare whips; NESDR1 pending its `direct=2` leg test at 6.432 MHz) until the branch is fixed; any
   VHF/UHF comb-referenced work at FoB1 is gated on (1)–(2) above.
 - ⚠ **A pad value in the record is UNVERIFIED BY DEFAULT** — three bench-vs-record disagreements in four days (09-24:
@@ -173,16 +179,103 @@ different hardware.
 
 ## 2 · PHC discipline — EXTINT servo, no ts2phc
 
+### 2.1a · `bbg-startup` IS THE BOOT UNIT NOW — the node disciplines itself, unattended (2026-09-30)
+
+**Installed and ENABLED on NewHat.** This is what makes the node come up disciplined after a power
+cut at FoB1 with nobody there, and it replaces every hand-run sequence below. Proven end to end from
+power-on on the 2026-09-30 21:46Z cold boot:
+
+```
+21:46:04  power on
+21:46:08  rtc-ds1307 1-0068: setting system clock to 2026-09-30T21:46:08 UTC
+21:46:21  Started bbg-startup.service                     (MainPID 973)
+21:47:23  gate ok=True  +14.6 ms, bounded +/-67 ms, 5 agreeing peers   [62 s]
+21:47:24  DECISION: STEP -- GNSS UTC agrees to +0.021 s
+21:47:25  PHC stepped +36.999934 s  ->  PEROUTs armed --align
+21:47:47  fine-step +9.862 ms -> +0.324 ms   (from TM2, PPS-latched)
+21:47:47  handed to servosup.sh
+```
+
+**HOW TO CHECK IT, one command:** `systemctl status bbg-startup`. `active` means this host is
+disciplined; `failed` means it is NOT and said so. Its **MainPID IS the flock'd servo supervisor**
+(the script `execv`s into `flock -n .servosup.lock servosup.sh`), so:
+
+* `systemctl stop bbg-startup` **STOPS THE SERVO**. The unit owns the PHC discipline.
+* ⚠ **`systemctl restart` RE-RUNS A PHC STEP**, and the charter allows exactly one, at startup.
+  Never restart it inside a measurement campaign.
+* `flock -n` makes a restart-while-running **fail loudly** rather than put two servos on one PHC —
+  four were observed on one clock on 2026-09-30, each applying its own correction.
+* `Restart=no` is deliberate: `servosup.sh` retries `tm2servo` itself and gives up after 3 failures
+  under 120 s, and that give-up must stay visible as a **failed unit** rather than be papered over.
+* It is ordered `After=sys-subsystem-net-devices-eth1.device` because **`/dev/ptp0` does not exist
+  until igb binds eth1** (verified: `/dev/ptp0` appears at 15:44:42.10, eth1 active the same second).
+* ⚠ **There is deliberately NO `ConditionPathExists=/dev/ptp0`**: a failed Condition makes systemd
+  **SKIP** the unit, and a skipped unit is SILENT — indistinguishable from a host that booted fine
+  but happens to be undisciplined. A crash showing `failed` is the state someone notices.
+
+**What the fine-step is, because the name in the code was wrong until 2026-09-30:** it removes the
+**NTS error the coarse step inherited**, not a path delay. The coarse step sets PHC = REALTIME + 37,
+and REALTIME is ntpsec's estimate — tens of ms on WAN NTS. TM2 then measures the PHC against the
+GNSS PPS and sees exactly that. Bob's catch: *"maybe double digit ns, but nothing larger should be
+uncorrected"* — and the measured SDP0 pulse-path delay is **+19 ± 20 ns** (10 ms of coax is ~2000 km).
+**So this step is what makes the PHC GNSS-accurate rather than NTS-accurate, ms to sub-µs**; for a
+20 ns product it is the step that makes the number reachable. Its magnitude differs every boot with
+whatever offset ntpsec carries. Confirmed after it: TM2 phase settled to **+38 ns**, with the ~1 ms
+in `PHC − REALTIME` being REALTIME's own NTS residual, not the PHC's.
+
+Files: `tools/node/bbg-startup.py`, `bbg-startup.service`, `servosup.sh`, `ntsgate.py`,
+`coldboot_check.sh` (read-only post-boot report).
+
+
 0. **WALL CLOCK FIRST — verify system time against a REACHABLE NTP source before anything below** (Survey, measured 2026-09-28
-   01:28–01:31Z, NewHat outdoors in the FoB1 network configuration): the Pi has no RTC battery; at boot `rpi-rtc` set 1970,
+   01:28–01:31Z, NewHat outdoors in the FoB1 network configuration; ⚠ **the no-RTC premise below is SUPERSEDED as of
+   2026-09-30 — a DS3231 is now fitted and PROVEN, see the DONE item in §2.1 — but the failure mode
+   is kept because it is what an RTC-less node still does**): the Pi had no RTC battery; at boot `rpi-rtc` set 1970,
    systemd advanced only to the last saved timesync stamp (**13 days stale**), and `ntpsec -g` never stepped because **every
    server in `/etc/ntpsec/ntp.conf` is a lab host on the wired subnet, unreachable from the WiFi subnet** (`ntpq -pn`: all
    `.INIT.`, reach 0) while `pool.ntp.org` answers. Stepped by hand at 01:31Z; ntpd still has no reachable server, so the clock
    free-runs. **FIXED 2026-09-28 02:48Z on Bob's instruction (Survey):** his homelab public-NTS server set appended to `/etc/ntpsec/ntp.conf`
    (time.cloudflare.com, system76, cifelli ×2, txryan, wiktel ×2, each `nts`; lab servers left in place; backup `ntp.conf.bak-20260928`);
-   45 s later all seven NTS peers reach 1 at stratum 1–3, `ntpq -c nts` 7/7 good, certificates valid. **VERIFY BEFORE §2.2:**
-   `timedatectl` → `System clock synchronized: yes` (it was still `no` at 02:49Z — a few polls needed), `ntpq -pn` shows reach > 0
-   on the NTS peers, and `date -u` agrees with the GNSS (`ubx.py pvt`) to seconds. Full record, Bob's list and the North-American
+   45 s later all seven NTS peers reach 1 at stratum 1–3, `ntpq -c nts` 7/7 good, certificates valid.
+
+   ⚠⚠ **DO NOT GATE ON `timedatectl` — MEASURED 2026-09-30, IT LEFT THIS NODE UNDISCIPLINED.**
+   `System clock synchronized` reports the inverse of the kernel's `STA_UNSYNC` bit, and the kernel
+   clears that only when ntpd reports a small `maxerror`. On NewHat's WAN-NTS-only peer set
+   (~55 ms jitter) `maxerror` starts at ntp's 16 s `MAXDISPERSE` ceiling and comes down slowly:
+   read directly, `adjtimex status = 0x0041` — **`STA_PLL` SET (ntpd IS steering) while
+   `STA_UNSYNC` is STILL SET** — with ntpd's own state reading `leap=00`, `clock_sync`, offset
+   −4.7 ms. It clears at **~556 s of ntpd uptime**, so a 600 s wait beginning ~13 s after ntpd
+   starts is **a coin flip, and on the 2026-09-30 21:37Z cold boot it LOST**: the gate ran its full
+   600 s, `DECISION: REFUSE`, unit `failed`, pins NONE, PHC 15.9 days stale. (An earlier version of
+   this warning said the flag "can never clear" — RETRACTED, it is marginal, and **marginal is the
+   worse bug**: an unreachable gate fails identically every boot and the first lab test catches it,
+   while a marginal one passes in the lab, passes on warm restarts, and fails only sometimes, only
+   in the field.)
+
+   **GATE ON PEER AGREEMENT INSTEAD — `tools/node/ntsgate.py`**, which asks the question this step
+   actually needs answered ("is my clock's GROSS error bounded, so may I authorise ONE step?"):
+   ≥4 reachable NTS peers agreeing within a generous window, **median**-based so one falseticker
+   cannot drag it, and high-delay peers trimmed on **UNCERTAINTY rather than on their opinion** (a
+   peer's offset is good only to ~±delay/2, so a long path is *uncertain*, not *wrong*). It
+   resolved in **62 s from unit start / 79 s from power-on** on the 21:46Z cold boot against the
+   same peers. ⚠ A PASS means *"I have a trustworthy estimate of how wrong my clock is"*, **NOT**
+   *"my clock is right"* — the GNSS cross-check in `bbg-startup`'s `decide()` is what refuses.
+   Formulation from the homelab's ntp agent.
+
+   **VERIFY BEFORE §2.2 — and note this block was SELF-CONTRADICTORY until 2026-09-30**, because the
+   warning above was added while this list still told you to wait on the very flag it rejects. What
+   to require, in order:
+   (1) **`python3 tools/node/ntsgate.py` → `ok=True`** — this is THE gate: ≥4 reachable NTS peers
+       agreeing, with the clock's error and its bound printed. **62-79 s from power-on, measured.**
+   (2) `ntpq -pn` shows `reach > 0` on the NTS peers and ideally a `*` system peer; `ntpq -c 'rv 0 leap'`
+       reading `leap=00` is ntpd's own "I have time" and is a good corroborator — it flipped 11 → 00
+       exactly as the quorum formed.
+   (3) `date -u` agrees with the GNSS (`ubx.py pvt`) to seconds. **This is the one that actually
+       catches a wrong second**, and it is what `bbg-startup`'s `decide()` enforces.
+   ⚠ **`timedatectl` → `System clock synchronized: yes` is worth LOGGING and must NOT be waited on.**
+   It read `no` through the entire successful 21:46Z cold boot, including at handoff, and reached
+   `yes` only ~556 s after ntpd started. Recording it beside the verdict is useful; blocking on it
+   is what left this node undisciplined with pins NONE and the PHC 15.9 days stale. Full record, Bob's list and the North-American
    NTS candidates: `docs/reference/host-commissioning.md` §5a. **Why it gates §2.2:** the PHC's one allowed initial step comes FROM system time — on a
    13-day-stale clock that step is 13 days wrong and the servo then "converges" from there. Full row with commands:
    `docs/reference/host-commissioning.md` (WALL CLOCK). ⚠ Every timestamp read off NewHat between its outdoor boot (~21:20Z
@@ -224,7 +317,33 @@ different hardware.
    chrony/NTP when connectivity is up, step the PHC once to within slew range, **then** hand over to the servo.
    **Boot-time clock, two items from the homelab ntp agent (host-commissioning §5a):** keep the public NTS set AND pin one
    plain NTP source **by IP with `iburst`** that is reachable from FoB1's network, so the boot step has something to step to;
-   **DO before departure (Bob, 2026-09-30): fit the RTC** — DS3231 on i2c (`dtparam=i2c_arm=on`, `dtoverlay=i2c-rtc,ds3231`,
+   ✅ **DONE 2026-09-30 (Bob fitted it; Caleb brought it up and proved it).** A **DS3231 on I²C is now
+   `rtc0`** and the Pi 5's internal `rpi-rtc` is disabled with `dtparam=rtc=off` so boot, `hwclock`
+   and systemd all use the DS3231. Needed, in this order, because doing `rtc=off` first would have
+   left the host with NO RTC: uncomment `dtparam=i2c_arm=on`; add **`i2c-dev` to `/etc/modules`**
+   (the dtparam creates the kernel adapter but `/dev/i2c-N` needs that module and it does not
+   survive a reboot); install `i2c-tools`; add `dtoverlay=i2c-rtc,ds3231`; **prove 0x68 reads `UU`**
+   (claimed by `rtc-ds1307`) — ⚠ **`68` rather than `UU` means the chip answers but NO DRIVER HAS
+   CLAIMED IT, which looks healthy and does nothing**; only then `dtparam=rtc=off`. First read
+   returns `EINVAL`, which is correct for a chip whose oscillator-stop flag is still set —
+   `hwclock -w` clears it.
+   **PROVEN ACROSS THREE GENUINE POWER-OFFS** (>1 min, >4 min, several min): correct date from
+   `rtc-ds1307` in `dmesg` each time, and **OSF (status reg 0x0F bit 7) = 0** each time, which is
+   the hardware's own statement that the oscillator never stopped — only possible on VBAT.
+   ⚠ **A WARM REBOOT PROVES NOTHING HERE**: it never removes power from an RTC, so a batteryless
+   one passes it perfectly (correct date, `hwclock` agreeing, time surviving `systemctl reboot`).
+   An earlier claim on this page that the RTC had closed the stale-seed problem was retracted for
+   exactly that reason — both boots behind it were warm and the DS3231 was not even enabled.
+   Read OSF with `tools/node/rtc_osf.py` (stdlib only; no `i2c-tools`, no `hwclock` needed, and it
+   reads a driver-claimed chip via `I2C_SLAVE_FORCE`). ⚠ **Clear OSF BEFORE a cold test**: it is a
+   LATCH, so on a chip never cleared since fitting it reads 1 from that day forward and a
+   post-cycle read cannot tell "the cell just failed" from "set for six weeks".
+   ⚠ **The DS3231 does NOT fix the PHC seed, and cannot**: `igb` adds the PHC at **4.61 s** and
+   `rtc-ds1307` sets the clock at **5.02 s**, so the PHC inherits pre-RTC time and reads ~15.9 days
+   stale until something steps it. That is `bbg-startup`'s job (§2.1a), not the RTC's — the Pi 5
+   onboard RTC binds at 0.43 s and *would* have beaten igb, which is the one axis on which it is
+   better for a PTP host.
+   Superseded guidance, kept for other nodes — DS3231 on i2c (`dtparam=i2c_arm=on`, `dtoverlay=i2c-rtc,ds3231`,
    LIR2032 or charge path removed), or the Pi 5 onboard RTC + ML2020 on J5 if that is what is to hand; verify with
    `hwclock -r` after a power cycle. **DEFERRED (Bob): the `-g` / `tinker panic` boot policy** — leave `-g` as is for the trip;
    the trade-off is recorded in host-commissioning §5a item 6 for when the boot sequence gets its own pass; and **fit an RTC** — a DS3231 (TCXO) for an outdoor node, the Pi 5 onboard RTC + ML2020 indoors — so the

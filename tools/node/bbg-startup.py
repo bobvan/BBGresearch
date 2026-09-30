@@ -17,7 +17,7 @@ and says so, rather than serving a clean-looking wrong second (the wrong-second 
 
 Run as root. Idempotent: re-running re-steps, which is exactly what a second boot needs.
 """
-import ctypes, os, struct, subprocess, sys, time, termios
+import ctypes, os, re, struct, subprocess, sys, time, termios
 
 PTP = "/dev/ptp0"
 GNSS = "/dev/serial/by-id/usb-u-blox_AG_-_www.u-blox.com_u-blox_GNSS_receiver-if00"
@@ -44,12 +44,68 @@ def decide(nts_synced, gnss_utc, realtime, agree_s=AGREE_S):
 
 # ------------------------------------------------------------------ sources
 def nts_synced():
+    """Is there a TRUSTWORTHY BOUND on the system clock's gross error?
+
+    ⚠ THIS NO LONGER GATES ON `timedatectl NTPSynchronized`, AND THAT IS A BUG FIX, NOT A
+    RELAXATION. MEASURED on NewHat 2026-09-30: that flag reports the INVERSE of the kernel's
+    STA_UNSYNC bit, and the kernel clears STA_UNSYNC only when ntpd reports a small maxerror.
+    On a host whose only reachable sources are WAN NTS peers with ~55 ms jitter, maxerror
+    starts at ntp's 16 s MAXDISPERSE ceiling and comes down only slowly (read directly at
+    one instant: adjtimex status=0x0041, STA_PLL set AND STA_UNSYNC set, maxerror
+    16,000,000 us).
+
+    ⚠ CORRECTED: an earlier version of this comment said the flag "can NEVER become true".
+    That was WRONG -- extrapolating one snapshot of maxerror into a structural impossibility.
+    Measured afterwards on the same host: it DID clear, at 556 s of ntpd uptime, maxerror
+    falling to 42,817 us and status to 0x2001 with STA_UNSYNC clear. The real shape is a
+    RACE THE GATE NARROWLY LOSES: this host needs ~560-620 s, and a 600 s budget measured
+    from ~13 s after ntpd starts is a coin flip. On the cold boot it lost -- timed out at
+    the full 600 s and left the node undisciplined, pins NONE, PHC 15.9 days stale, unit
+    failed. A coin-flip gate on a deployed node is still unfit; and the deeper objection is
+    untouched, because timedatectl reports the KERNEL's confidence in SUB-MS DISCIPLINE,
+    which is not the question this gate asks.
+
+    What we ask instead is the question the gate actually needs answered -- "is my clock
+    bounded, so it is safe to authorise ONE step?" -- via peer agreement (`ntsgate`,
+    formulation from the homelab's ntp agent): >=4 reachable NTS peers agreeing within a
+    generous window, median-based so one falseticker cannot drag it, and high-delay peers
+    trimmed on UNCERTAINTY rather than on their opinion.
+
+    ⚠ A PASS HERE STILL DOES NOT MEAN THE CLOCK IS RIGHT -- it means the error is measurable
+    and bounded. `decide()` remains the thing that refuses, and its GNSS cross-check is
+    unchanged and still does the real work of catching a wrong second.
+    """
+    # ntpd's OWN state, logged for the record. leap 11 = unsynchronised alarm.
+    leap = None
     try:
-        out = subprocess.run(["timedatectl", "show", "-p", "NTPSynchronized", "--value"],
-                             capture_output=True, text=True, timeout=10).stdout.strip()
-        return out == "yes"
+        rv = subprocess.run(["ntpq", "-c", "rv 0 leap,offset"],
+                            capture_output=True, text=True, timeout=10).stdout
+        m = re.search(r"leap=(\d+)", rv)
+        leap = m.group(1) if m else None
     except Exception:
-        return False
+        pass
+    try:
+        td = subprocess.run(["timedatectl", "show", "-p", "NTPSynchronized", "--value"],
+                            capture_output=True, text=True, timeout=10).stdout.strip()
+    except Exception:
+        td = "?"
+
+    try:
+        sys.path.insert(0, "/home/bob")
+        import ntsgate
+        ok, m_ms, bound_ms, d = ntsgate.measure()
+    except Exception as e:
+        log("  gate: ntsgate unavailable (%s) -- FALLING BACK to timedatectl" % e)
+        return td == "yes"
+
+    log("  gate: ntsgate ok=%s  clock error %s  bounded +/-%s  agreeing=%d  "
+        "[ntpd leap=%s, timedatectl=%s, logged not gated]"
+        % (ok, "n/a" if m_ms is None else "%+.1f ms" % m_ms,
+           "n/a" if bound_ms is None else "%.0f ms" % bound_ms,
+           d.get("n_agree", 0), leap, td))
+    for note in d.get("notes", []):
+        log("  gate: " + note)
+    return bool(ok)
 
 def gnss_utc(dev, secs):
     """Minimal NAV-PVT reader: returns the first valid (date+time) UTC as a unix float, or None."""
@@ -140,11 +196,29 @@ def main():
 
     # ⚠ THE FOURTH STEP, WHICH THE FIRST VERSION OMITTED. The documented order (2026-09-28) is
     # step to an integer UTC offset -> arm with --align -> FINE-STEP from TM2 -> close the loop.
-    # Without the fine-step the TM2 phase still carries the SDP0 pulse-path delay (~4-6 ms), and
+    # ⚠ MISLABEL CORRECTED 2026-09-30 (Bob: "maybe double digit ns, but nothing larger should be
+    # uncorrected"). This comment used to read "the TM2 phase still carries the SDP0 pulse-path
+    # delay (~4-6 ms)". That is WRONG BY SIX ORDERS OF MAGNITUDE and the name is wrong too: the
+    # measured SDP0 pulse-path delay is **+19 +/- 20 ns** (comb-period-must-divide-one-second), and
+    # 10 ms of coax would be ~2000 km. The comment was then repeated in a report as though it were
+    # a measurement of that term -- a mislabelled comment seeding a wrong description, which is the
+    # same failure as the stale "pool entries count towards maxclock" comment found the same night.
+    #
+    # WHAT THE MS-SCALE RESIDUAL ACTUALLY IS: the NTS ERROR THE COARSE STEP INHERITED. The coarse
+    # step sets PHC = REALTIME + 37, and REALTIME is ntpsec's estimate -- good to tens of ms on
+    # WAN NTS peers, not to ns. TM2 then measures the PHC against the GNSS PPS and sees that error.
+    # MEASURED on the 2026-09-30 21:46Z cold boot: ntsgate put the clock at +14.6 ms at the gate;
+    # TM2 read +9.862 ms; the fine-step removed it; TM2 now sits at +185..+206 ns with
+    # PHC - REALTIME = +36.9988 s, where the 1.2 ms is REALTIME's OWN residual, not the PHC's.
+    #
+    # So THIS STEP IS WHAT MAKES THE PHC GNSS-ACCURATE RATHER THAN NTS-ACCURATE -- ms to sub-us.
+    # For a 20 ns product that is not a nicety, it is the step that makes the number possible, and
+    # its magnitude will differ every boot with whatever offset ntpsec happens to carry.
+    # Without the fine-step, `run` tries to servo that ms-scale error out, and
     # `run` tries to servo that out: measured a -242 ppm excursion and multi-ms ringing on a
     # delay-limited loop. With it, the loop started at 3.5 us and walked monotonically in.
     # `step` needs the serial port to itself, so nothing may hold it here.
-    log("fine-step from TM2 (nulls the pulse-path delay before the loop sees it)")
+    log("fine-step from TM2 (removes the NTS error the coarse step inherited -- GNSS-latched)")
     p = subprocess.run([sys.executable, "/home/bob/tools/tm2servo.py", PTP, GNSS, "step"],
                        capture_output=True, text=True, timeout=180)
     for line in (p.stdout + p.stderr).strip().split("\n"):

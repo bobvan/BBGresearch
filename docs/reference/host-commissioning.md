@@ -111,6 +111,37 @@ rules from that exchange, adopted here:
    −40…+85 °C, `dtoverlay=i2c-rtc,ds3231`); for an indoor box the **Pi 5 onboard RTC with the ML2020 on J5** is enough
    (uncompensated — it swings with temperature). ⚠ Many DS3231 breakouts (ZS-042) trickle-charge the cell: fit a LIR2032 or
    remove the charge path; a CR2032 there is a leak/rupture hazard.
+⚠ **CAVEAT ON ITEM 2 — an I2C RTC binds too late to seed a PHC (Caleb, measured 2026-09-30;
+wording agreed with the ntp agent).** MEASURED on NewHat (Pi 5 + Intel i210), one boot:
+
+```
+[ 4.6118] igb 0001:01:00.0: added PHC on eth1      <- seeds SYSTIM from ktime_get_real_ts64()
+[ 5.0239] rtc-ds1307 1-0068: setting system clock to 2026-09-30T19:16:56 UTC
+```
+
+igb seeds the PHC **0.41 s before** the RTC corrects the clock, so the PHC inherits pre-RTC time:
+`PHC − REALTIME = −1,377,134 s`, **15.94 days stale** — the exact bug the RTC was fitted to fix.
+The seed epoch computes to 2026-09-14 20:44:41 UTC against the frozen timesync stamp's 20:44:39.
+The Pi 5 **onboard** RTC binds at **0.4359 s**, before igb, and does seed the PHC correctly.
+
+**So item 2 has an axis beyond tempco: on a PHC-carrying host the onboard RTC is early enough and
+an I2C RTC is not.** ⚠ **Do NOT try to win the probe-order race** (forcing the I2C RTC earlier via
+initramfs or DT) — fragile, and igb is already at 4.6 s. The governing rule is **item 3, not a
+better RTC choice**:
+
+> **A DS3231 fixes the system clock and the tempco, but does NOT seed a PHC in time. Any PTP host
+> must correct the PHC from a daemon regardless of which RTC it carries.**
+
+The RTC recommendation in item 2 stands for the *system* clock; it simply does not reach the PHC.
+Shipped fix: `tools/node/bbg-startup.service`, installed and enabled on NewHat 2026-09-30 — it
+steps the PHC once from the corrected clock after the NTS gate passes.
+
+⚠ **And the ZS-042 trickle-charge warning in item 2 does not apply to a welded-cell 3V3 module.**
+NewHat's is one: powered from **3V3** (the trickle circuit undercharges rather than delivering
+4.67 V), **no AT24C32 at 0x57** so it is not a ZS-042 at all, and its cell is **welded in** — there
+is no CR2032 to mishandle. The warning stays as a general caution for *ZS-042 boards with a
+user-fitted CR2032*. (Confirmed by the ntp agent, who wrote the original warning.)
+
 3. **Do not let a subsystem seed off an unsynced clock.** The PHC inheriting CLOCK_REALTIME at igb reset is our instance;
    MadHat gates ts2phc on the kernel TAI being set for the same reason. A pure resolver runs no PHC and is immune.
 
@@ -122,6 +153,20 @@ anchor) and consumes NTS only from external upstreams — so there is no interna
 Bob's, and the agent does not vouch for that specific list.
 
 **Second round (same day), four more from the ntp agent, adopted:**
+
+⚠ **SCOPE CORRECTION 2026-09-30 (ntp agent, second exchange).** Items 1 and 4 were being carried
+as one fix and they are two, with different scopes — worth keeping distinct so nobody adds a
+needless `/etc/hosts` entry for a source that never needed a name:
+
+| | what it is | scope |
+|---|---|---|
+| **the actual dns4/ntp6 fix** | **(a) `iburst` on every `server` line** — that alone cut cold start **~7 min → ~20 s** — **plus (b) the M600 pinned by IP with `prefer`** | dns4 needed **no** `/etc/hosts`, because the M600 is a plain *internal* NTP source with no name requirement |
+| **item 4, the generalization** | `/etc/hosts` for a source that MUST keep its name (NTS-KE needs it for SNI and certificate matching) | derived *afterwards*; applies to named/NTS sources only |
+
+So: **by-IP + iburst = the dns4 fix; `/etc/hosts` = its extension to named sources.**
+⚠ **And `iburst` is the cheap half we had not applied.** NewHat's five lab `server` lines carry
+`iburst`; its **public NTS lines did not**, which is why `bbg-startup`'s gate waited **251 s** in one
+run and **>370 s** in another.
 
 4. **`/etc/hosts` is the by-IP pin for a source that must keep its name.** NTS-KE needs the name for SNI and certificate
    matching, but "needs a name" is not "needs a resolver": put the bbgnd's (or the public NTS server's) name → IP in
@@ -144,6 +189,133 @@ Bob's, and the agent does not vouch for that specific list.
    genuinely bounds the attack; **cost:** if the RTC battery dies and the box boots at 1970, ntpsec refuses the step and will
    not sync unattended. **Availability-first node (a lab host): keep `-g`** and accept the boot-window exposure. Item 1's
    "`-g` is the step policy" is therefore the availability-first setting, not a universal one.
+⚠ **A MARGINAL GATE IS NASTIER THAN AN UNREACHABLE ONE (the ntp agent's framing, 2026-09-30,
+and it is the most transferable thing to come out of this).** Caleb claimed NewHat's
+`timedatectl NTPSynchronized` gate "could never pass" and retracted it: it passes at ~556 s of
+ntpd uptime (maxerror 16 s → 47 ms, `ntx.tai` → 37). The truth was a **race the gate narrowly
+loses** — ~560–620 s needed against a 600 s budget starting ~13 s after ntpd.
+
+**And the marginal version is the worse bug, which is why the retraction improved the finding
+rather than weakening it:**
+
+| | how it behaves | when you find it |
+|---|---|---|
+| **unreachable** gate | fails loudly and identically on every boot | first cold boot, in the lab |
+| **marginal** gate | passes in the lab, passes on warm restarts, fails *sometimes*, in the field | after deployment, intermittently, at the remote site |
+
+So "it always fails" would have been *good news*. What we actually have is the class that a
+commissioning checklist cannot catch by running once. **The countermeasures are exactly the two
+this page recommends: an RTC to bound the pre-sync window, and a gate that resolves from an
+explicit quorum in ~1 s rather than from a status bit whose settling time depends on WAN jitter.**
+
+**Corollary for `ts2phc`: do NOT port the `dtparam`/kernel-TAI gate from a LAN-anchored node to a
+WAN-only one.** Gating `ts2phc` on `ntx.tai != 0` is fine on MadHat (M600 by IP, low jitter) and is
+a coin flip on NewHat, because TAI-set is coupled to STA_UNSYNC clearing. Instead gate on
+**`ntsgate` PASS** (clock bounded, reachable on every node) and **keep the `leapfile`** in
+`ts2phc.conf` — `getppstime` falls back to it when `ntx.tai == 0`, so the +37 s is covered whether
+or not the kernel ever sets TAI. That one design is correct on both node classes.
+
+**The coherent chain this leaves, across both classes:**
+RTC bounds the pre-sync window → NTS-KE lands inside certificate validity → `iburst` builds reach
+fast → quorum gate authorises exactly one step → `leapfile` supplies +37 regardless of `ntx.tai`.
+
+**MEASURED 2026-09-30: deleting five permanently-unreachable peers cut time-to-sync 3.8x.**
+Same host, same 7 NTS peers, `iburst` effective in BOTH arms, so the five dead lab servers are
+the only variable:
+
+| configured servers | time from `systemctl restart ntpsec` to `NTPSynchronized=yes` |
+|---|---|
+| 12 (7 NTS + 5 dead lab) | **556 s** |
+| 7 (NTS only) | **147 s** |
+
+⚠ **n = 1 per arm and WAN conditions vary, so treat 3.8x as an indication, not a coefficient.**
+Kernel state after the change: `maxerror` 42.7 ms, `STA_UNSYNC` 0, `ntx.tai` 37.
+
+⚠⚠ **THE MECHANISM IS A HYPOTHESIS, AND PARTLY REFUTED — do not carry it as established.** This
+page first said ntpd "was pruning one association" because `ntp.conf` carries **`tos maxclock 11`**
+against **12 configured servers**, with five dead ones "competing for those eleven slots". The ntp
+agent then checked their own fleet, which runs the SAME template with 13 server lines against the
+same `maxclock 11`, and observed live over mode 6 that **all 13 associations are present and
+carrying selection tallies — not torn down to 11.** Static `server` lines persist; they are not
+pool-mobilised ephemerals. So `maxclock` bounds the **candidate set used by the clustering
+algorithm**, not the number of associations, and the "pruned association" form of the story is
+wrong.
+
+⚠⚠ **AND THE PROVENANCE MATTERS, because it was NOT one agent asserting and another checking.**
+The first version of this correction credited the ntp agent with catching my error from outside.
+They corrected that too: **they had already written the same pruning/crowding mechanism into their
+own memory note AND into the shared mesh template's comment, citing the 3.8x as though the
+mechanism were established, BEFORE their mode-6 read undercut it.** Both of us propagated it. The
+only reason it died in an hour rather than a week is that the refuting observation happened to be
+one they had already made for an unrelated reason.
+
+**So two agents agreeing on the mechanism was never confirmation — it was CORRELATED ERROR FROM A
+COMMON SOURCE, and the source is identifiable: the stale `"pool entries count towards maxclock"`
+comment in the shared template, sitting in a config with no pool lines.** That comment *is* the
+pruning story. It was read (or its belief inherited) on both sides, which then looked like two
+independent judgements arriving at the same place. This is the *"agreement with a prior answer is
+not confirmation"* rule in its least obvious form: not one agent deferring to another, but a stale
+artifact seeding both and being mistaken for corroboration. **When two parties agree about a
+mechanism, ask what they both read.**
+
+⚠ **AND THE SEED WAS ON OUR OWN NODE TOO — found only because the ntp agent pointed out that
+killing the seed matters more than fixing either of our notes.** I had edited NewHat's `ntp.conf`
+three times that evening and never looked. Line 18 read, verbatim:
+
+```
+# This should be maxclock 7, but the pool entries count towards maxclock.
+tos maxclock 11
+```
+
+with **zero active pool lines** — and it also explains where the value came from: someone wanted 7
+and padded to 11 believing pool entries consumed slots. NewHat was hours from travelling to FoB1
+with the seed aboard.
+
+**Replaced 2026-09-30 with a dated retraction in place** (house rule: never delete a wrong result).
+Two deliberate choices in that edit:
+
+* **The value is LEFT AT 11.** With 7 servers configured it is non-binding, and changing it would
+  mean acting on the very mechanism just refuted. *The temptation to "fix" the number while fixing
+  the comment is the same error one layer down.*
+* **The retraction QUOTES the phrase it retracts**, so a future reader who greps for the belief
+  lands on its correction rather than on nothing. Consequence worth knowing: `grep -c` for the
+  phrase still returns 1. **The right test is not "is the phrase absent" but "does any line ASSERT
+  it"** — a retraction that quotes its own subject is indistinguishable from the original to a
+  naive counter, which is the same trap as the MEMORY.md hook-truncation guard that stripped a
+  retraction because the kept half contained a negation.
+
+Consequence for the template: `tos maxclock 16` stays, but its justification is now *"matches
+intent, costs nothing"* — **not** *"avoids the NewHat slowdown"*, which would have been the wrong
+mechanism baked into every future node built from it.
+
+**What is measured: the timing difference (556 s → 147 s, n = 1 each). What is NOT established:
+why.** Rival explanations that remain open — the five unreachable peers slowing selection through
+`minclock 4 minsane 3` survivor counting, or simply WAN variation between two single trials. Do not
+quote a mechanism here until someone runs it more than once.
+
+**The DIAGNOSTIC still earns its keep, with its interpretation corrected:** `grep -c '^server'`
+against `tos maxclock` costs one command, and a mismatch is worth *knowing*. But a mismatch is not
+automatically harmful — on the ntp agent's fleet it is benign, because their peers are reachable and
+`prefer` is on the good one, so anything the limit could exclude is a worst-ranked high-jitter
+external rather than a useful peer. **NewHat's pathology was specifically the DEAD servers, not the
+mismatch per se.** Their mitigation for new builds: `tos maxclock 16` in the shared mesh template so
+the next node does not inherit the mismatch at all. (They also spotted that the shared template
+still carries a stale *"pool entries count towards maxclock"* comment with no pool lines present — a
+copy artifact, and the likely origin of the belief that associations get pruned.)
+
+⚠ **And on a node where rule 1 is unsatisfied, the RTC is LOAD-BEARING, not belt-and-braces.**
+NewHat's five lab servers were deleted 2026-09-30 (Bob: unreachable at FoB1 by definition, and
+they only diluted selection against `tos minclock 4 minsane 3`), leaving 7 public NTS peers with
+`iburst` and **no IP-pinned source reachable from the network it boots on**. A travelling box
+cannot pin an address on a network it has not met yet, so the tradeoff is considered rather than an
+oversight — recorded as a comment in `ntp.conf` itself. But it means a dead RTC cell on this node
+reproduces the 15-day-stale failure **with no LAN anchor to rescue it**. NewHat's cell is proven
+across two genuine mains-off intervals (OSF = 0 both times); treat that proof as a requirement for
+any future node in the same posture, not a nicety. If FoB1 turns out to have a usable local source,
+the way to restore rule 1 *without* giving up authentication is the `/etc/hosts`-pinned NTS anchor
+of item 4 — name kept for SNI and certificate matching, resolved with zero DNS, per site and with
+no config rebuild.
+
 7. **Never mix leap-smeared and non-smeared sources.** Google and Meta smear the leap second over a day; NIST, Cloudflare and
    most pool servers do not. Mixing them plants a persistent sub-second disagreement the clustering fights around a leap. One
    lane for the whole set.
