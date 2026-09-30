@@ -195,3 +195,48 @@ consistent with it going non-monotonic across a time step — and its meaning re
 **What this does NOT change:** the limit cycle (~500 ns rms, ~600 s) and the ~41 s of implied loop
 delay stand — they were measured from phase and `adjfine`, neither of which used `count`. The lesson-10
 latency conclusion is unaffected.
+
+## 2026-09-30 — the i210 XO's temperature dependence: two independent estimates agree in sign and order, against a PROXY
+
+**Survey's three points, XO = comb-grid slope + pilot-corrected ε_d** (so the PHC's own rate, the
+receiver's crystal removed):
+
+| when | SoC temperature | i210 XO |
+|---|---|---|
+| 2026-09-27 indoors | not logged | −27.45 ppm |
+| 2026-09-28 outdoors | 30–34 °C | **−24.10 ppm** |
+| 2026-09-30 indoors, run6 | 43.9–46.1 °C | **−27.67 ppm** (two receivers agreeing to 0.03 ppm: −27.68 / −27.65) |
+
+09-28 → 09-30: **−3.57 ppm over ~+13 °C ≈ −0.27 ppm per °C of SoC temperature, warmer = slower.**
+
+**Independent corroboration from the 2026-09-28 dawn ramp** (§10a above, servo closed, continuous over
+2 h rather than three points across days): `adjfine` +23,372 → +24,861 ppb while SoC went
+26.00 → 29.09 °C. `adjfine` is the *correction*, so the XO moved **−1.489 ppm over +3.09 °C =
+−0.48 ppm per °C of SoC temperature**, same sign. (Uncertainty ~10 %: the loop was limit-cycling with
+~150 ppb of proportional term riding on the frozen output.)
+
+**Two estimates, −0.27 and −0.48 ppm/°C, same sign, same order — and the spread between them is the
+caveat.** At *similar* SoC temperature the two datasets disagree: my ramp at SoC 29.1 °C gives
+−24.86 ppm; her outdoor mean at 30–34 °C gives −24.10 — **0.8 ppm apart at the same proxy reading.**
+So SoC temperature explains only part of the XO's movement.
+
+### ⚠ SoC temperature is a PROXY, and a poor one for this purpose
+
+The i210's XO is on the I210-T1 card, not the SoC. SoC temperature tracks **CPU load** strongly
+(the dawn-ramp bins show it moving 1 °C in a minute with load) and ambient only loosely; the XO
+tracks ambient plus its own board's dissipation. A slope quoted "per °C of SoC" is therefore a
+correlation through ambient, **not the XO's tempco**, and it will differ between a loaded and an idle
+Pi at the same ambient. That is consistent with the 0.8 ppm disagreement above.
+
+**For the tracking Bob asked for** — temperature and stability, so `bbgld` can model the XO — the
+regressor has to be measured **at the card** (a sensor on the I210-T1, or at minimum ambient beside
+it), against the servo's `adjfine` when disciplined or the comb slope when not. Survey's per-cycle
+SoC logging (`6b3d1f8`) and per-minute `temp.log` are the right *shape* and the wrong *location*;
+the fix is one sensor. Until then, quote the relationship as *"about −0.3 to −0.5 ppm per °C of SoC
+temperature, warmer = slower, proxy only"* and never as a tempco.
+
+**A consequence for the sampling-clock beat, predicted not measured:** the beat's null sits at
+`adj_null ≈ −ε_XO + ε_d`. With ε_XO at −27.7 ppm indoors and ε_d(BBG0) +0.67, the null should now be
+at **≈ 28.4 ppm** against the **27.2 ppm** measured outdoors on 09-28 — the null moves with the XO,
+by construction. Worth one measurement when the PHC is next servoed indoors; if it lands near 28.4
+the framework is closed end to end.
