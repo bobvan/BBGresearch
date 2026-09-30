@@ -49,12 +49,21 @@ def nts_synced():
     ⚠ THIS NO LONGER GATES ON `timedatectl NTPSynchronized`, AND THAT IS A BUG FIX, NOT A
     RELAXATION. MEASURED on NewHat 2026-09-30: that flag reports the INVERSE of the kernel's
     STA_UNSYNC bit, and the kernel clears STA_UNSYNC only when ntpd reports a small maxerror.
-    On a host whose only reachable sources are WAN NTS peers with ~55 ms jitter, maxerror sits
-    pinned at ntp's 16 s MAXDISPERSE ceiling (read directly: adjtimex status=0x0041, i.e.
-    STA_PLL set AND STA_UNSYNC set, maxerror=16,000,000 us). So the flag is not slow here --
-    it can NEVER become true, and this gate could never pass. It timed out at its full 600 s
-    on a genuine cold boot and left the node undisciplined with pins NONE and the PHC 15.9
-    days stale. An unreachable gate is not a safe gate; it is a node that never starts.
+    On a host whose only reachable sources are WAN NTS peers with ~55 ms jitter, maxerror
+    starts at ntp's 16 s MAXDISPERSE ceiling and comes down only slowly (read directly at
+    one instant: adjtimex status=0x0041, STA_PLL set AND STA_UNSYNC set, maxerror
+    16,000,000 us).
+
+    ⚠ CORRECTED: an earlier version of this comment said the flag "can NEVER become true".
+    That was WRONG -- extrapolating one snapshot of maxerror into a structural impossibility.
+    Measured afterwards on the same host: it DID clear, at 556 s of ntpd uptime, maxerror
+    falling to 42,817 us and status to 0x2001 with STA_UNSYNC clear. The real shape is a
+    RACE THE GATE NARROWLY LOSES: this host needs ~560-620 s, and a 600 s budget measured
+    from ~13 s after ntpd starts is a coin flip. On the cold boot it lost -- timed out at
+    the full 600 s and left the node undisciplined, pins NONE, PHC 15.9 days stale, unit
+    failed. A coin-flip gate on a deployed node is still unfit; and the deeper objection is
+    untouched, because timedatectl reports the KERNEL's confidence in SUB-MS DISCIPLINE,
+    which is not the question this gate asks.
 
     What we ask instead is the question the gate actually needs answered -- "is my clock
     bounded, so it is safe to authorise ONE step?" -- via peer agreement (`ntsgate`,
