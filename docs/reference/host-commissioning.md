@@ -219,6 +219,23 @@ or not the kernel ever sets TAI. That one design is correct on both node classes
 RTC bounds the pre-sync window → NTS-KE lands inside certificate validity → `iburst` builds reach
 fast → quorum gate authorises exactly one step → `leapfile` supplies +37 regardless of `ntx.tai`.
 
+**MEASURED 2026-09-30: deleting five permanently-unreachable peers cut time-to-sync 3.8x.**
+Same host, same 7 NTS peers, `iburst` effective in BOTH arms, so the five dead lab servers are
+the only variable:
+
+| configured servers | time from `systemctl restart ntpsec` to `NTPSynchronized=yes` |
+|---|---|
+| 12 (7 NTS + 5 dead lab) | **556 s** |
+| 7 (NTS only) | **147 s** |
+
+⚠ **n = 1 per arm and WAN conditions vary, so treat 3.8x as an indication, not a coefficient.**
+But there is a concrete mechanism beyond "fewer peers", and it is worth checking on any node:
+`ntp.conf` carries **`tos maxclock 11`** while **12 servers** were configured, so ntpd was pruning
+one association — and five of the twelve were dead weight competing for those eleven slots, which
+can crowd out a good peer outright. At 7 servers the limit is no longer binding. **Count your
+`server` lines against `maxclock` before blaming the network.** Kernel state after the change:
+`maxerror` 42.7 ms, `STA_UNSYNC` 0, `ntx.tai` 37.
+
 ⚠ **And on a node where rule 1 is unsatisfied, the RTC is LOAD-BEARING, not belt-and-braces.**
 NewHat's five lab servers were deleted 2026-09-30 (Bob: unreachable at FoB1 by definition, and
 they only diluted selection against `tos minclock 4 minsane 3`), leaving 7 public NTS peers with
