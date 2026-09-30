@@ -6,7 +6,7 @@
 
 | class | accuracy (one-shot) | holdover extension (local-holdover class) | ambiguity bootstrap | positioning geometry | integrity cross-check (local / systemic) | cold bootstrap (ladder) | outdoor→indoor transfer (half-cell vs 2000 ft = 2.03 µs) | penetration · availability |
 |---|---|---|---|---|---|---|---|---|
-| **UHF ATSC pilot** + PN511, 470–608 MHz | TDEV 0.023 ns @1 s | **fit** — best measured; ADEV 9.3e-12 @30 s, re-observe ≈130 s to hold a ns | usable — consumer only: 1.9–5.2 ns cell, PN511 at 28–31σ resolves it, nothing coarser feeds it | poor — full-power majors co-sited on two towers, a singular geometry | usable — good witness against local denial (outside the footprint); fails with GNSS systemically | **unfit** — bottom rung unfed (VOR misses its cell by 4×) | **unfit** — loses the integer at 0.29 m; tracked needs ~100 Hz | moderate · continuous |
+| **UHF ATSC pilot** + PN511, 470–608 MHz | TDEV 0.023 ns @1 s | **fit** — best measured; ADEV 9.3e-12 @30 s, re-observe ≈130 s to hold a ns | ⚠ **unfit, CORRECTED 2026-09-30** — consumer only: the 1.9 ns UHF cell needs ≤0.95 ns and **PN511's measured arrival jitter is 95–176 ns (MAD), multipath-limited (~250 ns, flat TDEV 127–172 ns over 46 s–25 min)**, so it is ~150× too coarse to feed the pilot. It resolves the **comb's 15.6 µs** cell, every field. This cell previously read *"PN511 at 28–31σ resolves it"* — a **detection significance quoted where a timing uncertainty belongs**, the exact conflation GLOSSARY's σ rows warn about. Caught by reviewer AB on the PTTI abstract; nothing coarser feeds the pilot either | poor — full-power majors co-sited on two towers, a singular geometry | usable — good witness against local denial (outside the footprint); fails with GNSS systemically | **unfit** — bottom rung unfed (VOR misses its cell by 4×) | **unfit** — loses the integer at 0.29 m; tracked needs ~100 Hz | moderate · continuous |
 | **VHF ATSC pilot**, 174–216 MHz (LPTV) | TDEV 0.035 ns @0.1 s | **fit** — very good; LPTV GPS-disciplined to −0.09 / −0.05 ppb | usable — consumer, ~5 ns cell unfed | **fit** — scattered LPTV carry the HDOP | usable — as UHF | unfit — unfed | poor — loses the integer at ~0.9 m; tracked at 10 Hz follows a walk | good · continuous |
 | **FM 19 kHz stereo pilot**, 88–108 MHz | 13 ns @1 s → 157 ns @100 s | poor — fails a 10 ns arm, borderline at 20 | **fit** — best in the survey: 52.6 µs cell resolves AM with 53× margin | poor — narrowband; an SFN cannot be resolved from one antenna | usable — transmitters free-run (7 ppm spread): independent of GNSS but wandering | unfit — top rung unfed: a ms code misses its 26.3 µs half-cell by 38× | **fit** — 26× margin at 2000 ft | good · continuous |
 | **AM/MF carrier**, 530–1700 kHz | ~60 ns | poor — 3e-9…2e-8; 66 s latency budget | usable — 1389 ns cell, but 60 ns precision misses VOR's half-cell by 13× | n/m | usable — moderate; carriers independent of each other | poor — middle rung: fed by FM, cannot feed VOR | usable — blind to ~680 ft (half-cell 694 ns); tracked at 10 Hz fine | **best** penetration · daylight only |
@@ -27,3 +27,20 @@
 - **Contrast rows earn their place** by holding the two ends the SoOP classes cannot: an absolute mark (time stations, NTS) and the reference itself (GNSS). None of them is a signal of opportunity and none needs to be.
 
 Sources: `docs/carrier-viability-ledger.md` (roles, ranking by role, cold-bootstrap ladder, outdoor→indoor role), `docs/design/gnss-failure-classes.md` (threat classes), `docs/measurements/` (every number), `docs/reference/host-commissioning.md` §5a (NTS figures), `docs/measurements/2026-09-28-fob0-dongle-baseline-indoor-vs-outdoor.md` (paging, cellular, GNSS tAcc).
+
+## ⚠ Correction, 2026-09-30 — one cell said σ where it meant seconds
+
+The UHF ATSC ambiguity-bootstrap cell claimed PN511 "resolves" the pilot's 1.9–5.2 ns cell **on the strength of
+a detection significance** (28–31σ). Detection significance is dimensionless and says how confidently a
+correlation peak is distinguished from noise; resolving an ambiguity needs a **timing uncertainty in seconds**.
+Ours is measured: **95–176 ns MAD arrival jitter** on a dongle (`2026-09-16-pn511-on-a-dongle.md`) and a flat
+**127–172 ns** two-transmitter differential TDEV, multipath-limited at ~250 ns = 75 m of excess path
+(`2026-09-13-pn511-two-transmitter-differential.md`). Against a 1.9 ns cell needing ≤0.95 ns that is ~150×
+short, so the cell is **unfit**, not usable — while remaining entirely sufficient for the comb's 15.6 µs cell,
+which is what it is actually used for.
+
+This matters beyond one cell: the corrected reading **strengthens** the survey's headline conclusion that the
+measured signals do not close an autonomous bootstrap ladder. The error made a rung look fed that is not.
+Credit: reviewer AB, on the PTTI survey abstract. GLOSSARY already separates σ (detection, dimensionless) from
+σ_x (time deviation, seconds) and warns that a reader cannot tell them apart without the surrounding sentence —
+this is that warning coming true inside our own table.
