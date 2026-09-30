@@ -1,0 +1,14 @@
+[Unit]
+Description=BBG PoC clock: verify time source, step PHC once to TAI, arm PEROUTs, hand to servo
+After=network-online.target ntpsec.service chrony.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -u /home/bob/bbg-startup.py
+Restart=no
+StandardOutput=append:/home/bob/bbg-startup.log
+StandardError=append:/home/bob/bbg-startup.log
+
+[Install]
+WantedBy=multi-user.target
