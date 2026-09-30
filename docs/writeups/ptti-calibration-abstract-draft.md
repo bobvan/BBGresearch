@@ -1,5 +1,7 @@
 # PTTI abstract — draft 4 (2026-09-24)
 
+> **Draft 6 (2026-09-30) is current: `review-copies/ptti-calibration-abstract-draft6-plaintext.txt`** — draft 5 plus Bob's 09-30 decisions (A and B applied; C, D as one sentence each; E–H as two estimator-discipline sentences; two narrative sentences rewritten as statements; the tick sentence upgraded to a demonstration; four receivers of three architectures with a note that more are expected). Prep and rationale: `ptti-calibration-abstract-prep-2026-09-30.md`.
+
 > **Draft 5 (2026-09-28) is the plain-text, five-section version at `review-copies/ptti-calibration-abstract-draft5-plaintext.txt`** — draft 4's content re-sectioned Objectives / Methodology / Results / Conclusions / Significance, with Caleb's addition C2 (the sampling-clock beat) applied in Results. Options A and B remain unapplied, Bob's call.
 
 > **ION submission requirements (Bob, 2026-09-28): plain text only (no symbols/equations), 500–2,500 words, structured as objectives / methodology / results / conclusions / significance; the text is displayed publicly on the ION program page if accepted.** Details: `ptti-ion-venue-fit.md`, *Submission requirements*.
