@@ -15,8 +15,9 @@ UTC via GPS, not replacing it.
 Methodology.
 
 We begin by establishing a taxonomy to classify SoOP and measure them.
-Properties of a signal class observed at a receiving site are carefully separated from the measurements of individual signals.
-Classified signals are then evaluated against their potential roles in timekeeping.
+Properties of a signal class observed at a receiving site are separated
+from the measurements of individual signals.  Classified signals are
+then evaluated against their potential roles in timekeeping.
 
 The defined classes of SoOP:
 
@@ -199,9 +200,13 @@ into buildings where GNSS is unavailable.  We also found signals useful
 for integrity checks on other timekeeping signals.
 
 Key innovative steps:
-1) Creating a metro-area survey of SoOP using GNSS-calibrated time stamping SDRs
-2) Observation, classification, and analysis of signals for the purpose of accurate timekeeping
-3) Separating properties of the signals themselves from the properties of a class of signals arriving at a receiving site
+1) Conducting metro-area observations of SoOP to form a survey, using
+   GNSS-calibrated time stamping SDRs
+2) Creating a taxonomy for SoOP as timekeeping signals: classes,
+   per-signal metrics, per-site class properties, and roles in accurate
+   timekeeping
+3) Separating properties of the signals themselves from the properties
+   of a class of signals arriving at a receiving site
 4) Definition of timekeeping roles for such signals.
 
 Significance.
