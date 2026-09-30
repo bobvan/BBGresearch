@@ -95,6 +95,29 @@ no in-flight corruption (`docs/design/gnss-failure-classes.md`).
 **The server set (Bob's homelab list, public Internet, as pasted 2026-09-28; his annotations kept):**
 
 ```
+
+**Compared notes with the homelab's ntp agent (2026-09-30), who had just fixed the sibling failure on dns4/ntp6.** Three
+rules from that exchange, adopted here:
+
+1. **Pin at least one time source by IP with `iburst`, reachable from the network the box actually boots on.** A resolver
+   that is booting cannot use hostnames for its own time sources (dns4 waited on BIND, which was the thing booting); NewHat's
+   failure was the same shape on the reachability axis — every source a lab host unreachable from the WiFi subnet. Public NTS
+   sources must be named (NTS-KE needs the certificate name), so keep the NTS set AND one IP-pinned plain source that is
+   reachable from anywhere the node will boot; `ntpsec -g` (Debian default) then steps once at start — a stale clock is a
+   *nothing-to-step-to* problem, not a step-policy problem.
+2. **An RTC bounds the pre-sync window; it does not make the time correct.** Its job is to keep the first minutes after
+   boot sane (file mtimes near-monotonic, certificates valid) until the network step lands. No RTC → the stale timesync
+   stamp (13 days here); any RTC → seconds to minutes. For an **outdoor node use a DS3231** (TCXO, ±2 ppm, ±3.5 ppm over
+   −40…+85 °C, `dtoverlay=i2c-rtc,ds3231`); for an indoor box the **Pi 5 onboard RTC with the ML2020 on J5** is enough
+   (uncompensated — it swings with temperature). ⚠ Many DS3231 breakouts (ZS-042) trickle-charge the cell: fit a LIR2032 or
+   remove the charge path; a CR2032 there is a leak/rupture hazard.
+3. **Do not let a subsystem seed off an unsynced clock.** The PHC inheriting CLOCK_REALTIME at igb reset is our instance;
+   MadHat gates ts2phc on the kernel TAI being set for the same reason. A pure resolver runs no PHC and is immune.
+
+The homelab serves no internal NTS (trusted, symmetric LAN; plain NTP mesh with the M600 GPS reached by IP as the boot
+anchor) and consumes NTS only from external upstreams — so there is no internal-NTS config to copy; the mesh *client* pattern
+(IP-pinned stratum-1 prefer+iburst → mesh peers → biased NTS externals → tight restrict lines) is the one to reuse.
+
 # Public NTP servers supporting Network Time Security:
 server time.cloudflare.com       nts bias -0.0025 # low reachability
 #server ntp1.glypnod.com          nts bias -0.0025 # high jitter, high delay
