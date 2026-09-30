@@ -8,9 +8,12 @@ stored top peaks and occupancy of the direct rows are comb, not stations. This p
 statistic from the stored per-capture PSDs (1 kHz bins, float16 dB(P)) with those bins masked, and
 aggregates per (group, dongle, tune). Nothing here needs the raw; nothing here is a reference claim.
 
-Masking: |f - k*32000| <= 2 kHz for EVERY integer k (even-position lines were found at MF/HF ~6 dB below
-the odd ones), and |f - (k*32000 +- 8000)| <= 1.5 kHz, applied to every capture (~22 % of the band; a
-masked bin in a comb-free capture biases nothing).
+Masking (two layers, both applied): the NOMINAL grid -- |f - k*32000| <= 2 kHz for every integer k (even-position
+lines are only ~6 dB down on this chain) and +-1.5 kHz around the +-8 kHz satellites -- and an ADAPTIVE mask that
+folds each capture's PSD on 32 kHz and masks the phase where the comb actually sits, because at VHF/UHF the
+undisciplined PHC displaced the lines several kHz off nominal and the first reduction's "strongest lines" in the
+FM and airband rows were comb pairs 64 kHz apart (2026-09-28). ~25 % of a span is masked; a masked bin in a
+comb-free capture biases nothing.
 Also masked: DC +-3 bins and the outer 10 % of the span (decimation roll-off), as in nightscan.
 
 Usage: nightreduce.py OUT.json GROUP=DIR[,DIR...] [GROUP=DIR ...]
@@ -30,6 +33,28 @@ def comb_mask(f):
     for s in (+8000.0, -8000.0):
         k2 = np.round((f - s) / 32000.0); m |= np.abs(f - s - k2 * 32000.0) <= 1500.0
     return m
+
+def comb_mask_adaptive(f, db, valid, cell_hz=1000.0, min_db=3.0):
+    """Mask the comb WHERE IT ACTUALLY IS. At VHF/UHF the lines sit several kHz off the nominal k*32 kHz grid
+    (undisciplined PHC at -24 ppm x 110 MHz = -2.6 kHz, plus the sawtooth family offset), so a fixed nominal mask
+    missed them: 54-99 % of the tuner-row top peaks clustered in one 1 kHz phase cell of the 32 kHz grid
+    (2026-09-28, phasecheck). Fold the PSD on 32 kHz at 1 kHz cells with the MEDIAN across periods (a lone
+    carrier cannot move it); if the best cell stands >= min_db over the cell median, mask +-2 kHz around that
+    phase and +-1.5 kHz around its +-8 kHz satellites. Returns (mask, phase_hz or None, fold_db)."""
+    ph = (f % 32000.0); cells = (ph // cell_hz).astype(int) % 32
+    med = np.full(32, np.nan)
+    for c in range(32):
+        v = db[valid & (cells == c)]
+        if v.size >= 8: med[c] = np.median(v)
+    if np.isnan(med).all(): return np.zeros_like(valid), None, 0.0
+    best = int(np.nanargmax(med)); score = float(np.nanmax(med) - np.nanmedian(med))
+    if score < min_db: return np.zeros_like(valid), None, score
+    phase = best * cell_hz + cell_hz / 2
+    d = (ph - phase + 16000.0) % 32000.0 - 16000.0
+    m = np.abs(d) <= 2000.0
+    for sft in (+8000.0, -8000.0):
+        d2 = (ph - phase - sft + 16000.0) % 32000.0 - 16000.0; m |= np.abs(d2) <= 1500.0
+    return m, phase, score
 
 def atsc_edge_hz(ch):
     if 2 <= ch <= 4:   return (54 + 6 * (ch - 2)) * 1e6
@@ -54,11 +79,13 @@ def reduce_dir(d):
         f = fc + np.fft.fftshift(np.fft.fftfreq(nfft, 1 / fs)); mid = nfft // 2
         valid = np.ones(nfft, bool); valid[mid - 3: mid + 4] = False
         e = int(nfft * 0.1); valid[:e] = False; valid[-e:] = False
-        cm = comb_mask(f); v = valid & ~cm
+        cm_nom = comb_mask(f); cm_ad, cphase, cscore = comb_mask_adaptive(f, db, valid)
+        cm = cm_nom | cm_ad; v = valid & ~cm
         med = float(np.median(db[v]))
         rec = {"t": r["t"], "cyc": r["cyc"], "label": r["label"], "kind": r["kind_tag"], "fc": fc, "gain": r.get("gain_db"),
                "rms": r["rms"], "adc_peak": r["adc_peak"], "clip": r["clip_frac"], "direct": r["direct"],
                "median": med, "occ6": float(np.mean(db[v] > med + 6)), "occ12": float(np.mean(db[v] > med + 12)),
+               "comb_phase_hz": cphase, "comb_fold_db": round(cscore, 2), "mask_frac": float(np.mean(cm[valid])),
                "comb_line_over_median": float(np.median(db[valid & cm]) - med) if (valid & cm).any() else None,
                "comb_max_over_median": float(np.max(db[valid & cm]) - med) if (valid & cm).any() else None}
         dd = np.where(v, db, -np.inf); lm = (dd[1:-1] > dd[:-2]) & (dd[1:-1] >= dd[2:]) & (dd[1:-1] > med + 6)
@@ -69,9 +96,15 @@ def reduce_dir(d):
             # above a 32 kHz multiple, so the +8 kHz sawtooth satellite lies 2.56 kHz from it, inside the +-5 kHz
             # window -- an unmasked search reported a comb satellite as the "pilot" in 5-10 % of captures
             # (149 of 2739 on BBG0, 612 of 5726 on NESDR1, found 2026-09-28 by the pilot_in_comb_mask check)
-            ch = int(r["kind_tag"][5:]); pil = atsc_edge_hz(ch) + PILOT; w = (np.abs(f - pil) <= 5e3) & v
+            ch = int(r["kind_tag"][5:]); pil = atsc_edge_hz(ch) + PILOT
+            # the pilot window is searched with the comb mask applied; if the mask (now adaptive) would swallow the
+            # pilot's own frequency, fall back to the unmasked window and FLAG it -- at UHF the comb lines are near
+            # the floor (fold ~5 dB) so a strong pilot is not moved, a weak one is suspect
+            w = (np.abs(f - pil) <= 5e3) & v; rec["pilot_in_comb_cell"] = False
+            if not w.any() or bool(cm[int(np.argmin(np.abs(f - pil)))]):
+                w = (np.abs(f - pil) <= 5e3) & valid; rec["pilot_in_comb_cell"] = True
             j = int(np.argmax(np.where(w, db, -np.inf))); rec["pilot"] = round(float(db[j] - med), 1); rec["pilot_hz"] = round(float(f[j]))
-            rec["pilot_in_comb_mask"] = bool(cm[j])   # must now be False by construction; kept as the check
+            rec["pilot_in_comb_mask"] = bool(cm[j])
         if r["kind_tag"] == "lf":
             w = (np.abs(f - 60000.0) <= 2e3) & valid; j = int(np.argmax(np.where(w, db, -np.inf))); rec["wwvb"] = round(float(db[j] - med), 1)
         out.append(rec)
