@@ -330,7 +330,7 @@ Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the 
 - **Observable hierarchy** — a station offers several observables, and the carrier is
   frequently not the usable one. The *mode* of the carrier's failure names the fallback:
   absent by construction (wideband FM, the J0(β) null) → a deterministic subcarrier, the
-  19 kHz pilot; present but ambiguous (the 8VSB pilot wrapping every 5.2 ns at 518 MHz) → a
+  19 kHz pilot; present but ambiguous (the 8VSB pilot wrapping every 1.9 ns at 518 MHz — 5.2 ns is the 192 MHz VHF figure; an earlier version of this entry had them swapped) → a
   coarse modulation mark, PN511 field sync (the 511-chip pseudo-noise sequence in ATSC 1.0's field-sync segment, a coarse timing mark); intermittently corrupted (NOAA speech sidebands)
   → gate on modulation state; phase destroyed in the channel (HF skywave) → the demodulated
   time mark. The second case is the same coarse/fine relationship as comb-and-pulse, one
