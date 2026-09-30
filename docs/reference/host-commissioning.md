@@ -155,9 +155,11 @@ changes, and each has already failed once at FoB0 in a way that produced plausib
 
 | item | why | check |
 |---|---|---|
-| Pull the run archive off the card | `~/survey_night` held 13 GB with 7.6 GB free on 2026-09-30; a survey night is ~3 GB at `--raw-every 20`, 6 GB at 10 | `df -h ~` ≥ 15 GB free |
+| Free the card | `~/survey_night` held 13 GB with 7.6 GB free on 2026-09-30; a survey night is ~3 GB at `--raw-every 20`, 6 GB at 10 | `df -h ~` ≥ 15 GB free, after the archive row below has verified |
 | `tools/codedrift.py newhat`, then md5 the tools you will run | the host's `nightscan.py` was one commit behind `main` on 2026-09-30, found only by md5 before run7 — a host is not a branch | every tool you will run matches `main` |
-| Who can cycle USB power at FoB1 | a wedged dongle clears only on VBUS power (gotcha 4); at FoB1 nobody from the hive is there | a named person and an instruction, or a switched hub |
+| Remote power cycle at FoB1 | a wedged dongle clears only on VBUS power (gotcha 4); at FoB1 nobody from the hive is there | **Bob's decision 2026-09-30: a smart plug on NewHat's supply**, so a wedge is cleared remotely by a whole-host power cycle. Record how it is switched (and that the PEROUTs and the launcher do not survive it: re-arm pins, re-prove from the RF, relaunch) |
+| RTC battery fitted and SET | the Pi 5 `rpi-rtc` reads 1970 without a battery and systemd restores a timesync stamp that can be weeks stale (§5, WALL CLOCK row: 13 days behind on 2026-09-28). Bob installs the RTC on NewHat 2026-09-30 | after NTP has synced: `sudo hwclock -w`, then `sudo hwclock -r` agrees with `date -u`; on the next reboot `timedatectl` shows `RTC time` within seconds of UTC before NTP is reached |
+| Archive the run data OFF the card before deleting it | raw captures are the only re-analysable record; the pages were reduced from them | copy to the workstation (`~/survey_night_archive/<host>/`, 2026-09-30: 13 GB from NewHat), verify with a checksum pass, then delete on the host |
 | The antenna strings you will pass to the run | they go into the record verbatim; "assumed unchanged" is what the FoB0 pages say now | text ready, no address in it |
 
 **At FoB1, in this order — each step is a precondition of the next**
