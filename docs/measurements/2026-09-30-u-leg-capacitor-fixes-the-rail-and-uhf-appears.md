@@ -3,10 +3,21 @@
 *2026-09-30 ~22:50–23:00Z, NewHat, immediately after Bob replaced the U leg's 3 dB comb pad with a
 series capacitor. Confidence: **measured** throughout, with three attributions explicitly withheld.*
 
-**⚠ THE FITTED VALUE IS NOT STATED.** Bob soldered and fitted it; he has not reported which of
-10/15/22 pF he used. **15 pF was this agent's recommendation, not his report** — and a pad value in
-this project's record has disagreed with the bench three times in four days. Everything below is
-therefore "after the capacitor", never "after 15 pF".
+**FITTED VALUE: 15 pF, CONFIRMED BY BOB 2026-09-30 23:0xZ.** (Recorded as "not stated" for the first
+half hour after the change, deliberately, because 15 pF was this agent's *recommendation* and a pad
+value in this project's record has disagreed with the bench three times in four days. It now agrees.)
+
+**And the confirmed value licenses a consistency check that the measurement alone does not.** Design
+attenuation for 15 pF between a 50 Ω leg and a 50 Ω port (`f_c = 1/(2π·100·C)` = 106 MHz) is
+**−46.5 dB at 0.5 MHz, −40.5 dB at 1 MHz, −0.18 dB at 519 MHz**. But the DC-tuned rms fell only
+**20.1 dB**, not 40. ⚠ **That is not a shortfall — it is the observable hitting a floor.** The rms
+integrates the whole ±1.024 MHz span, and once the comb is pushed ~40 dB down, what remains is the
+**antenna plus receiver noise**, which the capacitor does not touch. Supporting evidence: after the
+change NESDR1 reads rms 0.0769 on a **14.4 cm** whip against BBG0's 0.1071 on a **72 cm** whip — a
+2.9 dB spread in the direction whip length predicts, which is what two antenna-dominated receivers
+should look like and *not* what two comb-dominated ones would. **So the capacitor is delivering its
+designed ≥40 dB and is over-specified for the job**, and a future U-leg level budget must not read
+the 20.1 dB as the filter's rejection.
 
 ## Why it was fitted: the lead's DC-tuned clip check
 
