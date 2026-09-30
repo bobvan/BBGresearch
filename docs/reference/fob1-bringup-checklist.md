@@ -327,3 +327,21 @@ After the install, run the mid-day acceptance procedure in `host-commissioning.m
 last step of this checklist, not a substitute for it. **Before leaving FoB0:** pull `~/survey_night` (13 GB) off NewHat's card
 and verify checksums before deleting; `tools/codedrift.py newhat`; and **name who at FoB1 can cycle USB power** — the wedge is
 fixed (§4) but a remote site with no hands still needs a fallback.
+
+## 9 · RULE 1 — PROVEN from the RF 2026-09-30, before travel (and one physical item it found)
+
+`docs/measurements/2026-09-30-newhat-rule1-rf-proof-before-travel.md`. Detect-only, no pin written, tools md5-matched to
+`main`: **comb AND PPS present on BOTH legs, 8 of 8** (BBG0 comb +23.2/+32.6 dB, NESDR1 +29.9/+37.0 dB at 10 and 6.432 MHz,
+against an 8.0 dB gate; PPS parity split +14.4 to +35.1 dB against +1.1 disarmed). So `bbg-startup`'s boot arming is real in
+the RF, not just in the pin dump, and SDP0 is emitting and reaching both converters.
+
+⚠ **DO BEFORE DEPARTURE (physical, cheap now and impossible at FoB1): pad the U leg's comb, or high-pass it.** The DC-tuned
+clip check found **NESDR1's Q branch at full scale 52 % of the time** on the U leg's 3 dB comb pad (rms 0.78 against BBG0's
+0.082 on the L leg's 20 dB pad), while the *same* dongle reports clip 0.000 % at 6.432 and 10 MHz — the blindness the
+DC-tuned rule exists for. Until it is padded, **every NESDR1 direct-sampling amplitude is void** (presence survives hard
+limiting; levels, ratios and sidebands do not), which includes the LF/MF/HF rows of any survey run. The alternative, if the U
+leg is UHF-only by design, is to stop capturing direct-sampling rows on NESDR1 and record that as the design.
+
+Still open at departure: the comb at **VHF/UHF** on the U leg (untested; ~15 min with the bench up), the **PPS cable path**
+(unrecorded in the rebuild — Bob's answer only; presence is proven, topology is not), and the **pad values as levels**
+(stepping only).
