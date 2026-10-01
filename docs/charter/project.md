@@ -63,3 +63,18 @@ Every BBG clock tracks the provenance of each time source in its ensemble and re
 ## Real-world anchors (verify before citing)
 
 Broadcast Positioning System (NAB / ATSC 3.0, NIST trials); eLoran; Signals of Opportunity (DTV, FM, cellular, LEO); LF time-signal stations; EO 13905 and the US PNT-resilience programme. Primary sources over summaries; durable references cached in doclib, not committed.
+
+## Relationship between BBG and PTTI 2027 papers
+
+We started work on BBG with a vision and the objective to see if it
+would work. The opportunity to submit abstracts describing our work
+for the 2027 PTTI conference is an unexpected surprise. But we are
+not submitting an abstract on BBG, tempting though that may be. We
+are intentionally carving off two sub-objectives on which BBG depends,
+but which do not depend on BBG. We know our motive in doing this work
+is in support of BBG, but this work may have value to others pursuing
+other objectives. We must maintain separation from BBG with our interim
+abstracts and papers. Survey establishes that required signals are
+present. Caleb shows that calibrated timestamping is possible. But we
+cannot claim we are demonstrating broadcast time transfer using surveyed
+signals and calibrated timestamps.

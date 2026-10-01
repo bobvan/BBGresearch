@@ -510,3 +510,17 @@ pad where the old chain had 3 dB**, so every pre-rebuild PPS level figure unders
 
 Still open at departure: the comb at **VHF/UHF** on the U leg (untested; ~15 min with the bench up) and the **pad values as
 levels** (stepping only).
+
+## 10 · RF chain configuration for travel — DECIDED, ship as built (2026-10-01)
+
+`docs/design/fob1-rf-chain-configuration.md`. Measured from run7's post-capacitor raw, no bench time: **comb present on BOTH
+legs at MF, HF, VHF and UHF** (rival grids 0.4–1.4 dB everywhere, so all eight are real combs) — BBG0/L 42.0 / 16.7 / 10.8 /
+5.9 dB and NESDR1/U 37.6 / 25.0 / 26.2 / 15.1 dB on the 32 kHz fold. **Do not touch the pads.** The capacitor fixed the
+overload and kept the U leg's MF comb (37.6 dB), and the U − L column rises −4.4 → +15.5 dB from MF to VHF, which is
+CONSISTENT with the high-pass but ⚠ not attributable to it (the cap alone predicts a monotonic rise; U − L falls 6.3 dB at
+UHF where NESDR1's whip is λ/4, so the antenna is also in it — the cap's effect rests on the clip check instead). ⚠ **BBG0's UHF comb is marginal (5.86 dB, under the 8.0 gate, 22/53 periods)** — acceptable because UHF is
+NESDR1's job, but **no FoB1 plan may depend on a BBG0 UHF reference**; the fix is a capacitor in the L leg, not less pad
+(7 dB more comb would rail BBG0's MF, which reads ADC peak 1.21 at DC today). ✅ **Capacitor CONFIRMED 15 pF C0G by Bob** (~23:0xZ, Caleb's 3a37025): f_c = 106.1 MHz, design loss −40.5 dB at 1 MHz and
+−0.18 dB at 519 MHz, which is the U − L shape we measured. ⚠ BBG0's UHF cell is recorded **OUT OF SCOPE, not passing** — the L
+leg never had a UHF requirement — and **`COMB_MIN_DB` stays at 8.0**: the gate flagged a marginal cell, which is it working.
+**Nothing further before travel.**
