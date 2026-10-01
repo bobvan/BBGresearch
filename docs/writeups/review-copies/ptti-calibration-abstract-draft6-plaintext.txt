@@ -6,24 +6,15 @@ Comb-and-pulse injection for absolute timestamping of over-the-air signals with 
 
 Objectives.
 
-Timing and positioning from broadcast signals of opportunity require timestamping the signal arrival time at an antenna.
+Timing and positioning from broadcast signals of opportunity require timestamping the signal arrival time at the antenna.
 Such timestamping is difficult on an arbitrary timescale, and even harder if timestamping against UTC, which allows for timestamp comparison across common view sites.
 
 We have assembled a variety of methods used elsewhere to make this possible with common software-defined radios (SDRs).
-Accuracy limits of the resulting measurement technique are established across SDRs the humble RTL-SDR dongle ($40) to the lab-grade Ettus Research USRP X310.
+Accuracy limits of the resulting measurement technique are established across SDRs, from the humble RTL-SDR dongle ($40) to the lab-grade Ettus Research USRP X310.
 Further receivers are likely to be added before publication.
 
 Methodology.
-
 We construct a GNSS-referenced watermark and combine it with the received signal within a few centimeters of the antenna's feedpoint.
-Receive signal integrety is protected by controlling the watermark injection level.
-The combined watermark and received signal proceed normally through the various internal stages and delays of the SDR, with the resulting
-digital samples containing the received signal and watermark inseparably.
-Later digital signal processing gain recovers the watermark, thus timestamping each sample of the received signal.
-Corrections specific to the SDR architecture and operating mode are applied to calibrate the timestamps against GNSS.
-
-Methodology.
-We construct a GNSS-referenced watermark and combine it with the received signal within a few centimetres of the antenna's feedpoint.
 The watermark is
 an RF harmonic comb, CW lines at exact integer multiples of 32 kHz in the reference timebase and usable through UHF, together with a one-pulse-per-second marker from
 the same clock: the comb supplies fine phase and frequency, and the pulse resolves the ambiguity cell the comb alone leaves open.
@@ -40,31 +31,22 @@ Corrections specific to the receiver's architecture and operating mode calibrate
 The antenna itself lies outside the
 calibrated path.
 
-The watermark consists of a GNSS-referenced RF harmonic comb of CW lines and a pulse-per-second signal also from GNSS.
-We consider many possible comb frequencies and select 32 kHz, observing useable harmonics through the UHF spectrum.
-The comb allows measurement of fine phase and frequency, while the pulse resolves the ambiguity.
+The comb frequency is a design choice rather than a given: we consider the realisable set and select 32 kHz, which yields usable harmonics through UHF.
 
 The watermark is recovered by coherent narrowband processing rather than detected directly, so it can be injected far below the level at which it would perturb the received signal.
-Folding one capture concentrates each comb line into a 0.6 Hz resolution cell, giving a coherent gain of 65 dB over the receiver's full 2 MHz bandwidth, so a line can sit well under the broadband noise floor and still be measured.
+Folding one capture concentrates each comb line into a 0.6 Hz resolution cell, so a line can sit well under the broadband noise floor and still be measured: the gain over the receiver's full 2 MHz bandwidth is 65 dB. Sensitivity is set by the coherent integration time alone, so that figure is a ratio against a stated bandwidth and not a figure of merit; a wider receiver raises both the gain and the broadband floor it is measured against.
 We demonstrate operation over a 20 dB range of injected level with the response linear to 10.0 dB per 10 dB of injected level change, and we note that coherent gain on this hardware stops accumulating beyond about 1.6 seconds of capture.
 
-Our measurement technique does a linear fit of apparent comb line frequencies in the observation against the known frequency of the comb.
-The slope of the fitted line reveals the sampling clock frequency ratio to its nominal value, while the intercept shows any constant sample clock frequency offset.
-
-We contrast our received signal timestamping with prior work focused on timestamping reference signals using the receiver as an instrument.
+Our measurement technique fits a straight line to the apparent frequencies of the comb's lines against their known frequencies. The slope gives the ratio of the receiver's sampling clock to its nominal value; the intercept gives a constant frequency offset in the receiver's tuning. A single line cannot separate the two, one measurement against two unknowns, and it is the comb's span in harmonic number that does: a sampling-clock error scales with harmonic number while a tuning offset does not.
 
 
-Three steps carry the method.
 
-First, the references go into the antenna path, so they traverse the same chain as an arriving signal and coexist with it in the same capture.
-This is the reverse of the established arrangement, where the references are the signal of interest and the radio is the instrument.
-
-Second, comb-line frequency is fitted against harmonic number as a straight line and the slope alone is used: the slope gives the sampling-clock ratio, and the intercept absorbs any fixed offset in the path.
+The slope alone is used for correction, because it is immune to the tuning offset that the intercept carries.
 On a direct-sampling consumer dongle that intercept is not a fitted nuisance but a determinate property of the part: the RTL2832 programs its digital downconverter into a 22-bit register by integer division, so the achieved tune is truncated onto a grid of the crystal frequency divided by 2 to the 22nd power, 6.87 Hz at 28.8 MHz.
 We predict this offset from the requested frequency and the board's crystal alone and confirm it against the fitted intercept to 2.8 mHz on one unit and 0.1 Hz on another.
 Correcting by scale alone leaves it in the answer, where it appears as about 150 parts per billion of apparent clock error at 10.3 MHz, and because the error is bounded in hertz rather than in fraction it grows as the reciprocal of frequency, to 15 parts per million at 60 kHz, largest at the low frequencies where time signals live.
 
-Third, the generator need not be ideal, and the network combining the references is part of the generator.
+The generator need not be ideal, and the network combining the references is part of the generator.
 Edge-placement quantization phase-modulates every harmonic, placing deterministic spurs beside each line whose positions are predicted in closed form from the generator's 8 ns edge tick and the applied frequency correction, confirmed to within 2.4 Hz at nine correction settings spanning 36 parts per million; above a threshold frequency they displace the strongest line and masquerade as receiver clock error.
 Combining the references at a resistive node puts one driver's output stage in the other's signal path, where it is nonlinear, so its logic state modulates the comb's harmonic structure.
 We show how to detect both, that a slope fit is immune where absolute line positions are not, and that the first is corrected in analysis while the second is removed by architecture.
