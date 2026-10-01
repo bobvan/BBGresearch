@@ -528,3 +528,20 @@ combiner left the comb's path, predicting −6.5 dB against −7.18 measured. So
 BBG0's MF path clean, not lost to a fault — and a capacitor in the L leg would recover it without giving the MF protection back. Either way the travel decision is unchanged. ⚠ BBG0's UHF cell is recorded **OUT OF SCOPE, not passing** — the L
 leg never had a UHF requirement — and **`COMB_MIN_DB` stays at 8.0**: the gate flagged a marginal cell, which is it working.
 **Nothing further before travel.**
+
+## 11 · WiFi at FoB1 — ⚠ THE PROFILE HAS NEVER CONNECTED (2026-10-01)
+
+NewHat runs NetworkManager (not `dhcpcd`/legacy `wpa_supplicant`) with **two** WPA-PSK profiles, **both `autoconnect=yes`**:
+the FoB0 profile at priority **0** and the FoB1 profile at priority **−10**, so FoB0 wins whenever both are in range and the
+FoB1 profile is used only where FoB0's is absent — which is the behaviour wanted. ⚠ **SSIDs and PSKs are NOT recorded in this
+repo**: one names Bob's family and the other a third party's household, and either locates a residence — the publishing
+policy's personal-details and position rows. They are in `NOTES/` and on the host. (Verified 2026-10-01: neither SSID nor
+profile name appears anywhere in the tree **or in any commit in history**.)
+
+⚠ **BLOCKING-ISH, and cheap to clear before departure: the FoB1 profile's NetworkManager timestamp is 0 — it has NEVER
+SUCCESSFULLY CONNECTED.** The FoB0 profile last connected 2026-09-30T22:51Z, so the radio and the stack are fine; what is
+untested is that one profile's SSID spelling, PSK, band and security settings. **A wrong character in a PSK is indistinguishable
+from a dead node at a site with no hands**, and it is the single cheapest pre-departure test available: bring the FoB1
+network into range (phone hotspot with that exact SSID and PSK, or test on arrival while still holding the host), confirm
+`nmcli -f GENERAL.STATE dev show wlan0` reaches 100 and the timestamp becomes non-zero. `tailscaled` is `enabled`, so remote
+access follows automatically once WiFi associates — which makes WiFi the single point of failure for the whole deployment.
