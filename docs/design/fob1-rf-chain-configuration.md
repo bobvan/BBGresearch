@@ -4,6 +4,28 @@
 raw — no bench time, no radio lock, nothing interrupted. Analysis is read-only on Survey's run dir with
 `tools/uhfcombfold.py` (selftest green: synthetic comb 23.5 dB, lone carrier 0.3, noise 0.3).*
 
+## The framing (Bob, 2026-10-01) — what the rebuild actually changed
+
+**Before, one watermark budget was SHARED across two dongles over their entire frequency ranges. Now that budget is
+SELECTIVELY ROUTED, ATTENUATED AND FILTERED per leg, to match the different antennas already assigned to each dongle.**
+That is the organising idea of the whole rebuild, and it reframes every asymmetry in this page as a **design parameter**
+rather than a defect or an accident:
+
+| | shared budget (before) | specialised budget (now) |
+|---|---|---|
+| routing | one comb+PPS composite, split two ways | **split first**, then each leg treated separately |
+| attenuation | one pad for both receivers (10 dB) | **20 dB** on the L leg, **3 dB** on the U leg |
+| filtering | none | **series 15 pF high-pass** on the U leg |
+| PPS | combined into both legs | **cabled to the L leg only**; the U leg uses PN511 as its coarse rung |
+| consequence | every band compromised on both receivers | each leg matched to its antenna and its job |
+
+Read that way, the three findings below stop being a mixed report and become one coherent result: the U leg's MF overload
+was the *old* shared-budget level arriving at a receiver that no longer needed it (fixed by the filter); the L leg's weaker
+UHF comb is the *price of the 20 dB* that protects its MF direct path; and the 15–20 dB spread between legs at any one band
+is the specialisation working rather than an imbalance to correct. **The remaining question is never "are the legs equal" but
+"is each leg right for its antenna and its role"** — and the measurements below say yes, with one documented exception that
+is out of scope for this deployment.
+
 ## Recommendation in one line
 
 **Ship it as now built. Do not touch the pads.** Every band we need has a comb on the leg that needs
