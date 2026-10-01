@@ -126,3 +126,45 @@ Two things the mapping makes explicit that the role-first ledger hid: **geometry
 - Numbers to carry as ranges rather than one-per-sentence (Bob wants some back): pilots TDEV 0.023–0.035 ns at τ = 0.1–1 s and ADEV 9.3e-12 at 30 s; FM pilot 13 → 157 ns (1 → 100 s); AM ~60 ns; cells 52.6 µs (15.8 km) → 1.9 ns (0.58 m); spans 0.4 → 7.4 decades; NOAA 28 % / 0.30 s; ATSC trueness < 0.1 ppb where disciplined; ladder margins 38× / 53× / 13× / 4×; pilots available ≥ 90 % of cycles: 18–20 of 30 indoors and out; no shared reference at 0.033 / 0.198 ppb.
 
 - **Stability is a function of τ — cite it as a range per class, never one number** (Bob, 2026-09-29: "the carrier stability for AM can't be ~60 ns"). The 60 ns was the AM rung's *resolution* for a mixed station set; the record's TDEV(τ) per class, from the measurement pages: UHF ATSC pilot 0.023 ns @1 s, ADEV 9.3e-12 @30 s; VHF ATSC pilot 0.035 ns @0.1 s; FM pilot 13 ns @1 s, 15 ns @10 s, 157 ns @100 s; AM 720/1000 groundwave pair differential 2.0 ns @1 s by day → 10 ns after dark, ~17 ns @10 s all night, 45 ns for pairs with a skywave station, pairwise ADEV 1.3e-8; VOR 112 MHz 1.5 ns @0.1 s, 4.7 ns @1 s, 13.8 ns @10 s, 18.2 ns @30 s with ADEV still falling (SNR-limited, so a bound); PN511 1.0 ns @10 s; NOAA availability-limited, no TDEV. Keep *resolution* (one-shot, at a stated τ) and *stability* (TDEV/ADEV over the τ range) as separate metrics in the abstract's list, as Bob's draft already does. Consequence for the ladder: AM's daytime local-pair resolution reaches VOR's half-cell at ~2× (marginal), not 13× short — ledger amended in place.
+
+## 6 · Acknowledgements and related work, from the first external review (2026-09-30)
+
+**ACKNOWLEDGE AB FOR THE REVIEW** (Bob's instruction, 2026-09-30). The paper's acknowledgements section should
+thank him by name for reviewing the abstract. Two practical notes for whoever writes that section: ask him first
+how he wants to be named and whether an affiliation should appear, and ask before the paper is submitted rather
+than after, since a reviewer thanked without being asked may reasonably object. What the review actually
+contributed, so the acknowledgement is specific rather than formulaic:
+
+- He caught a **detection significance standing where a timing uncertainty belongs** — the abstract claimed PN511
+  "resolves" the 1.9 ns pilot cell on the strength of 28–31σ. Measured arrival scatter is 95–176 ns, so the rung
+  is ~150× short and the gap is unfilled. The same error was in `docs/design/role-signal-matrix.md` and is
+  corrected there. **This strengthened the paper's own main negative result**, which is the most useful kind of
+  review comment.
+- He refused the **shared-reference argument as it was written** (unequal wander amplitudes), which was right:
+  different synthesizers, loops or propagation paths can produce unequal fluctuations from a common reference.
+  The conclusion survived on better evidence that was in the same measurement and had not been led with — an
+  84 ppb carrier-offset difference held overnight, which no propagation effect produces.
+- He asked for **GNSS dependence to be qualified by which failure is considered**, which is the local-versus-
+  systemic split already in `docs/design/gnss-failure-classes.md` and absent from the abstract.
+- He pointed at the **PTTI 2023 HDTV common-view paper**, which prompted reading it in full; four substantive
+  facts entered `docs/reference/prior-art-lineage.md` as a result, including that its 210 m baseline is
+  cable-tied and that its authors disclaim absolute traceability in print.
+
+**WHERE THE PTTI 2023 PAPER IS CITED IN THE FULL PAPER** (worked out 2026-09-30; the abstract has no home for it,
+which is why attempting to cite it there kept turning into positioning). Three places, none of them a benchmark:
+
+1. **Related work.** The section an abstract does not have. Cite it there with Boehm 2009 (11 km, ~1 ns at 1 day
+   — the nearest genuinely independent metro-scale point).
+2. **Fitness of the field-sync class.** Their observable *is* the ATSC field-sync sequence, one of our ten
+   classes — so their work is external evidence that a class we rank as usable has been used for time transfer in
+   practice. This citation strengthens our own assessment instead of competing with it.
+3. **Limitations.** Their printed statement that receiver delay was uncalibrated, and that absolute accuracy
+   would need differential delays measured and positions known to centimetres, supports our account of why a
+   survey's metrics stop short of absolute accuracy.
+
+⚠ **The discipline in all three: never tabulate their numbers beside ours.** A two-clock link including the
+propagation path and a single receiver measured against a local reference are different quantities, and the
+related-work section is exactly where that temptation lives (`prior-art-lineage.md` carries the caution in full).
+**And a prerequisite if any comparison is ever wanted:** our stability headline is at τ = 1 s while that
+literature quotes τ from 10² to 10⁵ s, so the paper needs our own TDEV(τ) extended across that range — a
+measurement to add, not a citation.
