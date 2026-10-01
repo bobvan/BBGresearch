@@ -246,7 +246,7 @@ ITU-R occupancy exchange format carries no field for stability, phase
 observable or reference independence, so a timing-suitability extension
 of that schema is a concrete and citable contribution.
 
-Recent work on broadcast carrier phase for synchronisation is largely
+Recent work on broadcast carrier phase for synchronization is largely
 about changing transmitters to lock them to GNSS.  We consider the
 opposite problem: using unmodified transmitters and signals within a
 metro area to maintain UTC via GPS through local outages and deliver
