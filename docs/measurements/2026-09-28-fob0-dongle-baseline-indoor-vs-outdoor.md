@@ -140,9 +140,9 @@ separately as `run7_precap_stopped`.
 
 From the measured per-open hazard of ~1/4,288, the likelihood ratio for a per-**open** cause over a
 per-**capture** one is `exp((N_captures − N_opens)/4288)`: **13.9:1 for run7 alone and 96:1 for the two nights
-together.** ⚠ Caleb's own figures were 6.9:1 after night one and ~32:1 projected for two; the two-night number
-here is higher partly because run7 was 34 % longer than run6 and partly because our constants may differ — **to
-be reconciled with him rather than taken from this page.** The direction is not in doubt: open-once has now run
+together** (and 6.94 × 13.87 = 96.3, so the nights multiply). **RECONCILED with Caleb 2026-10-01: 96:1 is the
+figure to use.** His night-one 6.9:1 reproduces here exactly; his "~32:1 projected for two" he has withdrawn as a
+guess rather than a computation — two nights at run6's size would have been 6.94² = 48.2, and run7 was 34 % longer. The direction is not in doubt: open-once has now run
 20,032 captures on 447 opens with nothing wedging, where the per-tune-open regime wedged four times.
 
 ### Indoor repeatability, both runs masked identically
@@ -206,7 +206,11 @@ gate) did not occur. The decomposition names the cause: BBG0's **comb line** is 
 22.95) while its **floor is 2.9 dB quieter** (4.79 vs 7.67). A weak comb, not a busy band.
 
 **And it is a loss, not a standing limitation: BBG0 was above the gate on 26 of 36 captures in run6 and is above
-it on none now**, its comb line down **7.18 dB**. NESDR1's moved the other way, **+5.01 dB** on the line and
+it on none now**, its comb line down **7.18 dB**. ⚠ **Record it in Caleb's corrected words (2026-10-01), which
+replace his own earlier "coverage the design never specified":** *the L leg has no UHF requirement, but it
+demonstrably carried usable UHF comb before the rebuild and no longer does — a regression in a non-required cell,
+not absent coverage.* "Never specified" is true of the design document and misleading about the hardware, which is
+the worse kind of true. The disposition is unchanged: do not plan a BBG0 UHF reference at FoB1. NESDR1's moved the other way, **+5.01 dB** on the line and
 +4.02 on the contrast. ⚠ **This is a net change across the whole rebuild and is NOT attributed to any one
 component** — the pre-rebuild injector path is poorly documented and its pads were mislabelled. The direction is
 what the L leg's 20 dB pad would do, and that pad was fitted to stop BBG0 clipping at MF, so the trade is
@@ -241,6 +245,54 @@ consequence: **a WWVB campaign needs the comb off, a comb frequency whose satell
 resolution analysis** — the stored 1 kHz spectra cannot answer it while the PHC is servoed at this comb
 frequency. Antenna remains the binding constraint either way: the 16.3 dB floor improvement landed on the dongle
 with the 14.4 cm whip, while BBG0's 72 cm whip keeps a 4 dB quieter LF floor and gained nothing.
+
+
+### ⚠ Amendment, 2026-10-01 — the lead's challenge to the 7.18 dB, answered; and two of my own findings against me
+
+**The challenge (lead).** run6 records no `adj`, so the reduction falls back to f_m = 8,000 Hz; but the servo was
+running through run6, so its true f_m was ~4.6–5.0 kHz. At adj = 0 the dominant order at 519 MHz lands *on* the
+nominal grid, anywhere near the servo's operating point it is displaced ~18–20 kHz — so if the fold takes its
+on-grid median at the nominal grid or the assumed f_m, run6's "comb line" could be a different ORDER from run7's
+and 7.18 dB is well inside what that would produce.
+
+**Answer: the 7.18 dB stands, and it needs no f_m at all.** `combcell_series.cell_medians` takes the on-grid
+median as `nanmax` over all 128 located phase cells of the fold, per capture, with no f_m input and no nominal-grid
+reference. The recorded phases prove it located them rather than assumed them:
+
+| | located phase, 36 captures |
+|---|---|
+| run6 BBG0 | **17,125 Hz** in 35 of 36 (17,375 in one) |
+| run7 BBG0 | **17,875 Hz** in 35 of 36 (18,125 in one) |
+| run6 / run7 NESDR1 | 17,125 Hz and 17,875 Hz, 36 of 36 each |
+
+Different phases in the two runs, tight within each, found without being told anything — so the fold followed the
+dominant order on both sides and the comparison is like-for-like.
+
+**And it settles the lead's premise by a second route: run6 was NOT at adj = 0.** At adj = 0 the dominant order
+(M = 4, f_m = 8,000) lands at 4 × 8,000 = 32,000 ≡ phase 0. run6's sits at 17,125 Hz. The servo was running.
+
+**⚠ MY OWN f_m ESTIMATOR FOR run6 FAILED ITS CONTROL, so no f_m is published for run6.** Measuring the sideband
+spacing from the raw by autocorrelating the fine spectrum returned **3,519 Hz median for run7, where its recorded
+adj gives 4,572** — the estimator cannot recover the known answer, plausibly because 32,000/7 = 4,571 Hz makes the
+comb's own periodicity degenerate with the ladder in that window. **A number from an estimator that fails its
+control is not a measurement**, so run6's f_m remains unmeasured and the fallback is recorded as what it is.
+
+**Consequence, which is the real cost of the fallback:** run6's *satellite mask* sat at 8,000 Hz where its
+satellites were elsewhere, so run6-side **floors** in the table above exclude the wrong bins. The effect is
+bounded by an independent check — this reduction's run6 UHF pilot median is **14.2 dB** against **14.1 dB** computed
+for §3b under the old mask, so the pilot medians move ≤ 0.1 dB — but the floors carry the caveat and a future
+re-reduction of run6 should fit its f_m from its own raw with an estimator that passes a control first.
+
+**⚠ AND A LIMITATION I INTRODUCED AND DID NOT CHECK: the union mask now covers 78–81 % of the usable band.**
+Masking a line at ±2 kHz plus three satellite orders at ±1.5 kHz, unioned across two eras (4 offsets × 2 signs),
+leaves under a quarter of each 32 kHz period. Measured `mask_frac` medians: **0.782** (run6) and **0.811–0.813**
+(run7). A direct consequence is that the **pilot bin falls inside the mask in 45–53 % of ATSC captures**, forcing
+the widened-window fallback (`pilot_in_comb_cell`) in 48–72 %. The floors and pilot medians survive this — the
+cross-check above bounds the pilot effect at 0.1 dB, and a median over the surviving bins is still a median over
+hundreds — but **a mask this wide is close to the point where it decides the answer**, which is exactly the
+*an aggregation chosen for readability removed the thing the check existed to find* failure. Narrowing the
+satellite windows, or masking by measured satellite amplitude rather than a fixed ±1.5 kHz, is the fix. Recorded
+rather than quietly carried.
 
 
 ## 4 · FM, VOR/airband, NOAA, cellular/pager
