@@ -148,11 +148,9 @@ measured TDEV 0.035 ns at 0.1 s.
 
 We found some low-power ATSC stations disciplining their carrier from
 GNSS, giving them outstanding stability (<0.1 ppb), but also making them
-unusable as a GNSS-independent frequency source. They remain useful
-against a local failure - a receiver fault, or an outage confined to part
-of the metro - since the transmitter's own GNSS is elsewhere; what they
-cannot do is witness a failure that reaches transmitter and receiver
-alike.  HF WWV and LF WWVB
+unusable as a GNSS-independent frequency source. However, they remain useful
+against a local failure/jamming/spoofing outage not impacting the
+transmitter site. HF WWV and LF WWVB
 are the only source in our survey sharing no infrastructure with GNSS,
 though they are coarse, with availability limited by propagation.
 
@@ -171,8 +169,8 @@ In spite of finding cell sizes from 15.8 km to 0.58 m and spans from
 ladder of overlapping cells that would allow a clock to cold bootstrap
 without GNSS or outside data.  The Chicago-area SoOP do not form a
 gap-free ladder with a UTC anchor at the bottom and nanosecond accuracy
-at the top.  However, their stability and cell sizes meet with margin the
-requirements that extending GNSS across a metro area would impose.  It's
+at the top.  However, their stability and cell sizes easily meet the
+requirements for extending GNSS across a metro area.  It's
 possible that other metros may have a complete ladder.
 We note that a small network of time stamping SDRs with calibrated GNSS
 time could provide the information needed for cold bootstrap, much as
@@ -213,37 +211,23 @@ wants sources that fail differently.
 
 Conclusions.
 
-We found no combination of SoOP to replace GNSS. We did find many
+We found no combination of SoOP to replace GNSS. However, we did find many
 signals whose stability, cell size and availability meet the requirements
-that extending GNSS through a sub-metro-area outage would impose, and
-many that meet the requirements for carrying time across a metro area and
-into buildings where GNSS is unavailable. These are measured
-requirements met: we did not attempt a transfer between separate clocks,
-and absolute accuracy against UTC would additionally require calibrated
-receiver delay and a resolved integer. We also found signals useful for
+for extending GNSS through a sub-metro-area outage, and
+into buildings where GNSS is unavailable.
+We report the availability of such signals, but have not attempted
+their use in these applications.
+Absolute accuracy against UTC would additionally require calibrated
+receiver delay and resolved integers. We also found signals useful for
 integrity checks on other timekeeping signals.
-
-Key innovative steps:
-
-1) Conducting metro-area observations of SoOP to form a survey, using
-   GNSS-calibrated time stamping SDRs
-2) Creating a taxonomy for SoOP as timekeeping signals: classes,
-   per-signal metrics, per-site class properties, and roles in accurate
-   timekeeping
-3) Using the cell size, span, and UTC anchor for signal classes to
-   assess possible combinations to make a gap-free ladder for
-   cold-bootstrapping clocks
-4) Pairwise testing of transmitters for a shared reference
 
 Significance.
 
 The timing marks we measured are orders of magnitude finer than
-broadcast time codes - PN511 arrival scatters by roughly 150 ns against
+broadcast time codes. PN511 arrival scatters by roughly 150 ns against
 the sub-millisecond figures in the broadcast-timecode literature, and
-the carrier observables are finer again - and the data tells a network
-designer which stations to build against for which purpose. We report
-stability and resolution, not accuracy against UTC, which would require
-a calibrated transfer we did not attempt.
+the carrier observables are finer again. The data tells a network
+designer which stations to build against for which purpose.
 
 Prior selection criteria in the signals-of-opportunity literature are
 geometric - elevation, observable time, dilution of precision - and the
@@ -257,8 +241,14 @@ opposite problem: using unmodified transmitters and signals within a
 metro area to maintain UTC via GPS through local outages and deliver
 it indoors.
 
-Common-view time transfer over digital-television signals has been
-demonstrated elsewhere [Boehm 2009, Tarasov 2023]. This is a survey of
-which signals a metro offers and what each is fit for; it does not
-transfer time, and its results should not be read as a transfer
-result.
+Key innovative steps:
+
+1) Conducting metro-area observations of SoOP to form a survey, using
+   GNSS-calibrated time stamping SDRs
+2) Creating a taxonomy for SoOP as timekeeping signals: classes,
+   per-signal metrics, per-site class properties, and roles in accurate
+   timekeeping
+3) Using the cell size, span, and UTC anchor for signal classes to
+   assess possible combinations to make a gap-free ladder for
+   cold-bootstrapping clocks
+4) Pairwise testing of transmitters for a shared reference
