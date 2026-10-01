@@ -136,6 +136,23 @@ the table.
   UHF comb. BBG0 carries the 72 cm whip and the MF/HF direct-sampling work; NESDR1 carries the λ/4-at-519 MHz whip and reads
   15.1 dB on 53 of 53 periods. **So this is coverage the design never specified, not a defect being tolerated** — say it that
   way round, because it decides whether a later reader thinks something is owed.
+- ✅ **SUPERSEDED BY THE FULL NIGHT (Survey, run7 close-out, 3dab239), and the disposition survives.** My four-capture
+  5.86 dB becomes **3.73 dB median, sd 0.91, 0 of 36 captures above the gate**, at gain 29.7 dB in every run so no gain
+  confound — and **stable rather than drifting** (contrast–SoC −0.39, contrast–adj −0.24 over 43.6–47.4 °C), so the
+  disposition-changing outcome (stable and comfortably above the gate) did **not** occur. The three-series decomposition also
+  names the cause, which the contrast alone could not: **BBG0's comb LINE sits 14.4 dB below NESDR1's while BBG0's floor is
+  2.9 dB QUIETER** — a weak comb, not a busy band.
+- ⚠⚠ **AND ONE CLAIM THAT WOULD REFRAME THIS SECTION, RECORDED AS *REPORTED, NOT ESTABLISHED*.** Survey's run6→run7
+  comparison finds BBG0 above the gate on **26 of 36** captures in run6 and **0 of 36** now, its comb line **down 7.18 dB**,
+  while NESDR1 moved **+5.01 dB**. If that holds, the L leg's UHF comb is a **regression across the rebuild**, not coverage
+  the design never specified — a different object, which would make a capacitor in the L leg a *recovery* rather than an
+  enhancement. **The check it is pending (lead):** run6 records **no adj**, so that reduction falls back to **f_m = 8000 Hz**
+  (the adj = 0 case) — but `tm2servo-conv.log` shows the servo running continuously through run6 holding adjfine
+  **+23,992 … +27,415 ppb**, so run6's true f_m was **≈ 4.6–5.0 kHz**. At adj = 0 the dominant order (M = 4 at 519 MHz) lands
+  **on** the nominal grid; at the servo's operating point it is displaced **≈ 18–20 kHz**. So unless the comb-line median is
+  taken at a per-capture LOCATED phase, run6's "comb line" may be a different ORDER from run7's, and 7.18 dB is well inside
+  what that would produce. Resolvable without any recorded adj by **fitting f_m from run6's own raw** (satellite spacing, the
+  sawtooth method). Until then the recommendation below is unchanged, because it does not depend on which framing is right.
 - ⚠ **CONDITION, stated loudly: do NOT lower `COMB_MIN_DB` from 8.0.** That is the one wrong response available, and it is the
   one that would feel like tidying up. The gate flagged a marginal cell, which is the gate **working**; moving it to 5.5 so the
   cell passes would silently weaken every future check on every leg to accommodate one cell we have decided we do not need.

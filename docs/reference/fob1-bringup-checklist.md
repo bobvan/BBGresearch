@@ -521,6 +521,9 @@ CONSISTENT with the high-pass but ⚠ not attributable to it (the cap alone pred
 UHF where NESDR1's whip is λ/4, so the antenna is also in it — the cap's effect rests on the clip check instead). ⚠ **BBG0's UHF comb is marginal (5.86 dB, under the 8.0 gate, 22/53 periods)** — acceptable because UHF is
 NESDR1's job, but **no FoB1 plan may depend on a BBG0 UHF reference**; the fix is a capacitor in the L leg, not less pad
 (7 dB more comb would rail BBG0's MF, which reads ADC peak 1.21 at DC today). ✅ **Capacitor CONFIRMED 15 pF C0G by Bob** (~23:0xZ, Caleb's 3a37025): f_c = 106.1 MHz, design loss −40.5 dB at 1 MHz and
-−0.18 dB at 519 MHz, which is the U − L shape we measured. ⚠ BBG0's UHF cell is recorded **OUT OF SCOPE, not passing** — the L
+−0.18 dB at 519 MHz, which is the U − L shape we measured. ⚠ BBG0's UHF cell, full night: **3.73 dB median, 0 of 36 above the gate, stable** (a weak comb, not a busy band — its line is
+14.4 dB below NESDR1's while its floor is 2.9 dB quieter). Recorded **OUT OF SCOPE, not passing** — though a run6→run7 loss of
+7.18 dB is *reported* and would make it a regression instead; that is pending an f_m check on run6 (no adj recorded, servo was
+running). Either way the travel decision is unchanged. ⚠ BBG0's UHF cell is recorded **OUT OF SCOPE, not passing** — the L
 leg never had a UHF requirement — and **`COMB_MIN_DB` stays at 8.0**: the gate flagged a marginal cell, which is it working.
 **Nothing further before travel.**
