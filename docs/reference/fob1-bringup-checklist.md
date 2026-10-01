@@ -510,3 +510,14 @@ pad where the old chain had 3 dB**, so every pre-rebuild PPS level figure unders
 
 Still open at departure: the comb at **VHF/UHF** on the U leg (untested; ~15 min with the bench up) and the **pad values as
 levels** (stepping only).
+
+## 10 · RF chain configuration for travel — DECIDED, ship as built (2026-10-01)
+
+`docs/design/fob1-rf-chain-configuration.md`. Measured from run7's post-capacitor raw, no bench time: **comb present on BOTH
+legs at MF, HF, VHF and UHF** (rival grids 0.4–1.4 dB everywhere, so all eight are real combs) — BBG0/L 42.0 / 16.7 / 10.8 /
+5.9 dB and NESDR1/U 37.6 / 25.0 / 26.2 / 15.1 dB on the 32 kHz fold. **Do not touch the pads.** The capacitor fixed the
+overload and kept the U leg's MF comb (37.6 dB), and the U − L column rises −4.4 → +15.5 dB from MF to VHF, which is the
+high-pass working. ⚠ **BBG0's UHF comb is marginal (5.86 dB, under the 8.0 gate, 22/53 periods)** — acceptable because UHF is
+NESDR1's job, but **no FoB1 plan may depend on a BBG0 UHF reference**; the fix is a capacitor in the L leg, not less pad
+(7 dB more comb would rail BBG0's MF, which reads ADC peak 1.21 at DC today). **Open for Bob: state the capacitor's value**
+(10 / 15 / 22 pF — 15 pF C0G was a recommendation, not a report).

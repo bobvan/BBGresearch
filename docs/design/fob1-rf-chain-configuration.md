@@ -1,0 +1,100 @@
+# How the RF chain should be configured when NewHat goes to FoB1 — recommendation, with the measurement that decides it
+
+**2026-10-01 ~00:30Z, lead, answering Bob's question.** *Confidence: **measured**, from run7's own retained
+raw — no bench time, no radio lock, nothing interrupted. Analysis is read-only on Survey's run dir with
+`tools/uhfcombfold.py` (selftest green: synthetic comb 23.5 dB, lone carrier 0.3, noise 0.3).*
+
+## Recommendation in one line
+
+**Ship it as now built. Do not touch the pads.** Every band we need has a comb on the leg that needs
+it, the capacitor fixed the only defect, and the two remaining actions are a label and a line in the
+record rather than a soldering iron.
+
+## The chain as built (Bob's words, 2026-09-30, plus the capacitor he fitted ~23:00Z)
+
+```
+SDP1 (32 kHz comb) ──┬── 20 dB pad ──┬── resistive combiner ── 72 cm VHF whip ──→ BBG0   "L leg"
+                     │               └── + CABLED, UNPADDED PPS (SDP0)
+                     └── 3 dB pad ── series capacitor (10/15/22 pF — VALUE UNSTATED) ──
+                                     resistive combiner ── 14.4 cm UHF whip ──→ NESDR1  "U leg"
+```
+
+## The measurement — comb discriminant per leg per band, post-capacitor
+
+Four post-capacitor captures per cell from run7 (relaunched 23:03:24Z; **all 525 retained raws are
+post-capacitor**, so there is no pre/post mixing in the file). Median of the 32 kHz fold / the 64 kHz
+fold, and the count of periods carrying a bin ≥ 8 dB over the band median. **Rival grids (30 and
+34 kHz) read 0.4–1.4 dB in every cell**, so every one of these is a real comb and not a carrier
+masquerading — that is the test that matters, and it passes eight times out of eight.
+
+| band | BBG0 — L leg, 20 dB + PPS | NESDR1 — U leg, 3 dB + cap | U − L |
+|---|---|---|---|
+| MF 1 MHz (`direct=2`) | **42.0** / 51.4 dB, 53/53 | 37.6 / 39.1 dB, 53/53 | **−4.4** |
+| HF 10 MHz (`direct=2`) | 16.7 / 22.5 dB, 44/53 | **25.0** / 26.9 dB, 54/53 | +8.3 |
+| VHF 175 MHz, ch7 (tuner) | 10.8 / 12.4 dB, 27/53 | **26.2** / 27.9 dB, 53/53 | +15.5 |
+| UHF 519 MHz, ch22 (tuner) | ⚠ **5.86** / 8.9 dB, 22/53 | **15.1** / 22.0 dB, 53/53 | +9.2 |
+
+## What this settles
+
+1. **The VHF/UHF comb question that has dogged this chain all week is answered, affirmatively, on BOTH
+   legs.** Comb present at every band tested on both receivers, with rival grids at the floor. The
+   twelve-zero-cell episode, the reseat, the withdrawn branch-loss hypothesis and the detector false
+   negatives all end here: the chain carries the comb from 1 MHz to 519 MHz on both legs.
+2. **The capacitor is a better fix than more pad would have been, and the data shows why.** It removed
+   the overload (NESDR1 at DC: rms 0.780 → 0.077, 52 % of samples at full scale → 0.000 %, Caleb) **and
+   left the U leg's MF comb at 37.6 dB** — still far above anything a detector needs. More pad would
+   have bought the same headroom by throwing the MF comb away. The high-pass signature is visible in
+   the U − L column: **−4.4 dB at MF rising to +15.5 dB at VHF**, which is the series capacitor
+   attenuating the low band and passing the high one. A pure 17 dB pad difference would have been flat.
+3. **The asymmetric build is the right one for the mission**, and each leg is strong where its job is:
+   BBG0 is the broadband/direct-sampling node (MF 42 dB, HF 16.7 dB) and carries the PPS; NESDR1 is the
+   UHF node (ch22 at 15.1 dB, 53/53 periods) on the whip that is λ/4 there. For NESDR1 the coarse rung
+   is **PN511, which resolves the comb's 15.6 µs cell** — the use Survey's 2026-09-30 correction
+   confirms is PN511's real one — so the absence of a PPS on the U leg is a design choice with a
+   substitute, not a gap.
+
+## ⚠ The one weakness, and why the answer is still "do not touch the pads"
+
+**BBG0's UHF comb is marginal: 5.86 dB on the 32 kHz grid, below `require_signals`'s 8.0 dB gate, with
+only 22 of 53 periods populated.** It is a real comb (rivals 0.44/0.52) but it is the weakest cell in
+the table.
+
+- **Why it is acceptable:** UHF is not BBG0's job. The UHF node is NESDR1, at 15.1 dB and 53/53.
+- **Why the obvious fix is wrong:** dropping the L leg's pad 20 → 13 dB would lift its UHF comb ~7 dB —
+  and would also lift its MF comb ~7 dB, where BBG0 already reads **ADC peak 1.21 at DC**. No sample
+  rails today, but 7 dB more would rail it, so the fix for the weakest cell would break the strongest
+  one. The L leg is where the clean direct-sampling path lives; do not spend it on a band it is not
+  for.
+- **What to record instead:** nobody should plan a **BBG0 UHF** measurement at FoB1 expecting a usable
+  reference. If UHF-on-both-receivers is ever wanted, the change is a capacitor in the L leg too (so
+  less pad can be used without re-railing MF), which is a bench change for another day, not a
+  travel-day change.
+
+## Actions before travel
+
+| # | action | whose | cost |
+|---|---|---|---|
+| 1 | **State the capacitor's value** — 10, 15 or 22 pF. 15 pF C0G was Caleb's recommendation, not a report of what was fitted. A component value in the record is unverified until the fitter says so (the pads lesson, applied) | **Bob** | one sentence |
+| 2 | Record that BBG0's UHF reference is marginal (above) so no FoB1 plan depends on it | lead, done here | — |
+| 3 | Nothing else. No pad change, no re-wiring, no further bench time | — | — |
+
+## What run7 adds by 11:00Z, and why nothing needs changing overnight
+
+This recommendation rests on **four** captures per cell. Run7 is retaining **46 per key tune on each
+dongle** and runs to 11:00Z, so by morning the same table arrives with statistics instead of a sample,
+plus the SoC-temperature and `adj` series beside it — which is the one thing four captures cannot
+give: whether a marginal cell like BBG0's UHF drifts with temperature overnight. **So the overnight
+plan is to change nothing**: run7 is already collecting exactly what the question needs, it is night
+two of the open-once wedge experiment, and interrupting it would cost both.
+
+## What is NOT established here
+
+- **These are contrasts, not levels.** The discriminant is on-grid minus mid-grid within one capture,
+  capped by the comb's own pedestal and sensitive to how busy the band is — a strong ATSC band raises
+  the floor and lowers the contrast for the same comb. So the table decides **presence and margin per
+  cell**, which is what the chain decision needs, and must not be read as a per-band chain response or
+  as a pad calibration.
+- **The pads and the capacitor remain unverified as values** (stepping only).
+- **Per-leg attribution of the PPS** is Bob's report, not a measurement: a resistive split means a
+  per-receiver measurement cannot establish which leg carries what (GLOSSARY, *per-receiver claim vs
+  per-leg claim*).
