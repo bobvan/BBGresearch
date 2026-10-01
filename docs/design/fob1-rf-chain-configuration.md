@@ -152,7 +152,38 @@ the table.
   **on** the nominal grid; at the servo's operating point it is displaced **≈ 18–20 kHz**. So unless the comb-line median is
   taken at a per-capture LOCATED phase, run6's "comb line" may be a different ORDER from run7's, and 7.18 dB is well inside
   what that would produce. Resolvable without any recorded adj by **fitting f_m from run6's own raw** (satellite spacing, the
-  sawtooth method). Until then the recommendation below is unchanged, because it does not depend on which framing is right.
+  sawtooth method).
+
+- ✅ **RESOLVED (Survey, 2026-10-01): the 7.18 dB STANDS — my confound does not apply — and the loss is EXPLAINED by a
+  deliberate pad change, which is the third and final framing of this section.** Two parts:
+
+  **(a) The measurement is sound and needs no f_m.** `combcell_series` takes the on-grid median as a max over all 128
+  **located** phase cells per capture, with no f_m input and no nominal-grid reference. The recorded phases prove location
+  rather than assumption: run6 BBG0 sits at **17,125 Hz in 35 of 36** captures and run7 BBG0 at **17,875 Hz in 35 of 36**,
+  both NESDR1 columns 36 of 36 — different phases between runs, tight within each, found without being told anything. So the
+  fold followed the dominant order on both sides. **And it settles the premise by a second route:** at adj = 0 the dominant
+  order would land at 4 × 8,000 = 32,000 Hz, i.e. phase 0; run6's sits at 17,125 Hz, so the servo *was* running through run6
+  — confirming from the data what the servo log could only suggest.
+
+  **(b) The cause is the pad, and the arithmetic matches to 0.7 dB.** Pre-rebuild, **NewHat's comb pad was 10 dB** (this
+  checklist, §1) and the comb reached BBG0 through the PPS combiner, a 2-way split and the antenna combiner. The rebuild put
+  the split *before* a **20 dB** pad and took the PPS combiner out of the comb's path on that leg:
+
+  | | path | total |
+  |---|---|---|
+  | pre-rebuild | 10 dB pad + 3.5 PPS combiner + 6 split + 6 antenna combiner | 25.5 dB |
+  | now | 6 split + **20 dB pad** + 6 antenna combiner | 32.0 dB |
+  | **predicted change** | | **−6.5 dB** |
+  | measured comb-line change | | **−7.18 dB** (residual 0.68 dB) |
+
+  **So the L leg's UHF comb was not lost to a fault — it was spent, deliberately, on the 20 dB pad that keeps BBG0's MF
+  direct-sampling path clean** (rms 0.082, no rail, against NESDR1's 52 % before its capacitor). That is the correct framing:
+  not *coverage the design never specified* (my and Caleb's first reading, too generous) and not *a regression to recover*
+  (too alarming), but **a trade made on purpose, whose price is now measured**. And it makes the capacitor-in-the-L-leg
+  suggestion exactly right rather than merely available: a high-pass recovers UHF comb **without giving back the MF
+  protection the pad was bought for**, which less pad cannot do. The U leg is the existence proof that it works.
+
+  The recommendation is unchanged and now rests on a complete account rather than on the trade being unexamined.
 - ⚠ **CONDITION, stated loudly: do NOT lower `COMB_MIN_DB` from 8.0.** That is the one wrong response available, and it is the
   one that would feel like tidying up. The gate flagged a marginal cell, which is the gate **working**; moving it to 5.5 so the
   cell passes would silently weaken every future check on every leg to accommodate one cell we have decided we do not need.
