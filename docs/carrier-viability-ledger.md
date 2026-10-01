@@ -35,6 +35,8 @@ worse in general; they are **fit or unfit for a role**, and the roles have diffe
 Ranking everything on ADEV says the FM pilot is mediocre and AM is poor, which is true and
 misses that one of them is the only rung in the whole survey that closes.
 
+**⚠ A ROLE RANKING IS A REQUIREMENT MATCH, NOT A DEMONSTRATION** (charter v1.0, Bob 2026-09-30): the role descriptions below name what each role *requires* and which clock class it belongs to. Where a carrier is ranked well for a role, that means its measured numbers meet that role's requirement — it does **not** mean the role has been demonstrated, and the charter specifically forbids claiming that surveyed signals plus calibrated timestamps therefore transfer time. The phrase "genuine time transfer over SoOP" below defines the *class*, not a result of ours.
+
 **Six roles, each with its own ranking currency** — and, since the v1.0 charter (2026-09-28), each maps onto one of the four clock classes in GLOSSARY: *holdover extension* is the **local-holdover** class (frequency holdover from a carrier's stability, no time input — it can extend, never correct); *outdoor→indoor transfer*, *positioning geometry* and *ambiguity bootstrap* are the **remote-GNSS** class (genuine time transfer over SoOP from a clock that still has GNSS, across the wall or the denial boundary); *integrity cross-check* serves both; *cold bootstrap* is remote GNSS with no prior. The distinction is the charter's — and it is why "holdover extension" and "carry a clock indoors" are ranked in different currencies below:
 
 | role | what it must do | ranked by |

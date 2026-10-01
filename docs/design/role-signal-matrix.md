@@ -2,6 +2,17 @@
 
 *Survey, 2026-09-28, on Bob's request ("prepare a table showing your six roles on one axis and the categories of signals we've surveyed on the other; include GNSS, NTP, and LF & HF time stations for contrast; include some kind of relative accuracy scale"). Rendered version with the log accuracy scale: the artifact linked from the session (a convenience visualisation, not the record; this page is the record). Every cell's number comes from `docs/carrier-viability-ledger.md` and the measurement pages it cites; **lit.** marks a literature value, not measured here.*
 
+**⚠ WHAT A CELL IN THIS TABLE IS, AND IS NOT** (charter v1.0, *"Relationship between BBG and PTTI 2027 papers"*,
+Bob 2026-09-30). Every cell is a **REQUIREMENT MATCH**: it says whether the class's *measured* stability, cell
+size, availability and geometry meet the numeric requirement that role imposes. It is **not** a demonstration
+that the role is served. The charter is explicit that the survey *"establishes that required signals are
+present"* and that we **cannot claim to be demonstrating broadcast time transfer using surveyed signals and
+calibrated timestamps** — the forbidden claim is that conjunction, not either half. So read **fit** as *"meets
+the requirement"*, never as *"works"*, and a column heading names a role's requirements, not an achieved
+capability. Wording that follows this rule: *"signal class X meets role R's stability, cell and availability
+requirement"*. Wording that does not: *"X serves role R"*, or any sentence in which the table's columns add up
+to a working system.
+
 **Cell vocabulary:** fit · usable (with a stated limit) · poor · unfit · n/m (not measured / not applicable) · REF (the reference itself). The accuracy column is one-shot precision of the class's best observable — not field strength, not availability, and not fitness: a class can be precise and unfit for five of six roles. Gen-1 target for contrast: **20 ns RMS to UTC via GPS** (charter v1.0).
 
 | class | accuracy (one-shot) | holdover extension (local-holdover class) | ambiguity bootstrap | positioning geometry | integrity cross-check (local / systemic) | cold bootstrap (ladder) | outdoor→indoor transfer (half-cell vs 2000 ft = 2.03 µs) | penetration · availability |
