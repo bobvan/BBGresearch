@@ -115,6 +115,80 @@ two boots whose receivers behaved identically — the snapshot timing, not the r
 in the log. A short acquisition series per boot would answer this properly within a few power cycles.
 
 
+## How FoB1 differs from FoB0 (run8, 10 cycles in the installed position)
+
+**run8: 2026-10-01T16:19:38–16:45:16Z, installed position, 10 cycles × 64 tunes per dongle, 640 captures each,
+0 errors, 10 opens per branch, 0 reopens.** adj 26,990–27,305 ppb, SoC 41.9–46.9 °C. Baseline is **run7** (FoB0
+**indoors**, 179 cycles, 2026-09-30/10-01) — same host, same whips, same post-capacitor two-leg chain, so the chain
+is held and the site is the variable. Both reduced in one pass with the **union satellite mask** so the same bins are
+removed from both. ⚠ Whether the installed FoB1 position is indoors is **not something the agent verified**.
+
+⚠ **TWO CONFOUNDS, stated before the numbers.** (1) **run8 is MIDDAY and run7 was OVERNIGHT**, so for
+**MF and HF** a difference cannot be split between site and hour — those rows are not a site comparison and an
+overnight run at FoB1 is needed for them. (2) **10 cycles against 179**: run8's availability figures are coarse and
+its medians have more scatter.
+
+### ATSC pilots — fixed transmitters, line-of-sight, so this is the clean comparison
+
+| dongle | site | UHF median | VHF median | pilots ≥ 6 dB | available ≥ 90 % of cycles |
+|---|---|---|---|---|---|
+| BBG0 | FoB0 | 16.30 dB | 1.60 dB | 15 of 30 | 15 of 30 |
+| BBG0 | **FoB1** | **21.10** | **5.80** | **22 of 30** | **22 of 30** |
+| NESDR1 | FoB0 | 10.30 | 8.80 | 22 of 30 | 18 of 30 |
+| NESDR1 | **FoB1** | **17.30** | **10.60** | **24 of 30** | **24 of 30** |
+
+**FoB1 is the better television site by +4.8 dB (BBG0) and +7.0 dB (NESDR1) of median UHF pilot contrast, and it
+carries 22–24 of 30 channels where FoB0 carried 15–18.** VHF improves too, +4.2 and +1.8 dB. For the survey this is
+the headline: the same hardware at a different address recovers a third more of the metro's pilots.
+
+### Cellular is the largest change anywhere in the table
+
+Band-median floors, so this is energy in band rather than a carrier level:
+
+| tune | BBG0 FoB0 → FoB1 | NESDR1 FoB0 → FoB1 |
+|---|---|---|
+| 731 MHz | −39.9 → −22.0 (**+17.9 dB**) | −39.4 → −18.7 (**+20.7**) |
+| 739 MHz | −34.2 → −20.5 (**+13.7**) | −33.9 → −19.3 (**+14.6**) |
+| 875 MHz | −37.4 → −24.4 (**+13.0**) | −34.6 → −24.9 (+9.7) |
+| 751 MHz | −32.3 → −24.2 (+8.1) | −29.7 → −22.0 (+7.7) |
+
+**FoB1 sits much closer to a cell site than FoB0 does.** Both dongles agree on direction and roughly on magnitude,
+which is what a genuine environmental difference looks like. Relevant to the survey because cellular beacons are one
+of the ten classes — and to the **frequency-re-use caveat**, since a stronger cellular environment means more
+transmitters beating in one channel, not a cleaner single carrier.
+
+### The consistency check that makes the rest trustworthy
+
+| | BBG0 | NESDR1 |
+|---|---|---|
+| LF 0.3 MHz floor | −52.2 → −51.7 (+0.5 dB) | −47.8 → −48.1 (−0.3) |
+| MF 1 MHz floor | −52.0 → −51.7 (+0.3) | −48.6 → −49.0 (−0.4) |
+
+**LF and MF are unchanged within half a dB across a 1,000-fold change in everything else.** Those bands are
+dominated by the injected comb and the receivers' own noise rather than by off-air signal, so they *should* be
+site-independent — and they are. **That is the control for this whole comparison**: the chain contributes the same at
+both sites, so the differences above belong to the sites.
+
+### Rows that are NOT a site comparison, and rows to distrust
+
+- **HF: +8 to +9 dB at 10 MHz** on both dongles, +2 to +5 at 5–12.5 MHz. **Midday against overnight — not
+  comparable.** Flagged rather than reported as a site difference.
+- **Single-dongle swings**: FM 91 MHz **+19.8 dB on BBG0** and −2.2 on NESDR1; VOR/air 109 MHz **+10.7 on BBG0**,
+  −0.5 on NESDR1; FM 99 MHz **−7.8 on BBG0**, +3.6 on NESDR1. **A change on one dongle and not the other is
+  antenna- or multipath-specific, not a site property** — and BBG0's FM 91 floor at FoB0 was −44.8 against −25 to
+  −33 for its neighbours, so the FoB0 value looks like the anomaly (a null) rather than FoB1's. Do not carry these
+  forward without a second look.
+- **NOAA and VOR away from 109 MHz, and the FM band on NESDR1, move by ≤ 3 dB** — effectively unchanged.
+
+### ⚠ A refinement to the mask-width finding of §3d
+
+Unioning **two servoed eras** produced **nine** satellite offsets — 4,568 / 4,600 / 4,600 / 9,136 / 9,200 / 9,200 /
+13,704 / 13,800 / 13,801 Hz — because run7's and run8's `adj` differ slightly and each contributes its own ladder.
+Several are within 50 Hz of each other, so the union **adds mask width without adding coverage**. The
+amplitude-driven mask proposed in §3d fixes this too: near-duplicate windows collapse when the criterion is what is
+measurably present rather than a fixed offset per era.
+
+
 ## Two faults in my own tooling, found by this run
 
 1. **`firstlight.sh` reported `NO PHC SERVO PROCESS` on a host whose servo was running and converging.** `pgrep -a`
