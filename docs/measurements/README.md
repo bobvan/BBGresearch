@@ -109,6 +109,7 @@ recur.
 | 2026-09-05 | The AM differential run is SNR-limited; fix the antenna | **Estimator bug, not noise.** A phase-slope fit after block-mean decimation tracked AM modulation sidebands. Fixing it improved precision 2000–35000×. The −0.989 correlation with SNR was real but not the cause. |
 | 2026-09-06 | A line at 1735 kHz is a load-bank emission | **Not attributable.** It moved 14.5 dB between two identical baseline runs with nothing changed. Caught by a repeat control that was run specifically to test this. |
 | 2026-09-05 | One receiver 5.5 dB more sensitive than the other at 90.9 MHz | **Within the scatter.** 24 repeats on one receiver span 10.6 dB, because integrated FM channel power follows the programme material. Use the 19 kHz pilot instead. |
+| 2026-10-01 | **run7, the post-capacitor indoor night.** Night two of open-once: 11,456 captures/dongle on 179 opens, **0 wedges** (96:1 over two nights for a per-open cause). NESDR1's direct rows become VALID — 43.7 % LF rail gone, floor 16.3 dB quieter — and it gains VHF (pilot contrast 2.0 → 8.8 dB). ⚠ **BBG0's UHF comb falls below the gate**, 26 of 36 captures in run6 to 0 of 36, its comb line down 7.18 dB: a net change across the rebuild, not attributed to one component. ⚠ A **+10.2 dB "WWVB" was the comb satellite** 0.57 PSD bins away; `nightreduce` now refuses the number, and run1–run6's WWVB bounds stand. | measured |
 
 One more pattern, and it is the most expensive: **an assumption carried in from a
 datasheet is not a measurement.** The claim that direct sampling required the newer

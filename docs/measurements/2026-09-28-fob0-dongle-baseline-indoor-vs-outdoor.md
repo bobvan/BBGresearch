@@ -16,6 +16,8 @@
 | run4 | outdoors | 2026-09-28 01:31:37 → 02:42 | 18 cycles | 18 cycles | STOP (LF/WWVB tune added) | NESDR1 on `direct=2` (Q) from here — the correct branch |
 | run5 | outdoors | 2026-09-28 02:42:00 → 05:00 / 11:03:49 | 35 cycles | 124 cycles | dongle wedge (both) | LF/WWVB tune; PHC stepped 03:36:27Z and steered from 03:43:04Z (§5); BBG0 wedged 05:00Z, NESDR1 11:03Z — 41 min before sunrise |
 | run6 | **indoors** (same host and whips, moved in for rain) | 2026-09-30 03:35:41 → 12:30 | 134 cycles | 134 cycles | deadline | first open-once run: 268 device opens per dongle, 0 reopens, 0 errors; PHC unstepped/unservoed after the 09-30 reboot (`adj = 0`); §3b |
+| **run7** | **indoors**, post-capacitor rebuild | 2026-09-30 23:03:24 → 10-01 11:00 | 179 cycles | 179 cycles | deadline | night two of open-once: 179 opens/branch, 0 reopens, 0 errors. **Rebuilt two-leg SDP1 split** — BBG0 = L leg (72 cm whip, 20 dB comb pad, cabled **unpadded** PPS), NESDR1 = U leg (14.4 cm whip, **series 15 pF C0G** replacing a 3 dB pad, no PPS). PHC **servoed** at +27.3 ppm, so f_m is 4,572 Hz not 8,000. DS3231 RTC + boot unit. See §3c and `run7/AMENDMENT-1.txt`, `AMENDMENT-2.txt` |
+| run7_precap_stopped | indoors, **pre**-capacitor | 2026-09-30 22:17:12 → 22:44:34 | 7 cycles | 7 cycles | STOP file (capacitor fit) | kept, **not** night two — 7 cycles support neither a fold nor a wedge bound. NESDR1 direct amplitudes **VOID** here (52 % rail at DC) |
 
 Per capture: 0.512 s at 2.048 MS/s, fresh device open per tune, Welch 2048-pt Hann → **1 kHz RBW** (every dB-over-median figure below is at that RBW and cannot be compared with figures at another), DC ±3 kHz and the outer 10 % of the span gated, tuner gain 29.7 dB stepped down in-tune on clip and recorded per capture; ATSC tunes 0.5 MHz above the pilot. Raw uint8 IQ retained for all tunes on 1-in-10 cycles and every cycle for LF/MF/WWV/ch22 (`/home/bob/survey_night/run*/` on NewHat, ~10 GB). Tool `tools/nightscan.py`; reduction `tools/nightreduce.py`; per-capture PSDs stored, so every figure here is re-derivable without the raw.
 
@@ -115,6 +117,131 @@ Pilot = max within ±5 kHz of `channel_edge + 309.44 kHz`, dB over the capture's
 - **Direct sampling barely moved:** BBG0's HF floors indoors are within ±1 dB of outdoors at 2.5–10 MHz (12.5 MHz +5 dB indoors); NESDR1's within 1–3 dB; MF and LF remain saturated on both (bounds only). Whips a few thousandths of a wavelength long do not know which side of a wall they are on.
 - **Temperature (SoC proxy, per-minute log for the last hour):** 43.3–49.9 °C indoors, a 6.6 °C swing that tracks CPU load, against 30–34 °C outdoors; the PHC's crystal read **−27.68 / −27.65 ppm** (BBG0 / NESDR1, pilot-corrected) indoors tonight against −24.1 ppm outdoors — quoted as a proxy correlation only, the crystal being on the I210 card (`board-outline-and-enclosure.md`, requirements from the field). **Amended 2026-09-30 (Caleb, `0c699fb`):** the same comb-spacing scale re-read at ~13Z indoors gave −27.54 ppm on BBG0 against run6's whole-night mean of −28.35 ppm (the uncorrected grid slope, n = 57; the −27.68 above is the same night with the dongle's ε_d removed), a **+0.81 ppm move of the XO with the SoC at 44.6 °C, inside run6's 43.9–46.1 °C** — a change the proxy did not see, which is the direct evidence that the SoC is a load proxy and not a crystal temperature. His 3-capture spacing scale predicted the receiver-side beat null at +27.54 ppm and the tracked null landed at 27.52 ppm.
 - **PHC state differs between the two groups and is masked, not ignored:** run6's PHC was unstepped and unservoed (`adj = 0`), which puts the receiver-side beat at −10 dBc 785 Hz from every comb line (inside the ±2 kHz line mask) and the sawtooth satellites at ±8 kHz (inside the fixed satellite windows); run5's servoed portion had them at 4.2–4.7 kHz (masked by the run-specific window in `nightreduce.py`).
+
+## 3c · run7, the post-capacitor indoor night (2026-09-30/10-01) — and the L leg loses UHF comb
+
+**run7: 2026-09-30T23:03:24Z to 11:00Z, NewHat indoors at FoB0, the night before it travelled to FoB1.**
+179 cycles, **11,456 captures per dongle, 0 errors, 179 device opens per branch (one per cycle), 0 reopens**,
+pins `2 0 / 2 1` unchanged start to end, ended on its deadline. adj 27,285–27,570 ppb (servoed), SoC 43.6–48.5 °C
+(BBG0) and 44.1–47.4 (NESDR1), 1,957 raw captures per dongle, 7.8 GB. Conditions differ from run6 in three ways
+that are all recorded in the run's own amendment chain (`run7/AMENDMENT-1.txt`, `AMENDMENT-2.txt`): a DS3231 RTC
+and a boot unit now set and discipline the clock, **the PHC is servoed rather than at adj = 0**, and SDP1 feeds a
+rebuilt two-leg split — BBG0 on the L leg (72 cm whip, 20 dB comb pad, cabled unpadded PPS) and NESDR1 on the U
+leg (14.4 cm whip, **series 15 pF C0G replacing a 3 dB pad**, no PPS). A 28-minute pre-capacitor fragment is kept
+separately as `run7_precap_stopped`.
+
+### Night two of the open-once experiment: still no wedge
+
+| | run6 | run7 | both nights |
+|---|---|---|---|
+| captures per dongle | 8,576 | **11,456** | 20,032 |
+| device opens per branch | 268 | **179** | 447 |
+| wedges | 0 | **0** | **0** |
+
+From the measured per-open hazard of ~1/4,288, the likelihood ratio for a per-**open** cause over a
+per-**capture** one is `exp((N_captures − N_opens)/4288)`: **13.9:1 for run7 alone and 96:1 for the two nights
+together.** ⚠ Caleb's own figures were 6.9:1 after night one and ~32:1 projected for two; the two-night number
+here is higher partly because run7 was 34 % longer than run6 and partly because our constants may differ — **to
+be reconciled with him rather than taken from this page.** The direction is not in doubt: open-once has now run
+20,032 captures on 447 opens with nothing wedging, where the per-tune-open regime wedged four times.
+
+### Indoor repeatability, both runs masked identically
+
+The reduction now computes **one union satellite mask across eras** so run6 (adj = 0, family at 8,000 Hz) and
+run7 (servoed, family at 4,568 Hz) have the same bins removed — without that, the two runs' floors would be two
+different measurements and the difference would read as repeatability. Union offsets **4,568 / 8,000 / 9,136 /
+13,704 Hz**, and `unmasked_orders()` reports **no order missed to |M| = 14**, because at this adj seven sidebands
+make one comb spacing plus 86 Hz and the ladder wraps onto the masked positions.
+
+| | BBG0 run6 → run7 | NESDR1 run6 → run7 |
+|---|---|---|
+| UHF pilot contrast, median of ch14–36 | 14.2 → **16.3 dB** | 10.9 → 10.1 dB |
+| VHF pilot contrast, median of ch7–13 | 1.9 → 1.6 dB | 2.0 → **8.8 dB** |
+| pilots available ≥ 90 % of cycles | 19 → 15 of 30 | 16 → 16 of 30 |
+| LF floor (0.3 MHz, comb masked) | −51.5 → −52.1 dB(P) | −31.7 → **−48.0 dB(P)** |
+| MF floor (1 MHz) | −52.0 → −52.1 | −45.6 → **−48.9** |
+| LF clip fraction | 0.000 % | **43.7 % → 0.000 %** |
+| MF clip fraction | 0.361 % → **0.000 %** | **21.1 % → 0.000 %** |
+
+**NESDR1's direct-sampling rows are VALID in run7 and were amplitude-void before.** Its Q branch sat at full
+scale on 43.7 % of LF samples and 21.1 % at MF in run6; with the capacitor both read 0.000 %, and Caleb's
+DC-tuned check — the only tune that can see a square wave's clipping flat top — went **rms 0.780 → 0.0769,
+52.07 % → 0.000 % at full scale**. Its LF floor is **16.3 dB quieter**, which is the clearest single improvement
+in the run. ⚠ Read the *count* of strong lines the other way round: run6's LF row showed 85 bins over +10 dB and
+41 over +20 dB, run7 shows 9 and 0. Hard limiting creates structure as well as destroying levels, so most of
+run6's lines were products of the limiter. **Fewer detections, all of them real.**
+
+**NESDR1 also gained VHF**, 2.0 → 8.8 dB of median pilot contrast, with ch7 at 21.3 dB, ch11 at 20.2 and ch8/9/13
+crossing from nothing to 8.6/8.8/9.8 dB. The injected comb is in the antenna path ahead of the tuner, so ~40 dB
+less MF comb desenses the tuner-mode front end as well as the direct one. *Requirement-matching, not a transfer
+result:* these are levels and availabilities measured at a site.
+
+**BBG0's MF/AM rows are usable**, clip 0.361 % → 0.000 %, floors unchanged within 0.6 dB. That door opened at the
+rebuild with its 20 dB pad rather than tonight; the capacitor on the *other* leg added +2.3 dB to BBG0's DC level
+through the shared splitter, which costs headroom without restoring clipping.
+
+### ⚠ The L leg lost its UHF comb, and the decomposition says why
+
+Per-capture fold at ATSC ch22 (518.809 MHz), **gain 29.7 dB in every run so there is no gain confound**, with the
+contrast split into its two medians, because a fold score is a contrast and either half can move it
+(`tools/combcell_series.py`):
+
+| run | condition | dongle | on-grid | floor | contrast | ≥ 8.0 dB gate |
+|---|---|---|---|---|---|---|
+| run5 | outdoor, pre-rebuild | BBG0 | 18.65 | 14.12 | 4.29 | 0 of 34 |
+| run5 | outdoor, pre-rebuild | NESDR1 | 22.29 | 15.71 | 6.27 | 0 of 36 |
+| run6 | indoor, pre-rebuild | BBG0 | 15.74 | 7.19 | **8.47** | **26 of 36** |
+| run6 | indoor, pre-rebuild | NESDR1 | 17.94 | 6.88 | 11.33 | 36 of 36 |
+| **run7** | indoor, post-capacitor | **BBG0** | **8.56** | 4.79 | **3.73** | **0 of 36** |
+| **run7** | indoor, post-capacitor | **NESDR1** | **22.95** | 7.67 | **15.35** | **36 of 36** |
+
+Rival grids in run7 are structured, not flat — BBG0 16 kHz 1.46 / 30 kHz 0.34 / 34 kHz 0.37, NESDR1 8.16 / 0.54 /
+0.46 — so both are a real comb and not a carrier masquerade.
+
+**BBG0's UHF comb is below the gate on every capture of the night** (contrast median 3.73 dB, sd 0.91), which
+**confirms the "out of scope" disposition** in `docs/design/fob1-rf-chain-configuration.md` more firmly than the
+16-raw estimate of 5.86 dB behind it. It is also **stable, not drifting**: contrast–SoC correlation −0.39,
+contrast–adj −0.24 over 43.6–47.4 °C, so the disposition-changing outcome (stable and comfortably *above* the
+gate) did not occur. The decomposition names the cause: BBG0's **comb line** is 14.4 dB below NESDR1's (8.56 vs
+22.95) while its **floor is 2.9 dB quieter** (4.79 vs 7.67). A weak comb, not a busy band.
+
+**And it is a loss, not a standing limitation: BBG0 was above the gate on 26 of 36 captures in run6 and is above
+it on none now**, its comb line down **7.18 dB**. NESDR1's moved the other way, **+5.01 dB** on the line and
++4.02 on the contrast. ⚠ **This is a net change across the whole rebuild and is NOT attributed to any one
+component** — the pre-rebuild injector path is poorly documented and its pads were mislabelled. The direction is
+what the L leg's 20 dB pad would do, and that pad was fitted to stop BBG0 clipping at MF, so the trade is
+MF headroom bought with UHF comb. ⚠ **Do not read the between-leg difference as the capacitor's high-pass
+shape**: the capacitor alone predicts a monotonic +20.0 / +19.2 / +1.2 dB between bands where the measured U − L
+runs +12.7 / +7.2 / **−6.3**, half the size and the wrong sign at UHF, and both the capacitor and the two whips
+(14.4 cm is a quarter wave at 520 MHz, right on the tune; 72 cm is 1.25 wavelengths there) predict the same sign,
+so the sign is not evidence and the non-monotonicity is (the lead withdrew his own attribution, `8ccab5e`).
+
+**Consequence for FoB1, stated as a requirement rather than a plan:** a UHF comb reference on the L leg needs
+more comb at UHF without more at MF, which is what a series capacitor does and what more or less pad cannot. The
+U leg is the demonstration: swapping its 3 dB pad for 15 pF removed a 52 % rail at MF *and* raised its UHF comb
+line 5 dB.
+
+### WWVB: unmeasurable from the reduced spectra at this comb frequency, and a false positive caught
+
+The reduction's WWVB field read **+10.2 dB on NESDR1**, which would have been the first WWVB detection in this
+project. **It is the comb, not WWVB.** At 32 kHz the second harmonic sits at 64 kHz and its sawtooth satellite at
+`64 kHz − f_m`; with the PHC servoed, f_m is 4,572 Hz, putting the satellite at **59,428 Hz — 0.57 of a 1 kHz PSD
+bin from 60,000 Hz**, so a strong line leaks into the WWVB bin however well its own bins are masked. A 2 Hz look
+at the same night's retained raw settles it: **nothing coherent at 60.000 kHz on either dongle** (the best bin in
+±30 Hz has a min-across-captures excess of +10.9 dB on BBG0 at 59,982 Hz and +0.9 dB on NESDR1, against a
+quiet-bin 99th percentile of +3.6 and +19.4 respectively), while the satellite reads +16 dB (BBG0) and +28 dB
+(NESDR1). BBG0's 59,982 Hz line is persistent across captures but sits **18 Hz — 300 ppm — below 60 kHz**, two
+orders of magnitude outside any error this instrument can make, and appears on one dongle only, so it is local to
+BBG0 and not WWVB.
+
+**`nightreduce` now refuses the number instead of reporting it** when a masked comb bin lies within 1.5 PSD bins
+of 60 kHz, recording `wwvb_unmeasurable` with the distance. At adj = 0 the satellite is at 56 kHz, 4 bins away, so
+**run1–run6's WWVB non-detections stand as valid bounds** and only the servoed era is affected. Planning
+consequence: **a WWVB campaign needs the comb off, a comb frequency whose satellites miss 60 kHz, or raw-
+resolution analysis** — the stored 1 kHz spectra cannot answer it while the PHC is servoed at this comb
+frequency. Antenna remains the binding constraint either way: the 16.3 dB floor improvement landed on the dongle
+with the 14.4 cm whip, while BBG0's 72 cm whip keeps a 4 dB quieter LF floor and gained nothing.
+
 
 ## 4 · FM, VOR/airband, NOAA, cellular/pager
 

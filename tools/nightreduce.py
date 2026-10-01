@@ -202,7 +202,28 @@ def reduce_dir(d, sat_override=None):
             j = int(np.argmax(np.where(w, db, -np.inf))); rec["pilot"] = round(float(db[j] - med), 1); rec["pilot_hz"] = round(float(f[j]))
             rec["pilot_in_comb_mask"] = bool(cm[j])
         if r["kind_tag"] == "lf":
-            w = (np.abs(f - 60000.0) <= 2e3) & valid; j = int(np.argmax(np.where(w, db, -np.inf))); rec["wwvb"] = round(float(db[j] - med), 1)
+            # ⚠ WWVB IS NOT MEASURABLE FROM A 1 kHz PSD WHILE A COMB SATELLITE SITS INSIDE ONE BIN OF IT.
+            # This window was a bare argmax over +-2 kHz of 60 kHz against `valid` only -- comb and satellites
+            # still in it -- and on run7 it read +10.2 dB on NESDR1 while a 2 Hz look at the same night's raw
+            # found nothing coherent at 60.000 kHz and the satellite at +28 dB. Masking the satellite's own bins
+            # is necessary and NOT sufficient: at f_comb = 32 kHz the 2nd harmonic's sawtooth satellite sits at
+            # 64 kHz - f_m, which for a servoed PHC (f_m ~ 4.57 kHz) is ~59.43 kHz, only ~0.6 of a 1 kHz bin from
+            # WWVB, so a strong line leaks into the unmasked 60 kHz bin however well its own bin is masked.
+            # Refuse a number on RESOLUTION grounds in that case -- an upper bound built on leakage is not a
+            # bound. At adj = 0 the satellite is at 56 kHz, 4 bins away, and the measurement is fine.
+            # Same family as the pilot window that took satellites before it was masked (2026-09-28).
+            w0 = (np.abs(f - 60000.0) <= 2e3) & valid
+            binw = float(r.get("rbw_hz") or (f[1] - f[0]))
+            near = np.nonzero(cm & (np.abs(f - 60000.0) <= 6e3))[0]
+            d_bins = float(np.min(np.abs(f[near] - 60000.0)) / binw) if near.size else float("inf")
+            rec["wwvb_nearest_masked_bins"] = round(d_bins, 2) if np.isfinite(d_bins) else None
+            w = w0 & ~cm
+            if d_bins < 1.5 or not w.any():
+                rec["wwvb"] = None
+                rec["wwvb_unmeasurable"] = "comb satellite within %.2f PSD bins of 60 kHz" % d_bins if np.isfinite(d_bins) else "window fully masked"
+            else:
+                j = int(np.argmax(np.where(w, db, -np.inf)))
+                rec["wwvb"] = round(float(db[j] - med), 1); rec["wwvb_hz"] = round(float(f[j]))
         out.append(rec)
     return {"dir": d, "serial": meta["serial"], "antenna": meta["antenna_claim"], "n": len(out), "caps": out}
 
@@ -220,7 +241,8 @@ def aggregate(groups):
                     st["median"].append(c["median"]); st["occ6"].append(c["occ6"]); st["clip"].append(c["clip"])
                     if c["gain"] is not None: st["gain"].add(c["gain"])
                     if "pilot" in c: st["pilot"].append(c["pilot"])
-                    if "wwvb" in c: st["wwvb"].append(c["wwvb"])
+                    if c.get("wwvb") is not None: st["wwvb"].append(c["wwvb"])
+                    if c.get("wwvb_unmeasurable"): st["wwvb_blocked"] = c["wwvb_unmeasurable"]
                     if c["comb_line_over_median"] is not None: st["comb"].append(c["comb_line_over_median"])
                     for fhz, ov in c["peaks"][:3]:
                         key = int(round(fhz / 1000.0)); st["peaks"].setdefault(key, []).append(ov)
@@ -234,6 +256,7 @@ def aggregate(groups):
                 "pilot_p90": round(float(np.percentile(st["pilot"], 90)), 1) if st["pilot"] else None,
                 "pilot_avail6": round(float(np.mean(np.array(st["pilot"]) > 6)), 2) if st["pilot"] else None,
                 "wwvb_med": round(float(np.median(st["wwvb"])), 1) if st["wwvb"] else None,
+                "wwvb_unmeasurable": st.get("wwvb_blocked"),
                 "comb_line_med": round(float(np.median(st["comb"])), 1) if st["comb"] else None,
                 "top_lines_kHz": [[k, n, round(m, 1)] for n, k, m in pk]}
     return {g: {s: {lab: fin(st) for lab, st in labs.items()} for s, labs in ser.items()} for g, ser in agg.items()}
@@ -279,6 +302,10 @@ def selftest():
     assert not m[3] and not m[4] and not m[5], ("a gap between orders, the adj=0 satellite and a near-line bin must not", m)
     assert servo_satellite_mask(np.array([32000.0 + 2 * a]), 1500.0, w[:1]).any() == False, "order-1-only windows must MISS order 2 -- the residual this fixes"
     assert not servo_satellite_mask(f, 1500.0, []).any(), "an empty window list masks nothing"
+    # WWVB measurability is a RESOLUTION question, and the refusal must fire at the servoed adj and not at 0.
+    fsat_servo = 64000.0 - f_m_hz(27330.7); fsat_zero = 64000.0 - f_m_hz(0.0)
+    assert abs(fsat_servo - 60000.0) / 1000.0 < 1.5, ("servoed satellite must sit inside 1.5 bins of WWVB", fsat_servo)
+    assert abs(fsat_zero - 60000.0) / 1000.0 > 3.0, ("at adj=0 the satellite is 4 kHz away and WWVB is fine", fsat_zero)
     # folding: an order past half a spacing appears at (spacing - offset) from the next line
     fw = _fold_window(18000.0, 18400.0); assert abs(fw[0] - 13600.0) < 1e-6 and abs(fw[1] - 14000.0) < 1e-6, fw
     # the ADAPTIVE mask must place satellites at +-M*f_m from the phase it FOUND, not at a hard-coded +-8 kHz.
