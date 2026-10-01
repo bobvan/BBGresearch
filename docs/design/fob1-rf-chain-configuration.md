@@ -68,6 +68,40 @@ masquerading — that is the test that matters, and it passes eight times out of
    that is NOT worth bench time before travel, because no decision depends on the attribution:** the capacitor's effect is
    established by the DC-tuned clip check (52 % → 0.000 %), which needs no attribution argument at all.
 
+   ### ⚠ The withdrawn claim PASSED REVIEW, and that is the part worth keeping
+
+   The attribution was not asserted unreviewed. It was put to Caleb explicitly to check against design, and **his review
+   affirmed it** — *"your U − L shape is that curve's signature and not a pad's"* — while mis-stating its only quantitative
+   support (the −0.5 dB cell, which is −1.36). His own diagnosis, recorded in his words because it generalises: **he checked
+   one of four cells, by eye, and got that one wrong, so the review validated the conclusion and added no protection. A
+   reviewer who agrees with the shape of a claim and spot-checks a single number is not reviewing.** What would have caught it
+   is three lines of arithmetic nobody ran until Survey did — **differencing the predicted loss between bands and comparing
+   increments**:
+
+   | step | cap predicts | measured | residual |
+   |---|---|---|---|
+   | 1 → 10 MHz | +19.96 dB | +12.7 dB | −7.3 |
+   | 10 → 174.8 MHz | +19.19 dB | +7.2 dB | −12.0 |
+   | **174.8 → 518.8 MHz** | **+1.18 dB** | **−6.3 dB** | **−7.5** |
+
+   Same family as *safeguards that never fire*: a review that cannot fail is not a check, and the empty review was less
+   visible than the wrong number inside it.
+
+   ### The generalised principle, now with three independent instances
+
+   **When two mechanisms predict the same SIGN, the sign is not evidence — find the quantity on which they disagree.**
+   Survey's wording, and it states CLAUDE.md's rival-predictions row (*write down what each rival predicts; if the same
+   number, the measurement cannot discriminate*) better than the row does. Three instances from this project, each one a case
+   where the available statistic was consistent with the favoured story **and** with its rival:
+
+   | instance | both mechanisms agree on | the discriminating quantity |
+   |---|---|---|
+   | capacitor vs whips in the U − L shape (here) | the **sign** of the rise | the **non-monotonicity** at UHF |
+   | 8 ns vs 16 ns PEROUT tick | the sideband **spacing** at one tune | the **ordering** of orders across tunes |
+   | a trend vs an oscillation in a short series (Survey) | the **direction** over three periods | **more than three periods** |
+
+   Candidate for CLAUDE.md's recognition table as a row in its own right — structural, so Bob's call.
+
    **✅ The value is now CONFIRMED by Bob — 15 pF C0G — and the shape checks against design rather than against a
    recommendation** (Caleb's check, arithmetic re-verified here). A series 15 pF between a 50 Ω leg and a 50 Ω port is a
    high-pass at **f_c = 1/(2πC(R_s+R_L)) = 106.1 MHz**, giving `1/sqrt(1+(f_c/f)^2)`:
