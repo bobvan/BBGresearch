@@ -1,0 +1,38 @@
+--- docs/writeups/review-copies/ptti-survey-abstract-draft3-AB-response-plaintext.txt	2026-09-30 19:26:53.782694891 -0500
++++ docs/writeups/review-copies/ptti-survey-abstract-draft3b-one-disclaimer-plaintext.txt	2026-09-30 19:52:18.809512985 -0500
+@@ -217,11 +217,8 @@
+ signals whose stability, cell size and availability meet the requirements
+ that extending GNSS through a sub-metro-area outage would impose, and
+ many that meet the requirements for carrying time across a metro area and
+-into buildings where GNSS is unavailable. These are measured
+-requirements met: we did not attempt a transfer between separate clocks,
+-and absolute accuracy against UTC would additionally require calibrated
+-receiver delay and a resolved integer. We also found signals useful for
+-integrity checks on other timekeeping signals.
++into buildings where GNSS is unavailable. We also found signals useful
++for integrity checks on other timekeeping signals.
+ 
+ Key innovative steps:
+ 
+@@ -241,9 +238,7 @@
+ broadcast time codes - PN511 arrival scatters by roughly 150 ns against
+ the sub-millisecond figures in the broadcast-timecode literature, and
+ the carrier observables are finer again - and the data tells a network
+-designer which stations to build against for which purpose. We report
+-stability and resolution, not accuracy against UTC, which would require
+-a calibrated transfer we did not attempt.
++designer which stations to build against for which purpose.
+ 
+ Prior selection criteria in the signals-of-opportunity literature are
+ geometric - elevation, observable time, dilution of precision - and the
+@@ -259,6 +254,7 @@
+ 
+ Common-view time transfer over digital-television signals has been
+ demonstrated elsewhere [Boehm 2009, Tarasov 2023]. This is a survey of
+-which signals a metro offers and what each is fit for; it does not
+-transfer time, and its results should not be read as a transfer
+-result.
++which signals a metro offers and what each is fit for. We report
++stability, resolution and availability; we did not transfer time between
++separate clocks, and absolute accuracy against UTC would additionally
++require calibrated receiver delay and a resolved integer.
