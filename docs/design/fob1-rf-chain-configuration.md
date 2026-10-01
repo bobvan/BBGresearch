@@ -46,6 +46,24 @@ masquerading — that is the test that matters, and it passes eight times out of
    have bought the same headroom by throwing the MF comb away. The high-pass signature is visible in
    the U − L column: **−4.4 dB at MF rising to +15.5 dB at VHF**, which is the series capacitor
    attenuating the low band and passing the high one. A pure 17 dB pad difference would have been flat.
+
+   **✅ The value is now CONFIRMED by Bob — 15 pF C0G — and the shape checks against design rather than against a
+   recommendation** (Caleb's check, arithmetic re-verified here). A series 15 pF between a 50 Ω leg and a 50 Ω port is a
+   high-pass at **f_c = 1/(2πC(R_s+R_L)) = 106.1 MHz**, giving `1/sqrt(1+(f_c/f)^2)`:
+
+   | f | 0.5 MHz | 1 MHz | 10 MHz | 174.8 MHz | 518.8 MHz |
+   |---|---|---|---|---|---|
+   | design loss | −46.5 dB | −40.5 dB | −20.6 dB | **−1.36 dB** | −0.18 dB |
+
+   ⚠ One figure corrected in passing: Caleb's check quoted **−0.5 dB at 174.8 MHz**; it is **−1.36 dB** (f_c/f = 0.607).
+   −0.5 dB there would need f_c = 61.1 MHz, i.e. 26 pF. Conclusions are unaffected — both are small — but the number itself
+   should not be re-quoted. **And the magnitudes of the U − L column are NOT the capacitor's rejection:** the discriminant is
+   a contrast capped by the comb's pedestal, so −4.4 dB at MF sits against ~−40 dB of actual design loss. *The shape is the
+   evidence; the levels are not.*
+
+   ⚠ **U-leg budget caution (Caleb):** the DC-tuned rms fell **20.1 dB** against ≥ 40 dB of design loss, because once the
+   comb is 40 dB down what remains is **antenna plus receiver noise**, not comb. A future U-leg level budget that quotes the
+   observed 20 dB as the capacitor's insertion loss would be wrong by half.
 3. **The asymmetric build is the right one for the mission**, and each leg is strong where its job is:
    BBG0 is the broadband/direct-sampling node (MF 42 dB, HF 16.7 dB) and carries the PPS; NESDR1 is the
    UHF node (ch22 at 15.1 dB, 53/53 periods) on the whip that is λ/4 there. For NESDR1 the coarse rung
@@ -59,7 +77,15 @@ masquerading — that is the test that matters, and it passes eight times out of
 only 22 of 53 periods populated.** It is a real comb (rivals 0.44/0.52) but it is the weakest cell in
 the table.
 
-- **Why it is acceptable:** UHF is not BBG0's job. The UHF node is NESDR1, at 15.1 dB and 53/53.
+- **Why it is acceptable, and the framing matters (Caleb):** UHF is not BBG0's job — the L leg has **no requirement** for a
+  UHF comb. BBG0 carries the 72 cm whip and the MF/HF direct-sampling work; NESDR1 carries the λ/4-at-519 MHz whip and reads
+  15.1 dB on 53 of 53 periods. **So this is coverage the design never specified, not a defect being tolerated** — say it that
+  way round, because it decides whether a later reader thinks something is owed.
+- ⚠ **CONDITION, stated loudly: do NOT lower `COMB_MIN_DB` from 8.0.** That is the one wrong response available, and it is the
+  one that would feel like tidying up. The gate flagged a marginal cell, which is the gate **working**; moving it to 5.5 so the
+  cell passes would silently weaken every future check on every leg to accommodate one cell we have decided we do not need.
+  **Record the cell as OUT OF SCOPE, not as passing** — a documented gate failure that is designed around is a different
+  object from a waved-through one, and only the first survives someone re-reading it in six months.
 - **Why the obvious fix is wrong:** dropping the L leg's pad 20 → 13 dB would lift its UHF comb ~7 dB —
   and would also lift its MF comb ~7 dB, where BBG0 already reads **ADC peak 1.21 at DC**. No sample
   rails today, but 7 dB more would rail it, so the fix for the weakest cell would break the strongest
