@@ -43,12 +43,15 @@ does not give, and the first two change how this work should be positioned:
    for the system, obtainable **if all differential system delays can be measured and compensated**"* — which
    they price at **positions known to cm level**. Receiver delay was **not calibrated**; it is common-moded by
    identical construction and, at zero baseline, by a shared antenna feed. **This is the strongest available
-   third-party statement that calibrated absolute receiver delay is open**, which is exactly what the
-   injection method in this project measures directly. We were not using it.
+   third-party statement that calibrated absolute receiver delay is an open problem**, made by the people whose
+   link would benefit most from its being closed. Read it as evidence that the calibration question stands on
+   its own, for anyone timestamping anything — not as a gap some transfer argument of ours would fill, since we
+   have no transfer argument. We were not using it at all.
 2. ⚠ **THE 210 m "BASELINE" IS CABLE-TIED.** The two sites remain joined by **335 m of coax** carrying
    UTC(NIST) 5/10 MHz plus a regenerated PPS, verified stable to **100 ps over months**. The RF path is 210 m;
-   the truth link is a cable. So it is not a metro-scale demonstration with independent nodes, and **metro
-   scale with no cable between the nodes is unoccupied** (Boehm 2009's 11 km is the nearest published point).
+   the truth link is a cable. So it is not a metro-scale demonstration with independent nodes, and metro
+   scale with no cable between the nodes is **not yet demonstrated by anyone**, Boehm 2009's 11 km being the
+   nearest published point. Recorded as a fact about the literature, not as a space we are claiming.
 3. **Their observable is ours.** They correlate against the **512-complex-symbol field-sync header** — our
    PN511 — to recover 24.5 ms field boundaries, and forward **400 data samples per frame** over a low-rate IP
    backchannel so both ends can confirm they measured the *same* field. Hardware: **X310 + hydrogen maser
@@ -70,16 +73,29 @@ results rather than against a blank field.
 
 **Sharpened 2026-09-30, after reviewer AB pointed at Tarasov 2023 and the full text was read.**
 **Two-clock broadcast time transfer is DEMONSTRATED PRIOR ART** — two receivers, two antennas, a steered
-remote oscillator, 210 m, three days, TDEV ≈ 200 ps. This project has closed no such loop. So the
-contribution cannot be the transfer; it is:
+remote oscillator, 210 m, three days, TDEV ≈ 200 ps.
 
-| ours | why it survives Tarasov 2023 |
-|---|---|
-| **Calibrated absolute receiver delay** | they leave it open in print and price it at cm-level position knowledge; we measure it by injection |
-| **A genuinely independent baseline** | their 210 m is cable-tied by 335 m of coax carrying the reference; Boehm 2009's independent 11 km reached ~1 ns at 1 day |
-| **Indoors / no sky view** | untouched by them |
-| **Consumer hardware at a 20 ns target** | Pi 5 + RTL-SDR + TCXO against X310 + hydrogen maser + DOCXO |
-| **The survey itself** | they took one channel at 521 MHz; nobody has published which of a metro's carriers are usable, or which share references |
+⚠ **AND THE INTERIM PAPERS ARE NOT TO BE POSITIONED AGAINST IT** (Bob, 2026-09-30, alongside charter v1.0's
+*"Relationship between BBG and PTTI 2027 papers"*). Verbatim: *"I don't mind citing Tarasov et al., but there's
+no need to position our survey work in relation to theirs. They didn't survey. And we're not claiming time
+transfer (yet). … Similarly, Caleb's work is about producing calibrated time stamps for any purpose, not just
+for BBG. If reviewers are benchmarking us against prior time transfer papers, then we have confused them and
+it's shame on us."*
+
+So the two interim papers are **not deltas against a transfer result**. One asks which of a metro's signals
+exist and what each is fit for; the other asks whether a timestamp can be calibrated, for any purpose. Neither
+claims a transfer, so neither is benchmarked against these rows — and a reviewer who reaches for that benchmark
+is reporting a fault in our writing, not in their reading. An earlier version of this section answered Tarasov
+row by row in a "what survives as ours" table, which is the framing Bob is ruling out: it concedes the
+comparison by answering it. Removed.
+
+What these rows **are** for is knowing the state of the art, not measuring ourselves against it — and two facts
+from the full text earn their place on that basis alone. Tarasov's own disclaimer, that receiver delay was not
+calibrated and that absolute accuracy would need differential delays measured and positions known to
+centimetres, is the clearest statement in the literature that **calibrated timestamping is an open problem in
+its own right**, made by the people whose link would benefit most from its being closed. And their 210 m
+baseline being cable-tied is a fact about what has and has not been demonstrated at metro scale, which any
+reader of this lineage should know.
 
 ⚠ **AND THE COMPARISON NOT TO MAKE.** Do **not** set this project's ATSC pilot **TDEV 0.023 ns @ τ = 1 s**
 against their **200 ps**: ours is one receiver against one GPS-disciplined local reference, so it bounds the
