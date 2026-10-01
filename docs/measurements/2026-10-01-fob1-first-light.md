@@ -101,7 +101,17 @@ second — is **entirely an artefact of when the servo started looking**, which 
 supervisor relaunches on a host that stayed up with the receiver already tracking. The only two acquisition
 measurements in the record are these two, and they agree.
 
-**What this points at instead, and it is a hardware question.** ~115 s to a steerable sample after a *10-minute*
+**⚠ ANSWERED 2026-10-01 by the site, not by the data: FoB1 is an ATTIC installation**, so the sky view is
+partially obstructed by the roof. That is sufficient to explain 76–118 s where clear sky would give 25–35 s cold, and
+it makes the retention question secondary — a receiver under a roof is slow whether or not it remembers where it is.
+It also means the sky view is **not cheaply improvable** here: it would need a cable to an outdoor antenna, where the
+whole point of the attic is that no weatherproof enclosure is required. Two forward consequences: an attic is
+**thermally harsh in summer**, which raises the value of the coupled temperature sensor already recorded in
+`board-outline-and-enclosure.md`, and an attic is a genuinely interesting **intermediate** case for this project —
+neither sky-view nor indoor, but partial — which is worth a site class of its own rather than being filed as one or
+the other. The paragraph below stands as the retention analysis, now second in line behind the roof.
+
+**What the retention question points at, and it is a hardware question.** ~115 s to a steerable sample after a *10-minute*
 power-off **at an unchanged position** is what a cold or near-cold start looks like. The F9T is **USB-connected**
 (`1546:01a9`, `/dev/ttyACM0`), so it loses main power whenever the host does; unless its board carries a coin cell
 or supercap on **V_BCKP**, it discards almanac, ephemeris, last position and time on every power-down — and a
@@ -121,7 +131,10 @@ in the log. A short acquisition series per boot would answer this properly withi
 0 errors, 10 opens per branch, 0 reopens.** adj 26,990–27,305 ppb, SoC 41.9–46.9 °C. Baseline is **run7** (FoB0
 **indoors**, 179 cycles, 2026-09-30/10-01) — same host, same whips, same post-capacitor two-leg chain, so the chain
 is held and the site is the variable. Both reduced in one pass with the **union satellite mask** so the same bins are
-removed from both. ⚠ Whether the installed FoB1 position is indoors is **not something the agent verified**.
+removed from both. **FoB1 IS AN ATTIC INSTALLATION** (Bob, 2026-10-01): *"it doesn't require a weatherproof enclosure because it's in
+an attic. But that does compromise our sky view."* And the antennas are **confirmed**, retiring a three-day caveat:
+*"the VHF whip is fully extended and the UHF whip is still about 2 cm above minimum. These are the planned values
+IIRC."* A confirmation rather than a measurement — "about" and "IIRC" are his words and are kept.
 
 ⚠ **TWO CONFOUNDS, stated before the numbers.** (1) **run8 is MIDDAY and run7 was OVERNIGHT**, so for
 **MF and HF** a difference cannot be split between site and hour — those rows are not a site comparison and an

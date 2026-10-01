@@ -99,6 +99,23 @@ thermal provisions; most units never populate it.
 
 ## Requirements from the field, for the next prototype (Bob, 2026-09-30)
 
+**A place for an LF loopstick and a DEDICATED LF SDR (Bob, 2026-10-01).** His words: *"We won't have LF loopsticks
+on the current 'bench prototype' clocks that're just made from off-the-shelf parts. When we lay out our own PCB,
+we'll have a place for a loopstick and a dedicated LF SDR."* Two requirements fall out, and one open item closes:
+
+- **Mechanical**: a mounting provision for a ferrite loopstick, which is a long cylinder and will not fit the way
+  the whips do — see `lf-loopstick-guide.md` for the winding that survived (bifilar on ONE rod, centre leads
+  returned along the axis so they enclose no flux) and `vlf-loopstick-design.md` for the resonant design that is
+  dead.
+- **Electrical**: a **third receiver**, dedicated to LF, rather than borrowing one of the two SoOP dongles. The
+  reason is in this project's own measurements: on a shared dongle, LF competes with the comb for the same 8-bit
+  converter, and the U leg's 52 % rail at MF is what that looks like. A dedicated LF input can carry its own
+  filtering and its own pad without negotiating with the UHF path.
+- **CLOSES, until that board exists**: **WWVB is out of scope on the bench prototypes.** The whips are ~10⁻⁴ of a
+  wavelength at 60 kHz, and no amount of floor improvement reaches a signal the antenna cannot capture — measured
+  at FoB0 and FoB1 alike. So "WWVB by submission time" should not be planned against a bench-prototype node, and
+  the PTTI paper-notes reminder to that effect needs amending rather than waiting.
+
 Written after two nights in which the PHC's crystal moved ~3.5 ppm between the yard and the house and the
 only temperature beside the data was the Pi's SoC — a fan-cooled, load-heated chip 5 cm from a crystal in
 free air with almost no thermal mass, which explained the XO's movement only to ~0.8 ppm (Caleb's dawn
