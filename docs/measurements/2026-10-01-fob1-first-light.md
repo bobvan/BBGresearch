@@ -79,6 +79,42 @@ counts, seen from the other side — **a strong-signal site is a worse place to 
 the same frequency.** For FoB1 that sharpens the standing recommendation: a UHF comb reference here needs more comb
 at UHF without more at MF, i.e. a high-pass in the leg, and the margin needed is larger than at FoB0.
 
+## ⚠ Time to a steerable GNSS sample: the same on both boots, so the move did not slow it
+
+Bob's hypothesis after the first boot was that the F9T took longer to lock because it had been moved, and that
+re-locks should get quicker now the node stays put. **The data already in the servo log does not support it**, and
+the measurement needed no bench time: `tm2servo` logs a row only for a sample that passes its `accEst` squelch, so
+the first row of each run is the first timestamp good enough to steer from. Referred to power-on rather than to the
+servo's own start — which is the step that changes the answer:
+
+| boot | servo started | **first steerable sample** | `bbg-startup`'s one GNSS snapshot |
+|---|---|---|---|
+| temporary position, straight after transport | +70 s after power-on | **+118 s** | +59 s — *unavailable* |
+| installed, after a ~10 min power-off | +113 s | **+114 s** | +90 s — *available, agreed to 32 ms* |
+
+**+118 s against +114 s.** The apparent difference — 48 s of squelched samples on the first boot against 1 s on the
+second — is **entirely an artefact of when the servo started looking**, which is set by how long the NTS gate took
+(10 s on the first boot, 85 s on the second). One acquisition curve fits both: no UTC at 59 s, UTC readable by 90 s,
+`accEst` good enough to steer by ~115 s.
+
+⚠ **Every other run in the log shows a first steerable sample at 0–3 s, and none of those is a TTFF** — they are
+supervisor relaunches on a host that stayed up with the receiver already tracking. The only two acquisition
+measurements in the record are these two, and they agree.
+
+**What this points at instead, and it is a hardware question.** ~115 s to a steerable sample after a *10-minute*
+power-off **at an unchanged position** is what a cold or near-cold start looks like. The F9T is **USB-connected**
+(`1546:01a9`, `/dev/ttyACM0`), so it loses main power whenever the host does; unless its board carries a coin cell
+or supercap on **V_BCKP**, it discards almanac, ephemeris, last position and time on every power-down — and a
+receiver that cannot remember where it is gains nothing from not having moved. **So the thing that would make
+re-locks fast is backup power, not standing still.** Our record says nothing about whether that pin is backed up on
+this board; checking it is a look at the hardware, or a query to the receiver when the port is not held by the servo.
+
+**Cheap improvement for the next boots:** have the startup sequence *poll* GNSS with timestamps instead of taking
+one snapshot at whatever moment the NTS gate happens to finish. One snapshot gave "unavailable" and "available" on
+two boots whose receivers behaved identically — the snapshot timing, not the receiver, decided which word appeared
+in the log. A short acquisition series per boot would answer this properly within a few power cycles.
+
+
 ## Two faults in my own tooling, found by this run
 
 1. **`firstlight.sh` reported `NO PHC SERVO PROCESS` on a host whose servo was running and converging.** `pgrep -a`
