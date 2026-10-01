@@ -13,7 +13,11 @@ T=$(date -u +%Y%m%dT%H%MZ); R=~/survey_night/firstlight_${SITE}_$T; mkdir -p $R/
 { echo "firstlight $SITE $T"; date -u; timedatectl show -p NTPSynchronized; /usr/bin/ntpq -pn 2>/dev/null | awk 'NR>2 && $7>0' | wc -l | sed 's/^/ntp servers reached: /'
   echo "pins: $(cat /sys/class/ptp/ptp0/pins/* | tr '\n' ' ')"; echo "clock_name: $(cat /sys/class/ptp/ptp0/clock_name 2>/dev/null)"
   echo "dongles: $(lsusb | grep -c 0bda:2838)  dvb modules loaded: $(lsmod | grep -c 'rtl2832\|dvb_usb')  usbfs_mb: $(cat /sys/module/usbcore/parameters/usbfs_memory_mb)"
-  df -h ~ | tail -1; pgrep -a "tm2servo|ts2phc" || echo "NO PHC SERVO PROCESS"; python3 ~/tools/radiolock.py --status; } | tee state.txt
+  df -h ~ | tail -1; pgrep -af "tm2servo|ts2phc" || echo "NO PHC SERVO PROCESS"; python3 ~/tools/radiolock.py --status; } | tee state.txt
+# ⚠ pgrep needs -f above: tm2servo runs as `python3 -u .../tm2servo.py`, so the process NAME is python3 and a
+# name-only pgrep printed "NO PHC SERVO PROCESS" at FoB1 first light (2026-10-01) on a host whose servo was
+# running and converging. An acceptance script that reports a healthy precondition as absent is worse than
+# one that omits the check, because the reader believes it.
 NOTE="first light at $SITE: $CYC cycles of the standard plan, raw every cycle. State at launch in state.txt."
 python3 ~/tools/nightscan.py --serial BBG0 --direct-branch 2 --lf 0.3 --hf 2.5,5,7.5,10,12.5 --antenna "$A0" \
   --cycles $CYC --period $PER --raw-every 1 --out $R/BBG0 --note "$NOTE" > $R/BBG0.log 2>&1 < /dev/null &

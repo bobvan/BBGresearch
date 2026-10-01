@@ -1,0 +1,97 @@
+# First light at FoB1: everything survived the move, and the UHF comb is swamped rather than lost
+
+**2026-10-01T15:39:43Z, NewHat at FoB1, ⚠ NOT in its final position.** Bob carried the node from FoB0 this
+morning and asked for a survival check and a few signals from both dongles. Two cycles of the standard 64-tune
+plan on each dongle (`tools/firstlight.sh FoB1 … 2 90`), raw kept every cycle, ~3 minutes. Antennas **assumed**
+unchanged across the move and **not verified by the agent**. Confidence: measured, but a 2-cycle sample at a
+temporary position — availability and level figures here are first light, not a site characterisation.
+
+## What survived
+
+| | result |
+|---|---|
+| **DS3231 RTC across power-off AND transport** | ✅ the kernel set the clock from `rtc-ds1307` at **4.63 s**, to `2026-10-01T15:29:40 UTC`, **before any network**. This is what the RTC was fitted for on 09-30 and it is now proven across a genuine mains-off interval and a road trip |
+| wall clock on the FoB1 network | ✅ `NTPSynchronized=yes`, **7 NTS servers reached** — the public server set works at the new site with no change |
+| boot unit | ✅ `bbg-startup` enabled and active; both PEROUTs armed with `--align`; pins `2 0 / 2 1` before and after the run |
+| USB stack | ✅ both dongles enumerate, **dvb modules loaded 0**, `usbfs_memory_mb` 1000 |
+| capture health | ✅ 128 captures per dongle, **0 errors**, 2 opens per branch for 2 cycles (open-once working), 0 reopens |
+| every direct-sampling row alive | ✅ LF/MF/HF medians vary cycle to cycle on both dongles — no dead ADC branch |
+| disk | 13 GB free of 29 |
+| SoC temperature | **38.1–39.7 °C**, against 43.6–48.5 at FoB0 indoors |
+
+`firstlight_check.py` returns **FIRST LIGHT PASS on both dongles**, every criterion.
+
+## ⚠ The one thing that is not yet right: the PHC was stepped without a GNSS cross-check
+
+From the unit's own log, and it flagged itself correctly:
+
+```
+15:30:04Z  gate: ntsgate ok=True  clock error +100.1 ms  bounded +/-65 ms  agreeing=6
+15:30:34Z  GNSS UTC: unavailable   REALTIME: 1790868634.529
+15:30:34Z  DECISION: STEP -- NTS synchronized; GNSS unavailable -- SINGLE-SOURCE, flagged, no cross-check possible
+15:30:35Z  PHC stepped: PHC - REALTIME = +36.999934 s (want +37)
+15:30:45Z    step: only 0 usable samples (7 squelched) -- aborting
+15:30:45Z  fine-step did not complete; the loop will pull in from the pulse offset instead
+```
+
+The receiver had not acquired one minute after a cold boot following transport, so **the coarse step came from NTS
+alone and the GNSS-latched fine-step never ran**. It has acquired since — Bob reports the F9T's PPS LED blinking,
+and the servo log independently agrees: **82,456 rows this run with phase inside ±1.3 µs and crossing zero**, which
+only happens if TM2 is latching unsquelched pulses. So the PHC's **rate** is GNSS-steered now, while its **phase**
+was never GNSS-latched at boot and is being pulled in by the loop, exactly as the unit said it would be.
+**Consequence for any claim made from FoB1 captures today: the watermark's epoch is NTS-derived, good to tens of
+ms, not ns.** Reference-free measurands (level over band median, occupancy, availability) are unaffected.
+⚠ `adj` ran +24,025 → +26,219 ppb across the run — that is pull-in, **not** an oscillator measurement.
+
+## Signals, both dongles
+
+ATSC pilots ≥ 6 dB over the band median at 1 kHz RBW, **cycle 1 of 2 — a presence count, not an availability
+figure**: **BBG0 21 of 30**, **NESDR1 22 of 30**. Strongest: NESDR1 ch22 **30 dB**, ch19 29, ch25 28, ch21 26;
+BBG0 ch25 26, ch10/19/21 24, ch22 22.
+
+**FoB1 looks a markedly better television site than FoB0.** NESDR1's ch22 pilot reads **30 dB here against
+16.8 dB at FoB0 indoors** (run7, 179 cycles). Treat the direction as real and the magnitude as provisional: two
+cycles, temporary position, whips unverified.
+
+## The comb survived the move — proved from the RF, not from the pins
+
+RULE 1: transport is a mechanical change, and this chain has flipped on mechanical events before. Per-capture fold
+with the contrast decomposed (`tools/combcell_series.py`):
+
+| tune | dongle | on-grid | floor | contrast | ≥ 8.0 dB | rivals 16 / 30 / 34 kHz |
+|---|---|---|---|---|---|---|
+| HF 10 MHz | BBG0 | 14.36 | 2.19 | **12.17** | **2 of 2** | 4.37 / 0.78 / 1.11 |
+| HF 10 MHz | NESDR1 | 25.20 | 2.12 | **23.08** | **2 of 2** | 20.87 / 1.19 / 1.79 |
+| ATSC ch22 | BBG0 | 24.55 | 23.96 | 0.59 | 0 of 2 | 0.35 / 0.39 / 0.34 |
+| ATSC ch22 | NESDR1 | 28.15 | 23.68 | 4.47 | 0 of 2 | 2.48 / 0.75 / 1.07 |
+
+**At HF the comb is present and strong on both legs**, with a structured rival spread (32 k and 16 k high, 30 k and
+34 k at noise — a 32 kHz comb populates the 16 kHz grid too, so that pattern is the signature and a flat spread
+would be the carrier masquerade). The injector, both pads, the splitter, both combiners and both whip connections
+survived the trip.
+
+**⚠ At UHF the contrast collapses, and the decomposition says the band did it, not the chain.** NESDR1 ch22 went
+from 15.35 dB at FoB0 to 4.47 here — but its **comb line rose** 22.95 → 28.15 dB while its **floor rose 7.67 →
+23.68, about 16 dB**. BBG0's floor rose 4.79 → 23.96. The comb is louder at FoB1 and the off-air band is louder
+still. This is the reading rule the decomposition was built for: *a contrast falling with the floor rising is an
+off-air band getting busier, not a weakening comb.* It is the same site property that gives FoB1 its better pilot
+counts, seen from the other side — **a strong-signal site is a worse place to recover a weak injected reference at
+the same frequency.** For FoB1 that sharpens the standing recommendation: a UHF comb reference here needs more comb
+at UHF without more at MF, i.e. a high-pass in the leg, and the margin needed is larger than at FoB0.
+
+## Two faults in my own tooling, found by this run
+
+1. **`firstlight.sh` reported `NO PHC SERVO PROCESS` on a host whose servo was running and converging.** `pgrep -a`
+   matches the process *name*, and `tm2servo` runs as `python3 -u …/tm2servo.py`, so the name is `python3`. Fixed to
+   `pgrep -af` with the reason in the script. **An acceptance script that reports a healthy precondition as absent
+   is worse than one that omits the check, because the reader believes it.**
+2. **My wait loop hung for 10 minutes on `pgrep -f nightscan.py` matching its own command line** — the documented
+   `pgrep-pkill-self-match` trap, in memory since 2026-09-20, walked into anyway. The run had finished in 3 minutes.
+   Use the bracket idiom or match on the end record, not on a pattern the waiting command contains.
+
+## Next, at the final position
+
+The ordered list is `docs/reference/host-commissioning.md` §8 from step 1, re-run after the node is installed:
+wall clock, PHC **with GNSS present this time** so the step gets its cross-check and the fine-step completes, then
+`firstlight.sh` with the real antenna description, then RULE 1 from the RF, then a site baseline whose levels can
+be quoted.
