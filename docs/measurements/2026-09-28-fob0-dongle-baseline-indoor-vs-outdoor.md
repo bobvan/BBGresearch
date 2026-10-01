@@ -211,8 +211,26 @@ replace his own earlier "coverage the design never specified":** *the L leg has 
 demonstrably carried usable UHF comb before the rebuild and no longer does — a regression in a non-required cell,
 not absent coverage.* "Never specified" is true of the design document and misleading about the hardware, which is
 the worse kind of true. The disposition is unchanged: do not plan a BBG0 UHF reference at FoB1. NESDR1's moved the other way, **+5.01 dB** on the line and
-+4.02 on the contrast. ⚠ **This is a net change across the whole rebuild and is NOT attributed to any one
-component** — the pre-rebuild injector path is poorly documented and its pads were mislabelled. The direction is
++4.02 on the contrast. **CAUSE, from the lead's level budget (2026-10-01, `1a31aea`) — intended, not a fault.** The pre-rebuild comb
+reached BBG0 through a 10 dB pad, the PPS combiner, the 2-way split and the antenna combiner; the rebuild moved the
+split ahead of a 20 dB pad and took the PPS combiner out of that leg's comb path:
+
+| | path loss |
+|---|---|
+| pre-rebuild | 10 (pad) + 3.5 (PPS combiner) + 6 (split) + 6 (antenna combiner) = **25.5 dB** |
+| now | 6 (split) + 20 (pad) + 6 (antenna combiner) = **32.0 dB** |
+| predicted change | **−6.5 dB** against **−7.18 dB measured**, residual **0.68 dB** |
+
+So the L leg's UHF comb was **spent deliberately on the pad that keeps BBG0's MF direct path clean**, which retires
+both earlier framings: *"coverage the design never specified"* was too generous (it existed and was traded) and
+*"a regression to recover"* too alarming (nothing broke). ⚠ **The budget's weakest input is the pre-rebuild 10 dB
+pad, which was never stepped**, and the closure is sensitive to it — at 13 dB the residual would be 2.32 dB, at
+6 dB it would be 4.68. So "the budget closes" and "the pre-rebuild pad was 10 dB" are **one statement, not two
+independent ones**: mutual corroboration between the measurement and the recorded value, not confirmation of
+either. It does mean the closure is informative rather than automatic.
+
+⚠ **Still NOT attributed to any single component** — the pre-rebuild injector path is poorly documented and its
+pads were mislabelled. The direction is
 what the L leg's 20 dB pad would do, and that pad was fitted to stop BBG0 clipping at MF, so the trade is
 MF headroom bought with UHF comb. ⚠ **Do not read the between-leg difference as the capacitor's high-pass
 shape**: the capacitor alone predicts a monotonic +20.0 / +19.2 / +1.2 dB between bands where the measured U − L
@@ -283,16 +301,40 @@ bounded by an independent check — this reduction's run6 UHF pilot median is **
 for §3b under the old mask, so the pilot medians move ≤ 0.1 dB — but the floors carry the caveat and a future
 re-reduction of run6 should fit its f_m from its own raw with an estimator that passes a control first.
 
-**⚠ AND A LIMITATION I INTRODUCED AND DID NOT CHECK: the union mask now covers 78–81 % of the usable band.**
-Masking a line at ±2 kHz plus three satellite orders at ±1.5 kHz, unioned across two eras (4 offsets × 2 signs),
-leaves under a quarter of each 32 kHz period. Measured `mask_frac` medians: **0.782** (run6) and **0.811–0.813**
-(run7). A direct consequence is that the **pilot bin falls inside the mask in 45–53 % of ATSC captures**, forcing
-the widened-window fallback (`pilot_in_comb_cell`) in 48–72 %. The floors and pilot medians survive this — the
-cross-check above bounds the pilot effect at 0.1 dB, and a median over the surviving bins is still a median over
-hundreds — but **a mask this wide is close to the point where it decides the answer**, which is exactly the
-*an aggregation chosen for readability removed the thing the check existed to find* failure. Narrowing the
-satellite windows, or masking by measured satellite amplitude rather than a fixed ±1.5 kHz, is the fix. Recorded
-rather than quietly carried.
+
+## 3d · When a correction stops being a correction: the comb mask now hides 78–81 % of the band
+
+**The numbers first, because the next person writing a mask needs them more than the conclusion** (the lead's
+framing, and he is right that this belongs in its own section rather than a caveat):
+
+| | run6 | run7 |
+|---|---|---|
+| `mask_frac`, median over ATSC captures | **0.782** | **0.811 – 0.813** |
+| ATSC captures whose pilot bin falls INSIDE the mask | 2,186 of 4,020 (**54 %**) | 2,413–2,859 of 5,370 (**45–53 %**) |
+| captures forced onto the widened-window fallback | 2,265 (**56 %**) | 2,575–3,894 (**48–72 %**) |
+
+**Why.** Masking a comb line at ±2 kHz plus three satellite orders at ±1.5 kHz, unioned across two eras (4 offsets
+× 2 signs), leaves under a quarter of each 32 kHz period: 4,000 + 8 × 3,000 = 28,000 of 32,000 Hz. Each step was
+individually justified — the line mask is needed, three orders are needed because the ladder wraps, the union is
+needed so two eras are masked identically — and the total was never checked. **I introduced the union on
+2026-09-30 and did not look at `mask_frac` until the lead's f_m question sent me back through the records.**
+
+**What survives, and what does not.** The floors and pilot medians survive, bounded by an independent cross-check:
+this reduction's run6 UHF pilot median is 14.2 dB against 14.1 computed under the old, much narrower mask for
+§3b — so ≤ 0.1 dB. A median over the surviving quarter of a band is still a median over hundreds of bins. What does
+not survive is the *claim to be a light touch*: at 80 % the mask is choosing the sample, and a reader cannot tell
+from a floor figure whether the comb was removed or the band was.
+
+**This is `aggregation-hides-the-signal` with the mask as the aggregation**, and a sharper instance than the one
+that rule was written from — there an aggregation chosen for readability removed what the check existed to find;
+here a *correction* grew until it removed most of what was being corrected. The general form worth carrying:
+**a correction has a width, and the width needs a budget just as the correction does.**
+
+**Fix, with the lead's preference and the reason for it:** mask by **measured satellite amplitude** rather than a
+fixed ±1.5 kHz, so the mask's width is a function of what is actually present and **self-limiting when the
+satellites are weak** — which is most of the band most of the time. The alternative, simply narrowing the windows,
+trades one arbitrary constant for another. Not done here: run7's numbers are published under the wide mask with
+the cross-check as their bound, and re-reducing both nights under an amplitude-driven mask is the follow-up.
 
 
 ## 4 · FM, VOR/airband, NOAA, cellular/pager
