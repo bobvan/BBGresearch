@@ -18,36 +18,48 @@ import xml.etree.ElementTree as ET
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
-def _text_walk(body):
-    """Walk the body in document order, returning (plain_text, marks, changes).
+def _walk(el, st, ins=None, dele=None):
+    """Recursive, because revision markup is NESTED and a flat ElementTree iter() gives no end-element event.
 
-    marks: {comment_id: [start_offset, end_offset]}.  changes: list of dicts in document order.
-    Deleted text (w:delText) IS included in the running text, because a comment anchored to a span the
-    reviewer also deleted must still resolve -- dropping it would silently move every later anchor."""
-    buf = []; n = 0; marks = {}; changes = []
-    ins_depth = del_depth = 0
-    ins_author = del_author = None
-    for el in body.iter():
-        tag = el.tag
+    ⚠ An earlier version tracked w:ins / w:del with counters over `body.iter()` and never decremented them, so
+    every run after the first insertion was attributed to that insertion: it reported 318 'changes' on a
+    32-comment review and left 'original' at 138 words against 1,789. The selftest passed anyway, because it
+    asserted the expected changes were PRESENT and never that unedited text was ABSENT from the change list --
+    a safeguard that exists and passes is not evidence. Carry the attribution DOWN the tree instead.
+    """
+    for ch in el:
+        tag = ch.tag
         if tag == W + "commentRangeStart":
-            marks.setdefault(el.get(W + "id"), [None, None])[0] = n
+            st["marks"].setdefault(ch.get(W + "id"), [None, None])[0] = st["n"]
         elif tag == W + "commentRangeEnd":
-            marks.setdefault(el.get(W + "id"), [None, None])[1] = n
+            st["marks"].setdefault(ch.get(W + "id"), [None, None])[1] = st["n"]
         elif tag == W + "ins":
-            ins_depth += 1; ins_author = el.get(W + "author")
+            _walk(ch, st, ins=ch.get(W + "author") or "?", dele=dele)
         elif tag == W + "del":
-            del_depth += 1; del_author = el.get(W + "author")
+            _walk(ch, st, ins=ins, dele=ch.get(W + "author") or "?")
         elif tag in (W + "t", W + "delText"):
-            s = el.text or ""
-            if s:
-                kind = "ins" if tag == W + "t" and ins_depth else ("del" if tag == W + "delText" else None)
-                if kind:
-                    changes.append({"kind": kind, "author": ins_author if kind == "ins" else del_author,
-                                    "text": s, "at": n})
-                buf.append(s); n += len(s)
-        elif tag == W + "p":
-            buf.append("\n"); n += 1
-    return "".join(buf), marks, changes
+            txt = ch.text or ""
+            if not txt:
+                continue
+            deleted = tag == W + "delText"
+            if deleted and dele:
+                st["changes"].append({"kind": "del", "author": dele, "text": txt, "at": st["n"]})
+            elif not deleted and ins:
+                st["changes"].append({"kind": "ins", "author": ins, "text": txt, "at": st["n"]})
+            # the anchor basis keeps BOTH sides; the resolved texts each drop one
+            st["buf"].append(txt); st["n"] += len(txt)
+            if not deleted and not ins: st["orig"].append(txt); st["acc"].append(txt)
+            elif deleted: st["orig"].append(txt)
+            else: st["acc"].append(txt)
+        else:
+            if tag == W + "p":
+                st["buf"].append("\n"); st["n"] += 1; st["orig"].append("\n"); st["acc"].append("\n")
+            _walk(ch, st, ins=ins, dele=dele)
+
+def _text_walk(body):
+    st = {"buf": [], "orig": [], "acc": [], "n": 0, "marks": {}, "changes": []}
+    _walk(body, st)
+    return "".join(st["buf"]), st["marks"], st["changes"], "".join(st["orig"]), "".join(st["acc"])
 
 def parse(path):
     with zipfile.ZipFile(path) as z:
@@ -55,7 +67,7 @@ def parse(path):
         doc = ET.fromstring(z.read("word/document.xml"))
         body = doc.find(W + "body")
         if body is None: body = doc
-        text, marks, changes = _text_walk(body)
+        text, marks, changes, original, accepted = _text_walk(body)
         comments = []
         if "word/comments.xml" in names:
             croot = ET.fromstring(z.read("word/comments.xml"))
@@ -67,7 +79,8 @@ def parse(path):
                 comments.append({"id": cid, "author": c.get(W + "author"), "date": c.get(W + "date"),
                                  "text": ctext, "anchor": (anchor or "").strip() or None, "at": a})
     comments.sort(key=lambda c: (c["at"] is None, c["at"] if c["at"] is not None else 0))
-    return {"text": text, "comments": comments, "changes": changes}
+    return {"text": text, "original": original, "accepted": accepted,
+            "comments": comments, "changes": changes}
 
 def report(d, context=90):
     t = d["text"]
@@ -127,13 +140,32 @@ def selftest():
         z.writestr("word/document.xml", f'<w:document xmlns:w="{W[1:-1]}"><w:body><w:p><w:r><w:t>hi</w:t></w:r></w:p></w:body></w:document>')
     d2 = parse(p2); os.unlink(p2)
     assert d2["comments"] == [] and d2["changes"] == [] and "hi" in d2["text"]
+    # the resolved-text modes must be each other's complement over the revision markup
+    p3 = tempfile.mktemp(suffix=".docx"); _synth(p3); d3 = parse(p3); os.unlink(p3)
+    assert "Please state the baseline." in d3["accepted"] and "Please state the baseline." not in d3["original"]
+    assert "a million times finer" in d3["original"] and "a million times finer" not in d3["accepted"]
+    assert "the most stable observable measured" in d3["accepted"] and "the most stable observable measured" in d3["original"]
+    # THE CASE THE COUNTER BUG PASSED: text after an insertion must NOT be attributed to it
+    texts = [c["text"] for c in d3["changes"]]
+    assert len(d3["changes"]) == 2, d3["changes"]
+    assert not any("than the literature" in t for t in texts), ("trailing text attributed to an edit", texts)
+    assert not any("UHF 8VSB pilot" in t for t in texts), texts
+    # and both resolved texts must retain the unedited bulk, not collapse to the edited fragments
+    for k in ("original", "accepted"):
+        assert "The UHF 8VSB pilot is" in d3[k] and "than the literature." in d3[k], (k, d3[k])
     print("selftest OK: 2 comments with anchors recovered (one spanning two runs, one on DELETED text), "
-          "1 insertion and 1 deletion with authors, and a comment-free docx parses clean")
+          "1 insertion and 1 deletion with authors, a comment-free docx parses clean, and the original/accepted "
+          "texts are complements over the revision markup")
 
 def main():
     if "--selftest" in sys.argv: selftest(); return
     ap = argparse.ArgumentParser(); ap.add_argument("docx"); ap.add_argument("--context", type=int, default=90)
-    a = ap.parse_args(); report(parse(a.docx), a.context)
+    ap.add_argument("--accepted", action="store_true", help="print the text with the reviewer's changes applied")
+    ap.add_argument("--original", action="store_true", help="print the text as the reviewer received it")
+    a = ap.parse_args(); d = parse(a.docx)
+    if a.accepted: sys.stdout.write(d["accepted"]); return
+    if a.original: sys.stdout.write(d["original"]); return
+    report(d, a.context)
 
 if __name__ == "__main__":
     main()
