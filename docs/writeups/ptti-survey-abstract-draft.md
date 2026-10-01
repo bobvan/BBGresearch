@@ -30,7 +30,7 @@ the modulation is on amplitude and dies where it is on frequency or phase.** AM/
 and the 8VSB pilot — a deliberate residual in a vestigial-sideband system — retain carriers;
 frequency-modulated services destroy their own. So broadcast FM gave **47 channels above
 threshold and no usable carrier** (β = 5–2500 drives J0(β) through zero, and the transmitters'
-own centre frequencies wander **127 and 367 Hz RMS**), and the fallback is a subcarrier the audio
+own center frequencies wander **127 and 367 Hz RMS**), and the fallback is a subcarrier the audio
 never touches — the **19 kHz stereo pilot**. NOAA is frequency-modulated too and equally
 destroyed while speech is present, but its deviation falls to zero between syllables, so
 availability governs: **28 % of 50 ms blocks, mean clean run 0.30 s**. VOR shows the rule's other
@@ -187,7 +187,7 @@ word would have been actively confusing.
 ## Prior-art search
 
 `prior-art-soop-timing-surveys.md` (2026-09-19) establishes the genre and the gap. Two items it
-listed as unchecked were searched **2026-09-22** and both close in our favour:
+listed as unchecked were searched **2026-09-22** and both close in our favor:
 
 - **Kassas's selection criteria are geometric, not stability-based.** The published selection
   work is satellite/LEO selection by **elevation, observable time and PDOP**, and cellular
@@ -199,7 +199,7 @@ listed as unchecked were searched **2026-09-22** and both close in our favour:
   which confirms the schema gap — extending an occupancy schema with timing-suitability fields
   remains a concrete, citable contribution. (`SM.2117` covers I/Q exchange and is adjacent.)
 
-Also checked 2026-09-22: recent work on broadcast carrier phase for synchronisation is largely
+Also checked 2026-09-22: recent work on broadcast carrier phase for synchronization is largely
 **patent literature on deliberately locking transmitters to GNSS** — subcarriers phase-locked to
 GPS, leader/follower stations with caesium holdover. That is the *opposite* problem: it
 engineers a shared reference in, where we measure whether one exists in the wild. Worth one
