@@ -43,9 +43,30 @@ masquerading — that is the test that matters, and it passes eight times out of
 2. **The capacitor is a better fix than more pad would have been, and the data shows why.** It removed
    the overload (NESDR1 at DC: rms 0.780 → 0.077, 52 % of samples at full scale → 0.000 %, Caleb) **and
    left the U leg's MF comb at 37.6 dB** — still far above anything a detector needs. More pad would
-   have bought the same headroom by throwing the MF comb away. The high-pass signature is visible in
-   the U − L column: **−4.4 dB at MF rising to +15.5 dB at VHF**, which is the series capacitor
-   attenuating the low band and passing the high one. A pure 17 dB pad difference would have been flat.
+   have bought the same headroom by throwing the MF comb away. The high-pass is **consistent with** the
+   U − L column — **−4.4 dB at MF rising to +15.5 dB at VHF** — where a pure 17 dB pad difference would
+   have been flat.
+
+   ⚠ **CORRECTED (Survey, 2026-09-30): "consistent with" is as far as this goes, and my "the high-pass signature IS visible
+   in the U − L column" is withdrawn.** The capacitor's loss falls monotonically with frequency, so the capacitor ALONE
+   predicts a monotonic rise in U − L — and the measurement is not monotonic:
+
+   | | MF → HF | HF → VHF | **VHF → UHF** | MF → VHF total |
+   |---|---|---|---|---|
+   | cap alone predicts | +20.0 dB | +19.2 dB | **+1.2 dB** | **+39.2 dB** |
+   | measured U − L | +12.7 dB | +7.2 dB | **−6.3 dB** | **+19.9 dB** |
+
+   So the capacitor accounts for neither the magnitude (the measured rise is **half** its prediction — the discriminant
+   being a contrast capped by the comb's pedestal) nor the sign at UHF (**7.5 dB the capacitor cannot produce**). At least
+   one further term is active, and the whips are the obvious candidate: **NESDR1's 14.4 cm whip is λ/4 at 520.8 MHz, i.e.
+   0.249 λ at the 518.8 MHz tune, while BBG0's 72 cm whip is 1.245 λ there** — so the two antennas' relative capture swings
+   by something of the same order as the shape being attributed, and the antenna sets the floor the contrast is read
+   against. **Both mechanisms predict the same sign, so the sign is not evidence; the non-monotonicity is the evidence that
+   more than one term is active.** A within-leg run6→run7 comparison does not rescue it either: NESDR1 kept its whip and
+   dongle, but the pre-rebuild injector path is poorly documented and its pads were mislabelled, so that comparison measures
+   the whole rebuild. **Isolating the capacitor needs it swapped in and out with everything else held — Bob's hands — and
+   that is NOT worth bench time before travel, because no decision depends on the attribution:** the capacitor's effect is
+   established by the DC-tuned clip check (52 % → 0.000 %), which needs no attribution argument at all.
 
    **✅ The value is now CONFIRMED by Bob — 15 pF C0G — and the shape checks against design rather than against a
    recommendation** (Caleb's check, arithmetic re-verified here). A series 15 pF between a 50 Ω leg and a 50 Ω port is a
