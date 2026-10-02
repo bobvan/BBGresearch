@@ -127,16 +127,38 @@ be measured.
 The folding gain over the SDR's full 2 MHz bandwidth is 65 dB.
 
 Every measurement here involves two clocks, the reference clock that
-generates the watermark and the SDR's sampling clock that digitizes it;
-the comb measures their ratio directly, and their difference also leaves
+generates the watermark and the SDR's sampling clock that digitizes it.
+The comb measures their ratio directly, and their difference also leaves
 an artifact that must be predicted and removed.
-Our analysis technique fits a straight line to the apparent frequencies
-of the comb's lines against their known frequencies.
-The slope gives the ratio of the SDR's sampling clock to its nominal
-value; the intercept absorbs any constant frequency offset common to all
-lines.
+Our analysis technique fits a straight line, the harmonic fit, to the
+apparent frequencies of the comb's lines against their harmonic numbers.
+The harmonic-fit slope gives the ratio of the SDR's sampling clock to
+its nominal value; the harmonic-fit intercept absorbs any constant
+frequency offset common to all lines.
 A sampling clock frequency error scales with harmonic number, while a
 tuning error does not, thus allowing separation of error sources.
+
+The harmonic-fit slope is applied as the scale correction.
+The harmonic-fit intercept is applied only where it is trustworthy: it
+collects every constant displacement of the comb as seen in the capture,
+including the generator's own modulation sidebands, which at high
+harmonic number become stronger than the harmonic itself and move with
+the reference's applied correction.
+Below that frequency the intercept is the SDR's own tuning offset, and
+where that offset is determinate, as in the direct-sampling truncation
+below, it is predicted rather than fitted; above it, a received carrier
+is measured as an offset from the comb lines in the same capture, so the
+displacement cancels.
+[[CALEB: the 28 ppm arithmetic is dropped to the paper, as you asked.
+The within-capture-offset and predicted-not-fitted sentence is kept,
+because it is the answer to your earlier 'a reader expects both': the
+intercept IS applied -- from prediction below the sideband threshold, by
+cancellation above it -- never from the fit above it. 'Only the slope is
+applied' was too strong and contradicted both the WWV sentence (which
+applies the predicted truncation) and the glossary (+280 ppb was a
+scale-only correction leaving the intercept in). Your question
+'intercept only below where the sidebands dominate' is exactly right and
+is now the text.]]
 
 SDRs differ in architecture and in operating mode, so no single
 correction serves them all.
@@ -154,9 +176,9 @@ alone, confirming it against the fitted intercept to 2.8 mHz on one unit
 and 0.1 Hz on another.
 Left uncorrected it appears as clock error bounded by one grid step, so
 in fractional terms it grows as the reciprocal of frequency, to over 100
-parts per million at 60 kHz where time signals live; the slope alone is
-therefore used for correction, because it is immune to the tuning offset
-the intercept carries.
+parts per million at 60 kHz where time signals live; the harmonic-fit
+slope is therefore used for the scale correction, because it is immune
+to the tuning offset the intercept carries.
 We have accordingly developed a set of analysis techniques adapted to
 each design and operating mode, and report them per SDR and per mode
 rather than as one procedure, because selecting the right one is a
@@ -192,16 +214,6 @@ hardware timestamps and by the comb and pulse recovered from the same
 samples; after removing the fixed digital-downconverter delay reported
 below, the two differ with a standard deviation of 2.6 to 3.3 ns across
 repeated runs at 12.5 megasamples per second.
-[[CALEB: answers to your two questions, from three-way-timing-comparison
-(2026-09-11). (1) It is a range of STANDARD DEVIATIONS: the sd of the
-two-method difference came out 2.6 ns in some runs and 3.3 in others at
-12.5 MS/s (1.8-4.1 at 6.25 MS/s). Not a mean +/- sd; the mean is the DDC
-delay, removed. (2) Yes, that is exactly what was done -- one capture,
-one set of samples, timestamped twice: once by the X310's GNSS hardware
-timestamps, once by our comb-and-pulse recovery. So the sentence now
-says so. Note the register's caveat: this is a consistency check between
-two methods sharing one reference, not a traceable accuracy -- which
-Conclusions' last paragraph already covers.]]
 A hobbyist SDR and the X310 on one antenna splitter, capturing
 simultaneously, agreed to 5.7 ns on a strong carrier, degrading to 61
 and 109 ns as carrier signal-to-noise falls.
@@ -222,22 +234,24 @@ A national metrology institute reported the same effect on the same
 hardware, proposed an in-FPGA correction, and reported it as not yet
 implemented.
 
-The corrections above are tested against external truth owing nothing to
-this laboratory.
-Correction must use the slope alone: over 6.2 hours, correcting a
-carrier from absolute comb-line positions leaves 131 Hz of residual
-scatter, against 22 Hz with no correction at all.
-With the slope-only correction and the direct-sampling truncation term
+It would be harmful to apply the harmonic-fit intercept as a correction
+above the sideband threshold: in one 6.2-hour observation at 519 MHz it
+raised a television pilot's frequency scatter from 15.5 Hz uncorrected
+to 52.8 Hz.
+The scale correction is then tested against external truth owing nothing
+to this laboratory.
+With the harmonic-fit slope and the direct-sampling truncation term
 predicted as above, a comb-calibrated hobbyist SDR measures the
 cesium-referenced WWV 10 MHz carrier to +15 parts per billion in one- to
 two-hour runs, four independent arms on two SDRs at two tune frequencies
 agreeing to 2 parts per billion, against +3.9 parts per million
 uncorrected, an improvement of 260 times.
-[[CALEB: tie-back made explicit in the first and third sentences. I also
-RESTORED the 131 vs 22 Hz sentence you had cut: it is the only RESULT
-behind 'correction must use the slope alone', which Methodology asserts
-and Conclusions repeats -- without it a reviewer sees a rule with no
-evidence. 25 words.]]
+[[CALEB: your 'external truth' sentence now sits directly before the
+result it introduces, and the harmful-intercept control comes first as
+the thing it contrasts with -- that was the missing relation. The 15.5
+-> 52.8 Hz pair is the measurement page's (2026-09-17); the register row
+that said 131/22 is corrected to match in this commit, since those two
+numbers lived only in a memory file.]]
 
 Over 8 hours on a digital television pilot at 518.3 MHz, corrected
 frequency reaches an overlapping Allan deviation of 1.7e-9 against
@@ -273,8 +287,10 @@ cancels when signals are compared at equal offsets from the tuned
 frequency, and that at an arbitrary offset a signal carries a bias of
 that size.
 
-Correction must use the slope alone, with the remaining terms specific
-to each SDR's architecture and mode.
+Correction must take its scale from the harmonic-fit slope and its
+offset from prediction or cancellation rather than from the fitted
+intercept, with the remaining terms specific to each SDR's architecture
+and mode.
 With this, a $40 SDR reads a cesium-referenced carrier to 15 parts per
 billion, and corrected frequency stability crosses below uncorrected
 beyond about 2000 s, so the method serves frequency at long tau as well

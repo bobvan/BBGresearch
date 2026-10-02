@@ -107,8 +107,23 @@ from σ_x (seconds) without the surrounding sentence. **Write `20.2σ`, `ADEV`, 
 - **Watermark chain** — comb generation + injection network + pads + combiners: the second
   *instrument* in every provenance record. (The first is the receiver. They are separable
   but their effects combine; log both.)
-- **Comb slope / comb intercept** — the two parameters of the comb-line fit. *Slope* = the
-  receiver's sampling-clock ratio. *Intercept* = where the DDC/LO actually landed.
+- **Harmonic fit** — the straight-line fit of apparent comb-line frequency against harmonic number `n`, and
+  the term for it (Bob + Caleb, 2026-10-02): say **harmonic-fit slope** and **harmonic-fit intercept**, so that
+  "line" stops meaning both a CW comb line and the regression line. *Slope* = the SDR's sampling-clock ratio,
+  applied as the scale correction, immune to any displacement common to all lines (a displacement is an
+  intercept and cannot move a gradient). *Intercept* = the constant displacement common to all lines — **the
+  SDR's tuning offset only below the frequency where the generator's PM sidebands dominate the fundamental**
+  (HF here: verified against the predicted DDC truncation to 2.8 mHz and 0.1 Hz on two units); above that
+  (VHF marginal, UHF no) it collects the sideband displacement (`M·f_m`, −14.4 kHz at 519 MHz, 97 % ours),
+  which moves with the reference's `adj`, and **must not be applied from the fit** — applying it raised a
+  519 MHz pilot's 6.2 h scatter from 15.5 to 52.8 Hz (`2026-09-17-comb-frequency-not-disciplined.md`).
+  **Both are still required to correct an external carrier** (+280 ppb was a scale-only correction leaving
+  the intercept in): take the scale from the fit, and the offset from *prediction* where it is determinate
+  (direct-sampling truncation) or from *cancellation* by measuring the carrier as an offset from the comb
+  lines in the same capture. Supersedes "comb slope / comb intercept" and "comb-line fit" below.
+- **Comb slope / comb intercept** — RETIRED 2026-10-02 in favour of **harmonic-fit slope / intercept** (entry
+  above), which also carries the sideband-threshold rule this entry lacked. The two parameters of the comb-line fit.
+  *Slope* = the receiver's sampling-clock ratio. *Intercept* = where the DDC/LO actually landed.
   **Both are required to correct an external carrier**; a scale-only correction leaves the
   intercept in the result (this was the +280 ppb of 2026-09-21/22).
 - **On-line / off-line tune** — a tune whose band centre sits exactly on a comb line
