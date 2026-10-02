@@ -27,6 +27,15 @@ comparison across common-view sites.
 
 We seek to establish a method for GNSS-referenced timestamping of
 received signals using commonly available equipment.
+Four questions follow.
+Can an SDR with no timebase of its own timestamp an over-the-air signal
+against GNSS, and how well?
+What then limits the timestamp: the SDR's grade, or the path and the
+signal?
+How must the correction be applied, and what does it deliver for
+frequency as well as for time?
+Can a cheap, imperfect watermark generator, and a measurement that
+necessarily involves two clocks, be tolerated?
 
 Methodology.
 
@@ -55,13 +64,6 @@ to calibrate an SDR for timestamping received signals, rather than using
 an SDR to measure the reference signals themselves: the reverse of the
 established arrangement, in which the references are the signal of
 interest and the radio is the instrument.
-[[CALEB: checked. Correct against Andrich 2018 (USRP as the instrument,
-10 MHz sine + PPS as the thing measured) and against BIPM's receiver
-calibration; it is NOT a distinction from VLBI, which does calibrate its
-receiver for timestamping -- the VLBI distinction is the next paragraph
-(commodity receiver, pulse instead of a priori geometry). 'a calibrated
-signal' became 'the reference signals themselves': Andrich's references
-are not calibrated by the SDR, they are what it reads.]]
 
 Moreover, we use a time pulse to resolve the ambiguity that VLBI
 resolves from a priori geometry, which a receiver at an unsurveyed
@@ -73,8 +75,8 @@ dongles with no timebase of their own.
 
 We demonstrate our method by building GNSS-referenced timestamping
 receivers using four SDRs of three architectures, from such dongles to
-an instrument-grade SDR, so that every sample of an over-the-air
-signal is timestamped against the local reference timescale.
+an instrument-grade SDR, so that every sample of an over-the-air signal
+is timestamped against the local reference timescale.
 
 Each SDR is calibrated individually and against the local reference
 through the receive chain it actually uses, rather than by identical
@@ -112,9 +114,9 @@ attenuating/filtering/combining network to produce the watermark signal,
 an injection network to combine the watermark and received signals, the
 SDRs, and simple whip antennas.
 The whip antennas terminate directly on the injection network and the
-SDRs mount directly on it, so the watermark joins the received
-signal within a few centimeters of the antenna's feedpoint and no RF
-path on the base exceeds 2 ns of propagation.
+SDRs mount directly on it, so the watermark joins the received signal
+within a few centimeters of the antenna's feedpoint and no RF path on
+the base exceeds 2 ns of propagation.
 
 Received-signal integrity is protected by controlling both the level of
 the injection and its spectral shape, since a comb whose power falls as
@@ -137,20 +139,24 @@ cell, so a line can sit well under the broadband noise floor and still
 be measured.
 The folding gain over the SDR's full 2 MHz bandwidth is 65 dB.
 
+Every measurement here involves two clocks, the reference clock that
+generates the watermark and the SDR's sampling clock that digitizes it;
+the comb measures their ratio directly, and their difference also leaves
+an artifact that must be predicted and removed.
 Our analysis technique fits a straight line to the apparent frequencies
 of the comb's lines against their known frequencies.
-The slope gives the ratio of the SDR's sampling clock to its
-nominal value; the intercept absorbs any constant frequency offset
-common to all lines.
+The slope gives the ratio of the SDR's sampling clock to its nominal
+value; the intercept absorbs any constant frequency offset common to all
+lines.
 A sampling clock frequency error scales with harmonic number, while a
 tuning error does not, thus allowing separation of error sources.
 
 SDRs differ in architecture and in operating mode, so no single
 correction serves them all.
-A direct-sampling SDR digitizes the RF and tunes numerically
-afterward; a tuner-based SDR converts in analog first; an
-instrument-grade SDR timestamps in hardware but interposes a
-decimation chain whose group delay must be added.
+A direct-sampling SDR digitizes the RF and tunes numerically afterward;
+a tuner-based SDR converts in analog first; an instrument-grade SDR
+timestamps in hardware but interposes a decimation chain whose group
+delay must be added.
 Each puts a different term into the timestamp, and some are determinate
 properties of the part rather than fitted nuisances: the RTL2832
 programs its digital downconverter into a 22-bit register by integer
@@ -165,22 +171,9 @@ parts per million at 60 kHz where time signals live; the slope alone is
 therefore used for correction, because it is immune to the tuning offset
 the intercept carries.
 We have accordingly developed a set of analysis techniques adapted to
-each design and operating mode, and report them per SDR and per
-mode rather than as one procedure, because selecting the right one is a
+each design and operating mode, and report them per SDR and per mode
+rather than as one procedure, because selecting the right one is a
 precondition for an accurate timestamp and not a refinement of it.
-[[CALEB: rewritten to your five bullets; the wired-I/Q sentence is
-dropped. I kept the 6.87 Hz grid and the two confirmation figures
-because Results and Significance both lean on them, and kept 'slope
-alone' because Results opens with 'Correction must use the slope alone'.
-The per-tune 150 ppb / 15 ppm values went to the paper.]]
-
-[[CALEB: answer to 'where do we talk about the sampling clock beat': in
-Results, the paragraph beginning 'One artifact is intrinsic to the
-method rather than to any particular receiver' -- the comb beats against
-the receiver's crystal and puts a sideband 6-10 dB below every line.
-That is a different sideband from the edge-quantization one below
-(crystal beat vs edge tick). You have not read Results yet; decide then
-whether one bridging clause is wanted.]]
 
 The frequency comb generator need not be ideal if analysis techniques
 compensate for these imperfections.
@@ -191,11 +184,6 @@ edge tick and the applied frequency correction, confirmed to within 2.4
 Hz at nine correction settings spanning 36 parts per million.
 Above a threshold frequency they displace the strongest line and
 masquerade as SDR clock error.
-[[CALEB: your rewrite had dropped the confirmation (8 ns tick, 2.4 Hz at
-nine settings over 36 ppm). Without it 'we predict this modulation' is
-an assertion; the header note records this sentence being upgraded from
-assertion to demonstration on 09-30. Restored in one clause; cut if you
-prefer the shorter form.]]
 We predict this modulation, compensate for it, anticipate the correction
 settings at which it becomes unpredictable, and have designs to keep
 future hardware clear of them; throughout, a slope fit is immune where
@@ -209,48 +197,30 @@ any received line that falls on the watermark's own grid, or on that
 grid displaced by the reference clock's frequency error, is suspect
 until an on/off toggle of the watermark shows that it survives; this is
 how the survey keeps our own comb out of its rankings.
-[[CALEB: no -- this paragraph is not the level-optimization toggle. It
-says two things: (1) every figure comes from a capture holding watermark
-and signal together, and the comb doubles as a matched filter for the
-chain (the 30-65 ns group-delay result); (2) a broadcast line that lands
-on our comb grid might be our comb, so the survey toggles the watermark
-off to prove a line is theirs before ranking it. The level test is the
-later sentence 'Injected level is calibrated by the comb itself'.
-Rewritten in 'watermark' to say exactly that.]]
-Three further procedures are followed because each inverts a natural
-instinct.
+[[CALEB: 'Three further procedures are followed because each inverts a
+natural instinct' was left dangling -- the three (DC-tuned headroom
+check 3.03 % vs 0.0000 %; ratios taken at the highest level the
+converter accepts; edge asymmetry reported as a time, not a duty
+fraction) are no longer in the abstract. Sentence removed. If you want
+one back, the headroom check is the one with a measured number.]]
 
 Results.
 
-Correction must use the slope alone: over 6.2 hours, correcting a
-carrier from absolute comb-line positions leaves 131 Hz of residual
-scatter, against 22 Hz with no correction at all.
-Against external truth owing nothing to this laboratory, a
-comb-calibrated hobbyist SDR measures the cesium-referenced WWV 10
-MHz carrier to +15 parts per billion in one- to two-hour runs, four
-independent arms on two SDR at two tune frequencies agreeing to 2
-parts per billion, against +3.9 parts per million uncorrected, an
-improvement of 260 times.
 GNSS hardware timestamps against comb-and-pulse timestamps on identical
 samples from one instrument-grade SDR agree to 2.6 to 3.3 ns.
-
 A hobbyist SDR and an instrument-grade SDR on one antenna splitter,
 capturing simultaneously, agree to 5.7 ns on a strong carrier, degrading
 to 61 and 109 ns as carrier signal-to-noise falls.
-Over 8 hours on a digital television pilot at 518.3 MHz, corrected
-frequency reaches an overlapping Allan deviation of 1.7e-9 against
-9.2e-9 uncorrected at tau = 7.7e3 s, crossing below uncorrected at tau
-of about 2e3 s: correction adds noise at short tau and removes drift at
-long tau, so this is a long-tau instrument.
+
 As a matched filter within one capture the comb resolves group delay
 across the received band with no external reference, finding 30 to 65 ns
-of variation across 8.75 MHz, repeatable to 1 to 3 ns; two SDRs
-with nothing in common, one LO-free and unfiltered and one a tuned
+of variation across 8.75 MHz, repeatable to 1 to 3 ns; two SDRs with
+nothing in common, one LO-free and unfiltered and one a tuned
 superheterodyne, return the same variation, placing it in the RF path
 and not in the radio.
-The instrument-grade SDR's own digital downconverter contributes
-+1767.2 ns of group delay at 12.5 megasamples per second, measured to
-+/-1.3 ns, an effect its manufacturer documents without quantifying.
+The instrument-grade SDR's own digital downconverter contributes +1767.2
+ns of group delay at 12.5 megasamples per second, measured to +/-1.3 ns,
+an effect its manufacturer documents without quantifying.
 [[CALEB: this and the next four sentences (Block 2) extend the +1767.2
 ns sentence just above; 'documents without quantifying' now appears
 once, above. Fine as narrative, but it is two passes over the X310
@@ -268,37 +238,64 @@ hardware, proposed an in-FPGA correction, and reported it as not yet
 implemented.
 On hobbyist SDRs, which cannot timestamp at all, the same injected
 reference supplies the timestamp itself.
+
+Correction must use the slope alone: over 6.2 hours, correcting a
+carrier from absolute comb-line positions leaves 131 Hz of residual
+scatter, against 22 Hz with no correction at all.
+Against external truth owing nothing to this laboratory, a
+comb-calibrated hobbyist SDR measures the cesium-referenced WWV 10 MHz
+carrier to +15 parts per billion in one- to two-hour runs, four
+independent arms on two SDRs at two tune frequencies agreeing to 2 parts
+per billion, against +3.9 parts per million uncorrected, an improvement
+of 260 times.
+Over 8 hours on a digital television pilot at 518.3 MHz, corrected
+frequency reaches an overlapping Allan deviation of 1.7e-9 against
+9.2e-9 uncorrected at tau = 7.7e3 s, crossing below uncorrected at tau
+of about 2e3 s: correction adds noise at short tau and removes drift at
+long tau, so this is a long-tau instrument.
+
 One artifact is intrinsic to the method rather than to any particular
 SDR.
 Because the comb is generated on the reference clock and digitized on
-the SDR's own sampling clock, the comb's edge-quantization
-structure beats against that sampling clock and appears as a sideband on
-every comb line, offset by the SDR's clock frequency times the
-fractional difference between the two rates.
+the SDR's own sampling clock, the comb's edge-quantization structure
+beats against that sampling clock and appears as a sideband on every
+comb line, offset by the SDR's clock frequency times the fractional
+difference between the two rates.
 We measured it 6 to 10 dB below the line, the largest structure present.
 Its offset is predicted from the SDR's crystal offset alone to 12
 percent, and the correction at which it vanishes is predicted from the
 comb's own slope to 0.02 parts per million, so it is removed by trimming
-the SDR clock or masking a known offset, but not by disciplining
-the reference more accurately.
-
+the SDR clock or masking a known offset, but not by disciplining the
+reference more accurately.
+[[CALEB: Results regrouped into four paragraphs answering Objectives'
+four questions in order: (1) how well, (2) what limits it, (3) the
+correction and what it gives for frequency, (4) the generator and the
+two clocks. Every sentence is yours verbatim; only the order changed,
+plus 'two SDR' -> 'two SDRs'.]]
 Conclusions.
 
 Injected comb-and-pulse calibration recovers the arrival time of an
 over-the-air signal against the local GNSS reference, on SDRs that
 cannot timestamp at all, agreeing with hardware timestamps to a few
 nanoseconds where the carrier is strong.
-Its accuracy is bounded not by the SDR's grade but by group delay
-in the path ahead of the SDR and by carrier signal-to-noise ratio.
 
-The group delay is deterministic and calibratable: it cancels when
-signals are compared at equal offsets from the tuned frequency, and at
-an arbitrary offset a signal carries a bias of that size.
+Its accuracy is bounded not by the SDR's grade but by group delay in the
+path ahead of the SDR and by carrier signal-to-noise ratio.
+That group delay is deterministic and calibratable; it follows that it
+cancels when signals are compared at equal offsets from the tuned
+frequency, and that at an arbitrary offset a signal carries a bias of
+that size.
+
+Correction must use the slope alone; applied so, a $40 SDR reads a
+cesium-referenced carrier to 15 parts per billion, and corrected
+frequency stability crosses below uncorrected beyond about 2000 s, so
+the method serves frequency at long tau as well as time.
+
 The artifacts of the injector and of the two-clock measurement are each
 corrected in analysis, predicted and masked out, or designed out of
-future hardware; none is an SDR defect, and the only one that
-differs between SDRs does so through a clock offset that
-calibration already measures.
+future hardware; none is an SDR defect, and the only one that differs
+between SDRs does so through a clock offset that calibration already
+measures.
 
 One limit is not ours to close: every absolute figure here is referenced
 to GNSS, and the chain carries no calibration against a primary
@@ -306,31 +303,41 @@ standard, so what remains unbounded is our receiver's absolute delay
 with respect to UTC as realized by a national metrology institute.
 Our method is built so that such a calibration, if available, would
 enter as a single additive constant.
-
+[[CALEB: Conclusions now answer the four questions in order, then state
+the limit. New: the third paragraph, which gives the frequency results
+(slope-alone, WWV, ADEV) a conclusion for the first time. Changed:
+'cancels at equal offsets' is labeled 'it follows that', since nothing
+in Results measures the cancellation -- it is derived from the
+band-variation result.]]
 Significance.
 
-Our method removes the instrument as an obstacle in using broadcast
-signals of opportunity for timing.
+Our method removes the receiver-chain delay from the measurement by
+timestamping the signal at the antenna port, before it enters the SDR;
+what remains of the chain is its variation of group delay across the
+band, which the comb itself measures.
 The receiver-chain delay is the quantity that the broadcast
 time-transfer demonstrations of 2023 to 2025 each name as uncalibrated
 and deferred.
-Caleb: Can we say our method effectively removes the receiver-chain delay
-from the measurement by timestamping the signal before it touches the SDR?
-Maybe use this to replace the first sentence of this paragraph that doesn't scan well?
+[[CALEB: yes, defensible, and used as the first sentence. The precise
+form: the watermark enters at the antenna port, so everything downstream
+is common to watermark and signal and cancels; what does NOT cancel is
+the chain's group-delay variation between the comb lines' frequencies
+and the signal's -- the 30-65 ns across 8.75 MHz result -- hence the
+second clause. 'Effectively' dropped because the clause says exactly
+what remains.]]
 
 VLBI's calibration comb, fiber metrology's coarse/fine ladder and GNSS
 metrology's injection-plus-pulse are assembled into a chain that works
-on SDRs providing no timebase, so the remaining limits belong to
-the signals and the propagation path, which are the quantities such a
-system should be studying.
+on SDRs providing no timebase, so the remaining limits belong to the
+signals and the propagation path, which are the quantities such a system
+should be studying.
 
-Across the four SDRs, from hobbyist dongles to the X310, the
-technique's floor is set by the path and the carrier rather than by
-which SDR is used.
-XXX  and a tune-dependent direct-sampling frequency
-error of up to one 6.87 Hz grid step, over 100 parts per million at 60
-kHz, that every such SDR carries unknowingly is both exposed and
-removed.
+Across the four SDRs, from hobbyist dongles to the X310, the technique's
+floor is set by the path and the carrier rather than by which SDR is
+used.
+A tune-dependent direct-sampling frequency error of up to one 6.87 Hz
+grid step, over 100 parts per million at 60 kHz, which every such SDR
+carries unknowingly, is both exposed and removed.
 
 Key innovative steps:
 
