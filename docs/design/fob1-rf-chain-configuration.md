@@ -34,6 +34,8 @@ record rather than a soldering iron.
 
 ## The chain as built (Bob's words, 2026-09-30, plus the capacitor he fitted ~23:00Z)
 
+*Photographed at FoB1 on 2026-10-02, with a reading of what the picture does and does not settle: [`2026-10-02-fob1-clock-photo-what-it-settles.md`](../measurements/2026-10-02-fob1-clock-photo-what-it-settles.md) — whips terminate on the combiners, receivers mount on them, under 2 ns of propagation across the base.*
+
 ```
 SDP1 (32 kHz comb) ──┬── 20 dB pad ──┬── resistive combiner ── 72 cm VHF whip ──→ BBG0   "L leg"
                      │               └── + CABLED, UNPADDED PPS (SDP0)
