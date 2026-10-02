@@ -109,9 +109,10 @@ signals.
 
 We used a variety of antennas including TV antennas, horizontal dipoles,
 and vertical whips. Signals were digitized with a variety of SDRs, from
-hobbyist RTL-SDR dongles ($40) to Ettus Research X310 ($5,000). A direct
-sampling mode was used when supported by the SDR and warranted by the
-signal's frequency, otherwise the SDR's tuner down-converted the signal.
+hobbyist RTL-SDR dongles ($40) to Ettus Research X310 ($11,000). A
+direct sampling mode was used when supported by the SDR and warranted by
+the signal's frequency, otherwise the SDR's tuner down-converted the
+signal.
 
 Captures were typically 0.512 s at 2.048 MS/s, reduced to a power
 spectrum by Welch's method, and a level is reported as decibels over the
