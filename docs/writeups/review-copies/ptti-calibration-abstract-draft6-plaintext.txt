@@ -1,18 +1,3 @@
-PTTI calibration abstract -- draft 6 plain text for the ION submission
-field (2026-09-30)
-
-[Draft 5 plus Bob's 2026-09-30 decisions: options A (external truth, +15
-ppb) and B (22-bit tune truncation) applied; C (X310 DDC group delay)
-and D (comb linearity as the attenuator calibration) added as one
-sentence each; E-H folded into two estimator-discipline sentences; the
-two narrative-of-discovery sentences rewritten as statements; the tick
-sentence upgraded from assertion to demonstration; SDR count
-written as four SDRs of three architectures with a note that more
-are expected.
-Every number has a claim-register row, including the 2026-09-28 rows I-M
-added the same day.
-Word and non-ASCII counts from plaintext_check.py.]
-
 Comb-and-pulse injection for GNSS-referenced timestamping of
 over-the-air signals with software-defined radios
 
@@ -134,7 +119,7 @@ Our analysis technique fits a straight line, the harmonic fit, to the
 apparent frequencies of the comb's lines against their harmonic numbers.
 The harmonic-fit slope gives the ratio of the SDR's sampling clock to
 its nominal value; the harmonic-fit intercept absorbs any constant
-frequency offset common to all lines.
+frequency offset common to all spectral lines.
 A sampling clock frequency error scales with harmonic number, while a
 tuning error does not, thus allowing separation of error sources.
 
@@ -149,16 +134,6 @@ where that offset is determinate, as in the direct-sampling truncation
 below, it is predicted rather than fitted; above it, a received carrier
 is measured as an offset from the comb lines in the same capture, so the
 displacement cancels.
-[[CALEB: the 28 ppm arithmetic is dropped to the paper, as you asked.
-The within-capture-offset and predicted-not-fitted sentence is kept,
-because it is the answer to your earlier 'a reader expects both': the
-intercept IS applied -- from prediction below the sideband threshold, by
-cancellation above it -- never from the fit above it. 'Only the slope is
-applied' was too strong and contradicted both the WWV sentence (which
-applies the predicted truncation) and the glossary (+280 ppb was a
-scale-only correction leaving the intercept in). Your question
-'intercept only below where the sidebands dominate' is exactly right and
-is now the text.]]
 
 SDRs differ in architecture and in operating mode, so no single
 correction serves them all.
@@ -167,18 +142,22 @@ a tuner-based SDR converts in analog first; an instrument-grade SDR
 timestamps in hardware but interposes a decimation chain whose group
 delay must be added.
 Each puts a different term into the timestamp, and some are determinate
-properties of the part rather than fitted nuisances: the RTL2832
-programs its digital downconverter into a 22-bit register by integer
-division, so the achieved tune is truncated onto a grid of the crystal
-frequency divided by 2 to the 22nd power, 6.87 Hz at 28.8 MHz, and we
-predict that offset from the requested frequency and the board's crystal
-alone, confirming it against the fitted intercept to 2.8 mHz on one unit
-and 0.1 Hz on another.
-Left uncorrected it appears as clock error bounded by one grid step, so
-in fractional terms it grows as the reciprocal of frequency, to over 100
-parts per million at 60 kHz where time signals live; the harmonic-fit
-slope is therefore used for the scale correction, because it is immune
-to the tuning offset the intercept carries.
+properties of the part rather than fitted nuisances.
+
+For example, the RTL2832's digital downconverter is tuned by a 22-bit
+register loaded by integer division, so the achieved tune is truncated
+onto a grid of the crystal frequency divided by 2 to the 22nd power,
+6.87 Hz at 28.8 MHz.
+We predict the achieved tune offset from the requested frequency and the
+board's crystal frequency alone, and our measurements confirm it against
+the harmonic-fit intercept to 2.8 mHz on one unit and 0.1 Hz on another.
+Left uncorrected, this offset appears as clock error bounded by one grid
+step; in fractional terms it grows as the reciprocal of frequency, to
+over 100 parts per million at 60 kHz where time signals live.
+The harmonic-fit slope is therefore used for the scale correction,
+because it is immune to the tuning offset the intercept carries, and the
+offset itself is applied from this prediction.
+
 We have accordingly developed a set of analysis techniques adapted to
 each design and operating mode, and report them per SDR and per mode
 rather than as one procedure, because selecting the right one is a
@@ -246,12 +225,6 @@ cesium-referenced WWV 10 MHz carrier to +15 parts per billion in one- to
 two-hour runs, four independent arms on two SDRs at two tune frequencies
 agreeing to 2 parts per billion, against +3.9 parts per million
 uncorrected, an improvement of 260 times.
-[[CALEB: your 'external truth' sentence now sits directly before the
-result it introduces, and the harmful-intercept control comes first as
-the thing it contrasts with -- that was the missing relation. The 15.5
--> 52.8 Hz pair is the measurement page's (2026-09-17); the register row
-that said 131/22 is corrected to match in this commit, since those two
-numbers lived only in a memory file.]]
 
 Over 8 hours on a digital television pilot at 518.3 MHz, corrected
 frequency reaches an overlapping Allan deviation of 1.7e-9 against
@@ -334,17 +307,18 @@ carries unknowingly, is both exposed and removed.
 
 Key innovative steps:
 
+
+
 1) Combining VLBI's injected frequency comb with the coarse/fine
-   ambiguity ladder of fiber metrology into a target-signal watermark
-   that yields calibrated timestamps against a local reference on any
-   software-defined radio, including those with no timebase of their
-   own.
+ambiguity ladder of fiber metrology into a target-signal watermark that
+yields calibrated timestamps against a local reference on any
+software-defined radio, including those with no timebase of their own.
 2) Calibrating each SDR individually and against the local reference
-   through the chain it actually uses, so SDRs of different make,
-   architecture, and configuration can be compared or swapped without
-   identical construction, a shared antenna, or a cable: the
-   precondition for common-view observation.
+through the chain it actually uses, so SDRs of different make,
+architecture, and configuration can be compared or swapped without
+identical construction, a shared antenna, or a cable: the precondition
+for common-view observation.
 3) Generating the watermark from the GNSS-disciplined reference clock's
-   own outputs, so the clock the timestamps are read against and the
-   source of the watermark are one device, with no generator to
-   calibrate against it.
+own outputs, so the clock the timestamps are read against and the source
+of the watermark are one device, with no generator to calibrate against
+it.
