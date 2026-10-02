@@ -35,12 +35,12 @@ corner to corner"; a reviewer who checks will check in coax, so the abstract say
 
 | component | where in the frame | basis |
 |---|---|---|
-| GNSS timing antenna | black puck on a green scalloped ring, left of centre | shape; pigtail runs from it |
-| F9T (u-blox ZED-F9T) enclosure | extruded aluminium box below the antenna, SMA on its end | the antenna pigtail lands on it |
+| GNSS timing antenna | black puck on a green scalloped ring, left of center | shape; pigtail runs from it |
+| F9T (u-blox ZED-F9T) enclosure | extruded aluminum box below the antenna, SMA on its end | the antenna pigtail lands on it |
 | NewHat (Raspberry Pi 5) | board at lower left, blue tape **"HN"** | label |
 | i210 NIC on its PCIe adapter | vertical green card standing on the Pi, heatsink and fan in front | Bob's "hard to see" — the fan hides most of it |
-| resistive splitter / combiner boards | small green PCBs, three SMA each, centre and top-centre | form; they sit directly under the whip card |
-| RTL-SDR Blog V3 (BBG0) | silver dongle, right of centre, *"RTL-SDR.COM V3"* | label |
+| resistive splitter / combiner boards | small green PCBs, three SMA each, center and top-center | form; they sit directly under the whip card |
+| RTL-SDR Blog V3 (BBG0) | silver dongle, right of center, *"RTL-SDR.COM V3"* | label |
 | NooElec NESDR SMArt v5 (NESDR1) | black dongle, far right, *"nooelec SMArt"* | label |
 | the two whips | telescoping, on a white vertical card, yellow zip ties; **left visibly longer than right** | matches the record: 72 cm on the L leg, 14.4 cm on the U leg |
 | PEROUT feeds | tan RG-316 pigtails from the NIC card to the combiner boards | routing |
@@ -52,7 +52,7 @@ corner to corner"; a reviewer who checks will check in coax, so the abstract say
   card to an SMA on the combiner board directly beneath it, and each dongle screws straight
   onto its combiner's output. **This is the fact the "few centimeters" sentence rests on**, and
   it is the one thing a document could not have established as firmly as a photograph.
-- One pigtail from the NIC runs to the splitter at top centre — read as **SDP1's comb dividing
+- One pigtail from the NIC runs to the splitter at top center — read as **SDP1's comb dividing
   into the two legs**. A second pigtail goes to the L-leg combiner — read as **SDP0's PPS cabled
   to one leg only**, as the 2026-09-30 topology records (BBG0/L: comb via 20 dB pad + PPS, no
   pad; NESDR1/U: comb via 15 pF, no PPS).
@@ -64,11 +64,11 @@ corner to corner"; a reviewer who checks will check in coax, so the abstract say
 | not resolvable from this frame | why | where the answer lives |
 |---|---|---|
 | which pigtail is SDP0 and which SDP1 | two identical RG-316 runs | `newhat-sdp-map`, the 09-30 topology |
-| where the **20 dB pad** and the **15 pF capacitor** sit | an in-line SMA barrel and a small adapter are plausible near centre, but the coiled USB cables cover that region | `2026-09-30-u-leg-capacitor-fixes-the-rail-and-uhf-appears.md` |
-| two combiner boards or three | the centre board is partly hidden | the 09-30 topology (one splitter + two combiners) |
+| where the **20 dB pad** and the **15 pF capacitor** sit | an in-line SMA barrel and a small adapter are plausible near center, but the coiled USB cables cover that region | `2026-09-30-u-leg-capacitor-fixes-the-rail-and-uhf-appears.md` |
+| two combiner boards or three | the center board is partly hidden | the 09-30 topology (one splitter + two combiners) |
 | the F9T's PPS run to SDP2 | not distinguishable from the other thin cables | `fob1-bringup-checklist.md` |
 
-**The division of labour this illustrates:** a photograph is good at *"is this physically
+**The division of labor this illustrates:** a photograph is good at *"is this physically
 arranged the way the document says"* and gives geometry for free; it is bad at *"which of two
 identical cables is which."* Topology shape and scale came from the photo; the assignments
 came from the record. If pad or capacitor position ever matters for a claim, a second photo
