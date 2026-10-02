@@ -121,7 +121,7 @@ from σ_x (seconds) without the surrounding sentence. **Write `20.2σ`, `ADEV`, 
   the intercept in): take the scale from the fit, and the offset from *prediction* where it is determinate
   (direct-sampling truncation) or from *cancellation* by measuring the carrier as an offset from the comb
   lines in the same capture. Supersedes "comb slope / comb intercept" and "comb-line fit" below.
-- **Comb slope / comb intercept** — RETIRED 2026-10-02 in favour of **harmonic-fit slope / intercept** (entry
+- **Comb slope / comb intercept** — RETIRED 2026-10-02 in favor of **harmonic-fit slope / intercept** (entry
   above), which also carries the sideband-threshold rule this entry lacked. The two parameters of the comb-line fit.
   *Slope* = the receiver's sampling-clock ratio. *Intercept* = where the DDC/LO actually landed.
   **Both are required to correct an external carrier**; a scale-only correction leaves the
