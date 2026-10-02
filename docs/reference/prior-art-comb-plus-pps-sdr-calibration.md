@@ -187,6 +187,11 @@ Each qualifier is load-bearing:
 - **commodity** — BIPM does this with a simulator; VLBI with purpose-built receivers and a maser.
 - **coexisting with the signal** — the calibration is not a separate measurement, it is present in
   every capture of the thing being measured.
+  ⚠ **AMENDED 2026-10-02 (Caleb): this qualifier does NOT distinguish us from VLBI.** The VGOS phase-cal
+  tones are injected through a directional coupler ahead of the cryogenic LNA and *"detected together with the
+  desired signal from the quasar"* (CDMS paper, PMC8952211) — coexistence in the same recording is decades-old
+  VLBI practice. It still distinguishes us from Andrich and from BIPM, whose references are dedicated
+  measurements; it does not carry weight against VLBI. The qualifier that does is below (§8).
 - **an external over-the-air signal** — the object is a broadcast transmitter's timing, not the
   reference's.
 
@@ -194,6 +199,85 @@ Each qualifier is load-bearing:
 established components — VLBI's comb, fibre metrology's coarse/fine ladder, GNSS metrology's
 injection-plus-PPS — into a chain that works on a $30 receiver. That is a weaker claim than
 "novel technique" and a much more durable one.
+
+## 7. Found 2026-10-02 while checking the abstract's "key innovative steps" (Caleb)
+
+### 7a. Pollastri 2024, read in full — the THIRD independent "receiver delay is future work" statement
+
+*SDR Common View on Generic Signals for Time Transfer Applications*, arXiv:2406.13596 (INRIM). Hardware: a
+professional SDR as **server** fed 1 PPS + 10 MHz; **HackRF One** clients with **firmware added** to generate a 1 PPS
+and steer the sample clock; source a DVB-T2 multiplex at 626 MHz, 8 km from the server. Results: **~1 ns sd / 3 ns
+pk-pk at zero baseline, common clock, common antenna** (the floor); **~10 ns sd / 35–36 ns pk-pk** with the client
+steered to the server by a PID, at zero baseline and again at **50 km**. The client's clock is **steered to the
+server's** — a differential scheme — and the paper's closing sentence is:
+
+> *"To evaluate the system accuracy for absolute time transfer, measurements of all involved delays, propagation,
+> cables and instruments will be conducted with metrological traceability."*
+
+So instrument delay was **not** measured; it is deferred. That makes **three** groups, three years, one gap:
+
+| | who | what they said |
+|---|---|---|
+| **2023** | Tarasov et al., PTTI (NIST/NAB) | accuracy obtainable *"if all differential system delays can be measured and compensated"*; receiver delay common-moded by identical construction and a cable |
+| **2024** | Pollastri, INRIM | *"measurements of all involved delays … instruments will be conducted"* — future tense |
+| **2025** | Mondal, Sherman, Howe, ION ITM (NAB/NIST) | *"all delays in the transmission chain will require absolute measurement … reserved for future study"* |
+
+**This is the abstract's positioning**, and it is stronger than any novelty claim: we are answering a gap the field
+named three times, not asserting one. Pollastri 2024 also belongs in the lineage doc's table as the **50 km, no
+cable, ~10 ns** point — further than Tarasov's cable-tied 210 m, at a precision an order worse.
+
+### 7b. More "integrated GNSS + SDR unit in a network" prior art — the key step that does not survive
+
+Bob's draft key step 2 was *"integrating a GNSS antenna, GNSS receiver, target signal antenna, and SDRs as a
+reproducible unit … for common-view sites."* That space is occupied four ways: **Rosum's monitor units** (2001
+priority; GNSS-referenced receivers watching DTV, offsets published over the Internet); **Tarasov 2023** (X310 + TV
+antenna + steered DOCXO + backchannel); **Pollastri 2024** (above); and **KiwiSDR**, which has shipped an
+integrated GPS receiver + HF SDR producing GPS-timestamped recordings for a **worldwide TDoA network since 2018**, at
+µs class, with a Bodnar GPSDO option. None calibrates the receiver individually: Rosum solves delay away as a
+nuisance parameter, Tarasov common-modes it, Pollastri steers it, KiwiSDR works at a level where it does not matter.
+**What survives is individual absolute calibration through the chain actually used**, which is what the step now says.
+
+### 7c. "Derived from the GNSS-disciplined reference" is universal; "the reference IS the generator" is not
+
+Prior art for a calibration signal derived from the time/frequency reference: VLBI phase-cal from the maser's
+5 MHz; BIPM's simulator driven from the lab reference; **PEACC** (arXiv:2604.09859, 2026, radio astronomy) — a
+digitally synthesised wideband calibrator **time-synchronised to a GPSDO's 1 PPS**, one unit on a drone and one
+wired to the acquisition system. So Bob's draft step 3 (*"generating the watermark directly from a GNSS-disciplined
+oscillator"*) names standard practice.
+
+**The surviving form is one device, not one reference.** In VGOS the maser and the phase-cal generator are different
+boxes joined by a long coaxial run, and the **Cable Delay Measurement System** exists precisely to track that run's
+thermal and flexure drift (PMC8952211). Here both watermark components are **direct digital outputs of the
+disciplined clock the timestamps are read against** — the i210 PHC's PEROUT pins — so there is no generator to
+calibrate against the reference, and the reference-to-generator link collapses to one short cable measured once as a
+constant (**+19 ± 20 ns**, `require_signals` path-delay measurement). A simplification, not an elimination; say
+it as that.
+
+### 7d. One more antenna-path coupler: SDR array self-calibration
+
+arXiv:2604.02498 (Kim, Dhananjay, Rangan et al., 2026): *"a compact reference transmitter directionally coupled to the
+antenna feeds"* to calibrate **phase, timing and gain mismatch between channels** of a beam/null-forming SDR array.
+Antenna-path coupler injection into SDRs, for **relative** inter-channel calibration, no absolute epoch. Same family
+as Trimble US 5,949,372 (§5): the *injection point* is well-trodden; the *absolute timestamp* is not.
+
+## 8. "Works on any SDR" — where the boundary actually is (Bob's question, 2026-10-02)
+
+Bob asked whether "any SDR" is defensible on four demonstrations, and how one would imagine an SDR where it did not
+work. The claim is defensible **as a statement about the mechanism**, which depends on nothing architectural, and
+should be kept apart from the **demonstration** (four receivers, three architectures). The method needs three things
+of a receiver, and a receiver lacking any of them is the counterexample:
+
+| requirement | an SDR that lacks it | how it fails |
+|---|---|---|
+| an **antenna input upstream of the first gain stage** | an integrated active antenna / front-end module with no accessible port | cannot inject; the method is simply inapplicable, loudly |
+| a sample stream that is a **uniform function of ONE clock over the capture** | asynchronous sample-rate conversion in the stream; **silently dropped or duplicated samples** (the Cloud-IQ UDP loss we measured: 262,144 packets lost with overflows = 0) | the comb's phase jumps within the capture — **detected** by fit health, but timestamps across the discontinuity are wrong |
+| enough **dynamic range to carry comb + signal below clip** | 1–2-bit GNSS front ends | the comb either dominates or vanishes; within-signal ratios are gone; the DC-tuned clip check fires |
+
+Every failure class **fails loudly** — fit health, clip check, grid residual — rather than returning a plausible
+wrong number, which is itself a property worth stating. So: *"applies to any software-defined radio with an
+accessible antenna input and a uniform sample clock; demonstrated on four receivers of three architectures."* The
+abstract's Methodology now carries that sentence; the condensed key step says "any software-defined radio" bare and
+rests on it.
 
 ## What should be cited regardless
 
