@@ -292,14 +292,16 @@ both exposed and removed.
 Key innovative steps:
 
 1) Combining VLBI's injected frequency comb with the coarse/fine
-ambiguity ladder of fiber metrology into a target-signal watermark that
-yields calibrated timestamps against a local reference on any
-software-defined radio, including those with no timebase of their own.
+   ambiguity ladder of fiber metrology into a target-signal watermark
+   that yields calibrated timestamps against a local reference on any
+   software-defined radio, including those with no timebase of their
+   own.
 2) Calibrating each receiver individually and absolutely through the
-chain it actually uses, so receivers of different make and architecture
-can be compared or swapped without identical construction, a shared
-antenna, or a cable: the precondition for common-view observation.
+   chain it actually uses, so receivers of different make and
+   architecture can be compared or swapped without identical
+   construction, a shared antenna, or a cable: the precondition for
+   common-view observation.
 3) Generating the watermark from the GNSS-disciplined reference clock's
-own outputs, so the clock the timestamps are read against and the source
-of the watermark are one device, with no generator to calibrate against
-it.
+   own outputs, so the clock the timestamps are read against and the
+   source of the watermark are one device, with no generator to
+   calibrate against it.
