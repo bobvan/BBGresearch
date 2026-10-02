@@ -24,7 +24,16 @@ import json, os, sys, glob, time
 import numpy as np
 
 # Sawtooth PM satellites sit at +-f_m from every line with f_m = 32000*frac(3906.25/(1+adj)) (8 ns tick, Caleb):
-# adj = 0 (unservoed PHC: run1-run4, run5 before 03:36:27Z, run6) -> 8000 Hz, which the fixed +-8 kHz windows
+# adj = 0 -> 8000 Hz, which the fixed +-8 kHz windows
+# ⚠ CORRECTED 2026-10-01: THIS LINE USED TO LIST run6 AMONG THE adj = 0 RUNS AND THAT WAS WRONG. run6's
+# dominant fold phase sits at 17,125 Hz in 35 of 36 captures, where adj = 0 would put it at 4 x 8,000 =
+# 32,000 Hz, i.e. phase 0 -- so the servo WAS running through run6 and its true f_m was ~4.6-5.0 kHz. The
+# claim originated in my own 09-30 12:57Z change notice, Caleb built a limit-cycle-versus-drift discriminator
+# on it, and my own later measurement killed it: a single unchecked statement seeded both of us, which is the
+# correlated-error pattern, not two independent agreements. run6 therefore ran under a MISPOSITIONED 8 kHz
+# satellite mask; the damage is bounded at <= 0.1 dB on pilot medians by an independent cross-check (baseline
+# page section 3c). run1-run4 and run5's early portion are NOT re-verified either -- treat 'adj = 0' for any
+# run without a recorded adj as UNKNOWN, which is what the fallback now means.
 # below already cover. run5's SERVOED portion (tm2servo from 03:43:04Z, adj pulling in +30.1 -> ~+26.6 ppm) put
 # them at 4237 -> 4675 Hz, which the fixed windows did NOT cover -- so captures in that window get an extra
 # satellite mask at +-(4000..4900) Hz. Run-specific by timestamp, stated here rather than hard-coded silently.
@@ -130,7 +139,9 @@ def comb_mask_adaptive(f, db, valid, cell_hz=1000.0, min_db=3.0, sat_offsets=(80
     d = (ph - phase + 16000.0) % 32000.0 - 16000.0
     m = np.abs(d) <= 2000.0
     # SATELLITES ARE MASKED RELATIVE TO THE PHASE WE FOUND, AT +-M*f_m -- and f_m is NOT 8000 Hz unless adj = 0.
-    # The +-8000 default is the adj = 0 case (run1-run6); with NewHat's PHC servoed at +27.33 ppm f_m is 4583.8 Hz,
+    # The +-8000 default is the adj = 0 case (⚠ NOT run1-run6: run6 was servoed, see the header correction of
+    # 2026-10-01 -- it is the case for any run with no RECORDED adj, which is a different and weaker claim);
+    # with NewHat's PHC servoed at +27.33 ppm f_m is 4583.8 Hz,
     # so a fixed +-8000 masks empty spectrum and leaves the real satellites in the median. It matters MOST at
     # VHF/UHF, where the fold finds the DOMINANT order rather than the M = 0 line: at 519 MHz the dominant is
     # M = 4, displaced +18,335 Hz from nominal, and its neighbours M = 3 and M = 5 sit at -17.6 and -14.9 dBc
@@ -361,8 +372,9 @@ def union_sat_offsets(dirs):
 
     WHY: masking each run only where ITS OWN satellites are puts a different fraction of the band behind the
     mask in each run (measured: 0.375 at adj = 0 with one order, 0.688 servoed with three), and the median,
-    occ6 and occ12 a run reports are all functions of which bins survive. Comparing run6 (adj = 0, family at
-    8000 Hz) against run7 (servoed, family at 4584 Hz) under per-run masks would compare two different
+    occ6 and occ12 a run reports are all functions of which bins survive. Comparing run6 (no recorded adj, so
+    masked at 8000 Hz -- ⚠ mispositioned, it was servoed) against run7 (servoed, family at 4584 Hz) under
+    per-run masks would compare two different
     measurements of the floor and call the difference indoor-vs-indoor repeatability. The union masks the same
     bins in both, which costs sensitivity equally and is therefore the comparable choice."""
     offs = set()

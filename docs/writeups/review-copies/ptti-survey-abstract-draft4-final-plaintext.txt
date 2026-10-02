@@ -105,10 +105,27 @@ weeks. Given our interest in building penetration, antenna volume is
 limited to less than a cubic meter, limiting our reception of some
 signals.
 
-The survey ran with an injected timing watermark - a comb of lines at
-exact multiples of a PTP hardware clock's output frequency plus a pulse
-per second - in the antenna path; every ranked line was checked against
-the watermark's own grid before it counted.
+The receivers are two consumer RTL-SDR dongles on one single-board host,
+one on a 72 cm whip and one on a 14.4 cm whip. Below 24 MHz they sample
+RF directly; above it they use their tuners. Each capture is 0.512 s at
+2.048 MS/s, reduced to a power spectrum by Welch's method, and a level
+is reported as decibels over the band median at the resolution bandwidth
+stated with it. A plan of 64 tunes repeats every 240 s, for runs of
+several hours to most of a day, and raw samples are retained so a result
+can be re-analyzed at a finer resolution. The campaign ran at two
+receiving sites using the same host and antennas.
+
+The frequency and time reference is an Ethernet controller's PTP
+hardware clock, steered in frequency only from a GNSS timing receiver.
+Two of its
+software-definable pins drive one pulse per second and a 32 kHz square
+wave, injected into the antenna path ahead of both receivers. The square
+wave's harmonics form a comb of lines at exact multiples of 32 kHz in
+that clock's own timebase, usable through UHF, and the pulse marks the
+second those lines are counted from. The comb does two jobs: it is the
+reference each carrier offset is measured against, and it is a
+discriminator, because a line falling on the comb's own grid is ours and
+not the air's.
 
 Results.
 
