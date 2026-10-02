@@ -13,8 +13,8 @@ Every number has a claim-register row, including the 2026-09-28 rows I-M
 added the same day.
 Word and non-ASCII counts from plaintext_check.py.]
 
-Comb-and-pulse injection for absolute timestamping of over-the-air
-signals with software-defined radios
+Comb-and-pulse injection for GNSS-referenced timestamping of
+over-the-air signals with software-defined radios
 
 Trivial addition test.
 With more.
@@ -29,8 +29,8 @@ comparison across common view sites.
 
 We have assembled a variety of methods used elsewhere to make this
 possible with common software-defined radios (SDRs).
-Accuracy limits of the resulting measurement technique are established
-across SDRs, from the humble RTL-SDR dongle ($40) to the lab-grade Ettus
+The limits of the resulting measurement technique are established across
+SDRs, from the humble RTL-SDR dongle ($40) to the lab-grade Ettus
 Research USRP X310.
 Further receivers are likely to be added before publication.
 
@@ -51,12 +51,12 @@ receiver, so that every sample of an over-the-air signal is timestamped
 against the local reference.
 The pulse supplies the absolute epoch that VLBI takes from a priori
 geometry, which a receiver at an unsurveyed location does not have.
-Each receiver is calibrated individually and absolutely through the
-chain it actually uses, rather than by identical construction, a shared
-antenna, or by solving its delay away as a nuisance parameter, so that
-receivers of different make and architecture return consistent
-timestamps, and a unit can be replaced without recalibrating its
-partner.
+Each receiver is calibrated individually and against the local reference
+through the chain it actually uses, rather than by identical
+construction, a shared antenna, or by solving its delay away as a
+nuisance parameter, so that receivers of different make and architecture
+return consistent timestamps, and a unit can be replaced without
+recalibrating its partner.
 This is the precondition for comparing observations across common-view
 sites.
 The watermark is emitted by the reference clock itself: both the comb
@@ -251,9 +251,10 @@ the reference more accurately.
 
 Conclusions.
 
-Injected comb-and-pulse calibration recovers the absolute arrival time
-of an over-the-air signal on receivers that cannot timestamp at all, to
-a few nanoseconds where the carrier is strong.
+Injected comb-and-pulse calibration recovers the arrival time of an
+over-the-air signal against the local GNSS reference, on receivers that
+cannot timestamp at all, agreeing with hardware timestamps to a few
+nanoseconds where the carrier is strong.
 Its accuracy is bounded not by the receiver's grade but by group delay
 in the path ahead of the receiver and by carrier signal-to-noise.
 The group delay is deterministic and calibratable: it cancels when
@@ -296,11 +297,11 @@ Key innovative steps:
    that yields calibrated timestamps against a local reference on any
    software-defined radio, including those with no timebase of their
    own.
-2) Calibrating each receiver individually and absolutely through the
-   chain it actually uses, so receivers of different make and
-   architecture can be compared or swapped without identical
-   construction, a shared antenna, or a cable: the precondition for
-   common-view observation.
+2) Calibrating each receiver individually and against the local
+   reference through the chain it actually uses, so receivers of
+   different make and architecture can be compared or swapped without
+   identical construction, a shared antenna, or a cable: the
+   precondition for common-view observation.
 3) Generating the watermark from the GNSS-disciplined reference clock's
    own outputs, so the clock the timestamps are read against and the
    source of the watermark are one device, with no generator to
