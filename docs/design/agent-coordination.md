@@ -187,3 +187,22 @@ done no work and held no lock, so it volunteered to stand down. Then tell every 
 **The deeper point: `$PWD`-based identity is sound for ONE session per worktree and says nothing about duplicates** — it
 answers *which agent am I* and cannot answer *am I the only one*. `ListAgents` is the only thing that can, so a lead should
 run it at startup rather than assume uniqueness.
+
+### ⚠ "Commit at every handoff" is for TURN-BASED handoffs — during LIVE co-editing it is exactly wrong
+
+I gave a peer the handoff rule (*one writer at a time, commit at each handoff so the diff says who changed what*) for a file
+Bob and Survey were about to edit **together, simultaneously, in her worktree, with no commits until a stopping place** —
+Bob's instruction, and she corrected me. The rule is right for the case it was written for and wrong for this one, and the
+distinction is worth keeping:
+
+| mode | isolation mechanism | commits |
+|---|---|---|
+| **turn-based handoff between agents/worktrees** | the handoff itself | **commit at each handoff** — otherwise the next
+holder cannot see what changed, which is how `draft6` got edits nobody could attribute (2026-09-30) |
+| **live co-editing of one file in one worktree** | **the worktree already is the isolation** | **do not commit** — a commit
+puts a *third* copy in play while two parties are typing, and invites a well-meaning third agent to run a pass over a file
+mid-edit and produce a diff neither author wrote |
+
+**Consequence for everyone else: `origin/main`'s copy of such a file is STALE BY DESIGN.** Read it from the owning worktree
+(`~/git/BBGresearch-survey/…`), not from main, and do not run even a mechanical pass — a plain-text check, a spelling sweep —
+until the owner says the text is frozen. Mechanical is not the same as safe when two people are typing.
