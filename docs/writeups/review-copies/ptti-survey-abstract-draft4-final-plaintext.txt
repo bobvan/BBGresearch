@@ -283,10 +283,11 @@ the carrier observables are finer again. The data tells a network
 designer which stations to build against for which purpose.
 
 Prior selection criteria in the signals-of-opportunity literature are
-geometric - elevation, observable time, dilution of precision - and the
-ITU-R occupancy exchange format carries no field for stability, phase
-observable or reference independence, so a timing-suitability extension
-of that schema is a concrete and citable contribution.
+geometric - elevation, observable time, and DOP, which is set by the
+angular spread of the sources alone - and the ITU-R occupancy exchange
+format carries no field for stability, phase observable or reference
+independence, so a timing-suitability extension of that schema is a
+concrete and citable contribution.
 
 Recent work on broadcast carrier phase for synchronization is largely
 about changing transmitters to lock them to GNSS.  We consider the
