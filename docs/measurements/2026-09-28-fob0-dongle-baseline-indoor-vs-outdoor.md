@@ -166,6 +166,50 @@ claim the open-once experiment exists to test, and which would be read as eviden
 Same family as `compare two runs → ask what else changed`, with the wrinkle that here the thing that changed is on a fixed
 10-hour timer rather than a human's hand.
 
+### Night three (run9, FoB1): still no wedge — the stopping rule is met, and the experiment is closed
+
+**Counts from Survey, 2026-10-02, read from the tool's own per-capture accounting** (`opens_this_branch` /
+`reopens_this_branch` in `scan.jsonl`), not from a log grep — her first grep counted *"Allocating 16 zero-copy buffers"*
+lines, which fire per **capture**, and reported 9,561 "opens" before she caught it. ⚠ A log line that looks like an open is
+not an open; the tool's accounting is the authority, and this is the `pgrep -f`-counts-itself family one level up.
+
+| | run6 (FoB0) | run7 (FoB0) | **run9 (FoB1)** | three nights |
+|---|---|---|---|---|
+| captures per dongle | 8,576 | 11,456 | **17,792** | **37,824** |
+| device opens per branch | 268 (2/cycle) | 179 (1/cycle) | **278 (1/cycle)** | **725** |
+| wedges | 0 | 0 | **0** | **0** |
+| reopens / errors | 0 / 0 | 0 / 0 | **0 / 0** | 0 / 0 |
+| LR, per-open over per-capture | 6.94 | 13.87 | **59.4** | **5,721 : 1** |
+
+`exp((37,824 − 725)/4,288) = exp(8.652) = 5,721`, and the nights multiply (6.94 × 13.87 × 59.4 = 5,721), so the two-night
+96 : 1 extends as it should. Run9 ran to its 12:00Z deadline with pins left armed (`SDP0 2 0`, `SDP1 2 1`) and both
+dongles released; raw retained at `--raw-every 40`, 3.6 GB per dongle.
+
+**What the number means, stated so it cannot be over-read.** Under the measured per-open hazard of ~1/4,288, **725 opens
+predict 0.17 wedges — so zero is the *expected* outcome, not a surprising one, and the three nights do not tighten the hazard
+estimate much.** What they do is discriminate between the two causal models: a per-**capture** hazard of the same size
+predicts **8.8 wedges** over 37,824 captures, and the probability of seeing none is 1.5 × 10⁻⁴. So the claim is
+**"the wedge was per-open, and open-once cuts opens 52× (one per 64-tune cycle instead of one per tune), taking the expected
+wedge count for a night from ~2–4 to ~0.06."** It is not "open-once cannot wedge" — a 0.17-wedge expectation over three
+nights is a reliability statement, not an impossibility, and a wedge in night ten would be consistent with everything here.
+
+**Stopping rule, as stated before run7: three clean nights.** Met. The open-once regime is **adopted** for the FoB1 node
+and the experiment is closed; further nights are operations, not evidence, unless a wedge appears — in which case the
+per-capture record (which open, which tune, which cycle) is what to read first, and the servo-relaunch boundary above is
+the second thing.
+
+**Two measured caveats from run9 that sit beside the result without touching it** (Survey):
+
+1. The 36,000 s `tm2servo` relaunch fired at **03:15Z** mid-run. Comb continuity across it was confirmed from the RF —
+   2.5 MHz on-grid discriminant **+5.2 / +4.8 / +3.7 / +4.8 dB** over cycles 144–147, inside the run's own scatter — so no
+   step and no comb loss. The subsection above says why this matters anyway.
+2. **The servo's error grew through the morning:** ±44 ns at 03:20Z → **−190 to −313 ns at 12:00Z**, consistently
+   negative, 695 of the last 2,000 one-second samples beyond ±150 ns, while `adj` walked +27,010 → +26,452 ppb (−0.56 ppm
+   over ~9 h). Reads as the slow PI (`kp 0.044, ki 0.001`, the `run 36000`-derived gains) lagging a frequency ramp rather
+   than noise; **not yet shown**, and the lead owns the servo. For the wedge count it is irrelevant; for anyone using run9's
+   late-morning hours it means **the watermark epoch is off GNSS by a few hundred ns** — fine for levels and availability,
+   not for timing.
+
 ### Indoor repeatability, both runs masked identically
 
 The reduction now computes **one union satellite mask across eras** so run6 (no recorded adj, masked at 8,000 Hz — ⚠ mispositioned, §3c) and
