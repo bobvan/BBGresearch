@@ -1,4 +1,4 @@
-# Independent mechanical check of the final survey abstract (78b7689)
+# Independent mechanical check of the final survey abstract (78b7689, re-run on 20d008e)
 
 **2026-10-01, lead.** *Survey froze the text and asked for an independent pass on the stated grounds that
 she had already run her own: "a safeguard that exists and passes is not evidence, and I am checking my own
@@ -52,3 +52,33 @@ than two, Survey's measured **Cut A — 53 words of indoor-bootstrap mechanism**
 KBS's own "save it for the paper" — clears every convention (2538 − 53 = 2485). **Cut B alone (18 words)
 does NOT clear** (2520); she told Bob the opposite before measuring and corrected it, and this pass
 confirms her correction rather than her first answer.
+
+## ⚠ Re-run 2026-10-02 on the NEW FREEZE, `20d008e` — everything above describes `78b7689`
+
+*Survey moved the file twice after the freeze this record was written against and signalled a new freeze at
+`20d008e`. The bytes were read with `git show 20d008e:…` (15,697 B, 308 lines) and measured with a second
+separate implementation, which was first required to reproduce every `78b7689` figure above exactly — it did
+(2478/2529/2538, 2406/2451/2460, 72/78/78, 55 tokens, longest 72, all zeros) — before being trusted on the new
+bytes.* **Report-only; nothing changed.**
+
+**The diff is exactly the two edits she described and nothing else:** `ddeae51` X310 $5,000 → $11,000 (one
+paragraph rewrapped, word count unchanged); `20d008e` "dilution of precision" → "DOP, which is set by the angular
+spread of the sources alone" (+10 words). `$5,000` now 0, `$11,000` 1, "dilution of precision" 0, `DOP` 1.
+
+| `20d008e` | `wc -w` | hyphen-split | hyphen+slash |
+|---|---|---|---|
+| whole file | **2488** | **2539** | **2548** |
+| body (to *Key innovative steps*) | **2416** | **2461** | **2470** |
+| steps block alone | 72 | 78 | 78 |
+
+All three of her figures (2,488 / 2,461 / 2,470) reproduce exactly. Body margin under the worst-case convention is
+now **30 words** (was 40). Headings five, spelled and ordered as before, at L4 / L18 / L139 / L266 / L277, with
+*Key innovative steps:* at L298. Geometry: 308 lines, longest **exactly 72**, none over, no trailing whitespace.
+The four checks she did not re-run — **CRLF 0, tabs 0, NBSP 0, markdown artifacts 0** — and non-ASCII 0 are
+unchanged. Retired-term and charter checks unchanged: `span*` 0, "BBG" 0, "broadcast-backed" 0, "backup" 0;
+`$40` 1, SXT-D 1, GNSSDO/M600 0.
+
+**The open question is unchanged in kind and 10 words worse in degree.** If *Key innovative steps* counts
+against 2,500, the file is now **39–48 words over** on a hyphen-splitting counter (2539 / 2548) while clearing
+on `wc` (2488). **Cut A (53 words) still clears every convention — barely: 2548 − 53 = 2495.** Cut B (18) still
+does not. The form's counter at paste time remains authoritative.
