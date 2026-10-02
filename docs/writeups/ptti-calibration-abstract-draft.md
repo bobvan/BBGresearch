@@ -97,7 +97,7 @@ same capture** — the reverse of the established arrangement, where the referen
 signal of interest and the radio is the instrument. Second, comb-line frequency is fitted
 against harmonic number **as a straight line and the slope alone is used**: the slope gives
 the sampling-clock ratio, the intercept absorbs any fixed offset in the path. Correcting a
-carrier from absolute line positions instead was worse than not correcting at all — 131 Hz of residual scatter against 22 Hz uncorrected over 6.2 h. Third, **the
+carrier from absolute line positions instead was worse than not correcting at all — 131 Hz [⚠ CORRECTED 2026-10-02: the measurement page records 52.8 Hz corrected vs 15.5 Hz uncorrected; 131/22 lived only in a memory file — see claim-register row 'slope-not-intercept is not cosmetic'] of residual scatter against 22 Hz uncorrected over 6.2 h. Third, **the
 generator need not be ideal — and the network combining the references is part of the
 generator.** Edge-placement quantisation phase-modulates every harmonic, placing
 **deterministic spurs** beside each line which, above a threshold frequency, displace the
@@ -182,7 +182,7 @@ signal of interest and the radio is the instrument. Second, comb-line frequency 
 against harmonic number **as a straight line and the slope alone is used**: the slope gives
 the sampling-clock ratio while the intercept absorbs any fixed offset in the path.
 Correcting a carrier from absolute line positions instead was worse than not correcting it
-at all — 131 Hz of residual scatter against 22 Hz uncorrected over 6.2 h. Third, a comb
+at all — 131 Hz [see correction above: 52.8/15.5 on the page] of residual scatter against 22 Hz uncorrected over 6.2 h. Third, a comb
 generator need not be ideal: quantisation of its edge placement phase-modulates every
 harmonic, placing **deterministic spurs** beside each line which, above a threshold
 frequency, displace the strongest line and masquerade as receiver clock error. We show how
@@ -274,7 +274,7 @@ Fitting measured comb-line frequency against harmonic number as a straight line 
 two effects that any single-line measurement conflates: the slope yields the sampling-clock
 ratio, while the intercept absorbs any fixed frequency offset in the path. **The distinction
 is not cosmetic — correcting a carrier from absolute line positions rather than from the
-slope was worse than not correcting it at all, 131 Hz of residual scatter against 22 Hz
+slope was worse than not correcting it at all, 131 Hz [see correction above: 52.8/15.5 on the page] of residual scatter against 22 Hz
 uncorrected over 6.2 h.** A comb generator need not be ideal. Quantisation of its edge
 placement phase-modulates every harmonic, putting **deterministic spurs** beside each line
 which, above a threshold frequency, displace the strongest line and masquerade as a receiver
