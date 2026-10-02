@@ -346,9 +346,9 @@ Key innovative steps:
    that yields calibrated timestamps against a local reference on any
    software-defined radio, including those with no timebase of their
    own.
-2) Calibrating each SDR individually and against the local
-   reference through the chain it actually uses, so SDRs of
-   different make, architecture, and configuration can be compared or swapped without
+2) Calibrating each SDR individually and against the local reference
+   through the chain it actually uses, so SDRs of different make,
+   architecture, and configuration can be compared or swapped without
    identical construction, a shared antenna, or a cable: the
    precondition for common-view observation.
 3) Generating the watermark from the GNSS-disciplined reference clock's
