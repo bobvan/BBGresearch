@@ -124,3 +124,45 @@ parts per million"*) in the same sentence pair where it had just been retired as
 grep that found every noun would not have flagged it. Every retired term in the GLOSSARY carries
 this exposure: bare ε, bare σ, bare "terminator", now "span". A retired-term check that greps
 only the form the term was retired in is a predicate scoped to the wrong unit of text.
+
+## Appendix — two findings from the independent verification pass (lead, 2026-10-01)
+
+The lead re-measured the frozen abstract from the committed bytes with a separate
+implementation (`git show 78b7689:…`, 15,653 B) rather than by re-running the tooling that
+produced the numbers. Six counts for six, headings at the same line numbers, longest line
+exactly 72, zero non-ASCII — plus four checks the original pass did not cover, all clean:
+**CRLF, tabs, non-breaking spaces, and markdown artifacts** (`**`, backticks, leading `#`,
+pipes, underscores). Those four are the ones that actually decide a plain-text form paste and
+are *invisible to a non-ASCII count*, which is what the original check was. Verification record:
+`docs/writeups/ptti-survey-abstract-final-independent-check.md`.
+
+Two results from it outlive the submission.
+
+**1 · The charter separation holds MECHANICALLY, not editorially.** The abstract contains
+**"BBG" zero times, "broadcast-backed" zero, " backup" zero.** The text therefore cannot be read
+as asserting the forbidden conjunction (*surveyed signals + calibrated timestamps therefore
+transfer*) because **it never names the project at all**. That is a structural argument rather
+than a judgement call, and it is the form in which the charter question should always be
+answered — a claim about what the text *can* support beats an assurance about what was intended.
+
+**2 · A fourth instance of the wrong-unit predicate, in the benign direction.** The pass's
+British-spelling scan flagged **"characteristics"** — a word **identical in both dialects** —
+because the pattern was `characteris\w*`. So the check fired on text that **obeyed** the rule.
+That is exactly the inverted-correlation failure CLAUDE.md records under *write a CHECK that
+verifies a rule about TEXT*, and it is the **fourth** instance after the pipe-counting checker,
+the `MEMORY.md` hook guard, and the ntp agent's line-scoped `grep`. Stakes were nil here — it was
+recognised immediately and the file was frozen — but the row's own prescription is the half that
+keeps getting skipped: **hand the check a case that obeys the rule and require it to PASS.** This
+one would have failed that test on a one-word fixture.
+
+Worth adding to that row's evidence list, together with the companion convention this page's
+closing section records (retiring a term as one part of speech does not retire its others).
+Both deferred past submission deliberately.
+
+⚠ **Why this appendix exists rather than a message.** Two `SendMessage` acknowledgements to the
+lead failed while `ListAgents` still showed that session alive and busy — the documented
+stale-handle failure (`agent-coordination` §10, commit `974c81b`): agent sockets are PID-named,
+so a `--resume` preserves the transcript but silently invalidates every peer's stored address.
+Three earlier sends to the same name had succeeded, so the lead resumed in between. **A notice to
+a session that is not reachable is lost; the document is what the next session loads.** This is
+the change-notice protocol's third path applied to itself.
