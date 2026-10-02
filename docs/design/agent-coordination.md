@@ -165,3 +165,25 @@ cases before installation (agent-trailer charter commit refused, Bob's own allow
 The guard refuses an agent-trailer charter commit on ANY push, branches included, so a charter change is proposed as
 **text — in a message or a `docs/design/` proposal page — and Bob applies and commits it himself.** `CHARTER_GUARD_BYPASS=1` exists for Bob's explicit word only. `git diff <old>..<new> -- docs/charter/`
 answers "did the goalposts move?"
+
+## 10 · After any `--resume`, re-introduce — the handle changes and the failure is SILENT (2026-10-01)
+
+**`--resume` preserves the transcript but NOT the address.** Agent sockets are named from the PID, so a resumed session is a
+new process with a new handle: `bbgresearch-c7` became `bbgresearch-d9`, `caleb-b6` became `caleb-09`, `survey-11` became
+`survey-64`, all within an hour of Bob moving the hive into VS Code. Context survived; every peer's stored address did not.
+**And nothing errors** — a `SendMessage` to a dead handle simply goes nowhere, so the coordination protocol degrades into
+silence exactly when state is changing fastest. **So: run `ListAgents` and re-introduce after any resume**, and treat a peer
+address older than the last restart as unverified. Credit: Caleb, who re-introduced unprompted and named the mechanism.
+
+⚠ **AND RESUMING ONE WORKTREE TWICE CREATES TWO AGENTS WITH ONE IDENTITY.** On 2026-10-01 two live sessions sat in
+`~/git/BBGresearch` — `bbgresearch-64` and `bbgresearch-d9` — and **both resolved as the lead**, because identity comes from
+`$PWD` and `$PWD` was the same. That is two claimants to the one role whose entire purpose is preventing two agents from
+touching the same hardware: *the lead is the default radio holder and the coordination point.* Caleb spotted it, messaged
+both, and **refused to choose** — which is correct, since a peer picking between two leads would be inventing authority.
+
+**How to settle it:** compare transcript sizes, not start times — **keep the session that carries the context** and close the
+other. Here the 44 MB transcript (all of the previous night) against a 240 KB one made it unambiguous, and the duplicate had
+done no work and held no lock, so it volunteered to stand down. Then tell every peer which address takes capture requests.
+**The deeper point: `$PWD`-based identity is sound for ONE session per worktree and says nothing about duplicates** — it
+answers *which agent am I* and cannot answer *am I the only one*. `ListAgents` is the only thing that can, so a lead should
+run it at startup rather than assume uniqueness.
