@@ -22,10 +22,11 @@ With more.
 Objectives.
 
 Timing and positioning from broadcast signals of opportunity require
-timestamping the signal arrival time at the antenna.
-Such timestamping is difficult on an arbitrary timescale, and even
-harder if timestamping against UTC, which allows for timestamp
-comparison across common view sites.
+timestamping the signal's arrival at a reference plane at the receiver's
+antenna port.
+Such timestamping is difficult on an arbitrary timescale, and harder
+still against a common time scale such as GNSS time, which is what
+allows timestamp comparison across common-view sites.
 
 We have assembled a variety of methods used elsewhere to make this
 possible with common software-defined radios (SDRs).
@@ -36,6 +37,13 @@ Further receivers are likely to be added before publication.
 
 Methodology.
 
+[[CALEB: this paragraph through 'measured once as a constant' is the
+prior-art/novelty prose added 10-02. It overlaps Significance ('VLBI's
+calibration comb, fiber metrology's coarse/fine ladder...') and the
+three key innovative steps; 'every sample ... timestamped against the
+local reference' restates Objectives and 'timestamps every sample of the
+received signal' below; 'emitted by the reference clock itself' restates
+'from the same clock' in the comb sentence below.]]
 The watermark is assembled from established parts rather than invented:
 VLBI's injected calibration comb, fiber metrology's
 coarse-pulse-resolves-fine-phase ambiguity ladder, and GNSS metrology's
@@ -49,7 +57,7 @@ with no timebase of their own; it is demonstrated here on four receivers
 of three architectures, from such dongles to an instrument-grade
 receiver, so that every sample of an over-the-air signal is timestamped
 against the local reference.
-The pulse supplies the absolute epoch that VLBI takes from a priori
+The pulse resolves the ambiguity that VLBI resolves from a priori
 geometry, which a receiver at an unsurveyed location does not have.
 Each receiver is calibrated individually and against the local reference
 through the chain it actually uses, rather than by identical
@@ -66,19 +74,24 @@ There is no generator separate from the reference, so the
 reference-to-generator link that VLBI must monitor continuously with a
 dedicated cable-delay measurement system reduces here to one short
 cable, measured once as a constant.
-We construct a GNSS-referenced watermark and combine it with the
-received signal within a few centimeters of the antenna's feedpoint.
-The watermark is an RF harmonic comb, CW lines at exact integer
-multiples of 32 kHz in the reference timebase and usable through UHF,
-together with a one-pulse-per-second marker from the same clock: the
-comb supplies fine phase and frequency, and the pulse resolves the
-ambiguity cell the comb alone leaves open.
+The clock is one unit on a 216 by 279 mm base: a GNSS antenna and timing
+receiver, the disciplined clock whose output pins emit the watermark,
+the resistive injection network, and the receivers.
+The whip antennas terminate directly on the injection network and the
+receivers mount directly on it, so the watermark joins the received
+signal within a few centimeters of the antenna's feedpoint and no RF
+path on the base exceeds 2 ns of propagation.
+The watermark is an RF harmonic comb, CW lines at odd integer multiples
+of 32 kHz in the reference timebase and usable through UHF, together
+with a one-pulse-per-second marker from the same clock: the comb
+supplies fine phase and frequency, and the pulse resolves the ambiguity
+cell the comb alone leaves open.
 This is the reverse of the established arrangement, in which the
 references are the signal of interest and the radio is the instrument.
 Received-signal integrity is protected by controlling both the level of
 the injection and its spectral shape, since a comb whose power falls as
 the reciprocal of frequency will saturate an eight-bit converter at
-medium frequency while delivering nothing at ultra-high frequency.
+medium frequency while delivering little at ultra-high frequency.
 The combined watermark and received signal then proceed normally through
 the internal stages and delays of the radio, and the resulting samples
 contain the two inseparably.
@@ -89,7 +102,7 @@ calibrate those timestamps against GNSS.
 The antenna itself lies outside the calibrated path.
 
 The comb frequency is a design choice rather than a given: we consider
-the realisable set and select 32 kHz, which yields usable harmonics
+the realizable set and select 32 kHz, which yields usable harmonics
 through UHF.
 
 The watermark is recovered by coherent narrowband processing rather than
@@ -102,6 +115,9 @@ Sensitivity is set by the coherent integration time alone, so that
 figure is a ratio against a stated bandwidth and not a figure of merit;
 a wider receiver raises both the gain and the broadband floor it is
 measured against.
+[[CALEB: this sentence (20 dB range, 10.0 dB per 10 dB, 1.6 s knee)
+duplicates 'Injected level is calibrated by the comb itself: ... 10.00
+and 10.06 dB per 10 dB' later in Methodology.]]
 We demonstrate operation over a 20 dB range of injected level with the
 response linear to 10.0 dB per 10 dB of injected level change, and we
 note that coherent gain on this hardware stops accumulating beyond about
@@ -110,8 +126,8 @@ note that coherent gain on this hardware stops accumulating beyond about
 Our measurement technique fits a straight line to the apparent
 frequencies of the comb's lines against their known frequencies.
 The slope gives the ratio of the receiver's sampling clock to its
-nominal value; the intercept gives a constant frequency offset in the
-receiver's tuning.
+nominal value; the intercept absorbs any constant frequency offset
+common to all lines, whatever its origin.
 A single line cannot separate the two, one measurement against two
 unknowns, and it is the comb's span in harmonic number that does: a
 sampling-clock error scales with harmonic number while a tuning offset
@@ -127,12 +143,17 @@ divided by 2 to the 22nd power, 6.87 Hz at 28.8 MHz.
 We predict this offset from the requested frequency and the board's
 crystal alone and confirm it against the fitted intercept to 2.8 mHz on
 one unit and 0.1 Hz on another.
-Correcting by scale alone leaves it in the answer, where it appears as
-about 150 parts per billion of apparent clock error at 10.3 MHz, and
-because the error is bounded in hertz rather than in fraction it grows
-as the reciprocal of frequency, to 15 parts per million at 60 kHz,
-largest at the low frequencies where time signals live.
+Correcting by scale alone leaves it in the answer as apparent clock
+error, bounded by one grid step of 6.87 Hz, so in fractional terms it
+grows as the reciprocal of frequency: at most 0.7 parts per million at
+10 MHz and 114 parts per million at 60 kHz, largest at the low
+frequencies where time signals live; at a 10.3 MHz tune it is 150 parts
+per billion and at a 60 kHz tune 15 parts per million.
 
+[[CALEB: this paragraph (Block 1, per-architecture per-mode) overlaps
+'Corrections specific to the receiver's architecture and operating mode
+calibrate those timestamps against GNSS' above, and restates the DDC
+truncation paragraph in one clause.]]
 The corrections are specific to architecture and to operating mode, not
 to price.
 A direct-sampling consumer receiver tunes with its digital
@@ -140,10 +161,10 @@ downconverter, so its offset is the truncation residual above and is
 predictable from the requested frequency and the board's crystal alone;
 the same receiver in tuner mode converts in analog and that prediction
 does not apply.
-Which of the two converter inputs is wired is a property of the
-individual board and not of the model, and reading the unwired one
-returns a dead constant indistinguishable from a fault, separable only
-by its frequency dependence.
+Which of the two converter inputs is wired must be verified on the
+individual board rather than assumed from the model, because reading the
+unwired one returns a dead constant indistinguishable from a fault,
+separable only by its frequency dependence.
 An instrument-grade receiver timestamps in hardware but interposes a
 decimation chain whose group delay must be added.
 We therefore report a per-receiver, per-mode set of corrections and
@@ -151,25 +172,32 @@ failure modes rather than a single procedure, because selecting the
 right one is a precondition for an accurate timestamp and not a
 refinement of it.
 
+[[CALEB: the edge-quantization PM sideband here and the sampling-clock
+beat sideband in Results ('Because the comb is generated on the
+reference clock and digitized on the receiver's own sampling clock...')
+are two DIFFERENT sidebands, edge tick vs crystal beat. Related, not
+duplicate, but a reader may conflate them; consider one bridging
+clause.]]
 The generator need not be ideal, and the network combining the
 references is part of the generator.
+We found many ways the comb can be imperfect and compensate for each in
+analysis; the details are left to the paper, and one example stands for
+the rest.
 Edge-placement quantization phase-modulates every harmonic, placing
 deterministic spurs beside each line whose positions are predicted in
 closed form from the generator's 8 ns edge tick and the applied
 frequency correction, confirmed to within 2.4 Hz at nine correction
 settings spanning 36 parts per million; above a threshold frequency they
 displace the strongest line and masquerade as receiver clock error.
-Combining the references at a resistive node puts one driver's output
-stage in the other's signal path, where it is nonlinear, so its logic
-state modulates the comb's harmonic structure.
-We show how to detect both, that a slope fit is immune where absolute
-line positions are not, and that the first is corrected in analysis
-while the second is removed by architecture.
+We predict this modulation, compensate for it, anticipate the correction
+settings at which it becomes unpredictable, and have designs to keep
+future hardware clear of them; throughout, a slope fit is immune where
+absolute line positions are not.
 Injected level is calibrated by the comb itself: the odd-harmonic family
 measures 10.00 and 10.06 dB per 10 dB of attenuation over a 20 dB range,
 which is the attenuator calibration and rules out any unpadded leakage
 path.
-Every accuracy figure was taken with the injected references and the
+Every timing figure was taken with the injected references and the
 received signal in one capture, and the same comb is then used as a
 matched filter within that capture to measure the receive chain itself.
 Because the references share the capture with the signals under study,
@@ -200,10 +228,11 @@ Correction must use the slope alone: over 6.2 hours, correcting a
 carrier from absolute comb-line positions leaves 131 Hz of residual
 scatter, against 22 Hz with no correction at all.
 Against external truth owing nothing to this laboratory, a
-comb-calibrated consumer receiver measures the caesium-referenced WWV 10
-MHz carrier to +15 parts per billion, four independent arms on two
-receivers at two tune frequencies agreeing to 2 parts per billion,
-against +3.9 parts per million uncorrected, an improvement of 260 times.
+comb-calibrated consumer receiver measures the cesium-referenced WWV 10
+MHz carrier to +15 parts per billion in one- to two-hour runs, four
+independent arms on two receivers at two tune frequencies agreeing to 2
+parts per billion, against +3.9 parts per million uncorrected, an
+improvement of 260 times.
 GNSS hardware timestamps against comb-and-pulse timestamps on identical
 samples from one instrument-grade receiver agree to 2.6 to 3.3 ns.
 A consumer receiver and an instrument-grade receiver on one splitter,
@@ -223,6 +252,10 @@ and not in the radio.
 The instrument-grade receiver's own digital downconverter contributes
 +1767.2 ns of group delay at 12.5 megasamples per second, measured to
 +/-1.3 ns, an effect its manufacturer documents without quantifying.
+[[CALEB: this and the next four sentences (Block 2) extend the +1767.2
+ns sentence just above; 'documents without quantifying' now appears
+once, above. Fine as narrative, but it is two passes over the X310
+result.]]
 One procedure calibrates both ends of the receiver market.
 Across rates the same measurement gives 20.8 to 22.9 output samples
 between 6.25 and 25 megasamples per second, agreeing with the
@@ -232,7 +265,8 @@ script and a different reference pulse recovers it to within a few
 nanoseconds, so 1.3 ns is the repeatability of one method rather than an
 accuracy.
 A national metrology institute reported the same effect on the same
-hardware and did not complete a correction for it.
+hardware, proposed an in-FPGA correction, and reported it as not yet
+implemented.
 On consumer receivers, which cannot timestamp at all, the same injected
 reference supplies the timestamp itself.
 One artifact is intrinsic to the method rather than to any particular
@@ -261,10 +295,10 @@ The group delay is deterministic and calibratable: it cancels when
 signals are compared at equal offsets from the tuned frequency, and at
 an arbitrary offset a signal carries a bias of that size.
 The artifacts of the injector and of the two-clock measurement are each
-corrected in analysis, removed by architecture, or predicted and masked
-out; none is a receiver defect, and the only one that differs between
-receivers does so through a clock offset that calibration already
-measures.
+corrected in analysis, predicted and masked out, or designed out of
+future hardware; none is a receiver defect, and the only one that
+differs between receivers does so through a clock offset that
+calibration already measures.
 One limit is not ours to close: every absolute figure here is referenced
 to GNSS, and the chain carries no calibration against a primary
 standard, so what remains unbounded is the receiver's absolute delay
@@ -286,9 +320,10 @@ the signals and the propagation path, which are the quantities such a
 system should be studying.
 Across the four receivers, from consumer dongles to the X310, the
 technique's floor is set by the path and the carrier rather than by
-which receiver is used, and a direct-sampling frequency error of up to
-15 parts per million that every such receiver carries unknowingly is
-both exposed and removed.
+which receiver is used, and a tune-dependent direct-sampling frequency
+error of up to one 6.87 Hz grid step, over 100 parts per million at 60
+kHz, that every such receiver carries unknowingly is both exposed and
+removed.
 
 Key innovative steps:
 
