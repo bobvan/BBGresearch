@@ -215,6 +215,31 @@ each — which confined the hazard to the lead worktree and is the half I could 
 the reachability half; the duplication half inverts the risk, and that inversion — not reachability — is the reason to
 re-introduce and to count processes after every resume.
 
+### ⚠ AND THE CONTEXT TIEBREAK FAILS IN THE COMMON CASE — when both duplicates resumed the SAME transcript
+
+The lead duplicate was easy: 44 MB against 240 KB, so *keep the session that carries the context* decided it. **Measured a
+few hours later, that rule does not discriminate at all.** A VS Code reload re-resumed both siblings, and the process table
+showed **two processes per worktree on ONE transcript each**:
+
+```
+pid 2138364  pts/44  3:22  BBGresearch-caleb   49b1d0b7…     pid 2158812  pts/46  1:50  BBGresearch-caleb   49b1d0b7…
+pid 2140117  pts/45  3:12  BBGresearch-survey  b05c6db1…     pid 2159000  pts/47  1:50  BBGresearch-survey  b05c6db1…
+```
+
+**Identical context on both sides of each pair**, because both resumed the same file — so there is nothing to compare and the
+rule is silent. Two consequences:
+
+1. **The tie can only be broken by the human**, who is the one fact no session can read: *which pane am I actually typing
+   into?* An agent can enumerate, measure and recommend; it cannot determine this, and should not pretend to. Kill the other
+   **by PID**, not by handle — handles rotate, PIDs do not.
+2. **Both are appending to one transcript.** That is worse than the handle ambiguity it accompanies: two instances writing
+   one conversation file interleave their turns, so the record of what was said stops being a single ordered history. Resolve
+   it promptly rather than at convenience.
+
+**The heuristic that actually worked**, offered as inference and not as fact: a restart leaves the OLD process behind and the
+human is attached to the NEW one, so the older PID of a same-transcript pair is the leftover — which is how the lead pair was
+settled (old 2136302 killed, new 2152187 kept). Treat it as a prior to confirm with the human, never as a verdict.
+
 ### ⚠ "Commit at every handoff" is for TURN-BASED handoffs — during LIVE co-editing it is exactly wrong
 
 I gave a peer the handoff rule (*one writer at a time, commit at each handoff so the diff says who changed what*) for a file
