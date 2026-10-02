@@ -292,6 +292,6 @@ Key innovative steps:
    identical construction, a shared antenna, or cable: the precondition
    for common-view observation.
 3) Generating the watermark from the GNSS-disciplined reference
-   lock's own outputs, so the clock the timestamps are read against
+   clock's own outputs, so the clock the timestamps are read against
    and the source of the watermark are one device, with no generator
    to calibrate against it.
