@@ -282,16 +282,16 @@ carries unknowingly, is both exposed and removed.
 
 Key innovative steps:
 
-
-
 1) Combining VLBI's injected frequency comb with the coarse/fine
-ambiguity ladder of fiber metrology into a target-signal watermark that
-yields GNSS-referenced timestamps on any software-defined radio,
-including those with no timebase of their own. 2) Calibrating each SDR
-individually and against a GNSS reference through the chain it actually
-uses, so SDRs of different make, architecture, and configuration can be
-compared or swapped without identical construction, a shared antenna, or
-a cable: the precondition for common-view observation. 3) Generating the
-watermark from the GNSS-disciplined reference clock's own outputs, so
-the clock the timestamps are read against and the source of the
-watermark are one device, with no generator to calibrate against it.
+   ambiguity ladder of fiber metrology into a target-signal watermark
+   that yields GNSS-referenced timestamps on any software-defined
+   radio, including those with no timebase of their own.
+2) Calibrating each SDR individually and against a GNSS reference
+   through the chain it actually uses, so SDRs of different make,
+   architecture, and configuration can be compared or swapped without
+   identical construction, a shared antenna, or cable: the precondition
+   for common-view observation.
+3) Generating the watermark from the GNSS-disciplined reference
+   lock's own outputs, so the clock the timestamps are read against
+   and the source of the watermark are one device, with no generator
+   to calibrate against it.
