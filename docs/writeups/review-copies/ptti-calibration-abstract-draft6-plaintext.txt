@@ -202,9 +202,9 @@ timestamps, once by our comb-and-pulse recovery. So the sentence now
 says so. Note the register's caveat: this is a consistency check between
 two methods sharing one reference, not a traceable accuracy -- which
 Conclusions' last paragraph already covers.]]
-A hobbyist SDR and the X310 on one antenna splitter,
-capturing simultaneously, agreed to 5.7 ns on a strong carrier, degrading
-to 61 and 109 ns as carrier signal-to-noise falls.
+A hobbyist SDR and the X310 on one antenna splitter, capturing
+simultaneously, agreed to 5.7 ns on a strong carrier, degrading to 61
+and 109 ns as carrier signal-to-noise falls.
 
 As a matched filter within one capture the comb resolves group delay
 across the received band with no external reference, finding 30 to 65 ns
