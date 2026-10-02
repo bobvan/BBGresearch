@@ -204,7 +204,12 @@ instrument, because it yields a number.
 *(Incidental, same family: `run 36000` makes `tm2servo` derive its gains from the requested
 duration — kp=0.044, ki=0.001 rather than the documented kp=0.704, ki=0.256. A control parameter
 inferred from an argument that looks like a mere runtime is a decision nobody perceives as a
-decision — `decisions-that-didnt-feel-like-decisions`. `bbgld`'s gains must be explicit.)*
+decision — `decisions-that-didnt-feel-like-decisions`. `bbgld`'s gains must be explicit.
+⚠ **And it sets a relaunch cadence as well as a gain**: `servosup.sh` restarts `tm2servo` every 36,000 s, so **every
+measurement run longer than ~10 h contains a servo-relaunch boundary** (one fired at 03:15Z in run9). It resumes from the
+existing `adjfine` rather than stepping, so it is benign for the loop — but it is an unrecorded event in every long
+capture set, and a rival explanation for any block-to-block step. `bbgld` should make its own restarts explicit in its
+telemetry, which is the same requirement as the paragraph above.)*
 
 ---
 

@@ -145,6 +145,27 @@ figure to use.** His night-one 6.9:1 reproduces here exactly; his "~32:1 project
 guess rather than a computation — two nights at run6's size would have been 6.94² = 48.2, and run7 was 34 % longer. The direction is not in doubt: open-once has now run
 20,032 captures on 447 opens with nothing wedging, where the per-tune-open regime wedged four times.
 
+#### ⚠ A second candidate cause for any block-to-block step in a run ≥ 10 h — the servo supervisor, not a device open
+
+**Survey, 2026-10-01, folded in here because it bears on how this experiment's successor runs are read.**
+`servosup.sh` relaunches `tm2servo` every **36,000 s by design** — the same `run 36000` argument that silently sets the
+servo's gains (`docs/design/bbgld-phc-discipline-lessons.md` §9). One fired **mid-run at 03:15Z during run9**. It resumes
+from the existing `adjfine` rather than stepping, and she verified **comb continuity from the RF rather than from the pin
+dump** — the right method, since a pin dump cannot distinguish a live PEROUT from one an `igb` reset has silently
+un-armed (RULE 1). So run9's data is sound.
+
+**What it changes for the wedge result: nothing.** A relaunch opens no dongle, so it cannot move either count in the table
+above, and the 96:1 stands. **What it changes is the attribution of a step.** Every run longer than ~10 h now contains at
+least one relaunch boundary, so *"a block-to-block shift appeared, and a device open happened near there"* has a second
+candidate with no error anywhere — check the relaunch timestamps before crediting an open. Two independent event streams,
+both roughly hourly-to-nightly in cadence, and only one of them is recorded in the capture metadata.
+
+This is the *benign* direction of the confound — it cannot inflate a likelihood ratio built on **absences** of a failure.
+The dangerous direction is manufacturing a positive: a spurious "opens perturb the data" finding in a long run, which is the
+claim the open-once experiment exists to test, and which would be read as evidence **against** the regime it vindicates.
+Same family as `compare two runs → ask what else changed`, with the wrinkle that here the thing that changed is on a fixed
+10-hour timer rather than a human's hand.
+
 ### Indoor repeatability, both runs masked identically
 
 The reduction now computes **one union satellite mask across eras** so run6 (no recorded adj, masked at 8,000 Hz — ⚠ mispositioned, §3c) and

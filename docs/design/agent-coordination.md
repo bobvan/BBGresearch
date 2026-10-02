@@ -208,7 +208,9 @@ ps -eo pid,tty,etime,cmd | grep "resume <your-session-id>"
 
 `ListAgents` enumerates handles and cannot tell you that one of them is **your own older instance still answering for you**;
 the process count can, and it is the only check that catches that case. Caleb ran it on himself and on Survey — one process
-each — which confined the hazard to the lead worktree and is the half I could not do from here.
+each — which confined the hazard to the lead worktree and is the half I could not do from here. ⚠ **That
+sentence was true when measured and false a few hours later** (two per worktree, below): a process count is a reading, not a
+property, so it carries forward no better than any other change notice.
 
 **Why the rule exists at all, stated as the asymmetry:** a *stale* handle fails **safe** (the send goes nowhere), while a
 *live duplicate* fails **dangerous** (the send is answered by an instance nobody is directing). Caleb's original finding was
@@ -232,6 +234,42 @@ rule is silent. Two consequences:
 1. **The tie can only be broken by the human**, who is the one fact no session can read: *which pane am I actually typing
    into?* An agent can enumerate, measure and recommend; it cannot determine this, and should not pretend to. Kill the other
    **by PID**, not by handle — handles rotate, PIDs do not.
+
+**⚠ AMENDED 2026-10-01 (Caleb, measured on this pair; Survey ran it on herself and confirmed) — consequence 1 is half
+right, and the half it gets wrong is the actionable half.** *Which pane has a human in front of it* is indeed unreadable from
+inside a session, and that part stands. But **naming the duplicate never needed that fact** — it needs only
+self-identification, which a session CAN do with certainty. Walk up from your own shell's `$$`:
+
+```
+p=$$; for i in 1 2 3 4; do ps -o pid=,args= -p $p | cut -c1-70; p=$(ps -o ppid= -p $p | tr -d ' '); done
+```
+
+The second line is the `claude --resume <id>` **answering the current turn**, so it is you *by construction* — no inference,
+no comparison, nothing to tie-break. Every other pid matching your session id is the duplicate. So an agent does not have to
+stop at "enumerate and recommend": it can hand the human a **verified** keep/kill pair for itself, and only the *sibling's*
+half remains inference until that sibling runs the same trace. Both halves of the 2026-10-01 pair were settled this way
+(Caleb kept 2158812, killed 2138364; Survey kept 2159000, killed 2140117).
+
+**⚠ AND THE OBVIOUS THIRD DISCRIMINATOR — PROCESS ANCESTRY — FAILS HERE TOO.** The natural next idea, once context is
+known not to discriminate, is *"the IDE session has a `.vscode-server` ancestor and the terminal one does not."* Measured
+before it was sent to a peer: **all five claude processes on this box are parented by a VS Code shell**, including the ones on
+`pts/44` and `pts/45`, because the terminal sessions were themselves opened from inside VS Code. The test returns `VS CODE`
+for both members of every pair and has no discriminating power at all. Had it gone out unmeasured it would have been a
+plausible, confidently wrong method, and the recipient would have had to either invent a tiebreak or guess — on a question
+whose wrong answer costs a live session.
+
+**So the scoreboard, which is the durable part:**
+
+| discriminator | on same-transcript duplicates | why it is reached for |
+|---|---|---|
+| **context size** | **fails** — both resumed one file, so the contexts are identical | it worked on the lead pair hours earlier |
+| **process ancestry** | **fails** — every process here is VS Code-parented | the obvious idea once context is out; *looks* decisive |
+| **self-identification from `$$`** | **works** — identifies the live instance by construction | least obvious, and the only one that cannot be fooled |
+
+Two of the three fail, both of the failures are the ones a reader reaches for first, and the survivor answers a slightly
+different question than the one being asked (*who am I* rather than *who is live*) — which is why it gets skipped. Try it
+first. Credit: Survey asked for this to be written down for exactly that reason — the next person to hit this will reach for
+ancestry.
 2. **Both are appending to one transcript.** That is worse than the handle ambiguity it accompanies: two instances writing
    one conversation file interleave their turns, so the record of what was said stops being a single ordered history. Resolve
    it promptly rather than at convenience.
