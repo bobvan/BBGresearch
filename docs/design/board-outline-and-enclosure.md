@@ -136,7 +136,11 @@ Table 1-2; only the I350 has one), so on the current card there is nothing to re
      placement is degenerate and the duty-error signature is discontinuous — a hazard to stay away from;
    - the **receiver-side beat null** at `adj ≈ −ε_XO + ε_d` (Caleb, 2026-09-30: 27.2 ppm outdoors, predicted
      ~28.4 indoors as the XO moved), where the ~800 Hz −10 dBc sideband on every comb line *vanishes* — a
-     place one might want to sit.
+     place one might want to sit. ⚠ **AMENDED 2026-10-02 (Caleb): NOT a place to sit — see item 3.** The
+     sideband does not vanish there, it stops *averaging*: near the null its beat period exceeds the capture
+     and the PM becomes a quasi-static, slowly wandering phase on every line. And a correctly disciplined
+     node sits beside this null by default, because `adj + ε_XO ≈ 0` leaves `f_beat = 28.8 MHz · ε_d`, set by
+     the SDR's crystal alone. The lever for this one is on the **SDR** side, not the PHC's.
    With the crystal's tempco known from (1), the heater's duty cycle becomes a slow, bounded frequency
    actuator that keeps `adj` in a chosen window without touching the servo's phase loop. Needs only a GPIO
    PWM, a resistor and a thermal path; the enclosure analysis above already says the box is isothermal
@@ -145,6 +149,75 @@ Table 1-2; only the I350 has one), so on the current card there is nothing to re
 
 Both belong on the digital board next to the PHC oscillator footprint (`bbg-two-board-split`), on the top
 side with the oscillator per the placement rule above, and both are DNP-able.
+
+3. **The SDR sampling clock must be parked a few ppm AWAY from the node reference — never on it, never near
+   it, and never left to wander through it** (Caleb, 2026-10-02, from Bob's question *"are there sampling
+   clock frequencies that interact hazardously with the comb, and should we heat the SDRs to push their
+   TCXOs away?"*). The mechanism is the two-clock beat (claim register row J, **measured**):
+
+   ```
+     f_beat = 28.8 MHz · | adj + ε_XO − ε_d |        (29.0 Hz per ppm of difference)
+   ```
+
+   where `adj + ε_XO` is the PHC's net rate error and `ε_d` the SDR crystal's. The comb's edge-quantization
+   structure beats against the SDR's sampler and lands as a sideband on **every** comb line, −6 to −10 dBc
+   at `adj = 0`. It is irreducible by disciplining the PHC: discipline sets `adj + ε_XO → 0`, which parks the
+   beat at `28.8 MHz · ε_d` — **10.2 Hz on BBG0 (ε_d +0.355 ppm), 21.8 Hz on NESDR1 (+0.757 ppm)**.
+
+   **Which sampling-clock offsets are hazardous — three regimes, from the measured law:**
+
+   | regime | condition on `Δ = adj + ε_XO − ε_d` | what the sideband does | verdict |
+   |---|---|---|---|
+   | **separated** | `\|Δ\| ≳ 1 ppm` (`f_beat` ≳ 30 Hz, ≳ 50 bins at 0.625 Hz) | a resolvable sideband; averages to `φ/(2πN)` in timing (register M: 0.003 ns at 780 Hz) | **safe**, mask it |
+   | **crowded** | 0.02 – 1 ppm (0.6 – 30 Hz) | inside the line-finder window at −6 to −39 dBc; biases a windowed argmax, still averages in timing | avoid for spectral work |
+   | **slow-beat** | `\|Δ\| ≲ 0.02 ppm` (`f_beat` ≲ 1/T_capture ≈ 0.6 Hz at 1.6 s) | **does not average**: the PM becomes a quasi-static phase on each line that wanders as `ε_d` wanders | **hazard** |
+
+   The slow-beat number, **derived** from the measured PM amplitude: at the `adj = 0` level (0.45 rad) an
+   unaveraged beat is `0.45/(2π f)` of apparent delay — **7.2 ns at a 10 MHz line, 72 ns at 1 MHz**; at the
+   level measured near the null (−39.2 dBc at +26.6 ppm, ~28 dB below, so ~0.018 rad, mechanism of the
+   suppression not established) it is **0.3 ns at 10 MHz and 2.9 ns at 1 MHz** — against a 20 ns budget, not
+   negligible at LF/MF, and *wandering*, not constant. **A disciplined node with sub-ppm TCXO dongles lives in
+   the crowded regime and visits the slow-beat one**: BBG0's crystal read **+0.355 ppm indoors and −0.110 ppm
+   outdoors** (register row L), so it crossed `Δ = 0` on an ordinary change of site.
+
+   **What a heater on the SDR can and cannot do.** A TCXO is temperature-*compensated*: its whole excursion
+   over −30 to +85 °C is of order ±0.5–1 ppm (**assumed**, datasheet class; the per-unit curve has not been
+   measured here), so a heater has fractions of a ppm of authority — enough to reach the separated regime
+   only if the unit's curve cooperates, and in a direction that differs unit to unit. It is a **stabilizer**
+   more than a lever: holding the TCXO at a fixed warm point stops `ε_d` from wandering through zero
+   during a run, which is the failure that actually occurred. **Measure the curve before relying on it**, the
+   same way item (1) demands the PHC XO's tempco.
+
+   **The levers, ranked:**
+
+   1. **Generate the SDR's 28.8 MHz from the node reference at a DELIBERATE offset** — `28.8 MHz · (1 + 3
+      ppm)` from the clock generator `node-hardware-design` already assigns to this job (Si5351A is "the right
+      part for generating the dongles' 28.8 MHz"). Then `Δ` is a known constant, `f_beat` sits at a fixed
+      **86 Hz** (~140 bins), the mask is exact, and nothing thermal enters. This is the design answer.
+   2. **A VCTCXO with its control pin driven**: ±5–10 ppm of electrical pull, set once by `bbgld` from the
+      measured `ε_d`, no heat.
+   3. **A heater on the SDR TCXO** (Bob's proposal): a stabilizer; small authority; per-unit curve required.
+   4. **Always, independent of hardware: mask `±28.8 MHz · ε_d` around every comb line with `ε_d` measured
+      per capture** (from the comb slope or the pilot method) and **record `ε_d` beside every result** — the
+      register's existing remedy, and the only one that works on the bench prototypes as built.
+
+   ⚠ **The tempting design is the worst one.** Deriving the SDR clock *exactly* from the node reference
+   (`Δ = 0` by construction — the common-clock array of `node-hardware-design`, and the X310 locked to the
+   lab 10 MHz) parks the beat at **0 Hz**: a fixed per-line phase pattern that is absorbed into the
+   calibration constant and is therefore **unobservable** — a safeguard that cannot fire. The X310's
+   2.6–3.3 ns agreement says the constant form is benign for timing, but nothing can then show it is
+   constant. Prefer a known non-zero offset to a zero one.
+
+   **And the PHC-side nulls are a separate hazard with a separate lever.** The comb null at `adj = +64 ppm`
+   (item 2) moves with the NIC crystal's lot: the i210s measured −27.4 to −28.4 ppm (null 92 ppm away, safe);
+   the one i226 measured sits at **+11.8 ppm, 40 ppm from the i210s and on the other side of zero**
+   (`2026-09-19-two-i210-crystal-comparison.md`), so an i226 node runs at `adj ≈ −12 ppm`, 76 ppm from the
+   +64 null — safe for 32 kHz, but `comb-frequency-choice.md` criterion 4 ("crystals sit 28.6–28.8 ppm") is
+   an i210 fact and must be re-evaluated per NIC lot before any other comb frequency is considered.
+
+   Placement: the SDR clock source goes on the RF/injector board beside the SDR footprints, with its own
+   temperature sensor if a heater is fitted; the offset value is a `bbgld` configuration item, logged beside
+   `adj` and `ε_d` so the three can be separated afterwards.
 
 ## Open
 

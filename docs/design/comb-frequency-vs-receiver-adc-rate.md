@@ -156,5 +156,20 @@ further up the rolloff than 10 MHz's (18.8 MHz), so **5 MHz should read closer t
 If 5 MHz comes back *worse*, the response is non-monotonic and the resonance is
 demonstrated without sweeping anything.
 
+## A second receiver-clock input, 2026-10-02: the OFFSET of the sampling clock, not just its RATE
+
+The fold above is about the ADC rate's **ratio** to the comb. A separate hazard is the sampling
+clock's **offset** from the node reference, through the two-clock beat (claim register row J,
+measured): `f_beat = 28.8 MHz · |adj + ε_XO − ε_d|`, a sideband on every comb line that a
+disciplined node parks at `28.8 MHz · ε_d` — 10–22 Hz for our sub-ppm TCXO dongles, and *through
+zero* when a crystal's offset crosses it (BBG0: +0.355 ppm indoors, −0.110 outdoors). Near zero the
+beat stops averaging within a capture and becomes a wandering per-line phase, up to several ns at
+LF/MF. **Design rule: park the SDR clock a few ppm from the reference by construction — never on
+it, never near it.** Mechanism, regimes, the heater's limited authority on a TCXO, and the ranked
+levers (a deliberately offset on-board 28.8 MHz first) are in
+`board-outline-and-enclosure.md`, field requirement item 3. The common-clock temptation (`Δ = 0`
+exactly) is called out there as the worst choice: it makes the artefact unobservable rather than
+absent.
+
 Related: `comb-frequency-choice`, `perout-tick-quantization-design`,
 `comb-envelope-one-over-f`, `2026-09-21-comb-estimator-noise-by-split-half.md`.
