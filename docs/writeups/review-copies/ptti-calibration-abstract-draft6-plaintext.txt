@@ -16,84 +16,111 @@ Word and non-ASCII counts from plaintext_check.py.]
 Comb-and-pulse injection for GNSS-referenced timestamping of
 over-the-air signals with software-defined radios
 
-Trivial addition test.
-With more.
-
 Objectives.
 
 Timing and positioning from broadcast signals of opportunity require
 timestamping the signal's arrival at a reference plane at the receiver's
 antenna port.
 Such timestamping is difficult on an arbitrary timescale, and harder
-still against a common time scale such as GNSS time, which is what
-allows timestamp comparison across common-view sites.
+still against a common time scale such as GNSS time, allowing timestamp
+comparison across common-view sites.
 
-We have assembled a variety of methods used elsewhere to make this
-possible with common software-defined radios (SDRs).
-The limits of the resulting measurement technique are established across
-SDRs, from the humble RTL-SDR dongle ($40) to the lab-grade Ettus
-Research USRP X310.
-Further receivers are likely to be added before publication.
+We seek to establish a method for GNSS-referenced timestamping of
+received signals using commonly available equipment.
 
 Methodology.
 
-[[CALEB: this paragraph through 'measured once as a constant' is the
-prior-art/novelty prose added 10-02. It overlaps Significance ('VLBI's
-calibration comb, fiber metrology's coarse/fine ladder...') and the
-three key innovative steps; 'every sample ... timestamped against the
-local reference' restates Objectives and 'timestamps every sample of the
-received signal' below; 'emitted by the reference clock itself' restates
-'from the same clock' in the comb sentence below.]]
-The watermark is assembled from established parts rather than invented:
+We have assembled techniques used elsewhere into a method that makes
+this possible with common software-defined radios (SDRs).
+The limits of the resulting method are established across SDRs, from the
+humble RTL-SDR dongle ($40) to the lab-grade Ettus Research USRP X310.
+Further SDRs are likely to be added before publication.
+
+[[CALEB: you have now split the 10-02 prose into its own paragraphs, so
+the overlap is narrower: 'assembled from prior work... VLBI's
+calibration comb, fiber metrology's ladder, GNSS metrology's
+injection-plus-pulse' is still restated in Significance and key step 1,
+and 'emitted by the reference clock itself' is key step 3. Both are the
+abstract reinforcing its own thesis; fine if deliberate.]]
+
+Our method is assembled from prior work rather than invented:
 VLBI's injected calibration comb, fiber metrology's
 coarse-pulse-resolves-fine-phase ambiguity ladder, and GNSS metrology's
 practice of injecting a reference signal together with a pulse to obtain
 an absolute receiver delay.
-What is new is the receivers it is made to work on and the role the
-pulse plays.
-The method applies to any software-defined radio with an accessible
-antenna input and a uniform sample clock, including consumer dongles
-with no timebase of their own; it is demonstrated here on four receivers
-of three architectures, from such dongles to an instrument-grade
-receiver, so that every sample of an over-the-air signal is timestamped
-against the local reference.
-The pulse resolves the ambiguity that VLBI resolves from a priori
-geometry, which a receiver at an unsurveyed location does not have.
+
+We distinguish our work from prior art by using known reference signals
+to calibrate an SDR for timestamping received signals, rather than using
+an SDR to measure the reference signals themselves: the reverse of the
+established arrangement, in which the references are the signal of
+interest and the radio is the instrument.
+[[CALEB: checked. Correct against Andrich 2018 (USRP as the instrument,
+10 MHz sine + PPS as the thing measured) and against BIPM's receiver
+calibration; it is NOT a distinction from VLBI, which does calibrate its
+receiver for timestamping -- the VLBI distinction is the next paragraph
+(commodity receiver, pulse instead of a priori geometry). 'a calibrated
+signal' became 'the reference signals themselves': Andrich's references
+are not calibrated by the SDR, they are what it reads.]]
+
+Moreover, we use a time pulse to resolve the ambiguity that VLBI
+resolves from a priori geometry, which a receiver at an unsurveyed
+location does not have.
+
+Our method applies to any software-defined radio with an accessible
+antenna input and a uniform sample clock, including inexpensive USB
+dongles with no timebase of their own.
+
+We demonstrate our method by building GNSS-referenced timestamping
+receivers using four SDRs of three architectures, from such dongles to
+an instrument-grade receiver, so that every sample of an over-the-air
+signal is timestamped against the local reference timescale.
+
 Each receiver is calibrated individually and against the local reference
-through the chain it actually uses, rather than by identical
+through the receive chain it actually uses, rather than by identical
 construction, a shared antenna, or by solving its delay away as a
 nuisance parameter, so that receivers of different make and architecture
 return consistent timestamps, and a unit can be replaced without
 recalibrating its partner.
+
 This is the precondition for comparing observations across common-view
 sites.
+
+The watermark is composed of an RF harmonic frequency comb and a
+phase-aligned one-pulse-per-second marker from the same clock.
+The comb supplies fine phase and frequency, and the pulse resolves the
+ambiguity cell the comb alone leaves open.
+The comb is CW lines at odd integer multiples of 32 kHz in the reference
+timebase.
+
+The comb frequency is a design choice rather than a given: we consider
+the realizable set and select 32 kHz, which yields usable harmonics
+through UHF.
+
 The watermark is emitted by the reference clock itself: both the comb
 and the pulse are direct digital outputs of the GNSS-disciplined clock
 against which the timestamps are read.
-There is no generator separate from the reference, so the
+There is no watermark generator separate from the reference, so the
 reference-to-generator link that VLBI must monitor continuously with a
 dedicated cable-delay measurement system reduces here to one short
 cable, measured once as a constant.
-The clock is one unit on a 216 by 279 mm base: a GNSS antenna and timing
-receiver, the disciplined clock whose output pins emit the watermark,
-the resistive injection network, and the receivers.
+
+A prototype receiver has been built on a 216 by 279 mm base, composed of
+a GNSS antenna and timing receiver, the disciplined clock whose output
+pins emit the digital watermark timing signals, an analog
+attenuating/filtering/combining network to produce the watermark signal,
+an injection network to combine the watermark and received signals, the
+SDRs, and simple whip antennas.
 The whip antennas terminate directly on the injection network and the
 receivers mount directly on it, so the watermark joins the received
 signal within a few centimeters of the antenna's feedpoint and no RF
 path on the base exceeds 2 ns of propagation.
-The watermark is an RF harmonic comb, CW lines at odd integer multiples
-of 32 kHz in the reference timebase and usable through UHF, together
-with a one-pulse-per-second marker from the same clock: the comb
-supplies fine phase and frequency, and the pulse resolves the ambiguity
-cell the comb alone leaves open.
-This is the reverse of the established arrangement, in which the
-references are the signal of interest and the radio is the instrument.
+
 Received-signal integrity is protected by controlling both the level of
 the injection and its spectral shape, since a comb whose power falls as
 the reciprocal of frequency will saturate an eight-bit converter at
 medium frequency while delivering little at ultra-high frequency.
 The combined watermark and received signal then proceed normally through
-the internal stages and delays of the radio, and the resulting samples
+the internal stages and delays of the SDR, and the resulting samples
 contain the two inseparably.
 Later digital signal processing recovers the watermark and so timestamps
 every sample of the received signal.
@@ -101,126 +128,103 @@ Corrections specific to the receiver's architecture and operating mode
 calibrate those timestamps against GNSS.
 The antenna itself lies outside the calibrated path.
 
-The comb frequency is a design choice rather than a given: we consider
-the realizable set and select 32 kHz, which yields usable harmonics
-through UHF.
-
 The watermark is recovered by coherent narrowband processing rather than
 detected directly, so it can be injected far below the level at which it
 would perturb the received signal.
 Folding one capture concentrates each comb line into a 0.6 Hz resolution
 cell, so a line can sit well under the broadband noise floor and still
-be measured: the gain over the receiver's full 2 MHz bandwidth is 65 dB.
-Sensitivity is set by the coherent integration time alone, so that
-figure is a ratio against a stated bandwidth and not a figure of merit;
-a wider receiver raises both the gain and the broadband floor it is
-measured against.
-[[CALEB: this sentence (20 dB range, 10.0 dB per 10 dB, 1.6 s knee)
-duplicates 'Injected level is calibrated by the comb itself: ... 10.00
-and 10.06 dB per 10 dB' later in Methodology.]]
-We demonstrate operation over a 20 dB range of injected level with the
-response linear to 10.0 dB per 10 dB of injected level change, and we
-note that coherent gain on this hardware stops accumulating beyond about
-1.6 seconds of capture.
+be measured.
+The folding gain over the receiver's full 2 MHz bandwidth is 65 dB.
 
-Our measurement technique fits a straight line to the apparent
-frequencies of the comb's lines against their known frequencies.
+[[CALEB: removed to the paper, per your note: the sensitivity-is-a-ratio
+caveat; the 20 dB linearity (still stated later in Methodology,
+'Injected level is calibrated by the comb itself'); and the 1.6 s
+coherence knee, which now appears nowhere in the abstract -- fine for an
+abstract, but it is the one number here that bounds the integration
+time.]]
+
+Our analysis technique fits a straight line to the apparent frequencies
+of the comb's lines against their known frequencies.
 The slope gives the ratio of the receiver's sampling clock to its
 nominal value; the intercept absorbs any constant frequency offset
-common to all lines, whatever its origin.
-A single line cannot separate the two, one measurement against two
-unknowns, and it is the comb's span in harmonic number that does: a
-sampling-clock error scales with harmonic number while a tuning offset
-does not.
+common to all lines.
+A sampling clock frequency error scales with harmonic number, while a
+tuning error does not, thus allowing separation of error sources.
 
-The slope alone is used for correction, because it is immune to the
-tuning offset that the intercept carries.
-On a direct-sampling consumer dongle that intercept is not a fitted
-nuisance but a determinate property of the part: the RTL2832 programs
-its digital downconverter into a 22-bit register by integer division, so
-the achieved tune is truncated onto a grid of the crystal frequency
-divided by 2 to the 22nd power, 6.87 Hz at 28.8 MHz.
-We predict this offset from the requested frequency and the board's
-crystal alone and confirm it against the fitted intercept to 2.8 mHz on
-one unit and 0.1 Hz on another.
-Correcting by scale alone leaves it in the answer as apparent clock
-error, bounded by one grid step of 6.87 Hz, so in fractional terms it
-grows as the reciprocal of frequency: at most 0.7 parts per million at
-10 MHz and 114 parts per million at 60 kHz, largest at the low
-frequencies where time signals live; at a 10.3 MHz tune it is 150 parts
-per billion and at a 60 kHz tune 15 parts per million.
-
-[[CALEB: this paragraph (Block 1, per-architecture per-mode) overlaps
-'Corrections specific to the receiver's architecture and operating mode
-calibrate those timestamps against GNSS' above, and restates the DDC
-truncation paragraph in one clause.]]
-The corrections are specific to architecture and to operating mode, not
-to price.
-A direct-sampling consumer receiver tunes with its digital
-downconverter, so its offset is the truncation residual above and is
-predictable from the requested frequency and the board's crystal alone;
-the same receiver in tuner mode converts in analog and that prediction
-does not apply.
-Which of the two converter inputs is wired must be verified on the
-individual board rather than assumed from the model, because reading the
-unwired one returns a dead constant indistinguishable from a fault,
-separable only by its frequency dependence.
-An instrument-grade receiver timestamps in hardware but interposes a
+SDRs differ in architecture and in operating mode, so no single
+correction serves them all.
+A direct-sampling receiver digitizes the RF and tunes numerically
+afterward; a tuner-based receiver converts in analog first; an
+instrument-grade receiver timestamps in hardware but interposes a
 decimation chain whose group delay must be added.
-We therefore report a per-receiver, per-mode set of corrections and
-failure modes rather than a single procedure, because selecting the
-right one is a precondition for an accurate timestamp and not a
-refinement of it.
+Each puts a different term into the timestamp, and some are determinate
+properties of the part rather than fitted nuisances: the RTL2832
+programs its digital downconverter into a 22-bit register by integer
+division, so the achieved tune is truncated onto a grid of the crystal
+frequency divided by 2 to the 22nd power, 6.87 Hz at 28.8 MHz, and we
+predict that offset from the requested frequency and the board's crystal
+alone, confirming it against the fitted intercept to 2.8 mHz on one unit
+and 0.1 Hz on another.
+Left uncorrected it appears as clock error bounded by one grid step, so
+in fractional terms it grows as the reciprocal of frequency, to over 100
+parts per million at 60 kHz where time signals live; the slope alone is
+therefore used for correction, because it is immune to the tuning offset
+the intercept carries.
+We have accordingly developed a set of analysis techniques adapted to
+each design and operating mode, and report them per receiver and per
+mode rather than as one procedure, because selecting the right one is a
+precondition for an accurate timestamp and not a refinement of it.
+[[CALEB: rewritten to your five bullets; the wired-I/Q sentence is
+dropped. I kept the 6.87 Hz grid and the two confirmation figures
+because Results and Significance both lean on them, and kept 'slope
+alone' because Results opens with 'Correction must use the slope alone'.
+The per-tune 150 ppb / 15 ppm values went to the paper.]]
 
-[[CALEB: the edge-quantization PM sideband here and the sampling-clock
-beat sideband in Results ('Because the comb is generated on the
-reference clock and digitized on the receiver's own sampling clock...')
-are two DIFFERENT sidebands, edge tick vs crystal beat. Related, not
-duplicate, but a reader may conflate them; consider one bridging
-clause.]]
-The generator need not be ideal, and the network combining the
-references is part of the generator.
-We found many ways the comb can be imperfect and compensate for each in
-analysis; the details are left to the paper, and one example stands for
-the rest.
-Edge-placement quantization phase-modulates every harmonic, placing
-deterministic spurs beside each line whose positions are predicted in
-closed form from the generator's 8 ns edge tick and the applied
-frequency correction, confirmed to within 2.4 Hz at nine correction
-settings spanning 36 parts per million; above a threshold frequency they
-displace the strongest line and masquerade as receiver clock error.
+[[CALEB: answer to 'where do we talk about the sampling clock beat': in
+Results, the paragraph beginning 'One artifact is intrinsic to the
+method rather than to any particular receiver' -- the comb beats against
+the receiver's crystal and puts a sideband 6-10 dB below every line.
+That is a different sideband from the edge-quantization one below
+(crystal beat vs edge tick). You have not read Results yet; decide then
+whether one bridging clause is wanted.]]
+
+The frequency comb generator need not be ideal if analysis techniques
+compensate for these imperfections.
+For example, edge-placement quantization in our generator
+phase-modulates every harmonic, placing deterministic spurs beside each
+line whose positions we predict in closed form from the generator's 8 ns
+edge tick and the applied frequency correction, confirmed to within 2.4
+Hz at nine correction settings spanning 36 parts per million.
+Above a threshold frequency they displace the strongest line and
+masquerade as receiver clock error.
+[[CALEB: your rewrite had dropped the confirmation (8 ns tick, 2.4 Hz at
+nine settings over 36 ppm). Without it 'we predict this modulation' is
+an assertion; the header note records this sentence being upgraded from
+assertion to demonstration on 09-30. Restored in one clause; cut if you
+prefer the shorter form.]]
 We predict this modulation, compensate for it, anticipate the correction
 settings at which it becomes unpredictable, and have designs to keep
 future hardware clear of them; throughout, a slope fit is immune where
 absolute line positions are not.
-Injected level is calibrated by the comb itself: the odd-harmonic family
-measures 10.00 and 10.06 dB per 10 dB of attenuation over a 20 dB range,
-which is the attenuator calibration and rules out any unpadded leakage
-path.
-Every timing figure was taken with the injected references and the
-received signal in one capture, and the same comb is then used as a
-matched filter within that capture to measure the receive chain itself.
-Because the references share the capture with the signals under study,
-every line a survey ranks through the instrument is checked against the
-reference's own grid, including the displacement of that grid by the
-reference clock's frequency error, before it counts; an on/off toggle of
-the reference is the proof.
+
+Every timing figure was taken with the watermark and the received signal
+in one capture, and the same comb is then used as a matched filter
+within that capture to measure the receive chain itself.
+Because the watermark shares the capture with the signals under study,
+any received line that falls on the watermark's own grid, or on that
+grid displaced by the reference clock's frequency error, is suspect
+until an on/off toggle of the watermark shows that it survives; this is
+how the survey keeps our own comb out of its rankings.
+[[CALEB: no -- this paragraph is not the level-optimization toggle. It
+says two things: (1) every figure comes from a capture holding watermark
+and signal together, and the comb doubles as a matched filter for the
+chain (the 30-65 ns group-delay result); (2) a broadcast line that lands
+on our comb grid might be our comb, so the survey toggles the watermark
+off to prove a line is theirs before ranking it. The level test is the
+later sentence 'Injected level is calibrated by the comb itself'.
+Rewritten in 'watermark' to say exactly that.]]
 Three further procedures are followed because each inverts a natural
 instinct.
-The headroom check is made with the receiver tuned to DC, because the
-clipping flat top of a square wave is out of band at any offset tune, so
-a check at the measurement tune reports zero on a signal already
-destroyed: 3.03 percent of samples at full scale seen at DC against
-0.0000 percent seen at 6.25 MHz on the same wiring.
-A ratio measured within one signal is taken at the highest level the
-converter accepts rather than padded down, since a fixed-scale
-nonlinearity's relative contribution grows as the signal shrinks; and
-the background is sampled with between-line blanks rather than a
-spectrum median, which sits 11 to 14 dB below the discrete-spur
-background it cannot see.
-Edge asymmetry is reported as an absolute time, never as a duty
-fraction, because one asymmetry reads as a fraction that differs
-eightfold across comb frequencies.
 
 Results.
 
