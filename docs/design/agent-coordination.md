@@ -188,6 +188,33 @@ done no work and held no lock, so it volunteered to stand down. Then tell every 
 answers *which agent am I* and cannot answer *am I the only one*. `ListAgents` is the only thing that can, so a lead should
 run it at startup rather than assume uniqueness.
 
+### ⚠ CORRECTED (Caleb, 2026-10-01): the verified hazard is DUPLICATION, not attendance — and the test is a process count
+
+After VS Code restarted, **two live processes were attached to one transcript** — `claude --resume ac1cfbf6…` on `pts/43`
+(1 h 09) and on `pts/50` (5 min) — each with its own live agent socket. I wrote this up as *"an orphan on a dead shell with
+no human attached."* **Caleb refused that wording and he is right: I could not verify it and neither can you.** `/dev/pts/43`
+still existed and still carried processes — as does every pts on this box — so pts existence is uninformative, and whether a
+human is watching a pane is not checkable from inside the session. **A rule must not depend on a fact the agent cannot
+establish about itself.**
+
+**The correct statement is stronger for being weaker: two live sockets on one transcript is the hazard whether or not anyone
+is watching either, because a message reaches whichever one answers.** Attendance is irrelevant to the mechanism.
+
+**And the test is cheaper and sharper than `ListAgents`** — count the processes on *your own* transcript:
+
+```
+ps -eo pid,tty,etime,cmd | grep "resume <your-session-id>"
+```
+
+`ListAgents` enumerates handles and cannot tell you that one of them is **your own older instance still answering for you**;
+the process count can, and it is the only check that catches that case. Caleb ran it on himself and on Survey — one process
+each — which confined the hazard to the lead worktree and is the half I could not do from here.
+
+**Why the rule exists at all, stated as the asymmetry:** a *stale* handle fails **safe** (the send goes nowhere), while a
+*live duplicate* fails **dangerous** (the send is answered by an instance nobody is directing). Caleb's original finding was
+the reachability half; the duplication half inverts the risk, and that inversion — not reachability — is the reason to
+re-introduce and to count processes after every resume.
+
 ### ⚠ "Commit at every handoff" is for TURN-BASED handoffs — during LIVE co-editing it is exactly wrong
 
 I gave a peer the handoff rule (*one writer at a time, commit at each handoff so the diff says who changed what*) for a file
