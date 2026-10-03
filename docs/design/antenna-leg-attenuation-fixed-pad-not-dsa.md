@@ -52,15 +52,32 @@ but "attenuate before the comb or after it."** A hot site was never going to see
 
 ## 2 · Why a DSA on the antenna leg is wrong for a reason beyond convenience
 
-**The antenna→injection path is the path whose delay we calibrate.** A DSA there has an insertion delay that
-changes with setting, so every step needs its own delay calibration and every capture must carry the setting
-beside it — the "state the result depends on, set it or record it" trap (CLAUDE.md RULE 2) reproduced in copper. A
-fixed pad is a fixed delay, calibrated once per site.
+⚠ **CORRECTED 2026-10-02, same day, by Caleb and the lead — the conclusion stands, the mechanism as first written
+had its sides mislabelled and one claim overstated.** First version: *"the antenna→injection path is the path whose
+delay we calibrate … a DSA on the comb/PPS legs has a delay observable in every capture."*
 
-A DSA on the comb and PPS legs does not carry the same cost: the watermark's own delay is **observable in every
-capture** (comb against PPS, both from one clock) and is common to every signal in that capture, so a
-setting-dependent delay there is something we *measure* rather than something we must *know*. **That asymmetry is
-the design rule:** DSAs where the delay is observable, fixed pads where it is not.
+**Which side is calibrated — flipped (Caleb).** The watermark enters at the injection point, so everything
+**downstream** of it is common to watermark and signal and is what the calibration covers; everything **upstream** —
+the antenna, and this pad — is **outside the calibrated path** and carries an uncalibrated bias (the submitted
+abstract says so: *"the antenna itself lies outside the calibrated path"*). So the correct premise is: **the
+antenna→injection path is the one whose delay we CANNOT observe, which is exactly why nothing in it may vary with a
+setting.** A fixed pad there adds a constant of order 100 ps (a barrel's electrical length), absorbed into the
+per-site antenna term; a DSA there would add a setting-dependent delay that **no capture can see**, and every
+capture would have to carry the setting beside it — the "state the result depends on" trap (CLAUDE.md RULE 2)
+reproduced in copper.
+
+**What the comb-vs-PPS observable can and cannot see — narrowed (lead).** A DSA on the comb or PPS leg has a delay
+that is observable **differentially only**: comb against PPS sees a delay change on *one* leg. A setting-dependent
+delay that moves on **both legs together** — same DSA part, same step, same drift — shifts the whole watermark epoch
+relative to the antenna signal and is **invisible in the capture, because the watermark IS the reference as seen in
+the RF.** So "any DSA delay on the watermark legs is observable" is false in the common-mode case, and the design
+needs one of: **(a)** an operational rule that the two DSAs are never stepped together, or **(b)** each DSA's
+delay-vs-setting characterised and recorded once — the same pad-step test handed to Caleb for the antenna leg covers
+it. Stated that way the argument survives and has a mechanism.
+
+**The design rule, correctly labelled:** fixed attenuation where the delay is **unobservable** (upstream of the
+injection point); DSAs only where a setting change is either observable (one watermark leg at a time) or
+characterised once (both).
 
 ## 3 · Bob's second question: does 8-bit dynamic range deafen us to the LPTVs near Willis and Hancock, and would a DSA on the antenna path let us hear both?
 
@@ -108,9 +125,9 @@ UHF-only comb branch — which does not replace the pad.
 
 | leg | attenuation | why |
 |---|---|---|
-| antenna → combiner | **fixed pad, per site, per band**; 0/10/20 dB jumper footprint; sized from first light's AGC back-off; stepped after install | the path whose delay we calibrate — a setting-dependent delay here is unobservable; and the IMD it cures is present at every tune, so it never needs to change between tunes |
-| comb → combiner | **DSA** (PE4312, as designed) plus **spectral shaping** so MF is padded more than UHF | the watermark's delay is observable in every capture (comb vs PPS); the 1/n rolloff, not the level, is what loses UHF |
-| PPS → combiner | **DSA** (as designed) | same observability argument |
+| antenna → combiner | **fixed pad, per site, per band**; 0/10/20 dB jumper footprint; sized from first light's AGC back-off; stepped after install | **upstream of the injection point, outside the calibrated path** — a setting-dependent delay here is unobservable (Caleb's correction, §2); and the IMD it cures is present at every tune, so it never needs to change between tunes |
+| comb → combiner | **DSA** (PE4312, as designed) plus **spectral shaping** so MF is padded more than UHF | the watermark's delay is observable in every capture **differentially** (comb vs PPS, one leg at a time); a common-mode step on both legs is NOT, so never step both together or characterise each once (lead's caveat, §2); the 1/n rolloff, not the level, is what loses UHF |
+| PPS → combiner | **DSA** (as designed) | same differential-observability argument, same common-mode caveat |
 | tuner gain | per tune, floor at 0 dB for UHF at hot sites (`nightscan` change pending, with a change notice) | makes levels honest; cannot recover the comb, since it scales comb and TV alike |
 
 **What we give up:** weak-signal reach at hot sites that was already gone to the AGC, and 0 dB at quiet sites,
