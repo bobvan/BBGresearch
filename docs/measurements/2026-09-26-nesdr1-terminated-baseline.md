@@ -1,5 +1,19 @@
 # NESDR SMArt v5 terminated baseline — and why this is now step one for any receiver
 
+> ⚠ **AMENDED 2026-10-03 (Caleb): THIS BASELINE WAS TAKEN ON THE UNWIRED BRANCH.** It was captured on
+> `direct=1` (the I branch). The ADC-liveness sweep of 2026-09-27 (`tools/adcsweep.py`,
+> `2026-09-27-nesdr1-wired-branch-is-Q.md`) established that on the NESDR SMArt v5 **only the Q branch
+> (`direct=2`) is wired**, and that `direct=1` reads a dead constant from 2 MHz up. So the "clean
+> terminated spectrum" below — the −115 to −127 dB floors, the "no birdie stands clear" verdict — is
+> the noise of an unconnected pin, not of the receiver's HF front end. **The method decision in the next
+> section stands and is the durable part; the numbers do not.** Every table on this page is void as a
+> characterization of NESDR1 and must be re-taken on `direct=2`; the `birdies/rtl-NESDR1-2026-09-26T*`
+> records on the host are records of nothing. Found 2026-10-03 while planning terminated baselines for
+> new dongles — which is why the first step for ANY new receiver is now: **prove the wired branch by ADC
+> liveness (no comb, no antenna), THEN baseline it terminated on that branch.** A dead pin gives a
+> beautifully clean baseline.
+
+
 **2026-09-26, FoB0.** NooElec NESDR SMArt v5, serial `NESDR1`, **direct sampling on the I
 branch** (`direct=1`), **50 Ω terminator at the dongle**, 2.4 MS/s, 2²¹ samples, 3 repeats per
 window, six windows covering **0–14.4 MHz**. Runtime **34 s**. Persisted on the measurement host
