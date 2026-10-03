@@ -21,7 +21,22 @@ PRE-REGISTERED (vendor claim, doclib nesdr-smart-sdr): the SMArt v5 does "HF rec
 RTL-SDR v3. So NESDR1 direct=1 should be LIVE across 0.5-14 MHz. Dying above ~1 MHz contradicts the
 vendor, which is what makes it a fault rather than a limit.
 """
-import sys, time, statistics as st
+import sys, argparse
+
+# ---- CLI FIRST: --help must not touch hardware. ----
+ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+ap.add_argument("--serial", nargs="+", default=["BBG0", "NESDR1"],
+                help="dongle serials to sweep (EEPROM serial, not index). Include a KNOWN-wired dongle as the "
+                     "positive control and a known-unwired branch as the negative control where you can")
+ap.add_argument("--branches", nargs="+", type=int, choices=[1, 2], default=[1, 2])
+ap.add_argument("--tunes", type=float, nargs="*", help="Hz; default 0.5-14 MHz, nine points")
+ap.add_argument("--holder", default="caleb-adcsweep")
+ap.add_argument("--control", default="BBG0:1",
+                help="serial:branch of a KNOWN-UNWIRED pin, for the 'what does unwired look like' comparison; "
+                     "'none' to skip")
+args = ap.parse_args()
+
+import time, statistics as st
 sys.path.insert(0, "/home/bob/tools"); sys.path.insert(0, "/home/bob")
 import numpy as np
 import require_signals as RS
@@ -29,7 +44,7 @@ from radiolock import radio as _radio
 from rtldirect import Rtl, serial_of, _lib
 
 RATE = 2.048e6
-TUNES = [0.5e6, 1.0e6, 2.0e6, 3.0e6, 5.0e6, 7.0e6, 10.0e6, 12.0e6, 14.0e6]
+TUNES = args.tunes if args.tunes else [0.5e6, 1.0e6, 2.0e6, 3.0e6, 5.0e6, 7.0e6, 10.0e6, 12.0e6, 14.0e6]
 found = {serial_of(i): i for i in range(_lib.rtlsdr_get_device_count())}
 
 def op(x):
@@ -44,19 +59,20 @@ def cap(serial, direct, tune):
     try: return RX.capture(int(RATE * 1.0))[0]
     finally: RX.close()
 
-LEGS = [("BBG0",   2, "Blog V3 Q  -- POSITIVE control, known wired"),
-        ("BBG0",   1, "Blog V3 I  -- NEGATIVE control, known UNWIRED"),
-        ("NESDR1", 1, "SMArt v5 I -- the branch the vendor says does HF"),
-        ("NESDR1", 2, "SMArt v5 Q -- the other one")]
+LEGS = [(s, b, f"{s} direct={b}") for s in args.serial for b in args.branches]
 
 print("== direct-sampling ADC liveness sweep, 2.048 MS/s, 1 s per point ==")
 print("   codes = distinct ADC codes (min of I,Q). 1-2 = stuck converter. Many = a live front end.")
-print("   RULE 2: pins established and recorded below; no comb or antenna is required for this test.")
-with _radio("bbgresearch-caleb-b6", "ADC liveness sweep, both dongles, both branches", device="comb"), \
-     _radio("bbgresearch-caleb-b6", "ADC sweep", resource="rtl=BBG0"), \
-     _radio("bbgresearch-caleb-b6", "ADC sweep", resource="rtl=NESDR1"):
-    est = RS.establish("/dev/ptp0", 32000.0, 1.0, sdpout="/home/bob/tools/sdpout.py")
-    print(f"   pins: {est['pins_readback']}")
+print("   No comb and no antenna are required; pins are read, not re-armed (re-arming moves the epoch).")
+import contextlib
+with contextlib.ExitStack() as stack:
+    for s in args.serial:
+        stack.enter_context(_radio(args.holder, "ADC liveness sweep", device=f"rtl-{s}"))
+    try:
+        pins = open("/sys/class/ptp/ptp0/pins/SDP0").read().split() + open("/sys/class/ptp/ptp0/pins/SDP1").read().split()
+    except Exception:
+        pins = "n/a"
+    print(f"   pins (READ-ONLY, not established -- this test needs no comb): {pins}")
     res = {}
     for serial, direct, label in LEGS:
         if serial not in found:
@@ -70,16 +86,18 @@ with _radio("bbgresearch-caleb-b6", "ADC liveness sweep, both dongles, both bran
             print(f"      {t/1e6:9.1f}  {c:5d}  {rl:8.2f}  {pk:7.4f}  {v}")
 
 print("\n   == what does UNWIRED look like?  (the control) ==")
-bc = [res[("BBG0", 1, t)][0] for t in TUNES if ("BBG0", 1, t) in res]
-nc = [res[("NESDR1", 1, t)][0] for t in TUNES if ("NESDR1", 1, t) in res]
-gc = [res[("BBG0", 2, t)][0] for t in TUNES if ("BBG0", 2, t) in res]
-if bc and nc and gc:
-    print(f"   BBG0 Q  (wired)    codes {min(gc)}..{max(gc)}")
-    print(f"   BBG0 I  (UNWIRED)  codes {min(bc)}..{max(bc)}")
-    print(f"   NESDR1 I           codes {min(nc)}..{max(nc)}")
-    if min(bc) >= 8:
-        print("   -> an UNWIRED pin still returns NOISE, so a dead constant is NOT 'unwired'.")
-        print("      Any NESDR1 tune showing 1-2 codes is a FAULT, per the vendor's own HF claim.")
+if args.control != "none":
+    cs, cb = args.control.split(":"); cb = int(cb)
+    bc = [res[(cs, cb, t)][0] for t in TUNES if (cs, cb, t) in res]
+    if bc:
+        print(f"   {cs} direct={cb} (declared UNWIRED control)  codes {min(bc)}..{max(bc)}")
+        print("   -> " + ("an UNWIRED pin still returns NOISE: a dead constant elsewhere is a FAULT, not unwired."
+                          if min(bc) >= 8 else
+                          "an unwired pin reads a near-constant (MEASURED 2026-09-27: 1 code, 0.71 LSB at every tune).\n"
+                          "      A dead constant on another dongle therefore means UNWIRED *or* faulty; only the\n"
+                          "      FREQUENCY DEPENDENCE separates them (uniformly stuck = unwired; live-then-cut = fault)."))
     else:
-        print("   -> an unwired pin ALSO reads near-constant, so the signature CANNOT separate")
-        print("      'unwired' from 'faulty'. INCONCLUSIVE -- do not call NESDR1 faulty on this.")
+        print(f"   control {args.control} not swept (not attached or not in --serial/--branches)")
+for s in args.serial:
+    live = [b for b in args.branches if all(res.get((s, b, t), (0,))[0] >= 8 for t in TUNES if (s, b, t) in res) and any((s, b, t) in res for t in TUNES)]
+    print(f"   {s}: branches LIVE at every tune -> {live if live else 'NONE'}   (record in radios.json direct_branch with basis 'adcsweep <date>')")
