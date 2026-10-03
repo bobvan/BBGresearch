@@ -81,10 +81,31 @@ needed, and the process boundary is what gives the guarantee a reload cannot. Me
 fact and chrony's capabilities are **documented behaviour** to verify on install (`leapsectz right/UTC` needs tzdata's
 `right/` files); the failure-domain argument is **measured** on this project; the socket protocol is **proposed**.
 
-## 6 · Open
+## 6 · Review by the homelab's ntp agent, 2026-10-03 (checked on a Debian 13 host, not from memory)
 
-- chrony's advertised root dispersion cannot see bbgld's **holdover** uncertainty (a coasting PHC reads cleanly).
-  Candidate: bbgld feeds a SOCK refclock carrying its own dispersion instead of chrony reading the PHC directly.
+- **Hard blocker, fixed:** `leapsectz right/UTC` fails on a stock node — tzdata 2026b ships no `right/` zones (moved
+  to `tzdata-legacy`). Both configs now use `leapseclist /usr/share/zoneinfo/leap-seconds.list`, which stock tzdata
+  does ship; keep it non-expired. Verify on install that chrony 4.6 honours it for the refclock `tai` conversion.
+- `ntstrustedcerts <ID>` + `certset <ID>` is correct 4.x syntax for pinning our CA on some sources while public ones
+  use the system store; the pin is only as good as the CA actually having issued each server's `ntsservercert`.
+- `prefer`/`trust` are no-ops while every network source is `noselect`; `require` is the one doing the work. Kept.
+- Serving half fine; `ntsdumpdir` must be writable by `_chrony`; i210 TX timestamping is single-entry so some served
+  packets fall back to software stamps under a burst; `hwtimestamp` only reads the PHC, so single-writer holds.
+- **Design point the lead had missed — liveness coupling, and it decides the production refclock.** With a direct PHC
+  refclock, a *crashed* bbgld leaves a coasting PHC that still reads cleanly, so chrony serves stale time with low
+  dispersion: this morning's "dead half behind a green light", relocated into chrony. With a **SOCK refclock fed by
+  bbgld**, served-time confidence is coupled to bbgld's liveness and its self-assessed confidence: bbgld withholds
+  samples when holdover σ exceeds the trust threshold, dispersion grows with age, the source times out, serving stops.
+  SOCK samples carry no σ, so uncertainty is expressed by gating the feed; bbgld hands chrony UTC using the live leap
+  offset it already has from GNSS, so the refclock `tai` conversion disappears. Cost accepted: bbgld becomes a hard
+  dependency of REALTIME discipline — correct, it is the authority. **Agreed by the lead; Bob to decide.** Proposed
+  sequence: PHC refclock for bring-up (prove the plumbing), SOCK before relying on holdover behaviour. Note this
+  reinstates, in a safer form, the "bbgld writes a refclock feed" element of Plan B — the ntp agent's argument is what
+  makes that cost worth paying, and §5's heartbeat rule ("the owner of the PHC must expose the age of its own error
+  signal") is the same principle: here chrony is the consumer of that signal.
+
+## 7 · Open
+
 - Veto authority for NTS arms (one flags; two independent agree to veto a step — proposed, not decided).
 - Review of both configs by the homelab's ntp agent before anything is installed; chrony is a departure from the
   homelab's ntpsec and the agent has already caught two errors on the trust page.
