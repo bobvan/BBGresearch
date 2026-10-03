@@ -129,7 +129,56 @@ not a weak one**. This confirms what the run plan carried in: BBG0's UHF comb li
 keeps its MF path clean, and at FoB1 the U leg's is swamped by the higher floor. **A UHF comb reference is not
 available on either leg at FoB1** in this configuration; the `uhfcombfold` comparison against run5/run6 at 519 MHz
 therefore has nothing to compare and is not made. Any UHF timing claim at FoB1 needs a chain change (less pad on
-one leg, or a UHF-only injector path), which is a Caleb question.
+one leg, or a UHF-only injector path), which is a Caleb question. **⚠ See §3d, same day: the mechanism stated here is incomplete — it is
+the TV signal's own power and the dongle's dynamic range, measured, and the fix is on the antenna leg.**
+
+### 3d · ⚠ AMENDED 2026-10-02 (same day, Bob's question): the UHF comb is lost to DYNAMIC RANGE, not to a "higher floor"
+
+Bob: *"Do I understand correctly that we saw a UHF comb at FoB0 only because the UHF signal levels were lower
+here? That doesn't seem right unless the difference is close to the dynamic range of the dongles."* The
+objection is correct and §3c's wording was wrong in a way that hid the mechanism: the **7–14 dB** figure was
+measured in *other* bands (FM, VOR/air, 731–739 MHz), not in ch22, and "swamped by the floor" conflated two
+things. Measured, same tool, same tune, both runs, with the gain `nightscan` actually commanded:
+
+| ch22, 519 MHz | run7 FoB0 | run9 FoB1 | Δ at the antenna port (level − gain) |
+|---|---|---|---|
+| **NESDR1** (14.4 cm UHF whip, U leg) gain | 29.7 dB, all 179 | **15.7 dB** (199 of 278), 16.6 (78) | backed off **−14 dB** |
+| NESDR1 ADC peak, median / max | 0.44 / 0.67 | **0.82 / 1.00** | **still at the rail** after the back-off |
+| NESDR1 in-channel floor | 7.47 | 22.94 | **+29 dB** |
+| NESDR1 on-grid (comb) | 23.06 | 23.94 (= floor) | comb fixed at the port ≈ −6.6; floor now +7.2 → **comb 14 dB under the floor** |
+| NESDR1 contrast | **15.68** dB, 179/179 above gate | **0.98** dB, 0/278 | |
+| **BBG0** (72 cm whip, L leg, 20 dB comb pad) gain | 29.7 | **25.4** (276 of 278) | backed off −4 dB |
+| BBG0 ADC peak, median / max | 0.15 / 0.26 | 0.66 / 1.00 | railing on some captures |
+| BBG0 in-channel floor | 4.43 | 21.31 | **+21 dB** |
+| BBG0 contrast | 3.89 dB (already below the 8 dB gate at FoB0) | 0.43 dB | |
+
+**Reading.** The *in-channel* power at ch22, referred to the antenna port, is **~29 dB higher at FoB1 on the UHF
+whip and ~21 dB higher on the long whip** — far more than the +5 / +11 dB "median pilot over median" of §3b,
+because that figure is a *within-channel ratio* (pilot over the channel's own 8VSB floor) and moves little when
+the whole channel rises together (ch22 pilot-over-median: 16.8 → 19.9 on NESDR1). Two consequences, both
+measured, and both are what Bob's question predicts:
+
+1. **The floor the comb competes with *inside* a TV channel is the 8VSB payload**, which is noise-like across the
+   6 MHz. The injected comb is at a fixed level at the port; the payload rose 29 dB; a line that stood 15.7 dB
+   above it at FoB0 now sits ~14 dB below it. That is not a weaker comb and not a noisier receiver — it is a
+   stronger *occupant*.
+2. **It is the dongle's dynamic range.** `nightscan` backed NESDR1's gain off by 14 dB to avoid clipping and the
+   ADC **still** reads a median peak of 0.82 and hits 1.00 — an 8-bit converter with the whole 6 MHz of a strong
+   8VSB signal in it has nothing left over for a line 14 dB under that signal. Gain cannot help: it scales comb
+   and TV together.
+
+**So the FoB0 UHF comb detections were conditional on FoB0's weak UHF signals**, and the §3c sentence "BBG0's
+UHF comb was spent on the 20 dB pad … the U leg's is swamped by the floor" stands only for BBG0; for NESDR1 the
+comb was fine at FoB0 (15.7 dB over gate) and is lost at FoB1 to the TV signal itself. **The fix direction
+follows:** padding the *comb* lower (as the level budget does for MF cleanliness) is the wrong lever here, and so
+is receiver gain. What raises comb-over-TV at the port is **attenuating the ANTENNA leg before the combiner**
+(FoB1 has ~29 dB of TV to spare on ch22) or **raising the comb level at UHF** (a UHF-only injector path). Either
+is a chain change — Caleb's remit — and this table is its requirement.
+
+**Caveat this adds to §3b:** with ADC peaks at the rail on ch22 at FoB1 (NESDR1 median 0.82, max 1.00 at the
+lowest usable gain), some FoB1 UHF captures are **compressed**, so the wider within-run pilot spread I called
+"multipath, assumed" may be partly clipping. Levels on the strongest FoB1 channels are therefore lower bounds, and
+availability (a threshold) survives where level does not. §3b's channel counts stand; its dB figures carry this.
 
 ## 4 · What this run settles, and what it does not
 
