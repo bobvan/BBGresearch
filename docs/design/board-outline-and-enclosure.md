@@ -159,6 +159,9 @@ side with the oscillator per the placement rule above, and both are DNP-able.
      f_beat = 28.8 MHz · | adj + ε_XO − ε_d |        (29.0 Hz per ppm of difference)
    ```
 
+   (GLOSSARY, 2026-10-02: this quantity is now the symbol **f_sb**, the sampling-clock beat sideband; `f_beat` is
+   kept here as written that morning. f_m, the PHC-only sawtooth rate, is the other sideband and is receiver-independent.)
+
    where `adj + ε_XO` is the PHC's net rate error and `ε_d` the SDR crystal's. The comb's edge-quantization
    structure beats against the SDR's sampler and lands as a sideband on **every** comb line, −6 to −10 dBc
    at `adj = 0`. It is irreducible by disciplining the PHC: discipline sets `adj + ε_XO → 0`, which parks the
