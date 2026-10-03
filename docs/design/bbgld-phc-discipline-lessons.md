@@ -351,3 +351,22 @@ holdover and servo performance **across a dawn**, never only through the small h
 - `docs/design/phc-phase-vs-syntonization.md` — design A, frequency-only steering.
 - [[bbg-kf-multiarm]], [[dont-hand-roll-phc-discipline]], [[pi-squelch-holds-the-integral]],
   [[ts2phc-wrong-second-trap]], [[extint-squelch-is-a-comparison]], [[bbg-research-control-loop]].
+
+### 2026-10-03 — a daemon half can die while the other half keeps answering (measured on the skeleton itself)
+
+`bbgld.py` ran on MadHat for 11 days and served `/api/state` throughout. The state it served was from
+**2026-09-28 00:04Z**. The u-blox had been unplugged that night and re-enumerated (`ttyACM1` → `ttyACM2`); the KF
+thread kept its fd to `/dev/ttyACM1 (deleted)`, on which `read()` returns EOF instantly, so `tm2_stream(fd, 3600)`
+**spun at 100 % of a core for five days** (631,000 s of CPU), yielding nothing, raising nothing, never calling
+`snapshot()`. The HTTP thread answered every request with the last blob; the page rendered it with the "live" pill
+green, because "live" meant *the EventSource is connected*, not *the measurement is fresh*. `~/bbgld.log` was 66
+bytes from a week before. Survey found it from the served `t` field while answering Bob's question about the skeleton.
+
+**What bbgld must therefore have, now in the skeleton and selftested on constructed faults:** (1) the measurement
+loop reopens its source on any fault and treats *a window with no events* as a fault (short windows; a dead fd cannot
+be told from silence any other way); (2) a **heartbeat independent of the measurement thread** that advances `STATE.t`
+and publishes the **age of the last EXTINT**, so a stuck thread shows as a growing number; (3) the page turns the pill
+**red on the state, not on the socket**; (4) every fault is logged with a timestamp — a loop that stops must leave a
+line; (5) the receiver is opened by its **by-id** path, which survives re-enumeration. Generalisation for the daemon
+proper: **the owner of the PHC must expose the age of its own error signal**, or the clock it steers can free-run for
+days behind a green light. Same lesson as `ts2phc-silent-failure`, one layer up.

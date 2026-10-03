@@ -35,7 +35,29 @@ sys.path.insert(0, HERE)
 from bbgkf import BBGKalman, Arm, accest_to_sigma, prioritise, holdover_phase_sd
 
 STATE = {"t": 0.0, "clock": {}, "arms": [], "notes": [], "source": "none",
-         "holdover": {}, "queue": []}
+         "holdover": {}, "queue": [],
+         # Liveness of the measurement half, separate from the HTTP half. Added 2026-10-03 after
+         # the daemon served a 2026-09-28 snapshot for five days with a green "live" pill: the
+         # u-blox was unplugged, its tty node deleted, and the KF thread spun at 100 % of a core
+         # on instant EOF reads of a dead fd -- never yielding, never erroring, never updating
+         # STATE -- while the server thread answered every request with the stale blob. The UI
+         # rendered whatever STATE held, so nothing was red. Same family as "health is recent log
+         # output, not systemctl": a process being up says nothing about the thread that matters.
+         "loop": {"state": "starting", "serial": None, "extint_age_s": None, "restarts": 0,
+                  "last_error": None, "updated": 0.0}}
+STALE_S = 5.0          # EXTINT is 1 Hz; this many seconds without one is a fault, not a gap
+BY_ID = "/dev/serial/by-id/usb-u-blox_AG_-_www.u-blox.com_u-blox_GNSS_receiver-if00"
+
+
+def log(msg):
+    """Timestamped, flushed: the launch redirects stdout to ~/bbgld.log, and a loop that
+    stops MUST leave a line there -- the 09-28 death left a 66-byte log from a week earlier."""
+    print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()) + "  " + msg, flush=True)
+
+
+def set_loop(**kw):
+    with LOCK:
+        STATE["loop"].update(kw); STATE["loop"]["updated"] = time.time()
 
 # The observation list: Bob's boundary between the two halves of bbgld. The prioritiser
 # writes it; a scheduler (not written) would consume it as SDRs go idle. `secs` is the
@@ -125,14 +147,74 @@ def kf_loop(serial, fake):
             snapshot(); time.sleep(1.0)
     else:
         from tm2servo import tm2_stream, open_raw
-        fd = open_raw(serial)
-        while True:
-            for ph, acc, ok, *_ in tm2_stream(fd, 3600):
-                kf.predict(1.0)
-                if ok:
-                    y, _ = kf.update("extint", ph, accest_to_sigma(acc))
-                    last["extint"], innov["extint"] = time.time(), y
-                snapshot()
+        threading.Thread(target=ticker, args=(last,), daemon=True).start()
+        run_hardware(serial, kf, last, innov, snapshot, open_raw, tm2_stream)
+
+
+def run_hardware(serial, kf, last, innov, snapshot, open_raw, tm2_stream,
+                 window_s=10.0, backoff_s=2.0, max_restarts=None):
+    """Feed the EXTINT arm from the receiver and SURVIVE the receiver going away.
+
+    tm2_stream(fd, secs) is a generator that runs for `secs` and yields per TIM-TM2.  On a tty
+    whose device node was removed, read() returns EOF instantly, so the generator spins for
+    `secs` yielding NOTHING and raising NOTHING.  Hence: short windows, and a window with zero
+    yields is treated as a fault -- close, log, back off, reopen (by-id path survives
+    re-enumeration; /dev/ttyACMn does not).  Any exception is logged with its text, never
+    swallowed, and the loop continues.  `max_restarts` exists for the selftest only."""
+    restarts = 0; fd = None
+    while True:
+        try:
+            fd = open_raw(serial)
+            set_loop(state="ok", serial=str(serial), last_error=None)
+            log(f"EXTINT source open: {serial}")
+            while True:
+                got = 0
+                for ph, acc, ok, *_ in tm2_stream(fd, window_s):
+                    got += 1
+                    kf.predict(1.0)
+                    if ok:
+                        y, _ = kf.update("extint", ph, accest_to_sigma(acc))
+                        last["extint"], innov["extint"] = time.time(), y
+                    snapshot()
+                if got == 0:
+                    raise OSError(f"no TIM-TM2 in {window_s:g} s on {serial}: EOF spin or receiver gone")
+        except Exception as e:
+            restarts += 1
+            set_loop(state="reopening", last_error=f"{type(e).__name__}: {e}", restarts=restarts)
+            log(f"EXTINT loop fault #{restarts}: {type(e).__name__}: {e} -- reopening in {backoff_s:g} s")
+            try:
+                if fd is not None: os.close(fd)
+            except Exception:
+                pass
+            fd = None
+            publish()
+            if max_restarts is not None and restarts >= max_restarts:
+                return restarts
+            time.sleep(backoff_s)
+
+
+def tick_once(last, stale_s=STALE_S, now=None):
+    """One heartbeat: advance STATE.t and the EXTINT age even when no event arrives, so a stuck
+    measurement thread shows as a growing age and a red pill instead of a frozen snapshot."""
+    now = time.time() if now is None else now
+    age = None if last.get("extint") is None else now - last["extint"]
+    with LOCK:
+        L = STATE["loop"]
+        L["extint_age_s"] = age
+        if L["state"] in ("ok", "stale"):
+            L["state"] = "stale" if (age is None or age > stale_s) else "ok"
+        STATE["t"] = now
+    publish()
+    return STATE["loop"]["state"]
+
+
+def ticker(last):
+    while True:
+        try:
+            tick_once(last)
+        except Exception as e:          # the heartbeat must not die quietly either
+            log(f"ticker fault: {type(e).__name__}: {e}")
+        time.sleep(1.0)
 
 
 PAGE = """<!doctype html><meta charset=utf-8>
@@ -160,6 +242,7 @@ font-variant-numeric:tabular-nums;font-family:ui-monospace,Menlo,monospace}
 .pill{display:inline-block;font:600 10px/1 ui-sans-serif;letter-spacing:.05em;
 padding:4px 7px;border-radius:99px;border:1px solid var(--line);color:var(--mut)}
 .pill.live{color:var(--ok);border-color:var(--ok)}
+.pill.dead{color:#fff;background:#c0392b;border-color:#c0392b}
 ul{margin:14px 0 0;padding-left:18px;color:var(--mut);font-size:12px}
 </style>
 <h1>bbgld &middot; clock state <span id=st class="pill">connecting</span></h1>
@@ -180,7 +263,10 @@ function render(s){
  const c=s.clock;
  clock.innerHTML=card('phase',f(c.phase_ns,1)+' ns','&plusmn; '+f(c.phase_sd,2))
   +card('frequency',f(c.freq_ppb,2)+' ppb','&plusmn; '+f(c.freq_sd,2))
-  +card('source',s.source,'passive');
+  +card('source',s.source,(s.loop&&s.loop.last_error)?('ERROR: '+s.loop.last_error):(s.loop&&s.loop.extint_age_s!=null?('EXTINT '+f(s.loop.extint_age_s,1)+' s ago'):'passive'));
+ const L=s.loop||{}; const bad=L.state!=='ok';
+ st.textContent=bad?(L.state+(L.extint_age_s!=null?' · EXTINT '+f(L.extint_age_s,0)+' s ago':'')):'live';
+ st.className='pill '+(bad?'dead':'live');
  arms.innerHTML=s.arms.map(a=>{
   const unfed=a.last_s===null;
   return `<tr class=${unfed?'un':''}><td class=nm>${a.name}</td><td>${a.kind}</td>
@@ -197,7 +283,7 @@ function render(s){
  notes.innerHTML=s.notes.map(n=>`<li>${n}</li>`).join('');
 }
 const es=new EventSource('/api/stream');
-es.onopen=()=>{st.textContent='live';st.className='pill live'};
+es.onopen=()=>{st.textContent='connected';st.className='pill'};  // render() decides live/dead from s.loop
 es.onerror=()=>{st.textContent='reconnecting';st.className='pill'};
 es.onmessage=e=>render(JSON.parse(e.data));
 </script>"""
@@ -243,14 +329,56 @@ class H(BaseHTTPRequestHandler):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8787)
-    ap.add_argument("--serial", default="/dev/ttyACM1")
+    ap.add_argument("--serial", default=BY_ID,
+                    help="receiver tty; default is the by-id path, which survives re-enumeration")
     ap.add_argument("--fake", action="store_true", help="simulate the EXTINT arm")
+    ap.add_argument("--selftest", action="store_true", help="prove the loop survives a dead receiver")
     a = ap.parse_args()
+    if a.selftest:
+        _selftest(); return
     threading.Thread(target=kf_loop, args=(a.serial, a.fake), daemon=True).start()
     srv = ThreadingHTTPServer(("0.0.0.0", a.port), H)
     print(f"bbgld monitoring on http://0.0.0.0:{a.port}/   (KF only; no steering)",
           flush=True)
     srv.serve_forever()
+
+
+def _selftest():
+    """Three constructed faults, each of which the 2026-09-28 code would have passed silently."""
+    import io, contextlib
+    kf = BBGKalman([Arm("extint", 2.19, bias=False)]); last = {"extint": None}; innov = {"extint": None}
+    snaps = []
+    def snapshot(): snaps.append(time.time())
+    # A. EOF spin: the stream yields twice, then every window yields nothing.
+    calls = [0]
+    def stream_eof(fd, secs):
+        calls[0] += 1
+        if calls[0] == 1:
+            yield (12, 15, True); yield (-7, 15, True)
+        time.sleep(min(secs, 0.05))      # a dead fd "runs" the window and yields nothing
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        n = run_hardware("/dev/fake0", kf, last, innov, snapshot, lambda s: 3, stream_eof,
+                         window_s=0.1, backoff_s=0.01, max_restarts=2)
+    assert n == 2 and STATE["loop"]["state"] == "reopening", (n, STATE["loop"])
+    assert "no TIM-TM2" in STATE["loop"]["last_error"] and "no TIM-TM2" in out.getvalue(), out.getvalue()
+    assert len(snaps) == 2, len(snaps)
+    print("  A. dead-fd EOF spin -> fault logged, reopen attempted, state 'reopening'   PASS")
+    # B. open fails (receiver unplugged, node gone): loop logs, backs off, keeps going.
+    def open_missing(s): raise FileNotFoundError(2, "No such file or directory", s)
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        n = run_hardware(BY_ID, kf, last, innov, snapshot, open_missing, stream_eof,
+                         window_s=0.1, backoff_s=0.01, max_restarts=3)
+    assert n == 3 and "FileNotFoundError" in STATE["loop"]["last_error"] and out.getvalue().count("fault #") == 3
+    print("  B. receiver node missing -> 3 logged faults, loop still alive               PASS")
+    # C. heartbeat: an EXTINT 10 s old turns the state 'stale' and exposes the age.
+    set_loop(state="ok"); last["extint"] = time.time() - 10.0
+    st = tick_once(last, stale_s=STALE_S)
+    assert st == "stale" and 9.9 < STATE["loop"]["extint_age_s"] < 11, STATE["loop"]
+    last["extint"] = time.time(); assert tick_once(last) == "ok"
+    print("  C. heartbeat: 10 s without EXTINT -> 'stale' with age; fresh -> 'ok'        PASS")
+    print("selftest OK -- the 09-28 silent spin is now a logged fault, a reopen, and a red pill")
 
 
 if __name__ == "__main__":
