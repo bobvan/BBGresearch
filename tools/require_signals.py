@@ -389,7 +389,7 @@ def arm(dev, pin, chan, freq, sdpout="sdpout.py", sudo=True):
 
 
 def establish(dev, comb_hz=32000.0, pps_hz=1.0, comb_pin=(1, 1), pps_pin=(0, 0),
-              sdpout=None, release="sdprelease.py", sudo=True, settle=1.0):
+              sdpout=None, release="sdprelease.py", sudo=True, settle=1.0, release_extts_chan=None):
     """SET every pin this bench's results depend on, then return what was set. RULE 2 (Bob).
 
     RULE 1 says do not trust YOUR OWN claim about hardware -- arm it and prove it from the RF.
@@ -438,9 +438,24 @@ def establish(dev, comb_hz=32000.0, pps_hz=1.0, comb_pin=(1, 1), pps_pin=(0, 0),
             + ", ".join(missing)
             + ". Nothing has been released, so the bench is exactly as you found it. "
               "Pass sdpout=<absolute path> or run with the tools dir intact.")
+    # ⚠ 2026-10-03 (MadHat, 03:01:57Z): the release helper BORROWS an EXTTS channel to clear the
+    # output-enable bit, and its old default (ch0) stole SDP2's channel from ts2phc -- the servo
+    # went silent and the PHC free-ran.  "Releases pins 0 and 1" named the pins and not the
+    # channel.  sdprelease now reads the pin table and refuses rather than steal; this loop used to
+    # DISCARD its exit status and output (capture_output, never read) -- a refusal would have been
+    # invisible and arm() would have proceeded.  Now a refusal aborts BEFORE anything is armed.
+    release_log = []
     for pin in sorted({comb_pin[0], pps_pin[0]}):
-        subprocess.run((["sudo"] if sudo else []) + [sys.executable, rel, dev, "--pin", str(pin)],
-                       capture_output=True, text=True)
+        cmd = (["sudo"] if sudo else []) + [sys.executable, rel, dev, "--pin", str(pin)]
+        if release_extts_chan is not None:
+            cmd += ["--extts-chan", str(release_extts_chan)]
+        p = subprocess.run(cmd, capture_output=True, text=True)
+        release_log.append(f"--pin {pin} rc={p.returncode}\n{p.stdout}{p.stderr}")
+        if p.returncode != 0:
+            raise SignalAbsent(
+                f"establish() ABORTED: sdprelease refused to release SDP{pin} (rc={p.returncode}). "
+                f"Nothing armed; pins released so far: {[int(x.split()[1]) for x in release_log[:-1]]}.\n"
+                + p.stdout + p.stderr)
     arm(dev, pps_pin[0], pps_pin[1], pps_hz, sdpout, sudo)
     arm(dev, comb_pin[0], comb_pin[1], comb_hz, sdpout, sudo)
     time.sleep(settle)
@@ -448,6 +463,7 @@ def establish(dev, comb_hz=32000.0, pps_hz=1.0, comb_pin=(1, 1), pps_pin=(0, 0),
     est = {"established": {"comb": {"pin": comb_pin[0], "chan": comb_pin[1], "hz": comb_hz},
                            "pps": {"pin": pps_pin[0], "chan": pps_pin[1], "hz": pps_hz}},
            "pins_readback": state,
+           "release_log": release_log,
            "warning": "pin state is DRIVER state; any igb reset zeroes TSAUXC/TSSDP and this "
                       "readback keeps printing PEROUT. It is necessary and not sufficient -- "
                       "prove from the RF (RULE 1)."}
