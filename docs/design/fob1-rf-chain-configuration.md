@@ -240,6 +240,52 @@ give: whether a marginal cell like BBG0's UHF drifts with temperature overnight.
 plan is to change nothing**: run7 is already collecting exactly what the question needs, it is night
 two of the open-once wedge experiment, and interrupting it would cost both.
 
+## FoB1 run9 (2026-10-02): the UHF comb is lost to DYNAMIC RANGE against ch22, and the lever is the ANTENNA leg
+
+**Survey's measurement, `combcell_series` at ch22 (519 MHz), run7 (FoB0) → run9 (FoB1), gain as nightscan commanded:**
+
+| | NESDR1 (14.4 cm UHF whip, U leg) | BBG0 (72 cm whip, L leg, 20 dB comb pad) |
+|---|---|---|
+| gain | 29.7 → **15.7 dB** (199/278), 16.6 (78) — backed off 14 dB | 29.7 → 25.4 |
+| ADC peak, median / max | 0.44 / 0.67 → **0.82 / 1.00 — still at the rail** | 0.15 / 0.26 → 0.66 / 1.00 |
+| in-channel floor | 7.47 → 22.94 — **+29 dB at the antenna port** | +21 dB at the port |
+| on-grid | 23.06 → 23.94 (= floor) | — |
+| contrast | **15.68 dB, 179/179 above gate → 0.98 dB, 0/278** | 3.89 → 0.43 (already under the 8 dB gate at FoB0) |
+
+**Reading (Survey's, and I agree with it):** the comb sits at a fixed level at the port. The 8VSB payload — noise-like
+across its 6 MHz, i.e. *the* floor a comb line competes with inside a TV channel — is **29 dB stronger** at FoB1 on the
+UHF whip. A line that stood 15.7 dB over it at FoB0 now sits ~14 dB under it, and an 8-bit converter with the whole
+6 MHz in it is railing at the lowest gain the run went to. **Gain cannot help: it scales comb and TV together.** Her run9
+page's earlier "swamped by a floor 7–14 dB higher" was from other bands and mis-stated the mechanism; its §3d now carries
+this table. Same family as the CLAUDE.md level rule: *comb versus a received signal is a BETWEEN ratio — pad it down* — and
+the thing to pad is the signal's leg, not the comb's.
+
+**Requirement (Caleb, the level budget being my instrument):** raise comb-over-TV at the antenna port by attenuating the
+**antenna leg before the combiner**. Two options, in order:
+
+1. **A fixed pad between the UHF whip and its combiner — start at 15 dB, not 20.** Arithmetic: ch22 has ~29 dB to spare,
+   the gate is 8 dB and FoB0's contrast was 15.7, so 15 dB restores ~16 dB of contrast with 14 dB of ch22 margin still in
+   hand, and leaves VHF on that leg (ch7–13 pilots, FM) less exposed than a 20 dB pad would. The pad goes **on the whip
+   side** — physically between the whip's SMA and the combiner, which on the FoB1 build means a barrel between the two
+   (photo page) — so the comb is untouched. **Then STEP it:** the ch22 in-channel floor must drop by the pad's value
+   (−15 dB expected); a pad value in this project's record has disagreed with the bench three times, so the number
+   is a claim until that step is seen. Check VHF availability on NESDR1 after, and if VHF pilots fall under the gate, the
+   pad is too large for a shared whip and option 2 is the answer.
+2. **A UHF-only injector path** — a high-passed comb branch injected at a higher level than the MF budget allows, so UHF
+   gets more comb without moving the MF level that the 15 pF cap and the 20 dB pad were set for. **This does not replace
+   option 1**: the converter is railing on the *TV*, and adding comb at UHF adds to a full converter. Option 1 buys the
+   headroom; option 2 then buys contrast if 15 dB of pad is not enough or costs VHF.
+
+**On nightscan's gain floor (Survey's tool; my opinion only):** the R820T step table in `nightscan.py` reaches **0.0 dB**;
+stopping at 15.7 was policy. For UHF at a strong site the floor should be allowed to 0.0 — it removes the compression
+(0.82 median peak is not a linear measurement, so run9's strongest-channel dB levels are lower bounds and some of the
+"multipath" spread is clipping, as her page now says) — **but it will not recover the comb**, because the ratio is
+unchanged by gain. Lower gain makes the numbers honest; the pad makes the comb findable.
+
+**What this changes in the record:** the "do not touch the pads" conclusion above was about the *comb* pads and the MF
+budget, and stands. This is a new element — attenuation on the **antenna** leg, per site and per band — which the
+level-budget doc now carries as its third element and the hardware notes carry as a per-leg provision.
+
 ## What is NOT established here
 
 - **These are contrasts, not levels.** The discriminant is on-grid minus mid-grid within one capture,

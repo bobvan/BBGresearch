@@ -219,6 +219,16 @@ side with the oscillator per the placement rule above, and both are DNP-able.
    temperature sensor if a heater is fitted; the offset value is a `bbgld` configuration item, logged beside
    `adj` and `ε_d` so the three can be separated afterwards.
 
+4. **Per-leg attenuation on the ANTENNA side of each combiner, settable** (Caleb, 2026-10-02, from Survey's run9
+   measurement at FoB1). A strong site puts a TV channel 29 dB hotter into the UHF whip than the lab did; the 8-bit
+   converter rails on the signal alone and the UHF comb goes under the in-channel floor, and gain cannot separate them.
+   The fix is a pad between the whip and the combiner — on the FoB1 bench prototype a barrel, 15 dB to start — which is
+   a **per-site, per-band** value. On the board: a pad footprint (or a digital step attenuator the daemon sets from the
+   measured in-channel floor) on each antenna leg *ahead of* the injection point, so the comb is never attenuated with
+   the signal; and provision for a **UHF-only injector branch** (a high-passed comb path at a higher level than the MF
+   budget permits) for the case where padding the signal costs VHF. Full arithmetic: `fob1-rf-chain-configuration.md`,
+   run9 section; `injector-level-budget.md`, third element.
+
 ## Open
 
 - Vent position, and therefore all parts placement, waits on the Pi mechanical drawing.
