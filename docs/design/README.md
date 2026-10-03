@@ -10,6 +10,7 @@ answer to change.
 | [indoor-commissioning-alternatives.md](indoor-commissioning-alternatives.md) | Two ways to commission an indoor clock's integer — fly a disciplined oven in, or transfer it in place from a neighbour within a radius — with the choice left to datacentre experiments |
 | [why-bps-is-television.md](why-bps-is-television.md) | Why a broadcast timing standard landed on television rather than radio — the economics, not the physics |
 | [board-outline-and-enclosure.md](board-outline-and-enclosure.md) | Why one board rather than a stack, and why the enclosure — not the fan — does the cooling |
+| [antenna-leg-attenuation-fixed-pad-not-dsa.md](antenna-leg-attenuation-fixed-pad-not-dsa.md) | DECIDED 2026-10-02: a fixed pad per site on the antenna leg, DSAs only on comb and PPS — the antenna path's delay is what we calibrate and a DSA's is unobservable there; near the full-power towers it is front-end IMD, not 8-bit range, that hides the LPTVs, and a fixed pad helps them 2 dB per dB |
 | [adc-clock-and-comb.md](adc-clock-and-comb.md) | The 500 kHz conversion clock and the ÷20 comb, measured on hardware against GPS |
 | [lan743x-as-an-i210-alternative.md](lan743x-as-an-i210-alternative.md) | Microchip LAN743x as the timing part: periodic outputs yes, external timestamps refused by the driver |
 | [ax88279-as-an-i226-alternative.md](ax88279-as-an-i226-alternative.md) | ASIX AX88279 USB 2.5GbE as the timing part: zero timing pins in the shipping driver |
