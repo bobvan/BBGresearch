@@ -114,3 +114,43 @@ and belongs in a quiet window with a change notice.
 - **The F9T's time mode is settable state nobody recorded** (Survey's bounded negative: zero hits in docs/,
   tools/, memory, NewHat's tools, run9 meta). It did not matter today because the tap excluded it; RULE 2 says
   it should have been in the record regardless.
+
+## ⚠ AMENDED 2026-10-03 02:55–03:00Z (lead) — thermal is MEASURED, and the accEst log now exists
+
+**1. The slow ramp is the crystal following the attic, measured.** The DS3231 logger started at 12:15Z gave 14.7 h of
+overlap with the servo (60 s grid, 880 points). **corr(adj, T_DS3231) = +0.967, slope +238.9 ppb/°C**, best at zero lag
+(0.962 at 5 min, 0.921 at 30 min). DS3231 swung **27.50–35.25 °C**; adj swung **26,212–27,899 ppb** — 1,690 ppb for
+7.75 °C, the same number. corr(adj, CPU temp) = +0.920. Hourly, UTC (err rms time-weighted):
+
+| hour | DS3231 °C | adj ppb | err rms ns | hour | DS3231 °C | adj ppb | err rms ns |
+|---|---|---|---|---|---|---|---|
+| 02 12Z | 28.95 | 26252 | 325 | 02 20Z | 34.92 | 27879 | 293 |
+| 02 13Z | 28.35 | 26212 | 331 | 02 21Z | 34.81 | 27899 | 176 |
+| 02 14Z | 28.62 | 26303 | 242 | 02 22Z | 33.90 | 27759 | 222 |
+| 02 15Z | 28.92 | 26411 | 450 | 02 23Z | 33.64 | 27512 | 139 |
+| 02 16Z | 29.95 | 26785 | 204 | 03 00Z | 31.33 | 27101 | 101 |
+| 02 17Z | 30.39 | 27169 | 176 | 03 01Z | 30.30 | 26800 | 242 |
+| 02 18Z | 33.16 | 27378 | 394 | 03 02Z | 29.60 | 26565 | 309 |
+| 02 19Z | 34.28 | 27676 | 329 | | | | |
+
+This is **24× the ~10 ppb/°C** that `2026-09-19-two-i210-crystal-comparison.md` quotes from
+`i226-phc-freq-control-verified` and uses to dismiss thermal ("needs ~2000 °C"); the 09-28 bring-up page had already
+flagged that figure as a correlation through ambient. 239 ppb/°C is the ordinary slope of an AT-cut crystal 5–10 °C off
+turnover, so the recorded figure is the one to re-examine. **Caveat, stated:** the DS3231 sits on the HAT stack, not on
+the NIC, so this is d(adj)/dT at the stack sensor and scales by the (unmeasured) ratio of the XO's own temperature swing
+to the sensor's. **What it does not explain:** in the 5–20 min band, adj rms 15.2 ppb against T rms 0.157 °C, corr only
+**+0.40** — at 239 ppb/°C the temperature would predict ~37 ppb, so the fast kicks are partly thermal at most; still open.
+Note the err-rms column does not track temperature level (worst at 15Z and 18Z, best at 00Z): the fast disturbance and
+the slow ramp are different things.
+
+**2. The accEst log exists from 02:57:07Z.** `servosup.sh` now launches `sudo env LOG=/home/bob/tm2servo-<launchUTC>.csv
+python3 … tm2servo.py …`, so every instance writes the per-sample CSV tm2servo already knew how to write:
+`t_s,phase_ns,freq_ppb,flags,timeBase,valid,accEst_ns`, dense, no 1-in-5. First file `tm2servo-20261003T025707Z.csv`,
+accEst 12 ns, flags 0xCD. The repo copy `tools/node/servosup.sh` carries the same edit (host and repo were diffed; the
+only hunk is this one). **Cost, measured:** the old tm2servo died within a second of its supervisor (not by my kill —
+the PID was gone before the kill arrived; cause not chased), so the PHC ran on frequency hold from the last steered
+sample at **02:56:20Z to 02:57:07Z, ~47 s**; the new instance opened at −332 ns and read −91 ns at t = 100 s. Pins
+`2 0 / 2 1` before and after, PEROUTs untouched, **epoch unmoved**, PHC − REALTIME +37.001 s. No capture was live.
+
+**3. `tools/node/thermlog.sh` added** — the read-only DS3231/CPU/RP1 logger, `flock`-guarded (its first launch failed
+because `pgrep -f thermlog.sh` matched the ssh shell carrying the script text: the self-match row, via ssh).

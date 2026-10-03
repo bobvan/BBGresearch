@@ -141,6 +141,10 @@ Table 1-2; only the I350 has one), so on the current card there is nothing to re
      and the PM becomes a quasi-static, slowly wandering phase on every line. And a correctly disciplined
      node sits beside this null by default, because `adj + ε_XO ≈ 0` leaves `f_beat = 28.8 MHz · ε_d`, set by
      the SDR's crystal alone. The lever for this one is on the **SDR** side, not the PHC's.
+   **Tempco now measured (the lead, 2026-10-02): +239 ppb/°C at the HAT-stack DS3231, r = 0.967 over 14.7 h** —
+   so a heater holding the XO 10 °C above ambient has ~2.4 ppm of authority, which sizes it; and the comb null at
+   +64 ppm is 92 ppm from the i210's operating point, i.e. ~380 °C away, so the heater's job on this NIC is
+   steering within a window, not escaping a null.
    With the crystal's tempco known from (1), the heater's duty cycle becomes a slow, bounded frequency
    actuator that keeps `adj` in a chosen window without touching the servo's phase loop. Needs only a GPIO
    PWM, a resistor and a thermal path; the enclosure analysis above already says the box is isothermal
