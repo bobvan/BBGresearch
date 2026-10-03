@@ -101,6 +101,14 @@ def _selftest():
     assert r[0] is None and "ch0 is SDP2" in r[1] and "ch1 is SDP3" in r[1], r
     # 4. The target pin itself holds EXTTS chN: that channel is not 'busy' for it.
     assert choose_free_extts_chan({0: (PF_EXTTS, 0), 1: (0, 0), 2: (PF_EXTTS, 1), 3: (0, 0)}, 0, 2)[0] == 0
+    # ⚠ WHAT THIS SELFTEST CANNOT SEE (Survey, 2026-10-03): the damage on MadHat was TWO-fold -- the
+    # table demotion (visible in sysfs) AND the hardware channel-enable clear by the DISABLE step
+    # (invisible in sysfs; visible only as a silent ts2phc).  This test exercises the CHOICE only.
+    # The fix is safe because the channel we borrow -- and later disable -- is by construction one no
+    # other pin holds, so the disable can hit nobody.  A change that keeps this test green but moves
+    # the preflight AFTER the first pin_set, or disables a channel other than the borrowed one,
+    # would re-open the hole with the selftest still passing.  Prove the hardware half on a bench
+    # with ts2phc live on the OTHER channel: run a release and count ts2phc journal lines over 15 s.
     print("selftest OK -- touches no device; the MadHat 2026-10-03 table refuses ch0 and borrows ch1")
 
 
