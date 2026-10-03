@@ -7,7 +7,7 @@
 
 | channel | grid | OFF1 | ON | OFF2 | Δ | |
 |---|---|---|---|---|---|---|
-| 108.40 DPA | mid-grid | 37.30 | 36.97 | 37.71 | **−0.74** | real VOR, comb-independent (control) |
+| 108.40 ~~DPA~~ | mid-grid | 37.30 | 36.97 | 37.71 | **−0.74** | real off-air signal, comb-independent (control). ⚠ *corrected 2026-10-03:* **the 108.40 line is NOT DPA** — the FAA record puts the DuPage VOR/DME at **114.55 MHz** (TACAN 92Y) since **2025-07-11**, same site; 108.4 was its pre-2025 channel. The line is a real off-air navaid-band carrier of **unknown identity** until its Morse ident is read from the raw; its role as a comb-independent control is unaffected |
 | **112.00** | **on-grid** | 28.17 | **39.86** | 30.01 | **+9.85** | **tracks the comb — OURS** |
 
 The pre-registered 2×2: **the suspect at 112.000 rises 9.85 dB with the comb and the DPA

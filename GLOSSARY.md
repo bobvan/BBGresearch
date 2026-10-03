@@ -376,7 +376,7 @@ Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the 
   their own, J0(β) — the zeroth-order Bessel function, whose roots null the residual carrier — passing through zero at β = 5–2500 across broadcast FM's audio band. Predicts
   a whole signal class before any of it is measured. ⚠ It is about *which parameter* is
   modulated, not about deviation: VOR frequency-modulates a 9960 Hz **subcarrier** which is then
-  amplitude-modulated onto the RF, so the RF carrier is untouched (identified navaids DPA 108.4 and CGT 114.2 at ~38 dB
+  amplitude-modulated onto the RF, so the RF carrier is untouched (identified navaids ~~DPA 108.4~~ and CGT 114.2 at ~38 dB — ⚠ *corrected 2026-10-03:* **the 108.40 line is NOT DPA** — the FAA record puts the DuPage VOR/DME at **114.55 MHz** (TACAN 92Y) since **2025-07-11**, same site; 108.4 was its pre-2025 channel. The line is a real off-air navaid-band carrier of **unknown identity** until its Morse ident is read from the raw; its role as a comb-independent control is unaffected; CGT 114.20 confirmed by the same record —
   over the local median, 1.1 Hz bins, 2026-09-24; ⚠ the "69 dB" once quoted here was the 110.00 MHz line, which is
   comb-independent but sits on a round 100 kHz multiple like the known internal spurs and matches no named navaid — an
   unidentified line, not a VOR figure) while the subcarrier
