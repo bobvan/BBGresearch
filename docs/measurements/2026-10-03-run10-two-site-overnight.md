@@ -155,10 +155,44 @@ now two-site) — and FM 19 kHz pilots from the raw. **Not** the ATSC integer-by
 field sync at both sites) and **not** the AM one (no MF at FoB0). Both are antenna questions at FoB0, not method
 questions, and the method is intact: PN511 at 165–190 ns jitter on a railed $40 dongle is the rung the ladder needs.
 
+## FM 19 kHz pilots from the raw, same day — Bob's question: is the span large enough and the drift slow enough that simultaneity does not matter?
+
+`tools/fmpilot_raw.py` (a file-driven port of the 08-29 `pilot_phase.py` chain, which is now versioned under
+`tools/fm/`), six raw cycles over 03:30–10:12Z, FM 99 and FM 105 tunes, pilot SNR against the local MPX noise:
+
+| station | FoB1 BBG0 | FoB1 NESDR1 | FoB0 BBG1 (VOR dipole) | pilot offset from 19,000 Hz (FoB1, both dongles) |
+|---|---|---|---|---|
+| 98.7 | 57–70 dB | 27–33 dB | −3 to +14 dB — **no pilot** | **−4 to −17 mHz** (≈ nominal) |
+| 99.5 | 53–62 | 19–23 | ~1–8 — no pilot | **−282 to −304 mHz = −15.6 ppm** |
+| 104.3 | 50–62 | 39–42 | −4 to +4 — no pilot | **−158 to −167 mHz = −8.5 ppm** |
+| 105.1 | 62–72 | 47–50 | −2 to +4 — no pilot | **−4 to −9 mHz** (≈ nominal) |
+| 105.9 | ~0 — no pilot | ~0 | ~0 | — |
+
+Three measured facts: **(a)** each station's pilot frequency offset is a station property, stable to **~1–2 mHz over
+seven hours** after the first cycle (99.5's −297 mHz and 104.3's −160 mHz repeat on every cycle at both dongles; 98.7 and
+105.1 sit within ~5 mHz of nominal, which smells like a disciplined stereo generator — all inside 47 CFR 73.322's ±2 Hz);
+**(b)** the two FoB1 dongles disagree on every station by the same ~5–10 mHz, i.e. their crystals differ by ~0.3–0.5 ppm
+(the receiver-cancellation note in `pilot_phase.py`, seen directly); **(c)** **FoB0's BBG1 on the VOR dipole receives no
+FM pilot on any station** — 105.1 reads 72 dB at FoB1 and −1 dB at FoB0 — so **no two-site FM comparison exists in
+run10 either**; the whip at the same site heard 98.7 at +20 dB in run7, so this is the antenna (and a quieter FM site),
+not the method.
+
+**The answer to the question, quantified.** The pilot's cell is 1/19 kHz = **52.6 µs**, half-cell 26.3 µs; its
+one-shot resolution is 13 ns (TDEV at 1 s, 08-29), so its span is **log10(52.6 µs / 13 ns) ≈ 3.6 decades**. To carry a
+pilot's phase across a non-simultaneity gap Δt you need its frequency to δf < (half-cell / cell) / Δt in cycles: for
+Δt = 77 s (tonight's worst), **δf < 6.5 mHz keeps the integer** — and the per-station offsets above repeat to 1–2 mHz,
+*provided the receiver's own crystal offset is removed first* (tonight's 0.3–0.5 ppm between dongles is 6–10 mHz at
+19 kHz, right at the limit; the comb slope or the ATSC field period gives it to 0.1 ppm or better). The transmitter's
+own wander over the gap then costs the pilot's TDEV at 77 s, **~150 ns** (157 ns at 100 s, 08-29). **So: the integer
+survives a minute of non-simultaneity comfortably; the fine residual degrades from 13 ns to ~150 ns.** Simultaneity does
+not matter for *resolving* the FM rung; it matters by ~10× for *exploiting* it. That is a cheaper fix than a
+simultaneous schedule for the integer question, and no fix at all for the wander-correlation question, which needs the
+same second at both sites by construction.
+
 ## Next
 
-1. **FoB0 needs two antennas before the integer tests can run: a UHF/VHF TV antenna (the September directional) for
-   PN511, and an MF-capable antenna for AM.** Both are site changes, both are change notices, neither touches the comb.
+1. **FoB0 needs antennas before any two-site integer test can run: a UHF/VHF TV antenna (the September directional) for
+   PN511 — which also restores FM, absent on the VOR dipole — and an MF-capable antenna for AM.** Both are site changes, both are change notices, neither touches the comb.
 2. **run11 schedule: the same tune at both sites in the same second**, so transmitter-vs-path wander can be
    cross-correlated; and **double differences across channels within a cycle** as the differential form at FoB1.
 3. **Pilot-level two-site analysis on tonight's data**: per-capture pilot frequency per channel at both sites;
