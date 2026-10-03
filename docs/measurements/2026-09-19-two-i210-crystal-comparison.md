@@ -241,6 +241,7 @@ thousands of degrees.
 | hypothesis | killed by |
 |---|---|
 | thermal | 10 ppb/°C ⇒ needs ~2000 °C |
+| | ⚠ **AMENDED 2026-10-02 (the lead, measured):** the i210 XO tempco as the servo sees it is **+239 ppb/°C** (`adj` vs the DS3231 on NewHat's HAT stack, r = +0.967, 880 points over 14.7 h, lag 0; adj swung 1,690 ppb for 7.75 °C). The ~10 ppb/°C from `i226-phc-freq-control-verified` was a correlation through ambient, not a tempco, as the 09-28 bring-up page warned. **At 239 ppb/°C, 21.4 ppm needs ~90 °C, not 2000** — thermal is still excluded as the cause of the lot difference, so this page's conclusion stands, but by a margin of 90 °C rather than 2000. Caveat (the lead's): the sensor is on the HAT stack, not the NIC, so this is d(adj)/dT at the stack and scales by the XO's own temperature ratio to it. Register row L's "~−0.3 to −0.5 ppm per °C of SoC temperature, proxy only" is the same effect through a different proxy; magnitudes agree to within the proxies' uncertainty, sign conventions differ (adj vs ε_XO). |
 | different driver/nominal SYSTIM increment | **both hosts run kernel 6.18.39+rpt-rpi-2712 with in-tree `igb`** (the lead) |
 | NewHat's reference was ~21 ppm fast | **the WWV data, below** |
 | MadHat's reference is bad | PHC keeps true time to **−0.015 ± 0.002 ppm** vs ntpd |
@@ -339,6 +340,10 @@ It also confirms the thermal coefficient in-house rather than from a datasheet. 
 median moved 0.065 ppm between the overnight and morning runs — ~6 °C at the ~10 ppb/°C
 of `i226-phc-freq-control-verified`, an unremarkable indoor swing. The same coefficient
 puts 21.4 ppm at roughly 2000 °C.
+
+> ⚠ **AMENDED 2026-10-02:** at the measured **239 ppb/°C** (see the table amendment above), 0.065 ppm is
+> **~0.27 °C**, not 6 — still unremarkable — and 21.4 ppm is **~90 °C**, not 2000. Both sentences above are
+> left as written; the inference ("thermal is excluded") survives, the coefficient does not.
 
 ### Design consequence, and the part that is ours
 
