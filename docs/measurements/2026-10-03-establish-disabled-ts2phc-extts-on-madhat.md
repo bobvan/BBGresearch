@@ -74,6 +74,19 @@ the damage was two-fold and the hardware half is invisible to sysfs. The hardwar
 with `ts2phc` live on the *other* channel, by counting its journal lines over 15 s across a release. **The hosts'
 copies still carry the ch0 default**; nobody runs `establish()` on MadHat until the fixed copy is deployed.
 
+## The fix, PROVEN on live hardware — 2026-10-03 12:03:13Z
+
+After run10 ended and with every radio FREE, under the `comb` and `rtl-BBG1` locks, with the fixed copies on the
+host (`sdprelease` `3a0dae03b512`, `require_signals` `e618cd909435`): **`ts2phc` journal lines in 15 s BEFORE
+`establish()`: 32. AFTER: 32.** Pins `2 0 2 1 1 0 0 0` before and after — SDP2 untouched. The helper's own log:
+*"pin table: SDP0=PEROUT ch0 SDP1=PEROUT ch1 SDP2=EXTTS ch0 SDP3=NONE; EXTTS ch1 is free (busy: ch0=SDP2); pin N:
+mux → EXTTS chan 1; v2 flags 0xb and 0x3 rejected (EOPNOTSUPP); EXTTS enabled (v1, flags 0x1) → TS_SDPn_EN cleared;
+EXTTS disabled; pin N → none."* The old defect gave **zero** lines in the AFTER window. So the half the selftest
+cannot see is now measured: the borrowed channel is the free one, and the channel the servo holds is never
+disabled. One driver detail recorded for whoever next touches this: the i210 rejects the v2 EXTTS request flags and
+the helper's v1 fallback (flags 0x1) is the path that clears the bit. MadHat's comb epoch moved with this re-arm;
+nothing was live. `establish()` is safe on a `ts2phc` host again — on measurement, not on the selftest.
+
 ## Two more things the same hour found, same family
 
 - **`codedrift` has a blind spot.** It reported MadHat's `rtldirect.py` as "matches a hive branch" — it matched an
