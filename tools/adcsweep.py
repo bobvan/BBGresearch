@@ -37,7 +37,7 @@ ap.add_argument("--control", default="BBG0:1",
 args = ap.parse_args()
 
 import time, statistics as st
-sys.path.insert(0, "/home/bob/tools"); sys.path.insert(0, "/home/bob")
+sys.path.insert(0, "/home/bob/tools")   # tools FIRST and ONLY: /home/bob holds stale fossils of these modules
 import numpy as np
 import require_signals as RS
 from radiolock import radio as _radio
