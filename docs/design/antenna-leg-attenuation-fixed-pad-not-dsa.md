@@ -133,3 +133,44 @@ UHF-only comb branch — which does not replace the pad.
 **What we give up:** weak-signal reach at hot sites that was already gone to the AGC, and 0 dB at quiet sites,
 which the per-site choice handles. **What we keep:** an antenna path whose uncalibrated bias is at least a *constant*, the comb at every tune, and —
 near the towers — the LPTVs.
+
+## 6 · Re-examined the same day: is an INSTALL-TIME DSA actually inferior to a jumper pad? (Bob's question)
+
+Bob: *"I can live with a jumper-selectable antenna pad at install time. It's likely the cheapest solution, but also
+the least convenient. If adding a DSA is cheap, I'll want to understand why an install-time DSA is inferior."*
+
+**Honest answer: at the gen-1 target it is not inferior on any RF ground, and §2's delay argument was over-weighted.**
+A DSA set once at install and never touched has a constant delay for that install, exactly like a pad. The
+setting-dependent delay of a PE4312-class part is tens of picoseconds between states at UHF (relative insertion
+phase of a few degrees at 500 MHz ≈ 30 ps; **assumed from datasheet class, not measured**) against a **20 ns RMS**
+charter target — three orders of magnitude of margin. It would matter for a gen-2 sub-ns clock, and even there it is
+a one-time lookup table per part, not a calibration catastrophe. §2's observability point survives only as a
+gen-2 note. Linearity is not an issue either: a CMOS DSA's IIP3 (~+55 dBm class) is far above the −7 dBm monsters.
+
+**What actually separates them — the setting is STATE, and the jumper is not:**
+
+| | jumper pad | install-time DSA |
+|---|---|---|
+| what the attenuation *is* | a physical object; cannot change without a site visit | a **register**, re-established at every boot by the daemon; changeable by a bug, a config reload, a default |
+| failure mode | none after it is stepped | **silent and in the direction that produces numbers**: a wrong default (0 dB → ADC rails; 31.5 dB → deaf) looks like a site, not a fault — the RULE 2 class exactly (PEROUTs do not survive a reboot either) |
+| insertion loss at "0 dB" | 0 | ~1.5–2 dB, a direct NF cost at *quiet* sites unless bypassed (more parts) |
+| control | none | lines, supply, firmware, a config item logged beside every capture |
+| step | 10 dB | 0.5 dB |
+| re-pad when the RF environment changes (a new transmitter) | site visit | **remote** — Bob's "least convenient" point, and it is real |
+| the commissioning test (§3: step the pad, IMD-limited vs noise-limited) | by hand, once | **software, repeatable, periodic** — a health check, not a one-off |
+| per-tune attenuation | impossible | possible — and **if a site is noise-limited rather than IMD-limited for its LPTVs, per-tune attenuation is what recovers them** (§3 assumed IMD-limited; nobody has run the test) |
+
+**And the "silent" failure is weaker than it looks, because a wrong DSA state is observable after all** — not in
+the delay, in the *level*: the comb is injected after the pad and the TV before it, so **comb-over-TV contrast at a
+known strong channel moves 1 dB per dB of antenna attenuation**, and so does the tuner gain the AGC chooses. A
+daemon that records both has a check that can fire. Detectable is not detected — it needs the check written and
+fired once on a constructed case (CLAUDE.md, *add a safeguard*) — but it is not the unobservable case §2 feared.
+
+**So the design question is state discipline versus convenience, not RF.** The jumper is adequate and
+un-mis-settable; the DSA is strictly more capable and is one more piece of settable state the daemon must establish
+at boot, record per capture, and verify from the comb contrast. Whether the capability is worth the discipline turns
+on one unrun measurement: **if the pad-step test at a hot site shows the LPTVs are IMD-limited, a fixed quantity per
+site is all anyone needs and the jumper wins on simplicity; if it shows them noise-limited, per-tune attenuation is
+the only way to the positioning corollary's LPTVs, and only a DSA can do it.** That test is on Caleb's list behind
+the FoB1 pad install. **Decision as of today stands — jumper pad — with the DSA explicitly not excluded on RF
+grounds**, and a DSA footprint with a hardware bypass would keep both options open at the cost of the control lines.
