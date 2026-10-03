@@ -40,6 +40,8 @@ ap.add_argument("--holder", default=os.environ.get("RADIOLOCK_HOLDER", "caleb-bi
                 help="radiolock holder name")
 ap.add_argument("--store", default=os.environ.get("BIRDIE_STORE", "/home/bob/birdies"))
 ap.add_argument("--selftest", action="store_true", help="exercise the gate and analyser on synthetic data; no hardware")
+ap.add_argument("--input", default="50 ohm terminator at the dongle",
+                help="what is on the connector, recorded verbatim in the JSON; say ASSUMED if you did not see it")
 args = ap.parse_args()
 
 NAME   = f"rtl-{args.serial}"
@@ -131,7 +133,7 @@ def main():
     idx = index_of_serial(args.serial)
     rec = {"receiver": NAME, "mode": args.mode, "branch": br, "branch_basis": args.basis or "registry",
            "utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-           "rate": RATE, "nsamp": NSAMP, "reps": REPS, "input": "50 ohm terminator at the dongle",
+           "rate": RATE, "nsamp": NSAMP, "reps": REPS, "input": args.input, "tuner_gain_db": (0.0 if args.mode == "tuner" else None),
            "windows": {}}
     print(f"  {NAME}  mode={args.mode} branch={br}  TERMINATED  {REPS} reps/window")
     print(f"  gate: +{gate_db(NSAMP):.1f} dB over the window median "
