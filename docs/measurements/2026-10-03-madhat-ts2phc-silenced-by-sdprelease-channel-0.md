@@ -71,3 +71,27 @@ BBG1 before anything launches**; the fix for a dead comb is a second `establish(
 - **A kernel reassign-on-conflict is a side effect no grep of our code finds.** The conflict rule lives in `ptp_chardev.c`.
 - Survey's liveness test was the right one and the lead's first reading of it ("still steering") was wrong: two lines in
   5 s were the tail, not a rate. **Count lines over a fixed window; never infer a rate from two timestamps.**
+
+## ⚠ AMENDED 2026-10-03 12:03Z — the hardware half is PROVEN on MadHat against a live ts2phc (Survey, measured)
+
+Fixed copies deployed to both hosts earlier (md5 `sdprelease.py` 3a0dae03b512, `require_signals.py` e618cd909435, matching
+the worktree; selftests green on the merge). After run10 ended and with every radio FREE, under the `comb` and
+`rtl-BBG1` locks, Survey ran `establish('/dev/ptp0', 32000.0, 1.0)` with default pins — the exact call that silenced
+ts2phc at 03:01:57Z — and counted:
+
+| | before | after |
+|---|---|---|
+| pins | `2 0 / 2 1 / 1 0 / 0 0` | `2 0 / 2 1 / 1 0 / 0 0` — **SDP2 untouched** |
+| ts2phc journal lines in 15 s | **32** | **32** (the defect gave **0** here) |
+| ts2phc last | — | offset 7 ns `s2`, freq −27335 |
+
+`release_log` for both pins: *"pin table: SDP0=PEROUT ch0 SDP1=PEROUT ch1 SDP2=EXTTS ch0 SDP3=NONE; EXTTS ch1 is free
+(busy: ch0=SDP2); pin N: mux → EXTTS chan 1; … EXTTS enabled (v1, flags 0x1) → TS_SDPn_EN cleared; EXTTS disabled; pin N
+→ none. Output genuinely released."* So the helper read the table, borrowed **channel 1**, and the channel ts2phc holds
+was never disabled — the selftest's blind half, now measured. **Detail worth knowing:** this igb rejects the v2 EXTTS
+request flags (0xb, 0x3) with `EOPNOTSUPP`; the helper's fallback to the **v1 ioctl, flags 0x1**, is the path that
+actually clears the bit on this driver.
+
+**Consequence noticed:** MadHat's SDP0/SDP1 were re-armed at 12:03Z, so **its comb epoch moved**; nothing was live
+(run10 ended 12:02Z, all radios FREE), pins left defined. This closes the incident: mechanism found, fix deployed, fix
+proven on the hardware it was written for, and the comb proven from the RF afterwards is Survey's standing practice.
