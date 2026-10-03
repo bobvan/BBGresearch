@@ -232,8 +232,10 @@ side with the oscillator per the placement rule above, and both are DNP-able.
    budget permits) for the case where padding the signal costs VHF. Full arithmetic: `fob1-rf-chain-configuration.md`,
    run9 section; `injector-level-budget.md`, third element.
    **DECIDED (Bob, 2026-10-02, same day): the antenna leg gets a FIXED pad, never a DSA.** DSAs stay on the comb and
-   PPS legs. Two reasons, both in `antenna-leg-attenuation-fixed-pad-not-dsa.md`: the antenna→injection path is the
-   one whose delay we calibrate, and a setting-dependent delay there is unobservable where the watermark's is not; and
+   PPS legs. Two reasons, both in `antenna-leg-attenuation-fixed-pad-not-dsa.md`: the antenna→injection path is
+   **upstream of the injection point and outside the calibrated path**, so a setting-dependent delay there is
+   unobservable, where a DSA on one watermark leg is observable comb-vs-PPS (differentially only — never step both
+   together, or characterise each once); and
    the front-end IMD that deafens a receiver to LPTVs near the full-power towers is present at *every* tune, so the
    attenuation that cures it never needs to change between tunes — attenuation ahead of the nonlinearity improves
    LPTV-over-IMD 2 dB per dB. The footprint is a 0/10/20 dB jumper-selectable pad, sized from first light's AGC

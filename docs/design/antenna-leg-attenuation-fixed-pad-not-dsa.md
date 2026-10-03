@@ -131,5 +131,5 @@ UHF-only comb branch — which does not replace the pad.
 | tuner gain | per tune, floor at 0 dB for UHF at hot sites (`nightscan` change pending, with a change notice) | makes levels honest; cannot recover the comb, since it scales comb and TV alike |
 
 **What we give up:** weak-signal reach at hot sites that was already gone to the AGC, and 0 dB at quiet sites,
-which the per-site choice handles. **What we keep:** a calibratable antenna path, the comb at every tune, and —
+which the per-site choice handles. **What we keep:** an antenna path whose uncalibrated bias is at least a *constant*, the comb at every tune, and —
 near the towers — the LPTVs.
