@@ -78,6 +78,12 @@
    "desc": "RTL-SDR Blog V4 CLONE (Bob, 2026-10-03: 'Chinese clone, calling itself V4'; EEPROM says RTLSDRBlog / Blog V4; tuner Rafael R828D, so V4 architecture -- HF via the upconverter, not direct sampling, if it is a faithful clone). Serial burned BBG3 on MadHat 2026-10-03. direct_branch DELIBERATELY ABSENT until the ADC-liveness sweep says: birdies.py refuses to guess.",
    "direct_branch_basis": "measured 2026-10-03 by ADC-liveness sweep (tools/adcsweep.py, 2.048 MS/s, 0.5-14 MHz): BOTH direct branches read the unwired signature (1 code, 0.71 LSB rms, peak 0.0055) from 2 MHz up, a few codes at 0.5-1 MHz -- bit-identical to BBG0's known-unwired I branch. V4 architecture: HF is via the upconverter in TUNER mode (librtlsdr 'RTL-SDR Blog V4 Detected'); tuner-mode only, direct sampling unusable",
    "direct_branch": 0
+  },
+  "rtl-NANO1": {
+   "kind": "rtl",
+   "lock": ".radio-rtl-NANO1.lock",
+   "desc": "NooElec NESDR Nano 3 (Bob, 2026-10-03; vendor: RTL2832U + R820T2, 0.5 ppm TCXO, MCX connector, aluminium case; doclib nesdr-nano3-3090). Generic Realtek EEPROM strings (RTL2838UHIDIR), librtlsdr reports 'Rafael Micro R820T'. Serial burned NANO1 on MadHat 2026-10-03. direct_branch DELIBERATELY ABSENT until the ADC-liveness sweep says: birdies.py refuses to guess.",
+   "direct_branch_basis": "not yet measured"
   }
  }
 }
