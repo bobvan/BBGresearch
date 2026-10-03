@@ -4,6 +4,13 @@
 incident record because the failure was silent in the direction that produces numbers, and because the rule it
 violates was written by the people who wrote the tool.
 
+> **Two pages, one event (added 2026-10-03 09:1xZ).** The lead's
+> `2026-10-03-madhat-ts2phc-silenced-by-sdprelease-channel-0.md` carries the **mechanism and the fix** (`fe10bae`:
+> `sdprelease` reads the pin table and borrows only a FREE channel, refuses to steal; `establish()` aborts on a
+> refusal; `df1467b`: the selftest states what it cannot see). This page is the **operational record** — what was
+> run, what was read back, who authorized the remedy, how the RF was re-proven, and what else the same hour found.
+> Read theirs for *why*, this for *what happened*.
+
 ## What happened
 
 Preparing the two-site overnight (run10), I ran RULE 2's `require_signals.establish('/dev/ptp0', 32000.0, 1.0)` on
