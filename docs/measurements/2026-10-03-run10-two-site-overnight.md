@@ -189,6 +189,51 @@ not matter for *resolving* the FM rung; it matters by ~10× for *exploiting* it.
 simultaneous schedule for the integer question, and no fix at all for the wander-correlation question, which needs the
 same second at both sites by construction.
 
+## ATSC pilot frequency at two sites — the first genuine two-site result in run10, same day
+
+`pair_long.pilot_freq`'s method (Hanning FFT, ±20 kHz search about the predicted pilot, parabolic interpolation on
+log-magnitude) on the raw of seven cycles (0, 20, …, 120) for the 15 common channels, three dongles. Each dongle's
+measured pilot offset from nominal **includes its own clock error**, which is common to every channel in that dongle, so
+the test is on **differences between stations** after a common term is removed — never on the absolute offsets, which
+need a comb slope this run does not have at UHF at FoB1.
+
+**(a) Two dongles at one site agree per station to ≤ 2 ppb.** BBG0 and NESDR1 at FoB1, each with its median removed,
+differ on ch19/21/22/23/24/25/31/33/34/35 by **0.0, 0.2, 0.0, 0.1, −0.6, −0.2, −1.0, −1.3, −1.5, −1.7 ppb** — the
+receiver-cancellation property seen directly on two different whips, with the slow monotonic trend being the two
+crystals' *scale* difference (a multiplicative term the additive median cannot remove). Per-capture scatter on these
+channels: 37–42 ppb (NESDR1), 131–145 (BBG0, railed).
+
+**(b) Two sites agree on the pairwise station differences to 3–21 ppb.** FoB0's BBG1 on the VOR dipole measures only
+the four strongest UHF stations reliably (ch22/24/33/35: sd 20 ppb across cycles; ch19/23 at 2,200–2,800 ppb and ch34
+at 13,000 are the windowed-argmax trap on a weak pilot and are excluded). Anchoring every dongle on **ch22** rather than
+on its median:
+
+| pair | FoB0 (BBG1) | FoB1 (BBG0) | FoB1 (NESDR1) | FoB0 − FoB1 |
+|---|---|---|---|---|
+| ch24 − ch22 | +1,212 ppb | +1,215 | +1,215 | **−3 ppb** |
+| ch33 − ch22 | +1,253 | +1,271 | +1,272 | **−18 ppb** |
+| ch35 − ch22 | +921 | +942 | +946 | **−21 ppb** |
+
+Inside the per-capture scatter. **The pairwise frequency offsets between transmitters are the same seen from two
+sites ~20 km apart** — they are transmitter properties, not receiver or path artefacts — which is the two-site form of
+the common-reference test the ledger has only ever had from one site. (The earlier "median-removed" reading showed a
+constant ~+1,040 ppb between sites on exactly these four channels: that constant was BBG1's median being set by its
+unreliable channels, not a site effect — an anchor on a *reliable* common channel is the right common-mode removal.)
+
+**(c) Two station offsets are large and real.** All three dongles put the **RF 11 pilot at +19.7 to +20.6 ppm**
+(~+4 kHz at 200 MHz) and the **RF 13 pilot at +7.7 to +8.2 ppm** from nominal, agreeing across sites to 0.9 and 0.6 ppm
+— far outside the ≤ 1.3 ppm scatter of the downtown full-powers. An exciter that far off nominal is itself an
+identification clue for the RF 9/11/13 candidate question in `chicago-transmitter-sites.md`, and a reason those
+channels should not be assumed GNSS-disciplined.
+
+**(d) The VHF rows where a dongle's pilot is weak (ch7, ch9, ch17 on NESDR1; ch7/9 on BBG1) are unreliable**: the
+±20 kHz search picks a different line and the two FoB1 dongles then "disagree" by thousands of ppb. A pilot-SNR gate
+on the estimate (the ledger's rule) belongs in the tool before any of those rows are quoted.
+
+**What this is not:** absolute trueness against UTC (needs the comb slope per capture), and not a timing result. It is
+the frequency half of the two-site programme, and it worked on the first night with the FoB0 chain that could not give
+the time half.
+
 ## Next
 
 1. **FoB0 needs antennas before any two-site integer test can run: a UHF/VHF TV antenna (the September directional) for
