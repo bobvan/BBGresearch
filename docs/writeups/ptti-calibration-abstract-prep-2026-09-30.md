@@ -90,7 +90,7 @@ Applying the same test to draft 5 finds two sentences that would not survive Bob
   exposed it."* — narrative of discovery, our own instrument fooling us. The survey's one-clause
   form is the model.
 - Results opens: *"Correcting a carrier from absolute comb-line positions instead of the slope
-  was worse than not correcting at all: 131 Hz… against 22 Hz…"* — "we did the wrong thing and
+  was worse than not correcting at all: 131 Hz [⚠ CORRECTED 2026-10-02: the measurement page records 52.8 Hz corrected vs 15.5 Hz uncorrected; 131/22 lived only in a memory file — see claim-register row 'slope-not-intercept is not cosmetic']… against 22 Hz…"* — "we did the wrong thing and
   here is what happened". The positive form is: the slope alone is used, and the 131 vs 22 Hz
   figure is the measured reason.
 

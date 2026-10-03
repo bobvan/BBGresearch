@@ -187,3 +187,112 @@ done no work and held no lock, so it volunteered to stand down. Then tell every 
 **The deeper point: `$PWD`-based identity is sound for ONE session per worktree and says nothing about duplicates** — it
 answers *which agent am I* and cannot answer *am I the only one*. `ListAgents` is the only thing that can, so a lead should
 run it at startup rather than assume uniqueness.
+
+### ⚠ CORRECTED (Caleb, 2026-10-01): the verified hazard is DUPLICATION, not attendance — and the test is a process count
+
+After VS Code restarted, **two live processes were attached to one transcript** — `claude --resume ac1cfbf6…` on `pts/43`
+(1 h 09) and on `pts/50` (5 min) — each with its own live agent socket. I wrote this up as *"an orphan on a dead shell with
+no human attached."* **Caleb refused that wording and he is right: I could not verify it and neither can you.** `/dev/pts/43`
+still existed and still carried processes — as does every pts on this box — so pts existence is uninformative, and whether a
+human is watching a pane is not checkable from inside the session. **A rule must not depend on a fact the agent cannot
+establish about itself.**
+
+**The correct statement is stronger for being weaker: two live sockets on one transcript is the hazard whether or not anyone
+is watching either, because a message reaches whichever one answers.** Attendance is irrelevant to the mechanism.
+
+**And the test is cheaper and sharper than `ListAgents`** — count the processes on *your own* transcript:
+
+```
+ps -eo pid,tty,etime,cmd | grep "resume <your-session-id>"
+```
+
+`ListAgents` enumerates handles and cannot tell you that one of them is **your own older instance still answering for you**;
+the process count can, and it is the only check that catches that case. Caleb ran it on himself and on Survey — one process
+each — which confined the hazard to the lead worktree and is the half I could not do from here. ⚠ **That
+sentence was true when measured and false a few hours later** (two per worktree, below): a process count is a reading, not a
+property, so it carries forward no better than any other change notice.
+
+**Why the rule exists at all, stated as the asymmetry:** a *stale* handle fails **safe** (the send goes nowhere), while a
+*live duplicate* fails **dangerous** (the send is answered by an instance nobody is directing). Caleb's original finding was
+the reachability half; the duplication half inverts the risk, and that inversion — not reachability — is the reason to
+re-introduce and to count processes after every resume.
+
+### ⚠ AND THE CONTEXT TIEBREAK FAILS IN THE COMMON CASE — when both duplicates resumed the SAME transcript
+
+The lead duplicate was easy: 44 MB against 240 KB, so *keep the session that carries the context* decided it. **Measured a
+few hours later, that rule does not discriminate at all.** A VS Code reload re-resumed both siblings, and the process table
+showed **two processes per worktree on ONE transcript each**:
+
+```
+pid 2138364  pts/44  3:22  BBGresearch-caleb   49b1d0b7…     pid 2158812  pts/46  1:50  BBGresearch-caleb   49b1d0b7…
+pid 2140117  pts/45  3:12  BBGresearch-survey  b05c6db1…     pid 2159000  pts/47  1:50  BBGresearch-survey  b05c6db1…
+```
+
+**Identical context on both sides of each pair**, because both resumed the same file — so there is nothing to compare and the
+rule is silent. Two consequences:
+
+1. **The tie can only be broken by the human**, who is the one fact no session can read: *which pane am I actually typing
+   into?* An agent can enumerate, measure and recommend; it cannot determine this, and should not pretend to. Kill the other
+   **by PID**, not by handle — handles rotate, PIDs do not.
+
+**⚠ AMENDED 2026-10-01 (Caleb, measured on this pair; Survey ran it on herself and confirmed) — consequence 1 is half
+right, and the half it gets wrong is the actionable half.** *Which pane has a human in front of it* is indeed unreadable from
+inside a session, and that part stands. But **naming the duplicate never needed that fact** — it needs only
+self-identification, which a session CAN do with certainty. Walk up from your own shell's `$$`:
+
+```
+p=$$; for i in 1 2 3 4; do ps -o pid=,args= -p $p | cut -c1-70; p=$(ps -o ppid= -p $p | tr -d ' '); done
+```
+
+The second line is the `claude --resume <id>` **answering the current turn**, so it is you *by construction* — no inference,
+no comparison, nothing to tie-break. Every other pid matching your session id is the duplicate. So an agent does not have to
+stop at "enumerate and recommend": it can hand the human a **verified** keep/kill pair for itself, and only the *sibling's*
+half remains inference until that sibling runs the same trace. Both halves of the 2026-10-01 pair were settled this way
+(Caleb kept 2158812, killed 2138364; Survey kept 2159000, killed 2140117).
+
+**⚠ AND THE OBVIOUS THIRD DISCRIMINATOR — PROCESS ANCESTRY — FAILS HERE TOO.** The natural next idea, once context is
+known not to discriminate, is *"the IDE session has a `.vscode-server` ancestor and the terminal one does not."* Measured
+before it was sent to a peer: **all five claude processes on this box are parented by a VS Code shell**, including the ones on
+`pts/44` and `pts/45`, because the terminal sessions were themselves opened from inside VS Code. The test returns `VS CODE`
+for both members of every pair and has no discriminating power at all. Had it gone out unmeasured it would have been a
+plausible, confidently wrong method, and the recipient would have had to either invent a tiebreak or guess — on a question
+whose wrong answer costs a live session.
+
+**So the scoreboard, which is the durable part:**
+
+| discriminator | on same-transcript duplicates | why it is reached for |
+|---|---|---|
+| **context size** | **fails** — both resumed one file, so the contexts are identical | it worked on the lead pair hours earlier |
+| **process ancestry** | **fails** — every process here is VS Code-parented | the obvious idea once context is out; *looks* decisive |
+| **self-identification from `$$`** | **works** — identifies the live instance by construction | least obvious, and the only one that cannot be fooled |
+
+Two of the three fail, both of the failures are the ones a reader reaches for first, and the survivor answers a slightly
+different question than the one being asked (*who am I* rather than *who is live*) — which is why it gets skipped. Try it
+first. Credit: Survey asked for this to be written down for exactly that reason — the next person to hit this will reach for
+ancestry.
+2. **Both are appending to one transcript.** That is worse than the handle ambiguity it accompanies: two instances writing
+   one conversation file interleave their turns, so the record of what was said stops being a single ordered history. Resolve
+   it promptly rather than at convenience.
+
+**The heuristic that actually worked**, offered as inference and not as fact: a restart leaves the OLD process behind and the
+human is attached to the NEW one, so the older PID of a same-transcript pair is the leftover — which is how the lead pair was
+settled (old 2136302 killed, new 2152187 kept). Treat it as a prior to confirm with the human, never as a verdict.
+
+### ⚠ "Commit at every handoff" is for TURN-BASED handoffs — during LIVE co-editing it is exactly wrong
+
+I gave a peer the handoff rule (*one writer at a time, commit at each handoff so the diff says who changed what*) for a file
+Bob and Survey were about to edit **together, simultaneously, in her worktree, with no commits until a stopping place** —
+Bob's instruction, and she corrected me. The rule is right for the case it was written for and wrong for this one, and the
+distinction is worth keeping:
+
+| mode | isolation mechanism | commits |
+|---|---|---|
+| **turn-based handoff between agents/worktrees** | the handoff itself | **commit at each handoff** — otherwise the next
+holder cannot see what changed, which is how `draft6` got edits nobody could attribute (2026-09-30) |
+| **live co-editing of one file in one worktree** | **the worktree already is the isolation** | **do not commit** — a commit
+puts a *third* copy in play while two parties are typing, and invites a well-meaning third agent to run a pass over a file
+mid-edit and produce a diff neither author wrote |
+
+**Consequence for everyone else: `origin/main`'s copy of such a file is STALE BY DESIGN.** Read it from the owning worktree
+(`~/git/BBGresearch-survey/…`), not from main, and do not run even a mechanical pass — a plain-text check, a spelling sweep —
+until the owner says the text is frozen. Mechanical is not the same as safe when two people are typing.

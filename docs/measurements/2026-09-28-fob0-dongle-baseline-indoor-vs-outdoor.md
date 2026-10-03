@@ -145,6 +145,71 @@ figure to use.** His night-one 6.9:1 reproduces here exactly; his "~32:1 project
 guess rather than a computation — two nights at run6's size would have been 6.94² = 48.2, and run7 was 34 % longer. The direction is not in doubt: open-once has now run
 20,032 captures on 447 opens with nothing wedging, where the per-tune-open regime wedged four times.
 
+#### ⚠ A second candidate cause for any block-to-block step in a run ≥ 10 h — the servo supervisor, not a device open
+
+**Survey, 2026-10-01, folded in here because it bears on how this experiment's successor runs are read.**
+`servosup.sh` relaunches `tm2servo` every **36,000 s by design** — the same `run 36000` argument that silently sets the
+servo's gains (`docs/design/bbgld-phc-discipline-lessons.md` §9). One fired **mid-run at 03:15Z during run9**. It resumes
+from the existing `adjfine` rather than stepping, and she verified **comb continuity from the RF rather than from the pin
+dump** — the right method, since a pin dump cannot distinguish a live PEROUT from one an `igb` reset has silently
+un-armed (RULE 1). So run9's data is sound.
+
+**What it changes for the wedge result: nothing.** A relaunch opens no dongle, so it cannot move either count in the table
+above, and the 96:1 stands. **What it changes is the attribution of a step.** Every run longer than ~10 h now contains at
+least one relaunch boundary, so *"a block-to-block shift appeared, and a device open happened near there"* has a second
+candidate with no error anywhere — check the relaunch timestamps before crediting an open. Two independent event streams,
+both roughly hourly-to-nightly in cadence, and only one of them is recorded in the capture metadata.
+
+This is the *benign* direction of the confound — it cannot inflate a likelihood ratio built on **absences** of a failure.
+The dangerous direction is manufacturing a positive: a spurious "opens perturb the data" finding in a long run, which is the
+claim the open-once experiment exists to test, and which would be read as evidence **against** the regime it vindicates.
+Same family as `compare two runs → ask what else changed`, with the wrinkle that here the thing that changed is on a fixed
+10-hour timer rather than a human's hand.
+
+### Night three (run9, FoB1): still no wedge — the stopping rule is met, and the experiment is closed
+
+**Counts from Survey, 2026-10-02, read from the tool's own per-capture accounting** (`opens_this_branch` /
+`reopens_this_branch` in `scan.jsonl`), not from a log grep — her first grep counted *"Allocating 16 zero-copy buffers"*
+lines, which fire per **capture**, and reported 9,561 "opens" before she caught it. ⚠ A log line that looks like an open is
+not an open; the tool's accounting is the authority, and this is the `pgrep -f`-counts-itself family one level up.
+
+| | run6 (FoB0) | run7 (FoB0) | **run9 (FoB1)** | three nights |
+|---|---|---|---|---|
+| captures per dongle | 8,576 | 11,456 | **17,792** | **37,824** |
+| device opens per branch | 268 (2/cycle) | 179 (1/cycle) | **278 (1/cycle)** | **725** |
+| wedges | 0 | 0 | **0** | **0** |
+| reopens / errors | 0 / 0 | 0 / 0 | **0 / 0** | 0 / 0 |
+| LR, per-open over per-capture | 6.94 | 13.87 | **59.4** | **5,721 : 1** |
+
+`exp((37,824 − 725)/4,288) = exp(8.652) = 5,721`, and the nights multiply (6.94 × 13.87 × 59.4 = 5,721), so the two-night
+96 : 1 extends as it should. Run9 ran to its 12:00Z deadline with pins left armed (`SDP0 2 0`, `SDP1 2 1`) and both
+dongles released; raw retained at `--raw-every 40`, 3.6 GB per dongle.
+
+**What the number means, stated so it cannot be over-read.** Under the measured per-open hazard of ~1/4,288, **725 opens
+predict 0.17 wedges — so zero is the *expected* outcome, not a surprising one, and the three nights do not tighten the hazard
+estimate much.** What they do is discriminate between the two causal models: a per-**capture** hazard of the same size
+predicts **8.8 wedges** over 37,824 captures, and the probability of seeing none is 1.5 × 10⁻⁴. So the claim is
+**"the wedge was per-open, and open-once cuts opens 52× (one per 64-tune cycle instead of one per tune), taking the expected
+wedge count for a night from ~2–4 to ~0.06."** It is not "open-once cannot wedge" — a 0.17-wedge expectation over three
+nights is a reliability statement, not an impossibility, and a wedge in night ten would be consistent with everything here.
+
+**Stopping rule, as stated before run7: three clean nights.** Met. The open-once regime is **adopted** for the FoB1 node
+and the experiment is closed; further nights are operations, not evidence, unless a wedge appears — in which case the
+per-capture record (which open, which tune, which cycle) is what to read first, and the servo-relaunch boundary above is
+the second thing.
+
+**Two measured caveats from run9 that sit beside the result without touching it** (Survey):
+
+1. The 36,000 s `tm2servo` relaunch fired at **03:15Z** mid-run. Comb continuity across it was confirmed from the RF —
+   2.5 MHz on-grid discriminant **+5.2 / +4.8 / +3.7 / +4.8 dB** over cycles 144–147, inside the run's own scatter — so no
+   step and no comb loss. The subsection above says why this matters anyway.
+2. **The servo's error grew through the morning:** ±44 ns at 03:20Z → **−190 to −313 ns at 12:00Z**, consistently
+   negative, 695 of the last 2,000 one-second samples beyond ±150 ns, while `adj` walked +27,010 → +26,452 ppb (−0.56 ppm
+   over ~9 h). Reads as the slow PI (`kp 0.044, ki 0.001`, the `run 36000`-derived gains) lagging a frequency ramp rather
+   than noise; **not yet shown**, and the lead owns the servo. For the wedge count it is irrelevant; for anyone using run9's
+   late-morning hours it means **the watermark epoch is off GNSS by a few hundred ns** — fine for levels and availability,
+   not for timing.
+
 ### Indoor repeatability, both runs masked identically
 
 The reduction now computes **one union satellite mask across eras** so run6 (no recorded adj, masked at 8,000 Hz — ⚠ mispositioned, §3c) and
@@ -387,7 +452,7 @@ Floor = masked band median in the run's dB(P) units (gain recorded; comparable o
 
 ## 7 · Open
 
-- **ε_scale per dongle from the comb — done, and it disagrees with the TM2 rate** (`tools/combgridfit.py`, `tools/pilotscale.py`, pre-03:36:27Z captures only). Grid spacing fitted per capture on all `n` (both parities are lines on this chain), HF 5/7.5/10/12.5 MHz, ~53 lines, residual 0.02–0.04 Hz: `slope = spacing/32000 − 1` — BBG0 **−27.81 ppm** (run1, sd 0.09, n 70), **−27.18** (run2), **−24.30** (run4), **−23.99** (run5); NESDR1 **−25.04** (run4), **−24.75** (run5). Independently, the ch22 pilot in *tuner* mode (same crystal clocks LO and ADC; true frequency from the X310 control, −1.135 ppm) gives each dongle's own crystal error with its sign: **BBG0 +0.355 ppm indoors / −0.110 outdoors, NESDR1 +0.757 / +0.604** (sd ≤ 0.02) — sub-ppm, as the TCXOs in both units should be. Since `slope ≈ ε_PHC − ε_d`, the PHC's free-run rate by the RF is `slope + ε_d`: **run1 −27.45 ppm; run5 −24.10 (BBG0) and −24.15 (NESDR1)** — two receivers agreeing to 0.05 ppm. ⚠ That was **not** the −17.832 ppm from the TM2 phase walk (Caleb, 03:3xZ), and it *is* 17.832 × 1.35 = 24.1 — the factor by which the TM2 `count` field outruns real seconds. **Resolved the same day (Caleb): −17.832 ppm withdrawn.** The TM2 fit had used the message `count` field as its time base, and `count` advances ~1.35 per second in this firmware (increments of 1 and 2; not a 1 Hz edge counter, not ringing — 7,945 servo phase samples split 3,970/3,959 about their median) — 17.832 × 1.352 = 24.1. Third confirmation from the servo itself: closed-loop `adjfine` over the second half of a 26,647 s run, mean/median **+23,500 ppb** (range +23,245…+23,709), i.e. the correction cancelling a **−23.5 ppm** XO. So three methods agree: **PHC XO −24.1 ppm (RF, two dongles) / −23.5 ppm (servo) outdoors; −27.45 indoors** — the 3.4 ppm shift for a ~20 °C move is the first direct measurement of this XO's tempco and bears on FoB1's thermal environment. Use these for every ε_scale subtraction; the 17.832 figure survives only as the record of a fit whose time base its own author had already flagged as unusable.
+- **ε_scale per dongle from the comb — done, and it disagrees with the TM2 rate** (`tools/combgridfit.py`, `tools/pilotscale.py`, pre-03:36:27Z captures only). Grid spacing fitted per capture on all `n` (both parities are lines on this chain), HF 5/7.5/10/12.5 MHz, ~53 lines, residual 0.02–0.04 Hz: `slope = spacing/32000 − 1` — BBG0 **−27.81 ppm** (run1, sd 0.09, n 70), **−27.18** (run2), **−24.30** (run4), **−23.99** (run5); NESDR1 **−25.04** (run4), **−24.75** (run5). Independently, the ch22 pilot in *tuner* mode (same crystal clocks LO and ADC; true frequency from the X310 control, −1.135 ppm) gives each dongle's own crystal error with its sign: **BBG0 +0.355 ppm indoors / −0.110 outdoors, NESDR1 +0.757 / +0.604** (sd ≤ 0.02) — sub-ppm, as the TCXOs in both units should be. Since `slope ≈ ε_PHC − ε_d`, the PHC's rate by the RF is `slope + ε_d`: **run1 −27.45 ppm; run5 −24.10 (BBG0) and −24.15 (NESDR1)** — two receivers agreeing to 0.05 ppm. ⚠ **This bullet said "free-run rate", and that word was a RUN-LABEL claim rather than a measured one — corrected 2026-10-01 after Survey showed that every `adj = 0` predating per-cycle adj recording is an assumption wearing a number (she found run6 servoed where it was recorded unservoed, and amended three points of use). The figure survives, but on a different footing, and the new one is stronger: a converged `tm2servo` holds the PHC to GNSS at tens of ns, so the comb slope would then read only the dongle's OWN error — sub-ppm, measured at +0.355/−0.110 (BBG0) and +0.757/+0.604 (NESDR1). A 24–27 ppm PHC rate is 30–80× that and is INCOMPATIBLE WITH A CONVERGED SERVO, so `adj ≈ 0` here is constrained BY THE DATA rather than by what the run was labelled. ⚠ Weaker than "unservoed" though: a servo MID-PULL-IN is not excluded by this argument, and run1 is only 33 cycles. Write "incompatible with a converged servo", never "free-running". And note the third leg below needs no such argument at all — closed-loop `adjfine` is the servo reporting its own correction, so −23.5 ppm from it against −24.1 ppm from the RF is agreement between a method that assumes nothing about the servo's state and one whose assumption has just had to be shored up.** ⚠ That was **not** the −17.832 ppm from the TM2 phase walk (Caleb, 03:3xZ), and it *is* 17.832 × 1.35 = 24.1 — the factor by which the TM2 `count` field outruns real seconds. **Resolved the same day (Caleb): −17.832 ppm withdrawn.** The TM2 fit had used the message `count` field as its time base, and `count` advances ~1.35 per second in this firmware (increments of 1 and 2; not a 1 Hz edge counter, not ringing — 7,945 servo phase samples split 3,970/3,959 about their median) — 17.832 × 1.352 = 24.1. Third confirmation from the servo itself: closed-loop `adjfine` over the second half of a 26,647 s run, mean/median **+23,500 ppb** (range +23,245…+23,709), i.e. the correction cancelling a **−23.5 ppm** XO. So three methods agree: **PHC XO −24.1 ppm (RF, two dongles) / −23.5 ppm (servo) outdoors; −27.45 indoors** — the 3.4 ppm shift for a ~20 °C move is the first direct measurement of this XO's tempco and bears on FoB1's thermal environment. Use these for every ε_scale subtraction; the 17.832 figure survives only as the record of a fit whose time base its own author had already flagged as unusable.
 - **NESDR1's leg vs coupling:** the comb in NESDR1's captures could arrive via its own watermark leg or by coupling from BBG0's through the two-way split; equal grid fractions at 2.5–7.5 MHz argue for the leg; a pad step on BBG0's leg decides it (Caleb).
 - **The UHF comb level deficit** (~18 dB below its 175 MHz fold score) is mostly accounted for: the square wave's own 1/n (−9.5 dB) plus the 8VSB payload being the fold's denominator at ch22 — a contrast change, not a signal change — and the dominant sawtooth order lands *on* the grid at 519 MHz so the fold never lost it (`2026-09-28-sawtooth-pm-signature-at-hf-vhf-uhf.md`). Small residual; a pad step measures it.
 - **A sunrise.** Two nights, two dongles, four wedges, no sunrise in the record. Open-once-and-retune-in-place is required for the FoB1 capture code; remote power-cycling of the dongles is the fallback.

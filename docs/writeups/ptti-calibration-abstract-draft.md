@@ -1,3 +1,10 @@
+> ⚠ **SUPERSEDED RECORD (2026-10-02).** This is the markdown draft lineage; the shipping text is
+> `review-copies/ptti-calibration-abstract-draft6-plaintext.txt`. Two things below are retracted and are
+> left in place as record: **"correction must use the slope alone"** (too strong — the offset IS applied,
+> from prediction below the sideband threshold or by cancellation above it; GLOSSARY *Harmonic fit*), and
+> **"131 Hz against 22 Hz"** (the measurement page records 52.8 vs 15.5 Hz; claim-register row
+> *slope-not-intercept is not cosmetic*). Each occurrence of the pair is also marked inline.
+
 # PTTI abstract — draft 4 (2026-09-24)
 
 > **Draft 6 (2026-09-30) is current: `review-copies/ptti-calibration-abstract-draft6-plaintext.txt`** — draft 5 plus Bob's 09-30 decisions (A and B applied; C, D as one sentence each; E–H as two estimator-discipline sentences; two narrative sentences rewritten as statements; the tick sentence upgraded to a demonstration; four receivers of three architectures with a note that more are expected). Prep and rationale: `ptti-calibration-abstract-prep-2026-09-30.md`.
@@ -97,7 +104,7 @@ same capture** — the reverse of the established arrangement, where the referen
 signal of interest and the radio is the instrument. Second, comb-line frequency is fitted
 against harmonic number **as a straight line and the slope alone is used**: the slope gives
 the sampling-clock ratio, the intercept absorbs any fixed offset in the path. Correcting a
-carrier from absolute line positions instead was worse than not correcting at all — 131 Hz of residual scatter against 22 Hz uncorrected over 6.2 h. Third, **the
+carrier from absolute line positions instead was worse than not correcting at all — 131 Hz [⚠ CORRECTED 2026-10-02: the measurement page records 52.8 Hz corrected vs 15.5 Hz uncorrected; 131/22 lived only in a memory file — see claim-register row 'slope-not-intercept is not cosmetic'] of residual scatter against 22 Hz uncorrected over 6.2 h. Third, **the
 generator need not be ideal — and the network combining the references is part of the
 generator.** Edge-placement quantisation phase-modulates every harmonic, placing
 **deterministic spurs** beside each line which, above a threshold frequency, displace the
@@ -182,7 +189,7 @@ signal of interest and the radio is the instrument. Second, comb-line frequency 
 against harmonic number **as a straight line and the slope alone is used**: the slope gives
 the sampling-clock ratio while the intercept absorbs any fixed offset in the path.
 Correcting a carrier from absolute line positions instead was worse than not correcting it
-at all — 131 Hz of residual scatter against 22 Hz uncorrected over 6.2 h. Third, a comb
+at all — 131 Hz [see correction above: 52.8/15.5 on the page] of residual scatter against 22 Hz uncorrected over 6.2 h. Third, a comb
 generator need not be ideal: quantisation of its edge placement phase-modulates every
 harmonic, placing **deterministic spurs** beside each line which, above a threshold
 frequency, displace the strongest line and masquerade as receiver clock error. We show how
@@ -274,7 +281,7 @@ Fitting measured comb-line frequency against harmonic number as a straight line 
 two effects that any single-line measurement conflates: the slope yields the sampling-clock
 ratio, while the intercept absorbs any fixed frequency offset in the path. **The distinction
 is not cosmetic — correcting a carrier from absolute line positions rather than from the
-slope was worse than not correcting it at all, 131 Hz of residual scatter against 22 Hz
+slope was worse than not correcting it at all, 131 Hz [see correction above: 52.8/15.5 on the page] of residual scatter against 22 Hz
 uncorrected over 6.2 h.** A comb generator need not be ideal. Quantisation of its edge
 placement phase-modulates every harmonic, putting **deterministic spurs** beside each line
 which, above a threshold frequency, displace the strongest line and masquerade as a receiver
@@ -362,7 +369,7 @@ technique" and a far more durable one, and it is what we actually did.
 the driver does not report", and the 28 ppm that went with it. That figure was **our own
 comb's artefact**, not a receiver property — see
 `2026-09-18-comb-phase-modulation-4.4kHz.md`. The *measured* consequence it illustrated
-survives untouched (131 Hz against 22 Hz), because that comparison is between two ways of
+survives untouched (131 Hz against 22 Hz [⚠ CORRECTED 2026-10-02: the page's pair is 52.8 vs 15.5 Hz; the comparison survives, the numbers do not]), because that comparison is between two ways of
 fitting and does not depend on what caused the contamination. Only the attribution changed,
 and the passage is now stronger for it: the artefact is evidence that the slope is robust.
 

@@ -123,3 +123,15 @@ of similar size, which on three samples is not significant either way.
 below ~3 dB on the pulse is unlikely to buy anything, and the front-end protection argument
 for keeping a few dB stands. If more pulse margin is needed, the thing to investigate is
 what limits it — not more drive.
+
+## A third element, 2026-10-02: attenuation on the ANTENNA leg, per site and per band
+
+The two pads above set the comb and the PPS against the **MF** rail. A strong site exposes a different budget: at FoB1
+the ch22 8VSB payload is **29 dB stronger** at the UHF whip's port than at FoB0, the 8-bit converter rails on the TV
+alone at the lowest gain tried, and the UHF comb line that stood 15.7 dB over the in-channel floor at FoB0 sits ~14 dB
+under it. Gain scales comb and TV together and cannot help. The lever is a pad **between the antenna and the combiner**,
+which lowers the signal and leaves the comb untouched — the BETWEEN-ratio rule applied to the signal's leg. Recommendation
+and arithmetic (15 dB first, stepped, VHF checked; a UHF-only injector branch as the second option) are in
+`fob1-rf-chain-configuration.md`, run9 section. The antenna-leg pad is a per-site, per-band quantity, which is the case
+for making it a settable element of the watermark chain rather than a fixed part.
+
