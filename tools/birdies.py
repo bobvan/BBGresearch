@@ -40,6 +40,7 @@ ap.add_argument("--holder", default=os.environ.get("RADIOLOCK_HOLDER", "caleb-bi
                 help="radiolock holder name")
 ap.add_argument("--store", default=os.environ.get("BIRDIE_STORE", "/home/bob/birdies"))
 ap.add_argument("--selftest", action="store_true", help="exercise the gate and analyser on synthetic data; no hardware")
+ap.add_argument("--gain", type=float, default=0.0, help="tuner-mode gain in dB (R820T table); ignored in direct mode. Take the baseline at gain 0 (converter floor) AND a representative gain (29.7) -- spurs that scale with gain sit ahead of the gain stage")
 ap.add_argument("--input", default="50 ohm terminator at the dongle",
                 help="what is on the connector, recorded verbatim in the JSON; say ASSUMED if you did not see it")
 args = ap.parse_args()
@@ -133,7 +134,7 @@ def main():
     idx = index_of_serial(args.serial)
     rec = {"receiver": NAME, "mode": args.mode, "branch": br, "branch_basis": args.basis or "registry",
            "utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-           "rate": RATE, "nsamp": NSAMP, "reps": REPS, "input": args.input, "tuner_gain_db": (0.0 if args.mode == "tuner" else None),
+           "rate": RATE, "nsamp": NSAMP, "reps": REPS, "input": args.input, "tuner_gain_db": (args.gain if args.mode == "tuner" else None),
            "windows": {}}
     print(f"  {NAME}  mode={args.mode} branch={br}  TERMINATED  {REPS} reps/window")
     print(f"  gate: +{gate_db(NSAMP):.1f} dB over the window median "
@@ -141,7 +142,7 @@ def main():
     print(f"  excluded: DC +-{DCEX/1e3:g} kHz and the outer {EDGE*100:g}% of each band edge\n")
     with radio(args.holder, "terminated birdie baseline", device=NAME):
         for tune in TUNES:
-            r = rd.Rtl(idx, rate=RATE, freq=tune, direct=br, gain=(0.0 if args.mode == "tuner" else None))
+            r = rd.Rtl(idx, rate=RATE, freq=tune, direct=br, gain=(args.gain if args.mode == "tuner" else None))
             seen, meds, pk, maxes = None, [], 0.0, []
             for _ in range(REPS):
                 x, _rep = r.capture(NSAMP)
@@ -170,8 +171,9 @@ def main():
                 print(f"       {t[0]/1e6:9.5f} MHz   +{t[1]:6.2f} dB")
 
     os.makedirs(STORE, exist_ok=True)
-    prior = sorted(glob.glob(os.path.join(STORE, f"{NAME}-*.json")))
-    path = os.path.join(STORE, f"{NAME}-{rec['utc'].replace(':','')}.json")
+    tag = f"{NAME}-{args.mode}" + (f"-g{args.gain:g}" if args.mode == "tuner" else f"-d{br}")
+    prior = sorted(glob.glob(os.path.join(STORE, f"{tag}-*.json")))
+    path = os.path.join(STORE, f"{tag}-{rec['utc'].replace(':','')}.json")
     with open(path, "w") as fh:
         json.dump(rec, fh, indent=1)
     print(f"\n  persisted {path}")
