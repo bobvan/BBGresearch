@@ -84,3 +84,22 @@ copies still carry the ch0 default**; nobody runs `establish()` on MadHat until 
 - RULE 2 gained a clause tonight: **"set everything the result depends on" includes not UNSETTING what someone else
   depends on.** `establish()` was built to stop a run inheriting bad state; it inherited another process's good
   state and destroyed it, through a helper three calls down.
+
+## Addendum, same night — a second self-inflicted loss, and how it was recovered
+
+While recording MadHat's re-wire in the shared memory `injector-rf-topology.md`, a lazy regex of mine replaced the
+**entire 8,055-character `description:` line** with a 650-character one. The body was untouched. Three agents
+searched every transcript on the box independently: **no complete copy existed as text** — the description had been
+built by successive edits and each transcript held only its own segment. **The lead recovered it byte-exact from a
+Proxmox ZFS replication snapshot visible inside the container** — `/home/.zfs/snapshot/__replicate_2000-0_…__/`,
+taken 03:08:02Z, 23 minutes before the loss (13,808 B, matching the pre-edit size) — and rewrote the file: the
+short description stays as the index line, the recovered body is verbatim, and the previous description is quoted
+in full in a dated recovery section. Two corrections to what I had recorded while the loss looked permanent: the
+description's true ending was *"…PPS is taken on the pin+wiring."*, and the file had not been modified since
+2026-09-27 22:36, so the sentence I inferred was "inserted by 10-02" was inserted that same evening.
+
+Lessons, both kept as memories by their finders: **on any "I overwrote X", `ls /home/.zfs/snapshot/` FIRST** (the
+lead; the snapshots rotate per replication run, so copy out at once); and mine — **read the whole file; replace by
+exact string, never by pattern; and `MEMORY.md`'s hook is all that loads at session start, so no sibling's context
+holds a memory file's text.** Structural point for Bob: **the memory store is not under git.** Three agents write
+to it, and one regex destroyed 8 KB with no history; the thing that saved it was a snapshot with a lifetime of hours.
