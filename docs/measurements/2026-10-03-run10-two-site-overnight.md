@@ -107,10 +107,61 @@ sha256-identical — its earlier verification file had been 0 bytes) and the run
 because `--antenna` is required; a health check killed at its own time limit; my `lsusb` grep that counted one dongle
 where two were present; and a regex that destroyed a shared memory's 8 KB description (recovered from a ZFS snapshot).
 
+## First analysis pass, same day (13:xxZ) — what the two-site data can and cannot yield
+
+**1 · The "coincident" raw cycles are not simultaneous.** Cycle 20, ch22: MadHat 04:52:06Z, NESDR1 04:52:25Z, BBG0
+04:53:23Z — the three tune sequences drift 19–77 s apart within a cycle. Fine for integer-by-geometry (a station's
+clock drifts tens of ns in a minute, against µs-to-ms cells); **not fine for same-second transmitter-wander
+correlation**, which needs a schedule that puts the same tune at both sites in the same second. Design change for
+run11, not a flaw in the data.
+
+**2 · The watermark epoch is asymmetric between the sites at UHF, and the capture stream does not bridge it.** A
+tuner-mode UHF capture contains no PPS, so a dongle capture's absolute epoch is host time (~ms) plus whatever the comb
+supplies. `combcell_series` on MadHat/BBG1 ch22: **comb contrast 16.2 dB, 128 of 128 captures above gate** — FoB0's UHF
+captures carry a fine (mod 31.25 µs) epoch. FoB1's do not (run9 §3d). And `rtldirect.capture()` resets the buffer and
+discards the first moments on every capture, so a sample count cannot carry the HF comb/PPS epoch to the UHF tune
+within a cycle. Consequence: **two-site differentials must be formed as double differences across channels within a
+cycle** (transmitter A minus transmitter B at each site), which cancels each site's epoch error to the host clock's
+short-term stability; single differences at FoB1 are ms-class.
+
+**3 · PN511 field-sync availability, cycle 20 (`pn511_block`, the validated matched filter; gate 8σ):**
+
+| RF | FoB0 BBG1 (VOR dipole) | FoB1 BBG0 | FoB1 NESDR1 |
+|---|---|---|---|
+| 7 | 9.7, 1/85 | **11.7, 84/84, 175 ns** | 7.5, 0/84 |
+| 9 | 6.4, 0/85 | 18.1, 3/85 | 8.7, 1/85 |
+| 11 | 7.7, 0/85 | 10.5, 46/85 (period fit failed) | 7.3, 0/84 |
+| 13 | 9.2, 1/84 | 8.1, 1/84 | 7.0, 0/84 |
+| 17 | 7.7, 0/85 | 10.1, 20/84, 136 ns | 9.3, 2/85 |
+| 19 | 7.2, 0/85 | **16.0, 85/85, 189 ns** | **17.6, 85/85, 183 ns** |
+| 22 | 8.5, 1/84 | **16.7, 84/84, 181 ns** | **17.6, 84/84, 165 ns** |
+
+(best σ, slots over gate / slots, jitter.) **FoB1 has the rung on ch19 and ch22 with both dongles — including with the
+ADC railed at 1.00; a PN code tolerates clipping — and on ch7 with BBG0. FoB0 has it nowhere.** The field-period
+offsets (+0.5 to +1.8 ppm) are the dongle crystals, calibrable from each cycle's HF comb slope.
+
+**4 · Why FoB0 has none — tested, not assumed.** Two explanations were confounded: too little in-channel payload on a
+VHF dipole at UHF (the pilot survives as a CW line; a PN correlation needs the payload), or **the comb** — present at
+16 dB in FoB0's captures and absent at FoB1's — acting as structured interference to the matched filter, which would
+be a UHF-comb design finding. Notching the 32 kHz grid out of FoB0's ch22 captures before correlating, seven raw
+cycles: best **7.7–8.5 → 8.1–10.4σ, 0–1 → 1–7 slots of 85**; the same notch on FoB1's NESDR1 ch22: **17.6 → 17.6,
+84/84**. **The comb costs ~1 dB; the antenna is the cause.** The same site gave 20.2σ on 83/83 fields in September on
+the TV directional. **A UHF-capable TV antenna at FoB0 restores the rung; nothing in the chain or the comb needs
+changing for it.**
+
+**5 · What tonight's two-site data therefore supports.** Pilot-level work on the 15 common channels — level,
+availability, per-capture pilot frequency at both sites (transmitter trueness and the pairwise common-reference test,
+now two-site) — and FM 19 kHz pilots from the raw. **Not** the ATSC integer-by-geometry test (no channel has the
+field sync at both sites) and **not** the AM one (no MF at FoB0). Both are antenna questions at FoB0, not method
+questions, and the method is intact: PN511 at 165–190 ns jitter on a railed $40 dongle is the rung the ladder needs.
+
 ## Next
 
-1. **Two-site PN511 / segment-sync differential on the 15 common channels** from the coincident raw cycles, with the
-   FoB1 epoch corrected per second — the integer-by-geometry test, and the identification of the RF 9/13 sources.
-2. **Transmitter-vs-path wander**: cross-correlate the two sites' pilot frequency residuals per channel.
-3. **FM 19 kHz pilots from the raw**, two-site.
-4. **An MF-capable antenna at FoB0**, so the AM integer test — the convenient one — can run.
+1. **FoB0 needs two antennas before the integer tests can run: a UHF/VHF TV antenna (the September directional) for
+   PN511, and an MF-capable antenna for AM.** Both are site changes, both are change notices, neither touches the comb.
+2. **run11 schedule: the same tune at both sites in the same second**, so transmitter-vs-path wander can be
+   cross-correlated; and **double differences across channels within a cycle** as the differential form at FoB1.
+3. **Pilot-level two-site analysis on tonight's data**: per-capture pilot frequency per channel at both sites;
+   pairwise common-reference test across sites; FM 19 kHz pilots from the raw.
+4. **Then** the PN511 double-difference against the geometry in `chicago-transmitter-sites.md`, which also identifies
+   the RF 9/13 sources.
