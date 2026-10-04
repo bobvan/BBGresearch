@@ -47,6 +47,6 @@ measured — the watermark legs run to UHF, where these SMA pads are specified f
 
 The pads are no longer "a claim until stepped" at 10 MHz — the 3 dB on the PPS leg and the 30 dB are what their labels say,
 and so the −3 dB-vs-"13 dB" leg puzzle of this morning (`2026-10-04-leg-attenuation-by-perout-swap.md`) is not a pad error:
-the legs measured equal because the *path*, not the pads, sets the difference. The "13 dB" pad was not in this kit and is still
-unmeasured. `docs/design/watermark-generation-characterization-plan.md` E2 is done for this kit at this frequency; the UHF
+the legs measured equal because the *path*, not the pads, sets the difference. The "13 dB" comb-leg pad is **the 10 + 3 stacked** (Bob): **13.26 dB** by composition, ±0.15. FoB1's antenna-leg pad is a **20 dB** from a second set of this
+same kit (Bob's notes; the 15 dB in the FoB1 design page was my recommendation, not what was built) — expect ~20.2, unstepped there. `docs/design/watermark-generation-characterization-plan.md` E2 is done for this kit at this frequency; the UHF
 check and the 13 dB pad remain.

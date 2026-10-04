@@ -271,6 +271,10 @@ the thing to pad is the signal's leg, not the comb's.
    (−15 dB expected); a pad value in this project's record has disagreed with the bench three times, so the number
    is a claim until that step is seen. Check VHF availability on NESDR1 after, and if VHF pilots fall under the gate, the
    pad is too large for a shared whip and option 2 is the answer.
+   **What is actually installed (Bob, 2026-10-04 22:05Z, from his notes): a 20 dB pad**, chosen from 10/15/20 when the FoB1
+   kit was built — the 15 dB above was my recommendation, not the bench. The FoB1 pads are a second set of the same kit
+   measured in `2026-10-04-e2-pad-values-at-10mhz-by-aba-substitution.md` (its 20 dB read 20.20 at 10 MHz), so expect ~20.2;
+   still a claim at FoB1 until stepped there. With 20 dB rather than 15 the VHF-exposure concern above is the live one.
 2. **A UHF-only injector path** — a high-passed comb branch injected at a higher level than the MF budget allows, so UHF
    gets more comb without moving the MF level that the 15 pF cap and the 20 dB pad were set for. **This does not replace
    option 1**: the converter is railing on the *TV*, and adding comb at UHF adds to a full converter. Option 1 buys the
