@@ -34,6 +34,12 @@ true terminated and false with this antenna, at this pad — the configuration i
 
 ## The comparison that points at the pads
 
+> ⚠ **RETRACTED 2026-10-04 12:21Z, same day, by measurement** (`2026-10-04-leg-attenuation-by-perout-swap.md`):
+> swapping the PEROUT roles shows the two legs attenuate the comb **equally to within ±3 dB** at two rates and three
+> tunes — not 10 dB apart in either direction. The pad labels are not swapped; the record's 3/13 is wrong in its
+> *difference*, which is a different error. The +10 vs +2 parity contrast below reproduces only at 50 MHz with the
+> converter at 0.975 of full scale and was a level artifact. The paragraph is left as written; its conclusion is not.
+
 In the 100 MHz toggle control of 00:48Z, **SDP1 (the comb pin, through the "13 dB" pad) driven at 1 Hz** gave parity
 **+10.0 dB**; tonight **SDP0 (the PPS pin, through the "3 dB" pad) at 1 Hz** gives **+2.6 to +4.5** at the same tune
 and gain, with the antenna on both times? — no: the toggle was terminated. Like-for-like is not available tonight,
