@@ -234,6 +234,34 @@ on the estimate (the ledger's rule) belongs in the tool before any of those rows
 the frequency half of the two-site programme, and it worked on the first night with the FoB0 chain that could not give
 the time half.
 
+## Crystal drift between an HF tune and a UHF tune within a cycle — the acceptance test for `bbgsd`'s continuous-stream epoch (R1), same day
+
+`bbgsd-capture-daemon.md` §8 R1 proposes keeping the USB stream running across retunes and recording each capture's
+sample index, so a tuner-mode capture with no watermark in band inherits the epoch of the last watermark-carrying
+capture in the same stream, propagated at `f_s·(1+ε_scale)`. The cost is the crystal's drift over the gap. FoB0's BBG1
+has the comb in band at both HF and UHF in the same cycle, so the same comb gives `ε_scale` at both (`comb_scale.py`,
+the trusted slope path; pilot notched at ch22):
+
+| cyc | HF 5 MHz `ε_scale` (ppb) | lines / resid | ch22 `ε_scale` (ppb) | lines / resid | gap | **UHF − HF (ppb)** |
+|---|---|---|---|---|---|---|
+| 0 | 1,038.5 | 58 / 0.006 | 1,214.5 | 58 / 0.010 | 104 s | **+175.9** (40 s after a cold open) |
+| 20 | 1,236.6 | 58 / 0.006 | 1,245.1 | 57 / 0.022 | 105 s | +8.5 |
+| 40 | 1,201.3 | 57 / 0.006 | 1,213.4 | 58 / 0.006 | 104 s | +12.1 |
+| 60 | 1,178.5 | 56 / 0.006 | 1,200.4 | 58 / 0.008 | 108 s | +21.9 |
+| 80 | 1,190.8 | 56 / 0.006 | 1,166.4 | 56 / 0.047 | 106 s | −24.4 |
+| 100 | 1,238.4 | 58 / 0.006 | 1,253.3 | 58 / 0.010 | 107 s | +14.9 |
+| 120 | 1,224.4 | 58 / 0.006 | 1,240.3 | 58 / 0.008 | 105 s | +15.9 |
+
+**Warm:** the HF-to-UHF difference over a ~105 s gap is **+8 to +22 ppb in five of six warm cycles (−24 in one), median
++15 ppb, sd ~16 ppb.** Propagating an HF-derived epoch across that gap with the HF slope therefore costs **~1.6 µs
+worst case — inside the 15.6 µs comb half-cell by 10×**; where the UHF comb is also in band (this chain), its own slope
+makes the residual the fit's ~1 ppb. **R1's acceptance passes for a warm dongle.** The sign is consistently positive,
+which may be a real small frequency dependence of the apparent scale or a UHF-fit systematic at 16 dB contrast; either
+way it is a constant to calibrate, not noise. **Cold:** cycle 0, 40 s after the open, reads +176 ppb → **18 µs over
+the gap, outside the half-cell.** So the stream epoch must be refreshed more often during warm-up (or warm-up excluded),
+and the daemon must know when a stream opened. The crystal itself sat at +1.18–1.25 ppm all night after the first
+cycle (+1.04 cold), a ~60 ppb peak-to-peak wander over eight hours.
+
 ## Next
 
 1. **FoB0 needs antennas before any two-site integer test can run: a UHF/VHF TV antenna (the September directional) for
