@@ -144,6 +144,25 @@ the crystal sat at +1.18–1.25 ppm all night after cycle 0 (+1.04 cold), ~60 pp
 crystal is 1.2 ppm = **72 µs/min**, so the correction IS the comb slope, every cycle, never a constant. Record: run10
 page's last section on `docs/run6`.
 
+**WARM-UP MEASURED (Survey, 2026-10-04 00:12–00:23Z, NewHat BBG0, powered-idle 12 h then one open; 8 s HF captures
+back-to-back, `comb_scale` slope on each, 55 captures / 599 s, 49–55 lines, residuals ≤ 0.005 Hz; only `rtl-BBG0`
+locked, no pin touched, servo untouched):** ε_scale **−212 → −76 ppb over ten minutes, +136 ppb, NOT settled**.
+Exponential fit τ ≈ 540 s toward −28 ppb (residual sd 10 ppb), but the run is barely longer than τ — read τ as
+"5–10 min". Local drift ~40 ppb/min in the first minute, ~20 at 1–3 min, ~10 at 5 min, with **±20 ppb excursions
+between captures 11 s apart** superimposed throughout (above the 2–3 ppb fit precision; the attic's air — consistent
+with the i210's kicks, not shown to be the same cause). BBG1 at FoB0 on run10's cycle 0, freshly plugged that evening,
+did ~100 ppb/min: **"cold" has degrees; the budget takes the larger.** Over a 105 s HF→UHF gap: 100 ppb/min → 17 µs
+(outside the half-cell; that is run10 cycle 0), 40 → 7 µs, ~7 min in → 1.8 µs, warm → 1.6 µs.
+
+**Rules for bbgsd, from the measurement:** (1) refresh the stream epoch **at least every 60 s for the first ~15 min after
+a stream opens** (100 ppb/min × 60 s = 6 µs, inside with margin), then per cycle; the per-open `stream_epoch` record is
+mandatory because the daemon must know when it opened. (2) **Better: measure ε_scale on every watermark-carrying capture
+— it is free, the comb is in them — and propagate with the MEASURED rate.** (3) At FoB1 the ±20 ppb excursions floor an
+uncorrected 105 s carry at ~2 µs regardless of warm-up. **Limits, stated:** one dongle, one environment, one open, ten
+minutes; τ and asymptote extrapolated; excursions not separated from the air. A 30-min repeat on both FoB1 dongles plus
+one lab dongle would settle both. Record: `2026-10-04-dongle-crystal-warmup-under-streaming.md`, tool
+`tools/warmup_eps.py` (docs/run6).
+
 **R2 — Schedule items need an ABSOLUTE UTC START GRID, not only a cadence.** Measured on run10: "the same cycle" put
 ch22 at 04:52:06Z (MadHat), 04:52:25Z (NESDR1) and 04:53:23Z (BBG0) — **77 s apart within one host**, because per-tune
 durations vary (gain attempts) and sequences drift. Logging actual start times is necessary (it made the 240 s fold
