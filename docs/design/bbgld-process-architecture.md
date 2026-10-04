@@ -50,7 +50,58 @@ defence against a delay attack, which NTS cannot see), provenance (refid/stratum
 one arm). The Marzullo intersection over the bounded arms is a **derived** row, not an arm. Veto policy (which arms
 may raise the GNSS-integrity flag) is a separate decision, still Bob's.
 
-## 5 · Replacing observation code without losing the KF or the discipline — PROCESS separation, not module reloading
+## 5 · Naming and division of labour — DECIDED with Bob, 2026-10-04
+
+**Two tiers, named by who holds state.** **`bbgld`** is the one stateful daemon on a BBG clock: it owns the PHC and its
+pins, the KF, the **executive**, the **radios and their captures** (the radio design in `bbgld-radios-and-captures.md`,
+written as "bbgsd" before the merge), and the web UI. **`bbgad@<arm>`** (arm daemon; a systemd template, instances
+lower-case hyphenated: `atsc1-pilot`, `fm-pilot`, `pn511`, `am-carrier`, `nts-peers`, `watermark`) are the decoders:
+they hold nothing, feed arm observations to bbgld over its socket, and are replaced with `systemctl restart
+bbgad@<arm>`. Not every bbgad decodes a capture (`nts-peers` reads chrony; `watermark` is RULE 1 running continuously) —
+they are all "something that produces arm observations", which is what the name says. The names `bbgld-core` and
+`bbgsd` are retired.
+
+**Isolation without a second name:** bbgld spawns **one worker subprocess per radio** (keyed by the registry
+`resource=`; transport-agnostic), which owns the device handle and the driver's callback thread; bbgld owns the
+radio's *state* and talks to the worker over a pipe. Faults kill a worker, never bbgld; radios are isolated from each
+other; opens and wedges are counted per radio; and each worker is its own interpreter, so a driver thread can never
+starve bbgld's KF and heartbeat through the GIL.
+
+## 6 · The executive — a phase machine with a policy, inside bbgld
+
+Nothing earlier knew whether the host was cold or a week up, and the right priorities are a function of **phase**.
+The executive is state-holding and low-churn, its inputs are the KF's covariance, the radio engine's capabilities and
+Bob's budget, so it lives in bbgld as a module with a clean seam: pure functions from a state snapshot to decisions,
+policy weights as **reloadable data**. It is what `bbgkf.prioritise()` was the seed of.
+
+| phase | how we know | what the executive prioritises | discipline / serving |
+|---|---|---|---|
+| **COLD** | no trusted time: RTC only | nothing observational; the boot sequence `bbg-startup` embodies — verify time source (NTS gate), **step once**, establish pins | no steering until the step; chrony feed withheld |
+| **ACQUIRE** | GNSS valid, arms unknown | **survey high**: find usable SoOP and *warm the arms* — a SoOP arm's bias is observable **only while EXTINT is up**; the KF prices these ~0, so this is where Bob's budget overrides the pricing | steering; chrony fed |
+| **STEADY** | EXTINT up, arms warm | maintain biases cheaply; re-survey on a schedule; research items on their duty budget | steering; chrony fed |
+| **HOLDOVER** | EXTINT lost or vetoed | **exploit only**: warmed arms carry the clock; no survey; publish growing uncertainty | arm-driven / frequency hold; chrony feed **gated** by σ (the SOCK rule) |
+| **RECOVER** | EXTINT returns | validate GNSS against the arms *before* trusting it — where the NTS veto decision lands | re-acquire; chrony feed resumes on validation |
+
+Unifying idea: **explore vs exploit**. The KF's pricing is the exploit term (uncertainty reduced per radio-second); the
+survey is the explore term (arms discovered and warmed — worth nothing now, everything in holdover). The executive's job
+is the weighting by phase, and that weighting is Bob's policy, not a constant in code. The **placer** (mapping the
+prioritised list onto radios under hardware constraints) stays on the radio side, which alone knows what radios can do.
+
+## 7 · The web UI — in bbgld, and it shows where radio time goes (Bob, 2026-10-04)
+
+One read-only page per host (stdlib HTTP + SSE, as now), rendering one state blob. Header: the liveness pill and the
+**executive phase**, because every number means something different by phase. Panels: **clock** and **arms** (as now,
+with per-arm `auth`, bound, bias and sd, age); **radios, live** — per radio: held / released (by whom, until when) /
+faulted, current item and who requested it (arm pricing, survey schedule, research item, calibration request), tune,
+gain, rate, branch, last capture age, ADC peak AND rms, opens and wedges since boot; **observation queue** — the
+executive's merged prioritised list with each item's source, price or admitting budget rule, estimated start and UTC
+grid; and **time accounting** — a rolling hour of radio-seconds by class (production arms / survey / research /
+calibration / idle / warm-up) per radio. Bob: *"until the executive's priorities are never questioned, it would be good
+to see where a precious resource like SDR observation time is going"* — and it is also what tells us whether the phase
+weights do what we meant. Control endpoints (release a radio, change a weight) are the day the trust page's FastAPI
+note comes due.
+
+## 8 · Replacing observation code without losing the KF or the discipline — PROCESS separation, not module reloading
 
 Bob's requirement: a stable, long-running core keeps the KF and disciplines the PHC, while clock-observation code is
 improved and **swapped in without losing state**. Python has `importlib.reload()`, and it is the wrong tool here:
@@ -60,13 +111,13 @@ same failure domain as the PHC owner**: an exception, a hang, or a 100 % spin in
 loop with it. The 2026-10-03 bbgld incident (a dead tty spun one thread for five days while the HTTP thread kept
 answering) is what one process with two jobs looks like when half of it fails.
 
-**Design: `bbgld-core` + independent observer processes over a local socket.**
+**Design: `bbgld` + independent `bbgad@<arm>` processes over a local socket.**
 
-- **`bbgld-core`** (long-running, the only PHC writer): the KF, the PHC discipline loop, the heartbeat, the
+- **`bbgld`** (long-running, the only PHC writer): the KF, the PHC discipline loop, the heartbeat, the
   monitor. It **checkpoints KF state** (x, P, per-arm biases and their sd, the applied adj) to disk every few
   seconds, so even the core can be restarted: on restart it reloads the checkpoint, and the PHC has merely coasted
   on its last adj for the gap (measured 2026-10-03: a 47 s hold cost ~330 ns at the loop's then-current rate).
-- **Observers** (one process per observation family — chrony peers, ATSC pilot, PN511, AM carriers, FM pilot …):
+- **`bbgad@<arm>`** (one process per observation family — chrony peers, ATSC pilot, PN511, AM carriers, FM pilot …):
   each opens a Unix-domain socket to the core, sends a **manifest** (`{"hello": {"observer": "…", "version": "<git
   sha>", "arms": [{name, kind, auth, …}]}}`) and then **JSON-lines observations** (`{"arm", "t", "z_ns",
   "sigma_ns", "bound_ns", "auth", "meta"}`). The core registers arms on first manifest, logs every version change
@@ -81,7 +132,7 @@ needed, and the process boundary is what gives the guarantee a reload cannot. Me
 fact and chrony's capabilities are **documented behaviour** to verify on install (`leapsectz right/UTC` needs tzdata's
 `right/` files); the failure-domain argument is **measured** on this project; the socket protocol is **proposed**.
 
-## 6 · Review by the homelab's ntp agent, 2026-10-03 (checked on a Debian 13 host, not from memory)
+## 9 · Review by the homelab's ntp agent, 2026-10-03 (checked on a Debian 13 host, not from memory)
 
 - **Hard blocker, fixed:** `leapsectz right/UTC` fails on a stock node — tzdata 2026b ships no `right/` zones (moved
   to `tzdata-legacy`). Both configs now use `leapseclist /usr/share/zoneinfo/leap-seconds.list`, which stock tzdata
@@ -104,7 +155,7 @@ fact and chrony's capabilities are **documented behaviour** to verify on install
   makes that cost worth paying, and §5's heartbeat rule ("the owner of the PHC must expose the age of its own error
   signal") is the same principle: here chrony is the consumer of that signal.
 
-## 7 · Open
+## 10 · Open
 
 - Veto authority for NTS arms (one flags; two independent agree to veto a step — proposed, not decided).
 - Review of both configs by the homelab's ntp agent before anything is installed; chrony is a departure from the

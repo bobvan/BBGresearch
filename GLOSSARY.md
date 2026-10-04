@@ -329,17 +329,22 @@ anything before 2026-09-22 is NewHat, and between 09-22 and 09-27 is MadHat.
   or a broadcast carrier's stability) with **no time input** — it can only extend, never correct. **Remote GNSS is the
   contrast BBG exists for**: not holding over, but *transferring* UTC via GPS from a clock that still has it, using the
   broadcast signal as the transfer medium. Rank and report the class, never just the accuracy.
-- **bbgld** — the *BBG local daemon*: the one process on a BBG clock that OWNS the PHC — disciplines it (from GNSS via
-  EXTINT/TIM-TM2 or a PPS), is the only thing permitted to STEP it, bridges it to `CLOCK_REALTIME` (`phc2sys`), arms the
-  watermark pins, timestamps SoOP observations, and serves NTS when it has GNSS. Planned; `tm2servo`/`ts2phc` are its
+- **bbgld** — the *BBG local daemon*: the ONE stateful process on a BBG clock. It OWNS the PHC (disciplines it from GNSS
+  via EXTINT/TIM-TM2, is the only thing permitted to STEP it, establishes the watermark pins), the KF, the **executive**
+  (phase machine + policy), the **radios and their captures** (one worker subprocess per radio; captures as files in a
+  spool with a full operating-point sidecar), and the web UI. **Grown 2026-10-04 (Bob)** from the earlier definition; the
+  CLOCK_REALTIME bridge is now chrony's PHC refclock (bring-up) → a SOCK fed by bbgld (production), and NTS is served by
+  chrony, not bbgld — `docs/design/bbgld-process-architecture.md`. A host running bbgld is a **BBG clock**. Planned; `tm2servo`/`ts2phc` are its
   bench-era stand-ins. A host is either in **ad-hoc mode** (scripts hold the PHC) or **daemon mode** (bbgld holds it) — never
   both (charter `rules.md`). `docs/design/bbg-time-distribution-and-trust.md`.
-- **bbgsd** — the *BBG SDR daemon* (**proposed 2026-10-03, name Bob's to confirm**): the one process on a BBG clock that
-  OWNS the radios (holds their `radiolock`, opens once, retunes), writes every **capture as a file** with its full
-  operating-point sidecar into a spool, and publishes a capture-ready event so any number of **decoders** (observer
-  processes feeding bbgld-core) and research tools read the same file — the "tee". It places the core's priced
-  observation queue and research schedules onto idle radios, and releases a radio on request for ad-hoc work. It never
-  arms a pin or steers anything. `docs/design/bbgsd-capture-daemon.md`.
+- **bbgad** — an *arm daemon* (Bob, 2026-10-04): a stateless process, `bbgad@<arm>` as a systemd template instance
+  (`atsc1-pilot`, `fm-pilot`, `pn511`, `am-carrier`, `nts-peers`, `watermark`), that produces arm observations for bbgld over
+  its Unix socket — decoding captures from bbgld's spool, reading chrony's peers, or proving the watermark continuously.
+  Replaced with `systemctl restart bbgad@<arm>`; bbgld never notices beyond a logged version line and a few seconds of
+  staleness on those arms. The churn tier; bbgld is the state tier. `docs/design/bbgld-process-architecture.md` §5.
+- **bbgsd** — RETIRED 2026-10-04 before it existed: the SDR daemon proposed on 10-03 was merged into **bbgld** by Bob (state
+  belongs to one daemon; bbgld runs one worker subprocess per radio for isolation). Its design page is now
+  `docs/design/bbgld-radios-and-captures.md`.
 - **bbgnd** — the *BBG network daemon*: the metro-level role that takes observations/corrections and NTS feeds from ALL
   bbgld hosts, runs the clustering/selection (reject falsetickers, weight survivors, compare against its own timebase) and
   the network solve, and is the trustworthy reference for hosts booting. **At least two per metro** — two detect a

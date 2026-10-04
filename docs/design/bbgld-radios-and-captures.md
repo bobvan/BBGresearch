@@ -1,9 +1,20 @@
-# bbgsd — the SDR daemon: one owner per radio, captures as files, decoders as subscribers
+# bbgld's radios and captures: one owner per radio, captures as files, decoders as subscribers
+
+> **Renamed 2026-10-04 (Bob).** This page was written as the design of a separate SDR daemon, *bbgsd*. Bob merged it into
+> **`bbgld`** on the principle that the dividing line is *who holds state*: the PHC, the KF, the radios' operating points,
+> the spool and the schedule are all low-churn and belong to ONE daemon; the decoders hold nothing, churn daily, and are
+> **`bbgad@<arm>`** (arm daemons). Below, read "bbgsd" as *bbgld's radio side*. The one structural change the merge made:
+> bbgld runs **one worker SUBPROCESS per radio** (keyed by the registry's `resource=` string, so a USB dongle, the X310 over
+> Ethernet or a Cloud-IQ over UDP are all the same thing to the naming). Workers are not daemons — no unit, no name, no
+> glossary entry — they are how bbgld survives its hardware: a wedge, a 100 % spin, a USB drop or an undervoltage event
+> kills or hangs a worker; bbgld logs it, marks the radio faulted on the UI, restarts it with backoff, and the PHC loop
+> never sees it. Radios are thereby isolated from each other too, and every open is counted (an open is a 1-in-4,288
+> wedge roll). The merged design, the UI panels and the executive are in `bbgld-process-architecture.md` §5–§8.
 
 **Proposed by the lead for Bob, 2026-10-03**, from his requirements of the same day: long-running `bbgld-core` daemons
 at startup on MadHat then NewHat; MadHat off the lab 1 PPS so both hosts stand on the same footing; keep the spectrum
 captures the signals research depends on; let two or more decoders use one capture; and **tee** raw captures off
-"production" observations for research or anything else. Name **bbgsd** (BBG SDR daemon) is proposed; Bob to confirm.
+"production" observations for research or anything else. (The name *bbgsd* was proposed here and retired by the merge above.)
 Status: design. Nothing built. Companion to `bbgld-process-architecture.md` (the core/observer split).
 
 ## 1 · The shape: three kinds of long-running process on a BBG clock, each with one job
