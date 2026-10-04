@@ -60,19 +60,26 @@ rec = {"receiver": name, "mode": args.mode, "gain": args.gain, "rate": args.rate
        "note": args.note, "utc": time.strftime("%Y-%m-%dT%H%M%SZ", time.gmtime()), "pins_before": pins(), "tunes": {}, "rearms": []}
 print(f"  {name} {args.mode} gain {args.gain}  pins {rec['pins_before']}  note: {args.note}")
 with radio(args.holder, "ppsgate: PPS parity armed/off-arm pair", device="comb"), radio(args.holder, "ppsgate", device=name):
+  try:
     for tune in args.tunes:
-        t = rec["tunes"][f"{tune/1e6:g}"] = {"armed": [], "null": [], "rearmed": None}
-        for _ in range(args.reps): t["armed"].append(cap(tune))
-        rec["rearms"].append((time.strftime("%H:%M:%SZ", time.gmtime()), f"SDP0 -> {args.off_hz} Hz")); RS.arm(DEV, 0, 0, args.off_hz, sdpout=SDPOUT); time.sleep(3.0)
-        for _ in range(args.reps): t["null"].append(cap(tune))
-        rec["rearms"].append((time.strftime("%H:%M:%SZ", time.gmtime()), "SDP0 -> 1 Hz --align")); RS.arm(DEV, 0, 0, 1.0, sdpout=SDPOUT); time.sleep(3.0)
-        t["rearmed"] = cap(tune)
-        a = [v[0] for v in t["armed"]]; n = [v[0] for v in t["null"]]
-        gate = (min(a) + max(n)) / 2.0
-        t["proposed_gate_db"] = gate; t["margin_db"] = min(a) - max(n)
-        print(f"  {tune/1e6:8.3f} MHz  ADCpk {t['armed'][0][1]:.3f} comb {t['armed'][0][2]:+5.1f} dB |  PPS parity armed {['%+.1f'%v for v in a]}  null(0.5 Hz) {['%+.1f'%v for v in n]}  re-armed {t['rearmed'][0]:+.1f}"
-              f"  -> margin {min(a)-max(n):+.1f} dB, proposed gate {gate:+.1f} dB" + ("" if min(a) - max(n) > 3 else "   ** NO SEPARATION: PPS not resolvable here at this gain/level"))
-        sys.stdout.flush()
+          t = rec["tunes"][f"{tune/1e6:g}"] = {"armed": [], "null": [], "rearmed": None}
+          for _ in range(args.reps): t["armed"].append(cap(tune))
+          rec["rearms"].append((time.strftime("%H:%M:%SZ", time.gmtime()), f"SDP0 -> {args.off_hz} Hz")); RS.arm(DEV, 0, 0, args.off_hz, sdpout=SDPOUT); time.sleep(3.0)
+          for _ in range(args.reps): t["null"].append(cap(tune))
+          rec["rearms"].append((time.strftime("%H:%M:%SZ", time.gmtime()), "SDP0 -> 1 Hz --align")); RS.arm(DEV, 0, 0, 1.0, sdpout=SDPOUT); time.sleep(3.0)
+          t["rearmed"] = cap(tune)
+          a = [v[0] for v in t["armed"]]; n = [v[0] for v in t["null"]]
+          gate = (min(a) + max(n)) / 2.0
+          t["proposed_gate_db"] = gate; t["margin_db"] = min(a) - max(n)
+          print(f"  {tune/1e6:8.3f} MHz  ADCpk {t['armed'][0][1]:.3f} comb {t['armed'][0][2]:+5.1f} dB |  PPS parity armed {['%+.1f'%v for v in a]}  null(0.5 Hz) {['%+.1f'%v for v in n]}  re-armed {t['rearmed'][0]:+.1f}"
+                f"  -> margin {min(a)-max(n):+.1f} dB, proposed gate {gate:+.1f} dB" + ("" if min(a) - max(n) > 3 else "   ** NO SEPARATION: PPS not resolvable here at this gain/level"))
+          sys.stdout.flush()
+  finally:
+    # NEVER leave the PPS off-armed: whatever failed, SDP0 goes back to 1 Hz aligned to the second boundary.
+    try:
+        RS.arm(DEV, 0, 0, 1.0, sdpout=SDPOUT); rec["rearms"].append((time.strftime("%H:%M:%SZ", time.gmtime()), "SDP0 -> 1 Hz --align (finally)"))
+    except Exception as e:
+        print(f"  ** RESTORE FAILED: {e} -- SDP0 state must be checked by hand")
 rec["pins_after"] = pins()
 os.makedirs(args.store, exist_ok=True)
 p = os.path.join(args.store, f"{name}-ppsgate-{args.mode}-{rec['utc']}.json"); json.dump(rec, open(p, "w"), indent=1)
