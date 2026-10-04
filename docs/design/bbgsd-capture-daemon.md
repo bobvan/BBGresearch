@@ -102,3 +102,64 @@ chrony peers, watermark proof, ATSC pilot. Then the same on NewHat, where `tm2se
 The three-process shape, files-as-interface and systemd-as-manager are **proposals**; the retention arithmetic,
 the open-once and wedge handling, the coprime-period and cadence-fold hazards, and the operating-point sidecar
 contents are **measured lessons** from this project's record. `bbgsd` as a name is Bob's to confirm.
+
+## 8 · Survey's review, 2026-10-03 — five requirements from this week's measurements, one upgrade, one bench question
+
+**R1 — A CONTINUOUS STREAM, CAPTURES CUT FROM IT, AND THE ABSOLUTE SAMPLE INDEX IN THE SIDECAR (proposed; the largest
+lever the first draft missed).** Today `rtldirect.capture()` resets the buffer per capture, so a sample count cannot
+carry an epoch from one tune to the next — which is why FoB1's UHF captures have only a host-time epoch (no comb in
+band, run9 §3d) while FoB0's carry the comb's. If bbgsd keeps the USB stream **running across retunes** (librtlsdr
+retunes under `read_async`; the PLL-settle samples are garbage but the *count* is continuous) and the sidecar carries
+each capture's **absolute first-sample index since stream open**, then a tuner-mode capture with no watermark in band
+**inherits the epoch of the last watermark-carrying capture in the same stream**, propagated by sample count at
+`f_s·(1+ε_scale)`. Budget from GLOSSARY numbers: ε_scale from one HF harmonic-fit slope is ~1 ppb → 60 ns per minute
+of propagation; even an uncorrected 0.1 ppm crystal is 6 µs/min, inside the 15.6 µs comb half-cell. That dissolves
+"the watermark must be present in every band we timestamp" into "**present somewhere in the cycle**" — the UHF-comb
+and antenna-leg-pad problem, for timing purposes. Requirements: a per-open `stream_epoch` record, a monotonic sample
+index per capture, and the **retune glitch window recorded so it is excluded, not averaged**. **Measure first:** the
+crystal's short-term drift between an HF and a UHF tune (tens of seconds) is the quantity; run10's raw can give it.
+
+**R2 — Schedule items need an ABSOLUTE UTC START GRID, not only a cadence.** Measured on run10: "the same cycle" put
+ch22 at 04:52:06Z (MadHat), 04:52:25Z (NESDR1) and 04:53:23Z (BBG0) — **77 s apart within one host**, because per-tune
+durations vary (gain attempts) and sequences drift. Logging actual start times is necessary (it made the 240 s fold
+possible) and not sufficient: transmitter-vs-path wander correlation needs the same tune in the **same second** at
+both sites. An item must be able to say *"start at :00 of each 4-minute boundary"* and the placer must honour it across
+hosts; within-host alignment of two dongles comes free with the same rule.
+
+**R3 — Retention is per item AND per tune, and keep-every-cycle is the cost driver.** 180 GB/day is right for
+"everything"; the **measured** cost of run10's actual policy (raw 1-in-20 plus five keep-tagged tunes every cycle, 2 s
+captures) was **1.05 GB/h per dongle, 0.63 of it the five keep tunes**, not the 1-in-20. NewHat would have filled
+before 12:00Z at 13 GB free; run7 was verified off the card at 05:37Z to make room. So `keep_every_k` **per tune
+within an item**, not a boolean; the policy page carries measured GB/h per setting; and the **spool → card → off-host
+path with checksums on both sides before deletion is bbgsd's job**, not a hand rsync — run7's verification file sat at
+0 bytes for two days until redone. That failure mode belongs to the daemon.
+
+**R4 — Gain policy and the two ADC statistics.** bbgsd owns gain, so it owns the hazard run9 §3d measured: nightscan's
+AGC floor stopped at 15.7 dB by policy where the R820T goes to 0.0, and FoB1's strongest UHF captures were taken
+**railed** (`adc_peak` 1.00) — levels compressed, though a PN code did not care. Requirements: the gain floor is a
+per-item policy that **reaches 0.0 dB**; every sidecar carries **`adc_peak` AND `adc_rms`** (peak answers "did it
+clip", rms answers "what is the level" — the record holds a false 2.86 dB compression from using peak for a level);
+and the **DC-tuned clip check is its own schedule item**, because a clip gate at the measurement tune is blind to a
+low-frequency overload.
+
+**R5 — The watermark observer must know where the watermark is SUPPOSED to be.** `watermark_present` per radio stands,
+with two constraints from the detectors it reuses: `pps_parity_db` needs **≥ 5 s** of samples (`PPS_SPLIT_MIN_SECS`; a
+0.5 s proof capture failed), so the proof item is ≥ 5 s; and "absent" must split into **"not injected in this band on
+this leg"** (FoB1 UHF, legitimately, by the level budget) and **"lost"** — which needs the chain record (leg, pad,
+expected level per band) as the observer's expectation. Without it FoB1's UHF reads as a loss every capture and the one
+real loss (an igb reset, a step) is noise among false ones. Same family as *a dead constant is exactly what an unwired
+pin looks like*.
+
+**Upgrade (under-promised in §5):** Caleb closed the open-once experiment at **5,721:1** for a per-open hazard of
+~1/4,288 per open. A daemon that opens **once per boot** therefore has a wedge expectation near zero — a stronger
+statement for this design than "383 cycles / 0 reopens".
+
+**Sidecar additions:** the realised DDC frequency derived from the **read** crystal (`rtlsdr_get_xtal_freq`; a 28.0 MHz
+board's grid differs by 3.8 Hz — GLOSSARY *DDC*), and the **schedule item id**, so a capture traces to the policy that
+took it.
+
+**Bench question for Bob (not software):** §7's "discipline MadHat from its own u-blox over TIM-TM2 exactly as NewHat"
+needs the u-blox's **EXTINT wired to the PHC's SDP0 pulse** on MadHat. Evidence that it is: the lead's `bbgld.py` EXTINT
+arm on MadHat received TIM-TM2 rising edges with a phase of ~64 ns against the ts2phc-disciplined PHC until 09-28
+(the served state), which it could not have done with EXTINT unwired. Evidence is not a photo of the cable; Bob
+confirms at the bench before step (1) of §7.
