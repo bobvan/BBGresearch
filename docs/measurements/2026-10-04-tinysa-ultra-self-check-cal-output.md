@@ -42,8 +42,14 @@ nothing in a one-instrument measurement separates them. Recorded as the pair. Th
 separate number only against a second source (E1 of the characterization plan, or a signal generator of known
 flatness); until then, **tinySA readings above ~300 MHz carry an unattributed roll-off of up to ~9 dB at 870 MHz** —
 which, note, is the same shape and size as the "comb envelope steepens above n ≈ 200" finding of 2026-09-24, measured
-on this instrument. **That finding is now suspect as an instrument effect**, and E7 must be done with the X310 as the
-second instrument before the steepening is attributed to the generator.
+on this instrument. **That finding is now suspect as an instrument effect** — ⚠ **NARROWED the same afternoon, on re-reading the
+09-24 record:** the steepening was measured by **two front ends sharing nothing downstream of the pad** — X310/LFRX
+−24.9 dB/decade over n = 195–351 and tinySA −24.0 over n = 195–3125 — agreeing to 0.9 dB/decade, which puts it in
+the signal (`noise-source-what-it-can-and-cannot-settle.md`). What this page's roll-off bounds is only the
+**tinySA-only extension above n ≈ 351 (11–100 MHz)**, where the instrument's own CAL-harmonic roll-off reaches
+−1.65 dB at 90 MHz: at most ~1.7 dB per decade of bias there, so "−24" could be "−22 ± 2" over that span — the
+steepening itself stands. The downgrade applies to tinySA-only slopes **above ~300 MHz**, where the instrument's
+unattributed roll-off reaches 4–9 dB.
 
 Floors: −108 dBm in the 1 MHz span at 30 MHz; −115 to −117 dBm in the 1 MHz harmonic spans.
 
@@ -69,4 +75,5 @@ its by-id name and takes the registry lock `tinysa` by name.
 - The tinySA Ultra reads its own CAL reference at 30 MHz **0.65 dB** from the vendor's stated level, with ±0.8 dB
   spread across its RBW/R settings — fit to anchor the characterization plan's levels at HF/VHF to ~±1 dB.
 - Above ~300 MHz its readings carry a roll-off of unknown attribution, up to ~9 dB at 870 MHz; **E7's UHF decade
-  needs the X310**, and the 09-24 steepening finding is downgraded to "instrument or generator, undetermined".
+  needs a second front end**. The 09-24 steepening (two instruments, n = 195–351) stands; its tinySA-only extension
+  to n = 3125 carries ≤ ~1.7 dB of possible instrument bias.

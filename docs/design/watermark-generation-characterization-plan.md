@@ -31,6 +31,20 @@ cables and pads it will be measured with, then every receiver reading becomes an
 the strongest lines as the anchor the receivers must agree with. **Without this step the plan produces more
 receiver readings, not predictions.**
 
+## 0b. This plan continues Bob's bottom-up protocol of 2026-09-24; it does not replace it
+
+`docs/design/formal-calibration-protocol.md` (Bob, 09-24) already fixed the order of attack — one unknown at a time,
+through defined loads, LFRX first: **Phase 0** LFRX gate · **Phase 1** terminated receiver · **Phase 2** one PEROUT
+through a known attenuator direct to the LFRX · **Phase 3** the PPS the same way · **Phase 4** a second receiver chosen
+to isolate one variable · **Phase 5** the combiner, then the second PEROUT IN / OUT / FLOAT — with the discipline list
+this plan's §1 restates. `docs/design/sdr-characterisation-programme.md` (09-23) fixed the deliverable: an envelope plus
+a machine-checked assertion per receiver, not a table. **What this plan adds, and only this:** the two known sources
+(tinySA CW generator, FY6900-class square with settable duty) that let Phase 2's "compare to expectation" become a
+prediction in dBm rather than a receiver reading; E5's per-receiver *gap table* as the dongle-selection instrument;
+E6b's duty as a controlled variable; E9's delay tempco; and the pad role-swap as the leg comparison. Phase numbers
+below map as: E1/E1b = Phase 2 (+ the tinySA as the second instrument), E6 = Phase 3, E3 = Phase 5, E5 = Phase 4
+generalised. **Wiring for every session is Phase 2/3/5's**, with the instruments added.
+
 ## 1. Reproducibility protocol — applies to every experiment below, no exceptions
 
 1. **Establish, then prove** (RULE 2 then RULE 1): `require_signals.establish()` once at session start; pins read and
@@ -160,13 +174,17 @@ statistic. (c) The generator's 1 Hz square substituted for SDP0 on the PPS leg: 
 whose level is known, separating the leg from the i210 pin's drive (the SDP0-vs-SDP1 output-stage difference the
 record attributes nonlinearity to).
 
-### E7b. The noise source — flatness without a generator
+### E7b. The noise source — the notch check, and the two-instrument rule for flatness  (corrected 2026-10-04)
 
-Noise → short jumper → tinySA: the analyzer's flatness, 100 kHz to the noise source's ceiling, in one sweep. Noise →
-full path → tinySA: the path's response. Noise → each receiver: the receiver's response vs frequency at each gain,
-which E5 otherwise gets from the tinySA generator one CW point at a time and only to 900 MHz. Two independent
-flatness references (noise source, CW generator) that agree within their specs are what licenses E7's envelope; one
-that disagrees names a fault. The noise source's own ENR flatness is the limit and is recorded with it.
+Noise → each pad, cable, the combiner and the full path → tinySA: **continuity only** — no notch, resonance or
+suck-out that could fake a slope in a comb measurement (the 09-24 result: within-band scatter 1.1–1.7 dB above
+25 MHz). Register the hoped-for outcome before running it: FLAT bounds the chain, SLOPED says nothing. **Flatness is
+established differently:** (i) the tinySA generator's CW points (±2 dB) and the function generator's known square
+(E1b) are two sources of known level; (ii) every slope or ratio is measured on **two front ends sharing nothing
+downstream of the pad** — the rule that put the ~24 dB/decade steepening in the signal when the X310/LFRX (−24.9
+over n = 195–351) and the tinySA (−24.0) agreed to 0.9 dB/decade. The 2026-10-04 tinySA CAL-harmonic roll-off
+(≤ 1.7 dB at 90 MHz, 9 dB at 870) bounds how much of a tinySA-only slope above ~300 MHz is the instrument; below
+100 MHz it is under 2 dB and the two-instrument agreement stands.
 
 ### E8. Design synthesis — the three decisions, as numbers
 
@@ -187,10 +205,12 @@ that disagrees names a fault. The noise source's own ENR flatness is the limit a
 - **BBG3** as the single MF–UHF candidate: it claims the whole range through one SMA; E5 is where it earns or loses
   the "buy" recommendation, and its `hf_tuner` flag flips to proven in E5's first hour.
 - **RSPduo** (at FoB1): the 14-bit single-receiver baseline when it returns; not required to start.
-- **A broadband noise source** (Bob's; model and ENR flatness spec to be recorded): the **second opinion** on every
-  flatness measurement. Noise through a short jumper into the tinySA gives the analyzer's own flatness directly —
-  which resolves the CAL-harmonic confound of 2026-10-04 (edge vs flatness) — and through the path and into each
-  receiver gives path and receiver response without the tinySA generator's ±2 dB and 900 MHz ceiling.
+- **The broadband noise source** (BG7TBL-style diode + amplifier, the common AliExpress unit, Bob's; **UNCALIBRATED and
+  MEASURED SLOPED −12.8 dB/decade over 6–100 MHz**, `docs/reference/noise-source-what-it-can-and-cannot-settle.md`).
+  ⚠ Corrected 2026-10-04, an hour after I wrote the opposite: it is **not a flatness reference** — its own roll-off
+  exceeds the quantities under test, so a sloped result is unattributable. Its one earned use is the **notch /
+  continuity check** (no traps or suck-outs in a path), which no comb can give. Flatness comes from **two independent
+  front ends agreeing**, and from the two known CW/square sources below.
 - **A DDS function generator** (Koolertron 60 MHz dual-channel = FY6900-60M class, [spec](https://phys2.cycu.edu.tw/~cycuphyelec/Manuals/FY6900.pdf):
   square **rise/fall ≤ 7 ns** below 5 Vpp, **duty 0.01–99.99 % in 0.01 % steps**, 14-bit DAC, AM/FM/PM/PWM; a
   **USB-serial ASCII protocol** at 115200 — `WMF` frequency, `WMA` amplitude, `WMD` duty — exists on this class
