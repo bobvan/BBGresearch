@@ -44,7 +44,7 @@ integer on a quiet host and marginal on a timesyncd host carrying two dongles** 
 ## 2. The fine term is floored at the host clock, 10⁵ above the geometry
 
 A cross-channel double difference needs each site's epoch to cancel between two captures taken ~60 s apart on different
-tunes. With per-capture residuals of 0.24–0.64 ms MAD, the same-mast pair ch24/ch25 (Willis mast B, geometric double
+tunes. With per-capture residuals of 0.24–0.64 ms MAD, the same-mast pair ch24/ch25 (WFLD and WTTW, both Willis mast B, geometric double
 difference identically 0) and the mast-A/mast-B pairs (~0.17 µs) are both **unresolved at a bound of ~0.5 ms** — the
 inter-site capture offsets of 59–120 s and the station clocks' ~1e-7 single-capture rate uncertainty contribute ≤ 12 µs,
 so the floor is the host epoch, not the stations. **Nothing geometric is testable from run11 on host time.** The prerequisite
@@ -58,20 +58,20 @@ The fitted field period in host time, as ppm from the nominal 24.1972 ms (ATSC s
 
 | RF | station / mast | FoB0 NANO1 (8 caps) | FoB1 BBG0 (4 caps) | FoB1 NESDR1 (4 caps) |
 |---|---|---|---|---|
-| 19 | WGN, Willis A | +0.130 | +0.124 | (+1.43, 3 ms outliers) |
+| 19 | WGN-TV, Willis | +0.130 | +0.124 | (+1.43, 3 ms outliers) |
 | **22** | **WLS, Willis A** | **+1.159** (152) | **+1.168** (155) | **+1.179** (155) |
-| 23 | WTTW, Willis B | +0.006 | −0.024 | (+1.11) |
-| 24 | WCIU-ish/… Willis B | +0.036 | +0.111 | +0.040 |
-| 25 | Willis B | +0.445 | +0.473 | (+2.77, 1.4 µs scatter) |
-| 33 | Hancock W | +0.032 | +0.050 | (+2.64) |
-| 34 | Hancock W | +0.007 | +0.037 | +0.033 |
-| 35 | Hancock W | +0.108 | +0.136 | +0.099 |
+| 23 | WCIU-TV, Willis B | +0.006 | −0.024 | (+1.11) |
+| 24 | WFLD (+WPWR), Willis B | +0.036 | +0.111 | +0.040 |
+| 25 | WTTW, Willis B | +0.445 | +0.473 | (+2.77, 1.4 µs scatter) |
+| 33 | WMAQ-TV (+WSNS), Willis B (licensed main) | +0.032 | +0.050 | (+2.64) |
+| 34 | WCPX-TV, Willis A | +0.007 | +0.037 | +0.033 |
+| 35 | WGBO-DT, Hancock west | +0.108 | +0.136 | +0.099 |
 
 **ch22's symbol clock runs +1.16–1.18 ppm fast on all three dongles at both sites; ch25 +0.45; the rest within ±0.14 ppm**
 — per-station offsets that agree site-to-site to the level the 4–8-point fits allow (ms jitter over 8 h ≈ 20–70 ppb), and
 **no two stations share one value: the common-reference finding of the pilot survey holds for the symbol clocks too.**
-NESDR1's four-capture fits with an outlier in them are bracketed, not results. Station identities for 24/25 to be confirmed
-against `chicago-transmitter-sites.md` before this table is cited.
+NESDR1's four-capture fits with an outlier in them are bracketed, not results. Station/mast column from
+`docs/reference/chicago-transmitter-sites.md` (checked 2026-10-04; an earlier draft of this table had 23/25 and 33/34 mis-assigned).
 
 **Host clock rates agree to 9 ppb.** On ch22 the station is common, so FoB0-period / FoB1-period − 1 = **−9.0 ppb over 152
 common captures and 10 h** is the rate difference of the two hosts' `CLOCK_REALTIME`s — a free cross-site clock check.
