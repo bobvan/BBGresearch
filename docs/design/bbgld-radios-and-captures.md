@@ -254,3 +254,28 @@ comparisons are *common-mode and say nothing about the GNSSDO+'s absolute qualit
 disciplined from its own u-blox with the GNSSDO+ PPS as a measured EXTTS arm — comb-vs-GNSSDO becomes a comparison of
 **two independent GNSS realisations**, which is the second reference the claim register's traceability review said we
 lacked. That sentence changes when the move lands, with the verified notice, not before.
+
+## 10 · Implemented 2026-10-04 (first version) — and what is not yet
+
+**In `tools/bbgld.py`, `tools/bbgld_radio.py`, `tools/bbgldctl.py`, selftests A–M green, smoke-run with fake radios:**
+one worker subprocess per radio (`bbgld_radio.py`, JSON lines over its pipe; takes the `radiolock` for its life;
+rtldirect open-once-retune, one handle at a time, reopen on a dead capture, gain step-down on clip with a floor that
+reaches 0.0 dB; lossless uint8 IQ + a sidecar with the full operating point incl. `adc_peak` AND `adc_rms`, pins, the
+PHC adj and the bench-state id handed down by bbgld, `stream_open_t`, opens/reopens); a watchdog that restarts a dead
+worker with backoff and retries an absent radio every 60 s; **schedule items** (JSON, re-read on change) with priority,
+class, period on a **UTC grid** (R2), `keep_every_k` per item (R3), duty budget per hour, explicit tunes or nightscan's
+`--tunes` spec or **`nightscan_plan` imported through `nightscan.plan()` itself** so Survey's plans port unchanged;
+a **per-board capability rule** (explicit `direct` must be the wired branch; HF on an unwired board only if the registry
+says `hf_tuner`, which is now set for BBG3 — the V4-architecture clone — and not for the Nano 3); the **request
+interface** (`bbgldctl request <radio> --tunes …`: a one-shot item at top priority, results back to the requester);
+**release/reopen** (`bbgldctl release <radio> --for S --who X`: worker closed, lock dropped, loud event; placer skips the
+radio; reopen at the deadline or on demand); retention (non-keep raw expires after a TTL, sidecars always stay);
+**time accounting** by class per radio over the last hour; capture-ready events to subscribers; panels for radios,
+schedule and accounting on the page. bbgld manages only the radios named with `--radios`; with none it is observe-only
+and ad-hoc tools hold the locks exactly as before — which is how tonight's run11 and tomorrow's daemon coexist.
+
+**Not yet:** R1's continuous stream with an absolute sample index (`rtldirect` resets the buffer per capture; the
+sidecar says so and records `stream_open_t`); the checksummed spool→card→off-host path (R3's second half); the DC-tuned
+clip check as its own item (R4); the watermark observer's per-leg expectation (R5); the X310/Cloud-IQ worker kinds
+(the worker is RTL-only); systemd units. Observed in the smoke run and worth watching on hardware: under an unrealistic
+~12 fake captures/s the EXTINT thread once stalled > 10 s and the executive went HOLDOVER → RECOVER → STEADY as designed.

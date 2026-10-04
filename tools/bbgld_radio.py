@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""bbgld_radio -- bbgld's WORKER for one radio: a subprocess that owns the device handle so a wedge, a 100 % spin,
+a USB drop or an undervoltage event can kill THIS process and never bbgld (docs/design/bbgld-radios-and-captures.md).
+
+Protocol, JSON lines, parent -> worker on stdin, worker -> parent on stdout:
+  {"cmd":"capture","id":..,"fc_hz":..,"rate_hz":..,"direct":0|1|2,"gain_db":..,"nsamp":..,"label":..,"item":..,
+   "cls":..,"keep":bool,"adj_ppb":..,"pins":[..],"bench_state_id":..,"stepdown":bool,"gain_floor_db":0.0}
+  {"cmd":"ping"}   {"cmd":"close"}
+  -> {"ev":"ready","serial","index","xtal_hz"} | {"ev":"absent","error"} | {"ev":"capture","id","ok","iq","meta","rec"}
+     | {"ev":"fault","error"} | {"ev":"pong",...} | {"ev":"closed"}
+
+Capture engine is rtldirect (open-once-retune, cancel off the callback thread, hard deadline); storage is nightscan's
+lossless uint8 (to_u8 is the exact inverse of rtldirect's scaling).  Every capture gets a SIDECAR with the whole
+operating point: what nightscan's scan.jsonl rows carry, plus pin state, the PHC adj and the bench-state record id
+handed down by bbgld, the stream-open time and the opens/reopens counts.  ADC peak AND rms (peak answers "did it
+clip", rms "what is the level").  Gain step-down on clip is a per-capture policy with a floor that reaches 0.0 dB.
+
+NOT YET (recorded in the sidecar as absent): the continuous-stream absolute sample index (R1) -- rtldirect resets the
+buffer per capture; `stream_open_t` and `n_retunes` are recorded so the gap is visible.
+
+--fake synthesises noise plus a tone and obeys the same protocol, so bbgld's placer is testable without hardware.
+"""
+import argparse, json, os, socket, sys, time
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+WORKER_VERSION = "2026-10-04"
+R820T_STEPS = [0.0, 0.9, 1.4, 2.7, 3.7, 7.7, 8.7, 12.5, 14.4, 15.7, 16.6, 19.7, 20.7, 22.9, 25.4, 28.0, 29.7,
+               32.8, 33.8, 36.4, 37.2, 38.6, 40.2, 42.1, 43.4, 43.9, 44.5, 48.0, 49.6]
+
+
+def emit(**ev):
+    sys.stdout.write(json.dumps(ev) + "\n"); sys.stdout.flush()
+
+
+def to_u8(x):
+    v = np.empty(2 * x.size, np.float32); v[0::2] = x.real; v[1::2] = x.imag
+    return np.clip(np.round(v * 127.5 + 127.5), 0, 255).astype(np.uint8)
+
+
+def read_pins():
+    try:
+        return [open(f"/sys/class/ptp/ptp0/pins/SDP{i}").read().strip() for i in range(4)]
+    except Exception:
+        return None
+
+
+def step_down(g, floor=0.0):
+    lower = [s for s in R820T_STEPS if s < g - 1e-6 and s >= floor - 1e-6]
+    return lower[-1] if lower else g
+
+
+class FakeRtl:
+    """Same surface as rtldirect.Rtl that the worker uses; synthesises noise + one tone at +100 kHz."""
+    n_open = 0
+    def __init__(self, index=0, rate=2.048e6, freq=10e6, direct=0, gain=None, agc=0):
+        FakeRtl.n_open += 1
+        self.rate, self.freq, self.direct, self.gain = float(rate), float(freq), int(direct), (gain if direct == 0 else None)
+        self.xtal_hz = 28.8e6; self.n_retunes = 0; self.dev = None
+    def retune(self, freq, direct=None):
+        self.freq = float(freq); self.n_retunes += 1
+    def capture(self, nsamp, **kw):
+        t = np.arange(nsamp) / self.rate
+        x = (np.random.default_rng(int(self.freq) % 2**31).normal(0, 0.05, nsamp) + 0.3 * np.exp(2j * np.pi * 1e5 * t)).astype(np.complex64)
+        return x, {"clean": True, "received": nsamp, "requested": nsamp, "short_buffers": 0, "forced_deadline": False, "rate_error_ppm": 0.0}
+    def close(self): pass
+
+
+def index_of_serial(serial):
+    from rtldirect import _lib, serial_of
+    import ctypes
+    _lib.rtlsdr_get_device_count.restype = ctypes.c_uint32
+    n = _lib.rtlsdr_get_device_count()
+    for i in range(n):
+        try:
+            if serial_of(i) == serial:
+                return i, n
+        except Exception:
+            pass
+    return None, n
+
+
+class Worker:
+    def __init__(self, device, serial, spool, fake=False, who="bbgld"):
+        self.device, self.serial, self.spool, self.fake, self.who = device, serial, spool, fake, who
+        self.handles = {}            # direct -> handle (ONE handle at a time; a dongle cannot be opened twice)
+        self.opens = 0; self.reopens = 0; self.captures = 0; self.stream_open_t = {}
+        self.index = None; self.xtal_hz = None
+        self.Rtl = FakeRtl if fake else None
+        self.set_gain = None
+
+    def open_handle(self, direct, rate, freq, gain):
+        for kb, hb in list(self.handles.items()):
+            if hb is not None:
+                try: hb.close()
+                except Exception: pass
+                self.handles[kb] = None
+        r = self.Rtl(self.index, rate=rate, freq=freq, direct=direct, gain=(gain if direct == 0 else None), agc=0)
+        self.handles[direct] = r; self.opens += 1; self.stream_open_t[direct] = time.time()
+        self.xtal_hz = r.xtal_hz
+        return r
+
+    def start(self):
+        if self.fake:
+            self.index = 0; self.xtal_hz = 28.8e6
+            emit(ev="ready", serial=self.serial, index=0, xtal_hz=self.xtal_hz, fake=True, worker_version=WORKER_VERSION)
+            return True
+        try:
+            from rtldirect import Rtl
+            import nightscan
+            self.Rtl = Rtl; self.set_gain = nightscan.set_gain
+            idx, n = index_of_serial(self.serial)
+            if idx is None:
+                emit(ev="absent", error=f"serial {self.serial} not on the bus ({n} RTL devices present)"); return False
+            self.index = idx
+            emit(ev="ready", serial=self.serial, index=idx, n_devices=n, worker_version=WORKER_VERSION)
+            return True
+        except Exception as e:
+            emit(ev="absent", error=f"{type(e).__name__}: {e}"); return False
+
+    def capture(self, c):
+        cid = c["id"]; d = int(c.get("direct", 0)); rate = float(c.get("rate_hz", 2.048e6)); f = float(c["fc_hz"])
+        nsamp = int(c.get("nsamp", 1 << 20)); gain = float(c.get("gain_db", 29.7)); floor = float(c.get("gain_floor_db", 0.0))
+        rec = {"id": cid, "device": self.device, "serial": self.serial, "index": self.index, "label": c.get("label"),
+               "item": c.get("item"), "cls": c.get("cls"), "keep": bool(c.get("keep", False)), "t_start": time.time(),
+               "adj_ppb": c.get("adj_ppb"), "pins": c.get("pins", read_pins()), "bench_state_id": c.get("bench_state_id"),
+               "host": socket.gethostname(), "worker_version": WORKER_VERSION, "fake": self.fake,
+               "sample_index_since_open": None, "note_r1": "continuous-stream sample index NOT implemented; see stream_open_t"}
+        attempts = []; x = None; rep = None; r = None
+        try:
+            for _try in range(5):
+                r = self.handles.get(d)
+                if r is None:
+                    r = self.open_handle(d, rate, f, gain)
+                else:
+                    r.retune(f)
+                    if d == 0 and self.set_gain is not None: self.set_gain(r, gain)
+                    elif d == 0: r.gain = gain
+                x, rep = r.capture(nsamp)
+                clip = float(np.mean((np.abs(x.real) >= 1.0) | (np.abs(x.imag) >= 1.0))) if x is not None else None
+                attempts.append([r.gain, clip])
+                if x is None:
+                    try: r.close()
+                    except Exception: pass
+                    self.handles[d] = None; self.reopens += 1
+                    if _try >= 1: break
+                    continue
+                if d != 0 or not c.get("stepdown", True) or clip <= 1e-4 or gain <= floor + 1e-6 or _try == 4: break
+                gain = step_down(gain, floor)
+            rec.update({"fc_hz": float(r.freq), "fc_req_hz": f, "rate_hz": float(r.rate), "direct": int(r.direct),
+                        "gain_db": r.gain, "gain_req_db": c.get("gain_db"), "gain_floor_db": floor, "gain_attempts": attempts,
+                        "xtal_hz": self.xtal_hz, "agc_commanded": 0, "opens": self.opens, "reopens": self.reopens,
+                        "n_retunes": getattr(r, "n_retunes", None), "stream_open_t": self.stream_open_t.get(d),
+                        "rep": {k: rep.get(k) for k in ("clean", "short_buffers", "forced_deadline", "rate_error_ppm", "received") if rep and k in rep}})
+            iq_path = None
+            if x is not None:
+                x = np.asarray(x, dtype=np.complex64)
+                rec.update({"nsamp": int(x.size), "adc_rms": float(np.sqrt(np.mean(np.abs(x) ** 2))),
+                            "adc_peak": float(max(np.abs(x.real).max(), np.abs(x.imag).max())),
+                            "clip_frac": float(np.mean((np.abs(x.real) >= 1.0) | (np.abs(x.imag) >= 1.0)))})
+                day = time.strftime("%Y%m%d", time.gmtime(rec["t_start"])); os.makedirs(os.path.join(self.spool, day), exist_ok=True)
+                stem = f"{time.strftime('%Y%m%dT%H%M%S', time.gmtime(rec['t_start']))}_{self.device}_{(c.get('label') or int(f))}".replace("/", "_").replace(" ", "_")
+                iq_path = os.path.join(self.spool, day, stem + ".iq"); to_u8(x).tofile(iq_path)
+                rec["iq"] = iq_path; rec["format"] = "u8 IQ interleaved, (v-127.5)/127.5"
+            meta_path = (iq_path[:-3] if iq_path else os.path.join(self.spool, f"fail_{int(rec['t_start'])}_{self.device}")) + ".json"
+            rec["t_end"] = time.time(); rec["meta"] = meta_path
+            with open(meta_path, "w") as fh: json.dump(rec, fh)
+            self.captures += 1
+            emit(ev="capture", id=cid, ok=x is not None, iq=iq_path, meta=meta_path, rec=rec)
+        except Exception as e:
+            try:
+                if self.handles.get(d) is not None: self.handles[d].close()
+            except Exception: pass
+            self.handles[d] = None
+            rec["err"] = f"{type(e).__name__}: {e}"; rec["t_end"] = time.time()
+            emit(ev="capture", id=cid, ok=False, iq=None, meta=None, rec=rec)
+
+    def run(self):
+        for line in sys.stdin:
+            line = line.strip()
+            if not line: continue
+            try: c = json.loads(line)
+            except ValueError: emit(ev="fault", error="bad JSON command"); continue
+            cmd = c.get("cmd")
+            if cmd == "capture": self.capture(c)
+            elif cmd == "ping": emit(ev="pong", opens=self.opens, reopens=self.reopens, captures=self.captures, t=time.time())
+            elif cmd == "close": break
+            else: emit(ev="fault", error=f"unknown cmd {cmd}")
+        for h in self.handles.values():
+            if h is not None:
+                try: h.close()
+                except Exception: pass
+        emit(ev="closed", opens=self.opens, reopens=self.reopens, captures=self.captures)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--device", required=True, help="registry name, e.g. rtl-BBG0")
+    ap.add_argument("--serial", required=True)
+    ap.add_argument("--spool", required=True)
+    ap.add_argument("--who", default="bbgld")
+    ap.add_argument("--fake", action="store_true")
+    ap.add_argument("--no-lock", action="store_true", help="selftest only: do not take the radiolock")
+    a = ap.parse_args()
+    w = Worker(a.device, a.serial, a.spool, fake=a.fake, who=a.who)
+    if a.no_lock:
+        if w.start(): w.run()
+        return
+    from radiolock import radio
+    with radio(a.who, f"bbgld worker for {a.device}", device=a.device):
+        if w.start(): w.run()
+
+
+if __name__ == "__main__":
+    main()

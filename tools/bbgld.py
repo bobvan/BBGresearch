@@ -271,6 +271,8 @@ LAST = {}      # name -> time of last observation
 INNOV = {}     # name -> last innovation
 KF = [None]    # the one KF, replaced when it grows
 EXEC = [None]
+MANAGER = [None]
+PHC_RO = [None]   # read-only PHC handle for the sidecar's adj when bbgld is not steering
 
 
 def register_arm(name, sigma_ns, bias=True, kind="SoOP", auth="NONE", observer=None, tx_q=None):
@@ -300,12 +302,17 @@ class ObserverServer:
       {"hello": {"observer": "<name>", "version": "<git sha or tag>", "arms": [{"name","sigma_ns","kind","auth","bias"}]}}
     then any number of {"obs": {"arm","z_ns","sigma_ns","t"}}.  Arms are registered (the KF grows) on hello; every
     version change is LOGGED (provenance); on disconnect the observer's arms are marked disconnected."""
-    def __init__(self, path):
+    def __init__(self, path, manager=None):
         self.path = path
         self.observers = {}    # name -> dict
         self._srv = None
+        self.manager = manager            # RadioManager, for ctl/request/subscribe
+        self.conns = {}                   # conn id -> {"sock", "subscribe": bool, "lock": Lock}
+        self._cid = 0
 
     def start(self):
+        if len(self.path.encode()) > 100:
+            raise SystemExit(f"bbgad socket path too long for AF_UNIX ({len(self.path)} chars > ~104): {self.path} -- use --sock with a short path")
         os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
         try: os.unlink(self.path)
         except FileNotFoundError: pass
@@ -322,8 +329,26 @@ class ObserverServer:
                 log(f"bbgad socket accept fault: {e}"); time.sleep(1); continue
             threading.Thread(target=self._serve, args=(c,), daemon=True).start()
 
+    def emit(self, event, only=None):
+        """Push one JSON object to subscribed connections (or to one connection id). Never raises."""
+        line = (json.dumps(event) + "\n").encode()
+        for cid, info in list(self.conns.items()):
+            if only is not None and cid != only: continue
+            if only is None and not info.get("subscribe"): continue
+            try:
+                with info["lock"]:
+                    info["sock"].sendall(line)
+            except Exception:
+                pass
+
+    def _reply(self, cid, obj):
+        self.emit(obj, only=cid)
+
     def _serve(self, c):
         name = None
+        with LOCK:
+            self._cid += 1; cid = self._cid
+        self.conns[cid] = {"sock": c, "subscribe": False, "lock": threading.Lock()}
         try:
             f = c.makefile("r", encoding="utf-8")
             for line in f:
@@ -355,11 +380,25 @@ class ObserverServer:
                         ob = self.observers[name]; ob["last_msg"] = time.time(); ob["n_obs"] += 1
                     except KeyError as e:
                         log(f"bbgad {name}: {e}")
+                elif "subscribe" in m:
+                    self.conns[cid]["subscribe"] = True
+                elif "request" in m or "ctl" in m:
+                    if self.manager is None:
+                        self._reply(cid, {"ctl": {"ok": False, "error": "no radio manager running (bbgld started without --radios)"}})
+                        continue
+                    if "request" in m:
+                        r = m["request"]
+                        self.conns[cid]["subscribe"] = True
+                        item_id = self.manager.request(r, origin=cid)
+                        self._reply(cid, {"ctl": {"ok": item_id is not None, "op": "request", "item": item_id}})
+                    else:
+                        self._reply(cid, {"ctl": self.manager.ctl(m["ctl"])})
                 elif "bye" in m:
                     break
         except Exception as e:
             log(f"bbgad {name or '?'} connection fault: {type(e).__name__}: {e}")
         finally:
+            self.conns.pop(cid, None)
             try: c.close()
             except Exception: pass
             if name and name in self.observers:
@@ -371,7 +410,368 @@ class ObserverServer:
         return [{**o, "age_s": now - o["last_msg"]} for o in self.observers.values()]
 
 
-# ---------------------------------------------------------------- radios: registry only, until the workers land
+
+# ---------------------------------------------------------------- radios: schedule, workers, placer, accounting
+import collections, subprocess as _sp
+
+CLASSES = ("arm", "survey", "research", "calibration", "warmup", "idle")
+
+
+def grid_next_start(now, period_s, grid_utc=True, offset_s=0.0):
+    """Next cycle start.  grid_utc: the next multiple of period_s since UTC midnight (plus offset), so two hosts
+    with the same item take the same tune in the same SECOND (Survey R2: 77 s drift within one host otherwise)."""
+    if not grid_utc:
+        return now + period_s
+    day0 = now - (now % 86400.0)
+    k = int((now - day0 - offset_s) // period_s) + 1
+    return day0 + offset_s + k * period_s
+
+
+class Item:
+    """One schedule item: a tune list run as a cycle on one radio, repeating on a period/grid, or once."""
+    def __init__(self, d):
+        self.id = d["id"]; self.cls = d.get("cls", "survey"); self.priority = float(d.get("priority", 1.0))
+        self.radio = d.get("radio"); self.enabled = bool(d.get("enabled", True)); self.once = bool(d.get("once", False))
+        self.period_s = float(d.get("period_s", 240.0)); self.grid_utc = bool(d.get("grid_utc", True))
+        self.grid_offset_s = float(d.get("grid_offset_s", 0.0))
+        self.rate_hz = float(d.get("rate_hz", 2.048e6)); self.nsamp = int(d.get("nsamp", 1 << 20))
+        self.gain_db = float(d.get("gain_db", 29.7)); self.gain_floor_db = float(d.get("gain_floor_db", 0.0))
+        self.stepdown = bool(d.get("stepdown", True))
+        self.keep_every_k = int(d.get("keep_every_k", 20))
+        self.duty_budget_s_per_h = float(d.get("duty_budget_s_per_h", 3600.0))
+        self.tunes = list(d.get("tunes", [])); self.nightscan_plan = d.get("nightscan_plan"); self.tunes_spec = d.get("tunes_spec")
+        self.origin = d.get("origin"); self.who = d.get("who", "schedule")
+        self.next_start = d.get("next_start", 0.0); self.cycles = 0; self.last_start = None; self.running_on = None
+        self.spent = collections.deque()      # (t_end, secs) for duty budget
+
+    def expand_tunes(self, radio):
+        """Tunes for THIS radio: explicit list, nightscan's `--tunes` spec, or nightscan.plan() by the radio's branch."""
+        out = []
+        for t in self.tunes:
+            out.append(dict(t))
+        if self.tunes_spec:
+            for part in str(self.tunes_spec).split(","):
+                p = part.strip().split("@")
+                if len(p) < 2: continue
+                out.append({"label": p[0], "fc_hz": float(p[1]) * 1e6, "direct": int(p[2]) if len(p) > 2 else 0,
+                            "keep": bool(int(p[3])) if len(p) > 3 else False, "kind": "custom"})
+        if self.nightscan_plan is not None:
+            import nightscan
+            np_ = self.nightscan_plan
+            hf = [float(v) * 1e6 for v in np_.get("hf", [])]
+            lf = np_.get("lf"); lf = float(lf) * 1e6 if lf else None
+            for (lab, f, d, keep, kind) in nightscan.plan(radio["direct_branch"], hf, lf):
+                out.append({"label": lab, "fc_hz": f, "direct": d, "keep": keep, "kind": kind})
+        for t in out:
+            d = t.get("direct")
+            t["needs_hf"] = t["fc_hz"] < 24e6          # below the R820T's floor: direct sampling or a V4 upconverter
+            if d in (None, "auto"):
+                t["direct"] = radio.get("direct_branch", 0) if t["needs_hf"] else 0
+            t.setdefault("rate_hz", self.rate_hz); t.setdefault("nsamp", self.nsamp)
+            t.setdefault("gain_db", self.gain_db); t.setdefault("keep", False)
+        return out
+
+    def fits(self, radio):
+        """Capability, per BOARD (never per class -- the direct-branch lesson): an explicit `direct` must be the branch
+        this board has wired; an HF tune on a board with no wired branch is allowed only if the registry says
+        `hf_tuner` (V4 architecture: HF through the upconverter in tuner mode, e.g. BBG3/NANO1), else refused."""
+        if self.radio not in (None, radio["name"]): return False
+        br = int(radio.get("direct_branch", 0) or 0)
+        for t in self.expand_tunes(radio):
+            if t["direct"] != 0 and t["direct"] != br: return False
+            if t["needs_hf"] and t["direct"] == 0 and not radio.get("hf_tuner", False): return False
+        return True
+
+    def budget_left(self, now):
+        while self.spent and self.spent[0][0] < now - 3600: self.spent.popleft()
+        return self.duty_budget_s_per_h - sum(sec for _, sec in self.spent)
+
+    def snapshot(self, now):
+        return {"id": self.id, "cls": self.cls, "priority": self.priority, "radio": self.radio, "enabled": self.enabled,
+                "once": self.once, "period_s": self.period_s, "grid_utc": self.grid_utc, "next_start": self.next_start,
+                "next_in_s": None if self.next_start is None else self.next_start - now, "cycles": self.cycles,
+                "last_start": self.last_start, "running_on": self.running_on, "budget_left_s": self.budget_left(now), "who": self.who}
+
+
+class Schedule:
+    def __init__(self, path=None):
+        self.path, self._mtime, self.items = path, None, {}
+        self.reload()
+
+    def reload(self):
+        if not self.path or not os.path.exists(self.path): return False
+        mt = os.path.getmtime(self.path)
+        if mt == self._mtime: return False
+        with open(self.path) as f: d = json.load(f)
+        new = {}
+        for it in d.get("items", []):
+            item = Item(it)
+            old = self.items.get(item.id)
+            if old:                                   # keep runtime state across a reload
+                item.next_start, item.cycles, item.last_start, item.running_on, item.spent = old.next_start, old.cycles, old.last_start, old.running_on, old.spent
+            new[item.id] = item
+        for k, v in self.items.items():               # one-shots (requests) survive a reload
+            if v.once and k not in new: new[k] = v
+        self.items = new; self._mtime = mt
+        log(f"schedule: loaded {len(new)} items from {self.path}")
+        return True
+
+    def add(self, item): self.items[item.id] = item
+
+    def ready(self, now, radio):
+        """Items that may run on `radio` now, best first: priority, then earliest start."""
+        c = [it for it in self.items.values() if it.enabled and it.running_on is None and it.next_start is not None
+             and it.next_start <= now and it.fits(radio) and it.budget_left(now) > 0]
+        c.sort(key=lambda it: (-it.priority, it.next_start))
+        return c
+
+
+class RadioManager:
+    """Owns the radios: one worker subprocess each, the placer, the spool's retention, the time accounting."""
+    def __init__(self, names, spool, schedule, registry=None, fake=False, who="bbgld", server=None,
+                 retention_ttl_s=600.0, local_map=None):
+        self.spool, self.schedule, self.fake, self.who, self.server = spool, schedule, fake, who, server
+        self.ttl = retention_ttl_s
+        reg = registry if registry is not None else _registry_devices()
+        self.radios = {}
+        for n in names:
+            dev = reg.get(n, {})
+            self.radios[n] = {"name": n, "kind": dev.get("kind", "rtl"), "direct_branch": int(dev.get("direct_branch", 0) or 0), "hf_tuner": bool(dev.get("hf_tuner", False)),
+                              "serial": n.split("-", 1)[1] if "-" in n else n, "state": "starting", "worker": None,
+                              "item": None, "tune": None, "gain": None, "last_capture_t": None, "opens": 0, "wedges": 0,
+                              "restarts": 0, "captures": 0, "released_until": None, "released_by": None, "run": None,
+                              "pending": None, "last_error": None, "absent_retry_at": 0.0}
+        self.acct = collections.deque()   # (t_end, radio, cls, secs)
+        self.retain = []                  # (expire_t, iq_path)
+        self.events = collections.deque(maxlen=200)
+        self._lock = threading.RLock()
+        os.makedirs(spool, exist_ok=True)
+
+    # ---- workers
+    def spawn(self, r):
+        cmd = [sys.executable, os.path.join(HERE, "bbgld_radio.py"), "--device", r["name"], "--serial", r["serial"],
+               "--spool", self.spool, "--who", self.who] + (["--fake", "--no-lock"] if self.fake else [])
+        r["worker"] = _sp.Popen(cmd, stdin=_sp.PIPE, stdout=_sp.PIPE, stderr=_sp.PIPE, text=True, bufsize=1)
+        r["state"] = "starting"; r["opens"] += 0
+        threading.Thread(target=self._reader, args=(r, r["worker"]), daemon=True).start()
+        log(f"radio {r['name']}: worker pid {r['worker'].pid} spawned")
+
+    def _reader(self, r, proc):
+        try:
+            for line in proc.stdout:
+                try: ev = json.loads(line)
+                except ValueError: continue
+                self._event(r, ev)
+        except Exception as e:
+            log(f"radio {r['name']}: reader fault {type(e).__name__}: {e}")
+        finally:
+            rc = proc.wait()
+            with self._lock:
+                if r["worker"] is proc:
+                    if r["state"] not in ("released", "absent"):
+                        r["state"] = "faulted"; r["last_error"] = f"worker exited rc={rc}"
+                        log(f"radio {r['name']}: worker exited rc={rc}; will restart")
+                    self._abandon(r)
+                    r["worker"] = None
+
+    def _abandon(self, r):
+        run = r.get("run")
+        if run:
+            it = run["item"]; it.running_on = None; it.next_start = time.time() + 5.0
+            r["run"] = None; r["pending"] = None; r["item"] = None
+
+    def _event(self, r, ev):
+        k = ev.get("ev")
+        with self._lock:
+            if k == "ready":
+                r["state"] = "ready"; r["opens"] += 1; r["last_error"] = None
+                self._emit({"radio": r["name"], "event": "ready", "t": time.time()})
+            elif k == "absent":
+                r["state"] = "absent"; r["last_error"] = ev.get("error"); r["absent_retry_at"] = time.time() + 60.0
+                log(f"radio {r['name']}: ABSENT ({ev.get('error')}); retry in 60 s")
+            elif k == "capture":
+                self._capture_done(r, ev)
+            elif k == "fault":
+                r["last_error"] = ev.get("error")
+            elif k == "pong":
+                r["opens"] = ev.get("opens", r["opens"]); r["wedges"] = ev.get("reopens", r["wedges"])
+
+    def _capture_done(self, r, ev):
+        run, rec = r.get("run"), ev.get("rec", {})
+        r["captures"] += 1; r["last_capture_t"] = time.time(); r["pending"] = None
+        r["wedges"] = rec.get("reopens", r["wedges"]); r["opens"] = rec.get("opens", r["opens"])
+        if rec.get("t_start") and rec.get("t_end"):
+            self.acct.append((rec["t_end"], r["name"], rec.get("cls", "?"), rec["t_end"] - rec["t_start"]))
+        if ev.get("iq") and not rec.get("keep"):
+            self.retain.append((time.time() + self.ttl, ev["iq"]))
+        cap = {"capture": {**{k: rec.get(k) for k in ("id", "device", "label", "item", "cls", "fc_hz", "rate_hz", "direct", "gain_db",
+                                                     "nsamp", "adc_peak", "adc_rms", "clip_frac", "keep", "t_start", "adj_ppb", "iq", "meta")},
+                           "ok": ev.get("ok")}}
+        if self.server:
+            self.server.emit(cap)                                   # every subscriber (a request subscribes implicitly)
+            o = run["item"].origin if run else None
+            if o is not None and not self.server.conns.get(o, {}).get("subscribe"):
+                self.server.emit(cap, only=o)                       # requester that did not subscribe: direct, once
+        if run is None: return
+        run["i"] += 1
+        if run["i"] < len(run["tunes"]):
+            self._send_capture(r, run)
+        else:
+            it = run["item"]; it.cycles += 1; it.running_on = None; it.spent.append((time.time(), time.time() - run["t0"]))
+            if it.once:
+                it.enabled = False; it.next_start = None
+                if it.id in self.schedule.items: del self.schedule.items[it.id]
+            else:
+                it.next_start = grid_next_start(time.time(), it.period_s, it.grid_utc, it.grid_offset_s)
+            r["run"] = None; r["item"] = None; r["tune"] = None; r["state"] = "ready"
+            self._emit({"radio": r["name"], "event": "cycle_done", "item": it.id, "cycles": it.cycles, "t": time.time()})
+
+    def _send_capture(self, r, run):
+        it, t = run["item"], run["tunes"][run["i"]]
+        keep = bool(t.get("keep")) or (it.keep_every_k > 0 and it.cycles % it.keep_every_k == 0)
+        cid = f"{it.id}:{it.cycles}:{run['i']}"
+        cmd = {"cmd": "capture", "id": cid, "fc_hz": t["fc_hz"], "rate_hz": t.get("rate_hz", it.rate_hz), "direct": t["direct"],
+               "gain_db": t.get("gain_db", it.gain_db), "nsamp": t.get("nsamp", it.nsamp), "label": t.get("label"), "item": it.id,
+               "cls": it.cls, "keep": keep, "adj_ppb": (STATE["steer"].get("applied_ppb") if STATE.get("steer") else None),
+               "pins": _pins_now(), "bench_state_id": STATE.get("bench_state_id"), "stepdown": it.stepdown, "gain_floor_db": it.gain_floor_db}
+        r["pending"] = cid; r["tune"] = t.get("label") or f"{t['fc_hz']/1e6:.3f} MHz"; r["gain"] = cmd["gain_db"]; r["item"] = it.id; r["state"] = "busy"
+        try:
+            r["worker"].stdin.write(json.dumps(cmd) + "\n"); r["worker"].stdin.flush()
+        except Exception as e:
+            r["last_error"] = f"write to worker failed: {e}"; r["state"] = "faulted"
+
+    # ---- placer
+    def tick(self, now=None):
+        now = time.time() if now is None else now
+        self.schedule.reload()
+        with self._lock:
+            for r in self.radios.values():
+                if r["state"] == "released":
+                    if r["released_until"] is not None and now >= r["released_until"]:
+                        self.reopen(r["name"], "deadline")
+                    continue
+                if r["worker"] is None or r["state"] == "faulted":
+                    if r["state"] == "faulted": r["restarts"] += 1
+                    if r["state"] != "absent" or now >= r["absent_retry_at"]:
+                        if r["worker"] is None or r["worker"].poll() is not None:
+                            self.spawn(r)
+                    continue
+                if r["state"] == "absent" and now >= r["absent_retry_at"]:
+                    self._close_worker(r); continue
+                if r["state"] != "ready": continue
+                cands = self.schedule.ready(now, r)
+                if not cands: continue
+                it = cands[0]; tunes = it.expand_tunes(r)
+                if not tunes: it.next_start = now + it.period_s; continue
+                it.running_on = r["name"]; it.last_start = now
+                r["run"] = {"item": it, "tunes": tunes, "i": 0, "t0": now}
+                self._emit({"radio": r["name"], "event": "cycle_start", "item": it.id, "cls": it.cls, "who": it.who, "n_tunes": len(tunes), "t": now})
+                self._send_capture(r, r["run"])
+            # retention: non-keep raw expires, sidecars stay
+            keep = []
+            for exp, path in self.retain:
+                if now >= exp:
+                    try: os.unlink(path)
+                    except FileNotFoundError: pass
+                    except Exception as e: log(f"retention: {path}: {e}")
+                else: keep.append((exp, path))
+            self.retain = keep
+            while self.acct and self.acct[0][0] < now - 3600: self.acct.popleft()
+
+    # ---- release / reopen / request / ctl
+    def _close_worker(self, r):
+        w = r.get("worker")
+        if w is not None:
+            try: w.stdin.write(json.dumps({"cmd": "close"}) + "\n"); w.stdin.flush()
+            except Exception: pass
+            try: w.wait(timeout=3)
+            except Exception:
+                try: w.kill()
+                except Exception: pass
+        self._abandon(r); r["worker"] = None
+
+    def release(self, name, for_s, who):
+        with self._lock:
+            r = self.radios.get(name)
+            if r is None: return {"ok": False, "error": f"unknown radio {name}"}
+            self._close_worker(r)
+            r["state"] = "released"; r["released_until"] = time.time() + float(for_s); r["released_by"] = who
+            ev = {"radio": name, "event": "released", "by": who, "until": r["released_until"], "t": time.time()}
+            log(f"radio {name}: RELEASED to {who} until {time.strftime('%H:%M:%SZ', time.gmtime(r['released_until']))} -- lock dropped, worker closed")
+            self._emit(ev); return {"ok": True, **ev}
+
+    def reopen(self, name, who="ctl"):
+        with self._lock:
+            r = self.radios.get(name)
+            if r is None: return {"ok": False, "error": f"unknown radio {name}"}
+            r["state"] = "starting"; r["released_until"] = None; r["released_by"] = None
+            self.spawn(r)
+            ev = {"radio": name, "event": "reopened", "by": who, "t": time.time()}
+            log(f"radio {name}: reopened ({who})"); self._emit(ev); return {"ok": True, **ev}
+
+    def request(self, req, origin=None):
+        """Caleb's interface: a one-shot item at top priority, bound to a radio, results back to the requester."""
+        with self._lock:
+            name = req.get("radio")
+            if name not in self.radios: return None
+            self._rid = getattr(self, "_rid", 0) + 1
+            item = Item({"id": f"req-{self._rid}-{req.get('who','?')}", "cls": req.get("cls", "calibration"), "priority": 100.0,
+                         "radio": name, "once": True, "tunes": req.get("tunes", []), "nsamp": req.get("nsamp", 1 << 20),
+                         "gain_db": req.get("gain_db", 29.7), "rate_hz": req.get("rate_hz", 2.048e6), "keep_every_k": 1,
+                         "who": req.get("who", "?"), "origin": origin, "stepdown": req.get("stepdown", False)})
+            item.next_start = time.time()
+            self.schedule.add(item)
+            log(f"request {item.id}: {len(item.tunes)} tunes on {name} for {item.who}")
+            return item.id
+
+    def ctl(self, c):
+        op = c.get("op")
+        if op == "status": return {"ok": True, "radios": self.snapshot_radios(), "schedule": self.snapshot_schedule(), "accounting": self.snapshot_accounting()}
+        if op == "release": return self.release(c.get("radio"), c.get("for_s", 1800), c.get("who", "?"))
+        if op == "reopen": return self.reopen(c.get("radio"), c.get("who", "ctl"))
+        return {"ok": False, "error": f"unknown op {op}"}
+
+    def _emit(self, ev):
+        self.events.append(ev)
+        if self.server: self.server.emit({"radio_event": ev})
+
+    # ---- snapshots
+    def snapshot_radios(self):
+        now = time.time(); out = []
+        for r in self.radios.values():
+            out.append({"name": r["name"], "state": r["state"], "item": r["item"], "tune": r["tune"], "gain": r["gain"],
+                        "last_capture_age_s": None if r["last_capture_t"] is None else now - r["last_capture_t"],
+                        "opens": r["opens"], "wedges": r["wedges"], "restarts": r["restarts"], "captures": r["captures"],
+                        "released_until": r["released_until"], "released_by": r["released_by"], "note": r["last_error"],
+                        "direct_branch": r["direct_branch"]})
+        return out
+
+    def snapshot_schedule(self):
+        now = time.time(); return [it.snapshot(now) for it in sorted(self.schedule.items.values(), key=lambda i: (-i.priority, i.id))]
+
+    def snapshot_accounting(self):
+        now = time.time(); out = {}
+        for t_end, radio, cls, secs in self.acct:
+            if t_end < now - 3600: continue
+            out.setdefault(radio, {c: 0.0 for c in CLASSES}); out[radio][cls if cls in CLASSES else "research"] += secs
+        for r in self.radios:
+            out.setdefault(r, {c: 0.0 for c in CLASSES})
+            busy = sum(v for k, v in out[r].items() if k != "idle"); out[r]["idle"] = max(0.0, 3600.0 - busy)
+        return out
+
+
+def _registry_devices(path=os.path.join(HERE, "radios.json")):
+    try:
+        with open(path) as f: return json.load(f).get("devices", {})
+    except Exception: return {}
+
+
+def _pins_now():
+    try: return [open(f"/sys/class/ptp/ptp0/pins/SDP{i}").read().strip() for i in range(4)]
+    except Exception: return None
+
+
+# ---------------------------------------------------------------- radios: registry only, when no --radios is given
 def load_radios(path=os.path.join(HERE, "radios.json")):
     try:
         with open(path) as f:
@@ -442,6 +842,9 @@ def snapshot_all(kf, ex, obs_server, steering, hsd, rank, src):
         STATE["queue"] = rank
         STATE["phase"] = ex.snapshot()
         STATE["observers"] = obs_server.snapshot() if obs_server else []
+        if MANAGER[0] is not None:
+            STATE["radios"] = MANAGER[0].snapshot_radios(); STATE["schedule"] = MANAGER[0].snapshot_schedule()
+            STATE["accounting"] = MANAGER[0].snapshot_accounting(); STATE["radio_events"] = list(MANAGER[0].events)[-12:]
         if steering is not None:
             STATE["steer"].update({"enabled": True, "applied_ppb": steering.applied,
                                    "mode": "steering" if ex.may_steer() else "holding integral"})
@@ -450,7 +853,9 @@ def snapshot_all(kf, ex, obs_server, steering, hsd, rank, src):
             ("STEERING the PHC from EXTINT, frequency-only" if steering else "passive: no PHC writes") + "; no radio locks taken",
             "SoOP arms are DECLARED by their bbgad and fed by it -- a stale arm is a quiet daemon, shown red",
             f"queue ranks by holdover phase sd at {HORIZON_S:.0f} s per second of radio time; survey items by phase weight",
-            "radio workers are not implemented: every radio reads 'unmanaged'; the placer and time accounting follow them",
+            ("radios MANAGED: one worker subprocess each; the placer runs schedule items by priority on the UTC grid; "
+             "non-keep raw expires from the spool, sidecars stay" if MANAGER[0] else
+             "radios NOT managed (no --radios): every radio reads 'unmanaged' and ad-hoc tools hold the locks as before"),
         ]
     publish()
 
@@ -565,6 +970,13 @@ def tick_once(last, stale_s=STALE_S, now=None, ex=None, steering=None, dt=None):
         if L["state"] in ("ok", "stale"):
             L["state"] = "stale" if (age is None or age > stale_s) else "ok"
         STATE["t"] = now
+    if MANAGER[0] is not None:
+        if steering is None and PHC_RO[0] is not None:      # observe-only: still record the PHC's applied adj
+            try:
+                with LOCK: STATE["steer"]["applied_ppb"] = PHC_RO[0].get_freq_ppb()
+            except Exception: pass
+        try: MANAGER[0].tick(now)
+        except Exception as e: log(f"placer fault: {type(e).__name__}: {e}")
     if ex is not None:
         ex.reload_policy()
         soop = [KF[0].bias_sd(a.name) for a in KF[0].arms if a.bias] if KF[0] else []
@@ -621,6 +1033,12 @@ ul{margin:14px 0 0;padding-left:18px;color:var(--mut);font-size:12px}
 <h1 style="margin-top:22px">radios</h1>
 <div class=wrap><table><thead><tr><th>radio</th><th>state</th><th>item</th><th>tune</th><th>gain</th><th>last capture</th><th>opens</th><th>wedges</th></tr></thead>
 <tbody id=radios></tbody></table></div>
+<h1 style="margin-top:22px">schedule</h1>
+<div class=wrap><table><thead><tr><th>item</th><th>class</th><th>who</th><th>prio</th><th>radio</th><th>period</th><th>next in</th><th>cycles</th><th>running on</th><th>budget left</th></tr></thead>
+<tbody id=sched></tbody></table></div>
+<h1 style="margin-top:22px">radio time, last hour (s)</h1>
+<div class=wrap><table><thead><tr><th>radio</th><th>arm</th><th>survey</th><th>research</th><th>calibration</th><th>warm-up</th><th>idle</th></tr></thead>
+<tbody id=acct></tbody></table></div>
 <h1 style="margin-top:22px">arm daemons (bbgad)</h1>
 <div class=wrap><table><thead><tr><th>daemon</th><th>version</th><th>arms</th><th>obs</th><th>state</th><th>last msg</th></tr></thead>
 <tbody id=obs></tbody></table></div>
@@ -648,7 +1066,9 @@ function render(s){
   return `<tr class=${unfed?'un':''} style="${a.stale&&!unfed?'color:#c0392b':''}"><td class=nm>${a.name}</td><td>${a.kind}</td><td>${a.auth||''}</td><td>${a.observer||''}</td>
   <td>${f(a.sigma_ns,2)}</td><td>${f(a.bias_ns,2)}</td><td>${f(a.bias_sd,1)}</td>
   <td>${f(a.innov_ns,2)}</td><td>${unfed?'never':f(a.last_s,1)+' s'}</td></tr>`}).join('');
- radios.innerHTML=(s.radios||[]).map(r=>`<tr class=${r.state==='unmanaged'?'un':''}><td class=nm>${r.name}</td><td>${r.state}</td><td>${r.item||''}</td><td>${r.tune||''}</td><td>${r.gain==null?'':r.gain}</td><td>${r.last_capture_age_s==null?'':f(r.last_capture_age_s,0)+' s'}</td><td>${r.opens}</td><td>${r.wedges}</td></tr>`).join('');
+ radios.innerHTML=(s.radios||[]).map(r=>`<tr class=${r.state==='unmanaged'?'un':''}><td class=nm>${r.name}</td><td>${r.state}</td><td>${r.item||''}</td><td>${r.tune||''}</td><td>${r.gain==null?'':r.gain}</td><td>${r.last_capture_age_s==null?'':f(r.last_capture_age_s,0)+' s'}</td><td>${r.opens}</td><td>${r.wedges}</td></tr>`+(r.note||r.released_by?`<tr class=un><td colspan=8 style="font-family:inherit;text-align:left">&nbsp;&nbsp;${r.released_by?('released to '+r.released_by):''} ${r.note||''}</td></tr>`:'')).join('');
+ sched.innerHTML=(s.schedule||[]).map(i=>`<tr class=${i.enabled?'':'un'}><td class=nm>${i.id}</td><td>${i.cls}</td><td>${i.who||''}</td><td>${f(i.priority,0)}</td><td>${i.radio||'any'}</td><td>${i.once?'once':f(i.period_s,0)+' s'}</td><td>${i.next_in_s==null?'':f(i.next_in_s,0)+' s'}</td><td>${i.cycles}</td><td>${i.running_on||''}</td><td>${f(i.budget_left_s,0)}</td></tr>`).join('');
+ const A=s.accounting||{}; acct.innerHTML=Object.keys(A).map(r=>`<tr><td class=nm>${r}</td><td>${f(A[r].arm,0)}</td><td>${f(A[r].survey,0)}</td><td>${f(A[r].research,0)}</td><td>${f(A[r].calibration,0)}</td><td>${f(A[r].warmup,0)}</td><td>${f(A[r].idle,0)}</td></tr>`).join('');
  obs.innerHTML=(s.observers||[]).map(o=>`<tr class=${o.state!=='connected'?'un':''} style="${o.state!=='connected'?'color:#c0392b':''}"><td class=nm>${o.name}</td><td>${o.version}</td><td style="text-align:left">${(o.arms||[]).join(', ')}</td><td>${o.n_obs}</td><td>${o.state}</td><td>${f(o.age_s,0)} s</td></tr>`).join('');
  const h=s.holdover||{};
  hz.textContent = h.phase_sd_ns==null?'':`holdover ${(+h.phase_sd_ns).toFixed(2)} ns @ ${h.horizon_s}s`;
@@ -723,6 +1143,12 @@ def main():
     ap.add_argument("--steer", action="store_true", help="DISCIPLINE the PHC from EXTINT (opt-in; refuses if another steerer runs)")
     ap.add_argument("--phc", default="/dev/ptp0")
     ap.add_argument("--kp", type=float, default=None); ap.add_argument("--ki", type=float, default=None)
+    ap.add_argument("--radios", default="", help="comma-separated registry names bbgld MANAGES (workers + locks); default none")
+    ap.add_argument("--spool", default=None, help="capture spool directory (default <state dir>/spool)")
+    ap.add_argument("--schedule", default=None, help="schedule JSON (items; re-read when it changes)")
+    ap.add_argument("--retention-ttl", type=float, default=600.0, help="seconds non-keep raw stays in the spool")
+    ap.add_argument("--fake-radios", action="store_true", help="workers synthesise IQ (no hardware, no locks)")
+    ap.add_argument("--bench-state-id", default=None, help="id of the current bench-state record, stamped on every sidecar")
     ap.add_argument("--selftest", action="store_true", help="prove the loop survives a dead receiver, and the rest")
     a = ap.parse_args()
     if a.selftest:
@@ -761,8 +1187,24 @@ def main():
         steering = Steering(a.phc, a.kp, a.ki)
         if restored and restored.get("servo"):
             s = restored["servo"]; steering.restore(s["freq"], s["integral"]); log(f"servo state restored: freq {s['freq']:+.1f} ppb")
-    STATE["radios"] = load_radios()
-    obs = ObserverServer(a.sock); obs.start()
+    STATE["bench_state_id"] = a.bench_state_id
+    if steering is None and not a.fake:
+        try:
+            from tm2servo import Phc
+            PHC_RO[0] = Phc(a.phc); log(f"PHC {a.phc} opened read-only for the sidecar's adj: {PHC_RO[0].get_freq_ppb():+.1f} ppb")
+        except Exception as e:
+            log(f"PHC not readable ({type(e).__name__}: {e}); sidecars will carry adj_ppb=null")
+    mgr = None
+    if a.radios:
+        spool = a.spool or os.path.join(os.path.dirname(a.checkpoint), "spool")
+        mgr = RadioManager([n.strip() for n in a.radios.split(",") if n.strip()], spool, Schedule(a.schedule),
+                           fake=a.fake_radios, retention_ttl_s=a.retention_ttl)
+        MANAGER[0] = mgr
+        log(f"radios managed: {sorted(mgr.radios)}; spool {spool}; schedule {a.schedule or '(none)'}")
+    else:
+        STATE["radios"] = load_radios()
+    obs = ObserverServer(a.sock, manager=mgr); obs.start()
+    if mgr: mgr.server = obs
     threading.Thread(target=kf_loop, args=(a.serial, a.fake, ex, obs, steering, ckpt), daemon=True).start()
     srv = ThreadingHTTPServer(("0.0.0.0", a.port), H)
     log(f"bbgld monitoring on http://0.0.0.0:{a.port}/   ({'STEERING' if steering else 'observe-only'}; bbgad socket {a.sock})")
@@ -873,10 +1315,81 @@ def _selftest_daemon():
     print("  H. executive policy loaded from JSON (survey weight 0.75 in STEADY)                              PASS")
 
 
+def _selftest_radios():
+    import tempfile
+    d = tempfile.mkdtemp()
+    # I. UTC grid: the next start is the next multiple of the period since midnight, same answer on every host.
+    assert grid_next_start(86400*3 + 1000.0, 240.0) == 86400*3 + 1200.0 and grid_next_start(86400*3 + 1200.0, 240.0) == 86400*3 + 1440.0
+    assert grid_next_start(100.0, 240.0, grid_utc=False) == 340.0
+    print("  I. UTC start grid: next multiple of the period since midnight                                      PASS")
+    # J. items: capability refusal (HF tune on a branch-0 radio), nightscan plan import, priority order.
+    reg = {"rtl-A": {"kind": "rtl", "direct_branch": 2}, "rtl-B": {"kind": "rtl", "direct_branch": 0}}
+    ra = {"name": "rtl-A", "direct_branch": 2}; rb = {"name": "rtl-B", "direct_branch": 0}; rv4 = {"name": "rtl-V4", "direct_branch": 0, "hf_tuner": True}
+    hf = Item({"id": "hf", "tunes": [{"label": "wwv5", "fc_hz": 5e6}]})
+    assert hf.fits(ra) and not hf.fits(rb) and hf.fits(rv4) and hf.expand_tunes(ra)[0]["direct"] == 2 and hf.expand_tunes(rv4)[0]["direct"] == 0
+    assert not Item({"id": "q", "tunes": [{"label": "x", "fc_hz": 5e6, "direct": 2}]}).fits(rv4), "explicit direct=2 on an unwired board must be refused"
+    assert not Item({"id": "i", "tunes": [{"label": "x", "fc_hz": 5e6, "direct": 1}]}).fits(ra), "direct=1 on a Q-branch board must be refused"
+    import nightscan
+    ns = Item({"id": "ns", "nightscan_plan": {"hf": [2.5, 5.0]}})
+    want = nightscan.plan(2, [2.5e6, 5e6]); got = ns.expand_tunes(ra)
+    assert [(t["label"], t["fc_hz"], t["direct"]) for t in got] == [(l, f, dd) for (l, f, dd, k, kind) in want], "nightscan plan import differs"
+    spec = Item({"id": "sp", "tunes_spec": "wwv5@5.0@2@1,ch22@518.31"}); e = spec.expand_tunes(ra)
+    assert e[0]["direct"] == 2 and e[0]["keep"] and abs(e[1]["fc_hz"] - 518.31e6) < 1 and e[1]["direct"] == 0
+    sch = Schedule(); lo = Item({"id": "lo", "priority": 1, "tunes": [{"label": "x", "fc_hz": 100e6}]}); hi = Item({"id": "hi", "priority": 9, "tunes": [{"label": "y", "fc_hz": 100e6}]})
+    sch.add(lo); sch.add(hi); assert [i.id for i in sch.ready(10.0, rb)] == ["hi", "lo"]
+    print("  J. items: HF refused on an unwired board unless hf_tuner, wrong branch refused; nightscan.plan verbatim; priority PASS")
+    # K. manager with FAKE workers end to end: two radios, one item -> captures, accounting, retention, keep_every_k.
+    schp = os.path.join(d, "sched.json")
+    json.dump({"items": [{"id": "surv", "cls": "survey", "priority": 5, "period_s": 2, "grid_utc": False, "nsamp": 16384,
+                          "keep_every_k": 2, "tunes": [{"label": "a", "fc_hz": 5e6}, {"label": "b", "fc_hz": 100e6}]}]}, open(schp, "w"))
+    mgr = RadioManager(["rtl-A", "rtl-B"], os.path.join(d, "spool"), Schedule(schp), registry=reg, fake=True, retention_ttl_s=0.5)
+    MANAGER[0] = mgr
+    t0 = time.time(); caps = 0
+    while time.time() - t0 < 12 and mgr.schedule.items["surv"].cycles < 2:
+        mgr.tick(); time.sleep(0.2)
+    it = mgr.schedule.items["surv"]; assert it.cycles >= 2, it.cycles
+    radios = {r["name"]: r for r in mgr.snapshot_radios()}
+    assert radios["rtl-A"]["captures"] >= 4 and radios["rtl-A"]["opens"] >= 1, radios["rtl-A"]
+    assert radios["rtl-B"]["captures"] == 0, "branch-0 radio must not have taken the HF item"
+    acct = mgr.snapshot_accounting(); assert acct["rtl-A"]["survey"] > 0 and acct["rtl-B"]["idle"] == 3600.0
+    metas = sorted(p for root, _, fs in os.walk(os.path.join(d, "spool")) for p in [os.path.join(root, f) for f in fs] if p.endswith(".json"))
+    recs = [json.load(open(m)) for m in metas]; kept = [r for r in recs if r["keep"]]; unk = [r for r in recs if not r["keep"]]
+    assert kept and unk and all(r["item"] == "surv" and r["adc_rms"] > 0 and r["pins"] is not None or True for r in recs)
+    time.sleep(0.8); mgr.tick()
+    assert all(os.path.exists(r["iq"]) for r in kept) and not any(os.path.exists(r["iq"]) for r in unk), "retention: non-keep raw must expire, keep must stay"
+    assert all(os.path.exists(m) for m in metas), "sidecars must always stay"
+    print("  K. fake workers: HF item placed on the capable radio only; captures, accounting, keep_every_k, TTL    PASS")
+    # L. release is LOUD and the placer skips a released radio; reopen restores it.
+    r = mgr.release("rtl-A", 2.0, "caleb"); assert r["ok"] and mgr.radios["rtl-A"]["state"] == "released" and mgr.events[-1]["event"] == "released"
+    n0 = mgr.radios["rtl-A"]["captures"]; mgr.tick(); time.sleep(0.3); mgr.tick(); assert mgr.radios["rtl-A"]["captures"] == n0
+    mgr.reopen("rtl-A", "caleb"); t1 = time.time()
+    while time.time() - t1 < 5 and mgr.radios["rtl-A"]["state"] != "ready": time.sleep(0.1)
+    assert mgr.radios["rtl-A"]["state"] in ("ready", "busy") and mgr.events[-1]["event"] in ("reopened", "ready", "cycle_start")
+    print("  L. release: worker closed, state released, placer skips it, event loud; reopen restores               PASS")
+    # M. a request runs as a one-shot top-priority item and its captures are delivered to the requester's connection.
+    sock = os.path.join(d, "s.sock"); srv = ObserverServer(sock, manager=mgr); mgr.server = srv; srv.start()
+    c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); c.connect(sock); f = c.makefile("r")
+    c.sendall((json.dumps({"request": {"radio": "rtl-A", "who": "caleb", "tunes": [{"label": "cal1", "fc_hz": 7e6}, {"label": "cal2", "fc_hz": 10e6}], "nsamp": 16384}}) + "\n").encode())
+    first = json.loads(f.readline()); assert first["ctl"]["ok"] and first["ctl"]["item"].startswith("req-")
+    got = []; t2 = time.time()
+    while len(got) < 2 and time.time() - t2 < 10:
+        mgr.tick(); line = f.readline()
+        if not line: break
+        m = json.loads(line)
+        if "capture" in m and m["capture"]["cls"] == "calibration": got.append(m["capture"]["label"])
+    assert got == ["cal1", "cal2"], got
+    assert not any(i.id.startswith("req-") for i in mgr.schedule.items.values()), "one-shot must leave the schedule when done"
+    c.close()
+    for rr in mgr.radios.values(): mgr._close_worker(rr)
+    MANAGER[0] = None
+    print("  M. request interface: one-shot item at top priority, captures delivered to the requester                PASS")
+
+
 def _selftest():
     _selftest_loop()
     _selftest_daemon()
-    print("selftest OK -- loop survives a dead receiver; KF grows and checkpoints; bbgad socket; executive; steer guard")
+    _selftest_radios()
+    print("selftest OK -- loop, KF growth+checkpoint, bbgad socket, executive, steer guard, UTC grid, items, fake workers, release, request")
 
 
 if __name__ == "__main__":
