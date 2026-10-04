@@ -117,7 +117,10 @@ edge, HUPCL, reads, now a write — is exonerated by direct test. What remains i
 via the AC cord, MadHat's ground arriving over the coax shield and USB) or the internal AC supply itself, upsetting a power
 key that acts on *release*. Not separated further today; **operating rule: run it from the isolated DC supply.** The
 minimal-pulse open stays as hygiene. r13 is the only register with a verified write; the frequency field is 12 digits in mHz
-and the trailing flag was simply carried (`,1`) — its meaning is still open.
+and the trailing flag was simply carried (`,1`) — its meaning is still open. ⚠ Bob reports the display showing 10.000000000 MHz after
+the revert; whether it showed 10.010 during the 70 s window is not yet established — if it did not, **the screen does not refresh on
+serial writes** and the register read-back plus the analyzer are the only witnesses to a programmed state. To be repeated with Bob
+watching.
 
 ## The JDS8000 register map, read-only
 
