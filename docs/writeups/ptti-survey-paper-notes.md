@@ -32,6 +32,8 @@ Sources: `docs/carrier-viability-ledger.md` (roles, ranking by role, cold-bootst
 
 ## 2 · Figure: the ambiguity ladder as a blob chart (2026-09-29)
 
+**Artifact:** https://claude.ai/artifact/2KaJJ4M5hXAaGnLJ44PmbA — **regenerated 2026-10-04** from the corrected tables (Bob's instruction via the lead): PN511's blob top moved from 1.0 ns to ~150 ns (height 7.4 → 5.2 decades); it no longer spans the AM→VOR gap; pilot blobs unchanged; the chart carries a dated correction line naming the 2026-09-29 version. The URL was not recorded in the 2026-09-29 version of this section.
+
 *Rendered as an artifact for Bob (a convenience visualisation; the data below are the record). Log vertical scale, cell in time on the right and the same cell as a distance (c·t) on the left, 100 ms at the bottom to 10 ps at the top — up is fine, a clock climbs upward. One blob per class: its lower edge is the class's ambiguity cell (one cycle, or one code element; a tick marks the half-cell a coarser rung must beat), its upper edge is its one-shot precision — how far up the ladder it can reach. Shaded bands are the gaps of the classic path; dashed lines are the entry heights of the three bootstrap cases; the solid line is the gen-1 target.*
 
 | class | cell (one cycle) | as distance | precision (reach) | as distance | status |
