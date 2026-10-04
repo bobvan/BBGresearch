@@ -90,6 +90,13 @@ serial link never caused a power-off**; the DTR/HUPCL work stands only as hygien
 E2 proceeds with the PHC comb as source and the pad swapped A–B–A in the comb path (the in-situ measurement), or the tinySA's
 generator into the X310; the clean square for E1b/E6b waits on a fixed switch.
 
+**19:46–20:10Z, nothing connected (Bob, in another room): 24 min, no power-off** — against five deaths in under 20 min with
+something attached. So an *attachment* is the trigger, not the unit alone; the manual has no sleep/standby/thermal shutdown
+(only "Auto Power On", a boot-with-outputs-enabled option, and a factory-restore). Next: re-attach one at a time with the tinySA
+watching — (1) pad + coax to the tinySA, (2) USB to MadHat with the port never opened, (3) one minimal-pulse open. Mechanism to
+test if (1) kills it: a ground loop (chassis earthed via AC; MadHat's ground arriving via coax shield and USB) upsetting the
+release-sensitive power-key line — discriminated by coax alone with the tinySA on battery.
+
 ## The JDS8000 register map, read-only
 
 `:rNN=0.` on r00–r99, raw replies saved (`~/combprove/jds8000-regs-10MHz-5Vpp-20261004T184834Z.json` on MadHat). Against
