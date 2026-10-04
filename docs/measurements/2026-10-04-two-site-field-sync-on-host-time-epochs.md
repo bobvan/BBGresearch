@@ -1,0 +1,84 @@
+# Two-site field sync on host-time epochs: the integer chains, the fine term is floored at ~0.2–0.6 ms by the host clock and USB start, and the station symbol clocks are measured from two sites
+
+**2026-10-04, run11 data** (`2026-10-04-run11-two-site-overnight-tv-antenna-at-fob0.md`). Survey. Confidence **measured** unless
+marked. Tools: `tools/pn511_arrivals.py` (per-field PN511 arrival index and σ per capture, the walk from `pn511_core.score`
+with the positions kept and a 3-point parabolic refinement) and `tools/pn511_chain_fit.py` (chains captures into one absolute
+field count and fits a night-long line per station per dongle). 577 captures: every ch22 capture of the night on all three
+dongles (155/155/152 usable) plus the seven both-sites channels at the coincident cycles 0/40/80/120 (NANO1 also at every
+20th cycle).
+
+## What an epoch is here
+
+Each capture's only time reference is `t_host = time.time()` taken *before* the capture starts (`nightscan.py:304`), so an
+arrival is `t_host + idx/rate` and carries (a) the host's `CLOCK_REALTIME` error and (b) the USB stream-start latency of that
+capture. **NewHat's wall clock is disciplined by `systemd-timesyncd` (SNTP)** — read 2026-10-04 12:46Z: no chrony, no
+`phc2sys`, `NTPSynchronized=yes`. **MadHat's wall-clock discipline was not read** (Caleb's host since 12:09Z). Neither host's
+PHC enters any arrival here. So this page measures what *host time* can do for a two-site field-sync differential — the
+question the run11 data can answer — and not what the watermark can do.
+
+## 1. The field integer chains across captures on host time — with a stated failure rate
+
+For each (dongle, channel) the captures 240 s apart were chained into one absolute field count by predicting the next
+capture's phase from the running fit (a 2 s capture pins the field rate to ~1e-7, so the 240 s extrapolation error is ~24 µs
+against a 12.1 ms half-cell). Per-capture residual against the night-long line, ch22 (WLS), 136 cycles where all three
+dongles are within 3 ms:
+
+| dongle (site, host) | residual MAD | 5th–95th percentile | captures with abs(res) > 3 ms |
+|---|---|---|---|
+| NANO1 (FoB0, MadHat) | **0.236 ms** | −0.40 … +0.40 ms | **0 of 152** |
+| BBG0 (FoB1, NewHat) | 0.644 ms | −1.55 … +0.82 ms | 2 of 155 (+11.4, −13.1) |
+| NESDR1 (FoB1, NewHat) | 0.508 ms | −3.40 … +0.93 ms | **15 of 155** (3.1–11.4 ms) |
+
+All 17 outlier captures are `clean=true`, `short_buffers=0`, `forced_deadline=false` — they are **epoch events, not corrupt
+captures**: the fields inside each are self-consistent (100 % over 8σ, 353 ns scatter) and the whole capture is displaced.
+Cycle 0 is an outlier on both NewHat dongles (+11.4 / +5.3 ms: first capture after the open). Origin of the rest not isolated.
+
+**Decomposition** (same 136 cycles): BBG0 − NESDR1, same host 3 s apart, MAD **0.233 ms** → per-dongle USB-start jitter
+≈ **0.16 ms**; their mean, the NewHat host-common part, MAD **0.602 ms**, correlation 0.48, wandering −0.34 → +0.63 → +0.66
+→ −0.28 → −0.71 ms across the night's 2 h bins — the SNTP discipline. NANO1 against that mean (cross-site): MAD 0.486 ms.
+
+**So:** on host time the PN511 field integer (half-cell 12.1 ms) resolves on every capture on MadHat and on ~90 % of NESDR1
+captures on NewHat, where the 3–11 ms outliers sit within 1 ms of the cell edge. **Host time is adequate for the field
+integer on a quiet host and marginal on a timesyncd host carrying two dongles** — and that is the whole of what it buys.
+
+## 2. The fine term is floored at the host clock, 10⁵ above the geometry
+
+A cross-channel double difference needs each site's epoch to cancel between two captures taken ~60 s apart on different
+tunes. With per-capture residuals of 0.24–0.64 ms MAD, the same-mast pair ch24/ch25 (Willis mast B, geometric double
+difference identically 0) and the mast-A/mast-B pairs (~0.17 µs) are both **unresolved at a bound of ~0.5 ms** — the
+inter-site capture offsets of 59–120 s and the station clocks' ~1e-7 single-capture rate uncertainty contribute ≤ 12 µs,
+so the floor is the host epoch, not the stations. **Nothing geometric is testable from run11 on host time.** The prerequisite
+is bbgld's continuous-stream epoch (R1 accepted 2026-10-03: ~1.6 µs over 105 s warm), which replaces `time.time()` with a
+sample index on one open stream; after that the comb cell (15.6 µs half-cell) and the PPS take over. The 10⁵ gap between
+this floor and the 1.9 ns UHF carrier cell is the quantitative statement of why that stream exists.
+
+## 3. Station symbol clocks from two sites — a survey observable that host time does not spoil
+
+The fitted field period in host time, as ppm from the nominal 24.1972 ms (ATSC symbol rate 4.5 MHz·684/286):
+
+| RF | station / mast | FoB0 NANO1 (8 caps) | FoB1 BBG0 (4 caps) | FoB1 NESDR1 (4 caps) |
+|---|---|---|---|---|
+| 19 | WGN, Willis A | +0.130 | +0.124 | (+1.43, 3 ms outliers) |
+| **22** | **WLS, Willis A** | **+1.159** (152) | **+1.168** (155) | **+1.179** (155) |
+| 23 | WTTW, Willis B | +0.006 | −0.024 | (+1.11) |
+| 24 | WCIU-ish/… Willis B | +0.036 | +0.111 | +0.040 |
+| 25 | Willis B | +0.445 | +0.473 | (+2.77, 1.4 µs scatter) |
+| 33 | Hancock W | +0.032 | +0.050 | (+2.64) |
+| 34 | Hancock W | +0.007 | +0.037 | +0.033 |
+| 35 | Hancock W | +0.108 | +0.136 | +0.099 |
+
+**ch22's symbol clock runs +1.16–1.18 ppm fast on all three dongles at both sites; ch25 +0.45; the rest within ±0.14 ppm**
+— per-station offsets that agree site-to-site to the level the 4–8-point fits allow (ms jitter over 8 h ≈ 20–70 ppb), and
+**no two stations share one value: the common-reference finding of the pilot survey holds for the symbol clocks too.**
+NESDR1's four-capture fits with an outlier in them are bracketed, not results. Station identities for 24/25 to be confirmed
+against `chicago-transmitter-sites.md` before this table is cited.
+
+**Host clock rates agree to 9 ppb.** On ch22 the station is common, so FoB0-period / FoB1-period − 1 = **−9.0 ppb over 152
+common captures and 10 h** is the rate difference of the two hosts' `CLOCK_REALTIME`s — a free cross-site clock check.
+
+## Carried in / not done
+
+- MadHat's wall-clock discipline unread; its 0.24 ms is "MadHat as configured on 2026-10-04", not a Pi-class figure.
+- Outlier origin on NewHat not isolated (USB topology, two dongles on one controller, timesyncd steps — untested).
+- No geometric prediction compared: none is resolvable at this floor, and site positions do not enter the repo.
+- Same analysis on bbgld-stream data is the next step, not a re-run of this one.

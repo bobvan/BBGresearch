@@ -80,6 +80,8 @@ or field-sync-referenced), double differences across channels within a cycle —
 
 1. **The two-site PN511 double-difference on the seven channels**, same-mast pairs first (must be 0), then the mast-A/mast-B
    and Willis/Hancock pairs against `chicago-transmitter-sites.md`.
+   *Done the same day:* `2026-10-04-two-site-field-sync-on-host-time-epochs.md` — on host-time epochs the field integer chains
+   but the fine term is floored at ~0.5 ms; nothing geometric is testable until the bbgld stream epoch exists.
 2. **An archive destination** — the workstation cannot take another night.
 3. **Read the pads at FoB0** (Bob's eyes) — the swap test says the legs are equal within 3 dB, so the recorded 3/13 dB difference is wrong and the actual values are what the VHF comb-loading numbers (+22–29 dB raster, 0.88 FS) are conditioned on. *Was "pad step test — settles the label question"; superseded by Caleb's PEROUT-swap measurement the same day.*
 4. FM 19 kHz pilots at FoB0 on the TV antenna, from NANO1's FM raws (comb-loaded; outcome unknown).
