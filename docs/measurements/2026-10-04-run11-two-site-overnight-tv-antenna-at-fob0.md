@@ -10,7 +10,7 @@ every channel; Bob put the **TV antenna** on MadHat's combiner port at ~01:05Z. 
 |---|---|---|
 | receiver | **NANO1** (RTL-SDR V4 clone, R828D, **tuner-only** — no direct-sampling branch, so no LF/MF/HF rows) | BBG0 (L leg) + NESDR1 (U leg), as run9/run10 |
 | antenna | **TV antenna** on the combiner's antenna port (Bob, ~01:05Z), in place of the VOR dipole | 72 cm and 14.4 cm whips, attic; unchanged |
-| watermark | 3 dB PPS pad, 13 dB comb pad — *as labelled*; ⚠ **Caleb's pad-swap suspicion (12:1xZ) is a CONDITION on every level here**: the comb leg delivers more 1 Hz square than the PPS leg and drives this tuner to 0.88 FS at VHF, which is what swapped labels look like; step test pending (Bob) | 20 dB comb pad + cabled PPS (BBG0); 15 pF, no PPS (NESDR1) |
+| watermark | 3 dB PPS pad, 13 dB comb pad — *as labelled*; ⚠ **Caleb's pad-swap suspicion (12:1xZ) was a condition on every level here — RETRACTED by measurement the same day (Caleb, 12:15–12:21Z, `2026-10-04-leg-attenuation-by-perout-swap.md`):** swapping the PEROUT roles (comb↔1 Hz between SDP0 and SDP1) at 32 and 16 kHz, 50/162.55/300 MHz on NANO1 moved the delivered comb by B−A = +1.7/+0.8/−4.4/−2.4/−0.9/−3.2 dB (mean −1.4) where labels-right predicts +10 and swapped predicts −10. **The two legs attenuate EQUALLY within ±3 dB**, so the recorded "3 dB PPS / 13 dB comb" is wrong in its *difference* — same pad both legs, or a 13 dB common to both, or a value not on the bench; which one is Bob's eyes, not another capture. **The surviving condition on every FoB0 level is therefore "pad values unverified, legs equal within 3 dB", not "swapped".** The +10 vs +2 parity contrast that started the suspicion reproduces only at 50 MHz with the converter at 0.975 FS — a level artefact | 20 dB comb pad + cabled PPS (BBG0); 15 pF, no PPS (NESDR1) |
 | reference | `ts2phc` from the GNSSDO+ PPS on SDP2, adj ≈ +27.89 ppm, logged per cycle; **comb epoch = Caleb's 00:48:40Z re-arm** | `tm2servo`, per-sample CSV; instance relaunched 08:57Z on the 36,000 s schedule (benign); phase −3 to −645 ns overnight (the standing excursion, logged) |
 | RF proof before launch | comb **+46.4 dB at 162.475, +43.6 dB at 300 MHz** (gate 8). PPS parity +2.8 / +11.6 dB — ⚠ **relabelled 12:1xZ per Caleb's armed/off pair: NOT RESOLVABLE BY PARITY through the tuner with the antenna connected** (armed +1.1…+4.5 vs null −0.6…+4.8); proven terminated at +20.8/+12.7 (Caleb, 00:48Z). The FoB0 UHF epoch comes from the field sync, not the PPS | cleared by pins and servo; unchanged |
 | plan | 57 tuner tunes / 240 s, 2.048 s captures, **raw every 20th cycle + ch22 every cycle** | 63 tunes (no LF), **raw every 40th cycle** (disk) + MF/HF/ch22 keep-tunes every cycle |
@@ -74,12 +74,12 @@ or field-sync-referenced), double differences across channels within a cycle —
 
 - FoB1's watermark epoch wanders up to ~0.6 µs tonight (CSV logged; subtract per second before any timing use).
 - Captures are not simultaneous across hosts (run10's 19–77 s drift; `grid_utc` is `bbgld`'s fix, not installed yet).
-- Every FoB0 *level* on NANO1 carries the pad-swap condition until the pads are stepped.
+- Every FoB0 *level* on NANO1 carries the condition **"pad values unverified; the two watermark legs attenuate equally within ±3 dB"** (Caleb's PEROUT-swap test, 12:15–12:21Z). *Amended 2026-10-04 ~12:30Z: this bullet first said "carries the pad-swap condition until the pads are stepped"; the swap hypothesis was retracted by measurement the same day — see the Chains table.*
 
 ## Next
 
 1. **The two-site PN511 double-difference on the seven channels**, same-mast pairs first (must be 0), then the mast-A/mast-B
    and Willis/Hancock pairs against `chicago-transmitter-sites.md`.
 2. **An archive destination** — the workstation cannot take another night.
-3. **Pad step test at FoB0** (Caleb/Bob) — settles the comb/PPS label question and the VHF comb loading.
+3. **Read the pads at FoB0** (Bob's eyes) — the swap test says the legs are equal within 3 dB, so the recorded 3/13 dB difference is wrong and the actual values are what the VHF comb-loading numbers (+22–29 dB raster, 0.88 FS) are conditioned on. *Was "pad step test — settles the label question"; superseded by Caleb's PEROUT-swap measurement the same day.*
 4. FM 19 kHz pilots at FoB0 on the TV antenna, from NANO1's FM raws (comb-loaded; outcome unknown).
