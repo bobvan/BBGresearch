@@ -82,7 +82,19 @@ with radio(args.holder, "combprove: comb+PPS proof from the RF", device="comb"),
         pk = float(np.abs(x).max()); rms = float(np.sqrt(np.mean(np.abs(x) ** 2)))
         clip = float(np.mean((np.abs(x.real) >= 0.99) | (np.abs(x.imag) >= 0.99)))
         on_mid = RS.comb_grid_db(x, args.rate, args.comb)
-        rows, best, dec, ok = CV.verify(x, args.rate, args.comb)
+        rows, best, dec, _ok_old = CV.verify(x, args.rate, args.comb)
+        # VERDICT RULE (corrected 2026-10-04, measured on NANO1 at five tunes): every rival whose spacing
+        # DIVIDES the declared one, and every integer MULTIPLE of it, puts all the comb's lines into ONE
+        # phase bin of its fold and therefore TIES the declared grid by construction (8/16/32/64 kHz
+        # within 2 dB at every tune). A real comb is proven by the NON-divisor rivals (12.5/25/50/100 kHz)
+        # scoring far below (measured 11-13 dB), while a lone carrier scores EVERY rival alike (the 1 Hz
+        # off-arm: 32k +8.3 vs 50k/100k +11.7, flat). combverify.verify's own rule, "declared beats ALL
+        # rivals by 6 dB", can never pass on a real comb and is not used here.
+        def _related(c):
+            a, b = sorted((c, args.comb)); return abs(b / a - round(b / a)) < 1e-9
+        nd = [sc for c, sc in rows if np.isfinite(sc) and not _related(c)]
+        dv = [sc for c, sc in rows if np.isfinite(sc) and _related(c)]
+        ok = bool(nd) and (dec - max(nd) >= 6.0) and (max(dv) - min(dv) <= 4.0)
         try:
             parity = RS.pps_parity_db(x, args.rate)
             square = bool(RS.duty_is_square(x, args.rate))
