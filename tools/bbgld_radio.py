@@ -125,6 +125,7 @@ class Worker:
                "item": c.get("item"), "cls": c.get("cls"), "keep": bool(c.get("keep", False)), "t_start": time.time(),
                "adj_ppb": c.get("adj_ppb"), "pins": c.get("pins", read_pins()), "bench_state_id": c.get("bench_state_id"),
                "host": socket.gethostname(), "worker_version": WORKER_VERSION, "fake": self.fake,
+               "hf_level": c.get("hf_level"),      # "tunes" = upconverter path accepted but HF reception UNPROVEN on this board
                "sample_index_since_open": None, "note_r1": "continuous-stream sample index NOT implemented; see stream_open_t"}
         attempts = []; x = None; rep = None; r = None
         try:

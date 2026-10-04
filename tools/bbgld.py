@@ -474,12 +474,16 @@ class Item:
     def fits(self, radio):
         """Capability, per BOARD (never per class -- the direct-branch lesson): an explicit `direct` must be the branch
         this board has wired; an HF tune on a board with no wired branch is allowed only if the registry says
-        `hf_tuner` (V4 architecture: HF through the upconverter in tuner mode, e.g. BBG3/NANO1), else refused."""
+        `hf_tuner` (V4 architecture: HF through the upconverter in tuner mode).  TWO LEVELS (Caleb, 2026-10-04):
+        `true`/"proven" = HF RECEPTION shown (comb heard through the tuner); "tunes" = the driver ACCEPTS HF tunes and
+        the upconverter engages (spurs seen) but no HF signal has yet been received.  Both place; "tunes" is carried
+        into the sidecar and the page as hf_level, so a quiet band on such a board is not read as a quiet band.
+        `false` or absent = no HF path: refused, because the capture would be a dead constant that looks like silence."""
         if self.radio not in (None, radio["name"]): return False
         br = int(radio.get("direct_branch", 0) or 0)
         for t in self.expand_tunes(radio):
             if t["direct"] != 0 and t["direct"] != br: return False
-            if t["needs_hf"] and t["direct"] == 0 and not radio.get("hf_tuner", False): return False
+            if t["needs_hf"] and t["direct"] == 0 and hf_level(radio) is None: return False
         return True
 
     def budget_left(self, now):
@@ -491,6 +495,14 @@ class Item:
                 "once": self.once, "period_s": self.period_s, "grid_utc": self.grid_utc, "next_start": self.next_start,
                 "next_in_s": None if self.next_start is None else self.next_start - now, "cycles": self.cycles,
                 "last_start": self.last_start, "running_on": self.running_on, "budget_left_s": self.budget_left(now), "who": self.who}
+
+
+def hf_level(radio):
+    """None (no HF path), "tunes" (accepted, reception unproven) or "proven"."""
+    v = radio.get("hf_tuner", False)
+    if v is True or v == "proven": return "proven"
+    if v == "tunes": return "tunes"
+    return None
 
 
 class Schedule:
@@ -536,7 +548,7 @@ class RadioManager:
         self.radios = {}
         for n in names:
             dev = reg.get(n, {})
-            self.radios[n] = {"name": n, "kind": dev.get("kind", "rtl"), "direct_branch": int(dev.get("direct_branch", 0) or 0), "hf_tuner": bool(dev.get("hf_tuner", False)),
+            self.radios[n] = {"name": n, "kind": dev.get("kind", "rtl"), "direct_branch": int(dev.get("direct_branch", 0) or 0), "hf_tuner": dev.get("hf_tuner", False),
                               "serial": n.split("-", 1)[1] if "-" in n else n, "state": "starting", "worker": None,
                               "item": None, "tune": None, "gain": None, "last_capture_t": None, "opens": 0, "wedges": 0,
                               "restarts": 0, "captures": 0, "released_until": None, "released_by": None, "run": None,
@@ -633,7 +645,8 @@ class RadioManager:
         cmd = {"cmd": "capture", "id": cid, "fc_hz": t["fc_hz"], "rate_hz": t.get("rate_hz", it.rate_hz), "direct": t["direct"],
                "gain_db": t.get("gain_db", it.gain_db), "nsamp": t.get("nsamp", it.nsamp), "label": t.get("label"), "item": it.id,
                "cls": it.cls, "keep": keep, "adj_ppb": (STATE["steer"].get("applied_ppb") if STATE.get("steer") else None),
-               "pins": _pins_now(), "bench_state_id": STATE.get("bench_state_id"), "stepdown": it.stepdown, "gain_floor_db": it.gain_floor_db}
+               "pins": _pins_now(), "bench_state_id": STATE.get("bench_state_id"), "stepdown": it.stepdown, "gain_floor_db": it.gain_floor_db,
+               "hf_level": (hf_level(r) if (t["needs_hf"] and t["direct"] == 0) else None)}
         r["pending"] = cid; r["tune"] = t.get("label") or f"{t['fc_hz']/1e6:.3f} MHz"; r["gain"] = cmd["gain_db"]; r["item"] = it.id; r["state"] = "busy"
         try:
             r["worker"].stdin.write(json.dumps(cmd) + "\n"); r["worker"].stdin.flush()
@@ -743,7 +756,7 @@ class RadioManager:
                         "last_capture_age_s": None if r["last_capture_t"] is None else now - r["last_capture_t"],
                         "opens": r["opens"], "wedges": r["wedges"], "restarts": r["restarts"], "captures": r["captures"],
                         "released_until": r["released_until"], "released_by": r["released_by"], "note": r["last_error"],
-                        "direct_branch": r["direct_branch"]})
+                        "direct_branch": r["direct_branch"], "hf_level": hf_level(r)})
         return out
 
     def snapshot_schedule(self):
@@ -1329,6 +1342,8 @@ def _selftest_radios():
     assert hf.fits(ra) and not hf.fits(rb) and hf.fits(rv4) and hf.expand_tunes(ra)[0]["direct"] == 2 and hf.expand_tunes(rv4)[0]["direct"] == 0
     assert not Item({"id": "q", "tunes": [{"label": "x", "fc_hz": 5e6, "direct": 2}]}).fits(rv4), "explicit direct=2 on an unwired board must be refused"
     assert not Item({"id": "i", "tunes": [{"label": "x", "fc_hz": 5e6, "direct": 1}]}).fits(ra), "direct=1 on a Q-branch board must be refused"
+    rt = {"name": "rtl-T", "direct_branch": 0, "hf_tuner": "tunes"}; assert hf.fits(rt) and hf_level(rt) == "tunes" and hf_level(rv4) == "proven" and hf_level(rb) is None
+    assert not hf.fits({"name": "rtl-F", "direct_branch": 0, "hf_tuner": False}), "explicit false is a refusal, same as absent"
     import nightscan
     ns = Item({"id": "ns", "nightscan_plan": {"hf": [2.5, 5.0]}})
     want = nightscan.plan(2, [2.5e6, 5e6]); got = ns.expand_tunes(ra)
