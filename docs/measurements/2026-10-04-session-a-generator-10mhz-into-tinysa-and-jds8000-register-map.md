@@ -38,8 +38,18 @@ Before this sitting the tinySA returned a 1–100 MHz / 450-point scan with **no
 had also gone silent (a script that read r00–r99 printed nothing, not even its summary line). Bob reset both instruments.
 After the reset: the tinySA answers `version`, every span agrees to ±0.35 dB, and the generator answers every register
 cleanly. **The pre-reset −17.91 dBm is noted and superseded, not averaged in** — it was taken on an instrument that
-wedged within the minute. The generator's CH340 serial port did **not** re-enumerate across its reset (`ttyUSB0`
-unchanged at 12:49 while the tinySA re-enumerated at 13:45), so a front-panel reset leaves the USB link up.
+wedged within the minute. ⚠ Corrected within the hour: I first wrote that the generator's CH340 port did *not* re-enumerate across its reset, from the
+`by-id` symlink's timestamp; `dmesg` shows a disconnect and re-attach 60 s apart — the symlink time was misleading. **It does
+re-enumerate**, so the generator's reset cycles its USB.
+
+**And it died again at ~19:00Z.** Between the repeatability run (18:55Z, −18.53 dBm) and the first run of the renamed driver
+(~19:02Z) the generator stopped: the 10 MHz line vanished from the tinySA (−94 dBm, floor) and the serial port returned only a
+truncated **echo** of each command (`:r13=0.` → `13=0.`) or garbage, never a reply. No write was sent. Both deaths so far followed
+serial traffic within minutes, but two clean read sessions (r00–r09, then r10–r99) survived in between, so "any open kills it" is
+false and the mechanism is open: a DTR/RTS pulse at open/close reaching the MCU (the Arduino-style reset pattern), or something
+on the unit's own timer. The manual's system menu lists clear-storage, sound, brightness, language and waveform slots — no
+auto-off. Test designed: Bob watches the screen while the port is opened and closed once with DTR/RTS held low, then once
+with DTR asserted deliberately — make the suspected mechanism fire on purpose.
 
 ## The JDS8000 register map, read-only
 
