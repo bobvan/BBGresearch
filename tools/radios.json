@@ -63,7 +63,9 @@
    "lock": ".radio-rtl-00000001.lock",
    "direct_branch": 0,
    "direct_branch_basis": "measured 2026-09-23: BOTH branches read the unconnected-pin signature; tuner-mode only, no HF",
-   "desc": "NooElec R820T (Bob's, first seen 2026-09-23). Named by its GENERIC serial because wwvrun derives the lock name from serial_of() -- every unmodified generic dongle ships with 00000001, so if two are ever present, identify by USB device number. NO direct-sampling path: both ADC branches read the unconnected-pin signature while tuner mode hears FM at a 48.5 dB pilot. Tuner-mode VHF/UHF only; R820T floor ~24 MHz; clips 98.9% at full gain on the directional -- reduce gain. Crystal 28.8/28.8 MHz."
+   "desc": "NooElec R820T (Bob's, first seen 2026-09-23). Named by its GENERIC serial because wwvrun derives the lock name from serial_of() -- every unmodified generic dongle ships with 00000001, so if two are ever present, identify by USB device number. NO direct-sampling path: both ADC branches read the unconnected-pin signature while tuner mode hears FM at a 48.5 dB pilot. Tuner-mode VHF/UHF only; R820T floor ~24 MHz; clips 98.9% at full gain on the directional -- reduce gain. Crystal 28.8/28.8 MHz.",
+   "hf_tuner": false,
+   "hf_tuner_basis": "stock R820T dongle, both branches unwired (2026-09-23); no HF path. Stated false explicitly."
   },
   "rtl-NESDR1": {
    "kind": "rtl",
@@ -79,14 +81,17 @@
    "direct_branch_basis": "measured 2026-10-03 by ADC-liveness sweep (tools/adcsweep.py, 2.048 MS/s, 0.5-14 MHz): BOTH direct branches read the unwired signature (1 code, 0.71 LSB rms, peak 0.0055) from 2 MHz up, a few codes at 0.5-1 MHz -- bit-identical to BBG0's known-unwired I branch. V4 architecture: HF is via the upconverter in TUNER mode (librtlsdr 'RTL-SDR Blog V4 Detected'); tuner-mode only, direct sampling unusable",
    "direct_branch": 0,
    "hf_tuner": true,
-   "note": "hf_tuner: V4 architecture, HF through the upconverter in tuner mode (Caleb, ADC-liveness sweep 2026-10-03); bbgld places HF tunes on it with direct=0"
+   "note": "hf_tuner: V4 architecture, HF through the upconverter in tuner mode (Caleb, ADC-liveness sweep 2026-10-03); bbgld places HF tunes on it with direct=0",
+   "hf_tuner_basis": "ARCHITECTURE + DRIVER, not yet a received signal (Caleb, 2026-10-04): R828D + V4 EEPROM strings, librtlsdr 'RTL-SDR Blog V4 Detected'; in the terminated baseline the driver ACCEPTED tuner-mode tunes at 5 and 10 MHz and returned input-referred spurs there (5.48, 9.96 MHz), which a plain R820T path cannot do -- the upconverter engaged. HF RECEPTION through it is unproven until the comb is seen at 5/10 MHz in tuner mode (next test when BBG3 is back on a bench)."
   },
   "rtl-NANO1": {
    "kind": "rtl",
    "lock": ".radio-rtl-NANO1.lock",
    "desc": "NooElec NESDR Nano 3 (Bob, 2026-10-03; vendor: RTL2832U + R820T2, 0.5 ppm TCXO, MCX connector, aluminium case; doclib nesdr-nano3-3090). Generic Realtek EEPROM strings (RTL2838UHIDIR), librtlsdr reports 'Rafael Micro R820T'. Serial burned NANO1 on MadHat 2026-10-03. direct_branch DELIBERATELY ABSENT until the ADC-liveness sweep says: birdies.py refuses to guess.",
    "direct_branch_basis": "measured 2026-10-04 00Z by ADC-liveness sweep (tools/adcsweep.py, 2.048 MS/s, 0.5-14 MHz): BOTH direct branches read the unwired signature (1 code, 0.71 LSB rms, peak 0.0055) from 1-2 MHz up -- no direct-sampling mod on the Nano 3 (the vendor claims none). Tuner-mode only",
-   "direct_branch": 0
+   "direct_branch": 0,
+   "hf_tuner": false,
+   "hf_tuner_basis": "NESDR Nano 3: R820T2 tuner, no upconverter (vendor range 25-1750 MHz); both direct branches unwired (adcsweep 2026-10-04). An HF tune on this board has NO path. Stated false explicitly so the placer refuses, rather than left absent."
   }
  }
 }
