@@ -1,0 +1,73 @@
+# Session A, step 1: the generator's 10 MHz sine into the tinySA through the 30 dB pad; the JDS8000 register map read back
+
+**Date** 2026-10-04, 18:20–19:00Z · **host** MadHat · **source** Koolertron GH-CJDS66-GA (JUNCTEK JDS8000-series) CH1,
+sine, 10 MHz, 5.000 Vpp as displayed, output ON (Bob, from the screen; CH2 at its 10 kHz boot default) · **path** CH1 BNC →
+in-line pad **labelled 30 dB** → short SMA jumper → tinySA Ultra RF in · **analyzer** tinySA4 fw v1.4-106, `tools/tinysa.py`,
+internal attenuator 18 dB, RBW 10 kHz where stated · **locks** `fgen`, `tinysa` held by Caleb · **status: MEASURED**, one
+sitting, after both instruments were reset (see *The reset*).
+
+## The numbers
+
+| measurement | result | conditions |
+|---|---|---|
+| fundamental | **−18.53 dBm at 10.0000 MHz** | 100 kHz span, 101 pts, RBW 10 kHz, atten 18; identical to the 1/32 dB quantum on 5 repeats (sd 0.000 dB — the *reporting resolution*, not zero noise) |
+| same, other spans | −18.53 / −17.94 / −18.62 dBm | 300 kHz / 10 MHz / 99 MHz spans at RBW auto; ±0.35 dB across a 1000× span change |
+| 2nd harmonic | −58.4 dBm, **−39.9 dBc** | ±150 kHz around 20 MHz, 61 pts, RBW auto (850 kHz) |
+| 3rd | −65.6 dBm, −47.0 dBc | 30 MHz |
+| 4th–9th | −78.7 … −68.4 dBm, −60.1 … −49.9 dBc | 40–90 MHz; floor median −96 … −99 dBm at that RBW |
+
+**What the fundamental says.** 5 Vpp into 50 Ω is +18.0 dBm; the generator's display is the *open-circuit* amplitude, so into
+50 Ω it delivers 2.5 Vpp = **+12.0 dBm**, and through a 30 dB pad the prediction is **−18.0 dBm**. Measured −18.53: the
+generator's level, the pad's label and the tinySA's scale are **jointly consistent to 0.5 dB**, inside the tinySA's ±2 dB
+spec and its own CAL-output offset (−0.65 dB, `2026-10-04-tinysa-ultra-self-check-cal-output.md`). ⚠ That is one number
+constraining three unknowns — it does not calibrate any of them. Stepping the pad (E2, next) separates the pad from the
+generator; the generator's absolute level then needs a second instrument (the X310 with a known pad, or the noise source
+as a notch check) before it is a *reference*.
+
+**What the harmonics say.** −40 dBc on the 2nd is poor for a lab generator (the family spec is typically ≤ −40 dBc at
+≤ 10 MHz, so it is on spec, not good). It also puts a floor under how clean a *square* from this unit can be judged: an
+even-harmonic measurement of its square wave below about −40 dBc is the generator's sine-table/DAC asymmetry, not the
+PEROUT-style edge asymmetry we want to compare against. ⚠ Not separated here from the tinySA's own second-order
+distortion at −36.5 dBm mixer level (input −18.5 after 18 dB); a pad-step test (fundamental −10 dB → harmonic should fall
+−20 dB if the analyzer makes it, −10 dB if the source does) is E2's second job.
+
+## The reset
+
+Before this sitting the tinySA returned a 1–100 MHz / 450-point scan with **no 10 MHz line at all** (median −77.9 dBm,
+"fundamental" −71.7 dBm at 18.4 MHz) one minute after reading −17.91 dBm on a 200 kHz span; the generator's register reads
+had also gone silent (a script that read r00–r99 printed nothing, not even its summary line). Bob reset both instruments.
+After the reset: the tinySA answers `version`, every span agrees to ±0.35 dB, and the generator answers every register
+cleanly. **The pre-reset −17.91 dBm is noted and superseded, not averaged in** — it was taken on an instrument that
+wedged within the minute. The generator's CH340 serial port did **not** re-enumerate across its reset (`ttyUSB0`
+unchanged at 12:49 while the tinySA re-enumerated at 13:45), so a front-panel reset leaves the USB link up.
+
+## The JDS8000 register map, read-only
+
+`:rNN=0.` on r00–r99, raw replies saved (`~/combprove/jds8000-regs-10MHz-5Vpp-20261004T184834Z.json` on MadHat). Against
+the screen showing CH1 10 MHz / 5.000 Vpp and CH2 at the 10 kHz boot default:
+
+| reg | reply | reading | status |
+|---|---|---|---|
+| r00 / r01 / r02 | `60` / `2280600010` / `0200,0210,0288` | model code / serial / firmware triple | identity, as on first contact |
+| r10 | `1,1` | output enable CH1,CH2 | **INFERRED** (family convention) — Bob's CH1 key toggle will settle it |
+| r11 / r12 | `000` / `000` | waveform CH1 / CH2, 0 = sine | inferred |
+| r13 | `010000000000,1` | CH1 frequency: 12 digits in **mHz** → 10,000,000,000 mHz = **10 MHz** | **matches the screen** |
+| r14 | `000010000000,0` | CH2: 10,000,000 mHz = **10 kHz** | **matches the boot default** |
+| r15 / r16 | `05000` / `05000` | amplitude in mV → **5.000 Vpp** | **matches the screen** |
+| r17 / r18 | `1000` / `1000` | offset, 1000 = 0 V (family +1000 convention) | inferred |
+| r19 / r20 | `5000` / `5000` | duty 50.00 % (0.01 % units) | inferred |
+| r21 / r22 | `00000` | phase | inferred |
+| r24–r33, r40–r74, r80–r86 | various | system / modulation / sweep / burst / counter | unknown; r97 is a 32-entry table that looks like a calibration table |
+
+So the map is **the JDS6600 map shifted down by ten** (enable 20→10, waveform 21/22→11/12, frequency 23/24→13/14,
+amplitude 25/26→15/16, offset 27/28→17/18, duty 29/30→19/20, phase 31→21/22). That explains the first-contact failure:
+writes aimed at JDS6600 r20–r31 landed on this unit's **duty, phase and system registers**, and the unit then appeared to
+power off. The frequency field's trailing flag (`,1` at 10 MHz, `,0` at 10 kHz) is not yet understood — it is not needed
+to read the frequency, which is unambiguous in mHz. **Writes remain unverified**; `tools/jds8000.py` (renamed from
+`jds6600.py`) gates them behind `allow_writes=True` and reads only by default.
+
+## Next in Session A
+
+E2: each pad and jumper A–B–A against the bare jumper at 10 MHz (and the pad-step distortion test above); the noise
+source as a continuity/notch check; then a first *guarded* write (CH1 frequency to 10.001 MHz, read back, confirm on
+the tinySA) to validate the write path before any scripted sweep.
