@@ -68,6 +68,19 @@ the generator (it disconnects when the unit resets), so the cleared `HUPCL` does
 a minute. Dies → timer or fault, not us. Survives → one open with DTR asserted and held 10 s while Bob watches, then one
 with DTR deasserted: the two polarities of the power-key hypothesis, each made to fire on purpose.
 
+### The control that was run: USB UNPLUGGED, no serial possible (19:21–19:31Z)
+
+Bob powered the unit on with the USB cable **disconnected**, CH1 10 MHz 5 Vpp enabled; the tinySA read the line once a minute:
+`19:21:01Z −18.53 dBm LINE` → `19:21:53Z −93.5 dBm none`, and none through 19:30:39Z. **The 10 MHz output vanished within a
+minute of power-on with nothing connected to the generator but the pad and the tinySA.** Unless Bob touched it at that moment
+(asked), this falsifies every serial-link mechanism — DTR edge, DTR level, HUPCL, the power-key-on-a-modem-line hypothesis above
+— as the *cause*: our opens were coincident with deaths because we opened the port shortly after every power-on, which is also
+when it dies by itself. ⚠ Earlier deaths #1–#5 all fit "dies within minutes of power-on, whatever we do"; the two survivals
+were sessions that happened to fall inside a longer-lived power-on (~18:40–19:00Z, the only one that lasted). Remaining
+suspects are the unit's own: power supply (AC input vs the DC 5 V option), a thermal or protection shutdown, or an
+auto-off setting the manual does not list. The minimal-pulse open in `jds8000.py` is harmless and stays, but it is no longer
+a fix for anything observed.
+
 ## The JDS8000 register map, read-only
 
 `:rNN=0.` on r00–r99, raw replies saved (`~/combprove/jds8000-regs-10MHz-5Vpp-20261004T184834Z.json` on MadHat). Against
