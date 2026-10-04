@@ -125,6 +125,19 @@ put the output at 10.0000 MHz. **The display is a STALE witness after serial wri
 Rule: after programming, the register read-back and the analyzer are the witnesses, not the screen; a screen that disagrees with
 both is expected. (Bob to confirm the stale reading persisted; pending.)
 
+### Reproducibility across the supply change and 2.5 h (21:02Z, DC supply, same path, same settings)
+
+| | AC sitting 18:4xZ | DC sitting 21:02Z | Δ |
+|---|---|---|---|
+| fundamental, 5 reps, RBW 10 kHz, atten 18 | −18.53 dBm, spread 0.00 | **−18.47 dBm, spread 0.00** | +0.06 dB = two 1/32 dB quanta |
+| 2nd / 3rd harmonic | −39.9 / −47.0 dBc | −39.4 / −46.0 dBc | +0.5 / +1.0 dB |
+| 4th–9th | −60.1 … −49.9 dBc | −56.6 … −49.9 dBc | within ±2 dB; n = 4 moved +3.5 (both readings near −75 dBm, RBW 850 kHz) |
+
+Level reproducible to 0.06 dB across a supply change and 2.5 h; low harmonics to ~1 dB; weak high ones to a few dB. That is the
+resolution E2's A–B–A pad measurements inherit from the source + analyzer pair. The 30-min watch 20:36–21:06Z held the line at
+−18.47 dBm on 16 of 16 samples once the right BNC was connected (one −18.97 sample during the deliberate 10.010 MHz write — the
+line sat between bins).
+
 ## The JDS8000 register map, read-only
 
 `:rNN=0.` on r00–r99, raw replies saved (`~/combprove/jds8000-regs-10MHz-5Vpp-20261004T184834Z.json` on MadHat). Against
