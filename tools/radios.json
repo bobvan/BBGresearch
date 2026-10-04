@@ -83,7 +83,8 @@
    "kind": "rtl",
    "lock": ".radio-rtl-NANO1.lock",
    "desc": "NooElec NESDR Nano 3 (Bob, 2026-10-03; vendor: RTL2832U + R820T2, 0.5 ppm TCXO, MCX connector, aluminium case; doclib nesdr-nano3-3090). Generic Realtek EEPROM strings (RTL2838UHIDIR), librtlsdr reports 'Rafael Micro R820T'. Serial burned NANO1 on MadHat 2026-10-03. direct_branch DELIBERATELY ABSENT until the ADC-liveness sweep says: birdies.py refuses to guess.",
-   "direct_branch_basis": "not yet measured"
+   "direct_branch_basis": "measured 2026-10-04 00Z by ADC-liveness sweep (tools/adcsweep.py, 2.048 MS/s, 0.5-14 MHz): BOTH direct branches read the unwired signature (1 code, 0.71 LSB rms, peak 0.0055) from 1-2 MHz up -- no direct-sampling mod on the Nano 3 (the vendor claims none). Tuner-mode only",
+   "direct_branch": 0
   }
  }
 }
