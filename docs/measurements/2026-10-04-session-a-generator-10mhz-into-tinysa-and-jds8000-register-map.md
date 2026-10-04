@@ -123,7 +123,7 @@ serial writes** and the register read-back plus the analyzer are the only witnes
 the display showed **10.010** — and still showed 10.010 at 20:59Z, after the revert, while r13 read `010000000000,1` and the tinySA
 put the output at 10.0000 MHz. **The display is a STALE witness after serial writes**: it caught one write and missed the next.
 Rule: after programming, the register read-back and the analyzer are the witnesses, not the screen; a screen that disagrees with
-both is expected. (Bob to confirm the stale reading persisted; pending.)
+both is expected. Bob (21:30Z): the display DID move to 10.010 at the write — so it updates on serial writes, but did not catch the revert 20 s later. Net: updates, not reliably on every write; read-back and analyzer remain the witnesses.
 
 ### Reproducibility across the supply change and 2.5 h (21:02Z, DC supply, same path, same settings)
 
