@@ -138,6 +138,36 @@ E5 must therefore carry a **cross-method step**: the same DDC delay by hardware-
 independent pulse route on the same captures, with the ~33 ns disagreement resolved or bounded before any E(τ) uses
 a calibrated delay. A floor inherited from the consistency check would understate E by 10×.
 
+### E1b. The function generator as a known square — the third opinion on the envelope and the edge
+
+The generator at 32 kHz, 50.00 % duty, 2 Vpp into 50 Ω (edge ≤ 7 ns, i.e. comparable to the i210's 8 ns tick) into
+the same pad and the tinySA, then the X310: odd-line level vs n alongside E1's i210 lines on one axis. The two
+generators differ in edge and amplitude, so the *ratio* of their harmonic series is the ratio of two known squares —
+a prediction, not a fit — and any departure from it is the instrument, not the source. This, with the noise source,
+is what turns the tinySA's unattributed roll-off above 300 MHz into a number. Also: the i210 pin's **absolute
+amplitude** into 50 Ω, read against the generator's known amplitude, which E1 alone cannot give.
+
+### E6b. Duty cycle as a controlled variable — the even family and the PPS gate, tested where they were derived
+
+The record's edge-asymmetry model (`even/odd = |tan(π·δ·f_n)|`, δ a time) and the PPS parity gate were both
+derived on a source whose duty we cannot set. The generator can. (a) At 32 kHz, step duty 50.00 → 50.01 → 50.10 →
+51.00 % (δ = 3.1 ns → 31 → 312 ns) and read the even/odd family split at several n against the model's prediction:
+the functional form, the δ-as-a-time claim, and the n at which the evens overtake the odds, all at known δ. (b) At
+1 Hz, step duty 50 → 45 → 30 → 10 → 1 → 0.5 % and read `pps_parity_db` on a receiver: the gate's duty dependence
+measured, so "a narrow pulse reads ABSENT" becomes a curve with the duty at which it crosses the gate — the number
+that decides whether an external PPS (the GNSSDO's 5 ms pulse) can ever be proven by parity, or needs a different
+statistic. (c) The generator's 1 Hz square substituted for SDP0 on the PPS leg: the PPS leg measured with a source
+whose level is known, separating the leg from the i210 pin's drive (the SDP0-vs-SDP1 output-stage difference the
+record attributes nonlinearity to).
+
+### E7b. The noise source — flatness without a generator
+
+Noise → short jumper → tinySA: the analyzer's flatness, 100 kHz to the noise source's ceiling, in one sweep. Noise →
+full path → tinySA: the path's response. Noise → each receiver: the receiver's response vs frequency at each gain,
+which E5 otherwise gets from the tinySA generator one CW point at a time and only to 900 MHz. Two independent
+flatness references (noise source, CW generator) that agree within their specs are what licenses E7's envelope; one
+that disagrees names a fault. The noise source's own ENR flatness is the limit and is recorded with it.
+
 ### E8. Design synthesis — the three decisions, as numbers
 
 | decision | what decides it | from |
@@ -157,11 +187,21 @@ a calibrated delay. A floor inherited from the consistency check would understat
 - **BBG3** as the single MF–UHF candidate: it claims the whole range through one SMA; E5 is where it earns or loses
   the "buy" recommendation, and its `hf_tuner` flag flips to proven in E5's first hour.
 - **RSPduo** (at FoB1): the 14-bit single-receiver baseline when it returns; not required to start.
+- **A broadband noise source** (Bob's; model and ENR flatness spec to be recorded): the **second opinion** on every
+  flatness measurement. Noise through a short jumper into the tinySA gives the analyzer's own flatness directly —
+  which resolves the CAL-harmonic confound of 2026-10-04 (edge vs flatness) — and through the path and into each
+  receiver gives path and receiver response without the tinySA generator's ±2 dB and 900 MHz ceiling.
+- **A DDS function generator** (Koolertron 60 MHz dual-channel = FY6900-60M class, [spec](https://phys2.cycu.edu.tw/~cycuphyelec/Manuals/FY6900.pdf):
+  square **rise/fall ≤ 7 ns** below 5 Vpp, **duty 0.01–99.99 % in 0.01 % steps**, 14-bit DAC, AM/FM/PM/PWM; a
+  **USB-serial ASCII protocol** at 115200 — `WMF` frequency, `WMA` amplitude, `WMD` duty — exists on this class
+  ([pyfy6900](https://pypi.org/project/pyfy6900-tspspi/); whether this rebrand exposes the port is to be checked on
+  its back panel). The **third opinion**: a square wave of known amplitude, known edge and *settable duty* — the one
+  thing a PEROUT cannot give us.
 - A labelled kit: four pads, three cables, two 50 Ω loads, one tee, the 15 pF cap. E2 labels them.
 
 ## 4. Order and cost
 
-E2 (1 h) → E1 (½ d) → E3 (½ d) → E5 for BBG3 and the X310 pair, with its cross-method step (1 d) → E6 (½ d) → E7
+E2 (1 h) → E7b noise-source flatness (1 h, the morning's first measurement after E2) → E1 + E1b (½ d) → E3 (½ d) → E5 for BBG3 and the X310 pair, with its cross-method step (1 d) → E6 + E6b (½ d) → E7
 (analysis, ½ d) → E4 (½ d, may stay open) → **E9 as a background logging run from day one** → E8 (the table). **Four
 bench days plus one day of logging.** Every page carries its JSON, its raw and its pin states; every
 number carries its pad by measured value. The first day's output — E2 plus E1 — already replaces four failed label
