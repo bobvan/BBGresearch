@@ -92,6 +92,11 @@
    "direct_branch": 0,
    "hf_tuner": false,
    "hf_tuner_basis": "NESDR Nano 3: R820T2 tuner, no upconverter (vendor range 25-1750 MHz); both direct branches unwired (adcsweep 2026-10-04). An HF tune on this board has NO path. Stated false explicitly so the placer refuses, rather than left absent."
+  },
+  "fgen": {
+   "kind": "generator",
+   "lock": ".radio-fgen.lock",
+   "desc": "Koolertron 60 MHz dual-channel DDS function generator (FY6900-60M class): square <=7 ns edge, duty 0.01-99.99 % in 0.01 % steps, sine to 60 MHz, AM/FM/PM/PWM; USB-serial CH340 (1a86:7523) at /dev/serial/by-id/usb-1a86_USB_Serial-if00-port0, ASCII protocol 115200 (UVE/RMF/WMF/WMA/WMD). NOT a receiver -- a SOURCE; hold it for the duration of any run whose levels depend on its setting, since a setting is state. Plugged into MadHat 2026-10-04 11:34Z in the TICC's port (Bob). docs/reference/lab-instruments.md"
   }
  }
 }
