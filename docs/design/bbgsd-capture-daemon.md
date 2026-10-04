@@ -163,3 +163,39 @@ needs the u-blox's **EXTINT wired to the PHC's SDP0 pulse** on MadHat. Evidence 
 arm on MadHat received TIM-TM2 rising edges with a phase of ~64 ns against the ts2phc-disciplined PHC until 09-28
 (the served state), which it could not have done with EXTINT unwired. Evidence is not a photo of the cable; Bob
 confirms at the bench before step (1) of §7.
+
+## 9 · Caleb's review, 2026-10-03 — the request interface is the primary path; release is the exception
+
+**The release flow fits how calibration works today and is the wrong primary path, by this page's own logic.** Once
+every capture is a file with a full operating-point sidecar, most calibration work — terminated baselines, liveness
+sweeps, comb proofs, the matched-filter group-delay measurement, the harmonic fit — is **captures plus analysis**, i.e.
+a *consumer* of files, not a holder of the device. What it needs that a passive subscriber cannot get is control of the
+**operating point**: gain, rate, branch, direct-vs-tuner, a tune list. So bbgsd serves a **capture REQUEST**: *"N seconds
+at tune/rate/gain/branch, lock held by you, file + sidecar back"*, on its one open handle. `birdies` and `adcsweep`
+become bbgsd clients; the device is opened **once per boot**, which is what the wedge experiment asks for (a release is
+an open, 1-in-4,288 per open); and **release is reserved for what genuinely needs the raw device** — EEPROM writes
+(`rtl_eeprom -s`), driver-level experiments, tools not yet ported. §4 stands, demoted from the normal road to the
+exception.
+
+Four requirements, each from something that bit this week:
+
+1. **A release is LOUD.** An explicit `{"released": "rtl-X", "until": T, "by": …}` event in the stream, and the matching
+   `reopened` — never silence. Silence is the `ts2phc-silent-failure` family.
+2. **The sidecar cannot know what is on the connector, so it must name the record that does.** `birdies` now records
+   `--input` because the 09-26 NESDR1 baseline was of an unwired pin, and tonight's load was "assumed" once and "stated"
+   once. bbgsd stamps every capture with the **id of the current bench-state record** (per-leg antenna / load / pad,
+   from the change-notice protocol), so *name the configuration inside the claim* becomes mechanical, not remembered.
+3. **Beside `adj` at capture time, carry the receiver's latest harmonic-fit slope (`ε_d`)** — it is what the `f_sb`
+   prediction and the comb mask need, and it ages.
+4. **A comb-observer input, measured tonight on both new dongles: 28.8 MHz = 900 × 32 kHz, so every crystal harmonic
+   sits EXACTLY on the comb grid.** 518.400 MHz is n = 16,200, at +47 to +56 dB over the floor on NANO1, 90 kHz from
+   the ch22 pilot. At UHF that *is* a comb line to the harmonic fit unless **n ≡ 0 (mod 900) is excluded by
+   construction**. (`2026-10-04-nano1-nesdr-nano3-terminated-baseline-and-two-dongle-control.md`.)
+
+**"bbgsd never arms a pin": agreed without reservation**; `establish()` belongs to bbgld-core alone.
+
+**On the MadHat intent (§7), a consequence in the good direction:** CLAUDE.md's standing sentence that comb-versus-GPS
+comparisons are *common-mode and say nothing about the GNSSDO+'s absolute quality* becomes **false** once MadHat is
+disciplined from its own u-blox with the GNSSDO+ PPS as a measured EXTTS arm — comb-vs-GNSSDO becomes a comparison of
+**two independent GNSS realisations**, which is the second reference the claim register's traceability review said we
+lacked. That sentence changes when the move lands, with the verified notice, not before.
