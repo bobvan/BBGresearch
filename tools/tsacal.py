@@ -30,7 +30,7 @@ def find_dev():
     if not c:
         for p in sorted(glob.glob("/dev/ttyACM*")): c.append(p)
     if not c: raise SystemExit("no tinySA serial port found (plug it into this host's USB)")
-    return os.path.realpath(c[0])
+    return c[0]   # keep the by-id path; the wrapper locks by registry name
 dev = find_dev()
 rec = {"instrument": "tinysa-ultra", "dev": dev, "utc": time.strftime("%Y-%m-%dT%H%M%SZ", time.gmtime()), "steps": {}}
 print(f"  port {dev}")

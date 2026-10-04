@@ -30,7 +30,13 @@ import sys, time, os
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-DEV = "/dev/ttyACM2"
+import glob as _glob
+def _find_dev():
+    """The tinySA by its by-id name, never by ttyACM number: on 2026-10-04 /dev/ttyACM2 -- this file's old default --
+    was the u-blox GNSS receiver's port, and the tinySA was ACM3."""
+    c = sorted(_glob.glob("/dev/serial/by-id/*tinysa*")) or sorted(_glob.glob("/dev/serial/by-id/*tinySA*"))
+    return c[0] if c else "/dev/serial/by-id/usb-tinysa.org_tinySA4_400-if00"
+DEV = _find_dev()
 
 
 class TinySA:
@@ -43,7 +49,7 @@ class TinySA:
     def __enter__(self):
         import serial
         from radiolock import radio
-        self._lock = radio(self.who, self.what, resource=self.dev)
+        self._lock = radio(self.who, self.what, device="tinysa")   # the registry name; the port path is not a resource the map knows by realpath
         self._lock.__enter__()
         try:
             self.p = serial.Serial(self.dev, self.baud, timeout=2.0)
