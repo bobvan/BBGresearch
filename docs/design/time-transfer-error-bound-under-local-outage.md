@@ -33,15 +33,22 @@ Three regimes of τ, because the dominant term changes:
 | arm, two-site | precision measured | what limits it | E it supports (derived) |
 |---|---|---|---|
 | **ATSC PN511 field sync**, dongles both sites, TV antennas | arrival jitter 95–187 ns MAD per field; two-transmitter differential **TDEV flat 127–172 ns, 46 s → 25 min** (`2026-09-13`) — flicker PM = **multipath**, does not average down | multipath at each site; the correlation peak's width at 2 MS/s | **~150–250 ns, flat in τ** — the coarse transfer that exists at both sites **today** (run11: ch19/24/33/34 at 14–17σ at FoB0, the same at FoB1) |
-| **ATSC pilot carrier**, X310 | single-site TDEV 0.023 ns @1 s (ch26), 0.275 ns @1 s median of 23 pilots; ADEV 9.3e-12 @30 s over 6 h | **ambiguity**: 1.93 ns cell at UHF, must be held continuously (re-observe ≈130 s to hold a ns — `role-signal-matrix`); and **receiver-delay calibration** (Caleb's remit: group delay 2.6–3.3 ns on the X310, its stability) | **ns-class, calibration-bound, not noise-bound** — IF the cell is never lost. A slip is a 1.93 ns error, so E's tail is quantised |
+| **ATSC pilot carrier**, X310, **common view** (both sites see the transmitter, its clock cancels) | single-site TDEV 0.023 ns @1 s (ch26), 0.275 ns @1 s median of 23 pilots; ADEV 9.3e-12 @30 s over 6 h — but the transmitter **wanders at hours**: corrected ADEV 1.7e-9 @7.7e3 s, uncorrected 9.2e-9, so a SINGLE-site arm against the transmitter carries that in E and only the second site removes it | **ambiguity**: 1.93 ns cell at UHF, held continuously (re-observe ≈130 s to hold a ns — `role-signal-matrix`); and **absolute receiver delay**, three different numbers (Caleb, 2026-10-04): the DDC group delay **+1767.2 ns at 12.5 MS/s**, repeatable ±1.3 ns by ONE method; a **cross-method spread of ~33 ns** (+1770.7/+1795.8/+1800.5 vs +1767.2 by an independent script and reference pulse) — so the honest absolute uncertainty TODAY is **~30 ns**; and an RF-path group delay varying **30–65 ns across 8.75 MHz**, a bias at any offset from the tune unless the matched-filter correction is applied. (2.6–3.3 ns is the run-to-run SCATTER of one capture timestamped two ways with the DDC delay removed — a consistency check, not an accuracy.) | **calibration-bound under common view** — and today that bound is **~30 ns absolute, above the 20 ns target on its own**, until the cross-method spread is resolved. Precision ns-class if the cell is never lost; a slip is a 1.93 ns error, so E's tail is quantised |
 | **FM 19 kHz pilot** | ~13 ns @1 s precision; 26.3 µs half-cell | transmitter wander (the carrier itself is unrecoverable; the pilot is deterministic); VHF multipath untested two-site | **tens of ns** if common-view cancels the transmitter; no two-site number yet |
 | **AM/MF carrier** | ~60 ns precision; 694 ns half-cell | skywave at night (the day/night terminator), correction latency ~66 s | **~100 ns-class by day**; night unquantified two-site |
 | **no SoOP, the clock alone** | i210 XO **+239 ppb/°C** vs the HAT thermometer; attic kicks ±60 ppb at 10–25 min (NewHat, 2026-10-02/03) | temperature | E grows at **µs per minute** in an unconditioned attic — the case every arm above has to beat, and the reason a frequency-class SoOP (a stable carrier) has value even with no phase |
 
 **The honest summary of "today":** a dongle-only two-site network delivers **~200 ns** under a local outage with no
-ambiguity risk (PN511), and the pilot carrier *can* deliver **ns-class** only if its cell is held and the receiver delay
-is calibrated — the two things Caleb's and Survey's remits are respectively about. The 20 ns RMS target sits in between,
-which is exactly why the test matters more than more derivation.
+ambiguity risk (PN511); the pilot carrier's *precision* is ns-class under common view if its cell is held, but its
+*accuracy* is capped by an absolute receiver delay known to **~30 ns** today (cross-method spread), which alone exceeds
+the 20 ns RMS target — the two things Survey's and Caleb's remits are respectively about. **Assumed, not measured:**
+the receiver DELAY's temperature coefficient (DDC chain, LNA, cable, antenna) — no delay tempco exists in the record; the
++239 ppb/°C is the i210 XO's FREQUENCY tempco, removed by the servo while GNSS is applied and the bare-XO holdover term
+when it is not. Caleb is adding a delay-tempco step (comb-derived group delay logged against the DS3231 over a day)
+because E needs it. Two more terms E(τ) inherits: a fine-arm receiver's **first ~10 min after any open** is degraded
+(crystal warm-up +136 ppb unsettled on BBG0; `f_sb` sweeping the slow-beat regime), so an E measured from a cold open
+includes it; and **under outage `adj` is frozen or coasting and `f_m` moves with `adj`**, so the comb mask must follow
+the APPLIED adj, never the last servoed value.
 
 ## 3 · The test Bob asked for: shadow-GNSS, SoOP-only steering, FoB0 ↔ FoB1
 
@@ -68,8 +75,10 @@ at one pair of sites — the conditions go into the sentence. It also measures t
 - **Survey**: the ledger's ranking target becomes **E(τ) per arm under common view**, not single-site stability or the
   ladder height. The two-site field-sync differential from run11 is the first E(τ) at the ~200 ns rung; the pilot's cell-
   holding (re-observation cadence vs ADEV) is the second.
-- **Caleb**: the receiver-delay calibration and its *stability* are the floor of E at the pilot rung — a calibrated
-  delay that moves 1 ns with temperature is a 1 ns E term; the matched-filter group delay and its tempco are the numbers.
+- **Caleb**: the absolute receiver delay and its *stability* are the floor of E at the pilot rung under common view —
+  today ~30 ns absolute (cross-method spread, to be resolved: which method and why), the matched-filter RF-path correction
+  (30–65 ns across the band), and a delay tempco that is **unmeasured** (assumed; a calibrated delay that moved 1 ns with
+  temperature would be a 1 ns E term — the form is right, the number does not exist yet).
 - **Lead**: bbgld's `SOOP_ONLY` test phase (policy: `steer_from: ["soop"]`, EXTINT logged not applied; a shadow KF), the
   first `bbgad` arms (PN511, then the pilot), and the inter-site observation path; the per-second E record is the deliverable.
 - **Parked, not dropped**: the gap-free ladder / cold boot; the intermediate rung; the blob chart as an organising figure.
@@ -77,4 +86,6 @@ at one pair of sites — the conditions go into the sentence. It also measures t
 ## Confidence
 
 Bob's direction: his, recorded as given. Section 2's table: every precision is **measured** on the cited pages; the
-"E it supports" column is **derived** and carries the conditions named. Section 3: **design**; nothing run.
+"E it supports" column is **derived** and carries the conditions named; the calibration numbers and their status
+(repeatability vs accuracy, tempco unmeasured) are Caleb's corrections of 2026-10-04 applied in place. Section 3:
+**design**; nothing run.
