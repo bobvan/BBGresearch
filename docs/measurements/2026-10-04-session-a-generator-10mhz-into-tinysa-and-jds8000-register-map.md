@@ -81,6 +81,15 @@ suspects are the unit's own: power supply (AC input vs the DC 5 V option), a the
 auto-off setting the manual does not list. The minimal-pulse open in `jds8000.py` is harmless and stays, but it is no longer
 a fix for anything observed.
 
+**Settled 19:35Z (Bob):** he did not touch it; it is dark; and **the power key acts on RELEASE** — holding it does nothing, letting
+go turns the unit off. A soft-power MCU that switches on key release turns off on any spurious release, so a dirty or marginal
+power-key contact (one bounce = press + release) explains random power-offs within minutes regardless of what is connected.
+Alternative: supply brown-out dropping the power latch. Discriminators left with Bob: a quick tap of the key (fatal → key is
+single-bounce-fatal), and a run with both outputs disabled (survives → load/supply/thermal). **Verdict on the day's chase: the
+serial link never caused a power-off**; the DTR/HUPCL work stands only as hygiene. The generator is not blocking Session A —
+E2 proceeds with the PHC comb as source and the pad swapped A–B–A in the comb path (the in-situ measurement), or the tinySA's
+generator into the X310; the clean square for E1b/E6b waits on a fixed switch.
+
 ## The JDS8000 register map, read-only
 
 `:rNN=0.` on r00–r99, raw replies saved (`~/combprove/jds8000-regs-10MHz-5Vpp-20261004T184834Z.json` on MadHat). Against
@@ -108,6 +117,6 @@ to read the frequency, which is unambiguous in mHz. **Writes remain unverified**
 
 ## Next in Session A
 
-E2: each pad and jumper A–B–A against the bare jumper at 10 MHz (and the pad-step distortion test above); the noise
-source as a continuity/notch check; then a first *guarded* write (CH1 frequency to 10.001 MHz, read back, confirm on
+E2 with the comb as source (generator unavailable until its power key is fixed): each pad and jumper A–B–A in the comb path; the noise
+source as a continuity/notch check; then, once the generator stays up, a first *guarded* write (CH1 frequency to 10.001 MHz, read back, confirm on
 the tinySA) to validate the write path before any scripted sweep.
