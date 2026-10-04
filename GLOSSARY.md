@@ -122,6 +122,13 @@ from σ_x (seconds) without the surrounding sentence. **Write `20.2σ`, `ADEV`, 
   the intercept in): take the scale from the fit, and the offset from *prediction* where it is determinate
   (direct-sampling truncation) or from *cancellation* by measuring the carrier as an offset from the comb
   lines in the same capture. Supersedes "comb slope / comb intercept" and "comb-line fit" below.
+  ⚠ **NARROWED 2026-10-04 (Caleb, from the lead's placer work): the HF exception applies to DIRECT-SAMPLING boards
+  only.** On a board that reaches HF through an upconverter in tuner mode (`hf_tuner` in `radios.json`: BBG3, the
+  V4 architecture), the realised HF tune includes the **upconverter's LO**, so the harmonic-fit intercept there
+  carries a third origin beside the DDC truncation and the comb path — "absorbs any constant offset, whatever its
+  origin", with a new origin — and **must not be applied as the SDR's own offset at HF on those boards**. The
+  intercept is the SDR's tuning offset only where it is *determinate*, and on an upconverter path it is not until
+  that LO is characterised.
 - **Comb slope / comb intercept** — RETIRED 2026-10-02 in favor of **harmonic-fit slope / intercept** (entry
   above), which also carries the sideband-threshold rule this entry lacked. The two parameters of the comb-line fit.
   *Slope* = the receiver's sampling-clock ratio. *Intercept* = where the DDC/LO actually landed.
