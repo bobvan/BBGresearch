@@ -116,8 +116,33 @@ each capture's **absolute first-sample index since stream open**, then a tuner-m
 of propagation; even an uncorrected 0.1 ppm crystal is 6 µs/min, inside the 15.6 µs comb half-cell. That dissolves
 "the watermark must be present in every band we timestamp" into "**present somewhere in the cycle**" — the UHF-comb
 and antenna-leg-pad problem, for timing purposes. Requirements: a per-open `stream_epoch` record, a monotonic sample
-index per capture, and the **retune glitch window recorded so it is excluded, not averaged**. **Measure first:** the
-crystal's short-term drift between an HF and a UHF tune (tens of seconds) is the quantity; run10's raw can give it.
+index per capture, and the **retune glitch window recorded so it is excluded, not averaged**.
+
+**R1 MEASURED (Survey, 2026-10-03, run10 raw, FoB0 BBG1 — comb in band at both HF 5 MHz and ch22 in the same cycle, so
+`comb_scale.py` gives ε_scale at both from the SAME comb, pilot notched; 7 raw cycles, 104–108 s between the two
+tunes, 56–58 lines per fit, residuals 0.006–0.05 Hz):**
+
+| cycle | ε_HF5 (ppb) | ε_ch22 (ppb) | UHF − HF |
+|---|---|---|---|
+| 0 (40 s after a cold open) | 1038.5 | 1214.5 | **+175.9** |
+| 20 | 1236.6 | 1245.1 | +8.5 |
+| 40 | 1201.3 | 1213.4 | +12.1 |
+| 60 | 1178.5 | 1200.4 | +21.9 |
+| 80 | 1190.8 | 1166.4 | −24.4 |
+| 100 | 1238.4 | 1253.3 | +14.9 |
+| 120 | 1224.4 | 1240.3 | +15.9 |
+
+**Warm: median +15 ppb, sd ~16 ppb over ~105 s → propagating an HF-derived epoch to the UHF tune with the HF slope costs
+~1.6 µs worst case, inside the 15.6 µs half-cell by 10×. R1 PASSES for a warm dongle.** Where the UHF comb is also in
+band its own slope makes the residual the fit's ~1 ppb. The sign is consistently positive — a small real frequency
+dependence of the apparent scale, or a systematic of the UHF fit at 16 dB contrast; **a constant to calibrate, not
+noise.** **Cold: +176 ppb at 40 s after the open → 18 µs over the gap, OUTSIDE the half-cell.** So a per-open
+`stream_epoch` record is **not optional**, and during warm-up the daemon must refresh the epoch more often or exclude
+the window. **Warm-up duration is the next number:** run10 bounds it only at "< 80 min" (one cold open per dongle); a
+dedicated open with HF comb captures every 30 s for the first 10 minutes answers it on any idle dongle. Budget context:
+the crystal sat at +1.18–1.25 ppm all night after cycle 0 (+1.04 cold), ~60 ppb peak-to-peak over 8 h — an uncorrected
+crystal is 1.2 ppm = **72 µs/min**, so the correction IS the comb slope, every cycle, never a constant. Record: run10
+page's last section on `docs/run6`.
 
 **R2 — Schedule items need an ABSOLUTE UTC START GRID, not only a cadence.** Measured on run10: "the same cycle" put
 ch22 at 04:52:06Z (MadHat), 04:52:25Z (NESDR1) and 04:53:23Z (BBG0) — **77 s apart within one host**, because per-tune
