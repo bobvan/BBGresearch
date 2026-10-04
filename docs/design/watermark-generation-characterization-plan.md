@@ -24,8 +24,9 @@ comb's.
 
 **The instrument that makes this tractable is a known flat source.** Every "comb level vs frequency" we have is a
 *receiver* reading, and a tuned receiver's gain vs frequency is unknown, so generator spectrum and receiver response
-are confounded in every number. The tinySA Ultra has (a) a CW generator, 100 kHz–800 MHz, at a stated level to about
-±1 dB, and (b) an analyzer reading absolute dBm. Use (a) to calibrate each receiver's response through the exact
+are confounded in every number. The tinySA Ultra has (a) a CW generator, **100 kHz–900 MHz sine, ±2 dB from −72 to −18 dBm, harmonics
+< −40 dBc** (vendor spec, 2026-10-04 — enough for every step through 519 MHz; ±2 dB is the floor of every
+calibration below, which is why the session bracket in §1 matters), and (b) an analyzer reading absolute dBm. Use (a) to calibrate each receiver's response through the exact
 cables and pads it will be measured with, then every receiver reading becomes an absolute level; use (b) directly on
 the strongest lines as the anchor the receivers must agree with. **Without this step the plan produces more
 receiver readings, not predictions.**
