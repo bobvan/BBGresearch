@@ -45,6 +45,8 @@ E6b's duty as a controlled variable; E9's delay tempco; and the pad role-swap as
 below map as: E1/E1b = Phase 2 (+ the tinySA as the second instrument), E6 = Phase 3, E3 = Phase 5, E5 = Phase 4
 generalised. **Wiring for every session is Phase 2/3/5's**, with the instruments added.
 
+⚠ **E1b AMENDED 2026-10-04 (Caleb, measured):** the JDS8000 generator's 32 kHz square carries even harmonics within 3 dB of its odds by 10 MHz — real lines, the generator's own, not a fixed edge time — where the PEROUT's are ~37 dB down. It **cannot serve as the known-edge reference**; at 32 kHz the PEROUT is the cleaner square by ~30 dB. The generator stays as a LEVEL reference (amplitude linear to 0.04 dB) and the comparison runs the other way: the PEROUT's HF even/odd measured on the tinySA as a third analyzer. `2026-10-04-e1b-a1-generator-32khz-square-is-a-worse-comb-than-the-perout.md`.
+
 ## 1. Reproducibility protocol — applies to every experiment below, no exceptions
 
 1. **Establish, then prove** (RULE 2 then RULE 1): `require_signals.establish()` once at session start; pins read and
