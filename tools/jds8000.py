@@ -15,7 +15,7 @@ the JDS6600 map SHIFTED DOWN BY TEN -- 00 model (60), 01 serial, 02 firmware tri
 +1000 convention); 19/20 duty in 0.01 % ("5000" = 50.00 %); 21/22 phase; 24-33 system; 40-74 modulation/sweep/burst/
 counter; 80-86 unknown; 97 a 32-entry calibration table.  Three fields confirmed against the screen (13, 14, 15);
 the rest are the family convention and are marked INFERRED until a screen change is read back.
-⚠ WRITES ARE UNVERIFIED and gated behind `allow_writes=True`.  The first-contact writes on 2026-10-04 used the
+⚠ WRITES: r13 (CH1 frequency, 12 digits in mHz + carried flag) VERIFIED 2026-10-04 by read-back and by the tinySA seeing the line move; every other register's write is still INFERRED.  All writes gated behind `allow_writes=True`.  The first-contact writes on 2026-10-04 used the
 JDS6600 numbering (20-31), which here lands on duty/phase/system registers; the unit then appeared powered off.
 """
 import sys, os, time, glob, argparse
@@ -47,7 +47,7 @@ class JDS8000:
         return self
     def _open_minimal_pulse(self):
         """Open so that the modem-line pulse the kernel makes at open is as short as possible, and never repeat it.
-        HYPOTHESIS (2026-10-04, five power-offs): a CH340 modem line is wired to the unit's POWER KEY, so DTR/RTS asserted
+        SUPERSEDED HYPOTHESIS (2026-10-04, five power-offs): a CH340 modem line is wired to the unit's POWER KEY -- FALSIFIED the same day: the unit died with USB unplugged and survives every serial stimulus on an isolated DC supply; the AC path is the suspect.  Kept as hygiene.  Original reasoning:, so DTR/RTS asserted
         is a key press.  The kernel asserts both at EVERY tty open; pyserial lowers them tens of ms later -- a press near
         the debounce threshold that sometimes registers (two survivals, three deaths), and held asserted (the TICC/HUPCL
         recipe) it is a long press: certain power-off.  So: raw os.open, TIOCMBIC within microseconds, HUPCL cleared so

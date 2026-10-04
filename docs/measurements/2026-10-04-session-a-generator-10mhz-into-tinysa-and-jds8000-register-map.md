@@ -97,6 +97,28 @@ watching — (1) pad + coax to the tinySA, (2) USB to MadHat with the port never
 test if (1) kills it: a ground loop (chassis earthed via AC; MadHat's ground arriving via coax shield and USB) upsetting the
 release-sensitive power-key line — discriminated by coax alone with the tinySA on battery.
 
+### Resolution, 20:28–20:55Z: the generator stays up on an ISOLATED DC supply; serial link proven harmless; first write verified
+
+Bob moved it to its **DC 5 V jack from an isolated USB PSU** (its AC cord unplugged), 30 dB pad to the tinySA as before. The
+tinySA then saw floor for 20 min — pilot error, wrong BNC jack (second time today); line at 20:48:36Z, **−18.47/−18.97 dBm**
+(the earlier AC-supply sitting read −18.53; the 0.5 dB is one tinySA quantum plus whatever the supply does to the output
+stage — reproducibility set to follow). Then, each step with the watch running once a minute:
+
+| step | time | result |
+|---|---|---|
+| USB plugged into MadHat, port closed | 20:50Z, 3 samples | line −18.47 dBm throughout; `ttyUSB0` enumerated |
+| **one minimal-pulse open**, reads only, held 60 s | 20:52:27–20:53:29Z | clean reads (model 60, CH1 10 MHz/5000 mV, CH2 10 kHz); line present during the hold |
+| **first write**: r13 `010010000000,1` (10.010 MHz) | 20:54:00Z | reply `:ok`; read-back exact; **tinySA line moved to 10.008 MHz** (2 kHz bins) at 20:54:44Z; reverted, read-back `010000000000,1` |
+
+**So:** every one of the five power-offs happened with the unit on its **built-in AC supply**, including the one with nothing
+attached but the pad and the one with USB unplugged; it ran 24 min alone in another room on AC, and has run since 20:36Z on
+the isolated DC supply through every stimulus that previously coincided with a death. The serial link — open, DTR level or
+edge, HUPCL, reads, now a write — is exonerated by direct test. What remains is **the AC path**: a ground loop (chassis earthed
+via the AC cord, MadHat's ground arriving over the coax shield and USB) or the internal AC supply itself, upsetting a power
+key that acts on *release*. Not separated further today; **operating rule: run it from the isolated DC supply.** The
+minimal-pulse open stays as hygiene. r13 is the only register with a verified write; the frequency field is 12 digits in mHz
+and the trailing flag was simply carried (`,1`) — its meaning is still open.
+
 ## The JDS8000 register map, read-only
 
 `:rNN=0.` on r00–r99, raw replies saved (`~/combprove/jds8000-regs-10MHz-5Vpp-20261004T184834Z.json` on MadHat). Against
@@ -124,6 +146,6 @@ to read the frequency, which is unambiguous in mHz. **Writes remain unverified**
 
 ## Next in Session A
 
-E2 with the comb as source (generator unavailable until its power key is fixed): each pad and jumper A–B–A in the comb path; the noise
-source as a continuity/notch check; then, once the generator stays up, a first *guarded* write (CH1 frequency to 10.001 MHz, read back, confirm on
+E2 with the generator (on the isolated DC supply) as source: each pad and jumper A–B–A against the bare jumper at 10 MHz, plus the pad-step
+distortion test; the noise source as a continuity/notch check; then the amplitude and waveform writes verified the same way as r13 (first *guarded* write done) (CH1 frequency to 10.001 MHz, read back, confirm on
 the tinySA) to validate the write path before any scripted sweep.
