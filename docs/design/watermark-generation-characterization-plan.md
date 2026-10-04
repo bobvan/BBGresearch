@@ -118,6 +118,26 @@ PM-sideband displacement at high n. **Can we measure it?** Yes, to the tinySA's 
 is or is not enough at n ≈ 16,000; if not, the X310 UBX with E5's calibration carries the top decade. The deliverable
 is a fitted model with its residuals, not a slope.
 
+### E9. Receiver DELAY versus temperature — the number E(τ) needs and nobody has  (added 2026-10-04, from the lead's E(τ) page)
+
+Every tempco in the record is a **frequency** tempco (the i210 XO at +239 ppb/°C; the dongle crystals' warm-up). The
+time-transfer error of a SoOP-disciplined clock under outage is bounded in its hours-to-days regime by how much the
+**calibrated receiver delay moves** — DDC chain, LNA, cable, antenna, injection network — and that has never been
+measured. Method: the comb as a matched filter gives the chain's group delay within every capture with no external
+reference (30–65 ns across 8.75 MHz, repeatable 1–3 ns); log it every few minutes for a day on (a) the X310 with its
+hardware timestamps, where the DDC delay's constancy (+1767.2 ns ± 1.3) is tested directly against time, and (b) one
+dongle, against the DS3231 on the HAT stack and, when fitted, a sensor on the injection network itself. The output is
+**ps/°C of delay per element**, and the one caveat is the same as the XO's: a stack sensor is a proxy for the part's
+own temperature, so the slope is per degree *at the sensor* until a sensor sits on the part. Cheap — it is a logging
+run, not a bench day — and it is the term that decides whether the 20 ns target survives a day of attic weather.
+
+**Second correction the E(τ) page forced into this plan:** the receiver-delay calibration's *absolute* uncertainty
+today is **~30 ns, not 3**: the 2.6–3.3 ns is the scatter between two methods sharing one reference, while the
+independent reproduction with a different script and pulse spread +1770.7 / +1795.8 / +1800.5 ns against +1767.2.
+E5 must therefore carry a **cross-method step**: the same DDC delay by hardware-timestamp-vs-comb-and-pulse AND by the
+independent pulse route on the same captures, with the ~33 ns disagreement resolved or bounded before any E(τ) uses
+a calibrated delay. A floor inherited from the consistency check would understate E by 10×.
+
 ### E8. Design synthesis — the three decisions, as numbers
 
 | decision | what decides it | from |
@@ -141,8 +161,9 @@ is a fitted model with its residuals, not a slope.
 
 ## 4. Order and cost
 
-E2 (1 h) → E1 (½ d) → E3 (½ d) → E5 for BBG3 and the X310 pair (1 d) → E6 (½ d) → E7 (analysis, ½ d) → E4 (½ d, may
-stay open) → E8 (the table). **Four bench days.** Every page carries its JSON, its raw and its pin states; every
+E2 (1 h) → E1 (½ d) → E3 (½ d) → E5 for BBG3 and the X310 pair, with its cross-method step (1 d) → E6 (½ d) → E7
+(analysis, ½ d) → E4 (½ d, may stay open) → **E9 as a background logging run from day one** → E8 (the table). **Four
+bench days plus one day of logging.** Every page carries its JSON, its raw and its pin states; every
 number carries its pad by measured value. The first day's output — E2 plus E1 — already replaces four failed label
 claims with measured ones and gives the first predictive equation.
 
