@@ -36,27 +36,60 @@ def _find_dev():
 class JDS8000:
     def __init__(self, dev=None, who="caleb", what="function generator", allow_writes=False):
         self.dev, self.who, self.what, self.allow_writes = dev or _find_dev(), who, what, allow_writes
-        self.p = self._lock = None
+        self.fd = None; self._lock = None
     def __enter__(self):
-        import serial
         from radiolock import radio
         self._lock = radio(self.who, self.what, device="fgen"); self._lock.__enter__()
         try:
-            p = serial.Serial(); p.port = self.dev; p.baudrate = 115200; p.timeout = 0.6
-            p.dsrdtr = False; p.rtscts = False; p.dtr = False; p.rts = False      # BEFORE open: the whole trick
-            p.open(); time.sleep(1.5); p.reset_input_buffer(); self.p = p
+            self._open_minimal_pulse()
         except Exception:
             self._lock.__exit__(None, None, None); raise
         return self
-    def __exit__(self, *exc):
+    def _open_minimal_pulse(self):
+        """Open so that the modem-line pulse the kernel makes at open is as short as possible, and never repeat it.
+        HYPOTHESIS (2026-10-04, five power-offs): a CH340 modem line is wired to the unit's POWER KEY, so DTR/RTS asserted
+        is a key press.  The kernel asserts both at EVERY tty open; pyserial lowers them tens of ms later -- a press near
+        the debounce threshold that sometimes registers (two survivals, three deaths), and held asserted (the TICC/HUPCL
+        recipe) it is a long press: certain power-off.  So: raw os.open, TIOCMBIC within microseconds, HUPCL cleared so
+        close moves nothing, raw-fd I/O (no pyserial open, which would be a second pulse), and ONE open per working
+        session."""
+        import os, fcntl, termios, struct
+        fd = os.open(self.dev, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
         try:
-            if self.p: self.p.close()
+            fcntl.ioctl(fd, termios.TIOCMBIC, struct.pack("I", termios.TIOCM_DTR | termios.TIOCM_RTS))   # FIRST thing after open
+            a = termios.tcgetattr(fd)
+            a[0] = 0; a[1] = 0; a[3] = 0                                   # raw: no iflag/oflag/lflag processing
+            a[2] = termios.CS8 | termios.CREAD | termios.CLOCAL             # 8N1, no HUPCL, no CRTSCTS
+            a[4] = a[5] = termios.B115200; a[6][termios.VMIN] = 0; a[6][termios.VTIME] = 0
+            termios.tcsetattr(fd, termios.TCSANOW, a); termios.tcflush(fd, termios.TCIOFLUSH)
+        except Exception:
+            os.close(fd); raise
+        self.fd = fd; time.sleep(1.5); self._drain()
+    def _drain(self):
+        import os, termios
+        try: termios.tcflush(self.fd, termios.TCIFLUSH)
+        except Exception: pass
+    def _read_until_quiet(self, settle, total=0.6):
+        import os, select
+        buf = b""; t_end = time.time() + total
+        while time.time() < t_end:
+            r, _, _ = select.select([self.fd], [], [], 0.05)
+            if r:
+                try: buf += os.read(self.fd, 512)
+                except BlockingIOError: pass
+            elif buf and buf.endswith(b"\n"): break
+        return buf
+    def __exit__(self, *exc):
+        import os
+        try:
+            if getattr(self, "fd", None) is not None: os.close(self.fd); self.fd = None
         finally:
             if self._lock: self._lock.__exit__(*exc)
         return False
     def raw(self, cmd, settle=0.35):
-        self.p.reset_input_buffer(); self.p.write((cmd + "\r\n").encode()); time.sleep(settle)
-        return self.p.read(512).decode("ascii", "replace").strip()
+        import os
+        self._drain(); os.write(self.fd, (cmd + "\r\n").encode())
+        return self._read_until_quiet(settle).decode("ascii", "replace").strip()
     def read(self, reg):
         r = self.raw(f":r{reg:02d}=0.")
         return r.split("=", 1)[1].rstrip(".") if "=" in r else r
@@ -89,6 +122,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--status", action="store_true", help="identity, enable and both channels (reads only)")
     ap.add_argument("--dump", action="store_true", help="every answering register r00-r99, raw (reads only)")
+    ap.add_argument("--hold", type=float, default=0, help="keep the port open this many seconds after the reads (one open per session)")
     ap.add_argument("--who", default="caleb")
     a = ap.parse_args()
     with JDS8000(who=a.who, what="jds8000 cli") as g:
@@ -96,3 +130,4 @@ if __name__ == "__main__":
             for n, r in g.dump().items(): print(f"  {r}")
         else:
             for k, v in g.status().items(): print(f"  {k} = {v}")
+        if a.hold: print(f"  holding the port open {a.hold:.0f} s"); time.sleep(a.hold)
