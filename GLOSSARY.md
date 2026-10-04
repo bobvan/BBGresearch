@@ -334,6 +334,12 @@ anything before 2026-09-22 is NewHat, and between 09-22 and 09-27 is MadHat.
   watermark pins, timestamps SoOP observations, and serves NTS when it has GNSS. Planned; `tm2servo`/`ts2phc` are its
   bench-era stand-ins. A host is either in **ad-hoc mode** (scripts hold the PHC) or **daemon mode** (bbgld holds it) — never
   both (charter `rules.md`). `docs/design/bbg-time-distribution-and-trust.md`.
+- **bbgsd** — the *BBG SDR daemon* (**proposed 2026-10-03, name Bob's to confirm**): the one process on a BBG clock that
+  OWNS the radios (holds their `radiolock`, opens once, retunes), writes every **capture as a file** with its full
+  operating-point sidecar into a spool, and publishes a capture-ready event so any number of **decoders** (observer
+  processes feeding bbgld-core) and research tools read the same file — the "tee". It places the core's priced
+  observation queue and research schedules onto idle radios, and releases a radio on request for ad-hoc work. It never
+  arms a pin or steers anything. `docs/design/bbgsd-capture-daemon.md`.
 - **bbgnd** — the *BBG network daemon*: the metro-level role that takes observations/corrections and NTS feeds from ALL
   bbgld hosts, runs the clustering/selection (reject falsetickers, weight survivors, compare against its own timebase) and
   the network solve, and is the trustworthy reference for hosts booting. **At least two per metro** — two detect a
