@@ -186,6 +186,11 @@ side with the oscillator per the placement rule above, and both are DNP-able.
    negligible at LF/MF, and *wandering*, not constant. **A disciplined node with sub-ppm TCXO dongles lives in
    the crowded regime and visits the slow-beat one**: BBG0's crystal read **+0.355 ppm indoors and −0.110 ppm
    outdoors** (register row L), so it crossed `Δ = 0` on an ordinary change of site.
+   **And at every cold start** (Survey, `2026-10-04-dongle-crystal-warmup-under-streaming.md`): BBG0's crystal moves
+   **+136 ppb in the first ten minutes after a cold open** and is not settled at ten (τ 5–10 min), BBG1 ~100 ppb/min
+   when freshly plugged — so a sub-ppm dongle **sweeps ε_d through the slow-beat regime at every boot**, not only
+   between sites. Any design that parks the SDR clock by trim must do so after warm-up, or heat to a fixed point
+   first; any analysis of the first ten minutes after an open must treat f_sb as moving.
 
    **What a heater on the SDR can and cannot do.** A TCXO is temperature-*compensated*: its whole excursion
    over −30 to +85 °C is of order ±0.5–1 ppm (**assumed**, datasheet class; the per-unit curve has not been
