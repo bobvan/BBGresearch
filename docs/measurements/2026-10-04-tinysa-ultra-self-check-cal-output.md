@@ -54,7 +54,7 @@ calibration readings, each with the CAL level and noise (levels −35.2…−36.
 PASS/FAIL lines — it is a timing/level survey, not a functional verdict. **`selftest 2` hung past a 7-minute timeout**:
 the Ultra's functional self-test runs on the screen and waits for a touch, which no serial command supplies. The
 device answered `version` normally afterwards. **The functional PASS/FAIL is Bob's to read from the screen**
-(CONFIG → SELF TEST, jumper on); recorded here when he does. Recorded JSON: MadHat `~/combprove/tinysa-selfcal-2026-10-04T131653Z.json`
+(CONFIG → SELF TEST, jumper on) — **done 2026-10-04: all 13 on-screen self-tests PASS** (Bob). Recorded JSON: MadHat `~/combprove/tinysa-selfcal-2026-10-04T131653Z.json`
 and the `selftest 1` dump.
 
 ## A hazard fixed on the way
@@ -65,6 +65,7 @@ its by-id name and takes the registry lock `tinysa` by name.
 
 ## What this establishes
 
+- **All 13 on-screen self-tests pass** (Bob, from the screen; serial cannot run them).
 - The tinySA Ultra reads its own CAL reference at 30 MHz **0.65 dB** from the vendor's stated level, with ±0.8 dB
   spread across its RBW/R settings — fit to anchor the characterization plan's levels at HF/VHF to ~±1 dB.
 - Above ~300 MHz its readings carry a roll-off of unknown attribution, up to ~9 dB at 870 MHz; **E7's UHF decade
