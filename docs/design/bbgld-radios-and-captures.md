@@ -21,14 +21,14 @@ Status: design. Nothing built. Companion to `bbgld-process-architecture.md` (the
 
 | process | owns | writes | reads |
 |---|---|---|---|
-| **bbgld-core** | the **PHC** and its **pins** (establish at startup, detect loss, never re-arm mid-campaign); the **KF**; the priced observation queue | PHC frequency; the chrony SOCK feed (production); the heartbeat | observations from observers; EXTINT/TIM-TM2 from the host's own GNSS receiver |
-| **bbgsd** | every **radio** on the host (holds its `radiolock` for the daemon's life, opens once, retunes); radio **state** (tune, gain, rate, branch, serial, crystal) | **captures as files** with a full operating-point sidecar; the spool and its retention | the core's queue; research schedules; a release request from an ad-hoc tool |
-| **observers** (one process per decoder family) | nothing | observations to the core over its socket | captures from bbgsd's spool, by subscription |
+| **bbgld** (PHC side) | the **PHC** and its **pins** (establish at startup, detect loss, never re-arm mid-campaign); the **KF**; the priced observation queue | PHC frequency; the chrony SOCK feed (production); the heartbeat | observations from observers; EXTINT/TIM-TM2 from the host's own GNSS receiver |
+| **bbgld** (radio side; one worker subprocess per radio) | every **radio** on the host (holds its `radiolock` for the daemon's life, opens once, retunes); radio **state** (tune, gain, rate, branch, serial, crystal) | **captures as files** with a full operating-point sidecar; the spool and its retention | the core's queue; research schedules; a release request from an ad-hoc tool |
+| **bbgad@<arm>** (one process per decoder family) | nothing | observations to the core over its socket | captures from bbgsd's spool, by subscription |
 
 `chronyd` is the fourth, owning CLOCK_REALTIME. `systemd` is the process manager for all of them — no hand-rolled
-supervisor (the `servosup.sh` lessons): `bbgld-core.service`, `bbgsd.service`, `chrony.service`, and a **templated
-`bbg-observer@<name>.service`** per decoder, so *"unload the old decoder, start the new one"* is
-`systemctl restart bbg-observer@atsc-pilot` with journald holding its log and the core never noticing beyond a logged
+supervisor (the `servosup.sh` lessons): `bbgld.service`, `chrony.service`, and a **templated
+`bbgad@<arm>.service`** per decoder, so *"unload the old decoder, start the new one"* is
+`systemctl restart bbgad@atsc1-pilot` with journald holding its log and the core never noticing beyond a logged
 version line and a few seconds of staleness on those arms.
 
 ## 2 · Captures are files, and that is what makes the tee free
