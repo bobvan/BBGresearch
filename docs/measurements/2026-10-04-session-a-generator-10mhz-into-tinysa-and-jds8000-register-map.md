@@ -51,6 +51,23 @@ on the unit's own timer. The manual's system menu lists clear-storage, sound, br
 auto-off. Test designed: Bob watches the screen while the port is opened and closed once with DTR/RTS held low, then once
 with DTR asserted deliberately — make the suspected mechanism fire on purpose.
 
+### Third death, 19:2xZ, and the control (added 19:30Z)
+
+Bob powered the unit on (boot defaults: 10 kHz, outputs off — so the tinySA correctly saw no 10 MHz line beforehand) and
+watched while the port was opened the PePPAR-Fix way (Bob's pointer; their CLAUDE.md *TICC resets on serial open*): open with
+DTR **asserted** and clear `HUPCL` so DTR stays asserted across close, which makes every later open edge-free. On a TICC the
+one unavoidable first edge costs a 10 s reboot. Here: no reply to any read on either open, and **the screen went dark during
+the first open**. So death #3 coincides with an open that asserted and *held* DTR. ⚠ My earlier "fix" (`dtr=False` after
+open) was worse than nothing on the edge model — the kernel raises DTR at open and pyserial then lowers it, two edges per
+open — yet two sessions opened that way survived, and **death #2 coincided with no open at all** (last close 18:48Z, found
+dead 19:02Z). So the serial link cannot be the whole mechanism, and a soft-power unit that *turns off* rather than reboots
+fits "DTR is wired to the power key" (level, held) better than the Arduino reset capacitor (edge). The CH340 is powered from
+the generator (it disconnects when the unit resets), so the cleared `HUPCL` does not survive a power cycle either way.
+
+**Control running 19:30–19:50Z:** unit on, CH1 10 MHz 5 Vpp, and *no serial traffic*; the tinySA reads the 10 MHz line once
+a minute. Dies → timer or fault, not us. Survives → one open with DTR asserted and held 10 s while Bob watches, then one
+with DTR deasserted: the two polarities of the power-key hypothesis, each made to fire on purpose.
+
 ## The JDS8000 register map, read-only
 
 `:rNN=0.` on r00–r99, raw replies saved (`~/combprove/jds8000-regs-10MHz-5Vpp-20261004T184834Z.json` on MadHat). Against
