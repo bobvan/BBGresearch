@@ -138,6 +138,25 @@ resolution E2's A–B–A pad measurements inherit from the source + analyzer pa
 −18.47 dBm on 16 of 16 samples once the right BNC was connected (one −18.97 sample during the deliberate 10.010 MHz write — the
 line sat between bins).
 
+### Square, pulse and triangle from the RF — waveform codes and the duty register settled (21:10–21:25Z, Bob away, DC supply)
+
+Every write read back `:ok`; the tinySA ladder (±150 kHz windows, RBW auto 850 kHz, atten 18) is the witness. Predictions were
+written before the scans: a duty-`d` rectangular wave has harmonic `n` at `|sin(πnd)|/(n·|sin(πd)|)` relative to its fundamental.
+
+| r11 | r19 | fundamental | what the ladder says | verdict |
+|---|---|---|---|---|
+| 1 | 5000 | **−16.47 dBm, +2.0 dB over the sine** (+2.1 predicted) | odd: 3rd −10.5 / 5th −15.8 / 7th −21.5 / 9th −30.2 dBc vs 1/n −9.5 / −14.0 / −16.9 / −19.1 — the excess (1.0 → 1.8 → 4.6 → 11.1 dB, 30 → 90 MHz) is the generator's output filter above ~60 MHz, not a comb property; evens **−37 … −44 dBc** | **square**, fixed 50 % |
+| 1 | 4000 | unchanged | **nothing moved** — evens −36, 3rd −10.5, 5th −15.8 | duty does not apply to square (manual §6: sine and square cannot adjust duty) |
+| 3 | 4000 | −19.97 dBm | 3rd −21.0, 5th −29.8 dBc vs 1/n² −19.1, −28.0; evens −40 … −54 | **triangle**; duty ignored |
+| **2** | **4000** | −16.97 dBm | 2nd −11.4 / 3rd −14.0 / 4th −13.6 / 6th −17.9 dBc vs −10.2 / −13.7 / −12.0 / −15.6 predicted for 40 %; **5th −37.8 dBc — the predicted NULL** (it read −15.8 at 50 %) | **pulse, and r19 is its duty in 0.01 %** |
+
+So the waveform codes follow the family convention after all — **0 sine, 1 square, 2 pulse, 3 triangle** — and `r19` (CH1) is
+duty, effective on pulse only. Two independent reads of the generator's **edge asymmetry** fall out: the square's even
+harmonics at −37 dBc give `|sin(πe)| = 0.0143` → e ≈ 0.45 % → **~450 ps** at the 100 ns period; the pulse's 5th-harmonic
+null residual gives a realized duty of 40.00 ± 0.39 % → **~390 ps**. Same quantity, two methods, ~15 % apart — neither yet
+separated from analyzer distortion (the pad-step does that), and both of the same order as the PEROUT's δ ≈ 212 ps, which
+is the comparison E1b/E6b exist to make. Reverted to sine 50 %: −18.97 dBm at 9.998 MHz (off-bin scalloping of the same line).
+
 ## The JDS8000 register map, read-only
 
 `:rNN=0.` on r00–r99, raw replies saved (`~/combprove/jds8000-regs-10MHz-5Vpp-20261004T184834Z.json` on MadHat). Against
@@ -147,12 +166,12 @@ the screen showing CH1 10 MHz / 5.000 Vpp and CH2 at the 10 kHz boot default:
 |---|---|---|---|
 | r00 / r01 / r02 | `60` / `2280600010` / `0200,0210,0288` | model code / serial / firmware triple | identity, as on first contact |
 | r10 | `1,1` | output enable CH1,CH2 | **INFERRED** (family convention) — Bob's CH1 key toggle will settle it |
-| r11 / r12 | `000` / `000` | waveform CH1 / CH2, 0 = sine | inferred |
+| r11 / r12 | `000` / `000` | waveform CH1 / CH2: **0 sine, 1 square, 2 pulse, 3 triangle** | **RF-verified 21:10–21:25Z** (write + ladder) |
 | r13 | `010000000000,1` | CH1 frequency: 12 digits in **mHz** → 10,000,000,000 mHz = **10 MHz** | **matches the screen** |
 | r14 | `000010000000,0` | CH2: 10,000,000 mHz = **10 kHz** | **matches the boot default** |
 | r15 / r16 | `05000` / `05000` | amplitude in mV → **5.000 Vpp** | **matches the screen** |
 | r17 / r18 | `1000` / `1000` | offset, 1000 = 0 V (family +1000 convention) | inferred |
-| r19 / r20 | `5000` / `5000` | duty 50.00 % (0.01 % units) | inferred |
+| r19 / r20 | `5000` / `5000` | duty 50.00 % (0.01 % units), **effective on pulse only** | **r19 RF-verified** (5th-harmonic null at 4000); r20 inferred |
 | r21 / r22 | `00000` | phase | inferred |
 | r24–r33, r40–r74, r80–r86 | various | system / modulation / sweep / burst / counter | unknown; r97 is a 32-entry table that looks like a calibration table |
 

@@ -15,7 +15,7 @@ the JDS6600 map SHIFTED DOWN BY TEN -- 00 model (60), 01 serial, 02 firmware tri
 +1000 convention); 19/20 duty in 0.01 % ("5000" = 50.00 %); 21/22 phase; 24-33 system; 40-74 modulation/sweep/burst/
 counter; 80-86 unknown; 97 a 32-entry calibration table.  Three fields confirmed against the screen (13, 14, 15);
 the rest are the family convention and are marked INFERRED until a screen change is read back.
-⚠ WRITES: r13 (CH1 frequency, 12 digits in mHz + carried flag) VERIFIED 2026-10-04 by read-back and by the tinySA seeing the line move; every other register's write is still INFERRED.  All writes gated behind `allow_writes=True`.  The first-contact writes on 2026-10-04 used the
+⚠ WRITES: r13 (CH1 frequency, 12 digits in mHz + carried flag), r11 (CH1 waveform 0/1/2/3) and r19 (CH1 duty, 0.01 %, pulse only) VERIFIED 2026-10-04 by read-back AND by the tinySA seeing the output change; every other register's write is still INFERRED.  All writes gated behind `allow_writes=True`.  The first-contact writes on 2026-10-04 used the
 JDS6600 numbering (20-31), which here lands on duty/phase/system registers; the unit then appeared powered off.
 """
 import sys, os, time, glob, argparse
@@ -26,8 +26,9 @@ REG = {  # name -> (ch1, ch2) register numbers; None where single
     "enable": (10, None), "waveform": (11, 12), "frequency": (13, 14), "amplitude_mv": (15, 16),
     "offset": (17, 18), "duty": (19, 20), "phase": (21, 22),
 }
-VERIFIED_READ = {0, 1, 2, 13, 14, 15}      # matched the screen on 2026-10-04; everything else is INFERRED
-WAVE = {"sine": 0, "square": 1, "pulse": 2, "triangle": 3}   # family convention, INFERRED
+VERIFIED_READ = {0, 1, 2, 11, 13, 14, 15, 19}
+VERIFIED_WRITE = {11, 13, 19}       # each confirmed by read-back AND by the tinySA seeing the output change, 2026-10-04      # matched the screen on 2026-10-04; everything else is INFERRED
+WAVE = {"sine": 0, "square": 1, "pulse": 2, "triangle": 3}   # RF-VERIFIED 2026-10-04 (harmonic ladders); duty (r19) acts on PULSE only, square is fixed 50 %
 
 def _find_dev():
     c = sorted(glob.glob("/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0")) or sorted(glob.glob("/dev/serial/by-id/*1a86*"))
