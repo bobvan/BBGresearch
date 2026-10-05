@@ -64,8 +64,10 @@ re-plugged the X20P. **RF proof from NANO1 with nothing re-armed** (`combprove`,
 on/mid +30.3 dB at 100 MHz, +39.5 at 162.55; declared spacing wins its rivals; PPS parity +23.7 dB at 162.55 (−3.0 at 100, as
 in the earlier record). **SDP2 read directly (`sdpin`, 12 s, servo stopped): 35 events, not 24** — each second an edge at
 .999263, a **stray edge +143 µs later**, and the falling edge at **+5.000 ms**. The stray is not on the comb grid (4.6 periods),
-so it is not the TICC coupling; a second PPS source on the SDP2 line — the just-re-plugged X20P's timepulse without a fix — is
-the suspect, asked of Bob. And the pulse is **5.000 ms wide where `ts2phc.conf` declares 5,020,000 ns**: the
+so it is not the TICC coupling. **Bob (23:25Z): SDP2 is still the tee off the GNSSDO+ PPS, nothing else on it, unchanged** — so
+the stray edge is a second threshold crossing ON the GNSSDO+ line: a disturbance on the pulse itself, or a ground disturbance
+that arrived with the X20P's USB re-plug. Tomorrow's discriminator, `sdpin` only, servo stopped: X20P unplugged vs plugged;
+then the tee's X310 leg off vs on. And the pulse is **5.000 ms wide where `ts2phc.conf` declares 5,020,000 ns**: the
 `ts2phc-pulsewidth-midpoint` trap, present before today. **ts2phc stays stopped; PHC stays held.** Tomorrow's fix: one PPS
 source on SDP2, `ts2phc.pulsewidth 5000000`, then the acceptance test. Side effect to know: `sdpin` releases its EXTTS request
 on exit, so the pin dump now reads SDP2 `0 0`; the ts2phc restart re-requests it.
