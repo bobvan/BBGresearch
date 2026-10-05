@@ -72,7 +72,8 @@ def measured_gain(serial, nominal, fc_hz, path=None):
     fk = min(tunes, key=lambda k: abs(float(k) - fc_hz / 1e6)); row = {k: v for k, v in t[fk].items() if not k.startswith("_")}
     if not row: return None, None
     k = min(row, key=lambda k: abs(float(k) - float(nominal)))
-    if abs(float(k) - float(nominal)) >= 0.05 or row[k] is None: return None, float(fk)
+    unusable = set(map(str, (t[fk].get("_unusable") or []) + ((t.get("_unusable") or []) if isinstance(t.get("_unusable"), list) else [])))
+    if abs(float(k) - float(nominal)) >= 0.05 or row[k] is None or k in unusable: return None, float(fk)
     return float(row[k]), float(fk)
 
 
