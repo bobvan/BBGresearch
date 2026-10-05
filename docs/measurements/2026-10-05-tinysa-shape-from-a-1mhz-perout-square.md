@@ -1,5 +1,14 @@
 # The tinySA's frequency response from a known-shape source: a 1 MHz i226 PEROUT square is on 1/n to ±1.3 dB from 1 to 59 MHz
 
+> ⚠ **AMENDED 2026-10-05 21:3xZ — the 1 MHz source is NOT a clean square above ~100 MHz, so every result on this page above 100 MHz
+> taken with it is SUSPECT, including the notch tests.** The i226 places PEROUT edges on an 8 ns tick; a 1 MHz square's 500 ns
+> half-period is **62.5 ticks**, so the two edges cannot both land on ticks and the 2 µs rounding pattern puts energy on a 500 kHz
+> grid — at 301 MHz a half-grid line read **−70.6 dBm against −90.6 on the comb's own grid**. Re-armed at **1.25 MHz** (400 ns =
+> 50 ticks; PHC adj read 0.000 ppb, so no edge walk) the half-grid falls to the floor and the lines at 301 MHz come back 22 dB.
+> **The clean result is §'1.25 MHz' at the end.** The 1–60 MHz statements (source and tinySA flat to ±1.3 dB, generator flat to
+> ±1 dB) are unaffected. The notch-moves-with-assembly-length result must be REPEATED on the 1.25 MHz source before the
+> shield-resonance reading stands; the 36 cm assembly on the clean source shows no notch at all (300 or ~450 MHz).
+
 **Date** 2026-10-05, 17:36–17:45Z · **source** TimeHat's i226 **SDP0**, PEROUT ch0 at **1 MHz** (armed 17:36:22Z, `--align`;
 PHC free-running — irrelevant to a spectral shape) via the TimeHAT's **SMA Output** connector (whatever buffer or series
 network sits between the pin and the connector is undocumented here) → **pad B, 29.84 dB** → **tinySA Ultra**, RBW 10 kHz,
@@ -128,3 +137,30 @@ diluted). Optional confirmation not yet run: a clamp-on ferrite on the original 
 Generator → pad B → tinySA, swept 1–60 MHz at fixed amplitude: with the tinySA now flat to ~±1 dB there, that gives the
 generator's own flatness directly. Above 70 MHz, a second source or analyzer is needed before any UHF level is trusted to better
 than ~10 dB on the tinySA.
+
+## 1.25 MHz — the clean source (tick-integer), 1.25–998.75 MHz, 400 lines (21:18–21:22Z)
+
+TimeHat SDP0 re-armed at 1.25 MHz (21:18:32Z, after a USB-plug-induced igc reset killed the first arming at 16:17:14 local —
+sysfs printed `2 0` over a dead pin until the RF said otherwise); 32 cm cable → pad B on the tinySA; 20 MHz × 401-point chunks with
+a point on every line, RBW 30 kHz, attenuator 30 dB; saved per chunk (`~/combprove/perout1p25M-dense-20261005T211855Z.json`).
+
+| MHz | 0–50 | 100–300 | 300–450 | 500–550 | 600–650 | 700–750 | 800–850 | 850–900 | 900–950 | 950–1000 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| dev from 1/n (dB) | +0.8 | +0.9 … +1.1 | +1.3 | +0.2 | −0.6 | −2.4 | −4.7 | −6.0 | −7.4 | −9.2 |
+| line − floor (dB) | 52 | 46 … 39 | 37 … 35 | 31.5 | 29.5 | 25 | 25 | 22.5 | 20 | 17.5 |
+
+- **Source × tinySA flat within +1.3 dB from 1.25 to 450 MHz** (band spreads 0.4–0.6 dB), then a SMOOTH roll-off: −3 dB near
+  775 MHz, −6 dB at 900, −9 dB at 1 GHz. Above 450 MHz the edge rise time and the tinySA are not separated (a sub-ns edge alone
+  gives a roll-off of this shape).
+- **No discontinuity anywhere to 1 GHz:** no adjacent pair (2.5 MHz apart, both ≥ 10 dB clear) differs by > 2 dB, and a 6-line
+  median step test across 850–950 MHz finds nothing > 1 dB. Bob's filter-switch hypothesis (from a NanoVNA change he saw at
+  900 MHz) is **not supported for this tinySA at ≥ 1 dB below 1 GHz** — a switch may be seamless, or above 1 GHz.
+- **No notch with the 36 cm assembly.** The 55 cm-assembly notch tests are to be repeated on this source.
+
+**Working trust map for the tinySA (with this source and 32 cm + pad B):** ±1.3 dB to 450 MHz; a known smooth roll-off to −9 dB at
+1 GHz that may be partly the source; no steps.
+
+**Lesson for every PEROUT used as a known-shape source (and for comb-frequency choice):** pick a frequency whose HALF-period is a
+whole number of edge ticks (8 ns on i210/i226: half-period a multiple of 8 ns, i.e. f = 1/(16k ns) — 1.25 MHz, 500 kHz, 62.5 kHz,
+… ; 32 kHz has a 15,625 ns half-period = 1953.125 ticks and is NOT one of them). Otherwise the comb carries a deterministic
+half-grid at UHF.
