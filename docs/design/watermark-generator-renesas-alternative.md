@@ -43,3 +43,25 @@ generators without rework, and fits the two PPS IN/OUT comparison pairs. Cost: c
 ## First experiment, when a Timebeat box is on the bench
 Same dongle, same tune, same injector: i210 comb vs ClockMatrix comb. Read line purity (sidebands), the harmonic-fit
 intercept at UHF, and the envelope. One capture pair decides whether to design around it.
+
+## Amendment 2026-10-05 — a REGIME change, not a 100× improvement (PePPAR-Fix's framing, our measured model)
+
+PePPAR-Fix pointed out that the i210's failure was never "sidebands present" but **the dominant line not being the
+carrier** — the fitter locking onto the wrong order — and that a ~100× finer tick moves that failure out of the band
+rather than scaling it. Their numbers used sinusoidal PM (Bessel J₁/J₀). Our edge-truncation PM is a **sawtooth**, whose
+order weights are `sinc²(f_RF·tick − M)` — **measured**: it predicts the HF satellites at −21.8 dBc at 9.4 MHz, where
+−22 dBc was observed (2026-09-28 sawtooth page). Recomputed with that model (order spacing in cycles, `f_RF·tick`):
+
+| tick | 9.4 MHz | 90 MHz | 519 MHz | dominant order at 519 MHz |
+|---|---|---|---|---|
+| i210, 8 ns | next order −21.8 dB | **order 1 dominant, next −8.2 dB** | order 4 dominant, next −14.9 dB | **M = 4** — the carrier is gone |
+| ClockMatrix, 76.9 ps (if counter off a ~13 GHz VCO) | −62.8 dB | −43.1 dB | **−27.6 dB** | **M = 0** — the carrier dominates |
+
+**Crossover (first order equals the carrier, f_RF·tick = 0.5): 62.5 MHz for the i210, ~6.5 GHz for a 76.9 ps tick.** The
+i210 is past it over most of our band, where the dominant order hops with frequency and `adj` — the mechanism behind the
+UHF intercept failure. A 76.9 ps counter keeps the carrier dominant to ~6.5 GHz, with a bounded, predictable, subtractable
+first-order sideband (−28 dB at UHF) — a qualitatively different thing to design against. The conclusion is PePPAR-Fix's;
+the numbers are the measured sawtooth model's (their Bessel figures overstate the sideband — 0.126 amplitude at 519 MHz vs
+0.042 here — but agree on the regime). **Load-bearing assumption, theirs to flag and ours to confirm from the datasheet:**
+the ~13 GHz VCO and that the output divider runs off it directly; the crossover scales as 1/tick. Interpolator vs counter
+remains the first question — the regime argument says how much a counter would cost, not whether to ask.
