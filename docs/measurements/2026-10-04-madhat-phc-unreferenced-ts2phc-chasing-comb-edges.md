@@ -94,6 +94,15 @@ prerequisite for discipline. It is still worth chasing because the same GNSSDO+ 
 the stray is on the GNSSDO+ output, X310 `set_time_next_pps` work is exposed. Next test: tee removed, bare GNSSDO+ output read
 with `sdpin` (EXTTS only, no servo). The PHC stays held at +27,892 ppb until `bbgld --steer` takes it (needs the X20P on USB).
 
+## Hold ended (2026-10-05, the lead's verified notice)
+
+**15:45:44Z** bbgld fine-stepped the PHC from the X20P's TIM-TM2 by **+11,139,745 ns** (the held PHC had drifted 11.14 ms ahead in
+~17 h at +27,892 ppb — i.e. the held adj was ~+0.18 ppm off GNSS on average, the XO's tempco over a day and a night);
+post-step PHC − REALTIME 36.999968 s. **15:46:06Z** `establish(32000, 1)`, step first then arm: **MadHat's comb epoch is the
+15:46:06Z arming**; nothing before it (and nothing in 10-04 16:32Z → 10-05 15:46Z) is comparable to anything after. bbgld owns
+the PHC from EXTINT (kp 0.704, ki 0.256), ts2phc DISABLED; converged within a minute to ±15 ns innovation, adj
++27,885 … +27,935 ppb. RF proof on BBG3 after the re-arm: the lead's, pending.
+
 ## Lessons
 
 1. **Six hours to notice, and only by accident.** A continuous RF watermark proof (the proposed `bbgad@watermark` observer)
