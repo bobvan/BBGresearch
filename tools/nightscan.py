@@ -100,6 +100,14 @@ def plan(direct_branch, hf, lf=None):
         P.append((f"cell/pager {f} MHz", f * 1e6, 0, False, "cell"))
     return P
 
+def kind_from_label(lab):
+    """Kind tag for a --tunes entry from its label, matching plan()'s tags; 'custom' when nothing matches."""
+    m = re.match(r"ATSC ch(\d+)$", lab)
+    if m: return f"atsc:{m.group(1)}"
+    for pre, k in (("LF", "lf"), ("MF", "mf"), ("HF", "hf"), ("FM", "fm"), ("VOR", "air"), ("NOAA", "noaa"), ("cell", "cell")):
+        if lab.startswith(pre): return k
+    return "custom"
+
 def analyse(x, fs, fc, kind, nfft=2048, dc_bins=3, ntop=10):
     """Welch PSD (Hann, 50% overlap-free segments), dB(P) = 10log10(mean |X|^2 / nfft). Returns the
     summary dict and the PSD in dB as float16. DC (+-dc_bins) is masked from every statistic."""
@@ -249,7 +257,11 @@ def main():
         for item in a.tunes.split(","):
             parts = [x.strip() for x in item.split("@")]
             lab, f = parts[0], float(parts[1]) * 1e6; d = int(parts[2]) if len(parts) > 2 else 0; keep = bool(int(parts[3])) if len(parts) > 3 else False
-            P.append((lab, f, d, keep, "custom"))
+            # kind: explicit 5th field, else inferred from the label so a --tunes plan gets the SAME per-capture analysis
+            # as the built-in one (an 'ATSC chNN' entry tagged 'custom' records NO pilot metrics -- found 2026-10-05 on
+            # BBG3's first light, where firstlight_check then reported '0 of 0 pilots' over 30 ATSC captures)
+            kind = parts[4] if len(parts) > 4 else kind_from_label(lab)
+            P.append((lab, f, d, keep, kind))
         assert len({x[1] for x in P}) == len(P), "duplicate tune frequencies in --tunes"
     if a.dry:
         for i, (lab, f, d, k, kind) in enumerate(P): print(f"{i:3d} {lab:22s} {f/1e6:10.4f} MHz direct={d} keep={k} {kind}")
