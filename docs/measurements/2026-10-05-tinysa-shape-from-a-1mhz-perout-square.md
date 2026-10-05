@@ -62,6 +62,34 @@ switches filters too, and a switch-over would show as a **discontinuity**. The t
 **every** odd line of the 1 MHz PEROUT from 60 to 900 MHz (a line every 2 MHz). A filter/path switch is a STEP between neighbours,
 at a frequency that names the boundary; a ringing edge or a smooth response is a smooth curve.
 
+## Dense ladder 1–899 MHz: NO switch-over steps — a smooth notch at ~300 MHz instead (18:0x–18:14Z)
+
+Every odd line of the 1 MHz PEROUT, **450 lines at 2 MHz spacing**, read in 20 MHz chunks of 401 points with a point on every
+line (RBW 30 kHz, atten 30). Deviation from 1/n (median per 40 MHz; line-over-floor beside it):
+
+| band (MHz) | 0–40 | 40–80 | 80–120 | 160–200 | 240–280 | **280–320** | 320–360 | 400–440 | 520–560 | 680–720 | 840–880 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| dev (dB) | +0.3 | 0.0 | −1.1 | −4.8 | −13.5 | **−18.9** | −13.3 | −7.2 | −8.2 | −13.1 | −12.5 |
+| line − floor (dB) | 48 | 49 | 43 | 34 | 22 | 15.5 | 20 | 24 | 20 | 13 | 14.5 |
+
+**Bob's filter-switch hypothesis, tested:** a path or filter switch is a step between neighbouring lines. **No adjacent pair of lines
+anywhere from 1 to 899 MHz differs by more than ~1.4 dB** (the tinySA's 0.5 dB grid plus noise), except one −3.5 dB pair at
+883/885 MHz where the lines are only 12 dB over the floor. A 6-line-median step test flags only the *slopes* into and out of one
+feature. So **no switch-over discontinuity ≥ 1.5 dB exists in the tinySA's (or this source's) response below 900 MHz** — with the
+caveat that a switch whose two paths happen to match within a dB would not show, and that ≥ 900 MHz (the tinySA's "ultra" mode)
+was not reached.
+
+**What is there is a smooth NOTCH centred near 300 MHz, ~19 dB deep, ~±60 MHz wide**, recovering to −6 dB by 440–480 MHz, then a
+gentle decline to −12 … −15 dB by 900 MHz (possibly a second, shallower dip near 900 = 3 × 300). A smooth notch with a hint at its
+third multiple is the signature of a **reflection / transmission-line resonance** (a quarter-wave stub or a mismatched-line
+round trip: ~16 cm of coax at 300 MHz), which could sit in the TimeHAT output network, the pad, the cabling or the tinySA input.
+The tinySA's own CAL output showed a roll-off above ~300 MHz yesterday through a different short jumper, which leans toward the
+tinySA input — **not yet attributed**.
+
+**Discriminator (cheap):** add a known extra length of coax between pad B and the tinySA and re-read 200–420 MHz. A reflection in
+the cabling moves the notch; a notch that stays put is in the source or the tinySA, and then BBG1's tuner reading the same lines
+across 260–340 MHz separates those two.
+
 ## Next
 
 Generator → pad B → tinySA, swept 1–60 MHz at fixed amplitude: with the tinySA now flat to ~±1 dB there, that gives the
