@@ -152,6 +152,8 @@ things. Measured, same tool, same tune, both runs, with the gain `nightscan` act
 | BBG0 in-channel floor | 4.43 | 21.31 | **+21 dB** |
 | BBG0 contrast | 3.89 dB (already below the 8 dB gate at FoB0) | 0.43 dB | |
 
+> ⚠ *Condition added 2026-10-05 (Caleb's gain-step measurement, `2026-10-05-bbg1-direct-sampling-branch-and-clip-point.md` §4):* the "Δ at the antenna port" column refers levels to the port by subtracting the **nominal** gain labels, and R820T gain labels are not decibels. On BBG1 the pair used here, 29.7 → 15.7, measured **13.4 dB against 14.0 nominal**; NESDR1 is unmeasured. So the port-referred figures carry ~±1 dB of label error (e.g. the floor's +29 dB may be ~+28.4) — **no conclusion here moves**. The **contrast** rows are within one capture at one gain and are unaffected. BBG0's 29.7 → 25.4 step is unmeasured on any unit.
+
 **Reading.** The *in-channel* power at ch22, referred to the antenna port, is **~29 dB higher at FoB1 on the UHF
 whip and ~21 dB higher on the long whip** — far more than the +5 / +11 dB "median pilot over median" of §3b,
 because that figure is a *within-channel ratio* (pilot over the channel's own 8VSB floor) and moves little when
