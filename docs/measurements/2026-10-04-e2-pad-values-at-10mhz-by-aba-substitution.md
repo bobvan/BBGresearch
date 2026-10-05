@@ -50,3 +50,20 @@ and so the −3 dB-vs-"13 dB" leg puzzle of this morning (`2026-10-04-leg-attenu
 the legs measured equal because the *path*, not the pads, sets the difference. The "13 dB" comb-leg pad is **the 10 + 3 stacked** (Bob): **13.26 dB** by composition, ±0.15. FoB1's antenna-leg pad is a **20 dB** from a second set of this
 same kit (Bob's notes; the 15 dB in the FoB1 design page was my recommendation, not what was built) — expect ~20.2, unstepped there. `docs/design/watermark-generation-characterization-plan.md` E2 is done for this kit at this frequency; the UHF
 check and the 13 dB pad remain.
+
+## A second 30 dB pad, "pad B" (2026-10-05, TimeHat)
+
+A different 30 dB pad from the one above (Bob, before it went between the generator and BBG1), measured the same way on a new host:
+generator CH1 50 mVpp sine, alternating **10 and 5 MHz** each cycle (r13 written and read back every time), tinySA RBW 10 kHz,
+attenuator 10 dB; sequence pad → bare → pad → bare, Bob swapping. Raw: `~/combprove/padcal-30dB-B-20261005T155316Z.jsonl` (TimeHat).
+
+| | 10 MHz | 5 MHz |
+|---|---|---|
+| pad plateaus (dBm) | −58.34 ± 0.06 (n 18), −58.24 ± 0.07 (n 11) | −58.10 ± 0.08 (n 18), −58.04 ± 0.07 (n 12) |
+| bare plateaus (dBm) | −28.51 ± 0.07, −28.35 ± 0.14 | −28.22 ± 0.08, −28.23 ± 0.09 |
+| **pad B** | **29.83 dB** (29.83, 29.82) | **29.85 dB** (29.88, 29.82) |
+
+**Pad B = 29.84 ± 0.1 dB at 5–10 MHz**, flat between them to 0.02 dB; 0.16 dB under its label (pad A: 30.00). The generator +
+tinySA chain itself reproduced across hosts: bare −28.2…−28.5 dBm here vs −28.5…−28.6 on MadHat the day before. ⚠ The two
+30 dB pads are not interchangeable at the ±0.1 dB level — **label them** (A = the 10-04 pad, B = this one) or the next
+substitution inherits the wrong number.
