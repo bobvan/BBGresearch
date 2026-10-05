@@ -12,6 +12,10 @@ Conflicts=ts2phc.service
 [Service]
 Type=simple
 EnvironmentFile=/etc/bbg/bbgld.env
+# ONE lock namespace for the whole host (2026-10-05): radiolock keeps locks in the RUNNING user's home, so a root-run
+# bbgld locked /root/.radio-*.lock while every tool run as bob checked /home/bob/.radio-*.lock -- bbgld's radios read FREE
+# to everyone, and only the USB claim stopped a second open.  Point root at the shared directory and map.
+Environment=RADIO_LOCK_DIR=/home/bob RADIO_LOCAL_MAP=/home/bob/.radios.local.json
 WorkingDirectory=/home/bob/bbg/prod
 # Provenance from birth: the exact code this run is, into the journal before anything else.
 ExecStartPre=/bin/sh -c 'echo "bbgld provenance: $(git -c safe.directory=* -C /home/bob/bbg/prod describe --always --dirty --tags) on $(hostname)"'

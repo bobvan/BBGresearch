@@ -374,6 +374,9 @@ class ObserverServer:
         except FileNotFoundError: pass
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         s.bind(self.path); s.listen(16); self._srv = s
+        # Reachable by the host's unprivileged tools (bbgldctl as bob, research scripts): bbgld runs as root, and a 0755 socket
+        # refused bob's connect (2026-10-05).  A lab host's local users are trusted; tighten to a group when hosts are shared.
+        os.chmod(self.path, 0o666)
         threading.Thread(target=self._accept, daemon=True).start()
         log(f"bbgad socket listening on {self.path}")
 
