@@ -11,7 +11,7 @@ attenuator the daemon sets") in favour of the pad, and it is the design-side cou
 ## 1 · The question that started it
 
 FoB1's UHF is ~29 dB hotter than FoB0's on the UHF whip (measured: ch22 in-channel power at the antenna port,
-run9 vs run7). The injected comb, *assumed* fixed at the port (⚠ 2026-10-05: unmeasured at FoB1; a watermark-leg shield resonance is a named rival — run9 §3d), went from 15.7 dB over the 8VSB floor to ~14 dB under it, and
+run9 vs run7). The injected comb, *assumed* fixed at the port (⚠ 2026-10-05: unmeasured at FoB1; a watermark-leg shield resonance (provisional) is a named rival — run9 §3d), went from 15.7 dB over the 8VSB floor to ~14 dB under it, and
 `nightscan` backed the tuner gain off 14 dB with the ADC still at the rail. Bob: *if sites like FoB1 exist, do we
 lose anything significant by a fixed pad between antenna and injection, versus boosting the UHF comb into the
 range of the hot TV?*
