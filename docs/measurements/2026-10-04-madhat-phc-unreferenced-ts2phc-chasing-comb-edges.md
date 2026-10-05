@@ -66,8 +66,13 @@ in the earlier record). **SDP2 read directly (`sdpin`, 12 s, servo stopped): 35 
 .999263, a **stray edge +143 µs later**, and the falling edge at **+5.000 ms**. The stray is not on the comb grid (4.6 periods),
 so it is not the TICC coupling. **Bob (23:25Z): SDP2 is still the tee off the GNSSDO+ PPS, nothing else on it, unchanged** — so
 the stray edge is a second threshold crossing ON the GNSSDO+ line: a disturbance on the pulse itself, or a ground disturbance
-that arrived with the X20P's USB re-plug. Tomorrow's discriminator, `sdpin` only, servo stopped: X20P unplugged vs plugged;
-then the tee's X310 leg off vs on. And the pulse is **5.000 ms wide where `ts2phc.conf` declares 5,020,000 ns**: the
+that arrived with the X20P's USB re-plug. **Discriminator run 23:35Z (X20P unplugged, 0 u-blox on USB): 34 events in 12 s, stray edge still present and MOVED — +143 µs at
+23:15Z, +196 µs at 23:35Z** (≈ 70 ppb drift). A drifting stray is a second pulse from a slowly drifting clock, and the one such
+source on that header is the **PHC's own SDP0 PPS**, free-running on the held adj. So the mechanism is the same crosstalk that put
+comb edges on SDP2 at 16:32Z — SDP0/SDP1 outputs into the SDP2 input — and the one header change at 16:32Z was the TICC going
+unpowered with its probe leads attached (an unpowered input stage conducts between channels). The PPS leg is 10 dB hotter than
+the comb leg, hence PPS leaks over the EXTTS threshold now while the comb no longer does. X20P cleared. Decisive test and fix:
+pull the TICC/Arduino leads from the SDP header and re-read SDP2 (expect 24 events / 12 s). And the pulse is **5.000 ms wide where `ts2phc.conf` declares 5,020,000 ns**: the
 `ts2phc-pulsewidth-midpoint` trap, present before today. **ts2phc stays stopped; PHC stays held.** Tomorrow's fix: one PPS
 source on SDP2, `ts2phc.pulsewidth 5000000`, then the acceptance test. Side effect to know: `sdpin` releases its EXTTS request
 on exit, so the pin dump now reads SDP2 `0 0`; the ts2phc restart re-requests it.
