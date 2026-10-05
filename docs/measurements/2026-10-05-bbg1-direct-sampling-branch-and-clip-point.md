@@ -62,3 +62,31 @@ days; the pad is a measured ratio. Relative results (slope, the clip *step*) do 
   pad is the only lever — and the clip is abrupt, so the margin must be designed in, not observed.
 - **Dynamic-range work next:** the noise floor needs a stimulus-free measurement in dBm/Hz (the terminated load is sub-LSB in
   direct sampling, so the floor is the converter's quantisation, not thermal noise) to turn this ceiling into an MDS and a range.
+
+## 3. Noise floor (direct sampling, Q, 5 MHz) — referenced to a tone in the same capture (`tools/bbg1_floor_and_gain.py`)
+
+Floor = tone dBm − (tone power / mean noise-bin power) − 10·log₁₀(bin width); noise bins exclude ±30 kHz around the tone, ±10 kHz
+around DC and the outer 20 % of the band; median × 1/ln 2 for the mean. ⚠ The script as committed subtracts the Hann ENBW (1.76 dB)
+a second time, so its PRINTED floors are 1.76 dB low; corrected values here.
+
+| tone at BBG1 | tone / noise-bin | **floor** |
+|---|---|---|
+| −57.9 dBm (50 mVpp) | 77.9 dB | **−144.7 dBm/Hz** |
+| −37.9 dBm (500 mVpp) | 96.9 dB | −143.7 dBm/Hz (≈ 1 dB of generator noise or spur now showing) |
+
+An ideal 8-bit converter at 28.8 MS/s with this full scale (−27.2 dBm) would give ≈ −148.7 dBm/Hz, so BBG1 is ~4 dB worse
+(≈ 7.3 effective bits). **Dynamic range ≈ 117 dB·Hz** (−27.9 dBm clip to −144.7 dBm/Hz), ≈ 87 dB in 1 kHz. Measured with the
+tone search widened to ±20 kHz: a first run searched ±23 Hz around the nominal offset while the crystal put the tone 47 Hz away
+in direct sampling (508 Hz in tuner mode at 50 MHz), and read noise as tone — void, not recorded.
+
+## 4. Tuner-mode gain table (50 MHz, −65.9 dBm tone, every `set_tuner_gain` step)
+
+All 29 nominal steps 0.0 … 49.6 dB; readback echoes the request (it is a cached echo, not a measurement); tone measured each step.
+
+- **The control works and is monotonic** to 48.0 dB: 0 → 48.0 nominal = **50.0 dB measured**.
+- **Steps are not their labels:** the bottom four (0 → 3.7 nominal) deliver **9.2 dB**; from there the curve runs **+3 to +5.6 dB
+  above nominal**, roughly parallel. Use a measured table for anything level-dependent; the librtlsdr table is labels.
+- **49.6 dB reads 1.1 dB BELOW 48.0** — compression (tone peak 0.90 FS at 48.0); 48.0 is the useful top at this input level.
+- **`gain=None` is NOT auto gain:** it leaves the tuner at its lowest step (−49.8 dBFS, = 0.0 dB). Only the RTL2832 digital-AGC flag
+  (`agc=1`) changes anything (+16 dB). A tool passing `gain=None` expecting "auto" gets minimum gain.
+- Tone offset −508 Hz at 50 MHz = BBG1's crystal, ≈ −10 ppm; −47 Hz at 5 MHz in direct sampling (−9.4 ppm) — consistent.
