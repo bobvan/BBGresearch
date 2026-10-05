@@ -371,19 +371,12 @@ def prove_by_toggle(name, capture, measure, turn_on, turn_off,
     return rep
 
 
-# Hosts whose PHC is OFF-LIMITS to every write from this module (arm / establish).  TimeHat: PePPAR-Fix's host, lent for
-# dongle work only; its two armed PEROUTs (SDP0/SDP3, 2026-09-08) are their standing evidence and any pin action destroys
-# it (PePPAR-Fix via the lead, 2026-10-05).  Read-only analysis functions in this module stay usable there.
-PHC_OFFLIMITS_HOSTS = {"timehat"}
-
-class PHCOffLimits(RuntimeError): pass
-
-def _phc_write_guard(what):
-    import socket
-    h = socket.gethostname().split(".")[0].lower()
-    if h in PHC_OFFLIMITS_HOSTS:
-        raise PHCOffLimits(f"{what}: the PHC on {h} is OFF-LIMITS (PePPAR-Fix's armed PEROUTs are evidence); "
-                           "no arm/establish/release here -- dongle and instrument work only")
+# A host's PHC may be declared OFF-LIMITS by its owner with an untracked marker file (tools/phcguard.py): arm() and
+# establish() check it FIRST and refuse with the owner's reason.  First user: TimeHat, PePPAR-Fix's host lent for dongle
+# work only (2026-10-05).  Read-only analysis functions in this module stay usable on such a host.
+def _phc_write_guard(what, dev="/dev/ptp0"):
+    import phcguard
+    phcguard.require_writable(dev, tool=f"require_signals.{what}")
 
 def arm(dev, pin, chan, freq, sdpout="sdpout.py", sudo=True):
     """Arm one PEROUT via sdpout.py -- which refuses frequencies the part cannot emit.
@@ -393,7 +386,7 @@ def arm(dev, pin, chan, freq, sdpout="sdpout.py", sudo=True):
     left at the wrong PHASE by an earlier arming stays wrong through every later arm while
     still emitting, so an RF presence proof passes and the phase is silently stale.
     """
-    _phc_write_guard("arm")
+    _phc_write_guard("arm", dev)
     cmd = (["sudo"] if sudo else []) + [sys.executable, sdpout, dev, "perout",
                                         "--pin", str(pin), "--chan", str(chan),
                                         "--freq", (str(int(freq)) if float(freq).is_integer() else repr(float(freq))),
@@ -429,7 +422,7 @@ def establish(dev, comb_hz=32000.0, pps_hz=1.0, comb_pin=(1, 1), pps_pin=(0, 0),
 
     Idempotent by construction: release both, then arm both. Safe to call at the top of every run.
     """
-    _phc_write_guard("establish")
+    _phc_write_guard("establish", dev)
     import os
     # ⚠ RESOLVE THE HELPERS AGAINST THIS MODULE, NEVER THE CWD, AND CHECK THEM BEFORE
     # RELEASING ANYTHING.  Both halves were MEASURED failures on 2026-09-28, NewHat:
