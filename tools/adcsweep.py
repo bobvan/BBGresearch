@@ -42,6 +42,10 @@ ap.add_argument("--control", default="BBG0:1",
                 help="serial:branch of a KNOWN-UNWIRED pin, for the 'what does unwired look like' comparison; "
                      "'none' to skip")
 args = ap.parse_args()
+# Same gate as combprove (2026-10-05): tunes are Hz; anything below 100 kHz is MHz given by mistake.  Caleb walked into
+# this here an hour after fixing it in combprove for the lead -- the hazard is the CONVENTION, so every tool needs the gate.
+if args.tunes and any(t < 1e5 for t in args.tunes):
+    sys.exit(f"adcsweep: refusing tunes {[t for t in args.tunes if t < 1e5]} -- below 100 kHz, almost certainly MHz given to a Hz argument (use e.g. 5e6)")
 
 import time, statistics as st
 sys.path.insert(0, "/home/bob/tools")   # tools FIRST and ONLY: /home/bob holds stale fossils of these modules
