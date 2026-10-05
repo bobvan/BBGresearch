@@ -147,19 +147,13 @@ dongle, against the DS3231 on the HAT stack and, when fitted, a sensor on the in
 own temperature, so the slope is per degree *at the sensor* until a sensor sits on the part. Cheap — it is a logging
 run, not a bench day — and it is the term that decides whether the 20 ns target survives a day of attic weather.
 
-**Second correction the E(τ) page forced into this plan:** the receiver-delay calibration's *absolute* uncertainty
-is **not yet bounded below ~33 ns**: the 2.6–3.3 ns is the scatter between two methods sharing one reference, while four
-readings of the X310 DDC delay spread **+1767.2 / +1770.7 / +1795.8 / +1800.5 ns** (`folding-a-pulse-against-absolute-time.md`).
-⚠ **Relabelled 2026-10-05 (the lead's re-reading):** this was first written as a *cross-method* disagreement. It is not. All
-four numbers locate the **same pulse — the M600 PPS** — at 12.5 MS/s, on different dates, the first by one script and the
-other three by another. So the spread is one source × two scripts × several days, and three causes are live, each
-sufficient on its own: (a) the **M600's own two-level PPS** (~45–49 ns steps, `lab-references` — the reason it was retired;
-a 33 ns spread fits inside it); (b) cabling or wiring changes between the dates; (c) the scripts. **Discriminating test, one
-session:** the GNSSDO+ PPS into the X310, both scripts run on the SAME captures. Spread collapses to a few ns → (a) or (b),
-and the X310 rung's floor returns to the 1–3 ns repeatability; spread persists between scripts on identical data → (c).
-Until then E5 carries the **cross-method step** as planned — the same DDC delay by hardware-timestamp-vs-comb-and-pulse AND
-by the independent pulse route on the same captures — and no E(τ) uses a calibrated delay with a floor below ~33 ns. The
-"above the 20 ns target" line on the E(τ) page stands only until that session runs.
+**Second correction the E(τ) page forced into this plan — WITHDRAWN 2026-10-05 (Bob).** It said the receiver-delay
+calibration's absolute uncertainty was ~30 ns, from four readings of the X310 DDC delay spread +1767.2 / +1770.7 / +1795.8 /
++1800.5 ns (`folding-a-pulse-against-absolute-time.md`), first framed as a cross-method disagreement. All four located the
+**same pulse, the M600 PPS**, whose known 30–50 ns two-level misbehaviour (`lab-references`, the reason it was retired)
+accounts for the spread. **The X310 rung's floor is the 1–3 ns repeatability**, as the E(τ) page now says. E5 keeps its
+cross-method step as ordinary practice, and the GNSSDO+ PPS with both scripts on the same captures is a cheap confirmation,
+**not a gate**.
 
 ### E1b. The function generator as a known square — the third opinion on the envelope and the edge
 
