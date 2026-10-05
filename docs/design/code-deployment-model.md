@@ -61,3 +61,29 @@ host    /etc/bbg/host.toml           UNTRACKED per-host answers: radios present,
 
 The current-state figures are **measured** (2026-10-05). PePPAR-Fix's failures are **their measurements**, relayed. The
 model is a **proposal** for Bob's yes; the four changes from their model are the lead's, each tied to a measured failure.
+
+
+## 5 · Amendments, 2026-10-05 (Bob; PePPAR-Fix's second answer)
+
+**`src/` and `tools/`, not a symlink (Bob).** The repo carries two trees with different contracts. **`src/`** is the
+production code — bbgld, the bbgad arm daemons, the KF, the radio worker, and the libraries they import (today's
+`bbgkf`, the PHC/servo half of `tm2servo`, `rtldirect`, `radiolock`, the registry). It is what a BBG clock runs, the path
+from this research phase to a network of real clocks. **`tools/`** is research code: measurement scripts, analyses,
+one-off bench tools. **Dependency rule: `tools/` may import from `src/`; `src/` never imports from `tools/`** — that is
+what keeps production promotable on its own. A host runs `src/` from its `prod` checkout as systemd services; when it is
+not running production — or when a radio is released from bbgld with `bbgldctl release` — its hardware is available to
+`tools/` code run from the `dev` checkout. The `~/tools` symlink was a migration device only and is dropped from the plan.
+Moving a module from `tools/` to `src/` is a promotion with a selftest, not a copy.
+
+**From PePPAR-Fix (their units exist in their repo but are installed on neither of their lab hosts; what runs is a
+cron supervisor launching a command string from a JSON file, with no record of which code produced a run):**
+- **Moving prod to a new tag and restarting are separate, deliberate steps.** A restart is a *timing event* (the clock
+  re-acquires; bbgld's checkpoint shortens it but does not remove it), so it is scheduled against captures, never
+  triggered by a deploy — and the pair "prod moved X→Y; bbgld restarted at T" is logged, so a discontinuity can be
+  attributed to a code change later.
+- **Every service records its provenance at start** (`git describe --always --dirty` of prod) into its log and into every
+  capture sidecar — provenance from birth, not stamped at analysis.
+- **One layer owns liveness.** systemd `Restart=` *or* an application relaunch loop, not both; bbgld's own reopen/backoff
+  is per *radio worker*, inside the process, and systemd owns the process.
+- **Enforce the never-scp rule with a check, not exhortation:** a stray-copy guard (any tracked filename found outside the
+  two checkouts on a host) runs in the drift report and in each service's start. Their guard: `scripts/provision_lab_host.sh`.
