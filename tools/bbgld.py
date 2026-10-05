@@ -1197,6 +1197,7 @@ def main():
         STATE["steer"]["rivals"] = rivals
         if rivals:
             sys.exit("REFUSING to steer: another PHC steerer is running:\n  " + "\n  ".join(rivals))
+        from phcguard import require_writable; require_writable(a.phc, "bbgld --steer")
         steering = Steering(a.phc, a.kp, a.ki)
         if restored and restored.get("servo"):
             s = restored["servo"]; steering.restore(s["freq"], s["integral"]); log(f"servo state restored: freq {s['freq']:+.1f} ppb")

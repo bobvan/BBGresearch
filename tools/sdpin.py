@@ -58,6 +58,8 @@ pins = [int(x) for x in a.pins.split(",")]
 if len(pins) > 2:
     sys.exit("  the i210 has only 2 EXTTS channels")
 
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.abspath(__file__)))
+from phcguard import require_writable; require_writable(a.dev)   # host-declared off-limits PHC (TimeHat)
 fd = open(a.dev, "rb+", buffering=0)
 armed = []
 for chan, pin in enumerate(pins):
