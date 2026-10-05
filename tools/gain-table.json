@@ -2,7 +2,7 @@
  "_meta": {
   "what": "Per-dongle R820T tuner gain, MEASURED, for bbgld's gain_measured_db lookup (shape: serial -> tune MHz -> nominal step label -> measured dB).",
   "reference": "Measured dB are RELATIVE TO THE 0.0 dB NOMINAL STEP of the same dongle at the same tune -- i.e. 'gain above minimum', not absolute conversion gain. Differences between two entries are what is reliable (+/-0.3 dB); absolute gain is not tabulated.",
-  "rtl-BBG1": "2026-10-05 TimeHat, 50 MHz tone at -65.9 dBm (generator via pad B 29.84 dB), tune 50.25 MHz, 2.048 MS/s; 49.6 is COMPRESSED at this input (tone peak 0.90 FS at 48.0) -- do not use it as a gain. docs/measurements/2026-10-05-bbg1-direct-sampling-branch-and-clip-point.md section 4."
+  "rtl-BBG1": "2026-10-05 TimeHat, 50 MHz tone at -65.9 dBm (generator via pad B 29.84 dB), tune 50.25 MHz, 2.048 MS/s; 49.6 is COMPRESSED (listed in _unusable; its number is kept as measured, for the record) at this input (tone peak 0.90 FS at 48.0) -- do not use it as a gain. docs/measurements/2026-10-05-bbg1-direct-sampling-branch-and-clip-point.md section 4."
  },
  "BBG1": {
   "50": {
@@ -34,7 +34,10 @@
    "43.9": 48.27,
    "44.5": 48.3,
    "48.0": 50.01,
-   "49.6": 48.92
+   "49.6": 48.92,
+   "_unusable": [
+    "49.6"
+   ]
   }
  }
 }
