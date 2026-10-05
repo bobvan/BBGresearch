@@ -50,6 +50,25 @@ def read_pins():
         return None
 
 
+GAIN_TABLE = os.environ.get("BBG_GAIN_TABLE", "/etc/bbg/gain-table.json")
+
+
+def measured_gain(serial, nominal, fc_hz, path=None):
+    """Measured gain for a nominal R820T step on THIS dongle, if a table exists (Caleb, 2026-10-05: on BBG1 at 50 MHz the
+    steps are monotonic but their labels are not -- bottom four steps 9.2 dB total, the rest +3 to +5.6 dB above nominal,
+    49.6 compresses below 48.0).  Table: {"<serial>": {"<fc_MHz>": {"<nominal>": measured_dB}}}; nearest tabulated tune.
+    Returns None when untabulated -- cross-gain level comparisons are then good to about +-3 dB, and the sidecar says so."""
+    path = path or GAIN_TABLE
+    try:
+        with open(path) as f: t = json.load(f).get(serial)
+    except (FileNotFoundError, ValueError):
+        return None
+    if not t: return None
+    fk = min(t, key=lambda k: abs(float(k) - fc_hz / 1e6)); row = t[fk]
+    k = min(row, key=lambda k: abs(float(k) - float(nominal)))
+    return float(row[k]) if abs(float(k) - float(nominal)) < 0.05 else None
+
+
 def step_down(g, floor=0.0):
     lower = [s for s in R820T_STEPS if s < g - 1e-6 and s >= floor - 1e-6]
     return lower[-1] if lower else g
@@ -153,8 +172,10 @@ class Worker:
                     continue
                 if d != 0 or not c.get("stepdown", True) or clip <= 1e-4 or gain <= floor + 1e-6 or _try == 4: break
                 gain = step_down(gain, floor)
+            meas = measured_gain(self.serial, r.gain, float(r.freq)) if (int(r.direct) == 0 and r.gain is not None) else None
             rec.update({"fc_hz": float(r.freq), "fc_req_hz": f, "rate_hz": float(r.rate), "direct": int(r.direct),
-                        "gain_db": r.gain, "gain_req_db": c.get("gain_db"), "gain_floor_db": floor, "gain_attempts": attempts,
+                        "gain_db": r.gain, "gain_db_is": "NOMINAL step label (librtlsdr cached echo), not a measured gain",
+                        "gain_measured_db": meas, "gain_req_db": c.get("gain_db"), "gain_floor_db": floor, "gain_attempts": attempts,
                         "xtal_hz": self.xtal_hz, "agc_commanded": 0, "opens": self.opens, "reopens": self.reopens,
                         "n_retunes": getattr(r, "n_retunes", None), "stream_open_t": self.stream_open_t.get(d),
                         "rep": {k: rep.get(k) for k in ("clean", "short_buffers", "forced_deadline", "rate_error_ppm", "received") if rep and k in rep}})
