@@ -85,6 +85,15 @@ held meanwhile. At 23:50Z NANO1's watermark carried the comb only (SDP0 leg off)
 source on SDP2, `ts2phc.pulsewidth 5000000`, then the acceptance test. Side effect to know: `sdpin` releases its EXTTS request
 on exit, so the pin dump now reads SDP2 `0 0`; the ts2phc restart re-requests it.
 
+## Superseded plan (2026-10-05, Bob via the lead)
+
+**A PPS IN is for COMPARISON to other clocks, never for steering the PHC.** MadHat's PHC will be steered by bbgld from its own
+X20P over EXTINT/TIM-TM2 (SDP0 PPS out → X20P EXTINT, wired), as NewHat is; **ts2phc on SDP2 retires and is NOT restarted.** So
+the 5.000 vs 5.020 ms pulsewidth stops mattering, and the SDP2 stray edge becomes a defect of the comparison arm, not a
+prerequisite for discipline. It is still worth chasing because the same GNSSDO+ PPS reaches the **X310** through the tee — if
+the stray is on the GNSSDO+ output, X310 `set_time_next_pps` work is exposed. Next test: tee removed, bare GNSSDO+ output read
+with `sdpin` (EXTTS only, no servo). The PHC stays held at +27,892 ppb until `bbgld --steer` takes it (needs the X20P on USB).
+
 ## Lessons
 
 1. **Six hours to notice, and only by accident.** A continuous RF watermark proof (the proposed `bbgad@watermark` observer)
