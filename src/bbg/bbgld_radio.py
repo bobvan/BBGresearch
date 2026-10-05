@@ -58,15 +58,22 @@ def measured_gain(serial, nominal, fc_hz, path=None):
     steps are monotonic but their labels are not -- bottom four steps 9.2 dB total, the rest +3 to +5.6 dB above nominal,
     49.6 compresses below 48.0).  Table: {"<serial>": {"<fc_MHz>": {"<nominal>": measured_dB}}}; nearest tabulated tune.
     Returns None when untabulated -- cross-gain level comparisons are then good to about +-3 dB, and the sidecar says so."""
+    # Caleb's table semantics: values are RELATIVE TO THAT DONGLE'S 0.0 STEP (not absolute conversion gain); a null value
+    # marks a step measured as unusable (49.6 compresses); "_"-prefixed keys are metadata.  Returns (value, tabulated_MHz),
+    # the tune recorded so an extrapolation from 50 MHz to UHF is visible in the sidecar rather than silent.
     path = path or GAIN_TABLE
     try:
         with open(path) as f: t = json.load(f).get(serial)
     except (FileNotFoundError, ValueError):
-        return None
-    if not t: return None
-    fk = min(t, key=lambda k: abs(float(k) - fc_hz / 1e6)); row = t[fk]
+        return None, None
+    if not isinstance(t, dict): return None, None
+    tunes = [k for k in t if not k.startswith("_")]
+    if not tunes: return None, None
+    fk = min(tunes, key=lambda k: abs(float(k) - fc_hz / 1e6)); row = {k: v for k, v in t[fk].items() if not k.startswith("_")}
+    if not row: return None, None
     k = min(row, key=lambda k: abs(float(k) - float(nominal)))
-    return float(row[k]) if abs(float(k) - float(nominal)) < 0.05 else None
+    if abs(float(k) - float(nominal)) >= 0.05 or row[k] is None: return None, float(fk)
+    return float(row[k]), float(fk)
 
 
 def step_down(g, floor=0.0):
@@ -172,10 +179,13 @@ class Worker:
                     continue
                 if d != 0 or not c.get("stepdown", True) or clip <= 1e-4 or gain <= floor + 1e-6 or _try == 4: break
                 gain = step_down(gain, floor)
-            meas = measured_gain(self.serial, r.gain, float(r.freq)) if (int(r.direct) == 0 and r.gain is not None) else None
+            meas, meas_mhz = measured_gain(self.serial, r.gain, float(r.freq)) if (int(r.direct) == 0 and r.gain is not None) else (None, None)
             rec.update({"fc_hz": float(r.freq), "fc_req_hz": f, "rate_hz": float(r.rate), "direct": int(r.direct),
                         "gain_db": r.gain, "gain_db_is": "NOMINAL step label (librtlsdr cached echo), not a measured gain",
-                        "gain_measured_db": meas, "gain_req_db": c.get("gain_db"), "gain_floor_db": floor, "gain_attempts": attempts,
+                        "gain_above_min_db": meas, "gain_above_min_tabulated_at_mhz": meas_mhz,
+                        "gain_above_min_is": "measured gain ABOVE this dongle's 0.0 step at the nearest tabulated tune; comparable "
+                                             "within one dongle at one tune only; null = untabulated (cross-gain levels +-3 dB)",
+                        "gain_req_db": c.get("gain_db"), "gain_floor_db": floor, "gain_attempts": attempts,
                         "xtal_hz": self.xtal_hz, "agc_commanded": 0, "opens": self.opens, "reopens": self.reopens,
                         "n_retunes": getattr(r, "n_retunes", None), "stream_open_t": self.stream_open_t.get(d),
                         "rep": {k: rep.get(k) for k in ("clean", "short_buffers", "forced_deadline", "rate_error_ppm", "received") if rep and k in rep}})
