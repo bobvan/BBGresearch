@@ -20,6 +20,13 @@ PRE-REGISTERED (vendor claim, doclib nesdr-smart-sdr): the SMArt v5 does "HF rec
 ... with direct sampling", range "down to 100kHz", and "HF SNR improved by up to 15dB" vs an
 RTL-SDR v3. So NESDR1 direct=1 should be LIVE across 0.5-14 MHz. Dying above ~1 MHz contradicts the
 vendor, which is what makes it a fault rather than a limit.
+
+⚠ METHOD LIMIT, MEASURED 2026-10-05 (Caleb, BBG1 on TimeHat): ON A 50 OHM LOAD THIS TEST CANNOT SEPARATE WIRED FROM
+UNWIRED.  Direct sampling has no gain stage, so a terminated input's thermal noise is far below 1 LSB of the 8-bit
+converter: BBG1 read 1 code / 0.71 LSB / peak 0.0055 at every tune 1-14 MHz on BOTH branches -- bit-identical to BBG0's
+known-UNWIRED branch.  The 2026-09-27 sweeps that worked had a WHIP on (an antenna always supplies signal).  So a
+liveness verdict needs a STIMULUS: an antenna, or the generator through a known pad.  A 'STUCK' on a load is a null, not
+a negative; the summary line's 'NONE' must not be recorded as the branch.
 """
 import sys, argparse
 
