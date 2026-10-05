@@ -75,8 +75,12 @@ the comb leg, hence PPS leaks over the EXTTS threshold now while the comb no lon
 **still 35 events, stray at +172 µs** — not monotonic (143 → 196 → 172), so not a steady-drift clock. Arithmetic then excludes
 BOTH PHC outputs: the GNSSDO edge sits at .999703 in PHC time, so SDP0's PPS (fires at the PHC second) would appear +297 µs after
 it, not +172; and .999875 is not on the comb's 15.625 µs edge grid (63.99 periods). **The stray is on the GNSSDO+ PPS line
-itself**, wandering 140–200 µs after the rising edge, absent before 16:32Z. Remaining suspect: an unpowered TICC/Arduino input
-still cabled to the GNSSDO+ PPS tee (asked); the X310's leg of the tee was present throughout. And the pulse is **5.000 ms wide where `ts2phc.conf` declares 5,020,000 ns**: the
+itself**, wandering 140–200 µs after the rising edge, absent before 16:32Z. Bob then removed the SDP0 → 3 dB watermark leg too (23:50Z; SDP0 → X20P EXTINT only): **still 35 events, stray at +166 µs**.
+SDP0's wiring is fully excluded, as the arithmetic said. The stray is on the **GNSSDO+ PPS line or the i210's SDP2 input**,
+wandering 140–200 µs after the rising edge, since 16:32Z. Not resolvable from the host; tomorrow: (1) GNSSDO+ front-panel
+lock status; (2) GNSSDO+ PPS straight into SDP2 with the tee removed — stray gone → tee/X310 leg, stray stays → GNSSDO+ output or
+i210 input, then the powered TICC as the probe; (3) `ts2phc.pulsewidth 5000000`; (4) restart and acceptance test. PHC stays
+held meanwhile. At 23:50Z NANO1's watermark carries the comb only (SDP0 leg off) until Bob reconnects it. And the pulse is **5.000 ms wide where `ts2phc.conf` declares 5,020,000 ns**: the
 `ts2phc-pulsewidth-midpoint` trap, present before today. **ts2phc stays stopped; PHC stays held.** Tomorrow's fix: one PPS
 source on SDP2, `ts2phc.pulsewidth 5000000`, then the acceptance test. Side effect to know: `sdpin` releases its EXTTS request
 on exit, so the pin dump now reads SDP2 `0 0`; the ts2phc restart re-requests it.
