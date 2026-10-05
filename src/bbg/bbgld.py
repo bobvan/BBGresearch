@@ -709,7 +709,10 @@ class RadioManager:
 
     def _send_capture(self, r, run):
         it, t = run["item"], run["tunes"][run["i"]]
-        keep = bool(t.get("keep")) or (it.keep_every_k > 0 and it.cycles % it.keep_every_k == 0)
+        # keep_every_k by the UTC GRID SLOT, not by a run-local cycle counter (Survey, 2026-10-05): a counter resets on a
+        # restart and slips on a skipped slot, so two sites' keep cycles drift apart; the slot index is the clock's.
+        slot = int(run["t0"] // it.period_s) if it.grid_utc else it.cycles
+        keep = bool(t.get("keep")) or (it.keep_every_k > 0 and slot % it.keep_every_k == 0)
         cid = f"{it.id}:{it.cycles}:{run['i']}"
         cmd = {"cmd": "capture", "id": cid, "fc_hz": t["fc_hz"], "rate_hz": t.get("rate_hz", it.rate_hz), "direct": t["direct"],
                "gain_db": t.get("gain_db", it.gain_db), "nsamp": t.get("nsamp", it.nsamp), "label": t.get("label"), "item": it.id,
