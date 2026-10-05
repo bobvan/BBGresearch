@@ -93,8 +93,10 @@ On MadHat the u-blox EXTINT timestamps the PHC's own SDP0 PPS. In bbgld's dense 
 - **NewHat, 07:34:57Z the same day (candidate cause).** A single TIM-TM2 sample read +100,000,012 ns with accEst 15.
   tm2servo fed it to its PI, and NewHat's PHC then ran with millisecond errors and ~100 ppm swings until 14:48Z. That
   is 11,416 samples over 100 µs in 134 runs. The signature matches §3: one sample, a plausible accEst, a sub-second
-  offset. **Nothing on NewHat records a re-arm at that minute:** no journal entries and no file writes. So the
-  mechanism is a candidate, not a finding. **Any NewHat capture between 07:35 and 14:48Z on 10-05 has an invalid
+  offset. **Nothing on NewHat records a re-arm at that minute:** no journal entries and no file writes. **Survey confirms (22:00Z) that
+  nothing of hers opened NewHat's PHC or pins that day**, because run12b's nightscan never opens /dev/ptp0. So a re-arm is
+  now the LESS likely cause, and the event is **unexplained**. Her run12b adj record shows the excursion independently:
+  +26.22 ppm at 07:31:04Z, then −77.0 ppm at 07:35:04Z, with an extreme of 4,525 ppm. **Any NewHat capture between 07:35 and 14:48Z on 10-05 has an invalid
   watermark epoch.**
 
 **Rule that follows (derived).** On a host whose GNSS EXTINT timestamps the PHC's own PPS, any SDP0 release or re-arm
