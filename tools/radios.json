@@ -23,7 +23,7 @@
    "kind": "rtl",
    "lock": ".radio-rtl-BBG1.lock",
    "direct_branch": 2,
-   "direct_branch_basis": "assumed: matched pair/same model as BBG0; not independently branch-tested",
+   "direct_branch_basis": "MEASURED 2026-10-05 adcsweep on TimeHat with a 5 MHz / -38.0 dBm stimulus (generator via pad B 29.84 dB): direct=2 LIVE at 4.5/5.0/5.5 MHz (55-57 codes, ~40 LSB rms, peak 0.34 FS), stuck at 3/7/10 (outside the DDC passband); direct=1 stuck at every tune. (Before: assumed from BBG0.)",
    "desc": "RTL-SDR Blog (2026), matched pair with BBG0. Direct-sampling capability as BBG0 -- see that entry."
   },
   "rtl-BBG2": {

@@ -110,5 +110,12 @@ if args.control != "none":
     else:
         print(f"   control {args.control} not swept (not attached or not in --serial/--branches)")
 for s in args.serial:
-    live = [b for b in args.branches if all(res.get((s, b, t), (0,))[0] >= 8 for t in TUNES if (s, b, t) in res) and any((s, b, t) in res for t in TUNES)]
-    print(f"   {s}: branches LIVE at every tune -> {live if live else 'NONE'}   (record in radios.json direct_branch with basis 'adcsweep <date>')")
+    # A branch is WIRED if it is live at ANY tune: with a stimulus (a tone, or an antenna) a live branch lights up only where
+    # the DDC passband covers signal, so 'live at EVERY tune' (the old rule) failed a correctly wired branch under a single
+    # tone (BBG1, 2026-10-05).  A branch stuck at every tune is UNWIRED *only if a stimulus was present* -- on a 50 ohm load a
+    # wired branch is stuck too (see the method limit in the docstring).
+    swept = [b for b in args.branches if any((s, b, t) in res for t in TUNES)]
+    wired = [b for b in swept if any(res.get((s, b, t), (0,))[0] >= 8 for t in TUNES)]
+    quiet = [b for b in swept if b not in wired]
+    print(f"   {s}: WIRED (live at some tune) -> {wired if wired else 'none'};  stuck everywhere -> {quiet if quiet else 'none'}"
+          + ("  [stuck-everywhere means UNWIRED only if a stimulus was on the input]" if quiet else ""))
