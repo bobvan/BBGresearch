@@ -1,5 +1,14 @@
 # MadHat, 2026-10-05: the injected comb masks PN511 at UHF, and re-arming the PPS fakes a TIM-TM2 sample
 
+> **AMENDED 2026-10-05 22:00Z, the same day (Survey's check against run11).** The headline is narrower than the title.
+> **run11 had the comb ON too** (NANO1, "the TV antenna", same recorded pads) and gave **14–17σ at 100 % of fields** on
+> ch19/23/24/25/33/34/35, **ch33 included**. So the comb alone cannot explain today's null. Today's ATSC level with the
+> comb at 1 Hz is ADC peak **0.29 at 40.2 dB** gain. run11 read **0.13–0.29 at 29.7 dB with the comb on**. That puts
+> today's feed **roughly 10 dB weaker against an unchanged comb** (derived, ±3 dB: peak, mixed signals, cross-gain).
+> The supportable claim names its configuration: *on MadHat's current UHF feed, at gain 40.2, the comb removes the field
+> sync on ch24.* **The feed is the suspect.** Bob moved BBG3 and then NANO1 onto "the UHF TV antenna", and nobody recorded
+> whether that is run11's feed. The A/B itself stands.
+
 **Confidence:** measured (both A/B results). The NewHat attribution in §3 is a **candidate**, not established.
 
 ## Conditions
