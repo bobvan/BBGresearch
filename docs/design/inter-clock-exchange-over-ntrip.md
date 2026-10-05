@@ -108,3 +108,59 @@ is on the TV feed), logged as common-view pairs; BBG-TXC into the KF last.
   the caster is purpose-built: `src/bbg/bbgnd_caster.py`, a minimal NTRIP caster that accepts SOURCE (v1) / POST (v2) pushes
   and serves GET subscribers and a sourcetable — PePPAR-Fix's `scripts/ntrip_caster.py` as reference. It is the first
   piece of bbgnd.
+
+## 9 · Position privacy — clocks trust bbgnd with position, never each other (Bob's question, 2026-10-05)
+
+**Bob:** *"Any bbgld that sends raw GNSS observations is giving up its position. Can clock A benefit from the observations
+of clock B without knowing B's location? Can clocks trust bbgnd with position, but not be required to disclose it to each
+other?"* **Yes, to both** (derived, not yet built). GNSS corrections settled the same question: an OSR service ships
+observations, which describe a place, and an SSR service ships satellite clock and orbit states, which describe
+the satellite. Peers exchange only SSR-style **transmitter states**. Only bbgnd sees **observations**.
+
+**What leaks position.** The table in §1 understated this.
+
+| content | leaks the sender's position? | why |
+|---|---|---|
+| raw GNSS MSM (1077…) | **yes, to metres** | anyone with broadcast ephemerides can solve for position from pseudoranges |
+| raw per-SoOP arrivals `z_i = tx_i + d_i/c + rx_i + clk` | **yes** | public licence records give the transmitter positions. Differences `z_i − z_j` are TDOAs, so three transmitters with angular spread give a **multilateration fix**. This is the positioning corollary, used against the sender. How well depends on the sender's HDOP: co-sited full-power towers reveal almost nothing, and scattered LPTV reveals a lot. |
+| transmitter-clock correction BBG-TXC `c_i` | **no** | it is a property of the transmitter. The sender removed its own `d_i/c` before sending, and nothing in `c_i` is a function of where the sender is |
+| per-satellite clock offset (CGGTTS `REFSYS`-style: my clock − GPS time, per SV, geometry removed with my own position) | **no** | the time community's position-free form of GNSS common view. Exchange this, **never** the header that carries coordinates |
+| heartbeat (BBG-HB) | no | reporter label, GPS stamp, phase, code version, arm count (checked against `rtcm1313.hb_encode`) |
+| NTRIP sourcetable `STR` | no | `bbgnd_caster` writes lat/lon `0.00` and no country (checked). Keep it that way; a standard caster fills them in |
+| the TCP connection itself | GeoIP-coarse, **to the caster only** | clocks initiate every connection (§8), so peers never learn each other's addresses. Bob's connection-direction decision gives this for free |
+
+**The flow that keeps it.**
+1. **Clock → bbgnd, private.** Raw GNSS MSM and raw SoOP arrivals go to a **per-clock upload mount that only bbgnd may
+   read**. bbgnd holds every site's surveyed position, which is the trust Bob described. It is a NEVER row for the repo
+   and stays on bbgnd's host.
+2. **bbgnd → metro, public to members.** bbgnd runs the network solve and publishes **BBG-TXC transmitter states** for the
+   metro. It may also publish **per-clock offsets** (clock X − UTC via GPS), which are position-free, so a clock can see
+   where its peers stand without seeing where they are.
+3. **Clock in outage.** It applies `c_i` to its own arrivals, using its **own** position, which it knows: `clk_A = z_A,i −
+   c_i − d_A,i/c − rx_A,i`. This carries the same information as direct common view with a GNSS-good B. A loses nothing.
+4. **Peer to peer, optional.** A clock may publish its **own** BBG-TXC, computed with its own position. That is still
+   position-free, so a metro without a bbgnd can run peer to peer.
+
+**What A gives up: auditing B.** A cannot check B's raw observations, so A depends on whoever made `c_i`. That makes bbgnd
+a trust anchor, which the design already accepts: at least two bbgnd per metro, so two detect a disagreement and three
+resolve it. A also keeps its own consistency gate (§5). A forged `c_i` is an attack on time, not on privacy, and §5
+covers it.
+
+**Residual leaks, bounded.**
+- **The transmitter set.** A clock's own TXC covers the transmitters it can hear, which places it in a coverage area.
+  That is a metro-sized region, and it vanishes when bbgnd publishes the aggregated network solve instead of
+  per-contributor streams. Prefer the aggregate.
+- **An uncalibrated `rx_i`** contaminates the sender's `c_i` with its hardware delay. That is an accuracy problem, not a
+  privacy one. It is why `c_i` is only "tx-only" once receiver delay is calibrated (Caleb's remit). Until then a TXC
+  stream is honest about the sum it measured.
+- **Common view between two named peers without bbgnd** would need `d_B,i`, which is B's position. That is exactly the
+  exchange this design forbids. Route it through bbgnd's per-clock offsets instead.
+
+**To build, in order.**
+- Caster ACLs: per-mount read rights, so upload mounts are bbgnd-only. Today `bbgnd_caster` serves any mount to any
+  password holder, which is fine for heartbeat-only traffic and not for observations.
+- The BBG-TXC and per-clock-offset payloads.
+- Never relay MSM to a metro mount.
+
+A checklist line for any new message type: *could a receiver of this, plus public data, solve for the sender's position?*
+If so, it goes on an upload mount, never a metro mount.
