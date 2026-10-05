@@ -129,6 +129,9 @@ Table 1-2; only the I350 has one), so on the current card there is nothing to re
    driver work. Until the board exists, the same sensor taped to the I210-T1's crystal is the interim
    (`docs/reference/host-commissioning.md`, PHC section).
 
+   *Role clarified 2026-10-05 (Bob):* while GNSS is applied the servo's `adj` is a better thermometer of the crystal
+   than any sensor; this sensor earns its place in **holdover**, where `adj` measures nothing and a temperature is what
+   predicts the frequency (at the measured 239 ppb/°C), and in separating thermal from non-thermal kicks.
 2. **An adjacent resistive PWM heater, thermally coupled to the same oscillator** (Bob's idea). Not an oven —
    a small heater the daemon can use to *steer the crystal's frequency* by a few ppm when ambient parks the
    PHC's correction on or near a null it should avoid, or holds it off a null it wants:

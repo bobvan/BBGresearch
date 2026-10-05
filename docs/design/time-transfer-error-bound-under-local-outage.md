@@ -101,3 +101,7 @@ X310, both scripts on the same captures (Caleb's plan, `papers/calibration-write
 above the 20 ns target" statement above stands as an **upper bound on our ignorance, not a measured disagreement**; if
 the session collapses the spread to a few ns, the X310 rung's floor returns to its 1–3 ns repeatability. It bears on
 X310 arms only: at the dongle sites each receiver's delay is calibrated against its own PHC by the injected watermark.
+
+**CLOSED 2026-10-05 (Bob):** the M600's PPS is known to misbehave at the 30–50 ns level, so the spread is attributed to
+the retired reference and the "~30 ns, above the 20 ns target" concern is withdrawn. The X310 rung's floor is the
+1–3 ns repeatability; the GNSSDO+ both-scripts session remains a cheap confirmation, not a gate.
