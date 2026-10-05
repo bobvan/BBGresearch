@@ -89,3 +89,22 @@ is on the TV feed), logged as common-view pairs; BBG-TXC into the KF last.
   heartbeats); anything needing request/acknowledgement is out of scope for this carrier.
 - Worth reading before building: their `docs/ntrip-recaster-options.md` and the production × research / correction ×
   observation matrix in `docs/local-caster-onocoy-plan.md`.
+
+## 8 · Decisions (Bob, 2026-10-05) and the connection direction, measured
+
+- **Message number 1313** for all BBG frames (sub-typed), "until we build public infrastructure; we control everything
+  until then, so moving to an assigned number is easy; a 'free' proprietary number could be assigned tomorrow — same
+  situation." Recorded caveat, for the transition: 1313 sits in the range RTCM uses for STANDARD messages (1001 upward,
+  extended over the years — e.g. the 1300-series coordinate-transformation messages), so the same could-be-assigned risk
+  exists in principle; what makes it safe now is the same thing Bob names — every producer and consumer is ours. The
+  number is one constant in one module.
+- **The caster runs on gt.** Later it is bbgnd's front door on a public IP.
+- **Every connection is initiated BY the BBG clock, outbound** (Bob): bbgnd/the caster sits on a public address and
+  accept()s; bbgld never accept()s anything from outside. A clock is an NTRIP *server* PUSHING its frames to the caster
+  (outbound) and an NTRIP *client* pulling its peers' mountpoints (outbound). This reverses §7's str2str pull design,
+  which would have needed the caster to connect INTO each clock.
+- **Measured on gt:** the installed RTKLIB `str2str` can push (`-out ntrips://`, as the gt relays already do) but as a
+  caster (`-in ntripc://`) it **accepted 0 of 4,096 pushed bytes** — it serves subscribers, it does not take sources. So
+  the caster is purpose-built: `src/bbg/bbgnd_caster.py`, a minimal NTRIP caster that accepts SOURCE (v1) / POST (v2) pushes
+  and serves GET subscribers and a sourcetable — PePPAR-Fix's `scripts/ntrip_caster.py` as reference. It is the first
+  piece of bbgnd.
