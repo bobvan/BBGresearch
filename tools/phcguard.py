@@ -23,8 +23,8 @@ class PHCOffLimits(SystemExit):
     pass
 
 
-def off_limits_reason(markers=MARKERS):
-    for m in markers:
+def off_limits_reason(markers=None):
+    for m in (MARKERS if markers is None else markers):
         try:
             with open(m) as f:
                 return f"{m}: {(f.readline().strip() or '(no reason given)')}"
@@ -35,7 +35,7 @@ def off_limits_reason(markers=MARKERS):
     return None
 
 
-def require_writable(dev="/dev/ptp0", tool=None, markers=MARKERS):
+def require_writable(dev="/dev/ptp0", tool=None, markers=None):
     r = off_limits_reason(markers)
     if r:
         raise PHCOffLimits(f"REFUSING: {tool or os.path.basename(sys.argv[0])} would write {dev}, and this host has "
