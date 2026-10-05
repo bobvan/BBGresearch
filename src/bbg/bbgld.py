@@ -42,7 +42,11 @@ import argparse, json, os, queue, socket, subprocess, sys, threading, time
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+TOOLS = os.path.normpath(os.path.join(HERE, "..", "..", "tools"))
+# TRANSITIONAL (2026-10-05): src/ may not import tools/; until these are promoted, the exceptions are
+# tm2servo (Phc, PIServo, tm2_stream, open_raw), rtldirect, radiolock, nightscan (plan, set_gain), and the
+# registry tools/radios.json.  Promotion is coordinated with the hive (those files are shared).
+sys.path.insert(0, HERE); sys.path.append(TOOLS)
 from bbgkf import BBGKalman, Arm, accest_to_sigma, prioritise, holdover_phase_sd
 
 VERSION = "2026-10-04"
@@ -773,7 +777,7 @@ class RadioManager:
         return out
 
 
-def _registry_devices(path=os.path.join(HERE, "radios.json")):
+def _registry_devices(path=os.path.join(TOOLS, "radios.json")):
     try:
         with open(path) as f: return json.load(f).get("devices", {})
     except Exception: return {}
@@ -785,7 +789,7 @@ def _pins_now():
 
 
 # ---------------------------------------------------------------- radios: registry only, when no --radios is given
-def load_radios(path=os.path.join(HERE, "radios.json")):
+def load_radios(path=os.path.join(TOOLS, "radios.json")):
     try:
         with open(path) as f:
             d = json.load(f)

@@ -23,7 +23,12 @@ buffer per capture; `stream_open_t` and `n_retunes` are recorded so the gap is v
 import argparse, json, os, socket, sys, time
 import numpy as np
 
-HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+HERE = os.path.dirname(os.path.abspath(__file__))
+TOOLS = os.path.normpath(os.path.join(HERE, "..", "..", "tools"))
+# TRANSITIONAL (2026-10-05): src/ may not import tools/; until these are promoted, the exceptions are
+# tm2servo (Phc, PIServo, tm2_stream, open_raw), rtldirect, radiolock, nightscan (plan, set_gain), and the
+# registry tools/radios.json.  Promotion is coordinated with the hive (those files are shared).
+sys.path.insert(0, HERE); sys.path.append(TOOLS)
 WORKER_VERSION = "2026-10-04"
 R820T_STEPS = [0.0, 0.9, 1.4, 2.7, 3.7, 7.7, 8.7, 12.5, 14.4, 15.7, 16.6, 19.7, 20.7, 22.9, 25.4, 28.0, 29.7,
                32.8, 33.8, 36.4, 37.2, 38.6, 40.2, 42.1, 43.4, 43.9, 44.5, 48.0, 49.6]
