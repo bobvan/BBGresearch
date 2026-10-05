@@ -146,3 +146,13 @@ The tuner path at VHF is far hotter than the direct path at MF, and the two pads
 tuner-only node needs the comb shaped — less at VHF, more at UHF — before any antenna goes near it**; a flat pad
 trades the MF rail for a VHF one. This is the antenna-leg pad decision seen from the comb's side (credit: Survey).
 
+
+## 2026-10-05 — the comb level that PROVES the watermark is not the one that leaves the SoOP usable (the lead, MadHat/NANO1)
+
+At UHF on MadHat the injected comb took ~40 % of NANO1's ADC peak at gain 40.2 and **masked ATSC PN511**: ch24 field sync went
+2 → 17 → 2 fields across a comb-on / comb-off / comb-on A/B (`docs/measurements/2026-10-05-madhat-comb-masks-pn511-and-pps-rearm-fakes-tm2.md`).
+This is the within-vs-between question (CLAUDE.md, *set the comb/source LEVEL*) at the system level: a level chosen to make the
+comb unmistakable eats the converter's headroom and the SoOP's SNR. The budget needs an explicit **ceiling** per band — comb
+total ≤ a stated fraction of ADC peak at the operating gain — not just a detection floor. Caleb's BBG1 figures for a direct-sampling
+Blog V3 (0 dBFS ≙ −27.2 dBm, clip −27.9 dBm, floor −144.7 dBm/Hz) are the converter side of that budget at HF; the tuner side needs
+the same per-gain numbers (BBG1's measured gain table, `tools/gain-table.json`).
