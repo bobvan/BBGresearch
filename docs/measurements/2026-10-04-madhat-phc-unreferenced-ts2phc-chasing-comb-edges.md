@@ -80,7 +80,7 @@ SDP0's wiring is fully excluded, as the arithmetic said. The stray is on the **G
 wandering 140–200 µs after the rising edge, since 16:32Z. Not resolvable from the host; tomorrow: (1) GNSSDO+ front-panel
 lock status; (2) GNSSDO+ PPS straight into SDP2 with the tee removed — stray gone → tee/X310 leg, stray stays → GNSSDO+ output or
 i210 input, then the powered TICC as the probe; (3) `ts2phc.pulsewidth 5000000`; (4) restart and acceptance test. PHC stays
-held meanwhile. At 23:50Z NANO1's watermark carries the comb only (SDP0 leg off) until Bob reconnects it. And the pulse is **5.000 ms wide where `ts2phc.conf` declares 5,020,000 ns**: the
+held meanwhile. At 23:50Z NANO1's watermark carried the comb only (SDP0 leg off). **Superseded 01:55Z (Survey, measured lsusb/eeprom; wiring per Bob):** NANO1 is off MadHat, BBG3 is the only RTL-SDR, the UHF TV antenna is on the watermark divider with 13 dB on SDP1 and the 3 dB SDP0 leg back in; Survey's BBG3 first light carries the RF proof. PHC still held, ts2phc still stopped. And the pulse is **5.000 ms wide where `ts2phc.conf` declares 5,020,000 ns**: the
 `ts2phc-pulsewidth-midpoint` trap, present before today. **ts2phc stays stopped; PHC stays held.** Tomorrow's fix: one PPS
 source on SDP2, `ts2phc.pulsewidth 5000000`, then the acceptance test. Side effect to know: `sdpin` releases its EXTTS request
 on exit, so the pin dump now reads SDP2 `0 0`; the ts2phc restart re-requests it.
