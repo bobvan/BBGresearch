@@ -154,6 +154,7 @@ DEFAULT_POLICY = {
     "recover_consistent_n": RECOVER_CONSISTENT_N,
     "recover_gate_sigmas": 3.0,
     "acquire_done_bias_sd_ns": 50.0,              # a SoOP arm counts as warm below this
+    "steady_without_arms_s": 600.0,               # with NO SoOP arms declared, GNSS good this long = STEADY
 }
 
 
@@ -197,6 +198,9 @@ class Executive:
                 self._go("HOLDOVER", f"EXTINT age {extint_age_s} s" if extint_age_s is not None else "EXTINT lost", now)
             elif self.phase == "ACQUIRE" and soop_bias_sds and min(soop_bias_sds) < p["acquire_done_bias_sd_ns"]:
                 self._go("STEADY", "a SoOP arm is warm", now)
+            elif self.phase == "ACQUIRE" and not soop_bias_sds and now - self.since >= p["steady_without_arms_s"]:
+                # 2026-10-05 MadHat: with no SoOP arms the old rule could never fire, so the page read ACQUIRE forever.
+                self._go("STEADY", f"GNSS good for {p['steady_without_arms_s']:.0f} s; no SoOP arms declared to warm", now)
         elif self.phase == "HOLDOVER":
             if have_extint:
                 self._go("RECOVER", "EXTINT returned; validating against the arms", now)
@@ -1376,6 +1380,8 @@ def _selftest_daemon():
     assert ex.step(1.0, None) == "COLD"
     assert ex.step(2.0, 0.5) == "ACQUIRE"
     assert ex.step(3.0, 0.5, None, [1e4]) == "ACQUIRE" and ex.step(4.0, 0.5, None, [10.0]) == "STEADY"
+    exn = Executive(now=0.0); exn.step(1.0, 0.5)                         # no SoOP arms at all (MadHat today)
+    assert exn.step(500.0, 0.5, None, []) == "ACQUIRE" and exn.step(602.0, 0.5, None, []) == "STEADY"
     assert ex.step(100.0, 30.0) == "HOLDOVER" and not ex.may_steer() and ex.survey_weight() == 0.0
     assert ex.step(200.0, 0.5) == "RECOVER"
     for i in range(9): assert ex.step(201.0 + i, 0.5, (1.0, 2.0)) == "RECOVER"

@@ -370,3 +370,16 @@ and publishes the **age of the last EXTINT**, so a stuck thread shows as a growi
 line; (5) the receiver is opened by its **by-id** path, which survives re-enumeration. Generalisation for the daemon
 proper: **the owner of the PHC must expose the age of its own error signal**, or the clock it steers can free-run for
 days behind a green light. Same lesson as `ts2phc-silent-failure`, one layer up.
+
+### 2026-10-05 — choose gains by REPLAYING the dense log, not by intuition (MadHat, bbgld)
+
+With bbgld steering MadHat's i210 from the X20P (kp 0.704, ki 0.256), 2,775 s of the dense EXTINT log were replayed through
+candidate PI gains: the per-step disturbance is `D[k] = Δφ[k] + g·f[k]` (g = 0.9945 ns/s per ppb), and each candidate servo
+is run against it. **The replay reproduces the live servo** (phase rms 6.09 vs 6.17 ns measured; sample-to-sample adj
+jitter 4.54 vs 4.61 ppb), so it predicts the others: kp/ki 0.4/0.08 → 10.7 ns; 0.2/0.02 → 28 ns; 0.1/0.005 → 75 ns;
+tm2servo's 0.044/0.001 → **211 ns rms, 730 ns peak**. The lead had proposed softening the gains because the adj looked
+noisy (17 ppb sd — but that was the slow wander; the sample-to-sample jitter is 4.6 ppb). The data says the opposite: on
+this oscillator the disturbance is large at short τ and only a fast loop holds the phase. Keep 0.704/0.256 on MadHat.
+**Method, to keep:** gains are a function of THIS oscillator's disturbance spectrum, which the dense log contains; replay
+it, never transplant gains between hosts (NewHat's attic i210 will want its own replay). The comb inherits 4.6 ppb of
+second-to-second frequency jitter at these gains — a number to carry into watermark analyses on MadHat.
