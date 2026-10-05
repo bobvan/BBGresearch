@@ -240,11 +240,12 @@ class Worker:
                         if g is not None and self.set_gain is not None: self.set_gain(r, g)
                     else:
                         call = 0
+                    seg_gain = r.gain     # the gain IN FORCE for this segment (the sidecar used to log the last-set one)
                     start = call + inflight + settle
                     while st["total"] < start + n:
                         if time.time() > deadline: st["forced"] = True; return
                         time.sleep(0.005)
-                    segs.append((float(_lib.rtlsdr_get_center_freq(r.dev)), start, n, call))
+                    segs.append((float(_lib.rtlsdr_get_center_freq(r.dev)), start, n, call, seg_gain))
             finally:
                 done.set()
                 for _ in range(100):
@@ -275,13 +276,16 @@ class Worker:
             raw, segs, rep = self._session(r, [(float(t["fc_hz"]), int(t.get("nsamp", 1 << 21)), (t.get("gain_db", gain) if d == 0 else None)) for t in tunes], rate, settle_s)
             out = []
             day = time.strftime("%Y%m%d", time.gmtime(sess["t_start"])); os.makedirs(os.path.join(self.spool, day), exist_ok=True)
-            for t, (fc, start, n, call) in zip(tunes, segs):
+            for i_seg, (t, (fc, start, n, call, seg_gain)) in enumerate(zip(tunes, segs)):
                 seg = raw[2 * start: 2 * (start + n)]
                 rec = {"id": f"{cid}:{t.get('label')}", "device": self.device, "serial": self.serial, "label": t.get("label"),
                        "item": c.get("item"), "cls": c.get("cls"), "keep": bool(c.get("keep", False)) or bool(t.get("keep")),
-                       "fc_hz": fc, "fc_req_hz": float(t["fc_hz"]), "rate_hz": rate, "direct": d, "gain_db": r.gain,
+                       "fc_hz": fc, "fc_req_hz": float(t["fc_hz"]), "rate_hz": rate, "direct": d, "gain_db": seg_gain,
                        "gain_db_is": "NOMINAL step label (librtlsdr cached echo), not a measured gain", "xtal_hz": self.xtal_hz,
                        "session_id": sess["session_id"], "sample_index_since_session": start, "retune_call_index": call,
+                       "retunes_before": i_seg,
+                       "retune_shift_note": "MEASURED 2026-10-05 (BBG3): each set_center_freq in a session shifts the sample "
+                                            "timeline by ~1.0 us, deterministic to ~+-5 ns -- a constant per retune, absorbed in an arm's bias",
                        "nsamp": len(seg) // 2, "adj_ppb": c.get("adj_ppb"), "pins": c.get("pins", read_pins()),
                        "bench_state_id": c.get("bench_state_id"), "host": socket.gethostname(), "worker_version": WORKER_VERSION,
                        "t_session_start": sess["t_start"], "session_rep": rep, "opens": self.opens}

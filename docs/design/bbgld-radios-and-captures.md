@@ -279,3 +279,35 @@ sidecar says so and records `stream_open_t`); the checksummed spool→card→off
 clip check as its own item (R4); the watermark observer's per-leg expectation (R5); the X310/Cloud-IQ worker kinds
 (the worker is RTL-only); systemd units. Observed in the smoke run and worth watching on hardware: under an unrealistic
 ~12 fake captures/s the EXTINT thread once stalled > 10 s and the executive went HOLDOVER → RECOVER → STEADY as designed.
+
+## 11 · R1 implemented narrowly, and two measurements from it (lead, 2026-10-05, BBG3 on MadHat)
+
+`capture_seq` runs ONE `read_async` session across retunes (small buffers bound in-flight samples to 64 ms; settle
+counted in samples from the retune call; cancel off-callback with a deadline) and gives every segment its index since
+session start; schedule items with `seq: true` run a whole cycle as one session. Measured with the HF comb (carrier-
+dominant at 5 MHz) at both ends of HF → X → HF sessions, 4 s segments, 2.048 MS/s:
+
+| session | round-trip epoch closure | in-segment control (no retune) |
+|---|---|---|
+| retune to the SAME 5 MHz and back | −2,022 ns | −12 ns |
+| HF 5 → 7.5 → 5 MHz | −2,029 ns | −4 ns |
+| HF 5 → ATSC ch24 → 5 MHz (×2) | −1,941 / −1,947 ns | +7 / 0 ns |
+
+**Every `rtlsdr_set_center_freq` inside a session shifts the sample timeline by ~1.0 µs (~2 samples), deterministic to
+~±5 ns** — even a retune to the same frequency; UHF round trips differ from HF ones by ~80 ns. The dongle's scale error
+varied +48…+179 ppb across these sessions (warm-up after fresh opens) without moving the closure. Samples are not lost
+(a lost buffer would be 16 ms); the likely cause is the RTL2832 resampler/decimator re-initialising on reprogramming. For
+a timing arm the shift is a constant per retune pattern and goes into the bias; a closure that drifts from its learned
+constant is a health failure (bbgad@pn511 checks it each session).
+
+**Conventions, pinned two ways:** real-data closure leaves a mirror pair; a synthetic comb with a known delay breaks the
+tie — the odd-harmonic phase estimator returns τ = +delay (mod T/2 = 15.625 µs), and the dongle's true sample rate is
+`fs·(1 − ε)` with ε = harmonic-fit slope − 1 (a fast sample clock makes RF lines appear LOW; the GLOSSARY ε_scale row
+warns about exactly this sign).
+
+**First use, and an open question:** `src/bbg/bbgad_pn511.py` builds the ATSC field-sync arm on these sessions (epoch from
+the HF comb, field arrivals in the ATSC segment against an EXACT global field grid T = 313·832/RS, cross-session unwrap of
+the station-train phase mod 15.625 µs). On BBG3 with the TV antenna it detected **no field sync** on ch19/24/33/34 (best
+6.0–8.1σ at UHF gain 43.9; 8-VSB plateau only +0.4…+2.5 dB above the out-of-channel floor, pilot visible at +25 dB) —
+against 14–17σ on NANO1 with the same antenna in run11. Whether BBG3 is weak at UHF or the chain is at fault is asked of
+Survey's run12b data; the arm is NOT deployed until a receiver on MadHat detects field sync.
