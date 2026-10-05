@@ -1,0 +1,69 @@
+# Exchanging observations and corrections between BBG clocks — over NTRIP, with RTCM 3 framing
+
+**Bob, 2026-10-05:** *"We're close to wanting to send observations, corrections, or time between MadHat and NewHat.
+NTRIP is my first guess, and I'd rather not roll it all from scratch. Maybe define some new four-digit numbers for the
+RTCM types NTRIP already carries?"*  Status: design (lead). Stack choice pending PePPAR-Fix's answer on what they run.
+
+## 1 · What actually has to cross between clocks
+
+Not time itself — time between BBG clocks rides PTP/NTS. What has to cross is what makes **common view** work:
+
+| content | from → to | used by | latency budget |
+|---|---|---|---|
+| **per-SoOP observation**: "at GPS epoch t, arm X read z ± σ against my clock, and my clock was GNSS-referenced (class)" | every BBG clock → every peer / bbgnd | the peer's KF (`observe_tx`, which bbgkf already implements for REMOTE reports) and bbgnd's network solve | seconds — transmitter clocks are slow; the GLOSSARY correction-latency budget (half a carrier cycle: ~66 s AM, 3.2 s FM) bounds the carrier-phase arms |
+| **transmitter-clock correction**: "transmitter X's clock is offset by c ± σ (and rate r) against UTC via GPS, valid at t" | a GNSS-good clock (or bbgnd) → clocks in outage | the outage clock's KF — this is the **remote GNSS** clock class | as above |
+| **raw GNSS observations** (standard RTCM MSM, e.g. 1077) | each site → peer | classic GNSS common-view time transfer between the sites — an INDEPENDENT check of the inter-site clock difference, the truth E(τ) is scored against | minutes; post-processing is fine |
+| **heartbeat / health** | all | liveness of the path itself (the lesson of every silent failure here) | 10 s |
+
+The local KF measures each arm's **sum** `tx_i + path_i`; a remote report is only useful as `tx_i` if the reporter's own
+`path_i` is calibrated (Caleb's per-receiver delay) — until then the exchange still supports common view, because a
+constant `path_i` difference between two sites is a constant in the differential.
+
+## 2 · Why NTRIP is the right carrier (agreeing with Bob)
+
+- **Existing casters and clients** — no protocol to write; HTTP-based, many-to-many through a caster (each clock is an
+  NTRIP *server* to its own mountpoint and a *client* of its peers' — base == rover, role at runtime, as in the node design).
+- **RTCM 3 framing gives us CRC-24Q, length and parsers for free**, and standard messages (MSM) for the GNSS half.
+- It is the GNSS community's own transport, which reads well in a paper: "corrections for broadcast signals, carried
+  exactly like RTK corrections".
+- What NTRIP does **not** give: authentication worth the name (v1 basic auth in clear) — so §5.
+
+## 3 · Message types — RTCM 3 proprietary block, used ONLY on our own caster
+
+RTCM 3 message types are 12-bit; **4001–4095 is the proprietary block, assigned by RTCM SC-104 to companies** (several
+are taken by receiver vendors and by IGS). Rules: (1) pick numbers verified unassigned, or apply to SC-104 for one
+company number and sub-type inside it; (2) until then, **never publish them on a public caster** (onocoy, RTK2go) where a
+collision would confuse someone else's receivers; (3) one company number with a **sub-type field** is the RTCM-idiomatic
+pattern (vendors do exactly this), so we need ONE number, not several.
+
+Draft payload (one proprietary type, sub-typed; all times GPS, all values integers with stated LSBs):
+
+| sub-type | name | fields |
+|---|---|---|
+| 1 | **BBG-OBS** | reporter id; GPS epoch (s + ns); arm id (kind + transmitter id: ATSC channel + FCC facility id, FM/AM frequency + call, PN511/pilot/comb/EXTTS); value z (ns, LSB 0.1 ns, signed 40-bit); σ (ns); reporter clock class (local GNSS / remote GNSS / remote holdover / local holdover); flags (calibrated path? watermark proven?) |
+| 2 | **BBG-TXC** | transmitter id; GPS epoch; clock offset vs UTC-via-GPS (ns); rate (ppb, LSB 0.001); σ_offset, σ_rate; reporter id and class; validity (s) |
+| 3 | **BBG-HB** | reporter id; GPS epoch; code version (git describe hash, 7 hex); executive phase; EXTINT age; arm count |
+
+Positions are **never** carried (RTCM 1005/1006 station coordinates included) — a NEVER row; site labels only.
+
+## 4 · Where it lives in the process structure
+
+- **`bbgad@exchange-out`** subscribes to bbgld's state (arm innovations/biases, executive phase) and publishes BBG-OBS /
+  BBG-TXC / BBG-HB frames to this clock's mountpoint; optionally relays the receiver's raw MSM.
+- **`bbgad@exchange-in`** is an NTRIP client of the peers' mountpoints; it turns BBG-TXC into `observe_tx` on the matching
+  arm (the KF already has the measurement model: H picks `tx_i` alone, because the peer's path is not ours) and BBG-OBS into
+  logged common-view pairs; it reports path health (age per peer).
+- **The caster** runs on a homelab host both sites can reach; later, `bbgnd` subscribes to every mountpoint and publishes
+  its network solution as BBG-TXC on its own.
+
+## 5 · Trust (ties to the NTS page)
+
+A corrections stream is an attack surface: a forged BBG-TXC moves a clock in outage. So: **NTRIP v2 over TLS** to the
+caster, client and server certificates from the same private CA that pins NTS (`certset`), and the KF treats remote
+reports as an arm — gated by the RECOVER-style consistency check, never applied blindly. Plain-text NTRIP v1 only on the lab
+LAN during bring-up.
+
+## 6 · First step
+One caster, two mountpoints (MadHat, NewHat), BBG-HB only — prove the path, its latency and its health reporting before any
+payload that can move a clock. Then BBG-OBS for the arms both sites share (NTP is useless for this; PN511/pilot when NANO1
+is on the TV feed), logged as common-view pairs; BBG-TXC into the KF last.
