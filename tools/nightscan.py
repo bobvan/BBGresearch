@@ -41,6 +41,8 @@ def read_soc_temp_c():
     except Exception:
         return None
 
+ADJ_MAX_AGE_S = 120.0
+
 def read_adj_ppb(path):
     """The PHC's APPLIED frequency offset, in ppb, from the servo's own log -- the operating point the comb's
     sawtooth satellites are set by (f_m = 32000*frac(3906.25/(1+adj)), -125 Hz per +1 ppm), so a run that does
@@ -50,9 +52,32 @@ def read_adj_ppb(path):
     if not path:
         return None
     try:
+        if any(c in path for c in "*?["):                 # bbgld rotates extint-<start>.csv per (re)start: newest wins
+            import glob as _g
+            cands = sorted(_g.glob(path), key=os.path.getmtime)
+            if not cands: return None
+            path = cands[-1]
+        # STALE = BROKEN: a servo that was stopped leaves a log whose last row is a plausible adj forever (NewHat,
+        # 2026-10-05: tm2servo stopped 21:22Z, bbgld took the PHC, the old log kept answering). Refuse a tail older
+        # than ADJ_MAX_AGE_S rather than record it as the operating point.
+        if time.time() - os.path.getmtime(path) > ADJ_MAX_AGE_S:
+            return None
         with open(path, "rb") as fh:
             fh.seek(0, 2); fh.seek(max(0, fh.tell() - 8192)); tail = fh.read().decode("utf-8", "replace")
-        for line in reversed(tail.splitlines()):
+        lines = tail.splitlines()
+        hdr = None
+        with open(path, "r", errors="replace") as fh2:
+            first = fh2.readline()
+        if first.startswith("#") and "applied_ppb" in first:   # bbgld extint CSV: '# t_unix,phase_ns,...,applied_ppb,...'
+            hdr = [c.strip() for c in first.lstrip("# ").split()[0].split(",")]
+            k = hdr.index("applied_ppb")
+            for line in reversed(lines):
+                f = line.strip().split(",")
+                if len(f) == len(hdr) and not line.startswith("#"):
+                    try: return float(f[k])
+                    except ValueError: continue
+            return None
+        for line in reversed(lines):
             m = re.match(r"^\s*\d+\s+([-+]?\d+(?:\.\d+)?)\s+([-+]?\d+(?:\.\d+)?)\s*$", line)
             if m:
                 return float(m.group(2))
@@ -239,6 +264,9 @@ def main():
     ap.add_argument("--nsamp", type=int, default=1 << 20)
     ap.add_argument("--period", type=float, default=240.0, help="seconds between cycle STARTS")
     ap.add_argument("--raw-every", type=int, default=10, help="keep raw for every tune on 1-in-N cycles")
+    ap.add_argument("--raw-phase", type=int, default=None, help="if set, a cycle keeps full raw when its UTC GRID SLOT "
+                    "int(round(t_start/period)) %% raw-every == raw-phase -- survives restarts and skipped slots, and pairs "
+                    "with bbgld's keep_every_k on another host (default: run-local cycle count)")
     ap.add_argument("--until", default=None, help="hard UTC deadline, e.g. 2026-09-27T12:15")
     ap.add_argument("--cycles", type=int, default=0)
     ap.add_argument("--out", required=True)
@@ -313,6 +341,7 @@ def main():
             # next GRID tick after now, not now+period: a cycle that overruns (gain search, slow host) used to lock
             # its overrun in as a permanent lag against a sibling host launched on the same boundary -- run12
             # 2026-10-05, BBG0 +62..68 s and NESDR1 +15..21 s behind MadHat from cycle 2 on, tight within a cycle
+            slot = int(round(time.time() / a.period))           # UTC grid slot of this cycle's start
             t_next = t0 + a.period * (int((time.time() - t0) // a.period) + 1)
             psds = {}
             for i, (lab, f, d, keep, kind) in enumerate(P):
@@ -366,7 +395,7 @@ def main():
                         rec["clip_frac"] = float(np.mean((np.abs(x.real) >= 1.0) | (np.abs(x.imag) >= 1.0)))
                         s, db = analyse(x, float(r.rate), float(r.freq), kind)
                         rec.update(s); psds[str(i)] = db
-                        if keep or (cyc % a.raw_every == 0):
+                        if keep or ((slot % a.raw_every == a.raw_phase) if a.raw_phase is not None else (cyc % a.raw_every == 0)):
                             u = to_u8(x)
                             if not roundtrip_checked:
                                 assert roundtrip_exact(x), "u8 round trip not exact on live samples"
