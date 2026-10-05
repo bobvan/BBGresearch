@@ -1049,6 +1049,31 @@ def kf_loop(serial, fake, ex, obs_server, steering, ckpt):
 
 
 EDGES = collections.deque(maxlen=64)   # arrival times of EXTINT samples, for the edges-per-second health figure
+GOOD = collections.deque(maxlen=15)    # recently ACCEPTED EXTINT phases, ns -- the outlier gate's reference
+GATE = {"rejects": 0, "consecutive": 0, "pending": collections.deque(maxlen=60), "last": None}
+
+
+def _med(xs):
+    import statistics; return float(statistics.median(xs))
+
+
+def extint_gate(ph, floor_ns=5000.0, k_mad=20.0, jump_n=30):
+    """Accept or reject one EXTINT phase.  MEASURED 2026-10-05 on NewHat: ONE TIM-TM2 sample read +100,000,012 ns at
+    07:34:57Z with accEst 15 ns; tm2servo fed it to its PI and the PHC ran milliseconds off for 7 h.  A sample further
+    than max(floor, k*MAD) from the median of recent ACCEPTED samples is REJECTED (not observed, not steered on).  If
+    jump_n consecutive rejects agree with each other, it is a PHASE JUMP: reported, frequency HELD, never chased -- a
+    millisecond step is a step, and stepping is bbgld's boot-time act, not the servo's.  Returns 'ok' | 'reject' | 'jump'."""
+    if len(GOOD) < 5:
+        GOOD.append(ph); GATE["consecutive"] = 0; return "ok"
+    med = _med(GOOD); mad = _med([abs(x - med) for x in GOOD]) * 1.4826
+    if abs(ph - med) <= max(floor_ns, k_mad * mad):
+        GOOD.append(ph); GATE["consecutive"] = 0; GATE["pending"].clear(); return "ok"
+    GATE["rejects"] += 1; GATE["consecutive"] += 1; GATE["pending"].append(ph); GATE["last"] = ph
+    if GATE["consecutive"] >= jump_n:
+        pm = _med(GATE["pending"]); pmad = _med([abs(x - pm) for x in GATE["pending"]]) * 1.4826
+        if pmad < max(floor_ns, abs(pm - med) / 100):
+            return "jump"
+    return "reject"
 EXTLOG = [None]                          # dense per-sample CSV (every sample, never 1-in-N -- the tm2servo lesson)
 
 
@@ -1063,11 +1088,27 @@ def _extint_sample(ph, acc, ok, ex, steering):
     ts2phc said s2 for six hours while timestamping comb edges)."""
     now = time.time(); EDGES.append(now)
     y = S = None; applied = None
-    if ok:
+    verdict = extint_gate(float(ph)) if ok else "squelched"
+    if verdict != "ok" and ok:
+        with LOCK:
+            L = STATE["loop"]; L["gate_rejects"] = GATE["rejects"]
+            if verdict == "jump":
+                if L["state"] != "phase-jump":
+                    log(f"EXTINT PHASE JUMP: {GATE['consecutive']} consecutive samples near {GATE['last']:+.0f} ns against an accepted median of "
+                        f"{_med(GOOD):+.0f} ns -- frequency HELD, not chased; a step needs bbg-startup or an operator")
+                L["state"] = "phase-jump"; L["last_error"] = f"EXTINT jumped to ~{GATE['last']:+.0f} ns; holding frequency"
+            elif GATE["consecutive"] == 1:
+                log(f"EXTINT outlier rejected: {ph:+d} ns (accepted median {_med(GOOD):+.0f} ns, accEst {acc})")
+        if steering is not None:
+            applied = steering.on_extint(0.0, False)          # hold the integral; never steer on a rejected sample
+    elif ok:
         y, S = observe("extint", ph, accest_to_sigma(acc))
         ex.step(now, 0.0, (y, S), [KF[0].bias_sd(a.name) for a in KF[0].arms if a.bias])
         if steering is not None:
             applied = steering.on_extint(ph, ex.may_steer(), ex.policy.get("slew_limit_ppb"))
+        with LOCK:
+            if STATE["loop"]["state"] == "phase-jump":
+                STATE["loop"]["state"] = "ok"; STATE["loop"]["last_error"] = None; log("EXTINT back inside the gate; steering resumed")
     eps = edges_per_s(now)
     with LOCK:
         STATE["loop"]["edges_per_s"] = eps
@@ -1139,7 +1180,7 @@ def tick_once(last, stale_s=STALE_S, now=None, ex=None, steering=None, dt=None):
             KF[0].predict(dt)
         L = STATE["loop"]
         L["extint_age_s"] = age
-        if L["state"] in ("ok", "stale", "extra-edges"):
+        if L["state"] in ("ok", "stale", "extra-edges"):     # 'phase-jump' is sticky until a good sample clears it
             eps = L.get("edges_per_s") or 0.0
             L["state"] = ("stale" if (age is None or age > stale_s) else "extra-edges" if eps > 1.5 else "ok")
         STATE["t"] = now
@@ -1621,7 +1662,20 @@ def _selftest_reacquire():
     print(f"  O. re-acquire from +50 us after a free-run: {ns} s slew at 2 ppm, integrator unwound, phase {phi:+.1f} ns   PASS")
 
 
+def _selftest_gate():
+    GOOD.clear(); GATE.update(rejects=0, consecutive=0, last=None); GATE["pending"].clear()
+    import random; rng = random.Random(3)
+    for _ in range(15): assert extint_gate(rng.gauss(0, 8)) == "ok"
+    assert extint_gate(100_000_012.0) == "reject"                         # NewHat 2026-10-05 07:34:57Z
+    assert extint_gate(rng.gauss(0, 8)) == "ok" and GATE["consecutive"] == 0
+    v = [extint_gate(-4_400_000.0 + rng.gauss(0, 50)) for _ in range(30)]
+    assert v[0] == "reject" and v[-1] == "jump", v[-3:]                   # a persistent, self-consistent jump is named
+    GOOD.clear(); GATE["pending"].clear(); GATE.update(consecutive=0)
+    print("  P. EXTINT gate: the +100 ms sample is rejected, good samples resume, a persistent -4.4 ms run is named a jump   PASS")
+
+
 def _selftest():
+    _selftest_gate()
     _selftest_reacquire()
     _selftest_edges()
     _selftest_loop()
