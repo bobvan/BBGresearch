@@ -103,6 +103,14 @@ post-step PHC − REALTIME 36.999968 s. **15:46:06Z** `establish(32000, 1)`, ste
 the PHC from EXTINT (kp 0.704, ki 0.256), ts2phc DISABLED; converged within a minute to ±15 ns innovation, adj
 +27,885 … +27,935 ppb. RF proof on BBG3 after the re-arm: the lead's, pending.
 
+## The SDP2 stray edge is gone (2026-10-05 19:10Z, the lead's verified notice)
+
+SDP2 is now EXTTS ch0 held continuously by `bbgad@extts` as a COMPARISON arm (never steering). Its health count in the first
+minutes: 60 PPS, 60 falling edges, **zero stray edges** — the +143…+196 µs stray of 10-04 23:15–23:50Z is gone. What cleared it is
+not established; the day's re-cabling (X20P re-plugged, TICC off, SDP0 tee legs removed) is the obvious suspect. The arm flags any
+return red with a timestamp. Reference-vs-reference: GNSSDO+ PPS sits −54 ns (sd 0.5 ns) against the X20P-steered PHC, cables,
+tee and receivers included.
+
 ## Lessons
 
 1. **Six hours to notice, and only by accident.** A continuous RF watermark proof (the proposed `bbgad@watermark` observer)
