@@ -262,6 +262,10 @@ the gap, outside the half-cell.** So the stream epoch must be refreshed more oft
 and the daemon must know when a stream opened. The crystal itself sat at +1.18–1.25 ppm all night after the first
 cycle (+1.04 cold), a ~60 ppb peak-to-peak wander over eight hours.
 
+
+### Addendum 2026-10-05 — a retune shifts the sample timeline by a constant ~1.0 µs (the lead, measured on MadHat/BBG3)
+
+In one continuous `read_async` session, **every `rtlsdr_set_center_freq` call shifts the sample timeline by ~1.0 µs (~2 samples at 2.048 MS/s)**: two retunes to the SAME frequency +2,022 ns; HF 5 → 7.5 → 5 MHz +2,029 ns; HF → ch24 → HF +1,941 and +1,947 ns — deterministic to ~±5 ns, while the in-segment control closes to ±12 ns. So **sample count is conserved across a retune up to a per-retune constant**, which belongs in an arm's bias rather than its noise. It does not change the R1 verdict above (1.6 µs warm against a 15.6 µs half-cell), but a continuous-stream epoch that retunes N times must subtract N × ~1.0 µs or carry it as a learned bias. Measured by the lead (bbgresearch) on BBG3; recorded here, where R1 lives. *Confidence: measured (not by Survey).*
 ## Next
 
 1. **FoB0 needs antennas before any two-site integer test can run: a UHF/VHF TV antenna (the September directional) for

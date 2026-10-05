@@ -52,6 +52,10 @@ instruction, *"I won't be sad when it's gone"*. NewHat's full run11 raw (1712 fi
 
 04:44Z: 31 cycles on every dongle, 0 errors, 0 reopens, pins unchanged, SoC 48–50 °C; FoB1 servo phase −445 … +427 ns.
 
+## PN511 on BBG3: never detected (measured 2026-10-05 ~18Z, archived raws)
+
+The validated `pn511_core` reference and scorer over every BBG3 ATSC raw from run12+run12b (ch19/20/23/24/25/33/34/35 at all full-raw cycles, ch22 every 10th keep; 8–15 captures per channel, gain 29.7 dB, 2.048 s): **best 6.2–8.2σ median (one 10.0σ on ch23), fields over 8σ median 0 % on eight channels, 1 % on ch23 — no field sync on any channel.** Control, same code, same night: FoB1's **BBG0 11.9–17.1σ, 96–100 % of fields** on all nine; and NANO1 at FoB0 in run11 gave 14–17σ. **BBG3's UHF ADC peak is 0.03–0.07** against NANO1's 0.13–0.29 on the same channels — 6–12 dB less signal into the converter. Not separated: *antenna/feed* (Bob's "UHF TV antenna" for BBG3 vs run11's "TV antenna" for NANO1 — same or different is not recorded) vs *BBG3's front end*. The lead independently saw the same null with live R1 captures (best 6.0–8.1σ, 8-VSB plateau only +0.4–2.5 dB). **Consequence: on this feed BBG3 is not a PN511 receiver; NANO1 is.** Settles with one A/B (NANO1 back on that feed, or BBG3 on a 50 Ω load vs antenna at ch24).
+
 ## To add after 12:00Z
 
 Accounting per run/dongle · merged archive + integrity check · BBG3 MF/HF over the night (comb raster levels vs time, AM carriers,
