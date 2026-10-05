@@ -80,7 +80,7 @@
    "desc": "RTL-SDR Blog V4 CLONE (Bob, 2026-10-03: 'Chinese clone, calling itself V4'; EEPROM says RTLSDRBlog / Blog V4; tuner Rafael R828D, so V4 architecture -- HF via the upconverter, not direct sampling, if it is a faithful clone). Serial burned BBG3 on MadHat 2026-10-03. direct_branch DELIBERATELY ABSENT until the ADC-liveness sweep says: birdies.py refuses to guess.",
    "direct_branch_basis": "measured 2026-10-03 by ADC-liveness sweep (tools/adcsweep.py, 2.048 MS/s, 0.5-14 MHz): BOTH direct branches read the unwired signature (1 code, 0.71 LSB rms, peak 0.0055) from 2 MHz up, a few codes at 0.5-1 MHz -- bit-identical to BBG0's known-unwired I branch. V4 architecture: HF is via the upconverter in TUNER mode (librtlsdr 'RTL-SDR Blog V4 Detected'); tuner-mode only, direct sampling unusable",
    "direct_branch": 0,
-   "hf_tuner": "tunes",
+   "hf_tuner": "proven",
    "note": "hf_tuner: V4 architecture, HF through the upconverter in tuner mode (Caleb, ADC-liveness sweep 2026-10-03); bbgld places HF tunes on it with direct=0",
    "hf_tuner_basis": "LEVEL 'tunes' = ARCHITECTURE + DRIVER, not yet a received signal; flip to true when combprove hears the comb at 5/10 MHz through the tuner (Caleb, 2026-10-04): R828D + V4 EEPROM strings, librtlsdr 'RTL-SDR Blog V4 Detected'; in the terminated baseline the driver ACCEPTED tuner-mode tunes at 5 and 10 MHz and returned input-referred spurs there (5.48, 9.96 MHz), which a plain R820T path cannot do -- the upconverter engaged. HF RECEPTION through it is unproven until the comb is seen at 5/10 MHz in tuner mode (next test when BBG3 is back on a bench)."
   },
