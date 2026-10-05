@@ -47,6 +47,21 @@ far below a 3.3 V CMOS swing. A 3.3 V driver delivering 1.35 Vpp into 50 Ω impl
 whatever is between pin and connector) — consistent with a series-terminating resistor or a buffer, not a bare pin. Useful for
 the watermark level budget, which has assumed a bare i210/i226 pin.
 
+## The generator, 1–60 MHz, now readable directly (17:5xZ)
+
+JDS8000 CH1 sine 500 mVpp → pad B → tinySA (RBW 10 kHz, atten 10), 60 frequencies 1 … 60 MHz in 1 MHz steps, each written and
+read back. **Mean −38.4 dBm (−38.0 expected), 2.0 dB peak-to-peak, sd 0.39 dB; largest adjacent step 1.0 dB (3 → 4 MHz)** — the
+tinySA's 0.5 dB reporting grid plus noise. No switch-over step anywhere below 60 MHz in either instrument. With the tinySA shown
+flat to ~±1 dB by the PEROUT over the same band, **the generator is flat to ~±1 dB over 1–60 MHz**. Raw:
+`~/combprove/genflat-1-60MHz-*.json` (TimeHat).
+
+## Hypothesis to test next (Bob): the >70 MHz structure is the tinySA switching internal filters/paths
+
+Bob's reasoning: the NanoVNA, same designer, covers its range in discrete bands with separate calibrations, so the tinySA likely
+switches filters too, and a switch-over would show as a **discontinuity**. The test separates that from a ringing source edge: read
+**every** odd line of the 1 MHz PEROUT from 60 to 900 MHz (a line every 2 MHz). A filter/path switch is a STEP between neighbours,
+at a frequency that names the boundary; a ringing edge or a smooth response is a smooth curve.
+
 ## Next
 
 Generator → pad B → tinySA, swept 1–60 MHz at fixed amplitude: with the tinySA now flat to ~±1 dB there, that gives the
