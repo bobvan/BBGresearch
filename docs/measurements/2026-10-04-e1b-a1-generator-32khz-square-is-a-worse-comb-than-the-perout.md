@@ -45,6 +45,18 @@ today had evens at **−37 dBc**, so the asymmetry belongs to how this unit synt
 stage alone. Not pursued further: the question was whether this generator can serve as the known-edge reference for the
 PEROUT's δ, and the answer is no.
 
+## Absolute level — noticed after the fact (23:05Z)
+
+The "odds follow 1/n" above is a statement about SHAPE. In absolute terms they are far too hot for a square: 5.000 Vpp displayed
+is 2.5 Vpp into 50 Ω, whose fundamental is +14.0 dBm and whose 39th harmonic is −17.8 dBm → **−47.8 dBm after the 30 dB pad**;
+measured **−25.5**. At n = 313 the ideal is −65.9 after the pad; measured **−38.6** — ~22–27 dB above an ideal square's
+harmonics. (The 10 MHz square's own fundamental read −16.5, exactly the ideal, so the pad and scale are right.) So the generator's
+HF ladder, odd AND even, is dominated by per-edge content — a glitch or ring whose spectrum is nearly flat — not by the square
+itself; a flat per-edge term populates odd and even positions alike, which is why even/odd tends to 0 dB rather than growing with
+f. The PEROUT's ladder is consistent with an ideal ~1 Vpp-into-50 Ω square (n = 39 at −64 dBm through 43.3 dB → −20.7 at the pin;
+4A/π with A ≈ 0.5 V gives +8 dBm fundamental, −23.8 at n = 39). Open: which edge, and what the per-edge waveform is — an
+oscilloscope question, not pursued.
+
 ## Consequences
 
 1. **E1b/E6b as written (generator square = known edge, PEROUT = unknown) is inverted for this instrument.** At 32 kHz the
