@@ -518,8 +518,17 @@ class Item:
             np_ = self.nightscan_plan
             hf = [float(v) * 1e6 for v in np_.get("hf", [])]
             lf = np_.get("lf"); lf = float(lf) * 1e6 if lf else None
-            for (lab, f, d, keep, kind) in nightscan.plan(radio["direct_branch"], hf, lf):
-                out.append({"label": lab, "fc_hz": f, "direct": d, "keep": keep, "kind": kind})
+            br = int(radio.get("direct_branch", 0) or 0)
+            if br == 0 and hf_level(radio) is not None:
+                # Survey, 2026-10-05: nightscan.plan(0, ...) silently drops ALL MF/HF (it adds them only for a wired direct
+                # branch), so a V4-architecture board (HF through the upconverter, branch 0) lost exactly the MF/HF it was
+                # surveyed for, with no error -- fits() passed because nothing left needed HF.  Expand as if branch 2 and
+                # let needs_hf resolve each MF/HF tune to tuner mode (direct 0); the plan's keep flags survive.
+                for (lab, f, d, keep, kind) in nightscan.plan(2, hf, lf):
+                    out.append({"label": lab, "fc_hz": f, "direct": "auto", "keep": keep, "kind": kind})
+            else:
+                for (lab, f, d, keep, kind) in nightscan.plan(br, hf, lf):
+                    out.append({"label": lab, "fc_hz": f, "direct": d, "keep": keep, "kind": kind})
         for t in out:
             d = t.get("direct")
             t["needs_hf"] = t["fc_hz"] < 24e6          # below the R820T's floor: direct sampling or a V4 upconverter
@@ -1470,6 +1479,11 @@ def _selftest_radios():
     ns = Item({"id": "ns", "nightscan_plan": {"hf": [2.5, 5.0]}})
     want = nightscan.plan(2, [2.5e6, 5e6]); got = ns.expand_tunes(ra)
     assert [(t["label"], t["fc_hz"], t["direct"]) for t in got] == [(l, f, dd) for (l, f, dd, k, kind) in want], "nightscan plan import differs"
+    rv4t = {"name": "rtl-BBG3", "direct_branch": 0, "hf_tuner": "tunes"}
+    v4 = ns.expand_tunes(rv4t); hf_t = [t for t in v4 if t["needs_hf"]]
+    assert hf_t and all(t["direct"] == 0 for t in hf_t) and ns.fits(rv4t), "V4 board must keep MF/HF, in tuner mode"
+    assert len(v4) == len(nightscan.plan(2, [2.5e6, 5e6])) and any(t["keep"] for t in hf_t), "plan keep flags must survive"
+    assert not any(t["needs_hf"] for t in ns.expand_tunes({"name": "rtl-N", "direct_branch": 0, "hf_tuner": False})), "no HF path: none placed"
     spec = Item({"id": "sp", "tunes_spec": "wwv5@5.0@2@1,ch22@518.31"}); e = spec.expand_tunes(ra)
     assert e[0]["direct"] == 2 and e[0]["keep"] and abs(e[1]["fc_hz"] - 518.31e6) < 1 and e[1]["direct"] == 0
     sch = Schedule(); lo = Item({"id": "lo", "priority": 1, "tunes": [{"label": "x", "fc_hz": 100e6}]}); hi = Item({"id": "hi", "priority": 9, "tunes": [{"label": "y", "fc_hz": 100e6}]})
