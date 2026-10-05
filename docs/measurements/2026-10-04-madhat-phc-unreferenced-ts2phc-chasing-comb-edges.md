@@ -71,8 +71,12 @@ that arrived with the X20P's USB re-plug. **Discriminator run 23:35Z (X20P unplu
 source on that header is the **PHC's own SDP0 PPS**, free-running on the held adj. So the mechanism is the same crosstalk that put
 comb edges on SDP2 at 16:32Z — SDP0/SDP1 outputs into the SDP2 input — and the one header change at 16:32Z was the TICC going
 unpowered with its probe leads attached (an unpowered input stage conducts between channels). The PPS leg is 10 dB hotter than
-the comb leg, hence PPS leaks over the EXTTS threshold now while the comb no longer does. X20P cleared. Decisive test and fix:
-pull the TICC/Arduino leads from the SDP header and re-read SDP2 (expect 24 events / 12 s). And the pulse is **5.000 ms wide where `ts2phc.conf` declares 5,020,000 ns**: the
+the comb leg, hence PPS leaks over the EXTTS threshold now while the comb no longer does. X20P cleared. Bob removed the TICC's leg from the SDP0 tee (23:45Z; SDP0 now goes only to the X20P EXTINT and the 3 dB watermark leg):
+**still 35 events, stray at +172 µs** — not monotonic (143 → 196 → 172), so not a steady-drift clock. Arithmetic then excludes
+BOTH PHC outputs: the GNSSDO edge sits at .999703 in PHC time, so SDP0's PPS (fires at the PHC second) would appear +297 µs after
+it, not +172; and .999875 is not on the comb's 15.625 µs edge grid (63.99 periods). **The stray is on the GNSSDO+ PPS line
+itself**, wandering 140–200 µs after the rising edge, absent before 16:32Z. Remaining suspect: an unpowered TICC/Arduino input
+still cabled to the GNSSDO+ PPS tee (asked); the X310's leg of the tee was present throughout. And the pulse is **5.000 ms wide where `ts2phc.conf` declares 5,020,000 ns**: the
 `ts2phc-pulsewidth-midpoint` trap, present before today. **ts2phc stays stopped; PHC stays held.** Tomorrow's fix: one PPS
 source on SDP2, `ts2phc.pulsewidth 5000000`, then the acceptance test. Side effect to know: `sdpin` releases its EXTTS request
 on exit, so the pin dump now reads SDP2 `0 0`; the ts2phc restart re-requests it.
