@@ -917,15 +917,39 @@ def kf_loop(serial, fake, ex, obs_server, steering, ckpt):
                      on_extint=lambda ph, acc, ok: _extint_sample(ph, acc, ok, ex, steering))
 
 
+EDGES = collections.deque(maxlen=64)   # arrival times of EXTINT samples, for the edges-per-second health figure
+EXTLOG = [None]                          # dense per-sample CSV (every sample, never 1-in-N -- the tm2servo lesson)
+
+
+def edges_per_s(now=None, window=10.0):
+    now = time.time() if now is None else now
+    return sum(1 for t in EDGES if now - t <= window) / window
+
+
 def _extint_sample(ph, acc, ok, ex, steering):
-    """One TIM-TM2 edge: fold into the KF, step the executive, steer if allowed."""
-    if not ok:
-        return
-    y, S = observe("extint", ph, accest_to_sigma(acc))
-    phase = ex.step(time.time(), 0.0, (y, S), [KF[0].bias_sd(a.name) for a in KF[0].arms if a.bias])
-    if steering is not None:
-        steering.on_extint(ph, ex.may_steer())
-    return phase
+    """One TIM-TM2 edge: fold into the KF, step the executive, steer if allowed, LOG EVERY SAMPLE.
+    Edges per second is exposed because a 1 Hz input delivering 3 edges/s is a fault, not data (MadHat 2026-10-04:
+    ts2phc said s2 for six hours while timestamping comb edges)."""
+    now = time.time(); EDGES.append(now)
+    y = S = None; applied = None
+    if ok:
+        y, S = observe("extint", ph, accest_to_sigma(acc))
+        ex.step(now, 0.0, (y, S), [KF[0].bias_sd(a.name) for a in KF[0].arms if a.bias])
+        if steering is not None:
+            applied = steering.on_extint(ph, ex.may_steer())
+    eps = edges_per_s(now)
+    with LOCK:
+        STATE["loop"]["edges_per_s"] = eps
+        STATE["loop"]["last_accest_ns"] = acc
+        if eps > 1.5 and STATE["loop"]["state"] == "ok":
+            STATE["loop"]["state"] = "extra-edges"; STATE["loop"]["last_error"] = f"{eps:.1f} EXTINT edges/s on a 1 Hz input"
+    if EXTLOG[0] is not None:
+        try:
+            EXTLOG[0].write(f"{now:.3f},{ph},{acc},{int(bool(ok))},{'' if applied is None else f'{applied:.2f}'},"
+                            f"{'' if y is None else f'{y:.2f}'},{'' if S is None else f'{S:.2f}'},{ex.phase},{eps:.2f}\n")
+            EXTLOG[0].flush()
+        except Exception as e:
+            log(f"extint log write fault: {e}"); EXTLOG[0] = None
 
 
 def run_hardware(serial, kf, last, innov, snapshot, open_raw, tm2_stream,
@@ -984,8 +1008,9 @@ def tick_once(last, stale_s=STALE_S, now=None, ex=None, steering=None, dt=None):
             KF[0].predict(dt)
         L = STATE["loop"]
         L["extint_age_s"] = age
-        if L["state"] in ("ok", "stale"):
-            L["state"] = "stale" if (age is None or age > stale_s) else "ok"
+        if L["state"] in ("ok", "stale", "extra-edges"):
+            eps = L.get("edges_per_s") or 0.0
+            L["state"] = ("stale" if (age is None or age > stale_s) else "extra-edges" if eps > 1.5 else "ok")
         STATE["t"] = now
     if MANAGER[0] is not None:
         if steering is None and PHC_RO[0] is not None:      # observe-only: still record the PHC's applied adj
@@ -1166,11 +1191,26 @@ def main():
     ap.add_argument("--retention-ttl", type=float, default=600.0, help="seconds non-keep raw stays in the spool")
     ap.add_argument("--fake-radios", action="store_true", help="workers synthesise IQ (no hardware, no locks)")
     ap.add_argument("--bench-state-id", default=None, help="id of the current bench-state record, stamped on every sidecar")
+    ap.add_argument("--extint-log", default=None, help="dense per-sample EXTINT CSV (default <state dir>/extint-<UTC>.csv)")
     ap.add_argument("--selftest", action="store_true", help="prove the loop survives a dead receiver, and the rest")
     a = ap.parse_args()
     if a.selftest:
         _selftest(); return
-    log(f"bbgld {VERSION} starting")
+    try:
+        prov = subprocess.run(["git", "-c", "safe.directory=*", "-C", os.path.normpath(os.path.join(HERE, "..", "..")),
+                               "describe", "--always", "--dirty", "--tags"], capture_output=True, text=True).stdout.strip()
+    except Exception:
+        prov = "?"
+    STATE["provenance"] = prov
+    log(f"bbgld {VERSION} starting; code {prov}")
+    if not a.fake:
+        lp = a.extint_log or os.path.join(os.path.dirname(a.checkpoint), time.strftime("extint-%Y%m%dT%H%M%SZ.csv", time.gmtime()))
+        try:
+            os.makedirs(os.path.dirname(lp), exist_ok=True); EXTLOG[0] = open(lp, "a")
+            EXTLOG[0].write("# t_unix,phase_ns,accest_ns,ok,applied_ppb,innov_ns,innov_sigma_ns,exec_phase,edges_per_s  code=" + prov + "\n")
+            log(f"dense EXTINT log: {lp}")
+        except Exception as e:
+            log(f"dense EXTINT log NOT opened ({e})")
     # the EXTINT arm defines phase; SoOP arms arrive from bbgad daemons
     KF[0] = BBGKalman([Arm("extint", 2.19, bias=False)])
     ARMINFO["extint"] = {"kind": "EXTINT (defines phase)", "auth": "GNSS", "observer": "bbgld", "stale_s": STALE_S, "sigma_ns": 2.19}
@@ -1405,7 +1445,18 @@ def _selftest_radios():
     print("  M. request interface: one-shot item at top priority, captures delivered to the requester                PASS")
 
 
+def _selftest_edges():
+    EDGES.clear(); t0 = 1000.0
+    for k in range(10): EDGES.append(t0 + k)                       # 1 Hz
+    assert abs(edges_per_s(t0 + 9.5) - 1.0) < 0.11
+    for k in range(10): EDGES.extend([t0 + k + 0.0000625, t0 + k + 0.0000938])   # + two comb edges per second
+    assert edges_per_s(t0 + 9.5) > 2.5
+    EDGES.clear()
+    print("  N. edges/s: 1.0 on a clean PPS, 3.0 with the 2026-10-04 comb crosstalk -> 'extra-edges'          PASS")
+
+
 def _selftest():
+    _selftest_edges()
     _selftest_loop()
     _selftest_daemon()
     _selftest_radios()

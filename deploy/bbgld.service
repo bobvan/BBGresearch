@@ -14,7 +14,7 @@ Type=simple
 EnvironmentFile=/etc/bbg/bbgld.env
 WorkingDirectory=/home/bob/bbg/prod
 # Provenance from birth: the exact code this run is, into the journal before anything else.
-ExecStartPre=/bin/sh -c 'echo "bbgld provenance: $(git -C /home/bob/bbg/prod describe --always --dirty --tags 2>/dev/null) on $(hostname)"'
+ExecStartPre=/bin/sh -c 'echo "bbgld provenance: $(git -c safe.directory=* -C /home/bob/bbg/prod describe --always --dirty --tags) on $(hostname)"'
 ExecStart=/usr/bin/python3 -u /home/bob/bbg/prod/src/bbg/bbgld.py $BBGLD_ARGS
 Restart=on-failure
 RestartSec=10
