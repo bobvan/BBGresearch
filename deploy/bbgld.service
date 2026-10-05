@@ -8,6 +8,9 @@ Description=bbgld -- BBG local daemon (PHC discipline, KF, executive, radios, UI
 After=network-online.target
 Wants=network-online.target
 Conflicts=ts2phc.service
+# On a host with the boot-step unit (NewHat), start only after it has stepped the PHC, armed the PEROUTs and released
+# the serial port.  Harmless where that unit does not exist (MadHat).  Ordering only: bbgld must not pull it in.
+After=bbg-startup.service
 
 [Service]
 Type=simple

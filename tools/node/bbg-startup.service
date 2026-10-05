@@ -23,7 +23,14 @@ Wants=sys-subsystem-net-devices-eth1.device
 #   - `systemctl status` shows whether this host is disciplined at all.
 #   - flock -n means a restart while a servo already runs FAILS LOUDLY instead of
 #     putting two servos on one PHC (four were observed on 2026-09-30).
-Type=simple
+# 2026-10-05, DAEMON MODE: on a host with /etc/bbg/bbgld.env the script steps, arms, fine-steps and EXITS 0, and
+# bbgld.service (After=bbg-startup.service) takes the PHC.  That needs a ONESHOT: with Type=simple, After= waits
+# only for the fork, so bbgld would race the step and the TM2 fine-step for the serial port.  RemainAfterExit keeps
+# `systemctl status` saying the boot step succeeded.  On a LEGACY host (no bbgld.env) the script still execs
+# servosup, and a oneshot then stays 'activating' for the servo's life -- harmless with TimeoutStartSec=infinity,
+# and there is nothing to order after it.  The Type=simple reasoning above describes that legacy mode.
+Type=oneshot
+RemainAfterExit=yes
 ExecStart=/usr/bin/python3 -u /home/bob/bbg-startup.py
 # Restart=no ON PURPOSE. A restart re-runs the whole startup including a PHC STEP,
 # and the charter allows exactly one step, at startup. servosup.sh already retries
