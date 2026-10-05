@@ -33,6 +33,7 @@ sys.path.insert(0, HERE); sys.path.append(TOOLS)       # TRANSITIONAL: pn511_cor
 VERSION = "2026-10-05"
 F0 = 32000.0; HALF = 1.0 / 64000.0; HALFF = Fraction(1, 64000)
 T_FIELD = Fraction(313 * 832 * 286, 4500000 * 684)     # 24.1972 ms, exact
+EPOCH_MAX_HZ = 62.5e6                                   # comb carrier-dominant below 1/(2*8 ns): the epoch tune must sit under it
 T_EPOCH = 1791200000                                    # fixed integer origin for the global field count (host time)
 
 
@@ -114,8 +115,12 @@ class Arm:
     def process(self, segs):
         """segs: sidecars of one session, in order.  Returns list of (kind, payload) messages for bbgld."""
         import pn511_core as P
-        hf = [s for s in segs if s["fc_hz"] < 24e6]; at = [s for s in segs if str(s.get("label", "")).startswith("ch")]
-        if len(hf) < 1 or not at: return [("health", {"key": "pn511:session", "ok": False, "summary": "session lacks an HF epoch or an ATSC segment"})]
+        # EPOCH segments = every non-ATSC segment below the sawtooth crossover, not just "HF" (2026-10-05): NANO1 has NO HF path
+        # (R820T2, both direct branches unwired), so its epoch tune is low VHF in tuner mode.  What the epoch needs is a
+        # CARRIER-dominant comb, i.e. f below the i210's 8 ns-tick crossover (62.5 MHz) -- not f below the tuner floor.
+        hf = [s for s in segs if not str(s.get("label", "")).startswith("ch") and s["fc_hz"] < EPOCH_MAX_HZ]
+        at = [s for s in segs if str(s.get("label", "")).startswith("ch")]
+        if len(hf) < 1 or not at: return [("health", {"key": "pn511:session", "ok": False, "summary": "session lacks an epoch segment (< 62.5 MHz) or an ATSC segment"})]
         A = hf[0]; xA = u8(A["iq"]); fs = float(A["rate_hz"])
         tauA, eps, nl = comb_epoch(xA, fs, A["fc_hz"])
         if tauA is None: return [("health", {"key": "pn511:epoch", "ok": False, "summary": f"HF comb epoch failed ({nl} lines)"})]
