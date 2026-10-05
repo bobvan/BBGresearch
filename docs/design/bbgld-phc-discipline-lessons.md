@@ -383,3 +383,15 @@ this oscillator the disturbance is large at short τ and only a fast loop holds 
 **Method, to keep:** gains are a function of THIS oscillator's disturbance spectrum, which the dense log contains; replay
 it, never transplant gains between hosts (NewHat's attic i210 will want its own replay). The comb inherits 4.6 ppb of
 second-to-second frequency jitter at these gains — a number to carry into watermark analyses on MadHat.
+
+### 2026-10-05 — the free-running oscillator, reconstructed from the CLOSED-loop log (MadHat, preview of a free-run calibration)
+
+Because bbgld logs the applied frequency with every EXTINT sample, the PHC's open-loop phase is recoverable without giving up
+discipline: `x_open[k] = φ[k] + g·Σ f` (g = 0.9945 ns/s per ppb). On 1.45 h of continuous log (17:16Z restart excluded):
+crystal error at adj = 0 **+27,723 ppb**, trend **−58 ppb/h**; open-loop **ADEV 3.5e-9 at 2 s rising to 1.6e-8 at 512 s**
+(TDEV 3.3 ns at 1–2 s = the EXTINT measurement floor; ~760 ns at 128 s) — random-walk/flicker FM at ~10 ppb over minutes,
+which is why only a fast loop holds phase (previous section). Disciplined: phase rms 6.7 ns, TDEV 5.4 / 3.4 / 1.1 ns at
+1 / 10 / 100 s. Not the capture workload: the applied frequency folded on the 300 s watermark-capture grid shows 11.6 ppb
+p2p against 8.8–20.2 ppb at control periods (240/270/330/360 s) — no capture-locked structure. Fan off throughout. Cause of
+the minutes-scale wander open (lab air is the default suspect). **Caveats of the reconstruction:** it assumes g and a linear
+actuator, and its short-τ end is the EXTINT noise, not the oscillator — which is what a true free-run calibration resolves.
