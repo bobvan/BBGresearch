@@ -225,9 +225,13 @@ class Executive:
                 self._go("HOLDOVER", f"EXTINT age {extint_age_s} s" if extint_age_s is not None else "EXTINT lost", now)
             elif self.phase == "ACQUIRE" and soop_bias_sds and min(soop_bias_sds) < p["acquire_done_bias_sd_ns"]:
                 self._go("STEADY", "a SoOP arm is warm", now)
-            elif self.phase == "ACQUIRE" and not soop_bias_sds and now - self.since >= p["steady_without_arms_s"]:
+            elif self.phase == "ACQUIRE" and now - self.since >= p["steady_without_arms_s"]:
                 # 2026-10-05 MadHat: with no SoOP arms the old rule could never fire, so the page read ACQUIRE forever.
-                self._go("STEADY", f"GNSS good for {p['steady_without_arms_s']:.0f} s; no SoOP arms declared to warm", now)
+                # 2026-10-05 NewHat: the same with arms that CANNOT warm -- NTP peers floored at a 10 ms prior never get
+                # under acquire_done_bias_sd_ns.  So the timer applies whenever no arm is warm, and the reason says which.
+                why = (f"no SoOP arm warm (best bias sd {min(soop_bias_sds):.0f} ns over {len(soop_bias_sds)} arms)"
+                       if soop_bias_sds else "no SoOP arms declared to warm")
+                self._go("STEADY", f"GNSS good for {p['steady_without_arms_s']:.0f} s; {why}", now)
         elif self.phase == "HOLDOVER":
             if have_extint:
                 self._go("RECOVER", "EXTINT returned; validating against the arms", now)
@@ -1674,7 +1678,16 @@ def _selftest_gate():
     print("  P. EXTINT gate: the +100 ms sample is rejected, good samples resume, a persistent -4.4 ms run is named a jump   PASS")
 
 
+def _selftest_unwarmable():
+    ex = Executive(None); t = 1000.0
+    ex.step(t, 0.0); assert ex.phase == "ACQUIRE"
+    ex.step(t + 300, 0.0, None, [1e7, 2e7]); assert ex.phase == "ACQUIRE"           # NTP-class arms: not warm yet
+    ex.step(t + 601, 0.0, None, [1e7, 2e7]); assert ex.phase == "STEADY", ex.phase  # timer applies: arms cannot warm
+    print("  Q. executive: arms that can never warm (NTP, 10 ms prior) do not pin the page in ACQUIRE                    PASS")
+
+
 def _selftest():
+    _selftest_unwarmable()
     _selftest_gate()
     _selftest_reacquire()
     _selftest_edges()
