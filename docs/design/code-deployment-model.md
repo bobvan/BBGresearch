@@ -87,3 +87,27 @@ cron supervisor launching a command string from a JSON file, with no record of w
   is per *radio worker*, inside the process, and systemd owns the process.
 - **Enforce the never-scp rule with a check, not exhortation:** a stray-copy guard (any tracked filename found outside the
   two checkouts on a host) runs in the drift report and in each service's start. Their guard: `scripts/provision_lab_host.sh`.
+
+
+## 6 · The "never scp" rule, with its exceptions (Bob asked, 2026-10-05)
+
+**The rule: never `scp`/`rsync` a TRACKED file onto a host.** Code and tracked configuration reach a host only by
+`git pull`/`checkout` from the hub; a change made on a host is made in its `dev` checkout and committed there. Exceptions,
+because the rule is about provenance, not about the command:
+- **Data moves by scp/rsync freely** — captures, archives, logs, plots — with sha256 on both sides before a source copy is
+  deleted (retention plan). Data is not tracked; provenance lives in its sidecar.
+- **Untracked host-local configuration** (`/etc/bbg/host.toml`, `~/.radios.local.json`, keys, certificates) is placed by
+  hand or by the provisioning script; it never enters the repo (positions, credentials — the NEVER rows).
+- **Bootstrap:** before a host has its checkouts, copying is how it gets them; the migration step compares by content first.
+- **Emergency on a host with no network to the hub:** edit in `~/bbg/dev`, commit there, push when the hub is reachable —
+  still never a copy into `prod`.
+Enforced by the stray-copy guard (a tracked filename found outside the two checkouts), not by memory.
+
+## 7 · Status 2026-10-05: the hub exists, STAGED
+
+`~/git/BBGresearch.git` (bare) created on gt, populated with every branch and tag; `main` equals GitHub's. It is
+**downstream of GitHub for now**: the lead pushes to it as remote `hub`; hosts will clone and pull from it and push topic
+branches to it; merges happen on gt. The forward-only `post-receive` to GitHub, and moving the worktrees' `origin` to the
+hub, wait on Bob's yes — the interval in which agents push to GitHub directly AND a hub exists is the dangerous one, so it
+is kept short and the hub's `description` says which mode it is in. First clone target: TimeHat, pending PePPAR-Fix's
+confirmation that the host is free.
