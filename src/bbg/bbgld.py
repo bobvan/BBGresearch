@@ -274,6 +274,7 @@ ARMINFO = {}   # name -> {"kind","auth","bound_ns","observer","stale_s"}
 LAST = {}      # name -> time of last observation
 INNOV = {}     # name -> last innovation
 KF = [None]    # the one KF, replaced when it grows
+HEALTH = {}    # key -> latest health report from a bbgad (e.g. watermark:rtl-BBG3); stale after its own max_age_s
 EXEC = [None]
 MANAGER = [None]
 PHC_RO = [None]   # read-only PHC handle for the sidecar's adj when bbgld is not steering
@@ -384,6 +385,17 @@ class ObserverServer:
                         ob = self.observers[name]; ob["last_msg"] = time.time(); ob["n_obs"] += 1
                     except KeyError as e:
                         log(f"bbgad {name}: {e}")
+                elif "health" in m:
+                    if name is None:
+                        log("bbgad: health before hello ignored"); continue
+                    h = dict(m["health"]); h["observer"] = name; h["received"] = time.time()
+                    key = str(h.get("key", name))
+                    with LOCK:
+                        prev = HEALTH.get(key)
+                        HEALTH[key] = h
+                    if prev is None or bool(prev.get("ok")) != bool(h.get("ok")):
+                        log(f"health {key}: {'OK' if h.get('ok') else 'FAIL'} -- {h.get('summary', '')}")
+                    self.observers[name]["last_msg"] = time.time()
                 elif "subscribe" in m:
                     self.conns[cid]["subscribe"] = True
                 elif "request" in m or "ctl" in m:
@@ -859,6 +871,11 @@ def snapshot_all(kf, ex, obs_server, steering, hsd, rank, src):
         STATE["queue"] = rank
         STATE["phase"] = ex.snapshot()
         STATE["observers"] = obs_server.snapshot() if obs_server else []
+        hl = []
+        for k, h in HEALTH.items():
+            age = now - h["received"]; stale = age > float(h.get("max_age_s", 900))
+            hl.append({**h, "key": k, "age_s": age, "stale": stale, "state": "STALE" if stale else ("OK" if h.get("ok") else "FAIL")})
+        STATE["health"] = sorted(hl, key=lambda x: x["key"])
         if MANAGER[0] is not None:
             STATE["radios"] = MANAGER[0].snapshot_radios(); STATE["schedule"] = MANAGER[0].snapshot_schedule()
             STATE["accounting"] = MANAGER[0].snapshot_accounting(); STATE["radio_events"] = list(MANAGER[0].events)[-12:]
@@ -1072,6 +1089,9 @@ ul{margin:14px 0 0;padding-left:18px;color:var(--mut);font-size:12px}
 <div class=wrap><table><thead><tr><th>arm</th><th>kind</th><th>auth</th><th>daemon</th><th>sigma ns</th>
 <th>bias ns</th><th>bias sd</th><th>innov ns</th><th>last</th></tr></thead>
 <tbody id=arms></tbody></table></div>
+<h1 style="margin-top:22px">health (from arm daemons) <span id=hp class=pill></span></h1>
+<div class=wrap><table><thead><tr><th>check</th><th>state</th><th>summary</th><th>daemon</th><th>age</th></tr></thead>
+<tbody id=health></tbody></table></div>
 <h1 style="margin-top:22px">radios</h1>
 <div class=wrap><table><thead><tr><th>radio</th><th>state</th><th>item</th><th>tune</th><th>gain</th><th>last capture</th><th>opens</th><th>wedges</th></tr></thead>
 <tbody id=radios></tbody></table></div>
@@ -1109,6 +1129,9 @@ function render(s){
   <td>${f(a.sigma_ns,2)}</td><td>${f(a.bias_ns,2)}</td><td>${f(a.bias_sd,1)}</td>
   <td>${f(a.innov_ns,2)}</td><td>${unfed?'never':f(a.last_s,1)+' s'}</td></tr>`}).join('');
  radios.innerHTML=(s.radios||[]).map(r=>`<tr class=${r.state==='unmanaged'?'un':''}><td class=nm>${r.name}</td><td>${r.state}</td><td>${r.item||''}</td><td>${r.tune||''}</td><td>${r.gain==null?'':r.gain}</td><td>${r.last_capture_age_s==null?'':f(r.last_capture_age_s,0)+' s'}</td><td>${r.opens}</td><td>${r.wedges}</td></tr>`+(r.note||r.released_by?`<tr class=un><td colspan=8 style="font-family:inherit;text-align:left">&nbsp;&nbsp;${r.released_by?('released to '+r.released_by):''} ${r.note||''}</td></tr>`:'')).join('');
+ const HL=s.health||[]; const badh=HL.filter(h=>h.state!=='OK');
+ hp.textContent=HL.length?(badh.length?badh.length+' not OK':'all OK'):'none reporting'; hp.className='pill '+(badh.length?'dead':(HL.length?'live':''));
+ health.innerHTML=HL.map(h=>`<tr style="${h.state!=='OK'?'color:#c0392b':''}"><td class=nm>${h.key}</td><td>${h.state}</td><td style="text-align:left">${h.summary||''}</td><td>${h.observer||''}</td><td>${f(h.age_s,0)} s</td></tr>`).join('');
  sched.innerHTML=(s.schedule||[]).map(i=>`<tr class=${i.enabled?'':'un'}><td class=nm>${i.id}</td><td>${i.cls}</td><td>${i.who||''}</td><td>${f(i.priority,0)}</td><td>${i.radio||'any'}</td><td>${i.once?'once':f(i.period_s,0)+' s'}</td><td>${i.next_in_s==null?'':f(i.next_in_s,0)+' s'}</td><td>${i.cycles}</td><td>${i.running_on||''}</td><td>${f(i.budget_left_s,0)}</td></tr>`).join('');
  const A=s.accounting||{}; acct.innerHTML=Object.keys(A).map(r=>`<tr><td class=nm>${r}</td><td>${f(A[r].arm,0)}</td><td>${f(A[r].survey,0)}</td><td>${f(A[r].research,0)}</td><td>${f(A[r].calibration,0)}</td><td>${f(A[r].warmup,0)}</td><td>${f(A[r].idle,0)}</td></tr>`).join('');
  obs.innerHTML=(s.observers||[]).map(o=>`<tr class=${o.state!=='connected'?'un':''} style="${o.state!=='connected'?'color:#c0392b':''}"><td class=nm>${o.name}</td><td>${o.version}</td><td style="text-align:left">${(o.arms||[]).join(', ')}</td><td>${o.n_obs}</td><td>${o.state}</td><td>${f(o.age_s,0)} s</td></tr>`).join('');

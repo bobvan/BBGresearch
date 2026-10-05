@@ -1,0 +1,5 @@
+{"items": [
+ {"id": "watermark-proof", "cls": "calibration", "priority": 50, "radio": "rtl-BBG3", "period_s": 300, "grid_utc": true,
+  "rate_hz": 2048000, "nsamp": 12288000, "gain_db": 29.7, "stepdown": false, "keep_every_k": 12,
+  "tunes": [{"label": "wm-162.55", "fc_hz": 162550000}, {"label": "wm-300", "fc_hz": 300000000}]}
+]}
