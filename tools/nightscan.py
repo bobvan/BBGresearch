@@ -300,6 +300,7 @@ def main():
         fh.write(json.dumps(meta) + "\n"); fh.flush()
         print(f"  {a.serial} is index {idx} of {ndev}; {len(P)} tunes; cycle every {a.period:.0f} s; until {a.until}; STOP={stopfile}", flush=True)
         cyc = 0; roundtrip_checked = False; dead_streak = 0
+        t0 = time.time()                                       # cycle grid anchor: cycles start at t0 + n*period
         handles = {}; opens = {}; reopens = {}                 # per direct-sampling branch: 0 (tuner) / 1 / 2
         while not stop["flag"]:
             if a.cycles and cyc >= a.cycles: stop["why"] = "cycles"; break
@@ -309,7 +310,10 @@ def main():
             if free < floor_bytes:
                 fh.write(json.dumps({"kind": "abort", "t": time.time(), "why": "disk", "free_bytes": free, "floor_bytes": floor_bytes}) + "\n")
                 stop["why"] = "disk floor"; break
-            t_next = time.time() + a.period
+            # next GRID tick after now, not now+period: a cycle that overruns (gain search, slow host) used to lock
+            # its overrun in as a permanent lag against a sibling host launched on the same boundary -- run12
+            # 2026-10-05, BBG0 +62..68 s and NESDR1 +15..21 s behind MadHat from cycle 2 on, tight within a cycle
+            t_next = t0 + a.period * (int((time.time() - t0) // a.period) + 1)
             psds = {}
             for i, (lab, f, d, keep, kind) in enumerate(P):
                 if stop["flag"] or os.path.exists(stopfile): break
