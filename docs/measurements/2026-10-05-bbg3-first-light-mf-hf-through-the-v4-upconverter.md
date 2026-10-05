@@ -8,7 +8,7 @@ HF performance of BBG3."* This is one cycle; run12 (02:40Z → 12:00Z, same nigh
 | | |
 |---|---|
 | receiver | **BBG3** — RTL-SDR Blog **V4** (R828D; HF via the board's built-in **upconverter**, so MF/HF are *tuner-mode* tunes at `direct=0`; no direct-sampling branch) — the only RTL on MadHat's bus (`rtl_eeprom` serial read); NANO1 off the bus |
-| antenna / watermark | **UHF TV antenna** on the usual watermark generator, **13 dB SDP1 comb pad, 3 dB SDP0 PPS pad — Bob's statement (~01:40Z), not stepped**; pins 2 0 / 2 1 before and after, nothing armed |
+| antenna / watermark | **UHF TV antenna — indoors, shorter feed, aimed through a window at a dense tree (Bob, told ~22Z the same day; ~10 dB weaker at UHF than run11's feed)** — on the usual watermark generator, **13 dB SDP1 comb pad, 3 dB SDP0 PPS pad — Bob's statement (~01:40Z), not stepped**; pins 2 0 / 2 1 before and after, nothing armed |
 | reference | **MadHat PHC HELD at +27,892 ppb, `ts2phc` STOPPED since 22:43Z 10-04** (Caleb: SDP2 EXTTS had been timestamping PEROUT edges from 16:32Z; a stray edge on the GNSSDO+ PPS line is being chased). Comb *frequency* fixed, f_m ≈ 4,514 Hz; **comb-vs-GPS timing void** |
 | plan | 63 tunes mirroring NewHat's (MF 1 MHz; HF 2.5/5/7.5/10/12.5; FM; VOR/air; NOAA; 30 ATSC), 2.048 s each, gain 29.7 dB, one open, **0 errors**; tool `nightscan.py` with `--tunes` carrying explicit kinds (patch 5f2d0a8, see *Tooling*) |
 
