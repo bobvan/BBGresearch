@@ -90,6 +90,39 @@ tinySA input — **not yet attributed**.
 the cabling moves the notch; a notch that stays put is in the source or the tinySA, and then BBG1's tuner reading the same lines
 across 260–340 MHz separates those two.
 
+## The 300 MHz notch is a COMMON-MODE (shield) resonance of the cable assembly — not the tinySA, not the source, not a joint
+
+Four configurations of the same source (TimeHat SDP0, 1 MHz) into the same tinySA, 140–420 MHz re-read for each
+(`/tmp/notchread.py`, saved as `~/combprove/perout1M-notch-*.json` on TimeHat). Deviation from 1/n, median of each 20 MHz band:
+
+| assembly between TimeHAT SMA out and tinySA RF in | 240–260 | **280–300** | 340–360 | notch? |
+|---|---|---|---|---|
+| 50 cm → pad B on the tinySA (first dense run) | −11.8 | **−18.9** | −11.9 | yes |
+| same, every joint re-mated (Bob restored it) | −11.8 | **−18.9** | −11.9 | yes — reproducible to 0.5 dB, so NOT a seating fault |
+| pad B on SDP0 → 50 cm → tinySA | −11.5 | **−19.0** | −12.0 | **yes — pad moved to the other end, notch identical** |
+| 1.5 m → pad B on the tinySA | −4.3 | −4.9 | −3.3 | no |
+| 50 cm → pad B → 1 m → tinySA | −5.6 | −5.3 | −4.3 | no |
+
+**The notch depends on the TOTAL LENGTH of the assembly and not at all on where the pad sits.** An inner-conductor reflection is
+isolated by a 30 dB pad and would depend on the pad's position, so it is excluded; a mis-seated joint is excluded by the re-mate.
+What fits is a **common-mode resonance on the outer conductor**: the shield runs unbroken from the TimeHAT's ground to the
+tinySA's ground through the pad body, the ~55–60 cm assembly is ≈ λ/2 near 300 MHz, and a resistive pad has nothing in that path.
+Lengthening the assembly anywhere moves the resonance down (~100 MHz for 1.5 m, where the comb lines are stronger and the effect
+diluted). Optional confirmation not yet run: a clamp-on ferrite on the original assembly (should kill it) or a 25 cm assembly
+(should move it to ~600 MHz). Credit: Bob, who designed the decisive pad-at-the-source configuration.
+
+**Consequences.**
+1. **The tinySA's response is NOT −19 dB at 300 MHz.** Through a non-resonant assembly it is ≈ −5 dB at 140–340 MHz relative to
+   1/n and within ~1–2 dB by 380–420 MHz (source edge, cable loss and analyzer combined). The 10-04 "tinySA roll-off above
+   ~300 MHz" from the CAL self-check was through a different short jumper and deserves the same suspicion. **Rule for UHF level
+   work on this bench: vary the assembly length (or add a ferrite) before attributing any notch to an instrument.**
+2. **The watermark legs are this situation.** Each leg is coax between separately grounded boxes (NIC board → divider → dongle);
+   a shield resonance puts a 15–20 dB hole in the comb at whatever frequency the leg's total length selects, and no pad on the
+   inner conductor can remove it. It is a candidate explanation for UHF comb levels that would not reproduce between setups. On
+   the prototype — injector traces short, one ground plane, the SDR on the same board — it should not arise; until then, **record
+   the cable assembly with every UHF comb level**, as RULE 2 already asks of pads.
+3. Filter switching (Bob's hypothesis) was tested separately on the dense ladder: no switch-over steps ≥ 1.5 dB below 900 MHz.
+
 ## Next
 
 Generator → pad B → tinySA, swept 1–60 MHz at fixed amplitude: with the tinySA now flat to ~±1 dB there, that gives the
