@@ -67,6 +67,7 @@ def run(a):
             new_arms = [p for p in peers if p["remote"] not in announced]
             if new_arms:
                 arms = [{"name": f"ntp:{p['remote']}", "sigma_ns": max(p["jitter_ms"], a.floor_ms) * 1e6, "bias": True,
+                         "prior_sd_ns": 10e6,      # an NTP path's offset+asymmetry is honestly unknown to ~10 ms a priori
                          "kind": f"NTP st{p['st']} refid {p['refid']}",
                          "auth": "NTS(configured, not verified)" if p["remote"] in nts else "NONE"} for p in peers]
                 sock.sendall((json.dumps({"hello": {"observer": "ntp", "version": VERSION, "arms": arms}}) + "\n").encode())

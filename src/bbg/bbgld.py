@@ -321,12 +321,22 @@ MANAGER = [None]
 PHC_RO = [None]   # read-only PHC handle for the sidecar's adj when bbgld is not steering
 
 
-def register_arm(name, sigma_ns, bias=True, kind="SoOP", auth="NONE", observer=None, tx_q=None):
+def register_arm(name, sigma_ns, bias=True, kind="SoOP", auth="NONE", observer=None, tx_q=None, prior_sd_ns=None):
+    """prior_sd_ns: the honest a-priori uncertainty of this arm's bias, declared by its daemon.  The default prior (sd
+    ~1e4 ns per term) suits a SoOP arm; an NTP arm is millisecond-class, and with that default the filter believed its
+    bias known to 14 us and could never learn it (MadHat, 2026-10-05).  Applied as a FLOOR on each run: the variance is
+    raised to the prior if it is tighter, never lowered, so a learned SoOP bias is kept and a mis-primed one is repaired."""
     with LOCK:
         kf = KF[0]
         if not any(a.name == name for a in kf.arms):
             KF[0] = grow_kf(kf, Arm(name, sigma_ns, bias=bias, tx_q_ns2_s=tx_q))
             log(f"arm registered: {name} ({kind}, sigma {sigma_ns} ns, auth {auth}) from {observer}")
+        kf = KF[0]
+        if bias and prior_sd_ns:
+            v = float(prior_sd_ns) ** 2 / 2.0
+            for idx in (kf.tx_index[name], kf.path_index[name]):
+                if kf.P[idx][idx] < v:
+                    kf.P[idx][idx] = v
         ARMINFO[name] = {"kind": kind, "auth": auth, "observer": observer, "stale_s": ARM_STALE_S,
                          "sigma_ns": float(sigma_ns)}
         LAST.setdefault(name, None); INNOV.setdefault(name, None)
@@ -415,7 +425,7 @@ class ObserverServer:
                     for a in h.get("arms", []):
                         register_arm(a["name"], a.get("sigma_ns", 100.0), bias=a.get("bias", True),
                                      kind=a.get("kind", "SoOP"), auth=a.get("auth", "NONE"), observer=name,
-                                     tx_q=a.get("tx_q_ns2_s"))
+                                     tx_q=a.get("tx_q_ns2_s"), prior_sd_ns=a.get("prior_sd_ns"))
                     log(f"bbgad {name} v{ver} connected with arms {self.observers[name]['arms']}")
                 elif "obs" in m:
                     if name is None:
