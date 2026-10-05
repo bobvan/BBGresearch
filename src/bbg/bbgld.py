@@ -509,6 +509,8 @@ class Item:
         self.tunes = list(d.get("tunes", [])); self.nightscan_plan = d.get("nightscan_plan"); self.tunes_spec = d.get("tunes_spec")
         self.origin = d.get("origin"); self.who = d.get("who", "schedule")
         self.phases = d.get("phases")             # e.g. ["CALIBRATE"]: run only while the executive is in these phases
+        self.seq = bool(d.get("seq", False))      # R1: the whole cycle as ONE continuous session (shared sample count)
+        self.settle_s = float(d.get("settle_s", 0.3))
         self.next_start = d.get("next_start", 0.0); self.cycles = 0; self.last_start = None; self.running_on = None
         self.spent = collections.deque()      # (t_end, secs) for duty budget
 
@@ -682,6 +684,8 @@ class RadioManager:
                 log(f"radio {r['name']}: ABSENT ({ev.get('error')}); retry in 60 s")
             elif k == "capture":
                 self._capture_done(r, ev)
+            elif k == "capture_seq":
+                self._seq_done(r, ev)
             elif k == "fault":
                 r["last_error"] = ev.get("error")
             elif k == "pong":
@@ -716,6 +720,42 @@ class RadioManager:
                 it.next_start = grid_next_start(time.time(), it.period_s, it.grid_utc, it.grid_offset_s)
             r["run"] = None; r["item"] = None; r["tune"] = None; r["state"] = "ready"
             self._emit({"radio": r["name"], "event": "cycle_done", "item": it.id, "cycles": it.cycles, "t": time.time()})
+
+    def _seq_done(self, r, ev):
+        """A whole cycle came back as one session: emit each segment as a capture (with its session index), close the cycle."""
+        run = r.get("run"); r["pending"] = None; r["last_capture_t"] = time.time()
+        segs = ev.get("segments", [])
+        r["captures"] += len(segs)
+        sess = ev.get("session", {})
+        if sess.get("t_start"): self.acct.append((time.time(), r["name"], (run["item"].cls if run else "?"), time.time() - sess["t_start"]))
+        for rec in segs:
+            if rec.get("iq") and not rec.get("keep"): self.retain.append((time.time() + self.ttl, rec["iq"]))
+            cap = {"capture": {**{k: rec.get(k) for k in ("id", "device", "label", "item", "cls", "fc_hz", "rate_hz", "direct", "gain_db",
+                                                          "nsamp", "adc_peak", "adc_rms", "keep", "adj_ppb", "iq", "meta", "session_id",
+                                                          "sample_index_since_session")},
+                               "t_start": sess.get("t_start"), "ok": bool(rec.get("iq"))}}
+            if self.server: self.server.emit(cap)
+        if not ev.get("ok"):
+            r["last_error"] = f"capture_seq: {ev.get('rep')}"
+        if run is None: return
+        it = run["item"]; it.cycles += 1; it.running_on = None; it.spent.append((time.time(), time.time() - run["t0"]))
+        it.next_start = grid_next_start(time.time(), it.period_s, it.grid_utc, it.grid_offset_s) if not it.once else None
+        r["run"] = None; r["item"] = None; r["tune"] = None; r["state"] = "ready"
+        self._emit({"radio": r["name"], "event": "cycle_done", "item": it.id, "cycles": it.cycles, "seq": True, "t": time.time()})
+
+    def _send_seq(self, r, run):
+        it = run["item"]; tunes = run["tunes"]
+        slot = int(run["t0"] // it.period_s) if it.grid_utc else it.cycles
+        keep = it.keep_every_k > 0 and slot % it.keep_every_k == 0
+        cmd = {"cmd": "capture_seq", "id": f"{it.id}:{slot}", "item": it.id, "cls": it.cls, "keep": keep,
+               "rate_hz": it.rate_hz, "direct": tunes[0]["direct"], "gain_db": it.gain_db, "settle_s": it.settle_s,
+               "tunes": [{"label": t.get("label"), "fc_hz": t["fc_hz"], "nsamp": t.get("nsamp", it.nsamp), "keep": t.get("keep", False)} for t in tunes],
+               "adj_ppb": (STATE["steer"].get("applied_ppb") if STATE.get("steer") else None), "pins": _pins_now()}
+        r["pending"] = cmd["id"]; r["tune"] = "seq: " + ",".join(str(t.get("label")) for t in tunes)[:60]; r["item"] = it.id; r["state"] = "busy"
+        try:
+            r["worker"].stdin.write(json.dumps(cmd) + "\n"); r["worker"].stdin.flush()
+        except Exception as e:
+            r["last_error"] = f"write to worker failed: {e}"; r["state"] = "faulted"
 
     def _send_capture(self, r, run):
         it, t = run["item"], run["tunes"][run["i"]]
@@ -761,7 +801,12 @@ class RadioManager:
                 it.running_on = r["name"]; it.last_start = now
                 r["run"] = {"item": it, "tunes": tunes, "i": 0, "t0": now}
                 self._emit({"radio": r["name"], "event": "cycle_start", "item": it.id, "cls": it.cls, "who": it.who, "n_tunes": len(tunes), "t": now})
-                self._send_capture(r, r["run"])
+                if it.seq:
+                    if len({t["direct"] for t in tunes}) != 1:
+                        r["last_error"] = f"item {it.id}: a seq cycle cannot change the direct-sampling branch mid-session"; it.enabled = False; r["run"] = None; it.running_on = None; continue
+                    self._send_seq(r, r["run"])
+                else:
+                    self._send_capture(r, r["run"])
             # retention: non-keep raw expires, sidecars stay
             keep = []
             for exp, path in self.retain:
