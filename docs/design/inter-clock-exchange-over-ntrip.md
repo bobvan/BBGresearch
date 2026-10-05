@@ -67,3 +67,25 @@ LAN during bring-up.
 One caster, two mountpoints (MadHat, NewHat), BBG-HB only — prove the path, its latency and its health reporting before any
 payload that can move a clock. Then BBG-OBS for the arms both sites share (NTP is useless for this; PN511/pilot when NANO1
 is on the TV feed), logged as common-view pairs; BBG-TXC into the KF last.
+
+## 7 · PePPAR-Fix's answer (2026-10-05) — what to reuse, and one collision already known
+
+- **4076 is taken: IGS SSR**, which PePPAR-Fix decodes in production — and it is the pattern to copy: ONE type, sub-types
+  in the payload (GPS 021–026, GLONASS 041–047, Galileo 061–067, BDS 101–107). They do not know what else in 4001–4095 is
+  assigned; **assume others are**. Their warning, adopted: "only on a private caster" is the reasoning that produces a
+  collision the day the stream leaves the lab — so the number is chosen from the RTCM register (or applied for) BEFORE the
+  first frame, not after.
+- **Parsing:** pyrtcm reliably returns the type number and raw payload; for a custom type plan to `struct`-unpack the
+  payload ourselves (their production pattern: try the attribute path, check a needed field actually populated, else
+  fall back to raw parsing — `scripts/ssr_corrections.py`).
+- **Caster: RTKLIB `str2str`**, not a hand-roll and not their own `ntrip_caster.py` (NTRIP v1, written for peer bootstrap,
+  never deployed — reference code). `str2str` is already their relay plumbing on gt. Its constraint: it is PULL-oriented,
+  so each clock's `bbgad@exchange-out` serves its frames on a local TCP port and the caster pulls them
+  (`str2str -in tcpcli://<clock>:<port> -out ntripc://:<port>/<MOUNT>`), rather than each clock pushing as an NTRIP server.
+  Pushing to a public caster later is a separate problem (their `docs/local-caster-onocoy-plan.md`).
+- **Their client is hand-rolled** (socket + ssl + base64) because they stamp every frame with CLOCK_MONOTONIC on receipt;
+  we want the same — a correction's age is part of its uncertainty — so `bbgad@exchange-in` reads the socket itself.
+- **Publish-subscribe, decided:** NTRIP v1 has no back-channel. Our exchange is broadcast (observations, corrections,
+  heartbeats); anything needing request/acknowledgement is out of scope for this carrier.
+- Worth reading before building: their `docs/ntrip-recaster-options.md` and the production × research / correction ×
+  observation matrix in `docs/local-caster-onocoy-plan.md`.
