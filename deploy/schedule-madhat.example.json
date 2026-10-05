@@ -1,5 +1,8 @@
 {"items": [
  {"id": "watermark-proof", "cls": "calibration", "priority": 50, "radio": "rtl-BBG3", "period_s": 300, "grid_utc": true,
   "rate_hz": 2048000, "nsamp": 12288000, "gain_db": 29.7, "stepdown": false, "keep_every_k": 12,
-  "tunes": [{"label": "wm-162.55", "fc_hz": 162550000}, {"label": "wm-300", "fc_hz": 300000000}]}
+  "tunes": [{"label": "wm-162.55", "fc_hz": 162550000}, {"label": "wm-300", "fc_hz": 300000000}]},
+ {"id": "commissioning-survey", "cls": "survey", "priority": 5, "radio": "rtl-BBG3", "period_s": 240, "grid_utc": true,
+  "phases": ["CALIBRATE"], "nsamp": 1048576, "gain_db": 29.7, "gain_floor_db": 0.0, "keep_every_k": 20,
+  "nightscan_plan": {"hf": [2.5, 5.0, 7.5, 10.0, 12.5]}}
 ]}

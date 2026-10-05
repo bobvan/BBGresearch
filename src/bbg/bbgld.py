@@ -145,10 +145,18 @@ class Checkpoint:
 
 
 # ---------------------------------------------------------------- the executive: phase machine + policy
-PHASES = ("COLD", "ACQUIRE", "STEADY", "HOLDOVER", "RECOVER")
+PHASES = ("COLD", "ACQUIRE", "STEADY", "HOLDOVER", "RECOVER", "CALIBRATE")
 DEFAULT_POLICY = {
     # explore (survey) weight vs exploit (KF pricing) weight, by phase -- Bob's budget, not a constant
-    "survey_weight": {"COLD": 0.0, "ACQUIRE": 1.0, "STEADY": 0.2, "HOLDOVER": 0.0, "RECOVER": 0.1},
+    "survey_weight": {"COLD": 0.0, "ACQUIRE": 1.0, "STEADY": 0.2, "HOLDOVER": 0.0, "RECOVER": 0.1, "CALIBRATE": 1.0},
+    # CALIBRATE (Bob, 2026-10-05): host commissioning -- the PHC FREE-RUNS at the servo's held frequency while EXTINT is
+    # still measured and logged every second (measured, never applied), giving the oscillator's own ADEV/PSD, the local-
+    # holdover E(tau) directly, and a noise model for the KF; meanwhile the radios are free for site survey and arm warming
+    # (arm biases stay learnable: EXTINT gives PHC-vs-GNSS each second).  Entered by policy "calibrate_until" (UTC ISO or
+    # epoch) with no restart; on expiry -> ACQUIRE, which re-acquires SLEW-LIMITED (no step, no re-arm, epoch kept).
+    "calibrate_until": None,
+    "calibrate_from": None,                       # optional start (UTC ISO or epoch), so a window can be scheduled ahead
+    "slew_limit_ppb": 2000.0,
     "steer_in": ["ACQUIRE", "STEADY"],            # phases in which EXTINT drives the PHC
     "holdover_after_s": HOLDOVER_AFTER_S,
     "recover_consistent_n": RECOVER_CONSISTENT_N,
@@ -186,10 +194,29 @@ class Executive:
             self.phase, self.since, self.reason = phase, now, reason
             self.consistent = 0
 
+    @staticmethod
+    def _t(v):
+        if v in (None, "", 0): return None
+        if isinstance(v, (int, float)): return float(v)
+        import datetime as _dt
+        return _dt.datetime.fromisoformat(str(v).replace("Z", "+00:00")).timestamp()
+
+    def calibrate_until(self):
+        return self._t(self.policy.get("calibrate_until"))
+
     def step(self, now, extint_age_s, extint_innov=None, soop_bias_sds=()):
         """extint_age_s None = never seen.  extint_innov = (y, S) of the latest EXTINT update, if any."""
         p = self.policy
         have_extint = extint_age_s is not None and extint_age_s <= p["holdover_after_s"]
+        cu = self.calibrate_until()
+        if self.phase == "CALIBRATE":
+            if cu is None or now >= cu:
+                self._go("ACQUIRE", "calibration window ended; re-acquiring slew-limited", now)
+            return self.phase
+        cf = self._t(p.get("calibrate_from"))
+        if cu is not None and now < cu and (cf is None or now >= cf) and self.phase != "COLD":
+            self._go("CALIBRATE", f"policy calibrate_until {p.get('calibrate_until')}: PHC free-runs, EXTINT measured not applied", now)
+            return self.phase
         if self.phase == "COLD":
             if have_extint:
                 self._go("ACQUIRE", "first valid EXTINT", now)
@@ -264,11 +291,21 @@ class Steering:
     def restore(self, freq, integral):
         self.servo.freq, self.servo.integral = freq, integral
 
-    def on_extint(self, ph_ns, allowed):
-        if allowed:
-            self.applied = self.servo.update(float(ph_ns), 1.0)
-        else:
+    def on_extint(self, ph_ns, allowed, slew_ppb=None, reacquire_ns=1000.0):
+        """Two regimes.  |phase| <= reacquire_ns: the PI, as always.  |phase| > reacquire_ns (after a CALIBRATE free-run,
+        tens of us): a FIXED-RATE FREQUENCY SLEW at hold +- slew_ppb with the integrator FROZEN, so the servo's frequency
+        estimate is not wound up by an error it was never meant to see; when the phase comes inside reacquire_ns the PI
+        resumes from its unchanged state (bumpless).  No step, so the frequency-mode PEROUT (comb) survives and the epoch is
+        kept.  Plant: d(phase)/dt = D - g*f, so a POSITIVE phase is reduced by RAISING f.  First version limited the PI's
+        output instead -- one 50 us sample moved the integrator 12.8 ppm, so the limit was relative to a moving base."""
+        if not allowed:
             self.applied = self.servo.hold_freq()
+        elif slew_ppb and abs(float(ph_ns)) > reacquire_ns:
+            self.applied = self.servo.hold_freq() + (slew_ppb if ph_ns > 0 else -slew_ppb)
+            self.slewing = True
+        else:
+            self.applied = self.servo.update(float(ph_ns), 1.0)
+            self.slewing = False
         self.phc.set_freq_ppb(self.applied)
         return self.applied
 
@@ -461,6 +498,7 @@ class Item:
         self.duty_budget_s_per_h = float(d.get("duty_budget_s_per_h", 3600.0))
         self.tunes = list(d.get("tunes", [])); self.nightscan_plan = d.get("nightscan_plan"); self.tunes_spec = d.get("tunes_spec")
         self.origin = d.get("origin"); self.who = d.get("who", "schedule")
+        self.phases = d.get("phases")             # e.g. ["CALIBRATE"]: run only while the executive is in these phases
         self.next_start = d.get("next_start", 0.0); self.cycles = 0; self.last_start = None; self.running_on = None
         self.spent = collections.deque()      # (t_end, secs) for duty budget
 
@@ -552,8 +590,10 @@ class Schedule:
 
     def ready(self, now, radio):
         """Items that may run on `radio` now, best first: priority, then earliest start."""
+        ph = EXEC[0].phase if EXEC[0] is not None else None
         c = [it for it in self.items.values() if it.enabled and it.running_on is None and it.next_start is not None
-             and it.next_start <= now and it.fits(radio) and it.budget_left(now) > 0]
+             and it.next_start <= now and it.fits(radio) and it.budget_left(now) > 0
+             and (not it.phases or ph in it.phases)]
         c.sort(key=lambda it: (-it.priority, it.next_start))
         return c
 
@@ -957,7 +997,7 @@ def _extint_sample(ph, acc, ok, ex, steering):
         y, S = observe("extint", ph, accest_to_sigma(acc))
         ex.step(now, 0.0, (y, S), [KF[0].bias_sd(a.name) for a in KF[0].arms if a.bias])
         if steering is not None:
-            applied = steering.on_extint(ph, ex.may_steer())
+            applied = steering.on_extint(ph, ex.may_steer(), ex.policy.get("slew_limit_ppb"))
     eps = edges_per_s(now)
     with LOCK:
         STATE["loop"]["edges_per_s"] = eps
@@ -1380,6 +1420,14 @@ def _selftest_daemon():
     assert ex.step(1.0, None) == "COLD"
     assert ex.step(2.0, 0.5) == "ACQUIRE"
     assert ex.step(3.0, 0.5, None, [1e4]) == "ACQUIRE" and ex.step(4.0, 0.5, None, [10.0]) == "STEADY"
+    exc = Executive(now=0.0); exc.step(1.0, 0.5)
+    exc.policy["calibrate_until"] = 100.0
+    assert exc.step(2.0, 0.5) == "CALIBRATE" and not exc.may_steer() and exc.survey_weight() == 1.0
+    assert exc.step(50.0, 30.0) == "CALIBRATE", "EXTINT loss during calibration is a data gap, not holdover"
+    assert exc.step(101.0, 0.5) == "ACQUIRE"
+    exc.policy["calibrate_until"] = "1970-01-01T00:03:20Z"; assert exc.step(150.0, 0.5) == "CALIBRATE" and exc.step(201.0, 0.5) == "ACQUIRE"
+    exs = Executive(now=0.0); exs.step(1.0, 0.5); exs.policy.update(calibrate_from=300.0, calibrate_until=400.0)
+    assert exs.step(250.0, 0.5) != "CALIBRATE" and exs.step(301.0, 0.5) == "CALIBRATE" and exs.step(401.0, 0.5) == "ACQUIRE"
     exn = Executive(now=0.0); exn.step(1.0, 0.5)                         # no SoOP arms at all (MadHat today)
     assert exn.step(500.0, 0.5, None, []) == "ACQUIRE" and exn.step(602.0, 0.5, None, []) == "STEADY"
     assert ex.step(100.0, 30.0) == "HOLDOVER" and not ex.may_steer() and ex.survey_weight() == 0.0
@@ -1484,7 +1532,22 @@ def _selftest_edges():
     print("  N. edges/s: 1.0 on a clean PPS, 3.0 with the 2026-10-04 comb crosstalk -> 'extra-edges'          PASS")
 
 
+def _selftest_reacquire():
+    sys.path.append(TOOLS); from tm2servo import PIServo
+    class _Phc:
+        f = 27800.0
+        def get_freq_ppb(self): return self.f
+        def set_freq_ppb(self, v): self.f = v
+    st = Steering.__new__(Steering); st.phc = _Phc(); st.servo = PIServo(0.704, 0.256, initial_freq=27800.0); st.applied = 27800.0
+    g = 0.9945; phi = 50000.0; D = g * 27800.0; maxf = 0.0; ns = 0
+    for _ in range(400):
+        f = st.on_extint(phi, True, 2000.0); maxf = max(maxf, abs(f - 27800.0)); ns += getattr(st, "slewing", False); phi += D - g * f
+    assert maxf <= 2000.5 and abs(phi) < 20 and abs(st.servo.hold_freq() - 27800.0) < 50, (maxf, phi, st.servo.hold_freq())
+    print(f"  O. re-acquire from +50 us after a free-run: {ns} s slew at 2 ppm, integrator unwound, phase {phi:+.1f} ns   PASS")
+
+
 def _selftest():
+    _selftest_reacquire()
     _selftest_edges()
     _selftest_loop()
     _selftest_daemon()
