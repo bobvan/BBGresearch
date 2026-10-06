@@ -74,3 +74,21 @@ from a Tx-hang reset (21:45:51 → link up 21:45:56 local; arm 02:45:58Z): the P
 from timing; mechanism not traced). Re-armed 02:47:44Z, ~2 min after any reset: +66.7 dB steady for 3 min, and all three lines correct.
 **Rule: after an igc/igb reset, wait ≥ 30 s past link-up before arming a PEROUT, then re-prove from the RF.** Every earlier re-arm
 tonight was minutes after its reset, and all survived.
+
+## Passband with the noise source (2026-10-06 02:52–02:55Z)
+
+Noise source → 30 + 10 + 6 dB → Pluto RX; RF bandwidth = sample rate; manual gain 30 / 45; tunes 100 / 161.55 / 301 / 521 / 915 MHz
+/ 2.4 GHz (`tools/plutopassband.py`, raw `~/combprove/plutopassband-on46-*.json`). At gain 45 (well above the converter floor) the
+shape is **identical at every tune 100–915 MHz** and depends only on the rate:
+
+| rate | 70–80 % Nyq | 80–90 % | 90–100 % | −3 dB | flat to ~1.3 dB |
+|---|---|---|---|---|---|
+| 3.072 MS/s | −1.25 | −2.6 | −4.0 | **0.88 Nyq = ±1.35 MHz** | ±1.1 MHz |
+| 10 MS/s | −1.45 | −2.85 | −4.3 | **0.86–0.87 = ±4.3 MHz** | ±3.5 MHz |
+| 20 MS/s | −1.5 | −3.0 | −4.7 | **0.85–0.86 = ±8.5 MHz** | ±7 MHz |
+
+Tilt < 0.2 dB. Edge behaviour close to the RTL2832's (−3 dB at 0.85–0.88 Nyq) through an entirely different chain (AD9363 analog
+filters + FIR), so **on all four receivers the outer 20–30 % of a capture reads low** — mask or correct before comparing levels.
+Discarded: gain 30 above ~300 MHz (the source falls with frequency → near the floor → floor-filled edges); **2.4 GHz** (source too
+weak; edges come out HIGHER, +5 … +14 dB with tilt — Wi-Fi in the window, not a filter); 20 MS/s at 100/161 MHz gain 45 (peak > 1.0,
+clipping on the 20 MHz total; gain 30 gives the shape there and agrees).
