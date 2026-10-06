@@ -3,7 +3,7 @@
 
 Frame: 0xD3 | 6 reserved bits + 10-bit length | payload | CRC-24Q (the RTCM 3 / Qualcomm polynomial 0x1864CFB).
 Payload: 12-bit message number (1313) | 8-bit sub-type | 8-bit sub-type version | body.
-Sub-types (docs/design/inter-clock-exchange-over-ntrip.md §3): 1 BBG-OBS, 2 BBG-SIGCORR (was BBG-TXC: a SigNetCorr or SigLocalCorr, flagged), 3 BBG-HB.  Only HB is defined so far.
+Sub-types (docs/design/inter-clock-exchange-over-ntrip.md §3): 1 BBG-OBS, 2 BBG-SIGCORR (was BBG-TXC: a SigNetCorr or SigLocalCorr, flagged), 3 BBG-HB.  HB and OBS are defined; SIGCORR is not yet.
 Bodies are fixed-layout big-endian (struct), version-tagged, parsed by us -- pyrtcm returns type + raw payload, which is
 all we rely on (PePPAR-Fix's production pattern).  Positions are never encoded (a NEVER row).
 """
@@ -77,6 +77,53 @@ def hb_decode(p):
             "code": code.rstrip(b"\0").decode(), "flags": fl, "extint_age_s": age, "phase_rms_ns": rms, "arms": na}
 
 
+# --- BBG-OBS (sub-type 1, version 1) -- one PN511 segment observation, exactly the per-session log row -------------
+# ⚠ RAW-ARRIVAL DATA: with public transmitter sites it locates the sender (exchange design §9).  It travels ONLY on a
+# clock's "<clock>-OBS" upload mount, which the caster serves to bbgnd alone.  No position is ever encoded.
+OBS_FMT = ">16sIdBBBB" + "f" * 13 + "IIHHd"
+OBS_FLOATS = ("y_ns", "sigma_ns", "peak", "control", "hw_ns", "tauA_ns", "eps_ppb", "eps_b_ppb", "closure_ns",
+              "gain_db", "adc_peak", "station_rate_ppb", "z_ns")
+OBS_COLS = ("host", "slot240", "t_session_start", "channel", "detected", "epoch_ok", "retunes_before") + OBS_FLOATS + \
+           ("sA", "sU", "fields", "rate_fields", "fc_hz")
+
+
+def _f(v):
+    try:
+        return float(v) if v not in (None, "") else float("nan")
+    except ValueError:
+        return float("nan")
+
+
+def _i(v, d=0):
+    try:
+        return int(float(v)) if v not in (None, "") else d
+    except ValueError:
+        return d
+
+
+def obs_encode(row):
+    """row: a pn511-obs log row (dict of strings or numbers).  Returns one framed 1313/OBS message."""
+    eo = row.get("epoch_ok", ""); eo = 255 if eo in (None, "") else _i(eo)
+    body = struct.pack(OBS_FMT, str(row.get("host", "")).encode()[:16], _i(row.get("slot240")), _f(row.get("t_session_start")),
+                       _i(row.get("channel")), _i(row.get("detected")), eo, _i(row.get("retunes_before"), 255),
+                       *[_f(row.get(k)) for k in OBS_FLOATS],
+                       _i(row.get("sA")), _i(row.get("sU")), _i(row.get("fields")), _i(row.get("rate_fields")), _f(row.get("fc_hz")))
+    return frame(payload(SUB_OBS, 1, body))
+
+
+def obs_decode(p):
+    """-> dict with the log's column names (missing values as ''), or None if not an OBS v1 payload."""
+    if msg_number(p) != MSG or p[2] != SUB_OBS or p[3] != 1: return None
+    v = struct.unpack(OBS_FMT, p[4:4 + struct.calcsize(OBS_FMT)])
+    host, slot, t, ch, det, eo, ret = v[:7]; fl = v[7:7 + len(OBS_FLOATS)]; sA, sU, nf, nrf, fc = v[7 + len(OBS_FLOATS):]
+    nz = lambda x: "" if x != x else repr(round(x, 6))
+    d = {"host": host.rstrip(b"\0").decode(errors="replace"), "slot240": str(slot), "t_session_start": repr(t), "channel": str(ch),
+         "detected": str(det), "epoch_ok": "" if eo == 255 else str(eo), "retunes_before": "" if ret == 255 else str(ret),
+         "sA": str(sA), "sU": str(sU), "fields": str(nf), "rate_fields": str(nrf), "fc_hz": nz(fc)}
+    d.update({k: nz(x) for k, x in zip(OBS_FLOATS, fl)})
+    return d
+
+
 def _selftest():
     # CRC-24Q known answer: RTCM 1005-style reference vector is not at hand; use the defining property instead --
     # a frame's CRC over (header+payload+crc) residue is zero, and a single flipped bit is always caught.
@@ -94,7 +141,18 @@ def _selftest():
         g = bytearray(f); g[bit // 8] ^= 1 << (bit % 8)
         if bit // 8 == 0: continue                                    # flipping the preamble just hides the frame
         assert parse_frames(bytes(g))[0] == [], f"CRC missed a flip at bit {bit}"
-    print(f"selftest OK -- 1313/HB frames round-trip ({len(f)} B), garbage skipped, every tested single-bit flip rejected")
+    row = {"host": "NewHat", "slot240": "7463600", "t_session_start": "1791264000.25", "channel": "24", "detected": "1", "epoch_ok": "1",
+           "retunes_before": "2", "y_ns": "8273.178", "sigma_ns": "20.0", "peak": "475.97", "control": "18.1", "hw_ns": "244.1",
+           "tauA_ns": "11232.35", "eps_ppb": "-565.136", "eps_b_ppb": "", "closure_ns": "-3878.0", "gain_db": "15.7",
+           "adc_peak": "0.3333", "station_rate_ppb": "-83.41", "z_ns": "", "sA": "745472", "sU": "5595136", "fields": "81",
+           "rate_fields": "79", "fc_hz": "530809440.6"}
+    fo = obs_encode(row); po, _ = parse_frames(fo); d = obs_decode(po[0])
+    assert d["host"] == "NewHat" and d["slot240"] == "7463600" and d["channel"] == "24" and d["epoch_ok"] == "1"
+    assert abs(float(d["y_ns"]) - 8273.178) < 1e-3 and d["eps_b_ppb"] == "" and d["z_ns"] == "" and abs(float(d["fc_hz"]) - 530809440.6) < 1e-3
+    assert abs(float(d["t_session_start"]) - 1791264000.25) < 1e-6 and d["sU"] == "5595136"
+    assert hb_decode(po[0]) is None and obs_decode(ps[0]) is None             # each decoder refuses the other sub-type
+    print(f"selftest OK -- 1313/HB ({len(f)} B) and 1313/OBS ({len(fo)} B) round-trip, missing values survive as empty, "
+          "decoders refuse each other's sub-type, garbage skipped, every tested single-bit flip rejected")
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 # bbgnd (prototype) -- BBG network daemon on gt, beside bbgnd_caster.  Web UI on :8788 (clocks heard, signals watched).
 # Install: cp deploy/bbgnd.user.service ~/.config/systemd/user/bbgnd.service && systemctl --user daemon-reload && systemctl --user enable --now bbgnd
-# ⚠ PROTOTYPE: observation logs are PULLED BY SSH from the clocks (offline-first).  Production is the clock pushing to a
-# bbgnd-only upload mount (inter-clock-exchange-over-ntrip.md §9), not built yet.
+# Observations arrive as 1313/OBS frames on each clock's "<clock>-OBS" upload mount (pushed by bbgad@exchange), read with
+# bbgnd's reader password from %h/.bbg-bbgnd-reader-pw (0600, never committed).  The ssh pull it replaced is gone (2026-10-06).
 [Unit]
 Description=bbgnd (prototype) -- BBG network daemon: clocks heard, signals watched
 After=bbgnd-caster.service
@@ -9,8 +9,6 @@ After=bbgnd-caster.service
 [Service]
 ExecStartPre=/bin/sh -c 'echo "bbgnd provenance: $(git -C %h/git/BBGresearch describe --always --dirty --tags)"'
 ExecStart=/usr/bin/python3 -u %h/git/BBGresearch/src/bbg/bbgnd.py --caster 127.0.0.1:2113 --port 8788 --ref NewHat \
-  --obs MadHat=MadHat:/var/lib/bbgld/pn511-obs.csv,/var/lib/bbgld/pn511-obs-v2.csv,/var/lib/bbgld/pn511-obs-v3.csv \
-  --obs NewHat=NewHat:/var/lib/bbgld/pn511-obs.csv,/var/lib/bbgld/pn511-obs-v2.csv,/var/lib/bbgld/pn511-obs-v3.csv \
   --site MadHat=FoB0 --site NewHat=FoB1
 Restart=on-failure
 RestartSec=10

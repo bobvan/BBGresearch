@@ -8,14 +8,14 @@ Two things today, both shown on a web page like bbgld's (http://gt:8788/):
   * SIGNALS it is watching: each clock's per-session PN511 log is fetched, run through the transmitter filter
     (bbgnd_txfilter.TxFilter, every site updating) and summarised per transmitter (rate, phase uncertainty) and per
     site (last seen, detections in the last hour, last fold peak).
-⚠ PROTOTYPE DATA PATH: the logs are PULLED BY SSH from gt.  That breaks the design rule that every connection is initiated
-by the BBG clock (inter-clock-exchange §8) and it is acceptable only while offline-first.  The production path is the
-clock pushing an observation payload to a bbgnd-only upload mount (exchange §9), which is not built.
+DATA PATH (2026-10-06): each clock PUSHES its observations as 1313/OBS frames to its "<clock>-OBS" upload mount; bbgnd reads
+them from the caster with its own reader password (no clock can read another's raw arrivals) and keeps them in a local cache.
+Every connection is initiated by a clock or is local to gt -- the ssh pull this replaced broke that rule.  Files in the
+cache from before (the ssh era) stay as a static archive.
 
-    bbgnd.py --caster 127.0.0.1:2113 --port 8788 --obs MadHat=MadHat:/var/lib/bbgld/pn511-obs.csv,/var/lib/bbgld/pn511-obs-v2.csv,/var/lib/bbgld/pn511-obs-v3.csv \\
-             --obs NewHat=NewHat:... --site MadHat=FoB0 --site NewHat=FoB1 --ref NewHat
+    bbgnd.py --caster 127.0.0.1:2113 --port 8788 --site MadHat=FoB0 --site NewHat=FoB1 --ref NewHat
 """
-import argparse, csv, json, os, socket, subprocess, sys, threading, time
+import argparse, base64, csv, glob, json, os, socket, subprocess, sys, threading, time
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 import numpy as np
 
@@ -75,13 +75,17 @@ def puller(caster, mount):
             time.sleep(10)
 
 
-def watcher(caster):
+def watcher(caster, reader_pw, cache):
     started = set()
     while True:
         try:
             for m in sourcetable(caster):
-                if m not in started:
-                    started.add(m); threading.Thread(target=puller, args=(caster, m), daemon=True).start()
+                if m in started: continue
+                started.add(m)
+                if m.upper().endswith("-OBS"):
+                    threading.Thread(target=obs_reader, args=(caster, m, reader_pw, cache), daemon=True).start()
+                else:
+                    threading.Thread(target=puller, args=(caster, m), daemon=True).start()
         except Exception as e:
             note(f"sourcetable: {type(e).__name__}: {e}")
         time.sleep(60)
@@ -93,19 +97,48 @@ def note(msg):
 
 
 # ------------------------------------------------------------------ signals: per-session observation logs -> the filter
-def fetch(name, spec, cache):
-    """spec 'host:path1,path2' -> local copies.  Returns the list of local files that exist."""
-    host, paths = spec.split(":", 1); out = []
-    plist = paths.split(",")
-    for i, p in enumerate(plist):
-        dst = os.path.join(cache, f"{name}-{os.path.basename(p)}")
-        if i < len(plist) - 1 and os.path.exists(dst):   # only the LAST path is live; older logs no longer change -- fetch once
-            out.append(dst); continue
-        r = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", host, "cat", p], capture_output=True, timeout=60)
-        if r.returncode == 0 and r.stdout:
-            tmp = dst + ".tmp"; open(tmp, "wb").write(r.stdout); os.replace(tmp, dst)
-        if os.path.exists(dst): out.append(dst)
-    return out
+OBS_SEEN = {}                  # clock -> set of (slot, channel) already cached
+
+
+def obs_reader(caster, mount, reader_pw, cache):
+    """Read one clock's "<clock>-OBS" upload mount (bbgnd's reader password) and append each new 1313/OBS row to
+    <cache>/<clock>-obs-rtcm.csv.  The caster replays recent history on connect and the clock re-sends its backlog on every
+    reconnect, so rows arrive more than once: dedup by (slot, channel)."""
+    clock = mount[:-4]; path = os.path.join(cache, f"{clock}-obs-rtcm.csv")
+    seen = OBS_SEEN.setdefault(clock, set())
+    if os.path.exists(path):
+        for r in csv.DictReader(open(path)):
+            seen.add((r["slot240"], r["channel"]))
+    auth = base64.b64encode(f"bbgnd:{reader_pw}".encode()).decode()
+    while True:
+        try:
+            h, p = caster.split(":"); s = socket.create_connection((h, int(p)), timeout=30)
+            s.sendall(f"GET /{mount} HTTP/1.0\r\nUser-Agent: NTRIP bbgnd/{VERSION}\r\nAuthorization: Basic {auth}\r\n\r\n".encode())
+            head = s.recv(64)
+            if not head.startswith(b"ICY 200") and not head.startswith(b"HTTP/1.1 200"):
+                raise ConnectionError(f"/{mount} refused: {head[:24]!r}")
+            buf = head.split(b"\r\n\r\n", 1)[1] if b"\r\n\r\n" in head else b""
+            s.settimeout(120)
+            while True:
+                frames, used = R.parse_frames(buf); buf = buf[used:]
+                new = []
+                for pl in frames:
+                    d = R.obs_decode(pl)
+                    if d and (d["slot240"], d["channel"]) not in seen:
+                        seen.add((d["slot240"], d["channel"])); new.append(d)
+                if new:
+                    fresh = not os.path.exists(path)
+                    with open(path, "a", newline="") as f:
+                        w = csv.DictWriter(f, fieldnames=R.OBS_COLS)
+                        if fresh: w.writeheader()
+                        for d in new: w.writerow({k: d.get(k, "") for k in R.OBS_COLS})
+                    with LOCK:
+                        STATE.setdefault("obs_rx", {})[clock] = {"t": time.time(), "rows": len(seen)}
+                d = s.recv(4096)
+                if not d: raise ConnectionError("caster closed the stream")
+                buf += d
+        except Exception as e:
+            note(f"obs {mount}: {type(e).__name__}: {e}"); time.sleep(15)
 
 
 def site_stats(files, now):
@@ -131,11 +164,10 @@ def site_stats(files, now):
 
 def solve(a, cache):
     now = time.time(); data = {}; stats = {}
-    for name, spec in a.obs.items():
-        try:
-            files = fetch(name, spec, cache)
-        except Exception as e:
-            note(f"fetch {name}: {type(e).__name__}: {e}"); files = [os.path.join(cache, f) for f in os.listdir(cache) if f.startswith(name + "-") and f.endswith(".csv")]
+    clocks = sorted(set(a.site) | {os.path.basename(f).split("-", 1)[0] for f in glob.glob(os.path.join(cache, "*.csv"))})
+    for name in clocks:
+        files = sorted(glob.glob(os.path.join(cache, f"{name}-*.csv")))   # ssh-era archive + the live OBS cache
+        if not files: continue
         merged = {}
         for f in files:
             merged.update(T.load(f, "smooth"))
@@ -179,7 +211,7 @@ def solve(a, cache):
 
 
 def solver(a):
-    cache = os.path.expanduser("~/.cache/bbgnd"); os.makedirs(cache, exist_ok=True)
+    cache = os.path.expanduser(a.cache); os.makedirs(cache, exist_ok=True)
     while True:
         try:
             solve(a, cache)
@@ -268,18 +300,21 @@ class H(BaseHTTPRequestHandler):
 def main():
     ap = argparse.ArgumentParser(description="bbgnd -- BBG network daemon (prototype): clocks heard, signals watched")
     ap.add_argument("--caster", default="127.0.0.1:2113"); ap.add_argument("--port", type=int, default=8788)
-    ap.add_argument("--obs", action="append", default=[], help="CLOCK=host:path[,path...] (PROTOTYPE ssh pull)")
+    ap.add_argument("--cache", default="~/.cache/bbgnd", help="observation cache (live OBS rows + ssh-era archive)")
+    ap.add_argument("--reader-password-file", default="~/.bbg-bbgnd-reader-pw", help="bbgnd's reader password for <clock>-OBS mounts")
     ap.add_argument("--site", action="append", default=[], help="CLOCK=site label, e.g. MadHat=FoB0")
     ap.add_argument("--ref", required=True, help="reference clock for the transmitter phases (b = 0 there)")
     ap.add_argument("--refresh", type=float, default=240.0); ap.add_argument("--window-h", type=float, default=12.0)
     a = ap.parse_args()
-    a.obs = dict(x.split("=", 1) for x in a.obs); a.site = dict(x.split("=", 1) for x in a.site)
+    a.site = dict(x.split("=", 1) for x in a.site)
     try:
         STATE["code"] = subprocess.run(["git", "-C", HERE, "describe", "--always", "--dirty", "--tags"], capture_output=True, text=True).stdout.strip()
     except Exception:
         pass
-    print(f"bbgnd {VERSION} ({STATE['code']}) on :{a.port}; caster {a.caster}; obs from {list(a.obs)}; ref {a.ref}", flush=True)
-    threading.Thread(target=watcher, args=(a.caster,), daemon=True).start()
+    print(f"bbgnd {VERSION} ({STATE['code']}) on :{a.port}; caster {a.caster}; observations from <clock>-OBS mounts; ref {a.ref}", flush=True)
+    cache = os.path.expanduser(a.cache); os.makedirs(cache, exist_ok=True)
+    reader_pw = open(os.path.expanduser(a.reader_password_file)).read().strip()
+    threading.Thread(target=watcher, args=(a.caster, reader_pw, cache), daemon=True).start()
     threading.Thread(target=solver, args=(a,), daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", a.port), H).serve_forever()
 

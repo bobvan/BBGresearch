@@ -12,7 +12,7 @@ Measured why it exists: the installed RTKLIB str2str, as a caster, accepted 0 of
 Bring-up only: plain TCP and a shared source password on the lab network; NTRIP v2 over TLS with the NTS CA is the
 production requirement (§5).   bbgnd_caster.py --port 2113 --password-file ~/.bbg-caster-pw     bbgnd_caster.py --selftest
 """
-import argparse, base64, os, queue, socket, sys, threading, time
+import collections, argparse, base64, os, queue, socket, sys, threading, time
 
 VERSION = "2026-10-05"
 MOUNTS = {}          # name -> {"src": addr, "since": t, "subs": [Queue], "bytes": n, "last": t}
@@ -43,6 +43,22 @@ def read_head(c):
     return head.decode(errors="replace").splitlines(), rest
 
 
+def is_obs(mount):
+    """An UPLOAD mount ("<clock>-OBS"): raw observations that locate the sender, readable by bbgnd ALONE (exchange §9)."""
+    return mount.upper().endswith("-OBS")
+
+
+def basic_pw(hdr):
+    auth = hdr.get("authorization", "")
+    if not auth.lower().startswith("basic "): return None
+    try: return base64.b64decode(auth[6:]).decode().split(":", 1)[-1]
+    except Exception: return None
+
+
+READER_PW = [None]          # bbgnd's reader password; None = no reader at all, so -OBS mounts are unreadable (fails closed)
+RING_BYTES = 2_000_000      # per -OBS mount: replayed to a reader on connect, so a bbgnd restart loses nothing recent
+
+
 def serve(c, addr, password):
     try:
         c.settimeout(15); lines, rest = read_head(c)
@@ -65,10 +81,15 @@ def serve(c, addr, password):
             with LOCK: known = mount in MOUNTS
             if not known:
                 c.sendall(sourcetable()); return
+            if is_obs(mount) and (READER_PW[0] is None or basic_pw(hdr) != READER_PW[0]):
+                c.sendall(b"HTTP/1.1 401 Unauthorized\r\n\r\n"); log(f"REFUSED reader {addr[0]} on upload mount /{mount}"); return
             v2 = "ntrip-version" in hdr
             c.sendall(b"HTTP/1.1 200 OK\r\nNtrip-Version: Ntrip/2.0\r\nContent-Type: gnss/data\r\n\r\n" if v2 else b"ICY 200 OK\r\n\r\n")
             q = queue.Queue(maxsize=256)
-            with LOCK: MOUNTS[mount]["subs"].append(q)
+            with LOCK:
+                MOUNTS[mount]["subs"].append(q); backlog = list(MOUNTS[mount].get("ring", []))
+            for chunk in backlog:                   # replay the recent upload history first (frames are idempotent by key)
+                c.sendall(chunk)
             log(f"subscriber {addr[0]} on /{mount}")
             c.settimeout(None)
             try:
@@ -92,6 +113,7 @@ def push(c, addr, mount, ok, rest, ok_reply, bad_reply):
         if mount in MOUNTS and MOUNTS[mount].get("src"):
             c.sendall(b"ERROR - Mount Point Taken\r\n"); log(f"REFUSED second source {addr[0]} for live /{mount}"); return
         m = MOUNTS.setdefault(mount, {"subs": []}); m.update(src=addr[0], since=time.time(), bytes=0, last=None)
+        if is_obs(mount): m.setdefault("ring", collections.deque()); m.setdefault("ring_bytes", 0)
     c.sendall(ok_reply); log(f"source {addr[0]} -> /{mount}")
     c.settimeout(60)
     try:
@@ -100,6 +122,9 @@ def push(c, addr, mount, ok, rest, ok_reply, bad_reply):
             if data:
                 with LOCK:
                     m["bytes"] += len(data); m["last"] = time.time(); subs = list(m["subs"])
+                    if "ring" in m:
+                        m["ring"].append(data); m["ring_bytes"] += len(data)
+                        while m["ring_bytes"] > RING_BYTES: m["ring_bytes"] -= len(m["ring"].popleft())
                 for q in subs:
                     try: q.put_nowait(data)
                     except queue.Full:
@@ -117,10 +142,13 @@ def main():
     ap = argparse.ArgumentParser(description="bbgnd_caster -- minimal NTRIP caster, clocks connect in")
     ap.add_argument("--port", type=int, default=2113); ap.add_argument("--bind", default="0.0.0.0")
     ap.add_argument("--password-file", default=os.path.expanduser("~/.bbg-caster-pw"))
+    ap.add_argument("--reader-password-file", default=os.path.expanduser("~/.bbg-bbgnd-reader-pw"),
+                    help="bbgnd's reader password for <clock>-OBS upload mounts (absent = no one may read them)")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
     if a.selftest: return _selftest()
     password = open(a.password_file).read().strip()
+    if os.path.exists(a.reader_password_file): READER_PW[0] = open(a.reader_password_file).read().strip()
     s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind((a.bind, a.port)); s.listen(32)
     log(f"bbgnd_caster {VERSION} listening on {a.bind}:{a.port}")
     while True:
@@ -142,7 +170,26 @@ def _selftest():
     time.sleep(0.2); src.sendall(b"\xd3hello"); sub.settimeout(3); got = sub.recv(64); assert got == b"\xd3hello", got
     st = so.create_connection(("127.0.0.1", port)); st.sendall(b"GET / HTTP/1.0\r\n\r\n"); t = st.recv(4096).decode()
     assert "STR;MADHAT" in t and "ENDSOURCETABLE" in t and "1313" in t
-    print("selftest OK -- push accepted, wrong password and duplicate source refused, subscriber receives the bytes, sourcetable lists the mount")
+    # UPLOAD mount: readable by bbgnd's reader password ONLY -- not anonymously, not with a wrong one, and NOT with the clocks'
+    # own source password (a clock must not read another clock's raw observations); replay of recent history on connect
+    READER_PW[0] = "reader-pw"
+    up = so.create_connection(("127.0.0.1", port)); up.sendall(f"SOURCE {pw} /MADHAT-OBS\r\n\r\n".encode()); assert up.recv(64).startswith(b"ICY 200")
+    time.sleep(0.2); up.sendall(b"\xd3early"); time.sleep(0.2)
+    def get(auth):
+        g = so.create_connection(("127.0.0.1", port)); h = b"GET /MADHAT-OBS HTTP/1.0\r\nUser-Agent: NTRIP t\r\n"
+        if auth: h += b"Authorization: Basic " + base64.b64encode(f"bbgnd:{auth}".encode()) + b"\r\n"
+        g.sendall(h + b"\r\n"); g.settimeout(3); return g, g.recv(64)
+    for who in (None, "wrong", pw):
+        _, r = get(who); assert r.startswith(b"HTTP/1.1 401"), (who, r)
+    g, r = get("reader-pw"); assert r.startswith(b"ICY 200"), r
+    got = r.split(b"\r\n\r\n", 1)[1] if b"\r\n\r\n" in r else b""
+    while b"early" not in got: got += g.recv(64)                        # the replay delivers what was pushed BEFORE we connected
+    up.sendall(b"\xd3late"); got2 = g.recv(64); assert got2 == b"\xd3late", got2
+    READER_PW[0] = None
+    _, r = get("reader-pw"); assert r.startswith(b"HTTP/1.1 401")        # no reader password configured: fails closed
+    print("selftest OK -- push accepted, wrong password and duplicate source refused, subscriber receives the bytes, sourcetable "
+          "lists the mount; -OBS upload mount refused anonymously, with a wrong password and with the clocks' source password, "
+          "served with the reader password including a replay of earlier data, and closed to all when no reader is configured")
 
 
 if __name__ == "__main__":

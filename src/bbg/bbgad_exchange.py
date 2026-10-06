@@ -4,17 +4,18 @@
 EVERY connection is outbound from the clock (Bob, 2026-10-05):
   out: PUSH this clock's 1313 frames to the caster as NTRIP v1 SOURCE on mount = this host's name.
   in:  GET each peer's mount from the caster and decode its 1313 frames, stamping RECEIPT time on every frame.
+  obs: PUSH this clock's PN511 observations (sub-type 1) to its "<host>-OBS" upload mount, readable by bbgnd ALONE.
 First step (design §6): heartbeats only (sub-type 3) -- prove the path, its latency and its health before any payload that
 can move a clock.  Health per peer goes to bbgld ("exchange:<peer>": age of the last heartbeat, latency, peer phase/code).
 Latency is REALTIME-at-receipt minus the frame's GPS time, so it carries both hosts' system-clock errors (ms-class): a path
 health figure, not a timing measurement.
     BBGAD_ARGS="--caster gt:2113 --peers NewHat --password-file /etc/bbg/caster-pw"
 """
-import argparse, json, os, socket, sys, threading, time, urllib.request
+import argparse, csv, io, json, os, socket, sys, threading, time, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import rtcm1313 as R
-VERSION = "2026-10-05"
+VERSION = "2026-10-06"
 GPS_UTC = 18      # leap seconds, GPS - UTC
 GPS_EPOCH_UNIX = 315964800
 
@@ -49,6 +50,58 @@ def pusher(a, me, stop):
             print(f"push fault: {type(e).__name__}: {e}; retry in 10 s", flush=True); time.sleep(10)
 
 
+def obs_rows(text, header=None):
+    """Parse complete CSV lines; returns (rows, header).  `text` must end at a line boundary."""
+    lines = text.splitlines()
+    if header is None:
+        if not lines: return [], None
+        header = next(csv.reader([lines[0]])); lines = lines[1:]
+    return [dict(zip(header, r)) for r in csv.reader(lines) if r], header
+
+
+def obs_pusher(a, me, stop):
+    """PUSH this clock's PN511 observations to its "<me>-OBS" UPLOAD mount (2026-10-06, replacing bbgnd's ssh pull).
+    ⚠ Raw arrivals locate the sender with public transmitter sites, so this mount is readable by bbgnd ALONE (the caster
+    refuses every other reader, the clocks' own source password included).  On every (re)connect the last `obs_backfill`
+    rows are re-sent -- observations are idempotent by (slot, channel), so a dropped link or a bbgnd restart costs nothing --
+    then new rows as the log grows.  A heartbeat every 30 s keeps the source alive between 240 s sessions (the caster drops
+    a source silent for 60 s)."""
+    mount = f"{me}-OBS"
+    while not stop.is_set():
+        try:
+            if not os.path.exists(a.obs_log):
+                time.sleep(30); continue
+            h, p = a.caster.split(":"); s = socket.create_connection((h, int(p)), timeout=10)
+            s.sendall(f"SOURCE {a.password} /{mount}\r\nSource-Agent: NTRIP bbgad-exchange/{VERSION}\r\n\r\n".encode())
+            rep_ = s.recv(64)
+            if not rep_.startswith(b"ICY 200"):
+                print(f"caster refused /{mount}: {rep_!r}; retry in 30 s", flush=True); s.close(); time.sleep(30); continue
+            with open(a.obs_log, "rb") as f:
+                data = f.read()
+            end = data.rfind(b"\n") + 1; rows, header = obs_rows(data[:end].decode(errors="replace"))
+            for r in rows[-a.obs_backfill:]:
+                s.sendall(R.obs_encode(r))
+            pos = end; sent = len(rows[-a.obs_backfill:]); ka = 0.0
+            print(f"pushing /{mount}: backfilled {sent} rows from {a.obs_log}", flush=True)
+            while not stop.is_set():
+                size = os.path.getsize(a.obs_log)
+                if size < pos:                                   # replaced or rotated: start over (bbgnd dedups)
+                    raise ConnectionResetError(f"{a.obs_log} shrank; re-sending")
+                if size > pos:
+                    with open(a.obs_log, "rb") as f:
+                        f.seek(pos); chunk = f.read(size - pos)
+                    end = chunk.rfind(b"\n") + 1
+                    if end:
+                        new, header = obs_rows(chunk[:end].decode(errors="replace"), header)
+                        for r in new: s.sendall(R.obs_encode(r))
+                        pos += end
+                if time.time() - ka > 30:
+                    s.sendall(R.hb_encode(me, gps_ns_now(), "?", "obs", None, None, 0)); ka = time.time()
+                time.sleep(5)
+        except Exception as e:
+            print(f"obs push fault: {type(e).__name__}: {e}; retry in 10 s", flush=True); time.sleep(10)
+
+
 def puller(a, peer, report, stop):
     while not stop.is_set():
         try:
@@ -78,6 +131,8 @@ def main():
     ap.add_argument("--password-file", default="/etc/bbg/caster-pw"); ap.add_argument("--me", default=socket.gethostname())
     ap.add_argument("--period", type=float, default=10.0); ap.add_argument("--sock", default="/run/bbgld/bbgad.sock")
     ap.add_argument("--state-url", default="http://127.0.0.1:8787/api/state")
+    ap.add_argument("--obs-log", default="/var/lib/bbgld/pn511-obs-v3.csv", help="per-session observation log to push ('' = none)")
+    ap.add_argument("--obs-backfill", type=int, default=600, help="rows re-sent on every (re)connect")
     a = ap.parse_args(); a.password = open(a.password_file).read().strip()
     stop = threading.Event(); lock = threading.Lock(); bsock = [None]
     def report(peer, hb, err, t_rx=None):
@@ -97,6 +152,8 @@ def main():
                 except OSError:
                     bsock[0] = None
     threading.Thread(target=pusher, args=(a, a.me, stop), daemon=True).start()
+    if a.obs_log:
+        threading.Thread(target=obs_pusher, args=(a, a.me, stop), daemon=True).start()
     for p in [x for x in a.peers.split(",") if x]:
         threading.Thread(target=puller, args=(a, p, report, stop), daemon=True).start()
     while True: time.sleep(3600)
