@@ -226,7 +226,10 @@ class Executive:
                 self._go("ACQUIRING", "calibration window ended; re-acquiring slew-limited", now)
             return self.mode
         cf = self._t(p.get("calibrate_from"))
-        if cu is not None and now < cu and (cf is None or now >= cf) and self.mode != "STARTING":
+        # Enter CALIBRATING from ANY mode inside the window, STARTING included (2026-10-06, measured): a bbgld restart inside
+        # MadHat's window went STARTING -> ACQUIRING -> CALIBRATING, and the one ACQUIRING sample was steered (+2000 ppb
+        # re-acquire slew for ~1 s, a ~2 us step in the free-run record).  A free-run needs no EXTINT to begin.
+        if cu is not None and now < cu and (cf is None or now >= cf):
             self._go("CALIBRATING", f"policy calibrate_until {p.get('calibrate_until')}: PHC free-runs, EXTINT measured not applied", now)
             return self.mode
         if self.mode == "STARTING":
@@ -1793,7 +1796,19 @@ def _selftest_mode_aliases():
     print("  T. mode rename: a host policy/schedule written with the OLD phase names (STEADY, CALIBRATE...) is read as modes   PASS")
 
 
+def _selftest_restart_in_window():
+    import tempfile
+    d = tempfile.mkdtemp(); pp = os.path.join(d, "policy.json")
+    json.dump({"calibrate_from": "2000-01-01T00:00:00Z", "calibrate_until": "2100-01-01T00:00:00Z"}, open(pp, "w"))
+    t0 = time.time(); ex = Executive(pp, now=t0)
+    assert ex.mode == "STARTING"
+    ex.step(t0 + 1.0, 0.5)                                # the first valid EXTINT after a restart inside the window
+    assert ex.mode == "CALIBRATING" and not ex.may_steer(), ex.mode
+    print("  U. restart inside a calibration window goes STARTING -> CALIBRATING directly: no steered sample            PASS")
+
+
 def _selftest():
+    _selftest_restart_in_window()
     _selftest_mode_aliases()
     _selftest_timestamped()
     _selftest_fast_sample()
