@@ -1,0 +1,257 @@
+#!/usr/bin/env python3
+"""bbgad@signet -- the SigNetCorr arm: this clock's error against UTC via GPS, from its own PN511 observations and bbgnd's
+SigNetCorr (GLOSSARY *SigClock*; docs/design/bbgnd-transmitter-filter.md; measured offline in
+docs/measurements/2026-10-06-signetcorr-recovers-madhat-free-run.md).  The remote-GNSS clock class, live.
+
+  in:  /SIGNET from the caster (outbound GET, like every connection a clock makes) -- one SigNetCorr per SigClock:
+       theta (field-train phase mod 15.625 us, RELATIVE to the reference site), omega, sd, epoch.
+       This clock's own pn511-obs log (the rows bbgad@pn511 writes), with the same causal eps smoothing bbgnd applies.
+  out: per session and SigClock, an observation to bbgld's KF, in EXTINT's sign convention (PHC ahead => negative):
+           c  = wrap(y - theta(t) - b)              this clock's error, mod the cell (measured: c = -EXTINT phase)
+           z  = -c, unwrapped to the cell nearest the KF's own phase (the integer comes from the clock's holdover)
+       plus health per SigClock and a per-session CSV for checking against EXTINT.
+  b:   this clock's constant path term per SigClock RELATIVE to the reference site (geometry + delays).  LEARNED here while
+       the clock is GNSS-good (executive STEADY/ACQUIRE, fresh EXTINT): circular median of wrap(y - theta + KF phase).
+       It locates this clock relative to the reference, so it is NEVER published.  --b-seed may preload it (a test-only
+       shortcut: bbgnd's private per-clock channel for b is not built).
+
+OBSERVE-ONLY BY CONSTRUCTION: bbgld steers from EXTINT in STEADY and holds its integral in HOLDOVER; KF arms do not move the
+PHC.  The arm declares a bias, which the KF warms while EXTINT is up (bbgkf: a SoOP arm's bias is observable only then).
+
+    bbgad_signet.py --caster gt:2113 [--b-seed /etc/bbg/signet-b-seed.json]      bbgad_signet.py --selftest
+"""
+import argparse, collections, csv, json, math, os, socket, statistics, sys, threading, time, urllib.request
+
+HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+import rtcm1313 as R
+
+VERSION = "2026-10-06"
+H = 15625.0
+GPS_EPOCH_UNIX, GPS_UTC = 315964800, 18
+GOOD = ("STEADY", "ACQUIRE")
+LATEST = {}                    # sigclock -> decoded SigNetCorr + "rx"
+LOCK = threading.Lock()
+
+
+def wrap(v):
+    return (v + H / 2) % H - H / 2
+
+
+def circ_median(vals):
+    """Robust centre of values known mod H: circular mean, then the median of deviations about it."""
+    if not vals: return None
+    import cmath
+    m = cmath.phase(sum(cmath.exp(2j * math.pi * v / H) for v in vals)) / (2 * math.pi) * H
+    return wrap(m + statistics.median(wrap(v - m) for v in vals))
+
+
+def signet_reader(caster, mount):
+    while True:
+        try:
+            h, p = caster.split(":"); s = socket.create_connection((h, int(p)), timeout=30)
+            s.sendall(f"GET /{mount} HTTP/1.0\r\nUser-Agent: NTRIP bbgad-signet/{VERSION}\r\n\r\n".encode())
+            head = s.recv(64)
+            if not head.startswith(b"ICY 200") and not head.startswith(b"HTTP/1.1 200"):
+                raise ConnectionError(f"no live /{mount} ({head[:20]!r})")
+            buf = head.split(b"\r\n\r\n", 1)[1] if b"\r\n\r\n" in head else b""
+            s.settimeout(120)
+            while True:
+                frames, used = R.parse_frames(buf); buf = buf[used:]
+                for pl in frames:
+                    d = R.sigcorr_decode(pl)
+                    if d and d["kind"] == "SigNetCorr":
+                        d["rx"] = time.time()
+                        with LOCK: LATEST[d["sigclock"]] = d
+                c = s.recv(4096)
+                if not c: raise ConnectionError("caster closed /" + mount)
+                buf += c
+        except Exception as e:
+            print(f"signet read: {type(e).__name__}: {e}; retry in 15 s", flush=True); time.sleep(15)
+
+
+def theta_at(d, t_unix):
+    t_e = d["epoch_gps_ns"] / 1e9 + GPS_EPOCH_UNIX - GPS_UTC
+    dt = t_unix - t_e
+    return d["theta_ns"] + d["omega_ns_s"] * dt, math.sqrt(d["sd_theta_ns"] ** 2 + (d["sd_omega_ns_s"] * dt) ** 2)
+
+
+def bbgld_state(url):
+    try:
+        with urllib.request.urlopen(url, timeout=3) as r: return json.load(r)
+    except Exception:
+        return None
+
+
+class Arm:
+    def __init__(self, state_path, b_seed=None, n_b=30, sigma_floor=300.0):
+        self.path = state_path; self.n_b = n_b; self.floor = sigma_floor
+        try: self.st = json.load(open(state_path))
+        except (OSError, ValueError): self.st = {}
+        self.st.setdefault("bhist", {}); self.st.setdefault("b", {}); self.st.setdefault("b_src", {})
+        for k, v in (b_seed or {}).items():
+            if k not in self.st["b"]:
+                self.st["b"][k] = float(v); self.st["b_src"][k] = "seed"
+        self.eps_hist = collections.deque(maxlen=15)
+
+    def save(self):
+        tmp = self.path + ".tmp"; json.dump(self.st, open(tmp, "w")); os.replace(tmp, self.path)
+
+    def smooth_y(self, row):
+        """bbgnd's 'smooth' prep, causally: replace this session's own eps by the median of the previous 15 for placement."""
+        y = float(row["y_ns"]); e = float(row["eps_ppb"]); dt = (float(row["sU"]) - float(row["sA"])) / 2.048e6
+        hist = list(self.eps_hist)
+        e_sm = statistics.median(hist) if len(hist) >= 5 else e
+        return y - (e - e_sm) * dt
+
+    def session(self, rows, gstate, now=None):
+        """rows: one session's detected rows (same slot).  gstate: bbgld /api/state.  -> list of (kind, payload) and log rows."""
+        now = time.time() if now is None else now
+        out, logs = [], []
+        if not rows: return out, logs
+        good = bool(gstate) and (gstate.get("phase") or {}).get("name") in GOOD and \
+            ((gstate.get("loop") or {}).get("extint_age_s") or 99) < 5
+        kf = (gstate or {}).get("clock", {}).get("phase_ns")
+        execp = (gstate or {}).get("phase", {}).get("name")
+        for r in rows:
+            ch = int(r["channel"]); sid = f"ATSC{ch}-PN511"
+            with LOCK: d = LATEST.get(sid)
+            if d is None or now - d["rx"] > 300:
+                out.append(("health", {"key": f"signet:{sid}", "ok": False, "max_age_s": 900,
+                                       "summary": f"{sid}: no fresh SigNetCorr from /SIGNET"})); continue
+            t_obs = float(r["t_session_start"]) + float(r["sU"]) / 2.048e6
+            th, sd_th = theta_at(d, t_obs); y = self.smooth_y(r)
+            if good and kf is not None:                        # learn b while GNSS-good: c is known (= -KF phase)
+                h = self.st["bhist"].setdefault(sid, []); h.append(wrap(y - th + kf)); del h[:-self.n_b]
+                if len(h) >= 5:
+                    self.st["b"][sid] = circ_median(h); self.st["b_src"][sid] = f"live ({len(h)})"
+            b = self.st["b"].get(sid)
+            if b is None:
+                out.append(("health", {"key": f"signet:{sid}", "ok": False, "max_age_s": 900,
+                                       "summary": f"{sid}: b not yet learned (needs GNSS-good sessions)"})); continue
+            c = wrap(y - th - b); zf = -c
+            z = zf if kf is None else zf + round((kf - zf) / H) * H
+            sig = max(self.floor, math.hypot(sd_th, 250.0))
+            arm = f"signet:{sid}"
+            out.append(("arm", {"name": arm, "sigma_ns": sig, "kind": f"SigNetCorr {sid} via {d['ref']} (remote GNSS)", "auth": "NONE",
+                                "bias": True, "prior_sd_ns": 2000.0, "tx_q_ns2_s": 0.01}))
+            out.append(("obs", {"arm": arm, "z_ns": z, "sigma_ns": sig, "t": now}))
+            resid = None if kf is None else z - kf
+            out.append(("health", {"key": arm, "ok": True, "max_age_s": 900,
+                                   "summary": f"{sid}: z {z:+.0f} ns vs KF phase {kf if kf is None else round(kf)} ns "
+                                              f"(resid {'-' if resid is None else f'{resid:+.0f}'} ns), b {b:+.0f} ({self.st['b_src'].get(sid)}), "
+                                              f"SigNetCorr from {d['n_clocks']} clock(s), exec {execp}"}))
+            logs.append({"t": round(now, 1), "slot240": r["slot240"], "sigclock": sid, "y_ns": round(y, 1), "theta_ns": round(th, 1),
+                         "b_ns": round(b, 1), "b_src": self.st["b_src"].get(sid), "c_ns": round(c, 1), "z_ns": round(z, 1),
+                         "kf_phase_ns": None if kf is None else round(kf, 1), "resid_ns": None if resid is None else round(resid, 1),
+                         "exec": execp, "learning": int(good)})
+        for r in rows[:1]:
+            self.eps_hist.append(float(r["eps_ppb"]))
+        self.save()
+        return out, logs
+
+
+def follow(a, arm):
+    """Tail the pn511-obs log; group rows by slot; hand each completed session to the arm and its output to bbgld."""
+    sock = [None]; announced = set()
+
+    def send(m):
+        for _ in range(2):
+            try:
+                if sock[0] is None:
+                    sock[0] = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); sock[0].connect(a.sock)
+                    sock[0].sendall((json.dumps({"hello": {"observer": "signet", "version": VERSION, "arms": []}}) + "\n").encode())
+                    announced.clear()
+                sock[0].sendall((json.dumps(m) + "\n").encode()); return
+            except OSError:
+                sock[0] = None
+    pos = os.path.getsize(a.obs_log) if os.path.exists(a.obs_log) else 0      # live only: a backlog has no matching SigNetCorr
+    header = next(csv.reader([open(a.obs_log).readline()])) if os.path.exists(a.obs_log) else None
+    pending = collections.defaultdict(list); seen_t = {}
+    # seed the eps history from the log's tail so smoothing starts warm
+    if os.path.exists(a.obs_log):
+        for r in list(csv.DictReader(open(a.obs_log)))[-45:]:
+            if r.get("channel") == "19" and r.get("eps_ppb"): arm.eps_hist.append(float(r["eps_ppb"]))
+    while True:
+        try:
+            size = os.path.getsize(a.obs_log)
+            if size < pos: pos = 0; header = None
+            if size > pos:
+                with open(a.obs_log) as f:
+                    f.seek(pos); chunk = f.read(size - pos)
+                end = chunk.rfind("\n") + 1; pos += len(chunk[:end].encode())
+                lines = chunk[:end].splitlines()
+                if header is None and lines: header = next(csv.reader([lines[0]])); lines = lines[1:]
+                for r in csv.reader(lines):
+                    if not r: continue
+                    d = dict(zip(header, r))
+                    if d.get("detected") == "1" and d.get("epoch_ok", "1") in ("1", ""):
+                        pending[d["slot240"]].append(d); seen_t[d["slot240"]] = time.time()
+            for slot in [s for s, t in seen_t.items() if time.time() - t > 20]:
+                rows = pending.pop(slot, []); seen_t.pop(slot)
+                msgs, logs = arm.session(rows, bbgld_state(a.state_url))
+                for kind, p in msgs:
+                    if kind == "arm":
+                        if p["name"] not in announced:
+                            send({"hello": {"observer": "signet", "version": VERSION, "arms": [p]}}); announced.add(p["name"])
+                    else:
+                        send({kind: p})
+                if logs and a.log:
+                    fresh = not os.path.exists(a.log)
+                    with open(a.log, "a", newline="") as f:
+                        w = csv.DictWriter(f, fieldnames=list(logs[0])); fresh and w.writeheader()
+                        for row in logs: w.writerow(row)
+        except Exception as e:
+            print(f"follow: {type(e).__name__}: {e}", flush=True)
+        time.sleep(5)
+
+
+def _selftest():
+    import tempfile
+    tmp = tempfile.mkdtemp(); arm = Arm(os.path.join(tmp, "st.json"))
+    now = 1791300000.0; gps_ns = int((now - GPS_EPOCH_UNIX + GPS_UTC) * 1e9)
+    b_true = {19: 5703.0, 24: -3015.0, 33: 5608.0}; th0 = {19: 1845.1, 24: 12973.0, 33: 8324.2}; om = {19: 92.58, 24: 78.96, 33: 22.79}
+    for ch in b_true:
+        LATEST[f"ATSC{ch}-PN511"] = {"kind": "SigNetCorr", "sigclock": f"ATSC{ch}-PN511", "epoch_gps_ns": gps_ns, "theta_ns": th0[ch],
+                                     "omega_ns_s": om[ch], "sd_theta_ns": 150.0, "sd_omega_ns_s": 0.12, "n_clocks": 1, "ref": "FoB1",
+                                     "rx": now}
+
+    def rows_for(c_true, t, slot):
+        out = []
+        for ch in b_true:
+            tt = t + 2.0 * ch / 19
+            th = th0[ch] + om[ch] * (tt - now)
+            out.append({"slot240": str(slot), "channel": str(ch), "t_session_start": repr(t), "sU": str(int(2.0 * ch / 19 * 2.048e6)),
+                        "sA": "0", "eps_ppb": "500.0", "y_ns": repr((th + b_true[ch] + c_true) % H)})
+        return out
+    # GNSS-good: c = -EXTINT phase; KF phase ~ 12 ns -> learns b
+    for k in range(8):
+        msgs, _ = arm.session(rows_for(-12.0, now + 10 * k, 7000 + k), {"phase": {"name": "STEADY"}, "loop": {"extint_age_s": 0.5},
+                                                                     "clock": {"phase_ns": 12.0}}, now=now + 10 * k)
+    assert all(abs(wrap(arm.st["b"][f"ATSC{c}-PN511"] - b_true[c])) < 1.0 for c in b_true), arm.st["b"]
+    # OUTAGE: the clock is 1.65 ms ahead (EXTINT phase +1,650,123 ns); KF knows it to ~5 us; the arm must return z = EXTINT phase
+    truth = 1_650_123.0
+    msgs, logs = arm.session(rows_for(-truth, now + 100, 7100), {"phase": {"name": "CALIBRATE"}, "loop": {"extint_age_s": 0.5},
+                                                                "clock": {"phase_ns": truth + 4000.0}}, now=now + 100)
+    zs = [p["z_ns"] for k, p in msgs if k == "obs"]
+    assert len(zs) == 3 and all(abs(z - truth) < 1.0 for z in zs), zs
+    assert all(l["learning"] == 0 for l in logs), "must not learn b outside GNSS-good"
+    print(f"selftest OK -- b learned to <1 ns while GNSS-good; in a 1.65 ms free-run the arm returns the EXTINT-convention phase "
+          f"to <1 ns with the cell integer taken from the KF ({len(zs)} SigClocks); no learning outside GNSS-good")
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(description="bbgad@signet -- SigNetCorr arm (observe-only)")
+    ap.add_argument("--caster", default="gt:2113"); ap.add_argument("--mount", default="SIGNET")
+    ap.add_argument("--sock", default="/run/bbgld/bbgad.sock"); ap.add_argument("--state-url", default="http://127.0.0.1:8787/api/state")
+    ap.add_argument("--obs-log", default="/var/lib/bbgld/pn511-obs-v3.csv"); ap.add_argument("--state", default="/var/lib/bbgld/signet-state.json")
+    ap.add_argument("--log", default="/var/lib/bbgld/signet-obs.csv"); ap.add_argument("--b-seed", default=None,
+                    help="JSON {sigclock: b_ns} preloaded only where no b is known (test-only; never published)")
+    ap.add_argument("--selftest", action="store_true")
+    a = ap.parse_args()
+    if a.selftest:
+        _selftest(); sys.exit(0)
+    seed = json.load(open(a.b_seed)) if a.b_seed and os.path.exists(a.b_seed) else None
+    arm = Arm(a.state, b_seed=seed)
+    print(f"bbgad@signet {VERSION}: /{a.mount} from {a.caster}; obs {a.obs_log}; b {arm.st['b']} ({arm.st['b_src']})", flush=True)
+    threading.Thread(target=signet_reader, args=(a.caster, a.mount), daemon=True).start()
+    follow(a, arm)
