@@ -33,7 +33,7 @@ LATEST = {}                    # sigclock -> decoded SigNetCorr + "rx"
 # KF arm names.  "signet2" since 2026-10-06 17:4xZ: the first deployment (06g) fed bbgld's CHECKPOINTED KF observations
 # mis-timed by 5-8 us (the KF phase was read 20-30 s late on a clock free-running at 260 ns/s), and the "signet:" arms'
 # biases warmed to -6.5..-10 us.  New names start fresh; the old arms go stale and carry no weight.
-ARM_PREFIX = "signet2"
+ARM_PREFIX = "signet3"   # signet2 was corrupted the same way by the receipt lag below (2026-10-06 17:5xZ)
 LOCK = threading.Lock()
 
 
@@ -163,7 +163,12 @@ class Arm:
             arm = f"{ARM_PREFIX}:{sid}"
             out.append(("arm", {"name": arm, "sigma_ns": sig, "kind": f"SigNetCorr {sid} via {d['ref']} (remote GNSS)", "auth": "NONE",
                                 "bias": True, "prior_sd_ns": 2000.0, "tx_q_ns2_s": 0.01}))
-            out.append(("obs", {"arm": arm, "z_ns": z, "sigma_ns": sig, "t": now}))
+            # bbgld's KF treats an observation as describing the clock AT RECEIPT (its predict is time-driven; obs carry no
+            # epoch).  z is the phase at t_obs, received 25-40 s later -- 10 us on MadHat's 260 ns/s free-run (2026-10-06,
+            # measured: the signet2 biases warmed to -10 us).  Extrapolate to the send time with the KF's own frequency.
+            # The proper fix is a timestamped observation in bbgld; until then this keeps the lag out of the bias.
+            z_send = z + kf_f * (now - t_obs)
+            out.append(("obs", {"arm": arm, "z_ns": z_send, "sigma_ns": sig, "t": now}))
             resid = None if kf is None else z - kf
             out.append(("health", {"key": arm, "ok": True, "max_age_s": 900,
                                    "summary": f"{sid}: z {z:+.0f} ns vs KF phase {kf if kf is None else round(kf)} ns "
@@ -263,7 +268,9 @@ def _selftest():
     msgs, logs = arm.session(rows_for(-truth, now + 100, 7100), {"t": now + 125, "phase": {"name": "CALIBRATE"}, "loop": {"extint_age_s": 0.5},
                                                                 "clock": {"phase_ns": truth + 4000.0 + 260.0 * 25, "freq_ppb": 260.0}}, now=now + 125)
     zs = [p["z_ns"] for k, p in msgs if k == "obs"]
-    assert len(zs) == 3 and all(abs(z - truth) < 1.0 for z in zs), zs
+    t_obs19 = now + 100 + 2.0                                       # the observation was 25 s before the send at 260 ns/s
+    assert len(zs) == 3 and all(abs(z - (truth + 260.0 * ((now + 125) - (now + 100 + 2.0 * ch / 19)))) < 1.0
+                                for z, ch in zip(zs, (19, 24, 33))), zs
     assert all(l["learning"] == 0 for l in logs), "must not learn b outside GNSS-good"
     # the ch24 ECHO (measured: ~6 us late in ~1/5 of FoB0 sessions) must be dropped, the other two kept
     rs = rows_for(-truth, now + 200, 7200)
@@ -280,7 +287,7 @@ def _selftest():
     obs2 = [p["arm"] for k, p in msgs if k == "obs"]
     assert obs2 == [f"{ARM_PREFIX}:ATSC19-PN511"], obs2
     print(f"selftest OK -- b learned to <1 ns while GNSS-good; in a 1.65 ms free-run the arm returns the EXTINT-convention phase "
-          f"to <1 ns with the cell integer taken from the KF ({len(zs)} SigClocks); no learning outside GNSS-good; a 6 us echo on one "
+          f"to <1 ns with the cell integer taken from the KF and extrapolated to the send time ({len(zs)} SigClocks); no learning outside GNSS-good; a 6 us echo on one "
           f"SigClock is dropped with three SigClocks and with two (the KF breaks the tie)")
 
 
