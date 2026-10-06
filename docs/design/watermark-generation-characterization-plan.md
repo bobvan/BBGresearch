@@ -236,3 +236,17 @@ It does not design the shaping network; it measures what the network must do. It
 produces the per-receiver gap table from which the choice is arithmetic. And it does not touch time: every
 measurement here is a level or a response, and the timing budget (δ, f_m, f_sb, group delay) is already in the
 record under its own rules.
+
+## Added 2026-10-06: per-receiver GNSS plant delay (from the lead's bbgld bring-up)
+
+bbgld on NewHat (u-blox F9T) sees a PHC frequency change in TIM-TM2 **two samples later** than bbgld on MadHat (X20P) does. That is a
+per-RECEIVER servo plant characteristic — the delay between steering the PHC and the receiver's timestamp of it — and it sets the
+loop's achievable bandwidth and stability margin. It belongs beside the per-dongle tables as a per-GNSS-receiver entry: measure it
+as a step response (a known frequency step, read the TIM-TM2 lag) on each receiver model, record it with the firmware and message
+rate. Not yet scheduled; owner Caleb.
+
+## Status of the same-source dongle comparison (2026-10-06)
+
+BBG3 and BBG2 done through one path (`2026-10-06-bbg3-same-source-vhf-uhf-gain-and-noise-figure.md`); BBG1 has direct-sampling
+clip/floor and a tuner gain table. **NANO1 waits**: it is FoB0's only receiver for the lead's FoB0/FoB1 PN511 overnight; free
+after the lead pairs the morning sessions, Bob's call.
