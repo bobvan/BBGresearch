@@ -110,7 +110,8 @@ class Arm:
         if not rows: return out, logs
         good = bool(gstate) and (gstate.get("phase") or {}).get("name") in GOOD and \
             ((gstate.get("loop") or {}).get("extint_age_s") or 99) < 5
-        kf = (gstate or {}).get("clock", {}).get("phase_ns")
+        kf_now = (gstate or {}).get("clock", {}).get("phase_ns"); kf_f = (gstate or {}).get("clock", {}).get("freq_ppb") or 0.0
+        t_state = (gstate or {}).get("t") or now
         execp = (gstate or {}).get("phase", {}).get("name")
         for r in rows:
             ch = int(r["channel"]); sid = f"ATSC{ch}-PN511"
@@ -119,6 +120,9 @@ class Arm:
                 out.append(("health", {"key": f"signet:{sid}", "ok": False, "max_age_s": 900,
                                        "summary": f"{sid}: no fresh SigNetCorr from /SIGNET"})); continue
             t_obs = float(r["t_session_start"]) + float(r["sU"]) / 2.048e6
+            # the KF's phase AT THE OBSERVATION, not at processing time (2026-10-06, measured: MadHat free-running at ~260 ns/s
+            # put a 20-30 s processing lag at 5-8 us -- half a cell).  ns/s == ppb.
+            kf = None if kf_now is None else kf_now + kf_f * (t_obs - t_state)
             th, sd_th = theta_at(d, t_obs); y = self.smooth_y(r)
             if good and kf is not None:                        # learn b while GNSS-good: c is known (= -KF phase)
                 h = self.st["bhist"].setdefault(sid, []); h.append(wrap(y - th + kf)); del h[:-self.n_b]
@@ -140,7 +144,7 @@ class Arm:
                                    "summary": f"{sid}: z {z:+.0f} ns vs KF phase {kf if kf is None else round(kf)} ns "
                                               f"(resid {'-' if resid is None else f'{resid:+.0f}'} ns), b {b:+.0f} ({self.st['b_src'].get(sid)}), "
                                               f"SigNetCorr from {d['n_clocks']} clock(s), exec {execp}"}))
-            logs.append({"t": round(now, 1), "slot240": r["slot240"], "sigclock": sid, "y_ns": round(y, 1), "theta_ns": round(th, 1),
+            logs.append({"t": round(now, 1), "t_obs": round(t_obs, 3), "slot240": r["slot240"], "sigclock": sid, "y_ns": round(y, 1), "theta_ns": round(th, 1),
                          "b_ns": round(b, 1), "b_src": self.st["b_src"].get(sid), "c_ns": round(c, 1), "z_ns": round(z, 1),
                          "kf_phase_ns": None if kf is None else round(kf, 1), "resid_ns": None if resid is None else round(resid, 1),
                          "exec": execp, "learning": int(good)})
@@ -230,8 +234,9 @@ def _selftest():
     assert all(abs(wrap(arm.st["b"][f"ATSC{c}-PN511"] - b_true[c])) < 1.0 for c in b_true), arm.st["b"]
     # OUTAGE: the clock is 1.65 ms ahead (EXTINT phase +1,650,123 ns); KF knows it to ~5 us; the arm must return z = EXTINT phase
     truth = 1_650_123.0
-    msgs, logs = arm.session(rows_for(-truth, now + 100, 7100), {"phase": {"name": "CALIBRATE"}, "loop": {"extint_age_s": 0.5},
-                                                                "clock": {"phase_ns": truth + 4000.0}}, now=now + 100)
+    # ...and the KF state is read 25 s AFTER the session while the clock runs at 260 ns/s: projection back to t_obs must hold
+    msgs, logs = arm.session(rows_for(-truth, now + 100, 7100), {"t": now + 125, "phase": {"name": "CALIBRATE"}, "loop": {"extint_age_s": 0.5},
+                                                                "clock": {"phase_ns": truth + 4000.0 + 260.0 * 25, "freq_ppb": 260.0}}, now=now + 125)
     zs = [p["z_ns"] for k, p in msgs if k == "obs"]
     assert len(zs) == 3 and all(abs(z - truth) < 1.0 for z in zs), zs
     assert all(l["learning"] == 0 for l in logs), "must not learn b outside GNSS-good"
