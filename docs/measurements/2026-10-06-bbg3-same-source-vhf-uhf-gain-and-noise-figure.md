@@ -67,6 +67,11 @@ on both other boards), ~300.0 MHz at 49.6 only.
 | line offset (161 / 301 / 521 MHz) → crystal | +539 / +1023 / +1859 Hz → **+3.4 ppm** | −8 / −16 / +47 Hz → ≈ 0.1 ppm (TCXO) |
 
 (Receiver-only floors with SDP0 at 1 Hz agree with the comb-on floors within 0.4–2.5 dB — receiver-own.)
+⚠ **Amended 2026-10-06 (Caleb, after the X310 WBX run): "receiver-own" holds only where the floor is well above ≈ −163 dBm/Hz.**
+The injected signal carries a noise pedestal at about −162 to −163 dBm/Hz at all three tunes; NANO1's comb-on floor flattens there
+at its best gains while its 1 Hz floor goes 2.5–3 dB lower, and the WBX (NF 5.4–5.9 dB) hits the same ceiling. So a comb-on floor
+caps NF at ≈ 11 dB on this path, and NF figures below that must come from the 1 Hz control — which NANO1's ≈ 8 dB did.
+`2026-10-06-x310-wbx-and-lfrx-terminated-baseline.md`.
 
 **Reading.** (1) **The same nominal gain is 7–15 dB more gain on BBG2 than on BBG3** — a gain label does not transfer between dongle
 models, so a gain chosen on one is a different operating point on the other (and BBG2 compresses on a −63 dBm comb line from 37.2).

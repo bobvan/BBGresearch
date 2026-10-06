@@ -98,9 +98,64 @@ catalogue is unaffected** (the Hann window is ~0 at sample 26). **Any earlier X3
 whole-capture max carries this transient** — on a strong input it could have read a clean capture as clipped;
 it could not have hidden a real clip. Records using `x310cap` captures should be read with that in mind.
 
+## WBX against the known source (14:12–14:16Z): NF 5.4–5.9 dB, and two limits of the source
+
+**Path:** TimeHat SDP0 PEROUT at **1.25 MHz** (tick-clean, armed 14:12:02Z via `sdpout.py`, SDP1 left NONE as in the dongle
+runs) → cable → **pad B (29.84 dB)** → WBX RF-A **RX2**. Injected levels are the tinySA-measured ones from
+`injected-levels-1p25M-20261006T005015Z.json` (**−62.89 / −68.36 / −73.95 dBm** at 161.25 / 301.25 / 521.25 MHz), measured with
+a **50 cm** SDP0→pad cable. ⚠ Today's cable from TimeHat to the X310 was Bob's and its length is not recorded; any loss beyond
+the 50 cm one lowers the true injected level and makes the conversions below read low by that amount (it cancels in NF only in
+the floor control). **Tool:** `tools/x310uhf.py` (fresh device per gain, first 5 ms discarded, 3.125 MS/s, 8192-pt Hann,
+arithmetic copied from `plutouhf.py`). Gain readback matched every request. **Control:** SDP0 re-armed **driven→driven** to
+**1 Hz** (14:15Z) for the receiver-only floor, referred through the comb-on conversion.
+
+| tune | gain | conversion (line dBFS − inj dBm) | floor, comb on | floor, SDP0 at 1 Hz | NF from the 1 Hz floor |
+|---|---|---|---|---|---|
+| 161.25 MHz | 0 | 8.0 dB | −152.2 dBm/Hz | −152.6 | 21.4 dB |
+| | 10 | 18.2 | −159.5 | −162.2 | 11.8 |
+| | **20** | **28.0** | −161.9 | **−168.4** | **5.6** |
+| | 31.5 | 31.9 ⚠ | −158.2 | (−161.8) | (12.2) ⚠ |
+| | 37.5 | 32.7 ⚠ | −154.1 | (−156.6) | (17.4) ⚠ |
+| 301.25 | 0 | 7.4 | −151.9 | −152.3 | 21.7 |
+| | 10 | 17.4 | −159.6 | −161.8 | 12.2 |
+| | **20** | **27.4** | −162.6 | **−168.6** | **5.4** |
+| | 31.5 | 33.6 ⚠ | −161.3 | (−165.5) | (8.5) ⚠ |
+| | 37.5 | 35.9 ⚠ | −158.8 | (−161.7) | (12.3) ⚠ |
+| 521.25 | 0 | 6.3 | −151.7 | −152.0 | 22.0 |
+| | 10 | 15.9 | −159.5 | −161.3 | 12.7 |
+| | **20** | **25.7** | −163.0 | **−168.1** | **5.9** |
+| | 31.5 | 33.1 ⚠ | −162.5 | (−166.4) | (7.6) ⚠ |
+| | 37.5 | 39.1 | −162.4 | (−166.2) | (7.8) |
+
+**1. The WBX's own noise figure is 5.4–5.9 dB at 161–521 MHz** (gain 20, where the conversion still scales 9.6–9.8 dB per 10 dB
+step). That is within the WBX's published range and **2–3 dB better than NANO1, the best dongle (≈ 8 dB at 521 MHz)**.
+
+**2. Above gain 20 the conversion stops scaling with this source on — worst at the LOW tunes.** 20 → 31.5 should add 11.5 dB and
+adds **3.9 / 6.2 / 7.4 dB** at 161 / 301 / 521 MHz; ADC peak stays ≤ 0.05, so it is not the converter. The frequency ordering
+points at **front-end compression by the comb's total power**, which is concentrated at low harmonics (the 1.25 MHz fundamental
+reaches the WBX input at about −21 dBm, below its 25 MHz tuning range but not below its front end). Not proved: the test is to
+add 10 dB of pad and see the gain-31.5 conversion rise by the missing ~8 dB. **Until then, rows marked ⚠ are not
+characterisations of the WBX**, and their 1 Hz floors (bracketed) are referred through a compressed conversion, so they read
+high. Use gain ≤ 20 with this source.
+
+**3. The source carries a noise pedestal at about −162 to −163 dBm/Hz, and it caps every comb-on noise figure at ≈ 11 dB.** With
+the comb on, the WBX's best floor is −161.9 / −162.6 / −163.0 dBm/Hz, 5–6.5 dB above its own −168. **NANO1 this morning hit the
+same ceiling**: its comb-on floor flattened at −162.4 to −163.0 at 521 MHz while its 1 Hz floor went to −166.1
+(`dongleuhf-NANO1-20261006T123307Z.json`, `donglefloor-…123350Z.json`). Two receivers with different noise figures stopping at the
+same level, **at all three tunes within ~1 dB**, is the signature of something in the injected signal, not in either receiver.
+Flatness across frequency is what edge-jitter phase noise on a square wave predicts (line power falls as 1/f², the jitter
+pedestal relative to a line rises as f², so the product is flat) — **derived, not measured**; the mechanism is open.
+Consequence: **with this source, a comb-on floor is the receiver's own only where it is well above ~−163 dBm/Hz**; any NF below
+~11 dB must come from the 1 Hz control. NANO1's ≈ 8 dB did; the five-receiver page's blanket "receiver-own" sentence was too
+strong and is amended there.
+
+**Bench state after the run:** TimeHat SDP0 left **PEROUT at 1 Hz** (defined, quieter for NANO1's 162.55 MHz proof than 1.25 MHz,
+whose 130th harmonic is 162.50 MHz — the lead's point); SDP1 NONE; cable TimeHat SDP0 → pad B → X310 WBX RX2 in place; LFRX on
+its load.
+
 ## Next (needs hands)
 
-1. **Known-source path into each board**, the same one the five dongles had: a tick-clean PEROUT through pad B
+1. **Known-source path into each board** — done for the WBX (above); remaining: the LFRX at HF, the pad test for the WBX compression, and the WBX passband from the noise source. The path is the one the five dongles had: a tick-clean PEROUT through pad B
    (29.84 dB), with an SDP-at-1 Hz floor control. That gives absolute gain and noise figure for the WBX at
    161/301/521 MHz and the LFRX at HF, and the passband from the noise source. TimeHat's i226 eth1 RX path is
    dead (since boot, per PePPAR-Fix), so TimeHat cannot host the X310; its PEROUTs still work locally and can be
