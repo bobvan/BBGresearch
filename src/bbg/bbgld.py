@@ -427,8 +427,11 @@ def observe_joint(items, shared_sd_ns):
         n_before = dict(kf.gated)
         try:
             v, sd = kf.update_joint(rows, shared_sd_ns)
-        except GatedObservation as g:
-            _gate_log(g.args[0], g); return None, None
+        except GatedObservation:
+            # every item refused: log and count PER ARM (a combined name never builds a per-arm re-acquire streak)
+            for nm in [r[0] for r in rows]:
+                if kf.gated.get(nm) != n_before.get(nm): _gate_log(nm, GatedObservation(nm, float("nan"), 1.0))
+            return None, None
         for nm in kf.gated:
             if kf.gated[nm] != n_before.get(nm):
                 _gate_log(nm, GatedObservation(nm, float("nan"), 1.0))
