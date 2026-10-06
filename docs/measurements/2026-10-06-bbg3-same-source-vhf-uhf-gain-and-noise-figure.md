@@ -223,3 +223,25 @@ the noise source's ≈ −3 dB there); their 12 dB difference lives entirely in 
 are ≈ 10 dB NF at 301 MHz; the V4 is the VHF outlier (22 dB at 161 MHz); at 521 MHz all sit within 9–12 dB, inside the method's
 resolution (±1 dB anchor plus the ≤ bound on BBG3). For dongle choice: R820T boards are equivalent tuners and differ per unit at MF;
 the V4 trades VHF NF, MF sensitivity (tune switch) and an FM notch for a TCXO and the flattest HF above 4 MHz.
+
+## NANO1 through the same comb path (2026-10-06 12:32–12:34Z) — the five-receiver table
+
+NANO1 (NooElec NESDR Nano 3, R820T2, 0.5 ppm TCXO; serial read back) on TimeHat, SDP0 → 50 cm → pad B, SDP0 re-armed 1.25 MHz at
+12:32:21Z (≥ 30 s after its plug-in's igc reset at 07:24:37 local); same injected levels; receiver-only control with SDP0 at 1 Hz
+(floors 1–3 dB lower at mid/high gain → the comb's own noise contributes slightly; NF from the receiver-only floors).
+Raw `~/combprove/dongleuhf-NANO1-*.json`, `donglefloor-NANO1-*.json`.
+
+| | **NANO1** | BBG1 | BBG2 | BBG3 (V4) | Pluto clone |
+|---|---|---|---|---|---|
+| NF 161 MHz | **≈ 11.9 dB** (−162.1 @37.2) | ≈ 12 | ≈ 14 | ≈ 22 | ≈ 11 |
+| NF 301 MHz | **≈ 9.7 dB** (−164.3 @37.2) | ≈ 10 | ≈ 10 | ≤ 10.4 | ≈ 11.4 |
+| NF 521 MHz | **≈ 7.9 dB** (−166.1 @43.4) | ≈ 12 | ≈ 9 | ≤ 12.3 | ≈ 11.2 |
+| conversion at nominal 0 (161 / 301 / 521) | +18.0 / +21.6 / +20.2 | +18.6 / +18.9 / +16.3 | +18.5 / +19.4 / +18.7 | +3.0 / +8.5 / +11.0 | +15 @20 … +60 @71, flat in f |
+| compresses on −63…−74 dBm lines from | 37.2–43.4 | 37.2–43.4 | 37.2 | not to 49.6 | not seen to 71 |
+| crystal | **+0.5 ppm** (+70 / +141 / +312 Hz → 0.43 / 0.47 / 0.60) | −1.0 | +3.4 | ≈ 0.1 (TCXO) | +17 → xo_correction → ≲ 0.5 |
+| HF | none (tuner-only, both direct branches unwired) | Q direct, −6 dB @1 MHz | Q direct, −18 dB @1 MHz | upconverter, 16 dB step at tune 3.55 MHz | none (≥ 70 MHz, unlocked) |
+
+**Reading.** NANO1 has the lowest UHF NF measured (≈ 8 dB at 521 MHz) and its TCXO earns its spec (+0.5 ppm). For a UHF/VHF timing
+receiver on this evidence: NANO1 (or the Pluto, with its 12 bits, width and corrected XO) first; the R820T Blog/V3 boards equivalent
+tuners with crystal errors of a few ppm and per-unit MF; the V4 for HF above 4 MHz and its TCXO, at a VHF/MF cost. All absolute NFs
+carry the ±1 dB anchor; the comparisons between receivers are tighter (one path, one source).
