@@ -322,6 +322,32 @@ bandwidth must be set against the *worst-case disturbance rate*, not a quiet-nig
 node that looks well-disciplined overnight can be 3× worse at dawn with nothing broken. Measure
 holdover and servo performance **across a dawn**, never only through the small hours.
 
+## 11. Nothing optional belongs on the timing path, and a slew must respect the plant delay (2026-10-06, measured)
+
+**Lost samples from work done between samples.** bbgld repriced the holdover queue every 5 s from inside the TIM-TM2
+reader. The pricing is pure-Python Kalman arithmetic, and its cost grows steeply with the number of bias arms. Timed on
+gt, it took 0.5 s at 5 arms, 2.3 s at 8 and 6.8 s at 11. When bbgad@pn511 brought MadHat to about 11 arms, the reader
+stalled for seconds while the receiver kept talking. The serial input overflowed, and **both hosts lost about 5 of every
+11 EXTINT samples** (MadHat: 12 gaps in 112 s), with phase jumps of up to 126 ns after each gap. Nothing errored. The
+dense per-sample log showed it, which is §9's point again.
+
+The fix moves repricing to its own thread, working on a copy of the filter, so the reader only publishes the last
+result. A second change folds k identical covariance updates into one at R/k, which is exact and five times cheaper.
+Selftest R requires the per-sample path to stay under 50 ms at 14 bias arms. **The rule: a computation whose cost
+depends on how many arms exist never runs on the path that services the 1 Hz input.**
+
+**A fixed-rate slew limit-cycled.** The re-acquire slew moved at a fixed 2 ppm, which is 2000 ns per 1 s sample. That
+step is wider than the 1000 ns re-acquire gate. On NewHat a frequency change first shows **two** samples later (dense log,
+01:01:56–58Z), so the slew overshot both ways. It held **±2 µs for four minutes**, until a sample landed inside the
+gate by chance. The selftest had modelled no delay and passed. The rate is now the smaller of the limit and half the
+remaining phase per second, which is stable under a one-sample delay. Selftest O runs each host's gains at that host's
+delay, and the old code fails NewHat's case: 1989 ns at the end, against 0.
+
+**The plant delay is per host, and it explains the gains.** NewHat (ZED-F9T): one sample, measured. MadHat (ZED-X20P):
+under one sample. This is derived: MadHat's kp 0.704 / ki 0.256 diverges in simulation at a one-sample delay, yet
+MadHat runs at 6.4 ns rms. That is also why NewHat's log replay chose kp 0.4 / ki 0.08 (§10): the softer gains are what
+NewHat's longer delay allows. **Any simulation of this loop must state the delay it assumes, per receiver.**
+
 ## What to KEEP from `tm2servo` — the parts that earned their place
 
 - **The `PIServo` integral pre-load**, and the recorded lesson that *the sign of a pre-load is part
