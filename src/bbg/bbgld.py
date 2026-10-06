@@ -305,7 +305,11 @@ class Steering:
         if not allowed:
             self.applied = self.servo.hold_freq()
         elif slew_ppb and abs(float(ph_ns)) > reacquire_ns:
-            self.applied = self.servo.hold_freq() + (slew_ppb if ph_ns > 0 else -slew_ppb)
+            # The rate is the SMALLER of the limit and half the remaining phase per second (ns/s == ppb).  A fixed 2 ppm is
+            # 2000 ns per 1 s sample -- wider than the 1000 ns gate -- and with the one-sample plant delay it limit-cycled at
+            # +-2 us on NewHat for 4 minutes (2026-10-06).  Half the phase per sample is stable under that delay.
+            rate = min(float(slew_ppb), 0.5 * abs(float(ph_ns)))
+            self.applied = self.servo.hold_freq() + (rate if ph_ns > 0 else -rate)
             self.slewing = True
         else:
             self.applied = self.servo.update(float(ph_ns), 1.0)
@@ -1671,18 +1675,33 @@ def _selftest_edges():
     print("  N. edges/s: 1.0 on a clean PPS, 3.0 with the 2026-10-04 comb crosstalk -> 'extra-edges'          PASS")
 
 
-def _selftest_reacquire():
+def _reacq_sim(kp, ki, phi0, delay=1, n=600):
     sys.path.append(TOOLS); from tm2servo import PIServo
     class _Phc:
         f = 27800.0
         def get_freq_ppb(self): return self.f
         def set_freq_ppb(self, v): self.f = v
-    st = Steering.__new__(Steering); st.phc = _Phc(); st.servo = PIServo(0.704, 0.256, initial_freq=27800.0); st.applied = 27800.0
-    g = 0.9945; phi = 50000.0; D = g * 27800.0; maxf = 0.0; ns = 0
-    for _ in range(400):
-        f = st.on_extint(phi, True, 2000.0); maxf = max(maxf, abs(f - 27800.0)); ns += getattr(st, "slewing", False); phi += D - g * f
-    assert maxf <= 2000.5 and abs(phi) < 20 and abs(st.servo.hold_freq() - 27800.0) < 50, (maxf, phi, st.servo.hold_freq())
-    print(f"  O. re-acquire from +50 us after a free-run: {ns} s slew at 2 ppm, integrator unwound, phase {phi:+.1f} ns   PASS")
+    st = Steering.__new__(Steering); st.phc = _Phc(); st.servo = PIServo(kp, ki, initial_freq=27800.0); st.applied = 27800.0
+    g = 0.9945; phi = phi0; D = g * 27800.0; maxf = 0.0; ns = 0; pipe = [27800.0] * delay; tail = []
+    for k in range(n):
+        f = st.on_extint(phi, True, 2000.0); maxf = max(maxf, abs(f - 27800.0)); ns += getattr(st, "slewing", False)
+        pipe.append(f); fa = pipe.pop(0)                    # REAL plant: the frequency acts one sample late (TM2 reports
+        phi += D - g * fa                                   # the previous edge) -- the model the first test lacked
+        if k >= n - 60: tail.append(abs(phi))
+    return maxf, phi, max(tail), ns, st.servo.hold_freq()
+
+
+def _selftest_reacquire():
+    # MEASURED 2026-10-06 01:01-01:05Z NewHat: a fixed 2 ppm slew is 2000 ns per 1 s sample, wider than the 1000 ns re-acquire
+    # gate, and with NewHat's plant delay it LIMIT-CYCLED at +-2 us for 4 minutes.  The original test had no delay and passed.
+    # THE PLANT DELAY IS PER HOST (derived 2026-10-06): on NewHat (ZED-F9T) a frequency change first shows TWO samples later
+    # (dense log 01:01:56-58); MadHat's kp 0.704/ki 0.256 diverges in simulation at that delay yet runs at 6.8 ns, so MadHat's
+    # (ZED-X20P) is under one sample.  So each host's gains are tested at ITS delay -- and NewHat's case must fail on the old code.
+    for kp, ki, delay in ((0.704, 0.256, 0), (0.4, 0.08, 1), (0.4, 0.08, 0)):
+        for phi0 in (50000.0, -5917.0, 2500.0):
+            maxf, phi, tail, ns, hf = _reacq_sim(kp, ki, phi0, delay=delay)
+            assert maxf <= 2000.5 and tail < 20 and abs(hf - 27800.0) < 50, (kp, delay, phi0, maxf, phi, tail, hf)
+    print(f"  O. re-acquire +50/-5.9/+2.5 us converges with no limit cycle, <=2 ppm, at each host's gains AND plant delay   PASS")
 
 
 def _selftest_gate():
