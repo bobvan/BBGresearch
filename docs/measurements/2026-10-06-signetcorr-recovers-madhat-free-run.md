@@ -1,5 +1,15 @@
 # SigNetCorr recovers a free-running clock: MadHat's CALIBRATE window as a real outage
 
+> **AMENDED 2026-10-06 ~18:10Z, same day: the first analysis took truth at the SLOT START.** Each channel's observation
+> is 2.4–7.1 s later, and MadHat free-ran at 50–260 ns/s, so that mismatch alone was 0.1–1.8 µs, growing with drift rate
+> and channel time. Redone with truth and SigClock phase both at each observation's own time, over 172 observations to
+> 18:5xZ: **median −668 ns, robust sd 344 ns**. The "−985 ns constant" was partly this artifact. A "common-mode drift" of
+> −1 to −1.5 µs over 16–18Z, found while investigating Caleb's per-channel question, was mostly this artifact too. Per
+> hour per channel, ch19 sits at −588 to −743 ns until 16Z, then −1.08 µs. ch24 wanders −478 to −908 ns, and ch33 +64 to
+> −742 ns. The channel order is not stable between hours, which fits multipath at FoB0's indoor antenna (Caleb's reading).
+> NewHat's PHC held +1 ns mean, 13 ns rms through 16–18Z, so FoB1's clock is not the source of what remains. The table
+> below is kept as first written.
+
 **Confidence:** measured, offline, on live data. The sign convention is pinned by this data. The −985 ns constant is
 unexplained.
 
