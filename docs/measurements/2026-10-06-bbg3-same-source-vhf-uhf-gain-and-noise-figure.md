@@ -72,3 +72,27 @@ on both other boards), ~300.0 MHz at 49.6 only.
 models, so a gain chosen on one is a different operating point on the other (and BBG2 compresses on a −63 dBm comb line from 37.2).
 (2) **At UHF the two are equivalent** (NF ≈ 9–12 dB). (3) **At VHF BBG3 is ≈ 8 dB worse** — the V4-specific weakness the BBG3 section
 suspected, now seen against an ordinary R820T through the identical path. (4) Frequency: the V4's TCXO ≈ 0.1 ppm; BBG2 +3.4 ppm.
+
+## BBG2 passband shape with the noise source (2026-10-06 01:36–01:46Z)
+
+Noise source (wall adapter) → pad A (30.00) → 10 dB (10.11) → BBG2, tuner mode; 3 s captures, 4096-point Hann periodogram, at tunes
+100 / 161 / 301 / 521 MHz, gains 3.7 and 14.4, rates 2.048 and 2.4 MS/s (`tools/passband.py`; raw
+`~/combprove/passband-BBG2-on3-*.json`, TimeHat). Source-off floor ≥ 26 dB below at these gains. Over any 2 MHz capture the source's
+own slope (≈ −9 dB/decade, `noise-source-what-it-can-and-cannot-settle.md`) is < 0.1 dB, so the shape is the receiver's.
+
+| rate | 10–50 % Nyq | 50–70 % | 70–80 % | 80–90 % | 90–100 % | −3 dB |
+|---|---|---|---|---|---|---|
+| 2.048 MS/s | −0.44 | −0.15 | −0.8 | −2.4 | −4.4 | **0.88 Nyq = ±0.90 MHz** |
+| 2.4 MS/s | −0.47 | −0.35 | −1.3 | −3.2 | −5.6 | **0.85 Nyq = ±1.02 MHz** |
+
+**Identical at all four tunes and both gains to within 0.1 dB** → the RTL2832's digital decimation filter, not the tuner's IF; very
+likely the same on every RTL-SDR at these rates. No hi/lo tilt (< 0.2 dB), no DC dip, ripple ≲ 0.9 dB p-p over 10–70 % of Nyquist
+(mostly averaging noise). **Consequences:** a line or carrier read beyond ~70 % of Nyquist reads LOW (−2.4 dB at 80–90 %, up to
+−5.6 dB at the edge) — mask the outer 20–30 % or correct by this curve before comparing levels; usable flat band ≈ ±0.72 MHz at
+2.048 MS/s, ≈ ±0.84 MHz at 2.4 MS/s. (Tonight's line levels sat at −300 kHz, ~30 % of Nyquist — unaffected.)
+
+**Two incidents on the way, recorded:** (1) at gain 29.7 the noise **clipped** BBG2 (peak 1.414) — 40 dB of pad is not enough for
+BBG2's hot gain table at 100 MHz; (2) the next capture delivered **zero buffers** (rtldirect `callbacks: 0`, stock `rtl_sdr` also
+0 bytes once tuned; untuned `rtl_test` streamed), coincident with two TimeHat **undervoltage** events at 20:37 local; the noise
+source was on a wall adapter, so not the cause. A BBG2 power cycle cleared it. Likeliest: a brownout on the 3 A supply left the
+RTL2832/R820T half-initialised. One more argument for the 5 A supply.
