@@ -130,3 +130,7 @@ control is the profile's next-best peak more than 50 samples away. Same captures
 - **Consequence for bbgad@pn511 (derived):** detect by folding, then measure the arrival from the folded peak. The arm
   uses the mean arrival per capture anyway, so folding costs it nothing it uses. The per-field scatter is lost, and
   only the folded peak's width remains as a quality figure.
+- **Deployed 2026-10-06 00:52Z** (`deploy/2026-10-05q`). MadHat runs a 240 s `pn511` session on NANO1: ep0 at 19.7 dB, then
+  ch19, ch24 and ch33 at 40.2 dB, then ep1. The first live session (00:56Z) folded ch19 to 83.5, ch24 to 41.8 and ch33 to
+  10.2, against controls of 4.9–5.5. Epoch segments now peak at ADC 0.59–0.62. The "not deployed" line in §2 is
+  superseded.
