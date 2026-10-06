@@ -338,7 +338,7 @@ anything before 2026-09-22 is NewHat, and between 09-22 and 09-27 is MadHat.
   broadcast signal as the transfer medium. Rank and report the class, never just the accuracy.
 - **bbgld** — the *BBG local daemon*: the ONE stateful process on a BBG clock. It OWNS the PHC (disciplines it from GNSS
   via EXTINT/TIM-TM2, is the only thing permitted to STEP it, establishes the watermark pins), the KF, the **executive**
-  (phase machine + policy), the **radios and their captures** (one worker subprocess per radio; captures as files in a
+  (mode machine + policy; see *Mode*), the **radios and their captures** (one worker subprocess per radio; captures as files in a
   spool with a full operating-point sidecar), and the web UI. **Grown 2026-10-04 (Bob)** from the earlier definition; the
   CLOCK_REALTIME bridge is now chrony's PHC refclock (bring-up) → a SOCK fed by bbgld (production), and NTS is served by
   chrony, not bbgld — `docs/design/bbgld-process-architecture.md`. A host running bbgld is a **BBG clock**. Planned; `tm2servo`/`ts2phc` are its
@@ -360,6 +360,17 @@ anything before 2026-09-22 is NewHat, and between 09-22 and 09-27 is MadHat.
 
 Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the reasoning.
 
+- **Mode (executive)** — DECIDED (Bob, 2026-10-06): what bbgld's executive is doing, formerly its "phase". **"Phase" now
+  means only the clock quantity paired with frequency.** The modes follow ITU-T clock modes where they fit:
+  - **STARTING** (was COLD);
+  - **ACQUIRING** (was ACQUIRE);
+  - **LOCKED** (was STEADY), steering from its own GNSS;
+  - **HOLDOVER**;
+  - **RECOVERING** (was RECOVER);
+  - **CALIBRATING** (was CALIBRATE), a deliberate free-run with GNSS measured and not applied.
+  Old names are still accepted in host policy and schedule files and in heartbeats, whose wire carries an index.
+  bbgld's state carries `mode`, with `phase` kept as an alias during the transition. The dense EXTINT log column is
+  `exec_mode`.
 - **SigClock · SigLocalCorr · SigNetCorr** — DECIDED (Bob, 2026-10-06). **"Sig" = signal, as in SoOP, and never sigma.**
   Code that meant sigma by `sig_*` was renamed to `sd_*` the same day.
   - **SigClock:** the clock behind **one observable signal**, its phase and rate against UTC via GPS. Named per signal,

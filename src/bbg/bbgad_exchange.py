@@ -43,7 +43,7 @@ def pusher(a, me, stop):
             while not stop.is_set():
                 st = bbgld_state(a.state_url) or {}
                 L = st.get("loop", {}); clk = st.get("clock", {})
-                f = R.hb_encode(me, gps_ns_now(), (st.get("phase") or {}).get("name", "?"), (st.get("provenance") or "?")[-7:],
+                f = R.hb_encode(me, gps_ns_now(), (st.get("mode") or st.get("phase") or {}).get("name", "?"), (st.get("provenance") or "?")[-7:],
                                 L.get("extint_age_s"), clk.get("phase_sd"), len(st.get("arms", [])))
                 s.sendall(f); time.sleep(a.period)
         except Exception as e:
@@ -138,7 +138,7 @@ def main():
     def report(peer, hb, err, t_rx=None):
         if hb:
             lat = t_rx - (hb["gps_ns"] / 1e9 + GPS_EPOCH_UNIX - GPS_UTC)
-            summ = f"{peer}: heartbeat {lat*1e3:+.0f} ms after its GPS stamp; peer phase {hb['phase']}, code {hb['code']}, EXTINT age {hb['extint_age_s']:.1f} s, {hb['arms']} arms"
+            summ = f"{peer}: heartbeat {lat*1e3:+.0f} ms after its GPS stamp; peer mode {hb.get('mode', hb.get('phase'))}, code {hb['code']}, EXTINT age {hb['extint_age_s']:.1f} s, {hb['arms']} arms"
             msg = {"health": {"key": f"exchange:{peer}", "ok": True, "max_age_s": 3 * a.period + 10, "t": time.time(), "summary": summ}}
         else:
             msg = {"health": {"key": f"exchange:{peer}", "ok": False, "max_age_s": 3 * a.period + 10, "t": time.time(), "summary": f"{peer}: {err}"}}

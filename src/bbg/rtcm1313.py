@@ -11,7 +11,9 @@ import struct
 
 MSG = 1313
 SUB_OBS, SUB_SIGCORR, SUB_HB = 1, 2, 3
-PHASES = ["COLD", "ACQUIRE", "STEADY", "HOLDOVER", "RECOVER", "CALIBRATE"]
+PHASES = ["STARTING", "ACQUIRING", "LOCKED", "HOLDOVER", "RECOVERING", "CALIBRATING"]   # executive MODES (renamed 2026-10-06)
+# Wire-compatible: the heartbeat carries the INDEX, unchanged.  Old names are accepted on encode.
+_OLD = {"COLD": "STARTING", "ACQUIRE": "ACQUIRING", "STEADY": "LOCKED", "RECOVER": "RECOVERING", "CALIBRATE": "CALIBRATING"}
 
 
 def crc24q(data):
@@ -62,7 +64,7 @@ HB_FMT = ">16sqIB7sBffH"   # reporter, gps_ns since GPS epoch (int64), gps_week-
 
 
 def hb_encode(reporter, gps_ns, phase, code, extint_age_s, phase_rms_ns, n_arms, flags=0):
-    body = struct.pack(HB_FMT, reporter.encode()[:16], int(gps_ns), 0, PHASES.index(phase) if phase in PHASES else 255,
+    body = struct.pack(HB_FMT, reporter.encode()[:16], int(gps_ns), 0, PHASES.index(_OLD.get(phase, phase)) if _OLD.get(phase, phase) in PHASES else 255,
                        (code or "?").encode()[:7], flags, float(extint_age_s if extint_age_s is not None else -1),
                        float(phase_rms_ns if phase_rms_ns is not None else -1), n_arms)
     return frame(payload(SUB_HB, 1, body))
@@ -73,7 +75,7 @@ def hb_decode(p):
     sub, ver = p[2], p[3]
     if sub != SUB_HB or ver != 1: return None
     r, g, _w, ph, code, fl, age, rms, na = struct.unpack(HB_FMT, p[4:4 + struct.calcsize(HB_FMT)])
-    return {"reporter": r.rstrip(b"\0").decode(), "gps_ns": g, "phase": PHASES[ph] if ph < len(PHASES) else "?",
+    return {"reporter": r.rstrip(b"\0").decode(), "gps_ns": g, "mode": PHASES[ph] if ph < len(PHASES) else "?", "phase": PHASES[ph] if ph < len(PHASES) else "?",
             "code": code.rstrip(b"\0").decode(), "flags": fl, "extint_age_s": age, "phase_rms_ns": rms, "arms": na}
 
 
@@ -154,7 +156,7 @@ def sigcorr_decode(p):
 def _selftest():
     # CRC-24Q known answer: RTCM 1005-style reference vector is not at hand; use the defining property instead --
     # a frame's CRC over (header+payload+crc) residue is zero, and a single flipped bit is always caught.
-    f = hb_encode("MadHat", 1_000_000_000_123, "STEADY", "abc1234", 0.4, 6.3, 7)
+    f = hb_encode("MadHat", 1_000_000_000_123, "STEADY", "abc1234", 0.4, 6.3, 7)    # an OLD name, encoded as LOCKED
     ps, used = parse_frames(b"junk" + f + f)
     assert len(ps) == 2 and used == 4 + 2 * len(f), (len(ps), used)
     # a false preamble with a plausible length WAITS for more bytes (correct for a live stream), then resyncs on the CRC
@@ -162,7 +164,7 @@ def _selftest():
     assert ps2 == [] and used2 == 0
     ps3, _ = parse_frames(b"\xd3\x00" + f + bytes(300) + f)
     assert len(ps3) >= 1
-    hb = hb_decode(ps[0]); assert hb["reporter"] == "MadHat" and hb["phase"] == "STEADY" and hb["code"] == "abc1234" and hb["arms"] == 7
+    hb = hb_decode(ps[0]); assert hb["reporter"] == "MadHat" and hb["mode"] == "LOCKED" and hb["code"] == "abc1234" and hb["arms"] == 7
     assert msg_number(ps[0]) == 1313
     for bit in range(0, len(f) * 8, 37):
         g = bytearray(f); g[bit // 8] ^= 1 << (bit % 8)

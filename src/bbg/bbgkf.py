@@ -172,13 +172,22 @@ class BBGKalman:
         for i in self.path_index.values():
             P[i][i] += Q_PATH*T
 
-    def update(self, arm_name, z_ns, sigma_ns=None):
-        """Fold in one measurement.  Returns (innovation, innovation_sigma)."""
+    def update(self, arm_name, z_ns, sigma_ns=None, age_s=0.0):
+        """Fold in one measurement.  Returns (innovation, innovation_sigma).
+
+        TIMESTAMPED OBSERVATIONS (2026-10-06): `age_s` is how long ago the measurement was TAKEN, relative to the state's
+        current time.  For this clock model phase(t - a) = phase(t) - freq*a, so the row becomes H[1] = -a and the process
+        noise accrued over a (white FM: Q_PHASE*a; random-walk FM: Q_FREQ*a^3/3) is added to R.  Exact for the linear
+        phase/frequency model up to that noise; no history buffer, and out-of-order arrivals are fine.  Measured need:
+        an arm delivering 25-40 s late on a clock free-running at 260 ns/s was read as a 10 us bias with age 0."""
         arm = next(a for a in self.arms if a.name == arm_name)
         R = (float(sigma_ns) if sigma_ns is not None else arm.sigma_ns)**2
+        a_ = max(0.0, float(age_s or 0.0))
+        R += Q_PHASE * a_ + Q_FREQ * a_ ** 3 / 3.0
         n, x, P = self.n, self.x, self.P
         H = [0.0]*n
         H[0] = 1.0
+        H[1] = -a_ * NS_PER_PPB_S
         if arm.bias:
             H[self.tx_index[arm_name]] = 1.0
             H[self.path_index[arm_name]] = 1.0

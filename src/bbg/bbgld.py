@@ -52,7 +52,8 @@ from bbgkf import BBGKalman, Arm, accest_to_sigma, prioritise, holdover_phase_sd
 VERSION = "2026-10-04"
 STATE = {"t": 0.0, "version": VERSION, "clock": {}, "arms": [], "notes": [], "source": "none",
          "holdover": {}, "queue": [], "observers": [], "radios": [], "accounting": {},
-         "phase": {"name": "COLD", "since": 0.0, "reason": "startup"},
+         "mode": {"name": "STARTING", "since": 0.0, "reason": "startup"},
+         "phase": {"name": "STARTING", "since": 0.0, "reason": "startup"},
          "steer": {"enabled": False, "applied_ppb": None, "mode": "observe-only", "rivals": []},
          "checkpoint": {"path": None, "saved": None, "restored_age_s": None},
          # Liveness of the measurement half, separate from the HTTP half (2026-10-03: a dead tty spun one
@@ -145,10 +146,19 @@ class Checkpoint:
 
 
 # ---------------------------------------------------------------- the executive: phase machine + policy
-PHASES = ("COLD", "ACQUIRE", "STEADY", "HOLDOVER", "RECOVER", "CALIBRATE")
+MODES = ("STARTING", "ACQUIRING", "LOCKED", "HOLDOVER", "RECOVERING", "CALIBRATING")
+# EXECUTIVE "MODE" (Bob, 2026-10-06): was "phase", which the UI also used for the clock's phase against frequency.  Names follow
+# ITU-T clock modes where they fit (locked, holdover, free-run).  Old names are still ACCEPTED wherever they are read (policy
+# steer_in / survey_weight keys, schedule items' "phases"), so host files written before the rename keep working.
+MODE_ALIASES = {"COLD": "STARTING", "ACQUIRE": "ACQUIRING", "STEADY": "LOCKED", "RECOVER": "RECOVERING", "CALIBRATE": "CALIBRATING"}
+PHASES = MODES                       # back-compat name
+
+
+def to_mode(name):
+    return MODE_ALIASES.get(name, name)
 DEFAULT_POLICY = {
     # explore (survey) weight vs exploit (KF pricing) weight, by phase -- Bob's budget, not a constant
-    "survey_weight": {"COLD": 0.0, "ACQUIRE": 1.0, "STEADY": 0.2, "HOLDOVER": 0.0, "RECOVER": 0.1, "CALIBRATE": 1.0},
+    "survey_weight": {"STARTING": 0.0, "ACQUIRING": 1.0, "LOCKED": 0.2, "HOLDOVER": 0.0, "RECOVERING": 0.1, "CALIBRATING": 1.0},
     # CALIBRATE (Bob, 2026-10-05): host commissioning -- the PHC FREE-RUNS at the servo's held frequency while EXTINT is
     # still measured and logged every second (measured, never applied), giving the oscillator's own ADEV/PSD, the local-
     # holdover E(tau) directly, and a noise model for the KF; meanwhile the radios are free for site survey and arm warming
@@ -157,7 +167,7 @@ DEFAULT_POLICY = {
     "calibrate_until": None,
     "calibrate_from": None,                       # optional start (UTC ISO or epoch), so a window can be scheduled ahead
     "slew_limit_ppb": 2000.0,
-    "steer_in": ["ACQUIRE", "STEADY"],            # phases in which EXTINT drives the PHC
+    "steer_in": ["ACQUIRING", "LOCKED"],            # modes in which EXTINT drives the PHC
     "holdover_after_s": HOLDOVER_AFTER_S,
     "recover_consistent_n": RECOVER_CONSISTENT_N,
     "recover_gate_sigmas": 3.0,
@@ -170,7 +180,7 @@ class Executive:
     """Which phase the host is in, and what that means for priorities and steering.  Pure decisions from a
     snapshot; policy is DATA (a JSON file re-read when its mtime changes), so Bob tunes it without touching the loop."""
     def __init__(self, policy_path=None, now=None):
-        self.phase, self.since, self.reason = "COLD", (time.time() if now is None else now), "startup"
+        self.mode, self.since, self.reason = "STARTING", (time.time() if now is None else now), "startup"
         self.policy_path, self._pol_mtime = policy_path, None
         self.policy = dict(DEFAULT_POLICY)
         self.consistent = 0
@@ -184,14 +194,16 @@ class Executive:
             return False
         with open(self.policy_path) as f:
             p = json.load(f)
+        if "steer_in" in p: p["steer_in"] = [to_mode(x) for x in p["steer_in"]]
+        if "survey_weight" in p: p["survey_weight"] = {to_mode(k): v for k, v in p["survey_weight"].items()}
         self.policy = {**DEFAULT_POLICY, **p}; self._pol_mtime = mt
         log(f"executive: policy reloaded from {self.policy_path}: {sorted(p)}")
         return True
 
     def _go(self, phase, reason, now):
-        if phase != self.phase:
-            log(f"executive: {self.phase} -> {phase}: {reason}")
-            self.phase, self.since, self.reason = phase, now, reason
+        if phase != self.mode:
+            log(f"executive mode: {self.mode} -> {phase}: {reason}")
+            self.mode, self.since, self.reason = phase, now, reason
             self.consistent = 0
 
     @staticmethod
@@ -209,33 +221,33 @@ class Executive:
         p = self.policy
         have_extint = extint_age_s is not None and extint_age_s <= p["holdover_after_s"]
         cu = self.calibrate_until()
-        if self.phase == "CALIBRATE":
+        if self.mode == "CALIBRATING":
             if cu is None or now >= cu:
-                self._go("ACQUIRE", "calibration window ended; re-acquiring slew-limited", now)
-            return self.phase
+                self._go("ACQUIRING", "calibration window ended; re-acquiring slew-limited", now)
+            return self.mode
         cf = self._t(p.get("calibrate_from"))
-        if cu is not None and now < cu and (cf is None or now >= cf) and self.phase != "COLD":
-            self._go("CALIBRATE", f"policy calibrate_until {p.get('calibrate_until')}: PHC free-runs, EXTINT measured not applied", now)
-            return self.phase
-        if self.phase == "COLD":
+        if cu is not None and now < cu and (cf is None or now >= cf) and self.mode != "STARTING":
+            self._go("CALIBRATING", f"policy calibrate_until {p.get('calibrate_until')}: PHC free-runs, EXTINT measured not applied", now)
+            return self.mode
+        if self.mode == "STARTING":
             if have_extint:
-                self._go("ACQUIRE", "first valid EXTINT", now)
-        elif self.phase in ("ACQUIRE", "STEADY"):
+                self._go("ACQUIRING", "first valid EXTINT", now)
+        elif self.mode in ("ACQUIRING", "LOCKED"):
             if not have_extint:
                 self._go("HOLDOVER", f"EXTINT age {extint_age_s} s" if extint_age_s is not None else "EXTINT lost", now)
-            elif self.phase == "ACQUIRE" and soop_bias_sds and min(soop_bias_sds) < p["acquire_done_bias_sd_ns"]:
-                self._go("STEADY", "a SoOP arm is warm", now)
-            elif self.phase == "ACQUIRE" and now - self.since >= p["steady_without_arms_s"]:
+            elif self.mode == "ACQUIRING" and soop_bias_sds and min(soop_bias_sds) < p["acquire_done_bias_sd_ns"]:
+                self._go("LOCKED", "a SoOP arm is warm", now)
+            elif self.mode == "ACQUIRING" and now - self.since >= p["steady_without_arms_s"]:
                 # 2026-10-05 MadHat: with no SoOP arms the old rule could never fire, so the page read ACQUIRE forever.
                 # 2026-10-05 NewHat: the same with arms that CANNOT warm -- NTP peers floored at a 10 ms prior never get
                 # under acquire_done_bias_sd_ns.  So the timer applies whenever no arm is warm, and the reason says which.
                 why = (f"no SoOP arm warm (best bias sd {min(soop_bias_sds):.0f} ns over {len(soop_bias_sds)} arms)"
                        if soop_bias_sds else "no SoOP arms declared to warm")
-                self._go("STEADY", f"GNSS good for {p['steady_without_arms_s']:.0f} s; {why}", now)
-        elif self.phase == "HOLDOVER":
+                self._go("LOCKED", f"GNSS good for {p['steady_without_arms_s']:.0f} s; {why}", now)
+        elif self.mode == "HOLDOVER":
             if have_extint:
-                self._go("RECOVER", "EXTINT returned; validating against the arms", now)
-        elif self.phase == "RECOVER":
+                self._go("RECOVERING", "EXTINT returned; validating against the arms", now)
+        elif self.mode == "RECOVERING":
             if not have_extint:
                 self._go("HOLDOVER", "EXTINT lost again", now)
             elif extint_innov is not None:
@@ -245,17 +257,17 @@ class Executive:
                 else:
                     self.consistent = 0
                 if self.consistent >= p["recover_consistent_n"]:
-                    self._go("STEADY", f"{self.consistent} consistent EXTINT samples", now)
-        return self.phase
+                    self._go("LOCKED", f"{self.consistent} consistent EXTINT samples", now)
+        return self.mode
 
     def may_steer(self):
-        return self.phase in self.policy["steer_in"]
+        return self.mode in self.policy["steer_in"]
 
     def survey_weight(self):
-        return float(self.policy["survey_weight"].get(self.phase, 0.0))
+        return float(self.policy["survey_weight"].get(self.mode, 0.0))
 
     def snapshot(self):
-        return {"name": self.phase, "since": self.since, "reason": self.reason,
+        return {"name": self.mode, "since": self.since, "reason": self.reason,
                 "survey_weight": self.survey_weight(), "steer_allowed": self.may_steer()}
 
 
@@ -350,13 +362,23 @@ def register_arm(name, sigma_ns, bias=True, kind="SoOP", auth="NONE", observer=N
         LAST.setdefault(name, None); INNOV.setdefault(name, None)
 
 
-def observe(name, z_ns, sigma_ns=None, t=None):
+MAX_OBS_AGE_S = 300.0      # an observation describing the clock more than this long ago is refused, not folded in
+
+
+def observe(name, z_ns, sigma_ns=None, t=None, t_obs=None):
+    """t_obs (unix s): the instant the observation DESCRIBES.  Optional -- an arm that omits it is taken as describing the
+    clock at receipt (the pre-2026-10-06 behaviour).  With it, the KF relates the value to now through its own frequency
+    (bbgkf.update age_s), so a late, slow or out-of-order arm cannot bias the state.  `t` stays the arm's send time."""
+    now = time.time()
+    age = 0.0 if t_obs is None else now - float(t_obs)
+    if age > MAX_OBS_AGE_S:
+        raise ValueError(f"observation for {name} is {age:.0f} s old (> {MAX_OBS_AGE_S:.0f} s): refused")
     with LOCK:
         kf = KF[0]
         if not any(a.name == name for a in kf.arms):
             raise KeyError(f"unknown arm {name}")
-        y, S = kf.update(name, z_ns, sigma_ns)
-        LAST[name], INNOV[name] = (time.time() if t is None else t), y
+        y, S = kf.update(name, z_ns, sigma_ns, age_s=max(0.0, age))
+        LAST[name], INNOV[name] = (now if t_obs is None else float(t_obs)), y
         return y, S
 
 
@@ -364,7 +386,7 @@ def observe(name, z_ns, sigma_ns=None, t=None):
 class ObserverServer:
     """Unix-domain socket; one JSON object per line.  First message MUST be
       {"hello": {"observer": "<name>", "version": "<git sha or tag>", "arms": [{"name","sigma_ns","kind","auth","bias"}]}}
-    then any number of {"obs": {"arm","z_ns","sigma_ns","t"}}.  Arms are registered (the KF grows) on hello; every
+    then any number of {"obs": {"arm","z_ns","sigma_ns","t"[,"t_obs"]}} -- t_obs = the instant z describes (2026-10-06).  Arms are registered (the KF grows) on hello; every
     version change is LOGGED (provenance); on disconnect the observer's arms are marked disconnected."""
     def __init__(self, path, manager=None):
         self.path = path
@@ -443,9 +465,9 @@ class ObserverServer:
                         log("bbgad: observation before hello ignored"); continue
                     o = m["obs"]
                     try:
-                        observe(o["arm"], float(o["z_ns"]), o.get("sigma_ns"), o.get("t"))
+                        observe(o["arm"], float(o["z_ns"]), o.get("sigma_ns"), o.get("t"), o.get("t_obs"))
                         ob = self.observers[name]; ob["last_msg"] = time.time(); ob["n_obs"] += 1
-                    except KeyError as e:
+                    except (KeyError, ValueError) as e:
                         log(f"bbgad {name}: {e}")
                 elif "health" in m:
                     if name is None:
@@ -519,7 +541,8 @@ class Item:
         self.duty_budget_s_per_h = float(d.get("duty_budget_s_per_h", 3600.0))
         self.tunes = list(d.get("tunes", [])); self.nightscan_plan = d.get("nightscan_plan"); self.tunes_spec = d.get("tunes_spec")
         self.origin = d.get("origin"); self.who = d.get("who", "schedule")
-        self.phases = d.get("phases")             # e.g. ["CALIBRATE"]: run only while the executive is in these phases
+        _m = d.get("modes", d.get("phases"))      # e.g. ["CALIBRATING"]: run only while the executive is in these modes
+        self.modes = None if _m is None else [to_mode(x) for x in _m]   # legacy "phases" and old names accepted
         self.seq = bool(d.get("seq", False))      # R1: the whole cycle as ONE continuous session (shared sample count)
         self.settle_s = float(d.get("settle_s", 0.3))
         self.next_start = d.get("next_start", 0.0); self.cycles = 0; self.last_start = None; self.running_on = None
@@ -622,10 +645,10 @@ class Schedule:
 
     def ready(self, now, radio):
         """Items that may run on `radio` now, best first: priority, then earliest start."""
-        ph = EXEC[0].phase if EXEC[0] is not None else None
+        ph = EXEC[0].mode if EXEC[0] is not None else None
         c = [it for it in self.items.values() if it.enabled and it.running_on is None and it.next_start is not None
              and it.next_start <= now and it.fits(radio) and it.budget_left(now) > 0
-             and (not it.phases or ph in it.phases)]
+             and (not it.modes or ph in it.modes)]
         c.sort(key=lambda it: (-it.priority, it.next_start))
         return c
 
@@ -964,7 +987,7 @@ def build_queue(kf, ex):
         if c.get("kind") == "survey":
             ranked.append({"name": c["name"], "tune": c["tune"], "secs": c["secs"], "after_ns": None,
                            "gain_ns": None, "bits": None, "per_s": None, "source": c["source"],
-                           "note": f"explore item: admitted by phase {ex.phase} survey weight {w:.2f}"
+                           "note": f"explore item: admitted by mode {ex.mode} survey weight {w:.2f}"
                                    + ("" if w > 0 else " -- NOT admitted in this phase")})
     for r in ranked:
         r.setdefault("source", "arm pricing")
@@ -994,7 +1017,7 @@ def snapshot_all(kf, ex, obs_server, steering, hsd, rank, src):
         STATE["arms"] = arms
         STATE["holdover"] = {"horizon_s": HORIZON_S, "phase_sd_ns": hsd}
         STATE["queue"] = rank
-        STATE["phase"] = ex.snapshot()
+        STATE["mode"] = ex.snapshot(); STATE["phase"] = STATE["mode"]   # "phase" = back-compat alias for older readers
         STATE["observers"] = obs_server.snapshot() if obs_server else []
         hl = []
         for k, h in HEALTH.items():
@@ -1050,7 +1073,7 @@ def kf_loop(serial, fake, ex, obs_server, steering, ckpt):
         snapshot_all(KF[0], ex, obs_server, steering, hsd[0], rank[0], src)
         if ckpt:
             try:
-                ckpt.save(KF[0], {"phase": ex.phase,
+                ckpt.save(KF[0], {"mode": ex.mode,
                                   "servo": None if steering is None else
                                   {"freq": steering.servo.freq, "integral": steering.servo.integral, "applied": steering.applied}})
             except Exception as e:
@@ -1145,7 +1168,7 @@ def _extint_sample(ph, acc, ok, ex, steering):
     if EXTLOG[0] is not None:
         try:
             EXTLOG[0].write(f"{now:.3f},{ph},{acc},{int(bool(ok))},{'' if applied is None else f'{applied:.2f}'},"
-                            f"{'' if y is None else f'{y:.2f}'},{'' if S is None else f'{S:.2f}'},{ex.phase},{eps:.2f}\n")
+                            f"{'' if y is None else f'{y:.2f}'},{'' if S is None else f'{S:.2f}'},{ex.mode},{eps:.2f}\n")
             EXTLOG[0].flush()
         except Exception as e:
             log(f"extint log write fault: {e}"); EXTLOG[0] = None
@@ -1303,7 +1326,7 @@ function render(s){
  const L=s.loop||{}; const bad=L.state!=='ok';
  st.textContent=bad?(L.state+(L.extint_age_s!=null?' · EXTINT '+f(L.extint_age_s,0)+' s ago':'')):'live';
  st.className='pill '+(bad?'dead':'live');
- const P=s.phase||{}; ph.textContent='phase '+(P.name||'?'); ph.className='pill '+(P.name==='HOLDOVER'?'dead':'');
+ const P=s.mode||s.phase||{}; ph.textContent='mode '+(P.name||'?'); ph.className='pill '+(P.name==='HOLDOVER'?'dead':'');
  const S=s.steer||{}; stv.textContent=S.enabled?('steer '+S.mode+' '+f(S.applied_ppb,1)+' ppb'):'observe-only'; stv.className='pill';
  arms.innerHTML=s.arms.map(a=>{
   const unfed=a.last_s===null;
@@ -1412,7 +1435,7 @@ def main():
         lp = a.extint_log or os.path.join(os.path.dirname(a.checkpoint), time.strftime("extint-%Y%m%dT%H%M%SZ.csv", time.gmtime()))
         try:
             os.makedirs(os.path.dirname(lp), exist_ok=True); EXTLOG[0] = open(lp, "a")
-            EXTLOG[0].write("# t_unix,phase_ns,accest_ns,ok,applied_ppb,innov_ns,innov_sigma_ns,exec_phase,edges_per_s  code=" + prov + "\n")
+            EXTLOG[0].write("# t_unix,phase_ns,accest_ns,ok,applied_ppb,innov_ns,innov_sigma_ns,exec_mode,edges_per_s  code=" + prov + "\n")
             log(f"dense EXTINT log: {lp}")
         except Exception as e:
             log(f"dense EXTINT log NOT opened ({e})")
@@ -1526,9 +1549,9 @@ def _selftest_daemon():
     assert kf2.P[0][kf2.tx_index["a1"]] == P0[0][kf.tx_index["a1"]]
     assert kf2.bias_sd("a2") > 1e3                     # the new arm starts at its honest prior
     d = tempfile.mkdtemp(); ck = Checkpoint(os.path.join(d, "kf.json"))
-    assert ck.save(kf2, {"phase": "STEADY", "servo": {"freq": 26400.0, "integral": 2.64e7, "applied": 26400.0}}, force=True)
+    assert ck.save(kf2, {"phase": "LOCKED", "servo": {"freq": 26400.0, "integral": 2.64e7, "applied": 26400.0}}, force=True)
     kf3, meta = ck.load()
-    assert [a.name for a in kf3.arms] == ["extint", "a1", "a2"] and kf3.x == kf2.x and kf3.P == kf2.P and meta["phase"] == "STEADY"
+    assert [a.name for a in kf3.arms] == ["extint", "a1", "a2"] and kf3.x == kf2.x and kf3.P == kf2.P and meta["phase"] == "LOCKED"
     print("  D. KF grows with x/P preserved; checkpoint round-trips arms, x, P, phase, servo       PASS")
     # E. bbgad socket end to end: hello registers arms, obs updates, disconnect marks stale, version change logged.
     KF[0] = BBGKalman([Arm("extint", 2.19, bias=False)]); ARMINFO.clear(); LAST.clear(); INNOV.clear()
@@ -1555,25 +1578,25 @@ def _selftest_daemon():
     print("  E. bbgad socket: hello grows the KF, obs updates it, disconnect = stale, version change logged   PASS")
     # F. executive: COLD -> ACQUIRE on EXTINT, -> HOLDOVER on loss, -> RECOVER on return, -> STEADY after N consistent.
     ex = Executive(now=0.0)
-    assert ex.step(1.0, None) == "COLD"
-    assert ex.step(2.0, 0.5) == "ACQUIRE"
-    assert ex.step(3.0, 0.5, None, [1e4]) == "ACQUIRE" and ex.step(4.0, 0.5, None, [10.0]) == "STEADY"
+    assert ex.step(1.0, None) == "STARTING"
+    assert ex.step(2.0, 0.5) == "ACQUIRING"
+    assert ex.step(3.0, 0.5, None, [1e4]) == "ACQUIRING" and ex.step(4.0, 0.5, None, [10.0]) == "LOCKED"
     exc = Executive(now=0.0); exc.step(1.0, 0.5)
     exc.policy["calibrate_until"] = 100.0
-    assert exc.step(2.0, 0.5) == "CALIBRATE" and not exc.may_steer() and exc.survey_weight() == 1.0
-    assert exc.step(50.0, 30.0) == "CALIBRATE", "EXTINT loss during calibration is a data gap, not holdover"
-    assert exc.step(101.0, 0.5) == "ACQUIRE"
-    exc.policy["calibrate_until"] = "1970-01-01T00:03:20Z"; assert exc.step(150.0, 0.5) == "CALIBRATE" and exc.step(201.0, 0.5) == "ACQUIRE"
+    assert exc.step(2.0, 0.5) == "CALIBRATING" and not exc.may_steer() and exc.survey_weight() == 1.0
+    assert exc.step(50.0, 30.0) == "CALIBRATING", "EXTINT loss during calibration is a data gap, not holdover"
+    assert exc.step(101.0, 0.5) == "ACQUIRING"
+    exc.policy["calibrate_until"] = "1970-01-01T00:03:20Z"; assert exc.step(150.0, 0.5) == "CALIBRATING" and exc.step(201.0, 0.5) == "ACQUIRING"
     exs = Executive(now=0.0); exs.step(1.0, 0.5); exs.policy.update(calibrate_from=300.0, calibrate_until=400.0)
-    assert exs.step(250.0, 0.5) != "CALIBRATE" and exs.step(301.0, 0.5) == "CALIBRATE" and exs.step(401.0, 0.5) == "ACQUIRE"
+    assert exs.step(250.0, 0.5) != "CALIBRATING" and exs.step(301.0, 0.5) == "CALIBRATING" and exs.step(401.0, 0.5) == "ACQUIRING"
     exn = Executive(now=0.0); exn.step(1.0, 0.5)                         # no SoOP arms at all (MadHat today)
-    assert exn.step(500.0, 0.5, None, []) == "ACQUIRE" and exn.step(602.0, 0.5, None, []) == "STEADY"
+    assert exn.step(500.0, 0.5, None, []) == "ACQUIRING" and exn.step(602.0, 0.5, None, []) == "LOCKED"
     assert ex.step(100.0, 30.0) == "HOLDOVER" and not ex.may_steer() and ex.survey_weight() == 0.0
-    assert ex.step(200.0, 0.5) == "RECOVER"
-    for i in range(9): assert ex.step(201.0 + i, 0.5, (1.0, 2.0)) == "RECOVER"
-    assert ex.step(211.0, 0.5, (1.0, 2.0)) == "STEADY"
+    assert ex.step(200.0, 0.5) == "RECOVERING"
+    for i in range(9): assert ex.step(201.0 + i, 0.5, (1.0, 2.0)) == "RECOVERING"
+    assert ex.step(211.0, 0.5, (1.0, 2.0)) == "LOCKED"
     ex.step(300.0, 30.0); ex.step(400.0, 0.5)
-    assert ex.step(401.0, 0.5, (50.0, 2.0)) == "RECOVER" and ex.consistent == 0   # a 25-sigma innovation resets the count
+    assert ex.step(401.0, 0.5, (50.0, 2.0)) == "RECOVERING" and ex.consistent == 0   # a 25-sigma innovation resets the count
     print("  F. executive: COLD>ACQUIRE>STEADY>HOLDOVER>RECOVER>STEADY, inconsistent EXTINT resets the gate   PASS")
     # G. the steer guard FIRES on a constructed process list and passes on a clean one.
     ps = " PID ARGS\n 24694 /usr/sbin/ts2phc -f /etc/linuxptp/ts2phc.conf -s generic -c eth1\n 999 python3 bbgld.py --steer\n 12 bash\n"
@@ -1582,9 +1605,9 @@ def _selftest_daemon():
     assert rival_steerers(" PID ARGS\n 12 bash\n 999 python3 bbgld.py --steer\n", self_pid=999) == []
     print("  G. steer guard: ts2phc present -> REFUSED; clean host -> allowed                                PASS")
     # H. policy is data: a JSON file changes the survey weight on reload.
-    pol = os.path.join(d, "policy.json"); json.dump({"survey_weight": {"STEADY": 0.75}}, open(pol, "w"))
+    pol = os.path.join(d, "policy.json"); json.dump({"survey_weight": {"LOCKED": 0.75}}, open(pol, "w"))
     ex2 = Executive(pol, now=0.0); ex2.step(1.0, 0.5); ex2.step(2.0, 0.5, None, [1.0])
-    assert ex2.phase == "STEADY" and ex2.survey_weight() == 0.75
+    assert ex2.mode == "LOCKED" and ex2.survey_weight() == 0.75
     print("  H. executive policy loaded from JSON (survey weight 0.75 in STEADY)                              PASS")
 
 
@@ -1718,9 +1741,9 @@ def _selftest_gate():
 
 def _selftest_unwarmable():
     ex = Executive(None); t = 1000.0
-    ex.step(t, 0.0); assert ex.phase == "ACQUIRE"
-    ex.step(t + 300, 0.0, None, [1e7, 2e7]); assert ex.phase == "ACQUIRE"           # NTP-class arms: not warm yet
-    ex.step(t + 601, 0.0, None, [1e7, 2e7]); assert ex.phase == "STEADY", ex.phase  # timer applies: arms cannot warm
+    ex.step(t, 0.0); assert ex.mode == "ACQUIRING"
+    ex.step(t + 300, 0.0, None, [1e7, 2e7]); assert ex.mode == "ACQUIRING"           # NTP-class arms: not warm yet
+    ex.step(t + 601, 0.0, None, [1e7, 2e7]); assert ex.mode == "LOCKED", ex.mode  # timer applies: arms cannot warm
     print("  Q. executive: arms that can never warm (NTP, 10 ms prior) do not pin the page in ACQUIRE                    PASS")
 
 
@@ -1741,7 +1764,38 @@ def _selftest_fast_sample():
         STATE["loop"].clear(); STATE["loop"].update(saved_loop)
 
 
+def _selftest_timestamped():
+    from bbgkf import BBGKalman as _K, Arm as _A
+    def run(use_age):
+        kf = _K([_A("extint", 15.0, bias=False), _A("late", 300.0, bias=True)])
+        rate, bias = 260.0, 1000.0; t = 0.0; truth = lambda tt: 50_000.0 + rate * tt
+        for k in range(1, 1801):
+            t = float(k); kf.predict(1.0); kf.update("extint", truth(t), 15.0)
+            if k % 240 == 0:                            # an arm's observation of the clock 30 s AGO, arriving now
+                kf.update("late", truth(t - 30.0) + bias, 300.0, age_s=30.0 if use_age else 0.0)
+        return kf.bias("late")
+    good, naive = run(True), run(False)
+    assert abs(good - 1000.0) < 150.0, good
+    assert abs(naive - (1000.0 - 260.0 * 30)) < 300.0, naive       # the failure it fixes, reproduced
+    print(f"  S. timestamped obs: 30 s-late arm on a 260 ns/s clock learns bias {good:+.0f} ns (true +1000); "
+          f"without the timestamp {naive:+.0f} ns   PASS")
+
+
+def _selftest_mode_aliases():
+    import tempfile
+    d = tempfile.mkdtemp(); pp = os.path.join(d, "policy.json")
+    json.dump({"steer_in": ["ACQUIRE", "STEADY"], "survey_weight": {"STEADY": 0.6, "CALIBRATE": 1.0}}, open(pp, "w"))
+    ex = Executive(pp)
+    assert ex.policy["steer_in"] == ["ACQUIRING", "LOCKED"] and ex.policy["survey_weight"]["LOCKED"] == 0.6
+    ex.mode = "LOCKED"; assert ex.may_steer() and ex.survey_weight() == 0.6
+    it = Item({"id": "x", "phases": ["CALIBRATE"]}); assert it.modes == ["CALIBRATING"]
+    it2 = Item({"id": "y", "modes": ["LOCKED"]}); assert it2.modes == ["LOCKED"]
+    print("  T. mode rename: a host policy/schedule written with the OLD phase names (STEADY, CALIBRATE...) is read as modes   PASS")
+
+
 def _selftest():
+    _selftest_mode_aliases()
+    _selftest_timestamped()
     _selftest_fast_sample()
     _selftest_unwarmable()
     _selftest_gate()

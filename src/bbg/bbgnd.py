@@ -64,10 +64,10 @@ def puller(caster, mount):
                     hb = R.hb_decode(pl)
                     if not hb: continue
                     lat = t_rx - (hb["gps_ns"] / 1e9 + GPS_EPOCH_UNIX - GPS_UTC)
-                    record_phase(mount, t_rx, hb["phase"])
+                    record_phase(mount, t_rx, hb.get("mode", hb.get("phase")))
                     with LOCK:
                         STATE["clocks"][mount] = {"name": hb["reporter"] or mount, "mount": mount, "last_rx": t_rx, "latency_ms": lat * 1e3,
-                                                  "phase": hb["phase"], "code": hb["code"], "extint_age_s": hb.get("extint_age_s"),
+                                                  "mode": hb.get("mode", hb.get("phase")), "phase": hb.get("mode", hb.get("phase")), "code": hb["code"], "extint_age_s": hb.get("extint_age_s"),
                                                   "arms": hb.get("arms"), "error": None}
         except Exception as e:
             with LOCK:
@@ -77,7 +77,8 @@ def puller(caster, mount):
 
 
 # ------------------------------------------------------------------ which observations may define a SigNetCorr
-GOOD_PHASES = ("STEADY", "ACQUIRE")     # the clock is steering from its own GNSS: its observations carry UTC via GPS
+GOOD_PHASES = ("LOCKED", "ACQUIRING", "STEADY", "ACQUIRE")   # executive MODES in which the clock steers from its own GNSS
+                                                               # (old names kept: phase histories recorded before the rename)
 PHASE_HIST = {}                         # clock -> [(t, phase)] on change, from heartbeats; persisted in the cache
 EXCLUDE = {}                            # clock -> [(t0, t1)] explicit windows (e.g. a CALIBRATE free-run before history began)
 CACHE = [None]
@@ -338,7 +339,7 @@ ul{margin:0;padding-left:18px;color:var(--mut);font-size:12px}
 <h1>clocks heard from</h1>
 <p>Every clock publishing a heartbeat through the caster. A clock is live if its last heartbeat is under 30 s old.</p>
 <div class=wrap><table><thead><tr><th>clock</th><th>site</th><th>status</th><th>last heard</th><th>delivery</th>
-<th>phase</th><th>feeds SigNetCorr</th><th>GNSS age</th><th>arms</th><th>code</th></tr></thead><tbody id=clocks></tbody></table></div>
+<th>mode</th><th>feeds SigNetCorr</th><th>GNSS age</th><th>arms</th><th>code</th></tr></thead><tbody id=clocks></tbody></table></div>
 <h1>SigClocks watched <span id=solve class=pill></span> <span id=pub class=pill></span></h1>
 <p>A SigClock is the clock behind one observable signal. Its SigNetCorr is bbgnd's estimate from every contributing clock's observations. Rate is against UTC via GPS; negative means the clock runs slow.</p>
 <div class=wrap><table><thead><tr><th>SigClock</th><th>SigNetCorr rate</th><th>phase &plusmn;</th><th>observed by</th></tr></thead><tbody id=sigs></tbody></table></div>
@@ -352,8 +353,8 @@ function render(s){
  clocks.innerHTML=cl.map(c=>{const a=c.last_rx?now-c.last_rx:null; const ok=a!==null&&a<30; live+=ok;
   const pill=ok?'<span class="pill ok">live</span>':(c.error?`<span class="pill bad">down</span>`:'<span class="pill warn">stale</span>');
   return `<tr><td class=nm>${c.name}${c.error&&!ok?`<span class=sub>${c.error}</span>`:''}</td><td class=nm>${(s.sites||{})[c.mount]||(s.sites||{})[c.name]||''}</td>
-  <td>${pill}</td><td>${age(a)}</td><td>${f(c.latency_ms,0)} ms</td><td class=nm>${c.phase||'&mdash;'}</td>
-  <td>${['STEADY','ACQUIRE'].includes(c.phase)?'<span class="pill ok">yes</span>':'<span class="pill warn">no &middot; not on GNSS</span>'}</td>
+  <td>${pill}</td><td>${age(a)}</td><td>${f(c.latency_ms,0)} ms</td><td class=nm>${c.mode||c.phase||'&mdash;'}</td>
+  <td>${['LOCKED','ACQUIRING','STEADY','ACQUIRE'].includes(c.mode||c.phase)?'<span class="pill ok">yes</span>':'<span class="pill warn">no &middot; not on GNSS</span>'}</td>
   <td>${c.extint_age_s===undefined?'&mdash;':f(c.extint_age_s,1)+' s'}</td><td>${c.arms??'&mdash;'}</td><td class=un>${c.code||''}</td></tr>`}).join('')
   ||'<tr><td colspan=10 class=un>no clocks heard yet</td></tr>';
  st.textContent=live+' of '+cl.length+' clocks live'; st.className='pill '+(live&&live==cl.length?'ok':'warn');
