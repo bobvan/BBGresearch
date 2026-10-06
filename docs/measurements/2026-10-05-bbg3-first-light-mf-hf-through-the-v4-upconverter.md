@@ -31,6 +31,8 @@ antenna is a UHF TV antenna, so off-air HF (WWV) was not expected and is not cla
 (b) the **harmonic-fit intercept at HF carries the upconverter LO on this board** (Caleb; GLOSSARY *Harmonic fit*) and must
 not be applied as the SDR's tuning offset — slope (`r_clock`) is fine.
 
+> ⚠ *Condition added 2026-10-06 (Caleb, BBG2/BBG3 page 8f30b1a, measured on BBG3 with a noise source):* the V4 driver switches a front-end setting by the **commanded tune at 3.55 ± 0.05 MHz** — tunes ≤ 3.1 MHz read **≈ 16 dB lower over the whole capture** (ramp 3.1–3.5), tunes ≥ 3.6 MHz full sensitivity. So the **MF 1 MHz and HF 2.5 MHz rows above were taken ~16 dB down** (16–22 dB across the AM band): AM 1380 kHz at +56 dB over median and ADC peak 0.73 were reached *despite* that, and **MF/HF 2.5 levels must not be compared with the 5–12.5 MHz rows** — that comparison crosses a 16 dB step. The 5 → 12.5 MHz comb trend is entirely above the switch and stands. Also: the V4 has an **FM-broadcast notch, ≈ −4.6 dB at 100 MHz** relative to 161 MHz, so BBG3's FM-pilot levels (88–108 MHz) carry ≈ −4.6 dB against R820T boards.
+
 ## RF proof (tuner mode, antenna on)
 
 | | result | gate | verdict |
