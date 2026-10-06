@@ -98,5 +98,13 @@
    "lock": ".radio-fgen.lock",
    "desc": "Koolertron 60 MHz dual-channel DDS function generator (FY6900-60M class): square <=7 ns edge, duty 0.01-99.99 % in 0.01 % steps, sine to 60 MHz, AM/FM/PM/PWM; USB-serial CH340 (1a86:7523) at /dev/serial/by-id/usb-1a86_USB_Serial-if00-port0, ASCII protocol 115200 (UVE/RMF/WMF/WMA/WMD). NOT a receiver -- a SOURCE; hold it for the duration of any run whose levels depend on its setting, since a setting is state. Plugged into MadHat 2026-10-04 11:34Z in the TICC's port (Bob). docs/reference/lab-instruments.md"
   }
+ },
+ "rtl-BBG2": {
+  "kind": "rtl",
+  "lock": ".radio-rtl-BBG2.lock",
+  "direct_branch": null,
+  "direct_branch_basis": "UNMEASURED (registered 2026-10-06): R820T, product 'RTL2838UHIDIR' (same string as BBG1); used for direct sampling at 10 MHz in Sept (injector-level-budget) so a branch is wired, but WHICH one is not recorded -- measure with a stimulus (adcsweep + generator), never infer from BBG1",
+  "hf_tuner": false,
+  "desc": "RTL-SDR (R820T), EEPROM serial BBG2; history: injector level-budget curve (direct sampling, 10 MHz, Sept), on the bench 09-11 and 09-22/23. Characterisation on TimeHat from 2026-10-06."
  }
 }
