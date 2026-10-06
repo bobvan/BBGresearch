@@ -195,3 +195,25 @@ BBG1 is only −6 dB at 1 MHz; above 4 MHz the upconverter path is the flattest 
 across 3.55 MHz on a V4 carries a 16 dB step** (WWV 2.5 vs 5 MHz meaningless uncorrected). It is a driver decision keyed to the tune,
 so it may be changeable in software. **Bob's filter-switch hypothesis (from the NanoVNA at 900 MHz, tested and unsupported on the
 tinySA below 1 GHz) is confirmed on the V4 SDR at 3.55 MHz.**
+
+## BBG1 through the same comb path (2026-10-06 02:19–02:21Z) — the three-dongle table
+
+BBG1 (serial read back) on SDP0 → 50 cm → pad B, SDP0 re-armed 1.25 MHz at 02:19:27Z after the swap's igc resets (21:18:49, 21:19:06
+local); same injected levels; receiver-only control with SDP0 at 1 Hz (floors agree within 2.4 dB → BBG1's own).
+Raw `~/combprove/dongleuhf-BBG1-*.json`, `donglefloor-BBG1-*.json`.
+
+| | **BBG1** (R820T) | BBG2 (R820T) | BBG3 (V4, R828D) |
+|---|---|---|---|
+| conversion at nominal 0, 161 / 301 / 521 MHz (dB) | **+18.6 / +18.9 / +16.3** | +18.5 / +19.4 / +18.7 | +3.0 / +8.5 / +11.0 |
+| best receiver-only NF, 161 MHz | **≈ 12 dB** (37.2) | ≈ 14 dB | ≈ 22 dB |
+| 301 MHz | **≈ 10 dB** (37.2) | ≈ 10 dB | ≤ 10.4 dB |
+| 521 MHz | **≈ 12 dB** (43.4) | ≈ 9 dB | ≤ 12.3 dB |
+| compresses on −63…−74 dBm lines from | 37.2–43.4 | 37.2 | not to 49.6 |
+| crystal (line offsets 161 / 301 / 521) | **≈ −1.0 ppm** (−172 / −312 / −469 Hz) | +3.4 ppm | ≈ 0.1 ppm (TCXO) |
+| direct-sampling MF (vs 14 MHz, 1 MHz) | −6.0 dB (Q) | −18.1 dB (Q) | — (upconverter: −22 dB below the 3.55 MHz tune switch) |
+
+**Reading.** The two R820T boards are twins at VHF/UHF (conversion within 0.5 dB at 161/301 MHz, BBG1 −2.4 dB at 521 MHz — matching
+the noise source's ≈ −3 dB there); their 12 dB difference lives entirely in the direct-sampling MF input, not the tuner. All three
+are ≈ 10 dB NF at 301 MHz; the V4 is the VHF outlier (22 dB at 161 MHz); at 521 MHz all sit within 9–12 dB, inside the method's
+resolution (±1 dB anchor plus the ≤ bound on BBG3). For dongle choice: R820T boards are equivalent tuners and differ per unit at MF;
+the V4 trades VHF NF, MF sensitivity (tune switch) and an FM notch for a TCXO and the flattest HF above 4 MHz.
