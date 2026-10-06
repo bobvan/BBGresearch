@@ -168,3 +168,32 @@ covers it.
 
 A checklist line for any new message type: *could a receiver of this, plus public data, solve for the sender's position?*
 If so, it goes on an upload mount, never a metro mount.
+
+## 10 · Built (2026-10-06): observations travel as 1313/OBS on bbgnd-only upload mounts
+
+Bob asked to replace bbgnd's ssh pull with something RTCM-like. §9's flow, step 1, is now built. Code is
+`deploy/2026-10-06f`.
+
+- **`BBG-OBS`, sub-type 1, version 1.** One PN511 segment observation, exactly the per-session log row: slot, channel,
+  detection, epoch-fit health, `y`, σ, fold peak and control, ε of both epochs, sample indices, closure, gain, ADC peak,
+  logged station rate. **114 B per frame**, big-endian, with missing values as NaN. No position is ever encoded.
+  `rtcm1313.obs_encode/obs_decode`, with a round-trip selftest.
+- **Clock side.** `bbgad@exchange` follows the clock's `pn511-obs-v3.csv` and pushes each new row to the upload mount
+  **`<clock>-OBS`**, outbound like everything else.
+  - On every reconnect it re-sends the last 600 rows. Observations are idempotent by (slot, channel), so a dropped link
+    costs nothing.
+  - A heartbeat frame every 30 s keeps the source alive between 240 s sessions.
+- **Caster.** An `-OBS` mount is served **only with bbgnd's reader password** (`~/.bbg-bbgnd-reader-pw` on gt, 0600,
+  never committed). Its selftest shows readers refused anonymously, with a wrong password, and **with the clocks' own
+  source password**, so no clock can read another's raw arrivals. With no reader password configured, it **fails
+  closed**. It keeps the last ~2 MB per upload mount and replays it to a reconnecting reader.
+- **bbgnd** reads the `-OBS` mounts into its local cache, deduplicated by (slot, channel). Files fetched by ssh before
+  the change stay as a static archive.
+- **Verified end to end,** first on gt with a test caster and the real pusher: 30 rows backfilled, 9 appended, and a
+  bbgnd restart duplicated nothing, with every field matching. Then live on both clocks: 93 rows backfilled each, and
+  the 14:56Z session's rows arrived within seconds.
+- **Bandwidth.** 3 channels every 240 s is ~1.4 B/s of payload. The 30 s keepalive adds ~2 B/s. This is in line with the
+  well-under-1 kbit/s estimate.
+
+**Still to build from §9:** the `BBG-SIGCORR` payload, SigNetCorr publication on a metro mount, TLS, and per-clock
+reader credentials if more than one bbgnd reads.
