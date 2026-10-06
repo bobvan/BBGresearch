@@ -26,6 +26,23 @@ behind a window and trees, and about 10 dB down on run11. That makes it a stand-
 
 ## Result 1: a single site's PN511 phase is not usable across sessions
 
+> **CORRECTED 2026-10-06 ~12:00Z, the same morning.** The conclusion below is WRONG. The series is not random. Each station
+> advances by a **constant amount per 240 s slot**, folded into the cell, and both sites find the same advance
+> independently:
+>
+> | station | advance per slot, mod 15.625 µs | coherence FoB0 / FoB1 | residual robust sd, FoB0 / FoB1, after a quadratic (rate drift) |
+> |---|---|---|---|
+> | ch19 | 6565.5 ns (both) | 0.97 / 0.99 | 169 / 126 ns (before: 592 / 381) |
+> | ch24 | 3318.5 ns (both) | 0.67 / 1.00 | 345 / 79 ns |
+> | ch33 | 5483 ns (both) | 1.00 / 1.00 | 188 / 157 ns |
+>
+> So the stations run at **steady rate offsets**: at least ~3e-8, ambiguous by whole cells per slot, which is aliasing at a
+> 240 s cadence. A model holding a **per-station rate**, with slow drift, follows a single site's phase across sessions to
+> ~80–190 ns. The arm's nearest-branch unwrap was the error, not the observable. The per-site arms are not lost: they
+> need a rate state. Any whole number of 240 s slots predicts correctly from the folded advance alone. Other gaps need
+> the true rate, which the station's pilot frequency should supply. The text below is kept as written.
+
+
 Between consecutive slots, each site's `y` moves by **5–10 µs robust sd**, against a 15.625 µs cell. On ch19 and ch33,
 146 of 146 steps exceeded 3 µs at both sites. So the arm's cross-session unwrap, which assumed a station rate offset
 below about 3e-8, **does not hold for these stations.** Their field clocks are not on our exact field grid at that
@@ -68,8 +85,9 @@ points at each session's **timing reference**: the 30.048 MHz tuner-mode epoch f
 
 ## What this changes
 
-- **The design's split is confirmed by measurement.** A single site cannot use PN511 as a holdover arm. A transmitter
-  correction from a GNSS-good site makes it work, which is the remote-GNSS clock class.
+- ~~**The design's split is confirmed by measurement.** A single site cannot use PN511 as a holdover arm.~~ **Corrected
+  above:** a single site can follow the station with a rate model, at ~80–190 ns. A correction from a GNSS-good site
+  removes the station clock entirely, and is the stronger form (the remote-GNSS clock class).
 - **The 50 ns closure gate** in `bbgad@pn511` is set for HF direct sampling. For a 30 MHz tuner-mode epoch, 140 ns is
   the measured spread. Gate at a multiple of the run's own spread, never a constant.
 - **NewHat's +100 ms TIM-TM2 samples recurred,** 798 of them from 07:01:43 to 10:22:25Z, the same time of night as
