@@ -154,3 +154,44 @@ Same tunes / gains / rates as BBG2's (`tools/passband.py`, raw `~/combprove/pass
 (peak 0.030, the lowest level of the set) shows shallower edges (−3.3 vs −4.3 dB at the edge) because the receiver's flat floor fills
 them — a low-SNR effect, not a different filter. **Relative gain:** with 6 dB more pad, BBG1's centre level is 6.7–9.4 dB below BBG2's,
 so **BBG1 has ≈ 0.7–3.4 dB less tuner gain than BBG2 at the same label** (least at 100 MHz, most at 521 MHz).
+
+## BBG3 on the noise source (2026-10-06 02:07–02:14Z): same RTL2832 filter; an FM-band notch; and a TUNE-SWITCHED HF path at 3.55 MHz
+
+Noise source → 30 + 10 + 6 dB → BBG3 (serial read back), tuner mode.
+
+**VHF/UHF passband** (`tools/passband.py`, gains 29.7 / 40.2 — at 3.7 / 14.4 the noise sat at BBG3's quantisation floor, ≈ −81 dBFS/bin,
+because BBG3 has 7–15 dB less gain per label than BBG2; those rows are floor-filled and discarded): **identical RTL2832 filter**
+(−3 dB at 0.88 Nyq at 2.048 MS/s, 0.85 at 2.4 MS/s; every edge band within 0.1 dB of BBG1/BBG2), 17–31 dB above the floor.
+**Level vs frequency on the same source, relative to 161 MHz:**
+
+| | 100 MHz | 301 MHz | 521 MHz |
+|---|---|---|---|
+| BBG1 (R820T, g14.4) | +0.1 | −2.6 | −8.6 |
+| BBG2 (R820T, g14.4) | −0.1 | −2.0 | −6.3 |
+| **BBG3 (V4/R828D, g40.2)** | **−4.6** | −0.1 | −1.2 |
+
+**BBG3 is 4.6 dB down at 100 MHz where both R820T boards are flat — the V4's FM-broadcast-band notch** (by design, against FM overload;
+a +0.3 dB tilt across that capture fits a filter skirt). Correct ≈ −4.6 dB in 88–108 MHz or do not use a V4 for FM-pilot work. BBG3
+holds level toward UHF far better than the R820T boards, matching its rising conversion gain in the comb runs.
+
+**HF through the V4 upconverter** (`tools/hftuner.py`, tuner mode, gain 40.2; at 14.4 it was floor-limited), corrected with the
+same source readings as BBG1/BBG2:
+
+| MHz | 1 | 2 | 3 | 4 | 5 | 6 | 8 | 10 | 12 | 14 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| BBG3 vs 14 MHz (dB) | −22.0 | −21.1 | −23.8 | −4.1 | −2.1 | −1.8 | −1.5 | −1.1 | −0.1 | 0 |
+| BBG1 direct (dB) | −6.0 | −3.8 | −4.8 | −3.5 | −2.1 | −2.3 | −2.3 | −1.9 | −0.8 | 0 |
+| BBG2 direct (dB) | −18.1 | −12.3 | −10.5 | −7.1 | −4.1 | −3.1 | −2.2 | −1.6 | −0.7 | 0 |
+
+(0.5 MHz void: the input clipped, 40 % of samples on the rails.) **A ~16 dB STEP between 3 and 4 MHz, located at 100 kHz steps:**
+flat at ≈ −74.5 dBFS/bin for tunes ≤ 3.1 MHz, ramping −73.2 / −69.9 / −67.4 / −64.9 at 3.2–3.5, then **−58.2 at 3.6 MHz and flat
+above**. **The switch follows the TUNE, not the RF:** at tune 3.5 the whole 2.7–4.3 MHz capture reads ≈ −65; at tune 3.6 the whole
+2.8–3.6 MHz lower half reads ≈ −58 — RF the 3.5 MHz tune had just measured 7 dB lower. So the V4's driver selects an HF front-end
+setting from the commanded frequency (upconverter band filter or R828D tracking-filter selection — mechanism not examined), switch
+point **3.55 ± 0.05 MHz**.
+
+**Consequences:** BBG3 is ≈ 16–22 dB down across the AM band and up to 3 MHz (any tune that captures MF is below the switch), where
+BBG1 is only −6 dB at 1 MHz; above 4 MHz the upconverter path is the flattest of the three (within ~4 dB, 4–14 MHz). **Any comparison
+across 3.55 MHz on a V4 carries a 16 dB step** (WWV 2.5 vs 5 MHz meaningless uncorrected). It is a driver decision keyed to the tune,
+so it may be changeable in software. **Bob's filter-switch hypothesis (from the NanoVNA at 900 MHz, tested and unsupported on the
+tinySA below 1 GHz) is confirmed on the V4 SDR at 3.55 MHz.**
