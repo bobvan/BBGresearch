@@ -67,7 +67,7 @@ The fitted field period in host time, as ppm from the nominal 24.1972 ms (ATSC s
 | 34 | WCPX-TV, Willis A | +0.007 | +0.037 | +0.033 |
 | 35 | WGBO-DT, Hancock west | +0.108 | +0.136 | +0.099 |
 
-**ch22's symbol clock runs +1.16–1.18 ppm fast on all three dongles at both sites; ch25 +0.45; the rest within ±0.14 ppm**
+**ch22's field PERIOD is +1.16–1.18 ppm long on all three dongles at both sites — its symbol clock runs ~1.17 ppm SLOW; ch25 ~0.45 ppm slow; the rest within 0.14 ppm** (⚠ *sign corrected 2026-10-06:* this sentence first said "+1.16–1.18 ppm **fast**". The table's numbers are period offsets, `(T/T_nominal − 1)`, so positive means a LONGER period and a SLOWER clock. Caught when the lead's GPS-referenced rates from warm bbgld sessions (`2026-10-06-fob0-fob1-pn511-common-view-overnight.md`, addendum 98f0c29) came out ch19 −95.1 ± 4.1, ch24 −78.8 ± 4.1, ch33 −22.4 ± 5.0 ppb, i.e. slow. They agree with this table's host-time values in sign and to within the host-time fits' 20–70 ppb: ch19 −124/−130 here, ch24 −36…−111, ch33 −32/−50 ppb.)
 — per-station offsets that agree site-to-site to the level the 4–8-point fits allow (ms jitter over 8 h ≈ 20–70 ppb), and
 **no two stations share one value: the common-reference finding of the pilot survey holds for the symbol clocks too.**
 NESDR1's four-capture fits with an outlier in them are bracketed, not results. Station/mast column from
