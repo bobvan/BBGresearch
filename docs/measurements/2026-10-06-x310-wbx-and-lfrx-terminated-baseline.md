@@ -193,13 +193,43 @@ mean-based floor +1.63 dB and the median-based one +0.02 dB). SDP0 1.25 MHz 14:2
 4. **The 1 Hz control has a hazard of its own on a fast front end:** its edges are impulses. On a mean-averaged estimator they lift
    the floor. With the median they do not.
 
-**Bench state after the run (14:31Z):** TimeHat SDP0 left **PEROUT at 1 Hz** (defined, quieter for NANO1's 162.55 MHz proof than 1.25 MHz,
-whose 130th harmonic is 162.50 MHz — the lead's point); SDP1 NONE; cable TimeHat SDP0 → pad B → **+10 dB pad** → X310 WBX RX2 in place; LFRX on
-its load.
+## LFRX against the known source at HF (14:45–14:49Z): flat to 0.4 dB, NF ≈ 35 dB, gain exactly 6.0 dB
+
+**Path:** TimeHat SDP0 1.25 MHz → cable → pad B (29.84 dB) → 10 dB pad (10.11 dB) → LFRX **RF-B CH-A**. Both pad values were measured
+at 10 MHz (E2), i.e. in this band. **Injected:** fundamental −31.05 dBm (tinySA-**measured** at pad B, minus 10.11); harmonics
+**derived** as fundamental − 20 log₁₀ n for an ideal 50 % square (−40.6 dBm at 3.75 MHz … −57.5 at 26.25 MHz). **DC clip check
+first** (tuned to 0 Hz, `x310dcclip.py`): settled peak **0.017–0.018 FS** at gain 0 and 6, nothing near full scale — about 35 dB of
+headroom on this path. SDP0 1.25 MHz 14:45:35–14:47:28Z, then 1 Hz for the control. `x310uhf.py` with the median estimator.
+
+| line | conversion, gain 0 | gain 6 | floor (comb on / SDP0 1 Hz), gain 6 | NF |
+|---|---|---|---|---|
+| 1.25 MHz | −15.96 dB | −9.94 | −138.4 / −138.3 dBm/Hz | 35.7 dB |
+| 3.75 | −16.01 | −9.99 | −139.2 / −139.3 | 34.7 |
+| 6.25 | −16.03 | −10.00 | −139.5 / −139.7 | 34.3 |
+| 8.75 | −16.03 | −10.02 | −139.8 / −139.5 | 34.5 |
+| 11.25 | −16.09 | −10.07 | −138.8 / −138.8 | 35.2 |
+| 16.25 | −16.17 | −10.15 | −139.6 / −139.8 | 34.2 |
+| 21.25 | −16.27 | −10.26 | −139.9 / −140.0 | 34.0 |
+| 26.25 | −16.40 | −10.39 | −139.7 / −139.7 | 34.3 |
+
+1. **Flat to 0.44 dB from 1.25 to 26.25 MHz**, sloping gently toward the 32 MHz corner. That one number tests the LFRX's response
+   and the ideal-1/n harmonic model *jointly*. Both being flat is the simple reading, but a matched tilt in each would also pass.
+   For calibration, this is the property the LFRX is here for: **no LO and a flat HF response**.
+2. **The gain step is 6.00–6.02 dB at every line.** The `gain 6.0 of 6.0` that the probe's "Gain Elements: None" denies is real.
+3. **Scale: a line at the input reads 16 dB lower in dBFS at gain 0** (10 at gain 6). So 0 dBFS corresponds to about +16 dBm of CW at
+   gain 0, for a real input on this complex-baseband convention.
+4. **NF ≈ 34–36 dB, the receiver's own.** The comb-on and 1 Hz floors agree to ≤ 0.4 dB, so the source pedestal (≈ −176 dBm/Hz after
+   this pad) is irrelevant here. The input-referred floor barely moves with the 6 dB gain step (0.5 dB), so the noise is made ahead of
+   the gain stage. That fits a board with no LNA, and the 09-24 terminated finding that the floor tracks gain. **It does not bind off
+   air**: on an antenna, HF external noise sits tens of dB above kT, so a 35 dB NF matters only on a terminated or padded input.
+   It sets the LFRX's role: an LO-free, flat, timestamped *reference*, not a sensitive receiver.
+
+**Bench state after the LFRX run (14:49Z):** TimeHat SDP0 left **PEROUT at 1 Hz** (defined, quieter for NANO1's 162.55 MHz proof than 1.25 MHz,
+whose 130th harmonic is 162.50 MHz — the lead's point); SDP1 NONE; cable TimeHat SDP0 → pad B → +10 dB pad → **X310 LFRX RF-B CH-A** (moved from the WBX ~14:40Z); WBX RX2 unconnected.
 
 ## Next (needs hands)
 
-1. **Known-source path into each board** — done for the WBX (above); pad test done; remaining: the LFRX at HF, a second absolute level anchor, and the WBX passband from the noise source. The path is the one the five dongles had: a tick-clean PEROUT through pad B
+1. **Known-source path into each board** — done for the WBX (above); pad test and LFRX done; remaining: the 15 pF series-cap test on the WBX (Bob), a second absolute level anchor, and the WBX passband from the noise source. The path is the one the five dongles had: a tick-clean PEROUT through pad B
    (29.84 dB), with an SDP-at-1 Hz floor control. That gives absolute gain and noise figure for the WBX at
    161/301/521 MHz and the LFRX at HF, and the passband from the noise source. TimeHat's i226 eth1 RX path is
    dead (since boot, per PePPAR-Fix), so TimeHat cannot host the X310; its PEROUTs still work locally and can be
