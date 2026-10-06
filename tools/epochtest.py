@@ -53,9 +53,11 @@ with radio("caleb", "epoch-closure spread tuner vs direct", device=f"rtl-{a.seri
             (fa1, s1, x1), _, (fa2, s2, x2) = segs
             t1, e1, n1 = comb_epoch(x1, RATE, fa1); t2, e2, n2 = comb_epoch(x2, RATE, fa2)
             if t1 is None or t2 is None: print("  %s session %d: epoch failed (lines %d/%d)" % (mode, k, n1, n2), flush=True); continue
-            fse = RATE * (1 - 0.5 * (e1 + e2)); dt = (t2 - t1) - (s2 - s1) / fse
+            # The LEAD's closure, verbatim (src/bbg/bbgad_pn511.py process()): dt = ds/(fs(1-e)) + (tauB - tauA).  A first version
+            # SUBTRACTED the sample term -- the mirror the bbgad_pn511 docstring warns about -- and left 2*eps*dt (~6 us) in every closure.
+            e = 0.5 * (e1 + e2); dt = (s2 - s1) / (RATE * (1 - e)) + (t2 - t1)
             kk = dt / HALF; clo = (kk - round(kk)) * HALF * 1e9; clos.append(clo)
-            print("  %-6s session %2d: lines %d/%d  eps %+.2f ppm  closure %+9.1f ns" % (mode, k, n1, n2, e1 * 1e6, clo), flush=True)
+            print("  %-6s session %2d: lines %d/%d  eps %+.4f / %+.4f ppm  closure %+9.1f ns" % (mode, k, n1, n2, e1 * 1e6, e2 * 1e6, clo), flush=True)
         c = np.array(clos)
         if len(c):
             med = np.median(c); rsd = 1.4826 * np.median(np.abs(c - med))
