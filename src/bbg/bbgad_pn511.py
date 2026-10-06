@@ -83,6 +83,30 @@ def field_walk(c, fs, field_t):
     return np.array(idx), np.array(sn)
 
 
+def field_fold(c, step, excl=50):
+    """FOLD the correlation POWER over every whole field at the exact field period `step` (samples, at the TRUE sample rate).
+
+    WHY (MEASURED 2026-10-05, MadHat's indoor feed, NANO1): the per-field walk needs each field > 8 sigma on its own and
+    found 0/82 on ch19/24/33/34, while folding the same captures gave ch24 64-112 and ch19 27 against an empty-window
+    control of ~5 -- the field sync was weak, not absent.  The arm uses the MEAN arrival per capture anyway, so folding
+    costs it nothing it uses.  Returns dict(j0 = first-field arrival in samples (sub-sample), peak, control, K, hw)
+    where peak/control are (value - median)/MAD of the folded profile, control the best value > excl samples from the
+    peak (the empty-window control), hw the half-width at half height above the median, in samples."""
+    pw = np.abs(c) ** 2; W = int(np.floor(step)); K = int((pw.size - W - 2) // step)
+    if K < 2: return None
+    prof = np.zeros(W)
+    for k in range(K):
+        s0 = k * step; i0 = int(np.floor(s0)); fr = s0 - i0
+        prof += pw[i0:i0 + W] * (1 - fr) + pw[i0 + 1:i0 + W + 1] * fr
+    med = float(np.median(prof)); mad = float(np.median(np.abs(prof - med))) * 1.4826 + 1e-30
+    j = int(np.argmax(prof)); y0, y1, y2 = prof[(j - 1) % W], prof[j], prof[(j + 1) % W]
+    den = y0 - 2 * y1 + y2; d = 0.5 * (y0 - y2) / den if den != 0 else 0.0
+    q = prof.copy(); q[np.abs(((np.arange(W) - j + W // 2) % W) - W // 2) <= excl] = med
+    half = med + 0.5 * (y1 - med); hw = 0
+    while hw < excl and prof[(j + hw + 1) % W] > half and prof[(j - hw - 1) % W] > half: hw += 1
+    return {"j0": (j + d) % W, "peak": (y1 - med) / mad, "control": (float(q.max()) - med) / mad, "K": K, "hw": hw + 0.5}
+
+
 def station_phase(idx, sU, sA, tauA, fse, fs, t_session):
     """Per field: y = (arrival - N*T_field) mod HALF, N from host time.  Returns (y_mean mod HALF, per-field MAD)."""
     tref = sA / fse + tauA
@@ -104,8 +128,11 @@ def unwrap_next(prev_unwrapped, y_new):
 
 
 class Arm:
-    def __init__(self, state_path, min_fields=20, sigma_floor_ns=20.0):
-        self.path = state_path; self.min_fields = min_fields; self.floor = sigma_floor_ns
+    def __init__(self, state_path, sigma_floor_ns=20.0, fold_min=10.0, fold_over_control=2.0):
+        # Detection gate on the FOLDED profile: an absolute floor AND a multiple of this capture's own empty-window control
+        # (CLAUDE.md: gate on the run's own statistics, never a constant alone).  2026-10-05 data: detections 10.6-112 against
+        # controls 4.3-5.9; refusals 4.4-5.6 against 4.4-4.8.
+        self.path = state_path; self.floor = sigma_floor_ns; self.fold_min = fold_min; self.fold_over_control = fold_over_control
         try: self.st = json.load(open(state_path))
         except (OSError, ValueError): self.st = {}
 
@@ -139,22 +166,26 @@ class Arm:
         for U in at:
             ch = int(str(U["label"])[2:]); pilot = P.channel_edge(ch) + P.PILOT_OFFSET; lo = float(U["fc_hz"]); off = lo - pilot
             ref = P.reference(fs, lo, pilot, [(off - 0.45 * fs, off + 0.45 * fs)])
-            idx, sn = field_walk(P.correlate(u8(U["iq"]), ref), fs, P.FIELD_T)
-            g = sn > 8.0
+            step = float(T_FIELD) * fse                      # samples per field at the TRUE sample rate
+            F = field_fold(P.correlate(u8(U["iq"]), ref), step)
             arm = f"pn511:ch{ch}"
-            if g.sum() < self.min_fields:
+            if F is None or F["peak"] < self.fold_min or F["peak"] < self.fold_over_control * max(F["control"], 1e-9):
                 msgs.append(("health", {"key": arm, "ok": False, "max_age_s": 900,
-                    "summary": f"ch{ch}: {int(g.sum())}/{len(sn)} fields > 8 sigma (need {self.min_fields}); best {sn.max() if sn.size else 0:.1f} sigma -- no observation"}))
+                    "summary": (f"ch{ch}: folded {F['K']} fields, peak {F['peak']:.1f} vs control {F['control']:.1f} "
+                                f"(need >= {self.fold_min:g} and >= {self.fold_over_control:g}x control) -- no observation") if F else f"ch{ch}: segment too short to fold"}))
                 continue
-            ym, mad = station_phase(idx[g], U["sample_index_since_session"], A["sample_index_since_session"], tauA, fse, fs, float(U["t_session_start"]))
+            idx = F["j0"] + np.arange(F["K"]) * step
+            ym, _ = station_phase(idx, U["sample_index_since_session"], A["sample_index_since_session"], tauA, fse, fs, float(U["t_session_start"]))
             prev = self.st.get("unwrapped", {}).get(arm)
             yu = unwrap_next(prev, ym); self.st.setdefault("unwrapped", {})[arm] = yu
-            sig = max(mad / np.sqrt(g.sum()) * 1e9, self.floor)
+            # DERIVED, not yet validated against a repeat: peak half-width over sqrt(folded SNR).  Multipath (~150-250 ns flat in
+            # tau on this observable) will dominate at good SNR; the floor and the KF's own residuals are the real check.
+            sig = max(F["hw"] / fse / np.sqrt(F["peak"]) * 1e9, self.floor)
             msgs.append(("arm", {"name": arm, "sigma_ns": sig, "kind": f"ATSC field sync ch{ch} (R1 session)", "auth": "NONE",
                                  "bias": True, "prior_sd_ns": HALF * 1e9, "tx_q_ns2_s": 1.0}))
             msgs.append(("obs", {"arm": arm, "z_ns": -yu * 1e9, "sigma_ns": sig, "t": time.time()}))
             msgs.append(("health", {"key": arm, "ok": True, "max_age_s": 900,
-                "summary": f"ch{ch}: {int(g.sum())}/{len(sn)} fields, best {sn.max():.1f} sigma, per-field MAD {mad*1e9:.0f} ns, sigma {sig:.0f} ns"}))
+                "summary": f"ch{ch}: folded {F['K']} fields, peak {F['peak']:.1f} vs control {F['control']:.1f}, half-width {F['hw']/fse*1e9:.0f} ns, sigma {sig:.0f} ns"}))
         self.save()
         return msgs
 
@@ -203,7 +234,20 @@ def _selftest():
     seq = [((14e-6 + k * 1e-6) % HALF) for k in range(6)]; u = None; out = []
     for v in seq: u = unwrap_next(u, v); out.append(u)
     assert np.allclose(np.diff(out), 1e-6), out
-    print("selftest OK -- comb epoch recovered to <2 ns at two delays (convention pinned), exact field grid gives zero scatter, unwrap follows drift across the cell")
+    # fold: per-field SNR far below the per-field gate, yet folded it is found at the right sub-sample offset; noise is refused
+    step = T * fs; N = int(40.5 * step); j_true = 12345.4
+    for amp, want in ((0.6, True), (0.0, False)):
+        c = (rng.normal(size=N) + 1j * rng.normal(size=N)) / np.sqrt(2)
+        for k in range(40):
+            p = j_true + k * step; i = int(np.floor(p)); f = p - i
+            c[i] += amp * 3.0 * (1 - f); c[i + 1] += amp * 3.0 * f
+        F = field_fold(c, step); ok = F["peak"] >= 10.0 and F["peak"] >= 2.0 * F["control"]
+        assert ok == want, (amp, F)
+        if want:
+            _, sn = field_walk(c, fs, T_FIELD)
+            assert (sn > 8.0).sum() == 0, "case must be invisible to the per-field gate, or it does not test folding"
+            assert abs(F["j0"] - j_true) < 0.5, F
+    print("selftest OK -- fold finds a field sync the per-field gate cannot see (to <0.5 sample) and refuses pure noise; comb epoch recovered to <2 ns at two delays (convention pinned), exact field grid gives zero scatter, unwrap follows drift across the cell")
 
 
 if __name__ == "__main__":
