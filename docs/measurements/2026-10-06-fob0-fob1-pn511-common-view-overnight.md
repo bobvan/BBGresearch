@@ -1,0 +1,78 @@
+# FoB0 ↔ FoB1 overnight: FoB1's PN511 observations transfer time to FoB0's weak indoor feed
+
+**Confidence:** measured, offline, in **shadow mode**. Both clocks stayed GNSS-disciplined all night, and nothing was
+steered on these observations. Covers 147 paired 4-minute slots, 2026-10-06 01:24–11:08Z.
+
+## Question (Bob, 2026-10-05)
+
+Can corrections from FoB1 be applied at FoB0, using FoB0's current **weak UHF signal**? FoB0's TV antenna is indoors,
+behind a window and trees, and about 10 dB down on run11. That makes it a stand-in for an indoor BBG clock.
+
+## Conditions
+
+| | FoB0 (MadHat) | FoB1 (NewHat) |
+|---|---|---|
+| receiver | NANO1 (NESDR Nano 3), tuner mode | NESDR1 (SMArt v5), tuner mode |
+| antenna | TV antenna, **indoors** through a window | 14.4 cm UHF whip |
+| clock | bbgld, own ZED-X20P, ~7 ns rms | bbgld, own ZED-F9T, 14.5 ns rms (good samples) |
+| ATSC gain | 40.2 dB | ch19 8.7, ch24/ch33 15.7 dB |
+
+- **Session:** every 240 s on the UTC grid. One continuous capture runs an epoch tune at 30.048 MHz (tuner mode,
+  19.7 dB), then ch19, ch24 and ch33 (2 s each, 2.048 MS/s), then the epoch tune again. Code is `deploy/2026-10-06c`.
+- **Detection:** all fields of a capture are folded at the exact field period (`bbgad@pn511`). The arm's per-session
+  log, `pn511-obs.csv`, is the data, and each site's `y` is the station field-train phase mod 15.625 µs against that
+  site's comb epoch.
+- **Detection rate:** 147/147 on every channel at both sites, ch33 at FoB0 included.
+
+## Result 1: a single site's PN511 phase is not usable across sessions
+
+Between consecutive slots, each site's `y` moves by **5–10 µs robust sd**, against a 15.625 µs cell. On ch19 and ch33,
+146 of 146 steps exceeded 3 µs at both sites. So the arm's cross-session unwrap, which assumed a station rate offset
+below about 3e-8, **does not hold for these stations.** Their field clocks are not on our exact field grid at that
+level. ATSC's symbol-rate tolerance is ±30 Hz on 10.76 MHz, or ±2.8 ppm. The per-site `pn511:chN` arms in each
+bbgld's filter are therefore feeding it a series that wraps at random. **Withdraw them as per-site arms** before
+anything leans on them. They carry no weight in steering today.
+
+## Result 2: the same-slot difference FoB0 − FoB1 is stable, so common view works
+
+Whatever the station's clock does in a slot is common to both sites and cancels.
+
+| channel | FoB0 − FoB1, robust sd per slot | 16 min average, sd | 60 min average, sd | trend |
+|---|---|---|---|---|
+| ch19 | **132 ns** | 150 ns | **31 ns** | +3 ns/h |
+| ch33 | **190 ns** | 109 ns | **77 ns** | +15 ns/h |
+| ch24 | 411 ns | 574 ns | 47 ns | −2 ns/h |
+
+- **This is the corrections test passing.** FoB1's per-slot station phase, applied to FoB0's, recovers FoB0's clock
+  against FoB1's. Both are GNSS-disciplined, so the truth is constant, and it holds to about 130–190 ns per 4-minute
+  slot. That is the PN511 class this project expected (~150–250 ns), now on an indoor-grade feed.
+- **FoB0's weak signal is not the limit.** On ch19 the slots where FoB0 folded weaker than its median scatter 130 ns,
+  against 118 ns for the stronger half. On ch24 and ch33 the weak half is no worse.
+- **Plain sd is inflated by occasional large outliers** (ch24 up to 5.2 µs, ch19 up to 1.3 µs), so the per-slot figures
+  above are robust (MAD) values. The averages are plain sd over 36 and 9 values, so they are rough.
+
+## Result 3: a component shared across channels limits the per-slot figure
+
+The ch19 and ch33 residuals correlate at **+0.64**, so the per-slot median of ch19 and ch33 (160 ns) is no better than
+ch19 alone. A component common to all channels in one session at one site is not a station or multipath effect. It
+points at each session's **timing reference**: the 30.048 MHz tuner-mode epoch fit, and the shift each retune adds.
+
+- **The epoch closure** (ep1 against ep0 across 4 retunes) spreads about **140 ns robust sd at each site**. BBG3's HF
+  direct-sampling epoch held to ±5 ns.
+- **The closure explains little of the shared residual:** correlation +0.15, and subtracting a fraction of it improves
+  the per-slot sd only from 181 to 156 ns. So the shared ~150 ns comes from the epoch or retune path but is not what
+  the closure measures.
+- **Next discriminator:** an epoch with known ±5 ns behavior. NANO1 has no HF path, and a bbgld session runs in one
+  mode, so this needs either per-segment direct-sampling switching inside a session on NESDR1, BBG0 or BBG3, or the
+  X310 at FoB0.
+
+## What this changes
+
+- **The design's split is confirmed by measurement.** A single site cannot use PN511 as a holdover arm. A transmitter
+  correction from a GNSS-good site makes it work, which is the remote-GNSS clock class.
+- **The 50 ns closure gate** in `bbgad@pn511` is set for HF direct sampling. For a 30 MHz tuner-mode epoch, 140 ns is
+  the measured spread. Gate at a multiple of the run's own spread, never a constant.
+- **NewHat's +100 ms TIM-TM2 samples recurred,** 798 of them from 07:01:43 to 10:22:25Z, the same time of night as
+  2026-10-05's 07:34:57Z event. bbgld's gate rejected every one, and the good samples held 14.5 ns rms with a 75 ns
+  maximum. Candidate mechanism, not established: the receiver's own TIMEPULSE has a 100 ms pulse by u-blox default,
+  and its edge may couple into EXTINT. The +100,000,011–019 ns values fit that.
