@@ -113,6 +113,7 @@ class Arm:
         kf_now = (gstate or {}).get("clock", {}).get("phase_ns"); kf_f = (gstate or {}).get("clock", {}).get("freq_ppb") or 0.0
         t_state = (gstate or {}).get("t") or now
         execp = (gstate or {}).get("phase", {}).get("name")
+        cand = []
         for r in rows:
             ch = int(r["channel"]); sid = f"ATSC{ch}-PN511"
             with LOCK: d = LATEST.get(sid)
@@ -134,6 +135,19 @@ class Arm:
                                        "summary": f"{sid}: b not yet learned (needs GNSS-good sessions)"})); continue
             c = wrap(y - th - b); zf = -c
             z = zf if kf is None else zf + round((kf - zf) / H) * H
+            cand.append((r, sid, d, th, y, b, c, z, kf, t_obs, sd_th))
+        # SESSION CONSISTENCY (2026-10-06, measured live on MadHat): ch24 PN511 at FoB0 is bimodal -- an off-air echo ~6 us late
+        # wins ~1/5 of sessions.  All SigClocks in one session see the SAME clock, so a channel > 2 us from the session's median
+        # channel (each referred to the KF phase at its own time) is an echo or a bad fold: reported, not observed.
+        if len(cand) >= 3:
+            dev = [x[7] - (x[8] or 0.0) for x in cand]; m = statistics.median(dev)
+            keep = [x for x, dv in zip(cand, dev) if abs(dv - m) <= 2000.0]
+            for x, dv in zip(cand, dev):
+                if abs(dv - m) > 2000.0:
+                    out.append(("health", {"key": f"signet:{x[1]}", "ok": False, "max_age_s": 900,
+                                           "summary": f"{x[1]}: dropped this session -- {dv - m:+.0f} ns from the session's other SigClocks (echo or bad fold)"}))
+            cand = keep
+        for (r, sid, d, th, y, b, c, z, kf, t_obs, sd_th) in cand:
             sig = max(self.floor, math.hypot(sd_th, 250.0))
             arm = f"signet:{sid}"
             out.append(("arm", {"name": arm, "sigma_ns": sig, "kind": f"SigNetCorr {sid} via {d['ref']} (remote GNSS)", "auth": "NONE",
@@ -240,8 +254,17 @@ def _selftest():
     zs = [p["z_ns"] for k, p in msgs if k == "obs"]
     assert len(zs) == 3 and all(abs(z - truth) < 1.0 for z in zs), zs
     assert all(l["learning"] == 0 for l in logs), "must not learn b outside GNSS-good"
+    # the ch24 ECHO (measured: ~6 us late in ~1/5 of FoB0 sessions) must be dropped, the other two kept
+    rs = rows_for(-truth, now + 200, 7200)
+    for r in rs:
+        if r["channel"] == "24": r["y_ns"] = repr((float(r["y_ns"]) + 6000.0) % H)
+    msgs, _ = arm.session(rs, {"t": now + 200, "phase": {"name": "CALIBRATE"}, "loop": {"extint_age_s": 0.5},
+                               "clock": {"phase_ns": truth, "freq_ppb": 0.0}}, now=now + 200)
+    obs = [p["arm"] for k, p in msgs if k == "obs"]
+    assert sorted(obs) == ["signet:ATSC19-PN511", "signet:ATSC33-PN511"], obs
     print(f"selftest OK -- b learned to <1 ns while GNSS-good; in a 1.65 ms free-run the arm returns the EXTINT-convention phase "
-          f"to <1 ns with the cell integer taken from the KF ({len(zs)} SigClocks); no learning outside GNSS-good")
+          f"to <1 ns with the cell integer taken from the KF ({len(zs)} SigClocks); no learning outside GNSS-good; a 6 us echo on one "
+          f"SigClock is dropped and the other two kept")
 
 
 if __name__ == "__main__":
