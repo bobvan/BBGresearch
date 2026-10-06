@@ -12,11 +12,11 @@ import sys, os, time, json, math, argparse
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 ap.add_argument("--subdev", default="LF"); ap.add_argument("--antenna", default="A"); ap.add_argument("--gain", type=float, default=6.0)
 ap.add_argument("--conv-db", type=float, required=True, help="line dBFS minus input dBm at this gain, from a known-source run")
-ap.add_argument("--rate", type=float, default=12.5e6); ap.add_argument("--centres", type=float, nargs="+", required=True, help="MHz")
+ap.add_argument("--rate", type=float, default=6.25e6); ap.add_argument("--allow-12p5", action="store_true"); ap.add_argument("--centres", type=float, nargs="+", required=True, help="MHz")
 ap.add_argument("--secs", type=float, default=0.5); ap.add_argument("--label", default="")
 ap.add_argument("--out", default=os.path.expanduser("~/caleb-x310"))
 a = ap.parse_args()
-if a.rate > 12.5e6: sys.exit("refusing > 12.5 MS/s on MadHat (macb link; madhat-nic-rate-limit)")
+if a.rate > 6.25e6 and not a.allow_12p5: sys.exit("refusing > 6.25 MS/s: on 2026-10-06 ~18:55Z 12.5 MS/s tiles overflowed AND delayed two of bbgld's EXTINT samples (1-2 s late) on MadHat; 12.5 is also the macb link ceiling. Pass --allow-12p5 only on a host with no live servo")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); sys.path.insert(1, os.path.expanduser("~/tools"))
 import numpy as np
 from radiolock import radio

@@ -100,7 +100,8 @@ def main():
     ap.add_argument("--addr", default="addr=192.168.10.2")
     ap.add_argument("--subdev", default="LF", help="subdev match; LF selects the LFRX")
     ap.add_argument("--antenna", default="A")
-    ap.add_argument("--rate", type=float, default=12.5e6)
+    ap.add_argument("--rate", type=float, default=6.25e6,
+                    help="default 6.25 MS/s since 2026-10-06: at 12.5 the X310 stream delayed bbgld's EXTINT samples on MadHat (1-2 s late) and overflowed; 12.5 stays the hard cap")
     ap.add_argument("--centres", default="6,12,18,24,30", help="MHz, comma separated")
     ap.add_argument("--secs", type=float, default=0.5)
     ap.add_argument("--margin", type=float, default=20.0, help="dB above the median floor")
