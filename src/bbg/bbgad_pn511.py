@@ -129,7 +129,7 @@ def unwrap_next(prev_unwrapped, y_new):
 
 class Arm:
     OBS_COLS = ("t_session_start", "slot240", "host", "channel", "detected", "y_ns", "y_unwrapped_ns", "z_ns", "sigma_ns", "peak",
-                "control", "hw_ns", "fields", "tauA_ns", "eps_ppb", "sA", "sU", "retunes_before", "closure_ns", "fc_hz", "gain_db", "adc_peak")
+                "control", "hw_ns", "fields", "tauA_ns", "eps_ppb", "sA", "sU", "retunes_before", "closure_ns", "fc_hz", "gain_db", "adc_peak", "eps_b_ppb", "epoch_ok")
 
     def _log(self, row):
         """PERSIST EVERY SESSION'S NUMBERS (CLAUDE.md: a gate is data).  The FoB0/FoB1 corrections test pairs these offline by
@@ -144,7 +144,7 @@ class Arm:
         # Detection gate on the FOLDED profile: an absolute floor AND a multiple of this capture's own empty-window control
         # (CLAUDE.md: gate on the run's own statistics, never a constant alone).  2026-10-05 data: detections 10.6-112 against
         # controls 4.3-5.9; refusals 4.4-5.6 against 4.4-4.8.
-        self.obslog = obslog; self.host = socket.gethostname()
+        self.obslog = obslog; self.host = socket.gethostname(); self.eps_agree = 0.2e-6
         self.path = state_path; self.floor = sigma_floor_ns; self.fold_min = fold_min; self.fold_over_control = fold_over_control
         try: self.st = json.load(open(state_path))
         except (OSError, ValueError): self.st = {}
@@ -164,7 +164,7 @@ class Arm:
         A = hf[0]; xA = u8(A["iq"]); fs = float(A["rate_hz"])
         tauA, eps, nl = comb_epoch(xA, fs, A["fc_hz"])
         if tauA is None: return [("health", {"key": "pn511:epoch", "ok": False, "summary": f"HF comb epoch failed ({nl} lines)"})]
-        msgs = []; clo = None
+        msgs = []; clo = None; epsB = None; epoch_ok = True
         if len(hf) >= 2:
             B = hf[-1]; tauB, epsB, nlB = comb_epoch(u8(B["iq"]), fs, B["fc_hz"])
             if tauB is not None:
@@ -175,6 +175,12 @@ class Arm:
                 if ref is None: self.st.setdefault("closure_ns", {})[str(nret)] = clo
                 msgs.append(("health", {"key": "pn511:closure", "ok": ok, "max_age_s": 900,
                     "summary": f"HF epoch closure over {nret} retunes {clo:+.0f} ns (learned {ref if ref is None else round(ref)}; eps {eps*1e9:+.0f}/{epsB*1e9:+.0f} ppb)"}))
+        # EPOCH-FIT CONSISTENCY GATE (2026-10-06, measured): in 2 of 11 FoB1 sessions ep0 and ep1 disagreed by ~2 ppm in eps
+        # (normally <= 30 ppb) -- a grossly failed fit that would misplace every arrival in the session.  No observation then.
+        if epsB is not None and abs(eps - epsB) > self.eps_agree:
+            epoch_ok = False
+            msgs.append(("health", {"key": "pn511:epoch", "ok": False, "max_age_s": 900,
+                "summary": f"ep0/ep1 sample-rate fits disagree by {abs(eps - epsB) * 1e9:.0f} ppb (> {self.eps_agree * 1e9:.0f}): session not observed"}))
         fse = fs * (1 - eps)
         for U in at:
             ch = int(str(U["label"])[2:]); pilot = P.channel_edge(ch) + P.PILOT_OFFSET; lo = float(U["fc_hz"]); off = lo - pilot
@@ -187,8 +193,9 @@ class Arm:
                     "sU": U["sample_index_since_session"], "retunes_before": U.get("retunes_before"), "closure_ns": None if clo is None else round(clo, 1),
                     "fc_hz": U.get("fc_hz"), "gain_db": U.get("gain_db"), "adc_peak": U.get("adc_peak"),
                     "peak": None if F is None else round(F["peak"], 2), "control": None if F is None else round(F["control"], 2),
-                    "hw_ns": None if F is None else round(F["hw"] / fse * 1e9, 1), "fields": None if F is None else F["K"]}
-            if F is None or F["peak"] < self.fold_min or F["peak"] < self.fold_over_control * max(F["control"], 1e-9):
+                    "hw_ns": None if F is None else round(F["hw"] / fse * 1e9, 1), "fields": None if F is None else F["K"],
+                    "eps_b_ppb": None if epsB is None else round(epsB * 1e9, 3), "epoch_ok": int(epoch_ok)}
+            if not epoch_ok or F is None or F["peak"] < self.fold_min or F["peak"] < self.fold_over_control * max(F["control"], 1e-9):
                 msgs.append(("health", {"key": arm, "ok": False, "max_age_s": 900,
                     "summary": (f"ch{ch}: folded {F['K']} fields, peak {F['peak']:.1f} vs control {F['control']:.1f} "
                                 f"(need >= {self.fold_min:g} and >= {self.fold_over_control:g}x control) -- no observation") if F else f"ch{ch}: segment too short to fold"}))
@@ -276,7 +283,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="bbgad@pn511 -- ATSC field-sync SoOP arm via R1 sessions")
     ap.add_argument("--sock", default="/run/bbgld/bbgad.sock"); ap.add_argument("--state", default="/var/lib/bbgld/pn511-state.json")
     ap.add_argument("--item", default="pn511"); ap.add_argument("--segments", type=int, default=3)
-    ap.add_argument("--obslog", default="/var/lib/bbgld/pn511-obs.csv", help="per-session per-channel CSV ('' to disable)")
+    ap.add_argument("--obslog", default="/var/lib/bbgld/pn511-obs-v2.csv", help="per-session per-channel CSV ('' to disable)")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
     _selftest() if a.selftest else run(a)
