@@ -27,9 +27,17 @@ unexplained.
 - **The mechanism works in a real outage.** A clock whose PHC wandered 1.25 ms over 3 hours had its error recovered,
   modulo the cell, to **~330 ns per 4-minute session** from its own PN511 observations plus NewHat's SigNetCorr.
 - **Sign convention, pinned:** the SigNetCorr-derived clock error is **minus** bbgld's EXTINT phase.
-- **The −985 ns constant is unexplained.** The likeliest candidate is that **NANO1 was unplugged and replugged**
-  (11:31 and 12:47Z) between the calibration span and the test, which may have shifted its fixed receiver and retune
-  delays. A b calibrated after the replug, which needs a GNSS-good span, would test it.
+- **The −985 ns constant is unexplained.** ~~The likeliest candidate is the NANO1 replug.~~ Ruled out, along with an
+  extra retune (below).
+- **Two explanations for the −985 ns ruled out (same afternoon).**
+  - **Not an extra retune.** Caleb's suggestion: each retune slips exactly 2 samples, 976.6 ns, close to −985. But
+    MadHat's rows before 12:00Z (152 sessions) and after 12:50Z (78) have identical retune counts before each segment
+    (ch19 1, ch24 2, ch33 3) and identical segment offsets. The epoch closure over 4 retunes is −3955 ns overnight
+    against −3936 ns today, where an extra slip would move it ~977 ns.
+  - **Not the replug.** The same closure agreement shows NANO1's timeline unchanged across it. Caleb's 15 fresh opens on
+    BBG1 also showed no open-to-open shift.
+  - **Remaining candidates:** smoothed-ε lag while the free-running comb rate changes, and drift in `b` across the
+    training span.
 - **Not tested:** whole cells. MadHat's free-run moved its clock 24–80 µs per 4-minute slot, more than a cell, so PN511
   alone cannot follow its clock across slots. That needs the clock's own frequency holdover, the local estimate, to
   carry the integer. Here each session stands alone.
