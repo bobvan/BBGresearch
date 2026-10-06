@@ -408,6 +408,14 @@ phase change the commanded offset does not explain. It learns **only when the of
 not-yet-acting 2000 ppb as drift and overshot the limit by 400 ppb. At handover the PI is reset to the learned frequency,
 not the frozen one. Selftest O fails on the old code at exactly 1118 ns.
 
+**The comb moves with the slew (Caleb).** The slew is frequency-only (`ADJ_FREQUENCY`; nothing in bbgld calls
+`step_ns`), so both pins and the comb epoch survive. But SDP1 is frequency-mode and follows `adj`, so every comb line moves
+by adj × f: at the 100 ppm limit that is ~52 kHz at 521 MHz, close to a full line spacing. `f_m` and its M·f_m
+displacement move as well. During a slew, a watermark "comb lost or mis-fit" is expected, and any harmonic fit or comb
+epoch over a capture in which `adj` changed is meaningless. Inside the rate limit `adj` is constant, so the smear sits
+in the proportional tail and at the edges, where pn511's ep0/ep1 agreement gate should refuse the session. That is
+unverified until the first real re-lock's log is read.
+
 **Not changed:** kp 0.704 under a one-sample plant delay ends in a ~1.2 µs slew↔PI bounce, with or without the fix.
 MadHat's plant is under one sample and NewHat's gains (0.4/0.08) are clean at one, so neither host is exposed, but a
 third host with fast gains and a slow receiver would be.
