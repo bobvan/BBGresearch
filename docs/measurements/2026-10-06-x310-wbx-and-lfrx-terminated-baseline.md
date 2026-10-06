@@ -1,6 +1,6 @@
 # X310: WBX-120 and LFRX into 50 Ω loads — terminated baseline, 2026-10-06
 
-**Date:** 2026-10-06, ~14:00Z · **Host:** MadHat (X310 on the lab PTP switch; MadHat's i210 eth1 at 192.168.10.1,
+**Date:** 2026-10-06, **13:44–13:48Z** by MadHat's clock (LFRX run ended 13:45:09Z, WBX 13:46:31Z, peak check ~13:47Z; an earlier message of mine said 13:50–14:15Z, which was wrong) · **Host:** MadHat (X310 on the lab PTP switch; MadHat's i210 eth1 at 192.168.10.1,
 lead-approved window, no PHC/pin/link changes) · **Receiver:** USRP X310 mboard serial **F4BF0A** (from
 `uhd_find_devices`; the `x310-bringup` memory says F4C016 — the record and the hardware disagree, hardware
 wins), FPGA 39.3 `8e780be`, HG image, UHD 4.8.0 · **Slot A:** WBX-120 RX (serial F4B1A3), antenna **RX2** ·
