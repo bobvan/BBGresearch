@@ -160,12 +160,18 @@ def main():
                     if x is None:
                         print(f"    {fc/1e6:6.2f} MHz  CAPTURE FAILED {rep.get('errors')}")
                         continue
-                    pk = float(np.abs(x).max())
+                    # THE X310 OPENS EVERY STREAM WITH A TRANSIENT (Caleb, 2026-10-06): sample ~26, i.e. 2 us in,
+                    # reads 0.14-0.53 of full scale on a TERMINATED WBX at every tune and gain while the rest of
+                    # the capture peaks at <=0.008.  So the whole-capture max measured the stream start, not the
+                    # receiver's headroom.  Report the SETTLED peak (after 5 ms) as adc_peak and keep the transient
+                    # beside it.  The feature catalogue is unaffected: the Hann window is ~0 at sample 26.
+                    _a = np.abs(x); _n5 = int(0.005 * r.rate)
+                    pk = float(_a[_n5:].max()); pk_start = float(_a[:_n5].max())
                     rows, meta = features(x, r.rate, fc_got, margin_db=a.margin,
                                          dc_guard_hz=a.dc_guard,
                                          usable_frac=a.usable_frac)
                     print(f"    centre {fc_got/1e6:6.3f} MHz  gain {gnow:4.1f}  "
-                          f"peak {pk:.5f}  floor {meta['floor_dbfs_per_bin']:+.1f} dBFS/bin  "
+                          f"peak {pk:.5f} (start {pk_start:.3f})  floor {meta['floor_dbfs_per_bin']:+.1f} dBFS/bin  "
                           f"clean={rep['clean']}  DC {meta['dc_spike_dbfs']:+.1f} dBFS  "
                           f"{len(rows)}{'(CAPPED)' if meta['capped'] else ''} feature(s) over "
                           f"floor+{a.margin:g} dB  (noise alone would reach "
@@ -174,7 +180,7 @@ def main():
                         print(f"        {q['f_abs_hz']/1e6:10.6f} MHz  {q['dbfs']:+8.2f} dBFS "
                               f"({q['db_over_floor']:+.1f} over floor)")
                     out.append({"conditions": dict(c0, freq_hz=fc_got, gain_db=gnow),
-                                "adc_peak": pk, "clean": rep["clean"],
+                                "adc_peak": pk, "adc_peak_start_transient": pk_start, "clean": rep["clean"],
                                 "meta": meta, "features": rows,
                                 "capture_report": {k: v for k, v in rep.items()
                                                    if k != "errors"}})
