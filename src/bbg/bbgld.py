@@ -756,7 +756,10 @@ class RadioManager:
         keep = it.keep_every_k > 0 and slot % it.keep_every_k == 0
         cmd = {"cmd": "capture_seq", "id": f"{it.id}:{slot}", "item": it.id, "cls": it.cls, "keep": keep,
                "rate_hz": it.rate_hz, "direct": tunes[0]["direct"], "gain_db": it.gain_db, "settle_s": it.settle_s,
-               "tunes": [{"label": t.get("label"), "fc_hz": t["fc_hz"], "nsamp": t.get("nsamp", it.nsamp), "keep": t.get("keep", False)} for t in tunes],
+               # per-tune gain_db passed through (2026-10-05): a PN511 session wants the HF/VHF epoch segment low (comb hot) and the
+               # ATSC segment high, and the worker already honours it -- this line used to drop it, so every segment got it.gain_db.
+               "tunes": [{"label": t.get("label"), "fc_hz": t["fc_hz"], "nsamp": t.get("nsamp", it.nsamp), "keep": t.get("keep", False),
+                          "gain_db": t.get("gain_db", it.gain_db)} for t in tunes],
                "adj_ppb": (STATE["steer"].get("applied_ppb") if STATE.get("steer") else None), "pins": _pins_now()}
         r["pending"] = cmd["id"]; r["tune"] = "seq: " + ",".join(str(t.get("label")) for t in tunes)[:60]; r["item"] = it.id; r["state"] = "busy"
         try:
