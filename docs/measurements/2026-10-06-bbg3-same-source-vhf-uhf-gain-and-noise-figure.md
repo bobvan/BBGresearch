@@ -245,3 +245,12 @@ Raw `~/combprove/dongleuhf-NANO1-*.json`, `donglefloor-NANO1-*.json`.
 receiver on this evidence: NANO1 (or the Pluto, with its 12 bits, width and corrected XO) first; the R820T Blog/V3 boards equivalent
 tuners with crystal errors of a few ppm and per-unit MF; the V4 for HF above 4 MHz and its TCXO, at a VHF/MF cost. All absolute NFs
 carry the ±1 dB anchor; the comparisons between receivers are tighter (one path, one source).
+
+## NANO1 tuner passband through the noise chain (2026-10-06 12:36–12:38Z)
+
+Same 46 dB chain, tunes 100 / 161 / 301 / 521 MHz, rates 2.048 / 2.4 MS/s, gains 14.4 and 29.7 (`passband-NANO1-on-*.json`). **The same
+RTL2832 filter** (−3 dB at 0.88 / 0.85 Nyquist, edge bands within 0.1 dB of the other dongles, tilt < 0.15 dB) — five receivers, six
+input paths on one curve. Gain 29.7 clips slightly on this chain (peak 1.0–1.15); gain 14.4 is clean and gives the identical shape.
+**Level vs frequency on the same source, rel. 161 MHz:** NANO1 +0.4 / +1.0 / −5.1 dB at 100 / 301 / 521 MHz (BBG1 +0.1 / −2.6 / −8.6;
+BBG2 −0.1 / −2.0 / −6.3; BBG3 −4.6 / −0.1 / −1.2) — no FM notch, and it holds level toward UHF better than the other R820T-family
+boards, consistent with its best UHF NF.
