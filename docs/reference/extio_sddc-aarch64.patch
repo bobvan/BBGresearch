@@ -1,0 +1,37 @@
+diff --git a/Core/CMakeLists.txt b/Core/CMakeLists.txt
+index 646dd72..931b272 100644
+--- a/Core/CMakeLists.txt
++++ b/Core/CMakeLists.txt
+@@ -20,13 +20,13 @@ else()
+     set_source_files_properties(fft_mt_r2iq_avx.cpp PROPERTIES COMPILE_FLAGS -mavx)
+     set_source_files_properties(fft_mt_r2iq_avx2.cpp PROPERTIES COMPILE_FLAGS -mavx2)
+     set_source_files_properties(fft_mt_r2iq_avx512.cpp PROPERTIES COMPILE_FLAGS -mavx512f)
+-  elseif("${CMAKE_SYSTEM_PROCESSOR}" MATCHES "arm.*")
++  elseif("${CMAKE_SYSTEM_PROCESSOR}" MATCHES "arm.*|aarch64")
+     # We may have Neon..
+     message(STATUS "Compiling for Neon")
+     list(FILTER SRC EXCLUDE REGEX "fft_mt_r2iq_avx.*")
+     list(APPEND SRC fft_mt_r2iq_neon.cpp)
+     # On Apple Silicon (arm64) clang does not accept '-mfpu='; NEON is enabled by default.
+-    if(APPLE)
++    if(APPLE OR "${CMAKE_SYSTEM_PROCESSOR}" STREQUAL "aarch64")
+       # Don't pass -mfpu to Apple clang; only enable PFFFT's NEON code path and relax strict-aliasing warnings
+       set_source_files_properties(fft_mt_r2iq_neon.cpp PROPERTIES COMPILE_FLAGS "")
+       set_source_files_properties(pffft/pf_mixer.cpp PROPERTIES COMPILE_FLAGS "-D PFFFT_ENABLE_NEON -Wno-strict-aliasing")
+diff --git a/Core/fft_mt_r2iq.cpp b/Core/fft_mt_r2iq.cpp
+index c312905..44cce0b 100644
+--- a/Core/fft_mt_r2iq.cpp
++++ b/Core/fft_mt_r2iq.cpp
+@@ -234,8 +234,12 @@ void fft_mt_r2iq::Init(float gain, ringbuffer<int16_t> *input, ringbuffer<float>
+ 	#include <asm/hwcap.h>
+ 	static bool detect_neon()
+ 	{
++#if defined(__aarch64__)
++		return true;   /* Advanced SIMD (NEON) is mandatory on AArch64; HWCAP_NEON exists only on 32-bit ARM */
++#else
+ 		unsigned long caps = getauxval(AT_HWCAP);
+ 		return (caps & HWCAP_NEON);
++#endif
+ 	}
+     #elif defined(__APPLE__)
+         #include <sys/sysctl.h>
