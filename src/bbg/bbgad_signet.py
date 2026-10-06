@@ -30,6 +30,10 @@ H = 15625.0
 GPS_EPOCH_UNIX, GPS_UTC = 315964800, 18
 GOOD = ("STEADY", "ACQUIRE")
 LATEST = {}                    # sigclock -> decoded SigNetCorr + "rx"
+# KF arm names.  "signet2" since 2026-10-06 17:4xZ: the first deployment (06g) fed bbgld's CHECKPOINTED KF observations
+# mis-timed by 5-8 us (the KF phase was read 20-30 s late on a clock free-running at 260 ns/s), and the "signet:" arms'
+# biases warmed to -6.5..-10 us.  New names start fresh; the old arms go stale and carry no weight.
+ARM_PREFIX = "signet2"
 LOCK = threading.Lock()
 
 
@@ -118,7 +122,7 @@ class Arm:
             ch = int(r["channel"]); sid = f"ATSC{ch}-PN511"
             with LOCK: d = LATEST.get(sid)
             if d is None or now - d["rx"] > 300:
-                out.append(("health", {"key": f"signet:{sid}", "ok": False, "max_age_s": 900,
+                out.append(("health", {"key": f"{ARM_PREFIX}:{sid}", "ok": False, "max_age_s": 900,
                                        "summary": f"{sid}: no fresh SigNetCorr from /SIGNET"})); continue
             t_obs = float(r["t_session_start"]) + float(r["sU"]) / 2.048e6
             # the KF's phase AT THE OBSERVATION, not at processing time (2026-10-06, measured: MadHat free-running at ~260 ns/s
@@ -131,7 +135,7 @@ class Arm:
                     self.st["b"][sid] = circ_median(h); self.st["b_src"][sid] = f"live ({len(h)})"
             b = self.st["b"].get(sid)
             if b is None:
-                out.append(("health", {"key": f"signet:{sid}", "ok": False, "max_age_s": 900,
+                out.append(("health", {"key": f"{ARM_PREFIX}:{sid}", "ok": False, "max_age_s": 900,
                                        "summary": f"{sid}: b not yet learned (needs GNSS-good sessions)"})); continue
             c = wrap(y - th - b); zf = -c
             z = zf if kf is None else zf + round((kf - zf) / H) * H
@@ -151,12 +155,12 @@ class Arm:
             bad = [False] * len(cand); m = 0.0; why = ""
         for x, dv, bd in zip(cand, dev, bad):
             if bd:
-                out.append(("health", {"key": f"signet:{x[1]}", "ok": False, "max_age_s": 900,
+                out.append(("health", {"key": f"{ARM_PREFIX}:{x[1]}", "ok": False, "max_age_s": 900,
                                        "summary": f"{x[1]}: dropped this session -- {dv - m:+.0f} ns from {why} (echo or bad fold)"}))
         cand = [x for x, bd in zip(cand, bad) if not bd]
         for (r, sid, d, th, y, b, c, z, kf, t_obs, sd_th) in cand:
             sig = max(self.floor, math.hypot(sd_th, 250.0))
-            arm = f"signet:{sid}"
+            arm = f"{ARM_PREFIX}:{sid}"
             out.append(("arm", {"name": arm, "sigma_ns": sig, "kind": f"SigNetCorr {sid} via {d['ref']} (remote GNSS)", "auth": "NONE",
                                 "bias": True, "prior_sd_ns": 2000.0, "tx_q_ns2_s": 0.01}))
             out.append(("obs", {"arm": arm, "z_ns": z, "sigma_ns": sig, "t": now}))
@@ -268,13 +272,13 @@ def _selftest():
     msgs, _ = arm.session(rs, {"t": now + 200, "phase": {"name": "CALIBRATE"}, "loop": {"extint_age_s": 0.5},
                                "clock": {"phase_ns": truth, "freq_ppb": 0.0}}, now=now + 200)
     obs = [p["arm"] for k, p in msgs if k == "obs"]
-    assert sorted(obs) == ["signet:ATSC19-PN511", "signet:ATSC33-PN511"], obs
+    assert sorted(obs) == [f"{ARM_PREFIX}:ATSC19-PN511", f"{ARM_PREFIX}:ATSC33-PN511"], obs
     # ...and with only TWO SigClocks (ch33 undetected, as in live slot 7463783) the KF phase must break the tie
     rs2 = [r for r in rs if r["channel"] != "33"]
     msgs, _ = arm.session(rs2, {"t": now + 200, "phase": {"name": "CALIBRATE"}, "loop": {"extint_age_s": 0.5},
                                 "clock": {"phase_ns": truth, "freq_ppb": 0.0}}, now=now + 200)
     obs2 = [p["arm"] for k, p in msgs if k == "obs"]
-    assert obs2 == ["signet:ATSC19-PN511"], obs2
+    assert obs2 == [f"{ARM_PREFIX}:ATSC19-PN511"], obs2
     print(f"selftest OK -- b learned to <1 ns while GNSS-good; in a 1.65 ms free-run the arm returns the EXTINT-convention phase "
           f"to <1 ns with the cell integer taken from the KF ({len(zs)} SigClocks); no learning outside GNSS-good; a 6 us echo on one "
           f"SigClock is dropped with three SigClocks and with two (the KF breaks the tie)")
