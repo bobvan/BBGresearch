@@ -224,7 +224,37 @@ headroom on this path. SDP0 1.25 MHz 14:45:35–14:47:28Z, then 1 Hz for the con
    air**: on an antenna, HF external noise sits tens of dB above kT, so a 35 dB NF matters only on a terminated or padded input.
    It sets the LFRX's role: an LO-free, flat, timestamped *reference*, not a sensitive receiver.
 
-**Bench state after the LFRX run (14:49Z):** TimeHat SDP0 left **PEROUT at 1 Hz** (defined, quieter for NANO1's 162.55 MHz proof than 1.25 MHz,
+## LFRX with the broadband noise source through 46 dB (18:49Z): DDC passband, and the source's own HF spectrum
+
+**Path:** noise source (wall adapter) → **46 dB of pad** (Bob; composition not recorded, so ±0.5 dB-class) → LFRX RF-B CH-A, gain 6.
+`tools/x310passband.py`: Hann PSD with the median over segments, 100 kHz bands, first 5 ms dropped. Input density is referred
+through the **known-source conversion at gain 6, −10.0 dB** (previous section, flat to 0.44 dB over 1.25–26.25 MHz).
+
+**DDC passband (shape within one tile, relative to |offset| ≤ 0.1 Nyquist, median over tiles):**
+
+| | 0.50 | 0.70 | 0.80 | 0.85 | 0.90 | 0.95 Nyquist |
+|---|---|---|---|---|---|---|
+| 12.5 MS/s, 8 tiles | −0.11 | −0.06 | −0.03 | 0.00 | **−0.16** | **−1.11 dB** |
+| 3.125 MS/s, 3 tiles | −0.94 | −0.08 | — | +1.21 | −0.26 | −2.85 |
+
+At 12.5 MS/s the X310's decimation filter is **flat to 0.9 Nyquist** (−3 dB well beyond 0.95), against the RTL2832's −3 dB at
+0.88. The 3.125 MS/s row scatters ±1 dB because each tile is narrow against the source's own structure, so read only its edge.
+**Usable bandwidth on the X310 is ≈ 0.9 × the sample rate; on the dongles ≈ 0.75.**
+
+**The noise source's spectrum at HF, through a receiver verified flat:**
+
+| MHz | 2 | 6 | 10 | 14 | 18 | 22 | 26 | 30 |
+|---|---|---|---|---|---|---|---|---|
+| at the LFRX input, dBm/Hz | −99.8 | −108.9 | −114.7 | −117.9 | −120.0 | −121.3 | −122.4 | −123.2 |
+| at the source (+46 dB) | −53.8 | −62.9 | −68.7 | −71.9 | −74.0 | −75.3 | −76.4 | −77.2 |
+
+**About −20 dB/decade from 6 to 30 MHz** (−14.3 dB over 0.70 decade), steeper than the −12.8 dB/decade the tinySA saw from 6 to
+100 MHz on 09-24 through a different chain. The two bands overlap only from 6 to 30 MHz. The LFRX is the better instrument here: its
+conversion was verified flat with a known-shape source, while the tinySA's HF detector and RBW conventions were not. **So for any
+receiver's HF response from this source, divide by THIS spectrum, not the tinySA's.** Mechanism (the source's own diode or amplifier
+roll-off) not investigated; the 2.25 MHz tone the tinySA found falls inside the 2 MHz tile and does not move its median.
+
+**Bench state after the LFRX known-source run (14:49Z; at 18:49Z the LFRX was on the noise source instead):** TimeHat SDP0 left **PEROUT at 1 Hz** (defined, quieter for NANO1's 162.55 MHz proof than 1.25 MHz,
 whose 130th harmonic is 162.50 MHz — the lead's point); SDP1 NONE; cable TimeHat SDP0 → pad B → +10 dB pad → **X310 LFRX RF-B CH-A** (moved from the WBX ~14:40Z); WBX RX2 unconnected.
 
 ## Next (needs hands)
