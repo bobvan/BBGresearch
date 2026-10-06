@@ -5,7 +5,9 @@ A -> B -> A, retunes without stopping (bbgld's R1 capture); comb_epoch (src/bbg/
 tau(A2) - tau(A1) - (s2 - s1)/fse  (mod 15.625 us), fse = fs*(1-eps).  N fresh opens per mode.
 Usage: epochtest.py <serial> [--n 15] [--gain 29.7]"""
 import sys, os, time, json, argparse, ctypes, threading
-ap = argparse.ArgumentParser(description=__doc__); ap.add_argument("serial"); ap.add_argument("--n", type=int, default=15); ap.add_argument("--gain", type=float, default=29.7); a = ap.parse_args()
+ap = argparse.ArgumentParser(description=__doc__); ap.add_argument("serial"); ap.add_argument("--n", type=int, default=15); ap.add_argument("--gain", type=float, default=29.7)
+ap.add_argument("--gain-b", type=float, default=None, help="tuner gain during segment B (bbgld steps 29.7 -> 40.2 -> 29.7); default: no gain change")
+ap.add_argument("--modes", nargs="+", default=["tuner", "direct"]); a = ap.parse_args()
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE); sys.path.insert(0, os.path.join(HERE, "..", "src", "bbg"))
 import numpy as np
 from radiolock import radio
@@ -24,7 +26,10 @@ def session(direct, A, B):
         try:
             for i, fc in enumerate(plan):
                 call = 0
-                if i > 0: call = st["total"]; _lib.rtlsdr_set_center_freq(r.dev, int(fc))
+                if i > 0:
+                    call = st["total"]; _lib.rtlsdr_set_center_freq(r.dev, int(fc))
+                    if direct == 0 and a.gain_b is not None:          # the gain step bbgld makes inside a session
+                        _lib.rtlsdr_set_tuner_gain(r.dev, int(round((a.gain_b if i == 1 else a.gain) * 10)))
                 start = call + INFL + SETTLE
                 while st["total"] < start + NSEG:
                     if time.time() > deadline: return
@@ -45,7 +50,7 @@ def session(direct, A, B):
 
 res = {}
 with radio("caleb", "epoch-closure spread tuner vs direct", device=f"rtl-{a.serial}"):
-    for mode, (direct, A, B) in MODES.items():
+    for mode, (direct, A, B) in [(m, MODES[m]) for m in a.modes]:
         clos = []
         for k in range(a.n):
             segs = session(direct, A, B)
@@ -64,4 +69,4 @@ with radio("caleb", "epoch-closure spread tuner vs direct", device=f"rtl-{a.seri
             res[mode] = {"closures_ns": c.tolist(), "median_ns": float(med), "robust_sd_ns": float(rsd), "sd_ns": float(c.std(ddof=1)) if len(c) > 1 else None}
             print("  == %s: n=%d  median %+.1f ns  robust sd %.1f ns  sd %.1f ns  range %.1f ns" % (mode, len(c), med, rsd, c.std(ddof=1) if len(c) > 1 else 0, c.max() - c.min()), flush=True)
 fn = os.path.expanduser("~/combprove/epochtest-%s-%s.json" % (a.serial, time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())))
-json.dump({"serial": a.serial, "gain": a.gain, "modes": {m: list(v) for m, v in MODES.items()}, "results": res}, open(fn, "w"), indent=1); print("  saved", fn)
+json.dump({"serial": a.serial, "gain": a.gain, "gain_b": a.gain_b, "modes": {m: list(v) for m, v in MODES.items()}, "results": res}, open(fn, "w"), indent=1); print("  saved", fn)
