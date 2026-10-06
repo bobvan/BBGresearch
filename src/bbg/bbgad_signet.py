@@ -139,14 +139,21 @@ class Arm:
         # SESSION CONSISTENCY (2026-10-06, measured live on MadHat): ch24 PN511 at FoB0 is bimodal -- an off-air echo ~6 us late
         # wins ~1/5 of sessions.  All SigClocks in one session see the SAME clock, so a channel > 2 us from the session's median
         # channel (each referred to the KF phase at its own time) is an echo or a bad fold: reported, not observed.
+        dev = [x[7] - (x[8] or 0.0) for x in cand]            # each SigClock against the KF phase at its own time
         if len(cand) >= 3:
-            dev = [x[7] - (x[8] or 0.0) for x in cand]; m = statistics.median(dev)
-            keep = [x for x, dv in zip(cand, dev) if abs(dv - m) <= 2000.0]
-            for x, dv in zip(cand, dev):
-                if abs(dv - m) > 2000.0:
-                    out.append(("health", {"key": f"signet:{x[1]}", "ok": False, "max_age_s": 900,
-                                           "summary": f"{x[1]}: dropped this session -- {dv - m:+.0f} ns from the session's other SigClocks (echo or bad fold)"}))
-            cand = keep
+            m = statistics.median(dev); bad = [abs(dv - m) > 2000.0 for dv in dev]; why = "the session's other SigClocks"
+        elif len(cand) == 2 and abs(dev[0] - dev[1]) > 2000.0 and cand[0][8] is not None:
+            far = 0 if abs(dev[0]) > abs(dev[1]) else 1        # two that disagree: the KF phase breaks the tie
+            bad = [i == far for i in range(2)]; m = dev[1 - far]; why = "the other SigClock (the KF phase broke the tie)"
+        elif len(cand) == 1 and cand[0][8] is not None:
+            bad = [abs(dev[0]) > 4000.0]; m = 0.0; why = "the KF phase (lone SigClock)"
+        else:
+            bad = [False] * len(cand); m = 0.0; why = ""
+        for x, dv, bd in zip(cand, dev, bad):
+            if bd:
+                out.append(("health", {"key": f"signet:{x[1]}", "ok": False, "max_age_s": 900,
+                                       "summary": f"{x[1]}: dropped this session -- {dv - m:+.0f} ns from {why} (echo or bad fold)"}))
+        cand = [x for x, bd in zip(cand, bad) if not bd]
         for (r, sid, d, th, y, b, c, z, kf, t_obs, sd_th) in cand:
             sig = max(self.floor, math.hypot(sd_th, 250.0))
             arm = f"signet:{sid}"
@@ -262,9 +269,15 @@ def _selftest():
                                "clock": {"phase_ns": truth, "freq_ppb": 0.0}}, now=now + 200)
     obs = [p["arm"] for k, p in msgs if k == "obs"]
     assert sorted(obs) == ["signet:ATSC19-PN511", "signet:ATSC33-PN511"], obs
+    # ...and with only TWO SigClocks (ch33 undetected, as in live slot 7463783) the KF phase must break the tie
+    rs2 = [r for r in rs if r["channel"] != "33"]
+    msgs, _ = arm.session(rs2, {"t": now + 200, "phase": {"name": "CALIBRATE"}, "loop": {"extint_age_s": 0.5},
+                                "clock": {"phase_ns": truth, "freq_ppb": 0.0}}, now=now + 200)
+    obs2 = [p["arm"] for k, p in msgs if k == "obs"]
+    assert obs2 == ["signet:ATSC19-PN511"], obs2
     print(f"selftest OK -- b learned to <1 ns while GNSS-good; in a 1.65 ms free-run the arm returns the EXTINT-convention phase "
           f"to <1 ns with the cell integer taken from the KF ({len(zs)} SigClocks); no learning outside GNSS-good; a 6 us echo on one "
-          f"SigClock is dropped and the other two kept")
+          f"SigClock is dropped with three SigClocks and with two (the KF breaks the tie)")
 
 
 if __name__ == "__main__":
