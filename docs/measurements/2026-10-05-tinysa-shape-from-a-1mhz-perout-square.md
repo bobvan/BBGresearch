@@ -99,7 +99,17 @@ tinySA input — **not yet attributed**.
 the cabling moves the notch; a notch that stays put is in the source or the tinySA, and then BBG1's tuner reading the same lines
 across 260–340 MHz separates those two.
 
-## The 300 MHz notch is a COMMON-MODE (shield) resonance of the cable assembly — not the tinySA, not the source, not a joint
+## ⚠ RETRACTED (2026-10-06 00:1xZ): "the 300 MHz notch is a common-mode (shield) resonance" — it was the 1 MHz source
+
+> **Retraction.** Repeated on the tick-clean 1.25 MHz source in the configuration that produced the notch (SDP0 → 50 cm → pad B
+> on the tinySA): **no notch** — +0.5 dB at 250–300 MHz, and the 55 cm and 32 cm runs agree within a constant 0.53 dB (one
+> reporting step of the 1.25 MHz reference) at every 50 MHz band from 0 to 1000 MHz. The notch belonged to the 62.5-tick 1 MHz
+> source. What stays UNEXPLAINED is why that source's artefact tracked the assembly so reproducibly (five configurations, 0.5 dB);
+> the likeliest reading is that its split of energy between its own grid and the half-grid depended on the load it drove. The
+> section below is kept as the record of the reasoning, and of how a reproducible, configuration-tracking effect still had the
+> wrong cause. Ferrite test: not needed.
+
+### (superseded) The 300 MHz notch is a COMMON-MODE (shield) resonance of the cable assembly
 
 Four configurations of the same source (TimeHat SDP0, 1 MHz) into the same tinySA, 140–420 MHz re-read for each
 (`/tmp/notchread.py`, saved as `~/combprove/perout1M-notch-*.json` on TimeHat). Deviation from 1/n, median of each 20 MHz band:
@@ -164,3 +174,10 @@ a point on every line, RBW 30 kHz, attenuator 30 dB; saved per chunk (`~/combpro
 whole number of edge ticks (8 ns on i210/i226: half-period a multiple of 8 ns, i.e. f = 1/(16k ns) — 1.25 MHz, 500 kHz, 62.5 kHz,
 … ; 32 kHz has a 15,625 ns half-period = 1953.125 ticks and is NOT one of them). Otherwise the comb carries a deterministic
 half-grid at UHF.
+
+## 55 cm on the clean source (2026-10-06 00:04Z) — the retraction's data
+
+SDP0 1.25 MHz → 50 cm → pad B on the tinySA (1.25 MHz reference −20.91 dBm): deviation from 1/n per 50 MHz band = the 32 cm run
+− 0.53 dB at EVERY band 0–1000 MHz (one band −1.03): +0.25 … +0.73 to 450 MHz, then −0.4, −1.3, −2.8, −5.2, −6.8, −8.2, −9.8 at
+500/600/700/800/850/900/950 MHz. Lines 17–52 dB over the floor. No notch; no assembly dependence; no steps.
+`~/combprove/perout1p25M-dense-20261006T000451Z.json` (TimeHat).
