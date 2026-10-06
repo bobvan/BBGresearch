@@ -1671,7 +1671,7 @@ def _selftest_daemon():
     for i in range(9): assert ex.step(201.0 + i, 0.5, (1.0, 2.0)) == "RECOVERING"
     assert ex.step(211.0, 0.5, (1.0, 2.0)) == "LOCKED"
     ex.step(300.0, 30.0); ex.step(400.0, 0.5)
-    assert ex.step(401.0, 0.5, (50.0, 2.0)) == "RECOVERING" and ex.consistent == 0   # a 25-sigma innovation resets the count
+    assert ex.step(401.0, 0.5, (500.0, 2.0)) == "RECOVERING" and ex.consistent == 0  # beyond 3x the 20 ns floor: resets the count
     print("  F. executive: COLD>ACQUIRE>STEADY>HOLDOVER>RECOVER>STEADY, inconsistent EXTINT resets the gate   PASS")
     # G. the steer guard FIRES on a constructed process list and passes on a clean one.
     ps = " PID ARGS\n 24694 /usr/sbin/ts2phc -f /etc/linuxptp/ts2phc.conf -s generic -c eth1\n 999 python3 bbgld.py --steer\n 12 bash\n"
