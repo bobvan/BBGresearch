@@ -109,3 +109,24 @@ On MadHat the u-blox EXTINT timestamps the PHC's own SDP0 PPS. In bbgld's dense 
 **Rule that follows (derived).** On a host whose GNSS EXTINT timestamps the PHC's own PPS, any SDP0 release or re-arm
 produces lost and possibly stray TIM-TM2 samples. So RULE 2's `establish()` is a timing event for the servo, and the
 servo must gate EXTINT, never trust it. bbgld does both as of `deploy/2026-10-05l`.
+
+## 4 · Folding recovers the field sync on the weak indoor feed (added 22:40Z)
+
+The per-field detector needs every field above 8σ on its own. Folding instead sums the correlation power over all 82
+fields of a capture at the **exact** field period, 313·832/RS, so a field sync below the per-field threshold still adds
+up. The figure is the folded profile's peak over its median and MAD. It is **not** comparable to a per-field σ. The
+control is the profile's next-best peak more than 50 samples away. Same captures as §1 and §2, no new hardware use.
+
+| capture | ch19 | ch24 | ch33 | ch34 |
+|---|---|---|---|---|
+| R1 sessions (§1), comb 32 kHz | **27.2** (control 4.8) | **63.8** (4.3) | 10.6 (4.6) | 4.8 (4.7): **not detected** |
+| A/B, comb 32 kHz (B1) | | **73.9** (5.0) | 4.4 (4.4): not detected | |
+| A/B, comb 1 Hz (A) | | **112.4** (5.9) | 5.6 (4.8): marginal | |
+| A/B, comb 32 kHz (B2) | | **82.3** (4.6) | 16.7 (4.7) | |
+
+- **On this feed PN511 is weak, not absent.** ch24 is detected strongly in every capture, with the comb on or off.
+  ch19 is detected. ch33 comes and goes, and ch34 is not detected.
+- **So the comb's effect in §2 was on the per-field detector.** Folding still detects ch24 with the comb at 32 kHz.
+- **Consequence for bbgad@pn511 (derived):** detect by folding, then measure the arrival from the folded peak. The arm
+  uses the mean arrival per capture anyway, so folding costs it nothing it uses. The per-field scatter is lost, and
+  only the folded peak's width remains as a quality figure.
