@@ -127,7 +127,61 @@ def unwrap_next(prev_unwrapped, y_new):
     return y_new + k * HALF
 
 
+def _welch(x, nfft=1 << 16):
+    """Streaming Welch power (Hann), one block at a time so the transient is one block, not the segment."""
+    w = np.hanning(nfft); acc = np.zeros(nfft); nb = len(x) // nfft
+    for i in range(nb):
+        acc += np.abs(np.fft.fft(x[i * nfft:(i + 1) * nfft] * w)) ** 2
+    return np.fft.fftshift(acc / max(nb, 1))
+
+
+def _line_track(x, fs, f_guess, blk_s=0.05):
+    """A CW line's frequency and phase by single-bin DFTs on blk_s blocks: unwrap the block phases, fit a line.
+    Returns (f_hz, phase_rad at sample 0, phase rms after the fit, rad).  Two passes: the first fit's slope refines f."""
+    n = int(blk_s * fs); nb = len(x) // n; f = float(f_guess); t = np.arange(n) / fs
+    for _ in range(2):
+        e = np.exp(-2j * np.pi * f * t)
+        z = np.array([np.dot(x[i * n:(i + 1) * n], e) * np.exp(-2j * np.pi * f * i * n / fs) for i in range(nb)])
+        ph = np.unwrap(np.angle(z)); tc = (np.arange(nb) * n + 0.5 * n) / fs
+        sl, ic = np.polyfit(tc, ph, 1); f += sl / (2 * np.pi)
+    rms = float(np.std(ph - (sl * tc + ic)))
+    ph0 = float(np.angle(np.exp(1j * (ic - sl * 0.0))))          # the fit's phase at sample 0 (the residual-f slope removed)
+    return f, ph0, rms
+
+
+def pilot_and_near_line(x, fs, f_pilot_bb, search_hz=20000.0, near_hz=40000.0, nfft=1 << 16):
+    """LOG-ONLY (2026-10-06, Bob: 'add pilot logging'): the ATSC pilot and the strongest OTHER line within +-near_hz of it
+    (on this bench, a comb line) in ONE capture, so a later analysis can difference their phases and cancel the tuner's
+    arbitrary LO phase.  No harmonic number is claimed for the near line: at UHF the received comb line is a displaced
+    PM sideband (M*f_m), and only the analysis can decide which.  SNR is peak bin over the band median AT THIS RBW
+    (GLOSSARY: peak-over-median means nothing without its RBW)."""
+    P = _welch(x, nfft); fr = (np.arange(nfft) - nfft // 2) * fs / nfft; rbw = fs / nfft
+    med = float(np.median(P))
+    def peak_in(lo, hi, excl=None):
+        m = (fr >= lo) & (fr <= hi)
+        if excl is not None: m &= np.abs(fr - excl) > 500.0
+        if not m.any(): return None
+        j = np.flatnonzero(m)[np.argmax(P[m])]
+        if 0 < j < nfft - 1:                                     # quadratic interpolation on log power
+            a, b, c = np.log(P[j - 1:j + 2] + 1e-30); d = 0.5 * (a - c) / (a - 2 * b + c)
+        else: d = 0.0
+        return fr[j] + d * rbw, 10 * np.log10(P[j] / med)
+    out = {"pil_rbw_hz": round(rbw, 3)}
+    pk = peak_in(f_pilot_bb - search_hz, f_pilot_bb + search_hz)
+    if pk is None: return out
+    fp, snr = pk; f, ph0, rms = _line_track(x, fs, fp)
+    out.update(pilot_bb_hz=round(f, 4), pilot_ph_rad=round(ph0, 5), pilot_ph_rms_rad=round(rms, 5), pilot_snr_db=round(snr, 2))
+    nk = peak_in(f - near_hz, f + near_hz, excl=f)
+    if nk is not None:
+        fn, sn = nk; f2, ph2, rms2 = _line_track(x, fs, fn)
+        out.update(near_bb_hz=round(f2, 4), near_ph_rad=round(ph2, 5), near_ph_rms_rad=round(rms2, 5), near_snr_db=round(sn, 2))
+    return out
+
+
 class Arm:
+    PILOT_COLS = ("t_session_start", "slot240", "host", "channel", "sU", "fs_hz", "fc_hz", "pilot_nominal_hz", "eps_ppb", "epoch_ok",
+                  "pil_rbw_hz", "pilot_bb_hz", "pilot_ph_rad", "pilot_ph_rms_rad", "pilot_snr_db",
+                  "near_bb_hz", "near_ph_rad", "near_ph_rms_rad", "near_snr_db")
     OBS_COLS = ("t_session_start", "slot240", "host", "channel", "detected", "y_ns", "y_unwrapped_ns", "z_ns", "sigma_ns", "peak",
                 "control", "hw_ns", "fields", "tauA_ns", "eps_ppb", "sA", "sU", "retunes_before", "closure_ns", "fc_hz", "gain_db", "adc_peak", "eps_b_ppb", "epoch_ok", "station_rate_ppb", "rate_fields")
 
@@ -139,6 +193,15 @@ class Arm:
         with open(self.obslog, "a") as f:
             if new: f.write(",".join(self.OBS_COLS) + "\n")
             f.write(",".join("" if row.get(c) is None else str(row.get(c)) for c in self.OBS_COLS) + "\n")
+
+    def _log_pilot(self, row):
+        """Its OWN file (pn511-pilot-v1.csv beside the obs log), so the obs log's header -- which the OBS pusher reads --
+        is untouched."""
+        if not self.obslog: return
+        path = os.path.join(os.path.dirname(self.obslog), "pn511-pilot-v1.csv"); new = not os.path.exists(path)
+        with open(path, "a") as f:
+            if new: f.write(",".join(self.PILOT_COLS) + "\n")
+            f.write(",".join("" if row.get(c) is None else str(row.get(c)) for c in self.PILOT_COLS) + "\n")
 
     def __init__(self, state_path, sigma_floor_ns=20.0, fold_min=10.0, fold_over_control=2.0, obslog=None):
         # Detection gate on the FOLDED profile: an absolute floor AND a multiple of this capture's own empty-window control
@@ -186,7 +249,17 @@ class Arm:
             ch = int(str(U["label"])[2:]); pilot = P.channel_edge(ch) + P.PILOT_OFFSET; lo = float(U["fc_hz"]); off = lo - pilot
             ref = P.reference(fs, lo, pilot, [(off - 0.45 * fs, off + 0.45 * fs)])
             step = float(T_FIELD) * fse                      # samples per field at the TRUE sample rate
-            cU = P.correlate(u8(U["iq"]), ref)
+            xU = u8(U["iq"])
+            cU = P.correlate(xU, ref)
+            try:                                              # LOG-ONLY: a pilot failure must never cost the arm its observation
+                pl = pilot_and_near_line(xU, fs, -off)
+                self._log_pilot({"t_session_start": U.get("t_session_start"), "slot240": int(float(U.get("t_session_start", 0)) // 240),
+                                 "host": self.host, "channel": ch, "sU": U["sample_index_since_session"], "fs_hz": fs, "fc_hz": lo,
+                                 "pilot_nominal_hz": pilot, "eps_ppb": round(eps * 1e9, 3), "epoch_ok": int(epoch_ok), **pl})
+            except Exception as e:
+                msgs.append(("health", {"key": f"pn511:pilot-log:ch{ch}", "ok": False, "max_age_s": 900,
+                                        "summary": f"pilot logging failed: {type(e).__name__}: {e}"}))
+            del xU
             F = field_fold(cU, step)
             # STATION RATE from the within-segment field period (2026-10-06, measured ~11 ppb per session at FoB1): per-field
             # arrivals vs field number, scaled by this session's TRUE sample rate.  Only where >= 30 fields clear 8 sigma alone
@@ -295,6 +368,21 @@ def _selftest():
             _, sn = field_walk(c, fs, T_FIELD)
             assert (sn > 8.0).sum() == 0, "case must be invisible to the per-field gate, or it does not test folding"
             assert abs(F["j0"] - j_true) < 0.5, F
+    # PILOT LOG (2026-10-06): known-answer.  A pilot and a stronger line 23.4 kHz away, each with a known frequency and phase,
+    # in noise and quantised to the u8 grid; both must come back, and the near-line search must not return the pilot itself.
+    ns = int(2.0 * fs); tt = np.arange(ns) / fs
+    fpil, ppil, fnr, pnr = -14321.37, 1.234, -14321.37 + 23412.9, -2.5
+    xx = 0.05 * np.exp(1j * (2 * np.pi * fpil * tt + ppil)) + 0.2 * np.exp(1j * (2 * np.pi * fnr * tt + pnr))
+    xx += 0.3 * (rng.standard_normal(ns) + 1j * rng.standard_normal(ns))
+    xx = (np.round(xx.real * 127.5) + 1j * np.round(xx.imag * 127.5)) / 127.5
+    pl = pilot_and_near_line(xx, fs, fpil + 900.0)                  # a guess 900 Hz off, as an LO error would leave it
+    dph = lambda a, b: abs(np.angle(np.exp(1j * (a - b))))
+    assert abs(pl["pilot_bb_hz"] - fpil) < 0.01 and dph(pl["pilot_ph_rad"], ppil) < 0.05, pl
+    assert abs(pl["near_bb_hz"] - fnr) < 0.01 and dph(pl["near_ph_rad"], pnr) < 0.02, pl
+    assert pl["pilot_ph_rms_rad"] < 0.1 and pl["pilot_snr_db"] > 10 and pl["pil_rbw_hz"] == round(fs / 65536, 3), pl
+    del xx, tt
+    print(f"  pilot log: pilot {pl['pilot_bb_hz'] - fpil:+.4f} Hz / {dph(pl['pilot_ph_rad'], ppil):.3f} rad, "
+          f"near line {pl['near_bb_hz'] - fnr:+.4f} Hz / {dph(pl['near_ph_rad'], pnr):.3f} rad from truth   PASS")
     print("selftest OK -- fold finds a field sync the per-field gate cannot see (to <0.5 sample) and refuses pure noise; comb epoch recovered to <2 ns at two delays (convention pinned), exact field grid gives zero scatter, unwrap follows drift across the cell")
 
 
