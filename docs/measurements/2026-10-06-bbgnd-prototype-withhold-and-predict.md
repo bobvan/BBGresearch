@@ -43,11 +43,44 @@ on GNSS, so FoB0's true clock offset is 0 within its own ~7 ns rms.
 - **Closure interpolation** is partly fitted to what it is scored on (Caleb's caution). Its hourly 23 ns is the most
   in-sample figure here.
 
+## Amendment (same afternoon): the bimodal mode is an off-air echo, and fixing its handling improves the result
+
+**Caleb's correction, adopted.** A reflection *in the indoor feed* would be metres of cable, i.e. nanoseconds. 5.9 µs is
+~1.8 km of air, so this is an **off-air** echo or second source. **Measured:**
+
+- **One peak per capture, never two.** In all 13 raw FoB0 ch24 captures in the spool (01:00–13:08Z), the folded profile
+  has a single peak at 36–133. The runner-up is at noise level (4–6) at random offsets, never 5.9 µs away. So each 2 s
+  capture sees one path or the other, not both.
+- **The extra mode belongs to FoB0 alone, and it is LATE.** Against each site's own station-rate model:
+
+  | site | channel | modes |
+  |---|---|---|
+  | FoB0 | ch24 | 79 slots in the main mode, **30 slots about 6 µs later** |
+  | FoB0 | ch19 | 27 slots about 1.0–1.5 µs later |
+  | FoB1 | all three | a single mode |
+
+  So the direct path usually wins, and in roughly a fifth of slots an echo **~1.8 km longer** wins at FoB0. That fits
+  an antenna looking through a window and trees. The "early" sign in the first write-up was an artefact. The filter
+  seeded `b` from the first slot, which happened to be an echo slot, so the majority mode then read as 5.9 µs early, and
+  most of ch24 was discarded as outliers.
+- **Fix:** `b` is now seeded from the **mode** of the same-slot differences over the training span (`b_modes`). Rerun on
+  the same split:
+
+  | input | bias | per-slot robust sd | hourly sd | claimed 1σ | coverage |
+  |---|---|---|---|---|---|
+  | as logged | +25 ns | 176 ns | 38 ns | 87 ns | 40 % |
+  | **smoothed ε** | **−41 ns** | **77 ns** | **19 ns** | 186 ns | 80 % |
+  | closure interpolation | −127 ns | 121 ns | 25 ns | 203 ns | 58 % |
+
+  Smoothed ε is now clearly the best input: per slot below every single channel's common view (95 ns), and **19 ns
+  hourly**. Coverage remains unvalidated. Closure interpolation got worse once ch24 rejoined, which is Caleb's in-sample
+  caution borne out.
+
 ## A new finding on the way: FoB0's ch24 arrival is bimodal
 
 FoB0's ch24 residual is **either ~0 or ~−5.9 µs**, and the −5.9 µs mode appears in roughly a third of slots. ch19
-occasionally jumps +1.3–1.4 µs. The likeliest reading: on the indoor feed a strong reflection sometimes wins the fold
-over the direct path. The −5.9 µs mode would mean the fold sometimes locks onto a path 1.8 km longer, if the direct
+occasionally jumps +1.3–1.4 µs. ~~The likeliest reading: on the indoor feed a strong reflection sometimes wins the fold
+over the direct path.~~ **Corrected above:** an off-air echo, and the extra mode is LATE. The −5.9 µs mode would mean the fold sometimes locks onto a path 1.8 km longer, if the direct
 path is what usually wins.
 
 This is what made ch24's common view 411 ns. The filter's first withheld estimate was biased by −1.9 µs until the

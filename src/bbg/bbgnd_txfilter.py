@@ -72,7 +72,7 @@ def load(path, prep="raw", train_slots=None):
 class TxFilter:
     """State: per channel [theta, omega] then per non-reference site and channel b.  Plain numpy KF, one update per slot
     with a block R carrying the per-site shared term."""
-    def __init__(self, chans, sites, ref, omega0=None, q_theta=1.0, q_omega=1e-6, q_b=1e-3, sig_n=None, sig_e=None, sig_c=10.0):
+    def __init__(self, chans, sites, ref, omega0=None, q_theta=1.0, q_omega=1e-6, q_b=1e-3, sig_n=None, sig_e=None, sig_c=10.0, b_init=None):
         self.chans, self.sites, self.ref = list(chans), list(sites), ref
         self.nb = [s for s in sites if s != ref]
         J = len(self.chans); self.n = 2 * J + J * len(self.nb)
@@ -83,6 +83,11 @@ class TxFilter:
         self.q_theta, self.q_omega, self.q_b = q_theta, q_omega, q_b
         self.sig_n = sig_n or {s: 100.0 for s in sites}; self.sig_e = sig_e or {s: 100.0 for s in sites}; self.sig_c = sig_c
         self.t = None
+        # b SEEDED FROM THE TRAINING MODE, not the first look (2026-10-06, measured): FoB0's ch24 arrival is bimodal and the
+        # first slot happened to be the minority (echo) mode, so every majority observation then read as a -5.9 us outlier.
+        for (site, ch), v in (b_init or {}).items():
+            if site in self.nb and ch in self.chans:
+                i = self.ib(site, self.chans.index(ch)); self.x[i] = v; self.P[i, i] = 250.0 ** 2
 
     def ib(self, site, j):
         return 2 * len(self.chans) + self.nb.index(site) * len(self.chans) + j
@@ -164,12 +169,28 @@ class TxFilter:
 
 
 # ------------------------------------------------------------------ the experiment
+def b_modes(data, ref, train, omega0=None):
+    """Per non-reference site and channel: the MODE of wrap(y_site - y_ref) over the training span (250 ns bins, refined by the
+    median of the modal cluster).  Same-slot differences cancel the transmitter, so no model is needed for this."""
+    out = {}
+    t0 = min(min(d) for d in data.values())
+    for site, d in data.items():
+        if site == ref: continue
+        chans = {c for s in d for c in d[s]}
+        for ch in chans:
+            v = np.array([wrap(d[s][ch] - data[ref][s][ch]) for s in d if s - t0 < train and s in data[ref] and ch in d[s] and ch in data[ref][s]])
+            if v.size < 5: continue
+            h = np.round(v / 250.0); vals, cnt = np.unique(h, return_counts=True); m = vals[np.argmax(cnt)] * 250.0
+            near = v[np.abs(wrap(v - m)) < 750.0]; out[(site, ch)] = float(np.median(near)) if near.size else m
+    return out
+
+
 def run(data, ref, held, train, prep_label="", params=None, coast=0, quiet=False, omega0=None):
     slots = sorted(set().union(*[set(d) for d in data.values()]))
     chans = sorted({c for d in data.values() for s in d for c in d[s]})
     t0 = slots[0]
     p = params or {}
-    f = TxFilter(chans, list(data), ref, omega0=omega0, **p)
+    f = TxFilter(chans, list(data), ref, omega0=omega0, b_init=b_modes(data, ref, train), **p)
     ll = 0.0; nll = 0; res = []; gated = 0
     coast_left = 0
     for s in slots:
