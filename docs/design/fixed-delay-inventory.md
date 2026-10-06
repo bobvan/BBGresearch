@@ -1,6 +1,6 @@
 # Fixed-delay inventory for absolute calibration — FoB0 and FoB1 (2026-10-06)
 
-**Caleb, at the lead's request.** *Confidence: an inventory of terms, mostly **unmeasured**. Each row says whether it is known,
+**Caleb, at the lead's request; corrected the same evening from the lead's knowledge, NIC driver read back on both hosts.** *Confidence: an inventory of terms, mostly **unmeasured**. Each row says whether it is known,
 and how it would be measured.* Companion to `accuracy-budget-shape.md`, whose GNSS row this page expands.
 
 ## Why this list exists, and what it is not for
@@ -23,9 +23,10 @@ flat across the passband (row R4). Everything **before** the injection point, an
 | **G2** | GNSS antenna cable | length unrecorded | length unrecorded | **no** | measure length × VF (VF in the datasheet); or TDR with the NanoVNA |
 | **G3** | GNSS receiver internal delay and timepulse offset (incl. any cable-delay compensation configured in the receiver) | X20P config | F9T config | config is readable, the delay itself is not | read the receivers' timepulse/cable-delay settings and record them |
 | **G4** | PPS cable, receiver → EXTINT/SDP pin | unrecorded | unrecorded | no | length × VF; ns per 20 cm |
-| **G5** | EXTTS input latency and quantisation of the NIC | i210 | i226 | 8 ns quantisation known; fixed latency not | `extts-quantization-floor`; a common PPS into both NICs bounds the difference |
+| **G5** | EXTTS input latency and quantisation of the NIC | i210 | i210 | 8 ns quantisation known; fixed latency not | `extts-quantization-floor`; a common PPS into both NICs bounds the difference |
 | **G6** | one-sample plant delay in the servo | — | F9T, handled in bbgld | yes (design) | — |
-| **W1** | PEROUT edge to the PHC second: START-field convention and the comb epoch | i210 SDP1/SDP0 | i226 | convention measured (`comb-period-must-divide-one-second`: START = falling edge) | already in the comb_epoch code; re-verify per NIC family |
+| **G-sum** | **FoB0's whole GNSS side vs the lab GNSSDO+** | **−51.3 ± 3.0 ns, MEASURED** (lead, 10-06 ~18:20Z) | — | **yes, as a sum** | bbgld's `gnssdo-pps` comparison arm: the GNSSDO+ PPS on SDP2 (EXTTS ch0, never steered on) against the PHC disciplined from MadHat's own X20P EXTINT. KF bias, EXTINT sign convention (PHC ahead ⇒ negative). It lumps G1–G5 of the X20P chain against the GNSSDO+'s chain plus its cable to SDP2, so it bounds FoB0's GNSS-side sum *relative to the lab reference*, not absolutely. A like arm at FoB1 would need a second reference there |
+| **W1** | PEROUT edge to the PHC second: START-field convention and the comb epoch | i210 SDP1/SDP0 | i210 SDP1/SDP0 | convention measured (`comb-period-must-divide-one-second`: START = falling edge) | already in the comb_epoch code; same NIC family at both sites, so it cancels between them |
 | **W2** | PEROUT pin → injection point cable | unrecorded | unrecorded | no | length × VF; it is a **watermark** delay and does NOT cancel |
 | **R1** | antenna → injection point (feedline AHEAD of the injector) | indoor TV antenna, "shorter feedline" (10-05), injected via divider at the receiver end — length unrecorded | combiner at the whip: ≈ 0 | FoB1 ≈ 0; FoB0 no | length × VF; the site's largest unknown on this list |
 | **R2** | everything after injection (pads, combiner, tuner, IF filter, DDC) | cancels | cancels | — | — |
@@ -33,6 +34,8 @@ flat across the passband (row R4). Everything **before** the injection point, an
 | **R4** | group-delay difference between where the comb lines and the broadcast energy sit in the passband | per receiver, per tune | same | **no** | the same tick-clean source into both receivers at the PN511 tunes, harmonic phases across the passband (the splitter test) — bound expected at ns |
 | **P1** | transmitter → antenna range | antenna position, not host | same | positions not loaded in bbgnd | survey the ANTENNA (not the host); 1 m = 3.3 ns. ⚠ positions are a NEVER row for the public repo — they live outside it |
 | **P2** | multipath bias per channel | indoor antenna: large, channel-dependent, wanders (10-06) | whip outdoors: smaller | no | not removable by calibration; reduce by antenna siting or by session-consistency rejection (the ch24 echo) |
+
+*(Amended ~18:30Z: FoB1's NIC is an **i210** (`igb`, read back), not an i226 as first written. TimeHat is the i226. Row G-sum added: the one measured number on this page.)*
 
 **Magnitudes, derived:** cable rows (G2, G4, W2, R1) are ~5 ns per metre at VF 0.66, so tens of ns for ordinary runs. G1 and G3 are
 tens of ns. R4 is expected to be ns. **P1 is the one that reaches hundreds of ns** (100 m = 333 ns), and on co-sited towers it is
