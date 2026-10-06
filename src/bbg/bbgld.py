@@ -38,7 +38,7 @@ are declared and UNFED on purpose: watch their bias sd stay at the 1e8 prior whi
 phase sd collapses, which is the observability property the whole holdover argument rests
 on, visible rather than asserted.
 """
-import argparse, json, os, queue, socket, subprocess, sys, threading, time
+import argparse, json, math, os, queue, socket, subprocess, sys, threading, time
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -385,11 +385,30 @@ def observe(name, z_ns, sigma_ns=None, t=None, t_obs=None):
         return y, S
 
 
+def observe_joint(items, shared_sd_ns):
+    """items: [{"arm","z_ns","sigma_ns","t_obs"}] sharing an error of shared_sd_ns (one session's PN511 SigClocks): ONE update."""
+    now = time.time(); rows = []
+    for o in items:
+        age = 0.0 if o.get("t_obs") is None else now - float(o["t_obs"])
+        if age > MAX_OBS_AGE_S:
+            raise ValueError(f"observation set includes {o['arm']} {age:.0f} s old (> {MAX_OBS_AGE_S:.0f} s): refused")
+        rows.append((o["arm"], float(o["z_ns"]), o.get("sigma_ns"), max(0.0, age)))
+    with LOCK:
+        kf = KF[0]
+        for name, *_ in rows:
+            if not any(a.name == name for a in kf.arms): raise KeyError(f"unknown arm {name}")
+        v, sd = kf.update_joint(rows, shared_sd_ns)
+        for (name, *_), o, vi in zip(rows, items, v):
+            LAST[name], INNOV[name] = (now if o.get("t_obs") is None else float(o["t_obs"])), vi
+        return v, sd
+
+
 # ---------------------------------------------------------------- bbgad ingress: the observer socket
 class ObserverServer:
     """Unix-domain socket; one JSON object per line.  First message MUST be
       {"hello": {"observer": "<name>", "version": "<git sha or tag>", "arms": [{"name","sigma_ns","kind","auth","bias"}]}}
-    then any number of {"obs": {"arm","z_ns","sigma_ns","t"[,"t_obs"]}} -- t_obs = the instant z describes (2026-10-06).  Arms are registered (the KF grows) on hello; every
+    then any number of {"obs": {"arm","z_ns","sigma_ns","t"[,"t_obs"]}} -- t_obs = the instant z describes (2026-10-06) --
+    or {"obsset": {"items": [obs...], "shared_sd_ns": s}} for observations that SHARE an error s (one session's SigClocks).  Arms are registered (the KF grows) on hello; every
     version change is LOGGED (provenance); on disconnect the observer's arms are marked disconnected."""
     def __init__(self, path, manager=None):
         self.path = path
@@ -471,6 +490,15 @@ class ObserverServer:
                         observe(o["arm"], float(o["z_ns"]), o.get("sigma_ns"), o.get("t"), o.get("t_obs"))
                         ob = self.observers[name]; ob["last_msg"] = time.time(); ob["n_obs"] += 1
                     except (KeyError, ValueError) as e:
+                        log(f"bbgad {name}: {e}")
+                elif "obsset" in m:
+                    if name is None:
+                        log("bbgad: observation set before hello ignored"); continue
+                    o = m["obsset"]
+                    try:
+                        observe_joint(o["items"], float(o.get("shared_sd_ns", 0.0)))
+                        ob = self.observers[name]; ob["last_msg"] = time.time(); ob["n_obs"] += len(o["items"])
+                    except (KeyError, ValueError, ZeroDivisionError) as e:
                         log(f"bbgad {name}: {e}")
                 elif "health" in m:
                     if name is None:
@@ -1807,7 +1835,34 @@ def _selftest_restart_in_window():
     print("  U. restart inside a calibration window goes STARTING -> CALIBRATING directly: no steered sample            PASS")
 
 
+def _selftest_joint():
+    """HOLDOVER-like: no EXTINT, three unbiased arms per session sharing a 150 ns session error plus 60 ns each.  Claimed
+    phase sd must COVER the real error ~68 % of the time jointly; treated as independent it claims ~sigma/sqrt(3)."""
+    import random
+    from bbgkf import BBGKalman as _K, Arm as _A
+    def run(joint):
+        rng = random.Random(5); kf = _K([_A("extint", 15.0, bias=False)] + [_A(f"c{i}", 162.0, bias=False) for i in range(3)])
+        kf.P[0][0] = 1e6; kf.P[1][1] = 1e-4; inside = n = 0; truth = 0.0
+        for k in range(400):
+            kf.predict(240.0)
+            e = rng.gauss(0, 150.0)
+            zs = [truth + e + rng.gauss(0, 60.0) for _ in range(3)]
+            if joint:
+                kf.update_joint([(f"c{i}", zs[i], 60.0, 0.0) for i in range(3)], 150.0)
+            else:
+                for i in range(3): kf.update(f"c{i}", zs[i], 162.0)
+            if k > 20:
+                n += 1; inside += abs(kf.x[0] - truth) <= math.sqrt(kf.P[0][0])
+        return inside / n
+    cj, ci = run(True), run(False)
+    assert 0.58 < cj < 0.78, cj
+    assert ci < 0.55, ci                                           # the overconfidence it fixes
+    print(f"  V. joint obs: 3 SigClocks sharing a 150 ns session error -- 1-sigma coverage {cj*100:.0f} % jointly, "
+          f"{ci*100:.0f} % if folded in as independent   PASS")
+
+
 def _selftest():
+    _selftest_joint()
     _selftest_restart_in_window()
     _selftest_mode_aliases()
     _selftest_timestamped()

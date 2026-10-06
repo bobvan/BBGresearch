@@ -94,6 +94,20 @@ Q_BIAS = 0.02**2            # ns^2 per second
 Q_PATH = 0.001**2           # ns^2/s -- the local half of the bias is essentially STATIC
 
 
+def _inv(A):
+    """Gauss-Jordan inverse of a small square matrix (k <= a handful: one session's SigClocks)."""
+    k = len(A); M = [list(map(float, A[i])) + [1.0 if i == j else 0.0 for j in range(k)] for i in range(k)]
+    for c in range(k):
+        p = max(range(c, k), key=lambda r: abs(M[r][c])); M[c], M[p] = M[p], M[c]
+        d = M[c][c]
+        if d == 0: raise ZeroDivisionError("singular innovation covariance")
+        M[c] = [v / d for v in M[c]]
+        for r in range(k):
+            if r != c:
+                f = M[r][c]; M[r] = [a - f * b for a, b in zip(M[r], M[c])]
+    return [row[k:] for row in M]
+
+
 class Arm:
     """One measurement source.  `bias` False for the arm that DEFINES phase (EXTINT).
 
@@ -208,6 +222,44 @@ class BBGKalman:
                 newP[r][c] = newP[c][r] = v
         self.P = newP
         return y, math.sqrt(S)
+
+    def update_joint(self, items, shared_sd_ns=0.0):
+        """Fold in SEVERAL measurements that share an error, as ONE update (2026-10-06).
+
+        items: [(arm_name, z_ns, sigma_ns, age_s)].  The measurements share `shared_sd_ns` -- e.g. the three PN511 SigClocks
+        of one session at one site share that session's epoch-fit error (~150 ns, measured) -- so
+            R = diag(sigma_i^2 + own process noise) + shared^2 * 11'  + (process noise common to both ages).
+        Folded in one at a time as independent they would be OVER-weighted: three channels with a 150 ns common error claim
+        ~sigma/sqrt(3), while the common part does not average down at all.  Ages are as in update(): H[1] = -age."""
+        if not items: return [], []
+        n, x, P = self.n, self.x, self.P
+        k = len(items)
+        Hs, zs, ages, own = [], [], [], []
+        for (name, z, sig, age) in items:
+            arm = next(a for a in self.arms if a.name == name)
+            a_ = max(0.0, float(age or 0.0))
+            H = [0.0] * n; H[0] = 1.0; H[1] = -a_ * NS_PER_PPB_S
+            if arm.bias:
+                H[self.tx_index[name]] = 1.0; H[self.path_index[name]] = 1.0
+            Hs.append(H); zs.append(float(z)); ages.append(a_)
+            own.append((float(sig) if sig is not None else arm.sigma_ns) ** 2)
+        sh = float(shared_sd_ns or 0.0) ** 2
+        R = [[(own[i] if i == j else 0.0) + sh + Q_PHASE * min(ages[i], ages[j]) + Q_FREQ * min(ages[i], ages[j]) ** 3 / 3.0
+              for j in range(k)] for i in range(k)]
+        PHt = [[sum(P[r][c] * Hs[j][c] for c in range(n)) for j in range(k)] for r in range(n)]       # n x k
+        S = [[sum(Hs[i][r] * PHt[r][j] for r in range(n)) + R[i][j] for j in range(k)] for i in range(k)]
+        Si = _inv(S)
+        K = [[sum(PHt[r][m] * Si[m][j] for m in range(k)) for j in range(k)] for r in range(n)]       # n x k
+        v = [zs[i] - sum(Hs[i][c] * x[c] for c in range(n)) for i in range(k)]
+        for r in range(n):
+            x[r] += sum(K[r][j] * v[j] for j in range(k))
+        KH = [[sum(K[r][j] * Hs[j][c] for j in range(k)) for c in range(n)] for r in range(n)]
+        newP = [[P[r][c] - sum(KH[r][m] * P[m][c] for m in range(n)) for c in range(n)] for r in range(n)]
+        for r in range(n):
+            for c in range(r, n):
+                vv = 0.5 * (newP[r][c] + newP[c][r]); newP[r][c] = newP[c][r] = vv
+        self.P = newP
+        return v, [math.sqrt(S[i][i]) for i in range(k)]
 
     def observe_tx(self, arm_name, z_ns, sigma_ns):
         """A BIAS OBSERVATION: someone tells us this transmitter's clock offset.

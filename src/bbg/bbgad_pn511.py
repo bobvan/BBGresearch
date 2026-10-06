@@ -181,7 +181,7 @@ class Arm:
             epoch_ok = False
             msgs.append(("health", {"key": "pn511:epoch", "ok": False, "max_age_s": 900,
                 "summary": f"ep0/ep1 sample-rate fits disagree by {abs(eps - epsB) * 1e9:.0f} ppb (> {self.eps_agree * 1e9:.0f}): session not observed"}))
-        fse = fs * (1 - eps)
+        fse = fs * (1 - eps); joint = []
         for U in at:
             ch = int(str(U["label"])[2:]); pilot = P.channel_edge(ch) + P.PILOT_OFFSET; lo = float(U["fc_hz"]); off = lo - pilot
             ref = P.reference(fs, lo, pilot, [(off - 0.45 * fs, off + 0.45 * fs)])
@@ -226,11 +226,14 @@ class Arm:
             # TIMESTAMPED (2026-10-06): y is this segment's mean field-train phase, so it describes the middle of the 2 s
             # ATSC segment; bbgld relates it to now (the session is processed tens of seconds after capture).
             t_obs = float(U["t_session_start"]) + (U["sample_index_since_session"] + 0.5 * float(U.get("nsamp", 4096000))) / fs
-            msgs.append(("obs", {"arm": arm, "z_ns": -yu * 1e9, "sigma_ns": sig, "t": time.time(), "t_obs": t_obs}))
+            joint.append({"arm": arm, "z_ns": -yu * 1e9, "sigma_ns": sig, "t": time.time(), "t_obs": t_obs})
             self._log({**base, "detected": 1, "y_ns": round(ym * 1e9, 3), "y_unwrapped_ns": round(yu * 1e9, 3), "z_ns": round(-yu * 1e9, 3),
                        "sigma_ns": round(sig, 2)})
             msgs.append(("health", {"key": arm, "ok": True, "max_age_s": 900,
                 "summary": f"ch{ch}: folded {F['K']} fields, peak {F['peak']:.1f} vs control {F['control']:.1f}, half-width {F['hw']/fse*1e9:.0f} ns, sigma {sig:.0f} ns"}))
+        if joint:
+            # JOINT (2026-10-06): one session's channels share its epoch fit, so they go as ONE set with that shared error.
+            msgs.append(("obsset", {"items": joint, "shared_sd_ns": 150.0}))
         self.save()
         return msgs
 

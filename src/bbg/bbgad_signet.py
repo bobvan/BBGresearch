@@ -33,7 +33,8 @@ LATEST = {}                    # sigclock -> decoded SigNetCorr + "rx"
 # KF arm names.  "signet2" since 2026-10-06 17:4xZ: the first deployment (06g) fed bbgld's CHECKPOINTED KF observations
 # mis-timed by 5-8 us (the KF phase was read 20-30 s late on a clock free-running at 260 ns/s), and the "signet:" arms'
 # biases warmed to -6.5..-10 us.  New names start fresh; the old arms go stale and carry no weight.
-ARM_PREFIX = "signet3"   # signet2 was corrupted the same way by the receipt lag below (2026-10-06 17:5xZ)
+ARM_PREFIX = "signet3"
+SHARED_SD = 150.0        # ns: the per-session error common to one site's SigClocks (measured ~150 ns, 2026-10-06)   # signet2 was corrupted the same way by the receipt lag below (2026-10-06 17:5xZ)
 LOCK = threading.Lock()
 
 
@@ -159,15 +160,18 @@ class Arm:
                 out.append(("health", {"key": f"{ARM_PREFIX}:{x[1]}", "ok": False, "max_age_s": 900,
                                        "summary": f"{x[1]}: dropped this session -- {dv - m:+.0f} ns from {why} (echo or bad fold)"}))
         cand = [x for x, bd in zip(cand, bad) if not bd]
+        items = []
         for (r, sid, d, th, y, b, c, z, kf, t_obs, sd_th) in cand:
-            sig = max(self.floor, math.hypot(sd_th, 250.0))
+            # JOINT (2026-10-06): this session's SigClocks share its epoch-fit error, SHARED_SD (declared from the measured
+            # ~150 ns per-session term), so they go to bbgld as ONE observation set; each item keeps only its own part.
+            sig = max(150.0, math.hypot(sd_th, 200.0))
             arm = f"{ARM_PREFIX}:{sid}"
             out.append(("arm", {"name": arm, "sigma_ns": sig, "kind": f"SigNetCorr {sid} via {d['ref']} (remote GNSS)", "auth": "NONE",
                                 "bias": True, "prior_sd_ns": 2000.0, "tx_q_ns2_s": 0.01}))
             # TIMESTAMPED (bbgld 2026-10-06): z describes the clock at t_obs; bbgld relates it to now through its own frequency
             # and uncertainty (bbgkf.update age_s).  This replaced an arm-side extrapolation, a stopgap after a 25-40 s
             # receipt lag on MadHat's 260 ns/s free-run warmed the signet2 biases to -10 us.
-            out.append(("obs", {"arm": arm, "z_ns": z, "sigma_ns": sig, "t": now, "t_obs": t_obs}))
+            items.append({"arm": arm, "z_ns": z, "sigma_ns": sig, "t": now, "t_obs": t_obs})
             resid = None if kf is None else z - kf
             out.append(("health", {"key": arm, "ok": True, "max_age_s": 900,
                                    "summary": f"{sid}: z {z:+.0f} ns vs KF phase {kf if kf is None else round(kf)} ns "
@@ -177,6 +181,8 @@ class Arm:
                          "b_ns": round(b, 1), "b_src": self.st["b_src"].get(sid), "c_ns": round(c, 1), "z_ns": round(z, 1),
                          "kf_phase_ns": None if kf is None else round(kf, 1), "resid_ns": None if resid is None else round(resid, 1),
                          "exec": execp, "learning": int(good)})
+        if items:
+            out.append(("obsset", {"items": items, "shared_sd_ns": SHARED_SD}))
         for r in rows[:1]:
             self.eps_hist.append(float(r["eps_ppb"]))
         self.save()
@@ -266,7 +272,8 @@ def _selftest():
     # ...and the KF state is read 25 s AFTER the session while the clock runs at 260 ns/s: projection back to t_obs must hold
     msgs, logs = arm.session(rows_for(-truth, now + 100, 7100), {"t": now + 125, "mode": {"name": "CALIBRATING"}, "loop": {"extint_age_s": 0.5},
                                                                 "clock": {"phase_ns": truth + 4000.0 + 260.0 * 25, "freq_ppb": 260.0}}, now=now + 125)
-    obs_ = [p for k, p in msgs if k == "obs"]; zs = [p["z_ns"] for p in obs_]
+    obs_ = [it for k, p in msgs if k == "obsset" for it in p["items"]]; zs = [p["z_ns"] for p in obs_]
+    assert [p["shared_sd_ns"] for k, p in msgs if k == "obsset"] == [SHARED_SD]          # ONE joint set per session
     # z is the clock AT t_obs (bbgld does the relating), and every observation carries its t_obs
     assert len(zs) == 3 and all(abs(z - truth) < 1.0 for z in zs), zs
     assert all(abs(p["t_obs"] - (now + 100 + 2.0 * ch / 19)) < 1e-6 for p, ch in zip(obs_, (19, 24, 33)))
@@ -277,13 +284,13 @@ def _selftest():
         if r["channel"] == "24": r["y_ns"] = repr((float(r["y_ns"]) + 6000.0) % H)
     msgs, _ = arm.session(rs, {"t": now + 200, "mode": {"name": "CALIBRATING"}, "loop": {"extint_age_s": 0.5},
                                "clock": {"phase_ns": truth, "freq_ppb": 0.0}}, now=now + 200)
-    obs = [p["arm"] for k, p in msgs if k == "obs"]
+    obs = [it["arm"] for k, p in msgs if k == "obsset" for it in p["items"]]
     assert sorted(obs) == [f"{ARM_PREFIX}:ATSC19-PN511", f"{ARM_PREFIX}:ATSC33-PN511"], obs
     # ...and with only TWO SigClocks (ch33 undetected, as in live slot 7463783) the KF phase must break the tie
     rs2 = [r for r in rs if r["channel"] != "33"]
     msgs, _ = arm.session(rs2, {"t": now + 200, "mode": {"name": "CALIBRATING"}, "loop": {"extint_age_s": 0.5},
                                 "clock": {"phase_ns": truth, "freq_ppb": 0.0}}, now=now + 200)
-    obs2 = [p["arm"] for k, p in msgs if k == "obs"]
+    obs2 = [it["arm"] for k, p in msgs if k == "obsset" for it in p["items"]]
     assert obs2 == [f"{ARM_PREFIX}:ATSC19-PN511"], obs2
     print(f"selftest OK -- b learned to <1 ns while GNSS-good; in a 1.65 ms free-run the arm returns the EXTINT-convention phase "
           f"to <1 ns with the cell integer taken from the KF and each observation timestamped at t_obs ({len(zs)} SigClocks); no learning outside GNSS-good; a 6 us echo on one "
