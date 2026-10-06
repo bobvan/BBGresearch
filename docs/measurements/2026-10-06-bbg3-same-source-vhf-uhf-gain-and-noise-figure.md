@@ -145,3 +145,12 @@ BBG1 swapped in for BBG2 (serial read back; blacklist holds), same chain, same s
 - Shared artefact: both curves step ~+1.5 dB between 10 and 11 MHz identically → from the source reading both corrections share;
   read each point as ±1 dB.
 - BBG1 touched the rails at 2–3 MHz (peak 1.05, 8×10⁻⁸ of samples): if anything its MF response is slightly UNDER-stated here.
+
+## BBG1 tuner-mode passband through the same noise chain (2026-10-06 02:00–02:01Z)
+
+Same tunes / gains / rates as BBG2's (`tools/passband.py`, raw `~/combprove/passband-BBG1-on-*.json`), 46 dB chain (BBG2's run: 40 dB).
+**Identical passband to BBG2:** −3 dB at 0.88 Nyquist (2.048 MS/s) / 0.85 (2.4 MS/s), edge bands −0.8 / −2.4 / −4.4 dB (2.048), tilt
+< 0.2 dB, at 100 / 161 / 301 / 521 MHz — the RTL2832 filter on a third receiver path. One exception, explained: 521 MHz at gain 3.7
+(peak 0.030, the lowest level of the set) shows shallower edges (−3.3 vs −4.3 dB at the edge) because the receiver's flat floor fills
+them — a low-SNR effect, not a different filter. **Relative gain:** with 6 dB more pad, BBG1's centre level is 6.7–9.4 dB below BBG2's,
+so **BBG1 has ≈ 0.7–3.4 dB less tuner gain than BBG2 at the same label** (least at 100 MHz, most at 521 MHz).
