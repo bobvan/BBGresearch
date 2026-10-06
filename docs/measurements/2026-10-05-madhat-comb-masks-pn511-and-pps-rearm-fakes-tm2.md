@@ -1,5 +1,12 @@
 # MadHat, 2026-10-05: the injected comb masks PN511 at UHF, and re-arming the PPS fakes a TIM-TM2 sample
 
+> **AMENDED AGAIN 2026-10-05 ~22:10Z: the feed change is identified (Bob, relayed by Survey).** After run11 ended (12:00Z
+> 10-04) and before BBG3's first light (01:58Z 10-05), the FoB0 TV antenna on MadHat's feed was moved **INDOORS, with a
+> shorter feedline, aimed at a window with dense trees outside**. BBG3's run12 null and today's NANO1 null were both taken
+> on that feed. The ~10 dB loss is consistent with the move. Its split between window and foliage is unmeasured (assumed:
+> foliage costs several dB at UHF; a low-E pane could cost 20–30 dB). So **"BBG3 is weak at UHF" is not supported**: BBG3
+> was never measured on run11's feed.
+>
 > **AMENDED 2026-10-05 22:00Z, the same day (Survey's check against run11).** The headline is narrower than the title.
 > **run11 had the comb ON too** (NANO1, "the TV antenna", same recorded pads) and gave **14–17σ at 100 % of fields** on
 > ch19/23/24/25/33/34/35, **ch33 included**. So the comb alone cannot explain today's null. Today's ATSC level with the
