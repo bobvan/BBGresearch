@@ -368,6 +368,31 @@ On a free-running or holdover clock, which is exactly when the remote-GNSS arms 
 **To build:** timestamped observations in bbgld, with the KF predicting to the observation epoch. The arm-side
 extrapolation is a stopgap that borrows the KF's own frequency.
 
+## 13. Every arm needs an innovation gate, and every gate needs an escape (2026-10-06, measured on MadHat)
+
+**What happened.** MadHat was free-running in CALIBRATING, its PHC milliseconds from GPS, when bbgld restarted at
+18:51Z. `bbgad@extts`'s own ±20 µs window was re-centred on zero, so every real GNSSDO+ edge on SDP2 looked stray: 1,907
+"strays" in ~949 s, two edges a second. At 19:07Z one edge was accepted as a PPS observation, at the arm's **5 ns**
+sigma. bbgld folded it in unchecked. A 5 ns arm outweighs EXTINT's 15 ns, so the KF phase was yanked by ~858 µs, and
+the gnssdo-pps bias learned **−4.79 ms at ±1.5 ns**. At 19:08Z `bbgad@signet` read that phase for its whole-cell count,
+took a cell 55 off, and its observation dragged the SigNetCorr biases to −6 µs. An offline replay of the evening's real
+EXTINT and arm data reproduced it: −41 µs biases ungated, +1.49/+1.48/+0.97 µs gated, matching the arm's measured
+offset from truth.
+
+**The rule:** only EXTINT had a gate. **Every arm needs one,** because a tight arm is a phase reference whether or not it
+is right. bbgld (`deploy/2026-10-06q`/`r`) now refuses any non-EXTINT observation more than 5σ from its prediction.
+Joint sets drop just the offending item.
+
+**And every gate needs an escape.** A bias that is wrong *and* tight, like −4.79 ms at ±1.5 ns, makes every correct
+observation look like an outlier, and a gate alone locks the arm out forever. So 10 consecutive refusals that agree with
+each other mean the bias is wrong, not the observations. The arm is **re-acquired**: the bias shifts to their median and
+widens to ±2 µs. That is the same shape as the EXTINT gate's phase-jump rule. Selftest W covers refuse, keep-the-phase,
+drop-one-of-a-set, and re-acquire.
+
+**Still to fix:** `bbgad@extts` should centre its window on the KF's phase, not zero, so a restart during a free-run
+does not classify every edge as stray. And an arm's re-registration should widen its stored bias to the declared prior;
+it does not today, which is why MadHat's corrupted SigNetCorr biases are being re-acquired by the gate instead.
+
 ## What to KEEP from `tm2servo` — the parts that earned their place
 
 - **The `PIServo` integral pre-load**, and the recorded lesson that *the sign of a pre-load is part
