@@ -51,6 +51,26 @@ with SDP0 at 1 Hz (`tools/plutouhf.py`, raw `~/combprove/plutouhf-conv-*.json`, 
   UHF, ≈ 11 dB better than the V4 at VHF; plus 12-bit and up to 56 MHz BW.
 - **Conversion flat across frequency** (≈ +60 dB at gain 71) and stepping cleanly with the gain setting — unlike the RTL gain labels.
 - **Crystal ≈ +17 ppm (lines arrive HIGH → the 40 MHz XO runs SLOW)**, each ±1 ppm (375 Hz bins). Correctable via `xo_correction`
-  (≈ 39 999 312 Hz should land within ~1 ppm; NOT applied — Bob's call; verify from the comb lines after).
+  → **APPLIED 02:45Z (Bob's go): see below.**
 - Floor control: with SDP0 at 1 Hz the high-gain floors fall 1.5–3.5 dB — the comb's own broadband noise contributes slightly through
   this path; NF above is from the receiver-only floors. Gain 0 at 161.25 MHz is void (the line was in the floor).
+
+## xo_correction applied and verified (2026-10-06 02:44–02:51Z, Bob's go)
+
+Sign: lines arrive ≈ 17 ppm HIGH → the Pluto's LO and sample clock run slow → the true crystal is below 40 MHz, and `xo_correction` is
+the crystal's TRUE frequency: 40 MHz × (1 − 17.35 ppm) = **39 999 306 Hz** (weighted to the 301/521 MHz readings).
+1. **Runtime** (libiio `xo_correction` 40 000 000 → 39 999 306): line offsets **+2625 / +5250 / +9000 Hz → 0 / 0 / −375 Hz** at
+   161.25 / 301.25 / 521.25 MHz — within one 375 Hz bin, i.e. **≲ 0.5 ppm** (±1.2 / ±0.6 / ±0.36 ppm per bin), limited by the bins, not
+   the correction. Conversion and floor unchanged (±0.05 dB).
+2. **Persistent:** `fw_setenv xo_correction 39999306` (U-Boot env); after a reboot (uptime 13.75 s) the driver reports 39 999 306 from
+   boot and the 70 MHz–6 GHz range held. Re-verified on all three lines after the reboot: 0 / 0 / −375 Hz.
+3. **REVERT:** `fw_setenv xo_correction` (empty) or set 40000000, reboot.
+
+**A retracted aside, and the rule it produced.** After that reboot one capture showed no 161.25 MHz line, and I first read it as the
+synthesizer failing to lock in the unlocked range; then ALL lines vanished. Neither was the Pluto. (a) The first capture came right
+after a `--align` arm, before the PEROUT's start at the next whole second. (b) The arm itself was **2 s after the igc link came back**
+from a Tx-hang reset (21:45:51 → link up 21:45:56 local; arm 02:45:58Z): the PEROUT ran ≥ 3 s, then vanished with **nothing in dmesg**
+— consistent with the igc driver finishing its PTP re-init in deferred work after link-up and zeroing TSAUXC under the arm (inference
+from timing; mechanism not traced). Re-armed 02:47:44Z, ~2 min after any reset: +66.7 dB steady for 3 min, and all three lines correct.
+**Rule: after an igc/igb reset, wait ≥ 30 s past link-up before arming a PEROUT, then re-prove from the RF.** Every earlier re-arm
+tonight was minutes after its reset, and all survived.
