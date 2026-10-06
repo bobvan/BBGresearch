@@ -45,7 +45,7 @@ with radio("caleb", "X310 %s same-source UHF%s" % (a.subdev, " floor-only" if a.
             if x is None or not rep.get("clean", False):
                 print("  %8.2f %5.1f  CAPTURE NOT CLEAN %s" % (fl, g, rep.get("errors")), flush=True); continue
             x = x[SKIP:]; k = len(x) // N
-            P = np.fft.fftshift(np.mean(np.abs(np.fft.fft(x[:k * N].reshape(k, N) * w, axis=1)) ** 2, axis=0))
+            P = np.fft.fftshift(np.median(np.abs(np.fft.fft(x[:k * N].reshape(k, N) * w, axis=1)) ** 2, axis=0))  # MEDIAN over segments (Caleb 2026-10-06): a MEAN let one impulse (a 1 Hz PEROUT edge) lift every bin, and made the /ln2 below a +1.59 dB bias (ln2 converts the median of ONE exponential bin to its mean; a mean of k segments has no such skew). Records made with the mean version: subtract 1.59 dB from every floor/NF.
             mask = (np.abs(f) > 10e3) & (np.abs(f) < 0.8 * FS / 2)
             for o in (-1.25e6, 1.25e6, -2.5e6, 2.5e6): mask &= np.abs(f - (-OFF + o)) > 30e3
             mask &= np.abs(f + OFF) > 30e3

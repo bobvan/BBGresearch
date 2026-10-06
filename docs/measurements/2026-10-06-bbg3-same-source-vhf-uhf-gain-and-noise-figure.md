@@ -219,7 +219,7 @@ Raw `~/combprove/dongleuhf-BBG1-*.json`, `donglefloor-BBG1-*.json`.
 | best receiver-only NF, 161 MHz | **≈ 12 dB** (37.2) | ≈ 14 dB | ≈ 22 dB |
 | 301 MHz | **≈ 10 dB** (37.2) | ≈ 10 dB | ≤ 10.4 dB |
 | 521 MHz | **≈ 12 dB** (43.4) | ≈ 9 dB | ≤ 12.3 dB |
-| compresses on −63…−74 dBm lines from | 37.2–43.4 | 37.2 | not to 49.6 |
+| compresses on −63…−74 dBm lines from | 37.2–43.4 | 37.2 | not to 49.6 | >20 on the unpadded comb (low tunes worst); with +10 dB pad, only 161 MHz at 37.5 |
 | crystal (line offsets 161 / 301 / 521) | **≈ −1.0 ppm** (−172 / −312 / −469 Hz) | +3.4 ppm | ≈ 0.1 ppm (TCXO) |
 | direct-sampling MF (vs 14 MHz, 1 MHz) | −6.0 dB (Q) | −18.1 dB (Q) | — (upconverter: −22 dB below the 3.55 MHz tune switch) |
 
@@ -236,15 +236,17 @@ NANO1 (NooElec NESDR Nano 3, R820T2, 0.5 ppm TCXO; serial read back) on TimeHat,
 (floors 1–3 dB lower at mid/high gain → the comb's own noise contributes slightly; NF from the receiver-only floors).
 Raw `~/combprove/dongleuhf-NANO1-*.json`, `donglefloor-NANO1-*.json`.
 
-| | **NANO1** | BBG1 | BBG2 | BBG3 (V4) | Pluto clone |
-|---|---|---|---|---|---|
-| NF 161 MHz | **≈ 11.9 dB** (−162.1 @37.2) | ≈ 12 | ≈ 14 | ≈ 22 | ≈ 11 |
-| NF 301 MHz | **≈ 9.7 dB** (−164.3 @37.2) | ≈ 10 | ≈ 10 | ≤ 10.4 | ≈ 11.4 |
-| NF 521 MHz | **≈ 7.9 dB** (−166.1 @43.4) | ≈ 12 | ≈ 9 | ≤ 12.3 | ≈ 11.2 |
-| conversion at nominal 0 (161 / 301 / 521) | +18.0 / +21.6 / +20.2 | +18.6 / +18.9 / +16.3 | +18.5 / +19.4 / +18.7 | +3.0 / +8.5 / +11.0 | +15 @20 … +60 @71, flat in f |
+| | **NANO1** | BBG1 | BBG2 | BBG3 (V4) | Pluto clone | X310 WBX-120 (added 10-06) |
+|---|---|---|---|---|---|---|
+| NF 161 MHz | **≈ 11.9 dB** (−162.1 @37.2) | ≈ 12 | ≈ 14 | ≈ 22 | ≈ 11 → **9.4** ⚠ | **≈ 3.2** (gain 31.5; ≈ 3.5 at 20) |
+| NF 301 MHz | **≈ 9.7 dB** (−164.3 @37.2) | ≈ 10 | ≈ 10 | ≤ 10.4 | ≈ 11.4 → **9.8** ⚠ | **≈ 1.4** (31.5) |
+| NF 521 MHz | **≈ 7.9 dB** (−166.1 @43.4) | ≈ 12 | ≈ 9 | ≤ 12.3 | ≈ 11.2 → **9.6** ⚠ | **≈ 1.9** (31.5) |
+| conversion at nominal 0 (161 / 301 / 521) | +18.0 / +21.6 / +20.2 | +18.6 / +18.9 / +16.3 | +18.5 / +19.4 / +18.7 | +3.0 / +8.5 / +11.0 | +15 @20 … +60 @71, flat in f | +8.1 / +7.5 / +6.4 (gain 0) |
 | compresses on −63…−74 dBm lines from | 37.2–43.4 | 37.2–43.4 | 37.2 | not to 49.6 | not seen to 71 |
-| crystal | **+0.5 ppm** (+70 / +141 / +312 Hz → 0.43 / 0.47 / 0.60) | −1.0 | +3.4 | ≈ 0.1 (TCXO) | +17 → xo_correction → ≲ 0.5 |
-| HF | none (tuner-only, both direct branches unwired) | Q direct, −6 dB @1 MHz | Q direct, −18 dB @1 MHz | upconverter, 16 dB step at tune 3.55 MHz | none (≥ 70 MHz, unlocked) |
+| crystal | **+0.5 ppm** (+70 / +141 / +312 Hz → 0.43 / 0.47 / 0.60) | −1.0 | +3.4 | ≈ 0.1 (TCXO) | +17 → xo_correction → ≲ 0.5 | GNSSDO+-referenced |
+| HF | none (tuner-only, both direct branches unwired) | Q direct, −6 dB @1 MHz | Q direct, −18 dB @1 MHz | upconverter, 16 dB step at tune 3.55 MHz | none (≥ 70 MHz, unlocked) | none (WBX ≥ 25 MHz; the LFRX covers HF) |
+
+⚠ **Amended 2026-10-06 ~14:35Z:** the Pluto column read 1.59 dB high (an averaging bias in `plutouhf.py`, see the Pluto page) — corrected values in bold. The X310 WBX column is the lab receiver, added for scale; its absolute NF rests on the same tinySA level anchor (±1 dB below 450 MHz, ±3 dB to 1 GHz), and ≈ 1.4–1.9 dB is low enough for a WBX that the anchor itself is suspect — the *ranking* (same source, same levels) is the robust part. Corrected, the Pluto beats NANO1 at 161 MHz and ties it at 301; NANO1 still leads at 521.
 
 **Reading.** NANO1 has the lowest UHF NF measured (≈ 8 dB at 521 MHz) and its TCXO earns its spec (+0.5 ppm). For a UHF/VHF timing
 receiver on this evidence: NANO1 (or the Pluto, with its 12 bits, width and corrected XO) first; the R820T Blog/V3 boards equivalent

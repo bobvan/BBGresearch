@@ -1,5 +1,7 @@
 # PlutoSDR clone: terminated baseline, then the comb path — NF ≈ 11 dB flat 161–521 MHz, crystal ≈ +17 ppm slow, a bad tune at 161.000 MHz
 
+⚠ **AMENDED 2026-10-06 ~14:35Z (Caleb): the floors on this page read 1.59 dB HIGH.** `plutouhf.py` averaged 96 FFT segments with a MEAN and then divided the median bin by ln 2 — a correction that converts the median of ONE exponential bin to its mean, and is wrong for an average (simulated: +1.59 dB). Subtract 1.59 dB from every floor and NF here: **NF ≈ 9.4 / 9.8 / 9.6 dB** at 161 / 301 / 521 MHz, not 11 / 11.4 / 11.2. Conversions and crystal figures are unaffected. Found while building the X310 version (`2026-10-06-x310-wbx-and-lfrx-terminated-baseline.md`); `plutouhf.py` now takes the median over segments, for which the ln 2 is correct. The dongle tools take a single FFT and were never affected.
+
 **Date** 2026-10-06, 02:38–02:42Z · **host** TimeHat (3 A supply) · **DUT** `pluto-03df67c2` — 'Analog Devices PlutoSDR Rev.B
 (Z7010-AD9363A)' clone, serial 03df67c2125326153ed76fca1a4b3e0d26, firmware v0.39-dirty, **range extended to RX 70 MHz–6 GHz**
 (U-Boot `attr_val=ad9364`, 02:33Z; outside the AD9363A datasheet's 325 MHz–3.8 GHz) · **input** 50 Ω load on RX; TX LO powered
@@ -44,7 +46,7 @@ with SDP0 at 1 Hz (`tools/plutouhf.py`, raw `~/combprove/plutouhf-conv-*.json`, 
 |---|---|---|---|
 | conversion, gain 20 / 40 / 50 / 60 / 71 (dB) | 15.2 / 35.8 / 45.5 / 51.8 / 59.4 | 14.6 / 34.4 / 44.2 / 50.7 / 60.0 | 14.9 / 32.9 / 42.8 / 50.0 / 60.1 |
 | best receiver-only floor | −163.1 dBm/Hz (60) | −162.6 (50) | −162.8 (71) |
-| **NF** | **≈ 11 dB** | **≈ 11.4 dB** | **≈ 11.2 dB** |
+| **NF** | **≈ 11 dB** → **9.4** (amended) | **≈ 11.4 dB** → **9.8** | **≈ 11.2 dB** → **9.6** |
 | line offset → crystal | +2625 Hz → +16.3 ppm | +5250 Hz → +17.4 ppm | +9000 Hz → +17.3 ppm |
 
 - **NF ≈ 11 dB, flat from 161 to 521 MHz** — including 161 MHz, inside the unlocked sub-325 MHz range. Level with the R820T dongles at

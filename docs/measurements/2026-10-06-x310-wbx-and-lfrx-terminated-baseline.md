@@ -100,6 +100,15 @@ it could not have hidden a real clip. Records using `x310cap` captures should be
 
 ## WBX against the known source (14:12–14:16Z): NF 5.4–5.9 dB, and two limits of the source
 
+⚠ **AMENDED ~14:35Z — read the next section first; three statements in this one were wrong or overstated.**
+(1) **Every floor and NF below reads 1.59 dB high**: `x310uhf.py` averaged segments with a mean and then applied a /ln 2 meant for a
+single spectrum (simulated +1.59 dB). Gain-20 NF is **3.8–4.3 dB**, not 5.4–5.9. (2) The **rising floors at gain ≥ 31.5** were partly
+**impulses** — the 1 Hz PEROUT's edges reach the WBX through the pad, and one edge in one segment lifted the mean at every bin (with
+SDP0 at 1 Hz the settled ADC peak was 0.05–0.19 against 0.008 on a load). (3) **The pedestal is −166 dBm/Hz, not −162 to −163**: the
+−162/−163 figures are the comb-on floor (receiver plus pedestal), and the pedestal alone, after removing the receiver, is ≈ −166 on
+both the WBX (bias-corrected) and NANO1 (never biased). The **compression finding stands and was confirmed by the pad test**.
+
+
 **Path:** TimeHat SDP0 PEROUT at **1.25 MHz** (tick-clean, armed 14:12:02Z via `sdpout.py`, SDP1 left NONE as in the dongle
 runs) → cable → **pad B (29.84 dB)** → WBX RF-A **RX2**. Injected levels are the tinySA-measured ones from
 `injected-levels-1p25M-20261006T005015Z.json` (**−62.89 / −68.36 / −73.95 dBm** at 161.25 / 301.25 / 521.25 MHz), measured with
@@ -149,13 +158,48 @@ Consequence: **with this source, a comb-on floor is the receiver's own only wher
 ~11 dB must come from the 1 Hz control. NANO1's ≈ 8 dB did; the five-receiver page's blanket "receiver-own" sentence was too
 strong and is amended there.
 
-**Bench state after the run:** TimeHat SDP0 left **PEROUT at 1 Hz** (defined, quieter for NANO1's 162.55 MHz proof than 1.25 MHz,
-whose 130th harmonic is 162.50 MHz — the lead's point); SDP1 NONE; cable TimeHat SDP0 → pad B → X310 WBX RX2 in place; LFRX on
+## WBX with +10 dB pad and the corrected estimator (14:27–14:31Z) — the result to use
+
+Same path plus **a 10 dB pad ahead of the WBX** (E2: **10.11 dB** at 10 MHz; its UHF value is not measured, and conversions at gain
+≤ 20 match the unpadded run to ≤ 0.6 dB, so it is ≈ 10.1 dB at UHF too). Injected: **−73.00 / −78.47 / −84.06 dBm**. `x310uhf.py`
+now takes the **median over segments**, which is immune to impulses and makes the /ln 2 correct (simulated: one impulse moves a
+mean-based floor +1.63 dB and the median-based one +0.02 dB). SDP0 1.25 MHz 14:27:34–14:29:04Z, then 1 Hz.
+
+| tune | gain | conversion | expected from gain 20 | floor, comb on | floor, SDP0 1 Hz | **NF** |
+|---|---|---|---|---|---|---|
+| 161.25 MHz | 20 | 28.5 dB | — | −169.1 dBm/Hz | −170.5 | **3.5 dB** |
+| | 31.5 | 39.3 | 40.0 | −169.1 | −170.8 | **3.2** |
+| | 37.5 | 41.2 ⚠ | 46.0 | −165.6 | −166.7 | (7.3, compressed) |
+| 301.25 | 20 | 27.6 | — | −169.2 | −170.5 | **3.5** |
+| | 31.5 | 39.1 | 39.1 | −170.7 | −172.6 | **1.4** |
+| | 37.5 | 44.5 | 45.1 | −170.1 | −172.0 | **2.0** |
+| 521.25 | 20 | 26.0 | — | −168.9 | −169.9 | **4.1** |
+| | 31.5 | 37.2 | 37.5 | −170.6 | −172.1 | **1.9** |
+| | 37.5 | 43.2 | 43.5 | −170.6 | −172.0 | **2.0** |
+
+1. **Compression confirmed as source-driven.** 10 dB less source power and the conversion now rises the full step at 301 and 521 MHz
+   (within 0.6 dB of expected at 31.5 and 37.5). Only **161 MHz at 37.5** still compresses (4.8 dB short), the tune nearest the comb's
+   strong low harmonics. **Use gain ≤ 31.5, or more pad, with this source.**
+2. **The WBX's own NF: ≈ 3.5 dB at gain 20, ≈ 1.4–3.2 dB at 31.5.** ⚠ **The high-gain figures are suspiciously low for a WBX**, and
+   the absolute level rests on the tinySA anchor (±1 dB below 450 MHz, ±3 dB to 1 GHz) plus an unmeasured UHF pad value and an
+   unrecorded TimeHat→X310 cable. A too-high assumed injected level would make NF read low. **The robust result is the
+   comparison**: the same source and levels give NANO1 ≈ 8–12 dB and the Pluto ≈ 9.4–9.8, so the WBX is **6–8 dB quieter than any
+   dongle** on this bench. An absolute NF needs a second level anchor (the noise source's ENR, if known, or the DMM AC-volts anchor).
+3. **The pedestal is source-borne, confirmed by scaling.** Unpadded, the bias-corrected WBX comb-on floor exceeds its own by enough to
+   imply a pedestal of **≈ −166 dBm/Hz** at the pad-B output, and NANO1's unbiased data imply the same. +10 dB pad should put it at
+   ≈ −176; combined with the WBX's own −172 that predicts a comb-on floor of **−170.6**, and the measurement reads **−170.6** (521 MHz)
+   and −170.7 / −170.1 (301 MHz). So a comb-on floor on this path caps NF at ≈ **8 dB** (pedestal over kT), and any lower NF must
+   come from the 1 Hz control. Mechanism still open; edge-jitter phase noise predicts the flatness in frequency (derived only).
+4. **The 1 Hz control has a hazard of its own on a fast front end:** its edges are impulses. On a mean-averaged estimator they lift
+   the floor. With the median they do not.
+
+**Bench state after the run (14:31Z):** TimeHat SDP0 left **PEROUT at 1 Hz** (defined, quieter for NANO1's 162.55 MHz proof than 1.25 MHz,
+whose 130th harmonic is 162.50 MHz — the lead's point); SDP1 NONE; cable TimeHat SDP0 → pad B → **+10 dB pad** → X310 WBX RX2 in place; LFRX on
 its load.
 
 ## Next (needs hands)
 
-1. **Known-source path into each board** — done for the WBX (above); remaining: the LFRX at HF, the pad test for the WBX compression, and the WBX passband from the noise source. The path is the one the five dongles had: a tick-clean PEROUT through pad B
+1. **Known-source path into each board** — done for the WBX (above); pad test done; remaining: the LFRX at HF, a second absolute level anchor, and the WBX passband from the noise source. The path is the one the five dongles had: a tick-clean PEROUT through pad B
    (29.84 dB), with an SDP-at-1 Hz floor control. That gives absolute gain and noise figure for the WBX at
    161/301/521 MHz and the LFRX at HF, and the passband from the noise source. TimeHat's i226 eth1 RX path is
    dead (since boot, per PePPAR-Fix), so TimeHat cannot host the X310; its PEROUTs still work locally and can be
