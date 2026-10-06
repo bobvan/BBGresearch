@@ -1,4 +1,4 @@
-# BBG3 (RTL-SDR Blog V4 clone) against a known source: NF ≈ 10–12 dB at 300–520 MHz, ≈ 22 dB at 161 MHz
+# BBG3 (Blog V4 clone) and BBG2 (R820T) against one known source: equal at UHF (NF ≈ 9–12 dB); BBG3 ≈ 8 dB worse at 161 MHz; same gain label ≠ same gain
 
 **Date** 2026-10-06, 00:49–01:02Z · **host** TimeHat (3 A supply; BBG3's plug-in at 19:48:16 local reset the i226 twice, so SDP0
 was re-armed 00:49:25Z and proven) · **source** TimeHat i226 SDP0 PEROUT **1.25 MHz** (tick-clean: 400 ns half-period = 50 ticks),
@@ -42,3 +42,33 @@ gains at 301/521 MHz), so **the floors are BBG3's**. Receiver-only floor at 49.6
   ever saw the ~10 dB weaker indoor feed; NANO1's 14–17σ field sync was run11's feed). The decisive datum is NANO1 through THIS
   same path, pending.
 - dBm anchor: generator label ≈ tinySA to ~0.3 dB on two hosts, ±1 dB absolute; NF inherits it.
+
+## BBG2 through the same path (2026-10-06 01:13–01:16Z)
+
+BBG2 swapped in for BBG3 (USB swap → igc reset 20:08:21 local → SDP0 re-armed 01:13:45Z; the injected levels of 00:49Z reused —
+same source frequency, same path, same pad). **Registered** in `radios.json` (R820T, product 'RTL2838UHIDIR', serial read back).
+
+**Direct-sampling branch, with the comb's own HF lines as the stimulus** (no generator needed): `direct=2` LIVE at 3.75 / 5 / 6.25 /
+10 MHz (67 / 13 / 59 / 11 codes; peak 0.40 at 3.75 MHz with a line mid-passband), `direct=1` stuck at 1 code everywhere → **Q wired,
+I not** (measured, not inferred from BBG1).
+
+**Terminated tuner baseline** (`birdies.py`, gains 0 / 29.7 / 49.6): floor −114.2 / −112.8 / −104.4 dB (tool scale); spurs 161.96 MHz
+(also on BBG3 and NANO1 — host/environment), 518.40 MHz (= 18 × 28.8 MHz, its own crystal harmonic, +49 dB at 49.6), 520.00 MHz (also
+on both other boards), ~300.0 MHz at 49.6 only.
+
+| | BBG2 | BBG3 |
+|---|---|---|
+| conversion at nominal 0 dB (161 / 301 / 521 MHz) | **+18.5 / +19.4 / +18.7** | +3.0 / +8.5 / +11.0 |
+| conversion at 29.7 | +53.0 / +53.1 / +51.7 | +38.9 / +39.8 / +41.7 |
+| compression on this input (−63…−74 dBm) | from 37.2: line stops at −5.4 dBFS, floor degrades | none to 49.6 |
+| receiver-only floor, best gain → NF, 161 MHz | −160.2 (29.7) → **≈ 14 dB** | −151.9 → **≈ 22 dB** |
+| 301 MHz | −163.9 (43.4) → **≈ 10 dB** | −163.6 → ≤ 10.4 dB |
+| 521 MHz | −165.0 (43.4) → **≈ 9 dB** | −161.7 → ≤ 12.3 dB |
+| line offset (161 / 301 / 521 MHz) → crystal | +539 / +1023 / +1859 Hz → **+3.4 ppm** | −8 / −16 / +47 Hz → ≈ 0.1 ppm (TCXO) |
+
+(Receiver-only floors with SDP0 at 1 Hz agree with the comb-on floors within 0.4–2.5 dB — receiver-own.)
+
+**Reading.** (1) **The same nominal gain is 7–15 dB more gain on BBG2 than on BBG3** — a gain label does not transfer between dongle
+models, so a gain chosen on one is a different operating point on the other (and BBG2 compresses on a −63 dBm comb line from 37.2).
+(2) **At UHF the two are equivalent** (NF ≈ 9–12 dB). (3) **At VHF BBG3 is ≈ 8 dB worse** — the V4-specific weakness the BBG3 section
+suspected, now seen against an ordinary R820T through the identical path. (4) Frequency: the V4's TCXO ≈ 0.1 ppm; BBG2 +3.4 ppm.
