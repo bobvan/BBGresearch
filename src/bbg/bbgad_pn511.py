@@ -223,7 +223,10 @@ class Arm:
             sig = max(F["hw"] / fse / np.sqrt(F["peak"]) * 1e9, self.floor)
             msgs.append(("arm", {"name": arm, "sigma_ns": sig, "kind": f"ATSC field sync ch{ch} (R1 session)", "auth": "NONE",
                                  "bias": True, "prior_sd_ns": HALF * 1e9, "tx_q_ns2_s": 1.0}))
-            msgs.append(("obs", {"arm": arm, "z_ns": -yu * 1e9, "sigma_ns": sig, "t": time.time()}))
+            # TIMESTAMPED (2026-10-06): y is this segment's mean field-train phase, so it describes the middle of the 2 s
+            # ATSC segment; bbgld relates it to now (the session is processed tens of seconds after capture).
+            t_obs = float(U["t_session_start"]) + (U["sample_index_since_session"] + 0.5 * float(U.get("nsamp", 4096000))) / fs
+            msgs.append(("obs", {"arm": arm, "z_ns": -yu * 1e9, "sigma_ns": sig, "t": time.time(), "t_obs": t_obs}))
             self._log({**base, "detected": 1, "y_ns": round(ym * 1e9, 3), "y_unwrapped_ns": round(yu * 1e9, 3), "z_ns": round(-yu * 1e9, 3),
                        "sigma_ns": round(sig, 2)})
             msgs.append(("health", {"key": arm, "ok": True, "max_age_s": 900,

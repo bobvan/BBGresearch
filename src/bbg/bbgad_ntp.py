@@ -78,8 +78,14 @@ def run(a):
                     last_when[k] = p["when_s"]; continue          # no new sample since last look
                 last_when[k] = p["when_s"]
                 if p["reach"] == "0": continue
+                # TIMESTAMPED (2026-10-06): the peer's offset was measured `when` seconds ago (ntpq 'when', 1 s steps, 1 min once
+                # it prints "m"), so that is the instant z describes; bbgld relates it to now through the KF frequency.  d is
+                # read NOW, not at the sample: PHC - REALTIME moves at most ~0.3 us/s even free-running, i.e. tens of us over
+                # one poll -- three orders below this arm's ms-class sigma, so it is not worth a history.
+                now = time.time()
                 sock.sendall((json.dumps({"obs": {"arm": f"ntp:{k}", "z_ns": observation(p["offset_ms"], d),
-                                                  "sigma_ns": max(p["jitter_ms"], a.floor_ms) * 1e6, "t": time.time()}}) + "\n").encode())
+                                                  "sigma_ns": max(p["jitter_ms"], a.floor_ms) * 1e6, "t": now,
+                                                  "t_obs": now - p["when_s"]}}) + "\n").encode())
             ups = {}
             for p in peers: ups.setdefault(p["refid"] if p["st"] > 1 else p["remote"], []).append(p["remote"])
             sock.sendall((json.dumps({"health": {"key": "ntp:peers", "ok": any(p["reach"] != "0" for p in peers), "max_age_s": 600,
