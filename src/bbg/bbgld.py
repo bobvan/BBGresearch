@@ -300,6 +300,10 @@ def rival_steerers(ps_text, self_pid=None):
     return out
 
 
+PLANT_GAIN = 0.9945        # ns/s of phase per ppb of adjfine (measured); the slew's drift trim needs it
+SLEW_TRIM_ALPHA = 0.2      # per-sample weight of the slew's drift estimate
+
+
 class Steering:
     """EXTINT -> PI -> PHC frequency, frequency-only.  Gains are EXPLICIT (lesson 10a: never derived from a run length).
     HOLDOVER holds the servo's INTEGRAL, never its output (pi-squelch-holds-the-integral)."""
@@ -309,6 +313,7 @@ class Steering:
         f0 = self.phc.get_freq_ppb()
         self.servo = PIServo(kp, ki, initial_freq=f0)
         self.applied = f0
+        self.slew_trim = 0.0
         log(f"steering: {dev} kp={kp} ki={ki} starting from adjfine {f0:+.1f} ppb")
 
     def restore(self, freq, integral):
@@ -321,17 +326,42 @@ class Steering:
         resumes from its unchanged state (bumpless).  No step, so the frequency-mode PEROUT (comb) survives and the epoch is
         kept.  Plant: d(phase)/dt = D - g*f, so a POSITIVE phase is reduced by RAISING f.  First version limited the PI's
         output instead -- one 50 us sample moved the integrator 12.8 ppm, so the limit was relative to a moving base."""
+        ph = float(ph_ns)
         if not allowed:
             self.applied = self.servo.hold_freq()
-        elif slew_ppb and abs(float(ph_ns)) > reacquire_ns:
+            self._slew_prev = None
+        elif slew_ppb and abs(ph) > reacquire_ns:
             # The rate is the SMALLER of the limit and half the remaining phase per second (ns/s == ppb).  A fixed 2 ppm is
             # 2000 ns per 1 s sample -- wider than the 1000 ns gate -- and with the one-sample plant delay it limit-cycled at
             # +-2 us on NewHat for 4 minutes (2026-10-06).  Half the phase per sample is stable under that delay.
-            rate = min(float(slew_ppb), 0.5 * abs(float(ph_ns)))
-            self.applied = self.servo.hold_freq() + (rate if ph_ns > 0 else -rate)
+            # DRIFT TRIM (2026-10-06): the base is the integrator frozen when the free-run began, and after 12 h MadHat's
+            # crystal was ~559 ppb from it.  The proportional rate then balances that drift at |phase| = 2*drift/g (1118 ns,
+            # just outside the 1 us handover) and the slew STALLS forever (simulated).  So learn the drift from the slew
+            # itself: the phase change the commanded offset does not explain, r = dphase + g*offset, is the drift in ns/s.
+            # At the rate limit and in a stall the offset is constant, so the plant delay does not bias it.
+            self.slew_trim = getattr(self, "slew_trim", 0.0)
+            base = self.servo.hold_freq() + self.slew_trim
+            # Learn ONLY when the offset was the same on the last two samples (the rate limit, or a stall): then a plant delay
+            # of up to a sample cannot bias r.  On NewHat's one-sample delay, learning on the first slew sample read the
+            # not-yet-acting 2000 ppb offset as drift and overshot the limit by 400 ppb (selftest O).
+            prev = getattr(self, "_slew_prev", None)
+            if prev is not None and prev[2] is not None and abs(prev[1] - prev[2]) <= 0.02 * abs(prev[1]) + 1.0:
+                r = (ph - prev[0]) + PLANT_GAIN * prev[1]
+                self.slew_trim += SLEW_TRIM_ALPHA * r / PLANT_GAIN
+                base = self.servo.hold_freq() + self.slew_trim
+            rate = min(float(slew_ppb), 0.5 * abs(ph))
+            off = rate if ph > 0 else -rate
+            self.applied = base + off
+            self._slew_prev = (ph, off, prev[1] if prev is not None else None)
             self.slewing = True
         else:
-            self.applied = self.servo.update(float(ph_ns), 1.0)
+            if getattr(self, "slewing", False) and getattr(self, "slew_trim", 0.0):
+                # bumpless handover: the PI starts from the frequency the slew LEARNED, not the one frozen at the free-run
+                self.servo.reset(self.servo.hold_freq() + self.slew_trim)
+                log(f"steering: slew done, PI reset with learned drift trim {self.slew_trim:+.1f} ppb")
+                self.slew_trim = 0.0
+            self._slew_prev = None
+            self.applied = self.servo.update(ph, 1.0)
             self.slewing = False
         self.phc.set_freq_ppb(self.applied)
         return self.applied
@@ -1773,16 +1803,17 @@ def _selftest_edges():
     print("  N. edges/s: 1.0 on a clean PPS, 3.0 with the 2026-10-04 comb crosstalk -> 'extra-edges'          PASS")
 
 
-def _reacq_sim(kp, ki, phi0, delay=1, n=600):
+def _reacq_sim(kp, ki, phi0, delay=1, n=600, drift=0.0, limit=2000.0):
     sys.path.append(TOOLS); from tm2servo import PIServo
     class _Phc:
         f = 27800.0
         def get_freq_ppb(self): return self.f
         def set_freq_ppb(self, v): self.f = v
     st = Steering.__new__(Steering); st.phc = _Phc(); st.servo = PIServo(kp, ki, initial_freq=27800.0); st.applied = 27800.0
-    g = 0.9945; phi = phi0; D = g * 27800.0; maxf = 0.0; ns = 0; pipe = [27800.0] * delay; tail = []
+    st.slew_trim = 0.0
+    g = 0.9945; phi = phi0; D = g * (27800.0 + drift); maxf = 0.0; ns = 0; pipe = [27800.0] * delay; tail = []
     for k in range(n):
-        f = st.on_extint(phi, True, 2000.0); maxf = max(maxf, abs(f - 27800.0)); ns += getattr(st, "slewing", False)
+        f = st.on_extint(phi, True, limit); maxf = max(maxf, abs(f - 27800.0)); ns += getattr(st, "slewing", False)
         pipe.append(f); fa = pipe.pop(0)                    # REAL plant: the frequency acts one sample late (TM2 reports
         phi += D - g * fa                                   # the previous edge) -- the model the first test lacked
         if k >= n - 60: tail.append(abs(phi))
@@ -1799,7 +1830,16 @@ def _selftest_reacquire():
         for phi0 in (50000.0, -5917.0, 2500.0):
             maxf, phi, tail, ns, hf = _reacq_sim(kp, ki, phi0, delay=delay)
             assert maxf <= 2000.5 and tail < 20 and abs(hf - 27800.0) < 50, (kp, delay, phi0, maxf, phi, tail, hf)
-    print(f"  O. re-acquire +50/-5.9/+2.5 us converges with no limit cycle, <=2 ppm, at each host's gains AND plant delay   PASS")
+    # THE STALL (simulated 2026-10-06 21:50Z, before MadHat's first 14 ms re-lock): the slew's base was the integrator frozen
+    # at the start of the free-run, ~559 ppb from MadHat's crystal 12 h later, and the proportional rate balanced that drift at
+    # 2*drift/g = 1118 ns -- just outside the 1 us handover -- forever.  The old code fails this; the drift trim passes it.
+    for kp, ki, delay in ((0.704, 0.256, 0), (0.4, 0.08, 1)):
+        for drift, phi0 in ((559.0, 14e6), (-559.0, 14e6), (2000.0, -14e6), (559.0, 5000.0)):
+            maxf, phi, tail, ns, hf = _reacq_sim(kp, ki, phi0, delay=delay, n=1200, drift=drift, limit=100000.0)
+            assert maxf <= 100000.5 + abs(drift) * 1.5 and tail < 20 and abs(hf - (27800.0 + drift)) < 50, \
+                (kp, delay, drift, phi0, maxf, phi, tail, hf)
+    print(f"  O. re-acquire +50/-5.9/+2.5 us converges with no limit cycle, <=2 ppm, at each host's gains AND plant delay;"
+          f" from 14 ms at 100 ppm with +-559/+2000 ppb crystal drift it does NOT stall at 2*drift   PASS")
 
 
 def _selftest_gate():
