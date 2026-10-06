@@ -57,3 +57,12 @@ per single 2 s fit → ~50 ns per session over a 10 s placement**, a large share
 the MEAN of two fits (≈ 3.5 ppb → ≈ 10–15 ns), which is why these closures are clean. Remedies, in order: place with the ep0/ep1 mean ε
 (the lead's next step); longer epoch segments (ε noise ∝ T^−3/2 for a phase-slope fit); a slow per-dongle ε model (the crystal warms
 smoothly: −1.05 → −1.22 ppm over 15 minutes here).
+
+## Addendum (2026-10-06 ~15:10Z): the per-retune shift is two samples
+
+**Derived, not proved.** −1963.6 ns over two retunes is −981.8 ns per retune, and **two samples at 2.048 MS/s are 976.6 ns**,
+within 5 ns. So a retune most likely slips the stream by a whole two samples, and is not an analog delay. That makes the shift
+**discrete and countable**: correct it by counting retunes between the epoch and the measured segment, never by calibrating a
+constant. It bears on the lead's −985 ns constant in the 10-06 free-run test, which is one retune within that test's ~330 ns per
+session. **To prove it:** repeat at a second sample rate (2.4 MS/s should give 833 ns per retune), and count retunes per
+session in bbgld's record.
