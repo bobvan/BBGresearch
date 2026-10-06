@@ -171,6 +171,7 @@ DEFAULT_POLICY = {
     "holdover_after_s": HOLDOVER_AFTER_S,
     "recover_consistent_n": RECOVER_CONSISTENT_N,
     "recover_gate_sigmas": 3.0,
+    "recover_floor_ns": 20.0,                     # floor on the innovation sigma for the RECOVERING check
     "acquire_done_bias_sd_ns": 50.0,              # a SoOP arm counts as warm below this
     "steady_without_arms_s": 600.0,               # with NO SoOP arms declared, GNSS good this long = STEADY
 }
@@ -255,7 +256,10 @@ class Executive:
                 self._go("HOLDOVER", "EXTINT lost again", now)
             elif extint_innov is not None:
                 y, S = extint_innov
-                if abs(y) <= p["recover_gate_sigmas"] * max(S, 1e-9):
+                # FLOOR on the innovation sigma (2026-10-06, measured on NewHat): the KF claimed S ~4.2 ns while its F9T
+                # EXTINT scatters ~12 ns rms, so 3*S = 12.6 ns reset the 10-in-a-row counter every few seconds and NewHat sat
+                # in RECOVERING, unsteered, drifting ~23 ns/s.  The gate is against the REAL scatter, floored.
+                if abs(y) <= p["recover_gate_sigmas"] * max(S, p.get("recover_floor_ns", 20.0)):
                     self.consistent += 1
                 else:
                     self.consistent = 0
