@@ -348,6 +348,26 @@ under one sample. This is derived: MadHat's kp 0.704 / ki 0.256 diverges in simu
 MadHat runs at 6.4 ns rms. That is also why NewHat's log replay chose kp 0.4 / ki 0.08 (§10): the softer gains are what
 NewHat's longer delay allows. **Any simulation of this loop must state the delay it assumes, per receiver.**
 
+## 12. An arm's observation has a time, and on a free-running clock that time matters at microseconds (2026-10-06, measured)
+
+bbgld's arm socket takes an observation as describing the clock **at receipt**. Its KF predict is driven by the ticker,
+and an `obs` carries no epoch. The SigNetCorr arm, `bbgad@signet`, delivers each session 25–40 s after the
+observation. Three times in one afternoon, with MadHat free-running in CALIBRATE at up to 260 ns/s, a timing slip became
+microseconds:
+
+1. **The arm compared z with the KF phase read 20–30 s late:** 5–8 µs, half a cell, enough to pick the wrong integer.
+   Fixed by projecting the KF phase to the observation's own time with the KF frequency.
+2. **bbgld then compared the arm's z with its phase at receipt,** so the arms' biases warmed to −6.5 to −10 µs. Fixed in
+   the arm, `deploy/2026-10-06l`, by extrapolating z to its send time. The corrupted arms were retired by renaming
+   (`signet:`, then `signet2:`, now `signet3:`), because bbgld checkpoints its KF and a warmed bias unlearns slowly.
+3. **My own offline check took GNSS truth at the slot start,** not at each observation: 0.1–1.8 µs of false "constant"
+   and false "drift" (`2026-10-06-signetcorr-recovers-madhat-free-run.md`, amended).
+
+**The rule:** a phase observation is a value at a time. On a disciplined clock the time hardly matters, at a few ns/s.
+On a free-running or holdover clock, which is exactly when the remote-GNSS arms matter, it is the observation.
+**To build:** timestamped observations in bbgld, with the KF predicting to the observation epoch. The arm-side
+extrapolation is a stopgap that borrows the KF's own frequency.
+
 ## What to KEEP from `tm2servo` — the parts that earned their place
 
 - **The `PIServo` integral pre-load**, and the recorded lesson that *the sign of a pre-load is part
