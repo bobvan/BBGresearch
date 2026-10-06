@@ -139,3 +139,12 @@ overnight data:
 - **Design consequence (derived):** placement should use the best available ε. That is at least the ep0/ep1 mean, which
   the v2/v3 logs now carry, and better a slow model of each dongle's ε across sessions, which bbgnd's filter or bbgld can
   hold.
+- **Update ~13:40Z.** Caleb **ruled out the gain step.** His 15 sessions with gain stepped 29.7 → 40.2 → 29.7 inside each
+  session gave a closure of 21.3 ns robust sd, the same as fixed gain. He also measured a single 2 s ε fit at ~5 ppb,
+  which is ~50 ns over a ~10 s placement.
+- **Our ε is a line-frequency fit over the first 2²¹ samples, ~1 s of each 2 s epoch.** Two levers follow: fit the whole
+  segment or a longer one (noise falls as T^−3/2), or use the epoch **phases**, which the closure already compares.
+- **Closure interpolation, tested offline:** subtract each segment's share of the session closure, the fraction of the way
+  from ep0 to ep1 times (closure − median). FoB0 − FoB1 becomes **120 / 270 / 158 ns** per slot and 28 / 54 / 31 ns
+  hourly, against 132 / 411 / 190 and 31 / 47 / 77 uncorrected (ch19 / ch24 / ch33). That is similar to the smoothed-ε
+  gain. It belongs in bbgnd's prototype, where both can be tried together and judged by withhold-and-predict.
