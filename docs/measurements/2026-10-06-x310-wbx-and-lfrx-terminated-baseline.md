@@ -254,6 +254,49 @@ conversion was verified flat with a known-shape source, while the tinySA's HF de
 receiver's HF response from this source, divide by THIS spectrum, not the tinySA's.** Mechanism (the source's own diode or amplifier
 roll-off) not investigated; the 2.25 MHz tone the tinySA found falls inside the 2 MHz tile and does not move its median.
 
+## WBX with the noise source through 46 dB (18:55–19:00Z): DDC passband, the absolute anchor, and a hump in the SOURCE at 1.18 GHz
+
+**Path:** noise source → 46 dB of pad → WBX RF-A RX2. `x310passband.py`, 12.5 MS/s, 24 tiles from 35 MHz to 2.1 GHz at gain 20 and
+again at 31.5. Three gain-20 tiles (1000, 1400, 2000 MHz) hit UHD overflows (`O`, capture not clean) and were redone cleanly.
+Overflow at 12.5 MS/s had not happened in any earlier run today; it is MadHat's host throughput, so watch it.
+
+**DDC passband:** −0.36 dB at 0.90 Nyquist and −1.66 at 0.95, the same at both gains and close to the LFRX's (−0.16 / −1.11).
+**The X310's usable width is ≈ 0.9 × the sample rate on both boards.**
+
+**Gain 31.5 is too hot for this source below ~150 MHz:** the ADC peak reaches 0.64–0.84 at 35–100 MHz, and the 20 → 31.5 step is
+8.8 dB at 35 MHz and 10.1 at 50, against 11.3–12.3 elsewhere. Gain 20 is the clean one here.
+
+**The absolute anchor, cross-checked (and the WBX NF it implies).** At the three tunes where the WBX's gain-20 conversion is known
+from the comb (28.54 / 27.58 / 25.98 dB), the noise reads:
+
+| tune | dBFS/Hz | input dBm/Hz | at the source (+46) | tinySA's own noise reading |
+|---|---|---|---|---|
+| 161.25 MHz | −100.1 | −128.6 | −82.6 | — |
+| 301.25 | −103.3 | −130.9 | **−84.9** | **≈ −82** (±2 dB detector convention) |
+| 521.25 | −108.3 | −134.3 | −88.3 | — |
+
+Both columns trace back to the tinySA. The WBX column goes through the tinySA's **CW** reading of a comb line; the last column is the
+tinySA's **noise** reading. They differ by **≈ 3 dB at 301 MHz**, which is the size of a detector-convention error. **If the noise
+reading is the right one, the comb levels were read 3 dB low.** The WBX's conversion would then be 3 dB lower, and its NF 3 dB
+higher: **≈ 4.3–5 dB at gain 31.5 and ≈ 6.5 dB at gain 20, instead of 1.4–2.0 and 3.5.** That is the range expected of a WBX,
+which is why the low figures looked wrong. **So the WBX NF is uncertain by about +3 dB in the upward direction, and the anchor
+needs a second, independent reference** (the DMM AC-volts reading at 1 kHz, or a power meter) before any absolute NF here is
+quoted. The ranking against the dongles is unaffected: they share the same anchor.
+
+**The source's spectrum, as the WBX sees it (gain 20, input dBm/Hz with conv 0, i.e. dBFS/Hz):** −97.3 at 35 MHz, −100.1 at 161,
+−103.3 at 301, −108.3 at 521, −111.1 at 700, −114.6 at 1000, −118.7 at 1400, −124.9 at 1800, −127.9 at 2100. This is the source's
+slope times the WBX's own response, and separating them needs one or the other known. The WBX's response falls only 2.6 dB from 161
+to 521 MHz (from the comb conversions), so most of the 8 dB fall over that span is the source (≈ −11 dB/decade, against the tinySA's
+≈ −9 over 75–425 MHz).
+
+**A hump in the noise source at 1.18 GHz.** Tiles at 1175, 1187.5 and 1200 MHz all show the same feature at the same ABSOLUTE
+frequency: a broad peak at **1183.7 MHz, −84.9 dBFS/Hz, about 29 dB above the source's continuum** (−114 at 1150 and 1225 MHz),
+−3 dB from ≤ 1181.9 to 1187.9 MHz, with a slow fall to ~1205 MHz. It moves with the input, not the tune, so it is not the WBX. The
+WBX's terminated baseline shows a normal floor there, so it is not the X310. It is the noise source's: a resonance or parasitic
+oscillation in its amplifier is the usual cause. The tinySA scan stopped at 1 GHz and never saw it. **The noise source must not
+be used as a flat reference from about 1.15 to 1.21 GHz**, and any receiver response measured with it there is the hump, not the
+receiver. Worth knowing for anyone characterising an L-band (GNSS L5/E5, 1176–1207 MHz) front end with it.
+
 **Bench state after the LFRX known-source run (14:49Z; at 18:49Z the LFRX was on the noise source instead):** TimeHat SDP0 left **PEROUT at 1 Hz** (defined, quieter for NANO1's 162.55 MHz proof than 1.25 MHz,
 whose 130th harmonic is 162.50 MHz — the lead's point); SDP1 NONE; cable TimeHat SDP0 → pad B → +10 dB pad → **X310 LFRX RF-B CH-A** (moved from the WBX ~14:40Z); WBX RX2 unconnected.
 
