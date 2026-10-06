@@ -393,6 +393,35 @@ drop-one-of-a-set, and re-acquire.
 does not classify every edge as stray. And an arm's re-registration should widen its stored bias to the declared prior;
 it does not today, which is why MadHat's corrupted SigNetCorr biases are being re-acquired by the gate instead.
 
+## 14. A slew centred on a frozen frequency stalls at twice the drift (2026-10-06, simulated before MadHat's first 14 ms re-lock)
+
+**What would have happened.** After CALIBRATING, re-acquire slews at `hold ± min(limit, 0.5·|phase|)`. The hold was the
+integrator frozen when the free-run began, and 12 h later MadHat's crystal was ~559 ppb from it. Once the proportional
+term shrinks to the size of that drift the two balance, at `|phase| = 2·drift/g` = **1118 ns**, just outside the 1 µs
+handover to the PI, and the slew stalls there **forever**. Raising the limit to 100 ppm (Bob, 2026-10-06) gets to the
+stall in 146 s instead of hours, and then stalls the same way. Found by simulating the evening's re-lock with the drift
+included, before running it. **Derived, not yet measured:** tonight's 00:00Z re-lock is the first real test.
+
+**The fix** (`deploy/2026-10-06v`): the slew learns the drift from its own samples, `r = Δphase + g·offset`, i.e. the
+phase change the commanded offset does not explain. It learns **only when the offset was equal on the last two samples**
+(the rate limit, or a stall), so a plant delay cannot bias it. Learning on the first slew sample read NewHat's
+not-yet-acting 2000 ppb as drift and overshot the limit by 400 ppb. At handover the PI is reset to the learned frequency,
+not the frozen one. Selftest O fails on the old code at exactly 1118 ns.
+
+**Not changed:** kp 0.704 under a one-sample plant delay ends in a ~1.2 µs slew↔PI bounce, with or without the fix.
+MadHat's plant is under one sample and NewHat's gains (0.4/0.08) are clean at one, so neither host is exposed, but a
+third host with fast gains and a slow receiver would be.
+
+**Queued (Bob, 2026-10-06): three bands, as config with defaults.** "Step once" emphasized that slewing is the norm.
+Stepping is right in its place, e.g. after a full time-source outage or an NTP-only drift.
+- **Below ~10 µs:** gentle slew.
+- **~10 µs to ~50 ms:** fast slew at ~100 ppm (50 ms ≈ 8 min).
+- **Above:** STEP. That costs the frequency-mode comb (RULE 1: step first, then arm), so a step must re-establish the
+  pins, re-prove the watermark from the RF, and shift the KF phase by the step.
+
+Band edges, rates and the step permission are policy keys with reasonable defaults, re-read like `slew_limit_ppb`. And
+bbgld must not report LOCKED while slewing.
+
 ## What to KEEP from `tm2servo` — the parts that earned their place
 
 - **The `PIServo` integral pre-load**, and the recorded lesson that *the sign of a pre-load is part
