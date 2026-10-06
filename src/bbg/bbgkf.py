@@ -121,6 +121,13 @@ class Arm:
         self.tx_q = Q_BIAS if tx_q_ns2_s is None else float(tx_q_ns2_s)
 
 
+GATE_SIGMAS = 5.0
+
+
+class GatedObservation(Exception):
+    """An observation refused by the innovation gate: (arm, innovation_ns, innovation_sd_ns)."""
+
+
 class BBGKalman:
     """State: [phase_ns, freq_ppb, tx_1..tx_N, path_1..path_N].
 
@@ -145,6 +152,8 @@ class BBGKalman:
     """
 
     def __init__(self, arms, phase0=0.0, freq0=0.0):
+        self.gated = {}                           # arm -> observations refused by the innovation gate
+        self.gated_last = {}                      # arm -> the last refused innovation, ns
         self.arms = list(arms)
         self.tx_index, self.path_index = {}, {}
         n = 2
@@ -209,6 +218,12 @@ class BBGKalman:
         S  = sum(H[r]*PH[r] for r in range(n)) + R
         K  = [PH[r]/S for r in range(n)]
         y  = float(z_ns) - sum(H[c]*x[c] for c in range(n))
+        # INNOVATION GATE for every arm but the phase-defining one (2026-10-06, measured on MadHat): one stray SDP2 edge,
+        # taken as a 5 ns-sigma GNSSDO+ "PPS" while the clock free-ran ms away, yanked the KF phase by ~858 us, and a
+        # SigNetCorr arm then read that phase.  An observation more than GATE_SIGMAS from its prediction is REFUSED.
+        if arm.bias and abs(y) > GATE_SIGMAS * math.sqrt(S):
+            self.gated[arm_name] = self.gated.get(arm_name, 0) + 1; self.gated_last[arm_name] = y
+            raise GatedObservation(arm_name, y, math.sqrt(S))
         for r in range(n):
             x[r] += K[r]*y
         # Joseph-form would be sturdier; symmetric (I-KH)P plus a symmetry sweep is
@@ -222,6 +237,17 @@ class BBGKalman:
                 newP[r][c] = newP[c][r] = v
         self.P = newP
         return y, math.sqrt(S)
+
+    def reacquire(self, arm_name, shift_ns, sd_ns):
+        """Move a bias arm's bias by `shift_ns` (absorbed in its transmitter half) and widen it to `sd_ns`: the escape from a
+        bias that is WRONG and TIGHT, which the innovation gate would otherwise lock out forever.  Cross-covariances of the
+        two bias states are zeroed (their old correlations described a bias that no longer holds)."""
+        ti, pi = self.tx_index[arm_name], self.path_index[arm_name]
+        self.x[ti] += float(shift_ns)
+        for i in (ti, pi):
+            for j in range(self.n):
+                if j != i: self.P[i][j] = self.P[j][i] = 0.0
+            self.P[i][i] = max(self.P[i][i], float(sd_ns) ** 2 / 2.0)
 
     def update_joint(self, items, shared_sd_ns=0.0):
         """Fold in SEVERAL measurements that share an error, as ONE update (2026-10-06).
@@ -248,6 +274,14 @@ class BBGKalman:
               for j in range(k)] for i in range(k)]
         PHt = [[sum(P[r][c] * Hs[j][c] for c in range(n)) for j in range(k)] for r in range(n)]       # n x k
         S = [[sum(Hs[i][r] * PHt[r][j] for r in range(n)) + R[i][j] for j in range(k)] for i in range(k)]
+        v0 = [zs[i] - sum(Hs[i][c] * x[c] for c in range(n)) for i in range(k)]
+        bad = [i for i in range(k) if abs(v0[i]) > GATE_SIGMAS * math.sqrt(S[i][i])]
+        if bad:                                         # innovation gate, per item (see update()); refit without them
+            for i in bad:
+                self.gated[items[i][0]] = self.gated.get(items[i][0], 0) + 1; self.gated_last[items[i][0]] = v0[i]
+            keep = [it for i, it in enumerate(items) if i not in bad]
+            if not keep: raise GatedObservation(",".join(items[i][0] for i in bad), v0[bad[0]], math.sqrt(S[bad[0]][bad[0]]))
+            return self.update_joint(keep, shared_sd_ns)
         Si = _inv(S)
         K = [[sum(PHt[r][m] * Si[m][j] for m in range(k)) for j in range(k)] for r in range(n)]       # n x k
         v = [zs[i] - sum(Hs[i][c] * x[c] for c in range(n)) for i in range(k)]

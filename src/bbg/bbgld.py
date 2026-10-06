@@ -47,7 +47,7 @@ TOOLS = os.path.normpath(os.path.join(HERE, "..", "..", "tools"))
 # tm2servo (Phc, PIServo, tm2_stream, open_raw), rtldirect, radiolock, nightscan (plan, set_gain), and the
 # registry tools/radios.json.  Promotion is coordinated with the hive (those files are shared).
 sys.path.insert(0, HERE); sys.path.append(TOOLS)
-from bbgkf import BBGKalman, Arm, accest_to_sigma, prioritise, holdover_phase_sd
+from bbgkf import BBGKalman, Arm, accest_to_sigma, prioritise, holdover_phase_sd, GatedObservation
 
 VERSION = "2026-10-04"
 STATE = {"t": 0.0, "version": VERSION, "clock": {}, "arms": [], "notes": [], "source": "none",
@@ -380,9 +380,36 @@ def observe(name, z_ns, sigma_ns=None, t=None, t_obs=None):
         kf = KF[0]
         if not any(a.name == name for a in kf.arms):
             raise KeyError(f"unknown arm {name}")
-        y, S = kf.update(name, z_ns, sigma_ns, age_s=max(0.0, age))
+        try:
+            y, S = kf.update(name, z_ns, sigma_ns, age_s=max(0.0, age))
+        except GatedObservation as g:
+            _gate_log(name, g); return None, None
         LAST[name], INNOV[name] = (now if t_obs is None else float(t_obs)), y
+        REFUSED.pop(name, None)
         return y, S
+
+
+GATE_LOG = {}
+REFUSED = {}                 # arm -> consecutive refused innovations (cleared by any accepted observation)
+REACQUIRE_N, REACQUIRE_SD = 10, 2000.0
+
+
+def _gate_log(name, g):
+    """Log the 1st, 10th, 100th... refusal per arm (a broken arm can send one a second; the log must not drown).  And the
+    ESCAPE: REACQUIRE_N consecutive refusals that AGREE with each other mean the arm's bias is wrong, not each observation
+    -- re-acquire it (shift to their median, widen to REACQUIRE_SD) rather than lock the arm out forever.  Same shape as the
+    EXTINT gate's phase-jump rule.  Measured need: MadHat's gnssdo-pps bias learned -4.79 ms at +-1.5 ns (2026-10-06)."""
+    n = GATE_LOG[name] = GATE_LOG.get(name, 0) + 1
+    kf = KF[0]; y = kf.gated_last.get(name, float("nan")) if kf is not None else float("nan")
+    if n in (1, 10, 100, 1000) or n % 10000 == 0:
+        log(f"innovation gate: {name} observation refused ({y:+.0f} ns vs predicted; #{n} for this arm)")
+    r = REFUSED.setdefault(name, []); r.append(y); del r[:-REACQUIRE_N]
+    if len(r) >= REACQUIRE_N and all(v == v for v in r):
+        med = _med(r); spread = _med([abs(v - med) for v in r])
+        if spread < max(1000.0, 0.1 * abs(med)):
+            kf.reacquire(name, med, REACQUIRE_SD); REFUSED[name] = []
+            log(f"innovation gate: {name} RE-ACQUIRED -- {REACQUIRE_N} consecutive refusals agreed at {med:+.0f} ns "
+                f"(spread {spread:.0f}); bias shifted and widened to +-{REACQUIRE_SD:.0f} ns")
 
 
 def observe_joint(items, shared_sd_ns):
@@ -397,9 +424,19 @@ def observe_joint(items, shared_sd_ns):
         kf = KF[0]
         for name, *_ in rows:
             if not any(a.name == name for a in kf.arms): raise KeyError(f"unknown arm {name}")
-        v, sd = kf.update_joint(rows, shared_sd_ns)
-        for (name, *_), o, vi in zip(rows, items, v):
-            LAST[name], INNOV[name] = (now if o.get("t_obs") is None else float(o["t_obs"])), vi
+        n_before = dict(kf.gated)
+        try:
+            v, sd = kf.update_joint(rows, shared_sd_ns)
+        except GatedObservation as g:
+            _gate_log(g.args[0], g); return None, None
+        for nm in kf.gated:
+            if kf.gated[nm] != n_before.get(nm):
+                _gate_log(nm, GatedObservation(nm, float("nan"), 1.0))
+        for nm, vi in zip([r[0] for r in rows if r[0] not in gated_now], v): INNOV[nm] = vi
+        gated_now = {nm for nm in kf.gated if kf.gated[nm] != n_before.get(nm)}
+        for (name, *_), o in zip(rows, items):
+            if name in gated_now: continue
+            LAST[name] = now if o.get("t_obs") is None else float(o["t_obs"]); REFUSED.pop(name, None)
         return v, sd
 
 
@@ -1044,7 +1081,7 @@ def snapshot_all(kf, ex, obs_server, steering, hsd, rank, src):
                          "sigma_ns": a.sigma_ns,
                          "bias_ns": None if not a.bias else kf.bias(a.name),
                          "bias_sd": None if not a.bias else kf.bias_sd(a.name),
-                         "last_s": age, "innov_ns": INNOV.get(a.name), "stale": stale})
+                         "last_s": age, "innov_ns": INNOV.get(a.name), "stale": stale, "gated": kf.gated.get(a.name, 0)})
         STATE["arms"] = arms
         STATE["holdover"] = {"horizon_s": HORIZON_S, "phase_sd_ns": hsd}
         STATE["queue"] = rank
@@ -1861,7 +1898,41 @@ def _selftest_joint():
           f"{ci*100:.0f} % if folded in as independent   PASS")
 
 
+def _selftest_gate_arms():
+    """The MadHat 19:07Z incident in miniature: a TIGHT arm (5 ns, bias known to 3 ns) gets ONE wild value 4.8 ms off while
+    EXTINT pins the phase; it must be refused and the phase must not move.  Normal values keep flowing."""
+    from bbgkf import BBGKalman as _K, Arm as _A, GatedObservation as _G
+    kf = _K([_A("extint", 15.0, bias=False), _A("tight", 5.0, bias=True)])
+    for k in range(200):
+        kf.predict(1.0); kf.update("extint", 0.0, 15.0); kf.update("tight", -51.0, 5.0)
+    ph0 = kf.x[0]
+    try:
+        kf.update("tight", -4_793_860.0, 5.0); moved = True
+    except _G:
+        moved = False
+    assert not moved and abs(kf.x[0] - ph0) < 1e-9 and kf.gated["tight"] == 1
+    kf.update("tight", -50.0, 5.0)                                   # a normal one still passes
+    # joint: one wild item in a set of three is dropped, the other two used
+    kf2 = _K([_A("extint", 15.0, bias=False)] + [_A(f"c{i}", 300.0, bias=False) for i in range(3)])
+    for k in range(50): kf2.predict(1.0); kf2.update("extint", 0.0, 15.0)
+    v, _ = kf2.update_joint([("c0", 10.0, 300.0, 0.0), ("c1", 858_000.0, 300.0, 0.0), ("c2", -20.0, 300.0, 0.0)], 150.0)
+    assert kf2.gated.get("c1") == 1 and len(v) == 2 and abs(kf2.x[0]) < 50.0
+    # ...and a bias that is WRONG and TIGHT is re-acquired after 10 agreeing refusals, not locked out forever
+    KF[0] = kf; REFUSED.clear(); GATE_LOG.clear()
+    kf.x[kf.tx_index["tight"]] -= 4_793_860.0                       # the incident's state: bias wrong by 4.8 ms, sd tiny
+    for k in range(10):
+        kf.predict(1.0); kf.update("extint", 0.0, 15.0)
+        try: kf.update("tight", -51.0, 5.0)
+        except _G as g: _gate_log("tight", g)
+    kf.predict(1.0); kf.update("extint", 0.0, 15.0); kf.update("tight", -51.0, 5.0)     # accepted after re-acquisition
+    assert abs(kf.bias("tight") - (-51.0)) < 300.0, kf.bias("tight")
+    KF[0] = None; REFUSED.clear(); GATE_LOG.clear()
+    print("  W. innovation gate: a 4.8 ms value on a 5 ns arm is refused, phase unmoved; one wild item of a joint set dropped; "
+          "a wrong-and-tight bias is RE-ACQUIRED after 10 agreeing refusals   PASS")
+
+
 def _selftest():
+    _selftest_gate_arms()
     _selftest_joint()
     _selftest_restart_in_window()
     _selftest_mode_aliases()
