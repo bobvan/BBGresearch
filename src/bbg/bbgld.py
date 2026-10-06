@@ -435,8 +435,8 @@ def observe_joint(items, shared_sd_ns):
         for nm in kf.gated:
             if kf.gated[nm] != n_before.get(nm):
                 _gate_log(nm, GatedObservation(nm, float("nan"), 1.0))
-        for nm, vi in zip([r[0] for r in rows if r[0] not in gated_now], v): INNOV[nm] = vi
         gated_now = {nm for nm in kf.gated if kf.gated[nm] != n_before.get(nm)}
+        for nm, vi in zip([r[0] for r in rows if r[0] not in gated_now], v): INNOV[nm] = vi
         for (name, *_), o in zip(rows, items):
             if name in gated_now: continue
             LAST[name] = now if o.get("t_obs") is None else float(o["t_obs"]); REFUSED.pop(name, None)
@@ -1929,6 +1929,13 @@ def _selftest_gate_arms():
         except _G as g: _gate_log("tight", g)
     kf.predict(1.0); kf.update("extint", 0.0, 15.0); kf.update("tight", -51.0, 5.0)     # accepted after re-acquisition
     assert abs(kf.bias("tight") - (-51.0)) < 300.0, kf.bias("tight")
+    # ...and an ACCEPTED joint set must pass through bbgld's own observe_joint (2026-10-06: a misordered line crashed every
+    # accepted set -- the earlier tests used refused sets or the KF directly, so that branch never ran)
+    kf3 = _K([_A("extint", 15.0, bias=False)] + [_A(f"j{i}", 300.0, bias=True) for i in range(3)])
+    for k in range(30): kf3.predict(1.0); kf3.update("extint", 0.0, 15.0)
+    KF[0] = kf3; LAST.clear()
+    v, _ = observe_joint([{"arm": f"j{i}", "z_ns": 100.0 + i, "sigma_ns": 300.0, "t_obs": time.time() - 2.0} for i in range(3)], 150.0)
+    assert v is not None and len(v) == 3 and all(f"j{i}" in LAST and f"j{i}" in INNOV for i in range(3)), (v, LAST)
     KF[0] = None; REFUSED.clear(); GATE_LOG.clear()
     print("  W. innovation gate: a 4.8 ms value on a 5 ns arm is refused, phase unmoved; one wild item of a joint set dropped; "
           "a wrong-and-tight bias is RE-ACQUIRED after 10 agreeing refusals   PASS")
