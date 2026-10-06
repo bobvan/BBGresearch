@@ -66,3 +66,12 @@ within 5 ns. So a retune most likely slips the stream by a whole two samples, an
 constant. It bears on the lead's −985 ns constant in the 10-06 free-run test, which is one retune within that test's ~330 ns per
 session. **To prove it:** repeat at a second sample rate (2.4 MS/s should give 833 ns per retune), and count retunes per
 session in bbgld's record.
+
+**Checked the same day by the lead against bbgld's logs.** Two results:
+- **NANO1 (R820T2, MadHat) slips like BBG1.** The epoch closure over a session's four retunes is −3955 ns overnight and −3936 ns
+  today, about −984 to −989 ns per retune against 976.6 for two samples. That holds across the replug. So the two-sample
+  slip is now seen on two dongles of different makes, both on R820T-family tuners, at 2.048 MS/s. The ~5–12 ns per retune beyond
+  two samples is not explained.
+- **The lead's −985 ns free-run constant is NOT a retune slip.** Retune counts (ch19 1, ch24 2, ch33 3) and segment offsets are
+  identical before and after the replug, and the four-retune closure moved 19 ns, where one extra slip would move it ~977. It
+  stays open on the lead's side (candidates: smoothed-ε lag while the free-running comb rate changes; drift in b's training span).
