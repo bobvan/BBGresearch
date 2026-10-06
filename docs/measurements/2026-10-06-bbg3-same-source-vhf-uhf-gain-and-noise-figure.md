@@ -96,3 +96,24 @@ BBG2's hot gain table at 100 MHz; (2) the next capture delivered **zero buffers*
 0 bytes once tuned; untuned `rtl_test` streamed), coincident with two TimeHat **undervoltage** events at 20:37 local; the noise
 source was on a wall adapter, so not the cause. A BBG2 power cycle cleared it. Likeliest: a brownout on the 3 A supply left the
 RTL2832/R820T half-initialised. One more argument for the 5 A supply.
+
+## BBG2 direct sampling (Q) with the noise source (2026-10-06 01:48–01:51Z)
+
+Noise source → 30 + 10 + **6 dB** → BBG2 `direct=2`, 2.048 MS/s, 3 s per tune, 0.5–14 MHz (`tools/dspassband.py`; raw
+`~/combprove/dspassband-BBG2-on-*.json`). At 40 dB the 5 MHz tune touched the rails (peak 1.19) and — since the ADC sees the whole
+band before the 2 MHz decimation — was probably clipping more than the output showed; with 46 dB the peak is ≤ 0.66, no rails.
+
+| tune (MHz) | 0.5 | 1 | 2 | 3 | 4 | 6 | 8 | 10 | 12 | 14 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| centre (dBFS/bin) | −68.8 | −58.7 | −51.9 | **−50.7** | −50.8 | −51.9 | −53.5 | −55.0 | −56.1 | −56.5 |
+
+1. **4–14 MHz: the in-capture shape is the tuner-mode one** (−0.9 / −2.5 / −4.5 dB at 70–80 / 80–90 / 90–100 % of Nyquist, vs
+   −0.8 / −2.4 / −4.4) — the RTL2832 decimation filter, whatever the input path.
+2. **A steep HIGH-PASS on the direct-sampling input below ~3 MHz:** −18 dB from 3 to 0.5 MHz while the source RISES toward low
+   frequency, so BBG2's input loses ≥ 18 dB there (more by the source's rise); the in-capture shape at 0.5 MHz climbs +7 dB toward
+   its upper edge, and at 2 MHz the edges fall faster than the filter alone. **A V3-style direct-sampling dongle loses sensitivity
+   fast below ~2–3 MHz — the AM / MF band.** (Consistent with V3-style input coupling; mechanism not examined.)
+3. **3 → 14 MHz: −5.9 dB, NOT yet attributed** — the source's own shape below 25 MHz is not measured well (09-24: 6 dB scatter in
+   1–10 MHz). A tinySA read of the source 0.5–15 MHz (tinySA flat there) separates it.
+
+Source-off reference not taken: the converter floor (≈ −80 dBFS/bin) is 25–30 dB below these levels.
