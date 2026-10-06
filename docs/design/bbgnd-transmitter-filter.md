@@ -3,6 +3,10 @@
 *Design, 2026-10-06 (Bob: "go ahead with the design page, run bbgnd on gt"). Nothing here is built yet. Inputs are
 measured. The model and its expected gains are derived, and the validation in §5 is what decides them.*
 
+> **Vocabulary (Bob, 2026-10-06):** what this page calls a transmitter's clock is a **SigClock**, the clock behind one
+> observable signal (ch19 PN511 here). What the filter publishes is a **SigNetCorr**. A clock's own estimate is a
+> **SigLocalCorr**. The payload is `BBG-SIGCORR`, formerly `BBG-TXC`. GLOSSARY *SigClock*.
+
 ## 1 · Why bbgnd needs a filter
 
 Last night's FoB0 ↔ FoB1 run (`docs/measurements/2026-10-06-fob0-fob1-pn511-common-view-overnight.md`) gives the
@@ -61,7 +65,7 @@ y[s,j,k] = θ[j](t_k) + d[s,j]/c + b[s,j] + c[s](t_k) + e[s,k] + n[s,j,k]      (
 
 ## 4 · Outputs
 
-- **Per transmitter,** each slot and on demand: `θ(t)`, `ρ` and their σ, as the future BBG-TXC payload. A receiving
+- **Per transmitter,** each slot and on demand: `θ(t)`, `ρ` and their σ, as the future `BBG-SIGCORR` payload, flagged as a SigNetCorr. A receiving
   clock applies it with its **own** `d/c` and its own calibrated `b`: `c[s] = y − θ − d/c − b`.
 - **Each clock's `b`** comes from times it had GNSS, either kept locally or sent privately by bbgnd. It is never
   published.

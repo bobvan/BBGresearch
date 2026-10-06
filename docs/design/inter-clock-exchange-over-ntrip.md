@@ -28,6 +28,10 @@ constant `path_i` difference between two sites is a constant in the differential
   exactly like RTK corrections".
 - What NTRIP does **not** give: authentication worth the name (v1 basic auth in clear) — so §5.
 
+> **Renamed 2026-10-06 (Bob):** the correction payload is `BBG-SIGCORR`, which carries a **SigNetCorr** (from bbgnd) or a
+> **SigLocalCorr** (from a clock), flagged. It was `BBG-TXC`. It corrects a **SigClock**, the clock behind one observable
+> signal, not a whole transmitter. GLOSSARY *SigClock*.
+
 ## 3 · Message types — RTCM 3 proprietary block, used ONLY on our own caster
 
 RTCM 3 message types are 12-bit; **4001–4095 is the proprietary block, assigned by RTCM SC-104 to companies** (several
@@ -41,7 +45,7 @@ Draft payload (one proprietary type, sub-typed; all times GPS, all values intege
 | sub-type | name | fields |
 |---|---|---|
 | 1 | **BBG-OBS** | reporter id; GPS epoch (s + ns); arm id (kind + transmitter id: ATSC channel + FCC facility id, FM/AM frequency + call, PN511/pilot/comb/EXTTS); value z (ns, LSB 0.1 ns, signed 40-bit); σ (ns); reporter clock class (local GNSS / remote GNSS / remote holdover / local holdover); flags (calibrated path? watermark proven?) |
-| 2 | **BBG-TXC** | transmitter id; GPS epoch; clock offset vs UTC-via-GPS (ns); rate (ppb, LSB 0.001); σ_offset, σ_rate; reporter id and class; validity (s) |
+| 2 | **BBG-SIGCORR** | transmitter id; GPS epoch; clock offset vs UTC-via-GPS (ns); rate (ppb, LSB 0.001); σ_offset, σ_rate; reporter id and class; validity (s) |
 | 3 | **BBG-HB** | reporter id; GPS epoch; code version (git describe hash, 7 hex); executive phase; EXTINT age; arm count |
 
 Positions are **never** carried (RTCM 1005/1006 station coordinates included) — a NEVER row; site labels only.
@@ -49,16 +53,16 @@ Positions are **never** carried (RTCM 1005/1006 station coordinates included) �
 ## 4 · Where it lives in the process structure
 
 - **`bbgad@exchange-out`** subscribes to bbgld's state (arm innovations/biases, executive phase) and publishes BBG-OBS /
-  BBG-TXC / BBG-HB frames to this clock's mountpoint; optionally relays the receiver's raw MSM.
-- **`bbgad@exchange-in`** is an NTRIP client of the peers' mountpoints; it turns BBG-TXC into `observe_tx` on the matching
+  BBG-SIGCORR / BBG-HB frames to this clock's mountpoint; optionally relays the receiver's raw MSM.
+- **`bbgad@exchange-in`** is an NTRIP client of the peers' mountpoints; it turns BBG-SIGCORR into `observe_tx` on the matching
   arm (the KF already has the measurement model: H picks `tx_i` alone, because the peer's path is not ours) and BBG-OBS into
   logged common-view pairs; it reports path health (age per peer).
 - **The caster** runs on a homelab host both sites can reach; later, `bbgnd` subscribes to every mountpoint and publishes
-  its network solution as BBG-TXC on its own.
+  its network solution as BBG-SIGCORR on its own.
 
 ## 5 · Trust (ties to the NTS page)
 
-A corrections stream is an attack surface: a forged BBG-TXC moves a clock in outage. So: **NTRIP v2 over TLS** to the
+A corrections stream is an attack surface: a forged BBG-SIGCORR moves a clock in outage. So: **NTRIP v2 over TLS** to the
 caster, client and server certificates from the same private CA that pins NTS (`certset`), and the KF treats remote
 reports as an arm — gated by the RECOVER-style consistency check, never applied blindly. Plain-text NTRIP v1 only on the lab
 LAN during bring-up.
@@ -66,7 +70,7 @@ LAN during bring-up.
 ## 6 · First step
 One caster, two mountpoints (MadHat, NewHat), BBG-HB only — prove the path, its latency and its health reporting before any
 payload that can move a clock. Then BBG-OBS for the arms both sites share (NTP is useless for this; PN511/pilot when NANO1
-is on the TV feed), logged as common-view pairs; BBG-TXC into the KF last.
+is on the TV feed), logged as common-view pairs; BBG-SIGCORR into the KF last.
 
 ## 7 · PePPAR-Fix's answer (2026-10-05) — what to reuse, and one collision already known
 
@@ -123,7 +127,7 @@ the satellite. Peers exchange only SSR-style **transmitter states**. Only bbgnd 
 |---|---|---|
 | raw GNSS MSM (1077…) | **yes, to metres** | anyone with broadcast ephemerides can solve for position from pseudoranges |
 | raw per-SoOP arrivals `z_i = tx_i + d_i/c + rx_i + clk` | **yes** | public licence records give the transmitter positions. Differences `z_i − z_j` are TDOAs, so three transmitters with angular spread give a **multilateration fix**. This is the positioning corollary, used against the sender. How well depends on the sender's HDOP: co-sited full-power towers reveal almost nothing, and scattered LPTV reveals a lot. |
-| transmitter-clock correction BBG-TXC `c_i` | **no** | it is a property of the transmitter. The sender removed its own `d_i/c` before sending, and nothing in `c_i` is a function of where the sender is |
+| transmitter-clock correction BBG-SIGCORR `c_i` | **no** | it is a property of the transmitter. The sender removed its own `d_i/c` before sending, and nothing in `c_i` is a function of where the sender is |
 | per-satellite clock offset (CGGTTS `REFSYS`-style: my clock − GPS time, per SV, geometry removed with my own position) | **no** | the time community's position-free form of GNSS common view. Exchange this, **never** the header that carries coordinates |
 | heartbeat (BBG-HB) | no | reporter label, GPS stamp, phase, code version, arm count (checked against `rtcm1313.hb_encode`) |
 | NTRIP sourcetable `STR` | no | `bbgnd_caster` writes lat/lon `0.00` and no country (checked). Keep it that way; a standard caster fills them in |
@@ -133,12 +137,12 @@ the satellite. Peers exchange only SSR-style **transmitter states**. Only bbgnd 
 1. **Clock → bbgnd, private.** Raw GNSS MSM and raw SoOP arrivals go to a **per-clock upload mount that only bbgnd may
    read**. bbgnd holds every site's surveyed position, which is the trust Bob described. It is a NEVER row for the repo
    and stays on bbgnd's host.
-2. **bbgnd → metro, public to members.** bbgnd runs the network solve and publishes **BBG-TXC transmitter states** for the
+2. **bbgnd → metro, public to members.** bbgnd runs the network solve and publishes **BBG-SIGCORR transmitter states** for the
    metro. It may also publish **per-clock offsets** (clock X − UTC via GPS), which are position-free, so a clock can see
    where its peers stand without seeing where they are.
 3. **Clock in outage.** It applies `c_i` to its own arrivals, using its **own** position, which it knows: `clk_A = z_A,i −
    c_i − d_A,i/c − rx_A,i`. This carries the same information as direct common view with a GNSS-good B. A loses nothing.
-4. **Peer to peer, optional.** A clock may publish its **own** BBG-TXC, computed with its own position. That is still
+4. **Peer to peer, optional.** A clock may publish its **own** BBG-SIGCORR, computed with its own position. That is still
    position-free, so a metro without a bbgnd can run peer to peer.
 
 **What A gives up: auditing B.** A cannot check B's raw observations, so A depends on whoever made `c_i`. That makes bbgnd
@@ -159,7 +163,7 @@ covers it.
 **To build, in order.**
 - Caster ACLs: per-mount read rights, so upload mounts are bbgnd-only. Today `bbgnd_caster` serves any mount to any
   password holder, which is fine for heartbeat-only traffic and not for observations.
-- The BBG-TXC and per-clock-offset payloads.
+- The BBG-SIGCORR and per-clock-offset payloads.
 - Never relay MSM to a metro mount.
 
 A checklist line for any new message type: *could a receiver of this, plus public data, solve for the sender's position?*

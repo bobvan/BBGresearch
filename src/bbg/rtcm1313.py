@@ -3,14 +3,14 @@
 
 Frame: 0xD3 | 6 reserved bits + 10-bit length | payload | CRC-24Q (the RTCM 3 / Qualcomm polynomial 0x1864CFB).
 Payload: 12-bit message number (1313) | 8-bit sub-type | 8-bit sub-type version | body.
-Sub-types (docs/design/inter-clock-exchange-over-ntrip.md §3): 1 BBG-OBS, 2 BBG-TXC, 3 BBG-HB.  Only HB is defined so far.
+Sub-types (docs/design/inter-clock-exchange-over-ntrip.md §3): 1 BBG-OBS, 2 BBG-SIGCORR (was BBG-TXC: a SigNetCorr or SigLocalCorr, flagged), 3 BBG-HB.  Only HB is defined so far.
 Bodies are fixed-layout big-endian (struct), version-tagged, parsed by us -- pyrtcm returns type + raw payload, which is
 all we rely on (PePPAR-Fix's production pattern).  Positions are never encoded (a NEVER row).
 """
 import struct
 
 MSG = 1313
-SUB_OBS, SUB_TXC, SUB_HB = 1, 2, 3
+SUB_OBS, SUB_SIGCORR, SUB_HB = 1, 2, 3
 PHASES = ["COLD", "ACQUIRE", "STEADY", "HOLDOVER", "RECOVER", "CALIBRATE"]
 
 

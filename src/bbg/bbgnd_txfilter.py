@@ -72,7 +72,7 @@ def load(path, prep="raw", train_slots=None):
 class TxFilter:
     """State: per channel [theta, omega] then per non-reference site and channel b.  Plain numpy KF, one update per slot
     with a block R carrying the per-site shared term."""
-    def __init__(self, chans, sites, ref, omega0=None, q_theta=1.0, q_omega=1e-6, q_b=1e-3, sig_n=None, sig_e=None, sig_c=10.0, b_init=None):
+    def __init__(self, chans, sites, ref, omega0=None, q_theta=1.0, q_omega=1e-6, q_b=1e-3, sd_n=None, sd_e=None, sd_c=10.0, b_init=None):
         self.chans, self.sites, self.ref = list(chans), list(sites), ref
         self.nb = [s for s in sites if s != ref]
         J = len(self.chans); self.n = 2 * J + J * len(self.nb)
@@ -81,7 +81,7 @@ class TxFilter:
             self.P[2 * j + 1, 2 * j + 1] = 1e4 if omega0 is None else 25.0       # ns/s; a rate prior of 5 ppb when given
             if omega0 is not None: self.x[2 * j + 1] = omega0[self.chans[j]]
         self.q_theta, self.q_omega, self.q_b = q_theta, q_omega, q_b
-        self.sig_n = sig_n or {s: 100.0 for s in sites}; self.sig_e = sig_e or {s: 100.0 for s in sites}; self.sig_c = sig_c
+        self.sd_n = sd_n or {s: 100.0 for s in sites}; self.sd_e = sd_e or {s: 100.0 for s in sites}; self.sd_c = sd_c
         self.t = None
         # b SEEDED FROM THE TRAINING MODE, not the first look (2026-10-06, measured): FoB0's ch24 arrival is bimodal and the
         # first slot happened to be the minority (echo) mode, so every majority observation then read as a -5.9 us outlier.
@@ -110,7 +110,7 @@ class TxFilter:
         for r, ch in enumerate(chs):
             j = self.chans.index(ch); Hm[r, 2 * j] = 1.0
             if site != self.ref: Hm[r, self.ib(site, j)] = 1.0
-        Rm = np.eye(len(chs)) * self.sig_n[site] ** 2 + np.ones((len(chs), len(chs))) * (self.sig_e[site] ** 2 + self.sig_c ** 2)
+        Rm = np.eye(len(chs)) * self.sd_n[site] ** 2 + np.ones((len(chs), len(chs))) * (self.sd_e[site] ** 2 + self.sd_c ** 2)
         return Hm, Rm
 
     def unwrap(self, site, ch, y):
@@ -147,7 +147,7 @@ class TxFilter:
         if not chs: return None, None
         z = np.array([self.unwrap(site, c, obs[c]) for c in chs])
         Hm, Rm = self.rows(site, chs); r = z - Hm @ self.x
-        Rm = Rm - np.ones_like(Rm) * self.sig_c ** 2            # c is what we estimate, not noise
+        Rm = Rm - np.ones_like(Rm) * self.sd_c ** 2            # c is what we estimate, not noise
         S = Hm @ self.P @ Hm.T + Rm
         keep = np.ones(len(chs), bool)
         sd = np.sqrt(np.diag(S))
@@ -234,7 +234,7 @@ def fit_params(data, ref, held, train, omega0):
     for sn in (30.0, 80.0, 150.0):
         for se in (50.0, 100.0, 150.0, 250.0):
             for qw in (1e-7, 1e-6, 1e-5):
-                p = {"sig_n": {s: sn for s in data}, "sig_e": {s: se for s in data}, "q_omega": qw, "q_theta": 1.0}
+                p = {"sd_n": {s: sn for s in data}, "sd_e": {s: se for s in data}, "q_omega": qw, "q_theta": 1.0}
                 f, _, nis, _ = run(data, ref, held, train, params=p, omega0=omega0)
                 score = abs(math.log(max(nis, 1e-9)))
                 if best is None or score < best[0]: best = (score, p, nis)
@@ -249,7 +249,7 @@ def _selftest():
         t = k * SLOT; e0, e1 = rng.normal(0, 120), rng.normal(0, 120)
         data["FoB0"][7463541 + k] = {c: (th[c] + om[c] * t + b0[c] + e0 + rng.normal(0, 60)) % H for c in om}
         data["FoB1"][7463541 + k] = {c: (th[c] + om[c] * t + e1 + rng.normal(0, 60)) % H for c in om}
-    p = {"sig_n": {"FoB0": 60.0, "FoB1": 60.0}, "sig_e": {"FoB0": 120.0, "FoB1": 120.0}, "q_omega": 1e-7, "q_theta": 1.0}
+    p = {"sd_n": {"FoB0": 60.0, "FoB1": 60.0}, "sd_e": {"FoB0": 120.0, "FoB1": 120.0}, "q_omega": 1e-7, "q_theta": 1.0}
     f, res, nis, _ = run(data, "FoB1", "FoB0", 40, params=p, omega0=om)
     c = np.array([r[1] for r in res]); s = np.array([r[2] for r in res])
     rsd = np.median(np.abs(c - np.median(c))) * 1.4826; cov = np.mean(np.abs(c) <= s)
@@ -259,7 +259,7 @@ def _selftest():
     f2, res2, _, _ = run(data, "FoB1", "FoB0", 40, params=p, coast=15, omega0=om)
     c2 = np.array([r[1] for r in res2]); assert np.median(np.abs(c2)) < 300, np.median(np.abs(c2))
     # the COVERAGE check must be able to FAIL: a filter that ignores the shared per-session term claims too small a sigma
-    pb = {**p, "sig_e": {"FoB0": 0.0, "FoB1": 0.0}}
+    pb = {**p, "sd_e": {"FoB0": 0.0, "FoB1": 0.0}}
     _, res3, _, _ = run(data, "FoB1", "FoB0", 40, params=pb, omega0=om)
     cov3 = np.mean(np.abs(np.array([r[1] for r in res3])) <= np.array([r[2] for r in res3]))
     assert cov3 < 0.45, f"coverage {cov3:.2f} with the shared term ignored -- the check cannot fire"
@@ -281,7 +281,7 @@ if __name__ == "__main__":
     om = {int(k): float(v) for k, v in (x.split(":") for x in a.omega.split(","))} if a.omega else None
     data = {s.split("=")[0]: load(s.split("=")[1], a.prep, a.train) for s in a.site}
     p, nis = fit_params(data, a.ref, a.withhold, a.train, om)
-    print(f"fitted on {a.train} training slots: sig_n {list(p['sig_n'].values())[0]:g}, sig_e {list(p['sig_e'].values())[0]:g}, "
+    print(f"fitted on {a.train} training slots: sd_n {list(p['sd_n'].values())[0]:g}, sd_e {list(p['sd_e'].values())[0]:g}, "
           f"q_omega {p['q_omega']:g}  (training NIS/obs {nis:.2f})")
     _, res, _, g = run(data, a.ref, a.withhold, a.train, params=p, omega0=om, coast=a.coast)
     print(summarise(res, f"prep={a.prep} coast={a.coast}") + f"  gated {g}")

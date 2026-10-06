@@ -360,6 +360,20 @@ anything before 2026-09-22 is NewHat, and between 09-22 and 09-27 is MadHat.
 
 Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the reasoning.
 
+- **SigClock · SigLocalCorr · SigNetCorr** — DECIDED (Bob, 2026-10-06). **"Sig" = signal, as in SoOP, and never sigma.**
+  Code that meant sigma by `sig_*` was renamed to `sd_*` the same day.
+  - **SigClock:** the clock behind **one observable signal**, its phase and rate against UTC via GPS. Named per signal,
+    not per transmitter, because one transmitter can carry several observables on different clocks. ch22's field timing
+    was measured ~1.17 ppm slow while its pilot was found within ~70 ppb of nominal on another day. So ch24 PN511 and ch24
+    pilot are **two SigClocks** until measured to share a reference, the same discipline as common-reference structure.
+  - **SigLocalCorr:** a BBG clock's own correction for a SigClock, from its own observations. Usable when bbgnd is
+    unreachable.
+  - **SigNetCorr:** bbgnd's correction for a SigClock, from every contributing clock. It replaces both "network
+    estimate" and "transmitter correction", which named one thing twice.
+  - **On the wire,** both travel as the 1313 sub-type `BBG-SIGCORR` (was `BBG-TXC`), with a local/network flag.
+  - **In running text:** "sig clock", "local sig correction", "network sig correction".
+  - **"Tracking" is deliberately NOT used for this:** to a GNSS reader it means a receiver's signal-tracking loops.
+  - `docs/design/bbgnd-transmitter-filter.md`, `docs/design/inter-clock-exchange-over-ntrip.md`.
 - **Stable-enough vs strong-enough** — the ledger's founding distinction. A signal's *level*
   and its *timing usability* are independent axes and can move in opposite directions:
   measured across one sunset, the AM band gained **2.4 dB of median SNR while losing 38 % of

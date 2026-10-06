@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """bbgnd -- the BBG network daemon, PROTOTYPE (runs on gt beside bbgnd_caster).
+Vocabulary (Bob, 2026-10-06; GLOSSARY *SigClock*): each signal watched is a SigClock; bbgnd's estimate of it is its SigNetCorr.
 
 Two things today, both shown on a web page like bbgld's (http://gt:8788/):
   * CLOCKS it has heard from: every mount in the caster's sourcetable is pulled and its 1313 heartbeat decoded (who,
@@ -150,7 +151,7 @@ def solve(a, cache):
         rs = [r for st in stats.values() for r in st.get(ch, {}).get("rates", [])][-60:]
         rate = float(np.median(rs)) if len(rs) >= 5 else DEFAULT_RATE.get(ch)
         if rate is not None: prior[ch] = -rate                  # y units: a SLOW station advances y
-    p = {"sig_n": {k: 150.0 for k in data}, "sig_e": {k: 250.0 for k in data}, "q_omega": 1e-5, "q_theta": 1.0}
+    p = {"sd_n": {k: 150.0 for k in data}, "sd_e": {k: 250.0 for k in data}, "q_omega": 1e-5, "q_theta": 1.0}
     f = T.TxFilter(chans, list(data), a.ref, omega0=prior if len(prior) == len(chans) else None,
                    b_init=T.b_modes(data, a.ref, len(keep)), **p)
     t0 = keep[0]; gated = 0; nobs = 0
@@ -168,7 +169,7 @@ def solve(a, cache):
             watch.append({"clock": name, "site": a.site.get(name, ""), "age_s": None if st["last"] is None else now - st["last"],
                           "det_hour": st["det_hour"], "n_hour": st["n_hour"], "peak": st["peak"],
                           "b_ns": None if name == a.ref else float(f.x[f.ib(name, j)])})
-        sig.append({"name": f"ATSC ch{ch}", "observable": "PN511 field sync", "channel": ch,
+        sig.append({"name": f"ATSC ch{ch} · PN511", "observable": "field sync (one SigClock per observable signal)", "channel": ch,
                     "rate_ppb": -float(f.x[2 * j + 1]), "rate_sd_ppb": float(np.sqrt(f.P[2 * j + 1, 2 * j + 1])),
                     "phase_sd_ns": float(np.sqrt(f.P[2 * j, 2 * j])), "prior_ppb": None if ch not in prior else -prior[ch], "watching": watch})
     with LOCK:
@@ -218,9 +219,9 @@ ul{margin:0;padding-left:18px;color:var(--mut);font-size:12px}
 <p>Every clock publishing a heartbeat through the caster. A clock is live if its last heartbeat is under 30 s old.</p>
 <div class=wrap><table><thead><tr><th>clock</th><th>site</th><th>status</th><th>last heard</th><th>delivery</th>
 <th>phase</th><th>GNSS age</th><th>arms</th><th>code</th></tr></thead><tbody id=clocks></tbody></table></div>
-<h1>signals watched <span id=solve class=pill></span></h1>
-<p>Each transmitter's clock as estimated from every clock's observations. Rate is against UTC via GPS; negative means the station runs slow.</p>
-<div class=wrap><table><thead><tr><th>signal</th><th>rate</th><th>phase &plusmn;</th><th>seen by</th></tr></thead><tbody id=sigs></tbody></table></div>
+<h1>SigClocks watched <span id=solve class=pill></span></h1>
+<p>A SigClock is the clock behind one observable signal. Its SigNetCorr is bbgnd's estimate from every contributing clock's observations. Rate is against UTC via GPS; negative means the clock runs slow.</p>
+<div class=wrap><table><thead><tr><th>SigClock</th><th>SigNetCorr rate</th><th>phase &plusmn;</th><th>observed by</th></tr></thead><tbody id=sigs></tbody></table></div>
 <h1>notes</h1><ul id=notes></ul>
 <script>
 const f=(v,d)=>v===null||v===undefined?'&mdash;':(+v).toFixed(d);
