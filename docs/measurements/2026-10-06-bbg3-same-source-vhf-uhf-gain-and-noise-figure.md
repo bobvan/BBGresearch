@@ -46,7 +46,7 @@ gains at 301/521 MHz), so **the floors are BBG3's**. Receiver-only floor at 49.6
 ## BBG2 through the same path (2026-10-06 01:13–01:16Z)
 
 BBG2 swapped in for BBG3 (USB swap → igc reset 20:08:21 local → SDP0 re-armed 01:13:45Z; the injected levels of 00:49Z reused —
-same source frequency, same path, same pad). **Registered** in `radios.json` (R820T, product 'RTL2838UHIDIR', serial read back).
+same source frequency, same path, same pad). (Already registered as `rtl-BBG2`, 'RTL-SDR V3 (2022)' — an earlier line here said 'registered', from a duplicate entry made by misreading the registry's structure; merged.)
 
 **Direct-sampling branch, with the comb's own HF lines as the stimulus** (no generator needed): `direct=2` LIVE at 3.75 / 5 / 6.25 /
 10 MHz (67 / 13 / 59 / 11 codes; peak 0.40 at 3.75 MHz with a line mid-passband), `direct=1` stuck at 1 code everywhere → **Q wired,
@@ -126,7 +126,14 @@ band before the 2 MHz decimation — was probably clipping more than the output 
 
 Source-off reference not taken: the converter floor (≈ −80 dBFS/bin) is 25–30 dB below these levels.
 
-## BBG1 direct sampling (Q) through the same 46 dB noise chain (2026-10-06 01:56–01:58Z) — per-UNIT, not per-model
+## BBG1 direct sampling (Q) through the same 46 dB noise chain (2026-10-06 01:56–01:58Z) — unit OR production revision
+
+> ⚠ **Corrected 2026-10-06 02:5xZ (Caleb).** This section first concluded "per-UNIT, not per-model" from BBG1 and BBG2 sharing a tuner
+> and a USB product string. The registry (`tools/radios.json`, which I misread by searching its top level instead of its `devices`
+> section) records **BBG2 as an RTL-SDR V3 bought in 2022 and BBG1 as an RTL-SDR Blog unit from 2026** — four production years apart
+> behind an identical 'RTL2838UHIDIR' descriptor. So the 12 dB MF difference is **unit-to-unit OR a board revision** between those
+> vintages; the data cannot say which. What stands: the MF response must be MEASURED for each dongle, never inferred from the USB
+> descriptor or the tuner chip.
 
 BBG1 swapped in for BBG2 (serial read back; blacklist holds), same chain, same source (corrected with the 01:5xZ source readings;
 `~/combprove/dspassband-BBG1-on-*.json`). In-capture shape 4–14 MHz = the RTL2832 filter again (−0.8 / −2.5 / −4.5 dB at the edges).
@@ -139,9 +146,8 @@ BBG1 swapped in for BBG2 (serial read back; blacklist holds), same chain, same s
 
 - **Above 6 MHz the two agree within ~1 dB; below, BBG1 is up to 12 dB more sensitive** — nearly flat to ~1 MHz (−6 dB), −14 dB at
   0.5 MHz, where BBG2 is −18 / −26 dB.
-- **Same tuner (R820T), same USB product string ('RTL2838UHIDIR'), 12 dB different at MF** → the input high-pass is a property of the
-  individual board (components or an undeclared board revision), not of the model. **MF/HF direct-sampling response must be measured
-  PER UNIT.** Consistent with Survey's NESDR1-hotter-than-BBG0 at MF (2026-09-27).
+- **Same tuner (R820T), same USB product string ('RTL2838UHIDIR'), 12 dB different at MF** — but different vintages (V3 2022 vs Blog
+  2026, see the correction above), so unit OR revision. **MF/HF direct-sampling response must be measured for each dongle.** Consistent with Survey's NESDR1-hotter-than-BBG0 at MF (2026-09-27).
 - Shared artefact: both curves step ~+1.5 dB between 10 and 11 MHz identically → from the source reading both corrections share;
   read each point as ±1 dB.
 - BBG1 touched the rails at 2–3 MHz (peak 1.05, 8×10⁻⁸ of samples): if anything its MF response is slightly UNDER-stated here.

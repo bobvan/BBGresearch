@@ -30,8 +30,8 @@
    "kind": "rtl",
    "lock": ".radio-rtl-BBG2.lock",
    "direct_branch": 2,
-   "direct_branch_basis": "assumed: RTL-SDR V3, Q branch per model (direct-sampling variant)",
-   "desc": "RTL-SDR V3 (2022) -- unplugged 2026-09-15. Better for marginal direct-sampling work (6 dB more comb, cleaner control) but NOT uniquely capable: BBG0 measured +40.0 dB comb ON/OFF and 0.998 fringe coherence in direct sampling. It is the tuner bypass, not the vintage."
+   "direct_branch_basis": "MEASURED 2026-10-06 01:13Z TimeHat: adcsweep with the 1.25 MHz PEROUT comb as stimulus -- direct=2 LIVE at 3.75/5/6.25/10 MHz (67/13/59/11 codes), direct=1 stuck at every tune. (Was 'assumed: RTL-SDR V3, Q branch per model'.) Read back on TimeHat 2026-10-06: R820T, product 'RTL2838UHIDIR' (same string as BBG1); used for direct sampling at 10 MHz in Sept (injector-level-budget) so a branch is wired, but WHICH one is not recorded -- measure with a stimulus (adcsweep + generator), never infer from BBG1",
+   "desc": "RTL-SDR V3 (2022) -- unplugged 2026-09-15. Better for marginal direct-sampling work (6 dB more comb, cleaner control) but NOT uniquely capable: BBG0 measured +40.0 dB comb ON/OFF and 0.998 fringe coherence in direct sampling. It is the tuner bypass, not the vintage. | Back in service on TimeHat 2026-10-06 (serial read back): characterised -- see docs/measurements/2026-10-06-bbg3-same-source-vhf-uhf-gain-and-noise-figure.md."
   },
   "usrp": {
    "kind": "uhd",
@@ -97,22 +97,14 @@
    "kind": "generator",
    "lock": ".radio-fgen.lock",
    "desc": "Koolertron 60 MHz dual-channel DDS function generator (FY6900-60M class): square <=7 ns edge, duty 0.01-99.99 % in 0.01 % steps, sine to 60 MHz, AM/FM/PM/PWM; USB-serial CH340 (1a86:7523) at /dev/serial/by-id/usb-1a86_USB_Serial-if00-port0, ASCII protocol 115200 (UVE/RMF/WMF/WMA/WMD). NOT a receiver -- a SOURCE; hold it for the duration of any run whose levels depend on its setting, since a setting is state. Plugged into MadHat 2026-10-04 11:34Z in the TICC's port (Bob). docs/reference/lab-instruments.md"
+  },
+  "pluto-03df67c2": {
+   "kind": "pluto",
+   "lock": ".radio-pluto-03df67c2.lock",
+   "resource": "usb:0456:b673 serial=03df67c2125326153ed76fca1a4b3e0d26 / ip:192.168.2.1 (RNDIS, TimeHat eth2 192.168.2.10)",
+   "desc": "PlutoSDR clone, 'Rev.B (Z7010-AD9363A)', firmware v0.39-dirty (clone vendor build 2025-10-09, UTC+8). Two USB ports: CH340 console UART + the ADI gadget (iio + RNDIS + mass storage).",
+   "range": "RX 70 MHz - 6 GHz, TX 46.9 MHz - 6 GHz since 2026-10-06 02:33Z via U-Boot attr_name=compatible attr_val=ad9364 (AD9363A spec is 325 MHz - 3.8 GHz; extended range runs the chip outside its datasheet). REVERT: fw_setenv attr_val ad9363a (or fw_setenv attr_name / attr_val with no value), reboot.",
+   "traps": "gain_control_mode defaults to slow_attack (AGC) -- set manual before any level work; xo_correction 40000000 (untrimmed, +/-200 ppm settable); SSH host keys regenerate every boot (RAM rootfs) -- do not pin them; draws enough current to trip TimeHat's 3 A supply (21:24:18 over-current on all ports)"
   }
- },
- "rtl-BBG2": {
-  "kind": "rtl",
-  "lock": ".radio-rtl-BBG2.lock",
-  "direct_branch": 2,
-  "direct_branch_basis": "MEASURED 2026-10-06 01:13Z TimeHat: adcsweep with the 1.25 MHz PEROUT comb as stimulus -- direct=2 LIVE at 3.75/5/6.25/10 MHz (67/13/59/11 codes), direct=1 stuck at every tune. Registered 2026-10-06: R820T, product 'RTL2838UHIDIR' (same string as BBG1); used for direct sampling at 10 MHz in Sept (injector-level-budget) so a branch is wired, but WHICH one is not recorded -- measure with a stimulus (adcsweep + generator), never infer from BBG1",
-  "hf_tuner": false,
-  "desc": "RTL-SDR (R820T), EEPROM serial BBG2; history: injector level-budget curve (direct sampling, 10 MHz, Sept), on the bench 09-11 and 09-22/23. Characterisation on TimeHat from 2026-10-06."
- },
- "pluto-03df67c2": {
-  "kind": "pluto",
-  "lock": ".radio-pluto-03df67c2.lock",
-  "resource": "usb:0456:b673 serial=03df67c2125326153ed76fca1a4b3e0d26 / ip:192.168.2.1 (RNDIS, TimeHat eth2 192.168.2.10)",
-  "desc": "PlutoSDR clone, 'Rev.B (Z7010-AD9363A)', firmware v0.39-dirty (clone vendor build 2025-10-09, UTC+8). Two USB ports: CH340 console UART + the ADI gadget (iio + RNDIS + mass storage).",
-  "range": "RX 70 MHz - 6 GHz, TX 46.9 MHz - 6 GHz since 2026-10-06 02:33Z via U-Boot attr_name=compatible attr_val=ad9364 (AD9363A spec is 325 MHz - 3.8 GHz; extended range runs the chip outside its datasheet). REVERT: fw_setenv attr_val ad9363a (or fw_setenv attr_name / attr_val with no value), reboot.",
-  "traps": "gain_control_mode defaults to slow_attack (AGC) -- set manual before any level work; xo_correction 40000000 (untrimmed, +/-200 ppm settable); SSH host keys regenerate every boot (RAM rootfs) -- do not pin them; draws enough current to trip TimeHat's 3 A supply (21:24:18 over-current on all ports)"
  }
 }
