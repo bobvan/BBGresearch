@@ -1025,9 +1025,24 @@ def kf_loop(serial, fake, ex, obs_server, steering, ckpt):
         hsd[0] = holdover_phase_sd(KF[0], HORIZON_S)
         rank[0] = build_queue(KF[0], ex)
 
+    def repricer():
+        # OFF THE TIMING PATH (2026-10-06): reprice() ran inside snapshot(), i.e. inside the TIM-TM2 reader loop.  With 11
+        # bias arms it took seconds on a Pi, the serial input overflowed, and BOTH hosts lost ~5 of every 11 EXTINT samples
+        # (MadHat: 12 gaps in 112 s).  It now runs here, on a COPY of the KF, and the reader only publishes what it last got.
+        import copy
+        while True:
+            try:
+                with LOCK:
+                    kc = copy.deepcopy(KF[0])
+                t0 = time.time(); h = holdover_phase_sd(kc, HORIZON_S); r = build_queue(kc, ex)
+                hsd[0], rank[0] = h, r; REPRICE["last_s"] = time.time() - t0
+            except Exception as e:
+                log(f"repricer fault: {type(e).__name__}: {e}")
+            time.sleep(5.0)
+
+    threading.Thread(target=repricer, daemon=True).start()
+
     def snapshot():
-        if time.time() >= nxt[0]:
-            reprice(); nxt[0] = time.time() + 5.0
         snapshot_all(KF[0], ex, obs_server, steering, hsd[0], rank[0], src)
         if ckpt:
             try:
@@ -1081,6 +1096,7 @@ def extint_gate(ph, floor_ns=5000.0, k_mad=20.0, jump_n=30):
         if pmad < max(floor_ns, abs(pm - med) / 100):
             return "jump"
     return "reject"
+REPRICE = {"last_s": None}                # how long the last holdover repricing took (it runs off the timing path)
 EXTLOG = [None]                          # dense per-sample CSV (every sample, never 1-in-N -- the tm2servo lesson)
 
 
@@ -1689,7 +1705,25 @@ def _selftest_unwarmable():
     print("  Q. executive: arms that can never warm (NTP, 10 ms prior) do not pin the page in ACQUIRE                    PASS")
 
 
+def _selftest_fast_sample():
+    import time as _t
+    from bbgkf import BBGKalman as _K, Arm as _A
+    KF[0] = _K([_A("extint", 15.0, bias=False)] + [_A(f"s{i}", 50.0, bias=True) for i in range(14)])
+    ex = Executive(None); GOOD.clear(); GATE["pending"].clear(); GATE.update(consecutive=0)
+    with LOCK: saved_loop = dict(STATE["loop"])
+    t0 = _t.time()
+    for i in range(20): _extint_sample(int(i % 3), 20, True, ex, None)
+    per = (_t.time() - t0) / 20
+    t1 = _t.time(); h = holdover_phase_sd(KF[0], HORIZON_S); hp = _t.time() - t1
+    assert per < 0.05, f"per-sample path {per*1e3:.0f} ms with 14 bias arms -- something heavy is back on the timing path"
+    print(f"  R. per-sample path {per*1e3:.1f} ms with 14 bias arms (repricing, off-path, {hp:.2f} s)                PASS")
+    GOOD.clear(); KF[0] = None; EDGES.clear()
+    with LOCK:                                    # 20 samples in a few ms read as 'extra-edges'; leave the loop EXACTLY as found
+        STATE["loop"].clear(); STATE["loop"].update(saved_loop)
+
+
 def _selftest():
+    _selftest_fast_sample()
     _selftest_unwarmable()
     _selftest_gate()
     _selftest_reacquire()

@@ -310,8 +310,10 @@ def holdover_phase_sd(kf, horizon_s, step_s=5.0, P=None):
         for a in soop:                       # EXTINT is gone; these keep reporting
             H = [0.0] * n; H[0] = 1.0
             H[kf.tx_index[a.name]] = 1.0; H[kf.path_index[a.name]] = 1.0
-            for _ in range(int(step_s)):     # once a second
-                P = _cov_update(P, n, H, a.sigma_ns ** 2)
+            # k updates with the same H and no predict between them are EXACTLY one update at R/k.  Doing them one at a
+            # time made this cost ~5x more, and at 11 bias arms (MadHat 2026-10-06) the repricing took seconds on a Pi.
+            k = max(1, int(step_s))
+            P = _cov_update(P, n, H, a.sigma_ns ** 2 / k)
     return math.sqrt(max(P[0][0], 0.0))
 
 
