@@ -135,3 +135,14 @@ and arithmetic (15 dB first, stepped, VHF checked; a UHF-only injector branch as
 `fob1-rf-chain-configuration.md`, run9 section. The antenna-leg pad is a per-site, per-band quantity, which is the case
 for making it a settable element of the watermark chain rather than a fixed part.
 
+## Tuner-only receivers, 2026-10-04: the comb's spectral shaping is not optional
+
+Two measurements a few hours apart on NANO1 (NESDR Nano 3, tuner-only) on MadHat with the 13 dB comb pad set for
+BBG1's direct-sampling MF rail. **Terminated** (Caleb, 00:44Z): the comb alone drives the converter to **0.88 of full
+scale at 50 MHz and 0.80 at 100 MHz** at gain 29.7, against 0.19 at 519 MHz. **With Bob's TV antenna on** (Survey,
+run11 first light, 01:40Z): in every FM and VOR/air tune the four strongest lines are the comb itself on its 64 kHz
+raster at **+22 to +29 dB over the floor**, ADC peak 0.5–0.65; UHF is fine (ADC 0.04–0.4, 25 of 30 ATSC pilots ≥ 6 dB).
+The tuner path at VHF is far hotter than the direct path at MF, and the two pads above cannot serve both. **A
+tuner-only node needs the comb shaped — less at VHF, more at UHF — before any antenna goes near it**; a flat pad
+trades the MF rail for a VHF one. This is the antenna-leg pad decision seen from the comb's side (credit: Survey).
+

@@ -1,0 +1,302 @@
+#!/usr/bin/env python3
+"""bbgad@pn511 -- ATSC 1.0 field-sync (PN511) arrival as a SoOP arm, timed against the PHC through an R1 session.
+
+WHY AN R1 SESSION.  A dongle does not timestamp, host time is ~0.5 ms (run11), and at UHF the i210 comb is past its
+sawtooth crossover (dominant order M ~ 4 at 519 MHz), so neither gives a UHF capture an epoch.  bbgld's `seq` items run
+ONE continuous read_async session  HF 5 MHz -> ATSC chN -> HF 5 MHz:  the HF comb (carrier-dominant there) fixes the PHC
+comb epoch at both ends, and the ATSC segment is placed on that grid by the shared sample count.  MEASURED 2026-10-05 on
+BBG3: each retune shifts the sample timeline by a constant ~1.0 us (+-5 ns run to run) -- it goes into this arm's bias.
+
+THE OBSERVABLE.  Odd comb harmonics fix the epoch only mod T/2 = 15.625 us (a half-period shift flips every odd line's
+sign, which is absorbed by the LO phase).  So each field's arrival is known in PHC time mod 15.625 us.  The station emits
+fields at t0 + N*T_field, T_field = 313*832/RS EXACTLY; the global field number N comes from host time (24 ms period >>
+1 ms host error).  y = (arrival - N*T_field) mod 15.625 us is then the station field clock's phase against the PHC,
+constant within a capture (checked: per-field scatter), drifting slowly with the station's rate offset.  It is UNWRAPPED
+across sessions (per-channel state persisted), which needs |rate offset| < ~3e-8 at a 240 s cadence -- true of the
+GPS-disciplined exciters the pilot ADEV implies.  The unknown integer cell and every fixed delay (retune shift, UHF vs HF
+chain delay, station's own epoch) are constants: the arm's bias.  Arm observation z = -y_unwrapped (EXTINT's sign
+convention: PHC ahead => negative).  Sigma = per-field MAD / sqrt(fields), floored.
+
+Conventions PINNED two ways on 2026-10-05: real-data closure (no-retune halves close to +-12 ns; the non-mirror sign
+choices miss by +-410 ns/s or +-2 us) leaves a MIRROR pair, and a synthetic comb with a known delay breaks the tie: the
+estimator returns tau = +delay, and the dongle's true sample rate is fs*(1 - eps) with eps = harmonic-fit slope - 1
+(a fast sample clock makes RF lines appear LOW).  Comb reference in session time = s/(fs*(1-eps)) + tau.
+
+    bbgad_pn511.py --state /var/lib/bbgld/pn511-state.json        bbgad_pn511.py --selftest
+"""
+import argparse, glob, json, os, socket, sys, time
+from fractions import Fraction
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__)); TOOLS = os.path.normpath(os.path.join(HERE, "..", "..", "tools"))
+sys.path.insert(0, HERE); sys.path.append(TOOLS)       # TRANSITIONAL: pn511_core lives in tools/ (Survey's)
+VERSION = "2026-10-05"
+F0 = 32000.0; HALF = 1.0 / 64000.0; HALFF = Fraction(1, 64000)
+T_FIELD = Fraction(313 * 832 * 286, 4500000 * 684)     # 24.1972 ms, exact
+EPOCH_MAX_HZ = 62.5e6                                   # comb carrier-dominant below 1/(2*8 ns): the epoch tune must sit under it
+T_EPOCH = 1791200000                                    # fixed integer origin for the global field count (host time)
+
+
+def u8(path):
+    u = np.fromfile(path, dtype=np.uint8).astype(np.float32)
+    return (((u[0::2] - 127.5) + 1j * (u[1::2] - 127.5)) / 127.5).astype(np.complex128)
+
+
+def comb_lines(x, fs, fc, nfft=1 << 21, search=400.0, min_snr=15.0):
+    nfft = min(nfft, 1 << int(np.floor(np.log2(x.size))))
+    X = np.fft.fft(x[:nfft] * np.hanning(nfft)); P = np.abs(X) ** 2; L = np.log(P + 1e-30); b = fs / nfft
+    out = []
+    for n in range(int(np.ceil((fc - 0.4 * fs) / F0)), int((fc + 0.4 * fs) / F0) + 1):
+        if n % 2 == 0: continue
+        i0 = int(round((n * F0 - fc) / b)); k = int(search / b); win = np.arange(i0 - k, i0 + k + 1) % nfft
+        j = int(np.argmax(P[win])); a, bb, c = L[win[max(j - 1, 0)]], L[win[j]], L[win[min(j + 1, len(win) - 1)]]
+        den = a - 2 * bb + c; d = 0.5 * (a - c) / den if den != 0 else 0.0; idx = win[j]
+        snr = 10 * np.log10(P[idx] / np.median(P[win]))
+        if snr < min_snr: continue
+        out.append((n, ((idx if idx < nfft / 2 else idx - nfft) + d) * b, float(np.angle(X[idx])) - np.pi * d * (nfft - 1) / nfft, snr))
+    return out
+
+
+def comb_epoch(x, fs, fc):
+    """(tau mod 15.625 us, eps = harmonic-fit slope - 1, n_lines).  Comb reference at sample s is s/(fs*(1-eps)) + tau."""
+    ls = comb_lines(x, fs, fc)
+    if len(ls) < 8: return None, None, len(ls)
+    n = np.array([l[0] for l in ls]); fo = np.array([l[1] for l in ls]); ph = np.array([l[2] for l in ls]); w = np.array([10 ** (l[3] / 20) for l in ls])
+    co = np.linalg.lstsq(np.vstack([n * F0, np.ones_like(n)]).T, fo + fc, rcond=None)[0]; eps = co[0] - 1
+    taus = np.linspace(0, HALF, 15625, endpoint=False)
+    t0 = taus[np.argmax(np.abs(np.exp(1j * (ph[None, :] + 2 * np.pi * (n * F0)[None, :] * taus[:, None])) @ w))]
+    tt = np.linspace(t0 - 2e-9, t0 + 2e-9, 401)
+    tau = tt[np.argmax(np.abs(np.exp(1j * (ph[None, :] + 2 * np.pi * (n * F0)[None, :] * tt[:, None])) @ w))]
+    return float(tau), float(eps), len(n)
+
+
+def field_walk(c, fs, field_t):
+    mag = np.abs(c); med = np.median(mag); mad = np.median(np.abs(mag - med)) * 1.4826; step = field_t * fs
+    k0 = int(np.argmax(mag)); j = -int(k0 // step); idx = []; sn = []
+    while True:
+        c0 = k0 + j * step
+        if c0 < 2: j += 1; continue
+        if c0 > mag.size - 3: break
+        lo, hi = max(int(c0 - 0.25 * step), 1), min(int(c0 + 0.25 * step), mag.size - 2); kk = lo + int(np.argmax(mag[lo:hi]))
+        y0, y1, y2 = mag[kk - 1], mag[kk], mag[kk + 1]; den = y0 - 2 * y1 + y2; fr = 0.5 * (y0 - y2) / den if den != 0 else 0.0
+        idx.append(kk + fr); sn.append((mag[kk] - med) / (mad + 1e-12)); j += 1
+    return np.array(idx), np.array(sn)
+
+
+def field_fold(c, step, excl=50):
+    """FOLD the correlation POWER over every whole field at the exact field period `step` (samples, at the TRUE sample rate).
+
+    WHY (MEASURED 2026-10-05, MadHat's indoor feed, NANO1): the per-field walk needs each field > 8 sigma on its own and
+    found 0/82 on ch19/24/33/34, while folding the same captures gave ch24 64-112 and ch19 27 against an empty-window
+    control of ~5 -- the field sync was weak, not absent.  The arm uses the MEAN arrival per capture anyway, so folding
+    costs it nothing it uses.  Returns dict(j0 = first-field arrival in samples (sub-sample), peak, control, K, hw)
+    where peak/control are (value - median)/MAD of the folded profile, control the best value > excl samples from the
+    peak (the empty-window control), hw the half-width at half height above the median, in samples."""
+    pw = np.abs(c) ** 2; W = int(np.floor(step)); K = int((pw.size - W - 2) // step)
+    if K < 2: return None
+    prof = np.zeros(W)
+    for k in range(K):
+        s0 = k * step; i0 = int(np.floor(s0)); fr = s0 - i0
+        prof += pw[i0:i0 + W] * (1 - fr) + pw[i0 + 1:i0 + W + 1] * fr
+    med = float(np.median(prof)); mad = float(np.median(np.abs(prof - med))) * 1.4826 + 1e-30
+    j = int(np.argmax(prof)); y0, y1, y2 = prof[(j - 1) % W], prof[j], prof[(j + 1) % W]
+    den = y0 - 2 * y1 + y2; d = 0.5 * (y0 - y2) / den if den != 0 else 0.0
+    q = prof.copy(); q[np.abs(((np.arange(W) - j + W // 2) % W) - W // 2) <= excl] = med
+    half = med + 0.5 * (y1 - med); hw = 0
+    while hw < excl and prof[(j + hw + 1) % W] > half and prof[(j - hw - 1) % W] > half: hw += 1
+    return {"j0": (j + d) % W, "peak": (y1 - med) / mad, "control": (float(q.max()) - med) / mad, "K": K, "hw": hw + 0.5}
+
+
+def station_phase(idx, sU, sA, tauA, fse, fs, t_session):
+    """Per field: y = (arrival - N*T_field) mod HALF, N from host time.  Returns (y_mean mod HALF, per-field MAD)."""
+    tref = sA / fse + tauA
+    a = ((sU + idx) / fse - tref) % HALF
+    th = t_session + (sU + idx) / fs
+    N = np.round((th - T_EPOCH) / float(T_FIELD)).astype(np.int64)
+    NT = np.array([float((int(k) * T_FIELD) % HALFF) for k in N])
+    y = (a - NT) % HALF
+    ym = (np.angle(np.mean(np.exp(2j * np.pi * y / HALF))) / (2 * np.pi) * HALF) % HALF
+    r = ((y - ym + HALF / 2) % HALF) - HALF / 2
+    return float(ym), float(np.median(np.abs(r)) * 1.4826)
+
+
+def unwrap_next(prev_unwrapped, y_new):
+    """Continue an unwrapped series with a new value known mod HALF: choose the branch nearest the previous value."""
+    if prev_unwrapped is None: return y_new
+    k = round((prev_unwrapped - y_new) / HALF)
+    return y_new + k * HALF
+
+
+class Arm:
+    OBS_COLS = ("t_session_start", "slot240", "host", "channel", "detected", "y_ns", "y_unwrapped_ns", "z_ns", "sigma_ns", "peak",
+                "control", "hw_ns", "fields", "tauA_ns", "eps_ppb", "sA", "sU", "retunes_before", "closure_ns", "fc_hz", "gain_db", "adc_peak", "eps_b_ppb", "epoch_ok", "station_rate_ppb", "rate_fields")
+
+    def _log(self, row):
+        """PERSIST EVERY SESSION'S NUMBERS (CLAUDE.md: a gate is data).  The FoB0/FoB1 corrections test pairs these offline by
+        UTC slot; before 2026-10-06 01:3xZ the arm sent observations only into bbgld's KF and nothing was recoverable."""
+        if not self.obslog: return
+        new = not os.path.exists(self.obslog)
+        with open(self.obslog, "a") as f:
+            if new: f.write(",".join(self.OBS_COLS) + "\n")
+            f.write(",".join("" if row.get(c) is None else str(row.get(c)) for c in self.OBS_COLS) + "\n")
+
+    def __init__(self, state_path, sigma_floor_ns=20.0, fold_min=10.0, fold_over_control=2.0, obslog=None):
+        # Detection gate on the FOLDED profile: an absolute floor AND a multiple of this capture's own empty-window control
+        # (CLAUDE.md: gate on the run's own statistics, never a constant alone).  2026-10-05 data: detections 10.6-112 against
+        # controls 4.3-5.9; refusals 4.4-5.6 against 4.4-4.8.
+        self.obslog = obslog; self.host = socket.gethostname(); self.eps_agree = 0.2e-6
+        self.path = state_path; self.floor = sigma_floor_ns; self.fold_min = fold_min; self.fold_over_control = fold_over_control
+        try: self.st = json.load(open(state_path))
+        except (OSError, ValueError): self.st = {}
+
+    def save(self):
+        tmp = self.path + ".tmp"; json.dump(self.st, open(tmp, "w")); os.replace(tmp, self.path)
+
+    def process(self, segs):
+        """segs: sidecars of one session, in order.  Returns list of (kind, payload) messages for bbgld."""
+        import pn511_core as P
+        # EPOCH segments = every non-ATSC segment below the sawtooth crossover, not just "HF" (2026-10-05): NANO1 has NO HF path
+        # (R820T2, both direct branches unwired), so its epoch tune is low VHF in tuner mode.  What the epoch needs is a
+        # CARRIER-dominant comb, i.e. f below the i210's 8 ns-tick crossover (62.5 MHz) -- not f below the tuner floor.
+        hf = [s for s in segs if not str(s.get("label", "")).startswith("ch") and s["fc_hz"] < EPOCH_MAX_HZ]
+        at = [s for s in segs if str(s.get("label", "")).startswith("ch")]
+        if len(hf) < 1 or not at: return [("health", {"key": "pn511:session", "ok": False, "summary": "session lacks an epoch segment (< 62.5 MHz) or an ATSC segment"})]
+        A = hf[0]; xA = u8(A["iq"]); fs = float(A["rate_hz"])
+        tauA, eps, nl = comb_epoch(xA, fs, A["fc_hz"])
+        if tauA is None: return [("health", {"key": "pn511:epoch", "ok": False, "summary": f"HF comb epoch failed ({nl} lines)"})]
+        msgs = []; clo = None; epsB = None; epoch_ok = True
+        if len(hf) >= 2:
+            B = hf[-1]; tauB, epsB, nlB = comb_epoch(u8(B["iq"]), fs, B["fc_hz"])
+            if tauB is not None:
+                e = (eps + epsB) / 2; dt = (B["sample_index_since_session"] - A["sample_index_since_session"]) / (fs * (1 - e)) + (tauB - tauA)
+                k = dt / HALF; clo = (k - round(k)) * HALF * 1e9; nret = B.get("retunes_before", 0) - A.get("retunes_before", 0)
+                ref = self.st.get("closure_ns", {}).get(str(nret))
+                ok = ref is None or abs(clo - ref) < 50.0
+                if ref is None: self.st.setdefault("closure_ns", {})[str(nret)] = clo
+                msgs.append(("health", {"key": "pn511:closure", "ok": ok, "max_age_s": 900,
+                    "summary": f"HF epoch closure over {nret} retunes {clo:+.0f} ns (learned {ref if ref is None else round(ref)}; eps {eps*1e9:+.0f}/{epsB*1e9:+.0f} ppb)"}))
+        # EPOCH-FIT CONSISTENCY GATE (2026-10-06, measured): in 2 of 11 FoB1 sessions ep0 and ep1 disagreed by ~2 ppm in eps
+        # (normally <= 30 ppb) -- a grossly failed fit that would misplace every arrival in the session.  No observation then.
+        if epsB is not None and abs(eps - epsB) > self.eps_agree:
+            epoch_ok = False
+            msgs.append(("health", {"key": "pn511:epoch", "ok": False, "max_age_s": 900,
+                "summary": f"ep0/ep1 sample-rate fits disagree by {abs(eps - epsB) * 1e9:.0f} ppb (> {self.eps_agree * 1e9:.0f}): session not observed"}))
+        fse = fs * (1 - eps)
+        for U in at:
+            ch = int(str(U["label"])[2:]); pilot = P.channel_edge(ch) + P.PILOT_OFFSET; lo = float(U["fc_hz"]); off = lo - pilot
+            ref = P.reference(fs, lo, pilot, [(off - 0.45 * fs, off + 0.45 * fs)])
+            step = float(T_FIELD) * fse                      # samples per field at the TRUE sample rate
+            cU = P.correlate(u8(U["iq"]), ref)
+            F = field_fold(cU, step)
+            # STATION RATE from the within-segment field period (2026-10-06, measured ~11 ppb per session at FoB1): per-field
+            # arrivals vs field number, scaled by this session's TRUE sample rate.  Only where >= 30 fields clear 8 sigma alone
+            # (a weak site's per-field walk is noise).  Resolves the 240 s aliasing of the per-slot advance (bbgnd design §2).
+            rate_ppb = None; nrf = 0
+            try:
+                idxw, snw = field_walk(cU, fs, T_FIELD); gw = snw > 8.0; nrf = int(gw.sum())
+                if nrf >= 30:
+                    nn = np.round((idxw[gw] - idxw[gw][0]) / (float(T_FIELD) * fs))
+                    rate_ppb = (float(T_FIELD) / (np.polyfit(nn, idxw[gw], 1)[0] / fse) - 1) * 1e9
+            except Exception:
+                rate_ppb = None
+            arm = f"pn511:ch{ch}"
+            base = {"t_session_start": U.get("t_session_start"), "slot240": int(float(U.get("t_session_start", 0)) // 240), "host": self.host,
+                    "channel": ch, "tauA_ns": round(tauA * 1e9, 3), "eps_ppb": round(eps * 1e9, 3), "sA": A["sample_index_since_session"],
+                    "sU": U["sample_index_since_session"], "retunes_before": U.get("retunes_before"), "closure_ns": None if clo is None else round(clo, 1),
+                    "fc_hz": U.get("fc_hz"), "gain_db": U.get("gain_db"), "adc_peak": U.get("adc_peak"),
+                    "peak": None if F is None else round(F["peak"], 2), "control": None if F is None else round(F["control"], 2),
+                    "hw_ns": None if F is None else round(F["hw"] / fse * 1e9, 1), "fields": None if F is None else F["K"],
+                    "eps_b_ppb": None if epsB is None else round(epsB * 1e9, 3), "epoch_ok": int(epoch_ok),
+                    "station_rate_ppb": None if rate_ppb is None else round(rate_ppb, 2), "rate_fields": nrf}
+            if not epoch_ok or F is None or F["peak"] < self.fold_min or F["peak"] < self.fold_over_control * max(F["control"], 1e-9):
+                msgs.append(("health", {"key": arm, "ok": False, "max_age_s": 900,
+                    "summary": (f"ch{ch}: folded {F['K']} fields, peak {F['peak']:.1f} vs control {F['control']:.1f} "
+                                f"(need >= {self.fold_min:g} and >= {self.fold_over_control:g}x control) -- no observation") if F else f"ch{ch}: segment too short to fold"}))
+                self._log({**base, "detected": 0})
+                continue
+            idx = F["j0"] + np.arange(F["K"]) * step
+            ym, _ = station_phase(idx, U["sample_index_since_session"], A["sample_index_since_session"], tauA, fse, fs, float(U["t_session_start"]))
+            prev = self.st.get("unwrapped", {}).get(arm)
+            yu = unwrap_next(prev, ym); self.st.setdefault("unwrapped", {})[arm] = yu
+            # DERIVED, not yet validated against a repeat: peak half-width over sqrt(folded SNR).  Multipath (~150-250 ns flat in
+            # tau on this observable) will dominate at good SNR; the floor and the KF's own residuals are the real check.
+            sig = max(F["hw"] / fse / np.sqrt(F["peak"]) * 1e9, self.floor)
+            msgs.append(("arm", {"name": arm, "sigma_ns": sig, "kind": f"ATSC field sync ch{ch} (R1 session)", "auth": "NONE",
+                                 "bias": True, "prior_sd_ns": HALF * 1e9, "tx_q_ns2_s": 1.0}))
+            msgs.append(("obs", {"arm": arm, "z_ns": -yu * 1e9, "sigma_ns": sig, "t": time.time()}))
+            self._log({**base, "detected": 1, "y_ns": round(ym * 1e9, 3), "y_unwrapped_ns": round(yu * 1e9, 3), "z_ns": round(-yu * 1e9, 3),
+                       "sigma_ns": round(sig, 2)})
+            msgs.append(("health", {"key": arm, "ok": True, "max_age_s": 900,
+                "summary": f"ch{ch}: folded {F['K']} fields, peak {F['peak']:.1f} vs control {F['control']:.1f}, half-width {F['hw']/fse*1e9:.0f} ns, sigma {sig:.0f} ns"}))
+        self.save()
+        return msgs
+
+
+def run(a):
+    arm = Arm(a.state, obslog=a.obslog); sessions = {}; sock = None; announced = set()
+    while True:
+        try:
+            sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); sock.connect(a.sock); f = sock.makefile("r")
+            send = lambda m: sock.sendall((json.dumps(m) + "\n").encode())
+            send({"hello": {"observer": "pn511", "version": VERSION, "arms": []}}); send({"subscribe": {"all": True}}); announced = set()
+            for line in f:
+                cap = json.loads(line).get("capture")
+                if not cap or not str(cap.get("item", "")).startswith(a.item) or not cap.get("session_id") or not cap.get("meta"): continue
+                sid = cap["session_id"]; sessions.setdefault(sid, []).append(json.load(open(cap["meta"])))
+                segs = sorted(sessions[sid], key=lambda s: s["sample_index_since_session"])
+                if len(segs) < a.segments: continue
+                del sessions[sid]
+                for kind, p in arm.process(segs):
+                    if kind == "arm":
+                        if p["name"] not in announced:
+                            send({"hello": {"observer": "pn511", "version": VERSION, "arms": [p]}}); announced.add(p["name"])
+                    else:
+                        send({kind: p})
+        except Exception as e:
+            print(f"fault: {type(e).__name__}: {e}; retry in 10 s", flush=True); time.sleep(10)
+
+
+def _selftest():
+    rng = np.random.default_rng(7); fs = 2048000.0; n = 1 << 20; t = np.arange(n) / fs
+    # comb epoch on a synthetic 30%-duty 32 kHz pulse train seen at fc=5 MHz in tuner mode, known delay
+    for tau_true in (3.21e-6, 11.0e-6):
+        fc = 5e6; sig = np.zeros(n, complex)
+        for m in range(int((fc - 0.4 * fs) / F0), int((fc + 0.4 * fs) / F0) + 1):
+            if m % 2 == 0: continue
+            sig += np.exp(1j * (2 * np.pi * (m * F0 - fc) * t - 2 * np.pi * m * F0 * tau_true + 0.7))
+        x = sig / 30 + 0.01 * (rng.normal(size=n) + 1j * rng.normal(size=n))
+        tau, eps, nl = comb_epoch(x, fs, fc)
+        err = ((tau - tau_true + HALF / 2) % HALF) - HALF / 2      # a comb delayed by tau_true is estimated as +tau_true
+        assert abs(err) < 2e-9 and abs(eps) < 1e-9, (tau, tau_true, err, eps)
+    # station phase: fields every T_FIELD exactly, PHC = truth -> y constant, scatter ~ 0
+    T = float(T_FIELD); th0 = 1791230000.123; idx = np.arange(80) * T * fs + 5000.0
+    ym, mad = station_phase(idx, 0, 0, 0.0, fs, fs, th0)
+    assert mad < 1e-9, mad
+    # unwrap: a slow drift across the cell boundary is followed, not folded
+    seq = [((14e-6 + k * 1e-6) % HALF) for k in range(6)]; u = None; out = []
+    for v in seq: u = unwrap_next(u, v); out.append(u)
+    assert np.allclose(np.diff(out), 1e-6), out
+    # fold: per-field SNR far below the per-field gate, yet folded it is found at the right sub-sample offset; noise is refused
+    step = T * fs; N = int(40.5 * step); j_true = 12345.4
+    for amp, want in ((0.6, True), (0.0, False)):
+        c = (rng.normal(size=N) + 1j * rng.normal(size=N)) / np.sqrt(2)
+        for k in range(40):
+            p = j_true + k * step; i = int(np.floor(p)); f = p - i
+            c[i] += amp * 3.0 * (1 - f); c[i + 1] += amp * 3.0 * f
+        F = field_fold(c, step); ok = F["peak"] >= 10.0 and F["peak"] >= 2.0 * F["control"]
+        assert ok == want, (amp, F)
+        if want:
+            _, sn = field_walk(c, fs, T_FIELD)
+            assert (sn > 8.0).sum() == 0, "case must be invisible to the per-field gate, or it does not test folding"
+            assert abs(F["j0"] - j_true) < 0.5, F
+    print("selftest OK -- fold finds a field sync the per-field gate cannot see (to <0.5 sample) and refuses pure noise; comb epoch recovered to <2 ns at two delays (convention pinned), exact field grid gives zero scatter, unwrap follows drift across the cell")
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(description="bbgad@pn511 -- ATSC field-sync SoOP arm via R1 sessions")
+    ap.add_argument("--sock", default="/run/bbgld/bbgad.sock"); ap.add_argument("--state", default="/var/lib/bbgld/pn511-state.json")
+    ap.add_argument("--item", default="pn511"); ap.add_argument("--segments", type=int, default=3)
+    ap.add_argument("--obslog", default="/var/lib/bbgld/pn511-obs-v3.csv", help="per-session per-channel CSV ('' to disable)")
+    ap.add_argument("--selftest", action="store_true")
+    a = ap.parse_args()
+    _selftest() if a.selftest else run(a)

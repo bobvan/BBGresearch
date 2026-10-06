@@ -322,6 +322,32 @@ bandwidth must be set against the *worst-case disturbance rate*, not a quiet-nig
 node that looks well-disciplined overnight can be 3× worse at dawn with nothing broken. Measure
 holdover and servo performance **across a dawn**, never only through the small hours.
 
+## 11. Nothing optional belongs on the timing path, and a slew must respect the plant delay (2026-10-06, measured)
+
+**Lost samples from work done between samples.** bbgld repriced the holdover queue every 5 s from inside the TIM-TM2
+reader. The pricing is pure-Python Kalman arithmetic, and its cost grows steeply with the number of bias arms. Timed on
+gt, it took 0.5 s at 5 arms, 2.3 s at 8 and 6.8 s at 11. When bbgad@pn511 brought MadHat to about 11 arms, the reader
+stalled for seconds while the receiver kept talking. The serial input overflowed, and **both hosts lost about 5 of every
+11 EXTINT samples** (MadHat: 12 gaps in 112 s), with phase jumps of up to 126 ns after each gap. Nothing errored. The
+dense per-sample log showed it, which is §9's point again.
+
+The fix moves repricing to its own thread, working on a copy of the filter, so the reader only publishes the last
+result. A second change folds k identical covariance updates into one at R/k, which is exact and five times cheaper.
+Selftest R requires the per-sample path to stay under 50 ms at 14 bias arms. **The rule: a computation whose cost
+depends on how many arms exist never runs on the path that services the 1 Hz input.**
+
+**A fixed-rate slew limit-cycled.** The re-acquire slew moved at a fixed 2 ppm, which is 2000 ns per 1 s sample. That
+step is wider than the 1000 ns re-acquire gate. On NewHat a frequency change first shows **two** samples later (dense log,
+01:01:56–58Z), so the slew overshot both ways. It held **±2 µs for four minutes**, until a sample landed inside the
+gate by chance. The selftest had modelled no delay and passed. The rate is now the smaller of the limit and half the
+remaining phase per second, which is stable under a one-sample delay. Selftest O runs each host's gains at that host's
+delay, and the old code fails NewHat's case: 1989 ns at the end, against 0.
+
+**The plant delay is per host, and it explains the gains.** NewHat (ZED-F9T): one sample, measured. MadHat (ZED-X20P):
+under one sample. This is derived: MadHat's kp 0.704 / ki 0.256 diverges in simulation at a one-sample delay, yet
+MadHat runs at 6.4 ns rms. That is also why NewHat's log replay chose kp 0.4 / ki 0.08 (§10): the softer gains are what
+NewHat's longer delay allows. **Any simulation of this loop must state the delay it assumes, per receiver.**
+
 ## What to KEEP from `tm2servo` — the parts that earned their place
 
 - **The `PIServo` integral pre-load**, and the recorded lesson that *the sign of a pre-load is part
@@ -351,3 +377,47 @@ holdover and servo performance **across a dawn**, never only through the small h
 - `docs/design/phc-phase-vs-syntonization.md` — design A, frequency-only steering.
 - [[bbg-kf-multiarm]], [[dont-hand-roll-phc-discipline]], [[pi-squelch-holds-the-integral]],
   [[ts2phc-wrong-second-trap]], [[extint-squelch-is-a-comparison]], [[bbg-research-control-loop]].
+
+### 2026-10-03 — a daemon half can die while the other half keeps answering (measured on the skeleton itself)
+
+`bbgld.py` ran on MadHat for 11 days and served `/api/state` throughout. The state it served was from
+**2026-09-28 00:04Z**. The u-blox had been unplugged that night and re-enumerated (`ttyACM1` → `ttyACM2`); the KF
+thread kept its fd to `/dev/ttyACM1 (deleted)`, on which `read()` returns EOF instantly, so `tm2_stream(fd, 3600)`
+**spun at 100 % of a core for five days** (631,000 s of CPU), yielding nothing, raising nothing, never calling
+`snapshot()`. The HTTP thread answered every request with the last blob; the page rendered it with the "live" pill
+green, because "live" meant *the EventSource is connected*, not *the measurement is fresh*. `~/bbgld.log` was 66
+bytes from a week before. Survey found it from the served `t` field while answering Bob's question about the skeleton.
+
+**What bbgld must therefore have, now in the skeleton and selftested on constructed faults:** (1) the measurement
+loop reopens its source on any fault and treats *a window with no events* as a fault (short windows; a dead fd cannot
+be told from silence any other way); (2) a **heartbeat independent of the measurement thread** that advances `STATE.t`
+and publishes the **age of the last EXTINT**, so a stuck thread shows as a growing number; (3) the page turns the pill
+**red on the state, not on the socket**; (4) every fault is logged with a timestamp — a loop that stops must leave a
+line; (5) the receiver is opened by its **by-id** path, which survives re-enumeration. Generalisation for the daemon
+proper: **the owner of the PHC must expose the age of its own error signal**, or the clock it steers can free-run for
+days behind a green light. Same lesson as `ts2phc-silent-failure`, one layer up.
+
+### 2026-10-05 — choose gains by REPLAYING the dense log, not by intuition (MadHat, bbgld)
+
+With bbgld steering MadHat's i210 from the X20P (kp 0.704, ki 0.256), 2,775 s of the dense EXTINT log were replayed through
+candidate PI gains: the per-step disturbance is `D[k] = Δφ[k] + g·f[k]` (g = 0.9945 ns/s per ppb), and each candidate servo
+is run against it. **The replay reproduces the live servo** (phase rms 6.09 vs 6.17 ns measured; sample-to-sample adj
+jitter 4.54 vs 4.61 ppb), so it predicts the others: kp/ki 0.4/0.08 → 10.7 ns; 0.2/0.02 → 28 ns; 0.1/0.005 → 75 ns;
+tm2servo's 0.044/0.001 → **211 ns rms, 730 ns peak**. The lead had proposed softening the gains because the adj looked
+noisy (17 ppb sd — but that was the slow wander; the sample-to-sample jitter is 4.6 ppb). The data says the opposite: on
+this oscillator the disturbance is large at short τ and only a fast loop holds the phase. Keep 0.704/0.256 on MadHat.
+**Method, to keep:** gains are a function of THIS oscillator's disturbance spectrum, which the dense log contains; replay
+it, never transplant gains between hosts (NewHat's attic i210 will want its own replay). The comb inherits 4.6 ppb of
+second-to-second frequency jitter at these gains — a number to carry into watermark analyses on MadHat.
+
+### 2026-10-05 — the free-running oscillator, reconstructed from the CLOSED-loop log (MadHat, preview of a free-run calibration)
+
+Because bbgld logs the applied frequency with every EXTINT sample, the PHC's open-loop phase is recoverable without giving up
+discipline: `x_open[k] = φ[k] + g·Σ f` (g = 0.9945 ns/s per ppb). On 1.45 h of continuous log (17:16Z restart excluded):
+crystal error at adj = 0 **+27,723 ppb**, trend **−58 ppb/h**; open-loop **ADEV 3.5e-9 at 2 s rising to 1.6e-8 at 512 s**
+(TDEV 3.3 ns at 1–2 s = the EXTINT measurement floor; ~760 ns at 128 s) — random-walk/flicker FM at ~10 ppb over minutes,
+which is why only a fast loop holds phase (previous section). Disciplined: phase rms 6.7 ns, TDEV 5.4 / 3.4 / 1.1 ns at
+1 / 10 / 100 s. Not the capture workload: the applied frequency folded on the 300 s watermark-capture grid shows 11.6 ppb
+p2p against 8.8–20.2 ppb at control periods (240/270/330/360 s) — no capture-locked structure. Fan off throughout. Cause of
+the minutes-scale wander open (lab air is the default suspect). **Caveats of the reconstruction:** it assumes g and a linear
+actuator, and its short-τ end is the EXTINT noise, not the oscillator — which is what a true free-run calibration resolves.

@@ -321,6 +321,8 @@ ap.add_argument("--allow-walk", action="store_true",
                 help="arm even if the period does not divide 1 s (the output will walk)")
 a = ap.parse_args()
 
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.abspath(__file__)))
+from phcguard import require_writable; require_writable(a.dev)   # host-declared off-limits PHC (TimeHat)
 fd = open(a.dev, "rb+", buffering=0)
 drv = driver_name(a.dev)
 c = caps(fd)

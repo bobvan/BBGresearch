@@ -381,7 +381,8 @@ def arm(dev, pin, chan, freq, sdpout="sdpout.py", sudo=True):
     """
     cmd = (["sudo"] if sudo else []) + [sys.executable, sdpout, dev, "perout",
                                         "--pin", str(pin), "--chan", str(chan),
-                                        "--freq", str(int(freq)), "--align"]
+                                        "--freq", (str(int(freq)) if float(freq).is_integer() else repr(float(freq))),
+                                        "--align"]   # fractional Hz pass through: int(0.5) -> 0 -> sdpout ZeroDivisionError (2026-10-04)
     p = subprocess.run(cmd, capture_output=True, text=True)
     if p.returncode != 0:
         raise SignalAbsent(f"arming pin {pin} at {freq} Hz FAILED:\n{p.stdout}{p.stderr}")

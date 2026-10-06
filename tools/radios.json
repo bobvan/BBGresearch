@@ -1,76 +1,102 @@
 {
-  "_comment": [
-    "Shared device vocabulary for the bench. Committed, so every worktree agrees on what",
-    "a device is CALLED. Deliberately holds no addresses, serials or absolute paths --",
-    "those are site configuration and live in the local map on the measurement host",
-    "(see radiolock.py: LOCAL_MAP). This repo goes public; the vocabulary is safe, the",
-    "wiring is not.",
-    "",
-    "Adding a radio is a change to THIS file plus the local map -- never a code change.",
-    "",
-    "Dongles are addressed by SERIAL (rtl=BBG0), never by USB index: index order is not stable across replug, and taking the wrong radio's lock is a silent failure.",
-    "direct_branch (rtl only): the ADC branch physically wired for direct sampling -- 2 = Q branch (rtlsdr direct_samp=2), 1 = I branch (direct_samp=1), 0 = neither wired (tuner-mode only, no HF). It is a per-BOARD fact, not a class fact: Blog V3 units are Q, the NESDR SMArt v5 is I, the old R820T is neither. Tools that open an RTL for HF should READ this, never assume. direct_branch_basis records measured/assumed and the evidence."
-  ],
-  "devices": {
-    "rtl-BBG0": {
-      "kind": "rtl",
-      "lock": ".radio-rtl-BBG0.lock",
-      "direct_branch": 2,
-      "direct_branch_basis": "measured: Q(direct=2) +40.0 dB comb ON/OFF, WWVB 60 kHz 53 dB; I reads the unconnected-pin control",
-      "desc": "RTL-SDR Blog (2026), matched pair with BBG1. DIRECT-SAMPLES (Q branch, direct_samp=2): measured +40.0 dB comb ON/OFF, 0.998 fringe coherence, and WWVB 60 kHz at 53 dB -- the X310 BasicRX cannot hear 60 kHz at all."
-    },
-    "rtl-BBG1": {
-      "kind": "rtl",
-      "lock": ".radio-rtl-BBG1.lock",
-      "direct_branch": 2,
-      "direct_branch_basis": "assumed: matched pair/same model as BBG0; not independently branch-tested",
-      "desc": "RTL-SDR Blog (2026), matched pair with BBG0. Direct-sampling capability as BBG0 -- see that entry."
-    },
-    "rtl-BBG2": {
-      "kind": "rtl",
-      "lock": ".radio-rtl-BBG2.lock",
-      "direct_branch": 2,
-      "direct_branch_basis": "assumed: RTL-SDR V3, Q branch per model (direct-sampling variant)",
-      "desc": "RTL-SDR V3 (2022) -- unplugged 2026-09-15. Better for marginal direct-sampling work (6 dB more comb, cleaner control) but NOT uniquely capable: BBG0 measured +40.0 dB comb ON/OFF and 0.998 fringe coherence in direct sampling. It is the tuner bypass, not the vintage."
-    },
-    "usrp": {
-      "kind": "uhd",
-      "lock": ".radio.lock",
-      "desc": "X310, WBX daughterboard -- the original bench radio"
-    },
-    "rspduo": {
-      "kind": "sdrplay",
-      "lock": ".radio-rspduo.lock",
-      "desc": "SDRplay RSPduo -- 1 kHz-2 GHz, 8 MHz window; the mid-grade receiver between the dongles and the X310"
-    },
-    "cloudiq": {
-      "kind": "rfspace",
-      "lock": ".radio-cloudiq.lock",
-      "desc": "RFSPACE Cloud-IQ -- 0-56 MHz direct-sampling HF receiver, NETWORK attached (TCP 50000, not USB), so it is reachable from any host and being able to open it proves nothing about which antenna it is on. SoapySDR devargs are driver=rfspace,cloudiq=<host>:<port> -- the key is cloudiq=, not addr=, and UDP discovery on 48321 does not answer here, so --find alone shows nothing. Gain is an ATTENUATOR only: -30..0 dB in 10 dB steps, four settings, no LNA and no AGC. No hardware timestamps, no external reference input."
-    },
-    "tinysa": {
-      "kind": "analyzer",
-      "lock": ".radio-tinysa.lock",
-      "desc": "tinySA Ultra (tinySA4, HW V0.4.5.1) -- a scriptable spectrum analyser on USB serial, NOT a receiver, but bench hardware that ONE agent must hold at a time: it has a single serial port and two concurrent openers get 'device reports readiness to read but returned no data (multiple access on port?)', which reads like a disconnect rather than a collision. Min RBW 200 Hz, so it cannot resolve sub-kHz offsets -- those stay on the X310. Reaches GHz, which is its unique value: it carries a comb measurement far past the LFRX's 32 MHz ceiling. Level-calibrated internally to ~1-2 dB; its own noise floor at 3 kHz RBW is around -83 to -98 dBm, which is NOT enough to see the comb's even harmonics."
-    },
-    "comb": {
-      "kind": "injector",
-      "lock": ".radio-comb.lock",
-      "desc": "the PHC injector chain (SDP0 PPS + SDP1 comb). NOT a receiver -- hold it for the DURATION of any run that DEPENDS on the comb, not merely while arming it: a sibling disarmed SDP1 under a live 2 h run on 2026-09-21 because both tools locked only the receiver, and nothing errored."
-    },
-    "rtl-00000001": {
-      "kind": "rtl",
-      "lock": ".radio-rtl-00000001.lock",
-      "direct_branch": 0,
-      "direct_branch_basis": "measured 2026-09-23: BOTH branches read the unconnected-pin signature; tuner-mode only, no HF",
-      "desc": "NooElec R820T (Bob's, first seen 2026-09-23). Named by its GENERIC serial because wwvrun derives the lock name from serial_of() -- every unmodified generic dongle ships with 00000001, so if two are ever present, identify by USB device number. NO direct-sampling path: both ADC branches read the unconnected-pin signature while tuner mode hears FM at a 48.5 dB pilot. Tuner-mode VHF/UHF only; R820T floor ~24 MHz; clips 98.9% at full gain on the directional -- reduce gain. Crystal 28.8/28.8 MHz."
-    },
-    "rtl-NESDR1": {
-      "kind": "rtl",
-      "lock": ".radio-rtl-NESDR1.lock",
-      "direct_branch": 2,
-      "direct_branch_basis": "measured 2026-09-27 by ADC-liveness sweep (tools/adcsweep.py: distinct ADC codes per tune, no comb, no antenna): direct=2 LIVE at every tune 0.5-14 MHz (higher rms than BBG0 at MF, but BOTH units SATURATE below ~2 MHz on a bare whip -- peak 1.414 = railed; compare at HF); direct=1 stuck (dead constant) above 2 MHz. RETRACTS the 2026-09-26 'I branch' reading, which scored a dead-constant stream with a comb discriminant under uncontrolled AGC.",
-      "desc": "NooElec NESDR SMArt v5 (Bob's, arrived 2026-09-26; EEPROM serial written to NESDR1). Spec'd 100 kHz-1.75 GHz. MEASURED 2026-09-26 (go/no-go, watermark comb): tuner VHF/UHF solid (disc 20.2 dB @112 MHz, 14.7 @519). Direct-samples on the Q BRANCH (direct=2) like the Blog units -- the 09-26 'I branch' finding is RETRACTED (dead-constant stream mis-scored; AGC was uncontrolled). Vendor's '+15 dB HF SNR' is not yet tested cleanly: MF saturates on a bare whip; compare at HF with the operating point gated. \u26a0 LEVELS from 2026-09-26 are DETECTIONS ONLY (in-line pads found MISLABELLED that evening, plus the resistive-split coupling): the HEARD/absent verdicts and the branch finding stand, the line/peak figures do not. Chain-independent reference: docs/measurements/2026-09-26-nesdr1-terminated-baseline.md. Quantitative comparison is Caleb's. Travel candidate for FoB1. Spec: https://www.nooelec.com/store/sdr/sdr-receivers/nesdr-smart-sdr.html"
-    }
+ "_comment": [
+  "Shared device vocabulary for the bench. Committed, so every worktree agrees on what",
+  "a device is CALLED. Deliberately holds no addresses, serials or absolute paths --",
+  "those are site configuration and live in the local map on the measurement host",
+  "(see radiolock.py: LOCAL_MAP). This repo goes public; the vocabulary is safe, the",
+  "wiring is not.",
+  "",
+  "Adding a radio is a change to THIS file plus the local map -- never a code change.",
+  "",
+  "Dongles are addressed by SERIAL (rtl=BBG0), never by USB index: index order is not stable across replug, and taking the wrong radio's lock is a silent failure.",
+  "direct_branch (rtl only): the ADC branch physically wired for direct sampling -- 2 = Q branch (rtlsdr direct_samp=2), 1 = I branch (direct_samp=1), 0 = neither wired (tuner-mode only, no HF). It is a per-BOARD fact, not a class fact: Blog V3 units are Q, the NESDR SMArt v5 is I, the old R820T is neither. Tools that open an RTL for HF should READ this, never assume. direct_branch_basis records measured/assumed and the evidence."
+ ],
+ "devices": {
+  "rtl-BBG0": {
+   "kind": "rtl",
+   "lock": ".radio-rtl-BBG0.lock",
+   "direct_branch": 2,
+   "direct_branch_basis": "measured: Q(direct=2) +40.0 dB comb ON/OFF, WWVB 60 kHz 53 dB; I reads the unconnected-pin control",
+   "desc": "RTL-SDR Blog (2026), matched pair with BBG1. DIRECT-SAMPLES (Q branch, direct_samp=2): measured +40.0 dB comb ON/OFF, 0.998 fringe coherence, and WWVB 60 kHz at 53 dB -- the X310 BasicRX cannot hear 60 kHz at all."
+  },
+  "rtl-BBG1": {
+   "kind": "rtl",
+   "lock": ".radio-rtl-BBG1.lock",
+   "direct_branch": 2,
+   "direct_branch_basis": "assumed: matched pair/same model as BBG0; not independently branch-tested",
+   "desc": "RTL-SDR Blog (2026), matched pair with BBG0. Direct-sampling capability as BBG0 -- see that entry."
+  },
+  "rtl-BBG2": {
+   "kind": "rtl",
+   "lock": ".radio-rtl-BBG2.lock",
+   "direct_branch": 2,
+   "direct_branch_basis": "assumed: RTL-SDR V3, Q branch per model (direct-sampling variant)",
+   "desc": "RTL-SDR V3 (2022) -- unplugged 2026-09-15. Better for marginal direct-sampling work (6 dB more comb, cleaner control) but NOT uniquely capable: BBG0 measured +40.0 dB comb ON/OFF and 0.998 fringe coherence in direct sampling. It is the tuner bypass, not the vintage."
+  },
+  "usrp": {
+   "kind": "uhd",
+   "lock": ".radio.lock",
+   "desc": "X310, WBX daughterboard -- the original bench radio"
+  },
+  "rspduo": {
+   "kind": "sdrplay",
+   "lock": ".radio-rspduo.lock",
+   "desc": "SDRplay RSPduo -- 1 kHz-2 GHz, 8 MHz window; the mid-grade receiver between the dongles and the X310"
+  },
+  "cloudiq": {
+   "kind": "rfspace",
+   "lock": ".radio-cloudiq.lock",
+   "desc": "RFSPACE Cloud-IQ -- 0-56 MHz direct-sampling HF receiver, NETWORK attached (TCP 50000, not USB), so it is reachable from any host and being able to open it proves nothing about which antenna it is on. SoapySDR devargs are driver=rfspace,cloudiq=<host>:<port> -- the key is cloudiq=, not addr=, and UDP discovery on 48321 does not answer here, so --find alone shows nothing. Gain is an ATTENUATOR only: -30..0 dB in 10 dB steps, four settings, no LNA and no AGC. No hardware timestamps, no external reference input."
+  },
+  "tinysa": {
+   "kind": "analyzer",
+   "lock": ".radio-tinysa.lock",
+   "desc": "tinySA Ultra (tinySA4, HW V0.4.5.1) -- a scriptable spectrum analyser on USB serial, NOT a receiver, but bench hardware that ONE agent must hold at a time: it has a single serial port and two concurrent openers get 'device reports readiness to read but returned no data (multiple access on port?)', which reads like a disconnect rather than a collision. Min RBW 200 Hz, so it cannot resolve sub-kHz offsets -- those stay on the X310. Reaches GHz, which is its unique value: it carries a comb measurement far past the LFRX's 32 MHz ceiling. Level-calibrated internally to ~1-2 dB; its own noise floor at 3 kHz RBW is around -83 to -98 dBm, which is NOT enough to see the comb's even harmonics."
+  },
+  "comb": {
+   "kind": "injector",
+   "lock": ".radio-comb.lock",
+   "desc": "the PHC injector chain (SDP0 PPS + SDP1 comb). NOT a receiver -- hold it for the DURATION of any run that DEPENDS on the comb, not merely while arming it: a sibling disarmed SDP1 under a live 2 h run on 2026-09-21 because both tools locked only the receiver, and nothing errored."
+  },
+  "rtl-00000001": {
+   "kind": "rtl",
+   "lock": ".radio-rtl-00000001.lock",
+   "direct_branch": 0,
+   "direct_branch_basis": "measured 2026-09-23: BOTH branches read the unconnected-pin signature; tuner-mode only, no HF",
+   "desc": "NooElec R820T (Bob's, first seen 2026-09-23). Named by its GENERIC serial because wwvrun derives the lock name from serial_of() -- every unmodified generic dongle ships with 00000001, so if two are ever present, identify by USB device number. NO direct-sampling path: both ADC branches read the unconnected-pin signature while tuner mode hears FM at a 48.5 dB pilot. Tuner-mode VHF/UHF only; R820T floor ~24 MHz; clips 98.9% at full gain on the directional -- reduce gain. Crystal 28.8/28.8 MHz.",
+   "hf_tuner": false,
+   "hf_tuner_basis": "stock R820T dongle, both branches unwired (2026-09-23); no HF path. Stated false explicitly."
+  },
+  "rtl-NESDR1": {
+   "kind": "rtl",
+   "lock": ".radio-rtl-NESDR1.lock",
+   "direct_branch": 2,
+   "direct_branch_basis": "measured 2026-09-27 by ADC-liveness sweep (tools/adcsweep.py: distinct ADC codes per tune, no comb, no antenna): direct=2 LIVE at every tune 0.5-14 MHz (higher rms than BBG0 at MF, but BOTH units SATURATE below ~2 MHz on a bare whip -- peak 1.414 = railed; compare at HF); direct=1 stuck (dead constant) above 2 MHz. RETRACTS the 2026-09-26 'I branch' reading, which scored a dead-constant stream with a comb discriminant under uncontrolled AGC.",
+   "desc": "NooElec NESDR SMArt v5 (Bob's, arrived 2026-09-26; EEPROM serial written to NESDR1). Spec'd 100 kHz-1.75 GHz. MEASURED 2026-09-26 (go/no-go, watermark comb): tuner VHF/UHF solid (disc 20.2 dB @112 MHz, 14.7 @519). Direct-samples on the Q BRANCH (direct=2) like the Blog units -- the 09-26 'I branch' finding is RETRACTED (dead-constant stream mis-scored; AGC was uncontrolled). Vendor's '+15 dB HF SNR' is not yet tested cleanly: MF saturates on a bare whip; compare at HF with the operating point gated. \u26a0 LEVELS from 2026-09-26 are DETECTIONS ONLY (in-line pads found MISLABELLED that evening, plus the resistive-split coupling): the HEARD/absent verdicts and the branch finding stand, the line/peak figures do not. Chain-independent reference: docs/measurements/2026-09-26-nesdr1-terminated-baseline.md. Quantitative comparison is Caleb's. Travel candidate for FoB1. Spec: https://www.nooelec.com/store/sdr/sdr-receivers/nesdr-smart-sdr.html"
+  },
+  "rtl-BBG3": {
+   "kind": "rtl",
+   "lock": ".radio-rtl-BBG3.lock",
+   "desc": "RTL-SDR Blog V4 CLONE (Bob, 2026-10-03: 'Chinese clone, calling itself V4'; EEPROM says RTLSDRBlog / Blog V4; tuner Rafael R828D, so V4 architecture -- HF via the upconverter, not direct sampling, if it is a faithful clone). Serial burned BBG3 on MadHat 2026-10-03. direct_branch DELIBERATELY ABSENT until the ADC-liveness sweep says: birdies.py refuses to guess.",
+   "direct_branch_basis": "measured 2026-10-03 by ADC-liveness sweep (tools/adcsweep.py, 2.048 MS/s, 0.5-14 MHz): BOTH direct branches read the unwired signature (1 code, 0.71 LSB rms, peak 0.0055) from 2 MHz up, a few codes at 0.5-1 MHz -- bit-identical to BBG0's known-unwired I branch. V4 architecture: HF is via the upconverter in TUNER mode (librtlsdr 'RTL-SDR Blog V4 Detected'); tuner-mode only, direct sampling unusable",
+   "direct_branch": 0,
+   "hf_tuner": "tunes",
+   "note": "hf_tuner: V4 architecture, HF through the upconverter in tuner mode (Caleb, ADC-liveness sweep 2026-10-03); bbgld places HF tunes on it with direct=0",
+   "hf_tuner_basis": "LEVEL 'tunes' = ARCHITECTURE + DRIVER, not yet a received signal; flip to true when combprove hears the comb at 5/10 MHz through the tuner (Caleb, 2026-10-04): R828D + V4 EEPROM strings, librtlsdr 'RTL-SDR Blog V4 Detected'; in the terminated baseline the driver ACCEPTED tuner-mode tunes at 5 and 10 MHz and returned input-referred spurs there (5.48, 9.96 MHz), which a plain R820T path cannot do -- the upconverter engaged. HF RECEPTION through it is unproven until the comb is seen at 5/10 MHz in tuner mode (next test when BBG3 is back on a bench)."
+  },
+  "rtl-NANO1": {
+   "kind": "rtl",
+   "lock": ".radio-rtl-NANO1.lock",
+   "desc": "NooElec NESDR Nano 3 (Bob, 2026-10-03; vendor: RTL2832U + R820T2, 0.5 ppm TCXO, MCX connector, aluminium case; doclib nesdr-nano3-3090). Generic Realtek EEPROM strings (RTL2838UHIDIR), librtlsdr reports 'Rafael Micro R820T'. Serial burned NANO1 on MadHat 2026-10-03. direct_branch DELIBERATELY ABSENT until the ADC-liveness sweep says: birdies.py refuses to guess.",
+   "direct_branch_basis": "measured 2026-10-04 00Z by ADC-liveness sweep (tools/adcsweep.py, 2.048 MS/s, 0.5-14 MHz): BOTH direct branches read the unwired signature (1 code, 0.71 LSB rms, peak 0.0055) from 1-2 MHz up -- no direct-sampling mod on the Nano 3 (the vendor claims none). Tuner-mode only",
+   "direct_branch": 0,
+   "hf_tuner": false,
+   "hf_tuner_basis": "NESDR Nano 3: R820T2 tuner, no upconverter (vendor range 25-1750 MHz); both direct branches unwired (adcsweep 2026-10-04). An HF tune on this board has NO path. Stated false explicitly so the placer refuses, rather than left absent."
+  },
+  "fgen": {
+   "kind": "generator",
+   "lock": ".radio-fgen.lock",
+   "desc": "Koolertron 60 MHz dual-channel DDS function generator (FY6900-60M class): square <=7 ns edge, duty 0.01-99.99 % in 0.01 % steps, sine to 60 MHz, AM/FM/PM/PWM; USB-serial CH340 (1a86:7523) at /dev/serial/by-id/usb-1a86_USB_Serial-if00-port0, ASCII protocol 115200 (UVE/RMF/WMF/WMA/WMD). NOT a receiver -- a SOURCE; hold it for the duration of any run whose levels depend on its setting, since a setting is state. Plugged into MadHat 2026-10-04 11:34Z in the TICC's port (Bob). docs/reference/lab-instruments.md"
   }
+ }
 }

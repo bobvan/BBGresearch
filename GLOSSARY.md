@@ -122,6 +122,13 @@ from σ_x (seconds) without the surrounding sentence. **Write `20.2σ`, `ADEV`, 
   the intercept in): take the scale from the fit, and the offset from *prediction* where it is determinate
   (direct-sampling truncation) or from *cancellation* by measuring the carrier as an offset from the comb
   lines in the same capture. Supersedes "comb slope / comb intercept" and "comb-line fit" below.
+  ⚠ **NARROWED 2026-10-04 (Caleb, from the lead's placer work): the HF exception applies to DIRECT-SAMPLING boards
+  only.** On a board that reaches HF through an upconverter in tuner mode (`hf_tuner` in `radios.json`: BBG3, the
+  V4 architecture), the realised HF tune includes the **upconverter's LO**, so the harmonic-fit intercept there
+  carries a third origin beside the DDC truncation and the comb path — "absorbs any constant offset, whatever its
+  origin", with a new origin — and **must not be applied as the SDR's own offset at HF on those boards**. The
+  intercept is the SDR's tuning offset only where it is *determinate*, and on an upconverter path it is not until
+  that LO is characterised.
 - **Comb slope / comb intercept** — RETIRED 2026-10-02 in favor of **harmonic-fit slope / intercept** (entry
   above), which also carries the sideband-threshold rule this entry lacked. The two parameters of the comb-line fit.
   *Slope* = the receiver's sampling-clock ratio. *Intercept* = where the DDC/LO actually landed.
@@ -353,11 +360,22 @@ anything before 2026-09-22 is NewHat, and between 09-22 and 09-27 is MadHat.
   or a broadcast carrier's stability) with **no time input** — it can only extend, never correct. **Remote GNSS is the
   contrast BBG exists for**: not holding over, but *transferring* UTC via GPS from a clock that still has it, using the
   broadcast signal as the transfer medium. Rank and report the class, never just the accuracy.
-- **bbgld** — the *BBG local daemon*: the one process on a BBG clock that OWNS the PHC — disciplines it (from GNSS via
-  EXTINT/TIM-TM2 or a PPS), is the only thing permitted to STEP it, bridges it to `CLOCK_REALTIME` (`phc2sys`), arms the
-  watermark pins, timestamps SoOP observations, and serves NTS when it has GNSS. Planned; `tm2servo`/`ts2phc` are its
+- **bbgld** — the *BBG local daemon*: the ONE stateful process on a BBG clock. It OWNS the PHC (disciplines it from GNSS
+  via EXTINT/TIM-TM2, is the only thing permitted to STEP it, establishes the watermark pins), the KF, the **executive**
+  (phase machine + policy), the **radios and their captures** (one worker subprocess per radio; captures as files in a
+  spool with a full operating-point sidecar), and the web UI. **Grown 2026-10-04 (Bob)** from the earlier definition; the
+  CLOCK_REALTIME bridge is now chrony's PHC refclock (bring-up) → a SOCK fed by bbgld (production), and NTS is served by
+  chrony, not bbgld — `docs/design/bbgld-process-architecture.md`. A host running bbgld is a **BBG clock**. Planned; `tm2servo`/`ts2phc` are its
   bench-era stand-ins. A host is either in **ad-hoc mode** (scripts hold the PHC) or **daemon mode** (bbgld holds it) — never
   both (charter `rules.md`). `docs/design/bbg-time-distribution-and-trust.md`.
+- **bbgad** — an *arm daemon* (Bob, 2026-10-04): a stateless process, `bbgad@<arm>` as a systemd template instance
+  (`atsc1-pilot`, `fm-pilot`, `pn511`, `am-carrier`, `nts-peers`, `watermark`), that produces arm observations for bbgld over
+  its Unix socket — decoding captures from bbgld's spool, reading chrony's peers, or proving the watermark continuously.
+  Replaced with `systemctl restart bbgad@<arm>`; bbgld never notices beyond a logged version line and a few seconds of
+  staleness on those arms. The churn tier; bbgld is the state tier. `docs/design/bbgld-process-architecture.md` §5.
+- **bbgsd** — RETIRED 2026-10-04 before it existed: the SDR daemon proposed on 10-03 was merged into **bbgld** by Bob (state
+  belongs to one daemon; bbgld runs one worker subprocess per radio for isolation). Its design page is now
+  `docs/design/bbgld-radios-and-captures.md`.
 - **bbgnd** — the *BBG network daemon*: the metro-level role that takes observations/corrections and NTS feeds from ALL
   bbgld hosts, runs the clustering/selection (reject falsetickers, weight survivors, compare against its own timebase) and
   the network solve, and is the trustworthy reference for hosts booting. **At least two per metro** — two detect a
@@ -366,6 +384,20 @@ anything before 2026-09-22 is NewHat, and between 09-22 and 09-27 is MadHat.
 
 Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the reasoning.
 
+- **SigClock · SigLocalCorr · SigNetCorr** — DECIDED (Bob, 2026-10-06). **"Sig" = signal, as in SoOP, and never sigma.**
+  Code that meant sigma by `sig_*` was renamed to `sd_*` the same day.
+  - **SigClock:** the clock behind **one observable signal**, its phase and rate against UTC via GPS. Named per signal,
+    not per transmitter, because one transmitter can carry several observables on different clocks. ch22's field timing
+    was measured ~1.17 ppm slow while its pilot was found within ~70 ppb of nominal on another day. So ch24 PN511 and ch24
+    pilot are **two SigClocks** until measured to share a reference, the same discipline as common-reference structure.
+  - **SigLocalCorr:** a BBG clock's own correction for a SigClock, from its own observations. Usable when bbgnd is
+    unreachable.
+  - **SigNetCorr:** bbgnd's correction for a SigClock, from every contributing clock. It replaces both "network
+    estimate" and "transmitter correction", which named one thing twice.
+  - **On the wire,** both travel as the 1313 sub-type `BBG-SIGCORR` (was `BBG-TXC`), with a local/network flag.
+  - **In running text:** "sig clock", "local sig correction", "network sig correction".
+  - **"Tracking" is deliberately NOT used for this:** to a GNSS reader it means a receiver's signal-tracking loops.
+  - `docs/design/bbgnd-transmitter-filter.md`, `docs/design/inter-clock-exchange-over-ntrip.md`.
 - **Stable-enough vs strong-enough** — the ledger's founding distinction. A signal's *level*
   and its *timing usability* are independent axes and can move in opposite directions:
   measured across one sunset, the AM band gained **2.4 dB of median SNR while losing 38 % of

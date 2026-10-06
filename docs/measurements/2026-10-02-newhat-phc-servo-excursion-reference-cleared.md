@@ -154,3 +154,35 @@ sample at **02:56:20Z to 02:57:07Z, ~47 s**; the new instance opened at −332 n
 
 **3. `tools/node/thermlog.sh` added** — the read-only DS3231/CPU/RP1 logger, `flock`-guarded (its first launch failed
 because `pgrep -f thermlog.sh` matched the ssh shell carrying the script text: the self-match row, via ssh).
+
+## ⚠ AMENDED 2026-10-03 09:10Z (lead) — first night with the dense CSV: the reference is cleared through 69 excursions, run10 is not the cause, severity grew
+
+**From `tm2servo-20261003T025707Z.csv` (02:57–09:05Z, 21,898 accepted samples, 0 squelched, timeBase GNSS and valid
+on every row).** Phase rms **409 ns**; beyond ±150 ns **68 %** of the time, beyond ±500 ns **20 %**; peak **±1.4 µs**
+(−1405 at 08:08Z, +1274 at 08:50Z). **accEst 11–16 ns throughout — median 15 inside the excursions and 15 outside;
+corr(|phase|, accEst) = +0.16.** 69 excursions beyond 500 ns were catalogued individually: every one carries accEst
+13–16. So the single 60 s `strace` tap of 10-02 is now a six-hour, 69-event result — **a good reference measuring a bad
+clock**, and the F9T can be struck from the suspect list for good.
+
+**run10 excluded as the cause, by fold.** The excursions appear ~every 2.6 min (median interval 158 s, IQR 107–295)
+alternating in sign, and run10 launched at 03:30:00Z on a **240 s** cycle with longer dongle duty than run9 — a natural
+suspect (USB current → supply → XO). Folding phase and 30-min-detrended adj onto 240 s from the launch epoch gives
+peak-to-peak **103 ns / 180 ppb**, against off-period control folds (223/233/251/263 s) of 64–100 ns / 171–196 ppb —
+ratios **1.2× and 1.0×**, i.e. no cycle-locked structure at all. The capture cadence is not in the servo.
+
+**Severity grew and the period lengthened.** Dominant adj periods tonight **850–1,600 s** (14–27 min) against 540–720 s
+on 10-02 and the loop's own 199 s on the quiet night. DS3231 fell 32.5 → 27.5 °C over the night; corr(adj, T_DS3231)
+only **+0.62** at **+105 ppb/°C** — half yesterday's 14.7 h slope and much weaker than its +0.967 — so the HAT-stack
+thermometer explains the slow trend and **not** the fast structure.
+
+**Standing hypothesis, named as such:** forced-air heating cycling in a cooling attic blows warm air across the bare
+i210 in ~15–25 min cycles; the NIC's crystal (small thermal mass, in the airflow) swings ±0.3–0.5 °C (±80–120 ppb at
+239 ppb/°C) while the DS3231 under the self-heated Pi barely sees it. **Test, not analysis:** a thermometer **on the
+NIC** (or the i210's own die temperature if exposed), logged beside the CSV; and the enclosure/heater route the design
+notes already carry. Alternatives not excluded: a supply-rail effect uncorrelated with the dongles; something periodic
+in the house we have not thought of.
+
+**Consequence for run10:** the watermark epoch at NewHat wanders ±1.4 µs on a ~2–5 min timescale all night — larger
+than the MF half-cell (~0.5 µs). Survivable **only because the per-second CSV exists**: subtract `phase_ns` at each
+capture's second (sign as tm2servo prints it). That is the first measured payoff of closing the computed-then-dropped
+hole, one night after it was closed.

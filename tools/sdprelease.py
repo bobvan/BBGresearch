@@ -127,6 +127,8 @@ if a.selftest:
 if a.dev is None or a.pin is None:
     ap.error("dev and --pin are required (or --selftest)")
 
+import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.abspath(__file__)))
+from phcguard import require_writable; require_writable(a.dev)   # host-declared off-limits PHC (TimeHat)
 fd = open(a.dev, "rb+", buffering=0)
 # PREFLIGHT, before any ioctl that changes state: which EXTTS channel may we borrow?
 table, n_ext_ts = read_pin_table(fd)
