@@ -120,3 +120,22 @@ consistent sessions give:
   sessions gives ~4 ppb.
 - **The epoch fit sometimes fails grossly** (2 of 11 here). `bbgad@pn511` should gate on ep0/ep1 ε agreement. It is a
   candidate source of the large outliers in the common-view series, untested.
+
+## Addendum (2026-10-06 ~13:20Z): part of the shared per-session term is noise in the session's sample-rate fit
+
+Caleb (`2026-10-06-tuner-vs-direct-epoch-closure-bbg1.md`) measured the tuner-mode epoch closure on BBG1, in the same
+session pattern at **fixed gain**: **20 ns robust sd**. So the R820T tuner path does not by itself produce ~140 ns. On the
+overnight data:
+
+- **The closure tracks the session's ε fit:** corr +0.83 at FoB0 and +0.66 at FoB1, at +5.2 and +3.6 ns/ppb. Removing
+  that trend leaves 85 and 94 ns. The slope is far below the ~21 ns/ppb that a sign slip would give over a ~10 s
+  session, which Caleb flagged as the trap. It points instead at **noise in the single 2 s ε fit**.
+- **That fit is used to place every ATSC segment.** The arm scales by ep0's ε alone, so an ε error δ misplaces a
+  segment Δt after ep0 by δ·Δt. At 30 ppb and 2.5–7.5 s that is 75–225 ns, common to all channels in the session.
+- **A smoothed ε helps, partly.** Using a running median of ε over ±7 sessions instead of each session's own fit takes
+  FoB0 − FoB1 from 132 / 411 / 190 to **107 / 289 / 184 ns** (ch19 / ch24 / ch33). That is a real part of the shared
+  term, not all of it. Caleb's next candidate is the **in-session gain step** (19.7 dB at the epochs, 40.2 / 15.7 / 8.7 dB
+  on the ATSC tunes), which his fixed-gain run did not exercise.
+- **Design consequence (derived):** placement should use the best available ε. That is at least the ep0/ep1 mean, which
+  the v2/v3 logs now carry, and better a slow model of each dongle's ε across sessions, which bbgnd's filter or bbgld can
+  hold.
