@@ -49,14 +49,15 @@ and its "floor" is quantization.** The front end appears only at the top of the 
 | **161.960** | +35.9 / +33.2 / (below 163.2) | +39.6 / +35.7 / +23.8 | constant absolute, **both boards** | **common → environmental or host-borne.** 161.950 is marine VHF ch 25; a run at another hour decides |
 | **163.200** | — / +32.7 / +42.4 | — / +23.0 / +31.1 | input-referred, **both** | common → environmental or host-borne; unattributed |
 | 100.0074 / 99.9949 | +19.5 (29.7) / +33.1, +31.5 (49.6) | +23.1, +20.6 (49.6) | at the tune, both | tune-related structure, unattributed |
-| **a 14.24 kHz raster, 149 lines, 100 MHz window, 49.6 only** | +20 to +30 dB | BBG3: 5 lines, modal 9.4 kHz | **NANO1-specific** | a dense raster at max gain only — a regulator or the TCXO's supply? unattributed; **this is the one line family that is this board's own** |
+| **a 14.24 kHz raster, 149 lines, 100 MHz window, 49.6 only** | +20 to +30 dB | BBG3: 5 lines, modal 9.4 kHz | ~~NANO1-specific~~ **MadHat-borne — RETRACTED 2026-10-06** | a dense raster at max gain only. ~~this is the one line family that is this board's own~~ — **gone on TimeHat** (same NANO1, same load, same tunes and gains: 1 spur at 100 MHz / 49.6 vs 149), so it came from MadHat's host or bench, not the board. See the 2026-10-06 section below. |
 | 21 lines, modal 9.84 kHz, 162.55 window, 49.6 | ~+27 | BBG3: 2 lines | NANO1-specific | unattributed |
 | 518.30906 | — / — / +24.9 | — | NANO1 at 49.6 only | **within 300 Hz of the ATSC ch22 pilot (518.309441)** — with a 50 Ω load. Leakage of the real pilot through the load/shield at max gain is the first suspect; a run with the load swapped for a shield cap decides |
 
 **The two-dongle control is the method result here.** With one receiver, 161.96 / 163.20 / 520.00 would have gone
 into the record as "NANO1's spurs". With BBG3 measured on the same port an hour earlier, every line that appears
 on *both* boards at comparable absolute level is shown to come from the environment or the host, and only the
-14 kHz raster (and the crystal harmonics' *strength*) is NANO1's own. Same shape as *per-receiver claim vs per-leg
+14 kHz raster (and the crystal harmonics' *strength*) is NANO1's own. ⚠ *(Retracted 2026-10-06 for the raster: a two-HOST control showed it is
+MadHat's, not NANO1's — the two-board control separates board from host only when the boards share a host, and both did.)* Same shape as *per-receiver claim vs per-leg
 claim* in the glossary: the record names a source; the measurement constrains a sum; a second instrument separates
 them. **Terminated baselines should be taken on two boards back to back whenever two are to hand.**
 
@@ -90,3 +91,22 @@ not by amplitude** — the two crystal lines above are both stronger than the co
   n ≡ 0 (mod 900) excluded from the fit.
 - Whether the comb at the pads MadHat carries (3 dB PPS / 13 dB comb, set for BBG1 direct-sampling MF) is the right
   level for a tuner-only receiver at UHF.
+
+## 2026-10-06 — the same NANO1 on a second host: floor reproduces to 0.1 dB, the 14 kHz raster does not (TimeHat)
+
+Same dongle (serial read back), same kind of 50 Ω load, same tunes (100 / 162.55 / 519 MHz), same gains and rate, on **TimeHat**
+instead of MadHat, 2.5 days later; `birdies.py` diffed against the 10-04 records (copied across).
+
+| gain | 100 MHz floor (Δ) | 162.55 (Δ) | 519 (Δ) | spurs 100 / 162.55 / 519 now (was) |
+|---|---|---|---|---|
+| 0 | −114.21 (0.00) | −114.21 (0.00) | −114.21 (+0.01) | 0 / 1 / 0 (0 / 1 / 0) |
+| 29.7 | −113.22 (−0.01) | −113.14 (0.00) | −113.18 (+0.10) | 1 / 3 / 4 (2 / 4 / 2) |
+| 49.6 | −106.75 (−0.34) | −105.92 (+0.07) | −104.20 (+0.66) | **1** / 60 / 32 (**149** / 21 / 7) |
+
+- **The terminated floor is a property of the receiver alone, to ≤ 0.1 dB through gain 29.7, across two hosts, supplies and USB
+  ports** — the terminator-first method doing exactly what it is for.
+- **The 14 kHz, 149-line raster at 100 MHz / 49.6 is NOT NANO1's** (retracted above): gone on TimeHat → MadHat-borne. The 10-04
+  two-board control could not catch it, because BBG3 and NANO1 were measured on the SAME host; separating board from host takes a
+  second HOST. TimeHat is noisier at full gain at 162.55 and 519 MHz (60 and 32 lines vs 21 and 7).
+- Lines on both hosts and all four RTL boards measured (161.96, 163.20, 518.40, 520.00 MHz) are the dongles' own or the shared lab
+  environment — not either host. 518.40 = 18 × 28.8 MHz is the crystal harmonic (+55.8 dB at 49.6).
