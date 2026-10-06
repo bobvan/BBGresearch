@@ -94,3 +94,29 @@ points at each session's **timing reference**: the 30.048 MHz tuner-mode epoch f
   2026-10-05's 07:34:57Z event. bbgld's gate rejected every one, and the good samples held 14.5 ns rms with a 75 ns
   maximum. Candidate mechanism, not established: the receiver's own TIMEPULSE has a 100 ms pulse by u-blox default,
   and its edge may couple into EXTINT. The +100,000,011–019 ns values fit that.
+
+## Addendum (2026-10-06 ~12:00Z): the stations' true rates, which settle the cell ambiguity
+
+Method (Survey's suggestion): in each R1 session, fit the **field period within each PN511 segment** from per-field
+arrivals (~80 fields, FoB1's NESDR1, where each field clears 8σ alone). Scale it by the session's own
+sample-rate error ε from the ep0/ep1 comb fits, which bracket the segment. This uses the assumption that the field rate
+*is* the symbol clock (313 × 832 symbols per field, by construction). It does **not** assume the pilot or carrier shares that
+reference. Rates are against the GNSS-disciplined PHC, so against UTC via GPS.
+
+Data: 11 complete raw sessions in NewHat's spool, 10:2x–11:36Z. **Two had a failed epoch fit:** ep0 and ep1 disagreed
+by ~2 ppm, against ≤30 ppb normally. **Two more were the first sessions after a restart**, with ε still moving. The 7
+consistent sessions give:
+
+| station | measured rate | candidate from the per-slot advance | miss | next candidate |
+|---|---|---|---|---|
+| ch19 | −95.1 ± 4.1 ppb | **−92.46 ppb** | 2.6 ppb | 15 se away |
+| ch24 | −78.8 ± 4.1 ppb | **−78.93 ppb** | 0.2 ppb | 16 se away |
+| ch33 | −22.4 ± 5.0 ppb | **−22.85 ppb** | 0.4 ppb | 13 se away |
+
+- **The ambiguity is resolved for all three stations.** Each field clock runs **tens of ppb slow against GPS**, and
+  none is GPS-locked at this level. A per-station rate prior of this quality lets any single site, and bbgnd's filter,
+  unwrap the series across any gap, not only whole 240 s slots.
+- **Per-session scatter is ~11 ppb.** That is the field-period fit plus the ε fit over one session, and averaging 7
+  sessions gives ~4 ppb.
+- **The epoch fit sometimes fails grossly** (2 of 11 here). `bbgad@pn511` should gate on ep0/ep1 ε agreement. It is a
+  candidate source of the large outliers in the common-view series, untested.
