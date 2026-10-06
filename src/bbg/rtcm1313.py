@@ -3,7 +3,7 @@
 
 Frame: 0xD3 | 6 reserved bits + 10-bit length | payload | CRC-24Q (the RTCM 3 / Qualcomm polynomial 0x1864CFB).
 Payload: 12-bit message number (1313) | 8-bit sub-type | 8-bit sub-type version | body.
-Sub-types (docs/design/inter-clock-exchange-over-ntrip.md §3): 1 BBG-OBS, 2 BBG-SIGCORR (was BBG-TXC: a SigNetCorr or SigLocalCorr, flagged), 3 BBG-HB.  HB and OBS are defined; SIGCORR is not yet.
+Sub-types (docs/design/inter-clock-exchange-over-ntrip.md §3): 1 BBG-OBS, 2 BBG-SIGCORR (was BBG-TXC: a SigNetCorr or SigLocalCorr, flagged), 3 BBG-HB.  All three are defined.
 Bodies are fixed-layout big-endian (struct), version-tagged, parsed by us -- pyrtcm returns type + raw payload, which is
 all we rely on (PePPAR-Fix's production pattern).  Positions are never encoded (a NEVER row).
 """
@@ -124,6 +124,33 @@ def obs_decode(p):
     return d
 
 
+# --- BBG-SIGCORR (sub-type 2, version 1) -- a SigNetCorr (from bbgnd) or SigLocalCorr (from a clock) for one SigClock ----
+# The SigClock's phase (theta, in the observable's own units -- for PN511 the field-train phase mod the 15.625 us comb cell,
+# against UTC via GPS) and rate, PREDICTED to `epoch`, with uncertainties.  Position-free by construction (exchange §9):
+# geometry is either removed by bbgnd (flag bit 0) or, until site positions are loaded there, theta is RELATIVE to the
+# named reference site (flag bit 1) and a receiving clock calibrates its own constant while it has GNSS.
+SIGCORR_FMT = ">B16sHBqdffffBB8s"
+SIGCORR_NET, SIGCORR_LOCAL = 1, 0
+OBSERVABLES = {1: "PN511", 2: "ATSC pilot"}
+FLAG_GEOMETRY_REMOVED, FLAG_REF_RELATIVE = 1, 2
+
+
+def sigcorr_encode(sig_id, channel, observable, epoch_gps_ns, theta_ns, omega_ns_s, sd_theta_ns, sd_omega_ns_s, cov,
+                   n_clocks, flags, ref, source=SIGCORR_NET):
+    body = struct.pack(SIGCORR_FMT, source, sig_id.encode()[:16], channel, observable, int(epoch_gps_ns), float(theta_ns),
+                       float(omega_ns_s), float(sd_theta_ns), float(sd_omega_ns_s), float(cov), n_clocks, flags, ref.encode()[:8])
+    return frame(payload(SUB_SIGCORR, 1, body))
+
+
+def sigcorr_decode(p):
+    if msg_number(p) != MSG or p[2] != SUB_SIGCORR or p[3] != 1: return None
+    src, sid, ch, obs, ep, th, om, sdt, sdo, cv, n, fl, ref = struct.unpack(SIGCORR_FMT, p[4:4 + struct.calcsize(SIGCORR_FMT)])
+    return {"kind": "SigNetCorr" if src == SIGCORR_NET else "SigLocalCorr", "sigclock": sid.rstrip(b"\0").decode(), "channel": ch,
+            "observable": OBSERVABLES.get(obs, str(obs)), "epoch_gps_ns": ep, "theta_ns": th, "omega_ns_s": om,
+            "sd_theta_ns": sdt, "sd_omega_ns_s": sdo, "cov": cv, "n_clocks": n, "geometry_removed": bool(fl & FLAG_GEOMETRY_REMOVED),
+            "ref_relative": bool(fl & FLAG_REF_RELATIVE), "ref": ref.rstrip(b"\0").decode()}
+
+
 def _selftest():
     # CRC-24Q known answer: RTCM 1005-style reference vector is not at hand; use the defining property instead --
     # a frame's CRC over (header+payload+crc) residue is zero, and a single flipped bit is always caught.
@@ -151,6 +178,12 @@ def _selftest():
     assert abs(float(d["y_ns"]) - 8273.178) < 1e-3 and d["eps_b_ppb"] == "" and d["z_ns"] == "" and abs(float(d["fc_hz"]) - 530809440.6) < 1e-3
     assert abs(float(d["t_session_start"]) - 1791264000.25) < 1e-6 and d["sU"] == "5595136"
     assert hb_decode(po[0]) is None and obs_decode(ps[0]) is None             # each decoder refuses the other sub-type
+    fs_ = sigcorr_encode("ATSC24-PN511", 24, 1, 1_475_000_000_000_000_000, 8273.125, 78.93, 61.0, 0.12, -0.5, 1, FLAG_REF_RELATIVE, "FoB1")
+    pc, _ = parse_frames(fs_); sc = sigcorr_decode(pc[0])
+    assert sc["kind"] == "SigNetCorr" and sc["sigclock"] == "ATSC24-PN511" and sc["channel"] == 24 and sc["observable"] == "PN511"
+    assert abs(sc["theta_ns"] - 8273.125) < 1e-9 and sc["ref_relative"] and not sc["geometry_removed"] and sc["ref"] == "FoB1"
+    assert obs_decode(pc[0]) is None and hb_decode(pc[0]) is None and sigcorr_decode(po[0]) is None
+    print(f"selftest OK -- 1313/SIGCORR ({len(fs_)} B) round-trips as a SigNetCorr; ", end="")
     print(f"selftest OK -- 1313/HB ({len(f)} B) and 1313/OBS ({len(fo)} B) round-trip, missing values survive as empty, "
           "decoders refuse each other's sub-type, garbage skipped, every tested single-bit flip rejected")
 

@@ -1,5 +1,7 @@
 # bbgnd (prototype) -- BBG network daemon on gt, beside bbgnd_caster.  Web UI on :8788 (clocks heard, signals watched).
 # Install: cp deploy/bbgnd.user.service ~/.config/systemd/user/bbgnd.service && systemctl --user daemon-reload && systemctl --user enable --now bbgnd
+# --exclude: MadHat CALIBRATE free-run 2026-10-06 12:00Z-00:00Z (its policy window; began before bbgnd recorded heartbeat phases).
+# SigNetCorr is published to /SIGNET every 30 s from GNSS-good clocks only (STEADY/ACQUIRE by heartbeat).
 # Observations arrive as 1313/OBS frames on each clock's "<clock>-OBS" upload mount (pushed by bbgad@exchange), read with
 # bbgnd's reader password from %h/.bbg-bbgnd-reader-pw (0600, never committed).  The ssh pull it replaced is gone (2026-10-06).
 [Unit]
@@ -9,7 +11,8 @@ After=bbgnd-caster.service
 [Service]
 ExecStartPre=/bin/sh -c 'echo "bbgnd provenance: $(git -C %h/git/BBGresearch describe --always --dirty --tags)"'
 ExecStart=/usr/bin/python3 -u %h/git/BBGresearch/src/bbg/bbgnd.py --caster 127.0.0.1:2113 --port 8788 --ref NewHat \
-  --site MadHat=FoB0 --site NewHat=FoB1
+  --site MadHat=FoB0 --site NewHat=FoB1 \
+  --exclude MadHat=2026-10-06T12:00:00Z/2026-10-07T00:00:00Z
 Restart=on-failure
 RestartSec=10
 

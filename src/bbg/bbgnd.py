@@ -64,6 +64,7 @@ def puller(caster, mount):
                     hb = R.hb_decode(pl)
                     if not hb: continue
                     lat = t_rx - (hb["gps_ns"] / 1e9 + GPS_EPOCH_UNIX - GPS_UTC)
+                    record_phase(mount, t_rx, hb["phase"])
                     with LOCK:
                         STATE["clocks"][mount] = {"name": hb["reporter"] or mount, "mount": mount, "last_rx": t_rx, "latency_ms": lat * 1e3,
                                                   "phase": hb["phase"], "code": hb["code"], "extint_age_s": hb.get("extint_age_s"),
@@ -73,6 +74,40 @@ def puller(caster, mount):
                 c = STATE["clocks"].setdefault(mount, {"name": mount, "mount": mount, "last_rx": None})
                 c["error"] = f"{type(e).__name__}: {e}"
             time.sleep(10)
+
+
+# ------------------------------------------------------------------ which observations may define a SigNetCorr
+GOOD_PHASES = ("STEADY", "ACQUIRE")     # the clock is steering from its own GNSS: its observations carry UTC via GPS
+PHASE_HIST = {}                         # clock -> [(t, phase)] on change, from heartbeats; persisted in the cache
+EXCLUDE = {}                            # clock -> [(t0, t1)] explicit windows (e.g. a CALIBRATE free-run before history began)
+CACHE = [None]
+
+
+def record_phase(clock, t, phase):
+    h = PHASE_HIST.setdefault(clock, [])
+    if h and h[-1][1] == phase: return
+    h.append((t, phase))
+    if CACHE[0]:
+        with open(os.path.join(CACHE[0], f"{clock}-phase.log"), "a") as f: f.write(f"{t:.1f} {phase}\n")
+
+
+def load_phases(cache):
+    for f in glob.glob(os.path.join(cache, "*-phase.log")):
+        clock = os.path.basename(f)[:-len("-phase.log")]
+        PHASE_HIST[clock] = [(float(t), ph) for t, ph in (ln.split() for ln in open(f) if ln.strip())]
+
+
+def gnss_good(clock, t):
+    """May this clock's observation at time t help DEFINE a SigNetCorr?  Not inside an explicit exclusion; otherwise its last
+    heartbeat phase at or before t must be a GNSS-steered one.  Before any recorded history: assumed good (logged)."""
+    for t0, t1 in EXCLUDE.get(clock, []):
+        if t0 <= t < t1: return False
+    h = PHASE_HIST.get(clock, [])
+    last = None
+    for tt, ph in h:
+        if tt <= t: last = ph
+        else: break
+    return True if last is None else last in GOOD_PHASES
 
 
 def watcher(caster, reader_pw, cache):
@@ -163,7 +198,7 @@ def site_stats(files, now):
 
 
 def solve(a, cache):
-    now = time.time(); data = {}; stats = {}
+    now = time.time(); data = {}; stats = {}; dropped = {}
     clocks = sorted(set(a.site) | {os.path.basename(f).split("-", 1)[0] for f in glob.glob(os.path.join(cache, "*.csv"))})
     for name in clocks:
         files = sorted(glob.glob(os.path.join(cache, f"{name}-*.csv")))   # ssh-era archive + the live OBS cache
@@ -171,6 +206,9 @@ def solve(a, cache):
         merged = {}
         for f in files:
             merged.update(T.load(f, "smooth"))
+        n_all = len(merged)
+        merged = {sl: v for sl, v in merged.items() if gnss_good(name, sl * T.SLOT)}
+        dropped[name] = n_all - len(merged)
         data[name] = merged; stats[name] = site_stats(files, now)
     slots = sorted(set().union(*[set(d) for d in data.values()])) if data else []
     if not slots or a.ref not in data:
@@ -186,6 +224,9 @@ def solve(a, cache):
     p = {"sd_n": {k: 150.0 for k in data}, "sd_e": {k: 250.0 for k in data}, "q_omega": 1e-5, "q_theta": 1.0}
     f = T.TxFilter(chans, list(data), a.ref, omega0=prior if len(prior) == len(chans) else None,
                    b_init=T.b_modes(data, a.ref, len(keep)), **p)
+    data = {k: v for k, v in data.items() if v}
+    if a.ref not in data:
+        note(f"reference {a.ref} has no GNSS-good observations in the window; nothing published"); return
     t0 = keep[0]; gated = 0; nobs = 0
     for s in keep:
         f.predict((s - t0) * T.SLOT)
@@ -204,10 +245,57 @@ def solve(a, cache):
         sig.append({"name": f"ATSC ch{ch} · PN511", "observable": "field sync (one SigClock per observable signal)", "channel": ch,
                     "rate_ppb": -float(f.x[2 * j + 1]), "rate_sd_ppb": float(np.sqrt(f.P[2 * j + 1, 2 * j + 1])),
                     "phase_sd_ns": float(np.sqrt(f.P[2 * j, 2 * j])), "prior_ppb": None if ch not in prior else -prior[ch], "watching": watch})
+    recent = {ch: sorted({n for n, d in data.items() for sl in d if sl >= keep[-1] - 15 and ch in d[sl]}) for ch in chans}
+    est = {"chans": chans, "x": f.x.copy(), "P": f.P.copy(), "t_unix": (t0 * T.SLOT) + (f.t or 0.0), "recent": recent,
+           "ref_site": a.site.get(a.ref, a.ref), "q_omega": f.q_omega, "q_theta": f.q_theta}
+    for g, ch in zip(sig, chans):
+        g["used_clocks"] = recent[ch]
     with LOCK:
+        STATE["dropped"] = dropped; LAST_EST[0] = est
         STATE["signals"] = sig; STATE["last_solve"] = {"t": now, "slots": len(keep), "window_h": a.window_h, "obs": nobs, "gated": gated,
                                                         "ref": a.ref}
         STATE["sites"] = a.site
+
+
+LAST_EST = [None]
+
+
+def predict(est, j, t):
+    """theta, omega, sd_theta, sd_omega, cov for SigClock j predicted to unix time t (the filter's own process model)."""
+    dt = max(0.0, t - est["t_unix"]); x, P = est["x"], est["P"]
+    th = x[2 * j] + x[2 * j + 1] * dt; om = x[2 * j + 1]
+    qo = est["q_omega"]; qt = est["q_theta"]
+    ptt = P[2 * j, 2 * j] + 2 * P[2 * j, 2 * j + 1] * dt + P[2 * j + 1, 2 * j + 1] * dt * dt + qt * dt + qo * dt ** 3 / 3
+    poo = P[2 * j + 1, 2 * j + 1] + qo * dt; pto = P[2 * j, 2 * j + 1] + P[2 * j + 1, 2 * j + 1] * dt + qo * dt * dt / 2
+    sdt, sdo = float(np.sqrt(max(ptt, 0))), float(np.sqrt(max(poo, 0)))
+    return th, om, sdt, sdo, (pto / (sdt * sdo) if sdt and sdo else 0.0)
+
+
+def publisher(a, src_pw):
+    """PUBLISH every SigClock's SigNetCorr to the metro mount every `a.publish_s` seconds, predicted to the moment of sending.
+    bbgnd -> caster is a local connection on gt; clocks READ /SIGNET outbound as they read everything else."""
+    while True:
+        try:
+            h, p = a.caster.split(":"); s = socket.create_connection((h, int(p)), timeout=10)
+            s.sendall(f"SOURCE {src_pw} /{a.publish_mount}\r\nSource-Agent: NTRIP bbgnd/{VERSION}\r\n\r\n".encode())
+            if not s.recv(64).startswith(b"ICY 200"): raise ConnectionError("caster refused the SigNetCorr source")
+            note(f"publishing SigNetCorr to /{a.publish_mount} every {a.publish_s:g} s")
+            while True:
+                est = LAST_EST[0]; now = time.time(); n = 0
+                if est is not None:
+                    gps_ns = int((now - GPS_EPOCH_UNIX + GPS_UTC) * 1e9)
+                    for j, ch in enumerate(est["chans"]):
+                        th, om, sdt, sdo, cv = predict(est, j, now)
+                        s.sendall(R.sigcorr_encode(f"ATSC{ch}-PN511", ch, 1, gps_ns, th % T.H, om, sdt, sdo, cv,
+                                                   len(est["recent"][ch]), R.FLAG_REF_RELATIVE, est["ref_site"]))
+                        n += 1
+                else:
+                    s.sendall(R.hb_encode("bbgnd", int((now - GPS_EPOCH_UNIX + GPS_UTC) * 1e9), "?", VERSION[-7:], None, None, 0))
+                with LOCK:
+                    STATE["published"] = {"t": now, "n": n, "mount": a.publish_mount}
+                time.sleep(a.publish_s)
+        except Exception as e:
+            note(f"publish: {type(e).__name__}: {e}"); time.sleep(10)
 
 
 def solver(a):
@@ -250,8 +338,8 @@ ul{margin:0;padding-left:18px;color:var(--mut);font-size:12px}
 <h1>clocks heard from</h1>
 <p>Every clock publishing a heartbeat through the caster. A clock is live if its last heartbeat is under 30 s old.</p>
 <div class=wrap><table><thead><tr><th>clock</th><th>site</th><th>status</th><th>last heard</th><th>delivery</th>
-<th>phase</th><th>GNSS age</th><th>arms</th><th>code</th></tr></thead><tbody id=clocks></tbody></table></div>
-<h1>SigClocks watched <span id=solve class=pill></span></h1>
+<th>phase</th><th>feeds SigNetCorr</th><th>GNSS age</th><th>arms</th><th>code</th></tr></thead><tbody id=clocks></tbody></table></div>
+<h1>SigClocks watched <span id=solve class=pill></span> <span id=pub class=pill></span></h1>
 <p>A SigClock is the clock behind one observable signal. Its SigNetCorr is bbgnd's estimate from every contributing clock's observations. Rate is against UTC via GPS; negative means the clock runs slow.</p>
 <div class=wrap><table><thead><tr><th>SigClock</th><th>SigNetCorr rate</th><th>phase &plusmn;</th><th>observed by</th></tr></thead><tbody id=sigs></tbody></table></div>
 <h1>notes</h1><ul id=notes></ul>
@@ -265,15 +353,18 @@ function render(s){
   const pill=ok?'<span class="pill ok">live</span>':(c.error?`<span class="pill bad">down</span>`:'<span class="pill warn">stale</span>');
   return `<tr><td class=nm>${c.name}${c.error&&!ok?`<span class=sub>${c.error}</span>`:''}</td><td class=nm>${(s.sites||{})[c.mount]||(s.sites||{})[c.name]||''}</td>
   <td>${pill}</td><td>${age(a)}</td><td>${f(c.latency_ms,0)} ms</td><td class=nm>${c.phase||'&mdash;'}</td>
+  <td>${['STEADY','ACQUIRE'].includes(c.phase)?'<span class="pill ok">yes</span>':'<span class="pill warn">no &middot; not on GNSS</span>'}</td>
   <td>${c.extint_age_s===undefined?'&mdash;':f(c.extint_age_s,1)+' s'}</td><td>${c.arms??'&mdash;'}</td><td class=un>${c.code||''}</td></tr>`}).join('')
-  ||'<tr><td colspan=9 class=un>no clocks heard yet</td></tr>';
+  ||'<tr><td colspan=10 class=un>no clocks heard yet</td></tr>';
  st.textContent=live+' of '+cl.length+' clocks live'; st.className='pill '+(live&&live==cl.length?'ok':'warn');
  const L=s.last_solve; solve.textContent=L?`${L.slots} sessions over ${L.window_h} h, solved ${age(now-L.t)}`:'not solved yet';
  sigs.innerHTML=s.signals.map(g=>`<tr><td class=nm>${g.name}<span class=sub>${g.observable}</span></td>
-  <td>${f(g.rate_ppb,1)} ppb<span class=sub>&plusmn; ${f(g.rate_sd_ppb,2)}</span></td><td>${f(g.phase_sd_ns,0)} ns</td>
+  <td>${f(g.rate_ppb,1)} ppb<span class=sub>&plusmn; ${f(g.rate_sd_ppb,2)}</span></td><td>${f(g.phase_sd_ns,0)} ns<span class=sub>from ${(g.used_clocks||[]).join(', ')||'&mdash;'}</span></td>
   <td style="text-align:left">${g.watching.map(w=>`<div><span class=nm>${w.clock}</span> <span class=un>${w.site}</span> &middot;
   ${w.det_hour}/${w.n_hour} sessions in the last hour &middot; last ${age(w.age_s)}, fold peak ${f(w.peak,0)}</div>`).join('')}</td></tr>`).join('')
   ||'<tr><td colspan=4 class=un>no observations yet</td></tr>';
+ const P=s.published; pub.textContent=P?`SigNetCorr published to /${P.mount} ${age(now-P.t)}`:'not published yet';
+ pub.className='pill '+(P&&now-P.t<90?'ok':'warn');
  notes.innerHTML=(s.notes||[]).map(n=>`<li>${n}</li>`).join('');
 }
 async function tick(){try{const r=await fetch('api/state');render(await r.json())}catch(e){st.textContent='bbgnd unreachable';st.className='pill bad'}}
@@ -305,6 +396,9 @@ def main():
     ap.add_argument("--site", action="append", default=[], help="CLOCK=site label, e.g. MadHat=FoB0")
     ap.add_argument("--ref", required=True, help="reference clock for the transmitter phases (b = 0 there)")
     ap.add_argument("--refresh", type=float, default=240.0); ap.add_argument("--window-h", type=float, default=12.0)
+    ap.add_argument("--exclude", action="append", default=[], help="CLOCK=ISO8601/ISO8601: not GNSS-good in that window")
+    ap.add_argument("--publish-mount", default="SIGNET"); ap.add_argument("--publish-s", type=float, default=30.0)
+    ap.add_argument("--source-password-file", default="~/.bbg-caster-pw", help="caster source password, to publish SigNetCorr")
     a = ap.parse_args()
     a.site = dict(x.split("=", 1) for x in a.site)
     try:
@@ -312,10 +406,17 @@ def main():
     except Exception:
         pass
     print(f"bbgnd {VERSION} ({STATE['code']}) on :{a.port}; caster {a.caster}; observations from <clock>-OBS mounts; ref {a.ref}", flush=True)
-    cache = os.path.expanduser(a.cache); os.makedirs(cache, exist_ok=True)
+    cache = os.path.expanduser(a.cache); os.makedirs(cache, exist_ok=True); CACHE[0] = cache; load_phases(cache)
+    from datetime import datetime
+    iso = lambda v: datetime.fromisoformat(v.replace("Z", "+00:00")).timestamp()
+    for x in a.exclude:
+        c, w = x.split("=", 1); t0, t1 = w.split("/"); EXCLUDE.setdefault(c, []).append((iso(t0), iso(t1)))
+    STATE["exclude"] = {c: [[t0, t1] for t0, t1 in v] for c, v in EXCLUDE.items()}
+    src_pw = open(os.path.expanduser(a.source_password_file)).read().strip()
     reader_pw = open(os.path.expanduser(a.reader_password_file)).read().strip()
     threading.Thread(target=watcher, args=(a.caster, reader_pw, cache), daemon=True).start()
     threading.Thread(target=solver, args=(a,), daemon=True).start()
+    threading.Thread(target=publisher, args=(a, src_pw), daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", a.port), H).serve_forever()
 
 
