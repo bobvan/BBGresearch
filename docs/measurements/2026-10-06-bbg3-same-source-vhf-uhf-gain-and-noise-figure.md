@@ -109,11 +109,19 @@ band before the 2 MHz decimation — was probably clipping more than the output 
 
 1. **4–14 MHz: the in-capture shape is the tuner-mode one** (−0.9 / −2.5 / −4.5 dB at 70–80 / 80–90 / 90–100 % of Nyquist, vs
    −0.8 / −2.4 / −4.4) — the RTL2832 decimation filter, whatever the input path.
-2. **A steep HIGH-PASS on the direct-sampling input below ~3 MHz:** −18 dB from 3 to 0.5 MHz while the source RISES toward low
-   frequency, so BBG2's input loses ≥ 18 dB there (more by the source's rise); the in-capture shape at 0.5 MHz climbs +7 dB toward
-   its upper edge, and at 2 MHz the edges fall faster than the filter alone. **A V3-style direct-sampling dongle loses sensitivity
-   fast below ~2–3 MHz — the AM / MF band.** (Consistent with V3-style input coupling; mechanism not examined.)
-3. **3 → 14 MHz: −5.9 dB, NOT yet attributed** — the source's own shape below 25 MHz is not measured well (09-24: 6 dB scatter in
-   1–10 MHz). A tinySA read of the source 0.5–15 MHz (tinySA flat there) separates it.
+2–3. **Attributed (01:5xZ): BBG2's direct-sampling input is a HIGH-PASS with its −3 dB point near 6 MHz.** The source, read on the
+   tinySA through the same 46 dB at each tune (RBW 10 kHz, attenuator 0; `~/combprove/ds-attribution-BBG2-*.json`), FALLS 16 dB from
+   3 to 14 MHz while BBG2's output falls only 5.9 dB, so BBG2's own response RISES across HF:
+
+   | MHz | 0.5 | 1 | 2 | 3 | 4 | 5 | 6 | 8 | 10 | 12 | 14 |
+   |---|---|---|---|---|---|---|---|---|---|---|---|
+   | BBG2 response vs 14 MHz (dB) | **−26.5** | **−18.2** | −12.3 | −10.5 | −7.1 | −4.1 | −3.1 | −2.2 | −1.7 | −0.7 | 0 |
+
+   **The AM band (0.5–1.7 MHz) is 18–26 dB less sensitive than 14 MHz; 2 MHz is 12 dB down.** (An earlier line here said "≥ 18 dB
+   below 3 MHz" from the output alone, which understated it.) Caveats: tinySA flatness below 1.25 MHz is unverified (the PEROUT
+   ladder starts there), so the 0.5 MHz point carries ~±2 dB more; one dongle's Q branch (BBG1, same model, likely shares it —
+   untested). **Consequences:** any HF level comparison ACROSS frequency (WWV 5/10/15 MHz, AM vs HF, the comb's 1/f envelope) must
+   correct by this curve; the cheap direct-sampling path suppresses strong MF broadcast by ~20 dB (helps overload) and costs MF
+   sensitivity by the same (hurts MF timing work).
 
 Source-off reference not taken: the converter floor (≈ −80 dBFS/bin) is 25–30 dB below these levels.
