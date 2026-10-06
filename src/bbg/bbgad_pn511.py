@@ -128,10 +128,23 @@ def unwrap_next(prev_unwrapped, y_new):
 
 
 class Arm:
-    def __init__(self, state_path, sigma_floor_ns=20.0, fold_min=10.0, fold_over_control=2.0):
+    OBS_COLS = ("t_session_start", "slot240", "host", "channel", "detected", "y_ns", "y_unwrapped_ns", "z_ns", "sigma_ns", "peak",
+                "control", "hw_ns", "fields", "tauA_ns", "eps_ppb", "sA", "sU", "retunes_before", "closure_ns", "fc_hz", "gain_db", "adc_peak")
+
+    def _log(self, row):
+        """PERSIST EVERY SESSION'S NUMBERS (CLAUDE.md: a gate is data).  The FoB0/FoB1 corrections test pairs these offline by
+        UTC slot; before 2026-10-06 01:3xZ the arm sent observations only into bbgld's KF and nothing was recoverable."""
+        if not self.obslog: return
+        new = not os.path.exists(self.obslog)
+        with open(self.obslog, "a") as f:
+            if new: f.write(",".join(self.OBS_COLS) + "\n")
+            f.write(",".join("" if row.get(c) is None else str(row.get(c)) for c in self.OBS_COLS) + "\n")
+
+    def __init__(self, state_path, sigma_floor_ns=20.0, fold_min=10.0, fold_over_control=2.0, obslog=None):
         # Detection gate on the FOLDED profile: an absolute floor AND a multiple of this capture's own empty-window control
         # (CLAUDE.md: gate on the run's own statistics, never a constant alone).  2026-10-05 data: detections 10.6-112 against
         # controls 4.3-5.9; refusals 4.4-5.6 against 4.4-4.8.
+        self.obslog = obslog; self.host = socket.gethostname()
         self.path = state_path; self.floor = sigma_floor_ns; self.fold_min = fold_min; self.fold_over_control = fold_over_control
         try: self.st = json.load(open(state_path))
         except (OSError, ValueError): self.st = {}
@@ -151,7 +164,7 @@ class Arm:
         A = hf[0]; xA = u8(A["iq"]); fs = float(A["rate_hz"])
         tauA, eps, nl = comb_epoch(xA, fs, A["fc_hz"])
         if tauA is None: return [("health", {"key": "pn511:epoch", "ok": False, "summary": f"HF comb epoch failed ({nl} lines)"})]
-        msgs = []
+        msgs = []; clo = None
         if len(hf) >= 2:
             B = hf[-1]; tauB, epsB, nlB = comb_epoch(u8(B["iq"]), fs, B["fc_hz"])
             if tauB is not None:
@@ -169,10 +182,17 @@ class Arm:
             step = float(T_FIELD) * fse                      # samples per field at the TRUE sample rate
             F = field_fold(P.correlate(u8(U["iq"]), ref), step)
             arm = f"pn511:ch{ch}"
+            base = {"t_session_start": U.get("t_session_start"), "slot240": int(float(U.get("t_session_start", 0)) // 240), "host": self.host,
+                    "channel": ch, "tauA_ns": round(tauA * 1e9, 3), "eps_ppb": round(eps * 1e9, 3), "sA": A["sample_index_since_session"],
+                    "sU": U["sample_index_since_session"], "retunes_before": U.get("retunes_before"), "closure_ns": None if clo is None else round(clo, 1),
+                    "fc_hz": U.get("fc_hz"), "gain_db": U.get("gain_db"), "adc_peak": U.get("adc_peak"),
+                    "peak": None if F is None else round(F["peak"], 2), "control": None if F is None else round(F["control"], 2),
+                    "hw_ns": None if F is None else round(F["hw"] / fse * 1e9, 1), "fields": None if F is None else F["K"]}
             if F is None or F["peak"] < self.fold_min or F["peak"] < self.fold_over_control * max(F["control"], 1e-9):
                 msgs.append(("health", {"key": arm, "ok": False, "max_age_s": 900,
                     "summary": (f"ch{ch}: folded {F['K']} fields, peak {F['peak']:.1f} vs control {F['control']:.1f} "
                                 f"(need >= {self.fold_min:g} and >= {self.fold_over_control:g}x control) -- no observation") if F else f"ch{ch}: segment too short to fold"}))
+                self._log({**base, "detected": 0})
                 continue
             idx = F["j0"] + np.arange(F["K"]) * step
             ym, _ = station_phase(idx, U["sample_index_since_session"], A["sample_index_since_session"], tauA, fse, fs, float(U["t_session_start"]))
@@ -184,6 +204,8 @@ class Arm:
             msgs.append(("arm", {"name": arm, "sigma_ns": sig, "kind": f"ATSC field sync ch{ch} (R1 session)", "auth": "NONE",
                                  "bias": True, "prior_sd_ns": HALF * 1e9, "tx_q_ns2_s": 1.0}))
             msgs.append(("obs", {"arm": arm, "z_ns": -yu * 1e9, "sigma_ns": sig, "t": time.time()}))
+            self._log({**base, "detected": 1, "y_ns": round(ym * 1e9, 3), "y_unwrapped_ns": round(yu * 1e9, 3), "z_ns": round(-yu * 1e9, 3),
+                       "sigma_ns": round(sig, 2)})
             msgs.append(("health", {"key": arm, "ok": True, "max_age_s": 900,
                 "summary": f"ch{ch}: folded {F['K']} fields, peak {F['peak']:.1f} vs control {F['control']:.1f}, half-width {F['hw']/fse*1e9:.0f} ns, sigma {sig:.0f} ns"}))
         self.save()
@@ -191,7 +213,7 @@ class Arm:
 
 
 def run(a):
-    arm = Arm(a.state); sessions = {}; sock = None; announced = set()
+    arm = Arm(a.state, obslog=a.obslog); sessions = {}; sock = None; announced = set()
     while True:
         try:
             sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); sock.connect(a.sock); f = sock.makefile("r")
@@ -254,6 +276,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="bbgad@pn511 -- ATSC field-sync SoOP arm via R1 sessions")
     ap.add_argument("--sock", default="/run/bbgld/bbgad.sock"); ap.add_argument("--state", default="/var/lib/bbgld/pn511-state.json")
     ap.add_argument("--item", default="pn511"); ap.add_argument("--segments", type=int, default=3)
+    ap.add_argument("--obslog", default="/var/lib/bbgld/pn511-obs.csv", help="per-session per-channel CSV ('' to disable)")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
     _selftest() if a.selftest else run(a)
