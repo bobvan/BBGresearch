@@ -64,3 +64,12 @@ unexplained.
 The six-fold rise for 20 minutes coincided with bench work: the X310 runs and the TimeHat cable. It looks thermal, but
 **MadHat logs no temperature**, so that is unmeasured. The prototype spec's crystal temperature sensor is the
 instrument this needs.
+
+## Two steered samples inside the CALIBRATE window (found 18:50Z, fixed `deploy/2026-10-06n`)
+
+A bbgld restart inside the window went STARTING → ACQUIRING → CALIBRATING. Its one ACQUIRING sample was steered at the
+re-acquire slew, +2000 ppb for ~1 s, which steps the phase by ~2 µs. It happened twice today: **12:49:46Z and 18:49:20Z**,
+both visible in the dense EXTINT log (`applied_ppb` 29,538.97 against the held 27,538.97). Any analysis of MadHat's
+free-run, including the drift table above, must treat those two instants as ~2 µs steps, not free-run behaviour. The
+executive now enters CALIBRATING straight from STARTING (selftest U). The 18:51:31Z restart went straight in, with
+nothing steered.
