@@ -1,4 +1,4 @@
-# PlutoSDR clone, terminated baseline: ADC floor at gain 0, front end from ~gain 30; a tune-specific +20 dB floor at 161.000 MHz
+# PlutoSDR clone: terminated baseline, then the comb path — NF ≈ 11 dB flat 161–521 MHz, crystal ≈ +17 ppm slow, a bad tune at 161.000 MHz
 
 **Date** 2026-10-06, 02:38–02:42Z · **host** TimeHat (3 A supply) · **DUT** `pluto-03df67c2` — 'Analog Devices PlutoSDR Rev.B
 (Z7010-AD9363A)' clone, serial 03df67c2125326153ed76fca1a4b3e0d26, firmware v0.39-dirty, **range extended to RX 70 MHz–6 GHz**
@@ -33,3 +33,24 @@ and the 160 and 162 MHz captures both CONTAIN 161 MHz. So nothing is arriving at
 that commanded tune, which lies in the newly unlocked range below the AD9363's specified 325 MHz. Only seven tunes were sampled, so
 other bad tunes are not excluded. **Rules: do not tune exactly 161.000 MHz; check any tune below 325 MHz for this before trusting it.**
 (Unrelated to the 161.96 MHz line every RTL dongle showed on a terminated input tonight.)
+
+## Through the comb path (2026-10-06 02:42Z) — same source, pad and levels as the three dongles
+
+SDP0 re-armed 1.25 MHz at 02:42:12Z (USB events had reset the igc again) → 50 cm → pad B → Pluto RX; injected levels from 00:49Z;
+manual gain, TX LO off, 3.072 MS/s, tune 300 kHz above each line (161.55 MHz, clear of the bad 161.000 tune); receiver-only control
+with SDP0 at 1 Hz (`tools/plutouhf.py`, raw `~/combprove/plutouhf-conv-*.json`, `plutouhf-floor-*.json`).
+
+| | 161.25 MHz | 301.25 MHz | 521.25 MHz |
+|---|---|---|---|
+| conversion, gain 20 / 40 / 50 / 60 / 71 (dB) | 15.2 / 35.8 / 45.5 / 51.8 / 59.4 | 14.6 / 34.4 / 44.2 / 50.7 / 60.0 | 14.9 / 32.9 / 42.8 / 50.0 / 60.1 |
+| best receiver-only floor | −163.1 dBm/Hz (60) | −162.6 (50) | −162.8 (71) |
+| **NF** | **≈ 11 dB** | **≈ 11.4 dB** | **≈ 11.2 dB** |
+| line offset → crystal | +2625 Hz → +16.3 ppm | +5250 Hz → +17.4 ppm | +9000 Hz → +17.3 ppm |
+
+- **NF ≈ 11 dB, flat from 161 to 521 MHz** — including 161 MHz, inside the unlocked sub-325 MHz range. Level with the R820T dongles at
+  UHF, ≈ 11 dB better than the V4 at VHF; plus 12-bit and up to 56 MHz BW.
+- **Conversion flat across frequency** (≈ +60 dB at gain 71) and stepping cleanly with the gain setting — unlike the RTL gain labels.
+- **Crystal ≈ +17 ppm (lines arrive HIGH → the 40 MHz XO runs SLOW)**, each ±1 ppm (375 Hz bins). Correctable via `xo_correction`
+  (≈ 39 999 312 Hz should land within ~1 ppm; NOT applied — Bob's call; verify from the comb lines after).
+- Floor control: with SDP0 at 1 Hz the high-gain floors fall 1.5–3.5 dB — the comb's own broadband noise contributes slightly through
+  this path; NF above is from the receiver-only floors. Gain 0 at 161.25 MHz is void (the line was in the floor).
