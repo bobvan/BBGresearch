@@ -129,7 +129,7 @@ def unwrap_next(prev_unwrapped, y_new):
 
 class Arm:
     OBS_COLS = ("t_session_start", "slot240", "host", "channel", "detected", "y_ns", "y_unwrapped_ns", "z_ns", "sigma_ns", "peak",
-                "control", "hw_ns", "fields", "tauA_ns", "eps_ppb", "sA", "sU", "retunes_before", "closure_ns", "fc_hz", "gain_db", "adc_peak", "eps_b_ppb", "epoch_ok")
+                "control", "hw_ns", "fields", "tauA_ns", "eps_ppb", "sA", "sU", "retunes_before", "closure_ns", "fc_hz", "gain_db", "adc_peak", "eps_b_ppb", "epoch_ok", "station_rate_ppb", "rate_fields")
 
     def _log(self, row):
         """PERSIST EVERY SESSION'S NUMBERS (CLAUDE.md: a gate is data).  The FoB0/FoB1 corrections test pairs these offline by
@@ -186,7 +186,19 @@ class Arm:
             ch = int(str(U["label"])[2:]); pilot = P.channel_edge(ch) + P.PILOT_OFFSET; lo = float(U["fc_hz"]); off = lo - pilot
             ref = P.reference(fs, lo, pilot, [(off - 0.45 * fs, off + 0.45 * fs)])
             step = float(T_FIELD) * fse                      # samples per field at the TRUE sample rate
-            F = field_fold(P.correlate(u8(U["iq"]), ref), step)
+            cU = P.correlate(u8(U["iq"]), ref)
+            F = field_fold(cU, step)
+            # STATION RATE from the within-segment field period (2026-10-06, measured ~11 ppb per session at FoB1): per-field
+            # arrivals vs field number, scaled by this session's TRUE sample rate.  Only where >= 30 fields clear 8 sigma alone
+            # (a weak site's per-field walk is noise).  Resolves the 240 s aliasing of the per-slot advance (bbgnd design §2).
+            rate_ppb = None; nrf = 0
+            try:
+                idxw, snw = field_walk(cU, fs, T_FIELD); gw = snw > 8.0; nrf = int(gw.sum())
+                if nrf >= 30:
+                    nn = np.round((idxw[gw] - idxw[gw][0]) / (float(T_FIELD) * fs))
+                    rate_ppb = (float(T_FIELD) / (np.polyfit(nn, idxw[gw], 1)[0] / fse) - 1) * 1e9
+            except Exception:
+                rate_ppb = None
             arm = f"pn511:ch{ch}"
             base = {"t_session_start": U.get("t_session_start"), "slot240": int(float(U.get("t_session_start", 0)) // 240), "host": self.host,
                     "channel": ch, "tauA_ns": round(tauA * 1e9, 3), "eps_ppb": round(eps * 1e9, 3), "sA": A["sample_index_since_session"],
@@ -194,7 +206,8 @@ class Arm:
                     "fc_hz": U.get("fc_hz"), "gain_db": U.get("gain_db"), "adc_peak": U.get("adc_peak"),
                     "peak": None if F is None else round(F["peak"], 2), "control": None if F is None else round(F["control"], 2),
                     "hw_ns": None if F is None else round(F["hw"] / fse * 1e9, 1), "fields": None if F is None else F["K"],
-                    "eps_b_ppb": None if epsB is None else round(epsB * 1e9, 3), "epoch_ok": int(epoch_ok)}
+                    "eps_b_ppb": None if epsB is None else round(epsB * 1e9, 3), "epoch_ok": int(epoch_ok),
+                    "station_rate_ppb": None if rate_ppb is None else round(rate_ppb, 2), "rate_fields": nrf}
             if not epoch_ok or F is None or F["peak"] < self.fold_min or F["peak"] < self.fold_over_control * max(F["control"], 1e-9):
                 msgs.append(("health", {"key": arm, "ok": False, "max_age_s": 900,
                     "summary": (f"ch{ch}: folded {F['K']} fields, peak {F['peak']:.1f} vs control {F['control']:.1f} "
@@ -283,7 +296,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="bbgad@pn511 -- ATSC field-sync SoOP arm via R1 sessions")
     ap.add_argument("--sock", default="/run/bbgld/bbgad.sock"); ap.add_argument("--state", default="/var/lib/bbgld/pn511-state.json")
     ap.add_argument("--item", default="pn511"); ap.add_argument("--segments", type=int, default=3)
-    ap.add_argument("--obslog", default="/var/lib/bbgld/pn511-obs-v2.csv", help="per-session per-channel CSV ('' to disable)")
+    ap.add_argument("--obslog", default="/var/lib/bbgld/pn511-obs-v3.csv", help="per-session per-channel CSV ('' to disable)")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
     _selftest() if a.selftest else run(a)
