@@ -105,6 +105,12 @@
    "desc": "PlutoSDR clone, 'Rev.B (Z7010-AD9363A)', firmware v0.39-dirty (clone vendor build 2025-10-09, UTC+8). Two USB ports: CH340 console UART + the ADI gadget (iio + RNDIS + mass storage).",
    "range": "RX 70 MHz - 6 GHz, TX 46.9 MHz - 6 GHz since 2026-10-06 02:33Z via U-Boot attr_name=compatible attr_val=ad9364 (AD9363A spec is 325 MHz - 3.8 GHz; extended range runs the chip outside its datasheet). REVERT: fw_setenv attr_val ad9363a (or fw_setenv attr_name / attr_val with no value), reboot.",
    "traps": "gain_control_mode defaults to slow_attack (AGC) -- set manual before any level work; xo_correction 40000000 (untrimmed, +/-200 ppm settable); SSH host keys regenerate every boot (RAM rootfs) -- do not pin them; draws enough current to trip TimeHat's 3 A supply (21:24:18 over-current on all ports)"
+  },
+  "rx888-04BE": {
+   "kind": "rx888",
+   "lock": ".radio-rx888-04BE.lock",
+   "resource": "usb 04b4:00f3 (FX3 DFU) / 04b4:00f1 (running), FX3 serial 0000000004BE; SoapySDR driver=SDDC",
+   "desc": "RX-888 MkII (FX3 + 130 MS/s ADC; HF direct + R828D VHF). History: MadHat 09-27 dropped off the bus even in DFU with usb4-port1 SuperSpeed config errors; TimeHat 10-05/06 firmware upload OK then never re-enumerated, same config error. docs/reference/rx888-mkii.md, lab-instruments.md."
   }
  }
 }
