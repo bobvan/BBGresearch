@@ -40,9 +40,20 @@ miss by µs; any closure statistic should be checked for correlation with ε bef
 
 ## What is left to explain the ~140 ns (candidates, not tested)
 
-1. **Gain switching inside the session** — bbgld steps 29.7 (epoch) → 40.2 (ATSC) → 29.7; a gain step reprograms the R820T IF/VGA and
-   can move group delay. This run held gain fixed. **Next test: the same run with the gain switched mid-session.**
+1. ~~Gain switching inside the session~~ — **RULED OUT (12:56Z):** the same 15-session tuner run with the gain stepped 29.7 → 40.2 → 29.7
+   inside every session (bbgld's pattern) gave median **−1965.5 ns, robust sd 21.3 ns, range 59 ns** — indistinguishable from fixed gain.
+   (`epochtest-BBG1-20261006T125631Z.json`; `epochtest.py --gain-b 40.2`.)
 2. The antenna feed: weaker epoch lines on a live feed (fewer than 25, lower SNR) widen τ's scatter.
 3. The receiver: NANO1 (FoB0) / NESDR1 (FoB1) rather than BBG1.
 4. ε mismatch between the two epoch segments (the lead's deploy/2026-10-06e now refuses sessions whose ep0/ep1 rates disagree by
    > 0.2 ppm — the first-run artefact above shows why that guard matters).
+
+## Where the field 140 ns most likely comes from (with the lead's overnight check, 46d9d4d)
+
+The lead found the overnight closures correlate with the per-session ε fit (+0.83 FoB0, +0.66 FoB1; slopes +5.2 / +3.6 ns/ppb, far below a
+sign slip) and reads it as NOISE in a single 2 s ε fit, multiplied by the placement interval (the arm places every ATSC segment with ep0's
+ε alone, across a ~10 s session). This run quantifies that noise: **within a session the two epoch fits of ε differ by ~0.007 ppm sd → ~5 ppb
+per single 2 s fit → ~50 ns per session over a 10 s placement**, a large share of the ~140 ns. Here the A → A interval is 2.78 s and uses
+the MEAN of two fits (≈ 3.5 ppb → ≈ 10–15 ns), which is why these closures are clean. Remedies, in order: place with the ep0/ep1 mean ε
+(the lead's next step); longer epoch segments (ε noise ∝ T^−3/2 for a phase-slope fit); a slow per-dongle ε model (the crystal warms
+smoothly: −1.05 → −1.22 ppm over 15 minutes here).
