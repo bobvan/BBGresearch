@@ -38,7 +38,7 @@ are declared and UNFED on purpose: watch their bias sd stay at the 1e8 prior whi
 phase sd collapses, which is the observability property the whole holdover argument rests
 on, visible rather than asserted.
 """
-import argparse, json, math, os, queue, socket, subprocess, sys, threading, time
+import argparse, glob, json, math, os, queue, socket, subprocess, sys, threading, time
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -861,6 +861,7 @@ class RadioManager:
                               "pending": None, "last_error": None, "absent_retry_at": 0.0}
         self.acct = collections.deque()   # (t_end, radio, cls, secs)
         self.retain = []                  # (expire_t, iq_path)
+        self._next_sweep = 0.0
         self.events = collections.deque(maxlen=200)
         self._lock = threading.RLock()
         os.makedirs(spool, exist_ok=True)
@@ -1044,7 +1045,26 @@ class RadioManager:
                     except Exception as e: log(f"retention: {path}: {e}")
                 else: keep.append((exp, path))
             self.retain = keep
+            if now >= self._next_sweep:
+                self._next_sweep = now + 60.0; self.sweep_spool(now)
             while self.acct and self.acct[0][0] < now - 3600: self.acct.popleft()
+
+    def sweep_spool(self, now=None):
+        """Retention FROM DISK, so it survives a restart (2026-10-07, measured on MadHat): the expiry list lives only in
+        memory, every bbgld restart orphaned up to TTL of non-keep raw, and after ~8 restarts the spool held 5.1 GB of
+        IQ that was meant to expire -- the SD card reached 99 %.  Deletes ONLY a .iq whose own sidecar says keep: false and
+        whose mtime is older than TTL + 60 s.  A keep sample, a file without a readable sidecar, and every sidecar stay."""
+        now = time.time() if now is None else now; n = b = 0
+        for iq in glob.glob(os.path.join(self.spool, "*", "*.iq")):
+            try:
+                if now - os.path.getmtime(iq) < self.ttl + 60.0: continue
+                with open(iq[:-2] + "json") as f:
+                    if json.load(f).get("keep") is not False: continue
+                sz = os.path.getsize(iq); os.unlink(iq); n += 1; b += sz
+            except (OSError, ValueError):
+                continue
+        if n: log(f"retention sweep: removed {n} expired non-keep raw files ({b/1e6:.0f} MB)")
+        return n, b
 
     # ---- release / reopen / request / ctl
     def _close_worker(self, r):
@@ -2260,6 +2280,22 @@ def _selftest_wholeloop_slew():
           f" bias kept, 0 refusals; the OLD loop: {bad['rejects']} rejects, still {bad['tail']/1e6:.1f} ms off   PASS")
 
 
+def _selftest_spool_sweep():
+    """Retention must survive a restart: an orphaned non-keep IQ past TTL is removed from DISK; keep samples, files with
+    no sidecar, files inside TTL and every sidecar stay.  The old in-memory retention leaves the orphan (reproduced)."""
+    import tempfile
+    d = tempfile.mkdtemp(); day = os.path.join(d, "20261007"); os.makedirs(day)
+    def mk(name, keep, age):
+        iq = os.path.join(day, name + ".iq"); open(iq, "wb").write(b"x" * 100)
+        if keep is not None: json.dump({"keep": keep, "iq": iq}, open(iq[:-2] + "json", "w"))
+        t = time.time() - age; os.utime(iq, (t, t)); return iq
+    orphan = mk("a_ch19", False, 3600); kept = mk("b_ch19", True, 3600); fresh = mk("c_ch19", False, 10); nosc = mk("d_ch19", None, 3600)
+    m = RadioManager.__new__(RadioManager); m.spool, m.ttl, m.retain = d, 600.0, []
+    n, _ = m.sweep_spool()
+    assert n == 1 and not os.path.exists(orphan) and all(os.path.exists(p) for p in (kept, fresh, nosc, orphan[:-2] + "json")), n
+    print("  SW. spool retention from disk: an orphan past TTL removed; keep / no-sidecar / fresh / sidecars kept   PASS")
+
+
 def _selftest_disk_off_timing_path():
     """MadHat 2026-10-07, profiled: every EXTINT stall was the reader blocked in EXTLOG.flush() behind SD writeback of the
     spool.  Make the disk SLOW on purpose (each flush takes 1.5 s) and require the sample path to stay fast; then prove the
@@ -2335,6 +2371,7 @@ def _selftest_tm2_latency():
 
 
 def _selftest():
+    _selftest_spool_sweep()
     _selftest_disk_off_timing_path()
     _selftest_gain_change_restore()
     _selftest_tm2_latency()
