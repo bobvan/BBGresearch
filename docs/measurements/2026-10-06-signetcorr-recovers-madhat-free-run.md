@@ -1,0 +1,75 @@
+# SigNetCorr recovers a free-running clock: MadHat's CALIBRATE window as a real outage
+
+> **AMENDED 2026-10-06 ~18:10Z, same day: the first analysis took truth at the SLOT START.** Each channel's observation
+> is 2.4–7.1 s later, and MadHat free-ran at 50–260 ns/s, so that mismatch alone was 0.1–1.8 µs, growing with drift rate
+> and channel time. Redone with truth and SigClock phase both at each observation's own time, over 172 observations to
+> 18:5xZ: **median −668 ns, robust sd 344 ns**. The "−985 ns constant" was partly this artifact. A "common-mode drift" of
+> −1 to −1.5 µs over 16–18Z, found while investigating Caleb's per-channel question, was mostly this artifact too. Per
+> hour per channel, ch19 sits at −588 to −743 ns until 16Z, then −1.08 µs. ch24 wanders −478 to −908 ns, and ch33 +64 to
+> −742 ns. The channel order is not stable between hours, which fits multipath at FoB0's indoor antenna (Caleb's reading).
+> NewHat's PHC held +1 ns mean, 13 ns rms through 16–18Z, so FoB1's clock is not the source of what remains. The table
+> below is kept as first written.
+
+**Confidence:** measured, offline, on live data. The sign convention is pinned by this data. The −985 ns constant is
+unexplained.
+
+## Conditions
+
+- **MadHat (FoB0) free-ran from 12:00Z on 2026-10-06** in its scheduled CALIBRATE window: no steering, frequency held at
+  the noon value (27,538.97 ppb applied), EXTINT measured and logged but not applied. By 15:54Z its PHC was
+  **+1.65 ms** off, drifting at 50–330 ppb (table below). So its comb, PPS and every PN511 arrival it measured carried
+  a clock error that is known exactly from its own logged EXTINT. That makes it a real outage with truth available.
+- **NewHat (FoB1)** stayed GNSS-disciplined (bbgld, STEADY) and supplied the SigNetCorr.
+- **Code:** `bbgnd_txfilter` with smoothed-ε input. NewHat is the reference. MadHat's path constants `b` are calibrated
+  from its GNSS-good observations, 2026-10-06 01:24–11:31Z (NANO1 on the indoor TV feed). From 12:00Z MadHat is
+  withheld. Its clock error is estimated each session from its own three PN511 arrivals and the predicted SigClocks
+  (ch19, ch24, ch33). NANO1 was off MadHat 11:31–12:47Z, so the test runs 12:50–15:56Z.
+- **Truth:** MadHat's logged EXTINT phase at each session. PN511 resolves the clock only modulo the 15.625 µs comb cell,
+  so the comparison is modulo the cell.
+
+## Result (47 sessions; truth spanning +0.41 to +1.67 ms)
+
+| sign | estimate − truth, mod 15.625 µs |
+|---|---|
+| estimate = −EXTINT phase | **constant −985 ns, robust sd 333 ns**, 5 of 47 sessions beyond 1 µs |
+| estimate = +EXTINT phase | robust sd 4.8 µs, 36 of 47 beyond 1 µs, i.e. noise |
+
+- **The mechanism works in a real outage.** A clock whose PHC wandered 1.25 ms over 3 hours had its error recovered,
+  modulo the cell, to **~330 ns per 4-minute session** from its own PN511 observations plus NewHat's SigNetCorr.
+- **Sign convention, pinned:** the SigNetCorr-derived clock error is **minus** bbgld's EXTINT phase.
+- **The −985 ns constant is unexplained.** ~~The likeliest candidate is the NANO1 replug.~~ Ruled out, along with an
+  extra retune (below).
+- **Two explanations for the −985 ns ruled out (same afternoon).**
+  - **Not an extra retune.** Caleb's suggestion: each retune slips exactly 2 samples, 976.6 ns, close to −985. But
+    MadHat's rows before 12:00Z (152 sessions) and after 12:50Z (78) have identical retune counts before each segment
+    (ch19 1, ch24 2, ch33 3) and identical segment offsets. The epoch closure over 4 retunes is −3955 ns overnight
+    against −3936 ns today, where an extra slip would move it ~977 ns.
+  - **Not the replug.** The same closure agreement shows NANO1's timeline unchanged across it. Caleb's 15 fresh opens on
+    BBG1 also showed no open-to-open shift.
+  - **Remaining candidates:** smoothed-ε lag while the free-running comb rate changes, and drift in `b` across the
+    training span.
+- **Not tested:** whole cells. MadHat's free-run moved its clock 24–80 µs per 4-minute slot, more than a cell, so PN511
+  alone cannot follow its clock across slots. That needs the clock's own frequency holdover, the local estimate, to
+  carry the integer. Here each session stands alone.
+
+## MadHat's free-run drift (for CALIBRATE's own purpose)
+
+| UTC | rate |
+|---|---|
+| 13:49–14:10 | ~50 ppb |
+| 14:10–14:20 | ~90 ppb |
+| **14:20–14:40** | **~280–330 ppb** |
+| 14:40–15:44 | ~150 falling to ~90 ppb |
+
+The six-fold rise for 20 minutes coincided with bench work: the X310 runs and the TimeHat cable. It looks thermal, but
+**MadHat logs no temperature**, so that is unmeasured. The prototype spec's crystal temperature sensor is the
+instrument this needs.
+
+## Two steered samples inside the CALIBRATE window (found 18:50Z, fixed `deploy/2026-10-06n`)
+
+A bbgld restart inside the window went STARTING → ACQUIRING → CALIBRATING. Its one ACQUIRING sample was steered at the
+re-acquire slew, +2000 ppb for ~1 s, which steps the phase by ~2 µs. It happened twice today: **12:49:46Z and 18:49:20Z**,
+both visible in the dense EXTINT log (`applied_ppb` 29,538.97 against the held 27,538.97). Any analysis of MadHat's
+free-run, including the drift table above, must treat those two instants as ~2 µs steps, not free-run behaviour. The
+executive now enters CALIBRATING straight from STARTING (selftest U). The 18:51:31Z restart went straight in, with
+nothing steered.

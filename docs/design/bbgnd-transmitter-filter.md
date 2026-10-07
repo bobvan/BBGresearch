@@ -88,8 +88,9 @@ transmitters.
 ## 6 · Where it runs and how data gets there
 
 - **On gt**, beside the caster, as `src/bbg/bbgnd_txfilter.py`, with a synthetic two-site selftest of known truth.
-- **Offline first:** it reads each host's `/var/lib/bbgld/pn511-obs-v2.csv`, pulled by ssh. That is retention tier 1,
-  kilobytes per day.
+- **Offline first:** ~~it reads each host's `/var/lib/bbgld/pn511-obs-v2.csv`, pulled by ssh.~~ **Since 2026-10-06
+  (`deploy/2026-10-06f`)** each clock pushes its rows as 1313/OBS to a bbgnd-only `<clock>-OBS` mount
+  (exchange design §10). That is retention tier 1, kilobytes per day.
 - **Live later:** it would take uploads through the caster, but **only once upload mounts are readable by bbgnd alone**.
   That access control is not built.
 - **Site positions** live in an untracked file on gt and are never committed. **Transmitter coordinates** are public

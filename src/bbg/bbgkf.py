@@ -94,6 +94,20 @@ Q_BIAS = 0.02**2            # ns^2 per second
 Q_PATH = 0.001**2           # ns^2/s -- the local half of the bias is essentially STATIC
 
 
+def _inv(A):
+    """Gauss-Jordan inverse of a small square matrix (k <= a handful: one session's SigClocks)."""
+    k = len(A); M = [list(map(float, A[i])) + [1.0 if i == j else 0.0 for j in range(k)] for i in range(k)]
+    for c in range(k):
+        p = max(range(c, k), key=lambda r: abs(M[r][c])); M[c], M[p] = M[p], M[c]
+        d = M[c][c]
+        if d == 0: raise ZeroDivisionError("singular innovation covariance")
+        M[c] = [v / d for v in M[c]]
+        for r in range(k):
+            if r != c:
+                f = M[r][c]; M[r] = [a - f * b for a, b in zip(M[r], M[c])]
+    return [row[k:] for row in M]
+
+
 class Arm:
     """One measurement source.  `bias` False for the arm that DEFINES phase (EXTINT).
 
@@ -105,6 +119,13 @@ class Arm:
     def __init__(self, name, sigma_ns, bias=True, tx_q_ns2_s=None):
         self.name, self.sigma_ns, self.bias = name, float(sigma_ns), bool(bias)
         self.tx_q = Q_BIAS if tx_q_ns2_s is None else float(tx_q_ns2_s)
+
+
+GATE_SIGMAS = 5.0
+
+
+class GatedObservation(Exception):
+    """An observation refused by the innovation gate: (arm, innovation_ns, innovation_sd_ns)."""
 
 
 class BBGKalman:
@@ -131,6 +152,8 @@ class BBGKalman:
     """
 
     def __init__(self, arms, phase0=0.0, freq0=0.0):
+        self.gated = {}                           # arm -> observations refused by the innovation gate
+        self.gated_last = {}                      # arm -> the last refused innovation, ns
         self.arms = list(arms)
         self.tx_index, self.path_index = {}, {}
         n = 2
@@ -172,13 +195,22 @@ class BBGKalman:
         for i in self.path_index.values():
             P[i][i] += Q_PATH*T
 
-    def update(self, arm_name, z_ns, sigma_ns=None):
-        """Fold in one measurement.  Returns (innovation, innovation_sigma)."""
+    def update(self, arm_name, z_ns, sigma_ns=None, age_s=0.0):
+        """Fold in one measurement.  Returns (innovation, innovation_sigma).
+
+        TIMESTAMPED OBSERVATIONS (2026-10-06): `age_s` is how long ago the measurement was TAKEN, relative to the state's
+        current time.  For this clock model phase(t - a) = phase(t) - freq*a, so the row becomes H[1] = -a and the process
+        noise accrued over a (white FM: Q_PHASE*a; random-walk FM: Q_FREQ*a^3/3) is added to R.  Exact for the linear
+        phase/frequency model up to that noise; no history buffer, and out-of-order arrivals are fine.  Measured need:
+        an arm delivering 25-40 s late on a clock free-running at 260 ns/s was read as a 10 us bias with age 0."""
         arm = next(a for a in self.arms if a.name == arm_name)
         R = (float(sigma_ns) if sigma_ns is not None else arm.sigma_ns)**2
+        a_ = max(0.0, float(age_s or 0.0))
+        R += Q_PHASE * a_ + Q_FREQ * a_ ** 3 / 3.0
         n, x, P = self.n, self.x, self.P
         H = [0.0]*n
         H[0] = 1.0
+        H[1] = -a_ * NS_PER_PPB_S
         if arm.bias:
             H[self.tx_index[arm_name]] = 1.0
             H[self.path_index[arm_name]] = 1.0
@@ -186,6 +218,12 @@ class BBGKalman:
         S  = sum(H[r]*PH[r] for r in range(n)) + R
         K  = [PH[r]/S for r in range(n)]
         y  = float(z_ns) - sum(H[c]*x[c] for c in range(n))
+        # INNOVATION GATE for every arm but the phase-defining one (2026-10-06, measured on MadHat): one stray SDP2 edge,
+        # taken as a 5 ns-sigma GNSSDO+ "PPS" while the clock free-ran ms away, yanked the KF phase by ~858 us, and a
+        # SigNetCorr arm then read that phase.  An observation more than GATE_SIGMAS from its prediction is REFUSED.
+        if arm.bias and abs(y) > GATE_SIGMAS * math.sqrt(S):
+            self.gated[arm_name] = self.gated.get(arm_name, 0) + 1; self.gated_last[arm_name] = y
+            raise GatedObservation(arm_name, y, math.sqrt(S))
         for r in range(n):
             x[r] += K[r]*y
         # Joseph-form would be sturdier; symmetric (I-KH)P plus a symmetry sweep is
@@ -199,6 +237,63 @@ class BBGKalman:
                 newP[r][c] = newP[c][r] = v
         self.P = newP
         return y, math.sqrt(S)
+
+    def reacquire(self, arm_name, shift_ns, sd_ns):
+        """Move a bias arm's bias by `shift_ns` (absorbed in its transmitter half) and widen it to `sd_ns`: the escape from a
+        bias that is WRONG and TIGHT, which the innovation gate would otherwise lock out forever.  Cross-covariances of the
+        two bias states are zeroed (their old correlations described a bias that no longer holds)."""
+        ti, pi = self.tx_index[arm_name], self.path_index[arm_name]
+        self.x[ti] += float(shift_ns)
+        for i in (ti, pi):
+            for j in range(self.n):
+                if j != i: self.P[i][j] = self.P[j][i] = 0.0
+            self.P[i][i] = max(self.P[i][i], float(sd_ns) ** 2 / 2.0)
+
+    def update_joint(self, items, shared_sd_ns=0.0):
+        """Fold in SEVERAL measurements that share an error, as ONE update (2026-10-06).
+
+        items: [(arm_name, z_ns, sigma_ns, age_s)].  The measurements share `shared_sd_ns` -- e.g. the three PN511 SigClocks
+        of one session at one site share that session's epoch-fit error (~150 ns, measured) -- so
+            R = diag(sigma_i^2 + own process noise) + shared^2 * 11'  + (process noise common to both ages).
+        Folded in one at a time as independent they would be OVER-weighted: three channels with a 150 ns common error claim
+        ~sigma/sqrt(3), while the common part does not average down at all.  Ages are as in update(): H[1] = -age."""
+        if not items: return [], []
+        n, x, P = self.n, self.x, self.P
+        k = len(items)
+        Hs, zs, ages, own = [], [], [], []
+        for (name, z, sig, age) in items:
+            arm = next(a for a in self.arms if a.name == name)
+            a_ = max(0.0, float(age or 0.0))
+            H = [0.0] * n; H[0] = 1.0; H[1] = -a_ * NS_PER_PPB_S
+            if arm.bias:
+                H[self.tx_index[name]] = 1.0; H[self.path_index[name]] = 1.0
+            Hs.append(H); zs.append(float(z)); ages.append(a_)
+            own.append((float(sig) if sig is not None else arm.sigma_ns) ** 2)
+        sh = float(shared_sd_ns or 0.0) ** 2
+        R = [[(own[i] if i == j else 0.0) + sh + Q_PHASE * min(ages[i], ages[j]) + Q_FREQ * min(ages[i], ages[j]) ** 3 / 3.0
+              for j in range(k)] for i in range(k)]
+        PHt = [[sum(P[r][c] * Hs[j][c] for c in range(n)) for j in range(k)] for r in range(n)]       # n x k
+        S = [[sum(Hs[i][r] * PHt[r][j] for r in range(n)) + R[i][j] for j in range(k)] for i in range(k)]
+        v0 = [zs[i] - sum(Hs[i][c] * x[c] for c in range(n)) for i in range(k)]
+        bad = [i for i in range(k) if abs(v0[i]) > GATE_SIGMAS * math.sqrt(S[i][i])]
+        if bad:                                         # innovation gate, per item (see update()); refit without them
+            for i in bad:
+                self.gated[items[i][0]] = self.gated.get(items[i][0], 0) + 1; self.gated_last[items[i][0]] = v0[i]
+            keep = [it for i, it in enumerate(items) if i not in bad]
+            if not keep: raise GatedObservation(",".join(items[i][0] for i in bad), v0[bad[0]], math.sqrt(S[bad[0]][bad[0]]))
+            return self.update_joint(keep, shared_sd_ns)
+        Si = _inv(S)
+        K = [[sum(PHt[r][m] * Si[m][j] for m in range(k)) for j in range(k)] for r in range(n)]       # n x k
+        v = [zs[i] - sum(Hs[i][c] * x[c] for c in range(n)) for i in range(k)]
+        for r in range(n):
+            x[r] += sum(K[r][j] * v[j] for j in range(k))
+        KH = [[sum(K[r][j] * Hs[j][c] for j in range(k)) for c in range(n)] for r in range(n)]
+        newP = [[P[r][c] - sum(KH[r][m] * P[m][c] for m in range(n)) for c in range(n)] for r in range(n)]
+        for r in range(n):
+            for c in range(r, n):
+                vv = 0.5 * (newP[r][c] + newP[c][r]); newP[r][c] = newP[c][r] = vv
+        self.P = newP
+        return v, [math.sqrt(S[i][i]) for i in range(k)]
 
     def observe_tx(self, arm_name, z_ns, sigma_ns):
         """A BIAS OBSERVATION: someone tells us this transmitter's clock offset.
