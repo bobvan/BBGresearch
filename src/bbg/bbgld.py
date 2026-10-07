@@ -321,6 +321,14 @@ class Steering:
         self.applied = f0
         self.slew_trim = 0.0
         log(f"steering: {dev} kp={kp} ki={ki} starting from adjfine {f0:+.1f} ppb")
+        try:
+            worst, at = gain_margin(kp, ki)
+            msg = (f"steering: gain check -- worst closed-loop root {worst:.3f} at a TM2 latency of {at:.2f} s "
+                   f"(over 0..{GAIN_DESIGN_LAT_S:g} s)")
+            log(msg if worst <= GAIN_MAX_ROOT else "WARNING " + msg + f": > {GAIN_MAX_ROOT} -- these gains depend on WHEN TIM-TM2 "
+                "arrives within the second; a baud-rate or message-set change can make the loop diverge (0.4/0.08 does not)")
+        except Exception as e:
+            log(f"steering: gain check failed: {e}")
 
     def restore(self, freq, integral):
         self.servo.freq, self.servo.integral = freq, integral
@@ -1227,7 +1235,7 @@ def kf_loop(serial, fake, ex, obs_server, steering, ckpt):
     else:
         from tm2servo import tm2_stream, open_raw
         run_hardware(serial, kf, last, innov, snapshot, open_raw, tm2_stream,
-                     on_extint=lambda ph, acc, ok: _extint_sample(ph, acc, ok, ex, steering))
+                     on_extint=lambda ph, acc, ok, lat=None: _extint_sample(ph, acc, ok, ex, steering, lat))
 
 
 EDGES = collections.deque(maxlen=64)   # arrival times of EXTINT samples, for the edges-per-second health figure
@@ -1279,7 +1287,32 @@ def edges_per_s(now=None, window=10.0):
     return sum(1 for t in EDGES if now - t <= window) / window
 
 
-def _extint_sample(ph, acc, ok, ex, steering):
+TM2_LATE_S = 1.0           # a TM2 arriving later than this after its edge is ALARMED (the gains are checked to 1.5 s)
+GAIN_DESIGN_LAT_S = 1.5    # PI gains must be stable for every TM2 latency 0..this (Bob, 2026-10-07: baud/message-set changes)
+GAIN_MAX_ROOT = 0.95
+
+
+def pi_max_root(kp, ki, lat_s, g=None):
+    """Largest closed-loop root of the PI + PHC plant when the command lands lat_s after the edge it answers.
+    With lat = m + f samples, the command computed from edge k is in force for (1 - f) of interval k+m and f of k+m+1:
+        (z - 1)^2 z^(m+1) + g [(1 - f) z + f] (kp (z - 1) + ki z) = 0.
+    Derived by Caleb (2026-10-07) and reproduced here: 0.704/0.256 is 0.548 at 0 s and 1.038 at 1 s (UNSTABLE);
+    0.4/0.08 is 0.776 / 0.751 and stays below 0.91 out to 1.5 s."""
+    import numpy as np
+    g = PLANT_GAIN if g is None else g
+    m = int(np.floor(lat_s)); f = lat_s - m; z1 = np.poly1d([1.0, -1.0])
+    poly = z1 * z1 * np.poly1d([1.0] + [0.0] * (m + 1)) + g * np.poly1d([1.0 - f, f]) * (kp * z1 + np.poly1d([ki, 0.0]))
+    return float(max(abs(np.roots(poly.coeffs))))
+
+
+def gain_margin(kp, ki, upto_s=None, step_s=0.05):
+    """(worst root, at latency) over TM2 latency 0..upto_s -- the servo must not depend on WHEN the message lands."""
+    upto_s = GAIN_DESIGN_LAT_S if upto_s is None else upto_s
+    n = int(round(upto_s / step_s))
+    return max((pi_max_root(kp, ki, i * step_s), i * step_s) for i in range(n + 1))
+
+
+def _extint_sample(ph, acc, ok, ex, steering, lat=None):
     """One TIM-TM2 edge: fold into the KF, step the executive, steer if allowed, LOG EVERY SAMPLE.
     Edges per second is exposed because a 1 Hz input delivering 3 edges/s is a fault, not data (MadHat 2026-10-04:
     ts2phc said s2 for six hours while timestamping comb edges)."""
@@ -1332,12 +1365,21 @@ def _extint_sample(ph, acc, ok, ex, steering):
     with LOCK:
         STATE["loop"]["edges_per_s"] = eps
         STATE["loop"]["last_accest_ns"] = acc
+        if lat is not None:
+            L = STATE["loop"]; L["tm2_latency_ms"] = round(lat * 1e3, 1)
+            L["tm2_latency_max_ms"] = max(L.get("tm2_latency_max_ms") or 0.0, L["tm2_latency_ms"])
+            if lat > TM2_LATE_S or lat < -0.05:
+                L["tm2_late"] = L.get("tm2_late", 0) + 1
+                if L["tm2_late"] in (1, 10, 100) or L["tm2_late"] % 1000 == 0:
+                    log(f"TM2 LATENCY {lat*1e3:+.0f} ms after its edge (#{L['tm2_late']}): outside 0..{TM2_LATE_S*1e3:.0f} ms -- "
+                        f"a baud-rate or message-set change? The servo is checked stable to {GAIN_DESIGN_LAT_S:g} s")
         if eps > 1.5 and STATE["loop"]["state"] == "ok":
             STATE["loop"]["state"] = "extra-edges"; STATE["loop"]["last_error"] = f"{eps:.1f} EXTINT edges/s on a 1 Hz input"
     if EXTLOG[0] is not None:
         try:
             EXTLOG[0].write(f"{now:.3f},{ph},{acc},{int(bool(ok))},{'' if applied is None else f'{applied:.2f}'},"
-                            f"{'' if y is None else f'{y:.2f}'},{'' if S is None else f'{S:.2f}'},{ex.mode},{eps:.2f}\n")
+                            f"{'' if y is None else f'{y:.2f}'},{'' if S is None else f'{S:.2f}'},{ex.mode},{eps:.2f},"
+                            f"{'' if lat is None else f'{lat*1e3:.1f}'}\n")
             EXTLOG[0].flush()
         except Exception as e:
             log(f"extint log write fault: {e}"); EXTLOG[0] = None
@@ -1361,10 +1403,11 @@ def run_hardware(serial, kf, last, innov, snapshot, open_raw, tm2_stream,
             log(f"EXTINT source open: {serial}")
             while True:
                 got = 0
-                for ph, acc, ok, *_ in tm2_stream(fd, window_s):
+                for ph, acc, ok, *rest in tm2_stream(fd, window_s):
                     got += 1
                     if on_extint is not None:
-                        on_extint(ph, acc, ok)          # predict() is time-driven by the ticker, not per edge
+                        lat = rest[3] if len(rest) > 3 else None
+                        on_extint(ph, acc, ok, lat)     # predict() is time-driven by the ticker, not per edge
                     else:
                         kf.predict(1.0)
                         if ok:
@@ -1604,7 +1647,7 @@ def main():
         lp = a.extint_log or os.path.join(os.path.dirname(a.checkpoint), time.strftime("extint-%Y%m%dT%H%M%SZ.csv", time.gmtime()))
         try:
             os.makedirs(os.path.dirname(lp), exist_ok=True); EXTLOG[0] = open(lp, "a")
-            EXTLOG[0].write("# t_unix,phase_ns,accest_ns,ok,applied_ppb,innov_ns,innov_sigma_ns,exec_mode,edges_per_s  code=" + prov + "\n")
+            EXTLOG[0].write("# t_unix,phase_ns,accest_ns,ok,applied_ppb,innov_ns,innov_sigma_ns,exec_mode,edges_per_s,tm2_latency_ms  code=" + prov + "\n")
             log(f"dense EXTINT log: {lp}")
         except Exception as e:
             log(f"dense EXTINT log NOT opened ({e})")
@@ -2123,7 +2166,33 @@ def _selftest_wholeloop_slew():
           f" the OLD loop: {bad['rejects']} rejects, still {bad['tail']/1e6:.1f} ms off, bias {bad['bias']:+.0f}   PASS")
 
 
+def _selftest_tm2_latency():
+    """Bob, 2026-10-07: the servo must not depend on WHERE in the second TIM-TM2 lands (baud rate, enabled messages).
+    (1) the stability model reproduces Caleb's derivation; the deployed gains pass the gain check, MadHat's old ones fail;
+    (2) a synthetic UBX-TIM-TM2 frame with a KNOWN edge time, read back through tm2_stream, gives the KNOWN latency."""
+    import struct as _st, os as _os
+    from tm2servo import tm2_stream, _ck, SYNC, tm2_edge_unix
+    assert abs(pi_max_root(0.704, 0.256, 0.0) - 0.548) < 0.01 and pi_max_root(0.704, 0.256, 1.0) > 1.0
+    assert abs(pi_max_root(0.4, 0.08, 1.0) - 0.751) < 0.01
+    w_new, at_new = gain_margin(0.4, 0.08); w_old, at_old = gain_margin(0.704, 0.256)
+    assert w_new <= GAIN_MAX_ROOT < w_old, (w_new, w_old)
+    # a frame for an edge at a known instant, timeBase 1 (GNSS) -> the 18 s leap must come off
+    edge = time.time() - 0.4321; gps = edge + 18 - 315964800
+    wn = int(gps // 604800); tow_ms = int((gps - wn * 604800) * 1000); sub = int(round(((gps - wn * 604800) * 1000 - tow_ms) * 1e6))
+    flags = 0x80 | 0x40 | (1 << 3)
+    pl = _st.pack("<BBHHHIIIII", 0, flags, 1, wn, wn, tow_ms, sub, tow_ms, sub, 20)
+    body = bytes((0x0D, 0x03)) + _st.pack("<H", len(pl)) + pl
+    r, w = _os.pipe(); _os.write(w, SYNC + body + _ck(body)); _os.close(w)
+    got = list(tm2_stream(r, 0.5)); _os.close(r)
+    assert len(got) == 1 and len(got[0]) == 7, got
+    lat = got[0][6]
+    assert 0.40 < lat < 0.50, lat
+    print(f"  Y. TM2 latency: a frame for an edge 432 ms ago reads {lat*1e3:.0f} ms; gains 0.4/0.08 worst root {w_new:.3f} "
+          f"over 0..{GAIN_DESIGN_LAT_S:g} s latency, MadHat's former 0.704/0.256 {w_old:.3f} (unstable from ~1 s)   PASS")
+
+
 def _selftest():
+    _selftest_tm2_latency()
     _selftest_wholeloop_slew()
     _selftest_gate_arms()
     _selftest_joint()
