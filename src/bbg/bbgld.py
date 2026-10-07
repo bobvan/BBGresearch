@@ -1256,6 +1256,32 @@ def _med(xs):
 
 
 SLEW = {"C": 0.0, "Cprev": 0.0, "active": False, "start_t": None, "end_t": None, "last": None, "refused": 0}
+CMD = collections.deque(maxlen=600)   # (t_applied_unix, off_ppb, C_at_t): the slew's COMMANDED offsets, in TIME
+
+
+def _cmd_record(t, off):
+    """Record that from t on the PHC runs off ppb above the held frequency (0 when not slewing)."""
+    if CMD:
+        t0, o0, c0 = CMD[-1]
+        if o0 == off: return
+        CMD.append((t, off, c0 - PLANT_GAIN * o0 * (t - t0)))
+    elif off:
+        CMD.append((t, off, 0.0))
+
+
+def _cmd_displacement(t):
+    """Commanded phase displacement accumulated up to instant t (ns): -g * integral of off.  Evaluated at the EDGE's
+    OWN time (from TIM-TM2's wnR/towMsR), so a message that arrives 30 ms or 1,028 ms after its edge -- or catches up two
+    edges in one read -- is corrected for exactly the commands that had acted by THAT edge (2026-10-07 12:17Z MadHat:
+    a reader one message behind for 10 s, then caught up, made the sample-counting version reject a 199 us catch-up)."""
+    if not CMD: return 0.0
+    last = None
+    for e in CMD:
+        if e[0] <= t: last = e
+        else: break
+    if last is None: return CMD[0][2]
+    t0, o0, c0 = last
+    return c0 - PLANT_GAIN * o0 * (t - t0)
 SLEW_ENTER_NS = 1000.0     # beyond this EXTINT phase the clock is (or is about to be) slewing: the executive is told before the first sample
 SLEW_SETTLE_S = 120.0      # arm observations describing the clock within this long after a slew ends are refused
 SLEW_AWARE = True          # selftest X flips it to prove the whole-loop test fails without the 2026-10-07 fix
@@ -1327,7 +1353,8 @@ def _extint_sample(ph, acc, ok, ex, steering, lat=None):
     now = time.time(); EDGES.append(now)
     y = S = None; applied = None
     was_slewing = bool(getattr(steering, "slewing", False))
-    alts = (SLEW["C"], SLEW["Cprev"]) if SLEW_AWARE else None
+    t_edge = now - lat if lat is not None and -0.5 < lat < 30.0 else now      # the instant this sample DESCRIBES
+    alts = (_cmd_displacement(t_edge),) if SLEW_AWARE else None
     verdict = extint_gate(float(ph), alts=alts) if ok else "squelched"
     if verdict != "ok" and ok:
         with LOCK:
@@ -1345,12 +1372,16 @@ def _extint_sample(ph, acc, ok, ex, steering, lat=None):
         # During a slew (and for the two samples after it, the plant delay) the KF FOLLOWS EXTINT instead of filtering it:
         # its model has no control input, so at 100 ppm its prediction would lag ~100 us a second (2026-10-07).
         if SLEW_AWARE and (was_slewing or (SLEW["end_t"] is not None and now - SLEW["end_t"] < 3.0)):
-            last = SLEW["last"]; sd = accest_to_sigma(acc)
-            rate = (float(ph) - last[1]) / max(now - last[0], 0.5) if last else KF[0].x[1]
-            with LOCK: KF[0].reanchor(float(ph), rate, sd, 2000.0)
+            # Project the (possibly stale) edge to NOW through the command history, not through the last measured rate:
+            # natural rate from SLEW-CORRECTED phases, plus the commanded displacement between the edge and now.
+            last = SLEW["last"]; sd = accest_to_sigma(acc); Ce = _cmd_displacement(t_edge)
+            nat = (((float(ph) - Ce) - (last[1] - last[2])) / max(t_edge - last[0], 0.5)) if last else KF[0].x[1]
+            off_now = CMD[-1][1] if CMD else 0.0
+            with LOCK: KF[0].reanchor(float(ph) + nat * (now - t_edge) + (_cmd_displacement(now) - Ce),
+                                      nat - PLANT_GAIN * off_now, sd, 2000.0)
             y, S = 0.0, sd
         else:
-            y, S = observe("extint", ph, accest_to_sigma(acc))
+            y, S = observe("extint", ph, accest_to_sigma(acc), t_obs=t_edge if lat is not None else None)
         far = was_slewing or abs(float(ph)) > SLEW_ENTER_NS        # the executive must know BEFORE the first slew sample
         ex.step(now, 0.0, (y, S), [KF[0].bias_sd(a.name) for a in KF[0].arms if a.bias], slewing=far if SLEW_AWARE else None)
         if steering is not None:
@@ -1358,10 +1389,10 @@ def _extint_sample(ph, acc, ok, ex, steering, lat=None):
         with LOCK:
             if STATE["loop"]["state"] == "phase-jump":
                 STATE["loop"]["state"] = "ok"; STATE["loop"]["last_error"] = None; log("EXTINT back inside the gate; steering resumed")
-    if ok and verdict == "ok": SLEW["last"] = (now, float(ph))
+    if ok and verdict == "ok": SLEW["last"] = (t_edge, float(ph), _cmd_displacement(t_edge))
     if steering is not None:
         off = float(getattr(steering, "last_off", 0.0) or 0.0)
-        SLEW["Cprev"], SLEW["C"] = SLEW["C"], SLEW["C"] - PLANT_GAIN * off
+        _cmd_record(now, off)
         sl = bool(getattr(steering, "slewing", False))
         if sl and not SLEW["active"]:
             SLEW.update(active=True, start_t=now, end_t=None, refused=0); log("slew started: SoOP arm observations held off until it settles")
@@ -2101,7 +2132,7 @@ def _selftest_gate_arms():
           "a wrong-and-tight bias is RE-ACQUIRED after 10 agreeing refusals   PASS")
 
 
-def _wholeloop_slew(aware, kp, ki, delay, seed=5, drift_ppb=530.0, phi0=13.9e6, cal_s=600, n=1500, trace=None):
+def _wholeloop_slew(aware, kp, ki, delay, seed=5, drift_ppb=530.0, phi0=13.9e6, cal_s=600, n=1500, trace=None, catchup_at=None):
     """The 2026-10-07 00:00Z MadHat re-lock, end to end through bbgld's OWN sample path (gate -> KF -> executive ->
     steering) on a fake clock, at the REAL night's numbers: the clock already ~13.9 ms off at the end of a CALIBRATING
     free-run drifting ~530 ns/s, a SoOP arm (true bias +700 ns, reporting 25 s late) warming during the free-run as it
@@ -2133,17 +2164,22 @@ def _wholeloop_slew(aware, kp, ki, delay, seed=5, drift_ppb=530.0, phi0=13.9e6, 
         ex.policy["calibrate_from"], ex.policy["calibrate_until"] = t0 - 40000, t0 + cal_s
         st = Steering.__new__(Steering); st.phc = _Phc(); st.servo = PIServo(kp, ki, initial_freq=27800.0); st.applied = 27800.0
         st.slew_trim = 0.0
-        g = 0.9945; phi = phi0; hist = {}; pipe = [27800.0] * delay; D = g * (27800.0 + drift_ppb)
+        g = 0.9945; phi = phi0; hist = {}; D = g * (27800.0 + drift_ppb); CMD.clear()
+        edges = {0: phi0}
         locked_while_slewing = 0; kf_err = 0.0; tail = []; rej0 = None; ref0 = None
         for k in range(1, n + 1):
             clk.t = t0 + k
             with LOCK: KF[0].predict(1.0)
-            _extint_sample(int(round(phi + rng.gauss(0, 8))), 20, True, ex, st)
+            # `delay` = how many edges BEHIND the reader is (12:17Z MadHat: one, for 10 s): the sample reports the edge at
+            # k - delay and says so through its latency -- the plant itself acts at once (Caleb: a ~ 0.97 in steady state)
+            dl = 0 if (catchup_at is not None and k >= catchup_at) else delay       # the 12:17Z catch-up, if asked
+            ke = max(k - dl, 0)
+            _extint_sample(int(round(edges.get(ke, phi0) + rng.gauss(0, 8))), 20, True, ex, st, lat=float(dl))
             if k == cal_s: rej0, ref0 = GATE["rejects"], GATE_LOG.get("soop", 0)
             if getattr(st, "slewing", False):
                 locked_while_slewing += ex.mode == "LOCKED"; kf_err = max(kf_err, abs(KF[0].x[0] - phi))
             hist[k] = phi
-            pipe.append(st.phc.f); fa = pipe.pop(0); phi += D - g * fa
+            phi += D - g * st.phc.f; edges[k + 1] = phi
             if k % 30 == 0 and k > 30:
                 observe("soop", hist[k - 25] + 700.0 + rng.gauss(0, 60), 100.0, t_obs=clk.t - 25.0)
             if trace is not None: trace.append((k, phi, ex.mode, getattr(st, "slewing", False), GATE["rejects"], GATE_LOG.get("soop", 0)))
@@ -2153,26 +2189,25 @@ def _wholeloop_slew(aware, kp, ki, delay, seed=5, drift_ppb=530.0, phi0=13.9e6, 
     finally:
         time, SLEW_AWARE = saved
         KF[0] = None; GOOD.clear(); GATE.update(rejects=0, consecutive=0, last=None); GATE["pending"].clear()
-        REFUSED.clear(); GATE_LOG.clear(); LAST.clear(); INNOV.clear(); EDGES.clear()
+        REFUSED.clear(); GATE_LOG.clear(); LAST.clear(); INNOV.clear(); EDGES.clear(); CMD.clear()
         SLEW.update(C=0.0, Cprev=0.0, active=False, start_t=None, end_t=None, last=None, refused=0)
         with LOCK: STATE["loop"].clear(); STATE["loop"].update(saved_loop)
     return out
 
 
 def _selftest_wholeloop_slew():
-    for kp, ki, delay in ((0.704, 0.256, 0), (0.4, 0.08, 1)):        # each host's gains at the delay its PI is stable at
-        r = _wholeloop_slew(True, kp, ki, delay)
+    cases = [((0.4, 0.08, 0), {}), ((0.704, 0.256, 0), {}),           # fresh TM2, both gain sets
+             ((0.4, 0.08, 1), {}),                                     # the reader one edge behind for the whole run
+             ((0.4, 0.08, 1), {"catchup_at": 610})]                    # 12:17Z: one behind, then CATCHES UP mid-slew
+    for (kp, ki, delay), kw in cases:
+        r = _wholeloop_slew(True, kp, ki, delay, **kw)
         assert (r["rejects"] == 0 and r["tail"] < 60 and r["lws"] == 0 and r["refused"] == 0 and abs(r["bias"] - 700.0) < 150
-                and r["kf_err"] < 2000 and r["mode"] == "LOCKED"), (kp, delay, r)
-    # kp 0.704 at a FULL sample of delay is unstable in this plant model (MadHat runs it at 5.5 ns live, so the model is
-    # wrong for its PI): the slew must still BOUND it, keep the arm intact, and say ACQUIRING rather than LOCKED.
-    b = _wholeloop_slew(True, 0.704, 0.256, 1)
-    assert b["rejects"] == 0 and b["tail"] < 2000 and b["lws"] == 0 and b["refused"] == 0 and abs(b["bias"] - 700.0) < 150, b
-    bad = _wholeloop_slew(False, 0.704, 0.256, 0)
-    assert bad["rejects"] > 100 and bad["tail"] > 1e6, ("the old loop did not reproduce the 00:00Z stutter -- not discriminating", bad)
-    print(f"  X. WHOLE LOOP at the real night's numbers (13.9 ms, 530 ns/s drift, 100 ppm) through gate+KF+executive+steering:"
-          f" 0 gate rejects, converged to <60 ns, never LOCKED while slewing, SoOP bias kept ({r['bias']:+.0f} vs +700, 0 refusals);"
-          f" the OLD loop: {bad['rejects']} rejects, still {bad['tail']/1e6:.1f} ms off, bias {bad['bias']:+.0f}   PASS")
+                and r["kf_err"] < 2000 and r["mode"] == "LOCKED"), (kp, delay, kw, r)
+    bad = _wholeloop_slew(False, 0.4, 0.08, 1, catchup_at=610)
+    assert bad["rejects"] > 100 and bad["tail"] > 1e6, ("the old loop did not reproduce the stutter -- not discriminating", bad)
+    print(f"  X. WHOLE LOOP at the real night's numbers (13.9 ms, 530 ns/s drift, 100 ppm) through gate+KF+executive+steering,"
+          f" fresh / one edge stale / stale-then-caught-up: 0 gate rejects, converged <60 ns, never LOCKED while slewing, SoOP"
+          f" bias kept, 0 refusals; the OLD loop: {bad['rejects']} rejects, still {bad['tail']/1e6:.1f} ms off   PASS")
 
 
 def _selftest_tm2_latency():
