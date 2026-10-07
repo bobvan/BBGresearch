@@ -8,7 +8,7 @@ Each setting's readback is recorded.  Median over segments (impulse-proof; /ln2 
 Usage: rspchar.py --mode term|conv|floor [--tunes MHz..] [--settings RFGR:IFGR ..] [--levels file]"""
 import sys, os, time, json, math, glob, argparse
 ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-ap.add_argument("--mode", choices=["term", "conv", "floor"], required=True)
+ap.add_argument("--mode", choices=["term", "conv", "floor", "noise"], required=True)
 ap.add_argument("--tunes", type=float, nargs="+", default=[161.25, 301.25, 521.25], help="MHz (lines for conv/floor)")
 ap.add_argument("--settings", nargs="+", default=["0:50", "0:40", "0:30", "0:20"], help="RFGR:IFGR")
 ap.add_argument("--levels", default=os.path.expanduser("~/caleb-x310/injected-levels-1p25M-20261006T005015Z.json"))
@@ -22,7 +22,7 @@ from SoapySDR import SOAPY_SDR_RX
 from radiolock import radio
 from rspcap import Rsp
 N = 4096; w = np.hanning(N); OFF = 0.3e6
-LV = {float(k): v for k, v in json.load(open(a.levels))["levels_dbm"].items()} if a.mode != "term" else {}
+LV = {float(k): v for k, v in json.load(open(a.levels))["levels_dbm"].items()} if a.mode in ("conv", "floor") else {}
 conv = {}
 if a.mode == "floor":
     ref = json.load(open(sorted(glob.glob(os.path.join(a.out, "rspchar-conv-*.json")))[-1]))
@@ -31,7 +31,7 @@ sets = [tuple(int(v) for v in s.split(":")) for s in a.settings]
 rows = []; cond0 = None
 with radio("caleb", "RSPduo characterisation %s" % a.mode, device="rspduo"):
     for t in a.tunes:
-        fc = t * 1e6 + (OFF if a.mode != "term" else 0)
+        fc = t * 1e6 + (OFF if a.mode in ("conv", "floor") else 0)
         ant = a.antenna
         if ant is None:
             d0 = SoapySDR.Device("driver=sdrplay"); ants = list(d0.listAntennas(SOAPY_SDR_RX, 0)); d0 = None
@@ -48,13 +48,24 @@ with radio("caleb", "RSPduo characterisation %s" % a.mode, device="rspduo"):
                 x = x[int(0.02 * fs):]; k = len(x) // N
                 P = np.fft.fftshift(np.median(np.abs(np.fft.fft(x[:k * N].reshape(k, N) * w, axis=1)) ** 2, axis=0))
                 mask = (np.abs(f) > 10e3) & (np.abs(f) < 0.7 * fs / 2)
-                if a.mode != "term":
+                if a.mode in ("conv", "floor"):
                     for o in (-1.25e6, 1.25e6, 0.0): mask &= np.abs(f - (-OFF + o)) > 30e3
                 pn = np.median(P[mask]) / math.log(2); pk = float(np.max(np.abs(x)))
                 n0 = 10 * math.log10(pn / ((w ** 2).sum() * fs))      # dBFS/Hz
                 row = {"tune_mhz": t, "setting": "%d:%d" % (rf, ifg), "rfgr_rb": c["rfgr_state"], "ifgr_rb": c["ifgr_db"],
                        "gain_overall_rb": c["gain_overall_db"], "freq_rb": c["freq_hz"], "peak": pk, "floor_dbfs_hz": n0}
-                if a.mode == "term":
+                if a.mode == "noise":
+                    dens = P / math.log(2) / ((w ** 2).sum() * fs); bands = []
+                    for lo in np.arange(-fs / 2, fs / 2, 50e3):
+                        m = (f >= lo) & (f < lo + 50e3) & (np.abs(f) > 15e3)
+                        if m.sum() >= 8: bands.append((float((lo + 25e3) / (fs / 2)), 10 * math.log10(float(np.median(dens[m])))))
+                    ctr = float(np.median([d for q, d in bands if abs(q) <= 0.1]))
+                    row.update({"bands": bands, "centre_dbfs_hz": ctr})
+                    edge = {lim: float(np.mean([d for q, d in bands if abs(abs(q) - lim) < 0.03])) - ctr for lim in (0.5, 0.6, 0.7, 0.75, 0.8, 0.9)}
+                    row["edge_db"] = edge
+                    print("  %8.2f MHz RF%d IF%d  centre %+.1f dBFS/Hz  peak %.4f  | rel @0.5 %+.1f 0.6 %+.1f 0.7 %+.1f 0.75 %+.1f 0.8 %+.1f 0.9 %+.1f" %
+                          (t, rf, ifg, ctr, pk, edge[0.5], edge[0.6], edge[0.7], edge[0.75], edge[0.8], edge[0.9]), flush=True)
+                elif a.mode == "term":
                     print("  %8.2f MHz RFGR %d IFGR %d (rb %s/%s, overall %.1f)  floor %+.1f dBFS/Hz  peak %.4f" %
                           (t, rf, ifg, c["rfgr_state"], c["ifgr_db"], c["gain_overall_db"], n0, pk), flush=True)
                 elif a.mode == "floor":

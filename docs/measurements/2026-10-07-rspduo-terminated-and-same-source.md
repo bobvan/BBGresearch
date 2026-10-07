@@ -64,3 +64,32 @@ Injected −62.89 / −68.36 / −73.95 dBm at 161.25 / 301.25 / 521.25 MHz. RFG
 (`rspduo-bringup-newhat`), so for timing it remains a comparison receiver, not a node receiver.
 
 Raw: `~/caleb-x310/rspchar-term-20261007T232210Z.json`, `rspchar-conv-…T232416Z.json`, `rspchar-floor-…T232438Z.json` (MadHat).
+
+## Noise source through 46 dB (23:29Z), and a cross-check on the WBX (23:40Z)
+
+**RSPduo IF passband (1.536 MHz filter at 2 MS/s), the same at all 20 tunes from 2 MHz to 2 GHz:** −1.2 dB at 0.75 Nyquist, −2.8
+at 0.8, −12 at 0.9. About half the tunes show a slightly steeper version (−2.3 / −4.3 at 0.75 / 0.8), likely the tile sitting
+slightly off the filter's centre. **Usable ≈ 1.5 MHz of 2 MS/s (≈ 0.75 × the rate)**, against ≈ 0.9 on the X310.
+
+**Band switching at a fixed setting** (RFGR 0, IFGR 59): the density steps by +28 dB from 50 to 75 MHz, −14 from 200 to 250 and
++16 from 400 to 521 MHz. The RSPduo changes band filter and LNA path by frequency, so **a conversion measured at one tune applies
+only within its band**.
+
+**The same source read by two receivers through their own single-tone conversions disagrees.** Referred to the source output:
+
+| | 161 MHz | 301 MHz | 521 MHz |
+|---|---|---|---|
+| RSPduo (IFGR 59, today 23:29Z) | −74.8 dBm/Hz | −82.2 | −83.6 |
+| WBX (gain 20, re-read today 23:40Z) | −81.0 | −83.3 | −86.6 |
+| **RSPduo − WBX** | **+6.2 dB** | **+1.1** | **+3.0** |
+
+Two things separate:
+1. **The source chain was 1.65 dB hotter today than on 10-06**, uniformly at all three tunes on the WBX (−98.5 / −101.7 / −106.6
+   against −100.1 / −103.3 / −108.3 dBFS/Hz, same receiver, gain and tool). It is either the noise source drifting overnight or the
+   46 dB pad's composition. **Anyone using this noise source as a level standard must re-measure it on the day.**
+2. **After that, the RSPduo reads broadband noise 1–6 dB higher than the WBX, varying with frequency.** Each receiver's tone
+   conversion was measured the same way, so the two respond to broadband noise differently from how they respond to one tone. The
+   likely mechanism is extra response channels (images, mixer harmonics) folding other frequencies' noise in, which a single tone
+   cannot reveal. Which receiver has more is not settled; the RSPduo's band-switched front end fits the frequency dependence.
+   **This does not change either NF** (the 1 Hz floor measures the noise a receiver actually presents, extra channels included). It
+   does mean **an absolute noise density depends on the receiver that reads it** by 1–6 dB here.
