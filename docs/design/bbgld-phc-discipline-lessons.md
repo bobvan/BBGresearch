@@ -408,6 +408,20 @@ phase change the commanded offset does not explain. It learns **only when the of
 not-yet-acting 2000 ppb as drift and overshot the limit by 400 ppb. At handover the PI is reset to the learned frequency,
 not the frozen one. Selftest O fails on the old code at exactly 1118 ns.
 
+**MEASURED 2026-10-07 00:00Z: the 100 ppm re-lock did not happen, for a reason the simulation could not see.** The
+first slew sample moved the phase ~100 µs. bbgld's **EXTINT outlier gate** accepts a sample only within max(5 µs,
+20·MAD) of the recent accepted median, and it rejected the next one ("outlier rejected: +14371614 ns (accepted median
++14465957 ns)"). Steering held the frequency, the executive dropped to HOLDOVER on EXTINT age, the gate's jump rule
+re-baselined ~4 min later, and the loop re-locked, slewed two samples and was rejected again. The cycle repeated every
+~4.5 min for two hours: 14.31 → 13.08 ms, about 1 % of the planned rate. **The simulation drove `Steering` alone, with
+no gate in front of it.** A steady ramp passes the gate because the MAD grows with it, which is why 2 ppm re-locked
+NewHat. A **sudden change of rate** larger than the 5 µs floor does not pass. Interim (01:55Z): `slew_limit_ppb` 4000,
+under the floor. Proper fix: gate in **slew-corrected coordinates**, adding back g·Σ(applied − hold) so the commanded
+part of the motion is not judged as a jump, and test it with a **whole-loop** simulation (gate, executive and
+steering) rather than the steering alone. **Also measured in the same rows:** on MadHat a command first shows up one
+FULL sample later, not under one as selftest O assumes. That is the regime where kp 0.704 showed the ~1.2 µs
+slew↔PI bounce below.
+
 **The comb moves with the slew (Caleb).** The slew is frequency-only (`ADJ_FREQUENCY`; nothing in bbgld calls
 `step_ns`), so both pins and the comb epoch survive. But SDP1 is frequency-mode and follows `adj`, so every comb line moves
 by adj × f: at the 100 ppm limit that is ~52 kHz at 521 MHz, close to a full line spacing. `f_m` and its M·f_m
