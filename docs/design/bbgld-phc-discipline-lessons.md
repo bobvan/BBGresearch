@@ -422,6 +422,11 @@ steering) rather than the steering alone. **Also measured in the same rows:** on
 FULL sample later, not under one as selftest O assumes. That is the regime where kp 0.704 showed the ~1.2 µs
 slew↔PI bounce below.
 
+**MEASURED 2026-10-07, after the interim 4 ppm:** MadHat slewed 13 → 0 ms at ~3.95 µs/s with **zero** gate rejects and
+handed over at **02:55:03Z** ("learned drift trim +391.4 ppb"; the PI settled near hold + ~480 ppb). The ~1.2 µs
+handover bounce did **not** appear: phase sd 5.7 ns, max 35 ns over the next 600 s, LOCKED. NewHat, power-cycled at
+01:55Z, re-acquired the same way (trim −81.2 ppb, LOCKED 02:06:43Z). The drift trim has now worked on both hosts.
+
 **The comb moves with the slew (Caleb).** The slew is frequency-only (`ADJ_FREQUENCY`; nothing in bbgld calls
 `step_ns`), so both pins and the comb epoch survive. But SDP1 is frequency-mode and follows `adj`, so every comb line moves
 by adj × f: at the 100 ppm limit that is ~52 kHz at 521 MHz, close to a full line spacing. `f_m` and its M·f_m
