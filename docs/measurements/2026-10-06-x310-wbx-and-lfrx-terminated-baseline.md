@@ -193,6 +193,40 @@ mean-based floor +1.63 dB and the median-based one +0.02 dB). SDP0 1.25 MHz 14:2
 4. **The 1 Hz control has a hazard of its own on a fast front end:** its edges are impulses. On a mean-averaged estimator they lift
    the floor. With the median they do not.
 
+## WBX with a 15 pF series cap (2026-10-07, 23:00–23:16Z): the cap barely helps, so it is IN-BAND comb power that compresses
+
+**Question (Bob, 10-06):** is the WBX's compression above gain 20 caused by the comb's LOW-frequency power, so that a series cap
+(a high-pass) would cure it where a pad costs the wanted lines? Same path as the unpadded run: TimeHat SDP0 1.25 MHz → pad B
+(29.84) → **15 pF** → WBX RX2, no extra pad. `x310uhf.py` (median estimator), with the 1 Hz floor control.
+
+**First wiring, cap at the WBX input (23:00Z): CONFOUNDED.** The floor with SDP0 at **1 Hz** rose ~20 dB (gain 20: −148.3 / −150.0
+/ −149.8 dBm/Hz against −170.5 / −170.5 / −169.9 on 10-06), and the settled ADC peak doubled. Something broadband reached the WBX
+whether or not the comb ran: a **bare capacitor right at a receiver input picks up the bench** (a powered noise source was nearby).
+**Second wiring, cap at the SDP0 side and pad B between it and the WBX (23:12Z):** the 1 Hz floor came back to −169.3 / −168.9 /
+−167.8 dBm/Hz. Pickup into the cap now passes 30 dB of pad. **Put any bare filter part on the SOURCE side of the pad.**
+
+| shortfall of the conversion at gain 31.5 below (gain 20 + 11.5 dB) | 161.25 MHz | 301.25 MHz | 521.25 MHz |
+|---|---|---|---|
+| pad B only (10-06) | 7.6 dB | 5.3 dB | 4.1 dB |
+| **pad B + 15 pF cap** | **6.0** | **2.8** | **2.0** |
+| pad B + 10 dB pad (10-06) | 0.8 | 0.0 | 0.3 |
+
+At gain 37.5 the cap run is short by 11.0 / 7.3 / 2.5 dB. **The cap removes ≈ 39 dB of the 1.25 MHz fundamental (calculated) and
+only ~2 dB of the compression; a flat 10 dB pad removes nearly all of it.** So the WBX is compressed by the comb's harmonics INSIDE
+its own RF passband (≥ 25 MHz), not by the fundamental below it. Derived: on the 1/n model, odd harmonics above 100 MHz sum to
+≈ −43 dBm at the WBX input (≈ 23 dB below the whole comb), and a cap with its corner at 100–200 MHz leaves them nearly intact.
+
+**The design rule this gives (cap vs pad in an injector):** a series cap protects only a receiver that LISTENS where the cap
+cuts. That is why the 15 pF cap fixed the MF overload on FoB1's U leg (`fob1-rf-chain-configuration.md`): that receiver's own
+band held the strong low harmonics. For a receiver whose passband sits above the cap's corner, only lowering the comb's in-band
+total helps: a pad, or a lower comb level.
+
+**Side results.** (1) The cap's **measured** loss at gain 20, against the unpadded run: 0.1 / 0.3 / 1.7 dB at 161 / 301 / 521 MHz.
+That is not a simple high-pass (an ideal 15 pF into 50 Ω would lose most at 161); the part's lead inductance, and the source
+impedance now that the cap sits at the PEROUT, change it, so use the measured figures. (2) The comb-on floor sits 4–6 dB above the
+1 Hz floor at gain 20, matching the source's ≈ −166 dBm/Hz pedestal after the cap: a third confirmation of the pedestal.
+(3) TimeHat SDP0: 1.25 MHz 23:00:35–23:02:04Z and 23:12:49–23:14:21Z, otherwise 1 Hz.
+
 ## LFRX against the known source at HF (14:45–14:49Z): flat to 0.4 dB, NF ≈ 35 dB, gain exactly 6.0 dB
 
 **Path:** TimeHat SDP0 1.25 MHz → cable → pad B (29.84 dB) → 10 dB pad (10.11 dB) → LFRX **RF-B CH-A**. Both pad values were measured
