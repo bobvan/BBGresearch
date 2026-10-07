@@ -96,3 +96,25 @@ compares path choices as much as clocks.
 
 **What would settle it:** a fold that takes the EARLIEST significant peak (the direct path) rather than the strongest, so
 the mode cannot flip; then repeat the free-run recovery. Queued.
+
+### Second amendment, same day — the "multipath mode flip" reading is withdrawn too
+
+**Survey measured the folded PN511 delay profiles directly:** 18 NANO1 captures at FoB0 and 9 BBG0 captures at FoB1 on
+10-06 afternoon, ±80 samples around the main peak. **Nothing comes within 18 dB of the main peak.** The only stable
+structure (+34 and +70 samples, −18 to −22 dB) sits at the same delay for stations on different towers and at both
+sites, so it is the correlator's own sidelobes. There is no candidate second path for a flip.
+
+**My own follow-up (measured)** turns away from the sky as well:
+- The offset slots in the "before" window are **spread over all five slot phases**, so they are not schedule-locked.
+- Their sizes **scatter** (+13, −7, +16, −12, −15, −9, +8 samples), so they are not one delay.
+- In each slot, **MadHat's own y** jumps more than 2.5 µs from its neighbours (19/46, 10/25, 6/20 per channel) while
+  NewHat's almost never does (3, 0, 0).
+
+The "before" window (10-06 01:30–11:28Z) **predates the epoch gate** (12:50Z), the gate that now refuses sessions whose
+ep0/ep1 sample-rate fits disagree. Such sessions misplace arrivals by microseconds. **So the baseline of the comparison
+was itself contaminated**, and the per-channel "changes" (−5.8 / +5.9 / −0.1 µs) are not interpretable.
+
+**Status:** the −668 ns stays open. A valid check needs epoch-gated data on both sides of any comparison and an
+unchanged reference site. No fold change is supported by these data. Survey's two cautions for any future
+earliest-peak rule stand: gate it against the strongest peak (she sees a −53-sample precursor at −22 to −25 dB on ch33
+at FoB1), and beware a blocked direct path at FoB0, which looks through a window at a tree.
