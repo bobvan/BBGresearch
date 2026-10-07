@@ -21,13 +21,19 @@ workstation, **516/516 byte-identical by sha256**, every `scan.jsonl` raw path r
 
 ## How it ended: BBG0's R820T stopped locking its PLL
 
-At **17:36Z** (cycle 84) every tune logged `[R82XX] PLL not locked!`; `nightscan` closed and reopened the dongle **24 times without
+At **17:36Z** (cycle 84) every capture came back with **no samples** (`clean: false`, `forced_deadline: true`) — it also logged `[R82XX] PLL not locked!`, but see the 2026-10-07 addendum: the healthy unit prints that too; `nightscan` closed and reopened the dongle **24 times without
 recovery** and aborted cleanly at 17:41Z on its dead-capture rule (12 consecutive captures without samples). The kernel log shows **no
 USB disconnect**; the device still enumerates; SoC 45.75 °C; the last good tunes were FM/VOR at 16.6–29.7 dB. **Bob chose not to attempt a
 USB reset** (BBG0 shares USB bus 3 with NewHat's Wi-Fi adapter, at a remote site). BBG0 is unusable until replugged at FoB1. Caleb has
 recorded it as row 11 of `docs/reference/rtlsdr-gotchas.md`, a different signature from the row-4 streaming wedge; **BBG0 was also the
 first to die on both row-4 nights, so the unit is a suspect**. *Open:* whether the PLL locks on the first open after a replug — that one fact
 separates a latched tuner state from a failing unit.
+
+## Addendum 2026-10-07 — BBG0 recovers after a power cycle; `PLL not locked` was never the signature
+
+NewHat was cleanly shut down at 01:53:50Z and power-cycled by Bob (back 01:56:07Z; bbgld LOCKED 02:06:43Z). BBG0's first open, at 02:07:21Z under its radiolock (one 2.048 s tuner capture at 99 MHz, gain 29.7 dB), was **clean, with real signal**: FM at 98.70 MHz +28.7 dB over median, ADC peak 1.0, rms 0.66 — normal for FM on that whip at that gain (run13 stepped FM down to 16.6 dB). **So the lockout was a latched state that removing power cleared; the unit works.** It stays a suspect on its history (first to die on both row-4 nights, then this).
+
+⚠ **Correction to the section above:** that same healthy open printed `[R82XX] PLL not locked!` **twice**, and run13's log shows the healthy BBG0 printing it **1–3 times per open all day** (385 lines over 193 opens). The message is routine at open and mode switch. **The lockout's real signature was captures returning NO SAMPLES** (`clean: false`, `forced_deadline: true`, 12 in a row), which no reopen cleared. Describing it as "`PLL not locked` on every tune" (as this page did, and as Caleb's rtlsdr-gotchas row 11 copies) names a symptom the healthy unit also shows. Corrected here, and Caleb told.
 
 ## Not yet done
 
