@@ -48,9 +48,26 @@ the generator's flatness from 2 kHz to 10 MHz is **assumed** below 1 MHz (no ins
 it (tinySA, 10-04); the pads were measured at exactly this frequency; the 10 MHz comb conversion is interpolated between two
 lines, and the comb's harmonic levels are the derived 1/n model.
 
+## Step 3: the same source into the tinySA (Bob's consistency check, ~22:20Z)
+
+Same generator setting (10 MHz, 2.000 Vpp) and the **same 40 dB of pads**, moved from the LFRX to the tinySA's RF port.
+`tinysa_level.py`: internal attenuator fixed at 10 dB, 20 scans of ±50 kHz, 51 points, peak per scan.
+
+| | level |
+|---|---|
+| predicted from the Fluke | −36.09 dBm |
+| **tinySA, mean of 20 scans** | **−36.02 dBm** (sd 0.21, so ±0.05 on the mean; range −36.4 to −35.9) |
+
+**The tinySA agrees with the DMM route to 0.07 dB at 10 MHz**, reproducing the 10-04/05 finding (generator label ≈ tinySA within
+~0.3 dB) more tightly. So the three instruments add up: Fluke → generator → tinySA closes, and Fluke → generator → LFRX closes to
+the LFRX's own scale. **The LFRX's 0.4 dB difference therefore lives on the COMB route, not in the tinySA's CW reading.** The
+candidates are the derived 1/n harmonic model (the tinySA measured only the 1.25 MHz fundamental of the square wave; the 8.75 and
+11.25 MHz lines were computed from it) and the interpolation to 10 MHz. Use the generator figures (−16.42 / −10.45 dB) as the
+LFRX's absolute conversion at 10 MHz. Treat comb-derived HF levels as good to ~0.5 dB.
+
 ## What this settles, and what it does not
 
-- **The tinySA's CW reading is not 3 dB off, at least at HF.** It is within ~0.4 dB of a DMM-traceable level at 10 MHz. So the
+- **The tinySA's CW reading is not 3 dB off, at least at HF.** It is within **0.07 dB** of a DMM-traceable level at 10 MHz (step 3). So the
   10-06 tinySA CW-vs-noise disagreement at 301 MHz most likely belongs to the **noise** reading: the tinySA's detector/RBW
   convention for noise (flagged ±2 dB at the time).
 - **So the WBX's low NF figures (≈ 3.5 dB at gain 20, 1.4–3.2 dB at gain 31.5, 10-06 page) are more likely right than the ~6 dB
