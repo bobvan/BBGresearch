@@ -279,7 +279,7 @@ Both columns trace back to the tinySA. The WBX column goes through the tinySA's 
 tinySA's **noise** reading. They differ by **≈ 3 dB at 301 MHz**, which is the size of a detector-convention error. **If the noise
 reading is the right one, the comb levels were read 3 dB low.** The WBX's conversion would then be 3 dB lower, and its NF 3 dB
 higher: **≈ 4.3–5 dB at gain 31.5 and ≈ 6.5 dB at gain 20, instead of 1.4–2.0 and 3.5.** That is the range expected of a WBX,
-which is why the low figures looked wrong. **So the WBX NF is uncertain by about +3 dB in the upward direction, and the anchor
+which is why the low figures looked wrong. *(2026-10-07: the independent reference was done, `2026-10-07-absolute-level-anchor-fluke-generator-lfrx.md`. The tinySA's CW reading is within 0.4 dB of a DMM-traceable level at HF, so the disagreement is more likely in its NOISE reading and the low NF figures more likely stand, ±1.5 dB at UHF.)* **So the WBX NF is uncertain by about +3 dB in the upward direction, and the anchor
 needs a second, independent reference** (the DMM AC-volts reading at 1 kHz, or a power meter) before any absolute NF here is
 quoted. The ranking against the dongles is unaffected: they share the same anchor.
 
