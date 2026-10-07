@@ -1066,6 +1066,32 @@ class RadioManager:
             except (OSError, ValueError):
                 continue
         if n: log(f"retention sweep: removed {n} expired non-keep raw files ({b/1e6:.0f} MB)")
+        self.budget_pass(now)
+        return n, b
+
+    def budget_pass(self, now=None, statvfs=os.statvfs):
+        """DISK BUDGET (Bob, 2026-10-07: 'aim for about 80 % full'): while the spool's filesystem is above budget_frac,
+        delete the OLDEST keep raw first.  Measured at the time: keeps accrue 2.51 GB/day on MadHat, so 80 % holds about
+        1.4 days of them there and about 29 days on NewHat.  Sidecars always stay (a capture's record outlives its raw)
+        and nothing outside the spool is touched -- if the disk is over budget for other reasons, this says so and stops."""
+        frac = getattr(self, "budget_frac", None)
+        if not frac: return 0, 0
+        st = statvfs(self.spool)
+        used_blocks = st.f_blocks - st.f_bavail; u = used_blocks / st.f_blocks
+        if u <= frac: return 0, 0
+        olds = []
+        for iq in glob.glob(os.path.join(self.spool, "*", "*.iq")):
+            try: olds.append((os.path.getmtime(iq), iq, os.path.getsize(iq)))
+            except OSError: pass
+        olds.sort(); need = (used_blocks - round(frac * st.f_blocks)) * st.f_frsize; n = b = 0; age = None   # whole blocks: exact
+        for mt, iq, sz in olds:
+            if b >= need: age = (time.time() - mt) / 86400; break
+            try: os.unlink(iq); n += 1; b += sz
+            except OSError: pass
+        if n: log(f"disk budget: {u*100:.1f} % > {frac*100:.0f} % -- removed the {n} OLDEST raw files ({b/1e6:.0f} MB); "
+                  f"raw now kept {'%.1f d' % age if age is not None else 'NONE (spool emptied)'}")
+        if b < need: log(f"disk budget: still over {frac*100:.0f} % with no raw left to remove -- something OUTSIDE the spool is filling the disk")
+        self.budget_last = {"t": now, "removed": n, "bytes": b, "kept_days": age}
         return n, b
 
     # ---- release / reopen / request / ctl
@@ -1739,6 +1765,8 @@ def main():
     ap.add_argument("--spool", default=None, help="capture spool directory (default <state dir>/spool)")
     ap.add_argument("--schedule", default=None, help="schedule JSON (items; re-read when it changes)")
     ap.add_argument("--retention-ttl", type=float, default=600.0, help="seconds non-keep raw stays in the spool")
+    ap.add_argument("--disk-budget", type=float, default=0.80,
+                    help="fraction of the spool's filesystem above which the OLDEST raw (keep samples included) is removed; 0 = off")
     ap.add_argument("--fake-radios", action="store_true", help="workers synthesise IQ (no hardware, no locks)")
     ap.add_argument("--bench-state-id", default=None, help="id of the current bench-state record, stamped on every sidecar")
     ap.add_argument("--extint-log", default=None, help="dense per-sample EXTINT CSV (default <state dir>/extint-<UTC>.csv)")
@@ -1809,8 +1837,10 @@ def main():
         spool = a.spool or os.path.join(os.path.dirname(a.checkpoint), "spool")
         mgr = RadioManager([n.strip() for n in a.radios.split(",") if n.strip()], spool, Schedule(a.schedule),
                            fake=a.fake_radios, retention_ttl_s=a.retention_ttl)
+        mgr.budget_frac = a.disk_budget or None
         MANAGER[0] = mgr
-        log(f"radios managed: {sorted(mgr.radios)}; spool {spool}; schedule {a.schedule or '(none)'}")
+        log(f"radios managed: {sorted(mgr.radios)}; spool {spool}; schedule {a.schedule or '(none)'}; "
+            f"disk budget {'%.0f %%' % (a.disk_budget*100) if a.disk_budget else 'off'}")
     else:
         STATE["radios"] = load_radios()
     obs = ObserverServer(a.sock, manager=mgr); obs.start()
@@ -2296,6 +2326,23 @@ def _selftest_spool_sweep():
     n, _ = m.sweep_spool()
     assert n == 1 and not os.path.exists(orphan) and all(os.path.exists(p) for p in (kept, fresh, nosc, orphan[:-2] + "json")), n
     print("  SW. spool retention from disk: an orphan past TTL removed; keep / no-sidecar / fresh / sidecars kept   PASS")
+    # DISK BUDGET: a fake filesystem at 90 % of 1000 blocks of 100 B, budget 80 %: the OLDEST raw goes first, until under
+    for i, age in enumerate((5 * 86400, 3 * 86400, 1 * 86400, 600)):
+        mk(f"k{i}", True, age)
+    class _St:
+        f_blocks, f_frsize = 1000, 100
+        @property
+        def f_bavail(self):                       # free space follows what is actually on disk in the temp spool
+            used = sum(os.path.getsize(p) for p in glob.glob(os.path.join(d, "*", "*.iq")))
+            return 1000 - (795 + used // 100)     # 795 blocks of other usage + the raw: 80.2 %, two 1-block raws over
+    m.budget_frac = 0.80
+    before = sorted(glob.glob(os.path.join(day, "k*.iq")))
+    nb, bb = m.budget_pass(statvfs=lambda _p: _St())
+    after = sorted(glob.glob(os.path.join(day, "k*.iq")))
+    left = {os.path.basename(p) for p in glob.glob(os.path.join(day, "*.iq"))}
+    assert nb == 2 and "k3.iq" in left and "k2.iq" in left and "k0.iq" not in left and "k1.iq" not in left, (nb, left)
+    assert all(os.path.exists(p[:-2] + "json") for p in before), "sidecars must survive their raw"
+    print(f"  SB. disk budget 80 %: removed the {nb} OLDEST raw (keep samples included) until under; newest kept; sidecars kept   PASS")
 
 
 def _selftest_disk_off_timing_path():
