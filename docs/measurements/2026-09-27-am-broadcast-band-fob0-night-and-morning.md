@@ -3,7 +3,7 @@
 **2026-09-27, FoB0.** *Lead. Requested by Bob for a broadcast engineer, who asked how WBBM and WSCR compare with
 WGN — whose original 750-ft half-wave tower is scheduled for relocation and downgrade — and how the Blaw-Knox
 clear-channel stations WLW 700 and WSM 650 arrive at night.* Confidence: **measured** unless marked. Raw IQ retained
-1-in-30 (36 blocks) beside the CSV on the measurement host (`~/am_log_2026-09-26/`).
+1-in-30 (36 blocks) beside the CSV on the measurement host (`~/am_log_2026-09-26/`). *(Moved 2026-10-07 to `gt:~/bbg-archive/madhat-home/am_log_2026-09-26/`, sha256-verified; pointer in MadHat:`~/MOVED-TO-GT.txt`.)*
 
 **This is a single-antenna, single-site, one-night measurement of RATIOS.** The antenna is a VOR dipole — electrically
 tiny at MF — so absolute levels are low and mean little; every station was received on the same antenna in the same
