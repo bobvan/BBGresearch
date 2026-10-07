@@ -73,3 +73,26 @@ both visible in the dense EXTINT log (`applied_ppb` 29,538.97 against the held 2
 free-run, including the drift table above, must treat those two instants as ~2 µs steps, not free-run behaviour. The
 executive now enters CALIBRATING straight from STARTING (selftest U). The 18:51:31Z restart went straight in, with
 nothing steered.
+
+## Amendment 2026-10-07 (lead) — the live-*b* check could not settle the −668 ns, and why
+
+The plan was to compare MadHat's *b*, learned live after re-lock, against the pre-noon seed used above. **Measured** (live
+minus seed, wrapped mod 15.625 µs; the *b* values themselves stay private): ch19 **−6,457 ns**, ch24 **+5,426**, ch33
+**−180**. That is no common shift.
+
+**Most of it is the sites' own same-slot difference moving.** MadHat − NewHat PN511, per channel, 10-06 06:00–11:28Z
+against 10-07 03:30–09:00Z (both clocks locked in both windows, n = 82–83 slots each) changed by ch19 **−5,818**, ch24
+**+5,881** and ch33 **−83 ns**. Taken off the *b* change, that leaves −639 / −455 / −97 ns. That remainder is in the range
+of the −668 ns but **not attributable**: three channels, a 540 ns spread.
+
+**The ~5.9 µs steps are most likely PN511 MULTIPATH MODE FLIPS.** Before noon on 10-06, with no receiver re-open
+anywhere, ch24's MadHat − NewHat difference alternated by −12 / +10 samples every ~20 min. That is the documented FoB0
+ch24 echo, an off-air path ~6 µs late that wins some sessions. ⚠ A first reading of these steps as "±12 samples (5.859 µs)
+at a receiver re-open" is **retracted**: 12 samples ≈ 6 µs is the echo delay seen on the fold's whole-sample grid, and the
+steps occur without any re-open.
+
+**Consequence:** a live *b* (a circular median) can sit on either path, and so can a seed. Comparing a *b* across days
+compares path choices as much as clocks.
+
+**What would settle it:** a fold that takes the EARLIEST significant peak (the direct path) rather than the strongest, so
+the mode cannot flip; then repeat the free-run recovery. Queued.
