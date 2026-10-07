@@ -109,6 +109,41 @@ def grow_kf(kf, new_arm):
     return kf2
 
 
+class DiskWriter:
+    """ALL disk I/O from the timing path goes through here, on its own thread (2026-10-07, profiled on MadHat).
+    py-spy at every EXTINT stall (4 of 4, 2-4.5 s each, ~45 s into each pn511 slot) showed the TIM-TM2 reader blocked in
+    EXTLOG.flush(): the radio worker writes a session's 41 MB of IQ to the spool on the same SD card, the kernel writes it
+    back ~30 s later (dirty_expire), and on ext4 ordered mode a one-line append's journal commit waits behind it.  So the
+    reader only ENQUEUES; this thread writes, in order.  The queue is bounded and never blocks the caller: when full a job
+    is DROPPED and counted, because a lost log line is a smaller fault than a lost EXTINT sample."""
+    def __init__(self, maxsize=20000):
+        self.q = queue.Queue(maxsize=maxsize); self.dropped = 0; self.slowest_s = 0.0
+        threading.Thread(target=self._run, daemon=True, name="diskwriter").start()
+
+    def put(self, fn):
+        try:
+            self.q.put_nowait(fn)
+        except queue.Full:
+            self.dropped += 1
+
+    def _run(self):
+        while True:
+            fn = self.q.get(); t0 = time.time()
+            try:
+                fn()
+            except Exception as e:
+                log(f"disk writer fault: {type(e).__name__}: {e}")
+            self.slowest_s = max(self.slowest_s, time.time() - t0)
+
+
+DISKW = [None]     # the DiskWriter, when running; selftests that leave it None write synchronously
+
+
+def _disk(fn):
+    if DISKW[0] is None: fn()
+    else: DISKW[0].put(fn)
+
+
 class Checkpoint:
     """KF + servo + phase state on disk, written atomically, so bbgld restarts without losing what it learned.
     The PHC merely coasts on its last adj during the gap (measured 2026-10-03: ~330 ns over a 47 s hold)."""
@@ -122,11 +157,15 @@ class Checkpoint:
         d = {"t": now, "version": VERSION,
              "arms": [{"name": a.name, "sigma_ns": a.sigma_ns, "bias": a.bias, "tx_q": a.tx_q} for a in kf.arms],
              "x": list(kf.x), "P": [list(r) for r in kf.P], **extra}
-        tmp = self.path + ".tmp"
-        os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
-        with open(tmp, "w") as f:
-            json.dump(d, f)
-        os.replace(tmp, self.path)
+        blob = json.dumps(d)                              # the STATE is captured here, synchronously; only the write is deferred
+        path = self.path
+        def _write():
+            tmp = path + ".tmp"
+            os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+            with open(tmp, "w") as f:
+                f.write(blob)
+            os.replace(tmp, path)
+        _disk(_write)
         self.last = now
         with LOCK:
             STATE["checkpoint"]["saved"] = now
@@ -1420,13 +1459,16 @@ def _extint_sample(ph, acc, ok, ex, steering, lat=None):
         if eps > 1.5 and STATE["loop"]["state"] == "ok":
             STATE["loop"]["state"] = "extra-edges"; STATE["loop"]["last_error"] = f"{eps:.1f} EXTINT edges/s on a 1 Hz input"
     if EXTLOG[0] is not None:
-        try:
-            EXTLOG[0].write(f"{now:.3f},{ph},{acc},{int(bool(ok))},{'' if applied is None else f'{applied:.2f}'},"
-                            f"{'' if y is None else f'{y:.2f}'},{'' if S is None else f'{S:.2f}'},{ex.mode},{eps:.2f},"
-                            f"{'' if lat is None else f'{lat*1e3:.1f}'}\n")
-            EXTLOG[0].flush()
-        except Exception as e:
-            log(f"extint log write fault: {e}"); EXTLOG[0] = None
+        line = (f"{now:.3f},{ph},{acc},{int(bool(ok))},{'' if applied is None else f'{applied:.2f}'},"
+                f"{'' if y is None else f'{y:.2f}'},{'' if S is None else f'{S:.2f}'},{ex.mode},{eps:.2f},"
+                f"{'' if lat is None else f'{lat*1e3:.1f}'}\n")
+        fh = EXTLOG[0]
+        def _w():
+            try:
+                fh.write(line); fh.flush()
+            except Exception as e:
+                log(f"extint log write fault: {e}"); EXTLOG[0] = None
+        _disk(_w)                                      # NEVER on this thread: see DiskWriter
 
 
 def run_hardware(serial, kf, last, innov, snapshot, open_raw, tm2_stream,
@@ -1486,6 +1528,8 @@ def tick_once(last, stale_s=STALE_S, now=None, ex=None, steering=None, dt=None):
             KF[0].predict(dt)
         L = STATE["loop"]
         L["extint_age_s"] = age
+        if DISKW[0] is not None:
+            L["disk_queue"], L["disk_dropped"], L["disk_slowest_s"] = DISKW[0].q.qsize(), DISKW[0].dropped, round(DISKW[0].slowest_s, 2)
         if L["state"] in ("ok", "stale", "extra-edges"):     # 'phase-jump' is sticky until a good sample clears it
             eps = L.get("edges_per_s") or 0.0
             L["state"] = ("stale" if (age is None or age > stale_s) else "extra-edges" if eps > 1.5 else "ok")
@@ -1690,6 +1734,7 @@ def main():
     if not a.fake:
         lp = a.extint_log or os.path.join(os.path.dirname(a.checkpoint), time.strftime("extint-%Y%m%dT%H%M%SZ.csv", time.gmtime()))
         try:
+            if DISKW[0] is None: DISKW[0] = DiskWriter()
             os.makedirs(os.path.dirname(lp), exist_ok=True); EXTLOG[0] = open(lp, "a")
             EXTLOG[0].write("# t_unix,phase_ns,accest_ns,ok,applied_ppb,innov_ns,innov_sigma_ns,exec_mode,edges_per_s,tm2_latency_ms  code=" + prov + "\n")
             log(f"dense EXTINT log: {lp}")
@@ -2215,6 +2260,37 @@ def _selftest_wholeloop_slew():
           f" bias kept, 0 refusals; the OLD loop: {bad['rejects']} rejects, still {bad['tail']/1e6:.1f} ms off   PASS")
 
 
+def _selftest_disk_off_timing_path():
+    """MadHat 2026-10-07, profiled: every EXTINT stall was the reader blocked in EXTLOG.flush() behind SD writeback of the
+    spool.  Make the disk SLOW on purpose (each flush takes 1.5 s) and require the sample path to stay fast; then prove the
+    test discriminates by running the same samples with no writer (the old, synchronous path)."""
+    from bbgkf import BBGKalman as _K, Arm as _A
+    class _Slow:
+        def __init__(self): self.lines = []
+        def write(self, s): self.lines.append(s)
+        def flush(self): time.sleep(1.5)
+    saved = (EXTLOG[0], DISKW[0]); slow = _Slow()
+    with LOCK: saved_loop = dict(STATE["loop"])
+    try:
+        KF[0] = _K([_A("extint", 15.0, bias=False)]); ex = Executive(None)
+        GOOD.clear(); GATE.update(rejects=0, consecutive=0, last=None); GATE["pending"].clear()
+        EXTLOG[0] = slow; DISKW[0] = DiskWriter()
+        worst = 0.0
+        for i in range(4):
+            t0 = time.time(); _extint_sample(int(i % 3), 20, True, ex, None); worst = max(worst, time.time() - t0)
+        for _ in range(100):
+            if len(slow.lines) == 4 and DISKW[0].q.qsize() == 0: break
+            time.sleep(0.1)
+        assert worst < 0.2 and len(slow.lines) == 4, (worst, len(slow.lines))
+        DISKW[0] = None; t0 = time.time(); _extint_sample(0, 20, True, ex, None); sync = time.time() - t0
+        assert sync >= 1.4, sync                       # the old path blocks on the disk -- the failure, reproduced
+    finally:
+        EXTLOG[0], DISKW[0] = saved; KF[0] = None; GOOD.clear(); EDGES.clear()
+        with LOCK: STATE["loop"].clear(); STATE["loop"].update(saved_loop)
+    print(f"  DW. disk off the timing path: with every flush taking 1.5 s the sample path takes {worst*1e3:.0f} ms and all 4 "
+          f"lines land in order; the synchronous path takes {sync:.1f} s   PASS")
+
+
 def _selftest_gain_change_restore():
     """Caleb, 2026-10-07: a gain change must be BUMPLESS by construction.  MadHat 12:15Z: ki 0.256 -> 0.08 re-read the
     saved integral at the new ki and held 8,655 ppb against ~27,670.  Save at one ki, restore at another (and from an old
@@ -2259,6 +2335,7 @@ def _selftest_tm2_latency():
 
 
 def _selftest():
+    _selftest_disk_off_timing_path()
     _selftest_gain_change_restore()
     _selftest_tm2_latency()
     _selftest_wholeloop_slew()
