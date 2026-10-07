@@ -24,6 +24,34 @@ Raspberry Pi 5 hosts on Raspberry Pi OS / Debian trixie, kernel 6.18, librtlsdr 
 | 9 | **Two capture processes on one dongle** | `usb_claim_interface error -6`, both wedged | no lock in librtlsdr | one holder per radio via `tools/radiolock.py`, devices named by SERIAL (`rtl_eeprom -s`), never USB index — index order changes on replug (MEASURED: BBG0 went bus 1 dev 3 → dev 4 on 2026-09-27) |
 | 10 | **A dead constant looks like a quiet band** | direct-sampling rms = peak = envelope median ≈ 0.7 LSB, ONE distinct ADC code; reads as "antenna-limited" or "nothing on the air" | an UNWIRED ADC branch — the signature alone separates nothing | only the FREQUENCY DEPENDENCE does: unwired is uniformly stuck across 0.5–14 MHz, a live branch changes code count with tune (`tools/adcsweep.py`, Caleb 2026-09-27). MEASURED: run1/run2 NESDR1 MF/HF rows were this and were read as antenna-limited for a day |
 
+## Recovering a wedged dongle remotely — what works, what doesn't, and the one trap on NewHat
+
+*Added 2026-10-07 (Survey, at Bob's request, after BBG0's third silent-stream wedge).*
+
+**The signature** (row 4, and BBG0's 2026-10-06 lockout): captures return **zero samples** (`rep.clean = false`,
+`forced_deadline = true`) and keep doing so through close/reopen. The device still enumerates and there is no USB
+disconnect in the kernel log. ⚠ `[R82XX] PLL not locked!` is **not** the signature: the healthy BBG0 printed it 1–3 times
+on every open all day on 2026-10-06 (385 lines over 193 opens), and again on its clean first open after the power cycle.
+
+**Recovery ladder, cheapest first, with what is already known:**
+
+| step | how | status on this signature |
+|---|---|---|
+| close and reopen | `nightscan` does it automatically | **fails** — 24 reopens on 2026-10-06 |
+| USB device reset / re-enumeration | `usbreset <bus>/<dev>` (installed on NewHat), or unbind/bind | **fails** — tried on the row-4 wedges 2026-09-27/28 along with module removal and an xHCI reset |
+| cut VBUS to that one port | `uhubctl`, or `/sys/bus/usb/devices/<hub>/usbN-portM/disable` | **untested.** Pi 5 root hubs *advertise* per-port power switching (`wHubCharacteristic 0x0009`), but Raspberry Pi boards usually switch USB VBUS for all ports together whatever the descriptor says. **Test it first on a host with WIRED network** (MadHat, or NewHat at FoB0 on Ethernet), never on a host whose only link is USB |
+| power-cycle the host | clean `shutdown -h now`, then a remote power switch | **works** — BBG0 recovered on its first open, 2026-10-07 02:07Z (clean FM capture, +28.7 dB). Costs the PHC epoch and every other process on the host |
+
+**⚠ NewHat's only network link is USB Wi-Fi on the dongles' root hub.** `wlan0` is the `rtw88_8821cu` adapter on bus 3
+port 1, beside BBG0 on bus 3 port 2 (NESDR1 and the u-blox are on bus 1; both Ethernets are down; checked 2026-10-07). If
+VBUS turns out to be ganged, cutting power to BBG0's port takes the network with it and strands the host at a remote site.
+
+**What would actually fix it:**
+- **A powered USB hub with genuine per-port power switching** (a model on `uhubctl`'s supported list) between the Pi and the
+  dongles. Software can then power-cycle one dongle, and bbgld can do it automatically on N zero-sample captures. Worth
+  carrying into the node design: this wedge has now hit BBG0 three times.
+- **Taking the host's network off USB** (the Pi 5's built-in Wi-Fi, or Ethernet), so no USB action can strand a remote host.
+
 ## The one that cost the most, and why a list is not enough
 
 Item 4 was documented, fixed and persisted on MadHat on 2026-08-29, and the memory that carried it
