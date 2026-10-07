@@ -1046,7 +1046,9 @@ class RadioManager:
                 else: keep.append((exp, path))
             self.retain = keep
             if now >= self._next_sweep:
-                self._next_sweep = now + 60.0; self.sweep_spool(now)
+                # on the DiskWriter, never this thread (lessons §16): the first sweep on MadHat, 1,109 files / 5.3 GB inline,
+                # held the ticker long enough for a 1 s 'EXTINT lost' -> HOLDOVER on both hosts (2026-10-07 15:53Z)
+                self._next_sweep = now + 60.0; _disk(lambda t=now: self.sweep_spool(t))
             while self.acct and self.acct[0][0] < now - 3600: self.acct.popleft()
 
     def sweep_spool(self, now=None):
