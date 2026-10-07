@@ -391,6 +391,10 @@ class Steering:
             self.applied = self.servo.update(ph, 1.0)
             self.slewing = False
         self.phc.set_freq_ppb(self.applied)
+        # EVERY write is recorded here, the one place the PHC frequency is set (2026-10-07 12:20Z MadHat: the ticker's
+        # HOLD path wrote the hold frequency without recording it, so the history kept integrating +100 ppm and the gate
+        # rejected real samples).  Slew offsets only; the PI's ppb-level output is the loop itself, not a command to undo.
+        _cmd_record(time.time(), self.last_off)
         return self.applied
 
 
@@ -1377,8 +1381,11 @@ def _extint_sample(ph, acc, ok, ex, steering, lat=None):
             last = SLEW["last"]; sd = accest_to_sigma(acc); Ce = _cmd_displacement(t_edge)
             nat = (((float(ph) - Ce) - (last[1] - last[2])) / max(t_edge - last[0], 0.5)) if last else KF[0].x[1]
             off_now = CMD[-1][1] if CMD else 0.0
-            with LOCK: KF[0].reanchor(float(ph) + nat * (now - t_edge) + (_cmd_displacement(now) - Ce),
-                                      nat - PLANT_GAIN * off_now, sd, 2000.0)
+            with LOCK:
+                KF[0].reanchor(float(ph) + nat * (now - t_edge) + (_cmd_displacement(now) - Ce), nat - PLANT_GAIN * off_now, sd, 2000.0)
+                # an ACCEPTED EXTINT sample, so its age resets: without this the ticker saw 'EXTINT age 10 s' ten seconds
+                # into every slew and dropped to HOLDOVER (2026-10-07 12:20:43Z MadHat)
+                LAST["extint"], INNOV["extint"] = t_edge, 0.0
             y, S = 0.0, sd
         else:
             y, S = observe("extint", ph, accest_to_sigma(acc), t_obs=t_edge if lat is not None else None)
@@ -1391,8 +1398,6 @@ def _extint_sample(ph, acc, ok, ex, steering, lat=None):
                 STATE["loop"]["state"] = "ok"; STATE["loop"]["last_error"] = None; log("EXTINT back inside the gate; steering resumed")
     if ok and verdict == "ok": SLEW["last"] = (t_edge, float(ph), _cmd_displacement(t_edge))
     if steering is not None:
-        off = float(getattr(steering, "last_off", 0.0) or 0.0)
-        _cmd_record(now, off)
         sl = bool(getattr(steering, "slewing", False))
         if sl and not SLEW["active"]:
             SLEW.update(active=True, start_t=now, end_t=None, refused=0); log("slew started: SoOP arm observations held off until it settles")
@@ -2169,7 +2174,7 @@ def _wholeloop_slew(aware, kp, ki, delay, seed=5, drift_ppb=530.0, phi0=13.9e6, 
         locked_while_slewing = 0; kf_err = 0.0; tail = []; rej0 = None; ref0 = None
         for k in range(1, n + 1):
             clk.t = t0 + k
-            with LOCK: KF[0].predict(1.0)
+            tick_once(LAST, now=clk.t, ex=ex, steering=st, dt=1.0)         # the REAL 1 Hz ticker: age, holdover, hold
             # `delay` = how many edges BEHIND the reader is (12:17Z MadHat: one, for 10 s): the sample reports the edge at
             # k - delay and says so through its latency -- the plant itself acts at once (Caleb: a ~ 0.97 in steady state)
             dl = 0 if (catchup_at is not None and k >= catchup_at) else delay       # the 12:17Z catch-up, if asked
