@@ -500,6 +500,31 @@ stale edge through the history. Every PHC write is recorded at its one choke poi
 and the loop stays stable to 2 s. 0.704/0.256 is unstable from ~1 s, and the linuxptp default 0.7/0.3 from ~0.9 s.
 bbgld logs the worst root at startup and warns above 0.95; latency over 1 s is alarmed.
 
+## 16. The timing path must never touch the disk (2026-10-07, profiled on MadHat)
+
+**Symptom:** the TM2 reader stalled 2–13 s about 45 s into each 240 s pn511 slot. MadHat measured 8.6/h overnight and
+~22/h after the 12:23Z restarts, three of them long enough for HOLDOVER.
+
+**Profile:** py-spy `--nonblocking` dumps every 0.5 s across two slots. In 4 of 4 stalls the reader sat in
+`EXTLOG.flush()`, the dense log's one-line append. bbgld's high CPU (the repricer) was real but innocent. The timing
+explains the 45 s: the slot's 41 MB of IQ is written to the spool at slot+12 s, the kernel writes it back after
+`dirty_expire` (30 s), and on ext4 ordered mode the append's journal commit waits behind that writeback.
+
+**Fix (`deploy/2026-10-07f`):** a `DiskWriter` thread with a bounded queue, which drops and counts rather than ever
+blocking. The dense-log line and the checkpoint's file write go through it. Selftest DW makes every flush take 1.5 s:
+the sample path takes ~0 ms and the old path 1.5 s.
+
+**MEASURED after:** MadHat 0 gaps > 1.6 s in 28 min (TM2 latency p50 32 ms, max 47), NewHat 1 (2.0 s, with no late
+message: one TM2 missing, not a stall), no HOLDOVER on either.
+
+**Rule:** anything on the timing path that can wait on a device (disk, a full pipe, a lock held by a slow thread) moves
+to a queue.
+
+**Found on the way:** MadHat's SD card is at **99 %**. The spool's expiry list lived only in memory, so each bbgld
+restart orphaned up to TTL of non-keep raw: 1,095 files, 5.1 GB. The deliberate keep samples (4.4 GB) have no budget at
+all. `sweep_spool` (retention from disk, by each sidecar's own `keep`) is committed. **Its deploy waits on Bob,**
+because its first sweep removes the 5.1 GB.
+
 ## What to KEEP from `tm2servo` — the parts that earned their place
 
 - **The `PIServo` integral pre-load**, and the recorded lesson that *the sign of a pre-load is part
