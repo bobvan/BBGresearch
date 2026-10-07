@@ -427,6 +427,22 @@ handed over at **02:55:03Z** ("learned drift trim +391.4 ppb"; the PI settled ne
 handover bounce did **not** appear: phase sd 5.7 ns, max 35 ns over the next 600 s, LOCKED. NewHat, power-cycled at
 01:55Z, re-acquired the same way (trim −81.2 ppb, LOCKED 02:06:43Z). The drift trim has now worked on both hosts.
 
+**FIXED 2026-10-07 (`deploy/2026-10-07a`, both hosts; MadHat back to 100 ppm).**
+- **The gate** judges the phase minus the commanded motion (g·Σ(applied − hold)) under both delay hypotheses.
+- **The KF** follows EXTINT while slewing (`reanchor`; bias states untouched), since it has no control input.
+- **SoOP observations** describing the clock during a slew or within 120 s after are refused quietly, with no re-acquire
+  streak.
+- **The executive** is told "far" before the first slew sample and stays ACQUIRING while slewing.
+
+**Selftest X** drives bbgld's own sample path at the real night's numbers. The old loop gives 895 rejects, stays
+14.1 ms off, and corrupts the arm's bias. Two lessons about the test itself:
+- **A 20 ppm drift let the OLD code pass,** because a steep EXTINT history inflates the gate's MAD past a 100 µs step. A
+  test of a gate must use the drift that makes its floor bind.
+- **Hysteresis on slew entry was tried and reverted.** It turned kp 0.704 at one sample of delay from a bounded 1.1 µs
+  bounce into divergence, because the slew re-entering at 1 µs is the safety net for a PI the plant model calls unstable.
+
+**Not yet proven on hardware at 100 ppm:** that waits for the next free-run.
+
 **The comb moves with the slew (Caleb).** The slew is frequency-only (`ADJ_FREQUENCY`; nothing in bbgld calls
 `step_ns`), so both pins and the comb epoch survive. But SDP1 is frequency-mode and follows `adj`, so every comb line moves
 by adj × f: at the 100 ppm limit that is ~52 kHz at 521 MHz, close to a full line spacing. `f_m` and its M·f_m
