@@ -2215,6 +2215,24 @@ def _selftest_wholeloop_slew():
           f" bias kept, 0 refusals; the OLD loop: {bad['rejects']} rejects, still {bad['tail']/1e6:.1f} ms off   PASS")
 
 
+def _selftest_gain_change_restore():
+    """Caleb, 2026-10-07: a gain change must be BUMPLESS by construction.  MadHat 12:15Z: ki 0.256 -> 0.08 re-read the
+    saved integral at the new ki and held 8,655 ppb against ~27,670.  Save at one ki, restore at another (and from an old
+    checkpoint with no 'hold'), and the held frequency must not move."""
+    sys.path.append(TOOLS); from tm2servo import PIServo
+    a = Steering.__new__(Steering); a.servo = PIServo(0.704, 0.256, initial_freq=27670.0)
+    for e in (12.0, -8.0, 3.0): a.servo.update(e, 1.0)
+    saved = {"freq": a.servo.freq, "integral": a.servo.integral, "hold": a.servo.hold_freq()}
+    for kp, ki in ((0.4, 0.08), (0.3, 0.05), (0.704, 0.256)):
+        b = Steering.__new__(Steering); b.servo = PIServo(kp, ki, initial_freq=0.0)
+        b.restore(saved["freq"], saved["integral"], saved["hold"])
+        assert abs(b.servo.hold_freq() - saved["hold"]) < 1e-6, (ki, b.servo.hold_freq(), saved["hold"])
+        c = Steering.__new__(Steering); c.servo = PIServo(kp, ki, initial_freq=0.0)
+        c.restore(saved["freq"], saved["integral"])                   # an OLD checkpoint, no 'hold'
+        assert abs(c.servo.hold_freq() - saved["hold"]) < 50.0, (ki, c.servo.hold_freq())
+    print(f"  Z. gain change across a restart is bumpless: held {saved['hold']:+.1f} ppb restored at ki 0.08/0.05/0.256   PASS")
+
+
 def _selftest_tm2_latency():
     """Bob, 2026-10-07: the servo must not depend on WHERE in the second TIM-TM2 lands (baud rate, enabled messages).
     (1) the stability model reproduces Caleb's derivation; the deployed gains pass the gain check, MadHat's old ones fail;
@@ -2241,6 +2259,7 @@ def _selftest_tm2_latency():
 
 
 def _selftest():
+    _selftest_gain_change_restore()
     _selftest_tm2_latency()
     _selftest_wholeloop_slew()
     _selftest_gate_arms()
