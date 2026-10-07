@@ -330,8 +330,15 @@ class Steering:
         except Exception as e:
             log(f"steering: gain check failed: {e}")
 
-    def restore(self, freq, integral):
-        self.servo.freq, self.servo.integral = freq, integral
+    def restore(self, freq, integral, hold=None):
+        """Restore the servo across a restart.  The integral is only meaningful at the ki it was accumulated with:
+        hold = ki * integral.  MEASURED 2026-10-07 12:15Z MadHat: kp/ki changed 0.704/0.256 -> 0.4/0.08 and the saved
+        integral re-read at the NEW ki gave 8,655 ppb against ~27,670 -- the PHC ran ~19 us/s away.  So restore the
+        held FREQUENCY (saved explicitly; older checkpoints derive it from freq, the output) and re-derive the integral
+        from it at the current ki."""
+        f_hold = float(hold) if hold is not None else float(freq)
+        self.servo.freq = f_hold
+        self.servo.integral = f_hold / self.servo.ki if self.servo.ki else integral
 
     def on_extint(self, ph_ns, allowed, slew_ppb=None, reacquire_ns=1000.0):
         """Two regimes.  |phase| <= reacquire_ns: the PI, as always.  |phase| > reacquire_ns (after a CALIBRATE free-run,
@@ -1216,7 +1223,8 @@ def kf_loop(serial, fake, ex, obs_server, steering, ckpt):
             try:
                 ckpt.save(KF[0], {"mode": ex.mode,
                                   "servo": None if steering is None else
-                                  {"freq": steering.servo.freq, "integral": steering.servo.integral, "applied": steering.applied}})
+                                  {"freq": steering.servo.freq, "integral": steering.servo.integral, "applied": steering.applied,
+                                            "hold": steering.servo.hold_freq(), "kp": steering.servo.kp, "ki": steering.servo.ki}})
             except Exception as e:
                 log(f"checkpoint save fault: {type(e).__name__}: {e}")
 
@@ -1684,7 +1692,8 @@ def main():
         from phcguard import require_writable; require_writable(a.phc, "bbgld --steer")
         steering = Steering(a.phc, a.kp, a.ki)
         if restored and restored.get("servo"):
-            s = restored["servo"]; steering.restore(s["freq"], s["integral"]); log(f"servo state restored: freq {s['freq']:+.1f} ppb")
+            s = restored["servo"]; steering.restore(s["freq"], s["integral"], s.get("hold"))
+            log(f"servo state restored: hold {steering.servo.hold_freq():+.1f} ppb (saved freq {s['freq']:+.1f}, ki now {steering.servo.ki})")
     STATE["bench_state_id"] = a.bench_state_id
     if steering is None and not a.fake:
         try:
