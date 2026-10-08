@@ -103,6 +103,8 @@ receiver. Hardware can buy back margin on those two items.
 
 The LF SDR's PoC tests (assignment 4) should copy the method that made these results trustworthy:
 - an external truth instrument: the X310 LFRX, as the TICC was for clkPoC3;
+  ⚠ *2026-10-07 (the lead):* the LFRX is **not installed** — Bob swapped in a BasicRX (1–250 MHz) at ~22:15Z; see
+  `lf-sdr-poc-tests.md` LF-0 for the reinstall-or-verify choice.
 - terminator-first baselines, i.e. a 50 Ω load first;
 - predecessor-state invariance (RULE 2);
 - recording the operating point beside every capture.
