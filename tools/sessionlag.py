@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """How late is the FIRST SAMPLE after bbgld's session t_start?  Replicates bbgld_radio._session's order on one dongle:
 t_start = time.time(); set_center_freq; (set gain); reset_buffer; read_async(4 x 64 KiB).  Per callback k: t_cb_k - N_k/fs
-(N_k = samples delivered BEFORE this callback's buffer) bounds sample-0's arrival plus USB latency from above; its MIN over
+(N_k = samples delivered INCLUDING this callback's buffer -- a callback fires only after its buffer has filled, so
+counting only the samples BEFORE it bounds sample 0 one buffer (16 ms) late; CORRECTED 2026-10-08 after the lead caught it; the
+first 2026-10-08 run's absolute lags 47.8 / 88.0 ms are therefore 31.8 / 72.0 ms; differences and scatter are unaffected) bounds sample-0's arrival plus USB latency from above; its MIN over
 callbacks is the best estimate of when sample 0 was taken (+ a fixed latency).  Reports (that - t_start) per session.
 Usage: sessionlag.py <serial> [sessions] [fc_hz]"""
 import sys, os, time, threading, ctypes, json, statistics as st
@@ -19,7 +21,7 @@ with radio("caleb", "session start-lag measurement (bbgld t_start replica)", dev
         for s in range(NS):
             cbt = []; st_ = {"n": 0}
             def _cb(buf, blen, ctx):
-                cbt.append((time.time(), st_["n"])); st_["n"] += int(blen) // 2
+                st_["n"] += int(blen) // 2; cbt.append((time.time(), st_["n"]))   # count INCLUDING this buffer (lead, 10-08)
             cb = CB(_cb)
             t_start = time.time()                                            # bbgld_radio line 270
             _lib.rtlsdr_set_center_freq(r.dev, int(FC + (s % 2) * 1e6))      # alternate so it really retunes
