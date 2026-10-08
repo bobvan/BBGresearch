@@ -64,6 +64,19 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
 3. **Every PEROUT is buffered by a 74LVC1G08 (AND) with an enable from the Pi.** The enable gives a *driven-low* off state.
    **Not a tri-state buffer**: high-Z is exactly the undefined load RULE 2 forbids. The fast gate also sets the edge rate
    that the UHF comb level depends on (memory `bbg-two-board-split`).
+   *Amended 2026-10-07 (the lead's review), two caveats on the buffer:*
+   - **The enable alone is not a defined state.** With the enable HIGH and the SDP at `func=NONE`, the output follows
+     whatever the pin latched: high, low or high-Z. A **weak pull-down on each SDP→gate input** settles the high-Z case.
+     It cannot override a pin that latched *driven* high, so **the enable must stay low until `establish()` has armed the
+     pin**. That is software discipline the board can only support, not enforce.
+     ⚠ **Strap interaction [DS, by memory]:** that pull-down sits on the **SDP1 (PCIe_DIS) and SDP3 (AUX_PWR) strap
+     nets**, which have internal pull-ups and are sampled at reset. It is safe **only if the iNVM disables both strap
+     functions** (0x29.15, 0x29.13). Otherwise a pull-down on SDP1 can come up with PCIe disabled. Confirm in the
+     datasheet and the iNVM image before fab, or isolate the pull-down behind a reset-released switch.
+   - **The gate is in the comb's edge path, so it is part of δ.** The 74LVC1G08's tPLH ≠ tPHL adds directly into the
+     edge asymmetry (212 ± 20 ps at SDP0 LOW), and it varies by part, lot and temperature. So: **record the buffer part
+     (and lot, where known) beside every δ measurement** (CLAUDE.md: "record what you did not set"). Prefer a gate family
+     with a small, specified skew, and lay out the comb's edge path so both polarities see the same gate.
 4. **The divider bank is synchronous logic clocked by the SDP edge itself:** counters or a small CPLD. **Never an MCU that
    resamples the edge**, which would add its own clock's jitter.
    - **Arm B (default):** SDP1 = **32 kHz** (bench-validated); COMB = SDP1; LF_COMB = **÷5 → 6.4 kHz**.
@@ -75,6 +88,12 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
 5. **Hardware readback of both PEROUTs,** because sysfs keeps saying "armed" after an igb reset or a step [M]:
    - **SDP0 is already read back** by the GNSS receiver's EXTINT (TIM-TM2 timestamps it every second);
    - **SDP1** is divided to 1 Hz into **SDP3 (EXTTS1)**.
+
+   *Amended 2026-10-07 (the lead): the ÷N readback needs a defined phase.* A free-running SDP1÷32000 shows that the
+   comb has been **lost**, but not its **epoch**. **Reset the readback counter synchronously at a PPS edge (SDP0)**, so the
+   EXTTS1 timestamp also measures the comb's phase against the second. That turns a liveness check into a
+   comb-epoch monitor, the hardware counterpart of `comb-pulse-offset-monitor.md` [D]. The same PPS-gated reset is the
+   natural way to give the comb dividers themselves a defined phase.
 
    That uses both EXTTS channels (SDP2 = GNSS, SDP3 = readback). Bob's clock-to-clock cross-connect takes SDP3 back
    through a 0 Ω option, so the two uses are exclusive per build [D].
