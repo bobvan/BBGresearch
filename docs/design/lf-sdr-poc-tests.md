@@ -20,6 +20,47 @@ clock PoCs trustworthy:
 
 Confidence marks: **[M]** measured (in the record), **[D]** derived, **[A]** assumed.
 
+## The central question — clock the ADC from the PHC, or free-run it and inject a comb? (Bob, 2026-10-07)
+
+Bob's starting assumption was that the LF SDR **needs no comb**: the ADC is clocked from the PHC and has a fixed
+conversion latency, so sample index maps to UTC by construction. He asked for arguments either way, and suggested the
+alternative: **a 6.4 kHz comb, with the ADC clock free-running.** This page now treats that choice as **the thing the LF
+PoC settles**, with two arms.
+
+| | **Arm A — PHC-clocked, no comb** | **Arm B — free-running ADC clock + 6.4 kHz comb + PPS** |
+|---|---|---|
+| what fixes sample→UTC | the clock itself: the sample grid IS the PHC | the watermark, recovered from the samples, as the RTL-SDRs already do |
+| ADC conversion latency | fixed and small for a SAR (sample at the convert edge) [A, class] | same, but no longer load-bearing: the comb measures it |
+| **analog front-end delay** (loop, TIA, anti-alias filter) | **uncalibrated in situ** — must be stable by design; LF-4.3 bounds its tempco once, on the bench | **calibrated continuously**, drift included, because the comb passes through the same front end |
+| sample-clock edges | carry the 8 ns PEROUT sawtooth; regime-dependent 3 / 4 ns latency and a ≈2.8 ns pk-pk phase-dependent term at adj = 0 (LF-3) | a clean crystal or TCXO; no sawtooth |
+| sample-rate choices | locked to `2^c·5^d, c ≤ 8`, and to a divider legal for the comb | free — choose one whose harmonics avoid the AM raster (800 / 1600 kHz land on it) |
+| PHC faults | a PHC step or igb reset **stops the ADC clock** (loud, but the LF arm goes dark with the PHC) | the LF capture survives; the comb shows the PHC fault the way it does on the dongles |
+| ADC part | needs an **independent convert-start pin** (CNV/CONVST); ⚠ the ADS8353 has none (CS starts the frame) and tops out at **600 kSPS**, so it cannot be PHC-clocked at 800 kHz [DS] | any dual simultaneous-sampling converter, including CS-framed SARs and, plausibly, a 384 kHz audio-class ΔΣ (fixed digital-filter delay, measured by the comb) [A] |
+| what it costs | nothing extra in the LF path | a comb + PPS injection network into the TIA summing node; comb lines occupy the band (6.4 kHz odd lines nearest the targets: 57.6 / 70.4 kHz around WWVB's 60 and DCF77's 77.5 (83.2 above), 96 / 108.8 around 100 kHz — **≥ 2.4 kHz clear of each** [D]); ~21 lines in 30–300 kHz for the harmonic fit; PPS needed to resolve the 156.25 µs comb ambiguity |
+| self-check | **none in service** — a front-end change is invisible; *a safeguard that cannot fire* | continuous: the comb is the check |
+
+**Hardy's recommendation [D]: arm B is the default, and arm A has to earn its way in.** Three reasons:
+1. B is the architecture the bench already validates. The free-running dongles plus the watermark is the project's
+   core method (charter: *"receivers with no timebase can timestamp signals they did not generate"*).
+2. B calibrates the delay that actually drifts. That is the analog front end, which the ADC's fixed latency says
+   nothing about.
+3. A's in-service blindness is the failure shape this project has paid for most often: an instrument that keeps
+   returning plausible numbers after its premise has changed.
+
+What would make A win: LF-4.3 shows the front-end delay moves ≪ 1 ns over the enclosure's temperature range, **and**
+the LF rung's role stays a ~100 ns bootstrap, where neither A's sawtooth terms nor an uncalibrated front end matter.
+
+**Board consequence, cheap either way:** the injector board carries **both** options, a CNV source select (PHC SDP or
+local oscillator, 0 Ω) and a DNP comb/PPS injection resistor into each TIA summing node. Then the PoC result changes a
+BOM, not a layout.
+
+**How the tests below change:**
+- LF-1 runs in **both** arms: contiguity is needed either way.
+- LF-2 and LF-3 apply to **arm A only**.
+- LF-4.2 (inject the watermark) **is** arm B.
+- LF-5 runs both arms side by side on one rod and one truth instrument. **That is the deciding comparison.**
+- Q1's "800 kS/s" applies to arm A. Arm B's rate is free.
+
 ## What the design must prove, mapped to tests
 
 | # | design question | test |
@@ -51,7 +92,7 @@ Confidence marks: **[M]** measured (in the record), **[D]** derived, **[A]** ass
    must not be doing at the same time.
    - The production NIC is the **i210**. So prefer an i210 host that the lead can take out of daemon mode for the
      campaign.
-   - On TimeHat's i226, the 8 ns tick behavior is **[A]** until shown equal.
+   - On the lab host TimeHat's i226 (it carries a Time Appliances TimeHAT), the 8 ns tick behavior is **[A]** until shown equal.
 3. **Parts to buy, Bob's call:**
    - an ADS8353-class dual simultaneous-sampling SAR eval board or breakout. The real part wants AVDD 4.5–5.5 V and
      DVDD 1.65–5.5 V; see `hardware-record-review.md` for why the existing schematic's symbol is wrong.
