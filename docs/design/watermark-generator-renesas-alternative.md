@@ -197,3 +197,48 @@ sends change notices for anything that alters the RF chain (`CLAUDE.md`).
 - Timebeat TimeCard Mini price, £295 carrier: [Hackster](https://hackster.io/news/timebeat-s-timecard-mini-turns-a-raspberry-pi-cm4-into-a-pci-express-high-precision-time-source-18b89b1732bc.amp).
 
 Prices are single-quantity list figures, and they move.
+
+### The output path, from the 8A34002 datasheet (Hardy, 2026-10-07)
+
+Source: doclib `8a34002-datasheet` (Renesas, 2023-08-13), sections *System APLL*, *Steerable Fractional Output Divider*,
+*Integer Output Divider* and *Output Duty Cycle Adjustment*. This answers most of the "counter or interpolator" question
+without needing the answer to it.
+
+**Facts [DS]:**
+- A **System APLL** runs at **13.4–13.9 GHz** from a 25–54 MHz fundamental-mode crystal (or an LVCMOS/LVPECL source into
+  XTAL), present at all times.
+- Each **FOD** divides the APLL by `INT + FRAC/2⁴³` to **500 MHz–1 GHz**. FOD *steering* (the DCO) changes that ratio.
+  Fractions near 0, ½ or 1 cause integer-boundary spurs. The datasheet's 1 ps "fine phase adjustment" works by changing the
+  FOD frequency for a while. **It is not an edge interpolator.**
+- Each output then has a **32-bit integer divider** (down to < 0.5 Hz), a **programmable duty** (default 50/50, or N FOD
+  cycles high) and coarse phase. There are **4 FODs**, driving 4 dual output stages: 8 differential or 16 LVCMOS outputs,
+  with LVCMOS up to 250 MHz.
+
+**What follows [D]:**
+1. **Unsteered, the comb can be tick-clean by construction.**
+   - Example: an APLL at 13.6 GHz (25 MHz × 544) and a FOD at 640 MHz is a ratio of 21.25 (FRAC = ¼).
+   - Then **32 kHz = ÷20,000, a period of exactly 425,000 APLL cycles**. Every comb edge sits at the same phase of the
+     FOD's fractional pattern, and **no sawtooth exists**.
+   - From the **same FOD**: **1 PPS = ÷640,000,000** (fits 32 bits), the **6.4 kHz LF comb = ÷100,000**, and an LF ADC
+     clock at, for example, 640 kHz = ÷1,000.
+   - So PPS, RF comb, LF comb and ADC clock are **integer divisions of one FOD**. Their mutual phases are fixed by
+     construction, and one phase snap aligns them all to the second.
+   - The NIC's 25 MHz needs a second FOD (e.g. 600 MHz ÷24).
+2. **Steered, the worst case is bounded by one APLL period, ≈ 72–75 ps.**
+   - DCO steering moves FRAC, so the output period is no longer a whole number of APLL cycles. Edges that land on the
+     APLL grid then walk a sawtooth whose tick is one APLL period.
+   - That is the page's **76.9 ps counter case** (sawtooth table above): carrier dominant to ~6.5 GHz, first order
+     ≈ −27.6 dB at 519 MHz.
+   - If the FOD's edges are noise-shaped or finer than the APLL grid, it is better than that. Either way, **the bound no
+     longer depends on the answer**.
+   - ⚠ **The regime where steering is slow, and the sawtooth sweeps once across a run, is the one to watch**
+     (PePPAR-Fix's warning). Measure it in PoC step 2.
+3. **Duty is specified and settable,** so δ becomes a property of the output buffer we choose, not an SDP0-slaved
+   two-state quantity. The δ method still applies, for example to verify the buffer.
+4. **BOM correction:** the APLL needs its own 25–54 MHz crystal or XO in addition to the DCO reference, unless one TCXO
+   serves as both. **Feeding the APLL from a TCXO** (the datasheet's LVCMOS-to-XTAL interface) makes the node's short-term
+   stability that TCXO's: the A0 TCXO moves here, as the table above assumed.
+
+**PoC step 1 now has a sharper pre-registration:** run the ClockMatrix comb **unsteered** (DCO frozen, FRAC chosen as
+above), then **steered** at a slow rate. Predicted: unsteered shows no sawtooth sidebands at any tune; steered shows a
+first-order sideband no stronger than ≈ −27.6 dB at 519 MHz, at an offset that moves with the applied steering.
