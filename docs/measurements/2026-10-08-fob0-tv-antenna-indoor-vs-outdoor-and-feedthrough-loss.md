@@ -43,6 +43,10 @@ under them fell — **the signal-to-noise gain is larger than the level gain**.
 ⚠ **Bracketing:** sets 2 and 3 are 57 min apart and nothing was re-measured in between, so any drift in propagation or the tinySA over that
 hour sits inside the 1.3 dB. An immediate repeat of set 2 (feedthrough removed) would bracket it; *not done*.
 
+## Cross-check on NANO1 — consistent, not a second measurement (the lead, 2026-10-08)
+
+Bob moved the one TV-antenna cable between the tinySA and MadHat's NANO1 between sets (no splitter; nothing shared during sets 1–3). So bbgld's pn511 sessions give NANO1 direct (20:00–20:24Z, 7 sessions) against NANO1 through the feedthrough (20:48–21:00Z, 4 sessions), same receiver, gain 40.2 dB. Pilot SNR medians, direct → via feedthrough: **ch19 39.8 → 40.1, ch24 43.5 → 45.2, ch33 32.8 → 35.0 dB** — session scatter 1–5 dB, the wrong sign for a loss, and the PN511 control (floor) elevated similarly in both states (15–19 vs 12–19). **No loss is resolvable on NANO1:** read it as consistent with set 3's 1.27 dB and unable to test it. ⚠ ch19's ADC peak reached 0.75–0.88 at that gain, near clipping, where a converter compresses and level differences shrink — one more reason it cannot resolve ~1 dB.
+
 ## Data and tools
 
 Raw: `~/survey_night_archive/timehat_tv_antenna/` on the workstation (three JSONs, every sweep). Tools: `tools/tv_antenna_baseline.py`
