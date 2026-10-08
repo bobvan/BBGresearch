@@ -128,3 +128,112 @@ The requirement, from the LF PoC (`lf-sdr-poc-tests.md`):
   [HamSCI 2019](https://hamsci.org/sites/default/files/publications/2019_HamSCI/20190322_1440-Rob_Robinett_AI6VN.pdf).
 - ES100 datasheet: [leapsecond.com](http://www.leapsecond.com/pages/es100/ES100DataSheetver0p97.pdf). Dev kit:
   [Universal-Solder](https://www.universal-solder.ca/downloads/Everset_ES100_Development_Kit_Document_V1.pdf).
+
+## Update 2026-10-08: the bench PoC LF SDR is rod → TIA → X310 LFRX
+
+**Bob:**
+- the ES100 eval board is **ordered**;
+- he will **reinstall the X310 LFRX** if it reaches LF;
+- he has two ferrite rods, **16 × 100 mm and 16 × 200 mm**, to wind;
+- he has a stock of **Si5351 eval boards**;
+- he asked for a TIA eval board, or whether through-hole parts would do, and whether the **CME6005** can give I/Q.
+
+**The bench PoC then needs nothing custom except the TIA.** The X310 LFRX is the digitizer *and* the truth instrument:
+it is GNSSDO+-referenced and PPS-timestamped. So:
+
+```
+  ferrite rod (untuned) ─► TIA ─► X310 LFRX  (timestamped, GNSS-referenced)
+          ▲
+          └── 6.4 kHz comb + PPS current-injected at the TIA input (arm B), checked against the X310's own timestamps
+```
+
+That one setup does three jobs:
+- it measures the TIA's delay and its tempco (LF-4);
+- it tries WWVB carrier phase against truth (LF-5);
+- and it **validates the arm-B method itself**: comb-recovered time vs the X310's hardware time on the same samples.
+
+A bought USB LF SDR (Airspy HF+ Discovery etc.) can later replace the X310 in the same chain, and is judged against it.
+
+### Does the LFRX reach LF?
+
+- **Vendor: DC–30 MHz** [A, Ettus description, not re-read here].
+- **Measured here** only from 1 MHz up: flat to 0.44 dB over 1–26 MHz, absolute level to ±0.4 dB at 10 MHz
+  (`2026-10-07-receiver-comparison.md`; `2026-10-07-absolute-level-anchor-fluke-generator-lfrx.md`) [M].
+- **Below 1 MHz it has not been measured.** The first job after reinstalling is a 15-minute check: the JDS8000 sine at
+  20 / 40 / 60 / 77.5 / 100 / 200 kHz through a known pad into RF-B. Use the **ratio** method, pad vs through, so the
+  generator's flatness cancels (bring-up plan B3).
+- **Known LFRX artefacts to carry into LF work** (Caleb, 10-06): a ~600 kHz family around the ADC clock, and a 2.466 kHz
+  offset beside some lines.
+- ⚠ The swap is a **change notice** (it alters what every X310 capture means); Bob, or whoever does it, notifies the
+  hive.
+
+### TIA options, cheapest first
+
+At 30–300 kHz a TIA is an easy op-amp circuit, and **through-hole works**. The trap is the solderless breadboard: its
+row-to-row stray capacitance (a few pF [A]) is the same size as the feedback capacitor (rev 2.1's 2.2 pF with 100 kΩ),
+so it moves the TIA's corner and with it the delay we are trying to measure. **Use perfboard or a dead-bug build,
+not a solderless breadboard**, at least for the feedback network.
+
+| option | what | notes |
+|---|---|---|
+| **1. Through-hole op amp on perfboard** | a DIP-8 low-noise dual, e.g. **OPA2134PA** or **NE5532P**, on ±5 to ±12 V | Both are DIP and multi-MHz GBW, ample at 100 kHz [A, from memory: check the datasheets before buying]. Split rails remove rev 1.0's ground-referenced clipping outright. Copy the rev 2.1 topology: the loop into the inverting input, 100k ‖ a few pF feedback, then an RC anti-alias and a follower. Cost: a few dollars. |
+| **2. Our own op amp (OPA1656, SOIC) on an adapter** | **TI DIP-ADAPTER-EVM**: snap-apart SOIC-8/MSOP/SOT-23 to DIP coupons [W] | Exactly the rev 2.1 part, so the bench result transfers to the board. About $10 [A]. |
+| **3. A TI universal op-amp EVM** | **DIYAMP-SOIC-EVM**: TI's "DIY" amplifier boards, 12 configurations including transimpedance, single or dual supply [W] | A real PCB with ground plane and pads for the feedback R‖C. Probably the cleanest bench TIA, and it takes the OPA1656 directly. |
+| **4. A bought loop amplifier** | **LZ1AQ AAA-1C**, ~€87 [W]: a balanced low-input-impedance (~1.5–3.5 Ω) loop amplifier with a balun output, remote loop/dipole switching [W] | A current-mode amplifier, which is what a loop wants (a 7 mH rod is ~2.6 kΩ at 60 kHz against a ~2 Ω input [D]). Its balanced input suits the bifilar winding. ⚠ It is designed for air loops, so its LF corner and its **transformer-coupled output** are an unknown group delay that drifts with temperature [A]: buy it to compare, not as the reference. |
+
+**Recommendation:** option 3 (or 2) with the OPA1656, because it is the board's part on a real PCB, and option 1 as a
+same-day fallback. The LZ1AQ is worth having to answer "how good does a bought loop amp get" in LF-4, but not as the
+timing reference.
+
+### The CME6005: no I/Q either, and the whole chip class is the same
+
+Source: doclib `CME6005-A8-1` [DS].
+- **What it is:** a straight-through AM receiver for 40–120 kHz (WWVB, DCF77, JJY, MSF, HBG), 1.2–5 V, < 100 µA.
+- **How it filters:** an **external high-Q resonant ferrite antenna** (Q 40–150 recommended) and a **crystal filter of
+  about 10 Hz bandwidth**.
+- **Outputs:** `TCO`/`TCON`, the demodulated time-code bits as logic, plus `DEM` and `PK`, which are the demodulator and
+  AGC capacitor nodes.
+- **No I/Q and no carrier phase**, and for timing it is the opposite of what we need. A 10 Hz crystal filter has a group
+  delay of order 1/(π·10 Hz) ≈ 30 ms [D], and a Q 40–150 resonant antenna is exactly what the loopstick guide rules
+  out (its delay drifts with temperature).
+- **Lab use:** a cheap **AM-envelope presence detector** at 40–120 kHz. Unlike the ES100 it covers DCF77/MSF/JJY, which
+  are almost certainly unreceivable from Chicago [A]. Fine to have around; it adds little beside the ES100 for WWVB.
+
+**Similar chips** (searched 2026-10-08 [W]): **MAS6180/6181** (AM, 40–100 kHz), CME6005, and the ES100 (WWVB PM). They
+are all built for microwatt radio-controlled clocks, so all of them end in a demodulated bit stream or decoded
+registers. **None exposes samples or I/Q**, and the narrowband, high-Q front ends they depend on are disqualifying for
+nanosecond timing anyway. **A general LF SDR will not come from this chip class.** It comes from a direct-sampling
+receiver behind an untuned front end: the X310 LFRX on the bench, a bought SDR in the field.
+
+### The Si5351 eval boards
+
+They are not needed for the bench PoC, because the X310 is clocked by the GNSSDO+. They earn their place in two later
+roles:
+- **As the 27 MHz reference for the RX-888** (if repaired). A 25 MHz-crystal board makes 27 MHz with an **all-integer
+  chain**: PLL ×27 = 675 MHz (in the 600–900 MHz VCO range), MultiSynth ÷25 = **27.000 MHz** [D]. That keeps clear of
+  fractional-N PM (`comb-generator-options.md`). But a crystal board is **free-running**, not on the disciplined
+  timebase, so the RX-888 would then be arm B. To be coherent it needs a disciplined reference, i.e. an Si5351**C**
+  with CLKIN, or A2.
+- **As a dongle 28.8 MHz source** for the external-clock dongle PoC (`hat-and-injector-architecture.md`, injector SDR
+  clock).
+
+### Winding Bob's rods (from `docs/reference/lf-loopstick-guide.md`)
+
+- **Use the 16 × 200 mm rod as the primary.** Its length/diameter is 12.5, meeting the guide's ≥ 10. The 16 × 100 mm
+  (6.25) has a lower effective permeability: use it as the second axis or a spare [D].
+- **Target 5–10 mH, untuned, self-resonance ≥ 300 kHz**, measured on arrival. Material unknown: ideally MnZn [A].
+- **Turns:** the guide's 200–350 is for a 10 mm rod. The 16 mm rods need fewer, but the rods' µ is unknown, so **wind
+  ~100 turns, measure L, then scale N by √(L_target / L_measured)** [D].
+- **Winding:** Litz or fine enamelled wire, pie-wound in 3–5 sections, to keep self-capacitance (and hence
+  self-resonance) in check. Make it **bifilar on the one rod** if the balanced/differential front end is wanted, with
+  the centre leads returned along the axis so they enclose no flux. Otherwise use a single winding plus a gapped
+  electrostatic screen.
+
+**Sources [W]:**
+- [LZ1AQ, via Fallows](https://play.fallows.ca/wp/projects/electronics-projects/loop-amplifier-input-impedance-keeping-it-low)
+  and [SWLing AAA-1C](https://swling.com/blog/tag/aaa-1c/);
+- [TI DIP-ADAPTER-EVM](https://www.ti.com/tool/DIP-ADAPTER-EVM);
+- [TI DIY amplifier EVMs (Mouser)](https://www.mouser.ca/ti-universal-diy-op-amp-development-tool);
+- [MAS6180C vs ES100 (Universal-Solder)](https://www.universal-solder.ca/comparison-mas6180c-es100/);
+- [MAS6180B datasheet](https://embedded.fel.cvut.cz/sites/default/files/kurzy/lpe/radioclock_dcf77/docs/MAS6180B1.pdf);
+- CME6005 datasheet: [aitendo](http://aitendo3.sakura.ne.jp/aitendo_data/product_img/test/D606C/CME6005-A8-1.pdf).
