@@ -33,8 +33,17 @@ inputs → attenuator → LNA → ADC → digital correlation demodulator → an
 **What it is good for in the lab (Bob wants one around; it earns its place):**
 1. **A WWVB-receivability meter at a candidate antenna site.** Does WWVB's phase-modulated broadcast decode here, with
    this rod, in this orientation, at this hour? It runs **tracking mode** (24.5 s) or a full frame (134 s) and reports
-   `RX_OK` and which antenna. This project has **never detected WWVB from Chicago** [M, the 2026-09-03 KiwiSDR
-   reconnaissance on an HF dipole; and whips are ~10⁻⁴ λ at 60 kHz]. A $-cheap chip built to do exactly this
+   `RX_OK` and which antenna. WWVB has **not been detected on an RTL-SDR with a whip at FoB0, nor in the KiwiSDR
+   reconnaissance, and no attempt has yet been made with an LF antenna** [M, with its bound]. The record:
+   - BBG0 and NESDR1 on whips at FoB0 (2026-09-28): ±2 kHz at 1 kHz RBW, −0.9…+0.8 dB over the median in 35 outdoor LF
+     captures, plus a 2 Hz RBW check on the raw;
+   - the 2026-09-03 KiwiSDR reconnaissance on an HF dipole;
+   - one NESDR1 +10.2 dB reading that fell in the servo-affected era and was not accepted (2026-09-23
+     why-wwvrun-dropped-the-intercept).
+
+   Whips are ~10⁻⁴ λ at 60 kHz. *Bound added 2026-10-08 at the lead's review: "never detected from Chicago" was a
+   negative without its bound.* The missing case, a real LF antenna, is exactly what the kit's rods add. A cheap chip
+   built to do exactly this
    (correlating the known PM sync word) is the right first instrument to say whether a site has WWVB at all, before an
    SDR chases its carrier phase.
 2. **An independent integer-second and leap-second label.** WWVB is a government time broadcast, which the charter lists
