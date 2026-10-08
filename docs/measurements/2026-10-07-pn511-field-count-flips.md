@@ -143,3 +143,23 @@ sessions (MEASURED): MadHat sample 0 landed **77.2 ms** after `t_session_start` 
 corrected 72.0 ms on BBG1) and 0.7 ms after `read_async`; NewHat's first session after the restart landed **805.5 ms** after it, because
 the device open falls inside that preamble. That is the variation that used to flip N, and it no longer can. **The test
 of the fix is the flip count from 17:14Z on**, by the same method as above.
+
+## First result after the callback-timed fix (MEASURED 2026-10-08 18:47Z, ~90 min, 24 sessions per host since 17:14Z)
+
+| | steady | ±5.93 µs | other |
+|---|---|---|---|
+| NewHat ch19 / ch24 / ch33 | 21 / 21 / 21 | **0 / 0 / 0** | 0 / 0 / 0 |
+| MadHat ch19 / ch33 | 17 / 21 | **0 / 0** | 0 / 0 |
+| MadHat ch24 | 2 | 2 | 3 |
+
+**Preamble lag** (`t_sample0 − t_session_start`) measured on every session:
+- MadHat: median 76.7 ms, ranging **69.1–84.3 ms**. A ~15 ms variation, enough to flip host-time field counts and now
+  harmless.
+- NewHat: 69.0–69.6 ms, plus the 805.5 ms first session after the restart.
+- `read_async` → sample 0: median 0.4 ms, worst 7.7 ms.
+- No field-count resets and no faults.
+
+**Reading:** on every channel with a solid detection, the flips are gone, including NewHat ch24 (45/140 overnight) and
+MadHat ch33 (39/196). **MadHat ch24 is the exception and too thin to call:** 7 usable pairs, on a channel detected in
+only ~44 % of sessions since the 10-07 bench session. Whether its remaining 2 jumps of ±5.93 µs are the FoB0 ch24
+"echo" (Caleb's 06ff527 question) or weak-detection noise needs more sessions, ideally with ch24 at FoB0 restored.
