@@ -13,6 +13,12 @@ It rests on four documents:
 Confidence marks: **[M]** measured (in the record), **[DS]** datasheet, **[D]** derived, **[A]** assumed.
 **Nothing here is frozen.**
 
+> ⚠ **2026-10-07, the watermark GENERATOR is an open architectural question (Bob).** The HAT below is drawn as **A0**
+> (i210 PEROUTs make the PPS and comb). A Timebeat/ClockMatrix PoC may move it to **A2**: a ClockMatrix as the
+> disciplined oscillator, feeding the i210's 25 MHz and the PPS, comb, LF-comb and ADC-clock outputs. Options, costs
+> and the PoC sequence are in `watermark-generator-renesas-alternative.md`, *Hardware concerns*. **The injector board is
+> generator-agnostic and does not change either way.**
+
 ## The partition rule
 
 > **The HAT owns time, power and the network. The injector board owns every signal below a volt.**
