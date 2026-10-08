@@ -88,8 +88,14 @@ Schematic: [`figures/lf-tia-bench.svg`](figures/lf-tia-bench.svg), with a PDF be
 ## Build notes that decide whether it measures right
 
 1. **Perfboard** (Bob's choice). Keep the summing node (U1 pin 2, R_f, C_f, the rod lead, R_inj) **tiny and away
-   from the output**. Its stray capacitance is in the same pF range as C_f. For a functional build that is harmless:
-   stray C across R_f adds to C_f and *helps* stability. It only matters when LF-4 measures the corner and the delay.
+   from the output**. Its stray capacitance is in the same pF range as C_f. For a functional build that is harmless,
+   but for the right reason (amended 2026-10-08 at the lead's review):
+   - **The dominant perfboard stray runs from the summing node to GROUND** (pin 2, the rod lead, R_inj). That adds to
+     C_in, which **raises** the minimum C_f and **eats** margin.
+   - It is harmless here only because 33 pF tolerates C_in up to ~680 pF, so a few pF changes nothing.
+   - Only stray **across R_f** (output back to the summing node) adds to C_f and helps.
+   - **Anyone who lowers C_f must not count on strays to keep the stage stable.**
+   - The strays matter again when LF-4 measures the corner and the delay.
    The bigger functional reason for a compact node is **pickup**: the summing node is a high-gain input.
 2. **A ground plane helps.** Copper-clad board under the perfboard, or dead-bug on bare copper-clad. Ground every
    return to one point near U1.
