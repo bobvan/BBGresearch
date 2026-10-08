@@ -77,3 +77,5 @@ When a discrete jump shows up, compute (coarse period mod fine period) before re
 division (24,197.2 µs mod 15.625 µs) named the cause, after two physical explanations had been proposed and withdrawn.
 
 *Correction, 2026-10-08 (Bob): the "FoB0 antenna looks through a window at a tree" premise above came from a stale state record. MadHat's NANO1 has been on the **VOR dipole** (or a 50 Ω load) since it was plugged into MadHat; the directional TV antenna fed nothing. The blocked-direct-path caution therefore has no known instance at FoB0.*
+
+**Deploy note, 2026-10-08 02:01Z:** the 07i rate-smoothing line raised `KeyError` on every session that carried a station rate, so NewHat's arm produced no observations 01:34–02:01Z; fixed in `deploy/2026-10-08a`. MadHat, whose weaker fields rarely yield a rate, was unaffected. The selftest had never driven that branch. The overnight evaluation starts 01:34Z at MadHat and 02:04Z at NewHat.
