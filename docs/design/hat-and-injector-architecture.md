@@ -1,0 +1,231 @@
+# HAT + injector board: block diagrams and the interface between them
+
+**Hardy, 2026-10-07.** Assignment 5, first part. This sets the **architecture and the interface spec** for the two
+prototype boards **before any KiCad**, so the partition can be reviewed while it is still cheap to change.
+
+It rests on four documents:
+- the decisions recorded in `hardware-record-review.md` (i210; an injector board plus a HAT in the physical form of the
+  Time Appliances TimeHAT; LF SDR = TIA plus ADC);
+- the PoC-derived requirements in `poc-clock-review-for-hardware.md`;
+- the LF clocking question in `lf-sdr-poc-tests.md`, where the board carries **both** arms;
+- the field requirements in `board-outline-and-enclosure.md`.
+
+Confidence marks: **[M]** measured (in the record), **[DS]** datasheet, **[D]** derived, **[A]** assumed.
+**Nothing here is frozen.**
+
+## The partition rule
+
+> **The HAT owns time, power and the network. The injector board owns every signal below a volt.**
+
+Bob's split is: an injector board for all low-level signals, and a HAT for the digital and power circuitry. The two
+connect only through:
+1. **Buffered, defined-state logic edges on coax.** These are the watermark sources and the arm-A ADC clock. Each
+   driver has a *driven* off state and is never left floating (RULE 2; `func=NONE` latches).
+2. **One ribbon** carrying filtered power, I²C and the ADC's SPI.
+
+No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuffered.
+
+## HAT (digital + power), TimeHAT-form
+
+```
+   PoE (802.3at) ──magjack──► PD + isolated DC/DC ──┐            12 V DC in (indoor, DNP alt) ─► ideal-diode ─┐
+                     │                              ├─► 5.15 V ──► Pi 5 (40-pin pins 2+4) ; ──► +5V_RAW ─►(ribbon, filtered)
+                     │                              └────────────────────────────────────────────────────────┘
+                     └─ MDI ─► i210 (flashless iNVM) ◄──PCIe x1 FPC── Pi 5
+                                 │ XTAL_IN ◄── 25 MHz TCXO ──► copy (DNP buffer) ─► coax REF_25M to injector (Si5351 ref)
+                                 │           [TMP117 on TCXO copper]  [DNP PWM heater, Pi PWM]
+                SDP0 PEROUT 1 PPS ─► 74LVC1G08 (EN) ─┬─► GNSS EXTINT (TIM-TM2 = hardware readback of SDP0)
+                                                      ├─► coax PPS ───────────────────────────────► injector
+                                                      └─► u.FL TP
+                SDP1 PEROUT comb  ─► 74LVC1G08 (EN) ─► synchronous divider bank ─┬─► coax COMB (32 kHz) ─► injector
+                                                                                  ├─► coax LF_COMB (6.4 kHz) ─► injector
+                                                                                  ├─► coax ADC_CLK (arm A only, DNP) ─► injector
+                                                                                  └─► ÷N to 1 Hz ─► SDP3 EXTTS1 (comb readback)
+                SDP2 EXTTS0 ◄── GNSS TIMEPULSE                                    (0R alt: SDP3 ◄ external cross-connect u.FL)
+   GNSS module (ZED-F9T class, DNP indoor) ── UART ── Pi ; V_BCKP supercap/cell ; antenna SMA/u.FL
+   I²C: HAT ID EEPROM (GPIO0/1 only) · RTC + backup · INA226 power monitor · TMP117(s)
+```
+
+**The decisions in that diagram:**
+1. **NIC: i210, flashless.**
+   - It boots on internal iNVM with a pull-UP on NVM_SO, so it needs no SPI flash and no signed image (memory
+     `i210-vs-i226`) [DS, by memory; re-read the datasheet before fab].
+   - SDP1 doubles as a PCIe_DIS strap and SDP3 as an AUX_PWR strap. Both are **NVM-gated** (0x29.15, 0x29.13), so the iNVM
+     image must leave them disabled (memory `i210-pinout-verified`) [DS, by memory].
+   - The i211-AT reference schematic serves as the i210 reference (22/22 pins agree) [M, by memory].
+2. **The PHC oscillator is a 25 MHz TCXO on XTAL_IN,** not a crystal.
+   - **Why:** the bare crystal's +239 ppb/°C [M] is the dominant disturbance in the PoC record.
+   - **Sensor:** a TMP117 on the same copper.
+   - **Heater:** a DNP PWM heater pad beside it (field reqs 1–2).
+   - ⚠ **Park it off nominal.** A good TCXO drives `adj` toward 0, which is the LF-3 hazard (the tick freezes; a 1 ns
+     latency step) and the comb's own adj = 0 regime. Specify the TCXO's nominal frequency **deliberately a few ppm off
+     25.000 MHz**, or confirm the part's tolerance places it there. This is the same lesson as the SDR clock: prefer a known
+     non-zero offset [D].
+3. **Every PEROUT is buffered by a 74LVC1G08 (AND) with an enable from the Pi.** The enable gives a *driven-low* off state.
+   **Not a tri-state buffer**: high-Z is exactly the undefined load RULE 2 forbids. The fast gate also sets the edge rate
+   that the UHF comb level depends on (memory `bbg-two-board-split`).
+4. **The divider bank is synchronous logic clocked by the SDP edge itself:** counters or a small CPLD. **Never an MCU that
+   resamples the edge**, which would add its own clock's jitter.
+   - **Arm B (default):** SDP1 = **32 kHz** (bench-validated); COMB = SDP1; LF_COMB = **÷5 → 6.4 kHz**.
+   - **Arm A:** SDP1 = 800 kHz; ADC_CLK = SDP1; COMB = ÷25; LF_COMB = ÷125.
+   - All of these are legal per `comb-divider-chain-and-adc-clock.md` (N has at most one factor of 2; both combs null-safe).
+   - ⚠ **Open:** an odd divider (÷5, ÷25) does not give 50 % duty from one edge. Duty matters to the δ / even-odd work, so
+     the divider's final stage must be designed for duty (a both-edge or ÷2-last stage, while keeping N legal), not left to
+     chance [D].
+5. **Hardware readback of both PEROUTs,** because sysfs keeps saying "armed" after an igb reset or a step [M]:
+   - **SDP0 is already read back** by the GNSS receiver's EXTINT (TIM-TM2 timestamps it every second);
+   - **SDP1** is divided to 1 Hz into **SDP3 (EXTTS1)**.
+
+   That uses both EXTTS channels (SDP2 = GNSS, SDP3 = readback). Bob's clock-to-clock cross-connect takes SDP3 back
+   through a 0 Ω option, so the two uses are exclusive per build [D].
+6. **GNSS on a UART, not USB.**
+   - **Why:** TM2-over-USB latency was irregular, and latency sets the loop's gain margin [M]; the root cause of the stall
+     is open.
+   - **Module and power:** a ZED-F9T-class module (DNP indoors), with V_BCKP.
+   - **Signal routing:** TIMEPULSE goes to SDP2. EXTINT is driven from the buffered SDP0. Every timing interface is 3.3 V,
+     and both the i210 SDP and u-blox EXTINT inputs are not 5 V-tolerant (`logic-level-interfaces.md`) [DS].
+7. **Power.**
+   - **PoE+ (802.3at, class 4, 25.5 W at the PD) is required** [D]. Rough budget: Pi 5 under load ~10–12 W [A], three
+     dongles ~4–5 W, i210 ~1 W, GNSS ~0.5 W, injector ~1 W, plus ~15 % conversion loss, giving ~20 W. 802.3af's 12.95 W
+     does not cover it.
+   - **Pi output:** 5.15 V on both 5 V pins (memory `bbg-two-hat-stack`: the Pi browns out at 4.79 V) [M].
+   - **Converter switching frequency** chosen clear of the AM band and its harmonics: one splitter's 186.59 kHz landed in
+     it [M].
+   - **Indoor builds** take 12 V DC through a P-FET ideal diode, with PoE DNP.
+   - ⚠ **Open:** the Pi 5's 1.6 A USB budget needs the 5 A capability to be signalled (`usb_max_current_enable` /
+     `PSU_MAX_CURRENT`) [A], and **switchable VBUS** for wedged dongles needs either per-port switching on the Pi (to be
+     verified) or a small hub on the HAT.
+8. **RTC.** The kernel seeds the PHC at igb probe, before the RTC driver binds [M]. A hardware RTC cannot fix that
+   ordering, so **bbgld re-seeds the PHC** and the RTC serves the system clock. Fit a backed RTC (DS3231 class) anyway.
+9. **Mechanical** [A until the drawings are read]:
+   - ~18 mm standoff; **89 mm (Bob) vs 85 mm (`board-outline-and-enclosure.md`) is still open**;
+   - a fifth support post or 2.0 mm stock under the cantilevered magjack;
+   - a vent cut-out over the Pi cooler, **placed first**;
+   - the Pi FPC for PCIe;
+   - TCXO on the top side, away from the exhaust and the DC/DC;
+   - fan at a fixed duty.
+
+## Injector board (all low-level signals)
+
+```
+                     ┌──────────────── per RF leg (×2: L = direct-sampling MF/HF, U = tuner VHF/UHF) ───────────────┐
+  ANT (SMA, wall) ─► │ [antenna-side DSA PE4312 or pad, SETTABLE] ─► [leg filter: HP for L / UHF HP for U, DNP opts] │
+                     │        ─► tap (R network, DNP-parallel footprints) ─► u.FL/SMA ─► SDR                           │
+                     └────────────────────────────────────────▲───────────────────────────────────────────────────────┘
+  coax COMB ─► series-C HP ─► PE4312 (comb DSA) ─┬────────────┘ (both legs)
+                                                  └─► UHF branch: HP ~100 MHz ─► higher-level tap ─► U leg only (DNP)
+  coax PPS  ─► PE4312 (PPS DSA) ──────────────────► taps (both legs)
+  coax REF_25M ─► Si5351-class ─► 28.8 MHz × (1 + ~3 ppm) ─► SDR clock outputs (DNP; needs ext-clock-capable dongles)
+
+  LF SDR (×2 axes):  loopstick (bifilar ONE rod, or single + gapped screen) ─► TIA (VCM- or split-referenced)
+                     ─► anti-alias (corner ≫ 100 kHz, set by fs) ─► dual simultaneous-sampling ADC ─► SPI ─► ribbon
+         coax LF_COMB + PPS ─► R into each TIA summing node (DNP)                     ▲ CNV/CS source: 0R select
+         ADC clock: local XO (arm B)  ──or──  coax ADC_CLK from HAT (arm A) ──────────┘
+
+  ribbon: +5V_RAW ─► LC filter ─► LDOs: +3V3_RF (DSAs, Si5351) · +5V_A (op amps, ADC AVDD) · +3V3_D (ADC DVDD, expander)
+          I²C ─► GPIO expander (all DSA LE/CLK/DATA, filter/branch selects, ADC-clock select) · EEPROM (board ID + cal)
+```
+
+**The decisions in that diagram:**
+1. **Antenna-side DSA per leg, ahead of the tap** (field req 4). FoB1's ch22 arrives 29 dB hot [M]. The setting is
+   per-site and per-band, so it is settable. Putting it *ahead* of the injection point means the comb is never
+   attenuated along with the signal.
+2. **Leg filters.** For the L leg, a high-pass plus a pad: Caleb's 10-06 result shows a pad removes the in-band
+   compression a cap cannot [M]. The U leg gets a **UHF-only comb branch** at a higher level (field req 4).
+   The bbg-injector's 700 MHz low-pass is retired as a default: it clipped the top of UHF.
+3. **PE4312 on +3.3 V.** VDD is 2.3–5.5 V [DS], so the 3.0 V rail is retired (`hardware-record-review.md` defect 6).
+   Its power-up state is 31.5 dB, so the board **fails safe**: the injector cannot blast a receiver before software
+   configures it [DS, by the existing page].
+   ⚠ **Insertion phase vs setting is unspecified, so it must be measured** (`injector-shielding-and-attenuator.md`). Any
+   DSA in a timing path carries a delay table.
+4. **SDR clock from the node reference, at a deliberate offset** (field req 3, lever 1). Taking the Si5351's reference
+   from the **PHC's own TCXO** gives [D]:
+
+   ```
+     ε_d = ε_XO + δ_set
+     f_sb = 28.8 MHz · |adj + ε_XO − ε_d| = 28.8 MHz · |adj − δ_set|
+   ```
+
+   With the PHC disciplined (adj ≈ −ε_XO), this is `28.8 MHz · |ε_XO + δ_set|`. At δ_set = 3 ppm and a ±0.5 ppm TCXO,
+   f_sb sits near 86 Hz ± 15 Hz, which is the separated regime, and it **cannot wander through zero**. That holds only
+   while the integer-mode chain stays integer: a fractional Si5351 chain makes deterministic PM (`comb-generator-options.md`).
+   ⚠ **[A]: which dongles accept an external 28.8 MHz** (pad, header, or a crystal swap) has not been checked. This
+   option stays DNP until a PoC shows it on a real dongle.
+5. **The LF SDR carries both arms** (`lf-sdr-poc-tests.md`): a 0 Ω select between a local XO and the HAT's ADC_CLK coax,
+   plus DNP injection resistors for LF_COMB and PPS into each TIA summing node.
+   - **ADC part: open.** It must be dual simultaneous-sampling, ≥ 16-bit, and run on 5 V AVDD. **For arm A it needs an
+     independent convert-start pin, and that pin (or CS, for a CS-framed part) must be driven by the PHC edge itself,
+     never a Pi SPI peripheral, or the sample instant inherits SPI and kernel jitter** (the lead, 2026-10-07). The
+     ADS8353 fails arm A on both counts (no CONVST; 600 kSPS) [DS].
+   - The TIAs run from 5 V with a 2.5 V VCM (or a local negative rail), fixing defect 3 of the record review.
+6. **Shielding.** The old "no fast edges, no can" premise is gone: this board now carries a 28.8 MHz synthesizer and an
+   ADC's digital interface. Use **per-module cans** for the synthesizer, the ADC digital section and the DC entry
+   (`injector-shielding-and-attenuator.md`). Use a via fence along the RF legs, modeled as **offset** stripline on the
+   asymmetric 1.6 mm 4-layer stack.
+7. **Test points.** Fit a u.FL + 0 Ω + u.FL at every block boundary (`test-points-and-bodge-provisions.md`):
+   - comb in → HP → DSA → split → tap;
+   - each leg's antenna side and SDR side;
+   - each TIA output.
+
+   The acceptance test steps every DSA and every pad footprint, because pads are claims until stepped.
+
+## The interface: coax list and ribbon
+
+**Coax (u.FL ↔ u.FL pigtails, short and matched where noted):**
+
+| net | from → to | what | notes |
+|---|---|---|---|
+| PPS | HAT SDP0 buffer → injector | 1 Hz, target-time PEROUT | the same edge GNSS EXTINT sees |
+| COMB | HAT divider → injector | 32 kHz square | arm B; ÷25 of SDP1 in arm A |
+| LF_COMB | HAT divider → injector | 6.4 kHz square | DNP until the LF PoC decides |
+| ADC_CLK | HAT SDP1 buffer → injector | 800 kHz (arm A) | DNP in arm B |
+| REF_25M | HAT TCXO buffer → injector | 25 MHz | DNP until the SDR-clock option is proven |
+
+**Ribbon** (proposed, 2 × 8, 1.27 mm, keyed):
+
+| pin | net | pin | net |
+|---|---|---|---|
+| 1 | +5V_RAW | 2 | +5V_RAW |
+| 3 | GND | 4 | GND |
+| 5 | I2C_SDA (Pi I²C1, GPIO2) | 6 | I2C_SCL (GPIO3) |
+| 7 | GND | 8 | INT_N (expander → Pi) |
+| 9 | ADC_SCLK (Pi SPI, DMA) | 10 | ADC_CS / CNV-arm-B |
+| 11 | ADC_SDO_A | 12 | ADC_SDO_B |
+| 13 | GND | 14 | ADC_SDI |
+| 15 | RESET_N (injector expander + ADC) | 16 | GND |
+
+Why it looks like this:
+- **All DSA and select control goes through an I²C GPIO expander on the injector.** The PE4312 serial interface is slow
+  and static, so bit-banging it from an expander costs nothing. That turns ~8 control lines (CLK, DATA, four LEs, two
+  selects) into two wires.
+- **The ADC keeps a direct SPI**, because its stream needs DMA contiguity (LF-1).
+- **Power crosses as +5V_RAW only,** regulated locally on the injector, so the injector's noise floor does not depend on
+  the HAT's rails.
+
+**Pi GPIO allocation (HAT side)** [D; check against `pi5-pcie-and-rp1` pin traps]:
+- GPIO0/1: HAT ID EEPROM only.
+- GPIO2/3: I²C1 (RTC, INA226, TMP117, the injector expander and EEPROM).
+- GPIO14/15: GNSS UART.
+- SPI0 (GPIO8–11): the ADC. Avoid spi2-pi5's default CS on GPIO0.
+- GPIO12/13: PWM, for the heater and spare.
+- Four spare GPIOs for the PEROUT buffer enables.
+
+## What the next step is
+
+1. **Bob:** review this partition. In particular:
+   - the TCXO parked off nominal;
+   - PEROUT readback using SDP3, which displaces the cross-connect by default;
+   - PoE+ as required;
+   - 89 vs 85 mm.
+2. **Hardy:**
+   - read the Pi 5, TimeHAT and i210 mechanical and electrical references into doclib;
+   - settle the outline;
+   - then start `hw/bbg-hat/` and a new revision of `hw/bbg-injector/` in KiCad, on `hardy/*` branches.
+
+   The existing `bbg-injector` schematic is a starting point for the DSA and tap blocks only. Its LF chain is redrawn.
+3. **Open items that need a PoC, not a decision:**
+   - the divider's duty (item 4 above);
+   - the dongle external-clock input;
+   - the LF ADC part, after the A/B result;
+   - Pi 5 per-port VBUS switching;
+   - the PE4312 delay-vs-setting table.
