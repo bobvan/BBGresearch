@@ -10,6 +10,8 @@ The off-arm is **driven, never `func=NONE`**: SDP0 at **0.5 Hz**, whose harmonic
 into the 1 Hz family the parity statistic scores — receiver, comb, antenna and load all stay as they were; only the
 pulse leaves the family. Re-armed to 1 Hz with `--align` after each tune and once more in a `finally`.
 
+⚠ **CORRECTED 2026-10-08 (Bob, via the lead): there is only one TV antenna, and it was connected to nothing.** Since NANO1 was plugged into MadHat, its antenna port has carried the **VOR dipole or a 50 Ω load**, never the directional TV antenna. The "indoors, facing a window and a tree" feed in the state docs was wrong for MadHat's dongles (corrected at the top of `injector-rf-topology`). So the "TV antenna" below was the VOR dipole or a load. The "no separation" result stands as a statement about that unrecorded antenna state, not about the directional TV antenna.
+
 **Chain (inherited from run11, Survey's handoff; not verified by me):** Bob's TV antenna on the combiner's antenna
 port, 3 dB PPS / 13 dB comb pads as carried, NANO1 (tuner-only) on the combiner output, gain 29.7, 2.4 MS/s, 6 s.
 

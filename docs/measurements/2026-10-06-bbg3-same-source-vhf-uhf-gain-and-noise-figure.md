@@ -41,6 +41,7 @@ gains at 301/521 MHz), so **the floors are BBG3's**. Receiver-only floor at 49.6
   culprit: its UHF NF and gain are unremarkable. The comparison that raised the question crosses the MadHat antenna move (BBG3 only
   ever saw the ~10 dB weaker indoor feed; NANO1's 14–17σ field sync was run11's feed). The decisive datum is NANO1 through THIS
   same path, pending.
+  ⚠ **CORRECTED 2026-10-08 (Bob, via the lead): there is only one TV antenna, and it was connected to nothing.** Since NANO1 was plugged into MadHat, its antenna port has carried the **VOR dipole or a 50 Ω load**, never the directional TV antenna. The "indoors, facing a window and a tree" feed in the state docs was wrong for MadHat's dongles (corrected at the top of `injector-rf-topology`). So the "antenna move" this bullet leans on is not the variable it was taken to be. The two receivers' off-air UHF difference crossed an antenna difference (the VOR dipole, cut for ~113 MHz, versus whatever run11 used), which still makes it a cross-configuration comparison. The same-source results on this page used no antenna and stand.
 - dBm anchor: generator label ≈ tinySA to ~0.3 dB on two hosts, ±1 dB absolute; NF inherits it.
 
 ## BBG2 through the same path (2026-10-06 01:13–01:16Z)
