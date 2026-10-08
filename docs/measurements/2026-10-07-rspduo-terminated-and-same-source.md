@@ -85,8 +85,7 @@ only within its band**.
 
 Two things separate:
 1. **The source chain was 1.65 dB hotter today than on 10-06**, uniformly at all three tunes on the WBX (−98.5 / −101.7 / −106.6
-   against −100.1 / −103.3 / −108.3 dBFS/Hz, same receiver, gain and tool). It is either the noise source drifting overnight or the
-   46 dB pad's composition. **Anyone using this noise source as a level standard must re-measure it on the day.**
+   against −100.1 / −103.3 / −108.3 dBFS/Hz, same receiver, gain and tool). **Bob confirmed the same 46 dB pad both days, so it is the noise source itself: its output rose 1.65 dB overnight.** **Anyone using this noise source as a level standard must re-measure it on the day.**
 2. **After that, the RSPduo reads broadband noise 1–6 dB higher than the WBX, varying with frequency.** Each receiver's tone
    conversion was measured the same way, so the two respond to broadband noise differently from how they respond to one tone. The
    likely mechanism is extra response channels (images, mixer harmonics) folding other frequencies' noise in, which a single tone
