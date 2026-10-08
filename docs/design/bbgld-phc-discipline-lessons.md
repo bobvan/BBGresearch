@@ -465,6 +465,51 @@ Stepping is right in its place, e.g. after a full time-source outage or an NTP-o
 Band edges, rates and the step permission are policy keys with reasonable defaults, re-read like `slew_limit_ppb`. And
 bbgld must not report LOCKED while slewing.
 
+**BUILT 2026-10-08 (`deploy/2026-10-08d`, Bob: "go ahead with the override and three-band policy").**
+
+**Policy keys and defaults.** All are re-read on change, like the rest of the policy file.
+
+| key | default | meaning |
+|---|---|---|
+| `slew_gentle_ppb` | 2000 | rate cap below the fast threshold |
+| `slew_fast_above_ns` | 10,000 | the gentle/fast boundary, 10 µs |
+| `slew_limit_ppb` | 100,000 | the fast cap (was the only cap, default 2000) |
+| `step_above_ns` | 50e6 | above 50 ms, step instead of slewing |
+| `step_allowed` | true | permission to step at all |
+| `jump_override_n` | 30 | consecutive agreeing rejects before a move is adopted; 0 restores the old hold-forever |
+
+The 0.5·|phase| per second cap still applies in every band.
+
+**Bob's override.** Before this change, `jump_override_n` consecutive gate rejects that agreed with each other were
+reported as a phase jump. Frequency was then held for an operator indefinitely. Now they are **adopted**:
+- the gate's reference becomes the rejected run;
+- the KF is re-anchored to it;
+- the bands re-acquire it.
+
+`jump_override_n` must stay well above the longest run of the F9T's +100 ms strays, **MEASURED at 8 in a row**
+(NewHat, 10-07/08). Isolated strays therefore never reach it.
+
+**The step.** In order:
+1. `step_ns(-phase)`, tm2servo's verified sign;
+2. re-establish **both** pins via `require_signals.establish` (RULE 1: step first, then arm);
+3. re-anchor the KF at zero and restart the gate's reference;
+4. flag the watermark for re-proof **from the RF**. bbgld does not prove it; `bbgad@watermark` does.
+
+Samples whose **edge** time precedes the end of the re-arm are discarded. On this F9T a TM2 can describe the edge a full
+second earlier (the late regime), so the cut is on the edge's time, never on arrival.
+
+**A bug the selftest found.** An adopted move arrives after ~30 s of rejects, so via HOLDOVER → RECOVERING. RECOVERING
+neither steers nor checks for a slew, and it declared LOCKED on a clock 200 µs off. A slewing clock now goes to
+ACQUIRING from RECOVERING too.
+
+**Selftest B** runs bbgld's own sample path with every sample one edge late. It covers:
+- a real +200 µs move, adopted and slewed out, never LOCKED while slewing;
+- the same with the override off, still held 200 µs off;
+- 94 strays in runs up to 12, never adopted;
+- a real +80 ms move: one −80 ms step, one re-establish, the pre-step sample discarded, then locked.
+
+**Not yet proven on hardware.** No real move has happened since the deploy.
+
 ## 15. Never count samples: index everything by the edge's OWN time (2026-10-07, measured on MadHat)
 
 **Bob's requirement:** the servo must not depend on where TIM-TM2 lands within the second. A baud-rate change or a
