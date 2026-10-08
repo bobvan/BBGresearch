@@ -1334,7 +1334,7 @@ def kf_loop(serial, fake, ex, obs_server, steering, ckpt):
     else:
         from tm2servo import tm2_stream, open_raw
         run_hardware(serial, kf, last, innov, snapshot, open_raw, tm2_stream,
-                     on_extint=lambda ph, acc, ok, lat=None: _extint_sample(ph, acc, ok, ex, steering, lat))
+                     on_extint=lambda ph, acc, ok, lat=None, raw=None: _extint_sample(ph, acc, ok, ex, steering, lat, raw))
 
 
 EDGES = collections.deque(maxlen=64)   # arrival times of EXTINT samples, for the edges-per-second health figure
@@ -1437,10 +1437,11 @@ def gain_margin(kp, ki, upto_s=None, step_s=0.05):
     return max((pi_max_root(kp, ki, i * step_s), i * step_s) for i in range(n + 1))
 
 
-def _extint_sample(ph, acc, ok, ex, steering, lat=None):
+def _extint_sample(ph, acc, ok, ex, steering, lat=None, raw=None):
     """One TIM-TM2 edge: fold into the KF, step the executive, steer if allowed, LOG EVERY SAMPLE.
     Edges per second is exposed because a 1 Hz input delivering 3 edges/s is a fault, not data (MadHat 2026-10-04:
-    ts2phc said s2 for six hours while timestamping comb edges)."""
+    ts2phc said s2 for six hours while timestamping comb edges).
+    raw = (flags, count, wnR, towMsR) from TIM-TM2, LOGGED ONLY -- never a steering input (2026-10-08, the +100 ms strays)."""
     now = time.time(); EDGES.append(now)
     y = S = None; applied = None
     was_slewing = bool(getattr(steering, "slewing", False))
@@ -1509,7 +1510,8 @@ def _extint_sample(ph, acc, ok, ex, steering, lat=None):
     if EXTLOG[0] is not None:
         line = (f"{now:.3f},{ph},{acc},{int(bool(ok))},{'' if applied is None else f'{applied:.2f}'},"
                 f"{'' if y is None else f'{y:.2f}'},{'' if S is None else f'{S:.2f}'},{ex.mode},{eps:.2f},"
-                f"{'' if lat is None else f'{lat*1e3:.1f}'}\n")
+                f"{'' if lat is None else f'{lat*1e3:.1f}'},"
+                + (f"0x{raw[0]:02x},{raw[1]},{raw[2]},{raw[3]}" if raw else ",,,") + "\n")
         fh = EXTLOG[0]
         def _w():
             try:
@@ -1541,7 +1543,8 @@ def run_hardware(serial, kf, last, innov, snapshot, open_raw, tm2_stream,
                     got += 1
                     if on_extint is not None:
                         lat = rest[3] if len(rest) > 3 else None
-                        on_extint(ph, acc, ok, lat)     # predict() is time-driven by the ticker, not per edge
+                        raw = (rest[0], rest[4], rest[5], rest[6]) if len(rest) > 6 else None
+                        on_extint(ph, acc, ok, lat, raw)     # predict() is time-driven by the ticker, not per edge
                     else:
                         kf.predict(1.0)
                         if ok:
@@ -1786,7 +1789,7 @@ def main():
         try:
             if DISKW[0] is None: DISKW[0] = DiskWriter()
             os.makedirs(os.path.dirname(lp), exist_ok=True); EXTLOG[0] = open(lp, "a")
-            EXTLOG[0].write("# t_unix,phase_ns,accest_ns,ok,applied_ppb,innov_ns,innov_sigma_ns,exec_mode,edges_per_s,tm2_latency_ms  code=" + prov + "\n")
+            EXTLOG[0].write("# t_unix,phase_ns,accest_ns,ok,applied_ppb,innov_ns,innov_sigma_ns,exec_mode,edges_per_s,tm2_latency_ms,tm2_flags,tm2_count,tm2_wn,tm2_tow_ms  code=" + prov + "\n")
             log(f"dense EXTINT log: {lp}")
         except Exception as e:
             log(f"dense EXTINT log NOT opened ({e})")
@@ -2412,7 +2415,8 @@ def _selftest_tm2_latency():
     body = bytes((0x0D, 0x03)) + _st.pack("<H", len(pl)) + pl
     r, w = _os.pipe(); _os.write(w, SYNC + body + _ck(body)); _os.close(w)
     got = list(tm2_stream(r, 0.5)); _os.close(r)
-    assert len(got) == 1 and len(got[0]) == 7, got
+    assert len(got) == 1 and len(got[0]) == 10, got
+    assert got[0][3] == flags and got[0][7:] == (1, wn, tow_ms), got[0]      # raw fields reach the caller unaltered
     lat = got[0][6]
     assert 0.40 < lat < 0.50, lat
     print(f"  Y. TM2 latency: a frame for an edge 432 ms ago reads {lat*1e3:.0f} ms; gains 0.4/0.08 worst root {w_new:.3f} "

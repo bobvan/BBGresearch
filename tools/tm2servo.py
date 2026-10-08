@@ -228,7 +228,12 @@ def tm2_edge_unix(wnR, towMsR, towSubMsR, timeBase):
 
 
 def tm2_stream(fd, seconds):
-    """Yield (phase_signed_ns, accEst, ok, flags, timeBase, valid, latency_s) per rising edge.
+    """Yield (phase_signed_ns, accEst, ok, flags, timeBase, valid, latency_s, count, wnR, towMsR) per rising edge.
+
+    count, wnR, towMsR (2026-10-08, Bob): the raw edge counter and the edge's own week / ms-of-week, so a sample can be
+    audited after the fact.  NewHat's F9T (and PePPAR's) intermittently reports a valid, newRisingEdge, normal-accEst edge
+    whose towMsR is ~900 ms SHORT (reads +100 ms mod 1 s); whether count steps by one across it says whether the receiver
+    thinks it saw an extra edge or mislabelled an ordinary one.  docs/measurements/2026-10-08-f9t-tm2-tow-short-900ms.md
 
     latency_s (2026-10-07, Bob): the time from the EDGE (the message's own wnR/towMsR) to the moment its bytes were READ
     here.  The servo's stability depends on it -- with PI gains 0.704/0.256 a TM2 that lands a full second after its edge
@@ -279,7 +284,7 @@ def tm2_stream(fd, seconds):
             # response anyway (following the fix-less receiver beat coasting by 20x).
             ok = valid and timeBase in (1, 2) and accEst <= ACC_MAX_NS
             yield ((ph - 1_000_000_000 if ph > 500_000_000 else ph), accEst,
-                   ok, flags, timeBase, valid, t_read - tm2_edge_unix(wnR, towMsR, towSubMsR, timeBase))
+                   ok, flags, timeBase, valid, t_read - tm2_edge_unix(wnR, towMsR, towSubMsR, timeBase), count, wnR, towMsR)
 
 # ---------------------------------------------------------------- commands
 # Guarded so this file can be IMPORTED as a library.  It could not be: argv was parsed at
