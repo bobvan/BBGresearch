@@ -137,4 +137,8 @@ rebuild it: `cd gen && python3 injector_rev2.py`. That regenerates `bbg-injector
   timing path (`injector-shielding-and-attenuator.md`).
 - ~~**The PE4312 below 1 MHz.**~~ *Resolved in 2.1 by the PE43711, specified from 9 kHz.* Bring-up still measures
   insertion loss and step accuracy at 0.5, 1 and 2 MHz before any stepped pad value there is trusted.
+- **Schmitt-trigger receivers on the generator-agnostic coax inputs** (PPS_IN, COMB_IN, LF_COMB_IN, ADC_CLK_IN), to be added
+  when those inputs get buffers. LWDO-SDR's errata found that an unbuffered-LVCMOS clock input (~40–50 dB of gain)
+  chatters on slow or absent input, and hysteresis fixed it (`docs/design/lf-receiver-buy-not-build.md`, prior art).
+  Rev 2.x has no input buffers yet; each source arrives as a 3.3 V CMOS edge.
 - **The ferrite bead part number** (600 Ω @ 100 MHz placeholder) and the +5V_F droop under load.
