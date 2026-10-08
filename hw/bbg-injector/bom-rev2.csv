@@ -1,0 +1,119 @@
+ref,value,footprint,dnp,note
+C1,10u,bbg:C_0805_2012Metric,,
+C2,10u,bbg:C_0805_2012Metric,,
+C3,100n,bbg:C_0402_1005Metric,,
+C4,1u,bbg:C_0402_1005Metric,,
+C5,1u,bbg:C_0402_1005Metric,,
+C6,100n,bbg:C_0402_1005Metric,,
+C7,100n,bbg:C_0402_1005Metric,,
+C8,100n,bbg:C_0402_1005Metric,,
+C9,5n6,bbg:C_0402_1005Metric,,HP with L: ~550 kHz (rev 1.0 values; passes MF comb lines)
+C10,3p3,bbg:C_0402_1005Metric,,"LP 3rd-order Butterworth ~1 GHz: keeps comb off 1575 MHz, passes UHF TV (rev 1.0 LP was ~700 MHz)"
+C11,3p3,bbg:C_0402_1005Metric,,
+C12,100n,bbg:C_0402_1005Metric,,
+C13,10p,bbg:C_0402_1005Metric,DNP,"UHF-only branch (field req 4): HP ahead of the comb DSA, higher level into leg B only"
+C14,100n,bbg:C_0402_1005Metric,,DC block: rev 1.0 put the PPS DC level on the DSA RF port
+C15,100n,bbg:C_0402_1005Metric,,
+C16,100n,bbg:C_0402_1005Metric,,0 VDC at the DSA; blocks an external antenna bias
+C17,100n,bbg:C_0402_1005Metric,,
+C18,100n,bbg:C_0402_1005Metric,,0 VDC on the tap network; blocks the SDR bias-tee (no active-antenna feed through this board)
+C19,100n,bbg:C_0402_1005Metric,,0 VDC at the DSA; blocks an external antenna bias
+C20,100n,bbg:C_0402_1005Metric,,
+C21,100n,bbg:C_0402_1005Metric,,0 VDC on the tap network; blocks the SDR bias-tee (no active-antenna feed through this board)
+C22,100n,bbg:C_0402_1005Metric,DNP,"XA driven by an external clock: ASSUMED supported, verify in the Si5351 datasheet/AN619"
+C23,100n,bbg:C_0402_1005Metric,DNP,
+C24,10u,bbg:C_0805_2012Metric,,
+C25,100n,bbg:C_0402_1005Metric,,
+C26,2p2,bbg:C_0402_1005Metric,,"TIA feedback C: 723 kHz with 100k (rev 1.0 10p gave 159 kHz, too close to 100 kHz); set by LF-4"
+C27,470p,bbg:C_0402_1005Metric,,C0G
+C28,2p2,bbg:C_0402_1005Metric,,"TIA feedback C: 723 kHz with 100k (rev 1.0 10p gave 159 kHz, too close to 100 kHz); set by LF-4"
+C29,470p,bbg:C_0402_1005Metric,,C0G
+C30,100n,bbg:C_0402_1005Metric,,
+C31,100n,bbg:C_0402_1005Metric,,
+C32,100n,bbg:C_0402_1005Metric,,AC couple into the 1M injection resistors
+C33,100n,bbg:C_0402_1005Metric,,
+FB1,600R@100MHz,bbg:L_0603_1608Metric,,
+J1,RIBBON_2x8_1.27,bbg:PinHeader_2x08_P1.27mm_Vertical,,
+J2,SPARE_GPIO,bbg:PinHeader_1x10_P2.54mm_Vertical,,bodge header: expander spares
+J3,COMB_IN,bbg:U.FL_Vertical,,
+J4,TP_COMB_A,bbg:U.FL_Vertical,,test point A (test-points-and-bodge-provisions.md)
+J5,TP_COMB_B,bbg:U.FL_Vertical,,test point B
+J6,PPS_IN,bbg:U.FL_Vertical,,
+J7,ANT_A,bbg:SMA_EdgeMount,,to the enclosure wall
+J8,TP_LEG_A,bbg:U.FL_Vertical,,test point after the antenna DSA
+J9,SDR_A,bbg:U.FL_Vertical,,to the dongle
+J10,SDR_A_SMA,bbg:SMA_EdgeMount,DNP,alternate SMA
+J11,ANT_B,bbg:SMA_EdgeMount,,to the enclosure wall
+J12,TP_LEG_B,bbg:U.FL_Vertical,,test point after the antenna DSA
+J13,SDR_B,bbg:U.FL_Vertical,,to the dongle
+J14,SDR_B_SMA,bbg:SMA_EdgeMount,DNP,alternate SMA
+J15,REF_25M,bbg:U.FL_Vertical,DNP,
+J16,SDR_CLK_A,bbg:U.FL_Vertical,DNP,
+J17,SDR_CLK_B,bbg:U.FL_Vertical,DNP,
+J18,SPARE_CLK,bbg:U.FL_Vertical,DNP,
+J19,LOOP_A,bbg:PinHeader_1x02_P2.54mm_Vertical,,winding to the TIA summing node; return to VCM
+J20,LOOP_B,bbg:PinHeader_1x02_P2.54mm_Vertical,,winding to the TIA summing node; return to VCM
+J21,LF_COMB_IN,bbg:U.FL_Vertical,,6.4 kHz LF comb (DNP chain until the LF PoC decides)
+J22,ADC_CLK_IN,bbg:U.FL_Vertical,DNP,arm A: PHC- or ClockMatrix-derived ADC clock from the HAT
+J23,LF_TO_ADC,bbg:PinHeader_1x14_P2.54mm_Vertical,,"ADC DEFERRED (REV2-NOTES): breakout/eval ADC; arm A needs CS/CNV driven by the clock edge, not the Pi SPI"
+L1,15u,bbg:L_0805_2012Metric,,
+L2,15n,bbg:L_0603_1608Metric,,replace with 0R and DNP the 3p3 caps to bypass the LP
+L3,DNP,bbg:L_0603_1608Metric,DNP,"leg filter SHUNT: L for a 2nd-order HP, or pad"
+L4,DNP,bbg:L_0603_1608Metric,DNP,"leg filter SHUNT: L for a 2nd-order HP, or pad"
+R1,4k7,bbg:R_0402_1005Metric,DNP,I2C pull-ups live on the HAT; fit only if run stand-alone
+R2,4k7,bbg:R_0402_1005Metric,DNP,I2C pull-ups live on the HAT; fit only if run stand-alone
+R3,49.9,bbg:R_0402_1005Metric,DNP,fit if the source expects a 50R load
+R4,0,bbg:R_0402_1005Metric,,bodge 0R: remove to break the path / inject at B
+R5,0,bbg:R_0402_1005Metric,,pi-pad series (0R = no pad)
+R6,DNP,bbg:R_0402_1005Metric,DNP,pi-pad shunt
+R7,DNP,bbg:R_0402_1005Metric,DNP,pi-pad shunt
+R8,10k,bbg:R_0402_1005Metric,,PE4312 note 1: series R at C16
+R9,10k,bbg:R_0402_1005Metric,,PE4312 note 1: series R at Data
+R10,1k,bbg:R_0402_1005Metric,,"comb tap, leg A"
+R11,1k,bbg:R_0402_1005Metric,,"comb tap, leg B"
+R12,DNP,bbg:R_0402_1005Metric,DNP,parallel tap footprint (acceptance: depopulate)
+R13,DNP,bbg:R_0402_1005Metric,DNP,parallel tap footprint
+R14,DNP,bbg:R_0402_1005Metric,DNP,UHF branch tap; value set on the bench
+R15,49.9,bbg:R_0402_1005Metric,DNP,
+R16,0,bbg:R_0402_1005Metric,,pi-pad series
+R17,DNP,bbg:R_0402_1005Metric,DNP,
+R18,DNP,bbg:R_0402_1005Metric,DNP,
+R19,10k,bbg:R_0402_1005Metric,,PE4312 note 1: series R at C16
+R20,10k,bbg:R_0402_1005Metric,,PE4312 note 1: series R at Data
+R21,1k,bbg:R_0402_1005Metric,,"PPS tap, leg A"
+R22,1k,bbg:R_0402_1005Metric,,"PPS tap, leg B"
+R23,DNP,bbg:R_0402_1005Metric,DNP,
+R24,DNP,bbg:R_0402_1005Metric,DNP,
+R25,10k,bbg:R_0402_1005Metric,,PE4312 note 1: series R at C16
+R26,10k,bbg:R_0402_1005Metric,,PE4312 note 1: series R at Data
+R27,0,bbg:R_0402_1005Metric,,"leg filter SERIES: 0R, or a cap for a high-pass (rev 1.0 FoB1 U leg: 15 pF)"
+R28,10k,bbg:R_0402_1005Metric,,PE4312 note 1: series R at C16
+R29,10k,bbg:R_0402_1005Metric,,PE4312 note 1: series R at Data
+R30,0,bbg:R_0402_1005Metric,,"leg filter SERIES: 0R, or a cap for a high-pass (rev 1.0 FoB1 U leg: 15 pF)"
+R31,49.9,bbg:R_0402_1005Metric,DNP,
+R32,33,bbg:R_0402_1005Metric,DNP,
+R33,33,bbg:R_0402_1005Metric,DNP,
+R34,33,bbg:R_0402_1005Metric,DNP,
+R35,10k,bbg:R_0402_1005Metric,,
+R36,10k,bbg:R_0402_1005Metric,,
+R37,100k,bbg:R_0402_1005Metric,,TIA gain; set by LF-4
+R38,1M,bbg:R_0402_1005Metric,DNP,LF comb current injection (arm B)
+R39,1M,bbg:R_0402_1005Metric,DNP,PPS current injection (arm B)
+R40,1k,bbg:R_0402_1005Metric,,"anti-alias RC ~340 kHz (rev 1.0: 2k2/1n = 72 kHz, below eLoran)"
+R41,100k,bbg:R_0402_1005Metric,,TIA gain; set by LF-4
+R42,1M,bbg:R_0402_1005Metric,DNP,LF comb current injection (arm B)
+R43,1M,bbg:R_0402_1005Metric,DNP,PPS current injection (arm B)
+R44,1k,bbg:R_0402_1005Metric,,"anti-alias RC ~340 kHz (rev 1.0: 2k2/1n = 72 kHz, below eLoran)"
+R45,0,bbg:R_0402_1005Metric,DNP,fit for arm A
+R46,0,bbg:R_0402_1005Metric,,fit for arm B (default)
+U1,TLV75533PDBV,bbg:SOT-23-5,,"3.3 V for DSAs (VDD 2.3-5.5 V), expander, EEPROM, Si5351, XO"
+U2,TCA9535PWR,bbg:TSSOP-24_4.4x7.8mm_P0.65mm,,"I2C 0x20; drives every DSA serial line, LE and XO_EN"
+U3,24LC32A,bbg:SOIC-8_3.9x4.9mm_P1.27mm,,"I2C 0x50: board ID, rev, DSA delay tables, pad values as STEPPED"
+U4,PE4312C-Z,bbg:QFN-20-1EP_4x4mm_P0.5mm_EP2.2x2.2mm,,comb DSA; power-up 31.5 dB
+U5,PE4312C-Z,bbg:QFN-20-1EP_4x4mm_P0.5mm_EP2.2x2.2mm,,PPS DSA; power-up 31.5 dB
+U6,PE4312C-Z,bbg:QFN-20-1EP_4x4mm_P0.5mm_EP2.2x2.2mm,,antenna-side DSA leg A (PE4312 spec 1 MHz-4 GHz: below 1 MHz unspecified); power-up 0.0 dB
+U7,PE4312C-Z,bbg:QFN-20-1EP_4x4mm_P0.5mm_EP2.2x2.2mm,,antenna-side DSA leg B (PE4312 spec 1 MHz-4 GHz: below 1 MHz unspecified); power-up 0.0 dB
+U8,Si5351A-B-GT,bbg:MSOP-10_3x3mm_P0.5mm,DNP,"I2C 0x60; INTEGER chains only, or it manufactures deterministic PM"
+U9,OPA1656ID,bbg:SOIC-8_3.9x4.9mm_P1.27mm,,
+U10,OPA1656ID,bbg:SOIC-8_3.9x4.9mm_P1.27mm,,follower (rev 1.0 U5 was miswired)
+Y1,XO (rate per LF PoC),bbg:Oscillator_SMD_3.2x2.5mm_4Pin,,arm B: free-running ADC clock
