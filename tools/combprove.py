@@ -35,6 +35,12 @@ ap.add_argument("--holder", default="caleb-combprove")
 ap.add_argument("--store", default=os.path.expanduser("~/combprove"))
 ap.add_argument("--note", default="", help="chain / bench-state description, recorded verbatim (what is on the antenna port, pads)")
 args = ap.parse_args()
+# Sanity gate on the tunes BEFORE any hardware is touched (the lead, 2026-10-05): a tune given in MHz to this Hz argument
+# tuned BBG3 to 0 Hz, clipped 86 % of samples, and still printed "COMB AT DECLARED SPACING" -- the rival-grid verdict does
+# not catch a garbage capture.  No receiver here tunes below 100 kHz, so anything below that is a unit error, not a tune.
+_bad = [t for t in args.tunes if t < 1e5]
+if _bad:
+    sys.exit(f"combprove: refusing tunes {_bad} -- below 100 kHz, almost certainly MHz given to a Hz argument (use e.g. 162.55e6)")
 if args.mode == "direct" and not args.direct:
     ap.error("--mode direct needs --direct {1,2}, the measured branch")
 if args.secs < 5.0:

@@ -1,5 +1,8 @@
 # BBG3 first light at FoB0: the V4's upconverter path receives MF/HF, the comb is on its grid at +24–32 dB, and the PPS is not resolvable by parity through the tuner
 
+> ⚠ *FoB0 feed now UNKNOWN — amended 2026-10-08.* Bob, asked directly, can't reconstruct what fed MadHat's dongle on 10-04 (run11, NANO1) or 10-05 (run12 / BBG3 first light). His later statement (relayed by the lead) is that NANO1 on MadHat was on the **VOR dipole or a 50 Ω load** the whole time it was plugged in, and that the single TV antenna fed nothing; his 10-05 statements were "the UHF TV antenna" for BBG3 and then "moved indoors, through a window at a dense tree". These cannot all hold. **What stands is measured:** the levels, ADC peaks and detections on this page. **What is withdrawn as recorded fact:** any statement of which antenna or feed they were taken through — including the "indoors / window / tree" explanation of the ~10 dB weaker UHF, which is now one candidate among several (the dipole would also do it). Read every FoB0 antenna row here as *unknown*.
+
+
 **2026-10-05 01:58–02:08Z, MadHat, FoB0.** Survey. Confidence **measured** unless marked. Bob's question: *"I'm interested in the MF and
 HF performance of BBG3."* This is one cycle; run12 (02:40Z → 12:00Z, same night) extends it.
 

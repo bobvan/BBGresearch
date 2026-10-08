@@ -20,6 +20,13 @@ PRE-REGISTERED (vendor claim, doclib nesdr-smart-sdr): the SMArt v5 does "HF rec
 ... with direct sampling", range "down to 100kHz", and "HF SNR improved by up to 15dB" vs an
 RTL-SDR v3. So NESDR1 direct=1 should be LIVE across 0.5-14 MHz. Dying above ~1 MHz contradicts the
 vendor, which is what makes it a fault rather than a limit.
+
+⚠ METHOD LIMIT, MEASURED 2026-10-05 (Caleb, BBG1 on TimeHat): ON A 50 OHM LOAD THIS TEST CANNOT SEPARATE WIRED FROM
+UNWIRED.  Direct sampling has no gain stage, so a terminated input's thermal noise is far below 1 LSB of the 8-bit
+converter: BBG1 read 1 code / 0.71 LSB / peak 0.0055 at every tune 1-14 MHz on BOTH branches -- bit-identical to BBG0's
+known-UNWIRED branch.  The 2026-09-27 sweeps that worked had a WHIP on (an antenna always supplies signal).  So a
+liveness verdict needs a STIMULUS: an antenna, or the generator through a known pad.  A 'STUCK' on a load is a null, not
+a negative; the summary line's 'NONE' must not be recorded as the branch.
 """
 import sys, argparse
 
@@ -35,6 +42,10 @@ ap.add_argument("--control", default="BBG0:1",
                 help="serial:branch of a KNOWN-UNWIRED pin, for the 'what does unwired look like' comparison; "
                      "'none' to skip")
 args = ap.parse_args()
+# Same gate as combprove (2026-10-05): tunes are Hz; anything below 100 kHz is MHz given by mistake.  Caleb walked into
+# this here an hour after fixing it in combprove for the lead -- the hazard is the CONVENTION, so every tool needs the gate.
+if args.tunes and any(t < 1e5 for t in args.tunes):
+    sys.exit(f"adcsweep: refusing tunes {[t for t in args.tunes if t < 1e5]} -- below 100 kHz, almost certainly MHz given to a Hz argument (use e.g. 5e6)")
 
 import time, statistics as st
 sys.path.insert(0, "/home/bob/tools")   # tools FIRST and ONLY: /home/bob holds stale fossils of these modules
@@ -99,5 +110,12 @@ if args.control != "none":
     else:
         print(f"   control {args.control} not swept (not attached or not in --serial/--branches)")
 for s in args.serial:
-    live = [b for b in args.branches if all(res.get((s, b, t), (0,))[0] >= 8 for t in TUNES if (s, b, t) in res) and any((s, b, t) in res for t in TUNES)]
-    print(f"   {s}: branches LIVE at every tune -> {live if live else 'NONE'}   (record in radios.json direct_branch with basis 'adcsweep <date>')")
+    # A branch is WIRED if it is live at ANY tune: with a stimulus (a tone, or an antenna) a live branch lights up only where
+    # the DDC passband covers signal, so 'live at EVERY tune' (the old rule) failed a correctly wired branch under a single
+    # tone (BBG1, 2026-10-05).  A branch stuck at every tune is UNWIRED *only if a stimulus was present* -- on a 50 ohm load a
+    # wired branch is stuck too (see the method limit in the docstring).
+    swept = [b for b in args.branches if any((s, b, t) in res for t in TUNES)]
+    wired = [b for b in swept if any(res.get((s, b, t), (0,))[0] >= 8 for t in TUNES)]
+    quiet = [b for b in swept if b not in wired]
+    print(f"   {s}: WIRED (live at some tune) -> {wired if wired else 'none'};  stuck everywhere -> {quiet if quiet else 'none'}"
+          + ("  [stuck-everywhere means UNWIRED only if a stimulus was on the input]" if quiet else ""))

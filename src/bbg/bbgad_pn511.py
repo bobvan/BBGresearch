@@ -107,12 +107,44 @@ def field_fold(c, step, excl=50):
     return {"j0": (j + d) % W, "peak": (y1 - med) / mad, "control": (float(q.max()) - med) / mad, "K": K, "hw": hw + 0.5}
 
 
-def station_phase(idx, sU, sA, tauA, fse, fs, t_session):
-    """Per field: y = (arrival - N*T_field) mod HALF, N from host time.  Returns (y_mean mod HALF, per-field MAD)."""
+def t_sample0(U):
+    """Wall time of the session's FIRST SAMPLE: the callback-timed `t_sample0` when the worker recorded it (2026-10-08),
+    else `t_session_start`, which precedes it by the preamble (32-72 ms, MEASURED by Caleb; ~805 ms with a device open) and varies with it -- the
+    measured cause of the +-5.93 us field-count flips."""
+    v = U.get("t_sample0")
+    return float(v) if v not in (None, "") else float(U["t_session_start"])
+
+
+def field_number(ref, th0, rate_ppb=0.0):
+    """The global field number of the field arriving at host time th0, CONTINUOUS from the previous session's (ref).
+
+    MEASURED 2026-10-07 on both sites (epoch-gated data): between consecutive sessions y jumped by EXACTLY +-5.93 us --
+    T_field mod 15.625 us, one field mis-counted -- in up to 40 % of pairs at MadHat (ch19/ch33) and ~10 % at NewHat,
+    and almost never by anything else.  N was round((th - T_EPOCH)/T) every session, independently; a station whose field
+    arrivals sit near that rounding boundary is numbered N or N+1 by ms-level host-time jitter.  These looked like
+    recurring "multipath modes".  Carrying N forward by elapsed time instead puts the decision ~0.5 field from any
+    boundary (the step between sessions is near an integer number of fields), so host jitter cannot flip it.  The
+    numbering is consistent per site, which is all a bias needs.  ref = [t_ref, N_ref] or None.  Returns (N0, how)."""
+    x = (th0 - T_EPOCH) / float(T_FIELD)
+    if ref is None:
+        return int(round(x)), "absolute (first session)"
+    Ts = float(T_FIELD) / (1.0 + (rate_ppb or 0.0) * 1e-9)          # the station's own field period (a slow station's is longer)
+    n = int(ref[1]) + int(round((th0 - float(ref[0])) / Ts))
+    if abs(x - n) > 1.0:                                              # host-time jump or a gap the rate cannot bridge: restart
+        return int(round(x)), f"RESET (continuity said {n}, host time {x:.2f})"
+    return n, "continuous"
+
+
+def station_phase(idx, sU, sA, tauA, fse, fs, t_session, N0=None):
+    """Per field: y = (arrival - N*T_field) mod HALF.  N0 = the first field's global number (from field_number); without
+    it N comes from host time per field, the pre-2026-10-07 behaviour.  Returns (y_mean mod HALF, per-field MAD)."""
     tref = sA / fse + tauA
     a = ((sU + idx) / fse - tref) % HALF
     th = t_session + (sU + idx) / fs
-    N = np.round((th - T_EPOCH) / float(T_FIELD)).astype(np.int64)
+    if N0 is not None:
+        N = int(N0) + np.arange(len(idx), dtype=np.int64)             # the fold's fields are consecutive
+    else:
+        N = np.round((th - T_EPOCH) / float(T_FIELD)).astype(np.int64)
     NT = np.array([float((int(k) * T_FIELD) % HALFF) for k in N])
     y = (a - NT) % HALF
     ym = (np.angle(np.mean(np.exp(2j * np.pi * y / HALF))) / (2 * np.pi) * HALF) % HALF
@@ -288,7 +320,17 @@ class Arm:
                 self._log({**base, "detected": 0})
                 continue
             idx = F["j0"] + np.arange(F["K"]) * step
-            ym, _ = station_phase(idx, U["sample_index_since_session"], A["sample_index_since_session"], tauA, fse, fs, float(U["t_session_start"]))
+            th0 = t_sample0(U) + (U["sample_index_since_session"] + idx[0]) / fs
+            fr = self.st.setdefault("fieldref", {}).get(arm)
+            if rate_ppb is not None:                                 # the station's rate, smoothed, for long-gap bridging
+                rp = self.st.setdefault("rate_ppb", {})              # FIRST: the right-hand side used to read it before it
+                rp[arm] = rate_ppb if arm not in rp else 0.95 * rp[arm] + 0.05 * rate_ppb   # existed (KeyError, NewHat 01:34Z)
+            N0, how = field_number(fr, th0, self.st.get("rate_ppb", {}).get(arm, 0.0))
+            self.st["fieldref"][arm] = [th0, N0]
+            if how.startswith("RESET"):
+                msgs.append(("health", {"key": f"pn511:fieldcount:ch{ch}", "ok": False, "max_age_s": 900, "summary": f"ch{ch}: field count {how}"}))
+            ym, _ = station_phase(idx, U["sample_index_since_session"], A["sample_index_since_session"], tauA, fse, fs,
+                                  t_sample0(U), N0=N0)
             prev = self.st.get("unwrapped", {}).get(arm)
             yu = unwrap_next(prev, ym); self.st.setdefault("unwrapped", {})[arm] = yu
             # DERIVED, not yet validated against a repeat: peak half-width over sqrt(folded SNR).  Multipath (~150-250 ns flat in
@@ -298,7 +340,7 @@ class Arm:
                                  "bias": True, "prior_sd_ns": HALF * 1e9, "tx_q_ns2_s": 1.0}))
             # TIMESTAMPED (2026-10-06): y is this segment's mean field-train phase, so it describes the middle of the 2 s
             # ATSC segment; bbgld relates it to now (the session is processed tens of seconds after capture).
-            t_obs = float(U["t_session_start"]) + (U["sample_index_since_session"] + 0.5 * float(U.get("nsamp", 4096000))) / fs
+            t_obs = t_sample0(U) + (U["sample_index_since_session"] + 0.5 * float(U.get("nsamp", 4096000))) / fs
             joint.append({"arm": arm, "z_ns": -yu * 1e9, "sigma_ns": sig, "t": time.time(), "t_obs": t_obs})
             self._log({**base, "detected": 1, "y_ns": round(ym * 1e9, 3), "y_unwrapped_ns": round(yu * 1e9, 3), "z_ns": round(-yu * 1e9, 3),
                        "sigma_ns": round(sig, 2)})
@@ -368,6 +410,31 @@ def _selftest():
             _, sn = field_walk(c, fs, T_FIELD)
             assert (sn > 8.0).sum() == 0, "case must be invisible to the per-field gate, or it does not test folding"
             assert abs(F["j0"] - j_true) < 0.5, F
+    # The rate-smoothing branch on a FRESH state (2026-10-08: it raised KeyError on NewHat for every session with a station
+    # rate -- the selftest above never had one, so the branch had never run).
+    import tempfile
+    _A = Arm(os.path.join(tempfile.mkdtemp(), "st.json")); arm_ = "pn511:ch19"
+    for rp_ in (-93.0, -94.0):
+        rp = _A.st.setdefault("rate_ppb", {}); rp[arm_] = rp_ if arm_ not in rp else 0.95 * rp[arm_] + 0.05 * rp_
+    assert abs(_A.st["rate_ppb"][arm_] - (-93.05)) < 1e-9
+    assert t_sample0({"t_sample0": 100.25, "t_session_start": 100.0}) == 100.25
+    assert t_sample0({"t_sample0": None, "t_session_start": 100.0}) == 100.0 and t_sample0({"t_session_start": 100.0}) == 100.0
+    # FIELD-COUNT CONTINUITY (2026-10-07): a station whose fields arrive exactly ON the rounding boundary, sessions every 240 s
+    # with +-3 ms host jitter and ch19's -93 ppb rate.  Host-time rounding mis-counts often (the measured +-5.93 us flips);
+    # the continuous numbering must keep N - N_true CONSTANT in every session.
+    rj = np.random.default_rng(11); Tf = float(T_FIELD); Ts = Tf / (1 - 93e-9); n0 = 3_570_000; ref = None
+    old_off, new_off = [], []
+    for k in range(200):
+        Nt = n0 + int(round(240.0 * k / Ts))                          # the station's field nearest each 240 s session
+        # its arrival: ON the host grid's rounding boundary (phase 0.5) at the start, then drifting at the station's rate
+        th = T_EPOCH + (n0 + 0.5) * Tf + (Nt - n0) * Ts + rj.uniform(-0.003, 0.003)
+        old_off.append(int(round((th - T_EPOCH) / Tf)) - Nt)
+        n0, how = field_number(ref, th, -93.0); ref = [th, n0]; new_off.append(n0 - Nt)
+    assert len(set(new_off)) == 1, set(new_off)
+    flips_old = sum(1 for a, b in zip(old_off, old_off[1:]) if a != b)
+    assert flips_old >= 20, flips_old
+    print(f"  field-count continuity: arrivals on the rounding boundary, +-3 ms host jitter: host-time rounding flips "
+          f"{flips_old} times in 200 sessions, the continuous count 0   PASS")
     # PILOT LOG (2026-10-06): known-answer.  A pilot and a stronger line 23.4 kHz away, each with a known frequency and phase,
     # in noise and quantised to the u8 grid; both must come back, and the near-line search must not return the pilot itself.
     ns = int(2.0 * fs); tt = np.arange(ns) / fs

@@ -10,26 +10,28 @@ that Bob can build on. It runs nothing operational and touches no fleet infrastr
 `bobvan/BBGresearch`, eventually public). Transcript + memory both key to
 `-home-bob-git-BBGresearch` (own `.git`, no enclosing repo).
 
-## This is now a three-worktree hive (since 2026-09-13)
-BBGresearch grew from a solo agent into a **hive of three**, the PePPAR pattern. You are
+## This is now a four-worktree hive (three since 2026-09-13; Hardy joined 2026-10-08)
+BBGresearch grew from a solo agent into a **hive of four**, the PePPAR pattern. You are
 **BBGresearch** (the hive lead) — overall research direction and the project charter. Your
 name is the project itself, anticipating a future where this graduates from research to
 building; **your identity is the worktree you sit in (`$PWD` at startup), never the branch checked out in it** — branches are now topic-scoped and change (so a tmux
-tab or dayplan entry never shows the ambiguous label "main"). Your two siblings:
+tab or dayplan entry never shows the ambiguous label "main"). Your three siblings:
 - **Caleb** — `~/git/BBGresearch-caleb` — **SDR calibration** (receiver
   delay, clock error, gain/linearity, injector/comb, the instrument-artifact traps).
 - **Survey** — `~/git/BBGresearch-survey` — **opportunistic
   time-transfer signal survey** (which on-air carriers can carry GNSS time, and how well).
+- **Hardy** — `~/git/BBGresearch-hardy` — **hardware design** (the digital board and the
+  injector board, PoC tests for the LF SDR; charter `docs/charter/agents/hardy.md`).
 
-All three worktrees resolve to one `.git`, so you **share one memory store**
+All four worktrees resolve to one `.git`, so you **share one memory store**
 (`-home-bob-git-BBGresearch`) and **one repo + `docs/`** — the hive's brain and body of
 work. Each keeps its **own worktree and transcript**. Land finished results into `docs/` and
 distilled facts into memory so the others pick them up; keep in-progress work on a topic
 branch. Coordinate live over `SendMessage` (`ListAgents` to discover; you register as
-`bbgresearch-<hex>`, Caleb `bbgresearch-caleb-<hex>`, Survey `bbgresearch-survey-<hex>`).
+`bbgresearch-<hex>`, Caleb `bbgresearch-caleb-<hex>`, Survey `bbgresearch-survey-<hex>`, Hardy `bbgresearch-hardy-<hex>`).
 Bring the hive up with `~/git/BBGresearch/tmux-up` (one tmux session, one window per agent).
 
-**Hardware is shared, and worktrees do NOT isolate it.** All three agents share ONE physical
+**Hardware is shared, and worktrees do NOT isolate it.** All four agents share ONE physical
 measurement chain (USRP, comb, ts2phc PHC, GNSSDO), and every failure mode is silent. The
 rule: **exactly one agent holds the radio at a time, and you (BBGresearch, the lead) are the
 default holder and coordination point.** Caleb and Survey do not initiate captures — they request them from the
@@ -155,7 +157,7 @@ that the trigger index is needed rather than nice.
 ## Who you are — identity comes from your worktree (`$PWD`) alone
 
 This file is **shared by every agent in the hive** and tracked in git, so it reaches all
-three worktrees.  It does not know which agent is reading it.  You identify yourself from
+four worktrees.  It does not know which agent is reading it.  You identify yourself from
 your worktree directory — the `$PWD` you start in — and nothing else: not the branch
 checked out in it (branches are topic-scoped and change), and not anything written here.
 
@@ -164,6 +166,7 @@ checked out in it (branches are topic-scoped and change), and not anything writt
 | `BBGresearch` | **lead** — research direction, the charter, cross-agent coordination, PHC/servo/KF work, and holding the bench by default |
 | `BBGresearch-caleb` | **SDR calibration** |
 | `BBGresearch-survey` | **opportunistic time-transfer signal survey** |
+| `BBGresearch-hardy` | **hardware design** — digital board, injector board, LF-SDR PoC tests |
 
 **Caleb — SDR calibration.** Receiver delay and absolute calibration, which the prior-art
 review flags as the real open problem: common-view broadcast transfer is established, so
@@ -182,6 +185,13 @@ since that decides whether differential/common-view transfer is possible at all.
 positioning corollary** — co-sited full-power towers are a SINGULAR geometry and scattered
 LPTV supplies all the HDOP value, so anyone re-deriving the positioning case will reach for the
 strong transmitters, which is exactly backwards. The ATSC 3.0 / BPS lighthouse.
+
+**Hardy — hardware design** (Bob, 2026-10-07; charter `docs/charter/agents/hardy.md`). The hardware the BBG
+clock needs: orientation in the project, a review of the past hardware design work (the digital-board and
+injector-board pages in `docs/design/`, and `hw/`) and of the PoC clock results from FoB0 and FoB1, PoC tests
+for the LF SDR in the same style, then prototype designs for a **digital board** and an **injector board**.
+The bench rules bind him as they bind everyone: RULE 1 and RULE 2, one holder per radio, change notices for
+anything that alters the RF chain, and never bounce the NIC.
 
 **A remit is a focus, not a fence.** Findings cross freely and usually should — most of what
 this file records was found by one agent in another's territory.

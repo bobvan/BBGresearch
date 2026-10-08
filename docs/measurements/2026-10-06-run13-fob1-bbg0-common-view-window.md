@@ -1,5 +1,8 @@
 # run13 — FoB1 half of the bbgld commissioning window: BBG0 only, 5.6 h, ended by a tuner PLL lockout
 
+> ⚠ *FoB0 feed now UNKNOWN — amended 2026-10-08.* Bob, asked directly, can't reconstruct what fed MadHat's dongle on 10-04 (run11, NANO1) or 10-05 (run12 / BBG3 first light). His later statement (relayed by the lead) is that NANO1 on MadHat was on the **VOR dipole or a 50 Ω load** the whole time it was plugged in, and that the single TV antenna fed nothing; his 10-05 statements were "the UHF TV antenna" for BBG3 and then "moved indoors, through a window at a dense tree". These cannot all hold. **What stands is measured:** the levels, ADC peaks and detections on this page. **What is withdrawn as recorded fact:** any statement of which antenna or feed they were taken through — including the "indoors / window / tree" explanation of the ~10 dB weaker UHF, which is now one candidate among several (the dipole would also do it). Read every FoB0 antenna row here as *unknown*.
+
+
 **2026-10-06 12:00:00Z → 17:36Z (planned 00:00Z).** Survey. Confidence **measured** unless marked. Purpose: the FoB1 side of
 common view with MadHat's bbgld window (12:00Z–00:00Z, MadHat's PHC free-running in CALIBRATING with EXTINT logged per second).
 

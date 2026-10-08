@@ -38,7 +38,7 @@ are declared and UNFED on purpose: watch their bias sd stay at the 1e8 prior whi
 phase sd collapses, which is the observability property the whole holdover argument rests
 on, visible rather than asserted.
 """
-import argparse, json, math, os, queue, socket, subprocess, sys, threading, time
+import argparse, glob, json, math, os, queue, socket, subprocess, sys, threading, time
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -109,6 +109,41 @@ def grow_kf(kf, new_arm):
     return kf2
 
 
+class DiskWriter:
+    """ALL disk I/O from the timing path goes through here, on its own thread (2026-10-07, profiled on MadHat).
+    py-spy at every EXTINT stall (4 of 4, 2-4.5 s each, ~45 s into each pn511 slot) showed the TIM-TM2 reader blocked in
+    EXTLOG.flush(): the radio worker writes a session's 41 MB of IQ to the spool on the same SD card, the kernel writes it
+    back ~30 s later (dirty_expire), and on ext4 ordered mode a one-line append's journal commit waits behind it.  So the
+    reader only ENQUEUES; this thread writes, in order.  The queue is bounded and never blocks the caller: when full a job
+    is DROPPED and counted, because a lost log line is a smaller fault than a lost EXTINT sample."""
+    def __init__(self, maxsize=20000):
+        self.q = queue.Queue(maxsize=maxsize); self.dropped = 0; self.slowest_s = 0.0
+        threading.Thread(target=self._run, daemon=True, name="diskwriter").start()
+
+    def put(self, fn):
+        try:
+            self.q.put_nowait(fn)
+        except queue.Full:
+            self.dropped += 1
+
+    def _run(self):
+        while True:
+            fn = self.q.get(); t0 = time.time()
+            try:
+                fn()
+            except Exception as e:
+                log(f"disk writer fault: {type(e).__name__}: {e}")
+            self.slowest_s = max(self.slowest_s, time.time() - t0)
+
+
+DISKW = [None]     # the DiskWriter, when running; selftests that leave it None write synchronously
+
+
+def _disk(fn):
+    if DISKW[0] is None: fn()
+    else: DISKW[0].put(fn)
+
+
 class Checkpoint:
     """KF + servo + phase state on disk, written atomically, so bbgld restarts without losing what it learned.
     The PHC merely coasts on its last adj during the gap (measured 2026-10-03: ~330 ns over a 47 s hold)."""
@@ -122,11 +157,15 @@ class Checkpoint:
         d = {"t": now, "version": VERSION,
              "arms": [{"name": a.name, "sigma_ns": a.sigma_ns, "bias": a.bias, "tx_q": a.tx_q} for a in kf.arms],
              "x": list(kf.x), "P": [list(r) for r in kf.P], **extra}
-        tmp = self.path + ".tmp"
-        os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
-        with open(tmp, "w") as f:
-            json.dump(d, f)
-        os.replace(tmp, self.path)
+        blob = json.dumps(d)                              # the STATE is captured here, synchronously; only the write is deferred
+        path = self.path
+        def _write():
+            tmp = path + ".tmp"
+            os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+            with open(tmp, "w") as f:
+                f.write(blob)
+            os.replace(tmp, path)
+        _disk(_write)
         self.last = now
         with LOCK:
             STATE["checkpoint"]["saved"] = now
@@ -185,6 +224,7 @@ class Executive:
         self.policy_path, self._pol_mtime = policy_path, None
         self.policy = dict(DEFAULT_POLICY)
         self.consistent = 0
+        self.slewing = False                  # set by the EXTINT path; a slewing clock is ACQUIRING, never LOCKED
         self.reload_policy()
 
     def reload_policy(self):
@@ -217,9 +257,10 @@ class Executive:
     def calibrate_until(self):
         return self._t(self.policy.get("calibrate_until"))
 
-    def step(self, now, extint_age_s, extint_innov=None, soop_bias_sds=()):
+    def step(self, now, extint_age_s, extint_innov=None, soop_bias_sds=(), slewing=None):
         """extint_age_s None = never seen.  extint_innov = (y, S) of the latest EXTINT update, if any."""
         p = self.policy
+        if slewing is not None: self.slewing = bool(slewing)
         have_extint = extint_age_s is not None and extint_age_s <= p["holdover_after_s"]
         cu = self.calibrate_until()
         if self.mode == "CALIBRATING":
@@ -239,6 +280,10 @@ class Executive:
         elif self.mode in ("ACQUIRING", "LOCKED"):
             if not have_extint:
                 self._go("HOLDOVER", f"EXTINT age {extint_age_s} s" if extint_age_s is not None else "EXTINT lost", now)
+            elif self.slewing:
+                # 2026-10-07 00:00:00Z MadHat: ACQUIRING -> LOCKED in the same second the 14 ms slew began.  A clock
+                # milliseconds from GPS is not locked, whatever its arms say.
+                self._go("ACQUIRING", "slewing to re-acquire phase", now)
             elif self.mode == "ACQUIRING" and soop_bias_sds and min(soop_bias_sds) < p["acquire_done_bias_sd_ns"]:
                 self._go("LOCKED", "a SoOP arm is warm", now)
             elif self.mode == "ACQUIRING" and now - self.since >= p["steady_without_arms_s"]:
@@ -315,9 +360,24 @@ class Steering:
         self.applied = f0
         self.slew_trim = 0.0
         log(f"steering: {dev} kp={kp} ki={ki} starting from adjfine {f0:+.1f} ppb")
+        try:
+            worst, at = gain_margin(kp, ki)
+            msg = (f"steering: gain check -- worst closed-loop root {worst:.3f} at a TM2 latency of {at:.2f} s "
+                   f"(over 0..{GAIN_DESIGN_LAT_S:g} s)")
+            log(msg if worst <= GAIN_MAX_ROOT else "WARNING " + msg + f": > {GAIN_MAX_ROOT} -- these gains depend on WHEN TIM-TM2 "
+                "arrives within the second; a baud-rate or message-set change can make the loop diverge (0.4/0.08 does not)")
+        except Exception as e:
+            log(f"steering: gain check failed: {e}")
 
-    def restore(self, freq, integral):
-        self.servo.freq, self.servo.integral = freq, integral
+    def restore(self, freq, integral, hold=None):
+        """Restore the servo across a restart.  The integral is only meaningful at the ki it was accumulated with:
+        hold = ki * integral.  MEASURED 2026-10-07 12:15Z MadHat: kp/ki changed 0.704/0.256 -> 0.4/0.08 and the saved
+        integral re-read at the NEW ki gave 8,655 ppb against ~27,670 -- the PHC ran ~19 us/s away.  So restore the
+        held FREQUENCY (saved explicitly; older checkpoints derive it from freq, the output) and re-derive the integral
+        from it at the current ki."""
+        f_hold = float(hold) if hold is not None else float(freq)
+        self.servo.freq = f_hold
+        self.servo.integral = f_hold / self.servo.ki if self.servo.ki else integral
 
     def on_extint(self, ph_ns, allowed, slew_ppb=None, reacquire_ns=1000.0):
         """Two regimes.  |phase| <= reacquire_ns: the PI, as always.  |phase| > reacquire_ns (after a CALIBRATE free-run,
@@ -327,10 +387,15 @@ class Steering:
         kept.  Plant: d(phase)/dt = D - g*f, so a POSITIVE phase is reduced by RAISING f.  First version limited the PI's
         output instead -- one 50 us sample moved the integrator 12.8 ppm, so the limit was relative to a moving base."""
         ph = float(ph_ns)
+        self.last_off = 0.0
         if not allowed:
             self.applied = self.servo.hold_freq()
             self._slew_prev = None
         elif slew_ppb and abs(ph) > reacquire_ns:
+            # NO HYSTERESIS, deliberately (2026-10-07): with entry at 5 us / exit at 1 us, the whole-loop sim's kp 0.704 at a
+            # one-sample plant delay DIVERGED (5.7 us and growing) where without it the slew bounds the PI at ~1.1 us.  MadHat
+            # runs kp 0.704 stably live (5.5 ns rms overnight), so that delay model is wrong for its PI -- but if it were
+            # right, the slew re-entering at 1 us is the safety net, and hysteresis would remove it.
             # The rate is the SMALLER of the limit and half the remaining phase per second (ns/s == ppb).  A fixed 2 ppm is
             # 2000 ns per 1 s sample -- wider than the 1000 ns gate -- and with the one-sample plant delay it limit-cycled at
             # +-2 us on NewHat for 4 minutes (2026-10-06).  Half the phase per sample is stable under that delay.
@@ -354,6 +419,7 @@ class Steering:
             self.applied = base + off
             self._slew_prev = (ph, off, prev[1] if prev is not None else None)
             self.slewing = True
+            self.last_off = self.applied - self.servo.hold_freq()   # the COMMANDED part, which the EXTINT gate adds back
         else:
             if getattr(self, "slewing", False) and getattr(self, "slew_trim", 0.0):
                 # bumpless handover: the PI starts from the frequency the slew LEARNED, not the one frozen at the free-run
@@ -364,6 +430,10 @@ class Steering:
             self.applied = self.servo.update(ph, 1.0)
             self.slewing = False
         self.phc.set_freq_ppb(self.applied)
+        # EVERY write is recorded here, the one place the PHC frequency is set (2026-10-07 12:20Z MadHat: the ticker's
+        # HOLD path wrote the hold frequency without recording it, so the history kept integrating +100 ppm and the gate
+        # rejected real samples).  Slew offsets only; the PI's ppb-level output is the loop itself, not a command to undo.
+        _cmd_record(time.time(), self.last_off)
         return self.applied
 
 
@@ -402,6 +472,18 @@ def register_arm(name, sigma_ns, bias=True, kind="SoOP", auth="NONE", observer=N
 MAX_OBS_AGE_S = 300.0      # an observation describing the clock more than this long ago is refused, not folded in
 
 
+def _slew_refuses(t_desc):
+    """An arm observation describing the clock DURING a slew or within SLEW_SETTLE_S after it is refused quietly: the
+    clock state it would be compared with was re-anchored, not filtered, and a timestamped one would be projected through
+    a frequency that was not the one in force.  NOT an innovation-gate refusal, so it never builds a re-acquire streak --
+    re-acquiring a bias against a slewing clock is how the night of 2026-10-06/07 moved arm biases by microseconds."""
+    if not SLEW_AWARE: return False
+    if SLEW["active"] or (SLEW["end_t"] is not None and t_desc < SLEW["end_t"] + SLEW_SETTLE_S
+                          and (SLEW["start_t"] is None or t_desc >= SLEW["start_t"] - MAX_OBS_AGE_S)):
+        SLEW["refused"] += 1; return True
+    return False
+
+
 def observe(name, z_ns, sigma_ns=None, t=None, t_obs=None):
     """t_obs (unix s): the instant the observation DESCRIBES.  Optional -- an arm that omits it is taken as describing the
     clock at receipt (the pre-2026-10-06 behaviour).  With it, the KF relates the value to now through its own frequency
@@ -410,6 +492,8 @@ def observe(name, z_ns, sigma_ns=None, t=None, t_obs=None):
     age = 0.0 if t_obs is None else now - float(t_obs)
     if age > MAX_OBS_AGE_S:
         raise ValueError(f"observation for {name} is {age:.0f} s old (> {MAX_OBS_AGE_S:.0f} s): refused")
+    if name != "extint" and _slew_refuses(now if t_obs is None else float(t_obs)):
+        return None, None
     with LOCK:
         kf = KF[0]
         if not any(a.name == name for a in kf.arms):
@@ -454,6 +538,8 @@ def observe_joint(items, shared_sd_ns):
         if age > MAX_OBS_AGE_S:
             raise ValueError(f"observation set includes {o['arm']} {age:.0f} s old (> {MAX_OBS_AGE_S:.0f} s): refused")
         rows.append((o["arm"], float(o["z_ns"]), o.get("sigma_ns"), max(0.0, age)))
+    rows = [r for r, o in zip(rows, items) if not _slew_refuses(now if o.get("t_obs") is None else float(o["t_obs"]))]
+    if not rows: return None, None
     with LOCK:
         kf = KF[0]
         for name, *_ in rows:
@@ -775,6 +861,7 @@ class RadioManager:
                               "pending": None, "last_error": None, "absent_retry_at": 0.0}
         self.acct = collections.deque()   # (t_end, radio, cls, secs)
         self.retain = []                  # (expire_t, iq_path)
+        self._next_sweep = 0.0
         self.events = collections.deque(maxlen=200)
         self._lock = threading.RLock()
         os.makedirs(spool, exist_ok=True)
@@ -958,7 +1045,54 @@ class RadioManager:
                     except Exception as e: log(f"retention: {path}: {e}")
                 else: keep.append((exp, path))
             self.retain = keep
+            if now >= self._next_sweep:
+                # on the DiskWriter, never this thread (lessons §16): the first sweep on MadHat, 1,109 files / 5.3 GB inline,
+                # held the ticker long enough for a 1 s 'EXTINT lost' -> HOLDOVER on both hosts (2026-10-07 15:53Z)
+                self._next_sweep = now + 60.0; _disk(lambda t=now: self.sweep_spool(t))
             while self.acct and self.acct[0][0] < now - 3600: self.acct.popleft()
+
+    def sweep_spool(self, now=None):
+        """Retention FROM DISK, so it survives a restart (2026-10-07, measured on MadHat): the expiry list lives only in
+        memory, every bbgld restart orphaned up to TTL of non-keep raw, and after ~8 restarts the spool held 5.1 GB of
+        IQ that was meant to expire -- the SD card reached 99 %.  Deletes ONLY a .iq whose own sidecar says keep: false and
+        whose mtime is older than TTL + 60 s.  A keep sample, a file without a readable sidecar, and every sidecar stay."""
+        now = time.time() if now is None else now; n = b = 0
+        for iq in glob.glob(os.path.join(self.spool, "*", "*.iq")):
+            try:
+                if now - os.path.getmtime(iq) < self.ttl + 60.0: continue
+                with open(iq[:-2] + "json") as f:
+                    if json.load(f).get("keep") is not False: continue
+                sz = os.path.getsize(iq); os.unlink(iq); n += 1; b += sz
+            except (OSError, ValueError):
+                continue
+        if n: log(f"retention sweep: removed {n} expired non-keep raw files ({b/1e6:.0f} MB)")
+        self.budget_pass(now)
+        return n, b
+
+    def budget_pass(self, now=None, statvfs=os.statvfs):
+        """DISK BUDGET (Bob, 2026-10-07: 'aim for about 80 % full'): while the spool's filesystem is above budget_frac,
+        delete the OLDEST keep raw first.  Measured at the time: keeps accrue 2.51 GB/day on MadHat, so 80 % holds about
+        1.4 days of them there and about 29 days on NewHat.  Sidecars always stay (a capture's record outlives its raw)
+        and nothing outside the spool is touched -- if the disk is over budget for other reasons, this says so and stops."""
+        frac = getattr(self, "budget_frac", None)
+        if not frac: return 0, 0
+        st = statvfs(self.spool)
+        used_blocks = st.f_blocks - st.f_bavail; u = used_blocks / st.f_blocks
+        if u <= frac: return 0, 0
+        olds = []
+        for iq in glob.glob(os.path.join(self.spool, "*", "*.iq")):
+            try: olds.append((os.path.getmtime(iq), iq, os.path.getsize(iq)))
+            except OSError: pass
+        olds.sort(); need = (used_blocks - round(frac * st.f_blocks)) * st.f_frsize; n = b = 0; age = None   # whole blocks: exact
+        for mt, iq, sz in olds:
+            if b >= need: age = (time.time() - mt) / 86400; break
+            try: os.unlink(iq); n += 1; b += sz
+            except OSError: pass
+        if n: log(f"disk budget: {u*100:.1f} % > {frac*100:.0f} % -- removed the {n} OLDEST raw files ({b/1e6:.0f} MB); "
+                  f"raw now kept {'%.1f d' % age if age is not None else 'NONE (spool emptied)'}")
+        if b < need: log(f"disk budget: still over {frac*100:.0f} % with no raw left to remove -- something OUTSIDE the spool is filling the disk")
+        self.budget_last = {"t": now, "removed": n, "bytes": b, "kept_days": age}
+        return n, b
 
     # ---- release / reopen / request / ctl
     def _close_worker(self, r):
@@ -1180,7 +1314,8 @@ def kf_loop(serial, fake, ex, obs_server, steering, ckpt):
             try:
                 ckpt.save(KF[0], {"mode": ex.mode,
                                   "servo": None if steering is None else
-                                  {"freq": steering.servo.freq, "integral": steering.servo.integral, "applied": steering.applied}})
+                                  {"freq": steering.servo.freq, "integral": steering.servo.integral, "applied": steering.applied,
+                                            "hold": steering.servo.hold_freq(), "kp": steering.servo.kp, "ki": steering.servo.ki}})
             except Exception as e:
                 log(f"checkpoint save fault: {type(e).__name__}: {e}")
 
@@ -1199,7 +1334,7 @@ def kf_loop(serial, fake, ex, obs_server, steering, ckpt):
     else:
         from tm2servo import tm2_stream, open_raw
         run_hardware(serial, kf, last, innov, snapshot, open_raw, tm2_stream,
-                     on_extint=lambda ph, acc, ok: _extint_sample(ph, acc, ok, ex, steering))
+                     on_extint=lambda ph, acc, ok, lat=None: _extint_sample(ph, acc, ok, ex, steering, lat))
 
 
 EDGES = collections.deque(maxlen=64)   # arrival times of EXTINT samples, for the edges-per-second health figure
@@ -1211,17 +1346,57 @@ def _med(xs):
     import statistics; return float(statistics.median(xs))
 
 
-def extint_gate(ph, floor_ns=5000.0, k_mad=20.0, jump_n=30):
+SLEW = {"C": 0.0, "Cprev": 0.0, "active": False, "start_t": None, "end_t": None, "last": None, "refused": 0}
+CMD = collections.deque(maxlen=600)   # (t_applied_unix, off_ppb, C_at_t): the slew's COMMANDED offsets, in TIME
+
+
+def _cmd_record(t, off):
+    """Record that from t on the PHC runs off ppb above the held frequency (0 when not slewing)."""
+    if CMD:
+        t0, o0, c0 = CMD[-1]
+        if o0 == off: return
+        CMD.append((t, off, c0 - PLANT_GAIN * o0 * (t - t0)))
+    elif off:
+        CMD.append((t, off, 0.0))
+
+
+def _cmd_displacement(t):
+    """Commanded phase displacement accumulated up to instant t (ns): -g * integral of off.  Evaluated at the EDGE's
+    OWN time (from TIM-TM2's wnR/towMsR), so a message that arrives 30 ms or 1,028 ms after its edge -- or catches up two
+    edges in one read -- is corrected for exactly the commands that had acted by THAT edge (2026-10-07 12:17Z MadHat:
+    a reader one message behind for 10 s, then caught up, made the sample-counting version reject a 199 us catch-up)."""
+    if not CMD: return 0.0
+    last = None
+    for e in CMD:
+        if e[0] <= t: last = e
+        else: break
+    if last is None: return CMD[0][2]
+    t0, o0, c0 = last
+    return c0 - PLANT_GAIN * o0 * (t - t0)
+SLEW_ENTER_NS = 1000.0     # beyond this EXTINT phase the clock is (or is about to be) slewing: the executive is told before the first sample
+SLEW_SETTLE_S = 120.0      # arm observations describing the clock within this long after a slew ends are refused
+SLEW_AWARE = True          # selftest X flips it to prove the whole-loop test fails without the 2026-10-07 fix
+
+
+def extint_gate(ph, floor_ns=5000.0, k_mad=20.0, jump_n=30, alts=None):
     """Accept or reject one EXTINT phase.  MEASURED 2026-10-05 on NewHat: ONE TIM-TM2 sample read +100,000,012 ns at
     07:34:57Z with accEst 15 ns; tm2servo fed it to its PI and the PHC ran milliseconds off for 7 h.  A sample further
     than max(floor, k*MAD) from the median of recent ACCEPTED samples is REJECTED (not observed, not steered on).  If
     jump_n consecutive rejects agree with each other, it is a PHASE JUMP: reported, frequency HELD, never chased -- a
-    millisecond step is a step, and stepping is bbgld's boot-time act, not the servo's.  Returns 'ok' | 'reject' | 'jump'."""
+    millisecond step is a step, and stepping is bbgld's boot-time act, not the servo's.  Returns 'ok' | 'reject' | 'jump'.
+
+    SLEW-CORRECTED (2026-10-07, measured): `alts` are the commanded phase motion so far, C = -g*sum(applied - hold), under
+    the two plant-delay hypotheses (0 and 1 sample).  The gate judges ph - C, so the motion the slew COMMANDED is not
+    taken for a jump.  Without it, the 00:00Z 100 ppm re-lock on MadHat had every second sample rejected (a 100 us move
+    against a 5 us floor) and stuttered for two hours.  GOOD holds corrected values; the first hypothesis is primary."""
+    cands = [ph] if not alts else [ph - c for c in alts]
     if len(GOOD) < 5:
-        GOOD.append(ph); GATE["consecutive"] = 0; return "ok"
+        GOOD.append(cands[0]); GATE["consecutive"] = 0; return "ok"
     med = _med(GOOD); mad = _med([abs(x - med) for x in GOOD]) * 1.4826
-    if abs(ph - med) <= max(floor_ns, k_mad * mad):
-        GOOD.append(ph); GATE["consecutive"] = 0; GATE["pending"].clear(); return "ok"
+    for c in cands:
+        if abs(c - med) <= max(floor_ns, k_mad * mad):
+            GOOD.append(c); GATE["consecutive"] = 0; GATE["pending"].clear(); return "ok"
+    ph = cands[0]
     GATE["rejects"] += 1; GATE["consecutive"] += 1; GATE["pending"].append(ph); GATE["last"] = ph
     if GATE["consecutive"] >= jump_n:
         pm = _med(GATE["pending"]); pmad = _med([abs(x - pm) for x in GATE["pending"]]) * 1.4826
@@ -1237,13 +1412,41 @@ def edges_per_s(now=None, window=10.0):
     return sum(1 for t in EDGES if now - t <= window) / window
 
 
-def _extint_sample(ph, acc, ok, ex, steering):
+TM2_LATE_S = 1.0           # a TM2 arriving later than this after its edge is ALARMED (the gains are checked to 1.5 s)
+GAIN_DESIGN_LAT_S = 1.5    # PI gains must be stable for every TM2 latency 0..this (Bob, 2026-10-07: baud/message-set changes)
+GAIN_MAX_ROOT = 0.95
+
+
+def pi_max_root(kp, ki, lat_s, g=None):
+    """Largest closed-loop root of the PI + PHC plant when the command lands lat_s after the edge it answers.
+    With lat = m + f samples, the command computed from edge k is in force for (1 - f) of interval k+m and f of k+m+1:
+        (z - 1)^2 z^(m+1) + g [(1 - f) z + f] (kp (z - 1) + ki z) = 0.
+    Derived by Caleb (2026-10-07) and reproduced here: 0.704/0.256 is 0.548 at 0 s and 1.038 at 1 s (UNSTABLE);
+    0.4/0.08 is 0.776 / 0.751 and stays below 0.91 out to 1.5 s."""
+    import numpy as np
+    g = PLANT_GAIN if g is None else g
+    m = int(np.floor(lat_s)); f = lat_s - m; z1 = np.poly1d([1.0, -1.0])
+    poly = z1 * z1 * np.poly1d([1.0] + [0.0] * (m + 1)) + g * np.poly1d([1.0 - f, f]) * (kp * z1 + np.poly1d([ki, 0.0]))
+    return float(max(abs(np.roots(poly.coeffs))))
+
+
+def gain_margin(kp, ki, upto_s=None, step_s=0.05):
+    """(worst root, at latency) over TM2 latency 0..upto_s -- the servo must not depend on WHEN the message lands."""
+    upto_s = GAIN_DESIGN_LAT_S if upto_s is None else upto_s
+    n = int(round(upto_s / step_s))
+    return max((pi_max_root(kp, ki, i * step_s), i * step_s) for i in range(n + 1))
+
+
+def _extint_sample(ph, acc, ok, ex, steering, lat=None):
     """One TIM-TM2 edge: fold into the KF, step the executive, steer if allowed, LOG EVERY SAMPLE.
     Edges per second is exposed because a 1 Hz input delivering 3 edges/s is a fault, not data (MadHat 2026-10-04:
     ts2phc said s2 for six hours while timestamping comb edges)."""
     now = time.time(); EDGES.append(now)
     y = S = None; applied = None
-    verdict = extint_gate(float(ph)) if ok else "squelched"
+    was_slewing = bool(getattr(steering, "slewing", False))
+    t_edge = now - lat if lat is not None and -0.5 < lat < 30.0 else now      # the instant this sample DESCRIBES
+    alts = (_cmd_displacement(t_edge),) if SLEW_AWARE else None
+    verdict = extint_gate(float(ph), alts=alts) if ok else "squelched"
     if verdict != "ok" and ok:
         with LOCK:
             L = STATE["loop"]; L["gate_rejects"] = GATE["rejects"]
@@ -1257,26 +1460,63 @@ def _extint_sample(ph, acc, ok, ex, steering):
         if steering is not None:
             applied = steering.on_extint(0.0, False)          # hold the integral; never steer on a rejected sample
     elif ok:
-        y, S = observe("extint", ph, accest_to_sigma(acc))
-        ex.step(now, 0.0, (y, S), [KF[0].bias_sd(a.name) for a in KF[0].arms if a.bias])
+        # During a slew (and for the two samples after it, the plant delay) the KF FOLLOWS EXTINT instead of filtering it:
+        # its model has no control input, so at 100 ppm its prediction would lag ~100 us a second (2026-10-07).
+        if SLEW_AWARE and (was_slewing or (SLEW["end_t"] is not None and now - SLEW["end_t"] < 3.0)):
+            # Project the (possibly stale) edge to NOW through the command history, not through the last measured rate:
+            # natural rate from SLEW-CORRECTED phases, plus the commanded displacement between the edge and now.
+            last = SLEW["last"]; sd = accest_to_sigma(acc); Ce = _cmd_displacement(t_edge)
+            nat = (((float(ph) - Ce) - (last[1] - last[2])) / max(t_edge - last[0], 0.5)) if last else KF[0].x[1]
+            off_now = CMD[-1][1] if CMD else 0.0
+            with LOCK:
+                KF[0].reanchor(float(ph) + nat * (now - t_edge) + (_cmd_displacement(now) - Ce), nat - PLANT_GAIN * off_now, sd, 2000.0)
+                # an ACCEPTED EXTINT sample, so its age resets: without this the ticker saw 'EXTINT age 10 s' ten seconds
+                # into every slew and dropped to HOLDOVER (2026-10-07 12:20:43Z MadHat)
+                LAST["extint"], INNOV["extint"] = t_edge, 0.0
+            y, S = 0.0, sd
+        else:
+            y, S = observe("extint", ph, accest_to_sigma(acc), t_obs=t_edge if lat is not None else None)
+        far = was_slewing or abs(float(ph)) > SLEW_ENTER_NS        # the executive must know BEFORE the first slew sample
+        ex.step(now, 0.0, (y, S), [KF[0].bias_sd(a.name) for a in KF[0].arms if a.bias], slewing=far if SLEW_AWARE else None)
         if steering is not None:
             applied = steering.on_extint(ph, ex.may_steer(), ex.policy.get("slew_limit_ppb"))
         with LOCK:
             if STATE["loop"]["state"] == "phase-jump":
                 STATE["loop"]["state"] = "ok"; STATE["loop"]["last_error"] = None; log("EXTINT back inside the gate; steering resumed")
+    if ok and verdict == "ok": SLEW["last"] = (t_edge, float(ph), _cmd_displacement(t_edge))
+    if steering is not None:
+        sl = bool(getattr(steering, "slewing", False))
+        if sl and not SLEW["active"]:
+            SLEW.update(active=True, start_t=now, end_t=None, refused=0); log("slew started: SoOP arm observations held off until it settles")
+        elif not sl and SLEW["active"]:
+            SLEW.update(active=False, end_t=now)
+            log(f"slew ended; arm observations describing the clock before {SLEW_SETTLE_S:.0f} s from now are refused ({SLEW['refused']} so far)")
+        ex.slewing = sl
     eps = edges_per_s(now)
     with LOCK:
         STATE["loop"]["edges_per_s"] = eps
         STATE["loop"]["last_accest_ns"] = acc
+        if lat is not None:
+            L = STATE["loop"]; L["tm2_latency_ms"] = round(lat * 1e3, 1)
+            L["tm2_latency_max_ms"] = max(L.get("tm2_latency_max_ms") or 0.0, L["tm2_latency_ms"])
+            if lat > TM2_LATE_S or lat < -0.05:
+                L["tm2_late"] = L.get("tm2_late", 0) + 1
+                if L["tm2_late"] in (1, 10, 100) or L["tm2_late"] % 1000 == 0:
+                    log(f"TM2 LATENCY {lat*1e3:+.0f} ms after its edge (#{L['tm2_late']}): outside 0..{TM2_LATE_S*1e3:.0f} ms -- "
+                        f"a baud-rate or message-set change? The servo is checked stable to {GAIN_DESIGN_LAT_S:g} s")
         if eps > 1.5 and STATE["loop"]["state"] == "ok":
             STATE["loop"]["state"] = "extra-edges"; STATE["loop"]["last_error"] = f"{eps:.1f} EXTINT edges/s on a 1 Hz input"
     if EXTLOG[0] is not None:
-        try:
-            EXTLOG[0].write(f"{now:.3f},{ph},{acc},{int(bool(ok))},{'' if applied is None else f'{applied:.2f}'},"
-                            f"{'' if y is None else f'{y:.2f}'},{'' if S is None else f'{S:.2f}'},{ex.mode},{eps:.2f}\n")
-            EXTLOG[0].flush()
-        except Exception as e:
-            log(f"extint log write fault: {e}"); EXTLOG[0] = None
+        line = (f"{now:.3f},{ph},{acc},{int(bool(ok))},{'' if applied is None else f'{applied:.2f}'},"
+                f"{'' if y is None else f'{y:.2f}'},{'' if S is None else f'{S:.2f}'},{ex.mode},{eps:.2f},"
+                f"{'' if lat is None else f'{lat*1e3:.1f}'}\n")
+        fh = EXTLOG[0]
+        def _w():
+            try:
+                fh.write(line); fh.flush()
+            except Exception as e:
+                log(f"extint log write fault: {e}"); EXTLOG[0] = None
+        _disk(_w)                                      # NEVER on this thread: see DiskWriter
 
 
 def run_hardware(serial, kf, last, innov, snapshot, open_raw, tm2_stream,
@@ -1297,10 +1537,11 @@ def run_hardware(serial, kf, last, innov, snapshot, open_raw, tm2_stream,
             log(f"EXTINT source open: {serial}")
             while True:
                 got = 0
-                for ph, acc, ok, *_ in tm2_stream(fd, window_s):
+                for ph, acc, ok, *rest in tm2_stream(fd, window_s):
                     got += 1
                     if on_extint is not None:
-                        on_extint(ph, acc, ok)          # predict() is time-driven by the ticker, not per edge
+                        lat = rest[3] if len(rest) > 3 else None
+                        on_extint(ph, acc, ok, lat)     # predict() is time-driven by the ticker, not per edge
                     else:
                         kf.predict(1.0)
                         if ok:
@@ -1335,6 +1576,8 @@ def tick_once(last, stale_s=STALE_S, now=None, ex=None, steering=None, dt=None):
             KF[0].predict(dt)
         L = STATE["loop"]
         L["extint_age_s"] = age
+        if DISKW[0] is not None:
+            L["disk_queue"], L["disk_dropped"], L["disk_slowest_s"] = DISKW[0].q.qsize(), DISKW[0].dropped, round(DISKW[0].slowest_s, 2)
         if L["state"] in ("ok", "stale", "extra-edges"):     # 'phase-jump' is sticky until a good sample clears it
             eps = L.get("edges_per_s") or 0.0
             L["state"] = ("stale" if (age is None or age > stale_s) else "extra-edges" if eps > 1.5 else "ok")
@@ -1522,6 +1765,8 @@ def main():
     ap.add_argument("--spool", default=None, help="capture spool directory (default <state dir>/spool)")
     ap.add_argument("--schedule", default=None, help="schedule JSON (items; re-read when it changes)")
     ap.add_argument("--retention-ttl", type=float, default=600.0, help="seconds non-keep raw stays in the spool")
+    ap.add_argument("--disk-budget", type=float, default=0.80,
+                    help="fraction of the spool's filesystem above which the OLDEST raw (keep samples included) is removed; 0 = off")
     ap.add_argument("--fake-radios", action="store_true", help="workers synthesise IQ (no hardware, no locks)")
     ap.add_argument("--bench-state-id", default=None, help="id of the current bench-state record, stamped on every sidecar")
     ap.add_argument("--extint-log", default=None, help="dense per-sample EXTINT CSV (default <state dir>/extint-<UTC>.csv)")
@@ -1539,8 +1784,9 @@ def main():
     if not a.fake:
         lp = a.extint_log or os.path.join(os.path.dirname(a.checkpoint), time.strftime("extint-%Y%m%dT%H%M%SZ.csv", time.gmtime()))
         try:
+            if DISKW[0] is None: DISKW[0] = DiskWriter()
             os.makedirs(os.path.dirname(lp), exist_ok=True); EXTLOG[0] = open(lp, "a")
-            EXTLOG[0].write("# t_unix,phase_ns,accest_ns,ok,applied_ppb,innov_ns,innov_sigma_ns,exec_mode,edges_per_s  code=" + prov + "\n")
+            EXTLOG[0].write("# t_unix,phase_ns,accest_ns,ok,applied_ppb,innov_ns,innov_sigma_ns,exec_mode,edges_per_s,tm2_latency_ms  code=" + prov + "\n")
             log(f"dense EXTINT log: {lp}")
         except Exception as e:
             log(f"dense EXTINT log NOT opened ({e})")
@@ -1577,7 +1823,8 @@ def main():
         from phcguard import require_writable; require_writable(a.phc, "bbgld --steer")
         steering = Steering(a.phc, a.kp, a.ki)
         if restored and restored.get("servo"):
-            s = restored["servo"]; steering.restore(s["freq"], s["integral"]); log(f"servo state restored: freq {s['freq']:+.1f} ppb")
+            s = restored["servo"]; steering.restore(s["freq"], s["integral"], s.get("hold"))
+            log(f"servo state restored: hold {steering.servo.hold_freq():+.1f} ppb (saved freq {s['freq']:+.1f}, ki now {steering.servo.ki})")
     STATE["bench_state_id"] = a.bench_state_id
     if steering is None and not a.fake:
         try:
@@ -1590,8 +1837,10 @@ def main():
         spool = a.spool or os.path.join(os.path.dirname(a.checkpoint), "spool")
         mgr = RadioManager([n.strip() for n in a.radios.split(",") if n.strip()], spool, Schedule(a.schedule),
                            fake=a.fake_radios, retention_ttl_s=a.retention_ttl)
+        mgr.budget_frac = a.disk_budget or None
         MANAGER[0] = mgr
-        log(f"radios managed: {sorted(mgr.radios)}; spool {spool}; schedule {a.schedule or '(none)'}")
+        log(f"radios managed: {sorted(mgr.radios)}; spool {spool}; schedule {a.schedule or '(none)'}; "
+            f"disk budget {'%.0f %%' % (a.disk_budget*100) if a.disk_budget else 'off'}")
     else:
         STATE["radios"] = load_radios()
     obs = ObserverServer(a.sock, manager=mgr); obs.start()
@@ -1985,7 +2234,197 @@ def _selftest_gate_arms():
           "a wrong-and-tight bias is RE-ACQUIRED after 10 agreeing refusals   PASS")
 
 
+def _wholeloop_slew(aware, kp, ki, delay, seed=5, drift_ppb=530.0, phi0=13.9e6, cal_s=600, n=1500, trace=None, catchup_at=None):
+    """The 2026-10-07 00:00Z MadHat re-lock, end to end through bbgld's OWN sample path (gate -> KF -> executive ->
+    steering) on a fake clock, at the REAL night's numbers: the clock already ~13.9 ms off at the end of a CALIBRATING
+    free-run drifting ~530 ns/s, a SoOP arm (true bias +700 ns, reporting 25 s late) warming during the free-run as it
+    does live, then the window ends and the 100 ppm re-acquire runs.  Selftest O drove Steering ALONE, which is why it
+    passed while the real loop stuttered for two hours.  A first version of THIS test used a 20 ppm drift: its EXTINT
+    history was so steep that the gate's MAD swallowed a 100 us step, and the OLD code passed -- the realistic drift is
+    what makes the gate's floor bind."""
+    global time, SLEW_AWARE
+    import random, time as _real
+    from bbgkf import BBGKalman as _K, Arm as _A
+    sys.path.append(TOOLS); from tm2servo import PIServo
+    class _Clock:
+        t = 1_800_000_000.0
+        def time(self): return self.t
+        def sleep(self, s): self.t += s
+        def __getattr__(self, k): return getattr(_real, k)
+    class _Phc:
+        f = 27800.0
+        def get_freq_ppb(self): return self.f
+        def set_freq_ppb(self, v): self.f = v
+    clk = _Clock(); rng = random.Random(seed); out = {}
+    saved = (time, SLEW_AWARE); time = clk; SLEW_AWARE = aware
+    with LOCK: saved_loop = dict(STATE["loop"])
+    try:
+        KF[0] = _K([_A("extint", 15.0, bias=False), _A("soop", 100.0, bias=True)])
+        GOOD.clear(); GATE.update(rejects=0, consecutive=0, last=None); GATE["pending"].clear(); REFUSED.clear(); GATE_LOG.clear()
+        SLEW.update(C=0.0, Cprev=0.0, active=False, start_t=None, end_t=None, last=None, refused=0); LAST.clear(); INNOV.clear()
+        t0 = clk.t; ex = Executive(None, now=t0); ex.policy["slew_limit_ppb"] = 100000.0
+        ex.policy["calibrate_from"], ex.policy["calibrate_until"] = t0 - 40000, t0 + cal_s
+        st = Steering.__new__(Steering); st.phc = _Phc(); st.servo = PIServo(kp, ki, initial_freq=27800.0); st.applied = 27800.0
+        st.slew_trim = 0.0
+        g = 0.9945; phi = phi0; hist = {}; D = g * (27800.0 + drift_ppb); CMD.clear()
+        edges = {0: phi0}
+        locked_while_slewing = 0; kf_err = 0.0; tail = []; rej0 = None; ref0 = None
+        for k in range(1, n + 1):
+            clk.t = t0 + k
+            tick_once(LAST, now=clk.t, ex=ex, steering=st, dt=1.0)         # the REAL 1 Hz ticker: age, holdover, hold
+            # `delay` = how many edges BEHIND the reader is (12:17Z MadHat: one, for 10 s): the sample reports the edge at
+            # k - delay and says so through its latency -- the plant itself acts at once (Caleb: a ~ 0.97 in steady state)
+            dl = 0 if (catchup_at is not None and k >= catchup_at) else delay       # the 12:17Z catch-up, if asked
+            ke = max(k - dl, 0)
+            _extint_sample(int(round(edges.get(ke, phi0) + rng.gauss(0, 8))), 20, True, ex, st, lat=float(dl))
+            if k == cal_s: rej0, ref0 = GATE["rejects"], GATE_LOG.get("soop", 0)
+            if getattr(st, "slewing", False):
+                locked_while_slewing += ex.mode == "LOCKED"; kf_err = max(kf_err, abs(KF[0].x[0] - phi))
+            hist[k] = phi
+            phi += D - g * st.phc.f; edges[k + 1] = phi
+            if k % 30 == 0 and k > 30:
+                observe("soop", hist[k - 25] + 700.0 + rng.gauss(0, 60), 100.0, t_obs=clk.t - 25.0)
+            if trace is not None: trace.append((k, phi, ex.mode, getattr(st, "slewing", False), GATE["rejects"], GATE_LOG.get("soop", 0)))
+            if k > n - 60: tail.append(abs(phi))
+        out = dict(rejects=GATE["rejects"] - rej0, tail=max(tail), lws=locked_while_slewing, refused=GATE_LOG.get("soop", 0) - ref0,
+                   bias=KF[0].bias("soop"), kf_err=kf_err, mode=ex.mode, slew_refused=SLEW["refused"])
+    finally:
+        time, SLEW_AWARE = saved
+        KF[0] = None; GOOD.clear(); GATE.update(rejects=0, consecutive=0, last=None); GATE["pending"].clear()
+        REFUSED.clear(); GATE_LOG.clear(); LAST.clear(); INNOV.clear(); EDGES.clear(); CMD.clear()
+        SLEW.update(C=0.0, Cprev=0.0, active=False, start_t=None, end_t=None, last=None, refused=0)
+        with LOCK: STATE["loop"].clear(); STATE["loop"].update(saved_loop)
+    return out
+
+
+def _selftest_wholeloop_slew():
+    cases = [((0.4, 0.08, 0), {}), ((0.704, 0.256, 0), {}),           # fresh TM2, both gain sets
+             ((0.4, 0.08, 1), {}),                                     # the reader one edge behind for the whole run
+             ((0.4, 0.08, 1), {"catchup_at": 610})]                    # 12:17Z: one behind, then CATCHES UP mid-slew
+    for (kp, ki, delay), kw in cases:
+        r = _wholeloop_slew(True, kp, ki, delay, **kw)
+        assert (r["rejects"] == 0 and r["tail"] < 60 and r["lws"] == 0 and r["refused"] == 0 and abs(r["bias"] - 700.0) < 150
+                and r["kf_err"] < 2000 and r["mode"] == "LOCKED"), (kp, delay, kw, r)
+    bad = _wholeloop_slew(False, 0.4, 0.08, 1, catchup_at=610)
+    assert bad["rejects"] > 100 and bad["tail"] > 1e6, ("the old loop did not reproduce the stutter -- not discriminating", bad)
+    print(f"  X. WHOLE LOOP at the real night's numbers (13.9 ms, 530 ns/s drift, 100 ppm) through gate+KF+executive+steering,"
+          f" fresh / one edge stale / stale-then-caught-up: 0 gate rejects, converged <60 ns, never LOCKED while slewing, SoOP"
+          f" bias kept, 0 refusals; the OLD loop: {bad['rejects']} rejects, still {bad['tail']/1e6:.1f} ms off   PASS")
+
+
+def _selftest_spool_sweep():
+    """Retention must survive a restart: an orphaned non-keep IQ past TTL is removed from DISK; keep samples, files with
+    no sidecar, files inside TTL and every sidecar stay.  The old in-memory retention leaves the orphan (reproduced)."""
+    import tempfile
+    d = tempfile.mkdtemp(); day = os.path.join(d, "20261007"); os.makedirs(day)
+    def mk(name, keep, age):
+        iq = os.path.join(day, name + ".iq"); open(iq, "wb").write(b"x" * 100)
+        if keep is not None: json.dump({"keep": keep, "iq": iq}, open(iq[:-2] + "json", "w"))
+        t = time.time() - age; os.utime(iq, (t, t)); return iq
+    orphan = mk("a_ch19", False, 3600); kept = mk("b_ch19", True, 3600); fresh = mk("c_ch19", False, 10); nosc = mk("d_ch19", None, 3600)
+    m = RadioManager.__new__(RadioManager); m.spool, m.ttl, m.retain = d, 600.0, []
+    n, _ = m.sweep_spool()
+    assert n == 1 and not os.path.exists(orphan) and all(os.path.exists(p) for p in (kept, fresh, nosc, orphan[:-2] + "json")), n
+    print("  SW. spool retention from disk: an orphan past TTL removed; keep / no-sidecar / fresh / sidecars kept   PASS")
+    # DISK BUDGET: a fake filesystem at 90 % of 1000 blocks of 100 B, budget 80 %: the OLDEST raw goes first, until under
+    for i, age in enumerate((5 * 86400, 3 * 86400, 1 * 86400, 600)):
+        mk(f"k{i}", True, age)
+    class _St:
+        f_blocks, f_frsize = 1000, 100
+        @property
+        def f_bavail(self):                       # free space follows what is actually on disk in the temp spool
+            used = sum(os.path.getsize(p) for p in glob.glob(os.path.join(d, "*", "*.iq")))
+            return 1000 - (795 + used // 100)     # 795 blocks of other usage + the raw: 80.2 %, two 1-block raws over
+    m.budget_frac = 0.80
+    before = sorted(glob.glob(os.path.join(day, "k*.iq")))
+    nb, bb = m.budget_pass(statvfs=lambda _p: _St())
+    after = sorted(glob.glob(os.path.join(day, "k*.iq")))
+    left = {os.path.basename(p) for p in glob.glob(os.path.join(day, "*.iq"))}
+    assert nb == 2 and "k3.iq" in left and "k2.iq" in left and "k0.iq" not in left and "k1.iq" not in left, (nb, left)
+    assert all(os.path.exists(p[:-2] + "json") for p in before), "sidecars must survive their raw"
+    print(f"  SB. disk budget 80 %: removed the {nb} OLDEST raw (keep samples included) until under; newest kept; sidecars kept   PASS")
+
+
+def _selftest_disk_off_timing_path():
+    """MadHat 2026-10-07, profiled: every EXTINT stall was the reader blocked in EXTLOG.flush() behind SD writeback of the
+    spool.  Make the disk SLOW on purpose (each flush takes 1.5 s) and require the sample path to stay fast; then prove the
+    test discriminates by running the same samples with no writer (the old, synchronous path)."""
+    from bbgkf import BBGKalman as _K, Arm as _A
+    class _Slow:
+        def __init__(self): self.lines = []
+        def write(self, s): self.lines.append(s)
+        def flush(self): time.sleep(1.5)
+    saved = (EXTLOG[0], DISKW[0]); slow = _Slow()
+    with LOCK: saved_loop = dict(STATE["loop"])
+    try:
+        KF[0] = _K([_A("extint", 15.0, bias=False)]); ex = Executive(None)
+        GOOD.clear(); GATE.update(rejects=0, consecutive=0, last=None); GATE["pending"].clear()
+        EXTLOG[0] = slow; DISKW[0] = DiskWriter()
+        worst = 0.0
+        for i in range(4):
+            t0 = time.time(); _extint_sample(int(i % 3), 20, True, ex, None); worst = max(worst, time.time() - t0)
+        for _ in range(100):
+            if len(slow.lines) == 4 and DISKW[0].q.qsize() == 0: break
+            time.sleep(0.1)
+        assert worst < 0.2 and len(slow.lines) == 4, (worst, len(slow.lines))
+        DISKW[0] = None; t0 = time.time(); _extint_sample(0, 20, True, ex, None); sync = time.time() - t0
+        assert sync >= 1.4, sync                       # the old path blocks on the disk -- the failure, reproduced
+    finally:
+        EXTLOG[0], DISKW[0] = saved; KF[0] = None; GOOD.clear(); EDGES.clear()
+        with LOCK: STATE["loop"].clear(); STATE["loop"].update(saved_loop)
+    print(f"  DW. disk off the timing path: with every flush taking 1.5 s the sample path takes {worst*1e3:.0f} ms and all 4 "
+          f"lines land in order; the synchronous path takes {sync:.1f} s   PASS")
+
+
+def _selftest_gain_change_restore():
+    """Caleb, 2026-10-07: a gain change must be BUMPLESS by construction.  MadHat 12:15Z: ki 0.256 -> 0.08 re-read the
+    saved integral at the new ki and held 8,655 ppb against ~27,670.  Save at one ki, restore at another (and from an old
+    checkpoint with no 'hold'), and the held frequency must not move."""
+    sys.path.append(TOOLS); from tm2servo import PIServo
+    a = Steering.__new__(Steering); a.servo = PIServo(0.704, 0.256, initial_freq=27670.0)
+    for e in (12.0, -8.0, 3.0): a.servo.update(e, 1.0)
+    saved = {"freq": a.servo.freq, "integral": a.servo.integral, "hold": a.servo.hold_freq()}
+    for kp, ki in ((0.4, 0.08), (0.3, 0.05), (0.704, 0.256)):
+        b = Steering.__new__(Steering); b.servo = PIServo(kp, ki, initial_freq=0.0)
+        b.restore(saved["freq"], saved["integral"], saved["hold"])
+        assert abs(b.servo.hold_freq() - saved["hold"]) < 1e-6, (ki, b.servo.hold_freq(), saved["hold"])
+        c = Steering.__new__(Steering); c.servo = PIServo(kp, ki, initial_freq=0.0)
+        c.restore(saved["freq"], saved["integral"])                   # an OLD checkpoint, no 'hold'
+        assert abs(c.servo.hold_freq() - saved["hold"]) < 50.0, (ki, c.servo.hold_freq())
+    print(f"  Z. gain change across a restart is bumpless: held {saved['hold']:+.1f} ppb restored at ki 0.08/0.05/0.256   PASS")
+
+
+def _selftest_tm2_latency():
+    """Bob, 2026-10-07: the servo must not depend on WHERE in the second TIM-TM2 lands (baud rate, enabled messages).
+    (1) the stability model reproduces Caleb's derivation; the deployed gains pass the gain check, MadHat's old ones fail;
+    (2) a synthetic UBX-TIM-TM2 frame with a KNOWN edge time, read back through tm2_stream, gives the KNOWN latency."""
+    import struct as _st, os as _os
+    from tm2servo import tm2_stream, _ck, SYNC, tm2_edge_unix
+    assert abs(pi_max_root(0.704, 0.256, 0.0) - 0.548) < 0.01 and pi_max_root(0.704, 0.256, 1.0) > 1.0
+    assert abs(pi_max_root(0.4, 0.08, 1.0) - 0.751) < 0.01
+    w_new, at_new = gain_margin(0.4, 0.08); w_old, at_old = gain_margin(0.704, 0.256)
+    assert w_new <= GAIN_MAX_ROOT < w_old, (w_new, w_old)
+    # a frame for an edge at a known instant, timeBase 1 (GNSS) -> the 18 s leap must come off
+    edge = time.time() - 0.4321; gps = edge + 18 - 315964800
+    wn = int(gps // 604800); tow_ms = int((gps - wn * 604800) * 1000); sub = int(round(((gps - wn * 604800) * 1000 - tow_ms) * 1e6))
+    flags = 0x80 | 0x40 | (1 << 3)
+    pl = _st.pack("<BBHHHIIIII", 0, flags, 1, wn, wn, tow_ms, sub, tow_ms, sub, 20)
+    body = bytes((0x0D, 0x03)) + _st.pack("<H", len(pl)) + pl
+    r, w = _os.pipe(); _os.write(w, SYNC + body + _ck(body)); _os.close(w)
+    got = list(tm2_stream(r, 0.5)); _os.close(r)
+    assert len(got) == 1 and len(got[0]) == 7, got
+    lat = got[0][6]
+    assert 0.40 < lat < 0.50, lat
+    print(f"  Y. TM2 latency: a frame for an edge 432 ms ago reads {lat*1e3:.0f} ms; gains 0.4/0.08 worst root {w_new:.3f} "
+          f"over 0..{GAIN_DESIGN_LAT_S:g} s latency, MadHat's former 0.704/0.256 {w_old:.3f} (unstable from ~1 s)   PASS")
+
+
 def _selftest():
+    _selftest_spool_sweep()
+    _selftest_disk_off_timing_path()
+    _selftest_gain_change_restore()
+    _selftest_tm2_latency()
+    _selftest_wholeloop_slew()
     _selftest_gate_arms()
     _selftest_joint()
     _selftest_restart_in_window()

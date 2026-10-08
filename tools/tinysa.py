@@ -67,12 +67,19 @@ class TinySA:
             if self._lock: self._lock.__exit__(*exc)
         return False
 
-    def cmd(self, c, settle=0.35, quiet_s=6.0):
+    def cmd(self, c, settle=0.35, quiet_s=6.0, deadline_s=None):
+        # ABSOLUTE deadline as well as the quiet timer (Caleb, 2026-10-05): the quiet timer restarts on every byte, so a
+        # tinySA left mid-transfer by a killed run dribbled bytes with no prompt and held this loop -- and the lock -- for
+        # 30 min.  Raise instead; a wedged tinySA needs a power cycle, which no retry here can supply.
+        deadline = time.time() + (deadline_s if deadline_s is not None else max(30.0, 4 * quiet_s))
         self.p.reset_input_buffer()
         self.p.write((c + "\r").encode())
         time.sleep(settle)
         out, t0 = b"", time.time()
         while time.time() - t0 < quiet_s:
+            if time.time() > deadline:
+                raise TimeoutError(f"tinySA: no prompt after {c!r} within the deadline ({len(out)} bytes received) -- "
+                                   "likely wedged mid-transfer; power-cycle it")
             b = self.p.read(16384)
             if b:
                 out += b; t0 = time.time()
@@ -92,7 +99,8 @@ class TinySA:
         an opaque boolean-index error on an unrelated span.
         """
         import numpy as np
-        rows = self.cmd(f"scan {int(lo)} {int(hi)} {int(points)} 3", settle=0.6, quiet_s=quiet_s)
+        rows = self.cmd(f"scan {int(lo)} {int(hi)} {int(points)} 3", settle=0.6, quiet_s=quiet_s,
+                        deadline_s=60.0 + 0.4 * int(points) + 2 * quiet_s)
         f, v = [], []
         for l in rows:
             p = l.split()

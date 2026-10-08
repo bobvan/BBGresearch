@@ -44,6 +44,8 @@ on the same device:
 
     listGains()  -> ('IFGR', 'RFGR')     IFGR 20..59 dB, RFGR 0..9 (LNA state)
     getGainRange() -> 0..48              an aggregate "gain", higher = MORE gain
+    ⚠ MEASURED 2026-10-07 (Caleb, SoapySDRPlay3 on MadHat): getGain() READ BACK 0 at IFGR 20/RFGR 0 and 39 at
+    IFGR 59, i.e. it behaves as a REDUCTION on this build -- the line above is wrong here. Trust IFGR/RFGR and the data.
 
 So a larger IFGR is LESS signal and a larger overall gain is MORE signal.  A
 compression sweep written against the wrong one runs backwards and produces a

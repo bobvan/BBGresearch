@@ -80,3 +80,25 @@ over n = 195–3125. Two instruments sharing nothing downstream of the pad, agre
 slope.** A slope measured the same way by two different front ends is attributable; a slope
 measured once against an uncalibrated source is not. The noise source remains the right tool for
 the notch question, which no comb can answer.
+
+## 2026-10-06: the source's own spectrum, now separable (TimeHat, tinySA characterised the day before)
+
+Source → pad A (30.00 dB) → 10 dB (10.11) → tinySA, RBW 100 kHz, attenuator 0, 1–1000 MHz in 50 MHz × 401-point chunks; read source
+ON and OFF (`~/combprove/noisescan-*.json`, TimeHat). ON sits **20–36 dB above the tinySA's own floor** at every band, so floor
+subtraction changes nothing. Corrected for the tinySA's response (the clean 1.25 MHz PEROUT ladder,
+`2026-10-05-tinysa-shape-from-a-1mhz-perout-square.md`), relative to 1–50 MHz:
+
+| MHz | 75 | 125 | 175 | 275 | 375 | 475 | 575 | 675 | 775 | 875 | 975 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| source (dB) | −4.4 | −5.9 | −7.4 | −8.5 | −10.7 | −11.1 | −11.9 | −11.2 | −11.0 | −8.2 | −5.2 |
+
+- **≈ −9 dB/decade from 75 to 425 MHz** (where the tinySA is flat to ~±1 dB) — gentler than the −12.8 dB/decade of 09-24 through a
+  different chain. Density at the tinySA ≈ −122 dBm/Hz at 300 MHz (±2 dB detector convention), i.e. ≈ −82 dBm/Hz at the source.
+- **A discrete −37 dBm tone at 2.25 MHz** (29 dB over that chunk's median; −93 dBm with the source OFF) — the source's own,
+  plausibly its switching regulator. Matters for HF receivers only.
+- **The apparent RISE above 700 MHz is not the source.** A noise diode does not rise; the likelier reading is that part of the
+  PEROUT ladder's roll-off above 450 MHz was the PEROUT's edge rate, not the tinySA, so correcting for it over-corrects. Two sources
+  now bound the tinySA's roll-off at 1 GHz between ≈ −3 dB (source flat above 500 MHz) and −9 dB (all of it the tinySA). **Working
+  trust: tinySA absolute ±1 dB below 450 MHz, ±3 dB from 450 MHz to 1 GHz.**
+- The "uncalibrated, notch check only" verdict above is relaxed: below 450 MHz the source's shape is now KNOWN to ~±1 dB. Within any
+  2 MHz capture its slope is < 0.1 dB, so it is a flat source for an SDR's passband shape.

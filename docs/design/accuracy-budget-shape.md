@@ -15,6 +15,9 @@ GNSS receiver + antenna whose delays are vendor-stated, not NMI-measured. A 10 n
 | term | regime | rough size | what pins it |
 |---|---|---|---|
 | GNSS transfer standard: receiver + antenna + cable delay, uncalibrated by an NMI | all | 5–10 ns absolute | datasheet delays; a common-view comparison with a second unit bounds the *difference*, not the absolute |
+
+*(2026-10-06: the per-site fixed-delay terms behind this row and the other absolute-calibration terms, each marked known/unknown with how to measure it: [`fixed-delay-inventory.md`](fixed-delay-inventory.md).)*
+
 | EXTINT / TIM-TM2 quantisation | all | 8 ns tick → 2.3 ns rms per sample, averages down | measured (`extts-quantization-floor`, downgraded as *our* floor) |
 | PHC servo residual | all | ~5 ns (tm2servo 5.2 ns when running; ts2phc similar) | measured on the bench |
 | PTP wire transfer to a client | all | ≤10 ns (the reason the old target was 10) | Bob's judgement; not yet measured end-to-end here |

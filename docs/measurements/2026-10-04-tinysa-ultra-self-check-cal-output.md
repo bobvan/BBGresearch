@@ -77,3 +77,5 @@ its by-id name and takes the registry lock `tinysa` by name.
 - Above ~300 MHz its readings carry a roll-off of unknown attribution, up to ~9 dB at 870 MHz; **E7's UHF decade
   needs a second front end**. The 09-24 steepening (two instruments, n = 195–351) stands; its tinySA-only extension
   to n = 3125 carries ≤ ~1.7 dB of possible instrument bias.
+
+*Records note, 2026-10-07: the MadHat `~/combprove/` file cited on this page was moved off MadHat's SD card to `gt:~/bbg-archive/madhat-home/combprove/`, verified identical by a full sha256 manifest.*

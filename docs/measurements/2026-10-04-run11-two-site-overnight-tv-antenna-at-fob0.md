@@ -1,5 +1,8 @@
 # run11 — two-site overnight #2: a TV antenna at FoB0, and seven channels with the field sync at BOTH sites
 
+> ⚠ *FoB0 feed now UNKNOWN — amended 2026-10-08.* Bob, asked directly, can't reconstruct what fed MadHat's dongle on 10-04 (run11, NANO1) or 10-05 (run12 / BBG3 first light). His later statement (relayed by the lead) is that NANO1 on MadHat was on the **VOR dipole or a 50 Ω load** the whole time it was plugged in, and that the single TV antenna fed nothing; his 10-05 statements were "the UHF TV antenna" for BBG3 and then "moved indoors, through a window at a dense tree". These cannot all hold. **What stands is measured:** the levels, ADC peaks and detections on this page. **What is withdrawn as recorded fact:** any statement of which antenna or feed they were taken through — including the "indoors / window / tree" explanation of the ~10 dB weaker UHF, which is now one candidate among several (the dipole would also do it). Read every FoB0 antenna row here as *unknown*.
+
+
 **2026-10-04 01:40:00Z → 12:00Z, both hosts from one UTC boundary.** Survey (measuring agent). Confidence **measured**
 unless marked. run10 (`2026-10-03-run10-two-site-overnight.md`) found FoB0's VOR dipole starved the PN511 correlator on
 every channel; Bob put the **TV antenna** on MadHat's combiner port at ~01:05Z. This is the result.

@@ -45,6 +45,8 @@ E6b's duty as a controlled variable; E9's delay tempco; and the pad role-swap as
 below map as: E1/E1b = Phase 2 (+ the tinySA as the second instrument), E6 = Phase 3, E3 = Phase 5, E5 = Phase 4
 generalised. **Wiring for every session is Phase 2/3/5's**, with the instruments added.
 
+⚠ **E1b AMENDED 2026-10-04 (Caleb, measured):** the JDS8000 generator's 32 kHz square carries even harmonics within 3 dB of its odds by 10 MHz — real lines, the generator's own, not a fixed edge time — where the PEROUT's are ~37 dB down. It **cannot serve as the known-edge reference**; at 32 kHz the PEROUT is the cleaner square by ~30 dB. The generator stays as a LEVEL reference (amplitude linear to 0.04 dB) and the comparison runs the other way: the PEROUT's HF even/odd measured on the tinySA as a third analyzer. `2026-10-04-e1b-a1-generator-32khz-square-is-a-worse-comb-than-the-perout.md`.
+
 ## 1. Reproducibility protocol — applies to every experiment below, no exceptions
 
 1. **Establish, then prove** (RULE 2 then RULE 1): `require_signals.establish()` once at session start; pins read and
@@ -145,12 +147,13 @@ dongle, against the DS3231 on the HAT stack and, when fitted, a sensor on the in
 own temperature, so the slope is per degree *at the sensor* until a sensor sits on the part. Cheap — it is a logging
 run, not a bench day — and it is the term that decides whether the 20 ns target survives a day of attic weather.
 
-**Second correction the E(τ) page forced into this plan:** the receiver-delay calibration's *absolute* uncertainty
-today is **~30 ns, not 3**: the 2.6–3.3 ns is the scatter between two methods sharing one reference, while the
-independent reproduction with a different script and pulse spread +1770.7 / +1795.8 / +1800.5 ns against +1767.2.
-E5 must therefore carry a **cross-method step**: the same DDC delay by hardware-timestamp-vs-comb-and-pulse AND by the
-independent pulse route on the same captures, with the ~33 ns disagreement resolved or bounded before any E(τ) uses
-a calibrated delay. A floor inherited from the consistency check would understate E by 10×.
+**Second correction the E(τ) page forced into this plan — WITHDRAWN 2026-10-05 (Bob).** It said the receiver-delay
+calibration's absolute uncertainty was ~30 ns, from four readings of the X310 DDC delay spread +1767.2 / +1770.7 / +1795.8 /
++1800.5 ns (`folding-a-pulse-against-absolute-time.md`), first framed as a cross-method disagreement. All four located the
+**same pulse, the M600 PPS**, whose known 30–50 ns two-level misbehaviour (`lab-references`, the reason it was retired)
+accounts for the spread. **The X310 rung's floor is the 1–3 ns repeatability**, as the E(τ) page now says. E5 keeps its
+cross-method step as ordinary practice, and the GNSSDO+ PPS with both scripts on the same captures is a cheap confirmation,
+**not a gate**.
 
 ### E1b. The function generator as a known square — the third opinion on the envelope and the edge
 
@@ -233,3 +236,17 @@ It does not design the shaping network; it measures what the network must do. It
 produces the per-receiver gap table from which the choice is arithmetic. And it does not touch time: every
 measurement here is a level or a response, and the timing budget (δ, f_m, f_sb, group delay) is already in the
 record under its own rules.
+
+## Added 2026-10-06: per-receiver GNSS plant delay (from the lead's bbgld bring-up)
+
+bbgld on NewHat (u-blox F9T) sees a PHC frequency change in TIM-TM2 **two samples later** than bbgld on MadHat (X20P) does. That is a
+per-RECEIVER servo plant characteristic — the delay between steering the PHC and the receiver's timestamp of it — and it sets the
+loop's achievable bandwidth and stability margin. It belongs beside the per-dongle tables as a per-GNSS-receiver entry: measure it
+as a step response (a known frequency step, read the TIM-TM2 lag) on each receiver model, record it with the firmware and message
+rate. Not yet scheduled; owner Caleb.
+
+## Status of the same-source dongle comparison (2026-10-06)
+
+BBG3 and BBG2 done through one path (`2026-10-06-bbg3-same-source-vhf-uhf-gain-and-noise-figure.md`); BBG1 has direct-sampling
+clip/floor and a tuner gain table. **NANO1 waits**: it is FoB0's only receiver for the lead's FoB0/FoB1 PN511 overnight; free
+after the lead pairs the morning sessions, Bob's call.

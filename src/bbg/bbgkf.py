@@ -195,6 +195,20 @@ class BBGKalman:
         for i in self.path_index.values():
             P[i][i] += Q_PATH*T
 
+    def reanchor(self, phase_ns, rate_ppb, sd_phase_ns, sd_rate_ppb):
+        """Set phase and frequency from a direct measurement, leaving every bias state alone (2026-10-07).  For a SLEW:
+        the PHC's frequency is being commanded tens of ppm away from its natural rate, which this model has no control
+        input for, so its prediction would lag by up to the slew rate per second.  Biases are arm-minus-phase and stay
+        valid; the cross-covariances between the clock and the biases are zeroed, because the clock state is now a
+        measurement, not an estimate built from those arms."""
+        n, x, P = self.n, self.x, self.P
+        x[0], x[1] = float(phase_ns), float(rate_ppb)
+        for i in range(n):
+            for j in (0, 1):
+                if i not in (0, 1):
+                    P[i][j] = P[j][i] = 0.0
+        P[0][0], P[1][1], P[0][1], P[1][0] = sd_phase_ns ** 2, sd_rate_ppb ** 2, 0.0, 0.0
+
     def update(self, arm_name, z_ns, sigma_ns=None, age_s=0.0):
         """Fold in one measurement.  Returns (innovation, innovation_sigma).
 

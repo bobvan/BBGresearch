@@ -23,15 +23,15 @@
    "kind": "rtl",
    "lock": ".radio-rtl-BBG1.lock",
    "direct_branch": 2,
-   "direct_branch_basis": "assumed: matched pair/same model as BBG0; not independently branch-tested",
+   "direct_branch_basis": "MEASURED 2026-10-05 adcsweep on TimeHat with a 5 MHz / -38.0 dBm stimulus (generator via pad B 29.84 dB): direct=2 LIVE at 4.5/5.0/5.5 MHz (55-57 codes, ~40 LSB rms, peak 0.34 FS), stuck at 3/7/10 (outside the DDC passband); direct=1 stuck at every tune. (Before: assumed from BBG0.)",
    "desc": "RTL-SDR Blog (2026), matched pair with BBG0. Direct-sampling capability as BBG0 -- see that entry."
   },
   "rtl-BBG2": {
    "kind": "rtl",
    "lock": ".radio-rtl-BBG2.lock",
    "direct_branch": 2,
-   "direct_branch_basis": "assumed: RTL-SDR V3, Q branch per model (direct-sampling variant)",
-   "desc": "RTL-SDR V3 (2022) -- unplugged 2026-09-15. Better for marginal direct-sampling work (6 dB more comb, cleaner control) but NOT uniquely capable: BBG0 measured +40.0 dB comb ON/OFF and 0.998 fringe coherence in direct sampling. It is the tuner bypass, not the vintage."
+   "direct_branch_basis": "MEASURED 2026-10-06 01:13Z TimeHat: adcsweep with the 1.25 MHz PEROUT comb as stimulus -- direct=2 LIVE at 3.75/5/6.25/10 MHz (67/13/59/11 codes), direct=1 stuck at every tune. (Was 'assumed: RTL-SDR V3, Q branch per model'.) Read back on TimeHat 2026-10-06: R820T, product 'RTL2838UHIDIR' (same string as BBG1); used for direct sampling at 10 MHz in Sept (injector-level-budget) so a branch is wired, but WHICH one is not recorded -- measure with a stimulus (adcsweep + generator), never infer from BBG1",
+   "desc": "RTL-SDR V3 (2022) -- unplugged 2026-09-15. Better for marginal direct-sampling work (6 dB more comb, cleaner control) but NOT uniquely capable: BBG0 measured +40.0 dB comb ON/OFF and 0.998 fringe coherence in direct sampling. It is the tuner bypass, not the vintage. | Back in service on TimeHat 2026-10-06 (serial read back): characterised -- see docs/measurements/2026-10-06-bbg3-same-source-vhf-uhf-gain-and-noise-figure.md."
   },
   "usrp": {
    "kind": "uhd",
@@ -80,9 +80,9 @@
    "desc": "RTL-SDR Blog V4 CLONE (Bob, 2026-10-03: 'Chinese clone, calling itself V4'; EEPROM says RTLSDRBlog / Blog V4; tuner Rafael R828D, so V4 architecture -- HF via the upconverter, not direct sampling, if it is a faithful clone). Serial burned BBG3 on MadHat 2026-10-03. direct_branch DELIBERATELY ABSENT until the ADC-liveness sweep says: birdies.py refuses to guess.",
    "direct_branch_basis": "measured 2026-10-03 by ADC-liveness sweep (tools/adcsweep.py, 2.048 MS/s, 0.5-14 MHz): BOTH direct branches read the unwired signature (1 code, 0.71 LSB rms, peak 0.0055) from 2 MHz up, a few codes at 0.5-1 MHz -- bit-identical to BBG0's known-unwired I branch. V4 architecture: HF is via the upconverter in TUNER mode (librtlsdr 'RTL-SDR Blog V4 Detected'); tuner-mode only, direct sampling unusable",
    "direct_branch": 0,
-   "hf_tuner": "tunes",
+   "hf_tuner": true,
    "note": "hf_tuner: V4 architecture, HF through the upconverter in tuner mode (Caleb, ADC-liveness sweep 2026-10-03); bbgld places HF tunes on it with direct=0",
-   "hf_tuner_basis": "LEVEL 'tunes' = ARCHITECTURE + DRIVER, not yet a received signal; flip to true when combprove hears the comb at 5/10 MHz through the tuner (Caleb, 2026-10-04): R828D + V4 EEPROM strings, librtlsdr 'RTL-SDR Blog V4 Detected'; in the terminated baseline the driver ACCEPTED tuner-mode tunes at 5 and 10 MHz and returned input-referred spurs there (5.48, 9.96 MHz), which a plain R820T path cannot do -- the upconverter engaged. HF RECEPTION through it is unproven until the comb is seen at 5/10 MHz in tuner mode (next test when BBG3 is back on a bench)."
+   "hf_tuner_basis": "LEVEL true since 2026-10-05 02:0xZ (Survey, nightscan first light on MadHat, TV antenna on the watermark divider): comb lines on the 64 kHz raster +32/+30/+28/+24 dB over median (1 kHz RBW) at 5/7.5/10/12.5 MHz through the V4 upconverter, +36.2 dB on/mid at 162.475 MHz; off-air AM 1380 kHz +56 dB. Earlier basis: LEVEL 'tunes' = ARCHITECTURE + DRIVER, not yet a received signal; flip to true when combprove hears the comb at 5/10 MHz through the tuner (Caleb, 2026-10-04): R828D + V4 EEPROM strings, librtlsdr 'RTL-SDR Blog V4 Detected'; in the terminated baseline the driver ACCEPTED tuner-mode tunes at 5 and 10 MHz and returned input-referred spurs there (5.48, 9.96 MHz), which a plain R820T path cannot do -- the upconverter engaged. HF RECEPTION through it is unproven until the comb is seen at 5/10 MHz in tuner mode (next test when BBG3 is back on a bench)."
   },
   "rtl-NANO1": {
    "kind": "rtl",
@@ -97,6 +97,20 @@
    "kind": "generator",
    "lock": ".radio-fgen.lock",
    "desc": "Koolertron 60 MHz dual-channel DDS function generator (FY6900-60M class): square <=7 ns edge, duty 0.01-99.99 % in 0.01 % steps, sine to 60 MHz, AM/FM/PM/PWM; USB-serial CH340 (1a86:7523) at /dev/serial/by-id/usb-1a86_USB_Serial-if00-port0, ASCII protocol 115200 (UVE/RMF/WMF/WMA/WMD). NOT a receiver -- a SOURCE; hold it for the duration of any run whose levels depend on its setting, since a setting is state. Plugged into MadHat 2026-10-04 11:34Z in the TICC's port (Bob). docs/reference/lab-instruments.md"
+  },
+  "pluto-03df67c2": {
+   "kind": "pluto",
+   "lock": ".radio-pluto-03df67c2.lock",
+   "resource": "usb:0456:b673 serial=03df67c2125326153ed76fca1a4b3e0d26 / ip:192.168.2.1 (RNDIS, TimeHat eth2 192.168.2.10)",
+   "desc": "PlutoSDR clone, 'Rev.B (Z7010-AD9363A)', firmware v0.39-dirty (clone vendor build 2025-10-09, UTC+8). Two USB ports: CH340 console UART + the ADI gadget (iio + RNDIS + mass storage).",
+   "range": "RX 70 MHz - 6 GHz, TX 46.9 MHz - 6 GHz since 2026-10-06 02:33Z via U-Boot attr_name=compatible attr_val=ad9364 (AD9363A spec is 325 MHz - 3.8 GHz; extended range runs the chip outside its datasheet). REVERT: fw_setenv attr_val ad9363a (or fw_setenv attr_name / attr_val with no value), reboot.",
+   "traps": "gain_control_mode defaults to slow_attack (AGC) -- set manual before any level work; xo_correction 40000000 (untrimmed, +/-200 ppm settable); SSH host keys regenerate every boot (RAM rootfs) -- do not pin them; draws enough current to trip TimeHat's 3 A supply (21:24:18 over-current on all ports)"
+  },
+  "rx888-04BE": {
+   "kind": "rx888",
+   "lock": ".radio-rx888-04BE.lock",
+   "resource": "usb 04b4:00f3 (FX3 DFU) / 04b4:00f1 (running), FX3 serial 0000000004BE; SoapySDR driver=SDDC",
+   "desc": "RX-888 MkII (FX3 + 130 MS/s ADC; HF direct + R828D VHF). History: MadHat 09-27 dropped off the bus even in DFU with usb4-port1 SuperSpeed config errors; TimeHat 10-05/06 firmware upload OK then never re-enumerated, same config error. docs/reference/rx888-mkii.md, lab-instruments.md."
   }
  }
 }

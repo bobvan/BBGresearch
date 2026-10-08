@@ -1,5 +1,8 @@
 # run12 — two-site overnight #3, the first time-synced one: BBG3 at FoB0, same 63-tune plan on both hosts, captures within seconds
 
+> ⚠ *FoB0 feed now UNKNOWN — amended 2026-10-08.* Bob, asked directly, can't reconstruct what fed MadHat's dongle on 10-04 (run11, NANO1) or 10-05 (run12 / BBG3 first light). His later statement (relayed by the lead) is that NANO1 on MadHat was on the **VOR dipole or a 50 Ω load** the whole time it was plugged in, and that the single TV antenna fed nothing; his 10-05 statements were "the UHF TV antenna" for BBG3 and then "moved indoors, through a window at a dense tree". These cannot all hold. **What stands is measured:** the levels, ADC peaks and detections on this page. **What is withdrawn as recorded fact:** any statement of which antenna or feed they were taken through — including the "indoors / window / tree" explanation of the ~10 dB weaker UHF, which is now one candidate among several (the dipole would also do it). Read every FoB0 antenna row here as *unknown*.
+
+
 **2026-10-05 02:40:00Z → 12:00Z (planned).** Survey. **STATUS: RUNNING — this page was written at 05:30Z; accounting and results
 are added after the run ends.** Confidence **measured** unless marked. Bob's asks (2026-10-05 ~01:40Z): BBG3's MF/HF performance
 (first light: `2026-10-05-bbg3-first-light-mf-hf-through-the-v4-upconverter.md`) and *"a few time-sync'd runs between FoB0 and FoB1."*

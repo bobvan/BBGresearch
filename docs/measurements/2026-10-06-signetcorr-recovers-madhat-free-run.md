@@ -73,3 +73,50 @@ both visible in the dense EXTINT log (`applied_ppb` 29,538.97 against the held 2
 free-run, including the drift table above, must treat those two instants as ~2 µs steps, not free-run behaviour. The
 executive now enters CALIBRATING straight from STARTING (selftest U). The 18:51:31Z restart went straight in, with
 nothing steered.
+
+## Amendment 2026-10-07 (lead) — the live-*b* check could not settle the −668 ns, and why
+
+The plan was to compare MadHat's *b*, learned live after re-lock, against the pre-noon seed used above. **Measured** (live
+minus seed, wrapped mod 15.625 µs; the *b* values themselves stay private): ch19 **−6,457 ns**, ch24 **+5,426**, ch33
+**−180**. That is no common shift.
+
+**Most of it is the sites' own same-slot difference moving.** MadHat − NewHat PN511, per channel, 10-06 06:00–11:28Z
+against 10-07 03:30–09:00Z (both clocks locked in both windows, n = 82–83 slots each) changed by ch19 **−5,818**, ch24
+**+5,881** and ch33 **−83 ns**. Taken off the *b* change, that leaves −639 / −455 / −97 ns. That remainder is in the range
+of the −668 ns but **not attributable**: three channels, a 540 ns spread.
+
+**The ~5.9 µs steps are most likely PN511 MULTIPATH MODE FLIPS.** Before noon on 10-06, with no receiver re-open
+anywhere, ch24's MadHat − NewHat difference alternated by −12 / +10 samples every ~20 min. That is the documented FoB0
+ch24 echo, an off-air path ~6 µs late that wins some sessions. ⚠ A first reading of these steps as "±12 samples (5.859 µs)
+at a receiver re-open" is **retracted**: 12 samples ≈ 6 µs is the echo delay seen on the fold's whole-sample grid, and the
+steps occur without any re-open.
+
+**Consequence:** a live *b* (a circular median) can sit on either path, and so can a seed. Comparing a *b* across days
+compares path choices as much as clocks.
+
+**What would settle it:** a fold that takes the EARLIEST significant peak (the direct path) rather than the strongest, so
+the mode cannot flip; then repeat the free-run recovery. Queued.
+
+### Second amendment, same day — the "multipath mode flip" reading is withdrawn too
+
+**Survey measured the folded PN511 delay profiles directly:** 18 NANO1 captures at FoB0 and 9 BBG0 captures at FoB1 on
+10-06 afternoon, ±80 samples around the main peak. **Nothing comes within 18 dB of the main peak.** The only stable
+structure (+34 and +70 samples, −18 to −22 dB) sits at the same delay for stations on different towers and at both
+sites, so it is the correlator's own sidelobes. There is no candidate second path for a flip.
+
+**My own follow-up (measured)** turns away from the sky as well:
+- The offset slots in the "before" window are **spread over all five slot phases**, so they are not schedule-locked.
+- Their sizes **scatter** (+13, −7, +16, −12, −15, −9, +8 samples), so they are not one delay.
+- In each slot, **MadHat's own y** jumps more than 2.5 µs from its neighbours (19/46, 10/25, 6/20 per channel) while
+  NewHat's almost never does (3, 0, 0).
+
+The "before" window (10-06 01:30–11:28Z) **predates the epoch gate** (12:50Z), the gate that now refuses sessions whose
+ep0/ep1 sample-rate fits disagree. Such sessions misplace arrivals by microseconds. **So the baseline of the comparison
+was itself contaminated**, and the per-channel "changes" (−5.8 / +5.9 / −0.1 µs) are not interpretable.
+
+**Status:** the −668 ns stays open. A valid check needs epoch-gated data on both sides of any comparison and an
+unchanged reference site. No fold change is supported by these data. Survey's two cautions for any future
+earliest-peak rule stand: gate it against the strongest peak (she sees a −53-sample precursor at −22 to −25 dB on ch33
+at FoB1), and beware a blocked direct path at FoB0, which looks through a window at a tree.
+
+*Correction, 2026-10-08 (Bob): the "FoB0 antenna looks through a window at a tree" premise above came from a stale state record. MadHat's NANO1 has been on the **VOR dipole** (or a 50 Ω load) since it was plugged into MadHat; the directional TV antenna fed nothing. The blocked-direct-path caution therefore has no known instance at FoB0.*

@@ -422,6 +422,27 @@ steering) rather than the steering alone. **Also measured in the same rows:** on
 FULL sample later, not under one as selftest O assumes. That is the regime where kp 0.704 showed the ~1.2 µs
 slew↔PI bounce below.
 
+**MEASURED 2026-10-07, after the interim 4 ppm:** MadHat slewed 13 → 0 ms at ~3.95 µs/s with **zero** gate rejects and
+handed over at **02:55:03Z** ("learned drift trim +391.4 ppb"; the PI settled near hold + ~480 ppb). The ~1.2 µs
+handover bounce did **not** appear: phase sd 5.7 ns, max 35 ns over the next 600 s, LOCKED. NewHat, power-cycled at
+01:55Z, re-acquired the same way (trim −81.2 ppb, LOCKED 02:06:43Z). The drift trim has now worked on both hosts.
+
+**FIXED 2026-10-07 (`deploy/2026-10-07a`, both hosts; MadHat back to 100 ppm).**
+- **The gate** judges the phase minus the commanded motion (g·Σ(applied − hold)) under both delay hypotheses.
+- **The KF** follows EXTINT while slewing (`reanchor`; bias states untouched), since it has no control input.
+- **SoOP observations** describing the clock during a slew or within 120 s after are refused quietly, with no re-acquire
+  streak.
+- **The executive** is told "far" before the first slew sample and stays ACQUIRING while slewing.
+
+**Selftest X** drives bbgld's own sample path at the real night's numbers. The old loop gives 895 rejects, stays
+14.1 ms off, and corrupts the arm's bias. Two lessons about the test itself:
+- **A 20 ppm drift let the OLD code pass,** because a steep EXTINT history inflates the gate's MAD past a 100 µs step. A
+  test of a gate must use the drift that makes its floor bind.
+- **Hysteresis on slew entry was tried and reverted.** It turned kp 0.704 at one sample of delay from a bounded 1.1 µs
+  bounce into divergence, because the slew re-entering at 1 µs is the safety net for a PI the plant model calls unstable.
+
+**Not yet proven on hardware at 100 ppm:** that waits for the next free-run.
+
 **The comb moves with the slew (Caleb).** The slew is frequency-only (`ADJ_FREQUENCY`; nothing in bbgld calls
 `step_ns`), so both pins and the comb epoch survive. But SDP1 is frequency-mode and follows `adj`, so every comb line moves
 by adj × f: at the 100 ppm limit that is ~52 kHz at 521 MHz, close to a full line spacing. `f_m` and its M·f_m
@@ -443,6 +464,66 @@ Stepping is right in its place, e.g. after a full time-source outage or an NTP-o
 
 Band edges, rates and the step permission are policy keys with reasonable defaults, re-read like `slew_limit_ppb`. And
 bbgld must not report LOCKED while slewing.
+
+## 15. Never count samples: index everything by the edge's OWN time (2026-10-07, measured on MadHat)
+
+**Bob's requirement:** the servo must not depend on where TIM-TM2 lands within the second. A baud-rate change or a
+change to the enabled message set moves it. Every edge now carries `tm2_latency_ms`, the read time minus the edge time
+TM2 itself reports (wnR/towMsR, 18 s leap off for timeBase GNSS). The first hour of that column overturned two
+assumptions.
+
+**The "plant delay" was a stale reader.**
+- After every restart MadHat's reader ran **one message behind** for ~10 s (latency 1,028 ms), then caught up at the
+  next 10 s read-window boundary (29 ms). The 00:00Z rows' "full-sample delay" (§14) was most likely this, not the PHC.
+  That reconciles it with Caleb's root argument: at a full sample of delay kp 0.704 cannot hold 5.5 ns.
+- At 12:24:13Z the reader **stalled ~4 s**, and three queued edges arrived 4.3 / 1.2 / 0.4 s late with correct phases.
+- **Root cause of the stale start: open.**
+
+**What failed, in order, on hardware:**
+- The sample-counting slew gate (two delay hypotheses, 07a) rejected the 199 µs catch-up mid-slew.
+- A gain change exposed the **servo restore**: the checkpoint's integral was re-read at the new ki (0.256 → 0.08), so
+  MadHat held 8,655 ppb against ~27,670 and ran ~19 µs/s away for ~2 min. The restore now carries the held frequency.
+- With time-indexing in place, two **ticker** bugs surfaced that the simulation could not see, because it never ran
+  the 1 Hz ticker:
+  - the re-anchor path did not refresh EXTINT's age (→ HOLDOVER after 10 s);
+  - the ticker's hold wrote the PHC without recording it in the command history.
+
+**The fix (`deploy/2026-10-07e`):** a timestamped command history, `_cmd_displacement(t_edge)`. The gate subtracts the
+commanded motion at the EDGE's instant, the KF observes EXTINT at `t_obs = t_edge`, and the slew re-anchor projects a
+stale edge through the history. Every PHC write is recorded at its one choke point, and selftest X runs the real
+`tick_once`.
+
+**Proven on hardware, 12:23:08–12:23:36Z MadHat:** 1.49 ms closed at 100 ppm in 28 s, zero rejects, drift trim
+−473 ppb, 13 arm observations held off, LOCKED only after the slew ended, then sd 14.5 ns.
+
+**Gains (Bob):** both hosts are now on kp 0.4 / ki 0.08. Worst closed-loop root is 0.903 for any TM2 latency 0–1.5 s,
+and the loop stays stable to 2 s. 0.704/0.256 is unstable from ~1 s, and the linuxptp default 0.7/0.3 from ~0.9 s.
+bbgld logs the worst root at startup and warns above 0.95; latency over 1 s is alarmed.
+
+## 16. The timing path must never touch the disk (2026-10-07, profiled on MadHat)
+
+**Symptom:** the TM2 reader stalled 2–13 s about 45 s into each 240 s pn511 slot. MadHat measured 8.6/h overnight and
+~22/h after the 12:23Z restarts, three of them long enough for HOLDOVER.
+
+**Profile:** py-spy `--nonblocking` dumps every 0.5 s across two slots. In 4 of 4 stalls the reader sat in
+`EXTLOG.flush()`, the dense log's one-line append. bbgld's high CPU (the repricer) was real but innocent. The timing
+explains the 45 s: the slot's 41 MB of IQ is written to the spool at slot+12 s, the kernel writes it back after
+`dirty_expire` (30 s), and on ext4 ordered mode the append's journal commit waits behind that writeback.
+
+**Fix (`deploy/2026-10-07f`):** a `DiskWriter` thread with a bounded queue, which drops and counts rather than ever
+blocking. The dense-log line and the checkpoint's file write go through it. Selftest DW makes every flush take 1.5 s:
+the sample path takes ~0 ms and the old path 1.5 s.
+
+**MEASURED after:** MadHat 0 gaps > 1.6 s in 28 min (TM2 latency p50 32 ms, max 47), NewHat 1 (2.0 s, with no late
+message: one TM2 missing, not a stall), no HOLDOVER on either.
+
+**Rule:** anything on the timing path that can wait on a device (disk, a full pipe, a lock held by a slow thread) moves
+to a queue.
+
+**Found on the way:** MadHat's SD card is at **99 %**. The spool's expiry list lived only in memory, so each bbgld
+restart orphaned up to TTL of non-keep raw: 1,095 files, 5.1 GB. The deliberate keep samples (4.4 GB) have no budget at
+all. `sweep_spool` (retention from disk, by each sidecar's own `keep`) is committed. **Its deploy waits on Bob,**
+because its first sweep removes the 5.1 GB.
 
 ## What to KEEP from `tm2servo` — the parts that earned their place
 
