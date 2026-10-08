@@ -11,6 +11,7 @@ answer to change.
 | [why-bps-is-television.md](why-bps-is-television.md) | Why a broadcast timing standard landed on television rather than radio — the economics, not the physics |
 | [injector-rev2-bringup-and-acceptance.md](injector-rev2-bringup-and-acceptance.md) | Pre-registered bring-up and acceptance tests for injector rev 2.1, each made to fire on a constructed failure first; the deaf-receiver requirement on bbgld |
 | [hat-and-injector-architecture.md](hat-and-injector-architecture.md) | Block diagrams and interface spec for the prototype HAT (i210, TCXO, PoE+, GNSS on UART, buffered PEROUTs) and injector board (per-leg DSAs, SDR clock, dual-arm LF SDR) |
+| [lf-receiver-buy-not-build.md](lf-receiver-buy-not-build.md) | Buy, don't build the LF SDR (Bob): the ES100 is a WWVB decoder with no I/Q path (useful as a site meter); shortlist of bought LF SDRs; what a bought receiver changes for the injector and clocking |
 | [lf-sdr-poc-tests.md](lf-sdr-poc-tests.md) | Proposed PoC tests for the LF SDR (TIA + PHC-clocked ADC): contiguity, PHC grid, the 8 ns tick in an ADC clock, TIA delay, WWVB, coexistence |
 | [poc-clock-review-for-hardware.md](poc-clock-review-for-hardware.md) | The FoB0/FoB1 PoC clock record read for what it requires of the HAT and the injector board |
 | [hardware-record-review.md](hardware-record-review.md) | What exists under `hw/`, what is stale, the datasheet-checked defects, and Bob's 2026-10-07 board decisions (i210; injector board + TimeHAT-form HAT; LF SDR = TIA + PHC-clocked ADC) |

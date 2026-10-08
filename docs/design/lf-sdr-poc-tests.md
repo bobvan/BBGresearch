@@ -20,6 +20,10 @@ clock PoCs trustworthy:
 
 Confidence marks: **[M]** measured (in the record), **[D]** derived, **[A]** assumed.
 
+> ⚠ *2026-10-08 (Bob): buy, don't build.* The LF SDR is to be a **bought** receiver fed by our loopstick TIA plus the
+> injected 6.4 kHz comb and PPS, so LF-1 to LF-3 (a self-built ADC's contiguity and clocking) no longer apply as written.
+> LF-4 and LF-5 carry over. See `lf-receiver-buy-not-build.md`.
+
 ## The central question — clock the ADC from the PHC, or free-run it and inject a comb? (Bob, 2026-10-07)
 
 Bob's starting assumption was that the LF SDR **needs no comb**: the ADC is clocked from the PHC and has a fixed
