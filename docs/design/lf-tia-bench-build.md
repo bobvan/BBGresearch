@@ -87,9 +87,10 @@ Schematic: [`figures/lf-tia-bench.svg`](figures/lf-tia-bench.svg), with a PDF be
 
 ## Build notes that decide whether it measures right
 
-1. **Perfboard, not a solderless breadboard.** Keep the summing node (U1 pin 2, R_f, C_f, the rod lead, R_inj) **tiny
-   and away from the output**. Its stray capacitance is in the same pF range as C_f, and it is what the corner and the
-   delay depend on.
+1. **Perfboard** (Bob's choice). Keep the summing node (U1 pin 2, R_f, C_f, the rod lead, R_inj) **tiny and away
+   from the output**. Its stray capacitance is in the same pF range as C_f. For a functional build that is harmless:
+   stray C across R_f adds to C_f and *helps* stability. It only matters when LF-4 measures the corner and the delay.
+   The bigger functional reason for a compact node is **pickup**: the summing node is a high-gain input.
 2. **A ground plane helps.** Copper-clad board under the perfboard, or dead-bug on bare copper-clad. Ground every
    return to one point near U1.
 3. **The rod cable, ≤ 1 m:** a short twisted pair, or the bifilar-centre-lead rule (`lf-receiver-buy-not-build.md`, winding).
