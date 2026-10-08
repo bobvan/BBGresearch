@@ -1880,77 +1880,57 @@
             (font
               (size 1.27 1.27))))))
     (embedded_fonts no))
-  (symbol "PE4312"
-    (pin_numbers
-      (hide no))
+  (symbol "PE43711"
     (pin_names
       (offset 0.508))
     (exclude_from_sim no)
     (in_bom yes)
     (on_board yes)
     (property "Reference" "U"
-      (at 0 17.78 0)
+      (at 0 26.67 0)
       (effects
         (font
           (size 1.27 1.27))))
-    (property "Value" "PE4312"
-      (at 0 -17.78 0)
+    (property "Value" "PE43711B-Z"
+      (at 0 -26.67 0)
       (effects
         (font
           (size 1.27 1.27))))
-    (property "Footprint" "injector:QFN-20-1EP_4x4mm_P0.5mm_EP2.7x2.7mm"
+    (property "Footprint" "bbg:QFN-24-1EP_4x4mm_P0.5mm_EP2.7x2.7mm_ThermalVias"
       (at 0 0 0)
       (effects
         (font
           (size 1.27 1.27))
         (hide yes)))
-    (property "Datasheet" "https://www.psemi.com/pdf/datasheets/pe4312ds.pdf"
+    (property "Datasheet" ""
       (at 0 0 0)
       (effects
         (font
           (size 1.27 1.27))
         (hide yes)))
-    (property "Description" ""
-      (at 0 0 0)
-      (effects
-        (font
-          (size 1.27 1.27))
-        (hide yes)))
-    (property "MPN" "PE4312C-Z"
-      (at 0 0 0)
-      (effects
-        (font
-          (size 1.27 1.27))
-        (hide yes)))
-    (property "LCSC" "C500480"
-      (at 0 0 0)
-      (effects
-        (font
-          (size 1.27 1.27))
-        (hide yes)))
-    (symbol "PE4312_0_1"
+    (symbol "PE43711_0_1"
       (rectangle
-        (start -15.24 15.24)
-        (end 15.24 -15.24)
+        (start -7.62 25.4)
+        (end 7.62 -25.4)
         (stroke
           (width 0.254)
           (type default))
         (fill
           (type background))))
-    (symbol "PE4312_1_1"
+    (symbol "PE43711_1_1"
       (pin passive line
-        (at -17.78 7.62 0)
+        (at -10.16 22.86 0)
         (length 2.54)
         (name "RF1"
           (effects
             (font
               (size 1.27 1.27))))
-        (number "2"
+        (number "5"
           (effects
             (font
               (size 1.27 1.27)))))
       (pin passive line
-        (at 17.78 7.62 180)
+        (at -10.16 20.32 0)
         (length 2.54)
         (name "RF2"
           (effects
@@ -1961,108 +1941,20 @@
             (font
               (size 1.27 1.27)))))
       (pin input line
-        (at -17.78 2.54 0)
+        (at -10.16 15.24 0)
         (length 2.54)
-        (name "Data"
+        (name "SI"
           (effects
             (font
               (size 1.27 1.27))))
-        (number "3"
+        (number "18"
           (effects
             (font
               (size 1.27 1.27)))))
       (pin input line
-        (at -17.78 0.0 0)
+        (at -10.16 12.7 0)
         (length 2.54)
-        (name "Clock"
-          (effects
-            (font
-              (size 1.27 1.27))))
-        (number "4"
-          (effects
-            (font
-              (size 1.27 1.27)))))
-      (pin input line
-        (at -17.78 -2.54 0)
-        (length 2.54)
-        (name "LE"
-          (effects
-            (font
-              (size 1.27 1.27))))
-        (number "5"
-          (effects
-            (font
-              (size 1.27 1.27)))))
-      (pin input line
-        (at -17.78 -5.08 0)
-        (length 2.54)
-        (name "P/S"
-          (effects
-            (font
-              (size 1.27 1.27))))
-        (number "13"
-          (effects
-            (font
-              (size 1.27 1.27)))))
-      (pin input line
-        (at -17.78 -7.62 0)
-        (length 2.54)
-        (name "PUP1"
-          (effects
-            (font
-              (size 1.27 1.27))))
-        (number "7"
-          (effects
-            (font
-              (size 1.27 1.27)))))
-      (pin input line
-        (at -17.78 -10.16 0)
-        (length 2.54)
-        (name "PUP2"
-          (effects
-            (font
-              (size 1.27 1.27))))
-        (number "8"
-          (effects
-            (font
-              (size 1.27 1.27)))))
-      (pin input line
-        (at 17.78 2.54 180)
-        (length 2.54)
-        (name "C16"
-          (effects
-            (font
-              (size 1.27 1.27))))
-        (number "1"
-          (effects
-            (font
-              (size 1.27 1.27)))))
-      (pin input line
-        (at 17.78 0.0 180)
-        (length 2.54)
-        (name "C8"
-          (effects
-            (font
-              (size 1.27 1.27))))
-        (number "15"
-          (effects
-            (font
-              (size 1.27 1.27)))))
-      (pin input line
-        (at 17.78 -2.54 180)
-        (length 2.54)
-        (name "C4"
-          (effects
-            (font
-              (size 1.27 1.27))))
-        (number "16"
-          (effects
-            (font
-              (size 1.27 1.27)))))
-      (pin input line
-        (at 17.78 -5.08 180)
-        (length 2.54)
-        (name "C2"
+        (name "CLK"
           (effects
             (font
               (size 1.27 1.27))))
@@ -2071,20 +1963,97 @@
             (font
               (size 1.27 1.27)))))
       (pin input line
-        (at 17.78 -7.62 180)
+        (at -10.16 10.16 0)
+        (length 2.54)
+        (name "LE"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "16"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin input line
+        (at -10.16 7.62 0)
+        (length 2.54)
+        (name "P/S"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "3"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin power_in line
+        (at -10.16 2.54 0)
+        (length 2.54)
+        (name "VDD"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "2"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin input line
+        (at 10.16 22.86 180)
+        (length 2.54)
+        (name "C0.25"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "1"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin input line
+        (at 10.16 20.32 180)
+        (length 2.54)
+        (name "C0.5"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "24"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin input line
+        (at 10.16 17.78 180)
         (length 2.54)
         (name "C1"
           (effects
             (font
               (size 1.27 1.27))))
-        (number "19"
+        (number "23"
           (effects
             (font
               (size 1.27 1.27)))))
       (pin input line
-        (at 17.78 -10.16 180)
+        (at 10.16 15.24 180)
         (length 2.54)
-        (name "C0.5"
+        (name "C2"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "22"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin input line
+        (at 10.16 12.7 180)
+        (length 2.54)
+        (name "C4"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "21"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin input line
+        (at 10.16 10.16 180)
+        (length 2.54)
+        (name "C8"
           (effects
             (font
               (size 1.27 1.27))))
@@ -2092,10 +2061,32 @@
           (effects
             (font
               (size 1.27 1.27)))))
-      (pin power_in line
-        (at -5.08 17.78 270)
+      (pin input line
+        (at 10.16 7.62 180)
         (length 2.54)
-        (name "VDD"
+        (name "C16"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "19"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin power_in line
+        (at 10.16 2.54 180)
+        (length 2.54)
+        (name "GND"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "4"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin power_in line
+        (at 10.16 0 180)
+        (length 2.54)
+        (name "GND"
           (effects
             (font
               (size 1.27 1.27))))
@@ -2104,9 +2095,31 @@
             (font
               (size 1.27 1.27)))))
       (pin power_in line
-        (at 5.08 17.78 270)
+        (at 10.16 -2.54 180)
         (length 2.54)
-        (name "VDD"
+        (name "GND"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "7"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin power_in line
+        (at 10.16 -5.08 180)
+        (length 2.54)
+        (name "GND"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "8"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin power_in line
+        (at 10.16 -7.62 180)
+        (length 2.54)
+        (name "GND"
           (effects
             (font
               (size 1.27 1.27))))
@@ -2115,7 +2128,7 @@
             (font
               (size 1.27 1.27)))))
       (pin power_in line
-        (at -7.62 -17.78 90)
+        (at 10.16 -10.16 180)
         (length 2.54)
         (name "GND"
           (effects
@@ -2126,7 +2139,7 @@
             (font
               (size 1.27 1.27)))))
       (pin power_in line
-        (at -2.54 -17.78 90)
+        (at 10.16 -12.7 180)
         (length 2.54)
         (name "GND"
           (effects
@@ -2137,20 +2150,9 @@
             (font
               (size 1.27 1.27)))))
       (pin power_in line
-        (at 2.54 -17.78 90)
+        (at 10.16 -15.24 180)
         (length 2.54)
         (name "GND"
-          (effects
-            (font
-              (size 1.27 1.27))))
-        (number "18"
-          (effects
-            (font
-              (size 1.27 1.27)))))
-      (pin power_in line
-        (at 7.62 -17.78 90)
-        (length 2.54)
-        (name "VSS_EXT"
           (effects
             (font
               (size 1.27 1.27))))
@@ -2159,13 +2161,35 @@
             (font
               (size 1.27 1.27)))))
       (pin power_in line
-        (at 12.7 -17.78 90)
+        (at 10.16 -17.78 180)
+        (length 2.54)
+        (name "GND"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "13"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin power_in line
+        (at 10.16 -20.32 180)
+        (length 2.54)
+        (name "GND"
+          (effects
+            (font
+              (size 1.27 1.27))))
+        (number "15"
+          (effects
+            (font
+              (size 1.27 1.27)))))
+      (pin power_in line
+        (at 10.16 -22.86 180)
         (length 2.54)
         (name "PAD"
           (effects
             (font
               (size 1.27 1.27))))
-        (number "21"
+        (number "25"
           (effects
             (font
               (size 1.27 1.27)))))))

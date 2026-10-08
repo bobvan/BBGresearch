@@ -210,3 +210,37 @@ class Sheet:
         for alias, s in sorted(self.libsyms.items()):
             lib.append(copy.deepcopy(s))
         open(lib_path, 'w').write(dump(lib) + '\n')
+
+
+def box_symbol(name, left, right, ref='U', value=None, footprint='', pitch=2.54):
+    """A rectangular symbol. left/right: lists of (number, name, etype) top to bottom; None = gap.
+    Pin connection points sit on a 2.54 mm grid, 2.54 mm long pins."""
+    n = max(len(left), len(right))
+    h = (n + 1) * pitch
+    w = 15.24
+    top = h / 2
+
+    def pin(num, nm, et, x, y, ang):
+        return [Sym('pin'), Sym(et), Sym('line'), [Sym('at'), x, y, ang], [Sym('length'), 2.54],
+                [Sym('name'), nm, [Sym('effects'), [Sym('font'), [Sym('size'), 1.27, 1.27]]]],
+                [Sym('number'), num, [Sym('effects'), [Sym('font'), [Sym('size'), 1.27, 1.27]]]]]
+    body = [Sym('symbol'), name + '_0_1',
+            [Sym('rectangle'), [Sym('start'), -w / 2, top], [Sym('end'), w / 2, -top],
+             [Sym('stroke'), [Sym('width'), 0.254], [Sym('type'), Sym('default')]], [Sym('fill'), [Sym('type'), Sym('background')]]]]
+    pins = [Sym('symbol'), name + '_1_1']
+    for i, p in enumerate(left):
+        if p:
+            pins.append(pin(p[0], p[1], p[2], -w / 2 - 2.54, round(top - (i + 1) * pitch, 4), 0))
+    for i, p in enumerate(right):
+        if p:
+            pins.append(pin(p[0], p[1], p[2], w / 2 + 2.54, round(top - (i + 1) * pitch, 4), 180))
+
+    def prop(k, v, y, hide=False):
+        e = [Sym('effects'), [Sym('font'), [Sym('size'), 1.27, 1.27]]]
+        if hide:
+            e.append([Sym('hide'), Sym('yes')])
+        return [Sym('property'), k, v, [Sym('at'), 0, y, 0], e]
+    return [Sym('symbol'), name, [Sym('pin_names'), [Sym('offset'), 0.508]],
+            [Sym('exclude_from_sim'), Sym('no')], [Sym('in_bom'), Sym('yes')], [Sym('on_board'), Sym('yes')],
+            prop('Reference', ref, top + 1.27), prop('Value', value or name, -top - 1.27),
+            prop('Footprint', footprint, 0, True), prop('Datasheet', '', 0, True), body, pins]

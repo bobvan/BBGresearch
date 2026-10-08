@@ -67,52 +67,44 @@ R4,0,bbg:R_0402_1005Metric,,bodge 0R: remove to break the path / inject at B
 R5,0,bbg:R_0402_1005Metric,,pi-pad series (0R = no pad)
 R6,DNP,bbg:R_0402_1005Metric,DNP,pi-pad shunt
 R7,DNP,bbg:R_0402_1005Metric,DNP,pi-pad shunt
-R8,10k,bbg:R_0402_1005Metric,,PE4312 note 1: series R at C16
-R9,10k,bbg:R_0402_1005Metric,,PE4312 note 1: series R at Data
-R10,1k,bbg:R_0402_1005Metric,,"comb tap, leg A"
-R11,1k,bbg:R_0402_1005Metric,,"comb tap, leg B"
-R12,DNP,bbg:R_0402_1005Metric,DNP,parallel tap footprint (acceptance: depopulate)
-R13,DNP,bbg:R_0402_1005Metric,DNP,parallel tap footprint
-R14,DNP,bbg:R_0402_1005Metric,DNP,UHF branch tap; value set on the bench
-R15,49.9,bbg:R_0402_1005Metric,DNP,
-R16,0,bbg:R_0402_1005Metric,,pi-pad series
-R17,DNP,bbg:R_0402_1005Metric,DNP,
-R18,DNP,bbg:R_0402_1005Metric,DNP,
-R19,10k,bbg:R_0402_1005Metric,,PE4312 note 1: series R at C16
-R20,10k,bbg:R_0402_1005Metric,,PE4312 note 1: series R at Data
-R21,1k,bbg:R_0402_1005Metric,,"PPS tap, leg A"
-R22,1k,bbg:R_0402_1005Metric,,"PPS tap, leg B"
-R23,DNP,bbg:R_0402_1005Metric,DNP,
-R24,DNP,bbg:R_0402_1005Metric,DNP,
-R25,10k,bbg:R_0402_1005Metric,,PE4312 note 1: series R at C16
-R26,10k,bbg:R_0402_1005Metric,,PE4312 note 1: series R at Data
-R27,0,bbg:R_0402_1005Metric,,"leg filter SERIES: 0R, or a cap for a high-pass (rev 1.0 FoB1 U leg: 15 pF)"
-R28,10k,bbg:R_0402_1005Metric,,PE4312 note 1: series R at C16
-R29,10k,bbg:R_0402_1005Metric,,PE4312 note 1: series R at Data
-R30,0,bbg:R_0402_1005Metric,,"leg filter SERIES: 0R, or a cap for a high-pass (rev 1.0 FoB1 U leg: 15 pF)"
-R31,49.9,bbg:R_0402_1005Metric,DNP,
-R32,33,bbg:R_0402_1005Metric,DNP,
-R33,33,bbg:R_0402_1005Metric,DNP,
-R34,33,bbg:R_0402_1005Metric,DNP,
-R35,10k,bbg:R_0402_1005Metric,,
-R36,10k,bbg:R_0402_1005Metric,,
-R37,100k,bbg:R_0402_1005Metric,,TIA gain; set by LF-4
-R38,1M,bbg:R_0402_1005Metric,DNP,LF comb current injection (arm B)
-R39,1M,bbg:R_0402_1005Metric,DNP,PPS current injection (arm B)
-R40,1k,bbg:R_0402_1005Metric,,"anti-alias RC ~340 kHz (rev 1.0: 2k2/1n = 72 kHz, below eLoran)"
-R41,100k,bbg:R_0402_1005Metric,,TIA gain; set by LF-4
-R42,1M,bbg:R_0402_1005Metric,DNP,LF comb current injection (arm B)
-R43,1M,bbg:R_0402_1005Metric,DNP,PPS current injection (arm B)
-R44,1k,bbg:R_0402_1005Metric,,"anti-alias RC ~340 kHz (rev 1.0: 2k2/1n = 72 kHz, below eLoran)"
-R45,0,bbg:R_0402_1005Metric,DNP,fit for arm A
-R46,0,bbg:R_0402_1005Metric,,fit for arm B (default)
+R8,1k,bbg:R_0402_1005Metric,,"comb tap, leg A"
+R9,1k,bbg:R_0402_1005Metric,,"comb tap, leg B"
+R10,DNP,bbg:R_0402_1005Metric,DNP,parallel tap footprint (acceptance: depopulate)
+R11,DNP,bbg:R_0402_1005Metric,DNP,parallel tap footprint
+R12,DNP,bbg:R_0402_1005Metric,DNP,UHF branch tap; value set on the bench
+R13,49.9,bbg:R_0402_1005Metric,DNP,
+R14,0,bbg:R_0402_1005Metric,,pi-pad series
+R15,DNP,bbg:R_0402_1005Metric,DNP,
+R16,DNP,bbg:R_0402_1005Metric,DNP,
+R17,1k,bbg:R_0402_1005Metric,,"PPS tap, leg A"
+R18,1k,bbg:R_0402_1005Metric,,"PPS tap, leg B"
+R19,DNP,bbg:R_0402_1005Metric,DNP,
+R20,DNP,bbg:R_0402_1005Metric,DNP,
+R21,0,bbg:R_0402_1005Metric,,"leg filter SERIES: 0R, or a cap for a high-pass (rev 1.0 FoB1 U leg: 15 pF)"
+R22,0,bbg:R_0402_1005Metric,,"leg filter SERIES: 0R, or a cap for a high-pass (rev 1.0 FoB1 U leg: 15 pF)"
+R23,49.9,bbg:R_0402_1005Metric,DNP,
+R24,33,bbg:R_0402_1005Metric,DNP,
+R25,33,bbg:R_0402_1005Metric,DNP,
+R26,33,bbg:R_0402_1005Metric,DNP,
+R27,10k,bbg:R_0402_1005Metric,,
+R28,10k,bbg:R_0402_1005Metric,,
+R29,100k,bbg:R_0402_1005Metric,,TIA gain; set by LF-4
+R30,1M,bbg:R_0402_1005Metric,DNP,LF comb current injection (arm B)
+R31,1M,bbg:R_0402_1005Metric,DNP,PPS current injection (arm B)
+R32,1k,bbg:R_0402_1005Metric,,"anti-alias RC ~340 kHz (rev 1.0: 2k2/1n = 72 kHz, below eLoran)"
+R33,100k,bbg:R_0402_1005Metric,,TIA gain; set by LF-4
+R34,1M,bbg:R_0402_1005Metric,DNP,LF comb current injection (arm B)
+R35,1M,bbg:R_0402_1005Metric,DNP,PPS current injection (arm B)
+R36,1k,bbg:R_0402_1005Metric,,"anti-alias RC ~340 kHz (rev 1.0: 2k2/1n = 72 kHz, below eLoran)"
+R37,0,bbg:R_0402_1005Metric,DNP,fit for arm A
+R38,0,bbg:R_0402_1005Metric,,fit for arm B (default)
 U1,TLV75533PDBV,bbg:SOT-23-5,,"3.3 V for DSAs (VDD 2.3-5.5 V), expander, EEPROM, Si5351, XO"
 U2,TCA9535PWR,bbg:TSSOP-24_4.4x7.8mm_P0.65mm,,"I2C 0x20; drives every DSA serial line, LE and XO_EN"
 U3,24LC32A,bbg:SOIC-8_3.9x4.9mm_P1.27mm,,"I2C 0x50: board ID, rev, DSA delay tables, pad values as STEPPED"
-U4,PE4312C-Z,bbg:QFN-20-1EP_4x4mm_P0.5mm_EP2.2x2.2mm,,comb DSA; power-up 31.5 dB
-U5,PE4312C-Z,bbg:QFN-20-1EP_4x4mm_P0.5mm_EP2.2x2.2mm,,PPS DSA; power-up 31.5 dB
-U6,PE4312C-Z,bbg:QFN-20-1EP_4x4mm_P0.5mm_EP2.2x2.2mm,,antenna-side DSA leg A (PE4312 spec 1 MHz-4 GHz: below 1 MHz unspecified); power-up 0.0 dB
-U7,PE4312C-Z,bbg:QFN-20-1EP_4x4mm_P0.5mm_EP2.2x2.2mm,,antenna-side DSA leg B (PE4312 spec 1 MHz-4 GHz: below 1 MHz unspecified); power-up 0.0 dB
+U4,PE43711B-Z,bbg:QFN-24-1EP_4x4mm_P0.5mm_EP2.7x2.7mm_ThermalVias,,comb DSA; 9 kHz-6 GHz; power-up 31.75 dB (serial mode)
+U5,PE43711B-Z,bbg:QFN-24-1EP_4x4mm_P0.5mm_EP2.7x2.7mm_ThermalVias,,PPS DSA; 9 kHz-6 GHz; power-up 31.75 dB (serial mode)
+U6,PE43711B-Z,bbg:QFN-24-1EP_4x4mm_P0.5mm_EP2.7x2.7mm_ThermalVias,,antenna-side DSA leg A; 9 kHz-6 GHz; power-up 31.75 dB (serial mode)
+U7,PE43711B-Z,bbg:QFN-24-1EP_4x4mm_P0.5mm_EP2.7x2.7mm_ThermalVias,,antenna-side DSA leg B; 9 kHz-6 GHz; power-up 31.75 dB (serial mode)
 U8,Si5351A-B-GT,bbg:MSOP-10_3x3mm_P0.5mm,DNP,"I2C 0x60; INTEGER chains only, or it manufactures deterministic PM"
 U9,OPA1656ID,bbg:SOIC-8_3.9x4.9mm_P1.27mm,,
 U10,OPA1656ID,bbg:SOIC-8_3.9x4.9mm_P1.27mm,,follower (rev 1.0 U5 was miswired)

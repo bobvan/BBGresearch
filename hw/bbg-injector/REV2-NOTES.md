@@ -1,4 +1,39 @@
-# bbg-injector rev 2.0: what changed and why
+# bbg-injector rev 2.x: what changed and why
+
+> ⚠ **THE SCHEMATIC IS GENERATED. `gen/injector_rev2.py` is the source of truth.** A hand edit to
+> `bbg-injector.kicad_sch` (or to the local `.kicad_sym`) is **silently lost** the next time the generator runs. Change
+> the script, regenerate, and rerun `gen/check_netlist.py --selftest`. The title block of the schematic carries the
+> same warning. (The lead, 2026-10-07.)
+
+## Rev 2.1 (2026-10-07): PE4312 → PE43711 on all four DSAs
+
+Reason: the PE4312 is specified for **1 MHz–4 GHz** [DS], but leg A and the comb path carry MF down to ~530 kHz, and the
+direct-sampling HF work leans on MF (the lead's review). The **PE43711** is specified for **9 kHz–6 GHz**, VDD
+2.3–5.5 V, 31.75 dB in 0.25 dB steps, insertion loss 1.3–1.5 dB to 1 GHz (doclib `pe43711ds`) [DS]. **It is not
+pin-compatible:** it is a 24-lead 4 × 4 QFN with a 2.70 mm exposed pad, and a new symbol was built from its Table 9.
+
+**Changes that follow from its datasheet [DS]:**
+- In serial mode **every parallel control pin is grounded** (Table 9 note 1, and "ground all parallel control inputs").
+- **The power-up state is always 31.75 dB in serial mode.** The PE4312's programmable power-up is gone, so the
+  **antenna-side DSAs now also boot at maximum attenuation**, where rev 2.0 booted them at 0 dB. That costs
+  "passes signal before configuration". It is acceptable because bbgld establishes every DSA at start-up (RULE 2), and
+  it fails safe in the same direction as the comb.
+- The serial word is **8 bits, LSB first, with D[7] = 0**, where the PE4312's was 6 bits. That is a firmware change.
+- The PE4312's note-1 10 kΩ series resistors (rev 2.0 item 9) **do not apply to the PE43711** and are removed.
+- RF pins 5 and 14 must still be at 0 VDC (note 2). Every DC block from rev 2.0 stays.
+- Footprint: stock `QFN-24-1EP_4x4mm_P0.5mm_EP2.7x2.7mm_ThermalVias`. ⚠ **[A]: check it against the datasheet's
+  recommended land pattern** (Figure 36 shows 2.75 mm) before layout.
+- **Cost [A]:** the PE43711 is dearer than the PE4312 (~$2.39); it is four parts per board. Price to be checked at
+  order time.
+
+**Checks for 2.1:**
+- ERC `--severity-all`: 0 violations.
+- `check_netlist.py --selftest`: fires on the broken copy, then **72/72** nets match. The count fell from 80 because
+  the eight per-DSA C16/Data series nets are gone.
+
+---
+
+# Rev 2.0
 
 **Hardy, 2026-10-07.** This revision is generator-agnostic, so it does not wait on Bob's choice between the PHC
 generator and the ClockMatrix (A0 vs A2). It is **schematic only: there is no PCB yet, so DRC has not been run**
@@ -43,7 +78,7 @@ rebuild it: `cd gen && python3 injector_rev2.py`. That regenerates `bbg-injector
 | # | issue | rev 2.0 |
 |---|---|---|
 | 8 | **The PPS path put a DC level on a PE4312 RF port.** The datasheet requires RF pins 2 and 14 at 0 VDC (Table 9, note 3) [DS] | **Fixed.** 100 nF DC block after PPS_IN. Every DSA RF port is now DC-free: the comb is AC-coupled by its high-pass, and each antenna leg has blocks both sides. |
-| 9 | PE4312 note 1, a 10 kΩ series resistor at C16 and at Data, was missing [DS] | **Fixed** on all four DSAs. |
+| 9 | PE4312 note 1, a 10 kΩ series resistor at C16 and at Data, was missing [DS] | **Fixed** on all four DSAs. *2.1: moot, because the PE43711 has no such note.* |
 | 10 | The TIA feedback 100k‖10p put a 159 kHz corner near 100 kHz | 100k‖**2p2** (723 kHz); the final value comes from LF-4. |
 | 11 | The comb low-pass at ~700 MHz clipped the top of UHF | **Changed** to a 3rd-order Butterworth at ~1 GHz (3p3 / 15n / 3p3), which keeps the comb off 1575 MHz. It is **bypassable** (0R in place of the inductor, caps DNP). |
 
@@ -81,6 +116,6 @@ rebuild it: `cd gen && python3 injector_rev2.py`. That regenerates `bbg-injector
   - leg filter parts per site.
 - **The PE4312 delay-vs-setting table.** It is not in the datasheet, so it must be measured before any DSA sits in a
   timing path (`injector-shielding-and-attenuator.md`).
-- **The PE4312 below 1 MHz.** It is specified for 1 MHz–4 GHz [DS], and leg A and the comb path carry MF content down to
-  ~530 kHz. Characterize it on the bench, or fit the pi-pad footprints instead of the DSA on leg A.
+- ~~**The PE4312 below 1 MHz.**~~ *Resolved in 2.1 by the PE43711, specified from 9 kHz.* Bring-up still measures
+  insertion loss and step accuracy at 0.5, 1 and 2 MHz before any stepped pad value there is trusted.
 - **The ferrite bead part number** (600 Ω @ 100 MHz placeholder) and the +5V_F droop under load.

@@ -172,7 +172,7 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
 2. **Leg filters.** For the L leg, a high-pass plus a pad: Caleb's 10-06 result shows a pad removes the in-band
    compression a cap cannot [M]. The U leg gets a **UHF-only comb branch** at a higher level (field req 4).
    The bbg-injector's 700 MHz low-pass is retired as a default: it clipped the top of UHF.
-3. **PE4312 on +3.3 V.** VDD is 2.3–5.5 V [DS], so the 3.0 V rail is retired (`hardware-record-review.md` defect 6).
+3. *Amended 2026-10-07: the injector now uses the **PE43711** (9 kHz–6 GHz [DS]; the PE4312 is specified only from 1 MHz, and the MF leg and comb run down to ~530 kHz). It powers up at 31.75 dB in serial mode, including the antenna-side DSAs. See `hw/bbg-injector/REV2-NOTES.md`, rev 2.1. Original text:* **PE4312 on +3.3 V.** VDD is 2.3–5.5 V [DS], so the 3.0 V rail is retired (`hardware-record-review.md` defect 6).
    Its power-up state is 31.5 dB, so the board **fails safe**: the injector cannot blast a receiver before software
    configures it [DS, by the existing page].
    ⚠ **Insertion phase vs setting is unspecified, so it must be measured** (`injector-shielding-and-attenuator.md`). Any
