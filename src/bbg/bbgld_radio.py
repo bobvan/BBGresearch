@@ -46,7 +46,7 @@ def sample0_update(st, t_cb, total_after, rate):
     smallest USB/scheduling latency seen in the session (ms-scale).  NOT `samples delivered BEFORE this callback`: that
     bound sits one buffer late (16 ms at 32,768 samples -- two-thirds of an ATSC field).
     WHY: t_start (time.time() at session creation) precedes the tune, the gain write, reset_buffer and read_async, and
-    MEASURED (Caleb, tools/sessionlag.py, BBG1 idle) sample 0 lands 47.8 ms (tune) or 88.0 ms (tune + gain) after it;
+    MEASURED (Caleb, tools/sessionlag.py, BBG1 idle) sample 0 lands 31.8 ms (tune) or 72.0 ms (tune + gain) after it;
     when that preamble varies between sessions the PN511 field count flips by one field (+-5.93 us)."""
     v = t_cb - total_after / rate
     if v < st.get("t0", float("inf")): st["t0"] = v
@@ -310,7 +310,7 @@ class Worker:
                        "bench_state_id": c.get("bench_state_id"), "host": socket.gethostname(), "worker_version": WORKER_VERSION,
                        "t_session_start": sess["t_start"], "session_rep": rep, "opens": self.opens,
                        # the FIRST SAMPLE's wall time from the callbacks (2026-10-08); t_session_start precedes it by the
-                       # preamble (tune, gain, reset, read_async) -- 48-88 ms measured -- and is kept for slot keys only
+                       # preamble (tune, gain, reset, read_async) -- 32-72 ms measured, ~805 ms with a device open -- and is kept for slot keys only
                        "t_sample0": rep.get("t_sample0")}
                 if len(seg) // 2 < n:
                     rec["err"] = f"short segment {len(seg)//2}/{n}"; out.append(rec); continue

@@ -125,8 +125,8 @@ bbgld and NESDR1 untouched):** `bbgld_radio._session` sets `t_start = time.time(
 
 | preamble | sample 0 lands after t_start by |
 |---|---|
-| tune only | **47.8 ms** (sd 0.6, range 44.6–47.9), ≈ 2.0 fields |
-| tune + a gain write (always an I²C write, whatever the value) | **88.0 ms** (sd 1.4; 80.4 on the first session after open), ≈ 3.6 fields |
+| tune only | ~~47.8 ms~~ **31.8 ms** *(corrected 2026-10-08, Caleb: his tool used the loose 'delivered-before' bound, one 16 ms buffer late)* (sd 0.6), ≈ 1.3 fields |
+| tune + a gain write (always an I²C write, whatever the value) | ~~88.0 ms~~ **72.0 ms** *(same correction)* (sd 1.4), ≈ 3.0 fields |
 
 **A constant offset cannot flip N; a varying one can.** On an idle host it is steady, so the flips need the preamble to
 VARY across sessions on the production hosts. Two candidates: (a) host load or USB contention (NewHat's Wi-Fi shares the
@@ -140,6 +140,6 @@ ms-scale. It may be enough for N at ±12 ms; the PPS stays the exact answer. Tou
 **Deployed 2026-10-08 (`deploy/2026-10-08b`; bbgld + bbgad@pn511 restarted 17:12–17:14Z on both hosts):** every
 session now records `t_sample0`, and the PN511 arm anchors field numbers, `station_phase` and `t_obs` on it. First
 sessions (MEASURED): MadHat sample 0 landed **77.2 ms** after `t_session_start` (tune + gain, consistent with Caleb's
-80–88 ms) and 0.7 ms after `read_async`; NewHat's first session after the restart landed **805.5 ms** after it, because
+corrected 72.0 ms on BBG1) and 0.7 ms after `read_async`; NewHat's first session after the restart landed **805.5 ms** after it, because
 the device open falls inside that preamble. That is the variation that used to flip N, and it no longer can. **The test
 of the fix is the flip count from 17:14Z on**, by the same method as above.

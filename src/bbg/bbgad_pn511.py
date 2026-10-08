@@ -109,7 +109,7 @@ def field_fold(c, step, excl=50):
 
 def t_sample0(U):
     """Wall time of the session's FIRST SAMPLE: the callback-timed `t_sample0` when the worker recorded it (2026-10-08),
-    else `t_session_start`, which precedes it by the preamble (48-88 ms, MEASURED by Caleb) and varies with it -- the
+    else `t_session_start`, which precedes it by the preamble (32-72 ms, MEASURED by Caleb; ~805 ms with a device open) and varies with it -- the
     measured cause of the +-5.93 us field-count flips."""
     v = U.get("t_sample0")
     return float(v) if v not in (None, "") else float(U["t_session_start"])
