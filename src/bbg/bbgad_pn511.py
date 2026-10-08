@@ -315,8 +315,8 @@ class Arm:
             th0 = float(U["t_session_start"]) + (U["sample_index_since_session"] + idx[0]) / fs
             fr = self.st.setdefault("fieldref", {}).get(arm)
             if rate_ppb is not None:                                 # the station's rate, smoothed, for long-gap bridging
-                self.st.setdefault("rate_ppb", {})[arm] = rate_ppb if arm not in self.st["rate_ppb"] else \
-                    0.95 * self.st["rate_ppb"][arm] + 0.05 * rate_ppb
+                rp = self.st.setdefault("rate_ppb", {})              # FIRST: the right-hand side used to read it before it
+                rp[arm] = rate_ppb if arm not in rp else 0.95 * rp[arm] + 0.05 * rate_ppb   # existed (KeyError, NewHat 01:34Z)
             N0, how = field_number(fr, th0, self.st.get("rate_ppb", {}).get(arm, 0.0))
             self.st["fieldref"][arm] = [th0, N0]
             if how.startswith("RESET"):
@@ -402,6 +402,13 @@ def _selftest():
             _, sn = field_walk(c, fs, T_FIELD)
             assert (sn > 8.0).sum() == 0, "case must be invisible to the per-field gate, or it does not test folding"
             assert abs(F["j0"] - j_true) < 0.5, F
+    # The rate-smoothing branch on a FRESH state (2026-10-08: it raised KeyError on NewHat for every session with a station
+    # rate -- the selftest above never had one, so the branch had never run).
+    import tempfile
+    _A = Arm(os.path.join(tempfile.mkdtemp(), "st.json")); arm_ = "pn511:ch19"
+    for rp_ in (-93.0, -94.0):
+        rp = _A.st.setdefault("rate_ppb", {}); rp[arm_] = rp_ if arm_ not in rp else 0.95 * rp[arm_] + 0.05 * rp_
+    assert abs(_A.st["rate_ppb"][arm_] - (-93.05)) < 1e-9
     # FIELD-COUNT CONTINUITY (2026-10-07): a station whose fields arrive exactly ON the rounding boundary, sessions every 240 s
     # with +-3 ms host jitter and ch19's -93 ppb rate.  Host-time rounding mis-counts often (the measured +-5.93 us flips);
     # the continuous numbering must keep N - N_true CONSTANT in every session.
