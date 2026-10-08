@@ -69,7 +69,7 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
      whatever the pin latched: high, low or high-Z. A **weak pull-down on each SDP→gate input** settles the high-Z case.
      It cannot override a pin that latched *driven* high, so **the enable must stay low until `establish()` has armed the
      pin**. That is software discipline the board can only support, not enforce.
-     ⚠ **Strap interaction [DS, by memory]:** that pull-down sits on the **SDP1 (PCIe_DIS) and SDP3 (AUX_PWR) strap
+     ⚠ **Strap interaction [DS, checked 2026-10-07 in doclib `333016-…I210-Datasheet-v-3-7`, Table 2-11 and word 0x29]:** PCIe disable needs SDP1 low **and** `en_pin_pcie_func_dis` (0x29.15) = 1b; SDP3 controls AUX_PWR only if `nvm_alt_aux_pwr_en` (0x29.13) = 1b; **both default to 0b**, and flash-less mode runs on defaults unless the iNVM sets them. So the pull-down is safe **provided the iNVM image leaves 0x29.15 and 0x29.13 at 0b** — and the iNVM has a lock-out after programming (§1.4.4), so get that image right the first time. Original caution: that pull-down sits on the **SDP1 (PCIe_DIS) and SDP3 (AUX_PWR) strap
      nets**, which have internal pull-ups and are sampled at reset. It is safe **only if the iNVM disables both strap
      functions** (0x29.15, 0x29.13). Otherwise a pull-down on SDP1 can come up with PCIe disabled. Confirm in the
      datasheet and the iNVM image before fab, or isolate the pull-down behind a reset-released switch.
