@@ -117,3 +117,22 @@ readings stay withdrawn. This section supersedes "Fix" above.
    couples through the shared split. That's a per-receiver claim (GLOSSARY *per-receiver vs per-leg*). **Prove it with
    one parity check on NESDR1 at the pn511 tune and gain** before relying on it. Read as a negative, it could also be a
    cancellation by the combiner's phase.
+
+**MEASURED by Caleb (2026-10-08, `tools/sessionlag.py`, BBG1 on idle TimeHat, same R820T family, 30 sessions a run;
+bbgld and NESDR1 untouched):** `bbgld_radio._session` sets `t_start = time.time()` at line 270, BEFORE
+`set_center_freq`, `set_gain`, `reset_buffer` and `read_async`, and that value becomes every sidecar's
+`t_session_start`. Reproducing that order:
+
+| preamble | sample 0 lands after t_start by |
+|---|---|
+| tune only | **47.8 ms** (sd 0.6, range 44.6–47.9), ≈ 2.0 fields |
+| tune + a gain write (always an I²C write, whatever the value) | **88.0 ms** (sd 1.4; 80.4 on the first session after open), ≈ 3.6 fields |
+
+**A constant offset cannot flip N; a varying one can.** On an idle host it is steady, so the flips need the preamble to
+VARY across sessions on the production hosts. Two candidates: (a) host load or USB contention (NewHat's Wi-Fi shares the
+dongles' root hub); (b) sessions whose preamble differs, e.g. no gain write (−40 ms ≈ 1.65 fields, about the size of
+the 1.2–1.4-field resets) or a direct/tuner switch.
+
+**Fix needing no PPS (Caleb, proposed):** time sample 0 from the callbacks, as min over callbacks of
+(t_cb − samples delivered before / fs). That removes the preamble and leaves only USB delivery latency, which is
+ms-scale. It may be enough for N at ±12 ms; the PPS stays the exact answer. Touches bbgld, so it needs Bob's go.
