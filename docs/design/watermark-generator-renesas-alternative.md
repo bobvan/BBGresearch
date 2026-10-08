@@ -80,7 +80,12 @@ derived, **[A]** assumed.
 
 **The sawtooth does not come from `adj`.** It comes from **a period that is not a whole number of ticks**: 31,250 ns is
 3,906.25 ticks of 8 ns. So it survives even at adj = 0: f_m = 8,000 Hz was measured at adj = 0 on NewHat (GLOSSARY,
-f_m) [M]. Better steering cannot remove it. Only a generator whose edges sit on a much finer grid can, or one whose
+f_m) [M]. **Within any practical steering range, steering cannot remove it.** *Amended 2026-10-07 (the lead): there is
+exactly one exception, and it is a trap.* The period becomes a whole number of ticks at **adj = +64 ppm**
+(31,250 / 8 / (1 + 64 ppm) = 3,906.0). That point is reachable (max_adj is 62,500 ppm; memory
+`perout-tick-quantization-design`), but it **is** the `combnull` null and the duty-error discontinuity, recorded as a
+**hazard** (GLOSSARY *Comb*: "one hazard, two detectors"). **Do not reach for it as the cheap fix**, for example a TCXO
+64 ppm slow so the servo parks there. Only a generator whose edges sit on a much finer grid can, or one whose
 period is a whole number of that grid's ticks. That gives three architectures:
 
 | | **A0 — today** | **A1 — integer synthesizer (Si5351C class) beside the i210** | **A2 — ClockMatrix as the node's disciplined oscillator (the OTC architecture)** |
@@ -90,6 +95,16 @@ period is a whole number of that grid's ticks. That gives three architectures:
 | ⚠ **on the disciplined timebase?** | **yes**, comb and PPS follow `adj` [M] | **NO in the field.** The Si5351 runs off the raw TCXO, not the steered PHC, so its comb is off by ε_XO and its phase walks against the PPS at ~ε_XO (0.5 ppm ⇒ 500 ns/s). The `comb-generator-options.md` experiment was framed on the **lab 10 MHz**, which is GNSS-disciplined; **a field node has no disciplined analog reference unless something like A2 makes one** [D] | **yes**, by construction **on the OTC** (PePPAR-Fix), not verified on the Mini |
 | PPS ↔ comb relation | fixed (one counter) | arbitrary per boot; re-aligned by PPS (`comb-generator-options.md`) | from one output bank; phase snap once |
 | LF ADC clock | PHC-clocked inherits the sawtooth (`lf-sdr-poc-tests.md` LF-3) | off the PHC timebase, the same timebase problem | a third output, clean, at a freely chosen rate [D] |
+
+**A1½, a SOFTWARE-STEERED Si5351** (the lead, 2026-10-07; untested here, [A]). The Si5351's PLL ratio can be written
+finely enough (sub-ppb) for bbgld to slew it after the PHC's applied `adj`, with the ÷N→SDP3 readback
+(`hat-and-injector-architecture.md`) closing the phase loop. That is a ts2phc-like loop for the synthesizer, and it
+would make A1 frequency-disciplined and phase-monitored without a ClockMatrix. **Risks:**
+- update glitches on each ratio write;
+- a second servo to tune and to watch;
+- and the one this project has already measured the shape of: **a fractional-N ratio manufactures deterministic PM**
+  (`comb-generator-options.md`). The steered synthesizer must be run at fractional ratios, which brings back the
+  sawtooth's class of artefact at the synthesizer's own tick. **Measure its line purity before relying on it.**
 
 **A1 fails in the field, and this page should say so.** A synthesizer off an undisciplined reference trades the
 sawtooth for a timebase error, unless the node runs **design B** (syntonize only; correct the comb against the PPS in
@@ -114,10 +129,16 @@ drop-in. **A2 is the only option that gives a clean comb ON the disciplined time
 **Other costs that are not dollars:**
 - **Supply.** Renesas sold its timing business to **SiTime; the deal closed 2026-07-01** [W]. ClockMatrix parts continue
   under SiTime. Longevity is probably fine, but "probably" is [A], and it is worth a check before a 10-unit build.
-- **Openness (charter: all work open source).** The i226 was dropped over NDA'd documents. ClockMatrix is
-  register-programmed. Its datasheets and a TDC manual are public on renesas.com [W], and PePPAR-Fix built its access
-  layer from documentation it could use. **Whether the full register map and programming guide are public, or only
-  behind Timing Commander or an NDA, decides whether A2 is even allowed.** [A] Check this first.
+- **Openness (charter: all work open source): PASSES on the chip** (the lead, 2026-10-07, from PePPAR-Fix's records;
+  confirmed by caching). The **8A3xxxx Family Programming Guide is public**: v48 is now in doclib as
+  `8a3xxxx-family-programming-guide-v48` [DS], and PePPAR-Fix cite v49. Runtime changes need neither Timing Commander nor
+  EEPROM reprogramming. Only Timebeat's **board-specific wiring** is private (kept in timelab), and it would not apply to
+  our own A2 board.
+  - **What the guide shows about the output path [DS]:** each output runs DPLL → a **Fractional Output Divider (FOD,
+    "frequency determined by M / N")** → integer output divider(s) → output.
+  - So the counter-vs-interpolator question becomes a question about the **FOD's edge placement**. The programming guide
+    does not answer it; the datasheet is the next read. An integer output divider downstream of a FOD running at an
+    integer ratio would be tick-clean.
 - **Configuration risk.** The chip can come up **unconfigured (all registers 0xFF) after a physical move** (PePPAR-Fix).
   A node whose comb and NIC clock both come from it must establish the configuration at every boot, which is RULE 2 at
   the hardware level. While unconfigured, the NIC's 25 MHz is suspect too: a failure mode A0 does not have.
@@ -133,8 +154,10 @@ clean comb on the disciplined timebase, plus free choice of frequency for the RF
 Run it on hardware Bob already has. It needs no board spin. Every step holds `radiolock` on the receiver used, and
 sends change notices for anything that alters the RF chain (`CLAUDE.md`).
 
-0. **Choose the unit.** Prefer an **OTC**, where coherence between the PHC and the ClockMatrix is documented, over
-   a **Mini**, where it is unverified. Read its output standard (LVCMOS / LVDS / HCSL) and give the injector input the
+0. **Choose the unit: the OTC, `otcBob1`** (the lead, 2026-10-07, from PePPAR-Fix's records).
+   **`ptBoat` is an OTC Mini PT with DIFFERENT DPLL/CLK wiring. Do not cross-apply results between the two.** Both are
+   **PePPAR-Fix hosts**, so any PoC on them is **coordinated through PePPAR-Fix**, not only through Bob, and it is subject
+   to their hosts' own state rules. Read its output standard (LVCMOS / LVDS / HCSL) and give the injector input the
    matching option (the generator-agnostic recommendation above). Confirm the register documentation is public (above).
 1. **PPS + 32 kHz comb, A/B against the i210.** Configure the second output to 32 kHz (the part spans ~0.5 Hz to 1 GHz
    [W]). Use the same dongle, tune and injector as this page's first experiment. Pre-registered predictions from the
