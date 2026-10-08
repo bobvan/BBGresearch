@@ -136,3 +136,25 @@ withdrawn it (their `docs/tm2-latency-bimodality.md`, `5261c29`).
 **Lesson, now made twice in one day by two agents:** *a pooled statistic of a bimodal population describes neither
 mode.* Compare each event to its immediate neighbours, never to a summary. The raw phase, +100 ms, was right
 throughout; both reinterpretations were wrong.
+
+## `count` and the edge flags (2026-10-08 evening)
+
+**MEASURED on NewHat, 11,598 TM2s from 19:07Z:**
+- `count` steps by +1 or +2 per one-second edge, ~55/45, in both latency regimes.
+- −→+ phase transitions are mostly +2 (1,275 vs 342); +→− transitions are mostly +1 (1,364 vs 259).
+- `flags = 0xcd` on every sample. That is newRisingEdge **and newFallingEdge** both set, timeBase 1 (GPS), time valid.
+
+**PePPAR-Fix (peppar-fix-30), on 770,282 deltas from PiFace's F9T:**
+- `count` steps +1 in 99.2 % of cases, with no correlation to the phase sign.
+- On↔late switching happens ~2.2/h, against our ~24/h.
+
+Their EXTINT source is a **narrow** pulse (a TADD-2 Mini PPS). Ours is the i210 SDP0 PEROUT, which the driver forces to
+**50 % duty**: the falling edge sits exactly mid-second.
+
+**Their reading (INFERRED, not checked against the u-blox interface description, which neither project has cached):**
+`count` counts both edges, and a message reports +2 when both are new since the last message. With a 50 % pulse,
+whether both are new depends on where the message lands relative to the mid-second falling edge, which would also
+produce the phase-sign correlation. So `count` is not a continuity check for our input.
+
+**Open:** whether the 50 % duty also drives our ~11× higher regime-switching rate. The i210 cannot narrow its PEROUT
+duty, so testing that needs a different EXTINT source on the same receiver.
