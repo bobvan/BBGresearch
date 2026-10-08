@@ -79,3 +79,28 @@ division (24,197.2 µs mod 15.625 µs) named the cause, after two physical expla
 *Correction, 2026-10-08 (Bob): the "FoB0 antenna looks through a window at a tree" premise above came from a stale state record. MadHat's NANO1 has been on the **VOR dipole** (or a 50 Ω load) since it was plugged into MadHat; the directional TV antenna fed nothing. The blocked-direct-path caution therefore has no known instance at FoB0.*
 
 **Deploy note, 2026-10-08 02:01Z:** the 07i rate-smoothing line raised `KeyError` on every session that carried a station rate, so NewHat's arm produced no observations 01:34–02:01Z; fixed in `deploy/2026-10-08a`. MadHat, whose weaker fields rarely yield a rate, was unaffected. The selftest had never driven that branch. The overnight evaluation starts 01:34Z at MadHat and 02:04Z at NewHat.
+
+## ⚠ Overnight result, 2026-10-08 (MEASURED): the continuity fix did NOT stop the flips
+
+Consecutive-session jumps since the fix (MadHat from 01:34Z, NewHat from 02:04Z), same method as above:
+
+| | steady | ±5.93 µs | other |
+|---|---|---|---|
+| MadHat ch19 | 55 | 6 | 0 |
+| MadHat ch24 | 40 | 12 | **26** |
+| MadHat ch33 | 146 | **39** | 11 |
+| NewHat ch19 | 132 | 2 | 15 |
+| NewHat ch24 | 95 | **45** | 0 |
+| NewHat ch33 | 155 | **27** | 7 |
+
+The ±5.93 µs jumps persist on both hosts, and NewHat ch24, which barely flipped before, now flips in a third of pairs.
+`field_number()` also RESET four times: host time and continuity disagreed by **1.2–1.4 fields** (for example
+continuity 9,399,752 against host time 9,399,750.63, MadHat ch33 at 02:44Z). The station rates it carries are sane.
+
+**What this means.** The jump SIZE still says "one field mis-counted", but the mechanism above (ms-level host jitter near
+a rounding boundary) is **refuted as the whole story**. Continuity is computed from the same session start time, and the
+resets show that time can be **~30 ms off**. If the capture's start time is uncertain by tens of ms, which plausibly
+comes from USB start latency (an assumption, not measured), then NO host-time field count can be exact, continuity
+included. The design answer is the one the timing watermark was built for: **use the injected PPS** to timestamp each
+session to microseconds, so the field number is exact. That is proposed, not built. The "multipath" and "12-sample"
+readings stay withdrawn. This section supersedes "Fix" above.
