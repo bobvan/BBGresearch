@@ -246,6 +246,8 @@ Raw `~/combprove/dongleuhf-NANO1-*.json`, `donglefloor-NANO1-*.json`.
 | crystal | **+0.5 ppm** (+70 / +141 / +312 Hz → 0.43 / 0.47 / 0.60) | −1.0 | +3.4 | ≈ 0.1 (TCXO) | +17 → xo_correction → ≲ 0.5 | GNSSDO+-referenced |
 | HF | none (tuner-only, both direct branches unwired) | Q direct, −6 dB @1 MHz | Q direct, −18 dB @1 MHz | upconverter, 16 dB step at tune 3.55 MHz | none (≥ 70 MHz, unlocked) | none (WBX ≥ 25 MHz; the LFRX covers HF) |
 
+⚠ **Amended 2026-10-07:** the direct-sampling MF depths in this page used the tinySA's view of the noise source's slope. Re-divided by the LFRX-measured source spectrum (≈ −20 dB/decade), they are steeper: BBG1 ≈ −12 dB at 1 MHz and BBG2 ≈ −24 dB, relative to 10 MHz; below 2 MHz the source is extrapolated. Ordering unchanged. `2026-10-07-receiver-comparison.md`.
+
 ⚠ **Amended 2026-10-06 ~14:35Z:** the Pluto column read 1.59 dB high (an averaging bias in `plutouhf.py`, see the Pluto page) — corrected values in bold. The X310 WBX column is the lab receiver, added for scale; its absolute NF rests on the same tinySA level anchor (±1 dB below 450 MHz, ±3 dB to 1 GHz), and ≈ 1.4–1.9 dB is low enough for a WBX that the anchor itself is suspect — the *ranking* (same source, same levels) is the robust part. Corrected, the Pluto beats NANO1 at 161 MHz and ties it at 301; NANO1 still leads at 521.
 
 **Reading.** NANO1 has the lowest UHF NF measured (≈ 8 dB at 521 MHz) and its TCXO earns its spec (+0.5 ppm). For a UHF/VHF timing
