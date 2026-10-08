@@ -219,11 +219,30 @@ roles:
 
 ### Winding Bob's rods (from `docs/reference/lf-loopstick-guide.md`)
 
+**Construction rule first** (the guide's, and memory `vlf-loopstick-design`, which records that the resonant 60 mH
+design was **abandoned**). Bob is winding from this text:
+1. **Untuned.** Fit no resonating capacitor. Pick the turns for inductance, not for a resonance.
+2. **ONE rod per axis.** The winding goes on a single rod; do not split it across two rods.
+3. **E-field rejection, by one of two routes** (the guide's short version: *"balanced winding into a differential front
+   end, or a gapped electrostatic screen"*):
+   - (a) **bifilar on the one rod**, both halves wound together, feeding a **differential** TIA, i.e. two TIAs
+     subtracted; or
+   - (b) a **single winding under a gapped screen**: a foil or braid sleeve with a gap so it is not a shorted turn, the
+     screen grounded at one end, feeding the single-ended TIA that rev 2.1 draws.
+
+   The guide's first-version recommendation is **(b)**. Choose (a) only with the differential TIA.
+4. **Leads.** With a bifilar winding, all four leads come out at the **centre**. **Return the centre leads along the
+   rod's axis**, so the lead pair encloses no flux and adds no pickup of its own.
+5. **Pie-wind in 3–5 sections, with Litz or fine enamelled wire.** That keeps self-capacitance down, and so keeps
+   self-resonance ≥ 300 kHz.
+
 - **Use the 16 × 200 mm rod as the primary.** Its length/diameter is 12.5, meeting the guide's ≥ 10. The 16 × 100 mm
   (6.25) has a lower effective permeability: use it as the second axis or a spare [D].
 - **Target 5–10 mH, untuned, self-resonance ≥ 300 kHz**, measured on arrival. Material unknown: ideally MnZn [A].
 - **Turns:** the guide's 200–350 is for a 10 mm rod. The 16 mm rods need fewer, but the rods' µ is unknown, so **wind
-  ~100 turns, measure L, then scale N by √(L_target / L_measured)** [D].
+  ~100 turns, measure L, then scale N by √(L_target / L_measured)** [D], following the construction rule above
+  (untuned, one rod, sectioned). For a bifilar winding, the L target applies to the full series winding, both halves
+  in series.
 - **Winding:** Litz or fine enamelled wire, pie-wound in 3–5 sections, to keep self-capacitance (and hence
   self-resonance) in check. Make it **bifilar on the one rod** if the balanced/differential front end is wanted, with
   the centre leads returned along the axis so they enclose no flux. Otherwise use a single winding plus a gapped
