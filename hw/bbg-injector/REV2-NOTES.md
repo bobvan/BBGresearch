@@ -26,6 +26,12 @@ pin-compatible:** it is a 24-lead 4 × 4 QFN with a 2.70 mm exposed pad, and a n
 - **Cost [A]:** the PE43711 is dearer than the PE4312 (~$2.39); it is four parts per board. Price to be checked at
   order time.
 
+**⚠ Bring-up / bbgld requirement: the deaf-receiver failure** (the lead, 2026-10-07). Because every DSA boots at 31.75 dB,
+**after any power cycle both receivers sit ~32 dB deaf until software sets the antenna DSAs, and nothing logs it.**
+`establish()` must SET all four DSAs (8-bit word, LSB first, D[7] = 0) at every start and record the settings, and a
+read-only RF check must confirm signal at each receiver afterwards. Test B2.4 in
+`docs/design/injector-rev2-bringup-and-acceptance.md` makes that check fire on a constructed case.
+
 **Checks for 2.1:**
 - ERC `--severity-all`: 0 violations.
 - `check_netlist.py --selftest`: fires on the broken copy, then **72/72** nets match. The count fell from 80 because
