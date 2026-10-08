@@ -65,3 +65,112 @@ the numbers are the measured sawtooth model's (their Bessel figures overstate th
 0.042 here — but agree on the regime). **Load-bearing assumption, theirs to flag and ours to confirm from the datasheet:**
 the ~13 GHz VCO and that the output divider runs off it directly; the crossover scales as 1/tick. Interpolator vs counter
 remains the first question — the regime argument says how much a counter would cost, not whether to ask.
+
+## Hardware concerns: architecture, BOM, board space, and a PoC sequence (Hardy, 2026-10-07)
+
+Bob, 2026-10-07: *"Our premise in the early hardware design was that the PHC would produce the PPS and comb. But that was
+before we understood how the PHC phase modulates our 32 kHz comb."* He asked for this page to be updated with hardware
+concerns: rough BOM cost difference and board space. He also proposed using a Timebeat board to generate PPS and the
+32 kHz comb first, then the LF comb.
+
+Marks: **[M]** measured here, **[DS]** datasheet or vendor page, **[W]** a web source (listed at the end), **[D]**
+derived, **[A]** assumed.
+
+### The architectural question underneath: steer the counter, or steer the oscillator?
+
+**The sawtooth does not come from `adj`.** It comes from **a period that is not a whole number of ticks**: 31,250 ns is
+3,906.25 ticks of 8 ns. So it survives even at adj = 0: f_m = 8,000 Hz was measured at adj = 0 on NewHat (GLOSSARY,
+f_m) [M]. Better steering cannot remove it. Only a generator whose edges sit on a much finer grid can, or one whose
+period is a whole number of that grid's ticks. That gives three architectures:
+
+| | **A0 — today** | **A1 — integer synthesizer (Si5351C class) beside the i210** | **A2 — ClockMatrix as the node's disciplined oscillator (the OTC architecture)** |
+|---|---|---|---|
+| what is steered | the PHC **counter** (`adj`, digital) | the PHC counter, as A0 | the **oscillator**: the DCO is steered, and the NIC's 25 MHz is one of its outputs |
+| comb / PPS from | i210 PEROUT, 8 ns tick → sawtooth PM | integer MultiSynth division of the VCO. 32 kHz = 640 MHz / (1250·16) is a whole number of VCO periods, so **no sawtooth** [D, `comb-generator-options.md`] | ClockMatrix output dividers. ~77 ps counter tick if counter-based; none if interpolated (the first datasheet question, still open) |
+| ⚠ **on the disciplined timebase?** | **yes**, comb and PPS follow `adj` [M] | **NO in the field.** The Si5351 runs off the raw TCXO, not the steered PHC, so its comb is off by ε_XO and its phase walks against the PPS at ~ε_XO (0.5 ppm ⇒ 500 ns/s). The `comb-generator-options.md` experiment was framed on the **lab 10 MHz**, which is GNSS-disciplined; **a field node has no disciplined analog reference unless something like A2 makes one** [D] | **yes**, by construction **on the OTC** (PePPAR-Fix), not verified on the Mini |
+| PPS ↔ comb relation | fixed (one counter) | arbitrary per boot; re-aligned by PPS (`comb-generator-options.md`) | from one output bank; phase snap once |
+| LF ADC clock | PHC-clocked inherits the sawtooth (`lf-sdr-poc-tests.md` LF-3) | off the PHC timebase, the same timebase problem | a third output, clean, at a freely chosen rate [D] |
+
+**A1 fails in the field, and this page should say so.** A synthesizer off an undisciplined reference trades the
+sawtooth for a timebase error, unless the node runs **design B** (syntonize only; correct the comb against the PPS in
+software; `phc-phase-vs-syntonization.md`). That is a legitimate path, but it is a different architecture, not a
+drop-in. **A2 is the only option that gives a clean comb ON the disciplined timebase.**
+
+### Rough BOM and board-space deltas against A0, per HAT
+
+| | parts that change | BOM delta / unit | area delta |
+|---|---|---|---|
+| **A0** (baseline in `hat-and-injector-architecture.md`) | 2–3 × 74LVC1G08 buffers, synchronous divider (2–3 × '161-class counters or a small CPLD) | ~$2–5 [A] | ~60–120 mm² [A] |
+| **A1** | + Si5351C (QFN-20, 4 × 4 mm [A]) + a reference buffer | + ~$2–4 [A] | + ~40–60 mm² [A] |
+| **A2** | + **8A34002** (**72-VFQFN, 10 × 10 mm, 0.5 mm pitch** [W]), ~20–30 decoupling parts with ferrite-isolated supplies [A], a DCO reference TCXO (the A0 TCXO moves here rather than being added), probably a small config EEPROM or boot-time I²C load by bbgld [A]; **minus** the counter bank (the outputs replace it) | **+ ~$30–55** [A]. A sibling, the 8A34044C, lists at ~$27 [W]; no 8A34002 distributor price found | **+ ~250–400 mm²** [A] for the QFN, the decoupling field and a keep-out |
+
+**What the area costs, against the existing budget** [D]:
+- `board-outline-and-enclosure.md` puts one digital board at **2,180 mm² = 46 %** of 85 × 56 mm, where ≤ 48 % is "tight
+  but feasible".
+- **A2 adds ~5–8 points**, which is 51–54 % at 85 mm, or **48–52 % at 89 mm** (Bob's TimeHAT-form length).
+- **So A2 is feasible only at the longer outline, and then only just.** Settle the 85 vs 89 mm question before
+  committing.
+
+**Other costs that are not dollars:**
+- **Supply.** Renesas sold its timing business to **SiTime; the deal closed 2026-07-01** [W]. ClockMatrix parts continue
+  under SiTime. Longevity is probably fine, but "probably" is [A], and it is worth a check before a 10-unit build.
+- **Openness (charter: all work open source).** The i226 was dropped over NDA'd documents. ClockMatrix is
+  register-programmed. Its datasheets and a TDC manual are public on renesas.com [W], and PePPAR-Fix built its access
+  layer from documentation it could use. **Whether the full register map and programming guide are public, or only
+  behind Timing Commander or an NDA, decides whether A2 is even allowed.** [A] Check this first.
+- **Configuration risk.** The chip can come up **unconfigured (all registers 0xFF) after a physical move** (PePPAR-Fix).
+  A node whose comb and NIC clock both come from it must establish the configuration at every boot, which is RULE 2 at
+  the hardware level. While unconfigured, the NIC's 25 MHz is suspect too: a failure mode A0 does not have.
+- **Engineering.** One 72-pin mixed-signal part with a loop filter and a supply-isolation scheme, against a few logic
+  gates. The prototype run is 10 units, so per-unit dollars matter less than layout effort and bring-up risk.
+
+**Reading [D]:** A2 costs about one Pi 5 accessory per unit and the last few percent of board area. It buys the only
+clean comb on the disciplined timebase, plus free choice of frequency for the RF comb, the LF comb and the LF ADC clock.
+**This is a decision to make on measurement, not on cost.** That is exactly what Bob's proposed sequence does.
+
+### PoC sequence on a Timebeat board (Bob's proposal, made concrete)
+
+Run it on hardware Bob already has. It needs no board spin. Every step holds `radiolock` on the receiver used, and
+sends change notices for anything that alters the RF chain (`CLAUDE.md`).
+
+0. **Choose the unit.** Prefer an **OTC**, where coherence between the PHC and the ClockMatrix is documented, over
+   a **Mini**, where it is unverified. Read its output standard (LVCMOS / LVDS / HCSL) and give the injector input the
+   matching option (the generator-agnostic recommendation above). Confirm the register documentation is public (above).
+1. **PPS + 32 kHz comb, A/B against the i210.** Configure the second output to 32 kHz (the part spans ~0.5 Hz to 1 GHz
+   [W]). Use the same dongle, tune and injector as this page's first experiment. Pre-registered predictions from the
+   amendment's sawtooth table:
+   - at **519 MHz**: i210 dominant order M = 4, carrier gone; ClockMatrix carrier dominant, first order ≈ −27.6 dB if
+     counter-based (76.9 ps), none if interpolated;
+   - at **90 MHz**: i210 order 1 dominant, next −8.2 dB; ClockMatrix −43 dB.
+
+   Also read: the harmonic-fit intercept at UHF (unusable on the i210); the even/odd split, giving the ClockMatrix
+   output's own δ (record its output standard and drive beside δ, as for the i210 buffer); and the envelope.
+   **One capture pair decides whether the HAT is designed around A2.**
+2. **Coherence over hours.** On the OTC, run the comb-to-PPS offset (`comb-pulse-offset-monitor.md`) and comb-vs-PHC over
+   a multi-hour run with GNSS discipline active. If it holds, the "on the disciplined timebase" row above becomes [M].
+3. **Hitless retune.** Change an output divider while capturing. Whether that is hitless is unknown (PePPAR-Fix). It
+   decides whether the comb frequency can be moved in service, for example to dodge a carrier.
+4. **LF comb, then LF ADC clock.** Add a third output at **6.4 kHz** into the LF PoC's injection path (`lf-sdr-poc-tests.md`
+   LF-4.2). Then, optionally, drive the LF ADC's convert pin from a fourth output at a freely chosen rate, giving an
+   **arm A without the sawtooth**. With A2, the LF clocking choice in `lf-sdr-poc-tests.md` gains a third arm:
+   *PHC-timebase-clocked and tick-clean*. Our epoch rule (the period divides 1 s) still binds the combs. The i210's
+   `2^c·5^d, c ≤ 8` set no longer does [D].
+5. **Fallback readback.** Whatever generates the comb, the i210 can still **timestamp** the ClockMatrix PPS on an EXTTS
+   pin. That gives a hardware readback of the generator with no divider at all [D].
+
+**What happens to the HAT in each outcome:**
+- **If step 1 is decisive for A2:** the HAT becomes OTC-like. The ClockMatrix is the disciplined oscillator, feeding the
+  i210's 25 MHz plus the PPS, comb, LF comb and ADC-clock outputs. The i210 PEROUTs become a DNP fallback.
+- **If not:** A0 as drawn in `hat-and-injector-architecture.md`, with the injector already generator-agnostic. Either way
+  the injector board does not change, and that is the reason to keep it generator-agnostic.
+
+**Sources for the [W] marks** (web, 2026-10-07):
+- package and frequency range: [lisleapex 8A34002 series](https://www.lisleapex.com/series-8a34002) and the Renesas
+  [NLG72 package page](https://www.renesas.com/en/package/nlg72);
+- sibling price: [Future Electronics 8A34043/44 listing](https://futureelectronics.com/p/semiconductors--logic--translators/8a34043e-000nbg8-renesas-2187652);
+- public TDC manual: [Renesas ClockMatrix TDC manual](https://www.renesas.com/us/en/document/gde/clockmatrix-tdc-manual);
+- SiTime acquisition: [SiTime press release](https://www.sitime.com/de-de/company/newsroom/press-release/sitime-acquire-renesas-timing-business)
+  and [SiTime 8-K](https://www.sec.gov/Archives/edgar/data/0001451809/000145180926000045/ex992-renesastimingbusines.htm);
+- Timebeat TimeCard Mini price, £295 carrier: [Hackster](https://hackster.io/news/timebeat-s-timecard-mini-turns-a-raspberry-pi-cm4-into-a-pci-express-high-precision-time-source-18b89b1732bc.amp).
+
+Prices are single-quantity list figures, and they move.
