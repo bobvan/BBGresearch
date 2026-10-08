@@ -26,6 +26,7 @@ Bob's words, given in Hardy's session and relayed to the lead:
 
 **How these decisions relate to the existing pages:**
 - `board-outline-and-enclosure.md` (2026-09-07) says it *"supersedes the two-board hat stack split"*. The split it means is the **two-digital-board** stack (NIC board + BBG board). It is not the injector/HAT split, which stands. The page's "one digital board" and Bob's "two boards" are therefore consistent.
+- ✅ *Resolved 2026-10-07 (Hardy):* 85 mm is the Pi 5's **PCB**; its jacks overhang ~3 mm (Pi 5 mechanical drawing, doclib), so Bob's **89 mm** HAT covers them. Adopted, [A] only until a TimeHAT is measured with calipers (its outline is unpublished). Details: `hat-and-injector-architecture.md` item 9. Original flag:
 - ⚠ **Outline length: 85 or 89 mm?** That page computes against **85 × 56** (the Pi 5's own footprint). Bob gives **89 mm**, TimeHAT's length. Neither figure has been measured against a drawing. Treat both as **[A]** until the TimeHAT and Pi 5 mechanical drawings are read. The 89 mm overhang also has to clear the cooler vent keep-out the same page requires.
 - ⚠ Memory `timehat-as-the-digital-board` said TimeHAT itself *replaces* the digital board. That conflicts with the i210 decision, because TimeHAT carries an i226. The memory is marked superseded, 2026-10-07.
 

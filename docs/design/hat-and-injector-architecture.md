@@ -122,7 +122,21 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
      verified) or a small hub on the HAT.
 8. **RTC.** The kernel seeds the PHC at igb probe, before the RTC driver binds [M]. A hardware RTC cannot fix that
    ordering, so **bbgld re-seeds the PHC** and the RTC serves the system clock. Fit a backed RTC (DS3231 class) anyway.
-9. **Mechanical** [A until the drawings are read]:
+9. **Outline: 89 × 56 mm, adopted 2026-10-07** (Hardy, from the Pi 5 mechanical drawing, doclib
+   `raspberry-pi-5-mechanical-drawing`, plus Bob's figure) [DS + A]:
+   - The Pi 5 **PCB** is **85 × 56 mm**, but its USB and Ethernet jacks **overhang the board edge by ~3 mm**, so the
+     connector stack reaches ~88 mm.
+   - A HAT that ends at 85 mm stops short of the jacks. **Bob's 89 mm covers them with ~1 mm to spare.** That reconciles
+     the two figures: `board-outline-and-enclosure.md`'s 85 is the Pi's PCB, and 89 is the overhanging HAT.
+   - TimeHAT's own outline is **not published** (no mechanical files on its Tindie page or in its GitHub repo), so
+     **89 mm stays [A] until someone measures a TimeHAT with calipers.** Bob owns one.
+   - **Mounting holes** follow the Pi: Ø2.7 mm at 3.5 mm from the edges, 58 × 49 mm apart. The last hole column is at
+     x = 61.5 mm, so the HAT **cantilevers ~27.5 mm** past it. Add a fifth support post near the magjack (which is
+     plugged by hand), or use 2.0 mm stock.
+   - **Area: 4,984 mm²** (vs 4,760 at 85 mm). That moves `board-outline-and-enclosure.md`'s one-board 2,180 mm² from 46 %
+     to **44 %**.
+
+   **Mechanical items still open** [A until the drawings are read]:
    - ~18 mm standoff; **89 mm (Bob) vs 85 mm (`board-outline-and-enclosure.md`) is still open**;
    - a fifth support post or 2.0 mm stock under the cantilevered magjack;
    - a vent cut-out over the Pi cooler, **placed first**;
