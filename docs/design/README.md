@@ -9,6 +9,7 @@ answer to change.
 | [flight-procedure.md](flight-procedure.md) | Calibrating a clock outdoors and carrying it into a building without sky view |
 | [indoor-commissioning-alternatives.md](indoor-commissioning-alternatives.md) | Two ways to commission an indoor clock's integer — fly a disciplined oven in, or transfer it in place from a neighbour within a radius — with the choice left to datacentre experiments |
 | [why-bps-is-television.md](why-bps-is-television.md) | Why a broadcast timing standard landed on television rather than radio — the economics, not the physics |
+| [poc-clock-review-for-hardware.md](poc-clock-review-for-hardware.md) | The FoB0/FoB1 PoC clock record read for what it requires of the HAT and the injector board |
 | [hardware-record-review.md](hardware-record-review.md) | What exists under `hw/`, what is stale, the datasheet-checked defects, and Bob's 2026-10-07 board decisions (i210; injector board + TimeHAT-form HAT; LF SDR = TIA + PHC-clocked ADC) |
 | [board-outline-and-enclosure.md](board-outline-and-enclosure.md) | Why one board rather than a stack, and why the enclosure — not the fan — does the cooling |
 | [adc-clock-and-comb.md](adc-clock-and-comb.md) | The 500 kHz conversion clock and the ÷20 comb (÷20 since shown illegal — see the divider-chain page), measured on hardware against GPS |
