@@ -104,3 +104,16 @@ comes from USB start latency (an assumption, not measured), then NO host-time fi
 included. The design answer is the one the timing watermark was built for: **use the injected PPS** to timestamp each
 session to microseconds, so the field number is exact. That is proposed, not built. The "multipath" and "12-sample"
 readings stay withdrawn. This section supersedes "Fix" above.
+
+**Two inputs from Caleb before building the PPS answer (2026-10-08, derived, not measured):**
+1. *A concrete mechanism for a session start tens of ms off.* librtlsdr's async buffering at bbgld's R1 settings is
+   4 × 64 KiB = 4 × 32,768 complex samples, **64 ms in flight** at 2.048 MS/s. If the session's host time is taken at
+   activation or at the first callback, the first sample's true time depends on how many buffers the USB stack had
+   filled and how late the callback was scheduled. The 29–34 ms disagreements are about half that depth. **The cheap
+   check:** log (callback wall time − samples delivered / fs) per callback for one session, and see whether it scatters
+   by tens of ms across sessions.
+2. *PPS timestamping needs the PPS at THAT receiver's converter.* NANO1 on MadHat sees it (parity +12–15 dB). On NewHat
+   the PPS is cabled to the L leg (BBG0), while NESDR1, which runs pn511, is on the U leg and would see only what
+   couples through the shared split. That's a per-receiver claim (GLOSSARY *per-receiver vs per-leg*). **Prove it with
+   one parity check on NESDR1 at the pn511 tune and gain** before relying on it. Read as a negative, it could also be a
+   cancellation by the combiner's phase.
