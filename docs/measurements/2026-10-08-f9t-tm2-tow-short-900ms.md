@@ -82,6 +82,17 @@ for NewHat, and it is **intermittent**: in the 10-07T16:36 log, 48,366 samples w
 transitions between the two. The phase itself is right in both regimes. Only the delivery differs. bbgld's
 0.4/0.08 gains are designed stable to 1.5 s latency for exactly this reason.
 
+**Servo consequence (Caleb, DERIVED from the `pi_max_root` model).** In the PI loop's delay terms, the delay fraction
+jumps between ≈ 0 and ≈ 0.96 of a sample hundreds of times a day.
+
+| gains | worst root, on-time | worst root, late | verdict |
+|---|---|---|---|
+| former 0.704/0.256 | 0.54 | **1.04** | **unstable** for as long as each late stretch lasts |
+| deployed 0.4/0.08 (both hosts since 10-07) | 0.75 | 0.78 | stable in both regimes |
+
+So a gain set tuned for the on-time regime would fail silently for minutes at a time on this receiver. **Gains for an
+F9T-fed bbgld must be stable at a full sample of delay**, not only at the latency seen at commissioning.
+
 **Strays classified by the latency of their immediate neighbours** (1,436 strays, same log):
 
 - **1,422 have late neighbours on both sides.** 8 come at an on→late transition and 6 at a late→on transition.
