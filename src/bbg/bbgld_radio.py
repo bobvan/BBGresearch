@@ -38,6 +38,21 @@ def emit(**ev):
     sys.stdout.write(json.dumps(ev) + "\n"); sys.stdout.flush()
 
 
+def sample0_update(st, t_cb, total_after, rate):
+    """Tighten the wall-clock time of the session's FIRST sample from one read_async callback (2026-10-08).
+
+    A callback fires only after its whole buffer has been acquired, so at t_cb every sample up to `total_after` already
+    exists: t0 <= t_cb - total_after/rate.  The minimum over all callbacks is the tightest bound; the residual is the
+    smallest USB/scheduling latency seen in the session (ms-scale).  NOT `samples delivered BEFORE this callback`: that
+    bound sits one buffer late (16 ms at 32,768 samples -- two-thirds of an ATSC field).
+    WHY: t_start (time.time() at session creation) precedes the tune, the gain write, reset_buffer and read_async, and
+    MEASURED (Caleb, tools/sessionlag.py, BBG1 idle) sample 0 lands 47.8 ms (tune) or 88.0 ms (tune + gain) after it;
+    when that preamble varies between sessions the PN511 field count flips by one field (+-5.93 us)."""
+    v = t_cb - total_after / rate
+    if v < st.get("t0", float("inf")): st["t0"] = v
+    st["ncb"] = st.get("ncb", 0) + 1
+
+
 def to_u8(x):
     v = np.empty(2 * x.size, np.float32); v[0::2] = x.real; v[1::2] = x.imag
     return np.clip(np.round(v * 127.5 + 127.5), 0, 255).astype(np.uint8)
@@ -224,10 +239,11 @@ class Worker:
         deadline (the rtldirect runaway lesson)."""
         import ctypes, threading
         from rtldirect import _lib, CB
-        chunks = []; st = {"total": 0, "forced": False}
+        chunks = []; st = {"total": 0, "forced": False, "t0": float("inf"), "ncb": 0}
         inflight = bufs * buflen // 2; settle = int(settle_s * rate)
         def _cb(buf, blen, ctx):
             chunks.append(ctypes.string_at(buf, int(blen))); st["total"] += int(blen) // 2
+            sample0_update(st, time.time(), st["total"], rate)
         segs = []; done = threading.Event()
         need_total = sum(n for _, n, _ in plan) + len(plan) * (settle + inflight) + inflight
         deadline = time.time() + need_total / rate * timeout_factor + 5.0
@@ -257,10 +273,14 @@ class Worker:
         if plan[0][2] is not None and self.set_gain is not None: self.set_gain(r, plan[0][2])
         _lib.rtlsdr_reset_buffer(r.dev)
         cb = CB(_cb); th.start()
+        st["t_read_async"] = time.time()
         _lib.rtlsdr_read_async(r.dev, cb, None, bufs, buflen)
         alive[0] = False; th.join(timeout=3.0)
         return b"".join(chunks), segs, {"forced_deadline": st["forced"], "total_samples": st["total"], "inflight_bound": inflight,
-                                         "settle_samples": settle}
+                                         "settle_samples": settle,
+                                         "t_sample0": (st["t0"] if st["ncb"] else None), "n_callbacks": st["ncb"],
+                                         "t_read_async": st.get("t_read_async"),
+                                         "preamble_gain_written": bool(plan[0][2] is not None and self.set_gain is not None)}
 
     def capture_seq(self, c):
         """One schedule cycle captured as ONE continuous session: segments share a sample count (R1)."""
@@ -288,7 +308,10 @@ class Worker:
                                             "timeline by ~1.0 us, deterministic to ~+-5 ns -- a constant per retune, absorbed in an arm's bias",
                        "nsamp": len(seg) // 2, "adj_ppb": c.get("adj_ppb"), "pins": c.get("pins", read_pins()),
                        "bench_state_id": c.get("bench_state_id"), "host": socket.gethostname(), "worker_version": WORKER_VERSION,
-                       "t_session_start": sess["t_start"], "session_rep": rep, "opens": self.opens}
+                       "t_session_start": sess["t_start"], "session_rep": rep, "opens": self.opens,
+                       # the FIRST SAMPLE's wall time from the callbacks (2026-10-08); t_session_start precedes it by the
+                       # preamble (tune, gain, reset, read_async) -- 48-88 ms measured -- and is kept for slot keys only
+                       "t_sample0": rep.get("t_sample0")}
                 if len(seg) // 2 < n:
                     rec["err"] = f"short segment {len(seg)//2}/{n}"; out.append(rec); continue
                 x = (np.frombuffer(seg, dtype=np.uint8).astype(np.float32) - 127.5) / 127.5
@@ -333,6 +356,8 @@ def main():
     ap.add_argument("--who", default="bbgld")
     ap.add_argument("--fake", action="store_true")
     ap.add_argument("--no-lock", action="store_true", help="selftest only: do not take the radiolock")
+    if "--selftest" in sys.argv:                       # BEFORE argparse/hardware: touches nothing
+        _selftest(); return
     a = ap.parse_args()
     w = Worker(a.device, a.serial, a.spool, fake=a.fake, who=a.who)
     if a.no_lock:
@@ -341,6 +366,24 @@ def main():
     from radiolock import radio
     with radio(a.who, f"bbgld worker for {a.device}", device=a.device):
         if w.start(): w.run()
+
+
+def _selftest():
+    """sample0_update: callbacks every 32,768 samples at 2.048 MS/s with 1-9 ms of random delivery latency must recover
+    sample 0 to within the SMALLEST latency; the 'samples delivered before' form would sit a whole buffer (16 ms) late."""
+    import random
+    rng = random.Random(4); rate = 2.048e6; B = 32768; T0 = 1_800_000_000.0
+    st = {}; st_before = {}; total = 0; lat_min = 1.0
+    for k in range(300):
+        total += B; lat = rng.uniform(0.001, 0.009); lat_min = min(lat_min, lat)
+        t_cb = T0 + total / rate + lat
+        sample0_update(st, t_cb, total, rate); sample0_update(st_before, t_cb, total - B, rate)
+    err = st["t0"] - T0; err_before = st_before["t0"] - T0
+    # 1 us tolerance: a float64 Unix time near 1.8e9 s resolves only ~238 ns (memory ns-timing-arithmetic-traps)
+    assert abs(err - lat_min) < 1e-6 and err < 0.0011, err
+    assert abs(err_before - (lat_min + B / rate)) < 1e-6, err_before
+    print(f"bbgld_radio selftest OK -- sample 0 recovered to +{err*1e3:.2f} ms (the smallest latency); the 'before' form "
+          f"would be +{err_before*1e3:.1f} ms; {st['ncb']} callbacks")
 
 
 if __name__ == "__main__":
