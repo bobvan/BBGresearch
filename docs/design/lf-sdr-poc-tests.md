@@ -98,7 +98,7 @@ nominal grid):
 
 | ADC clock | adj | 60 kHz tone | 100 kHz tone |
 |---|---|---|---|
-| 800 kHz (per_ns 1250, **not** tick-clean) | 0 | +3.00 ns constant | +3.00 ns mean, **2.0 ns pk-pk depending on the carrier's phase** |
+| 800 kHz (per_ns 1250, **not** tick-clean) | 0 | +3.00 ns constant | +3.00 ns mean, **2.8 ns pk-pk depending on the carrier's phase** |
 | 800 kHz | 1 ppm, 27.7 ppm | +4.00 ns constant | +4.00 ns constant |
 | 625 kHz (per_ns 1600, tick-clean) | 0 | 0.00 | 0.00 |
 | 625 kHz | 1 ppm, 27.7 ppm | +4.00 ns constant | +4.00 ns constant |
@@ -109,24 +109,32 @@ nominal grid):
 2. **At adj = 0, the 800 kHz grid freezes into a period-4 pattern** (1250 mod 8 = 2, so the edge errors run 0, 6, 4, 2 ns).
    - Its images at ±fs/4 put **100 kHz = fs/8 back onto itself**, giving an error that depends on the carrier's phase
      relative to the pattern.
+     *Amended 2026-10-07 (the lead's independent simulation, 72 carrier phases): the excursion is **2.82 ns pk-pk**.
+     My 8-phase table under-sampled it at ~2.0 ns. Carry 2.8, [D] until LF-3 measures it.*
    - **eLoran's carrier is UTC-locked, so that phase is FIXED**, and the error becomes a **constant, unobservable bias of
-     up to ±1 ns**. That is the f_sb lesson again: *the tempting design (zero offset) is the one whose error cannot be
+     up to ±1.4 ns**. That is the f_sb lesson again: *the tempting design (zero offset) is the one whose error cannot be
      seen.*
    - 800 kHz = 2⁵·5⁵ fails the comb page's own null-safe criterion (a ≥ 7) when the criterion is applied to the **ADC
      clock** rather than the comb.
 3. **Why this matters now: the HAT review recommends a TCXO**, and a TCXO near nominal parks `adj` near 0. The i210
    bare crystal's ~+28 ppm correction is what protects the bench today.
-   - The magnitude (~1 ns) is small against the LF rung's ~100 ns bootstrap role. So this is **a design note, not a
+   - The magnitude (≲ 1.4 ns) is small against the LF rung's ~100 ns bootstrap role. So this is **a design note, not a
      blocker**.
    - The lever is the same as for the SDR clock: **park the PHC oscillator a known few ppm off nominal**, or choose a
      null-safe ADC rate.
-4. **The simulation idealizes the tick and the PHC's time frame** (it takes the tick as 8(1+adj) ns of PHC time). The
+4. **A second effect: the CONSTANT latency itself depends on the regime** (the lead, 2026-10-07; visible in the table
+   above but not stated). It is **3.00 ns at adj = 0** (the mean of the frozen 0/2/4/6 pattern) and **4.00 ns away from it**
+   (a uniform walk, 0.002 ns pk-pk). So **a latency calibration taken in one regime is wrong by 1 ns in the other.**
+   Parking the oscillator a known few ppm off nominal removes the phase-dependent bias **and** pins the latency to one
+   regime, which strengthens the lever in item 3.
+5. **The simulation idealizes the tick and the PHC's time frame** (it takes the tick as 8(1+adj) ns of PHC time). The
    test is what settles it.
 
 **The test.** Sweep `adj` across −2…+2 ppm in 0.1 ppm steps with a GNSS-locked 100 kHz tone and a 60 kHz tone injected
 (the JDS8000 is not reference-locked, so use the LFRX's view of the same tone as the phase reference). Predicted: the
 recovered phase is flat at a constant offset except within the slow-beat band around adj = 0, where a carrier-phase-
-dependent excursion of ≲ 2 ns pk-pk appears at 100 kHz and none at 60 kHz. **A null result at 100 kHz falsifies the
+dependent excursion of ≈ 2.8 ns pk-pk appears at 100 kHz and none at 60 kHz, **and the constant latency steps from ~4 to
+~3 ns** (checked on the 60 kHz tone, which has no phase-dependent part). **A null result at 100 kHz falsifies the
 derivation**, and is worth writing up either way.
 
 ## LF-4 — the untuned TIA and its calibration path (Q4, Q5)
