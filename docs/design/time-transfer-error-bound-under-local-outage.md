@@ -89,3 +89,19 @@ Bob's direction: his, recorded as given. Section 2's table: every precision is *
 "E it supports" column is **derived** and carries the conditions named; the calibration numbers and their status
 (repeatability vs accuracy, tempco unmeasured) are Caleb's corrections of 2026-10-04 applied in place. Section 3:
 **design**; nothing run.
+
+
+## ⚠ AMENDED 2026-10-05 — the "~30 ns cross-method spread" was mislabelled
+
+All four readings behind it (+1767.2 ns on 08-31; +1770.7 / +1795.8 / +1800.5 ns later, another script) locate the
+**same pulse — the retired M600 PPS** — in X310 captures at 12.5 MS/s. So it is **one source × two scripts × several
+dates**, not two calibration methods disagreeing. Candidate causes: the M600's own two-level PPS (45–49 ns steps; a
+33 ns spread fits inside them), cabling between dates, or the scripts. The test is one session: GNSSDO+ PPS into the
+X310, both scripts on the same captures (Caleb's plan, `papers/calibration-writeup`). Until it runs, the "~30 ns,
+above the 20 ns target" statement above stands as an **upper bound on our ignorance, not a measured disagreement**; if
+the session collapses the spread to a few ns, the X310 rung's floor returns to its 1–3 ns repeatability. It bears on
+X310 arms only: at the dongle sites each receiver's delay is calibrated against its own PHC by the injected watermark.
+
+**CLOSED 2026-10-05 (Bob):** the M600's PPS is known to misbehave at the 30–50 ns level, so the spread is attributed to
+the retired reference and the "~30 ns, above the 20 ns target" concern is withdrawn. The X310 rung's floor is the
+1–3 ns repeatability; the GNSSDO+ both-scripts session remains a cheap confirmation, not a gate.

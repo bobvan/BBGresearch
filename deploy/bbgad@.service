@@ -1,0 +1,20 @@
+# bbgad@<arm> -- an arm daemon: stateless, feeds bbgld over its socket; replaced with `systemctl restart bbgad@<arm>`.
+# Instance name selects src/bbg/bbgad_<arm>.py; per-host arguments in UNTRACKED /etc/bbg/bbgad-<arm>.env (BBGAD_ARGS=...).
+[Unit]
+Description=bbgad@%i -- BBG arm daemon
+After=bbgld.service
+Requires=bbgld.service
+PartOf=bbgld.service
+
+[Service]
+Type=simple
+EnvironmentFile=-/etc/bbg/bbgad-%i.env
+Environment=RADIO_LOCK_DIR=/home/bob RADIO_LOCAL_MAP=/home/bob/.radios.local.json
+WorkingDirectory=/home/bob/bbg/prod
+ExecStartPre=/bin/sh -c 'echo "bbgad@%i provenance: $(git -c safe.directory=* -C /home/bob/bbg/prod describe --always --dirty --tags) on $(hostname)"'
+ExecStart=/usr/bin/python3 -u /home/bob/bbg/prod/src/bbg/bbgad_%i.py $BBGAD_ARGS
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=bbgld.service

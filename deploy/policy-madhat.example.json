@@ -1,0 +1,2 @@
+{"_comment": "UNTRACKED copy at /etc/bbg/policy.json (re-read on change, no restart). MadHat 2026-10-05: first CALIBRATE window after the overnight disciplined soak — 12 h free-run spanning the day, EXTINT measured not applied; site survey runs on BBG3 during it (schedule item phases=[CALIBRATE]). Re-acquire afterwards is a slew at <=2 ppm, no step.",
+ "calibrate_from": "2026-10-06T12:00:00Z", "calibrate_until": "2026-10-07T00:00:00Z", "slew_limit_ppb": 2000.0}

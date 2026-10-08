@@ -14,7 +14,7 @@ elimination, so the eliminations are part of the conditions.*
 | rate | **12.5 MS/s** — 6 MHz of channel separation plus margin, and this host's measured NIC ceiling (25 MS/s kills the link) |
 | channels | **ch23 pilot 524.309441 MHz** and **ch24 pilot 530.309441 MHz**, both in one capture |
 | cadence | 4 s blocks every 15 s |
-| retained | reductions every block; **decimated pilot streams** 1-in-5 (1.28 MB, against 400 MB for raw IQ) |
+| retained | reductions every block; **decimated pilot streams** 1-in-5 (1.28 MB, against 400 MB for raw IQ). *Archived 2026-10-07 off MadHat's card to `gt:~/bbg-archive/madhat-home/atsc_pilots.part1/` and `.part2/` (514 files, sha256 manifest identical).* |
 | antenna | **VOR dipole cut for ~113 MHz** — ~5 wavelengths at 527 MHz, and the pilots are 60 dB anyway |
 | comb | SDP1 armed at 32 kHz throughout. ⚠ **The injector is CONDUCTED INTO THIS PORT** — see the corrected condition below; it is not absent from the path, it is below threshold at this frequency |
 | tool | `tools/noaa_pair_long.py --continuous` (misnamed for its origin; it is signal-agnostic) |

@@ -1,0 +1,2 @@
+{"_comment": "UNTRACKED copy at /etc/bbg/watermark-expect.json. Per radio, per tune (MHz, as %g): comb/pps true = must be present, false = must be absent, 'unresolvable' = report only. MadHat 2026-10-05: BBG3 tuner mode with the TV antenna -- comb proven +36.3 @162.55, +33.5 @300; PPS parity not resolvable through the tuner with an antenna on.",
+ "rtl-BBG3": {"162.55": {"comb": true, "pps": "unresolvable"}, "300": {"comb": true, "pps": "unresolvable"}}}

@@ -317,3 +317,5 @@ outright; on a receiver with an unknown or drifting DDC it could not, which is w
 **Gates:** 212 of 300 pass all gates. The new `adc_headroom` gate flagged blocks above 0.4
 (max 0.430 on the on-line arm); the `fit_resid` gate remains uncalibrated for dongles.
 Both are flags; every block is recorded.
+
+*Records note, 2026-10-07: the MadHat `~/NOTES/` and `~/combprove/` files cited on this page were moved off MadHat's SD card to `gt:~/bbg-archive/madhat-home/` under the same relative paths, verified identical by a full sha256 manifest.*

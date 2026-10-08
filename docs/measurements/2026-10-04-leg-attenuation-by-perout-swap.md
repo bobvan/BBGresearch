@@ -53,3 +53,5 @@ The role swap is the right instrument for this question: it compares the legs wi
 *same* receiver and cancels both, where a pad step compares two states of one leg and needs the pad to be where you
 think it is. It cost nothing on the bench and settled in six minutes what a pad-step would have left half-open.
 Credit: Bob.
+
+*Records note, 2026-10-07: the MadHat `~/NOTES/` and `~/combprove/` files cited on this page were moved off MadHat's SD card to `gt:~/bbg-archive/madhat-home/` under the same relative paths, verified identical by a full sha256 manifest.*

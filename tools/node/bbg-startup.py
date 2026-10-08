@@ -227,6 +227,14 @@ def main():
     if p.returncode != 0:
         log("fine-step did not complete; the loop will pull in from the pulse offset instead")
 
+    # DAEMON MODE (2026-10-05): when this host has /etc/bbg/bbgld.env, bbgld owns the PHC from here (charter rules.md:
+    # a host is in ad-hoc mode OR daemon mode, never both).  This script still does the boot's ONE step and the arming --
+    # the order above is unchanged -- and then EXITS, so bbgld.service (After=bbg-startup.service, which is a oneshot)
+    # starts on a PHC that is already GNSS-accurate.  servosup is NOT launched: two steerers on one PHC is the
+    # 2026-09-30 failure, and bbgld's own steer guard would refuse to start against tm2servo anyway.
+    if os.path.exists("/etc/bbg/bbgld.env"):
+        log("daemon mode (/etc/bbg/bbgld.env present): PHC stepped and armed; exiting so bbgld.service takes it")
+        return 0
     log("handing to servosup.sh (frequency-only from here; no further steps)")
     # ⚠ UNDER flock, so a supervisor already running is not duplicated. Two servos on one PHC
     # each apply their own correction and the loop appears wildly unstable -- observed tonight,

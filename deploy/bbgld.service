@@ -1,0 +1,32 @@
+# bbgld -- the BBG local daemon (src/bbg/bbgld.py), run from the host's PROD checkout.
+# Install: sudo cp ~/bbg/prod/deploy/bbgld.service /etc/systemd/system/ && sudo systemctl daemon-reload
+# Host-specific arguments live in the UNTRACKED /etc/bbg/bbgld.env (template: deploy/bbgld.env.example).
+# One layer owns liveness: systemd restarts the process; bbgld's own reopen/backoff is per radio worker, inside it.
+# Deploying a new tag and restarting are SEPARATE, deliberate steps -- a restart is a timing event.
+[Unit]
+Description=bbgld -- BBG local daemon (PHC discipline, KF, executive, radios, UI)
+After=network-online.target
+Wants=network-online.target
+Conflicts=ts2phc.service
+# On a host with the boot-step unit (NewHat), start only after it has stepped the PHC, armed the PEROUTs and released
+# the serial port.  Harmless where that unit does not exist (MadHat).  Ordering only: bbgld must not pull it in.
+After=bbg-startup.service
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/bbg/bbgld.env
+# ONE lock namespace for the whole host (2026-10-05): radiolock keeps locks in the RUNNING user's home, so a root-run
+# bbgld locked /root/.radio-*.lock while every tool run as bob checked /home/bob/.radio-*.lock -- bbgld's radios read FREE
+# to everyone, and only the USB claim stopped a second open.  Point root at the shared directory and map.
+Environment=RADIO_LOCK_DIR=/home/bob RADIO_LOCAL_MAP=/home/bob/.radios.local.json
+WorkingDirectory=/home/bob/bbg/prod
+# Provenance from birth: the exact code this run is, into the journal before anything else.
+ExecStartPre=/bin/sh -c 'echo "bbgld provenance: $(git -c safe.directory=* -C /home/bob/bbg/prod describe --always --dirty --tags) on $(hostname)"'
+ExecStart=/usr/bin/python3 -u /home/bob/bbg/prod/src/bbg/bbgld.py $BBGLD_ARGS
+Restart=on-failure
+RestartSec=10
+StateDirectory=bbgld
+RuntimeDirectory=bbgld
+
+[Install]
+WantedBy=multi-user.target

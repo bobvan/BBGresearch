@@ -1,0 +1,81 @@
+# The ~6 µs PN511 "modes" were field-count flips, not multipath
+
+**2026-10-07, FoB0 (MadHat, NANO1) and FoB1 (NewHat, NESDR1).** Lead, with Survey's fold profiles.
+Confidence: **measured** (the jump statistics, the profiles); the mechanism is **derived** from the code and the jump size,
+and the fix is being **measured** in the overnight run starting 01:34Z on 2026-10-08.
+
+## What it looked like
+
+The signet arm's learned *b* for ch19 and ch24 moved by ~6 µs between days, and the MadHat − NewHat same-slot PN511
+difference showed clusters ~5.9 µs apart. Two readings were offered and **withdrawn** on the 2026-10-06 signetcorr page:
+a "12-sample receiver re-open" and "multipath mode flips". Bob then proposed tracking up to three recurring bias values
+per signal. Measuring the modality first is what found the cause.
+
+## Measurement
+
+Epoch-gated rows only (`pn511-obs-v3.csv`, from 10-06 12:52Z), both clocks locked. Excluded: MadHat 10-06 12:00Z → 10-07
+03:00Z (free-run and stuttered re-lock) and 10-07 12:15–12:27Z (runaway), and NewHat 10-07 01:50–02:10Z (power cycle).
+For consecutive 240 s sessions at **one site**, the jump in *y* after removing the station's advance (rate × Δt, rates
+from bbgnd: ch19 −93.13, ch24 −78.93, ch33 −22.85 ppb):
+
+| | steady (\|jump\| < 0.8 µs) | at ±5.93 ± 0.8 µs | any other size |
+|---|---|---|---|
+| MadHat ch19 | 193 | **130** | 2 |
+| MadHat ch24 | 274 | 18 | 2 |
+| MadHat ch33 | 203 | **130** | 2 |
+| NewHat ch19 | 501 | 44 | 9 |
+| NewHat ch24 | 528 | 11 | 15 |
+| NewHat ch33 | 492 | 54 | 7 |
+
+The jumps are almost all **exactly ±5.93 µs**, and they come in out-and-back pairs. Survey's folded delay profiles (18
+NANO1 and 9 BBG0 captures, 10-06 afternoon) show **no second peak within 18 dB** of the main one at either site: there is
+no second path for a flip.
+
+## Mechanism
+
+*y* = (arrival − *N*·T_field) mod 15.625 µs, with the global field number *N* = round((t_host − T_EPOCH)/T_field)
+taken **independently each session** from host time. **T_field mod 15.625 µs = 9.698 µs, which wraps to −5.927 µs**,
+so mis-counting one field moves *y* by exactly that. When a station's field arrivals sit near the rounding boundary on
+the host's grid, millisecond host-time jitter numbers the same physical field *N* or *N* + 1. Whether a channel is near
+the boundary depends on its station's field phase, which drifts at the station's rate. That is why the effect is per
+channel, per site (each host's clock offset moves the boundary), and comes and goes over days.
+
+The per-site "three clusters" seen first (ch19 ±6.5, ch24 ±3.5, ch33 ±5.5 µs about a rolling median) were a **second,
+separate artefact**: each is the station's advance over one slot, rate × 240 s mod 15.625 µs (6.7 / 3.3 / 5.5 µs),
+aliasing whenever sessions are unevenly spaced. Neither artefact is a property of the sky.
+
+## Fix (`deploy/2026-10-07i`, both hosts, 01:34Z on 10-08)
+
+`field_number()` in `bbgad_pn511.py` carries *N* forward from the previous session by elapsed time at the station's own
+field period (smoothed station rate, for long gaps). It falls back to host-time rounding only when the two disagree by
+more than a field (a host-time jump), and logs that. The step between sessions is close to a whole number of fields, so
+host jitter cannot flip it. The numbering then differs between sites by a constant, which each site's bias absorbs. A
+one-time 5.93 µs step per channel is possible at deploy.
+
+**Selftest:** with arrivals placed on the rounding boundary and ±3 ms host jitter, host-time rounding mis-counts 47
+times in 200 sessions and the continuous count never does.
+
+## What it changes
+
+- Any PN511 *y* series before 01:34Z on 10-08 carries ±5.93 µs ambiguity wherever a station sat near the boundary.
+  Learned biases (signet *b*, bbgnd's per-site *b*, the KF's pn511 arms) absorbed it as noise or as apparent modes.
+- The **−668 ns** free-run recovery offset (2026-10-06 signetcorr page) used *b* learned on this data. Whether this
+  explains it is **open**; it needs re-running on post-fix data.
+- **Suspected, pending the overnight data (Caleb):** the 10-06 FoB0 **ch24 "off-air echo ~6 µs late in ~1/5 of
+  sessions"** (`06ff527`, read as a ~1.8 km reflection) has exactly this signature: one mode per capture, never both,
+  ~5.9–6 µs, FoB0 only, intermittent. If it does not survive the 07i fix it is a field-count flip, and the echo reading,
+  its 1.8 km arithmetic and the multipath reading of FoB0's 300–500 ns hour-to-hour order flips need re-examining.
+  The session-consistency check in `bbgad_signet` (drop a SigClock > 2 µs from the session median, written for that
+  "echo") was in fact catching flips.
+- **A slot bank of recurring biases is not needed for this.** It may still be worth having if real multipath appears,
+  e.g. FoB0's antenna, which looks through a window at a tree.
+
+## Pitfall for the next person
+
+**A quantity counted from a coarse clock and then taken modulo a fine one has a jump of a FIXED, PREDICTABLE size.**
+When a discrete jump shows up, compute (coarse period mod fine period) before reaching for physics. Here that one
+division (24,197.2 µs mod 15.625 µs) named the cause, after two physical explanations had been proposed and withdrawn.
+
+*Correction, 2026-10-08 (Bob): the "FoB0 antenna looks through a window at a tree" premise above came from a stale state record. MadHat's NANO1 has been on the **VOR dipole** (or a 50 Ω load) since it was plugged into MadHat; the directional TV antenna fed nothing. The blocked-direct-path caution therefore has no known instance at FoB0.*
+
+**Deploy note, 2026-10-08 02:01Z:** the 07i rate-smoothing line raised `KeyError` on every session that carried a station rate, so NewHat's arm produced no observations 01:34–02:01Z; fixed in `deploy/2026-10-08a`. MadHat, whose weaker fields rarely yield a rate, was unaffected. The selftest had never driven that branch. The overnight evaluation starts 01:34Z at MadHat and 02:04Z at NewHat.

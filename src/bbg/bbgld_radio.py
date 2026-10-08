@@ -23,7 +23,12 @@ buffer per capture; `stream_open_t` and `n_retunes` are recorded so the gap is v
 import argparse, json, os, socket, sys, time
 import numpy as np
 
-HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+HERE = os.path.dirname(os.path.abspath(__file__))
+TOOLS = os.path.normpath(os.path.join(HERE, "..", "..", "tools"))
+# TRANSITIONAL (2026-10-05): src/ may not import tools/; until these are promoted, the exceptions are
+# tm2servo (Phc, PIServo, tm2_stream, open_raw), rtldirect, radiolock, nightscan (plan, set_gain), and the
+# registry tools/radios.json.  Promotion is coordinated with the hive (those files are shared).
+sys.path.insert(0, HERE); sys.path.append(TOOLS)
 WORKER_VERSION = "2026-10-04"
 R820T_STEPS = [0.0, 0.9, 1.4, 2.7, 3.7, 7.7, 8.7, 12.5, 14.4, 15.7, 16.6, 19.7, 20.7, 22.9, 25.4, 28.0, 29.7,
                32.8, 33.8, 36.4, 37.2, 38.6, 40.2, 42.1, 43.4, 43.9, 44.5, 48.0, 49.6]
@@ -43,6 +48,33 @@ def read_pins():
         return [open(f"/sys/class/ptp/ptp0/pins/SDP{i}").read().strip() for i in range(4)]
     except Exception:
         return None
+
+
+GAIN_TABLE = os.environ.get("BBG_GAIN_TABLE", "/etc/bbg/gain-table.json")
+
+
+def measured_gain(serial, nominal, fc_hz, path=None):
+    """Measured gain for a nominal R820T step on THIS dongle, if a table exists (Caleb, 2026-10-05: on BBG1 at 50 MHz the
+    steps are monotonic but their labels are not -- bottom four steps 9.2 dB total, the rest +3 to +5.6 dB above nominal,
+    49.6 compresses below 48.0).  Table: {"<serial>": {"<fc_MHz>": {"<nominal>": measured_dB}}}; nearest tabulated tune.
+    Returns None when untabulated -- cross-gain level comparisons are then good to about +-3 dB, and the sidecar says so."""
+    # Caleb's table semantics: values are RELATIVE TO THAT DONGLE'S 0.0 STEP (not absolute conversion gain); a null value
+    # marks a step measured as unusable (49.6 compresses); "_"-prefixed keys are metadata.  Returns (value, tabulated_MHz),
+    # the tune recorded so an extrapolation from 50 MHz to UHF is visible in the sidecar rather than silent.
+    path = path or GAIN_TABLE
+    try:
+        with open(path) as f: t = json.load(f).get(serial)
+    except (FileNotFoundError, ValueError):
+        return None, None
+    if not isinstance(t, dict): return None, None
+    tunes = [k for k in t if not k.startswith("_")]
+    if not tunes: return None, None
+    fk = min(tunes, key=lambda k: abs(float(k) - fc_hz / 1e6)); row = {k: v for k, v in t[fk].items() if not k.startswith("_")}
+    if not row: return None, None
+    k = min(row, key=lambda k: abs(float(k) - float(nominal)))
+    unusable = set(map(str, (t[fk].get("_unusable") or []) + ((t.get("_unusable") or []) if isinstance(t.get("_unusable"), list) else [])))
+    if abs(float(k) - float(nominal)) >= 0.05 or row[k] is None or k in unusable: return None, float(fk)
+    return float(row[k]), float(fk)
 
 
 def step_down(g, floor=0.0):
@@ -148,8 +180,13 @@ class Worker:
                     continue
                 if d != 0 or not c.get("stepdown", True) or clip <= 1e-4 or gain <= floor + 1e-6 or _try == 4: break
                 gain = step_down(gain, floor)
+            meas, meas_mhz = measured_gain(self.serial, r.gain, float(r.freq)) if (int(r.direct) == 0 and r.gain is not None) else (None, None)
             rec.update({"fc_hz": float(r.freq), "fc_req_hz": f, "rate_hz": float(r.rate), "direct": int(r.direct),
-                        "gain_db": r.gain, "gain_req_db": c.get("gain_db"), "gain_floor_db": floor, "gain_attempts": attempts,
+                        "gain_db": r.gain, "gain_db_is": "NOMINAL step label (librtlsdr cached echo), not a measured gain",
+                        "gain_above_min_db": meas, "gain_above_min_tabulated_at_mhz": meas_mhz,
+                        "gain_above_min_is": "measured gain ABOVE this dongle's 0.0 step at the nearest tabulated tune; comparable "
+                                             "within one dongle at one tune only; null = untabulated (cross-gain levels +-3 dB)",
+                        "gain_req_db": c.get("gain_db"), "gain_floor_db": floor, "gain_attempts": attempts,
                         "xtal_hz": self.xtal_hz, "agc_commanded": 0, "opens": self.opens, "reopens": self.reopens,
                         "n_retunes": getattr(r, "n_retunes", None), "stream_open_t": self.stream_open_t.get(d),
                         "rep": {k: rep.get(k) for k in ("clean", "short_buffers", "forced_deadline", "rate_error_ppm", "received") if rep and k in rep}})
@@ -176,6 +213,99 @@ class Worker:
             rec["err"] = f"{type(e).__name__}: {e}"; rec["t_end"] = time.time()
             emit(ev="capture", id=cid, ok=False, iq=None, meta=None, rec=rec)
 
+    # ------------------------------------------------------------------ R1: one session, several tunes, ONE sample count
+    def _session(self, r, plan, rate, settle_s, bufs=4, buflen=65536, timeout_factor=3.0):
+        """Run ONE read_async session and retune between segments without stopping the stream, so every sample has an
+        index since session start (R1, Survey 2026-10-03; warm-up rules in docs/design/bbgld-radios-and-captures.md §8).
+        plan: [(fc_hz, nsamp, gain_db|None)].  Returns (u8 bytes, [(fc_real, start_idx, nsamp, retune_call_idx)], rep).
+        Small buffers bound the in-flight samples (bufs*buflen/2 = 131k samples = 64 ms at 2.048 MS/s) that arrive AFTER a
+        retune call but were taken BEFORE it; the settle window is counted from call_idx + that bound, in SAMPLES, never
+        a fixed time (the glitch window differs by band and dongle).  Cancel is issued OFF the callback thread with a hard
+        deadline (the rtldirect runaway lesson)."""
+        import ctypes, threading
+        from rtldirect import _lib, CB
+        chunks = []; st = {"total": 0, "forced": False}
+        inflight = bufs * buflen // 2; settle = int(settle_s * rate)
+        def _cb(buf, blen, ctx):
+            chunks.append(ctypes.string_at(buf, int(blen))); st["total"] += int(blen) // 2
+        segs = []; done = threading.Event()
+        need_total = sum(n for _, n, _ in plan) + len(plan) * (settle + inflight) + inflight
+        deadline = time.time() + need_total / rate * timeout_factor + 5.0
+        def _ctl():
+            try:
+                for i, (fc, n, g) in enumerate(plan):
+                    if i > 0:
+                        call = st["total"]
+                        _lib.rtlsdr_set_center_freq(r.dev, int(fc))
+                        if g is not None and self.set_gain is not None: self.set_gain(r, g)
+                    else:
+                        call = 0
+                    seg_gain = r.gain     # the gain IN FORCE for this segment (the sidecar used to log the last-set one)
+                    start = call + inflight + settle
+                    while st["total"] < start + n:
+                        if time.time() > deadline: st["forced"] = True; return
+                        time.sleep(0.005)
+                    segs.append((float(_lib.rtlsdr_get_center_freq(r.dev)), start, n, call, seg_gain))
+            finally:
+                done.set()
+                for _ in range(100):
+                    _lib.rtlsdr_cancel_async(r.dev); time.sleep(0.02)
+                    if alive[0] is False: break
+        alive = [True]
+        th = threading.Thread(target=_ctl, daemon=True)
+        _lib.rtlsdr_set_center_freq(r.dev, int(plan[0][0]))
+        if plan[0][2] is not None and self.set_gain is not None: self.set_gain(r, plan[0][2])
+        _lib.rtlsdr_reset_buffer(r.dev)
+        cb = CB(_cb); th.start()
+        _lib.rtlsdr_read_async(r.dev, cb, None, bufs, buflen)
+        alive[0] = False; th.join(timeout=3.0)
+        return b"".join(chunks), segs, {"forced_deadline": st["forced"], "total_samples": st["total"], "inflight_bound": inflight,
+                                         "settle_samples": settle}
+
+    def capture_seq(self, c):
+        """One schedule cycle captured as ONE continuous session: segments share a sample count (R1)."""
+        from rtldirect import _lib
+        cid = c["id"]; rate = float(c.get("rate_hz", 2.048e6)); d = int(c.get("direct", 0)); settle_s = float(c.get("settle_s", 0.3))
+        tunes = c["tunes"]; gain = c.get("gain_db", 29.7)
+        sess = {"session_id": f"{self.device}-{int(time.time()*1000)}", "rate_hz": rate, "t_start": time.time()}
+        try:
+            r = self.handles.get(d)
+            if r is None: r = self.open_handle(d, rate, float(tunes[0]["fc_hz"]), gain)
+            if self.fake:
+                raise RuntimeError("capture_seq has no fake mode; use the selftest's synthetic path")
+            raw, segs, rep = self._session(r, [(float(t["fc_hz"]), int(t.get("nsamp", 1 << 21)), (t.get("gain_db", gain) if d == 0 else None)) for t in tunes], rate, settle_s)
+            out = []
+            day = time.strftime("%Y%m%d", time.gmtime(sess["t_start"])); os.makedirs(os.path.join(self.spool, day), exist_ok=True)
+            for i_seg, (t, (fc, start, n, call, seg_gain)) in enumerate(zip(tunes, segs)):
+                seg = raw[2 * start: 2 * (start + n)]
+                rec = {"id": f"{cid}:{t.get('label')}", "device": self.device, "serial": self.serial, "label": t.get("label"),
+                       "item": c.get("item"), "cls": c.get("cls"), "keep": bool(c.get("keep", False)) or bool(t.get("keep")),
+                       "fc_hz": fc, "fc_req_hz": float(t["fc_hz"]), "rate_hz": rate, "direct": d, "gain_db": seg_gain,
+                       "gain_db_is": "NOMINAL step label (librtlsdr cached echo), not a measured gain", "xtal_hz": self.xtal_hz,
+                       "session_id": sess["session_id"], "sample_index_since_session": start, "retune_call_index": call,
+                       "retunes_before": i_seg,
+                       "retune_shift_note": "MEASURED 2026-10-05 (BBG3): each set_center_freq in a session shifts the sample "
+                                            "timeline by ~1.0 us, deterministic to ~+-5 ns -- a constant per retune, absorbed in an arm's bias",
+                       "nsamp": len(seg) // 2, "adj_ppb": c.get("adj_ppb"), "pins": c.get("pins", read_pins()),
+                       "bench_state_id": c.get("bench_state_id"), "host": socket.gethostname(), "worker_version": WORKER_VERSION,
+                       "t_session_start": sess["t_start"], "session_rep": rep, "opens": self.opens}
+                if len(seg) // 2 < n:
+                    rec["err"] = f"short segment {len(seg)//2}/{n}"; out.append(rec); continue
+                x = (np.frombuffer(seg, dtype=np.uint8).astype(np.float32) - 127.5) / 127.5
+                rec["adc_peak"] = float(np.abs(x).max()); rec["adc_rms"] = float(np.sqrt(np.mean(x * x)))
+                stem = f"{time.strftime('%Y%m%dT%H%M%S', time.gmtime(sess['t_start']))}_{self.device}_{t.get('label')}".replace(" ", "_").replace("/", "_")
+                iq = os.path.join(self.spool, day, stem + ".iq"); open(iq, "wb").write(seg)
+                rec["iq"] = iq; rec["meta"] = iq[:-3] + ".json"; rec["format"] = "u8 IQ interleaved, (v-127.5)/127.5"
+                json.dump(rec, open(rec["meta"], "w")); out.append(rec)
+            self.captures += len(out)
+            emit(ev="capture_seq", id=cid, ok=not rep["forced_deadline"] and all("iq" in o for o in out), segments=out, session=sess, rep=rep)
+        except Exception as e:
+            try:
+                if self.handles.get(d) is not None: self.handles[d].close()
+            except Exception: pass
+            self.handles[d] = None; self.reopens += 1
+            emit(ev="capture_seq", id=cid, ok=False, segments=[], session=sess, rep={"err": f"{type(e).__name__}: {e}"})
+
     def run(self):
         for line in sys.stdin:
             line = line.strip()
@@ -184,6 +314,7 @@ class Worker:
             except ValueError: emit(ev="fault", error="bad JSON command"); continue
             cmd = c.get("cmd")
             if cmd == "capture": self.capture(c)
+            elif cmd == "capture_seq": self.capture_seq(c)
             elif cmd == "ping": emit(ev="pong", opens=self.opens, reopens=self.reopens, captures=self.captures, t=time.time())
             elif cmd == "close": break
             else: emit(ev="fault", error=f"unknown cmd {cmd}")

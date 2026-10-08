@@ -1,0 +1,15 @@
+# bbgnd_caster on gt as a systemd USER unit (lingering is on), from the lead's checkout.
+# Install: cp deploy/bbgnd-caster.user.service ~/.config/systemd/user/bbgnd-caster.service && systemctl --user daemon-reload
+#          && systemctl --user enable --now bbgnd-caster
+# The source password lives in ~/.bbg-caster-pw (mode 0600, NEVER in the repo); clocks hold a copy in /etc/bbg/caster-pw.
+[Unit]
+Description=bbgnd_caster -- minimal NTRIP caster; BBG clocks connect IN (first piece of bbgnd)
+
+[Service]
+ExecStartPre=/bin/sh -c 'echo "bbgnd_caster provenance: $(git -C %h/git/BBGresearch describe --always --dirty --tags)"'
+ExecStart=/usr/bin/python3 -u %h/git/BBGresearch/src/bbg/bbgnd_caster.py --port 2113 --password-file %h/.bbg-caster-pw
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

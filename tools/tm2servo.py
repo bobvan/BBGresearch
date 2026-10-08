@@ -216,8 +216,25 @@ def open_raw(dev):
     except termios.error: pass
     return fd
 
+GPS_EPOCH_UNIX = 315964800          # 1980-01-06T00:00:00Z
+GPS_MINUS_UTC_S = 18                 # leap seconds since 2017-01-01; a timeBase-GNSS (1) TM2 is on GPS time
+
+
+def tm2_edge_unix(wnR, towMsR, towSubMsR, timeBase):
+    """The UTC instant of the edge a TIM-TM2 reports, from the message's OWN week/TOW.  timeBase 2 (UTC) needs no leap
+    correction; 1 (GNSS, taken as GPS) does.  Used for the arrival LATENCY, not for timing: ms resolution is plenty."""
+    t = GPS_EPOCH_UNIX + wnR * 604800 + towMsR / 1e3 + towSubMsR / 1e9
+    return t - (GPS_MINUS_UTC_S if timeBase == 1 else 0)
+
+
 def tm2_stream(fd, seconds):
-    """Yield (phase_signed_ns, accEst, ok, flags, timeBase, valid) per rising edge.
+    """Yield (phase_signed_ns, accEst, ok, flags, timeBase, valid, latency_s) per rising edge.
+
+    latency_s (2026-10-07, Bob): the time from the EDGE (the message's own wnR/towMsR) to the moment its bytes were READ
+    here.  The servo's stability depends on it -- with PI gains 0.704/0.256 a TM2 that lands a full second after its edge
+    makes the loop diverge -- and it moves whenever the baud rate or the set of enabled messages changes, so it is measured
+    on every edge rather than assumed.  Stamped at the read() that completed the frame: a host-clock (chrony) quantity,
+    good to ~1 ms, never a timing input.
     ok is the SQUELCH: timeBase == UTC and the valid bit set.
 
     The raw bits are exposed because the question an antenna pull asks is not
@@ -228,7 +245,7 @@ def tm2_stream(fd, seconds):
     while time.time() < end:
         r, _, _ = select.select([fd], [], [], max(0.0, end - time.time()))
         if not r: break
-        buf += os.read(fd, 4096)
+        buf += os.read(fd, 4096); t_read = time.time()
         while True:
             i = buf.find(SYNC)
             if i < 0 or len(buf)-i < 8: buf = buf[max(0, len(buf)-4096):]; break
@@ -240,6 +257,7 @@ def tm2_stream(fd, seconds):
             if not ok or (cls, mid) != (0x0D, 0x03) or ln < 28: continue
             pl = body[4:]
             ch, flags, count = struct.unpack("<BBH", pl[0:4])
+            wnR = struct.unpack("<H", pl[4:6])[0]
             towMsR, towSubMsR = struct.unpack("<II", pl[8:16])
             accEst = struct.unpack("<I", pl[24:28])[0]
             if count == 0: continue                       # firmware duplicate, not ringing
@@ -261,7 +279,7 @@ def tm2_stream(fd, seconds):
             # response anyway (following the fix-less receiver beat coasting by 20x).
             ok = valid and timeBase in (1, 2) and accEst <= ACC_MAX_NS
             yield ((ph - 1_000_000_000 if ph > 500_000_000 else ph), accEst,
-                   ok, flags, timeBase, valid)
+                   ok, flags, timeBase, valid, t_read - tm2_edge_unix(wnR, towMsR, towSubMsR, timeBase))
 
 # ---------------------------------------------------------------- commands
 # Guarded so this file can be IMPORTED as a library.  It could not be: argv was parsed at
@@ -274,7 +292,7 @@ if __name__ == "__main__":
     def drift_over(seconds, label):
         """Return ns/s of phase slope, and the samples, printing squelch/filter health."""
         xs, sq = [], 0
-        for ph, acc, ok, _fl, _tb, _v in tm2_stream(fd, seconds):
+        for ph, acc, ok, _fl, _tb, _v, *_ in tm2_stream(fd, seconds):
             if not ok: sq += 1; continue
             xs.append(ph)
         if len(xs) < 4: sys.exit(f"  only {len(xs)} usable samples ({sq} squelched) -- aborting")
@@ -335,7 +353,7 @@ if __name__ == "__main__":
         print(f"  {'t':>5} {'phase ns':>10} {'freq ppb':>11}  notes")
         logf = open(os.environ["LOG"], "w") if os.environ.get("LOG") else None
         t0 = time.time(); hist = []
-        for ph, acc, ok, _fl, _tb, _v in tm2_stream(fd, secs):
+        for ph, acc, ok, _fl, _tb, _v, *_ in tm2_stream(fd, secs):
             note = ""
             if not ok:
                 # A squelched sample used to be printed and dropped.  During an
@@ -377,7 +395,7 @@ if __name__ == "__main__":
         logf = open(os.environ["LOG"], "w") if os.environ.get("LOG") else None
         print(f"  converging {secs:.0f} s at kp={KP} ki={KI} from {f0:+.1f} ppb")
         t0 = time.time(); n = 0
-        for ph, acc, ok, _fl, _tb, _v in tm2_stream(fd, secs):
+        for ph, acc, ok, _fl, _tb, _v, *_ in tm2_stream(fd, secs):
             if not ok: continue
             f = servo.update(float(ph), 1.0); phc.set_freq_ppb(f); n += 1
             if logf: logf.write(f"{time.time()-t0:.3f},{ph},{f:.1f},{_fl},{_tb},{int(_v)},{acc}\n"); logf.flush()

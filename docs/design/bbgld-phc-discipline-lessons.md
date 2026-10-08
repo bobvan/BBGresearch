@@ -322,6 +322,209 @@ bandwidth must be set against the *worst-case disturbance rate*, not a quiet-nig
 node that looks well-disciplined overnight can be 3× worse at dawn with nothing broken. Measure
 holdover and servo performance **across a dawn**, never only through the small hours.
 
+## 11. Nothing optional belongs on the timing path, and a slew must respect the plant delay (2026-10-06, measured)
+
+**Lost samples from work done between samples.** bbgld repriced the holdover queue every 5 s from inside the TIM-TM2
+reader. The pricing is pure-Python Kalman arithmetic, and its cost grows steeply with the number of bias arms. Timed on
+gt, it took 0.5 s at 5 arms, 2.3 s at 8 and 6.8 s at 11. When bbgad@pn511 brought MadHat to about 11 arms, the reader
+stalled for seconds while the receiver kept talking. The serial input overflowed, and **both hosts lost about 5 of every
+11 EXTINT samples** (MadHat: 12 gaps in 112 s), with phase jumps of up to 126 ns after each gap. Nothing errored. The
+dense per-sample log showed it, which is §9's point again.
+
+The fix moves repricing to its own thread, working on a copy of the filter, so the reader only publishes the last
+result. A second change folds k identical covariance updates into one at R/k, which is exact and five times cheaper.
+Selftest R requires the per-sample path to stay under 50 ms at 14 bias arms. **The rule: a computation whose cost
+depends on how many arms exist never runs on the path that services the 1 Hz input.**
+
+**A fixed-rate slew limit-cycled.** The re-acquire slew moved at a fixed 2 ppm, which is 2000 ns per 1 s sample. That
+step is wider than the 1000 ns re-acquire gate. On NewHat a frequency change first shows **two** samples later (dense log,
+01:01:56–58Z), so the slew overshot both ways. It held **±2 µs for four minutes**, until a sample landed inside the
+gate by chance. The selftest had modelled no delay and passed. The rate is now the smaller of the limit and half the
+remaining phase per second, which is stable under a one-sample delay. Selftest O runs each host's gains at that host's
+delay, and the old code fails NewHat's case: 1989 ns at the end, against 0.
+
+**The plant delay is per host, and it explains the gains.** NewHat (ZED-F9T): one sample, measured. MadHat (ZED-X20P):
+under one sample. This is derived: MadHat's kp 0.704 / ki 0.256 diverges in simulation at a one-sample delay, yet
+MadHat runs at 6.4 ns rms. That is also why NewHat's log replay chose kp 0.4 / ki 0.08 (§10): the softer gains are what
+NewHat's longer delay allows. **Any simulation of this loop must state the delay it assumes, per receiver.**
+
+## 12. An arm's observation has a time, and on a free-running clock that time matters at microseconds (2026-10-06, measured)
+
+bbgld's arm socket takes an observation as describing the clock **at receipt**. Its KF predict is driven by the ticker,
+and an `obs` carries no epoch. The SigNetCorr arm, `bbgad@signet`, delivers each session 25–40 s after the
+observation. Three times in one afternoon, with MadHat free-running in CALIBRATE at up to 260 ns/s, a timing slip became
+microseconds:
+
+1. **The arm compared z with the KF phase read 20–30 s late:** 5–8 µs, half a cell, enough to pick the wrong integer.
+   Fixed by projecting the KF phase to the observation's own time with the KF frequency.
+2. **bbgld then compared the arm's z with its phase at receipt,** so the arms' biases warmed to −6.5 to −10 µs. Fixed in
+   the arm, `deploy/2026-10-06l`, by extrapolating z to its send time. The corrupted arms were retired by renaming
+   (`signet:`, then `signet2:`, now `signet3:`), because bbgld checkpoints its KF and a warmed bias unlearns slowly.
+3. **My own offline check took GNSS truth at the slot start,** not at each observation: 0.1–1.8 µs of false "constant"
+   and false "drift" (`2026-10-06-signetcorr-recovers-madhat-free-run.md`, amended).
+
+**The rule:** a phase observation is a value at a time. On a disciplined clock the time hardly matters, at a few ns/s.
+On a free-running or holdover clock, which is exactly when the remote-GNSS arms matter, it is the observation.
+**To build:** timestamped observations in bbgld, with the KF predicting to the observation epoch. The arm-side
+extrapolation is a stopgap that borrows the KF's own frequency.
+
+## 13. Every arm needs an innovation gate, and every gate needs an escape (2026-10-06, measured on MadHat)
+
+**What happened.** MadHat was free-running in CALIBRATING, its PHC milliseconds from GPS, when bbgld restarted at
+18:51Z. `bbgad@extts`'s own ±20 µs window was re-centred on zero, so every real GNSSDO+ edge on SDP2 looked stray: 1,907
+"strays" in ~949 s, two edges a second. At 19:07Z one edge was accepted as a PPS observation, at the arm's **5 ns**
+sigma. bbgld folded it in unchecked. A 5 ns arm outweighs EXTINT's 15 ns, so the KF phase was yanked by ~858 µs, and
+the gnssdo-pps bias learned **−4.79 ms at ±1.5 ns**. At 19:08Z `bbgad@signet` read that phase for its whole-cell count,
+took a cell 55 off, and its observation dragged the SigNetCorr biases to −6 µs. An offline replay of the evening's real
+EXTINT and arm data reproduced it: −41 µs biases ungated, +1.49/+1.48/+0.97 µs gated, matching the arm's measured
+offset from truth.
+
+**The rule:** only EXTINT had a gate. **Every arm needs one,** because a tight arm is a phase reference whether or not it
+is right. bbgld (`deploy/2026-10-06q`/`r`) now refuses any non-EXTINT observation more than 5σ from its prediction.
+Joint sets drop just the offending item.
+
+**And every gate needs an escape.** A bias that is wrong *and* tight, like −4.79 ms at ±1.5 ns, makes every correct
+observation look like an outlier, and a gate alone locks the arm out forever. So 10 consecutive refusals that agree with
+each other mean the bias is wrong, not the observations. The arm is **re-acquired**: the bias shifts to their median and
+widens to ±2 µs. That is the same shape as the EXTINT gate's phase-jump rule. Selftest W covers refuse, keep-the-phase,
+drop-one-of-a-set, and re-acquire.
+
+**Still to fix:** `bbgad@extts` should centre its window on the KF's phase, not zero, so a restart during a free-run
+does not classify every edge as stray. And an arm's re-registration should widen its stored bias to the declared prior;
+it does not today, which is why MadHat's corrupted SigNetCorr biases are being re-acquired by the gate instead.
+
+## 14. A slew centred on a frozen frequency stalls at twice the drift (2026-10-06, simulated before MadHat's first 14 ms re-lock)
+
+**What would have happened.** After CALIBRATING, re-acquire slews at `hold ± min(limit, 0.5·|phase|)`. The hold was the
+integrator frozen when the free-run began, and 12 h later MadHat's crystal was ~559 ppb from it. Once the proportional
+term shrinks to the size of that drift the two balance, at `|phase| = 2·drift/g` = **1118 ns**, just outside the 1 µs
+handover to the PI, and the slew stalls there **forever**. Raising the limit to 100 ppm (Bob, 2026-10-06) gets to the
+stall in 146 s instead of hours, and then stalls the same way. Found by simulating the evening's re-lock with the drift
+included, before running it. **Derived, not yet measured:** tonight's 00:00Z re-lock is the first real test.
+
+**The fix** (`deploy/2026-10-06v`): the slew learns the drift from its own samples, `r = Δphase + g·offset`, i.e. the
+phase change the commanded offset does not explain. It learns **only when the offset was equal on the last two samples**
+(the rate limit, or a stall), so a plant delay cannot bias it. Learning on the first slew sample read NewHat's
+not-yet-acting 2000 ppb as drift and overshot the limit by 400 ppb. At handover the PI is reset to the learned frequency,
+not the frozen one. Selftest O fails on the old code at exactly 1118 ns.
+
+**MEASURED 2026-10-07 00:00Z: the 100 ppm re-lock did not happen, for a reason the simulation could not see.** The
+first slew sample moved the phase ~100 µs. bbgld's **EXTINT outlier gate** accepts a sample only within max(5 µs,
+20·MAD) of the recent accepted median, and it rejected the next one ("outlier rejected: +14371614 ns (accepted median
++14465957 ns)"). Steering held the frequency, the executive dropped to HOLDOVER on EXTINT age, the gate's jump rule
+re-baselined ~4 min later, and the loop re-locked, slewed two samples and was rejected again. The cycle repeated every
+~4.5 min for two hours: 14.31 → 13.08 ms, about 1 % of the planned rate. **The simulation drove `Steering` alone, with
+no gate in front of it.** A steady ramp passes the gate because the MAD grows with it, which is why 2 ppm re-locked
+NewHat. A **sudden change of rate** larger than the 5 µs floor does not pass. Interim (01:55Z): `slew_limit_ppb` 4000,
+under the floor. Proper fix: gate in **slew-corrected coordinates**, adding back g·Σ(applied − hold) so the commanded
+part of the motion is not judged as a jump, and test it with a **whole-loop** simulation (gate, executive and
+steering) rather than the steering alone. **Also measured in the same rows:** on MadHat a command first shows up one
+FULL sample later, not under one as selftest O assumes. That is the regime where kp 0.704 showed the ~1.2 µs
+slew↔PI bounce below.
+
+**MEASURED 2026-10-07, after the interim 4 ppm:** MadHat slewed 13 → 0 ms at ~3.95 µs/s with **zero** gate rejects and
+handed over at **02:55:03Z** ("learned drift trim +391.4 ppb"; the PI settled near hold + ~480 ppb). The ~1.2 µs
+handover bounce did **not** appear: phase sd 5.7 ns, max 35 ns over the next 600 s, LOCKED. NewHat, power-cycled at
+01:55Z, re-acquired the same way (trim −81.2 ppb, LOCKED 02:06:43Z). The drift trim has now worked on both hosts.
+
+**FIXED 2026-10-07 (`deploy/2026-10-07a`, both hosts; MadHat back to 100 ppm).**
+- **The gate** judges the phase minus the commanded motion (g·Σ(applied − hold)) under both delay hypotheses.
+- **The KF** follows EXTINT while slewing (`reanchor`; bias states untouched), since it has no control input.
+- **SoOP observations** describing the clock during a slew or within 120 s after are refused quietly, with no re-acquire
+  streak.
+- **The executive** is told "far" before the first slew sample and stays ACQUIRING while slewing.
+
+**Selftest X** drives bbgld's own sample path at the real night's numbers. The old loop gives 895 rejects, stays
+14.1 ms off, and corrupts the arm's bias. Two lessons about the test itself:
+- **A 20 ppm drift let the OLD code pass,** because a steep EXTINT history inflates the gate's MAD past a 100 µs step. A
+  test of a gate must use the drift that makes its floor bind.
+- **Hysteresis on slew entry was tried and reverted.** It turned kp 0.704 at one sample of delay from a bounded 1.1 µs
+  bounce into divergence, because the slew re-entering at 1 µs is the safety net for a PI the plant model calls unstable.
+
+**Not yet proven on hardware at 100 ppm:** that waits for the next free-run.
+
+**The comb moves with the slew (Caleb).** The slew is frequency-only (`ADJ_FREQUENCY`; nothing in bbgld calls
+`step_ns`), so both pins and the comb epoch survive. But SDP1 is frequency-mode and follows `adj`, so every comb line moves
+by adj × f: at the 100 ppm limit that is ~52 kHz at 521 MHz, close to a full line spacing. `f_m` and its M·f_m
+displacement move as well. During a slew, a watermark "comb lost or mis-fit" is expected, and any harmonic fit or comb
+epoch over a capture in which `adj` changed is meaningless. Inside the rate limit `adj` is constant, so the smear sits
+in the proportional tail and at the edges, where pn511's ep0/ep1 agreement gate should refuse the session. That is
+unverified until the first real re-lock's log is read.
+
+**Not changed:** kp 0.704 under a one-sample plant delay ends in a ~1.2 µs slew↔PI bounce, with or without the fix.
+MadHat's plant is under one sample and NewHat's gains (0.4/0.08) are clean at one, so neither host is exposed, but a
+third host with fast gains and a slow receiver would be.
+
+**Queued (Bob, 2026-10-06): three bands, as config with defaults.** "Step once" emphasized that slewing is the norm.
+Stepping is right in its place, e.g. after a full time-source outage or an NTP-only drift.
+- **Below ~10 µs:** gentle slew.
+- **~10 µs to ~50 ms:** fast slew at ~100 ppm (50 ms ≈ 8 min).
+- **Above:** STEP. That costs the frequency-mode comb (RULE 1: step first, then arm), so a step must re-establish the
+  pins, re-prove the watermark from the RF, and shift the KF phase by the step.
+
+Band edges, rates and the step permission are policy keys with reasonable defaults, re-read like `slew_limit_ppb`. And
+bbgld must not report LOCKED while slewing.
+
+## 15. Never count samples: index everything by the edge's OWN time (2026-10-07, measured on MadHat)
+
+**Bob's requirement:** the servo must not depend on where TIM-TM2 lands within the second. A baud-rate change or a
+change to the enabled message set moves it. Every edge now carries `tm2_latency_ms`, the read time minus the edge time
+TM2 itself reports (wnR/towMsR, 18 s leap off for timeBase GNSS). The first hour of that column overturned two
+assumptions.
+
+**The "plant delay" was a stale reader.**
+- After every restart MadHat's reader ran **one message behind** for ~10 s (latency 1,028 ms), then caught up at the
+  next 10 s read-window boundary (29 ms). The 00:00Z rows' "full-sample delay" (§14) was most likely this, not the PHC.
+  That reconciles it with Caleb's root argument: at a full sample of delay kp 0.704 cannot hold 5.5 ns.
+- At 12:24:13Z the reader **stalled ~4 s**, and three queued edges arrived 4.3 / 1.2 / 0.4 s late with correct phases.
+- **Root cause of the stale start: open.**
+
+**What failed, in order, on hardware:**
+- The sample-counting slew gate (two delay hypotheses, 07a) rejected the 199 µs catch-up mid-slew.
+- A gain change exposed the **servo restore**: the checkpoint's integral was re-read at the new ki (0.256 → 0.08), so
+  MadHat held 8,655 ppb against ~27,670 and ran ~19 µs/s away for ~2 min. The restore now carries the held frequency.
+- With time-indexing in place, two **ticker** bugs surfaced that the simulation could not see, because it never ran
+  the 1 Hz ticker:
+  - the re-anchor path did not refresh EXTINT's age (→ HOLDOVER after 10 s);
+  - the ticker's hold wrote the PHC without recording it in the command history.
+
+**The fix (`deploy/2026-10-07e`):** a timestamped command history, `_cmd_displacement(t_edge)`. The gate subtracts the
+commanded motion at the EDGE's instant, the KF observes EXTINT at `t_obs = t_edge`, and the slew re-anchor projects a
+stale edge through the history. Every PHC write is recorded at its one choke point, and selftest X runs the real
+`tick_once`.
+
+**Proven on hardware, 12:23:08–12:23:36Z MadHat:** 1.49 ms closed at 100 ppm in 28 s, zero rejects, drift trim
+−473 ppb, 13 arm observations held off, LOCKED only after the slew ended, then sd 14.5 ns.
+
+**Gains (Bob):** both hosts are now on kp 0.4 / ki 0.08. Worst closed-loop root is 0.903 for any TM2 latency 0–1.5 s,
+and the loop stays stable to 2 s. 0.704/0.256 is unstable from ~1 s, and the linuxptp default 0.7/0.3 from ~0.9 s.
+bbgld logs the worst root at startup and warns above 0.95; latency over 1 s is alarmed.
+
+## 16. The timing path must never touch the disk (2026-10-07, profiled on MadHat)
+
+**Symptom:** the TM2 reader stalled 2–13 s about 45 s into each 240 s pn511 slot. MadHat measured 8.6/h overnight and
+~22/h after the 12:23Z restarts, three of them long enough for HOLDOVER.
+
+**Profile:** py-spy `--nonblocking` dumps every 0.5 s across two slots. In 4 of 4 stalls the reader sat in
+`EXTLOG.flush()`, the dense log's one-line append. bbgld's high CPU (the repricer) was real but innocent. The timing
+explains the 45 s: the slot's 41 MB of IQ is written to the spool at slot+12 s, the kernel writes it back after
+`dirty_expire` (30 s), and on ext4 ordered mode the append's journal commit waits behind that writeback.
+
+**Fix (`deploy/2026-10-07f`):** a `DiskWriter` thread with a bounded queue, which drops and counts rather than ever
+blocking. The dense-log line and the checkpoint's file write go through it. Selftest DW makes every flush take 1.5 s:
+the sample path takes ~0 ms and the old path 1.5 s.
+
+**MEASURED after:** MadHat 0 gaps > 1.6 s in 28 min (TM2 latency p50 32 ms, max 47), NewHat 1 (2.0 s, with no late
+message: one TM2 missing, not a stall), no HOLDOVER on either.
+
+**Rule:** anything on the timing path that can wait on a device (disk, a full pipe, a lock held by a slow thread) moves
+to a queue.
+
+**Found on the way:** MadHat's SD card is at **99 %**. The spool's expiry list lived only in memory, so each bbgld
+restart orphaned up to TTL of non-keep raw: 1,095 files, 5.1 GB. The deliberate keep samples (4.4 GB) have no budget at
+all. `sweep_spool` (retention from disk, by each sidecar's own `keep`) is committed. **Its deploy waits on Bob,**
+because its first sweep removes the 5.1 GB.
+
 ## What to KEEP from `tm2servo` — the parts that earned their place
 
 - **The `PIServo` integral pre-load**, and the recorded lesson that *the sign of a pre-load is part
@@ -370,3 +573,28 @@ and publishes the **age of the last EXTINT**, so a stuck thread shows as a growi
 line; (5) the receiver is opened by its **by-id** path, which survives re-enumeration. Generalisation for the daemon
 proper: **the owner of the PHC must expose the age of its own error signal**, or the clock it steers can free-run for
 days behind a green light. Same lesson as `ts2phc-silent-failure`, one layer up.
+
+### 2026-10-05 — choose gains by REPLAYING the dense log, not by intuition (MadHat, bbgld)
+
+With bbgld steering MadHat's i210 from the X20P (kp 0.704, ki 0.256), 2,775 s of the dense EXTINT log were replayed through
+candidate PI gains: the per-step disturbance is `D[k] = Δφ[k] + g·f[k]` (g = 0.9945 ns/s per ppb), and each candidate servo
+is run against it. **The replay reproduces the live servo** (phase rms 6.09 vs 6.17 ns measured; sample-to-sample adj
+jitter 4.54 vs 4.61 ppb), so it predicts the others: kp/ki 0.4/0.08 → 10.7 ns; 0.2/0.02 → 28 ns; 0.1/0.005 → 75 ns;
+tm2servo's 0.044/0.001 → **211 ns rms, 730 ns peak**. The lead had proposed softening the gains because the adj looked
+noisy (17 ppb sd — but that was the slow wander; the sample-to-sample jitter is 4.6 ppb). The data says the opposite: on
+this oscillator the disturbance is large at short τ and only a fast loop holds the phase. Keep 0.704/0.256 on MadHat.
+**Method, to keep:** gains are a function of THIS oscillator's disturbance spectrum, which the dense log contains; replay
+it, never transplant gains between hosts (NewHat's attic i210 will want its own replay). The comb inherits 4.6 ppb of
+second-to-second frequency jitter at these gains — a number to carry into watermark analyses on MadHat.
+
+### 2026-10-05 — the free-running oscillator, reconstructed from the CLOSED-loop log (MadHat, preview of a free-run calibration)
+
+Because bbgld logs the applied frequency with every EXTINT sample, the PHC's open-loop phase is recoverable without giving up
+discipline: `x_open[k] = φ[k] + g·Σ f` (g = 0.9945 ns/s per ppb). On 1.45 h of continuous log (17:16Z restart excluded):
+crystal error at adj = 0 **+27,723 ppb**, trend **−58 ppb/h**; open-loop **ADEV 3.5e-9 at 2 s rising to 1.6e-8 at 512 s**
+(TDEV 3.3 ns at 1–2 s = the EXTINT measurement floor; ~760 ns at 128 s) — random-walk/flicker FM at ~10 ppb over minutes,
+which is why only a fast loop holds phase (previous section). Disciplined: phase rms 6.7 ns, TDEV 5.4 / 3.4 / 1.1 ns at
+1 / 10 / 100 s. Not the capture workload: the applied frequency folded on the 300 s watermark-capture grid shows 11.6 ppb
+p2p against 8.8–20.2 ppb at control periods (240/270/330/360 s) — no capture-locked structure. Fan off throughout. Cause of
+the minutes-scale wander open (lab air is the default suspect). **Caveats of the reconstruction:** it assumes g and a linear
+actuator, and its short-τ end is the EXTINT noise, not the oscillator — which is what a true free-run calibration resolves.
