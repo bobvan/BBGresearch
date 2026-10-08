@@ -67,8 +67,14 @@ Through-path: ANT_x → SDR_x.
   A only at ≥ 1.25 MHz where it is measured (`lf-sdr-poc-tests.md` LF-0).
 - **Must show:** insertion loss and every step within the datasheet's figures at all six frequencies [DS]. **The 0.5 MHz
   row is the one the PE4312 could not promise**, and its numbers go in the EEPROM.
-- **Constructed failure first:** substitute a known pad (pad A, 30.00 dB measured at 10 MHz) for the board and require
-  the method to return 30.0 ± 0.2 dB.
+- **Constructed failure first:** substitute a known pad for the board and require the method to return the pad's value
+  within ± 0.2 dB **at each test frequency**.
+  ⚠ *Amended 2026-10-07 (the lead):* pad A's 30.00 dB is measured **at 10 MHz only**, and a pad's value is a claim at any
+  frequency where it has not been measured (RULE 2, clause 2). A pad that is not flat at MF would pass a broken DSA. So
+  **measure the control pad itself at 0.5 / 1 / 2 MHz first**, as a **ratio**: the same generator setting, through the
+  pad and through a through-connector, into the same receiver, at the same frequency. The generator's own flatness
+  cancels in that ratio, which matters because the Fluke anchor only covers ≤ 2 kHz and the generator's 2 kHz–1 MHz
+  flatness is assumed (`2026-10-07-absolute-level-anchor-fluke-generator-lfrx.md`). Only then use it as the control.
 
 ## B4 — DSA delay vs setting (insertion phase): mandatory before any DSA sits in a timing path
 
