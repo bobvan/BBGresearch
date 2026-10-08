@@ -5,6 +5,19 @@
 > the script, regenerate, and rerun `gen/check_netlist.py --selftest`. The title block of the schematic carries the
 > same warning. (The lead, 2026-10-07.)
 
+## Rev 2.2 (2026-10-08): the LF TIA rails at DC and is likely unstable, both fixed
+
+Found while designing Bob's through-hole bench TIA (`docs/design/lf-tia-bench-build.md`) [D]:
+
+| # | defect in rev 2.0/2.1 | rev 2.2 |
+|---|---|---|
+| 12 | **The loop was wired straight to the summing node.** At DC the winding is a few Ω, so the noise gain is 1 + R_f/R_w ≈ 10⁴, and the op amp's offset rails the TIA before any signal arrives | **A DC block in the loop return:** C_b 2.2 µF (C0G or PPS film, NOT X7R) in parallel with R_d 10 kΩ to VCM. DC gain = 1 + R_f/R_d = 2. In band, C_b is ~1 Ω against the winding's ~2.6 kΩ and purely reactive, so it adds no delay |
+| 13 | **100 kΩ ‖ 2.2 pF feedback.** Above the winding's self-resonance the rod is capacitive (~100–300 pF with the cable [A]), which needs C_f ≥ 6.9 pF at 100 kΩ, so 2.2 pF is likely to **oscillate**. Meeting it would put the corner at ≤ 230 kHz, too close to the band | **10 kΩ ‖ 22 pF C0G** (needs ≥ 22 pF at 300 pF C_in; corner 723 kHz). The 10× gain is restored by turning the U10 follower into a **non-inverting ×10.1 stage** (9.1k / 1k to VCM, so the DC output stays at VCM) |
+
+Checks: ERC 0 violations; `check_netlist.py --selftest` fires, then **76/76** nets match.
+
+---
+
 ## Rev 2.1 (2026-10-07): PE4312 → PE43711 on all four DSAs
 
 Reason: the PE4312 is specified for **1 MHz–4 GHz** [DS], but leg A and the comb path carry MF down to ~530 kHz, and the

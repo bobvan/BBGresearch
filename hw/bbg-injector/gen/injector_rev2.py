@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""bbg-injector rev 2.1 (2.0 + PE43711) — generator-agnostic injector board (Hardy, 2026-10-07).
+"""bbg-injector rev 2.2 (2.1 + loop DC block, stable TIA) — generator-agnostic injector board (Hardy, 2026-10-07).
 
 Run from this directory:  python3 injector_rev2.py
 Writes ../bbg-injector.kicad_sch, ../bbg-injector.kicad_sym and ../bom-rev2.csv.
@@ -15,7 +15,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PROJ = os.path.dirname(HERE)
 
 L = Lib()
-S = Sheet('bbg-injector', 'BBG Injector Board', '2.1', '2026-10-07', [
+S = Sheet('bbg-injector', 'BBG Injector Board', '2.2', '2026-10-08', [
     'Generator-agnostic: PPS / COMB / LF_COMB / ADC_CLK arrive on u.FL as 3.3 V CMOS (i210 HAT, ClockMatrix or lab source)',
     'Antenna-side DSA per leg AHEAD of the taps: the comb is never attenuated with the signal',
     'LF: untuned TIA, single winding + gapped screen, VCM-referenced on +5V; ADC deferred to a breakout via J17',
@@ -216,18 +216,23 @@ c('100n', 'VCM', 'GND', 80, y)
 for k, ax in enumerate('AB'):
     yy = y + 0 if k == 0 else y + 45
     xx = 110
-    S.place(J1x2, nref('J'), 'LOOP_' + ax, xx, yy, {'1': 'LOOP_' + ax, '2': 'VCM'},
-            footprint='bbg:PinHeader_1x02_P2.54mm_Vertical', note='winding to the TIA summing node; return to VCM')
+    S.place(J1x2, nref('J'), 'LOOP_' + ax, xx, yy, {'1': 'LOOP_' + ax, '2': 'LOOP_%s_RET' % ax},
+            footprint='bbg:PinHeader_1x02_P2.54mm_Vertical', note='winding: pin 1 to the summing node, pin 2 via C_b||R_d to VCM')
+    c('2.2u', 'LOOP_%s_RET' % ax, 'VCM', xx + 15, yy - 20, fp='bbg:C_1210_3225Metric',
+      note='rev 2.2 DC block in the loop (C0G or PPS film, NOT X7R); without it DC gain = 1+Rf/R_winding rails the TIA (lf-tia-bench-build.md)')
+    r('10k', 'LOOP_%s_RET' % ax, 'VCM', xx + 35, yy - 20, note='rev 2.2: R_d across C_b, DC gain 1+Rf/R_d = 2')
     S.place(OPA, 'U9', 'OPA1656ID', xx + 30, yy, {'+': 'VCM', '-': 'LOOP_' + ax, '~': 'TIA_' + ax}, unit=k + 1, footprint='bbg:SOIC-8_3.9x4.9mm_P1.27mm')
-    r('100k', 'TIA_' + ax, 'LOOP_' + ax, xx + 55, yy, note='TIA gain; set by LF-4')
-    c('2p2', 'TIA_' + ax, 'LOOP_' + ax, xx + 75, yy,
-      note='TIA feedback C: 723 kHz with 100k (rev 1.0 10p gave 159 kHz, too close to 100 kHz); set by LF-4')
+    r('10k', 'TIA_' + ax, 'LOOP_' + ax, xx + 55, yy, note='rev 2.2 TIA gain 10k (was 100k): stability with the winding/cable C_in, see lf-tia-bench-build.md')
+    c('22p', 'TIA_' + ax, 'LOOP_' + ax, xx + 75, yy,
+      note='rev 2.2: 22p C0G, corner 723 kHz; 100k||2p2 would oscillate with ~300 pF C_in')
     r('1M', 'LF_COMB_AC', 'LOOP_' + ax, xx + 95, yy, dnp=True, note='LF comb current injection (arm B)')
     r('1M', 'PPS_AC', 'LOOP_' + ax, xx + 115, yy, dnp=True, note='PPS current injection (arm B)')
     r('1k', 'TIA_' + ax, 'AA_' + ax, xx + 135, yy, note='anti-alias RC ~340 kHz (rev 1.0: 2k2/1n = 72 kHz, below eLoran)')
     c('470p', 'AA_' + ax, 'GND', xx + 155, yy, note='C0G')
-    S.place(OPA, 'U10', 'OPA1656ID', xx + 185, yy, {'+': 'AA_' + ax, '-': 'LF_' + ax, '~': 'LF_' + ax}, unit=k + 1, footprint='bbg:SOIC-8_3.9x4.9mm_P1.27mm',
-            note='follower (rev 1.0 U5 was miswired)')
+    S.place(OPA, 'U10', 'OPA1656ID', xx + 185, yy, {'+': 'AA_' + ax, '-': 'FB_' + ax, '~': 'LF_' + ax}, unit=k + 1, footprint='bbg:SOIC-8_3.9x4.9mm_P1.27mm',
+            note='rev 2.2: non-inverting gain 10.1 (restores the 100k total transimpedance)')
+    r('9.1k', 'LF_' + ax, 'FB_' + ax, xx + 210, yy)
+    r('1k', 'FB_' + ax, 'VCM', xx + 230, yy, note='gain set to VCM, so the DC output stays at VCM')
 S.place(OPA, 'U9', 'OPA1656ID', 360, y, {'V+': '+5V_F', 'V-': 'GND'}, unit=3, footprint='bbg:SOIC-8_3.9x4.9mm_P1.27mm')
 S.place(OPA, 'U10', 'OPA1656ID', 380, y, {'V+': '+5V_F', 'V-': 'GND'}, unit=3, footprint='bbg:SOIC-8_3.9x4.9mm_P1.27mm')
 c('100n', '+5V_F', 'GND', 400, y)

@@ -24,14 +24,16 @@ C22,100n,bbg:C_0402_1005Metric,DNP,"XA driven by an external clock: ASSUMED supp
 C23,100n,bbg:C_0402_1005Metric,DNP,
 C24,10u,bbg:C_0805_2012Metric,,
 C25,100n,bbg:C_0402_1005Metric,,
-C26,2p2,bbg:C_0402_1005Metric,,"TIA feedback C: 723 kHz with 100k (rev 1.0 10p gave 159 kHz, too close to 100 kHz); set by LF-4"
-C27,470p,bbg:C_0402_1005Metric,,C0G
-C28,2p2,bbg:C_0402_1005Metric,,"TIA feedback C: 723 kHz with 100k (rev 1.0 10p gave 159 kHz, too close to 100 kHz); set by LF-4"
-C29,470p,bbg:C_0402_1005Metric,,C0G
-C30,100n,bbg:C_0402_1005Metric,,
-C31,100n,bbg:C_0402_1005Metric,,
-C32,100n,bbg:C_0402_1005Metric,,AC couple into the 1M injection resistors
+C26,2.2u,bbg:C_1210_3225Metric,,"rev 2.2 DC block in the loop (C0G or PPS film, NOT X7R); without it DC gain = 1+Rf/R_winding rails the TIA (lf-tia-bench-build.md)"
+C27,22p,bbg:C_0402_1005Metric,,"rev 2.2: 22p C0G, corner 723 kHz; 100k||2p2 would oscillate with ~300 pF C_in"
+C28,470p,bbg:C_0402_1005Metric,,C0G
+C29,2.2u,bbg:C_1210_3225Metric,,"rev 2.2 DC block in the loop (C0G or PPS film, NOT X7R); without it DC gain = 1+Rf/R_winding rails the TIA (lf-tia-bench-build.md)"
+C30,22p,bbg:C_0402_1005Metric,,"rev 2.2: 22p C0G, corner 723 kHz; 100k||2p2 would oscillate with ~300 pF C_in"
+C31,470p,bbg:C_0402_1005Metric,,C0G
+C32,100n,bbg:C_0402_1005Metric,,
 C33,100n,bbg:C_0402_1005Metric,,
+C34,100n,bbg:C_0402_1005Metric,,AC couple into the 1M injection resistors
+C35,100n,bbg:C_0402_1005Metric,,
 FB1,600R@100MHz,bbg:L_0603_1608Metric,,
 J1,RIBBON_2x8_1.27,bbg:PinHeader_2x08_P1.27mm_Vertical,,
 J2,SPARE_GPIO,bbg:PinHeader_1x10_P2.54mm_Vertical,,bodge header: expander spares
@@ -51,8 +53,8 @@ J15,REF_25M,bbg:U.FL_Vertical,DNP,
 J16,SDR_CLK_A,bbg:U.FL_Vertical,DNP,
 J17,SDR_CLK_B,bbg:U.FL_Vertical,DNP,
 J18,SPARE_CLK,bbg:U.FL_Vertical,DNP,
-J19,LOOP_A,bbg:PinHeader_1x02_P2.54mm_Vertical,,winding to the TIA summing node; return to VCM
-J20,LOOP_B,bbg:PinHeader_1x02_P2.54mm_Vertical,,winding to the TIA summing node; return to VCM
+J19,LOOP_A,bbg:PinHeader_1x02_P2.54mm_Vertical,,"winding: pin 1 to the summing node, pin 2 via C_b||R_d to VCM"
+J20,LOOP_B,bbg:PinHeader_1x02_P2.54mm_Vertical,,"winding: pin 1 to the summing node, pin 2 via C_b||R_d to VCM"
 J21,LF_COMB_IN,bbg:U.FL_Vertical,,6.4 kHz LF comb (DNP chain until the LF PoC decides)
 J22,ADC_CLK_IN,bbg:U.FL_Vertical,DNP,arm A: PHC- or ClockMatrix-derived ADC clock from the HAT
 J23,LF_TO_ADC,bbg:PinHeader_1x14_P2.54mm_Vertical,,"ADC DEFERRED (REV2-NOTES): breakout/eval ADC; arm A needs CS/CNV driven by the clock edge, not the Pi SPI"
@@ -88,16 +90,22 @@ R25,33,bbg:R_0402_1005Metric,DNP,
 R26,33,bbg:R_0402_1005Metric,DNP,
 R27,10k,bbg:R_0402_1005Metric,,
 R28,10k,bbg:R_0402_1005Metric,,
-R29,100k,bbg:R_0402_1005Metric,,TIA gain; set by LF-4
-R30,1M,bbg:R_0402_1005Metric,DNP,LF comb current injection (arm B)
-R31,1M,bbg:R_0402_1005Metric,DNP,PPS current injection (arm B)
-R32,1k,bbg:R_0402_1005Metric,,"anti-alias RC ~340 kHz (rev 1.0: 2k2/1n = 72 kHz, below eLoran)"
-R33,100k,bbg:R_0402_1005Metric,,TIA gain; set by LF-4
-R34,1M,bbg:R_0402_1005Metric,DNP,LF comb current injection (arm B)
-R35,1M,bbg:R_0402_1005Metric,DNP,PPS current injection (arm B)
-R36,1k,bbg:R_0402_1005Metric,,"anti-alias RC ~340 kHz (rev 1.0: 2k2/1n = 72 kHz, below eLoran)"
-R37,0,bbg:R_0402_1005Metric,DNP,fit for arm A
-R38,0,bbg:R_0402_1005Metric,,fit for arm B (default)
+R29,10k,bbg:R_0402_1005Metric,,"rev 2.2: R_d across C_b, DC gain 1+Rf/R_d = 2"
+R30,10k,bbg:R_0402_1005Metric,,"rev 2.2 TIA gain 10k (was 100k): stability with the winding/cable C_in, see lf-tia-bench-build.md"
+R31,1M,bbg:R_0402_1005Metric,DNP,LF comb current injection (arm B)
+R32,1M,bbg:R_0402_1005Metric,DNP,PPS current injection (arm B)
+R33,1k,bbg:R_0402_1005Metric,,"anti-alias RC ~340 kHz (rev 1.0: 2k2/1n = 72 kHz, below eLoran)"
+R34,9.1k,bbg:R_0402_1005Metric,,
+R35,1k,bbg:R_0402_1005Metric,,"gain set to VCM, so the DC output stays at VCM"
+R36,10k,bbg:R_0402_1005Metric,,"rev 2.2: R_d across C_b, DC gain 1+Rf/R_d = 2"
+R37,10k,bbg:R_0402_1005Metric,,"rev 2.2 TIA gain 10k (was 100k): stability with the winding/cable C_in, see lf-tia-bench-build.md"
+R38,1M,bbg:R_0402_1005Metric,DNP,LF comb current injection (arm B)
+R39,1M,bbg:R_0402_1005Metric,DNP,PPS current injection (arm B)
+R40,1k,bbg:R_0402_1005Metric,,"anti-alias RC ~340 kHz (rev 1.0: 2k2/1n = 72 kHz, below eLoran)"
+R41,9.1k,bbg:R_0402_1005Metric,,
+R42,1k,bbg:R_0402_1005Metric,,"gain set to VCM, so the DC output stays at VCM"
+R43,0,bbg:R_0402_1005Metric,DNP,fit for arm A
+R44,0,bbg:R_0402_1005Metric,,fit for arm B (default)
 U1,TLV75533PDBV,bbg:SOT-23-5,,"3.3 V for DSAs (VDD 2.3-5.5 V), expander, EEPROM, Si5351, XO"
 U2,TCA9535PWR,bbg:TSSOP-24_4.4x7.8mm_P0.65mm,,"I2C 0x20; drives every DSA serial line, LE and XO_EN"
 U3,24LC32A,bbg:SOIC-8_3.9x4.9mm_P1.27mm,,"I2C 0x50: board ID, rev, DSA delay tables, pad values as STEPPED"
@@ -107,5 +115,5 @@ U6,PE43711B-Z,bbg:QFN-24-1EP_4x4mm_P0.5mm_EP2.7x2.7mm_ThermalVias,,antenna-side 
 U7,PE43711B-Z,bbg:QFN-24-1EP_4x4mm_P0.5mm_EP2.7x2.7mm_ThermalVias,,antenna-side DSA leg B; 9 kHz-6 GHz; power-up 31.75 dB (serial mode)
 U8,Si5351A-B-GT,bbg:MSOP-10_3x3mm_P0.5mm,DNP,"I2C 0x60; INTEGER chains only, or it manufactures deterministic PM"
 U9,OPA1656ID,bbg:SOIC-8_3.9x4.9mm_P1.27mm,,
-U10,OPA1656ID,bbg:SOIC-8_3.9x4.9mm_P1.27mm,,follower (rev 1.0 U5 was miswired)
+U10,OPA1656ID,bbg:SOIC-8_3.9x4.9mm_P1.27mm,,rev 2.2: non-inverting gain 10.1 (restores the 100k total transimpedance)
 Y1,XO (rate per LF PoC),bbg:Oscillator_SMD_3.2x2.5mm_4Pin,,arm B: free-running ADC clock
