@@ -75,3 +75,5 @@ times in 200 sessions and the continuous count never does.
 **A quantity counted from a coarse clock and then taken modulo a fine one has a jump of a FIXED, PREDICTABLE size.**
 When a discrete jump shows up, compute (coarse period mod fine period) before reaching for physics. Here that one
 division (24,197.2 µs mod 15.625 µs) named the cause, after two physical explanations had been proposed and withdrawn.
+
+*Correction, 2026-10-08 (Bob): the "FoB0 antenna looks through a window at a tree" premise above came from a stale state record. MadHat's NANO1 has been on the **VOR dipole** (or a 50 Ω load) since it was plugged into MadHat; the directional TV antenna fed nothing. The blocked-direct-path caution therefore has no known instance at FoB0.*

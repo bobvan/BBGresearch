@@ -118,3 +118,5 @@ was itself contaminated**, and the per-channel "changes" (−5.8 / +5.9 / −0.1
 unchanged reference site. No fold change is supported by these data. Survey's two cautions for any future
 earliest-peak rule stand: gate it against the strongest peak (she sees a −53-sample precursor at −22 to −25 dB on ch33
 at FoB1), and beware a blocked direct path at FoB0, which looks through a window at a tree.
+
+*Correction, 2026-10-08 (Bob): the "FoB0 antenna looks through a window at a tree" premise above came from a stale state record. MadHat's NANO1 has been on the **VOR dipole** (or a 50 Ω load) since it was plugged into MadHat; the directional TV antenna fed nothing. The blocked-direct-path caution therefore has no known instance at FoB0.*
