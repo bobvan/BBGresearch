@@ -256,3 +256,88 @@ design was **abandoned**). Bob is winding from this text:
 - [MAS6180C vs ES100 (Universal-Solder)](https://www.universal-solder.ca/comparison-mas6180c-es100/);
 - [MAS6180B datasheet](https://embedded.fel.cvut.cz/sites/default/files/kurzy/lpe/radioclock_dcf77/docs/MAS6180B1.pdf);
 - CME6005 datasheet: [aitendo](http://aitendo3.sakura.ne.jp/aitendo_data/product_img/test/D606C/CME6005-A8-1.pdf).
+
+## Prior art: open LF SDR / loop-amplifier designs (search 2026-10-08)
+
+Bob asked whether anyone has published an open LF TIA + ADC, so we avoid reinventing it and pick up ideas. Everything
+here is **[W]** (web) unless marked otherwise; nothing has been built or measured by us.
+
+### 1. LWDO-SDR, the closest match: an open "long-wave disciplined oscillator + SDR" timing receiver
+
+[github.com/romavis/lwdo-sdr-hw](https://github.com/romavis/lwdo-sdr-hw): KiCad 6 sources, schematic and PCB PDFs,
+**Solderpad 2.1 / Apache-2.0**. Firmware: [lwdo-sdr-fw](https://github.com/romavis/lwdo-sdr-fw), MIT, last pushed
+2025-03. Its stated purpose is *ours*: wide-band LF/VLF capture to 500 kHz, **for precise timekeeping**.
+
+- **Front end, ×4 identical channels:** 50 Ω SMA, then a TVS, an LC low-pass at ~530 kHz, Schottky clamps, a **THS4521
+  fully-differential amplifier** (single-ended to differential, 2nd-order low-pass at ~460 kHz), and an RC tank into the
+  ADC.
+- **ADC:** 2 × **AD7357**, each a dual simultaneous-sampling 14-bit SAR at 4.2 MS/s, so **4 synchronous channels**.
+- **FPGA and transport:** an iCE40HX4K with an open toolchain (Yosys/nextpnr), and an FT2232H synchronous FIFO, USB 2.0
+  at up to 40 MB/s, to a Pi or PC.
+- **The idea worth taking: the ADC clock is a VCTCXO, steered and disciplined.**
+  - The oscillator is a 20 MHz Connor-Winfield DOT050V (±50 ppb over 0–70 °C, ±10 ppm pull), steered by a **16-bit DAC**
+    (DAC8551).
+  - It is **disciplined in the FPGA by a DPLL to an external 1 PPS or a 1/2/5/10 MHz reference**, or to received radio
+    signals.
+  - That gives a sample clock **coherent with the reference by steering an oscillator, not by counting ticks**. So there
+    is no 8 ns sawtooth, and it is a clean third way to do our "arm A" (`lf-sdr-poc-tests.md`), the same principle as A2.
+- **It has no loop/TIA front end.** Its inputs are 50 Ω, expecting an active antenna, so our TIA would sit ahead of it.
+- **Status:** rev 1.0 was "under test" in May 2022. The author writes that anyone wanting to build one should contact
+  him for a modified iceprog. **It cannot be bought.** Building it means fabbing the KiCad design ourselves.
+- **Its errata is a lesson for our own input buffers.** A clock-input buffer made of unbuffered LVCMOS inverters has
+  ~40–50 dB of gain and chatters on slow or absent input. The fix was hysteresis (Schmitt action). The
+  generator-agnostic injector input (`watermark-generator-renesas-alternative.md`) should use a Schmitt-input receiver.
+
+### 2. vlfrx-tools (Paul Nicholson): arm B in open software, already proven
+
+[abelian.org/vlfrx-tools](http://abelian.org/vlfrx-tools/) is an open-source VLF capture and analysis toolkit (Linux and
+BSD). It **feeds a GPS PPS into a sound-card channel beside the signal** and uses it to calibrate both the sample rate
+and the stream timestamp. That is our arm B at VLF/LF, in daily use by the natural-radio community. It also does
+power-line hum tracking filters and sferic TOGA timing.
+
+- Notes from users: an **RC network on the PPS input** shapes the pulse so that the right instant registers, and NTP
+  steering the system clock to the PPS improves results ([EEVblog thread](https://www.eevblog.com/forum/rf-microwave/vlfrx-tools-interesting-program-also-might-be-useful-for-eclipse/?wap2)).
+- **The ADC it is commonly used with: a USB audio interface.** The TAPR "VLF Audio Module for the Tangerine SDR" talk
+  (KC3EEY, DCC 2020) cites the **Behringer UMC404HD** (Cirrus **CS4272**, 24-bit, 192 kHz) replacing a pro sound card
+  in Paul Nicholson's station "as well or better".
+- **For us:** at 192 kHz, Nyquist is 96 kHz, which covers **WWVB 60 and DCF77 77.5, not 100 kHz** (no eLoran in the US
+  anyway). A ~$100 bought 24-bit digitizer, plus open software that already does PPS-in-band timing, is a cheap
+  **second bench digitizer** to set beside the X310 LFRX. Our watermark adds the 6.4 kHz comb, which lies inside the
+  audio band, unlike our RF comb.
+
+### 3. Loop-amplifier designs: the TIA question, answered by others the same way
+
+- **Klaus Betke, "A small LF loop antenna"** (10–150 kHz, usable to 600 kHz;
+  [PDF](https://embdev.net/attachment/271805/smlloop.pdf)). He explains why a **very-low-input-impedance amplifier**
+  flattens a loop's response, damps its self-resonance to Q ≪ 1 and makes it insensitive to the E-field: the same
+  reasoning as our loopstick guide. He then *chose* a few-kΩ termination for sensitivity at > 70 kHz on an air loop.
+  Useful, transferable details:
+  - **power the preamp over the coax** (an L/C splitter), so the amplifier sits at the antenna;
+  - **a series resistor at the op amp output** for stability into a long cable;
+  - linear regulators (LM317/78xx) need **≥ 1000 µF at the input** to be quiet at LF/VLF;
+  - op amps used: OP27, LT1028, LM833.
+- **LZ1AQ AAA-1C** (already listed): a bought balanced, low-input-impedance loop amplifier.
+- **Stanford AWESOME** (the most widely deployed research VLF receiver): loop → **input transformer** → LNA, 16-bit at
+  100 kS/s, with **GPS time to 100 ns** encoded in the stream
+  ([summary](https://solar-center.stanford.edu/sid/AWESOME/Goddard.pdf); front-end page at Stanford VLF). It is
+  transformer-coupled rather than a TIA, and VLF (≤ 50 kHz), but it is the academic precedent for GPS-timed loop
+  reception.
+- **Hobby VLF projects, for reference only:**
+  - [SA5NNN VLF-Receiver](https://github.com/SA5NNN/VLF-Receiver) (KiCad, 17.2 kHz SAQ);
+  - [g0fcu ARM-radio](https://github.com/g0fcu/ARM-radio) (STM32 direct-sampling VLF/LF);
+  - [DhimanSarkar ELF-VLF preamp](https://github.com/DhimanSarkar/ELF-VLF-Signal-Receiver);
+  - [au-chrismor vlf-sdr](https://github.com/au-chrismor/vlf-sdr).
+
+### What this changes [D]
+
+1. **The bench chain stands** (rod → NE5532 TIA → X310 LFRX). Borrow Betke's **phantom power over the coax** later, so
+   the TIA can live at the rod and the lead-capacitance limit (`lf-tia-bench-build.md`) stops mattering.
+2. **Add a cheap second digitizer: a 192 kHz USB audio interface (UMC404HD class) plus vlfrx-tools.** It exercises arm B
+   with independent, mature open software, at the cost of the 96 kHz Nyquist limit.
+3. **If the project ever builds its own LF ADC, start from LWDO-SDR, not from scratch.** It provides the
+   FDA + low-pass + AD7357 chain, the FPGA/FT2232H transport and, above all, a **disciplined VCTCXO sample clock**.
+   Prepend our TIA and injection. Its 2022 status means "a design to fab and finish", not a product. Its author may
+   welcome a second builder.
+4. **Its VCTCXO-disciplined clock is the LF analogue of A2.** Both steer an oscillator rather than count PHC ticks. That
+   is one more argument that the node's clean timebase should be an *oscillator* that everything derives from. It is an
+   argument, not a decision.
