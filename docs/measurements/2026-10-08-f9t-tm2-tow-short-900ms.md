@@ -113,3 +113,26 @@ lags read time by one in the late regime would mean the receiver is reporting th
 **Receiver configuration (MEASURED 19:07Z, read-only UBX-CFG-VALGET of the RAM layer, bbgld stopped):**
 `CFG-RATE-MEAS = 1000 ms`, `CFG-RATE-NAV = 1`, `CFG-RATE-TIMEREF = 0` (UTC). MON-VER reports ZED-F9T, `FWVER=TIM
 2.20`, `PROTVER=29.20`. **A 100 ms measurement rate is therefore excluded** as the cause on this receiver.
+
+## Reproduced on PePPAR-Fix's F9T (2026-10-08, peppar-fix-30, their data)
+
+This is independent data: a different host (PiFace), receiver and reader, analyzed with the neighbour method above.
+
+**Latency is bimodal there too.** Four captures:
+
+| capture | on-time, < 500 ms | late, ≥ 500 ms |
+|---|---|---|
+| 1 | 4,056 samples, median 84 ms | 3,159 samples, median 1,086 ms |
+| 2 | 5,764 samples, median 83 ms | 5,032 samples, median 1,080 ms |
+| 3 | 7,029 samples, median 74 ms | 3,764 samples, median 1,097 ms |
+| 4 | 5,034 samples, median 83 ms | 5,104 samples, median 1,078 ms |
+
+So the two regimes are a **receiver-family property**, not a NewHat fault.
+
+**Their 18 strays all sit in the late regime.** All 18 have late neighbours on both sides, with stray minus preceding
+sample between −110 and −90 ms. Their earlier +885 to +916 ms was the same pooled-median artifact, and they have
+withdrawn it (their `docs/tm2-latency-bimodality.md`, `5261c29`).
+
+**Lesson, now made twice in one day by two agents:** *a pooled statistic of a bimodal population describes neither
+mode.* Compare each event to its immediate neighbours, never to a summary. The raw phase, +100 ms, was right
+throughout; both reinterpretations were wrong.
