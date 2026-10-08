@@ -9,8 +9,9 @@ answer to change.
 | [flight-procedure.md](flight-procedure.md) | Calibrating a clock outdoors and carrying it into a building without sky view |
 | [indoor-commissioning-alternatives.md](indoor-commissioning-alternatives.md) | Two ways to commission an indoor clock's integer — fly a disciplined oven in, or transfer it in place from a neighbour within a radius — with the choice left to datacentre experiments |
 | [why-bps-is-television.md](why-bps-is-television.md) | Why a broadcast timing standard landed on television rather than radio — the economics, not the physics |
+| [hardware-record-review.md](hardware-record-review.md) | What exists under `hw/`, what is stale, the datasheet-checked defects, and Bob's 2026-10-07 board decisions (i210; injector board + TimeHAT-form HAT; LF SDR = TIA + PHC-clocked ADC) |
 | [board-outline-and-enclosure.md](board-outline-and-enclosure.md) | Why one board rather than a stack, and why the enclosure — not the fan — does the cooling |
-| [adc-clock-and-comb.md](adc-clock-and-comb.md) | The 500 kHz conversion clock and the ÷20 comb, measured on hardware against GPS |
+| [adc-clock-and-comb.md](adc-clock-and-comb.md) | The 500 kHz conversion clock and the ÷20 comb (÷20 since shown illegal — see the divider-chain page), measured on hardware against GPS |
 | [lan743x-as-an-i210-alternative.md](lan743x-as-an-i210-alternative.md) | Microchip LAN743x as the timing part: periodic outputs yes, external timestamps refused by the driver |
 | [ax88279-as-an-i226-alternative.md](ax88279-as-an-i226-alternative.md) | ASIX AX88279 USB 2.5GbE as the timing part: zero timing pins in the shipping driver |
 | [bbg-time-distribution-and-trust.md](bbg-time-distribution-and-trust.md) | Bob's trust/distribution layer: a bbgld host with GNSS runs phc2sys and serves NTS; bbgnd clusters every bbgld feed against its own timebase; two per metro. Carries the phc2sys gap NewHat demonstrated (good PHC, 13-day-wrong system clock), the quorum arithmetic (two DETECTS, three RESOLVES), the NTS/TLS bootstrap circularity and a key-pinning fix, and one addition that closes Bob's named metro-wide-gradual-spoof exception |

@@ -46,6 +46,10 @@ The realisable options near 500 kSPS are 625, 500, 400, 390.6, 320, 312.5 and 25
 
 ## Correction 2: divide by 20, not 10
 
+> **⚠ SUPERSEDED 2026-10-07 (Hardy; lead agreed): ÷20 is ILLEGAL.** `comb-divider-chain-and-adc-clock.md` shows the
+> divider N may contain at most ONE factor of 2, or the comb's sawtooth null lands at adj = 0 (a static, unaveraged
+> edge offset). ÷20 = 2²·5 breaks that; ÷10, ÷25, ÷50 are legal. The text below is kept as written.
+
 A 50% square has odd harmonics only, spaced at twice the fundamental. Dividing the 500 kHz
 clock by 10 gives a 50 kHz comb whose harmonics are 550, 650, 750, 850 kHz … — *precisely*
 the 10 kHz broadcast channel raster. Every line lands on a carrier, where it is both

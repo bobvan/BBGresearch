@@ -42,6 +42,9 @@ be modelled that way rather than as a centred stripline.
   the same way the comb's does.
 - **VDD operating maximum is 3.3 V**, so the whole board runs at **3.0 V**. A 3.3 V regulator reaches
   ≈3.38 V over tolerance, which is **out of spec** — the nominal value is not the design value.
+  ⚠ **CORRECTED 2026-10-07 (Hardy, from the cached datasheet, doclib `pe4312ds`): the PE4312's VDD is 2.3–5.5 V**;
+  only its **digital inputs** are limited, to 3.6 V. The 3.0 V board rail therefore rests on a misread limit — and
+  the LF parts on that rail need ≥ 4.5 V (OPA1656, ADS8353). See `hardware-record-review.md`. Text above kept as written.
 - **Insertion phase is NOT specified in the datasheet**, so the delay-versus-setting table **must be
   measured** on the X310. Mandatory, not optional — an attenuator setting that changes delay silently
   changes every timing measurement made through it.
