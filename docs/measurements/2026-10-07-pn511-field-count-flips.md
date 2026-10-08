@@ -136,3 +136,10 @@ the 1.2–1.4-field resets) or a direct/tuner switch.
 **Fix needing no PPS (Caleb, proposed):** time sample 0 from the callbacks, as min over callbacks of
 (t_cb − samples delivered before / fs). That removes the preamble and leaves only USB delivery latency, which is
 ms-scale. It may be enough for N at ±12 ms; the PPS stays the exact answer. Touches bbgld, so it needs Bob's go.
+
+**Deployed 2026-10-08 (`deploy/2026-10-08b`; bbgld + bbgad@pn511 restarted 17:12–17:14Z on both hosts):** every
+session now records `t_sample0`, and the PN511 arm anchors field numbers, `station_phase` and `t_obs` on it. First
+sessions (MEASURED): MadHat sample 0 landed **77.2 ms** after `t_session_start` (tune + gain, consistent with Caleb's
+80–88 ms) and 0.7 ms after `read_async`; NewHat's first session after the restart landed **805.5 ms** after it, because
+the device open falls inside that preamble. That is the variation that used to flip N, and it no longer can. **The test
+of the fix is the flip count from 17:14Z on**, by the same method as above.
