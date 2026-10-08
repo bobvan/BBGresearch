@@ -295,3 +295,5 @@ whole section.
 established.** The fractional-offset sweep should therefore measure **discriminant versus
 fractional grid position** first; "where does the fit lock correctly" now precedes any
 mechanism for the scatter.
+
+*Records note, 2026-10-07: the MadHat `~/NOTES/` and `~/combprove/` files cited on this page were moved off MadHat's SD card to `gt:~/bbg-archive/madhat-home/` under the same relative paths, verified identical by a full sha256 manifest.*

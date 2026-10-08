@@ -63,3 +63,5 @@ Fixed (fractional Hz pass through; `ppsgate` now restores 1 Hz in a `finally` on
 
 The pad values (unstepped); whether a lower gain or a larger comb pad would recover PPS parity with the antenna on
 (the comb at 0.71–0.74 FS is the first suspect for what fills the envelope); PPS detection by any other statistic.
+
+*Records note, 2026-10-07: the MadHat `~/NOTES/` and `~/combprove/` files cited on this page were moved off MadHat's SD card to `gt:~/bbg-archive/madhat-home/` under the same relative paths, verified identical by a full sha256 manifest.*
