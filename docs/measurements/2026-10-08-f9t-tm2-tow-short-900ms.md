@@ -310,3 +310,22 @@ smooth driver crossing a threshold gives exactly that shape.
 
 **The physical route is unknown.** Outdoor temperature reaches the receiver through the antenna/LNA, through a room or
 attic that tracks outdoors, or through supply margin.
+
+**Update, same day (PePPAR, from the hourly KDPA table).**
+
+**The instantaneous-threshold form is DEAD.**
+- 10-09 13Z produced 487 strays at 13.3 °C, while 10-07 12Z produced none at 11.1 °C.
+- Strays also occurred at 13.9 to 16.7 °C (10-06 15Z, 10-08 14–15Z, 10-09 12–14Z).
+
+**Only a latching form survives:** "once the day has been below ~10 °C, strays occur for the rest of the window".
+- It needs a mechanism with memory, such as condensation or thermal mass.
+- It is still 1 in 4.
+
+**Perfect confound in these four days.** The daily temperature minimum falls inside 07–15Z every day. Outside the
+gate the temperature never went below 10.6 °C. So "cold" and "in the gate" cannot be separated from this data.
+
+**The only discriminating case is a cold hour outside the gate:** an evening cold front taking the temperature below
+~10 °C at around 20–23Z.
+
+**The covariate is on TimeHat:** `~/met/kdpa.csv` (report_ts, temp_C, dewp_C), fetched every 5 min since
+2026-05-04. Dewpoint is logged too, in case the route is moisture on an outdoor connector rather than temperature.
