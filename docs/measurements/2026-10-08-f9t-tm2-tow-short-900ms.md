@@ -182,3 +182,29 @@ On this 50 %-duty input, `count` apparently counts both edges (see above). So "o
 with the receiver having seen one extra edge transition before emitting the stray. It does not prove it.
 
 **`flags`:** 0xcd on every sample, strays included. Nothing in the message marks a stray.
+
+## Hypothesis: the F9T's own 100 ms timepulse (PePPAR-Fix, 2026-10-09). Prediction registered before the test.
+
+The ZED-F9T's TP1 pulse is **100 ms wide by factory default**. Neither lab writes `CFG-TP-*`. PePPAR met the same
+100 ms on a different pin: their MadHat bring-up #10 saw the i226 timestamp both edges of the F9T PPS, in two clusters
+100 ms apart.
+
+**Proposed mechanism.** TP1's falling edge, 100 ms into the second, couples into EXTINT. The receiver counts that edge
+(`count` steps +1 more than usual into a stray), timestamps it correctly, and its message replaces the real edge's.
+
+**Wiring as checked from software, NewHat 2026-10-09:**
+- i210 SDP2 (where TP1 would feed EXTTS) is unarmed, `0 0`;
+- `bbgad@extts` and `ts2phc` are inactive.
+
+So nothing consumes TP1 electrically. Whether a TP1 wire still runs beside the EXTINT wire is for Bob.
+
+**Test.** A RAM-only VALSET of `CFG-TP-LEN_LOCK_TP1` from 100 ms to 10 ms; it reverts on power cycle. It needs bbgld
+stopped for a few seconds, because bbgld owns the serial port.
+
+**Prediction:**
+- the strays move to **+10 ms**: the timepulse is the cause;
+- they stay at **+100 ms**: the timepulse is exonerated.
+
+**Not covered by the hypothesis:** the daily 07–15Z clustering, and the absence of strays on 10-07.
+
+**Status:** awaiting Bob.
