@@ -253,3 +253,20 @@ read on the rate, not the window edges.
 
 **The TP1 pulse-width test is not confounded by any of this.** It asks *where* the stray lands (+10 vs +100 ms), not
 how many there are, so any day with strays answers it.
+
+**Regime switches per hour do not explain the gate (MEASURED, same logs, 10-07 12Z → 10-09 14Z).**
+- Switches come in **bursts**: hours with 29–101 switches alternate with hours of 0–3.
+- The mean is about the same inside and outside the gate: **27.5/h inside 07–15Z (21 h) against 23.1/h outside
+  (30 h)**.
+- Strays do not follow switching. 10-09 13Z had **0 switches and 487 strays** (100 % late). Strays also sit inside
+  late stretches, not at their edges (1,163 of 1,169 had late samples on both sides).
+
+So transitions are exonerated. The picture is a **binary UTC gate** multiplying a **roughly constant conditional
+probability**: 10–13 % of late-regime samples. The gate has no mechanism yet.
+
+**Next discriminator (PePPAR):** reset mid-gate, while strays are occurring.
+- If strays **stop at once** and stay away ~a day, the cause is accumulating state.
+- If they **continue through the reset**, the cause is a time-of-day gate.
+
+The reset must be an **F9T power cycle** for the receiver-state branch, not only a host reboot. On 10-07 Bob power-cycled
+NewHat, and the receiver is USB-powered.
