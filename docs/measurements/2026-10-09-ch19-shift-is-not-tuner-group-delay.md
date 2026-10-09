@@ -1,5 +1,7 @@
 # MadHat ch19's +0.9 µs after watermark-proof is not a tuner group-delay change (2026-10-09)
 
+⚠ **RESOLVED the same day (lead): there was no ch19 effect at all.** It was an ALIAS in the offline analysis. ch19's folded phase y (mod 15,625 ns) was turned into a drift rate from 240 s session pairs, so the rate is only known modulo 15,625 / 240 = **65.1 ns/s**. ch19's true drift (+92.76 ns/s, matching its in-session station_rate_ppb of −92.3, opposite sign by convention) lies outside the unaliased ±32.5 ns/s range, and the refit took the wrong alias (+27.65). A session starting 14 s late then carries 65.1 × 14 = **911 ns**. With the right alias, delayed minus normal is **−14 ns** (sd 120); ch24 +13, ch33 +23. Production was never affected. The mechanism proposed below (start offset × rate error) had the right form; the "rate error" was in the analysis, not the station. The comb result on this page stands as the independent check that nothing in the receiver moved.
+
 **Caleb, from the lead's kept PN511 sessions** (MadHat, NANO1 on the TV antenna via the window feedthrough since 10-08 22:21Z,
 gain 37.2, 2.048 MS/s). **Confidence: measured** (comb result); the mechanism proposed at the end is a hypothesis.
 
