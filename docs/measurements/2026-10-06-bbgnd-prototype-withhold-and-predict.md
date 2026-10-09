@@ -45,6 +45,8 @@ on GNSS, so FoB0's true clock offset is 0 within its own ~7 ns rms.
 
 ## Amendment (same afternoon): the bimodal mode is an off-air echo, and fixing its handling improves the result
 
+⚠ **RETRACTED 2026-10-09 (Caleb, with the lead's overnight data): there was no echo.** The ~5.9 µs mode was a **field-count flip**: one ATSC field (24.2 ms) folded into the 15.625 µs comb cell is exactly 5.93 µs, and each session re-derived the field count from a host timestamp taken 32–72 ms before its first sample (more with a device open). After callback-timed sample 0 (deploy 2026-10-08b) and with a real antenna on NANO1, MadHat ch24 was detected in **217 of 217** sessions overnight (peak/control 23) with **0 flips** in 216 pairs and a jump robust sd of 75 ns: no second mode at all. The "~1.8 km longer path" arithmetic below (mine, 10-06) and the reading that the extra mode was a late off-air echo are withdrawn. The text is kept as the record of the error. `2026-10-07-pn511-field-count-flips.md`.
+
 **Caleb's correction, adopted.** A reflection *in the indoor feed* would be metres of cable, i.e. nanoseconds. 5.9 µs is
 ~1.8 km of air, so this is an **off-air** echo or second source. **Measured:**
 

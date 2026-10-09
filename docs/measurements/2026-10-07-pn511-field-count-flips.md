@@ -65,6 +65,7 @@ times in 200 sessions and the continuous count never does.
   sessions"** (`06ff527`, read as a ~1.8 km reflection) has exactly this signature: one mode per capture, never both,
   ~5.9–6 µs, FoB0 only, intermittent. If it does not survive the 07i fix it is a field-count flip, and the echo reading,
   its 1.8 km arithmetic and the multipath reading of FoB0's 300–500 ns hour-to-hour order flips need re-examining.
+  **SETTLED 2026-10-09: it did not survive.** Overnight with callback-timed sample 0 and a real antenna, MadHat ch24 was 217/217 detected, 0 flips in 216 pairs, jump robust sd 75 ns. The echo reading is RETRACTED on the bbgnd page (Caleb). The multipath reading of the hour-to-hour order flips is withdrawn with it, pending a re-run of those medians on post-fix data.
   The session-consistency check in `bbgad_signet` (drop a SigClock > 2 µs from the session median, written for that
   "echo") was in fact catching flips.
 - **A slot bank of recurring biases is not needed for this.** It may still be worth having if real multipath appears,
