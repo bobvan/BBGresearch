@@ -158,3 +158,27 @@ produce the phase-sign correlation. So `count` is not a continuity check for our
 
 **Open:** whether the 50 % duty also drives our ~11× higher regime-switching rate. The i210 cannot narrow its PEROUT
 duty, so testing that needs a different EXTINT source on the same receiver.
+
+## The strays recur with the new columns logging (MEASURED, NewHat, 2026-10-09)
+
+**When:** 10:11:53–14:06:42Z, 1,169 strays, out of 51,828 samples since 00:00Z. By hour: 10Z 369, 11Z 173, 12Z 83,
+13Z 487, 14Z 57. That is the same morning-to-afternoon UTC window as 10-06 (07–15Z) and 10-08 (09–15Z).
+
+**Neighbours:** 1,163 have late-regime samples on both sides; 5 are at on→late and 1 at late→on.
+
+**TOW:** `towMsR mod 1000 = 100` on **all 1,169**. Example: neighbours 468,728,999 / **468,730,100** / 468,731,000 ms,
+with steps of +1101 and +900. The stray's millisecond-of-week is exactly 100 ms late, and the next sample returns to
+normal.
+
+**`count`:** it keeps advancing through a stray, so no edge is missing or repeated. But it advances **more than usual
+into a stray**.
+
+| `count` step into | +1 | +2 | +3 |
+|---|---|---|---|
+| a stray | 3 | 900 | 266 |
+| a normal sample | 31,287 | 19,005 | 344 |
+
+On this 50 %-duty input, `count` apparently counts both edges (see above). So "one more than usual" is consistent
+with the receiver having seen one extra edge transition before emitting the stray. It does not prove it.
+
+**`flags`:** 0xcd on every sample, strays included. Nothing in the message marks a stray.
