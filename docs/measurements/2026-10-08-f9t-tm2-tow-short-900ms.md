@@ -270,3 +270,17 @@ probability**: 10–13 % of late-regime samples. The gate has no mechanism yet.
 
 The reset must be an **F9T power cycle** for the receiver-state branch, not only a host reboot. On 10-07 Bob power-cycled
 NewHat, and the receiver is USB-powered.
+
+**Is the gate a scheduled job on the host? (PePPAR's hypothesis; checked 2026-10-09 ~14:40Z on NewHat. Answer: no.)**
+
+- **No cron entries.** Neither user nor root has any, and `/etc/cron.d` holds only `e2scrub_all` and `ntpsec`.
+- **No timer spans 07–15Z.** The timers are all short daily jobs: apt-daily-upgrade fired once at 11:55Z,
+  man-db at ~16Z.
+- **No power trouble:** `vcgencmd get_throttled` is `0x0` and `usb_max_current_enable` is 1, so TimeHat's brownout
+  signature is absent.
+- **Overnight SDR runs on NewHat's other dongle (BBG0) do not line up with the strays.** Survey's run13 ended 10-06
+  ~12Z. No run at all on 10-07 or 10-08, yet 10-08 had strays 09–15Z. run14 ran 10-09 02:00–12:00Z, and strays
+  continued after it ended (12Z 83, 13Z 487, 14Z 57).
+- bbgld's pn511 runs 24 h a day, uniformly, so it cannot open an 8-hour gate.
+
+A host schedule is therefore not the gate on this evidence.
