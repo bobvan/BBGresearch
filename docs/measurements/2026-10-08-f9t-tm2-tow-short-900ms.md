@@ -208,3 +208,48 @@ stopped for a few seconds, because bbgld owns the serial port.
 **Not covered by the hypothesis:** the daily 07–15Z clustering, and the absence of strays on 10-07.
 
 **Status:** awaiting Bob.
+
+## Stray rate by UTC hour, by day, and by uptime (MEASURED, NewHat dense EXTINT logs, 10-05 21Z → 10-09 14Z)
+
+PePPAR's three candidate drivers each predict a different pattern:
+- **UTC-fixed** points at thermal or environmental causes;
+- **drifting −4 min/day** (sidereal) points at satellite geometry;
+- **tracking hours since boot** points at accumulating receiver state.
+
+Strays per UTC hour; every other hour on every day was 0:
+
+| UTC hour | 10-06 | 10-07 | 10-08 | 10-09 |
+|---|---|---|---|---|
+| 07 | 182 | 0 | 0 | 0 |
+| 08 | 0 | 0 | 0 | 0 |
+| 09 | 468 | 0 | 354 | 0 |
+| 10 | 148 | 0 | 342 | 369 |
+| 11 | 114 | 0 | 0 | 173 |
+| 12 | 589 | 0 | 369 | 83 |
+| 13 | 49 | 0 | 145 | 487 |
+| 14 | 237 | 0 | 116 | 57 |
+| 15 | 326 | 0 | 110 | (no data yet) |
+
+**What the hourly table shows:**
+- **A gate, not a rate.** No stray has ever been seen outside 07–15Z (02:00–10:00 CDT), on any day.
+- **Inside the window, the late regime is required.** An hour with no late-regime samples has no strays: 10-08 11Z
+  and 10-09 09Z were 0 % late and had 0 strays. Where the regime is late, 10–13 % of late samples are strays (10-08
+  12Z 369 of ~3,490 late; 10-09 13Z 487 of 3,600).
+- **The late regime itself is not the gate.** It occupies every hour of the day (10-08 03Z was 100 % late, 0 strays).
+
+**Uptime.** NewHat booted 2026-10-07 01:55:36Z (`uptime -s`). Each day's window then sat at a different time since
+boot:
+
+| day | hours since boot during 07–15Z | strays |
+|---|---|---|
+| 10-07 | 5–13 h | none |
+| 10-08 | 29–37 h | yes |
+| 10-09 | 53–61 h | yes |
+
+That fits PePPAR's accumulating-state category. With one boot, it is equally consistent with "10-07 just didn't".
+
+**Not separable yet.** Three days cannot resolve a −4 min/day sidereal drift of the peak. That needs about a week,
+read on the rate, not the window edges.
+
+**The TP1 pulse-width test is not confounded by any of this.** It asks *where* the stray lands (+10 vs +100 ms), not
+how many there are, so any day with strays answers it.
