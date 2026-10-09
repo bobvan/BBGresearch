@@ -350,3 +350,25 @@ timestamps it, since SDP2 is unarmed.
 **Physical setting (Bob):** NewHat, its F9T and the antenna all sit on one 8½″ × 11″ board in a garage attic at
 FoB1 (photo `docs/images/2026-10-02-newhat-fob1-clock.jpeg`). An attic tracks outdoor temperature closely, which
 gives the latching-temperature hypothesis a route through the whole assembly, not only the antenna.
+
+**Registered before the read-out (PePPAR's additions):**
+
+**There is a third outcome: NO strays at all is VOID, not a confirmation.** The latching-thermal hypothesis predicts
+exactly that on a morning that stays above ~10 °C. So 10-10's read-out is taken **together with the in-gate KDPA
+minimum** (from TimeHat `~/met/kdpa.csv`).
+
+| in-gate strays | in-gate minimum ≤ ~10 °C | in-gate minimum > ~10 °C |
+|---|---|---|
+| none | void for the timepulse; counts against the thermal hypothesis | void for the timepulse; a thermal prediction met |
+| at +10 ms | timepulse confirmed | timepulse confirmed, thermal weakened |
+| at +100 ms | timepulse exonerated | timepulse exonerated, thermal weakened |
+
+**The write changed two variables.** LEN_TP1, the pulse while unlocked, went from 0 (no pulse) to 10 ms. A receiver
+that keeps its lock never exercises it. If the F9T drops lock in the window, though, a pulse now exists where there was
+none, so read any surprise from such a period with that in mind.
+
+**For the later reset test:** the flavor of reset is a variable.
+- What a reset clears (ephemeris, and whether the RAM-layer config survives) is checked by VALGET after the reset,
+  **not assumed**.
+- A reacquisition transient follows any reset. The stray count starts only once the fix, and the
+  on-time/late mix, look normal again. Register that exclusion before the read-out.
