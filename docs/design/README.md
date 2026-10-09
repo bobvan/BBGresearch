@@ -20,6 +20,7 @@ answer to change.
 | [adc-clock-and-comb.md](adc-clock-and-comb.md) | The 500 kHz conversion clock and the ÷20 comb (÷20 since shown illegal — see the divider-chain page), measured on hardware against GPS |
 | [lan743x-as-an-i210-alternative.md](lan743x-as-an-i210-alternative.md) | Microchip LAN743x as the timing part: periodic outputs yes, external timestamps refused by the driver |
 | [ax88279-as-an-i226-alternative.md](ax88279-as-an-i226-alternative.md) | ASIX AX88279 USB 2.5GbE as the timing part: zero timing pins in the shipping driver |
+| [source-trust-and-warm.md](source-trust-and-warm.md) | Bob 2026-10-08/09: every time source is suspect; STARTING vs WARM; WARM defined by phase/frequency agreement across INDEPENDENT kinds (one kind with >=3 independent sources), not elapsed time; 500 ppm absolute bound; falsetickers re-admitted by CLI; supersedes the 08d jump override |
 | [bbg-time-distribution-and-trust.md](bbg-time-distribution-and-trust.md) | Bob's trust/distribution layer: a bbgld host with GNSS runs phc2sys and serves NTS; bbgnd clusters every bbgld feed against its own timebase; two per metro. Carries the phc2sys gap NewHat demonstrated (good PHC, 13-day-wrong system clock), the quorum arithmetic (two DETECTS, three RESOLVES), the NTS/TLS bootstrap circularity and a key-pinning fix, and one addition that closes Bob's named metro-wide-gradual-spoof exception |
 
 ## Decisions settled so far
