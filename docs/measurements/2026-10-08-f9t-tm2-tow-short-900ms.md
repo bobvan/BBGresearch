@@ -329,3 +329,24 @@ gate the temperature never went below 10.6 °C. So "cold" and "in the gate" cann
 
 **The covariate is on TimeHat:** `~/met/kdpa.csv` (report_ts, temp_C, dewp_C), fetched every 5 min since
 2026-05-04. Dewpoint is logged too, in case the route is moisture on an outdoor connector rather than temperature.
+
+**TP1 pulse-width test: WRITTEN 2026-10-09 15:06Z (Bob: "go ahead with the timepulse write").**
+
+- **Method:** bbgld was stopped 15:06:18–15:06:25Z. `f9ttp.py` (scratchpad) used UBX-CFG-VALGET and then a RAM-layer
+  VALSET, and got ACK-ACK for 0x06 0x8A.
+- **Before the write:** PERIOD_TP1 = PERIOD_LOCK_TP1 = 1,000,000 µs; **LEN_TP1 = 0** (no pulse while unlocked);
+  **LEN_LOCK_TP1 = 100,000 µs** (the factory 100 ms, confirmed); PULSE_LENGTH_DEF = 1 (length); TP1_ENA = 1.
+- **After the write:** LEN_TP1 = LEN_LOCK_TP1 = **10,000 µs**.
+- **Persistence:** RAM layer only. The setting reverts on a receiver reset or power cycle, so a reset test must come
+  after this read-out, or re-apply the write.
+
+**What is verified:** the receiver's configuration only. TP1's electrical pulse is not measured: nothing on NewHat
+timestamps it, since SDP2 is unarmed.
+
+**Read-out:** the next in-gate strays, from 07Z on 10-10.
+- strays at **+10 ms**: the timepulse is the cause;
+- strays at **+100 ms**: the timepulse is exonerated.
+
+**Physical setting (Bob):** NewHat, its F9T and the antenna all sit on one 8½″ × 11″ board in a garage attic at
+FoB1 (photo `docs/images/2026-10-02-newhat-fob1-clock.jpeg`). An attic tracks outdoor temperature closely, which
+gives the latching-temperature hypothesis a route through the whole assembly, not only the antenna.
