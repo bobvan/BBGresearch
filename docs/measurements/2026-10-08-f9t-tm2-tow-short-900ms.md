@@ -284,3 +284,29 @@ NewHat, and the receiver is USB-powered.
 - bbgld's pn511 runs 24 h a day, uniformly, so it cannot open an 8-hour gate.
 
 A host schedule is therefore not the gate on this evidence.
+
+**Registered prediction: a temperature threshold (PePPAR, 2026-10-09; WEAK, written down before any test).**
+
+KDPA METAR, outdoor temperature inside 07–15Z each day (PePPAR's continuous log):
+
+| day | min | mean | strays? |
+|---|---|---|---|
+| 10-06 | 8.3 °C | 10.3 °C | yes |
+| 10-07 | 11.1 °C | 13.6 °C | **none** |
+| 10-08 | 8.9 °C | 12.1 °C | yes |
+| 10-09 | 9.4 °C | 11.9 °C | yes |
+
+Every stray day reaches ≤ 9.4 °C, and the one stray-free day never goes below 11.1 °C. That is four days, three
+against one: a 1-in-4 chance coincidence with a mechanism attached, **not a finding**.
+
+PePPAR also withdrew one of their own arguments. "A hard-edged gate with no envelope must be a schedule" was wrong: a
+smooth driver crossing a threshold gives exactly that shape.
+
+**Predictions that would discriminate:**
+- A night that stays above ~11 °C gives **no strays at any hour**.
+- A cold snap **widens the gate**.
+- A cold evening outside 07–15Z gives **strays outside the gate**. That has never been seen, so one occurrence would be
+  strong evidence; a cold evening with none would kill the hypothesis.
+
+**The physical route is unknown.** Outdoor temperature reaches the receiver through the antenna/LNA, through a room or
+attic that tracks outdoors, or through supply margin.
