@@ -107,6 +107,14 @@ def field_fold(c, step, excl=50):
     return {"j0": (j + d) % W, "peak": (y1 - med) / mad, "control": (float(q.max()) - med) / mad, "K": K, "hw": hw + 0.5}
 
 
+def t_sample0(U):
+    """Wall time of the session's FIRST SAMPLE: the callback-timed `t_sample0` when the worker recorded it (2026-10-08),
+    else `t_session_start`, which precedes it by the preamble (32-72 ms, MEASURED by Caleb; ~805 ms with a device open) and varies with it -- the
+    measured cause of the +-5.93 us field-count flips."""
+    v = U.get("t_sample0")
+    return float(v) if v not in (None, "") else float(U["t_session_start"])
+
+
 def field_number(ref, th0, rate_ppb=0.0):
     """The global field number of the field arriving at host time th0, CONTINUOUS from the previous session's (ref).
 
@@ -312,7 +320,7 @@ class Arm:
                 self._log({**base, "detected": 0})
                 continue
             idx = F["j0"] + np.arange(F["K"]) * step
-            th0 = float(U["t_session_start"]) + (U["sample_index_since_session"] + idx[0]) / fs
+            th0 = t_sample0(U) + (U["sample_index_since_session"] + idx[0]) / fs
             fr = self.st.setdefault("fieldref", {}).get(arm)
             if rate_ppb is not None:                                 # the station's rate, smoothed, for long-gap bridging
                 rp = self.st.setdefault("rate_ppb", {})              # FIRST: the right-hand side used to read it before it
@@ -322,7 +330,7 @@ class Arm:
             if how.startswith("RESET"):
                 msgs.append(("health", {"key": f"pn511:fieldcount:ch{ch}", "ok": False, "max_age_s": 900, "summary": f"ch{ch}: field count {how}"}))
             ym, _ = station_phase(idx, U["sample_index_since_session"], A["sample_index_since_session"], tauA, fse, fs,
-                                  float(U["t_session_start"]), N0=N0)
+                                  t_sample0(U), N0=N0)
             prev = self.st.get("unwrapped", {}).get(arm)
             yu = unwrap_next(prev, ym); self.st.setdefault("unwrapped", {})[arm] = yu
             # DERIVED, not yet validated against a repeat: peak half-width over sqrt(folded SNR).  Multipath (~150-250 ns flat in
@@ -332,7 +340,7 @@ class Arm:
                                  "bias": True, "prior_sd_ns": HALF * 1e9, "tx_q_ns2_s": 1.0}))
             # TIMESTAMPED (2026-10-06): y is this segment's mean field-train phase, so it describes the middle of the 2 s
             # ATSC segment; bbgld relates it to now (the session is processed tens of seconds after capture).
-            t_obs = float(U["t_session_start"]) + (U["sample_index_since_session"] + 0.5 * float(U.get("nsamp", 4096000))) / fs
+            t_obs = t_sample0(U) + (U["sample_index_since_session"] + 0.5 * float(U.get("nsamp", 4096000))) / fs
             joint.append({"arm": arm, "z_ns": -yu * 1e9, "sigma_ns": sig, "t": time.time(), "t_obs": t_obs})
             self._log({**base, "detected": 1, "y_ns": round(ym * 1e9, 3), "y_unwrapped_ns": round(yu * 1e9, 3), "z_ns": round(-yu * 1e9, 3),
                        "sigma_ns": round(sig, 2)})
@@ -409,6 +417,8 @@ def _selftest():
     for rp_ in (-93.0, -94.0):
         rp = _A.st.setdefault("rate_ppb", {}); rp[arm_] = rp_ if arm_ not in rp else 0.95 * rp[arm_] + 0.05 * rp_
     assert abs(_A.st["rate_ppb"][arm_] - (-93.05)) < 1e-9
+    assert t_sample0({"t_sample0": 100.25, "t_session_start": 100.0}) == 100.25
+    assert t_sample0({"t_sample0": None, "t_session_start": 100.0}) == 100.0 and t_sample0({"t_session_start": 100.0}) == 100.0
     # FIELD-COUNT CONTINUITY (2026-10-07): a station whose fields arrive exactly ON the rounding boundary, sessions every 240 s
     # with +-3 ms host jitter and ch19's -93 ppb rate.  Host-time rounding mis-counts often (the measured +-5.93 us flips);
     # the continuous numbering must keep N - N_true CONSTANT in every session.

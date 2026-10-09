@@ -205,7 +205,19 @@ DEFAULT_POLICY = {
     # epoch) with no restart; on expiry -> ACQUIRE, which re-acquires SLEW-LIMITED (no step, no re-arm, epoch kept).
     "calibrate_until": None,
     "calibrate_from": None,                       # optional start (UTC ISO or epoch), so a window can be scheduled ahead
-    "slew_limit_ppb": 2000.0,
+    # THREE BANDS (Bob, 2026-10-06; built 2026-10-08), all re-read like everything here.  |phase| below slew_fast_above_ns:
+    # GENTLE slew, capped at slew_gentle_ppb.  Up to step_above_ns: FAST slew, capped at slew_limit_ppb (~100 ppm: 50 ms in
+    # ~8 min).  Above: STEP, if step_allowed -- which costs the frequency-mode comb, so the step re-establishes both pins and
+    # flags the watermark for re-proof from the RF (RULE 1).  The slew rate is always also capped at 0.5*|phase| per second.
+    "slew_limit_ppb": 100000.0,
+    "slew_gentle_ppb": 2000.0,
+    "slew_fast_above_ns": 10000.0,
+    "step_above_ns": 50e6,
+    "step_allowed": True,
+    # OVERRIDE (Bob, 2026-10-08): this many CONSECUTIVE gate rejects that agree with each other are a real phase move, and
+    # are ADOPTED (re-acquired by the bands above) instead of held for an operator.  0 = the old behaviour, hold forever.
+    # MUST stay well above the longest run of the F9T's +100 ms strays: MEASURED 8 in a row on NewHat (10-07/08 log).
+    "jump_override_n": 30,
     "steer_in": ["ACQUIRING", "LOCKED"],            # modes in which EXTINT drives the PHC
     "holdover_after_s": HOLDOVER_AFTER_S,
     "recover_consistent_n": RECOVER_CONSISTENT_N,
@@ -299,6 +311,11 @@ class Executive:
         elif self.mode == "RECOVERING":
             if not have_extint:
                 self._go("HOLDOVER", "EXTINT lost again", now)
+            elif self.slewing:
+                # 2026-10-08 (selftest B): an adopted phase move arrives after ~30 s of gate rejects, i.e. via HOLDOVER ->
+                # RECOVERING, and RECOVERING both refuses to steer and counted the re-anchored sample as 'consistent' --
+                # it declared LOCKED on a clock 200 us off.  A clock that must slew is re-acquiring, from any mode.
+                self._go("ACQUIRING", "phase move adopted: re-acquiring by slew", now)
             elif extint_innov is not None:
                 y, S = extint_innov
                 # FLOOR on the innovation sigma (2026-10-06, measured on NewHat): the KF claimed S ~4.2 ns while its F9T
@@ -1334,7 +1351,7 @@ def kf_loop(serial, fake, ex, obs_server, steering, ckpt):
     else:
         from tm2servo import tm2_stream, open_raw
         run_hardware(serial, kf, last, innov, snapshot, open_raw, tm2_stream,
-                     on_extint=lambda ph, acc, ok, lat=None: _extint_sample(ph, acc, ok, ex, steering, lat))
+                     on_extint=lambda ph, acc, ok, lat=None, raw=None: _extint_sample(ph, acc, ok, ex, steering, lat, raw))
 
 
 EDGES = collections.deque(maxlen=64)   # arrival times of EXTINT samples, for the edges-per-second health figure
@@ -1379,6 +1396,7 @@ SLEW_AWARE = True          # selftest X flips it to prove the whole-loop test fa
 
 
 def extint_gate(ph, floor_ns=5000.0, k_mad=20.0, jump_n=30, alts=None):
+    jump_n = max(int(jump_n or 30), 1)
     """Accept or reject one EXTINT phase.  MEASURED 2026-10-05 on NewHat: ONE TIM-TM2 sample read +100,000,012 ns at
     07:34:57Z with accEst 15 ns; tm2servo fed it to its PI and the PHC ran milliseconds off for 7 h.  A sample further
     than max(floor, k*MAD) from the median of recent ACCEPTED samples is REJECTED (not observed, not steered on).  If
@@ -1412,6 +1430,51 @@ def edges_per_s(now=None, window=10.0):
     return sum(1 for t in EDGES if now - t <= window) / window
 
 
+STEP = {"until": None, "last": None, "count": 0, "discarded": 0}   # the last PHC step; samples of edges before `until` are void
+
+
+def slew_cap_ppb(ph_ns, policy):
+    """The band's rate cap for this phase: gentle below slew_fast_above_ns, fast above (Steering adds the 0.5*|phase| cap)."""
+    if abs(float(ph_ns)) < float(policy.get("slew_fast_above_ns", 10000.0)):
+        return float(policy.get("slew_gentle_ppb", 2000.0))
+    return float(policy.get("slew_limit_ppb", 100000.0))
+
+
+def _establish_pins():
+    """Re-arm both PEROUTs after a step (a step kills the frequency-mode comb: RULE 1, step first THEN arm).  Returns the
+    dict establish() reports, or raises.  Replaced in the selftest."""
+    sys.path.insert(0, TOOLS)
+    from require_signals import establish
+    return establish("/dev/ptp0", comb_hz=32000.0, pps_hz=1.0)
+
+
+ESTABLISH = [_establish_pins]
+
+
+def do_step(steering, ph_ns, now):
+    """STEP the PHC by -ph (tm2servo's verified sign), then re-establish the pins, re-anchor the KF at zero phase and
+    restart the gate's reference.  Samples describing edges before the step (and the re-arm) are void: on this F9T a TM2
+    can describe the edge a full second earlier (the late regime), so the cut is on the EDGE's time, never on arrival."""
+    t0 = time.time()
+    steering.phc.step_ns(-float(ph_ns))
+    est, err = None, None
+    try:
+        est = ESTABLISH[0]()
+    except Exception as e:
+        err = f"{type(e).__name__}: {e}"
+    STEP.update(until=time.time() + 1.0, last={"t": t0, "ns": -float(ph_ns), "established": est is not None, "error": err},
+                count=STEP["count"] + 1)
+    GOOD.clear(); GATE.update(consecutive=0); GATE["pending"].clear(); SLEW["last"] = None
+    steering._slew_prev = None; steering.slewing = False
+    with LOCK:
+        if KF[0] is not None:
+            KF[0].reanchor(0.0, KF[0].x[1], 1000.0, 2000.0)
+        STATE["step"] = dict(STEP["last"], watermark_reprove=True)
+    log(f"PHC STEPPED {-float(ph_ns)/1e6:+.3f} ms (|phase| {abs(float(ph_ns))/1e6:.3f} ms over the step band); pins "
+        + (f"RE-ESTABLISHED {est.get('pins_readback') if isinstance(est, dict) else ''}" if err is None else f"NOT re-established: {err}")
+        + " -- the watermark must be RE-PROVED FROM THE RF (RULE 1); the comb epoch has moved")
+
+
 TM2_LATE_S = 1.0           # a TM2 arriving later than this after its edge is ALARMED (the gains are checked to 1.5 s)
 GAIN_DESIGN_LAT_S = 1.5    # PI gains must be stable for every TM2 latency 0..this (Bob, 2026-10-07: baud/message-set changes)
 GAIN_MAX_ROOT = 0.95
@@ -1437,16 +1500,34 @@ def gain_margin(kp, ki, upto_s=None, step_s=0.05):
     return max((pi_max_root(kp, ki, i * step_s), i * step_s) for i in range(n + 1))
 
 
-def _extint_sample(ph, acc, ok, ex, steering, lat=None):
+def _extint_sample(ph, acc, ok, ex, steering, lat=None, raw=None):
     """One TIM-TM2 edge: fold into the KF, step the executive, steer if allowed, LOG EVERY SAMPLE.
     Edges per second is exposed because a 1 Hz input delivering 3 edges/s is a fault, not data (MadHat 2026-10-04:
-    ts2phc said s2 for six hours while timestamping comb edges)."""
+    ts2phc said s2 for six hours while timestamping comb edges).
+    raw = (flags, count, wnR, towMsR) from TIM-TM2, LOGGED ONLY -- never a steering input (2026-10-08, the +100 ms strays)."""
     now = time.time(); EDGES.append(now)
     y = S = None; applied = None
     was_slewing = bool(getattr(steering, "slewing", False))
     t_edge = now - lat if lat is not None and -0.5 < lat < 30.0 else now      # the instant this sample DESCRIBES
+    pol = getattr(ex, "policy", None) or DEFAULT_POLICY
+    if ok and STEP["until"] is not None and t_edge < STEP["until"]:
+        # an edge from BEFORE the step (or during the re-arm): its phase is pre-step and means nothing now
+        STEP["discarded"] += 1; ok = False
     alts = (_cmd_displacement(t_edge),) if SLEW_AWARE else None
-    verdict = extint_gate(float(ph), alts=alts) if ok else "squelched"
+    adopted = False
+    verdict = extint_gate(float(ph), alts=alts, jump_n=pol.get("jump_override_n") or 30) if ok else "squelched"
+    if verdict == "jump" and int(pol.get("jump_override_n") or 0) > 0:
+        # OVERRIDE: n consecutive rejects that agree with each other are the clock's real phase, not outliers.  Adopt it:
+        # the gate's reference becomes the run that was being rejected, and the bands below re-acquire it.
+        pend = list(GATE["pending"])
+        GOOD.clear(); GOOD.extend(pend[-GOOD.maxlen:]); GATE.update(consecutive=0); GATE["pending"].clear()
+        log(f"EXTINT PHASE MOVE ADOPTED after {len(pend)} agreeing rejects: now {int(ph):+d} ns -- re-acquiring by the "
+            f"slew/step bands, not held for an operator")
+        with LOCK:
+            if STATE["loop"].get("state") == "phase-jump":
+                STATE["loop"]["state"] = "ok"; STATE["loop"]["last_error"] = None
+            STATE["loop"]["adopted"] = STATE["loop"].get("adopted", 0) + 1
+        verdict, adopted = "ok", True
     if verdict != "ok" and ok:
         with LOCK:
             L = STATE["loop"]; L["gate_rejects"] = GATE["rejects"]
@@ -1462,7 +1543,13 @@ def _extint_sample(ph, acc, ok, ex, steering, lat=None):
     elif ok:
         # During a slew (and for the two samples after it, the plant delay) the KF FOLLOWS EXTINT instead of filtering it:
         # its model has no control input, so at 100 ppm its prediction would lag ~100 us a second (2026-10-07).
-        if SLEW_AWARE and (was_slewing or (SLEW["end_t"] is not None and now - SLEW["end_t"] < 3.0)):
+        if adopted:
+            # the KF has been predicting the OLD phase; it follows the adopted one directly, biases untouched
+            with LOCK:
+                KF[0].reanchor(float(ph), KF[0].x[1], accest_to_sigma(acc), 2000.0)
+                LAST["extint"], INNOV["extint"] = t_edge, 0.0
+            y, S = 0.0, accest_to_sigma(acc)
+        elif SLEW_AWARE and (was_slewing or (SLEW["end_t"] is not None and now - SLEW["end_t"] < 3.0)):
             # Project the (possibly stale) edge to NOW through the command history, not through the last measured rate:
             # natural rate from SLEW-CORRECTED phases, plus the commanded displacement between the edge and now.
             last = SLEW["last"]; sd = accest_to_sigma(acc); Ce = _cmd_displacement(t_edge)
@@ -1479,7 +1566,11 @@ def _extint_sample(ph, acc, ok, ex, steering, lat=None):
         far = was_slewing or abs(float(ph)) > SLEW_ENTER_NS        # the executive must know BEFORE the first slew sample
         ex.step(now, 0.0, (y, S), [KF[0].bias_sd(a.name) for a in KF[0].arms if a.bias], slewing=far if SLEW_AWARE else None)
         if steering is not None:
-            applied = steering.on_extint(ph, ex.may_steer(), ex.policy.get("slew_limit_ppb"))
+            if (ex.may_steer() and pol.get("step_allowed", True) and abs(float(ph)) > float(pol.get("step_above_ns", 50e6))):
+                do_step(steering, ph, now)
+                applied = steering.on_extint(0.0, False)      # hold frequency through the step; the PI resumes on new edges
+            else:
+                applied = steering.on_extint(ph, ex.may_steer(), slew_cap_ppb(ph, pol))
         with LOCK:
             if STATE["loop"]["state"] == "phase-jump":
                 STATE["loop"]["state"] = "ok"; STATE["loop"]["last_error"] = None; log("EXTINT back inside the gate; steering resumed")
@@ -1509,7 +1600,8 @@ def _extint_sample(ph, acc, ok, ex, steering, lat=None):
     if EXTLOG[0] is not None:
         line = (f"{now:.3f},{ph},{acc},{int(bool(ok))},{'' if applied is None else f'{applied:.2f}'},"
                 f"{'' if y is None else f'{y:.2f}'},{'' if S is None else f'{S:.2f}'},{ex.mode},{eps:.2f},"
-                f"{'' if lat is None else f'{lat*1e3:.1f}'}\n")
+                f"{'' if lat is None else f'{lat*1e3:.1f}'},"
+                + (f"0x{raw[0]:02x},{raw[1]},{raw[2]},{raw[3]}" if raw else ",,,") + "\n")
         fh = EXTLOG[0]
         def _w():
             try:
@@ -1541,7 +1633,8 @@ def run_hardware(serial, kf, last, innov, snapshot, open_raw, tm2_stream,
                     got += 1
                     if on_extint is not None:
                         lat = rest[3] if len(rest) > 3 else None
-                        on_extint(ph, acc, ok, lat)     # predict() is time-driven by the ticker, not per edge
+                        raw = (rest[0], rest[4], rest[5], rest[6]) if len(rest) > 6 else None
+                        on_extint(ph, acc, ok, lat, raw)     # predict() is time-driven by the ticker, not per edge
                     else:
                         kf.predict(1.0)
                         if ok:
@@ -1786,7 +1879,7 @@ def main():
         try:
             if DISKW[0] is None: DISKW[0] = DiskWriter()
             os.makedirs(os.path.dirname(lp), exist_ok=True); EXTLOG[0] = open(lp, "a")
-            EXTLOG[0].write("# t_unix,phase_ns,accest_ns,ok,applied_ppb,innov_ns,innov_sigma_ns,exec_mode,edges_per_s,tm2_latency_ms  code=" + prov + "\n")
+            EXTLOG[0].write("# t_unix,phase_ns,accest_ns,ok,applied_ppb,innov_ns,innov_sigma_ns,exec_mode,edges_per_s,tm2_latency_ms,tm2_flags,tm2_count,tm2_wn,tm2_tow_ms  code=" + prov + "\n")
             log(f"dense EXTINT log: {lp}")
         except Exception as e:
             log(f"dense EXTINT log NOT opened ({e})")
@@ -2312,6 +2405,87 @@ def _selftest_wholeloop_slew():
           f" bias kept, 0 refusals; the OLD loop: {bad['rejects']} rejects, still {bad['tail']/1e6:.1f} ms off   PASS")
 
 
+def _bands_sim(events, n=900, lat=1.0, policy=None, seed=7, drift_ppb=0.0):
+    """Bob's override + three bands (2026-10-08) through bbgld's OWN sample path on a fake clock.  `events` maps a second
+    to an action on the TRUE phase: ("jump", ns) moves the clock (a real move), ("stray", ns, run) makes the NEXT `run`
+    samples read +ns while the clock is untouched (the F9T's +100 ms strays).  Every sample describes the edge `lat` s
+    earlier (the late regime), so a step is followed by samples of PRE-step edges, as it is live."""
+    global time
+    import random, time as _real
+    from bbgkf import BBGKalman as _K, Arm as _A
+    sys.path.append(TOOLS); from tm2servo import PIServo
+    class _Clock:
+        t = 1_800_000_000.0
+        def time(self): return self.t
+        def sleep(self, s): self.t += s
+        def __getattr__(self, k): return getattr(_real, k)
+    clk = _Clock(); rng = random.Random(seed); g = 0.9945
+    sim = {"phi": 0.0, "steps": []}
+    class _Phc:
+        f = 27800.0
+        def get_freq_ppb(self): return self.f
+        def set_freq_ppb(self, v): self.f = v
+        def step_ns(self, ns): sim["phi"] += ns; sim["steps"].append(ns)
+    est_calls = []
+    saved = (time, ESTABLISH[0]); time = clk; ESTABLISH[0] = lambda: est_calls.append(clk.t) or {"pins_readback": "fake"}
+    with LOCK: saved_loop = dict(STATE["loop"])
+    out = {}
+    try:
+        KF[0] = _K([_A("extint", 15.0, bias=False)])
+        GOOD.clear(); GATE.update(rejects=0, consecutive=0, last=None); GATE["pending"].clear(); CMD.clear(); EDGES.clear()
+        SLEW.update(C=0.0, Cprev=0.0, active=False, start_t=None, end_t=None, last=None, refused=0); LAST.clear(); INNOV.clear()
+        STEP.update(until=None, last=None, count=0, discarded=0)
+        t0 = clk.t; ex = Executive(None, now=t0); ex.policy.update(policy or {})
+        st = Steering.__new__(Steering); st.phc = _Phc(); st.servo = PIServo(0.4, 0.08, initial_freq=27800.0)
+        st.applied = 27800.0; st.slew_trim = 0.0
+        D = g * (27800.0 + drift_ppb); edges = {}; stray = 0; lws = 0; tail = []; worst_after = 0.0
+        for k in range(1, n + 1):
+            clk.t = t0 + k
+            ev = events.get(k)
+            if ev and ev[0] == "jump": sim["phi"] += ev[1]
+            if ev and ev[0] == "stray": stray = ev[2]; sv = ev[1]
+            edges[k] = sim["phi"]
+            tick_once(LAST, now=clk.t, ex=ex, steering=st, dt=1.0)
+            ke = max(k - int(lat), 1); z = edges[ke] + rng.gauss(0, 8)
+            if stray: z += sv; stray -= 1
+            _extint_sample(int(round(z)), 20, True, ex, st, lat=float(lat))
+            lws += bool(getattr(st, "slewing", False)) and ex.mode == "LOCKED"
+            sim["phi"] += D - g * st.phc.f
+            if k > n - 60: tail.append(abs(sim["phi"]))
+        out = dict(tail=max(tail), lws=lws, steps=list(sim["steps"]), est=len(est_calls), adopted=STATE["loop"].get("adopted", 0),
+                   discarded=STEP["discarded"], mode=ex.mode, rejects=GATE["rejects"])
+    finally:
+        time, ESTABLISH[0] = saved
+        KF[0] = None; GOOD.clear(); GATE.update(rejects=0, consecutive=0, last=None); GATE["pending"].clear()
+        LAST.clear(); INNOV.clear(); EDGES.clear(); CMD.clear(); STEP.update(until=None, last=None, count=0, discarded=0)
+        SLEW.update(C=0.0, Cprev=0.0, active=False, start_t=None, end_t=None, last=None, refused=0)
+        with LOCK: STATE["loop"].clear(); STATE["loop"].update(saved_loop); STATE.pop("step", None)
+    return out
+
+
+def _selftest_bands_override():
+    """(1) a REAL +200 us move is adopted after jump_override_n agreeing rejects and fast-slewed back, never LOCKED while
+    slewing; with the override OFF (0) the old behaviour holds it forever.  (2) the F9T's +100 ms strays in runs up to the
+    measured 8 (and a few at 12) are NEVER adopted.  (3) a real +80 ms move is over the step band: ONE step of -80 ms,
+    pins re-established once, the late-regime samples of pre-step edges discarded rather than steered on, then locked."""
+    r = _bands_sim({200: ("jump", 200_000)})
+    assert r["adopted"] == 1 and r["tail"] < 60 and r["lws"] == 0 and not r["steps"] and r["mode"] == "LOCKED", r
+    off = _bands_sim({200: ("jump", 200_000)}, policy={"jump_override_n": 0}, n=400)
+    assert off["adopted"] == 0 and off["tail"] > 150_000, ("override off must hold, as before", off)
+    ev = {}
+    for i, k in enumerate(range(100, 800, 37)):
+        ev[k] = ("stray", 100_000_000, (1, 3, 8, 5, 12, 2)[i % 6])
+    s = _bands_sim(ev)
+    assert s["adopted"] == 0 and not s["steps"] and s["tail"] < 60 and s["rejects"] >= 90, s     # 19 runs of 1-12: 94 strays
+    j = _bands_sim({200: ("jump", 80_000_000)})
+    assert (j["adopted"] == 1 and len(j["steps"]) == 1 and abs(j["steps"][0] + 80_000_000) < 1000 and j["est"] == 1
+            and j["discarded"] >= 1 and j["tail"] < 60 and j["lws"] == 0 and j["mode"] == "LOCKED"), j
+    print(f"  B. OVERRIDE + THREE BANDS, late-regime TM2: a real +200 us move adopted after 30 agreeing rejects and slewed out "
+          f"(<60 ns, never LOCKED while slewing; override OFF still holds it {off['tail']/1e3:.0f} us off); {s['rejects']} "
+          f"+100 ms strays in runs up to 12 NEVER adopted; a real +80 ms move: one step of {j['steps'][0]/1e6:+.3f} ms, pins "
+          f"re-established once, {j['discarded']} pre-step samples discarded, locked   PASS")
+
+
 def _selftest_spool_sweep():
     """Retention must survive a restart: an orphaned non-keep IQ past TTL is removed from DISK; keep samples, files with
     no sidecar, files inside TTL and every sidecar stay.  The old in-memory retention leaves the orphan (reproduced)."""
@@ -2412,7 +2586,8 @@ def _selftest_tm2_latency():
     body = bytes((0x0D, 0x03)) + _st.pack("<H", len(pl)) + pl
     r, w = _os.pipe(); _os.write(w, SYNC + body + _ck(body)); _os.close(w)
     got = list(tm2_stream(r, 0.5)); _os.close(r)
-    assert len(got) == 1 and len(got[0]) == 7, got
+    assert len(got) == 1 and len(got[0]) == 10, got
+    assert got[0][3] == flags and got[0][7:] == (1, wn, tow_ms), got[0]      # raw fields reach the caller unaltered
     lat = got[0][6]
     assert 0.40 < lat < 0.50, lat
     print(f"  Y. TM2 latency: a frame for an edge 432 ms ago reads {lat*1e3:.0f} ms; gains 0.4/0.08 worst root {w_new:.3f} "
@@ -2420,6 +2595,7 @@ def _selftest_tm2_latency():
 
 
 def _selftest():
+    _selftest_bands_override()
     _selftest_spool_sweep()
     _selftest_disk_off_timing_path()
     _selftest_gain_change_restore()

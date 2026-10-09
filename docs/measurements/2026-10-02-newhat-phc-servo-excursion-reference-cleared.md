@@ -1,6 +1,6 @@
 # 2026-10-02 — NewHat PHC servo excursion: reference cleared by a passive tap, disturbance is oscillator-side
 
-**Measured 2026-10-02 12:00–12:20Z by the lead, from Survey's notice.** *Conditions:* NewHat (FoB0 attic),
+**Measured 2026-10-02 12:00–12:20Z by the lead, from Survey's notice.** *Conditions:* NewHat (FoB0 attic) *[correction 2026-10-08: FoB1 -- NewHat had been at FoB1, an attic, since first light 2026-10-01 15:39Z (`2026-10-01-fob1-first-light.md`); caught by Hardy]*,
 i210 PHC disciplined by `tm2servo.py run 36000` under `servosup.sh` (kp 0.044, ki 0.001, dt 1 s, frequency-only),
 error signal = ZED-F9T TIM-TM2 timestamps of the PHC's own SDP0 1 Hz PEROUT on EXTINT; current instance launched
 **2026-10-02T03:15:28Z**. SDP0/SDP1 driver state `2 0 / 2 1` throughout. **Report-only: no hardware state was

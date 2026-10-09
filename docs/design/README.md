@@ -9,10 +9,18 @@ answer to change.
 | [flight-procedure.md](flight-procedure.md) | Calibrating a clock outdoors and carrying it into a building without sky view |
 | [indoor-commissioning-alternatives.md](indoor-commissioning-alternatives.md) | Two ways to commission an indoor clock's integer — fly a disciplined oven in, or transfer it in place from a neighbour within a radius — with the choice left to datacentre experiments |
 | [why-bps-is-television.md](why-bps-is-television.md) | Why a broadcast timing standard landed on television rather than radio — the economics, not the physics |
+| [injector-rev2-bringup-and-acceptance.md](injector-rev2-bringup-and-acceptance.md) | Pre-registered bring-up and acceptance tests for injector rev 2.1, each made to fire on a constructed failure first; the deaf-receiver requirement on bbgld |
+| [hat-and-injector-architecture.md](hat-and-injector-architecture.md) | Block diagrams and interface spec for the prototype HAT (i210, TCXO, PoE+, GNSS on UART, buffered PEROUTs) and injector board (per-leg DSAs, SDR clock, dual-arm LF SDR) |
+| [lf-tia-bench-build.md](lf-tia-bench-build.md) | Bob's through-hole perfboard LF TIA (NE5532, ±9 V): circuit, parts, build notes, fired bring-up checks; the DC-gain and stability findings that also fix injector rev 2.2 |
+| [lf-receiver-buy-not-build.md](lf-receiver-buy-not-build.md) | Buy, don't build the LF SDR (Bob): the ES100 is a WWVB decoder with no I/Q path (useful as a site meter); shortlist of bought LF SDRs; what a bought receiver changes for the injector and clocking |
+| [lf-sdr-poc-tests.md](lf-sdr-poc-tests.md) | Proposed PoC tests for the LF SDR (TIA + PHC-clocked ADC): contiguity, PHC grid, the 8 ns tick in an ADC clock, TIA delay, WWVB, coexistence |
+| [poc-clock-review-for-hardware.md](poc-clock-review-for-hardware.md) | The FoB0/FoB1 PoC clock record read for what it requires of the HAT and the injector board |
+| [hardware-record-review.md](hardware-record-review.md) | What exists under `hw/`, what is stale, the datasheet-checked defects, and Bob's 2026-10-07 board decisions (i210; injector board + TimeHAT-form HAT; LF SDR = TIA + PHC-clocked ADC) |
 | [board-outline-and-enclosure.md](board-outline-and-enclosure.md) | Why one board rather than a stack, and why the enclosure — not the fan — does the cooling |
-| [adc-clock-and-comb.md](adc-clock-and-comb.md) | The 500 kHz conversion clock and the ÷20 comb, measured on hardware against GPS |
+| [adc-clock-and-comb.md](adc-clock-and-comb.md) | The 500 kHz conversion clock and the ÷20 comb (÷20 since shown illegal — see the divider-chain page), measured on hardware against GPS |
 | [lan743x-as-an-i210-alternative.md](lan743x-as-an-i210-alternative.md) | Microchip LAN743x as the timing part: periodic outputs yes, external timestamps refused by the driver |
 | [ax88279-as-an-i226-alternative.md](ax88279-as-an-i226-alternative.md) | ASIX AX88279 USB 2.5GbE as the timing part: zero timing pins in the shipping driver |
+| [source-trust-and-warm.md](source-trust-and-warm.md) | Bob 2026-10-08/09: every time source is suspect; STARTING vs WARM; WARM defined by phase/frequency agreement across INDEPENDENT kinds (one kind with >=3 independent sources), not elapsed time; 500 ppm absolute bound; falsetickers re-admitted by CLI; supersedes the 08d jump override |
 | [bbg-time-distribution-and-trust.md](bbg-time-distribution-and-trust.md) | Bob's trust/distribution layer: a bbgld host with GNSS runs phc2sys and serves NTS; bbgnd clusters every bbgld feed against its own timebase; two per metro. Carries the phc2sys gap NewHat demonstrated (good PHC, 13-day-wrong system clock), the quorum arithmetic (two DETECTS, three RESOLVES), the NTS/TLS bootstrap circularity and a key-pinning fix, and one addition that closes Bob's named metro-wide-gradual-spoof exception |
 
 ## Decisions settled so far

@@ -1,0 +1,184 @@
+# F9T TIM-TM2: an occasional edge that reads +100 ms, only while TM2 is arriving ~1 s late
+
+> ⚠ **AMENDED 2026-10-08 19:20Z, same day (lead).** The section *"The sign: TOW ~900 ms short"* below is
+> **WITHDRAWN**. It compared stray latency against a **pooled** normal median, and TM2 latency on NewHat is
+> **bimodal**: ~40 ms or ~1,040 ms per message, switching 544 times in the 10-07T16:36Z log. Compared against
+> **their own neighbours**, the strays sit in the **late** regime and are **+100 ms (or 0 ms) relative to them**,
+> not −900 ms. PePPAR's within-file +885 to +916 ms used the same pooled comparison, so it agreed with my error
+> rather than confirming it. See *Amendment* at the end. The file name keeps the withdrawn reading, which is
+> the record of it.
+
+**2026-10-08 · lead (BBGresearch), with PePPAR-Fix (peppar-fix-30) · status: OPEN, the mechanism is unknown**
+
+## The symptom (MEASURED)
+
+NewHat's ZED-F9T timestamps the i210 SDP0 1 Hz PEROUT on EXTINT, and bbgld reads UBX-TIM-TM2. On some days a
+sample reads phase = the normal phase **+ exactly 100.000000 ms**, to the nanosecond:
+
+| UTC window | strays |
+|---|---|
+| 2026-10-06 07:01–15:42Z | 2,113 |
+| 2026-10-07 | 0 (the day after a power cycle) |
+| 2026-10-07 16:36Z → 2026-10-08 17:14Z log, clustered 09:26–15:16Z on 10-08 | 1,436 |
+| 2026-10-08 17:14Z restart → 18:58Z | 0 of 6,277 |
+
+Each stray **replaces** that second's normal sample. No normal sample falls within ±0.6 s of it, and edges/s stays ~1.0.
+bbgld's EXTINT gate rejects every stray, so steering never used one.
+
+## What the receiver says about the strays (MEASURED, 1,436 strays, NewHat log 2026-10-07T16:36Z)
+
+`tm2servo.tm2_stream` decodes the raw payload. It drops `count == 0`, drops any message without `newRisingEdge`
+(0x80), and its `ok` requires the time-valid bit (0x40), a GPS or UTC timeBase (1 or 2), and a sane accEst. **Every
+stray had ok = 1**, and their accEst median was 13 ns against 14 ns for normal samples. So the receiver marks the stray
+as a new, valid, traceable edge, and nothing in the fields we read sets it apart.
+
+## The sign: TOW ~900 ms short, not +100 ms (MEASURED, both projects)
+
+bbgld logs `tm2_latency_ms` = the host read time minus the edge instant computed from the message's own wnR/towMsR.
+
+- On NewHat the median is **941 ms** for strays and **47 ms** for normal samples. Strays still arrive on the normal
+  1 s cadence.
+- So the stray's TOW places the edge at *(previous second + 100 ms)*. The PHC emits no edge there, so the TOW is
+  **~900 ms too small**, and reads as +100 ms modulo 1 s.
+- PePPAR-Fix ran the same comparison within each of their capture files: stray minus normal = **+916, +896 and
+  +885 ms**, against our +894. That is on their own F9T hosts, with their reader.
+- Their stray rate is **18 in 860,202 samples**. In one more capture every *normal* sample sits ~1 s late; it may be
+  the same fault running continuously, and has not been examined.
+
+**Consequence.** A 100 ms measurement grid (`CFG-RATE-MEAS = 100`) does not explain a 900 ms error directly; 900 ms is
+nine steps of it. If 100 ms enters at all, it is as the residue of a −1 s error. The receiver's configured rates are
+read below.
+
+## Discriminating fields, logged from 2026-10-08 (deploy/2026-10-08c)
+
+bbgld's dense EXTINT CSV now also carries `tm2_flags` (the raw byte), `tm2_count`, `tm2_wn` and `tm2_tow_ms`. These
+are logged only; they are never a steering input. The next stray will show:
+
+- **`count`:** if it steps by one across a stray, the receiver saw an ordinary edge and mislabeled its time. If it
+  skips or repeats, the receiver thinks it emitted an extra edge, or re-reported one.
+- **`mode` / `run` (bits 0 and 1):** whether the receiver briefly left its normal mode.
+- **`towMsR` against its neighbors:** the exact size of the short.
+
+A side note from PePPAR: their reader logged `flags = 0` on every one of 758,017 samples. pyubx2 exposes the
+bitfield only as named attributes, so `getattr(msg, "flags", 0)` always returned the default (fixed at their
+`e2c1e45`). Our reader never had that bug, because it unpacks the raw bytes.
+
+## Amendment, 2026-10-08 19:20Z: the strays live in the LATE regime (MEASURED)
+
+**Per-session TM2 latency on NewHat, median (p5–p95), from the dense EXTINT logs:**
+
+| log | samples | median latency | p5–p95 |
+|---|---|---|---|
+| 10-07T12:15 | 519 | 36.9 ms | 34.7–46.1 ms |
+| 10-07T12:24 | 6,471 | 1,037.5 ms | 36.1–1,047.0 ms |
+| 10-07T14:12 | 6,061 | 42.9 ms | 38.3–1,043.9 ms |
+| 10-07T15:54 | 2,471 | 1,039.1 ms | 1,035.3–1,048.4 ms |
+| 10-07T16:36 | 86,892 | 47.2 ms | 31.2–1,045.5 ms |
+| 10-08T17:14 | 6,776 | 1,037.0 ms | 38.3–1,046.7 ms |
+| 10-08T19:07 (deploy c) | first 16 | 1,036.8 ms | — |
+
+So each TIM-TM2 arrives either ~40 ms or ~1.04 s after its edge. This is the F9T "one-sample delay" already recorded
+for NewHat, and it is **intermittent**: in the 10-07T16:36 log, 48,366 samples were on-time, 38,526 late, with 544
+transitions between the two. The phase itself is right in both regimes. Only the delivery differs. bbgld's
+0.4/0.08 gains are designed stable to 1.5 s latency for exactly this reason.
+
+**Servo consequence (Caleb, DERIVED from the `pi_max_root` model).** In the PI loop's delay terms, the delay fraction
+jumps between ≈ 0 and ≈ 0.96 of a sample hundreds of times a day.
+
+| gains | worst root, on-time | worst root, late | verdict |
+|---|---|---|---|
+| former 0.704/0.256 | 0.54 | **1.04** | **unstable** for as long as each late stretch lasts |
+| deployed 0.4/0.08 (both hosts since 10-07) | 0.75 | 0.78 | stable in both regimes |
+
+So a gain set tuned for the on-time regime would fail silently for minutes at a time on this receiver. **Gains for an
+F9T-fed bbgld must be stable at a full sample of delay**, not only at the latency seen at commissioning.
+
+**Strays classified by the latency of their immediate neighbours** (1,436 strays, same log):
+
+- **1,422 have late neighbours on both sides.** 8 come at an on→late transition and 6 at a late→on transition.
+- **Stray latency minus the preceding sample's latency:** −100 ms (989 strays, counting the −90 and −110 bins) or
+  0 ms (325 strays).
+- In the −100 ms group, the stray's TOW is **100 ms later** than a late-regime message's TOW should be, read on
+  cadence.
+- In the 0 ms group, both TOW and read time moved together.
+
+So the stray is a **late-regime phenomenon**: the late regime carries 44 % of samples and 99 % of strays. The −900 ms
+was the late regime's ~1 s, minus 100 ms, measured against an on-time pooled median.
+
+**What this changes:** the question is now *why the F9T sometimes delivers TM2 a second late, and why, when it does,
+an edge is occasionally stamped 100 ms late*. The `count` column (deploy/2026-10-08c) is directly useful here. If
+count continuity breaks at a regime switch, the receiver dropped or duplicated an edge as it switched. A count that
+lags read time by one in the late regime would mean the receiver is reporting the previous edge.
+
+**Receiver configuration (MEASURED 19:07Z, read-only UBX-CFG-VALGET of the RAM layer, bbgld stopped):**
+`CFG-RATE-MEAS = 1000 ms`, `CFG-RATE-NAV = 1`, `CFG-RATE-TIMEREF = 0` (UTC). MON-VER reports ZED-F9T, `FWVER=TIM
+2.20`, `PROTVER=29.20`. **A 100 ms measurement rate is therefore excluded** as the cause on this receiver.
+
+## Reproduced on PePPAR-Fix's F9T (2026-10-08, peppar-fix-30, their data)
+
+This is independent data: a different host (PiFace), receiver and reader, analyzed with the neighbour method above.
+
+**Latency is bimodal there too.** Four captures:
+
+| capture | on-time, < 500 ms | late, ≥ 500 ms |
+|---|---|---|
+| 1 | 4,056 samples, median 84 ms | 3,159 samples, median 1,086 ms |
+| 2 | 5,764 samples, median 83 ms | 5,032 samples, median 1,080 ms |
+| 3 | 7,029 samples, median 74 ms | 3,764 samples, median 1,097 ms |
+| 4 | 5,034 samples, median 83 ms | 5,104 samples, median 1,078 ms |
+
+So the two regimes are a **receiver-family property**, not a NewHat fault.
+
+**Their 18 strays all sit in the late regime.** All 18 have late neighbours on both sides, with stray minus preceding
+sample between −110 and −90 ms. Their earlier +885 to +916 ms was the same pooled-median artifact, and they have
+withdrawn it (their `docs/tm2-latency-bimodality.md`, `5261c29`).
+
+**Lesson, now made twice in one day by two agents:** *a pooled statistic of a bimodal population describes neither
+mode.* Compare each event to its immediate neighbours, never to a summary. The raw phase, +100 ms, was right
+throughout; both reinterpretations were wrong.
+
+## `count` and the edge flags (2026-10-08 evening)
+
+**MEASURED on NewHat, 11,598 TM2s from 19:07Z:**
+- `count` steps by +1 or +2 per one-second edge, ~55/45, in both latency regimes.
+- −→+ phase transitions are mostly +2 (1,275 vs 342); +→− transitions are mostly +1 (1,364 vs 259).
+- `flags = 0xcd` on every sample. That is newRisingEdge **and newFallingEdge** both set, timeBase 1 (GPS), time valid.
+
+**PePPAR-Fix (peppar-fix-30), on 770,282 deltas from PiFace's F9T:**
+- `count` steps +1 in 99.2 % of cases, with no correlation to the phase sign.
+- On↔late switching happens ~2.2/h, against our ~24/h.
+
+Their EXTINT source is a **narrow** pulse (a TADD-2 Mini PPS). Ours is the i210 SDP0 PEROUT, which the driver forces to
+**50 % duty**: the falling edge sits exactly mid-second.
+
+**Their reading (INFERRED, not checked against the u-blox interface description, which neither project has cached):**
+`count` counts both edges, and a message reports +2 when both are new since the last message. With a 50 % pulse,
+whether both are new depends on where the message lands relative to the mid-second falling edge, which would also
+produce the phase-sign correlation. So `count` is not a continuity check for our input.
+
+**Open:** whether the 50 % duty also drives our ~11× higher regime-switching rate. The i210 cannot narrow its PEROUT
+duty, so testing that needs a different EXTINT source on the same receiver.
+
+## The strays recur with the new columns logging (MEASURED, NewHat, 2026-10-09)
+
+**When:** 10:11:53–14:06:42Z, 1,169 strays, out of 51,828 samples since 00:00Z. By hour: 10Z 369, 11Z 173, 12Z 83,
+13Z 487, 14Z 57. That is the same morning-to-afternoon UTC window as 10-06 (07–15Z) and 10-08 (09–15Z).
+
+**Neighbours:** 1,163 have late-regime samples on both sides; 5 are at on→late and 1 at late→on.
+
+**TOW:** `towMsR mod 1000 = 100` on **all 1,169**. Example: neighbours 468,728,999 / **468,730,100** / 468,731,000 ms,
+with steps of +1101 and +900. The stray's millisecond-of-week is exactly 100 ms late, and the next sample returns to
+normal.
+
+**`count`:** it keeps advancing through a stray, so no edge is missing or repeated. But it advances **more than usual
+into a stray**.
+
+| `count` step into | +1 | +2 | +3 |
+|---|---|---|---|
+| a stray | 3 | 900 | 266 |
+| a normal sample | 31,287 | 19,005 | 344 |
+
+On this 50 %-duty input, `count` apparently counts both edges (see above). So "one more than usual" is consistent
+with the receiver having seen one extra edge transition before emitting the stray. It does not prove it.
+
+**`flags`:** 0xcd on every sample, strays included. Nothing in the message marks a stray.
