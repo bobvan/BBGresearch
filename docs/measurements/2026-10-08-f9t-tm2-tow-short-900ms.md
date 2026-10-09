@@ -372,3 +372,21 @@ none, so read any surprise from such a period with that in mind.
   **not assumed**.
 - A reacquisition transient follows any reset. The stray count starts only once the fix, and the
   on-time/late mix, look normal again. Register that exclusion before the read-out.
+
+**Reset-test design (agreed with PePPAR, 2026-10-09).**
+
+`UBX-CFG-RST` has two separate settings:
+- `navBbrMask` chooses which *navigation* data to clear: ephemeris, almanac, health, Klobuchar, position, clock drift
+  (`clkd`), oscillator (`osc`), UTC, RTC, AssistNow;
+- `resetMode` chooses the kind of reset.
+
+**Configuration is not in `navBbrMask`.** A reset reloads the RAM layer from BBR, then flash, then defaults, so a
+RAM-only VALSET is lost whatever is cleared.
+
+**Plan, after the TP1 read-out:**
+1. Hot start (`navBbrMask = 0`), mid-gate, while strays are occurring.
+2. Then VALGET the RAM layer and the BBR layer. The difference between them shows what the reset reinitialized.
+3. If the strays continue, bisect the receiver's state by clearing `clkd`, then `osc`, one at a time. The stray is a
+   timing mis-attribution, so the clock-drift and oscillator estimates are the first suspects.
+
+**Exclusion:** each step's reacquisition transient is excluded until the fix, and the on-time/late mix, look normal.
