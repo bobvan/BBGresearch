@@ -228,7 +228,8 @@ def tm2_edge_unix(wnR, towMsR, towSubMsR, timeBase):
 
 
 def tm2_stream(fd, seconds):
-    """Yield (phase_signed_ns, accEst, ok, flags, timeBase, valid, latency_s, count, wnR, towMsR) per rising edge.
+    """Yield (phase_signed_ns, accEst, ok, flags, timeBase, valid, latency_s, count, wnR, towMsR, frame) per rising edge.
+    frame (2026-10-09): the complete raw UBX frame, for a byte-for-byte decode comparison with PePPAR-Fix (pyubx2).
 
     count, wnR, towMsR (2026-10-08, Bob): the raw edge counter and the edge's own week / ms-of-week, so a sample can be
     audited after the fact.  NewHat's F9T (and PePPAR's) intermittently reports a valid, newRisingEdge, normal-accEst edge
@@ -284,7 +285,8 @@ def tm2_stream(fd, seconds):
             # response anyway (following the fix-less receiver beat coasting by 20x).
             ok = valid and timeBase in (1, 2) and accEst <= ACC_MAX_NS
             yield ((ph - 1_000_000_000 if ph > 500_000_000 else ph), accEst,
-                   ok, flags, timeBase, valid, t_read - tm2_edge_unix(wnR, towMsR, towSubMsR, timeBase), count, wnR, towMsR)
+                   ok, flags, timeBase, valid, t_read - tm2_edge_unix(wnR, towMsR, towSubMsR, timeBase), count, wnR, towMsR,
+                   SYNC + body + _ck(body))
 
 # ---------------------------------------------------------------- commands
 # Guarded so this file can be IMPORTED as a library.  It could not be: argv was parsed at

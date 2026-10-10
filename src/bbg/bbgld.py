@@ -1422,6 +1422,20 @@ def extint_gate(ph, floor_ns=5000.0, k_mad=20.0, jump_n=30, alts=None):
             return "jump"
     return "reject"
 REPRICE = {"last_s": None}                # how long the last holdover repricing took (it runs off the timing path)
+TM2RAW = [None]                         # every raw TIM-TM2 frame, hex, with host read time (2026-10-09, the PePPAR byte swap)
+
+
+def _tm2raw(t, frame):
+    """Append '<unix read time> <frame hex>' -- off the timing path, like the dense log.  Logged only, never decoded here."""
+    line = f"{t:.3f} {bytes(frame).hex()}\n"; fh = TM2RAW[0]
+    def _w():
+        try:
+            fh.write(line); fh.flush()
+        except Exception as e:
+            log(f"tm2 raw log write fault: {e}"); TM2RAW[0] = None
+    _disk(_w)
+
+
 EXTLOG = [None]                          # dense per-sample CSV (every sample, never 1-in-N -- the tm2servo lesson)
 
 
@@ -1634,6 +1648,8 @@ def run_hardware(serial, kf, last, innov, snapshot, open_raw, tm2_stream,
                     if on_extint is not None:
                         lat = rest[3] if len(rest) > 3 else None
                         raw = (rest[0], rest[4], rest[5], rest[6]) if len(rest) > 6 else None
+                        if len(rest) > 7 and TM2RAW[0] is not None:
+                            _tm2raw(time.time(), rest[7])
                         on_extint(ph, acc, ok, lat, raw)     # predict() is time-driven by the ticker, not per edge
                     else:
                         kf.predict(1.0)
@@ -1880,6 +1896,8 @@ def main():
             if DISKW[0] is None: DISKW[0] = DiskWriter()
             os.makedirs(os.path.dirname(lp), exist_ok=True); EXTLOG[0] = open(lp, "a")
             EXTLOG[0].write("# t_unix,phase_ns,accest_ns,ok,applied_ppb,innov_ns,innov_sigma_ns,exec_mode,edges_per_s,tm2_latency_ms,tm2_flags,tm2_count,tm2_wn,tm2_tow_ms  code=" + prov + "\n")
+            TM2RAW[0] = open(os.path.join(os.path.dirname(lp), time.strftime("tm2raw-%Y%m%dT%H%M%SZ.log", time.gmtime())), "a")
+            TM2RAW[0].write("# unix_read_time ubx_frame_hex (every UBX-TIM-TM2 bbgld accepted as a new rising edge)  code=" + prov + "\n")
             log(f"dense EXTINT log: {lp}")
         except Exception as e:
             log(f"dense EXTINT log NOT opened ({e})")
@@ -2586,8 +2604,9 @@ def _selftest_tm2_latency():
     body = bytes((0x0D, 0x03)) + _st.pack("<H", len(pl)) + pl
     r, w = _os.pipe(); _os.write(w, SYNC + body + _ck(body)); _os.close(w)
     got = list(tm2_stream(r, 0.5)); _os.close(r)
-    assert len(got) == 1 and len(got[0]) == 10, got
-    assert got[0][3] == flags and got[0][7:] == (1, wn, tow_ms), got[0]      # raw fields reach the caller unaltered
+    assert len(got) == 1 and len(got[0]) == 11, got
+    assert got[0][3] == flags and got[0][7:10] == (1, wn, tow_ms), got[0]    # raw fields reach the caller unaltered
+    assert bytes(got[0][10]) == SYNC + body + _ck(body), "the raw frame must be the exact bytes read"
     lat = got[0][6]
     assert 0.40 < lat < 0.50, lat
     print(f"  Y. TM2 latency: a frame for an edge 432 ms ago reads {lat*1e3:.0f} ms; gains 0.4/0.08 worst root {w_new:.3f} "
