@@ -40,6 +40,7 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
                      └─ MDI ─► i210 (flashless iNVM) ◄──PCIe x1 FPC── Pi 5
                                  │ XTAL_IN ◄── 25 MHz TCXO ──► copy (DNP buffer) ─► coax REF_25M to injector (Si5351 ref)
                                  │           [TMP117 on TCXO copper]  [DNP PWM heater, Pi PWM]
+                (⚠ 2026-10-09: EXTINT must get its OWN driver; see item 6. This fan-out is superseded)
                 SDP0 PEROUT 1 PPS ─► 74LVC1G08 (EN) ─┬─► GNSS EXTINT (TIM-TM2 = hardware readback of SDP0)
                                                       ├─► coax PPS ───────────────────────────────► injector
                                                       └─► u.FL TP
@@ -104,6 +105,28 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
    That uses both EXTTS channels (SDP2 = GNSS, SDP3 = readback). Bob's clock-to-clock cross-connect takes SDP3 back
    through a 0 Ω option, so the two uses are exclusive per build [D].
 6. **GNSS on a UART, not USB.**
+   ⚠ **Requirement added 2026-10-09: EXTINT gets its own clean, monotonic edge, isolated from the injector**
+   (`docs/measurements/2026-10-08-f9t-tm2-tow-short-900ms.md`, last sections).
+   - **What was measured on NewHat's bench wiring.** There, i210 SDP0 drives the ZED-F9T's EXTINT **and** the
+     injector/combiner. On **~44 % of seconds** the F9T saw rise, fall and rise again within one 8 ns tick: `count`
+     stepped +2, and the falling edge sat −8 ns from the reported rise. TIM-TM2 reports the last rise, so those seconds
+     read **16.3 ns later** than clean ones, leaving a **~7 ns bias** in the steered PHC plus inflated EXTINT scatter
+     [M, the lead].
+   - **What was not seen.** MadHat's ZED-X20P on different wiring shows no such glitch [M]. So the cause (drive, line
+     or receiver input) is **not yet known**.
+   - **Requirements on the HAT [D]:**
+     - **A dedicated driver for EXTINT, separate from the injector's PPS driver.** Two gates fed from SDP0, not one gate
+       fanned out (diagram above, to be revised), so the coax and combiner load and its reflections never sit on the
+       EXTINT net.
+     - **Clean up the edge on the way in:** a Schmitt-trigger input stage between SDP0 and both drivers, which also
+       covers the LWDO-SDR chatter lesson.
+     - **A short trace from the driver to EXTINT, series-terminated at the driver** (~22–33 Ω), so the edge is
+       monotonic at the receiver pin. The u-blox input is 3V3 and not 5 V-tolerant (`logic-level-interfaces.md`).
+     - **A u.FL test point at the EXTINT pin,** so the edge can be scoped where the receiver sees it. Ringing that is
+       invisible at the driver is the expected failure.
+   - **Acceptance [D]:** on the assembled HAT, the TIM-TM2 `count` steps **+1 on ≥ 99.9 % of seconds**, and the falling
+     edge sits at −500 ms, with **no −8 ns population**. That is the same per-sample discriminator that found the fault.
+     Run it with the injector connected **and** disconnected; the result must not change (RULE 2's invariance).
    - **Why:** TM2-over-USB latency was irregular, and latency sets the loop's gain margin [M]; the root cause of the stall
      is open.
    - **Module and power:** a ZED-F9T-class module (DNP indoors), with V_BCKP.
