@@ -673,3 +673,32 @@ prevent.
 edge at −500 ms on **2,393 of 2,395** frames. The two exceptions are one +15 step and one +2 at −316 ms, neither of
 them the −8 ns signature. So the glitch is specific to NewHat's EXTINT path or receiver; the two differ in both
 wiring and receiver model.
+
+**Two follow-up checks on the glitch, from Caleb's list (MEASURED, NewHat).**
+
+**1. The glitch rate is steady across the TP1 change (null, as predicted).** P(+2) per dense log:
+
+| log | P(+2) |
+|---|---|
+| 10-08 19:07Z | 0.447 |
+| 10-08 22:38Z | 0.383 |
+| 10-09 15:06Z, after TP1 → 10 ms | 0.441 |
+| 10-10 03:16Z | 0.435 |
+
+TP1 is the F9T's own output, so this fits the glitch being on the SDP0 → EXTINT path.
+
+**2. Glitch probability by the previous sample's phase mod 8 ns** ranges from 0.35 to 0.54 across the eight bins.
+That is weak and noisy, because the phase itself scatters ~12 ns. Inconclusive.
+
+**Caleb's mechanism (DERIVED):** a reflection from a mismatched stub. SDP0 is teed to the high-Z EXTINT input and the
+~50 Ω injector leg, and a dip ~16 ns after the first crossing implies ~1.6 m of stub at VF 0.66. Checkable with a tape
+measure at FoB1.
+
+**Hardy has turned the measurement into a HAT requirement** (merged `3f45f60`, `hat-and-injector-architecture.md`
+item 6):
+- a separate Schmitt-cleaned, series-terminated driver for EXTINT;
+- a test point at the EXTINT pin;
+- acceptance: `count` +1 on ≥ 99.9 % of seconds, with no −8 ns population, injector connected or not.
+
+**Bench test that would split the cause:** disconnect the injector leg from SDP0, leaving EXTINT as it is, and watch
+the glitch rate. It needs Bob's hands and a change notice.
