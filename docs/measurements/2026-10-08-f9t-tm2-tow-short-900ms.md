@@ -702,3 +702,16 @@ item 6):
 
 **Bench test that would split the cause:** disconnect the injector leg from SDP0, leaving EXTINT as it is, and watch
 the glitch rate. It needs Bob's hands and a change notice.
+
+**A wiring difference consistent with the reflection reading (Caleb, from the recorded topologies).**
+- **MadHat:** the SDP0 → injector leg goes through a **3 dB pad** (10-05 topology). A pad presents a near-50 Ω load,
+  and any reflection pays 6 dB on the round trip.
+- **NewHat at FoB1:** the PPS is cabled **unpadded** into the L-leg resistive combiner.
+
+That would leave one EXTINT edge clean and the other ledged. It is a cross-receiver comparison (X20P against F9T), so
+it is consistent, not proof.
+
+**Cheapest interim fix at FoB1:** a 3–6 dB pad, or ~47 Ω in series, in NewHat's PPS injector leg. That also lowers
+the injected PPS level, so it is an RF-chain change and needs a change notice.
+
+**The split test gains a third arm:** injector leg padded, beside connected and unplugged.
