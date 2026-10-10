@@ -628,3 +628,43 @@ edge. That argues for the 2 Hz test (Bob's call).
 
 **The extras and the +100 ms strays stay separately docketed.** This window had no strays, so it says nothing about
 them.
+
+## ⚠ The "extra counts" are a GLITCH at the EXTINT rising edge, and it biases the phase bbgld steers on (MEASURED 2026-10-10 ~04Z)
+
+PePPAR pointed at the falling-edge fields, which neither codebase had ever decoded. Decoding `towMsF`/`towSubMsF`
+from NewHat's raw frames (2,342 frames since 03:03Z) gives this:
+
+| `count` step | falling minus reported rising edge | frames |
+|---|---|---|
+| +1 | **−500.000 ms** (the normal 50 %-duty falling edge, half a second earlier) | 1,336 |
+| +2 | **−8 ns** (min −8, max −7) | **1,012** |
+
+**What happens on ~44 % of seconds.** The EXTINT line rises, falls, and rises again within about one 8 ns timestamp
+tick of the real transition. The counter sees two rising edges, so `count` steps +2. TIM-TM2 reports the **last**
+rise. The ~1.44 counts/s is therefore not a counter mystery: it is the glitch rate. All `flags` read 0xcd
+(newFallingEdge is set every time), which is why the flag could not discriminate this; the timestamps could.
+
+**The glitch moves the reported edge** (dense log, 10-09 15:06Z → 10-10 03:16Z, consecutive seconds):
+
+| seconds with | samples | mean EXTINT phase | sd |
+|---|---|---|---|
+| `count` +1 (clean) | 23,796 | **−7.05 ns** | 13.41 ns |
+| `count` +2 (glitched) | 18,771 | **+9.22 ns** | 14.16 ns |
+
+The difference is **16.3 ns**. The same split shows in the sample-to-sample change: −7.5 ns into a clean second,
++9.5 ns into a glitched one.
+
+**Consequences:**
+- **A bias.** bbgld steers the 56/44 mixture to ~0, so on clean seconds the PHC sits **~7 ns early** against GPS.
+- **Extra spread.** The two populations 16 ns apart inflate the EXTINT scatter, much of the ~12 ns sd previously
+  read as receiver noise.
+
+Against a 20 ns RMS target, that matters.
+
+**Not the strays, and not ringing in PePPAR's sense.** That was a second edge +180–400 ns late; this is a sub-tick
+dip. Cause unknown: the EXTINT drive from SDP0 (shared with the injector/combiner), the line, or the input. It is
+identifiable per sample (`count` step, or F−R ≈ −8 ns), so a correction or rejection is straightforward once the
+mechanism is understood.
+
+**Hardware relevance (Hardy).** The HAT design buffers SDP0 into EXTINT, and this is the failure that buffer has to
+prevent.
