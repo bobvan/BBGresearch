@@ -545,3 +545,24 @@ width is unmeasured, so pooling them with NewHat's thousands needs an argument w
 - **So far:** all 1,749 frames are **ch = 0**, all outside the gate, with no strays (MEASURED).
 - **A stray with ch = 1** would mean a second signal reaching a second input, not a mistimed edge.
 - **If strays stay on ch = 0** and move to +10 ms with TP1, then TP1 is coupling onto the real EXTINT input.
+
+**Refinement, registered before the read-out (PePPAR, `d851a5c` on their side).**
+
+**`ch = 0` does NOT exonerate TP1.** Crosstalk onto EXTINT0 reads as ch = 0 exactly like a genuine edge. Only
+ch = 1 is conclusive (a second input).
+
+**The specific hypothesis is "TP1's FALLING edge is captured".**
+- TP1's rising edge coincides with the real PPS, so it would be invisible.
+- Its falling edge is at +100 ms, now +10 ms.
+- Capacitive coupling differentiates a fast fall into a transient whose recovery is a rising edge. Coupling near the
+  input threshold would fire on only some seconds, and would move with temperature or supply. That gives a
+  physical route to the 07–15Z gate.
+
+**The width is the independent variable.** If the strays stay at exactly +100 ms after the change to 10 ms, TP1 is
+not the source.
+
+**`count` on NewHat must be read RELATIVE to its baseline.** The 50 % duty EXTINT already makes normal steps +1/+2.
+An extra capture shows as "one more than the normal step". That is what 10-09 already showed: +2/+3 into strays
+against +1/+2 normally. A mistiming shows as the normal step distribution.
+
+**Supply was checked 10-09:** `vcgencmd get_throttled = 0x0`.
