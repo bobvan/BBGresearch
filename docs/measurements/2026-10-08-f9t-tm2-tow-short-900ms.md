@@ -475,3 +475,28 @@ The `CFG-MSGOUT` wildcard readback returned only three keys and is incomplete; i
 
 **Open:** what else differs between the hosts. Antenna and sky view, host USB path, and the TM2 time grid are all
 still candidates.
+
+## Reader chunking? NO: the late delivery is inside the receiver (code inspection, 2026-10-10)
+
+**PePPAR's hypothesis.** A fixed-size read would make latency ≈ read size / byte rate. At 2,048 B that is 0.96 s on
+NewHat and 0.37 s on MadHat, which would explain the inversion (lower byte rate, later TM2).
+
+**bbgld's reader rules it out.** `tm2servo.open_raw` sets VMIN = 0 and VTIME = 0. `tm2_stream` waits on `select()`,
+reads whatever is waiting (up to 4,096 B), and stamps `t_read` at that read. Nothing waits for a byte count. Both hosts
+run the same build (deploy/2026-10-10a).
+
+**The switches show a real delivery delay, not a relabeled TOW.**
+- At on→late switches the reads show a **2 s gap** with **consecutive** TOW, i.e. one second with no message, then
+  every message a second later.
+- At late→on switches, a 1 s read gap comes with a **TOW step of 2 s**: one edge's message is never delivered.
+
+**Candidate (DERIVED, untested): an epoch-boundary race.**
+- NewHat's EXTINT edge is SDP0's PPS, phase-locked by bbgld to GPS within tens of ns. It therefore lands essentially
+  **on** the receiver's own 1 Hz measurement epoch.
+- Whether the timemark is processed before or after that epoch's output is assembled would decide this second or the
+  next. That would give a ~50/50 split, bursts, and the observed correlation between the `count` step and the phase
+  sign.
+- **It does not yet explain why MadHat, equally locked, is almost never late.**
+
+**One candidate difference: firmware.** NewHat's F9T reports TIM 2.20 (MON-VER, measured 10-08). MadHat's is
+recorded in timelab `gear.md` as ZED-F9T-20B TIM 2.25, which has not been read from the receiver.
