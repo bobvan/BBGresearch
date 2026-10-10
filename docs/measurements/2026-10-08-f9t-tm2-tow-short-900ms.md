@@ -499,4 +499,4 @@ run the same build (deploy/2026-10-10a).
 - **It does not yet explain why MadHat, equally locked, is almost never late.**
 
 **One candidate difference: firmware.** NewHat's F9T reports TIM 2.20 (MON-VER, measured 10-08). MadHat's is
-recorded in timelab `gear.md` as ZED-F9T-20B TIM 2.25, which has not been read from the receiver.
+recorded in timelab `topology.md` (antenna-assignments table) as ZED-F9T-20B TIM 2.25, which has not been read from the receiver.
