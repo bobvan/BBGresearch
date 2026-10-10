@@ -522,3 +522,20 @@ firmware was already ruled out.
 phase bins from −60 to +30 ns. The regime is therefore not set by where the edge sits relative to the GPS second at
 nanosecond scale. To test the slow-walk model against the receiver's **own** epoch, bbgld now also logs RXM-RAWX
 `rcvTow` (the receiver-local measurement time) beside the TM2 frames, from deploy/2026-10-10b.
+
+**Two more candidates, 2026-10-10 ~03:30Z.**
+
+**The receiver-epoch walk: so far no walk.** NewHat's RXM-RAWX `rcvTow` fraction is **0.002000 on 503 of 503 epochs**
+since 03:16Z (MEASURED). It is a fixed, ms-quantized offset. If it never moves while the regime switches ~24/h, a
+stationary boundary cannot set a time-varying regime, and the model retires. The overnight log decides. The value
+itself differs from the ~N.997 that PePPAR documents as the F9T norm, and the X20P reads 0.993.
+
+**Both edges confused: dead for NewHat, by magnitude.** TIM-TM2 carries rising and falling fields. Taking a falling
+edge would offset a sample by one EXTINT pulse width. NewHat's EXTINT is the i210 SDP0 PEROUT, which is forced to 50 %
+duty, so the pulse is 500 ms. That predicts +500 ms strays, not +100 ms. bbgld reads only the rising-edge fields.
+
+**What remains:** the F9T's own TP1 (100 ms factory, now 10 ms) is the only 100 ms quantity in NewHat's system. This
+morning's TP1 read-out tests it directly.
+
+**Pooling is not yet justified.** PePPAR's 18 strays come from a TADD-2 divider EXTINT on a different host. Their pulse
+width is unmeasured, so pooling them with NewHat's thousands needs an argument we do not yet have.
