@@ -604,3 +604,27 @@ are either phase-concentrated at the real edge or not EXTINT edges at all.
 **PePPAR's decisive test** is SDP0 PEROUT at 2 Hz: the count rate goes to ~2.9/s if `count` tracks edges, and stays
 ~1.44/s if not. But SDP0 is also the watermark PPS and bbgld's 1 Hz EXTINT, so the test is not a simple software
 change. It is Bob's call.
+
+**Ringing (PePPAR's precedent), tested at ns resolution: NOT seen (MEASURED, same window).**
+
+**The precedent.** On PiFace an overdriven EXTINT rang and produced a second edge **+180–400 ns** late on 24.8 % of
+edges. TM2 reported the later edge, and it walked their clock (29 µs; 308 µs as sole observer).
+
+**NewHat's reported residuals in 50 ns bins:**
+
+| bin | samples |
+|---|---|
+| −100 to −50 ns | 63 |
+| −50 to 0 ns | 20,569 |
+| 0 to +50 ns | 22,114 |
+| +50 to +100 ns | 42 |
+| +100 ns to +1 µs | **0** |
+
+**Unimodal, with no second mode.** So the ~0.44/s extra counts are **not** reported late edges, and bbgld's EXTINT
+servo has no ringing exposure in this window.
+
+**By PePPAR's own pre-registered branch,** this points to `count` incrementing on something that is not a reported
+edge. That argues for the 2 Hz test (Bob's call).
+
+**The extras and the +100 ms strays stay separately docketed.** This window had no strays, so it says nothing about
+them.
