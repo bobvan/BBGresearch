@@ -585,3 +585,22 @@ roughly one extra on 44 % of seconds, whatever the regime.
 
 Whether that is real extra edges (coupling near the input threshold, as PePPAR proposes) or a counter property is
 open. It is suggestive that it is far more frequent than the strays, so not every extra transition produces one.
+
+**Per-second pairing and the phase histogram (MEASURED, NewHat 10-09 15:06Z → 10-10 03:16Z, PePPAR's design).**
+
+**The extra counts are independent of the late regime.**
+
+| messages that were | `count` +1 | `count` +2 | P(+2) |
+|---|---|---|---|
+| late | 12,016 | 9,523 | 44.2 % |
+| on time | 11,780 | 9,248 | 44.0 % |
+
+The 44 %-vs-50 % resemblance of the aggregate rates was coincidence, which is exactly the trap PePPAR flagged.
+
+**No scattered residuals.** All 42,788 reported phases lie within ±1 µs: none between 1 µs and 1 ms, and none beyond
+(this window had no strays). So the extra counted transitions never surface as reported edges at random phases. They
+are either phase-concentrated at the real edge or not EXTINT edges at all.
+
+**PePPAR's decisive test** is SDP0 PEROUT at 2 Hz: the count rate goes to ~2.9/s if `count` tracks edges, and stays
+~1.44/s if not. But SDP0 is also the watermark PPS and bbgld's 1 Hz EXTINT, so the test is not a simple software
+change. It is Bob's call.
