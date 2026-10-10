@@ -446,3 +446,32 @@ grid to UTC.
 
 Note that `utc = 1` cannot be written. It requires decoded leap-second parameters. If `utc = 0` is the causal half, the
 remedy is receiver state, not configuration.
+
+## Is the late regime output congestion? Measured: NO, at least not by volume (2026-10-10 03:08Z)
+
+**PePPAR's hypothesis.** The late regime is the TM2 message slipping a whole epoch in a congested output link. More
+satellites means more bytes, so the gate would be diurnal.
+
+**Test.** bbgld was stopped for ~15 s on each host. Read-only `f9tsniff.py` (scratchpad) tallied 12 s of the
+receiver's output. **Both F9Ts are on USB (CDC-ACM)**, so no UART baud rate is involved.
+
+| | NewHat (late ~50 %, strays) | MadHat (late 0.1 %, no strays) |
+|---|---|---|
+| total output | **2,143 B/s** | **5,601 B/s** |
+| RXM-RAWX | 805 B/s | 2,285 B/s |
+| UBX 01-43 (NAV-SIG) | 737 B/s | 1,636 B/s |
+| RXM-SFRBX | 4.7/s, 243 B/s | 22.9/s, 1,342 B/s |
+| NMEA GNZDA | 1/s | none |
+| same on both | TIM-TM2, TIM-TP, NAV-PVT, NAV-TIMEUTC (01-22), NAV-SAT and NAV-TIMEGPS at 0.2/s, 29-07 | |
+
+**Congestion by output volume is refuted.** The host that is almost never late emits **2.6× more** than the one that
+is late half the time.
+
+**What the table does confirm is the attic's restricted sky.** NewHat's RAWX is about a third the size of MadHat's,
+so it tracks roughly a third as many signals. It also decodes far fewer navigation subframes (4.7/s against 22.9/s).
+That fits `utc = 0` never being reached, as PePPAR suggested.
+
+The `CFG-MSGOUT` wildcard readback returned only three keys and is incomplete; it is not relied on.
+
+**Open:** what else differs between the hosts. Antenna and sky view, host USB path, and the TM2 time grid are all
+still candidates.
