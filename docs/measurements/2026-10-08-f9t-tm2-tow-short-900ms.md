@@ -539,3 +539,9 @@ morning's TP1 read-out tests it directly.
 
 **Pooling is not yet justified.** PePPAR's 18 strays come from a TADD-2 divider EXTINT on a different host. Their pulse
 width is unmeasured, so pooling them with NewHat's thousands needs an argument we do not yet have.
+
+**Added to the 10-10 read-out (PePPAR): the TM2 `ch` field.** `ch` is the EXTINT input the edge was measured on: 0 or
+1. It is the first payload byte of every raw frame in `tm2raw-*.log`, logged since 03:03Z.
+- **So far:** all 1,749 frames are **ch = 0**, all outside the gate, with no strays (MEASURED).
+- **A stray with ch = 1** would mean a second signal reaching a second input, not a mistimed edge.
+- **If strays stay on ch = 0** and move to +10 ms with TP1, then TP1 is coupling onto the real EXTINT input.
