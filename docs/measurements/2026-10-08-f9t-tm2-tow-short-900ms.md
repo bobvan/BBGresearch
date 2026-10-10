@@ -418,3 +418,31 @@ byte-for-byte decode comparison with PePPAR-Fix. First frames already differ by 
   reverted, so the offset also re-tests the timepulse within the same morning.
 
 The first ~10 min after the reset are excluded, until EXTINT is LOCKED and the on-time/late mix looks normal again.
+
+## MadHat's F9T as a comparison (MEASURED 2026-10-10 ~03:15Z, dense logs since 10-05 15:50Z)
+
+**Strays:** **zero +100 ms strays** in 384,645 samples. This covers the full 07–15Z windows of 10-08 and 10-09 and
+07–12Z on 10-06. It excludes MadHat's CALIBRATING free-run (10-06 12Z → 10-07 03Z, phase legitimately ms off), the
+10-07 12Z restore runaway, and one −165 ms sample at a 10-05 21Z startup.
+
+**TM2 latency:** on-time 225,889, **late 229**. MadHat is **almost never in the late regime**. Its zero strays are
+therefore *consistent with* "the late regime is required" and add nothing beyond it.
+
+⚠ An earlier message of mine to PePPAR said MadHat was ~50 % late ("76,592 / 74,859"). Those numbers were **not
+measured**: the message was sent before the query returned. Retracted to PePPAR the same minute.
+
+**Flags:** constant on each host since logging began.
+
+| host | flags | samples | timeBase | utc bit | late regime | strays |
+|---|---|---|---|---|---|---|
+| NewHat | 0xcd | 114,571 / 114,571 | GPS | 0 (UTC parameters not available) | ~50 % of the time | yes |
+| MadHat | 0xf5 | 102,449 / 102,449 | UTC | 1 | almost never | none |
+
+The two receivers differ in configuration, receiver state, siting, antenna and host. Which of these sets the late
+regime is open.
+
+**Candidate next config test (PePPAR), only after the 10-10 TP1 and reset read-outs:** set NewHat's TIM-TM2 time
+grid to UTC.
+
+Note that `utc = 1` cannot be written. It requires decoded leap-second parameters. If `utc = 0` is the causal half, the
+remedy is receiver state, not configuration.
