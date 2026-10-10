@@ -566,3 +566,22 @@ An extra capture shows as "one more than the normal step". That is what 10-09 al
 against +1/+2 normally. A mistiming shows as the normal step distribution.
 
 **Supply was checked 10-09:** `vcgencmd get_throttled = 0x0`.
+
+**Two checks on `count`, both MEASURED (NewHat, 2026-10-10 ~03:40Z).**
+
+**`count` per unit time, not per message** (PePPAR's suggestion; deltas unwrapped mod 65,536, since `count` is U2):
+
+| log | span | seconds delivered | `count` per second | late |
+|---|---|---|---|---|
+| 10-09 15:06Z → 10-10 03:16Z | 43,007 s by TOW | **99.49 %** | **1.441** | 50.3 % |
+| 10-10 03:16Z → | 1,214 s | 100 % | **1.432** | 0 % |
+
+**Message loss is refuted as the late regime.** Only 0.5 % of seconds are missing, against 50 % late. The late regime
+is real delayed delivery, as the switch structure showed.
+
+**`count` advances ~1.44 per second on a 1 Hz input,** in both regimes. That fits neither "rising edges only" (1.0)
+nor "both edges" (2.0). Read as an edge rate, the EXTINT input sees **~0.44 extra counted transitions per second**:
+roughly one extra on 44 % of seconds, whatever the regime.
+
+Whether that is real extra edges (coupling near the input threshold, as PePPAR proposes) or a counter property is
+open. It is suggestive that it is far more frequent than the strays, so not every extra transition produces one.
