@@ -668,3 +668,8 @@ mechanism is understood.
 
 **Hardware relevance (Hardy).** The HAT design buffers SDP0 into EXTINT, and this is the failure that buffer has to
 prevent.
+
+**MadHat's ZED-X20P does not show the glitch (MEASURED, raw frames since 03:03Z).** `count` steps +1 with the falling
+edge at −500 ms on **2,393 of 2,395** frames. The two exceptions are one +15 step and one +2 at −316 ms, neither of
+them the −8 ns signature. So the glitch is specific to NewHat's EXTINT path or receiver; the two differ in both
+wiring and receiver model.
