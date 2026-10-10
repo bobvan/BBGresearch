@@ -715,3 +715,13 @@ it is consistent, not proof.
 the injected PPS level, so it is an RF-chain change and needs a change notice.
 
 **The split test gains a third arm:** injector leg padded, beside connected and unplugged.
+
+**What the servo sees.** The mixture mean of the reported EXTINT phase over the 12 h window is **+0.125 ns**: bbgld
+holds what it sees at ~0. Clean seconds report the true edge, so the PHC's true offset is the clean-second mean,
+**−7 ns**.
+
+⚠ "−p·Δ predicts −7.17 ns, measured −7.05 ns" is an **algebraic identity** on these samples (the mixture mean is
+p·m₂ + (1−p)·m₁). It restates the servo point and is **not** an independent test of the mechanism. The mechanism
+rests on the per-sample evidence: F−R = −8 ns on every +2 frame, the 16.3 ns split keyed to it, and the TP1 null.
+
+The dip width is unresolved below the F9T's 8 ns timestamp tick; only a scope can measure it.
