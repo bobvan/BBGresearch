@@ -112,6 +112,11 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
      stepped +2, and the falling edge sat −8 ns from the reported rise. TIM-TM2 reports the last rise, so those seconds
      read **16.3 ns later** than clean ones, leaving a **~7 ns bias** in the steered PHC plus inflated EXTINT scatter
      [M, the lead].
+   - **A candidate mechanism [D, Caleb, 2026-10-09].** On the bench, SDP0 is **teed** to the high-Z EXTINT input and the
+     ~50 Ω injector leg. The reflection from the mismatched branch puts a dip on the edge near threshold (a stub of
+     ≈ 1.6 m is implied), and an input quantized to 8 ns catches it or not depending on the sub-tick phase. That predicts
+     the bench test below: unplug the injector leg from SDP0 and the glitch rate should collapse. **The general rule it
+     gives: never tee a PPS to destinations of different impedance.**
    - **What was not seen.** MadHat's ZED-X20P on different wiring shows no such glitch [M]. So the cause (drive, line
      or receiver input) is **not yet known**.
    - **Requirements on the HAT [D]:**
@@ -120,10 +125,13 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
        EXTINT net.
      - **Clean up the edge on the way in:** a Schmitt-trigger input stage between SDP0 and both drivers, which also
        covers the LWDO-SDR chatter lesson.
-     - **A short trace from the driver to EXTINT, series-terminated at the driver** (~22–33 Ω), so the edge is
+     - **A short trace from the driver to EXTINT, series-terminated at the driver** (~22–47 Ω; Caleb suggests 33–47 Ω), so the edge is
        monotonic at the receiver pin. The u-blox input is 3V3 and not 5 V-tolerant (`logic-level-interfaces.md`).
      - **A u.FL test point at the EXTINT pin,** so the edge can be scoped where the receiver sees it. Ringing that is
        invisible at the driver is the expected failure.
+   - **The same rule for every PEROUT destination:** each destination (EXTINT, injector PPS coax, comb coax, the
+     readback counter) hangs off **its own** buffer output, each source-terminated. The injector legs especially get
+     their own drivers.
    - **Acceptance [D]:** on the assembled HAT, the TIM-TM2 `count` steps **+1 on ≥ 99.9 % of seconds**, and the falling
      edge sits at −500 ms, with **no −8 ns population**. That is the same per-sample discriminator that found the fault.
      Run it with the injector connected **and** disconnected; the result must not change (RULE 2's invariance).
