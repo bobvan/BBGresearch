@@ -390,3 +390,31 @@ RAM-only VALSET is lost whatever is cleared.
    timing mis-attribution, so the clock-drift and oscillator estimates are the first suspects.
 
 **Exclusion:** each step's reacquisition transient is excluded until the fix, and the on-time/late mix, look normal.
+
+**Scheduled for 2026-10-10 (Bob: "ok with the F9T reset test"), registered before it runs.**
+
+**Raw frames.** Since 03:03Z both hosts log every raw TIM-TM2 frame (`tm2raw-*.log`, deploy/2026-10-10a), for the
+byte-for-byte decode comparison with PePPAR-Fix. First frames already differ by configuration: NewHat flags `0xcd`
+(timeBase GPS) against MadHat `0xf5` (timeBase UTC, utc bit set).
+
+**07–11Z read-out of the TP1 10 ms test.** It uses the 2×3 table above, together with the in-gate KDPA minimum.
+
+**11:00Z, a one-shot hot reset on NewHat.** systemd timer `f9treset-test`, script `~/f9treset.py`.
+- **Guard:** it acts **only if ≥ 20 strays occurred in the preceding 30 min**. Otherwise it logs and touches nothing.
+  Both branches have been exercised: the guard fired at 03:04Z (0 strays), and with the guard forced off a dry run
+  reached the reset branch.
+- **If it acts:**
+  1. stop bbgld;
+  2. VALGET the TP keys in RAM and BBR;
+  3. send `UBX-CFG-RST` with navBbrMask 0x0000 (hot) and resetMode 0x01 (controlled software reset);
+  4. wait for the port, VALGET RAM and BBR again;
+  5. start bbgld.
+- **Expected:** the RAM TP length reverts to 100 ms, and BBR is unchanged.
+
+**Predictions:**
+- **Strays stop, and stay away beyond the reacquisition transient:** the cause is receiver state that a hot reset
+  clears.
+- **Strays continue:** receiver state of that kind is exonerated. Post-reset strays land at +100 ms, the TP having
+  reverted, so the offset also re-tests the timepulse within the same morning.
+
+The first ~10 min after the reset are excluded, until EXTINT is LOCKED and the on-time/late mix looks normal again.
