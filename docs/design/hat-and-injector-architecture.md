@@ -115,7 +115,13 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
    - **A candidate mechanism [D, Caleb, 2026-10-09].** On the bench, SDP0 is **teed** to the high-Z EXTINT input and the
      ~50 Ω injector leg. The reflection from the mismatched branch puts a dip on the edge near threshold (a stub of
      ≈ 1.6 m is implied), and an input quantized to 8 ns catches it or not depending on the sub-tick phase. That predicts
-     the bench test below: unplug the injector leg from SDP0 and the glitch rate should collapse. **The general rule it
+     a bench test: unplug the injector leg from SDP0 and the glitch rate should collapse. *Caveats (Caleb, 2026-10-09):*
+     - It needs hands at FoB1, and it is a **change notice**: it removes the PPS from BBG0's L leg, so NewHat's watermark
+       PPS proof fails for the duration. That is expected, not a fault. Tell Survey and the lead first.
+     - **Record the cable lengths first** (fixed-delay inventory G4/W2).
+     - **Read the result per configuration.** A collapse places the reflection on the injector branch. **No collapse**
+       places the mismatch on the EXTINT cable itself (an open end at the high-Z input, ringing back); only a
+       cable-length change separates those. The HAT's Schmitt input plus source termination covers both. **The general rule it
      gives: never tee a PPS to destinations of different impedance.**
    - **What was not seen.** MadHat's ZED-X20P on different wiring shows no such glitch [M]. So the cause (drive, line
      or receiver input) is **not yet known**.
