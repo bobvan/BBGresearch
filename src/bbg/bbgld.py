@@ -720,7 +720,7 @@ class ObserverServer:
 
 
 # ---------------------------------------------------------------- radios: schedule, workers, placer, accounting
-import collections, subprocess as _sp
+import collections, struct, subprocess as _sp
 
 CLASSES = ("arm", "survey", "research", "calibration", "warmup", "idle")
 
@@ -1436,6 +1436,22 @@ def _tm2raw(t, frame):
     _disk(_w)
 
 
+def _tm2_other(cls, mid, pl, t_read):
+    """RXM-RAWX carries rcvTow, the measurement epoch in the RECEIVER's local time: its fractional second is the
+    receiver clock's offset from GPS.  Logged beside the TM2 frames so the late regime can be tested against where the
+    receiver's own epoch sits (2026-10-10, PePPAR's slow-walk model).  Logging only."""
+    if TM2RAW[0] is None or (cls, mid) != (0x02, 0x15) or len(pl) < 16:
+        return
+    rcv_tow, week, leap, nmeas = struct.unpack("<dHbB", pl[0:12])
+    line = f"{t_read:.3f} RAWX rcvTow={rcv_tow:.9f} week={week} leapS={leap} numMeas={nmeas}\n"; fh = TM2RAW[0]
+    def _w():
+        try:
+            fh.write(line); fh.flush()
+        except Exception as e:
+            log(f"tm2 raw log write fault: {e}"); TM2RAW[0] = None
+    _disk(_w)
+
+
 EXTLOG = [None]                          # dense per-sample CSV (every sample, never 1-in-N -- the tm2servo lesson)
 
 
@@ -1643,7 +1659,11 @@ def run_hardware(serial, kf, last, innov, snapshot, open_raw, tm2_stream,
             log(f"EXTINT source open: {serial}")
             while True:
                 got = 0
-                for ph, acc, ok, *rest in tm2_stream(fd, window_s):
+                try:
+                    stream = tm2_stream(fd, window_s, on_other=_tm2_other)
+                except TypeError:                       # a stand-in stream without the logging hook (selftests)
+                    stream = tm2_stream(fd, window_s)
+                for ph, acc, ok, *rest in stream:
                     got += 1
                     if on_extint is not None:
                         lat = rest[3] if len(rest) > 3 else None

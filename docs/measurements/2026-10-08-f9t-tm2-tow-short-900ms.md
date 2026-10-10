@@ -500,3 +500,25 @@ run the same build (deploy/2026-10-10a).
 
 **One candidate difference: firmware.** NewHat's F9T reports TIM 2.20 (MON-VER, measured 10-08). MadHat's is
 recorded in timelab `topology.md` (antenna-assignments table) as ZED-F9T-20B TIM 2.25, which has not been read from the receiver.
+
+## ⚠ CORRECTION 2026-10-10 (Bob): MadHat's receiver is a u-blox ZED-X20P, NOT an F9T
+
+MadHat used to have an F9T but now uses a **ZED-X20P**. So every "MadHat's F9T" in this page, and in my messages to
+PePPAR-Fix, is wrong: the NewHat-versus-MadHat contrast is **between two receiver models**.
+
+| finding | status |
+|---|---|
+| ZED-X20P almost never late, 229 of 226,118 | stands, as a fact about the X20P |
+| ZED-X20P flags `0xf5` (UTC, utc = 1) | stands, as a fact about the X20P |
+| ZED-X20P emits 2.6× the bytes | stands, as a fact about the X20P |
+| X20P has zero strays | stands, as a fact about the X20P |
+| MadHat "TIM 2.25", taken from timelab `topology.md` | **void**: that table is stale and describes a receiver no longer there |
+
+So none of these can isolate a configuration bit within the F9T. The useful same-model comparison is **PePPAR's PiFace
+F9T (TIM 2.25)** against NewHat's (TIM 2.20). Both are late ~half the time and both have strays, which is why
+firmware was already ruled out.
+
+**Separately, the phase test (MEASURED, NewHat, last 6 logs).** The late fraction is flat at 46–51 % across EXTINT
+phase bins from −60 to +30 ns. The regime is therefore not set by where the edge sits relative to the GPS second at
+nanosecond scale. To test the slow-walk model against the receiver's **own** epoch, bbgld now also logs RXM-RAWX
+`rcvTow` (the receiver-local measurement time) beside the TM2 frames, from deploy/2026-10-10b.

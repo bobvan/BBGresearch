@@ -227,7 +227,7 @@ def tm2_edge_unix(wnR, towMsR, towSubMsR, timeBase):
     return t - (GPS_MINUS_UTC_S if timeBase == 1 else 0)
 
 
-def tm2_stream(fd, seconds):
+def tm2_stream(fd, seconds, on_other=None):
     """Yield (phase_signed_ns, accEst, ok, flags, timeBase, valid, latency_s, count, wnR, towMsR, frame) per rising edge.
     frame (2026-10-09): the complete raw UBX frame, for a byte-for-byte decode comparison with PePPAR-Fix (pyubx2).
 
@@ -260,6 +260,9 @@ def tm2_stream(fd, seconds):
             if len(buf)-i < 8+ln: break
             body = buf[i+2:i+6+ln]; ok = _ck(body) == buf[i+6+ln:i+8+ln]
             buf = buf[i+8+ln:]
+            if ok and on_other is not None and (cls, mid) != (0x0D, 0x03):
+                try: on_other(cls, mid, body[4:], t_read)     # other UBX messages, for logging only (never timing)
+                except Exception: pass
             if not ok or (cls, mid) != (0x0D, 0x03) or ln < 28: continue
             pl = body[4:]
             ch, flags, count = struct.unpack("<BBH", pl[0:4])
