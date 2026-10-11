@@ -198,6 +198,7 @@ def main():
     if a.restore: c.restore_all("--restore"); return
     def _stop(*_): c.stop = True
     signal.signal(signal.SIGTERM, _stop); signal.signal(signal.SIGINT, _stop)
+    signal.signal(signal.SIGHUP, _stop)          # tmux kill-session sends SIGHUP: it must restore too (2026-10-11, it did not)
     c.run(cycles=a.cycles)
 
 
