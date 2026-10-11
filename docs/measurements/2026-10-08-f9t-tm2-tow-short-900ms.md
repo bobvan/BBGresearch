@@ -763,3 +763,24 @@ population delay (starting at 16.3 ns). **The first live glitched sample, report
   EXTTS edges.
 - It times the receiver's PPS on the NIC rather than reading TIM-TM2, so the falling-edge discriminator is not
   available to it.
+
+**The 2×2 so far (PePPAR's framing, corrected).**
+
+| | TP1 = 100 ms | TP1 = 10 ms |
+|---|---|---|
+| cold (in-gate minimum ≤ 9.4 °C) | strays (10-06, 10-08, 10-09) | **pending** |
+| warm (≥ 11.1 °C) | none (10-07, also the day after a boot) | none (10-10) |
+
+**What the warm row shows:** cold is **necessary**. It cannot void TP1, because "cold AND TP1's falling edge" fits
+every filled cell. Only the cold/10 ms cell separates them:
+- strays at **+10 ms** — TP1 is the source;
+- strays at **+100 ms** — TP1 is exonerated;
+- **no** strays — TP1 was necessary.
+
+The cold days cluster within 1.1 °C, and the gap to the first warm day is 1.7 °C. That fits a threshold somewhere in
+(9.4, 11.1) °C, and it is the forecast to score each morning.
+
+**Checking the correction from outside the loop.** EXTINT cannot see the ~7 ns PHC step its own correction caused,
+because the servo drives what it sees to zero. pn511 common view can: both sites time the same ch19/24/33 stations,
+so the step should appear in the cross-site station-phase difference at 01:55Z 10-11. The noise is marginal, ~100 ns
+per session averaged over hours.
