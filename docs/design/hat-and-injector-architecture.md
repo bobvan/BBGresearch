@@ -155,7 +155,7 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
      - **+71.3 ns** (12:15Z, good state → good state: +36.1 → +107.4 ns, flat to ±2 ns over the 34 min after).
 
      No self-reported figure flagged either one (tAcc 27–30 ns, NAV-TIMEGPS tAcc 7–10 ns). Source: Caleb,
-     `docs/measurements/2026-10-11-madhat-i210-xo-holdover-stability.md` (`2a5f663` on `papers/calibration-writeup`).
+     `docs/measurements/2026-10-11-madhat-i210-xo-holdover-stability.md` (`2a5f663` on `papers/calibration-writeup`); the lead's summary is `docs/measurements/2026-10-11-madhat-x20p-tacc-1us-free-run.md`. The 71.3 ns step has sd ~5 ns either side (3,280 s before, 1,851 s after).
      **Both were in navigation mode.** Whether fixed-position timing mode removes the step is under test on the same
      page; this item gets updated with the answer.
    - **The step is invisible to the receiver's own outputs [M].** TM2 flags stayed 0xf5, accEst read 30–32 ns before
