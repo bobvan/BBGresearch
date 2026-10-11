@@ -44,7 +44,20 @@ Code: `src/bbg/bbgnd_sig.py` (selftest), `src/bbg/bbgnd.py` (`load_all`/`run_fil
      residual drops to ±20 ns.
    - So **bbgnd's transmitter filter does not account for the sessions' start-time difference.** The common-view
      analysis does (`bbgnd_dev`, `tools/cvdev.py`: drift × start-time difference with the unaliased rate). The filter
-     uses the slot only. NOT fixed here; it is a filter change, and it needs Bob's go-ahead.
+     uses the slot only.
+   - **FIXED 2026-10-11 12:59:59Z (Bob's go-ahead; commit 582de59).** The filter now models each arrival at its
+     observation time: y = θ(slot start) + ω·dt + b, with dt = session start − slot·240 + sU/fs.
+   - Replay with the new model:
+     - :00/:20/:40 step, post-reset: ch19 +159 → −1 ns, ch24 +125 → −2 ns.
+     - Solve-to-solve sd, post-reset: ~26 → ~17 ns.
+     - ch19 over 10-09 08Z → 10-10 16Z: 373 → 39 ns, and its 2 phase breaks are gone.
+   - Selftest: a site 15 s late every 5th slot gives a −361 ns sawtooth with dt ignored and +2 ns with it.
+   - **The published θ shifted** by ch19 −308, ch24 −454, ch33 −207 ns (measured on the same slots). That is
+     ω × (NewHat's start offset + the segment's time into the session); predicted −357 / −490 / −196 ns. θ is now the
+     phase at the slot start, which is what `bbgad_signet` already assumed when it evaluated θ at the observation time.
+     MadHat's signet bias (a median of 30 sessions) relearns over ~1 h.
+   - The pre-fix history is archived on gt as `signetcorr-hist-oldmodel-to-1259Z.csv`, and the page history was
+     re-backfilled with the new model.
 3. **ch19's phase wanders ~±3 µs over a day about its mean rate.** That is ~4e-11 in frequency: a free-running station
    oscillator, consistent with the OCXO-class stability seen before (`ch26-overnight-holdover`). ch24 and ch33 wander
    less over the same days (piece rms 371–381 ns, and ch24's pieces are short).
