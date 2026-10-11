@@ -92,3 +92,9 @@ unknown. If it recurs, record NAV-PVT and NAV-TIMEGPS/UTC before resetting, so a
 **Data consequences.** MadHat data from 10-10 16:44:39Z to 03:52:57Z is free-run, then a 100 ppm slew. During the
 slew, ε-scaled quantities and f_m are invalid. Common view resumes from 03:53Z.
 
+
+**Amended 2026-10-11 ~04:35Z (Caleb, measured):** the GNSSDO+ − X20P bias **stepped 20.9 ns across the reset**: +56.7 ns
+before, +35.8 ns after (03:53:30–04:31Z, 2,015 pairs, sd 5.0 ns, TDEV 0.73 ns at 256 s). Since bbgld steers MadHat's PHC
+to the X20P, **the reset is a ~21 ns phase event for MadHat against GPS**. Segment any MadHat series at 03:52:57Z; do not
+splice across it. The cause is open: either the tAcc state carried the 21 ns, or the bias changes at every receiver
+start. Caleb's record is on `papers/calibration-writeup` (8682607, 3002e25).
