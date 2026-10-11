@@ -4,12 +4,12 @@
     edgediff.py EXTINT_CSV EXTTS_CSV [--tai-minus-tm2 37]
 
 EXTINT_CSV: bbgld dense EXTINT log (phase_ns = PHC edge minus receiver second, TM2-stamped).
-EXTTS_CSV:  bbgld extts-gnssdo-pps.csv (PHC timestamps of the reference PPS; rising edge only).
+EXTTS_CSV:  bbgld extts-gnssdo-pps.csv (PHC timestamps of the reference PPS, both edges; the earliest
+            edge in each second is taken as the on-time rise).
 
 Each EXTINT row is keyed by its EDGE time (tm2_wn, tm2_tow_ms), never its arrival.  The PHC label of
 that edge is the TM2 second plus --tai-minus-tm2: 37 when TM2 timeBase is UTC (flags bits 3-4 = 2,
-e.g. 0xf5; PHC on TAI), 19 when it is GPS.  The reference edge is keyed by sec+1 (the PHC reads just
-under the boundary it marks).  phase + offset = REF second - RECEIVER second, and the PHC cancels:
+e.g. 0xf5; PHC on TAI), 19 when it is GPS.  The reference edge is keyed by the nearest PHC second.  phase + offset = REF second - RECEIVER second, and the PHC cancels:
 a free-running PHC is fine, and is the check (corr with the PHC rate should be ~0).
 Prints the result at the physical lag and its neighbours: a one-second slip shifts the mean by the
 PHC's rate (ns/s), so the neighbours show how far the pairing is from ambiguous.
@@ -21,11 +21,15 @@ GPS_EPOCH_UNIX = 315964800
 
 
 def load(extint, extts):
+    # Key each reference edge to the nearest PHC second; of the two edges in a second (rise, then the
+    # fall ~5 ms later) keep the EARLIEST, which is the on-time rise at any PHC offset under ~0.5 s.
     g = {}
     for r in csv.DictReader(open(extts)):
-        off = int(r['offset_ns'])
-        if -15_000_000 < off < -7_500_000 or (off < 0 and int(r['nsec']) > 999_000_000):
-            g[int(r['sec']) + 1] = off
+        sec, ns = int(r['sec']), int(r['nsec'])
+        key = sec + (1 if ns >= 500_000_000 else 0)
+        off = (sec - key) * 1_000_000_000 + ns
+        if key not in g or off < g[key]:
+            g[key] = off
     x = {}
     for line in open(extint):
         if line.startswith('#'):
