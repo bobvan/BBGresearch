@@ -25,9 +25,18 @@ Conditions: the `pn511-obs-v3.csv` logs of both FoB sites, 10-06 12:52Z → 10-1
 - **Sign convention:** this table is in **y sign** (field arrival phase, + = arriving later). The station-rate, z and
   SigNetCorr convention is the NEGATIVE: there ch24's states are **−79.0 and +10.1 ppb**. The fast state is +10.1 in that
   sign, the same state Survey's RF24 page gives as +10.7 (MadHat) / +14.4 (NewHat) from `station_rate_ppb`. Here it
-  comes from the phase slope, which carries no per-site bias, so it reads the same at both sites. The step between the
-  states is 89.1 ns/s by phase slope. Survey reads ~95 from `station_rate_ppb`, which matches the pilot's +50 Hz step;
-  the 6 ppb gap is unresolved and is the same size as `station_rate_ppb`'s per-site bias.
+  comes from the phase slope, which carries no per-site bias, so it reads the same at both sites.
+- **The step between the two states, measured at the same time (MEASURED, hourly phase-slope rates):**
+  - NewHat: +79.0 at 10-08 04Z, −10.1/−10.2 every hour from 10-08 10Z to 10-09 16Z, then +79.0 from 19Z.
+  - MadHat: −10.1 every hour from 10-08 23Z to 10-09 16Z.
+  - The step is **+89.1 to +89.2 ns/s**, from hour-adjacent blocks with the transition hours excluded. A 4 h fit either
+    side of 10-09 18:52Z gives +88.5.
+- **The gap is open.** Survey's within-site steps from `station_rate_ppb` are +94.0 (NewHat) and +94.6 (MadHat), and the
+  pilot step is +93/+95 ppb.
+  - *Amended the same day:* an earlier line here put the ~5 ppb gap down to `station_rate_ppb`'s per-site bias. Wrong:
+    an additive bias cancels in a within-site step (Survey).
+  - Both estimators read the same field (symbol) clock, so the gap needs a scale-type or state-dependent term in one of
+    them. Caleb has `station_rate_ppb`'s ε dependence open (MadHat's bias tracks ε with slope 1.36–1.41).
 
 ## The alias (MEASURED)
 
