@@ -92,16 +92,25 @@ def publish():
 # ---------------------------------------------------------------- the KF, growable and checkpointed
 def grow_kf(kf, new_arm):
     """Return a new BBGKalman with `new_arm` appended, PRESERVING every existing state and covariance.
-    BBGKalman lays indices out as [phase, freq, tx_1..tx_N, path_1..path_N], so appending a bias arm shifts
-    every existing path index; the copy goes through the index maps, never by position."""
-    if any(a.name == new_arm.name for a in kf.arms):
+    BBGKalman lays indices out as [phase, freq, tx_1..tx_N, path_1..path_N, rate_...], so appending a bias arm shifts
+    every existing path index; the copy goes through the index maps, never by position.  An arm already present is
+    UPGRADED in place when the new declaration adds a tx-rate state (2026-10-11): its tx/path are kept and the rate starts
+    at its prior; nothing else about an existing arm is changed here."""
+    old = next((a for a in kf.arms if a.name == new_arm.name), None)
+    if old is not None and (old.rate or not new_arm.rate):
         return kf
-    kf2 = BBGKalman(kf.arms + [new_arm])
+    if old is not None:
+        old2 = Arm(old.name, old.sigma_ns, bias=old.bias, tx_q_ns2_s=old.tx_q, rate=True, rate_q=new_arm.rate_q)
+        kf2 = BBGKalman([old2 if a is old else a for a in kf.arms])
+    else:
+        kf2 = BBGKalman(kf.arms + [new_arm])
     m = {0: 0, 1: 1}
     for a in kf.arms:
         if a.bias:
             m[kf.tx_index[a.name]] = kf2.tx_index[a.name]
             m[kf.path_index[a.name]] = kf2.path_index[a.name]
+        if a.rate:
+            m[kf.rate_index[a.name]] = kf2.rate_index[a.name]
     for i, j in m.items():
         kf2.x[j] = kf.x[i]
         for i2, j2 in m.items():
@@ -155,7 +164,8 @@ class Checkpoint:
         if not force and now - self.last < self.every_s:
             return False
         d = {"t": now, "version": VERSION,
-             "arms": [{"name": a.name, "sigma_ns": a.sigma_ns, "bias": a.bias, "tx_q": a.tx_q} for a in kf.arms],
+             "arms": [{"name": a.name, "sigma_ns": a.sigma_ns, "bias": a.bias, "tx_q": a.tx_q, "rate": a.rate, "rate_q": a.rate_q}
+                      for a in kf.arms],
              "x": list(kf.x), "P": [list(r) for r in kf.P], **extra}
         blob = json.dumps(d)                              # the STATE is captured here, synchronously; only the write is deferred
         path = self.path
@@ -176,7 +186,8 @@ class Checkpoint:
             return None
         with open(self.path) as f:
             d = json.load(f)
-        arms = [Arm(a["name"], a["sigma_ns"], bias=a["bias"], tx_q_ns2_s=a["tx_q"]) for a in d["arms"]]
+        arms = [Arm(a["name"], a["sigma_ns"], bias=a["bias"], tx_q_ns2_s=a["tx_q"], rate=a.get("rate", False),
+                    rate_q=a.get("rate_q")) for a in d["arms"]]
         kf = BBGKalman(arms)
         if len(d["x"]) != kf.n:
             raise ValueError(f"checkpoint has {len(d['x'])} states, arms imply {kf.n}")
@@ -467,16 +478,24 @@ MANAGER = [None]
 PHC_RO = [None]   # read-only PHC handle for the sidecar's adj when bbgld is not steering
 
 
-def register_arm(name, sigma_ns, bias=True, kind="SoOP", auth="NONE", observer=None, tx_q=None, prior_sd_ns=None):
+def register_arm(name, sigma_ns, bias=True, kind="SoOP", auth="NONE", observer=None, tx_q=None, prior_sd_ns=None,
+                 rate=False, rate_q=None, rate_prior_sd=None):
     """prior_sd_ns: the honest a-priori uncertainty of this arm's bias, declared by its daemon.  The default prior (sd
     ~1e4 ns per term) suits a SoOP arm; an NTP arm is millisecond-class, and with that default the filter believed its
     bias known to 14 us and could never learn it (MadHat, 2026-10-05).  Applied as a FLOOR on each run: the variance is
-    raised to the prior if it is tighter, never lowered, so a learned SoOP bias is kept and a mis-primed one is repaired."""
+    raised to the prior if it is tighter, never lowered, so a learned SoOP bias is kept and a mis-primed one is repaired.
+    rate (2026-10-11): the arm carries a transmitter-rate state (bbgkf RATE_Q); an existing arm declared again with rate
+    is upgraded in place, its learned bias kept.  rate_prior_sd (ns/s) sets the rate's prior on that upgrade or growth."""
     with LOCK:
         kf = KF[0]
-        if not any(a.name == name for a in kf.arms):
-            KF[0] = grow_kf(kf, Arm(name, sigma_ns, bias=bias, tx_q_ns2_s=tx_q))
-            log(f"arm registered: {name} ({kind}, sigma {sigma_ns} ns, auth {auth}) from {observer}")
+        old = next((a for a in kf.arms if a.name == name), None)
+        if old is None or (rate and bias and not old.rate):
+            KF[0] = grow_kf(kf, Arm(name, sigma_ns, bias=bias, tx_q_ns2_s=tx_q, rate=rate, rate_q=rate_q))
+            kf = KF[0]
+            if rate and bias and rate_prior_sd:
+                i = kf.rate_index[name]; kf.P[i][i] = float(rate_prior_sd) ** 2
+            log(f"arm {'registered' if old is None else 'UPGRADED with a tx-rate state'}: {name} ({kind}, sigma {sigma_ns} ns, "
+                f"auth {auth}{', rate' if rate and bias else ''}) from {observer}")
         kf = KF[0]
         if bias and prior_sd_ns:
             v = float(prior_sd_ns) ** 2 / 2.0
@@ -520,7 +539,7 @@ def observe(name, z_ns, sigma_ns=None, t=None, t_obs=None):
         try:
             y, S = kf.update(name, z_ns, sigma_ns, age_s=max(0.0, age))
         except GatedObservation as g:
-            _gate_log(name, g); return None, None
+            _gate_log(name, g, now if t_obs is None else float(t_obs)); return None, None
         LAST[name], INNOV[name] = (now if t_obs is None else float(t_obs)), y
         REFUSED.pop(name, None)
         return y, S
@@ -531,18 +550,46 @@ REFUSED = {}                 # arm -> consecutive refused innovations (cleared b
 REACQUIRE_N, REACQUIRE_SD = 10, 2000.0
 
 
-def _gate_log(name, g):
+def _line_fit(ts, ys):
+    """Least-squares line through (ts, ys): (slope, value at the LAST t, median absolute residual)."""
+    n = len(ts); tl = ts[-1]; u = [t - tl for t in ts]
+    mu, my = sum(u) / n, sum(ys) / n
+    suu = sum((a - mu) ** 2 for a in u)
+    b = sum((a - mu) * (c - my) for a, c in zip(u, ys)) / suu if suu > 0 else 0.0
+    a0 = my - b * mu
+    return b, a0, _med([abs(c - (a0 + b * a)) for a, c in zip(u, ys)])
+
+
+REACQUIRE_RATE_SD = 5.0      # ns/s: a re-acquired rate's sd (the fit over ~40 min is good to well under this)
+
+
+def _gate_log(name, g, t_desc=None, now=None):
     """Log the 1st, 10th, 100th... refusal per arm (a broken arm can send one a second; the log must not drown).  And the
     ESCAPE: REACQUIRE_N consecutive refusals that AGREE with each other mean the arm's bias is wrong, not each observation
     -- re-acquire it (shift to their median, widen to REACQUIRE_SD) rather than lock the arm out forever.  Same shape as the
-    EXTINT gate's phase-jump rule.  Measured need: MadHat's gnssdo-pps bias learned -4.79 ms at +-1.5 ns (2026-10-06)."""
+    EXTINT gate's phase-jump rule.  Measured need: MadHat's gnssdo-pps bias learned -4.79 ms at +-1.5 ns (2026-10-06).
+    A RATE arm (2026-10-11) re-acquires on refusals that agree on a LINE: a station whose rate switched (ch24, 10-08: by
+    ~89 ns/s) ramps its innovations, never agreeing on a value, and a median test would lock it out for good.  The bias
+    moves to the line's value at the last refusal, the rate by its slope."""
     n = GATE_LOG[name] = GATE_LOG.get(name, 0) + 1
     kf = KF[0]; y = kf.gated_last.get(name, float("nan")) if kf is not None else float("nan")
     if n in (1, 10, 100, 1000) or n % 10000 == 0:
         log(f"innovation gate: {name} observation refused ({y:+.0f} ns vs predicted; #{n} for this arm)")
-    r = REFUSED.setdefault(name, []); r.append(y); del r[:-REACQUIRE_N]
-    if len(r) >= REACQUIRE_N and all(v == v for v in r):
-        med = _med(r); spread = _med([abs(v - med) for v in r])
+    t = time.time() if t_desc is None else float(t_desc)
+    r = REFUSED.setdefault(name, []); r.append((t, y)); del r[:-REACQUIRE_N]
+    if len(r) >= REACQUIRE_N and all(v == v for _, v in r):
+        ys = [v for _, v in r]
+        if kf is not None and name in getattr(kf, "rate_index", {}):
+            slope, last, spread = _line_fit([a for a, _ in r], ys)
+            if spread < max(1000.0, 0.1 * abs(last)):
+                # the state has predicted forward to 'now'; carry the line there too
+                shift = last + slope * max(0.0, (time.time() if now is None else now) - r[-1][0])
+                kf.reacquire(name, shift, REACQUIRE_SD, rate_shift=slope, rate_sd=REACQUIRE_RATE_SD); REFUSED[name] = []
+                log(f"innovation gate: {name} RE-ACQUIRED -- {REACQUIRE_N} consecutive refusals agreed on a line, {last:+.0f} ns "
+                    f"and {slope:+.2f} ns/s (spread {spread:.0f}); bias shifted and widened to +-{REACQUIRE_SD:.0f} ns, rate "
+                    f"to {kf.rate(name):+.2f} +-{REACQUIRE_RATE_SD:.0f} ns/s")
+            return
+        med = _med(ys); spread = _med([abs(v - med) for v in ys])
         if spread < max(1000.0, 0.1 * abs(med)):
             kf.reacquire(name, med, REACQUIRE_SD); REFUSED[name] = []
             log(f"innovation gate: {name} RE-ACQUIRED -- {REACQUIRE_N} consecutive refusals agreed at {med:+.0f} ns "
@@ -558,6 +605,7 @@ def observe_joint(items, shared_sd_ns):
             raise ValueError(f"observation set includes {o['arm']} {age:.0f} s old (> {MAX_OBS_AGE_S:.0f} s): refused")
         rows.append((o["arm"], float(o["z_ns"]), o.get("sigma_ns"), max(0.0, age)))
     rows = [r for r, o in zip(rows, items) if not _slew_refuses(now if o.get("t_obs") is None else float(o["t_obs"]))]
+    tdesc = {o["arm"]: (now if o.get("t_obs") is None else float(o["t_obs"])) for o in items}
     if not rows: return None, None
     with LOCK:
         kf = KF[0]
@@ -569,11 +617,11 @@ def observe_joint(items, shared_sd_ns):
         except GatedObservation:
             # every item refused: log and count PER ARM (a combined name never builds a per-arm re-acquire streak)
             for nm in [r[0] for r in rows]:
-                if kf.gated.get(nm) != n_before.get(nm): _gate_log(nm, GatedObservation(nm, float("nan"), 1.0))
+                if kf.gated.get(nm) != n_before.get(nm): _gate_log(nm, GatedObservation(nm, float("nan"), 1.0), tdesc.get(nm))
             return None, None
         for nm in kf.gated:
             if kf.gated[nm] != n_before.get(nm):
-                _gate_log(nm, GatedObservation(nm, float("nan"), 1.0))
+                _gate_log(nm, GatedObservation(nm, float("nan"), 1.0), tdesc.get(nm))
         gated_now = {nm for nm in kf.gated if kf.gated[nm] != n_before.get(nm)}
         for nm, vi in zip([r[0] for r in rows if r[0] not in gated_now], v): INNOV[nm] = vi
         for (name, *_), o in zip(rows, items):
@@ -659,7 +707,8 @@ class ObserverServer:
                     for a in h.get("arms", []):
                         register_arm(a["name"], a.get("sigma_ns", 100.0), bias=a.get("bias", True),
                                      kind=a.get("kind", "SoOP"), auth=a.get("auth", "NONE"), observer=name,
-                                     tx_q=a.get("tx_q_ns2_s"), prior_sd_ns=a.get("prior_sd_ns"))
+                                     tx_q=a.get("tx_q_ns2_s"), prior_sd_ns=a.get("prior_sd_ns"), rate=bool(a.get("rate")),
+                                     rate_q=a.get("rate_q"), rate_prior_sd=a.get("rate_prior_sd"))
                     log(f"bbgad {name} v{ver} connected with arms {self.observers[name]['arms']}")
                 elif "obs" in m:
                     if name is None:
@@ -1272,6 +1321,7 @@ def snapshot_all(kf, ex, obs_server, steering, hsd, rank, src):
                          "sigma_ns": a.sigma_ns,
                          "bias_ns": None if not a.bias else kf.bias(a.name),
                          "bias_sd": None if not a.bias else kf.bias_sd(a.name),
+                         "rate_ns_s": kf.rate(a.name), "rate_sd": kf.rate_sd(a.name),
                          "last_s": age, "innov_ns": INNOV.get(a.name), "stale": stale, "gated": kf.gated.get(a.name, 0)})
         STATE["arms"] = arms
         STATE["holdover"] = {"horizon_s": HORIZON_S, "phase_sd_ns": hsd}
@@ -2714,7 +2764,52 @@ def _selftest_extint_glitch():
         GLITCH.clear(); GLITCH.update(saved)
 
 
+def _selftest_rate_arms():
+    """RA. A station drifting at -92.8 ns/s (ch19 as measured 10-11) observed every 240 s with EXTINT pinning phase: a bias-only
+    arm is refused and re-acquired over and over (the journal's pattern); a RATE arm is never refused and learns the rate.
+    Then the station switches rate by +89 ns/s (ch24, 10-08): the rate arm is refused, re-acquired on a LINE, and accepted
+    again -- the median rule alone would have locked it out.  Then a checkpoint-style rebuild and an in-place upgrade keep
+    the learned bias.  Each branch is constructed to fire."""
+    import random as _r
+    from bbgkf import BBGKalman as _K, Arm as _A, GatedObservation as _G
+    def run(rate, hours=8.0, switch_at=None, dr=89.0, seed=3):
+        rng = _r.Random(seed); kf = _K([_A("extint", 15.0, bias=False), _A("st", 100.0, tx_q_ns2_s=1.0, rate=rate)])
+        KF[0] = kf; REFUSED.clear(); GATE_LOG.clear()
+        i = kf.tx_index["st"]; kf.P[i][i] = kf.P[kf.path_index["st"]][kf.path_index["st"]] = 15625.0 ** 2 / 2
+        r0, tx, refused, reacq, t0 = -92.8, 3000.0, 0, 0, 1.0e9
+        for k in range(int(hours * 3600)):
+            t = t0 + k
+            if switch_at is not None and k == int(switch_at * 3600): r0 += dr
+            tx += r0
+            kf.predict(1.0); kf.update("extint", rng.gauss(0, 15.0), 15.0)
+            if k % 240 == 0 and k > 0:
+                try: kf.update("st", tx + rng.gauss(0, 100.0), 100.0)
+                except _G as g:
+                    refused += 1; n0 = len(REFUSED.get("st", [])); _gate_log("st", g, t, now=t)
+                    if not REFUSED.get("st") and n0: reacq += 1
+                else: REFUSED.pop("st", None)
+        out = (kf, refused, reacq, kf.bias("st") - tx, r0); KF[0] = None; REFUSED.clear(); GATE_LOG.clear(); return out
+    _, ref_b, acq_b, _, _ = run(False)
+    assert ref_b > 20 and acq_b >= 2, (ref_b, acq_b)
+    kf, ref_r, acq_r, err, _ = run(True); rate_r = kf.rate("st")
+    assert ref_r == 0 and abs(kf.rate("st") - (-92.8)) < 1.0 and abs(err) < 300.0, (ref_r, kf.rate("st"), err)
+    kf, ref_s, acq_s, err_s, r_end = run(True, hours=10.0, switch_at=4.0)
+    assert ref_s >= 10 and acq_s >= 1 and abs(kf.rate("st") - r_end) < 1.0 and abs(err_s) < 300.0, (ref_s, acq_s, kf.rate("st"), err_s)
+    # a checkpoint round-trip keeps the rate; an existing bias-only arm upgraded in place keeps its learned bias
+    kf2 = _K([_A(a.name, a.sigma_ns, bias=a.bias, tx_q_ns2_s=a.tx_q, rate=a.rate, rate_q=a.rate_q) for a in kf.arms])
+    kf2.x, kf2.P = list(kf.x), [list(r) for r in kf.P]
+    assert kf2.rate("st") == kf.rate("st")
+    kb = _K([_A("extint", 15.0, bias=False), _A("st", 100.0)]); kb.x[kb.tx_index["st"]] = 1234.0; kb.x[kb.path_index["st"]] = 5.0
+    ku = grow_kf(kb, _A("st", 100.0, rate=True))
+    assert ku is not kb and ku.bias("st") == 1239.0 and ku.rate("st") == 0.0 and "st" in ku.rate_index
+    assert grow_kf(ku, _A("st", 100.0, rate=True)) is ku and grow_kf(ku, _A("st", 100.0)) is ku
+    print(f"  RA. rate arms: station at -92.8 ns/s -- bias-only arm refused {ref_b}x / re-acquired {acq_b}x in 8 h, rate arm "
+          f"refused 0x, rate {rate_r:+.2f}; +89 ns/s switch -> refused {ref_s}x, line re-acquired {acq_s}x, rate "
+          f"{kf.rate('st'):+.1f} vs {r_end:+.1f}, bias err {err_s:+.0f} ns; upgrade keeps bias   PASS")
+
+
 def _selftest():
+    _selftest_rate_arms()
     _selftest_extint_glitch()
     _selftest_bands_override()
     _selftest_spool_sweep()

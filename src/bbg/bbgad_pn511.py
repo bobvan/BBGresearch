@@ -30,7 +30,7 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__)); TOOLS = os.path.normpath(os.path.join(HERE, "..", "..", "tools"))
 sys.path.insert(0, HERE); sys.path.append(TOOLS)       # TRANSITIONAL: pn511_core lives in tools/ (Survey's)
-VERSION = "2026-10-11-epregime"
+VERSION = "2026-10-11-rate"
 F0 = 32000.0; HALF = 1.0 / 64000.0; HALFF = Fraction(1, 64000)
 T_FIELD = Fraction(313 * 832 * 286, 4500000 * 684)     # 24.1972 ms, exact
 EPOCH_MAX_HZ = 62.5e6                                   # comb carrier-dominant below 1/(2*8 ns): the epoch tune must sit under it
@@ -215,11 +215,41 @@ def station_phase(idx, sU, sA, tauA, fse, fs, t_session, N0=None):
     return float(ym), float(np.median(np.abs(r)) * 1.4826)
 
 
-def unwrap_next(prev_unwrapped, y_new):
-    """Continue an unwrapped series with a new value known mod HALF: choose the branch nearest the previous value."""
+def unwrap_next(prev_unwrapped, y_new, dt=None, rate=None):
+    """Continue an unwrapped series with a new value known mod HALF: choose the branch nearest the PREDICTED value,
+    prev + rate*dt (rate in s/s).  Without a rate, nearest the previous value (the pre-2026-10-11 rule).
+
+    MEASURED 2026-10-11: the station drifts +92.8 / +79.0 / +22.8 ns/s in y (ch19/24/33), so one 240 s session moves it
+    22.3 / 19.0 / 5.5 us against a 7.8 us half-cell.  Nearest-previous therefore lands on an ALIAS one cell per 240 s from
+    the truth (ch19 read +27.7 ns/s, ch24 +13.9) -- self-consistent while sessions are exactly 240 s apart, ~1 us wrong on
+    every session that is not (MadHat's 225/255 s), and a wrong branch whenever a session is late or missed: 282 of 1488
+    MadHat ch19 steps over 10-06..11.  With the rate predicted, 14 (all at restarts or the 10-08 ch24 rate switch)."""
     if prev_unwrapped is None: return y_new
-    k = round((prev_unwrapped - y_new) / HALF)
+    pred = prev_unwrapped + (rate * dt if (rate is not None and dt is not None) else 0.0)
+    k = round((pred - y_new) / HALF)
     return y_new + k * HALF
+
+
+UNWRAP_N, UNWRAP_MIN, UNWRAP_GATE = 15, 5, 30e-9     # steps kept / needed; series rate must sit within 30 ns/s of the station rate
+UNWRAP_STEP_MAX_S = 900.0                           # only steps this short teach the rate (a long gap may hide a branch error)
+
+
+def unwrap_rate(steps, station_rate_ppb):
+    """The rate (s/s, y sign) to predict the next unwrap with, and where it came from.
+
+    The SERIES rate (median of recent unwrapped steps) is precise (~0.1 ns/s) but, learned from the series itself, cannot
+    tell its own alias -- aliases are HALF/240 s = 65.1 ns/s apart.  The in-session STATION rate (field walk) is
+    independent of the unwrap but biased per site by 12-15 ppb (NewHat -12, MadHat +15, 10-08..11), which is far inside
+    half an alias.  So: use the series rate while it agrees with the station rate to within UNWRAP_GATE, else the
+    station rate (CLAUDE.md: pick the alias from an INDEPENDENT rate).  y-rate = -station_rate_ppb (a slow station's fields
+    arrive later and later)."""
+    sta = None if station_rate_ppb is None else -float(station_rate_ppb) * 1e-9
+    ser = float(np.median(steps)) if len(steps) >= UNWRAP_MIN else None
+    if ser is not None and (sta is None or abs(ser - sta) < UNWRAP_GATE):
+        return ser, "series"
+    if sta is not None:
+        return sta, "station"
+    return None, "none"
 
 
 def _welch(x, nfft=1 << 16):
@@ -417,12 +447,22 @@ class Arm:
             ym, _ = station_phase(idx, U["sample_index_since_session"], A["sample_index_since_session"], tauA, fse, fs,
                                   t_sample0(U), N0=N0)
             prev = self.st.get("unwrapped", {}).get(arm)
-            yu = unwrap_next(prev, ym); self.st.setdefault("unwrapped", {})[arm] = yu
+            uw = self.st.setdefault("unwrap", {}).setdefault(arm, {"t": None, "steps": [], "regime": None})
+            dt = None if (prev is None or uw["t"] is None) else th0 - uw["t"]
+            r_uw, r_src = unwrap_rate(uw["steps"], self.st.get("rate_ppb", {}).get(arm))
+            yu = unwrap_next(prev, ym, dt, r_uw); self.st.setdefault("unwrapped", {})[arm] = yu
+            reg = A.get("phc_regime")
+            # a step teaches the rate only if it is short and inside one PHC regime (a slew or step moves the PHC phase,
+            # and with it every y, by an amount no station rate predicts)
+            if dt is not None and 0 < dt <= UNWRAP_STEP_MAX_S and (reg is None or reg == uw["regime"]):
+                uw["steps"] = (uw["steps"] + [(yu - prev) / dt])[-UNWRAP_N:]
+            uw.update(t=th0, regime=reg, rate_ns_s=None if r_uw is None else round(r_uw * 1e9, 3), src=r_src)
             # DERIVED, not yet validated against a repeat: peak half-width over sqrt(folded SNR).  Multipath (~150-250 ns flat in
             # tau on this observable) will dominate at good SNR; the floor and the KF's own residuals are the real check.
             sig = max(F["hw"] / fse / np.sqrt(F["peak"]) * 1e9, self.floor)
             msgs.append(("arm", {"name": arm, "sigma_ns": sig, "kind": f"ATSC field sync ch{ch} (R1 session)", "auth": "NONE",
-                                 "bias": True, "prior_sd_ns": HALF * 1e9, "tx_q_ns2_s": 1.0}))
+                                 "bias": True, "prior_sd_ns": HALF * 1e9, "tx_q_ns2_s": 1.0,
+                                 "rate": True, "rate_prior_sd": 150.0}))
             # TIMESTAMPED (2026-10-06): y is this segment's mean field-train phase, so it describes the middle of the 2 s
             # ATSC segment; bbgld relates it to now (the session is processed tens of seconds after capture).
             t_obs = t_sample0(U) + (U["sample_index_since_session"] + 0.5 * float(U.get("nsamp", 4096000))) / fs
@@ -526,6 +566,26 @@ def _selftest():
     seq = [((14e-6 + k * 1e-6) % HALF) for k in range(6)]; u = None; out = []
     for v in seq: u = unwrap_next(u, v); out.append(u)
     assert np.allclose(np.diff(out), 1e-6), out
+    # unwrap with a rate (2026-10-11): ch19 at +92.8 ns/s in y, sessions 225/240/255 s apart, one missed.  Nearest-previous
+    # takes an alias (and ~1 us errors off the 240 s grid); the rate-predicted unwrap, seeded by a station rate 15 ppb off,
+    # recovers the true series, and its series rate then wins over the station rate.  A station rate within 30 ns/s of the
+    # ALIAS is refused as the seed the other way round: the series is gated against the station, never the reverse.
+    r_true = 92.8e-9; ts_ = np.cumsum([0] + [240, 225, 255, 240, 240, 480, 240, 225, 255, 240, 240, 240, 255, 225, 240, 240, 240])
+    ys = (3e-6 + r_true * ts_ + np.random.default_rng(11).normal(0, 80e-9, len(ts_))) % HALF   # own rng: the fold test below is seed-sensitive
+    u_old = None; old = []
+    for v in ys: u_old = unwrap_next(u_old, v); old.append(u_old)
+    steps, u, prev_t, new = [], None, None, []
+    for t, v in zip(ts_, ys):
+        r, src = unwrap_rate(steps, -(92.8 + 15.0))            # station rate in ppb, z sign: biased by 15
+        dt = None if prev_t is None else t - prev_t
+        un = unwrap_next(u, v, dt, r)
+        if u is not None and dt <= UNWRAP_STEP_MAX_S: steps = (steps + [(un - u) / dt])[-UNWRAP_N:]
+        u, prev_t = un, t; new.append(un)
+    truth = 3e-6 + r_true * ts_
+    e_new = np.array(new) - truth; e_old = np.array(old) - truth
+    assert np.ptp(e_new) < 1e-6 and src == "series" and abs(r - r_true) < 2e-9, (np.ptp(e_new), src, r)
+    assert np.ptp(e_old) > HALF, np.ptp(e_old)
+    assert unwrap_rate([27.7e-9] * 10, -92.8)[1] == "station"    # a series on the alias is overruled by the station rate
     # fold: per-field SNR far below the per-field gate, yet folded it is found at the right sub-sample offset; noise is refused
     step = T * fs; N = int(40.5 * step); j_true = 12345.4
     for amp, want in ((0.6, True), (0.0, False)):
