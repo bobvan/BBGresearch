@@ -51,6 +51,9 @@ transmitters, or a transmitter whose observable is not shared. ch24 is excluded 
   one 2 s fit). Only bbgnd's solver loads the smoothed series, and cvdev does not. τ < 1 h is therefore not biased low.
 - **Part of the ch19/ch33 difference is the arm's ε placement (DERIVED, Caleb).** A ~5 ppb per-fit ε error scales with
   each segment's offset from ep0: ch19 starts ~2.7 s in, giving ~19 ns in D; ch33 starts ~7.5 s in, giving ~53 ns in D.
-  - **Prediction:** placing with the ep0/ep1 mean ε, or a phase slope across both epochs, should pull ch33's short-τ
-    TDEV toward ch19's.
+  - ⚠ **Corrected the same night (Caleb): this is a SMALL part of ch33's excess.** In quadrature it is only ~1/7 of
+    ch33's 144 ns variance at 240 s (53² against 144²), so the excess is mostly something else: weaker detection,
+    multipath, or the channel's own fit.
+  - **Deployed** as the ep0/ep1 mean (deploy/2026-10-11a, 02:24Z). It should cut placement noise ~30 %, so 63 → ~62 ns
+    and 144 → ~139 ns. A null on the re-run is therefore expected, not a failed fix.
   - It is the same fix as the closure-noise item.
