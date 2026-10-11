@@ -106,3 +106,15 @@ the GOOD state (tAcc 27 ns) to the good state, and bbgld re-locked without a sle
 - It is not a property of the tAcc-1µs state.
 - The receiver's own outputs do not show it. Only the independent GNSSDO+ did.
 - Segment MadHat series at 12:15:05Z as well; the level step is ~71 ns.
+
+**Fixed-position time mode does NOT remove the per-start step (Caleb, MEASURED 2026-10-11).**
+- At 13:20Z the X20P was put in fixed mode at UFO1's surveyed position. The coordinates are not recorded here.
+- The nav → fixed switch itself moved GNSSDO+ − X20P by only +3.2 ns (+107.0 → +110.2 ns).
+- A hot reset IN fixed mode at 14:20:06Z then stepped it by **−33.6 ns**: +110.2 ns (13:21–14:20Z, sd 4.6) →
+  +76.6 ns (14:23–15:04Z, sd 4.6). Correlation with the PHC rate is 0.15, so this is not the bbgld re-lock.
+- **Series so far (GNSSDO+ − X20P):** +56.7 → +35.8 → +107.4 → +110.2 → +76.6 ns.
+- **Steps:** −20.9 (nav reset), +71.3 (nav reset), +3.2 (mode switch), −33.6 (fixed reset).
+- So the per-start bias does not come from the navigation solution; it is in the receiver's timing output. Reset #4
+  (fixed, 15:20Z) adds one more point.
+- That reset also kept bbgld down 14:20:05–14:23:13Z: the reset script waited for fixType 3, and fixed mode reports 5.
+  Segment MadHat at 14:20:05Z for a ~−34 ns level step.
