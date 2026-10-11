@@ -106,3 +106,28 @@ Same tool and logs, LOCKED from 03:53:30 to 04:31Z: 2,015 paired seconds, TM2 fl
   - G-sum must be quoted per receiver start, not as a fixture constant.
   - Anything steered to the X20P steps by the same amount at a receiver restart. That is a phase event on the scale of the
     20 ns gen-1 budget, which is why the lead segments its common-view re-run at 03:52:57Z.
+
+**Update (Caleb, 10-11 ~12:50Z): a second hot reset, from the GOOD state, stepped the X20P's edge by +71.3 ns. The bias is set per start.**
+Bob approved a second reset to test whether the step belongs to the tAcc-1µs state or to every start.
+- **Reset:** 12:15:05Z, hot, controlled.
+- **Before:** tAcc 27 ns, NAV-TIMEGPS tAcc 7 ns, NAV-TIMEUTC valid with utcStandard USNO.
+- **After:** a 3D fix within 10 s, tAcc 30 ns. The NAV-CLOCK bias re-initialized from −272 µs to +374 µs, which is the receiver clock, not the PPS.
+- **bbgld:** restarted 12:15:16Z and LOCKED at 12:15:29Z. Its PI loop pulled in the offset, from +146 ns at the first EXTINT, with applied adj up to ~+70 ppb for ~20 s.
+
+| window | GNSSDO+ − X20P | sd | TDEV(256 s) |
+|---|---|---|---|
+| 11:15–12:15:00Z (3,280 s) | +36.1 ns | 5.0 ns | 0.60 ns |
+| 12:16–12:50Z (1,851 s) | **+107.4 ns**; 5-min blocks 109.7, 106.5, 106.4, 107.7, 107.2, 107.1, 106.9 | 4.9 ns | 0.74 ns |
+
+The step is **+71.3 ns**. In G-sum's convention the series across the two resets is −56.7 → −35.8 → −107.4 ns.
+- The receiver was in the good state before and after this reset, so the 03:50Z step was not a property of the tAcc-1µs
+  state. **The X20P's PPS bias against the GNSSDO+ is re-drawn at each start**: 21 ns once and 71 ns the next time.
+- Nothing the receiver reports flags it. tAcc, NAV-TIMEGPS tAcc (7–10 ns) and accEst (30–32 ns) all read small on both sides.
+- *Measured:* the X20P was in **navigation mode** (NAV-PVT fixType 3, hAcc 0.45 m before and 1.26 m after the reset), not in
+  fixed-position time mode. NewHat's F9T is the same (fixType 3, hAcc 2.0 m, vAcc 2.8 m, read passively 10-11).
+- *Derived:* a 2–3 m position error is only ~10 ns of time, so navigation alone explains the 21 ns step more easily than the
+  71 ns one. The test is to repeat the resets in fixed-position mode at UFO1's surveyed position (the X20P is on the UFO1
+  splitter, Bob). That follows on this page.
+- **Consequence for the gen-1 budget:** one restart of a nav-mode GNSS receiver moved a BBG clock by 3.5 times the 20 ns
+  target, invisibly to every self-reported accuracy figure. A clock needs either a receiver configuration that makes the edge
+  repeatable, or a second reference (here the GNSSDO+; in the field, the broadcast arms) to see the step.
