@@ -494,6 +494,11 @@ def register_arm(name, sigma_ns, bias=True, kind="SoOP", auth="NONE", observer=N
             kf = KF[0]
             if rate and bias and rate_prior_sd:
                 i = kf.rate_index[name]; kf.P[i][i] = float(rate_prior_sd) ** 2
+            if old is not None and rate and bias:
+                # an UPGRADE: the value is kept but its variance is not -- a bias-only arm on a station drifting tens of ns/s
+                # holds whatever its last re-acquire left (NewHat 16:32Z: the first rate-arm sessions sat -152 and -99 us
+                # from it and were refused).  Widened to UPGRADE_SD, the first session places it.
+                kf.reacquire(name, 0.0, UPGRADE_SD, rate_sd=rate_prior_sd or None)
             log(f"arm {'registered' if old is None else 'UPGRADED with a tx-rate state'}: {name} ({kind}, sigma {sigma_ns} ns, "
                 f"auth {auth}{', rate' if rate and bias else ''}) from {observer}")
         kf = KF[0]
@@ -507,6 +512,7 @@ def register_arm(name, sigma_ns, bias=True, kind="SoOP", auth="NONE", observer=N
         LAST.setdefault(name, None); INNOV.setdefault(name, None)
 
 
+UPGRADE_SD = 2.0e6         # ns: the bias sd an arm gets when it is upgraded to a rate arm (see register_arm)
 MAX_OBS_AGE_S = 300.0      # an observation describing the clock more than this long ago is refused, not folded in
 
 
@@ -2803,9 +2809,15 @@ def _selftest_rate_arms():
     ku = grow_kf(kb, _A("st", 100.0, rate=True))
     assert ku is not kb and ku.bias("st") == 1239.0 and ku.rate("st") == 0.0 and "st" in ku.rate_index
     assert grow_kf(ku, _A("st", 100.0, rate=True)) is ku and grow_kf(ku, _A("st", 100.0)) is ku
+    # ...and through register_arm (the live path), the upgraded bias is WIDENED: a session 152 us away is accepted, not refused
+    kb2 = _K([_A("extint", 15.0, bias=False), _A("up", 20.0)])
+    for _ in range(600): kb2.predict(1.0); kb2.update("extint", 0.0, 15.0); kb2.update("up", 0.0, 20.0)
+    KF[0] = kb2; register_arm("up", 20.0, rate=True, rate_prior_sd=150.0, prior_sd_ns=15625.0)
+    KF[0].update("up", -152_000.0, 20.0); assert abs(KF[0].bias("up") + 152_000.0) < 100.0, KF[0].bias("up")
+    KF[0] = None; ARMINFO.pop("up", None); LAST.pop("up", None); INNOV.pop("up", None)
     print(f"  RA. rate arms: station at -92.8 ns/s -- bias-only arm refused {ref_b}x / re-acquired {acq_b}x in 8 h, rate arm "
           f"refused 0x, rate {rate_r:+.2f}; +89 ns/s switch -> refused {ref_s}x, line re-acquired {acq_s}x, rate "
-          f"{kf.rate('st'):+.1f} vs {r_end:+.1f}, bias err {err_s:+.0f} ns; upgrade keeps bias   PASS")
+          f"{kf.rate('st'):+.1f} vs {r_end:+.1f}, bias err {err_s:+.0f} ns; upgrade keeps the bias value, widened (152 us accepted)   PASS")
 
 
 def _selftest():
