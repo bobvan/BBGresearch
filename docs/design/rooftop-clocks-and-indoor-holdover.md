@@ -60,11 +60,15 @@ a separate indoor box. Whether the charter should name that box is the lead's ca
 
 ## What it means for the indoor holdover clock
 
+- **Name:** **indoor holdover clock**, adopted by Bob for now (2026-10-11; `GLOSSARY.md`).
 - **What it is:** a PTP client of the two or three rooftop clocks, plus a good holdover oscillator (OCXO or Rb) in a
   benign environment, serving PTP to the site.
 - **Buy, not build, first.** Commercial PTP grandmasters with several PTP inputs and an OCXO/Rb may already do the
-  merge-and-hold [A, not yet surveyed]. That fits Bob's buy-not-build rule. A survey is the next step if this is
-  pursued.
+  merge-and-hold. That fits Bob's buy-not-build rule. **Surveyed 2026-10-11:**
+  `docs/reference/indoor-holdover-clock-survey.md`. Only the Microchip TimeProvider 4100/4500 states a vote across
+  several PTP inputs on its datasheet, and it is sold as a backup to GNSS, so whether the vote runs with no antenna is
+  open. Timebeat claims a weighted merge, from its own site, not a datasheet. Everything else selects by BMCA or
+  priority, which catches a rooftop clock that fails loud but not one that is wrong while announcing "locked".
 - **Two detect, three resolve.** Two rooftop clocks can show that one is wrong but not which; three can outvote one.
   It is the same rule as bbgnd's.
 - **It is the independent reference HAT item 6a asks for [D].** A rooftop clock's GNSS restart step (±75 ns, unflagged
@@ -93,5 +97,3 @@ a separate indoor box. Whether the charter should name that box is the lead's ca
      topology.
    - With the cable runs intentionally different, any residual link error also stops being common to all the clocks,
      so the holdover clock can see it by comparison.
-3. **Naming.** This page calls the indoor box the "indoor holdover clock". It has no glossary term yet; one should be
-   chosen and added to `GLOSSARY.md` before it spreads.
