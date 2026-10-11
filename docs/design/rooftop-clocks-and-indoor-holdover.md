@@ -41,7 +41,7 @@ a separate indoor box. Whether the charter should name that box is the lead's ca
 2. **On a roof, what matters is the rate of temperature change, not the range [D].** A TCXO's datasheet stability over
    −40 to +85 °C covers the range. What breaks the 32 ppb per 240 s bound is a fast temperature *ramp* at the part:
    sun on and off the enclosure, a rain squall, wind gusts. Those ramp rates inside a sealed box are **not known [A]**.
-   The TMP117 on the TCXO copper records them; the FoB1 attic is the first place to measure them.
+   The TMP117 on the TCXO copper records them; FoB1 is the first place to measure them.
    - The acceptance test (HAT item 2) should add a **thermal ramp** at the enclosure, at the worst rate measured in the
      field, alongside the capture-load test.
 3. **The DNP heater pad is not a holdover feature.** It stays DNP. The only rooftop uses it might earn are a cold start

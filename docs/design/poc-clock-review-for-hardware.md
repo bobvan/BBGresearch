@@ -14,7 +14,7 @@ an LF SDR built from a TIA and a PHC-clocked ADC.
 
 ## The PoC clocks as built
 
-| | FoB0 — MadHat (timelab) | FoB1 — NewHat (an attic) | earlier: clkPoC3 |
+| | FoB0 — MadHat (timelab) | FoB1 — NewHat | earlier: clkPoC3 |
 |---|---|---|---|
 | PHC | I210-T1 card, bare crystal | I210-T1 card, bare crystal; DS3231 RTC on the HAT stack | i210 |
 | GNSS / EXTINT | ZED-X20P on USB, EXTINT marks SDP0 | ZED-F9T on USB, EXTINT marks SDP0 | ZED-X20P, with a TICC as external truth |
@@ -31,7 +31,7 @@ Sources: `measurements/2026-10-01-fob1-first-light.md`, `design/fob1-rf-chain-co
 | clkPoC3, tm2servo kp 0.704 / ki 0.256 | **5.2 ns** detrended sd by the external TICC [M] | `2026-09-19-tm2-servo-tuning-and-external-check.md` |
 | MadHat, bbgld (X20P) | phase rms **6.1–6.7 ns**; TDEV 5.4 / 3.4 / 1.1 ns at 1 / 10 / 100 s [M] | lessons, replay and §15 |
 | NewHat, bbgld (F9T), good samples | **14.5 ns rms** [M] | `2026-10-06-fob0-fob1-pn511-common-view-overnight.md` |
-| NewHat in the attic, tm2servo at the old kp 0.044 / ki 0.001 | **409 ns rms, peak ±1.4 µs** [M]; F9T accEst 11–16 ns throughout, so the receiver is cleared and the oscillator plus the loop are the problem | `2026-10-02-newhat-phc-servo-excursion-reference-cleared.md` |
+| NewHat at FoB1, tm2servo at the old kp 0.044 / ki 0.001 | **409 ns rms, peak ±1.4 µs** [M]; F9T accEst 11–16 ns throughout, so the receiver is cleared and the oscillator plus the loop are the problem | `2026-10-02-newhat-phc-servo-excursion-reference-cleared.md` |
 
 **Reading for the hardware.** The 20 ns target is met on the bench hardware with the right loop. The hardware's margin is
 thin, though: 14.5 ns at FoB1 leaves 5.5 ns for everything downstream of the PHC, including the watermark chain and the
@@ -60,7 +60,7 @@ receiver. Hardware can buy back margin on those two items.
    - **Requirement:** a hardware readback of both PEROUTs. Either an SDP-to-SDP loopback into an EXTTS, or a small counter on the HAT, so bbgld can detect loss without re-arming (RULE 2's "detect, never silently repair").
 4. **Boot ordering.**
    - igb seeds SYSTIM at 4.61 s and the DS3231 sets the system clock at 5.02 s, so the PHC seeds from stale time [M] (`reference/host-commissioning.md`).
-   - **Requirement:** the HAT RTC must be readable before igb probes, or bbgld must re-seed. Specify the RTC with that ordering in mind. Fit GNSS V_BCKP to shorten re-acquisition [D]; F9T time to a steerable sample was ~115 s in the attic [M].
+   - **Requirement:** the HAT RTC must be readable before igb probes, or bbgld must re-seed. Specify the RTC with that ordering in mind. Fit GNSS V_BCKP to shorten re-acquisition [D]; F9T time to a steerable sample was ~115 s at FoB1 [M].
 5. **Power and RFI.**
    - Only a negotiated 5 V / 5 A supply lifts the Pi 5's USB budget to 1.6 A; below that it is 600 mA.
    - On a 3 A supply, brownouts reset the i226 and silently un-armed PEROUTs (Caleb, `host-commissioning.md`).
