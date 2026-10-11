@@ -7,8 +7,15 @@ https://claude.ai/artifact/153KAy7hK7Y2H14LzdK8Ci**
 
 bbgnd's cache on gt (`~/.cache/bbgnd/{NewHat,MadHat}-obs-rtcm.csv`) holds every pn511 session from both clocks.
 
-- **Span:** 10-08 20:48Z → 10-11 01:55Z, ~53 h. It starts after the callback-timed sample-0 fix and NANO1's real
-  antenna. It ends at NewHat's glitch-correction deploy, which steps NewHat's PHC ~7 ns.
+- **Span:** 10-08 20:48Z → **10-10 16:15Z, 43.5 h, 514 common slots per channel**. It starts after the callback-timed
+  sample-0 fix and NANO1's real antenna.
+  ⚠ **CORRECTED 2026-10-11 ~11:50Z (the lead).** This line said "→ 10-11 01:55Z, ~53 h, ending at NewHat's
+  glitch-correction deploy". That was wrong: `tools/cvdev.py` hard-codes T1 = 1791648900 = **10-10 16:15Z**, and every
+  number on this page came from that run (re-computed: ch19 ADEV 4.52e-10 and TDEV 62.6 ns at 240 s, n = 510).
+  By luck the real end sits 30 min before MadHat began free-running (10-10 16:44:39Z,
+  `2026-10-11-madhat-x20p-tacc-1us-free-run.md`). Run to 01:55Z, the span includes 9 h of free-run, which gives 33
+  wrapped steps and a ch19 TDEV of ~730 ns at 240 s. So the published numbers stand, but the stated span and its reason
+  did not.
 - **Series:** for each channel, **D = y_NewHat − y_MadHat** per 240 s slot.
 - **D includes:** NewHat's PHC − MadHat's PHC, plus per-site receive terms, plus a geometry constant.
 - **D is not a free-running clock.** Both PHCs are GNSS-steered, so the deviations are **link noise plus the
@@ -67,3 +74,49 @@ detector, ±10 Hz MAD against a 50 Hz step. Until then it is left out of these c
   - **Deployed** as the ep0/ep1 mean (deploy/2026-10-11a, 02:24Z). It should cut placement noise ~30 %, so 63 → ~62 ns
     and 144 → ~139 ns. A null on the re-run is therefore expected, not a failed fix.
   - It is the same fix as the closure-noise item.
+
+## Post-reset span, 10-11 03:53Z → 11:39Z (MEASURED, 7.8 h)
+
+Re-run with `bbgnd_dev.common_view` and `deviations`, the same estimators bbgnd's `/deviations` page uses, on bbgnd's
+cache.
+- **Start:** after MadHat's X20P hot reset and re-lock (03:52:57Z). That reset is a ~21 ns phase event for MadHat
+  (Caleb), so this span is NOT spliced to the one above.
+- **Also in effect on both hosts:** the ε fix (ep0/ep1 mean, 10-11 02:24Z); on NewHat, the glitch correction (01:55Z).
+- **Not in this span:** NewHat's 11:00Z F9T-reset timer. It did not act (0 strays in the prior 1800 s), so there is no
+  phase event at 11:00Z.
+- **Coverage:** 116 of 116 slots common on every channel, 0 unwrap steps.
+
+| channel | rate, ns/s (site medians) | ADEV 240 s | TDEV 240 s | TDEV 24 min | TDEV 56 min | TDEV 88 min |
+|---|---|---|---|---|---|---|
+| ch19 post | +92.76 (+27.63 / +27.68 wrapped) | 4.03e-10 | 55.8 ns | 21.4 ns | 13.3 ns | 21.0 ns |
+| ch19 pre (above) | +92.87 | 4.52e-10 | 62.6 ns | 26.0 ns | 22.1 ns | 20.6 ns |
+| ch33 post | +22.84 | 6.94e-10 | 96.2 ns | 38.6 ns | 35.9 ns | 51.6 ns |
+| ch33 pre (above) | +22.79 | 1.04e-09 | 143.5 ns | 58.8 ns | 53.0 ns | 50.5 ns |
+| **ch24 post** | **+78.98** (+13.85 / +13.90 wrapped) | 5.30e-10 | 73.4 ns | 28.3 ns | 23.1 ns | 34.2 ns |
+
+TDEV at 88 min rests on only 72 terms (46 at 140 min). Read the long-τ post figures as bounded, not measured.
+
+**What changed, and what that does not establish:**
+- **ch33 improved most at short τ:** TDEV −33 % at 240 s and at 24 min. The ε fix predicted only a ~30 % cut in
+  placement noise and ~5 ns on these curves, because placement is ~1/7 of ch33's variance (Caleb). So the ε fix does
+  not explain this on its own.
+- **ch19 moved less:** −11 % at 240 s.
+- **Confound:** the post span is one night (03:53–11:39Z = 22:53–06:39 CDT), while the pre span is 43.5 h of
+  mixed day and night. A night-only span is a different condition (traffic, temperature, multipath). Attributing the
+  gain to the ε fix needs a daytime post-fix span. The level comparison of ch19 at 56 min (13 vs 22 ns) is also on
+  88 vs 458 terms.
+- **ch24 is common in this span.** Both sites agree on its wrapped rate to 0.05 ns/s, D has no steps, and sd is
+  95 ns. So ch24 stayed in one reference state for the whole 7.8 h.
+- **The ch24 alias was checked against an independent rate,** per CLAUDE.md's wrapped-rate row. The in-session
+  `station_rate_ppb` medians are −67 (NewHat) and −81 (MadHat) ppb. With y's sign convention (ch19: −80/−95 ppb ↔ +92.8
+  ns/s), that selects +79, not +13.9 or −51.2. That is the station's ~−90 ppb state (Survey).
+- **The level of D can't be compared with the pre span.** Post means are ch19 −5793, ch33 +4044 ns; pre means are
+  −5766 and +4091. Between the two spans: NewHat's glitch correction (~7 ns), the ε fix, and MadHat's ~21 ns reset
+  step. ch19 moved −27 ns and ch33 −47 ns; these are not separable here.
+
+
+**bbgnd's live `/deviations` page splices across the reset.** It drops sessions where a clock was not GNSS-good, so
+MadHat's free-run is excluded. But it joins the good stretches on either side, here 10-10 11:41–16:44Z and 10-11
+03:53Z onward, across MadHat's ~21 ns reset step. Over the last 24 h it shows ch19 4.8e-10 / 66 ns at 240 s, slightly
+worse than either span alone. Queued fix: treat every gap in a clock's GNSS-good history as a segment boundary, and
+compute deviations per segment.
