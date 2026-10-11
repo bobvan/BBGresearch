@@ -138,6 +138,14 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
    - **The same rule for every PEROUT destination:** each destination (EXTINT, injector PPS coax, comb coax, the
      readback counter) hangs off **its own** buffer output, each source-terminated. The injector legs especially get
      their own drivers.
+   - **A receiver restart can step the clock's time by tens of ns** (Caleb, change notice 2026-10-11: a hot reset of
+     MadHat's ZED-X20P stepped its time against GPS by ~+73 ns, preliminary, because the receiver's PPS bias changed
+     across the reset [M, preliminary]). For the HAT [D]:
+     - put the GNSS module's **RESET_N and its power under software control**, so every restart is commanded and
+       **logged**, never silent;
+     - keep **V_BCKP** powered, so restarts are warm;
+     - and expose the module's **TIMEPULSE / time-pulse bias** state, so bbgld can mark a restart as an event that may
+       move phase, and re-evaluate it rather than average across it.
    - **Acceptance [D]:** on the assembled HAT, the TIM-TM2 `count` steps **+1 on ≥ 99.9 % of seconds**, and the falling
      edge sits at −500 ms, with **no −8 ns population**. That is the same per-sample discriminator that found the fault.
      Run it with the injector connected **and** disconnected; the result must not change (RULE 2's invariance).
