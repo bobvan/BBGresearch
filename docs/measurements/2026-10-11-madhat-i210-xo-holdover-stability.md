@@ -131,3 +131,33 @@ The step is **+71.3 ns**. In G-sum's convention the series across the two resets
 - **Consequence for the gen-1 budget:** one restart of a nav-mode GNSS receiver moved a BBG clock by 3.5 times the 20 ns
   target, invisibly to every self-reported accuracy figure. A clock needs either a receiver configuration that makes the edge
   repeatable, or a second reference (here the GNSSDO+; in the field, the broadcast arms) to see the step.
+
+**Update (Caleb, 10-11 ~16:15Z): fixed-position time mode does NOT remove the per-start step. Two fixed-mode hot resets stepped the edge −33.6 and +74.1 ns.**
+At 13:20Z the X20P was put in fixed time mode at UFO1's surveyed ARP (CFG-TMODE MODE=2, ECEF, ACC 10 mm, RAM+BBR; the
+coordinates stay out of the repo). Readback matched, and NAV-PVT went to fixType 5 within seconds. Two hot, controlled
+resets followed (CFG-RST navBbrMask 0x0000, resetMode 0x01), each with bbgld stopped around it. Same method as above:
+`tools/edgediff.py`, PHC cancelled, post windows starting 60 s after the reset.
+
+| event | GNSSDO+ − X20P before | after | step | after: sd / TDEV(256 s) / corr with PHC rate |
+|---|---|---|---|---|
+| 13:20Z switch nav → fixed (no restart) | +107.0 ns | +110.2 ns | **+3.2 ns** | — |
+| 14:20:05Z hot reset #3, fixed | +110.2 ns | **+76.6 ns** (14:21–15:05Z, n 2,218; 5-min blocks 79.2, 76.0, 76.6, 76.4, 75.9, 76.4, 76.8, 76.2) | **−33.6 ns** | 4.6 ns / 0.54 ns / 0.15 |
+| 15:20:05Z hot reset #4, fixed | +76.6 ns (14:24–15:20Z, n 2,983) | **+150.7 ns** (15:21–16:10Z, n 2,596; 5-min blocks 149.7–151.3) | **+74.1 ns** | 4.5 ns / 0.31 ns / 0.10 |
+
+- *Measured:* fixType 5 held through both resets (reset #4: fixType 5, tAcc 22 ns 10 s after the reset). bbgld was down
+  15:20:05–15:20:16Z for reset #4; reset #3 kept it down until 14:23:13Z because the script's break waited for fixType 3
+  (fixed before reset #4).
+- *Measured:* the two post-reset offsets are flat from their first 5-min block; corr with the PHC rate ≤ 0.15, so neither is
+  a servo pull-in.
+- In G-sum's convention the X20P's per-start series is now **−56.7 → −35.8 → −107.4 (−110.2 fixed) → −76.6 → −150.7 ns**:
+  five starts, a 115 ns range, steps of 20.9, 71.3, 33.6 and 74.1 ns, and sd ≈ 45 ns over the five values. The position
+  solution is not the cause: switching to the surveyed position moved the edge 3.2 ns, and resets with the position held
+  moved it as much as resets in navigation mode did.
+- Nothing the receiver reports flags it. tAcc read 22 ns on both sides of reset #4, NAV-TIMEGPS tAcc 2 ns before it.
+- *Assumed, untested:* the mechanism is inside the receiver's start-up, e.g. how it aligns its timepulse to its clock at
+  init. The NAV-CLOCK bias re-initializes at every reset (−294 µs before reset #4), but that is the receiver clock and the PPS
+  is corrected for it, so it is a candidate, not an explanation.
+- **Consequence:** an X20P (ZED-X20P, firmware as on MadHat 10-11, hot reset) cannot serve as a repeatable absolute reference
+  across starts at the 20 ns gen-1 target, in either mode. Every X20P start is a phase event of order ±75 ns for anything
+  steered to it, and G-sum must be quoted per start. Whether a timing receiver (the F9T) does the same is the open test.
+- The X20P has been left in fixed mode (RAM+BBR; MODE=0 undoes it).
