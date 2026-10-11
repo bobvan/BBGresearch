@@ -262,6 +262,12 @@ class Executive:
         if "survey_weight" in p: p["survey_weight"] = {to_mode(k): v for k, v in p["survey_weight"].items()}
         self.policy = {**DEFAULT_POLICY, **p}; self._pol_mtime = mt
         log(f"executive: policy reloaded from {self.policy_path}: {sorted(p)}")
+        if p.get("kf_q_freq") is not None:
+            # per-host clock model (2026-10-11): the crystal's RWFM measured from its own locked applied frequency -- NewHat
+            # 8-23 ppb^2/s, MadHat 1-4 -- where bbgkf's 3.0 came from one indoor i210.  Read by the main KF and the shadows.
+            import bbgkf as _bk
+            _bk.Q_FREQ = float(p["kf_q_freq"]); log(f"executive: KF clock model Q_FREQ = {_bk.Q_FREQ} ppb^2/s (host policy)")
+        return True
         return True
 
     def _go(self, phase, reason, now):
@@ -1587,10 +1593,14 @@ class ShadowBank:
                     rr.append((name, z - PLANT_GAIN * dI, sig, age))
                 if not rr: continue
                 self._advance(sh, now)
+                moved = None
+                g0 = sum(k.gated.values())
                 try:
-                    k.update_joint(rr, shared); sh["used"] += len(rr)
+                    v, _ = k.update_joint(rr, shared); ng = sum(k.gated.values()) - g0
+                    sh["used"] += len(rr) - ng; sh["refused"] += ng
                 except (GatedObservation, ZeroDivisionError):
-                    sh["refused"] += len(rr)
+                    v = []; sh["refused"] += len(rr)
+                self._write_upd(now, sh, rr, v, moved)
         elif kind == "truth":
             _, t, ph = ev
             for sh in self.shadows:
@@ -1611,6 +1621,17 @@ class ShadowBank:
             if new: self.fh.write("t,shadow,age_s,shadow_phase_ns,shadow_sd_ns,gnss_phase_ns,err_ns,used,refused\n")
         self.fh.write(f"{t:.1f},{sh['id']},{t - sh['t0']:.0f},{est:.1f},{sd:.1f},{ph:.1f},{est - ph:.1f},{sh['used']},{sh['refused']}\n")
         self.fh.flush()
+
+    def _write_upd(self, t, sh, rr, v, moved):
+        """Per shadow update: what it was fed and what it did -- so the next incident can be REPLAYED, not reconstructed."""
+        if self.dir is None: return
+        fn = os.path.join(self.dir, f"shadowkf-upd-{time.strftime('%Y%m%d', time.gmtime(t))}.csv"); new = not os.path.exists(fn)
+        with open(fn, "a") as f:
+            if new: f.write("t,shadow,age_s,arms,z_adj_ns,age_obs_s,innov_ns,moved_ns,x0_ns,x1_ppb,phase_sd_ns\n")
+            k = sh["kf"]
+            f.write(f"{t:.1f},{sh['id']},{t - sh['t0']:.0f},{'|'.join(r[0] for r in rr)},{'|'.join(f'{r[1]:.0f}' for r in rr)},"
+                    f"{'|'.join(f'{r[3]:.0f}' for r in rr)},{'|'.join(f'{x:.0f}' for x in (v or []))},"
+                    f"{'' if moved is None else f'{moved:.0f}'},{k.x[0]:.1f},{k.x[1]:.3f},{k.phase_sd:.1f}\n")
 
     def snapshot(self):
         now = time.time()
@@ -3134,8 +3155,10 @@ def _selftest_shadow_kf():
                 if bank.shadows and k % 10 == 0:
                     est, _ = bank.phase_at(bank.shadows[0], t); errs.append((k, est - ph, ph))
             bank.fh.close()
-            rows = open(os.path.join(d, os.listdir(d)[0])).read().splitlines()
+            fn = [x for x in os.listdir(d) if x.startswith("shadowkf-2")][0]
+            rows = open(os.path.join(d, fn)).read().splitlines()
             assert rows[0].startswith("t,shadow,age_s") and len(rows) > 100, rows[:2]
+            assert any(x.startswith("shadowkf-upd-") for x in os.listdir(d))
             sh = bank.shadows[0]; assert sh["refused"] == 0 and sh["used"] == 49, (sh["used"], sh["refused"])   # gp never counted
             out[case] = errs
         A, B = out["A"], out["B"]
@@ -3147,8 +3170,51 @@ def _selftest_shadow_kf():
         print(f"  RK. shadow KFs, observations 40 s stale: steering moves the PHC {min(p for _, _, p in A)/1000:+.1f} us, shadow tracks "
               f"it to {arms_:.0f} ns rms; an XO jump hidden by GNSS steering shows {bmax:.0f} ns in the blind shadow (not 0: no GNSS "
               f"leak) and recovers to {blate:.0f} ns rms; GNSS arm never used   PASS")
+        # (C) MadHat 21:24-21:32Z 10-11, as it happened: one arm's field count slips by one field (+5930 ns) AFTER the shadow
+        # spawned, then a 70 ppb crystal BURST (hidden by GNSS steering) widens the shadow's gate.  Three arms, 40 s stale.
+        # A 180 s observation gap during the burst (MadHat's radio busy with its other items) lets the shadow's phase sd grow
+        # until the 5-sigma gate would admit the slip.  The peer check must keep it out; without it the shadow runs away.
+        rng = random.Random(9)
+        kf = _K([_A("extint", 15.0, bias=False)] + [_A(f"c{i}", 150.0) for i in range(3)]); KF[0] = kf
+        for i in range(3): ARMINFO[f"c{i}"] = {"auth": "NONE"}
+        for k in range(1200):
+            kf.predict(1.0); kf.update("extint", rng.gauss(0, 15), 15.0)
+            if k % 30 == 0: kf.update_joint([(f"c{i}", 1000.0 * i + rng.gauss(0, 150), 150.0, 0.0) for i in range(3)], 0.0)
+        bank = ShadowBank(every_s=1e9, max_s=1e9, log_s=10.0); bank.dir = tempfile.mkdtemp()
+        g = PLANT_GAIN; f0 = 28000.0; ph = 0.0; hist_ph = {}; errsC = []
+        for k in range(2400):
+            t = 2.0e9 + k; burst = 70.0 * min(1.0, max(0.0, (k - 600) / 40.0))
+            D = g * (f0 + burst); f = D / g; ph += D - g * f; hist_ph[k] = ph
+            bank.ctl(t, f); bank.edge(t, t, ph, k == 0, f)
+            if k % 30 == 15 and k >= 40 and not (600 <= k < 780):     # a 180 s pn511 gap during the burst (MadHat's radio was busy)
+                bank.obs([(f"c{i}", hist_ph[k - 40] + 1000.0 * i + (5930.0 if (i == 0 and k >= 300) else 0.0) + rng.gauss(0, 150),
+                           150.0, 40.0) for i in range(3)], 0.0, t)
+            while not bank.q.empty(): bank.handle(bank.q.get())
+            if k % 10 == 0: errsC.append((k, bank.phase_at(bank.shadows[0], t)[0] - ph))
+        cpeak = max(abs(e) for k, e in errsC if 600 <= k < 900); clate = rms([e for k, e in errsC if k >= 1800])
+        assert clate < 400, (cpeak, clate)
+        print(f"      C. a field slip on one arm, then a 70 ppb burst hidden by steering across a 180 s gap: the blind shadow peaks "
+              f"{cpeak:.0f} ns (the burst over the gap, ~12.6 us, is what any blind clock shows) and comes back to {clate:.0f} ns rms   PASS")
+        # the peer check itself, constructed both ways: three arms on a wide prior, one a field (5.93 us) off its peers
+        for on in (True, False):
+            import bbgkf as _bk
+            keep = _bk.PEER_MAX_NS
+            if not on: _bk.PEER_MAX_NS = 1e12
+            try:
+                kp = _K([_A("extint", 15.0, bias=False)] + [_A(f"p{i}", 100.0) for i in range(3)])
+                for i in range(3):
+                    j = kp.tx_index[f"p{i}"]; kp.P[j][j] = 1.0; j = kp.path_index[f"p{i}"]; kp.P[j][j] = 1.0
+                kp.P[0][0] = 5000.0 ** 2
+                kp.update_joint([("p0", 5930.0, 100.0, 0.0), ("p1", 0.0, 100.0, 0.0), ("p2", 0.0, 100.0, 0.0)], 0.0)
+                if on: assert abs(kp.x[0]) < 200 and kp.gated.get("p0") == 1, (kp.x[0], kp.gated)
+                else: assert kp.x[0] > 1000, kp.x[0]
+            finally:
+                _bk.PEER_MAX_NS = keep
+        print("      peer check: an arm a field off its two peers is dropped (phase unmoved); with the check off it pulls the "
+              "phase > 1 us   PASS")
     finally:
         KF[0] = saved; ARMINFO.pop("gp", None); ARMINFO.pop("b1", None)
+        for i in range(3): ARMINFO.pop(f"c{i}", None)
 
 
 def _selftest_hold_avg():

@@ -134,6 +134,7 @@ class Arm:
 
 
 GATE_SIGMAS = 5.0
+PEER_MAX_NS = 2000.0      # a session item this far from its peers' median innovation is dropped (update_joint)
 
 
 class GatedObservation(Exception):
@@ -317,6 +318,19 @@ class BBGKalman:
                 self._H_arm(H, name, a_)
             Hs.append(H); zs.append(float(z)); ages.append(a_)
             own.append((float(sig) if sig is not None else arm.sigma_ns) ** 2)
+        # PEER CONSISTENCY, before the gate (2026-10-11, measured on MadHat): one SigClock's field count slipped by one field
+        # (+5.93 us = T_field mod 15.625 us) while its session peers did not move.  With EXTINT up the gate caught it; in the
+        # rolling shadow KFs a crystal burst had widened the phase sd to 1.26 us, so the 5-sigma gate let it through and three
+        # shadows ran away together (+77 us).  An item more than PEER_MAX_NS from the MEDIAN of its session's innovations is
+        # dropped whatever the gate's width: several arms seeing one clock do not disagree by microseconds.
+        if k >= 3:
+            v0 = [zs[i] - sum(Hs[i][c] * x[c] for c in range(n)) for i in range(k)]
+            med = sorted(v0)[k // 2]
+            out = [i for i in range(k) if abs(v0[i] - med) > PEER_MAX_NS]
+            if out and len(out) < k - 1:
+                for i in out:
+                    self.gated[items[i][0]] = self.gated.get(items[i][0], 0) + 1; self.gated_last[items[i][0]] = v0[i]
+                return self.update_joint([it for i, it in enumerate(items) if i not in out], shared_sd_ns)
         sh = float(shared_sd_ns or 0.0) ** 2
         R = [[(own[i] if i == j else 0.0) + sh + Q_PHASE * min(ages[i], ages[j]) + Q_FREQ * min(ages[i], ages[j]) ** 3 / 3.0
               for j in range(k)] for i in range(k)]
