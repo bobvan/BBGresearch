@@ -1,7 +1,14 @@
 """Common-view ADEV/TDEV between two BBG clocks from bbgnd's pn511 cache (2026-10-11, the lead). Per channel: D = y_NewHat - y_MadHat per 240 s slot, station drift removed with the UNALIASED rate times the start-time difference, unwrapped slot to slot, then gap-aware overlapping ADEV and m-averaged TDEV. Rates and span are hard-coded for the first run; see docs/measurements/2026-10-11-fob0-fob1-common-view-deviations.md."""
 import csv,statistics as S,math,json,time
 H=15625.0; wrap=lambda x:(x+H/2)%H-H/2
-C="/home/bob/.cache/bbgnd/"; T0,T1=1791492480.0,1791648900.0
+C="/home/bob/.cache/bbgnd/"
+import sys,calendar
+# span: argv ISO times (UTC); the default is the published run, 10-08 20:48Z -> 10-10 16:15Z.  It was hard-coded, and the
+# hard-code is what let the page mislabel its span as ending 10-11 01:55Z (2026-10-11).  Rates below are per this span.
+_iso=lambda s: float(calendar.timegm(time.strptime(s,"%Y-%m-%dT%H:%M:%SZ")))
+T0=_iso(sys.argv[1]) if len(sys.argv)>1 else 1791492480.0
+T1=_iso(sys.argv[2]) if len(sys.argv)>2 else 1791648900.0
+print("span", time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime(T0)), "->", time.strftime("%Y-%m-%dT%H:%M:%SZ",time.gmtime(T1)), f"({(T1-T0)/3600:.1f} h)")
 RATE={"19":92.85,"24":None,"33":22.82}
 def load(site):
     d={}
