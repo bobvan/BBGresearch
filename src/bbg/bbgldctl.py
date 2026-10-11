@@ -8,6 +8,10 @@
         # the request interface (Caleb): operating point under the caller's control, handle and lock held by bbgld,
         # file + sidecar paths printed as the captures land
   bbgldctl subscribe                                # print every capture-ready event until Ctrl-C
+  bbgldctl gnss status                              # GNSS observe-only window state
+  bbgldctl gnss observe-only --for 3600 --tag tt-c12-B   # a local GNSS outage by construction: EXTINT measured, not applied;
+                                                    # the expiry is MANDATORY and is the safety (max 2 days)
+  bbgldctl gnss restore                             # end the window now
 """
 import argparse, json, os, socket, sys
 
@@ -37,7 +41,12 @@ def main():
     q = sub.add_parser("request"); q.add_argument("radio"); q.add_argument("--tunes", required=True); q.add_argument("--nsamp", type=int, default=1 << 20)
     q.add_argument("--gain", type=float, default=29.7); q.add_argument("--rate", type=float, default=2.048e6); q.add_argument("--cls", default="calibration"); q.add_argument("--who", default=os.environ.get("USER", "?"))
     sub.add_parser("subscribe")
+    g = sub.add_parser("gnss"); g.add_argument("action", choices=("status", "observe-only", "restore"))
+    g.add_argument("--for", dest="for_s", type=float); g.add_argument("--until", type=float, help="unix seconds")
+    g.add_argument("--tag", default=""); g.add_argument("--who", default=os.environ.get("USER", "?"))
     a = ap.parse_args()
+    if a.cmd == "gnss" and a.action == "observe-only" and a.for_s is None and a.until is None:
+        sys.exit("gnss observe-only needs --for or --until (the expiry is the safety)")
     c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); c.connect(a.sock); f = c.makefile("r", encoding="utf-8")
     def send(m): c.sendall((json.dumps(m) + "\n").encode())
     if a.cmd == "status":
@@ -58,6 +67,14 @@ def main():
                 if n >= len(tunes): break
             elif "ctl" in m: print(line.strip())
         return
+    if a.cmd == "gnss":
+        m = {"op": "gnss", "who": a.who}
+        if a.action == "observe-only":
+            m.update(observe_only=True, tag=a.tag, **({"for_s": a.for_s} if a.for_s is not None else {"until": a.until}))
+        elif a.action == "restore":
+            m["observe_only"] = False
+        send({"ctl": m}); r = f.readline().strip(); print(r)
+        sys.exit(0 if json.loads(r).get("ctl", {}).get("ok") else 1)
     if a.cmd == "subscribe":
         send({"subscribe": {"all": True}})
         for line in f: print(line.strip())

@@ -299,6 +299,9 @@ class Executive:
         if cu is not None and now < cu and (cf is None or now >= cf):
             self._go("CALIBRATING", f"policy calibrate_until {p.get('calibrate_until')}: PHC free-runs, EXTINT measured not applied", now)
             return self.mode
+        if gnss_withheld(now):
+            self._go("HOLDOVER", f"GNSS observe-only (tag {WITHHOLD['tag']}): a local outage by construction, EXTINT measured not applied", now)
+            return self.mode
         if self.mode == "STARTING":
             if have_extint:
                 self._go("ACQUIRING", "first valid EXTINT", now)
@@ -538,6 +541,9 @@ def observe(name, z_ns, sigma_ns=None, t=None, t_obs=None):
         raise ValueError(f"observation for {name} is {age:.0f} s old (> {MAX_OBS_AGE_S:.0f} s): refused")
     if name != "extint" and _slew_refuses(now if t_obs is None else float(t_obs)):
         return None, None
+    if gnss_withheld(now) and gnss_arm(name):
+        WITHHOLD["gnss_arm_refused"] = WITHHOLD.get("gnss_arm_refused", 0) + 1
+        return None, None
     with LOCK:
         kf = KF[0]
         if not any(a.name == name for a in kf.arms):
@@ -611,6 +617,7 @@ def observe_joint(items, shared_sd_ns):
             raise ValueError(f"observation set includes {o['arm']} {age:.0f} s old (> {MAX_OBS_AGE_S:.0f} s): refused")
         rows.append((o["arm"], float(o["z_ns"]), o.get("sigma_ns"), max(0.0, age)))
     rows = [r for r, o in zip(rows, items) if not _slew_refuses(now if o.get("t_obs") is None else float(o["t_obs"]))]
+    if gnss_withheld(now): rows = [r for r in rows if not gnss_arm(r[0])]
     tdesc = {o["arm"]: (now if o.get("t_obs") is None else float(o["t_obs"])) for o in items}
     if not rows: return None, None
     with LOCK:
@@ -747,6 +754,8 @@ class ObserverServer:
                     self.observers[name]["last_msg"] = time.time()
                 elif "subscribe" in m:
                     self.conns[cid]["subscribe"] = True
+                elif "ctl" in m and isinstance(m["ctl"], dict) and m["ctl"].get("op") == "gnss":
+                    self._reply(cid, {"ctl": gnss_ctl(m["ctl"])})
                 elif "request" in m or "ctl" in m:
                     if self.manager is None:
                         self._reply(cid, {"ctl": {"ok": False, "error": "no radio manager running (bbgld started without --radios)"}})
@@ -1332,6 +1341,7 @@ def snapshot_all(kf, ex, obs_server, steering, hsd, rank, src):
         STATE["arms"] = arms
         STATE["holdover"] = {"horizon_s": HORIZON_S, "phase_sd_ns": hsd}
         STATE["queue"] = rank
+        STATE["gnss"] = {"observe_only": gnss_withheld(now), **{k: WITHHOLD[k] for k in ("until", "since", "tag", "who", "ended", "why_ended")}}
         STATE["mode"] = ex.snapshot(); STATE["phase"] = STATE["mode"]; STATE["phc_regime"] = {"id": regime_id(), **REGIME}   # "phase" = back-compat alias for older readers
         STATE["observers"] = obs_server.snapshot() if obs_server else []
         hl = []
@@ -1416,6 +1426,91 @@ def kf_loop(serial, fake, ex, obs_server, steering, ckpt):
 EDGES = collections.deque(maxlen=64)   # arrival times of EXTINT samples, for the edges-per-second health figure
 GOOD = collections.deque(maxlen=15)    # recently ACCEPTED EXTINT phases, ns -- the outlier gate's reference
 GATE = {"rejects": 0, "consecutive": 0, "pending": collections.deque(maxlen=60), "last": None}
+
+# GNSS OBSERVE-ONLY (Bob, 2026-10-11: continuous time-transfer tests).  A RUNTIME toggle, set over the socket with a
+# MANDATORY expiry, under which the clock behaves exactly as in a local GNSS outage -- executive HOLDOVER, servo integral
+# held, EXTINT neither steering nor entering the KF, so phase comes only from the broadcast arms -- while EXTINT is still
+# MEASURED and written to the shadow log as truth.  The expiry is the safety: an orchestrator that dies, or a lost ssh,
+# leaves the clock back on GNSS at 'until'; a bbgld restart also clears it (it is never persisted).  bbgnd sees the
+# heartbeat mode HOLDOVER and drops this clock from the SigNetCorr, as it would in a real outage.
+WITHHOLD = {"until": None, "since": None, "who": None, "tag": None, "ended": None, "why_ended": None}
+GNSS_MAX_WITHHOLD_S = 2 * 86400.0
+SHADOW = {"dir": None, "day": None, "fh": None}
+
+
+def gnss_withheld(now=None):
+    """True while an observe-only window is open; ends it (and says so) at its expiry."""
+    u = WITHHOLD["until"]
+    if u is None: return False
+    now = time.time() if now is None else now
+    if now >= u:
+        _withhold_end("expired", now); return False
+    return True
+
+
+def _withhold_end(why, now):
+    log(f"GNSS observe-only ENDED ({why}) after {now - (WITHHOLD['since'] or now):.0f} s, tag {WITHHOLD['tag']}: EXTINT applied again")
+    WITHHOLD.update(until=None, ended=now, why_ended=why)
+    # the gate's reference is from before the outage; the PHC free-ran since, so start the gate afresh (a µs offset is the
+    # outage's result, not a jump) -- the executive then re-acquires through RECOVERING / the slew bands as on any return
+    GOOD.clear(); GATE.update(consecutive=0); GATE["pending"].clear()
+    bump_regime(f"GNSS observe-only ended ({why})")
+
+
+def gnss_arm(name):
+    """An arm that is itself GNSS (MadHat's gnssdo-pps: a separate GNSS receiver's PPS on an EXTTS pin, auth 'GNSS ...').
+    In observe-only it is refused like EXTINT: a local outage takes every receiver at the site, and an arm left in would
+    keep the clock on GNSS while the test reported broadcast-only performance."""
+    return str(ARMINFO.get(name, {}).get("auth", "")).upper().startswith("GNSS")
+
+
+def gnss_ctl(c, now=None):
+    """ctl op 'gnss': {"observe_only": true, "for_s"|"until", "tag", "who"} opens a window; {"observe_only": false} ends one;
+    neither = status.  A window needs an expiry and is capped at GNSS_MAX_WITHHOLD_S; refused while CALIBRATING (that
+    window is already a free-run with its own purpose)."""
+    now = time.time() if now is None else now
+    if c.get("observe_only") is True:
+        until = c.get("until"); fs = c.get("for_s")
+        if until is None and fs is None:
+            return {"ok": False, "op": "gnss", "error": "observe_only needs an expiry: for_s or until"}
+        until = float(until) if until is not None else now + float(fs)
+        if until <= now: return {"ok": False, "op": "gnss", "error": "expiry is in the past"}
+        if until - now > GNSS_MAX_WITHHOLD_S:
+            return {"ok": False, "op": "gnss", "error": f"window longer than {GNSS_MAX_WITHHOLD_S:.0f} s"}
+        ex = EXEC[0]
+        if ex is not None and ex.mode == "CALIBRATING":
+            return {"ok": False, "op": "gnss", "error": "refused: the executive is CALIBRATING"}
+        opening = WITHHOLD["until"] is None
+        WITHHOLD.update(until=until, who=str(c.get("who", "?")), tag=str(c.get("tag", "")))
+        if opening:
+            WITHHOLD["since"] = now; bump_regime(f"GNSS observe-only start ({WITHHOLD['tag']})")
+        log(f"GNSS observe-only {'STARTED' if opening else 'EXTENDED'} by {WITHHOLD['who']} tag {WITHHOLD['tag']} until "
+            f"{time.strftime('%H:%M:%SZ', time.gmtime(until))}: EXTINT measured, not applied")
+    elif c.get("observe_only") is False and gnss_withheld(now):
+        _withhold_end(f"ended by {c.get('who', '?')}", now)
+    on = gnss_withheld(now)
+    return {"ok": True, "op": "gnss", "observe_only": on, **{k: WITHHOLD[k] for k in ("until", "since", "tag", "who", "ended", "why_ended")}}
+
+
+def shadow_write(t_edge, ph, acc, ok, mode, kf_ph, kf_sd, wh):
+    """One line per EXTINT edge, every mode: the GNSS truth beside the KF's PREDICTED phase for the same instant (read
+    BEFORE this edge is folded in).  In observe-only, kf_phase - phase is the BBG clock's time error from broadcast alone;
+    phase itself is the free-running XO's.  Daily files beside the checkpoint."""
+    if SHADOW["dir"] is None: return
+    day = time.strftime("%Y%m%d", time.gmtime(t_edge))
+    line = (f"{t_edge:.3f},{ph},{acc},{int(bool(ok))},{'' if kf_ph is None else f'{kf_ph:.1f}'},"
+            f"{'' if kf_sd is None else f'{kf_sd:.1f}'},{mode},{int(wh)},{WITHHOLD['tag'] if wh else ''},{regime_id()}\n")
+    def _w():
+        try:
+            if SHADOW["day"] != day:
+                if SHADOW["fh"] is not None: SHADOW["fh"].close()
+                fn = os.path.join(SHADOW["dir"], f"gnss-shadow-{day}.csv"); new = not os.path.exists(fn)
+                SHADOW["fh"] = open(fn, "a"); SHADOW["day"] = day
+                if new: SHADOW["fh"].write("t_edge,phase_ns,accest_ns,ok,kf_phase_ns,kf_phase_sd_ns,exec_mode,observe_only,tag,phc_regime\n")
+            SHADOW["fh"].write(line); SHADOW["fh"].flush()
+        except Exception as e:
+            log(f"shadow log fault: {e}"); SHADOW["dir"] = None
+    _disk(_w)
 
 
 def _med(xs):
@@ -1651,7 +1746,13 @@ def _extint_sample(ph, acc, ok, ex, steering, lat=None, raw=None):
         STEP["discarded"] += 1; ok = False
     alts = (_cmd_displacement(t_edge),) if SLEW_AWARE else None
     adopted = False
-    verdict = extint_gate(float(ph), alts=alts, jump_n=pol.get("jump_override_n") or 30) if ok else "squelched"
+    wh = gnss_withheld(now)
+    if ok:
+        with LOCK:
+            k = KF[0]
+            kf_ph = None if k is None else k.x[0] - k.x[1] * (now - t_edge); kf_sd = None if k is None else k.phase_sd
+        shadow_write(t_edge, ph, acc, ok, ex.mode, kf_ph, kf_sd, wh)
+    verdict = "withheld" if wh else (extint_gate(float(ph), alts=alts, jump_n=pol.get("jump_override_n") or 30) if ok else "squelched")
     if verdict == "jump" and int(pol.get("jump_override_n") or 0) > 0:
         # OVERRIDE: n consecutive rejects that agree with each other are the clock's real phase, not outliers.  Adopt it:
         # the gate's reference becomes the run that was being rejected, and the bands below re-acquire it.
@@ -1664,7 +1765,10 @@ def _extint_sample(ph, acc, ok, ex, steering, lat=None, raw=None):
                 STATE["loop"]["state"] = "ok"; STATE["loop"]["last_error"] = None
             STATE["loop"]["adopted"] = STATE["loop"].get("adopted", 0) + 1
         verdict, adopted = "ok", True
-    if verdict != "ok" and ok:
+    if verdict == "withheld":
+        if steering is not None:
+            applied = steering.on_extint(0.0, False)          # an outage: hold the integral, exactly as HOLDOVER does
+    elif verdict != "ok" and ok:
         with LOCK:
             L = STATE["loop"]; L["gate_rejects"] = GATE["rejects"]
             if verdict == "jump":
@@ -2022,7 +2126,7 @@ def main():
         lp = a.extint_log or os.path.join(os.path.dirname(a.checkpoint), time.strftime("extint-%Y%m%dT%H%M%SZ.csv", time.gmtime()))
         try:
             if DISKW[0] is None: DISKW[0] = DiskWriter()
-            os.makedirs(os.path.dirname(lp), exist_ok=True); EXTLOG[0] = open(lp, "a")
+            os.makedirs(os.path.dirname(lp), exist_ok=True); EXTLOG[0] = open(lp, "a"); SHADOW["dir"] = os.path.dirname(lp)
             EXTLOG[0].write("# t_unix,phase_ns,accest_ns,ok,applied_ppb,innov_ns,innov_sigma_ns,exec_mode,edges_per_s,tm2_latency_ms,tm2_flags,tm2_count,tm2_wn,tm2_tow_ms,phase_reported_ns,fall_minus_rise_ns,glitch,glitch_delta_ns  code=" + prov + "\n")
             TM2RAW[0] = open(os.path.join(os.path.dirname(lp), time.strftime("tm2raw-%Y%m%dT%H%M%SZ.log", time.gmtime())), "a")
             TM2RAW[0].write("# unix_read_time ubx_frame_hex (every UBX-TIM-TM2 bbgld accepted as a new rising edge)  code=" + prov + "\n")
@@ -2770,6 +2874,55 @@ def _selftest_extint_glitch():
         GLITCH.clear(); GLITCH.update(saved)
 
 
+def _selftest_observe_only():
+    """OO. GNSS observe-only, each branch made to fire.  The ctl refuses a window with no expiry, one over the cap, and one
+    while CALIBRATING.  Inside a window the executive is HOLDOVER although EXTINT is fresh; an EXTINT edge reaches the shadow
+    log as truth (observe_only=1, the KF's prediction beside it) but NOT the KF and NOT the servo (held, allowed=False), and
+    LAST['extint'] does not move.  At expiry the window ends by itself, the gate restarts empty, and the next edge is folded
+    in and moves the executive out of HOLDOVER."""
+    import tempfile
+    from bbgkf import BBGKalman as _K, Arm as _A
+    saved = (dict(WITHHOLD), dict(SHADOW), EXEC[0], KF[0], dict(LAST), list(GOOD))
+    class _St:
+        slewing = False
+        def __init__(self): self.calls = []
+        def on_extint(self, ph, allowed, *a): self.calls.append((ph, allowed)); return 0.0
+    try:
+        ex = Executive(now=0.0); EXEC[0] = ex
+        assert not gnss_ctl({"observe_only": True}, now=1000.0)["ok"]
+        assert not gnss_ctl({"observe_only": True, "for_s": 3 * 86400}, now=1000.0)["ok"]
+        ex.mode = "CALIBRATING"; assert not gnss_ctl({"observe_only": True, "for_s": 60}, now=1000.0)["ok"]; ex.mode = "LOCKED"
+        r = gnss_ctl({"observe_only": True, "for_s": 100, "tag": "st", "who": "selftest"}, now=1000.0)
+        assert r["ok"] and r["observe_only"] and ex.step(1001.0, 0.5) == "HOLDOVER" and not ex.may_steer()
+        assert ex.step(1050.0, 0.5) == "HOLDOVER"
+        assert ex.step(1101.0, 0.5) == "RECOVERING" and WITHHOLD["until"] is None and WITHHOLD["why_ended"] == "expired"
+        # the sample path, on real time
+        d = tempfile.mkdtemp(); SHADOW.update(dir=d, day=None, fh=None)
+        kf = _K([_A("extint", 15.0, bias=False)]); KF[0] = kf; LAST["extint"] = 123.0
+        ex2 = Executive(now=time.time()); ex2.mode = "LOCKED"; st = _St()
+        gnss_ctl({"observe_only": True, "for_s": 30, "tag": "st2"})
+        x0 = list(kf.x)
+        _extint_sample(2500, 20, True, ex2, st)
+        assert kf.x == x0 and LAST["extint"] == 123.0 and st.calls[-1] == (0.0, False), (kf.x, LAST["extint"], st.calls)
+        # a GNSS arm (gnssdo-pps) is refused in observe-only; a broadcast arm is folded in
+        KF[0] = kf = grow_kf(grow_kf(kf, _A("gpps", 5.0)), _A("bcast", 100.0))
+        ARMINFO["gpps"] = {"auth": "GNSS (separate receiver)"}; ARMINFO["bcast"] = {"auth": "NONE"}
+        xg = list(kf.x); assert observe("gpps", 40.0, 5.0) == (None, None) and kf.x == xg
+        y, _ = observe("bcast", 40.0, 100.0); assert y is not None and kf.x != xg
+        ARMINFO.pop("gpps", None); ARMINFO.pop("bcast", None); x0 = list(kf.x)
+        r = gnss_ctl({"observe_only": False, "who": "selftest"}); assert r["ok"] and not r["observe_only"] and len(GOOD) == 0
+        _extint_sample(2500, 20, True, ex2, st)
+        assert kf.x != x0 and LAST["extint"] != 123.0
+        SHADOW["fh"].close()
+        rows = open(os.path.join(d, os.listdir(d)[0])).read().splitlines()
+        assert rows[0].startswith("t_edge,") and rows[1].split(",")[7] == "1" and rows[1].split(",")[8] == "st2" and rows[2].split(",")[7] == "0", rows
+        print("  OO. GNSS observe-only: no-expiry / over-cap / CALIBRATING refused; HOLDOVER with fresh EXTINT; edge -> shadow log "
+              "(truth + KF prediction), not KF, servo held; GNSS arm refused, broadcast arm used; expiry ends it, gate restarts, next edge folded in   PASS")
+    finally:
+        WITHHOLD.clear(); WITHHOLD.update(saved[0]); SHADOW.clear(); SHADOW.update(saved[1]); EXEC[0], KF[0] = saved[2], saved[3]
+        LAST.clear(); LAST.update(saved[4]); GOOD.clear(); GOOD.extend(saved[5])
+
+
 def _selftest_rate_arms():
     """RA. A station drifting at -92.8 ns/s (ch19 as measured 10-11) observed every 240 s with EXTINT pinning phase: a bias-only
     arm is refused and re-acquired over and over (the journal's pattern); a RATE arm is never refused and learns the rate.
@@ -2821,6 +2974,7 @@ def _selftest_rate_arms():
 
 
 def _selftest():
+    _selftest_observe_only()
     _selftest_rate_arms()
     _selftest_extint_glitch()
     _selftest_bands_override()
