@@ -22,7 +22,7 @@ Bob's words, given in Hardy's session and relayed to the lead:
 | Board partition | **Two boards, and this was always the intention.** An **injector board** carries every low-level signal. A **Pi HAT** carries the digital and power circuitry. |
 | HAT outline | A classic HAT (about 65 mm) had no room for the connectors and PoE. The HAT therefore borrows **TimeHAT's physical form** (the *TimeHAT* is Time Appliances' i226 Pi 5 HAT, https://www.tindie.com/products/timeappliances/timehat-i226-nic-with-pps-inout-for-rpi5/ — not to be confused with the lab host *TimeHat*, which is a Pi 5 built with one): it rides about 18 mm above the Pi and overhangs the magjack and USB jacks to a length of **89 mm**. Two digital boards were discussed briefly before the overhanging HAT, and the overhanging HAT replaced that idea. |
 | LF SDR | **The TIA plus an ADC clocked from the PHC.** It is a board-level front end, not a separate receiver product. |
-| Sites | FoB1 is a remote site (an unconditioned indoor space). FoB0 is the timelab, mostly bench work, with antennas usually outside; one is currently inside and may move to an unconditioned indoor space. |
+| Sites | FoB1 is an attic. FoB0 is the timelab, mostly bench work, with antennas usually outside; one is currently inside and may move to an attic. |
 
 **How these decisions relate to the existing pages:**
 - `board-outline-and-enclosure.md` (2026-09-07) says it *"supersedes the two-board hat stack split"*. The split it means is the **two-digital-board** stack (NIC board + BBG board). It is not the injector/HAT split, which stands. The page's "one digital board" and Bob's "two boards" are therefore consistent.
