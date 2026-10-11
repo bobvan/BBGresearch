@@ -25,6 +25,9 @@ import numpy as np
 
 H = 15625.0                                   # ns, the comb's half-period cell
 SLOT = 240.0                                  # s
+# From this session start on, bbgad@pn511 places with its OWN causal smoothed eps (bbgad_pn511.smoothed_eps, 2026-10-11), so
+# 'smooth' must not re-smooth: a median of already-smoothed values only adds its lag (~3.5 ppb, ~28 ns on ch33).
+UPSTREAM_EPS_SMOOTH_T = 1791722400.0          # 2026-10-11 12:40:00Z (deploy/2026-10-11c)
 
 
 def wrap(v):
@@ -58,9 +61,10 @@ def load(path, prep="raw", train_slots=None):
         if len(chans) >= 2:                    # ep1 index: one segment stride after the last ATSC segment
             sl, sp = float(R[chans[-1]]["sU"]), float(R[chans[-2]]["sU"]); sB = sl + (sl - sp)
         out[s] = {}
+        upstream = float(any_r["t_session_start"]) >= UPSTREAM_EPS_SMOOTH_T
         for ch, r in R.items():
             y = float(r["y_ns"]); sA = float(r["sA"]); sU = float(r["sU"]); dt = (sU - sA) / 2.048e6
-            if prep == "smooth":
+            if prep == "smooth" and not upstream:
                 y -= (e_raw - e_sm) * dt
             elif prep == "closure" and r.get("closure_ns") and sB:
                 y -= (sU - sA) / (sB - sA) * (float(r["closure_ns"]) - cmed)
