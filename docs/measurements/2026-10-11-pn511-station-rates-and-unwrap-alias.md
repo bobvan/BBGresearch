@@ -110,8 +110,13 @@ with EXTINT pinning phase at 0, σ 150 ns, `tx_q` 1 ns²/s.
   - ch24 was fine (−79.09 ± 0.24).
   - On ch19 and ch33 the first session was refused (−152 / −99 µs). The second fell just inside a gate widened by the
     rate's own uncertainty over 240 s, and the KF put the whole bias error into the RATE: −427 and −436 ns/s.
-  - Those arms are now refused, and the line re-acquire is expected to correct them. That is the live test of that path;
-    the result is to be recorded here.
+  - Those arms were refused, and the LINE re-acquire corrected them, the first live firing of that path:
+    - ch33 at 17:16:24Z, ten refusals on a line with spread 62 ns, slope +413.5 ns/s, rate set to −22.94 ns/s;
+    - ch19 at 17:20:24Z, spread 77 ns, slope +334.1, rate −92.94.
+  - Both were accepted afterwards: innovations −13 and +74 ns at ~17:30Z. ch24 stayed accepted throughout at −78.95 ±
+    0.12.
+  - ch19's rate sd still read 24 ns/s after the re-acquire, because `reacquire` keeps the LARGER of the old and new
+    variance. That errs wide and shrinks with observations.
   - 11g widens the bias on upgrade, so the bias absorbs that error and the rate does not.
   - **Lesson:** never pair a tight stale state with a wide new one that the same observation can move; widen together.
 
