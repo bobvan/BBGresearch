@@ -32,3 +32,19 @@ same order as the drift TM2 implies.
   deviations page).
 - **What I did:** nothing to the receiver or the bound overnight. The X20P itself claims 1 µs, and trusting it would
   contradict the source-trust principle. It is Bob's call in the morning.
+
+## Additions the same night
+
+**The X20P's timing is still fine at ns scale (MEASURED, Caleb's check).** bbgld kept logging the squelched TM2
+samples. Over 30,960 free-run seconds their second differences have median 0.0 and robust sd **10.4 ns** (101 over
+200 ns). The 1 µs `tAcc` therefore looks like a receiver bookkeeping state, not a real timing error.
+
+**MadHat's PHC drifted 267 ns/s against the X20P** over 8.8 h: the i210 XO under a held frequency. That series can be
+ADEV'd directly as a free-run record, with NANO1's ε track as a second witness.
+
+**What the free-run invalidates (Survey, Caleb).**
+- **Every MadHat ε-scaled quantity**, i.e. station_rate and pilot frequency. The PHC shift moves the comb-derived ε
+  by ~240 ppb.
+- Cutting at 16:44Z, the FoB0/FoB1 ch24 state agreement rises from 93 % to **99.6 %** (516/518).
+- **f_m does NOT change** (Caleb): it is set by the applied adj, so comb structure, masks and epochs stay valid in
+  PHC time.
