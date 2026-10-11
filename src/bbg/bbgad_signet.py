@@ -25,7 +25,7 @@ import argparse, collections, csv, json, math, os, socket, statistics, sys, thre
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import rtcm1313 as R
 
-VERSION = "2026-10-11-epsmooth"
+VERSION = "2026-10-11-session"
 H = 15625.0
 GPS_EPOCH_UNIX, GPS_UTC = 315964800, 18
 GOOD = ("LOCKED", "ACQUIRING", "STEADY", "ACQUIRE")   # executive modes steering from GNSS (old names: bbgld before 06m)
@@ -194,7 +194,7 @@ class Arm:
 
 
 def follow(a, arm):
-    """Tail the pn511-obs log; group rows by slot; hand each completed session to the arm and its output to bbgld."""
+    """Tail the pn511-obs log; group rows by session (t_session_start); hand each completed session to the arm and its output to bbgld."""
     sock = [None]; announced = set()
 
     def send(m):
@@ -228,7 +228,9 @@ def follow(a, arm):
                     if not r: continue
                     d = dict(zip(header, r))
                     if d.get("detected") == "1" and d.get("epoch_ok", "1") in ("1", ""):
-                        pending[d["slot240"]].append(d); seen_t[d["slot240"]] = time.time()
+                        # grouped by SESSION, not by 240 s slot (2026-10-11): pn511 may now run several sessions per slot
+                        key = d.get("t_session_start") or d["slot240"]
+                        pending[key].append(d); seen_t[key] = time.time()
             for slot in [s for s, t in seen_t.items() if time.time() - t > 20]:
                 rows = pending.pop(slot, []); seen_t.pop(slot)
                 msgs, logs = arm.session(rows, bbgld_state(a.state_url))

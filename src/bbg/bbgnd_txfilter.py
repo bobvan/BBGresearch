@@ -20,7 +20,7 @@ likelihood); the test span never informs them.
     bbgnd_txfilter.py run --site FoB0=fob0.csv --site FoB1=fob1.csv --ref FoB1 --withhold FoB0 --train 50 --prep raw
     bbgnd_txfilter.py --selftest
 """
-import argparse, csv, math, sys
+import argparse, csv, math, os, sys
 import numpy as np
 
 H = 15625.0                                   # ns, the comb's half-period cell
@@ -59,9 +59,14 @@ def load(path, prep="raw", train_slots=None):
     this segment's share of the session closure minus its TRAINING median).  Both measured to help in-sample (2026-10-06);
     Caleb's caution: closure interpolation is partly fitted to the residual it is judged on, so it is reported separately."""
     rows = [r for r in csv.DictReader(open(path)) if r.get("detected") == "1" and r.get("epoch_ok", "1") in ("1", "")]
-    by = {}
+    by = {}; t_of = {}
     for r in rows:
-        by.setdefault(int(r["slot240"]), {})[int(r["channel"])] = r
+        # ONE session per slot, the EARLIEST (2026-10-11): pn511 may run several sessions per 240 s slot, and the earliest is
+        # the grid-aligned one both sites capture together (bbgnd's OBS reader keeps the first per slot too)
+        s, t = int(r["slot240"]), float(r["t_session_start"])
+        if s in t_of and t > t_of[s] + 1.0: continue
+        if s in t_of and t < t_of[s] - 1.0: by[s] = {}
+        t_of[s] = min(t, t_of.get(s, t)); by.setdefault(s, {})[int(r["channel"])] = r
     slots = sorted(by)
     out = {}
     eps_hist = []
@@ -266,7 +271,24 @@ def fit_params(data, ref, held, train, omega0):
     return best[1], best[2]
 
 
+def _selftest_one_session_per_slot():
+    """Two sessions in one 240 s slot (pn511 at a 30 s cadence, 2026-10-11): load keeps the EARLIEST whole session, in either
+    file order -- the grid-aligned one both sites capture together."""
+    import tempfile
+    cols = ["t_session_start", "slot240", "channel", "detected", "epoch_ok", "y_ns", "sA", "sU", "eps_ppb", "closure_ns"]
+    s = 7464000; base = s * 240
+    def row(t, ch, y): return {"t_session_start": t, "slot240": s, "channel": ch, "detected": 1, "epoch_ok": 1, "y_ns": y,
+                               "sA": 0, "sU": 1000, "eps_ppb": 0, "closure_ns": ""}
+    early, late = [row(base + 3, 19, 111), row(base + 3, 24, 222)], [row(base + 33, 19, 999), row(base + 33, 24, 888)]
+    for order in (early + late, late + early):
+        with tempfile.NamedTemporaryFile("w", delete=False, suffix=".csv", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=cols); w.writeheader(); w.writerows(order)
+        out = load(f.name); os.unlink(f.name)
+        assert out[s][19] == 111 and out[s][24] == 222, out
+
+
 def _selftest():
+    _selftest_one_session_per_slot()
     rng = np.random.default_rng(11)
     om = {19: 92.46, 24: 78.93, 33: 22.85}; b0 = {19: 5929.0, 24: 7485.0, 33: 5641.0}
     N = 140; th = {c: rng.uniform(0, H) for c in om}; data = {"FoB0": {}, "FoB1": {}}
