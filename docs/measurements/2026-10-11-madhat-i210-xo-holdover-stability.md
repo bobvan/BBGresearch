@@ -161,3 +161,15 @@ resets followed (CFG-RST navBbrMask 0x0000, resetMode 0x01), each with bbgld sto
   across starts at the 20 ns gen-1 target, in either mode. Every X20P start is a phase event of order ±75 ns for anything
   steered to it, and G-sum must be quoted per start. Whether a timing receiver (the F9T) does the same is the open test.
 - The X20P has been left in fixed mode (RAM+BBR; MODE=0 undoes it).
+
+**Update (Caleb, 10-11 ~16:40Z): the F9T reset test cannot be measured at FoB1, so it moves to FoB0.**
+Bob approved the same reset test on NewHat's F9T. Before running it I checked what could resolve a 20–70 ns step there, where
+there is no GNSSDO+:
+- *Measured:* **common-view D** (NewHat − MadHat pn511, step + line fit over ±1 h, 120 s guard), tested against MadHat's four
+  known X20P steps. Step uncertainty is ±37 ns on ch19 and ±54–92 ns on ch33, from a per-session residual of 50 ns (ch19) and
+  70–120 ns (ch33). It read the known +71.3 ns step at 12:15Z as +5.8 ± 36 ns.
+- *Measured:* **XO bridge** (fit the free-running PHC's phase before the gap and predict after it), simulated on this page's
+  8.8 h series. The error is 110 ns rms at a 3 s gap, 180 ns at 10 s and 410 ns at 30 s. Reset #4's 29 s bbgld outage drifted
+  ~240 ns, consistent with that.
+- **Decision (Bob, via the lead):** put an F9T on the UFO1 splitter at FoB0 and measure it edge by edge against the GNSSDO+, like
+  the X20P. Bob will connect it. Nothing was done on NewHat.
