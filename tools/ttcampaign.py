@@ -79,7 +79,10 @@ class Campaign:
 
     def log(self, **ev):
         ev = {"t": round(self.now(), 1), "utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.now())), **ev}
-        print(json.dumps(ev), flush=True)
+        try:
+            print(json.dumps(ev), flush=True)
+        except (BrokenPipeError, OSError):
+            pass        # a dead stdout (a killed tee) must never stop the restore that follows a SIGTERM (2026-10-11)
         if self.log_path:
             os.makedirs(os.path.dirname(self.log_path) or ".", exist_ok=True)
             with open(self.log_path, "a") as f: f.write(json.dumps(ev) + "\n")
