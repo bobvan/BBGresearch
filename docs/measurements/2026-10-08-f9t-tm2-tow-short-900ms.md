@@ -784,3 +784,28 @@ The cold days cluster within 1.1 °C, and the gap to the first warm day is 1.7 �
 because the servo drives what it sees to zero. pn511 common view can: both sites time the same ch19/24/33 stations,
 so the step should appear in the cross-site station-phase difference at 01:55Z 10-11. The noise is marginal, ~100 ns
 per session averaged over hours.
+
+**Registered additions (PePPAR, before any cold/10 ms morning).**
+
+**A fourth outcome for the cold/10 ms cell:** strays at a magnitude that is **neither +10 nor +100 ms**. The magnitude
+would then track something other than TP1's width or its old value. It is written down now so it cannot be
+reinterpreted afterwards.
+
+**The common-view check is under-powered.** At ~100 ns per session and ~45 samples an hour, the step estimate's σ is:
+
+| hours per side | σ | step SNR |
+|---|---|---|
+| 4 | 10.5 ns | 0.7 |
+| 36 | 3.5 ns | 2 |
+| 78 | 2.4 ns | 3 |
+
+Windows that long span the diurnal thermal term, so block differencing would alias drift into the step. **Method if
+it is attempted:**
+1. Fit drift (linear or diurnal) plus a step at the known t₀ as parameters, and report the drift–step covariance.
+2. Run the same fit at placebo t₀ where nothing happened. That gives a measured false-positive rate.
+
+A cheaper outside-loop confirmation may come from PePPAR's bench (a 60 ps TICC), if PiFace shows the same sub-tick
+population. That is Bob's hardware and schedule.
+
+**The glitch-delta alarm (to add)** should log and continue, never revert to uncorrected. Reverting reinstates the
+full p·Δ bias.
