@@ -120,7 +120,7 @@ class Campaign:
             i = self.intervals[k % len(self.intervals)]
             for name, held, dur in phases(i, self.a, self.b):
                 if self.stop: break
-                tag = f"tt{k:04d}-{name}-{i}"
+                tag = f"tt{k:04d}-{name}-{i:.0f}"
                 self.log(ev="phase", cycle=k, phase=name, i=i, tag=tag)
                 if held is None:
                     self.wait(dur)

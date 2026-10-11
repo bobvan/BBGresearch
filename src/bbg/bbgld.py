@@ -379,6 +379,7 @@ def rival_steerers(ps_text, self_pid=None):
 
 
 PLANT_GAIN = 0.9945        # ns/s of phase per ppb of adjfine (measured); the slew's drift trim needs it
+HOLD_AVG_S = 300.0         # the hold frequency is the APPLIED frequency averaged over this long (see Steering.on_extint)
 SLEW_TRIM_ALPHA = 0.2      # per-sample weight of the slew's drift estimate
 
 
@@ -422,6 +423,16 @@ class Steering:
         ph = float(ph_ns)
         self.last_off = 0.0
         if not allowed:
+            # HOLD AT THE AVERAGE APPLIED FREQUENCY (2026-10-11, measured on MadHat's first observe-only window, 18:29:36Z).
+            # The integral is not the frequency the clock was running at: at kp/ki 0.4/0.08 it carries EXTINT noise, and the
+            # applied frequency wandered 28,309..28,357 ppb in the 5 min before the hold.  The integral froze at 28,345.6,
+            # ~18 ppb above the 5-min mean, so the PHC ran ~18 ns/s away, and the KF -- which has no control input -- never
+            # heard of it.  The applied frequency averaged over HOLD_AVG_S in the PI regime IS the frequency that held the
+            # phase at zero; hold there, and resume the PI from it (bumpless).  Set once, on the transition into the hold.
+            if getattr(self, "_allowed", True) and getattr(self, "f_avg", None) is not None:
+                self.servo.reset(self.f_avg)
+                log(f"steering: hold at the {HOLD_AVG_S:.0f} s average applied frequency {self.f_avg:+.2f} ppb")
+            self._allowed = False
             self.applied = self.servo.hold_freq()
             self._slew_prev = None
         elif slew_ppb and abs(ph) > reacquire_ns:
@@ -462,6 +473,10 @@ class Steering:
             self._slew_prev = None
             self.applied = self.servo.update(ph, 1.0)
             self.slewing = False
+            fa = getattr(self, "f_avg", None)
+            self.f_avg = self.applied if fa is None else fa + (self.applied - fa) / HOLD_AVG_S
+        self._allowed = bool(allowed)
+        if getattr(self, "slewing", False): self.f_avg = None          # a slew's frequencies are commands, not the clock's; re-learn after
         self.phc.set_freq_ppb(self.applied)
         # EVERY write is recorded here, the one place the PHC frequency is set (2026-10-07 12:20Z MadHat: the ticker's
         # HOLD path wrote the hold frequency without recording it, so the history kept integrating +100 ppm and the gate
@@ -2923,6 +2938,33 @@ def _selftest_observe_only():
         LAST.clear(); LAST.update(saved[4]); GOOD.clear(); GOOD.extend(saved[5])
 
 
+def _selftest_hold_avg():
+    """HA. The hold frequency: a PI at the live gains (0.4/0.08) locked to a clock needing +28,330 ppb, EXTINT noise 12 ns
+    rms, then steering withdrawn.  Holding the INTEGRAL (the old rule) leaves an error of the integral's own noise; holding
+    the 300 s average applied frequency must be several times closer, over 40 seeds -- and the PI must resume from it."""
+    import random
+    from tm2servo import PIServo
+    class _Phc:
+        def __init__(self): self.f = 0.0
+        def set_freq_ppb(self, f): self.f = f
+        def get_freq_ppb(self): return self.f
+    F = 28330.0; errs = {"integral": [], "average": []}
+    for seed in range(40):
+        for rule in ("integral", "average"):
+            rng = random.Random(seed); st = Steering.__new__(Steering); st.phc = _Phc(); st.servo = PIServo(0.4, 0.08, initial_freq=F + 30)
+            st.applied = F + 30; st.slew_trim = 0.0; phase = 0.0
+            for k in range(2400):
+                phase += PLANT_GAIN * (F - st.applied)
+                st.on_extint(phase + rng.gauss(0, 12.0), True)
+            if rule == "integral": st.f_avg = None
+            st.on_extint(0.0, False)
+            errs[rule].append(st.applied - F)
+    rms = {k: math.sqrt(sum(e * e for e in v) / len(v)) for k, v in errs.items()}
+    assert rms["average"] < rms["integral"] / 3, rms
+    print(f"  HA. hold frequency at 0.4/0.08, 12 ns EXTINT noise: integral hold {rms['integral']:.1f} ppb rms from the true "
+          f"frequency, {HOLD_AVG_S:.0f} s average applied {rms['average']:.2f} ppb   PASS")
+
+
 def _selftest_rate_arms():
     """RA. A station drifting at -92.8 ns/s (ch19 as measured 10-11) observed every 240 s with EXTINT pinning phase: a bias-only
     arm is refused and re-acquired over and over (the journal's pattern); a RATE arm is never refused and learns the rate.
@@ -2974,6 +3016,7 @@ def _selftest_rate_arms():
 
 
 def _selftest():
+    _selftest_hold_avg()
     _selftest_observe_only()
     _selftest_rate_arms()
     _selftest_extint_glitch()
