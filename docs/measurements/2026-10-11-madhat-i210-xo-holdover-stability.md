@@ -47,3 +47,5 @@ the second differences show no µs-scale disturbance, so the tAcc state looks li
 against an independent reference**. MadHat's `gnssdo-pps` arm (GNSSDO+ PPS on SDP2) measured the same PHC throughout. It is not
 logged as a CSV; its observations are in bbgld's journal and KF. The PHC drift against the GNSSDO+ over the same window is the
 cross-check that would make this X20P-independent.
+
+**Update (lead, 10-11): the cross-check is NOT recoverable for this window.** bbgad@extts logs only its start banner, never per-observation offsets. Its ±20 µs gate is centred on the KF phase, so at 267 ns/s every GNSSDO+ edge fell outside it within ~75 s and was dropped unrecorded: a CLAUDE.md "a gate is DATA" violation, in exactly the window where the data would have settled whether the X20P's tAcc 1 µs was real. Queued: bbgad@extts to log every raw EXTTS offset, gated or not. A live one-point check (PHC − GNSSDO+ against the X20P's ~9 ms) waits for Bob. bbgld's own KF and slew history already index EXTINT by edge time (since deploy 10-07), so the arrival-index trap above affects offline TM2 analyses, not steering.
