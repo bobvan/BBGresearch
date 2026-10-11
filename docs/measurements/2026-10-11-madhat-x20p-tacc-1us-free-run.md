@@ -98,3 +98,11 @@ before, +35.8 ns after (03:53:30–04:31Z, 2,015 pairs, sd 5.0 ns, TDEV 0.73 ns 
 to the X20P, **the reset is a ~21 ns phase event for MadHat against GPS**. Segment any MadHat series at 03:52:57Z; do not
 splice across it. The cause is open: either the tAcc state carried the 21 ns, or the bias changes at every receiver
 start. Caleb's record is on `papers/calibration-writeup` (8682607, 3002e25).
+
+**Second hot reset, 2026-10-11 12:15:05Z (Caleb, MEASURED; 2a5f663 on `papers/calibration-writeup`).** This one was from
+the GOOD state (tAcc 27 ns) to the good state, and bbgld re-locked without a slew. GNSSDO+ − X20P went from **+36.1 ns**
+(11:15–12:15Z, sd 5.0 ns) to **+107.4 ns** (12:16–12:50Z, sd 4.9 ns): a **+71.3 ns step**.
+- So the X20P's PPS bias is a **per-start quantity**: −56.7 → −35.8 → −107.4 ns in G-sum convention over two starts.
+- It is not a property of the tAcc-1µs state.
+- The receiver's own outputs do not show it. Only the independent GNSSDO+ did.
+- Segment MadHat series at 12:15:05Z as well; the level step is ~71 ns.
