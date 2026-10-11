@@ -48,3 +48,15 @@ ADEV'd directly as a free-run record, with NANO1's ε track as a second witness.
 - Cutting at 16:44Z, the FoB0/FoB1 ch24 state agreement rises from 93 % to **99.6 %** (516/518).
 - **f_m does NOT change** (Caleb): it is set by the applied adj, so comb structure, masks and epochs stay valid in
   PHC time.
+
+## X20P-independent check, 2026-10-11 ~02:45Z (MEASURED)
+
+`bbgad@extts` now logs every raw EXTTS edge (deploy/2026-10-11b). Its gate is ±20 µs of a whole PHC second, so during
+the free-run every GNSSDO+ edge had been counted as a stray and discarded.
+
+**The first logged GNSSDO+ rising edge sits −9,388,841 ns from the PHC second** (PHC 1791686752 TAI). The X20P's TM2
+phase extrapolated to the same instant at 290 ns/s is **~9,388,365 ns**. The two GNSS references therefore agree on
+MadHat's PHC offset to **~0.5 µs**, including their normal cable/receiver bias, which is not known here.
+
+So the X20P's `tAcc` of ~1 µs is **not** a µs-level timing error, and Caleb's free-run result holds against an
+independent reference.
