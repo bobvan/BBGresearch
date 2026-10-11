@@ -1359,7 +1359,7 @@ def snapshot_all(kf, ex, obs_server, steering, hsd, rank, src):
         STATE["arms"] = arms
         STATE["holdover"] = {"horizon_s": HORIZON_S, "phase_sd_ns": hsd}
         STATE["queue"] = rank
-        STATE["shadow_kf"] = SHADOWS.snapshot()
+        STATE["shadow_kf"] = SHADOWS.snapshot(); STATE["reprice_s"] = REPRICE.get("last_s")
         STATE["gnss"] = {"observe_only": gnss_withheld(now), **{k: WITHHOLD[k] for k in ("until", "since", "tag", "who", "ended", "why_ended")}}
         STATE["mode"] = ex.snapshot(); STATE["phase"] = STATE["mode"]; STATE["phc_regime"] = {"id": regime_id(), **REGIME}   # "phase" = back-compat alias for older readers
         STATE["observers"] = obs_server.snapshot() if obs_server else []
@@ -1409,7 +1409,10 @@ def kf_loop(serial, fake, ex, obs_server, steering, ckpt):
                 hsd[0], rank[0] = h, r; REPRICE["last_s"] = time.time() - t0
             except Exception as e:
                 log(f"repricer fault: {type(e).__name__}: {e}")
-            time.sleep(5.0)
+            # PACED BY ITS OWN COST (2026-10-11): every 5 s it took 58-80 % of a core on both Pis once the KF grew to ~40 states
+            # (rate arms, signet on NewHat; the pricing is ~cubic in states), contending for the GIL with the timing path.
+            # The queue it feeds does not need a 5 s refresh.
+            time.sleep(max(30.0, 10.0 * (REPRICE.get("last_s") or 0.0)))
 
     threading.Thread(target=repricer, daemon=True).start()
 
@@ -1975,8 +1978,13 @@ def _extint_sample(ph, acc, ok, ex, steering, lat=None, raw=None):
     if ok and verdict == "ok": SLEW["last"] = (t_edge, float(ph), _cmd_displacement(t_edge))
     if steering is not None:
         SHADOWS.ctl(now, getattr(steering, "applied", None))
+        # the spawn reference is the 300 s AVERAGE applied frequency, not this second's (2026-10-11, NewHat's first shadow drifted
+        # ~-2.8 ns/s): the KF's frequency state describes the clock under the average, and this second's value carries the PI's
+        # proportional noise -- the same mistake as holding the frozen integral
+        fa = getattr(steering, "f_avg", None)
         SHADOWS.edge(now, t_edge, ph if ok else None,
-                     ex.mode == "LOCKED" and not wh and verdict == "ok" and not getattr(steering, "slewing", False), getattr(steering, "applied", None))
+                     ex.mode == "LOCKED" and not wh and verdict == "ok" and not getattr(steering, "slewing", False),
+                     fa if fa is not None else getattr(steering, "applied", None))
     if steering is not None:
         sl = bool(getattr(steering, "slewing", False))
         if sl and not SLEW["active"]:
