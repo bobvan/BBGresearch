@@ -43,3 +43,7 @@ is not yet validated against anything independent.
 - MadHat's ε slope of 1.4.
 - Survey's within-site ch24 step (+94.0 / +94.6 ppb from station_rate against 89.1–89.2 ns/s from the unwrapped phase slope). A
   per-site additive term cancels in a within-site step, so that one needs a scale term. This page does not explain it.
+  **RESOLVED (Survey, via the lead, a670f3c): no scale term is needed.** The paired pilot differential (ch24 − ch19 and ch24 − ch33,
+  same site and session, so ε cancels exactly) gives +89.1 ± 0.2 ppb at both sites, which equals the phase slope. The ~94–95 came
+  from per-state medians taken in different hours, i.e. this page's hourly ε wander. That station_rate's ~94 step has the same
+  cause is plausible but untested.
