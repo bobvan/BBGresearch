@@ -27,8 +27,12 @@ Marks: **[M]** measured, **[D]** derived, **[A]** assumed.
     That figure assumed the noise-averaging regime, and we are not in it.
   - Near the knee, a second rotation buys almost nothing.
   - The bigger lever is a second SDR tracking an **ATSC pilot carrier continuously**. It turns the transmitter's frequency
-    into the clock's flywheel and reaches OCXO-class error with a TCXO or worse. This is **[D]**, and it depends on the
-    queued pilot frequency arm.
+    into the clock's flywheel. This is **[D]**, and it depends on the queued pilot frequency arm.
+  - ⚠ **CORRECTED 2026-10-12 (Survey's numbers, item 3 below):** this bullet said the flywheel "reaches OCXO-class error
+    with a TCXO or worse". That rested on an X310 figure. On one RTL-SDR with today's comb correction, the absolute
+    pilot chain measures ~2e-10 at 10–80 s, which is **at the knee**: about 23 ns, TCXO-benign class, not OCXO class.
+    The transmitters themselves bound at ≲ 3e-11 at 240 s, so the cost is in the receiver chain, and improving that
+    chain is how to reach the floor.
 
 ## The model [D]
 
@@ -163,6 +167,24 @@ or the shadow plant captures part of its load-driven wander. The replay below is
      so for this hardware the figure is [A].
    - At that stability the clock sits on the floor (17 ns row) with a TCXO, or with today's XO if the carrier loop's
      bandwidth beats the crystal's walk.
+   - ⚠ **CORRECTED 2026-10-12: the Pi/RTL figures are now measured, and the absolute chain is ~20× worse than the X310's
+     [M, Survey].** Two sources, each with its own reading:
+     - **The transmitters (source side): a bound.** This is the Allan-type statistic of the same-session pilot frequency
+       DIFFERENCE between two stations, where the dongle's ε cancels. Each value is a 7.47 s capture once per 240 s slot.
+       - NewHat NESDR1, 10-08 15Z → 10-09 16Z, n = 374. ch24−ch33 reads 4.0e-11 at 240 s, 2.2e-11 at 960 s and 1.2e-11
+         at 1 h. Pairs with ch19 run 5–7e-11 and rise at 4 h.
+       - MadHat NANO1: ch24−ch33 reads 1.3e-10 at 240 s and 3.1e-11 at 1 h.
+       - If the two pilots are independent and comparable, each is ≲ 3e-11 at 240 s and ≲ 1e-11 at 1 h. A part common to
+         both transmitters would hide in the difference.
+     - **One dongle's absolute chain (what gen-1 delivers today):** BBG0 on MadHat, ch22 pilot, comb-corrected
+       (`docs/measurements/2026-09-21-overnight-ch22-comb-proved.md`). ADEV 2.1e-10 at 10 s, 2.0e-10 at 20 s,
+       2.8e-10 at 80 s, 6.5e-10 at 320 s and 2.2e-9 at 1280 s. The dongle and the comb-correction chain dominate this,
+       not the pilot.
+     - **So [D]:** a flywheel at ~2e-10 lands at about **23 ns** on the result table, between the TCXO-benign row and the
+       knee. That is well below a free XO's 400–900 ns, but not the 17 ns OCXO row. It beats an outdoor TCXO (45 ns)
+       only if it holds ~2e-10 out to the 60 s τ the table picks. It does, but by 320 s it has degraded to 6.5e-10.
+     - **The lever is therefore the receiver chain, not the transmitter.** The source is ≲ 1e-11, so reaching the floor
+       through a pilot means improving the single-dongle frequency recovery by ~10× at 30–300 s.
    - This is the charter's own reason for the OCXO non-goal ("tracking an ensemble of stable broadcast clocks") turned
      into a number.
    - Caveats:
