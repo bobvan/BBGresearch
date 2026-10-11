@@ -201,3 +201,19 @@ look like a weaker channel was ε placement.
 
 **Not yet shown live:** this is an offline re-placement. The live check is the next common-view span after the first hour
 of history (from ~13:25Z), segmented at MadHat's 12:15Z X20P reset.
+
+**Refinements the same day.**
+- **deploy/2026-10-11d (Caleb's review).** A jump is declared only on two consecutive agreeing sessions more than 60 ppb
+  off. A lone one never enters or restarts the history. Estimates more than 4 robust sd off stay out of the history.
+- **deploy/2026-10-11e (Bob: event-driven clearing).**
+  - bbgld keeps a PHC frequency regime id (`boot:n`), bumped on bbgld start, an executive mode change, a slew start or
+    end, and a step.
+  - It stamps the id on every capture sidecar beside `adj_ppb` and shows it in `/api/state`.
+  - bbgad@pn511 clears its ε history when a session's regime differs from the history's. The ε-inferred two-session rule
+    stays as the fallback for a bbgld that stamps nothing.
+  - **Verified on NewHat:** sidecars from 13:20Z on carry `1791724556:1`. At 13:28:24Z the ACQUIRING → LOCKED transition
+    (regime `:2`) cleared the history ("cleared: bbgld PHC regime -> 1791724556:2").
+  - **Limit:** a pn511 session is ONE `capture_seq` command carrying one stamp, so an event inside a session is not seen
+    by the regime check. A slew there is caught by the ep0/ep1 agreement gate.
+  - **Cost:** every mode change clears the history, including ones that leave the frequency alone (ACQUIRING → LOCKED
+    without a slew). That costs about an hour of reduced averaging after each, which is rare enough to accept.
