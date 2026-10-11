@@ -256,6 +256,8 @@ class Executive:
     def _go(self, phase, reason, now):
         if phase != self.mode:
             log(f"executive mode: {self.mode} -> {phase}: {reason}")
+            _br = globals().get("bump_regime")
+            if _br: _br(f"mode {self.mode} -> {phase}")
             self.mode, self.since, self.reason = phase, now, reason
             self.consistent = 0
 
@@ -996,7 +998,8 @@ class RadioManager:
                # ATSC segment high, and the worker already honours it -- this line used to drop it, so every segment got it.gain_db.
                "tunes": [{"label": t.get("label"), "fc_hz": t["fc_hz"], "nsamp": t.get("nsamp", it.nsamp), "keep": t.get("keep", False),
                           "gain_db": t.get("gain_db", it.gain_db)} for t in tunes],
-               "adj_ppb": (STATE["steer"].get("applied_ppb") if STATE.get("steer") else None), "pins": _pins_now()}
+               "adj_ppb": (STATE["steer"].get("applied_ppb") if STATE.get("steer") else None), "pins": _pins_now(),
+               "phc_regime": regime_id()}
         r["pending"] = cmd["id"]; r["tune"] = "seq: " + ",".join(str(t.get("label")) for t in tunes)[:60]; r["item"] = it.id; r["state"] = "busy"
         try:
             r["worker"].stdin.write(json.dumps(cmd) + "\n"); r["worker"].stdin.flush()
@@ -1013,7 +1016,7 @@ class RadioManager:
         cmd = {"cmd": "capture", "id": cid, "fc_hz": t["fc_hz"], "rate_hz": t.get("rate_hz", it.rate_hz), "direct": t["direct"],
                "gain_db": t.get("gain_db", it.gain_db), "nsamp": t.get("nsamp", it.nsamp), "label": t.get("label"), "item": it.id,
                "cls": it.cls, "keep": keep, "adj_ppb": (STATE["steer"].get("applied_ppb") if STATE.get("steer") else None),
-               "pins": _pins_now(), "bench_state_id": STATE.get("bench_state_id"), "stepdown": it.stepdown, "gain_floor_db": it.gain_floor_db,
+               "phc_regime": regime_id(), "pins": _pins_now(), "bench_state_id": STATE.get("bench_state_id"), "stepdown": it.stepdown, "gain_floor_db": it.gain_floor_db,
                "hf_level": (hf_level(r) if (t["needs_hf"] and t["direct"] == 0) else None)}
         r["pending"] = cid; r["tune"] = t.get("label") or f"{t['fc_hz']/1e6:.3f} MHz"; r["gain"] = cmd["gain_db"]; r["item"] = it.id; r["state"] = "busy"
         try:
@@ -1273,7 +1276,7 @@ def snapshot_all(kf, ex, obs_server, steering, hsd, rank, src):
         STATE["arms"] = arms
         STATE["holdover"] = {"horizon_s": HORIZON_S, "phase_sd_ns": hsd}
         STATE["queue"] = rank
-        STATE["mode"] = ex.snapshot(); STATE["phase"] = STATE["mode"]   # "phase" = back-compat alias for older readers
+        STATE["mode"] = ex.snapshot(); STATE["phase"] = STATE["mode"]; STATE["phc_regime"] = {"id": regime_id(), **REGIME}   # "phase" = back-compat alias for older readers
         STATE["observers"] = obs_server.snapshot() if obs_server else []
         hl = []
         for k, h in HEALTH.items():
@@ -1364,6 +1367,19 @@ def _med(xs):
 
 
 SLEW = {"C": 0.0, "Cprev": 0.0, "active": False, "start_t": None, "end_t": None, "last": None, "refused": 0}
+# PHC FREQUENCY REGIME (2026-10-11, Bob: event-driven eps-history clearing).  Bumped on every event that can move the PHC's
+# true frequency abruptly -- bbgld start, an executive mode change, a slew starting or ending, a step -- and stamped on every
+# capture sidecar beside adj_ppb.  bbgad@pn511 clears its smoothed-eps history when the regime changes, instead of inferring
+# the event from eps itself (which costs at least one session placed with a stale or own estimate).
+REGIME = {"boot": int(time.time()), "n": 0, "why": "bbgld start", "t": time.time()}
+
+
+def bump_regime(why):
+    REGIME.update(n=REGIME["n"] + 1, why=why, t=time.time())
+
+
+def regime_id():
+    return f"{REGIME['boot']}:{REGIME['n']}"
 CMD = collections.deque(maxlen=600)   # (t_applied_unix, off_ppb, C_at_t): the slew's COMMANDED offsets, in TIME
 
 
@@ -1524,6 +1540,7 @@ def do_step(steering, ph_ns, now):
         err = f"{type(e).__name__}: {e}"
     STEP.update(until=time.time() + 1.0, last={"t": t0, "ns": -float(ph_ns), "established": est is not None, "error": err},
                 count=STEP["count"] + 1)
+    bump_regime("step")
     GOOD.clear(); GATE.update(consecutive=0); GATE["pending"].clear(); SLEW["last"] = None
     steering._slew_prev = None; steering.slewing = False
     with LOCK:
@@ -1642,8 +1659,9 @@ def _extint_sample(ph, acc, ok, ex, steering, lat=None, raw=None):
         sl = bool(getattr(steering, "slewing", False))
         if sl and not SLEW["active"]:
             SLEW.update(active=True, start_t=now, end_t=None, refused=0); log("slew started: SoOP arm observations held off until it settles")
+            bump_regime("slew start")
         elif not sl and SLEW["active"]:
-            SLEW.update(active=False, end_t=now)
+            SLEW.update(active=False, end_t=now); bump_regime("slew end")
             log(f"slew ended; arm observations describing the clock before {SLEW_SETTLE_S:.0f} s from now are refused ({SLEW['refused']} so far)")
         ex.slewing = sl
     eps = edges_per_s(now)

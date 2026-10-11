@@ -30,7 +30,7 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__)); TOOLS = os.path.normpath(os.path.join(HERE, "..", "..", "tools"))
 sys.path.insert(0, HERE); sys.path.append(TOOLS)       # TRANSITIONAL: pn511_core lives in tools/ (Survey's)
-VERSION = "2026-10-11-epsmooth"
+VERSION = "2026-10-11-epregime"
 F0 = 32000.0; HALF = 1.0 / 64000.0; HALFF = Fraction(1, 64000)
 T_FIELD = Fraction(313 * 832 * 286, 4500000 * 684)     # 24.1972 ms, exact
 EPOCH_MAX_HZ = 62.5e6                                   # comb carrier-dominant below 1/(2*8 ns): the epoch tune must sit under it
@@ -143,6 +143,19 @@ def placement_eps(eps_a, eps_b, epoch_ok):
 
 EPS_N, EPS_MAXAGE_S, EPS_JUMP, EPS_MINH = 15, 3600.0, 60e-9, 3
 EPS_REJ_K, EPS_REJ_FLOOR, EPS_PAIR = 4.0, 15e-9, 30e-9
+
+
+def regime_gate(st, regime_a, regime_b):
+    """EVENT-DRIVEN clearing (2026-10-11, Bob): bbgld stamps every capture with its PHC frequency regime ('boot:n', bumped on
+    bbgld start, a mode change, a slew start/end, a step).  If this session's ep0 regime differs from the history's, the
+    history describes a different PHC frequency: clear it.  Returns 'cleared' | 'straddle' (ep0 and ep1 in different regimes:
+    the event fell inside this session, so its own estimate mixes two frequencies -- place it with its own eps and keep it out)
+    | 'same' | 'unknown' (an older bbgld that stamps nothing: the eps-inferred jump rule still applies)."""
+    if regime_a is None: return "unknown"
+    if regime_b is not None and regime_b != regime_a: return "straddle"
+    if st.get("regime") not in (None, regime_a):
+        st["hist"] = []; st["pending"] = None; st["regime"] = regime_a; return "cleared"
+    st["regime"] = regime_a; return "same"
 
 
 def smoothed_eps(st, t, m, n=EPS_N, maxage=EPS_MAXAGE_S, jump=EPS_JUMP, minh=EPS_MINH):
@@ -338,9 +351,14 @@ class Arm:
         eps_a = eps; eps_m = placement_eps(eps, epsB, epoch_ok)
         t_sess = float(A.get("t_session_start") or time.time())
         es = self.st.setdefault("eps_smooth", {"hist": self.st.pop("eps_hist", []), "pending": None})
-        eps, eps_how = smoothed_eps(es, t_sess, eps_m) if epoch_ok else (eps_m, "own (epoch not ok)")
+        rg = regime_gate(es, A.get("phc_regime"), B.get("phc_regime") if len(hf) >= 2 else None)
+        if not epoch_ok: eps, eps_how = eps_m, "own (epoch not ok)"
+        elif rg == "straddle": eps, eps_how = eps_m, "own (a PHC regime change fell inside this session)"
+        else:
+            eps, eps_how = smoothed_eps(es, t_sess, eps_m)
+            if rg == "cleared": eps_how = f"cleared: bbgld PHC regime -> {A.get('phc_regime')}; " + eps_how
         if not eps_how.startswith(("used", "start")):
-            msgs.append(("health", {"key": "pn511:eps", "ok": eps_how.startswith("jump"), "max_age_s": 900,
+            msgs.append(("health", {"key": "pn511:eps", "ok": eps_how.startswith(("jump", "cleared", "own (a PHC")), "max_age_s": 900,
                                     "summary": f"eps {eps_m * 1e9:+.1f} ppb: {eps_how}; placed with {eps * 1e9:+.1f} ppb"}))
         fse = fs * (1 - eps); joint = []
         for U in at:
@@ -480,7 +498,15 @@ def _selftest():
     assert how.startswith("rejected") and len(es["hist"]) == n0, how
     e, how = smoothed_eps(es, t0 + 240 * 421 + 7200, 520e-9)
     assert how == "start" and len(es["hist"]) == 1 and e == 520e-9, (how, e)
-    print(f"  smoothed eps: white fit noise cut to {red:.2f}; a lone 150 ppb session never enters or restarts the history; two agreeing sessions after a 100 ppm slew restart it; a 4-sd outlier stays out; a 2 h gap ages it out   PASS")
+    # event-driven clearing: a new regime on ep0 clears a full history BEFORE the session is used; a session whose ep0 and ep1
+    # carry different regimes is a straddle; an unstamped (older bbgld) capture leaves the history alone.
+    es2 = {"hist": [[t0 + 240 * k, 500e-9] for k in range(10)], "pending": None, "regime": "1:0"}
+    assert regime_gate(es2, "1:0", "1:0") == "same" and len(es2["hist"]) == 10
+    assert regime_gate(es2, None, None) == "unknown" and len(es2["hist"]) == 10
+    assert regime_gate(es2, "1:0", "1:1") == "straddle" and len(es2["hist"]) == 10
+    assert regime_gate(es2, "1:1", "1:1") == "cleared" and es2["hist"] == [] and es2["regime"] == "1:1"
+    assert regime_gate(es2, "2:0", None) == "cleared" and es2["regime"] == "2:0"
+    print(f"  smoothed eps: white fit noise cut to {red:.2f}; a bbgld PHC-regime change clears the history, a straddling session stays out; a lone 150 ppb session never enters or restarts the history; two agreeing sessions after a 100 ppm slew restart it; a 4-sd outlier stays out; a 2 h gap ages it out   PASS")
     rng = np.random.default_rng(7); fs = 2048000.0; n = 1 << 20; t = np.arange(n) / fs
     # comb epoch on a synthetic 30%-duty 32 kHz pulse train seen at fc=5 MHz in tuner mode, known delay
     for tau_true in (3.21e-6, 11.0e-6):

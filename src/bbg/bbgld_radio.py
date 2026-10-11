@@ -170,8 +170,8 @@ class Worker:
         nsamp = int(c.get("nsamp", 1 << 20)); gain = float(c.get("gain_db", 29.7)); floor = float(c.get("gain_floor_db", 0.0))
         rec = {"id": cid, "device": self.device, "serial": self.serial, "index": self.index, "label": c.get("label"),
                "item": c.get("item"), "cls": c.get("cls"), "keep": bool(c.get("keep", False)), "t_start": time.time(),
-               "adj_ppb": c.get("adj_ppb"), "pins": c.get("pins", read_pins()), "bench_state_id": c.get("bench_state_id"),
-               "host": socket.gethostname(), "worker_version": WORKER_VERSION, "fake": self.fake,
+               "adj_ppb": c.get("adj_ppb"), "phc_regime": c.get("phc_regime"), "pins": c.get("pins", read_pins()),
+               "bench_state_id": c.get("bench_state_id"), "host": socket.gethostname(), "worker_version": WORKER_VERSION, "fake": self.fake,
                "hf_level": c.get("hf_level"),      # "tunes" = upconverter path accepted but HF reception UNPROVEN on this board
                "sample_index_since_open": None, "note_r1": "continuous-stream sample index NOT implemented; see stream_open_t"}
         attempts = []; x = None; rep = None; r = None
@@ -306,7 +306,7 @@ class Worker:
                        "retunes_before": i_seg,
                        "retune_shift_note": "MEASURED 2026-10-05 (BBG3): each set_center_freq in a session shifts the sample "
                                             "timeline by ~1.0 us, deterministic to ~+-5 ns -- a constant per retune, absorbed in an arm's bias",
-                       "nsamp": len(seg) // 2, "adj_ppb": c.get("adj_ppb"), "pins": c.get("pins", read_pins()),
+                       "nsamp": len(seg) // 2, "adj_ppb": c.get("adj_ppb"), "phc_regime": c.get("phc_regime"), "pins": c.get("pins", read_pins()),
                        "bench_state_id": c.get("bench_state_id"), "host": socket.gethostname(), "worker_version": WORKER_VERSION,
                        "t_session_start": sess["t_start"], "session_rep": rep, "opens": self.opens,
                        # the FIRST SAMPLE's wall time from the callbacks (2026-10-08); t_session_start precedes it by the
