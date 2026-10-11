@@ -725,3 +725,41 @@ p·m₂ + (1−p)·m₁). It restates the servo point and is **not** an independ
 rests on the per-sample evidence: F−R = −8 ns on every +2 frame, the 16.3 ns split keyed to it, and the TP1 null.
 
 The dip width is unresolved below the F9T's 8 ns timestamp tick; only a scope can measure it.
+
+## 10-10 read-out (MEASURED)
+
+**No strays on 2026-10-10, 00–24Z.** The scheduled 11:00Z reset correctly stood down: the guard saw 0 strays in the
+prior 30 min, and it logged "NOT ACTING" and touched nothing.
+
+**The late regime was present inside the gate:** 08Z 100 %, 11Z 99 %, 14Z 99 % late. So the day is a valid test of
+the gate, not a day the precondition was missing.
+
+**In-gate KDPA minimum: 14.4 °C** (16.7 → 14.4 → 16.1 across 07–14Z).
+
+**Against the registered table:**
+- **TP1 test: VOID.** No strays means no offset to read.
+- **Latching-temperature hypothesis: a prediction MET.** It was a warm morning with the late regime present, and no
+  strays.
+
+| day | in-gate KDPA minimum | strays |
+|---|---|---|
+| 10-06 | 8.3 °C | yes |
+| 10-07 | 11.1 °C | **none** |
+| 10-08 | 8.9 °C | yes |
+| 10-09 | 9.4 °C | yes |
+| 10-10 | 14.4 °C | **none** |
+
+The chance that the two stray-free days are the two warmest of five is **1 in 10**: stronger, still not a finding. The
+TP1 change (10 ms, RAM) remains in place for the next cold morning.
+
+**Glitch correction deployed 2026-10-11 01:55Z** (deploy/2026-10-10c, both hosts; Bob: "correct the glitched seconds
+in the meantime"). bbgld moves a second whose falling edge sits 0 to −24 ns from the reported rise back by the learned
+population delay (starting at 16.3 ns). **The first live glitched sample, reported +15 ns with F−R −8 ns, was used as
+−1 ns.** As the servo now centers the true edge, NewHat's PHC should move ~7 ns later over minutes.
+
+**SatPulse 0.2 (`jclark/satpulse`) has no equivalent detection.**
+- Its tracking mode always accepts samples within `MADThreshold` = 50 ns of the second, so a 16 ns shift passes.
+- Its dual-edge filter (100 ns `AlignTolerance`, 200 ns `PulseWidthTolerance`) separates leading from trailing NIC
+  EXTTS edges.
+- It times the receiver's PPS on the NIC rather than reading TIM-TM2, so the falling-edge discriminator is not
+  available to it.
