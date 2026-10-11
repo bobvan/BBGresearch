@@ -138,14 +138,6 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
    - **The same rule for every PEROUT destination:** each destination (EXTINT, injector PPS coax, comb coax, the
      readback counter) hangs off **its own** buffer output, each source-terminated. The injector legs especially get
      their own drivers.
-   - **A receiver restart can step the clock's time by tens of ns** (Caleb, change notice 2026-10-11: a hot reset of
-     MadHat's ZED-X20P stepped its time against GPS by ~+73 ns, preliminary, because the receiver's PPS bias changed
-     across the reset [M, preliminary]). For the HAT [D]:
-     - put the GNSS module's **RESET_N and its power under software control**, so every restart is commanded and
-       **logged**, never silent;
-     - keep **V_BCKP** powered, so restarts are warm;
-     - and expose the module's **TIMEPULSE / time-pulse bias** state, so bbgld can mark a restart as an event that may
-       move phase, and re-evaluate it rather than average across it.
    - **Acceptance [D]:** on the assembled HAT, the TIM-TM2 `count` steps **+1 on ≥ 99.9 % of seconds**, and the falling
      edge sits at −500 ms, with **no −8 ns population**. That is the same per-sample discriminator that found the fault.
      Run it with the injector connected **and** disconnected; the result must not change (RULE 2's invariance).
@@ -154,6 +146,28 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
    - **Module and power:** a ZED-F9T-class module (DNP indoors), with V_BCKP.
    - **Signal routing:** TIMEPULSE goes to SDP2. EXTINT is driven from the buffered SDP0. Every timing interface is 3.3 V,
      and both the i210 SDP and u-blox EXTINT inputs are not 5 V-tolerant (`logic-level-interfaces.md`) [DS].
+6a. **GNSS module restart control** (added 2026-10-11, from Caleb's MadHat ZED-X20P resets; revised at the lead's
+   review).
+   - **Measured [M, n = 2, preliminary]:** a receiver restart **steps the clock's time by tens of ns**. Two hot
+     software resets so far (UBX-CFG-RST, navBbrMask 0x0000, battery-backed RAM kept) gave **21 ns** (from a tAcc ≈ 1 µs
+     state) and **~73 ns** (good state → good state, read 3 min after; Caleb firms it at +30 min and +1 h; cite his
+     page once it lands).
+   - **The step is invisible to the receiver's own outputs [M].** TM2 flags stayed 0xf5, accEst read 30–32 ns before
+     and after, and the TM2 edges were smooth. Only an **independent reference** (the GNSSDO+ on EXTTS) saw it.
+     NAV-CLOCK bias did jump (−272 µs → +374 µs), but that is the receiver clock re-initializing: it **marks** a
+     restart, not the size of the PPS step.
+   - **V_BCKP does not protect against it.** Both resets kept the battery-backed RAM and still stepped. Keep V_BCKP for
+     **time-to-first-fix**, not for bias continuity.
+   - **Requirements [D]:**
+     - **Every restart is commanded and logged:** the module's RESET_N and power are under software control. Restarts
+       the receiver does on its own (e.g. a watchdog) are **detected** from a NAV-CLOCK re-initialization or a TM2
+       `count` discontinuity, and logged the same way.
+     - **bbgld treats a restart as a phase event of unknown size,** up to ~±100 ns on the trials so far. It
+       re-establishes phase against an **independent** source (SoOP arms, NTS, or a second receiver) rather than
+       averaging across the restart.
+     - **Where a second timing reference fits** (on the HAT, or on the bench), this cross-check is exactly its value:
+       the receiver cannot report its own step.
+
 7. **Power.**
    - **PoE+ (802.3at, class 4, 25.5 W at the PD) is required** [D]. Rough budget: Pi 5 under load ~10–12 W [A], three
      dongles ~4–5 W, i210 ~1 W, GNSS ~0.5 W, injector ~1 W, plus ~15 % conversion loss, giving ~20 W. 802.3af's 12.95 W
