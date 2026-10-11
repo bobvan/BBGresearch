@@ -32,7 +32,7 @@ Code: `src/bbg/bbgnd_sig.py` (selftest), `src/bbg/bbgnd.py` (`load_all`/`run_fil
 1. **The published rate jumped between aliases on 10-08/09.**
    - ch19 read −115, −104 and −85 ppb for stretches, against a steady −92.9.
    - ch33 read −1 and −36, against −22.8.
-   - ch24 flipped between −87.5 and −55 ppb on 10-09 (36 jumps of exactly ±32.6 ppb). 32.6 = H/480 s, a half-alias, so
+   - ch24 flipped between −87.5 and −55 ppb on 10-09 (40 jumps of ±31–34 ppb, counted on the live history). 32.6 = H/480 s, a half-alias, so
      these are filter alias jumps, not ch24's two-state reference.
    - From 10-09 ~07Z the three rates are steady: ch19 −92.8 ± 0.2, ch33 −22.8 ± 0.1, ch24 −87.5 then −79.0 from
      10-10 ~05Z.
