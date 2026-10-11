@@ -18,7 +18,7 @@ Conditions: the `pn511-obs-v3.csv` logs of both FoB sites, 10-06 12:52Z → 10-1
 |---|---|---|
 | ch19 | **+92.8** | both sites; agrees with bbgnd's SigNetCorr −92.88 ± 0.11 ppb (opposite sign convention) |
 | ch24 | **+79.0** (and **−10.1** for a stretch on 10-08/09) | both sites; SigNetCorr −78.94 ± 0.12 |
-| ch33 | **+22.8** | both sites; SigNetCorr −22.82 ± 0.12 |
+| ch33 | **+22.8** (and **+1.1** before 10-08 13–14Z) | both sites; SigNetCorr −22.82 ± 0.12 |
 
 - They are steady: per-2 h-block rates repeat to ~0.1 ns/s on the locked spans.
 - ch24 really switches rate (by ~89 ns/s on 10-08). Both sites saw it at the same time, so it is the transmitter.
@@ -31,7 +31,16 @@ Conditions: the `pn511-obs-v3.csv` logs of both FoB sites, 10-06 12:52Z → 10-1
   - MadHat: −10.1 every hour from 10-08 23Z to 10-09 16Z.
   - The step is **+89.1 to +89.2 ns/s**, from hour-adjacent blocks with the transition hours excluded. A 4 h fit either
     side of 10-09 18:52Z gives +88.5.
-- **The gap is open.** Survey's within-site steps from `station_rate_ppb` are +94.0 (NewHat) and +94.6 (MadHat), and the
+- **RESOLVED the same day (Survey, MEASURED):** the gap was in the other estimators, not here. A session-paired pilot
+  differential (ch24 − ch19 and ch24 − ch33, same site and session, so ε cancels exactly) gives a step of **+89.1 ±
+  ~0.2 ppb** at both sites. So ch24's carrier and field clock step together to ~0.1 ppb. Her earlier ~94/95 inherited
+  hour-to-hour ε wander (±15 ppb in raw ep0, common to all channels at a site), because the two states sit in different
+  hours. `station_rate_ppb` is ε-scaled per session and plausibly carries the same error (not yet tested).
+- **ch33 has a second state too:** +1.1 ns/s in y every hour on 10-08 until 13Z, then +22.7 from 14Z, at both sites. That
+  is a −21.6 ppb step in carrier sign, matching the −21.7 ppb step in Survey's ch19 − ch33 pilot differential at the same
+  hour. So ch33's carrier and field clock also step together. ch24's switch (08–09Z) and ch33's (13–14Z) are different
+  events.
+- **The superseded reading of the gap** (kept as the record): Survey's within-site steps from `station_rate_ppb` are +94.0 (NewHat) and +94.6 (MadHat), and the
   pilot step is +93/+95 ppb.
   - *Amended the same day:* an earlier line here put the ~5 ppb gap down to `station_rate_ppb`'s per-site bias. Wrong:
     an additive bias cancels in a within-site step (Survey).
