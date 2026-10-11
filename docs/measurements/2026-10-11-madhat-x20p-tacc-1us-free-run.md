@@ -1,6 +1,6 @@
 # MadHat free-running since 2026-10-10 16:44Z: the ZED-X20P's accuracy estimate jumped to ~1 µs
 
-**2026-10-11 ~02:35Z · the lead · MEASURED · status: OPEN**
+**2026-10-11 ~02:35Z · the lead · MEASURED · status: ENDED 03:52:57Z by a hot reset (one trial; mechanism open)**
 
 ## What happened
 
@@ -60,3 +60,35 @@ MadHat's PHC offset to **~0.5 µs**, including their normal cable/receiver bias,
 
 So the X20P's `tAcc` of ~1 µs is **not** a µs-level timing error, and Caleb's free-run result holds against an
 independent reference.
+
+**Edge by edge (Caleb, 033e92d on `papers/calibration-writeup`, `tools/edgediff.py`):** over 02:45–03:49Z, 3,847
+paired seconds, GNSSDO+ − X20P = **+56.7 ns, sd 4.2 ns per second, 0 outliers**, flat across the hour. accEst read
+1037–1038 throughout. So the receiver that `ACC_MAX_NS` squelched was good to ~4 ns. That is not a case for dropping
+the gate. It is a case for cross-checking accEst against a second reference wherever one exists (queued for the
+source-trust work, `docs/design/source-trust-and-warm.md`).
+
+## Hot reset, 2026-10-11 03:50Z (MEASURED; Bob approved the reset)
+
+`x20preset.py` (scratchpad, not committed), run once by a systemd timer: stop bbgld, read NAV-PVT, send `UBX-CFG-RST` with navBbrMask
+0x0000 (hot start) and resetMode 0x01 (controlled software reset), poll NAV-PVT, restart bbgld.
+
+| time (UTC) | event |
+|---|---|
+| 03:50:07 | BEFORE: fixType 3, fixOK 1, 24 SV, **tAcc 1030 ns**, hAcc 0.45 m |
+| 03:50:08 | CFG-RST sent |
+| 03:50:18 | 10 s after: 3D fix, 21 SV, **tAcc still 1010 ns**; bbgld restarted |
+| 03:50:57 | TM2 accEst **1012 → 32 ns**; bbgld STARTING → ACQUIRING; PHC offset 10,198,788 ns |
+| 03:50:57–03:52:57 | slew at +100 ppm on top of the 28.3 ppm base (applied 128.1 ppm); no step |
+| 03:52:57 | LOCKED, 814 ns |
+| 03:53–03:59 | phase −22 to +8 ns, accEst 30–31 ns, applied ~28.28 ppm |
+
+The GNSSDO+ EXTTS offset went back to +30 to +33 ns, inside the ±20 µs gate (`observed=1`). The comb was not
+re-armed; its epoch moved with the PHC through a frequency-only slew.
+
+**What this does and does not show.** The tAcc state cleared 49 s after a hot reset, not within the first 10 s. That
+is one trial, so the reset may have caused the recovery or coincided with it. The trigger at 16:44:39Z is still
+unknown. If it recurs, record NAV-PVT and NAV-TIMEGPS/UTC before resetting, so a second trial says more.
+
+**Data consequences.** MadHat data from 10-10 16:44:39Z to 03:52:57Z is free-run, then a 100 ppm slew. During the
+slew, ε-scaled quantities and f_m are invalid. Common view resumes from 03:53Z.
+
