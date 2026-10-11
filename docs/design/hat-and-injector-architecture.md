@@ -148,40 +148,49 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
      and both the i210 SDP and u-blox EXTINT inputs are not 5 V-tolerant (`logic-level-interfaces.md`) [DS].
 6a. **GNSS module restart control** (added 2026-10-11, from Caleb's MadHat ZED-X20P resets; revised at the lead's
    review).
-   - **Measured [M, n = 3; two in navigation mode, one in fixed-position time mode]:** a receiver restart **steps the
+   - **Measured [M, n = 4 resets, five starts; two in navigation mode, two in fixed-position time mode]:** a receiver restart **steps the
      clock's time by tens of ns**. Hot software resets of MadHat's ZED-X20P (UBX-CFG-RST, navBbrMask 0x0000,
      battery-backed RAM kept), as GNSSDO+ − X20P:
      - **−20.9 ns**, nav mode (03:50Z, from a tAcc ≈ 1 µs state: +56.7 → +35.8 ns);
      - **+71.3 ns**, nav mode (12:15Z, good state → good state: +36.1 → +107.4 ns, flat to ±2 ns over the 34 min after);
      - **−33.6 ns**, fixed-position time mode (14:20Z: +110.2 → +76.6 ns, sd 4.6 ns each side; correlation with the
-       PHC rate 0.15, so not bbgld's re-lock).
+       PHC rate 0.15, so not bbgld's re-lock);
+     - **+74.1 ns**, fixed-position time mode (15:20Z: +76.6 → +150.7 ns, sd 4.5 ns; 5-min blocks 149.7–151.3 ns).
+
+     **The five starts span 115 ns** (+35.8 to +150.7 ns, sd ≈ 45 ns over the five values) (Caleb, `6526c5c` on
+     `papers/calibration-writeup`). An X20P start is therefore a phase event of order **±75 ns**, several times
+     the 20 ns RMS gen-1 budget.
 
      *Corrected 2026-10-11:* the first step was written **+20.9 ns** here; the series +56.7 → +35.8 ns makes it
      **−20.9 ns** in the GNSSDO+ − X20P convention. The size was right, the sign was not.
      The nav → fixed switch itself moved the PPS only **+3.2 ns** (+107.0 → +110.2 ns), so fixing the position is not
      where the bias lives.
 
-     No self-reported figure flagged either one (tAcc 27–30 ns, NAV-TIMEGPS tAcc 7–10 ns). Source: Caleb,
+     No self-reported figure flagged any of them (nav mode: tAcc 27–30 ns, NAV-TIMEGPS tAcc 7–10 ns; fixed mode: tAcc 22 ns, NAV-TIMEGPS tAcc 2 ns). Source: Caleb,
      `docs/measurements/2026-10-11-madhat-i210-xo-holdover-stability.md` (`2a5f663` on `papers/calibration-writeup`); the lead's summary is `docs/measurements/2026-10-11-madhat-x20p-tacc-1us-free-run.md`. The 71.3 ns step has sd ~5 ns either side (3,280 s before, 1,851 s after).
-     **Fixed-position time mode does not cure it [M, n = 1]** (Caleb). The per-start bias is in the receiver's timing
+     **Fixed-position time mode does not cure it [M, n = 2]** (Caleb). The per-start bias is in the receiver's timing
      output, not its navigation solution, so **"configure fixed/survey-in mode" is not a mitigation for 6a.** Fixed
-     mode is still the right timing configuration for other reasons; it just does not remove this step. A fourth reset
-     (fixed mode, 15:20Z) adds a point; the signs so far (−, +, −) suggest a fresh draw per start rather than a drift [A, n = 3].
+     mode is still the right timing configuration for other reasons; it just does not remove this step. The signs so
+     far (−, +, −, +) suggest a fresh draw per start rather than a drift [A, n = 4].
    - **The step is invisible to the receiver's own outputs [M].** TM2 flags stayed 0xf5, accEst read 30–32 ns before
      and after, and the TM2 edges were smooth. Only an **independent reference** (the GNSSDO+ on EXTTS) saw it.
      NAV-CLOCK bias did jump (−272 µs → +374 µs), but that is the receiver clock re-initializing: it **marks** a
      restart, not the size of the PPS step.
-   - **V_BCKP does not protect against it.** All three resets kept the battery-backed RAM and still stepped. Keep V_BCKP for
+   - **V_BCKP does not protect against it.** All four resets kept the battery-backed RAM and still stepped. Keep V_BCKP for
      **time-to-first-fix**, not for bias continuity.
    - **Requirements [D]:**
      - **Every restart is commanded and logged:** the module's RESET_N and power are under software control. Restarts
        the receiver does on its own (e.g. a watchdog) are **detected** from a NAV-CLOCK re-initialization or a TM2
        `count` discontinuity, and logged the same way.
-     - **bbgld treats a restart as a phase event of unknown size,** up to ~±100 ns on the trials so far (−20.9, +71.3, −33.6 ns; largest 71.3 ns). It
+     - **bbgld treats a restart as a phase event of unknown size,** up to ~±100 ns on the trials so far (−20.9, +71.3, −33.6, +74.1 ns; five starts span 115 ns). It
        re-establishes phase against an **independent** source (SoOP arms, NTS, or a second receiver) rather than
        averaging across the restart.
      - **Where a second timing reference fits** (on the HAT, or on the bench), this cross-check is exactly its value:
        the receiver cannot report its own step.
+     - **Never treat the GNSS PPS bias as a constant across receiver restarts.** Either re-reference after every start
+       (above), or choose a timing receiver **shown to repeat** across starts by the same edge-by-edge test against an
+       independent reference. The ZED-F9T is **untested** on this so far; until it is measured, the module choice does
+       not relax the re-reference requirement.
 
 7. **Power.**
    - **PoE+ (802.3at, class 4, 25.5 W at the PD) is required** [D]. Rough budget: Pi 5 under load ~10–12 W [A], three
