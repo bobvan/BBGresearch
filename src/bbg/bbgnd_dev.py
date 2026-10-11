@@ -11,8 +11,10 @@ says so.  Method as in docs/measurements/2026-10-11-fob0-fob1-common-view-deviat
     and the drift times that start-time difference must be removed with the UNALIASED rate: the wrong alias adds
     65.1 ns/s x 15 s = 911 ns to every late session (CLAUDE.md, *fit a RATE from a WRAPPED observable*).  The alias is
     chosen as the one that makes D flattest (smallest median slot-to-slot step).
-  * A channel is COMMON to the pair only if both sites see the same base drift rate (within 1 ns/s).  ch24 failed this
-    for FoB0/FoB1 on 2026-10-11 (+13.2 vs -9.8 ns/s): different clocks, so no plot, and the page says why.
+  * A channel is USED only if both sites see the same median drift rate (within 1 ns/s).  ch24 fails this for FoB0/FoB1,
+    but NOT because the sites see different clocks: it is one transmitter whose reference switches between two states
+    (Survey, 2026-10-11), and the medians of a bimodal rate differ with the proportions.  Segmenting by state (the pilot
+    frequency steps ~50 Hz with it) would bring it back; until then the page says why it is left out.
   * D is unwrapped slot to slot; ADEV (overlapping) and TDEV (from m-averaged phases) skip any term touching a missing
     slot, so a gap never silently shortens tau.
   * Only slots where BOTH clocks were GNSS-good (bbgnd's own exclusions and heartbeat history) are used.
@@ -67,7 +69,10 @@ def common_view(A, B, ch, agree_ns_s=1.0):
     if ra is None or rb is None:
         out["why"] = "too few sessions at one site"; return out
     if abs(ra - rb) > agree_ns_s:
-        out["why"] = f"the two sites see different drift ({ra:+.1f} vs {rb:+.1f} ns/s): different clocks"; return out
+        # NOT necessarily different clocks (Survey, 2026-10-11): ch24 is ONE transmitter whose reference switches between two
+        # states; per-site medians of a bimodal rate differ with the proportions.  Excluded until segmented by state.
+        out["why"] = (f"the sites' median drifts differ ({ra:+.1f} vs {rb:+.1f} ns/s): a different clock, or a station "
+                      f"whose reference switches state (ch24 does); not used until segmented by state"); return out
     slots = sorted(s for s, c in A if c == ch and (s, ch) in B)
     if len(slots) < 30:
         out["why"] = "too few common sessions"; return out
@@ -209,7 +214,7 @@ def _selftest():
             B[(s, ch)] = (tb, (rb * tb + 300.0 + g.gauss(0, sig)) % HALF_NS)
     c19 = common_view(A, B, 19); c24 = common_view(A, B, 24)
     assert c19["common"] and abs(c19["rate"] - 92.85) < 0.5, c19["rate"]
-    assert not c24["common"] and "different clocks" in c24["why"], c24
+    assert not c24["common"] and "median drifts differ" in c24["why"], c24
     rows = deviations(c19["slots"], c19["D"])
     sd = sig * math.sqrt(2)                                   # D's white PM
     adev240, tdev240 = rows[0][1], rows[0][2]
@@ -221,7 +226,7 @@ def _selftest():
     assert [r[0] for r in rows_g[:5]] == [r[0] for r in rows[:5]]
     svg = svg_loglog([("ch19", "--c1", rows)], 1, "ADEV", 1e-13, 1e-8, "t")
     assert svg.startswith("<svg") and "<path" in svg
-    print(f"selftest OK -- alias found ({c19['rate']:+.2f} ns/s with sessions 15 s late), a different-clock channel refused, "
+    print(f"selftest OK -- alias found ({c19['rate']:+.2f} ns/s with sessions 15 s late), a channel whose drift differs between sites refused, "
           f"white PM gives ADEV(240 s) {adev240:.2e} (theory {math.sqrt(3)*sd/240*1e-9:.2e}) and TDEV {tdev240:.1f} ns (theory {sd:.1f}), "
           f"a gap leaves the tau grid unchanged")
 

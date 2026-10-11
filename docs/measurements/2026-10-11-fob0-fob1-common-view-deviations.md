@@ -35,11 +35,21 @@ bbgnd's cache on gt (`~/.cache/bbgnd/{NewHat,MadHat}-obs-rtcm.csv`) holds every 
 - **Estimators.** ADEV (overlapping) and TDEV (from m-averaged phases) skip any term that touches a missing slot.
 - **Code:** `tools/cvdev.py`.
 
-## ch24 is NOT common between FoB0 and FoB1 (MEASURED)
+## ch24: excluded here, but NOT because the sites see different clocks (⚠ CORRECTED 2026-10-11, Survey)
 
-The two sites see different ch24 drift rates: **+13.2 ns/s (NewHat) against −9.8 ns/s (MadHat)**. No alias flattens
-D, whose sd is ≥ 3.6 µs for every candidate. The two sites are therefore timing **different ch24 clocks**: different
-transmitters, or a transmitter whose observable is not shared. ch24 is excluded from the common view for this pair.
+**The original claim, kept for the record.** The two sites see different ch24 drift (+13.2 against −9.8 ns/s) and no
+alias flattens D, *"so FoB0 and FoB1 are timing different ch24 clocks"*.
+
+**That inference is RETRACTED.** Survey measured it from the same logs (`2026-10-11-rf24-reference-switches-between-two-states.md`
+on docs/run6):
+- ch24 is **one transmitter** whose reference **switches between two states**, at ~−90 and ~+10 ppb. station_rate is
+  bimodal at both sites.
+- In 569 shared slots both sites are in the same state **93 %** of the time (51 % if independent), in runs of hours.
+- The pilot steps with it, by ~+50 Hz at both sites.
+
+My per-site medians were the two modes in different proportions; comparing medians of a bimodal mixture is the error.
+ch24 should rejoin the common view once it is **segmented by state**: the pilot frequency is a clean per-session state
+detector, ±10 Hz MAD against a 50 Hz step. Until then it is left out of these curves.
 
 ## Caveats
 
