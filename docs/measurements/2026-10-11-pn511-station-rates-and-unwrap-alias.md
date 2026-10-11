@@ -17,11 +17,17 @@ Conditions: the `pn511-obs-v3.csv` logs of both FoB sites, 10-06 12:52Z → 10-1
 | channel | true y-rate | how it was settled |
 |---|---|---|
 | ch19 | **+92.8** | both sites; agrees with bbgnd's SigNetCorr −92.88 ± 0.11 ppb (opposite sign convention) |
-| ch24 | **+79.0** (and −10.1 for a stretch on 10-08/09) | both sites; SigNetCorr −78.94 ± 0.12 |
+| ch24 | **+79.0** (and **−10.1** for a stretch on 10-08/09) | both sites; SigNetCorr −78.94 ± 0.12 |
 | ch33 | **+22.8** | both sites; SigNetCorr −22.82 ± 0.12 |
 
 - They are steady: per-2 h-block rates repeat to ~0.1 ns/s on the locked spans.
 - ch24 really switches rate (by ~89 ns/s on 10-08). Both sites saw it at the same time, so it is the transmitter.
+- **Sign convention:** this table is in **y sign** (field arrival phase, + = arriving later). The station-rate, z and
+  SigNetCorr convention is the NEGATIVE: there ch24's states are **−79.0 and +10.1 ppb**. The fast state is +10.1 in that
+  sign, the same state Survey's RF24 page gives as +10.7 (MadHat) / +14.4 (NewHat) from `station_rate_ppb`. Here it
+  comes from the phase slope, which carries no per-site bias, so it reads the same at both sites. The step between the
+  states is 89.1 ns/s by phase slope. Survey reads ~95 from `station_rate_ppb`, which matches the pilot's +50 Hz step;
+  the 6 ppb gap is unresolved and is the same size as `station_rate_ppb`'s per-site bias.
 
 ## The alias (MEASURED)
 
