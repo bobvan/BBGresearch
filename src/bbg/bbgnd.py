@@ -22,6 +22,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import rtcm1313 as R
 import bbgnd_txfilter as T
+import bbgnd_dev as DEV
 
 VERSION = "2026-10-06"
 GPS_EPOCH_UNIX, GPS_UTC = 315964800, 18
@@ -335,7 +336,7 @@ border:1px solid var(--line);color:var(--mut)}
 .sub{display:block;font-size:12px;color:var(--mut);font-family:inherit}
 ul{margin:0;padding-left:18px;color:var(--mut);font-size:12px}
 </style>
-<h1>bbgnd &middot; network <span id=st class=pill>connecting</span> <span id=ver class=pill></span></h1>
+<h1>bbgnd &middot; network <span id=st class=pill>connecting</span> <span id=ver class=pill></span> <a href="deviations" class=pill>deviations</a></h1>
 <h1>clocks heard from</h1>
 <p>Every clock publishing a heartbeat through the caster. A clock is live if its last heartbeat is under 30 s old.</p>
 <div class=wrap><table><thead><tr><th>clock</th><th>site</th><th>status</th><th>last heard</th><th>delivery</th>
@@ -373,12 +374,39 @@ tick();setInterval(tick,5000);
 </script>"""
 
 
+ARGS = [None]
+DEVCACHE = {}                                       # hours -> (built_at, bytes); deviations take ~1 s, so cache 5 min
+
+
+def deviations_page(path):
+    """Common-view ADEV/TDEV for every pair of clocks (bbgnd_dev).  ?h=N hours back, never before --dev-from."""
+    from urllib.parse import urlparse, parse_qs
+    try:
+        h = float(parse_qs(urlparse(path).query).get("h", ["72"])[0]); h = min(max(h, 2.0), 24 * 30)
+    except ValueError:
+        h = 72.0
+    hit = DEVCACHE.get(h)
+    if hit and time.time() - hit[0] < 300: return hit[1]
+    a = ARGS[0]; cache = os.path.expanduser(a.cache); t1 = time.time()
+    t0 = max(t1 - h * 3600, a.dev_from_t)
+    clocks = sorted({os.path.basename(f)[:-len("-obs-rtcm.csv")] for f in glob.glob(os.path.join(cache, "*-obs-rtcm.csv"))})
+    css = PAGE[PAGE.index("<style>") + 7:PAGE.index("</style>")]
+    try:
+        b = DEV.page(css, cache, clocks, a.site, t0, t1, good=gnss_good).encode()
+    except Exception as e:
+        b = f"<!doctype html><p>deviations failed: {type(e).__name__}: {e}</p>".encode()
+    DEVCACHE[h] = (time.time(), b)
+    return b
+
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
 
     def do_GET(self):
         if self.path in ("/", "/index.html"):
             b = PAGE.encode(); ct = "text/html; charset=utf-8"
+        elif self.path.split("?")[0] == "/deviations":
+            b = deviations_page(self.path); ct = "text/html; charset=utf-8"
         elif self.path == "/api/state":
             with LOCK:
                 STATE["t"] = time.time(); b = json.dumps(STATE).encode()
@@ -400,8 +428,10 @@ def main():
     ap.add_argument("--exclude", action="append", default=[], help="CLOCK=ISO8601/ISO8601: not GNSS-good in that window")
     ap.add_argument("--publish-mount", default="SIGNET"); ap.add_argument("--publish-s", type=float, default=30.0)
     ap.add_argument("--source-password-file", default="~/.bbg-caster-pw", help="caster source password, to publish SigNetCorr")
+    ap.add_argument("--dev-from", default="2026-10-08T20:48:00Z",
+                    help="earliest data the deviation plots use (default: after the field-count fix and NANO1's antenna)")
     a = ap.parse_args()
-    a.site = dict(x.split("=", 1) for x in a.site)
+    a.site = dict(x.split("=", 1) for x in a.site); ARGS[0] = a
     try:
         STATE["code"] = subprocess.run(["git", "-C", HERE, "describe", "--always", "--dirty", "--tags"], capture_output=True, text=True).stdout.strip()
     except Exception:
@@ -413,6 +443,7 @@ def main():
     for x in a.exclude:
         c, w = x.split("=", 1); t0, t1 = w.split("/"); EXCLUDE.setdefault(c, []).append((iso(t0), iso(t1)))
     STATE["exclude"] = {c: [[t0, t1] for t0, t1 in v] for c, v in EXCLUDE.items()}
+    a.dev_from_t = iso(a.dev_from)
     src_pw = open(os.path.expanduser(a.source_password_file)).read().strip()
     reader_pw = open(os.path.expanduser(a.reader_password_file)).read().strip()
     threading.Thread(target=watcher, args=(a.caster, reader_pw, cache), daemon=True).start()

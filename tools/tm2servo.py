@@ -227,8 +227,9 @@ def tm2_edge_unix(wnR, towMsR, towSubMsR, timeBase):
     return t - (GPS_MINUS_UTC_S if timeBase == 1 else 0)
 
 
-def tm2_stream(fd, seconds):
-    """Yield (phase_signed_ns, accEst, ok, flags, timeBase, valid, latency_s, count, wnR, towMsR) per rising edge.
+def tm2_stream(fd, seconds, on_other=None):
+    """Yield (phase_signed_ns, accEst, ok, flags, timeBase, valid, latency_s, count, wnR, towMsR, frame, fall_minus_rise_ns) per rising edge.
+    frame (2026-10-09): the complete raw UBX frame, for a byte-for-byte decode comparison with PePPAR-Fix (pyubx2).
 
     count, wnR, towMsR (2026-10-08, Bob): the raw edge counter and the edge's own week / ms-of-week, so a sample can be
     audited after the fact.  NewHat's F9T (and PePPAR's) intermittently reports a valid, newRisingEdge, normal-accEst edge
@@ -259,12 +260,19 @@ def tm2_stream(fd, seconds):
             if len(buf)-i < 8+ln: break
             body = buf[i+2:i+6+ln]; ok = _ck(body) == buf[i+6+ln:i+8+ln]
             buf = buf[i+8+ln:]
+            if ok and on_other is not None and (cls, mid) != (0x0D, 0x03):
+                try: on_other(cls, mid, body[4:], t_read)     # other UBX messages, for logging only (never timing)
+                except Exception: pass
             if not ok or (cls, mid) != (0x0D, 0x03) or ln < 28: continue
             pl = body[4:]
             ch, flags, count = struct.unpack("<BBH", pl[0:4])
             wnR = struct.unpack("<H", pl[4:6])[0]
             towMsR, towSubMsR = struct.unpack("<II", pl[8:16])
             accEst = struct.unpack("<I", pl[24:28])[0]
+            wnF = struct.unpack("<H", pl[6:8])[0]; towMsF, towSubMsF = struct.unpack("<II", pl[16:24])
+            # falling minus rising edge, ns (2026-10-10): -8 ns on NewHat's glitched seconds (rise, sub-tick dip, rise;
+            # the RISE reported is the last one, 16 ns late), -500 ms on clean 50 %-duty seconds.  None across a week change.
+            fall_minus_rise = (((towMsF - towMsR) * 1_000_000 + (towSubMsF - towSubMsR)) if wnF == wnR else None)
             if count == 0: continue                       # firmware duplicate, not ringing
             if not (flags & 0x80): continue               # no new rising edge
             timeBase = (flags >> 3) & 0x03; valid = bool(flags & 0x40)
@@ -284,7 +292,8 @@ def tm2_stream(fd, seconds):
             # response anyway (following the fix-less receiver beat coasting by 20x).
             ok = valid and timeBase in (1, 2) and accEst <= ACC_MAX_NS
             yield ((ph - 1_000_000_000 if ph > 500_000_000 else ph), accEst,
-                   ok, flags, timeBase, valid, t_read - tm2_edge_unix(wnR, towMsR, towSubMsR, timeBase), count, wnR, towMsR)
+                   ok, flags, timeBase, valid, t_read - tm2_edge_unix(wnR, towMsR, towSubMsR, timeBase), count, wnR, towMsR,
+                   SYNC + body + _ck(body), fall_minus_rise)
 
 # ---------------------------------------------------------------- commands
 # Guarded so this file can be IMPORTED as a library.  It could not be: argv was parsed at

@@ -720,7 +720,7 @@ class ObserverServer:
 
 
 # ---------------------------------------------------------------- radios: schedule, workers, placer, accounting
-import collections, subprocess as _sp
+import collections, struct, subprocess as _sp
 
 CLASSES = ("arm", "survey", "research", "calibration", "warmup", "idle")
 
@@ -1422,6 +1422,66 @@ def extint_gate(ph, floor_ns=5000.0, k_mad=20.0, jump_n=30, alts=None):
             return "jump"
     return "reject"
 REPRICE = {"last_s": None}                # how long the last holdover repricing took (it runs off the timing path)
+GLITCH = {"m_clean": None, "m_glitch": None, "n": 0, "n_glitch": 0}   # EXTINT rising-edge glitch correction state
+GLITCH_DELTA0_NS = 16.3      # MEASURED NewHat 2026-10-10: glitched seconds read 16.3 ns late (12 h, 18,771 vs 23,796)
+GLITCH_ALPHA = 1.0 / 600     # per-sample weight of the per-class mean phases the delay is LEARNED from
+
+
+def extint_glitch(ph, fall_minus_rise_ns, policy):
+    """Bob, 2026-10-10: "correct the glitched seconds in the meantime" (until the EXTINT drive is fixed in hardware).
+    MEASURED on NewHat: on ~44 % of seconds the EXTINT edge rises, dips below threshold for under one 8 ns tick, and rises
+    again; TIM-TM2 reports the LAST rise, and its falling-edge field sits -8 ns from it (-500 ms on clean seconds).  Those
+    seconds read ~16 ns late.  Returns (phase to use, glitched?, delay applied).  The delay is LEARNED as the difference
+    of the two populations' mean reported phase, interleaved in time so the clock's own motion cancels; it starts at the
+    measured 16.3 ns and is clamped to 0..32 ns.  policy extint_glitch_correct=false disables; extint_glitch_delta_ns pins it."""
+    g = fall_minus_rise_ns is not None and -24 <= fall_minus_rise_ns <= 0
+    if fall_minus_rise_ns is None or abs(float(ph)) > 1e6:
+        return ph, False, 0.0
+    k = "m_glitch" if g else "m_clean"
+    GLITCH[k] = float(ph) if GLITCH[k] is None else GLITCH[k] + GLITCH_ALPHA * (float(ph) - GLITCH[k])
+    GLITCH["n"] += 1; GLITCH["n_glitch"] += g
+    if not g or not policy.get("extint_glitch_correct", True):
+        return ph, g, 0.0
+    fixed = policy.get("extint_glitch_delta_ns")
+    if fixed is not None:
+        d = float(fixed)
+    elif GLITCH["m_clean"] is not None and GLITCH["m_glitch"] is not None and min(GLITCH["n_glitch"], GLITCH["n"] - GLITCH["n_glitch"]) >= 300:
+        d = min(32.0, max(0.0, GLITCH["m_glitch"] - GLITCH["m_clean"]))
+    else:
+        d = GLITCH_DELTA0_NS
+    return int(round(float(ph) - d)), True, d
+
+
+TM2RAW = [None]                         # every raw TIM-TM2 frame, hex, with host read time (2026-10-09, the PePPAR byte swap)
+
+
+def _tm2raw(t, frame):
+    """Append '<unix read time> <frame hex>' -- off the timing path, like the dense log.  Logged only, never decoded here."""
+    line = f"{t:.3f} {bytes(frame).hex()}\n"; fh = TM2RAW[0]
+    def _w():
+        try:
+            fh.write(line); fh.flush()
+        except Exception as e:
+            log(f"tm2 raw log write fault: {e}"); TM2RAW[0] = None
+    _disk(_w)
+
+
+def _tm2_other(cls, mid, pl, t_read):
+    """RXM-RAWX carries rcvTow, the measurement epoch in the RECEIVER's local time: its fractional second is the
+    receiver clock's offset from GPS.  Logged beside the TM2 frames so the late regime can be tested against where the
+    receiver's own epoch sits (2026-10-10, PePPAR's slow-walk model).  Logging only."""
+    if TM2RAW[0] is None or (cls, mid) != (0x02, 0x15) or len(pl) < 16:
+        return
+    rcv_tow, week, leap, nmeas = struct.unpack("<dHbB", pl[0:12])
+    line = f"{t_read:.3f} RAWX rcvTow={rcv_tow:.9f} week={week} leapS={leap} numMeas={nmeas}\n"; fh = TM2RAW[0]
+    def _w():
+        try:
+            fh.write(line); fh.flush()
+        except Exception as e:
+            log(f"tm2 raw log write fault: {e}"); TM2RAW[0] = None
+    _disk(_w)
+
+
 EXTLOG = [None]                          # dense per-sample CSV (every sample, never 1-in-N -- the tm2servo lesson)
 
 
@@ -1507,6 +1567,9 @@ def _extint_sample(ph, acc, ok, ex, steering, lat=None, raw=None):
     raw = (flags, count, wnR, towMsR) from TIM-TM2, LOGGED ONLY -- never a steering input (2026-10-08, the +100 ms strays)."""
     now = time.time(); EDGES.append(now)
     y = S = None; applied = None
+    ph_reported = ph; glitched = False; gdelta = 0.0
+    if raw is not None and len(raw) > 4 and ok:
+        ph, glitched, gdelta = extint_glitch(ph, raw[4], getattr(ex, "policy", None) or DEFAULT_POLICY)
     was_slewing = bool(getattr(steering, "slewing", False))
     t_edge = now - lat if lat is not None and -0.5 < lat < 30.0 else now      # the instant this sample DESCRIBES
     pol = getattr(ex, "policy", None) or DEFAULT_POLICY
@@ -1601,7 +1664,8 @@ def _extint_sample(ph, acc, ok, ex, steering, lat=None, raw=None):
         line = (f"{now:.3f},{ph},{acc},{int(bool(ok))},{'' if applied is None else f'{applied:.2f}'},"
                 f"{'' if y is None else f'{y:.2f}'},{'' if S is None else f'{S:.2f}'},{ex.mode},{eps:.2f},"
                 f"{'' if lat is None else f'{lat*1e3:.1f}'},"
-                + (f"0x{raw[0]:02x},{raw[1]},{raw[2]},{raw[3]}" if raw else ",,,") + "\n")
+                + (f"0x{raw[0]:02x},{raw[1]},{raw[2]},{raw[3]}" if raw else ",,,")
+                + f",{ph_reported},{'' if raw is None or len(raw) < 5 or raw[4] is None else raw[4]},{int(glitched)},{gdelta:.2f}" + "\n")
         fh = EXTLOG[0]
         def _w():
             try:
@@ -1629,11 +1693,17 @@ def run_hardware(serial, kf, last, innov, snapshot, open_raw, tm2_stream,
             log(f"EXTINT source open: {serial}")
             while True:
                 got = 0
-                for ph, acc, ok, *rest in tm2_stream(fd, window_s):
+                try:
+                    stream = tm2_stream(fd, window_s, on_other=_tm2_other)
+                except TypeError:                       # a stand-in stream without the logging hook (selftests)
+                    stream = tm2_stream(fd, window_s)
+                for ph, acc, ok, *rest in stream:
                     got += 1
                     if on_extint is not None:
                         lat = rest[3] if len(rest) > 3 else None
-                        raw = (rest[0], rest[4], rest[5], rest[6]) if len(rest) > 6 else None
+                        raw = (rest[0], rest[4], rest[5], rest[6], rest[8] if len(rest) > 8 else None) if len(rest) > 6 else None
+                        if len(rest) > 7 and TM2RAW[0] is not None:
+                            _tm2raw(time.time(), rest[7])
                         on_extint(ph, acc, ok, lat, raw)     # predict() is time-driven by the ticker, not per edge
                     else:
                         kf.predict(1.0)
@@ -1879,7 +1949,9 @@ def main():
         try:
             if DISKW[0] is None: DISKW[0] = DiskWriter()
             os.makedirs(os.path.dirname(lp), exist_ok=True); EXTLOG[0] = open(lp, "a")
-            EXTLOG[0].write("# t_unix,phase_ns,accest_ns,ok,applied_ppb,innov_ns,innov_sigma_ns,exec_mode,edges_per_s,tm2_latency_ms,tm2_flags,tm2_count,tm2_wn,tm2_tow_ms  code=" + prov + "\n")
+            EXTLOG[0].write("# t_unix,phase_ns,accest_ns,ok,applied_ppb,innov_ns,innov_sigma_ns,exec_mode,edges_per_s,tm2_latency_ms,tm2_flags,tm2_count,tm2_wn,tm2_tow_ms,phase_reported_ns,fall_minus_rise_ns,glitch,glitch_delta_ns  code=" + prov + "\n")
+            TM2RAW[0] = open(os.path.join(os.path.dirname(lp), time.strftime("tm2raw-%Y%m%dT%H%M%SZ.log", time.gmtime())), "a")
+            TM2RAW[0].write("# unix_read_time ubx_frame_hex (every UBX-TIM-TM2 bbgld accepted as a new rising edge)  code=" + prov + "\n")
             log(f"dense EXTINT log: {lp}")
         except Exception as e:
             log(f"dense EXTINT log NOT opened ({e})")
@@ -2586,15 +2658,46 @@ def _selftest_tm2_latency():
     body = bytes((0x0D, 0x03)) + _st.pack("<H", len(pl)) + pl
     r, w = _os.pipe(); _os.write(w, SYNC + body + _ck(body)); _os.close(w)
     got = list(tm2_stream(r, 0.5)); _os.close(r)
-    assert len(got) == 1 and len(got[0]) == 10, got
-    assert got[0][3] == flags and got[0][7:] == (1, wn, tow_ms), got[0]      # raw fields reach the caller unaltered
+    assert len(got) == 1 and len(got[0]) == 12, got
+    assert got[0][3] == flags and got[0][7:10] == (1, wn, tow_ms), got[0]    # raw fields reach the caller unaltered
+    assert bytes(got[0][10]) == SYNC + body + _ck(body), "the raw frame must be the exact bytes read"
+    assert got[0][11] == 0, "fall_minus_rise from the frame's own fields (rising == falling here)"
     lat = got[0][6]
     assert 0.40 < lat < 0.50, lat
     print(f"  Y. TM2 latency: a frame for an edge 432 ms ago reads {lat*1e3:.0f} ms; gains 0.4/0.08 worst root {w_new:.3f} "
           f"over 0..{GAIN_DESIGN_LAT_S:g} s latency, MadHat's former 0.704/0.256 {w_old:.3f} (unstable from ~1 s)   PASS")
 
 
+def _selftest_extint_glitch():
+    """Bob 2026-10-10, correct the glitched seconds: NewHat's measured populations (clean -7 ns, glitched +9.2 ns, sd ~13,
+    44 % glitched, falling-minus-rising -8 ns vs -500 ms).  After learning, corrected glitched seconds must sit on the clean
+    ones; correction OFF must leave them 16 ns late; a missing falling field must pass through untouched."""
+    import random
+    rng = random.Random(3); saved = dict(GLITCH)
+    try:
+        for off in (False, True):
+            GLITCH.update(m_clean=None, m_glitch=None, n=0, n_glitch=0)
+            pol = {"extint_glitch_correct": not off}; cl, gl = [], []
+            for i in range(20000):
+                g = rng.random() < 0.44
+                ph = int(round((9.2 if g else -7.05) + rng.gauss(0, 13)))
+                used, isg, d = extint_glitch(ph, -8 if g else -500_000_000, pol)
+                assert isg == g
+                if i > 5000: (gl if g else cl).append(used)
+            dm = sum(gl) / len(gl) - sum(cl) / len(cl)
+            if off: assert 14 < dm < 18.5, dm
+            else:
+                learned = GLITCH["m_glitch"] - GLITCH["m_clean"]
+                assert abs(dm) < 1.0 and 14 < learned < 18.5, (dm, learned)
+        assert extint_glitch(123, None, {})[:2] == (123, False)
+        print(f"  G. EXTINT glitch correction: glitched seconds 16.3 ns late are put back on the clean ones (learned delay "
+              f"{learned:.1f} ns, residual split < 1 ns); OFF leaves the 16 ns split; no falling field -> untouched   PASS")
+    finally:
+        GLITCH.clear(); GLITCH.update(saved)
+
+
 def _selftest():
+    _selftest_extint_glitch()
     _selftest_bands_override()
     _selftest_spool_sweep()
     _selftest_disk_off_timing_path()
