@@ -127,8 +127,11 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
        isolation above is what protects it).
      - **Verification:** `tools/xoadev.py` on the assembled HAT, in the enclosure, LOCKED rows, with captures running
        and through at least one sun/shade cycle at FoB1. Report σ_y at 30, 100 and 300 s with the TMP117 trace beside it.
-     - This does not change the charter's OCXO non-goal. That page argues that a continuous ATSC pilot carrier on the
-       second SDR reaches the same place more cheaply [D, pending the pilot frequency arm].
+     - This does not change the charter's OCXO non-goal. That page argues for a continuous ATSC pilot carrier on the
+       second SDR as the flywheel instead [D, pending the pilot frequency arm]. *Amended 2026-10-11 (the lead's
+       5e03a82/fb1266d, from Survey's measurements):* on one RTL-SDR today the pilot flywheel is ~2e-10. That
+       **reaches the knee (~23 ns), not OCXO class**; the floor needs ~10× better single-dongle frequency recovery. The
+       transmitters are fine (≲ 1e-11 at 1 h); the receiver chain is the cost.
 3. **Every PEROUT is buffered by a 74LVC1G08 (AND) with an enable from the Pi.** The enable gives a *driven-low* off state.
    **Not a tri-state buffer**: high-Z is exactly the undefined load RULE 2 forbids. The fast gate also sets the edge rate
    that the UHF comb level depends on (memory `bbg-two-board-split`).
