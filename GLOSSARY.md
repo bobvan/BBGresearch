@@ -390,6 +390,11 @@ Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the 
   - **In running text:** "sig clock", "local sig correction", "network sig correction".
   - **"Tracking" is deliberately NOT used for this:** to a GNSS reader it means a receiver's signal-tracking loops.
   - `docs/design/bbgnd-transmitter-filter.md`, `docs/design/inter-clock-exchange-over-ntrip.md`.
+- **SoOP floor** — the TDEV level at which a SoOP time observation stops averaging down, measured in **common view** (two
+  GNSS-locked clocks, so the transmitter's own clock cancels, as SigNetCorr cancels it in an outage). Single-site TDEV is
+  not the floor: it carries the SigClock's wander (NewHat ch19: 1.2 µs at 8.5 h single-site, 10–20 ns in common view). MEASURED
+  2026-10-11, pn511 ch19/24/33, 30 s cadence: 15–17 ns from 2 to 16 min. The **knee** is the oscillator σ_y below which more
+  stability buys nothing because the floor dominates: ≈ 1e-10 at 30 s cadence. `docs/design/oscillator-need-and-the-soop-floor.md`.
 - **Stable-enough vs strong-enough** — the ledger's founding distinction. A signal's *level*
   and its *timing usability* are independent axes and can move in opposite directions:
   measured across one sunset, the AM band gained **2.4 dB of median SNR while losing 38 % of

@@ -6,6 +6,7 @@ answer to change.
 
 | Document | Covers |
 |---|---|
+| [oscillator-need-and-the-soop-floor.md](oscillator-need-and-the-soop-floor.md) | How much oscillator a BBG clock needs: the measured common-view SoOP floor (15–17 ns at minutes), the knee at σ_y ≈ 1e-10, one SDR vs two, and the continuous pilot carrier as the cheap flywheel |
 | [flight-procedure.md](flight-procedure.md) | Calibrating a clock outdoors and carrying it into a building without sky view |
 | [indoor-commissioning-alternatives.md](indoor-commissioning-alternatives.md) | Two ways to commission an indoor clock's integer — fly a disciplined oven in, or transfer it in place from a neighbour within a radius — with the choice left to datacentre experiments |
 | [why-bps-is-television.md](why-bps-is-television.md) | Why a broadcast timing standard landed on television rather than radio — the economics, not the physics |
