@@ -108,13 +108,18 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
          thermal. One that appears with the CPU fold running and the dongles unplugged (or the reverse) points at
          supply or CPU heat.
    - **Stability target, the accuracy bound: σ_y ≤ 3e-10 over 30–300 s, measured in the sealed enclosure under capture
-     load** (added 2026-10-11, from the lead's `oscillator-need-and-the-soop-floor.md`, `4a15da3`).
+     load** (added 2026-10-11, from the lead's `oscillator-need-and-the-soop-floor.md`, `4a15da3`). **Provisional until
+     the 24 h re-measure:** the floor comes from one evening (2.9 h), one pair of clocks and three ATSC 1.0 arms, and a
+     longer run may move the knee.
      - **Two bounds, two jobs.** The 32 ppb per 240 s bound above is about *survival*: staying inside the ±7.8 µs
        half-cell so the broadcast arms are usable at all. This one is about *accuracy* once they are, and it is ~100×
        tighter.
      - **Why 3e-10 [D, from that page]:** in a GNSS outage, the clock's error is the larger of the oscillator's walk
        between observations (≈ σ_y × 30 s) and the common-view SoOP floor, 15–17 ns [M]. The knee is σ_y ≈ 1e-10.
        Getting under ~3e-10 is worth ~20 ns; going below 1e-10 buys almost nothing, so OCXO or Rb stays off the roof.
+     - **Necessary, not sufficient, for 20 ns.** At 3e-10 the page gives ~26 ns: 3e-10 brings the oscillator term down
+       to the floor, and meeting 20 ns then rests on the SoOP side (more arms, the pilot flywheel). Do not read 3e-10
+       as the 20 ns spec.
      - **Where parts sit:** a TCXO class is 3e-10 to 1e-9 [A], giving 26–45 ns, so it straddles the target. Today's NIC
        crystals measure 1.4e-8 to 3e-8 [M], giving 400–900 ns.
      - **So the TCXO's figure is a number to measure, not to look up.** Datasheet Allan deviation is taken on a quiet
