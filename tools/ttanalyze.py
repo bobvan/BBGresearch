@@ -27,7 +27,7 @@ longest measured window the BBG error is held at its last bin and the crossover 
   ttanalyze.py                        # analyse what is cached
   ttanalyze.py --selftest
 """
-import argparse, csv, glob, json, math, os, subprocess, sys
+import argparse, csv, glob, json, math, os, subprocess, sys, time
 
 CACHE = os.path.expanduser("~/bbg-tt/shadow")
 DAY = 86400.0
@@ -68,6 +68,23 @@ def windows(rows, min_s=60.0):
     return out
 
 
+def shadow_windows(paths, min_s=60.0):
+    """Rolling shadow KFs (bbgld 2026-10-11): shadowkf-YYYYMMDD.csv, one row per shadow per 10 s.  Each shadow is a GNSS
+    outage that began at its spawn, measured WITHOUT taking the clock off GNSS -- err_ns = shadow phase - EXTINT phase.
+    -> [(tag, [(age, err, nan)])], one window per shadow (keyed by file, id and spawn time: ids restart with bbgld)."""
+    by = {}
+    for p in sorted(paths):
+        with open(p) as f:
+            for r in csv.DictReader(f):
+                t, age = float(r["t"]), float(r["age_s"])
+                by.setdefault((os.path.basename(p), r["shadow"], round(t - age)), []).append((age, float(r["err_ns"]), float("nan")))
+    out = []
+    for (fn, sid, t0), pts in sorted(by.items(), key=lambda kv: kv[0][2]):
+        pts.sort()
+        if pts[-1][0] >= min_s: out.append((f"shadow{sid}@{time.strftime('%m-%d %H:%MZ', time.gmtime(t0))}", pts))
+    return out
+
+
 def by_bin(wins, col):
     """RMS of column col (1 = BBG, 2 = XO) in each tau bin.  Each window that REACHES the bin contributes its own mean
     square over the band [0.8, 1.25] x bin (one value per window, so a long window is not over-weighted against short
@@ -77,7 +94,7 @@ def by_bin(wins, col):
         ms = []
         for _, pts in wins:
             if pts[-1][0] < b * 0.95: continue
-            v = [q[col] for q in pts if 0.8 * b <= q[0] <= 1.25 * b]
+            v = [q[col] for q in pts if 0.8 * b <= q[0] <= 1.25 * b and q[col] == q[col]]
             if v: ms.append(sum(x * x for x in v) / len(v))
         if ms: res.append((b, math.sqrt(sum(ms) / len(ms)), len(ms)))
     return res
@@ -107,8 +124,8 @@ def fmt_t(s):
     return f"{s:.0f} s" if s < 120 else f"{s/60:.0f} min" if s < 7200 else f"{s/3600:.1f} h" if s < 3 * DAY else f"{s/DAY:.1f} d"
 
 
-def report(rows, osc=OSC):
-    wins = windows(rows)
+def report(rows, osc=OSC, wins=None):
+    wins = windows(rows) if wins is None else wins
     lines = [f"{len(wins)} observe-only windows: " + ", ".join(f"{t} ({fmt_t(p[-1][0])})" for t, p in wins)]
     bbg, xo = by_bin(wins, 1), by_bin(wins, 2)
     lines.append(f"{'tau':>8} {'BBG rms ns':>11} {'XO rms ns':>10} {'n':>3}   " + " ".join(f"{k:>16}" for k in osc))
@@ -128,7 +145,7 @@ def report(rows, osc=OSC):
 def pull(hosts):
     for h in hosts:
         d = os.path.join(CACHE, h); os.makedirs(d, exist_ok=True)
-        subprocess.run(["rsync", "-a", f"{h}:/var/lib/bbgld/gnss-shadow-*.csv", d + "/"], check=False)
+        subprocess.run(["rsync", "-a", f"{h}:/var/lib/bbgld/gnss-shadow-*.csv", f"{h}:/var/lib/bbgld/shadowkf-*.csv", d + "/"], check=False)
 
 
 def _selftest():
@@ -149,6 +166,15 @@ def _selftest():
     ts = [out[k][0] for k in OSC]
     assert all(a < b for a, b in zip(ts, ts[1:])), ts
     assert out["TCXO"][1] in ("measured", "at or below the shortest measured outage") and out["rubidium"][1].startswith("EXTRAPOLATED"), out
+    # rolling shadow logs: two shadows (one per bbgld restart, same id) are two windows, keyed apart by spawn time
+    import tempfile
+    d = tempfile.mkdtemp(); fn = os.path.join(d, "shadowkf-20261011.csv")
+    with open(fn, "w") as f:
+        f.write("t,shadow,age_s,shadow_phase_ns,shadow_sd_ns,gnss_phase_ns,err_ns,used,refused\n")
+        for t0 in (1.0e9, 1.0e9 + 50000):
+            for a in range(0, 3600, 10): f.write(f"{t0 + a},1,{a},0,0,0,{200.0 * (1 if a % 20 else -1)},0,0\n")
+    sw = shadow_windows([fn]); _, _, sb = report([], wins=sw)
+    assert len(sw) == 2 and all(abs(r - 200.0) < 1e-6 for _, r, _ in sb), (len(sw), sb)
     print(rep); print("selftest OK")
 
 
@@ -164,7 +190,10 @@ def main():
     for h in hosts:
         rows = load(glob.glob(os.path.join(CACHE, h, "gnss-shadow-*.csv")))
         print(f"== {h} ({len(rows)} rows)")
-        print(report(rows, osc)[0] if rows else "  no shadow data cached")
+        print(report(rows, osc)[0] if rows else "  no observe-only data cached")
+        sw = shadow_windows(glob.glob(os.path.join(CACHE, h, "shadowkf-*.csv")))
+        print(f"-- {h} rolling shadow KFs (GNSS-free estimate, clock never taken off GNSS): {len(sw)} shadows")
+        if sw: print(report([], osc, wins=sw)[0])
 
 
 if __name__ == "__main__":

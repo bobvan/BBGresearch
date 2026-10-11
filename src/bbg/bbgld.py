@@ -563,6 +563,8 @@ def observe(name, z_ns, sigma_ns=None, t=None, t_obs=None):
         kf = KF[0]
         if not any(a.name == name for a in kf.arms):
             raise KeyError(f"unknown arm {name}")
+        if name != "extint" and not gnss_arm(name):
+            SHADOWS.obs([(name, float(z_ns), sigma_ns, max(0.0, age))], 0.0, now)
         try:
             y, S = kf.update(name, z_ns, sigma_ns, age_s=max(0.0, age))
         except GatedObservation as g:
@@ -635,6 +637,7 @@ def observe_joint(items, shared_sd_ns):
     if gnss_withheld(now): rows = [r for r in rows if not gnss_arm(r[0])]
     tdesc = {o["arm"]: (now if o.get("t_obs") is None else float(o["t_obs"])) for o in items}
     if not rows: return None, None
+    SHADOWS.obs(rows, shared_sd_ns, now)
     with LOCK:
         kf = KF[0]
         for name, *_ in rows:
@@ -1356,6 +1359,7 @@ def snapshot_all(kf, ex, obs_server, steering, hsd, rank, src):
         STATE["arms"] = arms
         STATE["holdover"] = {"horizon_s": HORIZON_S, "phase_sd_ns": hsd}
         STATE["queue"] = rank
+        STATE["shadow_kf"] = SHADOWS.snapshot()
         STATE["gnss"] = {"observe_only": gnss_withheld(now), **{k: WITHHOLD[k] for k in ("until", "since", "tag", "who", "ended", "why_ended")}}
         STATE["mode"] = ex.snapshot(); STATE["phase"] = STATE["mode"]; STATE["phc_regime"] = {"id": regime_id(), **REGIME}   # "phase" = back-compat alias for older readers
         STATE["observers"] = obs_server.snapshot() if obs_server else []
@@ -1470,6 +1474,144 @@ def _withhold_end(why, now):
     # outage's result, not a jump) -- the executive then re-acquires through RECOVERING / the slew bands as on any return
     GOOD.clear(); GATE.update(consecutive=0); GATE["pending"].clear()
     bump_regime(f"GNSS observe-only ended ({why})")
+
+
+# ROLLING SHADOW KFs (Bob, 2026-10-11): "run continuously in two modes at once, with GNSS and without" -- the GNSS-outage self-test
+# for a site with 100 % production time.  Every SHADOW_EVERY_S while LOCKED, the main KF is COPIED; from then on that copy sees
+# only the broadcast arms (never EXTINT, never a GNSS-auth arm) plus the KNOWN steering commands, and its phase is compared with
+# EXTINT every SHADOW_LOG_S.  Each shadow is "a GNSS outage that began at its spawn"; staggered spawns cover every outage age
+# up to SHADOW_MAX_S, continuously, with no effect on the clock.  Why copies and not one GNSS-free KF: a KF that never sees GNSS
+# cannot learn any arm's bias (bbgkf: observable only while EXTINT is up), and one that borrows the main KF's biases
+# continuously is ON GNSS through them.  A shadow's biases are the calibration at its spawn, exactly as in a real outage.
+# Control input: the PHC keeps being steered from GNSS while the shadow is blind to it, so the shadow is told the commanded
+# frequency -- plant dphase/dt = D - g*f -- through CTRL's integral I(t) = int (f - f_ref) dt, sampled each second.
+SHADOW_EVERY_S, SHADOW_MAX_S, SHADOW_LOG_S = 900.0, 4 * 3600.0, 10.0
+
+
+class ShadowBank:
+    def __init__(self, every_s=SHADOW_EVERY_S, max_s=SHADOW_MAX_S, log_s=SHADOW_LOG_S):
+        self.every_s, self.max_s, self.log_s = every_s, max_s, log_s
+        self.shadows = []; self.q = queue.Queue(maxsize=5000); self.dropped = 0; self.dir = None
+        self.f_ref = None; self.I = 0.0; self.t = None; self.hist = collections.deque(maxlen=1200)   # (t, I)
+        self.last_spawn = None; self.day = None; self.fh = None; self.n = 0; self.thread = None
+
+    # ---- called from the timing path: cheap, never blocks
+    def ctl(self, now, applied):
+        """Integrate the commanded frequency, once per EXTINT edge (the one place the PHC frequency is set)."""
+        if applied is None: return
+        if self.f_ref is None: self.f_ref = float(applied)
+        if self.t is not None and 0 < now - self.t < 5: self.I += (float(applied) - self.f_ref) * (now - self.t)
+        self.t = now; self.hist.append((now, self.I))
+
+    def I_at(self, t):
+        h = self.hist
+        if not h: return 0.0
+        if t >= h[-1][0]: return h[-1][1]
+        if t <= h[0][0]: return h[0][1]
+        lo, hi = 0, len(h) - 1
+        while hi - lo > 1:
+            m = (lo + hi) // 2
+            if h[m][0] <= t: lo = m
+            else: hi = m
+        (t0, i0), (t1, i1) = h[lo], h[hi]
+        return i0 + (i1 - i0) * (t - t0) / (t1 - t0) if t1 > t0 else i0
+
+    def put(self, ev):
+        try: self.q.put_nowait(ev)
+        except queue.Full: self.dropped += 1
+
+    def edge(self, now, t_edge, ph, may_spawn, applied):
+        """Per EXTINT edge: maybe spawn (a copy of the main KF, taken HERE under the lock), and pass the truth on."""
+        if may_spawn and (self.last_spawn is None or now - self.last_spawn >= self.every_s) and KF[0] is not None:
+            import copy
+            with LOCK: k = copy.deepcopy(KF[0])
+            self.last_spawn = now; self.put(("spawn", now, k, applied))
+        if ph is not None: self.put(("truth", t_edge, float(ph)))
+
+    def obs(self, rows, shared_sd, now):
+        """Broadcast observations: rows = [(arm, z, sigma, age)] as the main KF took them."""
+        self.put(("obs", now, rows, shared_sd))
+
+    def clear(self, why):
+        self.put(("clear", time.time(), why))
+
+    # ---- the worker
+    def start(self):
+        self.thread = threading.Thread(target=self._run, daemon=True, name="shadowkf"); self.thread.start()
+
+    def _run(self):
+        while True:
+            try: self.handle(self.q.get())
+            except Exception as e: log(f"shadow KF fault: {type(e).__name__}: {e}")
+
+    def _advance(self, sh, t):
+        """Predict shadow sh to time t: the KF's own model plus the commanded frequency since its last time."""
+        T = t - sh["t"]
+        if T <= 0: return
+        dI = (self.I_at(t) - self.I_at(sh["t"])) - (sh["f_spawn"] - (self.f_ref or 0.0)) * T
+        sh["kf"].x[0] -= PLANT_GAIN * dI
+        sh["kf"].predict(T); sh["t"] = t
+
+    def phase_at(self, sh, t):
+        """Shadow's phase at t WITHOUT moving its state (t may be before sh['t'] by an edge's latency)."""
+        T = t - sh["t"]
+        dI = (self.I_at(t) - self.I_at(sh["t"])) - (sh["f_spawn"] - (self.f_ref or 0.0)) * T
+        k = sh["kf"]; return k.x[0] + k.x[1] * T - PLANT_GAIN * dI, k.phase_sd
+
+    def handle(self, ev):
+        kind = ev[0]
+        if kind == "spawn":
+            _, now, k, applied = ev
+            self.n += 1
+            self.shadows.append({"id": self.n, "t0": now, "t": now, "kf": k, "f_spawn": float(applied if applied is not None else self.f_ref or 0.0),
+                                 "next_log": now, "refused": 0, "used": 0})
+            self.shadows = [s_ for s_ in self.shadows if now - s_["t0"] <= self.max_s]
+        elif kind == "obs":
+            _, now, rows, shared = ev
+            keep = [r for r in rows if r[0] != "extint" and not gnss_arm(r[0])]
+            for sh in self.shadows:
+                k = sh["kf"]; known = {a.name for a in k.arms}
+                rr = []
+                for name, z, sig, age in keep:
+                    if name not in known: continue
+                    # the main KF relates z to 'now' through its age; the shadow must also undo the steering since t_obs
+                    t_obs = now - age
+                    dI = (self.I_at(now) - self.I_at(t_obs)) - (sh["f_spawn"] - (self.f_ref or 0.0)) * age
+                    rr.append((name, z - PLANT_GAIN * dI, sig, 0.0))
+                if not rr: continue
+                self._advance(sh, now)
+                try:
+                    k.update_joint(rr, shared); sh["used"] += len(rr)
+                except (GatedObservation, ZeroDivisionError):
+                    sh["refused"] += len(rr)
+        elif kind == "truth":
+            _, t, ph = ev
+            for sh in self.shadows:
+                if t >= sh["next_log"]:
+                    est, sd = self.phase_at(sh, t)
+                    self._write(t, sh, est, sd, ph); sh["next_log"] = t + self.log_s
+        elif kind == "clear":
+            if self.shadows: log(f"shadow KFs: {len(self.shadows)} retired ({ev[2]})")
+            self.shadows = []; self.last_spawn = None
+
+    def _write(self, t, sh, est, sd, ph):
+        if self.dir is None: return
+        day = time.strftime("%Y%m%d", time.gmtime(t))
+        if day != self.day:
+            if self.fh: self.fh.close()
+            fn = os.path.join(self.dir, f"shadowkf-{day}.csv"); new = not os.path.exists(fn)
+            self.fh = open(fn, "a"); self.day = day
+            if new: self.fh.write("t,shadow,age_s,shadow_phase_ns,shadow_sd_ns,gnss_phase_ns,err_ns,used,refused\n")
+        self.fh.write(f"{t:.1f},{sh['id']},{t - sh['t0']:.0f},{est:.1f},{sd:.1f},{ph:.1f},{est - ph:.1f},{sh['used']},{sh['refused']}\n")
+        self.fh.flush()
+
+    def snapshot(self):
+        now = time.time()
+        return {"n": len(self.shadows), "every_s": self.every_s, "max_s": self.max_s, "dropped": self.dropped,
+                "ages_s": [round(now - s_["t0"]) for s_ in self.shadows]}
+
+
+SHADOWS = ShadowBank()
 
 
 def gnss_arm(name):
@@ -1698,6 +1840,7 @@ def do_step(steering, ph_ns, now):
     restart the gate's reference.  Samples describing edges before the step (and the re-arm) are void: on this F9T a TM2
     can describe the edge a full second earlier (the late regime), so the cut is on the EDGE's time, never on arrival."""
     t0 = time.time()
+    SHADOWS.clear("PHC stepped")
     steering.phc.step_ns(-float(ph_ns))
     est, err = None, None
     try:
@@ -1830,6 +1973,10 @@ def _extint_sample(ph, acc, ok, ex, steering, lat=None, raw=None):
             if STATE["loop"]["state"] == "phase-jump":
                 STATE["loop"]["state"] = "ok"; STATE["loop"]["last_error"] = None; log("EXTINT back inside the gate; steering resumed")
     if ok and verdict == "ok": SLEW["last"] = (t_edge, float(ph), _cmd_displacement(t_edge))
+    if steering is not None:
+        SHADOWS.ctl(now, getattr(steering, "applied", None))
+        SHADOWS.edge(now, t_edge, ph if ok else None,
+                     ex.mode == "LOCKED" and not wh and verdict == "ok" and not getattr(steering, "slewing", False), getattr(steering, "applied", None))
     if steering is not None:
         sl = bool(getattr(steering, "slewing", False))
         if sl and not SLEW["active"]:
@@ -2142,6 +2289,7 @@ def main():
         try:
             if DISKW[0] is None: DISKW[0] = DiskWriter()
             os.makedirs(os.path.dirname(lp), exist_ok=True); EXTLOG[0] = open(lp, "a"); SHADOW["dir"] = os.path.dirname(lp)
+            SHADOWS.dir = os.path.dirname(lp); SHADOWS.start()
             EXTLOG[0].write("# t_unix,phase_ns,accest_ns,ok,applied_ppb,innov_ns,innov_sigma_ns,exec_mode,edges_per_s,tm2_latency_ms,tm2_flags,tm2_count,tm2_wn,tm2_tow_ms,phase_reported_ns,fall_minus_rise_ns,glitch,glitch_delta_ns  code=" + prov + "\n")
             TM2RAW[0] = open(os.path.join(os.path.dirname(lp), time.strftime("tm2raw-%Y%m%dT%H%M%SZ.log", time.gmtime())), "a")
             TM2RAW[0].write("# unix_read_time ubx_frame_hex (every UBX-TIM-TM2 bbgld accepted as a new rising edge)  code=" + prov + "\n")
@@ -2938,6 +3086,56 @@ def _selftest_observe_only():
         LAST.clear(); LAST.update(saved[4]); GOOD.clear(); GOOD.extend(saved[5])
 
 
+def _selftest_shadow_kf():
+    """RK. Rolling shadow KFs, each case built to fire.  A main KF learns a broadcast arm's bias with EXTINT; a shadow spawns.
+    (A) the XO is steady but STEERING moves the PHC (+50 ppb for 300 s => -15 us): the shadow is told the commands and must
+        track the truth phase to well under a cell.
+    (B) the XO jumps +10 ppb and GNSS steering hides it (truth stays at 0): the shadow must NOT be fooled -- it predicts
+        the commanded motion, shows the outage error a blind clock would have, then recovers through the arm.  A shadow
+        that ignored the commands would score ~0 here: GNSS leaking in through the steering.
+    And a GNSS-auth arm's observations are never used by a shadow."""
+    import random, tempfile
+    from bbgkf import BBGKalman as _K, Arm as _A
+    saved = KF[0]
+    try:
+        out = {}
+        for case in ("A", "B"):
+            rng = random.Random(7); d = tempfile.mkdtemp()
+            kf = _K([_A("extint", 15.0, bias=False), _A("b1", 100.0), _A("gp", 5.0)]); KF[0] = kf
+            ARMINFO["gp"] = {"auth": "GNSS (separate receiver)"}; ARMINFO["b1"] = {"auth": "NONE"}
+            for k in range(1200):                     # warm: EXTINT pins phase, the arm's bias (+3000) is learned
+                kf.predict(1.0); kf.update("extint", rng.gauss(0, 15), 15.0)
+                if k % 30 == 0: kf.update("b1", 3000.0 + rng.gauss(0, 100), 100.0)
+            bank = ShadowBank(every_s=1e9, max_s=1e9, log_s=10.0); bank.dir = d
+            f0, g = 28000.0, PLANT_GAIN; ph, errs = 0.0, []
+            t0 = 1.0e9
+            for k in range(1500):
+                t = t0 + k
+                if case == "A": f = f0 + (50.0 if 300 <= k < 600 else 0.0); D = g * f0
+                else: D = g * (f0 + (10.0 if k >= 300 else 0.0)); f = D / g          # steering hides the XO jump
+                ph += D - g * f
+                bank.ctl(t, f); bank.edge(t, t, ph + rng.gauss(0, 15), k == 0, f)
+                if k % 30 == 15:
+                    bank.obs([("b1", ph + 3000.0 + rng.gauss(0, 100), 100.0, 0.0), ("gp", ph + 999999.0, 5.0, 0.0)], 0.0, t)
+                while not bank.q.empty(): bank.handle(bank.q.get())
+                if bank.shadows and k % 10 == 0:
+                    est, _ = bank.phase_at(bank.shadows[0], t); errs.append((k, est - ph, ph))
+            bank.fh.close()
+            rows = open(os.path.join(d, os.listdir(d)[0])).read().splitlines()
+            assert rows[0].startswith("t,shadow,age_s") and len(rows) > 100, rows[:2]
+            sh = bank.shadows[0]; assert sh["refused"] == 0 and sh["used"] == 50, (sh["used"], sh["refused"])   # gp never counted
+            out[case] = errs
+        A, B = out["A"], out["B"]
+        assert min(p for _, _, p in A) < -14000 and max(abs(e) for k, e, _ in A) < 600, (min(p for _, _, p in A), max(abs(e) for _, e, _ in A))
+        bmax = max(abs(e) for k, e, _ in B if 300 <= k < 400); blate = max(abs(e) for k, e, _ in B if k >= 1200)
+        assert bmax > 150 and blate < 300 and all(abs(p) < 100 for _, _, p in B), (bmax, blate)
+        print(f"  RK. shadow KFs: steering moves the PHC {min(p for _, _, p in A)/1000:+.1f} us, shadow tracks it to "
+              f"{max(abs(e) for _, e, _ in A):.0f} ns; an XO jump hidden by GNSS steering shows {bmax:.0f} ns in the blind shadow "
+              f"(not 0: no GNSS leak) and recovers to {blate:.0f} ns; GNSS arm never used   PASS")
+    finally:
+        KF[0] = saved; ARMINFO.pop("gp", None); ARMINFO.pop("b1", None)
+
+
 def _selftest_hold_avg():
     """HA. The hold frequency: a PI at the live gains (0.4/0.08) locked to a clock needing +28,330 ppb, EXTINT noise 12 ns
     rms, then steering withdrawn.  Holding the INTEGRAL (the old rule) leaves an error of the integral's own noise; holding
@@ -3016,6 +3214,7 @@ def _selftest_rate_arms():
 
 
 def _selftest():
+    _selftest_shadow_kf()
     _selftest_hold_avg()
     _selftest_observe_only()
     _selftest_rate_arms()
