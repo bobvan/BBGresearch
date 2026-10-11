@@ -82,3 +82,27 @@ gives **GNSSDO+ second minus X20P second**. The PHC cancels out of that sum.
 - **Squelching on accEst > 1,000 ns discarded a receiver that was good to ~4 ns.** That is the comparison case of
   `extint-squelch-is-a-comparison`. It is not an argument to drop the gate: accEst is what caught the dead antenna. It is a reason to
   check accEst against a second reference wherever one exists, as here.
+
+**Update (Caleb, 10-11 ~04:31Z): after the 03:50Z hot reset, the X20P−GNSSDO+ bias moved by 21 ns and stayed there.**
+Same tool and logs, LOCKED from 03:53:30 to 04:31Z: 2,015 paired seconds, TM2 flags still 0xf5 (UTC), accEst 30–31 ns.
+
+| | before reset (free-run, accEst ~1 µs) | after reset (LOCKED, accEst 30 ns) |
+|---|---|---|
+| GNSSDO+ − X20P, mean | +56.7 ns, sd 4.2, 3,847 s | **+35.8 ns**, sd 5.0, 2,015 s |
+| trend | −0.24 ns/h | −4.9 ns/h over 38 min |
+| TDEV at 256 s | 0.67 ns | 0.73 ns |
+| G-sum convention | −56.7 ns | −35.8 ns (lead's 10-06: −51.3 ± 3.0) |
+
+- **The step is real.** It is 20.9 ns, about 30 times the sub-ns TDEV on either side. The GNSSDO+ was untouched, so it was
+  the X20P's edge that moved.
+- **The pairing is unaffected.** With the PHC locked, the ±1 s lags no longer separate (all three read 36 ns), so the pairing
+  rests on the timeBase argument alone. The result does not depend on it.
+- **The 10-06 value matches neither state cleanly.** It sits 5.4 ns from the pre-reset value and 15.5 ns from the post-reset one.
+  *Derived:* the X20P's bias against the GNSSDO+ is not a constant. It differs by up to ~21 ns between receiver starts or states.
+- **Cause not established.** It could be the tAcc-1µs state itself carrying ~21 ns, or a bias that changes on every start.
+  One reset cannot tell the two apart. Deciding needs a second reset, or a cold start, with the GNSSDO+ edges logging across it.
+- **What it changes:**
+  - The holdover result above stands. The XO's drift and ADEV are hundreds of ns per minute, far above a 21 ns level.
+  - G-sum must be quoted per receiver start, not as a fixture constant.
+  - Anything steered to the X20P steps by the same amount at a receiver restart. That is a phase event on the scale of the
+    20 ns gen-1 budget, which is why the lead segments its common-view re-run at 03:52:57Z.
