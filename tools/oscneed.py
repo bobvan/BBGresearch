@@ -24,7 +24,8 @@ def E(sy, cv, t0):
         if best is None or e < best[0]: best = (e, t)
         t *= 1.05
     return best
-CLS = [("NewHat XO (measured, 100-300 s)", 3e-8), ("MadHat XO (measured, 100-300 s)", 1.4e-8),
+CLS = [("NewHat XO, 240 s era (measured)", 3e-8), ("NewHat XO, 30 s era (measured)", 8e-9),
+       ("MadHat XO (measured, 30 s)", 1.1e-8),
        ("TCXO, outdoor (assumed)", 1e-9), ("TCXO, benign (assumed)", 3e-10), ("knee region", 1e-10),
        ("OCXO (assumed)", 1e-11), ("double-oven OCXO (assumed)", 2e-12), ("rubidium (assumed)", 1e-12)]
 print(f"{'oscillator':34s} {'sigma_y':>8s} {'1 SDR E, ns':>12s} {'at tau':>8s} {'2 SDRs E, ns':>13s}")

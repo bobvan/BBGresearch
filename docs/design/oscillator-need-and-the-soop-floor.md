@@ -22,6 +22,8 @@ Marks: **[M]** measured, **[D]** derived, **[A]** assumed.
   - **TCXO [A]:** 3e-10 to 1e-9, so it lands at **26–45 ns**, just above the 20 ns gen-1 target.
   - **Today's NIC crystals [M]:** 1.4e-8 (MadHat) and 3e-8 (NewHat), so **400–900 ns**. That is far above the knee, and
     it is what the shadow KFs have been measuring.
+- ⚠ *Corrected 2026-10-11:* in the 30 s era the crystals measure 8e-9 (NewHat) and 1.1e-8 (MadHat), so **240–330 ns**.
+  NewHat's 3e-8 was a tool bug plus the 240 s capture cycle. See *Today's oscillators*.
 - **Two SDRs matter, and how they are used matters more.**
   - On today's crystals, a second SDR at the same cadence **halves** the error (**2×**), not the 21 % I told Bob earlier.
     That figure assumed the noise-averaging regime, and we are not in it.
@@ -121,6 +123,29 @@ glitch rows dropped (`tools/xoadev.py`, 2026-10-11 12–23Z).
 These sit 10–30× above a TCXO's typical figure. NewHat's 10 s value (2.3e-7) is not understood and is not used. It is
 consistent with the crystal following the capture load (Caleb's 27 ppb pk-pk fold) but is not shown to be that.
 
+⚠ **CORRECTED 2026-10-11 (Caleb found the bug): the NewHat row above is partly a TOOL ARTEFACT and partly the 240 s
+era.**
+- **The bug:** `xoadev.py` took second differences over τ ROWS, not τ seconds. NewHat's F9T drops a TM2 now and then
+  (3,214 two-second steps on 10-11; MadHat has 4). With the ~28 ppm applied frequency inside x, one missing row put about
+  28 µs into a window. That is the 2.3e-7.
+- **The fix:** the tool now keys x by the integer second and integrates through a dropped row. Its selftest constructs
+  the dropped-row case: the row-indexed version reads 1.5e-6 on it, and the fixed one reads the constructed XO.
+- **The 240 s era:** Caleb's re-test shows NewHat's crystal cycle **collapsed when the cadence went to 30 s**. The
+  applied-frequency fold at 240 s went from 74 ppb p-p (10-10 evening, 240 s cadence) to 3.9 ppb p-p (10-11 evening,
+  30 s cadence). The near-constant capture duty is the likely reason; heat versus supply is still open.
+  (`docs/measurements/2026-10-11-newhat-240s-crystal-cycle-was-capture-load.md`, branch papers/calibration-writeup.)
+
+Re-measured with the fixed tool [M]:
+
+| host, span | hours | σ_y 10 s | 30 s | 100 s | 300 s | 1000 s |
+|---|---|---|---|---|---|---|
+| MadHat, 10-11 12Z on | 10.7 | 3.4e-8 | 1.4e-8 | 1.3e-8 | 1.7e-8 | 2.3e-8 |
+| NewHat, 10-11 12Z on | 7.1 | 2.1e-8 | 1.5e-8 | 2.4e-8 | 3.1e-8 | 8.0e-8 |
+| MadHat, 30 s era (19:51:52Z on) | 3.3 | 1.8e-8 | 1.1e-8 | 1.3e-8 | 1.3e-8 | 1.4e-8 |
+| **NewHat, 30 s era (19:51:52Z on)** | 2.8 | 1.7e-8 | **8.0e-9** | **6.9e-9** | 1.4e-8 | 1.9e-8 |
+
+Caleb's independent figures for NewHat's 30 s era are 5.9e-9 at 30 s and 6.4e-9 at 100 s.
+
 ## Result: error in a GNSS outage by oscillator class
 
 From `tools/oscneed.py` with the measured TDEV_cv above. T0 is 30 s for one SDR and 15 s for two. The two-SDR column
@@ -128,8 +153,10 @@ assumes the second SDR's noise is independent, so it is an **upper bound** on th
 
 | oscillator | σ_y over 30–300 s | E, 1 SDR | best τ | E, 2 SDRs |
 |---|---|---|---|---|
-| NewHat XO [M] | 3e-8 | **~900 ns** | 30 s (one observation) | ~450 ns |
+| NewHat XO, 240 s era — tool artefact plus capture cycle, see the correction above | 3e-8 | ~900 ns | 30 s (one observation) | ~450 ns |
 | MadHat XO [M] | 1.4e-8 | **~420 ns** | 30 s | ~210 ns |
+| NewHat XO, 30 s era [M, corrected 10-11] | 8.0e-9 | **~240 ns** | 30 s | ~120 ns |
+| MadHat XO, 30 s era [M, corrected 10-11] | 1.1e-8 | **~330 ns** | 30 s | ~170 ns |
 | TCXO, outdoor [A] | 1e-9 | 45 ns | 30 s | 36 ns |
 | TCXO, benign [A] | 3e-10 | 26 ns | 60 s | 25 ns |
 | *the knee* | 1e-10 | 20 ns | 60 s | 19 ns |
@@ -140,7 +167,8 @@ assumes the second SDR's noise is independent, so it is an **upper bound** on th
 **Cross-check against the live shadow KFs [M].** These are bbgld's rolling GNSS-free filters, deployed 11m–11n:
 
 - **MadHat:** 310–810 ns rms at 2–20 min ages, against 420 ns predicted.
-- **NewHat:** 190–300 ns at 2–30 min, against 900 ns predicted, so the model overestimates NewHat by 3–4×.
+- **NewHat:** 190–300 ns at 2–30 min, against 900 ns predicted, so the model overestimates NewHat by 3–4×. *(Superseded;
+  see the correction below.)*
 
 These come from a first tally of four shadows per host since the 11m deploy (n = 2–4 per bin).
 
@@ -148,6 +176,15 @@ Both are 10–50× the SoOP floor, so both are in the oscillator-limited regime,
 report today is the crystal, not BBG's floor.** But the ordering between hosts is **inverted and unexplained**: NewHat's
 crystal reads worse by ADEV and its shadows do better. Either its short-τ ADEV is overstated (the 10 s value already is),
 or the shadow plant captures part of its load-driven wander. The replay below is the test.
+
+⚠ **RESOLVED 2026-10-11 (Caleb): the paradox was the tool and the cadence, not the model.** Every shadow tallied here
+ran in the 30 s era. There NewHat's crystal is 2× *better* than MadHat's, so the predictions become:
+- **NewHat:** σ_y·T0 = 8.0e-9 × 30 s ≈ **240 ns**, against 190–300 ns measured.
+- **MadHat:** 1.1e-8 × 30 s ≈ **330 ns**, against 310–810 ns measured.
+
+Both now agree to within the scatter of a four-shadow tally, and the host ordering matches. That is still [D] against a
+small sample; the replay remains the real test. A side result for bbgld scheduling: **the 30 s cadence is better for
+NewHat's clock in its own right**, because it quiets the capture-load drive on the crystal.
 
 ## What this says
 
@@ -170,10 +207,11 @@ or the shadow plant captures part of its load-driven wander. The replay below is
    - ⚠ **CORRECTED 2026-10-11: the Pi/RTL figures are now measured, and the absolute chain is ~20× worse than the X310's
      [M, Survey].** Two sources, each with its own reading:
      - **The transmitters (source side): a bound.** This is the Allan-type statistic of the same-session pilot frequency
-       DIFFERENCE between two stations, where the dongle's ε cancels. Each value is a 7.47 s capture once per 240 s slot.
+       DIFFERENCE between two stations, where the dongle's ε cancels. Each value is a ~2 s segment (81 fields) once per 240 s slot, so the dead time is ~99 %. *(Corrected 2026-10-11: Survey had first read the segment's start index as a 7.47 s length.)*
        - NewHat NESDR1, 10-08 15Z → 10-09 16Z, n = 374. ch24−ch33 reads 4.0e-11 at 240 s, 2.2e-11 at 960 s and 1.2e-11
          at 1 h. Pairs with ch19 run 5–7e-11 and rise at 4 h.
-       - MadHat NANO1: ch24−ch33 reads 1.3e-10 at 240 s and 3.1e-11 at 1 h.
+       - MadHat NANO1, one feed only (10-08 21Z → 10-09 16Z): ch24−ch33 reads 1.3e-10 at 240 s, 6.8e-11 at 960 s and 3.5e-11 at 1 h.
+       - Survey's page, local and uncommitted at time of writing: `docs/measurements/2026-10-11-atsc-pilot-pair-stability-on-a-dongle.md`.
        - If the two pilots are independent and comparable, each is ≲ 3e-11 at 240 s and ≲ 1e-11 at 1 h. A part common to
          both transmitters would hide in the difference.
      - **One dongle's absolute chain (what gen-1 delivers today):** BBG0 on MadHat, ch22 pilot, comb-corrected
