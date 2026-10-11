@@ -49,3 +49,36 @@ logged as a CSV; its observations are in bbgld's journal and KF. The PHC drift a
 cross-check that would make this X20P-independent.
 
 **Update (lead, 10-11): the cross-check is NOT recoverable for this window.** bbgad@extts logs only its start banner, never per-observation offsets. Its ±20 µs gate is centred on the KF phase, so at 267 ns/s every GNSSDO+ edge fell outside it within ~75 s and was dropped unrecorded: a CLAUDE.md "a gate is DATA" violation, in exactly the window where the data would have settled whether the X20P's tAcc 1 µs was real. Queued: bbgad@extts to log every raw EXTTS offset, gated or not. A live one-point check (PHC − GNSSDO+ against the X20P's ~9 ms) waits for Bob. bbgld's own KF and slew history already index EXTINT by edge time (since deploy 10-07), so the arrival-index trap above affects offline TM2 analyses, not steering.
+
+**Update (Caleb, 10-11 ~03:50Z): the X20P checked against the GNSSDO+ edge by edge. The tAcc 1 µs is bookkeeping, so the result above does not depend on the X20P.**
+The lead's queued fix gave bbgld a raw `extts-gnssdo-pps.csv` (every GNSSDO+ edge on SDP2, gated or not). It overlaps the dense EXTINT log
+from 02:45 to 03:49Z, 10-11, before the 03:50Z X20P hot reset. That covers 3,847 seconds, with no X20P seconds missing.
+The X20P stayed in the same state as the holdover window throughout: accEst 1,037–1,038 ns, TM2 flags 0xf5, and bbgld squelching
+(STARTING, so the PHC was free-running).
+For each second, the X20P's TM2 phase (PHC edge minus X20P second, keyed by edge time) plus the PHC's EXTTS offset of the GNSSDO+ edge
+gives **GNSSDO+ second minus X20P second**. The PHC cancels out of that sum.
+(`tools/edgediff.py`)
+
+| | result |
+|---|---|
+| GNSSDO+ − X20P, mean (median) | **+56.7 ns (+57.0)**, sd 4.2 ns per second, 0 outliers at 6 MAD |
+| in G-sum's convention (PHC on X20P, PHC ahead ⇒ negative) | **−56.7 ns**, against the lead's −51.3 ± 3.0 ns of 10-06: within 5.4 ns |
+| quarters of the hour | 57.0 / 56.8 / 56.1 / 57.0 ns; trend −0.24 ns/h |
+| TDEV | 4.0 ns at 1 s, 1.7 at 4 s, 1.0 at 16 s, 0.8 at 64 s, 0.7 at 256 s |
+| correlation with the free-running PHC's rate | 0.016 (the PHC cancels) |
+
+**Pairing (derived, two independent checks).**
+- **TM2 timestamps.** TM2 flags 0xf5 carry timeBase = UTC (bits 3–4 = 2), so a TM2 second maps to PHC (TAI) second +37. A 19 s offset
+  is what you get if you assume GPS time.
+- **Neighbouring lags.** At ±1 s the difference runs at +262 and −149 ns, with sd 32 ns. That is the free-running PHC's ~205 ns/s
+  rate, which no longer cancels. Only the physical lag gives a 4 ns scatter.
+
+**What it settles.**
+- **The X20P edge is correct to within a few ns.** In the tAcc 1 µs state it sat within 5.4 ns of its 10-06 bias against an
+  independent GPSDO, with sub-ns TDEV past 16 s. It is bookkeeping, not a µs error, so the ADEV and drift above characterize the
+  i210 XO, not the X20P.
+- **Where this bound applies.** It was measured in the hour after the holdover window, not inside it. The X20P was in the same,
+  uninterrupted accEst state across both.
+- **Squelching on accEst > 1,000 ns discarded a receiver that was good to ~4 ns.** That is the comparison case of
+  `extint-squelch-is-a-comparison`. It is not an argument to drop the gate: accEst is what caught the dead antenna. It is a reason to
+  check accEst against a second reference wherever one exists, as here.
