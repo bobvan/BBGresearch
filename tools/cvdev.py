@@ -20,6 +20,9 @@ def load(site):
         if T0<=t<T1:
             y=float(r["y_ns"])
             if PLACEMENT=="ep0":
+                # From deploy/2026-10-11c (12:23:40Z 10-11) eps_ppb is a causal 15-session mean, so the identity below no
+                # longer holds; refuse rather than return a plausible wrong series (take eps_a/eps_b from pn511-pilot-v2).
+                if t>=1791721420.0: sys.exit("PLACEMENT=ep0 is invalid after 2026-10-11T12:23:40Z (smoothed eps_ppb); end the span before it")
                 # PAIRED counterfactual (Caleb, 2026-10-11): undo the ep0/ep1-mean placement on the SAME observations, so a
                 # before/after comparison carries no night-to-night confound.  y depends on eps through (sU+idx-sA)/fse, so
                 # y_ep0 - y_used = (eps_a - eps_used)*dt with eps_a = 2*eps_used - eps_b (verified against pilot-v2 eps_a_ppb
