@@ -110,3 +110,65 @@ step.
   X20P already resolves single ns (`docs/measurements/2026-10-11-madhat-i210-xo-holdover-stability.md`). That makes the
   fleet self-consistent, which is all two-clock agreement needs. Only outward-facing UTC needs the absolute term, and
   generation 1 has a 20 ns budget for it.
+
+## Update (Caleb, 10-11 ~14:10Z): the 2004–2012 era, the receivers' PPS outputs, and the M8F + TW2710 chain
+
+**Bob's framing.** BBG's goal is 20 ns, not PePPAR-Fix's sub-ns, and the GRX1200 and NetRS date from an era when ~10–20 ns
+time transfer was of interest. So we also searched the years they were new. The first search had covered BIPM's archive
+only from 2013.
+
+**Still no published delay for a GRX1200, a NetRS, or their relatives** (GRX1200+, GR10/25, NetR5/R8/R9).
+- **Searched:** open-web and extended searches; the NIST P3 receiver-delay paper (Ashtech Z12 only); the OPERA/METAS 2008
+  calibration (PolaRx2e); the NIST low-cost TAI receiver (an unnamed L1 OEM board, INT DLY 24.8 ns);
+  [Doršic, MSR 2024](https://journals.savba.sk/index.php/msr/article/view/2090), which uses a NetRS as the *uncalibrated*
+  reference against an M8T and an F9T, with hardware delays "not considered".
+- **Bound:** paywalled 2003–2012 PTTI/EFTF/FCS full texts, and BIPM technical memos that are no longer online (one returns
+  404), were not reached.
+
+**The PPS outputs decide the question more than any old paper would.**
+- **GRX1200 / GRX1200+ (Pro and GG Pro):**
+  - The datasheet says the internal oscillator is **"aligned to GPS time within 10 nanoseconds"** and the PPS leading edge is
+    **"coinciding with the beginning of each epoch"** (1 ms pulse, 3.3 V into 50 Ω). Both quotes were checked against the
+    PDF.
+  - That is a manufacturer spec, not a calibration, and it does not cover an externally referenced oscillator.
+  - Source: [GRX1200+ technical data](https://ngc.com.ua/files/PDF/Leica%20GRX1200+%20Series%20TDA%201002%20746097%20en.pdf_Media.pdf)
+- **NetRS: disqualified at 10–20 ns.**
+  - **Trimble:** a sibling receiver's PPS page gives accuracy "approximately ±1 µs", ~40 ns resolution and ~100 ns edges.
+    [Trimble pinout](https://help.fieldsystems.trimble.com/sps/pinout-1pps.htm)
+  - **Users:**
+    - a ±30 ns sawtooth, and **1–100 ms "zingers" 2–3 times an hour**;
+      [time-nuts 2018-12](https://lists.febo.com/pipermail/time-nuts_lists.febo.com/2018-December/094991.html)
+    - a receiver clock hundreds of µs off GPS, with a random offset at each power cycle;
+      [time-nuts 2023-03](https://febo.com/pipermail/time-nuts_lists.febo.com/2023-March/107618.html)
+    - two units on one antenna and one 10 MHz disagreeing.
+      [time-nuts 2022-03](https://febo.com/pipermail/time-nuts_lists.febo.com/2022-March/105267.html)
+
+**The LEA-M8F + Tallysman TW2710 chain is the only published chain we could replicate whole.**
+- **PTB 2017** measured the receiver's 1PPS against UTC(PTB): **90.3 ± 2.5 ns, GPS only, C1 code**. The uncertainty includes
+  the residual ionospheric error, which matters because this is an L1-only chain.
+  ([Inside GNSS](https://insidegnss.com/scalable-traceable-time-for-datacenters-using-gnss-and-white-rabbit/))
+- **GMV's relative calibration** gave a 90 ns total, split receiver 68 / antenna 22 ns. Both halves are derived.
+- **No standalone PTB report** was found.
+- **The calibrated antenna's exact variant is not stated.**
+  - Tallysman's ordering code is `33-aaaa-xx-yyyy` = model / connector / cable length in mm (checked against the PDF).
+  - So **33-2710-00-5000 is a TW2710 with a 5 m integral cable.**
+  - Same model, but its LNA and firmware revision against the 2017 unit is unknown.
+  - Source: [Tallysman ordering guide 2020](https://www.tallysman.com/app/uploads/2020/06/Tallysman-Ordering-Guide-June-24-2020.pdf)
+- **Tallysman is now Calian**, acquired effective 2020-09-01.
+- **The LEA-M8F-0 is listed Active at DigiKey,** about 1,400 in stock with a 20-week lead time, and is not on u-blox's
+  December 2024 u-blox 8 end-of-life notice. Its official lifecycle status is unconfirmed.
+  ([DigiKey](https://www.digikey.kr/en/products/detail/u-blox/LEA-M8F-0/9817984))
+
+**No published L1-only delay exists for an F9T or an M8T.** The u-blox specs are accuracy only: M8T ≤20 ns, F9T <5 ns
+absolute, after the user measures the delay and enters it in CFG-TP.
+
+**Revised ranking, for a 20 ns BBG goal:**
+1. **Replicate LEA-M8F + TW2710 whole.** Adopt 90.3 ± 2.5 ns (PTB, C1) less our own cable, measured. This is an
+   antenna+receiver *combination* figure, Bob's preference, and the cable is the only part not adopted. Add a few ns for the
+   unknown antenna revision.
+   - ⚠ **The ionosphere is the real cost of an L1-only chain.** The broadcast model leaves several ns, more at midday near
+     solar maximum.
+   - This only *transfers* a calibration to a lab reference. A BBG clock in service would still prefer a dual-band
+     receiver.
+2. **F9T + CHX600A** (Píriz, ~94 ns): only if the antenna turns up.
+3. **The GRX1200 as a cross-check, not a standard.** Its ≤10 ns PPS spec can bound the others, but it is not traceable.
