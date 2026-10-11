@@ -34,6 +34,24 @@ def wrap(v):
     return (v + H / 2) % H - H / 2
 
 
+FS = 2.048e6                                  # pn511 sample rate (both hosts), for a segment's time into its session
+
+
+class Y(float):
+    """An arrival y (ns, mod H) that also carries dt: its OBSERVATION time minus its slot start, seconds = (session start
+    - slot*240) + sU/fs.  The filter's theta is the SigClock phase AT THE SLOT START, so the measurement model is
+    y = theta + omega*dt + b (2026-10-11, Bob: 'fix the start-time handling').  Before, dt was taken as 0: MadHat's sessions
+    start ~15 s late at :00/:20/:40, which put a 20-minute ~+110..170 ns sawtooth into the published phase, and the
+    segment's own 3-8 s into the session left theta defined at an unstated, per-channel instant -- while bbgad_signet
+    already evaluated it at the true observation time.  A plain float is dt = 0."""
+    def __new__(cls, y, dt=0.0):
+        o = float.__new__(cls, y); o.dt = float(dt); return o
+
+
+def _dt(v):
+    return getattr(v, "dt", 0.0)
+
+
 # ------------------------------------------------------------------ input and the two preprocessing options
 def load(path, prep="raw", train_slots=None):
     """{slot: {ch: y_ns}} for detected, epoch-consistent rows.  prep: 'raw' | 'smooth' (CAUSAL running median of the
@@ -68,7 +86,7 @@ def load(path, prep="raw", train_slots=None):
                 y -= (e_raw - e_sm) * dt
             elif prep == "closure" and r.get("closure_ns") and sB:
                 y -= (sU - sA) / (sB - sA) * (float(r["closure_ns"]) - cmed)
-            out[s][ch] = y
+            out[s][ch] = Y(y, float(r["t_session_start"]) - s * SLOT + sU / FS)
     return out
 
 
@@ -109,16 +127,17 @@ class TxFilter:
         for i in range(2 * len(self.chans), self.n): Q[i, i] = self.q_b * dt
         self.x = F @ self.x; self.P = F @ self.P @ F.T + Q
 
-    def rows(self, site, chs):
+    def rows(self, site, chs, dts=None):
         Hm = np.zeros((len(chs), self.n))
         for r, ch in enumerate(chs):
             j = self.chans.index(ch); Hm[r, 2 * j] = 1.0
+            Hm[r, 2 * j + 1] = 0.0 if dts is None else dts[r]          # theta at the slot start, observed dt later
             if site != self.ref: Hm[r, self.ib(site, j)] = 1.0
         Rm = np.eye(len(chs)) * self.sd_n[site] ** 2 + np.ones((len(chs), len(chs))) * (self.sd_e[site] ** 2 + self.sd_c ** 2)
         return Hm, Rm
 
     def unwrap(self, site, ch, y):
-        Hm, _ = self.rows(site, [ch]); pred = float((Hm @ self.x)[0])
+        Hm, _ = self.rows(site, [ch], [_dt(y)]); pred = float((Hm @ self.x)[0])
         return y + round((pred - y) / H) * H
 
     def update(self, site, obs, gate=5.0):
@@ -127,7 +146,7 @@ class TxFilter:
         if not self.init:                      # first look: seed theta from the reference, b from the first other site
             for ch, y in obs.items():
                 j = self.chans.index(ch)
-                if site == self.ref: self.x[2 * j] = y; self.P[2 * j, 2 * j] = 1e6
+                if site == self.ref: self.x[2 * j] = y - self.x[2 * j + 1] * _dt(y); self.P[2 * j, 2 * j] = 1e6
             if site == self.ref: self.init = True
             return 0.0, 0, 0
         chs = sorted(obs); z = np.array([self.unwrap(site, c, obs[c]) for c in chs])
@@ -135,9 +154,9 @@ class TxFilter:
             for c, zc in zip(chs, z):
                 i = self.ib(site, self.chans.index(c))
                 if self.P[i, i] > 1e11:
-                    j = self.chans.index(c); self.x[i] = wrap(zc - self.x[2 * j]); self.P[i, i] = 1e6
+                    j = self.chans.index(c); self.x[i] = wrap(zc - self.x[2 * j] - self.x[2 * j + 1] * _dt(obs[c])); self.P[i, i] = 1e6
             z = np.array([self.unwrap(site, c, obs[c]) for c in chs])
-        Hm, Rm = self.rows(site, chs); v = z - Hm @ self.x; S = Hm @ self.P @ Hm.T + Rm
+        Hm, Rm = self.rows(site, chs, [_dt(obs[c]) for c in chs]); v = z - Hm @ self.x; S = Hm @ self.P @ Hm.T + Rm
         keep = np.abs(v) <= gate * np.sqrt(np.diag(S))
         ng = int((~keep).sum())
         if keep.sum() == 0: return 0.0, 0, ng
@@ -150,7 +169,7 @@ class TxFilter:
         chs = sorted(obs)
         if not chs: return None, None
         z = np.array([self.unwrap(site, c, obs[c]) for c in chs])
-        Hm, Rm = self.rows(site, chs); r = z - Hm @ self.x
+        Hm, Rm = self.rows(site, chs, [_dt(obs[c]) for c in chs]); r = z - Hm @ self.x
         Rm = Rm - np.ones_like(Rm) * self.sd_c ** 2            # c is what we estimate, not noise
         S = Hm @ self.P @ Hm.T + Rm
         keep = np.ones(len(chs), bool)
@@ -182,7 +201,9 @@ def b_modes(data, ref, train, omega0=None):
         if site == ref: continue
         chans = {c for s in d for c in d[s]}
         for ch in chans:
-            v = np.array([wrap(d[s][ch] - data[ref][s][ch]) for s in d if s - t0 < train and s in data[ref] and ch in d[s] and ch in data[ref][s]])
+            om = (omega0 or {}).get(ch, 0.0)            # each arrival moved to its slot start (dt differs between sites)
+            v = np.array([wrap((d[s][ch] - om * _dt(d[s][ch])) - (data[ref][s][ch] - om * _dt(data[ref][s][ch])))
+                          for s in d if s - t0 < train and s in data[ref] and ch in d[s] and ch in data[ref][s]])
             if v.size < 5: continue
             h = np.round(v / 250.0); vals, cnt = np.unique(h, return_counts=True); m = vals[np.argmax(cnt)] * 250.0
             near = v[np.abs(wrap(v - m)) < 750.0]; out[(site, ch)] = float(np.median(near)) if near.size else m
@@ -194,7 +215,7 @@ def run(data, ref, held, train, prep_label="", params=None, coast=0, quiet=False
     chans = sorted({c for d in data.values() for s in d for c in d[s]})
     t0 = slots[0]
     p = params or {}
-    f = TxFilter(chans, list(data), ref, omega0=omega0, b_init=b_modes(data, ref, train), **p)
+    f = TxFilter(chans, list(data), ref, omega0=omega0, b_init=b_modes(data, ref, train, omega0), **p)
     ll = 0.0; nll = 0; res = []; gated = 0
     coast_left = 0
     for s in slots:
@@ -267,6 +288,34 @@ def _selftest():
     _, res3, _, _ = run(data, "FoB1", "FoB0", 40, params=pb, omega0=om)
     cov3 = np.mean(np.abs(np.array([r[1] for r in res3])) <= np.array([r[2] for r in res3]))
     assert cov3 < 0.45, f"coverage {cov3:.2f} with the shared term ignored -- the check cannot fire"
+    # START-TIME HANDLING (2026-10-11): FoB0's sessions start 15 s late on every 5th slot and each channel's segment sits
+    # 3-8 s into the session; theta at the SLOT START must not carry a 20-minute sawtooth.  Run it with the true dt and with
+    # dt stripped (the old model) -- the stripped run must show the sawtooth, or the check cannot fire.
+    sU = {19: 3.35, 24: 5.72, 33: 8.08}
+    def late_data(strip):
+        d = {"FoB0": {}, "FoB1": {}}; rg = np.random.default_rng(5)
+        for k in range(N):
+            for site, late, bb in (("FoB0", 15.0 if k % 5 == 0 else 0.4, b0), ("FoB1", 0.3, {c: 0.0 for c in om})):
+                d[site][7463541 + k] = {}
+                for c in om:
+                    dt = late + sU[c]; y = (th[c] + om[c] * (k * SLOT + dt) + bb[c] + rg.normal(0, 30)) % H
+                    d[site][7463541 + k][c] = float(y) if strip else Y(y, dt)
+        return d
+    saw = {}
+    for strip in (False, True):
+        dd = late_data(strip); f4 = TxFilter(sorted(om), ["FoB0", "FoB1"], "FoB1", omega0=om,
+                                             b_init=b_modes(dd, "FoB1", 40, om), **{**p, "sd_e": {"FoB0": 1.0, "FoB1": 1.0}, "sd_n": {"FoB0": 30.0, "FoB1": 30.0}})
+        err = {0: [], 1: []}
+        for k in range(N):
+            sl = 7463541 + k; f4.predict(k * SLOT)
+            for site in ("FoB1", "FoB0"): f4.update(site, dd[site][sl])
+            if k >= 40:
+                e = wrap(f4.x[0] - th[19] - om[19] * k * SLOT)       # ch19 theta at the slot start vs truth
+                err[int(k % 5 == 0)].append(e)
+        saw[strip] = float(np.mean(err[1]) - np.mean(err[0]))
+    assert abs(saw[False]) < 15 and abs(saw[True]) > 100, saw
+    print(f"  start-time: late-slot minus on-time-slot theta error {saw[False]:+.0f} ns with dt in the model, {saw[True]:+.0f} ns "
+          f"with it ignored (the 20-minute sawtooth)   PASS")
     print(f"selftest OK -- synthetic two sites: withheld clock bias {np.median(c):+.0f} ns, robust sd {rsd:.0f} ns (theory ~130), "
           f"coverage {cov * 100:.0f} % (drops to {cov3 * 100:.0f} % if the shared term is ignored); 1 h coasts bounded ({np.median(np.abs(c2)):.0f} ns median |err|)")
 

@@ -233,7 +233,7 @@ def run_filter(a, data, stats, end_slot):
         if rate is not None: prior[ch] = -rate                  # y units: a SLOW station advances y
     p = {"sd_n": {k: 150.0 for k in data}, "sd_e": {k: 250.0 for k in data}, "q_omega": 1e-5, "q_theta": 1.0}
     f = T.TxFilter(chans, list(data), a.ref, omega0=prior if len(prior) == len(chans) else None,
-                   b_init=T.b_modes(data, a.ref, len(keep)), **p)
+                   b_init=T.b_modes(data, a.ref, len(keep), prior), **p)
     data = {k: v for k, v in data.items() if v}
     if a.ref not in data: return None
     t0 = keep[0]; gated = 0; nobs = 0
