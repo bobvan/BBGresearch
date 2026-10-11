@@ -27,7 +27,7 @@ H = 15625.0                                   # ns, the comb's half-period cell
 SLOT = 240.0                                  # s
 # From this session start on, bbgad@pn511 places with its OWN causal smoothed eps (bbgad_pn511.smoothed_eps, 2026-10-11), so
 # 'smooth' must not re-smooth: a median of already-smoothed values only adds its lag (~3.5 ppb, ~28 ns on ch33).
-UPSTREAM_EPS_SMOOTH_T = 1791722400.0          # 2026-10-11 12:40:00Z (deploy/2026-10-11c)
+UPSTREAM_EPS_SMOOTH_T = 1791721440.0          # 2026-10-11 12:24:00Z (deploy/2026-10-11c)
 
 
 def wrap(v):

@@ -34,7 +34,7 @@ LATEST = {}                    # sigclock -> decoded SigNetCorr + "rx"
 # mis-timed by 5-8 us (the KF phase was read 20-30 s late on a clock free-running at 260 ns/s), and the "signet:" arms'
 # biases warmed to -6.5..-10 us.  New names start fresh; the old arms go stale and carry no weight.
 ARM_PREFIX = "signet3"
-UPSTREAM_EPS_SMOOTH_T = 1791722400.0   # 2026-10-11 12:40Z: bbgad@pn511 smooths eps itself from here (deploy/2026-10-11c)
+UPSTREAM_EPS_SMOOTH_T = 1791721440.0   # 2026-10-11 12:24Z: bbgad@pn511 smooths eps itself from here (deploy/2026-10-11c)
 SHARED_SD = 150.0        # ns: the per-session error common to one site's SigClocks (measured ~150 ns, 2026-10-06)   # signet2 was corrupted the same way by the receipt lag below (2026-10-06 17:5xZ)
 LOCK = threading.Lock()
 
