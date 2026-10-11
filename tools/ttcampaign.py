@@ -24,7 +24,7 @@ import argparse, json, os, signal, subprocess, sys, time
 
 CTL = "python3 ~/bbg/prod/src/bbg/bbgldctl.py"
 API = "curl -s -m5 http://127.0.0.1:8787/api/state"
-DEFAULT_INTERVALS = (900, 1800, 3600, 7200, 14400)
+DEFAULT_INTERVALS = (300, 600, 1200, 1800, 3600)   # short first (Bob, 2026-10-11): prove the timing and the analysis
 
 
 def phases(i, a, b):
@@ -50,6 +50,20 @@ class Hosts:
         rc, out, err = self.run(host, cmd)
         try: return json.loads(out).get("ctl", {})
         except ValueError: return {"ok": False, "error": err or out or f"rc {rc}"}
+
+
+WARM_SD_NS, FRESH_S = 200.0, 600.0
+
+
+def remote_arm_warm(st):
+    """The target needs a TIME-TRANSFER arm before an outage means anything: a 'remote GNSS' arm (bbgad@signet, the
+    SigNetCorr) observed within FRESH_S with bias sd under WARM_SD_NS.  Without one, the outage only measures the clock
+    coasting on its own transmitter-rate model -- a different experiment, and not the one being logged."""
+    for a in (st or {}).get("arms", []):
+        if "remote GNSS" in str(a.get("kind", "")) and a.get("last_s") is not None and a["last_s"] < FRESH_S \
+                and a.get("bias_sd") is not None and a["bias_sd"] < WARM_SD_NS:
+            return True
+    return False
 
 
 def mode_of(st):
@@ -86,6 +100,9 @@ class Campaign:
         if mt != "LOCKED" or mo != "LOCKED":
             self.log(ev="skip", host=target, tag=tag, i=i, why=f"precondition: {target} {mt}, {other} {mo} (both must be LOCKED)")
             self.wait(i); return False
+        if not remote_arm_warm(st_t):
+            self.log(ev="skip", host=target, tag=tag, i=i, why=f"precondition: {target} has no warm, fresh remote-GNSS (signet) arm")
+            self.wait(i); return False
         r = self.h.gnss(target, "observe-only", for_s=i + self.margin, tag=tag)
         self.log(ev="open", host=target, tag=tag, i=i, ok=r.get("ok"), until=r.get("until"), error=r.get("error"))
         if not r.get("ok"):
@@ -118,9 +135,10 @@ def _selftest():
     """The fake host records every call.  Branches made to fire: a full cycle opens exactly one window per OUT phase with
     expiry i+margin and closes it; a precondition failure SKIPS (no window opened); a refused open is logged and waited out;
     stop restores both hosts."""
+    WARM = [{"kind": "SigNetCorr ATSC19-PN511 via FoB1 (remote GNSS)", "last_s": 100.0, "bias_sd": 25.0}]
     class Fake(Hosts):
-        def __init__(self): self.calls = []; self.modes = {"A": "LOCKED", "B": "LOCKED"}; self.refuse = False
-        def state(self, host): return {"mode": {"name": self.modes[host]}}
+        def __init__(self): self.calls = []; self.modes = {"A": "LOCKED", "B": "LOCKED"}; self.refuse = False; self.arms = {}
+        def state(self, host): return {"mode": {"name": self.modes[host]}, "arms": self.arms.get(host, WARM)}
         def gnss(self, host, action, for_s=None, tag=""):
             self.calls.append((host, action, for_s, tag))
             if action == "observe-only" and self.refuse: return {"ok": False, "error": "refused"}
@@ -140,11 +158,16 @@ def _selftest():
     with contextlib.redirect_stdout(io.StringIO()):
         c2.run(cycles=1)
     assert not [x for x in f2.calls if x[1] == "observe-only"], f2.calls        # neither outage may open: one clock not LOCKED
+    f4 = Fake(); f4.arms["A"] = [{"kind": "SigNetCorr x (remote GNSS)", "last_s": 100.0, "bias_sd": 900.0}]
+    c4 = Campaign(f4, "A", "B", [600], 60, None, now=now, sleep=sleep)
+    with contextlib.redirect_stdout(io.StringIO()):
+        c4.run(cycles=1)
+    assert [x[0] for x in f4.calls if x[1] == "observe-only"] == ["B"], f4.calls       # A's arm is not warm: only B's outage opens
     f3 = Fake(); f3.refuse = True; c3 = Campaign(f3, "A", "B", [600], 60, None, now=now, sleep=sleep); t0 = clock[0]
     with contextlib.redirect_stdout(io.StringIO()):
         c3.run(cycles=1)
     assert abs(clock[0] - t0 - 2400) < 1e-6
-    print("selftest OK -- one window per OUT phase at i+margin, closed after i; precondition failure skips; refusal waited "
+    print("selftest OK -- one window per OUT phase at i+margin, closed after i; precondition failures (mode, cold signet arm) skip; refusal waited "
           "out; both hosts restored at start and stop")
 
 
