@@ -148,10 +148,16 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
      and both the i210 SDP and u-blox EXTINT inputs are not 5 V-tolerant (`logic-level-interfaces.md`) [DS].
 6a. **GNSS module restart control** (added 2026-10-11, from Caleb's MadHat ZED-X20P resets; revised at the lead's
    review).
-   - **Measured [M, n = 2, preliminary]:** a receiver restart **steps the clock's time by tens of ns**. Two hot
-     software resets so far (UBX-CFG-RST, navBbrMask 0x0000, battery-backed RAM kept) gave **21 ns** (from a tAcc ≈ 1 µs
-     state) and **~73 ns** (good state → good state, read 3 min after; Caleb firms it at +30 min and +1 h; cite his
-     page once it lands).
+   - **Measured [M, n = 2, navigation mode]:** a receiver restart **steps the clock's time by tens of ns**. Two hot
+     software resets of MadHat's ZED-X20P (UBX-CFG-RST, navBbrMask 0x0000, battery-backed RAM kept), measured against
+     the GNSSDO+:
+     - **+20.9 ns** (03:50Z, from a tAcc ≈ 1 µs state);
+     - **+71.3 ns** (12:15Z, good state → good state: +36.1 → +107.4 ns, flat to ±2 ns over the 34 min after).
+
+     No self-reported figure flagged either one (tAcc 27–30 ns, NAV-TIMEGPS tAcc 7–10 ns). Source: Caleb,
+     `docs/measurements/2026-10-11-madhat-i210-xo-holdover-stability.md` (`2a5f663` on `papers/calibration-writeup`).
+     **Both were in navigation mode.** Whether fixed-position timing mode removes the step is under test on the same
+     page; this item gets updated with the answer.
    - **The step is invisible to the receiver's own outputs [M].** TM2 flags stayed 0xf5, accEst read 30–32 ns before
      and after, and the TM2 edges were smooth. Only an **independent reference** (the GNSSDO+ on EXTTS) saw it.
      NAV-CLOCK bias did jump (−272 µs → +374 µs), but that is the receiver clock re-initializing: it **marks** a
@@ -162,7 +168,7 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
      - **Every restart is commanded and logged:** the module's RESET_N and power are under software control. Restarts
        the receiver does on its own (e.g. a watchdog) are **detected** from a NAV-CLOCK re-initialization or a TM2
        `count` discontinuity, and logged the same way.
-     - **bbgld treats a restart as a phase event of unknown size,** up to ~±100 ns on the trials so far. It
+     - **bbgld treats a restart as a phase event of unknown size,** up to ~±100 ns on the trials so far (largest measured: 71.3 ns). It
        re-establishes phase against an **independent** source (SoOP arms, NTS, or a second receiver) rather than
        averaging across the restart.
      - **Where a second timing reference fits** (on the HAT, or on the bench), this cross-check is exactly its value:
