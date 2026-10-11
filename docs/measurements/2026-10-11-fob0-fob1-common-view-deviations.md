@@ -47,4 +47,10 @@ transmitters, or a transmitter whose observable is not shared. ch24 is excluded 
   inflates short-τ noise.
 - **Restarts.** No step is visible at the 10-10 03:03–03:16Z bbgld restarts, but ~100 ns per-session noise hides
   anything under ~50 ns.
-- **Not checked:** whether pn511's y uses a smoothed ε. If it does, τ < ~1 h is biased low.
+- **Smoothing (checked by Caleb): none.** `bbgad_pn511` builds y with the session's own ep0 ε (`fse = fs*(1 - eps)`,
+  one 2 s fit). Only bbgnd's solver loads the smoothed series, and cvdev does not. τ < 1 h is therefore not biased low.
+- **Part of the ch19/ch33 difference is the arm's ε placement (DERIVED, Caleb).** A ~5 ppb per-fit ε error scales with
+  each segment's offset from ep0: ch19 starts ~2.7 s in, giving ~19 ns in D; ch33 starts ~7.5 s in, giving ~53 ns in D.
+  - **Prediction:** placing with the ep0/ep1 mean ε, or a phase slope across both epochs, should pull ch33's short-τ
+    TDEV toward ch19's.
+  - It is the same fix as the closure-noise item.
