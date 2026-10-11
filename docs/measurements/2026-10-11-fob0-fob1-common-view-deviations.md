@@ -71,6 +71,8 @@ detector, ±10 Hz MAD against a 50 Hz step. Until then it is left out of these c
   - ⚠ **Corrected the same night (Caleb): this is a SMALL part of ch33's excess.** In quadrature it is only ~1/7 of
     ch33's 144 ns variance at 240 s (53² against 144²), so the excess is mostly something else: weaker detection,
     multipath, or the channel's own fit.
+  - ⚠⚠ **SUPERSEDED 2026-10-11 ~12:00Z by measurement (Caleb's paired test, below): placement was ~80 % of ch33's
+    240 s variance, not ~1/7.** The 5 ppb per-fit figure under-estimated the real ε error.
   - **Deployed** as the ep0/ep1 mean (deploy/2026-10-11a, 02:24Z). It should cut placement noise ~30 %, so 63 → ~62 ns
     and 144 → ~139 ns. A null on the re-run is therefore expected, not a failed fix.
   - It is the same fix as the closure-noise item.
@@ -114,6 +116,26 @@ TDEV at 88 min rests on only 72 terms (46 at 140 min). Read the long-τ post fig
   −5766 and +4091. Between the two spans: NewHat's glitch correction (~7 ns), the ε fix, and MadHat's ~21 ns reset
   step. ch19 moved −27 ns and ch33 −47 ns; these are not separable here.
 
+
+**Paired ε test: the confound is resolved (Caleb, MEASURED 2026-10-11 ~12:00Z; `tools/cvdev.py` `PLACEMENT=ep0`,
+0f16197 on `papers/calibration-writeup`).** The same post-reset observations were re-placed with the old ep0-only ε,
+using y_ep0 = y_used + (eps_ppb − eps_b_ppb)·dt and dt = (sU − sA)/fs + fields·T_field/2. The identity
+eps_a = 2·eps − eps_b checks against pilot-v2's logged `eps_a_ppb` to 0.001 ppb on all 420 NewHat rows. TDEV at 240 s:
+
+| channel | ep0 placement | ep0/ep1 mean (deployed) |
+|---|---|---|
+| ch19 | 58.4 ns | 55.9 ns (−4 %) |
+| ch33 | 125.5 ns | 96.2 ns (**−23 %**) |
+| ch33 at 960 s | 53.6 ns | 41.8 ns |
+
+- **ch33's −33 % splits in two.** 143.5 → 125.5 ns is the night: re-placed with the old ε, this night reads 125.5,
+  the bottom of the pre-fix window spread (125.4–162.2 ns). 125.5 → 96.2 ns is the fix. No other ch33-specific
+  change is needed to explain it.
+- **This retracts the ~1/7 share estimated above.** Placement was ~41 % of ch33's variance this night, and since the
+  mean placement removes only about half of placement variance, single-fit ε placement was **~80 % of ch33's 240 s
+  variance**.
+- **The next lever on ch33 is a better ε,** ahead of anything else: a third epoch segment, or ε smoothed across
+  sessions. The per-session correction sd is 57 ns on ch33, 40 on ch24 and 23 on ch19.
 
 **bbgnd's live `/deviations` page splices across the reset.** It drops sessions where a clock was not GNSS-good, so
 MadHat's free-run is excluded. But it joins the good stretches on either side, here 10-10 11:41–16:44Z and 10-11
