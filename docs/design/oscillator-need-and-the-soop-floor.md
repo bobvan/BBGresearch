@@ -28,7 +28,7 @@ Marks: **[M]** measured, **[D]** derived, **[A]** assumed.
   - Near the knee, a second rotation buys almost nothing.
   - The bigger lever is a second SDR tracking an **ATSC pilot carrier continuously**. It turns the transmitter's frequency
     into the clock's flywheel. This is **[D]**, and it depends on the queued pilot frequency arm.
-  - ⚠ **CORRECTED 2026-10-12 (Survey's numbers, item 3 below):** this bullet said the flywheel "reaches OCXO-class error
+  - ⚠ **CORRECTED 2026-10-11 (Survey's numbers, item 3 below):** this bullet said the flywheel "reaches OCXO-class error
     with a TCXO or worse". That rested on an X310 figure. On one RTL-SDR with today's comb correction, the absolute
     pilot chain measures ~2e-10 at 10–80 s, which is **at the knee**: about 23 ns, TCXO-benign class, not OCXO class.
     The transmitters themselves bound at ≲ 3e-11 at 240 s, so the cost is in the receiver chain, and improving that
@@ -167,7 +167,7 @@ or the shadow plant captures part of its load-driven wander. The replay below is
      so for this hardware the figure is [A].
    - At that stability the clock sits on the floor (17 ns row) with a TCXO, or with today's XO if the carrier loop's
      bandwidth beats the crystal's walk.
-   - ⚠ **CORRECTED 2026-10-12: the Pi/RTL figures are now measured, and the absolute chain is ~20× worse than the X310's
+   - ⚠ **CORRECTED 2026-10-11: the Pi/RTL figures are now measured, and the absolute chain is ~20× worse than the X310's
      [M, Survey].** Two sources, each with its own reading:
      - **The transmitters (source side): a bound.** This is the Allan-type statistic of the same-session pilot frequency
        DIFFERENCE between two stations, where the dongle's ε cancels. Each value is a 7.47 s capture once per 240 s slot.
