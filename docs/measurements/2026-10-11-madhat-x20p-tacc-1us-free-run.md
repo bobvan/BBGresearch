@@ -114,7 +114,19 @@ the GOOD state (tAcc 27 ns) to the good state, and bbgld re-locked without a sle
   +76.6 ns (14:23–15:04Z, sd 4.6). Correlation with the PHC rate is 0.15, so this is not the bbgld re-lock.
 - **Series so far (GNSSDO+ − X20P):** +56.7 → +35.8 → +107.4 → +110.2 → +76.6 ns.
 - **Steps:** −20.9 (nav reset), +71.3 (nav reset), +3.2 (mode switch), −33.6 (fixed reset).
-- So the per-start bias does not come from the navigation solution; it is in the receiver's timing output. Reset #4
-  (fixed, 15:20Z) adds one more point.
+- So the per-start bias does not come from the navigation solution; it is in the receiver's timing output.
 - That reset also kept bbgld down 14:20:05–14:23:13Z: the reset script waited for fixType 3, and fixed mode reports 5.
   Segment MadHat at 14:20:05Z for a ~−34 ns level step.
+
+**Fourth hot reset, in fixed mode, 2026-10-11 15:20:05Z (Caleb, MEASURED; 6526c5c on `papers/calibration-writeup`).**
+- GNSSDO+ − X20P went from **+76.6 ns** (14:24–15:20Z, n 2983) to **+150.7 ns** (15:21–16:10Z, n 2596, sd 4.5 ns,
+  TDEV(256 s) 0.31 ns): a **+74.1 ns step**, flat from the first 5-min block (blocks 149.7–151.3 ns).
+- Correlation with the PHC rate is 0.10, so again this is not the bbgld re-lock.
+- fixType 5 held through the reset (tAcc 22 ns 10 s after it). The X20P stays in fixed time mode (RAM+BBR).
+- With the fixType-5 break, bbgld was down only 15:20:05–15:20:16Z and was LOCKED again at 15:20:29Z (deploy 11e).
+- **Series (GNSSDO+ − X20P), five starts:** +56.7 → +35.8 → +107.4 (+110.2 after the switch to fixed) → +76.6 →
+  +150.7 ns. Range 115 ns, sd ≈ 45 ns over the five starts.
+- **Steps:** −20.9 (nav reset), +71.3 (nav reset), +3.2 (mode switch), −33.6 (fixed reset), +74.1 (fixed reset).
+- Both fixed-mode resets stepped by tens of ns while the mode switch itself moved 3 ns, so fixed-position mode does
+  not cure the per-start bias. No more X20P resets are planned.
+- Segment MadHat series at 15:20:05Z for a ~+74 ns level step.
