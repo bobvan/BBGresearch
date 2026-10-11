@@ -226,7 +226,7 @@ def page(css, cache, t0, t1, ref_site):
             f"more than a quarter cell. Pieces shorter than 32 min are not drawn. Relative to {ref_site}'s receive path, which "
             f"the per-piece fit removes.</p><p>{legend}</p>"
             f"<div class=plot>{svg_time(phase_series, t0, t1, 'phase about a straight line, ns', 'SigNetCorr phase over time', band=False)}</div>"
-            f"<p class=un>Window: append ?h=N for the last N hours (default 72).</p>")
+            f"<p class=un>Window: append ?h=N for the last N hours (default 72; never earlier than the --dev-from date).</p>")
     return (f"<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\">"
             f"<title>bbgnd SigNetCorr</title><style>{css}.plot{{background:var(--card);border:1px solid var(--line);border-radius:6px;"
             f"padding:8px;margin-bottom:14px;max-width:800px}}:root{{--c1:#1f6f8b;--c2:#b8661f;--c3:#6b4fa0;--c4:#4c7a2e}}"

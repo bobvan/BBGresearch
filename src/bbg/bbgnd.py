@@ -441,7 +441,8 @@ def deviations_page(path):
 
 
 def signals_page(path):
-    """SigNetCorr rate and phase over time, from the history bbgnd appends at every solve.  ?h=N hours back."""
+    """SigNetCorr rate and phase over time, from the history bbgnd appends at every solve.  ?h=N hours back, never before
+    --dev-from (before the 10-08 field-count fix the published rates jumped between aliases)."""
     from urllib.parse import urlparse, parse_qs
     try:
         h = float(parse_qs(urlparse(path).query).get("h", ["72"])[0]); h = min(max(h, 1.0), 24 * 30)
@@ -449,7 +450,8 @@ def signals_page(path):
         h = 72.0
     a = ARGS[0]; css = PAGE[PAGE.index("<style>") + 7:PAGE.index("</style>")]
     try:
-        return SIG.page(css, os.path.expanduser(a.cache), time.time() - h * 3600, time.time(), a.site.get(a.ref, a.ref)).encode()
+        t1 = time.time(); t0 = max(t1 - h * 3600, a.dev_from_t)          # same floor as /deviations (field-count fix, NANO1)
+        return SIG.page(css, os.path.expanduser(a.cache), t0, t1, a.site.get(a.ref, a.ref)).encode()
     except Exception as e:
         return f"<!doctype html><p>signals failed: {type(e).__name__}: {e}</p>".encode()
 

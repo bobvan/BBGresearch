@@ -142,25 +142,47 @@ def placement_eps(eps_a, eps_b, epoch_ok):
 
 
 EPS_N, EPS_MAXAGE_S, EPS_JUMP, EPS_MINH = 15, 3600.0, 60e-9, 3
+EPS_REJ_K, EPS_REJ_FLOOR, EPS_PAIR = 4.0, 15e-9, 30e-9
 
 
-def smoothed_eps(hist, t, m, n=EPS_N, maxage=EPS_MAXAGE_S, jump=EPS_JUMP, minh=EPS_MINH):
+def smoothed_eps(st, t, m, n=EPS_N, maxage=EPS_MAXAGE_S, jump=EPS_JUMP, minh=EPS_MINH):
     """CAUSAL smoothed sample-rate error for placement (Bob: 'go ahead with the better epsilon work', 2026-10-11).
-    hist = [[t, m], ...] of earlier sessions' own estimates (placement_eps), MUTATED: entries older than maxage are dropped;
-    the whole history is CLEARED when this session's m departs from its median by more than `jump` (a PHC frequency change:
-    slew, free-run, restart -- the dongle crystal does not move 60 ppb in 240 s); then [t, m] is appended and the last n
-    kept.  Returns the mean of the history, or m itself while fewer than minh sessions are in it.
+    st = {"hist": [[t, m], ...], "pending": [t, m] or None}, MUTATED.  Returns (eps for placement, what happened).
+      * entries older than maxage drop out; the result is the mean of the last n, or m itself below minh entries;
+      * a JUMP (a PHC frequency change: slew, free-run, restart) is declared only when TWO CONSECUTIVE sessions both sit
+        > `jump` from the history median and within EPS_PAIR of each other: the history is then restarted from the pair.
+        A LONE session that far off never restarts or enters the history (Caleb's review: as first deployed, one gross
+        fit -- the ep0/ep1 gate passes anything up to 200 ppb -- restarted the history from itself).  It is placed with
+        its OWN eps, not the history's: on 5 days of both hosts' data every such session was the first one after a real
+        PHC event (MadHat's calibrations and free-runs: 32 held, 0 lone gross fits), and placing those with the stale
+        history cost up to ~270 ppb x 8 s ~ 2 us each (post-reset ch33 TDEV(240 s) 42.6 -> 68.8 ns);
+      * with >= 5 in the history, an estimate > 4 robust sd (floor 15 ppb) from the median is placed with the mean and kept
+        out, so one bad fit cannot shift the next hour (a 100 ppb fit would move a 15-mean by 6.7 ppb, ~50 ns on ch33).
     WHY (measured 2026-10-11 on 43.5 h + 8.3 h of FoB0-FoB1 common view): ep0-ep1 disagree with sd 20 ppb (NewHat) / 12 ppb
     (MadHat), while consecutive session means differ by only what that fit noise predicts -- the true eps barely moves in
     240 s, so the per-session fit noise IS the placement error.  ch33 (8 s from ep0) TDEV(240 s): ep0 143.5, ep0/ep1 mean 110.9,
-    this 56.1 ns; post-reset span 132.6 / 102.5 / 42.6 ns.  Without the jump reset the hour after MadHat's free-run was worse
+    this 56.1 ns; post-reset span 132.6 / 102.5 / 42.6 ns.  Without a jump reset the hour after MadHat's free-run was worse
     than no smoothing (ch33 TDEV(3360 s) 71 vs 25 ns)."""
-    hist[:] = [h for h in hist if t - h[0] <= maxage]
-    if hist:
-        med = sorted(v for _, v in hist)[len(hist) // 2]
-        if abs(m - med) > jump: hist.clear()
-    hist.append([t, m]); del hist[:-n]
-    return sum(v for _, v in hist) / len(hist) if len(hist) >= minh else m
+    h = st.setdefault("hist", []); pend = st.get("pending")
+    h[:] = [x for x in h if t - x[0] <= maxage]
+    if pend is not None and t - pend[0] > maxage: pend = None
+    mean = lambda: sum(v for _, v in h) / len(h)
+    if not h:
+        st["pending"] = None; h.append([t, m]); return m, "start"
+    vals = sorted(v for _, v in h); med = vals[len(vals) // 2]
+    if abs(m - med) > jump:
+        if pend is not None and abs(m - pend[1]) <= EPS_PAIR:
+            h[:] = [pend, [t, m]]; st["pending"] = None
+            return (mean() if len(h) >= minh else m), "jump: history restarted from two agreeing sessions"
+        st["pending"] = [t, m]
+        return m, "held: session > jump from the history, placed with its own eps; history kept until a second agrees"
+    st["pending"] = None
+    if len(h) >= 5:
+        mad = sorted(abs(v - med) for v in vals)[len(vals) // 2] * 1.4826
+        if abs(m - med) > max(EPS_REJ_K * mad, EPS_REJ_FLOOR):
+            return mean(), "rejected: outlier kept out of the history"
+    h.append([t, m]); del h[:-n]
+    return (mean() if len(h) >= minh else m), "used"
 
 
 def station_phase(idx, sU, sA, tauA, fse, fs, t_session, N0=None):
@@ -315,7 +337,11 @@ class Arm:
         # eps_a = 2*eps_ppb - eps_b_ppb holds ONLY for rows before this change.
         eps_a = eps; eps_m = placement_eps(eps, epsB, epoch_ok)
         t_sess = float(A.get("t_session_start") or time.time())
-        eps = smoothed_eps(self.st.setdefault("eps_hist", []), t_sess, eps_m) if epoch_ok else eps_m
+        es = self.st.setdefault("eps_smooth", {"hist": self.st.pop("eps_hist", []), "pending": None})
+        eps, eps_how = smoothed_eps(es, t_sess, eps_m) if epoch_ok else (eps_m, "own (epoch not ok)")
+        if not eps_how.startswith(("used", "start")):
+            msgs.append(("health", {"key": "pn511:eps", "ok": eps_how.startswith("jump"), "max_age_s": 900,
+                                    "summary": f"eps {eps_m * 1e9:+.1f} ppb: {eps_how}; placed with {eps * 1e9:+.1f} ppb"}))
         fse = fs * (1 - eps); joint = []
         for U in at:
             ch = int(str(U["label"])[2:]); pilot = P.channel_edge(ch) + P.PILOT_OFFSET; lo = float(U["fc_hz"]); off = lo - pilot
@@ -430,21 +456,31 @@ def _selftest():
     assert 0.66 < ratio < 0.75, ratio
     assert placement_eps(1e-6, None, True) == 1e-6 and placement_eps(1e-6, 3e-6, False) == 1e-6
     print(f"  placement eps: ep0/ep1 mean cuts the 7.5 s placement error to {ratio:.2f} of ep0 alone; ep0 used when ep1 is missing or the fits disagree   PASS")
-    # smoothed eps: (1) white fit noise is averaged ~1/sqrt(15); (2) a 100 ppm PHC slew CLEARS the history and the output follows
-    # it at once, not after an hour; (3) a gap > 1 h ages the history out; (4) the first sessions use their own estimate.
-    h = []; g = _r.Random(2); se = sm = 0.0; t0 = 1e9
+    # smoothed eps: (1) white fit noise is averaged ~1/sqrt(15); (2) a LONE gross fit neither clears the history nor is placed
+    # with its own eps; (3) a 100 ppm PHC slew (two agreeing sessions) restarts the history; (4) a 4-sd outlier stays out;
+    # (5) a gap > 1 h ages the history out.  Each case is built to make the rule fire (CLAUDE.md: make the safeguard FIRE).
+    es = {}; g = _r.Random(2); se = sm = 0.0; t0 = 1e9
     for k in range(400):
-        m = 500e-9 + g.gauss(0, 10e-9); e = smoothed_eps(h, t0 + 240 * k, m)
+        m = 500e-9 + g.gauss(0, 10e-9); e, _ = smoothed_eps(es, t0 + 240 * k, m)
         if k >= 20: se += (e - 500e-9) ** 2; sm += (m - 500e-9) ** 2
     red = (se / sm) ** 0.5
     assert 0.2 < red < 0.35, red
-    assert len(h) == EPS_N
-    e = smoothed_eps(h, t0 + 240 * 400, 500e-9 + 100e-6)
-    assert len(h) == 1 and e == 500e-9 + 100e-6, (len(h), e)
-    smoothed_eps(h, t0 + 240 * 401, 500e-9 + 100e-6); smoothed_eps(h, t0 + 240 * 402, 500e-9 + 100e-6)
-    e = smoothed_eps(h, t0 + 240 * 403 + 7200, 520e-9)
-    assert len(h) == 1 and e == 520e-9, (len(h), e)
-    print(f"  smoothed eps: white fit noise cut to {red:.2f}; a 100 ppm PHC slew clears the history and is followed at once; a 2 h gap ages it out   PASS")
+    assert len(es["hist"]) == EPS_N
+    before = list(es["hist"]); e, how = smoothed_eps(es, t0 + 240 * 400, 500e-9 + 150e-9)
+    assert how.startswith("held") and e == 500e-9 + 150e-9 and es["hist"] == before, (how, e)
+    e, how = smoothed_eps(es, t0 + 240 * 401, 500e-9 + g.gauss(0, 10e-9))
+    assert how == "used" and es["pending"] is None, how
+    smoothed_eps(es, t0 + 240 * 402, 500e-9 + 100e-6)
+    e, how = smoothed_eps(es, t0 + 240 * 403, 500e-9 + 100e-6 + 5e-9)
+    assert how.startswith("jump") and len(es["hist"]) == 2, (how, len(es["hist"]))
+    e, how = smoothed_eps(es, t0 + 240 * 404, 500e-9 + 100e-6)
+    assert abs(e - (500e-9 + 100e-6)) < 5e-9, e
+    for k in range(405, 420): smoothed_eps(es, t0 + 240 * k, 500e-9 + 100e-6 + g.gauss(0, 5e-9))
+    n0 = len(es["hist"]); e, how = smoothed_eps(es, t0 + 240 * 420, 500e-9 + 100e-6 + 45e-9)
+    assert how.startswith("rejected") and len(es["hist"]) == n0, how
+    e, how = smoothed_eps(es, t0 + 240 * 421 + 7200, 520e-9)
+    assert how == "start" and len(es["hist"]) == 1 and e == 520e-9, (how, e)
+    print(f"  smoothed eps: white fit noise cut to {red:.2f}; a lone 150 ppb session never enters or restarts the history; two agreeing sessions after a 100 ppm slew restart it; a 4-sd outlier stays out; a 2 h gap ages it out   PASS")
     rng = np.random.default_rng(7); fs = 2048000.0; n = 1 << 20; t = np.arange(n) / fs
     # comb epoch on a synthetic 30%-duty 32 kHz pulse train seen at fc=5 MHz in tuner mode, known delay
     for tau_true in (3.21e-6, 11.0e-6):
