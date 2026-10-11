@@ -172,3 +172,35 @@ absolute, after the user measures the delay and enters it in CFG-TP.
      receiver.
 2. **F9T + CHX600A** (Píriz, ~94 ns): only if the antenna turns up.
 3. **The GRX1200 as a cross-check, not a standard.** Its ≤10 ns PPS spec can bound the others, but it is not traceable.
+
+## Update (Caleb, 10-11 ~17:40Z): buying the LEA-M8F + TW2710 chain (research only, nothing ordered)
+
+**What the paper names** (Píriz et al., Inside GNSS 2019, "Manufacturers" section, read): *"The DOWR and the two receiver chains
+calibrated at PTB in 2017 incorporate the single-frequency (L1) LEA-M8F receiver from u-blox, connected to a single-band Tallysman
+TW2710 patch antenna."* The DOWR is a Seven Solutions + GMV grandmaster on the WR-LEN platform. The calibrated "receiver chains" were
+GMV's own. **No EVK and no board is named**, and neither the antenna's connector/cable variant nor the cable length is given.
+
+**Antenna, Calian (ex-Tallysman) TW2710.** Ordering code `33-2710-xx-yyyy` (ordering guide 2024-06-28, TW2000 family page, read).
+- **Connector on the body, no cable: `33-2710-07`** = "SMA Female (jack) bulkhead", the only no-cable option in the TW2000 family.
+  Add `NM` for no magnet (`33-2710NM-07`). Findchips (10-11): Braemac Americas lists it at **$94.16, stock 0**. No DigiKey or Mouser
+  product page for this exact part was found; the datasheet says other connectors are "available upon inquiry". *Inferred:* the
+  DigiKey picture Bob saw is probably another TW2000-family `-07` part (e.g. `33-2410-07`, `33-2600-07`, both listed at DigiKey),
+  which share the TW2710's housing.
+- **Integral 5 m cable, SMA male: `33-2710-00-5000`.** DigiKey `1526-1014-ND` **$94.16**, 38 in stock, mfr lead time 2 weeks (search
+  snippet, not a live read). Newark `39AH1209` 21 in stock, CA$115.13 (Findchips, 10-11).
+- **eBay (10-11):** no TW2710 listed; only other Tallysman models.
+
+**Receiver.**
+- **EVK-M8F (`EVK-M8F-0-01`)**, u-blox's time-and-frequency evaluation kit, built on the LEA-M8F. In a box with USB power, and the
+  PPS/frequency outputs are on the EXT connectors (user guide UBX-15016541). It ships with its own active antenna and a 3 m cable.
+  *Inferred* closest buyable match to "an LEA-M8F": it is the same module, but not the board PTB calibrated, so the PPS path differs.
+  - Findchips (10-11): Richardson RFPD $381.82, Braemac $358.61, another $349.03, all **stock 0**.
+  - DigiKey: mfr standard lead time **16 weeks** (search snippet); about 3 in stock in the UK and FR stores, earlier in the day.
+  - eBay: one used `EVK-M8F-0-01` listing exists (item 127107937325); price not readable from here.
+- **LEA-M8F breakout board, `ELT0019`** (ELTEHS, gnss.store): **€89.99, in stock (>10)**, 38 × 31.5 mm, 2.54 mm headers. A third-party
+  carrier for the bare module.
+- **Bare `LEA-M8F-0` module:** Rochester Electronics 4,463 in stock ($57.28 at 100); Bob prefers not to use a raw module.
+
+**What a bought chain inherits** (*derived*): the 90.3 ± 2.5 ns covers GMV's 2017 antenna unit, cable and receiver board. A new
+TW2710 (current LNA revision unknown against 2017), our own cable (measured) and an EVK's PPS routing each add an unknown of order a
+few ns. That is fine against 20 ns, but quote it as a replica of the chain, not as the calibrated unit.
