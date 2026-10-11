@@ -228,7 +228,7 @@ def tm2_edge_unix(wnR, towMsR, towSubMsR, timeBase):
 
 
 def tm2_stream(fd, seconds, on_other=None):
-    """Yield (phase_signed_ns, accEst, ok, flags, timeBase, valid, latency_s, count, wnR, towMsR, frame) per rising edge.
+    """Yield (phase_signed_ns, accEst, ok, flags, timeBase, valid, latency_s, count, wnR, towMsR, frame, fall_minus_rise_ns) per rising edge.
     frame (2026-10-09): the complete raw UBX frame, for a byte-for-byte decode comparison with PePPAR-Fix (pyubx2).
 
     count, wnR, towMsR (2026-10-08, Bob): the raw edge counter and the edge's own week / ms-of-week, so a sample can be
@@ -269,6 +269,10 @@ def tm2_stream(fd, seconds, on_other=None):
             wnR = struct.unpack("<H", pl[4:6])[0]
             towMsR, towSubMsR = struct.unpack("<II", pl[8:16])
             accEst = struct.unpack("<I", pl[24:28])[0]
+            wnF = struct.unpack("<H", pl[6:8])[0]; towMsF, towSubMsF = struct.unpack("<II", pl[16:24])
+            # falling minus rising edge, ns (2026-10-10): -8 ns on NewHat's glitched seconds (rise, sub-tick dip, rise;
+            # the RISE reported is the last one, 16 ns late), -500 ms on clean 50 %-duty seconds.  None across a week change.
+            fall_minus_rise = (((towMsF - towMsR) * 1_000_000 + (towSubMsF - towSubMsR)) if wnF == wnR else None)
             if count == 0: continue                       # firmware duplicate, not ringing
             if not (flags & 0x80): continue               # no new rising edge
             timeBase = (flags >> 3) & 0x03; valid = bool(flags & 0x40)
@@ -289,7 +293,7 @@ def tm2_stream(fd, seconds, on_other=None):
             ok = valid and timeBase in (1, 2) and accEst <= ACC_MAX_NS
             yield ((ph - 1_000_000_000 if ph > 500_000_000 else ph), accEst,
                    ok, flags, timeBase, valid, t_read - tm2_edge_unix(wnR, towMsR, towSubMsR, timeBase), count, wnR, towMsR,
-                   SYNC + body + _ck(body))
+                   SYNC + body + _ck(body), fall_minus_rise)
 
 # ---------------------------------------------------------------- commands
 # Guarded so this file can be IMPORTED as a library.  It could not be: argv was parsed at
