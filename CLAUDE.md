@@ -478,6 +478,7 @@ policy, not oversights.  What it withholds is specific and it withholds it compl
 | | verdict | basis |
 |---|---|---|
 | hostnames, RFC1918 IPs, home paths | **fine to publish** | 2,237 / 54 / 222 occurrences in PePPAR-Fix's public tree — settled practice, not oversight |
+| a site's ROOM TYPE or setting ("an attic", "the back yard", "the lab") | **fine to publish** | Bob, 2026-10-11: a room type locates nothing, so no history rewrite is needed. What stays NEVER is a LOCATING detail: address, coordinates, or a distance or bearing that pins a private residence |
 | **surveyed or derived POSITIONS** | **NEVER** | **sourced.** Excluded five ways: `antennas.json`, `antPos.json`, `antPos.json.bak.*`, `*-pos.json`, `state/**/*.{json,toml}`, plus `data/` |
 | credentials, tokens, keys | **NEVER** | **sourced.** `ntrip*.conf` and `*.secrets`, with `!ntrip*.conf.example` keeping the shape |
 | tailnet names, `*.ts.net`, VPN identifiers | **NEVER — our rule** | inference, NOT sourced; see below |

@@ -360,6 +360,11 @@ anything before 2026-09-22 is NewHat, and between 09-22 and 09-27 is MadHat.
 
 Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the reasoning.
 
+- **Indoor holdover clock** — the indoor PTP box that two or three rooftop BBG clocks feed (Bob, 2026-10-11; the term is
+  provisional): it merges their time and holds over on its own good oscillator (OCXO or Rb) in a benign environment, and
+  serves PTP to the site. It is where holdover lives, because a rooftop BBG clock is expected to fail from weather; the
+  charter's OCXO non-goal is about the BBG clock, not this box. Buy before build (telecom multi-input grandmasters); two
+  inputs detect a bad rooftop clock, three resolve it. `docs/design/rooftop-clocks-and-indoor-holdover.md`.
 - **Mode (executive)** — DECIDED (Bob, 2026-10-06): what bbgld's executive is doing, formerly its "phase". **"Phase" now
   means only the clock quantity paired with frequency.** The modes follow ITU-T clock modes where they fit:
   - **STARTING** (was COLD);
