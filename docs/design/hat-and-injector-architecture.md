@@ -68,6 +68,41 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
      latency step) and the comb's own adj = 0 regime. Specify the TCXO's nominal frequency **deliberately a few ppm off
      25.000 MHz**, or confirm the part's tolerance places it there. This is the same lesson as the SDR clock: prefer a known
      non-zero offset [D].
+   - **Hold frequency under load: ≤ 32 ppb change per 240 s session interval while capturing, design target ≤ 10 ppb**
+     (added 2026-10-11, from the lead's time-transfer campaign).
+     - **Measured [M]:** on NewHat, the NIC crystal's frequency follows the 240 s capture/processing cycle:
+       - 27.2 ppb pk-pk folded on the session period;
+       - 86 moves of more than 30 ppb within 60 s in 4.3 h, the largest 112 ppb.
+
+       MadHat over 3.0 h shows 4.9 ppb, near its SEM, and no such moves. In a GNSS observe-only window NewHat's crystal
+       rose ~100 ppb within 100 s, and the KF refused every broadcast arm. Source:
+       `docs/measurements/2026-10-11-time-transfer-campaign-first-windows.md` (`36583dc`).
+     - **Why the bound [D]:** broadcast time transfer resolves phase only modulo the 15.6 µs cell. So between sessions
+       the clock must stay inside ±7.8 µs, and 7.8 µs / 240 s ≈ 32 ppb. That spends the whole half-cell on the
+       oscillator, so the design target takes ~3× margin: ≤ 10 ppb, i.e. ≤ 2.4 µs per session.
+     - **Mechanism open [A]:** heat or supply load from the SDR capture and the CPU-heavy pn511 fold reaching the
+       crystal. NewHat is outdoors and MadHat in the lab, so the enclosure is confounded with the load. This is a
+       bare-crystal i210 card, not the TCXO this item specifies, so the measurement shows the hazard, not our part's
+       size of it.
+     - **What a TCXO does and does not buy [A, until a part is chosen]:** its compensation flattens the slow,
+       wide-range temperature curve. But the residual local slope can still be tens of ppb/°C, and supply pushing of
+       order 0.1 ppm per 5 % VDD is ~20 ppb per 1 %. So the board still has to keep both off it:
+       - **Thermal:** a temperature step at the TCXO of no more than ~0.2–0.5 °C per 240 s under the capture cycle.
+         That means the TCXO is away from the Pi's SoC, the dongles and the DC/DC (mechanical list below). It gets a
+         thermal relief cut or slot in the copper around it, and sits under the TMP117 so the temperature is recorded
+         beside the frequency.
+       - **Electrical:** its own low-noise LDO from a rail that does not carry the USB/SDR load, with the PSRR to
+         match. No shared regulator with the Pi's 5 V USB current. Decouple at the pin.
+     - **Verification (pre-registered, fired first):** the campaign's own discriminator. Fold the locked applied
+       frequency on t mod 240 s and count moves of more than 30 ppb within 60 s. Do it on the assembled HAT, in the
+       enclosure, with captures and the pn511 fold running.
+       - Accept: **≤ 10 ppb pk-pk folded** and **no 60 s move above 32 ppb**.
+       - **Constructed failure first:** run the same test with the TCXO deliberately heated in step with the capture
+         cycle (the DNP heater pad driven from the capture start). The fold must show it. A test that cannot see an
+         imposed 240 s thermal cycle cannot clear the board.
+       - **Separating the two causes:** log the TMP117 beside the frequency. A fold that tracks temperature is
+         thermal. One that appears with the CPU fold running and the dongles unplugged (or the reverse) points at
+         supply or CPU heat.
 3. **Every PEROUT is buffered by a 74LVC1G08 (AND) with an enable from the Pi.** The enable gives a *driven-low* off state.
    **Not a tri-state buffer**: high-Z is exactly the undefined load RULE 2 forbids. The fast gate also sets the edge rate
    that the UHF comb level depends on (memory `bbg-two-board-split`).
