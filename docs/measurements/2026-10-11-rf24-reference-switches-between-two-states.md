@@ -16,6 +16,8 @@ RF 24 site detail; whether WFLD runs an auxiliary RF 24 transmitter is **not** c
 
 ## Results
 
+> ⚠ *Tightened the same day:* MadHat's PHC was **free-running from 16:44Z 10-10** (its X20P reported 1 µs tAcc; the lead, `2026-10-11-madhat-x20p-tacc-1us-free-run.md`), ~240 ppb off in frequency, which shifts MadHat's comb-derived ε and therefore its station rates and pilot corrections. **With both sites cut at 16:44Z 10-10:** the sites are in the same ch24 mode in **516 of 518 slots (99.6 %, vs 52 % if independent)** — every one of the 40 disagreements below came from MadHat's free-run; cluster medians NewHat −79.6 / +14.4 ppb, MadHat −83.9 / +10.7 ppb; pilot step **+50.4 Hz (+95 ppb) NewHat, +49.2 Hz (+93 ppb) MadHat**. These are the figures to quote. The uncut numbers below are kept for the record.
+
 1. **ch24's field rate is BIMODAL at both sites; ch19 and ch33 are not.** Per-session rate clusters at **~−90 ppb** and **~+10 ppb** at
    both NewHat and MadHat; ch19 (−92.7 / −92.3) and ch33 (−20.9 / −23.0 ppb) are single peaks. The lead's "−61 vs −7 ppb" medians were
    the same two modes in different proportions, not two stations.
