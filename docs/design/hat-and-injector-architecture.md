@@ -107,6 +107,23 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
        - **Separating the two causes:** log the TMP117 beside the frequency. A fold that tracks temperature is
          thermal. One that appears with the CPU fold running and the dongles unplugged (or the reverse) points at
          supply or CPU heat.
+   - **Stability target, the accuracy bound: σ_y ≤ 3e-10 over 30–300 s, measured in the sealed enclosure under capture
+     load** (added 2026-10-11, from the lead's `oscillator-need-and-the-soop-floor.md`, `4a15da3`).
+     - **Two bounds, two jobs.** The 32 ppb per 240 s bound above is about *survival*: staying inside the ±7.8 µs
+       half-cell so the broadcast arms are usable at all. This one is about *accuracy* once they are, and it is ~100×
+       tighter.
+     - **Why 3e-10 [D, from that page]:** in a GNSS outage, the clock's error is the larger of the oscillator's walk
+       between observations (≈ σ_y × 30 s) and the common-view SoOP floor, 15–17 ns [M]. The knee is σ_y ≈ 1e-10.
+       Getting under ~3e-10 is worth ~20 ns; going below 1e-10 buys almost nothing, so OCXO or Rb stays off the roof.
+     - **Where parts sit:** a TCXO class is 3e-10 to 1e-9 [A], giving 26–45 ns, so it straddles the target. Today's NIC
+       crystals measure 1.4e-8 to 3e-8 [M], giving 400–900 ns.
+     - **So the TCXO's figure is a number to measure, not to look up.** Datasheet Allan deviation is taken on a quiet
+       bench, while the rooftop part sits in a sealed box with sun ramps and the capture load (the thermal and supply
+       isolation above is what protects it).
+     - **Verification:** `tools/xoadev.py` on the assembled HAT, in the enclosure, LOCKED rows, with captures running
+       and through at least one sun/shade cycle at FoB1. Report σ_y at 30, 100 and 300 s with the TMP117 trace beside it.
+     - This does not change the charter's OCXO non-goal. That page argues that a continuous ATSC pilot carrier on the
+       second SDR reaches the same place more cheaply [D, pending the pilot frequency arm].
 3. **Every PEROUT is buffered by a 74LVC1G08 (AND) with an enable from the Pi.** The enable gives a *driven-low* off state.
    **Not a tri-state buffer**: high-Z is exactly the undefined load RULE 2 forbids. The fast gate also sets the edge rate
    that the UHF comb level depends on (memory `bbg-two-board-split`).
