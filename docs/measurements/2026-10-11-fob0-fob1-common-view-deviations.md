@@ -142,3 +142,62 @@ MadHat's free-run is excluded. But it joins the good stretches on either side, h
 03:53Z onward, across MadHat's ~21 ns reset step. Over the last 24 h it shows ch19 4.8e-10 / 66 ns at 240 s, slightly
 worse than either span alone. Queued fix: treat every gap in a clock's GNSS-good history as a segment boundary, and
 compute deviations per segment.
+
+## Smoothed ε across sessions, deployed 2026-10-11 12:23Z (MEASURED offline; deploy/2026-10-11c)
+
+Bob: "go ahead with the better epsilon work".
+
+**Why smoothing works here (MEASURED, bbgnd cache):**
+
+| site, span | sd(ep0 − ep1) | sd of consecutive session means | predicted from fit noise alone |
+|---|---|---|---|
+| NewHat, pre | 19.8 ppb | 13.8 ppb | 14.0 ppb |
+| MadHat, pre | 12.2 ppb | 7.9 ppb | 8.6 ppb |
+
+The session-to-session change in the ep0/ep1 mean is all fit noise: the true ε barely moves in 240 s. So the per-session
+fit noise IS the placement error. At ch33's ~8 s from ep0, it is ~80 ns (NewHat) and ~50 ns (MadHat) per session in D,
+which is nearly all of ch33's TDEV at 240 s. The per-fit noise is ~14 / 9 ppb, about 2–3× the "~5 ppb" assumed earlier.
+
+**What was chosen:** `bbgad_pn511.smoothed_eps`.
+- A causal mean of the last 15 sessions' own estimates (the ep0/ep1 mean), current session included, inside 1 h.
+- The history is cleared when a session departs from its median by more than 60 ppb. That catches a PHC frequency
+  change: a slew, a free-run, a restart.
+- The session's own estimate is used until 3 are in the history.
+
+**Re-placed offline,** same observations, TDEV in ns at 240 s / 960 s:
+
+| span | ε | ch19 | ch24 | ch33 |
+|---|---|---|---|---|
+| pre (43.5 h) | ep0 | 62.6 / 31.5 | — | 143.5 / 75.0 |
+| pre | ep0/ep1 mean | 56.3 / 28.1 | — | 110.9 / 58.3 |
+| pre | **smoothed** | **44.8 / 23.7** | — | **56.1 / 30.0** |
+| post-reset (03:53–12:14Z) | ep0 | 61.0 / 29.2 | 99.3 / 37.8 | 132.6 / 55.2 |
+| post-reset | ep0/ep1 mean (deployed then) | 56.6 / 28.3 | 76.5 / 31.0 | 102.5 / 41.3 |
+| post-reset | **smoothed** | **49.0 / 26.6** | **51.0 / 23.9** | **42.6 / 22.5** |
+
+ch33 at 240 s: ADEV 4.05e-10 (pre), 3.07e-10 (post). ch19 and ch33 now sit near each other: the excess that made ch33
+look like a weaker channel was ε placement.
+
+**Alternatives tested and rejected:**
+- **A causal local linear fit:** worse at 960 s (42 vs 30 ns pre). With little real drift, the slope only adds noise.
+- **The existing median-of-15 without jump reset (bbgnd's 'smooth' prep):** equal pre. Post-reset, the hour after
+  MadHat's free-run was worse than no smoothing (ch33 TDEV at 3360 s: 71 vs 25 ns with the reset).
+- **A centered (non-causal) mean:** an upper bound, ~same at 240 s, better at 960 s post (24 vs 22.5 ns is within
+  noise). Not worth a delay.
+- **Jump thresholds:** 40–80 ppb all gave the same pre result. 40 ppb started clearing on NewHat's noise. With 60, the
+  pre span never reset, and MadHat reset 26 times, all inside its 10-06 CALIBRATING free-run.
+
+**Downstream: no re-smoothing.**
+- `bbgad_signet.smooth_y` and `bbgnd_txfilter.load(prep='smooth')` replaced a session's ε by the median of the previous 15
+  logged values. Applied to already-smoothed ε, that adds the median's lag (~3.5 ppb, ~28 ns on ch33) instead of removing
+  noise.
+- Both now skip sessions from `UPSTREAM_EPS_SMOOTH_T` = 12:24:00Z on. The cutoff is set before the 12:23:40Z restarts'
+  first session, on the safe side: a session in the gap would merely be left unsmoothed.
+
+**Logging change, for anyone re-placing offline:**
+- `eps_ppb` is still the ε used, now the smoothed one.
+- A session's own estimate is (`eps_a_ppb` from pn511-pilot-v2 + `eps_b_ppb`) / 2.
+- The identity `eps_a = 2·eps_ppb − eps_b_ppb` (Caleb's paired test) holds ONLY for rows before 12:23Z.
+
+**Not yet shown live:** this is an offline re-placement. The live check is the next common-view span after the first hour
+of history (from ~13:25Z), segmented at MadHat's 12:15Z X20P reset.
