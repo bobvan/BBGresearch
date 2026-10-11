@@ -1577,10 +1577,14 @@ class ShadowBank:
                 rr = []
                 for name, z, sig, age in keep:
                     if name not in known: continue
-                    # the main KF relates z to 'now' through its age; the shadow must also undo the steering since t_obs
+                    # z is the phase at t_obs = now - age.  The shadow predicts it as x0(now) - x1*age + g*int_{t_obs}^{now}(f - f_spawn):
+                    # the COMMANDED part is moved onto z here, and the clock's own drift stays in the KF's age term (H[1] = -age).
+                    # (11k-l passed age 0 and dropped x1*age: with steering hiding the XO, x1 is the XO's departure from f_spawn,
+                    # so 30-60 s of pn511 latency cost microseconds that grew with the shadow's age -- MadHat 2.7 us at 10 min
+                    # against 551 ns in a real observe-only outage of the same age.)
                     t_obs = now - age
                     dI = (self.I_at(now) - self.I_at(t_obs)) - (sh["f_spawn"] - (self.f_ref or 0.0)) * age
-                    rr.append((name, z - PLANT_GAIN * dI, sig, 0.0))
+                    rr.append((name, z - PLANT_GAIN * dI, sig, age))
                 if not rr: continue
                 self._advance(sh, now)
                 try:
@@ -3115,7 +3119,7 @@ def _selftest_shadow_kf():
                 kf.predict(1.0); kf.update("extint", rng.gauss(0, 15), 15.0)
                 if k % 30 == 0: kf.update("b1", 3000.0 + rng.gauss(0, 100), 100.0)
             bank = ShadowBank(every_s=1e9, max_s=1e9, log_s=10.0); bank.dir = d
-            f0, g = 28000.0, PLANT_GAIN; ph, errs = 0.0, []
+            f0, g = 28000.0, PLANT_GAIN; ph, errs = 0.0, []; hist_ph = {}
             t0 = 1.0e9
             for k in range(1500):
                 t = t0 + k
@@ -3123,23 +3127,26 @@ def _selftest_shadow_kf():
                 else: D = g * (f0 + (10.0 if k >= 300 else 0.0)); f = D / g          # steering hides the XO jump
                 ph += D - g * f
                 bank.ctl(t, f); bank.edge(t, t, ph + rng.gauss(0, 15), k == 0, f)
-                if k % 30 == 15:
-                    bank.obs([("b1", ph + 3000.0 + rng.gauss(0, 100), 100.0, 0.0), ("gp", ph + 999999.0, 5.0, 0.0)], 0.0, t)
+                hist_ph[k] = ph
+                if k % 30 == 15 and k >= 40:                # observations arrive 40 s after the instant they describe (pn511 latency)
+                    bank.obs([("b1", hist_ph[k - 40] + 3000.0 + rng.gauss(0, 100), 100.0, 40.0), ("gp", ph + 999999.0, 5.0, 40.0)], 0.0, t)
                 while not bank.q.empty(): bank.handle(bank.q.get())
                 if bank.shadows and k % 10 == 0:
                     est, _ = bank.phase_at(bank.shadows[0], t); errs.append((k, est - ph, ph))
             bank.fh.close()
             rows = open(os.path.join(d, os.listdir(d)[0])).read().splitlines()
             assert rows[0].startswith("t,shadow,age_s") and len(rows) > 100, rows[:2]
-            sh = bank.shadows[0]; assert sh["refused"] == 0 and sh["used"] == 50, (sh["used"], sh["refused"])   # gp never counted
+            sh = bank.shadows[0]; assert sh["refused"] == 0 and sh["used"] == 49, (sh["used"], sh["refused"])   # gp never counted
             out[case] = errs
         A, B = out["A"], out["B"]
-        assert min(p for _, _, p in A) < -14000 and max(abs(e) for k, e, _ in A) < 600, (min(p for _, _, p in A), max(abs(e) for _, e, _ in A))
-        bmax = max(abs(e) for k, e, _ in B if 300 <= k < 400); blate = max(abs(e) for k, e, _ in B if k >= 1200)
-        assert bmax > 150 and blate < 300 and all(abs(p) < 100 for _, _, p in B), (bmax, blate)
-        print(f"  RK. shadow KFs: steering moves the PHC {min(p for _, _, p in A)/1000:+.1f} us, shadow tracks it to "
-              f"{max(abs(e) for _, e, _ in A):.0f} ns; an XO jump hidden by GNSS steering shows {bmax:.0f} ns in the blind shadow "
-              f"(not 0: no GNSS leak) and recovers to {blate:.0f} ns; GNSS arm never used   PASS")
+        rms = lambda v: math.sqrt(sum(x * x for x in v) / len(v))
+        arms_ = rms([e for k, e, _ in A if k >= 300])
+        assert min(p for _, _, p in A) < -14000 and arms_ < 250, (min(p for _, _, p in A), arms_)
+        bmax = max(abs(e) for k, e, _ in B if 300 <= k < 400); blate = rms([e for k, e, _ in B if k >= 1000])
+        assert bmax > 150 and blate < 250 and all(abs(p) < 100 for _, _, p in B), (bmax, blate)
+        print(f"  RK. shadow KFs, observations 40 s stale: steering moves the PHC {min(p for _, _, p in A)/1000:+.1f} us, shadow tracks "
+              f"it to {arms_:.0f} ns rms; an XO jump hidden by GNSS steering shows {bmax:.0f} ns in the blind shadow (not 0: no GNSS "
+              f"leak) and recovers to {blate:.0f} ns rms; GNSS arm never used   PASS")
     finally:
         KF[0] = saved; ARMINFO.pop("gp", None); ARMINFO.pop("b1", None)
 

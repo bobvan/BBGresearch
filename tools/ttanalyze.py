@@ -77,7 +77,16 @@ def shadow_windows(paths, min_s=60.0):
         with open(p) as f:
             for r in csv.DictReader(f):
                 t, age = float(r["t"]), float(r["age_s"])
-                by.setdefault((os.path.basename(p), r["shadow"], round(t - age)), []).append((age, float(r["err_ns"]), float("nan")))
+                # key by file and id; a bbgld restart reuses ids, seen as the age going BACKWARDS (not by rounding t - age,
+                # which flips by a second and split one shadow into several, 2026-10-11)
+                runs = by.setdefault((os.path.basename(p), r["shadow"]), [[]])
+                if runs[-1] and age < runs[-1][-1][0]: runs.append([])
+                runs[-1].append((age, float(r["err_ns"]), float("nan"), t))
+    flat = {}
+    for (fn, sid), runs in by.items():
+        for run in runs:
+            if run: flat[(fn, sid, run[0][3] - run[0][0])] = [q[:3] for q in run]
+    by = flat
     out = []
     for (fn, sid, t0), pts in sorted(by.items(), key=lambda kv: kv[0][2]):
         pts.sort()
