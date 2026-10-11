@@ -135,6 +135,12 @@ def field_number(ref, th0, rate_ppb=0.0):
     return n, "continuous"
 
 
+def placement_eps(eps_a, eps_b, epoch_ok):
+    """The sample-rate error used to place ATSC segments: the mean of the ep0 and ep1 fits when both exist and agree
+    (epoch_ok), else ep0 alone (2026-10-11)."""
+    return (eps_a + eps_b) / 2 if (eps_b is not None and epoch_ok) else eps_a
+
+
 def station_phase(idx, sU, sA, tauA, fse, fs, t_session, N0=None):
     """Per field: y = (arrival - N*T_field) mod HALF.  N0 = the first field's global number (from field_number); without
     it N comes from host time per field, the pre-2026-10-07 behaviour.  Returns (y_mean mod HALF, per-field MAD)."""
@@ -213,7 +219,7 @@ def pilot_and_near_line(x, fs, f_pilot_bb, search_hz=20000.0, near_hz=40000.0, n
 class Arm:
     PILOT_COLS = ("t_session_start", "slot240", "host", "channel", "sU", "fs_hz", "fc_hz", "pilot_nominal_hz", "eps_ppb", "epoch_ok",
                   "pil_rbw_hz", "pilot_bb_hz", "pilot_ph_rad", "pilot_ph_rms_rad", "pilot_snr_db",
-                  "near_bb_hz", "near_ph_rad", "near_ph_rms_rad", "near_snr_db")
+                  "near_bb_hz", "near_ph_rad", "near_ph_rms_rad", "near_snr_db", "eps_a_ppb")
     OBS_COLS = ("t_session_start", "slot240", "host", "channel", "detected", "y_ns", "y_unwrapped_ns", "z_ns", "sigma_ns", "peak",
                 "control", "hw_ns", "fields", "tauA_ns", "eps_ppb", "sA", "sU", "retunes_before", "closure_ns", "fc_hz", "gain_db", "adc_peak", "eps_b_ppb", "epoch_ok", "station_rate_ppb", "rate_fields")
 
@@ -227,10 +233,10 @@ class Arm:
             f.write(",".join("" if row.get(c) is None else str(row.get(c)) for c in self.OBS_COLS) + "\n")
 
     def _log_pilot(self, row):
-        """Its OWN file (pn511-pilot-v1.csv beside the obs log), so the obs log's header -- which the OBS pusher reads --
+        """Its OWN file (pn511-pilot-v2.csv beside the obs log; v2 2026-10-11 adds eps_a_ppb, the raw ep0 fit, and eps_ppb is now the ep0/ep1 mean used for placement), so the obs log's header -- which the OBS pusher reads --
         is untouched."""
         if not self.obslog: return
-        path = os.path.join(os.path.dirname(self.obslog), "pn511-pilot-v1.csv"); new = not os.path.exists(path)
+        path = os.path.join(os.path.dirname(self.obslog), "pn511-pilot-v2.csv"); new = not os.path.exists(path)
         with open(path, "a") as f:
             if new: f.write(",".join(self.PILOT_COLS) + "\n")
             f.write(",".join("" if row.get(c) is None else str(row.get(c)) for c in self.PILOT_COLS) + "\n")
@@ -276,6 +282,12 @@ class Arm:
             epoch_ok = False
             msgs.append(("health", {"key": "pn511:epoch", "ok": False, "max_age_s": 900,
                 "summary": f"ep0/ep1 sample-rate fits disagree by {abs(eps - epsB) * 1e9:.0f} ppb (> {self.eps_agree * 1e9:.0f}): session not observed"}))
+        # SEGMENT PLACEMENT uses the MEAN of the ep0 and ep1 sample-rate fits (Bob, 2026-10-11; Caleb's derivation): a single
+        # ep0 fit's ~5 ppb error grows with each segment's distance from ep0 (ch19 ~2.7 s in, ch33 ~7.5 s in: ~19 vs ~53 ns
+        # in the FoB0-FoB1 common view), and ep1 sits after the last ATSC segment, so the mean halves the variance.  eps_ppb
+        # is logged as the eps ACTUALLY USED, because bbgnd_txfilter/bbgad_signet back it out before applying their own
+        # smoothed eps; the raw ep0 fit goes to eps_a_ppb.  Only when the two fits agree (the gate above) -- else ep0 alone.
+        eps_a = eps; eps = placement_eps(eps, epsB, epoch_ok)
         fse = fs * (1 - eps); joint = []
         for U in at:
             ch = int(str(U["label"])[2:]); pilot = P.channel_edge(ch) + P.PILOT_OFFSET; lo = float(U["fc_hz"]); off = lo - pilot
@@ -287,7 +299,8 @@ class Arm:
                 pl = pilot_and_near_line(xU, fs, -off)
                 self._log_pilot({"t_session_start": U.get("t_session_start"), "slot240": int(float(U.get("t_session_start", 0)) // 240),
                                  "host": self.host, "channel": ch, "sU": U["sample_index_since_session"], "fs_hz": fs, "fc_hz": lo,
-                                 "pilot_nominal_hz": pilot, "eps_ppb": round(eps * 1e9, 3), "epoch_ok": int(epoch_ok), **pl})
+                                 "pilot_nominal_hz": pilot, "eps_ppb": round(eps * 1e9, 3), "epoch_ok": int(epoch_ok),
+                                 "eps_a_ppb": round(eps_a * 1e9, 3), **pl})
             except Exception as e:
                 msgs.append(("health", {"key": f"pn511:pilot-log:ch{ch}", "ok": False, "max_age_s": 900,
                                         "summary": f"pilot logging failed: {type(e).__name__}: {e}"}))
@@ -378,6 +391,17 @@ def run(a):
 
 
 def _selftest():
+    # placement eps (2026-10-11): mean of ep0/ep1 when both exist and agree; ep0 alone otherwise.  With independent ~5 ppb fit
+    # errors the mean's placement error at 7.5 s is ~1/sqrt(2) of ep0's -- measured on 20k synthetic sessions.
+    import random as _r
+    g = _r.Random(1); ea = eb = 0.0; n = 20000
+    for _ in range(n):
+        a, b = g.gauss(0, 5e-9), g.gauss(0, 5e-9)
+        ea += (a * 7.5) ** 2; eb += (placement_eps(a, b, True) * 7.5) ** 2
+    ratio = (eb / ea) ** 0.5
+    assert 0.66 < ratio < 0.75, ratio
+    assert placement_eps(1e-6, None, True) == 1e-6 and placement_eps(1e-6, 3e-6, False) == 1e-6
+    print(f"  placement eps: ep0/ep1 mean cuts the 7.5 s placement error to {ratio:.2f} of ep0 alone; ep0 used when ep1 is missing or the fits disagree   PASS")
     rng = np.random.default_rng(7); fs = 2048000.0; n = 1 << 20; t = np.arange(n) / fs
     # comb epoch on a synthetic 30%-duty 32 kHz pulse train seen at fc=5 MHz in tuner mode, known delay
     for tau_true in (3.21e-6, 11.0e-6):
