@@ -8,6 +8,13 @@ rod  ─►  this TIA  ─►  X310 LFRX
 
 (`lf-receiver-buy-not-build.md`). One axis is described; build a second identical one for the second rod.
 
+> **Bench LF clock (Bob, 2026-10-12).** This board is the front end of an **LF bench clock**: the same role the MF–UHF
+> bench clocks played for the RF prototype. It tests the parts Bob judges risky: the loopstick, watermark injection and
+> the TIA. The ADC is bought, not built: the X310 LFRX, the RSPduo, or a stereo audio interface, whichever reaches
+> 60 kHz (the LFRX and RSPduo low-frequency coverage is [A] until checked). **One channel is enough for the bench**;
+> the prototype injector board carries two. The comb can come straight from an SDP at 6.4 kHz (realisable:
+> 2⁸·5²), so the bench needs no ÷5 divider. **Added the same day: an optional AM low-pass stage (U2)**, below.
+
 Marks: **[DS]** datasheet (doclib), **[D]** derived, **[A]** assumed.
 
 ## Two design findings first: both also apply to injector rev 2.1
@@ -53,6 +60,20 @@ Schematic: [`figures/lf-tia-bench.svg`](figures/lf-tia-bench.svg), with a PDF be
 - **U1B, a non-inverting gain stage** with gain = 1 + 9.1k/1k = **10.1**. Its feedback cap gives a **first-order
   roll-off at ~530 kHz** (9.1 kΩ, 33 pF). That trims AM-band (530–1700 kHz) overload going into the LFRX, at a small,
   stable delay (C0G).
+- **U2, optional AM low-pass (added 2026-10-12, Bob).** A second NE5532P on the same rails, between U1B pin 7 and R_o:
+  two unity-gain inverting multiple-feedback (MFB) sections making a 4th-order Butterworth at ~150 kHz (section Q
+  0.53 and 1.29, f₀ 151 and 152 kHz). The two inversions cancel, so the total gain stays ~101 kΩ.
+  - Response from the chosen part values [D, ideal op amp]: −0.1 dB at 60 kHz, −0.2 at 77.5, −0.4 at 100,
+    **−44 dB at 530 kHz, −66 dB at 1 MHz, −84 dB at 1.7 MHz**. A perfboard build will bottom out short of the last
+    two figures, perhaps 50–60 dB, through strays and op-amp output impedance [A]; measure it with the injection port
+    (step 5 below).
+  - Group delay [D]: 2.8 µs at 6.4 kHz, 3.0 at 60, 3.2 at 77.5, 3.5 µs at 100 kHz.
+  - **It sits after the injection point on purpose.** The comb and PPS pass through it like the signal, so its delay,
+    and that delay's temperature drift, are *measured* by the watermark rather than budgeted. A filter ahead of the TIA
+    (between the rod and the summing node) would add a delay the comb cannot see. Do not move it there.
+  - **It protects the receiver, not the TIA.** AM at TIA_OUT is estimated at ~0.5–2.5 mV for a 50 kW station a few km
+    away [A], far from the rails. What U2 buys is headroom at the ADC, and room to raise the gain later.
+  - Build U1 alone first; add U2 when the AM level at OUT is known. Without U2, wire U1B pin 7 straight to R_o.
 - **Output:** 49.9 Ω series back-termination into the LFRX. Its 50 Ω input is [A]; confirm when it is reinstalled.
 - **Total transimpedance ≈ 101 kΩ**, matching rev 2.1's intent, but split across two stable stages.
 - **Injection:** INJ goes through 100 nF film, then 1 MΩ, into the summing node. A 3.3 V SDP square gives ~3.3 µA,
@@ -83,6 +104,11 @@ Schematic: [`figures/lf-tia-bench.svg`](figures/lf-tia-bench.svg), with a PDF be
 | R_o | 49.9 Ω (or 51 Ω) | back-termination |
 | C_inj, R_inj | 100 nF film, 1 MΩ | injection port |
 | C (×4) | 100 nF ceramic, 10 µF electrolytic, two per rail | decoupling |
+| U2 (optional) | **NE5532P**, DIP-8, plus a socket; same rails and decoupling as U1 | AM low-pass, two MFB sections |
+| R31, R32, R33 | 3.0 kΩ 1 % metal film | section 1 (Q 0.53) |
+| C31, C32 | 560 pF, 220 pF (C0G for LF-4) | section 1: C31 node to ground, C32 output to −IN |
+| R41, R42, R43 | 2.7 kΩ 1 % metal film | section 2 (Q 1.29) |
+| C41, C42 | 1.5 nF, 100 pF (C0G/film for LF-4) | section 2: C41 node to ground, C42 output to −IN |
 | J | 2 × SMA (INJ, OUT), a 2-pin terminal for the rod, battery clips | the X310 RF-B input is SMA |
 
 ## Build notes that decide whether it measures right
@@ -110,6 +136,7 @@ Schematic: [`figures/lf-tia-bench.svg`](figures/lf-tia-bench.svg), with a PDF be
 | 1. Power, no rod, input open | TIA_OUT and OUT within ±50 mV of 0 V | fit the rod **without** C_b (shorted): the output must go to a rail. This demonstrates the DC-gain trap the C_b fixes |
 | 2. Dummy loop (7 mH inductor + 2 Ω) in place of the rod | OUT DC still ≈ 0; **no oscillation** (scope, 10 MHz span) | remove C_f: the stage should oscillate or ring visibly, proving the scope check can see instability |
 | 3. Injection | the 6.4 kHz (or 32 kHz) comb lines at OUT, at the level predicted from R_inj and the source amplitude ±1 dB | disconnect INJ: the lines must drop to the floor |
+| 5. U2 response (if fitted) | injection at 60 kHz and at 530 kHz–1.7 MHz from a signal generator through R_inj: within ±1 dB of the table above in band, and ≥ 40 dB down at 530 kHz | bypass U2 (jumper U1B pin 7 to R_o): the 530 kHz level must rise by ≥ 40 dB, proving the measurement can see the filter |
 | 4. Into the LFRX, rod connected | the LF floor rises above the dummy-loop floor (the rod hears something); AM-band level below the LFRX's clip at its DC-tuned check | — |
 
 LF-4 (delay vs temperature) and LF-5 (WWVB) then run as written in `lf-sdr-poc-tests.md`, through this board, with the
