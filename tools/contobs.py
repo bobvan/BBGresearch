@@ -318,13 +318,15 @@ class Proc:
             for f in (*self.fh.values(), self.fp, self.fe, self.ff): f.flush()
 
 
-def _reader(idx, fc, gain, dq, cq):
+def _reader(serial, fc, gain, dq, cq):
     """THE USB READER, IN ITS OWN PROCESS.  It does nothing but enqueue buffers and obey retune commands, so no processing
     can starve it.  In run3 the ctypes callback shared a process with the processing; a large FFT in the epoch summary held
     the GIL past the 2 s libusb queue and ~1.49 M samples were lost on NewHat (host time stepped +727 ms for good)."""
     import rtldirect as R
     signal.signal(signal.SIGINT, signal.SIG_IGN); signal.signal(signal.SIGTERM, signal.SIG_IGN)   # the parent stops us via cq
-    rx = R.Rtl(index=idx, rate=FS, freq=fc, gain=gain)
+    try: rx = R.Rtl(rate=FS, freq=fc, gain=gain, serial=serial)   # by SERIAL, read back from the handle (rtldirect.open_by_serial)
+    except Exception as e:
+        dq.put(("error", time.time(), {"error": f"{type(e).__name__}: {e}"})); return
     dq.put(("cond", time.time(), {"conditions": rx.conditions, "xtal_hz": rx.xtal_hz, "fc_rb": float(rx.freq)}))
     st = {"short": 0, "n": 0}
     def _cb(buf, blen, ctx):
@@ -360,16 +362,14 @@ def run(a):
     import rtldirect as R
     from radiolock import radio
     pilot = P.channel_edge(a.chan) + P.PILOT_OFFSET; fc = pilot + 0.5e6
-    idx = [i for i in range(R._lib.rtlsdr_get_device_count()) if R.serial_of(i) == a.serial]
-    if len(idx) != 1: sys.exit(f"serial {a.serial}: found at {idx}")
-    os.makedirs(a.out, exist_ok=True)
+    os.makedirs(a.out, exist_ok=True)       # the reader opens BY SERIAL (an index is a position; MadHat 2026-10-12)
     stop = threading.Event()
     for s_ in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP): signal.signal(s_, lambda *_: stop.set())
     with radio("lead", f"contobs ch{a.chan} continuous", device=f"rtl-{a.serial}"):
         ctx = mp.get_context("fork"); dq = ctx.Queue(); cq = ctx.Queue()
-        rd = ctx.Process(target=_reader, args=(idx[0], fc, a.gain, dq, cq), daemon=True); rd.start()
+        rd = ctx.Process(target=_reader, args=(a.serial, fc, a.gain, dq, cq), daemon=True); rd.start()
         kind, _, info = dq.get(timeout=20)
-        assert kind == "cond", kind
+        if kind != "cond": sys.exit(f"reader could not open {a.serial}: {info}")
         fc_rb = info["fc_rb"]
         pins = {}
         for p in ("SDP0", "SDP1", "SDP2", "SDP3"):
