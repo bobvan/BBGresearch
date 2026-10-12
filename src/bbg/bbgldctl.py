@@ -128,7 +128,8 @@ def main():
                 print(f"{cap.get('label')}: ok={cap.get('ok')} iq={cap.get('iq')} meta={cap.get('meta')}"); n += 1
                 if n >= len(tunes): break
             elif "ctl" in m:
-                print(line.strip()); mine = m["ctl"].get("item", mine)
+                print(line.strip())
+                if mine is None: mine = m["ctl"].get("item")
                 if not m["ctl"].get("ok", True): sys.exit(1)
         return
     if a.cmd == "gnss":

@@ -948,7 +948,7 @@ class Schedule:
             if old:                                   # keep runtime state across a reload
                 item.next_start, item.cycles, item.last_start, item.running_on, item.spent = old.next_start, old.cycles, old.last_start, old.running_on, old.spent
             new[item.id] = item
-        for k, v in self.items.items():               # one-shots (requests) survive a reload
+        for k, v in self.items.items():               # one-shots survive a reload: ctl requests, and once items dropped from the file
             if v.once and k not in new: new[k] = v
         self.items = new; self._mtime = mt
         log(f"schedule: loaded {len(new)} items from {self.path}")
@@ -1051,8 +1051,8 @@ class RadioManager:
             for line in proc.stdout:
                 try: ev = json.loads(line)
                 except ValueError: continue
-                if r["worker"] is not proc and ev.get("ev") in ("capture", "capture_seq"):
-                    continue    # a cut worker's last line belongs to no run now; never credit it to the next (2026-10-12)
+                if r["worker"] is not proc:
+                    continue    # a cut or closed worker's late line belongs to no run now; never credit it to the next (2026-10-12)
                 self._event(r, ev)
         except Exception as e:
             log(f"radio {r['name']}: reader fault {type(e).__name__}: {e}")
@@ -1075,9 +1075,11 @@ class RadioManager:
     def _defer_or_retire(self, it, preempted):
         """An item that stopped short.  A worker fault retries it in 5 s.  A PREEMPTED one-shot (a ctl request) is RETIRED:
         its requester has already been told PREEMPTED, so re-running it after the mode recovers is a duplicate capture nobody
-        is waiting for (Caleb's bench test 2026-10-12: req-4/8/12/16/20 each captured twice)."""
+        is waiting for (Caleb's bench test 2026-10-12: req-4/8/12/16/20 each captured twice).  Only a REQUEST: a `once` item
+        declared in a host schedule file (a commissioning sweep) has nobody to tell, so it is deferred and runs when low-priority
+        work is allowed again (Caleb's review of ca27fbf)."""
         it.running_on = None
-        if preempted and it.once:
+        if preempted and getattr(it, "request", False):
             it.enabled = False; it.next_start = None
             if it.id in self.schedule.items: del self.schedule.items[it.id]
         else:
@@ -1198,8 +1200,8 @@ class RadioManager:
     # ---- placer
     def tick(self, now=None):
         now = time.time() if now is None else now
-        self.schedule.reload()
         with self._lock:
+            self.schedule.reload()      # under the lock: a reader thread retiring a one-shot mid-reload raced it (Caleb, 2026-10-12)
             low_ok = _low_allowed()
             for r in self.radios.values():
                 if r["state"] == "revoking":
@@ -1470,7 +1472,7 @@ class RadioManager:
                          "radio": name, "once": True, "tunes": req.get("tunes", []), "nsamp": req.get("nsamp", 1 << 20),
                          "gain_db": req.get("gain_db", 29.7), "rate_hz": req.get("rate_hz", 2.048e6), "keep_every_k": 1,
                          "who": req.get("who", "?"), "origin": origin, "stepdown": req.get("stepdown", False)})
-            item.next_start = time.time()
+            item.next_start = time.time(); item.request = True
             self.schedule.add(item)
             log(f"request {item.id}: {len(item.tunes)} tunes on {name} for {item.who}")
             return item.id
@@ -1510,7 +1512,9 @@ class RadioManager:
         return out
 
     def snapshot_schedule(self):
-        now = time.time(); return [it.snapshot(now) for it in sorted(self.schedule.items.values(), key=lambda i: (-i.priority, i.id))]
+        now = time.time()
+        with self._lock:
+            return [it.snapshot(now) for it in sorted(self.schedule.items.values(), key=lambda i: (-i.priority, i.id))]
 
     def snapshot_accounting(self):
         now = time.time(); out = {}
@@ -2970,6 +2974,19 @@ def _selftest_radios():
     assert not late, f"a cut capture must leave no file: {late}"
     assert not any(e.get("item") == rid3 and e.get("event") == "cycle_done" for e in mgr.events)
     print(f"  M3. a 4 s tune is CUT {time.time() - t_cut:.1f} s window: worker restarted, no capture, no file; the one-shot is retired   PASS")
+    # M3b. a `once` item from a SCHEDULE FILE (no requester to tell) is DEFERRED by a preempt, never silently dropped (Caleb)
+    t2 = time.time()
+    while time.time() - t2 < 10 and not (ra["state"] == "ready" and ra.get("run") is None):
+        mgr.tick(); time.sleep(0.02)
+    fo = Item({"id": "file-once", "cls": "survey", "priority": 100.0, "radio": "rtl-A", "once": True, "nsamp": 16384,
+               "rate_hz": 250000, "tunes": [{"label": "fo", "fc_hz": 7e6, "nsamp": 1000000}]})
+    fo.next_start = time.time(); mgr.schedule.add(fo); t2 = time.time()
+    while time.time() - t2 < 5 and not (ra.get("pending") and ra.get("run") and ra["run"]["item"].id == "file-once"):
+        mgr.tick(); time.sleep(0.02)
+    pr = mgr.ctl({"op": "preempt", "radio": "rtl-A", "who": "t"}); assert pr["ok"] and pr["item"] == "file-once", pr
+    assert "file-once" in mgr.schedule.items and fo.next_start is not None and fo.enabled, "a file once item must be deferred"
+    del mgr.schedule.items["file-once"]
+    print("  M3b. a preempted once item from a schedule file is deferred, not retired (nobody was told)               PASS")
     c.close()
     for rr in mgr.radios.values(): mgr._close_worker(rr)
     MANAGER[0] = None

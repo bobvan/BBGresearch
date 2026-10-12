@@ -386,10 +386,13 @@ ignores it is SIGKILLed after the 3 s grace, rc 137 in 3.4–5.6 s; a cut reques
    hypothesis, that `terminate()` cannot interrupt a worker blocked in the librtlsdr read, is **untested on hardware**:
    the fake worker is plain Python. The bench re-test decides it.)
 2. **A preempted one-shot re-ran.** `_abandon` deferred it 5 s and left it queued, so each cut request captured again
-   after the next lease, with its requester already told "no further captures". A preempted one-shot (`once`, i.e. a ctl
-   request) is now RETIRED; a worker fault still retries.
+   after the next lease, with its requester already told "no further captures". A preempted ctl REQUEST is now RETIRED; a worker
+   fault still retries, and a `once` item declared in a host schedule file is DEFERRED, since nobody was told (Caleb's
+   review; selftest M3b).
 
 Also: a cut worker's late `capture` line is dropped rather than credited to the next run, and `bbgldctl request` prints
 only its own item's captures (it had printed broadcast captures of other items: two of Caleb's RECOVER lines named
-foreign files). Selftest **M3** (a 4 s tune cut: worker restarted, no capture, no file, item retired) and **M4** (request
+foreign files). Caleb's review also moved `schedule.reload()` inside the manager lock and locked `snapshot_schedule`
+(a reader thread retiring a one-shot could race a reload: dict-changed-size, or a resurrected item), and drops EVERY line
+from a non-current worker. Selftest **M3** (a 4 s tune cut: worker restarted, no capture, no file, item retired) and **M4** (request
 output filtered) each FAIL with their half of the fix reverted.
