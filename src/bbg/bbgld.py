@@ -1065,6 +1065,9 @@ class RadioManager:
                         log(f"radio {r['name']}: worker exited rc={rc}; will restart")
                     self._abandon(r)
                     r["worker"] = None
+                elif getattr(proc, "cut_t", None) is not None:
+                    # a CUT worker's exit, timed: the old-worker side of a cut, measured on every cut (Caleb, 2026-10-12)
+                    log(f"radio {r['name']}: cut worker pid {proc.pid} exited rc={rc}, {time.time() - proc.cut_t:.2f} s after the cut")
 
     def _abandon(self, r, preempted=False):
         run = r.get("run")
@@ -1438,6 +1441,7 @@ class RadioManager:
         else:
             w = r.get("worker")
             if w is not None:
+                w.cut_t = now
                 try: w.terminate(); w.wait(timeout=2)
                 except Exception:
                     try: w.kill()
