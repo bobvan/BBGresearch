@@ -135,6 +135,19 @@ the picker:** a main→aux switch steps every site's delay by a geometry-depende
 not cancel (`docs/reference/chicago-transmitter-sites.md`). run3 logs any whole-train step over 0.5 µs as a possible
 transmitter switch, never as a hop.
 
+**FoB0's ch33 is single-path, including at the same minutes as run2 (Survey, 2026-10-12).** The check used MadHat NANO1's
+pn511 spool captures at the same tune and rate, analyzed the same way: mean |corr| on the field grid, no argmax.
+- **Single path:** 7 of 7 captures since the 10-08 feed change (82–83/83 fields at 14–15σ), with the second-peak
+  detector firing in 0–1 % of fields, against FoB1's 97.9 %.
+- **Profile** at 02:45:16Z 10-12, lags −6..+6: 0.07 0.08 0.08 0.16 0.16 0.56 1.00 0.61 0.20 0.15 0.07 0.09 0.08. That is
+  symmetric and within ~0.1 of the template's own autocorrelation.
+- **Concurrent:** four of the captures fall during run2.
+
+**Simultaneous main+aux operation is excluded at the hours tested, and FoB1's echo is local to FoB1.** Residual bound: a
+second emitter could hide at FoB0 only if its delay difference there were under the ~0.5 µs main-lobe width. The
+two-path handling is therefore a FoB1 receiver-site problem, with a fixed 1.031 µs separation, provided FoB1 always locks
+the same path.
+
 **What run1 cannot do: tie to the PHC.** Measured on BBG0 at UHF, read-only:
 - **Comb absent.** The 32 kHz fold scores 0.3–1.0 dB, flat across rival grids, against +25.0 dB at a 30.048 MHz control.
 - **PPS absent.** Folded at the half-second the fields measure, it scores 4.6σ, against 4.4/5.4/4.3σ for wrong-period
