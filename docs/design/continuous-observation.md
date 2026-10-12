@@ -89,6 +89,25 @@ make this structure. Still untested: the *received* passband (dongle IF response
 **Fix:** choose the peak nearest the predicted position, gated by the pilot flywheel, rather than the argmax. run2 is
 reclassified offline from `fields.c64`, which keeps ±8 lags; the live gate goes into run3.
 
+**Cause: two-path reception at FoB1, ~1 µs apart, of near-equal strength (Survey, 2026-10-12, from run1 and run2 raw).**
+1. **Mean |corr| on the regular field grid** (no per-field argmax), lags −6..+6, shows two peaks 2 samples apart with a dip
+   between them:
+   - run1: 0.12 0.10 0.25 0.46 0.90 0.66 1.00 0.40 0.25 0.11 0.11 0.16 0.14
+   - run2: 0.14 0.09 0.23 0.46 0.86 0.53 1.00 0.37 0.27 0.10 0.11 0.16 0.14
+2. **The received magnitude response alone gives a shoulder, not a valley.** The template autocorrelation weighted by √PSD
+   is 1.00/0.45/0.40 at lags 0..2.
+3. **The received PSD has a ~13 dB in-band notch** about 0.6 MHz above the pilot. One notch per MHz is what a 1 µs echo
+   produces. The R820T's DC artefact is not yet excluded; a notch that moves during a hop episode would settle it.
+
+**Consequences:**
+- **The gate must lock a CONSISTENT path, not the nearest peak.** run3 locks to the EARLIER of the pair; that it is the
+  direct path is an assumption. Otherwise the site carries a 0 or ~1 µs bias set by acquisition, and common view inherits
+  it. Record the locked path beside the result, like the gain.
+- **The two main lobes overlap at 2.048 MS/s,** so each path's estimate is pulled by the other as the echo's phase moves.
+  More bandwidth (2.4–3.2 MS/s) separates them.
+- **The pilot is the same two-path sum.** Phase error ≤ asin(0.9) ≈ ±64°, ~0.3 ns at 584 MHz; fades toward −20 dB at the
+  worst echo phase, which is where the slip risk lies.
+
 **What run1 cannot do: tie to the PHC.** Measured on BBG0 at UHF, read-only:
 - **Comb absent.** The 32 kHz fold scores 0.3–1.0 dB, flat across rival grids, against +25.0 dB at a 30.048 MHz control.
 - **PPS absent.** Folded at the half-second the fields measure, it scores 4.6σ, against 4.4/5.4/4.3σ for wrong-period
