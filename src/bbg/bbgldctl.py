@@ -9,7 +9,8 @@
         # it exits.  bbgld REVOKES the lease (SIGTERM the group, SIGKILL after a grace) at the deadline or the moment the
         # clock leaves LOCKED/CALIBRATING; the command must tolerate being killed.  Exit status is the command's.
   bbgldctl revoke rtl-BBG2                          # take a lent radio back now (the same path a GNSS outage takes)
-  bbgldctl preempt rtl-BBG2                         # cut the item running on it now (the code path a mode change takes)
+  bbgldctl preempt rtl-BBG2                         # cut the item running on it now, ANY class, arms too (the code path
+                                                    # a mode change takes, which itself cuts only preempt_classes)
   bbgldctl request rtl-BBG3 --tunes 'wwv5@5.0@2,ch22@518.31@0' --nsamp 1048576 --gain 29.7 --cls calibration --who caleb
         # the request interface (Caleb): operating point under the caller's control, handle and lock held by bbgld,
         # file + sidecar paths printed as the captures land
@@ -119,7 +120,10 @@ def main():
         for line in f:
             m = json.loads(line)
             if "capture" in m:
-                cap = m["capture"]; print(f"{cap.get('label')}: ok={cap.get('ok')} iq={cap.get('iq')} meta={cap.get('meta')}"); n += 1
+                cap = m["capture"]
+                if cap.get("preempted"):
+                    print(f"PREEMPTED: {cap.get('item')} on {cap.get('device')} ({cap.get('why')}) -- no further captures"); sys.exit(4)
+                print(f"{cap.get('label')}: ok={cap.get('ok')} iq={cap.get('iq')} meta={cap.get('meta')}"); n += 1
                 if n >= len(tunes): break
             elif "ctl" in m: print(line.strip())
         return
