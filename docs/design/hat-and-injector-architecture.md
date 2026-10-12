@@ -353,6 +353,11 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
    With the PHC disciplined (adj ≈ −ε_XO), this is `28.8 MHz · |ε_XO + δ_set|`. At δ_set = 3 ppm and a ±0.5 ppm TCXO,
    f_sb sits near 86 Hz ± 15 Hz, which is the separated regime, and it **cannot wander through zero**. That holds only
    while the integer-mode chain stays integer: a fractional Si5351 chain makes deterministic PM (`comb-generator-options.md`).
+   ⚠ *Amended 2026-10-12 (Hardy): the numbers above predate the stock-TCXO decision (item 2) and no longer hold.* With a
+   stock ±2.5 ppm TCXO, δ_set = 3 ppm gives `abs(ε_XO + δ_set)` as low as 0.5 ppm, which is the crowded regime. The rule
+   is now **δ_set positive and larger than the TCXO's tolerance + aging + ~1 ppm**. Worked cases for ±2.5 ppm:
+   δ = +5 ppm gives f_sb ≈ 72–216 Hz, δ = +20 ppm gives ≈ 504–648 Hz (`i210-watermark-compromises.md` Q3). The text
+   above is kept as written.
    ⚠ **[A]: which dongles accept an external 28.8 MHz** (pad, header, or a crystal swap) has not been checked. This
    option stays DNP until a PoC shows it on a real dongle.
 5. **The LF SDR carries both arms** (`lf-sdr-poc-tests.md`): a 0 Ω select between a local XO and the HAT's ADC_CLK coax,
