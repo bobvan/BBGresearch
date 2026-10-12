@@ -75,10 +75,10 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
      belongs in an indoor PTP holdover clock fed by two or three rooftop clocks. The TCXO only has to be good enough
      to complement the radios, which is the under-load bound below. On a roof the thermal *ramp rate* matters, not the
      range. `rooftop-clocks-and-indoor-holdover.md`.
-   - **Nominal 25.000 MHz, the tightest tolerance and aging affordable; do not park it off nominal** (corrected
+   - **Nominal 25.000 MHz, stock tolerance acceptable; do not park it off nominal** (corrected
      2026-10-12, `i210-watermark-compromises.md` Q3). adj = 0 is the best point for pilot clearance (Survey), f_sb
      does not depend on the TCXO in the default build (Caleb), and nothing in the servo, KF or step policy wants a
-     non-zero adj (the lead). Aim for abs(ε_XO) ≤ 2 ppm over life, a weak preference. If the Si5351 clocks the dongles,
+     non-zero adj (the lead). Staying within ~2 ppm of nominal helps pilot clearance, a weak preference that does not justify a tighter part on its own. If the Si5351 clocks the dongles,
      its offset δ must be positive and exceed the TCXO's tolerance + aging + ~1 ppm.
      *Superseded text, kept:* ⚠ **Park it off nominal.** A good TCXO drives `adj` toward 0, which is the LF-3 hazard (the tick freezes; a 1 ns
      latency step) and the comb's own adj = 0 regime. Specify the TCXO's nominal frequency **deliberately a few ppm off

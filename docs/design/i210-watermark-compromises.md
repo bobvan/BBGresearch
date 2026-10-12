@@ -142,30 +142,27 @@ Under GNSS discipline adj ≈ −ε_XO, so the operating f_sb is set by **the do
 - **Dongles on their own crystals (the fitted default):** the null sits at a per-unit adj (+27.5 ppm on BBG0 [M]),
   which no TCXO choice can design out. Bound it at commissioning (the lead).
 - **Dongles clocked by the injector's Si5351 from the TCXO (DNP option) at a deliberate offset δ:** operating f_sb ≈
-  28.8 MHz · abs(ε_XO + δ). **Choose δ with the SAME sign as the TCXO's parking**, or with abs(δ) > abs(parking) +
-  tolerance + aging + ~1 ppm. A TCXO parked near −δ would put every clock built that way at the frozen null.
-  - Worked case: TCXO parked +3 ppm, δ = +3 ppm → f_sb ≈ 170 Hz. That is the separated regime, but inside a 1 kHz
-    Welch cell (a level term masked only by RBW).
-  - δ is a Si5351 setting, not a part choice. A larger same-sign δ (+20 ppm → ~660 Hz) moves f_sb out, limited by how
-    far the RTL2832 tolerates its clock off 28.8 MHz [A] (Hardy).
+  28.8 MHz · abs(ε_XO + δ). **δ positive, with abs(δ) > TCXO tolerance + aging + ~1 ppm**, so the argument can never
+  approach zero. (An earlier wording tied δ's sign to an off-zero TCXO parking; withdrawn with that parking, see the
+  correction note below.)
+  - Worked cases, for a ±2.5 ppm TCXO: δ = +5 ppm gives f_sb ≈ 72–216 Hz, the separated regime but inside a 1 kHz
+    Welch cell (a level term masked only by RBW); δ = +20 ppm gives ≈ 504–648 Hz (Survey's arithmetic).
+  - δ is a Si5351 setting, not a part choice, limited by how far the RTL2832 tolerates its clock off 28.8 MHz [A]
+    (Hardy).
   - In holdover adj freezes, the TCXO and Si5351 move together, and f_sb tracks ε_XO at 28.8 Hz/ppm.
 
 **Design consequence for HAT item 2 [D]** (Hardy; corrected 2026-10-12 at Caleb's review, see the note below):
-- **Park at zero: a nominal 25.000 MHz TCXO, with the tightest initial tolerance and aging affordable.** Survey's
-  clearance is best at adj = 0 and stays ≥ 1.3 kHz for abs(adj) ≤ 2 ppm, so the aim is abs(ε_XO) ≤ 2 ppm over life
-  (adj ≈ −ε_XO). It is a **weak preference, not a requirement** (Survey): it costs weak-channel pilot availability,
-  not time, and a typical TCXO's tolerance + temperature + aging (±1–2.5 ppm [A]) spans the window anyway, so in service
-  clearance ranges ~60 Hz to 2.56 kHz whatever the nominal. Any table lookup uses adj, not ε_XO: at ε_XO = +1.5 ppm,
-  adj ≈ −1.5 ppm and f_m ≈ 8.19 kHz.
+- **Park at zero: a nominal 25.000 MHz TCXO; a stock tolerance is acceptable.** Survey's clearance is best at
+  adj = 0 and stays ≥ 1.3 kHz for abs(adj) ≤ 2 ppm. That is a **weak preference, not a requirement** (Survey): it buys
+  weak-channel pilot availability, never time, and a typical TCXO's tolerance + temperature + aging (±1–2.5 ppm [A])
+  spans the window anyway, so in service clearance ranges ~60 Hz to 2.56 kHz whatever the nominal. **A tighter part is
+  justified only by another requirement** (such as the under-load hold bound in item 2), not by sideband clearance.
+  Any table lookup uses adj, not ε_XO: at ε_XO = +1.5 ppm, adj ≈ −1.5 ppm and f_m ≈ 8.19 kHz.
 - **f_sb does not constrain the TCXO** (Caleb). With the dongles on their own crystals, the operating
   f_sb = 28.8 MHz · abs(ε_d), the dongle's true offset from GPS: ε_XO drops out, because adj cancels it. With the
-  Si5351 fitted, f_sb = 28.8 MHz · abs(ε_XO + δ), and **δ alone** keeps it out of the crowded and frozen regimes.
-  **A requirement whenever the Si5351 clocks the dongles: δ positive, with abs(δ) > TCXO tolerance + aging + ~1 ppm.**
-  With δ = 0 the operating f_sb would be 28.8 MHz · abs(ε_XO), tens of Hz, and a temperature excursion takes it into
-  the crowded or slow-beat regime (Survey) (e.g. δ = +5 ppm against a ±2.5 ppm TCXO keeps the
-  argument ≥ +1.5 ppm).
-- **Holdability [A, until a part is chosen]:** a stock TCXO's initial tolerance is of order ±1–2 ppm, so the ≤ 2 ppm
-  life window means a tight-tolerance part. That is a part search, not a trim circuit.
+  Si5351 fitted, **δ alone** keeps f_sb out of the crowded and frozen regimes, and the rule above is a **requirement
+  whenever the Si5351 clocks the dongles**. With δ = 0 the operating f_sb would be 28.8 MHz · abs(ε_XO), tens of Hz,
+  and a temperature excursion would take it into the crowded or slow-beat regime (Survey).
 - **No servo, KF or step-policy reason for a non-zero adj** (the lead, 2026-10-12): the PI servo has no behavior that
   changes near adj = 0, the KF does not carry absolute adj as a state, and the step rules act on phase error.
 - **Not a reason either way (the lead) [D]:** EXTTS samples the GNSS PPS on the 8 ns SYSTIM grid, whose phase walks
