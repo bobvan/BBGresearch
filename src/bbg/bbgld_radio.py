@@ -107,6 +107,7 @@ class FakeRtl:
     def retune(self, freq, direct=None):
         self.freq = float(freq); self.n_retunes += 1
     def capture(self, nsamp, **kw):
+        time.sleep(nsamp / self.rate)       # take the real time, so a long capture can be cut mid-flight (bbgld selftest M3)
         t = np.arange(nsamp) / self.rate
         x = (np.random.default_rng(int(self.freq) % 2**31).normal(0, 0.05, nsamp) + 0.3 * np.exp(2j * np.pi * 1e5 * t)).astype(np.complex64)
         return x, {"clean": True, "received": nsamp, "requested": nsamp, "short_buffers": 0, "forced_deadline": False, "rate_error_ppm": 0.0}

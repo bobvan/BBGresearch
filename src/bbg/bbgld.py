@@ -1051,6 +1051,8 @@ class RadioManager:
             for line in proc.stdout:
                 try: ev = json.loads(line)
                 except ValueError: continue
+                if r["worker"] is not proc and ev.get("ev") in ("capture", "capture_seq"):
+                    continue    # a cut worker's last line belongs to no run now; never credit it to the next (2026-10-12)
                 self._event(r, ev)
         except Exception as e:
             log(f"radio {r['name']}: reader fault {type(e).__name__}: {e}")
@@ -1064,11 +1066,22 @@ class RadioManager:
                     self._abandon(r)
                     r["worker"] = None
 
-    def _abandon(self, r):
+    def _abandon(self, r, preempted=False):
         run = r.get("run")
         if run:
-            it = run["item"]; it.running_on = None; it.next_start = time.time() + 5.0
+            self._defer_or_retire(run["item"], preempted)
             r["run"] = None; r["pending"] = None; r["item"] = None
+
+    def _defer_or_retire(self, it, preempted):
+        """An item that stopped short.  A worker fault retries it in 5 s.  A PREEMPTED one-shot (a ctl request) is RETIRED:
+        its requester has already been told PREEMPTED, so re-running it after the mode recovers is a duplicate capture nobody
+        is waiting for (Caleb's bench test 2026-10-12: req-4/8/12/16/20 each captured twice)."""
+        it.running_on = None
+        if preempted and it.once:
+            it.enabled = False; it.next_start = None
+            if it.id in self.schedule.items: del self.schedule.items[it.id]
+        else:
+            it.next_start = time.time() + 5.0
 
     def _event(self, r, ev):
         k = ev.get("ev")
@@ -1108,7 +1121,7 @@ class RadioManager:
                 self.server.emit(cap, only=o)                       # requester that did not subscribe: direct, once
         if run is None: return
         if run.get("preempt"):
-            it = run["item"]; it.running_on = None; it.next_start = time.time() + 5.0
+            it = run["item"]; self._defer_or_retire(it, True)
             r["run"] = None; r["item"] = None; r["tune"] = None; r["state"] = "ready"
             return
         run["i"] += 1
@@ -1401,7 +1414,11 @@ class RadioManager:
         <= ~2 s); a session (seq) or a long capture is cut by restarting the worker.  LOUD."""
         now = time.time() if now is None else now
         run = r["run"]; it = run["item"]
-        cmd_s = (it.nsamp / it.rate_hz) if it.rate_hz else 0.0
+        # the capture IN FLIGHT sets the wait, so size it from that TUNE: a tune may carry its own nsamp/rate.  Sizing from the
+        # item default (1 Mi) let an 8 Mi tune (4.1 s) take the finish-in-flight branch -- no cut (Caleb, 2026-10-12)
+        t = run["tunes"][min(run["i"], len(run["tunes"]) - 1)] if run.get("tunes") else {}
+        rate = t.get("rate_hz", it.rate_hz)
+        cmd_s = (t.get("nsamp", it.nsamp) / rate) if rate else float("inf")
         ev = {"radio": r["name"], "event": "preempted", "item": it.id, "cls": it.cls, "why": why, "t": now}
         log(f"radio {r['name']}: PREEMPTED {it.cls} item {it.id} ({why})"); self._emit(ev)
         if self.server is not None and it.origin is not None:
@@ -1409,7 +1426,7 @@ class RadioManager:
             self.server.emit({"capture": {"item": it.id, "device": r["name"], "ok": False, "preempted": True, "why": why}},
                              only=it.origin)
         if not it.seq and r["pending"] is None:
-            self._abandon(r); r["state"] = "ready"                  # between captures: nothing in flight
+            self._abandon(r, preempted=True); r["state"] = "ready"  # between captures: nothing in flight
         elif not it.seq and cmd_s <= 2.0:
             run["preempt"] = True                                   # finish the capture in flight, send no more
         else:
@@ -1419,7 +1436,7 @@ class RadioManager:
                 except Exception:
                     try: w.kill()
                     except Exception: pass
-            self._abandon(r); r["worker"] = None; r["state"] = "starting"
+            self._abandon(r, preempted=True); r["worker"] = None; r["state"] = "starting"
 
     def reopen(self, name, who="ctl", lease_id=None):
         """End a lease early.  With a lease_id (bbgldctl lease returning) it must name the CURRENT lease, and the radio
@@ -2917,6 +2934,42 @@ def _selftest_radios():
     c.settimeout(None)
     assert cut and cut["item"] == rid and cut["ok"] is False, cut
     print("  M. a cut request is told so on its own connection (ok false, preempted true)                          PASS")
+    # M3. a LONG capture is CUT, not finished, and a preempted one-shot is RETIRED, never re-run (Caleb's bench test,
+    # 2026-10-12: an 8 Mi tune on a 1 Mi item default took the finish-in-flight branch, and every cut request captured twice).
+    # The tune carries its own nsamp (4 s at 250 kS/s) while the item default is 16384 (0.07 s): the sizing must read the tune.
+    ra = mgr.radios["rtl-A"]; t2 = time.time()
+    while time.time() - t2 < 10 and not (ra["state"] == "ready" and ra.get("run") is None):
+        mgr.tick(); time.sleep(0.02)
+    assert rid not in mgr.schedule.items, "a preempted one-shot must leave the schedule"
+    c.sendall((json.dumps({"request": {"radio": "rtl-A", "who": "caleb", "nsamp": 16384, "rate_hz": 250000,
+                                       "tunes": [{"label": "big", "fc_hz": 7e6, "nsamp": 1000000}]}}) + "\n").encode())
+    m = json.loads(f.readline())
+    while "ctl" not in m: m = json.loads(f.readline())
+    rid3 = m["ctl"]["item"]; t2 = time.time()
+    while time.time() - t2 < 5 and not (ra.get("pending") and ra.get("run") and ra["run"]["item"].id == rid3):
+        mgr.tick(); time.sleep(0.02)
+    time.sleep(0.5); pid0 = ra["worker"].pid; t_cut = time.time()
+    pr = mgr.ctl({"op": "preempt", "radio": "rtl-A", "who": "t"}); assert pr["ok"] and pr["item"] == rid3, pr
+    t2 = time.time()
+    while time.time() - t2 < 7:                                  # past the 4 s capture AND the old 5 s retry
+        mgr.tick(); time.sleep(0.05)
+    assert ra["worker"] is not None and ra["worker"].pid != pid0, "a long capture must be cut by restarting the worker"
+    assert rid3 not in mgr.schedule.items, "a preempted one-shot must leave the schedule"
+    c.settimeout(0.5); mine = []
+    try:
+        while True:
+            line = f.readline()
+            if not line: break
+            cm = json.loads(line).get("capture", {})
+            if cm.get("item") == rid3 and not cm.get("preempted"): mine.append(cm)
+    except (socket.timeout, OSError, ValueError):
+        pass
+    c.settimeout(None)
+    assert not mine, f"no capture of the cut request may complete after the cut ({len(mine)} did)"
+    late = [fn for _, _, fns in os.walk(d) for fn in fns if rid3 in fn]
+    assert not late, f"a cut capture must leave no file: {late}"
+    assert not any(e.get("item") == rid3 and e.get("event") == "cycle_done" for e in mgr.events)
+    print(f"  M3. a 4 s tune is CUT {time.time() - t_cut:.1f} s window: worker restarted, no capture, no file; the one-shot is retired   PASS")
     c.close()
     for rr in mgr.radios.values(): mgr._close_worker(rr)
     MANAGER[0] = None
@@ -2946,6 +2999,21 @@ def _selftest_radios():
     mgr.radios["rtl-B"]["lock_path"] = None; EXEC[0] = ex_saved
     pr = mgr.ctl({"op": "preempt", "radio": "rtl-B", "who": "t"}); assert not pr["ok"] and "nothing running" in pr["error"], pr
     print(f"  M2. bbgldctl lease end to end: revoked on LOCKED->HOLDOVER, wrapper exited 143, its late reopen a no-op, radio back in {dt:.2f} s   PASS")
+    # M4. bbgldctl request prints ONLY its own item's captures (Caleb's bench test, 2026-10-12: two RECOVER lines named a
+    #     foreign file).  Another request already running on the same radio broadcasts its captures to every subscriber.
+    t1 = time.time()
+    while time.time() - t1 < 5 and not all(r["state"] == "ready" and r.get("run") is None for r in mgr.radios.values()):
+        mgr.tick(); time.sleep(0.05)
+    fid = mgr.request({"radio": "rtl-A", "who": "other", "nsamp": 102400, "tunes": [{"label": f"foreign{k}", "fc_hz": 7e6} for k in range(4)]})
+    mgr.tick(); assert mgr.radios["rtl-A"].get("run") and mgr.radios["rtl-A"]["run"]["item"].id == fid
+    rq = _sp.Popen([sys.executable, os.path.join(HERE, "bbgldctl.py"), "--sock", sock, "request", "rtl-A", "--tunes",
+                    "own1@7.0,own2@8.0", "--nsamp", "409600", "--who", "m4"], stdout=_sp.PIPE, stderr=_sp.PIPE, text=True)
+    t1 = time.time()
+    while time.time() - t1 < 10 and rq.poll() is None: mgr.tick(); time.sleep(0.02)
+    out, err = rq.communicate(timeout=5)
+    got = [l.split(":")[0] for l in out.splitlines() if " ok=" in l]
+    assert rq.returncode == 0 and got == ["own1", "own2"], (rq.returncode, out[-800:], err[-400:])
+    print("  M4. bbgldctl request prints only its own captures while another request's captures are broadcast to it   PASS")
     # Tear down QUIETLY (2026-10-12): a daemon thread logging during interpreter shutdown -- here the request connection's
     # _serve thread reporting the reset of a socket that closed at exit -- aborts Python when stdout is a file.  Close the
     # client and let that log line land now, then stop the fake workers with no 'will restart' line.

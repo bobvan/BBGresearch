@@ -116,16 +116,20 @@ def main():
         tunes = parse_tunes(a.tunes)
         for t in tunes: t.setdefault("gain_db", a.gain); t.setdefault("rate_hz", a.rate); t.setdefault("nsamp", a.nsamp); t.setdefault("keep", True)
         send({"request": {"radio": a.radio, "tunes": tunes, "cls": a.cls, "who": a.who}})
-        n = 0
+        n = 0; mine = None
         for line in f:
             m = json.loads(line)
             if "capture" in m:
                 cap = m["capture"]
+                if cap.get("item") != mine:
+                    continue    # another item's capture (a request also sees every broadcast): not ours (Caleb, 2026-10-12)
                 if cap.get("preempted"):
                     print(f"PREEMPTED: {cap.get('item')} on {cap.get('device')} ({cap.get('why')}) -- no further captures"); sys.exit(4)
                 print(f"{cap.get('label')}: ok={cap.get('ok')} iq={cap.get('iq')} meta={cap.get('meta')}"); n += 1
                 if n >= len(tunes): break
-            elif "ctl" in m: print(line.strip())
+            elif "ctl" in m:
+                print(line.strip()); mine = m["ctl"].get("item", mine)
+                if not m["ctl"].get("ok", True): sys.exit(1)
         return
     if a.cmd == "gnss":
         m = {"op": "gnss", "who": a.who}
