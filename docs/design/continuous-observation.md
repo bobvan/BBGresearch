@@ -108,6 +108,25 @@ reclassified offline from `fields.c64`, which keeps ±8 lags; the live gate goes
 - **The pilot is the same two-path sum.** Phase error ≤ asin(0.9) ≈ ±64°, ~0.3 ns at 584 MHz; fades toward −20 dB at the
   worst echo phase, which is where the slip risk lies.
 
+**Interim reclassification of run2 (Survey, 2026-10-12; the first 15,246 fields, ~6 min; `fields.c64` rerun with a
+consistent path choice).**
+- **Path ratio:** two local maxima in 97.9 % of fields; the earlier path is the stronger in 32.2 %. The two are within 1 dB
+  in 50.1 % of fields and within 3 dB in 86.5 %, so an argmax picker is a coin toss half the time.
+- **Separation:** 2.112 samples median (1.031 µs, ~309 m excess path), IQR ±15 ns, no drift over 6 min. That fits a fixed
+  reflector or a second on-channel emitter (booster/DTS) better than an aircraft. If it is a booster, "earlier = direct"
+  may be wrong; the FCC record for ch33 is being checked.
+- **Code minus carrier, dongle rate removed, by picker:**
+
+  | picker | per-field sd | MAD-sd | 1 s | 10 s | 60 s |
+  |---|---|---|---|---|---|
+  | argmax (live) | 464 ns | 51 | 363 | 315 | 205 ns |
+  | earlier path | 235 ns | 31 | 58 | 42 | **18 ns** |
+  | later path | 210 ns | 28 | 74 | 56 | 27 ns |
+
+  Locking one path gives 11× at 60 s and averages close to white. The two paths agree in rate to 0.3 ppb. The per-field
+  sd is still outlier-dominated (fields where the pair merges), which is the innovation gate's job. *Measured, single
+  site, 6 min; not a common-view result and not yet a time-transfer number.*
+
 **What run1 cannot do: tie to the PHC.** Measured on BBG0 at UHF, read-only:
 - **Comb absent.** The 32 kHz fold scores 0.3–1.0 dB, flat across rival grids, against +25.0 dB at a 30.048 MHz control.
 - **PPS absent.** Folded at the half-second the fields measure, it scores 4.6σ, against 4.4/5.4/4.3σ for wrong-period
