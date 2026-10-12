@@ -280,8 +280,10 @@ Wilkinson? Bob approved the run.
 - a dongle tuned to 30 MHz on one Wilkinson port could leak into its partner;
 - with epochs off the run is one segment, so wander slower than 300 s is visible too.
 
-To record with the run: which serial is on which Wilkinson port, both applied gains, MadHat's SDP0/SDP1 at the start, the
-start time per dongle, and any revoke.
+To record with the run: both applied gains, MadHat's SDP0/SDP1 at the start, the
+start time per dongle, and any revoke. *(Port mapping dropped 2026-10-12: Bob says the Wilkinson's two output ports are
+indistinguishable, a symmetric device, so a difference between them would take a hard look to find. The verdict is
+symmetric in the two dongles anyway.)*
 
 **Analysis.** Done offline, with nothing running on MadHat during the run.
 - Per dongle, CMC per field on the exact symbol rate and the measured-mix pilot.
