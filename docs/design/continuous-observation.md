@@ -1,6 +1,6 @@
 # Continuous observation — the Step 1 lever
 
-*Lead: BBGresearch. Pilot sections: Survey (co-lead). Started 2026-10-11. Status: **run1 live, no result yet.***
+*Lead: BBGresearch. Pilot sections: Survey (co-lead). Started 2026-10-11. Status: **run2 live, no result yet.***
 
 ## The question
 
@@ -42,7 +42,7 @@ reasons in *Architecture* below.
   difference's TDEV keeps falling ∝ τ^−½ through 2–16 min, where the common-view floor sits, then the floor is not
   PN511 observation noise.
 
-## run1 (live)
+## run1 → run2 (live)
 
 `tools/contobs.py` on NewHat (FoB1), **rtl-BBG0**:
 
@@ -54,7 +54,7 @@ reasons in *Architecture* below.
 | tuner gain | 22.9 dB (ADC peak 0.39, rms 0.12) |
 | antenna | L leg, 72 cm whip |
 | retunes | none |
-| start | 02:30:37Z 2026-10-12 (ps start time in UTC), 12 h to ~14:30Z |
+| start | run1 02:30:37–02:36:32Z 2026-10-12; **run2 from 02:37:05Z**, 12 h to ~14:37Z (ps start time in UTC) |
 
 Reduced live, 18 ms of CPU per 512 ms chunk:
 - every field sync, as a sub-sample index and σ (median 15.4σ in the trial);
@@ -64,6 +64,19 @@ Reduced live, 18 ms of CPU per 512 ms chunk:
 - one raw chunk every ~10 min.
 
 The time axis is the global sample index.
+
+**run1 was stopped after 6 min for a biased estimator (Survey, from run1's first 195 s).** The sub-sample field position was
+a parabola on |corr|, and it pulled estimates toward whole samples by up to ~0.3 sample (~150 ns). The fractional parts of
+the field positions clustered at 0 and 1 (histogram [1610 898 467 260 111 440 681 880 1154 1541]). The pilot exposed it:
+binned by fraction, the code-minus-carrier residual ran from −257 to +108 ns. Because the field period is not a whole number
+of samples, the fraction walks a full cycle every ~8 fields, so the bias looks like scatter and averages down slowly (10 s
+means 95 ns against ~37 ns for white noise). run2 interpolates the complex correlation with a windowed sinc (selftest: worst
+bias by true fraction 0.042 → 0.009 sample). Its fractional parts are close to flat ([476 491 485 457 311 347 449 461 463
+468]), with a residual dip at 0.4–0.6 still to be sized against the pilot. run2 also keeps the 17 complex correlation lags
+around every peak (`fields.c64`), so any estimator can be rerun offline. Survey's first reduction also found that
+**code minus carrier cancels the dongle clock as predicted**: a warm-up curvature of 0.65 ppb/s² in both fields and pilot
+fell to 0.0017 in the difference. It also showed field-only excursions with the pilot smooth: two 15 s episodes at
+420–510 ns sd, detection σ unchanged.
 
 **What run1 cannot do: tie to the PHC.** Measured on BBG0 at UHF, read-only:
 - **Comb absent.** The 32 kHz fold scores 0.3–1.0 dB, flat across rival grids, against +25.0 dB at a 30.048 MHz control.

@@ -6,7 +6,8 @@ the time, the clock has to bridge every gap (the sigma_y*T0 term of docs/design/
 the pilot carrier cannot be tracked from one segment to the next (a gap can hide a cycle).  This holds ONE tune with no
 retune and no gap, and reduces every second live to what the continuous-observation questions need:
 
-  fields.jsonl   EVERY PN511 field sync (~41/s): global sample index (sub-sample, parabolic on |corr|) and sigma
+  fields.jsonl   EVERY PN511 field sync (~41/s): global sample index (sub-sample, windowed-sinc on the complex corr), sigma,
+  + fields.c64   and j0; fields.c64 keeps the 2*KL+1 complex correlation lags from j0, so any estimator can be rerun offline
   edges.jsonl    every PPS edge (2/s, SDP0 is a 50 % square): predicted global index; edges.f32 holds the |x|^2 window
   + edges.f32    of 2*WE samples around it, float32 -- edge timing is done OFFLINE from the windows
   pilot.c64      the pilot mixed to DC by its NOMINAL baseband frequency and averaged over DEC samples: 2 kHz complex64,
@@ -39,12 +40,28 @@ NF = 1 << 21                    # correlation FFT length >= CHUNK + OV + len(ref
 DEC = 1024                      # pilot decimation: 2 kHz
 W = 64                          # field search half-window, samples (31 us)
 EX = 6                          # lags either side of the peak excluded from the field's noise estimate
+KL = 8                          # complex correlation lags kept either side of each field peak (fields.c64)
 WE = 256                        # PPS edge window half-width, samples (125 us)
 STEP = P.FIELD_T * FS           # samples per field (nominal)
 RAW_EVERY = 1200                # ~10 min
 ACQ_S = 8.0                     # PPS acquisition fold length
 PPS_MIN_SIGMA = 8.0             # a 201-period x 64k-phase search reaches ~6-7 sigma on NOISE (two trials, 30 ppm apart)
 PPS_RETRY_S = 600.0             # back-off after a failed acquisition
+
+
+def subsample(c, j, K=8, up=64):
+    """Peak of |c| to ~1/100 sample by windowed-sinc interpolation of the COMPLEX correlation (it is band-limited to
+    +-0.45 fs, inside Nyquist).  Replaces a parabola on |c|, which was biased by up to ~0.3 sample toward integer lags on
+    run1 (Survey, from the pilot, 2026-10-12) and 0.04 in the selftest."""
+    lo, hi = max(j - K, 0), min(j + K + 1, c.size)
+    k = np.arange(lo, hi); u = j + np.arange(-up, up + 1) / up
+    D = u[:, None] - k[None, :]
+    cu = (np.sinc(D) * 0.5 * (1 + np.cos(np.pi * np.clip(D / (K + 1), -1, 1)))) @ c[lo:hi]
+    m = np.abs(cu); i = int(np.argmax(m))
+    if 0 < i < m.size - 1:
+        d = m[i - 1] - 2 * m[i] + m[i + 1]; di = 0.5 * (m[i - 1] - m[i + 1]) / d if d else 0.0
+    else: di = 0.0
+    return float(u[i] + di / up)
 
 
 class Proc:
@@ -65,6 +82,7 @@ class Proc:
             os.makedirs(os.path.join(out, "raw"), exist_ok=True)
             self.fh = {n: open(os.path.join(out, n + ".jsonl"), "a") for n in ("fields", "edges", "chunks", "events")}
             self.fp = open(os.path.join(out, "pilot.c64"), "ab"); self.fe = open(os.path.join(out, "edges.f32"), "ab")
+            self.ff = open(os.path.join(out, "fields.c64"), "ab")
 
     def emit(self, kind, row):
         line = json.dumps(row)                    # serialise in the selftest too: a numpy scalar in a row killed the first live run
@@ -86,16 +104,14 @@ class Proc:
         while self.fpred + W + L < end:
             loc = int(round(self.fpred)) - base
             if loc - W < 0: self.fpred += STEP; continue
-            seg = np.abs(np.correlate(xx[loc - W: loc + W + L], self.ref, "valid"))
+            cc = np.correlate(xx[loc - W: loc + W + L], self.ref, "valid"); seg = np.abs(cc)
             j = int(np.argmax(seg)); far = np.abs(np.arange(seg.size) - j) > EX
             med = float(np.median(seg[far])); mad = float(np.median(np.abs(seg[far] - med))) * 1.4826 + 1e-12
             s = (float(seg[j]) - med) / mad
-            if 0 < j < seg.size - 1:
-                y0, y1, y2 = float(seg[j - 1]), float(seg[j]), float(seg[j + 1]); d = y0 - 2 * y1 + y2
-                dj = 0.5 * (y0 - y2) / d if d else 0.0
-            else: dj = 0.0
-            g = base + loc - W + j + dj
-            self.emit("fields", {"g": round(g, 3), "s": round(s, 1)})
+            g = base + loc - W + subsample(cc, j)
+            j0 = max(j - KL, 0); lags = np.zeros(2 * KL + 1, np.complex64); lags[:min(cc.size, j + KL + 1) - j0] = cc[j0:j + KL + 1]
+            self.emit("fields", {"g": round(g, 4), "s": round(s, 1), "j0": base + loc - W + j0})
+            if self.write: self.ff.write(lags.tobytes())
             if s >= 8.0: self.fpred = g + STEP; self.fmiss = 0
             else:
                 self.fpred += STEP; self.fmiss += 1
@@ -172,7 +188,7 @@ class Proc:
                              "rms": round(float(np.sqrt(e.mean())), 4), "ms": round((time.time() - t0) * 1e3, 1), "q": qdepth})
         self.xtail = x[-OV:].copy(); self.etail = e[-OV:].copy(); self.n0 += CHUNK
         if self.write and ci % 20 == 0:
-            for f in (*self.fh.values(), self.fp, self.fe): f.flush()
+            for f in (*self.fh.values(), self.fp, self.fe, self.ff): f.flush()
 
 
 def run(a):
@@ -235,7 +251,7 @@ def run(a):
                 if not th.is_alive(): break
             th.join(2.0); rx.close()
             pr.emit("events", {"ev": "stop", "t": time.time(), "n_samples": pr.n0})
-            for f in (*pr.fh.values(), pr.fp, pr.fe): f.close()
+            for f in (*pr.fh.values(), pr.fp, pr.fe, pr.ff): f.close()
 
 
 def _selftest():
@@ -264,8 +280,12 @@ def _selftest():
     for c in range(nch): pr.chunk(x[c * CHUNK:(c + 1) * CHUNK], 0.0)
     got = np.array([r["g"] for r in pr.rec["fields"] if r["s"] >= 8])
     err = np.array([np.min(np.abs(f_true - g)) for g in got])
+    near = np.array([f_true[np.argmin(np.abs(f_true - g))] for g in got]); serr = got - near
+    fb = np.floor((near % 1.0) * 5).astype(int)                       # bias by the TRUE fractional sample (Survey, run1: a
+    bias = [float(np.mean(serr[fb == b])) for b in range(5) if np.any(fb == b)]   # parabola on |corr| pulled +-0.3 sample)
     assert got.size >= 0.95 * np.sum(f_true < pr.n0 - W), (got.size, f_true.size)
     assert np.percentile(err, 99) < 0.3, np.percentile(err, 99)
+    assert max(abs(b) for b in bias) < 0.03, ("sub-sample bias by true fraction", [round(b, 3) for b in bias])
     ev = [r for r in pr.rec["events"] if r["ev"] == "pps_acquire"]; assert ev and ev[0]["sigma"] > 6, pr.rec["events"]
     gs = [r["g"] for r in pr.rec["edges"]]
     err_e = [np.min(np.abs(e_true - (g + int(np.argmax(w)) - WE))) for g, w in zip(gs, pr.edgebuf) if g < e_true[-1] - WE]
@@ -280,7 +300,7 @@ def _selftest():
     for c in range(nch): pr2.chunk(x_nopps[c * CHUNK:(c + 1) * CHUNK], 0.0)
     weak = [r for r in pr2.rec["events"] if r["ev"] == "pps_weak"]
     assert len(weak) == 1 and not pr2.rec["edges"], pr2.rec["events"]
-    print(f"selftest OK -- {got.size} fields (p99 err {np.percentile(err, 99):.3f} sample), PPS acquired at "
+    print(f"selftest OK -- {got.size} fields (p99 err {np.percentile(err, 99):.3f} sample, worst bias by fraction {max(abs(b) for b in bias):.3f}), PPS acquired at "
           f"{ev[0]['sigma']:.0f} sigma, {len(off)} edge windows (last 10 within {max(err_e[-10:]):.0f} samples of truth), "
           f"{len(rt)} retrack(s), no-PPS stream backs off after one search ({weak[0]['sigma']} sigma), pilot per-chunk phase sd {np.std(ph):.4f} rad (truth 0.700, got {ph.mean():.3f}) across {nch} chunk boundaries")
 
