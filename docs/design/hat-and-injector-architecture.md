@@ -13,7 +13,14 @@ It rests on four documents:
 Confidence marks: **[M]** measured (in the record), **[DS]** datasheet, **[D]** derived, **[A]** assumed.
 **Nothing here is frozen.**
 
-> ⚠ **2026-10-07, the watermark GENERATOR is an open architectural question (Bob).** The HAT below is drawn as **A0**
+> **2026-10-12, DECIDED for the October boards (Bob): the i210 is the watermark generator (A0).** Bob: *"We have a lot
+> of experience with watermark generation coming from i210 and zero experience with ClockMatrix."* A ClockMatrix design
+> (A2) would first need at least one ClockMatrix bench clock, as the charter defines one, and that is work Bob wants to
+> avoid. **The condition:** if time transfer can be demonstrated with the i210, the project stays with it, because its
+> limitations and their workarounds are already understood. What the i210's PM sidebands cost is a system-level
+> question across all agents, put to them on 10-12. A2 is parked, not designed in; no ClockMatrix footprints.
+>
+> *Superseded banner, kept:* ⚠ **2026-10-07, the watermark GENERATOR is an open architectural question (Bob).** The HAT below is drawn as **A0**
 > (i210 PEROUTs make the PPS and comb). A Timebeat/ClockMatrix PoC may move it to **A2**: a ClockMatrix as the
 > disciplined oscillator, feeding the i210's 25 MHz and the PPS, comb, LF-comb and ADC-clock outputs. Options, costs
 > and the PoC sequence are in `watermark-generator-renesas-alternative.md`, *Hardware concerns*. **The injector board is
