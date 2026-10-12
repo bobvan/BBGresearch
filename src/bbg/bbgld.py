@@ -1042,7 +1042,7 @@ class RadioManager:
         cmd = [sys.executable, os.path.join(HERE, "bbgld_radio.py"), "--device", r["name"], "--serial", r["serial"],
                "--spool", self.spool, "--who", self.who] + (["--fake", "--no-lock"] if self.fake else [])
         r["worker"] = _sp.Popen(cmd, stdin=_sp.PIPE, stdout=_sp.PIPE, stderr=_sp.PIPE, text=True, bufsize=1)
-        r["state"] = "starting"; r["opens"] += 0
+        r["state"] = "starting"; r["opens"] += 0; r["spawn_t"] = time.time()
         threading.Thread(target=self._reader, args=(r, r["worker"]), daemon=True).start()
         log(f"radio {r['name']}: worker pid {r['worker'].pid} spawned")
 
@@ -1092,6 +1092,10 @@ class RadioManager:
                 return      # a closed worker's late line must not un-lend the radio (selftest N, 2026-10-12: release during start)
             if k == "ready":
                 r["state"] = "ready"; r["opens"] += 1; r["last_error"] = None
+                # the open is the slow, wedge-prone step after a cut: time it (Caleb's cut #4, 2026-10-12: 11.6 s unexplained)
+                st = r.get("spawn_t")
+                log(f"radio {r['name']}: ready" + (f" {time.time() - st:.1f} s after spawn" if st else "")
+                    + (f" (lock+record {ev['lock_s']} s after process start, USB enumeration {ev['enum_s']} s)" if ev.get("lock_s") is not None else ""))
                 self._emit({"radio": r["name"], "event": "ready", "t": time.time()})
             elif k == "absent":
                 r["state"] = "absent"; r["last_error"] = ev.get("error"); r["absent_retry_at"] = time.time() + 60.0

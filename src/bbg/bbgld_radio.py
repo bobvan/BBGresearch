@@ -21,6 +21,7 @@ buffer per capture; `stream_open_t` and `n_retunes` are recorded so the gap is v
 --fake synthesises noise plus a tone and obeys the same protocol, so bbgld's placer is testable without hardware.
 """
 import argparse, json, os, socket, sys, time
+T_PROC = time.time()        # before numpy and the rest: the lock_s clock in the ready event
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -187,7 +188,11 @@ class Worker:
             if idx is None:
                 emit(ev="absent", error=f"serial {self.serial} not on the bus ({n} RTL devices present)"); return False
             self.index = idx
-            emit(ev="ready", serial=self.serial, index=idx, n_devices=n, worker_version=WORKER_VERSION)
+            # timing of the worker's start, so a slow start after a cut can be told apart (Caleb, 2026-10-12): interpreter +
+            # imports to the lock (flock + record), then the USB enumeration by serial
+            tl = getattr(self, "t_locked", None)
+            emit(ev="ready", serial=self.serial, index=idx, n_devices=n, worker_version=WORKER_VERSION,
+                 lock_s=(round(tl - T_PROC, 2) if tl else None), enum_s=(round(time.time() - tl, 2) if tl else None))
             return True
         except Exception as e:
             emit(ev="absent", error=f"{type(e).__name__}: {e}"); return False
@@ -392,6 +397,7 @@ def main():
         return
     from radiolock import radio
     with radio(a.who, f"bbgld worker for {a.device}", device=a.device):
+        w.t_locked = time.time()        # flock taken AND holder record written (radio() enters after both)
         if w.start(): w.run()
 
 
