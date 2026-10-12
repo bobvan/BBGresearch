@@ -370,19 +370,30 @@ Requirements that follow. The measurements are the lead's [M]; the board consequ
 1. **The comb must be in band at UHF on the production leg, at a level that is visible but does not mask PN511.**
    - Measured at ch33 (584 MHz) from the run5 raw (0.5 s captures, fold score on the 64 kHz line grid) [M]:
      - MadHat BBG2: +3.9 dB, against +0.7 for the rival grids. Weak, but present.
-     - NewHat BBG0 (FoB1, comb through a 20 dB pad): **absent**. Earlier: 0.3–1.0 dB, flat across grids, against
-       +25.0 dB at 30 MHz.
+     - NewHat BBG0 (FoB1): **absent**. Earlier: 0.3–1.0 dB, flat across grids, against +25.0 dB at 30 MHz. The comb
+       there was described as going through a 20 dB pad [A]: from a 10-11 change notice, never stepped, and a pad
+       value is a claim until stepped.
      - In the other direction, NANO1's comb **masked** PN511 at gain 40.2 on 10-05 [M].
    - So the UHF comb level is a **per-leg, per-site pad value** chosen at commissioning, not a board constant. The
      existing UHF-only comb branch (decision 2; DNP until now) becomes **fitted on the U leg**, with its tap as
      footprints for a stepped pad.
    - Acceptance: the fold score at the production channel must sit inside a band, both above detection and below
      PN511 masking. Both edges are set from the first commissioning measurement, not guessed.
-2. **The production dongle never retunes [M → D].** Every RTL retune shifts the sample count by about −0.95 µs, on both
-   hosts and in bbgld's closure too [M, the lead]. A receiver held on one channel avoids that step, which is the case
-   for a dedicated production dongle with an in-band UHF watermark rather than periodic HF epochs.
-3. **The production dongle holds ≥ 2.4 MS/s with no gaps.** Bandwidth is the lever on the ~20 ns code wander [the
-   lead, D].
+2. **The production dongle never retunes, CONDITIONAL on a proven UHF phase tie [A].**
+   - Every RTL retune loses exactly 2 samples at 2.048 MS/s, **−0.98 µs** [M]: Caleb measured −981.8 ns to ~10–15 ns
+     in bbgld's closure (`docs/measurements/2026-10-06-tuner-vs-direct-epoch-closure-bbg1.md`), and run5 confirms it
+     at −4.0 samples per epoch of two retunes (medians −4.006 and −4.012) [M, the lead]. A receiver held on one channel
+     avoids that step.
+   - **The premise is untested [A]:** that the in-band UHF comb ties the stream's **time offset** to the PHC, not only
+     its rate. At UHF the comb lines are M-th PM sidebands (the M·f_m displacement and the period-2 edge structure),
+     and nobody has shown a UHF phase tie as clean as the HF one. The lead will test it on BBG2 once Bob raises the
+     UHF drive.
+   - **Fallback, if it fails:** brief HF epochs on the FLEX dongle, which makes the HF tie and transfers it to the
+     production stream at the cost of a cross-dongle step. The board supports both, so the test changes software,
+     not the layout.
+3. **The production dongle holds ≥ 2.4 MS/s with no gaps.**
+   - Bandwidth as the lever on the ~20 ns code wander is [D], pending Survey's two-dongle test. If that test says the
+     wander is in the RECEIVER, more bandwidth may not fix it. The gap-free requirement stands either way.
    - At 8-bit IQ that is ~4.8 MB/s, well inside a USB 2 port.
    - The risk is contention, not capacity, so give it **its own USB path, away from the network**. NewHat's Wi-Fi shares
      bus 3 with BBG0, and NewHat had three run5 drops (1.6, 1.9 and 5.6 s) where MadHat had none [M]. The cause is
