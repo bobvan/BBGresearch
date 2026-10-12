@@ -269,6 +269,46 @@ Still not time transfer: CMC cancels each dongle's clock. The two-site time diff
 Survey's scripts (`cmc5.py`, `cmc.py`, `reclass.py`, `run2deep.py`, all on the exact symbol rate) land on this branch when
 Bob clears them.
 
+## Wander test: two dongles on one antenna (pre-registered by Survey, 2026-10-12, before any data)
+
+**Question.** Is run5's ~20 ns, τc ~5 s field-timing wander made in each receiver, or common to everything upstream of the
+Wilkinson? Bob approved the run.
+
+**Setup.** MadHat, NANO1 and BBG2 on Wilkinson #1, both running contobs on ch33 under bbgld leases, starting together,
+~1 h. **HF epochs are DISABLED** (`--epoch-every 0`), for three reasons:
+- aligned retunes would put the same transient into both series, a correlation built in by construction;
+- a dongle tuned to 30 MHz on one Wilkinson port could leak into its partner;
+- with epochs off the run is one segment, so wander slower than 300 s is visible too.
+
+To record with the run: which serial is on which Wilkinson port, both applied gains, MadHat's SDP0/SDP1 at the start, the
+start time per dongle, and any revoke.
+
+**Analysis.** Done offline, with nothing running on MadHat during the run.
+- Per dongle, CMC per field on the exact symbol rate and the measured-mix pilot.
+- far/relock fields dropped, a 3×MAD gate about a 41-field running median, then a linear detrend over the common span.
+- **Primary statistic:** ρ5, the zero-lag correlation of 5 s block means between the two dongles. **Secondary:** 1 s blocks.
+- **Null:** the same ρ with one series shifted ±60…600 s in 30 s steps, about 30 lags. Expected null sd ≈ 0.05
+  (N_eff ≈ 360).
+
+**Decision thresholds on ρ5, fixed now:**
+
+| ρ5 | verdict | meaning |
+|---|---|---|
+| ≥ 0.6 and above every shifted-lag value | **COMMON** | >60 % of the wander is shared: upstream of the split or in the shared host |
+| ≤ 0.2, with the 95 % CI excluding 0.4 | **RECEIVER** | each dongle makes its own |
+| between | **MIXED** | report ρ5 and the shared-variance fraction; no winner called |
+
+**Consistency checks.**
+- Each dongle's own wander must reproduce ~20 ns sd at τc ~5 s. If it does not, the run is in a different regime, and that is
+  said before ρ is read.
+- The 1.0 Hz CMC line is tested for coherence between the two dongles. If it is coherent, the injected 1 Hz PPS becomes the
+  lead suspect.
+
+**Scope of COMMON, stated in advance.** COMMON does not prove antenna multipath. The two dongles also share the antenna,
+the injected watermark (comb and PPS enter at the same Wilkinson input), and MadHat's USB, power and room. Separating
+multipath from the watermark needs a follow-up run with no watermark. That run is a change notice and Bob's call.
+Run5's cross-site −0.013 already excludes the transmitter.
+
 ## run3 → run5: what broke and what changed
 
 - **The retune shift is known and discrete.** Every tuner retune loses exactly 2 samples: −981.8 ns per retune at
