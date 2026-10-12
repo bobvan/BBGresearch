@@ -355,6 +355,67 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
 
    The acceptance test steps every DSA and every pad footprint, because pads are claims until stepped.
 
+### Two RTL-SDRs per clock (Bob, 2026-10-12)
+
+Bob: two dongles per clock is "a small incremental cost over one dongle and a big benefit". Three is not ruled out, but
+two is the sweet spot. The roles come from the lead's continuous-observation runs (run3–run5, 10-12):
+
+| role | what it does | leg |
+|---|---|---|
+| **PRODUCTION** | continuous time-transfer observation on **one UHF channel, tuner mode**; never retunes | **U** |
+| **FLEX** | watermark epochs, HF and other bands, survey. bbgld lends it out only while LOCKED and revokes it on GNSS loss | **L** (direct sampling) plus tuner bands |
+
+Requirements that follow. The measurements are the lead's [M]; the board consequences are mine [D]:
+
+1. **The comb must be in band at UHF on the production leg, at a level that is visible but does not mask PN511.**
+   - Measured at ch33 (584 MHz) from the run5 raw (0.5 s captures, fold score on the 64 kHz line grid) [M]:
+     - MadHat BBG2: +3.9 dB, against +0.7 for the rival grids. Weak, but present.
+     - NewHat BBG0 (FoB1): **absent**. Earlier: 0.3–1.0 dB, flat across grids, against +25.0 dB at 30 MHz. The comb
+       there was described as going through a 20 dB pad [A]: from a 10-11 change notice, never stepped, and a pad
+       value is a claim until stepped.
+     - In the other direction, NANO1's comb **masked** PN511 at gain 40.2 on 10-05 [M].
+   - So the UHF comb level is a **per-leg, per-site pad value** chosen at commissioning, not a board constant. The
+     existing UHF-only comb branch (decision 2; DNP until now) becomes **fitted on the U leg**, with its tap as
+     footprints for a stepped pad.
+   - Acceptance: the fold score at the production channel must sit inside a band, both above detection and below
+     PN511 masking. Both edges are set from the first commissioning measurement, not guessed.
+2. **The production dongle never retunes, CONDITIONAL on a proven UHF phase tie [A].**
+   - Every RTL retune loses exactly 2 samples at 2.048 MS/s, **−0.98 µs** [M]: Caleb measured −981.8 ns to ~10–15 ns
+     in bbgld's closure (`docs/measurements/2026-10-06-tuner-vs-direct-epoch-closure-bbg1.md`), and run5 confirms it
+     at −4.0 samples per epoch of two retunes (medians −4.006 and −4.012) [M, the lead]. A receiver held on one channel
+     avoids that step.
+   - **The premise is untested [A]:** that the in-band UHF comb ties the stream's **time offset** to the PHC, not only
+     its rate. At UHF the comb lines are M-th PM sidebands (the M·f_m displacement and the period-2 edge structure),
+     and nobody has shown a UHF phase tie as clean as the HF one. The lead will test it on BBG2 once Bob raises the
+     UHF drive.
+   - **Fallback, if it fails:** brief HF epochs on the FLEX dongle, which makes the HF tie and transfers it to the
+     production stream at the cost of a cross-dongle step. The board supports both, so the test changes software,
+     not the layout.
+3. **The production dongle holds ≥ 2.4 MS/s with no gaps.**
+   - Bandwidth as the lever on the ~20 ns code wander is [D], pending Survey's two-dongle test. If that test says the
+     wander is in the RECEIVER, more bandwidth may not fix it. The gap-free requirement stands either way.
+   - At 8-bit IQ that is ~4.8 MB/s, well inside a USB 2 port.
+   - The risk is contention, not capacity, so give it **its own USB path, away from the network**. NewHat's Wi-Fi shares
+     bus 3 with BBG0, and NewHat had three run5 drops (1.6, 1.9 and 5.6 s) where MadHat had none [M]. The cause is
+     unproven; the rule is cheap.
+   - Which Pi 5 ports sit on which RP1 controller is **[A] until read from the Pi 5 documentation**, and the
+     enclosure's port choice follows from it.
+4. **Address dongles by serial, never by enumeration order [M].** bbgld's radio worker reopened by stored USB index and
+   ran MadHat's arm on BBG2 instead of NANO1 for ~8 minutes on 10-12 (fixed on main, 9beb769).
+   - **Manufacturing step:** program a **unique EEPROM serial** into every dongle (`rtl_eeprom -s`) before it ships in
+     a clock. `radiolock` already refuses shared serials.
+   - A fixed USB port path is the fallback identity. The enclosure should fix which dongle goes in which port.
+5. **Option: one antenna to both dongles through a Wilkinson [DNP].** That makes receiver differencing possible, which
+   Survey's wander test uses today. It conflicts with separate L and U legs, so it is a **DNP-selectable** split on the
+   U leg (0 Ω or Wilkinson footprint), not the default.
+   - Mind the band: one Wilkinson measured only **5.7 dB of isolation at 100 MHz**, against 25.6 dB at 519 MHz, so the
+     two dongles load each other below ~300 MHz.
+6. **Power:** decision 7's PoE+ budget already carries three dongles, so two fit with margin.
+7. **Open (gated on Bob's antenna choice):** the FLEX dongle also surveys tuner bands. Whether it reaches VHF/UHF
+   through the L leg's antenna, or through a switch or split from the U antenna, depends on how many antennas a clock
+   has. The rev 2 injector dropped the ADG918 whip switch, so today the L leg reaches the bands its antenna covers and
+   no others.
+
 ## The interface: coax list and ribbon
 
 **Coax (u.FL ↔ u.FL pigtails, short and matched where noted):**
