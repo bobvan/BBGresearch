@@ -1404,6 +1404,10 @@ class RadioManager:
         cmd_s = (it.nsamp / it.rate_hz) if it.rate_hz else 0.0
         ev = {"radio": r["name"], "event": "preempted", "item": it.id, "cls": it.cls, "why": why, "t": now}
         log(f"radio {r['name']}: PREEMPTED {it.cls} item {it.id} ({why})"); self._emit(ev)
+        if self.server is not None and it.origin is not None:
+            # the requester is waiting for captures that will now never come: tell IT, once (Caleb, 2026-10-12)
+            self.server.emit({"capture": {"item": it.id, "device": r["name"], "ok": False, "preempted": True, "why": why}},
+                             only=it.origin)
         if not it.seq and r["pending"] is None:
             self._abandon(r); r["state"] = "ready"                  # between captures: nothing in flight
         elif not it.seq and cmd_s <= 2.0:
@@ -2894,6 +2898,25 @@ def _selftest_radios():
         if "capture" in m and m["capture"]["cls"] == "calibration": got.append(m["capture"]["label"])
     assert got == ["cal1", "cal2"], got
     assert not any(i.id.startswith("req-") for i in mgr.schedule.items.values()), "one-shot must leave the schedule when done"
+    # a request CUT by preempt must tell its requester (Caleb, 2026-10-12: bbgldctl request otherwise waits forever)
+    c.sendall((json.dumps({"request": {"radio": "rtl-A", "who": "caleb", "nsamp": 16384,
+                                       "tunes": [{"label": f"long{k}", "fc_hz": 7e6} for k in range(3000)]}}) + "\n").encode())
+    m = json.loads(f.readline())
+    while "ctl" not in m: m = json.loads(f.readline())           # skip any capture line still in flight from the first request
+    rid = m["ctl"]["item"]; t2 = time.time()
+    while time.time() - t2 < 5 and not (mgr.radios["rtl-A"].get("run") and mgr.radios["rtl-A"]["run"]["item"].id == rid):
+        mgr.tick(); time.sleep(0.02)
+    pr = mgr.ctl({"op": "preempt", "radio": "rtl-A", "who": "t"}); assert pr["ok"] and pr["item"] == rid, pr
+    c.settimeout(5); cut = None
+    try:
+        while cut is None:
+            m = json.loads(f.readline())
+            if m.get("capture", {}).get("preempted"): cut = m["capture"]
+    except (socket.timeout, OSError, ValueError):
+        pass
+    c.settimeout(None)
+    assert cut and cut["item"] == rid and cut["ok"] is False, cut
+    print("  M. a cut request is told so on its own connection (ok false, preempted true)                          PASS")
     c.close()
     for rr in mgr.radios.values(): mgr._close_worker(rr)
     MANAGER[0] = None
