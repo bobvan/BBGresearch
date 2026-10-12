@@ -1,0 +1,123 @@
+# Continuous observation — the Step 1 lever
+
+*Lead: BBGresearch. Pilot sections: Survey (co-lead). Started 2026-10-11. Status: **run1 live, no result yet.***
+
+## The question
+
+Step 1 of the charter asks for the limits of time transfer using SoOP. The pn511 arm today observes each channel for one
+~2 s segment per 30 s slot across three channels. The radio is idle about 99 % of the time. That costs twice:
+
+- **The clock has to bridge every gap.** The oscillator term of
+  [oscillator-need-and-the-soop-floor.md](oscillator-need-and-the-soop-floor.md) is σ_y·T0, with T0 the gap between
+  observations of one channel. Shrinking T0 from 30 s to ~0 removes that term for any oscillator, including the NIC XOs.
+- **The data is mostly thrown away.** About 81 field syncs per channel per 30 s are observed, against the ~1,240 a continuous
+  receiver gets (41.3 fields/s).
+
+There is a third cost, and it is the one that matters most. **A carrier cannot be tracked across a gap.** The ATSC pilot is
+very clean (carrier timing ~0.3 ns @1 s on the X310), but ambiguous every 1.89 ns at 530 MHz. PN511 is unambiguous to a
+field but noisy (the SoOP floor, 15–17 ns in common view). That is the code/carrier pair a GNSS receiver combines with
+carrier-smoothed code (a Hatch filter). The combination works only while the carrier is tracked without a break, because a
+gap can hide a lost cycle.
+
+⚠ **The pilot does not resolve absolute time** (Survey). Choosing the integer cycle needs code precision ≪ 0.9 ns, far
+below PN511's. The flywheel is carrier-SMOOTHED code: the pilot carries a code-derived time forward and averages its
+noise, but adds no absolute information of its own.
+
+## Realtime vs batch is the wrong axis
+
+What matters is **continuous vs duty-cycled sampling**, not when the arithmetic happens. A retuning receiver run by GNU Radio
+has the same dead time we have; a gap-free stream processed in batches would be just as good. Our latency budget is seconds.
+GNU Radio's value is a tested streaming scheduler, stock blocks and the GRC GUI. The prototype is plain numpy for the
+reasons in *Architecture* below.
+
+## Prediction, stated before run1's data
+
+- **If PN511's per-field noise is white**, continuous observation gives ~15× more fields per 30 s, so the white part of
+  TDEV falls by √15 ≈ 3.9. The per-arm 44–54 ns @30 s would become ~12–14 ns. *Derived.*
+- **If the 15–17 ns floor is multipath or flicker** in the observable itself, more fields do not move it, and continuous
+  observation helps only through the T0 term.
+- **Code-minus-carrier on ONE receiver discriminates between these without a second site** (Survey). PN511 times and the
+  pilot phase pass through the same dongle crystal, so their difference is free of the dongle's ε_scale, and the
+  transmitter's code and carrier move together (ch24's +89.1 ppb and ch33's −21.7 ppb steps moved both). If that
+  difference's TDEV keeps falling ∝ τ^−½ through 2–16 min, where the common-view floor sits, then the floor is not
+  PN511 observation noise.
+
+## run1 (live)
+
+`tools/contobs.py` on NewHat (FoB1), **rtl-BBG0**:
+
+| setting | value |
+|---|---|
+| channel | ch33 (Survey's pick: one reference step in days; ch24 is the deliberate step test) |
+| tune | 584.809440 MHz, pilot at −0.5 MHz |
+| sample rate | 2.048 MS/s |
+| tuner gain | 22.9 dB (ADC peak 0.39, rms 0.12) |
+| antenna | L leg, 72 cm whip |
+| retunes | none |
+| start | 02:30:37Z 2026-10-12 (ps start time in UTC), 12 h to ~14:30Z |
+
+Reduced live, 18 ms of CPU per 512 ms chunk:
+- every field sync, as a sub-sample index and σ (median 15.4σ in the trial);
+- the pilot at 2 kHz complex, phase-continuous across chunks;
+- PPS edge windows;
+- host time per chunk, for drop detection;
+- one raw chunk every ~10 min.
+
+The time axis is the global sample index.
+
+**What run1 cannot do: tie to the PHC.** Measured on BBG0 at UHF, read-only:
+- **Comb absent.** The 32 kHz fold scores 0.3–1.0 dB, flat across rival grids, against +25.0 dB at a 30.048 MHz control.
+- **PPS absent.** Folded at the half-second the fields measure, it scores 4.6σ, against 4.4/5.4/4.3σ for wrong-period
+  controls (40 s at ch33). An earlier +9 to +10 dB PPS-parity reading at UHF was therefore not PPS evidence.
+
+These bounds hold for the L leg as wired at FoB1, comb via a 20 dB pad. So run1 measures code against carrier, the
+discriminating test above, and not time transfer.
+
+## Tying a continuous stream to the PHC (v2 — open)
+
+1. **Watermark at UHF on every continuous leg.** Hardware: an injector-level question for Hardy. MadHat's NANO1 already
+   sees the comb at UHF, strongly enough to mask PN511 at gain 40.2 (2026-10-05). FoB1's L leg does not.
+2. **Brief HF epochs inside the stream.** Retune for ~1 s every N minutes to 30 MHz, where comb and PPS are strong. The ADC
+   clock keeps running, so the sample count and PN511 timing stay continuous. The tuner's LO re-locks, so the pilot's cycle
+   count does NOT survive, and the flywheel restarts every N minutes.
+3. Option 1 is the design answer; option 2 is the bench workaround. The two-site run waits on one of them.
+
+## Two-site continuous common view (next)
+
+A second dedicated dongle on MadHat, on the same channel. MadHat's dongle splits the watermarked antenna feed with NANO1
+(see *Hardware asks*). Common view of continuous PN511, against the 15–17 ns duty-cycled floor, is the Step 1 number.
+
+## Pilot-phase reduction *(Survey — to draft)*
+
+<!-- pilot.c64 against fields.jsonl; nominal-mix residual; per-second dongle scale beside the phase (Survey: raw ε wanders
+     ±15 ppb hour to hour, common to all channels at a site) -->
+
+## Cycle slips, steps and the flywheel *(Survey — to draft)*
+
+<!-- slip detection; a USB drop is a forced slip and flywheel reset (cumulative sample counter, host-time residual);
+     reference-step detector resetting the rate state (an 89 ppb step otherwise smears over the time constant) -->
+
+## Architecture: numpy core, GNU Radio optional
+
+- **The prototype is numpy on the librtlsdr async path** (`tools/rtldirect.py` lineage), which has a gap-free record on
+  this bench. SoapySDR has not: 109 ms blocks were never clean against 5/5 for librtlsdr direct.
+- **Measured:** full-chunk FFT correlation ran at 2× real time on a Pi 5. Direct correlation over ±64 lags at each
+  predicted field runs at ~4 % of real time.
+- **GNU Radio 3.10.12 is on both hosts;** gr-osmosdr only on MadHat. Its stock blocks cover the pilot PLL and the FM pilot.
+  `corr_est_cc` is a PN511 candidate. The watermark recovery is ours in any framework.
+- **Licensing:** GNU Radio is GPL-3.0-or-later and this repo is BSD-3. Keep the DSP cores BSD and any GNU Radio blocks thin
+  wrappers in a separately licensed directory. A distributed combined work falls under GPLv3. *Not legal advice.*
+- **Where it lands in bbgld is Bob's decision.** bbgld's radios produce capture files for the arm daemons. A continuous
+  radio produces reduced streams instead, which changes that interface.
+
+## Hardware asks
+
+- **MadHat: one more dongle** for the two-site run, splitting the watermarked antenna feed with NANO1.
+- **Injector: watermark at UHF on every leg that runs continuously** (v2 option 1).
+- **HAT dongle count:** at least two per clock looks likely, one continuous and one for epochs and other bands. Not firm
+  until run1 shows the payoff (Hardy holding).
+
+## Confidence
+
+Everything under *Prediction* is **derived**. The BBG0 UHF absences are **measured**, read-only, with the bounds stated.
+The CPU figures are **measured** on NewHat. run1 has produced no result yet.
