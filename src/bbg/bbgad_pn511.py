@@ -70,17 +70,17 @@ def comb_epoch(x, fs, fc):
     return float(tau), float(eps), len(n)
 
 
-def field_walk(c, fs, field_t):
+def field_walk(c, fs, field_t, with_mag=False):
     mag = np.abs(c); med = np.median(mag); mad = np.median(np.abs(mag - med)) * 1.4826; step = field_t * fs
-    k0 = int(np.argmax(mag)); j = -int(k0 // step); idx = []; sn = []
+    k0 = int(np.argmax(mag)); j = -int(k0 // step); idx = []; sn = []; pk = []
     while True:
         c0 = k0 + j * step
         if c0 < 2: j += 1; continue
         if c0 > mag.size - 3: break
         lo, hi = max(int(c0 - 0.25 * step), 1), min(int(c0 + 0.25 * step), mag.size - 2); kk = lo + int(np.argmax(mag[lo:hi]))
         y0, y1, y2 = mag[kk - 1], mag[kk], mag[kk + 1]; den = y0 - 2 * y1 + y2; fr = 0.5 * (y0 - y2) / den if den != 0 else 0.0
-        idx.append(kk + fr); sn.append((mag[kk] - med) / (mad + 1e-12)); j += 1
-    return np.array(idx), np.array(sn)
+        idx.append(kk + fr); sn.append((mag[kk] - med) / (mad + 1e-12)); pk.append(y1 - 0.25 * (y0 - y2) * fr); j += 1
+    return (np.array(idx), np.array(sn), np.array(pk)) if with_mag else (np.array(idx), np.array(sn))
 
 
 def field_fold(c, step, excl=50):
@@ -328,6 +328,24 @@ class Arm:
             if new: f.write(",".join(self.PILOT_COLS) + "\n")
             f.write(",".join("" if row.get(c) is None else str(row.get(c)) for c in self.PILOT_COLS) + "\n")
 
+    FIELD_COLS = ("t_session_start", "t_sample0", "host", "channel", "sU", "sA", "fs_hz", "eps_ppb", "k", "idx", "snr", "peak")
+
+    def _log_fields(self, U, sA, fs, eps, ch, idx, sn, pk):
+        """EVERY field the walk found, one row each (Survey, 2026-10-12): the session aggregate averages a 1 Hz square to zero,
+        and keeping raw costs ~5 GB/h.  idx is the sub-sample field-peak position WITHIN the segment (add sU for the session
+        sample count, anchored by ep0 at sA, or absolutely by t_sample0 + (sU + idx)/fs to ~1 ms); snr is (peak - median)/MAD of |corr|; peak the interpolated |corr| (unnormalised,
+        comparable within one channel and gain).  ~3 MB/h; one file per UTC day so it can be pruned."""
+        if not self.obslog: return
+        day = time.strftime("%Y%m%d", time.gmtime(float(U.get("t_session_start") or time.time())))
+        path = os.path.join(os.path.dirname(self.obslog), f"pn511-fields-{day}.csv"); new = not os.path.exists(path)
+        t0 = U.get("t_session_start"); sU = U["sample_index_since_session"]
+        try: ts0 = f"{t_sample0(U):.6f}"            # host time of session sample 0 (~1 ms): the absolute sub-second anchor
+        except Exception: ts0 = ""
+        with open(path, "a") as f:
+            if new: f.write(",".join(self.FIELD_COLS) + "\n")
+            for k in range(len(idx)):
+                f.write(f"{t0},{ts0},{self.host},{ch},{sU},{sA},{fs:.3f},{eps * 1e9:.3f},{k},{idx[k]:.3f},{sn[k]:.2f},{pk[k]:.6g}\n")
+
     def __init__(self, state_path, sigma_floor_ns=20.0, fold_min=10.0, fold_over_control=2.0, obslog=None):
         # Detection gate on the FOLDED profile: an absolute floor AND a multiple of this capture's own empty-window control
         # (CLAUDE.md: gate on the run's own statistics, never a constant alone).  2026-10-05 data: detections 10.6-112 against
@@ -413,7 +431,9 @@ class Arm:
             # (a weak site's per-field walk is noise).  Resolves the 240 s aliasing of the per-slot advance (bbgnd design §2).
             rate_ppb = None; nrf = 0
             try:
-                idxw, snw = field_walk(cU, fs, T_FIELD); gw = snw > 8.0; nrf = int(gw.sum())
+                idxw, snw, pkw = field_walk(cU, fs, T_FIELD, with_mag=True); gw = snw > 8.0; nrf = int(gw.sum())
+                try: self._log_fields(U, A["sample_index_since_session"], fs, eps, ch, idxw, snw, pkw)
+                except Exception as e: print(f"pn511: field log failed: {type(e).__name__}: {e}", flush=True)   # never the arm
                 if nrf >= 30:
                     nn = np.round((idxw[gw] - idxw[gw][0]) / (float(T_FIELD) * fs))
                     rate_ppb = (float(T_FIELD) / (np.polyfit(nn, idxw[gw], 1)[0] / fse) - 1) * 1e9
@@ -639,6 +659,23 @@ def _selftest():
     del xx, tt
     print(f"  pilot log: pilot {pl['pilot_bb_hz'] - fpil:+.4f} Hz / {dph(pl['pilot_ph_rad'], ppil):.3f} rad, "
           f"near line {pl['near_bb_hz'] - fnr:+.4f} Hz / {dph(pl['near_ph_rad'], pnr):.3f} rad from truth   PASS")
+    # PER-FIELD LOG (Survey + Caleb, 2026-10-12): every walked field lands as a row with its sub-sample position, snr, peak and
+    # the session's absolute anchor; with_mag must not change the walk's positions.
+    fs2 = 2.048e6; stp = float(T_FIELD) * fs2; cc = 0.05 * (rng.standard_normal(int(fs2)) + 1j * rng.standard_normal(int(fs2)))
+    tru = [1000.3 + k * stp for k in range(int((cc.size - 1100) // stp))]
+    for k, x0 in enumerate(tru):
+        i = int(x0); f = x0 - i; cc[i - 1] += 2.0 * 0.5 * (1 - f); cc[i] += 4.0 * (1 - f) + 2.0 * f; cc[i + 1] += 4.0 * f + 2.0 * (1 - f) * 0.5
+    i1, s1 = field_walk(cc, fs2, T_FIELD); i2, s2, p2 = field_walk(cc, fs2, T_FIELD, with_mag=True)
+    assert np.array_equal(i1, i2) and np.array_equal(s1, s2) and len(p2) == len(i2), "with_mag must not change the walk"
+    assert (s2 > 8).sum() == len(tru) and (p2[s2 > 8] > 1.0).all() and np.abs(i2[s2 > 8] - np.array(tru)).max() < 0.5, (len(tru), (s2 > 8).sum())
+    dlog = tempfile.mkdtemp(); _L = Arm(os.path.join(dlog, "st.json"), obslog=os.path.join(dlog, "pn511-obs-v3.csv"))
+    Uf = {"t_session_start": 1791820000.0, "t_sample0": 1791820000.0421, "sample_index_since_session": 123456}
+    _L._log_fields(Uf, 7, fs2, -3.2e-6, 33, i2, s2, p2)
+    rows = open(os.path.join(dlog, "pn511-fields-20261012.csv")).read().splitlines()
+    hdr = rows[0].split(","); r0 = dict(zip(hdr, rows[1].split(",")))
+    assert hdr == list(Arm.FIELD_COLS) and len(rows) == len(i2) + 1, (hdr, len(rows))
+    assert r0["t_sample0"] == "1791820000.042100" and r0["sU"] == "123456" and r0["channel"] == "33" and abs(float(r0["idx"]) - i2[0]) < 1e-3
+    print(f"  field log: {len(i2)} fields walked and logged one row each with the session anchor; with_mag leaves the walk unchanged   PASS")
     print("selftest OK -- fold finds a field sync the per-field gate cannot see (to <0.5 sample) and refuses pure noise; comb epoch recovered to <2 ns at two delays (convention pinned), exact field grid gives zero scatter, unwrap follows drift across the cell")
 
 
