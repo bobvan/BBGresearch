@@ -2801,6 +2801,14 @@ def _selftest_radios():
     for rr in mgr.radios.values(): mgr._close_worker(rr)
     MANAGER[0] = None
     print("  M. request interface: one-shot item at top priority, captures delivered to the requester                PASS")
+    # Tear down QUIETLY (2026-10-12): a daemon thread logging during interpreter shutdown -- here the request connection's
+    # _serve thread reporting the reset of a socket that closed at exit -- aborts Python when stdout is a file.  Close the
+    # client and let that log line land now, then stop the fake workers with no 'will restart' line.
+    f.close(); c.close(); time.sleep(0.3)        # the makefile holds the fd open: closing c alone closes nothing
+    with mgr._lock:
+        for r in mgr.radios.values():
+            r["state"] = "released"; mgr._close_worker(r)
+    MANAGER[0] = None
 
 
 def _selftest_edges():
