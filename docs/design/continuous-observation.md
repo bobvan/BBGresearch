@@ -127,6 +127,14 @@ consistent path choice).**
   sd is still outlier-dominated (fields where the pair merges), which is the innovation gate's job. *Measured, single
   site, 6 min; not a common-view result and not yet a time-transfer number.*
 
+**Licence check (Survey; RabbitEars, LMS-derived, secondary):** ch33 is WMAQ-TV/WSNS-TV, fac 47905. It has a main at Willis
+Tower and two auxiliaries (Hancock and Willis), with no DTS, booster or translator record. Auxiliaries are standby
+licences, so a fixed reflector near FoB1 is the leading explanation for the second path. The position-free test for
+simultaneous main+aux operation: a second path would appear at EVERY site, so look for one in FoB0's ch33. **Hazard for
+the picker:** a main→aux switch steps every site's delay by a geometry-dependent amount, up to ~8 µs, that common view does
+not cancel (`docs/reference/chicago-transmitter-sites.md`). run3 logs any whole-train step over 0.5 µs as a possible
+transmitter switch, never as a hop.
+
 **What run1 cannot do: tie to the PHC.** Measured on BBG0 at UHF, read-only:
 - **Comb absent.** The 32 kHz fold scores 0.3–1.0 dB, flat across rival grids, against +25.0 dB at a 30.048 MHz control.
 - **PPS absent.** Folded at the half-second the fields measure, it scores 4.6σ, against 4.4/5.4/4.3σ for wrong-period
