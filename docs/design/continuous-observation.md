@@ -235,8 +235,13 @@ while the runs continued. Segment boundaries are every HF epoch, NewHat's three 
   MadHat −25.96 ppb (sd 0.07, Allan 0.07). Those are different dongles, BBG0 at +0.41 ppm and BBG2 at −3.20 ppm, agreeing to
   0.04 ppb. So ch33's field (symbol) clock runs 26.0 ppb off its pilot, steadily over 8 h. Either code and carrier are not on
   one reference at the ppb level, or the symbol clock is synthesized with a fixed ratio error. **Measured.**
-- **No pilot cycle slips at either site.** The worst pilot fade was −5.1 dB at NewHat and −15.3 dB at MadHat, the
-  single-path site, which is unexplained.
+- **No pilot cycle slips at either site,** including through the fades. The deepest event was ~−5 dB for ~20 s at
+  08:35Z, at FoB0 only. Its 0.5 s means ran −3 to −6 dB, with the deepest 0.5 s chunk median at −8.7 dB, while FoB1 stayed
+  flat to ±0.5 dB through the same window. FoB0's pilot envelope wanders ±2–3 dB on ~10 s scales throughout, against FoB1's
+  ±0.5 dB. FoB0 is below −3 dB in 1.17 % of chunks and below −6 dB in 0.03 %. The cause is unexplained. FoB0's CMC wander is
+  the same size as FoB1's, so pilot fading does not drive it. *(Corrected 2026-10-12, Survey: this line first gave MadHat's
+  worst fade as −15.3 dB. That figure was the minimum of single 0.25 ms pilot samples, which is one sample's noise, not a
+  fade.)*
 - **The ~20 ns wander is not the echo, the transmitter or the pilot.** Within-segment CMC (offset and rate removed per
   segment), NewHat / MadHat:
 
