@@ -209,10 +209,14 @@ about a 41-field running median.
 | later path | 97.3 % | 22.4 ns | 22.0 | 20.8 | 15.5 | 8.9 | 5.3 | 4.8 |
 | argmax (as run live), ungated | — | — | 305 | — | — | 136 | — | — |
 
-The table gives the sd of block means. CMC rate −3.92 ppb for all three pickers.
+The table gives the sd of block means. CMC rate **−26.0 ppb** for all three pickers. *(Corrected 2026-10-12, Survey: this
+line first read −3.92 ppb, and run1's −4.1. Both are 22.3 ppb off because Survey's scratch scripts used the symbol rate rounded
+to 10.762238e6 instead of 4.5e6·684/286 = 10,762,237.76 Hz. Re-reduced on the exact rate, run2 gives −26.00 ppb. The sd and
+block-mean columns are unaffected, since the rate is removed first. `pn511_core` and contobs always used the exact value.)*
 - **Not white at 1–60 s.** 1 s means barely beat single fields, so a ~20 ns wander dominates there. The likely source is
   the inter-path pull: two overlapping lobes 1 µs apart, the pull moving with the echo's phase. More bandwidth is the
-  lever.
+  lever. ⚠ *WITHDRAWN 2026-10-12 (Survey, run5): the wander is the same size at FoB0, where ch33 has a single path, so it is
+  not the echo. See* run5 two-site *below.*
 - **Down to ~2–5 ns by 240–600 s.** The 600 s value rests on 3 blocks and is not a stability figure.
 - **The pilot never faded** (min −3.4 dB re median) and **never slipped.** At this geometry the echo's notch is ~0.6 MHz
   from the pilot.
@@ -220,6 +224,45 @@ The table gives the sd of block means. CMC rate −3.92 ppb for all three picker
 **Measured, single site, 37 min.** This is code against carrier through one receiver, not time transfer and not common
 view. It does show that the PN511 observable, observed continuously and with a consistent path, averages well below the
 15–17 ns duty-cycled common-view floor.
+
+## run5 two-site: code minus carrier at both sites (Survey, 2026-10-12)
+
+NewHat BBG0 (FoB1) 03:26–11:37Z and MadHat BBG2 (FoB0) 03:36–11:51Z, ch33, ~8 h each, reduced from contobs output pulled
+while the runs continued. Segment boundaries are every HF epoch, NewHat's three USB drops and MadHat's startup drop: 96 and
+97 segments. The gate kept 99.4 % and 99.5 % of fields. Sign convention: x is time error, CMC = x_field − x_pilot.
+
+- **The CMC rate is the transmitter's.** Per ~300 s segment, NewHat reads −26.00 ppb (sd 0.13, Allan at 300 s 0.10) and
+  MadHat −25.96 ppb (sd 0.07, Allan 0.07). Those are different dongles, BBG0 at +0.41 ppm and BBG2 at −3.20 ppm, agreeing to
+  0.04 ppb. So ch33's field (symbol) clock runs 26.0 ppb off its pilot, steadily over 8 h. Either code and carrier are not on
+  one reference at the ppb level, or the symbol clock is synthesized with a fixed ratio error. **Measured.**
+- **No pilot cycle slips at either site.** The worst pilot fade was −5.1 dB at NewHat and −15.3 dB at MadHat, the
+  single-path site, which is unexplained.
+- **The ~20 ns wander is not the echo, the transmitter or the pilot.** Within-segment CMC (offset and rate removed per
+  segment), NewHat / MadHat:
+
+| averaging | per field | 1 s | 10 s | 30 s | 100 s |
+|---|---|---|---|---|---|
+| sd, ns | 22.1 / 23.3 | 21.0 / 19.5 | 17.1 / 16.8 | 12.1 / 12.2 | 5.3 / 5.1 |
+
+  - It is the same size at the two-path and the single-path site, so it is not the echo. The run2 hypothesis is withdrawn.
+  - The two sites are uncorrelated: −0.013 at 1 s (n 25,957) and −0.006 at 10 s (n 2,511). So it is not the transmitter.
+  - It is red noise with τc ~5 s: autocorrelation 0.81 at 1 s, 0.44–0.51 at 5 s, 0.20 at 10 s and ~0 by 20 s, at both sites.
+  - The pilot-derived dongle time wanders only 6.1 / 3.7 ns at 1 s and is uncorrelated with the CMC wander (−0.006 / −0.036).
+  - So the field timing itself wanders ~20 ns, independently at each site. **Derived** leading candidate (Survey): code
+    multipath from weak, time-varying local scatterers. At 2 MHz bandwidth, a −20 dB echo inside the ~0.5 µs main lobe pulls
+    the code by tens of ns while moving the carrier ≲0.1 rad. That is the GNSS code/carrier multipath asymmetry, and the one a
+    Hatch filter removes.
+  - **Decisive test, proposed, not run:** two dongles on one antenna. NANO1 runs contobs beside BBG2 on Wilkinson #1 for ~1 h.
+    Correlated wander points to antenna and propagation; independent wander points to the receivers. More bandwidth is the
+    other lever either way.
+  - A weak 1.0 Hz line appears in the CMC spectrum at both sites (−18 dB against −26 dB at 0.5 Hz). It may be PPS leaking
+    into the field correlation.
+- **bbgld's per-session ch33 `station_rate` wanders ~30 ppb over 8 h** (−40 → −10 ppb on both hosts) where contobs CMC holds
+  to 0.1 ppb. The noise there is bbgld's per-session ε estimate, not the station.
+
+Still not time transfer: CMC cancels each dongle's clock. The two-site time difference against the PHC is the next reduction.
+Survey's scripts (`cmc5.py`, `cmc.py`, `reclass.py`, `run2deep.py`, all on the exact symbol rate) land on this branch when
+Bob clears them.
 
 ## run3 → run5: what broke and what changed
 
