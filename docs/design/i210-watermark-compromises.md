@@ -126,9 +126,9 @@ placement. The answers:
   (ch22 −588 Hz), so clearances move ~±0.6 kHz per channel. Survey's cost here is weak-channel availability, not time.
 - **The slow-beat regime of f_m** (f_m → 0) is near adj = +64 ppm, far from any TCXO. Today's XO cards at +28 and
   +46 ppm are the ones near it, not a TCXO (Caleb) [M for the cards].
-- **The reason HAT item 2 parks the TCXO off zero has narrowed.** It cited LF-3 (the frozen tick for a PHC-clocked
-  ADC), which is moot now that the LF receiver is bought and free-running (Q1 #14). What remains is **f_sb**, the
-  sampling-clock beat (Caleb, below).
+- **The reason HAT item 2 parks the TCXO off zero is gone.** It cited LF-3 (the frozen tick for a PHC-clocked ADC),
+  which is moot now that the LF receiver is bought and free-running (Q1 #14). f_sb gives no reason either (Caleb,
+  below). At 32 kHz, adj = 0 is not a hazard: the comb is not tick-clean, so f_m = 8 kHz and the edges still dither.
 
 **f_sb and how the dongles are clocked (Caleb) [D].** f_sb = 28.8 MHz · abs(adj + ε_XO − ε_d), with ε positive = fast.
 Under GNSS discipline adj ≈ −ε_XO, so the operating f_sb is set by **the dongle clock's true offset from GPS time**.
@@ -143,20 +143,26 @@ Under GNSS discipline adj ≈ −ε_XO, so the operating f_sb is set by **the do
     far the RTL2832 tolerates its clock off 28.8 MHz [A] (Hardy).
   - In holdover adj freezes, the TCXO and Si5351 move together, and f_sb tracks ε_XO at 28.8 Hz/ppm.
 
-**Design consequence for HAT item 2 (Hardy) [D], amended at the lead's review:**
-- **Sign: the TCXO's own error is what gets parked.** A TCXO running ε_XO = +2 ppm fast is servoed with
-  adj ≈ −2 ppm (adj ≈ −ε_XO). Survey's clearances and Caleb's crowding edge are symmetric in adj, so the sign does not
-  move them; Caleb's Si5351 rule, written in ε, reads: δ with the same sign as ε_XO, giving f_sb ≈ 28.8 MHz ·
-  abs(ε_XO + δ).
-- **Requirement: ε_XO ∈ [+1, +3] ppm over the clock's life**, i.e. adj ≈ −1 to −3 ppm. That stays above Caleb's
-  ~1 ppm crowding edge and below Survey's ±4 ppm near-collision. Survey's best window (abs(adj) ≤ 2 ppm) is inside it;
-  the 2–3 ppm end costs pilot clearance (weak-channel availability, not time).
-- **Holdability [A, until a part is chosen]:** a stock 25.000 MHz TCXO's initial tolerance (of order ±1–2 ppm), plus
-  solder shift and aging, is wider than that window. Two ways to hold it:
-  1. a **custom nominal** (e.g. 25.00005 MHz, +2 ppm) on a tight-tolerance TCXO, if one with ≤ ±0.5 ppm initial plus
-     life aging inside ±1 ppm exists at our quantity;
-  2. a **VCTCXO trimmed at commissioning** by a DAC on the HAT, and re-trimmed if bbgld sees adj leave the window.
-  The part search decides which. Neither is written into item 2 until Caleb has also read this.
+**Design consequence for HAT item 2 [D]** (Hardy; corrected 2026-10-12 at Caleb's review, see the note below):
+- **Park at zero: a nominal 25.000 MHz TCXO, with the tightest initial tolerance and aging affordable.** Survey's
+  clearance is best at adj = 0 and stays ≥ 1.3 kHz for abs(adj) ≤ 2 ppm, so the requirement is **abs(ε_XO) ≤ 2 ppm
+  over life** (adj ≈ −ε_XO). It costs weak-channel pilot availability, not time, so it is a preference, not a hard
+  limit.
+- **f_sb does not constrain the TCXO** (Caleb). With the dongles on their own crystals, the operating
+  f_sb = 28.8 MHz · abs(ε_d), the dongle's true offset from GPS: ε_XO drops out, because adj cancels it. With the
+  Si5351 fitted, f_sb = 28.8 MHz · abs(ε_XO + δ), and **δ alone** keeps it out of the crowded and frozen regimes:
+  **δ positive, with abs(δ) > TCXO tolerance + aging + ~1 ppm** (e.g. δ = +5 ppm against a ±2.5 ppm TCXO keeps the
+  argument ≥ +1.5 ppm).
+- **Holdability [A, until a part is chosen]:** a stock TCXO's initial tolerance is of order ±1–2 ppm, so the ≤ 2 ppm
+  life window means a tight-tolerance part. That is a part search, not a trim circuit.
+- Not written into item 2 until the lead has read this correction; it removes item 2's "park it off nominal" bullet.
+
+> **Corrected 2026-10-12 (Caleb's review).** An earlier version of this section (8ba66a6, 8f806af) proposed parking the
+> TCXO at ε_XO = +1.5 to +2 ppm (then +1 to +3), "clear of Caleb's crowded regime". That misapplied Caleb's analysis:
+> the crowded regime (abs < ~1 ppm) bounds f_sb's **argument**, the dongle clock's true offset from GPS, not the
+> TCXO's parking. In the default build the TCXO is absent from f_sb, and in the Si5351 build δ alone handles it. With
+> LF-3 moot, nothing on this page requires parking off zero. The lead's sign and holdability points on the withdrawn
+> version still apply to any future off-zero spec.
 
 ## Q4. A tick-clean 31.25 kHz comb: worse (all three)
 
