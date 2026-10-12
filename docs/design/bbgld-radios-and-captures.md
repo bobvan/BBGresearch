@@ -343,6 +343,28 @@ that is.
   - a closed worker's late `ready` line, arriving after a release, flipped the lent radio back to `ready`. In production
     the placer would then have reopened a radio a lessee held.
 
+**Caleb's review, same day, fixed before merge:**
+- **A lease has an id.** `release` returns `lease_id`. `lessee` and `reopen` must carry it, and are refused on a mismatch,
+  so a late reopen from an earlier lessee cannot land on a later lease.
+- **A returned lease goes through the revoke path.** It reopens only when nothing in the lessee's group is alive and the
+  flock is free. A reopen during a revoke is a no-op. Before this, a group leader exiting while its reader still held the
+  flock would have reopened the worker into a RadioBusy fault loop, and never SIGKILLed a child that ignores SIGTERM.
+- **A lease on a production clock needs a pid,** `--pid` or `bbgldctl lease`; a wrapper lease must register within
+  `lessee_register_s` (10 s) or is revoked. The radiolock record can name a `--hold-for` wrapper rather than the process
+  holding the USB device, so the record alone is not enough.
+- **Holders are found by their open fds,** every pid with the lock file open while the flock is held, never by the record:
+  the record can name a dead, recycled or unrelated pid, and a forked child inherits the flock.
+- **Selftest N** adds four constructed cases: a record naming a bystander (it is untouched and the real holder is killed);
+  a leader that exits while its child holds the lock and ignores SIGTERM (the returned lease waits, the child is SIGKILLed,
+  the radio reopens at 1.09 s); stale-id refusal; and an unregistered wrapper revoked.
+- **Selftest M2** runs `bbgldctl lease` end to end over the socket: revoked on LOCKED→HOLDOVER, the wrapper exits 143, its
+  late reopen is a no-op, and the radio is back in 0.06 s. **M2 found that `bbgldctl lease` could never have parsed its own
+  `--for`** (an argparse REMAINDER swallowed it), so the command never worked until this fix.
+- **Still to prove on real dongles before Step 1 relies on it (Caleb):** a worker terminated mid-seq-session, and a lessee
+  SIGKILLed mid-stream, each followed by a reopen of the same dongle that returns real samples, n ≥ 5 each, on MadHat
+  BBG2. The wedge history (`rtldirect-capture-runaway`, the zero-sample wedge) is why. Revoke latency figures here run from
+  the mode transition; the full path from GNSS loss adds `holdover_after_s` and one tick, measured on an observe-only window.
+
 **What a lessee must accept:** it can be killed at any moment and must leave usable output when it is. contobs does: its
 outputs are line-flushed, and its reader subprocess is in the same group.
 

@@ -46,22 +46,24 @@ def one(sock, msg):
 
 
 def lease(a):
-    cmd = a.command[1:] if a.command[:1] == ["--"] else a.command
+    cmd = a.command
     if not cmd: print("lease: no command after --", file=sys.stderr); return 2
-    r = one(a.sock, {"ctl": {"op": "release", "radio": a.radio, "for_s": a.for_s, "who": a.who}})
+    r = one(a.sock, {"ctl": {"op": "release", "radio": a.radio, "for_s": a.for_s, "who": a.who, "wrapper": True}})
     if not r.get("ok"): print(f"lease refused: {r.get('error')}", file=sys.stderr); return 3
     print(json.dumps({"lease": "granted", **r}), flush=True)
     child = subprocess.Popen(cmd, start_new_session=True)               # its own group: a revoke signals exactly this
     try:
-        print(json.dumps({"lease": "lessee", **one(a.sock, {"ctl": {"op": "lessee", "radio": a.radio, "pid": child.pid}})}), flush=True)
+        print(json.dumps({"lease": "lessee", **one(a.sock, {"ctl": {"op": "lessee", "radio": a.radio, "pid": child.pid, "lease_id": r["lease_id"]}})}), flush=True)
     except OSError as e:
-        print(f"lease: could not register pid {child.pid}: {e} (a revoke will still find the radiolock holder)", file=sys.stderr)
+        print(f"lease: could not register pid {child.pid}: {e} -- bbgld revokes an unregistered lease after "
+              f"lessee_register_s, finding the lock's holders by their open fds", file=sys.stderr)
     def fwd(sig, _):
         try: os.killpg(child.pid, sig)
         except ProcessLookupError: pass
     for sg in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP): signal.signal(sg, fwd)
     rc = child.wait()
-    try: r = one(a.sock, {"ctl": {"op": "reopen", "radio": a.radio, "who": a.who}})
+    lid = r["lease_id"]
+    try: r = one(a.sock, {"ctl": {"op": "reopen", "radio": a.radio, "who": a.who, "lease_id": lid}})
     except OSError as e: r = {"ok": False, "error": str(e)}
     print(json.dumps({"lease": "ended", "rc": rc, "reopen": r}), flush=True)
     return rc if rc >= 0 else 128 - rc
@@ -78,14 +80,18 @@ def main():
     o = sub.add_parser("reopen"); o.add_argument("radio")
     v = sub.add_parser("revoke"); v.add_argument("radio"); v.add_argument("--who", default=os.environ.get("USER", "?"))
     l = sub.add_parser("lease"); l.add_argument("radio"); l.add_argument("--for", dest="for_s", type=float, required=True)
-    l.add_argument("--who", default=os.environ.get("USER", "?")); l.add_argument("command", nargs=argparse.REMAINDER)
+    l.add_argument("--who", default=os.environ.get("USER", "?"))
     q = sub.add_parser("request"); q.add_argument("radio"); q.add_argument("--tunes", required=True); q.add_argument("--nsamp", type=int, default=1 << 20)
     q.add_argument("--gain", type=float, default=29.7); q.add_argument("--rate", type=float, default=2.048e6); q.add_argument("--cls", default="calibration"); q.add_argument("--who", default=os.environ.get("USER", "?"))
     sub.add_parser("subscribe")
     g = sub.add_parser("gnss"); g.add_argument("action", choices=("status", "observe-only", "restore"))
     g.add_argument("--for", dest="for_s", type=float); g.add_argument("--until", type=float, help="unix seconds")
     g.add_argument("--tag", default=""); g.add_argument("--who", default=os.environ.get("USER", "?"))
-    a = ap.parse_args()
+    argv = sys.argv[1:]
+    # the lessee's command is everything after the FIRST '--' (an argparse REMAINDER positional swallowed --for: the
+    # end-to-end selftest M2 found it, 2026-10-12)
+    tail = argv[argv.index("--") + 1:] if "--" in argv else []
+    a = ap.parse_args(argv[:argv.index("--")] if "--" in argv else argv); a.command = tail
     if a.cmd == "gnss" and a.action == "observe-only" and a.for_s is None and a.until is None:
         sys.exit("gnss observe-only needs --for or --until (the expiry is the safety)")
     c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); c.connect(a.sock); f = c.makefile("r", encoding="utf-8")

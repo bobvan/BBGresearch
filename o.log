@@ -1,0 +1,585 @@
+LOG[MainThread 1791810675.035] steering: hold at the 300 s average applied frequency +28330.00 ppb
+  RK. shadow KFs, observations 40 s stale: steering moves the PHC -14.9 us, shadow tracks it to 126 ns rms; an XO jump hidden by GNSS steering shows 640 ns in the blind shadow (not 0: no GNSS leak) and recovers to 135 ns rms; GNSS arm never used   PASS
+      C. a field slip on one arm, then a 70 ppb burst hidden by steering across a 180 s gap: the blind shadow peaks 12176 ns (the burst over the gap, ~12.6 us, is what any blind clock shows) and comes back to 145 ns rms   PASS
+      peer check: an arm a field off its two peers is dropped (phase unmoved); with the check off it pulls the phase > 1 us   PASS
+2026-10-12T13:11:15Z  steering: hold at the 300 s average applied frequency +28330.00 ppb
+LOG[MainThread 1791810675.040] steering: hold at the 300 s average applied frequency +28329.97 ppb
+2026-10-12T13:11:15Z  steering: hold at the 300 s average applied frequency +28329.97 ppb
+LOG[MainThread 1791810675.049] steering: hold at the 300 s average applied frequency +28330.05 ppb
+2026-10-12T13:11:15Z  steering: hold at the 300 s average applied frequency +28330.05 ppb
+LOG[MainThread 1791810675.059] steering: hold at the 300 s average applied frequency +28330.01 ppb
+2026-10-12T13:11:15Z  steering: hold at the 300 s average applied frequency +28330.01 ppb
+LOG[MainThread 1791810675.064] steering: hold at the 300 s average applied frequency +28330.04 ppb
+2026-10-12T13:11:15Z  steering: hold at the 300 s average applied frequency +28330.04 ppb
+LOG[MainThread 1791810675.069] steering: hold at the 300 s average applied frequency +28330.04 ppb
+2026-10-12T13:11:15Z  steering: hold at the 300 s average applied frequency +28330.04 ppb
+LOG[MainThread 1791810675.074] steering: hold at the 300 s average applied frequency +28329.99 ppb
+2026-10-12T13:11:15Z  steering: hold at the 300 s average applied frequency +28329.99 ppb
+LOG[MainThread 1791810675.079] steering: hold at the 300 s average applied frequency +28330.00 ppb
+2026-10-12T13:11:15Z  steering: hold at the 300 s average applied frequency +28330.00 ppb
+LOG[MainThread 1791810675.084] steering: hold at the 300 s average applied frequency +28330.02 ppb
+2026-10-12T13:11:15Z  steering: hold at the 300 s average applied frequency +28330.02 ppb
+LOG[MainThread 1791810675.089] steering: hold at the 300 s average applied frequency +28330.00 ppb
+2026-10-12T13:11:15Z  steering: hold at the 300 s average applied frequency +28330.00 ppb
+LOG[MainThread 1791810675.094] steering: hold at the 300 s average applied frequency +28330.02 ppb
+2026-10-12T13:11:15Z  steering: hold at the 300 s average applied frequency +28330.02 ppb
+LOG[MainThread 1791810675.099] steering: hold at the 300 s average applied frequency +28330.04 ppb
+2026-10-12T13:11:15Z  steering: hold at the 300 s average applied frequency +28330.04 ppb
+LOG[MainThread 1791810675.105] steering: hold at the 300 s average applied frequency +28330.04 ppb
+2026-10-12T13:11:15Z  steering: hold at the 300 s average applied frequency +28330.04 ppb
+LOG[MainThread 1791810675.110] steering: hold at the 300 s average applied frequency +28330.01 ppb
+2026-10-12T13:11:15Z  steering: hold at the 300 s average applied frequency +28330.01 ppb
+LOG[MainThread 1791810675.115] steering: hold at the 300 s average applied frequency +28330.00 ppb
+2026-10-12T13:11:15Z  steering: hold at the 300 s average applied frequency +28330.00 ppb
+LOG[MainThread 1791810675.120] steering: hold at the 300 s average applied frequency +28330.04 ppb
+2026-10-12T13:11:15Z  steering: hold at the 300 s average applied frequency +28330.04 ppb
+LOG[MainThread 1791810675.125] steering: hold at the 300 s average applied frequency +28329.98 ppb
+2026-10-12T13:11:15Z  steering: hold at the 300 s average applied frequency +28329.98 ppb
+LOG[MainThread 1791810675.130] steering: hold at the 300 s average applied frequency +28330.01 ppb
+2026-10-12T13:11:15Z  steering: hold at the 300 s average applied frequency +28330.01 ppb
+LOG[MainThread 1791810675.135] steering: hold at the 300 s average applied frequency +28330.01 ppb
+2026-10-12T13:11:15Z  steering: hold at the 300 s average applied frequency +28330.01 ppb
+LOG[MainThread 1791810675.140] steering: hold at the 300 s average applied frequency +28330.02 ppb
+2026-10-12T13:11:15Z  steering: hold at the 300 s average applied frequency +28330.02 ppb
+LOG[MainThread 1791810675.146] steering: hold at the 300 s average applied frequency +28329.96 ppb
+2026-10-12T13:11:15Z  steering: hold at the 300 s average applied frequency +28329.96 ppb
+LOG[MainThread 1791810675.151] steering: hold at the 300 s average applied frequency +28330.03 ppb
+2026-10-12T13:11:15Z  steering: hold at the 300 s average applied frequency +28330.03 ppb
+LOG[MainThread 1791810675.156] steering: hold at the 300 s average applied frequency +28329.99 ppb
+2026-10-12T13:11:15Z  steering: hold at the 300 s average applied frequency +28329.99 ppb
+LOG[MainThread 1791810675.161] steering: hold at the 300 s average applied frequency +28330.01 ppb
+2026-10-12T13:11:15Z  steering: hold at the 300 s average applied frequency +28330.01 ppb
+LOG[MainThread 1791810675.166] steering: hold at the 300 s average applied frequency +28330.00 ppb
+2026-10-12T13:11:15Z  steering: hold at the 300 s average applied frequency +28330.00 ppb
+LOG[MainThread 1791810675.171] steering: hold at the 300 s average applied frequency +28330.02 ppb
+2026-10-12T13:11:15Z  steering: hold at the 300 s average applied frequency +28330.02 ppb
+LOG[MainThread 1791810675.176] steering: hold at the 300 s average applied frequency +28330.00 ppb
+2026-10-12T13:11:15Z  steering: hold at the 300 s average applied frequency +28330.00 ppb
+LOG[MainThread 1791810675.181] steering: hold at the 300 s average applied frequency +28330.02 ppb
+2026-10-12T13:11:15Z  steering: hold at the 300 s average applied frequency +28330.02 ppb
+LOG[MainThread 1791810675.186] steering: hold at the 300 s average applied frequency +28330.03 ppb
+2026-10-12T13:11:15Z  steering: hold at the 300 s average applied frequency +28330.03 ppb
+LOG[MainThread 1791810675.191] steering: hold at the 300 s average applied frequency +28329.98 ppb
+2026-10-12T13:11:15Z  steering: hold at the 300 s average applied frequency +28329.98 ppb
+LOG[MainThread 1791810675.196] steering: hold at the 300 s average applied frequency +28329.97 ppb
+2026-10-12T13:11:15Z  steering: hold at the 300 s average applied frequency +28329.97 ppb
+LOG[MainThread 1791810675.202] steering: hold at the 300 s average applied frequency +28329.99 ppb
+2026-10-12T13:11:15Z  steering: hold at the 300 s average applied frequency +28329.99 ppb
+LOG[MainThread 1791810675.207] steering: hold at the 300 s average applied frequency +28330.02 ppb
+2026-10-12T13:11:15Z  steering: hold at the 300 s average applied frequency +28330.02 ppb
+LOG[MainThread 1791810675.212] steering: hold at the 300 s average applied frequency +28329.99 ppb
+2026-10-12T13:11:15Z  steering: hold at the 300 s average applied frequency +28329.99 ppb
+LOG[MainThread 1791810675.217] steering: hold at the 300 s average applied frequency +28330.04 ppb
+2026-10-12T13:11:15Z  steering: hold at the 300 s average applied frequency +28330.04 ppb
+LOG[MainThread 1791810675.222] steering: hold at the 300 s average applied frequency +28330.01 ppb
+2026-10-12T13:11:15Z  steering: hold at the 300 s average applied frequency +28330.01 ppb
+LOG[MainThread 1791810675.227] steering: hold at the 300 s average applied frequency +28330.01 ppb
+2026-10-12T13:11:15Z  steering: hold at the 300 s average applied frequency +28330.01 ppb
+LOG[MainThread 1791810675.232] steering: hold at the 300 s average applied frequency +28330.02 ppb
+2026-10-12T13:11:15Z  steering: hold at the 300 s average applied frequency +28330.02 ppb
+LOG[MainThread 1791810675.237] steering: hold at the 300 s average applied frequency +28330.00 ppb
+2026-10-12T13:11:15Z  steering: hold at the 300 s average applied frequency +28330.00 ppb
+LOG[MainThread 1791810675.242] steering: hold at the 300 s average applied frequency +28330.04 ppb
+2026-10-12T13:11:15Z  steering: hold at the 300 s average applied frequency +28330.04 ppb
+LOG[MainThread 1791810675.243] GNSS observe-only STARTED by selftest tag st until 00:18:20Z: EXTINT m
+  HA. hold frequency at 0.4/0.08, 12 ns EXTINT noise: integral hold 1.2 ppb rms from the true frequency, 300 s average applied 0.02 ppb   PASS
+2026-10-12T13:11:15Z  GNSS observe-only STARTED by selftest tag st until 00:18:20Z: EXTINT measured, not applied
+LOG[MainThread 1791810675.243] executive mode: LOCKED -> HOLDOVER: GNSS observe-only (tag st): a loca
+2026-10-12T13:11:15Z  executive mode: LOCKED -> HOLDOVER: GNSS observe-only (tag st): a local outage by construction, EXTINT measured not applied
+LOG[MainThread 1791810675.243] GNSS observe-only ENDED (expired) after 101 s, tag st: EXTINT applied 
+2026-10-12T13:11:15Z  GNSS observe-only ENDED (expired) after 101 s, tag st: EXTINT applied again
+LOG[MainThread 1791810675.243] executive mode: HOLDOVER -> RECOVERING: EXTINT returned; validating ag
+2026-10-12T13:11:15Z  executive mode: HOLDOVER -> RECOVERING: EXTINT returned; validating against the arms
+LOG[MainThread 1791810675.243] GNSS observe-only STARTED by ? tag st2 until 13:11:45Z: EXTINT measure
+2026-10-12T13:11:15Z  GNSS observe-only STARTED by ? tag st2 until 13:11:45Z: EXTINT measured, not applied
+LOG[MainThread 1791810675.243] GNSS observe-only ENDED (ended by selftest) after 0 s, tag st2: EXTINT
+2026-10-12T13:11:15Z  GNSS observe-only ENDED (ended by selftest) after 0 s, tag st2: EXTINT applied again
+LOG[MainThread 1791810675.243] executive mode: LOCKED -> ACQUIRING: slewing to re-acquire phase
+2026-10-12T13:11:15Z  executive mode: LOCKED -> ACQUIRING: slewing to re-acquire phase
+LOG[MainThread 1791810675.252] innovation gate: st observation refused (-22305 ns vs predicted; #1 fo
+  OO. GNSS observe-only: no-expiry / over-cap / CALIBRATING refused; HOLDOVER with fresh EXTINT; edge -> shadow log (truth + KF prediction), not KF, servo held; GNSS arm refused, broadcast arm used; expiry ends it, gate restarts, next edge folded in   PASS
+2026-10-12T13:11:15Z  innovation gate: st observation refused (-22305 ns vs predicted; #1 for this arm)
+LOG[MainThread 1791810675.294] innovation gate: st observation refused (-222828 ns vs predicted; #10 
+2026-10-12T13:11:15Z  innovation gate: st observation refused (-222828 ns vs predicted; #10 for this arm)
+LOG[MainThread 1791810675.396] innovation gate: st RE-ACQUIRED -- 10 consecutive refusals agreed at -
+2026-10-12T13:11:15Z  innovation gate: st RE-ACQUIRED -- 10 consecutive refusals agreed at -567899 ns (spread 55832); bias shifted and widened to +-2000 ns
+LOG[MainThread 1791810675.520] innovation gate: st RE-ACQUIRED -- 10 consecutive refusals agreed at -
+2026-10-12T13:11:15Z  innovation gate: st RE-ACQUIRED -- 10 consecutive refusals agreed at -579157 ns (spread 55612); bias shifted and widened to +-2000 ns
+LOG[MainThread 1791810675.642] innovation gate: st RE-ACQUIRED -- 10 consecutive refusals agreed at -
+2026-10-12T13:11:15Z  innovation gate: st RE-ACQUIRED -- 10 consecutive refusals agreed at -579174 ns (spread 55599); bias shifted and widened to +-2000 ns
+LOG[MainThread 1791810675.726] innovation gate: st observation refused (-501172 ns vs predicted; #100
+2026-10-12T13:11:15Z  innovation gate: st observation refused (-501172 ns vs predicted; #100 for this arm)
+LOG[MainThread 1791810675.759] innovation gate: st RE-ACQUIRED -- 10 consecutive refusals agreed at -
+2026-10-12T13:11:15Z  innovation gate: st RE-ACQUIRED -- 10 consecutive refusals agreed at -556719 ns (spread 55657); bias shifted and widened to +-2000 ns
+LOG[MainThread 1791810677.135] innovation gate: st observation refused (+21680 ns vs predicted; #1 fo
+2026-10-12T13:11:17Z  innovation gate: st observation refused (+21680 ns vs predicted; #1 for this arm)
+LOG[MainThread 1791810677.200] innovation gate: st observation refused (+213793 ns vs predicted; #10 
+2026-10-12T13:11:17Z  innovation gate: st observation refused (+213793 ns vs predicted; #10 for this arm)
+LOG[MainThread 1791810677.200] innovation gate: st RE-ACQUIRED -- 10 consecutive refusals agreed on a
+2026-10-12T13:11:17Z  innovation gate: st RE-ACQUIRED -- 10 consecutive refusals agreed on a line, +213832 ns and +89.01 ns/s (spread 96); bias shifted and widened to +-2000 ns, rate to -3.80 +-5 ns/s
+LOG[MainThread 1791810677.808] arm UPGRADED with a tx-rate state: up (SoOP, sigma 20.0 ns, auth NONE,
+2026-10-12T13:11:17Z  arm UPGRADED with a tx-rate state: up (SoOP, sigma 20.0 ns, auth NONE, rate) from None
+LOG[MainThread 1800000001.000] executive mode: STARTING -> ACQUIRING: first valid EXTINT
+  RA. rate arms: station at -92.8 ns/s -- bias-only arm refused 118x / re-acquired 4x in 8 h, rate arm refused 0x, rate -92.79; +89 ns/s switch -> refused 10x, line re-acquired 1x, rate -3.8 vs -3.8, bias err +13 ns; upgrade keeps the bias value, widened (152 us accepted)   PASS
+  G. EXTINT glitch correction: glitched seconds 16.3 ns late are put back on the clean ones (learned delay 16.0 ns, residual split < 1 ns); OFF leaves the 16 ns split; no falling field -> untouched   PASS
+2026-10-12T13:11:17Z  executive mode: STARTING -> ACQUIRING: first valid EXTINT
+LOG[MainThread 1800000201.000] EXTINT outlier rejected: +200020 ns (accepted median -3 ns, accEst 20)
+2026-10-12T13:11:17Z  EXTINT outlier rejected: +200020 ns (accepted median -3 ns, accEst 20)
+LOG[MainThread 1800000201.000] steering: hold at the 300 s average applied frequency +27799.47 ppb
+2026-10-12T13:11:17Z  steering: hold at the 300 s average applied frequency +27799.47 ppb
+LOG[MainThread 1800000210.000] executive mode: ACQUIRING -> HOLDOVER: EXTINT age 11.0 s
+2026-10-12T13:11:17Z  executive mode: ACQUIRING -> HOLDOVER: EXTINT age 11.0 s
+LOG[MainThread 1800000230.000] EXTINT PHASE MOVE ADOPTED after 30 agreeing rejects: now +200025 ns --
+2026-10-12T13:11:17Z  EXTINT PHASE MOVE ADOPTED after 30 agreeing rejects: now +200025 ns -- re-acquiring by the slew/step bands, not held for an operator
+LOG[MainThread 1800000230.000] executive mode: HOLDOVER -> RECOVERING: EXTINT returned; validating ag
+2026-10-12T13:11:17Z  executive mode: HOLDOVER -> RECOVERING: EXTINT returned; validating against the arms
+LOG[MainThread 1800000231.000] executive mode: RECOVERING -> ACQUIRING: phase move adopted: re-acquir
+2026-10-12T13:11:17Z  executive mode: RECOVERING -> ACQUIRING: phase move adopted: re-acquiring by slew
+LOG[MainThread 1800000231.000] slew started: SoOP arm observations held off until it settles
+2026-10-12T13:11:17Z  slew started: SoOP arm observations held off until it settles
+LOG[MainThread 1800000238.000] steering: slew done, PI reset with learned drift trim -57.7 ppb
+2026-10-12T13:11:17Z  steering: slew done, PI reset with learned drift trim -57.7 ppb
+LOG[MainThread 1800000238.000] slew ended; arm observations describing the clock before 120 s from no
+2026-10-12T13:11:17Z  slew ended; arm observations describing the clock before 120 s from now are refused (0 so far)
+LOG[MainThread 1800000239.000] slew started: SoOP arm observations held off until it settles
+2026-10-12T13:11:17Z  slew started: SoOP arm observations held off until it settles
+LOG[MainThread 1800000242.000] slew ended; arm observations describing the clock before 120 s from no
+2026-10-12T13:11:17Z  slew ended; arm observations describing the clock before 120 s from now are refused (0 so far)
+LOG[MainThread 1800000243.000] slew started: SoOP arm observations held off until it settles
+2026-10-12T13:11:17Z  slew started: SoOP arm observations held off until it settles
+LOG[MainThread 1800000245.000] slew ended; arm observations describing the clock before 120 s from no
+2026-10-12T13:11:17Z  slew ended; arm observations describing the clock before 120 s from now are refused (0 so far)
+LOG[MainThread 1800000831.000] executive mode: ACQUIRING -> LOCKED: GNSS good for 600 s; no SoOP arms
+2026-10-12T13:11:17Z  executive mode: ACQUIRING -> LOCKED: GNSS good for 600 s; no SoOP arms declared to warm
+LOG[MainThread 1800000001.000] executive mode: STARTING -> ACQUIRING: first valid EXTINT
+2026-10-12T13:11:17Z  executive mode: STARTING -> ACQUIRING: first valid EXTINT
+LOG[MainThread 1800000201.000] EXTINT outlier rejected: +200020 ns (accepted median -3 ns, accEst 20)
+2026-10-12T13:11:17Z  EXTINT outlier rejected: +200020 ns (accepted median -3 ns, accEst 20)
+LOG[MainThread 1800000201.000] steering: hold at the 300 s average applied frequency +27799.47 ppb
+2026-10-12T13:11:17Z  steering: hold at the 300 s average applied frequency +27799.47 ppb
+LOG[MainThread 1800000210.000] executive mode: ACQUIRING -> HOLDOVER: EXTINT age 11.0 s
+2026-10-12T13:11:17Z  executive mode: ACQUIRING -> HOLDOVER: EXTINT age 11.0 s
+LOG[MainThread 1800000230.000] EXTINT PHASE JUMP: 30 consecutive samples near +200025 ns against an a
+2026-10-12T13:11:17Z  EXTINT PHASE JUMP: 30 consecutive samples near +200025 ns against an accepted median of -3 ns -- frequency HELD, not chased; a step needs bbg-startup or an operator
+LOG[MainThread 1800000001.000] executive mode: STARTING -> ACQUIRING: first valid EXTINT
+2026-10-12T13:11:17Z  executive mode: STARTING -> ACQUIRING: first valid EXTINT
+LOG[MainThread 1800000100.000] EXTINT outlier rejected: +99999993 ns (accepted median +4 ns, accEst 2
+2026-10-12T13:11:17Z  EXTINT outlier rejected: +99999993 ns (accepted median +4 ns, accEst 20)
+LOG[MainThread 1800000100.000] steering: hold at the 300 s average applied frequency +27799.34 ppb
+2026-10-12T13:11:17Z  steering: hold at the 300 s average applied frequency +27799.34 ppb
+LOG[MainThread 1800000137.000] EXTINT outlier rejected: +99999985 ns (accepted median +0 ns, accEst 2
+2026-10-12T13:11:17Z  EXTINT outlier rejected: +99999985 ns (accepted median +0 ns, accEst 20)
+LOG[MainThread 1800000137.000] steering: hold at the 300 s average applied frequency +27799.43 ppb
+2026-10-12T13:11:17Z  steering: hold at the 300 s average applied frequency +27799.43 ppb
+LOG[MainThread 1800000174.000] EXTINT outlier rejected: +99999995 ns (accepted median +7 ns, accEst 2
+2026-10-12T13:11:17Z  EXTINT outlier rejected: +99999995 ns (accepted median +7 ns, accEst 20)
+LOG[MainThread 1800000174.000] steering: hold at the 300 s average applied frequency +27799.45 ppb
+2026-10-12T13:11:17Z  steering: hold at the 300 s average applied frequency +27799.45 ppb
+LOG[MainThread 1800000211.000] EXTINT outlier rejected: +100000006 ns (accepted median +1 ns, accEst 
+2026-10-12T13:11:17Z  EXTINT outlier rejected: +100000006 ns (accepted median +1 ns, accEst 20)
+LOG[MainThread 1800000211.000] steering: hold at the 300 s average applied frequency +27799.54 ppb
+2026-10-12T13:11:17Z  steering: hold at the 300 s average applied frequency +27799.54 ppb
+LOG[MainThread 1800000248.000] EXTINT outlier rejected: +99999986 ns (accepted median +3 ns, accEst 2
+2026-10-12T13:11:17Z  EXTINT outlier rejected: +99999986 ns (accepted median +3 ns, accEst 20)
+LOG[MainThread 1800000248.000] steering: hold at the 300 s average applied frequency +27799.56 ppb
+2026-10-12T13:11:17Z  steering: hold at the 300 s average applied frequency +27799.56 ppb
+LOG[MainThread 1800000257.000] executive mode: ACQUIRING -> HOLDOVER: EXTINT age 11.0 s
+2026-10-12T13:11:17Z  executive mode: ACQUIRING -> HOLDOVER: EXTINT age 11.0 s
+LOG[MainThread 1800000260.000] executive mode: HOLDOVER -> RECOVERING: EXTINT returned; validating ag
+2026-10-12T13:11:17Z  executive mode: HOLDOVER -> RECOVERING: EXTINT returned; validating against the arms
+LOG[MainThread 1800000270.000] executive mode: RECOVERING -> LOCKED: 10 consistent EXTINT samples
+2026-10-12T13:11:17Z  executive mode: RECOVERING -> LOCKED: 10 consistent EXTINT samples
+LOG[MainThread 1800000285.000] EXTINT outlier rejected: +100000003 ns (accepted median -1 ns, accEst 
+2026-10-12T13:11:17Z  EXTINT outlier rejected: +100000003 ns (accepted median -1 ns, accEst 20)
+LOG[MainThread 1800000285.000] steering: hold at the 300 s average applied frequency +27799.61 ppb
+2026-10-12T13:11:17Z  steering: hold at the 300 s average applied frequency +27799.61 ppb
+LOG[MainThread 1800000322.000] EXTINT outlier rejected: +99999997 ns (accepted median -2 ns, accEst 2
+2026-10-12T13:11:17Z  EXTINT outlier rejected: +99999997 ns (accepted median -2 ns, accEst 20)
+LOG[MainThread 1800000322.000] steering: hold at the 300 s average applied frequency +27799.66 ppb
+2026-10-12T13:11:17Z  steering: hold at the 300 s average applied frequency +27799.66 ppb
+LOG[MainThread 1800000359.000] EXTINT outlier rejected: +99999975 ns (accepted median +0 ns, accEst 2
+2026-10-12T13:11:17Z  EXTINT outlier rejected: +99999975 ns (accepted median +0 ns, accEst 20)
+LOG[MainThread 1800000359.000] steering: hold at the 300 s average applied frequency +27799.72 ppb
+2026-10-12T13:11:17Z  steering: hold at the 300 s average applied frequency +27799.72 ppb
+LOG[MainThread 1800000396.000] EXTINT outlier rejected: +99999993 ns (accepted median +1 ns, accEst 2
+2026-10-12T13:11:17Z  EXTINT outlier rejected: +99999993 ns (accepted median +1 ns, accEst 20)
+LOG[MainThread 1800000396.000] steering: hold at the 300 s average applied frequency +27799.75 ppb
+2026-10-12T13:11:17Z  steering: hold at the 300 s average applied frequency +27799.75 ppb
+LOG[MainThread 1800000433.000] EXTINT outlier rejected: +99999994 ns (accepted median -1 ns, accEst 2
+2026-10-12T13:11:17Z  EXTINT outlier rejected: +99999994 ns (accepted median -1 ns, accEst 20)
+LOG[MainThread 1800000433.000] steering: hold at the 300 s average applied frequency +27799.80 ppb
+2026-10-12T13:11:17Z  steering: hold at the 300 s average applied frequency +27799.80 ppb
+LOG[MainThread 1800000470.000] EXTINT outlier rejected: +99999997 ns (accepted median +6 ns, accEst 2
+2026-10-12T13:11:17Z  EXTINT outlier rejected: +99999997 ns (accepted median +6 ns, accEst 20)
+LOG[MainThread 1800000470.000] steering: hold at the 300 s average applied frequency +27799.86 ppb
+2026-10-12T13:11:17Z  steering: hold at the 300 s average applied frequency +27799.86 ppb
+LOG[MainThread 1800000479.000] executive mode: LOCKED -> HOLDOVER: EXTINT age 11.0 s
+2026-10-12T13:11:17Z  executive mode: LOCKED -> HOLDOVER: EXTINT age 11.0 s
+LOG[MainThread 1800000482.000] executive mode: HOLDOVER -> RECOVERING: EXTINT returned; validating ag
+2026-10-12T13:11:17Z  executive mode: HOLDOVER -> RECOVERING: EXTINT returned; validating against the arms
+LOG[MainThread 1800000492.000] executive mode: RECOVERING -> LOCKED: 10 consistent EXTINT samples
+2026-10-12T13:11:17Z  executive mode: RECOVERING -> LOCKED: 10 consistent EXTINT samples
+LOG[MainThread 1800000507.000] EXTINT outlier rejected: +99999994 ns (accepted median +2 ns, accEst 2
+2026-10-12T13:11:17Z  EXTINT outlier rejected: +99999994 ns (accepted median +2 ns, accEst 20)
+LOG[MainThread 1800000507.000] steering: hold at the 300 s average applied frequency +27799.83 ppb
+2026-10-12T13:11:17Z  steering: hold at the 300 s average applied frequency +27799.83 ppb
+LOG[MainThread 1800000544.000] EXTINT outlier rejected: +99999996 ns (accepted median -6 ns, accEst 2
+2026-10-12T13:11:17Z  EXTINT outlier rejected: +99999996 ns (accepted median -6 ns, accEst 20)
+LOG[MainThread 1800000544.000] steering: hold at the 300 s average applied frequency +27799.84 ppb
+2026-10-12T13:11:17Z  steering: hold at the 300 s average applied frequency +27799.84 ppb
+LOG[MainThread 1800000581.000] EXTINT outlier rejected: +100000007 ns (accepted median -5 ns, accEst 
+2026-10-12T13:11:17Z  EXTINT outlier rejected: +100000007 ns (accepted median -5 ns, accEst 20)
+LOG[MainThread 1800000581.000] steering: hold at the 300 s average applied frequency +27799.84 ppb
+2026-10-12T13:11:17Z  steering: hold at the 300 s average applied frequency +27799.84 ppb
+LOG[MainThread 1800000618.000] EXTINT outlier rejected: +99999988 ns (accepted median +4 ns, accEst 2
+2026-10-12T13:11:17Z  EXTINT outlier rejected: +99999988 ns (accepted median +4 ns, accEst 20)
+LOG[MainThread 1800000618.000] steering: hold at the 300 s average applied frequency +27799.87 ppb
+2026-10-12T13:11:17Z  steering: hold at the 300 s average applied frequency +27799.87 ppb
+LOG[MainThread 1800000655.000] EXTINT outlier rejected: +99999986 ns (accepted median +1 ns, accEst 2
+2026-10-12T13:11:17Z  EXTINT outlier rejected: +99999986 ns (accepted median +1 ns, accEst 20)
+LOG[MainThread 1800000655.000] steering: hold at the 300 s average applied frequency +27799.90 ppb
+2026-10-12T13:11:17Z  steering: hold at the 300 s average applied frequency +27799.90 ppb
+LOG[MainThread 1800000692.000] EXTINT outlier rejected: +99999996 ns (accepted median +0 ns, accEst 2
+2026-10-12T13:11:17Z  EXTINT outlier rejected: +99999996 ns (accepted median +0 ns, accEst 20)
+LOG[MainThread 1800000692.000] steering: hold at the 300 s average applied frequency +27799.91 ppb
+2026-10-12T13:11:17Z  steering: hold at the 300 s average applied frequency +27799.91 ppb
+LOG[MainThread 1800000701.000] executive mode: LOCKED -> HOLDOVER: EXTINT age 11.0 s
+2026-10-12T13:11:17Z  executive mode: LOCKED -> HOLDOVER: EXTINT age 11.0 s
+LOG[MainThread 1800000704.000] executive mode: HOLDOVER -> RECOVERING: EXTINT returned; validating ag
+2026-10-12T13:11:17Z  executive mode: HOLDOVER -> RECOVERING: EXTINT returned; validating against the arms
+LOG[MainThread 1800000714.000] executive mode: RECOVERING -> LOCKED: 10 consistent EXTINT samples
+2026-10-12T13:11:17Z  executive mode: RECOVERING -> LOCKED: 10 consistent EXTINT samples
+LOG[MainThread 1800000729.000] EXTINT outlier rejected: +99999989 ns (accepted median -2 ns, accEst 2
+2026-10-12T13:11:17Z  EXTINT outlier rejected: +99999989 ns (accepted median -2 ns, accEst 20)
+LOG[MainThread 1800000729.000] steering: hold at the 300 s average applied frequency +27799.96 ppb
+2026-10-12T13:11:17Z  steering: hold at the 300 s average applied frequency +27799.96 ppb
+LOG[MainThread 1800000766.000] EXTINT outlier rejected: +100000004 ns (accepted median -2 ns, accEst 
+2026-10-12T13:11:17Z  EXTINT outlier rejected: +100000004 ns (accepted median -2 ns, accEst 20)
+LOG[MainThread 1800000766.000] steering: hold at the 300 s average applied frequency +27799.90 ppb
+2026-10-12T13:11:17Z  steering: hold at the 300 s average applied frequency +27799.90 ppb
+LOG[MainThread 1800000001.000] executive mode: STARTING -> ACQUIRING: first valid EXTINT
+2026-10-12T13:11:17Z  executive mode: STARTING -> ACQUIRING: first valid EXTINT
+LOG[MainThread 1800000201.000] EXTINT outlier rejected: +80000020 ns (accepted median -3 ns, accEst 2
+2026-10-12T13:11:17Z  EXTINT outlier rejected: +80000020 ns (accepted median -3 ns, accEst 20)
+LOG[MainThread 1800000201.000] steering: hold at the 300 s average applied frequency +27799.47 ppb
+2026-10-12T13:11:17Z  steering: hold at the 300 s average applied frequency +27799.47 ppb
+LOG[MainThread 1800000210.000] executive mode: ACQUIRING -> HOLDOVER: EXTINT age 11.0 s
+2026-10-12T13:11:17Z  executive mode: ACQUIRING -> HOLDOVER: EXTINT age 11.0 s
+LOG[MainThread 1800000230.000] EXTINT PHASE MOVE ADOPTED after 30 agreeing rejects: now +80000025 ns 
+2026-10-12T13:11:17Z  EXTINT PHASE MOVE ADOPTED after 30 agreeing rejects: now +80000025 ns -- re-acquiring by the slew/step bands, not held for an operator
+LOG[MainThread 1800000230.000] executive mode: HOLDOVER -> RECOVERING: EXTINT returned; validating ag
+2026-10-12T13:11:17Z  executive mode: HOLDOVER -> RECOVERING: EXTINT returned; validating against the arms
+LOG[MainThread 1800000231.000] executive mode: RECOVERING -> ACQUIRING: phase move adopted: re-acquir
+2026-10-12T13:11:17Z  executive mode: RECOVERING -> ACQUIRING: phase move adopted: re-acquiring by slew
+LOG[MainThread 1800000231.000] PHC STEPPED -80.000 ms (|phase| 80.000 ms over the step band); pins RE
+2026-10-12T13:11:17Z  PHC STEPPED -80.000 ms (|phase| 80.000 ms over the step band); pins RE-ESTABLISHED fake -- the watermark must be RE-PROVED FROM THE RF (RULE 1); the comb epoch has moved
+LOG[MainThread 1800000831.000] executive mode: ACQUIRING -> LOCKED: GNSS good for 600 s; no SoOP arms
+2026-10-12T13:11:18Z  executive mode: ACQUIRING -> LOCKED: GNSS good for 600 s; no SoOP arms declared to warm
+LOG[MainThread 1791810678.032] retention sweep: removed 1 expired non-keep raw files (0 MB)
+  B. OVERRIDE + THREE BANDS, late-regime TM2: a real +200 us move adopted after 30 agreeing rejects and slewed out (<60 ns, never LOCKED while slewing; override OFF still holds it 200 us off); 94 +100 ms strays in runs up to 12 NEVER adopted; a real +80 ms move: one step of -80.000 ms, pins re-established once, 1 pre-step samples discarded, locked   PASS
+2026-10-12T13:11:18Z  retention sweep: removed 1 expired non-keep raw files (0 MB)
+LOG[MainThread 1791810678.033] disk budget: 80.2 % > 80 % -- removed the 2 OLDEST raw files (0 MB); r
+  SW. spool retention from disk: an orphan past TTL removed; keep / no-sidecar / fresh / sidecars kept   PASS
+2026-10-12T13:11:18Z  disk budget: 80.2 % > 80 % -- removed the 2 OLDEST raw files (0 MB); raw now kept 1.0 d
+LOG[MainThread 1791810678.033] executive mode: STARTING -> ACQUIRING: first valid EXTINT
+  SB. disk budget 80 %: removed the 2 OLDEST raw (keep samples included) until under; newest kept; sidecars kept   PASS
+2026-10-12T13:11:18Z  executive mode: STARTING -> ACQUIRING: first valid EXTINT
+LOG[MainThread 1800000001.000] executive mode: STARTING -> CALIBRATING: policy calibrate_until 180000
+  DW. disk off the timing path: with every flush taking 1.5 s the sample path takes 0 ms and all 4 lines land in order; the synchronous path takes 1.5 s   PASS
+  Z. gain change across a restart is bumpless: held +27671.8 ppb restored at ki 0.08/0.05/0.256   PASS
+  Y. TM2 latency: a frame for an edge 432 ms ago reads 432 ms; gains 0.4/0.08 worst root 0.903 over 0..1.5 s latency, MadHat's former 0.704/0.256 1.134 (unstable from ~1 s)   PASS
+2026-10-12T13:11:24Z  executive mode: STARTING -> CALIBRATING: policy calibrate_until 1800000600.0: PHC free-runs, EXTINT measured not applied
+LOG[MainThread 1800000600.000] executive mode: CALIBRATING -> ACQUIRING: calibration window ended; re
+2026-10-12T13:11:24Z  executive mode: CALIBRATING -> ACQUIRING: calibration window ended; re-acquiring slew-limited
+LOG[MainThread 1800000600.000] slew started: SoOP arm observations held off until it settles
+2026-10-12T13:11:24Z  slew started: SoOP arm observations held off until it settles
+LOG[MainThread 1800000750.000] steering: slew done, PI reset with learned drift trim +528.0 ppb
+2026-10-12T13:11:24Z  steering: slew done, PI reset with learned drift trim +528.0 ppb
+LOG[MainThread 1800000750.000] slew ended; arm observations describing the clock before 120 s from no
+2026-10-12T13:11:24Z  slew ended; arm observations describing the clock before 120 s from now are refused (5 so far)
+LOG[MainThread 1800000751.000] executive mode: ACQUIRING -> LOCKED: a SoOP arm is warm
+2026-10-12T13:11:24Z  executive mode: ACQUIRING -> LOCKED: a SoOP arm is warm
+LOG[MainThread 1800000001.000] executive mode: STARTING -> CALIBRATING: policy calibrate_until 180000
+2026-10-12T13:11:24Z  executive mode: STARTING -> CALIBRATING: policy calibrate_until 1800000600.0: PHC free-runs, EXTINT measured not applied
+LOG[MainThread 1800000600.000] executive mode: CALIBRATING -> ACQUIRING: calibration window ended; re
+2026-10-12T13:11:24Z  executive mode: CALIBRATING -> ACQUIRING: calibration window ended; re-acquiring slew-limited
+LOG[MainThread 1800000600.000] slew started: SoOP arm observations held off until it settles
+2026-10-12T13:11:24Z  slew started: SoOP arm observations held off until it settles
+LOG[MainThread 1800000750.000] steering: slew done, PI reset with learned drift trim +528.0 ppb
+2026-10-12T13:11:24Z  steering: slew done, PI reset with learned drift trim +528.0 ppb
+LOG[MainThread 1800000750.000] slew ended; arm observations describing the clock before 120 s from no
+2026-10-12T13:11:24Z  slew ended; arm observations describing the clock before 120 s from now are refused (5 so far)
+LOG[MainThread 1800000751.000] executive mode: ACQUIRING -> LOCKED: a SoOP arm is warm
+2026-10-12T13:11:24Z  executive mode: ACQUIRING -> LOCKED: a SoOP arm is warm
+LOG[MainThread 1800000001.000] executive mode: STARTING -> CALIBRATING: policy calibrate_until 180000
+2026-10-12T13:11:24Z  executive mode: STARTING -> CALIBRATING: policy calibrate_until 1800000600.0: PHC free-runs, EXTINT measured not applied
+LOG[MainThread 1800000600.000] executive mode: CALIBRATING -> ACQUIRING: calibration window ended; re
+2026-10-12T13:11:24Z  executive mode: CALIBRATING -> ACQUIRING: calibration window ended; re-acquiring slew-limited
+LOG[MainThread 1800000600.000] slew started: SoOP arm observations held off until it settles
+2026-10-12T13:11:24Z  slew started: SoOP arm observations held off until it settles
+LOG[MainThread 1800000744.000] steering: slew done, PI reset with learned drift trim +528.5 ppb
+2026-10-12T13:11:24Z  steering: slew done, PI reset with learned drift trim +528.5 ppb
+LOG[MainThread 1800000744.000] slew ended; arm observations describing the clock before 120 s from no
+2026-10-12T13:11:24Z  slew ended; arm observations describing the clock before 120 s from now are refused (5 so far)
+LOG[MainThread 1800000745.000] executive mode: ACQUIRING -> LOCKED: a SoOP arm is warm
+2026-10-12T13:11:24Z  executive mode: ACQUIRING -> LOCKED: a SoOP arm is warm
+LOG[MainThread 1800000745.000] executive mode: LOCKED -> ACQUIRING: slewing to re-acquire phase
+2026-10-12T13:11:24Z  executive mode: LOCKED -> ACQUIRING: slewing to re-acquire phase
+LOG[MainThread 1800000745.000] slew started: SoOP arm observations held off until it settles
+2026-10-12T13:11:24Z  slew started: SoOP arm observations held off until it settles
+LOG[MainThread 1800000748.000] steering: slew done, PI reset with learned drift trim +66.0 ppb
+2026-10-12T13:11:24Z  steering: slew done, PI reset with learned drift trim +66.0 ppb
+LOG[MainThread 1800000748.000] slew ended; arm observations describing the clock before 120 s from no
+2026-10-12T13:11:24Z  slew ended; arm observations describing the clock before 120 s from now are refused (0 so far)
+LOG[MainThread 1800000749.000] executive mode: ACQUIRING -> LOCKED: a SoOP arm is warm
+2026-10-12T13:11:24Z  executive mode: ACQUIRING -> LOCKED: a SoOP arm is warm
+LOG[MainThread 1800000749.000] executive mode: LOCKED -> ACQUIRING: slewing to re-acquire phase
+2026-10-12T13:11:24Z  executive mode: LOCKED -> ACQUIRING: slewing to re-acquire phase
+LOG[MainThread 1800000749.000] slew started: SoOP arm observations held off until it settles
+2026-10-12T13:11:24Z  slew started: SoOP arm observations held off until it settles
+LOG[MainThread 1800000752.000] steering: slew done, PI reset with learned drift trim -3.7 ppb
+2026-10-12T13:11:24Z  steering: slew done, PI reset with learned drift trim -3.7 ppb
+LOG[MainThread 1800000752.000] slew ended; arm observations describing the clock before 120 s from no
+2026-10-12T13:11:24Z  slew ended; arm observations describing the clock before 120 s from now are refused (1 so far)
+LOG[MainThread 1800000753.000] executive mode: ACQUIRING -> LOCKED: a SoOP arm is warm
+2026-10-12T13:11:24Z  executive mode: ACQUIRING -> LOCKED: a SoOP arm is warm
+LOG[MainThread 1800000753.000] executive mode: LOCKED -> ACQUIRING: slewing to re-acquire phase
+2026-10-12T13:11:24Z  executive mode: LOCKED -> ACQUIRING: slewing to re-acquire phase
+LOG[MainThread 1800000753.000] slew started: SoOP arm observations held off until it settles
+2026-10-12T13:11:24Z  slew started: SoOP arm observations held off until it settles
+LOG[MainThread 1800000755.000] slew ended; arm observations describing the clock before 120 s from no
+2026-10-12T13:11:24Z  slew ended; arm observations describing the clock before 120 s from now are refused (0 so far)
+LOG[MainThread 1800000756.000] executive mode: ACQUIRING -> LOCKED: a SoOP arm is warm
+2026-10-12T13:11:24Z  executive mode: ACQUIRING -> LOCKED: a SoOP arm is warm
+LOG[MainThread 1800000001.000] executive mode: STARTING -> CALIBRATING: policy calibrate_until 180000
+2026-10-12T13:11:24Z  executive mode: STARTING -> CALIBRATING: policy calibrate_until 1800000600.0: PHC free-runs, EXTINT measured not applied
+LOG[MainThread 1800000600.000] executive mode: CALIBRATING -> ACQUIRING: calibration window ended; re
+2026-10-12T13:11:25Z  executive mode: CALIBRATING -> ACQUIRING: calibration window ended; re-acquiring slew-limited
+LOG[MainThread 1800000600.000] slew started: SoOP arm observations held off until it settles
+2026-10-12T13:11:25Z  slew started: SoOP arm observations held off until it settles
+LOG[MainThread 1800000751.000] steering: slew done, PI reset with learned drift trim +526.7 ppb
+2026-10-12T13:11:25Z  steering: slew done, PI reset with learned drift trim +526.7 ppb
+LOG[MainThread 1800000751.000] slew ended; arm observations describing the clock before 120 s from no
+2026-10-12T13:11:25Z  slew ended; arm observations describing the clock before 120 s from now are refused (6 so far)
+LOG[MainThread 1800000752.000] executive mode: ACQUIRING -> LOCKED: a SoOP arm is warm
+2026-10-12T13:11:25Z  executive mode: ACQUIRING -> LOCKED: a SoOP arm is warm
+LOG[MainThread 1800000001.000] executive mode: STARTING -> CALIBRATING: policy calibrate_until 180000
+2026-10-12T13:11:25Z  executive mode: STARTING -> CALIBRATING: policy calibrate_until 1800000600.0: PHC free-runs, EXTINT measured not applied
+LOG[MainThread 1800000600.000] executive mode: CALIBRATING -> ACQUIRING: calibration window ended; re
+2026-10-12T13:11:25Z  executive mode: CALIBRATING -> ACQUIRING: calibration window ended; re-acquiring slew-limited
+LOG[MainThread 1800000600.000] executive mode: ACQUIRING -> LOCKED: a SoOP arm is warm
+2026-10-12T13:11:25Z  executive mode: ACQUIRING -> LOCKED: a SoOP arm is warm
+LOG[MainThread 1800000600.000] slew started: SoOP arm observations held off until it settles
+2026-10-12T13:11:25Z  slew started: SoOP arm observations held off until it settles
+LOG[MainThread 1800000601.000] executive mode: LOCKED -> ACQUIRING: slewing to re-acquire phase
+2026-10-12T13:11:25Z  executive mode: LOCKED -> ACQUIRING: slewing to re-acquire phase
+LOG[MainThread 1800000602.000] EXTINT outlier rejected: +14116780 ns (accepted median +14212029 ns, a
+2026-10-12T13:11:25Z  EXTINT outlier rejected: +14116780 ns (accepted median +14212029 ns, accEst 20)
+LOG[MainThread 1800000611.000] executive mode: ACQUIRING -> HOLDOVER: EXTINT age 11.0 s
+2026-10-12T13:11:25Z  executive mode: ACQUIRING -> HOLDOVER: EXTINT age 11.0 s
+LOG[MainThread 1800000630.000] innovation gate: soop observation refused (-198922 ns vs predicted; #1
+2026-10-12T13:11:25Z  innovation gate: soop observation refused (-198922 ns vs predicted; #1 for this arm)
+LOG[MainThread 1800000852.000] executive mode: HOLDOVER -> RECOVERING: EXTINT returned; validating ag
+2026-10-12T13:11:25Z  executive mode: HOLDOVER -> RECOVERING: EXTINT returned; validating against the arms
+LOG[MainThread 1800000853.000] executive mode: RECOVERING -> ACQUIRING: phase move adopted: re-acquir
+2026-10-12T13:11:25Z  executive mode: RECOVERING -> ACQUIRING: phase move adopted: re-acquiring by slew
+LOG[MainThread 1800000854.000] EXTINT outlier rejected: +14051235 ns (accepted median +14212029 ns, a
+2026-10-12T13:11:25Z  EXTINT outlier rejected: +14051235 ns (accepted median +14212029 ns, accEst 20)
+LOG[MainThread 1800000864.000] executive mode: ACQUIRING -> HOLDOVER: EXTINT age 11.0 s
+2026-10-12T13:11:25Z  executive mode: ACQUIRING -> HOLDOVER: EXTINT age 11.0 s
+LOG[MainThread 1800000930.000] innovation gate: soop observation refused (-96929 ns vs predicted; #10
+2026-10-12T13:11:25Z  innovation gate: soop observation refused (-96929 ns vs predicted; #10 for this arm)
+LOG[MainThread 1800001041.000] executive mode: HOLDOVER -> RECOVERING: EXTINT returned; validating ag
+2026-10-12T13:11:25Z  executive mode: HOLDOVER -> RECOVERING: EXTINT returned; validating against the arms
+LOG[MainThread 1800001042.000] executive mode: RECOVERING -> ACQUIRING: phase move adopted: re-acquir
+2026-10-12T13:11:25Z  executive mode: RECOVERING -> ACQUIRING: phase move adopted: re-acquiring by slew
+LOG[MainThread 1800001043.000] EXTINT outlier rejected: +14051429 ns (accepted median +14212029 ns, a
+2026-10-12T13:11:25Z  EXTINT outlier rejected: +14051429 ns (accepted median +14212029 ns, accEst 20)
+LOG[MainThread 1800001053.000] executive mode: ACQUIRING -> HOLDOVER: EXTINT age 11.0 s
+2026-10-12T13:11:25Z  executive mode: ACQUIRING -> HOLDOVER: EXTINT age 11.0 s
+LOG[MainThread 1800001230.000] executive mode: HOLDOVER -> RECOVERING: EXTINT returned; validating ag
+2026-10-12T13:11:25Z  executive mode: HOLDOVER -> RECOVERING: EXTINT returned; validating against the arms
+LOG[MainThread 1800001231.000] executive mode: RECOVERING -> ACQUIRING: phase move adopted: re-acquir
+2026-10-12T13:11:25Z  executive mode: RECOVERING -> ACQUIRING: phase move adopted: re-acquiring by slew
+LOG[MainThread 1800001232.000] EXTINT outlier rejected: +14051593 ns (accepted median +14212029 ns, a
+2026-10-12T13:11:25Z  EXTINT outlier rejected: +14051593 ns (accepted median +14212029 ns, accEst 20)
+LOG[MainThread 1800001242.000] executive mode: ACQUIRING -> HOLDOVER: EXTINT age 11.0 s
+2026-10-12T13:11:25Z  executive mode: ACQUIRING -> HOLDOVER: EXTINT age 11.0 s
+LOG[MainThread 1800001350.000] innovation gate: soop RE-ACQUIRED -- 10 consecutive refusals agreed at
+2026-10-12T13:11:25Z  innovation gate: soop RE-ACQUIRED -- 10 consecutive refusals agreed at -97353 ns (spread 1012); bias shifted and widened to +-2000 ns
+LOG[MainThread 1800001358.000] executive mode: HOLDOVER -> RECOVERING: EXTINT returned; validating ag
+2026-10-12T13:11:25Z  executive mode: HOLDOVER -> RECOVERING: EXTINT returned; validating against the arms
+LOG[MainThread 1800001359.000] executive mode: RECOVERING -> ACQUIRING: phase move adopted: re-acquir
+2026-10-12T13:11:25Z  executive mode: RECOVERING -> ACQUIRING: phase move adopted: re-acquiring by slew
+LOG[MainThread 1791810685.175] innovation gate: tight observation refused (+4793860 ns vs predicted; 
+  X. WHOLE LOOP at the real night's numbers (13.9 ms, 530 ns/s drift, 100 ppm) through gate+KF+executive+steering, fresh / one edge stale / stale-then-caught-up: 0 gate rejects, converged <60 ns, never LOCKED while slewing, SoOP bias kept, 0 refusals; the OLD loop: 750 rejects, still 5.9 ms off   PASS
+2026-10-12T13:11:25Z  innovation gate: tight observation refused (+4793860 ns vs predicted; #1 for this arm)
+LOG[MainThread 1791810685.175] innovation gate: tight observation refused (+4793860 ns vs predicted; 
+2026-10-12T13:11:25Z  innovation gate: tight observation refused (+4793860 ns vs predicted; #10 for this arm)
+LOG[MainThread 1791810685.175] innovation gate: tight RE-ACQUIRED -- 10 consecutive refusals agreed a
+2026-10-12T13:11:25Z  innovation gate: tight RE-ACQUIRED -- 10 consecutive refusals agreed at +4793860 ns (spread 0); bias shifted and widened to +-2000 ns
+LOG[MainThread 1791810685.206] executive: policy reloaded from /tmp/tmpuhv337c1/policy.json: ['calibr
+  W. innovation gate: a 4.8 ms value on a 5 ns arm is refused, phase unmoved; one wild item of a joint set dropped; a wrong-and-tight bias is RE-ACQUIRED after 10 agreeing refusals   PASS
+  V. joint obs: 3 SigClocks sharing a 150 ns session error -- 1-sigma coverage 71 % jointly, 48 % if folded in as independent   PASS
+2026-10-12T13:11:25Z  executive: policy reloaded from /tmp/tmpuhv337c1/policy.json: ['calibrate_from', 'calibrate_until']
+LOG[MainThread 1791810685.206] executive mode: STARTING -> CALIBRATING: policy calibrate_until 2100-0
+2026-10-12T13:11:25Z  executive mode: STARTING -> CALIBRATING: policy calibrate_until 2100-01-01T00:00:00Z: PHC free-runs, EXTINT measured not applied
+LOG[MainThread 1791810685.206] executive: policy reloaded from /tmp/tmpocpp8lq8/policy.json: ['steer_
+  U. restart inside a calibration window goes STARTING -> CALIBRATING directly: no steered sample            PASS
+2026-10-12T13:11:25Z  executive: policy reloaded from /tmp/tmpocpp8lq8/policy.json: ['steer_in', 'survey_weight']
+LOG[MainThread 1791810685.275] executive mode: STARTING -> ACQUIRING: first valid EXTINT
+  T. mode rename: a host policy/schedule written with the OLD phase names (STEADY, CALIBRATE...) is read as modes   PASS
+  S. timestamped obs: 30 s-late arm on a 260 ns/s clock learns bias +1000 ns (true +1000); without the timestamp -6800 ns   PASS
+2026-10-12T13:11:25Z  executive mode: STARTING -> ACQUIRING: first valid EXTINT
+LOG[MainThread 1791810686.969] executive mode: STARTING -> ACQUIRING: first valid EXTINT
+  R. per-sample path 2.1 ms with 14 bias arms (repricing, off-path, 1.65 s)                PASS
+2026-10-12T13:11:26Z  executive mode: STARTING -> ACQUIRING: first valid EXTINT
+LOG[MainThread 1791810686.969] executive mode: ACQUIRING -> LOCKED: GNSS good for 600 s; no SoOP arm 
+2026-10-12T13:11:26Z  executive mode: ACQUIRING -> LOCKED: GNSS good for 600 s; no SoOP arm warm (best bias sd 10000000 ns over 2 arms)
+LOG[MainThread 1791810686.970] steering: slew done, PI reset with learned drift trim +0.0 ppb
+  Q. executive: arms that can never warm (NTP, 10 ms prior) do not pin the page in ACQUIRE                    PASS
+  P. EXTINT gate: the +100 ms sample is rejected, good samples resume, a persistent -4.4 ms run is named a jump   PASS
+2026-10-12T13:11:26Z  steering: slew done, PI reset with learned drift trim +0.0 ppb
+LOG[MainThread 1791810686.972] steering: slew done, PI reset with learned drift trim +7.2 ppb
+2026-10-12T13:11:26Z  steering: slew done, PI reset with learned drift trim +7.2 ppb
+LOG[MainThread 1791810686.974] steering: slew done, PI reset with learned drift trim +0.0 ppb
+2026-10-12T13:11:26Z  steering: slew done, PI reset with learned drift trim +0.0 ppb
+LOG[MainThread 1791810686.975] steering: slew done, PI reset with learned drift trim +559.0 ppb
+2026-10-12T13:11:26Z  steering: slew done, PI reset with learned drift trim +559.0 ppb
+LOG[MainThread 1791810686.976] steering: slew done, PI reset with learned drift trim -559.0 ppb
+2026-10-12T13:11:26Z  steering: slew done, PI reset with learned drift trim -559.0 ppb
+LOG[MainThread 1791810686.978] steering: slew done, PI reset with learned drift trim +2000.0 ppb
+2026-10-12T13:11:26Z  steering: slew done, PI reset with learned drift trim +2000.0 ppb
+LOG[MainThread 1791810686.979] steering: slew done, PI reset with learned drift trim +201.2 ppb
+2026-10-12T13:11:26Z  steering: slew done, PI reset with learned drift trim +201.2 ppb
+LOG[MainThread 1791810686.980] steering: slew done, PI reset with learned drift trim +559.0 ppb
+2026-10-12T13:11:26Z  steering: slew done, PI reset with learned drift trim +559.0 ppb
+LOG[MainThread 1791810686.981] steering: slew done, PI reset with learned drift trim -559.0 ppb
+2026-10-12T13:11:26Z  steering: slew done, PI reset with learned drift trim -559.0 ppb
+LOG[MainThread 1791810686.982] steering: slew done, PI reset with learned drift trim +2000.0 ppb
+2026-10-12T13:11:26Z  steering: slew done, PI reset with learned drift trim +2000.0 ppb
+LOG[MainThread 1791810686.984] steering: slew done, PI reset with learned drift trim +99.7 ppb
+2026-10-12T13:11:26Z  steering: slew done, PI reset with learned drift trim +99.7 ppb
+LOG[MainThread 1791810686.985] EXTINT source open: /dev/fake0
+LOG[MainThread 1791810687.085] EXTINT loop fault #1: OSError: no TIM-TM2 in 0.1 s on /dev/fake0: EOF 
+LOG[MainThread 1791810687.096] EXTINT source open: /dev/fake0
+LOG[MainThread 1791810687.146] EXTINT loop fault #2: OSError: no TIM-TM2 in 0.1 s on /dev/fake0: EOF 
+LOG[MainThread 1791810687.146] EXTINT loop fault #1: FileNotFoundError: [Errno 2] No such file or dir
+LOG[MainThread 1791810687.156] EXTINT loop fault #2: FileNotFoundError: [Errno 2] No such file or dir
+LOG[MainThread 1791810687.166] EXTINT loop fault #3: FileNotFoundError: [Errno 2] No such file or dir
+LOG[MainThread 1791810687.168] bbgad socket listening on /tmp/tmpaolgwtvh/bbgad.sock
+LOG[Thread-2 (_serve) 1791810687.168] arm registered: nts:cloudflare (NTS, sigma 2000000.0 ns, auth NTS) fro
+LOG[Thread-2 (_serve) 1791810687.168] bbgad nts-peers vv1 connected with arms ['nts:cloudflare']
+LOG[Thread-2 (_serve) 1791810687.769] bbgad nts-peers disconnected; its arms are now stale by construction
+LOG[Thread-3 (_serve) 1791810688.069] bbgad nts-peers: VERSION CHANGE v1 -> v2
+LOG[Thread-3 (_serve) 1791810688.069] bbgad nts-peers vv2 connected with arms []
+LOG[MainThread 1791810688.369] executive mode: STARTING -> ACQUIRING: first valid EXTINT
+LOG[Thread-3 (_serve) 1791810688.369] bbgad nts-peers disconnected; its arms are now stale by construction
+  O. re-acquire +50/-5.9/+2.5 us converges with no limit cycle, <=2 ppm, at each host's gains AND plant delay; from 14 ms at 100 ppm with +-559/+2000 ppb crystal drift it does NOT stall at 2*drift   PASS
+  N. edges/s: 1.0 on a clean PPS, 3.0 with the 2026-10-04 comb crosstalk -> 'extra-edges'          PASS
+  A. dead-fd EOF spin -> fault logged, reopen attempted, state 'reopening'   PASS
+  B. receiver node missing -> 3 logged faults, loop still alive               PASS
+  C. heartbeat: 10 s without EXTINT -> 'stale' with age; fresh -> 'ok'        PASS
+  D. KF grows with x/P preserved; checkpoint round-trips arms, x, P, phase, servo       PASS
+  E. bbgad socket: hello grows the KF, obs updates it, disconnect = stale, version change logged   PASS
+2026-10-12T13:11:28Z  bbgad nts-peers disconnected; its arms are now stale by construction
+2026-10-12T13:11:28Z  executive mode: STARTING -> ACQUIRING: first valid EXTINT
+LOG[MainThread 1791810688.369] executive mode: ACQUIRING -> LOCKED: a SoOP arm is warm
+2026-10-12T13:11:28Z  executive mode: ACQUIRING -> LOCKED: a SoOP arm is warm
+LOG[MainThread 1791810688.369] executive mode: STARTING -> ACQUIRING: first valid EXTINT
+2026-10-12T13:11:28Z  executive mode: STARTING -> ACQUIRING: first valid EXTINT
+LOG[MainThread 1791810688.369] executive mode: ACQUIRING -> CALIBRATING: policy calibrate_until 100.0
+2026-10-12T13:11:28Z  executive mode: ACQUIRING -> CALIBRATING: policy calibrate_until 100.0: PHC free-runs, EXTINT measured not applied
+LOG[MainThread 1791810688.369] executive mode: CALIBRATING -> ACQUIRING: calibration window ended; re
+2026-10-12T13:11:28Z  executive mode: CALIBRATING -> ACQUIRING: calibration window ended; re-acquiring slew-limited
+LOG[MainThread 1791810688.370] executive mode: ACQUIRING -> CALIBRATING: policy calibrate_until 1970-
+2026-10-12T13:11:28Z  executive mode: ACQUIRING -> CALIBRATING: policy calibrate_until 1970-01-01T00:03:20Z: PHC free-runs, EXTINT measured not applied
+LOG[MainThread 1791810688.370] executive mode: CALIBRATING -> ACQUIRING: calibration window ended; re
+2026-10-12T13:11:28Z  executive mode: CALIBRATING -> ACQUIRING: calibration window ended; re-acquiring slew-limited
+LOG[MainThread 1791810688.370] executive mode: STARTING -> ACQUIRING: first valid EXTINT
+2026-10-12T13:11:28Z  executive mode: STARTING -> ACQUIRING: first valid EXTINT
+LOG[MainThread 1791810688.370] executive mode: ACQUIRING -> CALIBRATING: policy calibrate_until 400.0
+2026-10-12T13:11:28Z  executive mode: ACQUIRING -> CALIBRATING: policy calibrate_until 400.0: PHC free-runs, EXTINT measured not applied
+LOG[MainThread 1791810688.370] executive mode: CALIBRATING -> ACQUIRING: calibration window ended; re
+2026-10-12T13:11:28Z  executive mode: CALIBRATING -> ACQUIRING: calibration window ended; re-acquiring slew-limited
+LOG[MainThread 1791810688.370] executive mode: STARTING -> ACQUIRING: first valid EXTINT
+2026-10-12T13:11:28Z  executive mode: STARTING -> ACQUIRING: first valid EXTINT
+LOG[MainThread 1791810688.370] executive mode: ACQUIRING -> LOCKED: GNSS good for 600 s; no SoOP arms
+2026-10-12T13:11:28Z  executive mode: ACQUIRING -> LOCKED: GNSS good for 600 s; no SoOP arms declared to warm
+LOG[MainThread 1791810688.370] executive mode: LOCKED -> HOLDOVER: EXTINT age 30.0 s
+2026-10-12T13:11:28Z  executive mode: LOCKED -> HOLDOVER: EXTINT age 30.0 s
+LOG[MainThread 1791810688.370] executive mode: HOLDOVER -> RECOVERING: EXTINT returned; validating ag
+2026-10-12T13:11:28Z  executive mode: HOLDOVER -> RECOVERING: EXTINT returned; validating against the arms
+LOG[MainThread 1791810688.370] executive mode: RECOVERING -> LOCKED: 10 consistent EXTINT samples
+2026-10-12T13:11:28Z  executive mode: RECOVERING -> LOCKED: 10 consistent EXTINT samples
+LOG[MainThread 1791810688.370] executive mode: LOCKED -> HOLDOVER: EXTINT age 30.0 s
+2026-10-12T13:11:28Z  executive mode: LOCKED -> HOLDOVER: EXTINT age 30.0 s
+LOG[MainThread 1791810688.370] executive mode: HOLDOVER -> RECOVERING: EXTINT returned; validating ag
+2026-10-12T13:11:28Z  executive mode: HOLDOVER -> RECOVERING: EXTINT returned; validating against the arms
+LOG[MainThread 1791810688.370] executive: policy reloaded from /tmp/tmpaolgwtvh/policy.json: ['survey
+  F. executive: COLD>ACQUIRE>STEADY>HOLDOVER>RECOVER>STEADY, inconsistent EXTINT resets the gate   PASS
+  G. steer guard: ts2phc present -> REFUSED; clean host -> allowed                                PASS
+2026-10-12T13:11:28Z  executive: policy reloaded from /tmp/tmpaolgwtvh/policy.json: ['survey_weight']
+LOG[MainThread 1791810688.370] executive mode: STARTING -> ACQUIRING: first valid EXTINT
+2026-10-12T13:11:28Z  executive mode: STARTING -> ACQUIRING: first valid EXTINT
+LOG[MainThread 1791810688.370] executive mode: ACQUIRING -> LOCKED: a SoOP arm is warm
+2026-10-12T13:11:28Z  executive mode: ACQUIRING -> LOCKED: a SoOP arm is warm
+LOG[MainThread 1791810688.373] schedule: loaded 1 items from /tmp/tmp7vcmvb3x/sched.json
+  H. executive policy loaded from JSON (survey weight 0.75 in STEADY)                              PASS
+  I. UTC start grid: next multiple of the period since midnight                                      PASS
+  J. items: HF refused on an unwired board unless hf_tuner, wrong branch refused; nightscan.plan verbatim; priority PASS
+2026-10-12T13:11:28Z  schedule: loaded 1 items from /tmp/tmp7vcmvb3x/sched.json
+LOG[MainThread 1791810688.374] radio rtl-A: worker pid 3621714 spawned
+2026-10-12T13:11:28Z  radio rtl-A: worker pid 3621714 spawned
+LOG[MainThread 1791810688.376] radio rtl-B: worker pid 3621716 spawned
+2026-10-12T13:11:28Z  radio rtl-B: worker pid 3621716 spawned
+LOG[MainThread 1791810691.811] radio rtl-A: RELEASED to caleb until 13:11:33Z -- lock dropped, worker
+  K. fake workers: HF item placed on the capable radio only; captures, accounting, keep_every_k, TTL    PASS
+2026-10-12T13:11:31Z  radio rtl-A: RELEASED to caleb until 13:11:33Z -- lock dropped, worker closed
+LOG[MainThread 1791810692.112] radio rtl-A: worker pid 3621739 spawned
+2026-10-12T13:11:32Z  radio rtl-A: worker pid 3621739 spawned
+LOG[MainThread 1791810692.112] radio rtl-A: reopened (caleb)
+2026-10-12T13:11:32Z  radio rtl-A: reopened (caleb)
+LOG[MainThread 1791810692.328] radio rtl-A: RELEASED to nt-obey until 13:12:32Z -- lock dropped, work
+  L. release: worker closed, state released, placer skips it, event loud; reopen restores               PASS
+2026-10-12T13:11:32Z  radio rtl-A: RELEASED to nt-obey until 13:12:32Z -- lock dropped, worker closed
+LOG[MainThread 1791810692.379] radio rtl-A: REVOKED from nt-obey (mode HOLDOVER: low-priority work no
+2026-10-12T13:11:32Z  radio rtl-A: REVOKED from nt-obey (mode HOLDOVER: low-priority work not allowed) -- SIGTERM to [3621748]
+LOG[MainThread 1791810692.432] radio rtl-A: worker pid 3621749 spawned
+2026-10-12T13:11:32Z  radio rtl-A: worker pid 3621749 spawned
+LOG[MainThread 1791810692.432] radio rtl-A: reopened (revoked after 0.1 s (mode HOLDOVER: low-priorit
+2026-10-12T13:11:32Z  radio rtl-A: reopened (revoked after 0.1 s (mode HOLDOVER: low-priority work not allowed))
+LOG[MainThread 1791810692.545] radio rtl-A: RELEASED to nt-ignore until 13:12:32Z -- lock dropped, wo
+  N. lease revoked on LOCKED->HOLDOVER, lessee obeyed SIGTERM in 0.10 s, radio reopened          PASS
+2026-10-12T13:11:32Z  radio rtl-A: RELEASED to nt-ignore until 13:12:32Z -- lock dropped, worker closed
+LOG[MainThread 1791810692.597] radio rtl-A: REVOKED from nt-ignore (mode HOLDOVER: low-priority work 
+2026-10-12T13:11:32Z  radio rtl-A: REVOKED from nt-ignore (mode HOLDOVER: low-priority work not allowed) -- SIGTERM to [3621758]
+LOG[MainThread 1791810693.605] radio rtl-A: lessee still alive after 1 s -- SIGKILL
+2026-10-12T13:11:33Z  radio rtl-A: lessee still alive after 1 s -- SIGKILL
+LOG[MainThread 1791810693.656] radio rtl-A: worker pid 3621766 spawned
+2026-10-12T13:11:33Z  radio rtl-A: worker pid 3621766 spawned
+LOG[MainThread 1791810693.656] radio rtl-A: reopened (revoked after 1.1 s (mode HOLDOVER: low-priorit
+2026-10-12T13:11:33Z  radio rtl-A: reopened (revoked after 1.1 s (mode HOLDOVER: low-priority work not allowed))
+LOG[MainThread 1791810693.737] radio rtl-B: PREEMPTED survey item survlong (mode HOLDOVER)
+  N. lease revoked on LOCKED->HOLDOVER, lessee ignored SIGTERM, SIGKILLed in 1.11 s, radio reopened          PASS
+2026-10-12T13:11:33Z  radio rtl-B: PREEMPTED survey item survlong (mode HOLDOVER)
+LOG[MainThread 1791810693.811] bbgad socket listening on /tmp/tmp7vcmvb3x/s.sock
+  N. running survey item preempted 0.02 s after LOCKED->HOLDOVER, not re-placed; an arm item still runs   PASS
+2026-10-12T13:11:33Z  bbgad socket listening on /tmp/tmp7vcmvb3x/s.sock
+LOG[Thread-10 (_serve) 1791810693.812] request req-1-caleb: 2 tunes on rtl-A for caleb
+2026-10-12T13:11:33Z  request req-1-caleb: 2 tunes on rtl-A for caleb
+LOG[Thread-8 (_reader) 1791810693.852] radio rtl-A: worker exited rc=0; will restart
+2026-10-12T13:11:33Z  radio rtl-A: worker exited rc=0; will restart
+LOG[Thread-5 (_reader) 1791810693.882] radio rtl-B: worker exited rc=0; will restart
+2026-10-12T13:11:33Z  radio rtl-B: worker exited rc=0; will restart
+END 1791810694.183
+  M. request interface: one-shot item at top priority, captures delivered to the requester                PASS
+selftest OK -- loop, KF growth+checkpoint, bbgad socket, executive, steer guard, UTC grid, items, fake workers, release, request
+LOG[Thread-10 (_serve) 1791810694.194] bbgad ? connection fault: ConnectionResetError: [Errno 104] Connection
+Fatal Python error: _enter_buffered_busy: could not acquire lock for <_io.BufferedWriter name='<stdout>'> at interpreter shutdown, possibly due to daemon threads
+Python runtime state: finalizing (tstate=0x0000000000a7f5b0)
+
+Current thread 0x000075120f8f9780 (most recent call first):
+  <no Python frame>
+
+Extension modules: numpy._core._multiarray_umath, numpy.linalg._umath_linalg (total: 2)
