@@ -1,5 +1,24 @@
 # RF 24 (WFLD/WPWR, Willis) switches its reference between two states ~96 ppb apart — carrier and symbol clock together, seen at both sites
 
+> **AMENDED 2026-10-11 ~17:30Z: the step between the states is 89.1 ppb, not ~95 — and the carrier and symbol-clock steps now AGREE to
+> ~0.1 ppb.** The +50 Hz / +95 ppb pilot figure (results 3 and the *Tightened* note) compared per-state medians of each session's
+> eps-corrected pilot. But bbgld's per-session ε (raw ep0 fit in `pn511-pilot-v1.csv`) wanders **±15 ppb hour to hour, identically on
+> ch19, ch24 and ch33 at a site**, and the two states occupy different hours, so the wander biased the step. **Redone as a session-paired
+> differential against a single-state channel at the same site** (ε cancels exactly; ch24 − ch19 and ch24 − ch33, SNR ≥ 15 dB, transition hours
+> excluded): NewHat ch24 − ch19 **+252.51** fast (robust sd 0.19 ppb, n = 374, 10-08 15Z → 10-09 16Z) vs **+163.56** slow (sd 0.35, n = 90,
+> 10-09 18Z → 24Z), **step +88.95 ppb**; ch24 − ch33 +30.08 vs −59.01, **step +89.09 ppb**. MadHat (fast 10-08 17Z → 10-09 16Z; slow
+> 10-11 03:53–11:39Z from `pn511-pilot-v2.csv`): **+89.12** vs ch19, **+89.11** vs ch33. So the carrier step is **+89.1 ± ~0.2 ppb**
+> (**+47.2 Hz** at the 530.31 MHz pilot; the bound is the ch19/ch33 reference disagreement), at both sites. The lead's field-sync
+> phase-slope step is **+89.1 to +89.2 ns/s** hour-adjacent on 10-09 (`2026-10-11-pn511-station-rates-and-unwrap-alias.md`, 1c0a3dc).
+> **Carrier and symbol clock therefore step by the same amount to ~0.1 ppb**, which is much stronger evidence that they share one
+> reference than result 3 gave. The ~94 ppb from `station_rate_ppb` cluster medians is the outlier; it is ε-scaled per session and
+> plausibly carries the same hourly ε wander *(inferred, not tested)*. The two-state finding, the 99.6 % same-state agreement and the
+> consequences below are unaffected; read "~96 ppb" in the title and "~50 Hz" below as **89.1 ppb / 47.2 Hz**.
+> *Side finding, same differential:* **ch33's pilot stepped ~−21.7 ppb around 10-08 13–14Z at BOTH sites** (ch19 − ch33 −244.3 → −222.6
+> ppb at NewHat, −243.5 → −222.1 at MadHat, flat on either side). **ch33's field clock stepped with it:** the lead's hourly phase-slope rate
+> reads +1.1 ns/s 10-08 04–13Z and +22.7 from 14Z at both sites (y sign), i.e. **−21.6 ppb** in carrier sign at the same hour (a670f3c on main).
+> So ch33's carrier and symbol clock also share a reference that stepped, a separate event from ch24's 10-08 08–09Z switch.
+
 **2026-10-11, from bbgld's pn511 logs 2026-10-08 21:00Z → 2026-10-11 ~02:20Z.** Survey (measuring agent). Confidence **measured** unless marked.
 Prompted by the lead's finding (`2026-10-11-fob0-fob1-common-view-deviations.md`) that FoB0 and FoB1 time "different ch24 clocks"
 (drift +13.2 vs −9.8 ns/s) while ch19 and ch33 are common; Bob asked whether licensing reconciles it.
