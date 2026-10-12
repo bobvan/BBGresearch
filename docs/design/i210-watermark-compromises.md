@@ -48,7 +48,7 @@ only for error that **moves with the PHC's frequency adjustment (adj) and surviv
 | 11 | fit grid 2× PEROUT at HF, PEROUT at UHF | effort | from the forced 50 % duty, not the sawtooth | Caleb |
 | 12 | PN511 and the comb | none from placement | PN511 is a 5.4 MHz correlation; NANO1's comb masking PN511 at gain 40.2 (10-05) was comb **level** against headroom, which A2 at the same drive would repeat [D] | Survey |
 | 13 | AM/MF | negligible | M_c ≈ 0.008 at 1 MHz, satellites ~−40 dB; the AM issue is line-on-raster coincidence, a grid choice (`2026-09-22-am-comb-coincidence.md`) | Survey |
-| 14 | LF frozen tick at adj ≈ 0 | moot | ≤ ±1.4 ns unobservable bias, but only for a PHC-clocked ADC; the LF receiver is bought and free-running (arm B) | lead |
+| 14 | LF frozen tick at adj ≈ 0 | moot | ≤ ±1.4 ns unobservable bias, but only for a PHC-clocked ADC; the LF receiver is bought and free-running (arm B) | `lf-sdr-poc-tests.md` LF-3, quoted by the lead |
 
 **The effort column is large** (the lead): the 8-vs-16 ns tick question took eight amendments; the 800 Hz sideband went
 through three reversals in a day; a mask hard-coded at ±8 kHz covered no satellite at all at adj +27 ppm.
@@ -143,9 +143,20 @@ Under GNSS discipline adj ≈ −ε_XO, so the operating f_sb is set by **the do
     far the RTL2832 tolerates its clock off 28.8 MHz [A] (Hardy).
   - In holdover adj freezes, the TCXO and Si5351 move together, and f_sb tracks ε_XO at 28.8 Hz/ppm.
 
-**Design consequence for HAT item 2 (Hardy) [D]:** park the TCXO at **+1.5 to +2 ppm**. That is Survey's preferred
-window and still clear of Caleb's crowded regime (abs < ~1 ppm). If the Si5351 option is fitted, use a positive δ.
-To be written into item 2 once the lead and Caleb have read this.
+**Design consequence for HAT item 2 (Hardy) [D], amended at the lead's review:**
+- **Sign: the TCXO's own error is what gets parked.** A TCXO running ε_XO = +2 ppm fast is servoed with
+  adj ≈ −2 ppm (adj ≈ −ε_XO). Survey's clearances and Caleb's crowding edge are symmetric in adj, so the sign does not
+  move them; Caleb's Si5351 rule, written in ε, reads: δ with the same sign as ε_XO, giving f_sb ≈ 28.8 MHz ·
+  abs(ε_XO + δ).
+- **Requirement: ε_XO ∈ [+1, +3] ppm over the clock's life**, i.e. adj ≈ −1 to −3 ppm. That stays above Caleb's
+  ~1 ppm crowding edge and below Survey's ±4 ppm near-collision. Survey's best window (abs(adj) ≤ 2 ppm) is inside it;
+  the 2–3 ppm end costs pilot clearance (weak-channel availability, not time).
+- **Holdability [A, until a part is chosen]:** a stock 25.000 MHz TCXO's initial tolerance (of order ±1–2 ppm), plus
+  solder shift and aging, is wider than that window. Two ways to hold it:
+  1. a **custom nominal** (e.g. 25.00005 MHz, +2 ppm) on a tight-tolerance TCXO, if one with ≤ ±0.5 ppm initial plus
+     life aging inside ±1 ppm exists at our quantity;
+  2. a **VCTCXO trimmed at commissioning** by a DAC on the HAT, and re-trimmed if bbgld sees adj leave the window.
+  The part search decides which. Neither is written into item 2 until Caleb has also read this.
 
 ## Q4. A tick-clean 31.25 kHz comb: worse (all three)
 
