@@ -78,6 +78,17 @@ around every peak (`fields.c64`), so any estimator can be rerun offline. Survey'
 fell to 0.0017 in the difference. It also showed field-only excursions with the pilot smooth: two 15 s episodes at
 420–510 ns sd, detection σ unchanged.
 
+**run2's first 168 s (Survey, 2026-10-12): the interpolation bias is gone, and the remaining scatter is peak-hopping.** In
+calm 5 s windows the code-minus-carrier median is flat across fractional-sample deciles (70–85 ns, ±8 ns). The field
+detector, though, picks between correlation peaks about 2 samples (~1.05 µs) apart. Measured against a running median,
+6063 fields fall within ±100 ns, 558 at −1000 to −1100 ns and 310 at +1000 to +1100 ns, with nothing in between. This
+comes in ~15 s episodes and accounts for most of the 402 ns per-field sd. The lags kept in `fields.c64` show the competing
+peaks directly. **Cause open.** The band-limited PN511 template's own autocorrelation reaches only 0.15 at ±2 samples
+(lags −4..+4: 0.08 0.10 0.15 0.50 1.00 0.50 0.15 0.10 0.08), against 0.37–0.95 observed, so the template's mask does not
+make this structure. Still untested: the *received* passband (dongle IF response × the channel's spectrum) and multipath.
+**Fix:** choose the peak nearest the predicted position, gated by the pilot flywheel, rather than the argmax. run2 is
+reclassified offline from `fields.c64`, which keeps ±8 lags; the live gate goes into run3.
+
 **What run1 cannot do: tie to the PHC.** Measured on BBG0 at UHF, read-only:
 - **Comb absent.** The 32 kHz fold scores 0.3–1.0 dB, flat across rival grids, against +25.0 dB at a 30.048 MHz control.
 - **PPS absent.** Folded at the half-second the fields measure, it scores 4.6σ, against 4.4/5.4/4.3σ for wrong-period
