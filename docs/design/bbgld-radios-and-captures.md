@@ -311,3 +311,42 @@ the station-train phase mod 15.625 µs). On BBG3 with the TV antenna it detected
 6.0–8.1σ at UHF gain 43.9; 8-VSB plateau only +0.4…+2.5 dB above the out-of-channel floor, pilot visible at +25 dB) —
 against 14–17σ on NANO1 with the same antenna in run11. Whether BBG3 is weak at UHF or the chain is at fault is asked of
 Survey's run12b data; the arm is NOT deployed until a receiver on MadHat detects field sync.
+
+## 12 · Step 1: bbgld owns every radio and may take any of them back (Bob, 2026-10-12)
+
+**Decision (Bob).** Step 0's loosely coordinated scheduling (radiolock, release-on-request) suited confirming the
+foundational requirements. In Step 1 the clocks run time transfer continuously, so on a **production BBG clock bbgld owns
+every radio and has preemptive authority**: when it lends a radio for low-priority work and then needs it, because GNSS is
+lost, it takes it back at once. Non-preemptible tools may still run on hosts that are not production clocks, never on one
+that is.
+
+**Mechanism (implemented on `feature/bbgld-preemption`; selftest N fires every branch).**
+- **Low-priority work is allowed only in `lease_modes`** (policy, default `LOCKED`, `CALIBRATING`). Low priority means
+  schedule items of `preempt_classes` (default `survey`, `research`, `calibration`) and every lease.
+- **On leaving those modes, running low-priority items are stopped.** A per-tune item stops after the capture in flight; a
+  session (`seq`) or a capture over 2 s is cut by restarting the worker. A preempted cycle does not count as done, and the
+  placer does not re-place such items until the mode allows them again. Arm items are untouched.
+- **A release is a lease.** `bbgldctl lease <radio> --for S --who X -- <command>` releases the radio, runs the command in
+  its own process group, registers its pid, and reopens the radio when it exits. bbgld **revokes** a lease at its deadline
+  or the moment the mode leaves `lease_modes`. It sends SIGTERM to the lessee's group and to whichever pid holds the
+  radiolock, sends SIGKILL after `revoke_grace_s` (default 3 s), and reopens the worker once the lock is free.
+  `bbgldctl revoke <radio>` does the same by hand.
+- **A non-preemptible lease is refused while policy `production` is true** (the default). A host that is not a BBG clock
+  sets it false.
+- **All of it is LOUD:** `revoked` and `preempted` events, with the pids and the reason.
+- **Measured in the selftest (fake workers, real flock, real signals):**
+  - a lessee that obeys SIGTERM is gone and the radio reopened 0.10 s after LOCKED→HOLDOVER;
+  - one that ignores SIGTERM is SIGKILLed and the radio reopened at 1.11 s with a 1 s grace;
+  - a running survey item is stopped 0.02 s after the transition, while an arm item keeps being placed.
+- **Two bugs the selftest found on its first run:**
+  - an exited-but-unreaped lessee (a zombie) still answers `kill(pid, 0)`, so it read as alive and drew a needless SIGKILL;
+  - a closed worker's late `ready` line, arriving after a release, flipped the lent radio back to `ready`. In production
+    the placer would then have reopened a radio a lessee held.
+
+**What a lessee must accept:** it can be killed at any moment and must leave usable output when it is. contobs does: its
+outputs are line-flushed, and its reader subprocess is in the same group.
+
+**Not yet:** the time from losing GNSS to the executive entering HOLDOVER (`holdover_after_s`) adds to the revoke time, and
+only an outage window (`bbgldctl gnss observe-only`, as `ttcampaign` uses) measures the whole path on a live clock.
+Continuous observation as bbgld's own production radio, rather than a lease, is the larger change and is Bob's decision
+(`continuous-observation.md`, *Architecture*).

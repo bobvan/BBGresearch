@@ -236,6 +236,15 @@ DEFAULT_POLICY = {
     "recover_floor_ns": 20.0,                     # floor on the innovation sigma for the RECOVERING check
     "acquire_done_bias_sd_ns": 50.0,              # a SoOP arm counts as warm below this
     "steady_without_arms_s": 600.0,               # with NO SoOP arms declared, GNSS good this long = STEADY
+    # PREEMPTION (Bob, 2026-10-12): in Step 1 bbgld OWNS every radio on a production clock and may take any of them back.
+    # Low-priority work -- schedule items of preempt_classes, and every lease (a released radio) -- is allowed only in
+    # lease_modes; on leaving them, running low-priority items are stopped and every lease is REVOKED (the lessee's process
+    # group gets SIGTERM, then SIGKILL after revoke_grace_s) and the radio reopened for the arms.  On a production host a
+    # non-preemptible lease is refused; set production false on a host that is not a BBG clock.
+    "lease_modes": ["LOCKED", "CALIBRATING"],
+    "preempt_classes": ["survey", "research", "calibration"],
+    "revoke_grace_s": 3.0,
+    "production": True,
 }
 
 
@@ -260,6 +269,7 @@ class Executive:
             p = json.load(f)
         if "steer_in" in p: p["steer_in"] = [to_mode(x) for x in p["steer_in"]]
         if "survey_weight" in p: p["survey_weight"] = {to_mode(k): v for k, v in p["survey_weight"].items()}
+        if "lease_modes" in p: p["lease_modes"] = [to_mode(x) for x in p["lease_modes"]]
         self.policy = {**DEFAULT_POLICY, **p}; self._pol_mtime = mt
         log(f"executive: policy reloaded from {self.policy_path}: {sorted(p)}")
         if p.get("kf_q_freq") is not None:
@@ -357,9 +367,13 @@ class Executive:
     def survey_weight(self):
         return float(self.policy["survey_weight"].get(self.mode, 0.0))
 
+    def leases_allowed(self):
+        """Low-priority radio work (preempt_classes items, leases) is allowed only in these modes (Bob, 2026-10-12)."""
+        return self.mode in self.policy["lease_modes"]
+
     def snapshot(self):
         return {"name": self.mode, "since": self.since, "reason": self.reason,
-                "survey_weight": self.survey_weight(), "steer_allowed": self.may_steer()}
+                "survey_weight": self.survey_weight(), "steer_allowed": self.may_steer(), "leases_allowed": self.leases_allowed()}
 
 
 # ---------------------------------------------------------------- steering (opt-in) and its guard
@@ -946,9 +960,54 @@ class Schedule:
         ph = EXEC[0].mode if EXEC[0] is not None else None
         c = [it for it in self.items.values() if it.enabled and it.running_on is None and it.next_start is not None
              and it.next_start <= now and it.fits(radio) and it.budget_left(now) > 0
-             and (not it.modes or ph in it.modes)]
+             and (not it.modes or ph in it.modes) and not _preemptible_now(it)]
         c.sort(key=lambda it: (-it.priority, it.next_start))
         return c
+
+
+def _low_allowed():
+    ex = EXEC[0]
+    return True if ex is None else ex.leases_allowed()
+
+
+def _preemptible_now(it):
+    """True when `it` is low-priority work that the executive's mode does not currently allow (Bob, 2026-10-12)."""
+    ex = EXEC[0]
+    if ex is None: return False
+    return (it.cls in ex.policy.get("preempt_classes", ())) and not ex.leases_allowed()
+
+
+def lock_holder(path):
+    """Who holds the radiolock flock at `path`: None if nobody (we could take it, and drop it at once), else the holder
+    record's dict (radiolock writes who/pid/host/since into the lock file).  Read-only apart from that probe."""
+    import fcntl
+    if not path or not os.path.exists(path): return None          # never CREATE a lock file just to look
+    try: f = open(path, "r")
+    except OSError: return None
+    try:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except (BlockingIOError, OSError):
+            try:
+                f.seek(0); return json.load(f) or {"pid": None}
+            except ValueError:
+                return {"pid": None}
+        fcntl.flock(f, fcntl.LOCK_UN); return None
+    finally:
+        f.close()
+
+
+def _signal_group(pid, sig):
+    """Signal `pid`'s process group (a lessee's reader subprocess goes with it), never bbgld's own group or pid 1."""
+    import signal as _s
+    if not pid or pid <= 1 or pid == os.getpid(): return False
+    try:
+        g = os.getpgid(pid)
+        if g == os.getpgid(0): os.kill(pid, sig)
+        else: os.killpg(g, sig)
+        return True
+    except ProcessLookupError:
+        return False
 
 
 class RadioManager:
@@ -965,7 +1024,10 @@ class RadioManager:
                               "serial": n.split("-", 1)[1] if "-" in n else n, "state": "starting", "worker": None,
                               "item": None, "tune": None, "gain": None, "last_capture_t": None, "opens": 0, "wedges": 0,
                               "restarts": 0, "captures": 0, "released_until": None, "released_by": None, "run": None,
-                              "pending": None, "last_error": None, "absent_retry_at": 0.0}
+                              "pending": None, "last_error": None, "absent_retry_at": 0.0,
+                              "lock_path": (os.path.join(os.environ.get("RADIO_LOCK_DIR", os.path.expanduser("~")), dev["lock"])
+                                            if dev.get("lock") else None),
+                              "lessee_pid": None, "lease_preemptible": True, "revoke": None}
         self.acct = collections.deque()   # (t_end, radio, cls, secs)
         self.retain = []                  # (expire_t, iq_path)
         self._next_sweep = 0.0
@@ -1009,6 +1071,8 @@ class RadioManager:
     def _event(self, r, ev):
         k = ev.get("ev")
         with self._lock:
+            if r["state"] in ("released", "revoking") and k in ("ready", "absent"):
+                return      # a closed worker's late line must not un-lend the radio (selftest N, 2026-10-12: release during start)
             if k == "ready":
                 r["state"] = "ready"; r["opens"] += 1; r["last_error"] = None
                 self._emit({"radio": r["name"], "event": "ready", "t": time.time()})
@@ -1041,6 +1105,10 @@ class RadioManager:
             if o is not None and not self.server.conns.get(o, {}).get("subscribe"):
                 self.server.emit(cap, only=o)                       # requester that did not subscribe: direct, once
         if run is None: return
+        if run.get("preempt"):
+            it = run["item"]; it.running_on = None; it.next_start = time.time() + 5.0
+            r["run"] = None; r["item"] = None; r["tune"] = None; r["state"] = "ready"
+            return
         run["i"] += 1
         if run["i"] < len(run["tunes"]):
             self._send_capture(r, run)
@@ -1117,10 +1185,19 @@ class RadioManager:
         now = time.time() if now is None else now
         self.schedule.reload()
         with self._lock:
+            low_ok = _low_allowed()
             for r in self.radios.values():
+                if r["state"] == "revoking":
+                    self._revoke_step(r, now); continue
                 if r["state"] == "released":
-                    if r["released_until"] is not None and now >= r["released_until"]:
-                        self.reopen(r["name"], "deadline")
+                    if not low_ok and r["lease_preemptible"]:
+                        self.revoke(r["name"], f"mode {EXEC[0].mode}: low-priority work not allowed", now)
+                    elif r["released_until"] is not None and now >= r["released_until"]:
+                        self.revoke(r["name"], "lease deadline", now)
+                    continue
+                run = r.get("run")
+                if run is not None and not run.get("preempt") and _preemptible_now(run["item"]):
+                    self.preempt_run(r, f"mode {EXEC[0].mode}", now)
                     continue
                 if r["worker"] is None or r["state"] == "faulted":
                     if r["state"] == "faulted": r["restarts"] += 1
@@ -1214,21 +1291,99 @@ class RadioManager:
                 except Exception: pass
         self._abandon(r); r["worker"] = None
 
-    def release(self, name, for_s, who):
+    def release(self, name, for_s, who, pid=None, preemptible=True):
+        """A LEASE (Bob, 2026-10-12): the radio is lent, never given.  It is revoked at its deadline and whenever the mode
+        leaves lease_modes; revocation signals the lessee's process group (`pid`, else whoever holds the radiolock)."""
         with self._lock:
             r = self.radios.get(name)
             if r is None: return {"ok": False, "error": f"unknown radio {name}"}
+            ex = EXEC[0]
+            if not preemptible and (ex is None or ex.policy.get("production", True)):
+                return {"ok": False, "error": "refused: this host is a production BBG clock -- every lease is preemptible "
+                                              "(set policy production false on a host that is not a BBG clock)"}
+            if not _low_allowed():
+                return {"ok": False, "error": f"refused: mode {ex.mode} does not allow leases ({ex.policy['lease_modes']})"}
+            if r["state"] in ("released", "revoking"):
+                return {"ok": False, "error": f"{name} is already {r['state']} (to {r['released_by']})"}
             self._close_worker(r)
             r["state"] = "released"; r["released_until"] = time.time() + float(for_s); r["released_by"] = who
-            ev = {"radio": name, "event": "released", "by": who, "until": r["released_until"], "t": time.time()}
+            r["lessee_pid"] = int(pid) if pid else None; r["lease_preemptible"] = bool(preemptible); r["revoke"] = None
+            ev = {"radio": name, "event": "released", "by": who, "until": r["released_until"], "t": time.time(),
+                  "pid": r["lessee_pid"], "preemptible": r["lease_preemptible"]}
             log(f"radio {name}: RELEASED to {who} until {time.strftime('%H:%M:%SZ', time.gmtime(r['released_until']))} -- lock dropped, worker closed")
             self._emit(ev); return {"ok": True, **ev}
+
+    def lessee(self, name, pid):
+        """Register the lessee's pid after it is spawned (bbgldctl lease does this)."""
+        with self._lock:
+            r = self.radios.get(name)
+            if r is None or r["state"] != "released": return {"ok": False, "error": f"{name} is not released"}
+            r["lessee_pid"] = int(pid); return {"ok": True, "radio": name, "pid": r["lessee_pid"]}
+
+    def revoke(self, name, why, now=None):
+        """Take a lent radio back NOW: SIGTERM the lessee's group (and the lock holder's, if different), SIGKILL after
+        revoke_grace_s, reopen the worker once the radiolock is free.  LOUD."""
+        import signal as _s
+        now = time.time() if now is None else now
+        with self._lock:
+            r = self.radios.get(name)
+            if r is None or r["state"] not in ("released", "revoking"): return {"ok": False, "error": f"{name} is not lent"}
+            pids = {p for p in (r["lessee_pid"], (lock_holder(r["lock_path"]) or {}).get("pid") if r["lock_path"] else None)
+                    if p and p != os.getpid()}
+            sent = [p for p in pids if _signal_group(p, _s.SIGTERM)]
+            r["state"] = "revoking"; r["revoke"] = {"t": now, "why": why, "pids": sorted(pids), "killed": False}
+            ev = {"radio": name, "event": "revoked", "from": r["released_by"], "why": why, "pids": sorted(pids),
+                  "sigterm": sent, "t": now}
+            log(f"radio {name}: REVOKED from {r['released_by']} ({why}) -- SIGTERM to {sent or 'nobody'}")
+            self._emit(ev)
+            self._revoke_step(r, now)
+            return {"ok": True, **ev}
+
+    def _revoke_step(self, r, now):
+        import signal as _s
+        rv = r["revoke"]; grace = float(EXEC[0].policy.get("revoke_grace_s", 3.0)) if EXEC[0] else 3.0
+        alive = [p for p in rv["pids"] if _pid_alive(p)]
+        held = lock_holder(r["lock_path"]) if r["lock_path"] else None
+        if not alive and held is None:
+            dt = now - rv["t"]; r["revoke"] = None
+            self.reopen(r["name"], f"revoked after {dt:.1f} s ({rv['why']})"); return
+        if now - rv["t"] >= grace and not rv["killed"]:
+            for p in set(alive) | ({held.get("pid")} if held and held.get("pid") else set()):
+                _signal_group(p, _s.SIGKILL)
+            rv["killed"] = True; log(f"radio {r['name']}: lessee still alive after {grace:.0f} s -- SIGKILL")
+        elif now - rv["t"] >= grace + 10 and not rv.get("stuck"):
+            rv["stuck"] = True; r["last_error"] = f"revoke stuck: alive {alive}, lock held by {held}"
+            log(f"radio {r['name']}: REVOKE STUCK -- {r['last_error']}")
+
+    def preempt_run(self, r, why, now=None):
+        """Stop a running low-priority item.  A per-tune item stops after the capture in flight (bounded by its nsamp,
+        <= ~2 s); a session (seq) or a long capture is cut by restarting the worker.  LOUD."""
+        now = time.time() if now is None else now
+        run = r["run"]; it = run["item"]
+        cmd_s = (it.nsamp / it.rate_hz) if it.rate_hz else 0.0
+        ev = {"radio": r["name"], "event": "preempted", "item": it.id, "cls": it.cls, "why": why, "t": now}
+        log(f"radio {r['name']}: PREEMPTED {it.cls} item {it.id} ({why})"); self._emit(ev)
+        if not it.seq and r["pending"] is None:
+            self._abandon(r); r["state"] = "ready"                  # between captures: nothing in flight
+        elif not it.seq and cmd_s <= 2.0:
+            run["preempt"] = True                                   # finish the capture in flight, send no more
+        else:
+            w = r.get("worker")
+            if w is not None:
+                try: w.terminate(); w.wait(timeout=2)
+                except Exception:
+                    try: w.kill()
+                    except Exception: pass
+            self._abandon(r); r["worker"] = None; r["state"] = "starting"
 
     def reopen(self, name, who="ctl"):
         with self._lock:
             r = self.radios.get(name)
             if r is None: return {"ok": False, "error": f"unknown radio {name}"}
+            if r["state"] not in ("released", "revoking"):
+                return {"ok": True, "radio": name, "event": "noop", "note": f"{name} is {r['state']}, not lent"}
             r["state"] = "starting"; r["released_until"] = None; r["released_by"] = None
+            r["lessee_pid"] = None; r["revoke"] = None
             self.spawn(r)
             ev = {"radio": name, "event": "reopened", "by": who, "t": time.time()}
             log(f"radio {name}: reopened ({who})"); self._emit(ev); return {"ok": True, **ev}
@@ -1251,7 +1406,10 @@ class RadioManager:
     def ctl(self, c):
         op = c.get("op")
         if op == "status": return {"ok": True, "radios": self.snapshot_radios(), "schedule": self.snapshot_schedule(), "accounting": self.snapshot_accounting()}
-        if op == "release": return self.release(c.get("radio"), c.get("for_s", 1800), c.get("who", "?"))
+        if op == "release": return self.release(c.get("radio"), c.get("for_s", 1800), c.get("who", "?"), c.get("pid"),
+                                                c.get("preemptible", True))
+        if op == "lessee": return self.lessee(c.get("radio"), c.get("pid"))
+        if op == "revoke": return self.revoke(c.get("radio"), f"ctl ({c.get('who', '?')})")
         if op == "reopen": return self.reopen(c.get("radio"), c.get("who", "ctl"))
         return {"ok": False, "error": f"unknown op {op}"}
 
@@ -1267,6 +1425,7 @@ class RadioManager:
                         "last_capture_age_s": None if r["last_capture_t"] is None else now - r["last_capture_t"],
                         "opens": r["opens"], "wedges": r["wedges"], "restarts": r["restarts"], "captures": r["captures"],
                         "released_until": r["released_until"], "released_by": r["released_by"], "note": r["last_error"],
+                        "lessee_pid": r["lessee_pid"], "revoke": r["revoke"],
                         "direct_branch": r["direct_branch"], "hf_level": hf_level(r)})
         return out
 
@@ -1282,6 +1441,16 @@ class RadioManager:
             out.setdefault(r, {c: 0.0 for c in CLASSES})
             busy = sum(v for k, v in out[r].items() if k != "idle"); out[r]["idle"] = max(0.0, 3600.0 - busy)
         return out
+
+
+def _pid_alive(pid):
+    """A ZOMBIE is dead: an exited lessee whose parent has not reaped it yet still answers kill(0) (selftest N, 2026-10-12)."""
+    try: os.kill(pid, 0)
+    except ProcessLookupError: return False
+    except PermissionError: pass
+    try:
+        with open(f"/proc/{pid}/stat") as f: return f.read().rsplit(")", 1)[1].split()[0] != "Z"
+    except OSError: return False
 
 
 def _registry_devices(path=os.path.join(TOOLS, "radios.json")):
@@ -2562,6 +2731,59 @@ def _selftest_radios():
     while time.time() - t1 < 5 and mgr.radios["rtl-A"]["state"] != "ready": time.sleep(0.1)
     assert mgr.radios["rtl-A"]["state"] in ("ready", "busy") and mgr.events[-1]["event"] in ("reopened", "ready", "cycle_start")
     print("  L. release: worker closed, state released, placer skips it, event loud; reopen restores               PASS")
+    # N. PREEMPTION (Bob, 2026-10-12), each branch made to fire on a constructed case: a non-preemptible lease refused on a
+    #    production host; a lessee that obeys SIGTERM and one that IGNORES it (the SIGKILL path), both holding a real flock,
+    #    revoked the moment the mode leaves LOCKED and the radio reopened; a RUNNING survey item cut and not re-placed in
+    #    HOLDOVER, while an arm item is still placed.
+    import signal as _sig
+    ex_saved = EXEC[0]; exn = Executive(now=time.time()); exn.mode = "LOCKED"; exn.policy["revoke_grace_s"] = 1.0; EXEC[0] = exn
+    lp = os.path.join(d, ".radio-rtl-A.lock"); mgr.radios["rtl-A"]["lock_path"] = lp
+    t1 = time.time()
+    while time.time() - t1 < 5 and mgr.radios["rtl-A"]["state"] not in ("ready", "busy"): mgr.tick(); time.sleep(0.1)
+    while time.time() - t1 < 8 and mgr.radios["rtl-A"]["run"] is not None: mgr.tick(); time.sleep(0.05)
+    r = mgr.release("rtl-A", 60, "nt", preemptible=False); assert not r["ok"] and "production" in r["error"], r
+    holder = ("import fcntl,json,os,signal,sys,time\n"
+              "f=open(sys.argv[1],'a+'); fcntl.flock(f,fcntl.LOCK_EX); f.seek(0); f.truncate(); json.dump({'pid':os.getpid()},f); f.flush()\n"
+              "if sys.argv[2]=='ignore': signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+              "time.sleep(60)\n")
+    for how in ("obey", "ignore"):
+        exn.mode = "LOCKED"
+        r = mgr.release("rtl-A", 60, "nt-" + how); assert r["ok"], r
+        ch = _sp.Popen([sys.executable, "-c", holder, lp, how], start_new_session=True)
+        _ls = mgr.lessee("rtl-A", ch.pid); assert _ls["ok"], (_ls, mgr.radios["rtl-A"]["state"], list(mgr.events)[-4:])
+        t1 = time.time()
+        while time.time() - t1 < 3 and lock_holder(lp) is None: time.sleep(0.05)
+        assert lock_holder(lp) is not None, "constructed lessee never took the lock"
+        mgr.tick(); assert mgr.radios["rtl-A"]["state"] == "released", "a lease must survive while LOCKED"
+        exn.mode = "HOLDOVER"; t_out = time.time()
+        while time.time() - t_out < 6 and mgr.radios["rtl-A"]["state"] in ("released", "revoking"): mgr.tick(); time.sleep(0.05)
+        dt = time.time() - t_out
+        assert ch.poll() is not None, f"{how}: lessee still alive after revoke"
+        assert mgr.radios["rtl-A"]["state"] not in ("released", "revoking"), mgr.radios["rtl-A"]["state"]
+        assert any(e.get("event") == "revoked" and e.get("from") == "nt-" + how for e in mgr.events)
+        if how == "obey": assert dt < 1.0 and ch.returncode == -_sig.SIGTERM, (dt, ch.returncode)
+        else: assert 1.0 <= dt < 3.0 and ch.returncode == -_sig.SIGKILL, (dt, ch.returncode)
+        print(f"  N. lease revoked on LOCKED->HOLDOVER, lessee {'obeyed SIGTERM' if how == 'obey' else 'ignored SIGTERM, SIGKILLed'} "
+              f"in {dt:.2f} s, radio reopened          PASS")
+    exn.mode = "LOCKED"; mgr.radios["rtl-A"]["lock_path"] = None
+    mgr.schedule.items["surv"].enabled = False
+    surv = Item({"id": "survlong", "cls": "survey", "priority": 9, "period_s": 2, "grid_utc": False, "nsamp": 16384,
+                 "tunes": [{"label": f"t{k}", "fc_hz": 100e6 + k * 1e3} for k in range(3000)]})   # long enough to be caught running
+    surv.next_start = time.time(); mgr.schedule.add(surv); t1 = time.time()
+    while time.time() - t1 < 8 and surv.running_on is None: mgr.tick(); time.sleep(0.02)
+    assert surv.running_on is not None, "survey item never started while LOCKED"
+    exn.mode = "HOLDOVER"; t_out = time.time(); mgr.tick()
+    while time.time() - t_out < 4 and surv.running_on is not None: mgr.tick(); time.sleep(0.02)
+    dt_p = time.time() - t_out
+    assert surv.running_on is None and any(e.get("event") == "preempted" and e.get("item") == "survlong" for e in mgr.events)
+    assert surv.cycles == 0, "a preempted cycle must not count as done"
+    arm = Item({"id": "armx", "cls": "arm", "priority": 1, "period_s": 1, "grid_utc": False, "nsamp": 16384,
+                "tunes": [{"label": "c", "fc_hz": 100e6}]}); arm.next_start = time.time(); mgr.schedule.add(arm)
+    surv.next_start = time.time(); c0 = surv.cycles; t1 = time.time()
+    while time.time() - t1 < 6 and arm.cycles < 1: mgr.tick(); time.sleep(0.05)
+    assert arm.cycles >= 1 and surv.cycles == c0 and surv.running_on is None, (arm.cycles, surv.cycles, surv.running_on)
+    del mgr.schedule.items["armx"]; del mgr.schedule.items["survlong"]; mgr.schedule.items["surv"].enabled = True; EXEC[0] = ex_saved
+    print(f"  N. running survey item preempted {dt_p:.2f} s after LOCKED->HOLDOVER, not re-placed; an arm item still runs   PASS")
     # M. a request runs as a one-shot top-priority item and its captures are delivered to the requester's connection.
     sock = os.path.join(d, "s.sock"); srv = ObserverServer(sock, manager=mgr); mgr.server = srv; srv.start()
     c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); c.connect(sock); f = c.makefile("r")
