@@ -311,6 +311,70 @@ the injected watermark (comb and PPS enter at the same Wilkinson input), and Mad
 multipath from the watermark needs a follow-up run with no watermark. That run is a change notice and Bob's call.
 Run5's cross-site −0.013 already excludes the transmitter.
 
+### Result: COMMON, ρ5 = +0.999 (Survey, 2026-10-12) [M]
+
+**Run (the lead).** MadHat, 15:47:10–16:56:26Z, both contobs started in the same second under bbgld leases
+(`rtl-BBG2:12:…`, `rtl-NANO1:11:…`, returned 16:56:12/13Z, no revoke). Tool sha256 `db64b553…` for both.
+- ch33, fc 584,809,440 Hz, 2.048 MS/s, `--epoch-every 0`.
+- BBG2: gain 32.8 dB, crystal −3.151 ppm.
+- NANO1: gain 40.2 dB (its bbgld pn511 ch33 gain), crystal −0.456 ppm.
+- SDP0 `2 0`, SDP1 `2 1` (driver state).
+- ~171,000 fields per dongle; 0 suspect_drop rows.
+- Output: MadHat `~/contobs/wander1/`.
+
+**Exclusions, reported first.**
+- Both dongles dropped ~0.5 s at the SAME chunk (n0 32,505,856, ~16 s in). A simultaneous drop on two dongles points
+  host-side (USB or load). The first 16 s are excluded; 4,124 s were analysed.
+- The two series are two devices, not the index bug of 03:23Z: distinct crystals, gains and ADC levels.
+- A field-wrap bug in Survey's script was fixed before any ρ was read. With no retunes the run is one segment, and BBG2's
+  −3.15 ppm drifts 13 ms over it. run5's numbers are unchanged by the fix.
+
+**Consistency check FAILED, as pre-registered.** Each dongle reads 38–41 ns sd at τc 44 s, not run5's ~20 ns at ~5 s.
+The cause is the detrend span: one line over 4,124 s keeps the slow wander that run5's 300 s segments removed. With a
+300 s detrend it reads 28–32 ns at τc 9 s, which is run5's DAYTIME regime (13–15Z, 36–41 ns), not its night.
+
+**Result, by detrend span:**
+
+| detrend | ρ5 | ρ1 | sd BBG2 / NANO1, 5 s | sd(BBG2 − NANO1), 5 s |
+|---|---|---|---|---|
+| one span, 4,124 s (registered) | **+0.999** | +0.998 | 38.3 / 37.4 ns | 2.0 ns |
+| per 300 s (run5-matched) | +0.998 | +0.997 | 28.6 / 28.0 ns | 1.7 ns |
+| per 60 s | +0.998 | +0.996 | 19.4 / 19.1 ns | 1.4 ns |
+
+- Shifted-lag null: mean +0.045, sd 0.091, max +0.306.
+- 95 % CI: +0.998 to +0.999 (Bartlett N_eff 114).
+- **Verdict: COMMON under every span.** More than 99 % of the wander variance is shared between two receivers on one
+  Wilkinson.
+
+**What it means, within the registered scope.**
+- The wander is upstream of the split or in the shared host.
+- With run5's cross-site ρ ≈ 0, night and day, it is also SITE-LOCAL. The candidates are the antenna, feedline or local
+  multipath, the injected watermark, or MadHat's host environment.
+- Separating them needs a watermark-off run or a second antenna. Both are Bob's call and a change notice; neither is
+  requested yet.
+- It agrees with the peak-height result at MadHat (code tracks correlation-peak height, out of sample, at 21–25 ns/dB). A
+  channel effect before the split moves both peaks together.
+
+**The receivers' own contribution is the difference series:** 2.6 ns (1 s), 1.95 (5 s), 1.37 (30 s), 1.18 (60 s), 0.81
+(300 s), 0.62 ns (600 s). It averages more slowly than white, with a ~0.6–0.8 ns floor.
+
+**Consequences.**
+- **The cross-dongle tie is far better than predicted.** This is the fallback on Hardy's i210 page, Q2. Survey predicted
+  ~5 ns per 300 s tie if the wander were per-receiver; this pair measured 0.81 ns, because the common wander cancels. That
+  is measured on two dongles sharing one antenna through a Wilkinson, so wander does not limit a flex dongle on the
+  production dongle's antenna.
+- **Averaging within one site cannot remove the wander.** A flywheel or Hatch filter on a single site's observable
+  inherits it. It needs a second, independent observable: another site in common view (the wander is independent across
+  sites), another channel, or a physical model. The peak-height aid removes ~42–51 % at MadHat.
+
+**The 1 Hz SDP0-locked code step, measured in the same run (Caleb's test 3).** With one SDP0 driving both receivers:
+- BBG2 +0.36 ± 0.17 ns / +0.015 dB; NANO1 +0.31 ± 0.16 ns / +0.018 dB.
+- That is equal across 7.4 dB of gain and 8.4 dB of ADC level, so the step is PER-PATH, not per-receiver. A gain-dependent
+  mechanism is disfavoured at MadHat.
+- The step had read ~0 at 13–15Z in run5, and is back at the morning's sign, small, with no sign reversal.
+- Mechanism open. Survey's edge-timing test on run5's epoch raws (GNSS PPS on SDP2 at :000 vs SDP0 at +6.429 ms) is
+  next.
+
 ## run3 → run5: what broke and what changed
 
 - **The retune shift is known and discrete.** Every tuner retune loses exactly 2 samples: −981.8 ns per retune at
