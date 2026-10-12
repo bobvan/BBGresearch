@@ -41,6 +41,8 @@ def read_soc_temp_c():
     except Exception:
         return None
 
+ADJ_MAX_AGE_S = 120.0
+
 def read_adj_ppb(path):
     """The PHC's APPLIED frequency offset, in ppb, from the servo's own log -- the operating point the comb's
     sawtooth satellites are set by (f_m = 32000*frac(3906.25/(1+adj)), -125 Hz per +1 ppm), so a run that does
@@ -50,9 +52,32 @@ def read_adj_ppb(path):
     if not path:
         return None
     try:
+        if any(c in path for c in "*?["):                 # bbgld rotates extint-<start>.csv per (re)start: newest wins
+            import glob as _g
+            cands = sorted(_g.glob(path), key=os.path.getmtime)
+            if not cands: return None
+            path = cands[-1]
+        # STALE = BROKEN: a servo that was stopped leaves a log whose last row is a plausible adj forever (NewHat,
+        # 2026-10-05: tm2servo stopped 21:22Z, bbgld took the PHC, the old log kept answering). Refuse a tail older
+        # than ADJ_MAX_AGE_S rather than record it as the operating point.
+        if time.time() - os.path.getmtime(path) > ADJ_MAX_AGE_S:
+            return None
         with open(path, "rb") as fh:
             fh.seek(0, 2); fh.seek(max(0, fh.tell() - 8192)); tail = fh.read().decode("utf-8", "replace")
-        for line in reversed(tail.splitlines()):
+        lines = tail.splitlines()
+        hdr = None
+        with open(path, "r", errors="replace") as fh2:
+            first = fh2.readline()
+        if first.startswith("#") and "applied_ppb" in first:   # bbgld extint CSV: '# t_unix,phase_ns,...,applied_ppb,...'
+            hdr = [c.strip() for c in first.lstrip("# ").split()[0].split(",")]
+            k = hdr.index("applied_ppb")
+            for line in reversed(lines):
+                f = line.strip().split(",")
+                if len(f) == len(hdr) and not line.startswith("#"):
+                    try: return float(f[k])
+                    except ValueError: continue
+            return None
+        for line in reversed(lines):
             m = re.match(r"^\s*\d+\s+([-+]?\d+(?:\.\d+)?)\s+([-+]?\d+(?:\.\d+)?)\s*$", line)
             if m:
                 return float(m.group(2))
@@ -99,6 +124,14 @@ def plan(direct_branch, hf, lf=None):
     for f in (731, 739, 751, 875, 885, 930, 1955, 1975):
         P.append((f"cell/pager {f} MHz", f * 1e6, 0, False, "cell"))
     return P
+
+def kind_from_label(lab):
+    """Kind tag for a --tunes entry from its label, matching plan()'s tags; 'custom' when nothing matches."""
+    m = re.match(r"ATSC ch(\d+)$", lab)
+    if m: return f"atsc:{m.group(1)}"
+    for pre, k in (("LF", "lf"), ("MF", "mf"), ("HF", "hf"), ("FM", "fm"), ("VOR", "air"), ("NOAA", "noaa"), ("cell", "cell")):
+        if lab.startswith(pre): return k
+    return "custom"
 
 def analyse(x, fs, fc, kind, nfft=2048, dc_bins=3, ntop=10):
     """Welch PSD (Hann, 50% overlap-free segments), dB(P) = 10log10(mean |X|^2 / nfft). Returns the
@@ -231,6 +264,9 @@ def main():
     ap.add_argument("--nsamp", type=int, default=1 << 20)
     ap.add_argument("--period", type=float, default=240.0, help="seconds between cycle STARTS")
     ap.add_argument("--raw-every", type=int, default=10, help="keep raw for every tune on 1-in-N cycles")
+    ap.add_argument("--raw-phase", type=int, default=None, help="if set, a cycle keeps full raw when its UTC GRID SLOT "
+                    "int(round(t_start/period)) %% raw-every == raw-phase -- survives restarts and skipped slots, and pairs "
+                    "with bbgld's keep_every_k on another host (default: run-local cycle count)")
     ap.add_argument("--until", default=None, help="hard UTC deadline, e.g. 2026-09-27T12:15")
     ap.add_argument("--cycles", type=int, default=0)
     ap.add_argument("--out", required=True)
@@ -249,7 +285,11 @@ def main():
         for item in a.tunes.split(","):
             parts = [x.strip() for x in item.split("@")]
             lab, f = parts[0], float(parts[1]) * 1e6; d = int(parts[2]) if len(parts) > 2 else 0; keep = bool(int(parts[3])) if len(parts) > 3 else False
-            P.append((lab, f, d, keep, "custom"))
+            # kind: explicit 5th field, else inferred from the label so a --tunes plan gets the SAME per-capture analysis
+            # as the built-in one (an 'ATSC chNN' entry tagged 'custom' records NO pilot metrics -- found 2026-10-05 on
+            # BBG3's first light, where firstlight_check then reported '0 of 0 pilots' over 30 ATSC captures)
+            kind = parts[4] if len(parts) > 4 else kind_from_label(lab)
+            P.append((lab, f, d, keep, kind))
         assert len({x[1] for x in P}) == len(P), "duplicate tune frequencies in --tunes"
     if a.dry:
         for i, (lab, f, d, k, kind) in enumerate(P): print(f"{i:3d} {lab:22s} {f/1e6:10.4f} MHz direct={d} keep={k} {kind}")
@@ -288,6 +328,7 @@ def main():
         fh.write(json.dumps(meta) + "\n"); fh.flush()
         print(f"  {a.serial} is index {idx} of {ndev}; {len(P)} tunes; cycle every {a.period:.0f} s; until {a.until}; STOP={stopfile}", flush=True)
         cyc = 0; roundtrip_checked = False; dead_streak = 0
+        t0 = time.time()                                       # cycle grid anchor: cycles start at t0 + n*period
         handles = {}; opens = {}; reopens = {}                 # per direct-sampling branch: 0 (tuner) / 1 / 2
         while not stop["flag"]:
             if a.cycles and cyc >= a.cycles: stop["why"] = "cycles"; break
@@ -297,7 +338,11 @@ def main():
             if free < floor_bytes:
                 fh.write(json.dumps({"kind": "abort", "t": time.time(), "why": "disk", "free_bytes": free, "floor_bytes": floor_bytes}) + "\n")
                 stop["why"] = "disk floor"; break
-            t_next = time.time() + a.period
+            # next GRID tick after now, not now+period: a cycle that overruns (gain search, slow host) used to lock
+            # its overrun in as a permanent lag against a sibling host launched on the same boundary -- run12
+            # 2026-10-05, BBG0 +62..68 s and NESDR1 +15..21 s behind MadHat from cycle 2 on, tight within a cycle
+            slot = int(round(time.time() / a.period))           # UTC grid slot of this cycle's start
+            t_next = t0 + a.period * (int((time.time() - t0) // a.period) + 1)
             psds = {}
             for i, (lab, f, d, keep, kind) in enumerate(P):
                 if stop["flag"] or os.path.exists(stopfile): break
@@ -350,7 +395,7 @@ def main():
                         rec["clip_frac"] = float(np.mean((np.abs(x.real) >= 1.0) | (np.abs(x.imag) >= 1.0)))
                         s, db = analyse(x, float(r.rate), float(r.freq), kind)
                         rec.update(s); psds[str(i)] = db
-                        if keep or (cyc % a.raw_every == 0):
+                        if keep or ((slot % a.raw_every == a.raw_phase) if a.raw_phase is not None else (cyc % a.raw_every == 0)):
                             u = to_u8(x)
                             if not roundtrip_checked:
                                 assert roundtrip_exact(x), "u8 round trip not exact on live samples"

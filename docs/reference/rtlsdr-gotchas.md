@@ -25,6 +25,34 @@ Raspberry Pi 5 hosts on Raspberry Pi OS / Debian trixie, kernel 6.18, librtlsdr 
 | 10 | **A dead constant looks like a quiet band** | direct-sampling rms = peak = envelope median ≈ 0.7 LSB, ONE distinct ADC code; reads as "antenna-limited" or "nothing on the air" | an UNWIRED ADC branch — the signature alone separates nothing | only the FREQUENCY DEPENDENCE does: unwired is uniformly stuck across 0.5–14 MHz, a live branch changes code count with tune (`tools/adcsweep.py`, Caleb 2026-09-27). MEASURED: run1/run2 NESDR1 MF/HF rows were this and were read as antenna-limited for a day |
 | 11 | **A wedge after hours of tuner-mode cycling: captures return ZERO SAMPLES and reopening does not recover it** (re-keyed 2026-10-07; first written as "the R820T's PLL stops locking", see the correction) | `clean=false`, `forced_deadline=true` on every capture, 12 in a row, no reopen recovering it; the device still enumerates; no USB disconnect in the kernel log | unknown. **BBG0 (2026 Blog V3, R820T), NewHat/FoB1, 2026-10-06 17:36Z** after 5.6 h of continuous tuner-mode cycling (Survey's run13, 193 opens that day). **This is row 4's signature** (enumerates, answers control, delivers no samples, needs a power cycle) **at far fewer opens** than row 4's ~2,000–3,400, so open count alone does not predict it. BBG0 is the unit that wedged first on both row-4 nights too, so the UNIT stays a suspect. ⚠ **CORRECTION 2026-10-07 (Survey):** this row first named "`[R82XX] PLL not locked!` on every tune" as the signature. **That is ROUTINE on a healthy unit:** BBG0 printed it 1–3 times per open all day (385 lines over 193 opens), and again twice on the healthy first open after the power cycle. **It is not a discriminator; do not gate on it.** | **a real power cycle clears it, CONFIRMED:** NewHat cleanly shut down 01:53:50Z and power-cycled; BBG0's first open at 02:07:21Z (99 MHz, gain 29.7, 2.048 s) was clean with real signal (FM 98.70 MHz +28.7 dB over median, ADC peak 1.0). So it was a latched state, not a dead unit. **Detect it** by consecutive zero-sample captures that survive a reopen, then exit (same rule as `--dead-after`); never keep capturing |
 
+## Recovering a wedged dongle remotely — what works, what doesn't, and the one trap on NewHat
+
+*Added 2026-10-07 (Survey, at Bob's request, after BBG0's third silent-stream wedge).*
+
+**The signature** (row 4, and BBG0's 2026-10-06 lockout): captures return **zero samples** (`rep.clean = false`,
+`forced_deadline = true`) and keep doing so through close/reopen. The device still enumerates and there is no USB
+disconnect in the kernel log. ⚠ `[R82XX] PLL not locked!` is **not** the signature: the healthy BBG0 printed it 1–3 times
+on every open all day on 2026-10-06 (385 lines over 193 opens), and again on its clean first open after the power cycle.
+
+**Recovery ladder, cheapest first, with what is already known:**
+
+| step | how | status on this signature |
+|---|---|---|
+| close and reopen | `nightscan` does it automatically | **fails** — 24 reopens on 2026-10-06 |
+| USB device reset / re-enumeration | `usbreset <bus>/<dev>` (installed on NewHat), or unbind/bind | **fails** — tried on the row-4 wedges 2026-09-27/28 along with module removal and an xHCI reset |
+| cut VBUS to that one port | `uhubctl`, or `/sys/bus/usb/devices/<hub>/usbN-portM/disable` | **untested.** Pi 5 root hubs *advertise* per-port power switching (`wHubCharacteristic 0x0009`), but Raspberry Pi boards usually switch USB VBUS for all ports together whatever the descriptor says. **Test it first on a host with WIRED network** (MadHat, or NewHat at FoB0 on Ethernet), never on a host whose only link is USB |
+| power-cycle the host | clean `shutdown -h now`, then a remote power switch | **works** — BBG0 recovered on its first open, 2026-10-07 02:07Z (clean FM capture, +28.7 dB). Costs the PHC epoch and every other process on the host |
+
+**⚠ NewHat's only network link is USB Wi-Fi on the dongles' root hub.** `wlan0` is the `rtw88_8821cu` adapter on bus 3
+port 1, beside BBG0 on bus 3 port 2 (NESDR1 and the u-blox are on bus 1; both Ethernets are down; checked 2026-10-07). If
+VBUS turns out to be ganged, cutting power to BBG0's port takes the network with it and strands the host at a remote site.
+
+**What would actually fix it:**
+- **A powered USB hub with genuine per-port power switching** (a model on `uhubctl`'s supported list) between the Pi and the
+  dongles. Software can then power-cycle one dongle, and bbgld can do it automatically on N zero-sample captures. Worth
+  carrying into the node design: this wedge has now hit BBG0 three times.
+- **Taking the host's network off USB** (the Pi 5's built-in Wi-Fi, or Ethernet), so no USB action can strand a remote host.
+
 ## The one that cost the most, and why a list is not enough
 
 Item 4 was documented, fixed and persisted on MadHat on 2026-08-29, and the memory that carried it
