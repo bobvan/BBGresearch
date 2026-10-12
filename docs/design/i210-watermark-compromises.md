@@ -164,7 +164,15 @@ Under GNSS discipline adj ≈ −ε_XO, so the operating f_sb is set by **the do
   argument ≥ +1.5 ppm).
 - **Holdability [A, until a part is chosen]:** a stock TCXO's initial tolerance is of order ±1–2 ppm, so the ≤ 2 ppm
   life window means a tight-tolerance part. That is a part search, not a trim circuit.
-- Not written into item 2 until the lead has read this correction; it removes item 2's "park it off nominal" bullet.
+- **No servo, KF or step-policy reason for a non-zero adj** (the lead, 2026-10-12): the PI servo has no behavior that
+  changes near adj = 0, the KF does not carry absolute adj as a state, and the step rules act on phase error.
+- **Not a reason either way (the lead) [D]:** EXTTS samples the GNSS PPS on the 8 ns SYSTIM grid, whose phase walks
+  at the physical rate ε_XO (adj changes the counter's increments, not the sampling instants). The per-second
+  quantization dithers unless ε_XO is near a multiple of 8 ppb; within ~0.08 ppb of one (about 2 % of ε values, swept
+  transiently as temperature moves the TCXO) it freezes into a static bias of up to ±4 ns that the servo locks onto.
+  That depends on ε_XO mod 8 ppb, not on parking. It may explain part of the EXTTS-quantization-floor history;
+  unproven.
+- Written into HAT item 2 on 2026-10-12, replacing its "park it off nominal" bullet.
 
 > **Corrected 2026-10-12 (Caleb's review).** An earlier version of this section (8ba66a6, 8f806af) proposed parking the
 > TCXO at ε_XO = +1.5 to +2 ppm (then +1 to +3), "clear of Caleb's crowded regime". That misapplied Caleb's analysis:
