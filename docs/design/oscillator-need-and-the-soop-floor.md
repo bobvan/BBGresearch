@@ -211,7 +211,7 @@ NewHat's clock in its own right**, because it quiets the capture-load drive on t
        - NewHat NESDR1, 10-08 15Z → 10-09 16Z, n = 374. ch24−ch33 reads 4.0e-11 at 240 s, 2.2e-11 at 960 s and 1.2e-11
          at 1 h. Pairs with ch19 run 5–7e-11 and rise at 4 h.
        - MadHat NANO1, one feed only (10-08 21Z → 10-09 16Z): ch24−ch33 reads 1.3e-10 at 240 s, 6.8e-11 at 960 s and 3.5e-11 at 1 h.
-       - Survey's page, local and uncommitted at time of writing: `docs/measurements/2026-10-11-atsc-pilot-pair-stability-on-a-dongle.md`.
+       - Survey's page: `docs/measurements/2026-10-11-atsc-pilot-pair-stability-on-a-dongle.md` (commit c46d26d on `docs/run6`; tool `tools/pilot_pair_stability.py`).
        - If the two pilots are independent and comparable, each is ≲ 3e-11 at 240 s and ≲ 1e-11 at 1 h. A part common to
          both transmitters would hide in the difference.
      - **One dongle's absolute chain (what gen-1 delivers today):** BBG0 on MadHat, ch22 pilot, comb-corrected
