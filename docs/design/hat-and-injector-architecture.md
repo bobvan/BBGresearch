@@ -169,6 +169,11 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
    - ⚠ **Open:** an odd divider (÷5, ÷25) does not give 50 % duty from one edge. Duty matters to the δ / even-odd work, so
      the divider's final stage must be designed for duty (a both-edge or ÷2-last stage, while keeping N legal), not left to
      chance [D].
+   - *Resolved for ÷5, 2026-10-12 [D]:* clock the counter on **both** edges of SDP1 (64,000 edges/s) and toggle LF_COMB
+     every 5 edges, giving 6.4 kHz. Each output half-period is 5 SDP1 half-periods: 3 high + 2 low, then 2 high +
+     3 low. So the output's duty error is one SDP1 asymmetry δ in absolute time (~212 ps), no worse than the comb's
+     own. **Reset the counter synchronously on the PPS** so LF_COMB's phase is defined each second; otherwise a
+     free-running ÷5 has five possible phases and the one it lands on depends on power-up.
 5. **Hardware readback of both PEROUTs,** because sysfs keeps saying "armed" after an igb reset or a step [M]:
    - **SDP0 is already read back** by the GNSS receiver's EXTINT (TIM-TM2 timestamps it every second);
    - **SDP1** is divided to 1 Hz into **SDP3 (EXTTS1)**.
@@ -367,6 +372,40 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
    - each TIA output.
 
    The acceptance test steps every DSA and every pad footprint, because pads are claims until stepped.
+
+### Injector placement, the LF section, and assembly (Bob, 2026-10-12)
+
+1. **The injector board goes off the Pi HAT stack**, roughly where the SMA attenuators sat beside the Pi in the FoB1
+   NewHat clock. Reasons: signal isolation, and freedom in the enclosure build. It connects by the **one 2 × 8 ribbon**
+   plus the coax list below. Bob prefers fewer connectors, but signal quality comes first.
+2. **The LF ADC stays on the injector, next to the TIA; bits cross the ribbon, not microvolts** [D]. At the bench TIA's
+   ~101 kΩ, WWVB at an assumed 100 µV/m arrives as ~5 µV at the TIA output, and the noise floor that sets timing is
+   ~14 µV rms in 30 kHz. The total swing can reach a large fraction of a volt, but that is mostly the comb and AM. The
+   information sits at microvolts, so digital pickup on a Pi HAT, or ground-return current shared on a ribbon, would
+   compete with the floor and not with the peak. Gain is limited by AM headroom to roughly 20–30 dB more, which
+   leaves the floor at ~0.1–0.5 mV: still small next to what a HAT can couple in band [A].
+   - **Set the gain from measurement:** the floor ≥ 10 dB above the ADC's own noise, with headroom checked against the
+     worst interferer measured at the site. That is the LF bench clock's first test (`lf-tia-bench-build.md`).
+   - The new risk is the ADC's digital clocks near the RF legs: keep the ADC digital section in its own shield can.
+3. **An AM low-pass after the injection point** replaces the diagram's "anti-alias (corner ≫ 100 kHz)". It is a
+   4th-order low-pass at ~150 kHz (−44 dB at 530 kHz [D]), designed on the bench build first. It goes **after** the
+   summing node so the comb measures its delay; never between the rod and the TIA.
+4. **The LF section can be switched off** so its own noise and birdies can be heard by toggling it. There are two
+   controls, so a birdie can be traced to the part that makes it:
+   - **LF analog:** a load switch on the TIA/filter rails, from the injector's I²C expander.
+   - **LF ADC:** the ADC's local XO enable pin (arm B) from the expander, with the HAT stopping the ADC's serial clock.
+   - Both are on I²C, so no ribbon conductors are added.
+   - **RULE 2 applies to the off state:** with the LF section off, LF_COMB is **driven low** at the HAT buffer, never
+     released (`func=NONE` latches). An on/off comparison against an undefined comb is not a comparison.
+   - The unpowered TIA's inputs see only millivolts from the rod, below its input-diode conduction, so switching it
+     off with the rod connected is safe [D; confirm against the chosen op amp's abs-max].
+5. **A DNP SMA for the LF analog output** (after the low-pass), so the board can feed the LFRX, RSPduo or an audio ADC
+   while its own ADC is unproven. Bob does not wait for the board: LF bench work runs on the perfboard TIA
+   (`lf-tia-bench-build.md`), **single channel**. The prototype injector carries **two** channels.
+6. **Components on the top side only, on both boards** (Bob): it makes hotplate rework possible. The HAT's underside
+   faces the Pi anyway. The 46 % one-board area figure in `board-outline-and-enclosure.md` still counted the injector
+   circuitry, which has since left the HAT, so one-sided placement should fit; recheck it at layout. Shield cans go on
+   the top side.
 
 ### Two RTL-SDRs per clock (Bob, 2026-10-12)
 

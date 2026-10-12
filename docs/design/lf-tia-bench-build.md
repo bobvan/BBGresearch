@@ -136,8 +136,8 @@ Schematic: [`figures/lf-tia-bench.svg`](figures/lf-tia-bench.svg), with a PDF be
 | 1. Power, no rod, input open | TIA_OUT and OUT within ±50 mV of 0 V | fit the rod **without** C_b (shorted): the output must go to a rail. This demonstrates the DC-gain trap the C_b fixes |
 | 2. Dummy loop (7 mH inductor + 2 Ω) in place of the rod | OUT DC still ≈ 0; **no oscillation** (scope, 10 MHz span) | remove C_f: the stage should oscillate or ring visibly, proving the scope check can see instability |
 | 3. Injection | the 6.4 kHz (or 32 kHz) comb lines at OUT, at the level predicted from R_inj and the source amplitude ±1 dB | disconnect INJ: the lines must drop to the floor |
-| 5. U2 response (if fitted) | injection at 60 kHz and at 530 kHz–1.7 MHz from a signal generator through R_inj: within ±1 dB of the table above in band, and ≥ 40 dB down at 530 kHz | bypass U2 (jumper U1B pin 7 to R_o): the 530 kHz level must rise by ≥ 40 dB, proving the measurement can see the filter |
 | 4. Into the LFRX, rod connected | the LF floor rises above the dummy-loop floor (the rod hears something); AM-band level below the LFRX's clip at its DC-tuned check | — |
+| 5. U2 response (if fitted) | injection at 60 kHz and at 530 kHz–1.7 MHz from a signal generator through R_inj: within ±1 dB of the table above in band, and ≥ 40 dB down at 530 kHz | bypass U2 (jumper U1B pin 7 to R_o): the 530 kHz level must rise by ≥ 40 dB, proving the measurement can see the filter |
 
 LF-4 (delay vs temperature) and LF-5 (WWVB) then run as written in `lf-sdr-poc-tests.md`, through this board, with the
 X310 as truth.
