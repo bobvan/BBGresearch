@@ -10,7 +10,7 @@ retune and no gap, and reduces every second live to what the continuous-observat
   + fields.c64   and j0; fields.c64 keeps the 2*KL+1 complex correlation lags from j0, so any estimator can be rerun offline
   edges.jsonl    every PPS edge (2/s, SDP0 is a 50 % square): predicted global index; edges.f32 holds the |x|^2 window
   + edges.f32    of 2*WE samples around it, float32 -- edge timing is done OFFLINE from the windows
-  pilot.c64      the pilot mixed to DC by its NOMINAL baseband frequency and averaged over DEC samples: 2 kHz complex64,
+  pilot.c64      the pilot mixed to DC by its MEASURED baseband offset (meta pilot_mix_hz) and averaged over DEC samples: 4 kHz complex64,
                  contiguous from global sample 0 (Survey: >= 2 kHz keeps the 47 Hz ch24 step unaliased)
   chunks.jsonl   one row per CHUNK: global index, host time of its first buffer, ADC peak/rms, processing time, queue depth
   raw/           one CHUNK of raw uint8 IQ every RAW_EVERY chunks (retain a sample of the raw, always)
@@ -38,7 +38,7 @@ NBUF = 32                       # libusb buffers in flight (~2 s): absorbs the m
 CHUNK = 8 * BUFLEN // 2         # 1,048,576 samples, 0.512 s
 OV = 4096                       # overlap carried between chunks (correlator + edge windows)
 NF = 1 << 21                    # correlation FFT length >= CHUNK + OV + len(ref)
-DEC = 1024                      # pilot decimation: 2 kHz
+DEC = 512                       # pilot decimation: 4 kHz (run5; at 2 kHz a -3.3 ppm dongle put the pilot on the boxcar's first null -- Survey)
 W = 64                          # field search half-window, samples (31 us)
 EX = 6                          # lags either side of the peak excluded from the field's noise estimate
 KL = 8                          # complex correlation lags kept either side of each field peak (fields.c64)
@@ -51,6 +51,17 @@ RAW_EVERY = 1200                # ~10 min
 ACQ_S = 8.0                     # PPS acquisition fold length
 PPS_MIN_SIGMA = 8.0             # a 201-period x 64k-phase search reaches ~6-7 sigma on NOISE (two trials, 30 ppm apart)
 PPS_RETRY_S = 600.0             # back-off after a failed acquisition
+
+
+def pilot_offset(x, f0_nom, span=15e3):
+    """Where the pilot actually is at baseband: peak of a 2^20-point spectrum within +-span of the nominal offset.  A dongle
+    clock error eps moves it by ~-eps*f_pilot (BBG2: -3.31 ppm -> +1.93 kHz at 584 MHz), so mixing by the NOMINAL offset
+    loses it.  Returns (offset_hz, dB over the window median)."""
+    n = 1 << 20; X = np.abs(np.fft.fft(x[:n] * np.hanning(n).astype(np.float32))) ** 2; f = np.fft.fftfreq(n, 1 / FS)
+    w = np.abs(f - f0_nom) <= span; i = np.nonzero(w)[0][int(np.argmax(X[w]))]
+    y0, y1, y2 = np.log(X[i - 1] + 1e-30), np.log(X[i] + 1e-30), np.log(X[i + 1] + 1e-30); d = y0 - 2 * y1 + y2
+    di = 0.5 * (y0 - y2) / d if d else 0.0
+    return float(f[i] + di * FS / n), float(10 * np.log10(X[i] / np.median(X[w])))
 
 
 def subsample(c, j, K=8, up=64):
@@ -307,7 +318,45 @@ class Proc:
             for f in (*self.fh.values(), self.fp, self.fe, self.ff): f.flush()
 
 
+def _reader(idx, fc, gain, dq, cq):
+    """THE USB READER, IN ITS OWN PROCESS.  It does nothing but enqueue buffers and obey retune commands, so no processing
+    can starve it.  In run3 the ctypes callback shared a process with the processing; a large FFT in the epoch summary held
+    the GIL past the 2 s libusb queue and ~1.49 M samples were lost on NewHat (host time stepped +727 ms for good)."""
+    import rtldirect as R
+    signal.signal(signal.SIGINT, signal.SIG_IGN); signal.signal(signal.SIGTERM, signal.SIG_IGN)   # the parent stops us via cq
+    rx = R.Rtl(index=idx, rate=FS, freq=fc, gain=gain)
+    dq.put(("cond", time.time(), {"conditions": rx.conditions, "xtal_hz": rx.xtal_hz, "fc_rb": float(rx.freq)}))
+    st = {"short": 0, "n": 0}
+    def _cb(buf, blen, ctx):
+        st["n"] += 1
+        if blen != BUFLEN: st["short"] += 1
+        dq.put(("buf", time.time(), ctypes.string_at(buf, blen)))
+    cb = R.CB(_cb)
+    R._lib.rtlsdr_reset_buffer(rx.dev)
+    th = threading.Thread(target=lambda: R._lib.rtlsdr_read_async(rx.dev, cb, None, NBUF, BUFLEN), daemon=True); th.start()
+    try:
+        while True:
+            try: cmd = cq.get(timeout=0.5)
+            except queue.Empty:
+                if not th.is_alive(): dq.put(("dead", time.time(), {"callbacks": st["n"]})); break
+                continue
+            if cmd[0] == "stop": break
+            if cmd[0] == "tune":
+                _, f, g = cmd; n_before = st["n"]; t0 = time.time()
+                R._lib.rtlsdr_set_center_freq(rx.dev, int(f)); R._lib.rtlsdr_set_tuner_gain(rx.dev, int(round(g * 10)))
+                dq.put(("tuned", t0, {"callbacks_before": n_before, "short_total": st["short"], "dt_ms": round((time.time() - t0) * 1e3, 1),
+                                      "fc_readback": int(R._lib.rtlsdr_get_center_freq(rx.dev)),
+                                      "gain_readback_db": R._lib.rtlsdr_get_tuner_gain(rx.dev) / 10.0}))
+    finally:
+        for _ in range(50):
+            R._lib.rtlsdr_cancel_async(rx.dev); time.sleep(0.02)
+            if not th.is_alive(): break
+        th.join(2.0); rx.close()
+        dq.put(("closed", time.time(), {"callbacks": st["n"], "short": st["short"]}))
+
+
 def run(a):
+    import multiprocessing as mp
     import rtldirect as R
     from radiolock import radio
     pilot = P.channel_edge(a.chan) + P.PILOT_OFFSET; fc = pilot + 0.5e6
@@ -315,73 +364,99 @@ def run(a):
     if len(idx) != 1: sys.exit(f"serial {a.serial}: found at {idx}")
     os.makedirs(a.out, exist_ok=True)
     stop = threading.Event()
-    for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP): signal.signal(s, lambda *_: stop.set())
+    for s_ in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP): signal.signal(s_, lambda *_: stop.set())
     with radio("lead", f"contobs ch{a.chan} continuous", device=f"rtl-{a.serial}"):
-        rx = R.Rtl(index=idx[0], rate=FS, freq=fc, gain=a.gain)
-        fc_rb = float(rx.freq)
+        ctx = mp.get_context("fork"); dq = ctx.Queue(); cq = ctx.Queue()
+        rd = ctx.Process(target=_reader, args=(idx[0], fc, a.gain, dq, cq), daemon=True); rd.start()
+        kind, _, info = dq.get(timeout=20)
+        assert kind == "cond", kind
+        fc_rb = info["fc_rb"]
         pins = {}
         for p in ("SDP0", "SDP1", "SDP2", "SDP3"):
             try: pins[p] = open(f"/sys/class/ptp/ptp0/pins/{p}").read().split()
             except OSError: pass
         meta = {"tool": "contobs.py", "sha256": hashlib.sha256(open(__file__, "rb").read()).hexdigest(), "host": os.uname()[1],
-                "serial": a.serial, "chan": a.chan, "pilot_nominal_hz": pilot, "fc_req_hz": fc, **rx.conditions,
-                "xtal_hz": rx.xtal_hz, "gain_req_db": a.gain, "CHUNK": CHUNK, "DEC": DEC, "WE": WE, "OV": OV, "FS": FS,
+                "serial": a.serial, "chan": a.chan, "pilot_nominal_hz": pilot, "fc_req_hz": fc, **info["conditions"],
+                "xtal_hz": info["xtal_hz"], "gain_req_db": a.gain, "CHUNK": CHUNK, "DEC": DEC, "WE": WE, "OV": OV, "FS": FS, "NBUF": NBUF,
+                "reader": "separate process (run4+)",
                 "pins_driver_state": pins, "epoch": {"every_s": a.epoch_every, "hold_s": a.epoch_hold, "fc_hz": HF_FC, "gain_db": a.hf_gain},
                 "path_rule": "earliest candidate at acquisition, then nearest the prediction (assumed direct)", "start_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
         json.dump(meta, open(os.path.join(a.out, "meta.json"), "w"), indent=1)
         ref = P.reference(FS, fc_rb, pilot, [(fc_rb - pilot - 0.45 * FS, fc_rb - pilot + 0.45 * FS)])
-        pr = Proc(a.out, fc_rb, pilot, ref, uhf_pps=a.uhf_pps)
-        q = queue.Queue(); st = {"lens": set(), "short": 0}
-        def _cb(buf, blen, ctx):
-            if blen != BUFLEN: st["short"] += 1
-            q.put((time.time(), ctypes.string_at(buf, blen)))
-        cb = R.CB(_cb)
-        R._lib.rtlsdr_reset_buffer(rx.dev)
-        th = threading.Thread(target=lambda: R._lib.rtlsdr_read_async(rx.dev, cb, None, NBUF, BUFLEN), daemon=True); th.start()
+        first, t_first0 = [], None                                 # one chunk to find the pilot before choosing the mix
+        while sum(len(c) for c in first) < 2 * CHUNK:
+            kind, t, b = dq.get(timeout=20)
+            if kind != "buf" or t < time.time() - 1e9: continue
+            if t_first0 is None: t_first0 = t
+            first.append(b)
+        u0 = np.frombuffer(b"".join(first)[:2 * CHUNK], np.uint8).astype(np.float32)
+        x0 = ((u0[0::2] - 127.5) + 1j * (u0[1::2] - 127.5)).astype(np.complex64) / 127.5
+        f0_nom = pilot - fc_rb; f0_meas, f0_db = pilot_offset(x0, f0_nom)
+        meta.update(pilot_mix_hz=f0_meas, pilot_mix_nominal_hz=f0_nom, pilot_mix_db=round(f0_db, 1),
+                    dongle_eps_ppm_from_pilot=round(-(f0_meas - f0_nom) / pilot * 1e6, 3))
+        json.dump(meta, open(os.path.join(a.out, "meta.json"), "w"), indent=1)
+        if f0_db < 20: sys.exit(f"pilot not found: {f0_db:.1f} dB at {f0_meas:.1f} Hz (nominal {f0_nom:.1f})")
+        pr = Proc(a.out, fc_rb, fc_rb + f0_meas, ref, uhf_pps=a.uhf_pps)   # mix at the MEASURED pilot offset
+        pr.emit("events", {"ev": "pilot_mix", "f0_meas_hz": round(f0_meas, 2), "f0_nominal_hz": round(f0_nom, 2), "db": round(f0_db, 1)})
         t_end = time.time() + a.hours * 3600; t_settle = time.time() + 0.5
-        # HF EPOCHS (option 1, Bob 2026-10-12): every --epoch-every s retune to HF_FC for --epoch-hold s, where comb and PPS
-        # tie the sample count to the PHC.  The ADC clock never stops, so the sample count (and the field lock) carry across;
-        # the tuner LO re-locks, so the pilot's cycle count does NOT.  Which samples are which tune is read from the signal
-        # (Proc.classify), never from these wall-clock commands.
+        # HF EPOCHS (Bob 2026-10-12): every --epoch-every s retune to HF_FC for --epoch-hold s, where comb and PPS tie the sample
+        # count to the PHC.  The ADC clock keeps running, so the field lock carries across (the retunes shift the count ~-1 us
+        # each, measured per epoch); the tuner LO re-locks, so the pilot's cycle count does NOT.  Which samples are which tune
+        # is read from the stream POSITION (Proc.schedule/classify).
         ep_due = time.time() + a.epoch_first if a.epoch_every > 0 else float("inf"); ep_back = None
+        acc, t_first, t_ref = list(first), t_first0, None
+        t_settle = 0.0                                             # the settle was spent finding the pilot
+        res_hist, last_drop = [], -10 ** 9
         def retune(f, g, what):
-            lo = pr.n0 + sum(len(c) for c in acc) // 2 + q.qsize() * (BUFLEN // 2)    # consumed + queued in Python
-            R._lib.rtlsdr_set_center_freq(rx.dev, int(f)); R._lib.rtlsdr_set_tuner_gain(rx.dev, int(round(g * 10)))
+            lo = pr.n0 + sum(len(c) for c in acc) // 2 + dq.qsize() * (BUFLEN // 2)    # consumed + queued
+            cq.put(("tune", f, g))
             pr.schedule("hf" if what == "retune_hf" else "uhf", lo, lo + (NBUF + 2) * (BUFLEN // 2))   # + the libusb queue
-            pr.emit("events", {"ev": what, "t": round(time.time(), 3), "n0_consumed": pr.n0, "q": q.qsize(),
-                               "fc_readback": int(R._lib.rtlsdr_get_center_freq(rx.dev)), "gain_readback_db": R._lib.rtlsdr_get_tuner_gain(rx.dev) / 10.0})
-        acc, t_first, t_ref, last_res, short_seen = [], None, None, None, 0
+            pr.emit("events", {"ev": what, "t": round(time.time(), 3), "n0_consumed": pr.n0, "q": dq.qsize()})
         try:
             while not stop.is_set() and time.time() < t_end and not os.path.exists(os.path.join(a.out, "STOP")):
                 now = time.time()
                 if ep_back is None and now >= ep_due: retune(HF_FC, a.hf_gain, "retune_hf"); ep_back = now + a.epoch_hold
                 elif ep_back is not None and now >= ep_back:
                     retune(fc_rb, a.gain, "retune_uhf"); ep_back = None; ep_due = now + a.epoch_every
-                try: t, b = q.get(timeout=2.0)
+                try: kind, t, b = dq.get(timeout=2.0)
                 except queue.Empty:
-                    pr.emit("events", {"ev": "no_data_2s", "t": time.time()}); continue
+                    pr.emit("events", {"ev": "no_data_2s", "t": time.time(), "reader_alive": rd.is_alive()})
+                    if not rd.is_alive(): break
+                    continue
+                if kind != "buf":
+                    pr.emit("events", {"ev": "reader_" + kind, "t": round(t, 3), **b})
+                    if kind == "dead": break
+                    continue
                 if t < t_settle: continue
-                if st["short"] != short_seen:
-                    pr.emit("events", {"ev": "short_buffer", "t": t, "n": st["short"]}); short_seen = st["short"]
                 if not acc: t_first = t
                 acc.append(b)
                 if sum(len(c) for c in acc) < 2 * CHUNK: continue
-                raw = b"".join(acc); acc = []
-                if len(raw) != 2 * CHUNK:
-                    pr.emit("events", {"ev": "misaligned", "bytes": len(raw)}); raw = raw[:2 * CHUNK]
+                raw = b"".join(acc); acc = [raw[2 * CHUNK:]] if len(raw) > 2 * CHUNK else []   # CARRY any excess: trimming it
+                raw = raw[:2 * CHUNK]                                     # dropped a buffer at run5's start
                 u = np.frombuffer(raw, np.uint8).astype(np.float32)
                 x = ((u[0::2] - 127.5) + 1j * (u[1::2] - 127.5)).astype(np.complex64) / 127.5
+                # DROP DETECTOR: host time ahead of the sample count.  Delayed-then-bursting callbacks raise it TEMPORARILY;
+                # lost samples raise its FLOOR for good -- so compare the floor (min over 16 chunks) with the floor 16 chunks
+                # earlier.  run3's per-chunk step test fired 244 times on one loss, mostly on the catch-up burst.
                 if t_ref is None: t_ref = t_first - pr.n0 / FS
-                res = t_first - (t_ref + pr.n0 / FS)                     # host time ahead of the sample count
-                if last_res is not None and res - last_res > 0.020:
-                    pr.emit("events", {"ev": "suspect_drop", "n0": pr.n0, "step_ms": round((res - last_res) * 1e3, 1)})
-                last_res = res if last_res is None else min(res, last_res + 0.002)   # follow slow drift, keep steps visible
-                pr.chunk(x, t_first, q.qsize(), raw)
+                res_hist.append(t_first - (t_ref + pr.n0 / FS)); res_hist = res_hist[-32:]
+                ci = pr.n0 // CHUNK
+                if len(res_hist) == 32 and ci - last_drop > 32:
+                    jump = min(res_hist[16:]) - min(res_hist[:16])
+                    if jump > 0.020:
+                        pr.emit("events", {"ev": "drop", "n0": pr.n0, "ms": round(jump * 1e3, 1), "samples_est": int(round(jump * FS))})
+                        last_drop = ci
+                pr.chunk(x, t_first, dq.qsize(), raw)
         finally:
-            for _ in range(50):
-                R._lib.rtlsdr_cancel_async(rx.dev); time.sleep(0.02)
-                if not th.is_alive(): break
-            th.join(2.0); rx.close()
+            cq.put(("stop",)); t_stop = time.time() + 5
+            while time.time() < t_stop:
+                try:
+                    kind, t, b = dq.get(timeout=0.5)
+                    if kind == "closed": pr.emit("events", {"ev": "reader_closed", **b}); break
+                except queue.Empty:
+                    if not rd.is_alive(): break
+            rd.join(3.0)
+            if rd.is_alive(): rd.terminate()
             pr.emit("events", {"ev": "stop", "t": time.time(), "n_samples": pr.n0})
             for f in (*pr.fh.values(), pr.fp, pr.fe, pr.ff): f.close()
 
@@ -463,11 +538,15 @@ def _selftest():
     assert late < 0.01 and abs(float(np.median(d3))) < 0.3 and float(np.mean(d3[after] > 1.0)) < 0.01, (late, np.median(d3))
     alt = sum(1 for r in p3.rec["fields"] if r.get("alt"))
     assert alt > 0.3 * g3.size and nfar < 0.05 * g3.size, (alt, nfar, g3.size)                        # the argmax WAS the later path, and was not taken
+    xo = (rng.normal(size=CHUNK) + 1j * rng.normal(size=CHUNK)).astype(np.complex64) * 0.05
+    xo += (0.05 * np.exp(2j * np.pi * (pilot - fc + 1930.4) * np.arange(CHUNK) / FS)).astype(np.complex64)
+    fo, fdb = pilot_offset(xo, pilot - fc)
+    assert abs(fo - (pilot - fc + 1930.4)) < 0.5 and fdb > 20, (fo - (pilot - fc), fdb)   # finds an off-nominal pilot (BBG2)
     print(f"selftest OK -- {got.size} fields (p99 err {np.percentile(err, 99):.3f} sample, worst bias by fraction {max(abs(b) for b in bias):.3f}), PPS acquired at "
           f"{ev[0]['sigma']:.0f} sigma, {len(off)} edge windows (last 10 within {max(err_e[-10:]):.0f} samples of truth), "
           f"{len(rt)} retrack(s), no-PPS stream backs off after one search ({weak[0]['sigma']} sigma), pilot per-chunk phase sd {np.std(ph):.4f} rad (truth 0.700, got {ph.mean():.3f}) across {nch} chunk boundaries; TWO-PATH + EPOCH: {g3.size} fields "
           f"locked to the earlier path (median {np.median(d3):+.3f} sample, {late:.1%} on the later, {alt} where argmax was the later), "
-          f"{nfar} flagged far (not used), one acquisition across a {ep[0]['secs']} s HF epoch, shift across it {sh[0]['off_samples']:+.2f} (truth -4.00)")
+          f"{nfar} flagged far (not used), one acquisition across a {ep[0]['secs']} s HF epoch, shift across it {sh[0]['off_samples']:+.2f} (truth -4.00); pilot found {fo - (pilot - fc):+.1f} Hz off nominal (truth +1930.4)")
 
 
 if __name__ == "__main__":
