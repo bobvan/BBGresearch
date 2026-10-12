@@ -166,6 +166,30 @@ older document's "the bench" as *"whichever host that document was written about
 anything before 2026-09-22 is NewHat, and between 09-22 and 09-27 is MadHat.
 
 
+- **GNSSDO+ = SXT-D — ONE DEVICE, TWO PRODUCT NAMES, both correct** (Bob, 2026-10-01). **SparkFun
+  Electronics launched it as the GNSSDO+**; SparkFun later split off a PNT-focused company,
+  **SparkPNT**, which **rechristened the same product SXT-D**. So a document saying *GNSSDO+* and one
+  saying *SXT-D* name the same box — do not "correct" either, and do not read the pair as two
+  instruments. Our record uses **GNSSDO+** (27 occurrences) because that is the name it carried when it
+  arrived; **SXT-D** is the name a reader looking it up today will find, so prefer **SXT-D** in anything
+  outward-facing and gloss it on first use.
+  ⚠ **This collision had already planted a control that controls nothing.** Two M600-era documents list
+  *"a second, independent reference — the SXT-D"* as still-missing future work
+  (`docs/measurements/2026-09-12-vhf-three-way.md`, `docs/writeups/ptti-sdr-calibration-proposal.md`).
+  The GNSSDO+ then **replaced** the M600 as the measurement reference ([[lab-references]]) — so the
+  device named as the independence check **is the reference now in the chain**, and running that swap
+  would have changed nothing while reading as a passed control. The gap it names is still real; it is
+  just misnamed. Both documents amended 2026-10-01. Same family as the **terminator** collision below,
+  with one difference that makes it worse: there, two meanings for one word; here, **two names for one
+  thing**, which no amount of qualifying the word can fix — only knowing the identity does.
+
+- **"a $30 dongle" — the phrase is a term of art, the number is STALE** (Bob, 2026-10-01). About twenty
+  places in the record — several of them page titles — say *$25* or *$30 dongle*, meaning "a receiver
+  cheap enough that the result is a cheap-node result". **MEASURED prices actually paid: BBG0 and BBG1
+  (RTL-SDR Blog V3) $38 each, NESDR1 (NooElec NESDR SMArt v5) $45, all from Amazon.** Prices vary, so
+  **use $40 in outward-facing writing** (Bob's instruction). The old titles are not being rewritten — the
+  argument they make survives a 50 % price error — but **do not carry $25 or $30 into anything new**.
+
 - **PHC** — PTP Hardware Clock; here the Intel i210's, disciplined by `ts2phc` from the
   GNSS PPS, and the source of both watermark components via its SDPs.
 - **SDP / PEROUT / EXTTS** — the i210's Software-Definable Pins. PEROUT = periodic output
@@ -405,7 +429,7 @@ Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the 
   their own, J0(β) — the zeroth-order Bessel function, whose roots null the residual carrier — passing through zero at β = 5–2500 across broadcast FM's audio band. Predicts
   a whole signal class before any of it is measured. ⚠ It is about *which parameter* is
   modulated, not about deviation: VOR frequency-modulates a 9960 Hz **subcarrier** which is then
-  amplitude-modulated onto the RF, so the RF carrier is untouched (identified navaids DPA 108.4 and CGT 114.2 at ~38 dB
+  amplitude-modulated onto the RF, so the RF carrier is untouched (identified navaids ~~DPA 108.4~~ and CGT 114.2 at ~38 dB — ⚠ *corrected 2026-10-03:* **the 108.40 line is NOT DPA** — the FAA record puts the DuPage VOR/DME at **114.55 MHz** (TACAN 92Y) since **2025-07-11**, same site; 108.4 was its pre-2025 channel. The line is a real off-air navaid-band carrier of **unknown identity** until its Morse ident is read from the raw; its role as a comb-independent control is unaffected; CGT 114.20 confirmed by the same record —
   over the local median, 1.1 Hz bins, 2026-09-24; ⚠ the "69 dB" once quoted here was the 110.00 MHz line, which is
   comb-independent but sits on a round 100 kHz multiple like the known internal spurs and matches no named navaid — an
   unidentified line, not a VOR figure) while the subcarrier

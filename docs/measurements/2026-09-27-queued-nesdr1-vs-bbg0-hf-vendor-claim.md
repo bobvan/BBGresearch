@@ -3,6 +3,8 @@
 **Written 2026-09-27, not yet run.** Blocked on two things, both stated below. Pre-registered here
 so the predictions exist before the data does.
 
+> ⚠ *Added 2026-10-06 (Caleb's measurement, BBG2/BBG3 page a9cf939):* the Blog-V3-class direct-sampling input is a **high-pass, −3 dB near 6 MHz** — relative to 14 MHz it reads −26.5 dB at 0.5 MHz, −18.2 at 1, −12.3 at 2, −10.5 at 3, −4.1 at 5, −1.7 at 10 (measured on BBG2. ⚠ *Corrected the same day (Caleb): the MF response differs between units of one USB descriptor — BBG1 (a 2026 RTL-SDR Blog unit; BBG2 is a 2022 V3, so unit-to-unit OR a board revision between vintages, unresolved), reads only −6.0 dB at 1 MHz and −14 at 0.5 MHz where BBG2 reads −18 and −26; above 6 MHz they agree within ~1 dB. So neither curve may be carried onto BBG0 — BBG1's, its 2026 matched pair, is the better guess but still a guess; BBG0 and NESDR1 each need their own 10-minute noise-chain run.* This line first said "BBG0 is the same model and likely shares it"). So a NESDR1 advantage concentrated at MF and low HF — like the 09-27 ADC-liveness reading, 114/93 LSB on NESDR1 against 20/23 on BBG0 at MF — may be **a difference in input filters, not in sensitivity or SNR**. Before scoring the vendor claim, measure both boards' input response with the same noise source and compare at matched frequency. And any level compared ACROSS HF frequencies on one direct-sampling dongle (WWV 5 vs 10 vs 15, AM vs HF, the comb envelope) carries this curve.
+
 ## Why this test exists
 
 `GLOSSARY.md` asserted until today that a stock NooElec *"has neither branch wired … cannot do HF

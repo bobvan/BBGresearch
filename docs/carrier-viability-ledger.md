@@ -322,11 +322,11 @@ BBG0, tuner mode, OFF → ON → OFF, median of 5 per arm:
 | channel | grid | comb OFF | comb ON | comb OFF | Δ | verdict |
 |---|---|---|---|---|---|---|
 | **112.00** | ON-GRID | 28.17 | **39.86** | 30.01 | **+9.85** | **tracks the comb — OURS** |
-| 108.40 DPA | MID-GRID | 37.30 | 36.97 | 37.71 | −0.74 | real VOR, comb-independent |
+| 108.40 ~~DPA~~ (unidentified navaid-band carrier) | MID-GRID | 37.30 | 36.97 | 37.71 | −0.74 | real off-air signal, comb-independent. ⚠ *corrected 2026-10-03:* **the 108.40 line is NOT DPA** — the FAA record puts the DuPage VOR/DME at **114.55 MHz** (TACAN 92Y) since **2025-07-11**, same site; 108.4 was its pre-2025 channel. The line is a real off-air navaid-band carrier of **unknown identity** until its Morse ident is read from the raw; its role as a comb-independent control is unaffected |
 | 110.00 | MID-GRID | 70.06 | 69.53 | — | −0.53 | not the comb — but ⚠ *corrected 2026-09-30:* **UNIDENTIFIED**, not a VOR: no navaid at 110.00 was ever named, it sits on a round 100 kHz multiple like the 120.0/125.0 lines already called internal, and `vor_comb_check.py` lists it as "survey line, real navaid = False". The identified VORs in the same sweep (DPA 108.4, CGT 114.2) read ~38 dB over the local median at 1.1 Hz bins; **that is the VOR figure**. "Real" here meant only "survives the comb toggle" |
 | 114.20 CGT | off-grid | 38.42 | 38.41 | — | −0.01 | real |
 
-**The control did its job:** DPA is a real off-air VOR received at 38.4 dB, sitting exactly mid-grid, so the
+**The control did its job:** the 108.40 line (labelled DPA on 09-24; see the dated correction in the table — the DuPage VOR has been on 114.55 since 2025-07-11) is a real off-air signal received at 38.4 dB, sitting exactly mid-grid, so the
 antenna is demonstrably working and the stop-condition did not fire. **Rank 3 rested on a
 measurement of our own injector**, and the ranking above is renumbered accordingly.
 
@@ -355,7 +355,7 @@ well deserve a row. It has simply never had one built on a measurement of a VOR.
 >
 > **SDP pin state was not logged before 2026-09-20**, so the comb state on 2026-09-01 is
 > unrecoverable from the record and this cannot be settled by re-reading it. `tools/vor_comb_check.py`
-> settles it with a toggle, using **DPA 108.40 as the control**: DPA is a real off-air VOR received at
+> settles it with a toggle, using **the 108.40 line as the control** (called DPA at the time; *corrected 2026-10-03:* not DPA, which moved to 114.55 on 2025-07-11 — identity open, control role unaffected): a real off-air signal received at
 > 38.4 dB and sits at `h=3387.5` — exactly mid-grid, where a comb cannot put energy whatever its duty cycle —
 > so one channel is simultaneously a positive control and a null position.
 >

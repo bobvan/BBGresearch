@@ -70,3 +70,18 @@ these measurements say **nothing** about the M600, and cannot bound the drift se
 scope. What the "comb vs GPS" figures actually measure is the PHC's servo tracking its own
 reference. An SXT-D swap would test the reference; only a second, independent GNSS source
 can do that.
+
+> ⚠ **The last clause EXPIRED THE NEXT DAY — note added 2026-10-01.** When this page was
+> written the reference was the M600, so an SXT-D swap genuinely *would* have been a second,
+> independent source: **the page was correct on 2026-09-12 and aged into falsity on 09-13**,
+> when the **GNSSDO+** replaced the M600 ([[lab-references]]). And **SXT-D is SparkPNT's name
+> for that same unit** — SparkFun launched it as the GNSSDO+, SparkPNT later rechristened it
+> (Bob, 2026-10-01; GLOSSARY, *The bench*). So the swap now compares the reference **with
+> itself** and would pass. **The measurement above is unaffected; only the recommendation is.**
+>
+> ⚠ **This is a RESULT doc that went stale, which CLAUDE.md says cannot happen** (*"a result
+> doc carries its conditions and cannot go stale; a state doc asserts current truth and goes
+> stale silently"*). The exception names the perishable sentence in every result doc: **a
+> forward-looking RECOMMENDATION is a state claim wearing a result doc's clothes.** The result
+> here still holds; the next clause did not. Credit: Caleb, 2026-10-01 — and it is worth more
+> than the SXT-D fact itself, because it says which sentences to re-read when conditions move.

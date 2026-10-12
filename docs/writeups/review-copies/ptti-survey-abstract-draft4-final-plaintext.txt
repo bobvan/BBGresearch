@@ -1,4 +1,5 @@
-A metro-area survey of ten classes of broadcast signals of opportunity for timekeeping roles
+A metro-area survey of ten classes of broadcast signals of opportunity
+for timekeeping roles
 
 Objectives.
 
@@ -10,7 +11,9 @@ or just "signals."
 We seek to assess the suitability of these signals for timekeeping
 purposes, presenting our classification, observation, and analysis of
 these signals in the Chicago metro area as candidates for extending,
-carrying and checking UTC via GPS, not replacing it.
+carrying and checking UTC via GPS, not replacing it. These signals are
+orders of magnitude more powerful than GNSS, making them much harder to
+spoof or jam.
 
 Methodology.
 
@@ -30,7 +33,7 @@ The defined classes of SoOP:
 7) VHF ATSC pilot
 8) UHF ATSC pilot
 9) Cellular beacons
-10) Paging
+10) Paging transmitters
 
 Although not strictly SoOP, we also draw contrasts with signals and
 services specifically intended for timekeeping:
@@ -45,15 +48,16 @@ services specifically intended for timekeeping:
 The defined metrics for each observed SoOP:
 
 1) Frequency trueness: Offset of the observable from nominal, measured
-   against GNSS (fractional).
-2) Frequency stability: Fractional frequency stability of the observable
-   (transmitter + path) over time (ADEV(tau) or TDEV(tau)).
+   against GNSS (fractional frequency, e.g. ppb).
+2) Frequency or time stability: Fractional frequency or time stability
+   of the observable (transmitter + path) over time (ADEV(tau)
+   dimensionless or TDEV(tau) ns).
 3) Resolution: One-shot precision of the observable (ns at a stated
    tau).
-4) Cell size: Ambiguity of one cycle, code element, or field (s, and
-   distance as c*t)
-5) Span: log10(cell/resolution), the decades of the ladder the signal
-   covers alone (decades).
+4) Cell size: The ambiguity interval of one cycle, code element, or
+   field (s, and distance as c*t).
+5) Dynamic range: log10(cell/resolution), the decades of the ambiguity
+   cascade a signal covers alone (decades).
 6) UTC anchor resolution: Resolution of a UTC anchor if present in the
    observable (s or N/A).
 7) Frequency GNSS dependence: If frequency trueness is derived from GNSS
@@ -70,19 +74,18 @@ The defined properties of an SoOP class at a receiving site:
 4) Availability: Duty cycle and run length of a usable observable;
    diurnal behavior (fraction, s).
 
-The defined roles for SoOP:
+The defined roles for SoOP.  A role is a use we test a signal's fitness
+for, not an assignment we make to it:
 
 1) Frequency holdover extension: Continuing to discipline the frequency
    of a local oscillator based on a received SoOP. Depends on frequency
    stability.
 2) Cold bootstrap without GNSS: Accurately setting a clock with no
    history, no GNSS, and no outside data. Depends on UTC anchor
-   resolution and span coverage.
+   resolution and dynamic range.
 3) Outdoor-to-indoor transfer: transferring time to an indoor clock
    lacking sky view from an outdoor clock, over a displacement small
-   enough that the coarse integers survive; finer integers may change
-   and are re-resolved from the coarse ones kept. The radius is half the
-   coarsest retained cell as a distance. Depends on cell size and
+   enough that the coarse integers survive. Depends on cell size and
    frequency stability.
 4) Integrity check: Assessing the integrity of other signals. A
    GNSS-dependent source cannot witness a systemic GNSS failure, which
@@ -92,11 +95,10 @@ The defined roles for SoOP:
 5) Positioning: Fixing position from SoOP alone, which roles 2 and 3
    also require. Depends on geometry and resolution.
 
-Using calibrated time stamping SDRs, we extract characteristics of the
-SoOP useful for timing (e.g. carrier, repeating features or codes, etc.)
-and measure the metric given above. We evaluate the signals against the
-timekeeping roles. Unsurprisingly we find no ideal signal, with our work
-serving to document the trade-offs.
+Using GNSS-disciplined time stamping SDRs, we extract characteristics of
+the SoOP useful for timing (e.g. carrier, repeating features or codes,
+etc.) and measure the metric given above. We evaluate the signals
+against the timekeeping roles.
 
 Stability is reported as time deviation (TDEV) and Allan deviation
 (ADEV) at stated averaging times, availability as duty cycle and run
@@ -105,43 +107,51 @@ weeks. Given our interest in building penetration, antenna volume is
 limited to less than a cubic meter, limiting our reception of some
 signals.
 
-The receivers are two consumer RTL-SDR dongles on one single-board host,
-one on a 72 cm whip and one on a 14.4 cm whip. Below 24 MHz they sample
-RF directly; above it they use their tuners. Each capture is 0.512 s at
-2.048 MS/s, reduced to a power spectrum by Welch's method, and a level
-is reported as decibels over the band median at the resolution bandwidth
-stated with it. A plan of 64 tunes repeats every 240 s, for runs of
-several hours to most of a day, and raw samples are retained so a result
-can be re-analyzed at a finer resolution. The campaign ran at two
-receiving sites using the same host and antennas.
+We used a variety of antennas including TV antennas, horizontal dipoles,
+and vertical whips. Signals were digitized with a variety of SDRs, from
+hobbyist RTL-SDR dongles ($40) to Ettus Research X310 ($11,000). A
+direct sampling mode was used when supported by the SDR and warranted by
+the signal's frequency, otherwise the SDR's tuner down-converted the
+signal.
 
-The frequency and time reference is an Ethernet controller's PTP
-hardware clock, steered in frequency only from a GNSS timing receiver.
-Two of its
-software-definable pins drive one pulse per second and a 32 kHz square
-wave, injected into the antenna path ahead of both receivers. The square
-wave's harmonics form a comb of lines at exact multiples of 32 kHz in
-that clock's own timebase, usable through UHF, and the pulse marks the
-second those lines are counted from. The comb does two jobs: it is the
+Captures were typically 0.512 s at 2.048 MS/s, reduced to a power
+spectrum by Welch's method, and a level is reported as decibels over the
+band median at the resolution bandwidth stated with it. A plan of 64
+tunes repeats every 240 s, for runs of several hours to most of a day,
+and raw samples are retained so a result can be re-analyzed at a finer
+resolution. Observations with constant hardware were compared across two
+sites. Both indoor and outdoor antennas were used.
+
+Frequency and time reference for hardware timestamping came from a
+SparkPNT SXT-D GNSS-disciplined oscillator. For SDRs without hardware
+timestamping, our frequency and time reference is an Ethernet
+controller's PTP hardware clock, initially stepped, then steered in
+frequency from a GNSS timing receiver. Two of its software-definable
+pins drive one pulse per second and a 32 kHz square wave, injected into
+the antenna path ahead of the receiver. The square wave's harmonics form
+a frequency comb of lines at exact multiples of 32 kHz in that clock's
+GNSS-tied timebase, usable through UHF, and the pulse marks the second
+those lines are counted from. The comb does two jobs: it is the
 reference each carrier offset is measured against, and it is a
 discriminator, because a line falling on the comb's own grid is ours and
-not the air's.
+not received.
 
 Results.
 
 Modulation and carrier frequency are the key factors contributing to the
-suitability of SoOP for timekeeping. Large FM/PM deviations remove the
-carrier, as does 8VSB, but then ATSC reinserts a pilot about 11 dB below
-the signal.  Fortunately, FM stereo and ATSC pilots still allow recovery
-of useful timekeeping signals. Moreover, repeating signals like the
-PN511 field-sync sequence in ATSC signals can embed a coarser signal
-useful for integer ambiguity resolution.
+suitability of SoOP for timekeeping. Large FM/PM deviations cause the
+carrier to be an unreliable frequency reference. 8VSB removes the
+carrier, but ATSC reinserts a pilot about 11 dB below the signal. FM
+stereo and ATSC pilots still allow recovery of useful timekeeping
+signals. Moreover, repeating signals like the PN511 field-sync sequence
+in ATSC signals can embed a coarser signal useful for integer ambiguity
+resolution.
 
 Broadcast FM gave 47 channels above threshold and no usable carrier:
 wideband frequency modulation drives the residual carrier through nulls,
-and the transmitters' own center frequencies wander through hundreds of
-Hz RMS, likely due to the +/- 75 kHz deviation. The 19 kHz stereo pilot
-is a subcarrier unaffected by other modulation.
+and the transmitters' own center frequencies wander at sub-Hz rates
+through hundreds of Hz RMS, likely due to the +/- 75 kHz deviation. The
+19 kHz stereo pilot is a subcarrier unaffected by other modulation.
 
 NOAA weather radio is also frequency-modulated. Even with only +/- 5 kHz
 of deviation, we were unable to recover a carrier when modulated.
@@ -168,16 +178,27 @@ and nothing in the survey fills the gap. A VHF 8VSB pilot measured TDEV
 0.035 ns at 0.1 s.
 
 We found some low-power ATSC stations disciplining their carrier from
-GNSS, giving them outstanding stability (<0.1 ppb), but also making them
-unusable as a GNSS-independent frequency source. However, they remain
-useful against a local failure/jamming/spoofing outage not impacting the
-transmitter site. HF WWV and LF WWVB are the only sources in our survey
-sharing no infrastructure with GNSS, though they are coarse, with
-availability limited by propagation.
+GNSS, giving them outstanding trueness (<0.1 ppb against GNSS, where the
+others are off by parts per million, which only a GNSS-locked exciter
+achieves) but also making them unusable as a GNSS-independent frequency
+source. However, they remain useful against a local
+failure/jamming/spoofing outage not impacting the transmitter site. HF
+WWV and LF WWVB are the only sources in our survey sharing no
+infrastructure with GNSS, though they are coarse, with availability
+limited by propagation.  They also carry the survey's only UTC anchor,
+at time-code resolution.
 
 FM pilots ranked poorly on stability (13 ns at 1 s, 157 ns at 100 s),
 yet had the second-largest cell size in the survey at 52.6 microseconds
 or 15.8 km (half-cell 7.9 km).
+
+Two measured contrasts bound the indoor and multi-site cases.  The same
+host and whips moved indoors lost 4.7 and 5.4 dB of UHF pilot contrast
+and about 1 dB at VHF, with usable pilots falling from 20 to 17 and 20
+to 14 of 30.  The same hardware at a second site gained 4.8 and 7.0 dB
+of median television pilot contrast, with 22 to 24 of 30 channels usable
+against 15 to 18.  These are level and availability contrasts at two
+sites, not a population and not transfer results.
 
 As the evening sky-wave propagation introduced distant stations to the
 Chicago metro, we observed that AM broadcast carriers increased in
@@ -185,12 +206,24 @@ signal strength, but decreased in stability.  This is unsurprising,
 given that local stations have the 10 kHz channel without contention
 during daytime ground-wave-only propagation.
 
-In spite of finding cell sizes from 15.8 km to 0.58 m and spans from 0.4
-to 7.4 decades, we found no combination of signals to complete a ladder
-of overlapping cells that would allow a clock to cold bootstrap without
-GNSS or outside data.  The Chicago-area SoOP do not form a gap-free
-ladder with a UTC anchor at the bottom and nanosecond accuracy at the
-top.  However, their stability and cell sizes easily meet the
+Resolving a coarse observable to fix the integer of a finer one is the
+cascade familiar from three-carrier ambiguity resolution in GNSS, from
+Decca's zone, lane and phase hierarchy, and from the narrow-band to
+wide-band to phase delay sequence of VLBI bandwidth synthesis.  We call
+such a chain a ladder, each observable's ambiguity interval a cell, and
+a signal's log10(cell/resolution) its dynamic range: the decades of the
+ladder that signal covers alone.  That is the ratio the optical ranging
+literature reports in dB as non-ambiguity range over precision, where
+one decade is 20 dB.  A ladder is gap-free when every rung's one-shot
+resolution is finer than half the next rung's cell, so an integer fixed
+at one rung is carried down without ambiguity.
+
+In spite of finding cell sizes from 15.8 km to 0.58 m and dynamic ranges
+from 0.4 to 7.4 decades, we found no combination of signals to complete
+a ladder of overlapping cells that would allow a clock to cold bootstrap
+without GNSS or outside data.  The Chicago-area SoOP do not form a
+gap-free ladder with a UTC anchor at the bottom and nanosecond accuracy
+at the top.  However, their stability and cell sizes easily meet the
 requirements for extending GNSS across a metro area.  It's possible that
 other metros may have a complete ladder. We note that a small network of
 time stamping SDRs with calibrated GNSS time could provide the
@@ -199,9 +232,9 @@ stations allows rovers to quickly fix positions.
 
 We consider two options for bootstrapping an indoor clock without GNSS.
 1) Bootstrap a clock outside where it has a GNSS fix, fix SoOP integers,
-keep clock running on battery power while moving indoors and installing
-it. 2) Bootstrap a clock indoors, with the assistance of another clock
-that has a GNSS fix.
+   keep clock running on battery power while moving indoors and
+   installing it. 2) Bootstrap a clock indoors, with the assistance of
+   another clock that has a GNSS fix.
 
 Across every pair we could test - six FM transmitters, two television
 pilots, five AM carriers, and a pair of adjacent-channel UHF television
@@ -250,10 +283,11 @@ the carrier observables are finer again. The data tells a network
 designer which stations to build against for which purpose.
 
 Prior selection criteria in the signals-of-opportunity literature are
-geometric - elevation, observable time, dilution of precision - and the
-ITU-R occupancy exchange format carries no field for stability, phase
-observable or reference independence, so a timing-suitability extension
-of that schema is a concrete and citable contribution.
+geometric - elevation, observable time, and DOP, which is set by the
+angular spread of the sources alone - and the ITU-R occupancy exchange
+format carries no field for stability, phase observable or reference
+independence, so a timing-suitability extension of that schema is a
+concrete and citable contribution.
 
 Recent work on broadcast carrier phase for synchronization is largely
 about changing transmitters to lock them to GNSS.  We consider the
@@ -268,7 +302,7 @@ Key innovative steps:
 2) Creating a taxonomy for SoOP as timekeeping signals: classes,
    per-signal metrics, per-site class properties, and roles in accurate
    timekeeping
-3) Using the cell size, span, and UTC anchor for signal classes to
-   assess possible combinations to make a gap-free ladder for
+3) Using the cell size, dynamic range, and UTC anchor for signal classes
+   to assess possible combinations to make a gap-free ladder for
    cold-bootstrapping clocks
 4) Pairwise testing of transmitters for a shared reference

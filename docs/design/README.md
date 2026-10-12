@@ -18,6 +18,7 @@ answer to change.
 | [poc-clock-review-for-hardware.md](poc-clock-review-for-hardware.md) | The FoB0/FoB1 PoC clock record read for what it requires of the HAT and the injector board |
 | [hardware-record-review.md](hardware-record-review.md) | What exists under `hw/`, what is stale, the datasheet-checked defects, and Bob's 2026-10-07 board decisions (i210; injector board + TimeHAT-form HAT; LF SDR = TIA + PHC-clocked ADC) |
 | [board-outline-and-enclosure.md](board-outline-and-enclosure.md) | Why one board rather than a stack, and why the enclosure — not the fan — does the cooling |
+| [antenna-leg-attenuation-fixed-pad-not-dsa.md](antenna-leg-attenuation-fixed-pad-not-dsa.md) | DECIDED 2026-10-02: a fixed pad per site on the antenna leg, DSAs only on comb and PPS — the antenna path is upstream of the injection point, outside the calibrated path, so a DSA's delay there is unobservable; near the full-power towers it is front-end IMD, not 8-bit range, that hides the LPTVs, and a fixed pad helps them 2 dB per dB |
 | [adc-clock-and-comb.md](adc-clock-and-comb.md) | The 500 kHz conversion clock and the ÷20 comb (÷20 since shown illegal — see the divider-chain page), measured on hardware against GPS |
 | [lan743x-as-an-i210-alternative.md](lan743x-as-an-i210-alternative.md) | Microchip LAN743x as the timing part: periodic outputs yes, external timestamps refused by the driver |
 | [ax88279-as-an-i226-alternative.md](ax88279-as-an-i226-alternative.md) | ASIX AX88279 USB 2.5GbE as the timing part: zero timing pins in the shipping driver |

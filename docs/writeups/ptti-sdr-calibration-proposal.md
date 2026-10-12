@@ -110,8 +110,19 @@ reserved for future study"* — and then answer it.
   Bob has one or two more; adding them is cheap and directly strengthens the claim.
 - **A longer campaign.** Days rather than hours, to plot TDEV against the curves this venue
   expects.
-- **A second reference.** The SXT-D would show the result is not M600-limited. Our data
-  already bounds the M600 (2.7–2.9 ns within 9-minute blocks), but a reviewer will ask.
+- **A second reference — and it is still missing.** ~~The SXT-D would show the result is not
+  M600-limited.~~ Our data already bounds the M600 (2.7–2.9 ns within 9-minute blocks), but a
+  reviewer will ask. ⚠ **Retired 2026-10-01 on TWO counts:** (1) **SXT-D is SparkPNT's name for
+  the GNSSDO+**, which IS our reference (SparkFun launched it as the GNSSDO+; GLOSSARY, *The
+  bench*), so the swap would compare the reference **with itself** and pass; and (2) **"not
+  M600-limited" ceased to be the question on 2026-09-13**, when the GNSSDO+ replaced the M600
+  ([[lab-references]]). A check that cannot fail, answering a retired question. **The live
+  question is "not GNSSDO+/SXT-D-limited", and nothing we own answers it.** The free-running Rb
+  bounds *stability* and carries no UTC, so it cannot test trueness. Closing it needs a GNSS
+  reference we do not own, or a traceable path to an NMI — **the same hole as the claim
+  register's "every absolute figure here is referenced to GNSS, and the chain carries no
+  calibration against a primary standard": the missing second reference and the missing NMI
+  calibration are one gap seen from two sides.** (Caleb, 2026-10-01.)
 - **An externally verified absolute delay.** This is the real gap. Our DDC figure is
   *internally* consistent across four rates, but nothing ties it to an external standard —
   and for a calibration paper that is the obvious question. A calibrated cable or a
