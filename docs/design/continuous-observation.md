@@ -1,6 +1,6 @@
 # Continuous observation — the Step 1 lever
 
-*Lead: BBGresearch. Pilot sections: Survey (co-lead). Started 2026-10-11. Status: **run3 live on BOTH hosts (first continuous common-view pair), no common-view result yet.***
+*Lead: BBGresearch. Pilot sections: Survey (co-lead). Started 2026-10-11. Status: **run5 live on BOTH hosts; run2's single-site code-minus-carrier result below; no common-view result yet.***
 
 ## The question
 
@@ -197,6 +197,57 @@ so NewHat lost lock once and re-acquired, on the earlier path again.
 **USB headroom:** both hosts show multi-second processing stalls (NewHat run2: 75 chunks over 300 ms, up to 10 s). run2,
 with 32 libusb buffers, lost nothing: host time tracked the sample count to within 4 ms over 37 min, and no gap among
 94,382 fields was off by more than 3 samples. run3 keeps 32.
+
+## run2 final: code minus carrier, single site (Survey, 2026-10-12)
+
+NewHat BBG0, ch33, 02:37:05–03:16:00Z, 96,350 fields, reclassified from `fields.c64`. Rate removed, then a 3×MAD gate
+about a 41-field running median.
+
+| picker | kept | per field | 1 s | 4 s | 16 s | 60 s | 240 s | 600 s |
+|---|---|---|---|---|---|---|---|---|
+| earlier path | 94.3 % | 25.6 ns | 25.0 | 23.9 | 20.1 | 13.2 | **4.0** | 2.0 |
+| later path | 97.3 % | 22.4 ns | 22.0 | 20.8 | 15.5 | 8.9 | 5.3 | 4.8 |
+| argmax (as run live), ungated | — | — | 305 | — | — | 136 | — | — |
+
+The table gives the sd of block means. CMC rate −3.92 ppb for all three pickers.
+- **Not white at 1–60 s.** 1 s means barely beat single fields, so a ~20 ns wander dominates there. The likely source is
+  the inter-path pull: two overlapping lobes 1 µs apart, the pull moving with the echo's phase. More bandwidth is the
+  lever.
+- **Down to ~2–5 ns by 240–600 s.** The 600 s value rests on 3 blocks and is not a stability figure.
+- **The pilot never faded** (min −3.4 dB re median) and **never slipped.** At this geometry the echo's notch is ~0.6 MHz
+  from the pilot.
+
+**Measured, single site, 37 min.** This is code against carrier through one receiver, not time transfer and not common
+view. It does show that the PN511 observable, observed continuously and with a consistent path, averages well below the
+15–17 ns duty-cycled common-view floor.
+
+## run3 → run5: what broke and what changed
+
+- **The retune shift is known and discrete.** Every tuner retune loses exactly 2 samples: −981.8 ns per retune at
+  2.048 MS/s against 976.6 ns for 2 samples, to ~10–15 ns
+  (`docs/measurements/2026-10-06-tuner-vs-direct-epoch-closure-bbg1.md`, Caleb). So it is corrected by counting retunes,
+  not by calibrating a constant. run3's −3.64 and −3.98 samples per epoch (2 retunes) are the same effect.
+- **USB drop in run3 (NewHat).** Host-minus-sample-count stepped +2.4 s and settled at a permanent +726.8 ms: ~1.49 M
+  samples lost. The cause: the epoch summary's large FFT held the GIL, so the ctypes USB callback, in the same process,
+  starved past the 2 s libusb queue. **Fix (run4+):** the USB reader runs in its own process and only enqueues buffers and
+  obeys retune commands. The drop detector now watches the host-time FLOOR (min over 16 chunks against the 16 before);
+  replayed on run3 it fires once, at 726.8 ms.
+- **MadHat's pilot lost in run3** (Survey). BBG2's crystal is −3.31 ppm, so the pilot sat ~+1.93 kHz from the nominal mix,
+  on the first null of the 2 kHz boxcar. **Fix (run5):** find the pilot in the first chunk and mix at its MEASURED offset
+  (recorded in meta.json), and run the pilot stream at 4 kHz.
+- **bbgld opened the wrong dongle on MadHat**, 03:23:30–03:31:12Z. Its rtl-NANO1 worker reopened by a stored libusb index,
+  and adding and cycling BBG2 reordered the list, so it captured on BBG2 under NANO1's lock and name. pn511 eps went from
+  +550 to +3,255 ppb, and the watermark read +15 dB against +47. Fixed on main (9beb769): open by serial every time, verify
+  the serial read back from the opened handle, and refuse on a mismatch. MadHat pn511/watermark rows in that window are
+  BBG2's and are excluded. *An index is a position, a serial is an identity* (GLOSSARY, radiolock).
+
+| run5 | MadHat (FoB0) | NewHat (FoB1) |
+|---|---|---|
+| dongle | rtl-BBG2 | rtl-BBG0 |
+| start | 03:36:06Z | 03:26:23Z |
+| pilot mix | −498,132.1 Hz (−3.20 ppm, 53.4 dB) | −500,239.5 Hz (+0.41 ppm, 54.9 dB) |
+
+Epochs every 300 s on both.
 
 ## Tying a continuous stream to the PHC (v2 — open)
 
