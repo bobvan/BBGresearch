@@ -40,8 +40,8 @@ only for error that **moves with the PHC's frequency adjustment (adj) and surviv
 | 3 | harmonic-fit intercept unusable above HF | effort (and rate accuracy if done wrong) | applying it raised a pilot's 6.2 h scatter 15.5 → 52.8 Hz; cancellation against same-capture comb lines gives 0.014 ppm [M] | all three; `2026-09-26-ch22-pilot-vs-comb-on-a-dongle.md` |
 | 4 | UHF comb grid displaced by k·f_m, moving with adj | effort, plus availability via masks | −14 to +18 kHz at 519 MHz depending on adj [M] | Caleb, lead |
 | 5 | **UHF/VHF mask width** | **availability**, effort | masks covered **78–81 %** of the band; the ATSC pilot bin was inside the mask in **45–53 %** of captures; pilot levels survived (≤ 0.1 dB) [M]. Part of the width is two adj eras unioned, and Survey's own over-wide union; a mask driven by measured satellite amplitude is designed, not yet implemented | Survey; `2026-09-28-fob0-dongle-baseline-indoor-vs-outdoor.md` §3d |
-| 6 | the +8 kHz satellite read as the pilot | availability on weak channels, effort; **time cost none** | 149 of 2,739 (BBG0) and 612 of 5,726 (NESDR1) unmasked captures; on odd channels a pilot below ~8 dB cannot be told from the comb [M]. An interferer at ratio r moves pilot phase ≤ r rad: 8 ps at −30 dB, 82 ps at −10 dB [D] | Survey |
-| 7 | dilution of UHF comb line power | availability of the UHF watermark, small | 0–3.9 dB by frac(M_c), 1.3 dB at ch33. **Not why the UHF watermark is marginal:** that is drive level (BBG2 ch33 fold 1.9 dB; FoB1's L leg none) [D + M] | Survey |
+| 6 | the +8 kHz satellite read as the pilot | availability on weak channels, effort; **time cost none** | 149 of 2,739 BBG0 and 612 of 5,726 NESDR1 captures, under a search run without the mask; on odd channels a pilot below ~8 dB cannot be told from the comb [M]. An interferer at ratio r moves pilot phase ≤ r rad: 8.6 ps at −30 dB, 86 ps at −10 dB [D] | Survey |
+| 7 | dilution of UHF comb line power | availability of the UHF watermark, small | 0–3.9 dB by frac(M_c), 1.5 dB at ch33. **Not why the UHF watermark is marginal:** that is drive level (BBG2 ch33 fold 1.9 dB; FoB1's L leg none) [D + M] | Survey |
 | 8 | period-2 edge structure (~0.27 ns) at UHF | effort (cost the retracted "16 ns tick"); accuracy ≤ 0.3–0.5 ns | half-orders to −0.8 dB at 700 MHz [M]; origin open | Caleb, lead, Survey |
 | 9 | edge asymmetry δ ≈ 212 ps | effort only | timing effect ≲ 0.1 ns [D] | Caleb |
 | 10 | f_sb ~800 Hz on direct sampling | a level term (−0.45 dB, −9 to −11 dBc); availability only in the slow-beat regime | **not f_m**: the PEROUT grid beating the dongle's own sampling clock [M]; see Q3 | Caleb, lead; `2026-09-28-the-800hz-comb-sideband.md` |
@@ -90,6 +90,11 @@ reference, ~2 h. Per segment, the stream's time offset to the PHC from the group
 - Tune rule: M_c = f · 8 ns must not be within ±0.008 of x.5 (about 1.6 % of tunes). ch33 is 4.670–4.686: safe.
 - Cross-check: fit the order-4 and order-5 line families separately at ch33. Caleb's model predicts the **same τ**
   (they differ only in common phase). Report the difference.
+- **Parity (Survey, proposed after closure; for the lead to accept):** if the tie uses the odd family only (15.6 µs
+  cell, ~32 lines in 2 MHz), the per-line requirement in the precision arithmetic below rises ~3 dB, to ~17 dB.
+  Pooling both parities (31.25 µs cell, 64 lines) is allowed only after fitting odd and even separately and finding
+  the same τ: at UHF the even family comes from the SDP0-state edge asymmetry and the output-stage nonlinearity, so
+  its phase can carry its own offset. The same kind of check as order-4 vs order-5.
 
 **Addition (Survey):** the drive used must leave PN511 detection and pilot SNR within 3 dB of the same dongle with the
 comb off. Failing that is an availability failure, **bought at the observable's expense**, and a cleaner generator
@@ -145,13 +150,17 @@ Under GNSS discipline adj ≈ −ε_XO, so the operating f_sb is set by **the do
 
 **Design consequence for HAT item 2 [D]** (Hardy; corrected 2026-10-12 at Caleb's review, see the note below):
 - **Park at zero: a nominal 25.000 MHz TCXO, with the tightest initial tolerance and aging affordable.** Survey's
-  clearance is best at adj = 0 and stays ≥ 1.3 kHz for abs(adj) ≤ 2 ppm, so the requirement is **abs(ε_XO) ≤ 2 ppm
-  over life** (adj ≈ −ε_XO). It costs weak-channel pilot availability, not time, so it is a preference, not a hard
-  limit.
+  clearance is best at adj = 0 and stays ≥ 1.3 kHz for abs(adj) ≤ 2 ppm, so the aim is abs(ε_XO) ≤ 2 ppm over life
+  (adj ≈ −ε_XO). It is a **weak preference, not a requirement** (Survey): it costs weak-channel pilot availability,
+  not time, and a typical TCXO's tolerance + temperature + aging (±1–2.5 ppm [A]) spans the window anyway, so in service
+  clearance ranges ~60 Hz to 2.56 kHz whatever the nominal. Any table lookup uses adj, not ε_XO: at ε_XO = +1.5 ppm,
+  adj ≈ −1.5 ppm and f_m ≈ 8.19 kHz.
 - **f_sb does not constrain the TCXO** (Caleb). With the dongles on their own crystals, the operating
   f_sb = 28.8 MHz · abs(ε_d), the dongle's true offset from GPS: ε_XO drops out, because adj cancels it. With the
-  Si5351 fitted, f_sb = 28.8 MHz · abs(ε_XO + δ), and **δ alone** keeps it out of the crowded and frozen regimes:
-  **δ positive, with abs(δ) > TCXO tolerance + aging + ~1 ppm** (e.g. δ = +5 ppm against a ±2.5 ppm TCXO keeps the
+  Si5351 fitted, f_sb = 28.8 MHz · abs(ε_XO + δ), and **δ alone** keeps it out of the crowded and frozen regimes.
+  **A requirement whenever the Si5351 clocks the dongles: δ positive, with abs(δ) > TCXO tolerance + aging + ~1 ppm.**
+  With δ = 0 the operating f_sb would be 28.8 MHz · abs(ε_XO), tens of Hz, and a temperature excursion takes it into
+  the crowded or slow-beat regime (Survey) (e.g. δ = +5 ppm against a ±2.5 ppm TCXO keeps the
   argument ≥ +1.5 ppm).
 - **Holdability [A, until a part is chosen]:** a stock TCXO's initial tolerance is of order ±1–2 ppm, so the ≤ 2 ppm
   life window means a tight-tolerance part. That is a part search, not a trim circuit.
