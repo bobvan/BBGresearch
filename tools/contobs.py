@@ -34,6 +34,7 @@ import pn511_core as P
 
 FS = 2048000
 BUFLEN = 262144                 # bytes per USB callback = 131072 samples, 64 ms
+NBUF = 32                       # libusb buffers in flight (~2 s): absorbs the multi-second processing stalls seen on both hosts (run2: no drop with 32), and bounds where a retune lands
 CHUNK = 8 * BUFLEN // 2         # 1,048,576 samples, 0.512 s
 OV = 4096                       # overlap carried between chunks (correlator + edge windows)
 NF = 1 << 21                    # correlation FFT length >= CHUNK + OV + len(ref)
@@ -41,6 +42,9 @@ DEC = 1024                      # pilot decimation: 2 kHz
 W = 64                          # field search half-window, samples (31 us)
 EX = 6                          # lags either side of the peak excluded from the field's noise estimate
 KL = 8                          # complex correlation lags kept either side of each field peak (fields.c64)
+CAND_FRAC, CAND_SPAN = 0.3, 3    # path candidates: local maxima >= 0.3 of the top within +-3 lags (Survey's reclass rule)
+FAR, FAR_RUN = 1.0, 20           # samples off the prediction; that many in a row = a whole-train delay step
+HF_FC, HF_GAIN = 30.048e6, 19.7  # the epoch tune (bbgld's, where comb and PPS are strong on every dongle here)
 WE = 256                        # PPS edge window half-width, samples (125 us)
 STEP = P.FIELD_T * FS           # samples per field (nominal)
 RAW_EVERY = 1200                # ~10 min
@@ -54,7 +58,8 @@ def subsample(c, j, K=8, up=64):
     +-0.45 fs, inside Nyquist).  Replaces a parabola on |c|, which was biased by up to ~0.3 sample toward integer lags on
     run1 (Survey, from the pilot, 2026-10-12) and 0.04 in the selftest."""
     lo, hi = max(j - K, 0), min(j + K + 1, c.size)
-    k = np.arange(lo, hi); u = j + np.arange(-up, up + 1) / up
+    k = np.arange(lo, hi); u = j + np.arange(-int(0.6 * up), int(0.6 * up) + 1) / up   # +-0.6 sample, NOT +-1: with two paths
+    # 2.1 samples apart a +-1 search slid onto the merged slope toward the stronger path and the lock walked across (selftest)
     D = u[:, None] - k[None, :]
     cu = (np.sinc(D) * 0.5 * (1 + np.cos(np.pi * np.clip(D / (K + 1), -1, 1)))) @ c[lo:hi]
     m = np.abs(cu); i = int(np.argmax(m))
@@ -64,17 +69,32 @@ def subsample(c, j, K=8, up=64):
     return float(u[i] + di / up)
 
 
+def s_ok(seg, top, thresh=8.0):
+    """Is the window's top peak a detection (same local MAD statistic as the field sigma)?"""
+    far = np.abs(np.arange(seg.size) - top) > EX
+    med = float(np.median(seg[far])); mad = float(np.median(np.abs(seg[far] - med))) * 1.4826 + 1e-12
+    return (float(seg[top]) - med) / mad >= thresh
+
+
+def candidates(mag, top):
+    """Local maxima of mag >= CAND_FRAC*mag[top] within +-CAND_SPAN of top, in delay order (earliest first)."""
+    lo, hi = max(top - CAND_SPAN, 1), min(top + CAND_SPAN, mag.size - 2)
+    c = [k for k in range(lo, hi + 1) if mag[k] >= mag[k - 1] and mag[k] >= mag[k + 1] and mag[k] >= CAND_FRAC * mag[top]]
+    return c or [top]
+
+
 class Proc:
     """Everything that turns a chunk into records.  No hardware, so the selftest drives it with synthetic chunks."""
-    def __init__(self, out, fc, pilot_hz, ref, write=True):
-        self.out, self.write = out, write
+    def __init__(self, out, fc, pilot_hz, ref, write=True, uhf_pps=True):
+        self.out, self.write, self.uhf_pps = out, write, uhf_pps
         self.ref = ref.astype(np.complex64); self.conjR = np.conj(np.fft.fft(ref, NF))
         self.f0 = pilot_hz - fc                                   # pilot at baseband, nominal
         k = np.arange(CHUNK)
         self.mix = np.exp(-2j * np.pi * self.f0 * k / FS).astype(np.complex64)
         self.dcyc = (self.f0 * CHUNK / FS) % 1.0; self.cyc = 0.0
         self.n0 = 0; self.xtail = np.zeros(OV, np.complex64); self.etail = np.zeros(OV, np.float32)
-        self.fpred = None; self.fmiss = 0
+        self.fpred = None; self.fmiss = 0; self.fstep = STEP; self.gprev = None; self.nfar = 0; self.good = []
+        self.trans = []; self.mode = "uhf"; self.ep = []; self.relock = False
         self.acq = []; self.epred = None; self.pps_next = 0; self.half = FS / 2.0; self.ek = 0; self.ewin = []
         self.rec = {"fields": [], "edges": [], "chunks": [], "events": []}
         self.pilot = []; self.edgebuf = []
@@ -90,31 +110,82 @@ class Proc:
         else: self.rec[kind].append(row)
 
     # ---- PN511 field syncs ------------------------------------------------------------------------------------------
-    def fields(self, xx, base):
+    def fields(self, xx, base, mode="uhf"):
         """Acquire with one full FFT correlation; then correlate DIRECTLY over +-W lags at each predicted field (~400x less
-        work -- the full-chunk FFT ran at 2x real time on a Pi 5, 2026-10-11 trial).  sigma = peak over the median of the
-        same window's lags outside +-EX of the peak (MAD-scaled), so it is a per-field local statistic."""
+        work than the full-chunk FFT, which ran at 2x real time on a Pi 5).  sigma = peak over the median of the window's lags
+        outside +-EX of the peak (MAD-scaled).
+
+        CONSISTENT-PATH PICKER (run3, 2026-10-12).  At FoB1 ch33 arrives on two paths 2.11 samples (1.031 us) apart, within
+        1 dB of each other in half the fields (Survey), so an argmax picks a path by coin toss.  Candidates are the local
+        maxima >= CAND_FRAC of the top within +-CAND_SPAN lags of it.  ACQUISITION locks the EARLIEST candidate (assumed the
+        direct path -- an assumption, recorded); TRACKING takes the candidate NEAREST the prediction, never the highest.
+        A field more than FAR samples off the prediction is logged (far=1) and does not move the prediction; FAR_RUN of them
+        in a row is a whole-train delay step -- a possible transmitter switch (WMAQ main->aux is up to ~8 us) -- logged as an
+        event, and the lock re-acquires on the earliest candidate.
+
+        Outside UHF (an HF epoch, or a chunk straddling a retune) the prediction is carried forward by the measured field
+        step and nothing is searched, so an epoch neither loses the lock nor counts misses."""
         end = self.n0 + CHUNK; L = self.ref.size
+        if mode != "uhf":
+            if self.fpred is not None:
+                if len(self.good) >= 50:                     # bridge the gap on a FITTED step: the running estimate is
+                    gg = np.array(self.good[-400:])           # noisy enough to put ~0.4 sample of error into a 6 s gap
+                    self.fstep = float(np.polyfit(np.round((gg - gg[0]) / self.fstep), gg, 1)[0]); self.good = []
+                while self.fpred + W + L < end: self.fpred += self.fstep
+            return
         if self.fpred is None:
             mag = np.abs(np.fft.ifft(np.fft.fft(xx, NF) * self.conjR)[:xx.size])
             med = float(np.median(mag)); mad = float(np.median(np.abs(mag - med))) * 1.4826 + 1e-12
             k = OV + int(np.argmax(mag[OV:]))
             if float(mag[k] - med) / mad < 12.0: return
-            self.fpred = float(base + k); self.emit("events", {"ev": "field_acquire", "g": self.fpred, "sigma": round(float(mag[k] - med) / mad, 1)})
+            c = candidates(mag, k); k = c[0]                         # the EARLIEST path
+            self.fpred = float(base + k); self.gprev = None; self.nfar = 0
+            self.emit("events", {"ev": "field_acquire", "g": self.fpred, "sigma": round(float(mag[k] - med) / mad, 1), "ncand": len(c),
+                                 "rule": "earliest candidate"})
         while self.fpred + W + L < end:
             loc = int(round(self.fpred)) - base
-            if loc - W < 0: self.fpred += STEP; continue
+            if loc - W < 0: self.fpred += self.fstep; continue
             cc = np.correlate(xx[loc - W: loc + W + L], self.ref, "valid"); seg = np.abs(cc)
-            j = int(np.argmax(seg)); far = np.abs(np.arange(seg.size) - j) > EX
+            top = int(np.argmax(seg)); c = candidates(seg, top)
+            relock = self.relock and s_ok(seg, top)
+            if relock: j = c[0]       # first field after an epoch: EARLIEST path again (a retune moves the sample count ~2 us,
+            else: j = min(c, key=lambda q: abs(q - W - (self.fpred - round(self.fpred))))   # farther than the path spacing)
+            far = np.abs(np.arange(seg.size) - j) > EX
             med = float(np.median(seg[far])); mad = float(np.median(np.abs(seg[far] - med))) * 1.4826 + 1e-12
             s = (float(seg[j]) - med) / mad
             g = base + loc - W + subsample(cc, j)
             j0 = max(j - KL, 0); lags = np.zeros(2 * KL + 1, np.complex64); lags[:min(cc.size, j + KL + 1) - j0] = cc[j0:j + KL + 1]
-            self.emit("fields", {"g": round(g, 4), "s": round(s, 1), "j0": base + loc - W + j0})
+            row = {"g": round(g, 4), "s": round(s, 1), "j0": base + loc - W + j0}
+            if j != top: row["alt"] = 1
+            if len(c) > 1: row["rdb"] = round(20 * float(np.log10((seg[c[0]] + 1e-12) / (seg[c[-1]] + 1e-12))), 2)
+            off = g - self.fpred
+            if relock:
+                self.relock = False; self.nfar = 0
+                self.emit("events", {"ev": "epoch_shift", "g": round(g, 3), "off_samples": round(off, 3), "off_ns": round(off / FS * 1e9, 1),
+                                     "ncand": len(c), "note": "field train across the epoch: the retunes' sample-count shift (cf. bbgld closure)"})
+                row["relock"] = 1; self.emit("fields", row)
+                if self.write: self.ff.write(lags.tobytes())
+                self.gprev = None; self.good = []; self.fpred = g + self.fstep; self.fmiss = 0; continue
+            if abs(off) > FAR and s >= 8.0:
+                row["far"] = 1; self.nfar += 1
+                if self.nfar >= FAR_RUN:
+                    self.emit("events", {"ev": "delay_step", "g": round(g, 1), "off_samples": round(off, 2),
+                                         "note": "whole-train step: possible transmitter switch; re-acquiring on the earliest path"})
+                    self.fpred = None; self.nfar = 0
+                    self.emit("fields", row)
+                    if self.write: self.ff.write(lags.tobytes())
+                    return
+            else: self.nfar = 0
+            self.emit("fields", row)
             if self.write: self.ff.write(lags.tobytes())
-            if s >= 8.0: self.fpred = g + STEP; self.fmiss = 0
+            if s >= 8.0 and "far" not in row:
+                if self.gprev is not None:
+                    nfld = round((g - self.gprev) / self.fstep)
+                    if 1 <= nfld <= 4: self.fstep += 0.02 * ((g - self.gprev) / nfld - self.fstep)
+                self.gprev = g; self.fpred = g + self.fstep; self.fmiss = 0; self.good.append(g)
+                if len(self.good) > 2000: self.good = self.good[-400:]
             else:
-                self.fpred += STEP; self.fmiss += 1
+                self.fpred += self.fstep; self.fmiss += 1
                 if self.fmiss >= 40:
                     self.emit("events", {"ev": "field_lost", "g": round(g, 1)}); self.fpred = None; self.fmiss = 0; return
 
@@ -169,22 +240,67 @@ class Proc:
             self.epred += off; self.half += off / 16.0
             self.emit("events", {"ev": "pps_retrack", "off": off, "prom": round(prom, 1), "half": round(self.half, 3)})
 
+    # ---- tune state and HF epochs -----------------------------------------------------------------------------------
+    def schedule(self, kind, lo, hi):
+        """A retune to `kind` ('hf' or 'uhf') took effect somewhere in stream samples [lo, hi).  The caller knows lo exactly
+        (samples consumed + queued when it issued the command) and bounds hi by the USB queue depth."""
+        self.trans.append((kind, int(lo), int(hi)))
+        self.emit("events", {"ev": "transition", "to": kind, "lo": int(lo), "hi": int(hi)})
+
+    def classify(self, pp):
+        """uhf / hf / mixed from the STREAM POSITION against the scheduled transitions -- NOT from the signal: on run3's first
+        trial the pilot-power test called every HF chunk 'uhf', because at 30 MHz the comb is so strong that its leakage
+        into the 2 kHz pilot filter rivals the real pilot at UHF.  pp is still recorded per chunk as a diagnostic."""
+        n0, end = self.n0, self.n0 + CHUNK; st = "uhf"
+        for kind, lo, hi in self.trans:
+            if end <= lo: break
+            if n0 < hi: st = "mixed"; break
+            st = kind
+        if st != self.mode: self.emit("events", {"ev": "mode", "n0": n0, "from": self.mode, "to": st})
+        if st == "uhf" and self.mode != "uhf": self.relock = True
+        self.mode = st; return st
+
+    def epoch(self, mode, x, raw):
+        """Keep every all-HF chunk as raw (epochs/), and when the epoch ends summarise it live: comb fold and PPS parity.
+        Timing (PPS edge, comb phase against the sample count) is extracted OFFLINE from the raw."""
+        if mode == "hf":
+            self.ep.append(x)
+            if self.write and raw is not None:
+                os.makedirs(os.path.join(self.out, "epochs"), exist_ok=True)
+                with open(os.path.join(self.out, "epochs", f"{self.n0:014d}.u8"), "wb") as f: f.write(raw)
+            return
+        if not self.ep: return
+        y = np.concatenate(self.ep); n = len(self.ep); self.ep = []
+        row = {"ev": "epoch", "n0_end": self.n0, "chunks": n, "secs": round(y.size / FS, 2)}
+        try:
+            from uhfcombfold import fold_scores
+            from require_signals import pps_parity_db
+            z = y[:int(5.5 * FS)]                                   # cap the live summary: over a whole 9 s epoch it took ~4 s of CPU
+            sc, _ = fold_scores(z, FS, HF_FC)
+            row.update(comb32k=round(sc[32000.0], 1), rival30k=round(sc[30000.0], 1), rival34k=round(sc[34000.0], 1))
+            if z.size / FS >= 5.0: row["pps_parity_db"] = round(pps_parity_db(z, FS), 1)
+        except Exception as e:
+            row["summary_error"] = f"{type(e).__name__}: {e}"
+        self.emit("events", row)
+
     # ---- one chunk ---------------------------------------------------------------------------------------------------
     def chunk(self, x, t_host, qdepth=0, raw=None):
         t0 = time.time(); base = self.n0 - OV
         xx = np.concatenate([self.xtail, x]); e = (x.real * x.real + x.imag * x.imag).astype(np.float32)
         ee = np.concatenate([self.etail, e])
-        self.fields(xx, base)
-        self.edges(ee, base)
         rot = np.complex64(np.exp(-2j * np.pi * self.cyc))
         p = ((x * self.mix) * rot).reshape(-1, DEC).mean(1).astype(np.complex64)
         self.cyc = (self.cyc + self.dcyc) % 1.0
+        pp = float(np.mean(np.abs(p) ** 2)); mode = self.classify(pp)
+        self.fields(xx, base, mode)
+        if mode == "uhf" and self.uhf_pps: self.edges(ee, base)
+        self.epoch(mode, x, raw)
         if self.write: self.fp.write(p.tobytes())
         else: self.pilot.append(p)
         ci = self.n0 // CHUNK
         if raw is not None and self.write and ci % RAW_EVERY == 0:
             with open(os.path.join(self.out, "raw", f"{self.n0:014d}.u8"), "wb") as f: f.write(raw)
-        self.emit("chunks", {"n0": self.n0, "t": round(t_host, 4), "peak": round(float(np.sqrt(e.max())), 4),
+        self.emit("chunks", {"n0": self.n0, "mode": mode, "pp": float(f"{pp:.3e}"), "t": round(t_host, 4), "peak": round(float(np.sqrt(e.max())), 4),
                              "rms": round(float(np.sqrt(e.mean())), 4), "ms": round((time.time() - t0) * 1e3, 1), "q": qdepth})
         self.xtail = x[-OV:].copy(); self.etail = e[-OV:].copy(); self.n0 += CHUNK
         if self.write and ci % 20 == 0:
@@ -210,21 +326,37 @@ def run(a):
         meta = {"tool": "contobs.py", "sha256": hashlib.sha256(open(__file__, "rb").read()).hexdigest(), "host": os.uname()[1],
                 "serial": a.serial, "chan": a.chan, "pilot_nominal_hz": pilot, "fc_req_hz": fc, **rx.conditions,
                 "xtal_hz": rx.xtal_hz, "gain_req_db": a.gain, "CHUNK": CHUNK, "DEC": DEC, "WE": WE, "OV": OV, "FS": FS,
-                "pins_driver_state": pins, "start_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+                "pins_driver_state": pins, "epoch": {"every_s": a.epoch_every, "hold_s": a.epoch_hold, "fc_hz": HF_FC, "gain_db": a.hf_gain},
+                "path_rule": "earliest candidate at acquisition, then nearest the prediction (assumed direct)", "start_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
         json.dump(meta, open(os.path.join(a.out, "meta.json"), "w"), indent=1)
         ref = P.reference(FS, fc_rb, pilot, [(fc_rb - pilot - 0.45 * FS, fc_rb - pilot + 0.45 * FS)])
-        pr = Proc(a.out, fc_rb, pilot, ref)
+        pr = Proc(a.out, fc_rb, pilot, ref, uhf_pps=a.uhf_pps)
         q = queue.Queue(); st = {"lens": set(), "short": 0}
         def _cb(buf, blen, ctx):
             if blen != BUFLEN: st["short"] += 1
             q.put((time.time(), ctypes.string_at(buf, blen)))
         cb = R.CB(_cb)
         R._lib.rtlsdr_reset_buffer(rx.dev)
-        th = threading.Thread(target=lambda: R._lib.rtlsdr_read_async(rx.dev, cb, None, 32, BUFLEN), daemon=True); th.start()
+        th = threading.Thread(target=lambda: R._lib.rtlsdr_read_async(rx.dev, cb, None, NBUF, BUFLEN), daemon=True); th.start()
         t_end = time.time() + a.hours * 3600; t_settle = time.time() + 0.5
+        # HF EPOCHS (option 1, Bob 2026-10-12): every --epoch-every s retune to HF_FC for --epoch-hold s, where comb and PPS
+        # tie the sample count to the PHC.  The ADC clock never stops, so the sample count (and the field lock) carry across;
+        # the tuner LO re-locks, so the pilot's cycle count does NOT.  Which samples are which tune is read from the signal
+        # (Proc.classify), never from these wall-clock commands.
+        ep_due = time.time() + a.epoch_first if a.epoch_every > 0 else float("inf"); ep_back = None
+        def retune(f, g, what):
+            lo = pr.n0 + sum(len(c) for c in acc) // 2 + q.qsize() * (BUFLEN // 2)    # consumed + queued in Python
+            R._lib.rtlsdr_set_center_freq(rx.dev, int(f)); R._lib.rtlsdr_set_tuner_gain(rx.dev, int(round(g * 10)))
+            pr.schedule("hf" if what == "retune_hf" else "uhf", lo, lo + (NBUF + 2) * (BUFLEN // 2))   # + the libusb queue
+            pr.emit("events", {"ev": what, "t": round(time.time(), 3), "n0_consumed": pr.n0, "q": q.qsize(),
+                               "fc_readback": int(R._lib.rtlsdr_get_center_freq(rx.dev)), "gain_readback_db": R._lib.rtlsdr_get_tuner_gain(rx.dev) / 10.0})
         acc, t_first, t_ref, last_res, short_seen = [], None, None, None, 0
         try:
             while not stop.is_set() and time.time() < t_end and not os.path.exists(os.path.join(a.out, "STOP")):
+                now = time.time()
+                if ep_back is None and now >= ep_due: retune(HF_FC, a.hf_gain, "retune_hf"); ep_back = now + a.epoch_hold
+                elif ep_back is not None and now >= ep_back:
+                    retune(fc_rb, a.gain, "retune_uhf"); ep_back = None; ep_due = now + a.epoch_every
                 try: t, b = q.get(timeout=2.0)
                 except queue.Empty:
                     pr.emit("events", {"ev": "no_data_2s", "t": time.time()}); continue
@@ -300,9 +432,42 @@ def _selftest():
     for c in range(nch): pr2.chunk(x_nopps[c * CHUNK:(c + 1) * CHUNK], 0.0)
     weak = [r for r in pr2.rec["events"] if r["ev"] == "pps_weak"]
     assert len(weak) == 1 and not pr2.rec["edges"], pr2.rec["events"]
+    # ---- run3: two paths 2.112 samples apart, the LATER one 0.4 dB stronger (FoB1 ch33), and a 6 s HF epoch mid-stream ----
+    rng = np.random.default_rng(2); nch3 = 40; N3 = nch3 * CHUNK; DLY = 2.112
+    y = (rng.normal(size=N3) + 1j * rng.normal(size=N3)).astype(np.complex64) * 0.05
+    n3 = np.arange(N3); y += (0.05 * np.exp(2j * np.pi * (pilot - fc) * n3 / FS + 0.7j)).astype(np.complex64)
+    t3 = 23456.6 + np.arange(int((N3 - 20000) / STEP)) * STEP
+    t3 = np.where(t3 > 32 * CHUNK, t3 - 4.0, t3)                      # the retunes' sample-count shift across the epoch
+    for g in t3:
+        for gg, amp in ((g, 0.15), (g + DLY, 0.15 * 10 ** (0.4 / 20) * np.exp(2.5j))):   # the echo at another carrier phase,
+            # as on air (Survey: a dip of 0.53-0.66 between the peaks); in phase the lobes merge and the earlier path is unresolvable
+            i = int(np.floor(gg)); fr = gg - i
+            sh = np.fft.ifft(np.fft.fft(ref, 512) * np.exp(-2j * np.pi * np.fft.fftfreq(512) * fr))[:ref.size]
+            y[i:i + ref.size] += (amp * sh / np.abs(ref).max()).astype(np.complex64)
+    e0, e1 = 20 * CHUNK, 32 * CHUNK                                  # the "HF epoch": no pilot, no fields
+    y[e0:e1] = ((rng.normal(size=e1 - e0) + 1j * rng.normal(size=e1 - e0)) * 0.05).astype(np.complex64)
+    p3 = Proc(None, fc, pilot, ref, write=False)
+    p3.schedule("hf", e0 - 300000, e0); p3.schedule("uhf", e1 - 300000, e1)    # transitions land inside these brackets
+    for c in range(nch3): p3.chunk(y[c * CHUNK:(c + 1) * CHUNK], 0.0)
+    acq = [r for r in p3.rec["events"] if r["ev"] == "field_acquire"]; lost = [r for r in p3.rec["events"] if r["ev"] in ("field_lost", "delay_step")]
+    ep = [r for r in p3.rec["events"] if r["ev"] == "epoch"]
+    assert len(acq) == 1 and not lost, p3.rec["events"]               # the epoch neither loses nor re-acquires the lock
+    sh = [r for r in p3.rec["events"] if r["ev"] == "epoch_shift"]
+    assert len(sh) == 1 and abs(sh[0]["off_samples"] + 4.0) < 0.3, sh  # and the shift across it is MEASURED
+    assert ep and ep[0]["chunks"] == 11 and ep[0]["secs"] > 5, ep        # chunk 19 straddles the hf bracket -> mixed
+    g3 = np.array([r["g"] for r in p3.rec["fields"] if r["s"] >= 8 and not r.get("far")])
+    nfar = sum(1 for r in p3.rec["fields"] if r.get("far"))
+    d3 = np.array([g - t3[np.argmin(np.abs(t3 - g))] for g in g3])   # error against the EARLIER path
+    late = float(np.mean(d3 > 1.0))
+    after = g3 > e1; assert after.sum() > 100, after.sum()
+    assert late < 0.01 and abs(float(np.median(d3))) < 0.3 and float(np.mean(d3[after] > 1.0)) < 0.01, (late, np.median(d3))
+    alt = sum(1 for r in p3.rec["fields"] if r.get("alt"))
+    assert alt > 0.3 * g3.size and nfar < 0.05 * g3.size, (alt, nfar, g3.size)                        # the argmax WAS the later path, and was not taken
     print(f"selftest OK -- {got.size} fields (p99 err {np.percentile(err, 99):.3f} sample, worst bias by fraction {max(abs(b) for b in bias):.3f}), PPS acquired at "
           f"{ev[0]['sigma']:.0f} sigma, {len(off)} edge windows (last 10 within {max(err_e[-10:]):.0f} samples of truth), "
-          f"{len(rt)} retrack(s), no-PPS stream backs off after one search ({weak[0]['sigma']} sigma), pilot per-chunk phase sd {np.std(ph):.4f} rad (truth 0.700, got {ph.mean():.3f}) across {nch} chunk boundaries")
+          f"{len(rt)} retrack(s), no-PPS stream backs off after one search ({weak[0]['sigma']} sigma), pilot per-chunk phase sd {np.std(ph):.4f} rad (truth 0.700, got {ph.mean():.3f}) across {nch} chunk boundaries; TWO-PATH + EPOCH: {g3.size} fields "
+          f"locked to the earlier path (median {np.median(d3):+.3f} sample, {late:.1%} on the later, {alt} where argmax was the later), "
+          f"{nfar} flagged far (not used), one acquisition across a {ep[0]['secs']} s HF epoch, shift across it {sh[0]['off_samples']:+.2f} (truth -4.00)")
 
 
 if __name__ == "__main__":
@@ -310,6 +475,11 @@ if __name__ == "__main__":
     ap.add_argument("--serial", default="BBG0"); ap.add_argument("--chan", type=int, default=33)
     ap.add_argument("--gain", type=float, default=22.9); ap.add_argument("--hours", type=float, default=12.0)
     ap.add_argument("--out", default=None); ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--epoch-every", type=float, default=300.0, help="s between HF epochs (0 = none)")
+    ap.add_argument("--epoch-hold", type=float, default=10.0, help="s at HF per epoch (>= ~8 so >= 5 s are all-HF after the ~2 s USB queue)")
+    ap.add_argument("--epoch-first", type=float, default=60.0, help="s before the first epoch")
+    ap.add_argument("--hf-gain", type=float, default=HF_GAIN)
+    ap.add_argument("--uhf-pps", action="store_true", help="search for the PPS in the UHF stream (absent on BBG0 and BBG2; the search costs ~4 s of CPU)")
     a = ap.parse_args()
     if a.selftest: _selftest()
     else:

@@ -1,6 +1,6 @@
 # Continuous observation — the Step 1 lever
 
-*Lead: BBGresearch. Pilot sections: Survey (co-lead). Started 2026-10-11. Status: **run2 live, no result yet.***
+*Lead: BBGresearch. Pilot sections: Survey (co-lead). Started 2026-10-11. Status: **run3 live on BOTH hosts (first continuous common-view pair), no common-view result yet.***
 
 ## The question
 
@@ -155,6 +155,48 @@ the same path.
 
 These bounds hold for the L leg as wired at FoB1, comb via a 20 dB pad. So run1 measures code against carrier, the
 discriminating test above, and not time transfer.
+
+## run3: HF epochs and a consistent-path picker, both hosts (live)
+
+Bob chose option 2 below (epochs) for now, and added **rtl-BBG2 on MadHat**, sharing the TV antenna and watermark with
+NANO1 through Wilkinson splitter #1 (2026-10-12 ~02:50Z).
+
+**Measured before the start:** BBG2 at ch33 gets the pilot at 39.6 dB; the comb at UHF is marginal (1.9 dB). At 30.048 MHz
+the comb is +25.2 dB and PPS parity +21.0. NANO1 stayed healthy after the split.
+
+| | MadHat (FoB0) | NewHat (FoB1) |
+|---|---|---|
+| dongle | rtl-BBG2 | rtl-BBG0 |
+| UHF tuner gain | 32.8 dB | 22.9 dB |
+| HF tuner gain | 19.7 dB | 15.7 dB |
+| start | 03:16:30Z 2026-10-12, 12 h | 03:16:31Z 2026-10-12, 12 h |
+
+Each run holds ch33 and, every 300 s, retunes to 30.048 MHz for 10 s, keeping that raw in `epochs/`.
+
+**What run3 changes in the logger:**
+- **Tune state is classified from STREAM POSITION, not from the signal.** The first trial classified by pilot power and
+  called every HF chunk UHF: at 30 MHz the comb's leakage into the 2 kHz pilot filter rivals the real pilot at UHF. The
+  retune command brackets where the change lands: samples consumed plus queued, plus the 32-buffer libusb queue.
+- **The path picker** locks the earliest candidate at acquisition, then takes the candidate nearest the prediction, never
+  the highest. A field more than 1 sample off the prediction is flagged and not used; 20 in a row is a whole-train delay
+  step.
+- **Across an epoch** the field lock is carried on a fitted field step. It re-locks on the earliest path and logs the shift.
+
+**Measured in the first epochs:**
+- Every epoch carries the PHC: comb +24.9 dB, PPS parity +14 to +18 dB.
+- **The PN511 field train comes back shifted by −1.78 to −1.94 µs, on both hosts.** That is about −0.95 µs per retune,
+  matching bbgld's closure on MadHat (about −3.7 µs over 4 retunes), so it is a property of the RTL retune. Only the sum of
+  the two retunes is observable from the field train, so how the shift divides between the retune out and the retune back
+  is an uncertainty in the epoch's tie to the UHF stream. A dongle that never retunes, with a UHF watermark, avoids it
+  (option 1).
+- NewHat: two candidates in 4,125 of 4,232 fields, and the argmax was the later path in 3,054 of them. MadHat: 17 of 3,583.
+
+**Known flaw, next revision:** a field counts as a miss when the chosen earlier path is weak even though the later is strong,
+so NewHat lost lock once and re-acquired, on the earlier path again.
+
+**USB headroom:** both hosts show multi-second processing stalls (NewHat run2: 75 chunks over 300 ms, up to 10 s). run2,
+with 32 libusb buffers, lost nothing: host time tracked the sample count to within 4 ms over 37 min, and no gap among
+94,382 fields was off by more than 3 samples. run3 keeps 32.
 
 ## Tying a continuous stream to the PHC (v2 — open)
 
