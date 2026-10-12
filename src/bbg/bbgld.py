@@ -1461,6 +1461,14 @@ class RadioManager:
                                                 c.get("preemptible", True), c.get("wrapper", False))
         if op == "lessee": return self.lessee(c.get("radio"), c.get("pid"), c.get("lease_id"))
         if op == "revoke": return self.revoke(c.get("radio"), f"ctl ({c.get('who', '?')})")
+        if op == "preempt":     # cut whatever item is running on the radio, by the production code path (bench test, Caleb)
+            with self._lock:
+                r = self.radios.get(c.get("radio"))
+                if r is None: return {"ok": False, "error": f"unknown radio {c.get('radio')}"}
+                if r.get("run") is None: return {"ok": False, "error": f"{r['name']}: nothing running"}
+                it = r["run"]["item"]; seq = bool(it.seq)
+                self.preempt_run(r, f"ctl ({c.get('who', '?')})")
+                return {"ok": True, "radio": r["name"], "item": it.id, "seq": seq}
         if op == "reopen": return self.reopen(c.get("radio"), c.get("who", "ctl"), c.get("lease_id"))
         return {"ok": False, "error": f"unknown op {op}"}
 
@@ -2913,6 +2921,7 @@ def _selftest_radios():
     assert ended and ended[0]["reopen"].get("event") in ("noop",), ended
     assert mgr.radios["rtl-B"]["state"] not in ("released", "revoking") and lock_holder(lpb) is None
     mgr.radios["rtl-B"]["lock_path"] = None; EXEC[0] = ex_saved
+    pr = mgr.ctl({"op": "preempt", "radio": "rtl-B", "who": "t"}); assert not pr["ok"] and "nothing running" in pr["error"], pr
     print(f"  M2. bbgldctl lease end to end: revoked on LOCKED->HOLDOVER, wrapper exited 143, its late reopen a no-op, radio back in {dt:.2f} s   PASS")
     # Tear down QUIETLY (2026-10-12): a daemon thread logging during interpreter shutdown -- here the request connection's
     # _serve thread reporting the reset of a socket that closed at exit -- aborts Python when stdout is a file.  Close the

@@ -9,6 +9,7 @@
         # it exits.  bbgld REVOKES the lease (SIGTERM the group, SIGKILL after a grace) at the deadline or the moment the
         # clock leaves LOCKED/CALIBRATING; the command must tolerate being killed.  Exit status is the command's.
   bbgldctl revoke rtl-BBG2                          # take a lent radio back now (the same path a GNSS outage takes)
+  bbgldctl preempt rtl-BBG2                         # cut the item running on it now (the code path a mode change takes)
   bbgldctl request rtl-BBG3 --tunes 'wwv5@5.0@2,ch22@518.31@0' --nsamp 1048576 --gain 29.7 --cls calibration --who caleb
         # the request interface (Caleb): operating point under the caller's control, handle and lock held by bbgld,
         # file + sidecar paths printed as the captures land
@@ -79,6 +80,7 @@ def main():
     r.add_argument("--no-preempt", action="store_true", help="refused on a production BBG clock")
     o = sub.add_parser("reopen"); o.add_argument("radio")
     v = sub.add_parser("revoke"); v.add_argument("radio"); v.add_argument("--who", default=os.environ.get("USER", "?"))
+    pp = sub.add_parser("preempt"); pp.add_argument("radio"); pp.add_argument("--who", default=os.environ.get("USER", "?"))
     l = sub.add_parser("lease"); l.add_argument("radio"); l.add_argument("--for", dest="for_s", type=float, required=True)
     l.add_argument("--who", default=os.environ.get("USER", "?"))
     q = sub.add_parser("request"); q.add_argument("radio"); q.add_argument("--tunes", required=True); q.add_argument("--nsamp", type=int, default=1 << 20)
@@ -103,6 +105,8 @@ def main():
                       "preemptible": not a.no_preempt}}); print(f.readline().strip()); return
     if a.cmd == "revoke":
         send({"ctl": {"op": "revoke", "radio": a.radio, "who": a.who}}); print(f.readline().strip()); return
+    if a.cmd == "preempt":
+        send({"ctl": {"op": "preempt", "radio": a.radio, "who": a.who}}); print(f.readline().strip()); return
     if a.cmd == "lease":
         c.close(); sys.exit(lease(a))
     if a.cmd == "reopen":
