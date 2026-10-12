@@ -90,11 +90,13 @@ reference, ~2 h. Per segment, the stream's time offset to the PHC from the group
 - Tune rule: M_c = f · 8 ns must not be within ±0.008 of x.5 (about 1.6 % of tunes). ch33 is 4.670–4.686: safe.
 - Cross-check: fit the order-4 and order-5 line families separately at ch33. Caleb's model predicts the **same τ**
   (they differ only in common phase). Report the difference.
-- **Parity (Survey, proposed after closure; for the lead to accept):** if the tie uses the odd family only (15.6 µs
-  cell, ~32 lines in 2 MHz), the per-line requirement in the precision arithmetic below rises ~3 dB, to ~17 dB.
-  Pooling both parities (31.25 µs cell, 64 lines) is allowed only after fitting odd and even separately and finding
-  the same τ: at UHF the even family comes from the SDP0-state edge asymmetry and the output-stage nonlinearity, so
-  its phase can carry its own offset. The same kind of check as order-4 vs order-5.
+- **Parity (Survey; accepted by the lead 2026-10-12):** the **primary fit is the odd family only** (64 kHz spacing,
+  15.6 µs cell), which raises the per-line requirement in the precision arithmetic below by ~3 dB, to ~17 dB. The
+  even family is fitted separately. Pooling (31.25 µs cell, 64 lines) is allowed only if odd and even give the same τ
+  within their errors, and then both values are reported. A non-zero odd-even τ difference is itself a result, named a
+  **surprise**: at UHF the even family comes from the SDP0-state edge asymmetry and the output-stage nonlinearity, so
+  its phase can carry its own offset. It sits beside the order-4/order-5 check as a second free internal check.
+  **Record SDP0's state with the run** (RULE 1; the δ entry in the GLOSSARY).
 
 **Addition (Survey):** the drive used must leave PN511 detection and pilot SNR within 3 dB of the same dongle with the
 comb off. Failing that is an availability failure, **bought at the observable's expense**, and a cleaner generator
