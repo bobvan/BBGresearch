@@ -362,18 +362,28 @@ The cause is the detrend span: one line over 4,124 s keeps the slow wander that 
 - **The cross-dongle tie is far better than predicted.** This is the fallback on Hardy's i210 page, Q2. Survey predicted
   ~5 ns per 300 s tie if the wander were per-receiver; this pair measured 0.81 ns, because the common wander cancels. That
   is measured on two dongles sharing one antenna through a Wilkinson, so wander does not limit a flex dongle on the
-  production dongle's antenna.
+  production dongle's antenna, as measured on this pair through Wilkinson #1, ch33, daytime, no retunes.
 - **Averaging within one site cannot remove the wander.** A flywheel or Hatch filter on a single site's observable
   inherits it. It needs a second, independent observable: another site in common view (the wander is independent across
   sites), another channel, or a physical model. The peak-height aid removes ~42–51 % at MadHat.
 
 **The 1 Hz SDP0-locked code step, measured in the same run (Caleb's test 3).** With one SDP0 driving both receivers:
 - BBG2 +0.36 ± 0.17 ns / +0.015 dB; NANO1 +0.31 ± 0.16 ns / +0.018 dB.
-- That is equal across 7.4 dB of gain and 8.4 dB of ADC level, so the step is PER-PATH, not per-receiver. A gain-dependent
-  mechanism is disfavoured at MadHat.
+- No gain dependence detected. The correlation-peak steps agree within ~20 % (se 0.0023 dB) across 7.4 dB of gain and
+  8.4 dB of ADC level; the code steps agree within the larger ±70 % their size allows. So the step is PER-PATH, not
+  per-receiver. With run5's flat ADC rms beside a stepping correlation peak, a gain-dependent mechanism is disfavoured at
+  MadHat.
 - The step had read ~0 at 13–15Z in run5, and is back at the morning's sign, small, with no sign reversal.
-- Mechanism open. Survey's edge-timing test on run5's epoch raws (GNSS PPS on SDP2 at :000 vs SDP0 at +6.429 ms) is
-  next.
+- **Edge-timing test (Survey, run5 MadHat 03:37–12:00Z, anchored by 6 epoch raws).**
+  - SDP0's transitions were located in the sample count to ~±50–80 µs (edge-fit residuals). The implied BBG2 scale is
+    −3.24 ppm, matching the pilot's −3.20.
+  - A local before/after difference (±25 ms windows, so the wander cancels) puts the code step's edges within about
+    ±20 ms of SDP0's transitions: peak jump −0.85 ns at +22 ms (whole night) and +3 ms (second half), 3σ, half-max span
+    ~50 ms.
+  - **INCONCLUSIVE:** it cannot separate SDP0 from a PPS 6.4 ms away. The +6.429 ms SDP0 offset is from the X310-era bench,
+    not verified for MadHat's bbgld-established SDP0 today. If SDP0 and the GNSS PPS share an edge phase, no timing test
+    can separate them.
+  - The decisive test is Caleb's: move SDP0's phase. That is the lead's call and a change notice.
 
 ## run3 → run5: what broke and what changed
 
