@@ -220,6 +220,21 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
    - **The same rule for every PEROUT destination:** each destination (EXTINT, injector PPS coax, comb coax, the
      readback counter) hangs off **its own** buffer output, each source-terminated. The injector legs especially get
      their own drivers.
+   - **Separate drivers isolate the edges, not the phase (the lead, 2026-10-13).** On MadHat a +250 ms SDP0 phase shift,
+     meant to move the watermark PPS, also moved EXTINT and forced HOLDOVER for ~2 min (reverted, no step). Today both
+     are one pin.
+     - **A third PEROUT for EXTINT is not available:** the igb driver exposes two periodic outputs on the i210, and they
+       are SDP0 (PPS) and SDP1 (comb) [A: igb `n_per_out = 2`, from the driver source, not re-checked].
+     - **Proposed instead [D]: derive the injector's PPS from the divider bank, with a programmable delay.** The bank is
+       already clocked by SDP1 and reset synchronously by SDP0 (item 4, ÷5 resolution). A counter that fires a 1 Hz
+       pulse a set number of SDP1 edges after the SDP0 reset gives an injector PPS whose phase is settable over I²C in
+       15.625 µs steps (one SDP1 half-period). A 250 ms shift is 16,000 edges, so a 16-bit count covers the whole
+       second. EXTINT stays on SDP0, untouched.
+     - **What it costs:** the injector's PPS edge becomes an SDP1 edge, not an SDP0 edge. That is acceptable because the
+       PPS's job is to say *which* comb edge is the second, and this pulse is a comb edge with a known count from SDP0.
+       The count must be **recorded beside every capture** (RULE 2: set it, then record it). The pulse's width is a
+       further count.
+     - **Fallback:** a 0 Ω select between this and SDP0's own driver, so the bench-proven arrangement stays available.
    - **Acceptance [D]:** on the assembled HAT, the TIM-TM2 `count` steps **+1 on ≥ 99.9 % of seconds**, and the falling
      edge sits at −500 ms, with **no −8 ns population**. That is the same per-sample discriminator that found the fault.
      Run it with the injector connected **and** disconnected; the result must not change (RULE 2's invariance).
