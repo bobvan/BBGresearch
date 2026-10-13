@@ -224,15 +224,23 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
      meant to move the watermark PPS, also moved EXTINT and forced HOLDOVER for ~2 min (reverted, no step). Today both
      are one pin.
      - **A third PEROUT for EXTINT is not available:** the igb driver exposes two periodic outputs on the i210, and they
-       are SDP0 (PPS) and SDP1 (comb) [A: igb `n_per_out = 2`, from the driver source, not re-checked].
-     - **Proposed instead [D]: derive the injector's PPS from the divider bank, with a programmable delay.** The bank is
+       are SDP0 (PPS) and SDP1 (comb) [checked 2026-10-13: mainline `igb.h` defines `IGB_N_PEROUT 2`, `IGB_N_EXTTS 2`,
+       `IGB_N_SDP 4`, and `igb_ptp.c` uses them for the i210].
+     - **The requirement is narrower than a movable PPS (the lead, 2026-10-13):** the injector PPS must not share a
+       driver with the EXTINT PPS, so either can be changed or diagnosed without disturbing GNSS discipline. The
+       +250 ms shift was a diagnostic, not a product need: it tested whether a 1 Hz step of 0.3–3 ns in PN511 timing
+       comes from SDP0 conducted into the RF path or from the GNSSDO PPS on SDP2. Both are 50 % squares with edges at
+       :000/:500, so only moving SDP0 separates them. Caleb runs that test on today's hardware in CALIBRATING mode.
+       **So the movable PPS below is an OPTION, not a requirement.**
+     - **Option [D]: derive the injector's PPS from the divider bank, with a programmable delay.** The bank is
        already clocked by SDP1 and reset synchronously by SDP0 (item 4, ÷5 resolution). A counter that fires a 1 Hz
        pulse a set number of SDP1 edges after the SDP0 reset gives an injector PPS whose phase is settable over I²C in
        15.625 µs steps (one SDP1 half-period). A 250 ms shift is 16,000 edges, so a 16-bit count covers the whole
        second. EXTINT stays on SDP0, untouched.
      - **What it costs:** the injector's PPS edge becomes an SDP1 edge, not an SDP0 edge. That is acceptable because the
        PPS's job is to say *which* comb edge is the second, and this pulse is a comb edge with a known count from SDP0.
-       The count must be **recorded beside every capture** (RULE 2: set it, then record it). The pulse's width is a
+       The count must be **recorded beside every capture**, in bbgld's operating-point sidecar beside the pin state
+       (RULE 2: set it, then record it). The pulse's width is a
        further count.
      - **Fallback:** a 0 Ω select between this and SDP0's own driver, so the bench-proven arrangement stays available.
    - **Acceptance [D]:** on the assembled HAT, the TIM-TM2 `count` steps **+1 on ≥ 99.9 % of seconds**, and the falling
