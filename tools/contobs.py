@@ -19,7 +19,8 @@ retune and no gap, and reduces every second live to what the continuous-observat
 THE TIMESTAMP IS IN THE SAMPLES.  There is no host timestamp on an RTL-SDR; global sample index is the time axis, and the
 PPS edges (the PHC) and the PN511 fields (the transmitter) are both placed on it.  A USB drop is invisible to the sample
 counter -- it shows as a PPS edge jumping by the lost count, and as host time running ahead of index/rate in chunks.jsonl
-(both checked offline; a live 'suspect_drop' row is written when the host-time residual steps by > 20 ms).
+(both checked offline; a live 'drop' event is written when the host-time residual's floor steps by > 20 ms, followed by a
+'drop_verdict' from the PN511 field grid, the sample-count witness host time cannot fake).
 
 Holds the radio's lock (radiolock) for the whole run; touches NO pin (read-only pin dump into meta.json).
 
@@ -94,6 +95,40 @@ def candidates(mag, top):
     return c or [top]
 
 
+DROP_SKIP = 16                  # chunks (~8 s) of host-time residual never used: the startup burst out of the libusb queue
+DROP_WIN = 32                   # chunks per comparison: floor of the newer half vs floor of the older half
+DROP_MS = 20.0                  # a floor step above this is reported
+DROP_CHECK = 4                  # chunks (~2 s) after a report before the field-grid verdict: time to lose and re-acquire
+LOSS_MIN = 4.0                  # samples off the grid that count as a loss: above the 2.1-sample two-path spacing
+DROP_MIN_FIELDS = 20            # fields beyond LOSS_MIN needed for 'samples_lost'
+
+
+class DropDetector:
+    """Host time ahead of the sample count.  Delayed-then-bursting callbacks raise the residual TEMPORARILY; lost samples
+    raise its FLOOR for good -- so compare the floor (min over 16 chunks) with the floor 16 chunks earlier.  run3's
+    per-chunk step test fired 244 times on one loss, mostly on the catch-up burst.
+
+    FALSE DROP AT 15.9 s (Survey, 2026-10-13): every run reported a ~512 ms drop at n0 = 31 * CHUNK -- ch19, ch24 and both
+    wander1 dongles, at the same sample count.  31 is the FIRST chunk at which a 32-entry window can fire, and its older
+    half held the startup burst out of the 32-buffer libusb queue; the PN511 field grid was continuous across it in all
+    four runs (residual 0.1-0.7 sample, a real 0.51 s loss being ~0.15 field off the grid).  So the first DROP_SKIP chunks
+    are never compared, and t_ref is anchored on the first chunk AFTER them."""
+    def __init__(self, fs=None, chunk=None, skip=DROP_SKIP):
+        self.fs, self.chunk, self.skip = fs or FS, chunk or CHUNK, skip
+        self.t_ref, self.hist, self.last = None, [], -10 ** 9
+
+    def feed(self, n0, t_first):
+        ci = n0 // self.chunk
+        if ci < self.skip: return None
+        if self.t_ref is None: self.t_ref = t_first - n0 / self.fs
+        self.hist.append(t_first - (self.t_ref + n0 / self.fs)); self.hist = self.hist[-DROP_WIN:]
+        if len(self.hist) < DROP_WIN or ci - self.last <= DROP_WIN: return None
+        h = DROP_WIN // 2; jump = min(self.hist[h:]) - min(self.hist[:h])
+        if jump * 1e3 <= DROP_MS: return None
+        self.last = ci
+        return {"ev": "drop", "n0": n0, "ms": round(jump * 1e3, 1), "samples_est": int(round(jump * self.fs))}
+
+
 class Proc:
     """Everything that turns a chunk into records.  No hardware, so the selftest drives it with synthetic chunks."""
     def __init__(self, out, fc, pilot_hz, ref, write=True, uhf_pps=True):
@@ -105,6 +140,7 @@ class Proc:
         self.dcyc = (self.f0 * CHUNK / FS) % 1.0; self.cyc = 0.0
         self.n0 = 0; self.xtail = np.zeros(OV, np.complex64); self.etail = np.zeros(OV, np.float32)
         self.fpred = None; self.fmiss = 0; self.fstep = STEP; self.gprev = None; self.nfar = 0; self.good = []
+        self.wit_good, self.wit_epoch, self.drops = [], [], []   # field-grid witness for drop reports: good g, epoch relocks
         self.trans = []; self.mode = "uhf"; self.ep = []; self.relock = False
         self.acq = []; self.epred = None; self.pps_next = 0; self.half = FS / 2.0; self.ek = 0; self.ewin = []
         self.rec = {"fields": [], "edges": [], "chunks": [], "events": []}
@@ -171,7 +207,7 @@ class Proc:
             if len(c) > 1: row["rdb"] = round(20 * float(np.log10((seg[c[0]] + 1e-12) / (seg[c[-1]] + 1e-12))), 2)
             off = g - self.fpred
             if relock:
-                self.relock = False; self.nfar = 0
+                self.relock = False; self.nfar = 0; self.wit_epoch.append(g)
                 self.emit("events", {"ev": "epoch_shift", "g": round(g, 3), "off_samples": round(off, 3), "off_ns": round(off / FS * 1e9, 1),
                                      "ncand": len(c), "note": "field train across the epoch: the retunes' sample-count shift (cf. bbgld closure)"})
                 row["relock"] = 1; self.emit("fields", row)
@@ -193,7 +229,7 @@ class Proc:
                 if self.gprev is not None:
                     nfld = round((g - self.gprev) / self.fstep)
                     if 1 <= nfld <= 4: self.fstep += 0.02 * ((g - self.gprev) / nfld - self.fstep)
-                self.gprev = g; self.fpred = g + self.fstep; self.fmiss = 0; self.good.append(g)
+                self.gprev = g; self.fpred = g + self.fstep; self.fmiss = 0; self.good.append(g); self.wit_good.append(g)
                 if len(self.good) > 2000: self.good = self.good[-400:]
             else:
                 self.fpred += self.fstep; self.fmiss += 1
@@ -295,6 +331,39 @@ class Proc:
         self.emit("events", row)
 
     # ---- one chunk ---------------------------------------------------------------------------------------------------
+    def drop_open(self, ev):
+        """Take a DropDetector report: emit it, and judge it from the field grid DROP_CHECK chunks later."""
+        self.emit("events", ev); self.drops.append(dict(ev, due=self.n0 + DROP_CHECK * CHUNK))
+
+    def drop_check(self):
+        """Survey's check, live: the good fields in the span, as a phase on the field grid ((g - g0) mod fstep).  A real loss
+        of k samples splits them into two clusters, k mod STEP apart (the far ones re-acquired after field_lost or a
+        delay_step); a host-time-only artefact leaves one.  The report can lag the loss by up to DROP_WIN chunks, so the
+        span starts there.  BOUNDS, printed with every verdict: a loss whose residue k mod STEP is within LOSS_MIN of a whole
+        field is invisible here (LOSS_MIN sits above the 2.1-sample path spacing, so a picker hop is not a loss), and a span
+        holding an HF epoch is not judged (the retunes shift the count by a few samples)."""
+        keep = []
+        for d in self.drops:
+            if self.n0 < d["due"]: keep.append(d); continue
+            lo, hi = d["n0"] - DROP_WIN * CHUNK, self.n0
+            g = np.array([x for x in self.wit_good if lo <= x < hi]); expect = (hi - lo) / STEP
+            r = d["samples_est"] % STEP; r = min(r, STEP - r)
+            row = {"ev": "drop_verdict", "n0": d["n0"], "good_fields": int(g.size), "expected_fields": round(expect),
+                   "est_residue_samples": round(r, 1), "loss_min_samples": LOSS_MIN}
+            if any(lo <= x < hi for x in self.wit_epoch): row["verdict"] = "unverified_epoch"
+            elif g.size < 0.3 * expect: row["verdict"] = "unverified_no_lock"
+            else:
+                ph = (g - g[0] + self.fstep / 2) % self.fstep - self.fstep / 2
+                out = np.abs(ph) > LOSS_MIN
+                row["off_fields"] = int(out.sum())
+                if out.sum() >= DROP_MIN_FIELDS:
+                    row["verdict"] = "samples_lost"; row["grid_offset_samples"] = round(float(np.median(ph[out])), 2)
+                else: row["verdict"] = "host_time_only"
+            self.emit("events", row)
+        self.drops = keep
+        lo = self.n0 - 2 * DROP_WIN * CHUNK                               # bound the witness lists
+        self.wit_good = [x for x in self.wit_good if x >= lo]; self.wit_epoch = [x for x in self.wit_epoch if x >= lo]
+
     def chunk(self, x, t_host, qdepth=0, raw=None):
         t0 = time.time(); base = self.n0 - OV
         xx = np.concatenate([self.xtail, x]); e = (x.real * x.real + x.imag * x.imag).astype(np.float32)
@@ -314,6 +383,7 @@ class Proc:
         self.emit("chunks", {"n0": self.n0, "mode": mode, "pp": float(f"{pp:.3e}"), "t": round(t_host, 4), "peak": round(float(np.sqrt(e.max())), 4),
                              "rms": round(float(np.sqrt(e.mean())), 4), "ms": round((time.time() - t0) * 1e3, 1), "q": qdepth})
         self.xtail = x[-OV:].copy(); self.etail = e[-OV:].copy(); self.n0 += CHUNK
+        self.drop_check()
         if self.write and ci % 20 == 0:
             for f in (*self.fh.values(), self.fp, self.fe, self.ff): f.flush()
 
@@ -404,9 +474,9 @@ def run(a):
         # each, measured per epoch); the tuner LO re-locks, so the pilot's cycle count does NOT.  Which samples are which tune
         # is read from the stream POSITION (Proc.schedule/classify).
         ep_due = time.time() + a.epoch_first if a.epoch_every > 0 else float("inf"); ep_back = None
-        acc, t_first, t_ref = list(first), t_first0, None
+        acc, t_first = list(first), t_first0
         t_settle = 0.0                                             # the settle was spent finding the pilot
-        res_hist, last_drop = [], -10 ** 9
+        dd = DropDetector()
         def retune(f, g, what):
             lo = pr.n0 + sum(len(c) for c in acc) // 2 + dq.qsize() * (BUFLEN // 2)    # consumed + queued
             cq.put(("tune", f, g))
@@ -435,17 +505,8 @@ def run(a):
                 raw = raw[:2 * CHUNK]                                     # dropped a buffer at run5's start
                 u = np.frombuffer(raw, np.uint8).astype(np.float32)
                 x = ((u[0::2] - 127.5) + 1j * (u[1::2] - 127.5)).astype(np.complex64) / 127.5
-                # DROP DETECTOR: host time ahead of the sample count.  Delayed-then-bursting callbacks raise it TEMPORARILY;
-                # lost samples raise its FLOOR for good -- so compare the floor (min over 16 chunks) with the floor 16 chunks
-                # earlier.  run3's per-chunk step test fired 244 times on one loss, mostly on the catch-up burst.
-                if t_ref is None: t_ref = t_first - pr.n0 / FS
-                res_hist.append(t_first - (t_ref + pr.n0 / FS)); res_hist = res_hist[-32:]
-                ci = pr.n0 // CHUNK
-                if len(res_hist) == 32 and ci - last_drop > 32:
-                    jump = min(res_hist[16:]) - min(res_hist[:16])
-                    if jump > 0.020:
-                        pr.emit("events", {"ev": "drop", "n0": pr.n0, "ms": round(jump * 1e3, 1), "samples_est": int(round(jump * FS))})
-                        last_drop = ci
+                ev = dd.feed(pr.n0, t_first)                              # DropDetector: why the first 16 chunks are skipped
+                if ev: pr.drop_open(ev)
                 pr.chunk(x, t_first, dq.qsize(), raw)
         finally:
             cq.put(("stop",)); t_stop = time.time() + 5
@@ -538,6 +599,32 @@ def _selftest():
     assert late < 0.01 and abs(float(np.median(d3))) < 0.3 and float(np.mean(d3[after] > 1.0)) < 0.01, (late, np.median(d3))
     alt = sum(1 for r in p3.rec["fields"] if r.get("alt"))
     assert alt > 0.3 * g3.size and nfar < 0.05 * g3.size, (alt, nfar, g3.size)                        # the argmax WAS the later path, and was not taken
+    # ---- drop detector (Survey 2026-10-13): the startup burst must NOT fire; a real floor step must, once ----
+    def drops(skip, steps):
+        d = DropDetector(skip=skip); out = []
+        for ci in range(200):
+            off = (-0.512 if ci < 10 else 0.0) + sum(v for c0, v in steps if ci >= c0)   # chunks 0-9 out of the libusb queue
+            ev = d.feed(ci * CHUNK, 1000.0 + ci * CHUNK / FS + off)
+            if ev: out.append((ci, ev["ms"]))
+        return out
+    old = drops(0, []); assert old and old[0][0] == 31 and abs(old[0][1] - 512) < 1, old      # the old detector's false drop, reproduced
+    assert drops(DROP_SKIP, []) == [], drops(DROP_SKIP, [])                                     # ... and gone
+    real = drops(DROP_SKIP, [(100, 0.3)]); assert len(real) == 1 and 100 <= real[0][0] <= 100 + DROP_WIN and abs(real[0][1] - 300) < 1, real
+    # ---- the field-grid witness: a real sample loss is judged lost, an unbroken stream host-time-only ----
+    LOSS = 100000; assert min(LOSS % STEP, STEP - LOSS % STEP) > 10 * FAR, LOSS % STEP          # not a whole number of fields
+    verdicts = {}
+    for name, xs in (("lost", np.concatenate([x[:22 * CHUNK], x[22 * CHUNK + LOSS:]])), ("ok", x)):
+        pw = Proc(None, fc, pilot, ref, write=False)
+        for c in range(len(xs) // CHUNK):
+            if c == 26: pw.drop_open({"ev": "drop", "n0": pw.n0, "ms": 48.8, "samples_est": LOSS})
+            pw.chunk(xs[c * CHUNK:(c + 1) * CHUNK], 0.0)
+        vv = [r for r in pw.rec["events"] if r["ev"] == "drop_verdict"]; assert len(vv) == 1, pw.rec["events"]
+        verdicts[name] = vv[0]
+    assert verdicts["lost"]["verdict"] == "samples_lost" and verdicts["ok"]["verdict"] == "host_time_only", verdicts
+    p3.drops.append({"ev": "drop", "n0": 34 * CHUNK, "ms": 50.0, "samples_est": LOSS, "due": 0}); p3.drop_check()   # span holds the epoch
+    pn = Proc(None, fc, pilot, ref, write=False); pn.n0 = 40 * CHUNK                                       # no field lock at all
+    pn.drops.append({"ev": "drop", "n0": 36 * CHUNK, "ms": 50.0, "samples_est": LOSS, "due": 0}); pn.drop_check()
+    assert [r["verdict"] for r in p3.rec["events"] + pn.rec["events"] if r["ev"] == "drop_verdict"] == ["unverified_epoch", "unverified_no_lock"]
     xo = (rng.normal(size=CHUNK) + 1j * rng.normal(size=CHUNK)).astype(np.complex64) * 0.05
     xo += (0.05 * np.exp(2j * np.pi * (pilot - fc + 1930.4) * np.arange(CHUNK) / FS)).astype(np.complex64)
     fo, fdb = pilot_offset(xo, pilot - fc)
@@ -546,7 +633,10 @@ def _selftest():
           f"{ev[0]['sigma']:.0f} sigma, {len(off)} edge windows (last 10 within {max(err_e[-10:]):.0f} samples of truth), "
           f"{len(rt)} retrack(s), no-PPS stream backs off after one search ({weak[0]['sigma']} sigma), pilot per-chunk phase sd {np.std(ph):.4f} rad (truth 0.700, got {ph.mean():.3f}) across {nch} chunk boundaries; TWO-PATH + EPOCH: {g3.size} fields "
           f"locked to the earlier path (median {np.median(d3):+.3f} sample, {late:.1%} on the later, {alt} where argmax was the later), "
-          f"{nfar} flagged far (not used), one acquisition across a {ep[0]['secs']} s HF epoch, shift across it {sh[0]['off_samples']:+.2f} (truth -4.00); pilot found {fo - (pilot - fc):+.1f} Hz off nominal (truth +1930.4)")
+          f"{nfar} flagged far (not used), one acquisition across a {ep[0]['secs']} s HF epoch, shift across it {sh[0]['off_samples']:+.2f} (truth -4.00); pilot found {fo - (pilot - fc):+.1f} Hz off nominal (truth +1930.4); "
+          f"DROPS: old detector's false drop at chunk {old[0][0]} ({old[0][1]} ms) reproduced and suppressed, real +300 ms step "
+          f"reported once at chunk {real[0][0]}; field grid judges a {LOSS}-sample loss {verdicts['lost']['verdict']} "
+          f"(grid offset {verdicts['lost'].get('grid_offset_samples')} samples, truth +-{min(LOSS % STEP, STEP - LOSS % STEP):.1f}) and the unbroken stream {verdicts['ok']['verdict']} ({verdicts['ok']['off_fields']} fields off the grid)")
 
 
 if __name__ == "__main__":
