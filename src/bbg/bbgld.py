@@ -1011,6 +1011,24 @@ def _signal_group(pid, sig):
         return False
 
 
+# A worker's stderr MUST be read (2026-10-13, MadHat): spawn() made it a PIPE and nothing ever read it, so librtlsdr's
+# per-open chatter filled the 64 KB pipe after ~19 h; NANO1's worker then blocked in write(2) for 6 h with no log line and
+# status still "busy" -- every arm on that host silent while the clock stayed LOCKED.  Read it for the worker's life: the
+# first lines in full, then a sampled one, and the last few kept on the Popen for whoever inspects a faulted worker.
+STDERR_LOG_FIRST, STDERR_LOG_EVERY, STDERR_TAIL = 20, 500, 20
+
+
+def drain_stderr(name, proc):
+    proc.err_tail = collections.deque(maxlen=STDERR_TAIL); proc.err_lines = 0
+    try:
+        for line in proc.stderr:
+            proc.err_lines += 1; line = line.rstrip(); proc.err_tail.append(line)
+            if proc.err_lines <= STDERR_LOG_FIRST or proc.err_lines % STDERR_LOG_EVERY == 0:
+                log(f"radio {name}: worker stderr #{proc.err_lines}: {line[:200]}")
+    except Exception as e:
+        log(f"radio {name}: stderr drain fault {type(e).__name__}: {e}")
+
+
 class RadioManager:
     """Owns the radios: one worker subprocess each, the placer, the spool's retention, the time accounting."""
     def __init__(self, names, spool, schedule, registry=None, fake=False, who="bbgld", server=None,
@@ -1044,6 +1062,7 @@ class RadioManager:
         r["worker"] = _sp.Popen(cmd, stdin=_sp.PIPE, stdout=_sp.PIPE, stderr=_sp.PIPE, text=True, bufsize=1)
         r["state"] = "starting"; r["opens"] += 0; r["spawn_t"] = time.time()
         threading.Thread(target=self._reader, args=(r, r["worker"]), daemon=True).start()
+        threading.Thread(target=drain_stderr, args=(r["name"], r["worker"]), daemon=True).start()
         log(f"radio {r['name']}: worker pid {r['worker'].pid} spawned")
 
     def _reader(self, r, proc):
@@ -2768,6 +2787,20 @@ def _selftest_daemon():
 def _selftest_radios():
     import tempfile
     d = tempfile.mkdtemp()
+    # H0. A worker that writes far more than a pipe holds to stderr must still run to completion.  Fired first WITHOUT the
+    # drain: the same child must block (the 2026-10-13 MadHat freeze), else this test proves nothing.
+    noisy = ("import sys\nfor i in range(20000): sys.stderr.write('[R82XX] PLL not locked! %d\\n' % i)\n"
+             "sys.stderr.flush(); print('{\"ev\": \"done\"}', flush=True)")
+    def run(drain):
+        pr = _sp.Popen([sys.executable, "-c", noisy], stdin=_sp.PIPE, stdout=_sp.PIPE, stderr=_sp.PIPE, text=True, bufsize=1)
+        threading.Thread(target=lambda: [None for _ in pr.stdout], daemon=True).start()
+        if drain: threading.Thread(target=drain_stderr, args=("rtl-H0", pr), daemon=True).start()
+        try: pr.wait(timeout=10 if drain else 3); return pr
+        except _sp.TimeoutExpired: pr.kill(); pr.wait(); return None
+    assert run(False) is None, "an undrained 600 KB stderr did not block the child: the test cannot fire"
+    pr = run(True); assert pr is not None and pr.returncode == 0, "drained child did not finish"
+    time.sleep(0.2); assert pr.err_lines == 20000 and pr.err_tail[-1].endswith("19999"), (pr.err_lines, list(pr.err_tail)[-1:])
+    print("  H0. worker stderr: 20000 lines block an undrained child; drained, it finishes and the tail is kept       PASS")
     # I. UTC grid: the next start is the next multiple of the period since midnight, same answer on every host.
     assert grid_next_start(86400*3 + 1000.0, 240.0) == 86400*3 + 1200.0 and grid_next_start(86400*3 + 1200.0, 240.0) == 86400*3 + 1440.0
     assert grid_next_start(100.0, 240.0, grid_utc=False) == 340.0
