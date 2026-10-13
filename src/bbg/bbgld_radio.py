@@ -21,6 +21,7 @@ buffer per capture; `stream_open_t` and `n_retunes` are recorded so the gap is v
 --fake synthesises noise plus a tone and obeys the same protocol, so bbgld's placer is testable without hardware.
 """
 import argparse, json, os, socket, sys, time
+T_PROC = time.time()        # before numpy and the rest: the lock_s clock in the ready event
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -107,6 +108,7 @@ class FakeRtl:
     def retune(self, freq, direct=None):
         self.freq = float(freq); self.n_retunes += 1
     def capture(self, nsamp, **kw):
+        time.sleep(nsamp / self.rate)       # take the real time, so a long capture can be cut mid-flight (bbgld selftest M3)
         t = np.arange(nsamp) / self.rate
         x = (np.random.default_rng(int(self.freq) % 2**31).normal(0, 0.05, nsamp) + 0.3 * np.exp(2j * np.pi * 1e5 * t)).astype(np.complex64)
         return x, {"clean": True, "received": nsamp, "requested": nsamp, "short_buffers": 0, "forced_deadline": False, "rate_error_ppm": 0.0}
@@ -186,7 +188,11 @@ class Worker:
             if idx is None:
                 emit(ev="absent", error=f"serial {self.serial} not on the bus ({n} RTL devices present)"); return False
             self.index = idx
-            emit(ev="ready", serial=self.serial, index=idx, n_devices=n, worker_version=WORKER_VERSION)
+            # timing of the worker's start, so a slow start after a cut can be told apart (Caleb, 2026-10-12): interpreter +
+            # imports to the lock (flock + record), then the USB enumeration by serial
+            tl = getattr(self, "t_locked", None)
+            emit(ev="ready", serial=self.serial, index=idx, n_devices=n, worker_version=WORKER_VERSION,
+                 lock_s=(round(tl - T_PROC, 2) if tl else None), enum_s=(round(time.time() - tl, 2) if tl else None))
             return True
         except Exception as e:
             emit(ev="absent", error=f"{type(e).__name__}: {e}"); return False
@@ -391,6 +397,7 @@ def main():
         return
     from radiolock import radio
     with radio(a.who, f"bbgld worker for {a.device}", device=a.device):
+        w.t_locked = time.time()        # flock taken AND holder record written (radio() enters after both)
         if w.start(): w.run()
 
 

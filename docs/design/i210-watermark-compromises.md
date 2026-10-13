@@ -113,9 +113,19 @@ receive off one antenna (the lead). Two caveats (Caleb):
 - the FLEX dongle still retunes out to HF and back, so the unexplained **5–12 ns per-retune excess** (beyond the
   deterministic 2-sample, −0.98 µs slip) lands on the FLEX tie unless it proves deterministic per retune. Caleb's
   contobs read decides that.
-- the PN511 cross-dongle tie at ≤ 5 ns over 5 min is **not measured**. ~150 ns per capture over ~7000 fields gives
-  ~2 ns only if the noise is white [D]. Survey's two-dongle wander test measures it: if the wander is per-receiver
-  (~20 ns sd, τc ~5 s), one tie averaged over 300 s carries ~5 ns [D]; if common, it cancels.
+- the PN511 cross-dongle tie: **MEASURED 2026-10-12 (Survey, wander1): the wander is COMMON and cancels; the tie
+  carries 0.81 ns at 300 s** [M]. Conditions: MadHat, BBG2 + NANO1 on one antenna through Wilkinson #1, ch33,
+  continuous with no retunes, 4,124 s in daytime (15:47–16:56Z). The per-field code wander correlates between the two
+  receivers at ρ5 = +0.999 (the registered statistic, one detrend over the whole run; 95 % CI +0.998 to +0.999), or
+  +0.998 with run5's 300 s detrend; COMMON at every span, across 28–40 ns of common wander. The 0.81 ns tie below is from
+  the 300 s-matched difference series. Write-up:
+  `docs/design/continuous-observation.md` (branch topic/continuous-observation, a585a46). sd of (BBG2 − NANO1): 2.6 ns at 1 s, 1.95 at 5 s, 1.18 at 60 s,
+  **0.81 at 300 s**, 0.62 at 600 s, so it averages slower than white noise.
+  - This replaces the derived ~5 ns. *Superseded text, kept:* "~150 ns per capture over ~7000 fields gives ~2 ns only
+    if the noise is white [D]. Survey's two-dongle wander test measures it: if the wander is per-receiver (~20 ns sd,
+    τc ~5 s), one tie averaged over 300 s carries ~5 ns [D]; if common, it cancels."
+  - It does **not** cover the FLEX side's per-retune excess (the caveat above), because wander1 had no retunes. It also
+    holds only for two dongles sharing one antenna and splitter, which is the production layout.
 
 **A2 earns its way in only if both the UHF tie AND the cross-dongle tie fail, and the failure tracks adj** (the lead).
 A failure that tracks comb **level** is the injector or the drive, and A2 fixes nothing (Caleb).

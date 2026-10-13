@@ -372,3 +372,27 @@ outputs are line-flushed, and its reader subprocess is in the same group.
 only an outage window (`bbgldctl gnss observe-only`, as `ttcampaign` uses) measures the whole path on a live clock.
 Continuous observation as bbgld's own production radio, rather than a lease, is the larger change and is Bob's decision
 (`continuous-observation.md`, *Architecture*).
+
+### 12a · Caleb's bench test, 2026-10-12 15:40–15:45Z (MadHat rtl-BBG2, deployed cec5e87) — and the fix it forced
+
+**Measured (Caleb, log MadHat `~/preempttest/log-20261012T154038Z.txt`), n = 5 per path, all 15 recovered with real
+samples, no wedge, no bbgld capture overlapping a lease:** a lessee that obeys SIGTERM exits rc 143 in 0.06–0.3 s; one that
+ignores it is SIGKILLed after the 3 s grace, rc 137 in 3.4–5.6 s; a cut request is told PREEMPTED (rc 4) in 0.05–3.6 s.
+
+**Two defects, both in `preempt_run`, both fixed on `bugfix/preempt-long-capture`:**
+1. **A long capture was not cut.** The in-flight duration was sized from the ITEM's default `nsamp` (1 Mi, 0.5 s), but a
+   request's tune carries its own (8 Mi, 4.1 s), so the cut took the finish-in-flight branch: the worker was never
+   restarted and a full 8 Mi file landed ~4 s after the preempt. Now sized from the tune in flight. (Caleb's other
+   hypothesis, that `terminate()` cannot interrupt a worker blocked in the librtlsdr read, is **untested on hardware**:
+   the fake worker is plain Python. The bench re-test decides it.)
+2. **A preempted one-shot re-ran.** `_abandon` deferred it 5 s and left it queued, so each cut request captured again
+   after the next lease, with its requester already told "no further captures". A preempted ctl REQUEST is now RETIRED; a worker
+   fault still retries, and a `once` item declared in a host schedule file is DEFERRED, since nobody was told (Caleb's
+   review; selftest M3b).
+
+Also: a cut worker's late `capture` line is dropped rather than credited to the next run, and `bbgldctl request` prints
+only its own item's captures (it had printed broadcast captures of other items: two of Caleb's RECOVER lines named
+foreign files). Caleb's review also moved `schedule.reload()` inside the manager lock and locked `snapshot_schedule`
+(a reader thread retiring a one-shot could race a reload: dict-changed-size, or a resurrected item), and drops EVERY line
+from a non-current worker. Selftest **M3** (a 4 s tune cut: worker restarted, no capture, no file, item retired) and **M4** (request
+output filtered) each FAIL with their half of the fix reverted.

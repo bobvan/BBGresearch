@@ -169,6 +169,11 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
    - ⚠ **Open:** an odd divider (÷5, ÷25) does not give 50 % duty from one edge. Duty matters to the δ / even-odd work, so
      the divider's final stage must be designed for duty (a both-edge or ÷2-last stage, while keeping N legal), not left to
      chance [D].
+   - *Resolved for ÷5, 2026-10-12 [D]:* clock the counter on **both** edges of SDP1 (64,000 edges/s) and toggle LF_COMB
+     every 5 edges, giving 6.4 kHz. Each output half-period is 5 SDP1 half-periods: 3 high + 2 low, then 2 high +
+     3 low. So the output's duty error is one SDP1 asymmetry δ in absolute time (~212 ps), no worse than the comb's
+     own. **Reset the counter synchronously on the PPS** so LF_COMB's phase is defined each second; otherwise a
+     free-running ÷5 has five possible phases and the one it lands on depends on power-up.
 5. **Hardware readback of both PEROUTs,** because sysfs keeps saying "armed" after an igb reset or a step [M]:
    - **SDP0 is already read back** by the GNSS receiver's EXTINT (TIM-TM2 timestamps it every second);
    - **SDP1** is divided to 1 Hz into **SDP3 (EXTTS1)**.
@@ -215,6 +220,29 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
    - **The same rule for every PEROUT destination:** each destination (EXTINT, injector PPS coax, comb coax, the
      readback counter) hangs off **its own** buffer output, each source-terminated. The injector legs especially get
      their own drivers.
+   - **Separate drivers isolate the edges, not the phase (the lead, 2026-10-13).** On MadHat a +250 ms SDP0 phase shift,
+     meant to move the watermark PPS, also moved EXTINT and forced HOLDOVER for ~2 min (reverted, no step). Today both
+     are one pin.
+     - **A third PEROUT for EXTINT is not available:** the igb driver exposes two periodic outputs on the i210, and they
+       are SDP0 (PPS) and SDP1 (comb) [checked 2026-10-13: mainline `igb.h` defines `IGB_N_PEROUT 2`, `IGB_N_EXTTS 2`,
+       `IGB_N_SDP 4`, and `igb_ptp.c` uses them for the i210].
+     - **The requirement is narrower than a movable PPS (the lead, 2026-10-13):** the injector PPS must not share a
+       driver with the EXTINT PPS, so either can be changed or diagnosed without disturbing GNSS discipline. The
+       +250 ms shift was a diagnostic, not a product need: it tested whether a 1 Hz step of 0.3–3 ns in PN511 timing
+       comes from SDP0 conducted into the RF path or from the GNSSDO PPS on SDP2. Both are 50 % squares with edges at
+       :000/:500, so only moving SDP0 separates them. Caleb runs that test on today's hardware in CALIBRATING mode.
+       **So the movable PPS below is an OPTION, not a requirement.**
+     - **Option [D]: derive the injector's PPS from the divider bank, with a programmable delay.** The bank is
+       already clocked by SDP1 and reset synchronously by SDP0 (item 4, ÷5 resolution). A counter that fires a 1 Hz
+       pulse a set number of SDP1 edges after the SDP0 reset gives an injector PPS whose phase is settable over I²C in
+       15.625 µs steps (one SDP1 half-period). A 250 ms shift is 16,000 edges, so a 16-bit count covers the whole
+       second. EXTINT stays on SDP0, untouched.
+     - **What it costs:** the injector's PPS edge becomes an SDP1 edge, not an SDP0 edge. That is acceptable because the
+       PPS's job is to say *which* comb edge is the second, and this pulse is a comb edge with a known count from SDP0.
+       The count must be **recorded beside every capture**, in bbgld's operating-point sidecar beside the pin state
+       (RULE 2: set it, then record it). The pulse's width is a
+       further count.
+     - **Fallback:** a 0 Ω select between this and SDP0's own driver, so the bench-proven arrangement stays available.
    - **Acceptance [D]:** on the assembled HAT, the TIM-TM2 `count` steps **+1 on ≥ 99.9 % of seconds**, and the falling
      edge sits at −500 ms, with **no −8 ns population**. That is the same per-sample discriminator that found the fault.
      Run it with the injector connected **and** disconnected; the result must not change (RULE 2's invariance).
@@ -348,6 +376,11 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
    With the PHC disciplined (adj ≈ −ε_XO), this is `28.8 MHz · |ε_XO + δ_set|`. At δ_set = 3 ppm and a ±0.5 ppm TCXO,
    f_sb sits near 86 Hz ± 15 Hz, which is the separated regime, and it **cannot wander through zero**. That holds only
    while the integer-mode chain stays integer: a fractional Si5351 chain makes deterministic PM (`comb-generator-options.md`).
+   ⚠ *Amended 2026-10-12 (Hardy): the numbers above predate the stock-TCXO decision (item 2) and no longer hold.* With a
+   stock ±2.5 ppm TCXO, δ_set = 3 ppm gives `abs(ε_XO + δ_set)` as low as 0.5 ppm, which is the crowded regime. The rule
+   is now **δ_set positive and larger than the TCXO's tolerance + aging + ~1 ppm**. Worked cases for ±2.5 ppm:
+   δ = +5 ppm gives f_sb ≈ 72–216 Hz, δ = +20 ppm gives ≈ 504–648 Hz (`i210-watermark-compromises.md` Q3). The text
+   above is kept as written.
    ⚠ **[A]: which dongles accept an external 28.8 MHz** (pad, header, or a crystal swap) has not been checked. This
    option stays DNP until a PoC shows it on a real dongle.
 5. **The LF SDR carries both arms** (`lf-sdr-poc-tests.md`): a 0 Ω select between a local XO and the HAT's ADC_CLK coax,
@@ -367,6 +400,40 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
    - each TIA output.
 
    The acceptance test steps every DSA and every pad footprint, because pads are claims until stepped.
+
+### Injector placement, the LF section, and assembly (Bob, 2026-10-12)
+
+1. **The injector board goes off the Pi HAT stack**, roughly where the SMA attenuators sat beside the Pi in the FoB1
+   NewHat clock. Reasons: signal isolation, and freedom in the enclosure build. It connects by the **one 2 × 8 ribbon**
+   plus the coax list below. Bob prefers fewer connectors, but signal quality comes first.
+2. **The LF ADC stays on the injector, next to the TIA; bits cross the ribbon, not microvolts** [D]. At the bench TIA's
+   ~101 kΩ, WWVB at an assumed 100 µV/m arrives as ~5 µV at the TIA output, and the noise floor that sets timing is
+   ~14 µV rms in 30 kHz. The total swing can reach a large fraction of a volt, but that is mostly the comb and AM. The
+   information sits at microvolts, so digital pickup on a Pi HAT, or ground-return current shared on a ribbon, would
+   compete with the floor and not with the peak. Gain is limited by AM headroom to roughly 20–30 dB more, which
+   leaves the floor at ~0.1–0.5 mV: still small next to what a HAT can couple in band [A].
+   - **Set the gain from measurement:** the floor ≥ 10 dB above the ADC's own noise, with headroom checked against the
+     worst interferer measured at the site. That is the LF bench clock's first test (`lf-tia-bench-build.md`).
+   - The new risk is the ADC's digital clocks near the RF legs: keep the ADC digital section in its own shield can.
+3. **An AM low-pass after the injection point** replaces the diagram's "anti-alias (corner ≫ 100 kHz)". It is a
+   4th-order low-pass at ~150 kHz (−44 dB at 530 kHz [D]), designed on the bench build first. It goes **after** the
+   summing node so the comb measures its delay; never between the rod and the TIA.
+4. **The LF section can be switched off** so its own noise and birdies can be heard by toggling it. There are two
+   controls, so a birdie can be traced to the part that makes it:
+   - **LF analog:** a load switch on the TIA/filter rails, from the injector's I²C expander.
+   - **LF ADC:** the ADC's local XO enable pin (arm B) from the expander, with the HAT stopping the ADC's serial clock.
+   - Both are on I²C, so no ribbon conductors are added.
+   - **RULE 2 applies to the off state:** with the LF section off, LF_COMB is **driven low** at the HAT buffer, never
+     released (`func=NONE` latches). An on/off comparison against an undefined comb is not a comparison.
+   - The unpowered TIA's inputs see only millivolts from the rod, below its input-diode conduction, so switching it
+     off with the rod connected is safe [D; confirm against the chosen op amp's abs-max].
+5. **A DNP SMA for the LF analog output** (after the low-pass), so the board can feed the LFRX, RSPduo or an audio ADC
+   while its own ADC is unproven. Bob does not wait for the board: LF bench work runs on the perfboard TIA
+   (`lf-tia-bench-build.md`), **single channel**. The prototype injector carries **two** channels.
+6. **Components on the top side only, on both boards** (Bob): it makes hotplate rework possible. The HAT's underside
+   faces the Pi anyway. The 46 % one-board area figure in `board-outline-and-enclosure.md` still counted the injector
+   circuitry, which has since left the HAT, so one-sided placement should fit; recheck it at layout. Shield cans go on
+   the top side.
 
 ### Two RTL-SDRs per clock (Bob, 2026-10-12)
 

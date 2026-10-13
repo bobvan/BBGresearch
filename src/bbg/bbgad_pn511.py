@@ -70,17 +70,33 @@ def comb_epoch(x, fs, fc):
     return float(tau), float(eps), len(n)
 
 
-def field_walk(c, fs, field_t):
+def field_walk(c, fs, field_t, with_mag=False):
     mag = np.abs(c); med = np.median(mag); mad = np.median(np.abs(mag - med)) * 1.4826; step = field_t * fs
-    k0 = int(np.argmax(mag)); j = -int(k0 // step); idx = []; sn = []
+    k0 = int(np.argmax(mag)); j = -int(k0 // step); idx = []; sn = []; pk = []
     while True:
         c0 = k0 + j * step
         if c0 < 2: j += 1; continue
         if c0 > mag.size - 3: break
         lo, hi = max(int(c0 - 0.25 * step), 1), min(int(c0 + 0.25 * step), mag.size - 2); kk = lo + int(np.argmax(mag[lo:hi]))
         y0, y1, y2 = mag[kk - 1], mag[kk], mag[kk + 1]; den = y0 - 2 * y1 + y2; fr = 0.5 * (y0 - y2) / den if den != 0 else 0.0
-        idx.append(kk + fr); sn.append((mag[kk] - med) / (mad + 1e-12)); j += 1
-    return np.array(idx), np.array(sn)
+        idx.append(kk + fr); sn.append((mag[kk] - med) / (mad + 1e-12)); pk.append(y1 - 0.25 * (y0 - y2) * fr); j += 1
+    return (np.array(idx), np.array(sn), np.array(pk)) if with_mag else (np.array(idx), np.array(sn))
+
+
+def subsample(c, j, K=8, up=64):
+    """Peak of |c| near integer lag j to ~1/100 sample, by windowed-sinc interpolation of the COMPLEX correlation; returns
+    (position, |c| there).  Copied from tools/contobs.py (Survey, 2026-10-12): the parabola on |c| that field_walk uses is
+    biased up to ~0.3 sample toward integer lags, periodic in the fractional position, and its height scallops with it.
+    Search +-0.6 sample, not +-1 (contobs: with two paths 2.1 samples apart a +-1 search slid onto the stronger one)."""
+    lo, hi = max(j - K, 0), min(j + K + 1, c.size)
+    k = np.arange(lo, hi); u = j + np.arange(-int(0.6 * up), int(0.6 * up) + 1) / up
+    D = u[:, None] - k[None, :]
+    cu = (np.sinc(D) * 0.5 * (1 + np.cos(np.pi * np.clip(D / (K + 1), -1, 1)))) @ c[lo:hi]
+    m = np.abs(cu); i = int(np.argmax(m))
+    if 0 < i < m.size - 1:
+        d = m[i - 1] - 2 * m[i] + m[i + 1]; di = 0.5 * (m[i - 1] - m[i + 1]) / d if d else 0.0
+    else: di = 0.0
+    return float(u[i] + di / up), float(m[i])
 
 
 def field_fold(c, step, excl=50):
@@ -328,6 +344,43 @@ class Arm:
             if new: f.write(",".join(self.PILOT_COLS) + "\n")
             f.write(",".join("" if row.get(c) is None else str(row.get(c)) for c in self.PILOT_COLS) + "\n")
 
+    FIELD_COLS = ("t_session_start", "t_sample0", "host", "channel", "sU", "sA", "fs_hz", "eps_ppb", "k", "idx", "snr", "peak",
+                  "idx_ws", "peak_ws")
+    FIELD_KEEP_DAYS = 14                     # Survey, 2026-10-12: covers any overnight comparison; pull and archive anything older
+
+    def _log_fields(self, U, sA, fs, eps, ch, idx, sn, pk, c=None):
+        """EVERY field the walk found, one row each (Survey, 2026-10-12): the session aggregate averages a 1 Hz square to zero,
+        and keeping raw costs ~5 GB/h.  idx is the sub-sample field-peak position WITHIN the segment (add sU for the session
+        sample count, anchored by ep0 at sA, or absolutely by t_sample0 + (sU + idx)/fs); snr is (peak - median)/MAD of |corr|; peak the interpolated |corr| (unnormalised,
+        comparable within one channel and gain).  idx/peak are field_walk's PARABOLA (biased ~+-0.3 sample, periodic in the
+        fraction: fine for a half-second fold, NOT for code values); idx_ws/peak_ws are the windowed-sinc estimate on the complex
+        correlation -- use those for anything that reads the code value or the peak height.
+        t_sample0 is NOT a stream-open time: bbgld_radio's sample0_update takes, over the session's read_async callbacks, the
+        minimum of (callback arrival - samples delivered so far / rate), so it carries the SMALLEST callback latency (selftest:
+        +1.03 ms) plus host clock error, not a per-session buffer's worth.  Validate it against an SDP0 edge in kept raw before
+        folding finer than ~ms (Caleb).  ~3 MB/h; one file per UTC day, files older than FIELD_KEEP_DAYS pruned."""
+        if not self.obslog: return
+        day = time.strftime("%Y%m%d", time.gmtime(float(U.get("t_session_start") or time.time())))
+        path = os.path.join(os.path.dirname(self.obslog), f"pn511-fields-{day}.csv"); new = not os.path.exists(path)
+        t0 = U.get("t_session_start"); sU = U["sample_index_since_session"]
+        try: ts0 = f"{t_sample0(U):.6f}"            # host time of session sample 0 (~1 ms): the absolute sub-second anchor
+        except Exception: ts0 = ""
+        if new: self._prune_fields(os.path.dirname(path))
+        with open(path, "a") as f:
+            if new: f.write(",".join(self.FIELD_COLS) + "\n")
+            for k in range(len(idx)):
+                ws = subsample(c, int(round(idx[k]))) if c is not None else None
+                f.write(f"{t0},{ts0},{self.host},{ch},{sU},{sA},{fs:.3f},{eps * 1e9:.3f},{k},{idx[k]:.3f},{sn[k]:.2f},{pk[k]:.6g},"
+                        + (f"{ws[0]:.4f},{ws[1]:.6g}" if ws else ",") + "\n")
+
+    def _prune_fields(self, d, now=None):
+        cut = time.strftime("%Y%m%d", time.gmtime((now or time.time()) - self.FIELD_KEEP_DAYS * 86400))
+        for p in glob.glob(os.path.join(d, "pn511-fields-*.csv")):
+            day = os.path.basename(p)[len("pn511-fields-"):-4]
+            if day.isdigit() and len(day) == 8 and day < cut:
+                try: os.remove(p)
+                except OSError: pass
+
     def __init__(self, state_path, sigma_floor_ns=20.0, fold_min=10.0, fold_over_control=2.0, obslog=None):
         # Detection gate on the FOLDED profile: an absolute floor AND a multiple of this capture's own empty-window control
         # (CLAUDE.md: gate on the run's own statistics, never a constant alone).  2026-10-05 data: detections 10.6-112 against
@@ -413,7 +466,9 @@ class Arm:
             # (a weak site's per-field walk is noise).  Resolves the 240 s aliasing of the per-slot advance (bbgnd design §2).
             rate_ppb = None; nrf = 0
             try:
-                idxw, snw = field_walk(cU, fs, T_FIELD); gw = snw > 8.0; nrf = int(gw.sum())
+                idxw, snw, pkw = field_walk(cU, fs, T_FIELD, with_mag=True); gw = snw > 8.0; nrf = int(gw.sum())
+                try: self._log_fields(U, A["sample_index_since_session"], fs, eps, ch, idxw, snw, pkw, c=cU)
+                except Exception as e: print(f"pn511: field log failed: {type(e).__name__}: {e}", flush=True)   # never the arm
                 if nrf >= 30:
                     nn = np.round((idxw[gw] - idxw[gw][0]) / (float(T_FIELD) * fs))
                     rate_ppb = (float(T_FIELD) / (np.polyfit(nn, idxw[gw], 1)[0] / fse) - 1) * 1e9
@@ -639,6 +694,31 @@ def _selftest():
     del xx, tt
     print(f"  pilot log: pilot {pl['pilot_bb_hz'] - fpil:+.4f} Hz / {dph(pl['pilot_ph_rad'], ppil):.3f} rad, "
           f"near line {pl['near_bb_hz'] - fnr:+.4f} Hz / {dph(pl['near_ph_rad'], pnr):.3f} rad from truth   PASS")
+    # PER-FIELD LOG (Survey + Caleb, 2026-10-12): every walked field lands as a row with its sub-sample position, snr, peak and
+    # the session's absolute anchor; with_mag must not change the walk's positions.
+    fs2 = 2.048e6; stp = float(T_FIELD) * fs2; cc = 0.05 * (rng.standard_normal(int(fs2)) + 1j * rng.standard_normal(int(fs2)))
+    tru = [1000.3 + k * stp for k in range(int((cc.size - 1100) // stp))]
+    for k, x0 in enumerate(tru):                    # a BAND-LIMITED peak (+-0.45 fs, as the real correlation is): sinc(0.9 x)
+        x0 += (k % 7) / 7.0; tru[k] = x0; n_ = np.arange(int(x0) - 40, int(x0) + 41)
+        cc[n_] += 4.0 * np.sinc(0.9 * (n_ - x0))
+    i1, s1 = field_walk(cc, fs2, T_FIELD); i2, s2, p2 = field_walk(cc, fs2, T_FIELD, with_mag=True)
+    assert np.array_equal(i1, i2) and np.array_equal(s1, s2) and len(p2) == len(i2), "with_mag must not change the walk"
+    assert (s2 > 8).sum() == len(tru) and (p2[s2 > 8] > 1.0).all() and np.abs(i2[s2 > 8] - np.array(tru)).max() < 0.5, (len(tru), (s2 > 8).sum())
+    dlog = tempfile.mkdtemp(); _L = Arm(os.path.join(dlog, "st.json"), obslog=os.path.join(dlog, "pn511-obs-v3.csv"))
+    Uf = {"t_session_start": 1791820000.0, "t_sample0": 1791820000.0421, "sample_index_since_session": 123456}
+    open(os.path.join(dlog, "pn511-fields-20260901.csv"), "w").close(); open(os.path.join(dlog, "pn511-fields-20261001.csv"), "w").close()
+    _L._log_fields(Uf, 7, fs2, -3.2e-6, 33, i2, s2, p2, c=cc)
+    left = sorted(os.listdir(dlog))
+    assert "pn511-fields-20260901.csv" not in left and "pn511-fields-20261001.csv" in left, left   # 14-day retention, by name
+    rows = open(os.path.join(dlog, "pn511-fields-20261012.csv")).read().splitlines()
+    hdr = rows[0].split(","); r0 = dict(zip(hdr, rows[1].split(",")))
+    assert hdr == list(Arm.FIELD_COLS) and len(rows) == len(i2) + 1, (hdr, len(rows))
+    assert r0["t_sample0"] == "1791820000.042100" and r0["sU"] == "123456" and r0["channel"] == "33" and abs(float(r0["idx"]) - i2[0]) < 1e-3
+    det = [dict(zip(hdr, r.split(","))) for r in rows[1:]]; det = [d_ for d_ in det if float(d_["snr"]) > 8]
+    e_ws = max(abs(float(d_["idx_ws"]) - tru[n_]) for n_, d_ in enumerate(det))
+    e_pb = max(abs(float(d_["idx"]) - tru[n_]) for n_, d_ in enumerate(det))
+    assert e_ws < 0.05, (e_ws, e_pb)                       # Survey's pin: windowed-sinc to <0.05 sample where the parabola needs 0.5
+    print(f"  field log: {len(i2)} fields walked and logged one row each with the session anchor; windowed-sinc max error {e_ws:.3f} sample vs parabola {e_pb:.3f}; 14-day prune   PASS")
     print("selftest OK -- fold finds a field sync the per-field gate cannot see (to <0.5 sample) and refuses pure noise; comb epoch recovered to <2 ns at two delays (convention pinned), exact field grid gives zero scatter, unwrap follows drift across the cell")
 
 
