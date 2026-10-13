@@ -99,8 +99,12 @@ DROP_SKIP = 16                  # chunks (~8 s) of host-time residual never used
 DROP_WIN = 32                   # chunks per comparison: floor of the newer half vs floor of the older half
 DROP_MS = 20.0                  # a floor step above this is reported
 DROP_CHECK = 4                  # chunks (~2 s) after a report before the field-grid verdict: time to lose and re-acquire
-LOSS_MIN = 4.0                  # samples off the grid that count as a loss: above the 2.1-sample two-path spacing
+LOSS_MIN = 16.0                 # samples off the grid that count as a loss.  NOT 4 (Survey's review on real data): NewHat run5's
+                                # delay_step re-acquisitions landed +5.37 and +7.35 samples off the old grid, and a real loss also
+                                # looks like a re-acquisition, so magnitude is the only discriminator.  Blind to 32/49566 of residues
 DROP_MIN_FIELDS = 20            # fields beyond LOSS_MIN needed for 'samples_lost'
+DROP_SCHEMA = 1                 # drop_verdict schema (cmc5: host_time_only no break; samples_lost: segment ends at g_last_on and
+                                # resumes at g_first_off; unverified_* break)
 
 
 class DropDetector:
@@ -141,6 +145,7 @@ class Proc:
         self.n0 = 0; self.xtail = np.zeros(OV, np.complex64); self.etail = np.zeros(OV, np.float32)
         self.fpred = None; self.fmiss = 0; self.fstep = STEP; self.gprev = None; self.nfar = 0; self.good = []
         self.wit_good, self.wit_epoch, self.drops = [], [], []   # field-grid witness for drop reports: good g, epoch relocks
+        self.startup_at = (DROP_SKIP + DROP_WIN) * CHUNK          # one-off verdict on the span the DropDetector cannot see
         self.trans = []; self.mode = "uhf"; self.ep = []; self.relock = False
         self.acq = []; self.epred = None; self.pps_next = 0; self.half = FS / 2.0; self.ek = 0; self.ewin = []
         self.rec = {"fields": [], "edges": [], "chunks": [], "events": []}
@@ -340,27 +345,34 @@ class Proc:
         of k samples splits them into two clusters, k mod STEP apart (the far ones re-acquired after field_lost or a
         delay_step); a host-time-only artefact leaves one.  The report can lag the loss by up to DROP_WIN chunks, so the
         span starts there.  BOUNDS, printed with every verdict: a loss whose residue k mod STEP is within LOSS_MIN of a whole
-        field is invisible here (LOSS_MIN sits above the 2.1-sample path spacing, so a picker hop is not a loss), and a span
+        field is invisible here (LOSS_MIN sits above the 5-7 sample re-acquisition offsets run5 showed, so a re-acquisition
+        is not a loss), a loss before the field lock is acquired is invisible to the startup verdict, and a span
         holding an HF epoch is not judged (the retunes shift the count by a few samples)."""
         keep = []
         for d in self.drops:
             if self.n0 < d["due"]: keep.append(d); continue
-            lo, hi = d["n0"] - DROP_WIN * CHUNK, self.n0
+            lo, hi = d.get("lo", d["n0"] - DROP_WIN * CHUNK), self.n0
             g = np.array([x for x in self.wit_good if lo <= x < hi]); expect = (hi - lo) / STEP
-            r = d["samples_est"] % STEP; r = min(r, STEP - r)
-            row = {"ev": "drop_verdict", "n0": d["n0"], "good_fields": int(g.size), "expected_fields": round(expect),
-                   "est_residue_samples": round(r, 1), "loss_min_samples": LOSS_MIN}
+            row = {"ev": "drop_verdict", "schema": DROP_SCHEMA, "n0": d["n0"], "span": [int(lo), int(hi)], "good_fields": int(g.size),
+                   "expected_fields": round(expect), "loss_min_samples": LOSS_MIN, "fstep": round(float(self.fstep), 4)}
+            if d.get("samples_est") is not None:
+                r = d["samples_est"] % STEP; row["est_residue_samples"] = round(min(r, STEP - r), 1)
+            if d.get("startup"): row["startup"] = 1
             if any(lo <= x < hi for x in self.wit_epoch): row["verdict"] = "unverified_epoch"
             elif g.size < 0.3 * expect: row["verdict"] = "unverified_no_lock"
             else:
                 ph = (g - g[0] + self.fstep / 2) % self.fstep - self.fstep / 2
                 out = np.abs(ph) > LOSS_MIN
-                row["off_fields"] = int(out.sum())
+                row["off_fields"] = int(out.sum()); row["resid_sd"] = round(float(np.std(ph[~out])), 3)
                 if out.sum() >= DROP_MIN_FIELDS:
                     row["verdict"] = "samples_lost"; row["grid_offset_samples"] = round(float(np.median(ph[out])), 2)
+                    i = int(np.argmax(out))                                   # the loss lies BETWEEN these two: the tracker misses
+                    row["g_last_on"] = round(float(g[i - 1]), 3) if i else None  # ~40 fields before it re-acquires, so the first
+                    row["g_first_off"] = round(float(g[i]), 3)               # off-grid field lags the loss by ~1-2 s (selftest)
                 else: row["verdict"] = "host_time_only"
             self.emit("events", row)
         self.drops = keep
+        if self.startup_at is not None: return                           # the startup verdict needs everything since acquisition
         lo = self.n0 - 2 * DROP_WIN * CHUNK                               # bound the witness lists
         self.wit_good = [x for x in self.wit_good if x >= lo]; self.wit_epoch = [x for x in self.wit_epoch if x >= lo]
 
@@ -383,6 +395,9 @@ class Proc:
         self.emit("chunks", {"n0": self.n0, "mode": mode, "pp": float(f"{pp:.3e}"), "t": round(t_host, 4), "peak": round(float(np.sqrt(e.max())), 4),
                              "rms": round(float(np.sqrt(e.mean())), 4), "ms": round((time.time() - t0) * 1e3, 1), "q": qdepth})
         self.xtail = x[-OV:].copy(); self.etail = e[-OV:].copy(); self.n0 += CHUNK
+        if self.startup_at is not None and self.n0 >= self.startup_at:   # STARTUP VERDICT (Survey): the detector cannot report
+            self.startup_at = None                                    # before chunk 47, and run5 did drop a buffer at its start;
+            self.drops.append({"n0": self.n0, "lo": 0, "due": 0, "startup": True})   # judge acquisition-to-now on the grid alone
         self.drop_check()
         if self.write and ci % 20 == 0:
             for f in (*self.fh.values(), self.fp, self.fe, self.ff): f.flush()
@@ -614,15 +629,17 @@ def _selftest():
     LOSS = 100000; assert min(LOSS % STEP, STEP - LOSS % STEP) > 10 * FAR, LOSS % STEP          # not a whole number of fields
     verdicts = {}
     for name, xs in (("lost", np.concatenate([x[:22 * CHUNK], x[22 * CHUNK + LOSS:]])), ("ok", x)):
-        pw = Proc(None, fc, pilot, ref, write=False)
+        pw = Proc(None, fc, pilot, ref, write=False); pw.startup_at = 40 * CHUNK                 # the stream is 44 chunks
         for c in range(len(xs) // CHUNK):
             if c == 26: pw.drop_open({"ev": "drop", "n0": pw.n0, "ms": 48.8, "samples_est": LOSS})
             pw.chunk(xs[c * CHUNK:(c + 1) * CHUNK], 0.0)
-        vv = [r for r in pw.rec["events"] if r["ev"] == "drop_verdict"]; assert len(vv) == 1, pw.rec["events"]
-        verdicts[name] = vv[0]
+        vv = [r for r in pw.rec["events"] if r["ev"] == "drop_verdict"]; assert len(vv) == 2, pw.rec["events"]
+        verdicts[name] = [r for r in vv if not r.get("startup")][0]; verdicts[name + "_startup"] = [r for r in vv if r.get("startup")][0]
     assert verdicts["lost"]["verdict"] == "samples_lost" and verdicts["ok"]["verdict"] == "host_time_only", verdicts
-    p3.drops.append({"ev": "drop", "n0": 34 * CHUNK, "ms": 50.0, "samples_est": LOSS, "due": 0}); p3.drop_check()   # span holds the epoch
-    pn = Proc(None, fc, pilot, ref, write=False); pn.n0 = 40 * CHUNK                                       # no field lock at all
+    assert verdicts["lost_startup"]["verdict"] == "samples_lost" and verdicts["ok_startup"]["verdict"] == "host_time_only", verdicts
+    v = verdicts["lost"]; assert 22 * CHUNK - 3 * STEP <= v["g_last_on"] < 22 * CHUNK <= v["g_first_off"], v   # brackets the LOSS, not the report
+    p3.startup_at = None; p3.drops.append({"ev": "drop", "n0": 34 * CHUNK, "ms": 50.0, "samples_est": LOSS, "due": 0}); p3.drop_check()   # span holds the epoch
+    pn = Proc(None, fc, pilot, ref, write=False); pn.n0 = 40 * CHUNK; pn.startup_at = None                                      # no field lock at all
     pn.drops.append({"ev": "drop", "n0": 36 * CHUNK, "ms": 50.0, "samples_est": LOSS, "due": 0}); pn.drop_check()
     assert [r["verdict"] for r in p3.rec["events"] + pn.rec["events"] if r["ev"] == "drop_verdict"] == ["unverified_epoch", "unverified_no_lock"]
     xo = (rng.normal(size=CHUNK) + 1j * rng.normal(size=CHUNK)).astype(np.complex64) * 0.05
@@ -636,7 +653,7 @@ def _selftest():
           f"{nfar} flagged far (not used), one acquisition across a {ep[0]['secs']} s HF epoch, shift across it {sh[0]['off_samples']:+.2f} (truth -4.00); pilot found {fo - (pilot - fc):+.1f} Hz off nominal (truth +1930.4); "
           f"DROPS: old detector's false drop at chunk {old[0][0]} ({old[0][1]} ms) reproduced and suppressed, real +300 ms step "
           f"reported once at chunk {real[0][0]}; field grid judges a {LOSS}-sample loss {verdicts['lost']['verdict']} "
-          f"(grid offset {verdicts['lost'].get('grid_offset_samples')} samples, truth +-{min(LOSS % STEP, STEP - LOSS % STEP):.1f}) and the unbroken stream {verdicts['ok']['verdict']} ({verdicts['ok']['off_fields']} fields off the grid)")
+          f"(grid offset {verdicts['lost'].get('grid_offset_samples')} samples, bracket {v['g_last_on']:.0f}..{v['g_first_off']:.0f} around the loss at {22 * CHUNK}, startup verdicts {verdicts['lost_startup']['verdict']}/{verdicts['ok_startup']['verdict']}, truth +-{min(LOSS % STEP, STEP - LOSS % STEP):.1f}) and the unbroken stream {verdicts['ok']['verdict']} ({verdicts['ok']['off_fields']} fields off the grid)")
 
 
 if __name__ == "__main__":
