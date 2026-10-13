@@ -825,7 +825,7 @@ class ObserverServer:
 
 
 # ---------------------------------------------------------------- radios: schedule, workers, placer, accounting
-import collections, struct, subprocess as _sp
+import collections, re, struct, subprocess as _sp
 
 CLASSES = ("arm", "survey", "research", "calibration", "warmup", "idle")
 
@@ -1015,18 +1015,36 @@ def _signal_group(pid, sig):
 # per-open chatter filled the 64 KB pipe after ~19 h; NANO1's worker then blocked in write(2) for 6 h with no log line and
 # status still "busy" -- every arm on that host silent while the clock stayed LOCKED.  Read it for the worker's life: the
 # first lines in full, then a sampled one, and the last few kept on the Popen for whoever inspects a faulted worker.
-STDERR_LOG_FIRST, STDERR_LOG_EVERY, STDERR_TAIL = 20, 500, 20
+# Caleb's review: a NEW message (digits stripped to '#') is logged whenever it first appears, so a usb error at hour 15 is
+# not sampled out; and the drain has NO exit but EOF -- a decode fault falls through to raw bytes, never to a return, or
+# the freeze would come back silently hours after one log line.
+STDERR_LOG_FIRST, STDERR_LOG_EVERY, STDERR_TAIL, STDERR_TEMPLATES = 20, 500, 20, 200
+
+
+def stderr_init(proc):
+    proc.err_tail = collections.deque(maxlen=STDERR_TAIL); proc.err_lines = 0; proc.err_seen = set()
+
+
+def stderr_tail(proc, n=5):
+    return " | ".join(list(getattr(proc, "err_tail", []))[-n:]) or "(no stderr)"
 
 
 def drain_stderr(name, proc):
-    proc.err_tail = collections.deque(maxlen=STDERR_TAIL); proc.err_lines = 0
+    if not hasattr(proc, "err_tail"): stderr_init(proc)
     try:
         for line in proc.stderr:
             proc.err_lines += 1; line = line.rstrip(); proc.err_tail.append(line)
-            if proc.err_lines <= STDERR_LOG_FIRST or proc.err_lines % STDERR_LOG_EVERY == 0:
-                log(f"radio {name}: worker stderr #{proc.err_lines}: {line[:200]}")
+            tpl = re.sub(r"\d+", "#", line)
+            new = tpl not in proc.err_seen and len(proc.err_seen) < STDERR_TEMPLATES
+            if new: proc.err_seen.add(tpl)
+            if proc.err_lines <= STDERR_LOG_FIRST or new or proc.err_lines % STDERR_LOG_EVERY == 0:
+                log(f"radio {name}: worker stderr #{proc.err_lines}{' (new)' if new else ''}: {line[:200]}")
     except Exception as e:
-        log(f"radio {name}: stderr drain fault {type(e).__name__}: {e}")
+        log(f"radio {name}: stderr drain fault {type(e).__name__}: {e} -- draining raw bytes until EOF")
+        try:
+            while proc.stderr.buffer.read(65536): pass
+        except Exception as e2:
+            log(f"radio {name}: raw stderr drain fault {type(e2).__name__}: {e2} -- THE WORKER CAN NOW FREEZE ON A FULL PIPE")
 
 
 class RadioManager:
@@ -1059,7 +1077,8 @@ class RadioManager:
     def spawn(self, r):
         cmd = [sys.executable, os.path.join(HERE, "bbgld_radio.py"), "--device", r["name"], "--serial", r["serial"],
                "--spool", self.spool, "--who", self.who] + (["--fake", "--no-lock"] if self.fake else [])
-        r["worker"] = _sp.Popen(cmd, stdin=_sp.PIPE, stdout=_sp.PIPE, stderr=_sp.PIPE, text=True, bufsize=1)
+        r["worker"] = _sp.Popen(cmd, stdin=_sp.PIPE, stdout=_sp.PIPE, stderr=_sp.PIPE, text=True, errors="replace", bufsize=1)
+        stderr_init(r["worker"])   # before either thread starts, so nothing races its attributes
         r["state"] = "starting"; r["opens"] += 0; r["spawn_t"] = time.time()
         threading.Thread(target=self._reader, args=(r, r["worker"]), daemon=True).start()
         threading.Thread(target=drain_stderr, args=(r["name"], r["worker"]), daemon=True).start()
@@ -1081,12 +1100,12 @@ class RadioManager:
                 if r["worker"] is proc:
                     if r["state"] not in ("released", "absent"):
                         r["state"] = "faulted"; r["last_error"] = f"worker exited rc={rc}"
-                        log(f"radio {r['name']}: worker exited rc={rc}; will restart")
+                        log(f"radio {r['name']}: worker exited rc={rc}; will restart; last stderr: {stderr_tail(proc)}")
                     self._abandon(r)
                     r["worker"] = None
                 elif getattr(proc, "cut_t", None) is not None:
                     # a CUT worker's exit, timed: the old-worker side of a cut, measured on every cut (Caleb, 2026-10-12)
-                    log(f"radio {r['name']}: cut worker pid {proc.pid} exited rc={rc}, {time.time() - proc.cut_t:.2f} s after the cut")
+                    log(f"radio {r['name']}: cut worker pid {proc.pid} exited rc={rc}, {time.time() - proc.cut_t:.2f} s after the cut; last stderr: {stderr_tail(proc)}")
 
     def _abandon(self, r, preempted=False):
         run = r.get("run")
@@ -1535,7 +1554,8 @@ class RadioManager:
                         "opens": r["opens"], "wedges": r["wedges"], "restarts": r["restarts"], "captures": r["captures"],
                         "released_until": r["released_until"], "released_by": r["released_by"], "note": r["last_error"],
                         "lessee_pid": r["lessee_pid"], "revoke": r["revoke"],
-                        "direct_branch": r["direct_branch"], "hf_level": hf_level(r)})
+                        "direct_branch": r["direct_branch"], "hf_level": hf_level(r),
+                        "stderr_lines": getattr(r.get("worker"), "err_lines", None)})
         return out
 
     def snapshot_schedule(self):
@@ -2791,16 +2811,38 @@ def _selftest_radios():
     # drain: the same child must block (the 2026-10-13 MadHat freeze), else this test proves nothing.
     noisy = ("import sys\nfor i in range(20000): sys.stderr.write('[R82XX] PLL not locked! %d\\n' % i)\n"
              "sys.stderr.flush(); print('{\"ev\": \"done\"}', flush=True)")
-    def run(drain):
-        pr = _sp.Popen([sys.executable, "-c", noisy], stdin=_sp.PIPE, stdout=_sp.PIPE, stderr=_sp.PIPE, text=True, bufsize=1)
+    def run(drain, code=noisy, errors="replace"):
+        pr = _sp.Popen([sys.executable, "-c", code], stdin=_sp.PIPE, stdout=_sp.PIPE, stderr=_sp.PIPE, text=True, errors=errors,
+                       bufsize=1)
+        stderr_init(pr)
         threading.Thread(target=lambda: [None for _ in pr.stdout], daemon=True).start()
-        if drain: threading.Thread(target=drain_stderr, args=("rtl-H0", pr), daemon=True).start()
-        try: pr.wait(timeout=10 if drain else 3); return pr
+        th = None
+        if drain: th = threading.Thread(target=drain_stderr, args=("rtl-H0", pr), daemon=True); th.start()
+        try:
+            pr.wait(timeout=10 if drain else 3)
+            if th: th.join(5)
+            return pr
         except _sp.TimeoutExpired: pr.kill(); pr.wait(); return None
     assert run(False) is None, "an undrained 600 KB stderr did not block the child: the test cannot fire"
     pr = run(True); assert pr is not None and pr.returncode == 0, "drained child did not finish"
-    time.sleep(0.2); assert pr.err_lines == 20000 and pr.err_tail[-1].endswith("19999"), (pr.err_lines, list(pr.err_tail)[-1:])
+    assert pr.err_lines == 20000 and pr.err_tail[-1].endswith("19999"), (pr.err_lines, list(pr.err_tail)[-1:])
+    # Caleb (A): a non-UTF-8 byte, then a NEW message at line 15000, then the rest.  errors="replace" (as spawn uses) must
+    # keep the text drain going and log the new template; and with STRICT decoding the drain must fall to raw bytes rather
+    # than stop -- strict is fired on purpose so the fallback branch runs at least once.
+    bad = ("import sys,os\nos.write(2, b'\\xff\\xfe bad bytes\\n')\n"
+           "for i in range(20000):\n"
+           "    sys.stderr.write(('usb_claim_interface error %d\\n' if i == 15000 else 'PLL not locked! %d\\n') % i)\n"
+           "sys.stderr.flush()")
+    seen = []; orig = globals()["log"]; globals()["log"] = lambda m: seen.append(m)
+    try:
+        pr = run(True, bad); assert pr is not None and pr.returncode == 0, "replace: a bad byte stopped the drain"
+        assert pr.err_lines == 20001 and any("usb_claim_interface" in m and "(new)" in m for m in seen), "new template not logged"
+        pr = run(True, bad, errors="strict"); assert pr is not None and pr.returncode == 0, "strict: the drain stopped at the bad byte"
+        assert any("draining raw bytes" in m for m in seen), "the raw-bytes fallback never ran"
+    finally:
+        globals()["log"] = orig
     print("  H0. worker stderr: 20000 lines block an undrained child; drained, it finishes and the tail is kept       PASS")
+    print("      a bad byte keeps draining (replace), a strict decode falls to raw bytes, a new message at line 15000 is logged PASS")
     # I. UTC grid: the next start is the next multiple of the period since midnight, same answer on every host.
     assert grid_next_start(86400*3 + 1000.0, 240.0) == 86400*3 + 1200.0 and grid_next_start(86400*3 + 1200.0, 240.0) == 86400*3 + 1440.0
     assert grid_next_start(100.0, 240.0, grid_utc=False) == 340.0
