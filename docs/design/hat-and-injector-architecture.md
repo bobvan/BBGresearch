@@ -435,6 +435,59 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
    circuitry, which has since left the HAT, so one-sided placement should fit; recheck it at layout. Shield cans go on
    the top side.
 
+### The antenna port must not see the watermark drivers (Caleb, 2026-10-14)
+
+**Evidence (MadHat's ad hoc chain, Survey and Caleb, 10-12 to 10-14) [M]:**
+- NANO1's watermark level stepped twice with no software event, and both times the cause was mechanical: the comb by
+  −6 dB on 10-12 at 21:00Z (Bob at the bench), and PPS parity by −10 dB at 300 MHz during the 10-13 morning cleaning.
+- Every UHF channel's PN511 code timing carries a **1 Hz step of ~0.3–0.7 ns that follows SDP0's state**, and its sign
+  drifts over hours. Caleb's best model:
+  - SDP0's driver state changes the resistive combiner's **antenna-port** impedance.
+  - So the echo between that port and the far end of the 75 Ω feed (~113 ns round trip, 75 Ω coax into the 50 Ω
+    combiner) changes every half second.
+
+**Requirements:**
+1. **The antenna port's match must not depend on the PPS or comb driver state.**
+   - *Spec [D, scaled from the measured step]:* the vector change in ANT-port S11 between SDP0 high and SDP0 low,
+     500–600 MHz, must be ≤ 1 × 10⁻³ (−60 dB). Assumption behind the scaling: today's 0.3–0.7 ns step comes from a
+     ΔΓ of roughly 10⁻² (a full 50 Ω combiner port on a bare SDP pin) [A], and the step is linear in ΔΓ. On that
+     scaling, the acceptance test's 0.05 ns needs ≤ 10⁻³. For a port with abs(S11) ≈ 0.05, that is about 0.17 dB and
+     1.1°.
+   - **How rev 2 meets it [D]:** a change at the injection side reaches the leg as `ΔΓ_leg ≈ S13² · ΔΓ_driver`, where
+     S13 is the coupling from the comb or PPS input to the leg. Three things drive it down:
+     - **The 1 kΩ tap** (R8/R9/R17/R18 into a 50 Ω leg) gives S13 ≈ −27 dB, so −53 dB on the round trip by itself.
+     - **The comb and PPS DSAs** add 2× their setting.
+     - **The HAT's source-terminated buffers** keep the driver's own ΔΓ small: a CMOS output plus 33–47 Ω differs by a
+       few ohms between high and low, ΔΓ ≈ 0.05 (−26 dB) [A, part-dependent; check the chosen buffer].
+   - **Worst case:** the PPS DSA at 3 dB (`injector-level-budget`) gives ≈ −53 − 6 − 26 = **−85 dB, 25 dB inside the
+     spec**. Even a bare SDP pin into the 1 kΩ tap, with no buffer and no DSA, comes to about −63 dB.
+   - So the tap does the isolating. **A resistive combiner on a full 50 Ω port, as on the bench today, is what the board
+     must not copy.**
+   - A directional coupler is not needed and would not reach MF. An active buffer would add a nonlinearity and a delay
+     in the watermark path.
+   - **Do not lower the tap resistors for level:** S13 enters squared, so halving R costs ~12 dB of this margin. Get
+     level from the DSA.
+2. **No flying leads between the PEROUT pins and the injection point.**
+   - On the board: SDP pin → HAT buffer → coax → the injector's DSA → tap, with fixed traces at both ends.
+   - The one cable is the HAT-to-injector coax, which must be **captive**: a locking or retained connector (u.FL with a
+     retention clip at minimum, MMCX or SMA preferred), dressed and tied down in the enclosure. A half-seated u.FL is
+     exactly the step these events looked like.
+   - **Detection is the floor** (CLAUDE.md, change notices): bbgad@watermark's continuous proof should alarm on a comb
+     or PPS level step > 1 dB per receiver. A captive cable makes a step rare; the alarm makes it loud.
+3. **Match the antenna port to the feedline actually used, or state the mismatch.**
+   - The board is 50 Ω throughout: SMA, DSAs and legs. **Production specifies 50 Ω feedline.**
+   - Where an existing 75 Ω run must be used (FoB0's TV coax), the mismatch is Γ ≈ 0.2 (−14 dB). Record it with the
+     site. A DNP footprint for a 75→50 Ω minimum-loss pad (5.7 dB) can trade sensitivity for match.
+   - With requirement 1 met, the echo is static: a fixed delay rather than a 1 Hz step. But its phase still follows the
+     cable's temperature, so a mismatched site carries a slow echo drift that a matched one does not [D].
+   - The antenna-side DSA helps here: any attenuation A in front of the tap improves the match *behind* the board's
+     input by 2A. It cannot fix the 75/50 step at the connector itself.
+
+**Acceptance test for any prototype (Caleb):** a 1 Hz-step fold on PN511 (Survey's fold-phase method), PPS toggling vs
+PPS held at a **driven constant** level (never `func=NONE`). It must show **no step at the 0.05 ns level**. The bench
+precursor: a VNA trace of S13 (comb and PPS inputs to each leg) confirming ≤ −27 dB before the DSA. A direct ΔS11 of
+10⁻³ is near a hobby VNA's trace noise, so the fold is the real test.
+
 ### Two RTL-SDRs per clock (Bob, 2026-10-12)
 
 Bob: two dongles per clock is "a small incremental cost over one dongle and a big benefit". Three is not ruled out, but
