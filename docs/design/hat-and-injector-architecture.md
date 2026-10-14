@@ -500,6 +500,28 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
    - The antenna-side DSA does **not** help with this echo. It improves the match *behind* the board's input by 2A,
      but the echo lives between the 75/50 step at the connector and the antenna.
 
+4. **No PPS DC or LF content at any receiver input (Caleb, 2026-10-14).**
+   - *Evidence [M]:* FoB1's NewHat BBG0 showed the **largest** 1 Hz PN511 step seen: −3.2 ns, peak −0.055 dB (run5,
+     10-12), against MadHat's largest of +1.6 ns.
+   - BBG0 has no feedline: the whip goes straight onto the combiner and the dongle screws straight on. Its leg carries
+     SDP0's PPS with no pad. So at FoB1 the mechanism cannot be a feedline echo.
+   - Candidate: the PPS square's DC and LF content reaches the R820T input directly and shifts the LNA/tuner operating
+     point every half second. That is a receiver-side change in H(f), group delay included, with no RF path involved.
+     Gain coupling was ruled out at MadHat but never tested at FoB1.
+   - **Requirement:** a high-pass in the PPS injection path, so only the edge harmonics actually used reach a receiver.
+     The U leg's 15 pF already does this, and it fixed that leg's rail.
+   - **Spec:** the PPS-induced step in LF voltage at any RX port **≤ 1 mV** [A: a starting number; Caleb to tighten
+     from the FoB1 data]. A series C sized for a corner of ~100 kHz into the tap does it on every leg: 4.7 nF into
+     ~350 Ω. It passes everything from MF up and leaves the comb and PPS harmonics untouched above the corner.
+   - The bench version is in `bench-watermark-buffer.md`.
+5. **The PPS tap value comes from the driver's ΔZ, not from rev 1.0 (Hardy, 2026-10-14) [D].**
+   - Rev 2's PPS tap is 1 kΩ, carried from rev 1.0. Against today's bench, that puts the PPS ~14 dB down on the line
+     before its DSA, and the PPS is already the marginal signal (`injector-level-budget.md`).
+   - Isolation goes as `25 Ω · ΔZ / (R_tap + R_src + 25 Ω)²`, so the tap can be lowered as far as the buffer's measured
+     ΔZ allows, and further still behind an antenna-side match.
+   - Keep 1 kΩ on the comb, which has level to spare.
+   - Table and DC method: `bench-watermark-buffer.md`, *Choosing R_PPS*.
+
 **Acceptance test for any prototype (Caleb):** a 1 Hz-step fold on PN511 (Survey's fold-phase method), PPS toggling vs
 PPS held at a **driven constant** level (never `func=NONE`). It must show **no step at the 0.05 ns level**. The bench
 precursor: a VNA trace of S13 (comb and PPS inputs to each leg) confirming ≤ −27 dB before the DSA. A direct ΔS11 of
