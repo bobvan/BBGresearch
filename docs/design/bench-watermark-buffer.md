@@ -5,6 +5,11 @@ parts. This is that recipe, with its level budget. It replaces MadHat's ad hoc w
 SDP pins into resistive combiners) with what the injector board does: a buffered, source-terminated driver feeding a
 high-value resistive tap.
 
+> **Status: HOLD before building, pending Survey's FoB1 duty fit (Caleb, 2026-10-14).** Survey also sees 1 Hz
+> steps on FoB1's NESDR1, which has no PPS cabled to its leg (the PPS reaches it only through the splitter). She is
+> checking the step's time shape. A 50 % square that follows SDP0 is what this recipe fixes. A feature at the top of
+> the second (the GNSS PPS, EXTINT, host activity) is something a buffer would not touch.
+
 Marks: **[DS]** datasheet, **[D]** derived, **[A]** assumed, **[M]** measured.
 
 ## Why, in one paragraph
@@ -130,21 +135,28 @@ magnitude and the before/after watermark proofs as the truth.
   - The step also changes sign over hours on its own. A short baseline can catch it near zero and make any "after" look
     like no improvement.
   - A 30-minute baseline resolves nothing; the first version of this page asked for one.
-- **Acceptance therefore rides on the PEAK step**, about 10× more precise (ch24 ±0.003 dB per ~1.5 h). The statistic is
-  the **rms of hourly values over ≥ 24 h**, before against after.
+- **Acceptance therefore rides on the PEAK step, on NANO1 ch19 only** (ch24 clips), computed per era and never pooled
+  across eras (revised 2026-10-14 with Survey's numbers). Two statistics, and **both must fall**:
+  - **(a) the inverse-variance mean peak step over ≥ 24 h.** Era C: −0.0310 ± 0.0011 dB, so a residual ≤ 0.003 dB is
+    resolvable at ~3σ.
+  - **(b) the noise-corrected hour-to-hour sd.** Era C: 0.014 dB.
+  - Both are needed because the step changes sign within a day, so (a) alone could average to zero falsely.
+  - About 3 days for both stages.
+  - *Superseded, kept:* "the rms of hourly values over ≥ 24 h". The hourly se is 0.0053 dB against a 0.031 dB step, so
+    the rms floors near 0.005 dB and caps the demonstrable ratio at ~5×.
 - **The code step is reported as a bound with its se**, not as a ratio.
 - **The baseline already exists:** Survey's era C (the 10-13 bump to now) is days long. Step 0 is that archive plus a
   fresh ≥ 24 h just before stage A.
 
 | step | must show | constructed failure first |
 |---|---|---|
-| 0. Baseline: era C archive plus a fresh ≥ 24 h | NANO1 watermark proof (comb dB, PPS parity at 162.55 and 300 MHz); the PN511 1 Hz-step fold (Survey's method), peak and code, as hourly values; MadHat's gnssdo-pps-vs-EXTINT arm | — |
+| 0. Baseline: era C archive plus a fresh ≥ 24 h | NANO1 watermark proof (comb dB, PPS parity at 162.55 and 300 MHz); the PN511 1 Hz-step fold (Survey's method), peak and code, per hour and per era; MadHat's gnssdo-pps-vs-EXTINT arm | — |
 | 1. Pad on a VNA, if one is available | return loss ≥ 20 dB from both sides across 470–700 MHz; **group-delay ripple ≪ 1 ns across any 6 MHz channel** (a pad with ns-scale ripple would bias PN511 by itself) | reverse it, 50 Ω side toward the feedline: the 75 Ω-side return loss must degrade |
-| **A. Install the min-loss pad only** (combiners, pads and SDP wiring untouched), then a change notice; ≥ 24 h fold | **tests the echo model:** the peak step's hourly rms falls, and the step's slow sign drift stops (a matched feedline leaves no static echo for it to rotate) | — (step 0 is the comparison) |
+| **A. Install the min-loss pad only** (combiners, pads and SDP wiring untouched), then a change notice; ≥ 24 h fold | **tests the echo model:** both (a) and (b) fall on NANO1 ch19, and the step's slow sign drift stops (a matched feedline leaves no static echo for it to rotate) | — (step 0 is the comparison) |
 | 2. U1 on the bench, no RF | both outputs follow SDP0/SDP1 on the scope; edges ≤ 2 ns, compared against the bare SDP pin; ΔZ measured | hold an input at a driven level: the output must stop toggling |
 | 3. Tee box on a VNA, if one is available | through-line return loss ≥ 20 dB to 1 GHz with both taps terminated; S13 (PPS in → OUT) ≈ 20·log10(2·25/(R_PPS+75)) above the high-pass | remove R_PPS: S13 must fall into the noise |
 | **B. Install U1 and the tee** (combiners and SDP pads out), then a change notice | the watermark proven at NANO1 **and** BBG2 (`require_signals`), levels within the budget ±3 dB | SDP0 held at a driven constant: the PPS parity must collapse |
-| 4. Acceptance, ≥ 24 h fold after B | **tests requirement 1, on top of A:** the peak step's hourly rms after B against after A; the code step quoted as a bound with its se. The watermark is still proven at NANO1 | the same fold with SDP0 driven-constant sets the floor |
+| 4. Acceptance, ≥ 24 h fold after B | **tests requirement 1, on top of A:** (a) and (b) on NANO1 ch19, after B against after A; the code step quoted as a bound with its se. The watermark is still proven at NANO1 | the same fold with SDP0 driven-constant sets the floor |
 
 **What a stage-A success means for the board (Caleb) [D]:** if the pad alone kills the step, requirement 1's margin is
 mostly protecting a *matched* site. There the modulated term is the short stub and direct path, not the feedline echo.
