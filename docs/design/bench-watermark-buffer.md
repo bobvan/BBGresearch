@@ -20,24 +20,26 @@ Marks: **[DS]** datasheet, **[D]** derived, **[A]** assumed, **[M]** measured.
 On MadHat, every UHF channel's PN511 code timing carries a **1 Hz step of 0.3–0.7 ns that follows SDP0's state** [M],
 and FoB1's NESDR1 shows the same, with no feedline at all (Survey, 2026-10-14).
 
-**Caleb's lead candidate, which Survey is testing on disk data:** SDP0's state modulates the **comb's in-band content**
-through the shared resistive combiner.
-- The record already has SDP0's state moving the comb's even harmonics by dB.
-- MadHat's ch19 in-band watermark power steps +0.13 dB.
-- The sign drift comes from the comb's UHF line layout walking with each site's `adj`.
+**The favored mechanism, H_transfer (Caleb, 2026-10-14, second revision of the day) [D, evidence on file]:**
+- SDP0's state changes the combiner's port impedance, and so directly changes the **antenna→receiver transfer
+  function** across each channel.
+- That has a flat part, the peak and pilot step, and a slope, the group delay or code step.
+- It drifts and flips sign as the antenna impedance seen at the combiner changes with the environment. No feedline and
+  no echo are needed.
+- **Evidence:** at MadHat the ATSC pilot amplitude stepped by the same amount as the correlation peak on ch19 and ch24.
+  A modulated H predicts that; an added comb does not. Survey is checking the same at FoB1; the premise holds pending
+  that check.
+- **Its size today:** the ~0.04 dB peak step is ΔH ≈ 5 × 10⁻³. A 10× improvement needs ΔH ≤ 5 × 10⁻⁴.
 
-*Superseded "why", kept:* "Caleb's model: SDP0's driver state changes the resistive combiner's antenna-port match. That
-modulates the echo between the bench and the roof antenna on the ~14 m, 75 Ω feedline (~113 ns round trip)." The FoB1
-result, with no feedline, retired it as the main term.
+*Retracted earlier the same day, kept:*
+- **H_comb**, "SDP0's state modulates the comb's in-band content through the shared resistive combiner … the sign
+  drift comes from the comb's UHF line layout walking with adj". Survey's matched-adj test on FoB1 ch33 contradicts
+  it, and the layout arithmetic is too weak: M ≈ 4–5 moves the lines only ~1.3 kHz per day.
+- **The feedline echo**, which the FoB1 no-feedline result retired as the main term.
 
-**What the recipe fixes, under either mechanism:** each signal gets its own gate and its own tap, so SDP0's state no
-longer loads the comb's source or the antenna path. The remaining coupling is through the one node they must share,
-the antenna line. That is quantified below as κ.
-
-**A discriminating test Survey's disk data may already hold [D]:**
-- If SDP0 modulates the **through-path gain**, every in-band signal steps together: the ATSC pilot, the payload and the
-  comb.
-- If it modulates only the **comb**, the pilot level does not step.
+**What the recipe fixes:** H_transfer is exactly the through-path term of κ below (8.69·κ dB). So the design is
+unchanged by this revision: each signal gets its own gate and its own tap, and the shared line node's fractional change
+κ is held ≤ 3.5 × 10⁻⁴. That matches Caleb's ΔH ≤ 5 × 10⁻⁴ with a little margin.
 
 Separately, the watermark level stepped twice from bumps (10-12 and 10-13); the captive coax addresses that
 (requirement 2).
@@ -102,8 +104,8 @@ ways:
 **Which limit binds:**
 - **The acceptance test binds:** a residual PN511 peak step ≤ 0.003 dB needs **κ ≤ 3.5 × 10⁻⁴**. The through-path
   term reaches the PN511 peak directly, whatever the comb is doing.
-- Caleb's comb-level spec, ≤ 0.01 dB between PPS high and low [A, a starting number], needs κ ≤ 1.15 × 10⁻³, which is
-  looser.
+- Comb level independent of the PPS state is kept as **good practice**, hence separate packages. Its 0.01 dB figure is
+  a note, not a spec, since H_comb is retracted. It would need only κ ≤ 1.15 × 10⁻³ anyway.
 - The min-loss pad does **not** relax κ. Only the antenna-port term passes through it; the through-path and comb terms
   do not. *Superseded, kept:* "The min-loss pad attenuates the reflection path twice (−11.4 dB), so at the tee the
   requirement is ≤ 1.1 × 10⁻³", which held only under the retracted echo mechanism.

@@ -448,11 +448,16 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
 
 > ⚠ **Mechanism revised 2026-10-14 (Survey's FoB1 duty fit; Caleb):** the 1 Hz step is SDP0's 50 % square at **both**
 > sites, including FoB1's NESDR1, which has **no feedline**. So the feedline echo is **retracted as the main term**.
-> - Caleb's lead candidate: SDP0's state modulates the comb's in-band content through the shared resistive combiner.
-> - The board's answer is the same structure (own gate, own tap), now judged by the shared-node fraction κ in
->   requirement 6.
-> - Requirement 1's −70 dB figure was scaled under the echo model. It stays as a conservative bound until the bench
->   stage-B fold measures the residual.
+> - **Favored mechanism, H_transfer (Caleb, same day):** SDP0's state changes the combiner's port impedance, and so
+>   directly modulates the antenna→receiver transfer function. Its flat part is the peak and pilot step, and its slope
+>   is the code step. It drifts with the antenna's environment, and no echo is needed.
+> - Evidence: at MadHat the pilot stepped equal to the correlation peak on ch19 and ch24. Survey is checking FoB1.
+> - *Retracted the same day, kept:* H_comb (SDP0 modulating the comb's in-band content), which Survey's matched-adj
+>   test on FoB1 ch33 contradicts.
+> - **So requirement 1 is the main fix, for the DIRECT path.** Today's ~0.04 dB peak step is ΔH ≈ 5 × 10⁻³, and a
+>   10× improvement needs ΔH ≤ 5 × 10⁻⁴. Rev 2's worst case, about −85 dB (~6 × 10⁻⁵), clears that by ~18 dB.
+> - The −70 dB figure, scaled under the echo model, stays as a conservative bound until the bench stage-B fold
+>   measures the residual.
 > - The static-echo item under requirement 3 (±3 ns per channel at a mismatched site) does not depend on the 1 Hz
 >   mechanism and stands.
 
@@ -528,15 +533,16 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
      none on NESDR1 (behind 15 pF). A series C sized for a corner of ~100 kHz into the tap does it on every leg: 4.7 nF into
      ~350 Ω. It passes everything from MF up and leaves the comb and PPS harmonics untouched above the corner.
    - The bench version is in `bench-watermark-buffer.md`.
-6. **The comb's level must not depend on the PPS's state (Caleb, 2026-10-14).**
+6. **The comb's level must not depend on the PPS's state (Caleb, 2026-10-14). Good practice, no longer the 1 Hz
+   mechanism (H_comb retracted the same day).**
    - Separate gates for PPS and comb, ideally separate packages, each with its own VCC decoupling at the pin.
    - No shared resistive node between PPS and comb before the antenna line.
    - The one node they must share is the leg itself. A ΔZ in the PPS driver moves that node's impedance by the fraction
      `κ ≈ 25 Ω · ΔZ / (R_PPS + R_src + 25 Ω)²`. The same κ appears as the antenna-port ΔΓ, as the through-path gain
      change (8.69·κ dB) and as the comb level change [D].
-   - **Spec:** comb in-band level change between PPS high and low ≤ 0.01 dB [A, a starting number; today ~0.1 dB on
-     ch19]. The bench acceptance (PN511 peak step ≤ 0.003 dB) is tighter: κ ≤ 3.5 × 10⁻⁴. The board should meet that
-     one, since the through-path term reaches every in-band signal.
+   - **The binding number is the through-path one (H_transfer):** κ ≤ 3.5 × 10⁻⁴ from the bench acceptance (PN511
+     peak step ≤ 0.003 dB), matching Caleb's ΔH ≤ 5 × 10⁻⁴. *Demoted to a note:* the comb-level figure of ≤ 0.01 dB
+     between PPS high and low (today ~0.1 dB on ch19).
    - On the board, the PPS and comb DSAs sit between driver and tap, so their attenuation divides κ by the square of
      their loss.
 5. **The PPS tap value comes from the driver's ΔZ, not from rev 1.0 (Hardy, 2026-10-14) [D].**
