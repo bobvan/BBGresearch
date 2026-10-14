@@ -30,9 +30,18 @@ longest measured window the BBG error is held at its last bin and the crossover 
 BAND CHECK (the shadow-leakage question, Bob 2026-10-13).  A shadow KF never sees EXTINT, but it does see the steering
 GNSS commands (and the PN511 unwrap runs on the GNSS-steered PHC), so GNSS LEAKS into it.  A real observe-only window has
 no such leak.  So for each real window, at tau = 5 min / 20 min / 1 h, place its error against the distribution of the
-same host's shadows spawned within +-NEAR_S of it: the shadows' p5 / p50 / p95 of |err| at that tau, and the PERCENTILE
-of the real |err| among them.  A real window that keeps landing above the shadows' p95 says the leak flatters the shadows.
-The XO column (phase - phase(0)) records what the crystal actually did during the window, i.e. how hard the test was.
+same host's shadows at the same AGE (Caleb's review, 2026-10-14):
+  * neighbourhood: spawned within +-NEAR_S (2 h) of the window's start -- a +-12 h one spans a diurnal cycle and mixes
+    the crystal's hard hours with its easy ones;
+  * EXCLUDED: any shadow whose [s0, s0+tau] overlaps an observe-only window -- the PHC is then steered by the KF, not
+    GNSS, so that shadow has NO steering leak and belongs to the real population, not the leaky one;
+  * one convention on both sides: error = estimate - EXTINT truth (real: kf_phase - phase, phase being the PHC against
+    the EXTINT edge; shadow: shadow_phase - gnss_phase, gnss_phase being that same EXTINT phase).
+Printed per (window, tau): the real signed error and the crystal's own drift over it (XO = phase - phase(0): how hard the
+test was), the shadows' |err| p5/p50/p95 and SIGNED p50 (a leak can pin the shadows' sign near zero while the real window
+carries a systematic -- abs() alone hides that), the real |err|'s percentile, n, and n_ind = shadows spawned >= tau apart
+(neighbours 20 min apart share most of a 1 h interval, so n overstates the band's resolution).  READ "ABOVE p95" IN
+AGGREGATE: k of N windows above p95 against the 5 % expected with no leak -- one window above it is a 1-in-20 event.
 """
 import argparse, csv, glob, json, math, os, subprocess, sys, time
 
@@ -46,7 +55,7 @@ OSC = {   # ASSUMED (class-typical), see docstring.  y0 dimensionless, D per sec
 }
 SHADOW_GLOB = "shadowkf-2*.csv"    # NOT shadowkf-*: that also matches shadowkf-upd-*, which has no err_ns (KeyError, 10-13)
 BAND_TAUS = (300, 1200, 3600)
-NEAR_S = 12 * 3600.0
+NEAR_S = 2 * 3600.0
 BINS = [30, 60, 120, 300, 600, 1200, 1800, 3600, 7200, 14400, 28800, 57600, 86400]
 
 
@@ -107,7 +116,8 @@ def shadow_windows(paths, min_s=60.0, with_t0=False):
 
 
 def _at(pts, tau, col):
-    """Median of column col over the band [0.9, 1.1] x tau, or None if the window does not reach it."""
+    """Median of column col over the band [0.9, 1.1] x tau, or None if the window does not reach 0.95 tau (a window
+    ending at 0.95 tau gets its median over [0.9, 0.95] tau only -- so a 3600 s window still yields a 1 h point)."""
     if pts[-1][0] < 0.95 * tau: return None
     v = sorted(q[col] for q in pts if 0.9 * tau <= q[0] <= 1.1 * tau and q[col] == q[col])
     return v[len(v) // 2] if v else None
@@ -117,33 +127,53 @@ def _pct(v, p):
     v = sorted(v); return v[min(len(v) - 1, int(round(p / 100.0 * (len(v) - 1))))]
 
 
+def _n_ind(spawns, tau):
+    """Greedy count of spawn times at least tau apart: the number of shadows whose [s0, s0+tau] do not overlap."""
+    n, last = 0, None
+    for s0 in sorted(spawns):
+        if last is None or s0 - last >= tau: n += 1; last = s0
+    return n
+
+
 def band_check(real, shadows, taus=BAND_TAUS, near_s=NEAR_S):
-    """real, shadows: windows WITH t0.  -> list of dicts, one per (real window, tau): the real error, the crystal's own
-    drift, the nearby shadows' |err| p5/p50/p95, and the real |err|'s percentile among them (n shadows)."""
+    """real, shadows: windows WITH t0.  -> list of dicts, one per (real window, tau): the real signed error, the
+    crystal's own drift, the age-matched shadows' |err| p5/p50/p95 and signed p50, the real |err|'s percentile, n, n_ind.
+    A shadow counts if spawned within +-near_s of the window and its [s0, s0+tau] overlaps NO real window."""
+    spans = [(t0, t0 + pts[-1][0]) for _, pts, t0 in real]
     out = []
     for tag, pts, t0 in real:
-        near = [sp for _, sp, s0 in shadows if abs(s0 - t0) <= near_s]
         for tau in taus:
             e = _at(pts, tau, 1)
             if e is None: continue
-            sh = [abs(x) for x in (_at(sp, tau, 1) for sp in near) if x is not None]
-            d = {"tag": tag, "t0": t0, "tau": tau, "err": e, "xo": _at(pts, tau, 2), "n": len(sh)}
+            use = [(s0, x) for _, sp, s0 in shadows if abs(s0 - t0) <= near_s
+                   and not any(s0 < b and s0 + tau > a for a, b in spans)
+                   for x in [_at(sp, tau, 1)] if x is not None]
+            sh = [abs(x) for _, x in use]
+            d = {"tag": tag, "t0": t0, "tau": tau, "err": e, "xo": _at(pts, tau, 2), "n": len(sh),
+                 "n_ind": _n_ind([s0 for s0, _ in use], tau)}
             if sh:
-                d.update(p5=_pct(sh, 5), p50=_pct(sh, 50), p95=_pct(sh, 95), pct=100.0 * sum(x <= abs(e) for x in sh) / len(sh))
+                d.update(p5=_pct(sh, 5), p50=_pct(sh, 50), p95=_pct(sh, 95), sp50=_pct([x for _, x in use], 50),
+                         pct=100.0 * sum(x <= abs(e) for x in sh) / len(sh))
             out.append(d)
     return out
 
 
 def band_report(rows):
-    lines = [f"{'window':>14} {'start':>12} {'tau':>7} {'real err':>9} {'XO drift':>9} {'shadow |err| p5/p50/p95':>24} {'pctile':>7} {'n':>4}"]
+    lines = [f"{'window':>14} {'start':>12} {'tau':>7} {'real err':>9} {'XO drift':>9} {'shadow |err| p5/p50/p95':>24} "
+             f"{'sh p50':>7} {'pctile':>7} {'n':>4} {'n_ind':>5}"]
     for d in rows:
         band = f"{d['p5']:.0f}/{d['p50']:.0f}/{d['p95']:.0f}" if d["n"] else "no shadows"
         flag = "  ABOVE p95" if d["n"] and abs(d["err"]) > d["p95"] else ""
         xo = "" if d["xo"] is None else f"{d['xo']:+.0f}"
+        sp = "" if not d["n"] else f"{d['sp50']:+.0f}"
         lines.append(f"{d['tag']:>14} {time.strftime('%m-%d %H:%MZ', time.gmtime(d['t0'])):>12} {fmt_t(d['tau']):>7} {d['err']:+9.0f} {xo:>9} "
-                     f"{band:>24} {'' if not d['n'] else format(d['pct'], '.0f') + '%':>7} {d['n']:4d}{flag}")
-    lines.append("(ns; real err = KF - truth in the observe-only window; shadows spawned within +-%.0f h; pctile = share of shadows "
-                 "with |err| <= the real one)" % (NEAR_S / 3600))
+                     f"{band:>24} {sp:>7} {'' if not d['n'] else format(d['pct'], '.0f') + '%':>7} {d['n']:4d} {d['n_ind']:5d}{flag}")
+    lines.append("AGGREGATE (expect ~5 % above p95 with no leak; read this, not any one row):")
+    for tau in BAND_TAUS:
+        r = [d for d in rows if d["tau"] == tau and d["n"]]
+        if r: lines.append(f"  {fmt_t(tau):>7}: {sum(abs(d['err']) > d['p95'] for d in r)} of {len(r)} windows above the shadows' p95")
+    lines.append("(ns; error = estimate - EXTINT truth on both sides; shadows spawned within +-%.0f h and not overlapping any "
+                 "observe-only window; pctile = share of shadows with |err| <= the real one; n_ind = shadows >= tau apart)" % (NEAR_S / 3600))
     return "\n".join(lines)
 
 
@@ -244,14 +274,21 @@ def _selftest():
     assert len(sw) == 2 and all(abs(r - 200.0) < 1e-6 for _, r, _ in sb), (len(sw), sb)
     # band check: 20 shadows at |err| = 10..200 ns (flat in age) near a real window; one real window at 150 ns, one at
     # 500 ns -- the first must rank at ~75 %, the second ABOVE p95 (100 %); a far shadow must not count
-    shd = [(f"s{k}", [(a, 10.0 * (k + 1), float("nan")) for a in range(0, 4000, 10)], 1.0e9 - 3600 * (k % 5)) for k in range(20)]
-    shd.append(("far", [(a, 1e6, float("nan")) for a in range(0, 4000, 10)], 1.0e9 + 2 * NEAR_S))
+    # spawned 1200 s apart, all ENDING before the real windows open (so none overlaps at any tau <= 3600)
+    shd = [(f"s{k}", [(a, 10.0 * (k + 1), float("nan")) for a in range(0, 4000, 10)], 1.0e9 - 3600 - 1200 * (k % 3) - 0.1 * k) for k in range(20)]
+    shd.append(("far", [(a, 1e6, float("nan")) for a in range(0, 4000, 10)], 1.0e9 - 2 * NEAR_S))
+    # a shadow alive DURING the window (spawned 200 s before it, so [s0, s0+tau] overlaps it at every tau) has no steering leak: it must be EXCLUDED, else it
+    # would sit in the band at 1e6 and swing every percentile
+    shd.append(("during", [(a, 1e6, float("nan")) for a in range(0, 4000, 10)], 1.0e9 - 200))
     real = [("r1", [(float(a), -150.0, 2.0 * a) for a in range(0, 4000)], 1.0e9), ("r2", [(float(a), 500.0, 0.0) for a in range(0, 4000)], 1.0e9)]
     bc = band_check(real, shd)
     r1 = [x for x in bc if x["tag"] == "r1"]; r2 = [x for x in bc if x["tag"] == "r2"]
     assert len(r1) == 3 and all(x["n"] == 20 and abs(x["pct"] - 75.0) < 1e-9 and x["err"] == -150.0 for x in r1), r1
     assert all(x["pct"] == 100.0 and abs(x["err"]) > x["p95"] for x in r2), r2
-    assert r1[2]["xo"] == 7200.0 and r1[0]["p50"] in (100.0, 110.0), r1
+    assert r1[2]["xo"] == 7200.0 and r1[0]["p50"] in (100.0, 110.0) and r1[0]["sp50"] > 0, r1
+    # n_ind: spawns at three offsets 1200 s apart -> 3 independent at 5 and 20 min, 1 at 1 h
+    assert [x["n_ind"] for x in r1] == [3, 3, 1], [x["n_ind"] for x in r1]
+    br = band_report(bc); assert "60 min: 2 of 2 windows above" not in br and "1 of 2 windows above" in br, br
     print(band_report(bc))
     print(rep); print("selftest OK")
 
