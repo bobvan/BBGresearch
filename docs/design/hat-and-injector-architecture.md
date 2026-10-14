@@ -448,19 +448,23 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
 
 **Requirements:**
 1. **The antenna port's match must not depend on the PPS or comb driver state.**
-   - *Spec [D, scaled from the measured step]:* the vector change in ANT-port S11 between SDP0 high and SDP0 low,
-     500–600 MHz, must be ≤ 1 × 10⁻³ (−60 dB). Assumption behind the scaling: today's 0.3–0.7 ns step comes from a
-     ΔΓ of roughly 10⁻² (a full 50 Ω combiner port on a bare SDP pin) [A], and the step is linear in ΔΓ. On that
-     scaling, the acceptance test's 0.05 ns needs ≤ 10⁻³. For a port with abs(S11) ≈ 0.05, that is about 0.17 dB and
-     1.1°.
+   - *Spec [D]:* the vector change in ANT-port S11 between SDP0 high and SDP0 low, 500–600 MHz, must be
+     **≤ 3 × 10⁻⁴ (−70 dB)**.
+     - *Basis (Caleb, 2026-10-14):* he bounded today's bench ΔΓ from the data rather than assuming it. The step is
+       0.3–0.7 ns of code and 0.02–0.04 dB of peak, at his simulated ~54 ns/dB for a single path at τ ≈ 113 ns. That
+       makes the modulated echo Δb ≈ 1–5 × 10⁻³. Dividing by Γ_ant ≈ 0.25 [A] and a 0.56 round-trip amplitude loss
+       (~14 m RG-6 at 550 MHz) gives **ΔΓ_bench ≈ 7 × 10⁻³ to 3.5 × 10⁻²**.
+     - Scaling linearly to the acceptance test's 0.05 ns needs 10⁻³ down to 3 × 10⁻⁴, so the spec takes the
+       tight end.
+     - *Superseded, kept:* "≤ 1 × 10⁻³ (−60 dB)", which scaled from an assumed ΔΓ of 10⁻².
    - **How rev 2 meets it [D]:** a change at the injection side reaches the leg as `ΔΓ_leg ≈ S13² · ΔΓ_driver`, where
      S13 is the coupling from the comb or PPS input to the leg. Three things drive it down:
      - **The 1 kΩ tap** (R8/R9/R17/R18 into a 50 Ω leg) gives S13 ≈ −27 dB, so −53 dB on the round trip by itself.
      - **The comb and PPS DSAs** add 2× their setting.
      - **The HAT's source-terminated buffers** keep the driver's own ΔΓ small: a CMOS output plus 33–47 Ω differs by a
        few ohms between high and low, ΔΓ ≈ 0.05 (−26 dB) [A, part-dependent; check the chosen buffer].
-   - **Worst case:** the PPS DSA at 3 dB (`injector-level-budget`) gives ≈ −53 − 6 − 26 = **−85 dB, 25 dB inside the
-     spec**. Even a bare SDP pin into the 1 kΩ tap, with no buffer and no DSA, comes to about −63 dB.
+   - **Worst case:** the PPS DSA at 3 dB (`injector-level-budget`) gives ≈ −53 − 6 − 26 = **−85 dB, 15 dB inside the
+     spec**. Caleb checked S13 independently: 2·25/1075 = 0.0465, −26.6 dB. Even a bare SDP pin into the 1 kΩ tap, with no buffer and no DSA, comes to about −63 dB.
    - So the tap does the isolating. **A resistive combiner on a full 50 Ω port, as on the bench today, is what the board
      must not copy.**
    - A directional coupler is not needed and would not reach MF. An active buffer would add a nonlinearity and a delay
@@ -478,10 +482,23 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
    - The board is 50 Ω throughout: SMA, DSAs and legs. **Production specifies 50 Ω feedline.**
    - Where an existing 75 Ω run must be used (FoB0's TV coax), the mismatch is Γ ≈ 0.2 (−14 dB). Record it with the
      site. A DNP footprint for a 75→50 Ω minimum-loss pad (5.7 dB) can trade sensitivity for match.
-   - With requirement 1 met, the echo is static: a fixed delay rather than a 1 Hz step. But its phase still follows the
-     cable's temperature, so a mismatched site carries a slow echo drift that a matched one does not [D].
-   - The antenna-side DSA helps here: any attenuation A in front of the tap improves the match *behind* the board's
-     input by 2A. It cannot fix the 75/50 step at the connector itself.
+   - **⚠ The static echo is a timing error in its own right, and requirement 1 does not remove it (Caleb,
+     2026-10-14) [D].**
+     - The echo amplitude is b ≈ Γ_ant · Γ_port · loss ≈ 0.25 · 0.2 · 0.56 ≈ 0.03, at τ ≈ 113 ns, within ~1.2
+       PN511 chips.
+     - That pulls the code peak by about **±3 ns · cos φ per channel**.
+     - φ is ~62 cycles at 550 MHz, so a coax delay tempco of order 10⁻⁴/°C rotates it tens of degrees over a day, and
+       wind moves it too.
+     - So a 75 Ω run on a 50 Ω port carries a **±3 ns, slowly wandering code bias per channel**. That is not
+       negligible against the 20 ns RMS target.
+     - The 1 Hz step is the same echo, modulated. Its sign drifts with φ, which explains the sign wander over hours.
+   - **So production either uses a matched feedline or populates the minimum-loss pad** (≈ 5.7 dB, Γ_port → ~0). A
+     site that does neither carries the echo as a **stated per-channel timing uncertainty**, not just a recorded Γ.
+     Caleb is adding it to the fixed-delay inventory as an R-row (feedline echo bias).
+   - A narrowband 75:50 transformer would match with less loss than the pad, but only over part of the band [A]. It is
+     worth considering only for a UHF-only leg.
+   - The antenna-side DSA does **not** help with this echo. It improves the match *behind* the board's input by 2A,
+     but the echo lives between the 75/50 step at the connector and the antenna.
 
 **Acceptance test for any prototype (Caleb):** a 1 Hz-step fold on PN511 (Survey's fold-phase method), PPS toggling vs
 PPS held at a **driven constant** level (never `func=NONE`). It must show **no step at the 0.05 ns level**. The bench
