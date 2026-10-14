@@ -554,6 +554,19 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
    - Table and DC method: `bench-watermark-buffer.md`, *Choosing R_PPS*. It is now set by κ (requirement 6), not by
      the antenna-port echo, and the antenna-side pad no longer relaxes it.
 
+7. **No static load step on any PEROUT driver, and no watermark driver current on the dongles' rail (Caleb,
+   2026-10-14) [D; mechanism under test].**
+   - *Evidence:* Survey's FoB1 pilot fold shows ΔH with sharp structure across ~1–2 MHz, which points receiver-side.
+     The candidate is a conducted path: today a DC-coupled ~50 Ω load on SDP0 puts a tens-of-mA static step on the
+     host's 3.3 V and ground every half second.
+   - Every PPS and comb destination is **AC-coupled** with no DC path to ground. Rev 2 already blocks DC after PPS_IN
+     (100 nF, REV2-NOTES item 8), and the comb's high-pass is a series C. EXTINT's load is a CMOS input, so it draws no
+     static current either.
+   - The HAT's PEROUT buffers run from **their own LDO**, decoupled locally. They are not on the rail that feeds the
+     dongles' USB power, and the return currents keep off the dongles' ground path in layout.
+   - Caleb's two-stage bench test (SDP0's lead onto a 50 Ω load, then a DC block) decides how much this matters. The
+     requirement is cheap, so it stands either way.
+
 **Acceptance test for any prototype (Caleb):** a 1 Hz-step fold on PN511 (Survey's fold-phase method), PPS toggling vs
 PPS held at a **driven constant** level (never `func=NONE`). It must show **no step at the 0.05 ns level**. The bench
 precursor: a VNA trace of S13 (comb and PPS inputs to each leg) confirming ≤ −27 dB before the DSA. A direct ΔS11 of

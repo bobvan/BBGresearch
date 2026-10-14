@@ -5,7 +5,17 @@ parts. This is that recipe, with its level budget. It replaces MadHat's ad hoc w
 SDP pins into resistive combiners) with what the injector board does: a buffered, source-terminated driver feeding a
 high-value resistive tap.
 
-> **Status: HOLD LIFTED 2026-10-14, premise rewritten.** Survey's FoB1 duty fit: the 1 Hz step's time shape **is
+> **Status: HOLD again, 2026-10-14 evening (Caleb): the mechanism is open.** Survey's FoB1 raw-pilot fold fails
+> H_transfer as stated on ch33. The pilot steps +0.10 dB with SDP0, while the band-average peak is ±0.015 dB and flips
+> on its own. So ΔH has sharp structure across ~1–2 MHz, which resistive parts and a whip cannot make and a receiver's
+> filters can.
+> - Caleb now leans **receiver-side, CONDUCTED**: SDP0 drives a DC-coupled ~50 Ω load today, so every half second there
+>   is a static step of tens of mA on the host's 3.3 V and ground, shared by every dongle.
+> - His two-stage test is proposed to the lead for Bob: SDP0's injector lead onto a 50 Ω load, then a DC block added.
+> - **The recipe below is right under either outcome** (requirements 1–3 in *Parts*). Build it after that test, so that
+>   test is not confounded.
+>
+> *Earlier status, kept:* **HOLD LIFTED 2026-10-14, premise rewritten.** Survey's FoB1 duty fit: the 1 Hz step's time shape **is
 > SDP0's 50 % square** (edges at 0.0 and 0.5 s, flat halves, folded on the UTC second) at **both** sites. At FoB1 it shows
 > on NESDR1, which has no feedline, at the same size as FoB0 (0.2–0.8 ns) and with the same hour-scale sign drift.
 > - So the cause is SDP0's state, and a buffer is still the right target.
@@ -75,14 +85,15 @@ wire.
 |---|---|---|
 | U1 (PPS) | **SN74LVC2G17** (dual non-inverting Schmitt buffer), SOT-23-6 on a breakout, **both gates paralleled**: inputs tied, outputs tied | VCC 3.3 V. Paralleling roughly halves ΔZ, which sets how low R_PPS can go (below). ~1 ns edges [DS, typical; verify on the scope]. Schmitt input, as on the HAT |
 | U2 (comb) | **SN74LVC1G17**, SOT-23-5 on a breakout, a **separate package** | Caleb (2026-10-14): the comb's level must not depend on the PPS's state, so no shared gate package and no shared VCC pin |
-| — | **100 nF + 10 µF at EACH package's VCC**, placed at the pin | 3.3 V from the Pi header (pin 1 or 17); ground to the I210-T1 header GND (pins 1/3). With C_PPS in series, the PPS draws no static current in either state, so a shared rail sees only edge transients |
+| — | **100 nF at each package's VCC pin, plus 10 µF bulk** | ground to the I210-T1 header GND (pins 1/3). With C_PPS in series, the PPS draws no static current in either state, so the rail sees only edge transients |
+| LDO | **its own 3.3 V LDO for U1/U2**, e.g. AP2112K-3.3 or MCP1700-3302 (SOT-23, on the same breakout), fed from the Pi's 5 V (header pin 2/4), 1 µF in and 10 µF out [DS: check the chosen part's stability capacitor] | Caleb, 2026-10-14: the buffer moves the PPS load step from the SDP pin to U1's VCC. Keep it off the Pi's 3.3 V rail, which the dongles' host shares. *Superseded:* "3.3 V from the Pi header (pin 1 or 17)" |
 | R_s ×2 | 47 Ω, 0805 or 1/8 W | source termination, ≈ 50 Ω with the gate's R_on |
 | J ×2 | SMA edge-launch on the buffer board | |
 | W ×2 | RG-316 SMA–SMA, as short as the dressing allows | **captive:** tie both ends down; no flying leads (requirement 2) |
 | tee box | Hammond 1590A die-cast (or a soldered copper-clad box), 4 × SMA bulkhead | ANT in, OUT, PPS in, COMB in |
 | through line | ≤ 2 cm of stiff wire or 50 Ω microstrip, ANT pin to OUT pin | |
 | R_PPS | **chosen from the table below** after measuring U1's ΔZ; 0805/0603 SMD | soldered **directly at the through line**, leads ≤ 2 mm. Coax between the R and the line would be an open stub on the antenna path. **No other shared resistive node between PPS and comb:** they meet only on the line |
-| C_PPS | **4.7 nF C0G** in series, coax side of R_PPS | high-pass at ~100–150 kHz with R_PPS 220–330 Ω plus ~79 Ω of source and line; fine for every PPS consumer on MadHat, whose lowest tune is BBG2 at 30 MHz. No PPS DC or LF content reaches a receiver input (requirement 4) |
+| C_PPS | **4.7 nF C0G** in series, coax side of R_PPS. **Not optional. No shunt R or any other DC path to ground anywhere on the PPS output, before or after it** (Caleb) | high-pass at ~100–150 kHz with R_PPS 220–330 Ω plus ~79 Ω of source and line; fine for every PPS consumer on MadHat, whose lowest tune is BBG2 at 30 MHz. No PPS DC or LF content reaches a receiver input (requirement 4). **Its likely main job:** with no DC load, the PPS draws no static current step every half second. Without C_PPS the host would see the same ~33 mA step from U1 that it sees from SDP0 today |
 | R_COMB, C_COMB | **1 kΩ**, **10 nF C0G** | ~15 kHz high-pass. 1 kΩ, because the comb is already hotter than it needs to be (see the budget) |
 | P (stage A, optional) | **75 → 50 Ω minimum-loss pad**, e.g. Mini-Circuits UNMP-5075+ (BNC) [A: confirm the part and its band] plus F/BNC/SMA adapters | 5.7 dB. ⚠ Confirm it covers 470–700 MHz with flat group delay (Caleb): ripple across a 6 MHz channel would bias PN511 by itself. **No longer the test of the 1 Hz mechanism**, and expected near-null on it. Two reasons to fit it anyway: it removes the static echo bias (±3 ns per channel, Caleb), and it brings the antenna level back down by the 6 dB the combiner used to take, which keeps the watermark-to-antenna ratios (budget below) |
 
