@@ -5,21 +5,42 @@ parts. This is that recipe, with its level budget. It replaces MadHat's ad hoc w
 SDP pins into resistive combiners) with what the injector board does: a buffered, source-terminated driver feeding a
 high-value resistive tap.
 
-> **Status: HOLD before building, pending Survey's FoB1 duty fit (Caleb, 2026-10-14).** Survey also sees 1 Hz
-> steps on FoB1's NESDR1, which has no PPS cabled to its leg (the PPS reaches it only through the splitter). She is
-> checking the step's time shape. A 50 % square that follows SDP0 is what this recipe fixes. A feature at the top of
-> the second (the GNSS PPS, EXTINT, host activity) is something a buffer would not touch.
+> **Status: HOLD LIFTED 2026-10-14, premise rewritten.** Survey's FoB1 duty fit: the 1 Hz step's time shape **is
+> SDP0's 50 % square** (edges at 0.0 and 0.5 s, flat halves, folded on the UTC second) at **both** sites. At FoB1 it shows
+> on NESDR1, which has no feedline, at the same size as FoB0 (0.2–0.8 ns) and with the same hour-scale sign drift.
+> - So the cause is SDP0's state, and a buffer is still the right target.
+> - **The feedline-echo mechanism is RETRACTED as the main term** (Caleb).
+> - *Superseded hold, kept:* "HOLD before building, pending Survey's FoB1 duty fit … a feature at the top of the second
+>   (the GNSS PPS, EXTINT, host activity) is something a buffer would not touch."
 
 Marks: **[DS]** datasheet, **[D]** derived, **[A]** assumed, **[M]** measured.
 
-## Why, in one paragraph
+## Why
 
-On MadHat, every UHF channel's PN511 code timing carries a **1 Hz step of 0.3–0.7 ns that follows SDP0's state** [M].
-- Caleb's model: SDP0's driver state changes the resistive combiner's antenna-port match. That modulates the echo
-  between the bench and the roof antenna on the ~14 m, 75 Ω feedline (~113 ns round trip).
-- Separately, the watermark level stepped twice from bumps (10-12 and 10-13).
-- The board requirements this produced are in `hat-and-injector-architecture.md`, *The antenna port must not see the
-  watermark drivers*. This page tests requirements 1–4 on the bench before the board exists.
+On MadHat, every UHF channel's PN511 code timing carries a **1 Hz step of 0.3–0.7 ns that follows SDP0's state** [M],
+and FoB1's NESDR1 shows the same, with no feedline at all (Survey, 2026-10-14).
+
+**Caleb's lead candidate, which Survey is testing on disk data:** SDP0's state modulates the **comb's in-band content**
+through the shared resistive combiner.
+- The record already has SDP0's state moving the comb's even harmonics by dB.
+- MadHat's ch19 in-band watermark power steps +0.13 dB.
+- The sign drift comes from the comb's UHF line layout walking with each site's `adj`.
+
+*Superseded "why", kept:* "Caleb's model: SDP0's driver state changes the resistive combiner's antenna-port match. That
+modulates the echo between the bench and the roof antenna on the ~14 m, 75 Ω feedline (~113 ns round trip)." The FoB1
+result, with no feedline, retired it as the main term.
+
+**What the recipe fixes, under either mechanism:** each signal gets its own gate and its own tap, so SDP0's state no
+longer loads the comb's source or the antenna path. The remaining coupling is through the one node they must share,
+the antenna line. That is quantified below as κ.
+
+**A discriminating test Survey's disk data may already hold [D]:**
+- If SDP0 modulates the **through-path gain**, every in-band signal steps together: the ATSC pilot, the payload and the
+  comb.
+- If it modulates only the **comb**, the pilot level does not step.
+
+Separately, the watermark level stepped twice from bumps (10-12 and 10-13); the captive coax addresses that
+(requirement 2).
 
 ## What changes in MadHat's chain
 
@@ -31,14 +52,14 @@ On MadHat, every UHF channel's PN511 code timing carries a **1 Hz step of 0.3–
    roof TV ant ── 14 m 75 Ω ───────────────┘
 
  bench recipe:
-   SDP0 ┐  ≤ 5 cm   ┌ U1A ─ 47 Ω ─ SMA ═══ RG-316 (captive) ═══╗
-   SDP1 ┘ (header)  └ U1B ─ 47 Ω ─ SMA ═══ RG-316 (captive) ═══╬═╗
-                                                               ║ ║        injection tee box
-   roof TV ant ── 14 m 75 Ω ── 75→50 min-loss pad ── SMA ──┬───╫─╫──┬── SMA ── Wilkinson #1 ── NANO1 / BBG2
-                                                           │  4.7 nF│
-                                                           │  R_PPS │      (both R's land ON the through line)
-                                                           └ 10 nF ─┘
-                                                              1 kΩ
+   SDP0 ┐  ≤ 5 cm   ┌ U1 (both gates paralleled) ─ 47 Ω ─ SMA ═══ RG-316 (captive) ═══╗
+   SDP1 ┘ (header)  └ U2 (separate package)     ─ 47 Ω ─ SMA ═══ RG-316 (captive) ═══╬═╗
+                                                                                     ║ ║   injection tee box
+   roof TV ant ── 14 m 75 Ω ── [75→50 min-loss pad: stage A] ── SMA ──┬──────────────╫─╫──┬── SMA ── Wilkinson #1
+                                                                     │          4.7 nF  │
+                                                                     │          R_PPS   │  (both R's land ON the line)
+                                                                     └──────── 10 nF ───┘
+                                                                                1 kΩ
 ```
 
 Removed: the two SDP pads, both resistive combiners. Kept: Wilkinson #1, NANO1, BBG2, and the existing SDP0 → EXTINT
@@ -48,42 +69,62 @@ wire.
 
 | ref | part | notes |
 |---|---|---|
-| U1 | **SN74LVC2G17** (dual non-inverting Schmitt buffer), SOT-23-6 on a SOT-23-6-to-DIP breakout | VCC 3.3 V. 24 mA outputs, ~1 ns edges [DS, typical; verify on the scope]. Schmitt input, as on the HAT. Same 3.3 V swing as the SDP pins, so the UHF harmonic content should be no lower than today's, unless the i210's own edge is faster [A]. |
-| — | 100 nF + 10 µF at U1 VCC | 3.3 V from the Pi header (pin 1 or 17); ground to the I210-T1 header GND (pins 1/3) |
-| R_s ×2 | 47 Ω, 0805 or 1/8 W | source termination, ≈ 50 Ω with U1's R_on |
+| U1 (PPS) | **SN74LVC2G17** (dual non-inverting Schmitt buffer), SOT-23-6 on a breakout, **both gates paralleled**: inputs tied, outputs tied | VCC 3.3 V. Paralleling roughly halves ΔZ, which sets how low R_PPS can go (below). ~1 ns edges [DS, typical; verify on the scope]. Schmitt input, as on the HAT |
+| U2 (comb) | **SN74LVC1G17**, SOT-23-5 on a breakout, a **separate package** | Caleb (2026-10-14): the comb's level must not depend on the PPS's state, so no shared gate package and no shared VCC pin |
+| — | **100 nF + 10 µF at EACH package's VCC**, placed at the pin | 3.3 V from the Pi header (pin 1 or 17); ground to the I210-T1 header GND (pins 1/3). With C_PPS in series, the PPS draws no static current in either state, so a shared rail sees only edge transients |
+| R_s ×2 | 47 Ω, 0805 or 1/8 W | source termination, ≈ 50 Ω with the gate's R_on |
 | J ×2 | SMA edge-launch on the buffer board | |
 | W ×2 | RG-316 SMA–SMA, as short as the dressing allows | **captive:** tie both ends down; no flying leads (requirement 2) |
 | tee box | Hammond 1590A die-cast (or a soldered copper-clad box), 4 × SMA bulkhead | ANT in, OUT, PPS in, COMB in |
 | through line | ≤ 2 cm of stiff wire or 50 Ω microstrip, ANT pin to OUT pin | |
-| R_PPS | **chosen from the table below** after measuring U1's ΔZ; 0805/0603 SMD | soldered **directly at the through line**, leads ≤ 2 mm. Coax between the R and the line would be an open stub on the antenna path. |
-| C_PPS | **4.7 nF C0G** in series, coax side of R_PPS | high-pass at ~130–180 kHz with R_PPS 150–220 Ω plus ~79 Ω of source and line (Caleb's arithmetic); fine for every PPS consumer on MadHat, whose lowest tune is BBG2 at 30 MHz. No PPS DC or LF content reaches a receiver input (requirement 4) |
+| R_PPS | **chosen from the table below** after measuring U1's ΔZ; 0805/0603 SMD | soldered **directly at the through line**, leads ≤ 2 mm. Coax between the R and the line would be an open stub on the antenna path. **No other shared resistive node between PPS and comb:** they meet only on the line |
+| C_PPS | **4.7 nF C0G** in series, coax side of R_PPS | high-pass at ~100–150 kHz with R_PPS 220–330 Ω plus ~79 Ω of source and line; fine for every PPS consumer on MadHat, whose lowest tune is BBG2 at 30 MHz. No PPS DC or LF content reaches a receiver input (requirement 4) |
 | R_COMB, C_COMB | **1 kΩ**, **10 nF C0G** | ~15 kHz high-pass. 1 kΩ, because the comb is already hotter than it needs to be (see the budget) |
-| P | **75 → 50 Ω minimum-loss pad**, e.g. Mini-Circuits UNMP-5075+ (BNC) [A: confirm the part and its band] plus F/BNC/SMA adapters | 5.7 dB. ⚠ Confirm it covers 470–700 MHz with flat group delay (Caleb): ripple across a 6 MHz channel would bias PN511 by itself. Matches the 75 Ω feedline to the 50 Ω chain, which removes the static echo bias (±3 ns per channel, Caleb) and attenuates any remaining modulated reflection twice over |
+| P (stage A, optional) | **75 → 50 Ω minimum-loss pad**, e.g. Mini-Circuits UNMP-5075+ (BNC) [A: confirm the part and its band] plus F/BNC/SMA adapters | 5.7 dB. ⚠ Confirm it covers 470–700 MHz with flat group delay (Caleb): ripple across a 6 MHz channel would bias PN511 by itself. **No longer the test of the 1 Hz mechanism**, and expected near-null on it. Two reasons to fit it anyway: it removes the static echo bias (±3 ns per channel, Caleb), and it brings the antenna level back down by the 6 dB the combiner used to take, which keeps the watermark-to-antenna ratios (budget below) |
 
 ## Choosing R_PPS: measure U1 first
 
-The isolation from requirement 1 is `ΔΓ ≈ 25 Ω · ΔZ / (R_tap + R_src + 25 Ω)²`:
-- ΔZ is the change in U1's output impedance between high and low;
-- R_src ≈ 54 Ω (47 Ω plus R_on).
-The spec is ≤ 3 × 10⁻⁴ at the feedline. The min-loss pad attenuates the reflection path twice (−11.4 dB), so at the tee
-the requirement is **≤ 1.1 × 10⁻³** [D].
+**One number governs every coupling through the shared line node [D]:**
 
-**Measure ΔZ at DC** (5 minutes, a DMM):
+```
+  κ ≈ 25 Ω · ΔZ / (R_PPS + 79 Ω)²
+```
+
+- ΔZ is the change in the PPS driver's output impedance between high and low.
+- 79 Ω is the 47 Ω source resistor, plus R_on, plus the 25 Ω the line presents.
+
+A change ΔZ in the PPS branch moves the line node's impedance by the fraction κ, and that one fraction shows up three
+ways:
+- the antenna-port match: ΔΓ ≈ κ;
+- the through-path gain to the receivers: 8.69·κ dB;
+- the comb's injected level: the same 8.69·κ dB.
+
+**Which limit binds:**
+- **The acceptance test binds:** a residual PN511 peak step ≤ 0.003 dB needs **κ ≤ 3.5 × 10⁻⁴**. The through-path
+  term reaches the PN511 peak directly, whatever the comb is doing.
+- Caleb's comb-level spec, ≤ 0.01 dB between PPS high and low [A, a starting number], needs κ ≤ 1.15 × 10⁻³, which is
+  looser.
+- The min-loss pad does **not** relax κ. Only the antenna-port term passes through it; the through-path and comb terms
+  do not. *Superseded, kept:* "The min-loss pad attenuates the reflection path twice (−11.4 dB), so at the tee the
+  requirement is ≤ 1.1 × 10⁻³", which held only under the retracted echo mechanism.
+
+**Measure ΔZ at DC** (5 minutes, a DMM; with U1's two gates paralleled):
 - Output HIGH with 100 Ω to ground: `R_on,high = 100 Ω · (V_open / V_loaded − 1)`.
 - Output LOW with 100 Ω to 3.3 V: likewise from the voltage drop.
 - `ΔZ = abs(R_on,high − R_on,low)`.
 
 At UHF, package inductance and output capacitance can add to the DC difference [A]. The fold test is the real check.
 
-| ΔZ (measured) | R_PPS minimum, with the min-loss pad | without it |
+| ΔZ (measured) | R_PPS minimum (κ ≤ 3.5 × 10⁻⁴) | E12, rounded up |
 |---|---|---|
-| 1 Ω | 70 Ω | 210 Ω |
-| 2 Ω | 132 Ω | 329 Ω |
-| 3 Ω | 180 Ω | 421 Ω |
-| 5 Ω | 255 Ω | 566 Ω |
-| 10 Ω | 394 Ω | 834 Ω |
+| 1 Ω | 188 Ω | 220 Ω |
+| 2 Ω | 299 Ω | 330 Ω |
+| 3 Ω | 384 Ω | 390 Ω |
+| 5 Ω | 519 Ω | 560 Ω |
+| 10 Ω | 766 Ω | 820 Ω |
 
-Round **up** to the next E12 value. The pad is what lets R_PPS stay low enough to keep the PPS level.
+*Superseded, kept:* the earlier table's "with the min-loss pad" column (70–394 Ω), which assumed the pad relaxed the
+limit.
 
 ## Level budget [D]
 
@@ -95,33 +136,38 @@ Watermark voltage on the antenna line at the injection node, against today's est
 This assumes the 09-26 topology. The 10-12 and 10-13 bumps changed the real levels, so treat "today" as an order of
 magnitude and the before/after watermark proofs as the truth.
 
-| R_tap | line V (3.3 V drive) | PPS vs today | comb vs today (if used for the comb) |
-|---|---|---|---|
-| 150 Ω | 0.36 V | −0.7 dB | +9.3 dB |
-| 220 Ω | 0.28 V | −3.0 dB | +7.0 dB |
-| 270 Ω | 0.24 V | −4.3 dB | +5.7 dB |
-| 330 Ω | 0.20 V | −5.7 dB | +4.3 dB |
-| 390 Ω | 0.18 V | −6.9 dB | +3.1 dB |
-| **1 kΩ** | 0.076 V | −14.1 dB | **−4.1 dB** |
+| R_PPS | line V (3.3 V drive) | PPS vs today, on the line | PPS-to-antenna vs today, **with** the min-loss pad | **without** it |
+|---|---|---|---|---|
+| 220 Ω | 0.28 V | −3.0 dB | −2.9 dB | −8.6 dB |
+| 330 Ω | 0.20 V | −5.7 dB | −5.6 dB | −11.3 dB |
+| 390 Ω | 0.18 V | −6.9 dB | −6.8 dB | −12.5 dB |
+| 560 Ω | 0.13 V | −9.6 dB | −9.5 dB | −15.2 dB |
+| 820 Ω | 0.09 V | −12.5 dB | −12.4 dB | −18.1 dB |
 
-- **Antenna signal: net about −0.1 dB against today.** The resistive combiner's 6 dB loss goes, and the min-loss pad's
-  5.7 dB and ~0.4 dB of tap loading come in. So the watermark-to-antenna ratios move by the same amounts as the
-  columns above.
-- **PPS:** with a measured ΔZ of 2–3 Ω, R_PPS = 150–220 Ω, and the PPS lands within **~1–3 dB of today**.
-  - That answers Caleb's worry: a 1 kΩ tap alone would cost ~14 dB and lose the PPS parity at NANO1 (+1 to +7 dB
-    since the 10-13 bump).
-  - The min-loss pad is what makes a lower tap value safe.
-  - If ΔZ comes out at 10 Ω, the PPS lands ~7 dB down. Then parallel the second gate of a second U1 onto the PPS
-    output, which roughly halves ΔZ.
-- **Comb at 1 kΩ: −4 dB.** That is welcome. The comb masked PN511 at UHF on NANO1 (10-05) and still runs 40+ dB over
-  the floor at 162–300 MHz.
-- **The edge rate matters as much as the swing at UHF.** If U1's edge is slower than the i210's, the PPS and comb
+- **Antenna signal:** about **+5.6 dB** against today without the pad, because the combiner's 6 dB goes and ~0.4 dB of
+  tap loading comes in. With the min-loss pad it nets about −0.1 dB. Any 6 dB antenna-side pad does the same for
+  level; the min-loss pad also does the match.
+- **The PPS is the binding trade.**
+  - At ΔZ ≈ 1 Ω (two paralleled LVC gates, if they are that well matched [A]) the PPS lands ~3 dB under today's.
+  - At ΔZ = 3 Ω it lands ~7 dB under, which may lose NANO1's PPS parity (+1 to +7 dB since the 10-13 bump; it was
+    +13 to +18 before it).
+  - That is why U1 is two gates in parallel, and why stage A's pad is worth fitting even though it no longer tests the
+    1 Hz mechanism.
+  - If ΔZ still comes out above ~2 Ω, parallel a second LVC2G17 onto the PPS output.
+- **Comb at 1 kΩ: −4 dB on the line,** a further −5.6 dB against the antenna without the pad. Both are welcome: the comb
+  masked PN511 at UHF on NANO1 (10-05) and still runs 40+ dB over the floor at 162–300 MHz. A weaker comb also shrinks
+  whatever part of the step its in-band content carries.
+- **The edge rate matters as much as the swing at UHF.** If the LVC edge is slower than the i210's, the PPS and comb
   lines at 500–600 MHz fall further than this table says. Scope both edges, U1's output against the bare SDP pin,
   before declaring a level.
 
 ## Bring-up, each step with a check that can fail
 
-**Two install stages, not one (Caleb's review, 2026-10-14).**
+**Two install stages, not one (Caleb's review, 2026-10-14; stage A demoted the same day).**
+- *Revised after Survey's FoB1 duty fit:* **stage B is the primary test.** Stage A (the pad) is optional and expected
+  near-null on the 1 Hz step. A null result there is still worth having, because it independently confirms the echo
+  retraction. Keep the order A then B if A is fitted at all, so the two are not confounded.
+- *Original reasoning, kept:*
 - On his model, the min-loss pad alone takes Γ_bench to ~0 and attenuates the bounce by 11.4 dB, so it should remove
   most of MadHat's 1 Hz step by itself.
 - Installed together with the buffer and tee, a drop could not be credited to requirement 1, which is the board
@@ -152,13 +198,13 @@ magnitude and the before/after watermark proofs as the truth.
 |---|---|---|
 | 0. Baseline: era C archive plus a fresh ≥ 24 h | NANO1 watermark proof (comb dB, PPS parity at 162.55 and 300 MHz); the PN511 1 Hz-step fold (Survey's method), peak and code, per hour and per era; MadHat's gnssdo-pps-vs-EXTINT arm | — |
 | 1. Pad on a VNA, if one is available | return loss ≥ 20 dB from both sides across 470–700 MHz; **group-delay ripple ≪ 1 ns across any 6 MHz channel** (a pad with ns-scale ripple would bias PN511 by itself) | reverse it, 50 Ω side toward the feedline: the 75 Ω-side return loss must degrade |
-| **A. Install the min-loss pad only** (combiners, pads and SDP wiring untouched), then a change notice; ≥ 24 h fold | **tests the echo model:** both (a) and (b) fall on NANO1 ch19, and the step's slow sign drift stops (a matched feedline leaves no static echo for it to rotate) | — (step 0 is the comparison) |
-| 2. U1 on the bench, no RF | both outputs follow SDP0/SDP1 on the scope; edges ≤ 2 ns, compared against the bare SDP pin; ΔZ measured | hold an input at a driven level: the output must stop toggling |
+| **A (optional). Install the min-loss pad only** (combiners, pads and SDP wiring untouched), then a change notice; ≥ 24 h fold | **expected near-null** on the 1 Hz step; a null confirms the echo retraction. If (a) and (b) *do* fall, the echo term is larger than the FoB1 result implies, and the retraction needs revisiting | — (step 0 is the comparison) |
+| 2. U1 and U2 on the bench, no RF | both outputs follow SDP0/SDP1 on the scope; edges ≤ 2 ns, compared against the bare SDP pin; ΔZ measured. **Comb independence (Caleb):** with the tee on a 50 Ω load and the comb running, hold SDP0 at each *driven* level in turn; the comb line amplitude on the tinySA must not change, spec ≤ 0.01 dB [A] | hold an input at a driven level: the output must stop toggling. ⚠ The tinySA's repeatability is likely ~0.05–0.1 dB [A], so this bounds the comb term coarsely; the fold is the real measure |
 | 3. Tee box on a VNA, if one is available | through-line return loss ≥ 20 dB to 1 GHz with both taps terminated; S13 (PPS in → OUT) ≈ 20·log10(2·25/(R_PPS+75)) above the high-pass | remove R_PPS: S13 must fall into the noise |
 | **B. Install U1 and the tee** (combiners and SDP pads out), then a change notice | the watermark proven at NANO1 **and** BBG2 (`require_signals`), levels within the budget ±3 dB | SDP0 held at a driven constant: the PPS parity must collapse |
 | 4. Acceptance, ≥ 24 h fold after B | **tests requirement 1, on top of A:** (a) and (b) on NANO1 ch19, after B against after A; the code step quoted as a bound with its se. The watermark is still proven at NANO1 | the same fold with SDP0 driven-constant sets the floor |
 
-**What a stage-A success means for the board (Caleb) [D]:** if the pad alone kills the step, requirement 1's margin is
+*Written before the FoB1 duty fit, which now makes a stage-A success unlikely; kept because it still applies if A surprises:* **What a stage-A success means for the board (Caleb) [D]:** if the pad alone kills the step, requirement 1's margin is
 mostly protecting a *matched* site. There the modulated term is the short stub and direct path, not the feedline echo.
 The fold after stage B, on a matched feedline, is the first measurement of that residual. **The board keeps the
 −70 dB spec until it is measured.**

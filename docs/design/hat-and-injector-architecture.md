@@ -446,6 +446,16 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
   - So the echo between that port and the far end of the 75 Ω feed (~113 ns round trip, 75 Ω coax into the 50 Ω
     combiner) changes every half second.
 
+> ⚠ **Mechanism revised 2026-10-14 (Survey's FoB1 duty fit; Caleb):** the 1 Hz step is SDP0's 50 % square at **both**
+> sites, including FoB1's NESDR1, which has **no feedline**. So the feedline echo is **retracted as the main term**.
+> - Caleb's lead candidate: SDP0's state modulates the comb's in-band content through the shared resistive combiner.
+> - The board's answer is the same structure (own gate, own tap), now judged by the shared-node fraction κ in
+>   requirement 6.
+> - Requirement 1's −70 dB figure was scaled under the echo model. It stays as a conservative bound until the bench
+>   stage-B fold measures the residual.
+> - The static-echo item under requirement 3 (±3 ns per channel at a mismatched site) does not depend on the 1 Hz
+>   mechanism and stands.
+
 **Requirements:**
 1. **The antenna port's match must not depend on the PPS or comb driver state.**
    - *Spec [D]:* the vector change in ANT-port S11 between SDP0 high and SDP0 low, 500–600 MHz, must be
@@ -518,13 +528,25 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
      none on NESDR1 (behind 15 pF). A series C sized for a corner of ~100 kHz into the tap does it on every leg: 4.7 nF into
      ~350 Ω. It passes everything from MF up and leaves the comb and PPS harmonics untouched above the corner.
    - The bench version is in `bench-watermark-buffer.md`.
+6. **The comb's level must not depend on the PPS's state (Caleb, 2026-10-14).**
+   - Separate gates for PPS and comb, ideally separate packages, each with its own VCC decoupling at the pin.
+   - No shared resistive node between PPS and comb before the antenna line.
+   - The one node they must share is the leg itself. A ΔZ in the PPS driver moves that node's impedance by the fraction
+     `κ ≈ 25 Ω · ΔZ / (R_PPS + R_src + 25 Ω)²`. The same κ appears as the antenna-port ΔΓ, as the through-path gain
+     change (8.69·κ dB) and as the comb level change [D].
+   - **Spec:** comb in-band level change between PPS high and low ≤ 0.01 dB [A, a starting number; today ~0.1 dB on
+     ch19]. The bench acceptance (PN511 peak step ≤ 0.003 dB) is tighter: κ ≤ 3.5 × 10⁻⁴. The board should meet that
+     one, since the through-path term reaches every in-band signal.
+   - On the board, the PPS and comb DSAs sit between driver and tap, so their attenuation divides κ by the square of
+     their loss.
 5. **The PPS tap value comes from the driver's ΔZ, not from rev 1.0 (Hardy, 2026-10-14) [D].**
    - Rev 2's PPS tap is 1 kΩ, carried from rev 1.0. Against today's bench, that puts the PPS ~14 dB down on the line
      before its DSA, and the PPS is already the marginal signal (`injector-level-budget.md`).
    - Isolation goes as `25 Ω · ΔZ / (R_tap + R_src + 25 Ω)²`, so the tap can be lowered as far as the buffer's measured
      ΔZ allows, and further still behind an antenna-side match.
    - Keep 1 kΩ on the comb, which has level to spare.
-   - Table and DC method: `bench-watermark-buffer.md`, *Choosing R_PPS*.
+   - Table and DC method: `bench-watermark-buffer.md`, *Choosing R_PPS*. It is now set by κ (requirement 6), not by
+     the antenna-port echo, and the antenna-side pad no longer relaxes it.
 
 **Acceptance test for any prototype (Caleb):** a 1 Hz-step fold on PN511 (Survey's fold-phase method), PPS toggling vs
 PPS held at a **driven constant** level (never `func=NONE`). It must show **no step at the 0.05 ns level**. The bench
