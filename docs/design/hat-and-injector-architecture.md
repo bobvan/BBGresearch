@@ -469,6 +469,9 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
      must not copy.**
    - A directional coupler is not needed and would not reach MF. An active buffer would add a nonlinearity and a delay
      in the watermark path.
+   - **Keep −70 dB until the residual at a matched site is measured (Caleb, 2026-10-14).** If a feedline match alone
+     kills MadHat's step, this margin mostly protects matched sites, where the modulated term is the short stub and
+     direct path. The bench's two-stage install (`bench-watermark-buffer.md`) measures that residual first.
    - **Do not lower the tap resistors for level:** S13 enters squared, so halving R costs ~12 dB of this margin. Get
      level from the DSA.
 2. **No flying leads between the PEROUT pins and the injection point.**
@@ -510,8 +513,9 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
      Gain coupling was ruled out at MadHat but never tested at FoB1.
    - **Requirement:** a high-pass in the PPS injection path, so only the edge harmonics actually used reach a receiver.
      The U leg's 15 pF already does this, and it fixed that leg's rail.
-   - **Spec:** the PPS-induced step in LF voltage at any RX port **≤ 1 mV** [A: a starting number; Caleb to tighten
-     from the FoB1 data]. A series C sized for a corner of ~100 kHz into the tap does it on every leg: 4.7 nF into
+   - **Spec:** the PPS-induced step in LF voltage at any RX port **≤ 1 mV** [A: a starting number]. Caleb cannot yet
+     bound the R820T's sensitivity. FoB1 may supply it if Survey's NewHat fold shows a step on BBG0 (unpadded PPS) and
+     none on NESDR1 (behind 15 pF). A series C sized for a corner of ~100 kHz into the tap does it on every leg: 4.7 nF into
      ~350 Ω. It passes everything from MF up and leaves the comb and PPS harmonics untouched above the corner.
    - The bench version is in `bench-watermark-buffer.md`.
 5. **The PPS tap value comes from the driver's ΔZ, not from rev 1.0 (Hardy, 2026-10-14) [D].**
