@@ -115,6 +115,15 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
          bursts at 25–40 min came while the load was constant at pn511 only. So at least some of the movement is
          not driven by the capture load: candidates are room air (HVAC cycling) or the crystal itself. No board or
          CPU temperature was logged, which is the gap the TMP117 closes on the HAT.
+       - **Load ruled out on MadHat, same day [M]** (the lead, read-only). Over 22 h of LOCKED data in 5-min bins
+         (n ≈ 275), the survey capture count per bin (mean 36, sd 23, pn511 excluded) was compared with the 5-min change
+         in applied frequency at lags from −10 to +20 min, and with the deviation from a 1 h running mean. Every r was
+         within ±0.10, inside the ±0.12 null band. **Bound: the survey load explains under ~1.5 % of the 5-min
+         frequency-change variance on MadHat's card, in the lab, in LOCKED operation.** The toggle test was dropped.
+         So MadHat's 44 ppb rms is room or crystal, not load. The first holdover burst at entry is unexplained.
+         - Unlike MadHat, NewHat's 240 s fold (above) did track its capture cycle, outdoors. Load is a property of the
+           host and enclosure, not of the card class, and the HAT test must separate the two (TMP117 beside the
+           frequency).
      - **Why the bound [D]:** broadcast time transfer resolves phase only modulo the 15.6 µs cell. So between sessions
        the clock must stay inside ±7.8 µs, and 7.8 µs / 240 s ≈ 32 ppb. That spends the whole half-cell on the
        oscillator, so the design target takes ~3× margin: ≤ 10 ppb, i.e. ≤ 2.4 µs per session.
