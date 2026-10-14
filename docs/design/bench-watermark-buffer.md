@@ -13,6 +13,8 @@ high-value resistive tap.
 > - *Superseded hold, kept:* "HOLD before building, pending Survey's FoB1 duty fit … a feature at the top of the second
 >   (the GNSS PPS, EXTINT, host activity) is something a buffer would not touch."
 
+Antenna names (Bob, 2026-10-14): **Mornixol** is the antenna earlier records call "the TV antenna", on MadHat's feed.
+
 Marks: **[DS]** datasheet, **[D]** derived, **[A]** assumed, **[M]** measured.
 
 ## Why
@@ -51,13 +53,13 @@ Separately, the watermark level stepped twice from bumps (10-12 and 10-13); the 
    SDP0 ─ 3 dB pad ─┐
                     ├─ resistive combiner ─┐
    SDP1 ─ 13 dB pad ┘                      ├─ resistive combiner ─ Wilkinson #1 ─ NANO1 / BBG2
-   roof TV ant ── 14 m 75 Ω ───────────────┘
+   Mornixol (roof) ─ 14 m 75 Ω ────────────┘
 
  bench recipe:
    SDP0 ┐  ≤ 5 cm   ┌ U1 (both gates paralleled) ─ 47 Ω ─ SMA ═══ RG-316 (captive) ═══╗
    SDP1 ┘ (header)  └ U2 (separate package)     ─ 47 Ω ─ SMA ═══ RG-316 (captive) ═══╬═╗
                                                                                      ║ ║   injection tee box
-   roof TV ant ── 14 m 75 Ω ── [75→50 min-loss pad: stage A] ── SMA ──┬──────────────╫─╫──┬── SMA ── Wilkinson #1
+   Mornixol (roof) ─ 14 m 75 Ω ─ [75→50 min-loss pad: stage A] ── SMA ──┬──────────────╫─╫──┬── SMA ── Wilkinson #1
                                                                      │          4.7 nF  │
                                                                      │          R_PPS   │  (both R's land ON the line)
                                                                      └──────── 10 nF ───┘
@@ -221,7 +223,7 @@ The fold after stage B, on a matched feedline, is the first measurement of that 
   - Record it; do not "fix" it.
 - **The feedline's match changes at stage A** (the min-loss pad). This ends the current MadHat PN511 echo
   characterization by design. Each stage starts an era.
-- **Bob's new TV antenna and active splitter** (arrived 10-13, not yet deployed) change the same chain. Keep their
+- **Bob's new DB8e (UHF 8-bay; name the half in use, DB4e0 or DB4e1) and active splitter** (arrived 10-13 and 10-14, not yet deployed) change the same chain. Keep their
   install out of both ≥ 24 h windows, or the before/after cannot be split between them.
 
 ## What it does not test
