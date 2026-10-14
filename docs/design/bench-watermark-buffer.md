@@ -59,10 +59,10 @@ Separately, the watermark level stepped twice from bumps (10-12 and 10-13); the 
    SDP0 ┐  ≤ 5 cm   ┌ U1 (both gates paralleled) ─ 47 Ω ─ SMA ═══ RG-316 (captive) ═══╗
    SDP1 ┘ (header)  └ U2 (separate package)     ─ 47 Ω ─ SMA ═══ RG-316 (captive) ═══╬═╗
                                                                                      ║ ║   injection tee box
-   Mornixol (roof) ─ 14 m 75 Ω ─ [75→50 min-loss pad: stage A] ── SMA ──┬──────────────╫─╫──┬── SMA ── Wilkinson #1
-                                                                     │          4.7 nF  │
-                                                                     │          R_PPS   │  (both R's land ON the line)
-                                                                     └──────── 10 nF ───┘
+   Mornixol (roof) ─ 14 m 75 Ω ─ [75→50 min-loss pad: stage A] ─ SMA ┬───────────────╫─╫──┬── SMA ── Wilkinson #1
+                                                                     │          4.7 nF    │
+                                                                     │          R_PPS     │  (both R's land ON the line)
+                                                                     └──────── 10 nF ─────┘
                                                                                 1 kΩ
 ```
 
