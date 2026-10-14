@@ -5,7 +5,16 @@ parts. This is that recipe, with its level budget. It replaces MadHat's ad hoc w
 SDP pins into resistive combiners) with what the injector board does: a buffered, source-terminated driver feeding a
 high-value resistive tap.
 
-> **Status: HOLD again, 2026-10-14 evening (Caleb): the mechanism is open.** Survey's FoB1 raw-pilot fold fails
+> **Status: BUILDABLE. The mechanism test is optional and parked (Bob, 2026-10-14).** Bob is not chasing the sub-ns
+> mechanism yet; he will run Caleb's 50 Ω / DC-block test later only if a design choice needs it.
+> - Requirements 1 (isolation), 4 (C_PPS, no DC path) and 7 (its own LDO) cover every candidate mechanism, so the
+>   recipe does not depend on which one is right.
+> - The fold acceptance stays for whenever it is built.
+> - **The one choice the mechanism would inform is R_PPS.** It is sized by κ for the through-path mechanism. If the
+>   cause is conducted, a lower R_PPS (more PPS level) would be safe. Build at the κ value first; if NANO1's PPS
+>   parity is marginal, the post-build fold says whether R_PPS can come down.
+>
+> *Earlier status, kept:* **HOLD again, 2026-10-14 evening (Caleb): the mechanism is open.** Survey's FoB1 raw-pilot fold fails
 > H_transfer as stated on ch33. The pilot steps +0.10 dB with SDP0, while the band-average peak is ±0.015 dB and flips
 > on its own. So ΔH has sharp structure across ~1–2 MHz, which resistive parts and a whip cannot make and a receiver's
 > filters can.
