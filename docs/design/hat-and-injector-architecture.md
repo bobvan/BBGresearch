@@ -94,6 +94,27 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
        MadHat over 3.0 h shows 4.9 ppb, near its SEM, and no such moves. In a GNSS observe-only window NewHat's crystal
        rose ~100 ppb within 100 s, and the KF refused every broadcast arm. Source:
        `docs/measurements/2026-10-11-time-transfer-campaign-first-windows.md` (`36583dc`).
+     - **Amended 2026-10-14: MadHat's card misses the bound too [M]** (the lead, from MadHat and NewHat `extint-*.csv`,
+       ~22 h of LOCKED rows, 79k). The figure is the step-to-step change of 300 s means of the locked applied frequency,
+       which is the crystal error the servo cancels:
+
+       | host | rms | p99 | max |
+       |---|---|---|---|
+       | MadHat | 43.6 ppb | 172 ppb | 272 ppb |
+       | NewHat | 22.5 ppb | 70 ppb | 80 ppb |
+
+       So MadHat misses ≤ 32 ppb per 240 s in ordinary locked operation, about 1.4× at rms and 5× at p99. The
+       "MadHat 4.9 ppb, no such moves" line above was a 3.0 h folded pk-pk, a different statistic over a shorter span.
+       It shows no 240 s periodicity on MadHat; it does not show a quiet crystal.
+       - **MadHat in holdover (oo-mh-1, 14:59:47–15:59:47Z, applied frequency held at the 300 s mean, entered at phase
+         ~0, so no frozen servo kick) [M]:** the rate moved in **bursts of 5–8 min**: −144/−220/−119 ppb in the first
+         7.5 min, then −93/−55 at 25–30 min, then −53/−88/−106 at 32–40 min, then +84 at 55 min. In between it was
+         quiet, near 0. The dongle-vs-PHC pn511 ε moved with it, so the crystal moved, not the GNSS side.
+       - **Load is a candidate, not an explanation [D].** HOLDOVER stops the survey schedule, which changed NANO1's
+         capture mix (147–152 captures per 10 min dropping to 100, pn511 only). That fits the first burst. But the
+         bursts at 25–40 min came while the load was constant at pn511 only. So at least some of the movement is
+         not driven by the capture load: candidates are room air (HVAC cycling) or the crystal itself. No board or
+         CPU temperature was logged, which is the gap the TMP117 closes on the HAT.
      - **Why the bound [D]:** broadcast time transfer resolves phase only modulo the 15.6 µs cell. So between sessions
        the clock must stay inside ±7.8 µs, and 7.8 µs / 240 s ≈ 32 ppb. That spends the whole half-cell on the
        oscillator, so the design target takes ~3× margin: ≤ 10 ppb, i.e. ≤ 2.4 µs per session.
