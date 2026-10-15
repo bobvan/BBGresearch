@@ -251,6 +251,12 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
          floor, and today's 0.4–0.6 µs holdover floor is ~30× above that. The gap is on the arm/KF side, and with a
          quieter crystal the KF could average the arms longer (untested). Until that gap closes, 3e-10 is a
          target the oscillator should meet so that it is not the next limit, not the binding one today.
+         **Kept, Caleb concurring (2026-10-15) [D]:** today's floor is not independent of the crystal. It is measured
+         at a Q tuned for these XOs, which forces a ~35–40 s effective time constant; a 3e-10 part would let the KF
+         average the arms for minutes, ~√10 or more lower on white arm noise alone. The remaining unknown is **arm
+         bias drift during holdover**: b is learnable only while EXTINT is up, and how far it wanders over an outage
+         (diurnal, transmitter) is unmeasured. So the gap partly closes by construction and the rest is open, and
+         3e-10 at 30–300 s costs little over a plain TCXO.
        - **Bounds:** two hosts, 4.5 days, one KF tuning, MadHat's fit weak. 20 ns in holdover is not reachable
          through the crystal alone; that is a system finding (arm floor), the lead's and Caleb's, not a HAT one.
      - **Verification:** `tools/xoadev.py` on the assembled HAT, in the enclosure, LOCKED rows, with captures running
