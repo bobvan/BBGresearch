@@ -114,6 +114,10 @@ speculation above was right in kind and the confound is the fan's ON/OFF, not on
 - **fixed fan duty** (or fan off, if the thermal budget allows; a sealed box gains nothing from bulk flow);
 - **TCXO out of the fan's direct airflow**, ideally under a small cover or in a still-air pocket;
 - **log fan state beside the frequency** (bbgld), so any residual coupling is visible rather than inferred.
+- **set the fan duty at boot (`config.txt`, e.g. `dtparam=fan_temp0=…`), never by a runtime sysfs write**, and log
+  a readback (pwm, cooling state, trip points). A runtime write reverts silently on reboot: NewHat's fixed-duty test
+  (2026-10-15, `trip_point_1_temp` 50000 → 30000 at runtime) is detectable only because its templog records `trip1`.
+  Any pwm step, including the upper trip points in afternoon sun, is a fan edge and must be logged as one.
 
 Placement rules that follow: put the oscillator on the **top** side, so its heat rises away
 instead of preheating the fan intake; keep it away from the exhaust edges and from the
