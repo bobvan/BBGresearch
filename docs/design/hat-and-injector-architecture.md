@@ -153,7 +153,8 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
      - **Amended 2026-10-15: the Pi fan's on/off cycling is a measured driver [M]** (the lead, outage-campaign
        temperature loggers, ~1 h per host). The stock fan control toggles 0 ↔ ~2500 rpm every 2–3 min near 47 °C CPU.
        Applied frequency follows it with the fan leading by ~30 s: NewHat r −0.74, **−142 ppb** fan-on minus fan-off;
-       MadHat r −0.50, **−25 ppb**. In holdover NewHat's held PHC swung ±120 ppb with it, which put the
+       MadHat r −0.50, **−25 ppb**. These are *applied* frequency, so the negative sign means fan ON makes the crystal run
+       **faster** (sign convention in `board-outline-and-enclosure.md`). In holdover NewHat's held PHC swung ±120 ppb with it, which put the
        broadcast-only estimate 8.5 µs off at 5 min. That is ~4× the 32 ppb bound on its own.
        - **Fix on the HAT:** fixed fan duty; TCXO out of the fan's airflow; fan state logged beside frequency
          (`board-outline-and-enclosure.md`, amended the same day).

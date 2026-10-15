@@ -92,6 +92,11 @@ control switches between 0 and ~2300–2700 rpm every 2–3 min near 47 °C CPU,
 in LOCKED operation, applied frequency against fan state (fan leading by ~30 s) gave r −0.74 and a
 fan-on minus fan-off step of **−142 ppb on NewHat**, and r −0.50 and **−25 ppb on MadHat** (~1 h each,
 21–23 cycles; correlation ~0 beyond 120 s). NewHat's DS3231 board temperature swung 32.75–33.25 °C with it.
+**Sign, named (the lead, 10-15): fan ON makes the crystal run FASTER.** The −142/−25 ppb figures are the servo's
+*applied* frequency, which falls when the crystal runs fast. In holdover, measured as the PHC's own rate
+(+ = fast), MadHat's step at each fan-OFF edge is −28.8 ppb (median of 21 edges, rate 60 s after minus 20 s before):
+the crystal slows when the fan stops. At fan-ON edges the same statistic gives only +3.0 ppb; the asymmetry is
+unexplained (possibly a slower on-response than the 60 s window catches).
 In a 15 min holdover window NewHat's held PHC oscillated about ±120 ppb (r −0.80) and the broadcast-only
 estimate was 8.5 µs off at 5 min. That alone breaks the HAT's ≤ 32 ppb per 240 s bound by ~4×. So the
 speculation above was right in kind and the confound is the fan's ON/OFF, not only its speed. Requirements:
