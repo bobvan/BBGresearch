@@ -102,10 +102,12 @@ off-period (2 untruncated edges read −40.7). Both return to ~0 at +180 s, one 
 off). So the two directions are comparable in size and differ in speed (warms fast when the fan stops, cools
 slowly when it starts): convection and thermal mass, not fan inrush current. The fan's supply path is not a
 separate hazard. Before/after statistic for any baffle or fan change: the on-edge step at +120 s, ≥ 20 edges.
-**Amended again 2026-10-15 (Caleb, replicated by the lead): the fan is NewHat's whole wander, not a third of it.**
-Fan state fitted as an FIR at lags 0–360 s explains R² 0.80–0.90, and out of sample takes the sd from ~66 to
-~26 ppb; cumulative pull −406 ppb at 120 s. NewHat's 30–40 ns locked degradation is fan forcing, so the
-fixed-duty requirement above is the dominant oscillator-side fix on the evidence, not one of several.
+**Amended again 2026-10-15 (Caleb, replicated by the lead): the fan accounts for NewHat's EXCESS wander, not a
+third of it.** Fan state fitted as an FIR at lags 0–360 s explains R² 0.80–0.90, and out of sample takes the sd
+from ~66 to ~26 ppb. The ~25 ppb left is the clean-block level (crystal wander plus servo noise, not fan-driven).
+Cumulative pull −282 ppb at 60 s, roughly 2× the single-lag step; the long-lag sum is poorly constrained. NewHat's
+30–40 ns locked degradation is fan forcing, so the fixed-duty requirement above is the dominant oscillator-side
+fix on the evidence, not one of several.
 In a 15 min holdover window NewHat's held PHC oscillated about ±120 ppb (r −0.80) and the broadcast-only
 estimate was 8.5 µs off at 5 min. That alone breaks the HAT's ≤ 32 ppb per 240 s bound by ~4×. So the
 speculation above was right in kind and the confound is the fan's ON/OFF, not only its speed. Requirements:

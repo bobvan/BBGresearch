@@ -136,8 +136,11 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
        (applied frequency, 10 min high-pass) gives R² 0.90 (Caleb) and 0.80 (the lead, independent extraction);
        **out of sample** (train first half, test second) the sd falls 65 → 27 ppb and 67 → 25 ppb. The skewed tail
        mostly goes (residual p1/p99 −130/+99, was −283/+142): it was the fan's ~1–5 min thermal low-pass, which one
-       30 s lag only partly catches. Cumulative fan taps: **−172 / −282 / −406 ppb at 30 / 60 / 120 s**, so the
-       −142 ppb single-lag step understated the fan's full pull by ~3×. What stands instead:
+       30 s lag only partly catches. Cumulative fan taps: −172 / **−282** / −406 ppb at 30 / 60 / 120 s. The single-lag
+       step understates the pull, **by roughly 2× at 60 s**; the long-lag sum is poorly constrained (a ~40 s on-time,
+       the 10 min high-pass removing the slow part, and servo lag folded into taps fitted on applied frequency).
+       **The fan accounts for the EXCESS, not all the wander:** after the FIR ~25 ppb (high-passed) remains, the
+       clean-block level, which is real crystal wander plus servo noise. What stands instead:
        - **NewHat's 30–40 ns LOCKED degradation is fan forcing** at ~40 s on / ~110 s off, with the CPU sitting on
          the fan's thresholds (Caleb's regime inference; not measured before 11:30Z 10-15).
        - **It is not evidence of crystal jumps.** The jump screen and analog-TCXO preference below may still be
