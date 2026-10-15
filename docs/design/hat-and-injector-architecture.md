@@ -131,6 +131,24 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
        crystal. NewHat is outdoors and MadHat in the lab, so the enclosure is confounded with the load. This is a
        bare-crystal i210 card, not the TCXO this item specifies, so the measurement shows the hazard, not our part's
        size of it.
+     - ⚠ **RETRACTED the same day (2026-10-15, the lead, from Caleb's fit): NewHat's wander is NOT bursts — it is
+       the fan.** The single-lag fan regression below underfit it. Fitting fan state as an FIR at lags 0–360 s
+       (applied frequency, 10 min high-pass) gives R² 0.90 (Caleb) and 0.80 (the lead, independent extraction);
+       **out of sample** (train first half, test second) the sd falls 65 → 27 ppb and 67 → 25 ppb. The skewed tail
+       mostly goes (residual p1/p99 −130/+99, was −283/+142): it was the fan's ~1–5 min thermal low-pass, which one
+       30 s lag only partly catches. Cumulative fan taps: **−172 / −282 / −406 ppb at 30 / 60 / 120 s**, so the
+       −142 ppb single-lag step understated the fan's full pull by ~3×. What stands instead:
+       - **NewHat's 30–40 ns LOCKED degradation is fan forcing** at ~40 s on / ~110 s off, with the CPU sitting on
+         the fan's thresholds (Caleb's regime inference; not measured before 11:30Z 10-15).
+       - **It is not evidence of crystal jumps.** The jump screen and analog-TCXO preference below may still be
+         good practice, but this data no longer supports them. They are kept as [A], not [D].
+       - **MadHat's holdover bursts (oo-mh-1, ~250 ppb) are still unexplained and a separate item.** NewHat no
+         longer stands in for them, in either direction.
+       - **The servo bound below was sized against the fan-forced crystal.** It is a bound against fan forcing,
+         and it overstates what a fan-free crystal needs, so the "~8× less wander" target is withdrawn as a TCXO
+         requirement. The fix it actually supports is the fixed fan duty and the TCXO out of the airflow
+         (`board-outline-and-enclosure.md`), which is now the dominant oscillator-side requirement on the evidence.
+       The original text follows unchanged.
      - **Amended 2026-10-15: a second, unexplained term — one-sided bursts [M]** (the lead, NewHat 4.0 h LOCKED,
        10 s applied frequency, sd 95 ppb). The fan explains R² 0.32. Adding board temperature (DS3231) level and rate
        and CPU temperature brings it only to 0.43. The residual (sd 72 ppb) is not a ramp:
@@ -140,7 +158,7 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
        Bound on the "not thermal" reading: the DS3231 is 0.25 °C-quantised and sits on the board, not at the NIC
        crystal, so it cannot exclude a ramp at the crystal itself. NewHat's locked phase rms rose to 30–40 ns
        (from 6–15) since ~02–04Z 10-15 with no host change logged.
-       - **Consequence for part choice [D]:** if these are crystal frequency jumps, servo bandwidth cannot fix
+       - **Consequence for part choice [D → A, see the retraction above]:** if these are crystal frequency jumps, servo bandwidth cannot fix
          them and the oscillator must. So the TCXO choice must screen for jumps, not only temperature curve:
          - **prefer an analog-compensated TCXO.** A digitally compensated part updates its correction in discrete
            steps, a ppb-scale jump on each temperature-table update [A, check per datasheet]; if a DCTCXO is used,
