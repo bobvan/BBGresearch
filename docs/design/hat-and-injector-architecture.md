@@ -257,6 +257,10 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
          bias drift during holdover**: b is learnable only while EXTINT is up, and how far it wanders over an outage
          (diurnal, transmitter) is unmeasured. So the gap partly closes by construction and the rest is open, and
          3e-10 at 30–300 s costs little over a plain TCXO.
+       - **Foam test (2026-10-15) [M]:** covering MadHat's NIC in foam cut its minute-band XO sd from 15.6 to 4.0 ppb
+         at an unchanged fan-edge rate (per-edge steps to noise), which puts the crystal term at ~150 ns, below the
+         arm floor. Full table: `board-outline-and-enclosure.md`. Shielding the TCXO from airflow is confirmed as a
+         first-order requirement.
        - **Bounds:** two hosts, 4.5 days, one KF tuning, MadHat's fit weak. 20 ns in holdover is not reachable
          through the crystal alone; that is a system finding (arm floor), the lead's and Caleb's, not a HAT one.
      - **Verification:** `tools/xoadev.py` on the assembled HAT, in the enclosure, LOCKED rows, with captures running

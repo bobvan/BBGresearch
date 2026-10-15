@@ -108,6 +108,24 @@ from ~66 to ~26 ppb. The ~25 ppb left is the clean-block level (crystal wander p
 Cumulative pull −282 ppb at 60 s, roughly 2× the single-lag step; the long-lag sum is poorly constrained. NewHat's
 30–40 ns locked degradation is fan forcing, so the fixed-duty requirement above is the dominant oscillator-side
 fix on the evidence, not one of several.
+
+**Foam on MadHat's NIC removed the fan coupling (the lead, 2026-10-15) [M].** Bob covered almost the whole i210 card
+in 3/8" low-density foam at 18:35–18:42Z (it both blocks the fan's lab air and insulates the crystal; heat leaves
+through the RJ45 and the PCIe slot). After a ~35 min warm-up (crystal settled +1.85 ppm slower, excluded):
+
+| measure | before | after |
+|---|---|---|
+| per-edge step, on (+120 s) / off (+60 s) | +13 / −21 ppb (n 43/42) | −1 / +5 ppb (n 22/22); −4 / −0 in holdover |
+| FIR cumulative tap at 300 s | +92 ppb | −5 ppb |
+| minute-band XO sd, LOCKED | 15.6 ppb | 4.0 ppb (9.6 in holdover) |
+| fan edges per hour | ~30 | ~30 (duty 0.69 → 0.83) |
+
+The edge rate did not change, so the drop is coupling, not fewer edges. Caveats: foam does both jobs, so this does
+not separate airflow from insulation (the HAT rule asks for both); a lab ceiling fan ran 20:00–22:00Z over the
+after-period, though the LOCKED sd read 4.0 ppb straight across 20:00Z. **For the HAT [D]:** at 4 ppb of minute-band
+wander, Caleb's 35–43 ns/ppb puts the crystal's holdover term at ~150 ns, below today's 0.4–0.6 µs arm floor. So
+even a plain NIC crystal, shielded from the airflow, sits below the knee. Shielding the TCXO is worth as much as
+its grade.
 In a 15 min holdover window NewHat's held PHC oscillated about ±120 ppb (r −0.80) and the broadcast-only
 estimate was 8.5 µs off at 5 min. That alone breaks the HAT's ≤ 32 ppb per 240 s bound by ~4×. So the
 speculation above was right in kind and the confound is the fan's ON/OFF, not only its speed. Requirements:
