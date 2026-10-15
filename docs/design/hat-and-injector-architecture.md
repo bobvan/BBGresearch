@@ -69,7 +69,8 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
    - The i211-AT reference schematic serves as the i210 reference (22/22 pins agree) [M, by memory].
 2. **The PHC oscillator is a 25 MHz TCXO on XTAL_IN,** not a crystal.
    - **Why:** the bare crystal's +239 ppb/°C [M] is the dominant disturbance in the PoC record.
-   - **Sensor:** a TMP117 on the same copper.
+   - **Sensor:** a TMP117 on the same copper, bonded to the TCXO by a copper slab on a soft gap pad, on an isolated,
+     slotted island under a still-air cover (`board-outline-and-enclosure.md`, *The oscillator thermal island*).
    - **Heater:** a DNP PWM heater pad beside it (field reqs 1–2). It is not a holdover feature; see below.
    - **Not a holdover oscillator (Bob, 2026-10-11).** A rooftop clock is expected to fail from weather, so holdover
      belongs in an indoor PTP holdover clock fed by two or three rooftop clocks. The TCXO only has to be good enough
