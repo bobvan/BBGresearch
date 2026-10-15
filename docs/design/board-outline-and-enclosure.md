@@ -183,6 +183,20 @@ Table 1-2; only the I350 has one), so on the current card there is nothing to re
    *Role clarified 2026-10-05 (Bob):* while GNSS is applied the servo's `adj` is a better thermometer of the crystal
    than any sensor; this sensor earns its place in **holdover**, where `adj` measures nothing and a temperature is what
    predicts the frequency (at the measured 239 ppb/°C), and in separating thermal from non-thermal kicks.
+
+   ⚠ *Resolution corrected 2026-10-15 (Hardy, from Bob's question): "0.1 °C" above is too coarse.* The sensor is
+   calibrated in place against `adj` while GNSS is applied, so its **accuracy does not matter; its resolution, noise
+   and short-term stability do**, and so do its lag and gradient to the quartz. Size it from the frequency it must
+   predict, ~0.3–1 ppb (the σ_y ≤ 3e-10 target):
+   - **bare crystal (today's NIC, 239 ppb/°C [M]):** 1–4 m°C. A DS18B20's 62.5 m°C step is a 15 ppb step; even a
+     TMP117's 7.8 m°C LSB is ~2 ppb. Sub-mK needs a thermistor or RTD on a 24-bit ratiometric ADC.
+   - **TCXO (the HAT):** the residual slope is tens of ppb/°C [A], so 10–50 m°C suffices and a **TMP117 (±0.1 °C,
+     7.8 m°C LSB, ~$3–4 [A, price from memory]) has margin**. The limits are then the sensor-to-quartz lag and the
+     TCXO's thermal hysteresis and compensation ripple, not the sensor. The TCXO's f(T) is not monotonic, so learn
+     it as a curve, and fit a lag (or a dT/dt term).
+   - **Thermal bond on the HAT:** the TMP117 on the same isolated copper island as the TCXO's ground pad, top side
+     (one-sided assembly), the island cut from the board pour so both see the same temperature, and the TMP117
+     placed upwind of nothing (inside the still-air cover over the TCXO).
 2. **An adjacent resistive PWM heater, thermally coupled to the same oscillator** (Bob's idea). Not an oven —
    a small heater the daemon can use to *steer the crystal's frequency* by a few ppm when ambient parks the
    PHC's correction on or near a null it should avoid, or holds it off a null it wants:
