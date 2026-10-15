@@ -86,6 +86,19 @@ place a systematic in the measured phase correlated with the instrument's own ac
 the same class of confound already documented in the meteorological correlation work.
 Consider pinning the fan to a fixed duty cycle.
 
+**Amended 2026-10-15: MEASURED, and now a requirement — run the fan at a FIXED duty, never the stock
+bang-bang curve** (the lead, 10-15, from the outage campaign's temperature loggers). The Pi 5's stock fan
+control switches between 0 and ~2300–2700 rpm every 2–3 min near 47 °C CPU, and the NIC crystal follows it:
+in LOCKED operation, applied frequency against fan state (fan leading by ~30 s) gave r −0.74 and a
+fan-on minus fan-off step of **−142 ppb on NewHat**, and r −0.50 and **−25 ppb on MadHat** (~1 h each,
+21–23 cycles; correlation ~0 beyond 120 s). NewHat's DS3231 board temperature swung 32.75–33.25 °C with it.
+In a 15 min holdover window NewHat's held PHC oscillated about ±120 ppb (r −0.80) and the broadcast-only
+estimate was 8.5 µs off at 5 min. That alone breaks the HAT's ≤ 32 ppb per 240 s bound by ~4×. So the
+speculation above was right in kind and the confound is the fan's ON/OFF, not only its speed. Requirements:
+- **fixed fan duty** (or fan off, if the thermal budget allows; a sealed box gains nothing from bulk flow);
+- **TCXO out of the fan's direct airflow**, ideally under a small cover or in a still-air pocket;
+- **log fan state beside the frequency** (bbgld), so any residual coupling is visible rather than inferred.
+
 Placement rules that follow: put the oscillator on the **top** side, so its heat rises away
 instead of preheating the fan intake; keep it away from the exhaust edges and from the
 switching regulator.

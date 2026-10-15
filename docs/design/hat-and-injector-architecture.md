@@ -150,6 +150,19 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
        - **Separating the two causes:** log the TMP117 beside the frequency. A fold that tracks temperature is
          thermal. One that appears with the CPU fold running and the dongles unplugged (or the reverse) points at
          supply or CPU heat.
+     - **Amended 2026-10-15: the Pi fan's on/off cycling is a measured driver [M]** (the lead, outage-campaign
+       temperature loggers, ~1 h per host). The stock fan control toggles 0 ↔ ~2500 rpm every 2–3 min near 47 °C CPU.
+       Applied frequency follows it with the fan leading by ~30 s: NewHat r −0.74, **−142 ppb** fan-on minus fan-off;
+       MadHat r −0.50, **−25 ppb**. In holdover NewHat's held PHC swung ±120 ppb with it, which put the
+       broadcast-only estimate 8.5 µs off at 5 min. That is ~4× the 32 ppb bound on its own.
+       - **Fix on the HAT:** fixed fan duty; TCXO out of the fan's airflow; fan state logged beside frequency
+         (`board-outline-and-enclosure.md`, amended the same day).
+       - **A possible reconciliation [D, unverified]:** NewHat's 240 s fold may be load acting *through* the fan
+         (the pn511 fold heats the CPU, the CPU crosses the fan threshold). MadHat's weaker coupling (−25 ppb) would
+         fit its null load test. Pinning the fan on a current host would test both at once: the 142 ppb term should
+         vanish and so should NewHat's fold.
+       - **Acceptance test, added:** run the item-2 verification with the fan at its production setting, and once
+         with it deliberately toggled, as the constructed failure.
    - **Stability target, the accuracy bound: σ_y ≤ 3e-10 over 30–300 s, measured in the sealed enclosure under capture
      load** (added 2026-10-11, from the lead's `oscillator-need-and-the-soop-floor.md`, `4a15da3`). **Provisional until
      the 24 h re-measure:** the floor comes from one evening (2.9 h), one pair of clocks and three ATSC 1.0 arms, and a
@@ -360,7 +373,8 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
    - a vent cut-out over the Pi cooler, **placed first**;
    - the Pi FPC for PCIe;
    - TCXO on the top side, away from the exhaust and the DC/DC;
-   - fan at a fixed duty.
+   - fan at a fixed duty — **now MEASURED as required (2026-10-15)**: the stock 0/2500 rpm cycling pulls the NIC
+     crystal by −142 ppb (NewHat) and −25 ppb (MadHat); see item 2 and `board-outline-and-enclosure.md`.
 
 ## Injector board (all low-level signals)
 
