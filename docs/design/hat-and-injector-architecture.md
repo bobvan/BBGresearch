@@ -147,6 +147,14 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
            its step size and update rate must be known and below the 32 ppb / 240 s bound with margin;
          - ask for a frequency-perturbation or micro-jump figure; most datasheets omit it, so the item-2
            acceptance test (count of 60 s moves > 30 ppb) is the screen of record.
+       - **Servo bound (the lead, same data) [D, simulated and calibrated against the live loop]:** a 2nd-order
+         PI loop driven by this crystal's reconstructed wander gives a true phase rms of about 11 / 19 / 72 / 277 ns
+         at natural periods of 10 / 20 / 40 / 80 s. The sim reads ~1.7× optimistic against the live loop (35 ns
+         measured vs ~20 predicted at bbgld's T ≈ 22 s). So on this crystal 20 ns needs T ≈ 12 s, with no margin,
+         and the PPS noise is then already about half the budget. **The oscillator is the fix, not the gains.** Read
+         as a HAT target: the TCXO's wander should let a loop at T ≥ 40 s, which averages the PPS noise down, stay
+         well inside 20 ns, i.e. roughly 4× less wander than this card at that time scale [D, to be checked on the
+         assembled HAT].
      - **What a TCXO does and does not buy [A, until a part is chosen]:** its compensation flattens the slow,
        wide-range temperature curve. But the residual local slope can still be tens of ppb/°C, and supply pushing of
        order 0.1 ppm per 5 % VDD is ~20 ppb per 1 %. So the board still has to keep both off it:
