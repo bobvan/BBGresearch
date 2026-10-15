@@ -131,6 +131,22 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
        crystal. NewHat is outdoors and MadHat in the lab, so the enclosure is confounded with the load. This is a
        bare-crystal i210 card, not the TCXO this item specifies, so the measurement shows the hazard, not our part's
        size of it.
+     - **Amended 2026-10-15: a second, unexplained term — one-sided bursts [M]** (the lead, NewHat 4.0 h LOCKED,
+       10 s applied frequency, sd 95 ppb). The fan explains R² 0.32. Adding board temperature (DS3231) level and rate
+       and CPU temperature brings it only to 0.43. The residual (sd 72 ppb) is not a ramp:
+       - block-mean sd 69/53/40 ppb at 1/10/60 min, autocorrelation 0.65 at 1 min and 0.23 at 10 min;
+       - **skewed toward the crystal running fast** (p1 −283, p99 +142 ppb applied);
+       - the same signature as MadHat's holdover bursts, so treat them as one open item on two different cards.
+       Bound on the "not thermal" reading: the DS3231 is 0.25 °C-quantised and sits on the board, not at the NIC
+       crystal, so it cannot exclude a ramp at the crystal itself. NewHat's locked phase rms rose to 30–40 ns
+       (from 6–15) since ~02–04Z 10-15 with no host change logged.
+       - **Consequence for part choice [D]:** if these are crystal frequency jumps, servo bandwidth cannot fix
+         them and the oscillator must. So the TCXO choice must screen for jumps, not only temperature curve:
+         - **prefer an analog-compensated TCXO.** A digitally compensated part updates its correction in discrete
+           steps, a ppb-scale jump on each temperature-table update [A, check per datasheet]; if a DCTCXO is used,
+           its step size and update rate must be known and below the 32 ppb / 240 s bound with margin;
+         - ask for a frequency-perturbation or micro-jump figure; most datasheets omit it, so the item-2
+           acceptance test (count of 60 s moves > 30 ppb) is the screen of record.
      - **What a TCXO does and does not buy [A, until a part is chosen]:** its compensation flattens the slow,
        wide-range temperature curve. But the residual local slope can still be tens of ppb/°C, and supply pushing of
        order 0.1 ppm per 5 % VDD is ~20 ppb per 1 %. So the board still has to keep both off it:
