@@ -228,6 +228,31 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
      - **So the TCXO's figure is a number to measure, not to look up.** Datasheet Allan deviation is taken on a quiet
        bench, while the rooftop part sits in a sealed box with sun ramps and the capture load (the thermal and supply
        isolation above is what protects it).
+     - **Amended 2026-10-15: measured holdover error against crystal wander [M]** (Caleb, within each host: shadow
+       KFs on arms plus the known steering, never GNSS, scored against EXTINT; ~500 ten-minute LOCKED blocks per host,
+       10-11 → 10-15; shadows aged ≥ 1800 s; regressor = sd of 60 s means of applied frequency, detrended; Theil-Sen;
+       a shadow readout bug the lead found corrected for).
+
+       | 60 s rate sd | NewHat block rms | MadHat block rms |
+       |---|---|---|
+       | 5–10 ppb | 435 ns | 645 ns |
+       | 10–20 ppb | 610 ns | 1025 ns |
+       | 20–40 ppb | 842 ns | 1421 ns |
+       | 40–80 ppb (NewHat fan episodes) | 2711 ns | — |
+
+       Slopes 35 s (NewHat, r 0.82) and 43 s (MadHat, r 0.32; 15 % of its blocks dropped for > 10 µs shadow
+       divergence). **Read for the HAT [D]:**
+       - **Today the crystal is the lever only down to a floor of ~0.4–0.6 µs**, set by the arms, the network and the
+         KF's Q, not the XO. Below ~10 ppb of 60 s wander (σ_y of order 1e-8 at a minute), a better crystal buys
+         little holdover *at today's arm floor*. A plain TCXO already sits far below that knee.
+       - **So isolation matters as much as crystal grade:** fan cycling took NewHat to 50–60 ppb and ~3 µs. The
+         fixed fan duty and still air at the TCXO are what keep a TCXO-class part below the knee in a Pi enclosure.
+       - **The 3e-10 target above is not withdrawn.** It is sized for the arms reaching their 15–17 ns common-view
+         floor, and today's 0.4–0.6 µs holdover floor is ~30× above that. The gap is on the arm/KF side, and with a
+         quieter crystal the KF could average the arms longer (untested). Until that gap closes, 3e-10 is a
+         target the oscillator should meet so that it is not the next limit, not the binding one today.
+       - **Bounds:** two hosts, 4.5 days, one KF tuning, MadHat's fit weak. 20 ns in holdover is not reachable
+         through the crystal alone; that is a system finding (arm floor), the lead's and Caleb's, not a HAT one.
      - **Verification:** `tools/xoadev.py` on the assembled HAT, in the enclosure, LOCKED rows, with captures running
        and through at least one sun/shade cycle at FoB1. Report σ_y at 30, 100 and 300 s with the TMP117 trace beside it.
      - This does not change the charter's OCXO non-goal. That page argues for a continuous ATSC pilot carrier on the
