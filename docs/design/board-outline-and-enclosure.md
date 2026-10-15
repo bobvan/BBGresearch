@@ -95,8 +95,13 @@ fan-on minus fan-off step of **−142 ppb on NewHat**, and r −0.50 and **−25
 **Sign, named (the lead, 10-15): fan ON makes the crystal run FASTER.** The −142/−25 ppb figures are the servo's
 *applied* frequency, which falls when the crystal runs fast. In holdover, measured as the PHC's own rate
 (+ = fast), MadHat's step at each fan-OFF edge is −28.8 ppb (median of 21 edges, rate 60 s after minus 20 s before):
-the crystal slows when the fan stops. At fan-ON edges the same statistic gives only +3.0 ppb; the asymmetry is
-unexplained (possibly a slower on-response than the 60 s window catches).
+the crystal slows when the fan stops. At fan-ON edges the same statistic gives only +3.0 ppb.
+**Resolved the same day (lead, lag sweep on the same data):** the +3.0 sampled the on-response too early. It
+reaches **+21 ppb at 90–120 s**; the off-response peaks at **−29 ppb by 60 s** and is cut short by the 60 s
+off-period (2 untruncated edges read −40.7). Both return to ~0 at +180 s, one fan cycle (median 126 s on, 60 s
+off). So the two directions are comparable in size and differ in speed (warms fast when the fan stops, cools
+slowly when it starts): convection and thermal mass, not fan inrush current. The fan's supply path is not a
+separate hazard. Before/after statistic for any baffle or fan change: the on-edge step at +120 s, ≥ 20 edges.
 In a 15 min holdover window NewHat's held PHC oscillated about ±120 ppb (r −0.80) and the broadcast-only
 estimate was 8.5 µs off at 5 min. That alone breaks the HAT's ≤ 32 ppb per 240 s bound by ~4×. So the
 speculation above was right in kind and the confound is the fan's ON/OFF, not only its speed. Requirements:
