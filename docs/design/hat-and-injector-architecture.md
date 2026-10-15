@@ -153,8 +153,9 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
          measured vs ~20 predicted at bbgld's T ≈ 22 s). So on this crystal 20 ns needs T ≈ 12 s, with no margin,
          and the PPS noise is then already about half the budget. **The oscillator is the fix, not the gains.** Read
          as a HAT target: the TCXO's wander should let a loop at T ≥ 40 s, which averages the PPS noise down, stay
-         well inside 20 ns, i.e. roughly 4× less wander than this card at that time scale [D, to be checked on the
-         assembled HAT].
+         well inside 20 ns. The wander term scales linearly with wander amplitude: at T = 40 s it is ~72 ns
+         simulated, ~120 ns scaled to live, so reaching ~15 ns needs **roughly 8× less wander than this card** over
+         1–10 min [D, to be checked on the assembled HAT].
      - **What a TCXO does and does not buy [A, until a part is chosen]:** its compensation flattens the slow,
        wide-range temperature curve. But the residual local slope can still be tens of ppb/°C, and supply pushing of
        order 0.1 ppm per 5 % VDD is ~20 ppb per 1 %. So the board still has to keep both off it:
