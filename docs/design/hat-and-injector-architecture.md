@@ -609,6 +609,12 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
      cornered below VOR cannot reject FM, which is only ~2 MHz below it, so here a band-stop is the only choice.
    - **Leg carrying the FM 19 kHz pilot arm:** no FM filter. Use the antenna-side DSA, and accept that the other arms
      lose the same dB.
+   **Where a site puts an amplifier ahead of the board, the filter belongs ahead of that amplifier too** [D, Survey].
+   The −12.6 dBm reading was taken at output 1 of a Channel Master CM-3424 distribution amplifier (+7.5 dB per output)
+   on DB8e. That puts FM at **~−20 dBm/100k at the booster's input**, against a vendor maximum input of 10 dBmV
+   (≈ −38.75 dBm), so **the booster runs ~19 dB over its own spec**. A filter on the injector board cannot undo
+   intermodulation that a booster has already made. The board's filter protects the dongle, and the site's FM notch
+   protects the booster.
    The rebuild plan's ADC-peak check on the DB8e leg is the test that decides it per site. The filter must still pass
    the comb branch at UHF, so fit it **ahead of the tap**, never between the tap and the SDR.
 3. *Amended 2026-10-07: the injector now uses the **PE43711** (9 kHz–6 GHz [DS]; the PE4312 is specified only from 1 MHz, and the MF leg and comb run down to ~530 kHz). It powers up at 31.75 dB in serial mode, including the antenna-side DSAs. See `hw/bbg-injector/REV2-NOTES.md`, rev 2.1. Original text:* **PE4312 on +3.3 V.** VDD is 2.3–5.5 V [DS], so the 3.0 V rail is retired (`hardware-record-review.md` defect 6).
