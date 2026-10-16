@@ -35,7 +35,7 @@ dongles, common view). Written 2026-10-16. Marks: [M] measured, [D] derived, [A]
   - **MadHat Friday:** the new plate and coax pigtails, at today's electrical values. Fingerprint it (below).
   - **TimeHat Friday:** the tee from day one. TimeHat has no characterization worth preserving: its RF path changed
     unannounced after 10-08 [M].
-  - **MadHat ~Mon 10-20:** swap to the tee box, one captive SMA change, then a ≥ 24 h before/after fold.
+  - **MadHat ~Mon 10-20:** swap the module for the tee box (four captive SMAs, plus the 47 Ω), then a ≥ 24 h before/after fold.
   - **Buffer later:** its own change after that.
   - The cost is one extra MadHat visit, which Bob can make (unlike NewHat).
 
@@ -43,8 +43,14 @@ dongles, common view). Written 2026-10-16. Marks: [M] measured, [D] derived, [A]
 
 - **Mechanics** (Hardy's page, *MadHat* and *Mechanical*):
   - A keyed, glued housing on I210-T1 header pins 1-4, never 5 or 6.
-  - A pigtail board with 47 Ω at the pin end, then captive RG-316 ≤ 30 cm. This replaces the ~150 cm of wire, the
-    prime suspect for the dressing-dependent levels (Caleb [A]).
+  - A pigtail board with **0 Ω links, the 47 Ω footprints left EMPTY** (the 47 Ω goes in Monday with the tee), then
+    captive RG-316 ≤ 30 cm. This replaces the ~150 cm of wire, the prime suspect for the dressing-dependent levels
+    (Caleb [A]).
+  - ⚠ **That wire-to-coax change is itself electrical**, unavoidable, and the point of the rebuild. It is era D's
+    defining change, so "same values" means same pads and network, not the same chain (Hardy).
+  - **Today's network (3 dB and 13 dB pads, both combiners) is built as a MODULE** with four SMA bulkheads (PPS, COMB,
+    ANT, OUT). The tee box shares its ports, spacing and mounting holes, so Monday's swap is four nuts and ~10 min,
+    with nothing else moving. Keep the removed module, labeled, as the swap-back control (Hardy's page, *Staging*).
   - One plate carrying the pads, the watermark combiner, the antenna combiner and Wilkinson #1. Everything screwed or
     clamped, no free SMA chain longer than two parts, SMAs torqued.
 - **Electrics:** unchanged. PPS 3 dB, comb 13 dB, resistive, watermark joins BEFORE Wilkinson #1. That's what made two
@@ -144,7 +150,7 @@ transfer.
    - plate and pigtails at the same values;
    - foam back on;
    - fingerprints (a)-(c);
-   - change notice opening era D.
+   - change notice opening era D, whose defining change is the wire-to-coax swap.
 3. **TimeHat:**
    - the lead or Caleb stops ptp4l (after decision 3), arms the comb (SDP0) and the PPS (SDP3);
    - loopback check;
