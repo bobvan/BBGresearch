@@ -458,6 +458,20 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
        this signature [D]. That is the same family as the 10-09 ringing finding above, on a longer timescale. The HAT's
        dedicated, series-terminated EXTINT driver and the u.FL test point at the EXTINT pin are the provisions that
        separate the two causes: put a scope on the test point during a flagged second.
+     - **TM2 edge count, remote [D, the lead, NewHat `extint-20261013T133830Z.csv`]:**
+
+       | rows | count +1 | +2 | +3 |
+       |---|---|---|---|
+       | good | 58 % | 42 % | ~1 % |
+       | bad | 0.8 % | 77 % | 22 % |
+
+       So bad seconds carry about one extra edge, as a spurious rise predicts.
+       **The good rows' +2 population is not new:** it matches the 10-09 finding above, where on ~44 % of seconds there
+       was a rise, a fall and a second rise within one 8 ns tick, on the same host and the same tee'd wiring. So the
+       baseline already carries the ns-scale double edge, and the bad seconds add one more edge at ~10 ms. **Both
+       point at the EXTINT line's edge integrity on NewHat's wiring**, which is what the dedicated driver is for.
+       Suggestive, not settled: check the +1/+2 split on MadHat's TM2 too. The scope test waits about a week,
+       because NewHat is at FoB1.
      - **Requirement [D]:** bbgld checks **fall − rise = the configured width (500 ms on the i210) within a stated
        tolerance**, every second, and flags any mismatch. The check costs nothing, because TM2 already timestamps both
        edges, and it is what caught these rows (490 ≠ 500 ms). Record the width beside the pin state in the sidecar
