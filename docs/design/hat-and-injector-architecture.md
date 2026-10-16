@@ -472,6 +472,11 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
        point at the EXTINT line's edge integrity on NewHat's wiring**, which is what the dedicated driver is for.
        Suggestive, not settled: check the +1/+2 split on MadHat's TM2 too. The scope test waits about a week,
        because NewHat is at FoB1.
+       **MadHat contrast, checked the same evening [M, the lead, `extint-20261013T133808Z.csv`]:** 268,676 increments of
+       +1 and only **38 of +2**. There is also a tail of +3..+15 (~2.8k), which reads as logging gaps, not edges. So the
+       F9T counts one rise per second when its wiring is clean. NewHat's 42 % +2 baseline belongs to **NewHat's EXTINT
+       wiring**, not to TM2 semantics. That supports the dedicated EXTINT driver as a requirement [D]. The scope check
+       on NewHat's line is still the confirming test.
      - **Requirement [D]:** bbgld checks **fall − rise = the configured width (500 ms on the i210) within a stated
        tolerance**, every second, and flags any mismatch. The check costs nothing, because TM2 already timestamps both
        edges, and it is what caught these rows (490 ≠ 500 ms). Record the width beside the pin state in the sidecar
