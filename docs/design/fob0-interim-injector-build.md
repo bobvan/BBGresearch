@@ -1,4 +1,4 @@
-# FoB0 interim injector build for MadHat and TimeHat (Friday 2026-10-17 rebuild)
+# FoB0 interim injector build for MadHat and TimeHat (Friday 2026-10-16 rebuild)
 
 **Hardy, 2026-10-16.** This is Hardy's half of the hive's plan for Bob's FoB0 lab rebuild. It covers a robust interim
 injector built from bench parts, to serve until the injector board exists. Caleb's half covers levels and

@@ -6,6 +6,8 @@ answer to change.
 
 | Document | Covers |
 |---|---|
+| [fob0-rebuild-2026-10-16.md](fob0-rebuild-2026-10-16.md) | **Today's bench plan** (Friday 2026-10-16): PiFace back up, MadHat's comb and injection rebuilt robustly, TimeHat as a never-GNSS BBG clock, where each dongle and antenna goes, the UHF watermark requirements and gates, and the decisions waiting on Bob |
+| [fob0-interim-injector-build.md](fob0-interim-injector-build.md) | Hardy's hardware half of that plan: the interim injector build for MadHat and TimeHat |
 | [oscillator-need-and-the-soop-floor.md](oscillator-need-and-the-soop-floor.md) | How much oscillator a BBG clock needs: the measured common-view SoOP floor (15–17 ns at minutes), the knee at σ_y ≈ 1e-10, one SDR vs two, and the continuous pilot carrier as the cheap flywheel |
 | [continuous-observation.md](continuous-observation.md) | Step 1's lever: observe one channel with no dead time, so PN511 averages and the pilot carrier can smooth it (Hatch-style); run1 on NewHat BBG0 (code vs carrier, no PHC tie at UHF there), the PHC-tie options, numpy core vs GNU Radio, licensing |
 | [flight-procedure.md](flight-procedure.md) | Calibrating a clock outdoors and carrying it into a building without sky view |

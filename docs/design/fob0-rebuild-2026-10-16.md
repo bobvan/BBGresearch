@@ -1,4 +1,4 @@
-# FoB0 rebuild, Friday 2026-10-17: the plan
+# FoB0 rebuild, Friday 2026-10-16: the plan
 
 *Lead: BBGresearch, folding three halves: Hardy (injector hardware,
 [fob0-interim-injector-build.md](fob0-interim-injector-build.md)), Caleb (levels and calibration), Survey (antennas,
