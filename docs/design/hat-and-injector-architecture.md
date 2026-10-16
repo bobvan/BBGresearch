@@ -558,7 +558,8 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
    The bbg-injector's 700 MHz low-pass is retired as a default: it clipped the top of UHF.
    ⚠ *Amended 2026-10-16 (Survey, relaying Bob's antenna change): the U leg's filter is a real requirement, not just
    an option, but **which filter depends on which arms the leg serves**.* On the new antenna Bob fitted to TimeHat's tinySA
-   (not yet described), FM 90.9 MHz arrives at **−12.6 dBm in 100 kHz**. That drives the tinySA's LNA **~20 dB into
+   (not yet described), FM arrives at **−12.6 dBm/100 kHz peak at 90.9 MHz** [M, tinySA LNA off], and
+   **≈ −12.7 dBm integrated over 88–108 MHz** [D, Survey], so one station dominates the band. Switched on, that level drives the tinySA's LNA **~20 dB into
    compression** [M, Survey, tinySA on that antenna only]. An RTL-SDR's R820T has its LNA at the input, so it is exposed
    in the same way. The passive parts ahead of it are not: the PE43711 handles this level with a large margin [DS], so the
    order DSA → filter → tap stands, and the filter only has to protect the dongle. The choice is per leg, by DNP:
