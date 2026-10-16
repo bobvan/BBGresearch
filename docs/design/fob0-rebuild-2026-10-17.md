@@ -123,7 +123,15 @@ dongles, common view). Written 2026-10-16. Marks: [M] measured, [D] derived, [A]
     channel and set a per-channel gain wherever it exceeds ~1e-3.
   - **A visible UHF comb is not yet a good UHF tie.** At n ≈ 18,000 the lines are M-th PM sidebands, and 519 MHz showed
     a period-2 edge modulation. Before a UHF tie replaces the HF-epoch tie, run both on the same captures for a few hours
-    and require (UHF tie) − (HF tie) to agree to ≤ 2 ns over ≥ 1 h (Survey; Caleb proposed ≲ 5 ns). This is the real gate.
+    and gate on the difference (UHF tie) − (HF tie) at the same epochs (Caleb's statistics, 10-16). This is the real gate:
+    - (a) mean |μ| ≤ 2 ns with standard error ≤ 1 ns. The run length is set by the difference's MEASURED sd: if it
+      carried the HF closure's 7-17 ns per tie, that is ≥ ~150 ties, i.e. overnight, not 1 h. A ≤ 2 ns gate over 1 h
+      would sit below its own noise.
+    - (b) slope of the difference ≤ 1 ns/h, so drift can't hide inside a passing mean.
+    - (c) the UHF tie's OWN precision: the sd of successive-tie differences / √2, which must reach ~1 ns.
+    - **The difference also discriminates run5's floor** (lead): both ties sit in one capture against one PHC, so no
+      EXTINT or servo term enters. If its sd is ≪ 7-17 ns, run5's unresolved per-tie residual was the TRUTH side (e at
+      the ties), not the comb tie.
 
 **Truth** (Caleb + Survey): TimeHat must never STEER from GNSS, but something must MEASURE it, or nothing scores the
 transfer.
