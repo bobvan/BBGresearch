@@ -1,6 +1,6 @@
 # Continuous observation — the Step 1 lever
 
-*Lead: BBGresearch. Pilot sections: Survey (co-lead). Started 2026-10-11. Status: **run5 live on BOTH hosts; run2's single-site code-minus-carrier result below; no common-view result yet.***
+*Lead: BBGresearch. Pilot sections: Survey (co-lead). Started 2026-10-11. Status: **run5 live on BOTH hosts; run2's single-site code-minus-carrier result below; run5 two-site time transfer (2026-10-16): TDEV 11-12 ns at 2-16 min, 1.3-1.4× over duty-cycled, tie-limited.***
 
 ## The question
 
@@ -268,6 +268,87 @@ while the runs continued. Segment boundaries are every HF epoch, NewHat's three 
 Still not time transfer: CMC cancels each dongle's clock. The two-site time difference against the PHC is the next reduction.
 Survey's scripts (`cmc5.py`, `cmc.py`, `reclass.py`, `run2deep.py`, all on the exact symbol rate) land on this branch when
 Bob clears them.
+
+## run5 two-site time transfer against each PHC (Survey, 2026-10-16) [M]
+
+*Pre-registered in Survey's notes before any tie or difference was computed. Amendments (the lead's review, a sign
+correction) were made before any TDEV. Every post-hoc rule is stated below.*
+
+**Data.**
+- MadHat rtl-BBG2 (FoB0) and NewHat rtl-BBG0 (FoB1), ch33 continuous with HF epochs every 300 s, 2026-10-12 03:36–11:51Z.
+- Tie code: `tie5.py` (per-epoch comb phase) and `tt5.py` (map and pairing). They land with Survey's reduction scripts.
+
+**Measurand.**
+- D = T_FoB1(field) − T_FoB0(field): each transmitted field's arrival against its own host's PHC.
+- E = D − (e_FoB1 − e_FoB0), where e = PHC − GNSS = −`phase_ns` from bbgld's EXTINT log (tm2servo: phase = GPS tow of our
+  rising edge mod 1 s). e is taken at the ties and interpolated like the map.
+- **E is GNSS time transferred by SoOP, minus truth.**
+- D carries a constant set by the sites' geometry. It is removed in code and never printed.
+
+**Method.**
+- **Tie, per HF epoch.** The phases of 26 odd comb lines (±0.86 MHz around 30.048 MHz, DC excluded) at a reference sample
+  give the PHC time mod 15.625 µs.
+  - Spectrum orientation: from the chunk-to-chunk advance (−T·ε) against the pilot's ε.
+  - Line SNR 40–71 dB; phase residual ~0.008 rad; chunk scatter ~0.3 ns.
+- **Retunes.** The sample count is corrected by exactly 2 samples per retune, counted.
+- **Between ties.** The pilot carries the sample count to carrier time, phase-continuous within a segment. One
+  PHC-minus-carrier rate ν per site comes from a periodogram over the wrapped closures. Each segment's map passes through
+  both of its ties.
+
+**Checks, in registered order.**
+- **Closure ≤ 5 ns rms: FAILED.**
+  - Closures are dominated by the PHCs' own wander: correlation −0.91 (FoB0) and −0.92 (FoB1) with the EXTINT change
+    between the ties.
+  - After removing it, 7.4 ns (FoB0) and 17.2 ns (FoB1) remain **unresolved**.
+  - FoB1's residual does not follow the TM2 latency state (N-N 14.4, S-S 19.1 ns).
+- **Tie-implied dongle scale minus the pilot's: PASS.** −49.29 / −49.24 ppb at the two sites.
+- **Per-site PHC-minus-carrier rate: PASS.** +48.83 / +48.86 ppb, agreeing to 0.04 ppb. **ch33's carrier sits ~48.8 ppb
+  from nominal against GNSS**, seen identically at both sites.
+
+**Post-hoc rules, stated.**
+- **Tie gate.** An epoch is dropped if its 4 chunks disagree by >5 ns, or its phase residual is >0.05 rad: 5/139 at FoB0,
+  15/140 at FoB1.
+  - Most are **35–87 ns jumps inside one 2 s epoch, cause unknown**: a PHC step, the comb, or a partial chunk.
+  - Results with and without this gate agree within ~1 ns at 2–16 min.
+- **Segments ending < 60 s before a drop report** are dropped. A loss of ~285 whole comb cells preceded FoB1's 03:58:53Z
+  report and aliased past the wrapped closure.
+- **Path-hop / mis-pair gate:** drop |D − 61 s running median| > 500 ns. This removes 0.49 % of fields, mostly FoB1's second
+  path at +1.03 µs.
+- **Bugs fixed before any valid TDEV:**
+  - float64 Unix-epoch quantization (238 ns);
+  - a chain block mis-anchored by a host-time stall.
+
+**Result, TDEV (ns), tie gate on (off).**
+
+| τ | 1 s | 15 s | 30 s | 60 s | 2 min | 4 min | 8 min | 16 min | 32 min |
+|---|---|---|---|---|---|---|---|---|---|
+| **E** | 7.4 (7.2) | 17.7 (17.0) | 18.1 (17.3) | 15.3 (14.7) | **11.4 (10.9)** | **11.2 (11.6)** | **12.4 (12.8)** | **11.3 (9.8)** | 9.7 (7.3) |
+| D (PHC terms in) | 7.4 | 17.7 | 18.1 | 15.3 | 12.4 | 16.9 | 23.6 | 22.0 | 19.5 |
+| E, same fields duty-cycled 2 s / 30 s | — | — | 28.6 | 24.6 | 16.1 | 14.8 | — | — | — |
+
+Coverage: 22,492 s in 9 pieces (gated). Per-field sd of E: 46 ns.
+
+**Verdicts, against the registered lines (≤ 10 / 10–15 / ≥ 15 ns):**
+- **Propagation, 2–4 min:** 11.3 ns, **modest**. Below the tie interval this tests the pilot and CMC between ties, not the
+  clocks.
+- **Clock-to-clock, 8–16 min:** 11.9 ns, **modest**.
+- **The prediction of 4–9 ns missed, high.**
+
+**What it means.**
+- **The same-data duty-cycled control reproduces the 15–17 ns floor on record** (14.8–16.1 ns at 2–4 min). The pipeline
+  agrees with the duty-cycled number from the same fields.
+- **That control uses the SAME ties, so the tie residual is common to both arms.** The 1.3–1.4× at 2–4 min is therefore
+  the propagation gain of continuous observation alone. Above ~5 min, the comparison is tie-limited on both sides.
+- **Subtracting the measured PHC terms halves TDEV at 8–16 min** (D 22–24 → E 11–12 ns). Two GNSS-locked servos' noise is
+  a large share of any two-site number that does not remove it.
+- **E's floor above ~5 min is the same size as the unresolved tie residual** (~5–12 ns per tie). The binding term is likely
+  the HF-epoch tie, not the PN511 observable. *Derived.*
+- **The lever is option 1:** a watermark visible at UHF on the continuous leg, so there are no retunes and no epoch ties.
+  The FoB0 rebuild plan now requires it on both continuous legs.
+- **The 15–30 s hump** (17–18 ns) is the site-local field wander already measured in run5's CMC (~12 ns at 30 s per site),
+  independent across sites.
+
+*Measured, one night, one channel, two sites. Not yet repeated.*
 
 ## Wander test: two dongles on one antenna (pre-registered by Survey, 2026-10-12, before any data)
 
