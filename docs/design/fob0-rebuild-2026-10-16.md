@@ -35,7 +35,7 @@ dongles, common view). Written 2026-10-16. Marks: [M] measured, [D] derived, [A]
   - **MadHat Friday:** the new plate and coax pigtails, at today's electrical values. Fingerprint it (below).
   - **TimeHat Friday:** the tee from day one. TimeHat has no characterization worth preserving: its RF path changed
     unannounced after 10-08 [M].
-  - **MadHat ~Mon 10-20:** swap the module for the tee box (four captive SMAs, plus the 47 Ω), then a ≥ 24 h before/after fold.
+  - **MadHat ~Mon 10-19:** swap the module for the tee box (four captive SMAs, plus the 47 Ω), then a ≥ 24 h before/after fold.
   - **Buffer later:** its own change after that.
   - The cost is one extra MadHat visit, which Bob can make (unlike NewHat).
 
