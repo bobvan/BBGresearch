@@ -89,6 +89,13 @@ dongles, common view). Written 2026-10-16. Marks: [M] measured, [D] derived, [A]
 - The VHF arms either get a third dongle on the dipole, or the survey dongle sits on a resistive sum of the DB8e leg
   and the dipole. A third dongle is cleaner.
 - ch24 does not go on the continuous arm: it switches between two references ~96 ppb apart [M].
+- **The continuous legs need the watermark visible at UHF (ch33, ~585 MHz)** on BOTH hosts, so each continuous stream
+  is tied to its PHC in place, without HF-epoch retunes. This comes from Survey's run5 two-site result (10-16) [M]:
+  continuous observation reached TDEV 11-12 ns at 2-16 min, against 15-16 ns duty-cycled from the same fields, so
+  1.3-1.4×. The floor at ≥ 5 min matches an unresolved per-tie residual of 7-17 ns, so the TIE is the limit, not the
+  observable. MadHat's NANO1 already sees the comb at UHF (too strongly at gain 40.2). BBG2 and BBG1 have to be
+  checked, inside the ≤ ~10 % ADC-peak bound. This is option 1 of `continuous-observation.md` *Tying a continuous
+  stream to the PHC*.
 
 **Truth** (Caleb + Survey): TimeHat must never STEER from GNSS, but something must MEASURE it, or nothing scores the
 transfer.
