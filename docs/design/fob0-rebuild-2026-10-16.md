@@ -81,8 +81,14 @@ dongles, common view). Written 2026-10-16. Marks: [M] measured, [D] derived, [A]
   which is realistic. It changes antenna AND host together, so independent wander there means antenna-or-host; only the
   three-leg version (below) separates the two (Survey).
 - **The VOR dipole** for the VHF arms: FM 19 kHz, VOR, NOAA 162.55.
-- Check ADC peak on the DB8e leg. DB4e0 indoors carried FM +25 dB and VHF ch8 +15 dB above the Mornixol [M]. Fit an
-  FM band-stop if it's needed.
+- Check ADC peak on the DB8e leg, and fit an FM band-stop if it's needed.
+  - ⚠ *Corrected 2026-10-16 (Survey):* this line used to say "DB4e0 indoors carried FM +25 dB and VHF ch8 +15 dB above
+    the Mornixol [M]". **That reading was the tinySA's LNA in compression, not the antenna.** FM drove the LNA ~20 dB into
+    compression, and the "ch8" line was FM's 2nd harmonic made inside the tinySA. The 10-14 DB4e0 levels understate UHF,
+    so their margins over the Mornixol are unreliable.
+  - **Take antenna level sets with the tinySA LNA off.** With it off the tinySA is linear (att 0 vs 10 within ±1.5 dB).
+    Firmware V0.4.5.1 refuses `attenuate` with the LNA on.
+  - **What still stands:** a strong FM carrier can compress a front end, so a dongle's ADC peak still needs checking.
 - There is no MF/HF antenna, so AM and WWV are dropped. NTS gives the integer second.
 
 **Dongles** (Survey): three fit the 1.6 A budget, ~0.9 A.
