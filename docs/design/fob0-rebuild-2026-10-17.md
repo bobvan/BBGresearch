@@ -100,17 +100,21 @@ transfer.
 - In HOLDOVER it holds a frequency; it does not steer from SoOP. Steering from SigNetCorr ("remote GNSS") is not
   implemented.
 - So a never-GNSS bbgld needs, in order:
-  - **(i) Measure-only first, no new code** [D, check before Friday]:
-    - Run TimeHat in **CALIBRATING** for a long policy window: the PHC free-runs, EXTINT is measured but not
-      applied, and survey_weight is 1, so the captures run.
-    - Score the KF's estimate against the truth logger, like the campaign's shadows.
-    - Check first: that the KF does not fold EXTINT in CALIBRATING. If it does, the estimate is GNSS-aided, and
-      (i) needs that switched off.
-  - **(ii) A no-GNSS start:** NTS initial time, ms-level, then SoOP.
+  - **(i) A never-GNSS start and measure-only mode: NEW CODE, small but real** (Caleb's read of origin/main, 10-16).
+    - CALIBRATING does NOT give it: EXTINT still folds into the KF and the arm biases. `gnss_withheld` is always False
+      in CALIBRATING, so every ok edge reaches `observe("extint")`; only steering is withheld. That is deliberate
+      (~212: "arm biases stay learnable").
+    - Observe-only HOLDOVER does withhold EXTINT from the KF. But it is a capped window entered from LOCKED.
+    - With the truth on a separate logger, TimeHat's bbgld has no EXTINT and sits in STARTING forever.
+    - So we need: initial time from NTS, then a mode that runs the KF on SoOP alone, with no EXTINT arm. It holds the
+      PHC first; it steers in (iii).
+    - **Interim, if wanted:** back-to-back observe-only HOLDOVER windows on TimeHat, with the truth PPS as EXTINT.
+      Honest about what they are, and not never-GNSS: the arm biases were learned against EXTINT just before each
+      window.
   - **(iii) Steering from the KF with SigNetCorr in**, via `bbgad@exchange-in` → `observe_tx`. This is the real
     remote-GNSS clock.
   - **(iv) bbgnd off the 240 s solve cadence** (Bob, 10-16): event-driven, or at least at the fastest clock's cadence.
-- Friday's hardware is useful from (i) on.
+- Friday's hardware is useful from the interim on; the never-GNSS result needs (i).
 
 ## Common view and the zero-baseline test (later, not Friday)
 
@@ -118,9 +122,12 @@ transfer.
   the chain-delay difference (Caleb's test order: zero baseline before separate antennas). It needs:
   - the split BEFORE either watermark, with each clock injecting on its own leg;
   - more isolation than one Wilkinson gives: 5.7 dB at 100 MHz, 25.6 at 519 [M];
-  - **different comb frequencies per host** (e.g. 32 vs 25 kHz, both realizable), so every fit names its PHC. Prove
-    the other clock's comb is ≥ 20 dB down at each dongle.
-  - The comb-frequency choice is Caleb's, made before the session.
+  - **different comb frequencies per host**, so every fit names its PHC. **Caleb: 31.25 kHz on TimeHat** (period
+    32,000 ns, divides 1 s; tick-clean at adj = 0, so record adj beside every TimeHat f_m). Odd lines of 32 kHz and
+    31.25 kHz coincide only every 8 MHz, against every 1.6 MHz for 32 vs 25 kHz, so the fits can mask a short known
+    list. Confirm i226 realizability first: `comb_arm_guard` is i210-derived. Prove the other clock's comb is ≥ 20 dB
+    down at each dongle.
+  - **Schedule it after MadHat's tee swap,** so both legs have like injection (Caleb).
 - **Survey's three-leg version** (MadHat BBG2 on the Mornixol; TimeHat BBG3 on a Mornixol leg; TimeHat BBG1 on the
   DB8e) does both tests at once, at the cost of one more dongle.
 
@@ -160,8 +167,8 @@ transfer.
    - fingerprints;
    - change notice.
 4. **PiFace:** power, boot, role.
-5. **Afterwards, remote:** start TimeHat in CALIBRATING (measure-only). Survey pre-registers the first TimeHat common-view
-   result.
+5. **Afterwards, remote:** the interim observe-only windows on TimeHat while (i) is built. Survey pre-registers the
+   first TimeHat common-view result.
 
 ## Change notices Friday will need
 
