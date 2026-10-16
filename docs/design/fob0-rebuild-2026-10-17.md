@@ -110,7 +110,8 @@ transfer.
       PHC first; it steers in (iii).
     - **Interim, if wanted:** back-to-back observe-only HOLDOVER windows on TimeHat, with the truth PPS as EXTINT.
       Honest about what they are, and not never-GNSS: the arm biases were learned against EXTINT just before each
-      window.
+      window. ⚠ bbgld's EXTINT is TIM-TM2 from a u-blox receiver timing the PHC's PPS, not a raw EXTTS. So the interim
+      needs a receiver on TimeHat (PePPAR's F9T on the TimeHAT, if fitted and Bob agrees) or a new EXTTS-as-EXTINT path [A].
   - **(iii) Steering from the KF with SigNetCorr in**, via `bbgad@exchange-in` → `observe_tx`. This is the real
     remote-GNSS clock.
   - **(iv) bbgnd off the 240 s solve cadence** (Bob, 10-16): event-driven, or at least at the fastest clock's cadence.
