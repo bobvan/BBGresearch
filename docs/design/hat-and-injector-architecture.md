@@ -95,7 +95,9 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
        is superseded by the three points here.
        1. **Survival, against the real observation gap [D].** The half-cell derivation stands: the clock must not
           wander more than ±7.8 µs, unpredicted, between two observations, or the next one is unwrapped into the wrong
-          15.6 µs cell. The limit is `7.8 µs / T_gap`:
+          15.6 µs cell. The unwrap is against a *predicted* SigClock, so the budget is the local clock's drift **plus**
+          the SigClock rate error across the gap (the lead). PN511 picks the cell only given that prediction, so it does
+          not loosen this. The oscillator's share is at most `7.8 µs / T_gap`:
           - **30 s cadence (today):** ≈ **260 ppb** per 30 s, target ~85 ppb at the same 3× margin.
           - **Continuous observation in production** (`continuous-observation.md`): only real gaps count, which are
             retunes, restarts and a joint GNSS + SoOP loss. Retunes and restarts are seconds, so the bound is ppm-scale
@@ -115,6 +117,14 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
           At an assumed TCXO local slope of 10 ppb/°C [A, until a part is chosen], the 300 s figure is ≤ ~0.085 °C
           per 10 min at the TCXO under a load step. The TMP117's 7.8 m°C LSB resolves that ~10×. The re-scored
           load-step numbers and acceptance test are in the 2026-10-16 amendments below.
+
+          Two limits on D·τ/√2 as a scoring rule for a transient (the lead, in review):
+          - **It holds only while the ramp stays linear across the 2τ span.** A first-order thermal step with time
+            constant T_th looks like a ramp for t ≪ T_th and like a step for τ ≳ T_th. At 300 s, with T_th only bounded
+            above 10 min, treat the figure as an upper estimate.
+          - **A whole-record ADEV dilutes a one-off event**, roughly as 1/√(record/τ). A part can pass on record ADEV
+            while failing badly during the ramp. So score load steps on the **peak local Allan statistic**,
+            \|Δ²x\|/(√2·τ) over windows spanning the step, not on the record ADEV.
      - **Measured [M]:** on NewHat, the NIC crystal's frequency follows the 240 s capture/processing cycle:
        - 27.2 ppb pk-pk folded on the session period;
        - 86 moves of more than 30 ppb within 60 s in 4.3 h, the largest 112 ppb.
@@ -194,8 +204,9 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
          - **prefer an analog-compensated TCXO.** A digitally compensated part updates its correction in discrete
            steps, a ppb-scale jump on each temperature-table update [A, check per datasheet]; if a DCTCXO is used,
            its step size and update rate must be known and below the 32 ppb / 240 s bound with margin;
-           *(re-scored 2026-10-16: the yardstick is the accuracy bound. A step Δy gives σ_y of order Δy/√2 at τ
-           above the update interval, so steps must be well under 1 ppb and should be screened against 3e-10)*
+           *(re-scored 2026-10-16: the yardstick is the accuracy bound. One step Δy gives a single Allan pair of
+           Δy/√2, so steps must be well under 1 ppb. Screen them with the peak local Allan statistic, since over M
+           pairs a lone step dilutes to ~Δy/√(2(M−1)))*
          - ask for a frequency-perturbation or micro-jump figure; most datasheets omit it, so the item-2
            acceptance test (count of 60 s moves > 30 ppb) is the screen of record.
        - **Servo bound (the lead, same data) [D, simulated and calibrated against the live loop]:** a 2nd-order
@@ -224,7 +235,8 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
        - Accept: **≤ 10 ppb pk-pk folded** and **no 60 s move above 32 ppb**.
        - ⚠ **Re-scored 2026-10-16:** fold on the **real capture cadence** (30 s today, none under continuous
          observation), not 240 s. Add a **one-core and an all-core load step**, fan fixed, with the TMP117 logged.
-         Accept on **σ_y ≤ 3e-10 over 30–300 s**, through the steps as well as in steady capture. Keep the count of
+         Accept on **σ_y ≤ 3e-10 over 30–300 s** in steady capture, and on the **peak local Allan statistic** ≤ 3e-10
+         in windows spanning each step (record ADEV dilutes a one-off step). Keep the count of
          60 s moves as a jump screen, thresholded from the accuracy bound (sub-ppb) instead of 32 ppb. The
          constructed failure drives the heater at the capture cadence and in a core-step shape; the test must see both.
        - **Constructed failure first:** run the same test with the TCXO deliberately heated in step with the capture
