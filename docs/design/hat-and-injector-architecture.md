@@ -211,6 +211,18 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
          vanish and so should NewHat's fold.
        - **Acceptance test, added:** run the item-2 verification with the fan at its production setting, and once
          with it deliberately toggled, as the constructed failure.
+     - **Amended 2026-10-16: CPU load moves the crystal by heat [M]** (the lead, NewHat load steps ending 00:28Z;
+       MadHat's run, cut at 01:30Z, is not yet reduced). About **−75 ppb per loaded core over 10 min**, with a time
+       constant longer than 10 min, so 75 ppb is not the settled value. Caleb has the coefficient against the DS3231
+       sensor at a fixed fan state: about **−50 ppb/°C**. So one core is worth roughly 1.5 °C at the crystal in 10 min
+       [D]. The sign is quoted as the lead gave it; check its convention before using it.
+       - **Against the bound [D]:** a first-order rise that is still climbing at 10 min has moved at least 240/600 of
+         its 10-min change in its first 240 s. So **one core stepping on moves this bare crystal ≥ 30 ppb in one session
+         interval**: at the 32 ppb bound by itself, and 3× the 10 ppb target. A pn511 fold that starts and stops is
+         exactly such a step.
+       - **For the HAT:** the TCXO's lower temperature slope and the thermal island are the protection
+         (`board-outline-and-enclosure.md`, *The oscillator thermal island*). The acceptance test should include a
+         one-core and an all-core step, with the fan fixed, scored in ppb per 240 s against the TMP117.
    - **Stability target, the accuracy bound: σ_y ≤ 3e-10 over 30–300 s, measured in the sealed enclosure under capture
      load** (added 2026-10-11, from the lead's `oscillator-need-and-the-soop-floor.md`, `4a15da3`). **Provisional until
      the 24 h re-measure:** the floor comes from one evening (2.9 h), one pair of clocks and three ATSC 1.0 arms, and a
