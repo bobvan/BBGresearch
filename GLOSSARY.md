@@ -183,6 +183,15 @@ anything before 2026-09-22 is NewHat, and between 09-22 and 09-27 is MadHat.
   with one difference that makes it worse: there, two meanings for one word; here, **two names for one
   thing**, which no amount of qualifying the word can fix — only knowing the identity does.
 
+- **Mornixol · DB8e · DB4e0 / DB4e1 — the TV antennas, by NAME** (Bob, 2026-10-14). **Mornixol** is the directional TV
+  antenna every record before 2026-10-14 calls "the TV antenna" / "directional TV antenna" ([Mornixol Outdoor TV
+  Antenna](https://www.amazon.com/dp/B0FQ5CD9NT)): in use from 2026-09-15, outdoors since 2026-10-08 19:32Z, on MadHat's feed.
+  **DB8e** is the Antennas Direct 8-bay UHF array that arrived 2026-10-14 (vendor: **UHF only, 470–608 MHz**, 17.4 dBi peak,
+  16.3° horizontal beamwidth). It is **two 4-bay halves, DB4e0 and DB4e1**, each rotatable on its own and usable singly or
+  through a combiner. ⚠ **Name the half in every claim** ("DB4e0 alone", "DB8e combined") — the two configurations differ in
+  gain, beamwidth and pointing, and with two halves aimable at different transmitters, "the DB8e" no longer names one pattern.
+  Don't write bare "the TV antenna" in anything new: there are now two. Inventory: timelab `rf-inventory.yaml`, `gear.md`.
+
 - **"a $30 dongle" — the phrase is a term of art, the number is STALE** (Bob, 2026-10-01). About twenty
   places in the record — several of them page titles — say *$25* or *$30 dongle*, meaning "a receiver
   cheap enough that the result is a cheap-node result". **MEASURED prices actually paid: BBG0 and BBG1
