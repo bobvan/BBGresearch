@@ -119,8 +119,9 @@ dongles, common view). Written 2026-10-16. Marks: [M] measured, [D] derived, [A]
       with ATSC.
   - **No-touch check already run (Caleb, from NANO1's ~10.5k roof-feed sessions since 10-08, comb on, gain 40.2):** ch33
     folds ~27× over control with ATSC-segment adc_peak median 0.35, so 13 dB is fine on BBG2's leg [D]. **But ch24's
-    adc_peak is 1.000 on nearly every session.** That is the feed, not the comb. So in step (b), measure clip_frac per
-    channel and set a per-channel gain wherever it exceeds ~1e-3.
+    adc_peak is 1.000 at 40.2 on nearly every session.** That is the feed, not the comb, and it says only that SOMETHING
+    clipped (ch24 still folds on 99.9 % of sessions, so it may be rare 8VSB peaks). Carry clip_frac into the obs row
+    first: bbgld computes it at ~1162 and drops it today. Then set a ch24-only gain if clip_frac > 1e-3 (Survey).
   - **A visible UHF comb is not yet a good UHF tie.** At n ≈ 18,000 the lines are M-th PM sidebands, and 519 MHz showed
     a period-2 edge modulation. Before a UHF tie replaces the HF-epoch tie, run both on the same captures for a few hours
     and gate on the difference (UHF tie) − (HF tie) at the same epochs (Caleb's statistics, 10-16). This is the real gate:
