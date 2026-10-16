@@ -441,6 +441,20 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
    - **Acceptance [D]:** on the assembled HAT, the TIM-TM2 `count` steps **+1 on ≥ 99.9 % of seconds**, and the falling
      edge sits at −500 ms, with **no −8 ns population**. That is the same per-sample discriminator that found the fault.
      Run it with the injector connected **and** disconnected; the result must not change (RULE 2's invariance).
+   - ⚠ **Added 2026-10-16 (the lead, NewHat): the EXTINT pulse width is a requirement, and it must be recorded.**
+     From 09:22Z on 10-16, NewHat's TM2 was intermittently pairing the **falling** edge of its 10 ms EXTINT pulse, so bbgld
+     logged EXTINT at **+10 ms** [M]. bbgld refuses those rows, but each one forces a frequency hold, so a rare
+     mis-pairing still costs discipline. The HAT's share of the fix [D]:
+     - **One fixed, known width per build**, set by the PEROUT configuration and recorded in the EEPROM/sidecar beside
+       the pin state (RULE 2). Choose it far from both 0 and 1 s, so a rise and a fall can never sit within a TM2
+       quantum or a USB latency of each other.
+     - **Read the width back from TM2 every second:** fall − rise must equal the configured width to within a few ticks.
+       This is a free check, because TM2 already timestamps both edges. A mismatch means one of three things: the wrong
+       edge was paired, a pulse is missing, or the pin was re-armed.
+     - **Pair on TM2's rising-edge flag, not on "the latest edge".** That is bbgld's half of the fix (the lead's), and the
+       width check is what makes it testable.
+     - The acceptance line above (*"falling edge sits at −500 ms"*) assumes a 50 % square. Read it as *"at −(configured
+       width)"*, whatever width the HAT ships with.
    - **Why:** TM2-over-USB latency was irregular, and latency sets the loop's gain margin [M]; the root cause of the stall
      is open.
    - **Module and power:** a ZED-F9T-class module (DNP indoors), with V_BCKP.
