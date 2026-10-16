@@ -19,6 +19,35 @@ Marks: **[DS]** datasheet, **[D]** derived, **[A]** assumed, **[M]** measured.
   and the tee box does not change. That one-variable change is what proves isolation requirement 1. Installing it
   on Friday would bury it in the rebuild.
 
+## ⚠ Staging, amended 2026-10-16 (the lead's merged plan, from Caleb): MadHat's tee comes Monday, not Friday
+
+The recommendation above is narrowed for MadHat; TimeHat is unchanged. Caleb wants MadHat rebuilt Friday at
+**today's electrical values**, with only the mechanics changed. Every level, δ and inter-dongle agreement on record
+is at those values: PPS pad 3 dB, comb pad 13 dB, resistive combiners, watermark joining before Wilkinson #1.
+
+My own attribution argument for deferring the buffer applies to the tee too. Its EXTINT step and its effect on the
+1 Hz step are only measurable as a one-variable change. So:
+- **MadHat, Friday:** the plate, the header pigtail and captive coax, at today's values (the *Friday* diagram below).
+- **MadHat, ~Mon 10-20:** the tee box, as one module swap, then a ≥ 24 h fold.
+- **The buffer:** its own change after that.
+- **TimeHat:** the tee from day one; there is no characterization there worth preserving.
+
+**One electrical change on Friday is unavoidable: the ~150 cm of SDP wire becomes ≤ 30 cm of coax.** That shortening
+is the point of the rebuild, and Caleb's prime suspect for the dressing-dependent levels [A]. Record it as era D's
+defining change. Do not fit the 47 Ω source resistors on Friday, or the PPS and comb levels change as well (below).
+
+**Making the Monday swap one module change [D]:**
+- **Build today's network as a module.** The 3 dB and 13 dB pads, the watermark combiner and the antenna combiner go on
+  their own sub-plate or in a 1590A box, with **four SMA bulkheads: PPS, COMB, ANT, OUT**.
+- **Give the tee box the same four ports, in the same order and spacing, on the same mounting-hole pattern.**
+- **The four jumpers are cut once and never re-routed:** pigtail PPS, pigtail COMB, the antenna feed, and OUT to
+  Wilkinson #1. Monday is then four SMA nuts off, module out, tee in, four nuts on, plus the 47 Ω change on the pigtail
+  board. That is about 10 minutes, and one change notice.
+- ⚠ **It cannot literally be one SMA change.** The network has four ports, and a switch that left the idle module on
+  the line would load it. What makes it a single variable is that nothing else moves: same jumpers, same routes, same
+  Wilkinson.
+- **Keep the removed module, labeled.** Swapping it back is the control if the tee's result surprises.
+
 ## Can the buffer go in Friday?
 
 **Technically yes, but don't.** Three reasons:
@@ -75,6 +104,20 @@ them now; the drop-in is gated on parts.
 
 ## MadHat (i210, I210-T1 card)
 
+**Friday (today's values, mechanics only):**
+
+```
+  header pins 1–4 ─ keyed housing ─ ≤ 5 cm ─ pigtail board: SDP0 ─┬─ 0 Ω link (47 Ω footprint EMPTY) ─ SMA "PPS"
+                                                                   └─ EXTINT wire (unchanged)
+                                                  SDP1 ─── 0 Ω link (47 Ω footprint EMPTY) ─ SMA "COMB"
+  SMA "PPS"  ══ RG-316 ≤ 30 cm ══> module PPS  ┐  inside the module: 3 dB pad ─┐
+  SMA "COMB" ══ RG-316 ≤ 30 cm ══> module COMB ┤                13 dB pad ─────┴─ resistive combiner ─┐
+  Mornixol ─ ~14 m 75 Ω ═══════════> module ANT ┤                                  resistive combiner ─┴─ module OUT
+                                                └─ module OUT ══ jumper ══ Wilkinson #1 ─ NANO1 / BBG2
+```
+
+**Monday ~10-20 (the tee, swapped in for the module):**
+
 ```
   I210-T1 6-pin header (RJ45 to the left)
     pin 1 GND ─┐
@@ -92,7 +135,7 @@ them now; the drop-in is gated on parts.
   tee OUT ─ Wilkinson #1 (screwed to the plate) ─ 50 cm each ─ NANO1 / BBG2     (Survey's half sets the receivers)
 ```
 
-- **The 47 Ω source resistors sit at the pin end**, so reflections off the tee's high-impedance input die at the
+- **The 47 Ω source resistors sit at the pin end** (fitted Monday with the tee, replacing Friday's 0 Ω links), so reflections off the tee's high-impedance input die at the
   source. The buffer later goes between the header and these resistors, on the same pigtail board, and replaces the
   direct connection. The tee box and both coax runs are untouched.
 - **SDP1 is the i210's PCIe_DIS power-up strap** [DS]. The AC-coupled tee presents it no DC load at power-up, so it
@@ -114,7 +157,7 @@ The tee box is identical. What differs is the pins, the connectors and the drive
 |---|---|---|
 | where the SDPs come out | a 2.54 mm header; we make the pigtail | **SDP0 on an SMA** (board-mounted on the HAT); **SDP3 on a U.FL**; SDP1 on an SMA labeled *Input*; SDP2 internal to the GNSS slot [M: enumeration; product spec] |
 | strapping hazard on an SDP | **yes**, SDP1 = PCIe_DIS | **none** on any SDP; SDP1/2 are JTAG-multiplexed, inert with JTAG_RSTN open [DS, CNDA set; paraphrased] |
-| 1 PPS PEROUT | i210/igb: target-time mode with `--align`, lands on the second | ⚠ **stock `igc` treats 1 PPS as FREQUENCY mode: a clean 1 Hz square NOT on the second** (`docs/reference/igc-pps-driver-faults.md`, fault 1). The TimeHAT patch was not available for 6.18 when last checked |
+| 1 PPS PEROUT | i210/igb: target-time mode with `--align`, lands on the second | ⚠ **stock `igc` treats 1 PPS as FREQUENCY mode: a clean 1 Hz square NOT on the second** (`docs/reference/igc-pps-driver-faults.md`, fault 1). TimeHat runs **6.12.75 with an `igc` module from `updates/dkms`** (the lead, read 10-16) [M]. That is probably the TimeHAT patch [A]; the loopback check below settles it |
 | 32 kHz comb | MEASURED across the hive | **MEASURED on SDP0**: 25/25 lines at BBG1 on 10-06; armed 32 kHz with `sdpout.py` on 10-12 |
 | PEROUT edge tick | 8 ns, settled 09-26 | **not measured** [A]. The f_m and sideband arithmetic is i210-derived; do not assume it on the i226 |
 | PHC | ts2phc/bbgld from GNSS | free-running today (ptp4l serverOnly). PePPAR-Fix's terms apply: hand back with all four SDPs at NONE; suspect the i226 TX-timestamp wedge before our code if EXTTS goes quiet |
