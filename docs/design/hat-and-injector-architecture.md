@@ -441,20 +441,27 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
    - **Acceptance [D]:** on the assembled HAT, the TIM-TM2 `count` steps **+1 on ≥ 99.9 % of seconds**, and the falling
      edge sits at −500 ms, with **no −8 ns population**. That is the same per-sample discriminator that found the fault.
      Run it with the injector connected **and** disconnected; the result must not change (RULE 2's invariance).
-   - ⚠ **Added 2026-10-16 (the lead, NewHat): the EXTINT pulse width is a requirement, and it must be recorded.**
-     From 09:22Z on 10-16, NewHat's TM2 was intermittently pairing the **falling** edge of its 10 ms EXTINT pulse, so bbgld
-     logged EXTINT at **+10 ms** [M]. bbgld refuses those rows, but each one forces a frequency hold, so a rare
-     mis-pairing still costs discipline. The HAT's share of the fix [D]:
-     - **One fixed, known width per build**, set by the PEROUT configuration and recorded in the EEPROM/sidecar beside
-       the pin state (RULE 2). Choose it far from both 0 and 1 s, so a rise and a fall can never sit within a TM2
-       quantum or a USB latency of each other.
-     - **Read the width back from TM2 every second:** fall − rise must equal the configured width to within a few ticks.
-       This is a free check, because TM2 already timestamps both edges. A mismatch means one of three things: the wrong
-       edge was paired, a pulse is missing, or the pin was re-armed.
-     - **Pair on TM2's rising-edge flag, not on "the latest edge".** That is bbgld's half of the fix (the lead's), and the
-       width check is what makes it testable.
-     - The acceptance line above (*"falling edge sits at −500 ms"*) assumes a 50 % square. Read it as *"at −(configured
-       width)"*, whatever width the HAT ships with.
+   - ⚠ **Added 2026-10-16 (the lead, NewHat), mechanism CORRECTED the same evening:** read the EXTINT pulse width back
+     from TM2 every second.
+     - **What happened [M].** NewHat's EXTINT is driven by the i210 SDP0 PEROUT, a 1 Hz 50 % square (pins: SDP0 `2 0`,
+       SDP1 `2 1`). Neither the card nor bbgld sets a width, and igb offers no other duty. Normal rows read fall − rise =
+       ±500,000,0xx ns (2,955 rows from 20:00Z; the sign is the N/S state). From 09:22Z, some rows read
+       **+489,999,98x ns** with the phase at **+10,000,0xx ns**, and TM2 `towMsR` ending in …010. In those rows **TM2's
+       RISING timestamp is displaced by +10 ms** while the falling edge stays in place. They occur in the S state, at a
+       latency of ~1025–1041 ms. bbgld refuses them, but each one forces a frequency hold.
+     - ⚠ **Retracted wording.** Both the first notice and the first version of this bullet called it *"falling-edge
+       pairing of a 10 ms pulse"*. **There is no 10 ms pulse, and the flagged rows are not falling-edge pairing.** A
+       falling edge taken as the phase would read +500 ms, not +10. An earlier clause here, *"pair on TM2's
+       rising-edge flag"*, is withdrawn as a fix: the flag was set on those rows.
+     - **Cause open [the lead].** Either there is something on the EXTINT line at +10 ms, or it is a receiver artefact.
+       TM2 reports the last rise, so **a spurious second rising edge ~10 ms after the true one** would produce exactly
+       this signature [D]. That is the same family as the 10-09 ringing finding above, on a longer timescale. The HAT's
+       dedicated, series-terminated EXTINT driver and the u.FL test point at the EXTINT pin are the provisions that
+       separate the two causes: put a scope on the test point during a flagged second.
+     - **Requirement [D]:** bbgld checks **fall − rise = the configured width (500 ms on the i210) within a stated
+       tolerance**, every second, and flags any mismatch. The check costs nothing, because TM2 already timestamps both
+       edges, and it is what caught these rows (490 ≠ 500 ms). Record the width beside the pin state in the sidecar
+       (RULE 2). The acceptance line above stands as written: the falling edge sits at −500 ms on the i210.
    - **Why:** TM2-over-USB latency was irregular, and latency sets the loop's gain margin [M]; the root cause of the stall
      is open.
    - **Module and power:** a ZED-F9T-class module (DNP indoors), with V_BCKP.
