@@ -1,0 +1,180 @@
+# FoB0 interim injector build for MadHat and TimeHat (Friday 2026-10-17 rebuild)
+
+**Hardy, 2026-10-16.** This is Hardy's half of the hive's plan for Bob's FoB0 lab rebuild. It covers a robust interim
+injector built from bench parts, to serve until the injector board exists. Caleb's half covers levels and
+calibration; Survey's covers antennas and dongles; the lead merges the three.
+
+It applies `bench-watermark-buffer.md`, minus the buffer for now.
+
+Marks: **[DS]** datasheet, **[D]** derived, **[A]** assumed, **[M]** measured.
+
+## The recommendation in one paragraph
+
+**Build it passive on Friday: one injection-tee box per host, with no buffer.**
+- **What the tee does:** each SDP drives its own series R and C onto the antenna line. No pad sits on an SDP pin, and
+  no resistive combiner joins the PPS and the comb.
+- **What it fixes on day one:** the bumps (everything is captive on one plate), the DC load on SDP0 (C_PPS), and the
+  shared combiner node.
+- **The buffer comes about a week later, as its own change.** It slots in between the SDP pigtail and the tee input,
+  and the tee box does not change. That one-variable change is what proves isolation requirement 1. Installing it
+  on Friday would bury it in the rebuild.
+
+## Can the buffer go in Friday?
+
+**Technically yes, but don't.** Three reasons:
+
+1. **Eras.** Friday starts a new era on both hosts anyway: every cable moves, and on MadHat the antenna chain changes
+   as well. A buffer installed the same day cannot be credited with anything. It needs its own ≥ 24 h before/after
+   fold (`bench-watermark-buffer.md`, *Bring-up*). The passive-tee era is the "before".
+2. **Bench check first.** The buffer has a must-pass bench step before it touches RF. Both outputs must follow the
+   SDPs on the scope with edges ≤ 2 ns, and ΔZ is measured with a DMM; ΔZ is what sets R_PPS. A failure found on
+   rebuild day stalls the whole rebuild. If the buffer is built and passes that step before Friday, it is ready for
+   the later drop-in.
+3. **Passive already takes most of the risk off Friday.** The things the buffer page marks mandatory are a property of
+   the tee, not of the buffer:
+   - C_PPS in series, with no DC path anywhere on the PPS output. That removes the ~33 mA static step every half second
+     (Caleb's conducted mechanism).
+   - Separate taps meeting only on the line.
+
+   **What passive does NOT do is meet κ ≤ 3.5 × 10⁻⁴.** The SDP pin's own ΔZ between high and low still reaches the
+   line, attenuated by R_PPS. An i210 pin's ΔZ is unmeasured [A] and probably several Ω, so passive likely misses the
+   1 Hz-step spec by a few times. That gap is exactly what the buffer is for.
+
+**Open for Bob:** are the SN74LVC2G17 / LVC1G17, the LDO and the SOT-23 breakouts physically on hand? If not, order
+them now; the drop-in is gated on parts.
+
+## The tee box (same on both hosts)
+
+```
+              PPS in (SMA bulkhead)                 COMB in (SMA bulkhead)
+                     │                                     │
+                 C_PPS 4.7 nF C0G                      C_COMB 10 nF C0G
+                     │                                     │
+                 R_PPS = 2 × 440 Ω in parallel         R_COMB 1 kΩ
+                 (= 220 Ω; lift one → 440 Ω)               │
+                     │   both R's land ON the line,        │
+                     │   leads ≤ 2 mm                      │
+  ANT in ─[6 dB pad, screwed into the bulkhead]─ SMA ══════╪═════════════════════ SMA ── OUT → splitter tree
+  (antenna side)                                   through line ≤ 2 cm (stiff wire or 50 Ω microstrip)
+```
+
+- **Box:** Hammond 1590A die-cast, or a soldered copper-clad box, with 4 SMA bulkheads: ANT, OUT, PPS, COMB.
+- **R_PPS as two parallel 0805s (440 Ω each).** Friday's PPS level then needs no new part. Start at 220 Ω, which keeps
+  the PPS within ~3–4 dB of today on the line [D, `bench-watermark-buffer.md` level budget]. If Caleb's watermark
+  proof shows the PPS is too hot, lift one resistor to get 440 Ω.
+- **The 6 dB pad on the antenna side is a level choice, not a match.** The tee removes the resistive combiner's ~6 dB
+  from the antenna path, so without a pad the antenna comes up ~5.6 dB and every watermark-to-antenna ratio falls by
+  the same amount. The pad puts the ratios back near today's, so Caleb's level history still applies. Caleb decides
+  whether to fit it.
+  - If the 75 → 50 Ω minimum-loss pad is on hand, it does the same job and also matches the 75 Ω feedline. Only on a
+    75 Ω feed: MadHat's Mornixol.
+  - ⚠ An antenna-side pad passes DC. If any antenna on this tee is ever powered (an active splitter or a preamp
+    upstream), the pad sits in its feed path. Check with Survey which feeds are active.
+- **Build two tee boxes plus a spare.** The spare can be swapped in when one is in doubt, which costs one change notice
+  instead of a debugging session.
+
+## MadHat (i210, I210-T1 card)
+
+```
+  I210-T1 6-pin header (RJ45 to the left)
+    pin 1 GND ─┐
+    pin 2 SDP0 ┼─ keyed 2.54 mm housing, glued ─ ≤ 5 cm twisted pair ─┐
+    pin 3 GND ─┤                                                      │
+    pin 4 SDP1 ┘   pins 5 and 6: NEVER connect (strap jumper)         │
+                                                                      ▼
+                    pigtail board (perfboard, screwed to the case or plate beside the NIC)
+                    SDP0 ─┬─ 47 Ω ── SMA edge "PPS"  ══ RG-316, captive, ≤ 30 cm ══> tee PPS in
+                          └──────── EXTINT wire (existing, unchanged; CMOS input, no static load)
+                    SDP1 ─── 47 Ω ── SMA edge "COMB" ══ RG-316, captive, ≤ 30 cm ══> tee COMB in
+                    GND  ─── both SMA shells, plus a ground lug to the plate
+
+  Mornixol (roof) ─ ~14 m 75 Ω ─ [6 dB pad, or the 75→50 minimum-loss pad] ─ tee ANT
+  tee OUT ─ Wilkinson #1 (screwed to the plate) ─ 50 cm each ─ NANO1 / BBG2     (Survey's half sets the receivers)
+```
+
+- **The 47 Ω source resistors sit at the pin end**, so reflections off the tee's high-impedance input die at the
+  source. The buffer later goes between the header and these resistors, on the same pigtail board, and replaces the
+  direct connection. The tee box and both coax runs are untouched.
+- **SDP1 is the i210's PCIe_DIS power-up strap** [DS]. The AC-coupled tee presents it no DC load at power-up, so it
+  cannot pull the strap either way. Today's 13 dB pad gives SDP1 a ~50 Ω-class DC path to ground at boot. It has booted
+  fine, but the tee removes the question [D].
+- **Expected and to be recorded, not "fixed": the EXTINT edge steps.** SDP0 loses its heavy load (the 3 dB pad and two
+  combiners) and gains a high-Z AC load. So MadHat's gnssdo-pps-vs-EXTINT arm (+142 to +147 ns since 10-13) should
+  move [D]. The size of that move is how much the injector load was costing EXTINT.
+- **The foam on MadHat's NIC** must come off for header work, or at least be disturbed. Restore it and log the time. The
+  crystal will re-settle; on 10-15 the warm-up took ~45 min to plateau and shifted it +1.85 ppm. So the first ~1 h
+  after the rebuild is not baseline for the crystal either.
+- **Never touch pins 5 and 6.** They are the NVM-security strap jumper, and pin 6 is the one that bricks cards.
+
+## TimeHat (i226 on a TimeHAT, no GNSS)
+
+The tee box is identical. What differs is the pins, the connectors and the driver.
+
+| | MadHat (i210, I210-T1) | TimeHat (i226, TimeHAT) |
+|---|---|---|
+| where the SDPs come out | a 2.54 mm header; we make the pigtail | **SDP0 on an SMA** (board-mounted on the HAT); **SDP3 on a U.FL**; SDP1 on an SMA labeled *Input*; SDP2 internal to the GNSS slot [M: enumeration; product spec] |
+| strapping hazard on an SDP | **yes**, SDP1 = PCIe_DIS | **none** on any SDP; SDP1/2 are JTAG-multiplexed, inert with JTAG_RSTN open [DS, CNDA set; paraphrased] |
+| 1 PPS PEROUT | i210/igb: target-time mode with `--align`, lands on the second | ⚠ **stock `igc` treats 1 PPS as FREQUENCY mode: a clean 1 Hz square NOT on the second** (`docs/reference/igc-pps-driver-faults.md`, fault 1). The TimeHAT patch was not available for 6.18 when last checked |
+| 32 kHz comb | MEASURED across the hive | **MEASURED on SDP0**: 25/25 lines at BBG1 on 10-06; armed 32 kHz with `sdpout.py` on 10-12 |
+| PEROUT edge tick | 8 ns, settled 09-26 | **not measured** [A]. The f_m and sideband arithmetic is i210-derived; do not assume it on the i226 |
+| PHC | ts2phc/bbgld from GNSS | free-running today (ptp4l serverOnly). PePPAR-Fix's terms apply: hand back with all four SDPs at NONE; suspect the i226 TX-timestamp wedge before our code if EXTTS goes quiet |
+
+**Recommended pin use on TimeHat:**
+- **Comb on SDP0 (the SMA), as now.** It is the proven path and the sturdiest connector.
+- **PPS on SDP3 (the U.FL)**, with two conditions:
+  1. **Verify the 1 Hz lands on the PHC second.** Loop it into SDP1's "Input" SMA as EXTTS and timestamp it. That
+     loopback is circular by design, which is what it should be: it checks the PEROUT against the PHC's own second, and
+     only that (`phc-internal-pps-is-circular`). If it is not aligned (fault 1), the PPS cannot resolve the comb cell
+     on TimeHat. Then either find the patch for the running kernel or work around it in `sdpout.py`, which is the
+     lead's call.
+  2. **Do not drive SDP1 as an output** until someone has checked whether the TimeHAT puts a receive buffer behind its
+     "Input" SMA. Using it as the EXTTS input is what that label promises.
+- **Mechanical, because the connectors are on the HAT:**
+  - **No pad, adapter or cable weight hangs on the TimeHAT's SMA.** A ≤ 20 cm flexible RG-316 jumper runs from it to
+    the tee's COMB bulkhead, and the cable is tied to the plate within 3 cm of the HAT. Torque on a board-mounted SMA
+    is the bump failure in a new place.
+  - **U.FL:** a U.FL-to-SMA bulkhead pigtail. Mate it once, tack the U.FL with Kapton or a dab of hot glue, and clamp
+    the pigtail before the bulkhead. U.FL is rated for a few tens of mating cycles; treat it as permanent.
+  - **No source resistor on TimeHat for now.** There is no pin end to put it on, short of soldering onto the HAT. The
+    20 cm unterminated run is a fixed, captive filter, which is acceptable for an interim build [D]. The buffer board
+    later provides the termination.
+- **Changing SDP0/SDP3 roles on TimeHat is a change notice.** Bob's 10-05 decision lets us do it, and PePPAR-Fix's
+  evidence on those pins was spent then.
+
+## Mechanical, both hosts
+
+- **One plate per host.** 3–6 mm aluminum, or plywood with a ground strap; it carries the tee box, the splitter tree
+  and the pads.
+  - Everything is screwed down. Wilkinsons and resistive splitters by their mounting holes; inline SMA pads and DC
+    blocks by saddle clamps or P-clips. **No SMA chain longer than two parts hangs free.** Between fixed parts, a
+    flexible jumper.
+- **Coax:** RG-316 or similar flexible jumpers, each with a service loop tied to the plate. Never a semi-rigid run
+  between two parts that can move independently.
+- **SDP leads:** fixed and short (MadHat ≤ 5 cm to the pigtail board; TimeHat ≤ 20 cm), tied down at both ends.
+- **Labels on both ends of every cable,** and on every pad with its value as **measured with a DMM through the pad**,
+  not as printed. The pad value has disagreed with the bench three times in four days (RULE 2), so measuring it on
+  the plate fixes it once.
+- **Photograph each plate** top-down and from both sides, with the labels legible, and commit the photo list to
+  `NOTES/` and the topology to Caleb's state documents.
+
+## What carries forward to the injector board
+
+| from Friday's build | carries forward as |
+|---|---|
+| tee topology: separate R–C taps landing on the line, C_PPS with no DC path, no shared resistive node | **the injector board's injection network** — the same circuit, with R_PPS chosen by κ from the HAT buffer's measured ΔZ (`bench-watermark-buffer.md`, *Consequence for the board*) |
+| measured watermark levels at NANO1/BBG2 and on TimeHat's dongles, with the R_PPS value and the antenna-side pad | **the board's level budget and its DSA range** — the first measured levels from a tee rather than a combiner |
+| the passive-tee era, then the buffer drop-in | **the first measurement of isolation requirement 1**, which the board's −70 dB spec rests on |
+| the 47 Ω source termination at the pin and the pigtail-board pattern | the HAT's buffer → series-R → connector stage |
+| the EXTINT step when SDP0's load changes (MadHat) | a measured number for the EXTINT section (the FoB1 F9T glitch family) |
+| TimeHat's i226 PPS alignment check | not the HAT (which is i210), but any future i226 node, and a check on `sdpout.py` |
+| captive coax and supported connectors | the board's connector strategy: board-mounted SMAs with mechanical support, and bulkheads at the enclosure |
+| **throwaway** | the plate, the perfboard pigtails, the pads |
+
+## Change notices Friday needs (whoever does the work sends them, after reading back)
+
+- **Per host, after it is rebuilt:**
+  - the topology as built, with the photo reference;
+  - R_PPS, R_COMB and the antenna-side pad as measured;
+  - pins read back and the watermark proven (`require_signals`).
+- **MadHat:** the EXTINT arm step; the foam disturbance time; era D starts.
+- **TimeHat:** the SDP0/SDP3 roles, the 1 PPS alignment result, and whatever PePPAR-Fix needs told.
