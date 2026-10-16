@@ -67,7 +67,7 @@ dongles, common view). Written 2026-10-16. Marks: [M] measured, [D] derived, [A]
   and tack it.
 
 **Antennas** (Survey):
-- **DB8e**, both halves combined, on the Willis/Hancock heading. This is standing configuration B: separate antennas,
+- **DB8e**, both halves combined, aimed at the main co-sited towers. This is standing configuration B: separate antennas,
   which is realistic and also answers whether the ~20 ns wander is per-antenna.
 - **The VOR dipole** for the VHF arms: FM 19 kHz, VOR, NOAA 162.55.
 - Check ADC peak on the DB8e leg. DB4e0 indoors carried FM +25 dB and VHF ch8 +15 dB above the Mornixol [M]. Fit an
