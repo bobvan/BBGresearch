@@ -28,7 +28,7 @@ is at those values: PPS pad 3 dB, comb pad 13 dB, resistive combiners, watermark
 My own attribution argument for deferring the buffer applies to the tee too. Its EXTINT step and its effect on the
 1 Hz step are only measurable as a one-variable change. So:
 - **MadHat, Friday:** the plate, the header pigtail and captive coax, at today's values (the *Friday* diagram below).
-- **MadHat, ~Mon 10-20:** the tee box, as one module swap, then a ≥ 24 h fold.
+- **MadHat, ~Mon 10-19:** the tee box, as one module swap, then a ≥ 24 h fold.
 - **The buffer:** its own change after that.
 - **TimeHat:** the tee from day one; there is no characterization there worth preserving.
 
@@ -168,7 +168,7 @@ run behaves like a resonator unless the source end is terminated:
                                                 └─ module OUT ══ jumper ══ Wilkinson #1 ─ NANO1 / BBG2
 ```
 
-**Monday ~10-20 (the tee, swapped in for the module):**
+**Monday ~10-19 (the tee, swapped in for the module):**
 
 ```
   I210-T1 6-pin header (RJ45 to the left)
