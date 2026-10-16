@@ -105,7 +105,13 @@ dongles, common view). Written 2026-10-16. Marks: [M] measured, [D] derived, [A]
     the pad. On a strong feed, 13 dB is likely fine [A]; that failed only on 10-05's ~10 dB weaker indoor feed.
   - **Pass line (Survey, the tie owner): ≥ 40 dB per line in 2 s COHERENT integration (Hann, ENBW ~0.75 Hz), on ≥ 10
     lines, after notching the pilot and the strongest ATSC energy.** That is ≈ 9 dB in a 1 kHz Welch RBW. The two
-    differ by 31 dB, so always say which. MadHat adds +4 dB for Monday's tee; TimeHat doesn't.
+    differ by 31 dB, so always say which. MadHat adds +4 dB for Monday's tee: ≥ 44 dB (≈ 13 dB at 1 kHz) on today's
+    network. TimeHat: ≥ 40 dB through its tee. 26-40 dB means "works, no gain": < 5 ns, no better than today's HF tie.
+    - **Order:** use ONE fixed PM order m*, the strongest at the tune, for every harmonic, and record it with adj. Never
+      sum orders for timing, because they carry different phases. If m* sits near a zero of J_m*, use the next order,
+      and re-check m* after any change in adj regime (Survey).
+    - **Scope:** step (b) runs into a 50 Ω load, so no ATSC is present. With the antenna on, the same SNR must hold after
+      the notch, and the comb must not raise the ADC peak.
     - Why 40: σ_τ ≈ 10^(−SNR/20) / (2π · f_rms · √N), with f_rms ≈ 0.5 MHz. With N = 10, < 5 ns needs ~26 dB and < 1 ns
       needs ~40 dB. The HF tie already leaves 5-12 ns per tie, so a UHF tie must aim at ~1 ns or it buys nothing [D].
     - It is necessary, not sufficient. The HF tie is already systematics-limited (SNR predicts ~0.02 ns, chunk scatter
