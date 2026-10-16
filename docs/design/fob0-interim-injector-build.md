@@ -102,6 +102,58 @@ them now; the drop-in is gated on parts.
 - **Build two tee boxes plus a spare.** The spare can be swapped in when one is in doubt, which costs one change notice
   instead of a debugging session.
 
+## The comb at UHF on the continuous legs (added 2026-10-16, the lead's plan change `1f1632b`)
+
+The plan now needs the watermark visible at **ch33, ~585 MHz**, on both continuous legs: BBG2 on MadHat and BBG1 on
+TimeHat. Then each continuous stream ties to its PHC in place, without HF-epoch retunes. That is Survey's run5
+result: the 7–17 ns per-tie residual is the limit. The question for this page: does the tee's comb path deliver
+enough at 585 MHz, or does UHF need its own path?
+
+**The R–C path is broadband, so it is not what limits UHF [D].**
+- The C is a short at 585 MHz. A 10 nF C0G is past its self-resonance there and looks like ~0.5–1 nH, i.e. a few Ω,
+  against 1 kΩ.
+- The 1 kΩ resistor's ~0.05 pF of parasitic is several kΩ in parallel with it.
+- So the tee couples the comb at the same ratio from HF to UHF, about **−4 dB against today's network** (level budget,
+  `bench-watermark-buffer.md`). The UHF level then depends on two things before the tee:
+  - **The source's edge.** At n ≈ 18,300 the line sits far above the i210 pin's edge corner, ~1/(π·t_r) ≈ 150–300 MHz
+    for 1–2 ns edges [A], so it is falling an extra 20 dB/decade. The buffer's ~1 ns edges should help there [A,
+    scope it].
+  - **The PEROUT sawtooth.** At 585 MHz, M ≈ n·32 kHz·8 ns ≈ 4.7, so each line's energy is spread over several
+    sideband orders. That is known physics, and the reason a UHF comb fit needs its sideband model (CLAUDE.md, the f_m
+    row).
+- **So whether the tee is usable at 585 MHz turns on one measurement: BBG2's comb margin at ch33 today.** If it has
+  ≥ 4 dB of margin over the "usable" threshold Survey's tie needs, the tee is fine as drawn. If it does not, use the UHF
+  branch below. NANO1 seeing the comb "too strongly" at gain 40.2 is encouraging but is a different receiver and gain.
+
+**The coax between the SDP and the tee is the part that can shape UHF.** The tee input is ~1 kΩ, nearly an open, so the
+run behaves like a resonator unless the source end is terminated:
+- **MadHat Monday, with 47 Ω at the pin:** the line is matched at the source, and the response is flat whatever the
+  length [D]. Friday, with the 0 Ω links, it is unterminated, as today's wire was.
+- **TimeHat (no source resistor):** the run gives up to about +6 dB of ripple at its odd quarter-wave frequencies [D,
+  assuming ~25 Ω pin source impedance]. RG-316 at VF ≈ 0.695 gives λ ≈ 35.6 cm at 585 MHz.
+  - **Cut TimeHat's SDP0 jumper to ≈ 18 cm (a half-wave at 585 MHz) or 36 cm.** That puts ch33 near the flat unity
+    point.
+  - **Avoid ≈ 9 cm and ≈ 27 cm (quarter-waves).** There the level peaks, and it moves the most with flexing and
+    temperature, which is exactly what the plate is meant to stop.
+
+**If UHF needs more, add a UHF branch on the comb tap only [D].**
+- Fit **R_UHF 220 Ω in series with C_UHF 2.2 pF C0G**, in parallel with R_COMB/C_COMB. Its corner is ~230 MHz with the
+  source and line.
+- At 585 MHz it raises the comb ≈ +11 dB. At 30 MHz it adds about +2.5 dB, at 10 MHz about +1 dB, and at MF almost
+  nothing. So the HF comb, already hot, barely moves.
+- It costs ≈ 0.7 dB of antenna-path loss at UHF, from the extra shunt.
+- **Put its footprints on both tee boxes, unpopulated.** Fit it only if BBG1 or BBG2 measures short.
+- **The ADC-peak bound is in-band.** In tuner mode at 585 MHz only the ~2.4 MHz around the tune reaches the ADC, so
+  Caleb's ≤ ~10 % applies to the in-band comb lines, which is what this branch raises. Check it after fitting.
+- ⚠ **Never add a UHF branch to the PPS tap.** Lowering the PPS tap's impedance at UHF raises κ exactly in the band
+  where the 1 Hz code step lives, which undoes the isolation the tee exists for. The comb branch does not have that
+  problem: the comb toggles at 32 kHz and puts no 1 Hz state on the line.
+
+**For the injector board:** the same answer carries forward.
+- A broadband resistive tap plus an optional UHF pre-emphasis branch on the comb, sized from Friday's measured UHF
+  margin.
+- A source-terminated driver, so line length cannot shape the response.
+
 ## MadHat (i210, I210-T1 card)
 
 **Friday (today's values, mechanics only):**
