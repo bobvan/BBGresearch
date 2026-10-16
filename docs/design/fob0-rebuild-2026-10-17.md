@@ -1,0 +1,167 @@
+# FoB0 rebuild, Friday 2026-10-17: the plan
+
+*Lead: BBGresearch, folding three halves: Hardy (injector hardware,
+[fob0-interim-injector-build.md](fob0-interim-injector-build.md)), Caleb (levels and calibration), Survey (antennas,
+dongles, common view). Written 2026-10-16. Marks: [M] measured, [D] derived, [A] assumed.*
+
+## What Bob asked for
+
+1. **PiFace** running again.
+2. **MadHat's comb generation and injection rebuilt robustly**, so other bench work doesn't bump it. Eras A/B/C on
+   MadHat each came from re-dressing or a cleaning crew [M].
+3. **TimeHat as a BBG clock with no GNSS**, with all the dongles and SoOP it can use, to test time transfer to clocks
+   that never have GNSS.
+
+## Decisions Bob needs to make before Friday
+
+| # | question | recommendation |
+|---|---|---|
+| 1 | Which dongles are on the shelf and working? On the bus now: MadHat NANO1 + BBG2, TimeHat BBG1, NewHat BBG0 (FoB1). | TimeHat needs 2-3. BBG3 and the R820T are the candidates, then NESDR1. |
+| 2 | PiFace's role: GNSS reference, another BBG clock, or back to PePPAR? Its last record is undervoltage on GPIO power. | Power it from the 5 V 5 A supply first. The role is Bob's call. |
+| 3 | TimeHat goes to **daemon mode**: bbgld owns the i226 PHC, PePPAR-Fix's ptp4l (serverOnly, free_running, running now) stops, and the SDPs get our roles. | Yes. The lead tells peppar-fix-30 once Bob confirms. The handback stays "all SDPs NONE". |
+| 4 | Is MadHat's injection rebuilt to the **same electrical values** (Caleb) or the **passive tee** (Hardy)? | **Same values on MadHat Friday, the tee on TimeHat from day one, and the tee on MadHat ~3 days later as its own change.** See below. |
+| 5 | Are the buffer parts (SN74LVC2G17/1G17, the LDO, SOT-23 breakouts) on hand? | If not, order now. The buffer is a later drop-in, not Friday. |
+| 6 | DB8e indoors or outdoors? | Either works for the first week. Record its location type and feedline length. |
+
+## The one disagreement, and how it's resolved (item 4)
+
+- **Caleb:** rebuild to the same electrical values (PPS pad 3 dB, comb pad 13 dB, resistive combiner, watermark before
+  Wilkinson #1) and change only the mechanics. Every level, δ and inter-dongle agreement on record is at those values [M].
+- **Hardy:** Friday is a new era anyway, so build the passive tee now. Each SDP gets its own series R and C onto the
+  line, with no pads and no shared combiner node. It removes SDP0's DC load step, a candidate for the 1 Hz code step.
+- **Resolution:** both are right about different things. The tee's effects are things we want to MEASURE: the EXTINT
+  arm step when SDP0's load goes, and the change in the 1 Hz step. They are only attributable as a one-variable change,
+  by the same argument Hardy makes for the buffer. So:
+  - **MadHat Friday:** the new plate and coax pigtails, at today's electrical values. Fingerprint it (below).
+  - **TimeHat Friday:** the tee from day one. TimeHat has no characterization worth preserving: its RF path changed
+    unannounced after 10-08 [M].
+  - **MadHat ~Mon 10-20:** swap to the tee box, one captive SMA change, then a ≥ 24 h before/after fold.
+  - **Buffer later:** its own change after that.
+  - The cost is one extra MadHat visit, which Bob can make (unlike NewHat).
+
+## MadHat (FoB0, GNSS-referenced), Friday
+
+- **Mechanics** (Hardy's page, *MadHat* and *Mechanical*):
+  - A keyed, glued housing on I210-T1 header pins 1-4, never 5 or 6.
+  - A pigtail board with 47 Ω at the pin end, then captive RG-316 ≤ 30 cm. This replaces the ~150 cm of wire, the
+    prime suspect for the dressing-dependent levels (Caleb [A]).
+  - One plate carrying the pads, the watermark combiner, the antenna combiner and Wilkinson #1. Everything screwed or
+    clamped, no free SMA chain longer than two parts, SMAs torqued.
+- **Electrics:** unchanged. PPS 3 dB, comb 13 dB, resistive, watermark joins BEFORE Wilkinson #1. That's what made two
+  dongles agree to 0.8 ns in the wander test [M].
+- **SDP0 and SDP1 driven from first power-on.** Never func=NONE (RULE 2).
+- **The foam comes off for header work.** Put it back, log the time, and expect ~1 h of crystal re-settle.
+- **Antenna and dongles as now:** Mornixol (roof) → injection → Wilkinson #1 → NANO1 (bbgld survey: pn511 ×3 and the
+  watermark proofs) and BBG2 (continuous ch33, contobs).
+
+## TimeHat (FoB0, never GNSS), Friday
+
+**Hardware:**
+- The **tee box** (Hardy).
+- **Comb on SDP0**, the HAT's SMA, at 32 kHz as now: proven, 25/25 lines on 10-06 [M].
+- **PPS on SDP3**, the U.FL, only after a loopback into SDP1 ("Input" SMA) as EXTTS shows it lands on the PHC second.
+  - Stock igc puts 1 PPS in frequency mode, off the second (`igc-pps-driver-faults.md`, fault 1).
+  - TimeHat runs 6.12.75 with an igc module from `updates/dkms` [M, 10-16]. That is probably the TimeHAT patch, but
+    the loopback decides.
+- **Nothing hangs on the HAT's connectors.** Use ≤ 20 cm jumpers tied to the plate within 3 cm, and mate the U.FL once
+  and tack it.
+
+**Antennas** (Survey):
+- **DB8e**, both halves combined, on the Willis/Hancock heading. This is standing configuration B: separate antennas,
+  which is realistic and also answers whether the ~20 ns wander is per-antenna.
+- **The VOR dipole** for the VHF arms: FM 19 kHz, VOR, NOAA 162.55.
+- Check ADC peak on the DB8e leg. DB4e0 indoors carried FM +25 dB and VHF ch8 +15 dB above the Mornixol [M]. Fit an
+  FM band-stop if it's needed.
+- There is no MF/HF antenna, so AM and WWV are dropped. NTS gives the integer second.
+
+**Dongles** (Survey): three fit the 1.6 A budget, ~0.9 A.
+- **BBG1, continuous ch33** on DB8e. It's a Blog V3, the same model as BBG2, so the common view is like-for-like.
+- **A survey/epoch dongle** (BBG3 or the R820T) running pn511 ch19/24/33.
+- The VHF arms either get a third dongle on the dipole, or the survey dongle sits on a resistive sum of the DB8e leg
+  and the dipole. A third dongle is cleaner.
+- ch24 does not go on the continuous arm: it switches between two references ~96 ppb apart [M].
+
+**Truth** (Caleb + Survey): TimeHat must never STEER from GNSS, but something must MEASURE it, or nothing scores the
+transfer.
+- GNSSDO+ PPS through a **PPS distribution amp**, NOT another TEE leg, which would change the edge everyone else times.
+  Re-measure MadHat's PPS arms after adding it.
+- It goes into SDP1 (EXTTS) after the loopback check is done. Record the cable length to ~10 cm (0.5 ns).
+- **"Never applied" is structural.** Log the truth through a plain EXTTS logger (`sdpin.py`-style). NOT `bbgad@extts`:
+  that folds into the KF as a bias arm. And NOT bbgld's EXTINT path.
+
+**Software: the long pole, and it is ours, not Friday's.**
+- bbgld today leaves STARTING only on "first valid EXTINT".
+- In HOLDOVER it holds a frequency; it does not steer from SoOP. Steering from SigNetCorr ("remote GNSS") is not
+  implemented.
+- So a never-GNSS bbgld needs, in order:
+  - **(i) Measure-only first, no new code** [D, check before Friday]:
+    - Run TimeHat in **CALIBRATING** for a long policy window: the PHC free-runs, EXTINT is measured but not
+      applied, and survey_weight is 1, so the captures run.
+    - Score the KF's estimate against the truth logger, like the campaign's shadows.
+    - Check first: that the KF does not fold EXTINT in CALIBRATING. If it does, the estimate is GNSS-aided, and
+      (i) needs that switched off.
+  - **(ii) A no-GNSS start:** NTS initial time, ms-level, then SoOP.
+  - **(iii) Steering from the KF with SigNetCorr in**, via `bbgad@exchange-in` → `observe_tx`. This is the real
+    remote-GNSS clock.
+  - **(iv) bbgnd off the 240 s solve cadence** (Bob, 10-16): event-driven, or at least at the fastest clock's cadence.
+- Friday's hardware is useful from (i) on.
+
+## Common view and the zero-baseline test (later, not Friday)
+
+- **Zero baseline:** TimeHat on a leg of the Mornixol feed, beside MadHat. Geometry and wander cancel, so it calibrates
+  the chain-delay difference (Caleb's test order: zero baseline before separate antennas). It needs:
+  - the split BEFORE either watermark, with each clock injecting on its own leg;
+  - more isolation than one Wilkinson gives: 5.7 dB at 100 MHz, 25.6 at 519 [M];
+  - **different comb frequencies per host** (e.g. 32 vs 25 kHz, both realizable), so every fit names its PHC. Prove
+    the other clock's comb is ≥ 20 dB down at each dongle.
+  - The comb-frequency choice is Caleb's, made before the session.
+- **Survey's three-leg version** (MadHat BBG2 on the Mornixol; TimeHat BBG3 on a Mornixol leg; TimeHat BBG1 on the
+  DB8e) does both tests at once, at the cost of one more dongle.
+
+## Recorded at build time (Caleb). This is the fingerprint every later bump is detected against.
+
+- **Pads measured additively,** never by removal: add a known pad and require ~10 dB per 10 dB on the comb. Label each
+  pad with its MEASURED value (09-26: 30 + 2 was fitted where 1 + 2 was believed).
+- **Every cable:** type, impedance, measured length, photo. The feedlines to ~10 cm, with a velocity factor or a TDR
+  reading. MadHat's ~14 m (75 Ω) is the uncalibrated segment upstream of the watermark.
+- **Receiver map:** serial → leg → host → USB port, read back. Pin dump plus `adj`. `codedrift`.
+- **Per dongle, in order:**
+  - (a) 50 Ω load, watermark off;
+  - (b) 50 Ω load, watermark on, at 10 MHz / 162.55 / ~519 MHz: the reference fingerprint;
+  - (c) antenna on.
+- **Levels:** "same as 09-26, verified" on MadHat. Bounds for any later change:
+  - comb line SNR ≥ 28 dB;
+  - comb ≤ ~10 % of ADC peak at VHF/UHF [A];
+  - comb pad ≤ 13 dB (δ);
+  - any level reduction is ONE labelled step attenuator after the combiner;
+  - PPS ≥ 20σ, never pad 0.
+- **No campaign until (a)-(c) are done** on both hosts.
+
+## Order of work on Friday
+
+1. **Hive:** change notice that the bench is going down. bbgld stays up on MadHat, but its data is flagged.
+2. **MadHat:**
+   - plate and pigtails at the same values;
+   - foam back on;
+   - fingerprints (a)-(c);
+   - change notice opening era D.
+3. **TimeHat:**
+   - the lead or Caleb stops ptp4l (after decision 3), arms the comb (SDP0) and the PPS (SDP3);
+   - loopback check;
+   - the truth PPS, after the distribution amp is in;
+   - re-measure MadHat's PPS arms;
+   - tee, antennas, dongles;
+   - fingerprints;
+   - change notice.
+4. **PiFace:** power, boot, role.
+5. **Afterwards, remote:** start TimeHat in CALIBRATING (measure-only). Survey pre-registers the first TimeHat common-view
+   result.
+
+## Change notices Friday will need
+
+- MadHat injection rebuild: a new era for every MadHat RF characterization.
+- TimeHat daemon mode, pins and RF chain.
+- The PPS distribution amp on the GNSSDO+ (it touches everyone's EXTINT arm).
+- DB8e location and feedline.
+- Dongle-to-leg map by serial.
+- PiFace's role.
