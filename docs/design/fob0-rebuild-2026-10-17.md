@@ -124,9 +124,10 @@ transfer.
   - the split BEFORE either watermark, with each clock injecting on its own leg;
   - more isolation than one Wilkinson gives: 5.7 dB at 100 MHz, 25.6 at 519 [M];
   - **different comb frequencies per host**, so every fit names its PHC. **Caleb: 31.25 kHz on TimeHat** (period
-    32,000 ns, divides 1 s; tick-clean at adj = 0, so record adj beside every TimeHat f_m). Odd lines of 32 kHz and
-    31.25 kHz coincide only every 8 MHz, against every 1.6 MHz for 32 vs 25 kHz, so the fits can mask a short known
-    list. Confirm i226 realizability first: `comb_arm_guard` is i210-derived. Prove the other clock's comb is ≥ 20 dB
+    32,000 ns, divides 1 s; tick-clean at adj = 0, so record adj beside every TimeHat f_m). Odd-odd coincidences never
+    happen for either pairing. A 32 kHz odd line meets the other comb's EVEN line at 4 MHz × odd (every 8 MHz) for
+    31.25 kHz, against 0.8 MHz × odd (every 1.6 MHz) for 25 kHz. That matters only at VHF/UHF, where the evens are
+    within ~1-16 dB of the odds, and the fits can mask the short known list (Caleb + lead). Confirm i226 realizability first: `comb_arm_guard` is i210-derived. Prove the other clock's comb is ≥ 20 dB
     down at each dongle.
   - **Schedule it after MadHat's tee swap,** so both legs have like injection (Caleb).
 - **Survey's three-leg version** (MadHat BBG2 on the Mornixol; TimeHat BBG3 on a Mornixol leg; TimeHat BBG1 on the
