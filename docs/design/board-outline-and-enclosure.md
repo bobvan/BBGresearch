@@ -335,9 +335,13 @@ Marks: **[D]** derived, **[A]** assumed (part data from memory, check before fab
   sensor's offset and gain in place. Resolution follows from the frequency to be predicted (≈ 0.3–1 ppb, the
   σ_y ≤ 3e-10 target), with the sizing in field requirement 1 above. For a TCXO it is 10–50 m°C, and a **TMP117
   (±0.1 °C, 7.8 m°C LSB, ~$3–4) has margin**; for a bare crystal it is 1–4 m°C.
-- **Match the heights, then bridge them with a copper slab** (Bob). A 3225-class TCXO is ~0.8–1.0 mm tall and the
+- **Bridge them with a copper slab** (Bob). A 3225-class TCXO is ~0.8–1.0 mm tall and the
   TMP117's WSON-6 2×2 mm is ~0.8 mm [A], so a pair within ~0.2 mm is realistic. A small copper slab rests across
   both tops and joins them thermally.
+  - **Amended 2026-10-16 (Bob): the heights need not match exactly.** The gap pad below takes up the difference, so
+    matched heights are a convenience, not a requirement. Choose a pad thick enough that the mismatch sits inside
+    its compression range. The thinner side gets slightly lower thermal resistance, but both parts still sit on the
+    same slab, so that is a small difference in lag, which the heater-step test measures.
   - **Use a soft thermal gap pad, not paste alone, between the slab and the parts** [D]. A pad absorbs the height
     mismatch, and it **puts no clamping force on the oscillator**. Quartz is stress-sensitive: a slab pressed onto
     the package can shift its frequency, and the force relaxing over time would look like aging. The slab must be
