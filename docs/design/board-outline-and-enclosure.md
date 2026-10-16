@@ -127,7 +127,8 @@ wander, Caleb's 35–43 ns/ppb puts the crystal's holdover term at ~150 ns, belo
 even a plain NIC crystal, shielded from the airflow, sits below the knee. Shielding the TCXO is worth as much as
 its grade.
 In a 15 min holdover window NewHat's held PHC oscillated about ±120 ppb (r −0.80) and the broadcast-only
-estimate was 8.5 µs off at 5 min. That alone breaks the HAT's ≤ 32 ppb per 240 s bound by ~4×. So the
+estimate was 8.5 µs off at 5 min. That alone breaks the HAT's ≤ 32 ppb per 240 s bound by ~4× *(stale yardstick, restated 2026-10-16 in HAT item 2:
+inside the 30 s survival bound, ~400× over the 3e-10 accuracy bound; the requirements below stand)*. So the
 speculation above was right in kind and the confound is the fan's ON/OFF, not only its speed. Requirements:
 - **fixed fan duty** (or fan off, if the thermal budget allows; a sealed box gains nothing from bulk flow);
 - **TCXO out of the fan's direct airflow**, ideally under a small cover or in a still-air pocket;

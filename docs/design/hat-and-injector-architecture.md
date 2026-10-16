@@ -88,6 +88,33 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
      and free-running; at 32 kHz adj = 0 still dithers (f_m = 8 kHz).
    - **Hold frequency under load: ≤ 32 ppb change per 240 s session interval while capturing, design target ≤ 10 ppb**
      (added 2026-10-11, from the lead's time-transfer campaign).
+     - ⚠ **RESTATED 2026-10-16 (Bob, via the lead): the 240 s denominator is stale.** It came from the 240 s pn511
+       cadence of 10-10/11. The cadence went to **30 s** on 10-11, the same day this item was written
+       (`oscillator-need-and-the-soop-floor.md`, 3-arm mean at 30 s from 20:20Z). Hardy repeated the 240 s figure to
+       Bob on 10-16 without catching it. The original text below is kept; every comparison against "32 ppb per 240 s"
+       is superseded by the three points here.
+       1. **Survival, against the real observation gap [D].** The half-cell derivation stands: the clock must not
+          wander more than ±7.8 µs, unpredicted, between two observations, or the next one is unwrapped into the wrong
+          15.6 µs cell. The limit is `7.8 µs / T_gap`:
+          - **30 s cadence (today):** ≈ **260 ppb** per 30 s, target ~85 ppb at the same 3× margin.
+          - **Continuous observation in production** (`continuous-observation.md`): only real gaps count, which are
+            retunes, restarts and a joint GNSS + SoOP loss. Retunes and restarts are seconds, so the bound is ppm-scale
+            there and does not bind.
+          - **A joint GNSS + SoOP loss** is plain holdover. The cell survives while the unpredicted walk stays under
+            7.8 µs: ~13 min at 10 ppb of unpredicted frequency error, ~2.2 h at 1 ppb [D].
+       2. **The binding oscillator requirement is accuracy: σ_y ≤ 3e-10 over 30–300 s** (the next item, from
+          `oscillator-need-and-the-soop-floor.md`). At a 30 s gap the survival bound (2.6e-7) is roughly 900× looser.
+          That ratio compares a maximum change with an Allan deviation, so read it as an order of magnitude. It was
+          ~100× against the stale 32 ppb. The accuracy bound is what sizes the TCXO and the thermal island.
+       3. **Hold frequency under load stays a requirement in its own right, scored against the accuracy bound [D].**
+          A load step heats the crystal, which gives a frequency ramp. A linear drift D gives σ_y(τ) ≈ D·τ/√2, so
+          σ_y ≤ 3e-10 needs, while a ramp lasts:
+          - **D ≤ 1.4e-11/s at τ = 30 s**, i.e. ≤ 0.42 ppb per 30 s;
+          - **D ≤ 1.4e-12/s at τ = 300 s**, i.e. ≤ 0.85 ppb per 10 min.
+
+          At an assumed TCXO local slope of 10 ppb/°C [A, until a part is chosen], the 300 s figure is ≤ ~0.085 °C
+          per 10 min at the TCXO under a load step. The TMP117's 7.8 m°C LSB resolves that ~10×. The re-scored
+          load-step numbers and acceptance test are in the 2026-10-16 amendments below.
      - **Measured [M]:** on NewHat, the NIC crystal's frequency follows the 240 s capture/processing cycle:
        - 27.2 ppb pk-pk folded on the session period;
        - 86 moves of more than 30 ppb within 60 s in 4.3 h, the largest 112 ppb.
@@ -104,7 +131,7 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
        | MadHat | 43.6 ppb | 172 ppb | 272 ppb |
        | NewHat | 22.5 ppb | 70 ppb | 80 ppb |
 
-       So MadHat misses ≤ 32 ppb per 240 s in ordinary locked operation, about 1.4× at rms and 5× at p99. The
+       So MadHat misses ≤ 32 ppb per 240 s *(stale yardstick, see the 2026-10-16 restatement; the table stands)* in ordinary locked operation, about 1.4× at rms and 5× at p99. The
        "MadHat 4.9 ppb, no such moves" line above was a 3.0 h folded pk-pk, a different statistic over a shorter span.
        It shows no 240 s periodicity on MadHat; it does not show a quiet crystal.
        - **MadHat in holdover (oo-mh-1, 14:59:47–15:59:47Z, applied frequency held at the 300 s mean, entered at phase
@@ -167,6 +194,8 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
          - **prefer an analog-compensated TCXO.** A digitally compensated part updates its correction in discrete
            steps, a ppb-scale jump on each temperature-table update [A, check per datasheet]; if a DCTCXO is used,
            its step size and update rate must be known and below the 32 ppb / 240 s bound with margin;
+           *(re-scored 2026-10-16: the yardstick is the accuracy bound. A step Δy gives σ_y of order Δy/√2 at τ
+           above the update interval, so steps must be well under 1 ppb and should be screened against 3e-10)*
          - ask for a frequency-perturbation or micro-jump figure; most datasheets omit it, so the item-2
            acceptance test (count of 60 s moves > 30 ppb) is the screen of record.
        - **Servo bound (the lead, same data) [D, simulated and calibrated against the live loop]:** a 2nd-order
@@ -182,6 +211,8 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
        wide-range temperature curve. But the residual local slope can still be tens of ppb/°C, and supply pushing of
        order 0.1 ppm per 5 % VDD is ~20 ppb per 1 %. So the board still has to keep both off it:
        - **Thermal:** a temperature step at the TCXO of no more than ~0.2–0.5 °C per 240 s under the capture cycle.
+         *(Re-scored 2026-10-16: the accuracy bound sets it, ≤ ~0.085 °C per 10 min at 10 ppb/°C [A]; see the
+         restatement above.)*
          That means the TCXO is away from the Pi's SoC, the dongles and the DC/DC (mechanical list below). It gets a
          thermal relief cut or slot in the copper around it, and sits under the TMP117 so the temperature is recorded
          beside the frequency.
@@ -191,6 +222,11 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
        frequency on t mod 240 s and count moves of more than 30 ppb within 60 s. Do it on the assembled HAT, in the
        enclosure, with captures and the pn511 fold running.
        - Accept: **≤ 10 ppb pk-pk folded** and **no 60 s move above 32 ppb**.
+       - ⚠ **Re-scored 2026-10-16:** fold on the **real capture cadence** (30 s today, none under continuous
+         observation), not 240 s. Add a **one-core and an all-core load step**, fan fixed, with the TMP117 logged.
+         Accept on **σ_y ≤ 3e-10 over 30–300 s**, through the steps as well as in steady capture. Keep the count of
+         60 s moves as a jump screen, thresholded from the accuracy bound (sub-ppb) instead of 32 ppb. The
+         constructed failure drives the heater at the capture cadence and in a core-step shape; the test must see both.
        - **Constructed failure first:** run the same test with the TCXO deliberately heated in step with the capture
          cycle (the DNP heater pad driven from the capture start). The fold must show it. A test that cannot see an
          imposed 240 s thermal cycle cannot clear the board.
@@ -202,7 +238,8 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
        Applied frequency follows it with the fan leading by ~30 s: NewHat r −0.74, **−142 ppb** fan-on minus fan-off;
        MadHat r −0.50, **−25 ppb**. These are *applied* frequency, so the negative sign means fan ON makes the crystal run
        **faster** (sign convention in `board-outline-and-enclosure.md`). In holdover NewHat's held PHC swung ±120 ppb with it, which put the
-       broadcast-only estimate 8.5 µs off at 5 min. That is ~4× the 32 ppb bound on its own.
+       broadcast-only estimate 8.5 µs off at 5 min. That is ~4× the 32 ppb bound on its own. *(Re-scored 2026-10-16:
+       ±120 ppb is inside the 30 s survival bound; against the accuracy bound it is ~400× over. The fix stands.)*
        - **Fix on the HAT:** fixed fan duty; TCXO out of the fan's airflow; fan state logged beside frequency
          (`board-outline-and-enclosure.md`, amended the same day).
        - **A possible reconciliation [D, unverified]:** NewHat's 240 s fold may be load acting *through* the fan
@@ -220,16 +257,24 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
          its 10-min change in its first 240 s. So **one core stepping on moves this bare crystal ≥ 30 ppb in one session
          interval**: at the 32 ppb bound by itself, and 3× the 10 ppb target. A pn511 fold that starts and stops is
          exactly such a step.
+         - ⚠ **Re-scored 2026-10-16 (same day): the 240 s yardstick is stale** (restatement at the top of this item).
+           The initial slope is at least 75 ppb / 600 s ≈ 1.25e-10/s. **Survival:** ≥ 3.75 ppb per 30 s, far inside
+           260 ppb, so a core step does not threaten the cell. **Accuracy:** σ_y ≈ D·τ/√2 gives ≥ 2.7e-9 at 30 s
+           and ≥ 2.7e-8 at 300 s while the ramp lasts, i.e. **~9× and ~90× over 3e-10**. The conclusion stands, for
+           the accuracy reason: on this bare crystal a single core step breaks the binding requirement.
        - **For the HAT:** the TCXO's lower temperature slope and the thermal island are the protection
          (`board-outline-and-enclosure.md`, *The oscillator thermal island*). The acceptance test should include a
          one-core and an all-core step, with the fan fixed, scored in ppb per 240 s against the TMP117.
+         *(Re-scored 2026-10-16: scored as σ_y over 30–300 s and drift rate against the TMP117, not ppb per 240 s;
+         see the Verification bullet.)*
    - **Stability target, the accuracy bound: σ_y ≤ 3e-10 over 30–300 s, measured in the sealed enclosure under capture
      load** (added 2026-10-11, from the lead's `oscillator-need-and-the-soop-floor.md`, `4a15da3`). **Provisional until
      the 24 h re-measure:** the floor comes from one evening (2.9 h), one pair of clocks and three ATSC 1.0 arms, and a
      longer run may move the knee.
      - **Two bounds, two jobs.** The 32 ppb per 240 s bound above is about *survival*: staying inside the ±7.8 µs
        half-cell so the broadcast arms are usable at all. This one is about *accuracy* once they are, and it is ~100×
-       tighter.
+       tighter. *(2026-10-16: at the real 30 s cadence the survival bound is ~260 ppb, so this one is ~900× tighter
+       and is the binding oscillator requirement.)*
      - **Why 3e-10 [D, from that page]:** in a GNSS outage, the clock's error is the larger of the oscillator's walk
        between observations (≈ σ_y × 30 s) and the common-view SoOP floor, 15–17 ns [M]. The knee is σ_y ≈ 1e-10.
        Getting under ~3e-10 is worth ~20 ns; going below 1e-10 buys almost nothing, so OCXO or Rb stays off the roof.

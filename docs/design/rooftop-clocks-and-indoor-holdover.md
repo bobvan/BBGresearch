@@ -38,8 +38,12 @@ a separate indoor box. Whether the charter should name that box is the lead's ca
    change of **≤ 32 ppb per 240 s session interval under capture load, design target ≤ 10 ppb**. That is what keeps the
    broadcast arms inside the ±7.8 µs half-cell between sessions. A TCXO class meets it if the board keeps heat and
    supply noise off the part. No OCXO or Rb on the roof.
+   - ⚠ **Restated 2026-10-16 (Bob):** the 240 s denominator was stale; the cadence is 30 s, so survival is ~260 ppb
+     per 30 s, and under continuous observation it applies only to real gaps. **The number that sizes the rooftop
+     oscillator is the accuracy bound, σ_y ≤ 3e-10 over 30–300 s** (HAT item 2, restatement).
 2. **On a roof, what matters is the rate of temperature change, not the range [D].** A TCXO's datasheet stability over
-   −40 to +85 °C covers the range. What breaks the 32 ppb per 240 s bound is a fast temperature *ramp* at the part:
+   −40 to +85 °C covers the range. What breaks the 32 ppb per 240 s bound *(now: the 3e-10 accuracy bound, ≤ ~0.085 °C per
+   10 min at an assumed 10 ppb/°C)* is a fast temperature *ramp* at the part:
    sun on and off the enclosure, a rain squall, wind gusts. Those ramp rates inside a sealed box are **not known [A]**.
    The TMP117 on the TCXO copper records them; the FoB1 attic is the first place to measure them.
    - The acceptance test (HAT item 2) should add a **thermal ramp** at the enclosure, at the worst rate measured in the
