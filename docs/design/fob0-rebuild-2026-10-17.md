@@ -111,6 +111,10 @@ dongles, common view). Written 2026-10-16. Marks: [M] measured, [D] derived, [A]
     - It is necessary, not sufficient. The HF tie is already systematics-limited (SNR predicts ~0.02 ns, chunk scatter
       0.3 ns), and at UHF the lines are M ≈ 4.7 sawtooth sidebands, with the period-2 modulation, sharing the band
       with ATSC.
+  - **No-touch check already run (Caleb, from NANO1's ~10.5k roof-feed sessions since 10-08, comb on, gain 40.2):** ch33
+    folds ~27× over control with ATSC-segment adc_peak median 0.35, so 13 dB is fine on BBG2's leg [D]. **But ch24's
+    adc_peak is 1.000 on nearly every session.** That is the feed, not the comb. So in step (b), measure clip_frac per
+    channel and set a per-channel gain wherever it exceeds ~1e-3.
   - **A visible UHF comb is not yet a good UHF tie.** At n ≈ 18,000 the lines are M-th PM sidebands, and 519 MHz showed
     a period-2 edge modulation. Before a UHF tie replaces the HF-epoch tie, run both on the same captures for a few hours
     and require (UHF tie) − (HF tie) to agree to ≤ 2 ns over ≥ 1 h (Survey; Caleb proposed ≲ 5 ns). This is the real gate.
