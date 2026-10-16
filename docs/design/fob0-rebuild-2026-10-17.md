@@ -103,13 +103,17 @@ dongles, common view). Written 2026-10-16. Marks: [M] measured, [D] derived, [A]
   - **Measure it in fingerprint step (b), per continuous dongle at ch33 and its running gain** (Caleb): the comb's RMS
     share of the ADC, PN511 folded σ, and comb line SNR. Masking is a comb-to-ATSC RATIO at the ADC, not a property of
     the pad. On a strong feed, 13 dB is likely fine [A]; that failed only on 10-05's ~10 dB weaker indoor feed.
-  - **Pass line (provisional; Survey to set it as "which order, at what RBW"):** comb line SNR ≥ 28 dB in the tie's
-    own line definition. MadHat adds +4 dB, because Friday measures today's network and predicts Monday's tee; TimeHat
-    has the tee from day one, so no margin. At 585 MHz each line spreads over ~5 PM orders (M ≈ 4.7), so the HF 28 dB
-    transfers only with the order and the bin width stated (Hardy).
+  - **Pass line (Survey, the tie owner): ≥ 40 dB per line in 2 s COHERENT integration (Hann, ENBW ~0.75 Hz), on ≥ 10
+    lines, after notching the pilot and the strongest ATSC energy.** That is ≈ 9 dB in a 1 kHz Welch RBW. The two
+    differ by 31 dB, so always say which. MadHat adds +4 dB for Monday's tee; TimeHat doesn't.
+    - Why 40: σ_τ ≈ 10^(−SNR/20) / (2π · f_rms · √N), with f_rms ≈ 0.5 MHz. With N = 10, < 5 ns needs ~26 dB and < 1 ns
+      needs ~40 dB. The HF tie already leaves 5-12 ns per tie, so a UHF tie must aim at ~1 ns or it buys nothing [D].
+    - It is necessary, not sufficient. The HF tie is already systematics-limited (SNR predicts ~0.02 ns, chunk scatter
+      0.3 ns), and at UHF the lines are M ≈ 4.7 sawtooth sidebands, with the period-2 modulation, sharing the band
+      with ATSC.
   - **A visible UHF comb is not yet a good UHF tie.** At n ≈ 18,000 the lines are M-th PM sidebands, and 519 MHz showed
     a period-2 edge modulation. Before a UHF tie replaces the HF-epoch tie, run both on the same captures for a few hours
-    and require (UHF tie) − (HF tie) flat to ≲ 5 ns.
+    and require (UHF tie) − (HF tie) to agree to ≤ 2 ns over ≥ 1 h (Survey; Caleb proposed ≲ 5 ns). This is the real gate.
 
 **Truth** (Caleb + Survey): TimeHat must never STEER from GNSS, but something must MEASURE it, or nothing scores the
 transfer.
