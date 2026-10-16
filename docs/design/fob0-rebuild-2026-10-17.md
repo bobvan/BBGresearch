@@ -74,14 +74,17 @@ dongles, common view). Written 2026-10-16. Marks: [M] measured, [D] derived, [A]
 
 **Antennas** (Survey):
 - **DB8e**, both halves combined, aimed at the main co-sited towers. This is standing configuration B: separate antennas,
-  which is realistic and also answers whether the ~20 ns wander is per-antenna.
+  which is realistic. It changes antenna AND host together, so independent wander there means antenna-or-host; only the
+  three-leg version (below) separates the two (Survey).
 - **The VOR dipole** for the VHF arms: FM 19 kHz, VOR, NOAA 162.55.
 - Check ADC peak on the DB8e leg. DB4e0 indoors carried FM +25 dB and VHF ch8 +15 dB above the Mornixol [M]. Fit an
   FM band-stop if it's needed.
 - There is no MF/HF antenna, so AM and WWV are dropped. NTS gives the integer second.
 
 **Dongles** (Survey): three fit the 1.6 A budget, ~0.9 A.
-- **BBG1, continuous ch33** on DB8e. It's a Blog V3, the same model as BBG2, so the common view is like-for-like.
+- **BBG1, continuous ch33** on DB8e. It is BBG0's matched pair (FoB1's continuous dongle), not BBG2's model (an
+  RTL-SDR V3, 2022). So the MadHat-TimeHat chain-delay difference must be calibrated by the zero-baseline test, not
+  assumed equal (Survey, correcting her own earlier note).
 - **A survey/epoch dongle** (BBG3 or the R820T) running pn511 ch19/24/33.
 - The VHF arms either get a third dongle on the dipole, or the survey dongle sits on a resistive sum of the DB8e leg
   and the dipole. A third dongle is cleaner.
@@ -128,7 +131,8 @@ transfer.
     happen for either pairing. A 32 kHz odd line meets the other comb's EVEN line at 4 MHz × odd (every 8 MHz) for
     31.25 kHz, against 0.8 MHz × odd (every 1.6 MHz) for 25 kHz. That matters only at VHF/UHF, where the evens are
     within ~1-16 dB of the odds, and the fits can mask the short known list (Caleb + lead). Confirm i226 realizability first: `comb_arm_guard` is i210-derived. Prove the other clock's comb is ≥ 20 dB
-    down at each dongle.
+    down at each dongle, AND check the other clock's PPS parity there: the PPS picks the cell, so a cross-host PPS
+    could flip a cell choice (Survey).
   - **Schedule it after MadHat's tee swap,** so both legs have like injection (Caleb).
 - **Survey's three-leg version** (MadHat BBG2 on the Mornixol; TimeHat BBG3 on a Mornixol leg; TimeHat BBG1 on the
   DB8e) does both tests at once, at the cost of one more dongle.
