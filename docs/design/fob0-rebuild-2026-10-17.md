@@ -96,6 +96,12 @@ dongles, common view). Written 2026-10-16. Marks: [M] measured, [D] derived, [A]
   observable. MadHat's NANO1 already sees the comb at UHF (too strongly at gain 40.2). BBG2 and BBG1 have to be
   checked, inside the ≤ ~10 % ADC-peak bound. This is option 1 of `continuous-observation.md` *Tying a continuous
   stream to the PHC*.
+  - **Measure it in fingerprint step (b), per continuous dongle at ch33 and its running gain** (Caleb): the comb's RMS
+    share of the ADC, PN511 folded σ, and comb line SNR. Masking is a comb-to-ATSC RATIO at the ADC, not a property of
+    the pad. On a strong feed, 13 dB is likely fine [A]; that failed only on 10-05's ~10 dB weaker indoor feed.
+  - **A visible UHF comb is not yet a good UHF tie.** At n ≈ 18,000 the lines are M-th PM sidebands, and 519 MHz showed
+    a period-2 edge modulation. Before a UHF tie replaces the HF-epoch tie, run both on the same captures for a few hours
+    and require (UHF tie) − (HF tie) flat to ≲ 5 ns.
 
 **Truth** (Caleb + Survey): TimeHat must never STEER from GNSS, but something must MEASURE it, or nothing scores the
 transfer.
