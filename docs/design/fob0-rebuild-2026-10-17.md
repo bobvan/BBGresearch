@@ -69,8 +69,12 @@ dongles, common view). Written 2026-10-16. Marks: [M] measured, [D] derived, [A]
   - Stock igc puts 1 PPS in frequency mode, off the second (`igc-pps-driver-faults.md`, fault 1).
   - TimeHat runs 6.12.75 with an igc module from `updates/dkms` [M, 10-16]. That is probably the TimeHAT patch, but
     the loopback decides.
-- **Nothing hangs on the HAT's connectors.** Use ≤ 20 cm jumpers tied to the plate within 3 cm, and mate the U.FL once
-  and tack it.
+- **Nothing hangs on the HAT's connectors.** Use jumpers tied to the plate within 3 cm, and mate the U.FL once and tack
+  it. **Cut the SDP0 (comb) jumper to ≈ 18 cm or 36 cm of RG-316** (half-waves at 585 MHz), never ≈ 9 or 27 cm. With no
+  source resistor and a ~1 kΩ tee input, odd quarter-waves resonate, up to ~+6 dB and drifting with flexing and
+  temperature (Hardy [D]).
+- **Contingency, DNP on both tee boxes:** a UHF branch on the COMB tap only (220 Ω ‖ 2.2 pF), ≈ +11 dB at 585 MHz, fitted
+  only if the ch33 margin is short. Never on the PPS tap. Re-check ≤ 10 % ADC peak after fitting (Hardy).
 
 **Antennas** (Survey):
 - **DB8e**, both halves combined, aimed at the main co-sited towers. This is standing configuration B: separate antennas,
