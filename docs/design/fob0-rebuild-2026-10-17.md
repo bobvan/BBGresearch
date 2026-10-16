@@ -133,6 +133,11 @@ dongles, common view). Written 2026-10-16. Marks: [M] measured, [D] derived, [A]
     - **The difference also discriminates run5's floor** (lead): both ties sit in one capture against one PHC, so no
       EXTINT or servo term enters. If its sd is ≪ 7-17 ns, run5's unresolved per-tie residual was the TRUTH side (e at
       the ties), not the comb tie.
+    - **But the difference does NOT cancel the retune slip** (Caleb): the two ties sit on different tunes, so it carries
+      any per-retune sample slip (still open: the ~10-15 ns retune closure, the epochslip test). A quiet difference
+      clears both the tie and the slip. A noisy one is split by the HF-epoch closure that brackets the retunes: if the
+      closure is quiet and the difference noisy, the noise is the UHF tie.
+    - **Run it on MadHat first:** its EXTINT has no glitch correction (1 s noise 4-6 ns), so it is the cleaner test.
 
 **Truth** (Caleb + Survey): TimeHat must never STEER from GNSS, but something must MEASURE it, or nothing scores the
 transfer.
