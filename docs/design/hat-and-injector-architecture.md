@@ -556,6 +556,20 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
 2. **Leg filters.** For the L leg, a high-pass plus a pad: Caleb's 10-06 result shows a pad removes the in-band
    compression a cap cannot [M]. The U leg gets a **UHF-only comb branch** at a higher level (field req 4).
    The bbg-injector's 700 MHz low-pass is retired as a default: it clipped the top of UHF.
+   ⚠ *Amended 2026-10-16 (Survey, relaying Bob's antenna change): the U leg's filter is a real requirement, not just
+   an option, but **which filter depends on which arms the leg serves**.* On the new antenna Bob fitted to TimeHat's tinySA
+   (not yet described), FM 90.9 MHz arrives at **−12.6 dBm in 100 kHz**. That drives the tinySA's LNA **~20 dB into
+   compression** [M, Survey, tinySA on that antenna only]. An RTL-SDR's R820T has its LNA at the input, so it is exposed
+   in the same way. The passive parts ahead of it are not: the PE43711 handles this level with a large margin [DS], so the
+   order DSA → filter → tap stands, and the filter only has to protect the dongle. The choice is per leg, by DNP:
+   - **UHF-only leg** (ATSC pilot, PN511): a **UHF high-pass**, corner ~400 MHz. This rejects FM and the VHF TV channels
+     together.
+   - **Leg that also carries VOR (108–118 MHz) or NOAA (162.55 MHz):** an **88–108 MHz FM band-stop**. A high-pass
+     cornered below VOR cannot reject FM, which is only ~2 MHz below it, so here a band-stop is the only choice.
+   - **Leg carrying the FM 19 kHz pilot arm:** no FM filter. Use the antenna-side DSA, and accept that the other arms
+     lose the same dB.
+   The rebuild plan's ADC-peak check on the DB8e leg is the test that decides it per site. The filter must still pass
+   the comb branch at UHF, so fit it **ahead of the tap**, never between the tap and the SDR.
 3. *Amended 2026-10-07: the injector now uses the **PE43711** (9 kHz–6 GHz [DS]; the PE4312 is specified only from 1 MHz, and the MF leg and comb run down to ~530 kHz). It powers up at 31.75 dB in serial mode, including the antenna-side DSAs. See `hw/bbg-injector/REV2-NOTES.md`, rev 2.1. Original text:* **PE4312 on +3.3 V.** VDD is 2.3–5.5 V [DS], so the 3.0 V rail is retired (`hardware-record-review.md` defect 6).
    Its power-up state is 31.5 dB, so the board **fails safe**: the injector cannot blast a receiver before software
    configures it [DS, by the existing page].
