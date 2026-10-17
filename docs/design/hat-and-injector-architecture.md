@@ -477,6 +477,11 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
        F9T counts one rise per second when its wiring is clean. NewHat's 42 % +2 baseline belongs to **NewHat's EXTINT
        wiring**, not to TM2 semantics. That supports the dedicated EXTINT driver as a requirement [D]. The scope check
        on NewHat's line is still the confirming test.
+     - **Interim software workaround on NewHat (Bob's call, the lead, verified 2026-10-17 16:23:41Z):** bbgld's EXTINT
+       glitch delay is pinned at **16.3 ns** in `/etc/bbg/policy.json`, applied in the N TM2 state only. There was no
+       hardware or pin change. It corrects the known double-edge offset on NewHat's wiring and nothing else. **The HAT
+       must not need it [D]:** the acceptance line above requires no −8 ns population, so a HAT build that only
+       passes with a glitch-delay correction has failed acceptance.
      - **Requirement [D]:** bbgld checks **fall − rise = the configured width (500 ms on the i210) within a stated
        tolerance**, every second, and flags any mismatch. The check costs nothing, because TM2 already timestamps both
        edges, and it is what caught these rows (490 ≠ 500 ms). Record the width beside the pin state in the sidecar
