@@ -597,7 +597,7 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
    compression a cap cannot [M]. The U leg gets a **UHF-only comb branch** at a higher level (field req 4).
    The bbg-injector's 700 MHz low-pass is retired as a default: it clipped the top of UHF.
    ⚠ *Amended 2026-10-16 (Survey, relaying Bob's antenna change): the U leg's filter is a real requirement, not just
-   an option, but **which filter depends on which arms the leg serves**.* On the new antenna Bob fitted to TimeHat's tinySA
+   an option, but **which filter depends on which arms the leg serves**.* (⚠ Narrowed the same evening: see Survey's gain sweep below.) On the new antenna Bob fitted to TimeHat's tinySA
    (not yet described), FM arrives at **−12.6 dBm/100 kHz peak at 90.9 MHz** [M, tinySA LNA off], and
    **≈ −12.7 dBm integrated over 88–108 MHz** [D, Survey], so one station dominates the band. Switched on, that level drives the tinySA's LNA **~20 dB into
    compression** [M, Survey, tinySA on that antenna only]. An RTL-SDR's R820T has its LNA at the input, so it is exposed
@@ -615,6 +615,27 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
    (≈ −38.75 dBm), so **the booster runs ~19 dB over its own spec**. A filter on the injector board cannot undo
    intermodulation that a booster has already made. The board's filter protects the dongle, and the site's FM notch
    protects the booster.
+   ⚠ **Narrowed 2026-10-16 evening by Survey's gain sweep [M]: on this feed the board filter is PROTECTION, not a
+   necessity, and the settable DSA is the lever that is needed.**
+   - **Conditions:** BBG1 on CM-3424 output 1, DB8e, no notch, no pad, no watermark. Tuner mode at 2.4 MS/s. Pilot SNR is
+     measured over the in-channel median at 9.16 Hz RBW.
+   - **Weak channel, ch33:**
+
+     | gain (dB) | 0 | 8.7 | 19.7 | 29.7 | 37.2 | 40.2 | 44.5 | 49.6 |
+     |---|---|---|---|---|---|---|---|---|
+     | ADC peak | 0.02 | 0.04 | 0.15 | 0.47 | 0.69 | 0.82 | 1.0 | 0.93 |
+     | pilot SNR (dB) | 32.7 | 42.0 | 46.3 | 46.6 | 45.4 | 41.7 | 37.2 | 34.0 |
+
+     Above ~30 dB of gain the pilot level falls from −25 to −37 dBFS, and lowering the gain restores it. So the
+     desensitization is **gain-dependent, inside the dongle, and not ahead of its gain stage**.
+   - **Strong channels (19/22/24/35):** clean at gain ≤ 19.7 (worst peak 0.73), railing from 29.7 (up to 17 % clipped).
+     Their SNR holds at 46–48 dB, a within-channel ceiling.
+   - **No 6×FM product** was found at 545.4 MHz.
+   - **Operating point:** gain ≤ ~20 dB, or ~10 dB of antenna-side attenuation at ~30.
+   - ⚠ **What this does NOT separate:** whether FM or the strong UHF channels drive the desensitization. Both reach the
+     tuner together, and a UHF high-pass would not help if the strong channels are the cause. The discriminating test:
+     at gain ~30–37, insert an FM band-stop and see whether the ch33 pilot recovers. Until that is run, the antenna-side
+     DSA (decision 1) is the required part, and the leg filter stays a fitted-by-DNP protection.
    The rebuild plan's ADC-peak check on the DB8e leg is the test that decides it per site. The filter must still pass
    the comb branch at UHF, so fit it **ahead of the tap**, never between the tap and the SDR.
 3. *Amended 2026-10-07: the injector now uses the **PE43711** (9 kHz–6 GHz [DS]; the PE4312 is specified only from 1 MHz, and the MF leg and comb run down to ~530 kHz). It powers up at 31.75 dB in serial mode, including the antenna-side DSAs. See `hw/bbg-injector/REV2-NOTES.md`, rev 2.1. Original text:* **PE4312 on +3.3 V.** VDD is 2.3–5.5 V [DS], so the 3.0 V rail is retired (`hardware-record-review.md` defect 6).
