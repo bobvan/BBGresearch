@@ -503,8 +503,20 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
        line (shared ground return, adjacent routing, or a crosstalk path in NewHat's ad-hoc wiring) would put a
        spurious rise there. ⚠ This would correct the *"there is no 10 ms pulse"* in the retraction above: no 10 ms
        pulse on the EXTINT *drive*, but there is one on the module's TP1 output.
-       - **A discriminating test needs no scope [D]:** change TP1's width (RAM only, e.g. to 20 ms). If the stray offset
-         follows it to +20 ms, coupling is confirmed. If it stays at +10 ms, TP1 is cleared. It is a receiver config
+       - **Width-tracking evidence (the lead, 2026-10-18) [M, NewHat TM2 logs]:** strays at **+100 ms** ran 1,100–2,100
+         rows per file until the 10-09 15:06Z RAM write of TP1 from 100 to 10 ms, then never recurred. Strays at exactly
+         **+10.0 ms** appeared from 10-16 09:22Z (13k+ rows). So the stray offset has followed TP1's width once already.
+         That makes TP1 the leading suspect, not yet proven by a scope or a second width step. It does not yet say
+         whether the path is the module's firmware or coupling on the wiring.
+       - **What the record says about NewHat's TP1 wiring [D, bounded].** The FoB1 bring-up plan
+         (`fob1-bringup-checklist.md`) draws **F9T PPS out → i210 SDP2** as an optional EXTTS cross-check. SDP2 has read
+         unarmed (`0 0`) since at least 10-09, so if that wire exists it is a TP1 run ending in an undefined,
+         unterminated input. That is the worst case for edge ringing and crosstalk. Bob's 10-18 confirmation of the FoB1
+         RF chain (via Survey) covers the injector legs and does not mention it either way. The carrier board is not
+         named anywhere in the record. The 10-02 photo shows the module in an aluminium case beside the Pi, and its
+         wiring cannot be read from it. So whether a TP1 wire exists and runs beside EXTINT is a question for Bob.
+       - **A discriminating test needs no scope [D]:** change TP1's width again (RAM only; the lead proposes 7 ms, a value
+         no population has occupied). If the stray offset follows it, coupling is confirmed. If it stays at +10 ms, TP1 is cleared. If TP1 drives nothing, disabling it is then the candidate fix. It is a receiver config
          change, so it needs a change notice and is Bob's call while NewHat is deployed.
        - **Layout requirement for the HAT, whatever the outcome [D]:** route TIMEPULSE/TP2 and EXTINT as separated,
          ground-guarded traces with their own return vias at the module. Do not run them adjacent or in a shared
@@ -600,8 +612,8 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
          stalls themselves remain: the DiskWriter's slowest single job was 23.8 s on MadHat. So the no-blocking-I/O
          rule is what protects timing, and the storage line above is still needed for endurance and write latency.
          One hour is a short sample against gaps that came at 6/h on NewHat. A longer count should confirm it.
-         **Stress check (the lead, 2026-10-18 20:46–20:50Z) [M, NewHat]:** writeback ran 20–36 MB for four minutes,
-         enough to trip the contobs Writeback guard, and EXTINT's largest gap stayed 2.93 s. So with fix 10 in place,
+         **Stress check (the lead, 2026-10-18 20:46–20:50Z) [M, NewHat]:** writeback ran 20–36 MB for five consecutive minutes
+         (31.9, 19.7, 23.7, 36.0, 23.6 MB), enough to trip the contobs Writeback guard, and EXTINT's largest gap stayed 2.93 s. So with fix 10 in place,
          sustained writeback did not reach the discipline path.
    - **Module and power:** a ZED-F9T-class module (DNP indoors), with V_BCKP.
    - **Signal routing:** TIMEPULSE goes to SDP2. EXTINT is driven from the buffered SDP0. Every timing interface is 3.3 V,
