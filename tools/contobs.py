@@ -7,13 +7,19 @@ the pilot carrier cannot be tracked from one segment to the next (a gap can hide
 retune and no gap, and reduces every second live to what the continuous-observation questions need:
 
   fields.jsonl   EVERY PN511 field sync (~41/s): global sample index (sub-sample, windowed-sinc on the complex corr), sigma,
-  + fields.c64   and j0; fields.c64 keeps the 2*KL+1 complex correlation lags from j0, so any estimator can be rerun offline
+  + fields.c64   and j0; fields.c64 keeps the 2*keep_lags+1 complex correlation lags from j0 (v6: +-4), so any estimator can be rerun offline
   edges.jsonl    every PPS edge (2/s, SDP0 is a 50 % square): predicted global index; edges.f32 holds the |x|^2 window
   + edges.f32    of 2*WE samples around it, float32 -- edge timing is done OFFLINE from the windows
-  pilot.c64      the pilot mixed to DC by its MEASURED baseband offset (meta pilot_mix_hz) and averaged over DEC samples: 4 kHz complex64,
-                 contiguous from global sample 0 (Survey: >= 2 kHz keeps the 47 Hz ch24 step unaliased)
+  pilot500.c64   (v6) the pilot mixed to DC by its MEASURED baseband offset (meta pilot_mix_hz), averaged over DEC samples (4 kHz),
+                 then by a phase-continuous INTEGER NCO tracking the residual, then averaged over DEC2: 500 Hz complex64, contiguous
+                 from global sample 0.  Each chunks.jsonl row carries the NCO's exact accumulator at the chunk start (nco_acc) and
+                 its step (nco_step); reconstruct the pilot phase with pilot_phase(), never by unwrapping pilot500.c64 alone.
+                 (v5 wrote pilot.c64 at 4 kHz with no NCO: 2.7 GB/day.  The rename makes an old loader fail loudly.)
+  ties.jsonl     (v6) the PHC tie of every HF epoch, computed live by contobs_tie in a worker process (Survey's tie5)
   chunks.jsonl   one row per CHUNK: global index, host time of its first buffer, ADC peak/rms, processing time, queue depth
-  raw/           one CHUNK of raw uint8 IQ every RAW_EVERY chunks (retain a sample of the raw, always)
+  raw/           one CHUNK of raw uint8 IQ per --raw-every-s of stream (retain a sample of the raw, always)
+  epochs/        the full raw of a SAMPLE of HF epochs (v6: 1 per --epoch-keep-early-s for the first 24 h, then 1 per
+                 --epoch-keep-s), so the live tie rows can be checked against tie5 offline
   meta.json      the operating point read back from the device, pins, tool sha256
 
 THE TIMESTAMP IS IN THE SAMPLES.  There is no host timestamp on an RTL-SDR; global sample index is the time axis, and the
@@ -28,7 +34,7 @@ Holds the radio's lock (radiolock) for the whole run; touches NO pin (read-only 
   contobs.py --selftest
 Stop: SIGTERM/SIGINT, or touch <out>/STOP.
 """
-import argparse, ctypes, hashlib, json, os, queue, signal, sys, threading, time
+import argparse, ctypes, hashlib, json, os, queue, shutil, signal, sys, threading, time
 import numpy as np
 sys.path.insert(0, os.path.expanduser("~/tools")); sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pn511_core as P
@@ -42,13 +48,23 @@ NF = 1 << 21                    # correlation FFT length >= CHUNK + OV + len(ref
 DEC = 512                       # pilot decimation: 4 kHz (run5; at 2 kHz a -3.3 ppm dongle put the pilot on the boxcar's first null -- Survey)
 W = 64                          # field search half-window, samples (31 us)
 EX = 6                          # lags either side of the peak excluded from the field's noise estimate
-KL = 8                          # complex correlation lags kept either side of each field peak (fields.c64)
 CAND_FRAC, CAND_SPAN = 0.3, 3    # path candidates: local maxima >= 0.3 of the top within +-3 lags (Survey's reclass rule)
 FAR, FAR_RUN = 1.0, 20           # samples off the prediction; that many in a row = a whole-train delay step
 HF_FC, HF_GAIN = 30.048e6, 19.7  # the epoch tune (bbgld's, where comb and PPS are strong on every dongle here)
 WE = 256                        # PPS edge window half-width, samples (125 us)
 STEP = P.FIELD_T * FS           # samples per field (nominal)
-RAW_EVERY = 1200                # ~10 min
+RAW_EVERY_S = 3600.0            # one raw chunk per hour of stream (v6; was every ~10 min, 290 MB/day)
+FORMAT = "contobs6"             # v6 (2026-10-18, the lead): STANDING runs.  Disk was the blocker -- run5 wrote ~17 GB/day/host
+                                # (epochs/ 4.1 G + pilot.c64 1.3 G in 8.25 h) against ~6 GB free per host.  v6: the HF tie is
+                                # computed LIVE (contobs_tie, a worker process) and the epoch raw kept 1 in K; the pilot is
+                                # tracked by an integer NCO and written at 500 Hz (pilot500.c64); fields.c64 keeps +-KEEP_LAGS.
+DEC2 = 8                        # second pilot decimation: 4 kHz -> 500 Hz
+NCO_BITS = 32                   # NCO phase accumulator: cycles * 2^32 at 4 kHz.  INTEGER, logged exactly per chunk (Survey)
+NCO_EVERY = 64                  # UHF chunks (~33 s) per NCO update: a narrow loop that cannot chase field sync or fades
+NCO_MIN_DB = 10.0               # pilot power over the 4 kHz band's median needed for an update
+KEEP_LAGS = 4                   # complex correlation lags kept either side of each field in fields.c64 (v5: 8; Survey: tie5/tt5
+                                # never read it)
+MIN_FREE_GB = 2.0               # disk guard: stop cleanly below this much free space on the output filesystem (ALL writers)
 ACQ_S = 8.0                     # PPS acquisition fold length
 PPS_MIN_SIGMA = 8.0             # a 201-period x 64k-phase search reaches ~6-7 sigma on NOISE (two trials, 30 ppm apart)
 PPS_RETRY_S = 600.0             # back-off after a failed acquisition
@@ -135,8 +151,13 @@ class DropDetector:
 
 class Proc:
     """Everything that turns a chunk into records.  No hardware, so the selftest drives it with synthetic chunks."""
-    def __init__(self, out, fc, pilot_hz, ref, write=True, uhf_pps=True):
-        self.out, self.write, self.uhf_pps = out, write, uhf_pps
+    def __init__(self, out, fc, pilot_hz, ref, write=True, uhf_pps=True, keep_lags=KEEP_LAGS, tie=None, raw_every_s=RAW_EVERY_S,
+                 min_free_gb=MIN_FREE_GB):
+        self.out, self.write, self.uhf_pps, self.kl = out, write, uhf_pps, keep_lags
+        self.tie = tie or {}                                      # fc, eps0_ppm, pilot_hz, s, keep_early_s, keep_s, early_for_s, pool
+        self.raw_every = max(1, int(round(raw_every_s * FS / CHUNK))); self.min_free = min_free_gb * 1e9; self.stop_reason = None
+        self.nco_acc, self.nco_step = 0, 0; self.nco_buf = []; self.pilot_hz = pilot_hz
+        self.ties_pending = []; self.epn = 0; self.ep_keep = False; self.ep_keep_next = 0
         self.ref = ref.astype(np.complex64); self.conjR = np.conj(np.fft.fft(ref, NF))
         self.f0 = pilot_hz - fc                                   # pilot at baseband, nominal
         k = np.arange(CHUNK)
@@ -148,12 +169,12 @@ class Proc:
         self.startup_at = (DROP_SKIP + DROP_WIN) * CHUNK          # one-off verdict on the span the DropDetector cannot see
         self.trans = []; self.mode = "uhf"; self.ep = []; self.relock = False
         self.acq = []; self.epred = None; self.pps_next = 0; self.half = FS / 2.0; self.ek = 0; self.ewin = []
-        self.rec = {"fields": [], "edges": [], "chunks": [], "events": []}
+        self.rec = {"fields": [], "edges": [], "chunks": [], "events": [], "ties": []}
         self.pilot = []; self.edgebuf = []
         if write:
             os.makedirs(os.path.join(out, "raw"), exist_ok=True)
-            self.fh = {n: open(os.path.join(out, n + ".jsonl"), "a") for n in ("fields", "edges", "chunks", "events")}
-            self.fp = open(os.path.join(out, "pilot.c64"), "ab"); self.fe = open(os.path.join(out, "edges.f32"), "ab")
+            self.fh = {n: open(os.path.join(out, n + ".jsonl"), "a") for n in ("fields", "edges", "chunks", "events", "ties")}
+            self.fp = open(os.path.join(out, "pilot500.c64"), "ab"); self.fe = open(os.path.join(out, "edges.f32"), "ab")
             self.ff = open(os.path.join(out, "fields.c64"), "ab")
 
     def emit(self, kind, row):
@@ -206,7 +227,7 @@ class Proc:
             med = float(np.median(seg[far])); mad = float(np.median(np.abs(seg[far] - med))) * 1.4826 + 1e-12
             s = (float(seg[j]) - med) / mad
             g = base + loc - W + subsample(cc, j)
-            j0 = max(j - KL, 0); lags = np.zeros(2 * KL + 1, np.complex64); lags[:min(cc.size, j + KL + 1) - j0] = cc[j0:j + KL + 1]
+            KL = self.kl; j0 = max(j - KL, 0); lags = np.zeros(2 * KL + 1, np.complex64); lags[:min(cc.size, j + KL + 1) - j0] = cc[j0:j + KL + 1]
             row = {"g": round(g, 4), "s": round(s, 1), "j0": base + loc - W + j0}
             if j != top: row["alt"] = 1
             if len(c) > 1: row["rdb"] = round(20 * float(np.log10((seg[c[0]] + 1e-12) / (seg[c[-1]] + 1e-12))), 2)
@@ -313,27 +334,79 @@ class Proc:
         self.mode = st; return st
 
     def epoch(self, mode, x, raw):
-        """Keep every all-HF chunk as raw (epochs/), and when the epoch ends summarise it live: comb fold and PPS parity.
-        Timing (PPS edge, comb phase against the sample count) is extracted OFFLINE from the raw."""
+        """Collect the all-HF chunks of an epoch; when it ends, hand them to the TIE (contobs_tie, Survey's tie5 ported) and
+        the comb/PPS summary, in a worker process when one is configured (never in the capture path: the tie is ~10-30 s of
+        CPU).  The full raw of the epoch is written only for a SAMPLE of epochs (v6 retention; run5 kept all, 4.1 GB/night)."""
         if mode == "hf":
+            if not self.ep:                                          # first all-HF chunk of a new epoch: decide retention now
+                t = self.n0 / FS; early = t < self.tie.get("early_for_s", 86400.0)
+                self.ep_keep = self.n0 >= self.ep_keep_next
+                if self.ep_keep:
+                    self.ep_keep_next = self.n0 + int((self.tie.get("keep_early_s", 3600.0) if early else self.tie.get("keep_s", 21600.0)) * FS)
             self.ep.append(x)
-            if self.write and raw is not None:
+            if self.write and raw is not None and self.ep_keep:
                 os.makedirs(os.path.join(self.out, "epochs"), exist_ok=True)
                 with open(os.path.join(self.out, "epochs", f"{self.n0:014d}.u8"), "wb") as f: f.write(raw)
             return
         if not self.ep: return
-        y = np.concatenate(self.ep); n = len(self.ep); self.ep = []
-        row = {"ev": "epoch", "n0_end": self.n0, "chunks": n, "secs": round(y.size / FS, 2)}
-        try:
-            from uhfcombfold import fold_scores
-            from require_signals import pps_parity_db
-            z = y[:int(5.5 * FS)]                                   # cap the live summary: over a whole 9 s epoch it took ~4 s of CPU
-            sc, _ = fold_scores(z, FS, HF_FC)
-            row.update(comb32k=round(sc[32000.0], 1), rival30k=round(sc[30000.0], 1), rival34k=round(sc[34000.0], 1))
-            if z.size / FS >= 5.0: row["pps_parity_db"] = round(pps_parity_db(z, FS), 1)
-        except Exception as e:
-            row["summary_error"] = f"{type(e).__name__}: {e}"
-        self.emit("events", row)
+        n = len(self.ep); start = self.n0 - n * CHUNK
+        use = self.ep[-4:]; ustart = self.n0 - len(use) * CHUNK            # the LAST 4 all-HF chunks: furthest from the
+        y = np.concatenate(use); self.epn += 1                             # retune-to-HF transient (tie5 took 4 consecutive)
+        z = np.concatenate(self.ep)[:int(5.5 * FS)]; self.ep = []          # the summary: capped, as v5 (~4 s of CPU on 9 s)
+        info = {"n0_end": self.n0, "chunks": n, "secs": round(n * CHUNK / FS, 2), "epoch_index": self.epn, "raw_kept": bool(self.ep_keep),
+                "tie_chunks_n0": ustart, "eps_used_ppm": round(self.eps_now() * 1e6, 4)}
+        args = (y, ustart, self.tie.get("fc", HF_FC), self.eps_now(), self.tie.get("s", 1), z)
+        pool = self.tie.get("pool")
+        if pool is not None: self.ties_pending.append((pool.submit(_epoch_work, *args), info))
+        else: self._tie_done(_epoch_work(*args), info)
+
+    def eps_now(self):
+        """The dongle's scale error now: the start-of-run pilot measurement plus what the NCO has tracked since (a positive
+        NCO frequency means the pilot sits HIGHER at baseband, i.e. the dongle runs SLOW: eps = -df/f_pilot)."""
+        return self.tie.get("eps0_ppm", 0.0) * 1e-6 - (self.nco_step * 4000.0 / 2 ** NCO_BITS) / self.pilot_hz
+
+    def _tie_done(self, res, info):
+        row, summ = res
+        self.emit("events", {"ev": "epoch", **info, **summ})
+        row = {**row, **info}
+        if "skip" not in row:                                         # tt5's gate, the NUMBERS persisted beside the verdict
+            row["gate_chunk_dev_ns"] = max(abs(v) for v in row["chunk_dev_ns"]); row["gate_ok"] = bool(row["gate_chunk_dev_ns"] <= 5 and row["rms_rad"] <= 0.05)
+        self.emit("ties", row)
+
+    def poll_ties(self, wait=False):
+        keep = []
+        for fut, info in self.ties_pending:
+            if wait or fut.done():
+                try: self._tie_done(fut.result(timeout=120 if wait else 0), info)
+                except Exception as e: self.emit("events", {"ev": "tie_error", **info, "error": f"{type(e).__name__}: {e}"})
+            else: keep.append((fut, info))
+        self.ties_pending = keep
+
+    # ---- pilot: integer NCO, 500 Hz out ------------------------------------------------------------------------------
+    def pilot_stage(self, p, mode):
+        """p: this chunk's 4 kHz pilot (fixed first-stage mix).  Rotate by the NCO -- exact integer accumulator, step changed
+        only at a chunk boundary, phase-continuous across every change -- and average DEC2 -> 500 Hz.  The NCO is updated
+        every NCO_EVERY UHF chunks from the residual's lag-1 phase at 500 Hz, and only when the pilot is NCO_MIN_DB over the
+        band, so a fade or an HF epoch never moves it.  Returns (p500, acc_at_start, step)."""
+        M = 1 << NCO_BITS; m = np.arange(p.size, dtype=np.int64)
+        acc0, step = self.nco_acc, self.nco_step
+        cyc = ((acc0 + step * m) % M).astype(np.float64) / M
+        q = (p * np.exp(-2j * np.pi * cyc).astype(np.complex64)).reshape(-1, DEC2).mean(1).astype(np.complex64)
+        self.nco_acc = (acc0 + step * p.size) % M
+        if mode == "uhf":
+            self.nco_buf.append(q)
+            if len(self.nco_buf) >= NCO_EVERY:
+                z = np.concatenate(self.nco_buf); self.nco_buf = []
+                pw = np.abs(z) ** 2; lvl = 10 * np.log10(np.median(pw) / (np.median(np.abs(p) ** 2) * 1e-3 + 1e-30) + 1e-30)
+                lag = np.sum(z[1:] * np.conj(z[:-1])); f_res = float(np.angle(lag)) / (2 * np.pi) * (4000.0 / DEC2)
+                ok = np.abs(lag) > 0.5 * np.sum(np.abs(z[1:]) * np.abs(z[:-1]))     # coherent: a fade or noise gives |lag| << sum
+                if ok:
+                    self.nco_step += int(round(f_res / 4000.0 * M))
+                    self.emit("events", {"ev": "nco", "n0": self.n0 + CHUNK, "f_res_hz": round(f_res, 4), "nco_hz": round(self.nco_step * 4000.0 / M, 4),
+                                         "coh": round(float(np.abs(lag) / np.sum(np.abs(z[1:]) * np.abs(z[:-1]))), 3)})
+                else: self.emit("events", {"ev": "nco_hold", "n0": self.n0 + CHUNK, "f_res_hz": round(f_res, 4)})
+        else: self.nco_buf = []
+        return q, acc0, step
 
     # ---- one chunk ---------------------------------------------------------------------------------------------------
     def drop_open(self, ev):
@@ -386,14 +459,16 @@ class Proc:
         pp = float(np.mean(np.abs(p) ** 2)); mode = self.classify(pp)
         self.fields(xx, base, mode)
         if mode == "uhf" and self.uhf_pps: self.edges(ee, base)
-        self.epoch(mode, x, raw)
-        if self.write: self.fp.write(p.tobytes())
-        else: self.pilot.append(p)
+        self.epoch(mode, x, raw); self.poll_ties()
+        q, acc0, step = self.pilot_stage(p, mode)
+        if self.write: self.fp.write(q.tobytes())
+        else: self.pilot.append(q)
         ci = self.n0 // CHUNK
-        if raw is not None and self.write and ci % RAW_EVERY == 0:
+        if raw is not None and self.write and ci % self.raw_every == 0:
             with open(os.path.join(self.out, "raw", f"{self.n0:014d}.u8"), "wb") as f: f.write(raw)
         self.emit("chunks", {"n0": self.n0, "mode": mode, "pp": float(f"{pp:.3e}"), "t": round(t_host, 4), "peak": round(float(np.sqrt(e.max())), 4),
-                             "rms": round(float(np.sqrt(e.mean())), 4), "ms": round((time.time() - t0) * 1e3, 1), "q": qdepth})
+                             "rms": round(float(np.sqrt(e.mean())), 4), "ms": round((time.time() - t0) * 1e3, 1), "q": qdepth,
+                             "nco_acc": int(acc0), "nco_step": int(step)})
         self.xtail = x[-OV:].copy(); self.etail = e[-OV:].copy(); self.n0 += CHUNK
         if self.startup_at is not None and self.n0 >= self.startup_at:   # STARTUP VERDICT (Survey): the detector cannot report
             self.startup_at = None                                    # before chunk 47, and run5 did drop a buffer at its start;
@@ -401,6 +476,46 @@ class Proc:
         self.drop_check()
         if self.write and ci % 20 == 0:
             for f in (*self.fh.values(), self.fp, self.fe, self.ff): f.flush()
+        if self.write and ci % 100 == 0:                                  # DISK GUARD: the filesystem's free space, so every
+            free = shutil.disk_usage(self.out).free                      # writer on the host counts, not just this run
+            if free < self.min_free and self.stop_reason is None:
+                self.stop_reason = f"disk_low: {free / 1e9:.2f} GB free < {self.min_free / 1e9:.1f} GB"
+                self.emit("events", {"ev": "STOP_DISK_LOW", "free_gb": round(free / 1e9, 3), "min_free_gb": self.min_free / 1e9,
+                                     "note": "stopping cleanly: the run ends here, nothing is deleted"})
+
+
+def _epoch_work(y, ustart, fc, eps, s_sign, z):
+    """The epoch's work, in a worker process: Survey's tie (contobs_tie) on the last 4 all-HF chunks, and v5's live comb/PPS
+    summary on up to 5.5 s.  Module-level so it pickles.  Returns (tie row, summary dict)."""
+    from contobs_tie import tie_epoch
+    summ = {}
+    try:
+        row, _ = tie_epoch(y, ustart, FS, CHUNK, fc, eps, s_sign)
+    except Exception as e:
+        row = {"skip": f"tie_error {type(e).__name__}: {e}", "n0": int(ustart)}
+    try:
+        from uhfcombfold import fold_scores
+        from require_signals import pps_parity_db
+        sc, _ = fold_scores(z, FS, fc)
+        summ.update(comb32k=round(sc[32000.0], 1), rival30k=round(sc[30000.0], 1), rival34k=round(sc[34000.0], 1))
+        if z.size / FS >= 5.0: summ["pps_parity_db"] = round(pps_parity_db(z, FS), 1)
+    except Exception as e:
+        summ["summary_error"] = f"{type(e).__name__}: {e}"
+    return row, summ
+
+
+def pilot_phase(p500, chunks, chunk=CHUNK):
+    """Reconstruct the pilot phase (radians, continuous) at 500 Hz from pilot500.c64 and the chunks.jsonl rows' exact NCO
+    state: phase = angle(p500) + 2*pi*NCO phase at each output sample's centre, unwrapped.  The result is what v5's
+    unwrap(angle(pilot.c64)) was, at 500 Hz -- the fixed first-stage mix (meta pilot_mix_hz) is still to be added by the
+    caller, exactly as before.  Returns (global sample index of each output centre, phase)."""
+    M = 1 << NCO_BITS; per = chunk // DEC // DEC2; n = p500.size // per * per
+    acc = np.array([c["nco_acc"] for c in chunks], np.int64)[:n // per]; stp = np.array([c["nco_step"] for c in chunks], np.int64)[:n // per]
+    j = np.arange(per, dtype=np.float64); mcen = j * DEC2 + (DEC2 - 1) / 2.0     # centre of each block, in 4 kHz samples
+    nco = ((acc[:, None].astype(np.float64) + stp[:, None].astype(np.float64) * mcen[None, :]) % M) / M   # float64 exact to <1e-6 cycle
+    ph = np.angle(p500[:n].reshape(-1, per)) + 2 * np.pi * nco
+    gidx = (np.arange(n // per)[:, None] * chunk + (j[None, :] + 0.5) * DEC * DEC2).ravel()
+    return gidx, np.unwrap(ph.ravel())
 
 
 def _reader(serial, fc, gain, dq, cq):
@@ -442,6 +557,17 @@ def _reader(serial, fc, gain, dq, cq):
         dq.put(("closed", time.time(), {"callbacks": st["n"], "short": st["short"]}))
 
 
+def _librtlsdr_id():
+    """Which librtlsdr this run loaded (Survey: an orientation flip is a code-drift tell -- record the build beside s)."""
+    try:
+        import rtldirect as R
+        path = getattr(R._lib, "_name", None)
+        real = os.path.realpath(path) if path and os.path.exists(path) else path
+        return {"lib": real, "sha256": hashlib.sha256(open(real, "rb").read()).hexdigest() if real and os.path.exists(real) else None}
+    except Exception as e:
+        return {"error": f"{type(e).__name__}: {e}"}
+
+
 def run(a):
     import multiprocessing as mp
     import rtldirect as R
@@ -463,7 +589,11 @@ def run(a):
         meta = {"tool": "contobs.py", "sha256": hashlib.sha256(open(__file__, "rb").read()).hexdigest(), "host": os.uname()[1],
                 "serial": a.serial, "chan": a.chan, "pilot_nominal_hz": pilot, "fc_req_hz": fc, **info["conditions"],
                 "xtal_hz": info["xtal_hz"], "gain_req_db": a.gain, "CHUNK": CHUNK, "DEC": DEC, "WE": WE, "OV": OV, "FS": FS, "NBUF": NBUF,
-                "reader": "separate process (run4+)",
+                "reader": "separate process (run4+)", "format": FORMAT, "DEC2": DEC2, "NCO_BITS": NCO_BITS, "NCO_EVERY": NCO_EVERY,
+                "pilot_file": "pilot500.c64", "keep_lags": a.keep_lags, "raw_every_s": a.raw_every_s, "min_free_gb": a.min_free_gb,
+                "tie": {"s_fixed": a.tie_s, "code": "contobs_tie.py", "sha256": hashlib.sha256(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "contobs_tie.py"), "rb").read()).hexdigest(),
+                        "chunks": "last 4 all-HF chunks of each epoch", "keep_early_s": a.epoch_keep_early_s, "keep_s": a.epoch_keep_s, "early_for_s": 86400.0},
+                "librtlsdr": _librtlsdr_id(),
                 "pins_driver_state": pins, "epoch": {"every_s": a.epoch_every, "hold_s": a.epoch_hold, "fc_hz": HF_FC, "gain_db": a.hf_gain},
                 "path_rule": "earliest candidate at acquisition, then nearest the prediction (assumed direct)", "start_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
         json.dump(meta, open(os.path.join(a.out, "meta.json"), "w"), indent=1)
@@ -481,7 +611,13 @@ def run(a):
                     dongle_eps_ppm_from_pilot=round(-(f0_meas - f0_nom) / pilot * 1e6, 3))
         json.dump(meta, open(os.path.join(a.out, "meta.json"), "w"), indent=1)
         if f0_db < 20: sys.exit(f"pilot not found: {f0_db:.1f} dB at {f0_meas:.1f} Hz (nominal {f0_nom:.1f})")
-        pr = Proc(a.out, fc_rb, fc_rb + f0_meas, ref, uhf_pps=a.uhf_pps)   # mix at the MEASURED pilot offset
+        from concurrent.futures import ProcessPoolExecutor
+        pool = ProcessPoolExecutor(max_workers=1, mp_context=mp.get_context("spawn"))  # the tie: never in the capture path.  SPAWN,
+        # not fork: by the first epoch this process has queue feeder threads (and numpy's BLAS pool), and a fork can inherit a held lock
+        tie = {"fc": HF_FC, "eps0_ppm": meta["dongle_eps_ppm_from_pilot"], "s": a.tie_s, "keep_early_s": a.epoch_keep_early_s,
+               "keep_s": a.epoch_keep_s, "early_for_s": 86400.0, "pool": pool}
+        pr = Proc(a.out, fc_rb, fc_rb + f0_meas, ref, uhf_pps=a.uhf_pps, keep_lags=a.keep_lags, tie=tie, raw_every_s=a.raw_every_s,
+                  min_free_gb=a.min_free_gb)   # mix at the MEASURED pilot offset
         pr.emit("events", {"ev": "pilot_mix", "f0_meas_hz": round(f0_meas, 2), "f0_nominal_hz": round(f0_nom, 2), "db": round(f0_db, 1)})
         t_end = time.time() + a.hours * 3600; t_settle = time.time() + 0.5
         # HF EPOCHS (Bob 2026-10-12): every --epoch-every s retune to HF_FC for --epoch-hold s, where comb and PPS tie the sample
@@ -498,7 +634,7 @@ def run(a):
             pr.schedule("hf" if what == "retune_hf" else "uhf", lo, lo + (NBUF + 2) * (BUFLEN // 2))   # + the libusb queue
             pr.emit("events", {"ev": what, "t": round(time.time(), 3), "n0_consumed": pr.n0, "q": dq.qsize()})
         try:
-            while not stop.is_set() and time.time() < t_end and not os.path.exists(os.path.join(a.out, "STOP")):
+            while not stop.is_set() and time.time() < t_end and not os.path.exists(os.path.join(a.out, "STOP")) and pr.stop_reason is None:
                 now = time.time()
                 if ep_back is None and now >= ep_due: retune(HF_FC, a.hf_gain, "retune_hf"); ep_back = now + a.epoch_hold
                 elif ep_back is not None and now >= ep_back:
@@ -533,7 +669,8 @@ def run(a):
                     if not rd.is_alive(): break
             rd.join(3.0)
             if rd.is_alive(): rd.terminate()
-            pr.emit("events", {"ev": "stop", "t": time.time(), "n_samples": pr.n0})
+            pr.poll_ties(wait=True); pool.shutdown(wait=True)
+            pr.emit("events", {"ev": "stop", "t": time.time(), "n_samples": pr.n0, "reason": pr.stop_reason or "normal"})
             for f in (*pr.fh.values(), pr.fp, pr.fe, pr.ff): f.close()
 
 
@@ -579,6 +716,32 @@ def _selftest():
     off = [int(np.argmax(w)) - WE for g, w in zip(gs, pr.edgebuf) if g < e_true[-1] - WE]
     ph = np.array([np.angle(p.mean()) for p in pr.pilot])          # one phase per chunk: noise averaged, a boundary bug is not
     assert np.std(ph) < 0.01 and abs(ph.mean() - 0.7) < 0.05, (np.std(ph), ph.mean())
+    # ---- v6 pilot NCO: reconstruction exact through a +47 Hz step (ch24), the loop converges, and HF never moves it ----
+    def nco_run(noise):
+        pn = Proc(None, fc, pilot, ref, write=False); per4 = CHUNK // DEC; nc = 400; t4 = (np.arange(nc * per4) + 0.5) / (FS / DEC)
+        fz = np.where(t4 < 110.0, 30.0, 77.0); phz = 2 * np.pi * np.cumsum(fz) / (FS / DEC) + 0.3     # true pilot phase at 4 kHz
+        rn = np.random.default_rng(5)
+        p4 = (np.exp(1j * phz) + noise * (rn.normal(size=phz.size) + 1j * rn.normal(size=phz.size))).astype(np.complex64)
+        qs, rows = [], []
+        for c in range(nc):
+            if c == 300:                                                   # an HF epoch: noise only, must not move the NCO
+                st0, acc_keep = pn.nco_step, pn.nco_acc
+                for _ in range(80): pn.pilot_stage((0.05 * rn.normal(size=per4)).astype(np.complex64), "hf")
+                assert pn.nco_step == st0, "an HF chunk moved the NCO"
+                pn.nco_acc = acc_keep        # the synthetic pilot has no gap here; a live epoch's gap is in the logged acc anyway
+            q, acc0, step = pn.pilot_stage(p4[c * per4:(c + 1) * per4], "uhf"); qs.append(q); rows.append({"nco_acc": acc0, "nco_step": step})
+            pn.n0 += CHUNK
+        gi, phr = pilot_phase(np.concatenate(qs), rows)
+        tru = np.interp(gi / DEC - 0.5, np.arange(phz.size), phz)          # true phase at each output centre
+        perr = (phr - tru) - np.median(phr - tru)
+        return perr, pn.nco_step * 4000.0 / (1 << NCO_BITS), [r for r in pn.rec["events"] if r["ev"] == "nco"]
+    perr0, _, _ = nco_run(0.0)
+    perr, nco_end, upd = nco_run(0.05)
+    # noiseless: the bookkeeping is EXACT (the only error left is the 8-sample average's centre-phase at the step instant);
+    # with noise: the rms is the averaging's own noise, 0.05/sqrt(8) = 0.0177 rad -- a max would be a 4-sigma tail
+    assert np.max(np.abs(perr0)) < 2e-3, ("pilot reconstruction, noiseless", float(np.max(np.abs(perr0))))
+    assert np.sqrt(np.mean(perr ** 2)) < 1.15 * 0.05 / np.sqrt(8), ("pilot reconstruction rms", float(np.sqrt(np.mean(perr ** 2))))
+    assert abs(nco_end - 77.0) < 0.5 and len(upd) >= 4, (nco_end, len(upd))
     pr2 = Proc(None, fc, pilot, ref, write=False)                      # no PPS: one failed acquisition, then the back-off holds
     for c in range(nch): pr2.chunk(x_nopps[c * CHUNK:(c + 1) * CHUNK], 0.0)
     weak = [r for r in pr2.rec["events"] if r["ev"] == "pps_weak"]
@@ -606,6 +769,9 @@ def _selftest():
     sh = [r for r in p3.rec["events"] if r["ev"] == "epoch_shift"]
     assert len(sh) == 1 and abs(sh[0]["off_samples"] + 4.0) < 0.3, sh  # and the shift across it is MEASURED
     assert ep and ep[0]["chunks"] == 11 and ep[0]["secs"] > 5, ep        # chunk 19 straddles the hf bracket -> mixed
+    tl = p3.rec["ties"]                                                  # v6: one tie row per epoch, its gate numbers persisted
+    assert len(tl) == 1 and tl[0]["epoch_index"] == 1 and tl[0]["tie_chunks_n0"] == 27 * CHUNK and tl[0]["n0_end"] == 31 * CHUNK and tl[0]["nlines"] == 0 and "gate_chunk_dev_ns" in tl[0], tl
+    assert tl[0]["gate_ok"] is False and tl[0]["s"] == 1, tl          # noise, no comb: the gate must FAIL it
     g3 = np.array([r["g"] for r in p3.rec["fields"] if r["s"] >= 8 and not r.get("far")])
     nfar = sum(1 for r in p3.rec["fields"] if r.get("far"))
     d3 = np.array([g - t3[np.argmin(np.abs(t3 - g))] for g in g3])   # error against the EARLIER path
@@ -648,7 +814,8 @@ def _selftest():
     assert abs(fo - (pilot - fc + 1930.4)) < 0.5 and fdb > 20, (fo - (pilot - fc), fdb)   # finds an off-nominal pilot (BBG2)
     print(f"selftest OK -- {got.size} fields (p99 err {np.percentile(err, 99):.3f} sample, worst bias by fraction {max(abs(b) for b in bias):.3f}), PPS acquired at "
           f"{ev[0]['sigma']:.0f} sigma, {len(off)} edge windows (last 10 within {max(err_e[-10:]):.0f} samples of truth), "
-          f"{len(rt)} retrack(s), no-PPS stream backs off after one search ({weak[0]['sigma']} sigma), pilot per-chunk phase sd {np.std(ph):.4f} rad (truth 0.700, got {ph.mean():.3f}) across {nch} chunk boundaries; TWO-PATH + EPOCH: {g3.size} fields "
+          f"{len(rt)} retrack(s), NCO: pilot rebuilt to {np.max(np.abs(perr0)):.1e} rad max noiseless / {np.sqrt(np.mean(perr**2)):.4f} rms noisy (floor 0.0177) through a +47 Hz step, loop ends at {nco_end:.2f} Hz (truth 77), "
+          f"HF chunks leave it alone; no-PPS stream backs off after one search ({weak[0]['sigma']} sigma), pilot per-chunk phase sd {np.std(ph):.4f} rad (truth 0.700, got {ph.mean():.3f}) across {nch} chunk boundaries; TWO-PATH + EPOCH: {g3.size} fields "
           f"locked to the earlier path (median {np.median(d3):+.3f} sample, {late:.1%} on the later, {alt} where argmax was the later), "
           f"{nfar} flagged far (not used), one acquisition across a {ep[0]['secs']} s HF epoch, shift across it {sh[0]['off_samples']:+.2f} (truth -4.00); pilot found {fo - (pilot - fc):+.1f} Hz off nominal (truth +1930.4); "
           f"DROPS: old detector's false drop at chunk {old[0][0]} ({old[0][1]} ms) reproduced and suppressed, real +300 ms step "
@@ -665,6 +832,12 @@ if __name__ == "__main__":
     ap.add_argument("--epoch-hold", type=float, default=10.0, help="s at HF per epoch (>= ~8 so >= 5 s are all-HF after the ~2 s USB queue)")
     ap.add_argument("--epoch-first", type=float, default=60.0, help="s before the first epoch")
     ap.add_argument("--hf-gain", type=float, default=HF_GAIN)
+    ap.add_argument("--keep-lags", type=int, default=KEEP_LAGS, help="complex correlation lags kept either side of each field")
+    ap.add_argument("--raw-every-s", type=float, default=RAW_EVERY_S, help="s of stream per retained raw chunk")
+    ap.add_argument("--epoch-keep-early-s", type=float, default=3600.0, help="full epoch raw kept once per this, for the first 24 h")
+    ap.add_argument("--epoch-keep-s", type=float, default=21600.0, help="... and once per this after that")
+    ap.add_argument("--tie-s", type=int, choices=(1, -1), default=1, help="spectrum orientation for the tie: run5 measured +1 at both sites (Survey)")
+    ap.add_argument("--min-free-gb", type=float, default=MIN_FREE_GB, help="stop cleanly below this much free space")
     ap.add_argument("--uhf-pps", action="store_true", help="search for the PPS in the UHF stream (absent on BBG0 and BBG2; the search costs ~4 s of CPU)")
     a = ap.parse_args()
     if a.selftest: _selftest()
