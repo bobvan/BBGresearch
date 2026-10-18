@@ -22,7 +22,9 @@ outages exist in two of run5's pieces only; the chain broke 8 times in 8 h):
   control) [M, replay].
 - **The perfect-crystal control** (x_xo ≡ 0) is the measurement floor: **45 ns at τ_L 3 s, falling to 28 ns at 60 s and
   25 ns at 120 s**. A noisy crystal forces a fast loop, and a fast loop passes the measurement's ~44 ns-per-second noise.
-  - In quadrature, the crystal adds ~23 ns to MadHat (50 vs 45) and ~70 ns to NewHat (86 vs 47) at their optima [D].
+  - In quadrature, the crystal adds ~23 ns to MadHat (√(50.4² − 44.7²) = 23.3) and ~72 ns to NewHat (√(85.5² − 46.7²) = 71.6)
+    at their optima [D]. This is an approximation: the floor and the steered run share the same E, so the two terms are not
+    independent (Caleb).
   - So **MadHat is mostly measurement-limited; NewHat is crystal-limited.**
 - **20 ns is not reached, and not by a better crystal alone.** A perfect crystal with a 2-min loop still gives 25 ns on this
   one-channel transfer. Reaching 20 ns needs a quieter crystal (so the loop can slow down) AND a better transfer: more
