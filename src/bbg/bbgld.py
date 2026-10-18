@@ -153,6 +153,13 @@ def _disk(fn):
     else: DISKW[0].put(fn)
 
 
+def _unlink_expired(paths):
+    for path in paths:
+        try: os.unlink(path)
+        except FileNotFoundError: pass
+        except Exception as e: log(f"retention: {path}: {e}")
+
+
 class Checkpoint:
     """KF + servo + phase state on disk, written atomically, so bbgld restarts without losing what it learned.
     The PHC merely coasts on its last adj during the gap (measured 2026-10-03: ~330 ns over a 47 s hold)."""
@@ -1286,20 +1293,18 @@ class RadioManager:
                     self._send_seq(r, r["run"])
                 else:
                     self._send_capture(r, r["run"])
-            # retention: non-keep raw expires, sidecars stay
-            keep = []
-            for exp, path in self.retain:
-                if now >= exp:
-                    try: os.unlink(path)
-                    except FileNotFoundError: pass
-                    except Exception as e: log(f"retention: {path}: {e}")
-                else: keep.append((exp, path))
-            self.retain = keep
+            # retention: non-keep raw expires, sidecars stay.  The list is pruned here; the UNLINKS go to the DiskWriter, outside
+            # this lock (item 9, 2026-10-18, measured on MadHat and NewHat): an inline os.unlink of a 41 MB file blocked in
+            # ext4/jbd2 with _lock held, the TIM-TM2 reader's snapshot_all() then waited on _lock, stopped reading serial, and
+            # the u-blox dropped EXTINT rows.  docs/measurements/2026-10-18-madhat-extint-gaps-are-a-retention-unlink-stall.md
+            expired = [p for e, p in self.retain if now >= e]
+            self.retain = [(e, p) for e, p in self.retain if now < e]
             if now >= self._next_sweep:
                 # on the DiskWriter, never this thread (lessons §16): the first sweep on MadHat, 1,109 files / 5.3 GB inline,
                 # held the ticker long enough for a 1 s 'EXTINT lost' -> HOLDOVER on both hosts (2026-10-07 15:53Z)
                 self._next_sweep = now + 60.0; _disk(lambda t=now: self.sweep_spool(t))
             while self.acct and self.acct[0][0] < now - 3600: self.acct.popleft()
+        if expired: _disk(lambda ps=expired: _unlink_expired(ps))     # after the lock, so even the synchronous path is outside it
 
     def sweep_spool(self, now=None):
         """Retention FROM DISK, so it survives a restart (2026-10-07, measured on MadHat): the expiry list lives only in
@@ -1643,6 +1648,13 @@ def build_queue(kf, ex):
 
 def snapshot_all(kf, ex, obs_server, steering, hsd, rank, src):
     now = time.time()
+    # The manager's snapshots take its _lock, so they are taken BEFORE LOCK, never under it (item 9, 2026-10-18): this runs on
+    # the TIM-TM2 reader, and holding LOCK while waiting on a _lock that the ticker held through a slow unlink stalled the
+    # reader AND every other LOCK user.  The manager state may be a moment older than the KF state beside it; nothing pairs them.
+    mgr = MANAGER[0]; msnap = None
+    if mgr is not None:
+        msnap = {"radios": mgr.snapshot_radios(), "schedule": mgr.snapshot_schedule(),
+                 "accounting": mgr.snapshot_accounting(), "radio_events": list(mgr.events)[-12:]}
     with LOCK:
         STATE["t"] = now
         STATE["source"] = src
@@ -1674,9 +1686,7 @@ def snapshot_all(kf, ex, obs_server, steering, hsd, rank, src):
             age = now - h["received"]; stale = age > float(h.get("max_age_s", 900))
             hl.append({**h, "key": k, "age_s": age, "stale": stale, "state": "STALE" if stale else ("OK" if h.get("ok") else "FAIL")})
         STATE["health"] = sorted(hl, key=lambda x: x["key"])
-        if MANAGER[0] is not None:
-            STATE["radios"] = MANAGER[0].snapshot_radios(); STATE["schedule"] = MANAGER[0].snapshot_schedule()
-            STATE["accounting"] = MANAGER[0].snapshot_accounting(); STATE["radio_events"] = list(MANAGER[0].events)[-12:]
+        if msnap is not None: STATE.update(msnap)
         if steering is not None:
             STATE["steer"].update({"enabled": True, "applied_ppb": steering.applied,
                                    "mode": "steering" if ex.may_steer() else "holding integral"})
@@ -3539,6 +3549,50 @@ def _selftest_disk_off_timing_path():
           f"lines land in order; the synchronous path takes {sync:.1f} s   PASS")
 
 
+def _selftest_retention_off_lock():
+    """Item 9 (2026-10-18, MadHat + NewHat): the ticker's inline retention os.unlink blocked in ext4/jbd2 with the manager's
+    _lock held; the TIM-TM2 reader, inside LOCK, waited on _lock in snapshot_all() and the u-blox dropped EXTINT rows.
+    Make one unlink take 1.5 s and require (1) tick() to return fast with _lock free while the DiskWriter does the unlink, and
+    (2) LOCK to stay free while snapshot_all() waits on a _lock someone else holds.  Run against the pre-fix code, both fail."""
+    import tempfile, copy
+    from bbgkf import BBGKalman as _K, Arm as _A
+    class _Sched:
+        items = {}
+        def reload(self): pass
+    d = tempfile.mkdtemp(); iq = os.path.join(d, "x.iq"); open(iq, "wb").write(b"x")
+    real_unlink = os.unlink; who = []
+    def slow_unlink(path, *a, **k):
+        if str(path).startswith(d): who.append(threading.current_thread().name); time.sleep(1.5)
+        return real_unlink(path, *a, **k)
+    saved = (DISKW[0], MANAGER[0], EXEC[0], KF[0]); saved_state = copy.deepcopy(STATE)
+    try:
+        os.unlink = slow_unlink; DISKW[0] = DiskWriter()
+        m = RadioManager([], d, _Sched(), registry={}); m.retain = [(0.0, iq)]; m._next_sweep = float("inf")
+        t0 = time.time(); m.tick(now=1000.0); dt_tick = time.time() - t0
+        time.sleep(0.2); t0 = time.time(); m.snapshot_schedule(); dt_lock = time.time() - t0
+        for _ in range(50):
+            if not os.path.exists(iq): break
+            time.sleep(0.1)
+        assert dt_tick < 0.2 and dt_lock < 0.2 and m.retain == [] and not os.path.exists(iq) and who == ["diskwriter"], \
+            (dt_tick, dt_lock, m.retain, who)
+        # (2) the ticker holds _lock for 1.5 s; snapshot_all on another thread must not hold LOCK while it waits
+        MANAGER[0] = m; EXEC[0] = None; kf = _K([_A("extint", 15.0, bias=False)]); ex = Executive(None)
+        held = threading.Event()
+        def hold():
+            with m._lock: held.set(); time.sleep(1.5)
+        th = threading.Thread(target=hold); th.start(); held.wait()
+        ts = threading.Thread(target=snapshot_all, args=(kf, ex, None, None, float("nan"), [], "selftest")); ts.start()
+        time.sleep(0.1); t0 = time.time()
+        with LOCK: pass
+        dt_LOCK = time.time() - t0; th.join(); ts.join()
+        assert dt_LOCK < 0.2 and "schedule" in STATE, dt_LOCK
+    finally:
+        os.unlink = real_unlink; DISKW[0], MANAGER[0], EXEC[0], KF[0] = saved
+        with LOCK: STATE.clear(); STATE.update(saved_state)
+    print(f"  RL. retention off the lock: with one unlink taking 1.5 s, tick() returns in {dt_tick*1e3:.0f} ms, _lock is free "
+          f"({dt_lock*1e3:.0f} ms), the DiskWriter unlinks; LOCK stays free ({dt_LOCK*1e3:.0f} ms) while snapshot_all waits on _lock   PASS")
+
+
 def _selftest_gain_change_restore():
     """Caleb, 2026-10-07: a gain change must be BUMPLESS by construction.  MadHat 12:15Z: ki 0.256 -> 0.08 re-read the
     saved integral at the new ki and held 8,655 ppb against ~27,670.  Save at one ki, restore at another (and from an old
@@ -3846,6 +3900,7 @@ def _selftest():
     _selftest_bands_override()
     _selftest_spool_sweep()
     _selftest_disk_off_timing_path()
+    _selftest_retention_off_lock()
     _selftest_gain_change_restore()
     _selftest_tm2_latency()
     _selftest_wholeloop_slew()
