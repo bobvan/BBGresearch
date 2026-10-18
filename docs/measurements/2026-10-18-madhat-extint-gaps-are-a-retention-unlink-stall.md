@@ -3,6 +3,8 @@
 **Caleb, 2026-10-18. Supporting evidence from the lead's tm2raw split. Fix-queue item 9, fix (10).**
 Confidence marks: **[M]** measured, **[D]** derived, **[A]** assumed.
 
+*Amended the same day after the lead's review. Thread 1363793 was mislabeled "kf/serial"; it is the **DiskWriter**. A claim that the reader showed `wait_transaction_locked` inside gaps is withdrawn: all 15 such samples fell outside gaps, on the DiskWriter. Fix 3 was **already done on 2026-10-07**. Added: a third sampler that observes the serial reader directly (evidence 4b), and a NewHat replication (evidence 7).*
+
 ## Result
 
 MadHat's bbgld drops or delays UBX-TIM-TM2 rows at about 42 per hour, against about 5 per hour on NewHat. The gaps run 2.5–36 s, and a 36 s one tripped LOCKED→HOLDOVER at 13:34:49Z. The **receiver is fine.** The gaps are a **host-side read stall**. The stall is triggered by the **placer ticker's inline retention `os.unlink`**, which blocks in the ext4 journal on MadHat's SD card while it holds the radio manager's `_lock`.
@@ -10,6 +12,8 @@ MadHat's bbgld drops or delays UBX-TIM-TM2 rows at about 42 per hour, against ab
 - The kf/serial thread calls `snapshot_all()` while it holds the global `LOCK`. That call takes `_lock` through `snapshot_schedule()`, so the kf thread stops reading `/dev/ttyACM0` until the unlink returns.
 - A short stall delays rows (Type B). A longer one makes the u-blox drop them (Type A).
 - **[M] Line-up:** the unlink thread was in D state in **58 of the 59 seconds** that lay inside a gap, and **58 of its 69 D-state seconds** fall inside a gap.
+- **[M] The reader, observed directly:** in a third run the serial-reader thread was asleep on a futex (state S, `futex_do_wait`) in **76 of 81** gap seconds, against 11 of 523 outside gaps. In the same gap seconds the ticker was in D inside `unlinkat` in 76 of 81.
+- **[M] Replicated on NewHat** (same code, healthier card): both of its gaps in 15 min sit exactly on ticker unlink stalls.
 
 This is a **crystal-independent** bug, in the class Bob allows fixing (`no-software-for-a-poor-crystal`). No HAT change fixes it.
 
@@ -56,12 +60,23 @@ This is a **crystal-independent** bug, in the class Bob allows fixing (`no-softw
 | tid | what it was doing in D | D seconds | of them in a gap |
 |---|---|---|---|
 | 1363799 | `unlinkat` (nr 35): `do_get_write_access`, `__lock_buffer`, `do_unlinkat`. This is the ticker's retention unlink | 69 | **58** |
-| 1363793 | `write` (nr 64) to `tm2raw` (184), `gnss-shadow` (42) and the `extint` csv (20), plus `renameat` (nr 38) of `kf-checkpoint.json.tmp`. This is the serial/kf thread | 332 | 53 |
+| 1363793 | `write` (nr 64) to `tm2raw` (184), `gnss-shadow` (42) and the `extint` csv (20), plus `renameat` (nr 38) of `kf-checkpoint.json.tmp`. This is the **DiskWriter** (bbgld.py:121–151): every timing-path write is enqueued to it, and the queue never blocks the caller | 332 | 53 |
 | 1363794 | `write` to `shadowkf*.csv` | 59 | 0 |
 
-- The kf thread's **own** write stalls are mostly survivable: only 8 of its 38 stalls of 3 s or more were followed by a gap or a late row. The kernel tty buffer rides them out [D].
+- The DiskWriter's stalls do not block the reader, which only enqueues. Only 8 of its 38 stalls of 3 s or more were followed by a gap or a late row, and it sits in D for up to 26 s outside gaps with no harm. It is in D during gaps because the same card stall hits it too [D].
 - The unlink thread is close to both necessary and sufficient.
-- Inside gaps the kf thread shows `wait_transaction_locked`. That fits freeing a 24 MB file's extents holding the jbd2 transaction against everyone's writes [D].
+- This sampler records only D-state threads, so it cannot see a reader asleep on a lock. That is observed directly in 4b.
+
+**4b. The serial reader during gaps. [M]** A third run, 14:3x–14:5xZ (15 min, 12 gaps: 10 Type A, 2 Type B, 3–26 s), recorded **every** bbgld thread's state, `wchan` and syscall each second. The serial reader is tid 1363797: in `pselect6` (nr 72) with nfds 10, i.e. pyserial waiting on fd 9, `/dev/ttyACM0`.
+
+| thread | inside gaps (81 s) | outside gaps (523 s) |
+|---|---|---|
+| reader 1363797 | **S `futex_do_wait` 76**, pselect 4, sleep 1 | pselect 484 (+9 R, +5 running), futex 11 |
+| ticker 1363799 | **D in `unlinkat` 76** (do_get_write_access 57, __lock_buffer 10, wait_transaction_locked 7, do_unlinkat 2), sleep 5 | sleep 508, D in `unlinkat` 12 |
+| DiskWriter 1363793 | D 59, idle futex 17 | idle futex 342, D 153 |
+| main / HTTP 1363752 | poll 80 | poll 522 |
+
+During a gap the reader is not blocked in the kernel; it is asleep on a **Python lock**, while the ticker holds `_lock` inside `unlinkat`. That fits the chain `snapshot_all()` (under `LOCK`) → `snapshot_schedule()` → `_lock`. The specific lock is inferred from the code path [D]; that the reader is waiting on a lock rather than the disk is [M].
 - The first sampler, without tids, agrees: all 4 of its gaps were D-covered, but 39 of its 43 D-state episodes (up to 15 s) made no gap.
 
 **5. Load link: pre-registered test. [M]**
@@ -70,6 +85,12 @@ This is a **crystal-independent** bug, in the class Bob allows fixing (`no-softw
 - **pn511, 30 s:** n = 498, R̄ = 0.31, **p = 1e-21**. Onsets fall in phase 10–30 s (bins 98 / 215 / 185).
 - **watermark-proof, 300 s:** R̄ = 0.18, **p = 4e-8**, weighted to the first half of the cycle.
 - Uniformity is rejected at both periods. That fits expiry at capture + 600 s keeping the capture cycle's phase [D].
+
+**7. Replicated on NewHat. [M]** Under the lead's standing contobs load, 14:0x–14:2xZ (15 min, bbgld pid 328031, same card model, healthier: median `io_ticks` 0.008 s per s, busy above 0.9 s per s in 12.7 % of seconds):
+- Two gaps, both Type B, 7.6 s and 4.4 s long.
+- Each sits exactly on a ticker `unlinkat` stall (tid 328070) of 7 s and 4 s. A third, 2 s ticker stall made no gap over 2.5 s.
+- The DiskWriter (tid 328064) was in D for 78 s and caused no gap.
+- So both hosts have the same trigger. The cards differ only in how often, and for how long, the unlink stalls. Standing contobs is a bystander.
 
 **6. No fixed buffer threshold. [M]** Late (B) and dropped (A) gaps overlap over 3–21 s:
 
@@ -82,11 +103,14 @@ Stall length is the late-row latency for B and the count advance for A. There is
 
 ## Fix (queued as post-campaign item 10; deploying it is Bob's call)
 
-1. **Move the retention unlink off the ticker and outside `_lock`, onto the DiskWriter**, as `sweep_spool` already is. That function's own comment records the same failure class on 2026-10-07: an inline sweep caused "EXTINT lost → HOLDOVER on both hosts". The `self.retain` loop in `tick()` was left inline. By the line-up above, this one change should remove nearly all gaps.
-2. **The kf thread must not take a lock-taking manager snapshot while it holds `LOCK`**: copy without the lock, or take it outside `LOCK`.
-3. Lower priority: move the kf thread's CSV and log writes to the DiskWriter, so that the thread reading the serial port does no disk I/O.
+1. **Move the retention unlink off the ticker and outside `_lock`, onto the DiskWriter**, as `sweep_spool` already is. That function's own comment records the same failure class on 2026-10-07: an inline sweep caused "EXTINT lost → HOLDOVER on both hosts". The `self.retain` loop in `tick()` was left inline. **This is a fix for both hosts.**
+2. **The reader must not take a lock-taking manager snapshot while it holds `LOCK`**: copy without the lock, or take it outside `LOCK`. This is the defense in depth against the next slow operation someone puts under `_lock`.
+3. ~~Move the reader's writes to the DiskWriter.~~ **Already done on 2026-10-07** (DiskWriter, bbgld.py:121–151).
+
+**Prediction:** fix 1, plus fix 2 for good measure, gives a gap rate near zero on the same card under the same load. The reader is waiting on a lock, not on the disk, so the journal path does not reach it.
 
 **For the BBG clock design (Hardy, HAT item 6):**
+- **Storage applies to NewHat too**: it runs the same trigger, and its card is only faster.
 - **TIMEPULSE → SDP2 EXTTS** is the right root defense for phase. The edge is latched in hardware, and the kernel queues EXTTS events (queue depth [A], to verify), so a stalled reader loses nothing.
 - **Back-filling late TM2 rows by rcvTow** rescues Type B only. Type A rows are gone at the receiver.
 - **A separate port for timing vs RAWX** raises the drop threshold; it does not remove it. During a stall the host reads nothing.
