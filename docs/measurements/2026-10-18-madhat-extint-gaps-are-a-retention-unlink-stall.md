@@ -101,7 +101,24 @@ During a gap the reader is not blocked in the kernel; it is asleep on a **Python
 
 Stall length is the late-row latency for B and the count advance for A. There is no single length, or bytes-until-drop figure, at which delay becomes loss. If the drop is a byte limit, the byte rate varies [D].
 
-## Fix (queued as post-campaign item 10; deploying it is Bob's call)
+## Fix result (added 2026-10-18 17:50Z): the prediction held
+
+**[M] Zero gaps on both hosts in the first hour after fix 1+2**, same metric (a row interval > 2.5 s), same cards, same schedules.
+
+| host | before (10:38–16:38Z, 6 h) | after | expected after, at the old rate |
+|---|---|---|---|
+| MadHat | 267 gaps = 44.5/h, longest 36.0 s | **0** in 3774 rows, 16:45:11–17:48Z (1.05 h) | ~47 (Poisson P(0) ≈ e⁻⁴⁷) |
+| NewHat | 36 gaps = 6.0/h, longest 34.0 s | **0** in 3510 rows, 16:50:05–17:48Z (0.97 h) | ~5.8 (P(0) ≈ 0.3 %) |
+
+- **Deploy and windows.** The fix shipped as `deploy/2026-10-18a` (c6ca5bc), Bob's go. Restarts were MadHat 16:44:26Z and NewHat 16:46:04Z. NewHat's window starts at 16:50:05Z, when the standing contobs segment resumed, so its load matches the baseline. 16:46–16:50Z had no contobs and a worker-respawn churn, and is excluded.
+- **Strength of the result.** MadHat's is decisive. NewHat's is strong but small-number: one hour against a 6/h rate.
+- **The card stalls have not gone away; they have moved.** The DiskWriter's slowest single job reached **23.8 s** on MadHat and 9.1 s on NewHat. disk_queue was 11 at one read, with 0 dropped.
+  - That latency now lands on log lines and unlinks, which carry no timing, instead of on the TIM-TM2 reader.
+  - So HAT item 6's storage line stands.
+- **Still reachable by an SD stall** (post-campaign queue): `schedule.reload()` reads a file under `_lock` on every tick.
+- **Not part of this test.** A kept-raw spool cap (7 d or 2 GB, ≤ 300 MB / 50 files per pass) followed at 17:48–17:49Z as `deploy/2026-10-18b`. It restarted both hosts again, so later gap counts start a new segment.
+
+## Fix (queued as post-campaign item 10; deploying it is Bob's call) — DEPLOYED 2026-10-18 16:44Z/16:46Z, result above
 
 1. **Move the retention unlink off the ticker and outside `_lock`, onto the DiskWriter**, as `sweep_spool` already is. That function's own comment records the same failure class on 2026-10-07: an inline sweep caused "EXTINT lost → HOLDOVER on both hosts". The `self.retain` loop in `tick()` was left inline. **This is a fix for both hosts.**
 2. **The reader must not take a lock-taking manager snapshot while it holds `LOCK`**: copy without the lock, or take it outside `LOCK`. This is the defense in depth against the next slow operation someone puts under `_lock`.
@@ -119,4 +136,4 @@ Stall length is the late-row latency for B and the count advance for A. There is
 ## Open
 
 - Whether the card itself is degrading or is just slow under this write load. The first hung task fits the gap onset (≥ 10-16 20Z), but that is one coincidence. `mmc` health is not readable on this card.
-- Gap rate after fix 1. That is the test of this page: the prediction is a near-zero rate with the same card and the same load.
+- ~~Gap rate after fix 1.~~ **Answered:** 0 gaps in the first hour on both hosts (see *Fix result*). A longer window would tighten NewHat's small-number result.
