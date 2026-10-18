@@ -490,18 +490,30 @@ def _as_iq(c):
     return c
 
 
+TIE_K0 = 4                      # the PRIMARY tie window: all-HF chunks 4-7, FIXED and chosen before any data (Survey: run5 used
+                                # exactly 4-7 in 139/139 MadHat and 140/140 NewHat epochs).  NOT data-chosen: picking the window
+                                # by its own line residual and then gating on that residual makes the gate measure nothing.
+
+
 def _epoch_work(chunks, start, fc, eps, s_sign):
-    """The epoch's work, in a worker process: CHOOSE the 4 consecutive all-HF chunks whose per-chunk taus sit closest to a
-    line (contobs_tie.best_window -- the trial's last-4 choice landed on a disturbed stretch), tie them (Survey's tie5),
-    and v5's comb/PPS summary on up to 5.5 s.  Module-level so it pickles.  Returns (tie row, summary dict)."""
+    """The epoch's work, in a worker process.  PRIMARY: Survey's tie on the FIXED window, all-HF chunks TIE_K0..TIE_K0+3
+    (run5's).  DIAGNOSTIC, never the primary: per-chunk taus of every all-HF chunk and every 4-window's line residual
+    (contobs_tie.best_window) -- for finding WHAT disturbs an epoch (the 10-18 trial: chunks 9-15 bad, 0-8 clean) -- and,
+    only when the primary fails the gate, a labelled 'fallback' tie on the best window, which a reduction may exclude or
+    report separately.  Plus v5's comb/PPS summary on up to 5.5 s.  Returns (tie row, summary dict)."""
     from contobs_tie import tie_epoch, best_window
-    summ = {}; x = np.concatenate([_as_iq(c) for c in chunks])
+    summ = {}; x = np.concatenate([_as_iq(c) for c in chunks]); n = len(chunks)
     try:
-        if len(chunks) < 4: raise ValueError(f"{len(chunks)} all-HF chunks (< 4)")
-        k0, score, tcs = best_window(x, start, FS, CHUNK, fc, eps, s_sign)
+        if n < TIE_K0 + 4: raise ValueError(f"{n} all-HF chunks (< {TIE_K0 + 4} for the fixed window)")
+        k0 = TIE_K0
         row, _ = tie_epoch(x[k0 * CHUNK:(k0 + 4) * CHUNK], start + k0 * CHUNK, FS, CHUNK, fc, eps, s_sign)
-        row.update(tie_chunks_n0=int(start + k0 * CHUNK), window_k0=k0, window_maxres_ns=[round(v, 3) for v in score], chunk_tau_ns=tcs,
-                   window_rule="4 consecutive all-HF chunks, min of max |per-chunk tau - line|")
+        row.update(tie_chunks_n0=int(start + k0 * CHUNK), window_k0=k0, window_rule="fixed")
+        bk, score, tcs = best_window(x, start, FS, CHUNK, fc, eps, s_sign)
+        row.update(diag_window_maxres_ns=[round(v, 3) for v in score], diag_chunk_tau_ns=tcs, diag_best_k0=bk)
+        if "skip" not in row and not (max(abs(v) for v in row["chunk_dev_ns"]) <= 5 and row["rms_rad"] <= 0.05) and bk != k0:
+            fb, _ = tie_epoch(x[bk * CHUNK:(bk + 4) * CHUNK], start + bk * CHUNK, FS, CHUNK, fc, eps, s_sign)
+            row["fallback"] = {**{k: fb[k] for k in ("tau_ns", "rms_rad", "chunk_dev_ns", "snr_med_db", "nlines") if k in fb},
+                               "tie_chunks_n0": int(start + bk * CHUNK), "window_k0": bk, "window_rule": "fallback: min max |chunk tau - line|, DATA-CHOSEN"}
     except Exception as e:
         row = {"skip": f"tie_error {type(e).__name__}: {e}", "n0": int(start)}
     try:
@@ -783,8 +795,8 @@ def _selftest():
     assert len(sh) == 1 and abs(sh[0]["off_samples"] + 4.0) < 0.3, sh  # and the shift across it is MEASURED
     assert ep and ep[0]["chunks"] == 11 and ep[0]["secs"] > 5, ep        # chunk 19 straddles the hf bracket -> mixed
     tl = p3.rec["ties"]                                                  # v6: one tie row per epoch, its gate numbers persisted
-    assert len(tl) == 1 and tl[0]["epoch_index"] == 1 and 20 * CHUNK <= tl[0]["tie_chunks_n0"] <= 27 * CHUNK and tl[0]["n0_end"] == 31 * CHUNK \
-        and tl[0]["nlines"] == 0 and "gate_chunk_dev_ns" in tl[0] and len(tl[0]["window_maxres_ns"]) == 11 - 3, tl
+    assert len(tl) == 1 and tl[0]["epoch_index"] == 1 and tl[0]["tie_chunks_n0"] == 24 * CHUNK and tl[0]["window_rule"] == "fixed" \
+        and tl[0]["n0_end"] == 31 * CHUNK and tl[0]["nlines"] == 0 and "gate_chunk_dev_ns" in tl[0] and len(tl[0]["diag_window_maxres_ns"]) == 11 - 3, tl
     assert tl[0]["gate_ok"] is False and tl[0]["s"] == 1, tl          # noise, no comb: the gate must FAIL it
     g3 = np.array([r["g"] for r in p3.rec["fields"] if r["s"] >= 8 and not r.get("far")])
     nfar = sum(1 for r in p3.rec["fields"] if r.get("far"))

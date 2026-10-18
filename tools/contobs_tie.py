@@ -84,7 +84,9 @@ def chunk_taus(x, start, fs, ch, fc, eps, s_sign, d0=None):
 
 
 def best_window(x, start, fs, ch, fc, eps, s_sign, w=4):
-    """WHICH 4 CHUNKS (the lead, 2026-10-18, from the first v6 trial on MadHat).  The trial's live tie took the LAST 4
+    """A DIAGNOSTIC, NEVER THE PRIMARY TIE (Survey, 10-18: choosing the window by its own line residual and then gating on that
+    residual makes the gate measure nothing; the primary is the fixed window, contobs.TIE_K0).  Origin (the lead, 2026-10-18,
+    from the first v6 trial on MadHat).  The trial's live tie took the LAST 4
     all-HF chunks and failed the gate (chunk_dev to 92 ns), while chunks 0-9 of the SAME epoch, rerun offline, tied to
     <= 0.25 ns: something disturbs part of an epoch (lead suspect: NANO1's own bbgld captures retuning to 30.048 MHz on
     the shared Wilkinson every 30 s -- unproven).  So: per-chunk taus for every all-HF chunk, then the w consecutive chunks
