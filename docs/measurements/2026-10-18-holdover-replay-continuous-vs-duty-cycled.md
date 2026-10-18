@@ -7,9 +7,11 @@ item 2). Confidence marks: [M] measured, [D] derived, [A] assumed.**
 
 *The numbers below this section are the ORIGINAL run, kept as published. This section supersedes them where they differ.*
 
-**What changed.** Survey found that tie5's coarse d0 (an FFT argmax on one chunk, 1.95 Hz bins, up to ~0.6 Hz off) leaked eps
-into the HF ties. It moved NewHat ties by 2.39 ns rms (max 14.2 ns) and MadHat's by 0.18 ns rms. She reran all 279 run5 epochs
-with d0 refined to the line-power peak. **E's TDEV moves by ≤ 0.9 ns at every τ.** It is now 11.18 / 10.99 / 11.54 / 11.39 ns
+**What changed.** Survey found that tie5's coarse d0 (an FFT argmax on one chunk, 1.95 Hz bins) was up to ~0.9 Hz off: over
+all 279 epochs the largest |d0_ref − d0_raw| is 0.87 Hz on NewHat (rms 0.37) and 0.24 Hz on MadHat. That biased the HF ties
+through tau's first-order d0 sensitivity (~10 ns/Hz on NewHat, 1–2 ns/Hz on MadHat); an eps swap was only how it showed.
+Over the epochs passing the gate in BOTH versions (125 NewHat, 134 MadHat), the ties moved 2.39 ns rms (max 14.2 ns) on NewHat
+and 0.18 ns rms on MadHat. She reran all 279 run5 epochs with d0 refined to the line-power peak. **E's TDEV moves by ≤ 0.9 ns at every τ.** It is now 11.18 / 10.99 / 11.54 / 11.39 ns
 at 2 / 4 / 8 / 16 min, with 24,105 s in 7 pieces (was 22,492 s in 9). The NewHat gate drops went from 15 to 11. tt6 on her new
 ties reproduces her new table exactly, and the replay below was rerun on that tt6 output with the same code and settings.
 The same fix is in contobs_tie (61be9e7). The rerun has **10 scorable outages per clock (was 9)**, because the chain's pieces
