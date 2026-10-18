@@ -150,6 +150,12 @@ class DropDetector:
         return {"ev": "drop", "n0": n0, "ms": round(jump * 1e3, 1), "samples_est": int(round(jump * self.fs))}
 
 
+
+def tie_gate(row):
+    """The live tie's gate: chunks within 5 ns of a line, line residual <= 0.05 rad, and d0 refined INSIDE its grid (Survey,
+    2026-10-18: a d0 peaked at the grid edge is a plausible wrong value with no other tell)."""
+    return bool(max(abs(v) for v in row["chunk_dev_ns"]) <= 5 and row["rms_rad"] <= 0.05 and not row.get("d0_edge"))
+
 class Proc:
     """Everything that turns a chunk into records.  No hardware, so the selftest drives it with synthetic chunks."""
     def __init__(self, out, fc, pilot_hz, ref, write=True, uhf_pps=True, keep_lags=KEEP_LAGS, tie=None, raw_every_s=RAW_EVERY_S,
@@ -370,7 +376,7 @@ class Proc:
         self.emit("events", {"ev": "epoch", **info, **summ})
         row = {**row, **info}
         if "skip" not in row:                                         # tt5's gate, the NUMBERS persisted beside the verdict
-            row["gate_chunk_dev_ns"] = max(abs(v) for v in row["chunk_dev_ns"]); row["gate_ok"] = bool(row["gate_chunk_dev_ns"] <= 5 and row["rms_rad"] <= 0.05)
+            row["gate_chunk_dev_ns"] = max(abs(v) for v in row["chunk_dev_ns"]); row["gate_ok"] = tie_gate(row)
         self.emit("ties", row)
 
     def poll_ties(self, wait=False):
@@ -823,6 +829,8 @@ def _selftest():
     assert len(tl) == 1 and tl[0]["epoch_index"] == 1 and tl[0]["tie_chunks_n0"] == 24 * CHUNK and tl[0]["window_rule"] == "fixed" \
         and tl[0]["n0_end"] == 31 * CHUNK and tl[0]["nlines"] == 0 and "gate_chunk_dev_ns" in tl[0] and len(tl[0]["diag_window_maxres_ns"]) == 11 - 3, tl
     assert tl[0]["gate_ok"] is False and tl[0]["s"] == 1, tl          # noise, no comb: the gate must FAIL it
+    good = {"chunk_dev_ns": [0.1, -0.2], "rms_rad": 0.01}
+    assert tie_gate(good) and tie_gate({**good, "d0_edge": False}) and not tie_gate({**good, "d0_edge": True})   # edge alone fails
     g3 = np.array([r["g"] for r in p3.rec["fields"] if r["s"] >= 8 and not r.get("far")])
     nfar = sum(1 for r in p3.rec["fields"] if r.get("far"))
     d3 = np.array([g - t3[np.argmin(np.abs(t3 - g))] for g in g3])   # error against the EARLIER path
