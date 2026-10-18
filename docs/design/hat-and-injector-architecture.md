@@ -339,10 +339,14 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
        from the other site, over 1 h outages, scored only where the transfer chain was unbroken. It broke 8 times in 8 h (6 times on the d0-refined ties, below).
        - **Corrected 2026-10-18 evening (the lead's rerun on Survey's d0-refined ties, replay page *Correction*) [M
          replay]:** the coarse d0 had leaked eps into NewHat's ties (2.39 ns rms). The figures below now read rerun
-         first, original in brackets. Every conclusion in this bullet stands.
+         first, original in brackets. Every conclusion in this bullet stands. ⚠ *Reframed the same evening (Caleb's
+         review of the rerun):* **on the same 9 outages the d0 fix moves the replay by ≤ 0.6 ns** (50.3 / 84.9 ns; floor
+         44.6 / 46.6 ns), and the gap ends and free hold by ≤ 0.1 %. The rerun's chain breaks 6 times, not 8, so a 10th
+         outage now scores (t0 = 20,350 s). **Every bracketed difference larger than ~1 ns is that added outage, not the
+         fix.** Read the bracket pairs as a sample-size spread, not a correction.
        - **Steered error at the best loop:** MadHat (bare i210) 50.9 ns [was 50] at τ_L 3 s, against a perfect-crystal
-         floor of 45.6 ns [45]. NewHat (fan cycling) 82.2 ns [86] at τ_L 2 s, against 47 ns (original; the rerun quotes
-         the floor at 3 s only). The floor falls to **29.8 ns [28] at τ_L 60 s and 27.7 ns [25] at 120 s**. **So a noisy crystal forces a fast loop, and a fast loop passes the transfer's ~44 ns-per-second
+         floor of 45.6 ns [45]. NewHat (fan cycling) 82.2 ns [86] at τ_L 2 s, against 46.7 ns [original 9 outages; 46.6 rerun on
+         the same 9, 48.8 on all 10]. The floor falls to **29.8 ns [28] at τ_L 60 s and 27.7 ns [25] at 120 s**. **So a noisy crystal forces a fast loop, and a fast loop passes the transfer's ~44 ns-per-second
          noise.** The crystal's value is that it lets the loop slow down.
        - **3e-10 at 30 s cannot come from the steering.** Even with a perfect crystal, the steered ADEV at 30 s is 2.29e-9
          at τ_L 3 s and 8.9e-10 [8.8e-10] at τ_L 30 s. So **the 30 s end of the target must be met by the oscillator's own
@@ -354,8 +358,9 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
        - **The gaps do not set the spec [D].** Bridging a 5-min gap needs a mean rate error over the gap ≤ 2.6e-8
          (break-even, local term only). With margin that is ~9e-9, less the SigClock rate-prediction error. A part
          meeting 3e-10 at 30–300 s clears it by more than an order of magnitude unless it drifts or steps. MadHat's bare
-         crystal already bridges 5 min with ~4× margin (2.02–2.46 µs at τ_L 5–10 s, measured); NewHat's does not (10.5–10.8 µs
-         [12.0–14.6] against the 7.8 µs half-cell).
+         crystal already bridges 5 min with ~4× margin (2.02–2.46 µs at τ_L 5–10 s, measured). NewHat's does not: its
+         gap end is a ~10–15 µs band against the 7.8 µs half-cell (12.0–14.6 µs on the original 9 outages, unchanged by
+         the d0 fix; 10.5–10.8 µs with the 10th outage added).
        - **The CPU step and the slow loop are in tension, so the thermal fixes stay required [D].** A −75 or −300 ppb
          core step (10-min time constant) moves the rms by < 1 ns at τ_L 5–10 s, so it is absorbed. At τ_L 30 s it moves
          it by +40 ns (original run; the rerun re-checked only τ_L 5–10 s, still < 1 ns). The slow loop that the floor wants is exactly the loop that cannot absorb a load step. So the
