@@ -648,6 +648,17 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
      decision 1 [D]:** the antenna-side DSA must be **runtime-settable by bbgld**, not set once per site, and a gain
      sweep or a pilot-SNR-vs-gain check is the detector for when the desensitization returns. The FM-vs-ATSC question
      stays open until it can be caught while present.
+   - **A UHF/VHF diplexer at BBG1's input removes high-gain compression [M, one A/B 10.5 h apart; D pending
+     Survey's after-arm, 2026-10-18 11:32Z].**
+     - **Setup:** CM-3424 output 1 → UVSJ UHF port → BBG1, with the VHF port unterminated.
+     - **At gain ≤ 29.7:** pilots and SNR unchanged within ~1.5 dB.
+     - **At 40.2 / 44.5 / 49.6:** ch33's pilot no longer falls. Without the diplexer it read −16.8/−19.6/−21.2 dBFS;
+       with it, −14.2/−12.9/−12.6.
+     - **The sharpest number:** the empty ch29's ADC peak at gain 44.5 fell from 0.69 to 0.19. That is ~11 dB of energy
+       that was out of band and is now gone.
+     - **Reading [D]:** VHF/FM was compressing the R820T at gains ≥ ~40. That is direct evidence for the UHF high-pass
+       option on a UHF-only leg (a diplexer's UHF port *is* one). It says nothing yet about the intermittent 10-17 ch33
+       desensitization, which was absent on both arms.
    The rebuild plan's ADC-peak check on the DB8e leg is the test that decides it per site. The filter must still pass
    the comb branch at UHF, so fit it **ahead of the tap**, never between the tap and the SDR.
 3. *Amended 2026-10-07: the injector now uses the **PE43711** (9 kHz–6 GHz [DS]; the PE4312 is specified only from 1 MHz, and the MF leg and comb run down to ~530 kHz). It powers up at 31.75 dB in serial mode, including the antenna-side DSAs. See `hw/bbg-injector/REV2-NOTES.md`, rev 2.1. Original text:* **PE4312 on +3.3 V.** VDD is 2.3–5.5 V [DS], so the 3.0 V rail is retired (`hardware-record-review.md` defect 6).
