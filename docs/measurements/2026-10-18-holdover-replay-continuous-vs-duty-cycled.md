@@ -27,6 +27,7 @@ those SAME 9 outages, which is the d0 effect alone. The right column adds the te
 | NewHat continuous, τ_L 2 s (its optimum) | 85.5 ns | **84.9 ns** | 82.2 ns |
 | perfect-crystal floor, τ_L 3 s (MadHat's optimum) | 44.7 ns | **44.6 ns** | 45.6 ns |
 | perfect-crystal floor, τ_L 2 s (NewHat's optimum) | 46.7 ns | **46.6 ns** | 48.8 ns |
+| perfect-crystal floor, τ_L 60 / 120 s | 28.1 / 25.4 ns | **28.2 / 25.5 ns** | 29.8 / 27.7 ns |
 | crystal in quadrature at each optimum [D] | MadHat 23.3, NewHat 71.6 ns | **23.3, 71.0 ns** | 22.6, 66.1 ns |
 | free hold rms | 29.3 / 41.6 µs | **29.3 / 41.6 µs** | 28.4 / 46.4 µs |
 | gap end 300 s, τ_L 5 / 10 s, MadHat | 1.99 / 2.38 µs | **1.99 / 2.38 µs** | 2.02 / 2.46 µs |
@@ -41,13 +42,13 @@ those SAME 9 outages, which is the d0 effect alone. The right column adds the te
 - **Read NewHat's 300 s gap end as a band of ~10–15 µs, not a point.** It sits above the 7.8 µs half-cell either way.
 - **Other figures from the 10-outage run:** duty-cycled 2 s / 30 s best 0.61 µs (MadHat, τ_L 10 s) / 4.47 µs (NewHat, τ_L 10 s;
   4.50 at 30 s), so the continuous gain is 12× / 54×. ADEV 300 s steered at τ_L 3 s 2.79e-10 / 5.20e-10. Floor ADEV 30 s 2.29e-9
-  (τ_L 3 s) / 8.9e-10 (τ_L 30 s). Floor at 60 / 120 s 29.8 / 27.7 ns. CPU step (4 cores) at τ_L 5–10 s still < 1 ns; τ_L 30 s
+  (τ_L 3 s) / 8.9e-10 (τ_L 30 s). CPU step (4 cores) at τ_L 5–10 s still < 1 ns; τ_L 30 s
   was not rerun.
 
 **Every conclusion of the page stands:**
 - MadHat is mostly measurement-limited and NewHat crystal-limited.
 - A 5-minute gap breaks NewHat's comb-cell survival while MadHat bridges it.
-- 20 ns is not reached, not even by a perfect crystal (27.7 ns at a 2-min loop).
+- 20 ns is not reached, not even by a perfect crystal (25.5 ns at a 2-min loop on the same 9 outages, 27.7 on all 10).
 - The crystal requirement is still set at 30 s.
 
 Rerun data (the lead's working copy, not an archive): ~/bbg-tt/d-replay-d0ref/ (cont / floor / duty .txt and .json). A
