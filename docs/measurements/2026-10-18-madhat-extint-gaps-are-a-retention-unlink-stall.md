@@ -3,7 +3,7 @@
 **Caleb, 2026-10-18. Supporting evidence from the lead's tm2raw split. Fix-queue item 9, fix (10).**
 Confidence marks: **[M]** measured, **[D]** derived, **[A]** assumed.
 
-*Amended the same day after the lead's review. Thread 1363793 was mislabeled "kf/serial"; it is the **DiskWriter**. A claim that the reader showed `wait_transaction_locked` inside gaps is withdrawn: all 15 such samples fell outside gaps, on the DiskWriter. Fix 3 was **already done on 2026-10-07**. Added: a third sampler that observes the serial reader directly (evidence 4b), and a NewHat replication (evidence 7).*
+*Amended the same day after the lead's review. Thread 1363793 was mislabeled "kf/serial"; it is the **DiskWriter**. A claim that the reader showed `wait_transaction_locked` inside gaps is withdrawn: all 15 such samples fell outside gaps, on the DiskWriter. Fix 3 was **already done on 2026-10-07**. Added: a third sampler that observes the serial reader directly (evidence 4b), and a NewHat replication (evidence 6).*
 
 ## Result
 
@@ -86,13 +86,13 @@ During a gap the reader is not blocked in the kernel; it is asleep on a **Python
 - **watermark-proof, 300 s:** R̄ = 0.18, **p = 4e-8**, weighted to the first half of the cycle.
 - Uniformity is rejected at both periods. That fits expiry at capture + 600 s keeping the capture cycle's phase [D].
 
-**7. Replicated on NewHat. [M]** Under the lead's standing contobs load, 14:0x–14:2xZ (15 min, bbgld pid 328031, same card model, healthier: median `io_ticks` 0.008 s per s, busy above 0.9 s per s in 12.7 % of seconds):
+**6. Replicated on NewHat. [M]** Under the lead's standing contobs load, 14:0x–14:2xZ (15 min, bbgld pid 328031, same card model, healthier: median `io_ticks` 0.008 s per s, busy above 0.9 s per s in 12.7 % of seconds):
 - Two gaps, both Type B, 7.6 s and 4.4 s long.
 - Each sits exactly on a ticker `unlinkat` stall (tid 328070) of 7 s and 4 s. A third, 2 s ticker stall made no gap over 2.5 s.
 - The DiskWriter (tid 328064) was in D for 78 s and caused no gap.
 - So both hosts have the same trigger. The cards differ only in how often, and for how long, the unlink stalls. Standing contobs is a bystander.
 
-**6. No fixed buffer threshold. [M]** Late (B) and dropped (A) gaps overlap over 3–21 s:
+**7. No fixed buffer threshold. [M]** Late (B) and dropped (A) gaps overlap over 3–21 s:
 
 | stall (s) | 2–3 | 3–4 | 4–5 | 5–6 | 6–8 | 8–12 | 12–40 |
 |---|---|---|---|---|---|---|---|
