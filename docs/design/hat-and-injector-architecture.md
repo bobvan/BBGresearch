@@ -569,7 +569,13 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
          1000 × 32 GB = 32 TB, ≈ 260 days at 122 GB/day.
        - **Fill, separately from wear (the lead, 2026-10-18) [M]:** kept raw (`keep_every_k` 248) is never expired.
          NewHat holds 5.5 GB of it since 10-06, growing ~0.5 GB/day. "Keep spool well below full" therefore needs a
-         retention bound on kept raw too, not only on the short-lived spool.
+         retention bound on kept raw too, not only on the short-lived spool. bbgld deploy/2026-10-18b added that
+         bound, 7 d or 2 GB (Caleb, running on both hosts from ~17:49Z 10-18).
+       - **Fix-10 result (Caleb, 2026-10-18) [M, first hour after deploy/2026-10-18a, both hosts]:** EXTINT gaps went
+         from 44.5/h (MadHat) and 6.0/h (NewHat) to **0** once the retention unlink was moved off the lock. The card
+         stalls themselves remain: the DiskWriter's slowest single job was 23.8 s on MadHat. So the no-blocking-I/O
+         rule is what protects timing, and the storage line above is still needed for endurance and write latency.
+         One hour is a short sample against gaps that came at 6/h on NewHat. A longer count should confirm it.
    - **Module and power:** a ZED-F9T-class module (DNP indoors), with V_BCKP.
    - **Signal routing:** TIMEPULSE goes to SDP2. EXTINT is driven from the buffered SDP0. Every timing interface is 3.3 V,
      and both the i210 SDP and u-blox EXTINT inputs are not 5 V-tolerant (`logic-level-interfaces.md`) [DS].
