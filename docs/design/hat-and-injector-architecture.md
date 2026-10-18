@@ -488,6 +488,28 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
        (RULE 2). The acceptance line above stands as written: the falling edge sits at −500 ms on the i210.
    - **Why:** TM2-over-USB latency was irregular, and latency sets the loop's gain margin [M]; the root cause of the stall
      is open.
+   - ⚠ **Added 2026-10-18 (the lead, MadHat, read-only): the "EXTINT gaps" are whole-stream DELIVERY stalls [M].**
+     - **The count:** 274 gaps (EXTINT csv rows more than 2.5 s apart) in the 6 h before 13:31Z plus the contobs trial.
+       In every one, the receiver's **entire** serial stream stopped reaching bbgld, RAWX as well as TM2.
+     - **On resume:** `rcvTow` usually jumps by the gap length, so those epochs were lost. Some resume at tow+1, so
+       those were delivered late.
+     - **Lengths:** p50 6 s, p90 13 s, p99 24 s, max 36 s. There were 33–47 s stalls on 10-17 before any contobs ran.
+     - **The suspect:** the lead's is a host-wide stall on MadHat, which contobs' own 3–13 s main-loop stalls also
+       suggest [D]. These logs cannot separate the host-read side from the receiver's output side.
+     - **Source:** recorded so far only in the shared memory (`madhat-research-host`, 10-18 entry). Cite the lead's
+       measurement page once it lands.
+   - **What the HAT does about it [D]:**
+     - **Keep discipline off the serial path's timeliness.** TIMEPULSE on SDP2 is latched by the PHC in hardware, so a
+       host stall delays an EXTTS event but does not move it, provided the kernel's EXTTS queue holds the stall. The
+       queue depth is [A], to verify against the running kernel; it must cover ≥ 60 s at 1 Hz. TM2 rows carry the
+       receiver's own time, so **a late row is still a valid row**. bbgld should accept and back-fill late rows by
+       `rcvTow`, never treat lateness as loss.
+     - **Make the timing port's payload small enough to survive a stall in the receiver's own transmit buffer.** Put
+       TM2 and the timing messages alone on UART1. Move RAWX and other bulk output to a second port (UART2, or USB used
+       only for bulk). A long stall then overflows the bulk port, not the timing port. The buffer size is [A], from the
+       F9T integration manual, which still needs reading.
+     - **UART, not USB, stands.** It removes the USB-CDC half of the suspect. It cannot fix a host-wide stall, which is
+       why the two points above are needed as well.
    - **Module and power:** a ZED-F9T-class module (DNP indoors), with V_BCKP.
    - **Signal routing:** TIMEPULSE goes to SDP2. EXTINT is driven from the buffered SDP0. Every timing interface is 3.3 V,
      and both the i210 SDP and u-blox EXTINT inputs are not 5 V-tolerant (`logic-level-interfaces.md`) [DS].
