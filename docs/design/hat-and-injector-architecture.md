@@ -565,7 +565,11 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
          to storage rated for it. A spool device must not take the Pi 5's only external PCIe lane, which the i210
          uses (`pi5-pcie-and-rp1`), so the options are a USB SSD or a reduced write path. The write path is bbgld's
          call (the lead), not a HAT part. Until it is settled, the node build specifies an endurance-rated card [A]
-         and the record should carry a card-wear figure beside writeback depth.
+         and the record should carry a card-wear figure beside writeback depth. The arithmetic was checked by the lead:
+         1000 × 32 GB = 32 TB, ≈ 260 days at 122 GB/day.
+       - **Fill, separately from wear (the lead, 2026-10-18) [M]:** kept raw (`keep_every_k` 248) is never expired.
+         NewHat holds 5.5 GB of it since 10-06, growing ~0.5 GB/day. "Keep spool well below full" therefore needs a
+         retention bound on kept raw too, not only on the short-lived spool.
    - **Module and power:** a ZED-F9T-class module (DNP indoors), with V_BCKP.
    - **Signal routing:** TIMEPULSE goes to SDP2. EXTINT is driven from the buffered SDP0. Every timing interface is 3.3 V,
      and both the i210 SDP and u-blox EXTINT inputs are not 5 V-tolerant (`logic-level-interfaces.md`) [DS].
