@@ -1368,7 +1368,9 @@ class RadioManager:
             else: break
         backlog = 0; full = False
         for iq, sz, aged in due:
-            full = full or n_age + n_size >= cap_n or b + sz > cap_b     # once full, the rest wait: strictly oldest first
+            # once full, the rest wait (strictly oldest first); the FIRST file of a pass always goes, or one file larger than the
+            # pass cap would sit at the head forever and wedge the whole queue behind it (lead's review)
+            full = full or (n_age + n_size > 0 and (n_age + n_size >= cap_n or b + sz > cap_b))
             if full:
                 backlog += sz; continue
             try:
@@ -3605,8 +3607,12 @@ def _selftest_kept_cap():
         got.append((m.kept_pass(policy=pol)[0], m.kept_last["backlog_bytes"]))
     assert got[:3] == [(2, 300), (2, 100), (1, 0)] and got[3][0] == 0 and not any(os.path.exists(p) for p in ds), got
     assert {os.path.basename(p) for p in glob.glob(os.path.join(day, "*.iq"))} == {"k4.iq", "k5.iq", "n.iq", "s.iq"}
+    # ONE FILE LARGER THAN THE PASS CAP: a 2 MB kept file under a 1 MB cap goes in one pass, backlog 0 (it must not wedge)
+    big = mk("big", True, 30 * 86400); open(big, "wb").write(b"x" * 2_000_000); t = time.time() - 30 * 86400; os.utime(big, (t, t))
+    n, _ = m.kept_pass(policy=pol)
+    assert n == 1 and not os.path.exists(big) and m.kept_last["backlog_bytes"] == 0, (n, m.kept_last)
     print("  KC. kept raw cap: 7 d removes the 2 oldest kept; a 250 B cap then the oldest until under; non-keep, "
-          "sidecar-less and every sidecar kept; both null = no-op; a 2-file pass cap drains 5 over 3 passes   PASS")
+          "sidecar-less and every sidecar kept; both null = no-op; a 2-file pass cap drains 5 over 3 passes; one file over the pass cap still goes   PASS")
 
 
 def _selftest_disk_off_timing_path():
