@@ -336,32 +336,36 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
      - **Amended 2026-10-18: with CONTINUOUS observation, the requirement is set at 30 s by the crystal itself, and it
        needs a slow loop [M replay, D for the HAT]** (`docs/measurements/2026-10-18-holdover-replay-continuous-vs-duty-cycled.md`,
        the lead, reviewed by Caleb and Hardy). The setup is run5 (10-12): a simulated clock steered only by continuous ch33
-       from the other site, over 1 h outages, scored only where the transfer chain was unbroken. It broke 8 times in 8 h.
-       - **Steered error at the best loop:** MadHat (bare i210) 50 ns at τ_L 3 s, against a perfect-crystal floor of
-         45 ns. NewHat (fan cycling) 86 ns at τ_L 2 s, against 47 ns. The floor falls to **28 ns at τ_L 60 s and 25 ns at
-         120 s**. **So a noisy crystal forces a fast loop, and a fast loop passes the transfer's ~44 ns-per-second
+       from the other site, over 1 h outages, scored only where the transfer chain was unbroken. It broke 8 times in 8 h (6 times on the d0-refined ties, below).
+       - **Corrected 2026-10-18 evening (the lead's rerun on Survey's d0-refined ties, replay page *Correction*) [M
+         replay]:** the coarse d0 had leaked eps into NewHat's ties (2.39 ns rms). The figures below now read rerun
+         first, original in brackets. Every conclusion in this bullet stands.
+       - **Steered error at the best loop:** MadHat (bare i210) 50.9 ns [was 50] at τ_L 3 s, against a perfect-crystal
+         floor of 45.6 ns [45]. NewHat (fan cycling) 82.2 ns [86] at τ_L 2 s, against 47 ns (original; the rerun quotes
+         the floor at 3 s only). The floor falls to **29.8 ns [28] at τ_L 60 s and 27.7 ns [25] at 120 s**. **So a noisy crystal forces a fast loop, and a fast loop passes the transfer's ~44 ns-per-second
          noise.** The crystal's value is that it lets the loop slow down.
-       - **3e-10 at 30 s cannot come from the steering.** Even with a perfect crystal, the steered ADEV at 30 s is 2.3e-9
-         at τ_L 3 s and 8.8e-10 at τ_L 30 s. So **the 30 s end of the target must be met by the oscillator's own
+       - **3e-10 at 30 s cannot come from the steering.** Even with a perfect crystal, the steered ADEV at 30 s is 2.29e-9
+         at τ_L 3 s and 8.9e-10 [8.8e-10] at τ_L 30 s. So **the 30 s end of the target must be met by the oscillator's own
          stability, with τ_L ≫ 30 s**, which also means stability out to τ_L, minutes. At 300 s, MadHat-steered is
-         ≈ at the limit (2.8e-10, interval wide) and NewHat misses by ~1.7×.
+         ≈ at the limit (2.79e-10, interval wide) and NewHat misses by ~1.7× (5.20e-10); both unchanged in the rerun.
        - **This replaces the mechanism in *Why 3e-10* above, but not the number.** That derivation assumed observations
          every 30 s with the crystal walking in between. With continuous observation, the walk-between-observations term
          is gone, and the crystal requirement comes from the loop it permits.
        - **The gaps do not set the spec [D].** Bridging a 5-min gap needs a mean rate error over the gap ≤ 2.6e-8
          (break-even, local term only). With margin that is ~9e-9, less the SigClock rate-prediction error. A part
          meeting 3e-10 at 30–300 s clears it by more than an order of magnitude unless it drifts or steps. MadHat's bare
-         crystal already bridges 5 min with ~4× margin (measured); NewHat's does not.
+         crystal already bridges 5 min with ~4× margin (2.02–2.46 µs at τ_L 5–10 s, measured); NewHat's does not (10.5–10.8 µs
+         [12.0–14.6] against the 7.8 µs half-cell).
        - **The CPU step and the slow loop are in tension, so the thermal fixes stay required [D].** A −75 or −300 ppb
          core step (10-min time constant) moves the rms by < 1 ns at τ_L 5–10 s, so it is absorbed. At τ_L 30 s it moves
-         it by +40 ns. The slow loop that the floor wants is exactly the loop that cannot absorb a load step. So the
+         it by +40 ns (original run; the rerun re-checked only τ_L 5–10 s, still < 1 ns). The slow loop that the floor wants is exactly the loop that cannot absorb a load step. So the
          ~9×/~90× core-step excess on a bare crystal (above) remains a HAT requirement to remove at the oscillator:
          thermal island, fixed fan, still air.
-       - **20 ns is not reachable through the crystal alone:** even a perfect crystal with a 2-min loop gives 25 ns on
+       - **20 ns is not reachable through the crystal alone:** even a perfect crystal with a 2-min loop gives 27.7 ns [25] on
          one channel. The rest is transfer engineering: more channels, UHF watermark, no HF-epoch ties. That is the
          lead's and Survey's, not a HAT item.
-       - **Bounds:** one night, one channel, two sites, the crystals as on 10-12 (MadHat pre-foam), 9 overlapping
-         outages per host, conditional on an unbroken chain.
+       - **Bounds:** one night, one channel, two sites, the crystals as on 10-12 (MadHat pre-foam), 10 scorable
+         outages per host on the rerun [9 originally], conditional on an unbroken chain.
      - **Verification:** `tools/xoadev.py` on the assembled HAT, in the enclosure, LOCKED rows, with captures running
        and through at least one sun/shade cycle at FoB1. Report σ_y at 30, 100 and 300 s with the TMP117 trace beside it.
      - This does not change the charter's OCXO non-goal. That page argues for a continuous ATSC pilot carrier on the
