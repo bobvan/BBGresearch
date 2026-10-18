@@ -91,7 +91,28 @@ def local_stab(x, tau):
     return float(np.max(np.abs(d2)) / (np.sqrt(2) * tau))
 
 
-def scenario(ext, npz, sign, t0, dur, tau_l, gap_s=0, fault_ppb=0.0, fault_tc=600.0, fault_at=1200, duty=None):
+def adev(x, tau):
+    """Overlapping Allan deviation from phase x (s) at 1 s spacing, at averaging time tau (s) -- the RECORD statistic HAT
+    item 2's sigma_y <= 3e-10 over 30-300 s is written in (Hardy's ask 4)."""
+    if x.size <= 2 * tau: return float('nan')
+    d2 = x[2 * tau:] - 2 * x[tau:-tau] + x[:-2 * tau]
+    return float(np.sqrt(np.mean(d2 ** 2) / (2 * tau ** 2)))
+
+
+def local_away(x, tau, hole, guard=60):
+    """Peak AND median local |d2x|/(sqrt(2)tau), using only windows >= guard s from any measurement hole of >= 5 s --
+    Hardy's test (ask 2) of whether the 30 s peak is the HF-epoch holes rather than the crystal."""
+    if x.size <= 2 * tau: return float('nan'), float('nan')
+    d2 = np.abs(x[2 * tau:] - 2 * x[tau:-tau] + x[:-2 * tau]) / (np.sqrt(2) * tau)
+    near = np.zeros(x.size, bool); h = np.r_[False, hole, False]; e = np.flatnonzero(np.diff(h.astype(int)))
+    for a_, b_ in zip(e[::2], e[1::2]):
+        if b_ - a_ >= 5: near[max(0, a_ - guard):b_ + guard] = True
+    win_near = np.convolve(near.astype(float), np.ones(2 * tau + 1), 'valid')[:d2.size] > 0
+    v = d2[~win_near]
+    return (float(v.max()), float(np.median(v))) if v.size else (float('nan'), float('nan'))
+
+
+def scenario(ext, npz, sign, t0, dur, tau_l, gap_s=0, fault_ppb=0.0, fault_tc=600.0, fault_at=1200, duty=None, noise_only=False):
     g, x_xo, a, e = xo_series(ext, t0 - PRE_S - HOLD_S, t0 + dur)
     m = meas_series(npz, g, sign); m_cont = m
     if duty:                                                          # the SAME fields, duty-cycled like today's pn511 arm:
@@ -108,9 +129,14 @@ def scenario(ext, npz, sign, t0, dur, tau_l, gap_s=0, fault_ppb=0.0, fault_tc=60
         k = np.arange(xo.size); flt = np.where(k >= fault_at, fault_ppb * 1e-9 * (1 - np.exp(-(k - fault_at) / fault_tc)), 0.0)
     cov = float(np.isfinite(m_cont[i0:]).mean())                   # coverage judged on the continuous series either way
     if cov < MIN_COV: return None                                   # the TRANSFER chain is broken inside this outage: not a loop test
+    if noise_only: xo, a_pre, x0 = np.zeros_like(xo), 0.0, 0.0      # Hardy's ask 3: a PERFECT crystal -- the measurement-noise floor
     x = run_loop(xo, a_pre, me, tau_l, x0, gap, flt)
     out = {"rms_ns": float(np.sqrt(np.mean(x ** 2)) * 1e9), "max_ns": float(np.max(np.abs(x)) * 1e9),
-           "meas_frac": float(np.isfinite(me).mean()), "stab30": local_stab(x, 30), "stab300": local_stab(x, 300)}
+           "meas_frac": float(np.isfinite(me).mean()), "stab30": local_stab(x, 30), "stab300": local_stab(x, 300),
+           "adev30": adev(x, 30), "adev300": adev(x, 300)}
+    hole = ~np.isfinite(me)
+    out["stab30_away_peak"], out["stab30_away_med"] = local_away(x, 30, hole)
+    out["stab30_med"] = float(np.median(np.abs(x[60:] - 2 * x[30:-30] + x[:-60])) / (np.sqrt(2) * 30))
     if gap: out["at_gap_end_ns"] = float(abs(x[min(gap[1], x.size - 1)]) * 1e9)
     return out
 
@@ -141,7 +167,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--npz"); ap.add_argument("--ext-a"); ap.add_argument("--ext-b")
     ap.add_argument("--outage-h", type=float, default=1.0); ap.add_argument("--step-min", type=float, default=10.0)
-    ap.add_argument("--taus", default="3,5,10,20,30,100"); ap.add_argument("--full-taus", default="5,10,30", help="loops that also get Hardy's gap and CPU-step cases"); ap.add_argument("--duty", default=None, help="ON,PERIOD s: duty-cycle the same measurements (today's arm: 2,30)"); ap.add_argument("--out"); ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--taus", default="3,5,10,20,30,100"); ap.add_argument("--full-taus", default="5,10,30", help="loops that also get Hardy's gap and CPU-step cases"); ap.add_argument("--noise-only", action="store_true", help="perfect crystal: the measurement-noise floor (Hardy)"); ap.add_argument("--duty", default=None, help="ON,PERIOD s: duty-cycle the same measurements (today's arm: 2,30)"); ap.add_argument("--out"); ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
     if a.selftest: _selftest(); sys.exit()
     z = np.load(a.npz); order = list(z['order']); t_ref = float(z['t_ref'])
@@ -153,14 +179,15 @@ if __name__ == "__main__":
             for tau in [None] + taus:
                 for gap_s in ([0, 30, 300, 1800] if tau in a.full_taus or tau is None else [0]):
                     for fp in ([0.0, -75.0, -300.0] if gap_s == 0 and (tau is None or tau in a.full_taus) else [0.0]):
-                        r = scenario(ext, z, sign, t0, dur, tau, gap_s=gap_s, fault_ppb=fp, duty=tuple(float(v) for v in a.duty.split(',')) if a.duty else None)
+                        r = scenario(ext, z, sign, t0, dur, tau, gap_s=gap_s, fault_ppb=fp, noise_only=a.noise_only, duty=tuple(float(v) for v in a.duty.split(',')) if a.duty else None)
                         if r: res.append({"denied": denied, "t0": float(t0), "tau_l": tau, "gap_s": gap_s, "fault_ppb": fp, **r})
     if a.out: json.dump(res, open(a.out, "w"))
     import collections
     agg = collections.defaultdict(list)
     for r in res: agg[(r["denied"], r["tau_l"], r["gap_s"], r["fault_ppb"])].append(r)
-    print(f"{'denied':7s} {'tau_L s':>7s} {'gap s':>6s} {'fault':>6s} {'n':>3s} {'rms ns (med/max)':>18s} {'max ns (med)':>12s} {'gap-end ns':>10s} {'stab30':>9s} {'stab300':>9s}")
+    print(f"{'denied':7s} {'tau_L s':>7s} {'gap s':>6s} {'fault':>6s} {'n':>3s} {'rms ns (med/max)':>18s} {'max ns (med)':>12s} {'gap-end ns':>10s} {'stab30':>9s} {'stab300':>9s} {'s30med':>9s} {'s30awayP':>9s} {'s30awayM':>9s} {'adev30':>9s} {'adev300':>9s}")
     for k in sorted(agg, key=lambda k: (k[0], -1 if k[1] is None else k[1], k[2], k[3])):
         L = agg[k]; md = lambda f: float(np.median([r[f] for r in L if f in r])) if any(f in r for r in L) else float('nan')
         print(f"{k[0]:7s} {'free' if k[1] is None else int(k[1]):>7} {k[2]:>6} {k[3]:>6.0f} {len(L):>3} "
-              f"{md('rms_ns'):8.1f}/{max(r['rms_ns'] for r in L):8.1f} {md('max_ns'):12.1f} {md('at_gap_end_ns'):10.1f} {md('stab30'):9.2e} {md('stab300'):9.2e}")
+              f"{md('rms_ns'):8.1f}/{max(r['rms_ns'] for r in L):8.1f} {md('max_ns'):12.1f} {md('at_gap_end_ns'):10.1f} {md('stab30'):9.2e} {md('stab300'):9.2e} "
+              f"{md('stab30_med'):9.2e} {md('stab30_away_peak'):9.2e} {md('stab30_away_med'):9.2e} {md('adev30'):9.2e} {md('adev300'):9.2e}")
