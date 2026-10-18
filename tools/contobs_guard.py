@@ -28,7 +28,8 @@ def extint_tail(path, since):
     """Row times after `since` from the tail of bbgld's EXTINT csv."""
     t = []
     with open(path, "rb") as f:
-        f.seek(0, 2); n = f.tell(); f.seek(max(0, n - 400_000)); f.readline()
+        f.seek(0, 2); n = f.tell(); f.seek(max(0, n - 400_000))
+        if n > 400_000: f.readline()                                      # a partial line only if we seeked into the file
         for l in f:
             try:
                 x = float(l.split(b",", 1)[0])
@@ -50,6 +51,20 @@ def newest_extint():
     return f[-1] if f else None
 
 
+def score_minute(ext, last, now, newest):
+    """One minute's EXTINT scoring -> (ext, last, max_gap_s, gaps, rows, event or None).  A bbgld RESTART opens a new extint
+    file; the old file's silence is the restart, not a gap contobs could cause (2026-10-18 16:46Z: read as a 38.4 s gap, it
+    STOPPED the NewHat run).  So on a new file: emit a bbgld_restart event and score this minute on the new file only."""
+    ev = None
+    if newest != ext:
+        ev = {"ev": "bbgld_restart", "old": ext, "new": newest}; ext = newest; last = now - 60
+    t = [x for x in extint_tail(ext, last - 60) if x > last - 60]          # keep one row before the minute so a gap spanning the edge counts
+    gaps = [t[i] - t[i - 1] for i in range(1, len(t)) if t[i] > last]
+    tail_gap = now - t[-1] if t else None                                 # a gap still OPEN at the minute's end
+    mg = max(gaps + ([tail_gap] if tail_gap else []), default=None)
+    return ext, last, mg, gaps, len(t), ev
+
+
 def decide(row, state, a):
     """The stop rule, pure, so the selftest can fire each branch.  Returns a reason or None."""
     if row["max_gap_s"] is not None and row["max_gap_s"] >= a.gap_stop_s: return f"EXTINT gap {row['max_gap_s']:.1f} s >= {a.gap_stop_s}"
@@ -69,21 +84,11 @@ def main(a):
     while not os.path.exists(os.path.join(a.base, "STOP")):
         time.sleep(60)
         now = time.time()
-        # A bbgld RESTART opens a new extint file.  The old file's silence is the restart, not a gap contobs could cause
-        # (2026-10-18 16:46Z: read as a 38.4 s gap, it STOPPED the NewHat run).  Log it, switch files, and score this minute
-        # on the new file only, with no open-tail gap until it has rows.
-        e2 = newest_extint()
-        if e2 != ext:
-            log.write(json.dumps({"ev": "bbgld_restart", "t": round(now, 1), "old": ext, "new": e2}) + "\n"); log.flush()
-            ext = e2; last = now - 60
-        t = extint_tail(ext, last - 60)
-        t = [x for x in t if x > last - 60]                               # keep one row before the minute so a gap spanning the edge counts
-        gaps = [t[i] - t[i - 1] for i in range(1, len(t)) if t[i] > last]
-        tail_gap = now - t[-1] if t else None                             # a gap still OPEN at the minute's end
-        mg = max([g for g in gaps] + ([tail_gap] if tail_gap else []), default=None)
+        ext, last, mg, gaps, nrows, ev = score_minute(ext, last, now, newest_extint())
+        if ev: log.write(json.dumps({**ev, "t": round(now, 1)}) + "\n"); log.flush()
         h = hung_lines(); hn = (len(h) - n_hung0) if (h is not None and n_hung0 is not None) else None
         row = {"t": round(now, 1), **{k + "_kB": v for k, v in meminfo().items()}, "max_gap_s": round(mg, 2) if mg is not None else None,
-               "gaps_gt2p5": sum(1 for g in gaps if g > 2.5), "rows": len(t), "hung_new": hn}
+               "gaps_gt2p5": sum(1 for g in gaps if g > 2.5), "rows": nrows, "hung_new": hn}
         why = decide(row, state, a)
         if why: row["STOP"] = why
         log.write(json.dumps(row) + "\n"); log.flush()
@@ -103,6 +108,17 @@ def _selftest():
     st = {}; [decide(dict(base, Writeback_kB=20000), st, a) for _ in range(3)]; decide(dict(base), st, a)
     assert st["wb_run"] == 0                                              # the run must be CONSECUTIVE
     assert "hung" in decide(dict(base, hung_new=1), {}, a)
+    # the restart branch, FIRED on constructed files: the old file goes silent 40 s before `now`, a newer file has rows
+    import tempfile
+    d = tempfile.mkdtemp(); old, new = os.path.join(d, "extint-A.csv"), os.path.join(d, "extint-B.csv"); now = 10_000.0
+    open(old, "w").write("".join(f"{x:.1f},0\n" for x in range(9900, 9961)))
+    open(new, "w").write("".join(f"{x:.1f},0\n" for x in range(9975, 10000)))
+    _, _, mg0, *_ = score_minute(old, now - 60, now, old)                  # control: no restart seen -> the 40 s open gap
+    assert mg0 >= 39 and "gap" in decide(dict(base, max_gap_s=mg0), {}, a), mg0
+    ext, last, mg1, gaps1, n1, ev = score_minute(old, now - 60, now, new)
+    assert ev and ev["ev"] == "bbgld_restart" and ext == new and n1 == 25 and mg1 <= 1.01 and decide(dict(base, max_gap_s=mg1), {}, a) is None, (ev, mg1, n1)
+    print("selftest OK -- bbgld restart: a newer extint file gives a bbgld_restart event and a 1 s max gap (the same minute "
+          f"without the switch reads {mg0:.0f} s and STOPS)")
     print("selftest OK -- gap >= 30 s stops; Writeback > 10 MB stops only after 5 CONSECUTIVE minutes (a break resets it); a new hung-task line stops; a quiet minute does not")
 
 
