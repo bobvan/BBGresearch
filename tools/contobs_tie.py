@@ -74,6 +74,29 @@ def _find_d0(x, ns, fc, fs, ch, eps):
     ds = np.array(ds); return float(np.median(ds)), float(np.std(ds))
 
 
+def chunk_taus(x, start, fs, ch, fc, eps, s_sign, d0=None):
+    """tau of EVERY chunk, each referenced to its own centre, unwrapped about the first -- the cheap per-chunk half of the
+    tie, used to CHOOSE which 4 consecutive chunks the full tie runs on.  Returns (taus_s, d0)."""
+    n0, ns = harmonics(fc); nch = x.size // ch
+    if d0 is None: d0, _ = _find_d0(x, ns, fc, fs, ch, eps)
+    tc = np.array([_solve_tau(_lines(x[k * ch:(k + 1) * ch], ch // 2, ns, fc, fs, eps, d0), s_sign, ns, n0)[0] for k in range(nch)])
+    return np.unwrap(tc * 2 * np.pi / P) * P / (2 * np.pi), d0
+
+
+def best_window(x, start, fs, ch, fc, eps, s_sign, w=4):
+    """WHICH 4 CHUNKS (the lead, 2026-10-18, from the first v6 trial on MadHat).  The trial's live tie took the LAST 4
+    all-HF chunks and failed the gate (chunk_dev to 92 ns), while chunks 0-9 of the SAME epoch, rerun offline, tied to
+    <= 0.25 ns: something disturbs part of an epoch (lead suspect: NANO1's own bbgld captures retuning to 30.048 MHz on
+    the shared Wilkinson every 30 s -- unproven).  So: per-chunk taus for every all-HF chunk, then the w consecutive chunks
+    whose taus sit closest to a straight line (min of max |residual|).  Every window's figure is returned, so the choice is
+    data, not a verdict.  Returns (k0, per-window max |residual| in ns, per-chunk taus in ns)."""
+    tc, d0 = chunk_taus(x, start, fs, ch, fc, eps, s_sign); t = (np.arange(tc.size) * ch + ch // 2) / fs
+    score = []
+    for k in range(tc.size - w + 1):
+        c = np.polyfit(t[k:k + w], tc[k:k + w], 1); score.append(float(np.max(np.abs(tc[k:k + w] - np.polyval(c, t[k:k + w]))) * 1e9))
+    return int(np.argmin(score)), score, [round(float(v) * 1e9, 3) for v in tc]
+
+
 def tie_epoch(x, start, fs, ch, fc, eps, s_sign=None):
     """x: the epoch's ALL-HF chunks, contiguous, complex64 scaled as tie5's (the u8 offset removed; the scale is irrelevant).
     start: global sample index of x[0].  ch: chunk length.  eps: the dongle's scale error (fraction) now.  s_sign: the run's
@@ -156,8 +179,22 @@ def _selftest():
     r0, s0 = tie_epoch(x0, start, fs, ch, fc, 1e-9)
     assert "skip" in r0 and s0 is None, r0
     r1, _ = tie_epoch(x0, start, fs, ch, fc, 1e-9, s_sign=1); assert r1["s_check"] == "undecidable" and "s_disagree" not in r1, r1
+    # ---- best_window: an 8-chunk epoch whose chunks 5-7 carry the comb 60 ns late (a disturbed stretch) ----
+    def synth(nchunks, tau_of_chunk):
+        L8 = nchunks * ch; i = np.arange(L8, dtype=np.float64); y = (rng.normal(size=L8) + 1j * rng.normal(size=L8)) * 0.3
+        tk = np.array([tau_of_chunk(int(j // ch)) for j in range(0, L8, ch)]).repeat(ch)
+        for n in ns:
+            fb = _bb(n, fc, fs, eps, d0); cyc = (fb / fs) * (i - L8 // 2); cyc -= np.floor(cyc)
+            y += 0.05 * np.exp(1j * (2 * np.pi * cyc + 2 * np.pi * (n - n0) * F0 * tk + 0.4))
+        return y.astype(np.complex64)
+    y8 = synth(8, lambda k: 5e-6 + (60e-9 if k >= 5 else 0.0))
+    k0, score, tcs = best_window(y8, 0, fs, ch, fc, eps, 1)
+    assert k0 in (0, 1) and max(score[:2]) < 1.0 and min(score[2:]) > 10.0, (k0, score)
+    rowb, _ = tie_epoch(y8[k0 * ch:(k0 + 4) * ch], k0 * ch, fs, ch, fc, eps, 1)
+    assert max(abs(v) for v in rowb["chunk_dev_ns"]) < 1.0, rowb["chunk_dev_ns"]
     short, _ = tie_epoch(np.zeros(3 * ch, np.complex64), 0, fs, ch, fc, eps); assert "skip" in short
     print("selftest OK -- tau error " + ", ".join(f"s={k[0]:+d} tau={k[1]*1e6:.3f}us: {v:+.3f} ns" for k, v in out.items())
+          + f"; best_window avoids a 60 ns-late stretch (k0 {k0}, window max residuals {[round(v, 1) for v in score]} ns)"
           + "; wrong s passed in is kept and flagged s_disagree; at eps ~ 0 orientation is refused (None) or 'undecidable' (fixed); a 3-chunk epoch is skipped")
 
 

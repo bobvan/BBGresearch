@@ -7,7 +7,8 @@ the pilot carrier cannot be tracked from one segment to the next (a gap can hide
 retune and no gap, and reduces every second live to what the continuous-observation questions need:
 
   fields.jsonl   EVERY PN511 field sync (~41/s): global sample index (sub-sample, windowed-sinc on the complex corr), sigma,
-  + fields.c64   and j0; fields.c64 keeps the 2*keep_lags+1 complex correlation lags from j0 (v6: +-4), so any estimator can be rerun offline
+  + fields_l4.c64  and j0; fields_l<K>.c64 keeps the 2K+1 complex correlation lags from j0 (v6: K=4; v5 wrote fields.c64 at K=8 --
+                 renamed so a reader that hard-codes 17 lags fails instead of re-rowing), so any estimator can be rerun offline
   edges.jsonl    every PPS edge (2/s, SDP0 is a 50 % square): predicted global index; edges.f32 holds the |x|^2 window
   + edges.f32    of 2*WE samples around it, float32 -- edge timing is done OFFLINE from the windows
   pilot500.c64   (v6) the pilot mixed to DC by its MEASURED baseband offset (meta pilot_mix_hz), averaged over DEC samples (4 kHz),
@@ -175,7 +176,8 @@ class Proc:
             os.makedirs(os.path.join(out, "raw"), exist_ok=True)
             self.fh = {n: open(os.path.join(out, n + ".jsonl"), "a") for n in ("fields", "edges", "chunks", "events", "ties")}
             self.fp = open(os.path.join(out, "pilot500.c64"), "ab"); self.fe = open(os.path.join(out, "edges.f32"), "ab")
-            self.ff = open(os.path.join(out, "fields.c64"), "ab")
+            self.ff = open(os.path.join(out, f"fields_l{keep_lags}.c64"), "ab")   # the lag count IN THE NAME (Caleb, 10-18): foldamp/
+            # oos/slope read fields.c64 as reshape(-1,17), which SILENTLY re-rows a +-4 file whenever its row count is a multiple of 17
 
     def emit(self, kind, row):
         line = json.dumps(row)                    # serialise in the selftest too: a numpy scalar in a row killed the first live run
@@ -343,19 +345,17 @@ class Proc:
                 self.ep_keep = self.n0 >= self.ep_keep_next
                 if self.ep_keep:
                     self.ep_keep_next = self.n0 + int((self.tie.get("keep_early_s", 3600.0) if early else self.tie.get("keep_s", 21600.0)) * FS)
-            self.ep.append(x)
+            self.ep.append(raw if raw is not None else x)                # raw u8 (2 B/sample) crosses to the worker, not complex64
             if self.write and raw is not None and self.ep_keep:
                 os.makedirs(os.path.join(self.out, "epochs"), exist_ok=True)
                 with open(os.path.join(self.out, "epochs", f"{self.n0:014d}.u8"), "wb") as f: f.write(raw)
             return
         if not self.ep: return
-        n = len(self.ep); start = self.n0 - n * CHUNK
-        use = self.ep[-4:]; ustart = self.n0 - len(use) * CHUNK            # the LAST 4 all-HF chunks: furthest from the
-        y = np.concatenate(use); self.epn += 1                             # retune-to-HF transient (tie5 took 4 consecutive)
-        z = np.concatenate(self.ep)[:int(5.5 * FS)]; self.ep = []          # the summary: capped, as v5 (~4 s of CPU on 9 s)
+        n = len(self.ep); start = self.n0 - n * CHUNK; self.epn += 1
+        eps = self.eps_now()
         info = {"n0_end": self.n0, "chunks": n, "secs": round(n * CHUNK / FS, 2), "epoch_index": self.epn, "raw_kept": bool(self.ep_keep),
-                "tie_chunks_n0": ustart, "eps_used_ppm": round(self.eps_now() * 1e6, 4)}
-        args = (y, ustart, self.tie.get("fc", HF_FC), self.eps_now(), self.tie.get("s", 1), z)
+                "eps_used_ppm": eps * 1e6}                                # FULL precision: the same-eps rerun check needs it exactly
+        args = (self.ep, start, self.tie.get("fc", HF_FC), eps, self.tie.get("s", 1)); self.ep = []
         pool = self.tie.get("pool")
         if pool is not None: self.ties_pending.append((pool.submit(_epoch_work, *args), info))
         else: self._tie_done(_epoch_work(*args), info)
@@ -484,18 +484,30 @@ class Proc:
                                      "note": "stopping cleanly: the run ends here, nothing is deleted"})
 
 
-def _epoch_work(y, ustart, fc, eps, s_sign, z):
-    """The epoch's work, in a worker process: Survey's tie (contobs_tie) on the last 4 all-HF chunks, and v5's live comb/PPS
-    summary on up to 5.5 s.  Module-level so it pickles.  Returns (tie row, summary dict)."""
-    from contobs_tie import tie_epoch
-    summ = {}
+def _as_iq(c):
+    if isinstance(c, (bytes, bytearray)):
+        u = np.frombuffer(c, np.uint8).astype(np.float32); return ((u[0::2] - 127.5) + 1j * (u[1::2] - 127.5)).astype(np.complex64) / 127.5
+    return c
+
+
+def _epoch_work(chunks, start, fc, eps, s_sign):
+    """The epoch's work, in a worker process: CHOOSE the 4 consecutive all-HF chunks whose per-chunk taus sit closest to a
+    line (contobs_tie.best_window -- the trial's last-4 choice landed on a disturbed stretch), tie them (Survey's tie5),
+    and v5's comb/PPS summary on up to 5.5 s.  Module-level so it pickles.  Returns (tie row, summary dict)."""
+    from contobs_tie import tie_epoch, best_window
+    summ = {}; x = np.concatenate([_as_iq(c) for c in chunks])
     try:
-        row, _ = tie_epoch(y, ustart, FS, CHUNK, fc, eps, s_sign)
+        if len(chunks) < 4: raise ValueError(f"{len(chunks)} all-HF chunks (< 4)")
+        k0, score, tcs = best_window(x, start, FS, CHUNK, fc, eps, s_sign)
+        row, _ = tie_epoch(x[k0 * CHUNK:(k0 + 4) * CHUNK], start + k0 * CHUNK, FS, CHUNK, fc, eps, s_sign)
+        row.update(tie_chunks_n0=int(start + k0 * CHUNK), window_k0=k0, window_maxres_ns=[round(v, 3) for v in score], chunk_tau_ns=tcs,
+                   window_rule="4 consecutive all-HF chunks, min of max |per-chunk tau - line|")
     except Exception as e:
-        row = {"skip": f"tie_error {type(e).__name__}: {e}", "n0": int(ustart)}
+        row = {"skip": f"tie_error {type(e).__name__}: {e}", "n0": int(start)}
     try:
         from uhfcombfold import fold_scores
         from require_signals import pps_parity_db
+        z = x[:int(5.5 * FS)]
         sc, _ = fold_scores(z, FS, fc)
         summ.update(comb32k=round(sc[32000.0], 1), rival30k=round(sc[30000.0], 1), rival34k=round(sc[34000.0], 1))
         if z.size / FS >= 5.0: summ["pps_parity_db"] = round(pps_parity_db(z, FS), 1)
@@ -561,8 +573,9 @@ def _librtlsdr_id():
     """Which librtlsdr this run loaded (Survey: an orientation flip is a code-drift tell -- record the build beside s)."""
     try:
         import rtldirect as R
-        path = getattr(R._lib, "_name", None)
-        real = os.path.realpath(path) if path and os.path.exists(path) else path
+        real = None                                                   # the soname (librtlsdr.so.0) is not a path: read the
+        for l in open("/proc/self/maps"):                             # mapping actually loaded
+            if "librtlsdr" in l and "/" in l: real = os.path.realpath(l.split()[-1]); break
         return {"lib": real, "sha256": hashlib.sha256(open(real, "rb").read()).hexdigest() if real and os.path.exists(real) else None}
     except Exception as e:
         return {"error": f"{type(e).__name__}: {e}"}
@@ -590,7 +603,7 @@ def run(a):
                 "serial": a.serial, "chan": a.chan, "pilot_nominal_hz": pilot, "fc_req_hz": fc, **info["conditions"],
                 "xtal_hz": info["xtal_hz"], "gain_req_db": a.gain, "CHUNK": CHUNK, "DEC": DEC, "WE": WE, "OV": OV, "FS": FS, "NBUF": NBUF,
                 "reader": "separate process (run4+)", "format": FORMAT, "DEC2": DEC2, "NCO_BITS": NCO_BITS, "NCO_EVERY": NCO_EVERY,
-                "pilot_file": "pilot500.c64", "keep_lags": a.keep_lags, "raw_every_s": a.raw_every_s, "min_free_gb": a.min_free_gb,
+                "pilot_file": "pilot500.c64", "keep_lags": a.keep_lags, "fields_lags_file": f"fields_l{a.keep_lags}.c64", "raw_every_s": a.raw_every_s, "min_free_gb": a.min_free_gb,
                 "tie": {"s_fixed": a.tie_s, "code": "contobs_tie.py", "sha256": hashlib.sha256(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "contobs_tie.py"), "rb").read()).hexdigest(),
                         "chunks": "last 4 all-HF chunks of each epoch", "keep_early_s": a.epoch_keep_early_s, "keep_s": a.epoch_keep_s, "early_for_s": 86400.0},
                 "librtlsdr": _librtlsdr_id(),
@@ -770,7 +783,8 @@ def _selftest():
     assert len(sh) == 1 and abs(sh[0]["off_samples"] + 4.0) < 0.3, sh  # and the shift across it is MEASURED
     assert ep and ep[0]["chunks"] == 11 and ep[0]["secs"] > 5, ep        # chunk 19 straddles the hf bracket -> mixed
     tl = p3.rec["ties"]                                                  # v6: one tie row per epoch, its gate numbers persisted
-    assert len(tl) == 1 and tl[0]["epoch_index"] == 1 and tl[0]["tie_chunks_n0"] == 27 * CHUNK and tl[0]["n0_end"] == 31 * CHUNK and tl[0]["nlines"] == 0 and "gate_chunk_dev_ns" in tl[0], tl
+    assert len(tl) == 1 and tl[0]["epoch_index"] == 1 and 20 * CHUNK <= tl[0]["tie_chunks_n0"] <= 27 * CHUNK and tl[0]["n0_end"] == 31 * CHUNK \
+        and tl[0]["nlines"] == 0 and "gate_chunk_dev_ns" in tl[0] and len(tl[0]["window_maxres_ns"]) == 11 - 3, tl
     assert tl[0]["gate_ok"] is False and tl[0]["s"] == 1, tl          # noise, no comb: the gate must FAIL it
     g3 = np.array([r["g"] for r in p3.rec["fields"] if r["s"] >= 8 and not r.get("far")])
     nfar = sum(1 for r in p3.rec["fields"] if r.get("far"))
