@@ -74,16 +74,16 @@ def _find_d0(x, ns, fc, fs, ch, eps):
     ds = np.array(ds); return float(np.median(ds)), float(np.std(ds))
 
 
-def chunk_taus(x, start, fs, ch, fc, eps, s_sign, d0=None):
-    """tau of EVERY chunk, each referenced to its own centre, unwrapped about the first -- the cheap per-chunk half of the
-    tie, used to CHOOSE which 4 consecutive chunks the full tie runs on.  Returns (taus_s, d0)."""
-    n0, ns = harmonics(fc); nch = x.size // ch
-    if d0 is None: d0, _ = _find_d0(x, ns, fc, fs, ch, eps)
-    tc = np.array([_solve_tau(_lines(x[k * ch:(k + 1) * ch], ch // 2, ns, fc, fs, eps, d0), s_sign, ns, n0)[0] for k in range(nch)])
+def chunk_taus(get, nch, fs, ch, fc, eps, s_sign, d0=None):
+    """tau of EVERY chunk, each referenced to its own centre, unwrapped about the first.  get(k) returns chunk k as complex64,
+    so only ONE chunk is in memory at a time (NewHat has 2 GB; the whole-epoch array cost ~270 MB).  Returns (taus_s, d0)."""
+    n0, ns = harmonics(fc)
+    if d0 is None: d0, _ = _find_d0(get(0), ns, fc, fs, ch, eps)
+    tc = np.array([_solve_tau(_lines(get(k), ch // 2, ns, fc, fs, eps, d0), s_sign, ns, n0)[0] for k in range(nch)])
     return np.unwrap(tc * 2 * np.pi / P) * P / (2 * np.pi), d0
 
 
-def best_window(x, start, fs, ch, fc, eps, s_sign, w=4):
+def best_window(get, nch, fs, ch, fc, eps, s_sign, w=4):
     """A DIAGNOSTIC, NEVER THE PRIMARY TIE (Survey, 10-18: choosing the window by its own line residual and then gating on that
     residual makes the gate measure nothing; the primary is the fixed window, contobs.TIE_K0).  Origin (the lead, 2026-10-18,
     from the first v6 trial on MadHat).  The trial's live tie took the LAST 4
@@ -92,7 +92,7 @@ def best_window(x, start, fs, ch, fc, eps, s_sign, w=4):
     the shared Wilkinson every 30 s -- unproven).  So: per-chunk taus for every all-HF chunk, then the w consecutive chunks
     whose taus sit closest to a straight line (min of max |residual|).  Every window's figure is returned, so the choice is
     data, not a verdict.  Returns (k0, per-window max |residual| in ns, per-chunk taus in ns)."""
-    tc, d0 = chunk_taus(x, start, fs, ch, fc, eps, s_sign); t = (np.arange(tc.size) * ch + ch // 2) / fs
+    tc, d0 = chunk_taus(get, nch, fs, ch, fc, eps, s_sign); t = (np.arange(tc.size) * ch + ch // 2) / fs
     score = []
     for k in range(tc.size - w + 1):
         c = np.polyfit(t[k:k + w], tc[k:k + w], 1); score.append(float(np.max(np.abs(tc[k:k + w] - np.polyval(c, t[k:k + w]))) * 1e9))
@@ -190,7 +190,7 @@ def _selftest():
             y += 0.05 * np.exp(1j * (2 * np.pi * cyc + 2 * np.pi * (n - n0) * F0 * tk + 0.4))
         return y.astype(np.complex64)
     y8 = synth(8, lambda k: 5e-6 + (60e-9 if k >= 5 else 0.0))
-    k0, score, tcs = best_window(y8, 0, fs, ch, fc, eps, 1)
+    k0, score, tcs = best_window(lambda k: y8[k * ch:(k + 1) * ch], 8, fs, ch, fc, eps, 1)
     assert k0 in (0, 1) and max(score[:2]) < 1.0 and min(score[2:]) > 10.0, (k0, score)
     rowb, _ = tie_epoch(y8[k0 * ch:(k0 + 4) * ch], k0 * ch, fs, ch, fc, eps, 1)
     assert max(abs(v) for v in rowb["chunk_dev_ns"]) < 1.0, rowb["chunk_dev_ns"]

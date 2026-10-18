@@ -502,27 +502,33 @@ def _epoch_work(chunks, start, fc, eps, s_sign):
     only when the primary fails the gate, a labelled 'fallback' tie on the best window, which a reduction may exclude or
     report separately.  Plus v5's comb/PPS summary on up to 5.5 s.  Returns (tie row, summary dict)."""
     from contobs_tie import tie_epoch, best_window
-    summ = {}; x = np.concatenate([_as_iq(c) for c in chunks]); n = len(chunks)
+    oom_first()                                                    # a SPAWNED worker does not inherit the parent's adj reliably: set it
+    summ = {}; n = len(chunks); get = lambda k: _as_iq(chunks[k])            # ONE chunk at a time: NewHat has 2 GB
+    x = None
     try:
         if n < TIE_K0 + 4: raise ValueError(f"{n} all-HF chunks (< {TIE_K0 + 4} for the fixed window)")
         k0 = TIE_K0
-        row, _ = tie_epoch(x[k0 * CHUNK:(k0 + 4) * CHUNK], start + k0 * CHUNK, FS, CHUNK, fc, eps, s_sign)
+        x = np.concatenate([get(k) for k in range(k0, k0 + 4)])
+        row, _ = tie_epoch(x, start + k0 * CHUNK, FS, CHUNK, fc, eps, s_sign)
         row.update(tie_chunks_n0=int(start + k0 * CHUNK), window_k0=k0, window_rule="fixed")
-        bk, score, tcs = best_window(x, start, FS, CHUNK, fc, eps, s_sign)
+        bk, score, tcs = best_window(get, n, FS, CHUNK, fc, eps, s_sign)
         row.update(diag_window_maxres_ns=[round(v, 3) for v in score], diag_chunk_tau_ns=tcs, diag_best_k0=bk)
         if "skip" not in row and not (max(abs(v) for v in row["chunk_dev_ns"]) <= 5 and row["rms_rad"] <= 0.05) and bk != k0:
-            fb, _ = tie_epoch(x[bk * CHUNK:(bk + 4) * CHUNK], start + bk * CHUNK, FS, CHUNK, fc, eps, s_sign)
+            fb, _ = tie_epoch(np.concatenate([get(k) for k in range(bk, bk + 4)]), start + bk * CHUNK, FS, CHUNK, fc, eps, s_sign)
             row["fallback"] = {**{k: fb[k] for k in ("tau_ns", "rms_rad", "chunk_dev_ns", "snr_med_db", "nlines") if k in fb},
                                "tie_chunks_n0": int(start + bk * CHUNK), "window_k0": bk, "window_rule": "fallback: min max |chunk tau - line|, DATA-CHOSEN"}
     except Exception as e:
         row = {"skip": f"tie_error {type(e).__name__}: {e}", "n0": int(start)}
     try:
         from uhfcombfold import fold_scores
-        from require_signals import pps_parity_db
-        z = x[:int(5.5 * FS)]
-        sc, _ = fold_scores(z, FS, fc)
-        summ.update(comb32k=round(sc[32000.0], 1), rival30k=round(sc[30000.0], 1), rival34k=round(sc[34000.0], 1))
-        if z.size / FS >= 5.0: summ["pps_parity_db"] = round(pps_parity_db(z, FS), 1)
+        if x is None: x = np.concatenate([get(k) for k in range(min(4, n))])
+        sc, _ = fold_scores(x, FS, fc)                              # v6: on the tie's 4 chunks (2.1 s), not 5.5 s -- the FFT
+        summ.update(comb32k=round(sc[32000.0], 1), rival30k=round(sc[30000.0], 1), rival34k=round(sc[34000.0], 1), summary_secs=round(x.size / FS, 2))
+        del x                                                       # temporaries cost ~300 MB at 5.5 s (measured 10-18)
+        # PPS parity is NOT computed live in v6: on 5.5 s it costs ~400 MB of float64 temporaries (measured 10-18: worker peak 582 MB
+        # with it, on a 2 GB host beside bbgld).  The PPS evidence live is the tie row's sdp0_rise_sample; parity is run OFFLINE on
+        # the retained epoch raw (require_signals.pps_parity_db, unchanged), so nothing about the estimator changes.
+        summ["pps_parity"] = "offline on retained epochs/ raw (v6)"
     except Exception as e:
         summ["summary_error"] = f"{type(e).__name__}: {e}"
     return row, summ
@@ -593,8 +599,20 @@ def _librtlsdr_id():
         return {"error": f"{type(e).__name__}: {e}"}
 
 
+def oom_first():
+    """Volunteer to be the OOM killer's FIRST victim (oom_score_adj 1000; raising it needs no privilege, and children inherit
+    it).  NewHat has 2 GB: on 2026-10-18 the contobs selftest was OOM-killed there twice.  bbgld survived, but the kernel
+    picks by score, and a research logger must never be the reason a production clock's daemon dies."""
+    try:
+        with open("/proc/self/oom_score_adj", "w") as f: f.write("1000")
+        return True
+    except OSError:
+        return False
+
+
 def run(a):
     import multiprocessing as mp
+    oom_first()
     import rtldirect as R
     from radiolock import radio
     pilot = P.channel_edge(a.chan) + P.PILOT_OFFSET; fc = pilot + 0.5e6
