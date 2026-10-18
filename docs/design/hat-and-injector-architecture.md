@@ -641,6 +641,13 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
      tuner together, and a UHF high-pass would not help if the strong channels are the cause. The discriminating test:
      at gain ~30–37, insert an FM band-stop and see whether the ch33 pilot recovers. Until that is run, the antenna-side
      DSA (decision 1) is the required part, and the leg filter stays a fitted-by-DNP protection.
+   - ⚠ **The desensitization is intermittent [M, Survey, 2026-10-18 01:05Z].** BBG1 was re-cabled to the same booster
+     output with no filter and no pad. ch33's pilot was then +3.4 dB at gain 19.7, and its SNR at gains 40.2 and 44.5 was
+     **47.4 and 46.7 dB**, against 41.7 and 37.2 the night before. The strong pilots matched the earlier sweep to within
+     1.8 dB. The cause is unknown: antenna aim, booster-output loading, or time of day. **For the board this strengthens
+     decision 1 [D]:** the antenna-side DSA must be **runtime-settable by bbgld**, not set once per site, and a gain
+     sweep or a pilot-SNR-vs-gain check is the detector for when the desensitization returns. The FM-vs-ATSC question
+     stays open until it can be caught while present.
    The rebuild plan's ADC-peak check on the DB8e leg is the test that decides it per site. The filter must still pass
    the comb branch at UHF, so fit it **ahead of the tap**, never between the tap and the SDR.
 3. *Amended 2026-10-07: the injector now uses the **PE43711** (9 kHz–6 GHz [DS]; the PE4312 is specified only from 1 MHz, and the MF leg and comb run down to ~530 kHz). It powers up at 31.75 dB in serial mode, including the antenna-side DSAs. See `hw/bbg-injector/REV2-NOTES.md`, rev 2.1. Original text:* **PE4312 on +3.3 V.** VDD is 2.3–5.5 V [DS], so the 3.0 V rail is retired (`hardware-record-review.md` defect 6).
