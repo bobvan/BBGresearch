@@ -3,6 +3,43 @@
 **The lead, 2026-10-18, offline on run5 (2026-10-12). Bob asked for it; the spec for gaps and the CPU step is Hardy's (HAT
 item 2). Confidence marks: [M] measured, [D] derived, [A] assumed.**
 
+## Correction, 2026-10-18 evening: rerun on d0-refined ties
+
+*The numbers below this section are the ORIGINAL run, kept as published. This section supersedes them where they differ.*
+
+**What changed.** Survey found that tie5's coarse d0 (an FFT argmax on one chunk, 1.95 Hz bins, up to ~0.6 Hz off) leaked eps
+into the HF ties. It moved NewHat ties by 2.39 ns rms (max 14.2 ns) and MadHat's by 0.18 ns rms. She reran all 279 run5 epochs
+with d0 refined to the line-power peak. **E's TDEV moves by ≤ 0.9 ns at every τ.** It is now 11.18 / 10.99 / 11.54 / 11.39 ns
+at 2 / 4 / 8 / 16 min, with 24,105 s in 7 pieces (was 22,492 s in 9). The NewHat gate drops went from 15 to 11. tt6 on her new
+ties reproduces her new table exactly, and the replay below was rerun on that tt6 output with the same code and settings.
+The same fix is in contobs_tie (61be9e7). The rerun has **10 scorable outages per clock (was 9)**, because the chain's pieces
+changed.
+
+| [M, replay] | was | **now** |
+|---|---|---|
+| MadHat continuous, best τ_L | 50.4 ns (3 s) | **50.9 ns** (3 s; 53.1 at 2 s, 71.7 at 1 s) |
+| NewHat continuous, best τ_L | 85.5 ns (2 s) | **82.2 ns** (2 s; 85.4 at 1 s, 91.2 at 3 s) |
+| perfect-crystal floor at 3 / 60 / 120 s | 44.7 / 28 / 25 ns | **45.6 / 29.8 / 27.7 ns** |
+| crystal in quadrature at the optimum [D] | MadHat 23.3, NewHat 71.6 ns | **MadHat 22.6, NewHat 66.1 ns** |
+| free hold | 29 / 42 µs | **28.4 / 46.4 µs** |
+| duty-cycled 2 s / 30 s, best τ_L | 0.62 µs (10 s) / 4.6 µs (30 s) | **0.61 µs (10 s) / 4.47 µs (10 s; 4.50 at 30 s)** |
+| continuous gain over duty-cycled | 12× / 50× | **12× / 54×** |
+| gap end, 300 s, τ_L 5 / 10 s | MadHat 2.0 / 2.4 µs; NewHat 12.0 / 14.6 µs | **MadHat 2.02 / 2.46 µs; NewHat 10.5 / 10.8 µs** |
+| gap end, 30 s, τ_L 5 / 10 s | MadHat 0.35 / 0.32; NewHat 1.0 / 2.2 µs | **MadHat 0.35 / 0.37; NewHat 1.12 / 1.94 µs** |
+| gap end, 1800 s, τ_L 5 / 10 s | MadHat 34 / 37; NewHat 99 / 140 µs | **MadHat 27.4 / 33.2; NewHat 92 / 116 µs** |
+| CPU step 4 cores (−300 ppb) at τ_L 5–10 s | < 1 ns | **< 1 ns** (τ_L 30 s not rerun) |
+| ADEV 300 s, steered τ_L 3 s | MadHat 2.8e-10, NewHat 5.2e-10 | **MadHat 2.79e-10, NewHat 5.20e-10** |
+| floor ADEV 30 s at τ_L 3 / 30 s | 2.3e-9 / 8.8e-10 | **2.29e-9 / 8.9e-10** |
+
+**Every conclusion of the page stands:**
+- MadHat is mostly measurement-limited and NewHat crystal-limited.
+- A 5-minute gap still breaks NewHat's comb-cell survival (10.5–10.8 µs against the 7.8 µs half-cell), while MadHat bridges it.
+- 20 ns is not reached, not even by a perfect crystal (27.7 ns at a 2-min loop).
+- The crystal requirement is still set at 30 s.
+
+Rerun data (the lead's working copy, not an archive): ~/bbg-tt/d-replay-d0ref/ (cont / floor / duty .txt and .json). A
+τ_L 3 s duty-cycled loop diverges on 2 s / 30 s data, so it is not a usable setting; the original grid did not include it.
+
 ## Result
 
 *Amended the same day after Hardy's and Caleb's reviews: an interior optimum (τ_L 1–2 s tried), a perfect-crystal control
