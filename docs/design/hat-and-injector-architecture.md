@@ -497,6 +497,20 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
        this signature [D]. That is the same family as the 10-09 ringing finding above, on a longer timescale. The HAT's
        dedicated, series-terminated EXTINT driver and the u.FL test point at the EXTINT pin are the provisions that
        separate the two causes: put a scope on the test point during a flagged second.
+     - **Live suspect: TIMEPULSE coupling onto EXTINT (the lead, read-only F9T readback 2026-10-18 ~21:32Z) [M config,
+       D mechanism, not proven].** NewHat's F9T has **TP1 at a 10 ms pulse width** (RAM config) and TP2 enabled at
+       100 ms. The stray rises sit at exactly +10 ms, which is TP1's falling edge. A TP1 edge coupling onto the EXTINT
+       line (shared ground return, adjacent routing, or a crosstalk path in NewHat's ad-hoc wiring) would put a
+       spurious rise there. ⚠ This would correct the *"there is no 10 ms pulse"* in the retraction above: no 10 ms
+       pulse on the EXTINT *drive*, but there is one on the module's TP1 output.
+       - **A discriminating test needs no scope [D]:** change TP1's width (RAM only, e.g. to 20 ms). If the stray offset
+         follows it to +20 ms, coupling is confirmed. If it stays at +10 ms, TP1 is cleared. It is a receiver config
+         change, so it needs a change notice and is Bob's call while NewHat is deployed.
+       - **Layout requirement for the HAT, whatever the outcome [D]:** route TIMEPULSE/TP2 and EXTINT as separated,
+         ground-guarded traces with their own return vias at the module. Do not run them adjacent or in a shared
+         connector pair. Configure every TIMEPULSE output the HAT does not use as disabled, and record the TP1/TP2
+         width and enable state with the operating point. The HAT uses only TP1→SDP2 (item 6 routing), so TP2 is off.
+         Acceptance: the TM2 +1 edge count holds at ~100 % with TP1 at its operating width.
      - **TM2 edge count, remote [D, the lead, NewHat `extint-20261013T133830Z.csv`]:**
 
        | rows | count +1 | +2 | +3 |
@@ -586,6 +600,9 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
          stalls themselves remain: the DiskWriter's slowest single job was 23.8 s on MadHat. So the no-blocking-I/O
          rule is what protects timing, and the storage line above is still needed for endurance and write latency.
          One hour is a short sample against gaps that came at 6/h on NewHat. A longer count should confirm it.
+         **Stress check (the lead, 2026-10-18 20:46–20:50Z) [M, NewHat]:** writeback ran 20–36 MB for four minutes,
+         enough to trip the contobs Writeback guard, and EXTINT's largest gap stayed 2.93 s. So with fix 10 in place,
+         sustained writeback did not reach the discipline path.
    - **Module and power:** a ZED-F9T-class module (DNP indoors), with V_BCKP.
    - **Signal routing:** TIMEPULSE goes to SDP2. EXTINT is driven from the buffered SDP0. Every timing interface is 3.3 V,
      and both the i210 SDP and u-blox EXTINT inputs are not 5 V-tolerant (`logic-level-interfaces.md`) [DS].
