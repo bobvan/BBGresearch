@@ -74,11 +74,31 @@ def _find_d0(x, ns, fc, fs, ch, eps):
     ds = np.array(ds); return float(np.median(ds)), float(np.std(ds))
 
 
+def _refine_d0(x, iref, ns, fc, fs, eps, d0_raw, span=1.2, step=0.05, B=2048):
+    """d0 at the PEAK OF TOTAL LINE POWER sum|z|^2 over the whole epoch (Survey, 2026-10-18): _find_d0's argmax on ONE chunk
+    sits on 1.95 Hz bins and lands up to ~0.6 Hz off, and tau is first-order sensitive to d0 on this signal (~10 ns/Hz on a
+    NewHat run5 epoch, 1-2 on MadHat), so a coarse d0 made the tie depend on eps by 2-6 ns.  Each line is mixed down ONCE and
+    summed in B-sample blocks; a d0 shift is then a common rotation per block (a 1 Hz shift moves <= pi*B/fs = 0.003 rad
+    within a block).  Grid d0_raw +- span at step, then a parabola through the best three.  Returns d0_ref."""
+    i = np.arange(x.size, dtype=np.float64) - iref; xw = x * np.hanning(x.size).astype(np.float32)
+    nb = x.size // B; tb = (np.arange(nb) * B + B / 2 - iref) / fs
+    Y = np.empty((len(ns), nb), np.complex128)
+    for q, n in enumerate(ns):
+        cyc = (_bb(n, fc, fs, eps, d0_raw) / fs) * i; cyc -= np.floor(cyc)
+        Y[q] = (xw * np.exp(-2j * np.pi * cyc.astype(np.float32)).astype(np.complex64))[:nb * B].reshape(nb, B).sum(1)
+    g = np.arange(-span, span + step / 2, step)
+    S = (np.abs(Y @ np.exp(-2j * np.pi * g[None, :] * tb[:, None])) ** 2).sum(0)
+    k = int(np.clip(np.argmax(S), 1, g.size - 2)); a, b, c = S[k - 1], S[k], S[k + 1]
+    den = a - 2 * b + c; off = 0.5 * (a - c) / den if den != 0 else 0.0
+    return float(d0_raw + g[k] + float(np.clip(off, -1, 1)) * step)
+
+
 def chunk_taus(get, nch, fs, ch, fc, eps, s_sign, d0=None):
     """tau of EVERY chunk, each referenced to its own centre, unwrapped about the first.  get(k) returns chunk k as complex64,
     so only ONE chunk is in memory at a time (NewHat has 2 GB; the whole-epoch array cost ~270 MB).  Returns (taus_s, d0)."""
     n0, ns = harmonics(fc)
-    if d0 is None: d0, _ = _find_d0(get(0), ns, fc, fs, ch, eps)
+    if d0 is None:
+        x0 = get(0); d0, _ = _find_d0(x0, ns, fc, fs, ch, eps); d0 = _refine_d0(x0, ch // 2, ns, fc, fs, eps, d0)
     tc = np.array([_solve_tau(_lines(get(k), ch // 2, ns, fc, fs, eps, d0), s_sign, ns, n0)[0] for k in range(nch)])
     return np.unwrap(tc * 2 * np.pi / P) * P / (2 * np.pi), d0
 
@@ -107,7 +127,8 @@ def tie_epoch(x, start, fs, ch, fc, eps, s_sign=None):
     if nch < 4: return {"skip": f"{nch} all-HF chunks (< 4)", "n0": int(start)}, s_sign
     x = x[:nch * ch]; L = x.size; iref = L // 2
     n0, ns = harmonics(fc)
-    d0, d0_sd = _find_d0(x, ns, fc, fs, ch, eps)
+    d0_raw, d0_sd = _find_d0(x, ns, fc, fs, ch, eps)
+    d0 = _refine_d0(x, iref, ns, fc, fs, eps, d0_raw)                     # Survey 10-18: the coarse d0 leaked eps into tau
     z = _lines(x, iref, ns, fc, fs, eps, d0)
     snr = 20 * np.log10(np.abs(z) / np.median(np.abs(_lines(x, iref, ns, fc, fs, eps, d0 + 20000.0))))   # off-grid control
     cc = [_lines(x[k * ch:(k + 1) * ch], ch // 2, ns, fc, fs, eps, d0) for k in range(nch)]
@@ -136,7 +157,7 @@ def tie_epoch(x, start, fs, ch, fc, eps, s_sign=None):
         rise_s = int(start + (rise[0] * B + 100 * B)) if rise else -1
     row = dict(n0=int(start), nch=int(nch), iref=int(start + iref), tau_ns=float(tau * 1e9), rms_rad=rms,
                chunk_dev_ns=[round(float(v) * 1e9, 3) for v in dc], tau_ext_ns=float(tau_ext * 1e9), eps_tie_ppm=float(-adv * 1e6),
-               eps_used_ppm=float(eps * 1e6), d0_hz=d0, d0_sd=d0_sd, snr_med_db=float(np.median(snr)), nlines=int((snr > 10).sum()),
+               eps_used_ppm=float(eps * 1e6), d0_hz=d0, d0_raw_hz=d0_raw, d0_ref_hz=d0, d0_sd=d0_sd, snr_med_db=float(np.median(snr)), nlines=int((snr > 10).sum()),
                sdp0_rise_sample=rise_s, s=int(s_sign), s_first=bool(first),
                adv_ns={str(q): round(v * 1e9, 3) for q, v in adv_by.items()}, adv_pred_ns=round(pred * 1e9, 3))
     row["s_check"] = ("agree" if s_pref == s_sign else "disagree") if decidable else "undecidable"
@@ -152,7 +173,7 @@ def _selftest():
     NOT TESTED HERE: a run whose data prefers s = -1.  This synthetic is non-inverted by construction, and how a real
     s = -1 arises was not modelled; the s = -1 path is validated only by matching tie5's rows on run5's picked epochs."""
     rng = np.random.default_rng(7); fs = 2048000.0; ch = 1 << 20; fc = 30.048e6; nch = 4; L = nch * ch
-    n0, ns = harmonics(fc); eps = -3.2e-6; d0 = 37.0
+    n0, ns = harmonics(fc); eps = -3.2e-6; d0 = 37.9
     out = {}
     for s_true in (1,):
         for tau_true in (3.21e-6, 11.987e-6):
@@ -174,6 +195,11 @@ def _selftest():
             assert abs(row["eps_tie_ppm"] - eps * 1e6) < 0.02, row["eps_tie_ppm"]
             assert max(abs(v) for v in row["chunk_dev_ns"]) < 1.0, row["chunk_dev_ns"]
             assert row["nlines"] == len(ns) and row["sdp0_rise_sample"] not in (None, -1), row
+            assert abs(row["d0_ref_hz"] - d0) < 0.05, (row["d0_raw_hz"], row["d0_ref_hz"], d0)
+            # FIRE the refinement: the coarse median happens to land close here, so hand it a coarse d0 0.6 Hz off (the size
+            # Survey measured on run5) and require the line-power peak to pull it back
+            ref = _refine_d0(x, x.size // 2, ns, fc, fs, eps, d0 + 0.6)
+            assert abs(ref - d0) < 0.05, (ref, d0)
             out[(s_true, tau_true)] = err
             row2, s2 = tie_epoch(x, start, fs, ch, fc, eps, s_sign=-s_true)
             assert s2 == -s_true and row2.get("s_disagree") == 1 and row2["s_check"] == "disagree", row2
@@ -197,6 +223,7 @@ def _selftest():
     short, _ = tie_epoch(np.zeros(3 * ch, np.complex64), 0, fs, ch, fc, eps); assert "skip" in short
     print("selftest OK -- tau error " + ", ".join(f"s={k[0]:+d} tau={k[1]*1e6:.3f}us: {v:+.3f} ns" for k, v in out.items())
           + f"; best_window avoids a 60 ns-late stretch (k0 {k0}, window max residuals {[round(v, 1) for v in score]} ns)"
+          + f"; a coarse d0 0.6 Hz off is refined to {ref - d0:+.3f} Hz from truth"
           + "; wrong s passed in is kept and flagged s_disagree; at eps ~ 0 orientation is refused (None) or 'undecidable' (fixed); a 3-chunk epoch is skipped")
 
 
