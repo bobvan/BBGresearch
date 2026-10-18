@@ -67,9 +67,12 @@ windows within 60 s of a measurement hole of ≥ 5 s.
 | perfect crystal τ_L 30 s (floor) | 8.8e-10 | 1.4e-10 | 2.7e-9 / 5.9e-10 / 2.4e-9 |
 
 - **HAT item 2's σ_y ≤ 3e-10 over 30–300 s.**
-  - At 300 s, the MadHat-steered clock meets it (2.8e-10) and NewHat's misses by ~1.7×.
+  - At 300 s, the MadHat-steered clock is **≈ at the limit** (2.8e-10). That is not a pass: a 1 h outage holds only ~11
+    non-overlapping 300 s intervals and the 9 outages overlap, so the interval is wide, roughly ±30 % per outage (Hardy).
+    NewHat's misses by ~1.7×.
   - **At 30 s nothing steered meets it, not even a perfect crystal** (2.3e-9 at τ_L 3 s, 8.8e-10 at 30 s). The transfer cannot
-    deliver 3e-10 at 30 s. If the HAT needs that at 30 s, the oscillator alone must supply it.
+    deliver 3e-10 at 30 s. If the HAT needs that at 30 s, the oscillator alone must supply it, with τ_L ≫ 30 s. **So the crystal
+    requirement is set at 30 s, not by the gaps** (Hardy).
 - **The 30 s PEAK is a hole artefact, not the crystal** (Hardy's reading, confirmed). Away from holes MadHat's steered peak
   falls from 1.7e-8 to 7.5e-9 (≈ the perfect-crystal floor), and the median is 1.6e-9. The first version's explanation
   ("below the loop's time constant the clock is the crystal") was wrong: τ_L 3–10 s is below 30 s.
