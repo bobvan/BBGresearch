@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""contobs_guard -- a once-a-minute watcher beside a standing contobs run on a PRODUCTION clock's host (the lead, 2026-10-18;
+Hardy's flag: contobs writes ~1 GB/day to the same SD card whose writeback stalls were MadHat's EXTINT gaps).
+
+Every minute it appends one row to its log (default /dev/shm, so the watcher adds no SD writes):
+  Dirty and Writeback (kB, /proc/meminfo), the kernel's hung-task count (dmesg lines since start), and the EXTINT csv's
+  longest row gap and gaps > 2.5 s in that minute -- so a rise in gaps can be split into "SD write load" vs "CPU/radio".
+STOP RULE, fixed before the run (it only ever STOPS contobs, by touching <base>/STOP; it never restarts or deletes):
+  * any EXTINT row gap >= --gap-stop-s (30 s: below bbgld's ~35 s HOLDOVER trip), or
+  * Writeback > --wb-stop-kb for --wb-minutes consecutive minutes (10 MB, 5 min), or
+  * any new mmc hung-task line in dmesg.
+
+  contobs_guard.py --base ~/contobs/standing [--log /dev/shm/contobs_guard.jsonl]
+  contobs_guard.py --selftest
+"""
+import argparse, glob, json, os, subprocess, sys, time
+
+
+def meminfo():
+    out = {}
+    for l in open("/proc/meminfo"):
+        k, v = l.split(":", 1)
+        if k in ("Dirty", "Writeback"): out[k] = int(v.split()[0])
+    return out
+
+
+def extint_tail(path, since):
+    """Row times after `since` from the tail of bbgld's EXTINT csv."""
+    t = []
+    with open(path, "rb") as f:
+        f.seek(0, 2); n = f.tell(); f.seek(max(0, n - 400_000)); f.readline()
+        for l in f:
+            try:
+                x = float(l.split(b",", 1)[0])
+                if x > since: t.append(x)
+            except ValueError: pass
+    return t
+
+
+def hung_lines():
+    try:
+        r = subprocess.run(["sudo", "-n", "dmesg"], capture_output=True, text=True, timeout=10)
+        return [l for l in r.stdout.splitlines() if "blocked for more than" in l or ("mmc" in l and "hung" in l.lower())]
+    except Exception:
+        return None
+
+
+def decide(row, state, a):
+    """The stop rule, pure, so the selftest can fire each branch.  Returns a reason or None."""
+    if row["max_gap_s"] is not None and row["max_gap_s"] >= a.gap_stop_s: return f"EXTINT gap {row['max_gap_s']:.1f} s >= {a.gap_stop_s}"
+    state["wb_run"] = state.get("wb_run", 0) + 1 if row["Writeback_kB"] > a.wb_stop_kb else 0
+    if state["wb_run"] >= a.wb_minutes: return f"Writeback > {a.wb_stop_kb} kB for {state['wb_run']} min"
+    if row.get("hung_new"): return f"{row['hung_new']} new hung-task line(s) in dmesg"
+    return None
+
+
+def main(a):
+    ext = sorted(glob.glob("/var/lib/bbgld/extint-*.csv"), key=os.path.getmtime)[-1]
+    h0 = hung_lines(); n_hung0 = len(h0) if h0 is not None else None
+    last = time.time(); state = {}
+    log = open(a.log, "a")
+    log.write(json.dumps({"ev": "guard_start", "t": round(last, 1), "extint": ext, "rule": {"gap_stop_s": a.gap_stop_s, "wb_stop_kb": a.wb_stop_kb,
+              "wb_minutes": a.wb_minutes, "hung": "any new"}, "hung_at_start": n_hung0}) + "\n"); log.flush()
+    while not os.path.exists(os.path.join(a.base, "STOP")):
+        time.sleep(60)
+        now = time.time(); t = extint_tail(ext, last - 60)
+        t = [x for x in t if x > last - 60]                               # keep one row before the minute so a gap spanning the edge counts
+        gaps = [t[i] - t[i - 1] for i in range(1, len(t)) if t[i] > last]
+        tail_gap = now - t[-1] if t else None                             # a gap still OPEN at the minute's end
+        mg = max([g for g in gaps] + ([tail_gap] if tail_gap else []), default=None)
+        h = hung_lines(); hn = (len(h) - n_hung0) if (h is not None and n_hung0 is not None) else None
+        row = {"t": round(now, 1), **{k + "_kB": v for k, v in meminfo().items()}, "max_gap_s": round(mg, 2) if mg is not None else None,
+               "gaps_gt2p5": sum(1 for g in gaps if g > 2.5), "rows": len(t), "hung_new": hn}
+        why = decide(row, state, a)
+        if why: row["STOP"] = why
+        log.write(json.dumps(row) + "\n"); log.flush()
+        if why:
+            open(os.path.join(a.base, "STOP"), "w").write(f"contobs_guard {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}: {why}\n")
+            break
+        last = now
+
+
+def _selftest():
+    a = argparse.Namespace(gap_stop_s=30.0, wb_stop_kb=10240, wb_minutes=5)
+    base = {"Writeback_kB": 0, "max_gap_s": 3.0, "hung_new": 0}
+    assert decide(dict(base), {}, a) is None
+    assert "gap" in decide(dict(base, max_gap_s=31.0), {}, a)
+    st = {}; r = [decide(dict(base, Writeback_kB=20000), st, a) for _ in range(5)]
+    assert r[:4] == [None] * 4 and "Writeback" in r[4], r
+    st = {}; [decide(dict(base, Writeback_kB=20000), st, a) for _ in range(3)]; decide(dict(base), st, a)
+    assert st["wb_run"] == 0                                              # the run must be CONSECUTIVE
+    assert "hung" in decide(dict(base, hung_new=1), {}, a)
+    print("selftest OK -- gap >= 30 s stops; Writeback > 10 MB stops only after 5 CONSECUTIVE minutes (a break resets it); a new hung-task line stops; a quiet minute does not")
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--base", default=os.path.expanduser("~/contobs/standing")); ap.add_argument("--log", default="/dev/shm/contobs_guard.jsonl")
+    ap.add_argument("--gap-stop-s", type=float, default=30.0); ap.add_argument("--wb-stop-kb", type=int, default=10240)
+    ap.add_argument("--wb-minutes", type=int, default=5); ap.add_argument("--selftest", action="store_true")
+    a = ap.parse_args()
+    _selftest() if a.selftest else main(a)
