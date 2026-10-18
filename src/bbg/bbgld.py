@@ -259,6 +259,12 @@ DEFAULT_POLICY = {
     # record).  A run that needs its raw longer raises these in host policy; null disables that limit.
     "kept_raw_max_days": 7.0,
     "kept_raw_max_gb": 2.0,
+    # ...and BOUNDED PER PASS (lead's review): a first pass on NewHat would unlink ~4 GB in one DiskWriter job, the card-stall
+    # shape of item 9.  At most this many MB or files per pass, whichever first; a backlog drains over successive sweeps
+    # (every sweep while one remains, else every kept_raw_every_s).
+    "kept_raw_pass_max_mb": 300.0,
+    "kept_raw_pass_max_files": 50,
+    "kept_raw_every_s": 600.0,
 }
 
 
@@ -1327,7 +1333,10 @@ class RadioManager:
             except (OSError, ValueError):
                 continue
         if n: log(f"retention sweep: removed {n} expired non-keep raw files ({b/1e6:.0f} MB)")
-        self.kept_pass(now)
+        if now >= getattr(self, "_next_kept", 0.0):
+            self.kept_pass(now); kl = self.kept_last
+            pol = EXEC[0].policy if EXEC[0] else DEFAULT_POLICY
+            self._next_kept = now + (0.0 if kl.get("backlog_bytes") else float(pol.get("kept_raw_every_s") or 600.0))
         self.budget_pass(now)
         return n, b
 
@@ -1338,6 +1347,8 @@ class RadioManager:
         now = time.time() if now is None else now
         pol = policy if policy is not None else (EXEC[0].policy if EXEC[0] else DEFAULT_POLICY)
         max_d, max_gb = pol.get("kept_raw_max_days"), pol.get("kept_raw_max_gb")
+        cap_b = float(pol.get("kept_raw_pass_max_mb") or float("inf")) * 1e6; cap_n = pol.get("kept_raw_pass_max_files") or float("inf")
+        self.kept_last = {"t": now, "removed_age": 0, "removed_size": 0, "bytes": 0, "kept_bytes": None, "backlog_bytes": 0}
         if not max_d and not max_gb: return 0, 0
         kept = []
         for iq in glob.glob(os.path.join(self.spool, "*", "*.iq")):
@@ -1347,20 +1358,28 @@ class RadioManager:
                 kept.append((os.path.getmtime(iq), iq, os.path.getsize(iq)))
             except (OSError, ValueError):
                 continue
-        kept.sort(); total = sum(sz for _, _, sz in kept); n_age = n_size = b = 0; left = []
+        kept.sort(); total = sum(sz for _, _, sz in kept); n_age = n_size = b = 0
+        # the files due, oldest first: past the age limit, then oldest while over the size limit
+        due = []; rest = total
         for mt, iq, sz in kept:
-            if max_d and now - mt > float(max_d) * 86400:
-                try: os.unlink(iq); n_age += 1; b += sz; total -= sz
-                except OSError: pass
-            else: left.append((mt, iq, sz))
-        for mt, iq, sz in left:
-            if not max_gb or total <= float(max_gb) * 1e9: break
-            try: os.unlink(iq); n_size += 1; b += sz; total -= sz
+            aged = max_d and now - mt > float(max_d) * 86400
+            if aged or (max_gb and rest > float(max_gb) * 1e9):
+                due.append((iq, sz, bool(aged))); rest -= sz
+            else: break
+        backlog = 0; full = False
+        for iq, sz, aged in due:
+            full = full or n_age + n_size >= cap_n or b + sz > cap_b     # once full, the rest wait: strictly oldest first
+            if full:
+                backlog += sz; continue
+            try:
+                os.unlink(iq); b += sz; total -= sz
+                if aged: n_age += 1
+                else: n_size += 1
             except OSError: pass
-        if n_age or n_size:
+        if n_age or n_size or backlog:
             log(f"kept raw cap: removed {n_age} older than {max_d} d and {n_size} oldest over {max_gb} GB ({b/1e6:.0f} MB); "
-                f"kept raw now {total/1e9:.2f} GB")
-        self.kept_last = {"t": now, "removed_age": n_age, "removed_size": n_size, "bytes": b, "kept_bytes": total}
+                f"kept raw now {total/1e9:.2f} GB" + (f"; {backlog/1e6:.0f} MB left over the cap, next sweep" if backlog else ""))
+        self.kept_last = {"t": now, "removed_age": n_age, "removed_size": n_size, "bytes": b, "kept_bytes": total, "backlog_bytes": backlog}
         return n_age + n_size, b
 
     def budget_pass(self, now=None, statvfs=os.statvfs):
@@ -3578,8 +3597,16 @@ def _selftest_kept_cap():
     left = sorted(os.path.basename(p) for p in glob.glob(os.path.join(day, "*.iq")))
     assert n == 2 and left == ["k4.iq", "k5.iq", "n.iq", "s.iq"] and m.kept_last["kept_bytes"] == 200, (n, left, m.kept_last)
     assert all(os.path.exists(p[:-2] + "json") for p in ks + [nk]), "sidecars must survive their raw"
+    # DRAIN CAP: 5 more kept files all over a 0-byte cap, at most 2 files per pass -> 2, 2, then the rest, backlog visible
+    ds = [mk(f"d{i}", True, (9 + i) * 86400) for i in range(5)]
+    pol = {"kept_raw_max_days": 7.0, "kept_raw_max_gb": 250e-9, "kept_raw_pass_max_files": 2, "kept_raw_pass_max_mb": 1.0}
+    got = []
+    for _ in range(4):
+        got.append((m.kept_pass(policy=pol)[0], m.kept_last["backlog_bytes"]))
+    assert got[:3] == [(2, 300), (2, 100), (1, 0)] and got[3][0] == 0 and not any(os.path.exists(p) for p in ds), got
+    assert {os.path.basename(p) for p in glob.glob(os.path.join(day, "*.iq"))} == {"k4.iq", "k5.iq", "n.iq", "s.iq"}
     print("  KC. kept raw cap: 7 d removes the 2 oldest kept; a 250 B cap then the oldest until under; non-keep, "
-          "sidecar-less and every sidecar kept; both null = no-op   PASS")
+          "sidecar-less and every sidecar kept; both null = no-op; a 2-file pass cap drains 5 over 3 passes   PASS")
 
 
 def _selftest_disk_off_timing_path():
