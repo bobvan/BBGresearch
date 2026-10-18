@@ -96,13 +96,37 @@ Quoted per year, with no conditions:
    Masterclock states nothing. Meinberg's own guide says a temperature step at the start of holdover is the worst case.
    **Our spec should state its temperature condition in the line itself**, including the fan-edge step, as no vendor
    table does.
-4. **Placement of our measured number.** The SPEC LINE v3 is 2 h at 0.79 µs on MadHat and 1.18 µs on NewHat (26× and 156×
-   over 20 ns, from the lead's holdover replay). That is on the i210's plain board crystal (XO), measured in the field
-   with the fan cycling.
-   - It falls between Meinberg's computed SQ (6.2 µs) and HQ (0.67 µs) at 4 h, at half the duration.
-   - It is in the range of VersaSync's OCXO (3 µs at 4 h).
-   - This is placement only. Durations, temperature conditions and error growth (linear vs t²) all differ, and point 1
-     above says why none of these rows can be rescaled.
+4. **Placement of our measured numbers.** *Amended 2026-10-18 after the lead's review; the original text is kept below.*
+   There are two different quantities here. Keep them in separate sentences.
+   - **The oscillator alone.** This is the like-for-like comparison with the vendor rows, which are an oscillator coasting
+     with no input. The figure is the **oracle hold**: the rms left by the best single constant frequency over the window.
+     For the i210's board crystal (XO) at 2 h it is **20.7 µs on MadHat and 184 µs on NewHat**, from the time-transfer
+     campaign's tt0005 windows on 10-16.
+     - That is **worse than every OCXO figure found**: Meinberg's computed SQ gives 6.2 µs at 4 h, and VersaSync's OCXO
+       3 µs at 4 h.
+     - This is as expected for an XO. No vendor quotes a TCXO or XO at hours, so there is no closer row to compare with.
+   - **Broadcast-aided.** This is what the transfer adds, and no vendor row is comparable, because it is
+     remote-GNSS time transfer and not an oscillator coasting. SPEC LINE v3 measured bbgld in HOLDOVER steered by
+     duty-cycled broadcast: **0.79 µs rms on MadHat and 1.18 µs on NewHat at 2 h**.
+     - That is 26× and 156× better than the oracle hold.
+     - It is still about 40× and 59× over the 20 ns target.
+     - The cells are from the time-transfer campaign, not the 10-18 holdover replay: MadHat tt0005 is Caleb's, NewHat
+       tt0005 the lead's.
+   - **Conditions.** MadHat's NIC was foamed (from 10-15). NewHat's fan was cycling.
+
+   > *Original text of point 4 (2026-10-18), in error:* "The SPEC LINE v3 is 2 h at 0.79 µs on MadHat and 1.18 µs on
+   > NewHat (26× and 156× over 20 ns, from the lead's holdover replay). That is on the i210's plain board crystal (XO),
+   > measured in the field with the fan cycling. It falls between Meinberg's computed SQ (6.2 µs) and HQ (0.67 µs) at
+   > 4 h, at half the duration. It is in the range of VersaSync's OCXO (3 µs at 4 h)."
+   >
+   > It had four errors:
+   > 1. **Source.** The numbers are from the time-transfer campaign, not the holdover replay. The replay gives 50 / 86 ns
+   >    rms continuous and 0.62 / 4.6 µs duty-cycled.
+   > 2. **Ratio base.** 26× and 156× are against the oracle hold, not against 20 ns.
+   > 3. **Category error, the one that matters.** It placed a broadcast-aided figure among oscillator-only rows. That made
+   >    the bare XO look like an OCXO.
+   > 4. **Conditions.** "Fan cycling" was true of NewHat only.
+
 5. **Phrasing to adopt:** state *error after duration, with the temperature condition named*, at several durations
    (5, 15, 60 min, 2 h). Do not quote a single 24 h figure. The duration-to-fixed-error form (TimeProvider) is the natural
    second form for us: *time to reach 20 ns*.
