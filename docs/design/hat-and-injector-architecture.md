@@ -346,7 +346,8 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
          fix.** Read the bracket pairs as a sample-size spread, not a correction.
        - **Steered error at the best loop:** MadHat (bare i210) 50.9 ns [was 50] at τ_L 3 s, against a perfect-crystal
          floor of 45.6 ns [45]. NewHat (fan cycling) 82.2 ns [86] at τ_L 2 s, against 46.7 ns [original 9 outages; 46.6 rerun on
-         the same 9, 48.8 on all 10]. The floor falls to **29.8 ns [28] at τ_L 60 s and 27.7 ns [25] at 120 s**. **So a noisy crystal forces a fast loop, and a fast loop passes the transfer's ~44 ns-per-second
+         the same 9, 48.8 on all 10]. The floor falls to **28.2 / 25.5 ns at τ_L 60 / 120 s on the same 9 outages** [28 / 25 original; 29.8 / 27.7 on
+         all 10]. **So a noisy crystal forces a fast loop, and a fast loop passes the transfer's ~44 ns-per-second
          noise.** The crystal's value is that it lets the loop slow down.
        - **3e-10 at 30 s cannot come from the steering.** Even with a perfect crystal, the steered ADEV at 30 s is 2.29e-9
          at τ_L 3 s and 8.9e-10 [8.8e-10] at τ_L 30 s. So **the 30 s end of the target must be met by the oscillator's own
@@ -366,8 +367,8 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
          it by +40 ns (original run; the rerun re-checked only τ_L 5–10 s, still < 1 ns). The slow loop that the floor wants is exactly the loop that cannot absorb a load step. So the
          ~9×/~90× core-step excess on a bare crystal (above) remains a HAT requirement to remove at the oscillator:
          thermal island, fixed fan, still air.
-       - **20 ns is not reachable through the crystal alone:** even a perfect crystal with a 2-min loop gives 27.7 ns [25] on
-         one channel. The rest is transfer engineering: more channels, UHF watermark, no HF-epoch ties. That is the
+       - **20 ns is not reachable through the crystal alone:** even a perfect crystal with a 2-min loop gives 25.5 ns on the same 9
+         outages (27.7 on all 10) on one channel. The rest is transfer engineering: more channels, UHF watermark, no HF-epoch ties. That is the
          lead's and Survey's, not a HAT item.
        - **Bounds:** one night, one channel, two sites, the crystals as on 10-12 (MadHat pre-foam), 10 scorable
          outages per host on the rerun [9 originally], conditional on an unbroken chain.
