@@ -530,6 +530,10 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
        The receiver counted every edge, and in the dropped class its TX buffer overflowed while bbgld was not reading.
        Caleb's lead suspect [D] is **MadHat's SD card**: mmc hung tasks in dmesg, 79 % full, ~23 MB stuck in writeback.
        NewHat has the same card model and is healthy.
+       ⚠ **Narrowed later on 10-18 (Caleb's NewHat sampler) [M]: the mechanism reproduces on NewHat's healthy card.**
+       The stall is the ticker's **retention `unlink`**, which deletes old files on the discipline path. The DiskWriter
+       alone makes no gaps. So this is a bbgld design fault on both hosts, not one bad card. The software requirement
+       below (no blocking I/O on the discipline loop, file deletion included) applies everywhere.
      - **Source:** recorded so far only in the shared memory (`madhat-research-host`, 10-18 entry). Cite the lead's
        measurement page once it lands.
    - **What the HAT does about it [D]:**
