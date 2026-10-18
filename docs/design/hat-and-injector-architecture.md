@@ -572,7 +572,7 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
          retention bound on kept raw too, not only on the short-lived spool. bbgld deploy/2026-10-18b added that
          bound, 7 d or 2 GB (Caleb, running on both hosts from ~17:49Z 10-18).
        - **Fix-10 result (Caleb, 2026-10-18) [M, first hour after deploy/2026-10-18a, both hosts]:** EXTINT gaps went
-         from 44.5/h (MadHat) and 6.0/h (NewHat) to **0** once the retention unlink was moved off the lock. The card
+         from 44.5/h (MadHat) and 6.0/h (NewHat) to **0** (0 in 1.05 h on MadHat; 0 in 0.97 h on NewHat with the contobs load on) once the retention unlink was moved off the lock. The card
          stalls themselves remain: the DiskWriter's slowest single job was 23.8 s on MadHat. So the no-blocking-I/O
          rule is what protects timing, and the storage line above is still needed for endurance and write latency.
          One hour is a short sample against gaps that came at 6/h on NewHat. A longer count should confirm it.
