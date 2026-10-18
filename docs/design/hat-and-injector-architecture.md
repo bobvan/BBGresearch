@@ -554,6 +554,18 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
        blocking. If the SD card is confirmed as the cause, separate ports alone would not have prevented this.
      - **Node storage [D]:** a high-endurance card. Keep logs and spool well below full, and record writeback depth as a
        health metric. That is a node-build item, not a HAT part, but it is the same failure.
+       - **Write load (the lead, 2026-10-18 ~16:40Z, read-only device counters) [M]:** device writes are 99 GB/day on
+         MadHat and 122 GB/day on NewHat. About 118 GB/day of that comes from `bbgld_radio.py` captures. Only ~20–24 GB of
+         spool survives an hour, so most captures are written and then deleted. On the 32 GB consumer SD cards both
+         hosts run, that is 3–4 full-card writes a day.
+       - **What it implies [D/A]:** over a 5-year life at 122 GB/day the card would take ~220 TB of writes [D].
+         Consumer SD endurance is not published per part; at an assumed ~1000 full-card writes [A], a 32 GB card lasts
+         under a year. So "high-endurance card" alone is not the answer at this load. Either the capture path stops
+         writing short-lived captures to flash (decode from a RAM ring and write only what is kept), or the spool moves
+         to storage rated for it. A spool device must not take the Pi 5's only external PCIe lane, which the i210
+         uses (`pi5-pcie-and-rp1`), so the options are a USB SSD or a reduced write path. The write path is bbgld's
+         call (the lead), not a HAT part. Until it is settled, the node build specifies an endurance-rated card [A]
+         and the record should carry a card-wear figure beside writeback depth.
    - **Module and power:** a ZED-F9T-class module (DNP indoors), with V_BCKP.
    - **Signal routing:** TIMEPULSE goes to SDP2. EXTINT is driven from the buffered SDP0. Every timing interface is 3.3 V,
      and both the i210 SDP and u-blox EXTINT inputs are not 5 V-tolerant (`logic-level-interfaces.md`) [DS].
