@@ -540,6 +540,11 @@ def pilot_phase(p500, chunks, chunk=CHUNK):
     unwrap(angle(pilot.c64)) was, at 500 Hz -- the fixed first-stage mix (meta pilot_mix_hz) is still to be added by the
     caller, exactly as before.  Returns (global sample index of each output centre, phase)."""
     M = 1 << NCO_BITS; per = chunk // DEC // DEC2; n = p500.size // per * per
+    # NCO state is attached by POSITION: one missing or duplicated chunk row would give every later block the wrong acc/step,
+    # a phase error unwrap absorbs as a plausible slip (Survey, 10-18).  So the rows must be exactly contiguous: RAISE otherwise.
+    assert len(chunks) >= n // per, (len(chunks), n // per)
+    bad = [i for i, c in enumerate(chunks[:n // per]) if c["n0"] != i * chunk]
+    assert not bad, f"chunk rows not contiguous at {bad[:5]}"
     acc = np.array([c["nco_acc"] for c in chunks], np.int64)[:n // per]; stp = np.array([c["nco_step"] for c in chunks], np.int64)[:n // per]
     j = np.arange(per, dtype=np.float64); mcen = j * DEC2 + (DEC2 - 1) / 2.0     # centre of each block, in 4 kHz samples
     nco = ((acc[:, None].astype(np.float64) + stp[:, None].astype(np.float64) * mcen[None, :]) % M) / M   # float64 exact to <1e-6 cycle
@@ -772,9 +777,11 @@ def _selftest():
                 for _ in range(80): pn.pilot_stage((0.05 * rn.normal(size=per4)).astype(np.complex64), "hf")
                 assert pn.nco_step == st0, "an HF chunk moved the NCO"
                 pn.nco_acc = acc_keep        # the synthetic pilot has no gap here; a live epoch's gap is in the logged acc anyway
-            q, acc0, step = pn.pilot_stage(p4[c * per4:(c + 1) * per4], "uhf"); qs.append(q); rows.append({"nco_acc": acc0, "nco_step": step})
+            q, acc0, step = pn.pilot_stage(p4[c * per4:(c + 1) * per4], "uhf"); qs.append(q); rows.append({"n0": c * CHUNK, "nco_acc": acc0, "nco_step": step})
             pn.n0 += CHUNK
         gi, phr = pilot_phase(np.concatenate(qs), rows)
+        try: pilot_phase(np.concatenate(qs), rows[:5] + rows[6:]); raise RuntimeError("a missing chunk row was NOT caught")
+        except AssertionError: pass                                     # it must RAISE, never mis-row
         tru = np.interp(gi / DEC - 0.5, np.arange(phz.size), phz)          # true phase at each output centre
         perr = (phr - tru) - np.median(phr - tru)
         return perr, pn.nco_step * 4000.0 / (1 << NCO_BITS), [r for r in pn.rec["events"] if r["ev"] == "nco"]

@@ -84,7 +84,9 @@ def site(h, cfg):
         else: cur = [i, i] if cur is None else [cur[0], i]
     if cur is not None: segs.append(cur)
     F = jl(d + 'fields.jsonl'); g = np.array([f['g'] for f in F]); far = np.array([f.get('far', 0) for f in F]); rel = np.array([f.get('relock', 0) for f in F])
-    ties = sorted([t for t in jl(cfg['tie']) if 'skip' not in t], key=lambda r: r['iref'])
+    _all = jl(cfg['tie']); _sk = [r for r in _all if 'skip' in r]
+    print(f"   {h}: tie rows {len(_all)}, SKIPPED {len(_sk)} (before the gate)" + (": " + "; ".join(sorted({r['skip'][:60] for r in _sk})) if _sk else ""))
+    ties = sorted([r for r in _all if 'skip' not in r], key=lambda r: r['iref'])
     # tie quality gate (fixed 10-16 after seeing ONLY tie diagnostics, before any closure or TDEV): the four chunks of an
     # epoch must agree to 5 ns about their line, and the full-window phase-vs-frequency residual must be < 0.05 rad.
     bad = [] if '--nogate' in sys.argv else [t for t in ties if max(abs(v) for v in t['chunk_dev_ns']) > 5 or t['rms_rad'] > 0.05]
