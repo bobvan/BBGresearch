@@ -496,6 +496,11 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
      - **Lengths:** p50 6 s, p90 13 s, p99 24 s, max 36 s. There were 33–47 s stalls on 10-17 before any contobs ran.
      - **The suspect:** the lead's is a host-wide stall on MadHat, which contobs' own 3–13 s main-loop stalls also
        suggest [D]. These logs cannot separate the host-read side from the receiver's output side.
+       ⚠ **Superseded the same day (Caleb) [M]: the stall is on bbgld's side, not the host's.** bbgld blocks on its LOCK
+       or KF thread: the API's BrokenPipe tracebacks end in the same second as each gap, and the host was not frozen.
+       The receiver counted every edge, and in the dropped class its TX buffer overflowed while bbgld was not reading.
+       Caleb's lead suspect [D] is **MadHat's SD card**: mmc hung tasks in dmesg, 79 % full, ~23 MB stuck in writeback.
+       NewHat has the same card model and is healthy.
      - **Source:** recorded so far only in the shared memory (`madhat-research-host`, 10-18 entry). Cite the lead's
        measurement page once it lands.
    - **What the HAT does about it [D]:**
@@ -510,6 +515,12 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
        F9T integration manual, which still needs reading.
      - **UART, not USB, stands.** It removes the USB-CDC half of the suspect. It cannot fix a host-wide stall, which is
        why the two points above are needed as well.
+     - **Software requirement beside the hardware ones (the lead) [D]: the discipline loop never does blocking I/O.**
+       No disk write, log flush or API reply may sit on the thread that reads the receiver or steers the PHC. Logs go
+       through a bounded in-memory queue drained by another thread, which drops and counts entries when full rather than
+       blocking. If the SD card is confirmed as the cause, separate ports alone would not have prevented this.
+     - **Node storage [D]:** a high-endurance card. Keep logs and spool well below full, and record writeback depth as a
+       health metric. That is a node-build item, not a HAT part, but it is the same failure.
    - **Module and power:** a ZED-F9T-class module (DNP indoors), with V_BCKP.
    - **Signal routing:** TIMEPULSE goes to SDP2. EXTINT is driven from the buffered SDP0. Every timing interface is 3.3 V,
      and both the i210 SDP and u-blox EXTINT inputs are not 5 V-tolerant (`logic-level-interfaces.md`) [DS].
