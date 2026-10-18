@@ -45,6 +45,11 @@ def hung_lines():
         return None
 
 
+def newest_extint():
+    f = sorted(glob.glob("/var/lib/bbgld/extint-*.csv"))                  # bbgld opens extint-<start>.csv at every start
+    return f[-1] if f else None
+
+
 def decide(row, state, a):
     """The stop rule, pure, so the selftest can fire each branch.  Returns a reason or None."""
     if row["max_gap_s"] is not None and row["max_gap_s"] >= a.gap_stop_s: return f"EXTINT gap {row['max_gap_s']:.1f} s >= {a.gap_stop_s}"
@@ -55,7 +60,7 @@ def decide(row, state, a):
 
 
 def main(a):
-    ext = sorted(glob.glob("/var/lib/bbgld/extint-*.csv"), key=os.path.getmtime)[-1]
+    ext = newest_extint()
     h0 = hung_lines(); n_hung0 = len(h0) if h0 is not None else None
     last = time.time(); state = {}
     log = open(a.log, "a")
@@ -63,7 +68,15 @@ def main(a):
               "wb_minutes": a.wb_minutes, "hung": "any new"}, "hung_at_start": n_hung0}) + "\n"); log.flush()
     while not os.path.exists(os.path.join(a.base, "STOP")):
         time.sleep(60)
-        now = time.time(); t = extint_tail(ext, last - 60)
+        now = time.time()
+        # A bbgld RESTART opens a new extint file.  The old file's silence is the restart, not a gap contobs could cause
+        # (2026-10-18 16:46Z: read as a 38.4 s gap, it STOPPED the NewHat run).  Log it, switch files, and score this minute
+        # on the new file only, with no open-tail gap until it has rows.
+        e2 = newest_extint()
+        if e2 != ext:
+            log.write(json.dumps({"ev": "bbgld_restart", "t": round(now, 1), "old": ext, "new": e2}) + "\n"); log.flush()
+            ext = e2; last = now - 60
+        t = extint_tail(ext, last - 60)
         t = [x for x in t if x > last - 60]                               # keep one row before the minute so a gap spanning the edge counts
         gaps = [t[i] - t[i - 1] for i in range(1, len(t)) if t[i] > last]
         tail_gap = now - t[-1] if t else None                             # a gap still OPEN at the minute's end
