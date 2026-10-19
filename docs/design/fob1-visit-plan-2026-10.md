@@ -13,7 +13,7 @@ demonstrate time transfer and to settle design questions for the prototype clock
 | **So ch33 contobs ties through 30.048 MHz HF epochs** | 143 retunes in 12 h. About 7 % of ties fail the gate, with fallback tau of 9–15 µs (the lead, live segment 10-19 12:27Z) [M] | The replay puts each hour's worst instant at these holes. A UHF-visible watermark removes them (lever i) |
 | **ch33 at FoB1 has two arrivals ~1 µs apart** | 7 whole-train delay_steps of 1.0–1.07 µs in 12 h, each re-acquire finding 2 paths (the lead) [M]. Multipath vs a transmitter switch not yet sorted | A single-station transfer carries those hops as phase steps. Argues for a **second concurrent UHF channel** (lever ii) |
 | **ch19 is the better common-view channel** | FoB0–FoB1 43.5 h: ch19 TDEV 63 ns at 240 s and 22 ns at ~1 h, against ch33 at 144 / 53 ns (the lead) [M]. Strongest pilot at FoB1 on both receivers (Survey) | Second UHF leg on **ch19**, ch23 as alternate. Avoid ch24 (its reference switches) and ch22 (field timing ~1.17 ppm off) |
-| **No FoB1 timing product has come from HF, MF or VHF** | run9: no WWV detection; FM is frequency-only; VOR lines ~+10 dB at 1 kHz RBW; VHF ATSC adds nothing ch33 lacks (Survey) [M] | The VHF whip earns its place only as the HF-epoch path, until a UHF watermark exists |
+| **No FoB1 timing product from MF, VHF or broadcast HF; the HF-epoch watermark tie IS the demo's timing path** | contobs ties at 30.048 MHz, gain 15.7, every 300 s (meta.json). WWV was not searched for at FoB1 (run9 lists only the top-2 lines per cell at 1 kHz RBW), so it is not shown absent. FM is frequency-only; VOR lines ~+10 dB at 1 kHz RBW; VHF ATSC adds nothing ch33 lacks (Survey) [M] | The L leg's 72 cm whip carries the demo's HF epochs, so it stays until a UHF watermark exists. *(Corrected 2026-10-19, Survey: the first version said no HF timing product and "no WWV detection".)* |
 | **BBG0 has the largest 1 Hz PN511 step seen**, −3.2 ns | run5 10-12 [M]. Its PPS goes in unpadded and DC-coupled; NESDR1's leg is behind 15 pF | Tests injector requirement 4, a high-pass in the PPS path (Hardy) |
 | **BBG0 is a suspect unit** | zero-sample lockouts, R820T PLL lockout 10-06, first to die on both bad nights (Survey, the lead) [M] | Bring it home, at a segment boundary, for a replacement already characterized at FoB0 |
 | **The F9T bundles TP1 with EXTINT** | TP1 measured on SDP3, 10.000 ms (the lead, 10-19 00:40Z). The +100 / +10 ms strays track TP1's width [M] | Remove TP1 if tonight's in-RAM TP1-off test confirms it |
@@ -63,7 +63,9 @@ demonstrate time transfer and to settle design questions for the prototype clock
      A same-channel pair on them would show whether the ~28 ns transfer floor is receiver-limited, which decides whether
      the oscillator's 10 ns share in the HAT spec can grow.
    - ⚠ **The U-leg PPS must come from splitting SDP0** [D]. The i210 has two periodic outputs (igb's n_per_out = 2 [A, from the
-     driver, not re-read]), and both are used (PPS and comb). So a PPS on both legs costs the L leg ~6 dB of PPS level: a stepped, noticed era break on the demo leg.
+     driver, not re-read]), and both are used (PPS and comb). So a PPS on both legs costs the L leg ~6 dB of PPS level: a noticed era break on the demo leg, done at a segment
+     boundary. Read the PPS/epoch per-tie SNR before and after, and require the ~6 dB drop to be SEEN: the splitter's loss is
+     a claim until stepped, like a pad (Survey).
      This is also the HAT question "one PPS into two RF lines".
    - Feed the U leg's branch through a **4.7 nF series C0G** (corner ~100 kHz), which is injector requirement 4. That
      night then compares a DC-coupled PPS (L) against a high-passed one (U), confounded by the different dongle and whip.
@@ -86,14 +88,14 @@ demonstrate time transfer and to settle design questions for the prototype clock
 | when | what | read out by |
 |---|---|---|
 | **tonight, remote** (after 10-20 00:07Z) | ch33 segment ends; TP1 off in F9T RAM (Bob approved) | ~12Z 10-20: Caleb and the lead score it independently. Order: late-row count, on-time glitch, strays per late row, late fraction |
-| **visit 1** (Tuesday after 7 AM CDT, or later) | **measure in place first, at a segment boundary, each with a change notice** (list below). Then: TP1 removed at EVK pin 8 if the test was positive; **15 dB antenna-side pad on the U leg** (stepped), comb armed, NESDR1 run on ch33 and ch19 | the overnight: is the UHF comb visible on NESDR1 through the night, at what contrast, and do ch19's pilot and PN511 survive the pad? |
+| **visit 1** (Tuesday after 7 AM CDT, or later) | **measure in place first, at a segment boundary, each with a change notice** (list below). Then: TP1 removed at EVK pin 8 if the test was positive; **15 dB antenna-side pad on the U leg** (stepped), comb **left as is (SDP1 `2 1`), NOT re-armed** (a re-arm moves the epoch under the L leg's live contobs; anything that must be re-armed waits for a segment boundary, with a notice), NESDR1 run on ch33 and ch19 | the overnight: is the UHF comb visible on NESDR1 through the night, at what contrast, and do ch19's pilot and PN511 survive the pad? |
 | **between visits** | ch33 contobs 24 h on the L leg, unchanged. A nightscan pass at gain floor 0.0, with full raw 1-in-40, on the padded U leg (Survey) | the morning after |
-| **visit 2**, chosen from the overnight | **if the U-leg UHF comb shows:** split SDP0 to both legs (the U branch through 4.7 nF) and start NESDR1 continuous on ch19 with no retunes. That tests levers (i) and (ii) and requirement 4 together. **If it does not:** try 20 dB, or a UHF high-pass, and defer the split. **Either way:** swap BBG0 for a characterized unit at a segment boundary. Lift TP1 if it was deferred | the next overnight, then a 24 h two-leg segment |
+| **visit 2**, chosen from the overnight | **if the U-leg UHF comb shows:** split SDP0 to both legs (the U branch through 4.7 nF) and start NESDR1 continuous on ch19 with no retunes. That tests levers (i) and (ii) and requirement 4 together. **If it does not:** try 20 dB, or a UHF high-pass, and defer the split. **Either way:** swap BBG0 for a characterized unit at a segment boundary. Lift TP1 if it was deferred | the next overnight, then a 24 h two-leg segment. ⚠ **Cost (Survey):** NESDR1 now retunes to 30.048 MHz every 30 s, which makes NewHat the graded comparison for the NANO1-retune hypothesis. Running it continuously on ch19 ends that, so collect what the hypothesis needs from NESDR1 before visit 2 |
 
 **Measure in place while Bob is there** (the lead, Hardy). All at a contobs segment boundary.
 
 1. **L-leg pad step:** +10 dB on the comb path; require a 10 ± 0.5 dB drop, then require it back.
-2. **U-leg antenna-side pad step:** 0 / 10 / 15 dB, with the comb armed. Read NESDR1 at ch33 and ch19 for comb
+2. **U-leg antenna-side pad step:** 0 / 10 / 15 dB, with the comb as it is (not re-armed). Read NESDR1 at ch33 and ch19 for comb
    contrast and ADC peak. This decides whether the 15 pF leg can carry a UHF watermark.
 3. **Per-leg PPS toggle:** does the PPS reach only the L leg, as cabled? A presence coupled through the splitter is not
    a per-leg claim.
@@ -118,7 +120,8 @@ demonstrate time transfer and to settle design questions for the prototype clock
 
 ## Disagreements Bob should know about
 
-- **VHF path.** Survey and Hardy would replace VHF with UHF outright. The lead would keep it and add a third dongle,
+- **VHF path.** Hardy would replace VHF with UHF outright; Survey said a second UHF leg earns its place more than VHF
+  does, and supports the U-leg plan. The lead would keep it and add a third dongle,
   since the HF-epoch ties need HF.
   - **This plan:** make the U leg the second UHF leg, and keep the L leg's VHF/HF until a UHF watermark exists. That
     needs no third dongle, which NewHat's 2 GB of RAM argues against.
