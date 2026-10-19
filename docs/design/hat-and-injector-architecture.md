@@ -515,6 +515,11 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
          RF chain (via Survey) covers the injector legs and does not mention it either way. The carrier board is not
          named anywhere in the record. The 10-02 photo shows the module in an aluminium case beside the Pi, and its
          wiring cannot be read from it. So whether a TP1 wire exists and runs beside EXTINT is a question for Bob.
+         *Update, 2026-10-19 ~00:10Z (Bob, via the lead):* the board is a **u-blox EVK-F9T**, and **TP1 sits next to
+         EXTINT on its pinout** [Bob; the lead is checking it against the u-blox docs, and nothing is cached in doclib
+         yet]. If confirmed, the adjacency is on the evaluation kit's own connector, not only in our wiring. So the
+         HAT rule below applies at the module and connector, not just to trace routing. Whether the ZED-F9T's own
+         TIMEPULSE and EXTINT pads are adjacent is [A] until checked against the integration manual.
        - **A discriminating test needs no scope [D]:** change TP1's width again (RAM only; the lead proposes 7 ms, a value
          no population has occupied). If the stray offset follows it, coupling is confirmed. If it stays at +10 ms, TP1 is cleared. If TP1 drives nothing, disabling it is then the candidate fix. It is a receiver config
          change, so it needs a change notice and is Bob's call while NewHat is deployed.
