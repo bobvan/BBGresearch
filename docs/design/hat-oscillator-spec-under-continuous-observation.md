@@ -209,8 +209,13 @@ For scale: the arm the oscillator is being steered by. These figures are the lea
    - Fit a step and a ramp to the free-run frequency across each load event, with the TMP117 aligned.
    - Accept on row 1 and row 2 of the chosen column.
    - Keep the peak local Allan statistic as the detector, with its thresholds converted. One step gives a single Allan
-     pair of Δy/√2, so 0.36 / 0.18 ppb is ~2.5e-10 / 1.3e-10. A ramp gives D·τ/√2, so 6.9e-13/s is 1.5e-10 at 300 s and
-     1.5e-11 at 30 s. As written, item 2's 3e-10 at both τ is ~2× (300 s) and ~20× (30 s) looser than row 2.
+     pair of Δy/√2, so 0.36 / 0.18 ppb is ~2.5e-10 / 1.3e-10. A ramp gives D·τ/√2, per column:
+     - **design (60 s), 2.8e-12/s:** 5.9e-10 at 300 s and 5.9e-11 at 30 s;
+     - **stretch (120 s), 6.9e-13/s:** 1.5e-10 at 300 s and 1.5e-11 at 30 s.
+
+     Against item 2's 3e-10 at both τ: at the design point item 2 is ~2× TIGHTER than row 2 at 300 s and ~5× looser at
+     30 s. At the stretch it is ~2× (300 s) and ~20× (30 s) looser. *(Corrected 2026-10-19, Hardy: f9de350 gave only the
+     stretch conversion and read it as if it held for both columns.)*
    - **Run it in CALIBRATING** (free-run, GNSS measured and not applied), not on LOCKED applied frequency, which carries
      the loop's own noise. Resolution is not the limit [D, Hardy]: at ~5 ns of white phase noise, a 300 s-vs-300 s rate
      difference resolves to ~0.003 ppb.
