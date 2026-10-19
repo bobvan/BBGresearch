@@ -1,0 +1,131 @@
+# FoB1 visit plan, week of 2026-10-19
+
+**Caleb, 2026-10-19, merged from the lead's, Survey's and Hardy's input. Bob asked for it.** Bob will visit FoB1 once
+or twice this week, a day or two apart, so an overnight result can decide the second visit. The goals are to
+demonstrate time transfer and to settle design questions for the prototype clock hardware. Marks: **[M]** measured,
+**[D]** derived, **[A]** assumed. This is a plan, not a result. It is amended in place as tonight's tests read out.
+
+## What FoB1 has taught us, in one table
+
+| finding | evidence | consequence for this visit |
+|---|---|---|
+| **The UHF comb is lost on both legs, to dynamic range** | run9 ch22: NESDR1 contrast 0.98 dB, 0 of 278 captures (15.7 dB at FoB0), ADC peak median 0.82, max 1.00 at its lowest gain; BBG0 0.43 dB. The 8VSB payload fills the 8-bit converter, 29 dB hotter than at FoB0 [M] | Gain cannot fix a between-signals ratio. Only an **antenna-side pad** (whip → pad → combiner) raises comb-over-TV |
+| **So ch33 contobs ties through 30.048 MHz HF epochs** | 143 retunes in 12 h. About 7 % of ties fail the gate, with fallback tau of 9–15 µs (the lead, live segment 10-19 12:27Z) [M] | The replay puts each hour's worst instant at these holes. A UHF-visible watermark removes them (lever i) |
+| **ch33 at FoB1 has two arrivals ~1 µs apart** | 7 whole-train delay_steps of 1.0–1.07 µs in 12 h, each re-acquire finding 2 paths (the lead) [M]. Multipath vs a transmitter switch not yet sorted | A single-station transfer carries those hops as phase steps. Argues for a **second concurrent UHF channel** (lever ii) |
+| **ch19 is the better common-view channel** | FoB0–FoB1 43.5 h: ch19 TDEV 63 ns at 240 s and 22 ns at ~1 h, against ch33 at 144 / 53 ns (the lead) [M]. Strongest pilot at FoB1 on both receivers (Survey) | Second UHF leg on **ch19**, ch23 as alternate. Avoid ch24 (its reference switches) and ch22 (field timing ~1.17 ppm off) |
+| **No FoB1 timing product has come from HF, MF or VHF** | run9: no WWV detection; FM is frequency-only; VOR lines ~+10 dB at 1 kHz RBW; VHF ATSC adds nothing ch33 lacks (Survey) [M] | The VHF whip earns its place only as the HF-epoch path, until a UHF watermark exists |
+| **BBG0 has the largest 1 Hz PN511 step seen**, −3.2 ns | run5 10-12 [M]. Its PPS goes in unpadded and DC-coupled; NESDR1's leg is behind 15 pF | Tests injector requirement 4, a high-pass in the PPS path (Hardy) |
+| **BBG0 is a suspect unit** | zero-sample lockouts, R820T PLL lockout 10-06, first to die on both bad nights (Survey, the lead) [M] | Bring it home, at a segment boundary, for a replacement already characterized at FoB0 |
+| **The F9T bundles TP1 with EXTINT** | TP1 measured on SDP3, 10.000 ms (the lead, 10-19 00:40Z). The +100 / +10 ms strays track TP1's width [M] | Remove TP1 if tonight's in-RAM TP1-off test confirms it |
+| **No pad at FoB1 has ever been stepped** | the L-leg 20 dB comb pad, the unpadded PPS and the U-leg 15 pF are all values from the record [M: never measured in place] | Step one pad in place before changing any value |
+
+## Bob's questions, answered
+
+1. **Attenuators in front of the watermark combiners? Yes, on the antenna side only.**
+   - Put a pad between whip and combiner, so the comb is not attenuated along with the TV.
+   - **Start at 15 dB on the U leg.** ch22 has ~29 dB to spare; the comb gate is 8 dB and FoB0's contrast was 15.7 dB.
+     So 15 dB restores ~16 dB of contrast and leaves ~14 dB of margin on ch22 [D].
+   - Step it on site: the in-channel floor must drop by the pad's value.
+   - It does not block the time-transfer demo, which ties through the PPS and HF epochs. It is the test of lever (i)
+     and the field number for the injector's antenna-side DSA range.
+   - ⚠ **One record conflict, Bob to resolve:** `fob1-rf-chain-configuration.md` (10-04) records "a 20 dB pad" as
+     installed under the WHIP-side option. Bob's 10-18 confirmation lists only the L leg's 20 dB COMB pad. Probably
+     the same pad, but say which: **is there any pad between either whip and its combiner today?**
+2. **Disconnect the TP1 wire? Yes, if tonight's test confirms it, and at the F9T end.**
+   - Tonight, after the ch33 segment ends (10-20 00:07Z, 7:07 PM CDT), TP1 is switched off in the receiver's RAM.
+     The result is in by ~12Z 10-20 (7 AM CDT Tuesday).
+   - If it is positive, remove the wire at the **EVK-F9T header, pin 8** (Hardy). Unplugging only at SDP3 leaves a
+     driven, open-ended conductor in the twisted bundle, which can still couple. Removing it at the EVK end also takes a
+     driven signal off SDP3, an i210 strap pin whose NVM setting is unverified on this card.
+   - If Bob's first visit is before 7 AM CDT Tuesday, leave TP1 for visit 2.
+   - If the overnight has no late TM2 rows, the stray prediction stays unscored, and the decision rests on the glitch
+     result alone.
+3. **Change the existing pad values? Not until one is stepped in place.**
+   - Survey: leave the L leg alone while it carries the demo, since changing it breaks continuity with run5 and
+     segments 1–6.
+   - The lead: first add one pad Bob is certain of (10 dB) on the L leg's comb path at a segment boundary. Require a
+     10 ± 0.5 dB comb drop at the HF-epoch tune (contobs' own per-tie SNR reads it), then remove it and require it back.
+4. **Swap in characterized dongles? BBG0 yes, on the second visit, at a segment boundary.**
+   - BBG0 is the suspect unit. Neither BBG0 nor NESDR1 has had the 10-07 same-source noise-figure measurement, so
+     bringing BBG0 home also closes that gap.
+   - Its replacement should be a receiver already characterized at FoB0, ideally the same model as its FoB0 common-view
+     partner on that channel, so receiver type cancels (Survey).
+     - FoB0's ch33 contobs partner is BBG2, a Blog V3.
+     - BBG1 is out, because its ch33 desensitization watch is unresolved.
+   - Keep NESDR1 at FoB1. It is healthy, and it becomes the second UHF leg below.
+   - Swap one thing at a time, never mid-segment (the lead).
+5. **Replace the VHF path with a second UHF path? Turn the U leg into it, and keep the L leg's VHF whip for now.**
+   - The U leg already is a UHF path: NESDR1 on a 14.4 cm whip. What it lacks is a PPS and continuous observation.
+   - So the change is to run NESDR1 **continuously on ch19**, with an antenna-side pad and a PPS.
+   - Keep the L leg's 72 cm whip and HF epochs until a UHF watermark is shown. The HF-epoch ties need HF on whichever
+     dongle has no UHF watermark (the lead).
+   - Hardy's reason to want this: two UHF receivers on one comb are the HAT's real layout (two RF lines, one watermark).
+     A same-channel pair on them would show whether the ~28 ns transfer floor is receiver-limited, which decides whether
+     the oscillator's 10 ns share in the HAT spec can grow.
+   - ⚠ **The U-leg PPS must come from splitting SDP0** [D]. The i210 has two periodic outputs (igb's n_per_out = 2 [A, from the
+     driver, not re-read]), and both are used (PPS and comb). So a PPS on both legs costs the L leg ~6 dB of PPS level: a stepped, noticed era break on the demo leg.
+     This is also the HAT question "one PPS into two RF lines".
+   - Feed the U leg's branch through a **4.7 nF series C0G** (corner ~100 kHz), which is injector requirement 4. That
+     night then compares a DC-coupled PPS (L) against a high-passed one (U), confounded by the different dongle and whip.
+6. **Change the whip lengths? No.**
+   - 14.4 cm is λ/4 at 521 MHz and broad enough for ch19–36. At this site a whip resonant on one channel only adds
+     overload; don't cut one for ch33's 12.8 cm (Survey).
+   - Any new UHF leg gets a second 14.4 cm whip.
+   - Whip length is not a HAT question worth a visit (Hardy).
+7. **A second NESDR? Yes, order it now.**
+   - It gives the two-UHF-leg layout a matched pair, and it is a candidate BBG0 replacement once characterized at FoB0.
+   - It will not be characterized in time for the first visit.
+   - If model pairing with FoB0's BBG2 matters more, a Blog V3 is the like-for-like replacement for BBG0. Both are ~$40.
+8. **Other RF-path changes:**
+   - On a UHF-only leg, add a UHF high-pass, or the UHF port of a UVSJ diplexer. At FoB0 it removed FM/VHF compression
+     of the R820T at gains ≥ 40 (Survey, A-B-A).
+   - The Wilkinson-for-splitter question needs two UHF legs, so it comes after.
+
+## Sequencing
+
+| when | what | read out by |
+|---|---|---|
+| **tonight, remote** (after 10-20 00:07Z) | ch33 segment ends; TP1 off in F9T RAM (Bob approved) | ~12Z 10-20: Caleb and the lead score it independently. Order: late-row count, on-time glitch, strays per late row, late fraction |
+| **visit 1** (Tuesday after 7 AM CDT, or later) | **measure in place first, at a segment boundary, each with a change notice** (list below). Then: TP1 removed at EVK pin 8 if the test was positive; **15 dB antenna-side pad on the U leg** (stepped), comb armed, NESDR1 run on ch33 and ch19 | the overnight: is the UHF comb visible on NESDR1 through the night, at what contrast, and do ch19's pilot and PN511 survive the pad? |
+| **between visits** | ch33 contobs 24 h on the L leg, unchanged. A nightscan pass at gain floor 0.0, with full raw 1-in-40, on the padded U leg (Survey) | the morning after |
+| **visit 2**, chosen from the overnight | **if the U-leg UHF comb shows:** split SDP0 to both legs (the U branch through 4.7 nF) and start NESDR1 continuous on ch19 with no retunes. That tests levers (i) and (ii) and requirement 4 together. **If it does not:** try 20 dB, or a UHF high-pass, and defer the split. **Either way:** swap BBG0 for a characterized unit at a segment boundary. Lift TP1 if it was deferred | the next overnight, then a 24 h two-leg segment |
+
+**Measure in place while Bob is there** (the lead, Hardy). All at a contobs segment boundary.
+
+1. **L-leg pad step:** +10 dB on the comb path; require a 10 ± 0.5 dB drop, then require it back.
+2. **U-leg antenna-side pad step:** 0 / 10 / 15 dB, with the comb armed. Read NESDR1 at ch33 and ch19 for comb
+   contrast and ADC peak. This decides whether the 15 pF leg can carry a UHF watermark.
+3. **Per-leg PPS toggle:** does the PPS reach only the L leg, as cabled? A presence coupled through the splitter is not
+   a per-leg claim.
+4. **tinySA, padded input:** PPS and comb level at each combiner output, and FM/UHF at each whip. These are the
+   injector's level budget in field numbers.
+5. **A 50 Ω load on each receiver:** a terminated baseline before and after.
+6. **Photographs** of whip lengths, connectors and the final wiring, every visit, EXIF-stripped before commit.
+
+## What to bring
+
+- A pad set (3/6/10/15/20 dB), **measured at FoB0 before leaving** so the values are not claims.
+- Two 4.7 nF C0G series parts, or ~100 kHz SMA DC blocks, plus SMA barrels and short jumpers.
+- A resistive 2-way splitter for SDP0, if visit 2 may do the split.
+- A UHF high-pass, or the UVSJ diplexer.
+- A spare 14.4 cm whip.
+- A replacement F9T harness: EXTINT and GND as their own short pair (the EVK guide limits 3.3 V cables to 25 cm), with
+  no TP1 (Hardy).
+- The tinySA with an input pad, and a 50 Ω load per receiver.
+- The replacement dongle, if one is characterized in time.
+- Clip-on ferrites for the dongle USB cables (low priority), and a handheld scope if one is available, for the EXTINT
+  pin during a stray-heavy second.
+
+## Disagreements Bob should know about
+
+- **VHF path.** Survey and Hardy would replace VHF with UHF outright. The lead would keep it and add a third dongle,
+  since the HF-epoch ties need HF.
+  - **This plan:** make the U leg the second UHF leg, and keep the L leg's VHF/HF until a UHF watermark exists. That
+    needs no third dongle, which NewHat's 2 GB of RAM argues against.
+  - ⚠ Two continuous streams on NewHat are unmeasured [A]. contobs' worker peaks at 278 MB, and contobs processes carry
+    oom_score_adj 1000 so bbgld survives an OOM. The first two-leg night is also the memory test.
+- **TP1 timing.** Hardy and Survey would pull it at the first visit after the test; the lead on visit 2. The answer
+  depends on whether visit 1 falls after the test reads out.
+- **The PPS high-pass.** Hardy wants it on BBG0's L-leg PPS at visit 1. Survey wants the L leg untouched.
+  - **This plan:** put the high-pass on the U leg's new branch at visit 2, which serves both views. It costs an
+    unconfounded A/B on one receiver. If the cross-leg comparison shows an effect, the same-receiver A/B on L can follow.
