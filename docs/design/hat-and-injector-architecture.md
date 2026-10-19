@@ -239,6 +239,18 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
          in windows spanning each step (record ADEV dilutes a one-off step). Keep the count of
          60 s moves as a jump screen, thresholded from the accuracy bound (sub-ppb) instead of 32 ppb. The
          constructed failure drives the heater at the capture cadence and in a core-step shape; the test must see both.
+       - ⚠ **Re-scored 2026-10-19 (oscillator spec above):** score each load step and fan event **in physical units**.
+         Run in **CALIBRATING** (free-run, GNSS measured and not applied), not on LOCKED applied frequency. Fit a step
+         and a ramp to the frequency across each event, with the TMP117 aligned, and accept on the chosen column:
+         ≤ 0.36 ppb and ≤ 10 ppb/h at the design point. Resolution is not the limit: at ~5 ns of white phase noise, a
+         300 s-vs-300 s rate difference resolves to ~0.003 ppb [D]. The peak local Allan statistic stays as the
+         detector, with thresholds per column:
+         - step: Δy/√2, i.e. 2.5e-10 (design) / 1.3e-10 (stretch);
+         - ramp: D·τ/√2, i.e. 5.9e-10 at 300 s / 5.9e-11 at 30 s (design), 1.5e-10 / 1.5e-11 (stretch).
+
+         The 3e-10 detector threshold above is therefore ~5× too loose at 30 s for the design ramp. At 300 s it is
+         ~2× tighter than needed, and it stays as the steady-capture σ_y line. The constructed failure must show up in
+         the fitted step and ramp.
        - **Constructed failure first:** run the same test with the TCXO deliberately heated in step with the capture
          cycle (the DNP heater pad driven from the capture start). The fold must show it. A test that cannot see an
          imposed 240 s thermal cycle cannot clear the board.
@@ -372,6 +384,39 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
          lead's and Survey's, not a HAT item.
        - **Bounds:** one night, one channel, two sites, the crystals as on 10-12 (MadHat pre-foam), 10 scorable
          outages per host on the rerun [9 originally], conditional on an unbroken chain.
+     - **Amended 2026-10-19: the oscillator spec under continuous observation (Caleb, reviewed by Hardy) [D]**
+       (`hat-oscillator-spec-under-continuous-observation.md`, `tools/loopconst.py`). Premise (Bob, 10-19): continuous
+       observation works, so the oscillator's job is to let the steering loop run slowly. The oscillator gets **10 ns**
+       of the 20 ns budget, a budget choice. The design point is **τ_L 60 s**, with **120 s as a stretch**. Loop constants
+       (type-2 PI, ζ 0.7, simulated): a step Δy gives a peak of 0.46·Δy·τ_L, and a ramp D gives D·τ_L².
+
+       | line | **design, τ_L 60 s** | stretch, τ_L 120 s |
+       |---|---|---|
+       | frequency step at the part | **≤ 0.36 ppb** | ≤ 0.18 ppb |
+       | frequency ramp at the part | **≤ 10 ppb/h** (2.8e-12/s) | ≤ 2.5 ppb/h (6.9e-13/s) |
+       | σ_y at τ_L | **≤ 1.7e-10** | ≤ 8e-11 |
+       | thermal at the part, at 10 ppb/°C [A] | **≤ 1 °C/h**, no step > 0.04 °C | ≤ 0.25 °C/h, no step > 0.02 °C |
+
+       - **Why 60 s and not 120 s:** the outdoor diurnal ramp, ~0.3–0.6 °C/h at the part [D, unmeasured], fits the 60 s
+         column at 10 ppb/°C and uses up the 120 s one. 120 s opens only with a measured dF/dT ≤ ~5 ppb/°C, or an
+         enclosure measured to give ≥ ~5× at a 24 h period.
+       - **Peak inside an rms budget:** the step and ramp lines bound a peak. That is conservative for rare events and
+         near-full for sustained ones such as the diurnal ramp.
+       - **Relation to σ_y ≤ 3e-10 over 30–300 s:** that line stays, as the duty-cycled fallback and as an independent
+         steady-capture check. The new lines are stricter on σ_y (~2×) and are what steps and ramps are scored against.
+       - **Projected, broadcast-aided, for a part meeting the 60 s column:** ~30 ns rms on today's one-channel transfer
+         (F = 28.2 ns), ~27 ns at the stretch. 20 ns needs a better transfer too; that is not a HAT item.
+       - **Today's i210 cards against the 60 s column [M inputs]:** fan edge 14–780× over, CPU-load ramp 45×,
+         wander 24–80×.
+       - **Board consequences, all [D]:**
+         - the fan never switches: duty fixed at boot, and sized so that no thermal trip is reached in the worst-case
+           enclosure. Any trip is logged as an event and the clock is flagged degraded across it;
+         - the still-air cover is required even with a fixed fan, because a TCXO is itself airflow-sensitive (sensor-to-
+           crystal gradient);
+         - an analog-compensated TCXO is now close to a requirement: a DCTCXO's update step must be ≪ 0.36 ppb and
+           shown by the screen below;
+         - record the chosen part's dF/dT and compensation step size beside the spec, to replace the assumed
+           10 ppb/°C.
      - **Verification:** `tools/xoadev.py` on the assembled HAT, in the enclosure, LOCKED rows, with captures running
        and through at least one sun/shade cycle at FoB1. Report σ_y at 30, 100 and 300 s with the TMP117 trace beside it.
      - This does not change the charter's OCXO non-goal. That page argues for a continuous ATSC pilot carrier on the
