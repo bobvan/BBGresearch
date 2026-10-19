@@ -101,6 +101,12 @@ contobs' per-tie SNR and a boundary has no ties. Items 2–5 are done at a segme
    the segment record is the readout. Today's median on-line SNR is 56 dB, so the ties should still pass at −10 dB.
    *(Corrected 2026-10-19, the lead: the first version put this step at a segment boundary, where there are no ties to
    read it.)*
+   Survey's conditions (she keeps the step rather than dropping it):
+   - **Bob logs pad-in and pad-out times in Z, to the minute.** They go into the segment's events record, and the
+     analysis marks ±60 s around each touch as an event. A recorded step is an event, not a break in continuity.
+   - **Only after 2026-10-20 00:07Z,** outside Survey's pre-registered NCO segment.
+   - **Recovery is the check that L was restored:** the per-tie SNR must return to within 0.5 dB of its pre-step level.
+     A whip or connector disturbed while fitting the pad shows up there and nowhere else. Photograph before and after.
 2. **U-leg antenna-side pad step:** 0 / 10 / 15 dB, with the comb as it is (not re-armed). Read NESDR1 at ch33 and ch19 for comb
    contrast and ADC peak. This decides whether the 15 pF leg can carry a UHF watermark.
 3. **Per-leg PPS toggle:** does the PPS reach only the L leg, as cabled? A presence coupled through the splitter is not
