@@ -406,7 +406,7 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
          steady-capture check. The new lines are stricter on σ_y (~2×) and are what steps and ramps are scored against.
        - **Projected, broadcast-aided, for a part meeting the 60 s column:** ~30 ns rms on today's one-channel transfer
          (F = 28.2 ns), ~27 ns at the stretch. 20 ns needs a better transfer too; that is not a HAT item.
-       - **Today's i210 cards against the 60 s column [M inputs]:** fan edge 14–780× over, CPU-load ramp 45×,
+       - **Today's i210 cards against the 60 s column [M inputs]:** fan edge 14–780× over, CPU-load ramp ≥ 45× (the onset is a lower bound: −75 ppb was still climbing, unsettled at 10 min; amended 10-19, the lead via Caleb, f99c993),
          wander 24–80×.
        - **Board consequences, all [D]:**
          - the fan never switches: duty fixed at boot, and sized so that no thermal trip is reached in the worst-case
