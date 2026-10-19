@@ -1079,6 +1079,11 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
      bound the R820T's sensitivity. FoB1 may supply it if Survey's NewHat fold shows a step on BBG0 (unpadded PPS) and
      none on NESDR1 (behind 15 pF). A series C sized for a corner of ~100 kHz into the tap does it on every leg: 4.7 nF into
      ~350 Ω. It passes everything from MF up and leaves the comb and PPS harmonics untouched above the corner.
+   - *Added 2026-10-19:* the high-pass is fitted on the HAT **regardless of what FoB1 shows**, because a series C0G
+     costs nothing at HF and above. FoB1 supplies only the bound for the ≤ 1 mV figure. The test is scheduled in
+     `fob1-visit-plan-2026-10.md`: visit 2 splits SDP0 to both legs, with the U branch through 4.7 nF. It also carries a
+     pre-registered same-receiver prediction: if the step scales with PPS level, BBG0's −3.2 ns falls to about −1.6 ns
+     at the split's −6 dB. That cannot separate DC from edge harmonics.
    - The bench version is in `bench-watermark-buffer.md`.
 6. **The comb's level must not depend on the PPS's state (Caleb, 2026-10-14). Good practice, no longer the 1 Hz
    mechanism (H_comb retracted the same day).**
