@@ -520,6 +520,26 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
          yet]. If confirmed, the adjacency is on the evaluation kit's own connector, not only in our wiring. So the
          HAT rule below applies at the module and connector, not just to trace routing. Whether the ZED-F9T's own
          TIMEPULSE and EXTINT pads are adjacent is [A] until checked against the integration manual.
+         *Verified 2026-10-19 (the lead; re-read by Hardy from the cached docs, doclib group bbg) [M, datasheet]:*
+         - **EVK-F9T-20 user guide (UBX-21040453 R02), 14-pin front connector:** pin 6 TP2, **pin 7 EXTINT**
+           ("connected directly to the module pins"), **pin 8 TP1**, pin 9 EXTINT2. So TP1 is next to EXTINT, as Bob
+           said. But EXTINT sits **between** TP1 and TP2, and TP2 (100 ms, enabled) has never produced a stray. So
+           adjacency at this header does not on its own explain why only TP1 couples [D].
+         - **What is TP1-only on the EVK:** TP1 also drives a buffered SMA ("Time pulse connector"; J7 raises its drive)
+           and the blue TP1 LED. A candidate [D, untested]: TP1's falling edge switches the LED and SMA-buffer current, and
+           the resulting ground bounce on the EVK moves EXTINT's threshold. The other candidate is whatever is actually
+           wired to TP1 at FoB1, e.g. a cable from the TP1 SMA to the unarmed SDP2. The guide also limits 3.3 V interface
+           cables to **25 cm**. Whether NewHat's EXTINT comes off this header at all is still Bob's to say.
+         - **ZED-F9T-00B datasheet (UBX-18053713 R08), pad order along one edge:** 50 SAFEBOOT_N, **51 EXTINT**, 52 EXTINT2,
+           **53 TIMEPULSE**, 54 TIMEPULSE2 (corner). So at the module, EXTINT and TIMEPULSE are **next-but-one, with
+           EXTINT2 between them**, and TIMEPULSE2 is adjacent to TIMEPULSE. The ground pads are central, so no ground pad
+           can be placed between 51 and 53.
+         - **HAT rule at the footprint [D]:** use EXTINT2 (pad 52) as the guard. If unused, tie it to a defined level,
+           as the integration manual specifies for an unused EXTINT2 [A until that manual is read; it is not yet
+           cached]. Fan EXTINT and TIMEPULSE apart right at the pads, with ground-pour stitching between the two traces
+           from the first via. TIMEPULSE2 (pad 54) is disabled in config and left unrouted or tied off. Give the HAT no
+           LED or other load switched by the TIMEPULSE that feeds SDP2. A status LED, if wanted, comes from a separate
+           buffered copy with its own return, away from EXTINT.
        - **A discriminating test needs no scope [D]:** change TP1's width again (RAM only; the lead proposes 7 ms, a value
          no population has occupied). If the stray offset follows it, coupling is confirmed. If it stays at +10 ms, TP1 is cleared. If TP1 drives nothing, disabling it is then the candidate fix. It is a receiver config
          change, so it needs a change notice and is Bob's call while NewHat is deployed.
