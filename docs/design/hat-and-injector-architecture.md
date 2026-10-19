@@ -534,10 +534,16 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
            **53 TIMEPULSE**, 54 TIMEPULSE2 (corner). So at the module, EXTINT and TIMEPULSE are **next-but-one, with
            EXTINT2 between them**, and TIMEPULSE2 is adjacent to TIMEPULSE. The ground pads are central, so no ground pad
            can be placed between 51 and 53.
-         - **HAT rule at the footprint [D]:** use EXTINT2 (pad 52) as the guard. If unused, tie it to a defined level,
+         - ~~**HAT rule at the footprint [D]:** use EXTINT2 (pad 52) as the guard. If unused, tie it to a defined level,
            as the integration manual specifies for an unused EXTINT2 [A until that manual is read; it is not yet
-           cached]. Fan EXTINT and TIMEPULSE apart right at the pads, with ground-pour stitching between the two traces
-           from the first via. TIMEPULSE2 (pad 54) is disabled in config and left unrouted or tied off. Give the HAT no
+           cached].~~ ⚠ **Retracted 2026-10-19 (the lead; re-read by Hardy):** the ZED-F9T integration manual
+           (UBX-21040375 R04, §3.6.5) says of EXTINT and EXTINT2: *"Leave open if unused, this function is disabled by
+           default."* It gives no level to tie pad 52 to, and an open pad is not a guard. The [A] resolved [M] in the
+           other direction.
+         - **HAT rule at the footprint, corrected [D]:** leave pad 52 open, per the manual. The separation comes
+           entirely from routing: fan EXTINT and TIMEPULSE apart right at the pads, with ground-pour stitching between
+           the two traces from the first via. Using EXTINT2 for some other signal would not help, because a driven
+           neighbor is the problem, not the cure. TIMEPULSE2 (pad 54) is disabled in config and left unrouted or tied off. Give the HAT no
            LED or other load switched by the TIMEPULSE that feeds SDP2. A status LED, if wanted, comes from a separate
            buffered copy with its own return, away from EXTINT.
        - **A discriminating test needs no scope [D]:** change TP1's width again (RAM only; the lead proposes 7 ms, a value
