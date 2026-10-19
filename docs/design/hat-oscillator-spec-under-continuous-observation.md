@@ -13,7 +13,7 @@ holdover clock (`rooftop-clocks-and-indoor-holdover.md`).
 ## The spec lines
 
 The design point is a steering loop with time constant **τ_L = 60 s**, with **120 s as the stretch** and the oscillator
-allowed **≤ 10 ns** of the 20 ns budget. The next section says why. *(Amended 2026-10-19 after Hardy's review: the first
+allowed **≤ 10 ns** of the 20 ns budget. The next section says why. *(Amended 2026-10-19 after Hardy's review, and again the same day after the lead's: the CPU-step onset is a lower bound, ≥ 1.25e-10/s, because −75 ppb was still climbing at 10 min; MadHat's fan-edge cells use +120 / +60 s windows. Hardy's amendment: the first
 version put the design point at 60–120 s and scored 120 s. At 120 s the outdoor diurnal ramp binds (row 6), so 120 s
 is now the stretch, tied to a measured part slope.)* Each line is a limit on the frequency at the oscillator, in the
 installed enclosure, under capture load.
@@ -21,7 +21,7 @@ installed enclosure, under capture load.
 | # | requirement | **at τ_L 60 s (design)** | at τ_L 120 s (stretch) | today's i210 XO [M] | factor over |
 |---|---|---|---|---|---|
 | 1 | **frequency step** (a fan edge, a load edge, a compensation-table update) | **≤ 0.36 ppb** | ≤ 0.18 ppb | NewHat fan edge −142 ppb (single lag), −282 at 60 s (FIR); MadHat ±5 ppb after foam (−21/+13 before) | 14× (foamed) to 780× at 60 s; 30–1,600× at 120 s |
-| 2 | **frequency ramp** (a thermal ramp at the part) | **≤ 10 ppb/h (2.8e-12/s)** | ≤ 2.5 ppb/h (6.9e-13/s) | CPU load −75 ppb per core, 10 min time constant: 1.25e-10/s at onset (the lead) | 45× at 60 s; 180× at 120 s |
+| 2 | **frequency ramp** (a thermal ramp at the part) | **≤ 10 ppb/h (2.8e-12/s)** | ≤ 2.5 ppb/h (6.9e-13/s) | CPU load −75 ppb per core in 10 min, still climbing (time constant > 10 min): **≥ 1.25e-10/s at onset**, ≤ ~2.0e-10/s (the lead; sign convention unchecked, see HAT item 2) | ≥ 45× at 60 s; ≥ 180× at 120 s |
 | 3 | **random wander**, σ_y at τ_L | **≤ 1.7e-10** | ≤ 8e-11 | minute-band sd 4.0 ppb (MadHat, foamed), 13.6 ppb at 90–300 s (NewHat, fan pinned); σ_y(30 s) 8e-9 to 1.1e-8 before both fixes | ~24–80× at 60 s; ~50–170× at 120 s |
 | 4a | **gap survival**: mean rate error across a 5 min gap, held integral | ≤ 9e-9 (3× margin on the 7.8 µs half-cell) | same | gap end at 300 s: MadHat 2.0 µs (passes), NewHat 10–15 µs (fails) (the lead's replay) | NewHat ~2× |
 | 4b | **gap accuracy**: stay inside 20 ns across a gap | 1.7e-10 mean over 2 min | same | — | — |
@@ -89,8 +89,9 @@ two constants below.
 
 Two checks against the replay:
 
-- **The CPU step.** It is −75 ppb per core with a 10 min time constant, so a ramp of 1.25e-10/s at onset.
-  - At τ_L 30 s, D · τ_L² predicts a peak of ~110 ns.
+- **The CPU step.** It is −75 ppb per core at the END of a 10 min step, still climbing, so a ramp of ≥ 1.25e-10/s at
+  onset (1.25–2.0e-10/s for a first-order time constant ≥ 10 min; the replay models it as exactly 10 min).
+  - At τ_L 30 s, D · τ_L² predicts a peak of ~110–180 ns.
   - The replay's 1 h rms rose by +40 ns. An rms over an hour should sit below the peak, so the two are consistent.
   - At τ_L 5–10 s the formula gives 3–12 ns, against < 1 ns of rms in the replay.
   - So the formula is an upper estimate. The ramp decays before the loop settles.
@@ -106,7 +107,7 @@ These are the PoC cards, not the HAT's TCXO, so they show the hazards and their 
 | input | MadHat (lab, i210 card, foamed 10-15 18:35Z) | NewHat (outdoor table, i210 card, fan pinned 10-15) |
 |---|---|---|
 | **ppb/°C** | no board sensor (ds3231 reads nan) | +239 ppb/°C at the HAT-stack DS3231 (r 0.967, 14.7 h); +105 the next night (r 0.62); −50 ppb/°C lower bound from the load steps at fan state 1 (the lead). The sources use different sign conventions; the magnitude is **50–240 ppb/°C** |
-| **fan-edge step**, rate(edge+60 s) − rate(edge−20 s), median ≥ 20 edges | before foam: on +13, off −21 ppb (n 43/42); after foam: −1 / +5 ppb (n 22/22) (the lead) | single-lag −142 ppb fan-on minus fan-off; FIR cumulative −172 / −282 / −406 ppb at 30 / 60 / 120 s (Caleb, replicated by the lead); removed by pinning the fan |
+| **fan-edge step**, rate(edge+60 s) − rate(edge−20 s), median ≥ 20 edges | ⚠ **different windows from the header:** on at +120 s, off at +60 s (the on-response is slower). Before foam: on +13, off −21 ppb (n 43/42); after foam: −1 / +5 ppb (n 22/22), −4 / −0 in holdover (the lead) | single-lag −142 ppb fan-on minus fan-off; FIR cumulative −172 / −282 / −406 ppb at 30 / 60 / 120 s (Caleb, replicated by the lead); removed by pinning the fan |
 | **load step** | survey load explains < 1.5 % of 5 min frequency variance (the lead, 22 h) | −75 ppb at 1 core, −155 at 2 (heat, not contention); the fan's upper trip is in the loop at 4 cores (the lead) |
 | **bursts** | holdover oo-mh-1: −144 / −220 / −119 ppb in 5–8 min bursts, unexplained; LOCKED 300 s-mean step-to-step 43.6 ppb rms, p99 172, max 272 (the lead) | the one-sided bursts were the fan (retracted 10-15); none since the pin |
 | **wander, after the fix** | minute-band sd 4.0 ppb LOCKED, 9.6 in holdover; 10 min high-passed rate sd 14.5 → 2.4 ppb in tt0003 | 90–300 s band 13.6 ppb (74–84 in fan episodes); ±30 ppb over 10–60 min in tt0003 with no logged driver |
@@ -117,7 +118,7 @@ These are the PoC cards, not the HAT's TCXO, so they show the hazards and their 
 |---|---|
 | NewHat fan edge, if unpinned (FIR −282 ppb, a 1–5 min low-pass) | several µs, up to a ~15 µs step bound |
 | MadHat foamed fan edge, ±5 ppb | ~0.3 µs |
-| one-core load step, onset ramp 1.25e-10/s | ≤ ~1.8 µs (an upper estimate, see the checks) |
+| one-core load step, onset ramp ≥ 1.25e-10/s | ~1.8–2.9 µs (an upper estimate for the ramp given, see the checks) |
 | a MadHat-class burst (−220 ppb over 5–8 min) | ~7–11 µs |
 | foamed MadHat wander (4 ppb) | ~0.5 µs |
 | pinned NewHat wander (13.6 ppb) | ~1.6 µs |
@@ -145,8 +146,8 @@ this page sets how far each must go.
      thermal trip, would produce exactly a fan-edge step. So size the fixed duty so that the worst-case enclosure never
      reaches a trip. A trip that does occur is logged as an event, and the clock is flagged degraded across it, not
      silently absorbed.
-2. **The TCXO must not see CPU load heat.** One core moved the bare card by −75 ppb with a 10 min time constant. Row 2
-   needs a 45–180× smaller ramp at the part. This is what the oscillator thermal island (isolated, slotted copper,
+2. **The TCXO must not see CPU load heat.** One core moved the bare card by −75 ppb in 10 min, still climbing. Row 2
+   needs a ≥ 45–180× smaller ramp at the part. This is what the oscillator thermal island (isolated, slotted copper,
    TMP117 bonded beside the TCXO) is for, and the HAT item 2 load-step acceptance test is the screen. Score it with the
    peak local Allan statistic against row 2's ramp, not only record ADEV.
 3. **The part's own slope and steps.**
