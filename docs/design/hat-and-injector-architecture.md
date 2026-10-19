@@ -557,7 +557,16 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
          - **A second hazard on that wiring [D]:** SDP3 is an i210 strapping pin (`i210-pinout-verified`). A GNSS PPS
            driven onto it means its level at i210 power-up or reset is whatever phase TP1 happens to be in. That is a
            boot-time strap risk on NewHat, separate from the strays, and a further reason the HAT never routes a
-           GNSS output to a strap pin.
+           GNSS output to a strap pin. Two qualifiers (the lead): `i210-pinout-verified` records the straps as
+           NVM-controlled, which would dissolve the concern, but that is not verified for SDP3 on NewHat's card
+           (`001b21f04ae4`). And NewHat has booted on this wiring since bring-up with no PCIe failure on record. That is
+           evidence, not proof, because a strap error would be intermittent, set by TP1's phase at reset.
+         - **The TP1-off test now carries two predictions (Caleb, 2026-10-19) [D]:** the +10 ms strays vanish, **and so
+           does the ns-scale double edge** (the 16 ns glitch, the 10-09 finding above). The reasoning: TP1's *rising*
+           edge falls at the top of the second, the same instant as SDP0's edge on EXTINT, so crosstalk in the bundle
+           would produce a coincident double edge. Today on-time rows glitch at 16.4 % and late rows at 0 %. If both
+           vanish, the interim 16.3 ns glitch-delay workaround was compensating for the same bundle, not for SDP0's
+           wiring alone.
          - **HAT rule [D]:** never bundle or twist a pulse output with EXTINT. Each timing signal runs as its own
            controlled trace or coax with its own ground return: signal plus GND, never signal plus signal. On the HAT
            the board-level rule above already covers this, and on any bench wiring it applies to the cables.
