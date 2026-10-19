@@ -546,6 +546,21 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
            neighbor is the problem, not the cure. TIMEPULSE2 (pad 54) is disabled in config and left unrouted or tied off. Give the HAT no
            LED or other load switched by the TIMEPULSE that feeds SDP2. A status LED, if wanted, comes from a separate
            buffered copy with its own return, away from EXTINT.
+       - **How FoB1 is actually wired, from Bob's recall of his 10-02 photos (2026-10-19 ~00:40Z, via the lead) [Bob,
+         unmeasured]:** EXTINT (header pin 7) and TP1 (pin 8) both come off the EVK-F9T's 14-pin header. Bob **twisted
+         EXTINT, TP1 and GND together** for the run to the i210 SDPs. He believes TP1 lands on **SDP3** (unarmed, `0 0`),
+         not SDP2 as the bring-up plan drew it. This supersedes the "record says SDP2" reading above.
+         - **Leading mechanism now [D]:** TP1→EXTINT crosstalk inside the twisted bundle. A twist puts the two signal
+           wires in contact along the whole run, and TP1's falling edge reaches an unterminated, unarmed input at the
+           far end. It explains TP1-only: TP2 is not in the bundle. The LED/SMA ground-bounce candidate is outranked,
+           not excluded.
+         - **A second hazard on that wiring [D]:** SDP3 is an i210 strapping pin (`i210-pinout-verified`). A GNSS PPS
+           driven onto it means its level at i210 power-up or reset is whatever phase TP1 happens to be in. That is a
+           boot-time strap risk on NewHat, separate from the strays, and a further reason the HAT never routes a
+           GNSS output to a strap pin.
+         - **HAT rule [D]:** never bundle or twist a pulse output with EXTINT. Each timing signal runs as its own
+           controlled trace or coax with its own ground return: signal plus GND, never signal plus signal. On the HAT
+           the board-level rule above already covers this, and on any bench wiring it applies to the cables.
        - **A discriminating test needs no scope [D]:** change TP1's width again (RAM only; the lead proposes 7 ms, a value
          no population has occupied). If the stray offset follows it, coupling is confirmed. If it stays at +10 ms, TP1 is cleared. If TP1 drives nothing, disabling it is then the candidate fix. It is a receiver config
          change, so it needs a change notice and is Bob's call while NewHat is deployed.
