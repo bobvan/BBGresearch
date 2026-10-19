@@ -550,6 +550,11 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
          unmeasured]:** EXTINT (header pin 7) and TP1 (pin 8) both come off the EVK-F9T's 14-pin header. Bob **twisted
          EXTINT, TP1 and GND together** for the run to the i210 SDPs. He believes TP1 lands on **SDP3** (unarmed, `0 0`),
          not SDP2 as the bring-up plan drew it. This supersedes the "record says SDP2" reading above.
+         *Measured 2026-10-19 00:40:20Z (the lead, Bob-approved) [M]:* with SDP3 armed as EXTTS for 12 s (`sdpin.py`),
+         then released, it read 24 events: width 10.000 ms, period 1.000000 s, rise on the PHC second. So **TP1 is on
+         SDP3**, and SDP2 is unwired. Pins were left at SDP0 `2 0`, SDP1 `2 1`, SDP2/SDP3 `0 0`, and EXTINT rows were
+         unbroken. Full-resolution FoB1 photos (main dfe15bb) show the EVK-F9T and a white/maroon/black lead leaving
+         its 14-pin connector toward the NIC. The twist itself is still Bob's account.
          - **Leading mechanism now [D]:** TP1→EXTINT crosstalk inside the twisted bundle. A twist puts the two signal
            wires in contact along the whole run, and TP1's falling edge reaches an unterminated, unarmed input at the
            far end. It explains TP1-only: TP2 is not in the bundle. The LED/SMA ground-bounce candidate is outranked,
