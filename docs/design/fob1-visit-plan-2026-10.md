@@ -45,7 +45,8 @@ demonstrate time transfer and to settle design questions for the prototype clock
      segments 1–6.
    - The lead: first add one pad Bob is certain of (10 dB) on the L leg's comb path at a segment boundary. Require a
      10 ± 0.5 dB comb drop at the HF-epoch tune (contobs' own per-tie SNR reads it), then remove it and require it back.
-4. **Swap in characterized dongles? BBG0 yes, on the second visit, at a segment boundary.**
+4. **Swap in characterized dongles? BBG0 yes, but after the SDP0 split has had its overnight, at a segment boundary.**
+   If only two visits happen this week, the swap waits (Hardy; see Sequencing).
    - BBG0 is the suspect unit. Neither BBG0 nor NESDR1 has had the 10-07 same-source noise-figure measurement, so
      bringing BBG0 home also closes that gap.
    - Its replacement should be a receiver already characterized at FoB0, ideally the same model as its FoB0 common-view
@@ -87,14 +88,19 @@ demonstrate time transfer and to settle design questions for the prototype clock
 
 | when | what | read out by |
 |---|---|---|
-| **tonight, remote** (after 10-20 00:07Z) | ch33 segment ends; TP1 off in F9T RAM (Bob approved) | ~12Z 10-20: Caleb and the lead score it independently. Order: late-row count, on-time glitch, strays per late row, late fraction |
-| **visit 1** (Tuesday after 7 AM CDT, or later) | **measure in place first, at a segment boundary, each with a change notice** (list below). Then: TP1 removed at EVK pin 8 if the test was positive; **15 dB antenna-side pad on the U leg** (stepped), comb **left as is (SDP1 `2 1`), NOT re-armed** (a re-arm moves the epoch under the L leg's live contobs; anything that must be re-armed waits for a segment boundary, with a notice), NESDR1 run on ch33 and ch19 | the overnight: is the UHF comb visible on NESDR1 through the night, at what contrast, and do ch19's pilot and PN511 survive the pad? |
-| **between visits** | ch33 contobs 24 h on the L leg, unchanged. A nightscan pass at gain floor 0.0, with full raw 1-in-40, on the padded U leg (Survey) | the morning after |
-| **visit 2**, chosen from the overnight | **if the U-leg UHF comb shows:** split SDP0 to both legs (the U branch through 4.7 nF) and start NESDR1 continuous on ch19 with no retunes. That tests levers (i) and (ii) and requirement 4 together. **If it does not:** try 20 dB, or a UHF high-pass, and defer the split. **Either way:** swap BBG0 for a characterized unit at a segment boundary. Lift TP1 if it was deferred | the next overnight, then a 24 h two-leg segment. ⚠ **Cost (Survey):** NESDR1 now retunes to 30.048 MHz every 30 s, which makes NewHat the graded comparison for the NANO1-retune hypothesis. Running it continuously on ch19 ends that, so collect what the hypothesis needs from NESDR1 before visit 2 |
+| **tonight, remote** (after 10-20 00:07Z) | ch33 segment ends; TP1 off in F9T RAM (Bob approved). ⚠ RAM only: anything that power-cycles the EVK-F9T (a harness swap, a USB re-seat, a NewHat reboot) turns TP1 back on (the lead) | ~12Z 10-20: Caleb and the lead score it independently. Order: late-row count, on-time glitch, strays per late row, late fraction |
+| **visit 1** (Tuesday after 7 AM CDT, or later) | **measure in place first, each with a change notice** (list below: item 1 inside a segment, items 2–5 at a segment boundary). Then: TP1 removed at EVK pin 8 if the test was positive (note whether the F9T was power-cycled; once TP1 is pulled, its RAM state no longer matters); **15 dB antenna-side pad on the U leg** (stepped), comb **left as is (SDP1 `2 1`), NOT re-armed** (a re-arm moves the epoch under the L leg's live contobs; anything that must be re-armed waits for a segment boundary, with a notice), NESDR1 run on ch33 and ch19 | the overnight: is the UHF comb visible on NESDR1 through the night, at what contrast, and do ch19's pilot and PN511 survive the pad? |
+| **between visits** | ch33 contobs 24 h on the L leg, unchanged. A nightscan pass at gain floor 0.0, with full raw 1-in-40, on the padded U leg (Survey). ⚠ **This is already two concurrent radio processes on NewHat's 2 GB** (the lead): start it attended, and log contobs' worker RSS and MemAvailable beside it, because the contobs guard does not watch memory. contobs processes carry oom_score_adj 1000, so an OOM kills them before bbgld | the morning after |
+| **visit 2**, chosen from the overnight | **if the U-leg UHF comb shows:** split SDP0 to both legs (the U branch through 4.7 nF) and start NESDR1 continuous on ch19 with no retunes. That tests levers (i) and (ii) and requirement 4 together. Read U's comb contrast **before and after** the split in the same visit: PPS and comb then share U's combiner node, so U's comb level may move (the κ term, injector item 6), and that must not be mistaken for the UHF-watermark result (Hardy). **Pre-registered (Hardy):** the split halves the PPS voltage on L, LF content included. If BBG0's 1 Hz PN511 step scales with PPS level, it goes from −3.2 to about −1.6 ns; if it does not move, the PPS is not the driver on L. That does not separate DC from edge harmonics, since both scale. **If it does not:** try 20 dB, or a UHF high-pass, and defer the split. Lift TP1 if it was deferred. **The BBG0 swap waits for a later visit** (Hardy's objection, taken): it changes L's receiver, which would lose BBG0's −3.2 ns baseline and the split's same-receiver prediction. If only two visits happen, keep the split and defer the swap; BBG0 has been running, and the swap settles no design question | the next overnight, then a 24 h two-leg segment. ⚠ **Cost (Survey):** NESDR1 now retunes to 30.048 MHz every 30 s, which makes NewHat the graded comparison for the NANO1-retune hypothesis. Running it continuously on ch19 ends that, so collect what the hypothesis needs from NESDR1 before visit 2 |
 
-**Measure in place while Bob is there** (the lead, Hardy). All at a contobs segment boundary.
+**Measure in place while Bob is there** (the lead, Hardy). Item 1 is read INSIDE a contobs segment, because its readout is
+contobs' per-tie SNR and a boundary has no ties. Items 2–5 are done at a segment boundary.
 
-1. **L-leg pad step:** +10 dB on the comb path; require a 10 ± 0.5 dB drop, then require it back.
+1. **L-leg pad step, inside a segment, announced and timestamped:** +10 dB on the comb path for at least 3 HF epochs
+   (300 s cadence, so ~15 min), then out for at least 3. Require a 10 ± 0.5 dB drop in `snr_med_db`, then its return;
+   the segment record is the readout. Today's median on-line SNR is 56 dB, so the ties should still pass at −10 dB.
+   *(Corrected 2026-10-19, the lead: the first version put this step at a segment boundary, where there are no ties to
+   read it.)*
 2. **U-leg antenna-side pad step:** 0 / 10 / 15 dB, with the comb as it is (not re-armed). Read NESDR1 at ch33 and ch19 for comb
    contrast and ADC peak. This decides whether the 15 pF leg can carry a UHF watermark.
 3. **Per-leg PPS toggle:** does the PPS reach only the L leg, as cabled? A presence coupled through the splitter is not
@@ -118,17 +124,17 @@ demonstrate time transfer and to settle design questions for the prototype clock
 - Clip-on ferrites for the dongle USB cables (low priority), and a handheld scope if one is available, for the EXTINT
   pin during a stray-heavy second.
 
-## Disagreements Bob should know about
+## Where the hive disagreed, and how it resolved
 
-- **VHF path.** Hardy would replace VHF with UHF outright; Survey said a second UHF leg earns its place more than VHF
-  does, and supports the U-leg plan. The lead would keep it and add a third dongle,
-  since the HF-epoch ties need HF.
-  - **This plan:** make the U leg the second UHF leg, and keep the L leg's VHF/HF until a UHF watermark exists. That
-    needs no third dongle, which NewHat's 2 GB of RAM argues against.
+- **VHF path: AGREED.** Make the U leg (NESDR1) the second UHF leg on ch19, and keep the L leg's VHF/HF for the epoch
+  ties until a UHF watermark exists. No third dongle. Hardy would have replaced VHF outright; Survey and the lead
+  support this resolution (the lead's earlier "third dongle" was written before the U leg was known to be free).
   - ⚠ Two continuous streams on NewHat are unmeasured [A]. contobs' worker peaks at 278 MB, and contobs processes carry
-    oom_score_adj 1000 so bbgld survives an OOM. The first two-leg night is also the memory test.
-- **TP1 timing.** Hardy and Survey would pull it at the first visit after the test; the lead on visit 2. The answer
-  depends on whether visit 1 falls after the test reads out.
+    oom_score_adj 1000 so bbgld survives an OOM. The between-visits U-leg pass is the first memory test (see the row).
+- **TP1 timing: AGREED.** Pull it at EVK pin 8 on the first visit after the test reads out positive (~12Z 10-20).
 - **The PPS high-pass.** Hardy wants it on BBG0's L-leg PPS at visit 1. Survey wants the L leg untouched.
   - **This plan:** put the high-pass on the U leg's new branch at visit 2, which serves both views. It costs an
     unconfounded A/B on one receiver. If the cross-leg comparison shows an effect, the same-receiver A/B on L can follow.
+  - Hardy accepts this on two terms. The HAT fits the high-pass whatever FoB1 shows, since a series C0G costs nothing
+    at or above HF, so FoB1 only has to supply a bound for the ≤ 1 mV number. And the split itself gives a free
+    same-receiver level test on BBG0 (the pre-registered −3.2 → ~−1.6 ns).
