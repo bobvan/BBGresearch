@@ -74,6 +74,11 @@
    "direct_branch_basis": "measured 2026-09-27 by ADC-liveness sweep (tools/adcsweep.py: distinct ADC codes per tune, no comb, no antenna): direct=2 LIVE at every tune 0.5-14 MHz (higher rms than BBG0 at MF, but BOTH units SATURATE below ~2 MHz on a bare whip -- peak 1.414 = railed; compare at HF); direct=1 stuck (dead constant) above 2 MHz. RETRACTS the 2026-09-26 'I branch' reading, which scored a dead-constant stream with a comb discriminant under uncontrolled AGC.",
    "desc": "NooElec NESDR SMArt v5 (Bob's, arrived 2026-09-26; EEPROM serial written to NESDR1). Spec'd 100 kHz-1.75 GHz. MEASURED 2026-09-26 (go/no-go, watermark comb): tuner VHF/UHF solid (disc 20.2 dB @112 MHz, 14.7 @519). Direct-samples on the Q BRANCH (direct=2) like the Blog units -- the 09-26 'I branch' finding is RETRACTED (dead-constant stream mis-scored; AGC was uncontrolled). Vendor's '+15 dB HF SNR' is not yet tested cleanly: MF saturates on a bare whip; compare at HF with the operating point gated. \u26a0 LEVELS from 2026-09-26 are DETECTIONS ONLY (in-line pads found MISLABELLED that evening, plus the resistive-split coupling): the HEARD/absent verdicts and the branch finding stand, the line/peak figures do not. Chain-independent reference: docs/measurements/2026-09-26-nesdr1-terminated-baseline.md. Quantitative comparison is Caleb's. Travel candidate for FoB1. Spec: https://www.nooelec.com/store/sdr/sdr-receivers/nesdr-smart-sdr.html"
   },
+  "rtl-NESDR2": {
+   "kind": "rtl",
+   "lock": ".radio-rtl-NESDR2.lock",
+   "desc": "NooElec NESDR SMArt v5, Bob's second (arrived 2026-10-20; factory EEPROM serial 19224654, rewritten to NESDR2 on TimeHat 2026-10-20 ~12:44Z, original EEPROM dumped to TimeHat ~/bbg/eeprom/nesdr-19224654-orig.bin). Same model as NESDR1; candidate for FoB1's second UHF leg (docs/design/fob1-visit-plan-2026-10.md), characterised at FoB0 first. direct_branch DELIBERATELY ABSENT until an ADC-liveness sweep WITH A STIMULUS says (a 50 ohm load cannot separate wired from unwired: adcsweep.py method limit 2026-10-05); NESDR1, same model, is Q (direct=2) -- a class prior, not a measurement of this board."
+  },
   "rtl-BBG3": {
    "kind": "rtl",
    "lock": ".radio-rtl-BBG3.lock",
