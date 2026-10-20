@@ -61,6 +61,22 @@ scale, from 2²¹-point peak bins (1.14 Hz):
 | 520.000 | −201.8 to −213.2 Hz (drifts +11 Hz over 77 min) | **−170 to −181 Hz** | 0, and constant | −791 Hz | **neither: a third clock.** At the round number +0.61 kHz (≈ +1.2 ppm), drifting. 520 = 20 × 26 MHz, and 26 MHz is a common TCXO frequency (GNSS modules, Wi-Fi). That is a hypothesis [A], not an identification |
 | 161.960 | +20.4 Hz, the same bin in every capture | unknown: no internal reference line in the 162.55 window. Residuals at the other tunes are 24–32 Hz | ≈ 0 ± ~50 | −246 Hz | **internal, most likely [D]**: +20 Hz sits within the residual's range and 266 Hz from the external prediction. Not a crystal harmonic (161.96 / 28.8 = 5.624), so the tuner's synthesizer is the first suspect |
 
+**Same line, two hosts (Survey's discriminator 1).** These are MadHat's terminated records at the same 519 MHz tune
+(`~/birdies/rtl-{BBG3,NANO1}-tuner-*`). The 518.4 crystal harmonic reads −32.0 Hz on all three boards, so the tune
+residual is the same deterministic −32 Hz everywhere.
+
+| board, host, UTC | 520 line, net of residual | that board's ε | true frequency |
+|---|---|---|---|
+| NESDR2, TimeHat, 10-20 12:59Z | −181 Hz | −1.52 ppm (pilot line, −789 Hz net) | **520.000610 MHz** |
+| NANO1, MadHat, 10-04 00:04Z | +259 to +264 Hz | −0.67 ppm (pilot line, −348 Hz net) | **520.000608 MHz** |
+| BBG3, MadHat, 10-03 22:40Z | +19 to +44 Hz | not pilot-derived in that record (no pilot line); the V4's TCXO is quoted at ≈ 0.1 ppm | ≈ 520.00008 MHz **if** ε ≈ +0.1 ppm |
+
+NANO1 and NESDR2 put the line at **the same true frequency to ~2 Hz, 16 days apart, on two hosts with two different
+crystals**. That is what one source both can hear predicts, and it is not what a per-host source predicts [D]. It rests
+on both pilot-line identities. BBG3 disagrees by ~530 Hz unless its ε is ≈ −1.0 ppm, which that record cannot check.
+So BBG3 is unresolved, not a contradiction. Discriminator 2 (a GNSS receiver's logged clkD) is parked: the line is a
+mask candidate whatever its source, so identifying it changes no decision (Bob's sizing rule).
+
 **Why it matters (Survey):** 520.00 sits inside ch22 (518–524 MHz), the survey's pilot channel. A fixed line there
 affects any in-channel floor or comb read at 519. It is now on three boards and two hosts, so it is a **mask
 candidate** for ch22 work on any R820T unit. It has not yet been checked on BBG0/NESDR1-class units under a load.
