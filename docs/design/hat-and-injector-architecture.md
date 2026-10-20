@@ -51,6 +51,7 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
                 SDP0 PEROUT 1 PPS ─► 74LVC1G08 (EN) ─┬─► GNSS EXTINT (TIM-TM2 = hardware readback of SDP0)
                                                       ├─► coax PPS ───────────────────────────────► injector
                                                       └─► u.FL TP
+                                (2026-10-19) └─► PPS-out gate (heartbeat timeout + FF) ─► own 50 Ω driver ─► SMA PPS OUT (item 10)
                 SDP1 PEROUT comb  ─► 74LVC1G08 (EN) ─► synchronous divider bank ─┬─► coax COMB (32 kHz) ─► injector
                                                                                   ├─► coax LF_COMB (6.4 kHz) ─► injector
                                                                                   ├─► coax ADC_CLK (arm A only, DNP) ─► injector
@@ -805,6 +806,66 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
    - fan at a fixed duty — **now MEASURED as required (2026-10-15)**: the stock 0/2500 rpm cycling pulls the NIC
      crystal by −142 ppb (NewHat) and −25 ppb (MadHat); see item 2 and `board-outline-and-enclosure.md`.
 
+10. **External PPS output: off by default in hardware, on only while software keeps proving it is right (Bob,
+    2026-10-19).** Bob: *"It's generally worse to produce a PPS that's wrong than to produce no pulse at all."* An
+    internal PPS may run when it is known to be far from UTC: the watermark and EXTINT need it during ACQUIRING and
+    CALIBRATING. **Any PPS that leaves the enclosure must default to off.** It passes our pulse only while a
+    configurable confidence and accuracy test passes. The rules below are [D] unless marked; no part is selected yet.
+    - **Two classes of PPS, separated in hardware.** *Internal* PPS (the injector coax, GNSS EXTINT, the u.FL test
+      point) is item 3's gate, enabled once `establish()` has armed SDP0. *External* PPS is any connector reachable
+      from outside the box. It gets its **own branch off SDP0** with its own gate and its own 50 Ω driver. It shares no
+      driver with the injector or EXTINT (item 6: a cable's load or ESD must not reach the watermark path), and it is
+      never bundled with EXTINT.
+    - **The enable is a heartbeat, not a level.** A static GPIO level enables nothing. bbgld toggles a GPIO once a
+      second, and only after that second's checks have passed. A retriggerable timeout (a 74LVC1G123 one-shot or a
+      TPS3431-class watchdog [A, unselected]) holds ENABLE high while toggles arrive. Its timeout is set between one
+      and two PPS periods, so **at most one pulse leaks after the toggling stops.** That way the external PPS is off,
+      with no reliance on software, in every one of these cases:
+      - the Pi has no power or is booting;
+      - a GPIO is left at its reset default pull (Pi 5 bank defaults [A]);
+      - a pin is left floating or driven high;
+      - bbgld has crashed or hung;
+      - the kernel has panicked.
+
+      This matters because **the i210 keeps pulsing after the daemon dies**. The PHC free-runs with SDP0 still armed,
+      so a latched-level enable would export an undisciplined PPS indefinitely. That is the exact case Bob's rule
+      exists for.
+    - **Enable only at a pulse boundary; disable at once.** A D flip-flop (74LVC1G74 class) gates the output:
+      - **D** = the heartbeat timeout;
+      - **CLK** = SDP0's *falling* edge, the mid-second point at 50 % duty;
+      - **CLR_N** = the timeout too, plus a power-on RC.
+
+      So **enabling** takes effect only between pulses, and the first rising edge out is always a whole pulse.
+      **Disabling** is asynchronous and immediate. It can cut a pulse's tail short, but it can never create a rising
+      edge, and the rising edge is the timing mark. The flip-flop output ANDs with SDP0 before the driver. Squelched
+      means **driven low**, never high-Z: the item 3 rule, with a cable on it.
+    - **Readback:** the flip-flop's Q goes to a Pi GPIO, so bbgld logs the gate's *actual* state each second beside
+      the heartbeat it sent. A front-panel LED (DNP) follows Q. SDP0's timing needs no readback here: EXTINT already
+      timestamps SDP0 every second (item 5).
+    - **What bbgld must check before each toggle** (configurable in host policy; the defaults are proposals for Bob):
+      - **Mode is in the allowed set.** Default {LOCKED}. HOLDOVER and the remote-GNSS classes are opt-in, each with
+        its own error bound. CALIBRATING is never allowed, because it lets the PHC drift on purpose.
+      - **Accuracy:** the estimated time error, \|bias\| + k·σ from the KF, is at or below a threshold. Proposed default:
+        k = 3, 100 ns. In LOCKED, TIM-TM2's measurement of SDP0 against GNSS is the direct evidence, and it must be
+        present for the last N seconds.
+      - **The second is labeled right.** PHC − TAI is a whole-second check (`ts2phc-wrong-second-trap`), with UTC
+        valid and the leap-second count known. A PPS on the wrong second is a perfect pulse that is wrong by 1 s.
+      - **Qualification time:** the criteria hold for T seconds before the first enable (proposed default 60 s), and
+        again after every squelch.
+      - **Squelch first, act second.** Stop the heartbeat *before* any PHC step, any SDP0 re-arm, or any bbgld exit
+        or restart. A step moves a target-time PEROUT (CLAUDE.md RULE 1), so a pulse during the step is wrong by the
+        step size. Re-qualify afterward.
+      - **Log every transition** with its reason and the numbers that decided it, not just the verdict.
+    - **Pulse width** is SDP0's: the i210 forces 50 % duty, so the pulse is 500 ms high, rising on the second [D, from the
+      forced duty; not yet scoped on SDP0 at 1 Hz]. That suits most consumers. A narrower pulse would need a one-shot after the gate, whose RC sets the
+      width but not the edge. That is left as a DNP option.
+    - **Fixed delay:** the gate and driver add a few ns of propagation delay [A]. Record it per board, and do not
+      correct it by moving SDP0, because SDP0 also feeds EXTINT and the watermark.
+    - **Fitting:** the gate is fitted whenever the external connector is. An outdoor sky-view build with no external
+      PPS port can leave both DNP. The internal PPS is unaffected either way.
+    - **Vocabulary:** this is the **PPS-out gate**. Do not call it an "EXTINT squelch", which is the input-side decision
+      to stop listening to a degraded receiver (`extint-squelch-is-a-comparison`). GLOSSARY entry added the same day.
+
 ## Injector board (all low-level signals)
 
 ```
@@ -1225,6 +1286,8 @@ Why it looks like this:
 - SPI0 (GPIO8–11): the ADC. Avoid spi2-pi5's default CS on GPIO0.
 - GPIO12/13: PWM, for the heater and spare.
 - Four spare GPIOs for the PEROUT buffer enables.
+- Two more for the external PPS-out gate (item 10): HEARTBEAT (out, toggled by bbgld) and GATE_Q (in, readback).
+  Neither needs a particular reset pull, because no static level can enable the output.
 
 ## What the next step is
 
