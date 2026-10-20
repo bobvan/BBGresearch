@@ -747,8 +747,17 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
            stress check.
          - **EXTINT over the same 24 h:** 2 interior gaps over 2.5 s, both known (7.28 s at startup, 5.04 s at 00:40Z),
            and 0 so far in segment 2. That extends the fix-10 result from ~1 h to 24 h at a higher writeback depth.
-         - **Fill:** 76 % full, 6.7 GB free. With `--min-free-gb 3.0`, the loop stops itself after ~2.3 d, at
-           ~20Z 10-22 [D, from 66 MB/h].
+         - ~~**Fill:** 76 % full, 6.7 GB free. With `--min-free-gb 3.0`, the loop stops itself after ~2.3 d, at
+           ~20Z 10-22 [D, from 66 MB/h].~~ *Superseded 2026-10-20 (Hardy's review of feature/contobs-standing, B1,
+           confirmed by the lead):*
+           - **bbgld's 80 % disk budget is reached first.** Its budget pass evicts the oldest raw, kept samples
+             included. bbgld counts the 1.30 GB root reservation as used, so NewHat was at 78.23 % at 16:46Z, 0.55 GB
+             from the line [M].
+           - At 66 MB/h contobs crosses it at ~01Z 10-21 [D], and its growth is then paid for by evicting bbgld's
+             2.69 GB of kept raw.
+           - **Design rule:** a co-resident writer's disk floor must sit below the daemon's budget line, measured the
+             way the daemon measures it. Absolute free GB is not enough. The lead's fix stops contobs at used ≥ 0.78,
+             in bbgld's measure.
          - **Guard artifact (the lead):** ~45 minutes show max_gap 2.5–9.5 s with gaps_gt2p5 = 0. That is the guard's
            open-tail term, the CSV flush lag from the newest row to the minute's end, not missing edges. It feeds the
            30 s stop rule, so judge it separately from interior gaps if the Writeback stop rule is ever re-armed.
