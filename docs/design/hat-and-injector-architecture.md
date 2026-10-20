@@ -1086,7 +1086,8 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
       - **State and proof (RULE 1 and RULE 2):**
         - `establish()` sets the gate ON and returns it (the lead).
         - Q is read back from the hardware and written to every capture's sidecar, per second, with the requested
-          state and the time of the last transition.
+          state and the time of the last transition. That time is the request's **PHC time** (Caleb), so the switch instant
+          is in the data, known to within one comb period, and not only in the design.
         - `combverify` proves "off" from the RF: once per design (Caleb), and on each blank as a free check (the
           lead).
         - No path may operate the gate without logging it (Survey).
