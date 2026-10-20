@@ -933,8 +933,32 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
       |---|---|---|
       | EXTINT | the F9T EXTINT pad | CMOS input |
       | PPS OUT | the panel SMA | 50 Ω, the usual GM datasheet convention. A high-Z load crosses the threshold slightly differently; state which applies |
-      | watermark | the injector's PPS-network input | that network. The network's own delay (series R, 4.7 nF high-pass, combiner) is part of the watermark chain, which Caleb's calibration measures as the second instrument |
+      | watermark | ~~the injector's PPS-network input~~ **the injection node** (*corrected 2026-10-20, Caleb*) | ~~that network. The network's own delay (series R, 4.7 nF high-pass, combiner) is part of the watermark chain, which Caleb's calibration measures as the second instrument~~ the antenna path at the tap, through the PPS network. The network's delay is a **design curve from the HAT side**, below |
 
+      *Corrected 2026-10-20 (Caleb):* no capture can observe the network's delay. From the tap onward, the watermark
+      and the broadcast signal share one path to the ADC, so that part cancels. The SDR sees the PPS at
+      (network + node→ADC), and the network term is **degenerate** with node→ADC. So it has to be characterized on the
+      bench at the node and supplied as a design number. My "the calibration measures it" was wrong.
+    - **The PPS network is a curve, not a constant [D, Caleb].**
+      - The 4.7 nF series high-pass (injector req 4) is a 1st-order HP with fc ≈ 90–100 kHz and R ≈ 300–380 Ω total.
+        Its group delay is τg(f) = τ0 / (1 + (f/fc)²), with τ0 = RC ≈ 1.6–1.8 µs:
+
+        | f | τg [D] |
+        |---|---|
+        | 600 kHz | ~40 ns |
+        | 1 MHz | ~15 ns |
+        | 5 MHz | ~0.6 ns |
+        | 10 MHz | ~0.16 ns |
+        | VHF/UHF | ~0 |
+
+      - So **on the MF/L leg it is the size of the whole 20 ns budget**. It is applied as a **per-arm-frequency
+        correction** from the curve. The series R and the resistive combiner alone are ps-scale.
+      - τg scales with C, and a 10 % C error is ±1.6 ns at 1 MHz. **So the 4.7 nF is C0G/NP0, ≤ 2 %**, never X7R, which
+        moves 10–15 % with temperature and DC bias: ~2 ns of drift at 1 MHz that does not cancel between boards. In
+        common view between two clocks of this design the curve cancels and **only the C mismatch is left**, which is
+        why the tolerance matters more than the value.
+      - **The ≤ 0.5 ns match below means something at high f, where τg → 0.** Below ~5 MHz the curve, not the match,
+        dominates.
     - **Equal electrical length, cheaply.** PPS OUT needs a pigtail to the enclosure wall anyway, and the injector PPS
       is already a coax pigtail. So **make those two the same cable type and length**, which costs nothing. EXTINT is a
       short trace, so it needs a delay equal to the pigtail: ~0.5–1 ns for 10–20 cm [D]. That is either a serpentine of
@@ -946,12 +970,15 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
     - **Verification [D]:**
       - **Once per design:** measure all three planes against SDP0 with the 60 ps counter, at two temperatures, and with
         the injector and PPS OUT both loaded and unloaded. The differences must not move, which is RULE 2's invariance
-        test.
+        test. *(Caleb, 2026-10-20:)* **At the injection node, measure a group delay, not a threshold crossing**,
+        because the high-pass has differentiated the edge there. Use a step response, or a VNA/tinySA S21 at a few
+        MF/HF points, and check it against the τg(f) curve.
       - **Once per board:** a pairwise PPS OUT minus EXTINT check, recorded on the board's calibration sheet.
     - **Conflict with item 6's movable-PPS option.** That option derives the injector PPS from the divider bank, so
       its edge is an SDP1 edge leaving a counter. Its delay then differs from EXTINT's by the counter's clock-to-out
       plus SDP1's sub-tick offset from SDP0 (the 8 ns edge sawtooth), so it **cannot be matched**. It stays an option
-      only on condition that its offset is measured and recorded with every capture. **The default watermark PPS is the
+      only on condition that its offset is measured and recorded with every capture. *(Caleb, 2026-10-20:)*
+      **measured per capture, never carried as a constant**: SDP1's sub-tick offset from SDP0 walks with `adj`. **The default watermark PPS is the
       matched SDP0 branch.**
 
 ## Injector board (all low-level signals)
