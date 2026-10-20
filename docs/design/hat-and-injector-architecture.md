@@ -724,6 +724,24 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
          **Stress check (the lead, 2026-10-18 20:46–20:50Z) [M, NewHat]:** writeback ran 20–36 MB for five consecutive minutes
          (31.9, 19.7, 23.7, 36.0, 23.6 MB), enough to trip the contobs Writeback guard, and EXTINT's largest gap stayed 2.93 s. So with fix 10 in place,
          sustained writeback did not reach the discipline path.
+       - **24 h contobs load (the lead, read 2026-10-20 11:54Z) [M, NewHat, segment NewHat-BBG0-ch33-20261019T000732Z,
+         00:07:32Z 10-19 to 00:08Z 10-20, normal stop]:**
+         - **Contobs's own write load is small:** its segment is 1,587 MB per 24 h (~66 MB/h), and segment 2 is at the
+           same rate. That is ~1.6 GB/day against the ~118 GB/day the capture path wrote on 10-18.
+         - **Whole-device rate:** one 7.5 s sample of mmcblk0 sectors gave ≈ 30 kB/s ≈ 2.6 GB/day, ~1.6× the
+           segment, with the rest going to bbgld logs and journald. One short sample is a rough bound only. Since boot
+           (10-06 20:55Z, 13.6 d) the card has taken 1.14 TB, an ~84 GB/day average, unattributed.
+         - **So the wear figure above is unchanged:** it is set by the capture path, not by contobs. A device-counter
+           delta over hours, with captures known on or off, is what would attribute today's rate. That is still open.
+         - **Writeback over 24 h:** max 80.7 MB, max Dirty 83.2 MB, 0 new hung-task lines. That is 2–4× the 10-18
+           stress check.
+         - **EXTINT over the same 24 h:** 2 interior gaps over 2.5 s, both known (7.28 s at startup, 5.04 s at 00:40Z),
+           and 0 so far in segment 2. That extends the fix-10 result from ~1 h to 24 h at a higher writeback depth.
+         - **Fill:** 76 % full, 6.7 GB free. With `--min-free-gb 3.0`, the loop stops itself after ~2.3 d, at
+           ~20Z 10-22 [D, from 66 MB/h].
+         - **Guard artifact (the lead):** ~45 minutes show max_gap 2.5–9.5 s with gaps_gt2p5 = 0. That is the guard's
+           open-tail term, the CSV flush lag from the newest row to the minute's end, not missing edges. It feeds the
+           30 s stop rule, so judge it separately from interior gaps if the Writeback stop rule is ever re-armed.
    - **Module and power:** a ZED-F9T-class module (DNP indoors), with V_BCKP.
    - **Signal routing:** TIMEPULSE goes to SDP2. EXTINT is driven from the buffered SDP0. Every timing interface is 3.3 V,
      and both the i210 SDP and u-blox EXTINT inputs are not 5 V-tolerant (`logic-level-interfaces.md`) [DS].
