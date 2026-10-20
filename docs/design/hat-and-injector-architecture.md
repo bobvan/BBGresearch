@@ -1260,6 +1260,9 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
      `fob1-visit-plan-2026-10.md`: visit 2 splits SDP0 to both legs, with the U branch through 4.7 nF. It also carries a
      pre-registered same-receiver prediction: if the step scales with PPS level, BBG0's −3.2 ns falls to about −1.6 ns
      at the split's −6 dB. That cannot separate DC from edge harmonics.
+   - *Added 2026-10-20 (Caleb, via HAT item 11):* "untouched above the corner" is true for **level** and false for
+     **timing**. The high-pass's group delay is ~15 ns at 1 MHz and ~0.6 ns at 5 MHz, so below ~5 MHz it is a
+     per-arm-frequency correction from a design curve. **Spec the C as C0G/NP0, ≤ 2 %**; see item 11.
    - The bench version is in `bench-watermark-buffer.md`.
 6. **The comb's level must not depend on the PPS's state (Caleb, 2026-10-14). Good practice, no longer the 1 Hz
    mechanism (H_comb retracted the same day).**
