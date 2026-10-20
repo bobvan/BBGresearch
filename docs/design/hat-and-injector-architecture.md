@@ -1021,6 +1021,30 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
         the gate's design should be reviewed by the agents who found those effects.
       - **Divider outputs:** LF_COMB and ADC_CLK leave counter flip-flops, so they carry clock-to-out delay. To stay on
         the matched path, each should pass through the same final gate type [D, open].
+      - *Review, the lead, 2026-10-20: no objection, with five additions [D].*
+        1. **Same-package coupling, a pre-registered bring-up check.**
+           - A 32 kHz square switching inside the package that carries the PPS gates perturbs the PPS edge through the
+             shared supply and ground.
+           - The comb period divides 1 s, so the PPS edge always lands at the same comb phase. While the comb runs, the
+             perturbation is therefore a **constant** delay that matching absorbs, and gating the comb off makes the
+             EXTINT and PPS OUT delays **step**. bbgld would see that as a phase step.
+           - The reverse coupling is already on record: SDP0's level slaves δ.
+           - **Check:** EXTINT-pad and PPS OUT delay with the comb gated on vs off. The magnitude of the difference
+             must be ≤ 50 ps, or it is recorded per state.
+           - **Fix if it fails:** wider package spacing or separate supply pins.
+        2. **Switching is never inside a capture.** That is bbgld's radio scheduler's job, not the hardware's: a comb-off
+           arm is a scheduled item that switches only between captures. In hardware, the FF is clocked on the comb
+           edge that is **not** the one being gated. For an AND gate that is the falling edge, so Q changes while the
+           comb is low and no runt can form. Syncing to the second buys nothing for the epoch, because the PEROUT never
+           stops.
+        3. **`establish()` sets the comb gate ON** (RULE 2), beside the pins and the DSAs, and returns it in its dict.
+           Either state is defined, but without this the next user inherits "comb off" silently.
+        4. **Every capture's sidecar records** the comb gate's requested state, its Q readback, and the time of the last
+           transition. RULE 1 still applies, because Q is driver-side evidence: run `combverify` on each comb-off blank,
+           and treat a blank that still shows the comb as a gate fault.
+        5. **Cabling:** 20 cm at a velocity factor of ≈ 0.7 is ≈ 0.95 ns, so a 1 cm cut tolerance is ≈ 48 ps, and
+           ≤ 0.5 ns is easy. Bring-up delay checks that need repeated swaps get spare jumpers, or do the swapping at
+           the SMA end (u.FL is rated for ~30 matings).
 
 ## Injector board (all low-level signals)
 
