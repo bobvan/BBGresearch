@@ -728,11 +728,21 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
          00:07:32Z 10-19 to 00:08Z 10-20, normal stop]:**
          - **Contobs's own write load is small:** its segment is 1,587 MB per 24 h (~66 MB/h), and segment 2 is at the
            same rate. That is ~1.6 GB/day against the ~118 GB/day the capture path wrote on 10-18.
-         - **Whole-device rate:** one 7.5 s sample of mmcblk0 sectors gave ≈ 30 kB/s ≈ 2.6 GB/day, ~1.6× the
-           segment, with the rest going to bbgld logs and journald. One short sample is a rough bound only. Since boot
-           (10-06 20:55Z, 13.6 d) the card has taken 1.14 TB, an ~84 GB/day average, unattributed.
-         - **So the wear figure above is unchanged:** it is set by the capture path, not by contobs. A device-counter
-           delta over hours, with captures known on or off, is what would attribute today's rate. That is still open.
+         - ~~**Whole-device rate:** one 7.5 s sample of mmcblk0 sectors gave ≈ 30 kB/s ≈ 2.6 GB/day, ~1.6× the
+           segment, with the rest going to bbgld logs and journald. One short sample is a rough bound only.~~
+           *Retracted 2026-10-20 (the lead): that sample fell in a lull between captures.*
+           Since boot (10-06 20:55Z, 13.6 d) the card has taken 1.14 TB, an ~84 GB/day average.
+         - **Attributed (the lead, 2026-10-20 ~12:00Z) [M, NewHat, /proc/<pid>/io write_bytes]:**
+           - The capture worker `bbgld_radio.py --device rtl-NESDR1` wrote 189.08 GB in 138,213 s, which is 1.37 MB/s ≈
+             **118 GB/day**. It writes to /var/lib/bbgld/spool and sweeps it continuously; 3.2 GB is retained.
+           - Others: contobs_standing 1.87 GB, contobs v6 0.93 GB, bbgld.py 1.22 GB, tailscaled 3.1 GB.
+           - The device counter agrees: 165,264 sectors in 52.1 s = 1.6 MB/s. The since-boot 84 GB/day now fits as
+             the capture spool.
+           - **So the capture spool dominates by ~2 orders of magnitude over contobs,** at ~4 full-card writes a day on
+             a 29 GB card. It is the wear and writeback driver to design against.
+         - **The wear figure above stands:** it is set by the capture path, now attributed per process. Still open:
+           MadHat's equivalent, whether today's NESDR1 bench schedule represents a production clock, and a
+           captures-on vs captures-off delta over hours.
          - **Writeback over 24 h:** max 80.7 MB, max Dirty 83.2 MB, 0 new hung-task lines. That is 2–4× the 10-18
            stress check.
          - **EXTINT over the same 24 h:** 2 interior gaps over 2.5 s, both known (7.28 s at startup, 5.04 s at 00:40Z),
