@@ -32,7 +32,7 @@ def log(base, **kw):
 def segment_cmd(a, out):
     inner = [sys.executable, os.path.join(HERE, "contobs.py"), "--serial", a.serial, "--chan", str(a.chan), "--gain", str(a.gain),
              "--hf-gain", str(a.hf_gain), "--hours", str(a.hours), "--epoch-every", str(a.epoch_every), "--out", out,
-             "--min-free-gb", str(a.min_free_gb), "--tie-s", str(a.tie_s)]
+             "--min-free-gb", str(a.min_free_gb), "--max-used-frac", str(a.max_used_frac), "--tie-s", str(a.tie_s)]
     if a.lease_cmd: return a.lease_cmd + inner                             # selftest stand-in
     return [sys.executable, BBGLDCTL, "lease", f"rtl-{a.serial}", "--for", str(int(a.hours * 3600 + 900)), "--who", "contobs-standing", "--"] + inner
 
@@ -117,7 +117,7 @@ echo segment $n ok; exit 0
 """)
     os.chmod(script, 0o755); os.environ["STATE"] = os.path.join(d, "n")
     a = argparse.Namespace(serial="X", chan=33, gain=1.0, hf_gain=1.0, hours=0.001, epoch_every=300.0, base=os.path.join(d, "b"),
-                           min_free_gb=2.0, tie_s=1, retry_s=7.0, min_segment_s=0.0, max_segments=None, lease_cmd=[script],
+                           min_free_gb=2.0, max_used_frac=0.78, tie_s=1, retry_s=7.0, min_segment_s=0.0, max_segments=None, lease_cmd=[script],
                            instance_fn=lambda: None)
     r = loop(a, sleep=lambda s: sleeps.append(s))
     ev = [json.loads(l) for l in open(os.path.join(a.base, "standing.jsonl"))]
@@ -148,6 +148,7 @@ if __name__ == "__main__":
     ap.add_argument("--hours", type=float, default=24.0); ap.add_argument("--epoch-every", type=float, default=300.0)
     ap.add_argument("--base", default=os.path.expanduser("~/contobs/standing"))
     ap.add_argument("--min-free-gb", type=float, default=2.0); ap.add_argument("--tie-s", type=int, default=1)
+    ap.add_argument("--max-used-frac", type=float, default=0.78)   # below bbgld's --disk-budget 0.80 (Hardy's review B1)
     ap.add_argument("--retry-s", type=float, default=120.0); ap.add_argument("--min-segment-s", type=float, default=300.0)
     ap.add_argument("--max-segments", type=int, default=None); ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args(); a.lease_cmd = None; a.instance_fn = bbgld_instance

@@ -62,10 +62,12 @@ FORMAT = "contobs6"             # v6 (2026-10-18, the lead): STANDING runs.  Dis
 DEC2 = 8                        # second pilot decimation: 4 kHz -> 500 Hz
 NCO_BITS = 32                   # NCO phase accumulator: cycles * 2^32 at 4 kHz.  INTEGER, logged exactly per chunk (Survey)
 NCO_EVERY = 64                  # UHF chunks (~33 s) per NCO update: a narrow loop that cannot chase field sync or fades
-NCO_MIN_DB = 10.0               # pilot power over the 4 kHz band's median needed for an update
 KEEP_LAGS = 4                   # complex correlation lags kept either side of each field in fields.c64 (v5: 8; Survey: tie5/tt5
                                 # never read it)
 MIN_FREE_GB = 2.0               # disk guard: stop cleanly below this much free space on the output filesystem (ALL writers)
+MAX_USED_FRAC = 0.78            # ...or at/above this USED fraction, measured as bbgld's budget_pass measures it (f_blocks - f_bavail)
+                                # / f_blocks. bbgld evicts its OLDEST kept raw above --disk-budget (0.80), so a floor below the
+                                # budget would make every contobs byte cost a kept raw sample (Hardy's review B1, 2026-10-20).
 ACQ_S = 8.0                     # PPS acquisition fold length
 PPS_MIN_SIGMA = 8.0             # a 201-period x 64k-phase search reaches ~6-7 sigma on NOISE (two trials, 30 ppm apart)
 PPS_RETRY_S = 600.0             # back-off after a failed acquisition
@@ -159,10 +161,11 @@ def tie_gate(row):
 class Proc:
     """Everything that turns a chunk into records.  No hardware, so the selftest drives it with synthetic chunks."""
     def __init__(self, out, fc, pilot_hz, ref, write=True, uhf_pps=True, keep_lags=KEEP_LAGS, tie=None, raw_every_s=RAW_EVERY_S,
-                 min_free_gb=MIN_FREE_GB):
+                 min_free_gb=MIN_FREE_GB, max_used_frac=MAX_USED_FRAC):
         self.out, self.write, self.uhf_pps, self.kl = out, write, uhf_pps, keep_lags
         self.tie = tie or {}                                      # fc, eps0_ppm, pilot_hz, s, keep_early_s, keep_s, early_for_s, pool
         self.raw_every = max(1, int(round(raw_every_s * FS / CHUNK))); self.min_free = min_free_gb * 1e9; self.stop_reason = None
+        self.max_used = max_used_frac
         self.nco_acc, self.nco_step = 0, 0; self.nco_buf = []; self.pilot_hz = pilot_hz
         self.ties_pending = []; self.epn = 0; self.ep_keep = False; self.ep_keep_next = 0
         self.ref = ref.astype(np.complex64); self.conjR = np.conj(np.fft.fft(ref, NF))
@@ -392,8 +395,10 @@ class Proc:
     def pilot_stage(self, p, mode):
         """p: this chunk's 4 kHz pilot (fixed first-stage mix).  Rotate by the NCO -- exact integer accumulator, step changed
         only at a chunk boundary, phase-continuous across every change -- and average DEC2 -> 500 Hz.  The NCO is updated
-        every NCO_EVERY UHF chunks from the residual's lag-1 phase at 500 Hz, and only when the pilot is NCO_MIN_DB over the
-        band, so a fade or an HF epoch never moves it.  Returns (p500, acc_at_start, step)."""
+        every NCO_EVERY UHF chunks from the residual's lag-1 phase at 500 Hz, and only when that lag is COHERENT (|lag| > 0.5 of
+        sum |z_k||z_k-1|), so a fade or noise never moves it; an HF epoch empties the buffer.  Returns (p500, acc_at_start, step).
+        (A pilot-level gate, NCO_MIN_DB, was described here and never applied: removed with its unused level, Survey's review
+        2026-10-20.  The coherence test is the gate in force, and every nco / nco_hold event carries its coh.)"""
         M = 1 << NCO_BITS; m = np.arange(p.size, dtype=np.int64)
         acc0, step = self.nco_acc, self.nco_step
         cyc = ((acc0 + step * m) % M).astype(np.float64) / M
@@ -403,14 +408,13 @@ class Proc:
             self.nco_buf.append(q)
             if len(self.nco_buf) >= NCO_EVERY:
                 z = np.concatenate(self.nco_buf); self.nco_buf = []
-                pw = np.abs(z) ** 2; lvl = 10 * np.log10(np.median(pw) / (np.median(np.abs(p) ** 2) * 1e-3 + 1e-30) + 1e-30)
                 lag = np.sum(z[1:] * np.conj(z[:-1])); f_res = float(np.angle(lag)) / (2 * np.pi) * (4000.0 / DEC2)
-                ok = np.abs(lag) > 0.5 * np.sum(np.abs(z[1:]) * np.abs(z[:-1]))     # coherent: a fade or noise gives |lag| << sum
-                if ok:
+                coh = float(np.abs(lag) / (np.sum(np.abs(z[1:]) * np.abs(z[:-1])) + 1e-30))  # a fade or noise gives coh << 1
+                if coh > 0.5:
                     self.nco_step += int(round(f_res / 4000.0 * M))
                     self.emit("events", {"ev": "nco", "n0": self.n0 + CHUNK, "f_res_hz": round(f_res, 4), "nco_hz": round(self.nco_step * 4000.0 / M, 4),
-                                         "coh": round(float(np.abs(lag) / np.sum(np.abs(z[1:]) * np.abs(z[:-1]))), 3)})
-                else: self.emit("events", {"ev": "nco_hold", "n0": self.n0 + CHUNK, "f_res_hz": round(f_res, 4)})
+                                         "coh": round(coh, 3)})
+                else: self.emit("events", {"ev": "nco_hold", "n0": self.n0 + CHUNK, "f_res_hz": round(f_res, 4), "coh": round(coh, 3)})
         else: self.nco_buf = []
         return q, acc0, step
 
@@ -483,11 +487,22 @@ class Proc:
         if self.write and ci % 20 == 0:
             for f in (*self.fh.values(), self.fp, self.fe, self.ff): f.flush()
         if self.write and ci % 100 == 0:                                  # DISK GUARD: the filesystem's free space, so every
-            free = shutil.disk_usage(self.out).free                      # writer on the host counts, not just this run
-            if free < self.min_free and self.stop_reason is None:
-                self.stop_reason = f"disk_low: {free / 1e9:.2f} GB free < {self.min_free / 1e9:.1f} GB"
-                self.emit("events", {"ev": "STOP_DISK_LOW", "free_gb": round(free / 1e9, 3), "min_free_gb": self.min_free / 1e9,
+            why, free, used = disk_verdict(os.statvfs(self.out), self.min_free, self.max_used)   # writer on the host counts
+            if why and self.stop_reason is None:
+                self.stop_reason = f"disk_low: {why}"
+                self.emit("events", {"ev": "STOP_DISK_LOW", "why": why, "free_gb": round(free / 1e9, 3), "used_frac": round(used, 4),
+                                     "min_free_gb": self.min_free / 1e9, "max_used_frac": self.max_used,
                                      "note": "stopping cleanly: the run ends here, nothing is deleted"})
+
+
+def disk_verdict(st, min_free, max_used):
+    """(reason or None, free bytes, used fraction) for a statvfs result.  `used` is bbgld's own measure (budget_pass), so the
+    two daemons agree on what 80 % means; `free` is what a non-root writer can still use."""
+    free = st.f_bavail * st.f_frsize; used = (st.f_blocks - st.f_bavail) / st.f_blocks
+    if free < min_free: return f"{free / 1e9:.2f} GB free < {min_free / 1e9:.1f} GB", free, used
+    if max_used is not None and used >= max_used:
+        return f"used {used * 100:.2f} % >= {max_used * 100:.0f} % (below bbgld's disk budget, which would evict kept raw)", free, used
+    return None, free, used
 
 
 def _as_iq(c):
@@ -519,9 +534,9 @@ def _epoch_work(chunks, start, fc, eps, s_sign):
         row.update(tie_chunks_n0=int(start + k0 * CHUNK), window_k0=k0, window_rule="fixed")
         bk, score, tcs = best_window(get, n, FS, CHUNK, fc, eps, s_sign)
         row.update(diag_window_maxres_ns=[round(v, 3) for v in score], diag_chunk_tau_ns=tcs, diag_best_k0=bk)
-        if "skip" not in row and not (max(abs(v) for v in row["chunk_dev_ns"]) <= 5 and row["rms_rad"] <= 0.05) and bk != k0:
+        if "skip" not in row and not tie_gate(row) and bk != k0:              # ONE gate definition, d0_edge included (Survey)
             fb, _ = tie_epoch(np.concatenate([get(k) for k in range(bk, bk + 4)]), start + bk * CHUNK, FS, CHUNK, fc, eps, s_sign)
-            row["fallback"] = {**{k: fb[k] for k in ("tau_ns", "rms_rad", "chunk_dev_ns", "snr_med_db", "nlines") if k in fb},
+            row["fallback"] = {**fb, "gate_ok": ("skip" not in fb and tie_gate(fb)),   # the WHOLE row, so a reduction can gate it (Caleb)
                                "tie_chunks_n0": int(start + bk * CHUNK), "window_k0": bk, "window_rule": "fallback: min max |chunk tau - line|, DATA-CHOSEN"}
     except Exception as e:
         row = {"skip": f"tie_error {type(e).__name__}: {e}", "n0": int(start)}
@@ -644,9 +659,9 @@ def run(a):
                 "serial": a.serial, "chan": a.chan, "pilot_nominal_hz": pilot, "fc_req_hz": fc, **info["conditions"],
                 "xtal_hz": info["xtal_hz"], "gain_req_db": a.gain, "CHUNK": CHUNK, "DEC": DEC, "WE": WE, "OV": OV, "FS": FS, "NBUF": NBUF,
                 "reader": "separate process (run4+)", "format": FORMAT, "DEC2": DEC2, "NCO_BITS": NCO_BITS, "NCO_EVERY": NCO_EVERY,
-                "pilot_file": "pilot500.c64", "keep_lags": a.keep_lags, "fields_lags_file": f"fields_l{a.keep_lags}.c64", "raw_every_s": a.raw_every_s, "min_free_gb": a.min_free_gb,
+                "pilot_file": "pilot500.c64", "keep_lags": a.keep_lags, "fields_lags_file": f"fields_l{a.keep_lags}.c64", "raw_every_s": a.raw_every_s, "min_free_gb": a.min_free_gb, "max_used_frac": a.max_used_frac,
                 "tie": {"s_fixed": a.tie_s, "code": "contobs_tie.py", "sha256": hashlib.sha256(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "contobs_tie.py"), "rb").read()).hexdigest(),
-                        "chunks": "last 4 all-HF chunks of each epoch", "keep_early_s": a.epoch_keep_early_s, "keep_s": a.epoch_keep_s, "early_for_s": 86400.0},
+                        "chunks": f"FIXED all-HF chunks {TIE_K0}-{TIE_K0 + 3} of each epoch (primary); a data-chosen fallback window is labelled per row", "k0": TIE_K0, "keep_early_s": a.epoch_keep_early_s, "keep_s": a.epoch_keep_s, "early_for_s": 86400.0},
                 "librtlsdr": _librtlsdr_id(),
                 "pins_driver_state": pins, "epoch": {"every_s": a.epoch_every, "hold_s": a.epoch_hold, "fc_hz": HF_FC, "gain_db": a.hf_gain},
                 "path_rule": "earliest candidate at acquisition, then nearest the prediction (assumed direct)", "start_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
@@ -671,7 +686,7 @@ def run(a):
         tie = {"fc": HF_FC, "eps0_ppm": meta["dongle_eps_ppm_from_pilot"], "s": a.tie_s, "keep_early_s": a.epoch_keep_early_s,
                "keep_s": a.epoch_keep_s, "early_for_s": 86400.0, "pool": pool}
         pr = Proc(a.out, fc_rb, fc_rb + f0_meas, ref, uhf_pps=a.uhf_pps, keep_lags=a.keep_lags, tie=tie, raw_every_s=a.raw_every_s,
-                  min_free_gb=a.min_free_gb)   # mix at the MEASURED pilot offset
+                  min_free_gb=a.min_free_gb, max_used_frac=a.max_used_frac)   # mix at the MEASURED pilot offset
         pr.emit("events", {"ev": "pilot_mix", "f0_meas_hz": round(f0_meas, 2), "f0_nominal_hz": round(f0_nom, 2), "db": round(f0_db, 1)})
         t_end = time.time() + a.hours * 3600; t_settle = time.time() + 0.5
         # HF EPOCHS (Bob 2026-10-12): every --epoch-every s retune to HF_FC for --epoch-hold s, where comb and PPS tie the sample
@@ -728,11 +743,28 @@ def run(a):
             for f in (*pr.fh.values(), pr.fp, pr.fe, pr.ff): f.close()
 
 
+def _selftest_disk():
+    """B1 (Hardy, 2026-10-20), FIRED on NewHat's own numbers: 30.83 GB card, 6.67 GB available, 1.30 GB root-reserved.  The
+    absolute floor alone passes at 78.4 % used; the used-fraction floor stops it before bbgld's 80 % budget would evict raw."""
+    from types import SimpleNamespace as NS
+    fr = 4096; GB = 1e9 / fr
+    st = lambda total, avail: NS(f_frsize=fr, f_blocks=int(total * GB), f_bavail=int(avail * GB))
+    newhat = st(30.83, 6.67)                                                   # 78.4 % used by bbgld's measure
+    assert disk_verdict(newhat, 3.0e9, None)[0] is None                        # control: the old rule alone does NOT stop here
+    why, free, used = disk_verdict(newhat, 3.0e9, 0.78)
+    assert why and "used" in why and abs(used - 0.7837) < 1e-3, (why, used)   # the new rule does, below 80 %
+    assert disk_verdict(st(30.83, 7.5), 3.0e9, 0.78)[0] is None                # 75.7 %: runs
+    assert "GB free" in disk_verdict(st(30.83, 2.5), 3.0e9, 0.99)[0]           # the absolute floor still fires on its own
+    print("selftest OK -- disk: at NewHat's 78.4 % used the absolute 3 GB floor alone runs on; the used-fraction floor (0.78, "
+          "below bbgld's 0.80 budget) stops it; 75.7 % runs; 2.5 GB free stops on the absolute floor")
+
+
 def _selftest():
     """Synthetic stream: PN511 field syncs every STEP, a 50 % square PPS (edge impulses at a half-second that is 30 ppm off
     nominal), the pilot tone at its nominal baseband frequency, noise.  Fires: every field found to < 0.3 sample; PPS
     acquired and every edge window centred within 5 samples; pilot phase CONTINUOUS across chunk boundaries (per-chunk
     mean phase sd < 0.01 rad, and equal to the injected 0.7 rad) -- the chunk-rotation bookkeeping is the bug this exists to catch."""
+    _selftest_disk()
     rng = np.random.default_rng(1)
     pilot = P.channel_edge(33) + P.PILOT_OFFSET; fc = float(int(pilot + 0.5e6))   # the device reads back an INTEGER tune,
     # so f0 has a fractional part and the per-chunk rotation is exercised (with f0 = -500000 exactly it is a no-op and a
@@ -897,6 +929,8 @@ if __name__ == "__main__":
     ap.add_argument("--epoch-keep-s", type=float, default=21600.0, help="... and once per this after that")
     ap.add_argument("--tie-s", type=int, choices=(1, -1), default=1, help="spectrum orientation for the tie: run5 measured +1 at both sites (Survey)")
     ap.add_argument("--min-free-gb", type=float, default=MIN_FREE_GB, help="stop cleanly below this much free space")
+    ap.add_argument("--max-used-frac", type=float, default=MAX_USED_FRAC,
+                    help="...or at this used fraction (bbgld's measure); keep it BELOW bbgld's --disk-budget")
     ap.add_argument("--uhf-pps", action="store_true", help="search for the PPS in the UHF stream (absent on BBG0 and BBG2; the search costs ~4 s of CPU)")
     a = ap.parse_args()
     if a.selftest: _selftest()
