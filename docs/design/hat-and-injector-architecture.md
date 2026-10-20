@@ -51,6 +51,8 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
                 SDP0 PEROUT 1 PPS ─► 74LVC1G08 (EN) ─┬─► GNSS EXTINT (TIM-TM2 = hardware readback of SDP0)
                                                       ├─► coax PPS ───────────────────────────────► injector
                                                       └─► u.FL TP
+                                (2026-10-19) └─► PPS-out gate (heartbeat timeout + FF) ─► own 50 Ω driver ─► SMA PPS OUT (item 10)
+                (2026-10-20: every SDP0 branch gets the same gate + driver + pigtail length, delays matched; item 11)
                 SDP1 PEROUT comb  ─► 74LVC1G08 (EN) ─► synchronous divider bank ─┬─► coax COMB (32 kHz) ─► injector
                                                                                   ├─► coax LF_COMB (6.4 kHz) ─► injector
                                                                                   ├─► coax ADC_CLK (arm A only, DNP) ─► injector
@@ -522,6 +524,8 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
        (RULE 2: set it, then record it). The pulse's width is a
        further count.
      - **Fallback:** a 0 Ω select between this and SDP0's own driver, so the bench-proven arrangement stays available.
+       *Note 2026-10-20:* under item 11 (matched SDP0 delays, Bob), this option's PPS cannot be delay-matched to EXTINT,
+       so the matched SDP0 branch is the default; see item 11.
    - **Acceptance [D]:** on the assembled HAT, the TIM-TM2 `count` steps **+1 on ≥ 99.9 % of seconds**, and the falling
      edge sits at −500 ms, with **no −8 ns population**. That is the same per-sample discriminator that found the fault.
      Run it with the injector connected **and** disconnected; the result must not change (RULE 2's invariance).
@@ -720,6 +724,43 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
          **Stress check (the lead, 2026-10-18 20:46–20:50Z) [M, NewHat]:** writeback ran 20–36 MB for five consecutive minutes
          (31.9, 19.7, 23.7, 36.0, 23.6 MB), enough to trip the contobs Writeback guard, and EXTINT's largest gap stayed 2.93 s. So with fix 10 in place,
          sustained writeback did not reach the discipline path.
+       - **24 h contobs load (the lead, read 2026-10-20 11:54Z) [M, NewHat, segment NewHat-BBG0-ch33-20261019T000732Z,
+         00:07:32Z 10-19 to 00:08Z 10-20, normal stop]:**
+         - **Contobs's own write load is small:** its segment is 1,587 MB per 24 h (~66 MB/h), and segment 2 is at the
+           same rate. That is ~1.6 GB/day against the ~118 GB/day the capture path wrote on 10-18.
+         - ~~**Whole-device rate:** one 7.5 s sample of mmcblk0 sectors gave ≈ 30 kB/s ≈ 2.6 GB/day, ~1.6× the
+           segment, with the rest going to bbgld logs and journald. One short sample is a rough bound only.~~
+           *Retracted 2026-10-20 (the lead): that sample fell in a lull between captures.*
+           Since boot (10-06 20:55Z, 13.6 d) the card has taken 1.14 TB, an ~84 GB/day average.
+         - **Attributed (the lead, 2026-10-20 ~12:00Z) [M, NewHat, /proc/<pid>/io write_bytes]:**
+           - The capture worker `bbgld_radio.py --device rtl-NESDR1` wrote 189.08 GB in 138,213 s, which is 1.37 MB/s ≈
+             **118 GB/day**. It writes to /var/lib/bbgld/spool and sweeps it continuously; 3.2 GB is retained.
+           - Others: contobs_standing 1.87 GB, contobs v6 0.93 GB, bbgld.py 1.22 GB, tailscaled 3.1 GB.
+           - The device counter agrees: 165,264 sectors in 52.1 s = 1.6 MB/s. The since-boot 84 GB/day now fits as
+             the capture spool.
+           - **So the capture spool dominates by ~2 orders of magnitude over contobs,** at ~4 full-card writes a day on
+             a 29 GB card. It is the wear and writeback driver to design against.
+         - **The wear figure above stands:** it is set by the capture path, now attributed per process. Still open:
+           MadHat's equivalent, whether today's NESDR1 bench schedule represents a production clock, and a
+           captures-on vs captures-off delta over hours.
+         - **Writeback over 24 h:** max 80.7 MB, max Dirty 83.2 MB, 0 new hung-task lines. That is 2–4× the 10-18
+           stress check.
+         - **EXTINT over the same 24 h:** 2 interior gaps over 2.5 s, both known (7.28 s at startup, 5.04 s at 00:40Z),
+           and 0 so far in segment 2. That extends the fix-10 result from ~1 h to 24 h at a higher writeback depth.
+         - ~~**Fill:** 76 % full, 6.7 GB free. With `--min-free-gb 3.0`, the loop stops itself after ~2.3 d, at
+           ~20Z 10-22 [D, from 66 MB/h].~~ *Superseded 2026-10-20 (Hardy's review of feature/contobs-standing, B1,
+           confirmed by the lead):*
+           - **bbgld's 80 % disk budget is reached first.** Its budget pass evicts the oldest raw, kept samples
+             included. bbgld counts the 1.30 GB root reservation as used, so NewHat was at 78.23 % at 16:46Z, 0.55 GB
+             from the line [M].
+           - At 66 MB/h contobs crosses it at ~01Z 10-21 [D], and its growth is then paid for by evicting bbgld's
+             2.69 GB of kept raw.
+           - **Design rule:** a co-resident writer's disk floor must sit below the daemon's budget line, measured the
+             way the daemon measures it. Absolute free GB is not enough. The lead's fix stops contobs at used ≥ 0.78,
+             in bbgld's measure.
+         - **Guard artifact (the lead):** ~45 minutes show max_gap 2.5–9.5 s with gaps_gt2p5 = 0. That is the guard's
+           open-tail term, the CSV flush lag from the newest row to the minute's end, not missing edges. It feeds the
+           30 s stop rule, so judge it separately from interior gaps if the Writeback stop rule is ever re-armed.
    - **Module and power:** a ZED-F9T-class module (DNP indoors), with V_BCKP.
    - **Signal routing:** TIMEPULSE goes to SDP2. EXTINT is driven from the buffered SDP0. Every timing interface is 3.3 V,
      and both the i210 SDP and u-blox EXTINT inputs are not 5 V-tolerant (`logic-level-interfaces.md`) [DS].
@@ -805,6 +846,306 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
    - fan at a fixed duty — **now MEASURED as required (2026-10-15)**: the stock 0/2500 rpm cycling pulls the NIC
      crystal by −142 ppb (NewHat) and −25 ppb (MadHat); see item 2 and `board-outline-and-enclosure.md`.
 
+10. **External PPS output: off by default in hardware, on only while software keeps proving it is right (Bob,
+    2026-10-19).** Bob: *"It's generally worse to produce a PPS that's wrong than to produce no pulse at all."* An
+    internal PPS may run when it is known to be far from UTC: the watermark and EXTINT need it during ACQUIRING and
+    CALIBRATING. **Any PPS that leaves the enclosure must default to off.** It passes our pulse only while a
+    configurable confidence and accuracy test passes. The rules below are [D] unless marked; no part is selected yet.
+    - **Two classes of PPS, separated in hardware.** *Internal* PPS (the injector coax, GNSS EXTINT, the u.FL test
+      point) is item 3's gate, enabled once `establish()` has armed SDP0. *External* PPS is any connector reachable
+      from outside the box. It gets its **own branch off SDP0** with its own gate and its own 50 Ω driver. It shares no
+      driver with the injector or EXTINT (item 6: a cable's load or ESD must not reach the watermark path), and it is
+      never bundled with EXTINT.
+    - **The enable is a heartbeat, not a level.** A static GPIO level enables nothing. bbgld toggles a GPIO once a
+      second, and only after that second's checks have passed. A retriggerable timeout (a 74LVC1G123 one-shot or a
+      TPS3431-class watchdog [A, unselected]) holds ENABLE high while toggles arrive. Its timeout is set between one
+      and two PPS periods, so **at most one pulse leaks after the toggling stops.** *(2026-10-20, the lead: set it near
+      the 2 s end. A toggle that arrives late costs a 60 s requalification, and NewHat's max EXTINT gap in the current
+      contobs run is 1.01 s [M]. bbgld logs a drop caused by its own lateness separately from a drop caused by a
+      failed check.)* That way the external PPS is off,
+      with no reliance on software, in every one of these cases:
+      - the Pi has no power or is booting;
+      - a GPIO is left at its reset default pull (Pi 5 bank defaults [A]);
+      - a pin is left floating or driven high;
+      - bbgld has crashed or hung;
+      - the kernel has panicked.
+
+      This matters because **the i210 keeps pulsing after the daemon dies**. The PHC free-runs with SDP0 still armed,
+      so a latched-level enable would export an undisciplined PPS indefinitely. That is the exact case Bob's rule
+      exists for.
+    - **Enable only at a pulse boundary; disable at once.** A D flip-flop (74LVC1G74 class) gates the output:
+      - **D** = the heartbeat timeout;
+      - **CLK** = SDP0's *falling* edge, the mid-second point at 50 % duty;
+      - **CLR_N** = the timeout too, plus a power-on RC, and *(added 2026-10-20, the lead)* **KILL_N**, a second GPIO
+        that clears the gate at once. It is pulled to the clearing state, so a static level can only *disable*, which is
+        fail-safe and leaves the heartbeat rule intact: KILL_N high permits, but does not enable.
+
+      So **enabling** takes effect only between pulses, and the first rising edge out is always a whole pulse.
+      **Disabling** is asynchronous and immediate. It can cut a pulse's tail short, but it can never create a rising
+      edge, and the rising edge is the timing mark. The flip-flop output ANDs with SDP0 before the driver. Closed
+      means **driven low**, never high-Z: the item 3 rule, with a cable on it.
+    - **Readback:** the flip-flop's Q goes to a Pi GPIO, so bbgld logs the gate's *actual* state each second beside
+      the heartbeat it sent. A front-panel LED (DNP) follows Q. SDP0's timing needs no readback here: EXTINT already
+      timestamps SDP0 every second (item 5).
+    - **What bbgld must check before each toggle** (configurable in host policy). *Bob approved the defaults below
+      on 2026-10-20: {LOCKED}, 3σ at 100 ns, 60 s.*
+      - **Mode is in the allowed set.** Default {LOCKED}. HOLDOVER and the remote-GNSS classes are opt-in, each with
+        its own error bound. CALIBRATING is never allowed, because it lets the PHC drift on purpose.
+      - **Accuracy:** the estimated time error, \|bias\| + k·σ from the KF, is at or below a threshold. Proposed default:
+        k = 3, 100 ns. In LOCKED, TIM-TM2's measurement of SDP0 against GNSS is the direct evidence, and it must be
+        present for the last N seconds.
+      - *(Added 2026-10-20, the lead.)* **Freshness is read directly, never through the mode.** The executive steps
+        once per empty 10 s read window, so it can still say LOCKED ~10 s after the last TM2 edge. The toggle needs
+        the last accepted TM2 sample of SDP0 to be ≤ 1.5 s old, and the KF snapshot it reads to be just as fresh.
+      - ~~**The second is labeled right.** A PPS on the wrong second is a perfect pulse that is wrong by 1 s.~~
+        *Dropped 2026-10-20 (Bob):* a PPS consumer gets **phase only, never time**, so the gate does not wait on the
+        second label. It needs the phase to be on the UTC second, which the accuracy check above already requires.
+        Not knowing which second it is should be rare. The text below is kept as the record:
+        ~~PHC − TAI is a whole-second check (`ts2phc-wrong-second-trap`), with UTC valid and the leap-second count
+        known.~~ *Corrected 2026-10-20 (the lead):* PHC − CLOCK_REALTIME = +37 s is **circular in bring-up**, because
+        chrony takes REALTIME from this same PHC. Instead, label SDP0's second from the receiver: TIM-TM2's own
+        `wnR`/`towMsR` is the GNSS time of the edge it measured. bbgld already decodes it, including the 1 s late
+        regime, and takes the leap count from RAWX `leapS`. Those fields are "never a steering input"; using them as a
+        gate input is consistent with that.
+      - **Qualification time:** the criteria hold for T seconds before the first enable (proposed default 60 s), and
+        again after every closure.
+      - **Close the gate first, act second.** Stop the heartbeat *before* any PHC step, any SDP0 re-arm, or any bbgld exit
+        or restart. A step moves a target-time PEROUT (CLAUDE.md RULE 1), so a pulse during the step is wrong by the
+        step size. Re-qualify afterward.
+        *Amended 2026-10-20 (the lead):* stopping the heartbeat is not enough, because the timeout keeps the gate open
+        for up to 2 s. **`do_step()` asserts KILL_N, waits for GATE_Q to read LOW (giving up after 2.5 s, and logging
+        it), and only then steps.** `do_step()` is bbgld's only step path and its only SDP0 re-arm (the ESTABLISH
+        hook), so that one hook covers both cases. Steps happen only above 50 ms, so the wait costs nothing.
+      - **Log every transition** with its reason and the numbers that decided it, not just the verdict.
+      - *(Added 2026-10-20, the lead.)* **Where the toggle lives:** a dedicated 1 Hz gate thread. The EXTINT path
+        does not run in HOLDOVER, and the timing thread must not block on LOCK or disk. **It must never toggle because
+        it is alive itself:** it toggles only on fresh evidence, so a hung reader beside a live gate thread still fails
+        closed. Executive API: `may_export_pps() → (bool, reason)`, beside `may_steer()`. The qualification timer and
+        the transition reasons live in the executive. On SIGTERM or exit, stop toggling and log.
+      - **Status: deferred (Bob, 2026-10-20).** No software until prototype hardware exists. The contract above is
+        what bbgld must implement then. It is also recorded in the `bbgld-queued-work` memory, under "When the BBG HAT
+        exists".
+    - **Pulse width** is SDP0's (*Bob approved 500 ms, 2026-10-20*): the i210 forces 50 % duty, so the pulse is 500 ms high, rising on the second [D, from the
+      forced duty; not yet scoped on SDP0 at 1 Hz]. That suits most consumers. A narrower pulse would need a one-shot after the gate, whose RC sets the
+      width but not the edge. That is left as a DNP option.
+    - ~~**Fixed delay:** the gate and driver add a few ns of propagation delay [A]. Record it per board, and do not
+      correct it by moving SDP0, because SDP0 also feeds EXTINT and the watermark.~~ *Superseded 2026-10-20 by item
+      11 (Bob): the delay is matched to EXTINT and the watermark by construction, not just recorded.*
+    - **Fitting:** the gate is fitted whenever the external connector is. An outdoor sky-view build with no external
+      PPS port can leave both DNP. The internal PPS is unaffected either way.
+    - **Vocabulary:** this is the **PPS-out gate** (Bob prefers "gate" to "squelch", 2026-10-20). Do not call it an
+      "EXTINT squelch", which is the input-side decision
+      to stop listening to a degraded receiver (`extint-squelch-is-a-comparison`). GLOSSARY entry added the same day.
+
+11. **Matched delay on every SDP0 branch: EXTINT, PPS OUT and the watermark injection point (Bob, 2026-10-20).** Bob:
+    *"Since we really are trying to build calibrated clocks, we have to think about timing difference between what hits
+    EXTINT and what leaves our PPS OUT connector. If our PPS is generated on SDP0, then I think we want identical
+    delays to EXTINT, the PPS OUT connector, and the watermark injection point."*
+    - **Why it matters [D].** The servo puts the edge *at EXTINT* on UTC. So PPS OUT sits at UTC + (d_OUT − d_EXTINT),
+      and the injected PPS sits at UTC + (d_INJ − d_EXTINT). Any difference is a calibration constant of the clock. If
+      the paths are matched by construction, that constant is zero and **stays** zero across temperature, part lots and
+      board revisions. A constant that is merely recorded has to be measured again every time one of those changes.
+    - **The topology: every branch passes through the same elements.**
+      - The path is SDP0 → one Schmitt input stage (item 6) → **one 2-input gate per branch** → **one driver per
+        branch** → the same series termination → an equal electrical length to that branch's reference plane.
+      - All the branch gates sit in **one multi-gate package**, and all the drivers in one package (or the same part),
+        so their delays track each other with temperature and lot [D]. Per-output skew is only specified for a fan-out
+        buffer; a low-skew LVCMOS clock fan-out with per-output enables is the alternative [A, unchecked].
+      - **A branch that needs no gating still gets the gate**, with its enable tied or driven by item 3's enable, so
+        no branch is one element shorter. Record the gate and driver parts (and lot) beside every calibration, as item 3
+        already requires for δ.
+    - **Gating and pulse shaping act only through a gate input that is static at the rising edge.** That rule keeps
+      the leading edge on the identical path:
+      - item 10's flip-flop changes Q only at the falling edge;
+      - KILL_N can only pull the output low;
+      - a future narrower or stretched pulse must reshape only the **tail**. For example, stretching ORs in a one-shot
+        that fires *after* the edge. Every branch then uses the same gate function (all OR, or all AND-OR with unused
+        inputs tied), so the gate types still match.
+
+      A stretcher or one-shot that **re-times the leading edge** breaks the match. If one is ever fitted, its delay
+      becomes a measured constant again, and that has to be stated.
+    - **Reference planes and loads, because delay depends on the load as well as the line [D]:**
+
+      | branch | reference plane | load the delay is defined into |
+      |---|---|---|
+      | EXTINT | the F9T EXTINT pad | CMOS input |
+      | PPS OUT | the panel SMA | 50 Ω, the usual GM datasheet convention. A high-Z load crosses the threshold slightly differently; state which applies |
+      | watermark | ~~the injector's PPS-network input~~ **the injection node** (*corrected 2026-10-20, Caleb*) | ~~that network. The network's own delay (series R, 4.7 nF high-pass, combiner) is part of the watermark chain, which Caleb's calibration measures as the second instrument~~ the antenna path at the tap, through the PPS network. The network's delay is a **design curve from the HAT side**, below |
+
+      *Corrected 2026-10-20 (Caleb):* no capture can observe the network's delay. From the tap onward, the watermark
+      and the broadcast signal share one path to the ADC, so that part cancels. The SDR sees the PPS at
+      (network + node→ADC), and the network term is **degenerate** with node→ADC. So it has to be characterized on the
+      bench at the node and supplied as a design number. Hardy's original "the calibration measures it" was wrong.
+    - **The PPS network is a curve, not a constant [D, Caleb].**
+      - The 4.7 nF series high-pass (injector req 4) is a 1st-order HP with fc ≈ 90–100 kHz and R ≈ 300–380 Ω total.
+        Its group delay is τg(f) = τ0 / (1 + (f/fc)²), with τ0 = RC ≈ 1.6–1.8 µs:
+
+        | f | τg [D] |
+        |---|---|
+        | 600 kHz | ~40 ns |
+        | 1 MHz | ~15 ns |
+        | 5 MHz | ~0.6 ns |
+        | 10 MHz | ~0.16 ns |
+        | VHF/UHF | ~0 |
+
+      - So **on the MF/L leg it is the size of the whole 20 ns budget**. It is applied as a **per-arm-frequency
+        correction** from the curve. The series R and the resistive combiner alone are ps-scale.
+      - τg scales with C, and a 10 % C error is ±1.6 ns at 1 MHz. **So the 4.7 nF is C0G/NP0, ≤ 2 %**, never X7R, which
+        moves 10–15 % with temperature and DC bias: ~2 ns of drift at 1 MHz that does not cancel between boards. In
+        common view between two clocks of this design the curve cancels and **only the C mismatch is left**, which is
+        why the tolerance matters more than the value.
+      - **The ≤ 0.5 ns match below means something at high f, where τg → 0.** Below ~5 MHz the curve, not the match,
+        dominates.
+    - **Equal electrical length, cheaply.** PPS OUT needs a pigtail to the enclosure wall anyway, and the injector PPS
+      is already a coax pigtail. So **make those two the same cable type and length**, which costs nothing. EXTINT is a
+      short trace, so it needs a delay equal to the pigtail: ~0.5–1 ns for 10–20 cm [D]. That is either a serpentine of
+      roughly 7–15 cm on a board that is 44 % full, or a third identical pigtail looped to the GNSS module. ~~**Open for
+      Bob:** match EXTINT physically, or carry its ≤ 1 ns as a design constant.~~ **Decided 2026-10-20 (Bob):**
+      **carry it as a design constant by default, and leave a $1 path to a physical match.**
+      - The EXTINT branch gets the block-boundary pattern from `test-points-and-bodge-provisions.md`: driver → u.FL
+        (DNP) – 0 Ω – u.FL (DNP) → EXTINT pad.
+      - **Default:** the 0 Ω is fitted, and the short trace's ≤ 1 ns offset goes on the calibration sheet as a design
+        constant.
+      - **Option:** remove the 0 Ω and fit the two u.FL plus a 20 cm u.FL–u.FL jumper (~$1). It must be the same cable
+        type and length as the PPS OUT and injector pigtails, which gives a physical match.
+      - **Why the constant is acceptable:** 1 ns is ~5 % of the 20 ns RMS target, and it is known. Bob also cited EXTINT's
+        8 ns quantization. ⚠ That reasoning holds for scale, not mechanism: quantization noise averages down over many
+        seconds, but a fixed 1 ns offset does not, so the constant is still applied as a correction rather than
+        absorbed.
+      - u.FL is rated for only ~30 mating cycles [A, typical]. Fit the jumper once; don't use it as a test connector.
+    - **Budget [D]:** a residual mismatch of ≤ 0.5 ns at the reference planes. That is small against the 20 ns RMS
+      target and EXTINT's 8 ns quantization, and on-board matching should reach ~0.1 ns. The ≤ 0.5 ns figure is a
+      proposal.
+    - **Verification [D]:**
+      - **Once per design:** measure all three planes against SDP0 with the 60 ps counter, at two temperatures, and with
+        the injector and PPS OUT both loaded and unloaded. The differences must not move, which is RULE 2's invariance
+        test. *(Caleb, 2026-10-20:)* **At the injection node, measure a group delay, not a threshold crossing**,
+        because the high-pass has differentiated the edge there. Use a step response, or a VNA/tinySA S21 at a few
+        MF/HF points, and check it against the τg(f) curve.
+      - **Once per board:** a pairwise PPS OUT minus EXTINT check, recorded on the board's calibration sheet.
+    - **Conflict with item 6's movable-PPS option.** That option derives the injector PPS from the divider bank, so
+      its edge is an SDP1 edge leaving a counter. Its delay then differs from EXTINT's by the counter's clock-to-out
+      plus SDP1's sub-tick offset from SDP0 (the 8 ns edge sawtooth), so it **cannot be matched**. It stays an option
+      only on condition that its offset is measured and recorded with every capture. *(Caleb, 2026-10-20:)*
+      **measured per capture, never carried as a constant**: SDP1's sub-tick offset from SDP0 walks with `adj`. **The default watermark PPS is the
+      matched SDP0 branch.**
+    - **Cabling off the HAT (Bob, 2026-10-20).** Two of the three matched destinations leave the HAT. Proposed parts:
+      - **Injector PPS:** a 20 cm u.FL–u.FL jumper.
+      - **PPS OUT:** a 20 cm u.FL to SMA-female bulkhead pigtail at the enclosure wall.
+      - **EXTINT option:** the item 11 jumper above.
+      - **COMB, and LF_COMB when fitted:** the same 20 cm u.FL–u.FL jumper.
+
+      **All of them are the same coax type from one vendor series,** because velocity factor differs between types: a
+      20 cm length is ~0.9–1.0 ns, and 1.13 mm micro-coax and RG178 differ by a few tens of ps at that length [A]. The
+      SMA bulkhead adds a few tens of ps more, so it is a stated constant [A]. The jumper parts and lengths go on the
+      board's calibration sheet.
+    - ~~**Proposal, pending the other agents: the comb goes through the same gate package (Bob, 2026-10-20) [D].**~~
+      *Revised 2026-10-20 after review: all three agents want a comb gate, but Caleb puts it in its **own package**;
+      see "Comb gate, as reviewed" below. The original proposal is kept as the record:*
+      - SDP1's injector branch gets a gate in the **same multi-gate package** as SDP0's branches, then the same driver
+        part and the same jumper. The SDP0/SDP1 phase relationship at the injector then equals the one at the pins,
+        with matched delays and temperature tracking. Item 3 already gates every PEROUT; this only adds the same-package
+        and same-path requirement.
+      - **What a designed comb gate buys:**
+        - a **comb-off control arm that does not re-arm**. A gate hides edges without touching the PEROUT, so the
+          comb epoch survives, which a re-arm destroys (RULE 2's warning);
+        - a toggle that is **driven-low vs driven**, never `func=NONE`, which is the driven-vs-driven pair the record
+          requires;
+        - switching that can be **synchronized** to a comb edge or to the second, so a blank capture has defined
+          boundaries and no runt edges.
+      - **The record says the drive impedance matters, and a buffer moves the problem rather than removing it.** SDP0's
+        state moved the comb by −3.5 dB through the combiner (12 dB across runs), δ is two-state and slaved to SDP0's
+        level, and SDP0's output stage makes the even family. With buffers, the **buffer outputs** drive the combiner,
+        so the SDP pins drop out. But the buffer's own high and low output impedances differ (injector req 5, ΔZ). So
+        the gate's design should be reviewed by the agents who found those effects.
+      - **Divider outputs:** LF_COMB and ADC_CLK leave counter flip-flops, so they carry clock-to-out delay. To stay on
+        the matched path, each should pass through the same final gate type [D, open].
+      - *Review, the lead, 2026-10-20: no objection, with five additions [D].*
+        1. **Same-package coupling, a pre-registered bring-up check.**
+           - A 32 kHz square switching inside the package that carries the PPS gates perturbs the PPS edge through the
+             shared supply and ground.
+           - The comb period divides 1 s, so the PPS edge always lands at the same comb phase. While the comb runs, the
+             perturbation is therefore a **constant** delay that matching absorbs, and gating the comb off makes the
+             EXTINT and PPS OUT delays **step**. bbgld would see that as a phase step.
+           - The reverse coupling is already on record: SDP0's level slaves δ.
+           - **Check:** EXTINT-pad and PPS OUT delay with the comb gated on vs off. The magnitude of the difference
+             must be ≤ 50 ps, or it is recorded per state.
+           - **Fix if it fails:** wider package spacing or separate supply pins.
+        2. **Switching is never inside a capture.** That is bbgld's radio scheduler's job, not the hardware's: a comb-off
+           arm is a scheduled item that switches only between captures. In hardware, the FF is clocked on the comb
+           edge that is **not** the one being gated. For an AND gate that is the falling edge, so Q changes while the
+           comb is low and no runt can form. Syncing to the second buys nothing for the epoch, because the PEROUT never
+           stops.
+        3. **`establish()` sets the comb gate ON** (RULE 2), beside the pins and the DSAs, and returns it in its dict.
+           Either state is defined, but without this the next user inherits "comb off" silently.
+        4. **Every capture's sidecar records** the comb gate's requested state, its Q readback, and the time of the last
+           transition. RULE 1 still applies, because Q is driver-side evidence: run `combverify` on each comb-off blank,
+           and treat a blank that still shows the comb as a gate fault.
+        5. **Cabling:** 20 cm at a velocity factor of ≈ 0.7 is ≈ 0.95 ns, so a 1 cm cut tolerance is ≈ 48 ps, and
+           ≤ 0.5 ns is easy. Bring-up delay checks that need repeated swaps get spare jumpers, or do the swapping at
+           the SMA end (u.FL is rated for ~30 matings).
+    - **Comb gate, as reviewed (Caleb, Survey and the lead, 2026-10-20) [D]. DECIDED by Bob, 2026-10-20: own package.**
+      - **Its own package, not SDP0's (Caleb).** A shared package shares supply and ground pins, so every PPS edge
+        would bounce the comb gate's threshold and output. That rebuilds "δ slaved to SDP0's level" one level down, and
+        it contradicts injector req 6 (separate gates, ideally separate packages, each with its own decoupling). The
+        shared package would buy little, because the comb-to-PPS offset is observed in every capture and need only be
+        within ±7.8 µs.
+        - **What it uses instead:** the same gate TYPE and driver PART, from the same reel and lot, placed adjacent so
+          they track thermally, on the same jumper. That still matches the delays to tens of ps.
+        - **Same-package matching still applies among SDP0's own branches.** The lead's ≤ 50 ps comb-on vs comb-off
+          check on EXTINT and PPS OUT stays, as the residual-coupling test.
+      - **Why have it (all three):** a comb-off arm that keeps the epoch, replacing both traps on the record, `func=NONE`
+        (latched, −3.5 dB / 12 dB) and a re-arm (moves the epoch). It gives every "between" measurement a comb-absent
+        baseline: PN511 and AM desense, and the floor under a pilot fold. Survey: with interleaved comb-off seconds,
+        carrier and floor measurements need no mask, so the 78–81 % comb mask becomes a fallback, not the method.
+      - **Off state:**
+        - **Off is driven LOW** (Caleb). The leg is AC-coupled, so there is no DC step, and low draws no static
+          current. Off then presents the same Z_OL the line sees half the time when on.
+        - **Specify the impedance change between states**, because the combiner sees it (Survey).
+        - **Isolation when off ≥ 50 dB at MF and HF (Survey),** with the value at UHF stated as well. The strongest
+          folded comb measured is ~42 dB of contrast (BBG0, MF, FoB0), and an "off" that leaks is a weak comb that a
+          blank reads as floor.
+      - **Switching:**
+        - **Latch the enable on the comb's falling edge** (all three). That is the clock-gate pattern, and it gives
+          whole cycles with no runt pulses; the comb starts on a falling edge.
+        - **Settling within one comb period (31.25 µs),** or the transient needs a mask (Survey). Caleb puts the
+          high-pass turn-on transient at ~2 µs.
+        - **Never inside a capture** (the lead): bbgld's radio scheduler switches it only between captures.
+        - **Never at :000 or :500**, where SDP0's edges are (Survey). A gate edge there would corrupt the PPS tie the
+          demo runs on.
+          - *This reconciles Caleb's "just after a PPS edge":* bbgld issues the request at a **fixed offset** clear of
+            both edges, recorded as a constant. A proposed value is +250 ms, not yet chosen. The FF then takes it at
+            the next falling comb edge.
+        - **Gate in blocks of whole seconds, never as a 1 Hz square** (Survey). A 50 % 1 Hz gate would put sidebands on
+          every comb line, on top of an unexplained 1 Hz sensitivity already on record (NewHat's tie moves ~10 ns per
+          Hz of d0, and SDP0's 1 Hz AM is the unproven suspect).
+        - **Cadence coprime with any other A/B in a run** (odd against period 2), per the interleave rule.
+      - **State and proof (RULE 1 and RULE 2):**
+        - `establish()` sets the gate ON and returns it (the lead).
+        - Q is read back from the hardware and written to every capture's sidecar, per second, with the requested
+          state and the time of the last transition. That time is the request's **PHC time** (Caleb), so the switch instant
+          is in the data, known to within one comb period, and not only in the design.
+        - `combverify` proves "off" from the RF: once per design (Caleb), and on each blank as a free check (the
+          lead).
+        - No path may operate the gate without logging it (Survey).
+      - **Driver requirements, each with its test (Caleb):**
+
+        | requirement | bound | test |
+        |---|---|---|
+        | a. through-path κ, set by the buffers' ΔZ = abs(Z_OH − Z_OL) through R_tap | ≤ 3.5e-4 (req 6) | PN511 peak step ≤ 0.003 dB, PPS driven high vs low |
+        | b. comb level independent of PPS state | ≤ 0.01 dB (ch19 today ~0.1; a NONE pin gave −3.5 / 12 dB) | PPS gate high vs low, comb level read on both legs |
+        | c. δ_comb independent of PPS state | ≤ 20 ps (today's split is 235 vs 440–881 ps) | predecessor-state invariance; it would also catch shared-package coupling |
+        | d. no even family from a driver's output stage | comb at any other driver's output pin ≤ ~1 mV | comb-pad sweep, even/odd slope +1 down to 33 dB of pad (crossover just above 13 dB today) |
+
+        a and b protect the broadcast measurement and the comb level, so they are binding. c and d protect only the
+        δ/parity characterization, not the 20 ns budget: verify them once per design, and spend no parts on them
+        beyond the separate package (Bob's sizing rule).
+      - **δ from the gate (Caleb):** the gate and driver's tPLH − tPHL replaces the pin's asymmetry. Its timing effect is
+        ~δ/2, a few hundred ps, as a constant. **Require it to be stable with temperature, not small,** and re-measure
+        δ once per design at the node.
+      - **Isolation versus PPS (Survey):** the comb-on vs comb-off shift of the PPS edge is a ps-level test. That is the
+        lead's ≤ 50 ps check, and it is also the only per-leg toggle we have.
+
 ## Injector board (all low-level signals)
 
 ```
@@ -830,6 +1171,24 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
 1. **Antenna-side DSA per leg, ahead of the tap** (field req 4). FoB1's ch22 arrives 29 dB hot [M]. The setting is
    per-site and per-band, so it is settable. Putting it *ahead* of the injection point means the comb is never
    attenuated along with the signal.
+   - *Added 2026-10-20 (Caleb, TimeHat) [M]:* **the L leg's pad range depends on the receiver model.** Under the same
+     stimulus, NESDR2 (NESDR SMArt v5, direct sampling, Q branch) **rails at 0.5–3 MHz**, where BBG2 (Blog V3) peaked at
+     ≤ 0.66. The stimulus was the noise source through 30 + 10 + 6 dB = 46 dB.
+     - This is a noise-source result, not an antenna one. It is consistent with NESDR1's on-air MF saturation on a bare
+       whip (GLOSSARY, *Direct sampling*) and the vendor's "up to 15 dB better HF SNR".
+     - **Consequence [D]:** an NESDR on the L leg needs more antenna-side attenuation than a Blog V3. That may exceed
+       one PE43711's 31.75 dB, so leave a footprint for a fixed pad (DNP) in series with the L-leg DSA, and size it once
+       the on-antenna MF level per model is measured [A until then].
+     - **Level, for scale (Caleb) [D, uncalibrated source, ±2 dB]:**
+       - The 10-06 LFRX anchor (`2026-10-06-x310-wbx-and-lfrx-terminated-baseline.md`) puts the density at the port,
+         through 46 dB, at −99.8 / −108.9 / −114.7 / −117.9 dBm/Hz at 2 / 6 / 10 / 14 MHz. That is ~−20 dB/decade, and
+         below 2 MHz it is extrapolated.
+       - NESDR2 Q: railed at ≥ ~−103 dBm/Hz (≤ 3 MHz), near the rails at −107 to −112 (5–7 MHz), clean at ≤ −115
+         (10–14 MHz). **Clipping onset is near −110 dBm/Hz, ~−47 dBm in its ~2 MHz output band.**
+       - This says only that NESDR2 clips ~~≥ ~10 dB earlier~~ **≥ 6 dB earlier than BBG2 under the same drive** (*corrected 2026-10-20, Caleb:* like-for-like
+         at 5 MHz, peak 1.32 vs ≤ 0.66 = 6.0 dB, a lower bound since NESDR2 is near the rails there). Broadband noise is not
+         CW, peak is a noise crest (rms is ~10–12 dB lower), and NESDR2's direct-input response is unmeasured. Size
+         the pad against an on-antenna MF measurement, not against this.
 2. **Leg filters.** For the L leg, a high-pass plus a pad: Caleb's 10-06 result shows a pad removes the in-band
    compression a cap cannot [M]. The U leg gets a **UHF-only comb branch** at a higher level (field req 4).
    The bbg-injector's 700 MHz low-pass is retired as a default: it clipped the top of UHF.
@@ -1084,6 +1443,9 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
      `fob1-visit-plan-2026-10.md`: visit 2 splits SDP0 to both legs, with the U branch through 4.7 nF. It also carries a
      pre-registered same-receiver prediction: if the step scales with PPS level, BBG0's −3.2 ns falls to about −1.6 ns
      at the split's −6 dB. That cannot separate DC from edge harmonics.
+   - *Added 2026-10-20 (Caleb, via HAT item 11):* "untouched above the corner" is true for **level** and false for
+     **timing**. The high-pass's group delay is ~15 ns at 1 MHz and ~0.6 ns at 5 MHz, so below ~5 MHz it is a
+     per-arm-frequency correction from a design curve. **Spec the C as C0G/NP0, ≤ 2 %**; see item 11.
    - The bench version is in `bench-watermark-buffer.md`.
 6. **The comb's level must not depend on the PPS's state (Caleb, 2026-10-14). Good practice, no longer the 1 Hz
    mechanism (H_comb retracted the same day).**
@@ -1191,8 +1553,8 @@ Requirements that follow. The measurements are the lead's [M]; the board consequ
 
 | net | from → to | what | notes |
 |---|---|---|---|
-| PPS | HAT SDP0 buffer → injector | 1 Hz, target-time PEROUT | the same edge GNSS EXTINT sees |
-| COMB | HAT divider → injector | 32 kHz square | arm B; ÷25 of SDP1 in arm A |
+| PPS | HAT SDP0 buffer → injector | 1 Hz, target-time PEROUT | the same edge GNSS EXTINT sees; 20 cm u.FL–u.FL jumper, delay-matched (item 11) |
+| COMB | HAT divider → injector | 32 kHz square | arm B; ÷25 of SDP1 in arm A; same 20 cm jumper (item 11, proposal) |
 | LF_COMB | HAT divider → injector | 6.4 kHz square | DNP until the LF PoC decides |
 | ADC_CLK | HAT SDP1 buffer → injector | 800 kHz (arm A) | DNP in arm B |
 | REF_25M | HAT TCXO buffer → injector | 25 MHz | DNP until the SDR-clock option is proven |
@@ -1225,6 +1587,9 @@ Why it looks like this:
 - SPI0 (GPIO8–11): the ADC. Avoid spi2-pi5's default CS on GPIO0.
 - GPIO12/13: PWM, for the heater and spare.
 - Four spare GPIOs for the PEROUT buffer enables.
+- Two more for the external PPS-out gate (item 10): HEARTBEAT (out, toggled by bbgld) and GATE_Q (in, readback).
+  Neither needs a particular reset pull, because no static level can enable the output.
+  A third, KILL_N (out, 2026-10-20), is an immediate clear, externally pulled to the clearing state.
 
 ## What the next step is
 
