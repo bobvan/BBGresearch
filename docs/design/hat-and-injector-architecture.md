@@ -1176,7 +1176,8 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
          below 2 MHz it is extrapolated.
        - NESDR2 Q: railed at ≥ ~−103 dBm/Hz (≤ 3 MHz), near the rails at −107 to −112 (5–7 MHz), clean at ≤ −115
          (10–14 MHz). **Clipping onset is near −110 dBm/Hz, ~−47 dBm in its ~2 MHz output band.**
-       - This says only that NESDR2 clips **≥ ~10 dB earlier than BBG2 under the same drive**. Broadband noise is not
+       - This says only that NESDR2 clips ~~≥ ~10 dB earlier~~ **≥ 6 dB earlier than BBG2 under the same drive** (*corrected 2026-10-20, Caleb:* like-for-like
+         at 5 MHz, peak 1.32 vs ≤ 0.66 = 6.0 dB, a lower bound since NESDR2 is near the rails there). Broadband noise is not
          CW, peak is a noise crest (rms is ~10–12 dB lower), and NESDR2's direct-input response is unmeasured. Size
          the pad against an on-antenna MF measurement, not against this.
 2. **Leg filters.** For the L leg, a high-pass plus a pad: Caleb's 10-06 result shows a pad removes the in-band
