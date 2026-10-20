@@ -962,8 +962,20 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
     - **Equal electrical length, cheaply.** PPS OUT needs a pigtail to the enclosure wall anyway, and the injector PPS
       is already a coax pigtail. So **make those two the same cable type and length**, which costs nothing. EXTINT is a
       short trace, so it needs a delay equal to the pigtail: ~0.5–1 ns for 10–20 cm [D]. That is either a serpentine of
-      roughly 7–15 cm on a board that is 44 % full, or a third identical pigtail looped to the GNSS module. **Open for
-      Bob:** match EXTINT physically, or carry its ≤ 1 ns as a design constant.
+      roughly 7–15 cm on a board that is 44 % full, or a third identical pigtail looped to the GNSS module. ~~**Open for
+      Bob:** match EXTINT physically, or carry its ≤ 1 ns as a design constant.~~ **Decided 2026-10-20 (Bob):**
+      **carry it as a design constant by default, and leave a $1 path to a physical match.**
+      - The EXTINT branch gets the block-boundary pattern from `test-points-and-bodge-provisions.md`: driver → u.FL
+        (DNP) – 0 Ω – u.FL (DNP) → EXTINT pad.
+      - **Default:** the 0 Ω is fitted, and the short trace's ≤ 1 ns offset goes on the calibration sheet as a design
+        constant.
+      - **Option:** remove the 0 Ω and fit the two u.FL plus a 20 cm u.FL–u.FL jumper (~$1). It must be the same cable
+        type and length as the PPS OUT and injector pigtails, which gives a physical match.
+      - **Why the constant is acceptable:** 1 ns is ~5 % of the 20 ns RMS target, and it is known. Bob also cited EXTINT's
+        8 ns quantization. ⚠ That reasoning holds for scale, not mechanism: quantization noise averages down over many
+        seconds, but a fixed 1 ns offset does not, so the constant is still applied as a correction rather than
+        absorbed.
+      - u.FL is rated for only ~30 mating cycles [A, typical]. Fit the jumper once; don't use it as a test connector.
     - **Budget [D]:** a residual mismatch of ≤ 0.5 ns at the reference planes. That is small against the 20 ns RMS
       target and EXTINT's 8 ns quantization, and on-board matching should reach ~0.1 ns. The ≤ 0.5 ns figure is a
       proposal.
