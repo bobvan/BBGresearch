@@ -1170,6 +1170,15 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
      - **Consequence [D]:** an NESDR on the L leg needs more antenna-side attenuation than a Blog V3. That may exceed
        one PE43711's 31.75 dB, so leave a footprint for a fixed pad (DNP) in series with the L-leg DSA, and size it once
        the on-antenna MF level per model is measured [A until then].
+     - **Level, for scale (Caleb) [D, uncalibrated source, ±2 dB]:**
+       - The 10-06 LFRX anchor (`2026-10-06-x310-wbx-and-lfrx-terminated-baseline.md`) puts the density at the port,
+         through 46 dB, at −99.8 / −108.9 / −114.7 / −117.9 dBm/Hz at 2 / 6 / 10 / 14 MHz. That is ~−20 dB/decade, and
+         below 2 MHz it is extrapolated.
+       - NESDR2 Q: railed at ≥ ~−103 dBm/Hz (≤ 3 MHz), near the rails at −107 to −112 (5–7 MHz), clean at ≤ −115
+         (10–14 MHz). **Clipping onset is near −110 dBm/Hz, ~−47 dBm in its ~2 MHz output band.**
+       - This says only that NESDR2 clips **≥ ~10 dB earlier than BBG2 under the same drive**. Broadband noise is not
+         CW, peak is a noise crest (rms is ~10–12 dB lower), and NESDR2's direct-input response is unmeasured. Size
+         the pad against an on-antenna MF measurement, not against this.
 2. **Leg filters.** For the L leg, a high-pass plus a pad: Caleb's 10-06 result shows a pad removes the in-band
    compression a cap cannot [M]. The U leg gets a **UHF-only comb branch** at a higher level (field req 4).
    The bbg-injector's 700 MHz low-pass is retired as a default: it clipped the top of UHF.
