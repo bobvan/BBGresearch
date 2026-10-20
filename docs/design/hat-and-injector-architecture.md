@@ -938,7 +938,7 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
       *Corrected 2026-10-20 (Caleb):* no capture can observe the network's delay. From the tap onward, the watermark
       and the broadcast signal share one path to the ADC, so that part cancels. The SDR sees the PPS at
       (network + node→ADC), and the network term is **degenerate** with node→ADC. So it has to be characterized on the
-      bench at the node and supplied as a design number. My "the calibration measures it" was wrong.
+      bench at the node and supplied as a design number. Hardy's original "the calibration measures it" was wrong.
     - **The PPS network is a curve, not a constant [D, Caleb].**
       - The 4.7 nF series high-pass (injector req 4) is a 1st-order HP with fc ≈ 90–100 kHz and R ≈ 300–380 Ω total.
         Its group delay is τg(f) = τ0 / (1 + (f/fc)²), with τ0 = RC ≈ 1.6–1.8 µs:
