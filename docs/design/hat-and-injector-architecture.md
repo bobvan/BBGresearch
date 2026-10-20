@@ -1162,6 +1162,14 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
 1. **Antenna-side DSA per leg, ahead of the tap** (field req 4). FoB1's ch22 arrives 29 dB hot [M]. The setting is
    per-site and per-band, so it is settable. Putting it *ahead* of the injection point means the comb is never
    attenuated along with the signal.
+   - *Added 2026-10-20 (Caleb, TimeHat) [M]:* **the L leg's pad range depends on the receiver model.** Under the same
+     stimulus, NESDR2 (NESDR SMArt v5, direct sampling, Q branch) **rails at 0.5–3 MHz**, where BBG2 (Blog V3) peaked at
+     ≤ 0.66. The stimulus was the noise source through 30 + 10 + 6 dB = 46 dB.
+     - This is a noise-source result, not an antenna one. It is consistent with NESDR1's on-air MF saturation on a bare
+       whip (GLOSSARY, *Direct sampling*) and the vendor's "up to 15 dB better HF SNR".
+     - **Consequence [D]:** an NESDR on the L leg needs more antenna-side attenuation than a Blog V3. That may exceed
+       one PE43711's 31.75 dB, so leave a footprint for a fixed pad (DNP) in series with the L-leg DSA, and size it once
+       the on-antenna MF level per model is measured [A until then].
 2. **Leg filters.** For the L leg, a high-pass plus a pad: Caleb's 10-06 result shows a pad removes the in-band
    compression a cap cannot [M]. The U leg gets a **UHF-only comb branch** at a higher level (field req 4).
    The bbg-injector's 700 MHz low-pass is retired as a default: it clipped the top of UHF.
