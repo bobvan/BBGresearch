@@ -819,7 +819,10 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
     - **The enable is a heartbeat, not a level.** A static GPIO level enables nothing. bbgld toggles a GPIO once a
       second, and only after that second's checks have passed. A retriggerable timeout (a 74LVC1G123 one-shot or a
       TPS3431-class watchdog [A, unselected]) holds ENABLE high while toggles arrive. Its timeout is set between one
-      and two PPS periods, so **at most one pulse leaks after the toggling stops.** That way the external PPS is off,
+      and two PPS periods, so **at most one pulse leaks after the toggling stops.** *(2026-10-20, the lead: set it near
+      the 2 s end. A toggle that arrives late costs a 60 s requalification, and NewHat's max EXTINT gap in the current
+      contobs run is 1.01 s [M]. bbgld logs a drop caused by its own lateness separately from a drop caused by a
+      failed check.)* That way the external PPS is off,
       with no reliance on software, in every one of these cases:
       - the Pi has no power or is booting;
       - a GPIO is left at its reset default pull (Pi 5 bank defaults [A]);
@@ -833,7 +836,9 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
     - **Enable only at a pulse boundary; disable at once.** A D flip-flop (74LVC1G74 class) gates the output:
       - **D** = the heartbeat timeout;
       - **CLK** = SDP0's *falling* edge, the mid-second point at 50 % duty;
-      - **CLR_N** = the timeout too, plus a power-on RC.
+      - **CLR_N** = the timeout too, plus a power-on RC, and *(added 2026-10-20, the lead)* **KILL_N**, a second GPIO
+        that clears the gate at once. It is pulled to the clearing state, so a static level can only *disable*, which is
+        fail-safe and leaves the heartbeat rule intact: KILL_N high permits, but does not enable.
 
       So **enabling** takes effect only between pulses, and the first rising edge out is always a whole pulse.
       **Disabling** is asynchronous and immediate. It can cut a pulse's tail short, but it can never create a rising
@@ -848,14 +853,33 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
       - **Accuracy:** the estimated time error, \|bias\| + k·σ from the KF, is at or below a threshold. Proposed default:
         k = 3, 100 ns. In LOCKED, TIM-TM2's measurement of SDP0 against GNSS is the direct evidence, and it must be
         present for the last N seconds.
-      - **The second is labeled right.** PHC − TAI is a whole-second check (`ts2phc-wrong-second-trap`), with UTC
-        valid and the leap-second count known. A PPS on the wrong second is a perfect pulse that is wrong by 1 s.
+      - *(Added 2026-10-20, the lead.)* **Freshness is read directly, never through the mode.** The executive steps
+        once per empty 10 s read window, so it can still say LOCKED ~10 s after the last TM2 edge. The toggle needs
+        the last accepted TM2 sample of SDP0 to be ≤ 1.5 s old, and the KF snapshot it reads to be just as fresh.
+      - **The second is labeled right.** A PPS on the wrong second is a perfect pulse that is wrong by 1 s.
+        ~~PHC − TAI is a whole-second check (`ts2phc-wrong-second-trap`), with UTC valid and the leap-second count
+        known.~~ *Corrected 2026-10-20 (the lead):* PHC − CLOCK_REALTIME = +37 s is **circular in bring-up**, because
+        chrony takes REALTIME from this same PHC. Instead, label SDP0's second from the receiver: TIM-TM2's own
+        `wnR`/`towMsR` is the GNSS time of the edge it measured. bbgld already decodes it, including the 1 s late
+        regime, and takes the leap count from RAWX `leapS`. Those fields are "never a steering input"; using them as a
+        gate input is consistent with that.
       - **Qualification time:** the criteria hold for T seconds before the first enable (proposed default 60 s), and
         again after every squelch.
       - **Squelch first, act second.** Stop the heartbeat *before* any PHC step, any SDP0 re-arm, or any bbgld exit
         or restart. A step moves a target-time PEROUT (CLAUDE.md RULE 1), so a pulse during the step is wrong by the
         step size. Re-qualify afterward.
+        *Amended 2026-10-20 (the lead):* stopping the heartbeat is not enough, because the timeout keeps the gate open
+        for up to 2 s. **`do_step()` asserts KILL_N, waits for GATE_Q to read LOW (giving up after 2.5 s, and logging
+        it), and only then steps.** `do_step()` is bbgld's only step path and its only SDP0 re-arm (the ESTABLISH
+        hook), so that one hook covers both cases. Steps happen only above 50 ms, so the wait costs nothing.
       - **Log every transition** with its reason and the numbers that decided it, not just the verdict.
+      - *(Added 2026-10-20, the lead.)* **Where the toggle lives:** a dedicated 1 Hz gate thread. The EXTINT path
+        does not run in HOLDOVER, and the timing thread must not block on LOCK or disk. **It must never toggle because
+        it is alive itself:** it toggles only on fresh evidence, so a hung reader beside a live gate thread still fails
+        closed. Executive API: `may_export_pps() → (bool, reason)`, beside `may_steer()`. The qualification timer and
+        the transition reasons live in the executive. On SIGTERM or exit, stop toggling and log.
+      - **Status:** the software half is new bbgld work, so it needs Bob's approval and a slot in the schedule. Until
+        a HAT exists it can only be selftested against a fake GPIO and a fake Q.
     - **Pulse width** is SDP0's: the i210 forces 50 % duty, so the pulse is 500 ms high, rising on the second [D, from the
       forced duty; not yet scoped on SDP0 at 1 Hz]. That suits most consumers. A narrower pulse would need a one-shot after the gate, whose RC sets the
       width but not the edge. That is left as a DNP option.
@@ -1288,6 +1312,7 @@ Why it looks like this:
 - Four spare GPIOs for the PEROUT buffer enables.
 - Two more for the external PPS-out gate (item 10): HEARTBEAT (out, toggled by bbgld) and GATE_Q (in, readback).
   Neither needs a particular reset pull, because no static level can enable the output.
+  A third, KILL_N (out, 2026-10-20), is an immediate clear, externally pulled to the clearing state.
 
 ## What the next step is
 
