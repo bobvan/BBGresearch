@@ -77,7 +77,9 @@
   "rtl-NESDR2": {
    "kind": "rtl",
    "lock": ".radio-rtl-NESDR2.lock",
-   "desc": "NooElec NESDR SMArt v5, Bob's second (arrived 2026-10-20; factory EEPROM serial 19224654, rewritten to NESDR2 on TimeHat 2026-10-20 ~12:44Z, original EEPROM dumped to TimeHat ~/bbg/eeprom/nesdr-19224654-orig.bin). Same model as NESDR1; candidate for FoB1's second UHF leg (docs/design/fob1-visit-plan-2026-10.md), characterised at FoB0 first. direct_branch DELIBERATELY ABSENT until an ADC-liveness sweep WITH A STIMULUS says (a 50 ohm load cannot separate wired from unwired: adcsweep.py method limit 2026-10-05); NESDR1, same model, is Q (direct=2) -- a class prior, not a measurement of this board."
+   "direct_branch": 2,
+   "direct_branch_basis": "measured 2026-10-20 14:15Z on TimeHat by ADC-liveness sweep WITH A STIMULUS (tools/adcsweep.py; BG7TBL-style noise source -> 30+10+6 dB): direct=2 LIVE at every tune 0.5-14 MHz (191 codes, 87-102 LSB rms at 0.5-3 MHz, 16 LSB at 14 MHz); direct=1 stuck from 1 MHz up with the same stimulus, so unwired. Same as NESDR1. NB through 46 dB the Q branch still RAILS (peak 1.414) at 0.5-3 MHz: NESDR2 is hotter than BBG2 (peak <=0.66 through the same 46 dB, 10-06).",
+   "desc": "NooElec NESDR SMArt v5, Bob's second (arrived 2026-10-20; factory EEPROM serial 19224654, rewritten to NESDR2 on TimeHat 2026-10-20 ~12:44Z, original EEPROM dumped to TimeHat ~/bbg/eeprom/nesdr-19224654-orig.bin). Same model as NESDR1; candidate for FoB1's second UHF leg (docs/design/fob1-visit-plan-2026-10.md), characterised at FoB0 first. Direct-sampling branch Q (direct=2), measured with a noise-source stimulus 2026-10-20 (the 12:59Z sweep on a 50 ohm load was a null, as adcsweep's method limit predicts). Terminated baseline: docs/measurements/2026-10-20-nesdr2-terminated-baseline-and-branch.md."
   },
   "rtl-BBG3": {
    "kind": "rtl",
