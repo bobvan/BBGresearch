@@ -52,6 +52,7 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
                                                       ├─► coax PPS ───────────────────────────────► injector
                                                       └─► u.FL TP
                                 (2026-10-19) └─► PPS-out gate (heartbeat timeout + FF) ─► own 50 Ω driver ─► SMA PPS OUT (item 10)
+                (2026-10-20: every SDP0 branch gets the same gate + driver + pigtail length, delays matched; item 11)
                 SDP1 PEROUT comb  ─► 74LVC1G08 (EN) ─► synchronous divider bank ─┬─► coax COMB (32 kHz) ─► injector
                                                                                   ├─► coax LF_COMB (6.4 kHz) ─► injector
                                                                                   ├─► coax ADC_CLK (arm A only, DNP) ─► injector
@@ -523,6 +524,8 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
        (RULE 2: set it, then record it). The pulse's width is a
        further count.
      - **Fallback:** a 0 Ω select between this and SDP0's own driver, so the bench-proven arrangement stays available.
+       *Note 2026-10-20:* under item 11 (matched SDP0 delays, Bob), this option's PPS cannot be delay-matched to EXTINT,
+       so the matched SDP0 branch is the default; see item 11.
    - **Acceptance [D]:** on the assembled HAT, the TIM-TM2 `count` steps **+1 on ≥ 99.9 % of seconds**, and the falling
      edge sits at −500 ms, with **no −8 ns population**. That is the same per-sample discriminator that found the fault.
      Run it with the injector connected **and** disconnected; the result must not change (RULE 2's invariance).
@@ -842,12 +845,13 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
 
       So **enabling** takes effect only between pulses, and the first rising edge out is always a whole pulse.
       **Disabling** is asynchronous and immediate. It can cut a pulse's tail short, but it can never create a rising
-      edge, and the rising edge is the timing mark. The flip-flop output ANDs with SDP0 before the driver. Squelched
+      edge, and the rising edge is the timing mark. The flip-flop output ANDs with SDP0 before the driver. Closed
       means **driven low**, never high-Z: the item 3 rule, with a cable on it.
     - **Readback:** the flip-flop's Q goes to a Pi GPIO, so bbgld logs the gate's *actual* state each second beside
       the heartbeat it sent. A front-panel LED (DNP) follows Q. SDP0's timing needs no readback here: EXTINT already
       timestamps SDP0 every second (item 5).
-    - **What bbgld must check before each toggle** (configurable in host policy; the defaults are proposals for Bob):
+    - **What bbgld must check before each toggle** (configurable in host policy). *Bob approved the defaults below
+      on 2026-10-20: {LOCKED}, 3σ at 100 ns, 60 s.*
       - **Mode is in the allowed set.** Default {LOCKED}. HOLDOVER and the remote-GNSS classes are opt-in, each with
         its own error bound. CALIBRATING is never allowed, because it lets the PHC drift on purpose.
       - **Accuracy:** the estimated time error, \|bias\| + k·σ from the KF, is at or below a threshold. Proposed default:
@@ -856,7 +860,10 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
       - *(Added 2026-10-20, the lead.)* **Freshness is read directly, never through the mode.** The executive steps
         once per empty 10 s read window, so it can still say LOCKED ~10 s after the last TM2 edge. The toggle needs
         the last accepted TM2 sample of SDP0 to be ≤ 1.5 s old, and the KF snapshot it reads to be just as fresh.
-      - **The second is labeled right.** A PPS on the wrong second is a perfect pulse that is wrong by 1 s.
+      - ~~**The second is labeled right.** A PPS on the wrong second is a perfect pulse that is wrong by 1 s.~~
+        *Dropped 2026-10-20 (Bob):* a PPS consumer gets **phase only, never time**, so the gate does not wait on the
+        second label. It needs the phase to be on the UTC second, which the accuracy check above already requires.
+        Not knowing which second it is should be rare. The text below is kept as the record:
         ~~PHC − TAI is a whole-second check (`ts2phc-wrong-second-trap`), with UTC valid and the leap-second count
         known.~~ *Corrected 2026-10-20 (the lead):* PHC − CLOCK_REALTIME = +37 s is **circular in bring-up**, because
         chrony takes REALTIME from this same PHC. Instead, label SDP0's second from the receiver: TIM-TM2's own
@@ -864,8 +871,8 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
         regime, and takes the leap count from RAWX `leapS`. Those fields are "never a steering input"; using them as a
         gate input is consistent with that.
       - **Qualification time:** the criteria hold for T seconds before the first enable (proposed default 60 s), and
-        again after every squelch.
-      - **Squelch first, act second.** Stop the heartbeat *before* any PHC step, any SDP0 re-arm, or any bbgld exit
+        again after every closure.
+      - **Close the gate first, act second.** Stop the heartbeat *before* any PHC step, any SDP0 re-arm, or any bbgld exit
         or restart. A step moves a target-time PEROUT (CLAUDE.md RULE 1), so a pulse during the step is wrong by the
         step size. Re-qualify afterward.
         *Amended 2026-10-20 (the lead):* stopping the heartbeat is not enough, because the timeout keeps the gate open
@@ -878,17 +885,74 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
         it is alive itself:** it toggles only on fresh evidence, so a hung reader beside a live gate thread still fails
         closed. Executive API: `may_export_pps() → (bool, reason)`, beside `may_steer()`. The qualification timer and
         the transition reasons live in the executive. On SIGTERM or exit, stop toggling and log.
-      - **Status:** the software half is new bbgld work, so it needs Bob's approval and a slot in the schedule. Until
-        a HAT exists it can only be selftested against a fake GPIO and a fake Q.
-    - **Pulse width** is SDP0's: the i210 forces 50 % duty, so the pulse is 500 ms high, rising on the second [D, from the
+      - **Status: deferred (Bob, 2026-10-20).** No software until prototype hardware exists. The contract above is
+        what bbgld must implement then. It is also recorded in the `bbgld-queued-work` memory, under "When the BBG HAT
+        exists".
+    - **Pulse width** is SDP0's (*Bob approved 500 ms, 2026-10-20*): the i210 forces 50 % duty, so the pulse is 500 ms high, rising on the second [D, from the
       forced duty; not yet scoped on SDP0 at 1 Hz]. That suits most consumers. A narrower pulse would need a one-shot after the gate, whose RC sets the
       width but not the edge. That is left as a DNP option.
-    - **Fixed delay:** the gate and driver add a few ns of propagation delay [A]. Record it per board, and do not
-      correct it by moving SDP0, because SDP0 also feeds EXTINT and the watermark.
+    - ~~**Fixed delay:** the gate and driver add a few ns of propagation delay [A]. Record it per board, and do not
+      correct it by moving SDP0, because SDP0 also feeds EXTINT and the watermark.~~ *Superseded 2026-10-20 by item
+      11 (Bob): the delay is matched to EXTINT and the watermark by construction, not just recorded.*
     - **Fitting:** the gate is fitted whenever the external connector is. An outdoor sky-view build with no external
       PPS port can leave both DNP. The internal PPS is unaffected either way.
-    - **Vocabulary:** this is the **PPS-out gate**. Do not call it an "EXTINT squelch", which is the input-side decision
+    - **Vocabulary:** this is the **PPS-out gate** (Bob prefers "gate" to "squelch", 2026-10-20). Do not call it an
+      "EXTINT squelch", which is the input-side decision
       to stop listening to a degraded receiver (`extint-squelch-is-a-comparison`). GLOSSARY entry added the same day.
+
+11. **Matched delay on every SDP0 branch: EXTINT, PPS OUT and the watermark injection point (Bob, 2026-10-20).** Bob:
+    *"Since we really are trying to build calibrated clocks, we have to think about timing difference between what hits
+    EXTINT and what leaves our PPS OUT connector. If our PPS is generated on SDP0, then I think we want identical
+    delays to EXTINT, the PPS OUT connector, and the watermark injection point."*
+    - **Why it matters [D].** The servo puts the edge *at EXTINT* on UTC. So PPS OUT sits at UTC + (d_OUT − d_EXTINT),
+      and the injected PPS sits at UTC + (d_INJ − d_EXTINT). Any difference is a calibration constant of the clock. If
+      the paths are matched by construction, that constant is zero and **stays** zero across temperature, part lots and
+      board revisions. A constant that is merely recorded has to be measured again every time one of those changes.
+    - **The topology: every branch passes through the same elements.**
+      - The path is SDP0 → one Schmitt input stage (item 6) → **one 2-input gate per branch** → **one driver per
+        branch** → the same series termination → an equal electrical length to that branch's reference plane.
+      - All the branch gates sit in **one multi-gate package**, and all the drivers in one package (or the same part),
+        so their delays track each other with temperature and lot [D]. Per-output skew is only specified for a fan-out
+        buffer; a low-skew LVCMOS clock fan-out with per-output enables is the alternative [A, unchecked].
+      - **A branch that needs no gating still gets the gate**, with its enable tied or driven by item 3's enable, so
+        no branch is one element shorter. Record the gate and driver parts (and lot) beside every calibration, as item 3
+        already requires for δ.
+    - **Gating and pulse shaping act only through a gate input that is static at the rising edge.** That rule keeps
+      the leading edge on the identical path:
+      - item 10's flip-flop changes Q only at the falling edge;
+      - KILL_N can only pull the output low;
+      - a future narrower or stretched pulse must reshape only the **tail**. For example, stretching ORs in a one-shot
+        that fires *after* the edge. Every branch then uses the same gate function (all OR, or all AND-OR with unused
+        inputs tied), so the gate types still match.
+
+      A stretcher or one-shot that **re-times the leading edge** breaks the match. If one is ever fitted, its delay
+      becomes a measured constant again, and that has to be stated.
+    - **Reference planes and loads, because delay depends on the load as well as the line [D]:**
+
+      | branch | reference plane | load the delay is defined into |
+      |---|---|---|
+      | EXTINT | the F9T EXTINT pad | CMOS input |
+      | PPS OUT | the panel SMA | 50 Ω, the usual GM datasheet convention. A high-Z load crosses the threshold slightly differently; state which applies |
+      | watermark | the injector's PPS-network input | that network. The network's own delay (series R, 4.7 nF high-pass, combiner) is part of the watermark chain, which Caleb's calibration measures as the second instrument |
+
+    - **Equal electrical length, cheaply.** PPS OUT needs a pigtail to the enclosure wall anyway, and the injector PPS
+      is already a coax pigtail. So **make those two the same cable type and length**, which costs nothing. EXTINT is a
+      short trace, so it needs a delay equal to the pigtail: ~0.5–1 ns for 10–20 cm [D]. That is either a serpentine of
+      roughly 7–15 cm on a board that is 44 % full, or a third identical pigtail looped to the GNSS module. **Open for
+      Bob:** match EXTINT physically, or carry its ≤ 1 ns as a design constant.
+    - **Budget [D]:** a residual mismatch of ≤ 0.5 ns at the reference planes. That is small against the 20 ns RMS
+      target and EXTINT's 8 ns quantization, and on-board matching should reach ~0.1 ns. The ≤ 0.5 ns figure is a
+      proposal.
+    - **Verification [D]:**
+      - **Once per design:** measure all three planes against SDP0 with the 60 ps counter, at two temperatures, and with
+        the injector and PPS OUT both loaded and unloaded. The differences must not move, which is RULE 2's invariance
+        test.
+      - **Once per board:** a pairwise PPS OUT minus EXTINT check, recorded on the board's calibration sheet.
+    - **Conflict with item 6's movable-PPS option.** That option derives the injector PPS from the divider bank, so
+      its edge is an SDP1 edge leaving a counter. Its delay then differs from EXTINT's by the counter's clock-to-out
+      plus SDP1's sub-tick offset from SDP0 (the 8 ns edge sawtooth), so it **cannot be matched**. It stays an option
+      only on condition that its offset is measured and recorded with every capture. **The default watermark PPS is the
+      matched SDP0 branch.**
 
 ## Injector board (all low-level signals)
 

@@ -192,7 +192,7 @@ anything before 2026-09-22 is NewHat, and between 09-22 and 09-27 is MadHat.
 
 - **PPS-out gate** (Bob, 2026-10-19): the hardware that keeps any PPS **leaving the enclosure** off by default. It
   passes our pulse only while bbgld keeps toggling a heartbeat, which bbgld does only after a configurable
-  confidence and accuracy test passes. *Squelched* means driven low. Internal PPS (watermark, EXTINT) is not gated by
+  confidence and accuracy test passes. *Closed* means driven low (Bob prefers "gate" to "squelch"). Internal PPS (watermark, EXTINT) is not gated by
   it. ⚠ **Not "EXTINT squelch"**, which is the input-side decision to stop listening to a degraded GNSS receiver. Say
   "PPS-out gate" or "EXTINT squelch", never bare "squelch". `docs/design/hat-and-injector-architecture.md`, HAT item 10.
 - **PHC** — PTP Hardware Clock; here the Intel i210's, disciplined by `ts2phc` from the
