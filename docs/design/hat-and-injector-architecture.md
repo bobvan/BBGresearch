@@ -1047,7 +1047,7 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
         5. **Cabling:** 20 cm at a velocity factor of ≈ 0.7 is ≈ 0.95 ns, so a 1 cm cut tolerance is ≈ 48 ps, and
            ≤ 0.5 ns is easy. Bring-up delay checks that need repeated swaps get spare jumpers, or do the swapping at
            the SMA end (u.FL is rated for ~30 matings).
-    - **Comb gate, as reviewed (Caleb, Survey and the lead, 2026-10-20) [D]: recommended to Bob.**
+    - **Comb gate, as reviewed (Caleb, Survey and the lead, 2026-10-20) [D]. DECIDED by Bob, 2026-10-20: own package.**
       - **Its own package, not SDP0's (Caleb).** A shared package shares supply and ground pins, so every PPS edge
         would bounce the comb gate's threshold and output. That rebuilds "δ slaved to SDP0's level" one level down, and
         it contradicts injector req 6 (separate gates, ideally separate packages, each with its own decoupling). The
