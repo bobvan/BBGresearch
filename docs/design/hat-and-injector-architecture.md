@@ -992,6 +992,35 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
       only on condition that its offset is measured and recorded with every capture. *(Caleb, 2026-10-20:)*
       **measured per capture, never carried as a constant**: SDP1's sub-tick offset from SDP0 walks with `adj`. **The default watermark PPS is the
       matched SDP0 branch.**
+    - **Cabling off the HAT (Bob, 2026-10-20).** Two of the three matched destinations leave the HAT. Proposed parts:
+      - **Injector PPS:** a 20 cm u.FL–u.FL jumper.
+      - **PPS OUT:** a 20 cm u.FL to SMA-female bulkhead pigtail at the enclosure wall.
+      - **EXTINT option:** the item 11 jumper above.
+      - **COMB, and LF_COMB when fitted:** the same 20 cm u.FL–u.FL jumper.
+
+      **All of them are the same coax type from one vendor series,** because velocity factor differs between types: a
+      20 cm length is ~0.9–1.0 ns, and 1.13 mm micro-coax and RG178 differ by a few tens of ps at that length [A]. The
+      SMA bulkhead adds a few tens of ps more, so it is a stated constant [A]. The jumper parts and lengths go on the
+      board's calibration sheet.
+    - **Proposal, pending the other agents: the comb goes through the same gate package (Bob, 2026-10-20) [D].**
+      - SDP1's injector branch gets a gate in the **same multi-gate package** as SDP0's branches, then the same driver
+        part and the same jumper. The SDP0/SDP1 phase relationship at the injector then equals the one at the pins,
+        with matched delays and temperature tracking. Item 3 already gates every PEROUT; this only adds the same-package
+        and same-path requirement.
+      - **What a designed comb gate buys:**
+        - a **comb-off control arm that does not re-arm**. A gate hides edges without touching the PEROUT, so the
+          comb epoch survives, which a re-arm destroys (RULE 2's warning);
+        - a toggle that is **driven-low vs driven**, never `func=NONE`, which is the driven-vs-driven pair the record
+          requires;
+        - switching that can be **synchronized** to a comb edge or to the second, so a blank capture has defined
+          boundaries and no runt edges.
+      - **The record says the drive impedance matters, and a buffer moves the problem rather than removing it.** SDP0's
+        state moved the comb by −3.5 dB through the combiner (12 dB across runs), δ is two-state and slaved to SDP0's
+        level, and SDP0's output stage makes the even family. With buffers, the **buffer outputs** drive the combiner,
+        so the SDP pins drop out. But the buffer's own high and low output impedances differ (injector req 5, ΔZ). So
+        the gate's design should be reviewed by the agents who found those effects.
+      - **Divider outputs:** LF_COMB and ADC_CLK leave counter flip-flops, so they carry clock-to-out delay. To stay on
+        the matched path, each should pass through the same final gate type [D, open].
 
 ## Injector board (all low-level signals)
 
@@ -1382,8 +1411,8 @@ Requirements that follow. The measurements are the lead's [M]; the board consequ
 
 | net | from → to | what | notes |
 |---|---|---|---|
-| PPS | HAT SDP0 buffer → injector | 1 Hz, target-time PEROUT | the same edge GNSS EXTINT sees |
-| COMB | HAT divider → injector | 32 kHz square | arm B; ÷25 of SDP1 in arm A |
+| PPS | HAT SDP0 buffer → injector | 1 Hz, target-time PEROUT | the same edge GNSS EXTINT sees; 20 cm u.FL–u.FL jumper, delay-matched (item 11) |
+| COMB | HAT divider → injector | 32 kHz square | arm B; ÷25 of SDP1 in arm A; same 20 cm jumper (item 11, proposal) |
 | LF_COMB | HAT divider → injector | 6.4 kHz square | DNP until the LF PoC decides |
 | ADC_CLK | HAT SDP1 buffer → injector | 800 kHz (arm A) | DNP in arm B |
 | REF_25M | HAT TCXO buffer → injector | 25 MHz | DNP until the SDR-clock option is proven |
