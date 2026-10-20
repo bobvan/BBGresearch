@@ -36,10 +36,34 @@ the gain table.
 |---|---|---|
 | **518.400** | — / — / +58.2 | 18 × 28.8 MHz, the crystal. Seen on every R820T board so far |
 | **100.800** | — / +35.7 / +48.1 | 7 × 14.4 MHz, the crystal's half-harmonic |
-| **519.9998** | +18.4 (sub-gate) / +50.0 / +59.3 | the 520.00 line NANO1 and BBG3 showed on **MadHat**. Seen here on a different host and a different board, so it is environmental (or common to both hosts), not MadHat-borne |
-| **161.960** | +41.3 / +37.7 / +27.2 | constant absolute level, like NANO1/BBG3 on MadHat. Environmental on both hosts. Marine VHF ch 25 (161.950) is still the first suspect |
+| **519.9998** | +18.4 (sub-gate) / +50.0 / +59.3 | **not this dongle's crystal and not off-air: a third clock** (see *Which clock*, below). The 520.00 line NANO1 and BBG3 showed on MadHat; now on a second host and board |
+| **161.960** | +41.3 / +37.7 / +27.2 | **most likely internal** (see *Which clock*): the same frequency to one 1.14 Hz bin across 77 min, with a load and then the noise source on the connector. Seen on NANO1/BBG3 on MadHat too |
 | **518.3086** | — / +28.9 / +37.1 | 0.82 kHz below the ch22 pilot (518.309441). With a load on, leakage of the real pilot is the first suspect, as on NANO1. The offset would be the dongle's crystal at ≈ −1.6 ppm. Not used as a ppm measurement, because the line's identity is the question |
+| 519.9977 | — / +27.2 / +36.7 | a companion 2.33 kHz below the 520.00 line, the same clock |
 | rasters at 49.6 only | 12 to 31 lines, modal 5–13 kHz | unattributed; no two-host control yet |
+
+### Which clock: the offset test (Survey's, 2026-10-20)
+
+*Corrected the same day:* an earlier version of this page called 520.00 and 161.96 "environmental". That word reads as
+off-air, and with a load on, neither line is antenna-borne. A line seen through a load is either internal (a dongle
+synthesizer or clock product) or local radiated pickup into the dongle or its USB lead.
+
+**The test.** A product of NESDR2's own crystal reads at its NOMINAL frequency in NESDR2's spectrum, because the scale
+error cancels. Only the tune's additive residual remains. An external line reads offset by −ε·f. Two numbers set the
+scale, from 2²¹-point peak bins (1.14 Hz):
+- **The tune residual at the 519 MHz tune is −32.0 Hz.** It comes from the crystal harmonic 18 × 28.8 = 518.4 MHz,
+  read at 518,399,967.96 Hz in all four captures 12:59–14:16Z. At the 100 MHz tune it is −23.7 Hz, from 100.8 MHz.
+- **NESDR2's ε ≈ −1.52 ppm.** The ch22 pilot line reads −821 to −824 Hz from 518.309441 MHz, or −789 Hz net of the
+  residual. That assumes the line IS the pilot, which is the likeliest reading but not proven.
+
+| line | read offset from the round number | net of the tune residual | crystal product predicts | external at the round number predicts | verdict |
+|---|---|---|---|---|---|
+| 520.000 | −201.8 to −213.2 Hz (drifts +11 Hz over 77 min) | **−170 to −181 Hz** | 0, and constant | −791 Hz | **neither: a third clock.** At the round number +0.61 kHz (≈ +1.2 ppm), drifting. 520 = 20 × 26 MHz, and 26 MHz is a common TCXO frequency (GNSS modules, Wi-Fi). That is a hypothesis [A], not an identification |
+| 161.960 | +20.4 Hz, the same bin in every capture | unknown: no internal reference line in the 162.55 window. Residuals at the other tunes are 24–32 Hz | ≈ 0 ± ~50 | −246 Hz | **internal, most likely [D]**: +20 Hz sits within the residual's range and 266 Hz from the external prediction. Not a crystal harmonic (161.96 / 28.8 = 5.624), so the tuner's synthesizer is the first suspect |
+
+**Why it matters (Survey):** 520.00 sits inside ch22 (518–524 MHz), the survey's pilot channel. A fixed line there
+affects any in-channel floor or comb read at 519. It is now on three boards and two hosts, so it is a **mask
+candidate** for ch22 work on any R820T unit. It has not yet been checked on BBG0/NESDR1-class units under a load.
 
 ## 2. Direct-sampling branch: Q (`direct=2`), with a stimulus (14:15Z)
 
