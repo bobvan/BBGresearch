@@ -1002,7 +1002,9 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
       20 cm length is ~0.9–1.0 ns, and 1.13 mm micro-coax and RG178 differ by a few tens of ps at that length [A]. The
       SMA bulkhead adds a few tens of ps more, so it is a stated constant [A]. The jumper parts and lengths go on the
       board's calibration sheet.
-    - **Proposal, pending the other agents: the comb goes through the same gate package (Bob, 2026-10-20) [D].**
+    - ~~**Proposal, pending the other agents: the comb goes through the same gate package (Bob, 2026-10-20) [D].**~~
+      *Revised 2026-10-20 after review: all three agents want a comb gate, but Caleb puts it in its **own package**;
+      see "Comb gate, as reviewed" below. The original proposal is kept as the record:*
       - SDP1's injector branch gets a gate in the **same multi-gate package** as SDP0's branches, then the same driver
         part and the same jumper. The SDP0/SDP1 phase relationship at the injector then equals the one at the pins,
         with matched delays and temperature tracking. Item 3 already gates every PEROUT; this only adds the same-package
@@ -1045,6 +1047,66 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
         5. **Cabling:** 20 cm at a velocity factor of ≈ 0.7 is ≈ 0.95 ns, so a 1 cm cut tolerance is ≈ 48 ps, and
            ≤ 0.5 ns is easy. Bring-up delay checks that need repeated swaps get spare jumpers, or do the swapping at
            the SMA end (u.FL is rated for ~30 matings).
+    - **Comb gate, as reviewed (Caleb, Survey and the lead, 2026-10-20) [D]: recommended to Bob.**
+      - **Its own package, not SDP0's (Caleb).** A shared package shares supply and ground pins, so every PPS edge
+        would bounce the comb gate's threshold and output. That rebuilds "δ slaved to SDP0's level" one level down, and
+        it contradicts injector req 6 (separate gates, ideally separate packages, each with its own decoupling). The
+        shared package would buy little, because the comb-to-PPS offset is observed in every capture and need only be
+        within ±7.8 µs.
+        - **What it uses instead:** the same gate TYPE and driver PART, from the same reel and lot, placed adjacent so
+          they track thermally, on the same jumper. That still matches the delays to tens of ps.
+        - **Same-package matching still applies among SDP0's own branches.** The lead's ≤ 50 ps comb-on vs comb-off
+          check on EXTINT and PPS OUT stays, as the residual-coupling test.
+      - **Why have it (all three):** a comb-off arm that keeps the epoch, replacing both traps on the record, `func=NONE`
+        (latched, −3.5 dB / 12 dB) and a re-arm (moves the epoch). It gives every "between" measurement a comb-absent
+        baseline: PN511 and AM desense, and the floor under a pilot fold. Survey: with interleaved comb-off seconds,
+        carrier and floor measurements need no mask, so the 78–81 % comb mask becomes a fallback, not the method.
+      - **Off state:**
+        - **Off is driven LOW** (Caleb). The leg is AC-coupled, so there is no DC step, and low draws no static
+          current. Off then presents the same Z_OL the line sees half the time when on.
+        - **Specify the impedance change between states**, because the combiner sees it (Survey).
+        - **Isolation when off ≥ 50 dB at MF and HF (Survey),** with the value at UHF stated as well. The strongest
+          folded comb measured is ~42 dB of contrast (BBG0, MF, FoB0), and an "off" that leaks is a weak comb that a
+          blank reads as floor.
+      - **Switching:**
+        - **Latch the enable on the comb's falling edge** (all three). That is the clock-gate pattern, and it gives
+          whole cycles with no runt pulses; the comb starts on a falling edge.
+        - **Settling within one comb period (31.25 µs),** or the transient needs a mask (Survey). Caleb puts the
+          high-pass turn-on transient at ~2 µs.
+        - **Never inside a capture** (the lead): bbgld's radio scheduler switches it only between captures.
+        - **Never at :000 or :500**, where SDP0's edges are (Survey). A gate edge there would corrupt the PPS tie the
+          demo runs on.
+          - *This reconciles Caleb's "just after a PPS edge":* bbgld issues the request at a **fixed offset** clear of
+            both edges, recorded as a constant. A proposed value is +250 ms, not yet chosen. The FF then takes it at
+            the next falling comb edge.
+        - **Gate in blocks of whole seconds, never as a 1 Hz square** (Survey). A 50 % 1 Hz gate would put sidebands on
+          every comb line, on top of an unexplained 1 Hz sensitivity already on record (NewHat's tie moves ~10 ns per
+          Hz of d0, and SDP0's 1 Hz AM is the unproven suspect).
+        - **Cadence coprime with any other A/B in a run** (odd against period 2), per the interleave rule.
+      - **State and proof (RULE 1 and RULE 2):**
+        - `establish()` sets the gate ON and returns it (the lead).
+        - Q is read back from the hardware and written to every capture's sidecar, per second, with the requested
+          state and the time of the last transition.
+        - `combverify` proves "off" from the RF: once per design (Caleb), and on each blank as a free check (the
+          lead).
+        - No path may operate the gate without logging it (Survey).
+      - **Driver requirements, each with its test (Caleb):**
+
+        | requirement | bound | test |
+        |---|---|---|
+        | a. through-path κ, set by the buffers' ΔZ = abs(Z_OH − Z_OL) through R_tap | ≤ 3.5e-4 (req 6) | PN511 peak step ≤ 0.003 dB, PPS driven high vs low |
+        | b. comb level independent of PPS state | ≤ 0.01 dB (ch19 today ~0.1; a NONE pin gave −3.5 / 12 dB) | PPS gate high vs low, comb level read on both legs |
+        | c. δ_comb independent of PPS state | ≤ 20 ps (today's split is 235 vs 440–881 ps) | predecessor-state invariance; it would also catch shared-package coupling |
+        | d. no even family from a driver's output stage | comb at any other driver's output pin ≤ ~1 mV | comb-pad sweep, even/odd slope +1 down to 33 dB of pad (crossover just above 13 dB today) |
+
+        a and b protect the broadcast measurement and the comb level, so they are binding. c and d protect only the
+        δ/parity characterization, not the 20 ns budget: verify them once per design, and spend no parts on them
+        beyond the separate package (Bob's sizing rule).
+      - **δ from the gate (Caleb):** the gate and driver's tPLH − tPHL replaces the pin's asymmetry. Its timing effect is
+        ~δ/2, a few hundred ps, as a constant. **Require it to be stable with temperature, not small,** and re-measure
+        δ once per design at the node.
+      - **Isolation versus PPS (Survey):** the comb-on vs comb-off shift of the PPS edge is a ps-level test. That is the
+        lead's ≤ 50 ps check, and it is also the only per-leg toggle we have.
 
 ## Injector board (all low-level signals)
 
