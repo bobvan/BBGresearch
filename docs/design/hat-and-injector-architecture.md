@@ -239,6 +239,18 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
          in windows spanning each step (record ADEV dilutes a one-off step). Keep the count of
          60 s moves as a jump screen, thresholded from the accuracy bound (sub-ppb) instead of 32 ppb. The
          constructed failure drives the heater at the capture cadence and in a core-step shape; the test must see both.
+       - ⚠ **Re-scored 2026-10-19 (oscillator spec above):** score each load step and fan event **in physical units**.
+         Run in **CALIBRATING** (free-run, GNSS measured and not applied), not on LOCKED applied frequency. Fit a step
+         and a ramp to the frequency across each event, with the TMP117 aligned, and accept on the chosen column:
+         ≤ 0.36 ppb and ≤ 10 ppb/h at the design point. Resolution is not the limit: at ~5 ns of white phase noise, a
+         300 s-vs-300 s rate difference resolves to ~0.003 ppb [D]. The peak local Allan statistic stays as the
+         detector, with thresholds per column:
+         - step: Δy/√2, i.e. 2.5e-10 (design) / 1.3e-10 (stretch);
+         - ramp: D·τ/√2, i.e. 5.9e-10 at 300 s / 5.9e-11 at 30 s (design), 1.5e-10 / 1.5e-11 (stretch).
+
+         The 3e-10 detector threshold above is therefore ~5× too loose at 30 s for the design ramp. At 300 s it is
+         ~2× tighter than needed, and it stays as the steady-capture σ_y line. The constructed failure must show up in
+         the fitted step and ramp.
        - **Constructed failure first:** run the same test with the TCXO deliberately heated in step with the capture
          cycle (the DNP heater pad driven from the capture start). The fold must show it. A test that cannot see an
          imposed 240 s thermal cycle cannot clear the board.
@@ -333,6 +345,78 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
          first-order requirement.
        - **Bounds:** two hosts, 4.5 days, one KF tuning, MadHat's fit weak. 20 ns in holdover is not reachable
          through the crystal alone; that is a system finding (arm floor), the lead's and Caleb's, not a HAT one.
+     - **Amended 2026-10-18: with CONTINUOUS observation, the requirement is set at 30 s by the crystal itself, and it
+       needs a slow loop [M replay, D for the HAT]** (`docs/measurements/2026-10-18-holdover-replay-continuous-vs-duty-cycled.md`,
+       the lead, reviewed by Caleb and Hardy). The setup is run5 (10-12): a simulated clock steered only by continuous ch33
+       from the other site, over 1 h outages, scored only where the transfer chain was unbroken. It broke 8 times in 8 h (6 times on the d0-refined ties, below).
+       - **Corrected 2026-10-18 evening (the lead's rerun on Survey's d0-refined ties, replay page *Correction*) [M
+         replay]:** the coarse d0 had leaked eps into NewHat's ties (2.39 ns rms). The figures below now read rerun
+         first, original in brackets. Every conclusion in this bullet stands. ⚠ *Reframed the same evening (Caleb's
+         review of the rerun):* **on the same 9 outages the d0 fix moves the replay by ≤ 0.6 ns** (50.3 / 84.9 ns; floor
+         44.6 / 46.6 ns), and the gap ends and free hold by ≤ 0.1 %. The rerun's chain breaks 6 times, not 8, so a 10th
+         outage now scores (t0 = 20,350 s). **Every bracketed difference larger than ~1 ns is that added outage, not the
+         fix.** Read the bracket pairs as a sample-size spread, not a correction.
+       - **Steered error at the best loop:** MadHat (bare i210) 50.9 ns [was 50] at τ_L 3 s, against a perfect-crystal
+         floor of 45.6 ns [45]. NewHat (fan cycling) 82.2 ns [86] at τ_L 2 s, against 46.7 ns [original 9 outages; 46.6 rerun on
+         the same 9, 48.8 on all 10]. The floor falls to **28.2 / 25.5 ns at τ_L 60 / 120 s on the same 9 outages** [28 / 25 original; 29.8 / 27.7 on
+         all 10]. **So a noisy crystal forces a fast loop, and a fast loop passes the transfer's ~44 ns-per-second
+         noise.** The crystal's value is that it lets the loop slow down.
+       - **3e-10 at 30 s cannot come from the steering.** Even with a perfect crystal, the steered ADEV at 30 s is 2.29e-9
+         at τ_L 3 s and 8.9e-10 [8.8e-10] at τ_L 30 s. So **the 30 s end of the target must be met by the oscillator's own
+         stability, with τ_L ≫ 30 s**, which also means stability out to τ_L, minutes. At 300 s, MadHat-steered is
+         ≈ at the limit (2.79e-10, interval wide) and NewHat misses by ~1.7× (5.20e-10); both unchanged in the rerun.
+       - **This replaces the mechanism in *Why 3e-10* above, but not the number.** That derivation assumed observations
+         every 30 s with the crystal walking in between. With continuous observation, the walk-between-observations term
+         is gone, and the crystal requirement comes from the loop it permits.
+       - **The gaps do not set the spec [D].** Bridging a 5-min gap needs a mean rate error over the gap ≤ 2.6e-8
+         (break-even, local term only). With margin that is ~9e-9, less the SigClock rate-prediction error. A part
+         meeting 3e-10 at 30–300 s clears it by more than an order of magnitude unless it drifts or steps. MadHat's bare
+         crystal already bridges 5 min with ~4× margin (2.02–2.46 µs at τ_L 5–10 s, measured). NewHat's does not: its
+         gap end is a ~10–15 µs band against the 7.8 µs half-cell (12.0–14.6 µs on the original 9 outages, unchanged by
+         the d0 fix; 10.5–10.8 µs with the 10th outage added).
+       - **The CPU step and the slow loop are in tension, so the thermal fixes stay required [D].** A −75 or −300 ppb
+         core step (10-min time constant) moves the rms by < 1 ns at τ_L 5–10 s, so it is absorbed. At τ_L 30 s it moves
+         it by +40 ns (original run; the rerun re-checked only τ_L 5–10 s, still < 1 ns). The slow loop that the floor wants is exactly the loop that cannot absorb a load step. So the
+         ~9×/~90× core-step excess on a bare crystal (above) remains a HAT requirement to remove at the oscillator:
+         thermal island, fixed fan, still air.
+       - **20 ns is not reachable through the crystal alone:** even a perfect crystal with a 2-min loop gives 25.5 ns on the same 9
+         outages (27.7 on all 10) on one channel. The rest is transfer engineering: more channels, UHF watermark, no HF-epoch ties. That is the
+         lead's and Survey's, not a HAT item.
+       - **Bounds:** one night, one channel, two sites, the crystals as on 10-12 (MadHat pre-foam), 10 scorable
+         outages per host on the rerun [9 originally], conditional on an unbroken chain.
+     - **Amended 2026-10-19: the oscillator spec under continuous observation (Caleb, reviewed by Hardy) [D]**
+       (`hat-oscillator-spec-under-continuous-observation.md`, `tools/loopconst.py`). Premise (Bob, 10-19): continuous
+       observation works, so the oscillator's job is to let the steering loop run slowly. The oscillator gets **10 ns**
+       of the 20 ns budget, a budget choice. The design point is **τ_L 60 s**, with **120 s as a stretch**. Loop constants
+       (type-2 PI, ζ 0.7, simulated): a step Δy gives a peak of 0.46·Δy·τ_L, and a ramp D gives D·τ_L².
+
+       | line | **design, τ_L 60 s** | stretch, τ_L 120 s |
+       |---|---|---|
+       | frequency step at the part | **≤ 0.36 ppb** | ≤ 0.18 ppb |
+       | frequency ramp at the part | **≤ 10 ppb/h** (2.8e-12/s) | ≤ 2.5 ppb/h (6.9e-13/s) |
+       | σ_y at τ_L | **≤ 1.7e-10** | ≤ 8e-11 |
+       | thermal at the part, at 10 ppb/°C [A] | **≤ 1 °C/h**, no step > 0.04 °C | ≤ 0.25 °C/h, no step > 0.02 °C |
+
+       - **Why 60 s and not 120 s:** the outdoor diurnal ramp, ~0.3–0.6 °C/h at the part [D, unmeasured], fits the 60 s
+         column at 10 ppb/°C and uses up the 120 s one. 120 s opens only with a measured dF/dT ≤ ~5 ppb/°C, or an
+         enclosure measured to give ≥ ~5× at a 24 h period.
+       - **Peak inside an rms budget:** the step and ramp lines bound a peak. That is conservative for rare events and
+         near-full for sustained ones such as the diurnal ramp.
+       - **Relation to σ_y ≤ 3e-10 over 30–300 s:** that line stays, as the duty-cycled fallback and as an independent
+         steady-capture check. The new lines are stricter on σ_y (~2×) and are what steps and ramps are scored against.
+       - **Projected, broadcast-aided, for a part meeting the 60 s column:** ~30 ns rms on today's one-channel transfer
+         (F = 28.2 ns), ~27 ns at the stretch. 20 ns needs a better transfer too; that is not a HAT item.
+       - **Today's i210 cards against the 60 s column [M inputs]:** fan edge 14–780× over, CPU-load ramp ≥ 45× (the onset is a lower bound: −75 ppb was still climbing, unsettled at 10 min; amended 10-19, the lead via Caleb, f99c993),
+         wander 24–80×.
+       - **Board consequences, all [D]:**
+         - the fan never switches: duty fixed at boot, and sized so that no thermal trip is reached in the worst-case
+           enclosure. Any trip is logged as an event and the clock is flagged degraded across it;
+         - the still-air cover is required even with a fixed fan, because a TCXO is itself airflow-sensitive (sensor-to-
+           crystal gradient);
+         - an analog-compensated TCXO is now close to a requirement: a DCTCXO's update step must be ≪ 0.36 ppb and
+           shown by the screen below;
+         - record the chosen part's dF/dT and compensation step size beside the spec, to replace the assumed
+           10 ppb/°C.
      - **Verification:** `tools/xoadev.py` on the assembled HAT, in the enclosure, LOCKED rows, with captures running
        and through at least one sun/shade cycle at FoB1. Report σ_y at 30, 100 and 300 s with the TMP117 trace beside it.
      - This does not change the charter's OCXO non-goal. That page argues for a continuous ATSC pilot carrier on the
@@ -458,6 +542,92 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
        this signature [D]. That is the same family as the 10-09 ringing finding above, on a longer timescale. The HAT's
        dedicated, series-terminated EXTINT driver and the u.FL test point at the EXTINT pin are the provisions that
        separate the two causes: put a scope on the test point during a flagged second.
+     - **Live suspect: TIMEPULSE coupling onto EXTINT (the lead, read-only F9T readback 2026-10-18 ~21:32Z) [M config,
+       D mechanism, not proven].** NewHat's F9T has **TP1 at a 10 ms pulse width** (RAM config) and TP2 enabled at
+       100 ms. The stray rises sit at exactly +10 ms, which is TP1's falling edge. A TP1 edge coupling onto the EXTINT
+       line (shared ground return, adjacent routing, or a crosstalk path in NewHat's ad-hoc wiring) would put a
+       spurious rise there. ⚠ This would correct the *"there is no 10 ms pulse"* in the retraction above: no 10 ms
+       pulse on the EXTINT *drive*, but there is one on the module's TP1 output.
+       - **Width-tracking evidence (the lead, 2026-10-18) [M, NewHat TM2 logs]:** strays at **+100 ms** ran 1,100–2,100
+         rows per file until the 10-09 15:06Z RAM write of TP1 from 100 to 10 ms, then never recurred. Strays at exactly
+         **+10.0 ms** appeared from 10-16 09:22Z (13k+ rows). So the stray offset has followed TP1's width once already.
+         That makes TP1 the leading suspect, not yet proven by a scope or a second width step. It does not yet say
+         whether the path is the module's firmware or coupling on the wiring.
+       - **What the record says about NewHat's TP1 wiring [D, bounded].** The FoB1 bring-up plan
+         (`fob1-bringup-checklist.md`) draws **F9T PPS out → i210 SDP2** as an optional EXTTS cross-check. SDP2 has read
+         unarmed (`0 0`) since at least 10-09, so if that wire exists it is a TP1 run ending in an undefined,
+         unterminated input. That is the worst case for edge ringing and crosstalk. Bob's 10-18 confirmation of the FoB1
+         RF chain (via Survey) covers the injector legs and does not mention it either way. The carrier board is not
+         named anywhere in the record. The 10-02 photo shows the module in an aluminium case beside the Pi, and its
+         wiring cannot be read from it. So whether a TP1 wire exists and runs beside EXTINT is a question for Bob.
+         *Update, 2026-10-19 ~00:10Z (Bob, via the lead):* the board is a **u-blox EVK-F9T**, and **TP1 sits next to
+         EXTINT on its pinout** [Bob; the lead is checking it against the u-blox docs, and nothing is cached in doclib
+         yet]. If confirmed, the adjacency is on the evaluation kit's own connector, not only in our wiring. So the
+         HAT rule below applies at the module and connector, not just to trace routing. Whether the ZED-F9T's own
+         TIMEPULSE and EXTINT pads are adjacent is [A] until checked against the integration manual.
+         *Verified 2026-10-19 (the lead; re-read by Hardy from the cached docs, doclib group bbg) [M, datasheet]:*
+         - **EVK-F9T-20 user guide (UBX-21040453 R02), 14-pin front connector:** pin 6 TP2, **pin 7 EXTINT**
+           ("connected directly to the module pins"), **pin 8 TP1**, pin 9 EXTINT2. So TP1 is next to EXTINT, as Bob
+           said. But EXTINT sits **between** TP1 and TP2, and TP2 (100 ms, enabled) has never produced a stray. So
+           adjacency at this header does not on its own explain why only TP1 couples [D].
+         - **What is TP1-only on the EVK:** TP1 also drives a buffered SMA ("Time pulse connector"; J7 raises its drive)
+           and the blue TP1 LED. A candidate [D, untested]: TP1's falling edge switches the LED and SMA-buffer current, and
+           the resulting ground bounce on the EVK moves EXTINT's threshold. The other candidate is whatever is actually
+           wired to TP1 at FoB1, e.g. a cable from the TP1 SMA to the unarmed SDP2. The guide also limits 3.3 V interface
+           cables to **25 cm**. Whether NewHat's EXTINT comes off this header at all is still Bob's to say.
+         - **ZED-F9T-00B datasheet (UBX-18053713 R08), pad order along one edge:** 50 SAFEBOOT_N, **51 EXTINT**, 52 EXTINT2,
+           **53 TIMEPULSE**, 54 TIMEPULSE2 (corner). So at the module, EXTINT and TIMEPULSE are **next-but-one, with
+           EXTINT2 between them**, and TIMEPULSE2 is adjacent to TIMEPULSE. The ground pads are central, so no ground pad
+           can be placed between 51 and 53.
+         - ~~**HAT rule at the footprint [D]:** use EXTINT2 (pad 52) as the guard. If unused, tie it to a defined level,
+           as the integration manual specifies for an unused EXTINT2 [A until that manual is read; it is not yet
+           cached].~~ ⚠ **Retracted 2026-10-19 (the lead; re-read by Hardy):** the ZED-F9T integration manual
+           (UBX-21040375 R04, §3.6.5) says of EXTINT and EXTINT2: *"Leave open if unused, this function is disabled by
+           default."* It gives no level to tie pad 52 to, and an open pad is not a guard. The [A] resolved [M] in the
+           other direction.
+         - **HAT rule at the footprint, corrected [D]:** leave pad 52 open, per the manual. The separation comes
+           entirely from routing: fan EXTINT and TIMEPULSE apart right at the pads, with ground-pour stitching between
+           the two traces from the first via. Using EXTINT2 for some other signal would not help, because a driven
+           neighbor is the problem, not the cure. TIMEPULSE2 (pad 54) is disabled in config and left unrouted or tied off. Give the HAT no
+           LED or other load switched by the TIMEPULSE that feeds SDP2. A status LED, if wanted, comes from a separate
+           buffered copy with its own return, away from EXTINT.
+       - **How FoB1 is actually wired, from Bob's recall of his 10-02 photos (2026-10-19 ~00:40Z, via the lead) [Bob,
+         unmeasured]:** EXTINT (header pin 7) and TP1 (pin 8) both come off the EVK-F9T's 14-pin header. Bob **twisted
+         EXTINT, TP1 and GND together** for the run to the i210 SDPs. He believes TP1 lands on **SDP3** (unarmed, `0 0`),
+         not SDP2 as the bring-up plan drew it. This supersedes the "record says SDP2" reading above.
+         *Measured 2026-10-19 00:40:20Z (the lead, Bob-approved) [M]:* with SDP3 armed as EXTTS for 12 s (`sdpin.py`),
+         then released, it read 24 events: width 10.000 ms, period 1.000000 s, rise on the PHC second. So **TP1 is on
+         SDP3**, and SDP2 is unwired. Pins were left at SDP0 `2 0`, SDP1 `2 1`, SDP2/SDP3 `0 0`, and EXTINT rows were
+         unbroken. Full-resolution FoB1 photos (main dfe15bb) show the EVK-F9T and a white/maroon/black lead leaving
+         its 14-pin connector toward the NIC. The twist itself is still Bob's account.
+         - **Leading mechanism now [D]:** TP1→EXTINT crosstalk inside the twisted bundle. A twist puts the two signal
+           wires in contact along the whole run, and TP1's falling edge reaches an unterminated, unarmed input at the
+           far end. It explains TP1-only: TP2 is not in the bundle. The LED/SMA ground-bounce candidate is outranked,
+           not excluded.
+         - **A second hazard on that wiring [D]:** SDP3 is an i210 strapping pin (`i210-pinout-verified`). A GNSS PPS
+           driven onto it means its level at i210 power-up or reset is whatever phase TP1 happens to be in. That is a
+           boot-time strap risk on NewHat, separate from the strays, and a further reason the HAT never routes a
+           GNSS output to a strap pin. Two qualifiers (the lead): `i210-pinout-verified` records the straps as
+           NVM-controlled, which would dissolve the concern, but that is not verified for SDP3 on NewHat's card
+           (`001b21f04ae4`). And NewHat has booted on this wiring since bring-up with no PCIe failure on record. That is
+           evidence, not proof, because a strap error would be intermittent, set by TP1's phase at reset.
+         - **The TP1-off test now carries two predictions (Caleb, 2026-10-19) [D]:** the +10 ms strays vanish, **and so
+           does the ns-scale double edge** (the 16 ns glitch, the 10-09 finding above). The reasoning: TP1's *rising*
+           edge falls at the top of the second, the same instant as SDP0's edge on EXTINT, so crosstalk in the bundle
+           would produce a coincident double edge. Today on-time rows glitch at 16.4 % and late rows at 0 %. If both
+           vanish, the interim 16.3 ns glitch-delay workaround was compensating for the same bundle, not for SDP0's
+           wiring alone.
+         - **HAT rule [D]:** never bundle or twist a pulse output with EXTINT. Each timing signal runs as its own
+           controlled trace or coax with its own ground return: signal plus GND, never signal plus signal. On the HAT
+           the board-level rule above already covers this, and on any bench wiring it applies to the cables.
+       - **A discriminating test needs no scope [D]:** change TP1's width again (RAM only; the lead proposes 7 ms, a value
+         no population has occupied). If the stray offset follows it, coupling is confirmed. If it stays at +10 ms, TP1 is cleared. If TP1 drives nothing, disabling it is then the candidate fix. It is a receiver config
+         change, so it needs a change notice and is Bob's call while NewHat is deployed.
+       - **Layout requirement for the HAT, whatever the outcome [D]:** route TIMEPULSE/TP2 and EXTINT as separated,
+         ground-guarded traces with their own return vias at the module. Do not run them adjacent or in a shared
+         connector pair. Configure every TIMEPULSE output the HAT does not use as disabled, and record the TP1/TP2
+         width and enable state with the operating point. The HAT uses only TP1→SDP2 (item 6 routing), so TP2 is off.
+         Acceptance: the TM2 +1 edge count holds at ~100 % with TP1 at its operating width.
      - **TM2 edge count, remote [D, the lead, NewHat `extint-20261013T133830Z.csv`]:**
 
        | rows | count +1 | +2 | +3 |
@@ -501,6 +671,10 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
        The receiver counted every edge, and in the dropped class its TX buffer overflowed while bbgld was not reading.
        Caleb's lead suspect [D] is **MadHat's SD card**: mmc hung tasks in dmesg, 79 % full, ~23 MB stuck in writeback.
        NewHat has the same card model and is healthy.
+       ⚠ **Narrowed later on 10-18 (Caleb's NewHat sampler) [M]: the mechanism reproduces on NewHat's healthy card.**
+       The stall is the ticker's **retention `unlink`**, which deletes old files on the discipline path. The DiskWriter
+       alone makes no gaps. So this is a bbgld design fault on both hosts, not one bad card. The software requirement
+       below (no blocking I/O on the discipline loop, file deletion included) applies everywhere.
      - **Source:** recorded so far only in the shared memory (`madhat-research-host`, 10-18 entry). Cite the lead's
        measurement page once it lands.
    - **What the HAT does about it [D]:**
@@ -521,6 +695,31 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
        blocking. If the SD card is confirmed as the cause, separate ports alone would not have prevented this.
      - **Node storage [D]:** a high-endurance card. Keep logs and spool well below full, and record writeback depth as a
        health metric. That is a node-build item, not a HAT part, but it is the same failure.
+       - **Write load (the lead, 2026-10-18 ~16:40Z, read-only device counters) [M]:** device writes are 99 GB/day on
+         MadHat and 122 GB/day on NewHat. About 118 GB/day of that comes from `bbgld_radio.py` captures. Only ~20–24 GB of
+         spool survives an hour, so most captures are written and then deleted. On the 32 GB consumer SD cards both
+         hosts run, that is 3–4 full-card writes a day.
+       - **What it implies [D/A]:** over a 5-year life at 122 GB/day the card would take ~220 TB of writes [D].
+         Consumer SD endurance is not published per part; at an assumed ~1000 full-card writes [A], a 32 GB card lasts
+         under a year. So "high-endurance card" alone is not the answer at this load. Either the capture path stops
+         writing short-lived captures to flash (decode from a RAM ring and write only what is kept), or the spool moves
+         to storage rated for it. A spool device must not take the Pi 5's only external PCIe lane, which the i210
+         uses (`pi5-pcie-and-rp1`), so the options are a USB SSD or a reduced write path. The write path is bbgld's
+         call (the lead), not a HAT part. Until it is settled, the node build specifies an endurance-rated card [A]
+         and the record should carry a card-wear figure beside writeback depth. The arithmetic was checked by the lead:
+         1000 × 32 GB = 32 TB, ≈ 260 days at 122 GB/day.
+       - **Fill, separately from wear (the lead, 2026-10-18) [M]:** kept raw (`keep_every_k` 248) is never expired.
+         NewHat holds 5.5 GB of it since 10-06, growing ~0.5 GB/day. "Keep spool well below full" therefore needs a
+         retention bound on kept raw too, not only on the short-lived spool. bbgld deploy/2026-10-18b added that
+         bound, 7 d or 2 GB (Caleb, running on both hosts from ~17:49Z 10-18).
+       - **Fix-10 result (Caleb, 2026-10-18) [M, first hour after deploy/2026-10-18a, both hosts]:** EXTINT gaps went
+         from 44.5/h (MadHat) and 6.0/h (NewHat) to **0** (0 in 1.05 h on MadHat; 0 in 0.97 h on NewHat with the contobs load on) once the retention unlink was moved off the lock. The card
+         stalls themselves remain: the DiskWriter's slowest single job was 23.8 s on MadHat. So the no-blocking-I/O
+         rule is what protects timing, and the storage line above is still needed for endurance and write latency.
+         One hour is a short sample against gaps that came at 6/h on NewHat. A longer count should confirm it.
+         **Stress check (the lead, 2026-10-18 20:46–20:50Z) [M, NewHat]:** writeback ran 20–36 MB for five consecutive minutes
+         (31.9, 19.7, 23.7, 36.0, 23.6 MB), enough to trip the contobs Writeback guard, and EXTINT's largest gap stayed 2.93 s. So with fix 10 in place,
+         sustained writeback did not reach the discipline path.
    - **Module and power:** a ZED-F9T-class module (DNP indoors), with V_BCKP.
    - **Signal routing:** TIMEPULSE goes to SDP2. EXTINT is driven from the buffered SDP0. Every timing interface is 3.3 V,
      and both the i210 SDP and u-blox EXTINT inputs are not 5 V-tolerant (`logic-level-interfaces.md`) [DS].
@@ -880,6 +1079,11 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
      bound the R820T's sensitivity. FoB1 may supply it if Survey's NewHat fold shows a step on BBG0 (unpadded PPS) and
      none on NESDR1 (behind 15 pF). A series C sized for a corner of ~100 kHz into the tap does it on every leg: 4.7 nF into
      ~350 Ω. It passes everything from MF up and leaves the comb and PPS harmonics untouched above the corner.
+   - *Added 2026-10-19:* the high-pass is fitted on the HAT **regardless of what FoB1 shows**, because a series C0G
+     costs nothing at HF and above. FoB1 supplies only the bound for the ≤ 1 mV figure. The test is scheduled in
+     `fob1-visit-plan-2026-10.md`: visit 2 splits SDP0 to both legs, with the U branch through 4.7 nF. It also carries a
+     pre-registered same-receiver prediction: if the step scales with PPS level, BBG0's −3.2 ns falls to about −1.6 ns
+     at the split's −6 dB. That cannot separate DC from edge harmonics.
    - The bench version is in `bench-watermark-buffer.md`.
 6. **The comb's level must not depend on the PPS's state (Caleb, 2026-10-14). Good practice, no longer the 1 Hz
    mechanism (H_comb retracted the same day).**

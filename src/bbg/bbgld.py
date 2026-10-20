@@ -153,6 +153,13 @@ def _disk(fn):
     else: DISKW[0].put(fn)
 
 
+def _unlink_expired(paths):
+    for path in paths:
+        try: os.unlink(path)
+        except FileNotFoundError: pass
+        except Exception as e: log(f"retention: {path}: {e}")
+
+
 class Checkpoint:
     """KF + servo + phase state on disk, written atomically, so bbgld restarts without losing what it learned.
     The PHC merely coasts on its last adj during the gap (measured 2026-10-03: ~330 ns over a 47 s hold)."""
@@ -246,6 +253,18 @@ DEFAULT_POLICY = {
     "revoke_grace_s": 3.0,
     "lessee_register_s": 10.0,                    # a wrapper lease (bbgldctl lease) must register its pid within this
     "production": True,
+    # KEPT RAW CAP (Bob, 2026-10-18): keep=true raw (keep_every_k samples, requests) used to stay forever -- NewHat held 5.5 GB
+    # over 10-06..10-17 and one slice of it was ever read.  The spool sweep drops kept raw older than kept_raw_max_days, then
+    # the OLDEST kept raw while the total exceeds kept_raw_max_gb; whichever bites first.  Sidecars always stay (they are the
+    # record).  A run that needs its raw longer raises these in host policy; null disables that limit.
+    "kept_raw_max_days": 7.0,
+    "kept_raw_max_gb": 2.0,
+    # ...and BOUNDED PER PASS (lead's review): a first pass on NewHat would unlink ~4 GB in one DiskWriter job, the card-stall
+    # shape of item 9.  At most this many MB or files per pass, whichever first; a backlog drains over successive sweeps
+    # (every sweep while one remains, else every kept_raw_every_s).
+    "kept_raw_pass_max_mb": 300.0,
+    "kept_raw_pass_max_files": 50,
+    "kept_raw_every_s": 600.0,
 }
 
 
@@ -1286,20 +1305,18 @@ class RadioManager:
                     self._send_seq(r, r["run"])
                 else:
                     self._send_capture(r, r["run"])
-            # retention: non-keep raw expires, sidecars stay
-            keep = []
-            for exp, path in self.retain:
-                if now >= exp:
-                    try: os.unlink(path)
-                    except FileNotFoundError: pass
-                    except Exception as e: log(f"retention: {path}: {e}")
-                else: keep.append((exp, path))
-            self.retain = keep
+            # retention: non-keep raw expires, sidecars stay.  The list is pruned here; the UNLINKS go to the DiskWriter, outside
+            # this lock (item 9, 2026-10-18, measured on MadHat and NewHat): an inline os.unlink of a 41 MB file blocked in
+            # ext4/jbd2 with _lock held, the TIM-TM2 reader's snapshot_all() then waited on _lock, stopped reading serial, and
+            # the u-blox dropped EXTINT rows.  docs/measurements/2026-10-18-madhat-extint-gaps-are-a-retention-unlink-stall.md
+            expired = [p for e, p in self.retain if now >= e]
+            self.retain = [(e, p) for e, p in self.retain if now < e]
             if now >= self._next_sweep:
                 # on the DiskWriter, never this thread (lessons §16): the first sweep on MadHat, 1,109 files / 5.3 GB inline,
                 # held the ticker long enough for a 1 s 'EXTINT lost' -> HOLDOVER on both hosts (2026-10-07 15:53Z)
                 self._next_sweep = now + 60.0; _disk(lambda t=now: self.sweep_spool(t))
             while self.acct and self.acct[0][0] < now - 3600: self.acct.popleft()
+        if expired: _disk(lambda ps=expired: _unlink_expired(ps))     # after the lock, so even the synchronous path is outside it
 
     def sweep_spool(self, now=None):
         """Retention FROM DISK, so it survives a restart (2026-10-07, measured on MadHat): the expiry list lives only in
@@ -1316,8 +1333,56 @@ class RadioManager:
             except (OSError, ValueError):
                 continue
         if n: log(f"retention sweep: removed {n} expired non-keep raw files ({b/1e6:.0f} MB)")
+        if now >= getattr(self, "_next_kept", 0.0):
+            self.kept_pass(now); kl = self.kept_last
+            pol = EXEC[0].policy if EXEC[0] else DEFAULT_POLICY
+            self._next_kept = now + (0.0 if kl.get("backlog_bytes") else float(pol.get("kept_raw_every_s") or 600.0))
         self.budget_pass(now)
         return n, b
+
+    def kept_pass(self, now=None, policy=None):
+        """KEPT RAW CAP (Bob, 2026-10-18; see DEFAULT_POLICY): delete keep=true raw older than kept_raw_max_days, then the
+        oldest kept raw while their total exceeds kept_raw_max_gb.  Only a .iq whose own sidecar says keep: true is
+        considered; a file without a readable sidecar, every non-keep file (the TTL sweep's) and every sidecar stay."""
+        now = time.time() if now is None else now
+        pol = policy if policy is not None else (EXEC[0].policy if EXEC[0] else DEFAULT_POLICY)
+        max_d, max_gb = pol.get("kept_raw_max_days"), pol.get("kept_raw_max_gb")
+        cap_b = float(pol.get("kept_raw_pass_max_mb") or float("inf")) * 1e6; cap_n = pol.get("kept_raw_pass_max_files") or float("inf")
+        self.kept_last = {"t": now, "removed_age": 0, "removed_size": 0, "bytes": 0, "kept_bytes": None, "backlog_bytes": 0}
+        if not max_d and not max_gb: return 0, 0
+        kept = []
+        for iq in glob.glob(os.path.join(self.spool, "*", "*.iq")):
+            try:
+                with open(iq[:-2] + "json") as f:
+                    if json.load(f).get("keep") is not True: continue
+                kept.append((os.path.getmtime(iq), iq, os.path.getsize(iq)))
+            except (OSError, ValueError):
+                continue
+        kept.sort(); total = sum(sz for _, _, sz in kept); n_age = n_size = b = 0
+        # the files due, oldest first: past the age limit, then oldest while over the size limit
+        due = []; rest = total
+        for mt, iq, sz in kept:
+            aged = max_d and now - mt > float(max_d) * 86400
+            if aged or (max_gb and rest > float(max_gb) * 1e9):
+                due.append((iq, sz, bool(aged))); rest -= sz
+            else: break
+        backlog = 0; full = False
+        for iq, sz, aged in due:
+            # once full, the rest wait (strictly oldest first); the FIRST file of a pass always goes, or one file larger than the
+            # pass cap would sit at the head forever and wedge the whole queue behind it (lead's review)
+            full = full or (n_age + n_size > 0 and (n_age + n_size >= cap_n or b + sz > cap_b))
+            if full:
+                backlog += sz; continue
+            try:
+                os.unlink(iq); b += sz; total -= sz
+                if aged: n_age += 1
+                else: n_size += 1
+            except OSError: pass
+        if n_age or n_size or backlog:
+            log(f"kept raw cap: removed {n_age} older than {max_d} d and {n_size} oldest over {max_gb} GB ({b/1e6:.0f} MB); "
+                f"kept raw now {total/1e9:.2f} GB" + (f"; {backlog/1e6:.0f} MB left over the cap, next sweep" if backlog else ""))
+        self.kept_last = {"t": now, "removed_age": n_age, "removed_size": n_size, "bytes": b, "kept_bytes": total, "backlog_bytes": backlog}
+        return n_age + n_size, b
 
     def budget_pass(self, now=None, statvfs=os.statvfs):
         """DISK BUDGET (Bob, 2026-10-07: 'aim for about 80 % full'): while the spool's filesystem is above budget_frac,
@@ -1643,6 +1708,13 @@ def build_queue(kf, ex):
 
 def snapshot_all(kf, ex, obs_server, steering, hsd, rank, src):
     now = time.time()
+    # The manager's snapshots take its _lock, so they are taken BEFORE LOCK, never under it (item 9, 2026-10-18): this runs on
+    # the TIM-TM2 reader, and holding LOCK while waiting on a _lock that the ticker held through a slow unlink stalled the
+    # reader AND every other LOCK user.  The manager state may be a moment older than the KF state beside it; nothing pairs them.
+    mgr = MANAGER[0]; msnap = None
+    if mgr is not None:
+        msnap = {"radios": mgr.snapshot_radios(), "schedule": mgr.snapshot_schedule(),
+                 "accounting": mgr.snapshot_accounting(), "radio_events": list(mgr.events)[-12:]}
     with LOCK:
         STATE["t"] = now
         STATE["source"] = src
@@ -1674,9 +1746,7 @@ def snapshot_all(kf, ex, obs_server, steering, hsd, rank, src):
             age = now - h["received"]; stale = age > float(h.get("max_age_s", 900))
             hl.append({**h, "key": k, "age_s": age, "stale": stale, "state": "STALE" if stale else ("OK" if h.get("ok") else "FAIL")})
         STATE["health"] = sorted(hl, key=lambda x: x["key"])
-        if MANAGER[0] is not None:
-            STATE["radios"] = MANAGER[0].snapshot_radios(); STATE["schedule"] = MANAGER[0].snapshot_schedule()
-            STATE["accounting"] = MANAGER[0].snapshot_accounting(); STATE["radio_events"] = list(MANAGER[0].events)[-12:]
+        if msnap is not None: STATE.update(msnap)
         if steering is not None:
             STATE["steer"].update({"enabled": True, "applied_ppb": steering.applied,
                                    "mode": "steering" if ex.may_steer() else "holding integral"})
@@ -3508,6 +3578,43 @@ def _selftest_spool_sweep():
     print(f"  SB. disk budget 80 %: removed the {nb} OLDEST raw (keep samples included) until under; newest kept; sidecars kept   PASS")
 
 
+def _selftest_kept_cap():
+    """KEPT RAW CAP (Bob, 2026-10-18).  Temp spool: kept raw at 10, 8, 3, 2, 1 d and 1 h, 100 B each, plus a non-keep and a
+    sidecar-less file.  Age 7 d removes the two oldest kept; a 250 B size cap then removes the oldest survivors until
+    <= 250 B.  Non-keep, sidecar-less and every sidecar stay; both limits null removes nothing."""
+    import tempfile
+    d = tempfile.mkdtemp(); day = os.path.join(d, "20261018"); os.makedirs(day)
+    def mk(name, keep, age):
+        iq = os.path.join(day, name + ".iq"); open(iq, "wb").write(b"x" * 100)
+        if keep is not None: json.dump({"keep": keep, "iq": iq}, open(iq[:-2] + "json", "w"))
+        t = time.time() - age; os.utime(iq, (t, t)); return iq
+    ks = [mk(f"k{i}", True, a * 86400) for i, a in enumerate((10, 8, 3, 2, 1, 1 / 24))]
+    nk = mk("n", False, 20 * 86400); ns = mk("s", None, 20 * 86400)
+    m = RadioManager.__new__(RadioManager); m.spool = d
+    assert m.kept_pass(policy={"kept_raw_max_days": None, "kept_raw_max_gb": None}) == (0, 0)
+    n, b = m.kept_pass(policy={"kept_raw_max_days": 7.0, "kept_raw_max_gb": None})
+    left = sorted(os.path.basename(p) for p in glob.glob(os.path.join(day, "*.iq")))
+    assert n == 2 and left == ["k2.iq", "k3.iq", "k4.iq", "k5.iq", "n.iq", "s.iq"], (n, left)
+    n, b = m.kept_pass(policy={"kept_raw_max_days": 7.0, "kept_raw_max_gb": 250e-9})
+    left = sorted(os.path.basename(p) for p in glob.glob(os.path.join(day, "*.iq")))
+    assert n == 2 and left == ["k4.iq", "k5.iq", "n.iq", "s.iq"] and m.kept_last["kept_bytes"] == 200, (n, left, m.kept_last)
+    assert all(os.path.exists(p[:-2] + "json") for p in ks + [nk]), "sidecars must survive their raw"
+    # DRAIN CAP: 5 more kept files all over a 0-byte cap, at most 2 files per pass -> 2, 2, then the rest, backlog visible
+    ds = [mk(f"d{i}", True, (9 + i) * 86400) for i in range(5)]
+    pol = {"kept_raw_max_days": 7.0, "kept_raw_max_gb": 250e-9, "kept_raw_pass_max_files": 2, "kept_raw_pass_max_mb": 1.0}
+    got = []
+    for _ in range(4):
+        got.append((m.kept_pass(policy=pol)[0], m.kept_last["backlog_bytes"]))
+    assert got[:3] == [(2, 300), (2, 100), (1, 0)] and got[3][0] == 0 and not any(os.path.exists(p) for p in ds), got
+    assert {os.path.basename(p) for p in glob.glob(os.path.join(day, "*.iq"))} == {"k4.iq", "k5.iq", "n.iq", "s.iq"}
+    # ONE FILE LARGER THAN THE PASS CAP: a 2 MB kept file under a 1 MB cap goes in one pass, backlog 0 (it must not wedge)
+    big = mk("big", True, 30 * 86400); open(big, "wb").write(b"x" * 2_000_000); t = time.time() - 30 * 86400; os.utime(big, (t, t))
+    n, _ = m.kept_pass(policy=pol)
+    assert n == 1 and not os.path.exists(big) and m.kept_last["backlog_bytes"] == 0, (n, m.kept_last)
+    print("  KC. kept raw cap: 7 d removes the 2 oldest kept; a 250 B cap then the oldest until under; non-keep, "
+          "sidecar-less and every sidecar kept; both null = no-op; a 2-file pass cap drains 5 over 3 passes; one file over the pass cap still goes   PASS")
+
+
 def _selftest_disk_off_timing_path():
     """MadHat 2026-10-07, profiled: every EXTINT stall was the reader blocked in EXTLOG.flush() behind SD writeback of the
     spool.  Make the disk SLOW on purpose (each flush takes 1.5 s) and require the sample path to stay fast; then prove the
@@ -3537,6 +3644,50 @@ def _selftest_disk_off_timing_path():
         with LOCK: STATE["loop"].clear(); STATE["loop"].update(saved_loop)
     print(f"  DW. disk off the timing path: with every flush taking 1.5 s the sample path takes {worst*1e3:.0f} ms and all 4 "
           f"lines land in order; the synchronous path takes {sync:.1f} s   PASS")
+
+
+def _selftest_retention_off_lock():
+    """Item 9 (2026-10-18, MadHat + NewHat): the ticker's inline retention os.unlink blocked in ext4/jbd2 with the manager's
+    _lock held; the TIM-TM2 reader, inside LOCK, waited on _lock in snapshot_all() and the u-blox dropped EXTINT rows.
+    Make one unlink take 1.5 s and require (1) tick() to return fast with _lock free while the DiskWriter does the unlink, and
+    (2) LOCK to stay free while snapshot_all() waits on a _lock someone else holds.  Run against the pre-fix code, both fail."""
+    import tempfile, copy
+    from bbgkf import BBGKalman as _K, Arm as _A
+    class _Sched:
+        items = {}
+        def reload(self): pass
+    d = tempfile.mkdtemp(); iq = os.path.join(d, "x.iq"); open(iq, "wb").write(b"x")
+    real_unlink = os.unlink; who = []
+    def slow_unlink(path, *a, **k):
+        if str(path).startswith(d): who.append(threading.current_thread().name); time.sleep(1.5)
+        return real_unlink(path, *a, **k)
+    saved = (DISKW[0], MANAGER[0], EXEC[0], KF[0]); saved_state = copy.deepcopy(STATE)
+    try:
+        os.unlink = slow_unlink; DISKW[0] = DiskWriter()
+        m = RadioManager([], d, _Sched(), registry={}); m.retain = [(0.0, iq)]; m._next_sweep = float("inf")
+        t0 = time.time(); m.tick(now=1000.0); dt_tick = time.time() - t0
+        time.sleep(0.2); t0 = time.time(); m.snapshot_schedule(); dt_lock = time.time() - t0
+        for _ in range(50):
+            if not os.path.exists(iq): break
+            time.sleep(0.1)
+        assert dt_tick < 0.2 and dt_lock < 0.2 and m.retain == [] and not os.path.exists(iq) and who == ["diskwriter"], \
+            (dt_tick, dt_lock, m.retain, who)
+        # (2) the ticker holds _lock for 1.5 s; snapshot_all on another thread must not hold LOCK while it waits
+        MANAGER[0] = m; EXEC[0] = None; kf = _K([_A("extint", 15.0, bias=False)]); ex = Executive(None)
+        held = threading.Event()
+        def hold():
+            with m._lock: held.set(); time.sleep(1.5)
+        th = threading.Thread(target=hold); th.start(); held.wait()
+        ts = threading.Thread(target=snapshot_all, args=(kf, ex, None, None, float("nan"), [], "selftest")); ts.start()
+        time.sleep(0.1); t0 = time.time()
+        with LOCK: pass
+        dt_LOCK = time.time() - t0; th.join(); ts.join()
+        assert dt_LOCK < 0.2 and "schedule" in STATE, dt_LOCK
+    finally:
+        os.unlink = real_unlink; DISKW[0], MANAGER[0], EXEC[0], KF[0] = saved
+        with LOCK: STATE.clear(); STATE.update(saved_state)
+    print(f"  RL. retention off the lock: with one unlink taking 1.5 s, tick() returns in {dt_tick*1e3:.0f} ms, _lock is free "
+          f"({dt_lock*1e3:.0f} ms), the DiskWriter unlinks; LOCK stays free ({dt_LOCK*1e3:.0f} ms) while snapshot_all waits on _lock   PASS")
 
 
 def _selftest_gain_change_restore():
@@ -3845,7 +3996,9 @@ def _selftest():
     _selftest_extint_glitch()
     _selftest_bands_override()
     _selftest_spool_sweep()
+    _selftest_kept_cap()
     _selftest_disk_off_timing_path()
+    _selftest_retention_off_lock()
     _selftest_gain_change_restore()
     _selftest_tm2_latency()
     _selftest_wholeloop_slew()
