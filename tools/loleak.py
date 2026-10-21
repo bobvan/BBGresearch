@@ -103,15 +103,16 @@ with radio("caleb-loleak", f"LO-leak watch for a neighbour at {args.neighbour_fc
 if x is None:
     sys.exit(f"loleak: short capture {rep}")
 f_bb = f_lo - fc_rb
+adc_peak = float(np.max(np.abs(x))); clip_frac = float(np.mean((np.abs(x.real) > 0.99) | (np.abs(x.imag) > 0.99)))   # the headroom, PERSISTED
 r = slices(x, args.rate, f_bb, args.search, args.slice)
 t0_est = t_ret - nsamp / args.rate                                  # first-sample host time, estimated from the return
 np.save(base + "-nb.npy", narrowband(x, args.rate, f_bb))
 meta = dict(tool="loleak.py", serial=args.serial, input=args.input, neighbour_fc_hz=args.neighbour_fc, if_hz=args.if_hz,
             f_lo_pred_hz=f_lo, fc_req_hz=fc, fc_readback_hz=fc_rb, f_pred_baseband_hz=f_bb, gain_db=args.gain, rate=args.rate,
-            xtal_hz=xtal, conditions=cond, t_call=t_call, t_return=t_ret, t0_est=t0_est, capture=rep, slice_s=args.slice,
+            xtal_hz=xtal, conditions=cond, adc_peak=adc_peak, clip_frac=clip_frac, t_call=t_call, t_return=t_ret, t0_est=t0_est, capture=rep, slice_s=args.slice,
             search_hz=args.search, nb_decimation=128,
             slices=[dict(t=round(t0_est + (i + 0.5) * args.slice, 3), df_hz=round(a, 1), db=round(b, 2)) for i, (a, b) in enumerate(r)])
 json.dump(meta, open(base + ".json", "w"), indent=1)
 db = np.array([b for _, b in r])
-print(f"{base}.json  clean={rep['clean']}  slices {len(r)}  peak dB over window median: median {np.median(db):.1f}, "
+print(f"{base}.json  clean={rep['clean']}  adc_peak {adc_peak:.3f}  clip {clip_frac:.2e}  slices {len(r)}  peak dB over window median: median {np.median(db):.1f}, "
       f"p90 {np.percentile(db, 90):.1f}, max {db.max():.1f}")
