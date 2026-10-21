@@ -40,7 +40,8 @@ import numpy as np
 
 
 def slices(x, fs, f_pred_bb, search, sl):
-    """Per slice: (peak Hz relative to the prediction, peak dB over the window median)."""
+    """Per slice: (peak Hz relative to the prediction, peak dB over the window median, the window median in dBFS per bin).
+    The median is RECORDED because a dwell inside a fade lowers it and inflates 'dB over median' (Survey, 2026-10-21)."""
     n = int(round(sl * fs)); out = []
     w = np.hanning(n).astype(np.float32)
     fr = np.fft.fftfreq(n, 1 / fs)
@@ -48,7 +49,8 @@ def slices(x, fs, f_pred_bb, search, sl):
     for i in range(x.size // n):
         P = np.abs(np.fft.fft(x[i * n:(i + 1) * n] * w)) ** 2
         Pk = P[k]; j = int(np.argmax(Pk))
-        out.append((float(fr[k][j] - f_pred_bb), float(10 * np.log10(Pk[j] / np.median(Pk)))))
+        med = np.median(Pk)
+        out.append((float(fr[k][j] - f_pred_bb), float(10 * np.log10(Pk[j] / med)), float(10 * np.log10(med / (n / 2) ** 2 + 1e-30))))
     return out
 
 
@@ -68,7 +70,7 @@ def _selftest():
     on = (t % 4.0) < 2.0                                            # the neighbour dwells 2 s of every 4
     x += (on * 0.002 * np.exp(2j * np.pi * f_bb * t)).astype(np.complex64)
     r = slices(x, fs, -500e3, 3000.0, sl)
-    db = np.array([v[1] for v in r]); gate = np.array([((i * sl + sl / 2) % 4.0) < 2.0 for i in range(len(r))])
+    db = np.array([v[1] for v in r]); assert all(np.isfinite(v[2]) for v in r); gate = np.array([((i * sl + sl / 2) % 4.0) < 2.0 for i in range(len(r))])
     assert db[gate].min() > db[~gate].max() + 6, (db[gate], db[~gate])          # the GATED line separates
     assert all(abs(v[0] - 417.0) < 5 for v, g in zip(r, gate) if g), r          # and sits where it was put
     nb = narrowband(x, fs, -500e3); assert nb.size == L // 128
@@ -111,8 +113,8 @@ meta = dict(tool="loleak.py", serial=args.serial, input=args.input, neighbour_fc
             f_lo_pred_hz=f_lo, fc_req_hz=fc, fc_readback_hz=fc_rb, f_pred_baseband_hz=f_bb, gain_db=args.gain, rate=args.rate,
             xtal_hz=xtal, conditions=cond, adc_peak=adc_peak, clip_frac=clip_frac, t_call=t_call, t_return=t_ret, t0_est=t0_est, capture=rep, slice_s=args.slice,
             search_hz=args.search, nb_decimation=128,
-            slices=[dict(t=round(t0_est + (i + 0.5) * args.slice, 3), df_hz=round(a, 1), db=round(b, 2)) for i, (a, b) in enumerate(r)])
+            slices=[dict(t=round(t0_est + (i + 0.5) * args.slice, 3), df_hz=round(a, 1), db=round(b, 2), median_dbfs=round(c, 2)) for i, (a, b, c) in enumerate(r)])
 json.dump(meta, open(base + ".json", "w"), indent=1)
-db = np.array([b for _, b in r])
+db = np.array([b for _, b, _ in r])
 print(f"{base}.json  clean={rep['clean']}  adc_peak {adc_peak:.3f}  clip {clip_frac:.2e}  slices {len(r)}  peak dB over window median: median {np.median(db):.1f}, "
       f"p90 {np.percentile(db, 90):.1f}, max {db.max():.1f}")
