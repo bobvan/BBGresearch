@@ -8,6 +8,14 @@ It applies `bench-watermark-buffer.md`, minus the buffer for now.
 
 Marks: **[DS]** datasheet, **[D]** derived, **[A]** assumed, **[M]** measured.
 
+> ⚠ **2026-10-21, MadHat's antenna feed changed (the lead's verified notice, 23:18Z) [M].** The roof **Mornixol is out
+> of service**. Between 23:11:30Z and 23:12:00Z it was replaced by "another splitter port" into the same watermark
+> combiner; the lead's intent notice named a spare CM-3424 output (DB8e), which is not verified. UHF came up by
+> **≥ +17–20 dB**, and NANO1's pn511 UHF gains were cut to 19.7 at 23:15:52Z. So every "Mornixol" in the diagrams
+> below is MadHat's feed **before 10-21 23:11Z**, and the pad advice tied to the Mornixol's 75 Ω feed needs re-checking
+> against whatever the new port is. **MadHat now has no antenna signal at VHF or below,** so it cannot host off-air
+> MF/HF/LF work until that changes.
+
 ## The recommendation in one paragraph
 
 **Build it passive on Friday: one injection-tee box per host, with no buffer.**
