@@ -71,6 +71,8 @@ residual is the same deterministic −32 Hz everywhere.
 | NANO1, MadHat, 10-04 00:04Z | +259 to +264 Hz | −0.67 ppm (pilot line, −348 Hz net) | **520.000608 MHz** |
 | BBG3, MadHat, 10-03 22:40Z | +19 to +44 Hz | not pilot-derived in that record (no pilot line); the V4's TCXO is quoted at ≈ 0.1 ppm | ≈ 520.00008 MHz **if** ε ≈ +0.1 ppm |
 
+⚠ *Sign convention:* ε in this table is the **read offset**: negative means the dongle reads an external line low. bbgld and contobs write the opposite sign, eps = −(f_meas − f_nom)/f. So NANO1's −0.67 ppm here is +0.67 ppm in bbgld's convention. That is consistent with bbgld's pn511 eps_ppb of **+527.9 ppb** at 2026-10-21 00:01Z, a 0.14 ppm move in 17 days on a 0.5 ppm TCXO.
+
 NANO1 and NESDR2 put the line at **the same true frequency to ~2 Hz, 16 days apart, on two hosts with two different
 crystals**. That is what one source both can hear predicts, and it is not what a per-host source predicts [D]. It rests
 on both pilot-line identities. BBG3 disagrees by ~530 Hz unless its ε is ≈ −1.0 ppm, which that record cannot check.
