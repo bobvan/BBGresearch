@@ -16,7 +16,7 @@ demonstrate time transfer and to settle design questions for the prototype clock
 | **No FoB1 timing product from MF, VHF or broadcast HF; the HF-epoch watermark tie IS the demo's timing path** | contobs ties at 30.048 MHz, gain 15.7, every 300 s (meta.json). WWV was not searched for at FoB1 (run9 lists only the top-2 lines per cell at 1 kHz RBW), so it is not shown absent. FM is frequency-only; VOR lines ~+10 dB at 1 kHz RBW; VHF ATSC adds nothing ch33 lacks (Survey) [M] | The L leg's 72 cm whip carries the demo's HF epochs, so it stays until a UHF watermark exists. *(Corrected 2026-10-19, Survey: the first version said no HF timing product and "no WWV detection".)* |
 | **BBG0 has the largest 1 Hz PN511 step seen**, −3.2 ns | run5 10-12 [M]. Its PPS goes in unpadded and DC-coupled; NESDR1's leg is behind 15 pF | Tests injector requirement 4, a high-pass in the PPS path (Hardy) |
 | **BBG0 is a suspect unit** | zero-sample lockouts, R820T PLL lockout 10-06, first to die on both bad nights (Survey, the lead) [M] | Bring it home, at a segment boundary, for a replacement already characterized at FoB0 |
-| **The F9T bundles TP1 with EXTINT** | TP1 measured on SDP3, 10.000 ms (the lead, 10-19 00:40Z). The +100 / +10 ms strays track TP1's width [M] | Remove TP1 if tonight's in-RAM TP1-off test confirms it |
+| **The F9T bundles TP1 with EXTINT** | TP1 measured on SDP3, 10.000 ms (the lead, 10-19 00:40Z). The +100 / +10 ms strays track TP1's width [M] | ~~Remove TP1 if tonight's in-RAM TP1-off test confirms it~~ *(10-21: the in-RAM test stopped ALL TIM-TM2, so it was reverted with nothing to score; see item 2)*. Pull the wire at visit 1, which is now itself the test |
 | **No pad at FoB1 has ever been stepped** | the L-leg 20 dB comb pad, the unpadded PPS and the U-leg 15 pF are all values from the record [M: never measured in place] | Step one pad in place before changing any value |
 
 ## Bob's questions, answered
@@ -31,15 +31,36 @@ demonstrate time transfer and to settle design questions for the prototype clock
    - ⚠ **One record conflict, Bob to resolve:** `fob1-rf-chain-configuration.md` (10-04) records "a 20 dB pad" as
      installed under the WHIP-side option. Bob's 10-18 confirmation lists only the L leg's 20 dB COMB pad. Probably
      the same pad, but say which: **is there any pad between either whip and its combiner today?**
-2. **Disconnect the TP1 wire? Yes, if tonight's test confirms it, and at the F9T end.**
+2. **Disconnect the TP1 wire? Yes, at visit 1, at the F9T end, and the pull is itself the test (amended 2026-10-21, Caleb).**
+   - ⚠ **What happened (the lead, verified 10-21 00:08–00:12Z):** `CFG-TP-TP1_ENA` 1 → 0 in RAM, ACKed and read back.
+     **TIM-TM2 then stopped entirely**: `extint-20261021T001005Z.csv` has zero rows, and bbgld logged "no TIM-TM2 in 10 s"
+     twice. It was reverted to 1 at ~00:10:47Z, and bbgld was LOCKED by 00:11:00Z. With no TM2 rows after the switch,
+     the pre-registered score below is **moot**, not negative. The struck text that follows is kept as written.
+   - **Two readings, not yet separated:** (A) the firmware ties TIM-TM2 to the timepulse configuration. The manual
+     says so in part [DS]: TM2's time source and delays are set in the **CFG-TP-\*** group (ZED-F9T Integration Manual
+     UBX-21040375 R04 §3.10.3). (B) EXTINT's edges depend electrically on the TP1 wire they are twisted with. Against
+     (B) [M, the lead]: after ~57 s unsteered, TM2's first phase read −365 ns, tracking the PHC, which a TM2 of TP1 itself
+     could not do. And no circuit is known in which a static TP1 removes SDP0's edges.
+   - **Pulling the wire with TP1 still ENABLED in config separates them at no extra cost.** (A) predicts TM2 keeps
+     flowing and the +10 ms strays stop. (B) predicts TM2 stops within ~10 s. bbgld logs "no TIM-TM2 in 10 s", which Bob
+     or an agent watches live. If TM2 stops, **reconnect at once**, which is the revert. The GNSS input is lost only for
+     the seconds that takes. Do not repeat the remote RAM-off window to settle this: it costs bbgld its GNSS input for
+     the whole window, and the pull answers the same question for free.
+   - The lead's open question, whether other UBX traffic continued during the off window, does NOT separate (A) from
+     (B). Both predict the port stays alive; that question separates only "receiver or port dead" from both.
+   - ~~Tonight, after the ch33 segment ends (10-20 00:07Z, 7:07 PM CDT), TP1 is switched off in the receiver's RAM.
+     The result is in by ~12Z 10-20 (7 AM CDT Tuesday).~~
    - Tonight, after the ch33 segment ends (10-20 00:07Z, 7:07 PM CDT), TP1 is switched off in the receiver's RAM.
      The result is in by ~12Z 10-20 (7 AM CDT Tuesday).
-   - If it is positive, remove the wire at the **EVK-F9T header, pin 8** (Hardy). Unplugging only at SDP3 leaves a
+   - Remove the wire at the **EVK-F9T header, pin 8** (Hardy). Unplugging only at SDP3 leaves a
      driven, open-ended conductor in the twisted bundle, which can still couple. Removing it at the EVK end also takes a
      driven signal off SDP3, an i210 strap pin whose NVM setting is unverified on this card.
-   - If Bob's first visit is before 7 AM CDT Tuesday, leave TP1 for visit 2.
-   - If the overnight has no late TM2 rows, the stray prediction stays unscored, and the decision rests on the glitch
-     result alone.
+   - ~~If Bob's first visit is before 7 AM CDT Tuesday, leave TP1 for visit 2.~~
+   - ~~If the overnight has no late TM2 rows, the stray prediction stays unscored, and the decision rests on the glitch
+     result alone.~~
+   - **After the pull,** score the pre-registration (newhat-measurement-host) on the post-pull rows, if TM2 is flowing:
+     late-row count, then the on-time glitch fraction (baseline 16.4 %, predicted ~0), then strays per late row (only if
+     late rows exist), then the late fraction before and after. Caleb and the lead score it blind.
 3. **Change the existing pad values? Not until one is stepped in place.**
    - Survey: leave the L leg alone while it carries the demo, since changing it breaks continuity with run5 and
      segments 1–6.
@@ -88,8 +109,8 @@ demonstrate time transfer and to settle design questions for the prototype clock
 
 | when | what | read out by |
 |---|---|---|
-| **tonight, remote** (after 10-20 00:07Z) | ch33 segment ends; TP1 off in F9T RAM (Bob approved). ⚠ RAM only: anything that power-cycles the EVK-F9T (a harness swap, a USB re-seat, a NewHat reboot) turns TP1 back on (the lead) | ~12Z 10-20: Caleb and the lead score it independently. Order: late-row count, on-time glitch, strays per late row, late fraction |
-| **visit 1** (Tuesday after 7 AM CDT, or later) | **measure in place first, each with a change notice** (list below: item 1 inside a segment, items 2–5 at a segment boundary). Then: TP1 removed at EVK pin 8 if the test was positive (note whether the F9T was power-cycled; once TP1 is pulled, its RAM state no longer matters); **15 dB antenna-side pad on the U leg** (stepped), comb **left as is (SDP1 `2 1`), NOT re-armed** (a re-arm moves the epoch under the L leg's live contobs; anything that must be re-armed waits for a segment boundary, with a notice), NESDR1 run on ch33 and ch19 | the overnight: is the UHF comb visible on NESDR1 through the night, at what contrast, and do ch19's pilot and PN511 survive the pad? |
+| **tonight, remote** (after 10-20 00:07Z) | ch33 segment ends; TP1 off in F9T RAM (Bob approved). ⚠ *DONE 10-21 00:09Z: TM2 stopped and the change was reverted; see item 2.* ⚠ RAM only: anything that power-cycles the EVK-F9T (a harness swap, a USB re-seat, a NewHat reboot) turns TP1 back on (the lead) | ~12Z 10-20: Caleb and the lead score it independently. Order: late-row count, on-time glitch, strays per late row, late fraction |
+| **visit 1** (Tuesday after 7 AM CDT, or later) | **measure in place first, each with a change notice** (list below: item 1 inside a segment, items 2–5 at a segment boundary). Then: TP1 removed at EVK pin 8 **with TP1 still enabled in config**, watching for "no TIM-TM2 in 10 s" and reconnecting at once if it appears (item 2; note whether the F9T was power-cycled); **15 dB antenna-side pad on the U leg** (stepped), comb **left as is (SDP1 `2 1`), NOT re-armed** (a re-arm moves the epoch under the L leg's live contobs; anything that must be re-armed waits for a segment boundary, with a notice), NESDR1 run on ch33 and ch19 | the overnight: is the UHF comb visible on NESDR1 through the night, at what contrast, and do ch19's pilot and PN511 survive the pad? |
 | **between visits** | ch33 contobs 24 h on the L leg, unchanged. A nightscan pass at gain floor 0.0, with full raw 1-in-40, on the padded U leg (Survey). ⚠ **This is already two concurrent radio processes on NewHat's 2 GB** (the lead): start it attended, and log contobs' worker RSS and MemAvailable beside it, because the contobs guard does not watch memory. contobs processes carry oom_score_adj 1000, so an OOM kills them before bbgld | the morning after |
 | **visit 2**, chosen from the overnight | **if the U-leg UHF comb shows:** split SDP0 to both legs (the U branch through 4.7 nF) and start NESDR1 continuous on ch19 with no retunes. That tests levers (i) and (ii) and requirement 4 together. Read U's comb contrast **before and after** the split in the same visit: PPS and comb then share U's combiner node, so U's comb level may move (the κ term, injector item 6), and that must not be mistaken for the UHF-watermark result (Hardy). **Pre-registered (Hardy):** the split halves the PPS voltage on L, LF content included. If BBG0's 1 Hz PN511 step scales with PPS level, it goes from −3.2 to about −1.6 ns; if it does not move, the PPS is not the driver on L. That does not separate DC from edge harmonics, since both scale. **If it does not:** try 20 dB, or a UHF high-pass, and defer the split. Lift TP1 if it was deferred. **The BBG0 swap waits for a later visit** (Hardy's objection, taken): it changes L's receiver, which would lose BBG0's −3.2 ns baseline and the split's same-receiver prediction. If only two visits happen, keep the split and defer the swap; BBG0 has been running, and the swap settles no design question | the next overnight, then a 24 h two-leg segment. ⚠ **Cost (Survey):** NESDR1 now retunes to 30.048 MHz every 30 s, which makes NewHat the graded comparison for the NANO1-retune hypothesis. Running it continuously on ch19 ends that, so collect what the hypothesis needs from NESDR1 before visit 2 |
 
@@ -137,7 +158,7 @@ contobs' per-tie SNR and a boundary has no ties. Items 2–5 are done at a segme
   support this resolution (the lead's earlier "third dongle" was written before the U leg was known to be free).
   - ⚠ Two continuous streams on NewHat are unmeasured [A]. contobs' worker peaks at 278 MB, and contobs processes carry
     oom_score_adj 1000 so bbgld survives an OOM. The between-visits U-leg pass is the first memory test (see the row).
-- **TP1 timing: AGREED.** Pull it at EVK pin 8 on the first visit after the test reads out positive (~12Z 10-20).
+- **TP1 timing: AGREED.** Pull it at EVK pin 8 on the first visit after the test reads out positive (~12Z 10-20). *Amended 10-21: the RAM test was moot (TM2 stopped), so pull it at visit 1 regardless, as the A/B test of item 2.*
 - **The PPS high-pass.** Hardy wants it on BBG0's L-leg PPS at visit 1. Survey wants the L leg untouched.
   - **This plan:** put the high-pass on the U leg's new branch at visit 2, which serves both views. It costs an
     unconfounded A/B on one receiver. If the cross-leg comparison shows an effect, the same-receiver A/B on L can follow.
