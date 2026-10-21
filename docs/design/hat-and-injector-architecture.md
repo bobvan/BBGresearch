@@ -621,6 +621,23 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
            would produce a coincident double edge. Today on-time rows glitch at 16.4 % and late rows at 0 %. If both
            vanish, the interim 16.3 ns glitch-delay workaround was compensating for the same bundle, not for SDP0's
            wiring alone.
+         - **Result 2026-10-21 00:09–00:11Z (the lead) [M, NewHat, EVK-F9T, TP1 disabled in RAM]: TP1 off stopped ALL
+           TIM-TM2, not just the strays.** There were 0 rows in 44 s. TP1 was reverted to ON, and bbgld was LOCKED again
+           from 00:11:00Z; it had no GNSS input from 00:09:53 to 00:10:50Z. **Neither prediction above could be scored.**
+           - **The datasheet does not explain it [DS, checked 2026-10-21]:** integration manual UBX-21040375 §3.10.3 says
+             TIM-TM2 is output when the message is enabled and an EXTINT edge occurred. It takes its time source and
+             delays from the CFG-TP-* group, but it states **no dependence on TP1 being enabled**.
+           - So the two open mechanisms are **firmware gating**, where disabling TP1 also disables the time mark
+             (undocumented), and **the bundle**. The bundle can't explain zero rows unless EXTINT itself depends on TP1,
+             which the measured −500 ms falling edge (SDP0's own 50 % duty) argues against [D].
+           - **A RAM test that separates them [D]:** keep TP1 *enabled* but set its pulse length to 0, so the pin stays
+             idle. If TIM-TM2 continues and the strays vanish, it is crosstalk. If TIM-TM2 stops, the time mark is gated
+             on TP1's output state. The exact keys disabled on 10-21 should be recorded beside it.
+           - **Physically removing TP1 at EVK pin 8** (FoB1 visit 1) keeps TP1 enabled in firmware. So it tests the
+             bundle *without* the firmware question, and is cleaner than the RAM disable was.
+           - **HAT consequence:** none for the design. On the HAT, TIMEPULSE is always enabled because it is SDP2's
+             EXTTS input, and it is never bundled with EXTINT. But **never disable TP1 to cure an EXTINT problem** on
+             this receiver family until the mechanism is known; on 10-21 it cost ~1 min of GNSS input to a LOCKED clock.
          - **HAT rule [D]:** never bundle or twist a pulse output with EXTINT. Each timing signal runs as its own
            controlled trace or coax with its own ground return: signal plus GND, never signal plus signal. On the HAT
            the board-level rule above already covers this, and on any bench wiring it applies to the cables.
@@ -758,6 +775,13 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
            - **Design rule:** a co-resident writer's disk floor must sit below the daemon's budget line, measured the
              way the daemon measures it. Absolute free GB is not enough. The lead's fix stops contobs at used ≥ 0.78,
              in bbgld's measure.
+           - **Fired live (the lead, 2026-10-21) [M, NewHat]:** v7 (main 6c8d298) was deployed at the 00:08Z boundary.
+             Its first segment stopped after 7 s on "used 78.53 % >= 78 %", standing_stop came at 00:12:00Z, and contobs
+             is **not running**. The disk was at 78.5 % at 00:12Z, by bbgld's measure. The five 10-18 segments
+             (531 MB) had been deleted at 18:58Z (Bob), but the old segment's own writes until 00:08Z used up that
+             margin. **On this ~28 GB card a standing contobs run has at most ~1 day of room whatever is deleted,** so
+             the storage line above (USB SSD or a reduced write path) is what a standing run on a production clock
+             needs.
          - **Guard artifact (the lead):** ~45 minutes show max_gap 2.5–9.5 s with gaps_gt2p5 = 0. That is the guard's
            open-tail term, the CSV flush lag from the newest row to the minute's end, not missing edges. It feeds the
            30 s stop rule, so judge it separately from interior gaps if the Writeback stop rule is ever re-armed.
