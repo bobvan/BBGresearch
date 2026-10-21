@@ -630,9 +630,17 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
            - So the two open mechanisms are **firmware gating**, where disabling TP1 also disables the time mark
              (undocumented), and **the bundle**. The bundle can't explain zero rows unless EXTINT itself depends on TP1,
              which the measured −500 ms falling edge (SDP0's own 50 % duty) argues against [D].
-           - **A RAM test that separates them [D]:** keep TP1 *enabled* but set its pulse length to 0, so the pin stays
+           - ~~**A RAM test that separates them [D]:** keep TP1 *enabled* but set its pulse length to 0, so the pin stays
              idle. If TIM-TM2 continues and the strays vanish, it is crosstalk. If TIM-TM2 stops, the time mark is gated
-             on TP1's output state. The exact keys disabled on 10-21 should be recorded beside it.
+             on TP1's output state. The exact keys disabled on 10-21 should be recorded beside it.~~
+             *Narrowed 2026-10-21 (the lead):* LEN = 0 with ENA = 1 separates only "gated on the **ENA config**" from
+             "gated on TP1's **output edges**". It cannot separate firmware that watches its own output from the
+             electrical bundle, because both go quiet when the pin idles. So it is an optional pre-visit step at most.
+             **Only the pin-8 wire pull isolates the electrical path:** TP1 stays enabled and toggling, with the wire
+             disconnected.
+           - **The keys written on 10-21 (the lead) [M]:** only `CFG-TP-TP1_ENA` (0x10050007), RAM layer. It went 1 → 0 at
+             ~00:09:55–57Z and back at ~00:10:45–47Z, both ACKed. LEN_TP1 = LEN_LOCK_TP1 = 10000 µs and PERIOD_TP1 = 1 s
+             read the same in all four VALGETs.
            - **Physically removing TP1 at EVK pin 8** (FoB1 visit 1) keeps TP1 enabled in firmware. So it tests the
              bundle *without* the firmware question, and is cleaner than the RAM disable was.
            - **HAT consequence:** none for the design. On the HAT, TIMEPULSE is always enabled because it is SDP2's
