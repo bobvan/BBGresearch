@@ -93,6 +93,14 @@ matter to a CW-sensitive measurement in that channel.
   - the ch22 pilot read +55.3 against +57.9 dB, within the daytime sd.
   Both readings are before the re-aim.
 
+## Not covered: BBG2 on the same path (added 2026-10-22)
+
+From 04:32Z 10-22, **BBG2** streams continuously behind the same out 2, for contobs v7 ch33, at one fixed tune with 300 s HF
+epochs. Its LO sits ~3.57 MHz above its ch33 tune, inside ch33 at BBG1, and it is **always on**. So there is no dwell gate.
+This test measured NANO1 only. The path loss it bounds is the same for BBG2, which shares Wilkinson #1, the combiner and the
+feedline, but a continuous LO needs a different control: BBG2 off, or retuned. Until that is run, treat a fixed CW line in
+BBG1's ch33 near BBG2's LO as **suspect**, not as off-air.
+
 ## A slip worth recording
 
 The first printing of the repeat's table gave the maximum's offset from the **last file's** search window for every row, which
