@@ -787,11 +787,19 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
              Its first segment stopped after 7 s on "used 78.53 % >= 78 %", standing_stop came at 00:12:00Z, and contobs
              is **not running**. The disk was at 78.5 % at 00:12Z, by bbgld's measure. The five 10-18 segments
              (531 MB) had been deleted at 18:58Z (Bob), but the old segment's own writes until 00:08Z used up that
-             margin. **On this ~28 GB card a standing contobs run has at most ~1 day of room whatever is deleted,** so
+             margin. ~~**On this ~28 GB card a standing contobs run has at most ~1 day of room whatever is deleted,** so
              the storage line above (USB SSD or a reduced write path) is what a standing run on a production clock
-             needs.
+             needs.~~ *Corrected 2026-10-22:* "whatever is deleted" was wrong. I counted only the 10-19 segment and
+             overlooked run5, ~5.9 GB per host. The storage line's conclusion stands: a standing run's room is set
+             by how much research data is kept on the clock's own card, and that does not scale.
            - **MadHat too (the lead, 2026-10-21 23:18Z) [M]:** 79.04 % by bbgld's measure, so v7 cannot start there
              either. On both hosts most of the disk is run5 (~5.9 GB each); archive-then-delete is Bob's call.
+           - **Space freed (the lead, verified 2026-10-22 04:31–04:33Z, Bob-approved) [M]:**
+             - run5 was archived to gt, sha256-matched per file, and deleted from both hosts at 04:31:32Z.
+             - Both disks are now ~59 % used by bbgld's measure (MadHat 58.98 %, NewHat 58.87 %), ~12.6 GB free each.
+             - contobs v7 is running on both, ch33: NewHat on BBG0, and MadHat on BBG2 via CM-3424 out 2.
+             - **Room to the 0.78 floor:** ~19 % of the ~30.6 GB filesystem ≈ 5.9 GB, which is ~3.7 d at 66 MB/h, less
+               whatever the bbgld spool adds [D].
          - **Guard artifact (the lead):** ~45 minutes show max_gap 2.5–9.5 s with gaps_gt2p5 = 0. That is the guard's
            open-tail term, the CSV flush lag from the newest row to the minute's end, not missing edges. It feeds the
            30 s stop rule, so judge it separately from interior gaps if the Writeback stop rule is ever re-armed.
