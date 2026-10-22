@@ -65,9 +65,16 @@ between captures. The lock refused my capture and nothing collided.
 
 ### The bound
 
-A line of power L, in units of the median, raises the in-dwell mean to about 1.44 + L. So the p < 0.01 thresholds exclude
-**any NANO1 LO line stronger than about +0.3 dB (504), +0.9 dB (534) and +2.1 dB (588) over the 8VSB density of its own channel,
-in a 4 Hz bin**. At g14.4 that is ≈ −78.4 / −73.2 / −75.6 dBFS per 4 Hz bin.
+A line of power L, in units of the median, raises the in-dwell mean to about 1.44 + L. So the p < 0.01 thresholds correspond
+to lines of **+0.3 dB (504), +0.9 dB (534) and +2.1 dB (588) over the 8VSB MEDIAN density of its own channel, in a 4 Hz bin**.
+⚠ *Amended the same day (Survey):* those are **50 %-detection levels**: a line exactly at threshold is caught half the time.
+They are not upper limits at confidence, and the referent matters. Over the 8VSB MEAN density the same figures are
+−1.3 / −0.7 / +0.5 dB.
+
+**The bound to quote is 90 % detection, simulated with the exact Rician statistic** (a CW line plus complex Gaussian noise
+in one of 21 bins, the rule applied as run, 20k trials, 0.25 dB grid): **no NANO1 LO line at ≥ +2.25 / +3.0 / +4.25 dB over
+the channel's 8VSB median density in 4 Hz, at 504 / 534 / 588 MHz.** Survey's additive-power model gave +1.5 / +2.25 / +3.25
+at 90 %. The Rician form is the right one for a CW line, and it is 0.75–1 dB more conservative.
 
 Quoted relative to the channel density, the bound survives a gain or feed change (Survey). In absolute terms it is weak, because
 the floor is a TV channel, not receiver noise. A leak far below the 8VSB density would pass unseen here and could still
