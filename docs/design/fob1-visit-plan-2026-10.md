@@ -109,6 +109,7 @@ demonstrate time transfer and to settle design questions for the prototype clock
      - It has **not** had an on-antenna or same-feed comparison. CM-3424 out 3 is the only spare for that, since out 2 now
        feeds MadHat.
      - So for this visit it is at most a **spare for a UHF leg** (tuner mode), not BBG0's replacement.
+     - *Update 14:33Z 10-22:* the on-antenna comparison is done (`2026-10-22-nesdr2-vs-bbg1-on-one-resistive-split.md`). UHF SNR matches BBG1 to 0.6 dB, and there is no LO leak into a split-mate. The caveat is narrowed to HF, long-term stability and wedge propensity, and the conclusion is unchanged: a UHF-leg spare.
    - If model pairing with FoB0's BBG2 matters more, a Blog V3 is the like-for-like replacement for BBG0. Both are ~$40.
 8. **Other RF-path changes:**
    - On a UHF-only leg, add a UHF high-pass, or the UHF port of a UVSJ diplexer. At FoB0 it removed FM/VHF compression
