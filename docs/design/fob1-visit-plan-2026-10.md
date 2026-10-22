@@ -31,6 +31,8 @@ demonstrate time transfer and to settle design questions for the prototype clock
    - ⚠ **One record conflict, Bob to resolve:** `fob1-rf-chain-configuration.md` (10-04) records "a 20 dB pad" as
      installed under the WHIP-side option. Bob's 10-18 confirmation lists only the L leg's 20 dB COMB pad. Probably
      the same pad, but say which: **is there any pad between either whip and its combiner today?**
+     ***Resolved 2026-10-22 (Bob, from the installation photos; not stepped): no pad between either whip and its combiner,
+     still so.*** The 10-04 "20 dB" was the L leg's comb pad. `fob1-rf-chain-configuration.md` is corrected in place.
 2. **Disconnect the TP1 wire? Yes, at visit 1, at the F9T end, and the pull is itself the test (amended 2026-10-21, Caleb).**
    - ⚠ **What happened (the lead, verified 10-21 00:08–00:12Z):** `CFG-TP-TP1_ENA` 1 → 0 in RAM, ACKed and read back.
      **TIM-TM2 then stopped entirely**: `extint-20261021T001005Z.csv` has zero rows, and bbgld logged "no TIM-TM2 in 10 s"
