@@ -84,14 +84,16 @@ matter to a CW-sensitive measurement in that channel.
 
 - **BBG1:** CM-3424 out 1 (DB8e), no pad, no injector.
 - **CM-3424 out 2:** MadHat's feed since 23:11:45Z. Out 3 is still open (the only spare; NESDR2's same-feed slot is now out 3).
-- ⚠ **The DB8e's second bay was re-aimed by Bob at an UNKNOWN time.** No notice was sent. The provisional boundary is
-  **~02:15 ± 15 min** 10-22, from a common +1.2 dB ADC-peak rise on NANO1 (Survey). The **first pass is before it** and the
-  **repeat after it**. The leak test's measurand is NANO1-gated within each capture, so the re-aim does not affect it, but the
-  two passes are on different antenna configurations.
-- **BBG1 fingerprint across the out-2 change** (birdies g0, outs 2/3 open on 10-20 13:03Z vs out 2 loaded on 10-21 23:19Z):
+- ⚠ **The DB8e's second bay was re-aimed by Bob "around 6 pm yesterday", ~23:00Z 10-21** (his estimate, not measured; no
+  notice was sent at the time). *Corrected 2026-10-22:* an earlier version here gave ~02:15 ± 15 min, Survey's candidate from
+  a +1.2 dB ADC-peak rise on NANO1, which is now withdrawn. That 02:00–02:30Z step is **unexplained**. So BBG1's era boundary
+  is **~23:00–23:12Z for both changes together** (the re-aim and the out-2 loading at 23:11:45Z). **Both LO-leak passes are
+  after both changes**, which is fine for this measurand.
+- **BBG1 fingerprint across BOTH changes** (birdies g0, outs 2/3 open and the old aim on 10-20 13:03Z, vs out 2 loaded and re-aimed on 10-21 23:19Z):
   - floors at 100/519/587 MHz moved −1.4 / +1.05 / −0.5 dB, mixed signs, so no common step;
   - the ch22 pilot read +55.3 against +57.9 dB, within the daytime sd.
-  Both readings are before the re-aim.
+  ⚠ The B reading is AFTER the re-aim, so A→B spans both changes. Its "no clear change" **cannot be attributed to the port
+  loading alone**.
 
 ## Not covered: BBG2 on the same path (added 2026-10-22)
 

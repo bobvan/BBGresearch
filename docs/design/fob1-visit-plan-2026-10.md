@@ -98,7 +98,15 @@ demonstrate time transfer and to settle design questions for the prototype clock
    - Whip length is not a HAT question worth a visit (Hardy).
 7. **A second NESDR? Yes, order it now.**
    - It gives the two-UHF-leg layout a matched pair, and it is a candidate BBG0 replacement once characterized at FoB0.
-   - It will not be characterized in time for the first visit.
+   - ~~It will not be characterized in time for the first visit.~~ *Update 2026-10-22 (Caleb):* **NESDR2 arrived on 10-20 and
+     is partly characterized** (`docs/measurements/2026-10-20-nesdr2-terminated-baseline-and-branch.md`).
+     - Its terminated floors match the other R820T boards, and the tuner path is live at 100/162.55/519 MHz.
+     - Its direct-sampling branch is **Q**, and that input is **much hotter than a Blog V3's**: it rails at 0.5–3 MHz through
+       46 dB of pad on the noise source, where BBG2 peaked ≤ 0.66. So it is **not** a drop-in for BBG0 on the L leg without more
+       antenna-side pad.
+     - It has **not** had an on-antenna or same-feed comparison. CM-3424 out 3 is the only spare for that, since out 2 now
+       feeds MadHat.
+     - So for this visit it is at most a **spare for a UHF leg** (tuner mode), not BBG0's replacement.
    - If model pairing with FoB0's BBG2 matters more, a Blog V3 is the like-for-like replacement for BBG0. Both are ~$40.
 8. **Other RF-path changes:**
    - On a UHF-only leg, add a UHF high-pass, or the UHF port of a UVSJ diplexer. At FoB0 it removed FM/VHF compression
@@ -147,7 +155,7 @@ contobs' per-tie SNR and a boundary has no ties. Items 2–5 are done at a segme
 - A replacement F9T harness: EXTINT and GND as their own short pair (the EVK guide limits 3.3 V cables to 25 cm), with
   no TP1 (Hardy).
 - The tinySA with an input pad, and a 50 Ω load per receiver.
-- The replacement dongle, if one is characterized in time.
+- The replacement dongle, if one is characterized in time. *(10-22: NESDR2 is optional, as a UHF-leg spare only; see item 7.)*
 - Clip-on ferrites for the dongle USB cables (low priority), and a handheld scope if one is available, for the EXTINT
   pin during a stray-heavy second.
 
