@@ -834,6 +834,11 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
            open-tail term, the CSV flush lag from the newest row to the minute's end, not missing edges. It feeds the
            30 s stop rule, so judge it separately from interior gaps if the Writeback stop rule is ever re-armed.
    - **Module and power:** a ZED-F9T-class module (DNP indoors), with V_BCKP.
+     *Added 2026-10-23 (the lead, MadHat) [M]:* MadHat's ZED-X20P runs **HPG 2.02 positioning firmware, not a timing
+     build**, and its fixed-position TMODE persists only in RAM+BBR; a flash write is NAKed. **So the HAT specifies a
+     timing-grade module and firmware** (the F9T is a timing product), and records the firmware version beside every
+     result. **bbgld re-applies the receiver's timing configuration at every start** (RULE 2) rather than trusting
+     persistence, whatever the firmware.
    - **Signal routing:** TIMEPULSE goes to SDP2. EXTINT is driven from the buffered SDP0. Every timing interface is 3.3 V,
      and both the i210 SDP and u-blox EXTINT inputs are not 5 V-tolerant (`logic-level-interfaces.md`) [DS].
 6a. **GNSS module restart control** (added 2026-10-11, from Caleb's MadHat ZED-X20P resets; revised at the lead's
