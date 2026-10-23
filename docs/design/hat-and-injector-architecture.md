@@ -293,6 +293,19 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
          one-core and an all-core step, with the fan fixed, scored in ppb per 240 s against the TMP117.
          *(Re-scored 2026-10-16: scored as σ_y over 30–300 s and drift rate against the TMP117, not ppb per 240 s;
          see the Verification bullet.)*
+       - **Added 2026-10-22, a holdover that changes its own workload (the lead, MadHat) [D, one hypothesis, untested]:**
+         - **What happened:** at HOLDOVER entry (16:57:27Z) bbgld held the 300 s average applied frequency
+           (+29454.46 ppb), and contobs's lease was revoked one second later. The PHC then averaged ~104 ppb of error
+           over 11.8 h (+4.42 ms).
+         - **The hypothesis:** the held frequency was learned *under* contobs's CPU load, and the revoke is a load step
+           *down*. At ~75 ppb per core, one to two cores account for the 104 ppb. Temperature is the rival. The test is
+           the TM2 phase rate in the first hour against later hours, with the ≥ 10 min load time constant.
+         - **The requirement, whichever way it comes out [D]: CPU workload must not change at a mode transition.** A
+           clock that drops work on entering HOLDOVER moves its own crystal just as it stops being able to measure it.
+           Revoking leases on HOLDOVER is bbgld policy (the lead's), and arguably wrong for timing. Either keep the
+           load running or replace it with a constant one.
+         - On the HAT, the TCXO's thermal island shrinks the coefficient but does not remove it, so the HAT acceptance
+           test should include a **load step at HOLDOVER entry**, not only steady-state load steps.
    - **Stability target, the accuracy bound: σ_y ≤ 3e-10 over 30–300 s, measured in the sealed enclosure under capture
      load** (added 2026-10-11, from the lead's `oscillator-need-and-the-soop-floor.md`, `4a15da3`). **Provisional until
      the 24 h re-measure:** the floor comes from one evening (2.9 h), one pair of clocks and three ATSC 1.0 arms, and a
