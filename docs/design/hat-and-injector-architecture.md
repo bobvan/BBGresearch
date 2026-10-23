@@ -293,7 +293,8 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
          one-core and an all-core step, with the fan fixed, scored in ppb per 240 s against the TMP117.
          *(Re-scored 2026-10-16: scored as σ_y over 30–300 s and drift rate against the TMP117, not ppb per 240 s;
          see the Verification bullet.)*
-       - **Added 2026-10-22, a holdover that changes its own workload (the lead, MadHat) [D, one hypothesis, untested]:**
+       - **Added 2026-10-22, a holdover that changes its own workload (the lead, MadHat) ~~[D, one hypothesis, untested]~~
+         — TESTED the same day and NOT the main cause; see the result at the end of this bullet:**
          - **What happened:** at HOLDOVER entry (16:57:27Z) bbgld held the 300 s average applied frequency
            (+29454.46 ppb), and contobs's lease was revoked one second later. The PHC then averaged ~104 ppb of error
            over 11.8 h (+4.42 ms).
@@ -306,6 +307,21 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
            load running or replace it with a constant one.
          - On the HAT, the TCXO's thermal island shrinks the coefficient but does not remove it, so the HAT acceptance
            test should include a **load step at HOLDOVER entry**, not only steady-state load steps.
+         - **Result (the lead, 2026-10-22) [M]: the load step explains at most ~±10 ppb of the 104.**
+           - Sign: phase_ns = GNSS − PHC, so +4.42 ms means the PHC ran **slow**, a mean of −104 ppb against its hold.
+           - Drift rate by window from 16:57:18Z (positive = PHC slow): 0–10 min −5.9 ppb; 10–60 min +39.6; 1–3 h
+             +109.1; 3–8 h **+184.4**; 8–11.8 h +21.5.
+           - A step at revocation would show within ~10–30 min and then flatten. Instead the first 10 min is near zero,
+             and the error grows for hours, peaks 3–8 h in (~15–20 CDT), then relaxes. That is a slow thermal or
+             diurnal excursion of up to ~185 ppb on MadHat's foamed crystal.
+           - Load-up cross-check at contobs start (04:32Z, LOCKED applied_ppb): +8 ppb at 20–50 min, then confounded
+             by the same slow drift. That fits MadHat's weaker load coupling.
+           - **Open:** what changed in MadHat's environment that day (lab door, HVAC, sun)? Bob was in the lab in the
+             morning.
+           - **The requirement above stays as hygiene, not as a lesson from this event.** The lesson that does follow is
+             item 2's own: the multi-hour excursion ramps at ~50 ppb/h at its steepest [D, 0 → +184 ppb over ~3–4 h].
+             That is ~5× the 60 s column's ≤ 10 ppb/h on today's bare i210 crystal, which is the reason the HAT gets a
+             TCXO on a thermal island.
    - **Stability target, the accuracy bound: σ_y ≤ 3e-10 over 30–300 s, measured in the sealed enclosure under capture
      load** (added 2026-10-11, from the lead's `oscillator-need-and-the-soop-floor.md`, `4a15da3`). **Provisional until
      the 24 h re-measure:** the floor comes from one evening (2.9 h), one pair of clocks and three ATSC 1.0 arms, and a
