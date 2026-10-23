@@ -959,6 +959,16 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
         it), and only then steps.** `do_step()` is bbgld's only step path and its only SDP0 re-arm (the ESTABLISH
         hook), so that one hook covers both cases. Steps happen only above 50 ms, so the wait costs nothing.
       - **Log every transition** with its reason and the numbers that decided it, not just the verdict.
+      - **A live case (the lead, MadHat, detected 2026-10-22) [M]:** since 16:57:18Z the X20P has kept tracking
+        (numMeas 74–84, TM2 flags unchanged) while TM2 `accEst` jumped from 29 to ≈ 1009 ns. bbgld went to HOLDOVER on
+        `accEst`, and ~11.8 h later the PHC was +4.42 ms off.
+        - The gate would have closed on **three independent grounds**: mode (HOLDOVER is not in the default set),
+          freshness of *accepted* TM2, and the accuracy bound.
+        - **A flag-based criterion would not have closed it**, which is the `extint-squelch-is-a-comparison` lesson
+          again. So the gate's evidence must be the receiver's accuracy estimate and the KF, never TM2 validity flags.
+        - The opposite case is on record too: on 10-11 an `accEst` of ~1037 ns coincided with the X20P agreeing with
+          the GNSSDO+ to 4 ns (Caleb). For a PPS **output** that error direction is acceptable, because the gate
+          closing on a healthy receiver costs only pulses (Bob: no pulse beats a wrong one).
       - *(Added 2026-10-20, the lead.)* **Where the toggle lives:** a dedicated 1 Hz gate thread. The EXTINT path
         does not run in HOLDOVER, and the timing thread must not block on LOCK or disk. **It must never toggle because
         it is alive itself:** it toggles only on fresh evidence, so a hung reader beside a live gate thread still fails
