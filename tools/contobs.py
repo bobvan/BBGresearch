@@ -561,7 +561,12 @@ def pilot_phase(p500, chunks, chunk=CHUNK):
     pilot_mix_hz) is still to be added by the caller, exactly as before.  Returns (global sample index of each output
     centre, phase).
 
-    phase = unwrap(angle(p500)) + 2*pi * (NCO cycles, NEVER wrapped).  Only the RESIDUAL is unwrapped: the NCO tracks the
+    phase = unwrap(angle(p500)) + 2*pi * (NCO cycles, NEVER wrapped).  CONTINUOUS ONLY WITHIN A UHF STRETCH: across an HF
+    epoch the residual is noise, so its unwrap adds a random whole number of turns there (the NCO term stays exact); callers
+    re-anchor per UHF segment, as tt6 does (phase - phase[0] per segment).  Never difference this phase across an epoch.
+    ASSUMES the pilot drifts < 250 Hz between NCO updates (< ~7.6 Hz/s at NCO_EVERY); the worst measured warm-up is ~2.3 Hz/s.
+    Faster than that, the NCO's own f_res aliases too (Survey).
+    Only the RESIDUAL is unwrapped: the NCO tracks the
     pilot, so the residual stays within a step of 0 Hz, far inside the +-250 Hz a 500 Hz series can unwrap.  The NCO's own
     phase comes from an exact integer turn count, acc_0 + sum(step_j * samples per chunk), checked against every logged
     acc.  FIXED 2026-10-23 (Survey, from her NCO test on NewHat-BBG0-ch33-20261022T043143Z): the first version unwrapped
@@ -575,7 +580,8 @@ def pilot_phase(p500, chunks, chunk=CHUNK):
     bad = [i for i, c in enumerate(chunks[:nb]) if c["n0"] != i * chunk]
     assert not bad, f"chunk rows not contiguous at {bad[:5]}"
     acc = np.array([c["nco_acc"] for c in chunks[:nb]], np.int64); stp = np.array([c["nco_step"] for c in chunks[:nb]], np.int64)
-    A = acc[0] + np.concatenate([[0], np.cumsum(stp[:-1] * np.int64(np4))])     # unwrapped accumulator at each chunk start
+    A = acc[0] + np.concatenate([[0], np.cumsum(stp[:-1] * np.int64(np4))])     # unwrapped accumulator at each chunk start;
+    # int64 headroom: ~1e12 per chunk at a 450 Hz NCO, so ~54 days to 2^63 -- ample for 24 h segments (Caleb)
     mis = np.nonzero(A % M != acc)[0]
     assert mis.size == 0, f"NCO accumulator does not follow its own steps at chunk rows {mis[:5].tolist()}"
     j = np.arange(per, dtype=np.float64); mcen = j * DEC2 + (DEC2 - 1) / 2.0     # centre of each block, in 4 kHz samples
@@ -834,6 +840,9 @@ def _selftest():
         gi, phr = pilot_phase(np.concatenate(qs), rows)
         try: pilot_phase(np.concatenate(qs), rows[:5] + rows[6:]); raise RuntimeError("a missing chunk row was NOT caught")
         except AssertionError: pass                                     # it must RAISE, never mis-row
+        bad = [dict(r) for r in rows]; bad[7]["nco_acc"] = (bad[7]["nco_acc"] + (1 << 31)) % (1 << NCO_BITS)   # n0 contiguous,
+        try: pilot_phase(np.concatenate(qs), bad); raise RuntimeError("a corrupted nco_acc was NOT caught")      # one acc wrong:
+        except AssertionError as e: assert "does not follow its own steps" in str(e), e   # it must be the ACC check that fires (Caleb)
         tru = np.interp(gi / DEC - 0.5, np.arange(phz.size), phz)          # true phase at each output centre
         perr = (phr - tru) - np.median(phr - tru)
         if ramp:                                     # CONTROL: the first version's full-phase unwrap must FAIL on this run
