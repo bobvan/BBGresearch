@@ -320,8 +320,9 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
              morning.
            - **The requirement above stays as hygiene, not as a lesson from this event.** The lesson that does follow is
              item 2's own: the multi-hour excursion ramps at ~50 ppb/h at its steepest [D, 0 → +184 ppb over ~3–4 h].
-             That is ~5× the 60 s column's ≤ 10 ppb/h on today's bare i210 crystal, which is the reason the HAT gets a
-             TCXO on a thermal island.
+             That is ~5× the 60 s column's ≤ 10 ppb/h on MadHat's **foamed** i210 XO (under foam since 10-15; the
+             lead's wording check). So insulation alone did not hold a lab day under ~50 ppb/h, which is the reason
+             the HAT gets a TCXO on a thermal island, not just insulation.
    - **Stability target, the accuracy bound: σ_y ≤ 3e-10 over 30–300 s, measured in the sealed enclosure under capture
      load** (added 2026-10-11, from the lead's `oscillator-need-and-the-soop-floor.md`, `4a15da3`). **Provisional until
      the 24 h re-measure:** the floor comes from one evening (2.9 h), one pair of clocks and three ATSC 1.0 arms, and a
