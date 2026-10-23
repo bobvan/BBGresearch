@@ -19,7 +19,7 @@ D = t_NH(field) - t_MH(field) for the same transmitted field (id from host time,
 PRINTED (FoB1 geometry): only de-meaned statistics.  E = D - (e_NH - e_MH), e = EXTINT phase_ns (PHC - GNSS) at the
 ties, interpolated like the map.
 usage (tt5's layout): TT5_DIR=<dir with r5_<site>/ and tt/> tt6.py [--checks-only] [--nogate] [--save OUT.npz]
-usage (any runs):      tt6.py --site NAME=RUNDIR,TIEFILE,EXTINTCSV --site NAME2=... [--t-ref UNIX] [--save OUT.npz]
+usage (any runs):      tt6.py --site NAME=RUNDIR,TIEFILE,EXTINTCSV --site NAME2=... (--nstate NAME | --no-nstate) [--t-ref UNIX] [--save OUT.npz]
                        (the FIRST --site is "A" in D = t_A - t_B; tt5 had A = NewHat, B = MadHat)"""
 import numpy as np, json, os, sys
 from numpy.lib.stride_tricks import sliding_window_view as sw
@@ -36,6 +36,14 @@ if '--site' in _a:
         nm, rest = _a[k + 1].split('=', 1); run_, tie_, ext_ = rest.split(','); SITES[nm] = dict(run=run_, tie=tie_, ext=ext_); ORDER.append(nm)
     ORDER = tuple(ORDER); assert len(ORDER) == 2, ORDER
 if '--t-ref' in _a: T_REF = float(_a[_a.index('--t-ref') + 1])
+# --nstate NAME: apply the pre-registered NewHat EXTINT filter (glitch=0, tm2_latency < 500 ms) to that site.  ext_series has
+# carried the filter since fb207d4, but NOTHING EVER SWITCHED IT ON (cfg 'nstate' was never set): a safeguard that never fired.
+# run5 was unaffected because its trimmed EXTINT files take the short-row path.  On the 10-22 pair the full bbgld files let
+# NewHat's TP1 +10 ms strays (ok=1, latency >= 500 ms, 1,412 rows) into E: per-field sd 525 us (the lead, 2026-10-23).  So
+# --site mode now REQUIRES an explicit choice.
+for k in [i for i, v in enumerate(_a) if v == '--nstate']: SITES[_a[k + 1]]['nstate'] = True
+if '--site' in _a and '--nstate' not in _a and '--no-nstate' not in _a:
+    sys.exit("--site mode: pass --nstate NAME for each site whose F9T logs TP1 strays (NewHat), or --no-nstate to say none does")
 SAVE = _a[_a.index('--save') + 1] if '--save' in _a else None
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 

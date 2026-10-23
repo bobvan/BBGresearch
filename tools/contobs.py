@@ -557,21 +557,33 @@ def _epoch_work(chunks, start, fc, eps, s_sign):
 
 def pilot_phase(p500, chunks, chunk=CHUNK):
     """Reconstruct the pilot phase (radians, continuous) at 500 Hz from pilot500.c64 and the chunks.jsonl rows' exact NCO
-    state: phase = angle(p500) + 2*pi*NCO phase at each output sample's centre, unwrapped.  The result is what v5's
-    unwrap(angle(pilot.c64)) was, at 500 Hz -- the fixed first-stage mix (meta pilot_mix_hz) is still to be added by the
-    caller, exactly as before.  Returns (global sample index of each output centre, phase)."""
-    M = 1 << NCO_BITS; per = chunk // DEC // DEC2; n = p500.size // per * per
+    state.  The result is what v5's unwrap(angle(pilot.c64)) was, at 500 Hz -- the fixed first-stage mix (meta
+    pilot_mix_hz) is still to be added by the caller, exactly as before.  Returns (global sample index of each output
+    centre, phase).
+
+    phase = unwrap(angle(p500)) + 2*pi * (NCO cycles, NEVER wrapped).  Only the RESIDUAL is unwrapped: the NCO tracks the
+    pilot, so the residual stays within a step of 0 Hz, far inside the +-250 Hz a 500 Hz series can unwrap.  The NCO's own
+    phase comes from an exact integer turn count, acc_0 + sum(step_j * samples per chunk), checked against every logged
+    acc.  FIXED 2026-10-23 (Survey, from her NCO test on NewHat-BBG0-ch33-20261022T043143Z): the first version unwrapped
+    angle(p500) + 2*pi*(nco mod 1), the FULL phase at 500 Hz.  A cold start's warm-up drift took that NewHat run's NCO
+    to -448 Hz; past +-250 Hz the unwrap aliased (absolute frequency off by n*500 Hz) and slipped at each crossing, which
+    broke the two-site chain in tt6 (54 blocks).  The selftest's +47 Hz step never left the band."""
+    M = 1 << NCO_BITS; per = chunk // DEC // DEC2; n = p500.size // per * per; nb = n // per; np4 = chunk // DEC
     # NCO state is attached by POSITION: one missing or duplicated chunk row would give every later block the wrong acc/step,
     # a phase error unwrap absorbs as a plausible slip (Survey, 10-18).  So the rows must be exactly contiguous: RAISE otherwise.
-    assert len(chunks) >= n // per, (len(chunks), n // per)
-    bad = [i for i, c in enumerate(chunks[:n // per]) if c["n0"] != i * chunk]
+    assert len(chunks) >= nb, (len(chunks), nb)
+    bad = [i for i, c in enumerate(chunks[:nb]) if c["n0"] != i * chunk]
     assert not bad, f"chunk rows not contiguous at {bad[:5]}"
-    acc = np.array([c["nco_acc"] for c in chunks], np.int64)[:n // per]; stp = np.array([c["nco_step"] for c in chunks], np.int64)[:n // per]
+    acc = np.array([c["nco_acc"] for c in chunks[:nb]], np.int64); stp = np.array([c["nco_step"] for c in chunks[:nb]], np.int64)
+    A = acc[0] + np.concatenate([[0], np.cumsum(stp[:-1] * np.int64(np4))])     # unwrapped accumulator at each chunk start
+    mis = np.nonzero(A % M != acc)[0]
+    assert mis.size == 0, f"NCO accumulator does not follow its own steps at chunk rows {mis[:5].tolist()}"
     j = np.arange(per, dtype=np.float64); mcen = j * DEC2 + (DEC2 - 1) / 2.0     # centre of each block, in 4 kHz samples
-    nco = ((acc[:, None].astype(np.float64) + stp[:, None].astype(np.float64) * mcen[None, :]) % M) / M   # float64 exact to <1e-6 cycle
-    ph = np.angle(p500[:n].reshape(-1, per)) + 2 * np.pi * nco
-    gidx = (np.arange(n // per)[:, None] * chunk + (j[None, :] + 0.5) * DEC * DEC2).ravel()
-    return gidx, np.unwrap(ph.ravel())
+    cyc = ((A // M).astype(np.float64)[:, None] + ((A % M).astype(np.float64)[:, None] + stp.astype(np.float64)[:, None] * mcen[None, :]) / M)
+    gidx = (np.arange(nb)[:, None] * chunk + (j[None, :] + 0.5) * DEC * DEC2).ravel()
+    # FLOAT64 before the unwrap: np.angle of complex64 is float32, and a float32 running sum over thousands of radians drifts
+    # (0.04 rad in 20 s at a 120 Hz residual; caught by the ramp selftest, 2026-10-23)
+    return gidx, np.unwrap(np.angle(p500[:n]).astype(np.float64)) + 2 * np.pi * cyc.ravel()
 
 
 def _reader(serial, fc, gain, dq, cq):
@@ -803,9 +815,11 @@ def _selftest():
     ph = np.array([np.angle(p.mean()) for p in pr.pilot])          # one phase per chunk: noise averaged, a boundary bug is not
     assert np.std(ph) < 0.01 and abs(ph.mean() - 0.7) < 0.05, (np.std(ph), ph.mean())
     # ---- v6 pilot NCO: reconstruction exact through a +47 Hz step (ch24), the loop converges, and HF never moves it ----
-    def nco_run(noise):
+    def nco_run(noise, ramp=False):
         pn = Proc(None, fc, pilot, ref, write=False); per4 = CHUNK // DEC; nc = 400; t4 = (np.arange(nc * per4) + 0.5) / (FS / DEC)
-        fz = np.where(t4 < 110.0, 30.0, 77.0); phz = 2 * np.pi * np.cumsum(fz) / (FS / DEC) + 0.3     # true pilot phase at 4 kHz
+        fz = np.where(t4 < 110.0, 30.0, 77.0)
+        if ramp: fz = 30.0 - 2.45 * t4                  # a cold start's warm-up: 30 -> -472 Hz, crossing -250 Hz (NewHat 10-22)
+        phz = 2 * np.pi * np.cumsum(fz) / (FS / DEC) + 0.3     # true pilot phase at 4 kHz
         rn = np.random.default_rng(5)
         p4 = (np.exp(1j * phz) + noise * (rn.normal(size=phz.size) + 1j * rn.normal(size=phz.size))).astype(np.complex64)
         qs, rows = [], []
@@ -822,7 +836,15 @@ def _selftest():
         except AssertionError: pass                                     # it must RAISE, never mis-row
         tru = np.interp(gi / DEC - 0.5, np.arange(phz.size), phz)          # true phase at each output centre
         perr = (phr - tru) - np.median(phr - tru)
+        if ramp:                                     # CONTROL: the first version's full-phase unwrap must FAIL on this run
+            per = CHUNK // DEC // DEC2; mc = np.arange(per) * DEC2 + (DEC2 - 1) / 2.0; M = 1 << NCO_BITS
+            a0 = np.array([r["nco_acc"] for r in rows], np.float64)[:, None]; s0 = np.array([r["nco_step"] for r in rows], np.float64)[:, None]
+            old = np.unwrap((np.angle(np.concatenate(qs)).reshape(-1, per) + 2 * np.pi * (((a0 + s0 * mc) % M) / M)).ravel())
+            oerr = (old - tru) - np.median(old - tru)
+            return perr, pn.nco_step * 4000.0 / (1 << NCO_BITS), float(np.max(np.abs(oerr)))
         return perr, pn.nco_step * 4000.0 / (1 << NCO_BITS), [r for r in pn.rec["events"] if r["ev"] == "nco"]
+    perrR, ncoR, old_err = nco_run(0.0, ramp=True)
+    assert ncoR < -250 and np.max(np.abs(perrR)) < 2e-3 and old_err > 1.0, ("NCO past -250 Hz", ncoR, float(np.max(np.abs(perrR))), old_err)
     perr0, _, _ = nco_run(0.0)
     perr, nco_end, upd = nco_run(0.05)
     # noiseless: the bookkeeping is EXACT (the only error left is the 8-sample average's centre-phase at the step instant);
