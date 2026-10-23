@@ -869,7 +869,14 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
    - **V_BCKP does not protect against it.** All four resets kept the battery-backed RAM and still stepped. Keep V_BCKP for
      **time-to-first-fix**, not for bias continuity.
    - **Requirements [D]:**
-     - **Every restart is commanded and logged:** the module's RESET_N and power are under software control. Restarts
+     - **Every restart is commanded and logged:** the module's RESET_N and power are under software control.
+       *Bench data point (the lead, 2026-10-23):* MadHat's X20P board enumerates with bMaxPower 0 mA, so it declares
+       itself self-powered [M, USB descriptor]. Switching the Pi's USB VBUS therefore cannot be relied on to
+       power-cycle it [D; the descriptor states intent, not whether VBUS feeds anything]. Remotely, UBX-CFG-RST is the
+       only path today. **So on the HAT, "power under software control" means a dedicated load switch on the module's
+       VCC (GPIO-driven, defaulting ON), plus RESET_N on a GPIO, never a USB-port power trick.** A hardware power cycle
+       with V_BCKP held is still a warm start; only removing V_BCKP as well gives a true cold start. Whether V_BCKP
+       gets its own switch is open [D]. Restarts
        the receiver does on its own (e.g. a watchdog) are **detected** from a NAV-CLOCK re-initialization or a TM2
        `count` discontinuity, and logged the same way.
      - **bbgld treats a restart as a phase event of unknown size,** up to ~±100 ns on the trials so far (−20.9, +71.3, −33.6, +74.1 ns; five starts span 115 ns). It
