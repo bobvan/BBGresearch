@@ -688,10 +688,16 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
                the last frames' edge flags, count and accEst. An 80 s delay is more like a gate or filter settling
                than a wire.
                *Answered (the lead, tm2raw) [M]:* **the receiver stopped emitting.** Frames came every second until
-               22:32:19Z (count +2 per frame, flags 0xcd, accEst 14), then none for 360 s, while RAWX continued (303
+               22:32:19Z (~~count +2 per frame~~, flags 0xcd, accEst 14), then none for 360 s, while RAWX continued (303
                lines in the gap). The ~80 s of post-pull rows tracked the PHC normally (−18 to +10 ns), so SDP0's edges
                still reached EXTINT after the pin-8 conductor came off. The record reads "stops ~80 s after the pin-8
-               conductor is removed; mechanism open". Bob has been asked whether the harness was handled at ~22:32Z.           - **HAT consequence:** none for the design. On the HAT, TIMEPULSE is always enabled because it is SDP2's
+               conductor is removed; mechanism open". Bob has been asked whether the harness was handled at ~22:32Z.
+               *Corrected (the lead):* "+2 per frame" was the last three frames only. The count deltas are mixed in
+               both windows: pre-pull (22:25–22:31Z) 185 × 1 and 174 × 2; post-pull 48 × 1 and 31 × 2. That is 51 %
+               vs 60 % singles, ~1.6σ on 80 samples [D], so indistinguishable. **Every frame in both windows is in the
+               LATE regime** (fall − rise ≈ +500 ms), so the on-time −8 ns double-edge signature cannot occur in
+               either. Caleb's second prediction (the double edge vanishes without TP1) is **untested**: there are no
+               on-time rows.           - **HAT consequence:** none for the design. On the HAT, TIMEPULSE is always enabled because it is SDP2's
              EXTTS input, and it is never bundled with EXTINT. But **never disable TP1 to cure an EXTINT problem** on
              this receiver family until the mechanism is known; on 10-21 it cost ~1 min of GNSS input to a LOCKED clock.
          - **HAT rule [D]:** never bundle or twist a pulse output with EXTINT. Each timing signal runs as its own
