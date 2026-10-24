@@ -180,6 +180,75 @@ contobs' per-tie SNR and a boundary has no ties. Items 2–5 are done at a segme
 5. **A 50 Ω load on each receiver:** a terminated baseline before and after.
 6. **Photographs** of whip lengths, connectors and the final wiring, every visit, EXIF-stripped before commit.
 
+## Visit 1 on-site sheet: the plan of record (2026-10-24)
+
+*Folded in by Caleb from the lead's on-site page, v9, approved by the lead, Survey, Hardy and Caleb. That page
+(https://claude.ai/artifact/MmUoPRLoNQwVKzPmoLmdJH) is a convenience copy with two wiring figures; **this section is the
+record**. Where it differs from the sections above, this section governs, and item 1 above is superseded by step 3 here.
+Roles: "the lead" runs the bench remotely; Bob acts on site.*
+
+### Order on site
+
+1. Bob reports arrival. The lead ends NewHat's contobs segment and sends the notice. Bob photographs the wiring before
+   touching anything.
+2. **Measure the 10 dB pad first**, at 30.048 MHz (the tune step 3 scores), with the tinySA's generator through the pad
+   into its input. The pad value is a claim until it is measured.
+3. **L comb +10 dB, on dedicated BBG0 captures.** The pad goes between the 20 dB pad and the L combiner.
+   - The lead takes rtl-BBG0's lock and runs an HF capture series at the epoch tune and gain.
+   - First a before-only run, to measure the series' own scatter.
+   - Then ≥ 5 captures per state, pad out / in / out (out / in / out / in / out if time allows).
+   - The same tune, gain and capture length throughout, including the before-only run.
+   - ADC peak and rms are recorded per capture. The pins are read before and after, and NOT re-armed.
+   - Bob logs the in and out times in Z to the minute (±60 s marked if unsure) and photographs before and after.
+4. **50 Ω loads** on each receiver for a few minutes. While the L receiver is off, take the tinySA PPS reading at the L
+   combiner:
+   - the tinySA goes in BBG0's place, through 40 dB;
+   - a second 50 Ω load goes on the L whip port, so AM stations don't fill the trace. This termination is deliberately
+     different from normal operation, for this one reading.
+   Then restore the whip and reconnect.
+5. **TP1:** pull the wire at EVK pin 8, with TP1 left enabled. The lead watches for "no TIM-TM2 in 10 s" and reads the
+   on-time glitch fraction live.
+6. **U whip pad:** 0, then 10, then 15 dB between the 14.4 cm whip and the U combiner.
+   - The lead holds NESDR1 under a short bbgld lease (~2 min per step) at one FIXED gain, chosen so the 0 dB reading
+     peaks ≤ 0.5.
+   - At each step the lead reads the comb at 519 MHz, ch19 and ch33.
+7. **tinySA, receivers disconnected:** the remaining readings below. These move connectors, so they come last.
+8. Optional: foam on the i210. It starts its own segment and gets its own notice.
+9. Bob photographs the final wiring. The lead starts a fresh contobs segment and sends the verified notice.
+
+### Conditional outcomes
+
+| step | outcome | then, on site | what it decides |
+|---|---|---|---|
+| 3 · L comb +10 dB | Median comb-line level drops by the MEASURED pad value and returns, both within the bound. The level is absolute dBFS at the known line bins, floor power subtracted, using only lines ≥ 15 dB clear of the floor with the pad IN. The bound is ±0.5 dB if the before-only scatter is ≤ 0.2 dB, else 3× it, and it widens below ~10 qualifying lines. ADC stays flat across the step | Remove the pad, carry on | The L-leg pad values behave as recorded, and the 20 dB comb pad is trusted. (contobs's tie SNR scatters 6.2 dB tie to tie on NewHat, too much to judge this) |
+| 3 | Drops clearly less than the pad, or doesn't return within the bound | **Stop.** Photograph, reseat the L-leg connectors, re-read | Something besides the comb sets the level, or a connector moved. No L-leg pad change until it is understood |
+| 3 | The PPS tie (tau), logged in the same captures, moves with the comb level | Nothing | A level-dependent tie bias: the first test of Survey's guess behind NewHat's pilot-frequency sensitivity |
+| 4 · 50 Ω loads | Floors at g0 and g29.7 within 0.3 dB of the last terminated record | Reconnect, carry on | Receivers unchanged since deployment. At g49.6 the floors are recorded only, since there is no repeatability record. BBG0's direct branch on a load only shows it isn't wedged |
+| 4 | Outside 0.3 dB | Reconnect, carry on; photograph that dongle | That receiver is flagged and its later readings labelled. After the L reconnection, the next segment's first ties must sit within 0.5 dB of the pre-arrival SNR |
+| 5 · TP1 wire off | TIM-TM2 keeps arriving | Leave the wire off for good | The on-time glitch fraction is read live (~16 % before, ~0 predicted, decidable in minutes). The +10 ms strays occur only in hours-long late-TM2 episodes, so they are scored overnight, blind, and only if late rows occur |
+| 5 | "no TIM-TM2 in 10 s" appears | **Reconnect at once**: that is the revert. The lead confirms TM2 returns within 10 s; if not, it's a connector or mechanical problem, so photograph pins 6–9 | EXTINT depends on something the wire removal disturbed: TP1 coupling, a ground shared with the TP1 conductor, or pin 7's seating next to pin 8. TP1 stays; visit 2 scopes the EXTINT pin before any harness change |
+| 6 · U whip pad 10 → 15 dB | Floor drops by about the pad value | Go to the next pad step | The TV signal still sets the floor; more pad still helps |
+| 6 | Floor drops less than the pad, but some | Stop at this pad | NESDR1's own noise now sets the floor, which is the goal state. Judge by: the comb against the 8 dB gate (comb-cell contrast at 519 MHz, the run9 estimator, then ch19 and ch33); ADC peak off the rail; and the ch19 pilot still near today's ~43 dB (a drop over 3 dB means the receiver floor is reached). Expect the comb to gain about the pad value ±1–2 dB, since the resistive combiner doesn't isolate the whip port. If all pass, visit 2 goes ahead (split SDP0 to U; NESDR1 continuous on ch19). If the comb still fails, visit 2 defers the split and tries a UHF high-pass |
+| 6 | Floor doesn't drop at all | Check the pad's connectors and reseat | The pad isn't in the path |
+| 7 · tinySA | Levels only | Record each with its setting | Field numbers for the injector level budget |
+| 8 · foam (optional) | Applied last, time noted | Keep it off the fan's airflow and the CPU | Its own segment and notice. NewHat's crystal term in the replay should shrink, as MadHat's did |
+
+### tinySA Ultra settings (standalone; NewHat's four USB ports are full)
+
+Always use the input pad: a 3.3 V PPS pulse is far above the tinySA's input limit.
+
+| reading | where | settings |
+|---|---|---|
+| PPS level | L combiner output, during step 4: tinySA in place of BBG0, 50 Ω on the L whip port | Zero span at 1 MHz, RBW 300 kHz, sweep 2 s, 40 dB pad. Expect TWO bursts per second of similar size (rising and falling edge); one burst means a missing edge. Read burst height above the comb floor. The tinySA cannot see the PPS's DC or low-frequency content; that needs a scope at visit 2 |
+| Comb at HF | L combiner output (carries the unpadded PPS, ~+23 dBm peak) | Centre 10 MHz, span 500 kHz, RBW 1 kHz, **40 dB pad**. Lines every 64 kHz |
+| Comb at UHF | U combiner output (no PPS on this leg) | Centre 519 MHz, span 500 kHz, RBW 3 kHz, 20 dB pad. Check the peak first: the 15 pF passes the comb edges as fast spikes. The L leg's UHF comb is expected below the tinySA floor through 40 dB, so it isn't read |
+| TV at each whip | Whip, before its combiner | 470–610 MHz, RBW 100 kHz, max hold ~10 s, 10 dB pad. Record dBm per 100 kHz (+17.8 dB for a 6 MHz channel) |
+| FM and VHF | 72 cm whip only | 50–250 MHz, RBW 100 kHz, max hold ~10 s, 10 dB pad: the L leg's overload exposure |
+
+⚠ **SDP0 is wired in parallel to the L combiner and EXTINT (Bob's belief, 10-24; photograph the junction).** Anything that
+loads the PPS at the combiner also changes the edge EXTINT timestamps. That steps the ABSOLUTE record, not the 1 Hz PN511
+step (item 3 of *Measure in place*, and the visit-2 row).
+
 ## What to bring
 
 - A pad set (3/6/10/15/20 dB), **measured at FoB0 before leaving** so the values are not claims.
