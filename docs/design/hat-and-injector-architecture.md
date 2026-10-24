@@ -528,6 +528,18 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
        monotonic at the receiver pin. The u-blox input is 3V3 and not 5 V-tolerant (`logic-level-interfaces.md`).
      - **A u.FL test point at the EXTINT pin,** so the edge can be scoped where the receiver sees it. Ringing that is
        invisible at the driver is the expected failure.
+     - **Logic-level margin at EXTINT (added 2026-10-24, from Caleb's FoB1 hypothesis) [DS]:**
+       - The ZED-F9T needs **Vih ≥ 0.8 × VCC**, which is **2.64 V** at 3.3 V (datasheet UBX-18053713).
+       - The i210 guarantees its SDP outputs only **VOH ≥ 2.4 V at −6 mA**, and ≥ VCC3P3 − 0.2 V (≥ 2.77 V at its
+         2.97 V minimum supply) at −100 µA (datasheet 333016 rev 3.7, Table 11-4, note 3).
+       - Interpolating between those two points, the guaranteed SDP HIGH falls below the F9T's Vih at roughly
+         **2 mA of DC load** [D, worst-case corner]. So **an SDP pin that also feeds a DC-coupled RF load cannot be
+         guaranteed to clock a ZED-F9T EXTINT at all.** That is FoB1's wiring today, and MadHat's SDP0 sources
+         ~33 mA there (`bench-watermark-buffer.md`).
+       - **HAT requirement:** EXTINT is driven by its own CMOS buffer into the CMOS input alone, with no DC load, so
+         VOH ≈ VCC − 0.1 V. The buffer runs from **the same 3.3 V rail as the GNSS module**, so Vih tracks the
+         driver. Acceptance measures the HIGH level at the EXTINT test point against 0.8 × the module's VCC, with
+         ≥ 0.3 V of margin [A on the margin].
    - **The same rule for every PEROUT destination:** each destination (EXTINT, injector PPS coax, comb coax, the
      readback counter) hangs off **its own** buffer output, each source-terminated. The injector legs especially get
      their own drivers.
