@@ -673,7 +673,20 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
              read the same in all four VALGETs.
            - **Physically removing TP1 at EVK pin 8** (FoB1 visit 1) keeps TP1 enabled in firmware. So it tests the
              bundle *without* the firmware question, and is cleaner than the RAM disable was.
-           - **HAT consequence:** none for the design. On the HAT, TIMEPULSE is always enabled because it is SDP2's
+           - **Result, FoB1 visit 1 (the lead, 2026-10-24) [M]: outcome (B).** The TP1 wire was pulled at EVK pin 8 at
+             ~22:31Z with TP1 still enabled. TM2 kept flowing **~80 s**, then stopped at 22:32:19Z. It resumed within
+             seconds of reconnecting at ~22:38Z. The wire was left connected, and the replacement harness waits for the
+             visit-2 scope.
+             - **Firmware gating on the ENA config is excluded,** because TP1 stayed enabled and driven.
+             - **Open rivals:** TP1 coupling; a ground return shared with the TP1 conductor; pin-7 seating.
+               - The ~80 s delay argues against seating, which would act at once.
+               - The EVK is also USB-grounded to the Pi, which weakens the shared-ground rival [D, check the photo].
+               - The 10-21 RAM disable stopped TM2 within ≲ 6 s, so the two removals did not act alike. That
+                 difference is itself a clue.
+             - **Separating receiver from bbgld first [D]:** check whether the receiver stopped *emitting* TIM-TM2 or
+               bbgld stopped *accepting* it. The raw TM2 frame log (tm2raw) for 22:31–22:38Z answers that, along with
+               the last frames' edge flags, count and accEst. An 80 s delay is more like a gate or filter settling
+               than a wire.           - **HAT consequence:** none for the design. On the HAT, TIMEPULSE is always enabled because it is SDP2's
              EXTTS input, and it is never bundled with EXTINT. But **never disable TP1 to cure an EXTINT problem** on
              this receiver family until the mechanism is known; on 10-21 it cost ~1 min of GNSS input to a LOCKED clock.
          - **HAT rule [D]:** never bundle or twist a pulse output with EXTINT. Each timing signal runs as its own
@@ -1540,6 +1553,11 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
    - *Added 2026-10-20 (Caleb, via HAT item 11):* "untouched above the corner" is true for **level** and false for
      **timing**. The high-pass's group delay is ~15 ns at 1 MHz and ~0.6 ns at 5 MHz, so below ~5 MHz it is a
      per-arm-frequency correction from a design curve. **Spec the C as C0G/NP0, ≤ 2 %**; see item 11.
+   - *Field level, FoB1 visit 1 (the lead, 2026-10-24) [M]:* the PPS edge at the L combiner output read **≈ −36 dBm**
+     (unpadded tinySA, triggered zero span at 1 MHz, 850 kHz RBW). It is a lower bound, for the level budget, and is
+     quoted with its RBW, because a burst level scales with it. Same visit: the garage LED lights raise the L leg's
+     30 MHz floor by **~5.5–6.3 dB**. That is in-band at the antenna, so no leg filter removes it; record lights on/off
+     beside L-leg HF results.
    - The bench version is in `bench-watermark-buffer.md`.
 6. **The comb's level must not depend on the PPS's state (Caleb, 2026-10-14). Good practice, no longer the 1 Hz
    mechanism (H_comb retracted the same day).**
