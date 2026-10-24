@@ -142,7 +142,20 @@ PN511 phase) at the split. The 1 Hz step needs no correction (Hardy, above). **I
 **Measure in place while Bob is there** (the lead, Hardy). Item 1 is read INSIDE a contobs segment, because its readout is
 contobs' per-tie SNR and a boundary has no ties. Items 2–5 are done at a segment boundary.
 
-1. **L-leg pad step, inside a segment, announced and timestamped:** +10 dB on the comb path for at least 3 HF epochs
+1. ⚠ *Superseded 2026-10-24 by the lead's on-site page v8 (https://claude.ai/artifact/MmUoPRLoNQwVKzPmoLmdJH, step 3).* Survey measured
+   NewHat's per-tie snr_med_db scatter at sd 6.2 dB (epoch-to-epoch 7.8, n 254), so contobs ties cannot resolve 10 ± 0.5 dB.
+   The step is now a **dedicated BBG0 HF capture series under rtl-BBG0's lock, with contobs stopped**:
+   - before-only scatter at the same tune, gain and capture length;
+   - then ≥ 5 captures each out / in / out (out-in-out-in-out if time allows);
+   - scored as the median floor-subtracted level at the KNOWN line bins, counting only lines ≥ 15 dB clear in the IN state,
+     with the qualifying count reported;
+   - BBG0's gain fixed, ADC peak and rms recorded per capture (flat ADC is the "only the comb moved" check), pins read before
+     and after with no re-arm;
+   - the pad measured first on the tinySA generator, so the prediction is "measured pad ± bound" (±0.5 dB if the scatter is
+     ≤ 0.2 dB, else 3× the scatter);
+   - Survey's three conditions still travel with it.
+   The original text follows, kept as written.
+   ~~**L-leg pad step, inside a segment, announced and timestamped:**~~ +10 dB on the comb path for at least 3 HF epochs
    (300 s cadence, so ~15 min), then out for at least 3. Require a 10 ± 0.5 dB drop in `snr_med_db`, then its return;
    the segment record is the readout. Today's median on-line SNR is 56 dB, so the ties should still pass at −10 dB.
    *(Corrected 2026-10-19, the lead: the first version put this step at a segment boundary, where there are no ties to
