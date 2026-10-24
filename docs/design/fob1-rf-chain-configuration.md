@@ -43,6 +43,12 @@ SDP1 (32 kHz comb) ──┬── 20 dB pad ──┬── resistive combiner 
                                      resistive combiner ── 14.4 cm UHF whip ──→ NESDR1  "U leg"
 ```
 
+⚠ ***Added 2026-10-24 (Bob's belief, from memory; not measured or photographed; relayed by the lead):*** *the "┬" on SDP1
+above is "our usual resistive" splitter. **SDP0 has NO splitter: it is wired in parallel to the L combiner and to the F9T
+EXTINT**, so the watermark PPS and the GNSS time mark share one node. Any load change at the combiner end therefore also
+changes the edge EXTINT timestamps (`fob1-visit-plan-2026-10.md`, item 3 and the visit-2 row). A photograph of the junction
+is requested for 10-24.*
+
 ## The measurement — comb discriminant per leg per band, post-capacitor
 
 Four post-capacitor captures per cell from run7 (relaunched 23:03:24Z; **all 525 retained raws are
