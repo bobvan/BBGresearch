@@ -495,7 +495,7 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
    comb-epoch monitor, the hardware counterpart of `comb-pulse-offset-monitor.md` [D]. The same PPS-gated reset is the
    natural way to give the comb dividers themselves a defined phase.
 
-   *Added 2026-10-25 (the lead, FoB1) [M]:* after a PCIe link loss, sysfs kept printing the pins armed (`2 0` / `2 1`)
+   *Added 2026-10-25 (the lead, FoB1) [M; Bob attributes the cause to the unbracketed card rocking in its slot, item 9]:* after a PCIe link loss, sysfs kept printing the pins armed (`2 0` / `2 1`)
    with nothing behind them, and EXTINT going silent was bbgld's only symptom. That is the case this readback exists
    for. bbgld should also probe the PHC itself, not only its pin configuration: a `clock_gettime` on /dev/ptp0 that
    errors or stops advancing, plus the kernel's PCIe link-loss line, so the alarm says *PCIe lost* rather than
@@ -969,11 +969,18 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
    - a vent cut-out over the Pi cooler, **placed first**;
    - the Pi FPC for PCIe. *Field evidence, 2026-10-25 (the lead, FoB1/NewHat) [M]:* applying foam around the i210
      card dropped the PCIe link ("igb … PCIe link lost", 00:18:13Z). The PHC, PPS and comb were dead until a clean power
-     cycle with the ribbon reseated. **The Pi 5 has no board-to-board PCIe:** the 16-pin FFC is the only path, so
-     "ribbon-free" is not available. The HAT instead makes the FFC **short, fixed and strain-relieved**: a locking
-     connector, the HAT rigidly stood off so the cable cannot flex, a retention clip or adhesive over the connector,
-     and nothing (foam, thermal pads, the enclosure lid) touching it. Assembly and field notes: never rework or pack
-     anything around the FFC on a live clock [D];
+     cycle with the ribbon reseated.
+     ~~**The Pi 5 has no board-to-board PCIe:** the 16-pin FFC is the only path, so "ribbon-free" is not available.
+     The HAT instead makes the FFC **short, fixed and strain-relieved**…~~
+     *Corrected 2026-10-25 (Bob):* Bob worked well away from the ribbon. His hypothesis is that **the I210-T1 card
+     rocked in its PCIe slot**, because it has no bracket to square it in the connector [A, Bob's hypothesis; the
+     ribbon reseat came with the same power cycle, so the event cannot separate the two].
+     - **For the HAT this is the stronger argument for its architecture:** the i210 is soldered on the HAT, so there
+       is no card edge to rock. The FFC is the only connector left in the PCIe path. It still gets the cheap
+       precautions: short, locking, the HAT rigidly stood off, nothing packed against it [D].
+     - **For today's bench builds** (an I210-T1 in a slot adapter, on NewHat and MadHat): brace the card with a bracket
+       or a standoff to the plate before anything else is done around it. Treat any packing near the card on a live
+       clock as a PCIe event risk [D];
    - TCXO on the top side, away from the exhaust and the DC/DC;
    - fan at a fixed duty — **now MEASURED as required (2026-10-15)**: the stock 0/2500 rpm cycling pulls the NIC
      crystal by −142 ppb (NewHat) and −25 ppb (MadHat); see item 2 and `board-outline-and-enclosure.md`.
