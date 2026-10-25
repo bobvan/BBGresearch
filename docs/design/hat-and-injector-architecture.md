@@ -969,12 +969,14 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
    - a vent cut-out over the Pi cooler, **placed first**;
    - the Pi FPC for PCIe. *Field evidence, 2026-10-25 (the lead, FoB1/NewHat) [M]:* applying foam around the i210
      card dropped the PCIe link ("igb … PCIe link lost", 00:18:13Z). The PHC, PPS and comb were dead until a clean power
-     cycle with the ribbon reseated.
+     cycle ~~with the ribbon reseated~~ (*corrected 2026-10-25, Bob: the ribbon was **not** reseated, only the card*).
      ~~**The Pi 5 has no board-to-board PCIe:** the 16-pin FFC is the only path, so "ribbon-free" is not available.
      The HAT instead makes the FFC **short, fixed and strain-relieved**…~~
      *Corrected 2026-10-25 (Bob):* Bob worked well away from the ribbon. His hypothesis is that **the I210-T1 card
-     rocked in its PCIe slot**, because it has no bracket to square it in the connector [A, Bob's hypothesis; the
-     ribbon reseat came with the same power cycle, so the event cannot separate the two].
+     rocked in its PCIe slot**, because it has no bracket to square it in the connector. The power cycle then brought
+     the link back. ~~[A, Bob's hypothesis; the ribbon reseat came with the same power cycle, so the event cannot
+     separate the two]~~ *(Bob, same day: the ribbon was never touched, only the card was reseated.)* So the ribbon
+     is not implicated, and the card edge is the leading cause [A, Bob's hypothesis, strongly supported].
      - **For the HAT this is the stronger argument for its architecture:** the i210 is soldered on the HAT, so there
        is no card edge to rock. The FFC is the only connector left in the PCIe path. It still gets the cheap
        precautions: short, locking, the HAT rigidly stood off, nothing packed against it [D].
