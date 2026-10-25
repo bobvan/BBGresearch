@@ -234,6 +234,36 @@ Always use the input pad: a 3.3 V PPS pulse is far above the tinySA's input limi
 loads the PPS at the combiner also changes the edge EXTINT timestamps. That steps the ABSOLUTE record, not the 1 Hz PN511
 step (item 3 of *Measure in place*, and the visit-2 row).
 
+## Visit 1 results (2026-10-24; measured by the lead, Bob on site; verified end state 00:50Z 10-25)
+
+*Recorded here by Caleb from the lead's notices, so the plan carries its own outcome. Per-step figures are the lead's. Times Z.*
+
+| step | result | row it lands in |
+|---|---|---|
+| arrival | contobs segment NewHat-BBG0-ch33-20261024T043158Z ended 19:24:11Z. **The setup was moved 20–30 cm and rotated at ~19:24Z, before any capture**: an antenna-geometry boundary | — |
+| 2 · L comb +10 dB (19:48–20:27Z) | absolute line level −49.70 / −61.50 / −49.35 dBFS (out / in / out): a drop of **11.8 dB against the 10 ± 1.0 bound, 0.8 dB OUTSIDE**. Recovery within 0.35 dB ✓. The lines are ~47 dB clear, so the garage-LED floor rise (+5.5–6.3 dB) does not move them. Scored at the known bins, power over ±4 bins after a per-capture common shift. Raw on NewHat `~/fob1-v1/step2/` | "drops clearly more than the pad": **open**. Discriminator: measure THAT pad at FoB0 (pad mislabel vs chain) |
+| 3 · 50 Ω loads | the first terminated FoB1 records: BBG0 and NESDR1, birdies g0/g29.7 at 100/519/587 MHz. Reconnect check: BBG0 comb −49.4 dBFS, within 0.5 dB ✓. **Two EXTINT rows at +354 / +421 ms (22:11:11, 22:11:32Z) are reconnection contact bounce on the parallel SDP0 node; exclude them** | pass |
+| 3 · tinySA PPS | ≈ −36 dBm edge (lower bound, 39 µs/point), comb beat peaks ≈ −50 dBm at 300 kHz RBW, at the L combiner output. ⚠ **Taken UNPADDED** (the 40 dB pad was omitted), so the tinySA's self-check is pending and its later readings are conditional on it | levels only |
+| 4 · TP1 pulled (~22:31Z, TP1 enabled) | TM2 continued ~80 s, **tracking the PHC** (phase −18..+10 ns), then **STOPPED at 22:32:19Z** for 360 s while RAWX continued. Reconnected ~22:38Z; TM2 back 22:38:19Z. HOLDOVER from 22:32:27Z; a bbgld restart (Bob's go) re-LOCKED 22:43:35Z. The 10 min before had 601 late rows and **0** +10 ms strays, so the pre-registered score is moot again | outcome (B). Mechanism **open**: see below |
+| 5 · U whip pad (NESDR1 g8.7, combcell; bbgld pn511 fields) | 0 dB: comb contrast 1.6 (519) / 2.3 (ch19), ch19 fields 15.1. 10 dB: 7.7 / 9.5, fields 13.2. **12 dB: 9.1 / 12.3, fields 11.1, ch19 pilot 42.4.** 15 dB: 13.1 / 18.9, fields 6.1, pilot 31.4. ch24 fields ~4.5 at every pad | **kept at 12 dB**: the comb clears the 8 dB gate at 519 and ch19, and ch19's pilot and PN511 survive. At 15 dB the pilot fell 11 dB for 3 dB of pad, i.e. the receiver floor |
+| 7 · foam on the i210 (~00:15Z) | **"igb … eth1: PCIe link lost" at 00:18:13Z** during the work, so the PHC, PPS and comb were dead. TM2 stopped 00:17:55Z after −389/+350 ms rows. The ribbon was reseated, then a clean reboot 00:32:03–00:32:53Z. bbg-startup re-stepped the PHC and **re-armed both PEROUTs, so the comb epoch moved ~00:33:5xZ**. LOCKED 00:48:46Z. RULE 1 proof at 00:49Z from BBG0's RF: comb −49.1 dBFS (was −49.3), PPS edges 0.5 s apart, pins 2 0 / 2 1 | foam in. Comb-epoch continuity breaks at 00:33Z |
+| end | new contobs segment NewHat-BBG0-ch33-20261025T004926Z (v7, g22.9 / HF 15.7) | — |
+
+**TM2 outcome (B): the leading hypothesis (Caleb, with Hardy's datasheet support).**
+- The F9T's EXTINT Vih is 0.8 × VCC = 2.64 V (ZED-F9T datasheet).
+- The i210 guarantees an SDP HIGH of only ≥ 2.4 V at −6 mA, so the guaranteed HIGH falls below 2.64 V at ~2 mA of DC load (333016 rev 3.7, Table 11-4, Hardy). FoB1's SDP0 drives EXTINT **in parallel** with an unpadded, DC-coupled resistive combiner; MadHat's equivalent sources ~33 mA.
+- So **EXTINT runs on a typical-not-guaranteed level, i.e. marginal [D]**. TP1's twisted conductor plausibly tips edges over the threshold, and removing TP1 (RAM-off on 10-21, the pull today) drops them below. That fits TM2 stopping while RAWX continues, both times.
+- ⚠ **It does not explain the ~80 s delay.** Removing AC crosstalk should act on the next edge, as the RAM-off did. Thermal drift of a marginal VOH, or harness handling at ~22:32Z, are open.
+
+**Deferred to the FoB0 bench:**
+- the DMM margin test: pin 7 HIGH level with and without the combiner branch, min/max hold;
+- pin-8 continuity;
+- the 4.7 nF-in-the-combiner-branch plus TP1-removal test;
+- measuring the exact 10 dB L pad Bob brought home;
+- the tinySA self-check.
+
+**What it changes for visit 2.** The U comb now shows (row 5, first outcome), so the planned split is unblocked on the RF side. But the split adds a load on the SDP0 node, which EXTINT shares, and EXTINT's margin is the open question. So **the bench margin test must come before visit 2's split**. If the margin is confirmed, AC-couple the L combiner's PPS branch (4.7 nF C0G, injector req 7) in the same visit. That changes the L leg's PPS LF content, so it is announced and kept separate from Hardy's split prediction.
+
 ## What to bring
 
 - A pad set (3/6/10/15/20 dB), **measured at FoB0 before leaving** so the values are not claims.
