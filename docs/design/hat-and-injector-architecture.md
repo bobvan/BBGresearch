@@ -495,6 +495,12 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
    comb-epoch monitor, the hardware counterpart of `comb-pulse-offset-monitor.md` [D]. The same PPS-gated reset is the
    natural way to give the comb dividers themselves a defined phase.
 
+   *Added 2026-10-25 (the lead, FoB1) [M]:* after a PCIe link loss, sysfs kept printing the pins armed (`2 0` / `2 1`)
+   with nothing behind them, and EXTINT going silent was bbgld's only symptom. That is the case this readback exists
+   for. bbgld should also probe the PHC itself, not only its pin configuration: a `clock_gettime` on /dev/ptp0 that
+   errors or stops advancing, plus the kernel's PCIe link-loss line, so the alarm says *PCIe lost* rather than
+   *GNSS lost* [D].
+
    That uses both EXTTS channels (SDP2 = GNSS, SDP3 = readback). Bob's clock-to-clock cross-connect takes SDP3 back
    through a 0 Ω option, so the two uses are exclusive per build [D].
 6. **GNSS on a UART, not USB.**
@@ -961,7 +967,13 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
    - ~18 mm standoff; **89 mm (Bob) vs 85 mm (`board-outline-and-enclosure.md`) is still open**;
    - a fifth support post or 2.0 mm stock under the cantilevered magjack;
    - a vent cut-out over the Pi cooler, **placed first**;
-   - the Pi FPC for PCIe;
+   - the Pi FPC for PCIe. *Field evidence, 2026-10-25 (the lead, FoB1/NewHat) [M]:* applying foam around the i210
+     card dropped the PCIe link ("igb … PCIe link lost", 00:18:13Z). The PHC, PPS and comb were dead until a clean power
+     cycle with the ribbon reseated. **The Pi 5 has no board-to-board PCIe:** the 16-pin FFC is the only path, so
+     "ribbon-free" is not available. The HAT instead makes the FFC **short, fixed and strain-relieved**: a locking
+     connector, the HAT rigidly stood off so the cable cannot flex, a retention clip or adhesive over the connector,
+     and nothing (foam, thermal pads, the enclosure lid) touching it. Assembly and field notes: never rework or pack
+     anything around the FFC on a live clock [D];
    - TCXO on the top side, away from the exhaust and the DC/DC;
    - fan at a fixed duty — **now MEASURED as required (2026-10-15)**: the stock 0/2500 rpm cycling pulls the NIC
      crystal by −142 ppb (NewHat) and −25 ppb (MadHat); see item 2 and `board-outline-and-enclosure.md`.
