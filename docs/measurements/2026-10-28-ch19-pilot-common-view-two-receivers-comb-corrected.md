@@ -62,6 +62,31 @@ apart.
    R820T boards at the same fc with 28.8 MHz crystals [A]. **Not attributed**; `fc_hz` is the integer readback, not the
    realised PLL tune.
 
+## Does eps track the scale the pilot sees? (added 2026-10-28, from the lead's question)
+
+**The smoother's lag is ruled out:** correcting with bbgld's causal 1 h eps_ppb instead of the session's own fit gives
+the same hourly scatter (NANO1 7.0 against 7.1 Hz; smooth − own sd 3.3 ppb per session).
+
+**The test:** regress the hourly UNCORRECTED pilot offset on the hourly eps. If eps measured the scale that governs the
+pilot, the slope would be +0.500 Hz/ppb (500.3 MHz × 1 ppb).
+
+| receiver | hours | hourly eps sd | hourly uncorrected sd (ppb-equivalent) | slope | r |
+|---|---|---|---|---|---|
+| NESDR1 | 54 | 29.2 ppb | 24.6 | **+0.367** | **+0.87** |
+| NANO1 | 91 | 9.1 ppb | 6.0 | **−0.241** | **−0.73** |
+
+- **NESDR1's eps mostly tracks the real crystal** (the attic swings it by tens of ppb).
+- **NANO1's eps moves OPPOSITE to what its 500 MHz pilot sees.** Fit noise alone would give r ≈ 0. A strong negative r
+  means the epoch fit measures something real that is not the scale governing the UHF pilot.
+- **Interpretation [A], to be tested:**
+  - The epoch fit measures the ADC sample clock; the pilot's frequency is set by the tuner LO.
+  - If those two references differ on NANO1 (a separate tuner reference, or different thermal pulling), eps is right for
+    sample-domain TIME placement and wrong for carrier FREQUENCY correction.
+  - Then the ~14 ppb hour-scale noise in point 2 above is a frequency-correction term, not a timing term.
+  - The discriminating test is an ADC-domain rate against the transmitter: the hourly PN511 field interval counted in
+    samples, against eps (passed to the lead, whose remit covers PN511 placement).
+  - Whether NANO1's R820T2 is clocked from the RTL2832's 28.8 MHz is not in the record.
+
 ## Conditions that matter, and what this is not
 
 - Two different R820T-family boards, so a deterministic PLL/DDC truncation is expected to be common and cancel. The
