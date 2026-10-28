@@ -2,7 +2,9 @@
 import csv,statistics as S,math,json,time
 H=15625.0; wrap=lambda x:(x+H/2)%H-H/2
 C="/home/bob/.cache/bbgnd/"
-import sys,calendar
+import sys,calendar,os
+# PLACEMENT=ep0 in the environment re-places post-2026-10-11 sessions with the OLD single-fit eps (see load()).
+PLACEMENT=os.environ.get("PLACEMENT","used")
 # span: argv ISO times (UTC); the default is the published run, 10-08 20:48Z -> 10-10 16:15Z.  It was hard-coded, and the
 # hard-code is what let the page mislabel its span as ending 10-11 01:55Z (2026-10-11).  Rates below are per this span.
 _iso=lambda s: float(calendar.timegm(time.strptime(s,"%Y-%m-%dT%H:%M:%SZ")))
@@ -15,7 +17,20 @@ def load(site):
     for r in csv.DictReader(open(C+f"{site}-obs-rtcm.csv")):
         if r["detected"]!="1" or r["epoch_ok"]!="1": continue
         t=float(r["t_session_start"])
-        if T0<=t<T1: d[(int(r["slot240"]),r["channel"])]=(t,float(r["y_ns"]))
+        if T0<=t<T1:
+            y=float(r["y_ns"])
+            if PLACEMENT=="ep0":
+                # From deploy/2026-10-11c (12:23:40Z 10-11) eps_ppb is a causal 15-session mean, so the identity below no
+                # longer holds; refuse rather than return a plausible wrong series (take eps_a/eps_b from pn511-pilot-v2).
+                if t>=1791721420.0: sys.exit("PLACEMENT=ep0 is invalid after 2026-10-11T12:23:40Z (smoothed eps_ppb); end the span before it")
+                # PAIRED counterfactual (Caleb, 2026-10-11): undo the ep0/ep1-mean placement on the SAME observations, so a
+                # before/after comparison carries no night-to-night confound.  y depends on eps through (sU+idx-sA)/fse, so
+                # y_ep0 - y_used = (eps_a - eps_used)*dt with eps_a = 2*eps_used - eps_b (verified against pilot-v2 eps_a_ppb
+                # to 0.001 ppb on NewHat's 420 rows); dt = segment offset from ep0 plus half the folded fields (idx_mid not
+                # logged; within a few %).  ppb x s = ns.  Valid only after the ep0/ep1-mean deploy (pilot-v2 from 02:28Z 10-11).
+                dt=(float(r["sU"])-float(r["sA"]))/2048000.0+float(r["fields"])*0.0241972/2
+                y+=(float(r["eps_ppb"])-float(r["eps_b_ppb"]))*dt
+            d[(int(r["slot240"]),r["channel"])]=(t,y)
     return d
 N,M=load("NewHat"),load("MadHat")
 series={}
