@@ -79,7 +79,7 @@ trap 'status ${rc_all:-9}' EXIT
 rc_all=0
 for H in "${HOSTS[@]}"; do
   DST=$ARCH/$H/standing; mkdir -p "$DST"; LOG=$DST/rotate.log
-  log() { echo "$(date -u +%FT%TZ) [$H] $*" | tee -a "$LOG"; }
+  log() { echo "$(date -u +%FT%TZ) [$H] $*" | tee -a "$LOG"; case "$*" in FAIL*|REFUSE*|WARN*) summary+=("[$H] $*");; esac; }   # Hardy: the alarm says WHY
   js=$(timeout 120 ssh -n "$H" "cat $BASE/standing.jsonl") || { log "FAIL: cannot read standing.jsonl"; rc_all=1; continue; }
   now=$(date +%s)
   segs=$(printf '%s\n' "$js" | finished "$now" "$MINAGE" 2>>"$LOG" | while read -r s; do timeout 60 ssh -n "$H" "[ -d $BASE/$s ]" && echo "$s"; done)
