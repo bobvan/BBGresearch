@@ -100,8 +100,11 @@ because it quotes what it removes.
 3. Fresh `--mirror` holding the union of origin and hub. Re-run all scanners on it first, so new leaks since 10-29 are
    added to the rule file before the pass.
 4. The filter-repo pass as rehearsed, plus `--mailmap` if Bob wants a noreply author address (item 19).
-5. **Verify before anything is pushed:** the blob scans, the message scan, a checkout with every tool selftest, and a
-   spot-diff of three docs.
+5. **Verify before anything is pushed:** the blob scans; the message scan; a checkout with every tool selftest; a
+   spot-diff of three docs; and **list EVERY degree or km/mi figure left in ANY commit message, all refs, and sort it
+   by hand** (Caleb, 2026-10-29). A phrasing-specific rule missed a "TV at N deg" variant in a merge message that the
+   targeted check passed. After the generalized rule, the 10-29 rehearsal left 17 such figures in 2,027 messages, all
+   harmless classes (spreads, phase margins, S-parameter phases, "towers N° apart", HDOP versus span).
 6. **Commit citations:** rewrite the ~171 seven-hex citations in `docs/`, CLAUDE.md and memory from filter-repo's
    `commit-map`, repo-wide, as one reviewed commit.
 7. **Publish to a NEW GitHub repository, not the old one, made public** (recommended; Bob's call). GitHub can keep serving
