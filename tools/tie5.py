@@ -9,6 +9,7 @@ import numpy as np, json, sys, glob, os
 run, edir, outp = sys.argv[1:4]
 SHK, SHN = (map(int, sys.argv[4].split('/')) if len(sys.argv) > 4 else (0, 1))
 S_FIXED = int(sys.argv[5]) if len(sys.argv) > 5 else None
+D0REF = os.environ.get('TIE5_D0REF', '1') != '0'   # 2026-10-18: refine d0 to the line-power peak (TIE5_D0REF=0 = the run5 original)
 m = json.load(open(os.path.join(run, 'meta.json'))); FS = m['FS']; CH = m['CHUNK']; eps = m['dongle_eps_ppm_from_pilot'] * 1e-6
 FC = m['epoch']['fc_hz']; F0 = 32000.0; P = 1 / (2 * F0); N0 = int(round(FC / F0))
 NS = np.array([n for n in range(N0 - 27, N0 + 28) if n % 2 == 1 and n != N0])   # odd harmonics within +-0.86 MHz, not DC
@@ -46,10 +47,27 @@ fo = open(outp, 'w'); S_SIGN = S_FIXED
 for gidx, gi in enumerate(groups):
     if len(gi) < 4 or gidx % SHN != SHK: continue
     x = np.concatenate([load(files[i]) for i in gi]); start = int(n0s[gi[0]]); L = x.size; iref = L // 2
-    d0, ds = find_d0(x)
-    # refine d0 from the full-length line frequencies is unnecessary: phase at the window centre is first-order immune
+    d0, ds = find_d0(x); d0_raw = d0
+    # CORRECTED 2026-10-18 (Survey): find_d0 is an argmax on ONE chunk (1.95 Hz bins) and lands up to ~0.6 Hz off the
+    # line-power peak, and tau is FIRST-ORDER sensitive to d0 (~10 ns/Hz on a NewHat run5 epoch, 1-2 ns/Hz on MadHat;
+    # mechanism unproven).  Refine to the parabolic peak of sum|z|^2 on a 0.1 Hz grid over +-1.5 Hz.
+    d0_edge = False
+    if D0REF:   # each line mixed down ONCE and summed in 2048-sample blocks; a d0 shift is then a per-block rotation (lead's method)
+        Bk = 2048; nb = x.size // Bk; i_ = np.arange(x.size, dtype=np.float64) - x.size // 2; xw = x * np.hanning(x.size).astype(np.float32)
+        tb = (np.arange(nb) * Bk + Bk / 2 - x.size // 2) / FS; Y = np.empty((len(NS), nb), np.complex128)
+        for q, n in enumerate(NS):
+            cyc = (bb(n, d0) / FS) * i_; cyc -= np.floor(cyc)
+            Y[q] = (xw * np.exp(-2j * np.pi * cyc.astype(np.float32)).astype(np.complex64))[:nb * Bk].reshape(nb, Bk).sum(1)
+        g = np.arange(-1.5, 1.5 + 0.05, 0.1); pw = (np.abs(Y @ np.exp(-2j * np.pi * g[None, :] * tb[:, None])) ** 2).sum(0); k = int(np.argmax(pw))
+        d0_edge = k in (0, g.size - 1)
+        if not d0_edge:
+            a_, b_, c_ = pw[k - 1], pw[k], pw[k + 1]; d0 = float(d0 + g[k] + 0.1 * 0.5 * (a_ - c_) / (a_ - 2 * b_ + c_))
+        else: d0 = float(d0 + g[k])
     z = lines(x, iref, d0)
-    snr = 20 * np.log10(np.abs(z) / np.median(np.abs(lines(x, iref, d0 + 20000.0))))   # off-grid control 20 kHz away
+    # DETECTION at the COARSE d0 (lead, 2026-10-18): d0_ref MAXIMISES sum|z|^2, so on a weak or absent comb it selects a noise
+    # peak and lifts snr/nlines; d0_ref is for timing only.  Identical to the run5 original when D0REF is off.
+    zr = z if not D0REF else lines(x, iref, d0_raw)
+    snr = 20 * np.log10(np.abs(zr) / np.median(np.abs(lines(x, iref, d0_raw + 20000.0))))   # off-grid control 20 kHz away
     # per chunk, each referenced to its OWN centre: tau must advance by -T_chunk*eps_true (mod P) chunk to chunk.
     # The sign of that advance against the pilot's eps fixes the spectrum orientation (a wrong s reverses it).
     cc = [lines(x[k * CH:(k + 1) * CH], CH // 2, d0) for k in range(len(gi))]
@@ -75,7 +93,7 @@ for gidx, gi in enumerate(groups):
         rise = [int(e) for e in edges if not hi[e] and hi[(e + 1) % NB]]
         rise_s = start + (rise[0] * B + 100 * B if rise else -1)
     else: rise_s = None
-    row = dict(eps_tie_ppm=eps_tie*1e6, tau_ext_ns=tau_ext*1e9, n0=start, nch=len(gi), iref=start + iref, tau_ns=tau * 1e9, rms_rad=rms, chunk_dev_ns=[round(v * 1e9, 3) for v in dc],
+    row = dict(d0_raw_hz=d0_raw, d0_ref=D0REF, d0_edge=bool(d0_edge), eps_tie_ppm=eps_tie*1e6, tau_ext_ns=tau_ext*1e9, n0=start, nch=len(gi), iref=start + iref, tau_ns=tau * 1e9, rms_rad=rms, chunk_dev_ns=[round(v * 1e9, 3) for v in dc],
                d0_hz=d0, d0_sd=float(np.std(ds)), snr_med_db=float(np.median(snr)), nlines=int((snr > 10).sum()), sdp0_rise_sample=rise_s)
     fo.write(json.dumps(row) + '\n'); fo.flush()
     print(f"n0 {start}: tau {tau*1e9:9.3f} ns  rms {rms:.3f} rad  chunks {' '.join(f'{v*1e9:+.2f}' for v in dc)}  d0 {d0:+.1f}±{np.std(ds):.1f} Hz  eps_tie {eps_tie*1e6:+.4f} ppm  sdp0 rise {rise_s}  snr {np.median(snr):.1f} dB ({(snr>10).sum()}/{len(NS)})")
