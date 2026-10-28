@@ -63,7 +63,12 @@ apart.
    realised PLL tune.
    *Added 2026-10-28 (Survey, from osmocom librtlsdr's `r82xx_set_pll` on paper, [D], not measured):* the predicted
    COMMON tune intercept at this fc is **≈ −34 Hz (−68 ppb), ±6 Hz**. That is the realised LO +27.8 Hz high (219.7 Hz LO
-   step, mix_div 4), plus the RTL2832 DDC's 22-bit IF truncation of −6.4 Hz with its sign unverified. It is shared exactly
+   step, mix_div 4), plus the RTL2832 DDC's 22-bit IF truncation of −6.4 Hz with its sign unverified. ⚠ *(Survey, the
+   same day: this assumed a 3.57 MHz IF. At 2.048 MS/s osmocom's auto-bandwidth path sets **IF 1.625 MHz**, and no
+   IF × sign variant reproduces the −9.06 Hz measured below. So the −34 Hz is withdrawn as a specific intercept. Every
+   variant keeps the ch19 tune intercept within ~±34 Hz, so the attribution survives only as "**≥ ~100 Hz of the −139 Hz
+   is the transmitter**" [D]. Settling the model needs the INSTALLED librtlsdr (Debian 2.0.1) and rtldirect's open
+   sequence read, not osmocom master. Open, and needed for no claim.)* It is shared exactly
    by identical boards at the same fc and nominal crystal, but it is only ~¼ of the −139 Hz, **leaving ≈ −105 Hz
    (≈ −210 ppb) that points to the transmitter**. The same arithmetic predicts **+39 Hz at ch24 and ch33**, opposite in
    sign, which is a consistency check if anyone reduces those channels. Caveat: the rtl-sdr-blog fork's `set_pll` should
@@ -92,6 +97,11 @@ pilot, the slope would be +0.500 Hz/ppb (500.3 MHz × 1 ppb).
   - Then the ~14 ppb hour-scale noise in point 2 above is a frequency-correction term, not a timing term.
   - The discriminating test is an ADC-domain rate against the transmitter: the hourly PN511 field interval counted in
     samples, against eps (passed to the lead, whose remit covers PN511 placement).
+  - ⚠ ***REFUTED the same day by that test*** (the lead, `2026-10-28-pn511-eps-hour-scale-error-on-nano1.md`). NANO1's
+    eps-corrected field rates on three independent transmitters share a 13.9 ppb common wander, anticorrelated with eps.
+    The ADC clock (the field cadence) and the LO (this pilot) AGREE with each other; **eps is the odd one out, for TIME as
+    well as frequency.** Its MEAN is right (the common-view convergence above to 0.0 ppb), but its hour-scale variation is
+    wrong by ~0.10 × the PHC's adj. The ADC-versus-LO hypothesis is withdrawn.
   - Whether NANO1's R820T2 is clocked from the RTL2832's 28.8 MHz is not in the record.
 
 ## The R820T tune intercept MEASURED at the 30.048 MHz epoch (added 2026-10-28, Survey's suggestion)
@@ -114,7 +124,7 @@ capture.
    15 h. It is deterministic, as a fractional-N plus DDC truncation should be. That MEASURES the "shared R820T intercept"
    kind that point 3 above could only assume.
 2. **Survey's on-paper prediction was −5.7 Hz** (DDC −6.4 if the IF register truncates, PLL +0.73), or +7.1 with the
-   other DDC sign. **The measurement, −9.06 Hz, matches neither: it is 3.4 Hz beyond the truncating case.** So the paper
+   other DDC sign. *(At the corrected 1.625 MHz IF it is +1.19 Hz, further off; all four IF × sign variants miss.)* **The measurement, −9.06 Hz, matches neither: it is 3.4 Hz beyond the truncating case.** So the paper
    arithmetic is incomplete. Candidates are the IF value the driver actually programs, or the fork's `set_pll` rounding.
    **Open**; the measured number stands either way.
 3. So T2's tuner-mode row can quote a MEASURED intercept at this tune (−9.06 Hz at 30.048 MHz on two R820T boards), and
