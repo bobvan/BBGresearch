@@ -59,9 +59,9 @@ The only degree-minute coordinates are a **public transmitter's** (Willis Tower,
 | 13 | **Nothing mechanical guards the NEVER rows** | `.gitignore` carries none of the position/credential patterns CLAUDE.md lists, and no hook or check reads images for EXIF. Add the patterns, commit the two scanners as `tools/prepublic_scan.py`, and run it as a pre-commit hook on every worktree | OPEN — the lead |
 | 14 | **Branch hygiene** | 162 branches, **156 already merged** into main. Every ref goes public, and a reader can't tell a dead branch from a live one. Delete the merged ones on origin and hub; keep the 7 unmerged, or decide each | OPEN — the lead, with branch leads |
 | 15 | **README states the retired framing** | it opens "Can terrestrial broadcast transmitters **backup** GNSS?", while charter v1.0 says BBG is NOT a GNSS backup (GLOSSARY *BBG*). The public's first sentence should be the charter's | OPEN — Bob's words |
-| 16 | **History rewrite (one, covering 4, 11 and 12)** | `git filter-repo` on a fresh mirror: replace the GPS photo's old blob with the stripped one, and `--replace-text` the third party's name and the DPA-locating phrase (item 4), across ALL refs. ⚠ It changes **every commit hash**; ~171 seven-hex tokens in `docs/` cite commits, and filter-repo's `commit-map` lets one script rewrite them. Then force-push origin and hub, and all four worktrees re-sync in one quiet window. The alternative, a fresh repo from a snapshot, loses the history that makes the retractions auditable, so I don't recommend it | **Bob's call** |
+| 16 | **History rewrite (one, covering 4, 11 and 12)** | `git filter-repo` on a fresh mirror: replace the GPS photo's old blob with the stripped one, and `--replace-text` the third party's name and the DPA-locating phrase (item 4), across ALL refs. ⚠ It changes **every commit hash**; ~171 seven-hex tokens in `docs/` cite commits, and filter-repo's `commit-map` lets one script rewrite them. Then force-push origin and hub, and all four worktrees re-sync in one quiet window. The alternative, a fresh repo from a snapshot, loses the history that makes the retractions auditable, so I don't recommend it | **APPROVED (Bob, 2026-10-29) for the Nov 23–24 window**; rehearsed 10-29, procedure below |
 | 17 | **LICENSE present** | BSD 3-Clause, © 2026 Bob Van Valzah (9485f2b). It covers code; docs and figures may want CC-BY 4.0 alongside | Bob's call |
-| 18 | **Locating GEOMETRY from a site (Survey's find, 2026-10-28)** | My first scan required a distance AND a bearing together, and missed **bearings alone**. rules.md's NEVER row includes "ranges, bearings, travel times to publicly-located transmitters": any three bearings from a site to towers with public FCC coordinates triangulate it. ⚠ **Severity (Survey): REGION, not address.** The 08-31 azimuths were computed from a *stand-in* north-west suburban point, not the site, and the ~30 km and ~130 km ranges are metro-scale; but the stand-in was chosen near the site, so redact anyway. A wider scan (`histscan3.py`: a degree figure or km/mi within ~60 chars of a site label, an aim word or a named place, all history, digits masked in its report) flags 24 paths. Sorted by hand, the **LOCATING** passages are: the per-site azimuths to 10 named towns and the "~30 km" path in `2026-08-31-chicago-tv-survey-stability-geometry.md`; "Plano … TV site at N°" in `carrier-viability-ledger.md`; "DPA … N km from the site" in `tools/vor_comb_check.py` and `tools/vor_long.py` (item 4's distance: **already out of the tree since ae6c14b, history only**); "WDMW-LD Milwaukee (~N km)" in `2026-10-11-rf24-reference-switches-between-two-states.md`. **HARMLESS** (kept): azimuth spreads, "2–3° apart", HDOP ceilings, phases in degrees, °C, echo path DIFFERENCES, a transmitter's nominal coverage, WWVB at ~1,450 km. **For Bob:** the nearest airport weather station is named in 10 places (KDPA). That's region-level, not a distance; his call. FoB1 pages need the same check, and antenna-aim records ("re-aimed toward <town>") are the same leak in miniature | tree: **3 passages still live on main, all in Survey's pages** (she redacts); re-scan (the scanner now labels CONTENT in main's tree, not a path that exists there; its first label was wrong); history: item 16's replace-text list (kept in `NOTES/`, never committed, because it holds the bearings) |
+| 18 | **Locating GEOMETRY from a site (Survey's find, 2026-10-28)** | My first scan required a distance AND a bearing together, and missed **bearings alone**. rules.md's NEVER row includes "ranges, bearings, travel times to publicly-located transmitters": any three bearings from a site to towers with public FCC coordinates triangulate it. ⚠ **Severity (Survey): REGION, not address.** The 08-31 azimuths were computed from a *stand-in* north-west suburban point, not the site, and the ranges are metro-scale; but the stand-in was chosen near the site, so redact anyway. A wider scan (`histscan3.py`: a degree figure or km/mi within ~60 chars of a site label, an aim word or a named place, all history, digits masked in its report) flags 24 paths. Sorted by hand, the **LOCATING** passages are: the per-site azimuths to 10 named towns and a site-to-downtown range in `2026-08-31-chicago-tv-survey-stability-geometry.md`; a site-to-Plano bearing in `carrier-viability-ledger.md`; a site-to-DPA range in `tools/vor_comb_check.py` and `tools/vor_long.py` (item 4's distance: **already out of the tree since ae6c14b, history only**); a site-to-Milwaukee range in `2026-10-11-rf24-reference-switches-between-two-states.md`. **HARMLESS** (kept): azimuth spreads, "2–3° apart", HDOP ceilings, phases in degrees, °C, echo path DIFFERENCES, a transmitter's nominal coverage, WWVB at ~1,450 km. **For Bob:** the nearest airport weather station is named in 10 places (KDPA). That's region-level, not a distance; his call. FoB1 pages need the same check, and antenna-aim records ("re-aimed toward <town>") are the same leak in miniature | tree: **3 passages still live on main, all in Survey's pages** (she redacts); re-scan (the scanner now labels CONTENT in main's tree, not a path that exists there; its first label was wrong); history: item 16's replace-text list (kept in `NOTES/`, never committed, because it holds the bearings) |
 | 19 | **Commit author e-mail** (Caleb's flag) | all ~2,021 commits carry Bob's personal address. Precedent: PePPAR-Fix's PUBLIC history already carries the same address in ~1,900 commits, so it is already published. A noreply mapping (`filter-repo --mailmap`) would cost nothing in the item-16 pass | **Bob's call** |
 | 20 | **Unmerged work that main already cites** | `papers/calibration-writeup` has 20 commits (10-09..10-11) with pages main cites, e.g. `2026-10-09-ch19-shift-is-not-tuner-group-delay.md`, cited by CLAUDE.md (a dangling citation today). `docs/run6` (Survey) has 3. Merge both BEFORE the window, resolving by reading, with selftests | Caleb, Survey (lead reviews) |
 
@@ -74,3 +74,41 @@ The only degree-minute coordinates are a **public transmitter's** (Willis Tower,
 | **Nov 23–24 (quiet window)** | item 16 rewrite: freeze all worktrees, mirror, filter-repo, verify by re-scan (expect zero hits), commit-map the doc citations, force-push, re-clone or reset each worktree, re-run all selftests | the lead, with every agent paused |
 | Nov 25 | items 5, 6 and 8 re-verified on the rewritten history; final scan | the lead |
 | **Nov 26–30** | **Bob flips the repo public**; papers cite the public URL | Bob |
+
+## Item 16, the history rewrite: rehearsal and window procedure
+
+**Rehearsed 2026-10-29 [M]** on a throwaway `--mirror` clone of hub (112 refs, 2,028 commits) with git-filter-repo v2.47.0
+(single-file release, sha256 `67447413…7d94`, run with `python3 -I`; not installed system-wide). One pass:
+- `--replace-text` and **`--replace-message`** with the same rule file. The first rehearsal used text only, and commit
+  MESSAGES still quoted the DPA range (four commits, including the very commits that removed it) and a merge's
+  before/after values;
+- a `--blob-callback` that swaps the GPS-bearing photo blob for the already-stripped bytes on main.
+
+Verified on the result: no image with GPS EXIF, and **zero** matches for every withheld class in any added line of any
+revision and in any commit message; 112 refs kept; ~5 s. The rule file lives ONLY in `NOTES/public-flip/` (excluded),
+because it quotes what it removes.
+
+**Rules learned in the rehearsal, standing from now on:**
+- **No withheld value in a commit message, a review note or this page.** Name the class and the file, never the number.
+  This page's own row 18 quoted two ranges and the re-scan caught it.
+- Scan commit messages as well as blobs.
+
+**Window procedure (Nov 23–24):**
+1. **T−7 d:** quiet-window notice to all agents. Every branch to keep is merged or pushed; merged branches are pruned;
+   **origin and hub refs are reconciled** (they have diverged once already, on a deleted branch).
+2. **Window opens:** every agent stops and confirms a clean worktree (`git status`), no stashes, nothing unpushed.
+3. Fresh `--mirror` holding the union of origin and hub. Re-run all scanners on it first, so new leaks since 10-29 are
+   added to the rule file before the pass.
+4. The filter-repo pass as rehearsed, plus `--mailmap` if Bob wants a noreply author address (item 19).
+5. **Verify before anything is pushed:** the blob scans, the message scan, a checkout with every tool selftest, and a
+   spot-diff of three docs.
+6. **Commit citations:** rewrite the ~171 seven-hex citations in `docs/`, CLAUDE.md and memory from filter-repo's
+   `commit-map`, repo-wide, as one reviewed commit.
+7. **Publish to a NEW GitHub repository, not the old one, made public** (recommended; Bob's call). GitHub can keep serving
+   unreferenced commits of the OLD repo by hash after a force-push, until its own GC. So flipping the existing repo could
+   still expose the old blobs to anyone holding a hash, and our docs cite ~171 of them. Rename the old repo (or delete it
+   once the new one is verified), push the rewritten mirror to a fresh `bobvan/BBGresearch`, and push hub the same way.
+8. **Re-sync:** re-create the shared `.git` and the four worktrees from the new remote. Lab-host checkouts (`~/bbg/prod`,
+   `~/contobs/v7`) keep running as they are. Re-pointing them is a deploy, so Bob's call, and their provenance strings
+   name pre-rewrite hashes, which the commit-map translates.
+9. Re-scan the published repo from a fresh clone, then **Bob flips it public** (Nov 26–30).
