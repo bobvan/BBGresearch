@@ -3,6 +3,20 @@
 **Date:** 2026-10-28 · **Measured by:** the lead (from logged data; offline, no bench time) · **Confidence:** measured
 (the correlations); derived (the placement cost); assumed (any mechanism)
 
+> ⚠ **AMENDED 2026-10-28 (same day, the lead, from Caleb's suggested BBG2 control): the error is the ESTIMATOR, not
+> NANO1's board.** The title's "on NESDR1 it does not" and the "NANO1-specific" reading below are WITHDRAWN as
+> conclusions; their numbers stand. bbgad's `comb_epoch` was run, unchanged, on BBG2's kept contobs HF epochs: same
+> MadHat comb, same host, a different dongle, 10-23 15Z to 10-24 10Z, 20 hours with one epoch of 7–22 s each. Hourly
+> sd **20.0 ppb**, against adj **−0.122 ppb/ppb, r −0.64** (bbgad's sign). contobs's phase-slope tie estimator, on the
+> SAME captures in the same hours, gives 3.3 ppb and +0.010 (r +0.31). NANO1 in those hours: 6.6 ppb, +0.049 (r +0.76).
+> ⚠ Sign conventions differ: contobs `eps_tie_ppm` = −(bbgad eps); the two read −3.18 and +3.18 ppm on BBG2.
+> So bbgad's `comb_epoch`, which fits the harmonic slope of line FREQUENCIES, carries an adj-coupled error of order
+> 0.1 ppb per ppb of adj, with a **sign that differs by receiver** (+ on NANO1, − on BBG2). That would explain why
+> NESDR1 looked clean on one station. contobs's estimator, which fits line PHASES over several chunks, does not. **The
+> fix direction is therefore an estimator change (contobs-style), not hardware, and not a Q5 case.** Mechanism inside
+> `comb_epoch` still open [A]. A sideband entering `comb_lines`' line-frequency estimates is the obvious candidate,
+> since f_m moves −125 Hz per ppm of adj.
+
 Prompted by Caleb's ch19 common-view reduction (`2026-10-28-ch19-pilot-common-view-two-receivers-comb-corrected.md`).
 There, the comb correction ADDED hour-scale noise to NANO1's pilot frequency, and NANO1's eps moved opposite to what
 the UHF pilot saw. His question: is eps wrong for TIME (sample placement), or only for the tuner LO's frequency?
@@ -65,5 +79,5 @@ is a candidate term, NOT yet shown to be in the floor.
 
 ## Reproduce
 `srate.py` (hourly station rates and eps from `pn511-obs-v3.csv`) and `hadj.py` (hourly mean applied adj from
-`extint-*.csv`) were run read-only on each host. Their outputs, with the hourly LOCKED/stray table, are archived on gt
+`extint-*.csv`) were run read-only on each host. Their outputs, the BBG2 control (`bbg2eps.py`, `bbg2ce.py` and outputs), and the hourly LOCKED/stray table are archived on gt
 at `~/contobs_archive/ch19cv/eps-test/`.
