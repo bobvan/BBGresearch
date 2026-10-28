@@ -65,8 +65,9 @@ def bbgld_live(port, timeout=5.0):
     import urllib.request
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/state", timeout=timeout) as r:
-            L = json.load(r).get("loop", {})
-        return {k: L.get(k) for k in ("extint_age_s", "disk_queue", "disk_dropped", "disk_slowest_s")}
+            d = json.load(r)
+        L = d.get("loop", {})
+        return {**{k: L.get(k) for k in ("extint_age_s", "disk_queue", "disk_dropped", "disk_slowest_s")}, "state_t": d.get("t")}
     except Exception:
         return None
 
@@ -91,9 +92,17 @@ def score_minute(ext, last, now, newest):
 
 def decide(row, state, a):
     """The stop rule, pure, so the selftest can fire each branch.  Returns a reason or None."""
+    dd = row.get("disk_dropped"); prev = state.get("dropped")
+    if dd is not None: state["dropped"] = dd
+    if dd is not None and prev is not None and dd > prev:                # a DECREASE is a bbgld restart (counter reset), not a rise
+        return f"contobs write load cost bbgld {dd - prev} log line(s) (DiskWriter dropped {prev} -> {dd})"
     if row["max_gap_s"] is not None and row["max_gap_s"] >= a.gap_stop_s: return f"EXTINT gap {row['max_gap_s']:.1f} s >= {a.gap_stop_s}"
     live = row.get("live_age_s")                                         # bbgld's in-memory EXTINT age; None = unreachable
-    tg, src = (live, "live EXTINT age") if live is not None else (row.get("tail_gap_s"), "EXTINT open tail (csv; bbgld unreachable)")
+    sa = row.get("state_age_s")                                          # age of bbgld's state snapshot: a FROZEN tick thread
+    if live is not None and sa is not None: live = live + max(0.0, sa)   # (Hardy) serves a small age forever; add it in
+    frozen = sa is not None and sa > 10.0
+    tg, src = ((live, "bbgld tick frozen: effective EXTINT age" if frozen else "live EXTINT age") if live is not None
+               else (row.get("tail_gap_s"), "EXTINT open tail (csv; bbgld unreachable)"))
     state["tail_run"] = state.get("tail_run", 0) + 1 if (tg is not None and tg >= a.gap_stop_s) else 0
     if tg is not None and tg >= 3 * a.gap_stop_s: return f"{src} {tg:.1f} s >= {3 * a.gap_stop_s:.0f}"
     if state["tail_run"] >= 2: return f"{src} >= {a.gap_stop_s} s on {state['tail_run']} consecutive minutes"
@@ -124,6 +133,7 @@ def main(a):
         row = {"t": round(now, 1), **{k + "_kB": v for k, v in meminfo().items()}, "max_gap_s": round(mg, 2) if mg is not None else None,
                "tail_gap_s": round(tg, 2) if tg is not None else None,
                "live_age_s": round(lv["extint_age_s"], 2) if lv.get("extint_age_s") is not None else None,
+               "state_age_s": round(now - lv["state_t"], 2) if lv.get("state_t") is not None else None,
                "disk_queue": lv.get("disk_queue"), "disk_dropped": lv.get("disk_dropped"), "disk_slowest_s": lv.get("disk_slowest_s"),
                "gaps_gt2p5": sum(1 for g in gaps if g > 2.5), "rows": nrows, "hung_new": hn}
         why = decide(row, state, a)
@@ -181,6 +191,19 @@ def _selftest():
     assert v[0] is None and v[1] and "live EXTINT age" in v[1], v
     # (4) bbgld UNREACHABLE (live None): the old csv rule applies unchanged -- 95 s tail stops, naming its source
     assert "csv; bbgld unreachable" in decide(dict(base, tail_gap_s=95.0, live_age_s=None), {}, a)
+    # (5) Hardy, FIRED: a FROZEN bbgld tick -- the HTTP thread serves live 0.8 s, but the state snapshot is 200 s old,
+    # csv empty and tail 200 s.  Effective age 200.8 s -> STOP at once, naming the frozen tick.  A fresh snapshot (0.5 s) does not.
+    v = decide(dict(base, tail_gap_s=200.0, rows=0, live_age_s=0.8, state_age_s=200.0), {}, a)
+    assert v and "tick frozen" in v, v
+    assert decide(dict(base, tail_gap_s=90.1, live_age_s=0.8, state_age_s=0.5), {}, a) is None
+    # (6) Hardy, FIRED: a RISE in DiskWriter drops stops (records lost to contobs's load) and pre-empts the csv-gap reason;
+    # a DECREASE (bbgld restart resets the counter) does not; steady drops do not
+    st = {}; assert decide(dict(base, disk_dropped=0), st, a) is None
+    v = decide(dict(base, disk_dropped=3, max_gap_s=40.0), st, a); assert v and "cost bbgld 3 log line" in v, v
+    st = {"dropped": 7}; assert decide(dict(base, disk_dropped=0), st, a) is None and st["dropped"] == 0
+    st = {"dropped": 2}; assert decide(dict(base, disk_dropped=2), st, a) is None
+    print("selftest OK -- frozen tick: a 0.8 s live age on a 200 s-old snapshot stops ('bbgld tick frozen'); a DiskWriter "
+          "drop RISE stops and names the lost lines, a decrease (bbgld restart) or a steady count does not")
     print("selftest OK -- live age: a 90 s csv lag under a 0.8 s live age never stops (the 10-28 false STOP), nor does an "
           "empty csv minute; a live 95 s stops at once and a live 40 s on its 2nd minute; with bbgld unreachable the csv rule applies")
     print("selftest OK -- bbgld restart: a newer extint file gives a bbgld_restart event and a 1 s max gap; the same minute "
