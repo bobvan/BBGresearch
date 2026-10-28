@@ -3,6 +3,13 @@
 *Caleb, with Survey's design review, 2026-10-21 23:20Z and 2026-10-22 02:57–03:07Z. TimeHat (BBG1) and MadHat (NANO1), FoB0.
 Confidence: measured; the bound and its assumptions are stated.*
 
+
+*Antenna naming, added 2026-10-29 (GLOSSARY, "Mornixol · DB8e · DB4e0/DB4e1"):* every "DB8e" on this page means **DB8e
+combined**, the two 4-bay halves DB4e0 and DB4e1 through their combiner into CM-3424 out 1, as Survey's census
+configuration records it. From ~23:00Z 10-21 the halves no longer share a heading, because Bob re-aimed the "second bay".
+**Which half (DB4e0 or DB4e1) is not recorded**, so a pattern claim from this page names "DB8e combined, halves split
+since ~23:00Z 10-21", never one half.
+
 ## The question
 
 On 2026-10-21 at ~23:11:45Z (measured), Bob replaced MadHat's roof Mornixol with **CM-3424 output 2**, no pad. That is the

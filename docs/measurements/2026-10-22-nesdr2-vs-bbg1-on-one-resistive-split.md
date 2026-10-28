@@ -4,6 +4,13 @@
 14:21:10–14:21:38Z (measured from BBG1's floor). BBG1 is on one arm and NESDR2 on the other. The DB8e's second bay was
 re-aimed ~23:00Z 10-21. Confidence: measured, with conditions below.*
 
+
+*Antenna naming, added 2026-10-29 (GLOSSARY, "Mornixol · DB8e · DB4e0/DB4e1"):* every "DB8e" on this page means **DB8e
+combined**, the two 4-bay halves DB4e0 and DB4e1 through their combiner into CM-3424 out 1, as Survey's census
+configuration records it. From ~23:00Z 10-21 the halves no longer share a heading, because Bob re-aimed the "second bay".
+**Which half (DB4e0 or DB4e1) is not recorded**, so a pattern claim from this page names "DB8e combined, halves split
+since ~23:00Z 10-21", never one half.
+
 ## Why
 
 NESDR2 (second NESDR SMArt v5) had a terminated baseline and a noise-source branch check
