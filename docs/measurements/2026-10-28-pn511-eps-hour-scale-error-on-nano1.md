@@ -28,7 +28,7 @@
 > **Open, not attributed:** NANO1's kept ep0s around 20:55–21:04Z 10-28 sit ~35 ppb low (530–558 against ~575),
 > bracketing the MadHat contobs restart on BBG2 at 21:00:56Z. BBG2 and NANO1 share the MadHat combiner, and opening a
 > dongle on a shared resistive split has moved its neighbour before (`2026-10-22-nesdr2-vs-bbg1-on-one-resistive-split.md`:
-> opening NESDR2 dropped BBG1 2.0 dB). Not checked against NANO1's pilot.
+> opening NESDR2 dropped BBG1 2.0 dB). ⚠ That precedent is a RESISTIVE split moving a neighbour's LEVEL. NANO1 and BBG2 share a Wilkinson, whose isolation is poor at low frequency (5.7 dB at 100 MHz, worse at 30 MHz), so it suggests a coupling PATH, not a mechanism: eps is a SLOPE across lines, which a level change should not move. A slope effect would need more. Not checked against NANO1's pilot; recorded as open, not chased (it changes no claim).
 >
 > ~~⚠ **AMENDED 2026-10-28 (same day, the lead, from Caleb's suggested BBG2 control): the error is the ESTIMATOR, not~~ (withdrawn; kept as the record)
 > NANO1's board.** The title's "on NESDR1 it does not" and the "NANO1-specific" reading below are WITHDRAWN as
