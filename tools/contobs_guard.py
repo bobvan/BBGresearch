@@ -15,6 +15,15 @@ STOP RULE, fixed before the run (it only ever STOPS contobs, by touching <base>/
   * Writeback > --wb-stop-kb for --wb-minutes consecutive minutes (10 MB, 5 min), or
   * any new mmc hung-task line in dmesg.
 
+LIVE EXTINT AGE (2026-10-28, the lead).  The open-tail and dead-EXTINT rules now use bbgld's IN-MEMORY
+loop.extint_age_s from http://127.0.0.1:--bbgld-port/api/state, and fall back to the csv tail only when bbgld cannot be
+reached.  WHY: since 2026-10-07 bbgld's TIM-TM2 reader only ENQUEUES its log lines and a DiskWriter thread writes them, so
+under SD writeback the csv's newest row can lag the live stream by 90 s while no EXTINT sample is lost.  Both MadHat
+STOPs (10-24 10:59Z, which ended 4.5 days of observing unnoticed, and 10-28 21:06Z, 6 min after a restart) were exactly
+this: 320/320 and 240/240 rows present afterwards, max inter-row gap 1.03 s, LOCKED throughout.  The csv tail measured
+contobs's OWN write load and read it as an EXTINT stall.  Thresholds are unchanged.  Each minute also logs bbgld's
+disk_queue / disk_dropped / disk_slowest_s, so the write pressure is a measured quantity rather than an inferred one.
+
   contobs_guard.py --base ~/contobs/standing [--log /dev/shm/contobs_guard.jsonl]
   contobs_guard.py --selftest
 """
@@ -51,6 +60,17 @@ def hung_lines():
         return None
 
 
+def bbgld_live(port, timeout=5.0):
+    """bbgld's in-memory loop state, or None if unreachable.  Not behind the disk queue, unlike the csv."""
+    import urllib.request
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/state", timeout=timeout) as r:
+            L = json.load(r).get("loop", {})
+        return {k: L.get(k) for k in ("extint_age_s", "disk_queue", "disk_dropped", "disk_slowest_s")}
+    except Exception:
+        return None
+
+
 def newest_extint():
     f = sorted(glob.glob("/var/lib/bbgld/extint-*.csv"))                  # bbgld opens extint-<start>.csv at every start
     return f[-1] if f else None
@@ -72,11 +92,13 @@ def score_minute(ext, last, now, newest):
 def decide(row, state, a):
     """The stop rule, pure, so the selftest can fire each branch.  Returns a reason or None."""
     if row["max_gap_s"] is not None and row["max_gap_s"] >= a.gap_stop_s: return f"EXTINT gap {row['max_gap_s']:.1f} s >= {a.gap_stop_s}"
-    tg = row.get("tail_gap_s")
+    live = row.get("live_age_s")                                         # bbgld's in-memory EXTINT age; None = unreachable
+    tg, src = (live, "live EXTINT age") if live is not None else (row.get("tail_gap_s"), "EXTINT open tail (csv; bbgld unreachable)")
     state["tail_run"] = state.get("tail_run", 0) + 1 if (tg is not None and tg >= a.gap_stop_s) else 0
-    if tg is not None and tg >= 3 * a.gap_stop_s: return f"EXTINT open tail {tg:.1f} s >= {3 * a.gap_stop_s:.0f}"
-    if state["tail_run"] >= 2: return f"EXTINT open tail >= {a.gap_stop_s} s on {state['tail_run']} consecutive minutes"
-    state["empty_run"] = state.get("empty_run", 0) + 1 if row.get("rows") == 0 else 0
+    if tg is not None and tg >= 3 * a.gap_stop_s: return f"{src} {tg:.1f} s >= {3 * a.gap_stop_s:.0f}"
+    if state["tail_run"] >= 2: return f"{src} >= {a.gap_stop_s} s on {state['tail_run']} consecutive minutes"
+    empty = row.get("rows") == 0 and (live is None or live >= a.gap_stop_s)   # an empty csv minute under a LIVE stream is lag
+    state["empty_run"] = state.get("empty_run", 0) + 1 if empty else 0
     if state["empty_run"] >= a.empty_minutes: return f"no EXTINT rows for {state['empty_run']} consecutive minutes (dead EXTINT)"
     state["wb_run"] = state.get("wb_run", 0) + 1 if row["Writeback_kB"] > a.wb_stop_kb else 0
     if state["wb_run"] >= a.wb_minutes: return f"Writeback > {a.wb_stop_kb} kB for {state['wb_run']} min"
@@ -98,8 +120,11 @@ def main(a):
         ext, last, mg, tg, gaps, nrows, ev = score_minute(ext, last, now, newest_extint())
         if ev: log.write(json.dumps({**ev, "t": round(now, 1)}) + "\n"); log.flush()
         h = hung_lines(); hn = (len(h) - n_hung0) if (h is not None and n_hung0 is not None) else None
+        lv = bbgld_live(a.bbgld_port) or {}
         row = {"t": round(now, 1), **{k + "_kB": v for k, v in meminfo().items()}, "max_gap_s": round(mg, 2) if mg is not None else None,
                "tail_gap_s": round(tg, 2) if tg is not None else None,
+               "live_age_s": round(lv["extint_age_s"], 2) if lv.get("extint_age_s") is not None else None,
+               "disk_queue": lv.get("disk_queue"), "disk_dropped": lv.get("disk_dropped"), "disk_slowest_s": lv.get("disk_slowest_s"),
                "gaps_gt2p5": sum(1 for g in gaps if g > 2.5), "rows": nrows, "hung_new": hn}
         why = decide(row, state, a)
         if why: row["STOP"] = why
@@ -141,6 +166,23 @@ def _selftest():
         _, _, mgk, tgk, _, nk, _ = score_minute(dead, t_ - 60, t_, dead)
         verdicts.append(decide(dict(base, max_gap_s=mgk, tail_gap_s=tgk, rows=nk), st, a))
     assert verdicts[0] is None and verdicts[1] and "dead EXTINT" in verdicts[1], verdicts
+    # LIVE AGE (2026-10-28), every branch FIRED.  (1) The 10-28 21:06Z case: csv tail 90.1 s (log lag) while bbgld's live
+    # age is 0.8 s -> NO stop, on any minute, and an empty csv minute under a live stream is not "dead".
+    st = {}; v = [decide(dict(base, tail_gap_s=90.1, live_age_s=0.8), st, a) for _ in range(4)]
+    assert v == [None] * 4 and st["tail_run"] == 0, v
+    st = {}; v = [decide(dict(base, tail_gap_s=None, rows=0, live_age_s=0.9), st, a) for _ in range(3)]
+    assert v == [None] * 3 and st["empty_run"] == 0, v
+    # (2) a REAL stall: live age 95 s stops at once; live 40 s stops on the 2nd consecutive minute (thresholds unchanged)
+    assert "live EXTINT age 95.0" in decide(dict(base, tail_gap_s=95.0, live_age_s=95.0), {}, a)
+    st = {}; v = [decide(dict(base, live_age_s=40.0), st, a) for _ in range(2)]
+    assert v[0] is None and "live EXTINT age >= 30.0 s on 2" in v[1], v
+    # (3) a real stall with a STALE csv too: live 45 s and 0 csv rows -> still stops (tail rule on the 2nd minute)
+    st = {}; v = [decide(dict(base, tail_gap_s=None, rows=0, live_age_s=45.0), st, a) for _ in range(2)]
+    assert v[0] is None and v[1] and "live EXTINT age" in v[1], v
+    # (4) bbgld UNREACHABLE (live None): the old csv rule applies unchanged -- 95 s tail stops, naming its source
+    assert "csv; bbgld unreachable" in decide(dict(base, tail_gap_s=95.0, live_age_s=None), {}, a)
+    print("selftest OK -- live age: a 90 s csv lag under a 0.8 s live age never stops (the 10-28 false STOP), nor does an "
+          "empty csv minute; a live 95 s stops at once and a live 40 s on its 2nd minute; with bbgld unreachable the csv rule applies")
     print("selftest OK -- bbgld restart: a newer extint file gives a bbgld_restart event and a 1 s max gap; the same minute "
           f"without the switch reads a {tg0:.0f} s open tail, which stops on its SECOND consecutive minute or at >= 90 s once, "
           "while a 9.5 s flush lag never accumulates; an EMPTY extint file stops on its 2nd empty minute (it used to pass forever)")
@@ -153,5 +195,6 @@ if __name__ == "__main__":
     ap.add_argument("--gap-stop-s", type=float, default=30.0); ap.add_argument("--wb-stop-kb", type=int, default=10240)
     ap.add_argument("--wb-minutes", type=int, default=5); ap.add_argument("--selftest", action="store_true")
     ap.add_argument("--empty-minutes", type=int, default=2)
+    ap.add_argument("--bbgld-port", type=int, default=8787)              # bbgld's web UI, for the live EXTINT age
     a = ap.parse_args()
     _selftest() if a.selftest else main(a)
