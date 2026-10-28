@@ -3,7 +3,34 @@
 **Date:** 2026-10-28 · **Measured by:** the lead (from logged data; offline, no bench time) · **Confidence:** measured
 (the correlations); derived (the placement cost); assumed (any mechanism)
 
-> ⚠ **AMENDED 2026-10-28 (same day, the lead, from Caleb's suggested BBG2 control): the error is the ESTIMATOR, not
+> ⚠⚠ **SECOND AMENDMENT 2026-10-28 (evening, the lead, from Caleb's ±40 Hz test): the FIRST amendment below is
+> WITHDRAWN. The original reading stands: the error is NANO1-specific, and bbgad's `comb_epoch` is exonerated.** BBG2's
+> "20.0 ppb, −0.122·adj, r −0.64" came from **ONE epoch**: the segment's first, 10-23 15:05Z, a warm-up point with eps
+> 3271.5 against a median of 3182.8 ppb for the rest. **Both estimators see that point.** Reproduced by the lead from
+> the same outputs, dropping only that epoch (19 epochs):
+>
+> | | hourly sd | vs adj | r |
+> |---|---|---|---|
+> | bbgad `comb_epoch` | 4.6 ppb | +0.023 | +0.37 |
+> | contobs live tie | 3.4 ppb | +0.021 | +0.46 |
+> | comb_epoch − tie | **2.3 ppb** | +0.002 | +0.06 |
+> | NANO1, same hours | 6.7 ppb | **+0.084** | **+0.94** |
+>
+> So, on identical captures, the frequency fit and the phase tie AGREE. BBG2 shows no significant adj coupling, and
+> NANO1's coupling is STRONGER without the outlier hour. Caleb's ±40 Hz search and SNR-weighted slope changed nothing on
+> either receiver, which also clears "a feature entering the ±400 Hz window". The title stands; the "Not obviously the
+> i210" and "NANO1 board" lines below are again the working reading, with the mechanism still [A].
+> **Method lesson:** one start-of-segment epoch drove r −0.64 out of 20 points, and I published a reversal on it within
+> the hour. Drop a segment's first epoch from any eps series, and print the per-point series before believing a
+> correlation over ~20 points (same family as `selecting-on-a-two-cause-statistic`). Caleb's own first rerun showed the
+> same coupling only because it passed the freq-fit eps as the tie's prior; he caught it, and it's a control that
+> controls nothing.
+> **Open, not attributed:** NANO1's kept ep0s around 20:55–21:04Z 10-28 sit ~35 ppb low (530–558 against ~575),
+> bracketing the MadHat contobs restart on BBG2 at 21:00:56Z. BBG2 and NANO1 share the MadHat combiner, and opening a
+> dongle on a shared resistive split has moved its neighbour before (`2026-10-22-nesdr2-vs-bbg1-on-one-resistive-split.md`:
+> opening NESDR2 dropped BBG1 2.0 dB). Not checked against NANO1's pilot.
+>
+> ~~⚠ **AMENDED 2026-10-28 (same day, the lead, from Caleb's suggested BBG2 control): the error is the ESTIMATOR, not~~ (withdrawn; kept as the record)
 > NANO1's board.** The title's "on NESDR1 it does not" and the "NANO1-specific" reading below are WITHDRAWN as
 > conclusions; their numbers stand. bbgad's `comb_epoch` was run, unchanged, on BBG2's kept contobs HF epochs: same
 > MadHat comb, same host, a different dongle, 10-23 15Z to 10-24 10Z, 20 hours with one epoch of 7–22 s each. Hourly
