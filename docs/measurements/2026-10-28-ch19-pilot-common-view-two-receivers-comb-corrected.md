@@ -61,6 +61,13 @@ apart.
    common-mode and cancels in common view. It is either the transmitter's own offset or a tune intercept common to two
    R820T boards at the same fc with 28.8 MHz crystals [A]. **Not attributed**; `fc_hz` is the integer readback, not the
    realised PLL tune.
+   *Added 2026-10-28 (Survey, from osmocom librtlsdr's `r82xx_set_pll` on paper, [D], not measured):* the predicted
+   COMMON tune intercept at this fc is **≈ −34 Hz (−68 ppb), ±6 Hz**. That is the realised LO +27.8 Hz high (219.7 Hz LO
+   step, mix_div 4), plus the RTL2832 DDC's 22-bit IF truncation of −6.4 Hz with its sign unverified. It is shared exactly
+   by identical boards at the same fc and nominal crystal, but it is only ~¼ of the −139 Hz, **leaving ≈ −105 Hz
+   (≈ −210 ppb) that points to the transmitter**. The same arithmetic predicts **+39 Hz at ch24 and ch33**, opposite in
+   sign, which is a consistency check if anyone reduces those channels. Caveat: the rtl-sdr-blog fork's `set_pll` should
+   be checked if either host runs it. Not pursued further: the offset is common-mode, so it changes no claim.
 
 ## Does eps track the scale the pilot sees? (added 2026-10-28, from the lead's question)
 
