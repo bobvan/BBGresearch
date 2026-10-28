@@ -38,12 +38,15 @@ def meminfo():
     return out
 
 
+TAIL_BYTES = 64_000      # ~8 min of EXTINT rows; the window needs ~2 (was 400 KB, ~1 h: the read itself blocked ~40 s under writeback)
+
+
 def extint_tail(path, since):
     """Row times after `since` from the tail of bbgld's EXTINT csv."""
     t = []
     with open(path, "rb") as f:
-        f.seek(0, 2); n = f.tell(); f.seek(max(0, n - 400_000))
-        if n > 400_000: f.readline()                                      # a partial line only if we seeked into the file
+        f.seek(0, 2); n = f.tell(); f.seek(max(0, n - TAIL_BYTES))
+        if n > TAIL_BYTES: f.readline()                                      # a partial line only if we seeked into the file
         for l in f:
             try:
                 x = float(l.split(b",", 1)[0])
@@ -66,8 +69,10 @@ def bbgld_live(port, timeout=5.0):
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/state", timeout=timeout) as r:
             d = json.load(r)
+        fetch_t = time.time()                                            # at RECEIPT (Hardy): HTTP latency counts against bbgld
         L = d.get("loop", {})
-        return {**{k: L.get(k) for k in ("extint_age_s", "disk_queue", "disk_dropped", "disk_slowest_s")}, "state_t": d.get("t")}
+        return {**{k: L.get(k) for k in ("extint_age_s", "disk_queue", "disk_dropped", "disk_slowest_s")}, "state_t": d.get("t"),
+                "fetch_t": fetch_t}
     except Exception:
         return None
 
@@ -125,7 +130,7 @@ def main(a):
               "tail": f">= {a.gap_stop_s} s x2 or >= {3 * a.gap_stop_s} s", "empty_minutes": a.empty_minutes}, "hung_at_start": n_hung0}) + "\n"); log.flush()
     while not os.path.exists(os.path.join(a.base, "STOP")):
         time.sleep(60)
-        now = time.time()
+        now = time.time(); m0 = time.monotonic()
         ext, last, mg, tg, gaps, nrows, ev = score_minute(ext, last, now, newest_extint())
         if ev: log.write(json.dumps({**ev, "t": round(now, 1)}) + "\n"); log.flush()
         h = hung_lines(); hn = (len(h) - n_hung0) if (h is not None and n_hung0 is not None) else None
@@ -133,9 +138,12 @@ def main(a):
         row = {"t": round(now, 1), **{k + "_kB": v for k, v in meminfo().items()}, "max_gap_s": round(mg, 2) if mg is not None else None,
                "tail_gap_s": round(tg, 2) if tg is not None else None,
                "live_age_s": round(lv["extint_age_s"], 2) if lv.get("extint_age_s") is not None else None,
-               "state_age_s": round(now - lv["state_t"], 2) if lv.get("state_t") is not None else None,
+               "state_age_s": round(lv["fetch_t"] - lv["state_t"], 2) if lv.get("state_t") is not None else None,
+               "score_s": round(time.monotonic() - m0, 2),                # scoring + dmesg + fetch duration (monotonic)
                "disk_queue": lv.get("disk_queue"), "disk_dropped": lv.get("disk_dropped"), "disk_slowest_s": lv.get("disk_slowest_s"),
                "gaps_gt2p5": sum(1 for g in gaps if g > 2.5), "rows": nrows, "hung_new": hn}
+        if row["state_age_s"] is not None and row["state_age_s"] < -1.0:   # impossible after the receipt fix, barring a clock step
+            row["anomaly"] = f"bbgld state t is {-row['state_age_s']:.1f} s AHEAD of the guard's clock at receipt (clock step?)"
         why = decide(row, state, a)
         if why: row["STOP"] = why
         log.write(json.dumps(row) + "\n"); log.flush()
