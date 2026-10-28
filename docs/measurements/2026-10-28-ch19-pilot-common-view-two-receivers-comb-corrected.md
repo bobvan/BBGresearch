@@ -94,6 +94,32 @@ pilot, the slope would be +0.500 Hz/ppb (500.3 MHz × 1 ppb).
     samples, against eps (passed to the lead, whose remit covers PN511 placement).
   - Whether NANO1's R820T2 is clocked from the RTL2832's 28.8 MHz is not in the record.
 
+## The R820T tune intercept MEASURED at the 30.048 MHz epoch (added 2026-10-28, Survey's suggestion)
+
+At HF the comb's fundamental dominates its sidebands (n ≈ 940, so M·f_m is negligible), and the harmonic-fit intercept
+IS the tune offset. The capture set is the 12 retained ep0/ep1 captures in the lead's `raw/`: three session pairs,
+10-27 23:36Z to 10-28 14:04Z, both hosts LOCKED and stray-free, tuner mode, gain 19.7. Each capture is a 2 s FFT
+(0.5 Hz bins, Hann, parabolic peak) of 26 odd comb lines within ±0.86 MHz, with the fit residual **0.01 Hz** on every
+capture.
+
+**The crystal's scale is removed from the intercept:** in tuner mode the LO shares the crystal, so the intercept carries
+`fc·ε` (±17 Hz here), and that term is subtracted.
+
+| | captures | slope − 1 | tune intercept, net of `fc·ε` |
+|---|---|---|---|
+| NANO1 (FoB0) | 6 | +562 to +568 ppb (matches its eps, +573) | **−9.09 ± 0.09 Hz** |
+| NESDR1 (FoB1) | 6 | −571 to −527 ppb (matches its eps) | **−9.02 ± 0.10 Hz** |
+
+1. **The tune intercept is COMMON to the two boards to 0.07 Hz**: two models, two hosts, crystal scales 1.1 ppm apart,
+   15 h. It is deterministic, as a fractional-N plus DDC truncation should be. That MEASURES the "shared R820T intercept"
+   kind that point 3 above could only assume.
+2. **Survey's on-paper prediction was −5.7 Hz** (DDC −6.4 if the IF register truncates, PLL +0.73), or +7.1 with the
+   other DDC sign. **The measurement, −9.06 Hz, matches neither: it is 3.4 Hz beyond the truncating case.** So the paper
+   arithmetic is incomplete. Candidates are the IF value the driver actually programs, or the fork's `set_pll` rounding.
+   **Open**; the measured number stands either way.
+3. So T2's tuner-mode row can quote a MEASURED intercept at this tune (−9.06 Hz at 30.048 MHz on two R820T boards), and
+   the ch19 −34 Hz prediction stays [D] with a known ≥ 3 Hz modelling gap.
+
 ## Conditions that matter, and what this is not
 
 - Two different R820T-family boards, so a deterministic PLL/DDC truncation is expected to be common and cancel. The
