@@ -1369,13 +1369,14 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
      lose the same dB.
    **Where a site puts an amplifier ahead of the board, the filter belongs ahead of that amplifier too** [D, Survey].
    The −12.6 dBm reading was taken at output 1 of a Channel Master CM-3424 distribution amplifier (+7.5 dB per output)
-   on DB8e. That puts FM at **~−20 dBm/100k at the booster's input**, against a vendor maximum input of 10 dBmV
+   on DB8e (*which halves, DB4e0/DB4e1 combined or single, was not recorded; GLOSSARY 2026-10-14 rule, noted
+   2026-10-28*). That puts FM at **~−20 dBm/100k at the booster's input**, against a vendor maximum input of 10 dBmV
    (≈ −38.75 dBm), so **the booster runs ~19 dB over its own spec**. A filter on the injector board cannot undo
    intermodulation that a booster has already made. The board's filter protects the dongle, and the site's FM notch
    protects the booster.
    ⚠ **Narrowed 2026-10-16 evening by Survey's gain sweep [M]: on this feed the board filter is PROTECTION, not a
    necessity, and the settable DSA is the lever that is needed.**
-   - **Conditions:** BBG1 on CM-3424 output 1, DB8e, no notch, no pad, no watermark. Tuner mode at 2.4 MS/s. Pilot SNR is
+   - **Conditions:** BBG1 on CM-3424 output 1, DB8e (halves not recorded), no notch, no pad, no watermark. Tuner mode at 2.4 MS/s. Pilot SNR is
      measured over the in-channel median at 9.16 Hz RBW.
    - **Weak channel, ch33:**
 
