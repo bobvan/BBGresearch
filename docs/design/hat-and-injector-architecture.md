@@ -872,6 +872,17 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
              - contobs v7 is running on both, ch33: NewHat on BBG0, and MadHat on BBG2 via CM-3424 out 2.
              - **Room to the 0.78 floor:** ~19 % of the ~30.6 GB filesystem ≈ 5.9 GB, which is ~3.7 d at 66 MB/h, less
                whatever the bbgld spool adds [D].
+           - **Stops that nobody saw (the lead, 2026-10-28) [M]:** MadHat's contobs sat on an uncleared guard STOP from
+             10-24 10:59Z to 10-28 21:00Z. NewHat's stopped on the disk floor at 10-25 23:17Z (79 %) and is still stopped,
+             ~3.4 d after space was freed: the room was ~3.7 d, gone in about that time. Two stops each went unseen for
+             days.
+             - **Node requirement [D]: a stop is an ALARM, not a file.** Any self-stop (a guard STOP, the disk floor, a
+               lease that can't be re-acquired) sets a health key in bbgld's heartbeat, which the web UI and bbgnd
+               show, so an unattended clock reports it within one heartbeat.
+             - On the HAT, a front-panel status LED (DNP, beside item 10's gate LED) can follow that key, for a site
+               visit with no laptop.
+             - This is also review items N4 and N5 (nothing watches the guard; nothing survives a reboot) seen in the
+               field.
          - **Guard artifact (the lead):** ~45 minutes show max_gap 2.5–9.5 s with gaps_gt2p5 = 0. That is the guard's
            open-tail term, the CSV flush lag from the newest row to the minute's end, not missing edges. It feeds the
            30 s stop rule, so judge it separately from interior gaps if the Writeback stop rule is ever re-armed.
