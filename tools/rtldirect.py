@@ -59,6 +59,9 @@ _lib.rtlsdr_cancel_async.argtypes=[ctypes.c_void_p]
 _lib.rtlsdr_get_device_count.restype=ctypes.c_uint32
 _lib.rtlsdr_get_device_usb_strings.argtypes=[ctypes.c_uint32, ctypes.c_char_p,
                                              ctypes.c_char_p, ctypes.c_char_p]
+# The serial of the device a HANDLE actually opened -- the only check that ties an open to an identity
+# (rtlsdr_get_device_usb_strings above takes an INDEX, i.e. a list position, and opens nothing).
+_lib.rtlsdr_get_usb_strings.argtypes=[ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p]
 CB = ctypes.CFUNCTYPE(None, ctypes.POINTER(ctypes.c_ubyte), ctypes.c_uint32, ctypes.c_void_p)
 _lib.rtlsdr_read_async.argtypes=[ctypes.c_void_p, CB, ctypes.c_void_p,
                                  ctypes.c_uint32, ctypes.c_uint32]
@@ -68,6 +71,66 @@ def serial_of(index=0):
     s=ctypes.create_string_buffer(256)
     _lib.rtlsdr_get_device_usb_strings(index, m, p, s)
     return s.value.decode(errors="replace")
+
+class WrongDevice(RuntimeError):
+    """An open by serial could not be tied to that serial: absent, ambiguous, or the opened handle reads back another."""
+
+
+def handle_serial(dev):
+    """Serial read back from an OPENED handle (rtlsdr_get_usb_strings), or None if the read fails."""
+    m, p, s = (ctypes.create_string_buffer(256) for _ in range(3))
+    if _lib.rtlsdr_get_usb_strings(dev, m, p, s) != 0:
+        return None
+    return s.value.decode(errors="replace")
+
+
+class _LibBackend:
+    """The four librtlsdr calls open_by_serial needs, behind an interface the selftest can replace."""
+    def count(self): return int(_lib.rtlsdr_get_device_count())
+    def serial_at(self, i): return serial_of(i)
+    def open(self, i):
+        dev = ctypes.c_void_p()
+        if _lib.rtlsdr_open(ctypes.byref(dev), int(i)) != 0:
+            raise RuntimeError(f"rtlsdr_open({i}) failed (device busy, absent, or wedged)")
+        return dev
+    def readback(self, dev): return handle_serial(dev)
+    def close(self, dev):
+        try: _lib.rtlsdr_close(dev)
+        except Exception: pass
+
+
+def open_by_serial(serial, backend=None):
+    """Open the dongle whose USB serial is `serial`; return (dev, index).  Raises WrongDevice.
+
+    AN INDEX IS A POSITION, A SERIAL IS AN IDENTITY (2026-10-12).  librtlsdr's index is a position in libusb's device
+    list, and the list moves when another dongle on the host is plugged, opened, closed or re-enumerated.  On MadHat,
+    after BBG2 was added, bbgld's rtl-NANO1 worker -- holding NANO1's radiolock -- reopened by a stored index and
+    captured from BBG2 for 8 minutes (pn511 eps +550 -> +3255 ppb, comb 15 dB instead of 45), with nothing erroring.
+    The radiolock protected a NAME while the open went by POSITION.  So:
+      1. resolve the index from the serial IMMEDIATELY before rtlsdr_open -- never cache it across opens;
+      2. refuse if the serial is absent or matches more than one device (vendor-default serials: see radiolock);
+      3. read the serial back from the OPENED handle and refuse on a mismatch.  Step 1 alone still loses the race
+         between enumerating and opening (two libusb enumerations, another process in between); step 3 is what makes
+         the open safe, so it is not optional.
+    No retry on a mismatch: the caller decides whether to try again (bbgld retries on its next session).
+    """
+    b = backend or _LibBackend()
+    n = b.count()
+    hits = [i for i in range(n) if b.serial_at(i) == serial]
+    if not hits:
+        raise WrongDevice(f"serial {serial!r} not on the bus ({n} RTL devices)")
+    if len(hits) > 1:
+        raise WrongDevice(f"serial {serial!r} matches {len(hits)} devices (indices {hits}) -- not an identity; "
+                          "give each dongle a unique serial (rtl_eeprom -s)")
+    idx = hits[0]
+    dev = b.open(idx)
+    got = b.readback(dev)
+    if got != serial:
+        b.close(dev)
+        raise WrongDevice(f"opened index {idx} for serial {serial!r} but the handle reads back {got!r} -- "
+                          "the device list moved between enumeration and open; refusing")
+    return dev, idx
+
 
 class RetuneModeChange(RuntimeError):
     """retune() was asked to change the direct-sampling branch. Open a fresh Rtl instead."""
@@ -90,10 +153,17 @@ def _check_retune_mode(current, requested):
 
 
 class Rtl:
-    def __init__(self, index=0, rate=2.4e6, freq=10e6, direct=0, gain=None, agc=0):
-        self.dev=ctypes.c_void_p()
-        if _lib.rtlsdr_open(ctypes.byref(self.dev), index) != 0:
-            raise RuntimeError("rtlsdr_open failed")
+    def __init__(self, index=0, rate=2.4e6, freq=10e6, direct=0, gain=None, agc=0, serial=None):
+        # PREFER serial=.  Opening by index opens whatever sits at that list position NOW (see open_by_serial); it is kept
+        # for single-dongle bench scripts, and the serial it actually got is recorded either way.
+        if serial is not None:
+            self.dev, self.index = open_by_serial(serial)
+        else:
+            self.dev=ctypes.c_void_p(); self.index=int(index)
+            if _lib.rtlsdr_open(ctypes.byref(self.dev), index) != 0:
+                raise RuntimeError("rtlsdr_open failed")
+        self.serial = handle_serial(self.dev)
+        self.serial_req = serial
         _lib.rtlsdr_set_sample_rate(self.dev, int(rate))
         # direct sampling BEFORE tuning: the mode changes what set_center_freq programs
         _lib.rtlsdr_set_direct_sampling(self.dev, int(direct))
@@ -125,7 +195,8 @@ class Rtl:
         self.gain_req=gain
         # RECORD THE OPERATING POINT, not just the request.  agc has no readback, so what is
         # recorded is what was COMMANDED -- say so, rather than implying a confirmation.
-        self.conditions = {"direct": self.direct, "rate_hz": self.rate, "freq_hz": self.freq,
+        self.conditions = {"serial": self.serial, "serial_requested": self.serial_req, "index": self.index,
+                           "direct": self.direct, "rate_hz": self.rate, "freq_hz": self.freq,
                            "tuner_gain_db": self.gain, "tuner_gain_mode": "manual",
                            "agc_mode_commanded": self.agc_req,
                            "agc_mode_readback": "NOT AVAILABLE -- librtlsdr has no getter"}
@@ -269,8 +340,50 @@ class Rtl:
         x=((a[0::2]-127.5)+1j*(a[1::2]-127.5)).astype(np.complex64)/127.5
         return x, rep
 
+def _selftest():
+    """Fire open_by_serial on constructed device lists; no hardware."""
+    class Fake:
+        def __init__(self, at_enum, at_open=None):
+            self.at_enum, self.at_open = list(at_enum), list(at_open if at_open is not None else at_enum)
+            self.opened, self.closed = [], []
+        def count(self): return len(self.at_enum)
+        def serial_at(self, i): return self.at_enum[i]
+        def open(self, i): self.opened.append(i); return ("dev", self.at_open[i])
+        def readback(self, dev): return dev[1]
+        def close(self, dev): self.closed.append(dev)
+    def refuses(f, word):
+        try: f()
+        except WrongDevice as e:
+            assert word in str(e), e; return True
+        raise AssertionError("did not refuse")
+    # (a) THE INCIDENT, constructed: a worker resolved NANO1 -> index 0 at start; BBG2 then appears ahead of it in the list.
+    stale_index = 0
+    moved = Fake(["BBG2", "NANO1"])
+    assert moved.readback(moved.open(stale_index)) == "BBG2"      # the old open-by-stored-index lands on the WRONG dongle
+    dev, idx = open_by_serial("NANO1", Fake(["BBG2", "NANO1"]))   # open-by-serial follows the identity
+    assert idx == 1 and dev[1] == "NANO1", (dev, idx)
+    # (b) the list moves BETWEEN enumeration and open: resolve says index 0 is NANO1, but index 0 opens BBG2 -> refuse, close
+    f = Fake(["NANO1", "BBG2"], at_open=["BBG2", "NANO1"])
+    assert refuses(lambda: open_by_serial("NANO1", f), "reads back") and f.closed == [("dev", "BBG2")], f.closed
+    # (c) absent, and (d) ambiguous (two vendor-default serials) -> refuse without opening anything
+    f = Fake(["BBG2"]); assert refuses(lambda: open_by_serial("NANO1", f), "not on the bus") and f.opened == []
+    f = Fake(["00000001", "00000001"]); assert refuses(lambda: open_by_serial("00000001", f), "matches 2") and f.opened == []
+    # (e) a handle whose serial cannot be read back is not trusted either
+    f = Fake(["NANO1"], at_open=[None]); assert refuses(lambda: open_by_serial("NANO1", f), "reads back")
+    # (f) COMPLIANT case passes unchanged (a check that fires on compliant input is worse than none)
+    dev, idx = open_by_serial("BBG2", Fake(["NANO1", "BBG2", "BBG0"])); assert idx == 1 and dev[1] == "BBG2"
+    print("rtldirect selftest OK -- stored index opens the wrong dongle after the list moves; open_by_serial follows the "
+          "serial, refuses a mid-race mismatch (and closes it), an absent, an ambiguous and an unreadable serial, and passes "
+          "the compliant case")
+
+
 if __name__ == "__main__":
     import sys
+    # Intercept BEFORE any hardware work: `--help` must never open a dongle (CLAUDE.md, rspgain.py 2026-09-24).
+    if any(x in ("-h", "--help") for x in sys.argv[1:]):
+        print("usage: rtldirect.py [--selftest] | [direct rate nsamp reps]   (the second form OPENS dongle index 0)"); sys.exit(0)
+    if "--selftest" in sys.argv[1:]:
+        _selftest(); sys.exit(0)
     direct=int(sys.argv[1]) if len(sys.argv)>1 else 2
     rate=float(sys.argv[2]) if len(sys.argv)>2 else 2.4e6
     n=int(sys.argv[3]) if len(sys.argv)>3 else 1<<18

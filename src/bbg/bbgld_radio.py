@@ -21,6 +21,7 @@ buffer per capture; `stream_open_t` and `n_retunes` are recorded so the gap is v
 --fake synthesises noise plus a tone and obeys the same protocol, so bbgld's placer is testable without hardware.
 """
 import argparse, json, os, socket, sys, time
+T_PROC = time.time()        # before numpy and the rest: the lock_s clock in the ready event
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -29,7 +30,7 @@ TOOLS = os.path.normpath(os.path.join(HERE, "..", "..", "tools"))
 # tm2servo (Phc, PIServo, tm2_stream, open_raw), rtldirect, radiolock, nightscan (plan, set_gain), and the
 # registry tools/radios.json.  Promotion is coordinated with the hive (those files are shared).
 sys.path.insert(0, HERE); sys.path.append(TOOLS)
-WORKER_VERSION = "2026-10-04"
+WORKER_VERSION = "2026-10-12-open-by-serial"
 R820T_STEPS = [0.0, 0.9, 1.4, 2.7, 3.7, 7.7, 8.7, 12.5, 14.4, 15.7, 16.6, 19.7, 20.7, 22.9, 25.4, 28.0, 29.7,
                32.8, 33.8, 36.4, 37.2, 38.6, 40.2, 42.1, 43.4, 43.9, 44.5, 48.0, 49.6]
 
@@ -107,6 +108,7 @@ class FakeRtl:
     def retune(self, freq, direct=None):
         self.freq = float(freq); self.n_retunes += 1
     def capture(self, nsamp, **kw):
+        time.sleep(nsamp / self.rate)       # take the real time, so a long capture can be cut mid-flight (bbgld selftest M3)
         t = np.arange(nsamp) / self.rate
         x = (np.random.default_rng(int(self.freq) % 2**31).normal(0, 0.05, nsamp) + 0.3 * np.exp(2j * np.pi * 1e5 * t)).astype(np.complex64)
         return x, {"clean": True, "received": nsamp, "requested": nsamp, "short_buffers": 0, "forced_deadline": False, "rate_error_ppm": 0.0}
@@ -127,6 +129,16 @@ def index_of_serial(serial):
     return None, n
 
 
+def opened_serial(r):
+    """The serial of the device an Rtl actually OPENED (rtlsdr_get_usb_strings on the handle), not of a list position."""
+    from rtldirect import _lib
+    import ctypes
+    _lib.rtlsdr_get_usb_strings.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p]
+    m, p, s = (ctypes.create_string_buffer(256) for _ in range(3))
+    if _lib.rtlsdr_get_usb_strings(r.dev, m, p, s) != 0: return None
+    return s.value.decode(errors="replace")
+
+
 class Worker:
     def __init__(self, device, serial, spool, fake=False, who="bbgld"):
         self.device, self.serial, self.spool, self.fake, self.who = device, serial, spool, fake, who
@@ -142,7 +154,23 @@ class Worker:
                 try: hb.close()
                 except Exception: pass
                 self.handles[kb] = None
+        # OPEN BY SERIAL, EVERY TIME (2026-10-12).  The index was resolved once at start() and reused; librtlsdr's index is a
+        # POSITION in libusb's device list, and that order changes when another dongle on the host is opened, closed or
+        # re-enumerated.  On MadHat after BBG2 was added, this worker (rtl-NANO1, holding NANO1's radiolock) opened BBG2 from
+        # 03:23:30Z: pn511 eps jumped +550 -> +3255 ppb with nothing else to say so.  An index is a position, a serial is an
+        # identity: re-resolve before opening, and read the serial back from the OPENED device before trusting it.
+        if not self.fake:
+            idx, n = index_of_serial(self.serial)
+            if idx is None: raise RuntimeError(f"serial {self.serial} not on the bus ({n} RTL devices)")
+            if idx != self.index: emit(ev="index_moved", serial=self.serial, old=self.index, new=idx, n_devices=n)
+            self.index = idx
         r = self.Rtl(self.index, rate=rate, freq=freq, direct=direct, gain=(gain if direct == 0 else None), agc=0)
+        if not self.fake:
+            got = opened_serial(r)
+            if got != self.serial:
+                try: r.close()
+                except Exception: pass
+                raise RuntimeError(f"opened index {self.index} but its serial is {got!r}, not {self.serial!r} -- refusing to capture")
         self.handles[direct] = r; self.opens += 1; self.stream_open_t[direct] = time.time()
         self.xtal_hz = r.xtal_hz
         return r
@@ -160,7 +188,11 @@ class Worker:
             if idx is None:
                 emit(ev="absent", error=f"serial {self.serial} not on the bus ({n} RTL devices present)"); return False
             self.index = idx
-            emit(ev="ready", serial=self.serial, index=idx, n_devices=n, worker_version=WORKER_VERSION)
+            # timing of the worker's start, so a slow start after a cut can be told apart (Caleb, 2026-10-12): interpreter +
+            # imports to the lock (flock + record), then the USB enumeration by serial
+            tl = getattr(self, "t_locked", None)
+            emit(ev="ready", serial=self.serial, index=idx, n_devices=n, worker_version=WORKER_VERSION,
+                 lock_s=(round(tl - T_PROC, 2) if tl else None), enum_s=(round(time.time() - tl, 2) if tl else None))
             return True
         except Exception as e:
             emit(ev="absent", error=f"{type(e).__name__}: {e}"); return False
@@ -170,8 +202,8 @@ class Worker:
         nsamp = int(c.get("nsamp", 1 << 20)); gain = float(c.get("gain_db", 29.7)); floor = float(c.get("gain_floor_db", 0.0))
         rec = {"id": cid, "device": self.device, "serial": self.serial, "index": self.index, "label": c.get("label"),
                "item": c.get("item"), "cls": c.get("cls"), "keep": bool(c.get("keep", False)), "t_start": time.time(),
-               "adj_ppb": c.get("adj_ppb"), "pins": c.get("pins", read_pins()), "bench_state_id": c.get("bench_state_id"),
-               "host": socket.gethostname(), "worker_version": WORKER_VERSION, "fake": self.fake,
+               "adj_ppb": c.get("adj_ppb"), "phc_regime": c.get("phc_regime"), "pins": c.get("pins", read_pins()),
+               "bench_state_id": c.get("bench_state_id"), "host": socket.gethostname(), "worker_version": WORKER_VERSION, "fake": self.fake,
                "hf_level": c.get("hf_level"),      # "tunes" = upconverter path accepted but HF reception UNPROVEN on this board
                "sample_index_since_open": None, "note_r1": "continuous-stream sample index NOT implemented; see stream_open_t"}
         attempts = []; x = None; rep = None; r = None
@@ -306,7 +338,7 @@ class Worker:
                        "retunes_before": i_seg,
                        "retune_shift_note": "MEASURED 2026-10-05 (BBG3): each set_center_freq in a session shifts the sample "
                                             "timeline by ~1.0 us, deterministic to ~+-5 ns -- a constant per retune, absorbed in an arm's bias",
-                       "nsamp": len(seg) // 2, "adj_ppb": c.get("adj_ppb"), "pins": c.get("pins", read_pins()),
+                       "nsamp": len(seg) // 2, "adj_ppb": c.get("adj_ppb"), "phc_regime": c.get("phc_regime"), "pins": c.get("pins", read_pins()),
                        "bench_state_id": c.get("bench_state_id"), "host": socket.gethostname(), "worker_version": WORKER_VERSION,
                        "t_session_start": sess["t_start"], "session_rep": rep, "opens": self.opens,
                        # the FIRST SAMPLE's wall time from the callbacks (2026-10-08); t_session_start precedes it by the
@@ -365,6 +397,7 @@ def main():
         return
     from radiolock import radio
     with radio(a.who, f"bbgld worker for {a.device}", device=a.device):
+        w.t_locked = time.time()        # flock taken AND holder record written (radio() enters after both)
         if w.start(): w.run()
 
 
@@ -382,7 +415,23 @@ def _selftest():
     # 1 us tolerance: a float64 Unix time near 1.8e9 s resolves only ~238 ns (memory ns-timing-arithmetic-traps)
     assert abs(err - lat_min) < 1e-6 and err < 0.0011, err
     assert abs(err_before - (lat_min + B / rate)) < 1e-6, err_before
-    print(f"bbgld_radio selftest OK -- sample 0 recovered to +{err*1e3:.2f} ms (the smallest latency); the 'before' form "
+    # OPEN BY SERIAL (2026-10-12): the list order moves under the worker; it must follow the serial, and refuse a device whose
+    # read-back serial is not its own.  Fired on constructed cases: the index moves (followed), and the open lands on the
+    # wrong device (refused).
+    g = globals(); saved = (g["index_of_serial"], g["opened_serial"])
+    class _R:
+        def __init__(self, i, **k): self.i = i; self.xtal_hz = 28.8e6; self.closed = False
+        def close(self): self.closed = True
+    try:
+        w = Worker("rtl-NANO1", "NANO1", "/tmp"); w.Rtl = _R; w.index = 0
+        g["index_of_serial"] = lambda serial: (1, 2); g["opened_serial"] = lambda r: "NANO1"
+        r = w.open_handle(0, 2.048e6, 584e6, 40.2); assert r.i == 1 and w.index == 1, (r.i, w.index)
+        g["opened_serial"] = lambda r: "BBG2"
+        try: w.open_handle(0, 2.048e6, 584e6, 40.2); raise AssertionError("opened the WRONG dongle and did not refuse")
+        except RuntimeError as e: assert "refusing" in str(e), e
+    finally:
+        g["index_of_serial"], g["opened_serial"] = saved
+    print(f"bbgld_radio selftest OK -- open follows the serial when the index moves, and refuses a wrong-serial device; sample 0 recovered to +{err*1e3:.2f} ms (the smallest latency); the 'before' form "
           f"would be +{err_before*1e3:.1f} ms; {st['ncb']} callbacks")
 
 

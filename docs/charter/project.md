@@ -8,7 +8,7 @@ This project exists to research whether broadcast signals can keep a clock on UT
 
 The general area of study is GNSS failure resilience. Timing is the target application, but positioning is considered as well. Our primary goal is to see, through field experiments, if a metro-area network of clocks can be built that each continue to provide receiver-delay-calibrated UTC via GPS 1) through local GNSS outages, and/or 2) inside buildings where GNSS is never available.
 
-We consider wide-area broadcast time signals (e.g., WWV) for absolute time reference, but primarily focus on using metro-area broadcast signals (e.g., AM, FM, TV, etc.) for time transfer. We refer to broadcast signals not intended for timing as Signals of Opportunity, or SoOP. Sub-metro-area broadcasts (e.g. cell tower beacons) are also considered.
+We consider wide-area broadcast time signals (e.g., WWV) and NTS for absolute time reference, but primarily focus on using metro-area broadcast signals (e.g., AM, FM, TV, etc.) for time transfer. We refer to broadcast signals not intended for timing as Signals of Opportunity, or SoOP. Sub-metro-area broadcasts (e.g. cell tower beacons) are also considered, but limitied by the geographic reach.
 
 We hope our research shows that using metro-area broadcast signals for time transfer will allow a clock impacted by local GNSS jamming, spoofing, or meaconing to maintain accurate time. Moreover, we seek to understand the limits of providing accurate timing indoors, and in other environments where GNSS is never available, by using the excellent building penetration properties of broadcast signals for time transfer.
 
@@ -18,7 +18,7 @@ Our approach of using SoOP contrasts with that of BPS in that BPS requires expen
 
 A network of BBG clocks may have some independence from GNSS when it has access to other time references (e.g. LF or HF time stations or NTP over NTS). However, none of these sources can match the precision of GNSS that is required by many applications, so we are careful not to frame BBG as independent of GNSS. And we note that even BPS stations with cesium references have no independence from GNSS unless they have some other traceable path to an NMI.
 
-This research will be doomed to fail if suitable SoOP cannot be found or if they cannot be accurately timestamped against a calibrated reference. So the first two goals are to survey available SoOP to measure their suitability for time transfer and to understand the limits of accurately time-stamping their arrival times.
+## Constraints
 
 Our research is constrained by several factors:
 
@@ -29,7 +29,7 @@ Our research is constrained by several factors:
 * Any hardware designs must work worldwide, though signal ledgers will differ by metro and region
 * Our performance target for prototype clocks is 20 ns RMS accuracy to UTC via GPS for both local and remote GNSS classes
 
-We envision an initial "bench clock" PoC phase using off-the-shelf hardware, followed by two such clocks at different sites in the Chicago metro. Results will drive the design of custom PCBs for BBG prototype clocks with a small production run (e.g. 10 units).
+## Hardware Components and Architecture
 
 The core components of a BBG clock are a Raspberry Pi 5, an Intel timing NIC (i210/i225/i226), a GNSS receiver with event timestamping, RTL-SDRs, and a direct-sampling LF SDR separate from the RTL-SDR's direct sampling branch. We expect to integrate these components in a weatherproof enclosure with GNSS, SoOP, and LF antennas. Combining the GNSS antenna and receiver allows recovery of receiver-delay-calibrated UTC via GPS, which can then be used to timestamp SoOP and LF observations. Clocks will be powered via PoE and use PTP for time transfer to client clocks. Clocks intended for indoor use without GNSS may use different hardware. Don't get hung up on the differences now. We'll figure that out as we go.
 
@@ -40,13 +40,31 @@ Although a BBG clock could be built with a high quality oscillator for long hold
 * Where local holdover is important, it is better to site precision oscillators indoors.
 * Cost.
 
+## Project steps
+
+### Step 0
+
+This research was doomed to fail if suitable SoOP could not be found or if they could not be accurately timestamped against a calibrated reference. Call these foundational requirements.
+
+The first two goals were to survey available SoOP to measure their suitability for time transfer and to understand the limits of accurately time-stamping their arrival times. This work was completed in September 2026, demonstrating that the foundational requirements had been met. We submitted abstracts on these topics for consideration for the PTTI 2027 conference. This work **did not** demonstrate that time transfer could be done with SoOP, it only showed that the foundational requirements were present.
+
+The first hardware steps were to build two "bench clocks" that could be used to test for the presence of the foundational requirements. These used entirely off-the-shelf hardware and were deployed at two different sites in the Chicago metro area.
+
+### Step 1
+
+As of October 2026, we are using the two bench clocks for time transfer experiments leading to the developent and refinement of time transfer demonstrations.
+
+The data gathered in building the bench clocks is being feed into hardware design of custom PCBs for BBG prototype clocks with a small production run (e.g. 10 units) targeted for the fall of 2026.
+
+## BBG Clock Distinctions
+
 A BBG clock may be configured to only consume observations and corrections from other clocks, or to share its observations with other clocks in the network.
 
 Someday, Bob has to think harder about distinctions like sky-view or not, contributor or not, anchor vs contributor, and clarify such terms. For now, flag ambiguities and conflicts when you see them.
 
-Every BBG clock tracks the provenance of each time source in its ensemble and reports it, using the PTP clockClass tiers already decided — local GNSS · remote GNSS · remote holdover · local holdover — rather than NTP-style strata, because provenance and accuracy are independent here: a remote holdover can be more accurate than a local one. Foundations that owe nothing to each other are what make agreement meaningful: NTS-authenticated NTP from public servers, the clock's own GNSS observations, GNSS observations relayed by other BBG clocks, and government time broadcasts (LF: eLoran, WWVB, DCF77, MSF; HF: WWV). Agreement across sources that share no infrastructure raises confidence; agreement among sources that all descend from GPS does not, and a BBG clock must know which case it is in.
+## Time source provenance
 
----
+Every BBG clock tracks the provenance of each time source in its ensemble and reports it, using the PTP clockClass tiers already decided — local GNSS · remote GNSS · remote holdover · local holdover — rather than NTP-style strata, because provenance and accuracy are independent here: a remote holdover can be more accurate than a local one. Foundations that owe nothing to each other are what make agreement meaningful: NTS-authenticated NTP from public servers, the clock's own GNSS observations, GNSS observations relayed by other BBG clocks, and government time broadcasts (LF: eLoran, WWVB, DCF77, MSF; HF: WWV). Agreement across sources that share no infrastructure raises confidence; agreement among sources that all descend from GPS does not, and a BBG clock must know which case it is in.
 
 ## Framing — how we position the work relative to others
 
@@ -54,7 +72,7 @@ Every BBG clock tracks the provenance of each time source in its ensemble and re
 
 - **Local versus systemic GNSS denial** (`docs/design/gnss-failure-classes.md`): the routine threat is local/sub-metro denial, where UTC via GPS still exists elsewhere and broadcast time transfer carries it across the boundary — BBG's target. Metro-wide/systemic loss takes every site's reference at once, so BBG clocks can only extend frequency holdover by tracking their ensemble of broadcast clocks. It is possible that normally accurate SoOP signals could start to drift with a GNSS outage, however it is unlikely that they would drift together. A dispersed network of BBG clocks is necessarily limited by the geographic dispersion of the clocks and the reach of the SoOP.
 
-- **BPS versus BBG:** BPS (NAB, ATSC 3.0) carries a purpose-built UTC-traceable timing signal; BBG timestamps *existing* broadcast signals of opportunity with a calibrated cheap receiver and moves the time over the Internet. Complementary, not competing.
+- **BPS versus BBG:** BPS (NAB, ATSC 3.0) carries a purpose-built UTC-traceable timing signal; BBG timestamps *existing* broadcast signals of opportunity with a calibrated cheap receiver and moves the time over the Internet. Complementary, not competing. It's theoretically possible that BPS signals could feed into BBG clocks.
 
 - **Timing and positioning are separate budgets.** A source can be excellent for time and weak for position (co-sited full-power TV is a singular geometry; scattered LPTV supplies the HDOP).
 

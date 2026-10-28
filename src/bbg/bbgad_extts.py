@@ -47,6 +47,30 @@ def classify(events, gate_ns, width_ns=5_000_000, width_tol_ns=100_000):
     return near[0], len(falling), stray
 
 
+def labels(events, gate_ns, width_ns=5_000_000, width_tol_ns=100_000):
+    """Per event: (offset_ns, 'pps' | 'falling' | 'stray').  Same rule as classify(), event by event, for the raw log."""
+    out = []
+    for s_, n_ in events:
+        o = wrap_ns(s_, n_)
+        out.append((o, "pps" if abs(o) <= gate_ns else "falling" if abs(o - width_ns) <= width_tol_ns else "stray"))
+    return out
+
+
+LOG_COLS = "t_host,sec,nsec,offset_ns,class,observed"
+
+
+def _log_events(path, now, events, gate_ns, width_ns, observed_off):
+    """EVERY raw EXTTS event, gated or not (2026-10-11, Bob: fix the extts logging).  During MadHat's 10-10/11 free-run the
+    PHC drifted past the +-20 us gate within ~75 s and every GNSSDO+ edge was counted as a stray and DISCARDED -- the one
+    X20P-independent record of that window was lost.  A gate is DATA (CLAUDE.md): what it rejects must be recoverable."""
+    if not path: return
+    new = not os.path.exists(path)
+    with open(path, "a") as f:
+        if new: f.write(LOG_COLS + "\n")
+        for (s_, n_), (o, c) in zip(events, labels(events, gate_ns, width_ns)):
+            f.write(f"{now:.3f},{s_},{n_},{o},{c},{int(c == 'pps' and observed_off == o)}\n")
+
+
 def pin_table(fd, n=4):
     out = {}
     for i in range(n):
@@ -58,6 +82,7 @@ def pin_table(fd, n=4):
 def run(a):
     from phcguard import require_writable
     require_writable(a.dev, "bbgad@extts")
+    if a.log is None: a.log = f"/var/lib/bbgld/extts-{a.name}.csv"
     fd = open(a.dev, "rb+", buffering=0)
     tab = pin_table(fd)
     holder = [p for p, (f, c) in tab.items() if f == PF_EXTTS and c == a.chan and p != a.pin]
@@ -88,6 +113,10 @@ def run(a):
             if pend and (sec_open is None): sec_open = now
             if sec_open is not None and now - sec_open > 0.6:
                 off, fa, st = classify(pend, a.gate_us * 1000, int(a.width_ms * 1e6))
+                try:
+                    _log_events(a.log, now, pend, a.gate_us * 1000, int(a.width_ms * 1e6), off)
+                except OSError as e:
+                    print(f"extts log write failed: {e}", flush=True)
                 n_fall += fa; n_stray += st; pend = []; sec_open = None
                 if off is None:
                     n_missing += 1
@@ -123,7 +152,18 @@ def _selftest():
     assert off is None
     off, fa, st = classify([(10, 100), (10, 900)], 20_000)                 # two edges in the gate: ambiguous, refuse
     assert off is None
-    print("selftest OK -- the PPS edge is the one inside the gate; stray and falling edges are counted, never observed")
+    # the 2026-10-10/11 MadHat free-run: the PHC 9.19 ms off, so the GNSSDO+ edge lands far outside the gate.  It must still
+    # be LOGGED, with its offset, as a stray -- the case that was lost.
+    import tempfile
+    p = os.path.join(tempfile.mkdtemp(), "x.csv"); ev = [(10, 9_190_000), (10, 14_190_000)]
+    off, fa, st = classify(ev, 20_000)
+    _log_events(p, 123.0, ev, 20_000, 5_000_000, off)
+    rows = open(p).read().splitlines()
+    assert off is None and rows[0] == LOG_COLS and rows[1].split(",")[3:] == ["9190000", "stray", "0"], rows
+    _log_events(p, 124.0, [(9, 999_999_263), (10, 5_000_000)], 20_000, 5_000_000, -737)
+    assert open(p).read().splitlines()[3].endswith("-737,pps,1"), open(p).read()
+    print("selftest OK -- the PPS edge is the one inside the gate; stray and falling edges are counted, never observed; "
+          "EVERY edge is logged, including a free-running PHC's 9.19 ms 'stray'")
 
 
 if __name__ == "__main__":
@@ -131,6 +171,7 @@ if __name__ == "__main__":
     ap.add_argument("--dev", default="/dev/ptp0"); ap.add_argument("--pin", type=int, default=2); ap.add_argument("--chan", type=int, default=0)
     ap.add_argument("--name", default="gnssdo-pps"); ap.add_argument("--sigma", type=float, default=5.0)
     ap.add_argument("--gate-us", type=float, default=20.0); ap.add_argument("--width-ms", type=float, default=5.0); ap.add_argument("--sock", default="/run/bbgld/bbgad.sock")
+    ap.add_argument("--log", default=None, help="raw event CSV, every edge gated or not (default /var/lib/bbgld/extts-<name>.csv; '' = off)")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
     _selftest() if a.selftest else run(a)

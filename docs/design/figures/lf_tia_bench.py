@@ -58,15 +58,39 @@ with schemdraw.Drawing(file='lf-tia-bench.svg', show=False) as d:
     d += elm.Line().left(U * 0.7).at(n2.center)
     d += elm.Resistor().down().label('Rg  1 kΩ', loc='bottom')
     d += elm.Ground()
+    # ---------- stage 3 (optional): AM low-pass, 4th-order Butterworth ~150 kHz, two unity-gain MFB sections ----------
+    def mfb(start, r, c1, c2, name, pins, k):
+        d.add(elm.Line().right(U * 0.3).at(start))
+        d.add(elm.Resistor().right().label(f'R{k}1  {r}', loc='bottom', fontsize=9))
+        a = d.add(elm.Dot())
+        d.add(elm.Capacitor().down().at(a.center).label(f'C{k}1  {c1}', loc='top', fontsize=9))
+        d.add(elm.Ground())
+        d.add(elm.Resistor().right().at(a.center).label(f'R{k}3  {r}', loc='bottom', fontsize=9))
+        op = d.add(elm.Opamp(leads=True).anchor('in1').label(f'{name} NE5532\n{pins}', loc='center', ofst=(-0.15, 0), fontsize=8))
+        d.add(elm.Line().left(U * 0.3).at(op.in2))
+        d.add(elm.Ground())
+        d.add(elm.Line().up(U * 0.9).at(op.in1))
+        d.add(elm.Capacitor().right().tox(op.out).label(f'C{k}2  {c2}', fontsize=9))
+        d.add(elm.Dot())
+        d.add(elm.Line().down().toy(op.out))
+        d.add(elm.Line().up(U * 1.8).at(a.center))
+        d.add(elm.Resistor().right().tox(op.out).label(f'R{k}2  {r}', fontsize=9))
+        d.add(elm.Line().down(U * 0.9))
+        return op.out
+    o3 = mfb(op2.out, '3.0 kΩ', '560 pF', '220 pF', 'U2A', '− 2, + 3, out 1', 3)
+    o4 = mfb(o3, '2.7 kΩ', '1.5 nF', '100 pF', 'U2B', '− 6, + 5, out 7', 4)
     # output
-    d += elm.Resistor().right().at(op2.out).label('Ro  49.9 Ω')
+    d += elm.Resistor().right().at(o4).label('Ro  49.9 Ω')
     d += elm.Line().right(U * 0.3)
     d += elm.Dot(open=True).label('OUT (SMA)\n→ X310 LFRX', loc='bottom', fontsize=9)
 
     # ---------- notes ----------
     d += elm.Label().at((op1.in1[0] - U * 3.2, op1.in1[1] - U * 4.4)).label(
         'U1 = NE5532P (DIP-8): pin 8 = +9 V, pin 4 = −9 V (two 9 V batteries); 100 nF + 10 µF per rail at the chip.\n'
-        'Gain 10 kΩ × 10.1 ≈ 101 kΩ.  TIA corner 1/(2π·10k·33p) ≈ 480 kHz; stage-2 roll-off ≈ 530 kHz.\n'
+        'Gain 10 kΩ × 10.1 ≈ 101 kΩ (U2 adds none).  TIA corner 1/(2π·10k·33p) ≈ 480 kHz; stage-2 roll-off ≈ 530 kHz.\n'
         'Cb ‖ Rd is the DC block in the loop: without it the DC gain 1 + Rf/R(winding) rails the output.\n'
-        'Functional build: any capacitor types.  Delay/tempco test (LF-4) only: Cf, Cf2 C0G; Cb film.',
+        'Functional build: any capacitor types.  Delay/tempco test (LF-4) only: Cf, Cf2 C0G; Cb film.\n'
+        'U2 (optional, AM low-pass) = a second NE5532P on the same rails: two inverting unity-gain MFB sections, 4th-order\n'
+        'Butterworth ~150 kHz (Q 0.53 / 1.29): −0.1 dB at 60 kHz, −0.4 dB at 100 kHz, −44 dB at 530 kHz, −66 dB at 1 MHz (ideal).\n'
+        'Two inversions cancel.  Without U2, wire U1B pin 7 straight to Ro.  Filter caps: C0G/film for LF-4.',
         halign='left', fontsize=9)

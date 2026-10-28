@@ -86,6 +86,58 @@ place a systematic in the measured phase correlated with the instrument's own ac
 the same class of confound already documented in the meteorological correlation work.
 Consider pinning the fan to a fixed duty cycle.
 
+**Amended 2026-10-15: MEASURED, and now a requirement — run the fan at a FIXED duty, never the stock
+bang-bang curve** (the lead, 10-15, from the outage campaign's temperature loggers). The Pi 5's stock fan
+control switches between 0 and ~2300–2700 rpm every 2–3 min near 47 °C CPU, and the NIC crystal follows it:
+in LOCKED operation, applied frequency against fan state (fan leading by ~30 s) gave r −0.74 and a
+fan-on minus fan-off step of **−142 ppb on NewHat**, and r −0.50 and **−25 ppb on MadHat** (~1 h each,
+21–23 cycles; correlation ~0 beyond 120 s). NewHat's DS3231 board temperature swung 32.75–33.25 °C with it.
+**Sign, named (the lead, 10-15): fan ON makes the crystal run FASTER.** The −142/−25 ppb figures are the servo's
+*applied* frequency, which falls when the crystal runs fast. In holdover, measured as the PHC's own rate
+(+ = fast), MadHat's step at each fan-OFF edge is −28.8 ppb (median of 21 edges, rate 60 s after minus 20 s before):
+the crystal slows when the fan stops. At fan-ON edges the same statistic gives only +3.0 ppb.
+**Resolved the same day (lead, lag sweep on the same data):** the +3.0 sampled the on-response too early. It
+reaches **+21 ppb at 90–120 s**; the off-response peaks at **−29 ppb by 60 s** and is cut short by the 60 s
+off-period (2 untruncated edges read −40.7). Both return to ~0 at +180 s, one fan cycle (median 126 s on, 60 s
+off). So the two directions are comparable in size and differ in speed (warms fast when the fan stops, cools
+slowly when it starts): convection and thermal mass, not fan inrush current. The fan's supply path is not a
+separate hazard. Before/after statistic for any baffle or fan change: the on-edge step at +120 s, ≥ 20 edges.
+**Amended again 2026-10-15 (Caleb, replicated by the lead): the fan accounts for NewHat's EXCESS wander, not a
+third of it.** Fan state fitted as an FIR at lags 0–360 s explains R² 0.80–0.90, and out of sample takes the sd
+from ~66 to ~26 ppb. The ~25 ppb left is the clean-block level (crystal wander plus servo noise, not fan-driven).
+Cumulative pull −282 ppb at 60 s, roughly 2× the single-lag step; the long-lag sum is poorly constrained. NewHat's
+30–40 ns locked degradation is fan forcing, so the fixed-duty requirement above is the dominant oscillator-side
+fix on the evidence, not one of several.
+
+**Foam on MadHat's NIC removed the fan coupling (the lead, 2026-10-15) [M].** Bob covered almost the whole i210 card
+in 3/8" low-density foam at 18:35–18:42Z (it both blocks the fan's lab air and insulates the crystal; heat leaves
+through the RJ45 and the PCIe slot). After a ~35 min warm-up (crystal settled +1.85 ppm slower, excluded):
+
+| measure | before | after |
+|---|---|---|
+| per-edge step, on (+120 s) / off (+60 s) | +13 / −21 ppb (n 43/42) | −1 / +5 ppb (n 22/22); −4 / −0 in holdover |
+| FIR cumulative tap at 300 s | +92 ppb | −5 ppb |
+| minute-band XO sd, LOCKED | 15.6 ppb | 4.0 ppb (9.6 in holdover) |
+| fan edges per hour | ~30 | ~30 (duty 0.69 → 0.83) |
+
+The edge rate did not change, so the drop is coupling, not fewer edges. Caveats: foam does both jobs, so this does
+not separate airflow from insulation (the HAT rule asks for both); a lab ceiling fan ran 20:00–22:00Z over the
+after-period, though the LOCKED sd read 4.0 ppb straight across 20:00Z. **For the HAT [D]:** at 4 ppb of minute-band
+wander, Caleb's 35–43 ns/ppb puts the crystal's holdover term at ~150 ns, below today's 0.4–0.6 µs arm floor. So
+even a plain NIC crystal, shielded from the airflow, sits below the knee. Shielding the TCXO is worth as much as
+its grade.
+In a 15 min holdover window NewHat's held PHC oscillated about ±120 ppb (r −0.80) and the broadcast-only
+estimate was 8.5 µs off at 5 min. That alone breaks the HAT's ≤ 32 ppb per 240 s bound by ~4× *(stale yardstick, restated 2026-10-16 in HAT item 2:
+inside the 30 s survival bound, ~400× over the 3e-10 accuracy bound; the requirements below stand)*. So the
+speculation above was right in kind and the confound is the fan's ON/OFF, not only its speed. Requirements:
+- **fixed fan duty** (or fan off, if the thermal budget allows; a sealed box gains nothing from bulk flow);
+- **TCXO out of the fan's direct airflow**, ideally under a small cover or in a still-air pocket;
+- **log fan state beside the frequency** (bbgld), so any residual coupling is visible rather than inferred.
+- **set the fan duty at boot (`config.txt`, e.g. `dtparam=fan_temp0=…`), never by a runtime sysfs write**, and log
+  a readback (pwm, cooling state, trip points). A runtime write reverts silently on reboot: NewHat's fixed-duty test
+  (2026-10-15, `trip_point_1_temp` 50000 → 30000 at runtime) is detectable only because its templog records `trip1`.
+  Any pwm step, including the upper trip points in afternoon sun, is a fan edge and must be logged as one.
+
 Placement rules that follow: put the oscillator on the **top** side, so its heat rises away
 instead of preheating the fan intake; keep it away from the exhaust edges and from the
 switching regulator.
@@ -132,6 +184,20 @@ Table 1-2; only the I350 has one), so on the current card there is nothing to re
    *Role clarified 2026-10-05 (Bob):* while GNSS is applied the servo's `adj` is a better thermometer of the crystal
    than any sensor; this sensor earns its place in **holdover**, where `adj` measures nothing and a temperature is what
    predicts the frequency (at the measured 239 ppb/°C), and in separating thermal from non-thermal kicks.
+
+   ⚠ *Resolution corrected 2026-10-15 (Hardy, from Bob's question): "0.1 °C" above is too coarse.* The sensor is
+   calibrated in place against `adj` while GNSS is applied, so its **accuracy does not matter; its resolution, noise
+   and short-term stability do**, and so do its lag and gradient to the quartz. Size it from the frequency it must
+   predict, ~0.3–1 ppb (the σ_y ≤ 3e-10 target):
+   - **bare crystal (today's NIC, 239 ppb/°C [M]):** 1–4 m°C. A DS18B20's 62.5 m°C step is a 15 ppb step; even a
+     TMP117's 7.8 m°C LSB is ~2 ppb. Sub-mK needs a thermistor or RTD on a 24-bit ratiometric ADC.
+   - **TCXO (the HAT):** the residual slope is tens of ppb/°C [A], so 10–50 m°C suffices and a **TMP117 (±0.1 °C,
+     7.8 m°C LSB, ~$3–4 [A, price from memory]) has margin**. The limits are then the sensor-to-quartz lag and the
+     TCXO's thermal hysteresis and compensation ripple, not the sensor. The TCXO's f(T) is not monotonic, so learn
+     it as a curve, and fit a lag (or a dT/dt term).
+   - **Thermal bond on the HAT:** the TMP117 on the same isolated copper island as the TCXO's ground pad, top side
+     (one-sided assembly), the island cut from the board pour so both see the same temperature, and the TMP117
+     placed upwind of nothing (inside the still-air cover over the TCXO).
 2. **An adjacent resistive PWM heater, thermally coupled to the same oscillator** (Bob's idea). Not an oven —
    a small heater the daemon can use to *steer the crystal's frequency* by a few ppm when ambient parks the
    PHC's correction on or near a null it should avoid, or holds it off a null it wants:
@@ -252,6 +318,92 @@ side with the oscillator per the placement rule above, and both are DNP-able.
    attenuation that cures it never needs to change between tunes — attenuation ahead of the nonlinearity improves
    LPTV-over-IMD 2 dB per dB. The footprint is a 0/10/20 dB jumper-selectable pad, sized from first light's AGC
    back-off and stepped after install; the UHF-only comb branch provision stands and does not replace the pad.
+
+## The oscillator thermal island (Bob, 2026-10-15)
+
+**The idea (Bob).** While GNSS is applied, the servo's `adj` measures the oscillator's frequency to ppb or better.
+So it calibrates a temperature sensor in place: learn frequency against sensor temperature while locked, then use the
+sensor to predict the frequency in holdover. The model is only as good as the sensor's agreement with the quartz, so
+**the first priority is tight thermal coupling between the sensor and the oscillator**. The coupling of that pair
+to the rest of the board comes second, and is a choice with good and bad sides. No bench test is planned for this
+(Bob); it is a layout decision, verified on the first assembled HAT.
+
+Marks: **[D]** derived, **[A]** assumed (part data from memory, check before fab), **[M]** measured.
+
+### 1 · Sensor and oscillator: one thermal node
+
+- **Accuracy does not matter; resolution, noise, short-term stability and lag do** [D]. `adj` calibrates the
+  sensor's offset and gain in place. Resolution follows from the frequency to be predicted (≈ 0.3–1 ppb, the
+  σ_y ≤ 3e-10 target), with the sizing in field requirement 1 above. For a TCXO it is 10–50 m°C, and a **TMP117
+  (±0.1 °C, 7.8 m°C LSB, ~$3–4) has margin**; for a bare crystal it is 1–4 m°C.
+- **Bridge them with a copper slab** (Bob). A 3225-class TCXO is ~0.8–1.0 mm tall and the
+  TMP117's WSON-6 2×2 mm is ~0.8 mm [A], so a pair within ~0.2 mm is realistic. A small copper slab rests across
+  both tops and joins them thermally.
+  - **Amended 2026-10-16 (Bob): the heights need not match exactly.** The gap pad below takes up the difference, so
+    matched heights are a convenience, not a requirement. Choose a pad thick enough that the mismatch sits inside
+    its compression range. The thinner side gets slightly lower thermal resistance, but both parts still sit on the
+    same slab, so that is a small difference in lag, which the heater-step test measures.
+  - **Use a soft thermal gap pad, not paste alone, between the slab and the parts** [D]. A pad absorbs the height
+    mismatch, and it **puts no clamping force on the oscillator**. Quartz is stress-sensitive: a slab pressed onto
+    the package can shift its frequency, and the force relaxing over time would look like aging. The slab must be
+    held by its own mounts, never by pressure on the TCXO.
+  - The TCXO's metal lid is normally at ground, so a grounded slab is harmless; check the part's lid connection.
+- **The slab's thermal mass is welcome** [D]. It slows the rate of change at the quartz, and the sensor sees
+  the same slowed temperature. Mass only hurts if it sits between the sensor and the quartz, which the slab does
+  not.
+- **Put the DNP heater on the same node** [D]. With the heater under or beside the slab, heater, sensor and
+  oscillator form one node. The heater is then a clean actuator for the item-2 constructed-failure test, and for
+  steering if it is ever fitted.
+- **A shield can can be the slab** [A, a part choice]. A two-piece SMD shield can (frame plus lid), with its frame
+  soldered to the island's perimeter and a gap pad between the lid and the parts, gives mounting, mass, the
+  still-air cover of section 3 and EMI screening in one cheap part. It is top-side only, so one-sided assembly
+  holds.
+
+### 2 · The node and the rest of the board: decide it, don't inherit it
+
+Copper and FR4 couple the node to the board, with two effects that pull opposite ways:
+
+| effect | good | bad |
+|---|---|---|
+| more thermal mass | slower temperature ramps at the quartz | — |
+| conduction from the board | — | **gradients** from the i210 (~1 W), the DC/DC and the Pi's SoC flow through the node, and a gradient between sensor and quartz is the one error `adj` calibration cannot remove |
+
+**So isolate the node, and let the slab supply the mass** [D]. Then mass comes from copper that is part of the
+node, not from a board full of moving heat sources.
+- **Isolated ground pour (Bob):** the TCXO, TMP117 and heater sit on their own top-layer copper island. It joins
+  the main ground through **one narrow neck**, which carries the TCXO's supply, its output and their return together.
+  The return current must flow directly under the clock trace, so the neck carries both; never cut the ground under
+  the clock.
+- **Gaps cut in the FR4 (Bob):** routed slots around the island, leaving only the neck. A slot cuts all layers, so
+  it also breaks conduction through the inner planes, which a top-layer gap alone would not. Inner-layer planes must
+  be voided under the island or they bypass the slots.
+- **Placement:** the TCXO feeds the i210's XTAL_IN, which wants a short trace, while the i210 is a heat source.
+  Put the island near the i210 but on the side away from its hottest area and away from the DC/DC and SoC
+  (mechanical list in the HAT page). A neck of a centimeter or two is fine for a 25 MHz CMOS or clipped-sine
+  output [A].
+- **A second TMP117, DNP, on the main board just outside the slots** [D]. It costs one footprint. Fitted, it
+  measures the gradient across the isolation, gives the model a second regressor (board temperature, for heat
+  arriving through the neck), and shows whether the slots work.
+
+### 3 · Air: a still-air cover over the node
+
+- **Cover the island** [M, by the 2026-10-15 foam test]. Foam over MadHat's NIC cut its minute-band crystal wander
+  from 15.6 to 4.0 ppb at an unchanged fan-edge rate (table above). The cover is either the shield can of section 1,
+  or a small cap over the slab.
+- **Airflow and conduction are separate paths.** The cover deals with air; the slots deal with the board. The
+  foam test did both at once, so it cannot say which mattered. The HAT does both, so it does not need to know.
+- The fixed fan duty (above) stays: a cover reduces the coupling, and a constant fan removes the forcing.
+
+### 4 · How it is verified (first assembled HAT, no separate bench test)
+
+- **Lag between sensor and quartz:** drive the DNP heater with a step and compare the sensor's response with the
+  frequency's (`adj`, locked). Equal time constants mean one node. A frequency lagging the sensor means the bond is
+  weak, and the model needs a lag term.
+- **Gradient through the neck:** with the second TMP117 fitted, apply a load step on the Pi (the lead's 10-15 load
+  steps are the template). Compare the island sensor with the board sensor, and fit `adj` on each.
+- **The model itself:** fit frequency against island temperature while locked (a curve, not a line: a TCXO's
+  compensation residual is not monotonic), then predict through an observe-only window. Score the prediction
+  against EXTINT.
 
 ## Open
 

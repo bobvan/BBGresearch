@@ -30,7 +30,7 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__)); TOOLS = os.path.normpath(os.path.join(HERE, "..", "..", "tools"))
 sys.path.insert(0, HERE); sys.path.append(TOOLS)       # TRANSITIONAL: pn511_core lives in tools/ (Survey's)
-VERSION = "2026-10-05"
+VERSION = "2026-10-11-rate"
 F0 = 32000.0; HALF = 1.0 / 64000.0; HALFF = Fraction(1, 64000)
 T_FIELD = Fraction(313 * 832 * 286, 4500000 * 684)     # 24.1972 ms, exact
 EPOCH_MAX_HZ = 62.5e6                                   # comb carrier-dominant below 1/(2*8 ns): the epoch tune must sit under it
@@ -70,17 +70,33 @@ def comb_epoch(x, fs, fc):
     return float(tau), float(eps), len(n)
 
 
-def field_walk(c, fs, field_t):
+def field_walk(c, fs, field_t, with_mag=False):
     mag = np.abs(c); med = np.median(mag); mad = np.median(np.abs(mag - med)) * 1.4826; step = field_t * fs
-    k0 = int(np.argmax(mag)); j = -int(k0 // step); idx = []; sn = []
+    k0 = int(np.argmax(mag)); j = -int(k0 // step); idx = []; sn = []; pk = []
     while True:
         c0 = k0 + j * step
         if c0 < 2: j += 1; continue
         if c0 > mag.size - 3: break
         lo, hi = max(int(c0 - 0.25 * step), 1), min(int(c0 + 0.25 * step), mag.size - 2); kk = lo + int(np.argmax(mag[lo:hi]))
         y0, y1, y2 = mag[kk - 1], mag[kk], mag[kk + 1]; den = y0 - 2 * y1 + y2; fr = 0.5 * (y0 - y2) / den if den != 0 else 0.0
-        idx.append(kk + fr); sn.append((mag[kk] - med) / (mad + 1e-12)); j += 1
-    return np.array(idx), np.array(sn)
+        idx.append(kk + fr); sn.append((mag[kk] - med) / (mad + 1e-12)); pk.append(y1 - 0.25 * (y0 - y2) * fr); j += 1
+    return (np.array(idx), np.array(sn), np.array(pk)) if with_mag else (np.array(idx), np.array(sn))
+
+
+def subsample(c, j, K=8, up=64):
+    """Peak of |c| near integer lag j to ~1/100 sample, by windowed-sinc interpolation of the COMPLEX correlation; returns
+    (position, |c| there).  Copied from tools/contobs.py (Survey, 2026-10-12): the parabola on |c| that field_walk uses is
+    biased up to ~0.3 sample toward integer lags, periodic in the fractional position, and its height scallops with it.
+    Search +-0.6 sample, not +-1 (contobs: with two paths 2.1 samples apart a +-1 search slid onto the stronger one)."""
+    lo, hi = max(j - K, 0), min(j + K + 1, c.size)
+    k = np.arange(lo, hi); u = j + np.arange(-int(0.6 * up), int(0.6 * up) + 1) / up
+    D = u[:, None] - k[None, :]
+    cu = (np.sinc(D) * 0.5 * (1 + np.cos(np.pi * np.clip(D / (K + 1), -1, 1)))) @ c[lo:hi]
+    m = np.abs(cu); i = int(np.argmax(m))
+    if 0 < i < m.size - 1:
+        d = m[i - 1] - 2 * m[i] + m[i + 1]; di = 0.5 * (m[i - 1] - m[i + 1]) / d if d else 0.0
+    else: di = 0.0
+    return float(u[i] + di / up), float(m[i])
 
 
 def field_fold(c, step, excl=50):
@@ -135,6 +151,69 @@ def field_number(ref, th0, rate_ppb=0.0):
     return n, "continuous"
 
 
+def placement_eps(eps_a, eps_b, epoch_ok):
+    """This SESSION's own sample-rate estimate: the mean of the ep0 and ep1 fits when both exist and agree (epoch_ok), else ep0
+    alone (2026-10-11).  Placement now uses smoothed_eps() of these, not this value directly."""
+    return (eps_a + eps_b) / 2 if (eps_b is not None and epoch_ok) else eps_a
+
+
+EPS_N, EPS_MAXAGE_S, EPS_JUMP, EPS_MINH = 15, 3600.0, 60e-9, 3
+EPS_REJ_K, EPS_REJ_FLOOR, EPS_PAIR = 4.0, 15e-9, 30e-9
+
+
+def regime_gate(st, regime_a, regime_b):
+    """EVENT-DRIVEN clearing (2026-10-11, Bob): bbgld stamps every capture with its PHC frequency regime ('boot:n', bumped on
+    bbgld start, a mode change, a slew start/end, a step).  If this session's ep0 regime differs from the history's, the
+    history describes a different PHC frequency: clear it.  Returns 'cleared' | 'straddle' (ep0 and ep1 in different regimes:
+    the event fell inside this session, so its own estimate mixes two frequencies -- place it with its own eps and keep it out)
+    | 'same' | 'unknown' (an older bbgld that stamps nothing: the eps-inferred jump rule still applies)."""
+    if regime_a is None: return "unknown"
+    if regime_b is not None and regime_b != regime_a: return "straddle"
+    if st.get("regime") not in (None, regime_a):
+        st["hist"] = []; st["pending"] = None; st["regime"] = regime_a; return "cleared"
+    st["regime"] = regime_a; return "same"
+
+
+def smoothed_eps(st, t, m, n=EPS_N, maxage=EPS_MAXAGE_S, jump=EPS_JUMP, minh=EPS_MINH):
+    """CAUSAL smoothed sample-rate error for placement (Bob: 'go ahead with the better epsilon work', 2026-10-11).
+    st = {"hist": [[t, m], ...], "pending": [t, m] or None}, MUTATED.  Returns (eps for placement, what happened).
+      * entries older than maxage drop out; the result is the mean of the last n, or m itself below minh entries;
+      * a JUMP (a PHC frequency change: slew, free-run, restart) is declared only when TWO CONSECUTIVE sessions both sit
+        > `jump` from the history median and within EPS_PAIR of each other: the history is then restarted from the pair.
+        A LONE session that far off never restarts or enters the history (Caleb's review: as first deployed, one gross
+        fit -- the ep0/ep1 gate passes anything up to 200 ppb -- restarted the history from itself).  It is placed with
+        its OWN eps, not the history's: on 5 days of both hosts' data every such session was the first one after a real
+        PHC event (MadHat's calibrations and free-runs: 32 held, 0 lone gross fits), and placing those with the stale
+        history cost up to ~270 ppb x 8 s ~ 2 us each (post-reset ch33 TDEV(240 s) 42.6 -> 68.8 ns);
+      * with >= 5 in the history, an estimate > 4 robust sd (floor 15 ppb) from the median is placed with the mean and kept
+        out, so one bad fit cannot shift the next hour (a 100 ppb fit would move a 15-mean by 6.7 ppb, ~50 ns on ch33).
+    WHY (measured 2026-10-11 on 43.5 h + 8.3 h of FoB0-FoB1 common view): ep0-ep1 disagree with sd 20 ppb (NewHat) / 12 ppb
+    (MadHat), while consecutive session means differ by only what that fit noise predicts -- the true eps barely moves in
+    240 s, so the per-session fit noise IS the placement error.  ch33 (8 s from ep0) TDEV(240 s): ep0 143.5, ep0/ep1 mean 110.9,
+    this 56.1 ns; post-reset span 132.6 / 102.5 / 42.6 ns.  Without a jump reset the hour after MadHat's free-run was worse
+    than no smoothing (ch33 TDEV(3360 s) 71 vs 25 ns)."""
+    h = st.setdefault("hist", []); pend = st.get("pending")
+    h[:] = [x for x in h if t - x[0] <= maxage]
+    if pend is not None and t - pend[0] > maxage: pend = None
+    mean = lambda: sum(v for _, v in h) / len(h)
+    if not h:
+        st["pending"] = None; h.append([t, m]); return m, "start"
+    vals = sorted(v for _, v in h); med = vals[len(vals) // 2]
+    if abs(m - med) > jump:
+        if pend is not None and abs(m - pend[1]) <= EPS_PAIR:
+            h[:] = [pend, [t, m]]; st["pending"] = None
+            return (mean() if len(h) >= minh else m), "jump: history restarted from two agreeing sessions"
+        st["pending"] = [t, m]
+        return m, "held: session > jump from the history, placed with its own eps; history kept until a second agrees"
+    st["pending"] = None
+    if len(h) >= 5:
+        mad = sorted(abs(v - med) for v in vals)[len(vals) // 2] * 1.4826
+        if abs(m - med) > max(EPS_REJ_K * mad, EPS_REJ_FLOOR):
+            return mean(), "rejected: outlier kept out of the history"
+    h.append([t, m]); del h[:-n]
+    return (mean() if len(h) >= minh else m), "used"
+
+
 def station_phase(idx, sU, sA, tauA, fse, fs, t_session, N0=None):
     """Per field: y = (arrival - N*T_field) mod HALF.  N0 = the first field's global number (from field_number); without
     it N comes from host time per field, the pre-2026-10-07 behaviour.  Returns (y_mean mod HALF, per-field MAD)."""
@@ -152,11 +231,41 @@ def station_phase(idx, sU, sA, tauA, fse, fs, t_session, N0=None):
     return float(ym), float(np.median(np.abs(r)) * 1.4826)
 
 
-def unwrap_next(prev_unwrapped, y_new):
-    """Continue an unwrapped series with a new value known mod HALF: choose the branch nearest the previous value."""
+def unwrap_next(prev_unwrapped, y_new, dt=None, rate=None):
+    """Continue an unwrapped series with a new value known mod HALF: choose the branch nearest the PREDICTED value,
+    prev + rate*dt (rate in s/s).  Without a rate, nearest the previous value (the pre-2026-10-11 rule).
+
+    MEASURED 2026-10-11: the station drifts +92.8 / +79.0 / +22.8 ns/s in y (ch19/24/33), so one 240 s session moves it
+    22.3 / 19.0 / 5.5 us against a 7.8 us half-cell.  Nearest-previous therefore lands on an ALIAS one cell per 240 s from
+    the truth (ch19 read +27.7 ns/s, ch24 +13.9) -- self-consistent while sessions are exactly 240 s apart, ~1 us wrong on
+    every session that is not (MadHat's 225/255 s), and a wrong branch whenever a session is late or missed: 282 of 1488
+    MadHat ch19 steps over 10-06..11.  With the rate predicted, 14 (all at restarts or the 10-08 ch24 rate switch)."""
     if prev_unwrapped is None: return y_new
-    k = round((prev_unwrapped - y_new) / HALF)
+    pred = prev_unwrapped + (rate * dt if (rate is not None and dt is not None) else 0.0)
+    k = round((pred - y_new) / HALF)
     return y_new + k * HALF
+
+
+UNWRAP_N, UNWRAP_MIN, UNWRAP_GATE = 15, 5, 30e-9     # steps kept / needed; series rate must sit within 30 ns/s of the station rate
+UNWRAP_STEP_MAX_S = 900.0                           # only steps this short teach the rate (a long gap may hide a branch error)
+
+
+def unwrap_rate(steps, station_rate_ppb):
+    """The rate (s/s, y sign) to predict the next unwrap with, and where it came from.
+
+    The SERIES rate (median of recent unwrapped steps) is precise (~0.1 ns/s) but, learned from the series itself, cannot
+    tell its own alias -- aliases are HALF/240 s = 65.1 ns/s apart.  The in-session STATION rate (field walk) is
+    independent of the unwrap but biased per site by 12-15 ppb (NewHat -12, MadHat +15, 10-08..11), which is far inside
+    half an alias.  So: use the series rate while it agrees with the station rate to within UNWRAP_GATE, else the
+    station rate (CLAUDE.md: pick the alias from an INDEPENDENT rate).  y-rate = -station_rate_ppb (a slow station's fields
+    arrive later and later)."""
+    sta = None if station_rate_ppb is None else -float(station_rate_ppb) * 1e-9
+    ser = float(np.median(steps)) if len(steps) >= UNWRAP_MIN else None
+    if ser is not None and (sta is None or abs(ser - sta) < UNWRAP_GATE):
+        return ser, "series"
+    if sta is not None:
+        return sta, "station"
+    return None, "none"
 
 
 def _welch(x, nfft=1 << 16):
@@ -213,7 +322,7 @@ def pilot_and_near_line(x, fs, f_pilot_bb, search_hz=20000.0, near_hz=40000.0, n
 class Arm:
     PILOT_COLS = ("t_session_start", "slot240", "host", "channel", "sU", "fs_hz", "fc_hz", "pilot_nominal_hz", "eps_ppb", "epoch_ok",
                   "pil_rbw_hz", "pilot_bb_hz", "pilot_ph_rad", "pilot_ph_rms_rad", "pilot_snr_db",
-                  "near_bb_hz", "near_ph_rad", "near_ph_rms_rad", "near_snr_db")
+                  "near_bb_hz", "near_ph_rad", "near_ph_rms_rad", "near_snr_db", "eps_a_ppb")
     OBS_COLS = ("t_session_start", "slot240", "host", "channel", "detected", "y_ns", "y_unwrapped_ns", "z_ns", "sigma_ns", "peak",
                 "control", "hw_ns", "fields", "tauA_ns", "eps_ppb", "sA", "sU", "retunes_before", "closure_ns", "fc_hz", "gain_db", "adc_peak", "eps_b_ppb", "epoch_ok", "station_rate_ppb", "rate_fields")
 
@@ -227,13 +336,50 @@ class Arm:
             f.write(",".join("" if row.get(c) is None else str(row.get(c)) for c in self.OBS_COLS) + "\n")
 
     def _log_pilot(self, row):
-        """Its OWN file (pn511-pilot-v1.csv beside the obs log), so the obs log's header -- which the OBS pusher reads --
+        """Its OWN file (pn511-pilot-v2.csv beside the obs log; v2 2026-10-11 adds eps_a_ppb, the raw ep0 fit, and eps_ppb is now the ep0/ep1 mean used for placement), so the obs log's header -- which the OBS pusher reads --
         is untouched."""
         if not self.obslog: return
-        path = os.path.join(os.path.dirname(self.obslog), "pn511-pilot-v1.csv"); new = not os.path.exists(path)
+        path = os.path.join(os.path.dirname(self.obslog), "pn511-pilot-v2.csv"); new = not os.path.exists(path)
         with open(path, "a") as f:
             if new: f.write(",".join(self.PILOT_COLS) + "\n")
             f.write(",".join("" if row.get(c) is None else str(row.get(c)) for c in self.PILOT_COLS) + "\n")
+
+    FIELD_COLS = ("t_session_start", "t_sample0", "host", "channel", "sU", "sA", "fs_hz", "eps_ppb", "k", "idx", "snr", "peak",
+                  "idx_ws", "peak_ws")
+    FIELD_KEEP_DAYS = 14                     # Survey, 2026-10-12: covers any overnight comparison; pull and archive anything older
+
+    def _log_fields(self, U, sA, fs, eps, ch, idx, sn, pk, c=None):
+        """EVERY field the walk found, one row each (Survey, 2026-10-12): the session aggregate averages a 1 Hz square to zero,
+        and keeping raw costs ~5 GB/h.  idx is the sub-sample field-peak position WITHIN the segment (add sU for the session
+        sample count, anchored by ep0 at sA, or absolutely by t_sample0 + (sU + idx)/fs); snr is (peak - median)/MAD of |corr|; peak the interpolated |corr| (unnormalised,
+        comparable within one channel and gain).  idx/peak are field_walk's PARABOLA (biased ~+-0.3 sample, periodic in the
+        fraction: fine for a half-second fold, NOT for code values); idx_ws/peak_ws are the windowed-sinc estimate on the complex
+        correlation -- use those for anything that reads the code value or the peak height.
+        t_sample0 is NOT a stream-open time: bbgld_radio's sample0_update takes, over the session's read_async callbacks, the
+        minimum of (callback arrival - samples delivered so far / rate), so it carries the SMALLEST callback latency (selftest:
+        +1.03 ms) plus host clock error, not a per-session buffer's worth.  Validate it against an SDP0 edge in kept raw before
+        folding finer than ~ms (Caleb).  ~3 MB/h; one file per UTC day, files older than FIELD_KEEP_DAYS pruned."""
+        if not self.obslog: return
+        day = time.strftime("%Y%m%d", time.gmtime(float(U.get("t_session_start") or time.time())))
+        path = os.path.join(os.path.dirname(self.obslog), f"pn511-fields-{day}.csv"); new = not os.path.exists(path)
+        t0 = U.get("t_session_start"); sU = U["sample_index_since_session"]
+        try: ts0 = f"{t_sample0(U):.6f}"            # host time of session sample 0 (~1 ms): the absolute sub-second anchor
+        except Exception: ts0 = ""
+        if new: self._prune_fields(os.path.dirname(path))
+        with open(path, "a") as f:
+            if new: f.write(",".join(self.FIELD_COLS) + "\n")
+            for k in range(len(idx)):
+                ws = subsample(c, int(round(idx[k]))) if c is not None else None
+                f.write(f"{t0},{ts0},{self.host},{ch},{sU},{sA},{fs:.3f},{eps * 1e9:.3f},{k},{idx[k]:.3f},{sn[k]:.2f},{pk[k]:.6g},"
+                        + (f"{ws[0]:.4f},{ws[1]:.6g}" if ws else ",") + "\n")
+
+    def _prune_fields(self, d, now=None):
+        cut = time.strftime("%Y%m%d", time.gmtime((now or time.time()) - self.FIELD_KEEP_DAYS * 86400))
+        for p in glob.glob(os.path.join(d, "pn511-fields-*.csv")):
+            day = os.path.basename(p)[len("pn511-fields-"):-4]
+            if day.isdigit() and len(day) == 8 and day < cut:
+                try: os.remove(p)
+                except OSError: pass
 
     def __init__(self, state_path, sigma_floor_ns=20.0, fold_min=10.0, fold_over_control=2.0, obslog=None):
         # Detection gate on the FOLDED profile: an absolute floor AND a multiple of this capture's own empty-window control
@@ -276,6 +422,27 @@ class Arm:
             epoch_ok = False
             msgs.append(("health", {"key": "pn511:epoch", "ok": False, "max_age_s": 900,
                 "summary": f"ep0/ep1 sample-rate fits disagree by {abs(eps - epsB) * 1e9:.0f} ppb (> {self.eps_agree * 1e9:.0f}): session not observed"}))
+        # SEGMENT PLACEMENT uses the MEAN of the ep0 and ep1 sample-rate fits (Bob, 2026-10-11; Caleb's derivation): a single
+        # ep0 fit's ~5 ppb error grows with each segment's distance from ep0 (ch19 ~2.7 s in, ch33 ~7.5 s in: ~19 vs ~53 ns
+        # in the FoB0-FoB1 common view), and ep1 sits after the last ATSC segment, so the mean halves the variance.  eps_ppb
+        # is logged as the eps ACTUALLY USED, because bbgnd_txfilter/bbgad_signet back it out before applying their own
+        # smoothed eps; the raw ep0 fit goes to eps_a_ppb.  Only when the two fits agree (the gate above) -- else ep0 alone.
+        # SMOOTHED across sessions (2026-10-11): the session's own estimate goes into a causal 1 h history (cleared on a
+        # >60 ppb jump) and placement uses its mean -- see smoothed_eps().  Only sessions whose fits agree feed it.  eps_ppb is
+        # still logged as the eps USED; the session's own m is (eps_a_ppb in pilot-v2 + eps_b_ppb) / 2 -- so the identity
+        # eps_a = 2*eps_ppb - eps_b_ppb holds ONLY for rows before this change.
+        eps_a = eps; eps_m = placement_eps(eps, epsB, epoch_ok)
+        t_sess = float(A.get("t_session_start") or time.time())
+        es = self.st.setdefault("eps_smooth", {"hist": self.st.pop("eps_hist", []), "pending": None})
+        rg = regime_gate(es, A.get("phc_regime"), B.get("phc_regime") if len(hf) >= 2 else None)
+        if not epoch_ok: eps, eps_how = eps_m, "own (epoch not ok)"
+        elif rg == "straddle": eps, eps_how = eps_m, "own (a PHC regime change fell inside this session)"
+        else:
+            eps, eps_how = smoothed_eps(es, t_sess, eps_m)
+            if rg == "cleared": eps_how = f"cleared: bbgld PHC regime -> {A.get('phc_regime')}; " + eps_how
+        if not eps_how.startswith(("used", "start")):
+            msgs.append(("health", {"key": "pn511:eps", "ok": eps_how.startswith(("jump", "cleared", "own (a PHC")), "max_age_s": 900,
+                                    "summary": f"eps {eps_m * 1e9:+.1f} ppb: {eps_how}; placed with {eps * 1e9:+.1f} ppb"}))
         fse = fs * (1 - eps); joint = []
         for U in at:
             ch = int(str(U["label"])[2:]); pilot = P.channel_edge(ch) + P.PILOT_OFFSET; lo = float(U["fc_hz"]); off = lo - pilot
@@ -287,7 +454,8 @@ class Arm:
                 pl = pilot_and_near_line(xU, fs, -off)
                 self._log_pilot({"t_session_start": U.get("t_session_start"), "slot240": int(float(U.get("t_session_start", 0)) // 240),
                                  "host": self.host, "channel": ch, "sU": U["sample_index_since_session"], "fs_hz": fs, "fc_hz": lo,
-                                 "pilot_nominal_hz": pilot, "eps_ppb": round(eps * 1e9, 3), "epoch_ok": int(epoch_ok), **pl})
+                                 "pilot_nominal_hz": pilot, "eps_ppb": round(eps * 1e9, 3), "epoch_ok": int(epoch_ok),
+                                 "eps_a_ppb": round(eps_a * 1e9, 3), **pl})
             except Exception as e:
                 msgs.append(("health", {"key": f"pn511:pilot-log:ch{ch}", "ok": False, "max_age_s": 900,
                                         "summary": f"pilot logging failed: {type(e).__name__}: {e}"}))
@@ -298,7 +466,9 @@ class Arm:
             # (a weak site's per-field walk is noise).  Resolves the 240 s aliasing of the per-slot advance (bbgnd design §2).
             rate_ppb = None; nrf = 0
             try:
-                idxw, snw = field_walk(cU, fs, T_FIELD); gw = snw > 8.0; nrf = int(gw.sum())
+                idxw, snw, pkw = field_walk(cU, fs, T_FIELD, with_mag=True); gw = snw > 8.0; nrf = int(gw.sum())
+                try: self._log_fields(U, A["sample_index_since_session"], fs, eps, ch, idxw, snw, pkw, c=cU)
+                except Exception as e: print(f"pn511: field log failed: {type(e).__name__}: {e}", flush=True)   # never the arm
                 if nrf >= 30:
                     nn = np.round((idxw[gw] - idxw[gw][0]) / (float(T_FIELD) * fs))
                     rate_ppb = (float(T_FIELD) / (np.polyfit(nn, idxw[gw], 1)[0] / fse) - 1) * 1e9
@@ -332,12 +502,22 @@ class Arm:
             ym, _ = station_phase(idx, U["sample_index_since_session"], A["sample_index_since_session"], tauA, fse, fs,
                                   t_sample0(U), N0=N0)
             prev = self.st.get("unwrapped", {}).get(arm)
-            yu = unwrap_next(prev, ym); self.st.setdefault("unwrapped", {})[arm] = yu
+            uw = self.st.setdefault("unwrap", {}).setdefault(arm, {"t": None, "steps": [], "regime": None})
+            dt = None if (prev is None or uw["t"] is None) else th0 - uw["t"]
+            r_uw, r_src = unwrap_rate(uw["steps"], self.st.get("rate_ppb", {}).get(arm))
+            yu = unwrap_next(prev, ym, dt, r_uw); self.st.setdefault("unwrapped", {})[arm] = yu
+            reg = A.get("phc_regime")
+            # a step teaches the rate only if it is short and inside one PHC regime (a slew or step moves the PHC phase,
+            # and with it every y, by an amount no station rate predicts)
+            if dt is not None and 0 < dt <= UNWRAP_STEP_MAX_S and (reg is None or reg == uw["regime"]):
+                uw["steps"] = (uw["steps"] + [(yu - prev) / dt])[-UNWRAP_N:]
+            uw.update(t=th0, regime=reg, rate_ns_s=None if r_uw is None else round(r_uw * 1e9, 3), src=r_src)
             # DERIVED, not yet validated against a repeat: peak half-width over sqrt(folded SNR).  Multipath (~150-250 ns flat in
             # tau on this observable) will dominate at good SNR; the floor and the KF's own residuals are the real check.
             sig = max(F["hw"] / fse / np.sqrt(F["peak"]) * 1e9, self.floor)
             msgs.append(("arm", {"name": arm, "sigma_ns": sig, "kind": f"ATSC field sync ch{ch} (R1 session)", "auth": "NONE",
-                                 "bias": True, "prior_sd_ns": HALF * 1e9, "tx_q_ns2_s": 1.0}))
+                                 "bias": True, "prior_sd_ns": HALF * 1e9, "tx_q_ns2_s": 1.0,
+                                 "rate": True, "rate_prior_sd": 150.0}))
             # TIMESTAMPED (2026-10-06): y is this segment's mean field-train phase, so it describes the middle of the 2 s
             # ATSC segment; bbgld relates it to now (the session is processed tens of seconds after capture).
             t_obs = t_sample0(U) + (U["sample_index_since_session"] + 0.5 * float(U.get("nsamp", 4096000))) / fs
@@ -378,6 +558,50 @@ def run(a):
 
 
 def _selftest():
+    # placement eps (2026-10-11): mean of ep0/ep1 when both exist and agree; ep0 alone otherwise.  With independent ~5 ppb fit
+    # errors the mean's placement error at 7.5 s is ~1/sqrt(2) of ep0's -- measured on 20k synthetic sessions.
+    import random as _r
+    g = _r.Random(1); ea = eb = 0.0; n = 20000
+    for _ in range(n):
+        a, b = g.gauss(0, 5e-9), g.gauss(0, 5e-9)
+        ea += (a * 7.5) ** 2; eb += (placement_eps(a, b, True) * 7.5) ** 2
+    ratio = (eb / ea) ** 0.5
+    assert 0.66 < ratio < 0.75, ratio
+    assert placement_eps(1e-6, None, True) == 1e-6 and placement_eps(1e-6, 3e-6, False) == 1e-6
+    print(f"  placement eps: ep0/ep1 mean cuts the 7.5 s placement error to {ratio:.2f} of ep0 alone; ep0 used when ep1 is missing or the fits disagree   PASS")
+    # smoothed eps: (1) white fit noise is averaged ~1/sqrt(15); (2) a LONE gross fit neither clears the history nor is placed
+    # with its own eps; (3) a 100 ppm PHC slew (two agreeing sessions) restarts the history; (4) a 4-sd outlier stays out;
+    # (5) a gap > 1 h ages the history out.  Each case is built to make the rule fire (CLAUDE.md: make the safeguard FIRE).
+    es = {}; g = _r.Random(2); se = sm = 0.0; t0 = 1e9
+    for k in range(400):
+        m = 500e-9 + g.gauss(0, 10e-9); e, _ = smoothed_eps(es, t0 + 240 * k, m)
+        if k >= 20: se += (e - 500e-9) ** 2; sm += (m - 500e-9) ** 2
+    red = (se / sm) ** 0.5
+    assert 0.2 < red < 0.35, red
+    assert len(es["hist"]) == EPS_N
+    before = list(es["hist"]); e, how = smoothed_eps(es, t0 + 240 * 400, 500e-9 + 150e-9)
+    assert how.startswith("held") and e == 500e-9 + 150e-9 and es["hist"] == before, (how, e)
+    e, how = smoothed_eps(es, t0 + 240 * 401, 500e-9 + g.gauss(0, 10e-9))
+    assert how == "used" and es["pending"] is None, how
+    smoothed_eps(es, t0 + 240 * 402, 500e-9 + 100e-6)
+    e, how = smoothed_eps(es, t0 + 240 * 403, 500e-9 + 100e-6 + 5e-9)
+    assert how.startswith("jump") and len(es["hist"]) == 2, (how, len(es["hist"]))
+    e, how = smoothed_eps(es, t0 + 240 * 404, 500e-9 + 100e-6)
+    assert abs(e - (500e-9 + 100e-6)) < 5e-9, e
+    for k in range(405, 420): smoothed_eps(es, t0 + 240 * k, 500e-9 + 100e-6 + g.gauss(0, 5e-9))
+    n0 = len(es["hist"]); e, how = smoothed_eps(es, t0 + 240 * 420, 500e-9 + 100e-6 + 45e-9)
+    assert how.startswith("rejected") and len(es["hist"]) == n0, how
+    e, how = smoothed_eps(es, t0 + 240 * 421 + 7200, 520e-9)
+    assert how == "start" and len(es["hist"]) == 1 and e == 520e-9, (how, e)
+    # event-driven clearing: a new regime on ep0 clears a full history BEFORE the session is used; a session whose ep0 and ep1
+    # carry different regimes is a straddle; an unstamped (older bbgld) capture leaves the history alone.
+    es2 = {"hist": [[t0 + 240 * k, 500e-9] for k in range(10)], "pending": None, "regime": "1:0"}
+    assert regime_gate(es2, "1:0", "1:0") == "same" and len(es2["hist"]) == 10
+    assert regime_gate(es2, None, None) == "unknown" and len(es2["hist"]) == 10
+    assert regime_gate(es2, "1:0", "1:1") == "straddle" and len(es2["hist"]) == 10
+    assert regime_gate(es2, "1:1", "1:1") == "cleared" and es2["hist"] == [] and es2["regime"] == "1:1"
+    assert regime_gate(es2, "2:0", None) == "cleared" and es2["regime"] == "2:0"
+    print(f"  smoothed eps: white fit noise cut to {red:.2f}; a bbgld PHC-regime change clears the history, a straddling session stays out; a lone 150 ppb session never enters or restarts the history; two agreeing sessions after a 100 ppm slew restart it; a 4-sd outlier stays out; a 2 h gap ages it out   PASS")
     rng = np.random.default_rng(7); fs = 2048000.0; n = 1 << 20; t = np.arange(n) / fs
     # comb epoch on a synthetic 30%-duty 32 kHz pulse train seen at fc=5 MHz in tuner mode, known delay
     for tau_true in (3.21e-6, 11.0e-6):
@@ -397,6 +621,26 @@ def _selftest():
     seq = [((14e-6 + k * 1e-6) % HALF) for k in range(6)]; u = None; out = []
     for v in seq: u = unwrap_next(u, v); out.append(u)
     assert np.allclose(np.diff(out), 1e-6), out
+    # unwrap with a rate (2026-10-11): ch19 at +92.8 ns/s in y, sessions 225/240/255 s apart, one missed.  Nearest-previous
+    # takes an alias (and ~1 us errors off the 240 s grid); the rate-predicted unwrap, seeded by a station rate 15 ppb off,
+    # recovers the true series, and its series rate then wins over the station rate.  A station rate within 30 ns/s of the
+    # ALIAS is refused as the seed the other way round: the series is gated against the station, never the reverse.
+    r_true = 92.8e-9; ts_ = np.cumsum([0] + [240, 225, 255, 240, 240, 480, 240, 225, 255, 240, 240, 240, 255, 225, 240, 240, 240])
+    ys = (3e-6 + r_true * ts_ + np.random.default_rng(11).normal(0, 80e-9, len(ts_))) % HALF   # own rng: the fold test below is seed-sensitive
+    u_old = None; old = []
+    for v in ys: u_old = unwrap_next(u_old, v); old.append(u_old)
+    steps, u, prev_t, new = [], None, None, []
+    for t, v in zip(ts_, ys):
+        r, src = unwrap_rate(steps, -(92.8 + 15.0))            # station rate in ppb, z sign: biased by 15
+        dt = None if prev_t is None else t - prev_t
+        un = unwrap_next(u, v, dt, r)
+        if u is not None and dt <= UNWRAP_STEP_MAX_S: steps = (steps + [(un - u) / dt])[-UNWRAP_N:]
+        u, prev_t = un, t; new.append(un)
+    truth = 3e-6 + r_true * ts_
+    e_new = np.array(new) - truth; e_old = np.array(old) - truth
+    assert np.ptp(e_new) < 1e-6 and src == "series" and abs(r - r_true) < 2e-9, (np.ptp(e_new), src, r)
+    assert np.ptp(e_old) > HALF, np.ptp(e_old)
+    assert unwrap_rate([27.7e-9] * 10, -92.8)[1] == "station"    # a series on the alias is overruled by the station rate
     # fold: per-field SNR far below the per-field gate, yet folded it is found at the right sub-sample offset; noise is refused
     step = T * fs; N = int(40.5 * step); j_true = 12345.4
     for amp, want in ((0.6, True), (0.0, False)):
@@ -450,6 +694,31 @@ def _selftest():
     del xx, tt
     print(f"  pilot log: pilot {pl['pilot_bb_hz'] - fpil:+.4f} Hz / {dph(pl['pilot_ph_rad'], ppil):.3f} rad, "
           f"near line {pl['near_bb_hz'] - fnr:+.4f} Hz / {dph(pl['near_ph_rad'], pnr):.3f} rad from truth   PASS")
+    # PER-FIELD LOG (Survey + Caleb, 2026-10-12): every walked field lands as a row with its sub-sample position, snr, peak and
+    # the session's absolute anchor; with_mag must not change the walk's positions.
+    fs2 = 2.048e6; stp = float(T_FIELD) * fs2; cc = 0.05 * (rng.standard_normal(int(fs2)) + 1j * rng.standard_normal(int(fs2)))
+    tru = [1000.3 + k * stp for k in range(int((cc.size - 1100) // stp))]
+    for k, x0 in enumerate(tru):                    # a BAND-LIMITED peak (+-0.45 fs, as the real correlation is): sinc(0.9 x)
+        x0 += (k % 7) / 7.0; tru[k] = x0; n_ = np.arange(int(x0) - 40, int(x0) + 41)
+        cc[n_] += 4.0 * np.sinc(0.9 * (n_ - x0))
+    i1, s1 = field_walk(cc, fs2, T_FIELD); i2, s2, p2 = field_walk(cc, fs2, T_FIELD, with_mag=True)
+    assert np.array_equal(i1, i2) and np.array_equal(s1, s2) and len(p2) == len(i2), "with_mag must not change the walk"
+    assert (s2 > 8).sum() == len(tru) and (p2[s2 > 8] > 1.0).all() and np.abs(i2[s2 > 8] - np.array(tru)).max() < 0.5, (len(tru), (s2 > 8).sum())
+    dlog = tempfile.mkdtemp(); _L = Arm(os.path.join(dlog, "st.json"), obslog=os.path.join(dlog, "pn511-obs-v3.csv"))
+    Uf = {"t_session_start": 1791820000.0, "t_sample0": 1791820000.0421, "sample_index_since_session": 123456}
+    open(os.path.join(dlog, "pn511-fields-20260901.csv"), "w").close(); open(os.path.join(dlog, "pn511-fields-20261001.csv"), "w").close()
+    _L._log_fields(Uf, 7, fs2, -3.2e-6, 33, i2, s2, p2, c=cc)
+    left = sorted(os.listdir(dlog))
+    assert "pn511-fields-20260901.csv" not in left and "pn511-fields-20261001.csv" in left, left   # 14-day retention, by name
+    rows = open(os.path.join(dlog, "pn511-fields-20261012.csv")).read().splitlines()
+    hdr = rows[0].split(","); r0 = dict(zip(hdr, rows[1].split(",")))
+    assert hdr == list(Arm.FIELD_COLS) and len(rows) == len(i2) + 1, (hdr, len(rows))
+    assert r0["t_sample0"] == "1791820000.042100" and r0["sU"] == "123456" and r0["channel"] == "33" and abs(float(r0["idx"]) - i2[0]) < 1e-3
+    det = [dict(zip(hdr, r.split(","))) for r in rows[1:]]; det = [d_ for d_ in det if float(d_["snr"]) > 8]
+    e_ws = max(abs(float(d_["idx_ws"]) - tru[n_]) for n_, d_ in enumerate(det))
+    e_pb = max(abs(float(d_["idx"]) - tru[n_]) for n_, d_ in enumerate(det))
+    assert e_ws < 0.05, (e_ws, e_pb)                       # Survey's pin: windowed-sinc to <0.05 sample where the parabola needs 0.5
+    print(f"  field log: {len(i2)} fields walked and logged one row each with the session anchor; windowed-sinc max error {e_ws:.3f} sample vs parabola {e_pb:.3f}; 14-day prune   PASS")
     print("selftest OK -- fold finds a field sync the per-field gate cannot see (to <0.5 sample) and refuses pure noise; comb epoch recovered to <2 ns at two delays (convention pinned), exact field grid gives zero scatter, unwrap follows drift across the cell")
 
 

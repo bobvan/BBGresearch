@@ -93,6 +93,16 @@ Q_BIAS = 0.02**2            # ns^2 per second
 
 Q_PATH = 0.001**2           # ns^2/s -- the local half of the bias is essentially STATIC
 
+# TRANSMITTER RATE (2026-10-11).  An ATSC station's field timing runs at its OWN rate against GPS -- measured +92.8, +79.0
+# (or -10.1, a second state) and +22.8 ns/s on ch19/24/33, the same at both FoB sites and steady to ~0.1 ns/s over hours.
+# A bias arm with only a random-walk tx term cannot follow 20-90 ns/s: its innovations ramp until the gate refuses them,
+# and the arm re-acquired every ~2 h at -85..-170 us (MadHat journal, 10-11).  An arm that declares rate=True gets a
+# tx-rate state r: tx(t+T) = tx(t) + r*T, r a slow random walk (RATE_Q).  Observable only while EXTINT pins the phase --
+# the same warm-arm rule as the bias.  RATE_Q from the 2 h-block rates on the locked spans (steady to ~0.1 ns/s per block):
+# 1e-5 ppb^2/s is ~0.2 ns/s of growth per hour, generous on purpose (an overconfident rate is the dangerous direction).
+RATE_Q = 1e-5               # (ns/s)^2 per second
+RATE_PRIOR_SD = 150.0       # ns/s -- every rate seen so far is inside +-100
+
 
 def _inv(A):
     """Gauss-Jordan inverse of a small square matrix (k <= a handful: one session's SigClocks)."""
@@ -116,12 +126,15 @@ class Arm:
     transmitter's oscillator, and it is what makes a bias go stale at a rate the signal
     chooses rather than one we assume. Default falls back to the global Q_BIAS.
     """
-    def __init__(self, name, sigma_ns, bias=True, tx_q_ns2_s=None):
+    def __init__(self, name, sigma_ns, bias=True, tx_q_ns2_s=None, rate=False, rate_q=None):
         self.name, self.sigma_ns, self.bias = name, float(sigma_ns), bool(bias)
         self.tx_q = Q_BIAS if tx_q_ns2_s is None else float(tx_q_ns2_s)
+        self.rate = bool(rate) and self.bias               # a tx-rate state; see RATE_Q
+        self.rate_q = RATE_Q if rate_q is None else float(rate_q)
 
 
 GATE_SIGMAS = 5.0
+PEER_MAX_NS = 2000.0      # a session item this far from its peers' median innovation is dropped (update_joint)
 
 
 class GatedObservation(Exception):
@@ -163,6 +176,10 @@ class BBGKalman:
         for a in self.arms:
             if a.bias:
                 self.path_index[a.name] = n; n += 1
+        self.rate_index = {}                     # appended LAST, so arms without a rate keep their old layout
+        for a in self.arms:
+            if a.rate:
+                self.rate_index[a.name] = n; n += 1
         self.bias_index = self.tx_index          # back-compat for existing callers
         self.n = n
         self.x = [0.0]*n
@@ -176,6 +193,13 @@ class BBGKalman:
             self.P[i][i] = 1e8
         for i in self.path_index.values():
             self.P[i][i] = 1e8
+        for i in self.rate_index.values():
+            self.P[i][i] = RATE_PRIOR_SD ** 2
+
+    def _H_arm(self, H, name, a_):
+        """The bias part of an observation row: tx + path at the observation's own time (rate arms: tx - r*age)."""
+        H[self.tx_index[name]] = 1.0; H[self.path_index[name]] = 1.0
+        if name in self.rate_index: H[self.rate_index[name]] = -a_
 
     def predict(self, T=1.0):
         x, P, n = self.x, self.P, self.n
@@ -194,6 +218,13 @@ class BBGKalman:
                 P[self.tx_index[a.name]][self.tx_index[a.name]] += a.tx_q*T
         for i in self.path_index.values():
             P[i][i] += Q_PATH*T
+        for a in self.arms:                       # tx += r*T, r a slow random walk
+            if a.rate:
+                ti, ri, q = self.tx_index[a.name], self.rate_index[a.name], a.rate_q
+                x[ti] += x[ri]*T
+                for c in range(n): P[ti][c] += P[ri][c]*T
+                for r in range(n): P[r][ti] += P[r][ri]*T
+                P[ti][ti] += q*T**3/3.0; P[ti][ri] += q*T*T/2.0; P[ri][ti] += q*T*T/2.0; P[ri][ri] += q*T
 
     def reanchor(self, phase_ns, rate_ppb, sd_phase_ns, sd_rate_ppb):
         """Set phase and frequency from a direct measurement, leaving every bias state alone (2026-10-07).  For a SLEW:
@@ -226,8 +257,7 @@ class BBGKalman:
         H[0] = 1.0
         H[1] = -a_ * NS_PER_PPB_S
         if arm.bias:
-            H[self.tx_index[arm_name]] = 1.0
-            H[self.path_index[arm_name]] = 1.0
+            self._H_arm(H, arm_name, a_)
         PH = [sum(P[r][c]*H[c] for c in range(n)) for r in range(n)]
         S  = sum(H[r]*PH[r] for r in range(n)) + R
         K  = [PH[r]/S for r in range(n)]
@@ -252,16 +282,21 @@ class BBGKalman:
         self.P = newP
         return y, math.sqrt(S)
 
-    def reacquire(self, arm_name, shift_ns, sd_ns):
+    def reacquire(self, arm_name, shift_ns, sd_ns, rate_shift=0.0, rate_sd=None):
         """Move a bias arm's bias by `shift_ns` (absorbed in its transmitter half) and widen it to `sd_ns`: the escape from a
         bias that is WRONG and TIGHT, which the innovation gate would otherwise lock out forever.  Cross-covariances of the
-        two bias states are zeroed (their old correlations described a bias that no longer holds)."""
+        two bias states are zeroed (their old correlations described a bias that no longer holds).  A rate arm's rate is
+        moved by `rate_shift` and widened to `rate_sd` too (a station that switched rate, as ch24 did on 10-08)."""
         ti, pi = self.tx_index[arm_name], self.path_index[arm_name]
         self.x[ti] += float(shift_ns)
-        for i in (ti, pi):
+        idx = [ti, pi]
+        if arm_name in self.rate_index:
+            ri = self.rate_index[arm_name]; idx.append(ri); self.x[ri] += float(rate_shift)
+        for i in idx:
             for j in range(self.n):
                 if j != i: self.P[i][j] = self.P[j][i] = 0.0
-            self.P[i][i] = max(self.P[i][i], float(sd_ns) ** 2 / 2.0)
+            w = (float(rate_sd if rate_sd is not None else RATE_PRIOR_SD) ** 2 if i not in (ti, pi) else float(sd_ns) ** 2 / 2.0)
+            self.P[i][i] = max(self.P[i][i], w)
 
     def update_joint(self, items, shared_sd_ns=0.0):
         """Fold in SEVERAL measurements that share an error, as ONE update (2026-10-06).
@@ -280,9 +315,22 @@ class BBGKalman:
             a_ = max(0.0, float(age or 0.0))
             H = [0.0] * n; H[0] = 1.0; H[1] = -a_ * NS_PER_PPB_S
             if arm.bias:
-                H[self.tx_index[name]] = 1.0; H[self.path_index[name]] = 1.0
+                self._H_arm(H, name, a_)
             Hs.append(H); zs.append(float(z)); ages.append(a_)
             own.append((float(sig) if sig is not None else arm.sigma_ns) ** 2)
+        # PEER CONSISTENCY, before the gate (2026-10-11, measured on MadHat): one SigClock's field count slipped by one field
+        # (+5.93 us = T_field mod 15.625 us) while its session peers did not move.  With EXTINT up the gate caught it; in the
+        # rolling shadow KFs a crystal burst had widened the phase sd to 1.26 us, so the 5-sigma gate let it through and three
+        # shadows ran away together (+77 us).  An item more than PEER_MAX_NS from the MEDIAN of its session's innovations is
+        # dropped whatever the gate's width: several arms seeing one clock do not disagree by microseconds.
+        if k >= 3:
+            v0 = [zs[i] - sum(Hs[i][c] * x[c] for c in range(n)) for i in range(k)]
+            med = sorted(v0)[k // 2]
+            out = [i for i in range(k) if abs(v0[i] - med) > PEER_MAX_NS]
+            if out and len(out) < k - 1:
+                for i in out:
+                    self.gated[items[i][0]] = self.gated.get(items[i][0], 0) + 1; self.gated_last[items[i][0]] = v0[i]
+                return self.update_joint([it for i, it in enumerate(items) if i not in out], shared_sd_ns)
         sh = float(shared_sd_ns or 0.0) ** 2
         R = [[(own[i] if i == j else 0.0) + sh + Q_PHASE * min(ages[i], ages[j]) + Q_FREQ * min(ages[i], ages[j]) ** 3 / 3.0
               for j in range(k)] for i in range(k)]
@@ -356,6 +404,10 @@ class BBGKalman:
     def tx(self, name):    return self.x[self.tx_index[name]]
     def tx_sd(self, name):
         i = self.tx_index[name]; return math.sqrt(max(self.P[i][i], 0.0))
+    def rate(self, name):
+        i = self.rate_index.get(name); return None if i is None else self.x[i]
+    def rate_sd(self, name):
+        i = self.rate_index.get(name); return None if i is None else math.sqrt(max(self.P[i][i], 0.0))
     def path(self, name):  return self.x[self.path_index[name]]
     def path_sd(self, name):
         i = self.path_index[name]; return math.sqrt(max(self.P[i][i], 0.0))
@@ -385,7 +437,8 @@ def _cov_update(P, n, H, R):
     return out
 
 
-def _predict_cov(P, n, T, q_bias_idx, per_arm=None):
+def _predict_cov(P, n, T, q_bias_idx, per_arm=None, rates=()):
+    """rates: [(tx_idx, rate_idx, rate_q)] for rate arms -- the tx += r*T coupling, as BBGKalman.predict."""
     P = [row[:] for row in P]
     for r in range(n): P[r][0] += P[r][1] * T
     for c in range(n): P[0][c] += P[1][c] * T
@@ -394,7 +447,15 @@ def _predict_cov(P, n, T, q_bias_idx, per_arm=None):
     P[1][0] += Q_FREQ * T * T / 2.0
     P[1][1] += Q_FREQ * T
     for i in q_bias_idx: P[i][i] += (per_arm or {}).get(i, Q_BIAS) * T
+    for ti, ri, q in rates:
+        for c in range(n): P[ti][c] += P[ri][c] * T
+        for r in range(n): P[r][ti] += P[r][ri] * T
+        P[ti][ti] += q * T**3 / 3.0; P[ti][ri] += q * T * T / 2.0; P[ri][ti] += q * T * T / 2.0; P[ri][ri] += q * T
     return P
+
+
+def _rates(kf):
+    return [(kf.tx_index[a.name], kf.rate_index[a.name], a.rate_q) for a in kf.arms if a.rate]
 
 
 def holdover_phase_sd(kf, horizon_s, step_s=5.0, P=None):
@@ -415,7 +476,7 @@ def holdover_phase_sd(kf, horizon_s, step_s=5.0, P=None):
         qmap[kf.path_index[a.name]] = Q_PATH
     steps = max(1, int(round(horizon_s / step_s)))
     for _ in range(steps):
-        P = _predict_cov(P, n, step_s, bidx, per_arm=qmap)
+        P = _predict_cov(P, n, step_s, bidx, per_arm=qmap, rates=_rates(kf))
         for a in soop:                       # EXTINT is gone; these keep reporting
             H = [0.0] * n; H[0] = 1.0
             H[kf.tx_index[a.name]] = 1.0; H[kf.path_index[a.name]] = 1.0

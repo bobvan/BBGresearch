@@ -25,7 +25,7 @@ import argparse, collections, csv, json, math, os, socket, statistics, sys, thre
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import rtcm1313 as R
 
-VERSION = "2026-10-06"
+VERSION = "2026-10-11-session"
 H = 15625.0
 GPS_EPOCH_UNIX, GPS_UTC = 315964800, 18
 GOOD = ("LOCKED", "ACQUIRING", "STEADY", "ACQUIRE")   # executive modes steering from GNSS (old names: bbgld before 06m)
@@ -34,6 +34,7 @@ LATEST = {}                    # sigclock -> decoded SigNetCorr + "rx"
 # mis-timed by 5-8 us (the KF phase was read 20-30 s late on a clock free-running at 260 ns/s), and the "signet:" arms'
 # biases warmed to -6.5..-10 us.  New names start fresh; the old arms go stale and carry no weight.
 ARM_PREFIX = "signet3"
+UPSTREAM_EPS_SMOOTH_T = 1791721440.0   # 2026-10-11 12:24Z: bbgad@pn511 smooths eps itself from here (deploy/2026-10-11c)
 SHARED_SD = 150.0        # ns: the per-session error common to one site's SigClocks (measured ~150 ns, 2026-10-06)   # signet2 was corrupted the same way by the receipt lag below (2026-10-06 17:5xZ)
 LOCK = threading.Lock()
 
@@ -102,8 +103,11 @@ class Arm:
         tmp = self.path + ".tmp"; json.dump(self.st, open(tmp, "w")); os.replace(tmp, self.path)
 
     def smooth_y(self, row):
-        """bbgnd's 'smooth' prep, causally: replace this session's own eps by the median of the previous 15 for placement."""
+        """bbgnd's 'smooth' prep, causally: replace this session's own eps by the median of the previous 15 for placement.
+        NOT for sessions from UPSTREAM_EPS_SMOOTH_T on: bbgad@pn511 then places with its own smoothed eps (smoothed_eps), and
+        re-smoothing an already-smoothed eps adds its lag (~3.5 ppb, ~28 ns on ch33) instead of removing noise."""
         y = float(row["y_ns"]); e = float(row["eps_ppb"]); dt = (float(row["sU"]) - float(row["sA"])) / 2.048e6
+        if float(row["t_session_start"]) >= UPSTREAM_EPS_SMOOTH_T: return y
         hist = list(self.eps_hist)
         e_sm = statistics.median(hist) if len(hist) >= 5 else e
         return y - (e - e_sm) * dt
@@ -190,7 +194,7 @@ class Arm:
 
 
 def follow(a, arm):
-    """Tail the pn511-obs log; group rows by slot; hand each completed session to the arm and its output to bbgld."""
+    """Tail the pn511-obs log; group rows by session (t_session_start); hand each completed session to the arm and its output to bbgld."""
     sock = [None]; announced = set()
 
     def send(m):
@@ -224,7 +228,9 @@ def follow(a, arm):
                     if not r: continue
                     d = dict(zip(header, r))
                     if d.get("detected") == "1" and d.get("epoch_ok", "1") in ("1", ""):
-                        pending[d["slot240"]].append(d); seen_t[d["slot240"]] = time.time()
+                        # grouped by SESSION, not by 240 s slot (2026-10-11): pn511 may now run several sessions per slot
+                        key = d.get("t_session_start") or d["slot240"]
+                        pending[key].append(d); seen_t[key] = time.time()
             for slot in [s for s, t in seen_t.items() if time.time() - t > 20]:
                 rows = pending.pop(slot, []); seen_t.pop(slot)
                 msgs, logs = arm.session(rows, bbgld_state(a.state_url))

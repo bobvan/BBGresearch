@@ -22,8 +22,11 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import rtcm1313 as R
 import bbgnd_txfilter as T
+import bbgnd_dev as DEV
+import bbgnd_sig as SIG
+from bbgnd_sig import HIST_PREFIX as SIGHIST
 
-VERSION = "2026-10-06"
+VERSION = "2026-10-11-signals"
 GPS_EPOCH_UNIX, GPS_UTC = 315964800, 18
 LOCK = threading.Lock()
 STATE = {"t": None, "version": VERSION, "code": None, "clocks": {}, "signals": [], "sites": {}, "notes": [], "last_solve": None}
@@ -198,9 +201,11 @@ def site_stats(files, now):
     return st
 
 
-def solve(a, cache):
-    now = time.time(); data = {}; stats = {}; dropped = {}
-    clocks = sorted(set(a.site) | {os.path.basename(f).split("-", 1)[0] for f in glob.glob(os.path.join(cache, "*.csv"))})
+def load_all(a, cache, now):
+    """Every clock's GNSS-good observations from the cache, its per-channel stats, and how many were dropped."""
+    data = {}; stats = {}; dropped = {}
+    clocks = sorted(set(a.site) | {os.path.basename(f).split("-", 1)[0] for f in glob.glob(os.path.join(cache, "*.csv"))
+                                   if not os.path.basename(f).startswith(SIGHIST)})
     for name in clocks:
         files = sorted(glob.glob(os.path.join(cache, f"{name}-*.csv")))   # ssh-era archive + the live OBS cache
         if not files: continue
@@ -211,9 +216,13 @@ def solve(a, cache):
         merged = {sl: v for sl, v in merged.items() if gnss_good(name, sl * T.SLOT)}
         dropped[name] = n_all - len(merged)
         data[name] = merged; stats[name] = site_stats(files, now)
-    slots = sorted(set().union(*[set(d) for d in data.values()])) if data else []
-    if not slots or a.ref not in data:
-        note("no observations yet"); return
+    return data, stats, dropped
+
+
+def run_filter(a, data, stats, end_slot):
+    """The transmitter filter over the window_h hours ending at end_slot (inclusive).  None if the reference has nothing."""
+    slots = sorted(s for s in set().union(*[set(d) for d in data.values()]) if s <= end_slot) if data else []
+    if not slots or a.ref not in data: return None
     keep = [s for s in slots if s >= slots[-1] - int(a.window_h * 3600 / T.SLOT)]
     data = {k: {s: v[s] for s in keep if s in v} for k, v in data.items()}
     chans = sorted({c for d in data.values() for s in d for c in d[s]})
@@ -224,16 +233,29 @@ def solve(a, cache):
         if rate is not None: prior[ch] = -rate                  # y units: a SLOW station advances y
     p = {"sd_n": {k: 150.0 for k in data}, "sd_e": {k: 250.0 for k in data}, "q_omega": 1e-5, "q_theta": 1.0}
     f = T.TxFilter(chans, list(data), a.ref, omega0=prior if len(prior) == len(chans) else None,
-                   b_init=T.b_modes(data, a.ref, len(keep)), **p)
+                   b_init=T.b_modes(data, a.ref, len(keep), prior), **p)
     data = {k: v for k, v in data.items() if v}
-    if a.ref not in data:
-        note(f"reference {a.ref} has no GNSS-good observations in the window; nothing published"); return
+    if a.ref not in data: return None
     t0 = keep[0]; gated = 0; nobs = 0
     for s in keep:
         f.predict((s - t0) * T.SLOT)
         for site in [a.ref] + [x for x in data if x != a.ref]:
             if s in data[site]:
                 _, n, g = f.update(site, data[site][s]); gated += g; nobs += n
+    recent = {ch: sorted({n for n, d in data.items() for sl in d if sl >= keep[-1] - 15 and ch in d[sl]}) for ch in chans}
+    return {"f": f, "chans": chans, "keep": keep, "t0": t0, "prior": prior, "data": data, "nobs": nobs, "gated": gated,
+            "recent": recent}
+
+
+def solve(a, cache):
+    now = time.time()
+    data, stats, dropped = load_all(a, cache, now)
+    if not data or a.ref not in data or not data[a.ref]:
+        note("no observations yet"); return
+    r = run_filter(a, data, stats, max(max(d) for d in data.values() if d))
+    if r is None:
+        note(f"reference {a.ref} has no GNSS-good observations in the window; nothing published"); return
+    f, chans, keep, t0, prior, data, recent = r["f"], r["chans"], r["keep"], r["t0"], r["prior"], r["data"], r["recent"]
     sig = []
     for j, ch in enumerate(chans):
         watch = []
@@ -246,16 +268,36 @@ def solve(a, cache):
         sig.append({"name": f"ATSC ch{ch} · PN511", "observable": "field sync (one SigClock per observable signal)", "channel": ch,
                     "rate_ppb": -float(f.x[2 * j + 1]), "rate_sd_ppb": float(np.sqrt(f.P[2 * j + 1, 2 * j + 1])),
                     "phase_sd_ns": float(np.sqrt(f.P[2 * j, 2 * j])), "prior_ppb": None if ch not in prior else -prior[ch], "watching": watch})
-    recent = {ch: sorted({n for n, d in data.items() for sl in d if sl >= keep[-1] - 15 and ch in d[sl]}) for ch in chans}
     est = {"chans": chans, "x": f.x.copy(), "P": f.P.copy(), "t_unix": (t0 * T.SLOT) + (f.t or 0.0), "recent": recent,
            "ref_site": a.site.get(a.ref, a.ref), "q_omega": f.q_omega, "q_theta": f.q_theta}
     for g, ch in zip(sig, chans):
         g["used_clocks"] = recent[ch]
+    try:
+        SIG.append_hist(cache, SIG.rows_from(keep[-1], est, "live"))
+    except Exception as e:
+        note(f"signetcorr history: {type(e).__name__}: {e}")
     with LOCK:
         STATE["dropped"] = dropped; LAST_EST[0] = est
-        STATE["signals"] = sig; STATE["last_solve"] = {"t": now, "slots": len(keep), "window_h": a.window_h, "obs": nobs, "gated": gated,
-                                                        "ref": a.ref}
+        STATE["signals"] = sig; STATE["last_solve"] = {"t": now, "slots": len(keep), "window_h": a.window_h, "obs": r["nobs"],
+                                                        "gated": r["gated"], "ref": a.ref}
         STATE["sites"] = a.site
+
+
+def backfill(a, cache, hours):
+    """Replay the solve at every past 240 s slot in the last `hours` that the history lacks (rows marked 'replay'): what the
+    filter WOULD have published from today's cache, which may hold sessions that arrived late.  One-off; exits."""
+    data, stats, _ = load_all(a, cache, time.time())
+    have = SIG.hist_slots(cache)
+    last = max(max(d) for d in data.values() if d); first = last - int(hours * 3600 / T.SLOT)
+    ends = [s for s in sorted(set().union(*[set(d) for d in data.values()])) if first <= s <= last and s not in have]
+    n = 0
+    for s in ends:
+        r = run_filter(a, data, stats, s)
+        if r is None: continue
+        f = r["f"]
+        est = {"chans": r["chans"], "x": f.x.copy(), "P": f.P.copy(), "t_unix": (r["t0"] * T.SLOT) + (f.t or 0.0), "recent": r["recent"]}
+        SIG.append_hist(cache, SIG.rows_from(s, est, "replay")); n += 1
+    print(f"backfill: {n} solves replayed over {hours:g} h ({len(have)} slots already in the history)", flush=True)
 
 
 LAST_EST = [None]
@@ -335,7 +377,7 @@ border:1px solid var(--line);color:var(--mut)}
 .sub{display:block;font-size:12px;color:var(--mut);font-family:inherit}
 ul{margin:0;padding-left:18px;color:var(--mut);font-size:12px}
 </style>
-<h1>bbgnd &middot; network <span id=st class=pill>connecting</span> <span id=ver class=pill></span></h1>
+<h1>bbgnd &middot; network <span id=st class=pill>connecting</span> <span id=ver class=pill></span> <a href="deviations" class=pill>deviations</a> <a href="signals" class=pill>SigNetCorr over time</a></h1>
 <h1>clocks heard from</h1>
 <p>Every clock publishing a heartbeat through the caster. A clock is live if its last heartbeat is under 30 s old.</p>
 <div class=wrap><table><thead><tr><th>clock</th><th>site</th><th>status</th><th>last heard</th><th>delivery</th>
@@ -373,12 +415,57 @@ tick();setInterval(tick,5000);
 </script>"""
 
 
+ARGS = [None]
+DEVCACHE = {}                                       # hours -> (built_at, bytes); deviations take ~1 s, so cache 5 min
+
+
+def deviations_page(path):
+    """Common-view ADEV/TDEV for every pair of clocks (bbgnd_dev).  ?h=N hours back, never before --dev-from."""
+    from urllib.parse import urlparse, parse_qs
+    try:
+        h = float(parse_qs(urlparse(path).query).get("h", ["72"])[0]); h = min(max(h, 2.0), 24 * 30)
+    except ValueError:
+        h = 72.0
+    hit = DEVCACHE.get(h)
+    if hit and time.time() - hit[0] < 300: return hit[1]
+    a = ARGS[0]; cache = os.path.expanduser(a.cache); t1 = time.time()
+    t0 = max(t1 - h * 3600, a.dev_from_t)
+    clocks = sorted({os.path.basename(f)[:-len("-obs-rtcm.csv")] for f in glob.glob(os.path.join(cache, "*-obs-rtcm.csv"))})
+    css = PAGE[PAGE.index("<style>") + 7:PAGE.index("</style>")]
+    try:
+        b = DEV.page(css, cache, clocks, a.site, t0, t1, good=gnss_good).encode()
+    except Exception as e:
+        b = f"<!doctype html><p>deviations failed: {type(e).__name__}: {e}</p>".encode()
+    DEVCACHE[h] = (time.time(), b)
+    return b
+
+
+def signals_page(path):
+    """SigNetCorr rate and phase over time, from the history bbgnd appends at every solve.  ?h=N hours back, never before
+    --dev-from (before the 10-08 field-count fix the published rates jumped between aliases)."""
+    from urllib.parse import urlparse, parse_qs
+    try:
+        h = float(parse_qs(urlparse(path).query).get("h", ["72"])[0]); h = min(max(h, 1.0), 24 * 30)
+    except ValueError:
+        h = 72.0
+    a = ARGS[0]; css = PAGE[PAGE.index("<style>") + 7:PAGE.index("</style>")]
+    try:
+        t1 = time.time(); t0 = max(t1 - h * 3600, a.dev_from_t)          # same floor as /deviations (field-count fix, NANO1)
+        return SIG.page(css, os.path.expanduser(a.cache), t0, t1, a.site.get(a.ref, a.ref)).encode()
+    except Exception as e:
+        return f"<!doctype html><p>signals failed: {type(e).__name__}: {e}</p>".encode()
+
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
 
     def do_GET(self):
         if self.path in ("/", "/index.html"):
             b = PAGE.encode(); ct = "text/html; charset=utf-8"
+        elif self.path.split("?")[0] == "/deviations":
+            b = deviations_page(self.path); ct = "text/html; charset=utf-8"
+        elif self.path.split("?")[0] == "/signals":
+            b = signals_page(self.path); ct = "text/html; charset=utf-8"
         elif self.path == "/api/state":
             with LOCK:
                 STATE["t"] = time.time(); b = json.dumps(STATE).encode()
@@ -400,8 +487,12 @@ def main():
     ap.add_argument("--exclude", action="append", default=[], help="CLOCK=ISO8601/ISO8601: not GNSS-good in that window")
     ap.add_argument("--publish-mount", default="SIGNET"); ap.add_argument("--publish-s", type=float, default=30.0)
     ap.add_argument("--source-password-file", default="~/.bbg-caster-pw", help="caster source password, to publish SigNetCorr")
+    ap.add_argument("--dev-from", default="2026-10-08T20:48:00Z",
+                    help="earliest data the deviation plots use (default: after the field-count fix and NANO1's antenna)")
+    ap.add_argument("--backfill-h", type=float, default=None,
+                    help="one-off: replay the solve over the last N hours into the SigNetCorr history, then exit")
     a = ap.parse_args()
-    a.site = dict(x.split("=", 1) for x in a.site)
+    a.site = dict(x.split("=", 1) for x in a.site); ARGS[0] = a
     try:
         STATE["code"] = subprocess.run(["git", "-C", HERE, "describe", "--always", "--dirty", "--tags"], capture_output=True, text=True).stdout.strip()
     except Exception:
@@ -413,6 +504,9 @@ def main():
     for x in a.exclude:
         c, w = x.split("=", 1); t0, t1 = w.split("/"); EXCLUDE.setdefault(c, []).append((iso(t0), iso(t1)))
     STATE["exclude"] = {c: [[t0, t1] for t0, t1 in v] for c, v in EXCLUDE.items()}
+    a.dev_from_t = iso(a.dev_from)
+    if a.backfill_h:
+        backfill(a, cache, a.backfill_h); return
     src_pw = open(os.path.expanduser(a.source_password_file)).read().strip()
     reader_pw = open(os.path.expanduser(a.reader_password_file)).read().strip()
     threading.Thread(target=watcher, args=(a.caster, reader_pw, cache), daemon=True).start()

@@ -43,6 +43,12 @@ SDP1 (32 kHz comb) ──┬── 20 dB pad ──┬── resistive combiner 
                                      resistive combiner ── 14.4 cm UHF whip ──→ NESDR1  "U leg"
 ```
 
+⚠ ***Added 2026-10-24 (Bob's belief, from memory; not measured or photographed; relayed by the lead):*** *the "┬" on SDP1
+above is "our usual resistive" splitter. **SDP0 has NO splitter: it is wired in parallel to the L combiner and to the F9T
+EXTINT**, so the watermark PPS and the GNSS time mark share one node. Any load change at the combiner end therefore also
+changes the edge EXTINT timestamps (`fob1-visit-plan-2026-10.md`, item 3 and the visit-2 row). A photograph of the junction
+is requested for 10-24.*
+
 ## The measurement — comb discriminant per leg per band, post-capacitor
 
 Four post-capacitor captures per cell from run7 (relaunched 23:03:24Z; **all 525 retained raws are
@@ -149,6 +155,11 @@ masquerading — that is the test that matters, and it passes eight times out of
    is **PN511, which resolves the comb's 15.6 µs cell** — the use Survey's 2026-09-30 correction
    confirms is PN511's real one — so the absence of a PPS on the U leg is a design choice with a
    substitute, not a gap.
+   *(Clarified 2026-10-16, the lead, from Hardy's question: PN511 resolves the cell **given a predicted SigClock**. A
+   field is 24.2 ms and ~20 ns precise, so PN511 can pick the 15.6 µs cell, but only once the transmitter's offset is
+   known to better than ±7.8 µs. That offset is arbitrary per transmitter, and bbgnd supplies it by prediction: it logs
+   `y` mod 15,625 ns and unwraps against `station_rate`·Δt (`bbgnd-transmitter-filter.md`). So the survival bound
+   still applies across a gap: the local clock's drift plus the SigClock rate error must stay inside ±7.8 µs [D].)*
 
 ## ⚠ The one weakness, and why the answer is still "do not touch the pads"
 
@@ -275,6 +286,11 @@ the thing to pad is the signal's leg, not the comb's.
    kit was built — the 15 dB above was my recommendation, not the bench. The FoB1 pads are a second set of the same kit
    measured in `2026-10-04-e2-pad-values-at-10mhz-by-aba-substitution.md` (its 20 dB read 20.20 at 10 MHz), so expect ~20.2;
    still a claim at FoB1 until stepped there. With 20 dB rather than 15 the VHF-exposure concern above is the live one.
+   ⚠ ***Corrected 2026-10-22 (Bob, from the FoB1 installation photos; not stepped): there is NO pad between either whip and
+   its combiner, and that is still the case.*** *The "20 dB pad" above was read as installed on the whip side, and that
+   reading was wrong. FoB1's only 20 dB pad is the L leg's COMB pad (SDP1 → 20 dB → combiner, as in the diagram at the top
+   of this page). So option 1 has never been fitted at FoB1, and the antenna-side pad remains the open lever
+   (`fob1-visit-plan-2026-10.md` item 1). The text above is kept as written.*
 2. **A UHF-only injector path** — a high-passed comb branch injected at a higher level than the MF budget allows, so UHF
    gets more comb without moving the MF level that the 15 pF cap and the 20 dB pad were set for. **This does not replace
    option 1**: the converter is railing on the *TV*, and adding comb at UHF adds to a full converter. Option 1 buys the

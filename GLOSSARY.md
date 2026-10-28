@@ -199,6 +199,11 @@ anything before 2026-09-22 is NewHat, and between 09-22 and 09-27 is MadHat.
   **use $40 in outward-facing writing** (Bob's instruction). The old titles are not being rewritten — the
   argument they make survives a 50 % price error — but **do not carry $25 or $30 into anything new**.
 
+- **PPS-out gate** (Bob, 2026-10-19): the hardware that keeps any PPS **leaving the enclosure** off by default. It
+  passes our pulse only while bbgld keeps toggling a heartbeat, which bbgld does only after a configurable
+  confidence and accuracy test passes. *Closed* means driven low (Bob prefers "gate" to "squelch"). Internal PPS (watermark, EXTINT) is not gated by
+  it. ⚠ **Not "EXTINT squelch"**, which is the input-side decision to stop listening to a degraded GNSS receiver. Say
+  "PPS-out gate" or "EXTINT squelch", never bare "squelch". `docs/design/hat-and-injector-architecture.md`, HAT item 10.
 - **PHC** — PTP Hardware Clock; here the Intel i210's, disciplined by `ts2phc` from the
   GNSS PPS, and the source of both watermark components via its SDPs.
 - **SDP / PEROUT / EXTTS** — the i210's Software-Definable Pins. PEROUT = periodic output
@@ -393,6 +398,11 @@ anything before 2026-09-22 is NewHat, and between 09-22 and 09-27 is MadHat.
 
 Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the reasoning.
 
+- **Indoor holdover clock** — the indoor PTP box that two or three rooftop BBG clocks feed (Bob, 2026-10-11; the term is
+  provisional): it merges their time and holds over on its own good oscillator (OCXO or Rb) in a benign environment, and
+  serves PTP to the site. It is where holdover lives, because a rooftop BBG clock is expected to fail from weather; the
+  charter's OCXO non-goal is about the BBG clock, not this box. Buy before build (telecom multi-input grandmasters); two
+  inputs detect a bad rooftop clock, three resolve it. `docs/design/rooftop-clocks-and-indoor-holdover.md`.
 - **Mode (executive)** — DECIDED (Bob, 2026-10-06): what bbgld's executive is doing, formerly its "phase". **"Phase" now
   means only the clock quantity paired with frequency.** The modes follow ITU-T clock modes where they fit:
   - **STARTING** (was COLD);
@@ -418,6 +428,11 @@ Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the 
   - **In running text:** "sig clock", "local sig correction", "network sig correction".
   - **"Tracking" is deliberately NOT used for this:** to a GNSS reader it means a receiver's signal-tracking loops.
   - `docs/design/bbgnd-transmitter-filter.md`, `docs/design/inter-clock-exchange-over-ntrip.md`.
+- **SoOP floor** — the TDEV level at which a SoOP time observation stops averaging down, measured in **common view** (two
+  GNSS-locked clocks, so the transmitter's own clock cancels, as SigNetCorr cancels it in an outage). Single-site TDEV is
+  not the floor: it carries the SigClock's wander (NewHat ch19: 1.2 µs at 8.5 h single-site, 10–20 ns in common view). MEASURED
+  2026-10-11, pn511 ch19/24/33, 30 s cadence: 15–17 ns from 2 to 16 min. The **knee** is the oscillator σ_y below which more
+  stability buys nothing because the floor dominates: ≈ 1e-10 at 30 s cadence. `docs/design/oscillator-need-and-the-soop-floor.md`.
 - **Stable-enough vs strong-enough** — the ledger's founding distinction. A signal's *level*
   and its *timing usability* are independent axes and can move in opposite directions:
   measured across one sunset, the AM band gained **2.4 dB of median SNR while losing 38 % of
