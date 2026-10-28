@@ -130,6 +130,44 @@ capture.
 3. So T2's tuner-mode row can quote a MEASURED intercept at this tune (−9.06 Hz at 30.048 MHz on two R820T boards), and
    the ch19 −34 Hz prediction stays [D] with a known ≥ 3 Hz modelling gap.
 
+## Estimator check on identical captures (added 2026-10-29)
+
+The lead's amended eps page attributed an adj-coupled error to bbgad's frequency-fit `comb_epoch`. I tested that
+read-only on MadHat. Tools: `tools/ce_variants.py` and `tools/ce_phase.py`. Data: BBG2's kept epochs from segment
+20261023T150434Z, and NANO1's kept ep0 captures.
+
+- **The search window and weighting change nothing.** ±400 Hz and ±40 Hz (centred on each line's predicted position),
+  unweighted and SNR-weighted, give identical slopes on both receivers. ±10 Hz fails outright. So no feature inside the
+  window is pulling the lines.
+- **BBG2's "20 ppb, −0.122·adj, r −0.64" came from ONE epoch:** the segment's first, at ~15:05Z 10-23, ~90 ppb off the
+  rest. **Both** estimators see it (bbgad 3271 against ~3180 ppb; contobs's live tie −3.266 against ~−3.183 ppm), so it
+  is a real start-up point, not an estimator artefact. Without it (19 epochs):
+
+  | estimator | sd | slope vs adj | r |
+  |---|---|---|---|
+  | bbgad frequency fit | 4.6 ppb | +0.023 | +0.37 |
+  | contobs live tie (phases, pilot-NCO prior) | 2.9 ppb | +0.016 | +0.40 |
+  | frequency fit − live tie | **2.4 ppb** | +0.007 | +0.22 |
+
+  **On identical captures the frequency fit and the phase tie agree, and BBG2 is clean.** The estimator is exonerated.
+  NANO1's 92-hour hourly result (the lead's page, before its amendment) is again the only evidence, and stands as
+  NANO1-specific.
+- ⚠ **A control that controlled nothing, caught:** my first phase rerun gave the tie the frequency-fit eps as its prior,
+  and `tie_epoch`'s eps_tie inherits its prior. It reproduced the coupling for that reason alone. The valid comparison
+  uses the live ties' independent pilot-NCO prior.
+- NANO1's kept ep0 set cannot test it: 11 of 19 captures cluster at 20:55–21:04Z 10-28, around MadHat's contobs restart
+  (21:00:56Z). Their eps sits ~35 ppb low and adj was rising, so a per-capture regression on that set is confounded by an
+  event. The dip itself is not attributed.
+- **Rule worth keeping:** drop a segment's first epoch from any eps series. One start-up point drove r −0.64 out of 20.
+
+## The sampling-clock beat f_sb, seen in TUNER mode (added 2026-10-29)
+
+In NESDR1's retained ep0 at 30.048 MHz (tuner mode, 25 lines averaged), the strongest near-line feature is at
+**−16.5 Hz, −23 dBc**. That matches f_sb ≈ 28.8 MHz × abs(ε_d) ≈ 28.8 × 0.55 ≈ 15.8 Hz, with the PHC disciplined
+(adj + ε_XO ≈ 0). It is the first sighting of f_sb in tuner mode; the GLOSSARY entry describes direct sampling only.
+NANO1's ep0 shows nothing near its lines above −40 dBc within ±300 Hz. One capture per receiver, so this is a sighting,
+not a law.
+
 ## Conditions that matter, and what this is not
 
 - Two different R820T-family boards, so a deterministic PLL/DDC truncation is expected to be common and cancel. The
