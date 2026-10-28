@@ -7,8 +7,8 @@ Confidence: measured; the bound and its assumptions are stated.*
 *Antenna naming, added 2026-10-29 (GLOSSARY, "Mornixol · DB8e · DB4e0/DB4e1"):* every "DB8e" on this page means **DB8e
 combined**, the two 4-bay halves DB4e0 and DB4e1 through their combiner into CM-3424 out 1, as Survey's census
 configuration records it. From ~23:00Z 10-21 the halves no longer share a heading, because Bob re-aimed the "second bay".
-**Which half moved is unrecorded (likely DB4e1, inferred from the naming order and Survey's 10-18 plan; Bob to confirm)**, so a pattern claim from this page names "DB8e combined, halves split
-since ~23:00Z 10-21", never one half.
+~~Which half moved is unrecorded (likely DB4e1, inferred)~~ ***DB4e1 was re-aimed (Bob, 2026-10-29)***; DB4e0 kept its heading, so a pattern claim from this page names "DB8e combined, DB4e1 re-aimed
+~23:00Z 10-21", never one half.
 
 ## The question
 
