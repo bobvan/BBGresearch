@@ -76,8 +76,10 @@ and it costs no second capture.
       ≪ 1 ms. A dwell SYNCHRONIZED to the predicted field-sync instant needs only settling + ~0.1 ms. An unsynchronized
       dwell must be ≥ 24.2 ms (one field period).
     - **So the one hardware number this arm needs is retune settling.** On an R820T: retune between two pilots and time
-      until the pilot phase is stable. It is unmeasured on our dongles, and bbgld's pn511 discards ~0.1–0.5 s after a
-      retune today.
+      until the pilot phase is stable. It is **unmeasured** on our dongles. What bbgld does today is a fixed ALLOWANCE,
+      not a measurement: `bbgld_radio._session` skips `settle_s` (default **0.3 s**, from the capture request) PLUS an
+      in-flight bound of `bufs·buflen/2` = 131,072 samples (64 ms at 2.048 MS/s), counted in samples from the retune
+      call (read from the code 2026-10-29; an earlier "0.1–0.5 s" here was from memory and is withdrawn, Survey).
   - ⚠ **How tight the ideal-retuner bound is depends on the rung.** Subsampling the X310 record has zero settling and a
     phase-continuous LO across dwells. So it is a fair upper bound on the **PN511 rung**, and a much looser one on the
     **pilot rung**: a real retuner loses the pilot's phase at every hop, unless its synthesizer is phase-coherent or
