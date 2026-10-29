@@ -854,7 +854,9 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
          SDP0 means no EXTINT edge, so no TIM-TM2, so nothing to step the PHC from, so nothing ever arms the pins. MadHat
          sat in STARTING until a human ran bbg-startup at 13:20Z. Now enabled there: PHC to TAI, both PEROUTs armed,
          TM2 fine step, LOCKED 13:20:54Z, comb proven from the RF. Better still, **bbgld establishes the pins itself in
-         STARTING**: coarse PHC from REALTIME, arm, then fine-step from TM2. Then no node depends on a separate unit
+         STARTING**: ~~coarse PHC from REALTIME, arm, then fine-step from TM2.~~ *(order corrected 2026-10-29, Caleb via the
+         lead: a PHC step kills the frequency-mode comb)* coarse PHC from REALTIME, arm **SDP0** (PPS) so TM2 has an
+         edge, fine-step from TM2, and only then arm **SDP1** (comb). Then no node depends on a separate unit
          having been installed [D].
        - keeps a **persistent, size-capped journal** (`Storage=persistent`, `SystemMaxUse=`), so a reboot or a freeze
          leaves its evidence. *Done on MadHat and NewHat 2026-10-29 (Bob's go):* `journald.conf.d/persistent.conf` with Storage=persistent,
