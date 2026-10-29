@@ -519,6 +519,17 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
    - **For the HAT:** (ii) is exactly what this item's UART decision removes. The receiver is not on the same USB root
      as the dongles, so a dongle open or close cannot stall TIM-TM2. (i) is software, and the UART does not help it; it
      goes on bbgld's queued list (the radio handover must not share a lock or thread with the TM2 reader).
+   - **First look from tm2raw (the lead, 2026-10-29) [M; mechanism D/A]:**
+     - **IN** (lease grant, 03:36:13Z): a 5.697 s read pause, then 5 frames in ~100 ms with **consecutive** rcvTow.
+       The data was delayed, not lost.
+     - **OUT** (contobs killed, 03:37:58Z): a 6.087 s pause, then rcvTow jumps by 5, so **4 epochs, and their TM2,
+       were lost**.
+     - tm2raw records bbgld's read time, so it is not decisive on its own. But a ~64 kB kernel tty buffer [A] would hold
+       ~6 s of a few-kB/s UBX stream [A]. So loss suggests the receiver's own TX buffer overflowed because the host
+       stopped polling the bus, while delay-only suggests a blocked reader.
+     - The hypothesis [D]: **IN = bbgld reader block, OUT = USB transport stall.**
+     - usbmon on the F9T's and the dongle's endpoints across ~5 handovers decides it (a scoped bench test for Bob).
+       The F9T's TX buffer size is undocumented in UBX-21040375 [checked].
    ⚠ **Requirement added 2026-10-09: EXTINT gets its own clean, monotonic edge, isolated from the injector**
    (`docs/measurements/2026-10-08-f9t-tm2-tow-short-900ms.md`, last sections).
    - **What was measured on NewHat's bench wiring.** There, i210 SDP0 drives the ZED-F9T's EXTINT **and** the
