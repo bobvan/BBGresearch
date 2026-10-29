@@ -863,9 +863,12 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
        - **Sets the hardware watchdog above the worst storage stall (the lead and Caleb, 2026-10-29) [M config, D risk].**
          Both hosts run RPi OS's `RuntimeWatchdogSec=1m` on the BCM2835 timer, so a stall that starves PID 1's kick for
          60 s reboots the host **with no shutdown record**. mmc hangs have been reported at **> 120 s**. That makes the
-         watchdog a candidate for MadHat's unexplained 13:01Z reboot [A, unproven]. ⚠ **And the persistent journal makes
+         watchdog a candidate for MadHat's unexplained 13:01Z reboot [A, unproven]. ⚠ ~~**And the persistent journal makes
          this coupling tighter, not looser:** journald now fsyncs to the same congested card, and PID 1 logs through
-         journald. Either the watchdog timeout sits above the worst measured SD stall with margin, or the storage fix
+         journald.~~ *Narrowed the same day (the lead):* systemd's PID 1 is believed to log to journald **non-blocking**,
+         precisely so that a stuck journald cannot wedge its supervisor, and the kick and the disk write live in
+         different processes. So "journald blocks → PID 1 misses its kick" is **[A], unverified**. What is certain is
+         only that journald's fsyncs now land on the congested card. Either the watchdog timeout sits above the worst measured SD stall with margin, or the storage fix
          comes first. Keep the watchdog itself: it is the only recovery from a true hang. *Done on MadHat and NewHat 2026-10-29 (Bob's go):* `journald.conf.d/persistent.conf` with Storage=persistent,
          SystemMaxUse=200M and SystemKeepFree=2G overrides RPi OS's `40-rpi-volatile-storage.conf`. The HAT image ships
          it. A pstore/ramoops console on the Pi is worth a look for kernel panics [A].
