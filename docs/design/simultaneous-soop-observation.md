@@ -65,6 +65,23 @@ and it costs no second capture.
     - per-tune group-delay repeatability, since the AD936x re-runs calibrations on a normal retune;
     - whether fast-lock synthesizer profiles avoid that.
   - The HF epoch is out of a Pluto's reach either way.
+  - **One field per dwell is enough, and the cycle floor is retune SETTLING, not field length (Survey, 2026-10-29).**
+    - *Detection [M]:* per-field PN511 significance on ch33 (cv1, every 50th field) has a median of 15.5σ on NewHat BBG0
+      (p5 11.9σ, 0.1 % of fields < 8σ) and 20.0σ on MadHat BBG2 (p5 16.3σ, none < 8σ).
+    - *Timing:* absolute PN511 arrival is multipath-limited, not SNR-limited. Its TDEV is flat at 127–172 ns from 46 s to
+      25 min (X310, 09-13) [M], so more fields per dwell buy nothing there. In common view, cv1's 3.3 ns TDEV(1 s) at 41
+      fields/s implies ~35–40 ns of white noise per field [D, white phase assumed]. One field per 0.1 s cycle then
+      costs ~2× in short-τ white TDEV, the √N above.
+    - *Shortest cycle:* the PN511 is ONE 832-symbol segment (~77 µs), and once acquired its timing is predictable to
+      ≪ 1 ms. A dwell SYNCHRONIZED to the predicted field-sync instant needs only settling + ~0.1 ms. An unsynchronized
+      dwell must be ≥ 24.2 ms (one field period).
+    - **So the one hardware number this arm needs is retune settling.** On an R820T: retune between two pilots and time
+      until the pilot phase is stable. It is unmeasured on our dongles, and bbgld's pn511 discards ~0.1–0.5 s after a
+      retune today.
+  - ⚠ **How tight the ideal-retuner bound is depends on the rung.** Subsampling the X310 record has zero settling and a
+    phase-continuous LO across dwells. So it is a fair upper bound on the **PN511 rung**, and a much looser one on the
+    **pilot rung**: a real retuner loses the pilot's phase at every hop, unless its synthesizer is phase-coherent or
+    the pilot is re-acquired each dwell, e.g. against the comb lines (Survey).
 - **Receiver class (optional third arm):** a dongle running contobs alongside, on a splitter from the same antenna.
   Comparing it with the subsampled X310 record isolates the receiver (dongle + comb vs the X310's disciplined clock).
 - **Metrics:**
