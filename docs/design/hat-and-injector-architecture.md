@@ -838,8 +838,13 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
          - tm2raw lost ~27 epochs.
          - contobs's chunk processing took 31,071 ms on a raw-kept tie epoch.
          - The gt → NewHat TCP probe failed throughout.
-         - 646 MB of swap was in use on the 2 GB board. The leading cause is swap thrash from contobs's tie worker
-           (~278 MB per epoch).
+         - 646 MB of swap was in use on the 2 GB board. ~~The leading cause is swap thrash from contobs's tie worker
+           (~278 MB per epoch).~~ *Narrowed 2026-10-29 (the lead) [M]:* the swap is **zram** (2 GB, 659 MB used), not the
+           SD, so this was CPU/compression thrash, not card I/O. The **largest** consumer is **bbgad@pn511 at VmHWM
+           734 MB**, spiking every 30 s session, ~2.5× contobs's tie worker. The freeze is best read as the two peaks
+           coinciding on a 2 GB host [D].
+           - The lead's PN511 memory fix (feature/pn511-arm-memory, Bob-approved, deploy pending) takes the arm's
+             steady-state HWM from **585 to 261 MB**. It caches the ~390 MB reference and uses overlap-save complex64.
          - The guard's interior-gap rule stopped contobs, correctly.
        - **Requirements [D]:**
          - **A BBG clock is not a 2 GB Pi 5** when it hosts observation work: specify **≥ 4 GB** (8 GB preferred) [A on
@@ -848,14 +853,18 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
            over-budget worker is killed inside its own cgroup and never pushes the host into reclaim. `oom_score_adj`
            alone acts only at exhaustion, after the thrash has already begun.
          - **No swap on the SD card.** It stalls the whole host and adds writes to the card this item is already
-           protecting. Use zram or no swap.
+           protecting. Use zram or no swap. (NewHat already uses zram, so this did not cause the 10-29 freeze. zram
+           just moves the thrash from I/O to CPU, so the **caps** are the actual fix.)
          - **bbgld pins its memory** (`mlockall`) and runs its timing threads at elevated priority, so its own pages
-           are never swapped out from under the discipline loop [D].
+           are never swapped out from under the discipline loop [D]. It is cheap: bbgld's RSS is 34 MB, plus 21 MB that
+           was swapped out [M].
          - **bbgld detects its own stall** (the lead's queued candidate): on each tick, if more than ~5 s of monotonic
            time has passed since the last tick, force a HOLDOVER evaluation and log a self-stall. Today a resumed
            bbgld's fresh samples reset the EXTINT age, so a 31 s freeze leaves no trace in its mode history.
          - **The guard reads memory pressure** (`/proc/pressure/memory`), which is review item N3, so it can stop
-           contobs **before** a thrash rather than after the EXTINT gap.
+           contobs **before** a thrash rather than after the EXTINT gap. ⚠ **NewHat's kernel has no PSI** (no
+           /proc/pressure, and no /proc/config.gz to say whether `psi=1` would enable it) [M]. So the rule needs a
+           fallback: MemAvailable plus swap-in rate from /proc/vmstat. **The HAT's OS image should enable PSI.**
          - On the HAT, the i210's hardware EXTTS (SDP2 ← TIMEPULSE) latches edges through a host freeze, if the kernel
            EXTTS queue is deep enough (open [A]). TM2 over a serial link does not survive one.
      - **Node storage [D]:** a high-endurance card. Keep logs and spool well below full, and record writeback depth as a
