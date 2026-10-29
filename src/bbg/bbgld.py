@@ -695,9 +695,9 @@ def observe_joint(items, shared_sd_ns):
                 _gate_log(nm, GatedObservation(nm, float("nan"), 1.0), tdesc.get(nm))
         gated_now = {nm for nm in kf.gated if kf.gated[nm] != n_before.get(nm)}
         for nm, vi in zip([r[0] for r in rows if r[0] not in gated_now], v): INNOV[nm] = vi
-        for (name, *_), o in zip(rows, items):
-            if name in gated_now: continue
-            LAST[name] = now if o.get("t_obs") is None else float(o["t_obs"]); REFUSED.pop(name, None)
+        for name, *_ in rows:                                        # BY ARM (2026-10-29, the lead found it, Caleb fixed it):
+            if name in gated_now: continue                           # `rows` is FILTERED above (slew refusal, GNSS withhold), so
+            LAST[name] = tdesc[name]; REFUSED.pop(name, None)        # zip(rows, items) paired a kept row with a dropped item
         return v, sd
 
 
@@ -3381,6 +3381,18 @@ def _selftest_gate_arms():
     KF[0] = kf3; LAST.clear()
     v, _ = observe_joint([{"arm": f"j{i}", "z_ns": 100.0 + i, "sigma_ns": 300.0, "t_obs": time.time() - 2.0} for i in range(3)], 150.0)
     assert v is not None and len(v) == 3 and all(f"j{i}" in LAST and f"j{i}" in INNOV for i in range(3)), (v, LAST)
+    # FIRED (2026-10-29): when an item is FILTERED before the update (here j0, a GNSS arm in an observe-only window), every
+    # kept arm's LAST must be ITS OWN t_obs.  The old zip(rows, items) gave j1 the t_obs of j0 and j2 that of j1.
+    LAST.clear(); _ai, _wu = ARMINFO.get("j0"), WITHHOLD["until"]
+    ARMINFO["j0"] = {"auth": "GNSS test"}; WITHHOLD["until"] = time.time() + 3600.0
+    t3 = time.time(); tob = {f"j{i}": t3 - 2.0 - 3.0 * i for i in range(3)}
+    try:
+        v2, _ = observe_joint([{"arm": a, "z_ns": 100.0, "sigma_ns": 300.0, "t_obs": t} for a, t in tob.items()], 150.0)
+    finally:
+        WITHHOLD["until"] = _wu
+        if _ai is None: ARMINFO.pop("j0", None)
+        else: ARMINFO["j0"] = _ai
+    assert "j0" not in LAST and LAST.get("j1") == tob["j1"] and LAST.get("j2") == tob["j2"], (LAST, tob)
     KF[0] = None; REFUSED.clear(); GATE_LOG.clear()
     print("  W. innovation gate: a 4.8 ms value on a 5 ns arm is refused, phase unmoved; one wild item of a joint set dropped; "
           "a wrong-and-tight bias is RE-ACQUIRED after 10 agreeing refusals   PASS")
