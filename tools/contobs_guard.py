@@ -213,7 +213,7 @@ def main(a):
     last = time.time(); state = {}
     log = open(a.log, "a")
     log.write(json.dumps({"ev": "guard_start", "t": round(last, 1), "extint": ext, "rule": {"gap_stop_s": a.gap_stop_s, "wb_stop_kb": a.wb_stop_kb,
-              "wb_minutes": a.wb_minutes, "hung": "any new",
+              "wb_minutes": a.wb_minutes, "hung": "any new", "hung_rule": a.hung_rule, "writeback_rule": a.writeback_rule, "args": vars(a),
               "tail": f">= {a.gap_stop_s} s x2 or >= {3 * a.gap_stop_s} s", "empty_minutes": a.empty_minutes}, "hung_at_start": n_hung0}) + "\n"); log.flush()
     while not os.path.exists(os.path.join(a.base, "STOP")):
         time.sleep(60)
