@@ -2,7 +2,9 @@
 """contobs_guard -- a once-a-minute watcher beside a standing contobs run on a PRODUCTION clock's host (the lead, 2026-10-18;
 Hardy's flag: contobs writes ~1 GB/day to the same SD card whose writeback stalls were MadHat's EXTINT gaps).
 
-Every minute it appends one row to its log (default /dev/shm, so the watcher adds no SD writes):
+Every minute it appends one row to its log (default <base>/guard.jsonl ON DISK, ~0.4 MB/day; it was /dev/shm until 2026-10-29,
+where systemd-logind's RemoveIPC deleted it whenever the user's last session ended on a Linger=no host -- NewHat lost two
+nights' guard rows that way):
   Dirty and Writeback (kB, /proc/meminfo), the kernel's hung-task count (dmesg lines since start), and the EXTINT csv's
   longest row gap and gaps > 2.5 s in that minute -- so a rise in gaps can be split into "SD write load" vs "CPU/radio".
 STOP RULE, fixed before the run (it only ever STOPS contobs, by touching <base>/STOP; it never restarts or deletes):
@@ -24,7 +26,7 @@ this: 320/320 and 240/240 rows present afterwards, max inter-row gap 1.03 s, LOC
 contobs's OWN write load and read it as an EXTINT stall.  Thresholds are unchanged.  Each minute also logs bbgld's
 disk_queue / disk_dropped / disk_slowest_s, so the write pressure is a measured quantity rather than an inferred one.
 
-  contobs_guard.py --base ~/contobs/standing [--log /dev/shm/contobs_guard.jsonl]
+  contobs_guard.py --base ~/contobs/standing [--log <path>; default <base>/guard.jsonl]
   contobs_guard.py --selftest
 """
 import argparse, glob, json, os, re, subprocess, sys, time
@@ -357,7 +359,7 @@ def _selftest():
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--base", default=os.path.expanduser("~/contobs/standing")); ap.add_argument("--log", default="/dev/shm/contobs_guard.jsonl")
+    ap.add_argument("--base", default=os.path.expanduser("~/contobs/standing")); ap.add_argument("--log", default=None)   # None -> <base>/guard.jsonl (Caleb, 10-29: /dev/shm is deleted by logind when Linger=no)
     ap.add_argument("--gap-stop-s", type=float, default=30.0); ap.add_argument("--wb-stop-kb", type=int, default=10240)
     ap.add_argument("--wb-minutes", type=int, default=5); ap.add_argument("--selftest", action="store_true")
     ap.add_argument("--empty-minutes", type=int, default=2)
@@ -365,4 +367,5 @@ if __name__ == "__main__":
     ap.add_argument("--writeback-rule", choices=("log", "stop"), default="log")
     ap.add_argument("--queue-stop-frac", type=float, default=0.5); ap.add_argument("--slowest-stop-s", type=float, default=120.0)
     a = ap.parse_args()
+    if a.log is None: a.log = os.path.join(a.base, "guard.jsonl")      # ON DISK: ~0.4 MB/day; the evidence for every verdict persists
     _selftest() if a.selftest else main(a)
