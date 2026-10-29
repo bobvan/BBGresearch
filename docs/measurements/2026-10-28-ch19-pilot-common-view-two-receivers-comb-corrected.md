@@ -115,7 +115,7 @@ apart.
      ✓ ***Settled the same evening (Survey's reduction of the lead's 22:51Z captures; same config: DB8e alone on WBX A
      RX2, ext ref locked; gt `~/survey_x310/x310p_2tune/`).*** ch19 reads **−46.72 Hz at fc 501.0 and −46.69 Hz at
      503.0 MHz**, and ch24 reads **−41.36 / −41.33 Hz at 531.0 / 533.0 MHz**. Moving the LO 2 MHz changes nothing to
-     0.03 Hz, and both repeat the ~22:3xZ capture to 0.06 / 0.26 Hz about 20 minutes later. So the X310 has no
+     0.03 Hz, and both repeat the 22:27:28Z capture to 0.06 / 0.26 Hz about 24 minutes later (sidecar times, Survey); this is repeatability over 24 min, not over a day. So the X310 has no
      tune-specific residual, and ch19's own offset is −46.7 Hz [M]. **The −93 Hz dongle intercept at ch19 is real**, and
      the ≈ −120 Hz alternative is excluded. The non-monotone −93 / −20 / −20 stands.
    - Pilots drift tens of Hz over weeks (Survey; ch22 moved ~6–14 Hz in a month). That is the uncertainty on any truth
