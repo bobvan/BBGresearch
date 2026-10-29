@@ -831,6 +831,33 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
        No disk write, log flush or API reply may sit on the thread that reads the receiver or steers the PHC. Logs go
        through a bounded in-memory queue drained by another thread, which drops and counts entries when full rather than
        blocking. If the SD card is confirmed as the cause, separate ports alone would not have prevented this.
+     - **Node memory (added 2026-10-29, from the lead's NewHat overnight) [M event; cause A, strongly supported]:**
+       - **The event:** at 05:11:45Z the whole NewHat host froze for ~31 s, 64 min into a contobs segment.
+         - EXTINT went 31.1 s without a sample, LOCKED → LOCKED, with **no mode change logged**: bbgld's executive was
+           frozen too, so its ~10.5 s HOLDOVER trip never ran.
+         - tm2raw lost ~27 epochs.
+         - contobs's chunk processing took 31,071 ms on a raw-kept tie epoch.
+         - The gt → NewHat TCP probe failed throughout.
+         - 646 MB of swap was in use on the 2 GB board. The leading cause is swap thrash from contobs's tie worker
+           (~278 MB per epoch).
+         - The guard's interior-gap rule stopped contobs, correctly.
+       - **Requirements [D]:**
+         - **A BBG clock is not a 2 GB Pi 5** when it hosts observation work: specify **≥ 4 GB** (8 GB preferred) [A on
+           the exact figure].
+         - **Hard memory caps on every observation or arm process** (systemd `MemoryMax=` per unit or cgroup). That way an
+           over-budget worker is killed inside its own cgroup and never pushes the host into reclaim. `oom_score_adj`
+           alone acts only at exhaustion, after the thrash has already begun.
+         - **No swap on the SD card.** It stalls the whole host and adds writes to the card this item is already
+           protecting. Use zram or no swap.
+         - **bbgld pins its memory** (`mlockall`) and runs its timing threads at elevated priority, so its own pages
+           are never swapped out from under the discipline loop [D].
+         - **bbgld detects its own stall** (the lead's queued candidate): on each tick, if more than ~5 s of monotonic
+           time has passed since the last tick, force a HOLDOVER evaluation and log a self-stall. Today a resumed
+           bbgld's fresh samples reset the EXTINT age, so a 31 s freeze leaves no trace in its mode history.
+         - **The guard reads memory pressure** (`/proc/pressure/memory`), which is review item N3, so it can stop
+           contobs **before** a thrash rather than after the EXTINT gap.
+         - On the HAT, the i210's hardware EXTTS (SDP2 ← TIMEPULSE) latches edges through a host freeze, if the kernel
+           EXTTS queue is deep enough (open [A]). TM2 over a serial link does not survive one.
      - **Node storage [D]:** a high-endurance card. Keep logs and spool well below full, and record writeback depth as a
        health metric. That is a node-build item, not a HAT part, but it is the same failure.
        - **Write load (the lead, 2026-10-18 ~16:40Z, read-only device counters) [M]:** device writes are 99 GB/day on
