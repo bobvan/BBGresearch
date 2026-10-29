@@ -516,8 +516,19 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
    - **How to separate them [D]:** run N handovers, with no SD load, against tm2raw. If the *raw frames' arrival
      times* gap too, it is the transport (ii). If raw frames arrive continuously while bbgld's rows gap, it is bbgld
      (i).
-   - **For the HAT:** (ii) is exactly what this item's UART decision removes. The receiver is not on the same USB root
-     as the dongles, so a dongle open or close cannot stall TIM-TM2. (i) is software, and the UART does not help it; it
+   - ~~**For the HAT:** (ii) is exactly what this item's UART decision removes. The receiver is not on the same USB root
+     as the dongles, so a dongle open or close cannot stall TIM-TM2.~~ *Narrowed 2026-10-29 (the lead's sysfs topology)
+     [M]:*
+     - On both hosts the handed-over dongle sits on the OTHER RP1 xHCI controller from the GNSS receiver. NewHat: the F9T
+       is on bus 1 with NESDR1, and BBG0 on bus 3 with the USB Wi-Fi. MadHat: the X20P is on bus 1, BBG2 on bus 3.
+     - So a transport stall at the receiver would have to be **RP1-wide or host-side** (IRQ, CPU, a kernel lock at device
+       close), not same-bus contention.
+     - **The Pi 5's UARTs are on RP1 too, and a UART FIFO holds tens of bytes, not seconds** [A]. A host-side stall would
+       overrun a UART GNSS link *faster* than a USB one. So the UART decision does **not** protect TIM-TM2 from this, and
+       the HAT's protection has to be the **i210's hardware EXTTS** (SDP2 ← TIMEPULSE). That latches the edge in the NIC
+       independently of host stalls, provided the kernel EXTTS queue is deep enough to ride out ~10 s at 1 Hz (open [A]
+       item: queue depth). TM2 over the UART becomes the secondary path.
+     - Also: NewHat's bus 3 carries the Wi-Fi, so a dongle close there could stall the network of a remote site. (i) is software, and the UART does not help it; it
      goes on bbgld's queued list (the radio handover must not share a lock or thread with the TM2 reader).
    - **First look from tm2raw (the lead, 2026-10-29) [M; mechanism D/A]:**
      - **IN** (lease grant, 03:36:13Z): a 5.697 s read pause, then 5 frames in ~100 ms with **consecutive** rcvTow.
