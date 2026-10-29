@@ -60,16 +60,23 @@ it computes.
 
 Initial values. Every one is **[A]** until step 5 measures it; the derivations are there so they can be redone:
 
-| path | quantity (monotonic) | WARN | SHED | basis |
+| path | quantity (and its clock) | WARN | SHED | basis |
 |---|---|---|---|---|
-| executive tick | gap since the previous tick (the stall detector) | 0.5 s | 3 s | tick runs at ~1 Hz; SHED stays under `STALE_S` 5 s and the 10.5 s HOLDOVER trip, so it acts first |
-| EXTINT / TIM-TM2 → servo: **sample age** | read time minus the edge's own time | 1.5 s | 3 s | a **health** quantity, NOT an error budget (Caleb): acting on a 3 s-old phase error costs y·a = 15 ps at 5 ppb, and ~3° of loop phase margin at τ_L 60 s [D]. A sample this old means the HOST stalled; the late regime is ~1.04 s and is NORMAL [M], so WARN sits above it. Pairs with the latest-only rule |
+| executive tick | **excess** of the monotonic gap over the tick period (the stall detector) | +0.5 s (gap 1.5 s) | +2 s (gap 3 s) | the tick runs at ~1 Hz, so the raw gap is ~1 s on EVERY healthy tick (Hardy): measure the EXCESS. SHED stays under `STALE_S` 5 s and the 10.5 s HOLDOVER trip, so it acts first |
+| EXTINT / TIM-TM2 → servo: **sample age** | REALTIME read stamp minus the edge's GPS time mapped to REALTIME (⚠ TWO clocks, not monotonic: Hardy. A clock step corrupts exactly this path, so it carries the anomaly flag) | 1.5 s | 3 s | a **health** quantity, NOT an error budget (Caleb): acting on a 3 s-old phase error costs y·a = 15 ps at 5 ppb, and ~3° of loop phase margin at τ_L 60 s [D]. A sample this old means the HOST stalled; the late regime is ~1.04 s and is NORMAL [M], so WARN sits above it. Pairs with the latest-only rule |
 | servo: **time since the last VALID correction** | monotonic time since a correction was last applied | ½ of SHED | from the XO's measured step/ramp | the quantity that actually SPENDS the 20 ns budget (Caleb): the free run under `hold_freq` integrates Δy. From the oscillator spec, a 0.36 ppb step spends 10 ns in ~28 s [D]; a fan edge on today's i210 is faster. This is the HOLDOVER trip stated as a budget; derive it from step 2's XO data on both hosts |
-| kernel read backlog | `queue_remains` on a read; bytes pending (FIONREAD) | any backlog | backlog persisting over 2 reads | PePPAR-Fix's anchor rule |
-| arm observation → KF | `t_obs` to KF update, judged PER ARM | — | accept while `abs(y)·a ≤ σ_obs/k`, k ≈ 10, with abs(y) the KF's CURRENT frequency uncertainty (larger in HOLDOVER) | Caleb: a fixed 30 s (`ARM_STALE_S`) is the wrong unit. For pn511 (σ ≈ 150 ns) the rule allows MINUTES in any mode (60 s in HOLDOVER at 30 ppb is 1.8 ns, 1/80 σ), and the binding limit is the SigClock's own wander (~12 ppb hourly). For an ns-class arm it's seconds and tightens in HOLDOVER. ⚠ A 30 s window is close to pn511's ROUTINE processing age, so it can shed good data: check step 2's age p99 |
+| kernel read backlog | bytes pending (FIONREAD) **beyond one epoch's worth**, and how long it has persisted | > 1 epoch pending | > 1 epoch pending across 2 s | `queue_remains` is TRUE in normal operation whenever one epoch's RAWX and TM2 arrive together (Hardy), so "any backlog" fires constantly. PePPAR-Fix's anchor rule uses it only at startup |
+| arm observation → KF | `t_obs` to KF update, judged PER ARM | above the arm's routine age: pn511 ~90 s until step 2 measures it (Hardy: the 10 s draft sat BELOW the normal tens-of-seconds and fired every session) | accept while `abs(y)·a ≤ σ_obs/k`, k ≈ 10, with abs(y) the KF's CURRENT frequency uncertainty (larger in HOLDOVER) | Caleb: a fixed 30 s (`ARM_STALE_S`) is the wrong unit. For pn511 (σ ≈ 150 ns) the rule allows MINUTES in any mode (60 s in HOLDOVER at 30 ppb is 1.8 ns, 1/80 σ), and the binding limit is the SigClock's own wander (~12 ppb hourly). For an ns-class arm it's seconds and tightens in HOLDOVER. ⚠ A 30 s window is close to pn511's ROUTINE processing age, so it can shed good data: check step 2's age p99 |
 | radio capture spool | oldest unprocessed capture | 60 s | 300 s | captures arrive every 30 s; a growing backlog means the arms can't keep up |
 | bbgld DiskWriter | queue depth / slowest write | 1,000 lines / 30 s | 10,000 lines (50%) | measured growth ≤ 5.4 lines/s [M]: ~31 min to SHED |
-| bbgnd peer input | observation age at bbgnd | 30 s | the correction-latency budget | GLOSSARY: ~66 s for AM, 3.2 s for FM; per observable |
+| bbgnd peer input | observation age at bbgnd | 30 s | per OBSERVABLE actually used (pn511, the pilots), from that observable's own correction-latency budget | ⚠ the GLOSSARY's 66 s AM / 3.2 s FM are CARRIER-phase figures (Hardy). FM carrier phase is unrecoverable and we use the 19 kHz pilot, so size it per observable, not per carrier class |
+
+**THE FEEDBACK LOOP TO DESIGN OUT (Hardy).** SHED → RECOVERING → leases revoked (RECOVERING is not a lease mode) → the
+contobs OUT handover → a measured 6.1 s EXTINT pause → SHED again. Then the standing loop's causal rule (recovery ≤ 3 min
+after a revoke, 2 of 3) would STOP contobs for good, for a latency its own revoke caused. **DECIDED in this plan: SHED does
+NOT revoke leases by itself.** It sheds work INSIDE bbgld (skips arm sessions, defers surveys, drops stale inputs) and keeps
+any lease, until the handover latency is fixed (the usbmon test). Only the existing HOLDOVER path revokes, as now. Step 4
+FIRES the loop in a selftest: a constructed SHED with a lease held must not revoke, and must not re-enter SHED.
 
 **The response must never make things worse.** Each threshold action only *removes* work. It allocates nothing, adds
 no synchronous disk write on the timing thread, retries nothing, and rate-limits its own logging. A response that
@@ -111,11 +118,19 @@ place; bbgld steering, or staying LOCKED, through a 31 s freeze was the opposite
 
 **Step 2: measure. Two weeks, both hosts.** Owner: the lead; Hardy for the hardware side.
 - Natural load, plus an A/B with contobs running and stopped.
-- Deliberate stress tests, each scoped with Bob first:
-  - memory pressure on MadHat (8 GB, safe);
-  - SD write load;
-  - lease handovers under usbmon (the bus-1/bus-3 test already planned);
-  - the PN511 arm with and without its memory fix.
+- Deliberate stress tests, each scoped with Bob first (Hardy's refinements):
+  - **S1, memory:** boot MadHat with `mem=2G` on the kernel cmdline. That reproduces NewHat's 2 GB budget on the bench,
+    without risking FoB1 (remote, Wi-Fi only). It's the same reboot as enabling the memory cgroup, so batch them.
+    (Allocating ~6 GB on MadHat's 8 GB would not reproduce a 2 GB event.)
+  - **S2, the simplest constructed stall:** in CALIBRATING, SIGSTOP bbgld for 5 s, then 15 s, then SIGCONT. It fires the
+    stall detector, the SHED path, and HAT item 6 requirement 2 (zero lost events or rcvTow at 2 × SHED), with no
+    memory or disk games. It also decides whether our stalls were IRQ-blocking, which bears on UART vs USB.
+  - **S3, SD write load:** a controlled writer (fio at fixed MB/s, then sync storms) on MadHat; plot EXTINT latency
+    against Writeback depth, not just "under load".
+  - **S4, confounds:** record temperature (TMP117/DS3231) and fan state beside any CPU or memory stress. Load moves the
+    crystal (HAT item 2), so a test that also moves phase must not be read as a latency effect on phase.
+  - Lease handovers under usbmon (bus 1 and bus 3, plus EXTTS and dmesg).
+  - The PN511 arm with and without its memory fix (now deployed; the A/B is historical data).
 - Output: a measurement page with each path's distribution (p50, p99, p99.9, max) and every excursion's cause.
 
 **Step 3: set the thresholds from the data.** WARN goes at the healthy p99.9, so it fires rarely and always means
@@ -141,7 +156,13 @@ latency, so a slow clock is visible from the network.
 3. Approve step 1 (instrumentation only) for build and review, with deploy on his go.
 4. Scope step 2's stress tests (which, where, when).
 5. Separately, already raised: enable the cgroup memory controller (a kernel cmdline edit plus a reboot) so `MemoryMax`
-   caps can work, and enable PSI on the HAT image.
+   caps can work, and enable PSI on the HAT image. On MadHat, batch it with S1's `mem=2G` boot.
+6. Confirm the loop decision: SHED keeps leases until the handover latency is fixed.
+
+**Hardware side:** HAT item 6 now carries the latency classes as requirements (Hardy, 2026-10-29):
+- every timing measurement latched in hardware at the source (EXTTS, TM2), so latency delays and never alters;
+- every link buffers ≥ 2 × SHED of its data rate, accepted by the S2 SIGSTOP test;
+- the GNSS link off the dongles' USB, pending usbmon.
 
 **Related:** `bbgld-queued-work` memory (the self-stall detector, DiskWriter windowed max, `t_mono`, max inter-sample
 gap); HAT item 6 (node memory and storage); `docs/reference/pre-public-checklist.md` is unrelated.
