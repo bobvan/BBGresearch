@@ -114,7 +114,10 @@ def decide(row, state, a):
         state["tail_run"] = 0; state["empty_run"] = 0
         state["skipped"] = state.get("skipped", 0) + 1
         return None
-    if row["max_gap_s"] is not None and row["max_gap_s"] >= a.gap_stop_s: return f"EXTINT gap {row['max_gap_s']:.1f} s >= {a.gap_stop_s}"
+    recovering = prev_mode is not None and prev_mode not in LEASE_MODES     # Caleb: the RECOVERY minute's first new row spans the
+    if recovering: state["gap_skipped"] = state.get("gap_skipped", 0) + 1     # whole outage; bbgld can be LOCKED again in the same
+    elif row["max_gap_s"] is not None and row["max_gap_s"] >= a.gap_stop_s:   # minute (10-21: TM2 back 00:10:50Z, LOCKED 00:11:00Z)
+        return f"EXTINT gap {row['max_gap_s']:.1f} s >= {a.gap_stop_s}"
     live = row.get("live_age_s")                                         # bbgld's in-memory EXTINT age; None = unreachable
     sa = row.get("state_age_s")                                          # age of bbgld's state snapshot: a FROZEN tick thread
     if live is not None and sa is not None: live = live + max(0.0, sa)   # (Hardy) serves a small age forever; add it in
@@ -233,6 +236,14 @@ def _selftest():
     st = {"dropped": 0}; v = decide(dict(base, disk_dropped=4, mode="HOLDOVER"), st, a); assert v and "cost bbgld 4" in v, v
     st = {}; v = [decide(dict(base, live_age_s=40.0, state_age_s=0.3, mode="LOCKED"), st, a) for _ in range(2)]
     assert v[0] is None and "on 2" in v[1], v                                      # LOCKED: unchanged behavior
+    # (8) Caleb, FIRED: the RECOVERY minute -- prev HOLDOVER, now LOCKED, the first new row leaves a 200 s interior gap, live 0.5 s
+    # -> NO stop; the control: prev LOCKED, now LOCKED, a 40 s interior gap -> STOP (the gap rule still fires in steady state)
+    st = {"prev_mode": "HOLDOVER"}; v = decide(dict(base, max_gap_s=200.0, live_age_s=0.5, state_age_s=0.2, mode="LOCKED"), st, a)
+    assert v is None and st["gap_skipped"] == 1, v
+    st = {"prev_mode": "LOCKED"}; v = decide(dict(base, max_gap_s=40.0, live_age_s=0.5, state_age_s=0.2, mode="LOCKED"), st, a)
+    assert v and "EXTINT gap 40.0" in v, v
+    print("selftest OK -- recovery minute: a 200 s interior gap right after HOLDOVER (now LOCKED, live 0.5 s) does not stop; "
+          "a 40 s gap in steady LOCKED still does")
     print("selftest OK -- mode gate: 5 HOLDOVER minutes at a 200 s EXTINT age (contobs revoked) never stop; the LOCKED->HOLDOVER "
           "transition minute still stops at 95 s; unknown mode keeps the rules; DiskWriter drops stop in any mode")
     print("selftest OK -- frozen tick: a 0.8 s live age on a 200 s-old snapshot stops ('bbgld tick frozen'); a DiskWriter "
