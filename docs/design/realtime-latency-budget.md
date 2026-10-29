@@ -136,6 +136,24 @@ place; bbgld steering, or staying LOCKED, through a 31 s freeze was the opposite
   | DiskWriter enqueue to write, and write duration | `disk_wait`, `disk_write` | mono |
   | an arm's own first-touch paths, reported in its health message as `"lat": {path: age_s}` | `<observer>:<path>` | the arm's |
 
+- **Where the KF consumes it** (Caleb's review): `arm:<arm>:kf` = t_update − t_obs, the acceptance rule's `a`, which a
+  reader-side age under-reads exactly when the KF is behind. Beside it, the rule's other two factors are recorded so step 3
+  can score `abs(y)·a ≤ σ_obs/k` offline: `arm:<arm>:sigma_ns` per observation, and the gauge `kf:y_sigma_ppb`
+  (√P[1][1], the KF's current frequency sd).
+- **Each arm's `t_obs` clock**, read from the code 2026-10-29 (so every `arm:*` age is a REALTIME-on-this-host
+  difference, and the StallDetector's clock-step count belongs beside it):
+
+  | arm | `t_obs` source | clock |
+  |---|---|---|
+  | pn511 | `t_sample0(U)` (the worker's callback-timed first sample) + sample index / fs | host REALTIME |
+  | signet | the session's `t_session_start` + sample offset / 2.048 MS/s | host REALTIME |
+  | ntp | `now − when_s` from ntpq | host REALTIME (the sample's age as ntpd reports it) |
+  | extts | none sent: the KF takes it as describing the clock at receipt | (only `transit` is recorded) |
+
+- The minute row also carries `mode`, `edges_per_s` and the loop state (Hardy): `tm2_read_gap_excess` assumes one TM2 a
+  second, so a receiver silence reads as a gap, and the row has to show which it was. `tick_excess` subtracts the previous
+  tick's work, because the sleep follows the work. And `tm2_sample_age` is partly self-referential in bring-up, where
+  chrony steers REALTIME from this same PHC: a read delay still shows, a common offset does not.
 - Exported in `/api/state` (`latency`, refreshed once a minute) and as one JSONL row a minute (`latency-<UTC>.jsonl`
   beside the dense EXTINT log), written through the DiskWriter.
 - **Wedge alarm (added from the 10-29 NANO1 wedge):** a rising worker reopen count is now LOGGED (1st/10th/100th/every

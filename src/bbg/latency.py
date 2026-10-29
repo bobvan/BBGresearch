@@ -105,19 +105,18 @@ class Registry:
 
     def gauge(self, name, value):
         """A level, not an age (a queue depth, the age of a queue's OLDEST item): last value and max."""
-        g = self.gauges.setdefault(name, {"last": None, "max": None})
-        g["last"] = value
-        if value is not None and (g["max"] is None or value > g["max"]): g["max"] = value
+        with self.lock:     # snapshot() iterates gauges from another thread (Hardy F2)
+            g = self.gauges.setdefault(name, {"last": None, "max": None})
+            g["last"] = value
+            if value is not None and (g["max"] is None or value > g["max"]): g["max"] = value
 
     def snapshot(self):
-        with self.lock: ps = dict(self.paths)
-        return {"edges_lo_s": LO_S, "nbins": NBINS, "paths": {k: p.snapshot() for k, p in sorted(ps.items())},
-                "gauges": {k: dict(v) for k, v in self.gauges.items()}}
+        with self.lock: ps = dict(self.paths); gs = {k: dict(v) for k, v in self.gauges.items()}
+        return {"edges_lo_s": LO_S, "nbins": NBINS, "paths": {k: p.snapshot() for k, p in sorted(ps.items())}, "gauges": gs}
 
     def minute_row(self, now=None):
-        with self.lock: ps = dict(self.paths)
-        return {"t": time.time() if now is None else now, "paths": {k: p.roll_minute() for k, p in sorted(ps.items())},
-                "gauges": {k: v["last"] for k, v in self.gauges.items()}}
+        with self.lock: ps = dict(self.paths); gs = {k: v["last"] for k, v in self.gauges.items()}
+        return {"t": time.time() if now is None else now, "paths": {k: p.roll_minute() for k, p in sorted(ps.items())}, "gauges": gs}
 
 
 class StallDetector:

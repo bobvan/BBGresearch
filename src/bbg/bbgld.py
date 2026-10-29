@@ -84,8 +84,12 @@ LATLOG = [None]        # path of the once-a-minute latency log (JSONL), beside t
 LAT_PATHS = {          # name: (clock, warn, shed) -- the plan's §3 table
     "tick_excess": ("mono", 0.5, 2.0),            # executive tick gap minus its 1 s period
     "tick_work": ("mono", None, None),            # time inside tick_once
-    "tm2_sample_age": ("gps-realtime", 1.5, 3.0), # REALTIME read stamp minus the edge's own GPS time (two clocks)
-    "tm2_read_gap_excess": ("mono", 0.5, 2.0),    # gap between consecutive TM2 reads minus 1 s: the READER's own stall view
+    "tm2_sample_age": ("gps-realtime", 1.5, 3.0), # REALTIME read stamp minus the edge's own GPS time (two clocks).  In
+                                                  # bring-up chrony steers REALTIME from this same PHC, so the age is partly
+                                                  # self-referential: a read delay still shows, a common offset does not (Hardy F4)
+    "tm2_read_gap_excess": ("mono", 0.5, 2.0),    # gap between consecutive TM2 reads minus 1 s: the READER's own stall view.
+                                                  # Assumes 1 TM2/s: a receiver silence (no edges) reads as a gap too, so the
+                                                  # minute row carries mode and edges_per_s to tell them apart (Hardy F3)
     "tm2_backlog_bytes": ("mono", None, None),    # bytes still pending in the tty after the read that completed a TM2
     "extint_proc": ("mono", None, None),          # read syscall to on_extint() done
     "disk_wait": ("mono", 30.0, None),            # DiskWriter: enqueue to start of write
@@ -612,6 +616,21 @@ def _slew_refuses(t_desc):
     return False
 
 
+def _lat_kf(name, t_obs, sigma_ns, kf):
+    """Where the KF CONSUMES an observation (Caleb's review, 10-29): the acceptance rule's `a` is t_update - t_obs, and a
+    reader-side age under-reads it exactly when the KF is behind.  Beside it, the rule's other two factors so step 3 can
+    score abs(y)*a <= sigma_obs/k offline: sigma_obs per arm, and the KF's current frequency sd (gauge kf:y_sigma_ppb).
+    Called under LOCK after a successful update."""
+    if t_obs is not None:
+        lat_rec(f"arm:{name}:kf", time.time() - float(t_obs))
+    if sigma_ns is not None:
+        LAT.record(f"arm:{name}:sigma_ns", sigma_ns, "n/a", unit="ns", lo=1.0)
+    try:
+        LAT.gauge("kf:y_sigma_ppb", math.sqrt(max(0.0, kf.P[1][1])))
+    except Exception:
+        pass
+
+
 def observe(name, z_ns, sigma_ns=None, t=None, t_obs=None):
     """t_obs (unix s): the instant the observation DESCRIBES.  Optional -- an arm that omits it is taken as describing the
     clock at receipt (the pre-2026-10-06 behaviour).  With it, the KF relates the value to now through its own frequency
@@ -637,6 +656,7 @@ def observe(name, z_ns, sigma_ns=None, t=None, t_obs=None):
             _gate_log(name, g, now if t_obs is None else float(t_obs)); return None, None
         LAST[name], INNOV[name] = (now if t_obs is None else float(t_obs)), y
         REFUSED.pop(name, None)
+        _lat_kf(name, t_obs, sigma_ns, kf)
         return y, S
 
 
@@ -724,6 +744,8 @@ def observe_joint(items, shared_sd_ns):
         for (name, *_), o in zip(rows, items):
             if name in gated_now: continue
             LAST[name] = now if o.get("t_obs") is None else float(o["t_obs"]); REFUSED.pop(name, None)
+            oi = next((x for x in items if x.get("arm") == name), {})     # by arm: rows may be a filtered subset of items
+            _lat_kf(name, oi.get("t_obs"), oi.get("sigma_ns"), kf)
         return v, sd
 
 
@@ -2583,12 +2605,14 @@ def tick_once(last, stale_s=STALE_S, now=None, ex=None, steering=None, dt=None):
 
 
 def ticker(last, ex=None, steering=None):
-    prev = time.time(); m_prev = time.monotonic(); m_row = m_prev
+    prev = time.time(); m_prev = time.monotonic(); m_row = m_prev; work = 0.0
     while True:
         try:
-            m0 = time.monotonic(); lat_rec("tick_excess", max(0.0, (m0 - m_prev) - 1.0)); m_prev = m0
+            # the sleep is a fixed 1.0 s AFTER the work, so the healthy period is 1.0 + the previous tick's work: subtract
+            # it, or every excess is just that work (Hardy F1).  Not deadline-scheduled: observe-only must not retime the tick.
+            m0 = time.monotonic(); lat_rec("tick_excess", max(0.0, (m0 - m_prev) - 1.0 - work)); m_prev = m0
             now = time.time(); tick_once(last, ex=ex, steering=steering, now=now, dt=now - prev); prev = now
-            lat_rec("tick_work", time.monotonic() - m0)
+            work = time.monotonic() - m0; lat_rec("tick_work", work)
             if m0 - m_row >= 60.0:
                 m_row = m0; latency_minute(now)
         except Exception as e:          # the heartbeat must not die quietly either
@@ -2608,7 +2632,11 @@ def latency_minute(now):
         STATE["latency"] = snap
     path = LATLOG[0]
     if path:
-        line = json.dumps(LAT.minute_row(now), separators=(",", ":")) + "\n"
+        row = LAT.minute_row(now)
+        with LOCK:
+            row["mode"] = STATE.get("mode", {}).get("name"); row["edges_per_s"] = STATE["loop"].get("edges_per_s")
+            row["loop_state"] = STATE["loop"].get("state")
+        line = json.dumps(row, separators=(",", ":")) + "\n"
         def _w():
             try:
                 with open(path, "a") as fh: fh.write(line)
@@ -4119,6 +4147,12 @@ def _selftest_latency_paths():
     P = LAT.snapshot()["paths"]
     assert 39.9 < P["arm:pn511:chT:age"]["last"] < 40.1 and 38.9 < P["arm:pn511:chT:proc"]["last"] < 39.1
     assert 0.9 < P["obs:pn511:transit"]["last"] < 1.1
+    # the KF-side age, sigma_obs and y_sigma (Caleb): fired on a stand-in KF with a known P
+    class _K: P = [[0.0, 0.0], [0.0, 9.0]]
+    _lat_kf("pn511:chT", time.time() - 42.0, 150.0, _K())
+    P = LAT.snapshot()
+    assert 41.9 < P["paths"]["arm:pn511:chT:kf"]["last"] < 42.5 and P["paths"]["arm:pn511:chT:sigma_ns"]["last"] == 150.0
+    assert P["gauges"]["kf:y_sigma_ppb"]["last"] == 3.0
     ObserverServer._lat_obs("x", "x:a", None, None, now)                 # an arm sending neither stamp records nothing
     assert "arm:x:a:age" not in LAT.snapshot()["paths"]
     # the wedge alarm FIRES on a rising reopen count and stays silent on a flat one
