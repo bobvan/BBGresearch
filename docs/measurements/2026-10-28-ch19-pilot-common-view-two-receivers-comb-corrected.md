@@ -112,6 +112,12 @@ apart.
    - **The ch19 outlier rests on ONE 2 s X310 capture.** ch24 and ch33 would read about −20 Hz too if the ch19 truth were
      ≈ −120 Hz instead. The dongles read ch19 at −139 Hz on both 10-28 and 10-29, so the dongle side is stable over a day.
      The truth side is not checked. **A second X310 ch19 capture would settle it**: a bench request, not urgent.
+     ✓ ***Settled the same evening (Survey's reduction of the lead's 22:51Z captures; same config: DB8e alone on WBX A
+     RX2, ext ref locked; gt `~/survey_x310/x310p_2tune/`).*** ch19 reads **−46.72 Hz at fc 501.0 and −46.69 Hz at
+     503.0 MHz**, and ch24 reads **−41.36 / −41.33 Hz at 531.0 / 533.0 MHz**. Moving the LO 2 MHz changes nothing to
+     0.03 Hz, and both repeat the ~22:3xZ capture to 0.06 / 0.26 Hz about 20 minutes later. So the X310 has no
+     tune-specific residual, and ch19's own offset is −46.7 Hz [M]. **The −93 Hz dongle intercept at ch19 is real**, and
+     the ≈ −120 Hz alternative is excluded. The non-monotone −93 / −20 / −20 stands.
    - Pilots drift tens of Hz over weeks (Survey; ch22 moved ~6–14 Hz in a month). That is the uncertainty on any truth
      not taken within hours of the dongle data. Here the gap is under 3 h.
    - **For the paper (T2):** a tuner-mode correction is **measured per tune, per receiver class**, and not predicted.
