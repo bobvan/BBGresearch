@@ -48,6 +48,23 @@ its order, its retune gaps) to reproduce what a time-multiplexed receiver would 
 receiver: **the only difference between the two results is the multiplexing.** That is the comparison effect 1 needs,
 and it costs no second capture.
 
+- **Rapid retuning (Bob, 2026-10-29: "could an FPGA plus rapid re-tuning give most of a wider SDR's effect?"):** subsample
+  the SAME record a third way, on a fast round-robin schedule (e.g. ~30 ms per channel, so each PN511 field is caught,
+  and a cycle of ~0.1 s for three channels). This is the IDEAL fast retuner, with no settling transient and no LO phase
+  jump, so it bounds from ABOVE what a real one could do. [D] what to expect:
+  - It recovers the **T0 effect.** Revisit drops from ~30 s to ~0.1 s, so on today's crystals σ_y·T0 falls to ~1 ns and
+    the clock becomes floor-limited.
+  - It recovers **near-simultaneity.** The receiver clock drifts ~0.1 ps across a 10 ms gap at 1e-8, so it is
+    common-mode in practice.
+  - What it does NOT recover is duty cycle. Each channel is observed 1/N of the time, so the white-noise part of TDEV is
+    √N worse than truly simultaneous observation. The floor, a systematic, is unaffected.
+  - **The open costs are hardware, and §5's desk study takes them:**
+    - settling time per retune;
+    - LO phase continuity on return to a channel. PN511 timing is a group-delay observable and doesn't need it; pilot
+      carrier PHASE does, unless each dwell is referenced to the comb lines in the same capture;
+    - per-tune group-delay repeatability, since the AD936x re-runs calibrations on a normal retune;
+    - whether fast-lock synthesizer profiles avoid that.
+  - The HF epoch is out of a Pluto's reach either way.
 - **Receiver class (optional third arm):** a dongle running contobs alongside, on a splitter from the same antenna.
   Comparing it with the subsampled X310 record isolates the receiver (dongle + comb vs the X310's disciplined clock).
 - **Metrics:**
@@ -184,6 +201,13 @@ try. Hardy's `hardy/two-dongles` branch is relevant.
      splitter feeding both.
    - **One UHD session, two streamers on one clock,** with the per-board timestamps checked to start on the same PPS-set time.
 3. **The lead + Survey:** the pre-registered continuous / subsampled experiment (§3) on two channels, a few hours.
+3b. **Hardy, low priority (Bob, 2026-10-29):** a DESK STUDY of FPGA offload, written up as a design page.
+   - the Zynq-7010 resource budget for a 3-channel channelizer plus the PN511 window gate;
+   - existing building blocks (ADI's Pluto HDL, community Pluto firmware, RFNoC on the X310);
+   - an effort estimate and Vivado's free-tier coverage;
+   - Ethernet clones with a 10 MHz/PPS input;
+   - **rapid retuning**: AD9363 fast-lock profiles, the retune time, LO phase on return, per-tune group-delay
+     repeatability, and the X310's timed tunes.
 4. **Decision gate:** if subsampling costs ≥ 2× in E or in ensemble TDEV, scope a Pluto-class node (Hardy), starting
    with ARM-side gating on one unit. If not, the multiplexed design stands and the result is publishable as a negative
    with its bound.
