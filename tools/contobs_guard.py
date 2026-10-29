@@ -136,10 +136,11 @@ def decide(row, state, a):
     q = row.get("disk_queue")
     if q is not None and q >= a.queue_stop_frac * DISK_QUEUE_CAP:
         return f"bbgld DiskWriter queue {q} >= {a.queue_stop_frac:.0%} of {DISK_QUEUE_CAP} (log lines about to be dropped)"
+    # slowest write: an ALARM, never a STOP (Hardy): it costs bbgld log LATENCY, not data or timing, and a STOP needs a human
     sl, prev_sl = row.get("disk_slowest_s"), state.get("slowest")
     if sl is not None: state["slowest"] = sl
     if sl is not None and sl >= a.slowest_stop_s and (prev_sl is None or sl > prev_sl):
-        return f"bbgld DiskWriter slowest write rose to {sl:.1f} s >= {a.slowest_stop_s:.0f}"
+        row["alarm"] = f"bbgld DiskWriter slowest write rose to {sl:.1f} s >= {a.slowest_stop_s:.0f} (latency only; not a stop)"
     # WRITEBACK: log-only by default (Hardy): it was a PROXY for contobs reaching the discipline path, and it fired on 10-28
     # 23:55Z while that path measured healthy (EXTINT continuous, 0 drops).  --writeback-rule stop restores the old rule.
     state["wb_run"] = state.get("wb_run", 0) + 1 if row["Writeback_kB"] > a.wb_stop_kb else 0
@@ -259,12 +260,12 @@ def _selftest():
     # stops, a steady 121 s (the same high-water) does not; with --writeback-rule log, 6 minutes of 20 MB Writeback do not stop
     assert "DiskWriter queue 10000" in decide(dict(base, disk_queue=10000), {}, a)
     assert decide(dict(base, disk_queue=9999), {}, a) is None
-    st = {"slowest": 105.0}; v = decide(dict(base, disk_slowest_s=121.0), st, a); assert v and "rose to 121.0" in v, v
-    st = {"slowest": 121.0}; assert decide(dict(base, disk_slowest_s=121.0), st, a) is None
+    r = dict(base, disk_slowest_s=121.0); st = {"slowest": 105.0}; assert decide(r, st, a) is None and "rose to 121.0" in r["alarm"], r
+    r = dict(base, disk_slowest_s=121.0); st = {"slowest": 121.0}; assert decide(r, st, a) is None and "alarm" not in r
     alog = argparse.Namespace(**{**vars(a), "writeback_rule": "log"}); st = {}
     assert [decide(dict(base, Writeback_kB=20000), st, alog) for _ in range(6)] == [None] * 6 and st["wb_run"] == 6
-    print("selftest OK -- DiskWriter: queue at 50 % of 20000 stops, slowest write rising past 120 s stops (a steady high-water "
-          "does not); writeback is log-only by default (6 min at 20 MB: no stop)")
+    print("selftest OK -- DiskWriter: queue at 50 % of 20000 stops; slowest write rising past 120 s raises an ALARM, not a stop "
+          "(a steady high-water does not); writeback is log-only by default (6 min at 20 MB: no stop)")
     print("selftest OK -- recovery minute: a 200 s interior gap right after HOLDOVER (now LOCKED, live 0.5 s) does not stop; "
           "a 40 s gap in steady LOCKED still does")
     print("selftest OK -- mode gate: 5 HOLDOVER minutes at a 200 s EXTINT age (contobs revoked) never stop; the LOCKED->HOLDOVER "
