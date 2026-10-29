@@ -145,13 +145,21 @@ sets `BBG_TOOLS=/home/bob/bbg/prod/tools`, because `/home/bob/tools` on both hos
 already does). MadHat has no `ntsgate.py` and its upstreams are LAN NTP, not NTS, so the gate takes the `timedatectl`
 fallback; the GNSS cross-check still does the real work (+0.026 s on 10-29). First run 13:20:16–42Z: PHC − REALTIME
 +36.999932 s, both PEROUTs armed, TM2 fine step −52 µs → −1 µs, LOCKED 13:20:54Z, comb proven from the RF on NANO1
-(+38.5 dB @162.55, +42.7 dB @300 MHz). ⚠ The fine step runs AFTER arming, and a step can kill the frequency-mode comb
-while sysfs still reads `2 1` (RULE 1), so prove it from the RF after every boot; here it survived.
+(+38.5 dB @162.55, +42.7 dB @300 MHz). ⚠ That first run armed BOTH pins and THEN fine-stepped, and a step can kill the
+frequency-mode comb while sysfs still reads `2 1` (RULE 1); it survived, by luck. **Reordered the same day (Caleb):** coarse
+step → arm SDP0 (target-time PPS, survives steps; the fine step needs its edges) → TM2 fine step → arm SDP1 last. Still
+prove both from the RF after a boot. ⚠ `After=bbg-startup.service` only ORDERS bbgld; if bbg-startup REFUSES or fails,
+bbgld still starts and sits in the same deadlock, only now with a logged reason (`~/bbg-startup.log`). The better fix is
+bbgld establishing the pins in STARTING (HAT item 6, "node boot").
+⚠ **NewHat runs the same script WITHOUT the `BBG_TOOLS` drop-in**, so it boots with `/home/bob/tools/sdpout.py` (a
+September copy, which by diff lacks only the `phcguard` refusal) and a `tm2servo.py` that differs from prod. Installing the
+drop-in there is pending Bob's go.
 
 **Persistent journal on both hosts (Bob, 2026-10-29)**, `tools/node/journald-persistent.conf` in
 `/etc/systemd/journald.conf.d/persistent.conf` (`Storage=persistent`, `SystemMaxUse=200M`, `SystemKeepFree=2G`). It sorts
 after Raspberry Pi OS's `/usr/lib/systemd/journald.conf.d/40-rpi-volatile-storage.conf`, so it wins. MadHat rebooted at
-~13:01Z 10-29 and nobody did it (Bob, the lead, Caleb and Survey all checked), and the volatile journal left no record.
+~13:01Z 10-29 and nobody did it (Bob, the lead, Caleb and Survey all checked), and the volatile journal left no record. **To measure once (Hardy):** the journal's own SD write rate (`journalctl --disk-usage` and `/var/log/journal` after a
+day on each host), and whether reaching the 200 MB cap makes rotation a writeback burst.
 
 ⚠ **And the ZS-042 trickle-charge warning in item 2 does not apply to a welded-cell 3V3 module.**
 NewHat's is one: powered from **3V3** (the trickle circuit undercharges rather than delivering

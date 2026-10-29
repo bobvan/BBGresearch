@@ -195,8 +195,11 @@ def main():
     log("PHC stepped: PHC - REALTIME = %+.6f s (want +%.0f)" % (off, TAI_UTC))
     if abs(off - TAI_UTC) > 0.005:
         log("REFUSING: post-step offset off by %+.3f s -- not arming, not serving" % (off - TAI_UTC)); return 3
-    arm(1, 1, 32000); arm(0, 0, 1)
-    log("PEROUTs armed with --align: SDP1 32 kHz comb, SDP0 1 Hz PPS  (RULE 1: prove from the RF separately)")
+    # ORDER (Caleb, 2026-10-29): a PHC STEP kills the FREQUENCY-mode PEROUT (the SDP1 comb) while sysfs still reads 2 1,
+    # and the target-time SDP0 PPS survives it (RULE 1, measured 2026-09-28).  The fine step needs TM2, which needs SDP0's
+    # edges, so: coarse step -> arm SDP0 -> TM2 fine step -> arm SDP1 LAST, after the last step, by construction.
+    arm(0, 0, 1)
+    log("SDP0 1 Hz PPS armed with --align (target-time mode: survives the fine step)")
 
     # ⚠ THE FOURTH STEP, WHICH THE FIRST VERSION OMITTED. The documented order (2026-09-28) is
     # step to an integer UTC offset -> arm with --align -> FINE-STEP from TM2 -> close the loop.
@@ -230,6 +233,8 @@ def main():
             log("  step: " + line.strip())
     if p.returncode != 0:
         log("fine-step did not complete; the loop will pull in from the pulse offset instead")
+    arm(1, 1, 32000)
+    log("SDP1 32 kHz comb armed with --align AFTER the last step  (RULE 1: prove both from the RF separately)")
 
     # DAEMON MODE (2026-10-05): when this host has /etc/bbg/bbgld.env, bbgld owns the PHC from here (charter rules.md:
     # a host is in ad-hoc mode OR daemon mode, never both).  This script still does the boot's ONE step and the arming --
