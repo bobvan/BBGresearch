@@ -859,7 +859,14 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
          edge, fine-step from TM2, and only then arm **SDP1** (comb). Then no node depends on a separate unit
          having been installed [D].
        - keeps a **persistent, size-capped journal** (`Storage=persistent`, `SystemMaxUse=`), so a reboot or a freeze
-         leaves its evidence. *Done on MadHat and NewHat 2026-10-29 (Bob's go):* `journald.conf.d/persistent.conf` with Storage=persistent,
+         leaves its evidence.
+       - **Sets the hardware watchdog above the worst storage stall (the lead and Caleb, 2026-10-29) [M config, D risk].**
+         Both hosts run RPi OS's `RuntimeWatchdogSec=1m` on the BCM2835 timer, so a stall that starves PID 1's kick for
+         60 s reboots the host **with no shutdown record**. mmc hangs have been reported at **> 120 s**. That makes the
+         watchdog a candidate for MadHat's unexplained 13:01Z reboot [A, unproven]. ⚠ **And the persistent journal makes
+         this coupling tighter, not looser:** journald now fsyncs to the same congested card, and PID 1 logs through
+         journald. Either the watchdog timeout sits above the worst measured SD stall with margin, or the storage fix
+         comes first. Keep the watchdog itself: it is the only recovery from a true hang. *Done on MadHat and NewHat 2026-10-29 (Bob's go):* `journald.conf.d/persistent.conf` with Storage=persistent,
          SystemMaxUse=200M and SystemKeepFree=2G overrides RPi OS's `40-rpi-volatile-storage.conf`. The HAT image ships
          it. A pstore/ramoops console on the Pi is worth a look for kernel panics [A].
      - **Node memory (added 2026-10-29, from the lead's NewHat overnight) [M event; cause A, strongly supported]:**
@@ -1016,8 +1023,13 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
              - The persistent journal is ~8 MB since its first flush: not a contributor at this resolution. A one-day
                check is pending.
              - The TM2 path is clean on both hosts: MadHat sample age ≤ 64 ms; NewHat ≤ 1.056 s, the known late regime.
-             - So the same spool load costs MadHat ~7× NewHat's worst write wait. The two **cards** may differ (model, or
-               wear after weeks at ~100 GB/day) [A]; compare their make, model and age.
+             - So the same spool load costs MadHat ~7× NewHat's worst write wait. ~~The two **cards** may differ (model,
+               or wear after weeks at ~100 GB/day) [A]; compare their make, model and age.~~ *Read the same day (the lead)
+               [M]:* **the same part.** Both are SanDisk SB32G (manfid 0x03, oemid 'SD'), dated 03/2020. SD exposes no
+               wear counter. What differs is **fill** (MadHat 74 %, NewHat 51 %), MadHat's extra arms and second radio,
+               and unreadable wear. A 74 %-full card doing garbage collection is enough to explain it, so "worn" needs a
+               card-swap test before anyone says it. Design note: **keep the spool's filesystem well below full**,
+               because SD write latency degrades with fill, not just with rate [A, consistent with this pair].
              - **The hung-task rule is the next proxy to check.** The guard stopped MadHat's contobs at 13:34Z on an
                mmc_rescan hang whose onset fell inside the segment. But mmc_rescan hangs recur under the spool alone
                (10-16/17, 10-29 03:37Z), so being inside a segment is not causation when stalls are continual. Apply the
