@@ -504,6 +504,21 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
    That uses both EXTTS channels (SDP2 = GNSS, SDP3 = readback). Bob's clock-to-clock cross-connect takes SDP3 back
    through a 0 Ω option, so the two uses are exclusive per build [D].
 6. **GNSS on a UART, not USB.**
+   *Field evidence, 2026-10-29 (the lead) [M]: radio lease handovers punch holes in EXTINT while LOCKED.*
+   - **NewHat** (EVK-F9T over USB): 5.7 s (03:36:13–18Z), 1 s after a contobs segment started at 03:36:12Z; and 6.1 s
+     (03:37:58–38:04Z), at that segment's kill.
+   - **MadHat:** 2.6 s at 04:02:58Z, 1 s after its 04:02:57Z segment start. It showed no gap at three other starts or
+     ends since 10-28 21:00Z.
+   - All of these are under bbgld's ~10.5 s HOLDOVER trip, and none is SD-related; it is a timing-path effect of the
+     handover itself.
+   - **Two candidate mechanisms [A]:** (i) bbgld's worker teardown and reopen blocking the TM2 reader; (ii) USB bus
+     contention while a dongle closes or opens, stalling a **USB-attached** GNSS receiver's TIM-TM2 stream.
+   - **How to separate them [D]:** run N handovers, with no SD load, against tm2raw. If the *raw frames' arrival
+     times* gap too, it is the transport (ii). If raw frames arrive continuously while bbgld's rows gap, it is bbgld
+     (i).
+   - **For the HAT:** (ii) is exactly what this item's UART decision removes. The receiver is not on the same USB root
+     as the dongles, so a dongle open or close cannot stall TIM-TM2. (i) is software, and the UART does not help it; it
+     goes on bbgld's queued list (the radio handover must not share a lock or thread with the TM2 reader).
    ⚠ **Requirement added 2026-10-09: EXTINT gets its own clean, monotonic edge, isolated from the injector**
    (`docs/measurements/2026-10-08-f9t-tm2-tow-short-900ms.md`, last sections).
    - **What was measured on NewHat's bench wiring.** There, i210 SDP0 drives the ZED-F9T's EXTINT **and** the
