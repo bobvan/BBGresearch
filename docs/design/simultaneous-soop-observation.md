@@ -1,0 +1,138 @@
+# Simultaneous SoOP observation: what time-multiplexing costs, and what a wider receiver would buy
+
+**Status:** PROPOSAL, 2026-10-29 (the lead, from Bob's question the same day). Nothing here is measured yet. Marks:
+**[M]** measured, **[D]** derived, **[A]** assumed or from a vendor/community source, to be verified. Co-owners proposed:
+**Survey** (the SoOP ensemble and what it observes) and **Caleb** (the X310 and receiver calibration). Hardy for the Pluto
+hardware path. Target: a future paper on the BBG architecture, not the Dec 1 PTTI papers.
+
+## 1. The question
+
+An RTL-SDR passes ~2 MHz, so a BBG clock today observes its SoOP ensemble **one channel at a time**. contobs rotates one
+dongle through an HF comb epoch and three ATSC 1.0 channels (ch19, 24 and 33), and each SigClock is revisited about
+every 30 s. **How would the clock's error change if it could observe 2, 3 or more 6 MHz channels at once, continuously?**
+
+## 2. Why it might matter a lot [D]
+
+`docs/design/oscillator-need-and-the-soop-floor.md` models a clock in a GNSS outage as a trade between the SoOP noise
+averaged over τ and the oscillator's walk over the same τ:
+
+```
+E(σ_y) ≈ min over τ ≥ T0 of  sqrt( TDEV_cv(τ)² + (σ_y·τ)² )
+```
+
+On today's NIC crystals (σ_y ≈ 1e-8) the clock is **oscillator-limited**, E ≈ σ_y·T0, which comes to **240–330 ns at
+T0 = 30 s**. The common-view SoOP floor itself is **15–17 ns TDEV** [M]. T0 is the revisit interval, and **multiplexing
+is what sets it.** Continuous observation drives T0 from ~30 s down to the observable's own interval (a PN511 field every
+24.2 ms; a pilot carrier tracked continuously). That moves the clock from oscillator-limited to floor-limited **on the
+same crystal**.
+
+The claim worth testing is **"bandwidth substitutes for oscillator stability."** It bears directly on the charter's
+TCXO-adequate / OCXO-non-goal position.
+
+Three effects are folded together, and the experiment has to separate them:
+
+1. **Duty cycle and T0:** continuous versus a 30 s revisit.
+2. **Simultaneity:** with all channels captured at the same instant, the receiver's clock error is common-mode, so
+   SigClock − SigClock differences are measured directly. That is Survey's common-reference question, answered at
+   every instant instead of across sessions.
+3. **The session's shared error:** today one session's three channels share its HF comb epoch-fit error (~150 ns
+   `shared_sd`, measured). A receiver with PPS-referenced timestamps needs no per-session epoch fit.
+
+And one question the data answers whichever way it falls: **is the 15–17 ns floor a property of the signals, or of our
+multiplexed receiver?** If continuous simultaneous observation lowers it, part of the floor was ours.
+
+## 3. The experiment that isolates multiplexing: one recording, two schedules
+
+Record continuously on the X310, then **subsample that same recording on contobs's actual schedule** (its dwell lengths,
+its order, its retune gaps) to reproduce what a time-multiplexed receiver would have seen. Same antenna, same hour, same
+receiver: **the only difference between the two results is the multiplexing.** That is the comparison effect 1 needs,
+and it costs no second capture.
+
+- **Receiver class (optional third arm):** a dongle running contobs alongside, on a splitter from the same antenna.
+  Comparing it with the subsampled X310 record isolates the receiver (dongle + comb vs the X310's disciplined clock).
+- **Metrics:**
+  - per-SigClock TDEV(τ);
+  - the N-channel ensemble TDEV(τ);
+  - SigClock − SigClock difference TDEV, for simultaneity;
+  - the holdover error E from §2, computed from each schedule's own data, not from the model.
+- **Common view** needs a second continuous receiver at another site. Until there is one, compare against NewHat's
+  dongle in common view (multiplexed); that is the honest limit of a one-X310 experiment.
+- **Pre-register** the subsampling schedule and the metrics before reading the continuous record, as Survey does for
+  her airband runs.
+
+## 4. What the X310 can do [M from the record, A where marked]
+
+- Two WBX-120 daughterboards (Radio#0 and #1) on one clock, 25–2200 MHz. One UHD session can stream both; two
+  *processes* on the two boards collide (Caleb, 2026-09-24).
+- **MadHat's on-board Ethernet (`macb`) is safe to 12.5 MS/s; 25 MS/s kills the link** (`madhat-nic-rate-limit`). So on
+  MadHat: 2 × 6.25 MS/s, **one 6 MHz channel per board: two non-contiguous channels**, e.g. ch19 and ch24.
+- **Three or more channels need a 10 GbE host.** The HG image puts SFP1 at 10 GbE, and each board could then pass a span
+  holding several adjacent channels [A: WBX-120 analog bandwidth and the stock FPGA's DDC count to be checked]. A Pi 5
+  cannot do this; which host could is Bob's call.
+- **Prerequisites before any capture:**
+  - The X310 is back on the link (it is currently off it).
+  - Clock and time source are the GNSSDO+, **and `set_time_next_pps` is called**. On 09-24 `t0_secs` was device uptime,
+    not GPS (CLAUDE.md row).
+  - The `usrp` radiolock is held.
+- **Data volume:** 2 × 6.25 MS/s sc16 ≈ 50 MB/s, which can't be stored (Bob's rule: stream, keep only what we process).
+  Process as we go, keeping only two things:
+  - the pilot, narrowband (kHz);
+  - short windows around each PN511 field sync (511 symbols every 24.2 ms, ~1 % of samples).
+
+## 5. The deployable path: Pluto-class receivers (Bob's follow-up)
+
+An X310 per site is out of reach for a self-funded network. An ADALM-Pluto or a clone is not. What it offers, from vendor
+and community sources [A, to verify on hardware]:
+
+| | ADALM-Pluto (stock) | relevance |
+|---|---|---|
+| RF chip | AD9363 | |
+| tuning range | **325 MHz – 3.8 GHz** rated; the widely used AD9364-mode firmware setting reaches **~70 MHz – 6 GHz with no performance guarantee** | **UHF ATSC (ch14–36): yes, in spec.** VHF-high ATSC (174–216 MHz) and FM (88–108): only in the unguaranteed extended range. VHF-low (54–88 MHz): no |
+| RF bandwidth | **20 MHz** (56 MHz reported with the same modification) | three adjacent 6 MHz channels in one window, ~9 at 56 MHz; both RX inputs share ONE LO, so one window per unit |
+| host link | **USB 2.0, ~4–5 MS/s sustained** | **the binding limit**: less than one 6 MHz channel continuous at 16 bits |
+| FPGA / CPU | **Zynq-7010** (FPGA + dual Cortex-A9 running Linux) | the stock HDL already instantiates an `rx_fir_decimator` in the RX path (`hdl/projects/pluto/system_bd.tcl`). Custom HDL is feasible; the 7010 is small, so budget DSP slices before promising a correlator |
+| reference | 40 MHz crystal, ~25 ppm, no TCXO in the stock unit | our watermark (comb + PPS) does not need a reference input: the harmonic-fit slope measures the receiver's clock, as it does on the dongles. A clone with a 10 MHz/PPS input would be a bonus, not a requirement |
+| clones | e.g. "Pluto+": Zynq-7010, gigabit Ethernet (~10 MS/s reported), 2T2R, microSD boot; some clone listings claim a 10 MHz/PPS input | Ethernet doubles the link but still doesn't carry 18 MHz of raw IQ |
+
+**So the Pluto's limit is the link, not the RF, and its FPGA is exactly the fix.** On-board processing reduces three
+adjacent channels to their pilots plus gated PN511 windows, which is well under 1 MS/s equivalent. Two levels:
+
+1. **ARM-side gating:** the A9s pick the field-sync windows from a decimated stream. This is cheap to try, but the A9 is
+   roughly an order of magnitude slower than a Pi 5 core [A], and the pn511 arm is FFT-heavy, so it likely can't
+   correlate in real time.
+2. **FPGA channelizer + gate:** per-channel DDC and decimation, plus a field-sync window gate. The gate's timing comes
+   from a coarse lock the host hands down. This is a real HDL project, which makes it a Hardy-plus-Bob decision.
+
+**The contiguity question (Survey):** a 20 MHz window helps only if ≥ 2 usable PN511 or pilot channels fall inside it.
+Chicago's channels in use (19, 24, 33) are not adjacent. Survey's ledger can answer how many usable channels sit within
+any 20 MHz (or 56 MHz) window from FoB0 and from FoB1.
+
+**The cheapest simultaneity of all:** two dongles per node (~$80) give two channels at once, each at 2 MHz, which
+contobs already shows is enough for PN511 at reduced SNR. That's two-at-once, not N-at-once, but it costs nothing new to
+try. Hardy's `hardy/two-dongles` branch is relevant.
+
+## 6. Proposed order
+
+1. **Survey:** a contiguity census from the ledger (usable channels per 20 MHz / 56 MHz window, at both sites). It is
+   desk work and decides whether the Pluto window is worth anything here.
+2. **Caleb:** X310 prerequisites: back on the link, GNSSDO+ clock and time, `set_time_next_pps`, and a 10-minute
+   two-board test at 2 × 6.25 MS/s on MadHat, logging overflow and loss.
+3. **The lead + Survey:** the pre-registered continuous / subsampled experiment (§3) on two channels, a few hours.
+4. **Decision gate:** if subsampling costs ≥ 2× in E or in ensemble TDEV, scope a Pluto-class node (Hardy), starting
+   with ARM-side gating on one unit. If not, the multiplexed design stands and the result is publishable as a negative
+   with its bound.
+
+## Sources
+
+- ADALM-Pluto: AD9363 range, 20 MHz bandwidth, Zynq-7010, ~25 ppm, the extended-range modification.
+  - [RigPix](https://rigpix.com/rfboards/adalm_pluto.htm)
+  - [ADI AD9363](https://www.analog.com/en/products/ad9363.html)
+- The ~4–5 MS/s continuous USB 2.0 limit: [GNU Radio wiki, PlutoSDR Sink](https://wiki.gnuradio.org/index.php/PlutoSDR_Sink).
+- The RX FIR decimator in the stock HDL:
+  [`projects/pluto/system_bd.tcl`](https://github.com/analogdevicesinc/hdl/blob/main/projects/pluto/system_bd.tcl) and
+  [the Pluto HDL project](https://analogdevicesinc.github.io/hdl/projects/pluto/index.html).
+- Pluto-architecture boards with gigabit Ethernet (~10 MS/s) and 10 MHz/PPS claims, all seller and forum sources,
+  unverified:
+  - [hamradio.my](https://hamradio.my/?p=11900)
+  - [sdr-radio.com LibreSDR](https://sdr-radio.com/libresdr)
+  - [RadioReference forum](https://forums.radioreference.com/threads/substituting-a-microphase-antsdr-e200-for-an-analog-devices-pluto.492331/latest)
