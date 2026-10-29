@@ -850,8 +850,16 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
        no comb, and bbgld was STARTING with no EXTINT edges. MadHat has **no bbg-startup service, so nothing re-arms
        after a boot**, and **no persistent journal, so the unexplained reboot left no trace**. The node image therefore:
        - runs `establish()` (both pins, both DSAs, the comb gate ON) from a boot service ahead of bbgld (RULE 2);
+         *Why it is not optional (the lead, 2026-10-29) [M]:* booting with pins at NONE is a **deadlock**. No PPS on
+         SDP0 means no EXTINT edge, so no TIM-TM2, so nothing to step the PHC from, so nothing ever arms the pins. MadHat
+         sat in STARTING until a human ran bbg-startup at 13:20Z. Now enabled there: PHC to TAI, both PEROUTs armed,
+         TM2 fine step, LOCKED 13:20:54Z, comb proven from the RF. Better still, **bbgld establishes the pins itself in
+         STARTING**: coarse PHC from REALTIME, arm, then fine-step from TM2. Then no node depends on a separate unit
+         having been installed [D].
        - keeps a **persistent, size-capped journal** (`Storage=persistent`, `SystemMaxUse=`), so a reboot or a freeze
-         leaves its evidence. A pstore/ramoops console on the Pi is worth a look for kernel panics [A].
+         leaves its evidence. *Done on MadHat and NewHat 2026-10-29 (Bob's go):* `journald.conf.d/persistent.conf` with Storage=persistent,
+         SystemMaxUse=200M and SystemKeepFree=2G overrides RPi OS's `40-rpi-volatile-storage.conf`. The HAT image ships
+         it. A pstore/ramoops console on the Pi is worth a look for kernel panics [A].
      - **Node memory (added 2026-10-29, from the lead's NewHat overnight) [M event; cause A, strongly supported]:**
        - **The event:** at 05:11:45Z the whole NewHat host froze for ~31 s, 64 min into a contobs segment.
          - EXTINT went 31.1 s without a sample, LOCKED → LOCKED, with **no mode change logged**: bbgld's executive was
