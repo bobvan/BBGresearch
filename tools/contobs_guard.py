@@ -95,6 +95,7 @@ def score_minute(ext, last, now, newest):
     return ext, last, max(gaps, default=None), tail_gap, gaps, len(t), ev
 
 
+DISK_QUEUE_CAP = 20000                                               # bbgld DiskWriter(maxsize=20000)
 LEASE_MODES = ("LOCKED", "CALIBRATING")                             # bbgld grants leases only in these (bbgld executive)
 
 
@@ -130,8 +131,19 @@ def decide(row, state, a):
     empty = row.get("rows") == 0 and (live is None or live >= a.gap_stop_s)   # an empty csv minute under a LIVE stream is lag
     state["empty_run"] = state.get("empty_run", 0) + 1 if empty else 0
     if state["empty_run"] >= a.empty_minutes: return f"no EXTINT rows for {state['empty_run']} consecutive minutes (dead EXTINT)"
+    # DIRECT DiskWriter bound (Hardy, 2026-10-29): stop BEFORE bbgld drops a log line -- queue past half its capacity, or its
+    # slowest write RISING past the bound (bbgld reports a running high-water mark, so only a new maximum counts).
+    q = row.get("disk_queue")
+    if q is not None and q >= a.queue_stop_frac * DISK_QUEUE_CAP:
+        return f"bbgld DiskWriter queue {q} >= {a.queue_stop_frac:.0%} of {DISK_QUEUE_CAP} (log lines about to be dropped)"
+    sl, prev_sl = row.get("disk_slowest_s"), state.get("slowest")
+    if sl is not None: state["slowest"] = sl
+    if sl is not None and sl >= a.slowest_stop_s and (prev_sl is None or sl > prev_sl):
+        return f"bbgld DiskWriter slowest write rose to {sl:.1f} s >= {a.slowest_stop_s:.0f}"
+    # WRITEBACK: log-only by default (Hardy): it was a PROXY for contobs reaching the discipline path, and it fired on 10-28
+    # 23:55Z while that path measured healthy (EXTINT continuous, 0 drops).  --writeback-rule stop restores the old rule.
     state["wb_run"] = state.get("wb_run", 0) + 1 if row["Writeback_kB"] > a.wb_stop_kb else 0
-    if state["wb_run"] >= a.wb_minutes: return f"Writeback > {a.wb_stop_kb} kB for {state['wb_run']} min"
+    if a.writeback_rule == "stop" and state["wb_run"] >= a.wb_minutes: return f"Writeback > {a.wb_stop_kb} kB for {state['wb_run']} min"
     if row.get("hung_new"): return f"{row['hung_new']} new hung-task line(s) in dmesg"
     return None
 
@@ -170,7 +182,8 @@ def main(a):
 
 
 def _selftest():
-    a = argparse.Namespace(gap_stop_s=30.0, wb_stop_kb=10240, wb_minutes=5, empty_minutes=2)
+    a = argparse.Namespace(gap_stop_s=30.0, wb_stop_kb=10240, wb_minutes=5, empty_minutes=2, writeback_rule="stop",
+                           queue_stop_frac=0.5, slowest_stop_s=120.0)
     base = {"Writeback_kB": 0, "max_gap_s": 3.0, "tail_gap_s": 0.5, "rows": 120, "hung_new": 0}
     assert decide(dict(base), {}, a) is None
     assert "gap" in decide(dict(base, max_gap_s=31.0), {}, a)
@@ -242,6 +255,16 @@ def _selftest():
     assert v is None and st["gap_skipped"] == 1, v
     st = {"prev_mode": "LOCKED"}; v = decide(dict(base, max_gap_s=40.0, live_age_s=0.5, state_age_s=0.2, mode="LOCKED"), st, a)
     assert v and "EXTINT gap 40.0" in v, v
+    # (9) DiskWriter bound + writeback log-only, FIRED: queue 10,000 (50 %) stops; 9,999 does not; slowest RISING 105 -> 121 s
+    # stops, a steady 121 s (the same high-water) does not; with --writeback-rule log, 6 minutes of 20 MB Writeback do not stop
+    assert "DiskWriter queue 10000" in decide(dict(base, disk_queue=10000), {}, a)
+    assert decide(dict(base, disk_queue=9999), {}, a) is None
+    st = {"slowest": 105.0}; v = decide(dict(base, disk_slowest_s=121.0), st, a); assert v and "rose to 121.0" in v, v
+    st = {"slowest": 121.0}; assert decide(dict(base, disk_slowest_s=121.0), st, a) is None
+    alog = argparse.Namespace(**{**vars(a), "writeback_rule": "log"}); st = {}
+    assert [decide(dict(base, Writeback_kB=20000), st, alog) for _ in range(6)] == [None] * 6 and st["wb_run"] == 6
+    print("selftest OK -- DiskWriter: queue at 50 % of 20000 stops, slowest write rising past 120 s stops (a steady high-water "
+          "does not); writeback is log-only by default (6 min at 20 MB: no stop)")
     print("selftest OK -- recovery minute: a 200 s interior gap right after HOLDOVER (now LOCKED, live 0.5 s) does not stop; "
           "a 40 s gap in steady LOCKED still does")
     print("selftest OK -- mode gate: 5 HOLDOVER minutes at a 200 s EXTINT age (contobs revoked) never stop; the LOCKED->HOLDOVER "
@@ -263,5 +286,7 @@ if __name__ == "__main__":
     ap.add_argument("--wb-minutes", type=int, default=5); ap.add_argument("--selftest", action="store_true")
     ap.add_argument("--empty-minutes", type=int, default=2)
     ap.add_argument("--bbgld-port", type=int, default=8787)              # bbgld's web UI, for the live EXTINT age
+    ap.add_argument("--writeback-rule", choices=("log", "stop"), default="log")
+    ap.add_argument("--queue-stop-frac", type=float, default=0.5); ap.add_argument("--slowest-stop-s", type=float, default=120.0)
     a = ap.parse_args()
     _selftest() if a.selftest else main(a)
