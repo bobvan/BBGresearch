@@ -72,7 +72,7 @@ def bbgld_live(port, timeout=5.0):
         fetch_t = time.time()                                            # at RECEIPT (Hardy): HTTP latency counts against bbgld
         L = d.get("loop", {})
         return {**{k: L.get(k) for k in ("extint_age_s", "disk_queue", "disk_dropped", "disk_slowest_s")}, "state_t": d.get("t"),
-                "fetch_t": fetch_t}
+                "fetch_t": fetch_t, "mode": (d.get("mode") or {}).get("name")}
     except Exception:
         return None
 
@@ -95,12 +95,25 @@ def score_minute(ext, last, now, newest):
     return ext, last, max(gaps, default=None), tail_gap, gaps, len(t), ev
 
 
+LEASE_MODES = ("LOCKED", "CALIBRATING")                             # bbgld grants leases only in these (bbgld executive)
+
+
 def decide(row, state, a):
     """The stop rule, pure, so the selftest can fire each branch.  Returns a reason or None."""
     dd = row.get("disk_dropped"); prev = state.get("dropped")
     if dd is not None: state["dropped"] = dd
     if dd is not None and prev is not None and dd > prev:                # a DECREASE is a bbgld restart (counter reset), not a rise
         return f"contobs write load cost bbgld {dd - prev} log line(s) (DiskWriter dropped {prev} -> {dd})"
+    # MODE GATE (2026-10-29, the lead): EXTINT rules apply only when contobs COULD be the cause, i.e. bbgld was in a lease
+    # mode (LOCKED/CALIBRATING) this minute or the previous one.  Outside them bbgld has REVOKED contobs's lease: contobs is
+    # not writing, so an EXTINT loss there is not its doing (NewHat's TP1 stray cycle ran 10-26..28 with contobs stopped).
+    # Unknown mode (bbgld unreachable / older API) keeps every rule.  The disk-drop rule above is not gated.
+    mode, prev_mode = row.get("mode"), state.get("prev_mode")
+    state["prev_mode"] = mode
+    if mode is not None and mode not in LEASE_MODES and (prev_mode is None or prev_mode not in LEASE_MODES):
+        state["tail_run"] = 0; state["empty_run"] = 0
+        state["skipped"] = state.get("skipped", 0) + 1
+        return None
     if row["max_gap_s"] is not None and row["max_gap_s"] >= a.gap_stop_s: return f"EXTINT gap {row['max_gap_s']:.1f} s >= {a.gap_stop_s}"
     live = row.get("live_age_s")                                         # bbgld's in-memory EXTINT age; None = unreachable
     sa = row.get("state_age_s")                                          # age of bbgld's state snapshot: a FROZEN tick thread
@@ -139,7 +152,7 @@ def main(a):
                "tail_gap_s": round(tg, 2) if tg is not None else None,
                "live_age_s": round(lv["extint_age_s"], 2) if lv.get("extint_age_s") is not None else None,
                "state_age_s": round(lv["fetch_t"] - lv["state_t"], 2) if lv.get("state_t") is not None else None,
-               "score_s": round(time.monotonic() - m0, 2),                # scoring + dmesg + fetch duration (monotonic)
+               "score_s": round(time.monotonic() - m0, 2), "mode": lv.get("mode"),                # scoring + dmesg + fetch duration (monotonic)
                "disk_queue": lv.get("disk_queue"), "disk_dropped": lv.get("disk_dropped"), "disk_slowest_s": lv.get("disk_slowest_s"),
                "gaps_gt2p5": sum(1 for g in gaps if g > 2.5), "rows": nrows, "hung_new": hn}
         if row["state_age_s"] is not None and row["state_age_s"] < -1.0:   # impossible after the receipt fix, barring a clock step
@@ -210,6 +223,18 @@ def _selftest():
     v = decide(dict(base, disk_dropped=3, max_gap_s=40.0), st, a); assert v and "cost bbgld 3 log line" in v, v
     st = {"dropped": 7}; assert decide(dict(base, disk_dropped=0), st, a) is None and st["dropped"] == 0
     st = {"dropped": 2}; assert decide(dict(base, disk_dropped=2), st, a) is None
+    # (7) MODE GATE, FIRED: NewHat in HOLDOVER for minutes with live age 200 s (TP1 strays, contobs revoked) -> NO stop;
+    # the TRANSITION minute (prev LOCKED, now HOLDOVER) still applies the rules; unknown mode keeps them; drops are never gated.
+    st = {}; v = [decide(dict(base, live_age_s=200.0, state_age_s=0.3, mode="HOLDOVER", rows=0, tail_gap_s=200.0), st, a) for _ in range(5)]
+    assert v == [None] * 5 and st["skipped"] == 5, v
+    st = {"prev_mode": "LOCKED"}; v = decide(dict(base, live_age_s=95.0, state_age_s=0.3, mode="HOLDOVER"), st, a)
+    assert v and "live EXTINT age 95.3" in v, v                                   # contobs was running: the rule applies
+    assert "live EXTINT age 95.3" in decide(dict(base, live_age_s=95.0, state_age_s=0.3, mode=None), {}, a)   # unknown: applies
+    st = {"dropped": 0}; v = decide(dict(base, disk_dropped=4, mode="HOLDOVER"), st, a); assert v and "cost bbgld 4" in v, v
+    st = {}; v = [decide(dict(base, live_age_s=40.0, state_age_s=0.3, mode="LOCKED"), st, a) for _ in range(2)]
+    assert v[0] is None and "on 2" in v[1], v                                      # LOCKED: unchanged behavior
+    print("selftest OK -- mode gate: 5 HOLDOVER minutes at a 200 s EXTINT age (contobs revoked) never stop; the LOCKED->HOLDOVER "
+          "transition minute still stops at 95 s; unknown mode keeps the rules; DiskWriter drops stop in any mode")
     print("selftest OK -- frozen tick: a 0.8 s live age on a 200 s-old snapshot stops ('bbgld tick frozen'); a DiskWriter "
           "drop RISE stops and names the lost lines, a decrease (bbgld restart) or a steady count does not")
     print("selftest OK -- live age: a 90 s csv lag under a 0.8 s live age never stops (the 10-28 false STOP), nor does an "
