@@ -1,7 +1,15 @@
 # Processing latency: thresholds, monitoring and response for bbgld, bbgad and bbgnd
 
-**Status:** PLAN, 2026-10-29 (the lead, from Bob's framing the same morning). Nothing here is built yet. Marks: **[M]**
-measured, **[D]** derived, **[A]** assumed and to be measured.
+**Status:** ADOPTED by Bob 2026-10-29 (decisions 1, 2, 3 and 6 below; 5 on HOLD; 4 deferred). Step 1 is BUILT on
+`feature/latency-instrumentation`, in review, not deployed. Marks: **[M]** measured, **[D]** derived, **[A]** assumed
+and to be measured.
+
+**DESIGN PRINCIPLE (Bob, 2026-10-29): every code path that handles a timestamped stream checks its own latency.** It
+applies whether the stream carries its own timestamp (TIM-TM2's edge time, NTP's sample time, an arm's `t_obs`, a peer's
+heartbeat) or we stamp it at first touch (`recv_mono` at the read). It applies whatever the source of the delay: user-mode
+scheduling, kernel threads, or network congestion outside the box. Only the path itself sees all three. **The stall
+detector is a supplement and never the only latency observation**, because a stall that hits one reader (a USB transport
+pause, a congested link, a blocked socket) leaves every other thread on time and the detector silent.
 
 ## 1. Why now
 
@@ -108,17 +116,38 @@ place; bbgld steering, or staying LOCKED, through a 31 s freeze was the opposite
 
 ## 5. The plan
 
-**Step 1: instrument. No behavior change.** Owner: the lead. Target: by Nov 6.
-- Stamp every input with `time.monotonic()` at the read syscall (`recv_mono`), plus `queue_remains`, in bbgld's TIM-TM2
-  and EXTINT readers, the bbgad socket, and bbgnd's peer reader.
-- Export per-path latency as **log-binned histograms**, not only maxima (a high-water mark hides a regime of repeated
-  stalls below it; Hardy), in `/api/state`, the heartbeat, and a once-a-minute row in a latency log.
-- Add the **stall detector** (monotonic tick gap), logging only for now.
+**Step 1: instrument. No behavior change.** Owner: the lead. BUILT 2026-10-29 on `feature/latency-instrumentation`.
+- `src/bbg/latency.py`: per-path log2 histograms (1 ms to ~1048 s; under, over and negative counted apart), the plan's
+  provisional WARN/SHED **counted only** (rate-limited log at the 1st/10th/100th/every 1000th), a minute roll, gauges, and
+  the **StallDetector** (0.25 s monotonic wake; it records the excess, and also counts **CLOCK_REALTIME steps** against
+  MONOTONIC, because every two-clock age below is corrupted by exactly that). Fired selftest, plus a compliant case that
+  must pass silently.
+- bbgld paths, each recording its own age (the principle above):
+
+  | path | name | clock |
+  |---|---|---|
+  | TIM-TM2 sample age | `tm2_sample_age` | GPS edge vs REALTIME read |
+  | TM2 reader gap, excess over 1 s | `tm2_read_gap_excess` | mono; spans reopens, so a handover pause is seen by the reader itself |
+  | tty bytes pending after the read (`queue_remains` as a count) | `tm2_backlog_bytes` | `tm2_stream` now yields `recv_mono` and the FIONREAD count |
+  | read to `on_extint` done | `extint_proc` | mono |
+  | executive tick gap excess, and its work | `tick_excess`, `tick_work` | mono |
+  | arm observation: capture to send / socket and reader / whole pipeline | `arm:<arm>:proc`, `obs:<observer>:transit`, `arm:<arm>:age` | REALTIME, from the arm's `t_obs` and `t` |
+  | capture end to bbgld's read of the worker's report | `radio:<name>:report` | REALTIME |
+  | DiskWriter enqueue to write, and write duration | `disk_wait`, `disk_write` | mono |
+  | an arm's own first-touch paths, reported in its health message as `"lat": {path: age_s}` | `<observer>:<path>` | the arm's |
+
+- Exported in `/api/state` (`latency`, refreshed once a minute) and as one JSONL row a minute (`latency-<UTC>.jsonl`
+  beside the dense EXTINT log), written through the DiskWriter.
+- **Wedge alarm (added from the 10-29 NANO1 wedge):** a rising worker reopen count is now LOGGED (1st/10th/100th/every
+  1000th) and raises a bbgld-owned health key `radio:<name>:wedge`. NANO1 accrued 3,701 reopens over six hours with neither.
+- **Not yet:** the arms' own `lat` reports (pn511's capture age at processing start, extts's event age, ntp's sample
+  age), bbgnd's peer reader, the heartbeat field, and `queue_remains` on the bbgad socket (its reader is a buffered file,
+  so FIONREAD undercounts; it needs a raw-socket reader). These are step 1b.
 - This changes bbgld, so it needs review and Bob's deploy go.
 
 **Step 2: measure. Two weeks, both hosts.** Owner: the lead; Hardy for the hardware side.
 - Natural load, plus an A/B with contobs running and stopped.
-- Deliberate stress tests, each scoped with Bob first (Hardy's refinements):
+- Deliberate stress tests, DEFERRED by Bob 2026-10-29, each scoped with him first (Hardy's refinements):
   - **S1, memory:** boot MadHat with `mem=2G` on the kernel cmdline. That reproduces NewHat's 2 GB budget on the bench,
     without risking FoB1 (remote, Wi-Fi only). It's the same reboot as enabling the memory cgroup, so batch them.
     (Allocating ~6 GB on MadHat's 8 GB would not reproduce a 2 GB event.)
@@ -154,9 +183,12 @@ latency, so a slow clock is visible from the network.
 1. Adopt the two-threshold shape (WARN = forensics, SHED = drop, drain and leave LOCKED), with the stall detector beside it.
 2. Adopt the queue rule: none on the control path; bounded by count and age everywhere else; drops counted by reason.
 3. Approve step 1 (instrumentation only) for build and review, with deploy on his go.
-4. Scope step 2's stress tests (which, where, when).
-5. Separately, already raised: enable the cgroup memory controller (a kernel cmdline edit plus a reboot) so `MemoryMax`
-   caps can work, and enable PSI on the HAT image. On MadHat, batch it with S1's `mem=2G` boot.
+4. Step 2's stress tests: **DEFERRED** (Bob, 2026-10-29). He likes S1 (MadHat as NewHat) and S2 (SIGSTOP), but there is a
+   lot to clear first. Step 2 starts with natural load only.
+5. **HOLD (Bob, 2026-10-29):** do not enable the cgroup memory controller. "We should be avoiding latency due to memory
+   pressure rather than inviting it": a `MemoryMax` cap makes the kernel reclaim inside the capped process, which is
+   memory-pressure latency by design. Prevention (the PN511 fix, ≥ 4 GB on the HAT, no SD swap) comes first. PSI on the HAT
+   image is unaffected (it observes, it does not cap).
 6. Confirm the loop decision: SHED keeps leases until the handover latency is fixed.
 
 **Hardware side:** HAT item 6 now carries the latency classes as requirements (Hardy, 2026-10-29):

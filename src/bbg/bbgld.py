@@ -74,6 +74,30 @@ def log(msg):
     print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()) + "  " + msg, flush=True)
 
 
+# Per-path latency (step 1 of docs/design/realtime-latency-budget.md, 2026-10-29): OBSERVE ONLY.  Every path handling a
+# timestamped stream records its own age here (Bob's principle); STALL is the supplementary whole-process view.  The
+# WARN/SHED values are the plan's provisional table and are only COUNTED -- nothing acts on them until step 4.
+import latency
+LAT = latency.Registry(logf=log)
+STALL = [None]
+LATLOG = [None]        # path of the once-a-minute latency log (JSONL), beside the dense EXTINT log
+LAT_PATHS = {          # name: (clock, warn, shed) -- the plan's §3 table
+    "tick_excess": ("mono", 0.5, 2.0),            # executive tick gap minus its 1 s period
+    "tick_work": ("mono", None, None),            # time inside tick_once
+    "tm2_sample_age": ("gps-realtime", 1.5, 3.0), # REALTIME read stamp minus the edge's own GPS time (two clocks)
+    "tm2_read_gap_excess": ("mono", 0.5, 2.0),    # gap between consecutive TM2 reads minus 1 s: the READER's own stall view
+    "tm2_backlog_bytes": ("mono", None, None),    # bytes still pending in the tty after the read that completed a TM2
+    "extint_proc": ("mono", None, None),          # read syscall to on_extint() done
+    "disk_wait": ("mono", 30.0, None),            # DiskWriter: enqueue to start of write
+    "disk_write": ("mono", 30.0, None),           # DiskWriter: one write's duration
+}
+
+
+def lat_rec(name, age):
+    clock, w, s = LAT_PATHS.get(name, ("realtime", None, None))
+    LAT.record(name, age, clock, w, s, unit="B" if name.endswith("_bytes") else "s", lo=1.0 if name.endswith("_bytes") else latency.LO_S)
+
+
 def set_loop(**kw):
     with LOCK:
         STATE["loop"].update(kw); STATE["loop"]["updated"] = time.time()
@@ -131,18 +155,20 @@ class DiskWriter:
 
     def put(self, fn):
         try:
-            self.q.put_nowait(fn)
+            self.q.put_nowait((time.monotonic(), fn))     # enqueue stamp: the queue's AGE, not just its depth
         except queue.Full:
             self.dropped += 1
 
     def _run(self):
         while True:
-            fn = self.q.get(); t0 = time.time()
+            t_enq, fn = self.q.get(); t0 = time.time(); m0 = time.monotonic()
+            lat_rec("disk_wait", m0 - t_enq)
             try:
                 fn()
             except Exception as e:
                 log(f"disk writer fault: {type(e).__name__}: {e}")
             self.slowest_s = max(self.slowest_s, time.time() - t0)
+            lat_rec("disk_write", time.monotonic() - m0)
 
 
 DISKW = [None]     # the DiskWriter, when running; selftests that leave it None write synchronously
@@ -753,6 +779,19 @@ class ObserverServer:
     def _reply(self, cid, obj):
         self.emit(obj, only=cid)
 
+    @staticmethod
+    def _lat_obs(observer, arm, t, t_obs, t_rx):
+        """An arm observation's three ages, all REALTIME on this host: `proc` = the arm's own work (t - t_obs, capture to
+        send), `transit` = the socket and our reader (t_rx - t), `age` = the whole pipeline (t_rx - t_obs).  Splitting them
+        says WHERE a late observation lost its time; the KF's acceptance (plan §3) is judged on `age`."""
+        try:
+            if t_obs is not None:
+                lat_rec(f"arm:{arm}:age", t_rx - float(t_obs))
+                if t is not None: lat_rec(f"arm:{arm}:proc", float(t) - float(t_obs))
+            if t is not None: lat_rec(f"obs:{observer}:transit", t_rx - float(t))
+        except (TypeError, ValueError):
+            pass
+
     def _serve(self, c):
         name = None
         with LOCK:
@@ -763,6 +802,7 @@ class ObserverServer:
             for line in f:
                 line = line.strip()
                 if not line: continue
+                t_rx = time.time()          # first touch of this line (after the file buffer: a read-side stall shows in transit)
                 try:
                     m = json.loads(line)
                 except ValueError:
@@ -785,6 +825,7 @@ class ObserverServer:
                     if name is None:
                         log("bbgad: observation before hello ignored"); continue
                     o = m["obs"]
+                    self._lat_obs(name, o.get("arm"), o.get("t"), o.get("t_obs"), t_rx)
                     try:
                         observe(o["arm"], float(o["z_ns"]), o.get("sigma_ns"), o.get("t"), o.get("t_obs"))
                         ob = self.observers[name]; ob["last_msg"] = time.time(); ob["n_obs"] += 1
@@ -794,6 +835,8 @@ class ObserverServer:
                     if name is None:
                         log("bbgad: observation set before hello ignored"); continue
                     o = m["obsset"]
+                    for it in (o.get("items") or []):
+                        if isinstance(it, dict): self._lat_obs(name, it.get("arm"), it.get("t"), it.get("t_obs"), t_rx)
                     try:
                         observe_joint(o["items"], float(o.get("shared_sd_ns", 0.0)))
                         ob = self.observers[name]; ob["last_msg"] = time.time(); ob["n_obs"] += len(o["items"])
@@ -803,6 +846,9 @@ class ObserverServer:
                     if name is None:
                         log("bbgad: health before hello ignored"); continue
                     h = dict(m["health"]); h["observer"] = name; h["received"] = time.time()
+                    # an arm's OWN first-touch latencies (its read paths, which only it can see): {"path": age_s}
+                    for k_lat, v_lat in (h["lat"] if isinstance(h.get("lat"), dict) else {}).items():
+                        lat_rec(f"{name}:{k_lat}", v_lat)
                     key = str(h.get("key", name))
                     with LOCK:
                         prev = HEALTH.get(key)
@@ -1161,13 +1207,35 @@ class RadioManager:
                 r["state"] = "absent"; r["last_error"] = ev.get("error"); r["absent_retry_at"] = time.time() + 60.0
                 log(f"radio {r['name']}: ABSENT ({ev.get('error')}); retry in 60 s")
             elif k == "capture":
-                self._capture_done(r, ev)
+                rec = ev.get("rec") or {}
+                if rec.get("t_end"): lat_rec(f"radio:{r['name']}:report", time.time() - float(rec["t_end"]))   # capture end -> our read
+                w0 = r["wedges"]; self._capture_done(r, ev); self._wedge_alarm(r, w0)
             elif k == "capture_seq":
-                self._seq_done(r, ev)
+                w0 = r["wedges"]; self._seq_done(r, ev); self._wedge_alarm(r, w0)
             elif k == "fault":
                 r["last_error"] = ev.get("error")
             elif k == "pong":
+                w0 = r["wedges"]
                 r["opens"] = ev.get("opens", r["opens"]); r["wedges"] = ev.get("reopens", r["wedges"])
+                self._wedge_alarm(r, w0)
+
+    def _wedge_alarm(self, r, before):
+        """A wedge (the worker's reopen count) used to be COUNTED and never said: NANO1 wedged at 05:53Z on 2026-10-29 and
+        3,701 reopens accrued for six hours with no log line and no health key.  Now: a log line at the 1st/10th/100th/every
+        1000th, and a bbgld-owned health key that reads FAIL while wedges are accruing and STALE 10 min after the last one."""
+        n = r.get("wedges") or 0
+        if not isinstance(before, int) or n <= before: return
+        now = time.time()
+        if r.get("wedge_streak_t") is None or now - r.get("wedge_last_t", 0) > 600: r["wedge_streak_t"] = now; r["wedge_streak0"] = before
+        r["wedge_last_t"] = now; streak = n - r["wedge_streak0"]
+        if any(before < m <= n for m in (1, 10, 100)) or n // 1000 > before // 1000:
+            log(f"radio {r['name']}: WEDGE -- worker reopen #{n} ({streak} in this run of wedges since "
+                f"{time.strftime('%H:%M:%SZ', time.gmtime(r['wedge_streak_t']))}); a zero-sample wedge survives reopen, a power cycle clears it")
+        # no LOCK here: we hold the manager's lock, and taking LOCK under it would invert the order publish() uses;
+        # one dict assignment is atomic.  The key reads STALE 10 min after the last wedge (its max_age_s), never OK by itself.
+        HEALTH[f"radio:{r['name']}:wedge"] = {"key": f"radio:{r['name']}:wedge", "observer": "bbgld", "ok": False,
+                                              "received": now, "max_age_s": 600,
+                                              "summary": f"{streak} reopens since {time.strftime('%H:%M:%SZ', time.gmtime(r['wedge_streak_t']))} (total {n})"}
 
     def _capture_done(self, r, ev):
         run, rec = r.get("run"), ev.get("rec", {})
@@ -2428,7 +2496,7 @@ def run_hardware(serial, kf, last, innov, snapshot, open_raw, tm2_stream,
     yields is treated as a fault -- close, log, back off, reopen (by-id path survives
     re-enumeration; /dev/ttyACMn does not).  Any exception is logged with its text, never
     swallowed, and the loop continues.  `max_restarts` exists for the selftest only."""
-    restarts = 0; fd = None
+    restarts = 0; fd = None; prev_read = None       # prev_read spans windows and reopens: a handover pause is a gap
     while True:
         try:
             fd = open_raw(serial)
@@ -2445,9 +2513,18 @@ def run_hardware(serial, kf, last, innov, snapshot, open_raw, tm2_stream,
                     if on_extint is not None:
                         lat = rest[3] if len(rest) > 3 else None
                         raw = (rest[0], rest[4], rest[5], rest[6], rest[8] if len(rest) > 8 else None) if len(rest) > 6 else None
+                        m_read = rest[9] if len(rest) > 9 else None
                         if len(rest) > 7 and TM2RAW[0] is not None:
                             _tm2raw(time.time(), rest[7])
                         on_extint(ph, acc, ok, lat, raw)     # predict() is time-driven by the ticker, not per edge
+                        # this path's OWN latency (Bob's every-path principle): sample age on the edge's embedded GPS time,
+                        # the reader's gap on monotonic, the tty backlog, and our processing time.  Observe-only.
+                        lat_rec("tm2_sample_age", lat)
+                        if m_read is not None:
+                            if prev_read is not None: lat_rec("tm2_read_gap_excess", max(0.0, (m_read - prev_read) - 1.0))
+                            prev_read = m_read; lat_rec("extint_proc", time.monotonic() - m_read)
+                        if len(rest) > 10 and rest[10] is not None:
+                            lat_rec("tm2_backlog_bytes", rest[10]); LAT.gauge("tm2_backlog_bytes", rest[10])
                     else:
                         kf.predict(1.0)
                         if ok:
@@ -2506,13 +2583,38 @@ def tick_once(last, stale_s=STALE_S, now=None, ex=None, steering=None, dt=None):
 
 
 def ticker(last, ex=None, steering=None):
-    prev = time.time()
+    prev = time.time(); m_prev = time.monotonic(); m_row = m_prev
     while True:
         try:
+            m0 = time.monotonic(); lat_rec("tick_excess", max(0.0, (m0 - m_prev) - 1.0)); m_prev = m0
             now = time.time(); tick_once(last, ex=ex, steering=steering, now=now, dt=now - prev); prev = now
+            lat_rec("tick_work", time.monotonic() - m0)
+            if m0 - m_row >= 60.0:
+                m_row = m0; latency_minute(now)
         except Exception as e:          # the heartbeat must not die quietly either
             log(f"ticker fault: {type(e).__name__}: {e}")
         time.sleep(1.0)
+
+
+def latency_minute(now):
+    """Once a minute: the latency snapshot into STATE (so /api/state and the heartbeat carry it) and one JSONL row of
+    this minute's per-path histograms to the latency log, through the DiskWriter (never a disk write on this thread)."""
+    if DISKW[0] is not None:
+        LAT.gauge("disk_queue", DISKW[0].q.qsize())
+    snap = LAT.snapshot()
+    if STALL[0] is not None:
+        snap["clock_steps"] = STALL[0].clock_steps; snap["last_clock_step_s"] = STALL[0].last_step_s
+    with LOCK:
+        STATE["latency"] = snap
+    path = LATLOG[0]
+    if path:
+        line = json.dumps(LAT.minute_row(now), separators=(",", ":")) + "\n"
+        def _w():
+            try:
+                with open(path, "a") as fh: fh.write(line)
+            except Exception as e:
+                log(f"latency log write fault: {e}"); LATLOG[0] = None
+        _disk(_w)
 
 
 PAGE = """<!doctype html><meta charset=utf-8>
@@ -2697,6 +2799,8 @@ def main():
             TM2RAW[0] = open(os.path.join(os.path.dirname(lp), time.strftime("tm2raw-%Y%m%dT%H%M%SZ.log", time.gmtime())), "a")
             TM2RAW[0].write("# unix_read_time ubx_frame_hex (every UBX-TIM-TM2 bbgld accepted as a new rising edge)  code=" + prov + "\n")
             log(f"dense EXTINT log: {lp}")
+            LATLOG[0] = os.path.join(os.path.dirname(lp), time.strftime("latency-%Y%m%dT%H%M%SZ.jsonl", time.gmtime()))
+            log(f"latency log (one row a minute, observe-only): {LATLOG[0]}")
         except Exception as e:
             log(f"dense EXTINT log NOT opened ({e})")
     # the EXTINT arm defines phase; SoOP arms arrive from bbgad daemons
@@ -2752,6 +2856,7 @@ def main():
             f"disk budget {'%.0f %%' % (a.disk_budget*100) if a.disk_budget else 'off'}")
     else:
         STATE["radios"] = load_radios()
+    STALL[0] = latency.StallDetector(LAT, period=0.25, warn=0.5, shed=2.0, logf=log).start()   # supplementary, never the only check
     obs = ObserverServer(a.sock, manager=mgr); obs.start()
     if mgr: mgr.server = obs
     threading.Thread(target=kf_loop, args=(a.serial, a.fake, ex, obs, steering, ckpt), daemon=True).start()
@@ -3726,7 +3831,8 @@ def _selftest_tm2_latency():
     body = bytes((0x0D, 0x03)) + _st.pack("<H", len(pl)) + pl
     r, w = _os.pipe(); _os.write(w, SYNC + body + _ck(body)); _os.close(w)
     got = list(tm2_stream(r, 0.5)); _os.close(r)
-    assert len(got) == 1 and len(got[0]) == 12, got
+    assert len(got) == 1 and len(got[0]) == 14, got
+    assert abs(got[0][12] - time.monotonic()) < 5 and got[0][13] == 0, got[0][12:]   # recv_mono, and nothing left pending
     assert got[0][3] == flags and got[0][7:10] == (1, wn, tow_ms), got[0]    # raw fields reach the caller unaltered
     assert bytes(got[0][10]) == SYNC + body + _ck(body), "the raw frame must be the exact bytes read"
     assert got[0][11] == 0, "fall_minus_rise from the frame's own fields (rising == falling here)"
@@ -3988,6 +4094,49 @@ def _selftest_rate_arms():
           f"{kf.rate('st'):+.1f} vs {r_end:+.1f}, bias err {err_s:+.0f} ns; upgrade keeps the bias value, widened (152 us accepted)   PASS")
 
 
+def _selftest_latency_paths():
+    """Step 1 of the latency plan, FIRED on constructed cases and passed on compliant ones (2026-10-29): the TM2 reader
+    records its own sample age, read gap and backlog; an arm observation's age splits into proc + transit; a wedge is
+    said, not just counted; the minute row reaches the latency log.  Observe-only, so nothing here may change behavior."""
+    import tempfile
+    snap0 = LAT.snapshot()["paths"]
+    def n(name, key="n"): return LAT.snapshot()["paths"].get(name, {}).get(key, 0) - snap0.get(name, {}).get(key, 0)
+    m = time.monotonic(); fr = b"x"
+    def edges(fd, secs, on_other=None):
+        yield (0, 20, True, 0xC8, 1, True, 0.040, 1, 2442, 1000, fr, 0, m, 0)          # healthy
+        yield (0, 20, True, 0xC8, 1, True, 0.041, 2, 2442, 2000, fr, 0, m + 1.0, 0)    # healthy, on cadence
+        yield (0, 20, True, 0xC8, 1, True, 3.5, 3, 2442, 3000, fr, 0, m + 5.0, 300)    # a 4 s reader stall, 300 B behind
+        raise OSError("end of constructed stream")
+    seen = []
+    run_hardware("fake", None, {}, {}, lambda: None, lambda s: None, edges, window_s=0.1, backoff_s=0.0, max_restarts=1,
+                 on_extint=lambda *a: seen.append(a))
+    assert len(seen) == 3, seen                                           # every edge still reached the caller: observe-only
+    assert n("tm2_sample_age") == 3 and n("tm2_sample_age", "n_shed") == 1 and n("tm2_sample_age", "n_warn") == 0
+    assert n("tm2_read_gap_excess") == 2 and n("tm2_read_gap_excess", "n_shed") == 1    # 0 s excess, then 4 s
+    assert n("tm2_backlog_bytes") == 3 and LAT.gauges["tm2_backlog_bytes"]["last"] == 300
+    # an arm observation: captured 40 s ago, sent 1 s ago
+    now = time.time(); ObserverServer._lat_obs("pn511", "pn511:chT", now - 1.0, now - 40.0, now)
+    P = LAT.snapshot()["paths"]
+    assert 39.9 < P["arm:pn511:chT:age"]["last"] < 40.1 and 38.9 < P["arm:pn511:chT:proc"]["last"] < 39.1
+    assert 0.9 < P["obs:pn511:transit"]["last"] < 1.1
+    ObserverServer._lat_obs("x", "x:a", None, None, now)                 # an arm sending neither stamp records nothing
+    assert "arm:x:a:age" not in LAT.snapshot()["paths"]
+    # the wedge alarm FIRES on a rising reopen count and stays silent on a flat one
+    r = {"name": "rtl-T", "wedges": 12}
+    RadioManager._wedge_alarm(None, r, 0)
+    h = HEALTH.pop("radio:rtl-T:wedge"); assert h["ok"] is False and "12 reopens" in h["summary"], h
+    RadioManager._wedge_alarm(None, r, 12); assert "radio:rtl-T:wedge" not in HEALTH
+    # the minute row reaches the log (DiskWriter absent -> synchronous) and carries this minute's histogram
+    d0 = DISKW[0]; DISKW[0] = None; old = LATLOG[0]
+    with tempfile.TemporaryDirectory() as td:
+        LATLOG[0] = os.path.join(td, "lat.jsonl"); latency_minute(time.time())
+        row = json.loads(open(LATLOG[0]).read().splitlines()[-1])
+        assert "tm2_sample_age" in row["paths"] and "latency" in STATE and "tm2_sample_age" in STATE["latency"]["paths"]
+    LATLOG[0] = old; DISKW[0] = d0
+    print("  LAT. latency step 1: TM2 age/gap/backlog recorded (1 SHED on a constructed 3.5 s sample, 0 on healthy), "
+          "arm age = proc + transit, wedge said once, minute row written   PASS")
+
+
 def _selftest():
     _selftest_shadow_kf()
     _selftest_hold_avg()
@@ -4001,6 +4150,7 @@ def _selftest():
     _selftest_retention_off_lock()
     _selftest_gain_change_restore()
     _selftest_tm2_latency()
+    _selftest_latency_paths()
     _selftest_wholeloop_slew()
     _selftest_gate_arms()
     _selftest_joint()

@@ -50,7 +50,7 @@ Usage:
   tm2servo.py <ptpdev> <serial> step            -- step once by the TM2-measured phase, verify
   tm2servo.py <ptpdev> <serial> run [secs]      -- close the loop
 """
-import collections, ctypes, os, select, struct, sys, termios, time
+import collections, ctypes, fcntl, os, select, struct, sys, termios, time
 
 # ---------------------------------------------------------------- PHC frequency control
 ADJ_FREQUENCY, ADJ_SETOFFSET, ADJ_NANO = 0x0002, 0x0100, 0x2000
@@ -227,8 +227,21 @@ def tm2_edge_unix(wnR, towMsR, towSubMsR, timeBase):
     return t - (GPS_MINUS_UTC_S if timeBase == 1 else 0)
 
 
+def _pending(fd):
+    """Bytes waiting in the kernel on fd (TIOCINQ == FIONREAD on Linux); None where unsupported."""
+    try:
+        return struct.unpack("i", fcntl.ioctl(fd, termios.FIONREAD, b"\0\0\0\0"))[0]
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
+
+
 def tm2_stream(fd, seconds, on_other=None):
-    """Yield (phase_signed_ns, accEst, ok, flags, timeBase, valid, latency_s, count, wnR, towMsR, frame, fall_minus_rise_ns) per rising edge.
+    """Yield (phase_signed_ns, accEst, ok, flags, timeBase, valid, latency_s, count, wnR, towMsR, frame, fall_minus_rise_ns,
+    recv_mono, pending_bytes) per rising edge.
+    recv_mono, pending_bytes (2026-10-29, the latency plan's step 1): time.monotonic() at the read() that completed the frame,
+    and the bytes STILL waiting in the tty right after it (FIONREAD) -- PePPAR-Fix's queue_remains as a count.  A frame
+    read from a backlog is late by construction; these say so without a second clock.  Appended, so unpackers that end in
+    *_ are unaffected.
     frame (2026-10-09): the complete raw UBX frame, for a byte-for-byte decode comparison with PePPAR-Fix (pyubx2).
 
     count, wnR, towMsR (2026-10-08, Bob): the raw edge counter and the edge's own week / ms-of-week, so a sample can be
@@ -251,7 +264,7 @@ def tm2_stream(fd, seconds, on_other=None):
     while time.time() < end:
         r, _, _ = select.select([fd], [], [], max(0.0, end - time.time()))
         if not r: break
-        buf += os.read(fd, 4096); t_read = time.time()
+        buf += os.read(fd, 4096); t_read = time.time(); m_read = time.monotonic(); pend = _pending(fd)
         while True:
             i = buf.find(SYNC)
             if i < 0 or len(buf)-i < 8: buf = buf[max(0, len(buf)-4096):]; break
@@ -293,7 +306,7 @@ def tm2_stream(fd, seconds, on_other=None):
             ok = valid and timeBase in (1, 2) and accEst <= ACC_MAX_NS
             yield ((ph - 1_000_000_000 if ph > 500_000_000 else ph), accEst,
                    ok, flags, timeBase, valid, t_read - tm2_edge_unix(wnR, towMsR, towSubMsR, timeBase), count, wnR, towMsR,
-                   SYNC + body + _ck(body), fall_minus_rise)
+                   SYNC + body + _ck(body), fall_minus_rise, m_read, pend)
 
 # ---------------------------------------------------------------- commands
 # Guarded so this file can be IMPORTED as a library.  It could not be: argv was parsed at
