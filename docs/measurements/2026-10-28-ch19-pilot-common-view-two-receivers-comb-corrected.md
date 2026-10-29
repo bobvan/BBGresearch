@@ -66,13 +66,29 @@ apart.
    step, mix_div 4), plus the RTL2832 DDC's 22-bit IF truncation of −6.4 Hz with its sign unverified. ⚠ *(Survey, the
    same day: this assumed a 3.57 MHz IF. At 2.048 MS/s osmocom's auto-bandwidth path sets **IF 1.625 MHz**, and no
    IF × sign variant reproduces the −9.06 Hz measured below. So the −34 Hz is withdrawn as a specific intercept. Every
-   variant keeps the ch19 tune intercept within ~±34 Hz, so the attribution survives only as "**≥ ~100 Hz of the −139 Hz
-   is the transmitter**" [D]. Settling the model needs the INSTALLED librtlsdr (Debian 2.0.1) and rtldirect's open
+   variant keeps the ch19 tune intercept within ~±34 Hz, so the attribution survives only as ~~"**≥ ~100 Hz of the −139 Hz
+   is the transmitter**" [D]~~ *(retracted 2026-10-29, measured below)*. Settling the model needs the INSTALLED librtlsdr (Debian 2.0.1) and rtldirect's open
    sequence read, not osmocom master. Open, and needed for no claim.)* It is shared exactly
-   by identical boards at the same fc and nominal crystal, but it is only ~¼ of the −139 Hz, **leaving ≈ −105 Hz
-   (≈ −210 ppb) that points to the transmitter**. The same arithmetic predicts **+39 Hz at ch24 and ch33**, opposite in
+   by identical boards at the same fc and nominal crystal, but it is only ~¼ of the −139 Hz, ~~**leaving ≈ −105 Hz
+   (≈ −210 ppb) that points to the transmitter**~~ *(retracted 2026-10-29)*. The same arithmetic predicts **+39 Hz at ch24 and ch33**, opposite in
    sign, which is a consistency check if anyone reduces those channels. Caveat: the rtl-sdr-blog fork's `set_pll` should
    be checked if either host runs it. Not pursued further: the offset is common-mode, so it changes no claim.
+
+   ⚠ ***MEASURED 2026-10-29 (Survey): the transmitter accounts for only −47 Hz; ≈ −92 Hz is INSTRUMENTAL.*** The X310
+   on the GNSSDO+ 10 MHz/PPS (ref_locked 5/5), WBX A RX2 on the DB8e via CM-3424 out 1, 10 MS/s, 2 s, the line +60.7 dB
+   at 0.5 Hz, reads the **ch19 pilot at −46.75 Hz (−93 ppb) from nominal**. The method checks against ch22: it reads
+   **−601.97 Hz**, against −588 Hz (X310, 08-31) and −595.55 Hz (a dongle against the comb, 09-26). So of the common
+   −139 Hz that both R820T boards read after comb correction, **≈ −92 Hz (≈ −185 ppb) is in the receiver path, common
+   to the two boards** [M, one X310 epoch against 15 h of dongle data a day earlier; this assumes ch19's own frequency
+   did not move ~90 Hz in a day, which ch22's month-scale stability makes unlikely but does not show for ch19].
+   - **The on-paper models miss it by 60–80 Hz at UHF.** They predict −13.6 Hz (IF 1.625 MHz) or −34 Hz (IF 3.57 MHz).
+     At 30.048 MHz the miss was ~3–10 Hz (point 2 below). A missing term that GROWS with frequency fits either a
+     scale-like error that the comb correction did not remove, or an intercept proportional to the LO (a PLL-reference
+     or fractional-N effect at mix_div 4). Note −185 ppb is not either board's eps, which are +573 and −546 ppb, so it
+     is not a failed scale correction of one board's own crystal.
+   - **More intercept points exist:** Survey's X310 truth for ch24 is −41.59 Hz and for ch33 −12.63 Hz. bbgld's pn511
+     arm captures both channels on both boards, so the intercept versus fc (500.8 / 530.8 / 584.8 MHz) can be measured
+     from data already taken. Open.
 
 ## Does eps track the scale the pilot sees? (added 2026-10-28, from the lead's question)
 
@@ -128,7 +144,8 @@ capture.
    arithmetic is incomplete. Candidates are the IF value the driver actually programs, or the fork's `set_pll` rounding.
    **Open**; the measured number stands either way.
 3. So T2's tuner-mode row can quote a MEASURED intercept at this tune (−9.06 Hz at 30.048 MHz on two R820T boards), and
-   the ch19 −34 Hz prediction stays [D] with a known ≥ 3 Hz modelling gap.
+   the ch19 −34 Hz prediction stays [D] with a known ≥ 3 Hz modelling gap. *(2026-10-29: at ch19 the gap is ~60–80 Hz,
+   MEASURED against the X310 (point 3 above). At UHF the intercept is NOT predicted by the r82xx/DDC arithmetic.)*
 
 ## Estimator check on identical captures (added 2026-10-29)
 
