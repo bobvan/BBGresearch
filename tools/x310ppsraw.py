@@ -18,7 +18,7 @@ WIRING THIS ASSUMES (check before running):
     DDC + (RX cable - PPS-IN cable).
   * WITH A PPS DISTRIBUTION AMP (2026-10-29: the GNSSDO+ has no spare PPS output, and a third tee branch could load the
     PPS below the X310's or the i210 SDP2's threshold, so don't do that): put BOTH legs on amp outputs (out 1 -> X310
-    PPS-IN, out 3 -> >= 30 dB pad -> WBX RX2, out 2 -> SDP2). The amp's output-to-output skew then adds:
+    PPS-IN, out 3 -> DC block -> >= 30 dB pad -> the BasicRX in slot B (B:0, its own antenna), out 2 -> SDP2). The amp's output-to-output skew then adds:
     delay = DDC + (RX cable - PPS-IN cable) + skew(out_RX - out_PPSIN).
     SWAP TEST: run twice, the second with ONLY outs 1 and 3 swapped at the amp (cables unchanged). The skew changes sign,
     so the mean is DDC + the cable difference, and half the difference is the skew. The amp's spec is then a
@@ -29,7 +29,7 @@ WHAT IT DOES:
   2. For each of --seconds seconds, and alternating the rates in --rates (A B A B ...), a TIMED single-shot capture
      starting --pre-s before the second boundary, --win-s long.
   3. Every packet is placed by its OWN timestamp (full and frac kept apart, never one double), and every error code is
-     checked. A shot with any error or hole is SAVED and flagged, never silently used.
+     checked. A shot with any error or hole, or a peak >= 0.9 of full scale ('clip'), is SAVED and flagged, never silently used.
   4. It saves one .npz per run: complex64 shots, per-shot t0 (full, frac), rate, flags, ADC peak, the device's
      clock/time source, the subdev, antenna, gain, LO, and this file's sha256.
   5. It aborts the run on the first overflow at 12.5 MS/s (the eth1/igb rate is unmeasured). It never touches the
@@ -66,6 +66,7 @@ import uhd
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from radiolock import radio
 
+CLIP = 0.9   # per-shot peak at or above this is flagged 'clip': saved, never used
 SHA = hashlib.sha256(open(__file__, "rb").read()).hexdigest()
 
 
@@ -132,6 +133,8 @@ def main():
             buf, filled, errs = capture(u, st, rr, sec - 1, 1.0 - a.pre_s, n)
             del st
             flag = "ok" if (filled.all() and not errs) else ("overflow" if "overflow" in errs else "hole" if not filled.all() else ",".join(errs))
+            # a BasicRX is a bare ADC (no attenuator; Hardy's H3): at --freq 0 this peak IS the DC-tuned clip check
+            if flag == "ok" and buf.size and float(np.max(np.abs(buf))) >= CLIP: flag = "clip"
             shots.append(buf); meta.append({"boundary_s": int(sec), "t0_full": int(sec - 1), "t0_frac": 1.0 - a.pre_s,
                                             "rate": rr, "flag": flag, "errs": errs, "adc_peak": float(np.max(np.abs(buf))) if buf.size else None})
             if flag == "overflow" and rr >= 12.5e6:
