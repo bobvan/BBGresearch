@@ -63,9 +63,10 @@ Initial values. Every one is **[A]** until step 5 measures it; the derivations a
 | path | quantity (monotonic) | WARN | SHED | basis |
 |---|---|---|---|---|
 | executive tick | gap since the previous tick (the stall detector) | 0.5 s | 3 s | tick runs at ~1 Hz; SHED stays under `STALE_S` 5 s and the 10.5 s HOLDOVER trip, so it acts first |
-| EXTINT / TIM-TM2 → servo | read time minus the edge's own time | 1.5 s | 3 s | the late regime is ~1.04 s and is NORMAL [M]; WARN sits above it |
+| EXTINT / TIM-TM2 → servo: **sample age** | read time minus the edge's own time | 1.5 s | 3 s | a **health** quantity, NOT an error budget (Caleb): acting on a 3 s-old phase error costs y·a = 15 ps at 5 ppb, and ~3° of loop phase margin at τ_L 60 s [D]. A sample this old means the HOST stalled; the late regime is ~1.04 s and is NORMAL [M], so WARN sits above it. Pairs with the latest-only rule |
+| servo: **time since the last VALID correction** | monotonic time since a correction was last applied | ½ of SHED | from the XO's measured step/ramp | the quantity that actually SPENDS the 20 ns budget (Caleb): the free run under `hold_freq` integrates Δy. From the oscillator spec, a 0.36 ppb step spends 10 ns in ~28 s [D]; a fan edge on today's i210 is faster. This is the HOLDOVER trip stated as a budget; derive it from step 2's XO data on both hosts |
 | kernel read backlog | `queue_remains` on a read; bytes pending (FIONREAD) | any backlog | backlog persisting over 2 reads | PePPAR-Fix's anchor rule |
-| arm observation → KF | `t_obs` to KF update | 10 s | 30 s | pn511 sessions are processed tens of seconds after capture by design; equals `ARM_STALE_S` |
+| arm observation → KF | `t_obs` to KF update, judged PER ARM | — | accept while `abs(y)·a ≤ σ_obs/k`, k ≈ 10, with abs(y) the KF's CURRENT frequency uncertainty (larger in HOLDOVER) | Caleb: a fixed 30 s (`ARM_STALE_S`) is the wrong unit. For pn511 (σ ≈ 150 ns) the rule allows MINUTES in any mode (60 s in HOLDOVER at 30 ppb is 1.8 ns, 1/80 σ), and the binding limit is the SigClock's own wander (~12 ppb hourly). For an ns-class arm it's seconds and tightens in HOLDOVER. ⚠ A 30 s window is close to pn511's ROUTINE processing age, so it can shed good data: check step 2's age p99 |
 | radio capture spool | oldest unprocessed capture | 60 s | 300 s | captures arrive every 30 s; a growing backlog means the arms can't keep up |
 | bbgld DiskWriter | queue depth / slowest write | 1,000 lines / 30 s | 10,000 lines (50%) | measured growth ≤ 5.4 lines/s [M]: ~31 min to SHED |
 | bbgnd peer input | observation age at bbgnd | 30 s | the correction-latency budget | GLOSSARY: ~66 s for AM, 3.2 s for FM; per observable |
@@ -85,7 +86,7 @@ of its oldest item, and counts its drops by reason.
 | EXTINT / TIM-TM2 → **servo** (control) | **no** | latest-only. On a backlog, drain the kernel queue to `EAGAIN`, keep the newest valid sample, and **steer only on a sample younger than SHED**. Older samples still go to the log, but are never acted on |
 | EXTINT → **log** (record) | yes (DiskWriter, exists) | keep everything; bounded; this is history, and durability matters more than latency |
 | IQ captures → **arms** (spool) | yes (files) | already bounded by the disk budget. When the oldest capture is past SHED, **skip** to the newest session, and log the skipped ones as skipped, not lost |
-| arm observations → **KF** | small, age-bounded | accept within the window; past SHED, drop and count. Delayed-measurement handling inside the window is a KF design question |
+| arm observations → **KF** | small, age-bounded | accept per the per-arm rule in §3; beyond it, drop and count. **Delayed-measurement handling** (Caleb): not worth it for pn511 (≤ 1/80 σ even in HOLDOVER), but worth it for any ns-class arm (a pilot carrier, a future comb-tied arm), where y·a reaches σ inside 30 s in HOLDOVER. The cheap form: a short ring of (t, state, F), with the prediction evaluated at `t_obs` from the nearest stored state; gated per arm on σ_obs, so pn511 pays nothing |
 | kernel/USB/serial buffers (not ours) | can't avoid | non-blocking read to `EAGAIN`; stamp `recv_mono` and `queue_remains` on every read; drain on start (PePPAR-Fix) |
 | network (bbgnd ← peers, NTRIP) | sockets buffer anyway | read to `EAGAIN`; judge each item by its own `t_obs`, not its arrival |
 
@@ -118,9 +119,12 @@ place; bbgld steering, or staying LOCKED, through a 31 s freeze was the opposite
 - Output: a measurement page with each path's distribution (p50, p99, p99.9, max) and every excursion's cause.
 
 **Step 3: set the thresholds from the data.** WARN goes at the healthy p99.9, so it fires rarely and always means
-something. SHED is derived from the decision it protects. For the servo: the age at which a stale correction's error
-exceeds a stated fraction of the 20 ns budget, given the measured PHC drift rate and the servo's gains. For an arm: the
-KF acceptance window. Every threshold gets its derivation written next to it.
+something. SHED is derived from the decision it protects, and the two kinds are kept apart (Caleb, 2026-10-29):
+- **Health quantities** (tick gap, sample age, backlog): SHED means "the host stalled". The basis is the healthy
+  distribution plus margin, not an error budget.
+- **Budget quantities:** the servo's **time since the last valid correction**, derived from the measured XO step/ramp
+  against the 20 ns budget; and each arm's acceptance rule `abs(y)·a ≤ σ_obs/k`.
+Every threshold gets its derivation written next to it.
 
 **Step 4: build the responses.** WARN first, then SHED, each with fired selftests on constructed stalls (a sleeping
 tick, a backlogged fd, an aged spool, a frozen state snapshot) and a predecessor-state check (RULE 2: the response must
