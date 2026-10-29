@@ -852,6 +852,13 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
          - **Hard memory caps on every observation or arm process** (systemd `MemoryMax=` per unit or cgroup). That way an
            over-budget worker is killed inside its own cgroup and never pushes the host into reclaim. `oom_score_adj`
            alone acts only at exhaustion, after the thrash has already begun.
+           ⚠ **MEASURED 2026-10-29 (the lead): on both hosts the cgroup memory controller is DISABLED.** The Raspberry Pi
+           kernel command line carries `cgroup_disable=memory`, and `cgroup.controllers` lists only cpuset cpu io pids.
+           So `MemoryMax=` would be **silently ignored**, a safeguard that cannot fire.
+           - **The HAT's OS image drops `cgroup_disable=memory` and enables PSI**, and its acceptance test FIRES a cap:
+             start a deliberate allocator under `MemoryMax=` and require it to be killed.
+           - On today's hosts this is a cmdline edit plus a reboot, which is Bob's call.
+           - Measured after the PN511 fix was deployed (prod cffd196): NewHat's arm VmHWM is **318 MB** (was 734).
          - **No swap on the SD card.** It stalls the whole host and adds writes to the card this item is already
            protecting. Use zram or no swap. (NewHat already uses zram, so this did not cause the 10-29 freeze. zram
            just moves the thrash from I/O to CPU, so the **caps** are the actual fix.)
