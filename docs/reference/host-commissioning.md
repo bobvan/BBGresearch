@@ -152,8 +152,10 @@ prove both from the RF after a boot. ⚠ `After=bbg-startup.service` only ORDERS
 bbgld still starts and sits in the same deadlock, only now with a logged reason (`~/bbg-startup.log`). The better fix is
 bbgld establishing the pins in STARTING (HAT item 6, "node boot").
 ⚠ **NewHat runs the same script WITHOUT the `BBG_TOOLS` drop-in**, so it boots with `/home/bob/tools/sdpout.py` (a
-September copy, which by diff lacks only the `phcguard` refusal) and a `tm2servo.py` that differs from prod. Installing the
-drop-in there is pending Bob's go.
+September copy, which by diff lacks only the `phcguard` refusal) and a `tm2servo.py` that differs from prod. **Installed
+on NewHat 2026-10-29 ~13:50Z (Bob's go)**, after `codedrift.py NewHat` (drift only in `~/tools` fossils; prod clean), with
+the reordered `~/bbg-startup.py` (old copy kept as `.bak-<UTC>`). Not run: it takes effect at NewHat's next boot.
+**Both hosts now boot the same script with the same tools.**
 
 **Persistent journal on both hosts (Bob, 2026-10-29)**, `tools/node/journald-persistent.conf` in
 `/etc/systemd/journald.conf.d/persistent.conf` (`Storage=persistent`, `SystemMaxUse=200M`, `SystemKeepFree=2G`). It sorts

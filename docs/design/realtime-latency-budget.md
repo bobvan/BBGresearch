@@ -161,7 +161,14 @@ place; bbgld steering, or staying LOCKED, through a 31 s freeze was the opposite
 - **Not yet:** the arms' own `lat` reports (pn511's capture age at processing start, extts's event age, ntp's sample
   age), bbgnd's peer reader, the heartbeat field, and `queue_remains` on the bbgad socket (its reader is a buffered file,
   so FIONREAD undercounts; it needs a raw-socket reader). These are step 1b.
-- This changes bbgld, so it needs review and Bob's deploy go.
+- Reviewed by Caleb and Hardy; **DEPLOYED 2026-10-29 on Bob's go** as `deploy/2026-10-29a` (f3eff68): MadHat 13:40:42Z,
+  NewHat 13:45:04Z. Logs `/var/lib/bbgld/latency-<UTC>.jsonl`.
+- **First reading, MadHat, its first two minutes (contobs stopped) [M]:** TM2 sample age ≤ 64 ms (p99 bound), reader gap
+  excess ≤ 27 ms, tty backlog ≤ 1.75 kB, tick excess ≤ 19 ms, stall ≤ 43 ms, no clock steps. But **`disk_wait` crossed its
+  30 s WARN on 236 of 309 DiskWriter jobs (max 55.9 s)** with contobs stopped. That's the SD card, congested by bbgld's own
+  writes at ~1.5 MB/s, measured from `/proc/diskstats` at 13:39Z. The persistent journal is not the cause: ~8 MB since its
+  initial flush, nothing measurable in a 30 s window. The same morning the contobs guard stopped a MadHat segment at 13:34Z
+  on a kernel `mmc_rescan` blocked in `__mmc_claim_host` for > 120 s, the signature of 10-16/17.
 
 **Step 2: measure. Two weeks, both hosts.** Owner: the lead; Hardy for the hardware side.
 - Natural load, plus an A/B with contobs running and stopped.
