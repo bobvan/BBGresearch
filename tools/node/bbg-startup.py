@@ -176,6 +176,31 @@ def arm(pin, chan, hz):
         raise RuntimeError("arming SDP%d failed:\n%s%s" % (pin, p.stdout, p.stderr))
 
 # ------------------------------------------------------------------ main
+def fine_step_then_arm_comb(run=subprocess.run, armf=None):
+    """The TM2 fine step, then SDP1 -- armed on EVERY path (Caleb, 2026-10-29).  A non-zero return was already handled,
+    but run(timeout=180) RAISES TimeoutExpired when tm2servo hangs (no TM2: antenna out, port busy), and an uncaught raise
+    would exit before the comb is armed and leave SDP1 at func=NONE -- undefined (RULE 2), the cold-boot state this unit
+    exists to prevent.  Returns True if the fine step completed."""
+    armf = arm if armf is None else armf
+    done = False
+    try:
+        p = run([sys.executable, os.path.join(TOOLS, "tm2servo.py"), PTP, GNSS, "step"],
+                capture_output=True, text=True, timeout=180)
+        for line in (p.stdout + p.stderr).strip().split("\n"):
+            if line.strip():
+                log("  step: " + line.strip())
+        done = p.returncode == 0
+        if not done:
+            log("fine-step did not complete; the loop will pull in from the pulse offset instead")
+    except subprocess.TimeoutExpired:
+        log("fine-step TIMED OUT after 180 s (no TM2? antenna out or port busy); the loop will pull in instead")
+    except Exception as e:
+        log("fine-step FAILED (%s: %s); the loop will pull in instead" % (type(e).__name__, e))
+    armf(1, 1, 32000)
+    log("SDP1 32 kHz comb armed with --align AFTER the last step  (RULE 1: prove both from the RF separately)")
+    return done
+
+
 def main():
     log("bbg-startup: waiting up to %d s for NTS" % NTS_WAIT_S)
     t0 = time.time(); ok = False
@@ -226,15 +251,7 @@ def main():
     # delay-limited loop. With it, the loop started at 3.5 us and walked monotonically in.
     # `step` needs the serial port to itself, so nothing may hold it here.
     log("fine-step from TM2 (removes the NTS error the coarse step inherited -- GNSS-latched)")
-    p = subprocess.run([sys.executable, os.path.join(TOOLS, "tm2servo.py"), PTP, GNSS, "step"],
-                       capture_output=True, text=True, timeout=180)
-    for line in (p.stdout + p.stderr).strip().split("\n"):
-        if line.strip():
-            log("  step: " + line.strip())
-    if p.returncode != 0:
-        log("fine-step did not complete; the loop will pull in from the pulse offset instead")
-    arm(1, 1, 32000)
-    log("SDP1 32 kHz comb armed with --align AFTER the last step  (RULE 1: prove both from the RF separately)")
+    fine_step_then_arm_comb()
 
     # DAEMON MODE (2026-10-05): when this host has /etc/bbg/bbgld.env, bbgld owns the PHC from here (charter rules.md:
     # a host is in ad-hoc mode OR daemon mode, never both).  This script still does the boot's ONE step and the arming --
@@ -263,6 +280,15 @@ if __name__ == "__main__":
             (dict(nts_synced=True,  gnss_utc=1e9,    realtime=1e9-1138038), "refuse", "the 13-day case"),
         ]
         bad = 0
+        # FIRED (Caleb, 2026-10-29): a hung fine step must still arm SDP1; and a clean one too (the compliant case)
+        def _hang(*a, **k): raise subprocess.TimeoutExpired(a[0], 180)
+        class _P: returncode, stdout, stderr = 0, "ok", ""
+        for lbl, runner in (("fine-step TIMEOUT", _hang), ("fine-step OK", lambda *a, **k: _P())):
+            armed = []
+            fine_step_then_arm_comb(run=runner, armf=lambda *a: armed.append(a))
+            ok_ = armed == [(1, 1, 32000)]
+            if not ok_: bad += 1
+            print("  %s %-18s -> SDP1 armed %s" % ("OK " if ok_ else "***", lbl, armed))
         for kw, want, lbl in cases:
             got, why = decide(**kw)
             flag = "OK " if got == want else "***"
