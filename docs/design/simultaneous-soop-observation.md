@@ -3,7 +3,7 @@
 **Status:** PROPOSAL, 2026-10-29 (the lead, from Bob's question the same day). Nothing here is measured yet. Marks:
 **[M]** measured, **[D]** derived, **[A]** assumed or from a vendor/community source, to be verified. Co-owners proposed:
 **Survey** (the SoOP ensemble and what it observes) and **Caleb** (the X310 and receiver calibration). Hardy for the Pluto
-hardware path. Target: a future paper on the BBG architecture, not the Dec 1 PTTI papers.
+hardware path (his notes of 10-29 are folded into §5). Target: a future paper on the BBG architecture, not the Dec 1 PTTI papers.
 
 ## 1. The question
 
@@ -93,15 +93,27 @@ and community sources [A, to verify on hardware]:
 | FPGA / CPU | **Zynq-7010** (FPGA + dual Cortex-A9 running Linux) | the stock HDL already instantiates an `rx_fir_decimator` in the RX path (`hdl/projects/pluto/system_bd.tcl`). Custom HDL is feasible; the 7010 is small, so budget DSP slices before promising a correlator |
 | reference | 40 MHz crystal, ~25 ppm, no TCXO in the stock unit | our watermark (comb + PPS) does not need a reference input: the harmonic-fit slope measures the receiver's clock, as it does on the dongles. A clone with a 10 MHz/PPS input would be a bonus, not a requirement |
 | clones | e.g. "Pluto+": Zynq-7010, gigabit Ethernet (~10 MS/s reported), 2T2R, microSD boot; some clone listings claim a 10 MHz/PPS input | Ethernet doubles the link but still doesn't carry 18 MHz of raw IQ |
+| **HF** | nothing below ~70 MHz even modded | ⚠ **a Pluto cannot do the HF half of today's timing path** (Hardy). contobs's PPS ties run on direct-sampling HF epochs (BBG0 at 30.048 MHz), so a Pluto node still needs a dongle for the HF epoch, or a **UHF PPS tie, which is unproven**: UHF comb visibility at FoB1 is still open |
+| **adaptive calibrations** | RF-DC, BB-DC and quadrature tracking, and AGC, all on by default | ⚠ each moves phase and amplitude on its own schedule, which is a **phase-step source** for a timing receiver, and AGC is our known `-g 0` trap. **Freeze them** (manual gain, tracking off after one initial cal) and record their state in the sidecar. A retune re-runs the VCO and RF-DC cals and changes group delay per tune, so never retune the production channel set (Hardy) |
+| **power** | ~0.5–0.7 A at 5 V on USB [A] | tight on the Pi 5's 1.6 A budget beside two dongles, and over it with three. An **Ethernet clone** avoids both the USB budget and the shared-RP1 stalls in HAT item 6, so it's the preferred form (Hardy) |
 
 **So the Pluto's limit is the link, not the RF, and its FPGA is exactly the fix.** On-board processing reduces three
 adjacent channels to their pilots plus gated PN511 windows, which is well under 1 MS/s equivalent. Two levels:
 
-1. **ARM-side gating:** the A9s pick the field-sync windows from a decimated stream. This is cheap to try, but the A9 is
-   roughly an order of magnitude slower than a Pi 5 core [A], and the pn511 arm is FFT-heavy, so it likely can't
-   correlate in real time.
-2. **FPGA channelizer + gate:** per-channel DDC and decimation, plus a field-sync window gate. The gate's timing comes
+1. **ARM-side gating, the likely answer (Hardy):** gating needs no correlation. The A9 only **copies** two things out of
+   the internal AXI-DMA stream, which is not USB-limited:
+   - the predicted field-sync windows, from a coarse schedule the Pi hands down. One segment in 313 is field sync, so
+     ~0.3 % of samples before margin;
+   - a decimated pilot.
+
+   The Pi still runs the FFT correlation on the gated windows. The A9's job is memcpy at a small duty, not FFTs. It
+   isn't fast enough to correlate in real time itself (roughly an order of magnitude slower than a Pi 5 core [A]), and
+   doesn't need to be.
+2. **FPGA channelizer + gate, the fallback:** per-channel DDC and decimation, plus a field-sync window gate. The gate's timing comes
    from a coarse lock the host hands down. This is a real HDL project, which makes it a Hardy-plus-Bob decision.
+
+**One XO drives both the AD9363's LO and its sample clock**, as on the dongles. So its ε_scale and its Δf_LO come from one
+source: the harmonic fit separates them, but they aren't independent errors to budget separately (Hardy).
 
 **The contiguity question (Survey):** a 20 MHz window helps only if ≥ 2 usable PN511 or pilot channels fall inside it.
 Chicago's channels in use (19, 24, 33) are not adjacent. Survey's ledger can answer how many usable channels sit within
