@@ -39,12 +39,43 @@ T_EPOCH = 1791200000                                    # fixed integer origin f
 
 def u8(path):
     """MEMORY FIX (Bob-approved queued item; urgent after NewHat's 31 s host freeze, 2026-10-29): complex64, not complex128.
-    The samples are 8-bit, so double precision carried nothing but bytes; bbgad@pn511 peaked at 734 MB on a 2 GB host."""
+    The samples are 8-bit, so double precision carried nothing but bytes; bbgad@pn511 peaked at 734 MB on a 2 GB host.
+    RULE (Caleb): any INDEX arithmetic on this output must be done in float64 -- under numpy 2's weak-scalar rules a Python
+    int plus a float32 stays float32, which rounds sample positions to 0.25 at index ~4 M (field_walk was exactly that trap)."""
     u = np.fromfile(path, dtype=np.uint8).astype(np.float32)
     return (((u[0::2] - 127.5) + 1j * (u[1::2] - 127.5)) / 127.5).astype(np.complex64)
 
 
 _REF_CACHE = {}
+_REF_CACHE_MAX = 32                                                   # LRU cap (Caleb): insurance against a pathological readback
+
+
+def _build_reference(P, R, LO, pilot, bands, over=4, N=1 << 15, chunk=2048):
+    """pn511_core.reference(), line for line, except the ONE heavy line -- the DTFT of the symbol sequence at N frequencies,
+    an N x len(sym) complex128 outer product (~390 MB at N = 2**15) -- is evaluated in blocks of `chunk` frequencies (~24 MB).
+    Each row's dot product is unchanged, so the result is the same; the selftest pins it against P.reference.  Built from
+    pn511_core's own constants and helpers, so it cannot drift from them (Caleb's follow-up: the arm-start spike)."""
+    Rh = R * over
+    f = np.fft.fftfreq(N, 1.0 / Rh)
+    sym = P.pn511_symbols()
+    tn = np.arange(sym.size) / P.RS + 8.0 / P.RS
+    A = np.empty(N, np.complex128)
+    for i in range(0, N, chunk):
+        A[i:i + chunk] = np.exp(-2j * np.pi * np.outer(f[i:i + chunk], tn)) @ sym
+    fa = np.abs(f); f1 = (1 - P.ALPHA) * P.RS / 2; f2 = (1 + P.ALPHA) * P.RS / 2
+    H = np.zeros(N); H[fa <= f1] = 1.0
+    mm = (fa > f1) & (fa <= f2)
+    H[mm] = np.sqrt(0.5 * (1 + np.cos(np.pi / (P.ALPHA * P.RS) * (fa[mm] - f1))))
+    X = A * H
+    X[f < 0] = 0.0; X[f > 0] *= 2.0
+    M = np.zeros(N)
+    for lo, hi in bands: M += P.tukey_mask(f, lo, hi)
+    X *= np.clip(M, 0, 1)
+    r = np.fft.ifft(X) * np.exp(2j * np.pi * (pilot - LO) * np.arange(N) / Rh)
+    Y = np.fft.fft(r); fb = np.fft.fftfreq(N, 1.0 / Rh)
+    Y[np.abs(fb) > R / 2 * 0.98] = 0.0
+    r = np.fft.ifft(Y)[::over]
+    return r[:int(1.4 * 511 * R / P.RS)]
 
 
 def _reference(P, fs, lo, pilot, bands):
@@ -53,8 +84,11 @@ def _reference(P, fs, lo, pilot, bands):
     rebuilt it for every channel of every 30 s session though it depends only on these four inputs.  Cached, the spike happens
     once per channel at arm start.  The shared pn511_core.reference is left alone for its other callers."""
     k = (round(float(fs), 3), round(float(lo), 3), round(float(pilot), 3), tuple((round(a, 3), round(b, 3)) for a, b in bands))
-    if k not in _REF_CACHE:
-        _REF_CACHE[k] = P.reference(fs, lo, pilot, list(bands)).astype(np.complex64)
+    if k in _REF_CACHE:
+        _REF_CACHE[k] = _REF_CACHE.pop(k)                             # LRU: most recently used last
+    else:
+        if len(_REF_CACHE) >= _REF_CACHE_MAX: _REF_CACHE.pop(next(iter(_REF_CACHE)))
+        _REF_CACHE[k] = _build_reference(P, fs, lo, pilot, list(bands)).astype(np.complex64)
     return _REF_CACHE[k]
 
 
@@ -754,6 +788,12 @@ def _selftest():
     for jj in range(-3, 4): big[kpk + jj] = np.exp(-(jj - 0.31) ** 2 / 2.0)    # one field peak at 4,000,001.31
     i64, _ = field_walk(big, 2.048e6, Fraction(1, 2)); i32, _ = field_walk(big.astype(np.complex64), 2.048e6, Fraction(1, 2))
     assert np.max(np.abs(i64 - i32)) < 1e-4, ("float32 position arithmetic in field_walk", np.max(np.abs(i64 - i32)))
+    # (c) the chunked reference == pn511_core.reference (small N keeps the selftest light on any host), to rounding
+    fsr, lor, pil = 2.048e6, 584809440.0, _P.channel_edge(33) + _P.PILOT_OFFSET; offr = lor - pil
+    ra = _P.reference(fsr, lor, pil, [(offr - 0.45 * fsr, offr + 0.45 * fsr)], N=1 << 12)
+    rb = _build_reference(_P, fsr, lor, pil, [(offr - 0.45 * fsr, offr + 0.45 * fsr)], N=1 << 12, chunk=300)
+    assert ra.shape == rb.shape and np.max(np.abs(ra - rb)) / np.max(np.abs(ra)) < 1e-12, ("chunked reference differs", np.max(np.abs(ra - rb)))
+    print(f"  memory fix: chunked reference == pn511_core.reference (rel {np.max(np.abs(ra - rb)) / np.max(np.abs(ra)):.1e}, uneven chunks)   PASS")
     print(f"  memory fix: overlap-save correlation == pn511_core.correlate (rel {np.max(np.abs(ca - cb)) / np.max(np.abs(ca)):.1e}); "
           f"field_walk complex64 vs complex128 at index ~4e6: {np.max(np.abs(i64 - i32)):.1e} sample   PASS")
     # fixture names RELATIVE TO TODAY (2026-10-29): the fixed 20261001 name aged past the 14-day rule after 10-15 and failed
