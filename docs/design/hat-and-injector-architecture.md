@@ -883,6 +883,21 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
                visit with no laptop.
              - This is also review items N4 and N5 (nothing watches the guard; nothing survives a reboot) seen in the
                field.
+           - **Writeback attribution (the lead, MadHat, 2026-10-29) [M]: the capture spool sets the writeback condition,
+             not contobs.**
+             - With contobs stopped (58 one-minute samples, no contobs process in any): Writeback median 3.8 MB, > 10 MB
+               in 34 % of minutes, longest run 4 min. Device writes were 1.21 MB/s ≈ 104 GB/day.
+             - With contobs running (91 min): median 7.1 MB, > 10 MB in 43 %, and a 5-min run that fired the old rule.
+             - contobs is ~1.5 % of the bytes. Its bursts roughly double the median depth, but the spool alone sits at the
+               10 MB / 5 min threshold.
+             - **Consequences:**
+               - The guard's Writeback rule is now log-only (main 7d3576d, Bob's go). The DiskWriter **queue** (≥ 50 % of
+                 20,000) is the STOP, because it sits where drops would start. Measured headroom: a peak of 542 lines,
+                 and ≤ 5.4 lines/s of net growth, so ~31 min from the trigger against a 1-min poll.
+               - A slow single write (≥ 120 s) is an alarm only, because it costs log latency, not data.
+               - The rule kept being met because **~1.2 MB/s of short-lived capture writes to an SD card is the
+                 production clock's own storage problem**. That is why this item's storage line calls for a USB SSD or a
+                 reduced write path, not a contobs fix.
          - **Guard artifact (the lead):** ~45 minutes show max_gap 2.5–9.5 s with gaps_gt2p5 = 0. That is the guard's
            open-tail term, the CSV flush lag from the newest row to the minute's end, not missing edges. It feeds the
            30 s stop rule, so judge it separately from interior gaps if the Writeback stop rule is ever re-armed.
