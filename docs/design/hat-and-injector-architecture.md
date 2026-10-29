@@ -1009,6 +1009,20 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
                - The rule kept being met because **~1.2 MB/s of short-lived capture writes to an SD card is the
                  production clock's own storage problem**. That is why this item's storage line calls for a USB SSD or a
                  reduced write path, not a contobs fix.
+           - **First latency-instrumentation data (the lead, deploy/2026-10-29a, both hosts) [M]:**
+             - MadHat's DiskWriter job WAIT exceeded 30 s on **510 of 1,775 jobs** (max 56.8 s). The write itself is p99
+               ≤ 8 s, so this is **queueing behind the card**. NewHat's max was 8.1 s, with no WARN.
+             - MadHat card writes ≈ 1.5 MB/s with contobs stopped, i.e. bbgld's spool.
+             - The persistent journal is ~8 MB since its first flush: not a contributor at this resolution. A one-day
+               check is pending.
+             - The TM2 path is clean on both hosts: MadHat sample age ≤ 64 ms; NewHat ≤ 1.056 s, the known late regime.
+             - So the same spool load costs MadHat ~7× NewHat's worst write wait. The two **cards** may differ (model, or
+               wear after weeks at ~100 GB/day) [A]; compare their make, model and age.
+             - **The hung-task rule is the next proxy to check.** The guard stopped MadHat's contobs at 13:34Z on an
+               mmc_rescan hang whose onset fell inside the segment. But mmc_rescan hangs recur under the spool alone
+               (10-16/17, 10-29 03:37Z), so being inside a segment is not causation when stalls are continual. Apply the
+               writeback-attribution method: compare the hang rate with contobs stopped and running. If they match,
+               hung-task becomes an alarm, as Writeback did.
          - **Guard artifact (the lead):** ~45 minutes show max_gap 2.5–9.5 s with gaps_gt2p5 = 0. That is the guard's
            open-tail term, the CSV flush lag from the newest row to the minute's end, not missing edges. It feeds the
            30 s stop rule, so judge it separately from interior gaps if the Writeback stop rule is ever re-armed.
