@@ -195,6 +195,14 @@ def decide(row, state, a):
             row["alarm"] = (row.get("alarm", "") + "; " if row.get("alarm") else "") + \
                 f"hung task with onset {where} (not attributable; no stop)"
             return None
+        if getattr(a, "hung_rule", "stop") == "log":
+            # Bob, 2026-10-29: on a host whose card stalls CONTINUALLY under bbgld's own spool (MadHat), "onset inside the
+            # segment" is coincidence, not causation (Hardy), and the stop ended segments ~hourly.  log = alarm only; the
+            # DiskWriter queue rule and the live EXTINT age remain the STOPs.  The A/B (hung lines/h, contobs on vs off)
+            # decides whether this becomes the default.
+            row["alarm"] = (row.get("alarm", "") + "; " if row.get("alarm") else "") + \
+                f"{row['hung_new']} hung task(s) in the segment (--hung-rule log: alarm, no stop)"
+            return None
         return f"{row['hung_new']} new hung-task line(s) in dmesg"
     return None
 
@@ -339,6 +347,12 @@ def _selftest():
     assert segment_span(d2) == (1018.0, 1500.0), segment_span(d2)
     on = hung_onsets(["[  100.000] INFO: task kworker/2:0 blocked for more than 120 seconds."])[0]
     assert on is None or abs(on - (time.time() - (float(open("/proc/uptime").read().split()[0]) - 100.0) - float(open("/proc/sys/kernel/hung_task_timeout_secs").read()))) < 2
+    # --hung-rule log: an attributable hung task (onset inside the segment) ALARMS and does not stop; the default still stops
+    alh = argparse.Namespace(**{**vars(a), "hung_rule": "log"})
+    r = dict(base, hung_new=1, hung_onset_t=1078.0, segment_t=1018.0)
+    assert decide(r, {}, alh) is None and "no stop" in r["alarm"], r
+    assert "hung-task" in decide(dict(base, hung_new=1, hung_onset_t=1078.0, segment_t=1018.0), {}, a)
+    assert "gap" in (decide(dict(base, max_gap_s=40.0), {}, alh) or ""), "the gap stop must survive --hung-rule log"
     print("selftest OK -- hung task: a stall that began BEFORE the contobs segment is an alarm, not a stop; one that began during "
           "it still stops; unknown onset still stops; dmesg [s] -> wall-clock onset mapping checked")
     print("selftest OK -- DiskWriter: queue at 50 % of 20000 stops; slowest write rising past 120 s raises an ALARM, not a stop "
@@ -365,6 +379,7 @@ if __name__ == "__main__":
     ap.add_argument("--empty-minutes", type=int, default=2)
     ap.add_argument("--bbgld-port", type=int, default=8787)              # bbgld's web UI, for the live EXTINT age
     ap.add_argument("--writeback-rule", choices=("log", "stop"), default="log")
+    ap.add_argument("--hung-rule", choices=("log", "stop"), default="stop")    # log: a hung task is an alarm only (MadHat, Bob 10-29)
     ap.add_argument("--queue-stop-frac", type=float, default=0.5); ap.add_argument("--slowest-stop-s", type=float, default=120.0)
     a = ap.parse_args()
     if a.log is None: a.log = os.path.join(a.base, "guard.jsonl")      # ON DISK: ~0.4 MB/day; the evidence for every verdict persists
