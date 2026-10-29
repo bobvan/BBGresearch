@@ -59,6 +59,10 @@ and it costs no second capture.
   dongle in common view (multiplexed); that is the honest limit of a one-X310 experiment.
 - **Pre-register** the subsampling schedule and the metrics before reading the continuous record, as Survey does for
   her airband runs.
+- ⚠ **The WBX has no preselection, so adjacent-channel intermod is a confound (Survey).** On 10-17 her TSID captures
+  failed to decode RF20, RF25 and RF34 wherever a neighbour was ≥ 14 dB stronger, and FoB0's strong run has ~15 dB steps
+  (ch19 −26.0 vs ch20 −41 dBFS at g19.7 on BBG1). Pick channels within ~10 dB of their neighbours, or budget for the
+  intermod and measure it, since it moves exactly the per-channel phase this experiment compares.
 
 ## 4. What the X310 can do [M from the record, A where marked]
 
@@ -139,9 +143,24 @@ adjacent channels to their pilots plus gated PN511 windows, which is well under 
 **One XO drives both the AD9363's LO and its sample clock**, as on the dongles. So its ε_scale and its Δf_LO come from one
 source: the harmonic fit separates them, but they aren't independent errors to budget separately (Hardy).
 
-**The contiguity question (Survey):** a 20 MHz window helps only if ≥ 2 usable PN511 or pilot channels fall inside it.
-Chicago's channels in use (19, 24, 33) are not adjacent. Survey's ledger can answer how many usable channels sit within
-any 20 MHz (or 56 MHz) window from FoB0 and from FoB1.
+**The contiguity census (Survey, 2026-10-29, desk-only from data on record) [M].** A 20 MHz window holds 3 whole 6 MHz
+channels, or 4 pilots (each pilot sits +0.31 MHz into its channel, so 4 pilots span 18 MHz). A 56 MHz window holds 9
+whole channels, or 10 pilots.
+
+- **FoB0** (BBG1 on the DB8e, the 10-22 14:33Z split census, 9.16 Hz RBW):
+  - *PN511-likely* (pilot ≥ 42 dB over local at g19.7) in channels **17–27** (11 contiguous, 66 MHz) and **31–35**.
+  - *Pilot-usable* (≥ 20 dB at both gains) in **16–36**, all 21 contiguous.
+  - **A 20 MHz window holds 3 PN511-likely channels** (e.g. 19–21, which keeps ch19, or 22–24, which keeps ch24) and
+    4 pilots. **A 56 MHz window holds 9** (17–25, 18–26 or 19–27) and 10 pilots.
+- **FoB1** (run9, pre-visit, whips; run10's usable-at-both-sites rule):
+  - The common-view set is 17, 19, 21–25, 31, 33–35 (plus VHF 7, 9, 11, 13).
+  - **A 20 MHz window holds 3 common-view channels** (21–23, 22–24, 23–25); **a 56 MHz window holds 7** (17–26).
+  - ⚠ FoB1's U leg now sits behind 12 dB and ch24 pn511 is lost there. Which FoB1 channels are PN511-capable, beyond
+    19/24/33, was never measured.
+- **So:** at both sites a 20 MHz window holds **3 usable adjacent channels**. Today's 19/24/33 don't fit one window, so a
+  20 MHz design picks a new set, e.g. 21–23 or 22–24 (losing ch19), or 19–21 (ch20 is weaker at FoB1).
+- **Choose ensemble members as SigClocks, not channels (Survey):** ch24's two-state reference switch and ch22's separate
+  field-timing clock make each of those two SigClocks. Avoid them as "independent" members, or count them as two.
 
 **The cheapest simultaneity of all:** two dongles per node (~$80) give two channels at once, each at 2 MHz, which
 contobs already shows is enough for PN511 at reduced SNR. That's two-at-once, not N-at-once, but it costs nothing new to
@@ -149,8 +168,8 @@ try. Hardy's `hardy/two-dongles` branch is relevant.
 
 ## 6. Proposed order
 
-1. **Survey:** a contiguity census from the ledger (usable channels per 20 MHz / 56 MHz window, at both sites). It is
-   desk work and decides whether the Pluto window is worth anything here.
+1. ~~**Survey:** a contiguity census from the ledger.~~ DONE 2026-10-29 (§5): 3 usable adjacent channels per 20 MHz
+   window at both sites, 7–9 per 56 MHz. Survey co-owns the page and reviews §6 after her airband night.
 2. **Caleb:** X310 prerequisites: back on the link, GNSSDO+ clock and time, `set_time_next_pps`, and a 10-minute
    two-board test at 2 × 6.25 MS/s on MadHat, logging overflow and loss.
    *Co-owned (Caleb, 2026-10-29), with three additions:*
