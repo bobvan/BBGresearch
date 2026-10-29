@@ -136,6 +136,23 @@ The RTC recommendation in item 2 stands for the *system* clock; it simply does n
 Shipped fix: `tools/node/bbg-startup.service`, installed and enabled on NewHat 2026-09-30 — it
 steps the PHC once from the corrected clock after the NTS gate passes.
 
+**MadHat got it 2026-10-29 (Bob's go), after a cold-boot DEADLOCK.** Without it, a MadHat boot can never reach LOCKED:
+the pins come up `func=NONE`, so SDP0 sends no PPS, the X20P gets no EXTINT edge and sends no TIM-TM2 (it had a fix and TM2
+enabled), and bbgld re-arms the pins only after a step, which needs a TM2. **Every BBG clock needs this unit, or bbgld
+must establish the pins in STARTING itself.** On MadHat it carries two drop-ins (`tools/node/bbg-startup.service.d-tools.conf`
+sets `BBG_TOOLS=/home/bob/bbg/prod/tools`, because `/home/bob/tools` on both hosts holds September copies of
+`sdpout.py`/`tm2servo.py`; `tools/node/bbgld.service.d-after-startup.conf` orders bbgld after it, as NewHat's unit file
+already does). MadHat has no `ntsgate.py` and its upstreams are LAN NTP, not NTS, so the gate takes the `timedatectl`
+fallback; the GNSS cross-check still does the real work (+0.026 s on 10-29). First run 13:20:16–42Z: PHC − REALTIME
++36.999932 s, both PEROUTs armed, TM2 fine step −52 µs → −1 µs, LOCKED 13:20:54Z, comb proven from the RF on NANO1
+(+38.5 dB @162.55, +42.7 dB @300 MHz). ⚠ The fine step runs AFTER arming, and a step can kill the frequency-mode comb
+while sysfs still reads `2 1` (RULE 1), so prove it from the RF after every boot; here it survived.
+
+**Persistent journal on both hosts (Bob, 2026-10-29)**, `tools/node/journald-persistent.conf` in
+`/etc/systemd/journald.conf.d/persistent.conf` (`Storage=persistent`, `SystemMaxUse=200M`, `SystemKeepFree=2G`). It sorts
+after Raspberry Pi OS's `/usr/lib/systemd/journald.conf.d/40-rpi-volatile-storage.conf`, so it wins. MadHat rebooted at
+~13:01Z 10-29 and nobody did it (Bob, the lead, Caleb and Survey all checked), and the volatile journal left no record.
+
 ⚠ **And the ZS-042 trickle-charge warning in item 2 does not apply to a welded-cell 3V3 module.**
 NewHat's is one: powered from **3V3** (the trickle circuit undercharges rather than delivering
 4.67 V), **no AT24C32 at 0x57** so it is not a ZS-042 at all, and its cell is **welded in** — there

@@ -22,6 +22,10 @@ import ctypes, os, re, struct, subprocess, sys, time, termios
 PTP = "/dev/ptp0"
 GNSS = "/dev/serial/by-id/usb-u-blox_AG_-_www.u-blox.com_u-blox_GNSS_receiver-if00"
 TAI_UTC = 37.0
+# Where sdpout.py and tm2servo.py live (2026-10-29, installing on MadHat): /home/bob/tools on both hosts holds September
+# copies, while the deployed tree is ~/bbg/prod/tools. Set BBG_TOOLS in the unit to pick the deployed one; the default
+# is unchanged so NewHat behaves as before.
+TOOLS = os.environ.get("BBG_TOOLS", "/home/bob/tools")
 NTS_WAIT_S = 600
 GNSS_LISTEN_S = 30
 AGREE_S = 2.0
@@ -166,7 +170,7 @@ def phc_step_to_tai():
     return (t.s + t.ns / 1e9) - time.time()
 
 def arm(pin, chan, hz):
-    p = subprocess.run([sys.executable, "/home/bob/tools/sdpout.py", PTP, "perout", "--pin", str(pin),
+    p = subprocess.run([sys.executable, os.path.join(TOOLS, "sdpout.py"), PTP, "perout", "--pin", str(pin),
                         "--chan", str(chan), "--freq", str(hz), "--align"], capture_output=True, text=True)
     if p.returncode != 0:
         raise RuntimeError("arming SDP%d failed:\n%s%s" % (pin, p.stdout, p.stderr))
@@ -219,7 +223,7 @@ def main():
     # delay-limited loop. With it, the loop started at 3.5 us and walked monotonically in.
     # `step` needs the serial port to itself, so nothing may hold it here.
     log("fine-step from TM2 (removes the NTS error the coarse step inherited -- GNSS-latched)")
-    p = subprocess.run([sys.executable, "/home/bob/tools/tm2servo.py", PTP, GNSS, "step"],
+    p = subprocess.run([sys.executable, os.path.join(TOOLS, "tm2servo.py"), PTP, GNSS, "step"],
                        capture_output=True, text=True, timeout=180)
     for line in (p.stdout + p.stderr).strip().split("\n"):
         if line.strip():
