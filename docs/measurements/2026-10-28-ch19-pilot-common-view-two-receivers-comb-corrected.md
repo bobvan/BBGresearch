@@ -88,7 +88,34 @@ apart.
      is not a failed scale correction of one board's own crystal.
    - **More intercept points exist:** Survey's X310 truth for ch24 is −41.59 Hz and for ch33 −12.63 Hz. bbgld's pn511
      arm captures both channels on both boards, so the intercept versus fc (500.8 / 530.8 / 584.8 MHz) can be measured
-     from data already taken. Open.
+     from data already taken. ~~Open.~~ *Done the same evening, below (*Intercept versus tune*).*
+
+   **Intercept versus tune (2026-10-29, reduction only, nothing touched).** `tools/pn511_pilot_offsets.py`, run read-only
+   on each host over 19:30–23:30Z 10-29, which brackets Survey's X310 captures at ~22:3xZ. The gate is LOCKED, zero TP1
+   strays within ±60 s, and epoch_ok, and the frequency is comb-corrected as above. The intercept is the corrected offset
+   minus the X310 truth.
+
+   | channel, fc | X310 truth | NANO1 (MadHat, n 209) | NESDR1 (NewHat, n 219) | intercept NANO1 / NESDR1 |
+   |---|---|---|---|---|
+   | ch19, 500.809 MHz | −46.75 Hz | −139.53 Hz (se 0.3) | −141.47 Hz (se 0.2) | **−92.8 / −94.7 Hz** |
+   | ch24, 530.809 MHz | −41.59 Hz | −61.54 Hz (se 0.3) | *−19,420 Hz: a different line* | **−20.0** / — |
+   | ch33, 584.809 MHz | −12.63 Hz | −33.10 Hz (se 0.4) | −34.98 Hz (se 0.2) | **−20.5 / −22.4 Hz** |
+
+   - **Common to the two boards to ~2 Hz at both tunes where both see the pilot.** That is two R820T models on two hosts,
+     with eps +565 and −574 ppb. So the intercept is a deterministic property of the tune, as at 30 MHz.
+   - **It is NOT monotone in frequency:** −93 Hz at 500.8 MHz, then −20 Hz at both 530.8 and 584.8 MHz. That rules out
+     both readings above. A scale-like error would grow with frequency, and an intercept proportional to the LO would too.
+     What fits is a tune-specific residual, such as fractional-N rounding at that particular LO, which can differ from one
+     tune to the next by tens of Hz [A]. Survey's on-paper model predicted −34 / +39 / +39 Hz and misses all three.
+   - **NESDR1 at ch24 locked onto a line 19.4 kHz below the pilot.** FoB1 likely receives a different station, or a
+     stronger in-channel line, on RF 24. It is excluded and not interpreted.
+   - **The ch19 outlier rests on ONE 2 s X310 capture.** ch24 and ch33 would read about −20 Hz too if the ch19 truth were
+     ≈ −120 Hz instead. The dongles read ch19 at −139 Hz on both 10-28 and 10-29, so the dongle side is stable over a day.
+     The truth side is not checked. **A second X310 ch19 capture would settle it**: a bench request, not urgent.
+   - Pilots drift tens of Hz over weeks (Survey; ch22 moved ~6–14 Hz in a month). That is the uncertainty on any truth
+     not taken within hours of the dongle data. Here the gap is under 3 h.
+   - **For the paper (T2):** a tuner-mode correction is **measured per tune, per receiver class**, and not predicted.
+     Between same-class boards at the same tune it cancels to ~2 Hz (4 ppb at UHF).
 
 ## Does eps track the scale the pilot sees? (added 2026-10-28, from the lead's question)
 
