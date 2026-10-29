@@ -27,7 +27,7 @@ disk_queue / disk_dropped / disk_slowest_s, so the write pressure is a measured 
   contobs_guard.py --base ~/contobs/standing [--log /dev/shm/contobs_guard.jsonl]
   contobs_guard.py --selftest
 """
-import argparse, glob, json, os, subprocess, sys, time
+import argparse, glob, json, os, re, subprocess, sys, time
 
 
 def meminfo():
@@ -75,6 +75,35 @@ def bbgld_live(port, timeout=5.0):
                 "fetch_t": fetch_t, "mode": (d.get("mode") or {}).get("name")}
     except Exception:
         return None
+
+
+def hung_onsets(lines):
+    """Wall-clock ONSET of each hung-task report: the kernel reports a task blocked for > hung_task_timeout_secs, so the stall
+    began at least that long before the line's own timestamp.  dmesg's [seconds-since-boot] is mapped via /proc/uptime."""
+    try:
+        up = float(open("/proc/uptime").read().split()[0]); to = float(open("/proc/sys/kernel/hung_task_timeout_secs").read())
+    except (OSError, ValueError):
+        return [None] * len(lines)
+    now, out = time.time(), []
+    for l in lines:
+        m = re.match(r"\[\s*(\d+\.\d+)\]", l)
+        out.append(now - (up - float(m.group(1))) - to if m else None)
+    return out
+
+
+def segment_start_t(base):
+    """Wall time of the standing loop's most recent segment_start (None if none)."""
+    starts, refused = {}, set()                                        # a REFUSED lease logs a 0 s segment every retry_s: skip
+    try:                                                               # those, or a stall after a refusal reads as "during"
+        for l in open(os.path.join(base, "standing.jsonl")):
+            try: r = json.loads(l)
+            except ValueError: continue
+            if r.get("ev") == "segment_start" and r.get("out"): starts[r["out"]] = r.get("t")
+            if r.get("ev") == "segment_end" and r.get("refused"): refused.add(r.get("out"))
+    except OSError:
+        return None
+    real = [t for o, t in starts.items() if o not in refused and t is not None]
+    return max(real) if real else None
 
 
 def newest_extint():
@@ -145,7 +174,16 @@ def decide(row, state, a):
     # 23:55Z while that path measured healthy (EXTINT continuous, 0 drops).  --writeback-rule stop restores the old rule.
     state["wb_run"] = state.get("wb_run", 0) + 1 if row["Writeback_kB"] > a.wb_stop_kb else 0
     if a.writeback_rule == "stop" and state["wb_run"] >= a.wb_minutes: return f"Writeback > {a.wb_stop_kb} kB for {state['wb_run']} min"
-    if row.get("hung_new"): return f"{row['hung_new']} new hung-task line(s) in dmesg"
+    # HUNG TASK, causally gated (2026-10-29, the lead): only a stall whose ONSET (report time minus the kernel timeout) falls
+    # inside the current contobs segment can be contobs's doing.  NewHat 03:37:54Z: blocked > 120 s, so onset <= 03:35:54Z,
+    # while contobs started 03:36:12Z -> bbgld's own spool, not contobs.  Unknown onset or segment keeps the stop.
+    if row.get("hung_new"):
+        on, seg = row.get("hung_onset_t"), row.get("segment_t")
+        if on is not None and seg is not None and on < seg:
+            row["alarm"] = (row.get("alarm", "") + "; " if row.get("alarm") else "") + \
+                f"hung task with onset {seg - on:.0f} s BEFORE the contobs segment began (not attributable; no stop)"
+            return None
+        return f"{row['hung_new']} new hung-task line(s) in dmesg"
     return None
 
 
@@ -163,6 +201,7 @@ def main(a):
         ext, last, mg, tg, gaps, nrows, ev = score_minute(ext, last, now, newest_extint())
         if ev: log.write(json.dumps({**ev, "t": round(now, 1)}) + "\n"); log.flush()
         h = hung_lines(); hn = (len(h) - n_hung0) if (h is not None and n_hung0 is not None) else None
+        ons = [o for o in hung_onsets(h[n_hung0:]) if o is not None] if hn else []
         lv = bbgld_live(a.bbgld_port) or {}
         row = {"t": round(now, 1), **{k + "_kB": v for k, v in meminfo().items()}, "max_gap_s": round(mg, 2) if mg is not None else None,
                "tail_gap_s": round(tg, 2) if tg is not None else None,
@@ -170,7 +209,8 @@ def main(a):
                "state_age_s": round(lv["fetch_t"] - lv["state_t"], 2) if lv.get("state_t") is not None else None,
                "score_s": round(time.monotonic() - m0, 2), "mode": lv.get("mode"),                # scoring + dmesg + fetch duration (monotonic)
                "disk_queue": lv.get("disk_queue"), "disk_dropped": lv.get("disk_dropped"), "disk_slowest_s": lv.get("disk_slowest_s"),
-               "gaps_gt2p5": sum(1 for g in gaps if g > 2.5), "rows": nrows, "hung_new": hn}
+               "gaps_gt2p5": sum(1 for g in gaps if g > 2.5), "rows": nrows, "hung_new": hn,
+               "hung_onset_t": round(max(ons), 1) if ons else None, "segment_t": segment_start_t(a.base)}
         if row["state_age_s"] is not None and row["state_age_s"] < -1.0:   # impossible after the receipt fix, barring a clock step
             row["anomaly"] = f"bbgld state t is {-row['state_age_s']:.1f} s AHEAD of the guard's clock at receipt (clock step?)"
         why = decide(row, state, a)
@@ -264,6 +304,21 @@ def _selftest():
     r = dict(base, disk_slowest_s=121.0); st = {"slowest": 121.0}; assert decide(r, st, a) is None and "alarm" not in r
     alog = argparse.Namespace(**{**vars(a), "writeback_rule": "log"}); st = {}
     assert [decide(dict(base, Writeback_kB=20000), st, alog) for _ in range(6)] == [None] * 6 and st["wb_run"] == 6
+    # (10) HUNG-TASK ONSET, FIRED: NewHat 10-29 -- onset 18 s before the segment began -> alarm, no stop; onset 60 s AFTER the
+    # segment began -> stop; unknown onset -> stop (unchanged); onset parsing from a constructed dmesg line
+    r = dict(base, hung_new=1, hung_onset_t=1000.0, segment_t=1018.0); assert decide(r, {}, a) is None and "BEFORE" in r["alarm"], r
+    assert "hung-task" in decide(dict(base, hung_new=1, hung_onset_t=1078.0, segment_t=1018.0), {}, a)
+    assert "hung-task" in decide(dict(base, hung_new=1, hung_onset_t=None, segment_t=1018.0), {}, a)
+    import tempfile as _tf
+    d2 = _tf.mkdtemp(); open(os.path.join(d2, "standing.jsonl"), "w").write("\n".join(json.dumps(x) for x in [
+        {"ev": "segment_start", "out": "/s/A", "t": 900.0}, {"ev": "segment_end", "out": "/s/A", "refused": True},
+        {"ev": "segment_start", "out": "/s/B", "t": 1018.0}, {"ev": "segment_start", "out": "/s/C", "t": 1200.0},
+        {"ev": "segment_end", "out": "/s/C", "refused": True}]) + "\n")
+    assert segment_start_t(d2) == 1018.0, segment_start_t(d2)      # the last NON-refused start, not a later refused retry
+    on = hung_onsets(["[  100.000] INFO: task kworker/2:0 blocked for more than 120 seconds."])[0]
+    assert on is None or abs(on - (time.time() - (float(open("/proc/uptime").read().split()[0]) - 100.0) - float(open("/proc/sys/kernel/hung_task_timeout_secs").read()))) < 2
+    print("selftest OK -- hung task: a stall that began BEFORE the contobs segment is an alarm, not a stop; one that began during "
+          "it still stops; unknown onset still stops; dmesg [s] -> wall-clock onset mapping checked")
     print("selftest OK -- DiskWriter: queue at 50 % of 20000 stops; slowest write rising past 120 s raises an ALARM, not a stop "
           "(a steady high-water does not); writeback is log-only by default (6 min at 20 MB: no stop)")
     print("selftest OK -- recovery minute: a 200 s interior gap right after HOLDOVER (now LOCKED, live 0.5 s) does not stop; "
