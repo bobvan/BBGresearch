@@ -845,6 +845,13 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
        No disk write, log flush or API reply may sit on the thread that reads the receiver or steers the PHC. Logs go
        through a bounded in-memory queue drained by another thread, which drops and counts entries when full rather than
        blocking. If the SD card is confirmed as the cause, separate ports alone would not have prevented this.
+     - **Node boot and forensics (added 2026-10-29, the lead, MadHat) [M]:** MadHat rebooted twice, at 12:46Z (planned,
+       to clear the NANO1 wedge) and at ~13:01Z (cause unknown). It came up with SDP0 and SDP1 at `0 0`, so no PPS and
+       no comb, and bbgld was STARTING with no EXTINT edges. MadHat has **no bbg-startup service, so nothing re-arms
+       after a boot**, and **no persistent journal, so the unexplained reboot left no trace**. The node image therefore:
+       - runs `establish()` (both pins, both DSAs, the comb gate ON) from a boot service ahead of bbgld (RULE 2);
+       - keeps a **persistent, size-capped journal** (`Storage=persistent`, `SystemMaxUse=`), so a reboot or a freeze
+         leaves its evidence. A pstore/ramoops console on the Pi is worth a look for kernel panics [A].
      - **Node memory (added 2026-10-29, from the lead's NewHat overnight) [M event; cause A, strongly supported]:**
        - **The event:** at 05:11:45Z the whole NewHat host froze for ~31 s, 64 min into a contobs segment.
          - EXTINT went 31.1 s without a sample, LOCKED → LOCKED, with **no mode change logged**: bbgld's executive was
