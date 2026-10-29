@@ -12,6 +12,13 @@ WIRING THIS ASSUMES (check before running):
   * A COPY of the same GNSSDO+ PPS, through >= 30 dB of pad, enters the WBX on --subdev (default B:0) at port RX2.
   * Its cable lengths, PPS-IN and RX, are recorded by hand in the run notes. The measured delay is
     DDC + (RX cable - PPS-IN cable).
+  * WITH A PPS DISTRIBUTION AMP (2026-10-29: the GNSSDO+ has no spare PPS output, and a third tee branch could load the
+    PPS below the X310's or the i210 SDP2's threshold, so don't do that): put BOTH legs on amp outputs (out 1 -> X310
+    PPS-IN, out 3 -> >= 30 dB pad -> WBX RX2, out 2 -> SDP2). The amp's output-to-output skew then adds:
+    delay = DDC + (RX cable - PPS-IN cable) + skew(out_RX - out_PPSIN).
+    SWAP TEST: run twice, the second with ONLY outs 1 and 3 swapped at the amp (cables unchanged). The skew changes sign,
+    so the mean is DDC + the cable difference, and half the difference is the skew. The amp's spec is then a
+    cross-check, not an assumption. The script re-latches the PPS at start, so the brief loss during the swap is harmless.
 
 WHAT IT DOES:
   1. set_time_next_pps(0) on a fresh PPS edge, then waits 2 s and checks get_time_last_pps() is a whole second.
