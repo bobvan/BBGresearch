@@ -103,7 +103,10 @@ and community sources [A, to verify on hardware]:
 
 **We already own one, and part of the table above is MEASURED, not assumed** (Caleb, 2026-10-29, from
 `docs/measurements/2026-10-06-pluto-clone-terminated-baseline.md`). The unit is `pluto-03df67c2`, a "Rev.B (Z7010-AD9363A)"
-clone, firmware v0.39-dirty, on TimeHat, with the range extended to 70 MHz–6 GHz.
+clone, firmware v0.39-dirty, with the range extended to 70 MHz–6 GHz. It was **measured 10-06 on TimeHat, and is NOT
+currently connected** (Survey, 2026-10-29: `lsusb` shows no 0456:* device and there is no USB network interface). The
+registry's `pluto-03df67c2 FREE` is vocabulary, not presence. Using it means Bob plugging it in, which is a change
+notice, and through a **powered hub**: the registry records that it tripped TimeHat's 3 A supply.
 - **NF ≈ 9.5 dB, flat 161–521 MHz** [M], level with the R820T dongles at UHF, with 12-bit samples. Conversion is flat and
   steps cleanly with the gain setting, unlike the RTL gain labels. Gain must be set to MANUAL: it boots in slow_attack AGC.
 - **The crystal is ≈ +17 ppm slow** [M], so the stock XO is about the "~25 ppm" class. `xo_correction` trims it to ≲ 0.5 ppm, but the
