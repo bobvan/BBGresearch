@@ -220,7 +220,18 @@ try. Hardy's `hardy/two-dongles` branch is relevant.
      splitter feeding both.
    - **One UHD session, two streamers on one clock,** with the per-board timestamps checked to start on the same PPS-set time.
 3. **The lead + Survey:** the pre-registered continuous / subsampled experiment (§3) on two channels, a few hours.
-3b. **Hardy, low priority (Bob, 2026-10-29):** a DESK STUDY of FPGA offload, written up as a design page.
+3b. ~~**Hardy, low priority (Bob, 2026-10-29):** a DESK STUDY of FPGA offload, written up as a design page.~~
+   **DONE 2026-10-29:** `docs/design/fpga-offload-desk-study.md` (Hardy). Its headlines:
+   - A 3-channel DDC plus the field-sync gate probably fits the Zynq-7010: ~30 of 80 DSP and ≲ 10 k of 17.6 k LUTs [D].
+     Step 0 is building the stock design and reading the utilization report.
+   - **The PPS input matters more than Ethernet:** sample timestamps leave the watermark measuring only the analog path.
+   - **NEW: scheduled field-sync hopping.** Visit each station at its own predicted field sync rather than dwelling
+     round-robin. Each station's sync segment sits at its own instant in the 24.2 ms field, so every station is caught
+     in every field. That recovers PN511 near-simultaneity with **no √N penalty and no channelizer**. Collisions are
+     ~1 % per station pair. It does not serve the pilot: the AD936x LO phase is random after every LO change.
+   - AD9363 fast-lock settles in ~15–25 µs [datasheet]. R820T settling is still unmeasured; Hardy's recommendation 1
+     is to measure it with the comb, mid-stream, in sample-index terms.
+   Its scope was:
    - the Zynq-7010 resource budget for a 3-channel channelizer plus the PN511 window gate;
    - existing building blocks (ADI's Pluto HDL, community Pluto firmware, RFNoC on the X310);
    - an effort estimate and Vivado's free-tier coverage;
