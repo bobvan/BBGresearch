@@ -30,7 +30,7 @@ NANO1 runs bbgld's pn511 sequence every 30 s: ep0 at 30.048 MHz, then ch19 500.8
 | BBG1 tune | so that NANO1's predicted LO (**504.38 / 534.38 / 588.38 MHz**) sits 500 kHz below BBG1's DC |
 | capture | continuous, 0.25 s slices (4 Hz bins), the narrowband IQ retained (`~/loleak/` on TimeHat) |
 | gate | every slice labelled from NANO1's own capture sidecars (`t_sample0 + sample_index/fs`, 2 s dwells, read-only on MadHat): **in-dwell** means NANO1 is tuned at that channel; everything else is the control |
-| predicted read offset | NANO1's crystal fast by 0.528 ppm (bbgld pn511 `eps_ppb` +527.9, 2026-10-21; bbgld's sign convention is the opposite of the read offset), and BBG1 reading 1.99 ppm low (ch22 pilot). So **−737 / −781 / −860 Hz** from the nominal LO, searched ±40 Hz (21 bins) |
+| predicted read offset | NANO1's crystal fast by 0.528 ppm (bbgld pn511 `eps_ppb` +527.9, 2026-10-21; bbgld's sign convention is the opposite of the read offset), and BBG1 reading 1.99 ppm low (ch22 pilot). So **−737 / −781 / −860 Hz** from the nominal LO, searched ±40 Hz (21 bins) ⚠ *Corrected 2026-10-29, both inputs wrong; see* ***Re-scored at the corrected bins*** *below.* |
 | floor | each slice's ±3 kHz median, i.e. the 8VSB density of the very channel NANO1 is on (each LO sits inside its own channel) |
 
 ## First pass (2026-10-21 23:20–23:22Z): a null, with one candidate
@@ -86,6 +86,37 @@ at 90 %. The Rician form is the right one for a CW line, and it is 0.75–1 dB m
 Quoted relative to the channel density, the bound survives a gain or feed change (Survey). In absolute terms it is weak, because
 the floor is a TV channel, not receiver noise. A leak far below the 8VSB density would pass unseen here and could still
 matter to a CW-sensitive measurement in that channel.
+
+## Re-scored at the corrected bins (2026-10-29)
+
+**Both inputs to the pre-registered prediction were wrong, and the two errors nearly cancel.**
+
+1. **NANO1's sign.** bbgld's `eps_ppb` +527.9 means NANO1 reads HIGH by 0.528 ppm, so its crystal is SLOW and its LO sits
+   0.528 ppm BELOW nominal. The pre-registration took it as fast. The check is in the ch19 common-view data: NESDR1 − NANO1
+   reads −1114 ppb uncorrected, against an eps difference of −546 − (+573) = −1119 ppb, so positive eps reads high
+   (`2026-10-28-ch19-pilot-common-view-two-receivers-comb-corrected.md`).
+2. **BBG1's read offset came from the ch22 pilot taken as nominal.** That pilot is not at nominal: the X310 on the GNSSDO+
+   reads it at **−601.97 Hz** (Survey, 2026-10-29), against −588 Hz and −595.55 Hz earlier. Net of that offset, BBG1's read
+   offset is **−0.90 ppm**, not −1.99.
+
+Each error is about 1 ppm, with opposite signs. The corrected prediction is **−721 / −764 / −841 Hz**, which is +16 to +19 Hz
+from the pre-registered centres and still inside every ±40 Hz window. I re-scored the same retained IQ with windows
+re-centred on the corrected bins. The gate, slice sets and simulated thresholds are unchanged
+(TimeHat `~/loleak/repeat/rescore-2026-10-29.py`):
+
+| LO | in-dwell slices | max over 8VSB median | its bin vs the corrected prediction | p<0.01 threshold | p | same bin out-of-dwell |
+|---|---|---|---|---|---|---|
+| 504.38 MHz | 28 | 2.78 dB | +33 Hz | 4.01 | 0.70 | 1.67 dB |
+| 534.38 MHz | 22 | 2.98 dB | −28 Hz | 4.25 | 0.63 | 1.54 dB |
+| 588.38 MHz | 14 | 2.88 dB | +33 Hz | 4.88 | 0.88 | 1.60 dB |
+
+**Still NULL at all three LOs, and the bound stands.** As before, every maximum sits near a window edge.
+
+⚠ **An interim re-score on 2026-10-29 used the wrong NANO1 sign together with the corrected BBG1 value.** It placed the
+bins at −200 / −212 / −233 Hz, also found a null, and was never published. It is recorded here because it shows how easily
+a correction can apply one fix and miss the other. The cancellation in the corrected value is a coincidence of two
+independent errors of similar size. It is **not** the structural cancellation that a difference of two ch22-based read
+offsets would give, because NANO1's value came from the comb, not from ch22.
 
 ## Conditions and eras
 

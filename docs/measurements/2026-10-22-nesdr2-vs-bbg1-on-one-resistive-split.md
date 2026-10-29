@@ -47,11 +47,16 @@ ran at g14.4, interleaved BBG1, NESDR2 × 3, 14:25:32–14:27:20Z. Each was meas
 | floor 587 | −107.34 | −103.35 | +4.0 dB |
 | ADC peak 519 | 0.30 | 0.45 | |
 | ch22 pilot read at | 518.30834 MHz (−2.07 ppm read offset, net of the −32 Hz tune residual) | 518.30861 MHz (**−1.54 ppm**) | |
+| ⚠ *corrected 2026-10-29:* read offset net of ch22's own −601.97 Hz (X310 on the GNSSDO+, Survey) | **≈ −0.90 ppm** | **≈ −0.38 ppm** | the difference, +0.53 ppm, is unchanged |
 
 1. **UHF SNR is equal to within 0.6 dB** on the strongest pilot. NESDR2 reads everything ~3–4 dB hotter at UHF, signal and
    floor together. That is a conversion-gain or arm-split difference, not a sensitivity one. The two arms are not shown to
    be equal (§1 measured only BBG1's), so the absolute column says nothing about either receiver.
-2. **NESDR2's crystal is at −1.54 ppm read offset**, confirming the 10-20 reading of −1.58 ppm from a line seen through a 50 Ω
+2. ⚠ *Corrected 2026-10-29: these read offsets assumed the ch22 pilot is at nominal. It is not: it sits at −601.97 Hz
+   (−1.16 ppm, X310 on the GNSSDO+, Survey). Net of that, NESDR2 reads ≈ −0.38 ppm and BBG1 ≈ −0.90 ppm. The 10-20
+   agreement below still identifies the line, because both readings share the same bias. The "missing check" for the
+   two-host 520 MHz result is WITHDRAWN: that result rested on two values with the same bias, and is itself withdrawn
+   (NESDR2 baseline page, *Which clock*).* ~~**NESDR2's crystal is at −1.54 ppm read offset**~~, confirming the 10-20 reading of −1.58 ppm from a line seen through a 50 Ω
    load. That line's identity as the ch22 pilot leaking in is therefore **confirmed**, and the two-host 520 MHz result that
    rested on it (NESDR2 page, *Which clock*) gains its missing check.
 3. 587 MHz and 100 MHz differ in opposite directions (+4.0, −1.3 dB). This is unattributed: the floors there are near the
@@ -82,7 +87,8 @@ other arm [A]. Consequences:
 
 `tools/loleak.py`, BBG1 at g14.4 watching NESDR2's LO (500.8094 + 3.57 MHz). The gate is under MY control: NESDR2 OPEN,
 streaming via `rtl_sdr` under its own radiolock, versus CLOSED, 2 × 30 s each. The predicted read offset is −267 Hz from
-nominal (NESDR2 −1.54 ppm, BBG1 −2.07 ppm), searched ±40 Hz.
+nominal (NESDR2 −1.54 ppm, BBG1 −2.07 ppm), searched ±40 Hz. *(2026-10-29: both values carry the same ch22 bias, and
+the prediction depends only on their difference, so it stands.)*
 
 | run | NESDR2 | 120-slice mean, max over 21 bins, over ch19's 8VSB median |
 |---|---|---|
@@ -100,7 +106,7 @@ on the booster (LO-leak page, *Not covered*) by a wide margin, since the booster
 
 **Narrowed, not lifted.**
 - **Covered:** NESDR2 on a real UHF antenna, at UHF in tuner mode, matches BBG1's SNR on the strongest pilot to 0.6 dB. Its
-  crystal is known (−1.54 ppm), and its LO does not leak into a split-mate.
+  crystal is known (~~−1.54~~ ≈ −0.38 ppm read offset, corrected 2026-10-29 for ch22's own offset), and its LO does not leak into a split-mate.
 - **Not covered:** HF direct sampling (the DB8e is UHF-only, and NESDR2's Q input rails through 46 dB on the noise source),
   stability beyond ~30 min, weak-channel sensitivity, and the zero-sample-wedge propensity, which is BBG0's actual failure.
 - **So:** a reasonable UHF-leg spare; not the L-leg replacement.
