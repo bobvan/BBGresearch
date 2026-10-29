@@ -163,6 +163,16 @@ after Raspberry Pi OS's `/usr/lib/systemd/journald.conf.d/40-rpi-volatile-storag
 ~13:01Z 10-29 and nobody did it (Bob, the lead, Caleb and Survey all checked), and the volatile journal left no record. **To measure once (Hardy):** the journal's own SD write rate (`journalctl --disk-usage` and `/var/log/journal` after a
 day on each host), and whether reaching the 200 MB cap makes rotation a writeback burst.
 
+**Hardware watchdog raised to 5 min on both hosts (Bob, 2026-10-29).** Raspberry Pi OS arms the BCM2835 watchdog at 1 min
+(`/usr/lib/systemd/system.conf.d/40-rpi-enable-watchdog.conf`), and PID 1 kicks it. MadHat's SD card has stalled > 120 s,
+and a stall that starves the kick past 60 s reboots with no shutdown record: a candidate for MadHat's 13:01Z reboot,
+unproven. `tools/node/watchdog-5min.conf` goes in `/etc/systemd/system.conf.d/50-bbg-watchdog.conf`. It was applied live
+with `busctl set-property org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager
+RuntimeWatchdogUSec t 300000000`, and sysfs reads timeout 300 on both hosts. The driver reports no `max_timeout`, so read
+`timeout` back after any change. `tools/node/wdlog.sh` runs from bob's cron (not a systemd timer, because PID 1 is what it
+watches) and writes `~/bbg-wdlog.csv` once a minute: uptime, the last-kick time and its age. Kicks come at half the
+timeout, so an age up to ~150 s is normal. After an unexplained reboot, read the last rows and look for a gap ≥ 60 s.
+
 ⚠ **And the ZS-042 trickle-charge warning in item 2 does not apply to a welded-cell 3V3 module.**
 NewHat's is one: powered from **3V3** (the trickle circuit undercharges rather than delivering
 4.67 V), **no AT24C32 at 0x57** so it is not a ZS-042 at all, and its cell is **welded in** — there
