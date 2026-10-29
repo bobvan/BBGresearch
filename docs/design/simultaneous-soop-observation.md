@@ -97,6 +97,30 @@ and community sources [A, to verify on hardware]:
 | **adaptive calibrations** | RF-DC, BB-DC and quadrature tracking, and AGC, all on by default | ⚠ each moves phase and amplitude on its own schedule, which is a **phase-step source** for a timing receiver, and AGC is our known `-g 0` trap. **Freeze them** (manual gain, tracking off after one initial cal) and record their state in the sidecar. A retune re-runs the VCO and RF-DC cals and changes group delay per tune, so never retune the production channel set (Hardy) |
 | **power** | ~0.5–0.7 A at 5 V on USB [A] | tight on the Pi 5's 1.6 A budget beside two dongles, and over it with three. An **Ethernet clone** avoids both the USB budget and the shared-RP1 stalls in HAT item 6, so it's the preferred form (Hardy) |
 
+**We already own one, and part of the table above is MEASURED, not assumed** (Caleb, 2026-10-29, from
+`docs/measurements/2026-10-06-pluto-clone-terminated-baseline.md`). The unit is `pluto-03df67c2`, a "Rev.B (Z7010-AD9363A)"
+clone, firmware v0.39-dirty, on TimeHat, with the range extended to 70 MHz–6 GHz.
+- **NF ≈ 9.5 dB, flat 161–521 MHz** [M], level with the R820T dongles at UHF, with 12-bit samples. Conversion is flat and
+  steps cleanly with the gain setting, unlike the RTL gain labels. Gain must be set to MANUAL: it boots in slow_attack AGC.
+- **The crystal is ≈ +17 ppm slow** [M], so the stock XO is about the "~25 ppm" class. `xo_correction` trims it to ≲ 0.5 ppm, but the
+  XO has no TCXO and drifts with temperature, so the watermark's harmonic-fit slope must be refit continuously. On the Pluto the
+  AD9363's RF PLL and BBPLL both derive from this one XO, so, as on an RTL dongle, LO and sample clock share one scale [A, from
+  the AD9363 clocking architecture; check against a comb fit on this unit].
+- **Calibration consequences** for the watermark on this receiver:
+  1. **Zero-IF:** a DC term +9…+17 dB over the floor at every tune [M], so keep comb lines and pilots off DC. The RTL dongles
+     don't have this.
+  2. **The sampling-clock beat f_sb lands in its SEPARATED regime**, because abs(ε_d) ≈ 17 ppm (before trimming) is far above the
+     ~1 ppm crowding limit. After trimming to ≲ 0.5 ppm it moves INTO the crowded regime, so for watermark work **leave
+     xo_correction untrimmed and let the harmonic-fit slope carry the scale** (board field requirement 3: park the SDR clock a
+     few ppm from the reference).
+  3. **The fractional-N tune intercept** (the RTL R820T's −9.06 Hz kind) will exist here too. It is predictable only from the
+     AD9363's PLL arithmetic, so it should be measured from the HF-equivalent intercept or a known carrier before any absolute
+     carrier claim.
+  4. **A bad tune at exactly 161.000 MHz** [M] (synthesizer misbehaviour below the rated 325 MHz). Check every sub-325 MHz tune
+     before trusting it.
+- **Not yet measured on this unit:** a comb-and-pulse TIMESTAMP (only levels and NF so far), the sustained USB rate under a real
+  capture loop, and its delay through the AD9363's decimation chain, the Pluto's analog of the X310's +1767 ns DDC term.
+
 **So the Pluto's limit is the link, not the RF, and its FPGA is exactly the fix.** On-board processing reduces three
 adjacent channels to their pilots plus gated PN511 windows, which is well under 1 MS/s equivalent. Two levels:
 
@@ -129,6 +153,14 @@ try. Hardy's `hardy/two-dongles` branch is relevant.
    desk work and decides whether the Pluto window is worth anything here.
 2. **Caleb:** X310 prerequisites: back on the link, GNSSDO+ clock and time, `set_time_next_pps`, and a 10-minute
    two-board test at 2 × 6.25 MS/s on MadHat, logging overflow and loss.
+   *Co-owned (Caleb, 2026-10-29), with three additions:*
+   - **The DDC group delay at 6.25 MS/s** must be MEASURED in the same session. The paper's +1767.2 ns is for 12.5 MS/s, and
+     the delay is rate-dependent. This also serves the calibration paper's GNSSDO+ re-measurement, so one X310 window can do
+     both rates.
+   - **The inter-board delay:** two WBX boards on one clock still differ in RF path and in DDC. A common-view comparison
+     between the two channels needs that difference measured, i.e. the watermark into BOTH boards (RX2 is unfed today), or a
+     splitter feeding both.
+   - **One UHD session, two streamers on one clock,** with the per-board timestamps checked to start on the same PPS-set time.
 3. **The lead + Survey:** the pre-registered continuous / subsampled experiment (§3) on two channels, a few hours.
 4. **Decision gate:** if subsampling costs ≥ 2× in E or in ensemble TDEV, scope a Pluto-class node (Hardy), starting
    with ARM-side gating on one unit. If not, the multiplexed design stands and the result is publishable as a negative
