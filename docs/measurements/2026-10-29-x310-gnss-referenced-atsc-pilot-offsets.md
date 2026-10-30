@@ -50,7 +50,7 @@ result in `2026-10-28-ch19-pilot-common-view-two-receivers-comb-corrected.md`.
 **Agreement with earlier, independent methods (ch22).** −601.97 Hz, against:
 - −588.23 ± 4 Hz on the X310 (2026-09);
 - −595.55 ± 2.99 Hz from a dongle read against the injected comb (2026-09-26, `2026-09-26-ch22-pilot-vs-comb-on-a-dongle.md`).
-A 6–14 Hz change over a month is plausible transmitter drift.
+A 6–14 Hz change over a month is plausible transmitter drift [A].
 
 **No tune-specific X310 residual (two-tune check, 22:51Z).**
 
