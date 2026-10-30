@@ -676,7 +676,8 @@ def jump_arm_evidence(move_ns, now, t_onset, window_s=180.0, k=3.0):
         vote -- a stale pre-move accept voted AGAINST a real move;
       * an arm that RE-ACQUIRED after the onset has absorbed the move into its bias: its re-acquire SHIFT is its vote, and
         its later (absorbed, ~0) innovations are ignored;
-      * an arm that was already being REFUSED before the onset is in its own trouble and does not vote.
+      * an arm whose PRE-onset refusals are themselves a consistent run is in its own trouble and does not vote (a lone
+        pre-onset noise refusal only drops that entry).
     An arm RESOLVES the move when abs(D) > k*sqrt(sigma^2 + bias_sd^2).  Returns
     (n_for, n_against, n_unresolved, n_waiting, details): `waiting` = resolving arms with no post-onset evidence yet."""
     kf = KF[0]
@@ -690,8 +691,12 @@ def jump_arm_evidence(move_ns, now, t_onset, window_s=180.0, k=3.0):
         if LAST.get(a.name) is None and not REFUSED.get(a.name): continue          # never observed: not a voter
         if abs(move_ns) <= k * r:
             n_unres += 1; det.append((a.name, None, round(r), "unresolved")); continue
-        if any(float(t) < t0 for t, y in REFUSED.get(a.name, [])):
-            det.append((a.name, None, round(r), "excluded: refused before onset")); continue
+        pre = [float(y) for t, y in REFUSED.get(a.name, []) if float(t) < t0 and y == y]
+        if len(pre) >= 2:                              # a CONSISTENT pre-onset run: the arm was already in its own trouble
+            pm = _med(pre)
+            if _med([abs(v - pm) for v in pre]) < max(1000.0, 0.1 * abs(pm)):
+                det.append((a.name, None, round(r), "excluded: consistent refusals before onset")); continue
+        # a lone pre-onset noise refusal only drops that entry (the filter below), never the arm (Caleb, re-review)
         rq = REACQ.get(a.name)
         if rq is not None and float(rq[0]) >= t0:
             y = float(rq[1]); src = "reacquire"
@@ -719,6 +724,9 @@ def jump_decision(move_ns, now, policy=None, t_onset=None, slewing=False):
         Caleb) -- capped at `jump_crosscheck_defer_s` from the onset, then adopt UNVERIFIED;
       * with no resolving arm at all the old behaviour stands (adopt, logged UNVERIFIED), so a clock with no independent arm
         is never stuck holding.
+    ⚠ RESIDUAL RISK, recorded with the defer-while-slewing choice (Caleb): a bogus run that arrives during a slew LONGER than
+    the cap is adopted UNVERIFIED -- the old bug, confined to long slews (a 10 ms recovery at ~100 ppm is ~100 s, near the
+    120 s cap).  The 'why' says so when it happens, so the first occurrence is legible.
     Policy `jump_crosscheck` False restores the unchecked override."""
     pol = policy or {}
     if not pol.get("jump_crosscheck", True):
@@ -728,7 +736,7 @@ def jump_decision(move_ns, now, policy=None, t_onset=None, slewing=False):
     f, ag, un, wt, det = jump_arm_evidence(move_ns, now, t_onset, float(pol.get("jump_crosscheck_window_s", 180.0)))
     if slewing:
         if waited < cap: return "defer", f"slewing: arm innovations carry the commanded rate change ({waited:.0f} s of {cap:.0f})", det
-        return "adopt", f"UNVERIFIED: still slewing after {waited:.0f} s", det
+        return "adopt", f"UNVERIFIED: still slewing after {waited:.0f} s (the known residual risk: a long slew outlasted the defer cap)", det
     if f + ag == 0:
         if wt and waited < cap:
             return "defer", f"{wt} resolving arm(s) have not observed since the onset ({waited:.0f} s of {cap:.0f})", det
@@ -4307,9 +4315,13 @@ def _selftest_jump_crosscheck():
         # slewing: defer, never veto (arm innovations carry the commanded rate change)
         reset(); LAST["ntp:t"], INNOV["ntp:t"] = now - 20.0, -3000.0
         d, why, _ = jump_decision(D, now, t_onset=t0, slewing=True); assert d == "defer" and "slewing" in why, (d, why)
-        # an arm refused BEFORE the onset does not vote; a coarse arm cannot resolve 200 us; policy off
-        reset(); REFUSED["ntp:t"] = [(now - 60.0, +50_000.0), (now - 20.0, +40_000.0)]
+        # an arm with a CONSISTENT pre-onset refusal run does not vote ...
+        reset(); REFUSED["ntp:t"] = [(now - 60.0, +50_000.0), (now - 40.0, +50_500.0)]
         d, why, det = jump_decision(D, now, t_onset=t0); assert d == "adopt" and "UNVERIFIED" in why and "excluded" in det[0][3], (d, why, det)
+        # ... but one pre-onset noise refusal only drops that entry: its post-onset refusals at ~D still vote FOR (Caleb)
+        reset(); REFUSED["ntp:t"] = [(t0 - 1.0, +20_000.0), (now - 10.0, +9_998_000.0), (now - 5.0, +10_001_000.0)]
+        d, why, det = jump_decision(D, now, t_onset=t0); assert d == "adopt" and "confirmed" in why, (d, why, det)
+        # a coarse arm cannot resolve 200 us; policy off
         reset(); LAST["coarse:t"], INNOV["coarse:t"] = now - 5.0, 0.0
         d, why, det = jump_decision(+200_000.0, now, t_onset=t0); assert d == "adopt" and "UNVERIFIED" in why, (d, why, det)
         d, why, _ = jump_decision(D, now, {"jump_crosscheck": False}, t_onset=t0); assert d == "adopt" and "off" in why
