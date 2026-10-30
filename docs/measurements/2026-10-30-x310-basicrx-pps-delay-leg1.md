@@ -117,8 +117,6 @@ feeds the BasicRX (1 m + DC block + 30 dB pad). The run was the same dithered fo
 `~/x310ppsraw/x310ppsraw-leg1-SWAP-dither-20261030T032619Z.npz`. Both records were reduced with
 `tools/x310ppsraw_hops.py`:
 
-| | 12.5 MS/s mean lag | 6.25 MS/s mean lag | N | c |
-|---|---|---|---|---|
 ⚠ *Re-reduced the same night with a better hop estimator.* The hop is now placed where the fraction of shots in the
 next sample crosses 0.5, interpolated between steps. The first estimator handled shots that split at the hop
 inconsistently between records, which moved one value by a whole step. The table below is the re-reduction. The first
@@ -133,16 +131,19 @@ version (normal 1827.5 / 3697.5, swapped 1830.0 / 3692.5, c −37.5 ns) is super
 
 *First version, superseded:*
 
+| | 12.5 MS/s mean lag | 6.25 MS/s mean lag | N | c |
+|---|---|---|---|---|
+| normal (out 3 → RX, out 1 → PPS-IN) | 1827.5 ns | 3697.5 ns | 23.38 | −42.5 ns |
 | swapped (out 1 → RX, out 3 → PPS-IN) | 1830.0 ns | 3692.5 ns | 23.28 | −32.5 ns |
 | half the difference = skew(out 3 − out 1) | −1.25 ns | +2.5 ns | | |
 | mean = the skew-free delay | **1828.8 ns** | **3695.0 ns** | **23.33** | **−37.5 ns** |
 
 - **The skew is zero within the method's resolution, |skew| ≲ 3 ns.** The two rates give opposite signs, each well
   inside one 5 ns step, which is what the step granularity alone produces.
-- So **c ≈ −37.5 ± ~7 ns is neither skew (≲ 3 ns) nor cable (+2.5 ns).** What remains:
+- So **c ≈ −41 ± ~7 ns (re-reduced; −37.5 in the first version) is neither skew (≲ 3 ns) nor cable (+2.5 ns).** What remains:
   - the edge-reference difference: PPS-IN latches at a threshold crossing, while the spike marks the edge's maximum
     slope;
-  - a pipeline delay fixed in master-clock ticks. At 5 ns per tick, −37.5 ns is about 7–8 ticks, and nothing here
+  - a pipeline delay fixed in master-clock ticks. At 5 ns per tick, −41 ns is about 8 ticks, and nothing here
     pins its sign or origin [A].
 
   c does not depend on my half-sample labelling convention: shifting both lags by half a sample at their own rate is
