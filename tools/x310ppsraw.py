@@ -30,6 +30,10 @@ WHAT IT DOES:
      starting --pre-s before the second boundary, --win-s long.
   3. Every packet is placed by its OWN timestamp (full and frac kept apart, never one double), and every error code is
      checked. A shot with any error or hole, or a peak >= 0.9 of full scale ('clip'), is SAVED and flagged, never silently used.
+  2b. --dither-ns D (2026-10-30): the timed start steps EARLIER by k*D ns, k = 0..15, one k per rate cycle. Leg 1 (no
+     dither) put the spike at sample +23 in all 120 shots, so it only bounds the arrival to +-0.5 sample (+-40 ns at
+     12.5 MS/s). With D = one master-clock tick, the shot where the spike moves to the next output sample locates the
+     arrival to one tick, IF the DDC's decimation phase follows the timed start (the run itself shows whether it does).
   4. It saves one .npz per run: complex64 shots, per-shot t0 (full, frac), rate, flags, ADC peak, the device's
      clock/time source, the subdev, antenna, gain, LO, and this file's sha256.
   5. It aborts the run on the first overflow at 12.5 MS/s (the eth1/igb rate is unmeasured). It never touches the
@@ -53,6 +57,8 @@ ap.add_argument("--gain", type=float, default=0.0)
 ap.add_argument("--rates", default="12.5e6,6.25e6")
 ap.add_argument("--seconds", type=int, default=120)
 ap.add_argument("--pre-s", type=float, default=0.001)
+ap.add_argument("--dither-ns", type=float, default=0.0, help="step the timed start EARLIER by k*this many ns, k = 0..--dither-steps-1, one k per rate cycle; must be a whole number of master-clock ticks (5 ns at 200 MHz). 0 = off")
+ap.add_argument("--dither-steps", type=int, default=16, help="16 x 5 ns spans one 12.5 MS/s sample")
 ap.add_argument("--win-s", type=float, default=0.004)
 ap.add_argument("--out", default="-", help="'-' (default) writes the .npz to STDOUT, so it streams to the calling host and never touches the X310 host's SD card (MadHat's card is congested, 2026-10-29); otherwise a directory")
 ap.add_argument("--holder", default="caleb-x310ppsraw")
@@ -111,6 +117,9 @@ def main():
             u.set_rx_antenna(a.antenna, 0)
         u.set_rx_gain(a.gain, 0)
         ant_rb, gain_rb = u.get_rx_antenna(0), u.get_rx_gain(0)
+        mcr = u.get_master_clock_rate(); tick_ns = 1e9 / mcr
+        if a.dither_ns and abs(a.dither_ns / tick_ns - round(a.dither_ns / tick_ns)) > 1e-6:
+            sys.exit(f"refusing: --dither-ns {a.dither_ns} is not a whole number of {tick_ns:g} ns master-clock ticks (it would be rounded silently)")
         print(f"frontend {fe!r} antennas {ants} using {ant_rb!r} gain {gain_rb}", file=sys.stderr, flush=True)
         # SET THE TIME FROM THE PPS (the 09-24 trap: without this, t0 is device uptime, not GPS)
         last = u.get_time_last_pps().get_full_secs()
@@ -130,18 +139,19 @@ def main():
             st = u.get_rx_stream(uhd.usrp.StreamArgs("fc32", "sc16"))
             now = u.get_time_now(); sec = now.get_full_secs() + 2       # a boundary safely in the future
             n = int(round(a.win_s * rr))
-            buf, filled, errs = capture(u, st, rr, sec - 1, 1.0 - a.pre_s, n)
+            off = ((i // len(rates)) % a.dither_steps) * a.dither_ns * 1e-9
+            buf, filled, errs = capture(u, st, rr, sec - 1, 1.0 - a.pre_s - off, n)
             del st
             flag = "ok" if (filled.all() and not errs) else ("overflow" if "overflow" in errs else "hole" if not filled.all() else ",".join(errs))
             # a BasicRX is a bare ADC (no attenuator; Hardy's H3): at --freq 0 this peak IS the DC-tuned clip check
             if flag == "ok" and buf.size and float(np.max(np.abs(buf))) >= CLIP: flag = "clip"
-            shots.append(buf); meta.append({"boundary_s": int(sec), "t0_full": int(sec - 1), "t0_frac": 1.0 - a.pre_s,
+            shots.append(buf); meta.append({"boundary_s": int(sec), "t0_full": int(sec - 1), "t0_frac": 1.0 - a.pre_s - off, "dither_s": off,
                                             "rate": rr, "flag": flag, "errs": errs, "adc_peak": float(np.max(np.abs(buf))) if buf.size else None})
             if flag == "overflow" and rr >= 12.5e6:
                 print(f"ABORT: overflow at {rr/1e6} MS/s on shot {i}", file=sys.stderr, flush=True); break
             print(f"shot {i:3d} rate {rr/1e6:5.2f} MS/s boundary {sec} flag {flag} peak {meta[-1]['adc_peak']:.3f}", file=sys.stderr, flush=True)
         cond = {"tool": "x310ppsraw.py", "sha256": SHA, "addr": a.addr, "subdev": a.subdev, "frontend": fe, "antennas": ants,
-                "antenna": ant_rb, "freq_hz": a.freq, "freq_readback_hz": freq_rb, "gain_db": a.gain, "gain_readback_db": gain_rb, "clock_source": cs, "time_source": ts, "pre_s": a.pre_s, "win_s": a.win_s,
+                "antenna": ant_rb, "freq_hz": a.freq, "freq_readback_hz": freq_rb, "gain_db": a.gain, "gain_readback_db": gain_rb, "clock_source": cs, "time_source": ts, "pre_s": a.pre_s, "win_s": a.win_s, "dither_ns": a.dither_ns, "dither_steps": a.dither_steps, "master_clock_hz": mcr,
                 "utc": stamp, "note": "delay = DDC + (RX cable - PPS-IN cable); record both cable lengths by hand"}
         arrs = dict(meta=json.dumps(meta), cond=json.dumps(cond), **{f"s{i}": s for i, s in enumerate(shots)})
         if a.out == "-":
