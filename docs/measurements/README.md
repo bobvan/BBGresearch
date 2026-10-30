@@ -13,6 +13,7 @@ single site in the Chicago metropolitan area.
 
 | Date | Result | Status |
 |---|---|---|
+| 2026-10-29 | [Airband ATIS/AWOS, two nights on BBG1: NOT OBSERVED on all 11 channels (pre-registered)](2026-10-29-airband-atis-awos-two-nights-on-bbg1.md) — JOT/ARR steady lines but not voice-AM at m ≥ 0.3; ORD undetermined; GYY/MDW AM post hoc ≈ 3–4σ, need a fresh night; pitfall: a pre-registered AM test with no power at the levels it met | measured (Survey, reviewed by Caleb, six dated amendments); **retracts** the JOT/ARR ATIS candidacy |
 | 2026-10-29 | [FoB0 VHF ATSC pilot census on a 1.14 m dipole, and BBG1's scale from two GNSS-locked pilots](2026-10-29-fob0-vhf-pilot-census-on-a-dipole.md) — BBG1 (R820T), 3 passes, 9.16 Hz RBW, g19.7/29.7, no clipping | measured (Survey) |
 | 2026-10-22 | [PN511 per-field detection on two contobs dongles: one field per dwell suffices](2026-10-22-pn511-per-field-detection-on-two-contobs-dongles.md) — ch33, BBG0 (FoB1) median 15.5σ, BBG2 (FoB0) 20.0σ, contobs v7 | measured (Survey) |
 | 2026-10-22 | [FoB0 UHF pilot census on the DB8e, and a census taken in receiver OVERLOAD](2026-10-22-fob0-uhf-pilot-census-db8e-and-a-receiver-overload.md) — BBG1/NESDR2, 9.16 Hz RBW; the overload pitfall invented one "new station" and compressed the weak ones | measured (Survey); the overload run is the pitfall, kept |
