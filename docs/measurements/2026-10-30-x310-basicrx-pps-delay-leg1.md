@@ -12,7 +12,7 @@ one-sample resolution. Not a paper number yet.*
 | reference | GNSSDO+ 10 MHz and PPS into the BG7TBL-design distribution amp (since 02:19Z, the lead's change notice). Amp 10 MHz out 1 → X310 REF; PPS out 1 → X310 PPS-IN; PPS out 3 → DC block → 30 dB pad → BasicRX slot B |
 | frontend | 'BasicRX (0)', antennas AB/BA/A/B, using AB. The signal is on B, which appears as Q; I (A) is noise |
 | DC block | "the same one used at FoB1", believed to be the 15 pF (Bob). **NOT verified** |
-| cable lengths | **NOT yet recorded** (PPS-IN, RX leg) |
+| cable lengths | *(Bob, 2026-10-30, by hand)* GNSSDO+ 10 MHz and PPS → amp, 50 cm each; amp → X310 REF and PPS-IN (out 1), 50 cm; amp → SDP2 (out 2), 85 cm; amp → BasicRX (out 3, through the DC block and 30 dB pad), 1 m. **RX − PPS-IN = +50 cm, ≈ +2.4–2.5 ns** at a velocity factor of 0.66–0.70 (dielectric unknown), plus the DC block's and pad's own few cm, not measured |
 | flags | 120/120 `ok`; ADC peak 0.0004–0.0014 FS, far from the 0.9 clip flag |
 
 ## Result
@@ -105,3 +105,7 @@ covering −1 to +5.5 ms.
 So **out 3 carries the GNSSDO+'s own 5.000 ms pulse**, as out 2 does at SDP2. That is strong evidence that the outputs
 in use pass the input pulse through, and so for the swap test's premise that out 1 and out 3 differ only by skew.
 Hardy's pull-the-PPS-input test is the proof: if the outputs go dead, nothing is derived from the 10 MHz.
+
+**The cable term is small.** RX − PPS-IN = +50 cm, ≈ +2.5 ns, against c = −42.5 ns. So ≈ −45 ns of c is the amp's
+out-3 − out-1 skew (the swap test measures it), the edge-reference difference, or a DSP delay fixed in master-clock
+ticks. The swap separates the first from the other two.
