@@ -47,3 +47,51 @@ moves from sample 23 to 24 at one k. That locates the arrival to 5 ns at each ra
 the spike never moves, the decimation grid is fixed and does not follow the start. That too is a finding: the
 arrival would then need a dithered *source*, not a dithered window. Suggested: `--dither-steps 32 --seconds 128`.
 32 × 5 ns spans a 6.25 MS/s sample, which leaves two shots per (rate, step).
+
+## Leg 1b, dithered start (captured 02:48Z by the lead under Bob's standing go; reduced 2026-10-30)
+
+`--subdev B:0 --dither-ns 5 --dither-steps 32 --seconds 128`, tool sha 702de1695cd5, the same wiring as leg 1, 128/128
+`ok`, master clock 200 MHz. Record: gt `~/x310ppsraw/x310ppsraw-leg1b-dither-20261030T024825Z.npz`. Two shots per
+(rate, step).
+
+- **The DDC's decimation grid follows the timed start.** As the start moves earlier in 5 ns steps, the spike stays in
+  one output sample and then hops to the next:
+  - at 12.5 MS/s: at dither **50 ns**, the shots split one each side, and again at **135 ns**, one 12.5 MS/s sample
+    (80 ns) plus one step later;
+  - at 6.25 MS/s: at **60–65 ns**, split the same way; the next hop falls beyond the 155 ns sweep.
+
+  Between hops the energy moves smoothly into the neighbouring sample, which confirms the reading. So the method works,
+  and the arrival is located to about one step (±2.5 ns).
+- **Reading the hop.** Measured from the window's first timestamp, sample j carries the label t_start + j/rate. Where
+  the label jumps, the spike's lag behind the boundary is X = 23.344 samples at 12.5 MS/s (the two hops give 23.375 and
+  23.313) and X = 23.609 samples at 6.25 MS/s. Averaged over a uniform sub-sample phase, the lag of the output label
+  behind the PPS edge is X − 0.5:
+
+  | rate | mean lag | in time |
+  |---|---|---|
+  | 12.5 MS/s | **22.844 samples** | **1827.5 ns** (±~3) |
+  | 6.25 MS/s | **23.109 samples** | **3697.5 ns** (±~3) |
+
+- **Fitting t = c + N/rate to the two:** **N = 23.38 ± 0.05 output samples** and **c = −42.5 ± ~7 ns**. The constant c
+  is NOT a cable number yet. It holds all of these together:
+  - the RX-leg cable minus the PPS-IN cable (lengths not recorded);
+  - the amp's out-3 − out-1 skew (the swap test is not run);
+  - the difference between where PPS-IN triggers (a threshold crossing) and where the 15 pF spike peaks (the edge's
+    maximum slope), a few-ns-class term set by the edge's rise time;
+  - any DSP delay fixed in master-clock ticks rather than output samples.
+
+  A negative c means the sum is not dominated by the RX cable being longer.
+- **Against 08-31:** 22.09 samples, or 1767.2 ns at 12.5 MS/s, through the WBX on the M600 pulse. Today's BasicRX
+  figure at the same rate is **+60 ns longer** (22.84 samples). The record cannot attribute that difference: the path
+  (BasicRX against WBX), the reference (amp against M600) and the edge detector all differ. Leg 2 (WBX TX/RX, same
+  cable) isolates the path term.
+- **Not a paper number until** the swap test, the cable lengths and leg 2 are in. What this leg settles is the method
+  (dithered timed start, located to one tick), N at the BasicRX (23.4 output samples), and that the delay is
+  rate-proportional to within c.
+
+### Pass-through on out 3 (the lead's suggestion)
+
+The GNSSDO+ pulse is ~5 ms wide, and SDP2 (out 2) sees the falling edge at +5.0000 ms. If out 3 passes the same pulse,
+the 15 pF gives a NEGATIVE spike at +5 ms in out 3's capture too. That is evidence of pass-through on the very output
+we measure. The windows here end at +3 ms. A cheap check: `--seconds 16 --win-s 0.0065`, about 0.65 MB per shot,
+covering −1 to +5.5 ms.
