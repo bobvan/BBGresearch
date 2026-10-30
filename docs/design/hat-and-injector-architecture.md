@@ -504,6 +504,57 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
    That uses both EXTTS channels (SDP2 = GNSS, SDP3 = readback). Bob's clock-to-clock cross-connect takes SDP3 back
    through a 0 Ω option, so the two uses are exclusive per build [D].
 6. **GNSS on a UART, not USB.**
+   *Field evidence, 2026-10-29 (the lead) [M]: radio lease handovers punch holes in EXTINT while LOCKED.*
+   - **NewHat** (EVK-F9T over USB): 5.7 s (03:36:13–18Z), 1 s after a contobs segment started at 03:36:12Z; and 6.1 s
+     (03:37:58–38:04Z), at that segment's kill.
+   - **MadHat:** 2.6 s at 04:02:58Z, 1 s after its 04:02:57Z segment start. It showed no gap at three other starts or
+     ends since 10-28 21:00Z.
+   - All of these are under bbgld's ~10.5 s HOLDOVER trip, and none is SD-related; it is a timing-path effect of the
+     handover itself.
+   - **Two candidate mechanisms [A]:** (i) bbgld's worker teardown and reopen blocking the TM2 reader; (ii) USB bus
+     contention while a dongle closes or opens, stalling a **USB-attached** GNSS receiver's TIM-TM2 stream.
+   - **How to separate them [D]:** run N handovers, with no SD load, against tm2raw. If the *raw frames' arrival
+     times* gap too, it is the transport (ii). If raw frames arrive continuously while bbgld's rows gap, it is bbgld
+     (i).
+   - ~~**For the HAT:** (ii) is exactly what this item's UART decision removes. The receiver is not on the same USB root
+     as the dongles, so a dongle open or close cannot stall TIM-TM2.~~ *Narrowed 2026-10-29 (the lead's sysfs topology)
+     [M]:*
+     - On both hosts the handed-over dongle sits on the OTHER RP1 xHCI controller from the GNSS receiver. NewHat: the F9T
+       is on bus 1 with NESDR1, and BBG0 on bus 3 with the USB Wi-Fi. MadHat: the X20P is on bus 1, BBG2 on bus 3.
+     - So a transport stall at the receiver would have to be **RP1-wide or host-side** (IRQ, CPU, a kernel lock at device
+       close), not same-bus contention.
+     - **The Pi 5's UARTs are on RP1 too, and a UART FIFO holds tens of bytes, not seconds** [A]. ~~A host-side stall would
+       overrun a UART GNSS link *faster* than a USB one.~~ *Narrowed 2026-10-29 (Hardy):* that holds only for a stall
+       that blocks **interrupt servicing**. A process-level stall (a blocked reader, or userspace zram thrash) leaves the
+       UART ISR draining the FIFO into the kernel's ~64 kB tty buffer, which holds ~10 s of UBX [A]. Which kind the
+       10-29 stalls were is open, so the acceptance test below decides it, not this argument. So the UART decision does
+       **not** by itself protect TIM-TM2 from this, and
+       the HAT's protection has to be the **i210's hardware EXTTS** (SDP2 ← TIMEPULSE). That latches the edge in the NIC
+       independently of host stalls, provided the kernel EXTTS queue is deep enough to ride out ~10 s at 1 Hz (open [A]
+       item: queue depth). TM2 over the UART becomes the secondary path.
+     - Also: NewHat's bus 3 carries the Wi-Fi, so a dongle close there could stall the network of a remote site.
+   - **Latency classes as hardware requirements (2026-10-29, for the lead's `realtime-latency-budget.md`) [D]:**
+     1. **Every timing measurement is latched in hardware at its source:** EXTTS in the i210, and TIM-TM2's EXTINT
+        timestamp in the receiver. Host latency can then only **delay** a measurement, never **change** it. This is
+        what makes the latency plan's "the decision goes stale, not the data" true on this board.
+     2. **Every link between a latch and bbgld buffers at least 2 × its path's SHED time at its data rate, without
+        loss:** the kernel EXTTS queue (the open [A] item, queue depth) and the GNSS serial path, for both UBX and TM2.
+        **Acceptance FIRES it:** SIGSTOP the reader for 2 × SHED, then require zero lost EXTTS events and zero rcvTow
+        jumps. That test also decides the UART-vs-host-stall question above.
+     3. **The GNSS link shares no path with dongle USB traffic** (the UART), pending the usbmon result on whether a
+        dongle close stalls the other xHCI. (i) is software, and the UART does not help it; it
+     goes on bbgld's queued list (the radio handover must not share a lock or thread with the TM2 reader).
+   - **First look from tm2raw (the lead, 2026-10-29) [M; mechanism D/A]:**
+     - **IN** (lease grant, 03:36:13Z): a 5.697 s read pause, then 5 frames in ~100 ms with **consecutive** rcvTow.
+       The data was delayed, not lost.
+     - **OUT** (contobs killed, 03:37:58Z): a 6.087 s pause, then rcvTow jumps by 5, so **4 epochs, and their TM2,
+       were lost**.
+     - tm2raw records bbgld's read time, so it is not decisive on its own. But a ~64 kB kernel tty buffer [A] would hold
+       ~6 s of a few-kB/s UBX stream [A]. So loss suggests the receiver's own TX buffer overflowed because the host
+       stopped polling the bus, while delay-only suggests a blocked reader.
+     - The hypothesis [D]: **IN = bbgld reader block, OUT = USB transport stall.**
+     - usbmon on the F9T's and the dongle's endpoints across ~5 handovers decides it (a scoped bench test for Bob).
+       The F9T's TX buffer size is undocumented in UBX-21040375 [checked].
    ⚠ **Requirement added 2026-10-09: EXTINT gets its own clean, monotonic edge, isolated from the injector**
    (`docs/measurements/2026-10-08-f9t-tm2-tow-short-900ms.md`, last sections).
    - **What was measured on NewHat's bench wiring.** There, i210 SDP0 drives the ZED-F9T's EXTINT **and** the
@@ -794,6 +845,76 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
        No disk write, log flush or API reply may sit on the thread that reads the receiver or steers the PHC. Logs go
        through a bounded in-memory queue drained by another thread, which drops and counts entries when full rather than
        blocking. If the SD card is confirmed as the cause, separate ports alone would not have prevented this.
+     - **Node boot and forensics (added 2026-10-29, the lead, MadHat) [M]:** MadHat rebooted twice, at 12:46Z (planned,
+       to clear the NANO1 wedge) and at ~13:01Z (cause unknown). It came up with SDP0 and SDP1 at `0 0`, so no PPS and
+       no comb, and bbgld was STARTING with no EXTINT edges. MadHat has **no bbg-startup service, so nothing re-arms
+       after a boot**, and **no persistent journal, so the unexplained reboot left no trace**. The node image therefore:
+       - runs `establish()` (both pins, both DSAs, the comb gate ON) from a boot service ahead of bbgld (RULE 2);
+         *Why it is not optional (the lead, 2026-10-29) [M]:* booting with pins at NONE is a **deadlock**. No PPS on
+         SDP0 means no EXTINT edge, so no TIM-TM2, so nothing to step the PHC from, so nothing ever arms the pins. MadHat
+         sat in STARTING until a human ran bbg-startup at 13:20Z. Now enabled there: PHC to TAI, both PEROUTs armed,
+         TM2 fine step, LOCKED 13:20:54Z, comb proven from the RF. Better still, **bbgld establishes the pins itself in
+         STARTING**: ~~coarse PHC from REALTIME, arm, then fine-step from TM2.~~ *(order corrected 2026-10-29, Caleb via the
+         lead: a PHC step kills the frequency-mode comb)* coarse PHC from REALTIME, arm **SDP0** (PPS) so TM2 has an
+         edge, fine-step from TM2, and only then arm **SDP1** (comb). Then no node depends on a separate unit
+         having been installed [D].
+       - keeps a **persistent, size-capped journal** (`Storage=persistent`, `SystemMaxUse=`), so a reboot or a freeze
+         leaves its evidence.
+       - **Sets the hardware watchdog above the worst storage stall (the lead and Caleb, 2026-10-29) [M config, D risk].**
+         Both hosts run RPi OS's `RuntimeWatchdogSec=1m` on the BCM2835 timer, so a stall that starves PID 1's kick for
+         60 s reboots the host **with no shutdown record**. mmc hangs have been reported at **> 120 s**. That makes the
+         watchdog a candidate for MadHat's unexplained 13:01Z reboot [A, unproven]. ⚠ ~~**And the persistent journal makes
+         this coupling tighter, not looser:** journald now fsyncs to the same congested card, and PID 1 logs through
+         journald.~~ *Narrowed the same day (the lead):* systemd's PID 1 is believed to log to journald **non-blocking**,
+         precisely so that a stuck journald cannot wedge its supervisor, and the kick and the disk write live in
+         different processes. So "journald blocks → PID 1 misses its kick" is **[A], unverified**. What is certain is
+         only that journald's fsyncs now land on the congested card. Either the watchdog timeout sits above the worst measured SD stall with margin, or the storage fix
+         comes first. Keep the watchdog itself: it is the only recovery from a true hang. *Done on MadHat and NewHat 2026-10-29 (Bob's go):* `journald.conf.d/persistent.conf` with Storage=persistent,
+         SystemMaxUse=200M and SystemKeepFree=2G overrides RPi OS's `40-rpi-volatile-storage.conf`. The HAT image ships
+         it. A pstore/ramoops console on the Pi is worth a look for kernel panics [A].
+     - **Node memory (added 2026-10-29, from the lead's NewHat overnight) [M event; cause A, strongly supported]:**
+       - **The event:** at 05:11:45Z the whole NewHat host froze for ~31 s, 64 min into a contobs segment.
+         - EXTINT went 31.1 s without a sample, LOCKED → LOCKED, with **no mode change logged**: bbgld's executive was
+           frozen too, so its ~10.5 s HOLDOVER trip never ran.
+         - tm2raw lost ~27 epochs.
+         - contobs's chunk processing took 31,071 ms on a raw-kept tie epoch.
+         - The gt → NewHat TCP probe failed throughout.
+         - 646 MB of swap was in use on the 2 GB board. ~~The leading cause is swap thrash from contobs's tie worker
+           (~278 MB per epoch).~~ *Narrowed 2026-10-29 (the lead) [M]:* the swap is **zram** (2 GB, 659 MB used), not the
+           SD, so this was CPU/compression thrash, not card I/O. The **largest** consumer is **bbgad@pn511 at VmHWM
+           734 MB**, spiking every 30 s session, ~2.5× contobs's tie worker. The freeze is best read as the two peaks
+           coinciding on a 2 GB host [D].
+           - The lead's PN511 memory fix (feature/pn511-arm-memory, Bob-approved, deploy pending) takes the arm's
+             steady-state HWM from **585 to 261 MB**. It caches the ~390 MB reference and uses overlap-save complex64.
+         - The guard's interior-gap rule stopped contobs, correctly.
+       - **Requirements [D]:**
+         - **A BBG clock is not a 2 GB Pi 5** when it hosts observation work: specify **≥ 4 GB** (8 GB preferred) [A on
+           the exact figure].
+         - **Hard memory caps on every observation or arm process** (systemd `MemoryMax=` per unit or cgroup). That way an
+           over-budget worker is killed inside its own cgroup and never pushes the host into reclaim. `oom_score_adj`
+           alone acts only at exhaustion, after the thrash has already begun.
+           ⚠ **MEASURED 2026-10-29 (the lead): on both hosts the cgroup memory controller is DISABLED.** The Raspberry Pi
+           kernel command line carries `cgroup_disable=memory`, and `cgroup.controllers` lists only cpuset cpu io pids.
+           So `MemoryMax=` would be **silently ignored**, a safeguard that cannot fire.
+           - **The HAT's OS image drops `cgroup_disable=memory` and enables PSI**, and its acceptance test FIRES a cap:
+             start a deliberate allocator under `MemoryMax=` and require it to be killed.
+           - On today's hosts this is a cmdline edit plus a reboot, which is Bob's call.
+           - Measured after the PN511 fix was deployed (prod cffd196): NewHat's arm VmHWM is **318 MB** (was 734).
+         - **No swap on the SD card.** It stalls the whole host and adds writes to the card this item is already
+           protecting. Use zram or no swap. (NewHat already uses zram, so this did not cause the 10-29 freeze. zram
+           just moves the thrash from I/O to CPU, so the **caps** are the actual fix.)
+         - **bbgld pins its memory** (`mlockall`) and runs its timing threads at elevated priority, so its own pages
+           are never swapped out from under the discipline loop [D]. It is cheap: bbgld's RSS is 34 MB, plus 21 MB that
+           was swapped out [M].
+         - **bbgld detects its own stall** (the lead's queued candidate): on each tick, if more than ~5 s of monotonic
+           time has passed since the last tick, force a HOLDOVER evaluation and log a self-stall. Today a resumed
+           bbgld's fresh samples reset the EXTINT age, so a 31 s freeze leaves no trace in its mode history.
+         - **The guard reads memory pressure** (`/proc/pressure/memory`), which is review item N3, so it can stop
+           contobs **before** a thrash rather than after the EXTINT gap. ⚠ **NewHat's kernel has no PSI** (no
+           /proc/pressure, and no /proc/config.gz to say whether `psi=1` would enable it) [M]. So the rule needs a
+           fallback: MemAvailable plus swap-in rate from /proc/vmstat. **The HAT's OS image should enable PSI.**
+         - On the HAT, the i210's hardware EXTTS (SDP2 ← TIMEPULSE) latches edges through a host freeze, if the kernel
+           EXTTS queue is deep enough (open [A]). TM2 over a serial link does not survive one.
      - **Node storage [D]:** a high-endurance card. Keep logs and spool well below full, and record writeback depth as a
        health metric. That is a node-build item, not a HAT part, but it is the same failure.
        - **Write load (the lead, 2026-10-18 ~16:40Z, read-only device counters) [M]:** device writes are 99 GB/day on
@@ -883,6 +1004,40 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
                visit with no laptop.
              - This is also review items N4 and N5 (nothing watches the guard; nothing survives a reboot) seen in the
                field.
+           - **Writeback attribution (the lead, MadHat, 2026-10-29) [M]: the capture spool sets the writeback condition,
+             not contobs.**
+             - With contobs stopped (58 one-minute samples, no contobs process in any): Writeback median 3.8 MB, > 10 MB
+               in 34 % of minutes, longest run 4 min. Device writes were 1.21 MB/s ≈ 104 GB/day.
+             - With contobs running (91 min): median 7.1 MB, > 10 MB in 43 %, and a 5-min run that fired the old rule.
+             - contobs is ~1.5 % of the bytes. Its bursts roughly double the median depth, but the spool alone sits at the
+               10 MB / 5 min threshold.
+             - **Consequences:**
+               - The guard's Writeback rule is now log-only (main 7d3576d, Bob's go). The DiskWriter **queue** (≥ 50 % of
+                 20,000) is the STOP, because it sits where drops would start. Measured headroom: a peak of 542 lines,
+                 and ≤ 5.4 lines/s of net growth, so ~31 min from the trigger against a 1-min poll.
+               - A slow single write (≥ 120 s) is an alarm only, because it costs log latency, not data.
+               - The rule kept being met because **~1.2 MB/s of short-lived capture writes to an SD card is the
+                 production clock's own storage problem**. That is why this item's storage line calls for a USB SSD or a
+                 reduced write path, not a contobs fix.
+           - **First latency-instrumentation data (the lead, deploy/2026-10-29a, both hosts) [M]:**
+             - MadHat's DiskWriter job WAIT exceeded 30 s on **510 of 1,775 jobs** (max 56.8 s). The write itself is p99
+               ≤ 8 s, so this is **queueing behind the card**. NewHat's max was 8.1 s, with no WARN.
+             - MadHat card writes ≈ 1.5 MB/s with contobs stopped, i.e. bbgld's spool.
+             - The persistent journal is ~8 MB since its first flush: not a contributor at this resolution. A one-day
+               check is pending.
+             - The TM2 path is clean on both hosts: MadHat sample age ≤ 64 ms; NewHat ≤ 1.056 s, the known late regime.
+             - So the same spool load costs MadHat ~7× NewHat's worst write wait. ~~The two **cards** may differ (model,
+               or wear after weeks at ~100 GB/day) [A]; compare their make, model and age.~~ *Read the same day (the lead)
+               [M]:* **the same part.** Both are SanDisk SB32G (manfid 0x03, oemid 'SD'), dated 03/2020. SD exposes no
+               wear counter. What differs is **fill** (MadHat 74 %, NewHat 51 %), MadHat's extra arms and second radio,
+               and unreadable wear. A 74 %-full card doing garbage collection is enough to explain it, so "worn" needs a
+               card-swap test before anyone says it. Design note: **keep the spool's filesystem well below full**,
+               because SD write latency degrades with fill, not just with rate [A, consistent with this pair].
+             - **The hung-task rule is the next proxy to check.** The guard stopped MadHat's contobs at 13:34Z on an
+               mmc_rescan hang whose onset fell inside the segment. But mmc_rescan hangs recur under the spool alone
+               (10-16/17, 10-29 03:37Z), so being inside a segment is not causation when stalls are continual. Apply the
+               writeback-attribution method: compare the hang rate with contobs stopped and running. If they match,
+               hung-task becomes an alarm, as Writeback did.
          - **Guard artifact (the lead):** ~45 minutes show max_gap 2.5–9.5 s with gaps_gt2p5 = 0. That is the guard's
            open-tail term, the CSV flush lag from the newest row to the minute's end, not missing edges. It feeds the
            30 s stop rule, so judge it separately from interior gaps if the Writeback stop rule is ever re-armed.
@@ -1069,6 +1224,17 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
         it), and only then steps.** `do_step()` is bbgld's only step path and its only SDP0 re-arm (the ESTABLISH
         hook), so that one hook covers both cases. Steps happen only above 50 ms, so the wait costs nothing.
       - **Log every transition** with its reason and the numbers that decided it, not just the verdict.
+      - **A field example of the failure this gate exists for (the lead and Bob, FoB0, 2026-10-30) [M]:** the bench's
+        BG7TBL-design distribution amplifier passes the GNSSDO+ PPS through while one is present (5.000 ms width, SDP2
+        offset +62.0 ns). With **only the PPS input pulled** (10 MHz kept, 12:52:00–40Z), it emitted a **free-running,
+        50 %-duty PPS at an arbitrary phase** (edges at +217.103 / +717.103 ms) on every output, confidently and with no
+        indication. It went back to the 5 ms pass-through as soon as the input returned. MadHat's ±20 µs EXTTS gate
+        rejected every edge in the window, so no observation reached the KF. **Consequences:**
+        - A downstream PPS can be wrong in exactly the way Bob's rule forbids. So a BBG clock never trusts an
+          *external* PPS's presence as evidence of its correctness: gate it by its phase against an independent
+          estimate, as the EXTTS arm does.
+        - The BBG clock's own PPS OUT must never behave like this amplifier, which is the reason for the heartbeat
+          design above.
       - **A live case (the lead, MadHat, detected 2026-10-22) [M]:** since 16:57:18Z the X20P has kept tracking
         (numMeas 74–84, TM2 flags unchanged) while TM2 `accEst` jumped from 29 to ≈ 1009 ns. bbgld went to HOLDOVER on
         `accEst`, and ~11.8 h later the PHC was +4.42 ms off.
@@ -1369,13 +1535,14 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
      lose the same dB.
    **Where a site puts an amplifier ahead of the board, the filter belongs ahead of that amplifier too** [D, Survey].
    The −12.6 dBm reading was taken at output 1 of a Channel Master CM-3424 distribution amplifier (+7.5 dB per output)
-   on DB8e. That puts FM at **~−20 dBm/100k at the booster's input**, against a vendor maximum input of 10 dBmV
+   on DB8e (*which halves, DB4e0/DB4e1 combined or single, was not recorded; GLOSSARY 2026-10-14 rule, noted
+   2026-10-28*). That puts FM at **~−20 dBm/100k at the booster's input**, against a vendor maximum input of 10 dBmV
    (≈ −38.75 dBm), so **the booster runs ~19 dB over its own spec**. A filter on the injector board cannot undo
    intermodulation that a booster has already made. The board's filter protects the dongle, and the site's FM notch
    protects the booster.
    ⚠ **Narrowed 2026-10-16 evening by Survey's gain sweep [M]: on this feed the board filter is PROTECTION, not a
    necessity, and the settable DSA is the lever that is needed.**
-   - **Conditions:** BBG1 on CM-3424 output 1, DB8e, no notch, no pad, no watermark. Tuner mode at 2.4 MS/s. Pilot SNR is
+   - **Conditions:** BBG1 on CM-3424 output 1, DB8e (halves not recorded), no notch, no pad, no watermark. Tuner mode at 2.4 MS/s. Pilot SNR is
      measured over the in-channel median at 9.16 Hz RBW.
    - **Weak channel, ch33:**
 

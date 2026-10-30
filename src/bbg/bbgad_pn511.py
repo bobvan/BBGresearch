@@ -38,8 +38,74 @@ T_EPOCH = 1791200000                                    # fixed integer origin f
 
 
 def u8(path):
+    """MEMORY FIX (Bob-approved queued item; urgent after NewHat's 31 s host freeze, 2026-10-29): complex64, not complex128.
+    The samples are 8-bit, so double precision carried nothing but bytes; bbgad@pn511 peaked at 734 MB on a 2 GB host.
+    RULE (Caleb): any INDEX arithmetic on this output must be done in float64 -- under numpy 2's weak-scalar rules a Python
+    int plus a float32 stays float32, which rounds sample positions to 0.25 at index ~4 M (field_walk was exactly that trap)."""
     u = np.fromfile(path, dtype=np.uint8).astype(np.float32)
-    return (((u[0::2] - 127.5) + 1j * (u[1::2] - 127.5)) / 127.5).astype(np.complex128)
+    return (((u[0::2] - 127.5) + 1j * (u[1::2] - 127.5)) / 127.5).astype(np.complex64)
+
+
+_REF_CACHE = {}
+_REF_CACHE_MAX = 32                                                   # LRU cap (Caleb): insurance against a pathological readback
+
+
+def _build_reference(P, R, LO, pilot, bands, over=4, N=1 << 15, chunk=2048):
+    """pn511_core.reference(), line for line, except the ONE heavy line -- the DTFT of the symbol sequence at N frequencies,
+    an N x len(sym) complex128 outer product (~390 MB at N = 2**15) -- is evaluated in blocks of `chunk` frequencies (~24 MB).
+    Each row's dot product is unchanged, so the result is the same; the selftest pins it against P.reference.  Built from
+    pn511_core's own constants and helpers, so it cannot drift from them (Caleb's follow-up: the arm-start spike)."""
+    Rh = R * over
+    f = np.fft.fftfreq(N, 1.0 / Rh)
+    sym = P.pn511_symbols()
+    tn = np.arange(sym.size) / P.RS + 8.0 / P.RS
+    A = np.empty(N, np.complex128)
+    for i in range(0, N, chunk):
+        A[i:i + chunk] = np.exp(-2j * np.pi * np.outer(f[i:i + chunk], tn)) @ sym
+    fa = np.abs(f); f1 = (1 - P.ALPHA) * P.RS / 2; f2 = (1 + P.ALPHA) * P.RS / 2
+    H = np.zeros(N); H[fa <= f1] = 1.0
+    mm = (fa > f1) & (fa <= f2)
+    H[mm] = np.sqrt(0.5 * (1 + np.cos(np.pi / (P.ALPHA * P.RS) * (fa[mm] - f1))))
+    X = A * H
+    X[f < 0] = 0.0; X[f > 0] *= 2.0
+    M = np.zeros(N)
+    for lo, hi in bands: M += P.tukey_mask(f, lo, hi)
+    X *= np.clip(M, 0, 1)
+    r = np.fft.ifft(X) * np.exp(2j * np.pi * (pilot - LO) * np.arange(N) / Rh)
+    Y = np.fft.fft(r); fb = np.fft.fftfreq(N, 1.0 / Rh)
+    Y[np.abs(fb) > R / 2 * 0.98] = 0.0
+    r = np.fft.ifft(Y)[::over]
+    return r[:int(1.4 * 511 * R / P.RS)]
+
+
+def _reference(P, fs, lo, pilot, bands):
+    """The PN511 matched filter, CACHED per (rate, tune, pilot, bands).  MEASURED 2026-10-29: pn511_core.reference() is the
+    arm's memory peak, ~390 MB in ONE call (an outer product of 2**15 frequencies x the symbol count, complex128), and the arm
+    rebuilt it for every channel of every 30 s session though it depends only on these four inputs.  Cached, the spike happens
+    once per channel at arm start.  The shared pn511_core.reference is left alone for its other callers."""
+    k = (round(float(fs), 3), round(float(lo), 3), round(float(pilot), 3), tuple((round(a, 3), round(b, 3)) for a, b in bands))
+    if k in _REF_CACHE:
+        _REF_CACHE[k] = _REF_CACHE.pop(k)                             # LRU: most recently used last
+    else:
+        if len(_REF_CACHE) >= _REF_CACHE_MAX: _REF_CACHE.pop(next(iter(_REF_CACHE)))
+        _REF_CACHE[k] = _build_reference(P, fs, lo, pilot, list(bands)).astype(np.complex64)
+    return _REF_CACHE[k]
+
+
+def _correlate(x, ref, block=1 << 16):
+    """Linear cross-correlation c[k] = sum_j x[k+j] * conj(ref[j]) (zero beyond the end), exactly what pn511_core.correlate
+    computes, by OVERLAP-SAVE in blocks, in single precision.  MEASURED 2026-10-29: after the reference cache, the one
+    full-length FFT (4.1 M points with its padded copies and scratch) was the arm's steady-state peak, +190 MB transient.  The
+    reference is only ~136 taps, so blocks of 64 K need O(block) memory.  The shared pn511_core.correlate is left alone."""
+    from scipy.fft import next_fast_len
+    L = ref.size; N = x.size; M = next_fast_len(block + L - 1)
+    R = np.conj(np.fft.fft(ref.astype(np.complex64), M))
+    c = np.empty(N, np.complex64)
+    for s0 in range(0, N, block):
+        seg = x[s0:s0 + block + L - 1]                          # the block plus the L-1 samples its last outputs need
+        b = min(block, N - s0)
+        c[s0:s0 + b] = np.fft.ifft(np.fft.fft(seg, M) * R)[:b]  # fft(seg, M) zero-pads a short final block: linear, no wrap
+    return c
 
 
 def comb_lines(x, fs, fc, nfft=1 << 21, search=400.0, min_snr=15.0):
@@ -78,8 +144,10 @@ def field_walk(c, fs, field_t, with_mag=False):
         if c0 < 2: j += 1; continue
         if c0 > mag.size - 3: break
         lo, hi = max(int(c0 - 0.25 * step), 1), min(int(c0 + 0.25 * step), mag.size - 2); kk = lo + int(np.argmax(mag[lo:hi]))
-        y0, y1, y2 = mag[kk - 1], mag[kk], mag[kk + 1]; den = y0 - 2 * y1 + y2; fr = 0.5 * (y0 - y2) / den if den != 0 else 0.0
-        idx.append(kk + fr); sn.append((mag[kk] - med) / (mad + 1e-12)); pk.append(y1 - 0.25 * (y0 - y2) * fr); j += 1
+        # float64 (2026-10-29): with a complex64 correlation, mag is float32, and kk + fr in float32 rounds every position
+        # to 0.25 sample at indices ~4 M (error up to 0.125 sample = 61 ns) -- caught by the old-vs-new regression
+        y0, y1, y2 = float(mag[kk - 1]), float(mag[kk]), float(mag[kk + 1]); den = y0 - 2 * y1 + y2; fr = 0.5 * (y0 - y2) / den if den != 0 else 0.0
+        idx.append(kk + fr); sn.append((y1 - float(med)) / (float(mad) + 1e-12)); pk.append(y1 - 0.25 * (y0 - y2) * fr); j += 1
     return (np.array(idx), np.array(sn), np.array(pk)) if with_mag else (np.array(idx), np.array(sn))
 
 
@@ -403,7 +471,7 @@ class Arm:
         at = [s for s in segs if str(s.get("label", "")).startswith("ch")]
         if len(hf) < 1 or not at: return [("health", {"key": "pn511:session", "ok": False, "summary": "session lacks an epoch segment (< 62.5 MHz) or an ATSC segment"})]
         A = hf[0]; xA = u8(A["iq"]); fs = float(A["rate_hz"])
-        tauA, eps, nl = comb_epoch(xA, fs, A["fc_hz"])
+        tauA, eps, nl = comb_epoch(xA, fs, A["fc_hz"]); del xA                # free before the ATSC segments (memory fix)
         if tauA is None: return [("health", {"key": "pn511:epoch", "ok": False, "summary": f"HF comb epoch failed ({nl} lines)"})]
         msgs = []; clo = None; epsB = None; epoch_ok = True
         if len(hf) >= 2:
@@ -446,10 +514,10 @@ class Arm:
         fse = fs * (1 - eps); joint = []
         for U in at:
             ch = int(str(U["label"])[2:]); pilot = P.channel_edge(ch) + P.PILOT_OFFSET; lo = float(U["fc_hz"]); off = lo - pilot
-            ref = P.reference(fs, lo, pilot, [(off - 0.45 * fs, off + 0.45 * fs)])
+            ref = _reference(P, fs, lo, pilot, ((off - 0.45 * fs, off + 0.45 * fs),))
             step = float(T_FIELD) * fse                      # samples per field at the TRUE sample rate
             xU = u8(U["iq"])
-            cU = P.correlate(xU, ref)
+            cU = _correlate(xU, ref)
             try:                                              # LOG-ONLY: a pilot failure must never cost the arm its observation
                 pl = pilot_and_near_line(xU, fs, -off)
                 self._log_pilot({"t_session_start": U.get("t_session_start"), "slot240": int(float(U.get("t_session_start", 0)) // 240),
@@ -474,6 +542,7 @@ class Arm:
                     rate_ppb = (float(T_FIELD) / (np.polyfit(nn, idxw[gw], 1)[0] / fse) - 1) * 1e9
             except Exception:
                 rate_ppb = None
+            del cU                                                    # last use above: free before the next segment (memory fix)
             arm = f"pn511:ch{ch}"
             base = {"t_session_start": U.get("t_session_start"), "slot240": int(float(U.get("t_session_start", 0)) // 240), "host": self.host,
                     "channel": ch, "tauA_ns": round(tauA * 1e9, 3), "eps_ppb": round(eps * 1e9, 3), "sA": A["sample_index_since_session"],
@@ -706,10 +775,35 @@ def _selftest():
     assert (s2 > 8).sum() == len(tru) and (p2[s2 > 8] > 1.0).all() and np.abs(i2[s2 > 8] - np.array(tru)).max() < 0.5, (len(tru), (s2 > 8).sum())
     dlog = tempfile.mkdtemp(); _L = Arm(os.path.join(dlog, "st.json"), obslog=os.path.join(dlog, "pn511-obs-v3.csv"))
     Uf = {"t_session_start": 1791820000.0, "t_sample0": 1791820000.0421, "sample_index_since_session": 123456}
-    open(os.path.join(dlog, "pn511-fields-20260901.csv"), "w").close(); open(os.path.join(dlog, "pn511-fields-20261001.csv"), "w").close()
+    # MEMORY FIX guards (2026-10-29), FIRED: (a) overlap-save _correlate == pn511_core.correlate on random data, short final
+    # block included; (b) field_walk positions are IDENTICAL for complex64 and complex128 input at sample index ~4 M -- the
+    # float32 kk + fr rounding to 0.25 sample (61 ns) that the old-vs-new regression caught must not come back
+    import pn511_core as _P
+    rng3 = np.random.default_rng(7)
+    xr = (rng3.standard_normal(200003) + 1j * rng3.standard_normal(200003)).astype(np.complex64)
+    rr = (rng3.standard_normal(136) + 1j * rng3.standard_normal(136)).astype(np.complex64)
+    ca, cb = _P.correlate(xr.astype(np.complex128), rr.astype(np.complex128)), _correlate(xr, rr)
+    assert np.max(np.abs(ca - cb)) / np.max(np.abs(ca)) < 1e-5, "overlap-save correlation differs from pn511_core.correlate"
+    big = np.zeros(4096000, np.complex128); kpk = 4000001
+    for jj in range(-3, 4): big[kpk + jj] = np.exp(-(jj - 0.31) ** 2 / 2.0)    # one field peak at 4,000,001.31
+    i64, _ = field_walk(big, 2.048e6, Fraction(1, 2)); i32, _ = field_walk(big.astype(np.complex64), 2.048e6, Fraction(1, 2))
+    assert np.max(np.abs(i64 - i32)) < 1e-4, ("float32 position arithmetic in field_walk", np.max(np.abs(i64 - i32)))
+    # (c) the chunked reference == pn511_core.reference (small N keeps the selftest light on any host), to rounding
+    fsr, lor, pil = 2.048e6, 584809440.0, _P.channel_edge(33) + _P.PILOT_OFFSET; offr = lor - pil
+    ra = _P.reference(fsr, lor, pil, [(offr - 0.45 * fsr, offr + 0.45 * fsr)], N=1 << 12)
+    rb = _build_reference(_P, fsr, lor, pil, [(offr - 0.45 * fsr, offr + 0.45 * fsr)], N=1 << 12, chunk=300)
+    assert ra.shape == rb.shape and np.max(np.abs(ra - rb)) / np.max(np.abs(ra)) < 1e-12, ("chunked reference differs", np.max(np.abs(ra - rb)))
+    print(f"  memory fix: chunked reference == pn511_core.reference (rel {np.max(np.abs(ra - rb)) / np.max(np.abs(ra)):.1e}, uneven chunks)   PASS")
+    print(f"  memory fix: overlap-save correlation == pn511_core.correlate (rel {np.max(np.abs(ca - cb)) / np.max(np.abs(ca)):.1e}); "
+          f"field_walk complex64 vs complex128 at index ~4e6: {np.max(np.abs(i64 - i32)):.1e} sample   PASS")
+    # fixture names RELATIVE TO TODAY (2026-10-29): the fixed 20261001 name aged past the 14-day rule after 10-15 and failed
+    # on main by the calendar alone; _log_fields prunes against the real clock
+    old_n = time.strftime("pn511-fields-%Y%m%d.csv", time.gmtime(time.time() - 30 * 86400))
+    keep_n = time.strftime("pn511-fields-%Y%m%d.csv", time.gmtime(time.time() - 7 * 86400))
+    open(os.path.join(dlog, old_n), "w").close(); open(os.path.join(dlog, keep_n), "w").close()
     _L._log_fields(Uf, 7, fs2, -3.2e-6, 33, i2, s2, p2, c=cc)
     left = sorted(os.listdir(dlog))
-    assert "pn511-fields-20260901.csv" not in left and "pn511-fields-20261001.csv" in left, left   # 14-day retention, by name
+    assert old_n not in left and keep_n in left, left   # 14-day retention, by name
     rows = open(os.path.join(dlog, "pn511-fields-20261012.csv")).read().splitlines()
     hdr = rows[0].split(","); r0 = dict(zip(hdr, rows[1].split(",")))
     assert hdr == list(Arm.FIELD_COLS) and len(rows) == len(i2) + 1, (hdr, len(rows))

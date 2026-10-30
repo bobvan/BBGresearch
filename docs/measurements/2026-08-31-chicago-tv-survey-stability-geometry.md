@@ -200,8 +200,8 @@ Interpolating over the weak half of the samples barely moves TDEV: **−19% at �
 −0% at 100 s and 1000 s.** So fades inject measurement noise only at short τ; the slow wander is
 independent of them.
 
-**Attribution.** Amplitude-fading multipath is ruled out. Tropospheric delay variation on a ~30 km
-terrestrial path is bounded near **5 ns** (refractivity swings of tens of ppm × 30 km), far short of
+**Attribution.** Amplitude-fading multipath is ruled out. Tropospheric delay variation on a metro-scale
+terrestrial path is bounded near **5 ns** (refractivity swings of tens of ppm × the path length), far short of
 108 ns. And 108 ns over 21600 s is **5e−12 fractional — exactly oscillator scale**, consistent with
 the measured ADEV ~1e−11 at long τ. **The 108 ns is the transmitter's oscillator.**
 
@@ -272,9 +272,9 @@ Azimuth spread across all sites: **297°**.
 site outside the city they subtend one azimuth — so the geometry matrix is **singular and no position can
 be solved from them at all, however strong they are.**
 
-**The scattered low-power stations supply all of it:** (per-site bearings withheld: they locate the observation region; spread 297° and HDOP kept)
-
- All sites together give **HDOP 0.70 — comparable to good GNSS.**
+**The scattered low-power stations supply all of it:** Oakwood Hills · Arlington Heights ·
+Portage IN · Naperville · Oswego · Aurora · **Plano** · Sugar Grove · Earlville · Joliet. *(Per-site bearings withheld
+2026-10-29: computed from a stand-in point near the observation site, they locate its region. The spread (297°) and HDOP are kept.)* All sites together give **HDOP 0.70 — comparable to good GNSS.**
 
 **The two station classes carry complementary value and it is the inverse of what SNR suggests:**
 full-power co-sited stations (40–59 dB pilots) have **timing value and zero positioning value**;

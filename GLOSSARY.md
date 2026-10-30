@@ -417,9 +417,14 @@ Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the 
 - **SigClock · SigLocalCorr · SigNetCorr** — DECIDED (Bob, 2026-10-06). **"Sig" = signal, as in SoOP, and never sigma.**
   Code that meant sigma by `sig_*` was renamed to `sd_*` the same day.
   - **SigClock:** the clock behind **one observable signal**, its phase and rate against UTC via GPS. Named per signal,
-    not per transmitter, because one transmitter can carry several observables on different clocks. ch22's field timing
-    was measured ~1.17 ppm slow while its pilot was found within ~70 ppb of nominal on another day. So ch24 PN511 and ch24
+    not per transmitter, because one transmitter can carry several observables on different clocks. So ch24 PN511 and ch24
     pilot are **two SigClocks** until measured to share a reference, the same discipline as common-reference structure.
+    ⚠ **CORRECTED 2026-10-30 (Survey, from Caleb's pilot-vs-field comparison):** this entry's example said *"ch22's field
+    timing ~1.17 ppm slow while its pilot within ~70 ppb of nominal"*. That is WRONG. ch22's pilot is itself −1161 ppb
+    (X310, `2026-10-29-x310-gnss-referenced-atsc-pilot-offsets.md`); the "~70 ppb" took the pilot as near nominal. **Measured
+    instead: pilot and field clock share ONE reference on every station tested**, agreeing to ≤ 2 ppb on the three GPS-referenced
+    stations ch19/24/33 (`docs/papers/survey/claim-register.md`; `2026-10-06-fob0-fob1-pn511-common-view-overnight.md`). The discipline stands; for those stations it is now
+    measured rather than assumed.
   - **SigLocalCorr:** a BBG clock's own correction for a SigClock, from its own observations. Usable when bbgnd is
     unreachable.
   - **SigNetCorr:** bbgnd's correction for a SigClock, from every contributing clock. It replaces both "network

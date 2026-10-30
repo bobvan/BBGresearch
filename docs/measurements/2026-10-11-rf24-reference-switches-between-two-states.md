@@ -30,7 +30,7 @@ FoB1: NewHat, NESDR1 under bbgld (14.4 cm whip, attic). FoB0: MadHat, NANO1 unde
 `pn511-obs-v3.csv` (per-session in-capture field rate `station_rate_ppb`, epoch-gated) and `pn511-pilot-v1.csv` (pilot frequency at
 31.25 Hz RBW, corrected here by each session's own `eps_ppb`). RF 24 is WFLD (32) + WPWR (50), channel-shared, Willis mast B — the only
 RF 24 facility in the Chicago market in the records checked (RabbitEars repack LSS 97, Wikipedia WPWR-TV); the nearest other RF 24 LPTV
-is WDMW-LD Milwaukee (~130 km). ⚠ RabbitEars' WFLD/WPWR station pages, as read, describe their shared ATSC 3.0 RF 12 facility and gave no
+is WDMW-LD Milwaukee (outside the metro). ⚠ RabbitEars' WFLD/WPWR station pages, as read, describe their shared ATSC 3.0 RF 12 facility and gave no
 RF 24 site detail; whether WFLD runs an auxiliary RF 24 transmitter is **not** confirmed from a primary FCC record.
 
 ## Results

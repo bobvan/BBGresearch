@@ -74,6 +74,34 @@ def log(msg):
     print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()) + "  " + msg, flush=True)
 
 
+# Per-path latency (step 1 of docs/design/realtime-latency-budget.md, 2026-10-29): OBSERVE ONLY.  Every path handling a
+# timestamped stream records its own age here (Bob's principle); STALL is the supplementary whole-process view.  The
+# WARN/SHED values are the plan's provisional table and are only COUNTED -- nothing acts on them until step 4.
+import latency
+LAT = latency.Registry(logf=log)
+STALL = [None]
+LATLOG = [None]        # path of the once-a-minute latency log (JSONL), beside the dense EXTINT log
+LAT_PATHS = {          # name: (clock, warn, shed) -- the plan's §3 table
+    "tick_excess": ("mono", 0.5, 2.0),            # executive tick gap minus its 1 s period
+    "tick_work": ("mono", None, None),            # time inside tick_once
+    "tm2_sample_age": ("gps-realtime", 1.5, 3.0), # REALTIME read stamp minus the edge's own GPS time (two clocks).  In
+                                                  # bring-up chrony steers REALTIME from this same PHC, so the age is partly
+                                                  # self-referential: a read delay still shows, a common offset does not (Hardy F4)
+    "tm2_read_gap_excess": ("mono", 0.5, 2.0),    # gap between consecutive TM2 reads minus 1 s: the READER's own stall view.
+                                                  # Assumes 1 TM2/s: a receiver silence (no edges) reads as a gap too, so the
+                                                  # minute row carries mode and edges_per_s to tell them apart (Hardy F3)
+    "tm2_backlog_bytes": ("mono", None, None),    # bytes still pending in the tty after the read that completed a TM2
+    "extint_proc": ("mono", None, None),          # read syscall to on_extint() done
+    "disk_wait": ("mono", 30.0, None),            # DiskWriter: enqueue to start of write
+    "disk_write": ("mono", 30.0, None),           # DiskWriter: one write's duration
+}
+
+
+def lat_rec(name, age):
+    clock, w, s = LAT_PATHS.get(name, ("realtime", None, None))
+    LAT.record(name, age, clock, w, s, unit="B" if name.endswith("_bytes") else "s", lo=1.0 if name.endswith("_bytes") else latency.LO_S)
+
+
 def set_loop(**kw):
     with LOCK:
         STATE["loop"].update(kw); STATE["loop"]["updated"] = time.time()
@@ -131,18 +159,20 @@ class DiskWriter:
 
     def put(self, fn):
         try:
-            self.q.put_nowait(fn)
+            self.q.put_nowait((time.monotonic(), fn))     # enqueue stamp: the queue's AGE, not just its depth
         except queue.Full:
             self.dropped += 1
 
     def _run(self):
         while True:
-            fn = self.q.get(); t0 = time.time()
+            t_enq, fn = self.q.get(); t0 = time.time(); m0 = time.monotonic()
+            lat_rec("disk_wait", m0 - t_enq)
             try:
                 fn()
             except Exception as e:
                 log(f"disk writer fault: {type(e).__name__}: {e}")
             self.slowest_s = max(self.slowest_s, time.time() - t0)
+            lat_rec("disk_write", time.monotonic() - m0)
 
 
 DISKW = [None]     # the DiskWriter, when running; selftests that leave it None write synchronously
@@ -586,6 +616,21 @@ def _slew_refuses(t_desc):
     return False
 
 
+def _lat_kf(name, t_obs, sigma_ns, kf):
+    """Where the KF CONSUMES an observation (Caleb's review, 10-29): the acceptance rule's `a` is t_update - t_obs, and a
+    reader-side age under-reads it exactly when the KF is behind.  Beside it, the rule's other two factors so step 3 can
+    score abs(y)*a <= sigma_obs/k offline: sigma_obs per arm, and the KF's current frequency sd (gauge kf:y_sigma_ppb).
+    Called under LOCK after a successful update."""
+    if t_obs is not None:
+        lat_rec(f"arm:{name}:kf", time.time() - float(t_obs))
+    if sigma_ns is not None:
+        LAT.record(f"arm:{name}:sigma_ns", sigma_ns, "n/a", unit="ns", lo=1.0)
+    try:
+        LAT.gauge("kf:y_sigma_ppb", math.sqrt(max(0.0, kf.P[1][1])))
+    except Exception:
+        pass
+
+
 def observe(name, z_ns, sigma_ns=None, t=None, t_obs=None):
     """t_obs (unix s): the instant the observation DESCRIBES.  Optional -- an arm that omits it is taken as describing the
     clock at receipt (the pre-2026-10-06 behaviour).  With it, the KF relates the value to now through its own frequency
@@ -611,12 +656,94 @@ def observe(name, z_ns, sigma_ns=None, t=None, t_obs=None):
             _gate_log(name, g, now if t_obs is None else float(t_obs)); return None, None
         LAST[name], INNOV[name] = (now if t_obs is None else float(t_obs)), y
         REFUSED.pop(name, None)
+        _lat_kf(name, t_obs, sigma_ns, kf)
         return y, S
 
 
 GATE_LOG = {}
 REFUSED = {}                 # arm -> consecutive refused innovations (cleared by any accepted observation)
+REACQ = {}                   # arm -> (t, shift_ns) of its last innovation-gate re-acquire (the cross-check reads it)
 REACQUIRE_N, REACQUIRE_SD = 10, 2000.0
+
+
+def jump_arm_evidence(move_ns, now, t_onset, window_s=180.0, k=3.0):
+    """Do the INDEPENDENT arms see the phase move EXTINT proposes (Bob, 2026-10-29: "our NTP arms in the KF should be more
+    than good enough to reject bogus timestamps")?  The KF has not followed the move -- the gate rejected those EXTINT
+    samples -- so a REAL move of the PHC by D shows in every other arm's innovation as ~D, while a run of bogus EXTINT samples
+    (NewHat's F9T TP1 strays at +10 ms, 2,000+/h in its late-regime hours) leaves them at ~0.
+    Rules (Caleb's review of 5eaea19, both fired):
+      * only observations describing the clock AFTER the move's onset (`t_onset`, the edge of the first pending reject)
+        vote -- a stale pre-move accept voted AGAINST a real move;
+      * an arm that RE-ACQUIRED after the onset has absorbed the move into its bias: its re-acquire SHIFT is its vote, and
+        its later (absorbed, ~0) innovations are ignored;
+      * an arm whose PRE-onset refusals are themselves a consistent run is in its own trouble and does not vote (a lone
+        pre-onset noise refusal only drops that entry).
+    An arm RESOLVES the move when abs(D) > k*sqrt(sigma^2 + bias_sd^2).  Returns
+    (n_for, n_against, n_unresolved, n_waiting, details): `waiting` = resolving arms with no post-onset evidence yet."""
+    kf = KF[0]
+    n_for = n_against = n_unres = n_wait = 0; det = []
+    if kf is None: return 0, 0, 0, 0, det
+    t0 = float(t_onset) if t_onset is not None else now - window_s
+    for a in kf.arms:
+        if a.name == "extint" or not a.bias: continue
+        try: r = math.hypot(float(a.sigma_ns), kf.bias_sd(a.name))
+        except Exception: continue
+        if LAST.get(a.name) is None and not REFUSED.get(a.name): continue          # never observed: not a voter
+        if abs(move_ns) <= k * r:
+            n_unres += 1; det.append((a.name, None, round(r), "unresolved")); continue
+        pre = [float(y) for t, y in REFUSED.get(a.name, []) if float(t) < t0 and y == y]
+        if len(pre) >= 2:                              # a CONSISTENT pre-onset run: the arm was already in its own trouble
+            pm = _med(pre)
+            if _med([abs(v - pm) for v in pre]) < max(1000.0, 0.1 * abs(pm)):
+                det.append((a.name, None, round(r), "excluded: consistent refusals before onset")); continue
+        # a lone pre-onset noise refusal only drops that entry (the filter below), never the arm (Caleb, re-review)
+        rq = REACQ.get(a.name)
+        if rq is not None and float(rq[0]) >= t0:
+            y = float(rq[1]); src = "reacquire"
+        else:
+            ys = []
+            t_ok = LAST.get(a.name)
+            if t_ok is not None and float(t_ok) >= t0 and INNOV.get(a.name) is not None:
+                ys.append(float(INNOV[a.name]))
+            ys += [float(v) for t, v in REFUSED.get(a.name, []) if v == v and float(t) >= t0]
+            if not ys:
+                n_wait += 1; det.append((a.name, None, round(r), "waiting")); continue
+            y = _med(ys); src = "innovation"
+        vote = "for" if abs(y - move_ns) < abs(y) else "against"
+        if vote == "for": n_for += 1
+        else: n_against += 1
+        det.append((a.name, round(y), round(r), f"{vote} ({src})"))
+    return n_for, n_against, n_unres, n_wait, det
+
+
+def jump_decision(move_ns, now, policy=None, t_onset=None, slewing=False):
+    """'adopt' | 'veto' | 'defer' for an EXTINT phase move the gate's override proposes, and why.
+      * VETO only when resolving arms with post-onset evidence side against it by majority;
+      * DEFER (keep rejecting, re-decide next sample) when resolving arms exist but none has observed since the onset, or
+        while the PHC is slewing (the KF has no control input, so a commanded-rate change shows in every arm's innovation:
+        Caleb) -- capped at `jump_crosscheck_defer_s` from the onset, then adopt UNVERIFIED;
+      * with no resolving arm at all the old behaviour stands (adopt, logged UNVERIFIED), so a clock with no independent arm
+        is never stuck holding.
+    ⚠ RESIDUAL RISK, recorded with the defer-while-slewing choice (Caleb): a bogus run that arrives during a slew LONGER than
+    the cap is adopted UNVERIFIED -- the old bug, confined to long slews (a 10 ms recovery at ~100 ppm is ~100 s, near the
+    120 s cap).  The 'why' says so when it happens, so the first occurrence is legible.
+    Policy `jump_crosscheck` False restores the unchecked override."""
+    pol = policy or {}
+    if not pol.get("jump_crosscheck", True):
+        return "adopt", "cross-check off (policy)", []
+    cap = float(pol.get("jump_crosscheck_defer_s", 120.0))
+    waited = (now - float(t_onset)) if t_onset is not None else 0.0
+    f, ag, un, wt, det = jump_arm_evidence(move_ns, now, t_onset, float(pol.get("jump_crosscheck_window_s", 180.0)))
+    if slewing:
+        if waited < cap: return "defer", f"slewing: arm innovations carry the commanded rate change ({waited:.0f} s of {cap:.0f})", det
+        return "adopt", f"UNVERIFIED: still slewing after {waited:.0f} s (the known residual risk: a long slew outlasted the defer cap)", det
+    if f + ag == 0:
+        if wt and waited < cap:
+            return "defer", f"{wt} resolving arm(s) have not observed since the onset ({waited:.0f} s of {cap:.0f})", det
+        return "adopt", f"UNVERIFIED: no resolving arm with post-onset evidence ({un} too coarse, {wt} waiting)", det
+    if ag > f:
+        return "veto", f"{ag} resolving arm(s) see no move ({f} see it)", det
+    return "adopt", f"confirmed by {f} resolving arm(s) ({ag} against)", det
 
 
 def _line_fit(ts, ys):
@@ -653,14 +780,14 @@ def _gate_log(name, g, t_desc=None, now=None):
             if spread < max(1000.0, 0.1 * abs(last)):
                 # the state has predicted forward to 'now'; carry the line there too
                 shift = last + slope * max(0.0, (time.time() if now is None else now) - r[-1][0])
-                kf.reacquire(name, shift, REACQUIRE_SD, rate_shift=slope, rate_sd=REACQUIRE_RATE_SD); REFUSED[name] = []
+                kf.reacquire(name, shift, REACQUIRE_SD, rate_shift=slope, rate_sd=REACQUIRE_RATE_SD); REFUSED[name] = []; REACQ[name] = (time.time() if t_desc is None else float(t_desc), float(shift))
                 log(f"innovation gate: {name} RE-ACQUIRED -- {REACQUIRE_N} consecutive refusals agreed on a line, {last:+.0f} ns "
                     f"and {slope:+.2f} ns/s (spread {spread:.0f}); bias shifted and widened to +-{REACQUIRE_SD:.0f} ns, rate "
                     f"to {kf.rate(name):+.2f} +-{REACQUIRE_RATE_SD:.0f} ns/s")
             return
         med = _med(ys); spread = _med([abs(v - med) for v in ys])
         if spread < max(1000.0, 0.1 * abs(med)):
-            kf.reacquire(name, med, REACQUIRE_SD); REFUSED[name] = []
+            kf.reacquire(name, med, REACQUIRE_SD); REFUSED[name] = []; REACQ[name] = (time.time() if t_desc is None else float(t_desc), float(med))
             log(f"innovation gate: {name} RE-ACQUIRED -- {REACQUIRE_N} consecutive refusals agreed at {med:+.0f} ns "
                 f"(spread {spread:.0f}); bias shifted and widened to +-{REACQUIRE_SD:.0f} ns")
 
@@ -695,9 +822,14 @@ def observe_joint(items, shared_sd_ns):
                 _gate_log(nm, GatedObservation(nm, float("nan"), 1.0), tdesc.get(nm))
         gated_now = {nm for nm in kf.gated if kf.gated[nm] != n_before.get(nm)}
         for nm, vi in zip([r[0] for r in rows if r[0] not in gated_now], v): INNOV[nm] = vi
-        for (name, *_), o in zip(rows, items):
-            if name in gated_now: continue
-            LAST[name] = now if o.get("t_obs") is None else float(o["t_obs"]); REFUSED.pop(name, None)
+        # ONE ITEM PER ARM per obsset is assumed here and in the INNOV zip above: gated_now, tdesc and LAST are name-keyed,
+        # and bbgkf.update_joint returns v for the surviving items in ROW ORDER (its peer-drop and gate both filter with
+        # order-preserving comprehensions; checked 2026-10-29).  pn511 sends one item per SigClock, so it holds.
+        for name, *_ in rows:                                        # BY ARM (2026-10-29, the lead found it, Caleb fixed it):
+            if name in gated_now: continue                           # `rows` is FILTERED above (slew refusal, GNSS withhold), so
+            LAST[name] = tdesc[name]; REFUSED.pop(name, None)        # zip(rows, items) paired a kept row with a dropped item
+            oi = next((x for x in items if x.get("arm") == name), {})
+            _lat_kf(name, oi.get("t_obs"), oi.get("sigma_ns"), kf)
         return v, sd
 
 
@@ -753,6 +885,19 @@ class ObserverServer:
     def _reply(self, cid, obj):
         self.emit(obj, only=cid)
 
+    @staticmethod
+    def _lat_obs(observer, arm, t, t_obs, t_rx):
+        """An arm observation's three ages, all REALTIME on this host: `proc` = the arm's own work (t - t_obs, capture to
+        send), `transit` = the socket and our reader (t_rx - t), `age` = the whole pipeline (t_rx - t_obs).  Splitting them
+        says WHERE a late observation lost its time; the KF's acceptance (plan §3) is judged on `age`."""
+        try:
+            if t_obs is not None:
+                lat_rec(f"arm:{arm}:age", t_rx - float(t_obs))
+                if t is not None: lat_rec(f"arm:{arm}:proc", float(t) - float(t_obs))
+            if t is not None: lat_rec(f"obs:{observer}:transit", t_rx - float(t))
+        except (TypeError, ValueError):
+            pass
+
     def _serve(self, c):
         name = None
         with LOCK:
@@ -763,6 +908,7 @@ class ObserverServer:
             for line in f:
                 line = line.strip()
                 if not line: continue
+                t_rx = time.time()          # first touch of this line (after the file buffer: a read-side stall shows in transit)
                 try:
                     m = json.loads(line)
                 except ValueError:
@@ -785,6 +931,7 @@ class ObserverServer:
                     if name is None:
                         log("bbgad: observation before hello ignored"); continue
                     o = m["obs"]
+                    self._lat_obs(name, o.get("arm"), o.get("t"), o.get("t_obs"), t_rx)
                     try:
                         observe(o["arm"], float(o["z_ns"]), o.get("sigma_ns"), o.get("t"), o.get("t_obs"))
                         ob = self.observers[name]; ob["last_msg"] = time.time(); ob["n_obs"] += 1
@@ -794,6 +941,8 @@ class ObserverServer:
                     if name is None:
                         log("bbgad: observation set before hello ignored"); continue
                     o = m["obsset"]
+                    for it in (o.get("items") or []):
+                        if isinstance(it, dict): self._lat_obs(name, it.get("arm"), it.get("t"), it.get("t_obs"), t_rx)
                     try:
                         observe_joint(o["items"], float(o.get("shared_sd_ns", 0.0)))
                         ob = self.observers[name]; ob["last_msg"] = time.time(); ob["n_obs"] += len(o["items"])
@@ -803,6 +952,9 @@ class ObserverServer:
                     if name is None:
                         log("bbgad: health before hello ignored"); continue
                     h = dict(m["health"]); h["observer"] = name; h["received"] = time.time()
+                    # an arm's OWN first-touch latencies (its read paths, which only it can see): {"path": age_s}
+                    for k_lat, v_lat in (h["lat"] if isinstance(h.get("lat"), dict) else {}).items():
+                        lat_rec(f"{name}:{k_lat}", v_lat)
                     key = str(h.get("key", name))
                     with LOCK:
                         prev = HEALTH.get(key)
@@ -1161,13 +1313,35 @@ class RadioManager:
                 r["state"] = "absent"; r["last_error"] = ev.get("error"); r["absent_retry_at"] = time.time() + 60.0
                 log(f"radio {r['name']}: ABSENT ({ev.get('error')}); retry in 60 s")
             elif k == "capture":
-                self._capture_done(r, ev)
+                rec = ev.get("rec") or {}
+                if rec.get("t_end"): lat_rec(f"radio:{r['name']}:report", time.time() - float(rec["t_end"]))   # capture end -> our read
+                w0 = r["wedges"]; self._capture_done(r, ev); self._wedge_alarm(r, w0)
             elif k == "capture_seq":
-                self._seq_done(r, ev)
+                w0 = r["wedges"]; self._seq_done(r, ev); self._wedge_alarm(r, w0)
             elif k == "fault":
                 r["last_error"] = ev.get("error")
             elif k == "pong":
+                w0 = r["wedges"]
                 r["opens"] = ev.get("opens", r["opens"]); r["wedges"] = ev.get("reopens", r["wedges"])
+                self._wedge_alarm(r, w0)
+
+    def _wedge_alarm(self, r, before):
+        """A wedge (the worker's reopen count) used to be COUNTED and never said: NANO1 wedged at 05:53Z on 2026-10-29 and
+        3,701 reopens accrued for six hours with no log line and no health key.  Now: a log line at the 1st/10th/100th/every
+        1000th, and a bbgld-owned health key that reads FAIL while wedges are accruing and STALE 10 min after the last one."""
+        n = r.get("wedges") or 0
+        if not isinstance(before, int) or n <= before: return
+        now = time.time()
+        if r.get("wedge_streak_t") is None or now - r.get("wedge_last_t", 0) > 600: r["wedge_streak_t"] = now; r["wedge_streak0"] = before
+        r["wedge_last_t"] = now; streak = n - r["wedge_streak0"]
+        if any(before < m <= n for m in (1, 10, 100)) or n // 1000 > before // 1000:
+            log(f"radio {r['name']}: WEDGE -- worker reopen #{n} ({streak} in this run of wedges since "
+                f"{time.strftime('%H:%M:%SZ', time.gmtime(r['wedge_streak_t']))}); a zero-sample wedge survives reopen, a power cycle clears it")
+        # no LOCK here: we hold the manager's lock, and taking LOCK under it would invert the order publish() uses;
+        # one dict assignment is atomic.  The key reads STALE 10 min after the last wedge (its max_age_s), never OK by itself.
+        HEALTH[f"radio:{r['name']}:wedge"] = {"key": f"radio:{r['name']}:wedge", "observer": "bbgld", "ok": False,
+                                              "received": now, "max_age_s": 600,
+                                              "summary": f"{streak} reopens since {time.strftime('%H:%M:%SZ', time.gmtime(r['wedge_streak_t']))} (total {n})"}
 
     def _capture_done(self, r, ev):
         run, rec = r.get("run"), ev.get("rec", {})
@@ -2309,9 +2483,29 @@ def _extint_sample(ph, acc, ok, ex, steering, lat=None, raw=None):
             kf_ph = None if k is None else k.x[0] - k.x[1] * (now - t_edge); kf_sd = None if k is None else k.phase_sd
         shadow_write(t_edge, ph, acc, ok, ex.mode, kf_ph, kf_sd, wh)
     verdict = "withheld" if wh else (extint_gate(float(ph), alts=alts, jump_n=pol.get("jump_override_n") or 30) if ok else "squelched")
+    if verdict in ("reject", "jump") and GATE.get("consecutive") == 1:
+        GATE["pending_t0"] = t_edge                    # the move's onset: only arm evidence AFTER it votes (cross-check)
+    if verdict == "jump" and int(pol.get("jump_override_n") or 0) > 0:
+        # CROSS-CHECK FIRST (2026-10-29): the independent arms must not contradict the move.  NewHat adopted runs of TP1
+        # strays as +10 ms "moves" and slewed the PHC milliseconds off for hours (10-25..10-29).
+        move = _med(list(GATE["pending"])) - (_med(list(GOOD)) if GOOD else 0.0)
+        slw = bool(getattr(steering, "slewing", False)) or (SLEW.get("end_t") is not None and now - SLEW["end_t"] < 3.0)
+        dec, why, det = jump_decision(move, now, pol, t_onset=GATE.get("pending_t0"), slewing=slw)
+        with LOCK:
+            STATE["loop"]["jump_crosscheck"] = {"t": now, "move_ns": round(move), "decision": dec, "why": why, "arms": det}
+        if dec == "defer":
+            verdict = "reject"                         # keep the run pending; re-decided on the next sample
+        if dec == "veto":
+            with LOCK:
+                n_v = STATE["loop"]["adopt_vetoed"] = STATE["loop"].get("adopt_vetoed", 0) + 1
+            if n_v in (1, 10, 100) or n_v % 1000 == 0:
+                log(f"EXTINT PHASE MOVE VETOED (#{n_v}): {move:+.0f} ns proposed by {len(GATE['pending'])} agreeing rejects, but {why}: "
+                    f"{det} -- held as rejects, not adopted")
+            verdict = "reject"
     if verdict == "jump" and int(pol.get("jump_override_n") or 0) > 0:
         # OVERRIDE: n consecutive rejects that agree with each other are the clock's real phase, not outliers.  Adopt it:
         # the gate's reference becomes the run that was being rejected, and the bands below re-acquire it.
+        log(f"EXTINT phase move cross-check: {why}")
         pend = list(GATE["pending"])
         GOOD.clear(); GOOD.extend(pend[-GOOD.maxlen:]); GATE.update(consecutive=0); GATE["pending"].clear()
         log(f"EXTINT PHASE MOVE ADOPTED after {len(pend)} agreeing rejects: now {int(ph):+d} ns -- re-acquiring by the "
@@ -2428,7 +2622,7 @@ def run_hardware(serial, kf, last, innov, snapshot, open_raw, tm2_stream,
     yields is treated as a fault -- close, log, back off, reopen (by-id path survives
     re-enumeration; /dev/ttyACMn does not).  Any exception is logged with its text, never
     swallowed, and the loop continues.  `max_restarts` exists for the selftest only."""
-    restarts = 0; fd = None
+    restarts = 0; fd = None; prev_read = None       # prev_read spans windows and reopens: a handover pause is a gap
     while True:
         try:
             fd = open_raw(serial)
@@ -2445,9 +2639,18 @@ def run_hardware(serial, kf, last, innov, snapshot, open_raw, tm2_stream,
                     if on_extint is not None:
                         lat = rest[3] if len(rest) > 3 else None
                         raw = (rest[0], rest[4], rest[5], rest[6], rest[8] if len(rest) > 8 else None) if len(rest) > 6 else None
+                        m_read = rest[9] if len(rest) > 9 else None
                         if len(rest) > 7 and TM2RAW[0] is not None:
                             _tm2raw(time.time(), rest[7])
                         on_extint(ph, acc, ok, lat, raw)     # predict() is time-driven by the ticker, not per edge
+                        # this path's OWN latency (Bob's every-path principle): sample age on the edge's embedded GPS time,
+                        # the reader's gap on monotonic, the tty backlog, and our processing time.  Observe-only.
+                        lat_rec("tm2_sample_age", lat)
+                        if m_read is not None:
+                            if prev_read is not None: lat_rec("tm2_read_gap_excess", max(0.0, (m_read - prev_read) - 1.0))
+                            prev_read = m_read; lat_rec("extint_proc", time.monotonic() - m_read)
+                        if len(rest) > 10 and rest[10] is not None:
+                            lat_rec("tm2_backlog_bytes", rest[10]); LAT.gauge("tm2_backlog_bytes", rest[10])
                     else:
                         kf.predict(1.0)
                         if ok:
@@ -2506,13 +2709,44 @@ def tick_once(last, stale_s=STALE_S, now=None, ex=None, steering=None, dt=None):
 
 
 def ticker(last, ex=None, steering=None):
-    prev = time.time()
+    prev = time.time(); m_prev = time.monotonic(); m_row = m_prev; work = 0.0
     while True:
         try:
+            # the sleep is a fixed 1.0 s AFTER the work, so the healthy period is 1.0 + the previous tick's work: subtract
+            # it, or every excess is just that work (Hardy F1).  Not deadline-scheduled: observe-only must not retime the tick.
+            m0 = time.monotonic(); lat_rec("tick_excess", max(0.0, (m0 - m_prev) - 1.0 - work)); m_prev = m0
             now = time.time(); tick_once(last, ex=ex, steering=steering, now=now, dt=now - prev); prev = now
+            work = time.monotonic() - m0; lat_rec("tick_work", work)
+            if m0 - m_row >= 60.0:
+                m_row = m0; latency_minute(now)
         except Exception as e:          # the heartbeat must not die quietly either
             log(f"ticker fault: {type(e).__name__}: {e}")
         time.sleep(1.0)
+
+
+def latency_minute(now):
+    """Once a minute: the latency snapshot into STATE (so /api/state and the heartbeat carry it) and one JSONL row of
+    this minute's per-path histograms to the latency log, through the DiskWriter (never a disk write on this thread)."""
+    if DISKW[0] is not None:
+        LAT.gauge("disk_queue", DISKW[0].q.qsize())
+    snap = LAT.snapshot()
+    if STALL[0] is not None:
+        snap["clock_steps"] = STALL[0].clock_steps; snap["last_clock_step_s"] = STALL[0].last_step_s
+    with LOCK:
+        STATE["latency"] = snap
+    path = LATLOG[0]
+    if path:
+        row = LAT.minute_row(now)
+        with LOCK:
+            row["mode"] = STATE.get("mode", {}).get("name"); row["edges_per_s"] = STATE["loop"].get("edges_per_s")
+            row["loop_state"] = STATE["loop"].get("state")
+        line = json.dumps(row, separators=(",", ":")) + "\n"
+        def _w():
+            try:
+                with open(path, "a") as fh: fh.write(line)
+            except Exception as e:
+                log(f"latency log write fault: {e}"); LATLOG[0] = None
+        _disk(_w)
 
 
 PAGE = """<!doctype html><meta charset=utf-8>
@@ -2697,6 +2931,8 @@ def main():
             TM2RAW[0] = open(os.path.join(os.path.dirname(lp), time.strftime("tm2raw-%Y%m%dT%H%M%SZ.log", time.gmtime())), "a")
             TM2RAW[0].write("# unix_read_time ubx_frame_hex (every UBX-TIM-TM2 bbgld accepted as a new rising edge)  code=" + prov + "\n")
             log(f"dense EXTINT log: {lp}")
+            LATLOG[0] = os.path.join(os.path.dirname(lp), time.strftime("latency-%Y%m%dT%H%M%SZ.jsonl", time.gmtime()))
+            log(f"latency log (one row a minute, observe-only): {LATLOG[0]}")
         except Exception as e:
             log(f"dense EXTINT log NOT opened ({e})")
     # the EXTINT arm defines phase; SoOP arms arrive from bbgad daemons
@@ -2752,6 +2988,7 @@ def main():
             f"disk budget {'%.0f %%' % (a.disk_budget*100) if a.disk_budget else 'off'}")
     else:
         STATE["radios"] = load_radios()
+    STALL[0] = latency.StallDetector(LAT, period=0.25, warn=0.5, shed=2.0, logf=log).start()   # supplementary, never the only check
     obs = ObserverServer(a.sock, manager=mgr); obs.start()
     if mgr: mgr.server = obs
     threading.Thread(target=kf_loop, args=(a.serial, a.fake, ex, obs, steering, ckpt), daemon=True).start()
@@ -3381,6 +3618,18 @@ def _selftest_gate_arms():
     KF[0] = kf3; LAST.clear()
     v, _ = observe_joint([{"arm": f"j{i}", "z_ns": 100.0 + i, "sigma_ns": 300.0, "t_obs": time.time() - 2.0} for i in range(3)], 150.0)
     assert v is not None and len(v) == 3 and all(f"j{i}" in LAST and f"j{i}" in INNOV for i in range(3)), (v, LAST)
+    # FIRED (2026-10-29): when an item is FILTERED before the update (here j0, a GNSS arm in an observe-only window), every
+    # kept arm's LAST must be ITS OWN t_obs.  The old zip(rows, items) gave j1 the t_obs of j0 and j2 that of j1.
+    LAST.clear(); _ai, _wu = ARMINFO.get("j0"), WITHHOLD["until"]
+    ARMINFO["j0"] = {"auth": "GNSS test"}; WITHHOLD["until"] = time.time() + 3600.0
+    t3 = time.time(); tob = {f"j{i}": t3 - 2.0 - 3.0 * i for i in range(3)}
+    try:
+        v2, _ = observe_joint([{"arm": a, "z_ns": 100.0, "sigma_ns": 300.0, "t_obs": t} for a, t in tob.items()], 150.0)
+    finally:
+        WITHHOLD["until"] = _wu
+        if _ai is None: ARMINFO.pop("j0", None)
+        else: ARMINFO["j0"] = _ai
+    assert "j0" not in LAST and LAST.get("j1") == tob["j1"] and LAST.get("j2") == tob["j2"], (LAST, tob)
     KF[0] = None; REFUSED.clear(); GATE_LOG.clear()
     print("  W. innovation gate: a 4.8 ms value on a 5 ns arm is refused, phase unmoved; one wild item of a joint set dropped; "
           "a wrong-and-tight bias is RE-ACQUIRED after 10 agreeing refusals   PASS")
@@ -3726,7 +3975,8 @@ def _selftest_tm2_latency():
     body = bytes((0x0D, 0x03)) + _st.pack("<H", len(pl)) + pl
     r, w = _os.pipe(); _os.write(w, SYNC + body + _ck(body)); _os.close(w)
     got = list(tm2_stream(r, 0.5)); _os.close(r)
-    assert len(got) == 1 and len(got[0]) == 12, got
+    assert len(got) == 1 and len(got[0]) == 14, got
+    assert abs(got[0][12] - time.monotonic()) < 5 and got[0][13] == 0, got[0][12:]   # recv_mono, and nothing left pending
     assert got[0][3] == flags and got[0][7:10] == (1, wn, tow_ms), got[0]    # raw fields reach the caller unaltered
     assert bytes(got[0][10]) == SYNC + body + _ck(body), "the raw frame must be the exact bytes read"
     assert got[0][11] == 0, "fall_minus_rise from the frame's own fields (rising == falling here)"
@@ -3988,6 +4238,100 @@ def _selftest_rate_arms():
           f"{kf.rate('st'):+.1f} vs {r_end:+.1f}, bias err {err_s:+.0f} ns; upgrade keeps the bias value, widened (152 us accepted)   PASS")
 
 
+def _selftest_latency_paths():
+    """Step 1 of the latency plan, FIRED on constructed cases and passed on compliant ones (2026-10-29): the TM2 reader
+    records its own sample age, read gap and backlog; an arm observation's age splits into proc + transit; a wedge is
+    said, not just counted; the minute row reaches the latency log.  Observe-only, so nothing here may change behavior."""
+    import tempfile
+    snap0 = LAT.snapshot()["paths"]
+    def n(name, key="n"): return LAT.snapshot()["paths"].get(name, {}).get(key, 0) - snap0.get(name, {}).get(key, 0)
+    m = time.monotonic(); fr = b"x"
+    def edges(fd, secs, on_other=None):
+        yield (0, 20, True, 0xC8, 1, True, 0.040, 1, 2442, 1000, fr, 0, m, 0)          # healthy
+        yield (0, 20, True, 0xC8, 1, True, 0.041, 2, 2442, 2000, fr, 0, m + 1.0, 0)    # healthy, on cadence
+        yield (0, 20, True, 0xC8, 1, True, 3.5, 3, 2442, 3000, fr, 0, m + 5.0, 300)    # a 4 s reader stall, 300 B behind
+        raise OSError("end of constructed stream")
+    seen = []
+    run_hardware("fake", None, {}, {}, lambda: None, lambda s: None, edges, window_s=0.1, backoff_s=0.0, max_restarts=1,
+                 on_extint=lambda *a: seen.append(a))
+    assert len(seen) == 3, seen                                           # every edge still reached the caller: observe-only
+    assert n("tm2_sample_age") == 3 and n("tm2_sample_age", "n_shed") == 1 and n("tm2_sample_age", "n_warn") == 0
+    assert n("tm2_read_gap_excess") == 2 and n("tm2_read_gap_excess", "n_shed") == 1    # 0 s excess, then 4 s
+    assert n("tm2_backlog_bytes") == 3 and LAT.gauges["tm2_backlog_bytes"]["last"] == 300
+    # an arm observation: captured 40 s ago, sent 1 s ago
+    now = time.time(); ObserverServer._lat_obs("pn511", "pn511:chT", now - 1.0, now - 40.0, now)
+    P = LAT.snapshot()["paths"]
+    assert 39.9 < P["arm:pn511:chT:age"]["last"] < 40.1 and 38.9 < P["arm:pn511:chT:proc"]["last"] < 39.1
+    assert 0.9 < P["obs:pn511:transit"]["last"] < 1.1
+    # the KF-side age, sigma_obs and y_sigma (Caleb): fired on a stand-in KF with a known P
+    class _K: P = [[0.0, 0.0], [0.0, 9.0]]
+    _lat_kf("pn511:chT", time.time() - 42.0, 150.0, _K())
+    P = LAT.snapshot()
+    assert 41.9 < P["paths"]["arm:pn511:chT:kf"]["last"] < 42.5 and P["paths"]["arm:pn511:chT:sigma_ns"]["last"] == 150.0
+    assert P["gauges"]["kf:y_sigma_ppb"]["last"] == 3.0
+    ObserverServer._lat_obs("x", "x:a", None, None, now)                 # an arm sending neither stamp records nothing
+    assert "arm:x:a:age" not in LAT.snapshot()["paths"]
+    # the wedge alarm FIRES on a rising reopen count and stays silent on a flat one
+    r = {"name": "rtl-T", "wedges": 12}
+    RadioManager._wedge_alarm(None, r, 0)
+    h = HEALTH.pop("radio:rtl-T:wedge"); assert h["ok"] is False and "12 reopens" in h["summary"], h
+    RadioManager._wedge_alarm(None, r, 12); assert "radio:rtl-T:wedge" not in HEALTH
+    # the minute row reaches the log (DiskWriter absent -> synchronous) and carries this minute's histogram
+    d0 = DISKW[0]; DISKW[0] = None; old = LATLOG[0]
+    with tempfile.TemporaryDirectory() as td:
+        LATLOG[0] = os.path.join(td, "lat.jsonl"); latency_minute(time.time())
+        row = json.loads(open(LATLOG[0]).read().splitlines()[-1])
+        assert "tm2_sample_age" in row["paths"] and "latency" in STATE and "tm2_sample_age" in STATE["latency"]["paths"]
+    LATLOG[0] = old; DISKW[0] = d0
+    print("  LAT. latency step 1: TM2 age/gap/backlog recorded (1 SHED on a constructed 3.5 s sample, 0 on healthy), "
+          "arm age = proc + transit, wedge said once, minute row written   PASS")
+
+
+def _selftest_jump_crosscheck():
+    """FIRED (2026-10-29/30, Bob's question, Caleb's review): an EXTINT phase-move proposal is VETOED when a resolving arm's
+    POST-ONSET evidence sees no move; ADOPTED when it sees the move (by innovation or by a post-onset re-acquire); DEFERRED
+    while resolving arms have no post-onset evidence or the PHC is slewing, then adopted UNVERIFIED at the cap; a stale
+    pre-onset accept, or an arm refused before the onset, never votes."""
+    from bbgkf import BBGKalman as _K, Arm as _A
+    saved = (KF[0], dict(LAST), dict(INNOV), {k: list(v) for k, v in REFUSED.items()}, dict(REACQ))
+    try:
+        KF[0] = _K([_A("extint", 2.19, bias=False), _A("ntp:t", 500000.0, bias=True), _A("coarse:t", 5e6, bias=True)])
+        now = 1.0e9; t0 = now - 30.0; D = +10_000_014.0
+        def reset(): LAST.clear(); INNOV.clear(); REFUSED.clear(); REACQ.clear()
+        reset(); LAST["ntp:t"], INNOV["ntp:t"] = now - 20.0, -3000.0        # post-onset NTP sees ~0: TP1 strays
+        d, why, det = jump_decision(D, now, t_onset=t0); assert d == "veto", (d, why, det)
+        reset(); REFUSED["ntp:t"] = [(now - 10.0, +9_998_000.0), (now - 5.0, +10_001_000.0)]
+        d, why, _ = jump_decision(D, now, t_onset=t0); assert d == "adopt" and "confirmed" in why, (d, why)
+        # Caleb's case 1: a STALE PRE-ONSET accept (-3 us, 100 s ago) plus one post-onset refusal at +D must ADOPT
+        reset(); LAST["ntp:t"], INNOV["ntp:t"] = now - 100.0, -3000.0; REFUSED["ntp:t"] = [(now - 5.0, +9_999_000.0)]
+        d, why, det = jump_decision(D, now, t_onset=t0); assert d == "adopt" and "confirmed" in why, (d, why, det)
+        # Caleb's case 2: re-acquired AFTER the onset (shift ~D), later accept absorbed (~+2 us): must ADOPT, not veto
+        reset(); REACQ["ntp:t"] = (now - 15.0, +9_997_000.0); LAST["ntp:t"], INNOV["ntp:t"] = now - 5.0, +2000.0
+        d, why, det = jump_decision(D, now, t_onset=t0); assert d == "adopt" and "confirmed" in why, (d, why, det)
+        # waiting: NTP resolves the move but has not observed since the onset -> DEFER, then UNVERIFIED adopt at the cap
+        reset(); LAST["ntp:t"], INNOV["ntp:t"] = now - 100.0, -3000.0
+        d, why, _ = jump_decision(D, now, t_onset=t0); assert d == "defer" and "not observed" in why, (d, why)
+        d, why, _ = jump_decision(D, now + 200.0, t_onset=t0); assert d == "adopt" and "UNVERIFIED" in why, (d, why)
+        # slewing: defer, never veto (arm innovations carry the commanded rate change)
+        reset(); LAST["ntp:t"], INNOV["ntp:t"] = now - 20.0, -3000.0
+        d, why, _ = jump_decision(D, now, t_onset=t0, slewing=True); assert d == "defer" and "slewing" in why, (d, why)
+        # an arm with a CONSISTENT pre-onset refusal run does not vote ...
+        reset(); REFUSED["ntp:t"] = [(now - 60.0, +50_000.0), (now - 40.0, +50_500.0)]
+        d, why, det = jump_decision(D, now, t_onset=t0); assert d == "adopt" and "UNVERIFIED" in why and "excluded" in det[0][3], (d, why, det)
+        # ... but one pre-onset noise refusal only drops that entry: its post-onset refusals at ~D still vote FOR (Caleb)
+        reset(); REFUSED["ntp:t"] = [(t0 - 1.0, +20_000.0), (now - 10.0, +9_998_000.0), (now - 5.0, +10_001_000.0)]
+        d, why, det = jump_decision(D, now, t_onset=t0); assert d == "adopt" and "confirmed" in why, (d, why, det)
+        # a coarse arm cannot resolve 200 us; policy off
+        reset(); LAST["coarse:t"], INNOV["coarse:t"] = now - 5.0, 0.0
+        d, why, det = jump_decision(+200_000.0, now, t_onset=t0); assert d == "adopt" and "UNVERIFIED" in why, (d, why, det)
+        d, why, _ = jump_decision(D, now, {"jump_crosscheck": False}, t_onset=t0); assert d == "adopt" and "off" in why
+    finally:
+        KF[0] = saved[0]; LAST.clear(); LAST.update(saved[1]); INNOV.clear(); INNOV.update(saved[2])
+        REFUSED.clear(); REFUSED.update(saved[3]); REACQ.clear(); REACQ.update(saved[4])
+    print("  XC. phase-move cross-check: VETO on post-onset NTP ~0; ADOPT on post-onset agreement, incl. Caleb's stale-accept and "
+          "post-reacquire cases; DEFER while waiting or slewing, UNVERIFIED at the cap; pre-onset-refused arm excluded   PASS")
+
+
 def _selftest():
     _selftest_shadow_kf()
     _selftest_hold_avg()
@@ -3995,12 +4339,14 @@ def _selftest():
     _selftest_rate_arms()
     _selftest_extint_glitch()
     _selftest_bands_override()
+    _selftest_jump_crosscheck()
     _selftest_spool_sweep()
     _selftest_kept_cap()
     _selftest_disk_off_timing_path()
     _selftest_retention_off_lock()
     _selftest_gain_change_restore()
     _selftest_tm2_latency()
+    _selftest_latency_paths()
     _selftest_wholeloop_slew()
     _selftest_gate_arms()
     _selftest_joint()

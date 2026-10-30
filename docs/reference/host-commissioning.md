@@ -136,6 +136,43 @@ The RTC recommendation in item 2 stands for the *system* clock; it simply does n
 Shipped fix: `tools/node/bbg-startup.service`, installed and enabled on NewHat 2026-09-30 — it
 steps the PHC once from the corrected clock after the NTS gate passes.
 
+**MadHat got it 2026-10-29 (Bob's go), after a cold-boot DEADLOCK.** Without it, a MadHat boot can never reach LOCKED:
+the pins come up `func=NONE`, so SDP0 sends no PPS, the X20P gets no EXTINT edge and sends no TIM-TM2 (it had a fix and TM2
+enabled), and bbgld re-arms the pins only after a step, which needs a TM2. **Every BBG clock needs this unit, or bbgld
+must establish the pins in STARTING itself.** On MadHat it carries two drop-ins (`tools/node/bbg-startup.service.d-tools.conf`
+sets `BBG_TOOLS=/home/bob/bbg/prod/tools`, because `/home/bob/tools` on both hosts holds September copies of
+`sdpout.py`/`tm2servo.py`; `tools/node/bbgld.service.d-after-startup.conf` orders bbgld after it, as NewHat's unit file
+already does). MadHat has no `ntsgate.py` and its upstreams are LAN NTP, not NTS, so the gate takes the `timedatectl`
+fallback; the GNSS cross-check still does the real work (+0.026 s on 10-29). First run 13:20:16–42Z: PHC − REALTIME
++36.999932 s, both PEROUTs armed, TM2 fine step −52 µs → −1 µs, LOCKED 13:20:54Z, comb proven from the RF on NANO1
+(+38.5 dB @162.55, +42.7 dB @300 MHz). ⚠ That first run armed BOTH pins and THEN fine-stepped, and a step can kill the
+frequency-mode comb while sysfs still reads `2 1` (RULE 1); it survived, by luck. **Reordered the same day (Caleb):** coarse
+step → arm SDP0 (target-time PPS, survives steps; the fine step needs its edges) → TM2 fine step → arm SDP1 last. Still
+prove both from the RF after a boot. ⚠ `After=bbg-startup.service` only ORDERS bbgld; if bbg-startup REFUSES or fails,
+bbgld still starts and sits in the same deadlock, only now with a logged reason (`~/bbg-startup.log`). The better fix is
+bbgld establishing the pins in STARTING (HAT item 6, "node boot").
+⚠ **NewHat runs the same script WITHOUT the `BBG_TOOLS` drop-in**, so it boots with `/home/bob/tools/sdpout.py` (a
+September copy, which by diff lacks only the `phcguard` refusal) and a `tm2servo.py` that differs from prod. **Installed
+on NewHat 2026-10-29 ~13:50Z (Bob's go)**, after `codedrift.py NewHat` (drift only in `~/tools` fossils; prod clean), with
+the reordered `~/bbg-startup.py` (old copy kept as `.bak-<UTC>`). Not run: it takes effect at NewHat's next boot.
+**Both hosts now boot the same script with the same tools.**
+
+**Persistent journal on both hosts (Bob, 2026-10-29)**, `tools/node/journald-persistent.conf` in
+`/etc/systemd/journald.conf.d/persistent.conf` (`Storage=persistent`, `SystemMaxUse=200M`, `SystemKeepFree=2G`). It sorts
+after Raspberry Pi OS's `/usr/lib/systemd/journald.conf.d/40-rpi-volatile-storage.conf`, so it wins. MadHat rebooted at
+~13:01Z 10-29 and nobody did it (Bob, the lead, Caleb and Survey all checked), and the volatile journal left no record. **To measure once (Hardy):** the journal's own SD write rate (`journalctl --disk-usage` and `/var/log/journal` after a
+day on each host), and whether reaching the 200 MB cap makes rotation a writeback burst.
+
+**Hardware watchdog raised to 5 min on both hosts (Bob, 2026-10-29).** Raspberry Pi OS arms the BCM2835 watchdog at 1 min
+(`/usr/lib/systemd/system.conf.d/40-rpi-enable-watchdog.conf`), and PID 1 kicks it. MadHat's SD card has stalled > 120 s,
+and a stall that starves the kick past 60 s reboots with no shutdown record: a candidate for MadHat's 13:01Z reboot,
+unproven. `tools/node/watchdog-5min.conf` goes in `/etc/systemd/system.conf.d/50-bbg-watchdog.conf`. It was applied live
+with `busctl set-property org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager
+RuntimeWatchdogUSec t 300000000`, and sysfs reads timeout 300 on both hosts. The driver reports no `max_timeout`, so read
+`timeout` back after any change. `tools/node/wdlog.sh` runs from bob's cron (not a systemd timer, because PID 1 is what it
+watches) and writes `~/bbg-wdlog.csv` once a minute: uptime, the last-kick time and its age. Kicks come at half the
+timeout, so an age up to ~150 s is normal. After an unexplained reboot, read the last rows and look for a gap ≥ 60 s.
+
 ⚠ **And the ZS-042 trickle-charge warning in item 2 does not apply to a welded-cell 3V3 module.**
 NewHat's is one: powered from **3V3** (the trickle circuit undercharges rather than delivering
 4.67 V), **no AT24C32 at 0x57** so it is not a ZS-042 at all, and its cell is **welded in** — there

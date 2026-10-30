@@ -305,6 +305,34 @@ setting. The flat-bottomed pulse was never saturation; it is the high-pass above
 
 ---
 
+## Phase 5 step 1 — the resistive combiner's insertion loss, line by line (2026-09-24 22:17Z; written up 2026-10-30)
+
+*Added 2026-10-30. The number was measured on 09-24 and quoted in the claim register, the abstract prep and
+`tools/combpps.py`'s header, but it was never written onto a measurement page. It is re-derived here from the retained
+records, which reproduce the 09-24 figure exactly.*
+
+**Wiring.** SDP1 → 13 dB pad → combiner port A, port B terminated in 50 Ω → X310 LFRX RX A. 12.5 MS/s, tune 6.25 MHz,
+gain 6, external clock and time, ref locked. Pins `SDP0 2 0`, `SDP1 2 1` (32 kHz) in both runs. The **direct** baseline
+is the same chain without the combiner (Phase 2, 13 dB direct).
+
+**Records** (MadHat home; copies on gt in `~/bbg-archive/madhat-home/phase5/`):
+- `phase2-comb-direct.jsonl` (sha256 `0ddf369c36f22378…`): direct runs 19:54:42Z and 20:30:25Z;
+- `phase5-comb-via-combiner.jsonl` (`c1fbf8e78db6cea2…`): the last line, 22:17:16Z, is the one used.
+
+| | against the 20:30Z direct run | against the 19:54Z direct run |
+|---|---|---|
+| harmonics matched | 312 (n = 40–351, 1.3–11.2 MHz) | 312 |
+| **ODD-family loss** | **+6.17 dB, sd 0.01** (range +6.14 to +6.19) | +6.17 dB, sd 0.03 |
+| EVEN-family loss | +5.60 dB, sd 0.29 | +5.43 dB, sd 0.40 |
+
+- **The odd family is flat to 0.04 dB peak to peak** over 1.2–11.3 MHz, by band: +6.15 / +6.16 / +6.17 / +6.18 / +6.18 dB,
+  a slope of +0.05 dB/decade. So no reflection ripple from the terminated port shapes the comb. The nominal value for
+  a resistive 2-way combiner is 6.0 dB.
+- **The even family is not an insertion loss.** It differs between runs because δ differs between runs (333.9 against
+  362.1 ps above 5 MHz in the 09-24 working). Read it with the SDP0 state, as everywhere on this page, not as a
+  property of the combiner.
+- The ADC peak ratio (+6.19 dB) agrees, as a cross-check, not an independent one.
+
 ## Phase 5 step 2 — comb AND PPS together through the combiner (2026-09-24)
 
 **Wiring.** `SDP1 ──[13 dB]──► combiner port A`, `SDP0 ──[3 dB]──► combiner port B`, combiner

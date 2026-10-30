@@ -66,13 +66,68 @@ apart.
    step, mix_div 4), plus the RTL2832 DDC's 22-bit IF truncation of −6.4 Hz with its sign unverified. ⚠ *(Survey, the
    same day: this assumed a 3.57 MHz IF. At 2.048 MS/s osmocom's auto-bandwidth path sets **IF 1.625 MHz**, and no
    IF × sign variant reproduces the −9.06 Hz measured below. So the −34 Hz is withdrawn as a specific intercept. Every
-   variant keeps the ch19 tune intercept within ~±34 Hz, so the attribution survives only as "**≥ ~100 Hz of the −139 Hz
-   is the transmitter**" [D]. Settling the model needs the INSTALLED librtlsdr (Debian 2.0.1) and rtldirect's open
+   variant keeps the ch19 tune intercept within ~±34 Hz, so the attribution survives only as ~~"**≥ ~100 Hz of the −139 Hz
+   is the transmitter**" [D]~~ *(retracted 2026-10-29, measured below)*. Settling the model needs the INSTALLED librtlsdr (Debian 2.0.1) and rtldirect's open
    sequence read, not osmocom master. Open, and needed for no claim.)* It is shared exactly
-   by identical boards at the same fc and nominal crystal, but it is only ~¼ of the −139 Hz, **leaving ≈ −105 Hz
-   (≈ −210 ppb) that points to the transmitter**. The same arithmetic predicts **+39 Hz at ch24 and ch33**, opposite in
+   by identical boards at the same fc and nominal crystal, but it is only ~¼ of the −139 Hz, ~~**leaving ≈ −105 Hz
+   (≈ −210 ppb) that points to the transmitter**~~ *(retracted 2026-10-29)*. The same arithmetic predicts **+39 Hz at ch24 and ch33**, opposite in
    sign, which is a consistency check if anyone reduces those channels. Caveat: the rtl-sdr-blog fork's `set_pll` should
    be checked if either host runs it. Not pursued further: the offset is common-mode, so it changes no claim.
+
+   ⚠ ***MEASURED 2026-10-29 (Survey): the transmitter accounts for only −47 Hz; ≈ −92 Hz is INSTRUMENTAL.*** The X310
+   on the GNSSDO+ 10 MHz/PPS (ref_locked 5/5), WBX A RX2 on the DB8e via CM-3424 out 1, 10 MS/s, 2 s, the line +60.7 dB
+   at 0.5 Hz, reads the **ch19 pilot at −46.75 Hz (−93 ppb) from nominal**. The method checks against ch22: it reads
+   **−601.97 Hz**, against −588 Hz (X310, 08-31) and −595.55 Hz (a dongle against the comb, 09-26). So of the common
+   −139 Hz that both R820T boards read after comb correction, **≈ −92 Hz (≈ −185 ppb) is in the receiver path, common
+   to the two boards** [M, one X310 epoch against 15 h of dongle data a day earlier; this assumes ch19's own frequency
+   did not move ~90 Hz in a day, which ch22's month-scale stability makes unlikely but does not show for ch19].
+   - **The on-paper models miss it by 60–80 Hz at UHF.** They predict −13.6 Hz (IF 1.625 MHz) or −34 Hz (IF 3.57 MHz).
+     At 30.048 MHz the miss was ~3–10 Hz (point 2 below). A missing term that GROWS with frequency fits either a
+     scale-like error that the comb correction did not remove, or an intercept proportional to the LO (a PLL-reference
+     or fractional-N effect at mix_div 4). Note −185 ppb is not either board's eps, which are +573 and −546 ppb, so it
+     is not a failed scale correction of one board's own crystal.
+   - **More intercept points exist:** Survey's X310 truth for ch24 is −41.59 Hz and for ch33 −12.63 Hz. bbgld's pn511
+     arm captures both channels on both boards, so the intercept versus fc (500.8 / 530.8 / 584.8 MHz) can be measured
+     from data already taken. ~~Open.~~ *Done the same evening, below (*Intercept versus tune*).*
+
+   **Intercept versus tune (2026-10-29, reduction only, nothing touched).** `tools/pn511_pilot_offsets.py`, run read-only
+   on each host over 19:30–23:30Z 10-29, which brackets Survey's X310 captures at ~22:3xZ. The gate is LOCKED, zero TP1
+   strays within ±60 s, and epoch_ok, and the frequency is comb-corrected as above. The intercept is the corrected offset
+   minus the X310 truth.
+
+   | channel, fc | X310 truth | NANO1 (MadHat, n 209) | NESDR1 (NewHat, n 219) | intercept NANO1 / NESDR1 |
+   |---|---|---|---|---|
+   | ch19, 500.809 MHz | −46.75 Hz | −139.53 Hz (se 0.3) | −141.47 Hz (se 0.2) | **−92.8 / −94.7 Hz** |
+   | ch24, 530.809 MHz | −41.59 Hz | −61.54 Hz (se 0.3) | *−19,420 Hz: a different line* | **−20.0** / — |
+   | ch33, 584.809 MHz | −12.63 Hz | −33.10 Hz (se 0.4) | −34.98 Hz (se 0.2) | **−20.5 / −22.4 Hz** |
+
+   - **Common to the two boards to ~2 Hz at both tunes where both see the pilot.** That is two R820T models on two hosts,
+     with eps +565 and −574 ppb. So the intercept is a deterministic property of the tune, as at 30 MHz.
+   - **It is NOT monotone in frequency:** −93 Hz at 500.8 MHz, then −20 Hz at both 530.8 and 584.8 MHz. That rules out
+     both readings above. A scale-like error would grow with frequency, and an intercept proportional to the LO would too.
+     What fits is a tune-specific residual, such as fractional-N rounding at that particular LO, which can differ from one
+     tune to the next by tens of Hz [A]. Survey's on-paper model predicted −34 / +39 / +39 Hz and misses all three.
+   - **NESDR1 at ch24 locked onto a line 19.4 kHz below the pilot.** FoB1 likely receives a different station, or a
+     stronger in-channel line, on RF 24. It is excluded and not interpreted.
+   - **The ch19 outlier rests on ONE 2 s X310 capture.** ch24 and ch33 would read about −20 Hz too if the ch19 truth were
+     ≈ −120 Hz instead. The dongles read ch19 at −139 Hz on both 10-28 and 10-29, so the dongle side is stable over a day.
+     The truth side is not checked. **A second X310 ch19 capture would settle it**: a bench request, not urgent.
+     ✓ ***Settled the same evening (Survey's reduction of the lead's 22:51Z captures; same config: DB8e alone on WBX A
+     RX2, ext ref locked; gt `~/survey_x310/x310p_2tune/`).*** ch19 reads **−46.72 Hz at fc 501.0 and −46.69 Hz at
+     503.0 MHz**, and ch24 reads **−41.36 / −41.33 Hz at 531.0 / 533.0 MHz**. Moving the LO 2 MHz changes nothing to
+     0.03 Hz, and both repeat the 22:27:28Z capture to 0.06 / 0.26 Hz about 24 minutes later (sidecar times, Survey); this is repeatability over 24 min, not over a day. So the X310 has no
+     tune-specific residual, and ch19's own offset is −46.7 Hz [M]. **The −93 Hz dongle intercept at ch19 is real**, and
+     the ≈ −120 Hz alternative is excluded. The non-monotone −93 / −20 / −20 stands.
+     ✓ ***A second, LO-free truth (noted 2026-10-30):*** the transmitters' PN511 field rates, GPS-referenced from warm
+     bbgld sessions (the lead, `2026-10-06-fob0-fob1-pn511-common-view-overnight.md`), are **ch19 −95.1 ± 4.1, ch24
+     −78.8 ± 4.1 and ch33 −22.4 ± 5.0 ppb**. The X310 pilots convert to **−93.3, −78.0 and −21.6 ppb**: agreement ≤ 2 ppb,
+     three weeks apart, by a method that never touches an LO. So ch19's −46.7 Hz is the transmitter's, on two independent
+     methods. That is also evidence that each station's pilot and symbol clock share one reference, which is Survey's to
+     report.
+   - Pilots drift tens of Hz over weeks (Survey; ch22 moved ~6–14 Hz in a month). That is the uncertainty on any truth
+     not taken within hours of the dongle data. Here the gap is under 3 h.
+   - **For the paper (T2):** a tuner-mode correction is **measured per tune, per receiver class**, and not predicted.
+     Between same-class boards at the same tune it cancels to ~2 Hz (4 ppb at UHF).
 
 ## Does eps track the scale the pilot sees? (added 2026-10-28, from the lead's question)
 
@@ -128,7 +183,8 @@ capture.
    arithmetic is incomplete. Candidates are the IF value the driver actually programs, or the fork's `set_pll` rounding.
    **Open**; the measured number stands either way.
 3. So T2's tuner-mode row can quote a MEASURED intercept at this tune (−9.06 Hz at 30.048 MHz on two R820T boards), and
-   the ch19 −34 Hz prediction stays [D] with a known ≥ 3 Hz modelling gap.
+   the ch19 −34 Hz prediction stays [D] with a known ≥ 3 Hz modelling gap. *(2026-10-29: at ch19 the gap is ~60–80 Hz,
+   MEASURED against the X310 (point 3 above). At UHF the intercept is NOT predicted by the r82xx/DDC arithmetic.)*
 
 ## Estimator check on identical captures (added 2026-10-29)
 

@@ -36,7 +36,7 @@ the gain table.
 |---|---|---|
 | **518.400** | — / — / +58.2 | 18 × 28.8 MHz, the crystal. Seen on every R820T board so far |
 | **100.800** | — / +35.7 / +48.1 | 7 × 14.4 MHz, the crystal's half-harmonic |
-| **519.9998** | +18.4 (sub-gate) / +50.0 / +59.3 | **not this dongle's crystal and not off-air: a third clock** (see *Which clock*, below). The 520.00 line NANO1 and BBG3 showed on MadHat; now on a second host and board |
+| **519.9998** | +18.4 (sub-gate) / +50.0 / +59.3 | ~~**not this dongle's crystal and not off-air: a third clock**~~ ⚠ *corrected 2026-10-29: an external line at 520.000 MHz to within ~+7 Hz, not a third clock; see* ***Which clock, corrected***. (see *Which clock*, below). The 520.00 line NANO1 and BBG3 showed on MadHat; now on a second host and board |
 | **161.960** | +41.3 / +37.7 / +27.2 | **most likely internal** (see *Which clock*): the same frequency to one 1.14 Hz bin across 77 min, with a load and then the noise source on the connector. Seen on NANO1/BBG3 on MadHat too |
 | **518.3086** | — / +28.9 / +37.1 | 0.82 kHz below the ch22 pilot (518.309441). With a load on, leakage of the real pilot is the first suspect, as on NANO1. The offset would be the dongle's crystal at ≈ −1.6 ppm. Not used as a ppm measurement, because the line's identity is the question |
 | 519.9977 | — / +27.2 / +36.7 | a companion 2.33 kHz below the 520.00 line, the same clock |
@@ -78,6 +78,31 @@ crystals**. That is what one source both can hear predicts, and it is not what a
 on both pilot-line identities. BBG3 disagrees by ~530 Hz unless its ε is ≈ −1.0 ppm, which that record cannot check.
 So BBG3 is unresolved, not a contradiction. Discriminator 2 (a GNSS receiver's logged clkD) is parked: the line is a
 mask candidate whatever its source, so identifying it changes no decision (Bob's sizing rule).
+
+### Which clock, corrected (2026-10-29): there is no third clock
+
+⚠ **The two tables above WITHDRAWN.** Every ε in them came from the ch22 pilot, taken to be at nominal. It is not. The
+X310 on the GNSSDO+ reads it at **−601.97 Hz, −1.161 ppm** (Survey, 2026-10-29), in line with −588 Hz (X310) and
+−595.55 Hz (a dongle against the comb) a month earlier. So every pilot-derived ε above is biased by −1.16 ppm:
+
+| board | ε as published | ε net of ch22's own offset | 520 line, net of residual | true offset from 520.000000 MHz |
+|---|---|---|---|---|
+| NESDR2 | −1.52 ppm | **−0.36 ppm** | −181 Hz | **+6.6 Hz** |
+| NANO1 | −0.67 ppm | **+0.49 ppm** (agrees in sign and size with bbgld's eps +527.9 ppb; the *sign-convention* note above had it backwards) | +261.5 Hz | **+6.7 Hz** |
+| BBG3 | not pilot-derived | — | +19 to +44 Hz | agrees to ~25 Hz if its ε ≈ +0.05 ppm, inside the V4 TCXO's quoted ≈ 0.1 ppm |
+
+- **The "external at the round number" column now fits:** it predicts −188 Hz on NESDR2, against −170 to −181 measured.
+  The "third clock" verdict came only from the bias. The +0.61 kHz (+1.2 ppm) offset and the 26 MHz TCXO hypothesis are
+  both **withdrawn**.
+- **The two-host agreement survives, and now it agrees with the round number:** NESDR2 and NANO1 put the line at
+  520.000007 MHz to 0.1 Hz. Read as an error, +6.7 Hz is +13 ppb. It is not separated from zero by anything on this page,
+  because the residual and pilot lines themselves carry a few Hz.
+- **Survey's reading [D]: a harmonic of a 10 MHz reference** (520 = 52 × 10 MHz), the likeliest source on a bench full of
+  10 MHz distribution. The cheap test is its siblings at 510.000 and 530.000 MHz. **The retained records cannot run it:**
+  the 519 window spans only 517.8–520.2 MHz. It is **OPEN**, and needs a terminated capture at those tunes.
+- **What it does not change:** 520.000 MHz is still a mask candidate inside ch22 on any R820T unit, whatever its source.
+- **The error, for the record:** I took the ch22 pilot as a frequency reference because it was the strongest line in
+  channel. Strength is not stability, the survey's founding distinction, and two readings sharing a bias agree perfectly.
 
 **Why it matters (Survey):** 520.00 sits inside ch22 (518–524 MHz), the survey's pilot channel. A fixed line there
 affects any in-channel floor or comb read at 519. It is now on three boards and two hosts, so it is a **mask
