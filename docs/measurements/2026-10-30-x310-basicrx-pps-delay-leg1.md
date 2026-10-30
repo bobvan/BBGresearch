@@ -165,3 +165,36 @@ over a 2.5:1 range of decimation (16, 32, 40). The constant is still unattribute
 
 **The X310 BasicRX receive delay at 12.5 MS/s on this wiring: 1829 ± 3 ns** [M, offline-reduced, hop located to ±2.5 ns,
 skew-cancelled]. It is ready for the paper's T2 X310 row once leg 2 gives the WBX comparison.
+
+## Leg 2: the WBX path (04:07Z, swapped state)
+
+`--subdev A:0 --antenna TX/RX --freq 50e6 --dither-ns 5 --dither-steps 32 --seconds 128`, 128/128 `ok`, frontend
+'WBX-120 RX+GDB', gain 0. Peak 0.015–0.019 FS, so no clip, and the SNR is ~10× the BasicRX's. The cable, DC block,
+pad and amp output (out 1) are the SAME as leg1-SWAP; only the far end moved, from the BasicRX to WBX A TX/RX. Record:
+gt `~/x310ppsraw/x310ppsraw-leg2-WBX-SWAP-dither-20261030T040717Z.npz`. Through the LO the spike is complex with
+arbitrary phase, so `x310ppsraw_hops.py` reads its magnitude for a WBX record. A BasicRX record still reads Q.
+
+During leg 2, NANO1's 300 MHz comb on MadHat's out-2 feed stayed at 38–39 dB (the lead), so no leakage from TX/RX into
+that feed was seen.
+
+| path (same cable, swapped state) | 12.5 MS/s mean lag | 6.25 MS/s mean lag | N | c |
+|---|---|---|---|---|
+| BasicRX (leg1-SWAP) | 1830.0 ns | 3697.5 ns | 23.34 | −37.5 ns |
+| WBX TX/RX, LO 50 MHz (leg 2) | **1848.8 ns** | **3720.0 ns** | 23.39 | −22.5 ns |
+| WBX − BasicRX | **+18.8 ns** | **+22.5 ns** | | |
+
+- **The WBX's analog path adds ≈ +20 ± 3 ns at 50 MHz**, the same at both rates within one step. That is what an analog
+  delay ahead of the ADC should do: it sits in c and not in N. It includes the TX/RX switch and the RX chain to the ADC.
+  The two estimators (magnitude here, signed Q on the BasicRX) both locate the same sample hop, so the comparison
+  holds at the step resolution [M]. A frequency dependence (other LOs) is not measured.
+- **The X310 WBX receive delay at 12.5 MS/s, 50 MHz LO, on this wiring: 1849 ± 3 ns** [M]. That is the one comparable
+  to 08-31.
+- **Against 08-31 (1767.2 ns, WBX, M600 pulse, a different script): +81.6 ns.** The same M600 pulse read +1770.7 /
+  +1795.8 / +1800.5 ns in later runs of yet another script (`docs/reference/folding-a-pulse-against-absolute-time.md`),
+  so the old series itself spread over 33 ns. The difference is **unattributed**. Reference pulse, wiring, cable,
+  detector and labelling convention all differ. It is one 12.5 MS/s sample (80 ns) to within 1.6 ns, which suggests a
+  sample-index or label convention in one of the two analyses [A]. Checking that needs the 08-31 script and is the
+  next step before the paper amends the figure.
+- **For the paper (claim register, X310 DDC row):** the re-measurement on the GNSSDO+ gives **BasicRX 1829 ± 3 ns
+  and WBX 1849 ± 3 ns at 12.5 MS/s**, with the model t = c + N/rate, N ≈ 23.4 output samples, verified over three rates
+  on the BasicRX. The 08-31 +1767.2 ns should not be quoted until the 81.6 ns is explained.
