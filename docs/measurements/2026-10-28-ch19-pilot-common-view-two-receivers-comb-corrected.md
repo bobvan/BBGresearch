@@ -118,6 +118,12 @@ apart.
      0.03 Hz, and both repeat the 22:27:28Z capture to 0.06 / 0.26 Hz about 24 minutes later (sidecar times, Survey); this is repeatability over 24 min, not over a day. So the X310 has no
      tune-specific residual, and ch19's own offset is −46.7 Hz [M]. **The −93 Hz dongle intercept at ch19 is real**, and
      the ≈ −120 Hz alternative is excluded. The non-monotone −93 / −20 / −20 stands.
+     ✓ ***A second, LO-free truth (noted 2026-10-30):*** the transmitters' PN511 field rates, GPS-referenced from warm
+     bbgld sessions (the lead, `2026-10-06-fob0-fob1-pn511-common-view-overnight.md`), are **ch19 −95.1 ± 4.1, ch24
+     −78.8 ± 4.1 and ch33 −22.4 ± 5.0 ppb**. The X310 pilots convert to **−93.3, −78.0 and −21.6 ppb**: agreement ≤ 2 ppb,
+     three weeks apart, by a method that never touches an LO. So ch19's −46.7 Hz is the transmitter's, on two independent
+     methods. That is also evidence that each station's pilot and symbol clock share one reference, which is Survey's to
+     report.
    - Pilots drift tens of Hz over weeks (Survey; ch22 moved ~6–14 Hz in a month). That is the uncertainty on any truth
      not taken within hours of the dongle data. Here the gap is under 3 h.
    - **For the paper (T2):** a tuner-mode correction is **measured per tune, per receiver class**, and not predicted.
