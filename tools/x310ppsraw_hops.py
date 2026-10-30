@@ -5,12 +5,14 @@ and the fit t = c + N/rate over 12.5 and 6.25 MS/s. c does not depend on the hal
 """
 import numpy as np, json, sys
 def reduce(f):
-    z=np.load(f); meta=json.loads(str(z["meta"])); pre=json.loads(str(z["cond"]))["pre_s"]; out={}
+    z=np.load(f); meta=json.loads(str(z["meta"])); cond=json.loads(str(z["cond"])); pre=cond["pre_s"]; out={}
+    # a BasicRX at --freq 0 puts the real input on Q (B); a WBX through an LO gives a complex spike of arbitrary phase, so use |x|
+    mag = "WBX" in cond.get("frontend", ""); print("  component:", "|x| (WBX)" if mag else "Q (BasicRX B)")
     for rate in sorted({m["rate"] for m in meta}, reverse=True):
         pts=[]
         for i,m in enumerate(meta):
             if m["rate"]!=rate: continue
-            q=z[f"s{i}"].imag; q=q-np.median(q); b=(pre+m["dither_s"])*rate
+            x=z[f"s{i}"]; q=np.abs(x-np.median(x.real)-1j*np.median(x.imag)) if mag else x.imag-np.median(x.imag); b=(pre+m["dither_s"])*rate
             k=int(np.argmax(q[int(b)-50:int(b)+200]))+int(b)-50; pts.append((m["dither_s"]*1e9,k))
         ks=sorted(set(k for _,k in pts)); X=[]; hs=[]
         steps=sorted(set(d for d,_ in pts))

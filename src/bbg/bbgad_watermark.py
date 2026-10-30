@@ -81,8 +81,32 @@ class Expect:
         return self.d
 
 
+CLIP_FRAC_MAX = 1e-4      # fraction of samples at the rail above which a capture is NOT scored (2026-10-30).  A CHOSEN
+                          # constant: its effect on comb contrast is unmeasured; every report records clip_frac and the gate.
+
+
+def clip_gate(cap, max_frac=CLIP_FRAC_MAX):
+    """A capture compressed at the converter is not evidence about the comb either way: clipping spreads energy into the
+    floor and lowers the contrast for a reason that is neither the watermark nor the injector (Hardy, 2026-10-30).  Gated
+    on clip_frac -- HOW MUCH -- never on adc_peak, which only says whether anything touched the rail: NANO1 at 162.55 MHz
+    read peak 1.0 with clip_frac 8e-8 (one code in 24.6 M) on 10-30, an unclipped capture a peak gate would have
+    discarded.  ⚠ SCOPE (Caleb): clip_frac counts rail codes in the RTL's OUTPUT samples, after the RTL2832's DDC and
+    decimation.  An overload at the ADC UPSTREAM of the DDC need not leave rail codes (CLAUDE.md, "clip check tuned to DC"),
+    so a pass means "no output-rail clipping", never "no overload".  Returns (scored, reason).  Unknown or NaN clip_frac
+    scores (the old behaviour) and says so."""
+    cf = cap.get("clip_frac")
+    try: cf = None if cf is None else float(cf)
+    except (TypeError, ValueError): cf = None
+    if cf is None or cf != cf:
+        return True, "clip_frac unknown"
+    if float(cf) > max_frac:
+        return False, f"CLIPPED: clip_frac {float(cf):.2e} > {max_frac:.0e} (peak {cap.get('adc_peak')}): not scored"
+    return True, f"clip_frac {float(cf):.1e}"
+
+
 def run(sock_path, expect_path, item_prefix="watermark"):
     ex = Expect(expect_path)
+    skipped = {}              # health key -> clipped captures skipped since the last scored one
     while True:
         try:
             c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); c.connect(sock_path); f = c.makefile("r")
@@ -96,11 +120,19 @@ def run(sock_path, expect_path, item_prefix="watermark"):
                 if not cap or not cap.get("ok") or not str(cap.get("item", "")).startswith(item_prefix) or not cap.get("iq"):
                     continue
                 try:
+                    key = f"watermark:{cap['device']}:{tune_key(float(cap['fc_hz']))}"
+                    scored, why_clip = clip_gate(cap)
+                    if not scored:
+                        # no verdict: the key goes STALE after max_age_s if clipping persists (honest: unverified), and the
+                        # count and numbers ride on the next scored report (a gate is data, CLAUDE.md)
+                        skipped[key] = skipped.get(key, 0) + 1
+                        print(f"SKIP {key}: {why_clip}", flush=True); continue
                     meta = json.load(open(cap["meta"])) if cap.get("meta") else cap
                     comb, pps, longok, RS = analyse(cap["iq"], meta)
                     ok, summ, det = judge(cap["device"], float(cap["fc_hz"]), comb, pps, longok, ex.get(), RS.COMB_MIN_DB, RS.PPS_MIN_SPLIT_DB)
-                    det.update({"adc_peak": cap.get("adc_peak"), "adc_rms": cap.get("adc_rms"), "capture": cap.get("meta")})
-                    send({"health": {"key": f"watermark:{cap['device']}:{tune_key(float(cap['fc_hz']))}", "ok": ok,
+                    det.update({"adc_peak": cap.get("adc_peak"), "adc_rms": cap.get("adc_rms"), "clip_frac": cap.get("clip_frac"),
+                                "clip_gate": why_clip, "clipped_skipped_before": skipped.pop(key, 0), "capture": cap.get("meta")})
+                    send({"health": {"key": key, "ok": ok,
                                      "summary": summ, "detail": det, "max_age_s": 900, "t": time.time()}})
                     print(("OK   " if ok else "FAIL ") + summ, flush=True)
                 except Exception as e:
@@ -112,6 +144,11 @@ def run(sock_path, expect_path, item_prefix="watermark"):
 
 def _selftest():
     sys.path.append(TOOLS); import require_signals as RS
+    # clip gate: FIRED on a compressed capture, and PASSES the 10-30 rail-touching-but-unclipped case a peak gate would drop
+    sc, w = clip_gate({"clip_frac": 2.7e-3, "adc_peak": 1.0}); assert not sc and "CLIPPED" in w, w
+    sc, w = clip_gate({"clip_frac": 8.1e-8, "adc_peak": 1.0}); assert sc, w           # peak 1.0, one code in 24.6 M: scored
+    sc, w = clip_gate({"adc_peak": 1.0}); assert sc and "unknown" in w, w             # no clip_frac: old behaviour, said so
+    sc, w = clip_gate({"clip_frac": float("nan")}); assert sc and "unknown" in w, w   # NaN: unknown, not "clip_frac nan"
     exp = {"rtl-X": {"162.55": {"comb": True, "pps": "unresolvable"}, "519": {"comb": False}}}
     ok, s, _ = judge("rtl-X", 162.55e6, 36.3, 5.4, True, exp, RS.COMB_MIN_DB, RS.PPS_MIN_SPLIT_DB)
     assert ok and "comb +36.3" in s
