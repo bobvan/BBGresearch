@@ -11,7 +11,7 @@ one-sample resolution. Not a paper number yet.*
 | record | gt `~/x310ppsraw/x310ppsraw-leg1-basicrx-20261030T024035Z.npz` (36 MB), with the 4-shot probe and stderr logs |
 | reference | GNSSDO+ 10 MHz and PPS into the BG7TBL-design distribution amp (since 02:19Z, the lead's change notice). Amp 10 MHz out 1 → X310 REF; PPS out 1 → X310 PPS-IN; PPS out 3 → DC block → 30 dB pad → BasicRX slot B |
 | frontend | 'BasicRX (0)', antennas AB/BA/A/B, using AB. The signal is on B, which appears as Q; I (A) is noise |
-| DC block | "the same one used at FoB1", believed to be the 15 pF (Bob). **NOT verified** |
+| DC block | "the same one used at FoB1", believed to be the 15 pF (Bob). **Capacitance NOT verified.** It blocks the center conductor only (Bob, 2026-10-30). It is on the **RX leg only**: amp out → 1 m → DC block → 30 dB pad → receiver. The X310 PPS-IN leg is a plain 50 cm cable, per Bob's wiring description, so the time latch is not on a differentiated edge. A confirmation that nothing sits on PPS-IN has been asked for |
 | cable lengths | *(Bob, 2026-10-30, by hand)* GNSSDO+ 10 MHz and PPS → amp, 50 cm each; amp → X310 REF and PPS-IN (out 1), 50 cm; amp → SDP2 (out 2), 85 cm; amp → BasicRX (out 3, through the DC block and 30 dB pad), 1 m. **RX − PPS-IN = +50 cm, ≈ +2.4–2.5 ns** at a velocity factor of 0.66–0.70 (dielectric unknown), plus the DC block's and pad's own few cm, not measured |
 | flags | 120/120 `ok`; ADC peak 0.0004–0.0014 FS, far from the 0.9 clip flag |
 
