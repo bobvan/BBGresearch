@@ -198,3 +198,22 @@ that feed was seen.
 - **For the paper (claim register, X310 DDC row):** the re-measurement on the GNSSDO+ gives **BasicRX 1829 ± 3 ns
   and WBX 1849 ± 3 ns at 12.5 MS/s**, with the model t = c + N/rate, N ≈ 23.4 output samples, verified over three rates
   on the BasicRX. The 08-31 +1767.2 ns should not be quoted until the 81.6 ns is explained.
+
+### The 08-31 difference, resolved the same night: 1767.2 was never a pure DDC delay
+
+⚠ *Supersedes the "+81.6 ns, a convention lead [A]" bullet above. That bullet is kept as written.* The record already says why:
+`2026-09-11-rf-path-delay.md` fits its own WBX positions "without leaning on the 2026-08-31 figures, which were taken
+through a different injection path and so are **not a pure DDC delay either**". The 08-31 reading also located the M600's
+pulse, whose own offset from the GPS second enters it one for one, and which had ~49 ns two-level disturbances
+([[lab-references]]). So the 81.6 ns is a path-and-reference difference, not an analysis convention, and the
+one-sample coincidence was a coincidence. My X − 0.5 label convention is also the one an interpolating peak estimator
+gives on a one-sample-wide response (at the hop the energy splits equally between two samples, so the interpolated
+peak sits half a sample back), so no convention gap exists to explain.
+
+**The comparable earlier result is 09-11's fit** (`pathdelay.py`: WBX, gain 22, the PHC's PEROUT pulse, power-of-two
+decimations): **N = 23.212 output samples**, intercept +19.0 ns, rms 5.8 ns, with a per-point sd of 15–26 ns. Today's
+N is 23.34 (BasicRX, two rates), 23.39 (WBX, two rates) and 23.42 (BasicRX, three rates). That is 0.13–0.21 samples,
+or 10–17 ns at 12.5 MS/s, from 09-11, **inside 09-11's own scatter**, measured on a different source and path.
+09-11 also found that **10 MS/s (decimation 20 = 2²·5) uses a different filter chain**: N 16.96 there. The model
+t = c + N/rate is for power-of-two-and-×5 decimations as tested here (16, 32, 40). 40 = 2³·5 fitted the same N, which
+is worth a line in the paper, but 20 did not on 09-11. Not re-tested.
