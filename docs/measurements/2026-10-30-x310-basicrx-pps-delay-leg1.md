@@ -109,3 +109,30 @@ Hardy's pull-the-PPS-input test is the proof: if the outputs go dead, nothing is
 **The cable term is small.** RX − PPS-IN = +50 cm, ≈ +2.5 ns, against c = −42.5 ns. So ≈ −45 ns of c is the amp's
 out-3 − out-1 skew (the swap test measures it), the edge-reference difference, or a DSP delay fixed in master-clock
 ticks. The swap separates the first from the other two.
+
+## Swap test (03:26Z): the amp's output skew is below one dither step
+
+Bob swapped amp outs 1 and 3 **at the amp end only**, cables unchanged. Out 3 now feeds X310 PPS-IN (50 cm) and out 1
+feeds the BasicRX (1 m + DC block + 30 dB pad). The run was the same dithered form, 128/128 `ok`; gt
+`~/x310ppsraw/x310ppsraw-leg1-SWAP-dither-20261030T032619Z.npz`. Both records were reduced with
+`tools/x310ppsraw_hops.py`:
+
+| | 12.5 MS/s mean lag | 6.25 MS/s mean lag | N | c |
+|---|---|---|---|---|
+| normal (out 3 → RX, out 1 → PPS-IN) | 1827.5 ns | 3697.5 ns | 23.38 | −42.5 ns |
+| swapped (out 1 → RX, out 3 → PPS-IN) | 1830.0 ns | 3692.5 ns | 23.28 | −32.5 ns |
+| half the difference = skew(out 3 − out 1) | −1.25 ns | +2.5 ns | | |
+| mean = the skew-free delay | **1828.8 ns** | **3695.0 ns** | **23.33** | **−37.5 ns** |
+
+- **The skew is zero within the method's resolution, |skew| ≲ 3 ns.** The two rates give opposite signs, each well
+  inside one 5 ns step, which is what the step granularity alone produces.
+- So **c ≈ −37.5 ± ~7 ns is neither skew (≲ 3 ns) nor cable (+2.5 ns).** What remains:
+  - the edge-reference difference: PPS-IN latches at a threshold crossing, while the spike marks the edge's maximum
+    slope;
+  - a pipeline delay fixed in master-clock ticks. At 5 ns per tick, −37.5 ns is about 7–8 ticks, and nothing here
+    pins its sign or origin [A].
+
+  c does not depend on my half-sample labelling convention: shifting both lags by half a sample at their own rate is
+  absorbed into N.
+- **A third rate would test the model** t = c + N/rate itself. If the decimation chain changes structure between rates
+  (halfband stages switching in), N is not one number, and a two-rate fit cannot show that.
