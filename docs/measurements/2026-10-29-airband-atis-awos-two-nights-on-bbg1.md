@@ -5,6 +5,29 @@
 continuous voice-weather channels give an always-on AM carrier class at VHF. It carries two pitfalls: a pre-registered AM test
 with no power at the levels it met, and a steady line on an assigned channel that is not that channel's transmitter.
 
+> ⚠ **AMENDED 2026-10-30 (Caleb's review, reproduced in part by Survey).** The verdicts stand: NOT OBSERVED on all eleven
+> channels on both nights, JOT and ARR not voice-AM, and the JOT/ARR candidacy retracted. Six corrections to the numbers
+> beneath them:
+> 1. **Z is not in units of σ.** Under CW + noise, the per-capture `z_cap` has sd **1.44** (Caleb, n = 300, dipole geometry)
+>    to **1.61** (Survey, n = 120, 2²¹ samples at a random sub-bin offset), not 1. The Hann window correlates adjacent bins,
+>    so adjacent q_j correlate at about 4/9; the predicted sd is ≈ 1.39. The night-level Z carries the same factor, so
+>    **the registered Z ≥ +4 bar is ≈ 2.5–2.8σ**, about 0.3 % per channel and ≈ 3 % family-wise over eleven. Below, Z is
+>    quoted raw as the tool printed it. Divide by 1.44–1.61 for σ units.
+> 2. **The power floor is ≈ +26 dB, not +23** (Caleb: AM at m = 0.3 and 30 dB gives Z ≈ +10 over 113 × 2.05 s; Z is linear in
+>    carrier power; ±~1.5 dB from n = 6). The selftest only ran one sub-bin offset, at the 1 s geometry.
+> 3. **ORD moves to UNDETERMINED.** At 23.7 dB it is below the floor, so its Z of −0.06 says nothing about modulation.
+>    JOT (expected Z ≈ 25 if AM, measured −2.3) and ARR (expected ≈ 9, measured +2.4) hold.
+> 4. **The not-AM claim carries its depth:** JOT and ARR are not voice-AM **at m ≥ 0.3**. Z scales as m², so a shallower
+>    modulation is not excluded. Real ATIS likely runs deeper, which would only strengthen the exclusion.
+> 5. **GYY and MDW in σ units** are Z +5.78 / +4.82 → **≈ 3.6–4.0σ / 3.0–3.35σ**, still post hoc. A pre-registered
+>    dominant-cluster rule re-run on THIS night would not be clean, because the rule would be written to fit data already seen.
+>    It needs a **fresh night** with the rule frozen first, and the Z bar re-derived from a measured noise sd and the
+>    corrected power.
+> 6. **v1's sideband arithmetic mixed conventions.** (m²/4)/2700 is the sinusoidal-tone convention. The selftests use m = 0.3 on
+>    unit-RMS voice, which gives m²/2 per sideband (−47.8 dBc per 1 Hz). A noise-like sideband also gains the Hann ENBW
+>    (+1.8 dB) relative to a line's peak bin. So the requirement is ≈ −46 dBc per bin, i.e. **a carrier of ≳ +46–49 dB, not
+>    +54**. That is still far above the 18–32 dB met, so the conclusion stands.
+
 ## Conditions
 
 | | night 1 (off-band) | night 2 (dipole) |
@@ -61,11 +84,13 @@ maximum of 12.4–22.4 dB. Only GYY held (a) in ≥ 50 % of cycles (87 %), and i
 - **Lesson.** The pre-registered threshold was never checked against the measurement's own power. This is the same family as
   the 10-20 NCO slope bound.
 - **The v2 replacement.** v2 replaced (d) with the coherent statistic before night 2 was read. It accumulates over the night,
-  and its stated power (selftest, m = 0.3): with 113 × 2.05 s, **Z decides AM above ≈ +23 dB** of carrier.
+  and its stated power (selftest, m = 0.3): with 113 × 2.05 s, **Z decides AM above ≈ +23 dB** of carrier. ⚠ *≈ +26 dB;
+  see amendment 2.*
 
 ## What the dipole night does show
 
-**JOT, ARR and ORD are steady lines that are NOT voice-AM carriers.**
+**JOT, ARR and ORD are steady lines that are NOT voice-AM carriers.** ⚠ *Amended: JOT and ARR are not voice-AM at
+m ≥ 0.3; ORD is UNDETERMINED (below the floor); see amendments 2–4.*
 - Each is above the test's ~+23 dB power floor: 34.0, 29.6 and 23.7 dB. ORD sits right at the floor.
 - Each is steady to ≤ 8 Hz sd overnight.
 - Their Z_AM is −2.3 to +2.4. A voice-AM carrier at that level would have reached Z ≥ +4.
@@ -104,8 +129,9 @@ maximum of 12.4–22.4 dB. Only GYY held (a) in ≥ 50 % of cycles (87 %), and i
 
 - Under a pre-registered test, ATIS/AWOS was not observed on either antenna.
 - Post hoc, on a VHF dipole, two of eleven channels (GYY, MDW) show AM carriers present in 100 % of 4-minute cycles, at about
-  −5 and −1 ppm.
-- Steady unmodulated lines at three other assignments are not the service.
+  −5 and −1 ppm (Z ≈ 3.6–4.0σ / 3.0–3.35σ in honest noise units; a fresh night is needed for [M]).
+- Steady lines at two other assignments (JOT, ARR) are not the service: not voice-AM at m ≥ 0.3 (amended 2026-10-30; ORD,
+  the third, sits below the ≈ +26 dB power floor and is undetermined).
 - The class's "continuous, ~100 %" availability is supported for those two channels only, and state the test's power beside it.
 
 **Data.** Raw IQ stays on TimeHat: `~/survey_airband/20261029` (1.5 GB) and `~/survey_airband/20261029-dipole` (7.1 GB).
