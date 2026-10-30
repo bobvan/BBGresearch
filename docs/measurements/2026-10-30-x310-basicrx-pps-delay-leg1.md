@@ -106,6 +106,12 @@ So **out 3 carries the GNSSDO+'s own 5.000 ms pulse**, as out 2 does at SDP2. Th
 in use pass the input pulse through, and so for the swap test's premise that out 1 and out 3 differ only by skew.
 Hardy's pull-the-PPS-input test is the proof: if the outputs go dead, nothing is derived from the 10 MHz.
 
+✓ ***Proof, 12:52:00–12:52:40Z 10-30 (the lead's pull test; reported, not my measurement).*** With the PPS input present,
+the outputs pass the GNSSDO+ edge through (5.000 ms wide, at the second). With the input pulled, out 2 became a free-running
+50 %-duty divider PPS at +217.103 ms. On reconnect the SDP2 offset went +62.0 → +57.5 ns (n = 16), with no 100 ns-class
+step, so the divider did not re-sync onto the output. **So whenever the input is present, every output carries the same
+pass-through pulse, which is the swap test's premise.** No X310 session ran during the pull.
+
 **The cable term is small.** RX − PPS-IN = +50 cm, ≈ +2.5 ns, against c = −42.5 ns. So ≈ −45 ns of c is the amp's
 out-3 − out-1 skew (the swap test measures it), the edge-reference difference, or a DSP delay fixed in master-clock
 ticks. The swap separates the first from the other two.
