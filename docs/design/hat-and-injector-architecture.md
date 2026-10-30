@@ -1224,6 +1224,17 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
         it), and only then steps.** `do_step()` is bbgld's only step path and its only SDP0 re-arm (the ESTABLISH
         hook), so that one hook covers both cases. Steps happen only above 50 ms, so the wait costs nothing.
       - **Log every transition** with its reason and the numbers that decided it, not just the verdict.
+      - **A field example of the failure this gate exists for (the lead and Bob, FoB0, 2026-10-30) [M]:** the bench's
+        BG7TBL-design distribution amplifier passes the GNSSDO+ PPS through while one is present (5.000 ms width, SDP2
+        offset +62.0 ns). With **only the PPS input pulled** (10 MHz kept, 12:52:00–40Z), it emitted a **free-running,
+        50 %-duty PPS at an arbitrary phase** (edges at +217.103 / +717.103 ms) on every output, confidently and with no
+        indication. It went back to the 5 ms pass-through as soon as the input returned. MadHat's ±20 µs EXTTS gate
+        rejected every edge in the window, so no observation reached the KF. **Consequences:**
+        - A downstream PPS can be wrong in exactly the way Bob's rule forbids. So a BBG clock never trusts an
+          *external* PPS's presence as evidence of its correctness: gate it by its phase against an independent
+          estimate, as the EXTTS arm does.
+        - The BBG clock's own PPS OUT must never behave like this amplifier, which is the reason for the heartbeat
+          design above.
       - **A live case (the lead, MadHat, detected 2026-10-22) [M]:** since 16:57:18Z the X20P has kept tracking
         (numMeas 74–84, TM2 flags unchanged) while TM2 `accEst` jumped from 29 to ≈ 1009 ns. bbgld went to HOLDOVER on
         `accEst`, and ~11.8 h later the PHC was +4.42 ms off.
