@@ -95,3 +95,13 @@ The GNSSDO+ pulse is ~5 ms wide, and SDP2 (out 2) sees the falling edge at +5.00
 the 15 pF gives a NEGATIVE spike at +5 ms in out 3's capture too. That is evidence of pass-through on the very output
 we measure. The windows here end at +3 ms. A cheap check: `--seconds 16 --win-s 0.0065`, about 0.65 MB per shot,
 covering −1 to +5.5 ms.
+
+**Done 02:55Z (the lead; checked by me from the record).** `--seconds 16 --win-s 0.0065`, 16/16 `ok`, gt
+`~/x310ppsraw/x310ppsraw-out3-fall-20261030T025535Z.npz`. In **every shot** Q/B carries:
+- a positive spike at the rise (+1.840 µs at 12.5 MS/s, +3.680 µs at 6.25);
+- a **negative spike exactly 5.00000 ms later** (to one sample, 80 / 160 ns), at the same sample offset;
+- the two of nearly equal size: 0.0011–0.0013 against 0.0011–0.0013 FS at 12.5 MS/s, about 13σ each.
+
+So **out 3 carries the GNSSDO+'s own 5.000 ms pulse**, as out 2 does at SDP2. That is strong evidence that the outputs
+in use pass the input pulse through, and so for the swap test's premise that out 1 and out 3 differ only by skew.
+Hardy's pull-the-PPS-input test is the proof: if the outputs go dead, nothing is derived from the 10 MHz.
