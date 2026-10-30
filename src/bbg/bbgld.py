@@ -665,6 +665,53 @@ REFUSED = {}                 # arm -> consecutive refused innovations (cleared b
 REACQUIRE_N, REACQUIRE_SD = 10, 2000.0
 
 
+def jump_arm_evidence(move_ns, now, window_s=180.0, k=3.0):
+    """Do the INDEPENDENT arms see the phase move EXTINT proposes (Bob, 2026-10-29: "our NTP arms in the KF should be more
+    than good enough to reject bogus timestamps")?  The KF has not followed the move -- the gate rejected those EXTINT
+    samples -- so a REAL move of the PHC by D shows in every other arm's innovation as ~D, while a run of bogus EXTINT samples
+    (NewHat's F9T TP1 strays at +10 ms, 2,000+/h in its late-regime hours) leaves them at ~0.  Per arm with an observation in
+    the last `window_s` (accepted: INNOV at LAST; refused: REFUSED), its resolution r = sqrt(sigma^2 + bias_sd^2); it RESOLVES
+    the move when abs(D) > k*r, and then votes FOR when its innovation is nearer D than 0.  Returns
+    (n_for, n_against, n_unresolved, details).  Receiver-independent by construction: no knowledge of TP1 or of any
+    module's failure modes."""
+    kf = KF[0]
+    n_for = n_against = n_unres = 0; det = []
+    if kf is None: return 0, 0, 0, det
+    for a in kf.arms:
+        if a.name == "extint" or not a.bias: continue
+        ys = []
+        t_ok = LAST.get(a.name)
+        if t_ok is not None and now - float(t_ok) <= window_s and INNOV.get(a.name) is not None:
+            ys.append(float(INNOV[a.name]))
+        ys += [float(y) for t, y in REFUSED.get(a.name, []) if y == y and now - float(t) <= window_s]
+        if not ys: continue
+        try: r = math.hypot(float(a.sigma_ns), kf.bias_sd(a.name))
+        except Exception: continue
+        y = _med(ys)
+        if abs(move_ns) <= k * r:
+            n_unres += 1; det.append((a.name, round(y), round(r), "unresolved")); continue
+        vote = "for" if abs(y - move_ns) < abs(y) else "against"
+        if vote == "for": n_for += 1
+        else: n_against += 1
+        det.append((a.name, round(y), round(r), vote))
+    return n_for, n_against, n_unres, det
+
+
+def jump_decision(move_ns, now, policy=None):
+    """'adopt' | 'veto' for an EXTINT phase move the gate's override proposes, and why.  VETO only when arms that RESOLVE the
+    move side against it by majority; with no resolving arm the old behaviour stands (adopt), logged UNVERIFIED, so a clock
+    with no independent arm is never stuck holding.  Policy `jump_crosscheck` False restores the unchecked override."""
+    pol = policy or {}
+    if not pol.get("jump_crosscheck", True):
+        return "adopt", "cross-check off (policy)", []
+    f, ag, un, det = jump_arm_evidence(move_ns, now, float(pol.get("jump_crosscheck_window_s", 180.0)))
+    if f + ag == 0:
+        return "adopt", f"UNVERIFIED: no arm resolves {move_ns:+.0f} ns ({un} too coarse)", det
+    if ag > f:
+        return "veto", f"{ag} resolving arm(s) see no move ({f} see it)", det
+    return "adopt", f"confirmed by {f} resolving arm(s) ({ag} against)", det
+
+
 def _line_fit(ts, ys):
     """Least-squares line through (ts, ys): (slope, value at the LAST t, median absolute residual)."""
     n = len(ts); tl = ts[-1]; u = [t - tl for t in ts]
@@ -2403,8 +2450,23 @@ def _extint_sample(ph, acc, ok, ex, steering, lat=None, raw=None):
         shadow_write(t_edge, ph, acc, ok, ex.mode, kf_ph, kf_sd, wh)
     verdict = "withheld" if wh else (extint_gate(float(ph), alts=alts, jump_n=pol.get("jump_override_n") or 30) if ok else "squelched")
     if verdict == "jump" and int(pol.get("jump_override_n") or 0) > 0:
+        # CROSS-CHECK FIRST (2026-10-29): the independent arms must not contradict the move.  NewHat adopted runs of TP1
+        # strays as +10 ms "moves" and slewed the PHC milliseconds off for hours (10-25..10-29).
+        move = _med(list(GATE["pending"])) - (_med(list(GOOD)) if GOOD else 0.0)
+        dec, why, det = jump_decision(move, now, pol)
+        with LOCK:
+            STATE["loop"]["jump_crosscheck"] = {"t": now, "move_ns": round(move), "decision": dec, "why": why, "arms": det}
+        if dec == "veto":
+            with LOCK:
+                n_v = STATE["loop"]["adopt_vetoed"] = STATE["loop"].get("adopt_vetoed", 0) + 1
+            if n_v in (1, 10, 100) or n_v % 1000 == 0:
+                log(f"EXTINT PHASE MOVE VETOED (#{n_v}): {move:+.0f} ns proposed by {len(GATE['pending'])} agreeing rejects, but {why}: "
+                    f"{det} -- held as rejects, not adopted")
+            verdict = "reject"
+    if verdict == "jump" and int(pol.get("jump_override_n") or 0) > 0:
         # OVERRIDE: n consecutive rejects that agree with each other are the clock's real phase, not outliers.  Adopt it:
         # the gate's reference becomes the run that was being rejected, and the bands below re-acquire it.
+        log(f"EXTINT phase move cross-check: {why}")
         pend = list(GATE["pending"])
         GOOD.clear(); GOOD.extend(pend[-GOOD.maxlen:]); GATE.update(consecutive=0); GATE["pending"].clear()
         log(f"EXTINT PHASE MOVE ADOPTED after {len(pend)} agreeing rejects: now {int(ph):+d} ns -- re-acquiring by the "
@@ -4186,6 +4248,30 @@ def _selftest_latency_paths():
           "arm age = proc + transit, wedge said once, minute row written   PASS")
 
 
+def _selftest_jump_crosscheck():
+    """FIRED (2026-10-29, Bob: the NTP arms should reject bogus timestamps): an EXTINT phase-move proposal is VETOED when a
+    resolving arm sees no move, ADOPTED when it sees the same move, and ADOPTED-UNVERIFIED when no arm can resolve it (the
+    old behaviour, so a clock with no independent arm is never stuck).  A stale observation never votes."""
+    from bbgkf import BBGKalman as _K, Arm as _A
+    saved = (KF[0], dict(LAST), dict(INNOV), {k: list(v) for k, v in REFUSED.items()})
+    try:
+        KF[0] = _K([_A("extint", 2.19, bias=False), _A("ntp:t", 500000.0, bias=True), _A("coarse:t", 5e6, bias=True)])
+        now = 1.0e9; LAST.clear(); INNOV.clear(); REFUSED.clear()
+        LAST["ntp:t"], INNOV["ntp:t"] = now - 20.0, -3000.0            # NTP sees ~0 (3 us), as on NewHat during TP1 stray runs
+        d, why, det = jump_decision(+10_000_014.0, now); assert d == "veto", (d, why, det)
+        REFUSED["ntp:t"] = [(now - 10.0, +9_998_000.0), (now - 5.0, +10_001_000.0)]; INNOV["ntp:t"] = None
+        d, why, _ = jump_decision(+10_000_014.0, now); assert d == "adopt" and "confirmed" in why, (d, why)   # a REAL move: arm agrees
+        REFUSED.clear(); INNOV["ntp:t"] = -3000.0; LAST["ntp:t"] = now - 1000.0                              # stale: must not vote
+        d, why, _ = jump_decision(+10_000_014.0, now); assert d == "adopt" and "UNVERIFIED" in why, (d, why)
+        LAST["coarse:t"], INNOV["coarse:t"] = now - 5.0, 0.0                                                 # 5 ms arm cannot resolve 200 us
+        d, why, det = jump_decision(+200_000.0, now); assert d == "adopt" and "UNVERIFIED" in why and det[0][3] == "unresolved", (d, why, det)
+        d, why, _ = jump_decision(+10_000_014.0, now, {"jump_crosscheck": False}); assert d == "adopt" and "off" in why
+    finally:
+        KF[0] = saved[0]; LAST.clear(); LAST.update(saved[1]); INNOV.clear(); INNOV.update(saved[2]); REFUSED.clear(); REFUSED.update(saved[3])
+    print("  XC. phase-move cross-check: +10 ms run VETOED when NTP sees ~0, ADOPTED when NTP sees it too, UNVERIFIED-adopt "
+          "with only a coarse or stale arm, off by policy   PASS")
+
+
 def _selftest():
     _selftest_shadow_kf()
     _selftest_hold_avg()
@@ -4193,6 +4279,7 @@ def _selftest():
     _selftest_rate_arms()
     _selftest_extint_glitch()
     _selftest_bands_override()
+    _selftest_jump_crosscheck()
     _selftest_spool_sweep()
     _selftest_kept_cap()
     _selftest_disk_off_timing_path()
