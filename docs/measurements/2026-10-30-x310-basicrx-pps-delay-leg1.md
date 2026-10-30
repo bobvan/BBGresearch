@@ -11,7 +11,7 @@ one-sample resolution. Not a paper number yet.*
 | record | gt `~/x310ppsraw/x310ppsraw-leg1-basicrx-20261030T024035Z.npz` (36 MB), with the 4-shot probe and stderr logs |
 | reference | GNSSDO+ 10 MHz and PPS into the BG7TBL-design distribution amp (since 02:19Z, the lead's change notice). Amp 10 MHz out 1 → X310 REF; PPS out 1 → X310 PPS-IN; PPS out 3 → DC block → 30 dB pad → BasicRX slot B |
 | frontend | 'BasicRX (0)', antennas AB/BA/A/B, using AB. The signal is on B, which appears as Q; I (A) is noise |
-| DC block | "the same one used at FoB1", believed to be the 15 pF (Bob). **Capacitance NOT verified.** It blocks the center conductor only (Bob, 2026-10-30). It is on the **RX leg only**: amp out → 1 m → DC block → 30 dB pad → receiver. The X310 PPS-IN leg is a plain 50 cm cable, per Bob's wiring description, so the time latch is not on a differentiated edge. A confirmation that nothing sits on PPS-IN has been asked for |
+| DC block | "the same one used at FoB1", believed to be the 15 pF (Bob). **Capacitance NOT verified.** It blocks the center conductor only (Bob, 2026-10-30). It is on the **RX leg only**: amp out → 1 m → DC block → 30 dB pad → receiver. The X310 PPS-IN leg is a plain 50 cm cable, per Bob's wiring description, so the time latch is not on a differentiated edge. ✓ *Confirmed by Bob 12:33Z 10-30: the only DC block is on the receiver input; there is none on PPS-IN.* |
 | cable lengths | *(Bob, 2026-10-30, by hand)* GNSSDO+ 10 MHz and PPS → amp, 50 cm each; amp → X310 REF and PPS-IN (out 1), 50 cm; amp → SDP2 (out 2), 85 cm; amp → BasicRX (out 3, through the DC block and 30 dB pad), 1 m. **RX − PPS-IN = +50 cm, ≈ +2.4–2.5 ns** at a velocity factor of 0.66–0.70 (dielectric unknown), plus the DC block's and pad's own few cm, not measured |
 | flags | 120/120 `ok`; ADC peak 0.0004–0.0014 FS, far from the 0.9 clip flag |
 
@@ -217,3 +217,7 @@ or 10–17 ns at 12.5 MS/s, from 09-11, **inside 09-11's own scatter**, measured
 09-11 also found that **10 MS/s (decimation 20 = 2²·5) uses a different filter chain**: N 16.96 there. The model
 t = c + N/rate is for power-of-two-and-×5 decimations as tested here (16, 32, 40). 40 = 2³·5 fitted the same N, which
 is worth a line in the paper, but 20 did not on 09-11. Not re-tested.
+
+*Wiring after this page's runs (the lead's change notice, read back 12:33Z 10-30):* amp PPS outs 1 and 3 were swapped BACK.
+Out 1 → X310 PPS-IN; out 3 → 1 m → DC block → 30 dB pad → WBX A TX/RX. The BasicRX is unconnected. Every record above is
+labelled by its own capture time and wiring.
