@@ -119,7 +119,20 @@ feeds the BasicRX (1 m + DC block + 30 dB pad). The run was the same dithered fo
 
 | | 12.5 MS/s mean lag | 6.25 MS/s mean lag | N | c |
 |---|---|---|---|---|
-| normal (out 3 → RX, out 1 → PPS-IN) | 1827.5 ns | 3697.5 ns | 23.38 | −42.5 ns |
+⚠ *Re-reduced the same night with a better hop estimator.* The hop is now placed where the fraction of shots in the
+next sample crosses 0.5, interpolated between steps. The first estimator handled shots that split at the hop
+inconsistently between records, which moved one value by a whole step. The table below is the re-reduction. The first
+version (normal 1827.5 / 3697.5, swapped 1830.0 / 3692.5, c −37.5 ns) is superseded and differed by at most one step.
+
+| | 12.5 MS/s mean lag | 6.25 MS/s mean lag | N | c |
+|---|---|---|---|---|
+| normal (out 3 → RX, out 1 → PPS-IN) | 1827.5 ns | 3700.0 ns | 23.41 | −45.0 ns |
+| swapped (out 1 → RX, out 3 → PPS-IN) | 1830.0 ns | 3697.5 ns | 23.34 | −37.5 ns |
+| half the difference = skew(out 3 − out 1) | −1.25 ns | +1.25 ns | | |
+| mean = the skew-free delay | **1828.8 ns** | **3698.8 ns** | **23.38** | **−41.3 ns** |
+
+*First version, superseded:*
+
 | swapped (out 1 → RX, out 3 → PPS-IN) | 1830.0 ns | 3692.5 ns | 23.28 | −32.5 ns |
 | half the difference = skew(out 3 − out 1) | −1.25 ns | +2.5 ns | | |
 | mean = the skew-free delay | **1828.8 ns** | **3695.0 ns** | **23.33** | **−37.5 ns** |
@@ -136,3 +149,18 @@ feeds the BasicRX (1 m + DC block + 30 dB pad). The run was the same dithered fo
   absorbed into N.
 - **A third rate would test the model** t = c + N/rate itself. If the decimation chain changes structure between rates
   (halfband stages switching in), N is not one number, and a two-rate fit cannot show that.
+
+## Third rate (5 MS/s, swapped state): the model t = c + N/rate holds
+
+`--rates 12.5e6,5e6 --dither-ns 5 --dither-steps 40 --seconds 160`, 160/160 `ok`; gt
+`~/x310ppsraw/x310ppsraw-leg1-SWAP-rate5M-dither40-20261030T033740Z.npz`. An earlier 32-step version beside it is
+ignored, because 32 × 5 ns does not span a 200 ns sample. The 12.5 MS/s half of this run repeats at **1828.7 ns**
+(1827.5 and 1830.0 earlier). At 5 MS/s the lag is **4640.0 ns**.
+
+**Fitting the three rates** (12.5 MS/s averaged over its three runs, 6.25 MS/s averaged over normal and swapped):
+**N = 23.42 output samples, c = −45.7 ns. Residuals are +0.9 / −2.7 / +1.8 ns**, within the ±2.5 ns step resolution.
+So within this resolution the BasicRX receive delay is a fixed **≈ 23.4 output samples plus a constant ≈ −46 ± 5 ns**,
+over a 2.5:1 range of decimation (16, 32, 40). The constant is still unattributed, as above.
+
+**The X310 BasicRX receive delay at 12.5 MS/s on this wiring: 1829 ± 3 ns** [M, offline-reduced, hop located to ±2.5 ns,
+skew-cancelled]. It is ready for the paper's T2 X310 row once leg 2 gives the WBX comparison.

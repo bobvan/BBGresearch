@@ -5,19 +5,28 @@ and the fit t = c + N/rate over 12.5 and 6.25 MS/s. c does not depend on the hal
 """
 import numpy as np, json, sys
 def reduce(f):
-    z=np.load(f); meta=json.loads(str(z["meta"])); out={}
-    for rate in (12.5e6,6.25e6):
+    z=np.load(f); meta=json.loads(str(z["meta"])); pre=json.loads(str(z["cond"]))["pre_s"]; out={}
+    for rate in sorted({m["rate"] for m in meta}, reverse=True):
         pts=[]
         for i,m in enumerate(meta):
             if m["rate"]!=rate: continue
-            q=z[f"s{i}"].imag; q=q-np.median(q); off=m["dither_s"]; b=(1e-3+off)*rate
-            k=int(np.argmax(q[int(b)-50:int(b)+200]))+int(b)-50; pts.append((off*1e9,k))
-        pts=sorted(pts); ks=sorted(set(k for _,k in pts)); hops=[]
-        for k in ks[1:]:
-            lo=max(d for d,kk in pts if kk<k); hi=min(d for d,kk in pts if kk>=k); hops.append((k,0.5*(lo+hi),hi-lo))
-        X=[k-((1e-3+h*1e-9)*rate-1e-3*rate)-int(1e-3*rate) for k,h,_ in hops]
+            q=z[f"s{i}"].imag; q=q-np.median(q); b=(pre+m["dither_s"])*rate
+            k=int(np.argmax(q[int(b)-50:int(b)+200]))+int(b)-50; pts.append((m["dither_s"]*1e9,k))
+        ks=sorted(set(k for _,k in pts)); X=[]; hs=[]
+        steps=sorted(set(d for d,_ in pts))
+        for K in ks[1:]:
+            # fraction of shots at each step already in sample >= K; the hop is where it crosses 0.5 (linear interpolation)
+            fr=np.array([np.mean([kk>=K for d,kk in pts if d==s_]) for s_ in steps]); j=np.where((fr[:-1]<0.5)&(fr[1:]>=0.5))[0]
+            if not len(j): continue
+            j=j[0]; h=steps[j]+(0.5-fr[j])/(fr[j+1]-fr[j])*(steps[j+1]-steps[j])
+            hs.append(round(h,2)); X.append(K-(pre+h*1e-9)*rate)
+        if not X: print(f"  {rate/1e6:5.2f}: NO HOP in the sweep -- lag not located"); continue
         x=np.mean(X); out[rate]=(x-0.5)/rate*1e9
-        print(f"  {rate/1e6:5.2f}: hops at {[(round(h,1),round(w,1)) for _,h,w in hops]} ns -> X {[round(v,4) for v in X]}  mean lag {x-0.5:.4f} samp = {out[rate]:.1f} ns")
-    d12,d6=out[12.5e6],out[6.25e6]; N=(d6-d12)*1e-9*12.5e6; c=d12-N/12.5e6*1e9
-    print(f"  N {N:.3f} samples  c {c:+.1f} ns"); return d12,d6
-for f in sys.argv[1:]: print(f.split("/")[-1]); reduce(f)
+        print(f"  {rate/1e6:5.2f}: hops at {hs} ns -> X {[round(v,4) for v in X]}  mean lag {x-0.5:.4f} samp = {out[rate]:.1f} ns")
+    if len(out)>=2:
+        r=np.array(list(out)); t=np.array([out[k] for k in r]); A=np.c_[np.ones_like(r), 1e9/r]
+        (c,N),*_=np.linalg.lstsq(A,t,rcond=None); res=t-A@[c,N]
+        print(f"  fit t = c + N/rate over {[k/1e6 for k in r]} MS/s: N {N:.3f} samples  c {c:+.1f} ns  residuals {np.round(res,1)} ns")
+    return out
+if __name__ == "__main__":
+    for f in sys.argv[1:]: print(f.split("/")[-1]); reduce(f)
