@@ -662,51 +662,77 @@ def observe(name, z_ns, sigma_ns=None, t=None, t_obs=None):
 
 GATE_LOG = {}
 REFUSED = {}                 # arm -> consecutive refused innovations (cleared by any accepted observation)
+REACQ = {}                   # arm -> (t, shift_ns) of its last innovation-gate re-acquire (the cross-check reads it)
 REACQUIRE_N, REACQUIRE_SD = 10, 2000.0
 
 
-def jump_arm_evidence(move_ns, now, window_s=180.0, k=3.0):
+def jump_arm_evidence(move_ns, now, t_onset, window_s=180.0, k=3.0):
     """Do the INDEPENDENT arms see the phase move EXTINT proposes (Bob, 2026-10-29: "our NTP arms in the KF should be more
     than good enough to reject bogus timestamps")?  The KF has not followed the move -- the gate rejected those EXTINT
     samples -- so a REAL move of the PHC by D shows in every other arm's innovation as ~D, while a run of bogus EXTINT samples
-    (NewHat's F9T TP1 strays at +10 ms, 2,000+/h in its late-regime hours) leaves them at ~0.  Per arm with an observation in
-    the last `window_s` (accepted: INNOV at LAST; refused: REFUSED), its resolution r = sqrt(sigma^2 + bias_sd^2); it RESOLVES
-    the move when abs(D) > k*r, and then votes FOR when its innovation is nearer D than 0.  Returns
-    (n_for, n_against, n_unresolved, details).  Receiver-independent by construction: no knowledge of TP1 or of any
-    module's failure modes."""
+    (NewHat's F9T TP1 strays at +10 ms, 2,000+/h in its late-regime hours) leaves them at ~0.
+    Rules (Caleb's review of 5eaea19, both fired):
+      * only observations describing the clock AFTER the move's onset (`t_onset`, the edge of the first pending reject)
+        vote -- a stale pre-move accept voted AGAINST a real move;
+      * an arm that RE-ACQUIRED after the onset has absorbed the move into its bias: its re-acquire SHIFT is its vote, and
+        its later (absorbed, ~0) innovations are ignored;
+      * an arm that was already being REFUSED before the onset is in its own trouble and does not vote.
+    An arm RESOLVES the move when abs(D) > k*sqrt(sigma^2 + bias_sd^2).  Returns
+    (n_for, n_against, n_unresolved, n_waiting, details): `waiting` = resolving arms with no post-onset evidence yet."""
     kf = KF[0]
-    n_for = n_against = n_unres = 0; det = []
-    if kf is None: return 0, 0, 0, det
+    n_for = n_against = n_unres = n_wait = 0; det = []
+    if kf is None: return 0, 0, 0, 0, det
+    t0 = float(t_onset) if t_onset is not None else now - window_s
     for a in kf.arms:
         if a.name == "extint" or not a.bias: continue
-        ys = []
-        t_ok = LAST.get(a.name)
-        if t_ok is not None and now - float(t_ok) <= window_s and INNOV.get(a.name) is not None:
-            ys.append(float(INNOV[a.name]))
-        ys += [float(y) for t, y in REFUSED.get(a.name, []) if y == y and now - float(t) <= window_s]
-        if not ys: continue
         try: r = math.hypot(float(a.sigma_ns), kf.bias_sd(a.name))
         except Exception: continue
-        y = _med(ys)
+        if LAST.get(a.name) is None and not REFUSED.get(a.name): continue          # never observed: not a voter
         if abs(move_ns) <= k * r:
-            n_unres += 1; det.append((a.name, round(y), round(r), "unresolved")); continue
+            n_unres += 1; det.append((a.name, None, round(r), "unresolved")); continue
+        if any(float(t) < t0 for t, y in REFUSED.get(a.name, [])):
+            det.append((a.name, None, round(r), "excluded: refused before onset")); continue
+        rq = REACQ.get(a.name)
+        if rq is not None and float(rq[0]) >= t0:
+            y = float(rq[1]); src = "reacquire"
+        else:
+            ys = []
+            t_ok = LAST.get(a.name)
+            if t_ok is not None and float(t_ok) >= t0 and INNOV.get(a.name) is not None:
+                ys.append(float(INNOV[a.name]))
+            ys += [float(v) for t, v in REFUSED.get(a.name, []) if v == v and float(t) >= t0]
+            if not ys:
+                n_wait += 1; det.append((a.name, None, round(r), "waiting")); continue
+            y = _med(ys); src = "innovation"
         vote = "for" if abs(y - move_ns) < abs(y) else "against"
         if vote == "for": n_for += 1
         else: n_against += 1
-        det.append((a.name, round(y), round(r), vote))
-    return n_for, n_against, n_unres, det
+        det.append((a.name, round(y), round(r), f"{vote} ({src})"))
+    return n_for, n_against, n_unres, n_wait, det
 
 
-def jump_decision(move_ns, now, policy=None):
-    """'adopt' | 'veto' for an EXTINT phase move the gate's override proposes, and why.  VETO only when arms that RESOLVE the
-    move side against it by majority; with no resolving arm the old behaviour stands (adopt), logged UNVERIFIED, so a clock
-    with no independent arm is never stuck holding.  Policy `jump_crosscheck` False restores the unchecked override."""
+def jump_decision(move_ns, now, policy=None, t_onset=None, slewing=False):
+    """'adopt' | 'veto' | 'defer' for an EXTINT phase move the gate's override proposes, and why.
+      * VETO only when resolving arms with post-onset evidence side against it by majority;
+      * DEFER (keep rejecting, re-decide next sample) when resolving arms exist but none has observed since the onset, or
+        while the PHC is slewing (the KF has no control input, so a commanded-rate change shows in every arm's innovation:
+        Caleb) -- capped at `jump_crosscheck_defer_s` from the onset, then adopt UNVERIFIED;
+      * with no resolving arm at all the old behaviour stands (adopt, logged UNVERIFIED), so a clock with no independent arm
+        is never stuck holding.
+    Policy `jump_crosscheck` False restores the unchecked override."""
     pol = policy or {}
     if not pol.get("jump_crosscheck", True):
         return "adopt", "cross-check off (policy)", []
-    f, ag, un, det = jump_arm_evidence(move_ns, now, float(pol.get("jump_crosscheck_window_s", 180.0)))
+    cap = float(pol.get("jump_crosscheck_defer_s", 120.0))
+    waited = (now - float(t_onset)) if t_onset is not None else 0.0
+    f, ag, un, wt, det = jump_arm_evidence(move_ns, now, t_onset, float(pol.get("jump_crosscheck_window_s", 180.0)))
+    if slewing:
+        if waited < cap: return "defer", f"slewing: arm innovations carry the commanded rate change ({waited:.0f} s of {cap:.0f})", det
+        return "adopt", f"UNVERIFIED: still slewing after {waited:.0f} s", det
     if f + ag == 0:
-        return "adopt", f"UNVERIFIED: no arm resolves {move_ns:+.0f} ns ({un} too coarse)", det
+        if wt and waited < cap:
+            return "defer", f"{wt} resolving arm(s) have not observed since the onset ({waited:.0f} s of {cap:.0f})", det
+        return "adopt", f"UNVERIFIED: no resolving arm with post-onset evidence ({un} too coarse, {wt} waiting)", det
     if ag > f:
         return "veto", f"{ag} resolving arm(s) see no move ({f} see it)", det
     return "adopt", f"confirmed by {f} resolving arm(s) ({ag} against)", det
@@ -746,14 +772,14 @@ def _gate_log(name, g, t_desc=None, now=None):
             if spread < max(1000.0, 0.1 * abs(last)):
                 # the state has predicted forward to 'now'; carry the line there too
                 shift = last + slope * max(0.0, (time.time() if now is None else now) - r[-1][0])
-                kf.reacquire(name, shift, REACQUIRE_SD, rate_shift=slope, rate_sd=REACQUIRE_RATE_SD); REFUSED[name] = []
+                kf.reacquire(name, shift, REACQUIRE_SD, rate_shift=slope, rate_sd=REACQUIRE_RATE_SD); REFUSED[name] = []; REACQ[name] = (time.time() if t_desc is None else float(t_desc), float(shift))
                 log(f"innovation gate: {name} RE-ACQUIRED -- {REACQUIRE_N} consecutive refusals agreed on a line, {last:+.0f} ns "
                     f"and {slope:+.2f} ns/s (spread {spread:.0f}); bias shifted and widened to +-{REACQUIRE_SD:.0f} ns, rate "
                     f"to {kf.rate(name):+.2f} +-{REACQUIRE_RATE_SD:.0f} ns/s")
             return
         med = _med(ys); spread = _med([abs(v - med) for v in ys])
         if spread < max(1000.0, 0.1 * abs(med)):
-            kf.reacquire(name, med, REACQUIRE_SD); REFUSED[name] = []
+            kf.reacquire(name, med, REACQUIRE_SD); REFUSED[name] = []; REACQ[name] = (time.time() if t_desc is None else float(t_desc), float(med))
             log(f"innovation gate: {name} RE-ACQUIRED -- {REACQUIRE_N} consecutive refusals agreed at {med:+.0f} ns "
                 f"(spread {spread:.0f}); bias shifted and widened to +-{REACQUIRE_SD:.0f} ns")
 
@@ -2449,13 +2475,18 @@ def _extint_sample(ph, acc, ok, ex, steering, lat=None, raw=None):
             kf_ph = None if k is None else k.x[0] - k.x[1] * (now - t_edge); kf_sd = None if k is None else k.phase_sd
         shadow_write(t_edge, ph, acc, ok, ex.mode, kf_ph, kf_sd, wh)
     verdict = "withheld" if wh else (extint_gate(float(ph), alts=alts, jump_n=pol.get("jump_override_n") or 30) if ok else "squelched")
+    if verdict in ("reject", "jump") and GATE.get("consecutive") == 1:
+        GATE["pending_t0"] = t_edge                    # the move's onset: only arm evidence AFTER it votes (cross-check)
     if verdict == "jump" and int(pol.get("jump_override_n") or 0) > 0:
         # CROSS-CHECK FIRST (2026-10-29): the independent arms must not contradict the move.  NewHat adopted runs of TP1
         # strays as +10 ms "moves" and slewed the PHC milliseconds off for hours (10-25..10-29).
         move = _med(list(GATE["pending"])) - (_med(list(GOOD)) if GOOD else 0.0)
-        dec, why, det = jump_decision(move, now, pol)
+        slw = bool(getattr(steering, "slewing", False)) or (SLEW.get("end_t") is not None and now - SLEW["end_t"] < 3.0)
+        dec, why, det = jump_decision(move, now, pol, t_onset=GATE.get("pending_t0"), slewing=slw)
         with LOCK:
             STATE["loop"]["jump_crosscheck"] = {"t": now, "move_ns": round(move), "decision": dec, "why": why, "arms": det}
+        if dec == "defer":
+            verdict = "reject"                         # keep the run pending; re-decided on the next sample
         if dec == "veto":
             with LOCK:
                 n_v = STATE["loop"]["adopt_vetoed"] = STATE["loop"].get("adopt_vetoed", 0) + 1
@@ -4249,27 +4280,44 @@ def _selftest_latency_paths():
 
 
 def _selftest_jump_crosscheck():
-    """FIRED (2026-10-29, Bob: the NTP arms should reject bogus timestamps): an EXTINT phase-move proposal is VETOED when a
-    resolving arm sees no move, ADOPTED when it sees the same move, and ADOPTED-UNVERIFIED when no arm can resolve it (the
-    old behaviour, so a clock with no independent arm is never stuck).  A stale observation never votes."""
+    """FIRED (2026-10-29/30, Bob's question, Caleb's review): an EXTINT phase-move proposal is VETOED when a resolving arm's
+    POST-ONSET evidence sees no move; ADOPTED when it sees the move (by innovation or by a post-onset re-acquire); DEFERRED
+    while resolving arms have no post-onset evidence or the PHC is slewing, then adopted UNVERIFIED at the cap; a stale
+    pre-onset accept, or an arm refused before the onset, never votes."""
     from bbgkf import BBGKalman as _K, Arm as _A
-    saved = (KF[0], dict(LAST), dict(INNOV), {k: list(v) for k, v in REFUSED.items()})
+    saved = (KF[0], dict(LAST), dict(INNOV), {k: list(v) for k, v in REFUSED.items()}, dict(REACQ))
     try:
         KF[0] = _K([_A("extint", 2.19, bias=False), _A("ntp:t", 500000.0, bias=True), _A("coarse:t", 5e6, bias=True)])
-        now = 1.0e9; LAST.clear(); INNOV.clear(); REFUSED.clear()
-        LAST["ntp:t"], INNOV["ntp:t"] = now - 20.0, -3000.0            # NTP sees ~0 (3 us), as on NewHat during TP1 stray runs
-        d, why, det = jump_decision(+10_000_014.0, now); assert d == "veto", (d, why, det)
-        REFUSED["ntp:t"] = [(now - 10.0, +9_998_000.0), (now - 5.0, +10_001_000.0)]; INNOV["ntp:t"] = None
-        d, why, _ = jump_decision(+10_000_014.0, now); assert d == "adopt" and "confirmed" in why, (d, why)   # a REAL move: arm agrees
-        REFUSED.clear(); INNOV["ntp:t"] = -3000.0; LAST["ntp:t"] = now - 1000.0                              # stale: must not vote
-        d, why, _ = jump_decision(+10_000_014.0, now); assert d == "adopt" and "UNVERIFIED" in why, (d, why)
-        LAST["coarse:t"], INNOV["coarse:t"] = now - 5.0, 0.0                                                 # 5 ms arm cannot resolve 200 us
-        d, why, det = jump_decision(+200_000.0, now); assert d == "adopt" and "UNVERIFIED" in why and det[0][3] == "unresolved", (d, why, det)
-        d, why, _ = jump_decision(+10_000_014.0, now, {"jump_crosscheck": False}); assert d == "adopt" and "off" in why
+        now = 1.0e9; t0 = now - 30.0; D = +10_000_014.0
+        def reset(): LAST.clear(); INNOV.clear(); REFUSED.clear(); REACQ.clear()
+        reset(); LAST["ntp:t"], INNOV["ntp:t"] = now - 20.0, -3000.0        # post-onset NTP sees ~0: TP1 strays
+        d, why, det = jump_decision(D, now, t_onset=t0); assert d == "veto", (d, why, det)
+        reset(); REFUSED["ntp:t"] = [(now - 10.0, +9_998_000.0), (now - 5.0, +10_001_000.0)]
+        d, why, _ = jump_decision(D, now, t_onset=t0); assert d == "adopt" and "confirmed" in why, (d, why)
+        # Caleb's case 1: a STALE PRE-ONSET accept (-3 us, 100 s ago) plus one post-onset refusal at +D must ADOPT
+        reset(); LAST["ntp:t"], INNOV["ntp:t"] = now - 100.0, -3000.0; REFUSED["ntp:t"] = [(now - 5.0, +9_999_000.0)]
+        d, why, det = jump_decision(D, now, t_onset=t0); assert d == "adopt" and "confirmed" in why, (d, why, det)
+        # Caleb's case 2: re-acquired AFTER the onset (shift ~D), later accept absorbed (~+2 us): must ADOPT, not veto
+        reset(); REACQ["ntp:t"] = (now - 15.0, +9_997_000.0); LAST["ntp:t"], INNOV["ntp:t"] = now - 5.0, +2000.0
+        d, why, det = jump_decision(D, now, t_onset=t0); assert d == "adopt" and "confirmed" in why, (d, why, det)
+        # waiting: NTP resolves the move but has not observed since the onset -> DEFER, then UNVERIFIED adopt at the cap
+        reset(); LAST["ntp:t"], INNOV["ntp:t"] = now - 100.0, -3000.0
+        d, why, _ = jump_decision(D, now, t_onset=t0); assert d == "defer" and "not observed" in why, (d, why)
+        d, why, _ = jump_decision(D, now + 200.0, t_onset=t0); assert d == "adopt" and "UNVERIFIED" in why, (d, why)
+        # slewing: defer, never veto (arm innovations carry the commanded rate change)
+        reset(); LAST["ntp:t"], INNOV["ntp:t"] = now - 20.0, -3000.0
+        d, why, _ = jump_decision(D, now, t_onset=t0, slewing=True); assert d == "defer" and "slewing" in why, (d, why)
+        # an arm refused BEFORE the onset does not vote; a coarse arm cannot resolve 200 us; policy off
+        reset(); REFUSED["ntp:t"] = [(now - 60.0, +50_000.0), (now - 20.0, +40_000.0)]
+        d, why, det = jump_decision(D, now, t_onset=t0); assert d == "adopt" and "UNVERIFIED" in why and "excluded" in det[0][3], (d, why, det)
+        reset(); LAST["coarse:t"], INNOV["coarse:t"] = now - 5.0, 0.0
+        d, why, det = jump_decision(+200_000.0, now, t_onset=t0); assert d == "adopt" and "UNVERIFIED" in why, (d, why, det)
+        d, why, _ = jump_decision(D, now, {"jump_crosscheck": False}, t_onset=t0); assert d == "adopt" and "off" in why
     finally:
-        KF[0] = saved[0]; LAST.clear(); LAST.update(saved[1]); INNOV.clear(); INNOV.update(saved[2]); REFUSED.clear(); REFUSED.update(saved[3])
-    print("  XC. phase-move cross-check: +10 ms run VETOED when NTP sees ~0, ADOPTED when NTP sees it too, UNVERIFIED-adopt "
-          "with only a coarse or stale arm, off by policy   PASS")
+        KF[0] = saved[0]; LAST.clear(); LAST.update(saved[1]); INNOV.clear(); INNOV.update(saved[2])
+        REFUSED.clear(); REFUSED.update(saved[3]); REACQ.clear(); REACQ.update(saved[4])
+    print("  XC. phase-move cross-check: VETO on post-onset NTP ~0; ADOPT on post-onset agreement, incl. Caleb's stale-accept and "
+          "post-reacquire cases; DEFER while waiting or slewing, UNVERIFIED at the cap; pre-onset-refused arm excluded   PASS")
 
 
 def _selftest():
