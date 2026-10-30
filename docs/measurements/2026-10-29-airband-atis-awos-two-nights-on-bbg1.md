@@ -1,0 +1,113 @@
+# Airport ATIS/AWOS carriers: two pre-registered nights on BBG1, not observed; GYY and MDW AM post hoc (2026-10-29)
+
+**Survey (measuring agent).** Confidence: **measured** for the registered verdicts and the levels; the GYY/MDW reading is
+**post hoc** and marked so. This tests the plan's claim (`docs/design/airband-voice-weather-survey-plan.md`) that the eleven
+continuous voice-weather channels give an always-on AM carrier class at VHF. It carries two pitfalls: a pre-registered AM test
+with no power at the levels it met, and a steady line on an assigned channel that is not that channel's transmitter.
+
+## Conditions
+
+| | night 1 (off-band) | night 2 (dipole) |
+|---|---|---|
+| receiver | **BBG1** (RTL-SDR Blog V3, R820T, tuner mode), TimeHat | same |
+| antenna | **DB8e combined** → CM-3424 out 1. ⚠ UHF-only per vendor (470–608 MHz): airband is OFF-BAND | **1.14 m VHF dipole**, direct (Bob's claim; RF-confirmed, see `2026-10-29-fob0-vhf-pilot-census-on-a-dipole.md`) |
+| pad / injector | none / none | none / none |
+| capture | nightscan, 8 tunes, gain 14.4 dB, 2²¹ samples at 2.048 MS/s (one Hann FFT, **0.98 Hz** bins) | nightscan, 8 tunes, gain 29.7 dB, 2²² samples (2.05 s, **0.49 Hz** bins), raw every cycle |
+| span | 03:10–12:00Z 10-29, 45 raw cycles × 8 tunes (the lead ran it) | 14:29–22:00Z 10-29, 113 cycles × 8 = 904 raw captures |
+| control | ATSC ch22 pilot, 518.309 MHz: alive 45/45 cycles, median 58.5 dB | alive 113/113, median 61.6 dB |
+| analysis | `tools/airbandcarriers.py` (v1), sha256 `52dcb2ae…`, frozen before any data was read | `tools/airbandcarriers2.py` (v2), sha256 `0ecde907…` (v1 underneath), frozen 14:29:14Z before any airband channel was read |
+| BBG1 scale | ≈ −0.92 to −1.10 ppm (from the ch9/ch10 GNSS-locked pilots and ch22 corrected, 10-29); the tune intercept (~10 Hz class) is not applied | same |
+
+Channels: the plan's eleven (ORD, MDW, PWK, DPA, ARR, UGN, GYY, ENW, LOT, JOT, IGQ), at their sourced frequencies.
+
+**The pre-registered rule (both nights).** A channel is OBSERVED iff over the night:
+- (a) its line is ≥ +15 dB over the local median in a capture (the noise extreme over ~7,200 bins is ~+11 dB);
+- (b) (a) holds in ≥ 50 % of cycles;
+- (c) the line's offset sd is < 50 Hz over the (a) captures;
+- (d) an AM test passes.
+  - v1's (d): both 300–3000 Hz voice sidebands ≥ +3 dB over the floor per bin, within 3 dB of each other, in at least one capture.
+  - v2's (d′): a coherent AM statistic, q = X(fc+f)·X(fc−f)·X\*(fc)²/abs(X(fc))², summed over 300–3000 Hz and accumulated over the night as Z. **Z ≥ +4** is AM, **Z ≤ −4** is FM-like, and anything between is undetermined (so the channel is NOT OBSERVED).
+
+The night is void unless the control passes.
+
+## Result: NOT OBSERVED on all eleven channels, both nights; both nights valid
+
+**Night 2, the dipole** (the informative night). Line = median over the night, in dB over the local median at 0.49 Hz:
+
+| ch | line dB | frac ≥ 15 dB | offset sd Hz | Z_AM | fails |
+|---|---|---|---|---|---|
+| GYY | 32.1 | 1.00 | 200 | **+4.40 (AM)** | (c) |
+| MDW | 26.8 | 1.00 | 164 | +3.62 | (c), (d′) |
+| ARR | 29.6 | 1.00 | 4.8 | +2.41 | (d′) |
+| JOT | 34.0 | 1.00 | 7.9 | −2.32 | (d′) |
+| ORD | 23.7 | 1.00 | 4.6 | −0.06 | (d′) |
+| LOT | 22.7 | 1.00 | 290 | +0.74 | (c), (d′) |
+| ENW | 21.6 | 0.99 | 54 | +0.60 | (c), (d′) |
+| IGQ | 20.7 | 1.00 | 1625 | +0.63 | (c), (d′) |
+| DPA | 18.5 | 0.85 | 1841 | −1.05 | (c), (d′) |
+| PWK | 16.0 | 0.74 | 1081 | +0.38 | (c), (d′) |
+| UGN | 14.8 | 0.48 | 687 | +2.03 | all |
+
+**Night 1, the off-band DB8e.** No channel passed (a)–(d). The bound is the night's maximum line at 0.98 Hz. Only JOT
+(32.5 dB) and ARR (20.5 dB) held ≥ 15 dB in 100 % of cycles with a steady offset (sd 7.1 / 5.5 Hz). The other nine had a
+maximum of 12.4–22.4 dB. Only GYY held (a) in ≥ 50 % of cycles (87 %), and its offset sd was 399 Hz.
+
+## The v1 AM test could never fire at these levels (design flaw, recorded)
+
+- **The arithmetic.** For voice AM at m ≈ 0.3, each 1 Hz sideband bin carries about (m²/4)/2700 of the carrier's power, about
+  −51 dB relative to the carrier. A per-bin sideband excess of +3 dB therefore needs a carrier of **≳ +54 dB** over the floor.
+- **What was met.** Night 1's lines were 18–32 dB, so (d) could not fire.
+- **Why the selftest missed it.** It used a 52 dB carrier.
+- **Lesson.** The pre-registered threshold was never checked against the measurement's own power. This is the same family as
+  the 10-20 NCO slope bound.
+- **The v2 replacement.** v2 replaced (d) with the coherent statistic before night 2 was read. It accumulates over the night,
+  and its stated power (selftest, m = 0.3): with 113 × 2.05 s, **Z decides AM above ≈ +23 dB** of carrier.
+
+## What the dipole night does show
+
+**JOT, ARR and ORD are steady lines that are NOT voice-AM carriers.**
+- Each is above the test's ~+23 dB power floor: 34.0, 29.6 and 23.7 dB. ORD sits right at the floor.
+- Each is steady to ≤ 8 Hz sd overnight.
+- Their Z_AM is −2.3 to +2.4. A voice-AM carrier at that level would have reached Z ≥ +4.
+- So they are unmodulated, or modulated far below m ≈ 0.3, and **their identity is open**. A receiver spur specific to that
+  tune is not excluded on the dipole night.
+- Night 1's spur test does cover JOT and ARR on the DB8e. At the same baseband offset on the seven other tunes, both read 7–8 dB
+  (noise), so on that night they were RF lines, not baseband spurs.
+- **What this retracts.** The "JOT and ARR are the continuous ATIS/AWOS carriers" candidacy, raised after night 1, is
+  RETRACTED (claim register, *Retracted*).
+- **Frequencies, for the record.**
+  - JOT: ~−2.65 kHz from 119.975 MHz, about −22 ppm after BBG1's scale, outside the 20 ppm post-1985 limit of 47 CFR 87.133.
+  - ARR: within ~+17 Hz of 125.850 MHz, about 0 ppm, which is suspiciously close to nominal.
+  - Each carries ~1 ppm of BBG1 scale uncertainty.
+
+**Post hoc (exploratory, NOT the verdict): GYY and MDW look like ATIS AM carriers.**
+- **Why they failed.** Their (c) failures are not one wandering carrier. A second line takes the peak in a minority of captures.
+- **GYY.** 83 of 113 captures cluster at ~−750 Hz, with **Z_AM +5.78**. The other 30 give Z −1.07.
+- **MDW.** 93 of 113 cluster at ~−250 Hz, with **Z_AM +4.82**. The other 20 give Z −1.79.
+- **Frequencies.** Corrected for BBG1's scale, GYY sits at ~−0.64 kHz (≈ −5 ppm) and MDW at ~−0.13 kHz (≈ −1 ppm), both inside
+  the 20 ppm limit.
+- **Reading.** GYY's and MDW's ATIS are present as continuous AM carriers on this dipole, in 100 % of 4-minute cycles.
+- **Why it isn't [M] yet.** The cluster split was chosen after seeing the data. A re-run with a pre-registered "dominant cluster"
+  rule in place of (c) would make it measured.
+
+## Pitfalls this page records
+
+1. **Check a pre-registered threshold against the measurement's own power before freezing it.** If a test cannot fire at the
+   levels it will meet, it is not a test. The power belongs beside the verdict: "not AM" means nothing without "at ≥ +23 dB".
+2. **A steady line on an assigned channel is not that channel's transmitter.** JOT, ARR and ORD each sit on their assignment,
+   in 100 % of cycles, steady to a few hertz, and are not the voice service. Level, persistence and frequency match did not
+   identify them; the modulation test did.
+3. **An offset-scatter gate fails on two lines as easily as on one unstable line.** GYY's and MDW's (c) failures were a second
+   line taking the peak. Look at the offset distribution before reading a large sd as instability.
+
+## What the survey paper can say (§5.4)
+
+- Under a pre-registered test, ATIS/AWOS was not observed on either antenna.
+- Post hoc, on a VHF dipole, two of eleven channels (GYY, MDW) show AM carriers present in 100 % of 4-minute cycles, at about
+  −5 and −1 ppm.
+- Steady unmodulated lines at three other assignments are not the service.
+- The class's "continuous, ~100 %" availability is supported for those two channels only, and state the test's power beside it.
+
+**Data.** Raw IQ stays on TimeHat: `~/survey_airband/20261029` (1.5 GB) and `~/survey_airband/20261029-dipole` (7.1 GB).
+Disposal is Bob's call. Per-channel JSON and the working notes are in the survey notes. This page carries no transmitter site,
+bearing or range.
