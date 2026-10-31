@@ -341,3 +341,57 @@ power-line hum tracking filters and sferic TOGA timing.
 4. **Its VCTCXO-disciplined clock is the LF analogue of A2.** Both steer an oscillator rather than count PHC ticks. That
    is one more argument that the node's clean timebase should be an *oscillator* that everything derives from. It is an
    argument, not a decision.
+
+## ES100 go/no-go on clkPoC3 (Hardy, 2026-10-31; Bob: "the dev kit with rods ... try it on clkPoC3")
+
+**The question:** does WWVB decode at FoB0 at all, with the kit's two 60 kHz rods, and at what hours? It is a go/no-go,
+not a timing measurement (the ES100's second marker is specified only within ±100 ms [DS]). Better hosting can come
+later.
+
+**Host: clkPoC3** (a Pi 4 [A, from PePPAR-Fix's record]). Bob is bringing it back online. Before wiring:
+- confirm I²C bus 1 is enabled (`/dev/i2c-1`);
+- confirm nothing else uses GPIO2/3/17/27 (`pinctrl get 2,3,17,27`; `gpioinfo` shows no consumer);
+- confirm no HAT occupies the header.
+
+Change nothing else on the host.
+
+**Wiring:** the dev kit's ES100-MOD carrier, bypassing the kit's ATmega and its 5 V level shifter. All signals are
+3.3 V, and the module is not 5 V tolerant [DS].
+
+| ES100-MOD | Pi 40-pin header |
+|---|---|
+| VDD | pin 1, 3.3 V (8 mA receiving, 28 mA processing, 0.1 µA with EN low [DS]) |
+| GND | pin 6 |
+| SDA | pin 3 (GPIO2) |
+| SCL | pin 5 (GPIO3) |
+| EN | pin 11 (GPIO17); the script holds it LOW when idle |
+| IRQ- | pin 13 (GPIO27); input with pull-up |
+
+- The Pi's on-board I²C pull-ups suffice. Leave the module's own unfitted, as the kit document says.
+- The datasheet asks for a **dedicated** I²C bus. The script reads nothing while a reception runs.
+
+**Antennas, which matter more than the wiring:**
+- Mount the two rods horizontal and at 90° to each other; the chip toggles between its inputs.
+- Keep them **≥ 2 m** from the Pi, its supply, monitors, LED lights and the X310. Switching supplies swamp 60 kHz.
+- If the rods must be far away, mount the carrier beside them, keep the antenna leads short, and run a few metres of
+  cable to the Pi with I²C slowed (`dtparam=i2c_arm_baudrate=20000`).
+
+**Software:** `tools/es100.py`.
+- `--help` and `--selftest` touch no hardware.
+- `es100.py probe` checks the module answers: EN high, read Device ID and Status, EN low.
+- `es100.py run --loop` runs full 1-minute-frame receptions back to back (~134 s each; the module retries on its own).
+  Each attempt writes one JSON line to `~/es100/es100-<UTC date>.jsonl`: the raw registers, RX_OK, the antenna, the
+  decoded UTC and leap-second warning, and the host-clock time of the IRQ- edge, as `offset_ms`. The host clock's
+  discipline is recorded at start.
+- No pip packages are needed: I²C goes through `/dev/i2c-N`, and GPIO through python3-gpiod (v1 or v2) or `pinctrl`.
+
+**Expectation [A]:** Chicago is ~1,400 km from Fort Collins, so night reception is the likely window and daytime is
+marginal. Run overnight first.
+
+**Go / no-go:**
+- *Go:* RX_OK on either antenna in any night, with a decoded UTC matching the host clock to within one second.
+- *No-go:* no RX_OK all night, which says nothing yet about the rods or siting. Retry with the rods moved before
+  calling WWVB absent at FoB0; "absent" needs its bound (`negatives-need-their-bound`).
+
+**Bench state:** connecting the module is a receiver on a host, so whoever is there sends a change notice. clkPoC3 is
+not a BBG measurement host, and the module shares no RF chain with the watermark.
