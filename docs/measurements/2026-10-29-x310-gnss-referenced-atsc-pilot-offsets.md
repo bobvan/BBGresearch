@@ -91,8 +91,9 @@ edge + 3 MHz); the lead captured both under the usrp lock.
 - **Reference path:** **differs from 10-29.** Since 02:18Z 10-30 the X310's 10 MHz and PPS come through the BG7TBL
   distribution amp; the lead's pull test proved it passes through.
 - **Readiness:** at 03:11Z the readiness check saw the latched PPS step by 1.00000003 s and 1.00000006 s and refused. It
-  passed before both captures, and clock_source external / ref_locked read back true on every channel. A time-domain wander
-  should not move a 2 s frequency at the mHz level, but it is recorded here.
+  passed before both captures, and clock_source external / ref_locked read back true on every channel. Caleb's per-shot test
+  in that minute (`2026-10-30-x310-basicrx-pps-delay-leg1.md`, *Leg 2 repeated…*, 10-31) found that no wander affected the
+  captures, within its sensitivity [M].
 - **Reduction:** rewritten from this page's method. It reproduces all 23 of the 10-29 offsets to ≤ 0.5 mHz (median 0.2 mHz).
 
 **Replication [M].**
@@ -107,7 +108,7 @@ same offset on all three epochs (dB over the local median at 0.5 Hz):
 |---|---|---|---|---|---|
 | 29 | pilot −40.3 | −40.343 Hz, 59.0 | −40.564, 56.1 | −40.555, 58.3 | pilot replicates (0.22 Hz) |
 | 29 | second −3.5 | −3.462, 34.4 | −3.533, **59.1** | −3.938, 38.7 | strong at night only |
-| 36 | pilot −65.1 | −65.066, 53.6 | −64.854, 43.8 | −65.924, 54.7 | pilot holds level; ~1 Hz wander |
+| 36 | pilot −65.1 | −65.066, 53.6 | −64.854, 43.8 | −65.924, 54.7 | pilot WEAKER at night (see below); ~1 Hz wander |
 | 36 | second +25.5 | +25.496, 38.0 | +25.499, **50.1** | +25.460, 38.5 | strong at night only |
 | 30 | pilot −63 | −62.873, 59.3 | −64.914, 59.1 | −65.768, 59.9 | **drifts ~ −1 Hz/day (~2 ppb/day)** |
 | 30 | +86 | +85.770, 54.0 | +85.960, 54.2 | +85.933, 54.4 | steady in level and frequency: likely local |
@@ -117,7 +118,13 @@ same offset on all three epochs (dB over the local median at 0.5 Hz):
 **A registered test of the DX hypothesis.**
 - **The prediction:** registered at 03:36Z, before the day epoch was captured. If the four second lines are distant co-channel
   stations on night-time propagation, they should fall ≥ 10 dB by day while the pilots and the +86 Hz line stay within 3 dB.
-- **Level: PASSED 4/4.** The second lines fell 11.6–24.7 dB, and the pilots and +86 Hz held.
+- **Level, line-fall half: PASSED 4/4.** The four second lines fell 11.6–24.7 dB by day.
+- **Level, hold half: 2/3 — ch36 FAILED.** ch29's pilot and ch30's +86 Hz line held within 3 dB. ch36's pilot read 10.9 dB
+  lower at night, which the registered criterion counts as a failure. Separating the two parts (Caleb's question): ch36's
+  local median rose only 2.6 dB at night, while the **pilot's absolute power fell ~7–9 dB** (27.0 → 19.8 → 28.6 dB, same gain
+  and script). ch29's pilot (26.6 / 25.1 / 25.3) and ch30's +86 line (24.9 / 29.2 / 29.2) show no night dip. So the pilot
+  itself weakened at night, possibly co-channel interference with the DX carrier ~90 Hz away (not tested). The DX reading
+  for the second lines survives; the scoring says which half held.
 - **A frequency sub-prediction FAILED 3/4.** It said the second lines would hold ≤ 0.3 Hz where still detectable; they shifted
   0.41, 0.67 and 3.2 Hz at daytime levels of 23–39 dB. A low-SNR ±10 Hz search catching a neighbour is possible but was not
   tested.
