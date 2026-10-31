@@ -240,6 +240,17 @@ class BBGKalman:
                     P[i][j] = P[j][i] = 0.0
         P[0][0], P[1][1], P[0][1], P[1][0] = sd_phase_ns ** 2, sd_rate_ppb ** 2, 0.0, 0.0
 
+    def innovation(self, arm_name, z_ns, age_s=0.0):
+        """The innovation a measurement WOULD have -- z minus the predicted value, built with the same row as update() --
+        WITHOUT touching the state.  For evidence only (bbgld's phase-move cross-check reads slew-refused observations
+        this way, 2026-10-31); nothing here may feed back into x or P."""
+        arm = next(a for a in self.arms if a.name == arm_name)
+        a_ = max(0.0, float(age_s or 0.0))
+        H = [0.0] * self.n; H[0] = 1.0; H[1] = -a_ * NS_PER_PPB_S
+        if arm.bias:
+            self._H_arm(H, arm_name, a_)
+        return float(z_ns) - sum(H[c] * self.x[c] for c in range(self.n))
+
     def update(self, arm_name, z_ns, sigma_ns=None, age_s=0.0):
         """Fold in one measurement.  Returns (innovation, innovation_sigma).
 

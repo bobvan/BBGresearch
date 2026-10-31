@@ -640,6 +640,7 @@ def observe(name, z_ns, sigma_ns=None, t=None, t_obs=None):
     if age > MAX_OBS_AGE_S:
         raise ValueError(f"observation for {name} is {age:.0f} s old (> {MAX_OBS_AGE_S:.0f} s): refused")
     if name != "extint" and _slew_refuses(now if t_obs is None else float(t_obs)):
+        _slew_seen(name, z_ns, age, now if t_obs is None else float(t_obs))
         return None, None
     if gnss_withheld(now) and gnss_arm(name):
         WITHHOLD["gnss_arm_refused"] = WITHHOLD.get("gnss_arm_refused", 0) + 1
@@ -663,10 +664,25 @@ def observe(name, z_ns, sigma_ns=None, t=None, t_obs=None):
 GATE_LOG = {}
 REFUSED = {}                 # arm -> consecutive refused innovations (cleared by any accepted observation)
 REACQ = {}                   # arm -> (t, shift_ns) of its last innovation-gate re-acquire (the cross-check reads it)
+SLEW_SEEN = {}               # arm -> [(t_desc, innovation)] of observations REFUSED during a slew: evidence for the cross-check
+                             # only, never folded into the KF (2026-10-31: NewHat's arms were silent through every slew)
 REACQUIRE_N, REACQUIRE_SD = 10, 2000.0
 
 
-def jump_arm_evidence(move_ns, now, t_onset, window_s=180.0, k=3.0):
+def _slew_seen(name, z_ns, age_s, t_desc):
+    """Record a slew-REFUSED observation's innovation for the phase-move cross-check, without updating the KF (the
+    slew-settle rule's reason for refusing it still stands: its bias must not be learned against a slewing clock)."""
+    try:
+        with LOCK:
+            kf = KF[0]
+            if kf is None or not any(a.name == name for a in kf.arms): return
+            y = kf.innovation(name, z_ns, max(0.0, float(age_s or 0.0)))
+        lst = SLEW_SEEN.setdefault(name, []); lst.append((float(t_desc), float(y))); del lst[:-20]
+    except Exception:
+        pass
+
+
+def jump_arm_evidence(move_ns, now, t_onset, window_s=180.0, k=3.0, unc_ns=0.0):
     """Do the INDEPENDENT arms see the phase move EXTINT proposes (Bob, 2026-10-29: "our NTP arms in the KF should be more
     than good enough to reject bogus timestamps")?  The KF has not followed the move -- the gate rejected those EXTINT
     samples -- so a REAL move of the PHC by D shows in every other arm's innovation as ~D, while a run of bogus EXTINT samples
@@ -688,7 +704,7 @@ def jump_arm_evidence(move_ns, now, t_onset, window_s=180.0, k=3.0):
         if a.name == "extint" or not a.bias: continue
         try: r = math.hypot(float(a.sigma_ns), kf.bias_sd(a.name))
         except Exception: continue
-        if LAST.get(a.name) is None and not REFUSED.get(a.name): continue          # never observed: not a voter
+        if LAST.get(a.name) is None and not REFUSED.get(a.name) and not SLEW_SEEN.get(a.name): continue   # never observed: not a voter
         if abs(move_ns) <= k * r:
             n_unres += 1; det.append((a.name, None, round(r), "unresolved")); continue
         pre = [float(y) for t, y in REFUSED.get(a.name, []) if float(t) < t0 and y == y]
@@ -706,17 +722,24 @@ def jump_arm_evidence(move_ns, now, t_onset, window_s=180.0, k=3.0):
             if t_ok is not None and float(t_ok) >= t0 and INNOV.get(a.name) is not None:
                 ys.append(float(INNOV[a.name]))
             ys += [float(v) for t, v in REFUSED.get(a.name, []) if v == v and float(t) >= t0]
+            ys += [float(v) for t, v in SLEW_SEEN.get(a.name, []) if v == v and float(t) >= t0]     # slew-refused, peeked
             if not ys:
                 n_wait += 1; det.append((a.name, None, round(r), "waiting")); continue
             y = _med(ys); src = "innovation"
-        vote = "for" if abs(y - move_ns) < abs(y) else "against"
+        # unc_ns: while the PHC slews, every arm's innovation also carries the commanded displacement since the onset (the KF
+        # has no control input), so a vote counts only when it is decisive by MORE than that (2026-10-31, NewHat: the
+        # defer-while-slewing rule became the main path -- each UNVERIFIED adoption started the next slew).
+        if abs(y - move_ns) + unc_ns < abs(y): vote = "for"
+        elif abs(y) + unc_ns < abs(y - move_ns): vote = "against"
+        else:
+            n_wait += 1; det.append((a.name, round(y), round(r), f"undecided within the slew margin {unc_ns:.0f} ns ({src})")); continue
         if vote == "for": n_for += 1
         else: n_against += 1
         det.append((a.name, round(y), round(r), f"{vote} ({src})"))
     return n_for, n_against, n_unres, n_wait, det
 
 
-def jump_decision(move_ns, now, policy=None, t_onset=None, slewing=False):
+def jump_decision(move_ns, now, policy=None, t_onset=None, slewing=False, slew_unc_ns=None):
     """'adopt' | 'veto' | 'defer' for an EXTINT phase move the gate's override proposes, and why.
       * VETO only when resolving arms with post-onset evidence side against it by majority;
       * DEFER (keep rejecting, re-decide next sample) when resolving arms exist but none has observed since the onset, or
@@ -733,16 +756,19 @@ def jump_decision(move_ns, now, policy=None, t_onset=None, slewing=False):
         return "adopt", "cross-check off (policy)", []
     cap = float(pol.get("jump_crosscheck_defer_s", 120.0))
     waited = (now - float(t_onset)) if t_onset is not None else 0.0
-    f, ag, un, wt, det = jump_arm_evidence(move_ns, now, t_onset, float(pol.get("jump_crosscheck_window_s", 180.0)))
-    if slewing:
+    if slewing and slew_unc_ns is None:
+        # no displacement margin available: the old conservative rule (defer, then UNVERIFIED at the cap)
+        f, ag, un, wt, det = jump_arm_evidence(move_ns, now, t_onset, float(pol.get("jump_crosscheck_window_s", 180.0)))
         if waited < cap: return "defer", f"slewing: arm innovations carry the commanded rate change ({waited:.0f} s of {cap:.0f})", det
         return "adopt", f"UNVERIFIED: still slewing after {waited:.0f} s (the known residual risk: a long slew outlasted the defer cap)", det
+    unc = abs(float(slew_unc_ns)) if slewing else 0.0
+    f, ag, un, wt, det = jump_arm_evidence(move_ns, now, t_onset, float(pol.get("jump_crosscheck_window_s", 180.0)), unc_ns=unc)
     if f + ag == 0:
         if wt and waited < cap:
             return "defer", f"{wt} resolving arm(s) have not observed since the onset ({waited:.0f} s of {cap:.0f})", det
-        return "adopt", f"UNVERIFIED: no resolving arm with post-onset evidence ({un} too coarse, {wt} waiting)", det
+        return "adopt", f"UNVERIFIED: no resolving arm with post-onset evidence ({un} too coarse, {wt} waiting{', slew margin %.0f ns' % unc if unc else ''})", det
     if ag > f:
-        return "veto", f"{ag} resolving arm(s) see no move ({f} see it)", det
+        return "veto", f"{ag} resolving arm(s) see no move ({f} see it){'; decisive beyond the slew margin %.0f ns' % unc if unc else ''}", det
     return "adopt", f"confirmed by {f} resolving arm(s) ({ag} against)", det
 
 
@@ -800,7 +826,12 @@ def observe_joint(items, shared_sd_ns):
         if age > MAX_OBS_AGE_S:
             raise ValueError(f"observation set includes {o['arm']} {age:.0f} s old (> {MAX_OBS_AGE_S:.0f} s): refused")
         rows.append((o["arm"], float(o["z_ns"]), o.get("sigma_ns"), max(0.0, age)))
-    rows = [r for r, o in zip(rows, items) if not _slew_refuses(now if o.get("t_obs") is None else float(o["t_obs"]))]
+    kept = []
+    for r, o in zip(rows, items):
+        td = now if o.get("t_obs") is None else float(o["t_obs"])
+        if _slew_refuses(td): _slew_seen(r[0], r[1], r[3], td)
+        else: kept.append(r)
+    rows = kept
     if gnss_withheld(now): rows = [r for r in rows if not gnss_arm(r[0])]
     tdesc = {o["arm"]: (now if o.get("t_obs") is None else float(o["t_obs"])) for o in items}
     if not rows: return None, None
@@ -2490,7 +2521,11 @@ def _extint_sample(ph, acc, ok, ex, steering, lat=None, raw=None):
         # strays as +10 ms "moves" and slewed the PHC milliseconds off for hours (10-25..10-29).
         move = _med(list(GATE["pending"])) - (_med(list(GOOD)) if GOOD else 0.0)
         slw = bool(getattr(steering, "slewing", False)) or (SLEW.get("end_t") is not None and now - SLEW["end_t"] < 3.0)
-        dec, why, det = jump_decision(move, now, pol, t_onset=GATE.get("pending_t0"), slewing=slw)
+        t0p = GATE.get("pending_t0"); unc = None
+        if slw and t0p is not None:
+            try: unc = abs(_cmd_displacement(now) - _cmd_displacement(float(t0p)))
+            except Exception: unc = None
+        dec, why, det = jump_decision(move, now, pol, t_onset=t0p, slewing=slw, slew_unc_ns=unc)
         with LOCK:
             STATE["loop"]["jump_crosscheck"] = {"t": now, "move_ns": round(move), "decision": dec, "why": why, "arms": det}
         if dec == "defer":
@@ -4293,11 +4328,11 @@ def _selftest_jump_crosscheck():
     while resolving arms have no post-onset evidence or the PHC is slewing, then adopted UNVERIFIED at the cap; a stale
     pre-onset accept, or an arm refused before the onset, never votes."""
     from bbgkf import BBGKalman as _K, Arm as _A
-    saved = (KF[0], dict(LAST), dict(INNOV), {k: list(v) for k, v in REFUSED.items()}, dict(REACQ))
+    saved = (KF[0], dict(LAST), dict(INNOV), {k: list(v) for k, v in REFUSED.items()}, dict(REACQ), {k: list(v) for k, v in SLEW_SEEN.items()})
     try:
         KF[0] = _K([_A("extint", 2.19, bias=False), _A("ntp:t", 500000.0, bias=True), _A("coarse:t", 5e6, bias=True)])
         now = 1.0e9; t0 = now - 30.0; D = +10_000_014.0
-        def reset(): LAST.clear(); INNOV.clear(); REFUSED.clear(); REACQ.clear()
+        def reset(): LAST.clear(); INNOV.clear(); REFUSED.clear(); REACQ.clear(); SLEW_SEEN.clear()
         reset(); LAST["ntp:t"], INNOV["ntp:t"] = now - 20.0, -3000.0        # post-onset NTP sees ~0: TP1 strays
         d, why, det = jump_decision(D, now, t_onset=t0); assert d == "veto", (d, why, det)
         reset(); REFUSED["ntp:t"] = [(now - 10.0, +9_998_000.0), (now - 5.0, +10_001_000.0)]
@@ -4312,9 +4347,25 @@ def _selftest_jump_crosscheck():
         reset(); LAST["ntp:t"], INNOV["ntp:t"] = now - 100.0, -3000.0
         d, why, _ = jump_decision(D, now, t_onset=t0); assert d == "defer" and "not observed" in why, (d, why)
         d, why, _ = jump_decision(D, now + 200.0, t_onset=t0); assert d == "adopt" and "UNVERIFIED" in why, (d, why)
-        # slewing: defer, never veto (arm innovations carry the commanded rate change)
+        # slewing with NO margin known: defer (the conservative fallback)
         reset(); LAST["ntp:t"], INNOV["ntp:t"] = now - 20.0, -3000.0
         d, why, _ = jump_decision(D, now, t_onset=t0, slewing=True); assert d == "defer" and "slewing" in why, (d, why)
+        # the NewHat 10-31 LOOP: slewing, 300 us commanded since onset, NTP innovation ~ -300 us (the slew itself), a +10 ms
+        # TP1 run proposed -> VETO, decisive beyond the margin (it was adopted UNVERIFIED at the cap, 22 times in 20 h)
+        reset(); LAST["ntp:t"], INNOV["ntp:t"] = now - 20.0, -300_000.0
+        d, why, det = jump_decision(D, now, t_onset=t0, slewing=True, slew_unc_ns=300_000.0); assert d == "veto" and "slew margin" in why, (d, why, det)
+        # ... and the REAL NewHat shape: the arm's only post-onset evidence is SLEW-REFUSED observations (peeked, not
+        # folded in) -- they must still vote
+        reset(); SLEW_SEEN["ntp:t"] = [(now - 15.0, -250_000.0), (now - 5.0, -310_000.0)]
+        d, why, det = jump_decision(D, now, t_onset=t0, slewing=True, slew_unc_ns=300_000.0); assert d == "veto", (d, why, det)
+        # ... a REAL +10 ms move while slewing is still ADOPTED (NTP sees ~D, minus the slew)
+        reset(); LAST["ntp:t"], INNOV["ntp:t"] = now - 20.0, +9_700_000.0
+        d, why, _ = jump_decision(D, now, t_onset=t0, slewing=True, slew_unc_ns=300_000.0); assert d == "adopt" and "confirmed" in why, (d, why)
+        # ... and a small move inside the margin cannot be judged: DEFER, then UNVERIFIED at the cap
+        reset(); LAST["ntp:t"], INNOV["ntp:t"] = now - 20.0, -100_000.0; KF[0].arms[1].sigma_ns = 20000.0
+        d, why, _ = jump_decision(+250_000.0, now, t_onset=t0, slewing=True, slew_unc_ns=300_000.0); assert d == "defer", (d, why)
+        d, why, _ = jump_decision(+250_000.0, now + 200.0, t_onset=t0, slewing=True, slew_unc_ns=300_000.0); assert d == "adopt" and "UNVERIFIED" in why, (d, why)
+        KF[0].arms[1].sigma_ns = 500000.0
         # an arm with a CONSISTENT pre-onset refusal run does not vote ...
         reset(); REFUSED["ntp:t"] = [(now - 60.0, +50_000.0), (now - 40.0, +50_500.0)]
         d, why, det = jump_decision(D, now, t_onset=t0); assert d == "adopt" and "UNVERIFIED" in why and "excluded" in det[0][3], (d, why, det)
@@ -4327,7 +4378,7 @@ def _selftest_jump_crosscheck():
         d, why, _ = jump_decision(D, now, {"jump_crosscheck": False}, t_onset=t0); assert d == "adopt" and "off" in why
     finally:
         KF[0] = saved[0]; LAST.clear(); LAST.update(saved[1]); INNOV.clear(); INNOV.update(saved[2])
-        REFUSED.clear(); REFUSED.update(saved[3]); REACQ.clear(); REACQ.update(saved[4])
+        REFUSED.clear(); REFUSED.update(saved[3]); REACQ.clear(); REACQ.update(saved[4]); SLEW_SEEN.clear(); SLEW_SEEN.update(saved[5])
     print("  XC. phase-move cross-check: VETO on post-onset NTP ~0; ADOPT on post-onset agreement, incl. Caleb's stale-accept and "
           "post-reacquire cases; DEFER while waiting or slewing, UNVERIFIED at the cap; pre-onset-refused arm excluded   PASS")
 
