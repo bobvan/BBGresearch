@@ -198,8 +198,9 @@ def gain_for_cycle(gain_cycle, cyc, default):
 
 
 def raw_arms(gain_cycle, raw_every, raw_phase, ncyc=1000):
-    """How many of the first ncyc cycles keep raw at EACH gain arm (run-local count; a grid raw_phase is slot-based and
-    is checked live). A zero is the coprime-interleave trap: raw at one gain only, invisible in the totals."""
+    """How many of the first ncyc cycles keep raw at EACH gain arm, on the run-local count. A grid raw_phase aliases the same
+    way, so main() refuses gcd(len(gains), raw_every) > 1 in BOTH paths. A zero is the coprime-interleave trap: raw at one
+    gain only, invisible in the totals."""
     n = len(gain_cycle) if gain_cycle else 1
     out = [0] * n
     for c in range(ncyc):
@@ -316,10 +317,13 @@ def main():
             kind = parts[4] if len(parts) > 4 else kind_from_label(lab)
             P.append((lab, f, d, keep, kind))
         assert len({x[1] for x in P}) == len(P), "duplicate tune frequencies in --tunes"
-    if a.gains and a.raw_phase is None:                  # BEFORE --dry and any hardware, so the refusal is testable off-host
+    if a.gains:                                          # BEFORE --dry and any hardware, so the refusal is testable off-host
+        # BOTH raw paths alias the same way: the run-local cyc %% raw_every, and the grid slot %% raw_every (slot = cyc +
+        # const when no period is skipped) -- so refuse on gcd > 1 whichever is used (Caleb: the raw_phase path was unguarded)
+        import math
         gc0 = [float(v) for v in a.gains.split(",")]; ra = raw_arms(gc0, a.raw_every, None)
         print(f"  raw kept per gain arm over 1000 cycles: {dict(zip(gc0, ra))}", flush=True)
-        if 0 in ra: sys.exit(f"!! --gains {gc0} with --raw-every {a.raw_every}: raw would be kept at ONE gain only "
+        if 0 in ra or math.gcd(len(gc0), a.raw_every) > 1: sys.exit(f"!! --gains {gc0} with --raw-every {a.raw_every}: raw would be kept at ONE gain only "
                              "(gcd > 1, the coprime-interleave trap) -- use an odd --raw-every or --raw-every 1")
     if a.dry:
         for i, (lab, f, d, k, kind) in enumerate(P): print(f"{i:3d} {lab:22s} {f/1e6:10.4f} MHz direct={d} keep={k} {kind}")
