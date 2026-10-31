@@ -703,7 +703,7 @@ def jump_arm_evidence(move_ns, now, t_onset, window_s=180.0, k=3.0, unc_ns=0.0, 
     def fix(t, y):
         if not corrected: return y
         e = slew_contamination(float(t))
-        return y if e is None else y - e
+        return None if e is None else y - e        # None: before the reanchor, cannot be corrected -> undecided
     for a in kf.arms:
         if a.name == "extint" or not a.bias: continue
         try: r = math.hypot(float(a.sigma_ns), kf.bias_sd(a.name))
@@ -719,13 +719,18 @@ def jump_arm_evidence(move_ns, now, t_onset, window_s=180.0, k=3.0, unc_ns=0.0, 
         rq = REACQ.get(a.name)
         if rq is not None and float(rq[0]) >= t0:
             y = fix(rq[0], float(rq[1])); src = "reacquire"
+            if y is None:
+                n_und += 1; det.append((a.name, None, round(r), "undecided: re-acquired before the last reanchor")); continue
         else:
             ys = []
             t_ok = LAST.get(a.name)
             if t_ok is not None and float(t_ok) >= t0 and INNOV.get(a.name) is not None:
                 ys.append(float(INNOV[a.name]))
-            ys += [fix(t, float(v)) for t, v in REFUSED.get(a.name, []) if v == v and float(t) >= t0]
-            ys += [fix(t, float(v)) for t, v in SLEW_SEEN.get(a.name, []) if v == v and float(t) >= t0]
+            raw = [(t, float(v)) for t, v in REFUSED.get(a.name, []) + SLEW_SEEN.get(a.name, []) if v == v and float(t) >= t0]
+            fixed = [fix(t, v) for t, v in raw]
+            ys += [v for v in fixed if v is not None]
+            if not ys and raw:
+                n_und += 1; det.append((a.name, None, round(r), "undecided: observed only before the last reanchor")); continue
             if not ys:
                 n_wait += 1; det.append((a.name, None, round(r), "waiting")); continue
             y = _med(ys); src = "innovation" + (", slew-corrected" if corrected else "")
@@ -812,14 +817,16 @@ def _gate_log(name, g, t_desc=None, now=None):
             if spread < max(1000.0, 0.1 * abs(last)):
                 # the state has predicted forward to 'now'; carry the line there too
                 shift = last + slope * max(0.0, (time.time() if now is None else now) - r[-1][0])
-                kf.reacquire(name, shift, REACQUIRE_SD, rate_shift=slope, rate_sd=REACQUIRE_RATE_SD); REFUSED[name] = []; REACQ[name] = (time.time() if t_desc is None else float(t_desc), float(shift))
+                t_shift = time.time() if now is None else float(now)   # the shift is carried to 'now': its contamination is e(now)
+                kf.reacquire(name, shift, REACQUIRE_SD, rate_shift=slope, rate_sd=REACQUIRE_RATE_SD); REFUSED[name] = []; REACQ[name] = (t_shift, float(shift))
                 log(f"innovation gate: {name} RE-ACQUIRED -- {REACQUIRE_N} consecutive refusals agreed on a line, {last:+.0f} ns "
                     f"and {slope:+.2f} ns/s (spread {spread:.0f}); bias shifted and widened to +-{REACQUIRE_SD:.0f} ns, rate "
                     f"to {kf.rate(name):+.2f} +-{REACQUIRE_RATE_SD:.0f} ns/s")
             return
         med = _med(ys); spread = _med([abs(v - med) for v in ys])
         if spread < max(1000.0, 0.1 * abs(med)):
-            kf.reacquire(name, med, REACQUIRE_SD); REFUSED[name] = []; REACQ[name] = (time.time() if t_desc is None else float(t_desc), float(med))
+            t_med = _med([float(a) for a, _ in r])   # a median of refusals carries e at roughly their median time (Caleb)
+            kf.reacquire(name, med, REACQUIRE_SD); REFUSED[name] = []; REACQ[name] = (t_med, float(med))
             log(f"innovation gate: {name} RE-ACQUIRED -- {REACQUIRE_N} consecutive refusals agreed at {med:+.0f} ns "
                 f"(spread {spread:.0f}); bias shifted and widened to +-{REACQUIRE_SD:.0f} ns")
 
@@ -2332,7 +2339,15 @@ def _cmd_rate(t):
     return -PLANT_GAIN * last[1] if last else 0.0
 
 
-ANCHOR = {"t": None, "cdot": 0.0}   # the last KF reanchor: its time and the commanded rate it handed the KF (cross-check)
+ANCHOR = {"t": None, "cdot": 0.0, "c": None}   # the last KF reanchor: time, commanded rate handed the KF, C there (cross-check)
+
+
+def record_anchor(t, cdot):
+    """EVERY KF reanchor must land here (Caleb's re-review of 244a5c3): a missed one leaves an older t_r, and e(t) then
+    charges the arms with commanded motion the unrecorded reanchor already absorbed into x[0].  C(t_r) is captured NOW,
+    so it never has to be read back across a CMD eviction or reset.  t=None clears it (a new or restored KF)."""
+    if t is None: ANCHOR.update(t=None, cdot=0.0, c=None); return
+    ANCHOR.update(t=float(t), cdot=float(cdot), c=_cmd_displacement(float(t)))
 
 
 def slew_contamination(t, t_r=None, cdot_r=None):
@@ -2340,11 +2355,14 @@ def slew_contamination(t, t_r=None, cdot_r=None):
     last reanchor at t_r the KF extrapolates the commanded rate it was given, cdot_r, so the error is the integral of the
     CHANGE in commanded rate since then, e(t) = C(t) - C(t_r) - cdot_r*(t - t_r) -- ~0 in a constant-rate slew, the full
     rate x time after a slew ENDS.  Sign: a PHC that moved further than predicted gives arm y = z - Hx > 0, so
-    y_corrected = y - e.  None if no reanchor is known."""
+    y_corrected = y - e.  None if no reanchor is known, or if t is BEFORE the reanchor (that observation was made against an
+    earlier x[0], so it cannot be corrected; the caller counts it undecided)."""
+    c_r = ANCHOR.get("c") if t_r is None else None
     t_r = ANCHOR["t"] if t_r is None else t_r
-    if t_r is None: return None
+    if t_r is None or float(t) < float(t_r): return None
     cdot_r = ANCHOR["cdot"] if cdot_r is None else cdot_r
-    return _cmd_displacement(t) - _cmd_displacement(t_r) - cdot_r * (t - t_r)
+    if c_r is None: c_r = _cmd_displacement(t_r)
+    return _cmd_displacement(t) - c_r - cdot_r * (t - t_r)
 
 
 SLEW_ENTER_NS = 1000.0     # beyond this EXTINT phase the clock is (or is about to be) slewing: the executive is told before the first sample
@@ -2488,6 +2506,7 @@ def do_step(steering, ph_ns, now):
     with LOCK:
         if KF[0] is not None:
             KF[0].reanchor(0.0, KF[0].x[1], 1000.0, 2000.0)
+            record_anchor(time.time(), _cmd_rate(time.time()))   # the step reanchor counts too (Caleb, re-review ii)
         STATE["step"] = dict(STEP["last"], watermark_reprove=True)
     log(f"PHC STEPPED {-float(ph_ns)/1e6:+.3f} ms (|phase| {abs(float(ph_ns))/1e6:.3f} ms over the step band); pins "
         + (f"RE-ESTABLISHED {est.get('pins_readback') if isinstance(est, dict) else ''}" if err is None else f"NOT re-established: {err}")
@@ -2602,7 +2621,7 @@ def _extint_sample(ph, acc, ok, ex, steering, lat=None, raw=None):
             # the KF has been predicting the OLD phase; it follows the adopted one directly, biases untouched
             with LOCK:
                 KF[0].reanchor(float(ph), KF[0].x[1], accest_to_sigma(acc), 2000.0)
-                ANCHOR.update(t=now, cdot=_cmd_rate(now))
+                record_anchor(now, _cmd_rate(now))
                 LAST["extint"], INNOV["extint"] = t_edge, 0.0
             y, S = 0.0, accest_to_sigma(acc)
         elif SLEW_AWARE and (was_slewing or (SLEW["end_t"] is not None and now - SLEW["end_t"] < 3.0)):
@@ -2613,7 +2632,7 @@ def _extint_sample(ph, acc, ok, ex, steering, lat=None, raw=None):
             off_now = CMD[-1][1] if CMD else 0.0
             with LOCK:
                 KF[0].reanchor(float(ph) + nat * (now - t_edge) + (_cmd_displacement(now) - Ce), nat - PLANT_GAIN * off_now, sd, 2000.0)
-                ANCHOR.update(t=now, cdot=-PLANT_GAIN * off_now)   # the KF extrapolates THIS commanded rate until the next reanchor
+                record_anchor(now, -PLANT_GAIN * off_now)   # the KF extrapolates THIS commanded rate until the next reanchor
                 # an ACCEPTED EXTINT sample, so its age resets: without this the ticker saw 'EXTINT age 10 s' ten seconds
                 # into every slew and dropped to HOLDOVER (2026-10-07 12:20:43Z MadHat)
                 LAST["extint"], INNOV["extint"] = t_edge, 0.0
@@ -3003,7 +3022,7 @@ def main():
         except Exception as e:
             log(f"dense EXTINT log NOT opened ({e})")
     # the EXTINT arm defines phase; SoOP arms arrive from bbgad daemons
-    KF[0] = BBGKalman([Arm("extint", 2.19, bias=False)])
+    KF[0] = BBGKalman([Arm("extint", 2.19, bias=False)]); record_anchor(None, 0.0)
     ARMINFO["extint"] = {"kind": "EXTINT (defines phase)", "auth": "GNSS", "observer": "bbgld", "stale_s": STALE_S, "sigma_ns": 2.19}
     LAST["extint"] = None; INNOV["extint"] = None
     ex = Executive(a.policy); EXEC[0] = ex
@@ -3014,7 +3033,7 @@ def main():
         try:
             r = ckpt.load()
             if r:
-                kf, d = r; KF[0] = kf; restored = d
+                kf, d = r; KF[0] = kf; restored = d; record_anchor(None, 0.0)
                 for arm in kf.arms:
                     ARMINFO.setdefault(arm.name, {"kind": "SoOP" if arm.bias else "EXTINT (defines phase)", "auth": "NONE",
                                                   "observer": "(checkpoint)", "stale_s": ARM_STALE_S, "sigma_ns": arm.sigma_ns})
@@ -3121,7 +3140,7 @@ def _selftest_daemon():
     assert [a.name for a in kf3.arms] == ["extint", "a1", "a2"] and kf3.x == kf2.x and kf3.P == kf2.P and meta["phase"] == "LOCKED"
     print("  D. KF grows with x/P preserved; checkpoint round-trips arms, x, P, phase, servo       PASS")
     # E. bbgad socket end to end: hello registers arms, obs updates, disconnect marks stale, version change logged.
-    KF[0] = BBGKalman([Arm("extint", 2.19, bias=False)]); ARMINFO.clear(); LAST.clear(); INNOV.clear()
+    KF[0] = BBGKalman([Arm("extint", 2.19, bias=False)]); record_anchor(None, 0.0); ARMINFO.clear(); LAST.clear(); INNOV.clear()
     sock = os.path.join(d, "bbgad.sock"); srv = ObserverServer(sock)
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
@@ -4361,7 +4380,7 @@ def _selftest_jump_crosscheck():
     pre-onset accept, or an arm refused before the onset, never votes."""
     from bbgkf import BBGKalman as _K, Arm as _A
     saved = (KF[0], dict(LAST), dict(INNOV), {k: list(v) for k, v in REFUSED.items()}, dict(REACQ), {k: list(v) for k, v in SLEW_SEEN.items()}, dict(ANCHOR))
-    ANCHOR.update(t=None, cdot=0.0)                    # an earlier selftest's slew leaves a reanchor; start from none
+    record_anchor(None, 0.0)                           # an earlier selftest's slew leaves a reanchor; start from none
     try:
         KF[0] = _K([_A("extint", 2.19, bias=False), _A("ntp:t", 500000.0, bias=True), _A("coarse:t", 5e6, bias=True)])
         now = 1.0e9; t0 = now - 30.0; D = +10_000_014.0
@@ -4406,22 +4425,36 @@ def _selftest_jump_crosscheck():
             r = 100_000.0                                   # a 100 us/s slew: commanded rate +r ns/s
             t_r = t0 - 1.0; off = -r / PLANT_GAIN
             # A: CONSTANT-rate slew, bogus +10 ms run; the arm's innovation is ~0 after correction (contamination ~0)
-            CMD.clear(); CMD.append((t_r, off, 0.0)); ANCHOR.update(t=t_r, cdot=r)
+            CMD.clear(); CMD.append((t_r, off, 0.0)); record_anchor(t_r, r)
             reset(); SLEW_SEEN["pn:t"] = [(t0 + 10.0, +5000.0), (t0 + 20.0, -4000.0)]
             d, why, det = jump_decision(D, now, t_onset=t0, slewing=True, slew_unc_ns=r * 30.0)
             assert d == "veto" and "slew-corrected" in why, (d, why, det)
             # B: the slew ENDS 20 s after onset; a REAL +10 ms move read at onset+100 s shows y = D + e = +2 ms uncorrected
             C20 = r * (t0 + 20.0 - t_r)
-            CMD.clear(); CMD.append((t_r, off, 0.0)); CMD.append((t0 + 20.0, 0.0, C20)); ANCHOR.update(t=t_r, cdot=r)
+            CMD.clear(); CMD.append((t_r, off, 0.0)); CMD.append((t0 + 20.0, 0.0, C20)); record_anchor(t_r, r)
             tb = t0 + 100.0; e = slew_contamination(tb); assert abs(e - (-80.0 * r)) < 1.0, e
             reset(); SLEW_SEEN["pn:t"] = [(tb, D + e)]
             d, why, det = jump_decision(D, tb + 1.0, t_onset=t0, slewing=True, slew_unc_ns=abs(_cmd_displacement(tb) - _cmd_displacement(t0)))
             assert d == "adopt" and "confirmed" in why, (d, why, det)
             # the 'undecided' wording is its own (Caleb): a decisive-looking arm inside the residual margin says so
-            CMD.clear(); CMD.append((t_r, off, 0.0)); ANCHOR.update(t=t_r, cdot=r)
+            CMD.clear(); CMD.append((t_r, off, 0.0)); record_anchor(t_r, r)
             reset(); SLEW_SEEN["pn:t"] = [(t0 + 10.0, +60_000.0)]
             d, why, det = jump_decision(+150_000.0, now, t_onset=t0, slewing=True)
             assert d == "defer" and "undecided" in why and "have not observed" not in why, (d, why, det)
+            # C (Caleb, re-review ii): a reanchor INSIDE the window (a step) -- an observation older than it was made
+            # against an earlier x[0] and cannot be corrected: undecided, never a vote
+            CMD.clear(); CMD.append((t_r, off, 0.0)); record_anchor(t0 + 50.0, r)
+            reset(); SLEW_SEEN["pn:t"] = [(t0 + 10.0, +5000.0)]
+            d, why, det = jump_decision(D, now + 30.0, t_onset=t0, slewing=True)
+            assert d == "defer" and "undecided" in why and "before the last reanchor" in det[0][3], (d, why, det)
+            # D: C(t_r) is captured AT the reanchor, so a CMD eviction afterwards cannot move e (read across it, the
+            # first surviving entry's C would be taken as C(t_r): -101r instead of -80r)
+            CMD.clear(); CMD.append((t_r, off, 0.0)); CMD.append((t0 + 20.0, 0.0, C20)); record_anchor(t_r, r)
+            CMD.popleft(); e = slew_contamination(tb); assert abs(e - (-80.0 * r)) < 1.0, e
+            # E: EVERY production reanchor records the anchor (the step reanchor did not)
+            src = open(__file__).read().split("\ndef _selftest")[0].splitlines()
+            sites = [i for i, l in enumerate(src) if ".reanchor(" in l and "def " not in l]
+            assert sites and all(any("record_anchor(" in l for l in src[i:i + 2]) for i in sites), sites
         finally:
             CMD.clear(); CMD.extend(_cmd); ANCHOR.clear(); ANCHOR.update(_anc); KF[0] = _kf
         # an arm with a CONSISTENT pre-onset refusal run does not vote ...
