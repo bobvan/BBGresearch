@@ -682,29 +682,33 @@ def _slew_seen(name, z_ns, age_s, t_desc):
         pass
 
 
-def jump_arm_evidence(move_ns, now, t_onset, window_s=180.0, k=3.0, unc_ns=0.0):
+def jump_arm_evidence(move_ns, now, t_onset, window_s=180.0, k=3.0, unc_ns=0.0, corrected=False):
     """Do the INDEPENDENT arms see the phase move EXTINT proposes (Bob, 2026-10-29: "our NTP arms in the KF should be more
     than good enough to reject bogus timestamps")?  The KF has not followed the move -- the gate rejected those EXTINT
     samples -- so a REAL move of the PHC by D shows in every other arm's innovation as ~D, while a run of bogus EXTINT samples
-    (NewHat's F9T TP1 strays at +10 ms, 2,000+/h in its late-regime hours) leaves them at ~0.
-    Rules (Caleb's review of 5eaea19, both fired):
-      * only observations describing the clock AFTER the move's onset (`t_onset`, the edge of the first pending reject)
-        vote -- a stale pre-move accept voted AGAINST a real move;
-      * an arm that RE-ACQUIRED after the onset has absorbed the move into its bias: its re-acquire SHIFT is its vote, and
-        its later (absorbed, ~0) innovations are ignored;
-      * an arm whose PRE-onset refusals are themselves a consistent run is in its own trouble and does not vote (a lone
-        pre-onset noise refusal only drops that entry).
-    An arm RESOLVES the move when abs(D) > k*sqrt(sigma^2 + bias_sd^2).  Returns
-    (n_for, n_against, n_unresolved, n_waiting, details): `waiting` = resolving arms with no post-onset evidence yet."""
+    (NewHat's F9T TP1 strays at +10 ms) leaves them at ~0.
+    Rules (Caleb's reviews, all fired):
+      * only observations describing the clock AFTER the move's onset vote (a stale pre-move accept vetoed a real move);
+      * an arm that RE-ACQUIRED after the onset votes by its re-acquire shift; its later absorbed innovations are ignored;
+      * an arm whose PRE-onset refusals are a consistent run is in its own trouble and does not vote;
+      * observations REFUSED during a slew are PEEKED (SLEW_SEEN), never folded in;
+      * corrected=True (slewing, reanchor known): each refused/peeked innovation is corrected by slew_contamination(t)
+        and must be decisive by a small residual margin `unc_ns` (the plant-delay uncertainty); corrected=False with
+        unc_ns > 0 is the conservative fallback margin (no reanchor known).
+    Returns (n_for, n_against, n_unresolved, n_waiting, n_undecided, details)."""
     kf = KF[0]
-    n_for = n_against = n_unres = n_wait = 0; det = []
-    if kf is None: return 0, 0, 0, 0, det
+    n_for = n_against = n_unres = n_wait = n_und = 0; det = []
+    if kf is None: return 0, 0, 0, 0, 0, det
     t0 = float(t_onset) if t_onset is not None else now - window_s
+    def fix(t, y):
+        if not corrected: return y
+        e = slew_contamination(float(t))
+        return y if e is None else y - e
     for a in kf.arms:
         if a.name == "extint" or not a.bias: continue
         try: r = math.hypot(float(a.sigma_ns), kf.bias_sd(a.name))
         except Exception: continue
-        if LAST.get(a.name) is None and not REFUSED.get(a.name) and not SLEW_SEEN.get(a.name): continue   # never observed: not a voter
+        if LAST.get(a.name) is None and not REFUSED.get(a.name) and not SLEW_SEEN.get(a.name): continue   # never observed
         if abs(move_ns) <= k * r:
             n_unres += 1; det.append((a.name, None, round(r), "unresolved")); continue
         pre = [float(y) for t, y in REFUSED.get(a.name, []) if float(t) < t0 and y == y]
@@ -712,64 +716,66 @@ def jump_arm_evidence(move_ns, now, t_onset, window_s=180.0, k=3.0, unc_ns=0.0):
             pm = _med(pre)
             if _med([abs(v - pm) for v in pre]) < max(1000.0, 0.1 * abs(pm)):
                 det.append((a.name, None, round(r), "excluded: consistent refusals before onset")); continue
-        # a lone pre-onset noise refusal only drops that entry (the filter below), never the arm (Caleb, re-review)
         rq = REACQ.get(a.name)
         if rq is not None and float(rq[0]) >= t0:
-            y = float(rq[1]); src = "reacquire"
+            y = fix(rq[0], float(rq[1])); src = "reacquire"
         else:
             ys = []
             t_ok = LAST.get(a.name)
             if t_ok is not None and float(t_ok) >= t0 and INNOV.get(a.name) is not None:
                 ys.append(float(INNOV[a.name]))
-            ys += [float(v) for t, v in REFUSED.get(a.name, []) if v == v and float(t) >= t0]
-            ys += [float(v) for t, v in SLEW_SEEN.get(a.name, []) if v == v and float(t) >= t0]     # slew-refused, peeked
+            ys += [fix(t, float(v)) for t, v in REFUSED.get(a.name, []) if v == v and float(t) >= t0]
+            ys += [fix(t, float(v)) for t, v in SLEW_SEEN.get(a.name, []) if v == v and float(t) >= t0]
             if not ys:
                 n_wait += 1; det.append((a.name, None, round(r), "waiting")); continue
-            y = _med(ys); src = "innovation"
-        # unc_ns: while the PHC slews, every arm's innovation also carries the commanded displacement since the onset (the KF
-        # has no control input), so a vote counts only when it is decisive by MORE than that (2026-10-31, NewHat: the
-        # defer-while-slewing rule became the main path -- each UNVERIFIED adoption started the next slew).
+            y = _med(ys); src = "innovation" + (", slew-corrected" if corrected else "")
         if abs(y - move_ns) + unc_ns < abs(y): vote = "for"
         elif abs(y) + unc_ns < abs(y - move_ns): vote = "against"
         else:
-            n_wait += 1; det.append((a.name, round(y), round(r), f"undecided within the slew margin {unc_ns:.0f} ns ({src})")); continue
+            n_und += 1; det.append((a.name, round(y), round(r), f"undecided within the margin {unc_ns:.0f} ns ({src})")); continue
         if vote == "for": n_for += 1
         else: n_against += 1
         det.append((a.name, round(y), round(r), f"{vote} ({src})"))
-    return n_for, n_against, n_unres, n_wait, det
+    return n_for, n_against, n_unres, n_wait, n_und, det
 
 
 def jump_decision(move_ns, now, policy=None, t_onset=None, slewing=False, slew_unc_ns=None):
     """'adopt' | 'veto' | 'defer' for an EXTINT phase move the gate's override proposes, and why.
       * VETO only when resolving arms with post-onset evidence side against it by majority;
-      * DEFER (keep rejecting, re-decide next sample) when resolving arms exist but none has observed since the onset, or
-        while the PHC is slewing (the KF has no control input, so a commanded-rate change shows in every arm's innovation:
-        Caleb) -- capped at `jump_crosscheck_defer_s` from the onset, then adopt UNVERIFIED;
+      * while SLEWING the arms' innovations are CORRECTED by the commanded-rate change since the last reanchor
+        (slew_contamination) and must be decisive by a small residual margin; with no reanchor known, the fallback is a
+        margin of `slew_unc_ns` (or plain defer if that is None too);
+      * DEFER (keep rejecting, re-decide next sample) while resolving arms are waiting or undecided, capped at
+        `jump_crosscheck_defer_s`, then adopt UNVERIFIED;
       * with no resolving arm at all the old behaviour stands (adopt, logged UNVERIFIED), so a clock with no independent arm
         is never stuck holding.
-    ⚠ RESIDUAL RISK, recorded with the defer-while-slewing choice (Caleb): a bogus run that arrives during a slew LONGER than
-    the cap is adopted UNVERIFIED -- the old bug, confined to long slews (a 10 ms recovery at ~100 ppm is ~100 s, near the
-    120 s cap).  The 'why' says so when it happens, so the first occurrence is legible.
     Policy `jump_crosscheck` False restores the unchecked override."""
     pol = policy or {}
     if not pol.get("jump_crosscheck", True):
         return "adopt", "cross-check off (policy)", []
     cap = float(pol.get("jump_crosscheck_defer_s", 120.0))
+    win = float(pol.get("jump_crosscheck_window_s", 180.0))
     waited = (now - float(t_onset)) if t_onset is not None else 0.0
-    if slewing and slew_unc_ns is None:
-        # no displacement margin available: the old conservative rule (defer, then UNVERIFIED at the cap)
-        f, ag, un, wt, det = jump_arm_evidence(move_ns, now, t_onset, float(pol.get("jump_crosscheck_window_s", 180.0)))
-        if waited < cap: return "defer", f"slewing: arm innovations carry the commanded rate change ({waited:.0f} s of {cap:.0f})", det
-        return "adopt", f"UNVERIFIED: still slewing after {waited:.0f} s (the known residual risk: a long slew outlasted the defer cap)", det
-    unc = abs(float(slew_unc_ns)) if slewing else 0.0
-    f, ag, un, wt, det = jump_arm_evidence(move_ns, now, t_onset, float(pol.get("jump_crosscheck_window_s", 180.0)), unc_ns=unc)
+    if slewing and ANCHOR["t"] is not None:
+        resid = (abs(_cmd_rate(now)) + abs(ANCHOR["cdot"])) * 1.0 + 1000.0   # plant-delay hypotheses (1 sample) + 1 us
+        f, ag, un, wt, ud, det = jump_arm_evidence(move_ns, now, t_onset, win, unc_ns=resid, corrected=True); how = "slew-corrected"
+    elif slewing and slew_unc_ns is not None:
+        f, ag, un, wt, ud, det = jump_arm_evidence(move_ns, now, t_onset, win, unc_ns=abs(float(slew_unc_ns))); how = "slew margin (no reanchor known)"
+    elif slewing:
+        f, ag, un, wt, ud, det = jump_arm_evidence(move_ns, now, t_onset, win)
+        if waited < cap: return "defer", f"slewing, no reanchor or margin known ({waited:.0f} s of {cap:.0f})", det
+        return "adopt", f"UNVERIFIED: still slewing after {waited:.0f} s with no reanchor known (residual risk)", det
+    else:
+        f, ag, un, wt, ud, det = jump_arm_evidence(move_ns, now, t_onset, win); how = None
+    tag = f"; {how}" if how else ""
     if f + ag == 0:
-        if wt and waited < cap:
-            return "defer", f"{wt} resolving arm(s) have not observed since the onset ({waited:.0f} s of {cap:.0f})", det
-        return "adopt", f"UNVERIFIED: no resolving arm with post-onset evidence ({un} too coarse, {wt} waiting{', slew margin %.0f ns' % unc if unc else ''})", det
+        if (wt or ud) and waited < cap:
+            parts = ([f"{wt} resolving arm(s) have not observed since the onset"] if wt else []) + ([f"{ud} undecided within the margin"] if ud else [])
+            return "defer", f"{', '.join(parts)} ({waited:.0f} s of {cap:.0f}{tag})", det
+        return "adopt", f"UNVERIFIED: no decisive resolving arm ({un} too coarse, {wt} waiting, {ud} undecided{tag})", det
     if ag > f:
-        return "veto", f"{ag} resolving arm(s) see no move ({f} see it){'; decisive beyond the slew margin %.0f ns' % unc if unc else ''}", det
-    return "adopt", f"confirmed by {f} resolving arm(s) ({ag} against)", det
+        return "veto", f"{ag} resolving arm(s) see no move ({f} see it){tag}", det
+    return "adopt", f"confirmed by {f} resolving arm(s) ({ag} against){tag}", det
 
 
 def _line_fit(ts, ys):
@@ -2317,6 +2323,30 @@ def _cmd_displacement(t):
     if last is None: return CMD[0][2]
     t0, o0, c0 = last
     return c0 - PLANT_GAIN * o0 * (t - t0)
+def _cmd_rate(t):
+    """The commanded phase RATE in force at t (ns/s): -g * the offset of the last command at or before t (0 if none)."""
+    last = None
+    for e in CMD:
+        if e[0] <= t: last = e
+        else: break
+    return -PLANT_GAIN * last[1] if last else 0.0
+
+
+ANCHOR = {"t": None, "cdot": 0.0}   # the last KF reanchor: its time and the commanded rate it handed the KF (cross-check)
+
+
+def slew_contamination(t, t_r=None, cdot_r=None):
+    """How far an arm innovation at t is pushed by steering the KF does not model (Caleb's review of 4d42ed1): after the
+    last reanchor at t_r the KF extrapolates the commanded rate it was given, cdot_r, so the error is the integral of the
+    CHANGE in commanded rate since then, e(t) = C(t) - C(t_r) - cdot_r*(t - t_r) -- ~0 in a constant-rate slew, the full
+    rate x time after a slew ENDS.  Sign: a PHC that moved further than predicted gives arm y = z - Hx > 0, so
+    y_corrected = y - e.  None if no reanchor is known."""
+    t_r = ANCHOR["t"] if t_r is None else t_r
+    if t_r is None: return None
+    cdot_r = ANCHOR["cdot"] if cdot_r is None else cdot_r
+    return _cmd_displacement(t) - _cmd_displacement(t_r) - cdot_r * (t - t_r)
+
+
 SLEW_ENTER_NS = 1000.0     # beyond this EXTINT phase the clock is (or is about to be) slewing: the executive is told before the first sample
 SLEW_SETTLE_S = 120.0      # arm observations describing the clock within this long after a slew ends are refused
 SLEW_AWARE = True          # selftest X flips it to prove the whole-loop test fails without the 2026-10-07 fix
@@ -2572,6 +2602,7 @@ def _extint_sample(ph, acc, ok, ex, steering, lat=None, raw=None):
             # the KF has been predicting the OLD phase; it follows the adopted one directly, biases untouched
             with LOCK:
                 KF[0].reanchor(float(ph), KF[0].x[1], accest_to_sigma(acc), 2000.0)
+                ANCHOR.update(t=now, cdot=_cmd_rate(now))
                 LAST["extint"], INNOV["extint"] = t_edge, 0.0
             y, S = 0.0, accest_to_sigma(acc)
         elif SLEW_AWARE and (was_slewing or (SLEW["end_t"] is not None and now - SLEW["end_t"] < 3.0)):
@@ -2582,6 +2613,7 @@ def _extint_sample(ph, acc, ok, ex, steering, lat=None, raw=None):
             off_now = CMD[-1][1] if CMD else 0.0
             with LOCK:
                 KF[0].reanchor(float(ph) + nat * (now - t_edge) + (_cmd_displacement(now) - Ce), nat - PLANT_GAIN * off_now, sd, 2000.0)
+                ANCHOR.update(t=now, cdot=-PLANT_GAIN * off_now)   # the KF extrapolates THIS commanded rate until the next reanchor
                 # an ACCEPTED EXTINT sample, so its age resets: without this the ticker saw 'EXTINT age 10 s' ten seconds
                 # into every slew and dropped to HOLDOVER (2026-10-07 12:20:43Z MadHat)
                 LAST["extint"], INNOV["extint"] = t_edge, 0.0
@@ -4328,7 +4360,8 @@ def _selftest_jump_crosscheck():
     while resolving arms have no post-onset evidence or the PHC is slewing, then adopted UNVERIFIED at the cap; a stale
     pre-onset accept, or an arm refused before the onset, never votes."""
     from bbgkf import BBGKalman as _K, Arm as _A
-    saved = (KF[0], dict(LAST), dict(INNOV), {k: list(v) for k, v in REFUSED.items()}, dict(REACQ), {k: list(v) for k, v in SLEW_SEEN.items()})
+    saved = (KF[0], dict(LAST), dict(INNOV), {k: list(v) for k, v in REFUSED.items()}, dict(REACQ), {k: list(v) for k, v in SLEW_SEEN.items()}, dict(ANCHOR))
+    ANCHOR.update(t=None, cdot=0.0)                    # an earlier selftest's slew leaves a reanchor; start from none
     try:
         KF[0] = _K([_A("extint", 2.19, bias=False), _A("ntp:t", 500000.0, bias=True), _A("coarse:t", 5e6, bias=True)])
         now = 1.0e9; t0 = now - 30.0; D = +10_000_014.0
@@ -4366,6 +4399,31 @@ def _selftest_jump_crosscheck():
         d, why, _ = jump_decision(+250_000.0, now, t_onset=t0, slewing=True, slew_unc_ns=300_000.0); assert d == "defer", (d, why)
         d, why, _ = jump_decision(+250_000.0, now + 200.0, t_onset=t0, slewing=True, slew_unc_ns=300_000.0); assert d == "adopt" and "UNVERIFIED" in why, (d, why)
         KF[0].arms[1].sigma_ns = 500000.0
+        # CALEB'S CASES (fired against 4d42ed1: A deferred, B VETOED a real move), with a real command history:
+        _cmd, _anc, _kf = list(CMD), dict(ANCHOR), KF[0]
+        try:
+            KF[0] = _K([_A("extint", 2.19, bias=False), _A("pn:t", 20.0, bias=True)])
+            r = 100_000.0                                   # a 100 us/s slew: commanded rate +r ns/s
+            t_r = t0 - 1.0; off = -r / PLANT_GAIN
+            # A: CONSTANT-rate slew, bogus +10 ms run; the arm's innovation is ~0 after correction (contamination ~0)
+            CMD.clear(); CMD.append((t_r, off, 0.0)); ANCHOR.update(t=t_r, cdot=r)
+            reset(); SLEW_SEEN["pn:t"] = [(t0 + 10.0, +5000.0), (t0 + 20.0, -4000.0)]
+            d, why, det = jump_decision(D, now, t_onset=t0, slewing=True, slew_unc_ns=r * 30.0)
+            assert d == "veto" and "slew-corrected" in why, (d, why, det)
+            # B: the slew ENDS 20 s after onset; a REAL +10 ms move read at onset+100 s shows y = D + e = +2 ms uncorrected
+            C20 = r * (t0 + 20.0 - t_r)
+            CMD.clear(); CMD.append((t_r, off, 0.0)); CMD.append((t0 + 20.0, 0.0, C20)); ANCHOR.update(t=t_r, cdot=r)
+            tb = t0 + 100.0; e = slew_contamination(tb); assert abs(e - (-80.0 * r)) < 1.0, e
+            reset(); SLEW_SEEN["pn:t"] = [(tb, D + e)]
+            d, why, det = jump_decision(D, tb + 1.0, t_onset=t0, slewing=True, slew_unc_ns=abs(_cmd_displacement(tb) - _cmd_displacement(t0)))
+            assert d == "adopt" and "confirmed" in why, (d, why, det)
+            # the 'undecided' wording is its own (Caleb): a decisive-looking arm inside the residual margin says so
+            CMD.clear(); CMD.append((t_r, off, 0.0)); ANCHOR.update(t=t_r, cdot=r)
+            reset(); SLEW_SEEN["pn:t"] = [(t0 + 10.0, +60_000.0)]
+            d, why, det = jump_decision(+150_000.0, now, t_onset=t0, slewing=True)
+            assert d == "defer" and "undecided" in why and "have not observed" not in why, (d, why, det)
+        finally:
+            CMD.clear(); CMD.extend(_cmd); ANCHOR.clear(); ANCHOR.update(_anc); KF[0] = _kf
         # an arm with a CONSISTENT pre-onset refusal run does not vote ...
         reset(); REFUSED["ntp:t"] = [(now - 60.0, +50_000.0), (now - 40.0, +50_500.0)]
         d, why, det = jump_decision(D, now, t_onset=t0); assert d == "adopt" and "UNVERIFIED" in why and "excluded" in det[0][3], (d, why, det)
@@ -4378,7 +4436,7 @@ def _selftest_jump_crosscheck():
         d, why, _ = jump_decision(D, now, {"jump_crosscheck": False}, t_onset=t0); assert d == "adopt" and "off" in why
     finally:
         KF[0] = saved[0]; LAST.clear(); LAST.update(saved[1]); INNOV.clear(); INNOV.update(saved[2])
-        REFUSED.clear(); REFUSED.update(saved[3]); REACQ.clear(); REACQ.update(saved[4]); SLEW_SEEN.clear(); SLEW_SEEN.update(saved[5])
+        REFUSED.clear(); REFUSED.update(saved[3]); REACQ.clear(); REACQ.update(saved[4]); SLEW_SEEN.clear(); SLEW_SEEN.update(saved[5]); ANCHOR.clear(); ANCHOR.update(saved[6])
     print("  XC. phase-move cross-check: VETO on post-onset NTP ~0; ADOPT on post-onset agreement, incl. Caleb's stale-accept and "
           "post-reacquire cases; DEFER while waiting or slewing, UNVERIFIED at the cap; pre-onset-refused arm excluded   PASS")
 
