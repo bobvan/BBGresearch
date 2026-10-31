@@ -143,14 +143,47 @@ class GPIO:
                     self.kind = "gpiod1"; self.chip = c; break
                 except Exception:
                     continue
+        if self.kind is None and os.path.isdir("/sys/class/gpio") and os.access("/sys/class/gpio/export", os.W_OK):
+            try:
+                self._sysfs_open(en, irq); self.kind = "sysfs"
+            except Exception as e:
+                self._sysfs_err = f"{type(e).__name__}: {e}"
         if self.kind is None:
             if not shutil.which("pinctrl"):
-                raise RuntimeError("no usable GPIO backend: install python3-gpiod, or run on Raspberry Pi OS (pinctrl)")
+                raise RuntimeError("no usable GPIO backend: install python3-libgpiod, make /sys/class/gpio writable, or run "
+                                   f"on Raspberry Pi OS (pinctrl)  [sysfs: {getattr(self, '_sysfs_err', 'n/a')}]")
             subprocess.run(["pinctrl", "set", str(irq), "ip", "pu"], check=True)
             subprocess.run(["pinctrl", "set", str(en), "op", "dl"], check=True)
             self.kind = "pinctrl"; self.chip = None
 
+    def _sysfs_open(self, en, irq):
+        """Legacy sysfs GPIO (clkPoC3, Debian trixie on a CM4: no libgpiod, no pinctrl, export writable by `dialout`).
+        Line numbers are offset by the header controller's base (512 for pinctrl-bcm2711 on 6.x kernels).  sysfs cannot
+        set a pull, which is fine here: the ES100 drives IRQ- push-pull [DS: VOH at IOH 2 mA]."""
+        base = None
+        for g in sorted(glob.glob("/sys/class/gpio/gpiochip*")):
+            if open(g + "/label").read().strip() in HEADER_LABELS:
+                base = int(open(g + "/base").read()); self.chip = f"sysfs:{os.path.basename(g)}"; break
+        if base is None:
+            raise RuntimeError("no header gpiochip in /sys/class/gpio")
+        self._sys = {}
+        for name, n in (("en", en), ("irq", irq)):
+            d = f"/sys/class/gpio/gpio{base + n}"
+            if not os.path.isdir(d):
+                with open("/sys/class/gpio/export", "w") as f: f.write(str(base + n))
+                for _ in range(100):                                       # udev sets group permissions asynchronously
+                    if os.access(d + "/direction", os.W_OK): break
+                    time.sleep(0.02)
+            self._sys[name] = d
+        with open(self._sys["en"] + "/direction", "w") as f: f.write("low")      # output, driven LOW, atomically
+        with open(self._sys["irq"] + "/direction", "w") as f: f.write("in")
+        with open(self._sys["irq"] + "/edge", "w") as f: f.write("falling")
+        self._irq_fd = os.open(self._sys["irq"] + "/value", os.O_RDONLY)
+
     def en(self, high):
+        if self.kind == "sysfs":
+            with open(self._sys["en"] + "/value", "w") as f: f.write("1" if high else "0")
+            return
         if self.kind == "gpiod2":
             self.req.set_value(self.en_n, self._V.ACTIVE if high else self._V.INACTIVE)
         elif self.kind == "gpiod1":
@@ -159,6 +192,8 @@ class GPIO:
             subprocess.run(["pinctrl", "set", str(self.en_n), "op", "dh" if high else "dl"], check=True)
 
     def irq_level(self):
+        if self.kind == "sysfs":
+            os.lseek(self._irq_fd, 0, 0); return int(os.read(self._irq_fd, 2)[:1] or b"0")
         if self.kind == "gpiod2":
             return 1 if self.req.get_value(self.irq_n) == self._V.ACTIVE else 0
         if self.kind == "gpiod1":
@@ -170,6 +205,15 @@ class GPIO:
         """Block until IRQ- falls; return (realtime_s, monotonic_s, how) or None on timeout.  The kernel event carries a
         MONOTONIC timestamp; it is mapped to REALTIME by sampling both clocks once, which is good to << 1 ms."""
         mono_to_real = time.time() - time.monotonic()
+        if self.kind == "sysfs":
+            import select
+            os.lseek(self._irq_fd, 0, 0); os.read(self._irq_fd, 2)                # clear any stale event first
+            p = select.poll(); p.register(self._irq_fd, select.POLLPRI | select.POLLERR)
+            if p.poll(timeout_s * 1000.0):
+                m = time.monotonic(); t = time.time()                            # stamped at wake: ~sub-ms on an idle Pi
+                os.lseek(self._irq_fd, 0, 0); os.read(self._irq_fd, 2)
+                return t, m, "sysfs-poll"
+            return None
         if self.kind == "gpiod2":
             import datetime as _dt
             if self.req.wait_edge_events(_dt.timedelta(seconds=timeout_s)):
@@ -193,7 +237,9 @@ class GPIO:
         try:
             self.en(False)
         finally:
-            if self.kind == "gpiod2":
+            if self.kind == "sysfs":
+                os.close(self._irq_fd)                                           # lines stay exported, EN driven LOW
+            elif self.kind == "gpiod2":
                 self.req.release()
             elif self.kind == "gpiod1":
                 self.l_en.release(); self.l_irq.release()
