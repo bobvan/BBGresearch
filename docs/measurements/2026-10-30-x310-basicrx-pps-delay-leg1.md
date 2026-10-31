@@ -263,3 +263,43 @@ at 12.5 MS/s while it lasts. So **no wander affected these captures** [M], withi
 more than a shot or two. The script's own latch check (2.2 s after `set_time_next_pps`, fractional second < 1 ns) also
 passed at the start of the repeat, so the time was not set across a wander. The readiness-check failure is real and
 intermittent. It is recorded here as a condition of the bench, not as an effect on these numbers.
+
+## WBX: three rates, and the delay against LO (captured 03:25–03:40Z 10-31 by the lead; reduced here)
+
+Same wiring as the repeat (normal amp mapping), slot A WBX, TX/RX, dithered 5 ns. Records on gt in `~/x310ppsraw/`, all
+`ok`: `x310ppsraw-WBX-3rate-20261031T032539Z.npz`, `x310ppsraw-WBX-150M-20261031T033114Z.npz` and
+`x310ppsraw-WBX-500M-20261031T033554Z.npz`. Shot-0 peak / spike SNR: 50 MHz 0.016 FS / ~220; 150 MHz 0.009 / ~120;
+500 MHz 0.0016 / ~12. The 15 pF-differentiated spike falls with LO, so all are far from clip.
+
+| LO | 12.5 MS/s mean lag | other rate | N | c |
+|---|---|---|---|---|
+| 50 MHz, three-rate run | 1842.5 ns | 4647.5 ns at 5 MS/s | 23.375 | −27.5 ns |
+| 50 MHz, leg 2 / repeat | 1848.8 / 1843.8 ns | 3720.0 / 3712.5 ns at 6.25 | 23.39 / 23.36 | −22.5 / −25.0 ns |
+| 150 MHz | 1837.5 ns | 3707.5 ns at 6.25 | 23.375 | −32.5 ns |
+| 500 MHz | 1837.5 ns | 3717.5 ns at 6.25 (38 of 64 shots above the noise gate) | 23.50 | −42.5 ns |
+
+- **The model holds on the WBX path too.** N = 23.36–23.39 at 50 MHz in all three runs, the same decimation delay as the
+  BasicRX (23.3–23.4). The WBX's c (−22.5 to −27.5 ns) sits ≈ +18 ns above the BasicRX's, which is the WBX analog
+  path.
+- **Against LO at 12.5 MS/s:** 50 MHz reads 1845 ns (mean of three runs, spread 6.3 ns); 150 and 500 MHz read 1837.5 ns.
+  That is −7.5 ns, only just outside the 50 MHz run-to-run spread. So a WBX delay change from 50 to 500 MHz is **not
+  resolved, and bounded at about ±10 ns** [M]. For a 20 ns budget it is small, but an absolute-time claim through the
+  X310 at UHF should carry it.
+- The 500 MHz 6.25 MS/s point is the weakest: SNR is low and the hop rests on 38 shots. Read its c with that in mind.
+
+### Tool fix found by this reduction (`tools/x310ppsraw_hops.py`, 2026-10-31)
+
+At 500 MHz and 6.25 MS/s the per-shot argmax over its −50…+200 sample window grabbed NOISE, and the tool reported
+phantom "hops" at +46 / +92 / +142 samples (lag 12,170 ns, N 129). Two guards now:
+- **Shots are kept only if their peak beats the 99.9 % quantile of NOISE-window peaks** of the same length, taken from
+  that run's own pre-edge data. A fixed 6σ gate was tried first and dropped 35 good BasicRX shots, whose ~6.6σ spike
+  still beats any noise-window maximum.
+- **A rate is refused as UNRELIABLE** if the peak indices span more samples than its hops explain, or the hops are not one
+  sample period apart. That guard FIRED on the 500 MHz record with the gate disabled.
+
+**Effect on values already on this page:** re-reduced with the gate, every value moves by at most one half-step
+(2.5 ns), which is the method's resolution:
+- leg 1b at 6.25 MS/s: 3700.0 → 3697.5 ns;
+- the 5 MS/s run: 4640.0 → 4642.5 ns.
+
+The tables above are kept as first reduced. Conclusions and quoted uncertainties are unchanged.

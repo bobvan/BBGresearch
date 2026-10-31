@@ -4,16 +4,27 @@ and the fit t = c + N/rate over 12.5 and 6.25 MS/s. c does not depend on the hal
   x310ppsraw_hops.py RECORD.npz [...]
 """
 import numpy as np, json, sys
+NOISE_Q = 0.999      # keep a shot only if its window peak beats this quantile of NOISE-window peaks of the same run and rate
+STEP_TOL_NS = 5.0    # hops must sit one sample period apart, to within two dither steps
 def reduce(f):
     z=np.load(f); meta=json.loads(str(z["meta"])); cond=json.loads(str(z["cond"])); pre=cond["pre_s"]; out={}
     # a BasicRX at --freq 0 puts the real input on Q (B); a WBX through an LO gives a complex spike of arbitrary phase, so use |x|
     mag = "WBX" in cond.get("frontend", ""); print("  component:", "|x| (WBX)" if mag else "Q (BasicRX B)")
     for rate in sorted({m["rate"] for m in meta}, reverse=True):
-        pts=[]
+        pts=[]; n_weak=0; wmax=[]; peaks=[]
         for i,m in enumerate(meta):
             if m["rate"]!=rate: continue
             x=z[f"s{i}"]; q=np.abs(x-np.median(x.real)-1j*np.median(x.imag)) if mag else x.imag-np.median(x.imag); b=(pre+m["dither_s"])*rate
-            k=int(np.argmax(q[int(b)-50:int(b)+200]))+int(b)-50; pts.append((m["dither_s"]*1e9,k))
+            ib=int(b); k=int(np.argmax(q[ib-50:ib+200]))+ib-50
+            # 2026-10-31: at 500 MHz (WBX, low SNR) the wide argmax grabbed NOISE and invented hops at +46/+92/+142 samples.
+            # The gate is the EXTREME VALUE of noise over a window of the same length (250 samples), measured from this run's
+            # own pre-edge data -- not a fixed sigma: a fixed 6 sigma dropped 35 good BasicRX shots at 6.25 MS/s, whose
+            # spike (~6.6 sigma) still beats any noise-window maximum.
+            wmax.append([q[j:j+250].max() for j in range(0, max(ib-450, 0), 250)]); peaks.append((m["dither_s"]*1e9, k, q[k]))
+        thr = np.quantile(np.concatenate([np.array(w) for w in wmax if len(w)]), NOISE_Q) if any(len(w) for w in wmax) else -np.inf
+        for d_, k, v in peaks:
+            if v < thr: n_weak += 1; continue
+            pts.append((d_, k))
         ks=sorted(set(k for _,k in pts)); X=[]; hs=[]
         steps=sorted(set(d for d,_ in pts))
         for K in ks[1:]:
@@ -23,6 +34,9 @@ def reduce(f):
             j=j[0]; h=steps[j]+(0.5-fr[j])/(fr[j+1]-fr[j])*(steps[j+1]-steps[j])
             hs.append(round(h,2)); X.append(K-(pre+h*1e-9)*rate)
         if not X: print(f"  {rate/1e6:5.2f}: NO HOP in the sweep -- lag not located"); continue
+        per = 1e9 / rate; bad = len(set(k for _, k in pts)) > len(X) + 1 or any(abs((h2 - h1) - per) > 2 * STEP_TOL_NS for h1, h2 in zip(hs, hs[1:]))
+        if n_weak: print(f"  {rate/1e6:5.2f}: {n_weak} shot(s) below the {NOISE_Q:g} noise-window peak dropped, {len(pts)} kept")
+        if bad: print(f"  {rate/1e6:5.2f}: UNRELIABLE -- peak indices span {len(set(k for _, k in pts))} samples, hops {hs} ns not one sample period ({per:.0f} ns) apart; lag not located"); continue
         x=np.mean(X); out[rate]=(x-0.5)/rate*1e9
         print(f"  {rate/1e6:5.2f}: hops at {hs} ns -> X {[round(v,4) for v in X]}  mean lag {x-0.5:.4f} samp = {out[rate]:.1f} ns")
     if len(out)>=2:
