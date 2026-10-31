@@ -227,3 +227,39 @@ is worth a line in the paper, but 20 did not on 09-11. Not re-tested.
 *Wiring after this page's runs (the lead's change notice, read back 12:33Z 10-30):* amp PPS outs 1 and 3 were swapped BACK.
 Out 1 → X310 PPS-IN; out 3 → 1 m → DC block → 30 dB pad → WBX A TX/RX. The BasicRX is unconnected. Every record above is
 labelled by its own capture time and wiring.
+
+## Leg 2 repeated a day later, and a check for PPS wander through the amp (2026-10-31)
+
+**The repeat** (the lead, 03:11Z 10-31, the same command as leg 2, 128/128 `ok`; gt
+`~/x310ppsraw/x310ppsraw-leg2-WBX-REPEAT-dither-20261031T031130Z.npz`). Amp outs 1 and 3 were back in their NORMAL
+mapping by then (swapped back 12:33Z 10-30), so this run also differs from leg 2 by the amp skew, which is ≲ 3 ns.
+
+| WBX TX/RX, LO 50 MHz | 12.5 MS/s | 6.25 MS/s | N | c |
+|---|---|---|---|---|
+| leg 2 (10-30 04:07Z, swapped) | 1848.8 ns | 3720.0 ns | 23.39 | −22.5 ns |
+| repeat (10-31 03:11Z, normal) | 1843.8 ns | 3712.5 ns | 23.36 | −25.0 ns |
+| mean, half-difference | **1846.3 ± 2.5 ns** | **3716.3 ± 3.8 ns** | | |
+
+**Run to run, a day apart, the WBX figure moves 5–7.5 ns, one to one-and-a-half dither steps.** The within-run
+location (±2.5 ns) is therefore NOT the reproducibility. Quote the WBX delay as **1846 ns, ±3 between two runs a day
+apart**. The BasicRX's three 12.5 MS/s runs (1827.5 / 1830.0 / 1828.7 ns) spread 2.5 ns.
+
+**PPS-against-10 MHz wander, tested on the data itself.** The lead's X310 readiness check failed at 03:11:30Z, the
+minute this capture started: successive `get_time_last_pps` steps read 1.00000003 / 1.00000006 / 1.0 s, 30–60 ns away
+from an exact second, through the BG7TBL amp. It passed at 03:07Z and again at 03:18Z. If the amp's PPS wandered against
+the 10 MHz, shots would land in the wrong output sample relative to the run's own hop model.
+
+| run | shots off their own hop model (12.5 / lower rate) | where |
+|---|---|---|
+| leg 1b | 2/64, 2/64 | all at hop steps |
+| leg1-SWAP | 2/64, 1/64 | all at hop steps |
+| leg1-SWAP 5 MS/s | 2/64, 2/64 | all at hop steps |
+| leg 2 | 1/64, 1/64 | all at hop steps |
+| **repeat (the failed-check minute)** | **1/64, 0/64** | at a hop step, 223 s into the run |
+
+**Every off-model shot sits exactly at a hop step**, which is the expected boundary jitter. None is elsewhere. A wander
+of 30–60 ns would flip a shot whose sub-sample position lies within that distance of a boundary, i.e. ~40–75 % of shots
+at 12.5 MS/s while it lasts. So **no wander affected these captures** [M], within that sensitivity, for wander lasting
+more than a shot or two. The script's own latch check (2.2 s after `set_time_next_pps`, fractional second < 1 ns) also
+passed at the start of the repeat, so the time was not set across a wander. The readiness-check failure is real and
+intermittent. It is recorded here as a condition of the bench, not as an effect on these numbers.
