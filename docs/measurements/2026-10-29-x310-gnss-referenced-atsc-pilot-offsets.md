@@ -82,10 +82,55 @@ A 6–14 Hz change over a month is plausible transmitter drift [A].
 - **Paper (survey):** this is the UHF pilot class's *frequency trueness* row: offsets of 2.5–1161 ppb from nominal, at one
   epoch, against GNSS.
 
+## Second and third epochs (2026-10-31): replication, and night-time co-channel DX
+
+**Conditions.** The same script and settings (WBX slot A RX2 ← CM-3424 out 1 ← DB8e combined, 15 dB, 10 MS/s, 2 s, tune
+edge + 3 MHz); the lead captured both under the usrp lock.
+- **Night epoch,** ~03:06Z 10-31: 22/23 clean. ch17 overflowed three times and was re-taken clean at 03:18Z.
+- **Day epoch,** 17:07Z 10-31: 23/23 clean.
+- **Reference path:** **differs from 10-29.** Since 02:18Z 10-30 the X310's 10 MHz and PPS come through the BG7TBL
+  distribution amp; the lead's pull test proved it passes through.
+- **Readiness:** at 03:11Z the readiness check saw the latched PPS step by 1.00000003 s and 1.00000006 s and refused. It
+  passed before both captures, and clock_source external / ref_locked read back true on every channel. A time-domain wander
+  should not move a 2 s frequency at the mHz level, but it is recorded here.
+- **Reduction:** rewritten from this page's method. It reproduces all 23 of the 10-29 offsets to ≤ 0.5 mHz (median 0.2 mHz).
+
+**Replication [M].**
+- **19 of 23** channels' pilots replicate night vs 10-29 to **≤ 0.43 Hz (≤ 0.78 ppb)**, median abs difference 0.095 Hz.
+  ch19 reads −46.60 (−46.75), ch22 −602.25 (−601.97).
+- The common-mode median is +0.003 Hz, so there is no reference shift through the amp at this level.
+
+**The four that "moved" are mostly a second co-channel carrier taking the peak, not the station.** Each line was refined at the
+same offset on all three epochs (dB over the local median at 0.5 Hz):
+
+| ch | line | 10-29 eve | 10-31 night | 10-31 day | reading |
+|---|---|---|---|---|---|
+| 29 | pilot −40.3 | −40.343 Hz, 59.0 | −40.564, 56.1 | −40.555, 58.3 | pilot replicates (0.22 Hz) |
+| 29 | second −3.5 | −3.462, 34.4 | −3.533, **59.1** | −3.938, 38.7 | strong at night only |
+| 36 | pilot −65.1 | −65.066, 53.6 | −64.854, 43.8 | −65.924, 54.7 | pilot holds level; ~1 Hz wander |
+| 36 | second +25.5 | +25.496, 38.0 | +25.499, **50.1** | +25.460, 38.5 | strong at night only |
+| 30 | pilot −63 | −62.873, 59.3 | −64.914, 59.1 | −65.768, 59.9 | **drifts ~ −1 Hz/day (~2 ppb/day)** |
+| 30 | +86 | +85.770, 54.0 | +85.960, 54.2 | +85.933, 54.4 | steady in level and frequency: likely local |
+| 15 | −6.0 | (16.3, noise) | −5.898, **49.8** | −9.104, 26.0 | strong at night only |
+| 14 | −46.5 | (8.0, noise) | −46.619, **48.0** | −47.286, 23.3 | strong at night only; the 10-29 +16.8 Hz line is gone |
+
+**A registered test of the DX hypothesis.**
+- **The prediction:** registered at 03:36Z, before the day epoch was captured. If the four second lines are distant co-channel
+  stations on night-time propagation, they should fall ≥ 10 dB by day while the pilots and the +86 Hz line stay within 3 dB.
+- **Level: PASSED 4/4.** The second lines fell 11.6–24.7 dB, and the pilots and +86 Hz held.
+- **A frequency sub-prediction FAILED 3/4.** It said the second lines would hold ≤ 0.3 Hz where still detectable; they shifted
+  0.41, 0.67 and 3.2 Hz at daytime levels of 23–39 dB. A low-SNR ±10 Hz search catching a neighbour is possible but was not
+  tested.
+- **So [M]:** at FoB0 on the DB8e, at least four UHF slots (ch14, ch15, ch29, ch36) carry a co-channel carrier that is strong
+  at night, up to 59 dB, and weak by day.
+- **[A]:** these are distant stations. Their identities and stability are not established.
+- **Consequence:** a pilot tracker that follows the strongest line in the window switches stations at dusk. Hold each station
+  by frequency, and expect night-time co-channel interference on the UHF pilot class.
+
 ## Caveats
 
-- One epoch per channel (two for ch19/ch24). Pilots move by tens of Hz over weeks (ch22: 6–14 Hz in a month), so this is a
-  snapshot, not a stability.
+- ~~One epoch per channel (two for ch19/ch24).~~ ⚠ *Three epochs from 2026-10-31 (section above).* Pilots move by tens of
+  Hz over weeks (ch22: 6–14 Hz in a month), so a pair of epochs is a replication, not a stability.
 - Single site (FoB0), single antenna (the DB8e).
 - The X310 tune floor below 0.03 Hz is not characterised.
 - Data: gt `~/survey_x310/x310p_20261029/` and `~/survey_x310/x310p_2tune/` (narrowband 200 kS/s records, 0.1 s full-rate
