@@ -197,6 +197,16 @@ def gain_for_cycle(gain_cycle, cyc, default):
     return gain_cycle[cyc % len(gain_cycle)] if gain_cycle else default
 
 
+def raw_arms(gain_cycle, raw_every, raw_phase, ncyc=1000):
+    """How many of the first ncyc cycles keep raw at EACH gain arm (run-local count; a grid raw_phase is slot-based and
+    is checked live). A zero is the coprime-interleave trap: raw at one gain only, invisible in the totals."""
+    n = len(gain_cycle) if gain_cycle else 1
+    out = [0] * n
+    for c in range(ncyc):
+        if raw_phase is None and c % raw_every == 0: out[c % n] += 1
+    return out
+
+
 def selftest():
     fs, fc = 2.048e6, 519.0e6 + 0.5e6 - 0.0
     ch = 22; pil = atsc_edge_hz(ch) + PILOT_OFFSET_HZ; fc = pil + 0.5e6
@@ -225,6 +235,9 @@ def selftest():
     gc = [29.7, 19.7]; seq = [gain_for_cycle(gc, c, 99.0) for c in range(306)]
     assert seq[:4] == [29.7, 19.7, 29.7, 19.7] and seq.count(29.7) == seq.count(19.7) == 153, seq[:6]
     assert gain_for_cycle(None, 7, 29.7) == 29.7 and gain_for_cycle([14.4], 5, 0.0) == 14.4
+    # raw retention must cover EVERY gain arm: an even raw_every against a 2-arm --gains keeps raw at one gain only
+    assert 0 in raw_arms(gc, 2, None) and 0 in raw_arms(gc, 4, None) and 0 not in raw_arms(gc, 1, None) and 0 not in raw_arms(gc, 3, None)
+    assert raw_arms(None, 10, None) == [100]
     # a step-down on clip picks the next lower real tuner step
     assert step_down(29.7) == 28.0 and step_down(0.0) == 0.0
     # the plan has no duplicate tunes and every ATSC pilot is inside the span at -500 kHz
@@ -303,6 +316,11 @@ def main():
             kind = parts[4] if len(parts) > 4 else kind_from_label(lab)
             P.append((lab, f, d, keep, kind))
         assert len({x[1] for x in P}) == len(P), "duplicate tune frequencies in --tunes"
+    if a.gains and a.raw_phase is None:                  # BEFORE --dry and any hardware, so the refusal is testable off-host
+        gc0 = [float(v) for v in a.gains.split(",")]; ra = raw_arms(gc0, a.raw_every, None)
+        print(f"  raw kept per gain arm over 1000 cycles: {dict(zip(gc0, ra))}", flush=True)
+        if 0 in ra: sys.exit(f"!! --gains {gc0} with --raw-every {a.raw_every}: raw would be kept at ONE gain only "
+                             "(gcd > 1, the coprime-interleave trap) -- use an odd --raw-every or --raw-every 1")
     if a.dry:
         for i, (lab, f, d, k, kind) in enumerate(P): print(f"{i:3d} {lab:22s} {f/1e6:10.4f} MHz direct={d} keep={k} {kind}")
         print(len(P), "tunes"); return
@@ -324,7 +342,8 @@ def main():
     raw_bytes = 2 * a.nsamp
     floor_bytes = max(2_000_000_000, 50 * raw_bytes)              # derived: 50 raw captures, never under 2 GB
     gain_cycle = [float(v) for v in a.gains.split(",")] if a.gains else None
-    if gain_cycle: assert all(g >= 0 for g in gain_cycle) and len(gain_cycle) >= 1, gain_cycle
+    if gain_cycle:
+        assert all(g >= 0 for g in gain_cycle) and len(gain_cycle) >= 1, gain_cycle
     gains = {i: (gain_cycle[0] if gain_cycle else a.gain) for i in range(len(P))}
     meta = {"kind": "meta", "t": time.time(), "serial": a.serial, "index": idx, "ndev": ndev, "host": os.uname().nodename,
             "antenna_claim": a.antenna, "direct_branch": a.direct_branch, "rate_hz": a.rate, "nsamp": a.nsamp,
@@ -400,6 +419,7 @@ def main():
                             continue
                         if d != 0 or clip <= 1e-4 or gains[i] <= 0.0 or _try == 4: break   # keep the LAST capture even if it still clips
                         gains[i] = step_down(gains[i])                             # clipped: step DOWN and recapture now
+                    if g_cyc is not None and d == 0: rec["gain_stepped"] = bool(abs(r.gain - g_cyc) > 0.05)   # APPLIED != requested
                     rec.update({"fc_hz": float(r.freq), "rate_hz": float(r.rate), "direct": r.direct, "gain_db": r.gain,
                                 "xtal_hz": r.xtal_hz, "agc_commanded": 0, "gain_attempts": attempts,
                                 "opens_this_branch": opens.get(d), "reopens_this_branch": reopens.get(d, 0)})
