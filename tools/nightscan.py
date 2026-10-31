@@ -192,6 +192,11 @@ def roundtrip_exact(x):
     if np.abs(w - np.round(w)).max() > 1e-2: return False
     return np.array_equal(from_u8(to_u8(x)), x)
 
+def gain_for_cycle(gain_cycle, cyc, default):
+    """The requested tuner gain for cycle `cyc`: item cyc %% len of --gains, else the fixed --gain."""
+    return gain_cycle[cyc % len(gain_cycle)] if gain_cycle else default
+
+
 def selftest():
     fs, fc = 2.048e6, 519.0e6 + 0.5e6 - 0.0
     ch = 22; pil = atsc_edge_hz(ch) + PILOT_OFFSET_HZ; fc = pil + 0.5e6
@@ -216,6 +221,10 @@ def selftest():
     u = rng.integers(0, 256, 2 * 4096, dtype=np.uint8)
     xr = from_u8(u); assert np.array_equal(to_u8(xr), u), "u8 round trip not exact"
     assert roundtrip_exact(xr) and not roundtrip_exact(xr * 0.999), "roundtrip_exact must pass real samples and FAIL rescaled ones"
+    # --gains alternates by cycle and covers both arms equally over any even span; no --gains means the fixed gain
+    gc = [29.7, 19.7]; seq = [gain_for_cycle(gc, c, 99.0) for c in range(306)]
+    assert seq[:4] == [29.7, 19.7, 29.7, 19.7] and seq.count(29.7) == seq.count(19.7) == 153, seq[:6]
+    assert gain_for_cycle(None, 7, 29.7) == 29.7 and gain_for_cycle([14.4], 5, 0.0) == 14.4
     # a step-down on clip picks the next lower real tuner step
     assert step_down(29.7) == 28.0 and step_down(0.0) == 0.0
     # the plan has no duplicate tunes and every ATSC pilot is inside the span at -500 kHz
@@ -260,6 +269,9 @@ def main():
     ap.add_argument("--lf", type=float, default=None, help="LF tune in MHz on the direct branch (0.3 puts WWVB 60 kHz at -240 kHz); off by default")
     ap.add_argument("--tunes", default=None, help="REPLACE the built-in plan with an explicit list 'label@MHz[@direct[@keep]]', comma-separated, e.g. 'ATIS ORD@135.4,ATIS MDW@132.75@0@1' -- for a targeted campaign such as the airband voice-weather survey")
     ap.add_argument("--gain", type=float, default=29.7)
+    ap.add_argument("--gains", default=None, help="ALTERNATE the tuner gain by cycle: comma list, cycle n uses item n %% len for every "
+                    "tuner-mode tune (e.g. '29.7,19.7' for a gain-step A/B interleaved through the night). Overrides --gain. "
+                    "The readback is librtlsdr's cached echo, so verify the step FROM THE DATA (rms)")
     ap.add_argument("--rate", type=float, default=2.048e6)
     ap.add_argument("--nsamp", type=int, default=1 << 20)
     ap.add_argument("--period", type=float, default=240.0, help="seconds between cycle STARTS")
@@ -311,10 +323,12 @@ def main():
         t_until = calendar.timegm(time.strptime(a.until, "%Y-%m-%dT%H:%M"))     # the string is UTC; mktime would apply local DST
     raw_bytes = 2 * a.nsamp
     floor_bytes = max(2_000_000_000, 50 * raw_bytes)              # derived: 50 raw captures, never under 2 GB
-    gains = {i: a.gain for i in range(len(P))}
+    gain_cycle = [float(v) for v in a.gains.split(",")] if a.gains else None
+    if gain_cycle: assert all(g >= 0 for g in gain_cycle) and len(gain_cycle) >= 1, gain_cycle
+    gains = {i: (gain_cycle[0] if gain_cycle else a.gain) for i in range(len(P))}
     meta = {"kind": "meta", "t": time.time(), "serial": a.serial, "index": idx, "ndev": ndev, "host": os.uname().nodename,
             "antenna_claim": a.antenna, "direct_branch": a.direct_branch, "rate_hz": a.rate, "nsamp": a.nsamp,
-            "gain_req": a.gain, "period_s": a.period, "raw_every": a.raw_every, "until": a.until, "stopfile": stopfile,
+            "gain_req": a.gain, "gain_cycle": gain_cycle, "period_s": a.period, "raw_every": a.raw_every, "until": a.until, "stopfile": stopfile,
             "floor_bytes": floor_bytes, "note": a.note, "reference": "NONE -- no comb, no PPS in the RF; frequencies are the dongle TCXO + DDC grid",
             "pins_before": read_pins(), "phc_clock_name": read_phc_identity(), "soc_temp_c_start": read_soc_temp_c(),
             "adj_log": a.adj_log, "adj_ppb_start": read_adj_ppb(a.adj_log),
@@ -344,9 +358,12 @@ def main():
             slot = int(round(time.time() / a.period))           # UTC grid slot of this cycle's start
             t_next = t0 + a.period * (int((time.time() - t0) // a.period) + 1)
             psds = {}
+            g_cyc = gain_for_cycle(gain_cycle, cyc, None)
+            if gain_cycle:                                     # each cycle STARTS at its arm's gain (a clip step-down is per cycle)
+                for i in gains: gains[i] = g_cyc
             for i, (lab, f, d, keep, kind) in enumerate(P):
                 if stop["flag"] or os.path.exists(stopfile): break
-                rec = {"kind": "cap", "cyc": cyc, "i": i, "label": lab, "t": time.time(), "kind_tag": kind}
+                rec = {"kind": "cap", "cyc": cyc, "i": i, "label": lab, "t": time.time(), "kind_tag": kind, "gain_req_cycle": g_cyc}
                 r = None
                 try:
                     # ONE OPEN PER BRANCH PER CYCLE (rtldirect.retune, Caleb 2026-09-29): the dongles wedged after
@@ -420,7 +437,7 @@ def main():
             if psds:
                 np.savez(os.path.join(a.out, f"psd_c{cyc:04d}.npz"), fc=np.array([P[int(k)][1] for k in psds]), idx=np.array([int(k) for k in psds]),
                          db=np.stack([psds[k] for k in psds]))
-            fh.write(json.dumps({"kind": "cycle", "cyc": cyc, "t": time.time(), "soc_temp_c": read_soc_temp_c(),
+            fh.write(json.dumps({"kind": "cycle", "cyc": cyc, "t": time.time(), "gain_req_cycle": g_cyc, "soc_temp_c": read_soc_temp_c(),
                                  "adj_ppb": read_adj_ppb(a.adj_log), "tunes_ok": len(psds)}) + "\n"); fh.flush()
             print(f"  cycle {cyc} done at {time.strftime('%H:%M:%SZ', time.gmtime())}: {len(psds)}/{len(P)} tunes, SoC {read_soc_temp_c()} C", flush=True)
             cyc += 1
