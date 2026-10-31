@@ -33,7 +33,7 @@ with no power at the levels it met, and a steady line on an assigned channel tha
 > - On their predicted clusters, GYY read **FM-like** (Z3 −5.1 against an AM expectation of 31.6) and MDW **undetermined**.
 >   Both primary predictions FAILED.
 > - ARR's NOT-AM held. JOT is undetermined there under a pre-read amendment.
-> - Post hoc, GYY's carrier carries strong **voice-correlated** modulation (12.5σ) that this page's Re-only statistic cannot
+> - Post hoc, GYY's carrier carries strong **voice-correlated** modulation (abs(Z) 12.5 in null units) that this page's Re-only statistic cannot
 >   see: its AM/PM mix rotates over the night. Origin (transmitter or our front end) open.
 > - So everything below that reads GYY and MDW as ATIS AM carriers is superseded. MDW is undetermined on both nights.
 

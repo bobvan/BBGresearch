@@ -96,10 +96,17 @@ Same members, Re and Im accumulated separately, with S from the pooled Re/Im mis
 | GYY q4 (~10:30–13:00Z) | 69 | −7.39 | −7.42 | 10.5 | −67.4° | 2.4 | −1.14 / +1.34 |
 | JOT, same captures (a steady line with no modulation) | 306 | +0.27 | +2.05 | 2.1 | — | — | +0.74 / −1.49 |
 
-- **GYY's dominant line carries strong voice-correlated modulation:** abs(Z) 12.5 against a null within ±1.4. Its phase rotates
-  from almost pure AM (β/m 0.1) at dusk to PM-dominated (β/m 2.4) by morning.
-- **GYY's line drifts about 60 Hz overnight:** −695 → −634 → −682 Hz, tight to 2–7 Hz within each ~75-minute block. MDW, ARR and
-  JOT on the same receiver hold within 2–3 Hz, so this is the transmitter's frequency, not BBG1's.
+- **GYY's dominant line carries strong voice-correlated modulation:** abs(Z) = 12.5 in null units, against a null within ±1.4.
+  abs(Z) of two null-normalised components is Rayleigh under the null, so p ≈ exp(−12.5²/2) ≈ 1e−34. Its phase rotates
+  from almost pure AM (β/m 0.1) late in the evening (q1 is 21:46–00:20 CDT) to PM-dominated (β/m 2.4) by morning.
+- **GYY's line moves about 60 Hz overnight** (−695 → −634 → −702 Hz, tight to 2–7 Hz within each ~75-minute block), and **most
+  of that is a term of BBG1's 120.3 MHz TUNE, not the transmitter** (corrected before merge, from Caleb's review):
+  - JOT, on the same tune and in the same captures, tracks it with correlation **+0.97** (−2884 → −2844 → −2883 Hz, ~40 Hz).
+  - Channels on other tunes (MDW, ARR, ORD) hold to 2–3 Hz sd. That bounds any change in BBG1's frequency SCALE at ≲ 0.02 ppm
+    (1 ppm is 120 Hz here), but it cannot clear a tune-specific receiver term.
+  - So ~40 Hz is common to the tune, and at most ~20 Hz may be GYY's own.
+  - This bears on the frequency only. JOT in the same captures shows no voice-correlated modulation, so the tune term does not
+    produce the Im-q signal.
 - **The ch22 pilot is not a usable PM control.** The 8VSB data around it makes its sidebands coherent (Z_re +821).
 
 **Origin: transmitter or our receiver — OPEN.** AM→PM conversion in a compressing front end acts on the received voice itself,
@@ -132,7 +139,8 @@ so it gives the identical signature.
 ## What the survey paper can say (§5.4)
 
 - On BBG1 with a VHF dipole, over two pre-registered nights, no airport ATIS/AWOS channel gave a registered AM detection.
-- Post hoc, GYY's carrier carries strong voice-correlated modulation (12.5σ) whose AM/PM mix rotates overnight, origin open.
+- Post hoc, GYY's carrier carries strong voice-correlated modulation (abs(Z) = 12.5 in null units, Rayleigh p ≈ 1e−34) whose
+  AM/PM mix rotates overnight, origin open.
 - So the class's "continuous AM carrier" premise is **not established** by our data. The carriers that sit on these assignments
   are either not voice AM (ARR), undetermined (JOT, MDW, ORD and the rest), or modulated in a way an AM-only test misses (GYY).
 - State the power and the statistic beside every verdict.
