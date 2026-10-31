@@ -1,4 +1,4 @@
-# Airport ATIS/AWOS carriers: two pre-registered nights on BBG1, not observed; GYY and MDW AM post hoc (2026-10-29)
+# Airport ATIS/AWOS carriers: two pre-registered nights on BBG1, not observed; GYY and MDW AM post hoc — NOT CONFIRMED 10-31 (2026-10-29)
 
 **Survey (measuring agent).** Confidence: **measured** for the registered verdicts and the levels; the GYY/MDW reading is
 **post hoc** and marked so. This tests the plan's claim (`docs/design/airband-voice-weather-survey-plan.md`) that the eleven
@@ -27,6 +27,15 @@ with no power at the levels it met, and a steady line on an assigned channel tha
 >    unit-RMS voice, which gives m²/2 per sideband (−47.8 dBc per 1 Hz). A noise-like sideband also gains the Hann ENBW
 >    (+1.8 dB) relative to a line's peak bin. So the requirement is ≈ −46 dBc per bin, i.e. **a carrier of ≳ +46–49 dB, not
 >    +54**. That is still far above the 18–32 dB met, so the conclusion stands.
+
+> ⚠ **AMENDED 2026-10-31 — the post-hoc GYY/MDW reading is NOT CONFIRMED.** A confirmatory night (BBG1, the same dipole, the same
+> tunes, 306 cycles) ran under a rule frozen before its data was read: `2026-10-31-airband-confirmatory-night-gyy-mdw-not-confirmed.md`.
+> - On their predicted clusters, GYY read **FM-like** (Z3 −5.1 against an AM expectation of 31.6) and MDW **undetermined**.
+>   Both primary predictions FAILED.
+> - ARR's NOT-AM held. JOT is undetermined there under a pre-read amendment.
+> - Post hoc, GYY's carrier carries strong **voice-correlated** modulation (abs(Z) 12.5 in null units) that this page's Re-only statistic cannot
+>   see: its AM/PM mix rotates over the night. Origin (transmitter or our front end) open.
+> - So everything below that reads GYY and MDW as ATIS AM carriers is superseded. MDW is undetermined on both nights.
 
 ## Conditions
 
@@ -128,12 +137,14 @@ m ≥ 0.3; ORD is UNDETERMINED (below the floor); see amendments 2–4.*
 ## What the survey paper can say (§5.4)
 
 - Under a pre-registered test, ATIS/AWOS was not observed on either antenna.
-- Post hoc, on a VHF dipole, two of eleven channels (GYY, MDW) show AM carriers present in 100 % of 4-minute cycles, at about
-  −5 and −1 ppm (Z ≈ 3.6–4.0σ / 3.0–3.35σ in honest noise units; a fresh night is needed for [M]).
+- ~~Post hoc, on a VHF dipole, two of eleven channels (GYY, MDW) show AM carriers present in 100 % of 4-minute cycles, at about
+  −5 and −1 ppm (Z ≈ 3.6–4.0σ / 3.0–3.35σ in honest noise units; a fresh night is needed for [M]).~~ ⚠ *NOT CONFIRMED by the
+  10-31 confirmatory night; see the 2026-10-31 amendment at the top.*
 - Steady lines at two other assignments (JOT, ARR) are not the service: not voice-AM at m ≥ 0.3 (amended 2026-10-30; ORD,
   the third, sits below the ≈ +26 dB power floor and is undetermined).
-- The class's "continuous, ~100 %" availability is supported for those two channels only, and state the test's power beside it.
+- ~~The class's "continuous, ~100 %" availability is supported for those two channels only~~ ⚠ *(10-31: not established for
+  any channel)*. State the test's power beside it.
 
-**Data.** Raw IQ stays on TimeHat: `~/survey_airband/20261029` (1.5 GB) and `~/survey_airband/20261029-dipole` (7.1 GB).
-Disposal is Bob's call. Per-channel JSON and the working notes are in the survey notes. This page carries no transmitter site,
+**Data.** TimeHat `~/survey_airband/20261029` and `~/survey_airband/20261029-dipole`. On 2026-10-31 Bob approved keeping a
+**1-in-25 raw sample** (16 and 40 captures; sha256 manifest `RAW_SAMPLE_KEPT.sha256` beside each); the rest of the raw was deleted. Per-channel JSON and the working notes are in the survey notes. This page carries no transmitter site,
 bearing or range.
