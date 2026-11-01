@@ -761,6 +761,14 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
                lines in the gap). The ~80 s of post-pull rows tracked the PHC normally (−18 to +10 ns), so SDP0's edges
                still reached EXTINT after the pin-8 conductor came off. The record reads "stops ~80 s after the pin-8
                conductor is removed; mechanism open". Bob has been asked whether the harness was handled at ~22:32Z.
+               *Later evidence (the lead, NewHat, 2026-10-31/11-01) [M]:*
+               - EXTINT phase sat at **exactly +10.000 ms for 12 h** (03Z–15Z 10-31) while the PHC drifted 13.6 ms. Since
+                 then it has wandered ±7 ms off the network arms. fall − rise reads 490–500 ms.
+               - An edge held to the GPS second while our PHC moves is **not SDP0's**: TM2 was timestamping a
+                 receiver-locked edge at +10 ms, TP1's width. So the F9T's EXTINT is still not reliably clocked by our
+                 pulse on this wiring.
+               - That fits the level-margin mechanism (SDP0's HIGH below Vih, with TP1's edge coupling in) [D], and makes
+                 the visit's pin-7 DMM reading and SDP0 isolation the deciding fix.
                *Corrected (the lead):* "+2 per frame" was the last three frames only. The count deltas are mixed in
                both windows: pre-pull (22:25–22:31Z) 185 × 1 and 174 × 2; post-pull 48 × 1 and 31 × 2. That is 51 %
                vs 60 % singles, ~1.6σ on 80 samples [D], so indistinguishable. **Every frame in both windows is in the
