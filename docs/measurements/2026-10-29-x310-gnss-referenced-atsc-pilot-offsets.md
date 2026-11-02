@@ -134,11 +134,43 @@ same offset on all three epochs (dB over the local median at 0.5 Hz):
 - **Consequence:** a pilot tracker that follows the strongest line in the window switches stations at dusk. Hold each station
   by frequency, and expect night-time co-channel interference on the UHF pilot class.
 
+## Overnight series (2026-11-01): the DX hypothesis is only PARTLY supported
+
+**Conditions.**
+- Captures: the same script and settings; the lead ran nine slots, 03:07Z to 15:07Z 11-01, each 23/23 clean.
+- Registration: a prediction registered at 02:20:27Z, before the first slot, scores the **seven pre-dawn slots** (03:07–12:07Z;
+  local sunrise ≈ 12:22Z). The two dawn slots, 13:37 and 15:07Z, are unregistered.
+- Method: as for the day test, each line refined at its offset (±10 Hz search); level in dB over the local median at 0.5 Hz;
+  absolute power for the hold checks.
+
+| prediction | result | verdict |
+|---|---|---|
+| DX line ≥ 40 dB in ≥ 5 of 7 slots | ch36 7/7; ch14 4/7; ch29 3/7; ch15 0/7 | ch36 PASS, ch15 FAIL, ch14 and ch29 neither |
+| DX line ≥ its day level + 6 dB | ch36 7/7; ch14 7/7; ch29 2/7; ch15 0/7 | split |
+| locals within 3 dB of their day absolute power in ≥ 6 of 7 | ch30 +86 Hz: 7/7; ch29 pilot: 5/7 | ch30 PASS; ch29 FAIL (in two slots the ±10 Hz search caught a line at −31 Hz, not the pilot) |
+| ch36's pilot anti-correlated with its DX line | Spearman ρ −0.11 | sign passes, but ρ ≈ 0 is NO evidence for the co-channel mechanism |
+| frequency: ch30's pilot moves < 1 Hz; DX lines hold ≤ 0.5 Hz where ≥ 40 dB | ch30 0.27 Hz; DX lines 0.03–0.07 Hz | PASS |
+
+**Readings.**
+- ch36's second line behaves as a night-time line: 47.5–58.0 dB all night, and down to 40.0 dB by 15:07Z. ch14's stays above its
+  day level all night.
+- ch29's is not a clean night line: 31–51 dB through the night and 46–48 dB at dawn.
+- ch15's, at 49.8 dB on the 10-31 night, sat at 18–28 dB all of this night.
+- So **[M]**: second co-channel carriers are real on these four slots, and their level varies by tens of dB **from hour to hour
+  and night to night**. "Strong at night, weak by day" holds for ch36, partly for ch14, and not as a rule.
+- **[A], PARTLY supported:** these are distant stations.
+- **[M] At high SNR the second carriers are frequency-stable to ≤ 0.07 Hz over 9 h.** That replaces the 10-31 low-SNR 0.4–3.2 Hz
+  sub-prediction failure as a characterisation of the carriers themselves.
+- ch30's pilot reads −66.08 to −66.35 Hz overnight, after −65.77 at 17:07Z 10-31 and −62.87 on 10-29. It is still drifting,
+  more slowly.
+- ch36's 10-31 pilot dip remains unexplained (ρ ≈ 0 against its DX line).
+
 ## Caveats
 
 - ~~One epoch per channel (two for ch19/ch24).~~ ⚠ *Three epochs from 2026-10-31 (section above).* Pilots move by tens of
   Hz over weeks (ch22: 6–14 Hz in a month), so a pair of epochs is a replication, not a stability.
 - Single site (FoB0), single antenna (the DB8e).
 - The X310 tune floor below 0.03 Hz is not characterised.
-- Data: gt `~/survey_x310/x310p_20261029/` and `~/survey_x310/x310p_2tune/` (narrowband 200 kS/s records, 0.1 s full-rate
+- Data: gt `~/survey_x310/x310p_20261029/`, `x310p_2tune/`, `x310p_20261031rep*/`, `x310p_20261031day/` and the nine
+  `x310p_20261101_HHMM/` slots (narrowband 200 kS/s records, 0.1 s full-rate
   slices, JSON sidecars).

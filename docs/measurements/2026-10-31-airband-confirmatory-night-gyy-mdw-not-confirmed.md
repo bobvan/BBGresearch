@@ -7,6 +7,11 @@ confirmed.** A follow-up statistic found something the registered one could not 
 strong voice-correlated modulation whose phase rotates from AM to PM-dominated over the night. Whether the rotation comes from
 the transmitter or our receiver is open.
 
+> ⚠ **UPDATED 2026-11-01:** the post-hoc GYY reading below is now **MEASURED** under a rule frozen before its night, with a
+> rotation-invariant statistic (`2026-11-01-airband-v4-gyy-voice-carrier-observed-gain-step.md`; p ≈ 2e−102). A gain step
+> there finds most of GYY's PM gain-invariant (≈ 0.4–0.5 of β/m), with a small resolved receiver-sign term. The origin is still
+> open. This page's registered verdicts are unchanged.
+
 ## Conditions
 
 | | |
