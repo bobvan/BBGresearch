@@ -266,6 +266,7 @@ DEFAULT_POLICY = {
     # are ADOPTED (re-acquired by the bands above) instead of held for an operator.  0 = the old behaviour, hold forever.
     # MUST stay well above the longest run of the F9T's +100 ms strays: MEASURED 8 in a row on NewHat (10-07/08 log).
     "jump_override_n": 30,
+    "extint_shape_gate": False,                   # EXTINT pulse-shape gate (2026-11-02): enable PER HOST after its dense log shows >= 99 % clean
     "steer_in": ["ACQUIRING", "LOCKED"],            # modes in which EXTINT drives the PHC
     "holdover_after_s": HOLDOVER_AFTER_S,
     "recover_consistent_n": RECOVER_CONSISTENT_N,
@@ -2451,9 +2452,12 @@ def _shape_cols(shp):
 
 
 def shape_gate(raw, ok, steering, policy):
-    """Apply the shape gate to one sample: returns (ok, info).  Off by policy extint_shape_gate=false.  Every reject is
+    """Apply the shape gate to one sample: returns (ok, info).  OFF BY DEFAULT, enabled per host by policy
+    extint_shape_gate=true (Caleb's review): every threshold here was measured on two receivers (NewHat's F9T, +500 ms;
+    MadHat's X20P, -500 ms, 86,403/86,407 clean over 24 h), and a host whose TM2 reports the edge pair differently would have
+    EVERY sample squelched and a healthy LOCKED clock dropped to HOLDOVER on deploy -- so a new host inherits nothing silently.  Every reject is
     counted and the first / every 1000th logged; (class, d, dexp, base source) goes into the dense log on every sample."""
-    if not ok or raw is None or len(raw) < 5 or not (policy or {}).get("extint_shape_gate", True):
+    if not ok or raw is None or len(raw) < 5 or not (policy or {}).get("extint_shape_gate", False):
         return ok, None
     base, src = shape_baseline(steering)
     tol = SHAPE_TOL_NS if src == "locked-median" else SHAPE_TOL_HOLD_NS
@@ -4574,21 +4578,23 @@ def _selftest_shape_gate():
             def hold_freq(): return base
     saved = (collections.deque(SHAPE["lockhist"], maxlen=900), SHAPE["n"], SHAPE["n_reject"], SHAPE["n_glitch"])
     try:
-        SHAPE["lockhist"].clear()
+        SHAPE["lockhist"].clear(); ON = {"extint_shape_gate": True}
+        assert shape_gate((0, 0, 0, 0, 489_900_000), True, _St, {}) == (True, None), "OFF by default: a new host inherits nothing"
+        assert DEFAULT_POLICY.get("extint_shape_gate") is False
         assert shape_baseline(_St)[1] == "hold"
-        ok, info = shape_gate((0, 0, 0, 0, None), True, _St, {}); assert ok is False and info["class"] == "unknown"
+        ok, info = shape_gate((0, 0, 0, 0, None), True, _St, ON); assert ok is False and info["class"] == "unknown"
         class _StOff(_St):                                   # hold 3 ppm off, no LOCKED history: honest must still pass
             class servo:
                 @staticmethod
                 def hold_freq(): return base + 3000.0
-        ok, info = shape_gate((0, 0, 0, 0, 500_000_000), True, _StOff, {}); assert ok is True and info["base_src"] == "hold/20us", info
-        ok, info = shape_gate((0, 0, 0, 0, 489_900_000), True, _StOff, {}); assert ok is False
+        ok, info = shape_gate((0, 0, 0, 0, 500_000_000), True, _StOff, ON); assert ok is True and info["base_src"] == "hold/20us", info
+        ok, info = shape_gate((0, 0, 0, 0, 489_900_000), True, _StOff, ON); assert ok is False
         SHAPE["lockhist"].extend([base] * 60); assert shape_baseline(_St) == (base, "locked-median")
-        ok, info = shape_gate((0, 0, 0, 0, 489_900_000), True, _St, {}); assert ok is False and info["class"] == "reject"
-        ok, info = shape_gate((0, 0, 0, 0, 500_000_000), True, _St, {}); assert ok is True and info["class"] == "clean"
-        ok, info = shape_gate((0, 0, 0, 0, -8), True, _St, {}); assert ok is True and info["class"] == "glitch"
+        ok, info = shape_gate((0, 0, 0, 0, 489_900_000), True, _St, ON); assert ok is False and info["class"] == "reject"
+        ok, info = shape_gate((0, 0, 0, 0, 500_000_000), True, _St, ON); assert ok is True and info["class"] == "clean"
+        ok, info = shape_gate((0, 0, 0, 0, -8), True, _St, ON); assert ok is True and info["class"] == "glitch"
         ok, info = shape_gate((0, 0, 0, 0, 489_900_000), True, _St, {"extint_shape_gate": False}); assert ok is True and info is None
-        ok, info = shape_gate((0, 0, 0, 0, 489_900_000), False, _St, {}); assert ok is False and info is None
+        ok, info = shape_gate((0, 0, 0, 0, 489_900_000), False, _St, ON); assert ok is False and info is None
     finally:
         SHAPE["lockhist"].clear(); SHAPE["lockhist"].extend(saved[0]); SHAPE["n"], SHAPE["n_reject"], SHAPE["n_glitch"] = saved[1:]
     print("  SG. EXTINT pulse-shape gate: our pulse passes at +-500 ms, glitched seconds go to the glitch path, a 100 ppm slewed "
