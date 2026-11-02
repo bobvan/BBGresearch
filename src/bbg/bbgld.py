@@ -2403,7 +2403,10 @@ GLITCH_ALPHA = 1.0 / 600     # per-sample weight of the per-class mean phases th
 
 
 PULSE_HALF_NS = 500e6          # SDP0 is our 1 Hz PEROUT, and the i210 forces 50 % duty: each half-period is 500 ms
-SHAPE_TOL_NS = 1000.0          # clean = within 1 us of a half-period, after the commanded-rate stretch
+SHAPE_TOL_NS = 1000.0          # clean = within 1 us of a half-period, after the commanded-rate stretch (LOCKED-median base)
+SHAPE_TOL_HOLD_NS = 20000.0    # ... 20 us when the base is only the servo HOLD (Caleb's review): a hold ~2 ppm off would put
+                               # EVERY honest edge outside 1 us, EXTINT could never return, lockhist never refill -- a
+                               # self-sealing holdover.  Sized from NewHat's log: the nearest +10 ms stray sits 1,292 us out
 SHAPE = {"lockhist": collections.deque(maxlen=900), "n": 0, "n_reject": 0, "n_glitch": 0, "last": None}
 
 
@@ -2417,7 +2420,7 @@ def shape_baseline(steering):
     return (float(hf()), "hold") if hf is not None else (None, "none")
 
 
-def pulse_shape_class(fmr_ns, applied_ppb, base_ppb):
+def pulse_shape_class(fmr_ns, applied_ppb, base_ppb, tol_ns=SHAPE_TOL_NS):
     """Classify one TIM-TM2 edge pair by OUR pulse's shape (Caleb, 2026-11-02; measured on NewHat's dense log: 0 of 36,701
     +10 ms strays and 1 of 648 post-step strays pass, against 99.65 % of 197,011 honest samples).  Returns
     (class, d_ns, dexp_ns, sign): 'clean' | 'glitch' | 'reject' | 'unknown'.
@@ -2426,13 +2429,17 @@ def pulse_shape_class(fmr_ns, applied_ppb, base_ppb):
         the live NewHat field) or the one before it (-500, extint_glitch's docstring) -- and BOTH half-periods shrink by the
         same 500 ms x y under a rate offset y, so dexp = -0.5 ns per ppb of (applied - base) applies to the MAGNITUDE and
         the sign is logged, never used (a sign factor would put a slewed -500 sample 2 dexp off: ~100 us at 100 ppm);
-      * reject: anything else -- not our pulse.  A rejected sample is SQUELCHED, never gated: it cannot join a pending run."""
+      * reject: anything else -- not our pulse.  A rejected sample is SQUELCHED, never gated: it cannot join a pending run;
+      * unknown: no falling field.  Never seen on NewHat (0 of 238,552 samples, honest or stray), so shape_gate REJECTS it
+        while the gate is on -- a stray regime that drops the falling edge must not walk through (Caleb).
+    dexp uses the applied rate at PROCESSING time, not the rate over the measured half-period, so the one edge straddling a
+    slew START or END can read Delta-rate x 0.5 s off and be rejected: expected, harmless, one per transition -- don't chase it."""
     if fmr_ns is None: return "unknown", None, None, 0
     f = float(fmr_ns)
     if -24 <= f <= 0: return "glitch", f, 0.0, -1
     dexp = 0.0 if applied_ppb is None or base_ppb is None else -0.5 * (float(applied_ppb) - float(base_ppb))
     d = abs(f) - (PULSE_HALF_NS + dexp)
-    return ("clean" if abs(d) <= SHAPE_TOL_NS else "reject"), d, dexp, (1 if f > 0 else -1)
+    return ("clean" if abs(d) <= tol_ns else "reject"), d, dexp, (1 if f > 0 else -1)
 
 
 def _shape_cols(shp):
@@ -2449,14 +2456,16 @@ def shape_gate(raw, ok, steering, policy):
     if not ok or raw is None or len(raw) < 5 or not (policy or {}).get("extint_shape_gate", True):
         return ok, None
     base, src = shape_baseline(steering)
-    cls, d, dexp, sg = pulse_shape_class(raw[4], getattr(steering, "applied", None), base)
-    SHAPE["n"] += 1; info = {"class": cls, "d_ns": d, "dexp_ns": dexp, "sign": sg, "base_src": src}; SHAPE["last"] = info
+    tol = SHAPE_TOL_NS if src == "locked-median" else SHAPE_TOL_HOLD_NS
+    cls, d, dexp, sg = pulse_shape_class(raw[4], getattr(steering, "applied", None), base, tol)
+    SHAPE["n"] += 1; info = {"class": cls, "d_ns": d, "dexp_ns": dexp, "sign": sg, "base_src": f"{src}/{tol / 1e3:.0f}us"}; SHAPE["last"] = info
     if cls == "glitch": SHAPE["n_glitch"] += 1
-    if cls == "reject":
+    if cls in ("reject", "unknown"):
         SHAPE["n_reject"] += 1; n = SHAPE["n_reject"]
         if n in (1, 10, 100) or n % 1000 == 0:
-            log(f"EXTINT shape gate: sample REJECTED (#{n}) -- fall-rise {float(raw[4]) / 1e6:+.6f} ms is not our pulse "
-                f"(d {d:+.0f} ns vs expected stretch {dexp:+.0f} ns, base {src}); squelched, never gated")
+            what = "has NO falling field" if cls == "unknown" else (f"fall-rise {float(raw[4]) / 1e6:+.6f} ms is not our pulse "
+                                                                   f"(d {d:+.0f} ns vs expected stretch {dexp:+.0f} ns)")
+            log(f"EXTINT shape gate: sample REJECTED (#{n}) -- {what}, base {src}, tol {tol / 1e3:.0f} us; squelched, never gated")
         return False, info
     return ok, info
 
@@ -4553,6 +4562,11 @@ def _selftest_shape_gate():
     for f in (489_900_000, 499_200_000, 10_000_000, -24_000, 250_000_000):
         assert pulse_shape_class(f, base, base)[0] == "reject", f
     assert pulse_shape_class(None, base, base)[0] == "unknown"
+    off = base + 3000.0                                    # a HOLD 3 ppm off: honest edges sit 1.5 us out
+    assert pulse_shape_class(500_000_000, base, off)[0] == "reject", "at 1 us a 3 ppm-off hold rejects honest edges"
+    assert pulse_shape_class(500_000_000, base, off, SHAPE_TOL_HOLD_NS)[0] == "clean", "the hold tolerance must admit them"
+    assert pulse_shape_class(489_900_000, base, off, SHAPE_TOL_HOLD_NS)[0] == "reject", "and still reject a stray"
+    assert pulse_shape_class(500_000_000 + 1_291_700, base, base, SHAPE_TOL_HOLD_NS)[0] == "reject", "nearest measured stray"
     class _St:
         applied = base
         class servo:
@@ -4562,6 +4576,13 @@ def _selftest_shape_gate():
     try:
         SHAPE["lockhist"].clear()
         assert shape_baseline(_St)[1] == "hold"
+        ok, info = shape_gate((0, 0, 0, 0, None), True, _St, {}); assert ok is False and info["class"] == "unknown"
+        class _StOff(_St):                                   # hold 3 ppm off, no LOCKED history: honest must still pass
+            class servo:
+                @staticmethod
+                def hold_freq(): return base + 3000.0
+        ok, info = shape_gate((0, 0, 0, 0, 500_000_000), True, _StOff, {}); assert ok is True and info["base_src"] == "hold/20us", info
+        ok, info = shape_gate((0, 0, 0, 0, 489_900_000), True, _StOff, {}); assert ok is False
         SHAPE["lockhist"].extend([base] * 60); assert shape_baseline(_St) == (base, "locked-median")
         ok, info = shape_gate((0, 0, 0, 0, 489_900_000), True, _St, {}); assert ok is False and info["class"] == "reject"
         ok, info = shape_gate((0, 0, 0, 0, 500_000_000), True, _St, {}); assert ok is True and info["class"] == "clean"
@@ -4571,7 +4592,7 @@ def _selftest_shape_gate():
     finally:
         SHAPE["lockhist"].clear(); SHAPE["lockhist"].extend(saved[0]); SHAPE["n"], SHAPE["n_reject"], SHAPE["n_glitch"] = saved[1:]
     print("  SG. EXTINT pulse-shape gate: our pulse passes at +-500 ms, glitched seconds go to the glitch path, a 100 ppm slewed "
-          "sample passes at BOTH signs (magnitude stretch), strays rejected and squelched; policy off passes all   PASS")
+          "sample passes at BOTH signs (magnitude stretch), strays and no-falling-field rejected; a 3 ppm-off HOLD base still admits honest edges (20 us)   PASS")
 
 
 def _selftest():
