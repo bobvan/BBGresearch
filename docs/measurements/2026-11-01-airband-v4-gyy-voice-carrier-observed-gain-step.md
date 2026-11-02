@@ -86,7 +86,11 @@ gain we changed. The upstream front end is not excluded.
   - The split depends on how a receiver term scales with drive, which is not known:
     - if it scales with amplitude (×2.54): receiver 0.31 / 0.12, gain-invariant **0.40**;
     - if it scales with power (×6.46): receiver 0.22 / 0.03, gain-invariant **0.49**.
-  - So for any receiver term that grows with drive, **≈ 0.4–0.5 of β/m is gain-invariant: most of it, origin unidentified.**
+  - So, **for a receiver term growing at least as fast as amplitude** (the usual compression regime, amplitude to power), and
+    of the same sign as the total (which the data's sign, lower gain nearer AM, supports), **0.40–0.49 of β/m is
+    gain-invariant**: most of it, origin unidentified.
+  - A slower-growing term leaves less: ∝ amplitude^0.5 (×1.59) gives receiver 0.51 / 0.32 and gain-invariant only **0.21**.
+    A saturating term leaves less still (Caleb).
 - **The night-to-night change is not our gain.** β/m 1.5 → 0.6 is far larger than this gain term.
 - **Load covariate (no verdict):** the Spearman correlation of block half-angle with FM-load rms is +0.27 (A) and +0.30 (B). Weak.
 - **What this night cannot do: localise anything inside the R820T.** A gain-code step moves LNA, mixer and IF-VGA together.
@@ -96,6 +100,11 @@ gain we changed. The upstream front end is not excluded.
    the same antenna. This is the only test of the gain-invariant 0.4–0.5: transmitter vs an LNA input loaded by out-of-band FM.
 2. **A split gain step.** Step only the IF-VGA, then only the LNA, with the other stages fixed. That localises the gain-dependent
    0.19.
+   - ⚠ **Not available with TimeHat's library (MEASURED 2026-11-02).** Debian's osmocom librtlsdr 2.0.1 exports
+     `rtlsdr_set_tuner_if_gain` but not rtl-sdr-blog's `rtlsdr_set_tuner_gain_ext`.
+   - On BBG1 the call returned 0 for every stage and value. The data showed one ~9.6 dB rms drop on the second call, then no
+     response to stage or value. It is a state change, not a settable stage gain.
+   - So this route needs a different library on the host.
 
 ## Pitfalls this page records
 
