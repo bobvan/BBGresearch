@@ -2402,10 +2402,70 @@ GLITCH_DELTA0_NS = 16.3      # MEASURED NewHat 2026-10-10: glitched seconds read
 GLITCH_ALPHA = 1.0 / 600     # per-sample weight of the per-class mean phases the delay is LEARNED from
 
 
+PULSE_HALF_NS = 500e6          # SDP0 is our 1 Hz PEROUT, and the i210 forces 50 % duty: each half-period is 500 ms
+SHAPE_TOL_NS = 1000.0          # clean = within 1 us of a half-period, after the commanded-rate stretch
+SHAPE = {"lockhist": collections.deque(maxlen=900), "n": 0, "n_reject": 0, "n_glitch": 0, "last": None}
+
+
+def shape_baseline(steering):
+    """The PHC frequency that leaves it at zero rate against GNSS: the median APPLIED frequency over recent accepted,
+    non-slewing LOCKED samples (Caleb, 11-02) -- never the held value alone, which on NewHat was learned on bogus EXTINT and
+    sat 0.3-1.1 ppm off (half the 1 us window).  Falls back to the servo's hold, and says which it used."""
+    h = SHAPE["lockhist"]
+    if len(h) >= 60: return _med(list(h)), "locked-median"
+    hf = getattr(getattr(steering, "servo", None), "hold_freq", None)
+    return (float(hf()), "hold") if hf is not None else (None, "none")
+
+
+def pulse_shape_class(fmr_ns, applied_ppb, base_ppb):
+    """Classify one TIM-TM2 edge pair by OUR pulse's shape (Caleb, 2026-11-02; measured on NewHat's dense log: 0 of 36,701
+    +10 ms strays and 1 of 648 post-step strays pass, against 99.65 % of 197,011 honest samples).  Returns
+    (class, d_ns, dexp_ns, sign): 'clean' | 'glitch' | 'reject' | 'unknown'.
+      * glitch: fall - rise in -24..0 ns, exactly extint_glitch's window (our pulse, glitched: its own correction applies);
+      * clean: abs(abs(fall - rise) - (500 ms + dexp)) <= 1 us.  EITHER SIGN is our pulse -- the fall after the rise (+500,
+        the live NewHat field) or the one before it (-500, extint_glitch's docstring) -- and BOTH half-periods shrink by the
+        same 500 ms x y under a rate offset y, so dexp = -0.5 ns per ppb of (applied - base) applies to the MAGNITUDE and
+        the sign is logged, never used (a sign factor would put a slewed -500 sample 2 dexp off: ~100 us at 100 ppm);
+      * reject: anything else -- not our pulse.  A rejected sample is SQUELCHED, never gated: it cannot join a pending run."""
+    if fmr_ns is None: return "unknown", None, None, 0
+    f = float(fmr_ns)
+    if -24 <= f <= 0: return "glitch", f, 0.0, -1
+    dexp = 0.0 if applied_ppb is None or base_ppb is None else -0.5 * (float(applied_ppb) - float(base_ppb))
+    d = abs(f) - (PULSE_HALF_NS + dexp)
+    return ("clean" if abs(d) <= SHAPE_TOL_NS else "reject"), d, dexp, (1 if f > 0 else -1)
+
+
+def _shape_cols(shp):
+    """The four dense-log columns for one sample's shape verdict (empty when the gate did not run)."""
+    if shp is None: return ",,,,"
+    d = "" if shp["d_ns"] is None else f"{shp['d_ns']:.0f}"
+    dx = "" if shp["dexp_ns"] is None else f"{shp['dexp_ns']:.0f}"
+    return f",{shp['class']},{d},{dx},{shp['base_src']}"
+
+
+def shape_gate(raw, ok, steering, policy):
+    """Apply the shape gate to one sample: returns (ok, info).  Off by policy extint_shape_gate=false.  Every reject is
+    counted and the first / every 1000th logged; (class, d, dexp, base source) goes into the dense log on every sample."""
+    if not ok or raw is None or len(raw) < 5 or not (policy or {}).get("extint_shape_gate", True):
+        return ok, None
+    base, src = shape_baseline(steering)
+    cls, d, dexp, sg = pulse_shape_class(raw[4], getattr(steering, "applied", None), base)
+    SHAPE["n"] += 1; info = {"class": cls, "d_ns": d, "dexp_ns": dexp, "sign": sg, "base_src": src}; SHAPE["last"] = info
+    if cls == "glitch": SHAPE["n_glitch"] += 1
+    if cls == "reject":
+        SHAPE["n_reject"] += 1; n = SHAPE["n_reject"]
+        if n in (1, 10, 100) or n % 1000 == 0:
+            log(f"EXTINT shape gate: sample REJECTED (#{n}) -- fall-rise {float(raw[4]) / 1e6:+.6f} ms is not our pulse "
+                f"(d {d:+.0f} ns vs expected stretch {dexp:+.0f} ns, base {src}); squelched, never gated")
+        return False, info
+    return ok, info
+
+
 def extint_glitch(ph, fall_minus_rise_ns, policy):
     """Bob, 2026-10-10: "correct the glitched seconds in the meantime" (until the EXTINT drive is fixed in hardware).
     MEASURED on NewHat: on ~44 % of seconds the EXTINT edge rises, dips below threshold for under one 8 ns tick, and rises
-    again; TIM-TM2 reports the LAST rise, and its falling-edge field sits -8 ns from it (-500 ms on clean seconds).  Those
+    again; TIM-TM2 reports the LAST rise, and its falling-edge field sits -8 ns from it (+-500 ms on clean seconds: the live
+    field read +500 on 10-31..11-02, this line said -500; both are our pulse -- see pulse_shape_class).  Those
     seconds read ~16 ns late.  Returns (phase to use, glitched?, delay applied).  The delay is LEARNED as the difference
     of the two populations' mean reported phase, interleaved in time so the clock's own motion cancels; it starts at the
     measured 16.3 ns and is clamped to 0..32 ns.  policy extint_glitch_correct=false disables; extint_glitch_delta_ns pins it."""
@@ -2546,6 +2606,7 @@ def _extint_sample(ph, acc, ok, ex, steering, lat=None, raw=None):
     now = time.time(); EDGES.append(now)
     y = S = None; applied = None
     ph_reported = ph; glitched = False; gdelta = 0.0
+    ok, shp = shape_gate(raw, ok, steering, getattr(ex, "policy", None) or DEFAULT_POLICY)   # NOT our pulse -> squelched
     if raw is not None and len(raw) > 4 and ok:
         ph, glitched, gdelta = extint_glitch(ph, raw[4], getattr(ex, "policy", None) or DEFAULT_POLICY)
     was_slewing = bool(getattr(steering, "slewing", False))
@@ -2683,12 +2744,15 @@ def _extint_sample(ph, acc, ok, ex, steering, lat=None, raw=None):
                         f"a baud-rate or message-set change? The servo is checked stable to {GAIN_DESIGN_LAT_S:g} s")
         if eps > 1.5 and STATE["loop"]["state"] == "ok":
             STATE["loop"]["state"] = "extra-edges"; STATE["loop"]["last_error"] = f"{eps:.1f} EXTINT edges/s on a 1 Hz input"
+    if verdict == "ok" and ex.mode == "LOCKED" and not was_slewing and applied is not None:
+        SHAPE["lockhist"].append(float(applied))
     if EXTLOG[0] is not None:
         line = (f"{now:.3f},{ph},{acc},{int(bool(ok))},{'' if applied is None else f'{applied:.2f}'},"
                 f"{'' if y is None else f'{y:.2f}'},{'' if S is None else f'{S:.2f}'},{ex.mode},{eps:.2f},"
                 f"{'' if lat is None else f'{lat*1e3:.1f}'},"
                 + (f"0x{raw[0]:02x},{raw[1]},{raw[2]},{raw[3]}" if raw else ",,,")
-                + f",{ph_reported},{'' if raw is None or len(raw) < 5 or raw[4] is None else raw[4]},{int(glitched)},{gdelta:.2f}" + "\n")
+                + f",{ph_reported},{'' if raw is None or len(raw) < 5 or raw[4] is None else raw[4]},{int(glitched)},{gdelta:.2f}"
+                + _shape_cols(shp) + "\n")
         fh = EXTLOG[0]
         def _w():
             try:
@@ -3013,7 +3077,7 @@ def main():
             if DISKW[0] is None: DISKW[0] = DiskWriter()
             os.makedirs(os.path.dirname(lp), exist_ok=True); EXTLOG[0] = open(lp, "a"); SHADOW["dir"] = os.path.dirname(lp)
             SHADOWS.dir = os.path.dirname(lp); SHADOWS.start()
-            EXTLOG[0].write("# t_unix,phase_ns,accest_ns,ok,applied_ppb,innov_ns,innov_sigma_ns,exec_mode,edges_per_s,tm2_latency_ms,tm2_flags,tm2_count,tm2_wn,tm2_tow_ms,phase_reported_ns,fall_minus_rise_ns,glitch,glitch_delta_ns  code=" + prov + "\n")
+            EXTLOG[0].write("# t_unix,phase_ns,accest_ns,ok,applied_ppb,innov_ns,innov_sigma_ns,exec_mode,edges_per_s,tm2_latency_ms,tm2_flags,tm2_count,tm2_wn,tm2_tow_ms,phase_reported_ns,fall_minus_rise_ns,glitch,glitch_delta_ns,shape_class,shape_d_ns,shape_dexp_ns,shape_base  code=" + prov + "\n")
             TM2RAW[0] = open(os.path.join(os.path.dirname(lp), time.strftime("tm2raw-%Y%m%dT%H%M%SZ.log", time.gmtime())), "a")
             TM2RAW[0].write("# unix_read_time ubx_frame_hex (every UBX-TIM-TM2 bbgld accepted as a new rising edge)  code=" + prov + "\n")
             log(f"dense EXTINT log: {lp}")
@@ -4474,7 +4538,44 @@ def _selftest_jump_crosscheck():
           "post-reacquire cases; DEFER while waiting or slewing, UNVERIFIED at the cap; pre-onset-refused arm excluded   PASS")
 
 
+def _selftest_shape_gate():
+    """SG. EXTINT pulse-shape gate (Caleb, 2026-11-02): our 50 %-duty pulse passes at EITHER sign, glitched seconds go to the
+    glitch path, a SLEWED honest sample passes at BOTH signs once the commanded-rate stretch is applied to the magnitude,
+    and stray shapes are rejected and squelched (never gated).  Each case fails on the mutant that drops that rule."""
+    base = 26_100.0
+    for f in (+500_000_000, -500_000_000, +500_000_400, -499_999_300):
+        assert pulse_shape_class(f, base, base)[0] == "clean", f
+    assert pulse_shape_class(-8, base, base)[0] == "glitch" and pulse_shape_class(0, base, base)[0] == "glitch"
+    up = base + 100_000.0                                   # a 100 ppm fast slew: each half-period is 50 us shorter
+    for f in (+(500_000_000 - 50_000), -(500_000_000 - 50_000)):
+        assert pulse_shape_class(f, up, base)[0] == "clean", ("slewed honest must pass at both signs", f)
+        assert pulse_shape_class(f, base, base)[0] == "reject", ("without the stretch it must not", f)
+    for f in (489_900_000, 499_200_000, 10_000_000, -24_000, 250_000_000):
+        assert pulse_shape_class(f, base, base)[0] == "reject", f
+    assert pulse_shape_class(None, base, base)[0] == "unknown"
+    class _St:
+        applied = base
+        class servo:
+            @staticmethod
+            def hold_freq(): return base
+    saved = (collections.deque(SHAPE["lockhist"], maxlen=900), SHAPE["n"], SHAPE["n_reject"], SHAPE["n_glitch"])
+    try:
+        SHAPE["lockhist"].clear()
+        assert shape_baseline(_St)[1] == "hold"
+        SHAPE["lockhist"].extend([base] * 60); assert shape_baseline(_St) == (base, "locked-median")
+        ok, info = shape_gate((0, 0, 0, 0, 489_900_000), True, _St, {}); assert ok is False and info["class"] == "reject"
+        ok, info = shape_gate((0, 0, 0, 0, 500_000_000), True, _St, {}); assert ok is True and info["class"] == "clean"
+        ok, info = shape_gate((0, 0, 0, 0, -8), True, _St, {}); assert ok is True and info["class"] == "glitch"
+        ok, info = shape_gate((0, 0, 0, 0, 489_900_000), True, _St, {"extint_shape_gate": False}); assert ok is True and info is None
+        ok, info = shape_gate((0, 0, 0, 0, 489_900_000), False, _St, {}); assert ok is False and info is None
+    finally:
+        SHAPE["lockhist"].clear(); SHAPE["lockhist"].extend(saved[0]); SHAPE["n"], SHAPE["n_reject"], SHAPE["n_glitch"] = saved[1:]
+    print("  SG. EXTINT pulse-shape gate: our pulse passes at +-500 ms, glitched seconds go to the glitch path, a 100 ppm slewed "
+          "sample passes at BOTH signs (magnitude stretch), strays rejected and squelched; policy off passes all   PASS")
+
+
 def _selftest():
+    _selftest_shape_gate()
     _selftest_shadow_kf()
     _selftest_hold_avg()
     _selftest_observe_only()
