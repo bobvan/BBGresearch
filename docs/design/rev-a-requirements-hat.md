@@ -1,0 +1,129 @@
+# Rev A requirements checklist: the HAT
+
+**Hardy, 2026-11-03. Status: DRAFT for hive review.** Step 1 of `rev-a-five-board-build-plan.md`. This is the flat
+list that the schematic and layout reviews check against. The reasoning, measurements and history live in the items
+cited; this page only restates what the board must do.
+
+**Types:** **MUST** = fitted and required; **DNP** = footprint required, part optional; **TEST** = a bring-up or
+acceptance check the design must make possible; **SW** = software that must exist before power-on (the lead's).
+**Sources:** "H*n*" = `hat-and-injector-architecture.md` HAT item *n*; "IF" = `rev-a-interface-v1.md`; "BO" =
+`board-outline-and-enclosure.md`; "TP" = `test-points-and-bodge-provisions.md`.
+
+## NIC and PCIe
+
+| ID | type | requirement | source |
+|---|---|---|---|
+| H-NIC-1 | MUST | Intel i210, flashless, booting from iNVM (NVM_SO pull-up). The i211-AT reference schematic serves as the i210 reference; re-read the i210 datasheet before fab | H1 |
+| H-NIC-2 | MUST | **iNVM must leave 0x29.15 (`en_pin_pcie_func_dis`) and 0x29.13 (`nvm_alt_aux_pwr_en`) at 0b.** The iNVM locks out after programming, so the image is reviewed before it is written | H1, H3 |
+| H-NIC-3 | MUST | A per-board **MAC address plan**: an iNVM word, or a host-side assignment that igb accepts. ⚠ Open risk [A]; resolve before the schematic freeze | build plan |
+| H-NIC-4 | MUST | PCIe x1 from the Pi 5 FFC, 100 Ω differential, short, locking connector, HAT rigidly stood off, nothing packed against the FFC | H9 |
+| H-NIC-5 | MUST | MDI to a PoE-capable magjack (802.3at pairs) | H7 |
+| H-NIC-6 | MUST | **Strap pins SDP1 (PCIe_DIS) and SDP3 (AUX_PWR):** nothing drives them at reset. In particular, no GNSS output and no externally driven signal reaches SDP3 at power-up, and their pull-downs are safe only under H-NIC-2 | H3, H6 |
+| H-NIC-7 | TEST | u.FL at each SDP, at the driver, ahead of the pad (scope-able coax ground) | TP |
+
+## PHC oscillator and thermal island
+
+| ID | type | requirement | source |
+|---|---|---|---|
+| H-OSC-1 | MUST | 25.000 MHz **TCXO** on XTAL_IN, nominal (not parked off nominal), stock tolerance acceptable, **analog-compensated preferred**: a DCTCXO's update step must be ≪ 0.36 ppb and shown | H2 |
+| H-OSC-2 | MUST | Design column τ_L 60 s: step ≤ 0.36 ppb, ramp ≤ 10 ppb/h, σ_y ≤ 1.7e-10 at τ_L, ≤ 1 °C/h at the part; σ_y ≤ 3e-10 over 30–300 s as the steady-capture check. Record the chosen part's dF/dT and compensation step | H2 (10-19 spec) |
+| H-OSC-3 | MUST | Its own low-noise LDO, from a rail that does not carry the USB/SDR load; decoupled at the pin | H2 |
+| H-OSC-4 | MUST | **Thermal island:** TCXO + TMP117 (I²C 0x48) + heater on one node, bridged by a copper slab or a shield-can frame; isolated top-layer pour joined by a neck; routed slots in the FR4; still-air cover; top side, away from the Pi SoC, the exhaust, the dongles and the DC/DC; out of the fan's airflow | H2, BO island §1–3 |
+| H-OSC-5 | DNP | PWM heater on the island (GPIO12, default off) | H2, BO req 2 |
+| H-OSC-6 | DNP | Second TMP117 (0x49) just outside the slots | BO island §2 |
+| H-OSC-7 | DNP | REF_25M copy buffer → coax (Si5351 reference) | H2, IF §2 |
+| H-OSC-8 | TEST | u.FL (or a ground-referenced pad) on the oscillator output | TP |
+| H-OSC-9 | TEST | Island verification: heater step against sensor lag; gradient through the neck; frequency against island temperature; load steps (one core, all cores, and at HOLDOVER entry) scored in CALIBRATING against the column; fan toggled as the constructed failure | H2, BO island §4 |
+
+## SDP0 (PPS) branches: gates, matched delays, EXTINT, PPS OUT
+
+| ID | type | requirement | source |
+|---|---|---|---|
+| H-PPS-1 | MUST | SDP0 → **Schmitt input stage** → three branches: INJ (coax PPS), EXTINT, PPS OUT | H6, H11 |
+| H-PPS-2 | MUST | **One 2-input gate per branch, all in one multi-gate package; one driver per branch, all in one package or the same part; the same series termination** (33–47 Ω). A branch that needs no gating still gets the gate | H11 |
+| H-PPS-3 | MUST | Gating and pulse shaping act **only through a gate input that is static at the rising edge**. Nothing re-times the leading edge | H11 |
+| H-PPS-4 | MUST | Weak pull-down on each SDP→gate input; the internal enable (PPS_INT_EN, GPIO20) is pulled LOW and raised only after `establish()` | H3, IF §5 |
+| H-PPS-5 | MUST | Off = **driven low**, never tri-state | H3 |
+| H-PPS-6 | MUST | **EXTINT:** its own CMOS buffer into the CMOS input alone (no DC load), from **the GNSS module's own 3.3 V rail**; a short trace, series-terminated; a u.FL test point at the EXTINT pin | H6 |
+| H-PPS-7 | DNP | EXTINT physical delay match: driver → u.FL – 0 Ω – u.FL → EXTINT pad. Default 0 Ω fitted, with the ≤ 1 ns offset on the calibration sheet | H11 |
+| H-PPS-8 | MUST | **PPS-out gate:** a retriggerable timeout (1–2 s, near 2 s) fed by HEARTBEAT (GPIO6); a D-FF (D = timeout, CLK = SDP0 falling edge, CLR_N = timeout AND KILL_N AND a power-on RC); FF Q ANDed with SDP0 in the matched gate package; its own 50 Ω driver; u.FL → SMA bulkhead | H10 |
+| H-PPS-9 | MUST | KILL_N (GPIO16) externally pulled to **clear**; GATE_Q to GPIO7; no static level on any GPIO can open the gate | H10, IF §5 |
+| H-PPS-10 | DNP | Front-panel LED following GATE_Q; a tail-only pulse-width one-shot | H10 |
+| H-PPS-11 | MUST | The PEROUT buffers run from **their own LDO**, decoupled locally, off the dongles' rail; return currents kept off the dongles' ground path | injector req 7 |
+| H-PPS-12 | TEST | **Matched delay:** all three reference planes (EXTINT pad CMOS; PPS OUT SMA into 50 Ω; the injection node as a group delay) within ≤ 0.5 ns, once per design at two temperatures, loaded and unloaded; PPS OUT − EXTINT per board | H11 |
+| H-PPS-13 | TEST | **EXTINT integrity:** TM2 count +1 on ≥ 99.9 % of seconds; falling edge at −500 ms; no −8 ns population; unchanged with the injector disconnected; no glitch-delay correction needed | H6 |
+| H-PPS-14 | TEST | **EXTINT level:** HIGH at the test point ≥ 0.8 × module VCC + 0.3 V | H6 |
+| H-PPS-15 | TEST | **PPS-out gate fires:** closed through boot, a GPIO at its default, floating or driven high, bbgld SIGSTOP or crash, and a kernel hang; at most one pulse leaks after the heartbeat stops; enables only between pulses; KILL_N clears at once | H10 |
+
+## SDP1 (comb): comb gate, divider bank, readback
+
+| ID | type | requirement | source |
+|---|---|---|---|
+| H-COMB-1 | MUST | SDP1 → Schmitt → **comb gate in its own package**: the same gate type and driver part as the SDP0 set, from the same reel and lot, placed adjacent; its own decoupling | H11 (Bob's decision) |
+| H-COMB-2 | MUST | Comb gate: an FF latches COMB_GATE_REQ (GPIO21, pulled low) on the comb's **falling** edge; Q to GPIO22; off = driven low; settles within one comb period | H11 |
+| H-COMB-3 | MUST | **Divider bank:** synchronous logic clocked by the SDP edge itself (counters or a small CPLD), **never an MCU**. Arm B: COMB = SDP1 at 32 kHz; LF_COMB = **both-edge ÷5** = 6.4 kHz; counters reset synchronously on the PPS. Arm A footprints: SDP1 at 800 kHz; ADC_CLK = SDP1; COMB ÷25; LF_COMB ÷125 | H4, IF §2 |
+| H-COMB-4 | MUST | LF_COMB output enable (GPIO23, pulled low = driven low). Divider outputs pass through the same final gate type (open, D) | LF item 4, H11 |
+| H-COMB-5 | MUST | **Comb readback:** SDP1 ÷32000 → SDP3 (EXTTS1), counter reset on the PPS edge, so it measures the comb epoch. 0 Ω alternative: the external cross-connect u.FL to SDP3, exclusive per build | H5, IF §6 |
+| H-COMB-6 | TEST | **Comb-gate coupling:** EXTINT and PPS OUT delay, comb on vs off, ≤ 50 ps | H11 (the lead) |
+| H-COMB-7 | TEST | Comb-gate isolation off ≥ 50 dB at MF/HF (UHF stated); impedance change between states measured; `combverify` proves "off" | H11 (Survey, Caleb) |
+| H-COMB-8 | TEST | Record the gate and driver parts (and lot) beside every δ measurement; re-measure δ once per design at the injection node; δ stable with temperature | H3, H11 |
+
+## GNSS
+
+| ID | type | requirement | source |
+|---|---|---|---|
+| H-GNSS-1 | DNP | ZED-F9T-class **timing** module footprint on all five; fitted on 2–3 (D5). Record the firmware version beside results | H6, build plan D5 |
+| H-GNSS-2 | MUST | **UART1 → Pi UART0 (GPIO14/15): timing messages only** (TIM-TM2, NAV-TIMEUTC). **UART2 → Pi UART2 (GPIO4/5): bulk** (RAWX). Module USB is not the timing path | H6, IF §5 |
+| H-GNSS-3 | MUST | TIMEPULSE (TP1) → SDP2 only; **no LED or other load on it**; fan-out from pad 53 with ground stitching between TIMEPULSE and EXTINT from the first via; **pad 52 (EXTINT2) left open**; TP2 (pad 54) disabled and unrouted or tied off | H6 |
+| H-GNSS-4 | MUST | Never bundle, twist or run in parallel any pulse output with EXTINT; each timing signal is its own controlled trace with its own return | H6 |
+| H-GNSS-5 | MUST | **VCC load switch** (GPIO17, pulled **ON**) and **RESET_N** (GPIO18, pulled to run); restarts are commanded and logged. A V_BCKP switch is open: footprint it (DNP) | H6a |
+| H-GNSS-6 | MUST | Active-antenna bias supply with current limit, SMA (u.FL alternative); V_BCKP supercap or cell [A: bias circuit per the integration manual] | H6, build plan |
+| H-GNSS-7 | TEST | **Latency classes:** SIGSTOP the reader for 2 × SHED; zero lost EXTTS events and zero rcvTow jumps; kernel EXTTS queue depth ≥ 60 s at 1 Hz verified | H6 |
+
+## Power
+
+| ID | type | requirement | source |
+|---|---|---|---|
+| H-PWR-1 | DNP | **PoE+ 802.3at class 4 PD** + isolated DC/DC (footprints on all five; fitted on 2, D6) | H7, build plan D6 |
+| H-PWR-2 | MUST | 12 V DC input through a P-FET ideal diode (fitted where PoE is not) | H7 |
+| H-PWR-3 | MUST | **5.15 V** to Pi pins 2 + 4 (the Pi browns out at 4.79 V) | H7 |
+| H-PWR-4 | MUST | **Switching frequencies chosen and recorded** against the arm list: fundamentals clear of the AM band (530–1700 kHz) **and of the LF band (≤ 18 kHz to 300 kHz)**; harmonics clear of WWV 2.5/5/10/15 MHz and the chosen pilot channels; no spread-spectrum mode [D: a ~2.2 MHz fixed frequency is a candidate] | H7, LF item 7 |
+| H-PWR-5 | MUST | +5V_RAW to the ribbon, filtered | IF §3 |
+| H-PWR-6 | MUST | INA226 power monitor (0x40) | H-diagram |
+| H-PWR-7 | MUST | The Pi's 5 A signalling (`PSU_MAX_CURRENT` / `usb_max_current_enable`) handled by firmware config or the HAT+ EEPROM [A] | H7 |
+| H-PWR-8 | DNP | Switchable VBUS for wedged dongles (a small hub), unless Pi 5 per-port switching is proven [A, open] | H7 |
+
+## Other on-board parts
+
+| ID | type | requirement | source |
+|---|---|---|---|
+| H-MISC-1 | MUST | DS3231-class RTC (0x68) with backup. bbgld re-seeds the PHC; the RTC serves the system clock | H8 |
+| H-MISC-2 | MUST | HAT+ ID EEPROM on I2C0 (GPIO0/1) only | IF §4 |
+| H-MISC-3 | DNP | STATUS_LED on GPIO26 following the health key | H6, node storage |
+| H-MISC-4 | MUST | All enables pulled to their safe state externally (table in IF §5) | IF §5 |
+
+## Mechanical
+
+| ID | type | requirement | source |
+|---|---|---|---|
+| H-MECH-1 | MUST | Outline **89 × 56 mm** (D8; 85 mm if Bob decides); Pi mounting holes Ø2.7 mm at 3.5 mm, 58 × 49 mm; a fifth support post near the magjack | H9 |
+| H-MECH-2 | MUST | **Components on the top side only** (Bob); shield cans on top | LF item 6 |
+| H-MECH-3 | MUST | Vent cut-out over the Pi cooler, **placed first**; ~18 mm standoff [A] | H9 |
+| H-MECH-4 | MUST | The fan runs at a **fixed duty set at boot** (config, not runtime sysfs), sized so that no thermal trip is reached; fan state logged | H2, H9, BO |
+
+## Node and OS requirements (not board parts; listed so rev A arrives with them)
+
+| ID | type | requirement | source |
+|---|---|---|---|
+| H-SW-1 | SW | `establish()` at boot, inside bbgld in STARTING: coarse PHC from REALTIME → arm SDP0 → fine-step from TM2 → arm SDP1; sets every DSA, the comb gate ON and the gate enables; returns its dict | H6 (node boot), H11 |
+| H-SW-2 | SW | PPS-out gate contract: a 1 Hz gate thread toggling only on fresh evidence; `may_export_pps()`; `do_step()` asserts KILL_N and waits for GATE_Q low first; defaults {LOCKED}, abs(bias) + 3σ ≤ 100 ns, 60 s qualification | H10 |
+| H-SW-3 | SW | Comb gate: switched only between captures, at a fixed recorded offset clear of :000/:500, in whole-second blocks; Q, request and PHC time in every sidecar | H11 |
+| H-SW-4 | SW | bbgld checks fall − rise = 500 ms every second; probes the PHC itself (`clock_gettime` on /dev/ptp0, PCIe link-loss line); detects its own tick stall; `mlockall` | H5, H6 |
+| H-SW-5 | SW | OS image: ≥ 4 GB Pi 5; `cgroup_disable=memory` removed and PSI on, with a fired `MemoryMax` test; zram or no swap, never SD swap; a persistent, capped journal; hardware watchdog timeout above the worst SD stall | node memory, node boot |
+| H-SW-6 | SW | Storage: endurance-rated card, plus a USB SSD or a reduced capture write path; a self-stop raises a health key | node storage |
+
+## Open, needs a decision or a datasheet read before the schematic freezes
+
+H-NIC-3 (the MAC plan), H-OSC-1 (the TCXO part), the PPS-out timeout part (74LVC1G123 vs TPS3431), the gate and driver
+families (skew specified), H-GNSS-6 (the antenna bias circuit), H-PWR-1/4 (the PD and converter parts and their
+frequencies), H-PWR-7/8, the IF §5 GPIO checks, and D1–D8 in the build plan.
