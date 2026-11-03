@@ -88,6 +88,9 @@ Unchanged from the architecture page, which has carried it since 10-07:
 | 0x60 | Si5351A | injector | DNP |
 | 0x68 | DS3231-class RTC | HAT | |
 
+**Each device has one owner** (the lead): the TCA9535 through the kernel `gpio-pca953x` driver **or** raw I²C from
+bbgld, never both; the DS3231 to the kernel RTC driver; the INA226 and TMP117s to hwmon (HAT H-SW-8).
+
 No collisions. The HAT+ ID EEPROM sits on **I2C0 (GPIO0/1) alone**, so its usual 0x50 does not collide with the
 injector's 24LC32.
 
@@ -129,6 +132,11 @@ is ON.
 - `spi0-1cs` keeps CS0 on GPIO8 and **frees GPIO7**.
 - SPI1's default chip selects are CE0 = GPIO18 (and CE1/CE2 on 17/16), and its data and clock are 19–21. **So SPI1
   cannot be used without moving five assignments above, and it is not used.** ADC_SDO_B is dropped (§3).
+- **UART0 on GPIO14/15:** the Pi 5 base DTB has `uart0` **on by default**, and `uart0_console` (the kernel boot
+  console moved onto pins 8/10) **off by default** (2712 only). The image must keep it off and run no getty there
+  (HAT H-SW-5).
+- **Still [A]:** what a GPIO line does when bbgld crashes: whether it keeps its last value or reverts to the pulls
+  (HAT H-SW-9, a fired test).
 - **Still [A]:** the Pi 5's reset-default pulls, believed to be GPIO0–8 up and 9–27 down. The external pulls in the
   table are sized (10 kΩ) to override either, so the safe states hold whichever is true.
 
