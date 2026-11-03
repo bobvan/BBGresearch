@@ -13,7 +13,10 @@ Marks: **[DS]** datasheet, **[D]** derived, **[A]** assumed or to be checked. So
   and u-blox inputs are not 5 V tolerant; `logic-level-interfaces.md`].
 - **Every watermark edge leaves the HAT from a dedicated driver** with a series source termination (33–47 Ω, chosen
   with the driver part). It travels a 50 Ω coax and arrives at the injector into a **DC-blocked ~50 Ω input**: the DSA
-  and tap network. The line is matched at both ends, so it neither rings nor reflects (HAT item 6, injector item 7).
+  and tap network. ⚠ *Corrected 2026-11-03 (Caleb):* that is true only with a **50 Ω resistive shunt at each DSA's
+  output** (injector I-WM-1/3/3a). Without it a PE43711 driving a C0G or two 1 kΩ taps is unterminated, so the line
+  would be source-terminated only. With the shunts, it is matched at both ends and neither rings nor reflects (HAT
+  item 6, injector item 7).
 - **There is no active buffer at the injector's coax inputs.** The HAT drivers are the only active elements in the
   watermark path. An injector-side buffer would add a nonlinearity and a delay ahead of the injection node (Caleb,
   2026-10-14). This **supersedes** the rev 2 "Schmitt receivers on the coax inputs" deferral (REV2-NOTES): the
@@ -46,7 +49,7 @@ cheap, re-matable jumpers pay off.
 |---|---|---|---|
 | PPS OUT | HAT u.FL | 20 cm u.FL → SMA-female bulkhead, **same coax** as above | behind the PPS-out gate (HAT item 10) |
 | GNSS antenna | HAT | SMA edge, u.FL alternative | active-antenna bias (H-GNSS-6) |
-| ANT_L, ANT_U | injector | SMA, panel | 50 Ω; 75→50 Ω pad DNP |
+| ANT_L, ANT_U | injector | SMA, panel; **F-connector option on ANT_U** (Survey) | 50 Ω; 75→50 Ω pad DNP (I-LEG-3 tradeoff) |
 | SDR_L, SDR_U | injector | SMA (u.FL alternative) to the dongles | |
 | LF loop A/B | injector | 2-pin locking connector per channel [A, part to choose] | rod leads short; screen to the board ground |
 | LF analog out | injector | SMA, DNP | after the AM low-pass (LF item 5) |
@@ -157,4 +160,4 @@ is ON.
 | I1 | u.FL + clips, or MMCX, for the board-to-board coax | Bob |
 | I2 | ~~the GPIO alternate-function checks in §5~~ **done 2026-11-03**, except the default pulls [A], which the external pulls make moot | Hardy |
 | I3 | ~~ADC_SDO_B: depends on the LF ADC part~~ settled: one SDO line on SPI0, as a constraint on D7 | — |
-| I4 | review: Caleb (§1, §2, §6), the lead (§5 against bbgld and `establish()`), Survey (§2's external connectors) | hive |
+| I4 | review: ~~Caleb (§1, §2, §6), the lead (§5 against bbgld and `establish()`), Survey (§2's external connectors)~~ **all three approved with changes, 2026-11-03; the changes are folded** | hive |
