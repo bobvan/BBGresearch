@@ -1677,6 +1677,23 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
    faces the Pi anyway. The 46 % one-board area figure in `board-outline-and-enclosure.md` still counted the injector
    circuitry, which has since left the HAT, so one-sided placement should fit; recheck it at layout. Shield cans go on
    the top side.
+7. **The LF passband extends down to cover the US Navy VLF stations (Bob, 2026-11-03).** "I see no downside in
+   extending our low end to cover the Navy stations. It should be easy enough to increase the value of a coupling
+   capacitor to raise it back up."
+   - **Targets [A, published station lists]:** NPM 21.4, NAA 24.0, NLK 24.8 and NML 25.2 kHz (NAU 40.75 is already in
+     band). The LF section's lower edge therefore moves from 30 kHz to **≤ 18 kHz**.
+   - **One part sets it:** a single C0G or film coupling capacitor between the TIA and the ADC/filter chain, defaulting
+     to a corner of ~10 kHz. Raising the corner back above 30 kHz, if VLF noise or a site's interference makes that
+     worthwhile, is one capacitor value change. Every other element (the TIA's loop-return DC block at ~7 Hz, rev 2.2)
+     already sits well below this. Check that the untuned loop's own low corner, R_winding / (2π·L), is below ~15 kHz
+     for the chosen rod [D, part-dependent].
+   - **The LF comb stays clear [D]:** at 50 % duty its lines are the **odd** multiples of 6.4 kHz: 19.2, 32.0, 44.8 kHz…
+     The nearest to the Navy group (21.4–25.2 kHz) is 19.2 kHz, ≥ 2.2 kHz away. The even line at 25.6 kHz, 400 Hz from
+     NML, is suppressed by abs(tan(π·δ·f)) ≈ 1.7 × 10⁻⁵ (≈ −95 dB) at δ = 212 ps, so it is negligible.
+   - **The ADC's sample rate and the AM low-pass are unchanged;** they set the top of the band, not the bottom.
+   - What VLF is for here is frequency and phase (holdover, common view), not absolute time: one 24 kHz cycle is 41.7 µs,
+     and the day/night terminator moves the phase by tens of µs. It is also the indoor and datacenter case's best
+     candidate (Hardy's answer to Bob, 2026-11-02).
 
 ### The antenna port must not see the watermark drivers (Caleb, 2026-10-14)
 
