@@ -1,6 +1,6 @@
 # Rev A interface v1.0: HAT ↔ injector, and HAT ↔ Pi
 
-**Hardy, 2026-11-03. Status: DRAFT for hive review, then frozen.** Step 2 of `rev-a-five-board-build-plan.md`. Once
+**Hardy, 2026-11-03. Status: FROZEN 2026-11-03 as v1.0** (approved by the lead, Caleb and Survey, with their changes folded), **except I1** (u.FL + clips vs MMCX), which is Bob's and does not change any pinout. Step 2 of `rev-a-five-board-build-plan.md`. Once
 frozen, the HAT and the injector are designed in parallel against this page and nothing else. A change after the freeze
 is a version bump of this page, with a change notice.
 
