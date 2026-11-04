@@ -170,7 +170,7 @@ same offset on all three epochs (dB over the local median at 0.5 Hz):
 **Where ch22 stands.** On 2026-11-04 15:40Z ch22's pilot (WLS-TV) reads **−158.02 Hz, −304.9 ppb from nominal**.
 - **That is a change from every earlier observation in this record.** It read −589 Hz on 09-01 (the Carrier Audit) and
   −601.97 to −602.47 Hz (about −1161 ppb) on 10-29 and 10-31. So its frequency **stepped +444.46 Hz = +857.5 ppb** at some time
-  between 10-31 17:07Z and 11-04 15:40Z, after holding near −1161 ppb (drifting a few tens of ppb) for at least two months.
+  between 10-31 17:07Z and 11-04 15:40Z, after two months at −1.13 to −1.16 ppm, drifting slowly (−1134 ppb on 09-01, −1149 on 09-26, −1161 on 10-29/31).
 - **The step is the station's.** The other 20 pilots in the same capture moved a median of −0.13 Hz, and ch22's pilot level is
   unchanged at 62 dB over its local median. This looks like a transmitter re-reference event: a new or re-locked frequency
   standard at the exciter (inference; the cause is not observed).
@@ -182,8 +182,8 @@ same offset on all three epochs (dB over the local median at 0.5 Hz):
   - This was registered before computing (FAIL decisively not met). The per-epoch PASS tolerance was narrowly missed in 3 of 16
     cells: the 10 ppb floor had been sized for 2 s captures and was inherited unchanged by 0.1 s slices. So the tracking is
     MEASURED and per-cell agreement at the 10 ppb level is not. Detail in the survey notes (ch22 step test).
-- **For anyone using ch22 as a reference:** its −1161 ppb was stable enough over two months to look like a property of the
-  station, and it was not. A SigClock can step by ~1 ppm without warning, so a correction carried across a gap must be
+- **For anyone using ch22 as a reference:** its −1.13 to −1.16 ppm was steady enough over two months to look like a property of
+  the station, and it was not. A SigClock can step by ~1 ppm without warning, so a correction carried across a gap must be
   re-checked, which is exactly the case bbgnd's step detection exists for.
 
 **Conditions of the 11-04 epoch.** The same script and settings as the 10-31 day epoch (the lead captured, 23/23 clean). It was

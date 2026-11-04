@@ -424,9 +424,10 @@ Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the 
     (X310, `2026-10-29-x310-gnss-referenced-atsc-pilot-offsets.md`); the "~70 ppb" took the pilot as near nominal. **Measured
     instead: pilot and field clock share ONE reference on every station tested**, agreeing to ≤ 2 ppb on the three GPS-referenced
     stations ch19/24/33 (`docs/papers/survey/claim-register.md`; `2026-10-06-fob0-fob1-pn511-common-view-overnight.md`). The discipline stands; for those stations it is now
-    measured rather than assumed. **Since 2026-11-04 ch22's pilot sits at −304.9 ppb**: it stepped +857.5 ppb between 10-31 and 11-04
-    from the ≈ −1161 ppb it held through September and October, and its PN511 field rate stepped with it (+859 ppb). That is the
-    shared reference measured across a re-reference event, and a reminder that a SigClock can step.
+    measured rather than assumed. **Since 2026-11-04 ch22's pilot sits at −304.9 ppb**: it stepped +857.5 ppb between 10-31 and 11-04,
+    from −1.13 to −1.16 ppm (drifting slowly) through September and October (−1134 ppb on 09-01, −1149 on 09-26, −1161 on 10-29/31).
+    Its PN511 field rate stepped with it (+859 ppb; X310, 0.1 s slices: tracking MEASURED, per-cell agreement at 10 ppb not met).
+    That is the shared reference measured across a re-reference event, and a reminder that a SigClock can step.
   - **SigLocalCorr:** a BBG clock's own correction for a SigClock, from its own observations. Usable when bbgnd is
     unreachable.
   - **SigNetCorr:** bbgnd's correction for a SigClock, from every contributing clock. It replaces both "network
