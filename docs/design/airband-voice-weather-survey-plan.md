@@ -34,7 +34,9 @@ All three are **double-sideband AM on the 25 kHz airband raster, 117.975–137 M
 > - The carrier **measured as voice-modulated at 120.625 MHz is real, but it is NOT GYY's ATIS**, and its identity is open. The
 >   measurement pages carry the correction.
 > - All four correct frequencies fall inside tunes the campaigns recorded, so the retained raw samples can be re-examined.
-> - **Lesson:** a secondary database is a lead, not a frequency. Check the primary record before the campaign, not after it.
+> - **PITFALL (Caleb):** a frequency list from a secondary database is a claim until checked against the regulator's own data (FAA,
+>   FCC ULS), and it must be checked BEFORE the campaign, not after. Here the cost was three nights' channel list. It is the
+>   project's cite-primary-sources rule, failing on an input that did not feel like a citation.
 
 | airport | service | MHz | comb coincidence (32 kHz grid) | in a run5 span? |
 |---|---|---|---|---|

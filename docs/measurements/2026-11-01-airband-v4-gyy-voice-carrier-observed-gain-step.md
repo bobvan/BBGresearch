@@ -135,13 +135,17 @@ gain we changed. The upstream front end is not excluded.
 
 ## What the survey paper can say (§5.4)
 
-- **Measured:** over three VHF-dipole nights, one of eleven airport voice-weather channels (GYY) is a voice-modulated carrier on a
-  $40 dongle. The detection is rotation-invariant, frozen before the night, at p ~ 1e−102, counted in 24 hour × arm cells across 12 of the night's 14 hours (two hours fell below
-  the 5-member cell minimum).
-- **Not established:** the class premise "a continuous AM carrier at every towered field". No other channel was detected on this
-  antenna at FoB0.
-- **For timing:** GYY's carrier wanders by tens of hertz within a night on BBG1, and part of that is a tune-specific receiver term
-  (`2026-10-31-airband-confirmatory-night-gyy-mdw-not-confirmed.md`). Its usefulness as a timing observable is not assessed here.
+> ⚠ *Rewritten 2026-11-04 after the channel-list correction (Caleb). The class claim stands on the 7 correctly listed channels
+> alone, because the 120.625 MHz carrier's service is unknown.*
+
+- **No ATIS/AWOS service was detected on the 7 correctly listed channels over three nights** on BBG1 with the 1.14 m dipole.
+- **An unidentified airband carrier at 120.625 MHz is voice-modulated** (rotation-invariant detection frozen before its night,
+  p ~ 1e−102), and was present in every hourly cell counted **on that night**. Say "continuous that night", not "continuous": its
+  service is unknown, and ATC frequencies are not continuous by design.
+- **The four correct frequencies the campaigns did not test** (DPA 132.075, GYY 134.575, LOT 126.675, IGQ 124.925) need their own
+  registered night.
+- **For timing:** the 120.625 MHz carrier wanders by tens of hertz within a night on BBG1, and part of that is a tune-specific
+  receiver term (`2026-10-31-airband-confirmatory-night-gyy-mdw-not-confirmed.md`).
 
 **Data.** TimeHat `~/survey_airband/20261101-v4/`. After the analysis Bob approved keeping a **1-in-25 raw sample**: 126
 captures from 14 cycles, sha256 manifest `RAW_SAMPLE_KEPT.sha256` beside it. The rest was deleted. The per-capture reductions,
