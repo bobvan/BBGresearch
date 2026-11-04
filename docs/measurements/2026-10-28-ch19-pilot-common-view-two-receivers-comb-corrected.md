@@ -130,7 +130,7 @@ apart.
      Between same-class boards at the same tune it cancels to ~2 Hz (4 ppb at UHF).
    - ⚠ *Qualified 2026-10-31 (Survey's data, `2026-10-31-airband-confirmatory-night-gyy-mdw-not-confirmed.md`):* a
      tune-specific term is **not always stable**. On BBG1 (RTL-SDR Blog V3, R820T) at its 120.3 MHz tune, two unrelated
-     carriers in the same captures (JOT and GYY) moved together by ~40 Hz overnight (correlation +0.97), while BBG1's other
+     carriers in the same captures (JOT and the 120.625 MHz carrier, misnamed "GYY" until 2026-11-04; its identity is open) moved together by ~40 Hz overnight (correlation +0.97), while BBG1's other
      tunes held 2–3 Hz. So the term is common to every signal at that tune, and it can WANDER. The cancellation above
      (same class, same tune, same time) still holds; a correction carried across hours at one tune does not.
 
