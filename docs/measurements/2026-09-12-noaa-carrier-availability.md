@@ -45,7 +45,7 @@ fewer of but cannot lengthen.
 near a third of a second, so a measurement needing longer must stitch across gaps and carry
 the phase, which is a different and harder problem.
 
-## The pauses are not predictable
+## The pauses are not predictable ⚠ *(within 5-minute records only; see the 2026-11-04 correction below)*
 
 The interesting question was whether pauses track the broadcast loop, since a *scheduled*
 quarter of the time is worth far more than a random one. Autocorrelating the clean/dirty
@@ -59,6 +59,24 @@ sequence within each unbroken 5-minute record:
 
 Three different periods and correlations near 0.11 — **no useful periodicity.** The station's
 loop repeats, but the *pauses within the speech* do not land on a fixed cadence.
+
+> ⚠ **CORRECTED 2026-11-04 (Bob): this negative was never bounded, and the mechanism needs restating.**
+> - **Mechanism.** The carrier returns in the **pauses of the speech**: between words, between sentences, and between the
+>   components of the station's broadcast cycle. It does not return between syllables, because syllables within a word are
+>   voiced and continuous. The table above fits that reading.
+>   - **Mean clean run 0.27–0.34 s:** the length of pauses between words.
+>   - **Longest runs 1.40–1.65 s:** consistent with pauses between sentences or between cycle components.
+>   - **The "gap" column is the SPEECH between clean runs.** Its growth with threshold (0.33 → 1.57 s) means only the cleanest
+>     pauses qualify as the bar rises.
+>   - A pause can't be assigned to word, sentence or segment without the demodulated audio. That is not done here.
+> - **Bound on "no useful periodicity".** The autocorrelation looked only within 5-minute records, at lags well under 5 min. A
+>   broadcast cycle lasts minutes: KWO39's is station ID, the hourly temperature roundup, an occasional short-term forecast, the
+>   metro forecast, open-lakes and nearshore marine forecasts, marine observations and water temperatures (NWS Chicago,
+>   weather.gov/lot/KWO39; doclib `NWS-Chicago/KWO39`). These records cannot test cycle-level predictability, so the negative
+>   holds only for **within-speech cadence at lags < 5 min**.
+> - **The cycle is not periodic in the strict sense.** Its content updates on different schedules through the day and with the
+>   weather.
+> - A ≥ 60 min continuous record with audio is planned, on 162.425 (KZZ-81, a single transmitter).
 
 **So a receiver must detect opportunistically, not schedule.** That is a real constraint but
 not an expensive one: the coherent fraction is computed from the same block being measured,

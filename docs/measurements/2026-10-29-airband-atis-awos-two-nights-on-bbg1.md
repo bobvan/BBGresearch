@@ -37,6 +37,23 @@ with no power at the levels it met, and a steady line on an assigned channel tha
 >   see: its AM/PM mix rotates over the night. Origin (transmitter or our front end) open.
 > - So everything below that reads GYY and MDW as ATIS AM carriers is superseded. MDW is undetermined on both nights.
 
+
+> ⚠ **CORRECTED 2026-11-04: the channel list was wrong for four of eleven airports, including "GYY".** This page's frequencies came
+> from ourairports.com and were never checked against FAA data before the campaign. Checked on 2026-11-04 against AirNav (FAA
+> information effective 2026-10-29), see `docs/design/airband-voice-weather-survey-plan.md` §2:
+> - GYY's D-ATIS / AWOS-3PT is **134.575**, not 120.625.
+> - DPA's ATIS is **132.075**, not 124.800.
+> - LOT's D-ATIS / AWOS-3PT is **126.675**, not 118.525.
+> - IGQ's AWOS-3PT is **124.925**, not 119.275.
+>
+> So:
+> - **every "GYY" below means the carrier at 120.625 MHz, whose identity is now OPEN**. The measurements of that carrier stand;
+>   the name does not.
+> - The "DPA", "LOT" and "IGQ" rows test frequencies that are not those services.
+> - The other seven channels were right.
+> - A post-hoc look at the correct frequencies, on the retained raw samples, is in the survey notes (exploratory). DPA 132.075
+>   shows a strong but unsteady line (30.6 dB median, offset sd 622 Hz over 32 captures). It gets a dedicated registered night.
+
 ## Conditions
 
 | | night 1 (off-band) | night 2 (dipole) |

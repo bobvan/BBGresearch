@@ -1,4 +1,4 @@
-# Airband v4 night on BBG1's dipole: GYY is a measured voice-modulated carrier; a gain step says most of its PM is not our gain stage (2026-11-01)
+# Airband v4 night on BBG1's dipole: the 120.625 MHz carrier (NOT GYY's ATIS, corrected 11-04) is a measured voice-modulated carrier; a gain step says most of its PM is not our gain stage (2026-11-01)
 
 **Survey (measuring agent).** Confidence: **measured** for the registered verdicts. The β/m decomposition and anything marked
 *post-registration* are derived or exploratory, and marked so. This night tested, under a rule frozen before its data existed,
@@ -7,6 +7,23 @@ There, GYY's carrier carried strong voice-correlated modulation that an in-phase
 mix rotated through the night. **All three registered predictions passed**, so GYY is now a measured voice-modulated carrier on
 this receiver and antenna. A receiver gain step then shows that most of its phase modulation does not come from the stage whose
 gain we changed. The upstream front end is not excluded.
+
+
+> ⚠ **CORRECTED 2026-11-04: the channel list was wrong for four of eleven airports, including "GYY".** This page's frequencies came
+> from ourairports.com and were never checked against FAA data before the campaign. Checked on 2026-11-04 against AirNav (FAA
+> information effective 2026-10-29), see `docs/design/airband-voice-weather-survey-plan.md` §2:
+> - GYY's D-ATIS / AWOS-3PT is **134.575**, not 120.625.
+> - DPA's ATIS is **132.075**, not 124.800.
+> - LOT's D-ATIS / AWOS-3PT is **126.675**, not 118.525.
+> - IGQ's AWOS-3PT is **124.925**, not 119.275.
+>
+> So:
+> - **every "GYY" below means the carrier at 120.625 MHz, whose identity is now OPEN**. The measurements of that carrier stand;
+>   the name does not.
+> - The "DPA", "LOT" and "IGQ" rows test frequencies that are not those services.
+> - The other seven channels were right.
+> - A post-hoc look at the correct frequencies, on the retained raw samples, is in the survey notes (exploratory). DPA 132.075
+>   shows a strong but unsteady line (30.6 dB median, offset sd 622 Hz over 32 captures). It gets a dedicated registered night.
 
 ## Conditions
 

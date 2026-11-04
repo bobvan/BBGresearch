@@ -468,7 +468,7 @@ Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the 
   bench**, which records the 2026-09-27 collision and why both readings look right to their own
   reader.
 - **Availability** — for timing this means **duty cycle, run length and predictability**, not
-  presence above a threshold. "Usable in 28 % of 50 ms blocks, in unpredictable 0.3 s runs"
+  presence above a threshold. "Usable in 28 % of 50 ms blocks, in 0.3 s runs unpredictable within the speech"
   is actionable; "present at 41 dB" is not. Distinct from the occupancy sense in ITU-R
   SM.2256/SM.1880, which asks a regulatory question.
 - **Common-reference structure** — which transmitters share a clock, measured pairwise rather

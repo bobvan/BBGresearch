@@ -391,7 +391,7 @@ on an antenna that suits it.
 |---|---|
 | **figure** | carrier line **33.8 dB** (vs 3–5 dB for broadcast FM); 4 of 7 channels carry real signals |
 | conditions | RSPduo + rabbit ears at 46.11 cm/leg (a bent half-wave at 162.55 MHz — the one antenna in the record actually cut for its signal), passive, three repeat captures requiring the peak to recur within 10 Hz |
-| **binding limit** | **availability-limited** — 28% of 50 ms blocks usable, mean clean run 0.30 s, longest 1.65 s in 15 min, **no useful periodicity** (autocorrelation +0.11 at three different lags) |
+| **binding limit** | **availability-limited** — 28% of 50 ms blocks usable, mean clean run 0.30 s, longest 1.65 s in 15 min, **no useful periodicity** (autocorrelation +0.11 at three different lags)  ⚠ *(2026-11-04: bounded to lags < 5 min within 5-minute records; the minutes-long broadcast cycle is untested, see the 09-12 page)* |
 
 Narrowband FM runs β ≈ 1–2 where J0(β) stays positive, so the carrier survives — the predictive
 rule that broadcast FM (β ≈ 5–50) fails. This is the class prediction that was made before
@@ -400,7 +400,7 @@ measuring and then held.
 > ⚠ **CORRECTED 2026-09-24 — the prediction held, but not for this reason.** β ≈ 1–2 is only the
 > *top* of the voice band. NOAA's ±5 kHz deviation against speech energy at 300 Hz gives
 > **β = 16.7, J0 = −0.19** — as destroyed as broadcast FM. What actually saves the carrier is
-> **intermittency**: deviation falls to zero between syllables and the carrier returns fully,
+> **intermittency**: deviation falls to zero in the pauses of the speech, between words, sentences and broadcast-cycle segments (*corrected 2026-11-04, Bob: not between syllables, which are voiced and continuous*), and the carrier returns fully,
 > which is exactly what "28 % of 50 ms blocks usable, mean clean run 0.30 s" measures. Broadcast
 > FM has pauses too and does not benefit, because audio processing pins its deviation near
 > maximum continuously.

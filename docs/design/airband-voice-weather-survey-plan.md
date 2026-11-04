@@ -20,23 +20,39 @@ All three are **double-sideband AM on the 25 kHz airband raster, 117.975–137 M
 
 ## 2 · Where to look — the Chicago-area channels (sourced, ourairports.com, read 2026-09-28; verify against the current FAA Chart Supplement before a campaign)
 
+> ⚠ **CORRECTED 2026-11-04: four of the eleven frequencies below were WRONG.** This table was taken from ourairports.com on
+> 2026-09-28, and the "verify against the FAA Chart Supplement" step was never done before the three airband campaigns
+> (10-29, 10-31, 11-01). Checked on 2026-11-04 against AirNav, citing FAA information effective 2026-10-29. Bob caught DuPage:
+> - **DPA:** ATIS 132.075, not 124.800.
+> - **GYY:** D-ATIS / AWOS-3PT 134.575, not 120.625.
+> - **LOT:** D-ATIS / AWOS-3PT 126.675, not 118.525.
+> - **IGQ:** AWOS-3PT 124.925, not 119.275.
+> - ORD, MDW, PWK, ARR, UGN, ENW and JOT match.
+>
+> **Consequences:**
+> - The campaigns' verdicts for "DPA", "LOT" and "IGQ" are verdicts on frequencies that are not those services.
+> - The carrier **measured as voice-modulated at 120.625 MHz is real, but it is NOT GYY's ATIS**, and its identity is open. The
+>   measurement pages carry the correction.
+> - All four correct frequencies fall inside tunes the campaigns recorded, so the retained raw samples can be re-examined.
+> - **Lesson:** a secondary database is a lead, not a frequency. Check the primary record before the campaign, not after it.
+
 | airport | service | MHz | comb coincidence (32 kHz grid) | in a run5 span? |
 |---|---|---|---|---|
 | **ORD** O'Hare | ATIS / ASOS (shared) | **135.400** | 4231.25 — clear | no |
 | **MDW** Midway | ATIS / ASOS | **132.750** | 4148.44 — clear | yes (133 MHz tune) |
 | **PWK** Chicago Executive | ATIS | **124.200** | 3881.25 — clear | no |
-| **DPA** DuPage | ATIS / ASOS | **124.800** | **3900.00 — ON a comb line (even harmonic)** | no |
+| **DPA** DuPage | ATIS | ~~124.800~~ **132.075** ⚠ | ~~3900.00~~ 4127.34 — clear | ~~no~~ inside the 132.6 MHz tune |
 | **ARR** Aurora | ATIS / ASOS | **125.850** | 3932.81 — clear | no |
 | **UGN** Waukegan | ATIS | **132.400** | 4137.50 — mid-grid, clear of the ±8 kHz satellites | yes (133 MHz tune) |
-| **GYY** Gary/Chicago | ATIS | **120.625** | 3769.53 — clear | yes (121 MHz tune) |
+| **GYY** Gary/Chicago | D-ATIS / AWOS-3PT | ~~120.625~~ **134.575** ⚠ | ~~3769.53~~ 4205.47 — mid-grid, clear | inside the 135.2 MHz tune |
 | **ENW** Kenosha | ATIS / ASOS | **127.175** | 3974.22 — clear | yes (127 MHz tune) |
-| **LOT** Lewis University | AWOS-3 | **118.525** | 3703.91 — clear | no |
+| **LOT** Lewis University | D-ATIS / AWOS-3PT | ~~118.525~~ **126.675** ⚠ | ~~3703.91~~ 3958.59 — clear | inside the 127.0 MHz tune |
 | **JOT** Joliet | AWOS-3 | **119.975** | 3749.22 — clear | no |
-| **IGQ** Lansing | AWOS-3 | **119.275** | 3727.34 — clear | no |
+| **IGQ** Lansing | AWOS-3PT | ~~119.275~~ **124.925** ⚠ | ~~3727.34~~ 3903.91 — 2.9 kHz from a comb line where a watermark is present | inside the 124.5 MHz tune |
 
 Eleven continuous voice-weather transmitters within the metro, each at a different airport — **eleven distinct sites ringing the city**: two north along the lakeshore (UGN, ENW), two north-west (ORD, PWK), two west (DPA, ARR), two south-west (LOT, JOT), one south (MDW), two south-east (IGQ, GYY). For the *positioning-geometry* role that azimuth spread is the asset the ledger says co-sited television lacks. ⚠ **Ranges and bearings from FoB0 to these sites are a NEVER-row item** (a set of ranges is a position): they belong in `NOTES/`, computed by Bob from his own coordinates, never in `docs/`. What this page can say is that all eleven are within the metropolitan area and that airport ground transmitters are **low** — antennas on tower cabs or masts of order 20–40 m (assumed) — so reception from a receiver at ground level is line-of-sight limited to roughly 25–35 km and favours the nearer, larger fields.
 
-**DPA's 124.800 MHz is exactly 3900 × 32 kHz**: with the watermark on it will be buried under (or mistaken for) a comb line — the collision table's first entry for this campaign. Capture it with the comb off, or on a comb-free dongle.
+⚠ *(2026-11-04: moot. DPA's ATIS is 132.075 MHz, see the correction above; 124.800 is not DPA's.)* **DPA's 124.800 MHz is exactly 3900 × 32 kHz**: with the watermark on it will be buried under (or mistaken for) a comb line — the collision table's first entry for this campaign. Capture it with the comb off, or on a comb-free dongle.
 
 ## 3 · What our data already say (measured, run5, 2026-09-28, outdoors on the whips, 0.512 s captures at 1 kHz RBW, comb masked adaptively)
 
