@@ -165,6 +165,31 @@ same offset on all three epochs (dB over the local median at 0.5 Hz):
   more slowly.
 - ch36's 10-31 pilot dip remains unexplained (ρ ≈ 0 against its DX line).
 
+## ch22 now: −304.9 ppb, after a +857.5 ppb step in its frequency (2026-11-04)
+
+**Where ch22 stands.** On 2026-11-04 15:40Z ch22's pilot (WLS-TV) reads **−158.02 Hz, −304.9 ppb from nominal**.
+- **That is a change from every earlier observation in this record.** It read −589 Hz on 09-01 (the Carrier Audit) and
+  −601.97 to −602.47 Hz (about −1161 ppb) on 10-29 and 10-31. So its frequency **stepped +444.46 Hz = +857.5 ppb** at some time
+  between 10-31 17:07Z and 11-04 15:40Z, after holding near −1161 ppb (drifting a few tens of ppb) for at least two months.
+- **The step is the station's.** The other 20 pilots in the same capture moved a median of −0.13 Hz, and ch22's pilot level is
+  unchanged at 62 dB over its local median. This looks like a transmitter re-reference event: a new or re-locked frequency
+  standard at the exciter (inference; the cause is not observed).
+- **ch22's PN511 field rate stepped with it.**
+  - Fitting field times in each epoch's 0.1 s full-rate slice (4–5 field syncs), it moved from about −1162 to −303 ppb:
+    **+859 ppb against the pilot's +857.5**.
+  - So pilot and field share one reference ACROSS a re-reference event, a stronger test of that finding than agreement at one
+    epoch.
+  - This was registered before computing (FAIL decisively not met). The per-epoch PASS tolerance was narrowly missed in 3 of 16
+    cells: the 10 ppb floor had been sized for 2 s captures and was inherited unchanged by 0.1 s slices. So the tracking is
+    MEASURED and per-cell agreement at the 10 ppb level is not. Detail in the survey notes (ch22 step test).
+- **For anyone using ch22 as a reference:** its −1161 ppb was stable enough over two months to look like a property of the
+  station, and it was not. A SigClock can step by ~1 ppm without warning, so a correction carried across a gap must be
+  re-checked, which is exactly the case bbgnd's step detection exists for.
+
+**Conditions of the 11-04 epoch.** The same script and settings as the 10-31 day epoch (the lead captured, 23/23 clean). It was
+taken just after Bob re-mounted the DB8e about 18 inches higher at roughly the same orientation. Pilot levels moved −9.7 to +10.1 dB
+per channel, mixed in sign: Willis-group median +1.5 dB, suburban median −0.5 dB, and no station lost.
+
 ## Caveats
 
 - ~~One epoch per channel (two for ch19/ch24).~~ ⚠ *Three epochs from 2026-10-31 (section above).* Pilots move by tens of
