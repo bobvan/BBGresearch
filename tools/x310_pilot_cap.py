@@ -36,9 +36,12 @@ if "--keep-full-s" in args:
 assert 0 < keep_s <= SECS, ("--keep-full-s must be in (0, SECS]", keep_s, SECS)
 out = args[0]; assert out.startswith("/dev/shm/"), "OUTDIR must be under /dev/shm (MadHat's SD card is congested)"; os.makedirs(out, exist_ok=True)
 chans = [int(c) for c in args[1:]] or list(range(14, 37))
-if keep_full:                                                     # refuse before any hardware if /dev/shm cannot hold it
-    need = len(keep_full & set(chans)) * int(RATE * keep_s) * 4 * 1.2; free = os.statvfs(out).f_bavail * os.statvfs(out).f_frsize
-    assert free > need, ("/dev/shm too small for --keep-full", free, need)
+# refuse before any hardware if /dev/shm cannot hold the WHOLE run (Caleb, 2026-11-04: the first version sized only the keep-full
+# files, but every channel also writes its narrowband .c64 and its 0.1 s ci16 slice into the same directory)
+per_ch = int(SECS * RATE / DEC) * 8 + int(0.1 * RATE) * 4                       # nb200k complex64 + the 100 ms ci16 slice
+need = (len(chans) * per_ch + len(keep_full & set(chans)) * int(RATE * keep_s) * 4) * 1.2
+free = os.statvfs(out).f_bavail * os.statvfs(out).f_frsize
+assert free > need, ("/dev/shm too small for this run", free, int(need))
 if os.environ.get("USRP_LOCK_HELD") == "1": lock = contextlib.nullcontext()
 else:
     from radiolock import radio; lock = radio("survey", "X310 RX2 on DB8e: GNSS-referenced pilot offsets ch14-36 (Bob)", device="usrp")
@@ -65,7 +68,7 @@ with lock:
                 nb[i0 // DEC:i1 // DEC] = (x[i0:i1] * np.exp(-2j * np.pi * off * t).astype(np.complex64)).reshape(-1, DEC).mean(1)
             base = os.path.join(out, f"x310p_ch{ch}_fo{FC_OFF/1e6:g}")
             nb.tofile(base + "_nb200k.c64")
-            sl = x[:int(0.1 * fs)]; iq = np.empty(2 * len(sl), np.int16); iq[0::2] = np.round(sl.real * 32767); iq[1::2] = np.round(sl.imag * 32767)
+            sl = x[:int(0.1 * fs)]; iq = np.empty(2 * len(sl), np.int16); iq[0::2] = np.round(np.clip(sl.real, -1, 1) * 32767); iq[1::2] = np.round(np.clip(sl.imag, -1, 1) * 32767)
             iq.tofile(base + "_full100ms.ci16")
             if ch in keep_full:                                       # the full-rate record for long PN511 rate fits
                 nk = min(int(keep_s * fs), len(x)); xk = x[:nk]; ik = np.empty(2 * nk, np.int16)
