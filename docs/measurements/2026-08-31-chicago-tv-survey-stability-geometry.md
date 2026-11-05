@@ -184,10 +184,21 @@ sources by SNR.** Two further strong unidentified lines are uncharacterised: **3
 
 ## 4 · The 108 ns wander is the transmitter, not the path
 
+> ⚠ **CORRECTED 2026-11-05 (the lead): this section's statistics were computed on a phase series that slipped cycles.**
+> The 10 Hz pilot phase was unwrapped naively. ch26 slipped 15 cycles (+27.7 ns) and ch27 about 16,300, so:
+> - ch27's figures are wrong;
+> - the three-cornered hat below is withdrawn, including "ch26 own TDEV(100 s) ≈ 0.37 ns" and "the reference
+>   dominates";
+> - ch26's 9.34e-12 at 30 s becomes 5.00e-12.
+>
+> The 108.9 ns peak to peak survives (109.3 ns). The phase-versus-amplitude correlations were computed on the slipped
+> series and have not been redone. The recomputed numbers and the method are in
+> `2026-09-02-ch26-ch27-overnight-recomputed.md`. Nothing below is deleted.
+
 Analysis of the 6 h ch26 record, prompted by PePPAR needing a *path*-stability figure — whether a
 broadcast tower is a usable non-GNSS independence input, not whether it is a frequency standard.
 
-Over 21600 s, amplitude swung **−31.7 to +7.5 dB** about median while detrended phase wandered
+Over 21600 s, amplitude swung **−31.7 to +7.5 dB** about median (39.1 dB min to max; a memory entry's "32 dB" was wrong) while detrended phase wandered
 **108.9 ns pk-pk** — and **phase wander does not track fading at any scale**:
 
 | smoothing | corr(phase, amp) | corr(\|dphase\|, amp) |

@@ -77,10 +77,11 @@ single site in the Chicago metropolitan area.
 
 | Date | Result | Status |
 |---|---|---|
-| 2026-08-31 | **Two co-located VHF channels do not share a clock.** 35 ps TDEV at 0.1 s on the better one — but the *differential* is worse than either channel alone, which is only possible if the two transmitters are independent. | measured |
+| 2026-08-31 | **Two co-located VHF channels do not share a clock.** 35 ps TDEV at 0.1 s on the better one (ch10, absolute against GPS; 0.039 ns at 1 s, not the 0.061 quoted before 2026-11-05). At 30 s the *differential* is worse than either channel alone, which is only possible if the two transmitters are independent. [page](2026-08-31-ch9-ch10-gps-referenced.md) | measured |
 | 2026-09-01 | **One UHF channel is the standout.** ADEV 5.97e−12 at 10 s, alone rather than differentially. | measured |
 | 2026-09-01 | **6-hour holdover run.** Free-running, OCXO-class: ADEV 9.3e−12 at 30 s. Sub-nanosecond holdover requires re-observation about every **130 s**. | measured |
-| 2026-09-02 | **The 108 ns wander over 6 h is the transmitter, not multipath.** But beyond τ ≈ 100 s the common-mode reference dominates the measurement, so the transmitter's own TDEV(100 s) is ≈ 0.37 ns. | derived |
+| 2026-09-02 | ⚠ **WITHDRAWN IN PART 2026-11-05.** The three-cornered hat behind "≈ 0.37 ns" used a ch27 series that slipped ~16,300 cycles, so it is withdrawn. See the ch26/ch27 recomputed row. Original: **The 108 ns wander over 6 h is the transmitter, not multipath.** But beyond τ ≈ 100 s the common-mode reference dominates the measurement, so the transmitter's own TDEV(100 s) is ≈ 0.37 ns. | derived |
+| 2026-09-02 | **ch26/ch27 overnight, recomputed from the raw with the cycle slips removed (2026-11-05).** ch26: ADEV **5.00e-12 at 30 s** (was 9.34e-12) and TDEV 0.036 ns at 0.1 s / 0.013 ns at 1 s. ch27 is *not* an ordinary crystal: 3.5e-12 at 100 s. Both are bounds against the M600. [page](2026-09-02-ch26-ch27-overnight-recomputed.md) | measured |
 | 2026-09-02 | **Meteorological correlation is real but small.** Phase tracks temperature (r = 0.47), yet the troposphere explains only ~0.6 ns of the 108 ns. Instrument temperature must be logged or the two cannot be separated. | measured |
 
 ## Geometry
