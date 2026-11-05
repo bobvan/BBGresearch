@@ -173,7 +173,7 @@ Tracked for 150 s: frequency offset **+0.077 ppb** (so the frequency estimate wa
 | 1 s | **1.129 ns** | 2.0e−09 |
 | 10 s | 20.6 ns | 3.6e−09 |
 
-Against the best ATSC pilot (ch26) at **0.004 ns @0.1 s and 0.023 ns @1 s**: **this carrier is 16 dB
+Against the best ATSC pilot (ch26) at **0.004 ns @0.1 s and 0.023 ns @1 s** (⚠ *corrected 2026-11-05: ch26 is TDEV 0.013 ns @1 s and ADEV 5.0e−12 @30 s, bounds vs the M600; `2026-09-02-ch26-ch27-overnight-recomputed.md`; the 0.004 ns @0.1 s is 9× below the recompute's 0.036 ns and is under question*): **this carrier is 16 dB
 STRONGER and ~50× WORSE at τ = 1 s.** Flat ADEV near 2e−9 with TDEV rising as τ¹ or steeper is a
 free-running cheap oscillator.
 

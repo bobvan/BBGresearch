@@ -62,7 +62,7 @@ reference could contribute.
 
 Recording ch23 as a bound rather than a result is not caution for its own sake — an ADEV of
 4.85×10⁻¹² at τ = 30 s would be the best transmitter figure in this survey (better than ch26's
-9.3×10⁻¹²), and that is exactly the circumstance in which a reference-limited number gets quoted
+9.3×10⁻¹² (⚠ *corrected 2026-11-05: ch26 is TDEV 0.013 ns @1 s and ADEV 5.0e−12 @30 s, bounds vs the M600; `2026-09-02-ch26-ch27-overnight-recomputed.md`*; ch23's 4.85e−12 bound and ch26's corrected 5.0e−12 are now the same order, and both are bounds)), and that is exactly the circumstance in which a reference-limited number gets quoted
 as a source-limited one. Separating them needs a better reference than the one we measured against.
 
 ## The measurement, and its two estimators

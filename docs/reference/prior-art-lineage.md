@@ -97,7 +97,7 @@ its own right**, made by the people whose link would benefit most from its being
 baseline being cable-tied is a fact about what has and has not been demonstrated at metro scale, which any
 reader of this lineage should know.
 
-⚠ **AND THE COMPARISON NOT TO MAKE.** Do **not** set this project's ATSC pilot **TDEV 0.023 ns @ τ = 1 s**
+⚠ **AND THE COMPARISON NOT TO MAKE.** Do **not** set this project's ATSC pilot **TDEV 0.023 ns @ τ = 1 s** (⚠ *corrected 2026-11-05: ch26 is TDEV 0.013 ns @1 s and ADEV 5.0e−12 @30 s, bounds vs the M600; `2026-09-02-ch26-ch27-overnight-recomputed.md`*)
 against their **200 ps**: ours is one receiver against one GPS-disciplined local reference, so it bounds the
 transmitter's short-term stability *and* our instrument floor jointly with the reference common-moded out,
 while theirs includes differential propagation, two antennas, two front ends and a steering loop. Reading

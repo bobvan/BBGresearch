@@ -200,7 +200,7 @@ NewHat's clock in its own right**, because it quiets the capture-load drive on t
 3. **The cheapest oscillator improvement is a continuous pilot carrier, not an oven [D, inputs partly A].**
    - A clock that tracks an ATSC pilot's carrier phase without a break knows its own frequency, corrected by the
      pilot SigClock's SigNetCorr rate, to the transmitter's stability.
-   - The ch26 pilot measured ADEV 9.3e-12 at 30 s. That was on the X310 against the GNSSDO, **not on a Pi and RTL-SDR**,
+   - The ch26 pilot measured ADEV ~~9.3e-12~~ **5.0e-12** at 30 s (⚠ *corrected 2026-11-05 (the lead's recompute, `2026-09-02-ch26-ch27-overnight-recomputed.md`): the 09-02 analysis slipped 15 cycles on ch26 and used a non-standard TDEV; corrected ch26 TDEV **0.013 ns @1 s**, ADEV **5.0e-12 @30 s**, both BOUNDS against the M600 reference*; and the reference was the **M600**, not the GNSSDO). That was on the X310 against the ~~GNSSDO~~ M600, **not on a Pi and RTL-SDR**,
      so for this hardware the figure is [A].
    - At that stability the clock sits on the floor (17 ns row) with a TCXO, or with today's XO if the carrier loop's
      bandwidth beats the crystal's walk.

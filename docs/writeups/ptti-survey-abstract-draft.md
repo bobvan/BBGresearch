@@ -39,7 +39,7 @@ the carrier untouched at **69 dB**. **Where a carrier fails, the mode of failure
 fallback.**
 
 **Ranked by role, the orderings invert.** The 8VSB pilot is the best holdover source measured —
-**TDEV 0.023 ns at τ = 1 s**, ADEV 9.3×10⁻¹² at τ = 30 s, implying re-observation every ≈130 s
+**TDEV 0.023 ns at τ = 1 s**, ADEV 9.3×10⁻¹² at τ = 30 s (⚠ *corrected 2026-11-05: ch26 is TDEV 0.013 ns @1 s and ADEV 5.0e−12 @30 s, bounds vs the M600; `2026-09-02-ch26-ch27-overnight-recomputed.md`*), implying re-observation every ≈130 s
 for sub-nanosecond holdover — but its phase wraps every 5.2 ns at 518 MHz and the PN511 field
 sync at **28–31σ** is what resolves the cycle. It is also among the *worst* for integrity,
 because the disciplined stations are **GPS**-disciplined: a spoofed GNSS and a GPS-locked

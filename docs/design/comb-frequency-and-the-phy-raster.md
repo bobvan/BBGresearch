@@ -332,7 +332,7 @@ inside. A reader shown only reach-versus-window will not think to spend availabi
 **And availability has a price already characterised elsewhere.** Gated-out measurements are
 measurements you do not have, so a gate rejecting a fraction `g` stretches the effective
 re-observation interval by `1/(1−g)`. That feeds straight into the holdover requirement, where
-sub-ns holdover needs re-observation about every 130 s ([the carrier viability ledger](../carrier-viability-ledger.md)), and thence
+sub-ns holdover needs re-observation about every ~~130 s~~ ~150 s (⚠ *corrected 2026-11-05: from the recomputed ch26 TDEV (`2026-09-02-ch26-ch27-overnight-recomputed.md`) the 1 ns crossing is ~150 s and the 10 ns crossing ~1,700 s, log-interpolated; DERIVED, and TDEV rather than holdover error, so orders of magnitude only*) ([the carrier viability ledger](../carrier-viability-ledger.md)), and thence
 into the oscillator class (the accuracy-goals section of `CLAUDE.md`):
 
 | gate rejects | cadence stretch | verdict |

@@ -171,7 +171,7 @@ temporal signature*.
 
 | class | holdover | bootstrap rung | geometry | integrity | penetration | availability |
 |---|---|---|---|---|---|---|
-| **UHF ATSC pilot** | **best** — TDEV 0.023 ns @1 s, ADEV 9.3e−12 @30 s, re-observe ≈130 s | consumer only; nothing feeds its 1.9 ns cell | poor — co-sited majors are a **singular** geometry | weak — the disciplined ones are *GPS*-disciplined | moderate | continuous |
+| **UHF ATSC pilot** | **best** — TDEV ~~0.023~~ **0.013 ns @1 s**, ADEV ~~9.3e−12~~ **5.0e−12 @30 s** (bounds vs the M600), re-observe ~~≈130 s~~ **~150 s** (⚠ DERIVED 2026-11-05 by the lead from the corrected TDEV crossing 1 ns; a TDEV figure, not holdover error, so an order of magnitude only) — ⚠ *corrected 2026-11-05 (the lead's recompute, `2026-09-02-ch26-ch27-overnight-recomputed.md`): the 09-02 analysis slipped 15 cycles on ch26 and used a non-standard TDEV; corrected ch26 TDEV **0.013 ns @1 s**, ADEV **5.0e-12 @30 s**, both BOUNDS against the M600 reference* | consumer only; nothing feeds its 1.9 ns cell | poor — co-sited majors are a **singular** geometry | weak — the disciplined ones are *GPS*-disciplined | moderate | continuous |
 | **VHF ATSC pilot** | very good — 0.035 ns @0.1 s absolute | consumer only | **good** — the scattered LPTV carry the HDOP | weak, same reason | good | continuous |
 | **FM 19 kHz pilot** | poor — 13 ns @1 s → 157 ns @100 s, fails the 10 ns arm | **best in the survey** — 52.6 µs cell, resolves AM with **53× margin** | poor — narrowband, so an SFN cannot be resolved from one antenna | weak | good | continuous |
 | **AM/MF carrier** | poor — 3.2e−9…2.0e−8, 66 s latency budget | good cell (1389 ns) but its 60 ns precision **misses VOR by 13×** | untested | moderate | **best** | **daylight only** |
@@ -288,11 +288,11 @@ The 6 h run wandered **108 ns pk-pk** while amplitude swung **32 dB**, and one r
 separate transmitter instability from multipath — that separation is what a second node is for.
 Attribution as far as it goes: the wander is the transmitter rather than the troposphere
 (temperature correlation r = 0.47 explains only ~0.6 ns of the 108 ns), but beyond τ ≈ 100 s the
-common-mode reference dominates the measurement and ch26's own TDEV(100 s) is ≈ 0.37 ns
+common-mode reference dominates the measurement and ch26's own TDEV(100 s) is ≈ 0.37 ns (⚠ *WITHDRAWN 2026-11-05: the three-cornered hat rested on ~16,300 slipped cycles on ch27; ch27 is not an ordinary crystal (3.5e-12 @100 s). See `2026-09-02-ch26-ch27-overnight-recomputed.md`*)
 (*derived*).
 
 **Holdover consequence, which is the number that sizes a node:** sub-ns needs re-observation
-about every **130 s**, 10 ns about every **900 s**.
+about every ~~**130 s**~~ **~150 s**, 10 ns about every ~~**900 s**~~ **~1,700 s** (⚠ *corrected 2026-11-05: from the recomputed ch26 TDEV (`2026-09-02-ch26-ch27-overnight-recomputed.md`) the 1 ns crossing is ~150 s and the 10 ns crossing ~1,700 s, log-interpolated; DERIVED, and TDEV rather than holdover error, so orders of magnitude only*).
 
 *Do not quote the 4 ps differential.* It did not reproduce — 116 ps on repeat, SNR-limited by
 ch27, which is 8.8 dB down on ch26. ch26 **alone** is the standout, and the pair is always

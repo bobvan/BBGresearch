@@ -79,7 +79,7 @@ single site in the Chicago metropolitan area.
 |---|---|---|
 | 2026-08-31 | **Two co-located VHF channels do not share a clock.** 35 ps TDEV at 0.1 s on the better one — but the *differential* is worse than either channel alone, which is only possible if the two transmitters are independent. | measured |
 | 2026-09-01 | **One UHF channel is the standout.** ADEV 5.97e−12 at 10 s, alone rather than differentially. | measured |
-| 2026-09-01 | **6-hour holdover run.** Free-running, OCXO-class: ADEV 9.3e−12 at 30 s. Sub-nanosecond holdover requires re-observation about every **130 s**. | measured |
+| 2026-09-01 | **6-hour holdover run.** Free-running, OCXO-class: ADEV 9.3e−12 at 30 s (⚠ *corrected 2026-11-05: ch26 is TDEV 0.013 ns @1 s and ADEV 5.0e−12 @30 s, bounds vs the M600; `2026-09-02-ch26-ch27-overnight-recomputed.md`*). Sub-nanosecond holdover requires re-observation about every **130 s**. | measured |
 | 2026-09-02 | **The 108 ns wander over 6 h is the transmitter, not multipath.** But beyond τ ≈ 100 s the common-mode reference dominates the measurement, so the transmitter's own TDEV(100 s) is ≈ 0.37 ns. | derived |
 | 2026-09-02 | **Meteorological correlation is real but small.** Phase tracks temperature (r = 0.47), yet the troposphere explains only ~0.6 ns of the 108 ns. Instrument temperature must be logged or the two cannot be separated. | measured |
 

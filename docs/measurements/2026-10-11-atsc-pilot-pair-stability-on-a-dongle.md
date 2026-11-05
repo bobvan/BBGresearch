@@ -2,7 +2,7 @@
 
 **2026-10-11, from bbgld's pn511 pilot logs of 2026-10-08/09.** Survey (measuring agent). Confidence **measured** unless marked.
 Written at the lead's request, so that `docs/design/oscillator-need-and-the-soop-floor.md` can cite a Pi/RTL figure instead of the
-X310's 9.3e−12 @ 30 s (the ch26 overnight), which is what its pilot-flywheel argument had rested on.
+X310's 9.3e−12 @ 30 s (the ch26 overnight; ⚠ *corrected 2026-11-05 to 5.0e−12, a bound vs the M600, `2026-09-02-ch26-ch27-overnight-recomputed.md`*), which is what its pilot-flywheel argument had rested on.
 
 ## The idea
 

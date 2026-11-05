@@ -200,7 +200,7 @@ wavelength is long enough for decent building penetration.
 | 10 s | 13.8 ns | 2.38e−09 |
 | 30 s | 18.2 ns | 1.05e−09 |
 
-Against the best ATSC pilot (0.023 ns at τ = 1 s) that looks bad — **but the ADEV is still FALLING
+Against the best ATSC pilot (0.023 ns at τ = 1 s (⚠ *corrected 2026-11-05: ch26 is TDEV 0.013 ns @1 s and ADEV 5.0e−12 @30 s, bounds vs the M600; `2026-09-02-ch26-ch27-overnight-recomputed.md`*)) that looks bad — **but the ADEV is still FALLING
 at τ = 30 s, so the measurement is SNR-limited, not stability-limited.** Amplitude was 9.4e−5,
 far below the ATSC pilots, because the dipole is cut for ~190 MHz. **VOR's true stability is better
 than this measurement can resolve**, and it has the best building penetration of anything surveyed.
