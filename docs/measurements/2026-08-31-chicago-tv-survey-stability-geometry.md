@@ -173,7 +173,15 @@ Tracked for 150 s: frequency offset **+0.077 ppb** (so the frequency estimate wa
 | 1 s | **1.129 ns** | 2.0e−09 |
 | 10 s | 20.6 ns | 3.6e−09 |
 
-Against the best ATSC pilot (ch26) at **0.004 ns @0.1 s and 0.023 ns @1 s** (⚠ *corrected 2026-11-05: ch26 is TDEV 0.013 ns @1 s and ADEV 5.0e−12 @30 s, bounds vs the M600; `2026-09-02-ch26-ch27-overnight-recomputed.md`; the 0.004 ns @0.1 s is 9× below the recompute's 0.036 ns and is under question*): **this carrier is 16 dB
+Against the best ATSC pilot (ch26) at **0.004 ns @0.1 s and 0.023 ns @1 s**:
+*(Note 2026-11-05, the lead: those two ch26 figures are from a separate session: 2026-08-31 14:51 CDT, 300 s,
+`ch26_27_long.csv`, with ch26 at 2.6× the 09-02 amplitude. Recomputed with `tools/pilotrestat.py`, the run has no
+slips. **0.004 ns at 0.1 s reproduces**; at 1 s the standard TDEV is **0.016 ns**, and 0.023 was τ·OADEV/√3. The
+session is unconfirmed on two counts:
+- its recorded ch26 offset (+13.2 ppb) disagrees with −5.30 ppb in the 09-01 and 09-02 runs;
+- its 6× lower per-sample phase noise is more than the 2.6× amplitude ratio explains.
+So it is a single unrepeated 5-minute session. Cite `2026-09-02-ch26-ch27-overnight-recomputed.md` (0.036 ns at
+0.1 s, 6 h) instead.)* **this carrier is 16 dB
 STRONGER and ~50× WORSE at τ = 1 s.** Flat ADEV near 2e−9 with TDEV rising as τ¹ or steeper is a
 free-running cheap oscillator.
 
@@ -184,10 +192,21 @@ sources by SNR.** Two further strong unidentified lines are uncharacterised: **3
 
 ## 4 · The 108 ns wander is the transmitter, not the path
 
+> ⚠ **CORRECTED 2026-11-05 (the lead): this section's statistics were computed on a phase series that slipped cycles.**
+> The 10 Hz pilot phase was unwrapped naively. ch26 slipped 15 cycles (+27.7 ns) and ch27 about 16,300, so:
+> - ch27's figures are wrong;
+> - the three-cornered hat below is withdrawn, including "ch26 own TDEV(100 s) ≈ 0.37 ns" and "the reference
+>   dominates";
+> - ch26's 9.34e-12 at 30 s becomes 5.00e-12.
+>
+> The 108.9 ns peak to peak survives (109.3 ns). The phase-versus-amplitude correlations were computed on the slipped
+> series and have not been redone. The recomputed numbers and the method are in
+> `2026-09-02-ch26-ch27-overnight-recomputed.md`. Nothing below is deleted.
+
 Analysis of the 6 h ch26 record, prompted by PePPAR needing a *path*-stability figure — whether a
 broadcast tower is a usable non-GNSS independence input, not whether it is a frequency standard.
 
-Over 21600 s, amplitude swung **−31.7 to +7.5 dB** about median while detrended phase wandered
+Over 21600 s, amplitude swung **−31.7 to +7.5 dB** about median (39.1 dB min to max; a memory entry's "32 dB" was wrong) while detrended phase wandered
 **108.9 ns pk-pk** — and **phase wander does not track fading at any scale**:
 
 | smoothing | corr(phase, amp) | corr(\|dphase\|, amp) |
