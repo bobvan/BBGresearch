@@ -559,7 +559,7 @@ Three destinations, and the test is **how you will need to find it again**:
 | would I fail to look it up **because I do not know it exists**? | **memory** — the genuinely small set |
 
 That last test is the one we kept failing. `pgrep -f` matching its own command line belongs
-in memory — nobody would think to search for it. `ch26 ADEV 9.3e-12 @30 s` does not: it is
+in memory — nobody would think to search for it. `ch26 ADEV 5.0e-12 @30 s` does not: it is
 in `docs/measurements/`, it is findable, and a memory entry for it is a duplicate pointer.
 
 **Why this matters mechanically: `MEMORY.md` has a hard cap and entries past it are SILENTLY
