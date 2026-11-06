@@ -16,7 +16,7 @@ is up; their job is liveness, disagreement and the coarse bound (time-distributi
 """
 import argparse, ctypes, json, os, re, socket, subprocess, sys, time
 
-VERSION = "2026-10-05"
+VERSION = "2026-11-05-witness"
 
 
 def parse_ntpq(text):
@@ -56,6 +56,126 @@ def observation(offset_ms, d_s):
     return offset_ms * 1e6 - d_s * 1e9
 
 
+# ---------------------------------------------------------------- the NTP PHASE WITNESS (2026-11-05)
+# ONE absolute observation for bbgld's EXTINT phase-move cross-check: w = PHC - UTC(NTP) in EXTINT's sign convention, i.e.
+# the phase an HONEST EXTINT edge would read now.  REALTIME is the transfer clock (ntpd disciplines it to the peers), so
+# w = o_sys - d with o_sys ntpd's own combined offset and d = (PHC - REALTIME) - TAI_UTC read NOW; the peers' individual
+# offsets (each its own `when` old) only feed the agreement test, which involves no PHC and so no PHC drift.  Its integer
+# comes from the time daemon, never the KF, so its cell is infinite -- the one property every other arm on NewHat lacked.
+# INDEPENDENCE GUARD (designed with Caleb and ntp-98): the witness is the SET of peers proven independent of this host's
+# clocks and of the BBG solve; anything not positively cleared fails CLOSED to 'unresolved', which gates the witness only
+# (timekeeping goes on).  Re-checked on every evaluation.
+LOCAL_DRIVERS = ("refclock", "fudge")
+BRIDGES = ("phc2sys", "chronyd", "timemaster")
+
+
+def conf_lines(conf, _seen=None):
+    """Every non-comment line of the ntpd config and its includefiles.  Raises OSError if any file cannot be read --
+    an unreadable include is a config the guard cannot clear."""
+    seen = set() if _seen is None else _seen
+    if conf in seen: return []
+    seen.add(conf); out = []
+    for raw in open(conf):
+        l = raw.split("#", 1)[0].strip()
+        if not l: continue
+        out.append(l)
+        if l.split()[0] == "includefile" and len(l.split()) > 1:
+            out += conf_lines(l.split()[1], seen)
+    return out
+
+
+def guard_config(lines):
+    """None if clear, else why not: no local reference clock, PPS or SHM driver, no 127.127.* pseudo-address."""
+    for l in lines:
+        w = l.split(); k = w[0].lower()
+        if k in LOCAL_DRIVERS: return f"local reference clock configured ({l})"
+        if k in ("server", "peer", "pool") and len(w) > 1 and w[1].startswith("127.127."): return f"local driver address ({l})"
+        if re.search(r"\b(shm|pps)\b", l, re.I): return f"SHM/PPS reference configured ({l})"
+    return None
+
+
+def running_bridges(proc="/proc"):
+    """Names of PHC->REALTIME bridges (or other clock daemons) running on this host."""
+    found = set()
+    try:
+        for pid in os.listdir(proc):
+            if not pid.isdigit(): continue
+            try: c = open(f"{proc}/{pid}/comm").read().strip()
+            except OSError: continue
+            if c in BRIDGES: found.add(c)
+    except OSError:
+        found.add("<cannot read /proc>")
+    return sorted(found)
+
+
+def fleet_ips(path):
+    """Every address of every BBG clock and bbgnd host listed in the fleet file ({"hosts": [...]}).  Raises on a missing
+    file or a name that does not resolve: either means a peer cannot be CLEARED of being one of ours."""
+    import ipaddress
+    hosts = json.load(open(path))["hosts"]
+    ips = set()
+    for h in hosts:
+        try: ipaddress.ip_address(h); ips.add(h); continue
+        except ValueError: pass
+        infos = socket.getaddrinfo(h, None)
+        if not infos: raise OSError(f"fleet host {h} resolves to nothing")
+        ips |= {i[4][0] for i in infos}
+    return ips
+
+
+def parse_rv(text):
+    """`ntpq -c rv` -> dict of the system variables the witness needs (offset ms, leap, stratum, sys_jitter ms)."""
+    v = {}
+    for m in re.finditer(r"(\w+)=(\"[^\"]*\"|[^,\s]+)", text):
+        v[m.group(1)] = m.group(2).strip('"')
+    out = {"leap": v.get("leap"), "stratum": int(v["stratum"]) if v.get("stratum", "").isdigit() else None}
+    for k in ("offset", "sys_jitter", "rootdisp"):
+        try: out[k] = float(v[k])
+        except (KeyError, ValueError): out[k] = None
+    return out
+
+
+def witness(peers, rv, lines, bridges, fleet, d_s, phc_rt_s, tai_utc, min_up=3, max_spread_ms=5.0, asym_ms=2.0):
+    """The witness from one evaluation's readings (pure, so the selftest can drive every branch).  Returns the message
+    dict: resolved, w_ns, bound_ns, why, n_up, spread_ns, peers."""
+    def no(why, **kw): return dict(resolved=False, why=why, **kw)
+    if lines is None: return no("ntpd config unreadable")
+    g = guard_config(lines)
+    if g: return no(g)
+    if bridges: return no(f"clock bridge running: {', '.join(bridges)}")
+    if fleet is None: return no("fleet list unavailable: peers cannot be cleared of being BBG clocks")
+    import ipaddress
+    for p in peers:
+        try: a = ipaddress.ip_address(p["remote"])
+        except ValueError: return no(f"peer {p['remote']} is not a network address")
+        if a.is_loopback or p["remote"].startswith("127.127.") or p["st"] == 0:
+            return no(f"local reference in the peer table ({p['remote']} refid {p['refid']})")
+    if round(phc_rt_s) != round(tai_utc):
+        return no(f"PHC - REALTIME = {phc_rt_s:+.3f} s, not +{tai_utc:.0f} s: wrong second, the witness says nothing")
+    if rv is None or rv.get("offset") is None: return no("ntpd system variables unavailable")
+    if rv.get("leap") in ("11", "3"): return no("ntpd reports itself unsynchronised (leap 11)")
+    if not any(p["tally"] == "*" for p in peers): return no("ntpd has no system peer")
+    used = [p for p in peers if p["tally"] in ("*", "+") and p["reach"] != "0" and p["remote"] not in fleet]
+    excl = [p["remote"] for p in peers if p["remote"] in fleet]
+    ups = {}
+    for p in used: ups.setdefault(p["refid"] if p["st"] > 1 else p["remote"], []).append(p)
+    if len(ups) < min_up:
+        return no(f"sparse: {len(ups)} independent upstream(s) among the selected network peers, need {min_up}"
+                  + (f" ({len(excl)} excluded as fleet)" if excl else ""), n_up=len(ups))
+    offs = [p["offset_ms"] for p in used]
+    spread = max(offs) - min(offs)
+    if spread > max_spread_ms:
+        return no(f"peers disagree: spread {spread:.2f} ms > {max_spread_ms:.2f} ms", n_up=len(ups), spread_ns=spread * 1e6)
+    bound_ms = asym_ms + max(spread / 2.0, rv.get("sys_jitter") or 0.0)
+    return dict(resolved=True, w_ns=observation(rv["offset"], d_s), bound_ns=bound_ms * 1e6, n_up=len(ups),
+                spread_ns=spread * 1e6, why=f"{len(used)} peers, {len(ups)} independent upstreams"
+                + (f", {len(excl)} excluded as fleet" if excl else ""), peers=[p["remote"] for p in used])
+
+
+def ntpq_rv():
+    return parse_rv(subprocess.run(["ntpq", "-c", "rv"], capture_output=True, text=True, timeout=10).stdout)
+
+
 def run(a):
     last_when = {}; sock = None; announced = set()
     while True:
@@ -86,6 +206,16 @@ def run(a):
                 sock.sendall((json.dumps({"obs": {"arm": f"ntp:{k}", "z_ns": observation(p["offset_ms"], d),
                                                   "sigma_ns": max(p["jitter_ms"], a.floor_ms) * 1e6, "t": now,
                                                   "t_obs": now - p["when_s"]}}) + "\n").encode())
+            try: lines = conf_lines(a.conf)
+            except OSError: lines = None
+            try: fleet = fleet_ips(a.fleet)
+            except (OSError, ValueError, KeyError, TypeError): fleet = None
+            try: rv = ntpq_rv()
+            except (OSError, subprocess.SubprocessError): rv = None
+            wit = witness(peers, rv, lines, running_bridges(), fleet, d, d + a.tai_utc, a.tai_utc,
+                          a.witness_min_up, a.witness_max_spread_ms, a.witness_asym_ms)
+            wit["t"] = time.time()
+            sock.sendall((json.dumps({"witness": wit}) + "\n").encode())
             ups = {}
             for p in peers: ups.setdefault(p["refid"] if p["st"] > 1 else p["remote"], []).append(p["remote"])
             sock.sendall((json.dumps({"health": {"key": "ntp:peers", "ok": any(p["reach"] != "0" for p in peers), "max_age_s": 600,
@@ -109,7 +239,60 @@ def _selftest():
     assert abs(observation(0.2208, 0.0) - 220800.0) < 1e-6
     # PHC 5 us ahead of REALTIME+37 s: the PHC is 5 us further ahead of the peer than the system clock is
     assert abs(observation(0.0, 5e-6) - (-5000.0)) < 1e-6
-    print("selftest OK -- ntpq rows parsed (incl. 17m and '-'), unreachable peers kept but not observed, sign pinned both ways")
+    # ---- the witness and its guard: a COMPLIANT host must resolve (the test of the test), and every guard must FIRE
+    peers = [dict(tally="*", remote="162.159.200.1", refid="10.20.8.4", st=3, when_s=30, reach="377", delay_ms=12.0, offset_ms=0.4, jitter_ms=0.3),
+             dict(tally="+", remote="23.186.168.1", refid=".GPS.", st=1, when_s=40, reach="377", delay_ms=20.0, offset_ms=1.1, jitter_ms=0.5),
+             dict(tally="+", remote="198.51.100.7", refid=".PPS.", st=1, when_s=50, reach="377", delay_ms=25.0, offset_ms=-0.6, jitter_ms=0.6),
+             dict(tally="+", remote="203.0.113.9", refid="192.0.2.1", st=2, when_s=20, reach="377", delay_ms=30.0, offset_ms=0.2, jitter_ms=0.4),
+             dict(tally=" ", remote="192.0.2.55", refid=".INIT.", st=16, when_s=0, reach="0", delay_ms=0.0, offset_ms=0.0, jitter_ms=0.0)]
+    rv = parse_rv('associd=0 status=0615 leap_none, sync_ntp, 1 event, clock_sync,\nversion="ntpd ntpsec-1.2.3", leap=00, '
+                  'stratum=3, precision=-20, rootdelay=12.3, rootdisp=20.1,\noffset=0.350000, frequency=-12.3, sys_jitter=0.420000')
+    assert rv["leap"] == "00" and rv["stratum"] == 3 and abs(rv["offset"] - 0.35) < 1e-12 and abs(rv["sys_jitter"] - 0.42) < 1e-12
+    conf = ["server time.cloudflare.com nts bias -0.0025 iburst", "server ntp1.wiktel.com nts iburst", "driftfile /var/lib/ntpsec/ntp.drift"]
+    W = lambda **kw: witness(**{**dict(peers=peers, rv=rv, lines=conf, bridges=[], fleet=set(), d_s=-4.4e-3, phc_rt_s=37.0 - 4.4e-3,
+                                       tai_utc=37.0), **kw})
+    ok = W()
+    assert ok["resolved"] and ok["n_up"] == 4 and abs(ok["w_ns"] - (0.35e6 + 4.4e6)) < 1.0 and ok["peers"][0] == "162.159.200.1", ok
+    assert abs(ok["bound_ns"] - (2.0 + 0.85) * 1e6) < 1.0 and abs(ok["spread_ns"] - 1.7e6) < 1.0    # asym + max(spread/2, jitter)
+    fired = {
+        "refclock":  W(lines=conf + ["refclock gpsd unit 0"]),
+        "127.127":   W(lines=conf + ["server 127.127.28.0"]),
+        "shm":       W(lines=conf + ["server time.example shm"]),
+        "unreadable": W(lines=None),
+        "bridge":    W(bridges=["phc2sys"]),
+        "no fleet":  W(fleet=None),
+        "local peer": W(peers=peers + [dict(tally=" ", remote="127.127.22.0", refid=".PPS.", st=0, when_s=1, reach="377",
+                                             delay_ms=0.0, offset_ms=0.0, jitter_ms=0.0)]),
+        "wrong second": W(phc_rt_s=36.0),
+        "unsync":    W(rv={**rv, "leap": "11"}),
+        "no rv":     W(rv=None),
+        "no sys peer": W(peers=[{**p, "tally": "+" if p["tally"] == "*" else p["tally"]} for p in peers]),
+        "fleet excl -> sparse": W(fleet={"203.0.113.9", "198.51.100.7"}),
+        "spread":    W(peers=[{**p, "offset_ms": 5.0} if p["remote"] == "23.186.168.1" else p for p in peers]),
+    }
+    for k, v in fired.items():
+        assert not v["resolved"] and v["why"], (k, v)
+    assert "sparse" in fired["fleet excl -> sparse"]["why"] and "excluded as fleet" in fired["fleet excl -> sparse"]["why"]
+    # a peer sharing one upstream is ONE source: two peers behind one refid count once
+    two = [peers[0], {**peers[3], "refid": "10.20.8.4", "st": 3}, peers[1]]
+    assert not W(peers=two)["resolved"] and W(peers=two)["n_up"] == 2
+    # config with an includefile is followed, and a missing one fails closed
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        inc = os.path.join(td, "inc.conf"); main = os.path.join(td, "ntp.conf")
+        open(inc, "w").write("refclock shm unit 0  # a gpsd bridge\n")
+        open(main, "w").write(f"server time.cloudflare.com nts\nincludefile {inc}\n")
+        assert guard_config(conf_lines(main)) is not None
+        open(main, "w").write(f"server time.cloudflare.com nts\nincludefile {td}/missing.conf\n")
+        try: conf_lines(main); raise AssertionError("missing include did not fail")
+        except OSError: pass
+        open(main, "w").write("# refclock in a comment is not a refclock\nserver time.cloudflare.com nts\n")
+        assert guard_config(conf_lines(main)) is None
+        fl = os.path.join(td, "fleet.json"); open(fl, "w").write('{"hosts": ["127.0.0.1", "localhost"]}')
+        assert "127.0.0.1" in fleet_ips(fl)
+    print("selftest OK -- ntpq rows parsed (incl. 17m and '-'), unreachable peers kept but not observed, sign pinned both ways; "
+          f"witness RESOLVES on a compliant host and every one of {len(fired)} guards fires closed; shared upstreams count once; "
+          "includefiles followed, a missing one fails closed, a commented refclock passes")
 
 
 if __name__ == "__main__":
@@ -117,6 +300,10 @@ if __name__ == "__main__":
     ap.add_argument("--sock", default="/run/bbgld/bbgad.sock"); ap.add_argument("--dev", default="/dev/ptp0")
     ap.add_argument("--conf", default="/etc/ntpsec/ntp.conf"); ap.add_argument("--tai-utc", type=float, default=37.0)
     ap.add_argument("--period", type=float, default=16.0); ap.add_argument("--floor-ms", type=float, default=0.5)
+    ap.add_argument("--fleet", default="/etc/bbg/fleet.json", help='{"hosts": [...]}: every BBG clock and bbgnd host (all names)')
+    ap.add_argument("--witness-min-up", type=int, default=3); ap.add_argument("--witness-max-spread-ms", type=float, default=5.0,
+        help="max range of the selected peers' offsets; MEASURED NewHat 2026-11-06 00:43Z: 3.45 ms over its 4 survivors (Wi-Fi), so 3.3 would never resolve")
+    ap.add_argument("--witness-asym-ms", type=float, default=2.0, help="residual path-asymmetry bound after ntpd's configured bias")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
     _selftest() if a.selftest else run(a)

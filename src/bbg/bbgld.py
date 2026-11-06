@@ -266,6 +266,12 @@ DEFAULT_POLICY = {
     # are ADOPTED (re-acquired by the bands above) instead of held for an operator.  0 = the old behaviour, hold forever.
     # MUST stay well above the longest run of the F9T's +100 ms strays: MEASURED 8 in a row on NewHat (10-07/08 log).
     "jump_override_n": 30,
+    # NTP PHASE WITNESS (2026-11-05): bbgad@ntp's PHC - UTC(NTP), integer from the time daemon, decides an EXTINT phase move
+    # alone when resolved and decisive (witness_vote).  Ignored when older than jump_witness_max_age_s.  The cross-check's defer
+    # cap never starts before jump_crosscheck_warmup_s after process start (cold start: no arm has observed yet).
+    "jump_witness": True,
+    "jump_witness_max_age_s": 90.0,
+    "jump_crosscheck_warmup_s": 120.0,
     "extint_shape_gate": False,                   # EXTINT pulse-shape gate (2026-11-02): enable PER HOST after its dense log shows >= 99 % clean
     "steer_in": ["ACQUIRING", "LOCKED"],            # modes in which EXTINT drives the PHC
     "holdover_after_s": HOLDOVER_AFTER_S,
@@ -565,10 +571,15 @@ HEALTH = {}    # key -> latest health report from a bbgad (e.g. watermark:rtl-BB
 EXEC = [None]
 MANAGER = [None]
 PHC_RO = [None]   # read-only PHC handle for the sidecar's adj when bbgld is not steering
+ARMCELL = {}   # name -> (cell_ns, integer_source) for WRAPPED arms (2026-11-05, the arm-cell rule): an arm whose observable is
+               # folded mod a cell and unwrapped to the cell nearest the KF's own phase ("kf") cannot resolve a move of half a
+               # cell or more -- its integer comes from the estimator it would vote against (NewHat signet, 11-01..03)
+WITNESS = {}   # the latest NTP phase witness from bbgad@ntp (see witness_vote); empty = none received
+START = {"t": time.time()}   # process start: the cross-check's cold-start warm-up counts from here
 
 
 def register_arm(name, sigma_ns, bias=True, kind="SoOP", auth="NONE", observer=None, tx_q=None, prior_sd_ns=None,
-                 rate=False, rate_q=None, rate_prior_sd=None):
+                 rate=False, rate_q=None, rate_prior_sd=None, cell_ns=None, integer_source=None):
     """prior_sd_ns: the honest a-priori uncertainty of this arm's bias, declared by its daemon.  The default prior (sd
     ~1e4 ns per term) suits a SoOP arm; an NTP arm is millisecond-class, and with that default the filter believed its
     bias known to 14 us and could never learn it (MadHat, 2026-10-05).  Applied as a FLOOR on each run: the variance is
@@ -598,6 +609,11 @@ def register_arm(name, sigma_ns, bias=True, kind="SoOP", auth="NONE", observer=N
                     kf.P[idx][idx] = v
         ARMINFO[name] = {"kind": kind, "auth": auth, "observer": observer, "stale_s": ARM_STALE_S,
                          "sigma_ns": float(sigma_ns)}
+        if cell_ns:
+            ARMCELL[name] = (float(cell_ns), str(integer_source or "kf"))
+            ARMINFO[name].update(cell_ns=float(cell_ns), integer_source=str(integer_source or "kf"))
+        else:
+            ARMCELL.pop(name, None)
         LAST.setdefault(name, None); INNOV.setdefault(name, None)
 
 
@@ -683,6 +699,63 @@ def _slew_seen(name, z_ns, age_s, t_desc):
         pass
 
 
+def witness_ingest(w, observer, t_rx=None):
+    """Store bbgad@ntp's NTP phase witness: {"t", "resolved", "w_ns", "bound_ns", "why", ...}.  w_ns is PHC - UTC(NTP) in
+    EXTINT's sign convention (the phase an HONEST EXTINT edge would read now), with its integer from the time daemon --
+    never from the KF -- so its cell is infinite and it can vote on a move of any size.  Logged on every resolved/unresolved
+    transition, so a witness that goes quiet says why."""
+    try:
+        w = dict(w); w["observer"] = observer; w["received"] = time.time() if t_rx is None else float(t_rx)
+        w["t"] = float(w.get("t", w["received"]))
+        prev = dict(WITNESS)
+        with LOCK:
+            WITNESS.clear(); WITNESS.update(w)
+        if not prev or bool(prev.get("resolved")) != bool(w.get("resolved")):
+            log(f"NTP witness {'RESOLVED' if w.get('resolved') else 'UNRESOLVED'}: {w.get('why', '')}"
+                + (f" (w {float(w['w_ns'])/1e6:+.3f} ms, bound {float(w['bound_ns'])/1e6:.2f} ms)" if w.get("resolved") else ""))
+    except (TypeError, ValueError, KeyError) as e:
+        log(f"bbgad {observer}: bad witness ignored ({e})")
+
+
+def _wrap_s(x_ns):
+    """Wrap to (-0.5, +0.5] s: EXTINT sees the phase mod one second, and the integer second is pinned elsewhere."""
+    return (x_ns + 5e8) % 1e9 - 5e8
+
+
+def witness_vote(move_ns, proposed_ns, now, policy=None):
+    """The NTP witness's vote on an EXTINT phase move (2026-11-05; Bob's go, guard designed with Caleb and ntp-98).
+    ABSOLUTE, one hypothesis: is the phase the move would adopt (`proposed_ns`, the median of the rejected run, in the gate's
+    slew-corrected space) where NTP says the PHC is?  'for' within the witness bound B, 'against' beyond 2B, 'undecided'
+    between; 'unresolved' when the move itself is no larger than 2B (NTP cannot tell it from no move), or when bbgad@ntp
+    could not positively clear its peer set.  Returns (vote, why, detail-tuple)."""
+    pol = policy or {}
+    if not pol.get("jump_witness", True):
+        return "off", "witness off (policy)", None
+    w = dict(WITNESS)
+    if not w:
+        return "none", "no witness received", None
+    age = now - float(w.get("t", 0.0))
+    if age > float(pol.get("jump_witness_max_age_s", 90.0)) or age < -5.0:
+        return "stale", f"witness {age:.0f} s old", ("ntp-witness", None, None, f"stale ({age:.0f} s)")
+    if not w.get("resolved"):
+        return "unresolved", str(w.get("why", "unresolved")), ("ntp-witness", None, None, f"unresolved: {w.get('why', '')}")
+    B = float(w["bound_ns"])
+    if abs(move_ns) <= 2.0 * B:
+        return "unresolved", f"move {move_ns/1e6:+.3f} ms within 2x the witness bound {B/1e6:.2f} ms", \
+               ("ntp-witness", None, round(B), "unresolved: move below the witness resolution")
+    wc = float(w["w_ns"])
+    if SLEW_AWARE:
+        try: wc -= _cmd_displacement(float(w["t"]))      # into the gate's slew-corrected space, as GOOD/pending are
+        except Exception: pass
+    d = _wrap_s(float(proposed_ns) - wc)
+    if abs(d) <= B: v = "for"
+    elif abs(d) >= 2.0 * B: v = "against"
+    else: v = "undecided"
+    why = (f"proposed phase {d/1e6:+.3f} ms from NTP's (bound {B/1e6:.2f} ms, {w.get('n_up', '?')} independent upstreams, "
+           f"spread {float(w.get('spread_ns', 0.0))/1e6:.2f} ms, {age:.0f} s old)")
+    return v, why, ("ntp-witness", round(d), round(B), f"{v} (absolute)")
+
+
 def jump_arm_evidence(move_ns, now, t_onset, window_s=180.0, k=3.0, unc_ns=0.0, corrected=False):
     """Do the INDEPENDENT arms see the phase move EXTINT proposes (Bob, 2026-10-29: "our NTP arms in the KF should be more
     than good enough to reject bogus timestamps")?  The KF has not followed the move -- the gate rejected those EXTINT
@@ -712,6 +785,11 @@ def jump_arm_evidence(move_ns, now, t_onset, window_s=180.0, k=3.0, unc_ns=0.0, 
         if LAST.get(a.name) is None and not REFUSED.get(a.name) and not SLEW_SEEN.get(a.name): continue   # never observed
         if abs(move_ns) <= k * r:
             n_unres += 1; det.append((a.name, None, round(r), "unresolved")); continue
+        cell = ARMCELL.get(a.name)
+        if cell is not None and cell[1] != "independent" and abs(move_ns) >= cell[0] / 2.0:
+            # the arm-cell rule: wrapped mod cell[0] with the integer from the KF, so a move of half a cell or more lands on
+            # the KF's own prediction by construction -- a vote "against" here would be the KF agreeing with itself
+            n_unres += 1; det.append((a.name, None, round(cell[0]), f"unresolved: wrapped (cell {cell[0]:.0f} ns, integer from {cell[1]})")); continue
         pre = [float(y) for t, y in REFUSED.get(a.name, []) if float(t) < t0 and y == y]
         if len(pre) >= 2:                              # a CONSISTENT pre-onset run: the arm was already in its own trouble
             pm = _med(pre)
@@ -745,7 +823,37 @@ def jump_arm_evidence(move_ns, now, t_onset, window_s=180.0, k=3.0, unc_ns=0.0, 
     return n_for, n_against, n_unres, n_wait, n_und, det
 
 
-def jump_decision(move_ns, now, policy=None, t_onset=None, slewing=False, slew_unc_ns=None):
+def jump_decision(move_ns, now, policy=None, t_onset=None, slewing=False, slew_unc_ns=None, proposed_ns=None):
+    """The NTP WITNESS first (2026-11-05): resolved and decisive, it decides alone -- 'for' adopts, 'against' vetoes --
+    because it is the one vote whose integer does not come from the KF.  'undecided' defers (to the cap).  Otherwise, or with
+    no proposed phase to test, the arm cross-check below decides, and the witness's state is reported beside it."""
+    pol = policy or {}
+    dec, why, det = _jump_decision_arms(move_ns, now, pol, t_onset, slewing, slew_unc_ns)
+    if not pol.get("jump_crosscheck", True) or proposed_ns is None:
+        return dec, why, det
+    wv, wwhy, wdet = witness_vote(move_ns, proposed_ns, now, pol)
+    det = list(det) + ([wdet] if wdet else [])
+    if wv == "for":
+        return "adopt", f"confirmed by the NTP witness: {wwhy} [arms: {dec}, {why}]", det
+    if wv == "against":
+        return "veto", f"the NTP witness sees no such phase: {wwhy} [arms: {dec}, {why}]", det
+    if wv == "undecided":
+        waited = now - _cap_start(t_onset, now, pol)
+        cap = float(pol.get("jump_crosscheck_defer_s", 120.0))
+        if waited < cap:
+            return "defer", f"NTP witness undecided: {wwhy} ({waited:.0f} s of {cap:.0f})", det
+    return dec, f"{why}; witness {wv}: {wwhy}", det
+
+
+def _cap_start(t_onset, now, pol):
+    """When the defer cap starts counting: the move's onset, but never before the cold-start warm-up ends (item 2,
+    2026-11-05): at process start no arm has observed yet, so 'no evidence' is a property of the start, not of the move,
+    and an UNVERIFIED adopt there is a stray window."""
+    t0 = float(t_onset) if t_onset is not None else now
+    return max(t0, float(START["t"]) + float(pol.get("jump_crosscheck_warmup_s", 120.0)))
+
+
+def _jump_decision_arms(move_ns, now, policy=None, t_onset=None, slewing=False, slew_unc_ns=None):
     """'adopt' | 'veto' | 'defer' for an EXTINT phase move the gate's override proposes, and why.
       * VETO only when resolving arms with post-onset evidence side against it by majority;
       * while SLEWING the arms' innovations are CORRECTED by the commanded-rate change since the last reanchor
@@ -761,7 +869,7 @@ def jump_decision(move_ns, now, policy=None, t_onset=None, slewing=False, slew_u
         return "adopt", "cross-check off (policy)", []
     cap = float(pol.get("jump_crosscheck_defer_s", 120.0))
     win = float(pol.get("jump_crosscheck_window_s", 180.0))
-    waited = (now - float(t_onset)) if t_onset is not None else 0.0
+    waited = now - _cap_start(t_onset, now, pol)
     if slewing and ANCHOR["t"] is not None:
         resid = (abs(_cmd_rate(now)) + abs(ANCHOR["cdot"])) * 1.0 + 1000.0   # plant-delay hypotheses (1 sample) + 1 us
         f, ag, un, wt, ud, det = jump_arm_evidence(move_ns, now, t_onset, win, unc_ns=resid, corrected=True); how = "slew-corrected"
@@ -775,8 +883,10 @@ def jump_decision(move_ns, now, policy=None, t_onset=None, slewing=False, slew_u
         f, ag, un, wt, ud, det = jump_arm_evidence(move_ns, now, t_onset, win); how = None
     tag = f"; {how}" if how else ""
     if f + ag == 0:
-        if (wt or ud) and waited < cap:
-            parts = ([f"{wt} resolving arm(s) have not observed since the onset"] if wt else []) + ([f"{ud} undecided within the margin"] if ud else [])
+        cold = now < float(START["t"]) + float(pol.get("jump_crosscheck_warmup_s", 120.0))
+        if (wt or ud or cold) and waited < cap:
+            parts = ([f"{wt} resolving arm(s) have not observed since the onset"] if wt else []) + ([f"{ud} undecided within the margin"] if ud else []) \
+                    + ([f"cold start: {now - float(START['t']):.0f} s since process start"] if cold else [])
             return "defer", f"{', '.join(parts)} ({waited:.0f} s of {cap:.0f}{tag})", det
         return "adopt", f"UNVERIFIED: no decisive resolving arm ({un} too coarse, {wt} waiting, {ud} undecided{tag})", det
     if ag > f:
@@ -970,7 +1080,8 @@ class ObserverServer:
                         register_arm(a["name"], a.get("sigma_ns", 100.0), bias=a.get("bias", True),
                                      kind=a.get("kind", "SoOP"), auth=a.get("auth", "NONE"), observer=name,
                                      tx_q=a.get("tx_q_ns2_s"), prior_sd_ns=a.get("prior_sd_ns"), rate=bool(a.get("rate")),
-                                     rate_q=a.get("rate_q"), rate_prior_sd=a.get("rate_prior_sd"))
+                                     rate_q=a.get("rate_q"), rate_prior_sd=a.get("rate_prior_sd"),
+                                     cell_ns=a.get("cell_ns"), integer_source=a.get("integer_source"))
                     log(f"bbgad {name} v{ver} connected with arms {self.observers[name]['arms']}")
                 elif "obs" in m:
                     if name is None:
@@ -993,6 +1104,11 @@ class ObserverServer:
                         ob = self.observers[name]; ob["last_msg"] = time.time(); ob["n_obs"] += len(o["items"])
                     except (KeyError, ValueError, ZeroDivisionError) as e:
                         log(f"bbgad {name}: {e}")
+                elif "witness" in m:
+                    if name is None:
+                        log("bbgad: witness before hello ignored"); continue
+                    witness_ingest(m["witness"], name, t_rx)
+                    self.observers[name]["last_msg"] = time.time()
                 elif "health" in m:
                     if name is None:
                         log("bbgad: health before hello ignored"); continue
@@ -2648,7 +2764,8 @@ def _extint_sample(ph, acc, ok, ex, steering, lat=None, raw=None):
         if slw and t0p is not None:
             try: unc = abs(_cmd_displacement(now) - _cmd_displacement(float(t0p)))
             except Exception: unc = None
-        dec, why, det = jump_decision(move, now, pol, t_onset=t0p, slewing=slw, slew_unc_ns=unc)
+        dec, why, det = jump_decision(move, now, pol, t_onset=t0p, slewing=slw, slew_unc_ns=unc,
+                                      proposed_ns=_med(list(GATE["pending"])))
         with LOCK:
             STATE["loop"]["jump_crosscheck"] = {"t": now, "move_ns": round(move), "decision": dec, "why": why, "arms": det}
         if dec == "defer":
@@ -4450,6 +4567,81 @@ def _selftest_latency_paths():
           "arm age = proc + transit, wedge said once, minute row written   PASS")
 
 
+def _selftest_ntp_witness():
+    """FIRED (2026-11-05): the NTP witness decides an EXTINT phase move alone when resolved and decisive, and only then.
+    The NewHat cases, by construction: (1) a run of +10 ms TP1 strays with OUR exact pulse shape -- no arm can see them
+    (the cross-check would adopt UNVERIFIED) -- is VETOED; (2) the honest 117 ms recovery, which a signet arm voted AGAINST
+    for ~40 h (11-01..03), is ADOPTED, and that arm is now unresolved by the arm-cell rule; (3) every way the witness can be
+    unusable -- none, stale, unresolved, a move below its resolution, policy off -- leaves the old decision intact; (4)
+    undecided defers to the cap; (5) the cold-start warm-up defers a no-evidence move just after process start."""
+    from bbgkf import BBGKalman as _K, Arm as _A
+    saved = (KF[0], dict(LAST), dict(INNOV), {k: list(v) for k, v in REFUSED.items()}, dict(REACQ),
+             {k: list(v) for k, v in SLEW_SEEN.items()}, dict(ANCHOR), dict(WITNESS), dict(ARMCELL), START["t"], SLEW_AWARE)
+    g = globals(); record_anchor(None, 0.0)
+    try:
+        g["SLEW_AWARE"] = False
+        KF[0] = _K([_A("extint", 2.19, bias=False), _A("signet:ch19", 300.0, bias=True)])
+        now = 1.0e9; t0 = now - 30.0; START["t"] = 0.0
+        def reset():
+            LAST.clear(); INNOV.clear(); REFUSED.clear(); REACQ.clear(); SLEW_SEEN.clear(); WITNESS.clear(); ARMCELL.clear()
+        def wit(w_ms, bound_ms=2.5, age=10.0, ok=True):
+            WITNESS.clear(); WITNESS.update(t=now - age, resolved=ok, w_ns=w_ms * 1e6, bound_ns=bound_ms * 1e6, n_up=4,
+                                            spread_ns=1e6, why="selftest" if ok else "sparse: 2 independent upstream(s)")
+        # (1) strays: the PHC is at -4.4 ms by NTP; the run sits +10 ms from the honest edge; no arm has seen anything
+        reset(); wit(-4.4)
+        d, why, det = jump_decision(+10e6, now, {}, t_onset=t0, proposed_ns=+5.6e6)
+        assert d == "veto" and "NTP witness" in why and det[-1][0] == "ntp-witness", (d, why)
+        d0, _, _ = jump_decision(+10e6, now, {}, t_onset=now - 200.0)           # without a proposed phase: the old answer
+        assert d0 == "adopt"                                                    # ... adopt UNVERIFIED -- the stray window
+        # (2) honest recovery: proposed = where NTP says the PHC is.  The signet arm sat on the KF's prediction (innovation ~0,
+        # "against"); with its cell declared it is unresolved, and the witness adopts
+        reset(); wit(+117.0); LAST["signet:ch19"], INNOV["signet:ch19"] = now - 10.0, -400.0
+        d, why, _ = jump_decision(+117e6, now, {}, t_onset=t0)
+        assert d == "veto", "precondition: without the cell rule or the witness the wrapped arm vetoes the honest move"
+        ARMCELL["signet:ch19"] = (15625.0, "kf")
+        f, ag, un, wt, ud, det = jump_arm_evidence(+117e6, now, t0)
+        assert un == 1 and f == ag == 0 and "wrapped" in det[0][3], det
+        d, why, _ = jump_decision(+117e6, now, {}, t_onset=t0, proposed_ns=+116.2e6)
+        assert d == "adopt" and "confirmed by the NTP witness" in why, (d, why)
+        ARMCELL["signet:ch19"] = (15625.0, "independent")                       # an independent integer may still vote
+        assert jump_arm_evidence(+117e6, now, t0)[1] == 1
+        # (3) unusable witness: each leaves the arms' decision (here: no arm -> UNVERIFIED adopt after the cap)
+        for case in ("none", "stale", "unresolved", "small", "off"):
+            reset()
+            if case == "stale": wit(+5.6, age=500.0)
+            if case == "unresolved": wit(+5.6, ok=False)
+            if case in ("small", "off"): wit(+0.0)
+            mv = 3e6 if case == "small" else 10e6
+            pol = {"jump_witness": False} if case == "off" else {}
+            d, why, _ = jump_decision(mv, now, pol, t_onset=now - 200.0, proposed_ns=+5.6e6)
+            assert d == "adopt" and "UNVERIFIED" in why, (case, d, why)
+        # (4) undecided (between B and 2B): defer, then fall back at the cap
+        reset(); wit(+1.0, bound_ms=2.5)
+        assert jump_decision(+10e6, now, {}, t_onset=t0, proposed_ns=+5.0e6)[0] == "defer"
+        assert jump_decision(+10e6, now, {}, t_onset=now - 200.0, proposed_ns=+5.0e6)[0] == "adopt"
+        # wrap: a proposed phase near +0.5 s and a witness near -0.5 s are 2 ms apart, not 998 ms
+        reset(); wit(-499.0)
+        assert jump_decision(+10e6, now, {}, t_onset=t0, proposed_ns=+499.0e6)[0] == "adopt"
+        assert witness_vote(+10e6, +499.5e6, now)[0] == "for"
+        # (5) cold start: 30 s after process start, no evidence, no witness -> DEFER (was: adopt UNVERIFIED)
+        reset(); START["t"] = now - 30.0
+        d, why, _ = jump_decision(+10e6, now, {}, t_onset=now - 200.0)
+        assert d == "defer", (d, why)
+        START["t"] = now - 300.0
+        assert jump_decision(+10e6, now, {}, t_onset=now - 200.0)[0] == "adopt"
+        # witness_ingest: transitions logged, fields kept
+        reset(); witness_ingest({"t": now, "resolved": True, "w_ns": 1e6, "bound_ns": 2e6, "why": "x"}, "ntp", now)
+        assert WITNESS["observer"] == "ntp" and WITNESS["w_ns"] == 1e6
+    finally:
+        KF[0] = saved[0]; LAST.clear(); LAST.update(saved[1]); INNOV.clear(); INNOV.update(saved[2])
+        REFUSED.clear(); REFUSED.update(saved[3]); REACQ.clear(); REACQ.update(saved[4]); SLEW_SEEN.clear(); SLEW_SEEN.update(saved[5])
+        ANCHOR.clear(); ANCHOR.update(saved[6]); WITNESS.clear(); WITNESS.update(saved[7]); ARMCELL.clear(); ARMCELL.update(saved[8])
+        START["t"] = saved[9]; g["SLEW_AWARE"] = saved[10]
+    print("  NW. NTP witness: +10 ms strays VETOED with no arm in sight; the honest 117 ms move ADOPTED over a wrapped arm, "
+          "which the cell rule now leaves unresolved; none/stale/unresolved/small/off leave the old decision; undecided defers "
+          "to the cap; the wrap is mod 1 s; a cold start defers a no-evidence move")
+
+
 def _selftest_jump_crosscheck():
     """FIRED (2026-10-29/30, Bob's question, Caleb's review): an EXTINT phase-move proposal is VETOED when a resolving arm's
     POST-ONSET evidence sees no move; ADOPTED when it sees the move (by innovation or by a post-onset re-acquire); DEFERRED
@@ -4458,6 +4650,7 @@ def _selftest_jump_crosscheck():
     from bbgkf import BBGKalman as _K, Arm as _A
     saved = (KF[0], dict(LAST), dict(INNOV), {k: list(v) for k, v in REFUSED.items()}, dict(REACQ), {k: list(v) for k, v in SLEW_SEEN.items()}, dict(ANCHOR))
     record_anchor(None, 0.0)                           # an earlier selftest's slew leaves a reanchor; start from none
+    _st = START["t"]; START["t"] = 0.0                 # long after the cold-start warm-up (this test's clock is 2001)
     try:
         KF[0] = _K([_A("extint", 2.19, bias=False), _A("ntp:t", 500000.0, bias=True), _A("coarse:t", 5e6, bias=True)])
         now = 1.0e9; t0 = now - 30.0; D = +10_000_014.0
@@ -4545,7 +4738,7 @@ def _selftest_jump_crosscheck():
         d, why, det = jump_decision(+200_000.0, now, t_onset=t0); assert d == "adopt" and "UNVERIFIED" in why, (d, why, det)
         d, why, _ = jump_decision(D, now, {"jump_crosscheck": False}, t_onset=t0); assert d == "adopt" and "off" in why
     finally:
-        KF[0] = saved[0]; LAST.clear(); LAST.update(saved[1]); INNOV.clear(); INNOV.update(saved[2])
+        KF[0] = saved[0]; LAST.clear(); LAST.update(saved[1]); INNOV.clear(); INNOV.update(saved[2]); START["t"] = _st
         REFUSED.clear(); REFUSED.update(saved[3]); REACQ.clear(); REACQ.update(saved[4]); SLEW_SEEN.clear(); SLEW_SEEN.update(saved[5]); ANCHOR.clear(); ANCHOR.update(saved[6])
     print("  XC. phase-move cross-check: VETO on post-onset NTP ~0; ADOPT on post-onset agreement, incl. Caleb's stale-accept and "
           "post-reacquire cases; DEFER while waiting or slewing, UNVERIFIED at the cap; pre-onset-refused arm excluded   PASS")
@@ -4610,6 +4803,7 @@ def _selftest():
     _selftest_extint_glitch()
     _selftest_bands_override()
     _selftest_jump_crosscheck()
+    _selftest_ntp_witness()
     _selftest_spool_sweep()
     _selftest_kept_cap()
     _selftest_disk_off_timing_path()
