@@ -950,6 +950,13 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
          call (the lead), not a HAT part. Until it is settled, the node build specifies an endurance-rated card [A]
          and the record should carry a card-wear figure beside writeback depth. The arithmetic was checked by the lead:
          1000 × 32 GB = 32 TB, ≈ 260 days at 122 GB/day.
+       - **NewHat's stall cause #2 was its SD card (the lead, 2026-11-06, NewHat rebooted 23:04:40Z) [M per the lead].**
+         The NESDR1 capture spool wrote ~1.5 MB/s, ~1.6 TB in 12 days. Each write queued ~12 s, and the kernel hung
+         `mmc_rescan` for more than 120 s. The card is the same 2020 SanDisk SB32G as MadHat's. pn511 cadence went from
+         30 s to 240 s as the interim cure. **What changes for the node build [D]:** a consumer SD card is not enough for
+         a capture spool, on **latency** as well as wear. So the spool comes off the SD card (a RAM ring with only kept
+         captures written, or a USB SSD). An endurance-rated card is still specified for the OS and logs, but it is not
+         assumed to fix spool latency: it sits on the same SD interface, and no card has been tested at this load.
        - **Fill, separately from wear (the lead, 2026-10-18) [M]:** kept raw (`keep_every_k` 248) is never expired.
          NewHat holds 5.5 GB of it since 10-06, growing ~0.5 GB/day. "Keep spool well below full" therefore needs a
          retention bound on kept raw too, not only on the short-lived spool. bbgld deploy/2026-10-18b added that
