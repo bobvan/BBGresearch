@@ -23,12 +23,15 @@ def parse_ntpq(text):
     """Rows of `ntpq -pn` -> list of dicts: tally, remote, refid, st, when_s, reach, delay_ms, offset_ms, jitter_ms."""
     out = []
     for line in text.splitlines():
-        m = re.match(r"^([ *+#ox.-])(\S+)\s+(\S+)\s+(\d+)\s+\S+\s+(\S+)\s+\S+\s+(\S+)\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)", line)
+        m = re.match(r"^([ *+#ox.-])(\S+)\s+(\S+)\s+(\d+)\s+\S+\s+(\S+)\s+(\S+)\s+(\S+)\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)", line)
         if not m: continue
-        tally, remote, refid, st, when, reach, delay, off, jit = m.groups()
+        tally, remote, refid, st, when, poll, reach, delay, off, jit = m.groups()
         w = when
         when_s = (0 if w == "-" else int(w[:-1]) * 60 if w.endswith("m") else int(w[:-1]) * 3600 if w.endswith("h") else int(w))
-        out.append({"tally": tally.strip(), "remote": remote, "refid": refid, "st": int(st), "when_s": when_s, "reach": reach,
+        try: poll_s = int(poll[:-1]) * (60 if poll.endswith("m") else 3600 if poll.endswith("h") else 86400 if poll.endswith("d") else 1) \
+            if poll[-1:].isalpha() else int(poll)
+        except ValueError: poll_s = None
+        out.append({"tally": tally.strip(), "remote": remote, "refid": refid, "st": int(st), "when_s": when_s, "poll_s": poll_s, "reach": reach,
                     "delay_ms": float(delay), "offset_ms": float(off), "jitter_ms": float(jit)})
     return out
 
@@ -85,12 +88,13 @@ def conf_lines(conf, _seen=None):
 
 
 def guard_config(lines):
-    """None if clear, else why not: no local reference clock, PPS or SHM driver, no 127.127.* pseudo-address."""
+    """None if clear, else why not: no local reference clock (ntpsec's SHM and PPS drivers are `refclock shm|pps`, caught by
+    the first token), no `fudge`, no 127.127.* pseudo-address.  A whole-line shm/pps regex was dropped (ntp-98's review): it
+    fired on an innocently named server such as pps.ntp.example."""
     for l in lines:
         w = l.split(); k = w[0].lower()
         if k in LOCAL_DRIVERS: return f"local reference clock configured ({l})"
         if k in ("server", "peer", "pool") and len(w) > 1 and w[1].startswith("127.127."): return f"local driver address ({l})"
-        if re.search(r"\b(shm|pps)\b", l, re.I): return f"SHM/PPS reference configured ({l})"
     return None
 
 
@@ -109,18 +113,39 @@ def running_bridges(proc="/proc"):
 
 
 def fleet_ips(path):
-    """Every address of every BBG clock and bbgnd host listed in the fleet file ({"hosts": [...]}).  Raises on a missing
-    file or a name that does not resolve: either means a peer cannot be CLEARED of being one of ours."""
+    """Every address of every BBG clock and bbgnd host listed in the fleet file ({"hosts": [...]}), as PARSED ip_address
+    objects -- compared with the parsed peer, never as text, so an IPv6 address in another textual form cannot slip past
+    (ntp-98's review).  Raises on a missing file or a name that does not resolve: either means a peer cannot be CLEARED."""
     import ipaddress
     hosts = json.load(open(path))["hosts"]
     ips = set()
     for h in hosts:
-        try: ipaddress.ip_address(h); ips.add(h); continue
+        try: ips.add(ipaddress.ip_address(h)); continue
         except ValueError: pass
         infos = socket.getaddrinfo(h, None)
         if not infos: raise OSError(f"fleet host {h} resolves to nothing")
-        ips |= {i[4][0] for i in infos}
+        ips |= {ipaddress.ip_address(i[4][0].split("%")[0]) for i in infos}
     return ips
+
+
+FLEET_CACHE = {"ips": None, "mtime": None, "t": 0.0}
+FLEET_REFRESH_S = 600.0
+
+
+def fleet_cached(path, now=None):
+    """fleet_ips() resolved once and refreshed every FLEET_REFRESH_S or when the file changes; a DNS failure on a refresh
+    keeps the last good set (ntp-98: a resolver blip must not disable the witness).  Fails CLOSED (None) only if the file
+    is unreadable or has never resolved."""
+    now = time.time() if now is None else now
+    try: mt = os.path.getmtime(path)
+    except OSError: FLEET_CACHE.update(ips=None, mtime=None); return None
+    if FLEET_CACHE["ips"] is not None and mt == FLEET_CACHE["mtime"] and now - FLEET_CACHE["t"] < FLEET_REFRESH_S:
+        return FLEET_CACHE["ips"]
+    try:
+        FLEET_CACHE.update(ips=fleet_ips(path), mtime=mt, t=now)
+    except (OSError, ValueError, KeyError, TypeError):
+        if mt != FLEET_CACHE["mtime"]: FLEET_CACHE.update(ips=None, mtime=mt)   # a CHANGED file must resolve, or fail closed
+    return FLEET_CACHE["ips"]
 
 
 def parse_rv(text):
@@ -135,9 +160,15 @@ def parse_rv(text):
     return out
 
 
-def witness(peers, rv, lines, bridges, fleet, d_s, phc_rt_s, tai_utc, min_up=3, max_spread_ms=5.0, asym_ms=2.0):
+def witness(peers, rv, lines, bridges, fleet, d_s, phc_rt_s, tai_utc, min_up=3, max_spread_ms=5.0, asym_ms=2.0,
+            delay_frac=0.5, max_age_polls=3.0):
     """The witness from one evaluation's readings (pure, so the selftest can drive every branch).  Returns the message
-    dict: resolved, w_ns, bound_ns, why, n_up, spread_ns, peers."""
+    dict: resolved, w_ns, bound_ns, why, n_up, spread_ns, peers.
+    BOUND (ntp-98's review, 2026-11-06): B = max(asym_ms, delay_frac * median survivor delay) + max(sys_jitter, SEM), with
+    SEM = sd of the per-UPSTREAM offsets / sqrt(n_up).  The asymmetry term scales with the MEASURED path delay (an NTP offset's
+    error is bounded by delay/2), so a bad-Wi-Fi night widens B and the witness goes 'unresolved' rather than mislabel an honest
+    edge; delay_frac below 0.5 is a HOST CALIBRATION and must cite its measurement.  The range of offsets is only the outlier
+    GATE: as an uncertainty term it grows with more peers, which is backwards."""
     def no(why, **kw): return dict(resolved=False, why=why, **kw)
     if lines is None: return no("ntpd config unreadable")
     g = guard_config(lines)
@@ -155,8 +186,13 @@ def witness(peers, rv, lines, bridges, fleet, d_s, phc_rt_s, tai_utc, min_up=3, 
     if rv is None or rv.get("offset") is None: return no("ntpd system variables unavailable")
     if rv.get("leap") in ("11", "3"): return no("ntpd reports itself unsynchronised (leap 11)")
     if not any(p["tally"] == "*" for p in peers): return no("ntpd has no system peer")
-    used = [p for p in peers if p["tally"] in ("*", "+") and p["reach"] != "0" and p["remote"] not in fleet]
-    excl = [p["remote"] for p in peers if p["remote"] in fleet]
+    sysp = next(p for p in peers if p["tally"] == "*")
+    def fresh(p, k): return p.get("poll_s") is None or p["when_s"] < k * p["poll_s"]
+    if not fresh(sysp, 2.0):
+        return no(f"system peer {sysp['remote']} last sampled {sysp['when_s']} s ago (poll {sysp['poll_s']} s)")
+    def ours(p): return ipaddress.ip_address(p["remote"]) in fleet
+    used = [p for p in peers if p["tally"] in ("*", "+") and p["reach"] != "0" and not ours(p) and fresh(p, max_age_polls)]
+    excl = [p["remote"] for p in peers if ours(p)]
     ups = {}
     for p in used: ups.setdefault(p["refid"] if p["st"] > 1 else p["remote"], []).append(p)
     if len(ups) < min_up:
@@ -166,9 +202,15 @@ def witness(peers, rv, lines, bridges, fleet, d_s, phc_rt_s, tai_utc, min_up=3, 
     spread = max(offs) - min(offs)
     if spread > max_spread_ms:
         return no(f"peers disagree: spread {spread:.2f} ms > {max_spread_ms:.2f} ms", n_up=len(ups), spread_ns=spread * 1e6)
-    bound_ms = asym_ms + max(spread / 2.0, rv.get("sys_jitter") or 0.0)
+    up_off = [sorted(q["offset_ms"] for q in v)[len(v) // 2] for v in ups.values()]
+    mu = sum(up_off) / len(up_off)
+    sem = (sum((x - mu) ** 2 for x in up_off) / (len(up_off) - 1)) ** 0.5 / len(up_off) ** 0.5
+    dly = sorted(p["delay_ms"] for p in used)[len(used) // 2]
+    asym = max(asym_ms, delay_frac * dly)
+    bound_ms = asym + max(sem, rv.get("sys_jitter") or 0.0)
     return dict(resolved=True, w_ns=observation(rv["offset"], d_s), bound_ns=bound_ms * 1e6, n_up=len(ups),
-                spread_ns=spread * 1e6, why=f"{len(used)} peers, {len(ups)} independent upstreams"
+                spread_ns=spread * 1e6, asym_ns=asym * 1e6, sem_ns=sem * 1e6, delay_ns=dly * 1e6,
+                why=f"{len(used)} peers, {len(ups)} independent upstreams"
                 + (f", {len(excl)} excluded as fleet" if excl else ""), peers=[p["remote"] for p in used])
 
 
@@ -208,12 +250,11 @@ def run(a):
                                                   "t_obs": now - p["when_s"]}}) + "\n").encode())
             try: lines = conf_lines(a.conf)
             except OSError: lines = None
-            try: fleet = fleet_ips(a.fleet)
-            except (OSError, ValueError, KeyError, TypeError): fleet = None
+            fleet = fleet_cached(a.fleet)
             try: rv = ntpq_rv()
             except (OSError, subprocess.SubprocessError): rv = None
             wit = witness(peers, rv, lines, running_bridges(), fleet, d, d + a.tai_utc, a.tai_utc,
-                          a.witness_min_up, a.witness_max_spread_ms, a.witness_asym_ms)
+                          a.witness_min_up, a.witness_max_spread_ms, a.witness_asym_ms, a.witness_delay_frac)
             wit["t"] = time.time()
             sock.sendall((json.dumps({"witness": wit}) + "\n").encode())
             ups = {}
@@ -249,15 +290,24 @@ def _selftest():
                   'stratum=3, precision=-20, rootdelay=12.3, rootdisp=20.1,\noffset=0.350000, frequency=-12.3, sys_jitter=0.420000')
     assert rv["leap"] == "00" and rv["stratum"] == 3 and abs(rv["offset"] - 0.35) < 1e-12 and abs(rv["sys_jitter"] - 0.42) < 1e-12
     conf = ["server time.cloudflare.com nts bias -0.0025 iburst", "server ntp1.wiktel.com nts iburst", "driftfile /var/lib/ntpsec/ntp.drift"]
+    import ipaddress as _ip
+    for p in peers: p["poll_s"] = 1024
     W = lambda **kw: witness(**{**dict(peers=peers, rv=rv, lines=conf, bridges=[], fleet=set(), d_s=-4.4e-3, phc_rt_s=37.0 - 4.4e-3,
                                        tai_utc=37.0), **kw})
     ok = W()
     assert ok["resolved"] and ok["n_up"] == 4 and abs(ok["w_ns"] - (0.35e6 + 4.4e6)) < 1.0 and ok["peers"][0] == "162.159.200.1", ok
-    assert abs(ok["bound_ns"] - (2.0 + 0.85) * 1e6) < 1.0 and abs(ok["spread_ns"] - 1.7e6) < 1.0    # asym + max(spread/2, jitter)
+    # B = max(asym, 0.5 x median survivor delay 25 ms) + max(sys_jitter 0.42, SEM over 4 upstreams 0.35): 12.5 + 0.42 ms
+    assert abs(ok["bound_ns"] - (12.5 + 0.42) * 1e6) < 1.0 and abs(ok["spread_ns"] - 1.7e6) < 1.0 and abs(ok["sem_ns"] - 0.3497e6) < 100, ok
+    cal = W(delay_frac=0.05)                                                    # a cited host calibration: asym floor 2 ms
+    assert abs(cal["bound_ns"] - (2.0 + 0.42) * 1e6) < 1.0
+    # more agreeing INDEPENDENT peers must not WIDEN B (the range-based term did)
+    more = peers + [dict(tally="+", remote="192.0.2.77", refid="198.18.0.1", st=2, when_s=10, poll_s=1024, reach="377", delay_ms=25.0,
+                         offset_ms=0.3, jitter_ms=0.4)]
+    assert W(peers=more)["bound_ns"] <= ok["bound_ns"] + 1.0
     fired = {
         "refclock":  W(lines=conf + ["refclock gpsd unit 0"]),
         "127.127":   W(lines=conf + ["server 127.127.28.0"]),
-        "shm":       W(lines=conf + ["server time.example shm"]),
+        "refclock shm": W(lines=conf + ["refclock shm unit 0"]),
         "unreadable": W(lines=None),
         "bridge":    W(bridges=["phc2sys"]),
         "no fleet":  W(fleet=None),
@@ -267,7 +317,9 @@ def _selftest():
         "unsync":    W(rv={**rv, "leap": "11"}),
         "no rv":     W(rv=None),
         "no sys peer": W(peers=[{**p, "tally": "+" if p["tally"] == "*" else p["tally"]} for p in peers]),
-        "fleet excl -> sparse": W(fleet={"203.0.113.9", "198.51.100.7"}),
+        "fleet excl -> sparse": W(fleet={_ip.ip_address("203.0.113.9"), _ip.ip_address("198.51.100.7")}),
+        "stale sys peer": W(peers=[{**p, "when_s": 3000} if p["tally"] == "*" else p for p in peers]),
+        "stale agreement peers -> sparse": W(peers=[p if p["tally"] == "*" else {**p, "when_s": 4000} for p in peers]),
         "spread":    W(peers=[{**p, "offset_ms": 5.0} if p["remote"] == "23.186.168.1" else p for p in peers]),
     }
     for k, v in fired.items():
@@ -289,7 +341,20 @@ def _selftest():
         open(main, "w").write("# refclock in a comment is not a refclock\nserver time.cloudflare.com nts\n")
         assert guard_config(conf_lines(main)) is None
         fl = os.path.join(td, "fleet.json"); open(fl, "w").write('{"hosts": ["127.0.0.1", "localhost"]}')
-        assert "127.0.0.1" in fleet_ips(fl)
+        assert _ip.ip_address("127.0.0.1") in fleet_ips(fl)
+        assert guard_config(["server pps.ntp.example nts iburst"]) is None          # an innocent name no longer fires
+        # IPv6 in another textual form is still matched (parsed, not string-compared)
+        assert _ip.ip_address("2001:0db8:0000:0000:0000:0000:0000:0001") in {_ip.ip_address("2001:db8::1")}
+        # the cache: a resolver failure on refresh keeps the last good set; a missing file fails closed
+        open(fl, "w").write('{"hosts": ["localhost"]}'); os.utime(fl, (1, 1)); FLEET_CACHE.update(ips=None, mtime=None, t=0.0)
+        good = fleet_cached(fl, now=1000.0); assert good                       # resolved through getaddrinfo
+        _gai = socket.getaddrinfo
+        try:
+            socket.getaddrinfo = lambda *a, **k: (_ for _ in ()).throw(OSError("resolver down"))
+            assert fleet_cached(fl, now=1000.0 + FLEET_REFRESH_S + 1) == good
+        finally:
+            socket.getaddrinfo = _gai
+        os.remove(fl); assert fleet_cached(fl, now=5000.0) is None
     print("selftest OK -- ntpq rows parsed (incl. 17m and '-'), unreachable peers kept but not observed, sign pinned both ways; "
           f"witness RESOLVES on a compliant host and every one of {len(fired)} guards fires closed; shared upstreams count once; "
           "includefiles followed, a missing one fails closed, a commented refclock passes")
@@ -302,8 +367,11 @@ if __name__ == "__main__":
     ap.add_argument("--period", type=float, default=16.0); ap.add_argument("--floor-ms", type=float, default=0.5)
     ap.add_argument("--fleet", default="/etc/bbg/fleet.json", help='{"hosts": [...]}: every BBG clock and bbgnd host (all names)')
     ap.add_argument("--witness-min-up", type=int, default=3); ap.add_argument("--witness-max-spread-ms", type=float, default=5.0,
-        help="max range of the selected peers' offsets; MEASURED NewHat 2026-11-06 00:43Z: 3.45 ms over its 4 survivors (Wi-Fi), so 3.3 would never resolve")
-    ap.add_argument("--witness-asym-ms", type=float, default=2.0, help="residual path-asymmetry bound after ntpd's configured bias")
+        help="outlier GATE on the range of the selected peers' offsets.  Basis: MEASURED NewHat 2026-11-06 00:43Z, 3.45 ms over its 4 "
+             "survivors (Wi-Fi), while PHC-vs-ntpd-REALTIME agreed with EXTINT to 1.5 ms over 13 h (11-01/02): the range is a worst pair, not the witness's error")
+    ap.add_argument("--witness-asym-ms", type=float, default=2.0, help="FLOOR on the path-asymmetry term")
+    ap.add_argument("--witness-delay-frac", type=float, default=0.5,
+        help="asymmetry term = this x the median survivor delay (0.5 = the delay/2 hard bound); lower only as a cited host calibration")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
     _selftest() if a.selftest else run(a)

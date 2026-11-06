@@ -272,6 +272,8 @@ DEFAULT_POLICY = {
     "jump_witness": True,
     "jump_witness_max_age_s": 90.0,
     "jump_crosscheck_warmup_s": 120.0,
+    "jump_witness_monitor": True,                 # CONTINUOUS: EXTINT beyond 2B of the witness this long -> HOLDOVER (witness_monitor)
+    "jump_witness_monitor_s": 120.0,
     "extint_shape_gate": False,                   # EXTINT pulse-shape gate (2026-11-02): enable PER HOST after its dense log shows >= 99 % clean
     "steer_in": ["ACQUIRING", "LOCKED"],            # modes in which EXTINT drives the PHC
     "holdover_after_s": HOLDOVER_AFTER_S,
@@ -838,11 +840,85 @@ def jump_decision(move_ns, now, policy=None, t_onset=None, slewing=False, slew_u
     if wv == "against":
         return "veto", f"the NTP witness sees no such phase: {wwhy} [arms: {dec}, {why}]", det
     if wv == "undecided":
+        # RESOLVED but undecided NEVER falls back to the arms (Caleb's review, 11-06): with signet unresolved by the cell rule
+        # and pn511 usually waiting, the arms' answer after the cap is the old UNVERIFIED adopt -- a +10 ms stray with w ~2-3 ms
+        # off truth lands exactly here.  Hold (keep rejecting) until the witness decides or goes unresolved.
         waited = now - _cap_start(t_onset, now, pol)
-        cap = float(pol.get("jump_crosscheck_defer_s", 120.0))
-        if waited < cap:
-            return "defer", f"NTP witness undecided: {wwhy} ({waited:.0f} s of {cap:.0f})", det
+        return "defer", f"NTP witness undecided, HELD ({waited:.0f} s): {wwhy}", det
     return dec, f"{why}; witness {wv}: {wwhy}", det
+
+
+WMON = {"bad_since": None, "good_since": None, "good_hold": None, "good_hold_t": None, "pre_adopt": None, "tripped": False,
+        "trips": 0, "last": None}
+WMON_ADOPT_LOOKBACK_S = 86400.0   # a trip within this long of an adopted phase move restores the hold from BEFORE that move
+
+
+def witness_monitor(ph_c, t_edge, now, mode, steering=None, policy=None):
+    """CONTINUOUS check of ACCEPTED-or-not EXTINT against the NTP witness (Caleb's review, 2026-11-06).  The jump-time vote
+    is a one-shot test, and a stray run sitting at a CONSTANT offset in the GNSS frame passes it whenever the drifting PHC
+    happens to be within B of it -- then LOCKED servoes on samples that do not track the PHC (NewHat learned its bad 26,088.96
+    hold that way, 11-01).  Every EXTINT sample (in the gate's slew-corrected space) is compared with w:
+      * beyond 2B for jump_witness_monitor_s (default 120 s) while ACQUIRING/LOCKED/RECOVERING -> TRIP: open a GNSS
+        observe-only window tagged 'ntp-witness' (HOLDOVER, EXTINT measured not applied), and restore the servo hold to the
+        last value recorded while EXTINT AGREED with the witness, discarding the bad lock's frequency;
+      * while tripped, the window is extended; it is closed only after EXTINT agrees within B for the same duration.
+    An unresolved, stale or absent witness changes nothing (state kept, no trip).  Returns the state string for the log."""
+    pol = policy or {}
+    if not pol.get("jump_witness", True) or not pol.get("jump_witness_monitor", True): return "off"
+    win = float(pol.get("jump_witness_monitor_s", 120.0))
+    w = dict(WITNESS)
+    if not w or not w.get("resolved") or now - float(w.get("t", 0.0)) > float(pol.get("jump_witness_max_age_s", 90.0)):
+        return "unknown"
+    B = float(w["bound_ns"]); wc = float(w["w_ns"])
+    if SLEW_AWARE:
+        try: wc -= _cmd_displacement(float(w["t"]))
+        except Exception: pass
+    d = _wrap_s(float(ph_c) - wc); WMON["last"] = (t_edge, d, B)
+    if abs(d) > 2.0 * B:
+        WMON["good_since"] = None
+        if WMON["bad_since"] is None: WMON["bad_since"] = t_edge
+    elif abs(d) <= B:
+        WMON["bad_since"] = None
+        if WMON["good_since"] is None: WMON["good_since"] = t_edge
+    else:
+        return "between"
+    if WMON["tripped"]:
+        if WMON["bad_since"] is not None:
+            WITHHOLD["until"] = max(float(WITHHOLD["until"] or 0.0), now + 2.0 * win)
+            return "tripped"
+        if WMON["good_since"] is not None and t_edge - WMON["good_since"] >= win:
+            WMON["tripped"] = False
+            if WITHHOLD.get("tag") == "ntp-witness" and WITHHOLD.get("until") is not None:
+                _withhold_end("EXTINT agrees with the NTP witness again", now)
+            return "released"
+        return "tripped"
+    if WMON["good_since"] is not None and t_edge - WMON["good_since"] >= win and mode == "LOCKED" and steering is not None \
+            and not bool(getattr(steering, "slewing", False)):
+        try: WMON["good_hold"], WMON["good_hold_t"] = float(steering.servo.hold_freq()), now
+        except Exception: pass
+    if WMON["bad_since"] is not None and t_edge - WMON["bad_since"] >= win and mode in ("ACQUIRING", "LOCKED", "RECOVERING") \
+            and not gnss_withheld(now):
+        WMON["tripped"] = True; WMON["trips"] += 1
+        opening = WITHHOLD["until"] is None
+        WITHHOLD.update(until=now + 2.0 * win, who="bbgld", tag="ntp-witness")
+        if opening:
+            WITHHOLD["since"] = now; bump_regime("GNSS observe-only start (ntp-witness)")
+        # WHICH hold: a stray run is fixed in the GNSS frame (EXTINT is the F9T timestamping OUR pulse; TP1 strays are its own),
+        # so after a coincident adoption the servo learns on samples that do not respond to it -- and an 'agreed' hold recorded
+        # during the coincidence is part of the bad lock.  So a trip within WMON_ADOPT_LOOKBACK_S of an adopted move restores
+        # the hold from just BEFORE that move; otherwise the last hold recorded while EXTINT agreed with the witness.
+        restored = None; pa = WMON.get("pre_adopt")
+        pick = pa[0] if (pa is not None and now - pa[1] < WMON_ADOPT_LOOKBACK_S) else WMON["good_hold"]
+        if pick is not None and steering is not None:
+            try: steering.servo.reset(pick); restored = pick
+            except Exception: restored = None
+        WMON["pre_adopt"] = None
+        log(f"EXTINT DOES NOT TRACK THE NTP WITNESS (trip #{WMON['trips']}): {d/1e6:+.3f} ms from w for {t_edge - WMON['bad_since']:.0f} s "
+            f"(bound {B/1e6:.2f} ms) in {mode} -> HOLDOVER, EXTINT measured not applied; servo hold "
+            + (f"restored to {restored:+.1f} ppb ({'from before the last adopted phase move' if pa is not None and pick == pa[0] else 'last agreed hold'})"
+               if restored is not None else "NOT restored (no pre-adoption or agreed hold recorded)"))
+        return "TRIPPED"
+    return "agree" if WMON["good_since"] is not None else "disagree"
 
 
 def _cap_start(t_onset, now, pol):
@@ -2740,6 +2816,13 @@ def _extint_sample(ph, acc, ok, ex, steering, lat=None, raw=None):
         ph, glitched, gdelta = extint_glitch(ph, raw[4], getattr(ex, "policy", None) or DEFAULT_POLICY)
     was_slewing = bool(getattr(steering, "slewing", False))
     t_edge = now - lat if lat is not None and -0.5 < lat < 30.0 else now      # the instant this sample DESCRIBES
+    if ok:
+        try:
+            ph_c = float(ph) - (_cmd_displacement(t_edge) if SLEW_AWARE else 0.0)
+            wm = witness_monitor(ph_c, t_edge, now, ex.mode, steering, getattr(ex, "policy", None) or DEFAULT_POLICY)
+            with LOCK: STATE["loop"]["ntp_witness_monitor"] = {"state": wm, "trips": WMON["trips"], "last": WMON["last"]}
+        except Exception as e:
+            log(f"witness monitor fault (ignored): {type(e).__name__}: {e}")
     pol = getattr(ex, "policy", None) or DEFAULT_POLICY
     if ok and STEP["until"] is not None and t_edge < STEP["until"]:
         # an edge from BEFORE the step (or during the re-arm): its phase is pre-step and means nothing now
@@ -2782,6 +2865,8 @@ def _extint_sample(ph, acc, ok, ex, steering, lat=None, raw=None):
         # the gate's reference becomes the run that was being rejected, and the bands below re-acquire it.
         log(f"EXTINT phase move cross-check: {why}")
         pend = list(GATE["pending"])
+        try: WMON["pre_adopt"] = (float(steering.servo.hold_freq()), now)    # the witness monitor's restore point
+        except Exception: pass
         GOOD.clear(); GOOD.extend(pend[-GOOD.maxlen:]); GATE.update(consecutive=0); GATE["pending"].clear()
         log(f"EXTINT PHASE MOVE ADOPTED after {len(pend)} agreeing rejects: now {int(ph):+d} ns -- re-acquiring by the "
             f"slew/step bands, not held for an operator")
@@ -4615,10 +4700,12 @@ def _selftest_ntp_witness():
             pol = {"jump_witness": False} if case == "off" else {}
             d, why, _ = jump_decision(mv, now, pol, t_onset=now - 200.0, proposed_ns=+5.6e6)
             assert d == "adopt" and "UNVERIFIED" in why, (case, d, why)
-        # (4) undecided (between B and 2B): defer, then fall back at the cap
+        # (4) undecided (between B and 2B): HELD, and never the UNVERIFIED fallback, however long (Caleb: w 3 ms off truth and a
+        # +10 ms stray must never adopt)
         reset(); wit(+1.0, bound_ms=2.5)
         assert jump_decision(+10e6, now, {}, t_onset=t0, proposed_ns=+5.0e6)[0] == "defer"
-        assert jump_decision(+10e6, now, {}, t_onset=now - 200.0, proposed_ns=+5.0e6)[0] == "adopt"
+        d, why, _ = jump_decision(+10e6, now, {}, t_onset=now - 86400.0, proposed_ns=+5.0e6)
+        assert d == "defer" and "HELD" in why, (d, why)
         # wrap: a proposed phase near +0.5 s and a witness near -0.5 s are 2 ms apart, not 998 ms
         reset(); wit(-499.0)
         assert jump_decision(+10e6, now, {}, t_onset=t0, proposed_ns=+499.0e6)[0] == "adopt"
@@ -4637,9 +4724,60 @@ def _selftest_ntp_witness():
         REFUSED.clear(); REFUSED.update(saved[3]); REACQ.clear(); REACQ.update(saved[4]); SLEW_SEEN.clear(); SLEW_SEEN.update(saved[5])
         ANCHOR.clear(); ANCHOR.update(saved[6]); WITNESS.clear(); WITNESS.update(saved[7]); ARMCELL.clear(); ARMCELL.update(saved[8])
         START["t"] = saved[9]; g["SLEW_AWARE"] = saved[10]
+    _selftest_witness_monitor()
     print("  NW. NTP witness: +10 ms strays VETOED with no arm in sight; the honest 117 ms move ADOPTED over a wrapped arm, "
           "which the cell rule now leaves unresolved; none/stale/unresolved/small/off leave the old decision; undecided defers "
           "to the cap; the wrap is mod 1 s; a cold start defers a no-evidence move")
+
+
+def _selftest_witness_monitor():
+    """Caleb's case, FIRED: a +10 ms stray run fixed in the GNSS frame is adopted at a coincidence (w within B of it), the
+    servo learns on it (hold 1000 -> 1500 ppb), and the PHC moves away at 3 ms/h while the strays do not.  The monitor must
+    trip to HOLDOVER once EXTINT is beyond 2B of w for 120 s, restore the PRE-ADOPTION hold (1000, not the 'agreed' 1500
+    recorded during the coincidence), extend while the disagreement lasts, and release only after 120 s of agreement.  An
+    unresolved witness never trips it."""
+    class _Srv:
+        def __init__(self, h): self.h = h
+        def hold_freq(self): return self.h
+        def reset(self, f): self.h = f
+    class _St:
+        slewing = False
+        def __init__(self, h): self.servo = _Srv(h)
+    saved = (dict(WITNESS), dict(WMON), dict(WITHHOLD), SLEW_AWARE); g = globals()
+    try:
+        g["SLEW_AWARE"] = False
+        WMON.update(bad_since=None, good_since=None, good_hold=None, good_hold_t=None, pre_adopt=None, tripped=False, trips=0, last=None)
+        WITHHOLD.update(until=None, since=None, who=None, tag=None, ended=None, why_ended=None)
+        st = _St(1000.0); t0 = 1.0e9; B = 3e6; S = +10e6
+        WMON["pre_adopt"] = (st.servo.hold_freq(), t0)                 # the adoption, at the coincidence
+        tripped_at = None
+        for k in range(0, 4 * 3600):
+            t = t0 + k; wv = S + 3e6 * (k / 3600.0)                    # PHC moves 3 ms/h; the stray stays at +10 ms
+            WITNESS.clear(); WITNESS.update(t=t, resolved=True, w_ns=wv, bound_ns=B)
+            if k == 600: st.servo.h = 1500.0                           # the servo has learned on the strays
+            r = witness_monitor(S, t, t, "LOCKED", st, {})
+            if r == "TRIPPED": tripped_at = k; break
+        assert tripped_at is not None, "never tripped"
+        assert abs(tripped_at - (2 * 3600 + 120)) <= 2, tripped_at       # 2B = 6 ms reached at 2 h, plus the 120 s window
+        assert st.servo.hold_freq() == 1000.0, st.servo.hold_freq()      # PRE-adoption hold, not the 1500 learned on strays
+        assert WITHHOLD["tag"] == "ntp-witness" and gnss_withheld(t0 + tripped_at)
+        u0 = WITHHOLD["until"]
+        WITNESS.update(t=t0 + tripped_at + 100, w_ns=S + 7e6); witness_monitor(S, t0 + tripped_at + 100, t0 + tripped_at + 100, "HOLDOVER", st, {})
+        assert WITHHOLD["until"] > u0                                    # extended while still disagreeing
+        tr = t0 + tripped_at + 200
+        for k in range(0, 130):                                          # EXTINT honest again: agrees with w
+            WITNESS.update(t=tr + k, w_ns=-4.4e6); r = witness_monitor(-4.4e6 + 1e5, tr + k, tr + k, "HOLDOVER", st, {})
+            if r == "released": break
+        assert r == "released" and 119 <= k <= 121, (r, k)
+        assert r == "released" and not WMON["tripped"] and WITHHOLD["until"] is None and WITHHOLD["why_ended"].startswith("EXTINT agrees")
+        # an unresolved witness never trips
+        WMON.update(bad_since=None, good_since=None, tripped=False)
+        for k in range(0, 400):
+            WITNESS.clear(); WITNESS.update(t=t0 + k, resolved=False, why="sparse")
+            assert witness_monitor(S, t0 + k, t0 + k, "LOCKED", st, {}) == "unknown"
+    finally:
+        WITNESS.clear(); WITNESS.update(saved[0]); WMON.clear(); WMON.update(saved[1]); WITHHOLD.clear(); WITHHOLD.update(saved[2])
+        g["SLEW_AWARE"] = saved[3]
 
 
 def _selftest_jump_crosscheck():
