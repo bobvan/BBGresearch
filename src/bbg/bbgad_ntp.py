@@ -161,7 +161,7 @@ def parse_rv(text):
 
 
 def witness(peers, rv, lines, bridges, fleet, d_s, phc_rt_s, tai_utc, min_up=3, max_spread_ms=5.0, asym_ms=2.0,
-            delay_frac=0.5, max_age_polls=3.0):
+            delay_frac=0.5, max_age_polls=3.0, cal_delay_ms=None):
     """The witness from one evaluation's readings (pure, so the selftest can drive every branch).  Returns the message
     dict: resolved, w_ns, bound_ns, why, n_up, spread_ns, peers.
     BOUND (ntp-98's review, 2026-11-06): B = max(asym_ms, delay_frac * median survivor delay) + max(sys_jitter, SEM), with
@@ -206,6 +206,14 @@ def witness(peers, rv, lines, bridges, fleet, d_s, phc_rt_s, tai_utc, min_up=3, 
     mu = sum(up_off) / len(up_off)
     sem = (sum((x - mu) ** 2 for x in up_off) / (len(up_off) - 1)) ** 0.5 / len(up_off) ** 0.5
     dly = sorted(p["delay_ms"] for p in used)[len(used) // 2]
+    if delay_frac < 0.5:
+        # a CALIBRATED delay_frac is valid only on the path it was measured on (Caleb's review, 11-06): queueing asymmetry
+        # -- e.g. our own bulk pulls up FoB1's uplink -- always shows first as ADDED delay, so inflation -> unresolved
+        if cal_delay_ms is None:
+            return no(f"delay_frac {delay_frac} is a calibration but no calibration delay was given (--witness-cal-delay-ms)", n_up=len(ups))
+        if dly > 1.3 * cal_delay_ms or dly > cal_delay_ms + 5.0:
+            return no(f"path delay inflated: median survivor delay {dly:.1f} ms vs {cal_delay_ms:.1f} ms in the calibration window "
+                      f"(asymmetry no longer bounded by the calibration)", n_up=len(ups), delay_ns=dly * 1e6)
     asym = max(asym_ms, delay_frac * dly)
     bound_ms = asym + max(sem, rv.get("sys_jitter") or 0.0)
     return dict(resolved=True, w_ns=observation(rv["offset"], d_s), bound_ns=bound_ms * 1e6, n_up=len(ups),
@@ -254,7 +262,8 @@ def run(a):
             try: rv = ntpq_rv()
             except (OSError, subprocess.SubprocessError): rv = None
             wit = witness(peers, rv, lines, running_bridges(), fleet, d, d + a.tai_utc, a.tai_utc,
-                          a.witness_min_up, a.witness_max_spread_ms, a.witness_asym_ms, a.witness_delay_frac)
+                          a.witness_min_up, a.witness_max_spread_ms, a.witness_asym_ms, a.witness_delay_frac,
+                          cal_delay_ms=a.witness_cal_delay_ms)
             wit["t"] = time.time()
             sock.sendall((json.dumps({"witness": wit}) + "\n").encode())
             ups = {}
@@ -298,8 +307,11 @@ def _selftest():
     assert ok["resolved"] and ok["n_up"] == 4 and abs(ok["w_ns"] - (0.35e6 + 4.4e6)) < 1.0 and ok["peers"][0] == "162.159.200.1", ok
     # B = max(asym, 0.5 x median survivor delay 25 ms) + max(sys_jitter 0.42, SEM over 4 upstreams 0.35): 12.5 + 0.42 ms
     assert abs(ok["bound_ns"] - (12.5 + 0.42) * 1e6) < 1.0 and abs(ok["spread_ns"] - 1.7e6) < 1.0 and abs(ok["sem_ns"] - 0.3497e6) < 100, ok
-    cal = W(delay_frac=0.05)                                                    # a cited host calibration: asym floor 2 ms
+    cal = W(delay_frac=0.05, cal_delay_ms=24.0)                                 # a cited host calibration: asym floor 2 ms
     assert abs(cal["bound_ns"] - (2.0 + 0.42) * 1e6) < 1.0
+    assert not W(delay_frac=0.05)["resolved"]                                   # a calibration without its delay: refused
+    assert not W(delay_frac=0.05, cal_delay_ms=18.0)["resolved"]                # 25 > 1.3 x 18: inflated
+    assert "inflated" in W(delay_frac=0.05, cal_delay_ms=19.0)["why"]           # 25 > 19 + 5
     # more agreeing INDEPENDENT peers must not WIDEN B (the range-based term did)
     more = peers + [dict(tally="+", remote="192.0.2.77", refid="198.18.0.1", st=2, when_s=10, poll_s=1024, reach="377", delay_ms=25.0,
                          offset_ms=0.3, jitter_ms=0.4)]
@@ -372,6 +384,8 @@ if __name__ == "__main__":
     ap.add_argument("--witness-asym-ms", type=float, default=2.0, help="FLOOR on the path-asymmetry term")
     ap.add_argument("--witness-delay-frac", type=float, default=0.5,
         help="asymmetry term = this x the median survivor delay (0.5 = the delay/2 hard bound); lower only as a cited host calibration")
+    ap.add_argument("--witness-cal-delay-ms", type=float, default=None,
+        help="median survivor delay in the calibration window; REQUIRED with delay_frac < 0.5 (delay > 1.3x or +5 ms -> unresolved)")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
     _selftest() if a.selftest else run(a)

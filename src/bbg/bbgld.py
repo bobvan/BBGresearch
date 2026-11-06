@@ -38,7 +38,7 @@ are declared and UNFED on purpose: watch their bias sd stay at the 1e8 prior whi
 phase sd collapses, which is the observability property the whole holdover argument rests
 on, visible rather than asserted.
 """
-import argparse, glob, json, math, os, queue, socket, subprocess, sys, threading, time
+import argparse, collections, glob, json, math, os, queue, socket, subprocess, sys, threading, time
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -741,7 +741,7 @@ def witness_vote(move_ns, proposed_ns, now, policy=None):
         return "stale", f"witness {age:.0f} s old", ("ntp-witness", None, None, f"stale ({age:.0f} s)")
     if not w.get("resolved"):
         return "unresolved", str(w.get("why", "unresolved")), ("ntp-witness", None, None, f"unresolved: {w.get('why', '')}")
-    B = float(w["bound_ns"])
+    B = witness_B(w, now)
     if abs(move_ns) <= 2.0 * B:
         return "unresolved", f"move {move_ns/1e6:+.3f} ms within 2x the witness bound {B/1e6:.2f} ms", \
                ("ntp-witness", None, round(B), "unresolved: move below the witness resolution")
@@ -850,7 +850,28 @@ def jump_decision(move_ns, now, policy=None, t_onset=None, slewing=False, slew_u
 
 WMON = {"bad_since": None, "good_since": None, "good_hold": None, "good_hold_t": None, "pre_adopt": None, "tripped": False,
         "trips": 0, "last": None}
+WRESID = collections.deque(maxlen=3600)   # (t, EXTINT - w) while honestly LOCKED: the witness's LIVE path bias (Caleb, 11-06)
+WRESID_MIN_N, WRESID_MAX_AGE_S = 120, 6 * 3600.0
 WMON_ADOPT_LOOKBACK_S = 86400.0   # a trip within this long of an adopted phase move restores the hold from BEFORE that move
+
+
+def witness_B(w, now):
+    """The witness bound actually used: the bbgad's B, widened to twice the LIVE path bias (median EXTINT - w over the recent
+    honestly-LOCKED samples) when that bias has grown -- a calibration that is monitored rather than a one-off number.  The
+    residual is only learned while LOCKED on accepted, shape-passed, monitor-agreeing EXTINT, and only the last
+    WRESID_MAX_AGE_S of it counts, so a holdover keeps the last measured bias and a stale one stops widening."""
+    B = float(w["bound_ns"])
+    rs = [d for t, d in WRESID if now - t < WRESID_MAX_AGE_S]
+    if len(rs) >= WRESID_MIN_N:
+        B = max(B, 2.0 * abs(_med(rs)))
+    return B
+
+
+def witness_residual(t_edge, mode, accepted, withheld, slewing):
+    """Record EXTINT - w for the live bias, from a sample the monitor just compared, if it is honest-LOCKED evidence."""
+    l = WMON.get("last")
+    if l is None or l[0] != t_edge or mode != "LOCKED" or not accepted or withheld or slewing or WMON.get("tripped"): return
+    if abs(l[1]) <= l[2]: WRESID.append((t_edge, l[1]))
 
 
 def witness_monitor(ph_c, t_edge, now, mode, steering=None, policy=None):
@@ -869,7 +890,7 @@ def witness_monitor(ph_c, t_edge, now, mode, steering=None, policy=None):
     w = dict(WITNESS)
     if not w or not w.get("resolved") or now - float(w.get("t", 0.0)) > float(pol.get("jump_witness_max_age_s", 90.0)):
         return "unknown"
-    B = float(w["bound_ns"]); wc = float(w["w_ns"])
+    B = witness_B(w, now); wc = float(w["w_ns"])
     if SLEW_AWARE:
         try: wc -= _cmd_displacement(float(w["t"]))
         except Exception: pass
@@ -2836,6 +2857,8 @@ def _extint_sample(ph, acc, ok, ex, steering, lat=None, raw=None):
             kf_ph = None if k is None else k.x[0] - k.x[1] * (now - t_edge); kf_sd = None if k is None else k.phase_sd
         shadow_write(t_edge, ph, acc, ok, ex.mode, kf_ph, kf_sd, wh)
     verdict = "withheld" if wh else (extint_gate(float(ph), alts=alts, jump_n=pol.get("jump_override_n") or 30) if ok else "squelched")
+    try: witness_residual(t_edge, ex.mode, verdict == "ok", wh, was_slewing)
+    except Exception: pass
     if verdict in ("reject", "jump") and GATE.get("consecutive") == 1:
         GATE["pending_t0"] = t_edge                    # the move's onset: only arm evidence AFTER it votes (cross-check)
     if verdict == "jump" and int(pol.get("jump_override_n") or 0) > 0:
@@ -4770,6 +4793,14 @@ def _selftest_witness_monitor():
             if r == "released": break
         assert r == "released" and 119 <= k <= 121, (r, k)
         assert r == "released" and not WMON["tripped"] and WITHHOLD["until"] is None and WITHHOLD["why_ended"].startswith("EXTINT agrees")
+        # LIVE self-calibration: honest LOCKED residuals with a 4 ms path bias widen B from 3 to 8 ms; a stale residual stops counting
+        WRESID.clear(); WITNESS.clear(); WITNESS.update(t=t0, resolved=True, w_ns=0.0, bound_ns=3e6)
+        for k in range(200): WRESID.append((t0 + k, 4e6))
+        assert witness_B(WITNESS, t0 + 300) == 8e6 and witness_B(WITNESS, t0 + 300 + WRESID_MAX_AGE_S) == 3e6
+        WMON.update(last=(t0, 1e6, 3e6), tripped=False)
+        n0 = len(WRESID); witness_residual(t0, "HOLDOVER", True, False, False); witness_residual(t0, "LOCKED", False, False, False)
+        assert len(WRESID) == n0; witness_residual(t0, "LOCKED", True, False, False); assert len(WRESID) == n0 + 1
+        WRESID.clear()
         # an unresolved witness never trips
         WMON.update(bad_since=None, good_since=None, tripped=False)
         for k in range(0, 400):
