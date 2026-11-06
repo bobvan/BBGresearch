@@ -24,8 +24,9 @@ import argparse, collections, csv, json, math, os, socket, statistics, sys, thre
 
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import rtcm1313 as R
+from csvtail import tail_rows
 
-VERSION = "2026-11-05-cell"
+VERSION = "2026-11-06-tailseed"
 H = 15625.0
 GPS_EPOCH_UNIX, GPS_UTC = 315964800, 18
 GOOD = ("LOCKED", "ACQUIRING", "STEADY", "ACQUIRE")   # executive modes steering from GNSS (old names: bbgld before 06m)
@@ -215,7 +216,9 @@ def follow(a, arm):
     pending = collections.defaultdict(list); seen_t = {}
     # seed the eps history from the log's tail so smoothing starts warm
     if os.path.exists(a.obs_log):
-        for r in list(csv.DictReader(open(a.obs_log)))[-45:]:
+        # the log's last 45 rows WITHOUT parsing the whole file (2026-11-06: the old list(csv.DictReader(...)) read ~44 MB
+        # on NewHat at every start and left ~177 MB in swap); csvtail returns no rows while the header is still being written
+        for r in tail_rows(a.obs_log, 45)[1]:
             if r.get("channel") == "19" and r.get("eps_ppb"): arm.eps_hist.append(float(r["eps_ppb"]))
     while True:
         try:
