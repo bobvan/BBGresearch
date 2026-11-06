@@ -71,7 +71,22 @@ def tail_rows(path, n):
     size = os.path.getsize(path)
     with open(path, "rb") as f:
         header_line = f.readline()
+        if not header_line.endswith(b"\n"):
+            # empty, or the header line is still being written (e.g. just after a rotation): behave exactly as the old
+            # parse did -- no header, nothing sent, offset 0 -- so the tailing loop takes the first COMPLETE line as the
+            # header.  A partial header here would key every row wrong for the whole connection, silently (Caleb, 11-06).
+            return None, [], 0
         hdr_end = f.tell()
+        if n <= 0:
+            # obs_backfill 0 = send nothing (the old code's rows[-0:] sent EVERYTHING -- a deliberate change); just find
+            # the end of the last complete line, scanning back in blocks so a long partial tail cannot land us mid-line
+            pos = size
+            while pos > hdr_end:
+                st = max(hdr_end, pos - 65536); f.seek(st); blk = f.read(pos - st); k = blk.rfind(b"\n")
+                if k >= 0: break
+                pos = st
+            header = next(csv.reader([header_line.decode(errors="replace").strip()]))
+            return header, [], (st + k + 1) if pos > hdr_end else hdr_end
         want = max(n, 1) * TAIL_BYTES_PER_ROW
         while True:
             start = max(hdr_end, size - want)
@@ -166,6 +181,17 @@ def _selftest():
             h, new, off = tail_rows(p, n)
             assert h == hdr and new == old[-n:], n
             assert off == end, (off, end)
+        # Caleb's edges: empty file, header still being written, header only, n = 0 with a long partial tail
+        e = os.path.join(td, "e.csv"); open(e, "w").close()
+        assert tail_rows(e, 600) == (None, [], 0)
+        open(e, "w").write("slot,z,cha")
+        assert tail_rows(e, 600) == (None, [], 0)
+        open(e, "w").write("slot,z,channel,pad\n")
+        assert tail_rows(e, 600) == (["slot", "z", "channel", "pad"], [], 19)
+        open(e, "w").write("slot,z,channel,pad\n1,2,ch1,x\n" + "9" * 9000)
+        h0, r0, o0 = tail_rows(e, 0)
+        assert r0 == [] and o0 == len("slot,z,channel,pad\n1,2,ch1,x\n"), o0
+        assert tail_rows(p, 0)[2] == end
         global TAIL_BYTES_PER_ROW
         keep = TAIL_BYTES_PER_ROW; TAIL_BYTES_PER_ROW = 4                                 # force the grow loop
         try: assert tail_rows(p, 600)[1] == old[-600:]
@@ -177,7 +203,8 @@ def _selftest():
             for _ in range(140000): f.write(line)
         tracemalloc.start(); tail_rows(big, 600); peak = tracemalloc.get_traced_memory()[1]; tracemalloc.stop()
         assert peak < 20e6, f"peak {peak / 1e6:.1f} MB for 600 rows of a 40 MB file"
-    print(f"selftest OK -- tail_rows == whole-file parse for n in 1..25000 (partial last line, grow loop forced); "
+    print(f"selftest OK -- tail_rows == whole-file parse for n in 1..25000 (partial last line, grow loop forced); empty / "
+          f"partial-header / header-only files return the old (None, [], 0) or header-only result; n=0 lands on a line end; "
           f"600-row backfill of a 40 MB log peaks at {peak / 1e6:.1f} MB")
 
 
