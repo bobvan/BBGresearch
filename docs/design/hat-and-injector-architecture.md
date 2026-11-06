@@ -777,6 +777,18 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
                on-time rows.           - **HAT consequence:** none for the design. On the HAT, TIMEPULSE is always enabled because it is SDP2's
              EXTTS input, and it is never bundled with EXTINT. But **never disable TP1 to cure an EXTINT problem** on
              this receiver family until the mechanism is known; on 10-21 it cost ~1 min of GNSS input to a LOCKED clock.
+         - **MECHANISM FOUND (the lead, NewHat, 2026-11-06 02:30Z, Bob's go) [M]:** TP1's **falling** edge couples into
+           the EXTINT conductor through the twisted EXTINT/TP1/GND run.
+           - While our SDP0 drive is HIGH, the coupled kick dips EXTINT below threshold, and its recovery registers as
+             a second rising edge after ours. TIM-TM2 reports the LAST rising edge, so the stray masks our pulse.
+           - While our line is LOW, the same kick does nothing.
+           - Evidence: the TM2 edge count is +1/s or +2..3/s depending on our phase, and stray fall − rise =
+             490 ms + h.
+           - **The test that closed it:** TP1's width set 10 → **700 ms** (RAM only; it reverts on a power cycle), which
+             moves its falling edge into our LOW half. Result: **0 strays, 188/188 honest EXTINT.**
+           - It is consistent with the marginal-VOH reading [D]: a weak HIGH is what a small kick can dip below Vih.
+           - It also explains outcome (B) of the pin-8 pull only partly. The ~80 s delay before TM2 stopped is still
+             unexplained.
          - **HAT rule [D]:** never bundle or twist a pulse output with EXTINT. Each timing signal runs as its own
            controlled trace or coax with its own ground return: signal plus GND, never signal plus signal. On the HAT
            the board-level rule above already covers this, and on any bench wiring it applies to the cables.
