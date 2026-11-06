@@ -15,7 +15,7 @@ import argparse, csv, io, json, os, socket, sys, threading, time, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import rtcm1313 as R
-VERSION = "2026-10-06"
+VERSION = "2026-11-06-tailfill"
 GPS_UTC = 18      # leap seconds, GPS - UTC
 GPS_EPOCH_UNIX = 315964800
 
@@ -59,6 +59,35 @@ def obs_rows(text, header=None):
     return [dict(zip(header, r)) for r in csv.reader(lines) if r], header
 
 
+TAIL_BYTES_PER_ROW = 4096      # generous: an obs row is ~300 B; the read grows until n rows are found or the file is exhausted
+
+
+def tail_rows(path, n):
+    """(header, last n rows as dicts, byte offset of the end of the last complete line), reading only the file's HEAD
+    LINE and its TAIL.  2026-11-06 (MEASURED on NewHat): the old backfill read the WHOLE log (44 MB) and parsed every row
+    into a dict, and both stayed referenced for the life of the connection -- ~520 MB per bbgad@exchange within two
+    minutes of a start, 820 MB after ten hours of ~12-minute reconnects, which drove NewHat into zram thrash and stalled
+    bbgld's EXTINT path (14 LOCKED->HOLDOVER drops overnight).  Memory is now bounded by n, whatever the file's size."""
+    size = os.path.getsize(path)
+    with open(path, "rb") as f:
+        header_line = f.readline()
+        hdr_end = f.tell()
+        want = max(n, 1) * TAIL_BYTES_PER_ROW
+        while True:
+            start = max(hdr_end, size - want)
+            f.seek(start); chunk = f.read(size - start)
+            end = chunk.rfind(b"\n") + 1
+            body = chunk[:end]
+            if start > hdr_end:                       # mid-file: drop the partial first line
+                body = body[body.find(b"\n") + 1:]
+            lines = body.decode(errors="replace").splitlines()
+            if len(lines) >= n or start == hdr_end: break
+            want *= 4
+    header = next(csv.reader([header_line.decode(errors="replace").strip()]))
+    rows = [dict(zip(header, r)) for r in csv.reader(lines[-n:] if n > 0 else []) if r]
+    return header, rows, start + end
+
+
 def obs_pusher(a, me, stop):
     """PUSH this clock's PN511 observations to its "<me>-OBS" UPLOAD mount (2026-10-06, replacing bbgnd's ssh pull).
     ⚠ Raw arrivals locate the sender with public transmitter sites, so this mount is readable by bbgnd ALONE (the caster
@@ -76,12 +105,10 @@ def obs_pusher(a, me, stop):
             rep_ = s.recv(64)
             if not rep_.startswith(b"ICY 200"):
                 print(f"caster refused /{mount}: {rep_!r}; retry in 30 s", flush=True); s.close(); time.sleep(30); continue
-            with open(a.obs_log, "rb") as f:
-                data = f.read()
-            end = data.rfind(b"\n") + 1; rows, header = obs_rows(data[:end].decode(errors="replace"))
-            for r in rows[-a.obs_backfill:]:
+            header, back, pos = tail_rows(a.obs_log, a.obs_backfill)   # bounded memory: head line + tail only
+            for r in back:
                 s.sendall(R.obs_encode(r))
-            pos = end; sent = len(rows[-a.obs_backfill:]); ka = 0.0
+            sent = len(back); del back; ka = 0.0
             print(f"pushing /{mount}: backfilled {sent} rows from {a.obs_log}", flush=True)
             while not stop.is_set():
                 size = os.path.getsize(a.obs_log)
@@ -125,7 +152,38 @@ def puller(a, peer, report, stop):
             report(peer, None, f"{type(e).__name__}: {e}"); time.sleep(10)
 
 
+def _selftest():
+    """tail_rows must equal the old whole-file parse's last n rows, on files with and without a trailing partial line, with
+    n larger than the file, and with lines longer than the per-row guess; and its memory must not scale with the file."""
+    import tempfile, tracemalloc
+    with tempfile.TemporaryDirectory() as td:
+        p = os.path.join(td, "obs.csv")
+        rows = [f"{i},{i * 3},chan{i % 7},{'x' * (i % 50)}" for i in range(20000)]
+        open(p, "w").write("slot,z,channel,pad\n" + "\n".join(rows) + "\n" + "20000,1,partial")   # no newline: partial
+        data = open(p, "rb").read(); end = data.rfind(b"\n") + 1
+        old, hdr = obs_rows(data[:end].decode())
+        for n in (1, 600, 19999, 20000, 25000):
+            h, new, off = tail_rows(p, n)
+            assert h == hdr and new == old[-n:], n
+            assert off == end, (off, end)
+        global TAIL_BYTES_PER_ROW
+        keep = TAIL_BYTES_PER_ROW; TAIL_BYTES_PER_ROW = 4                                 # force the grow loop
+        try: assert tail_rows(p, 600)[1] == old[-600:]
+        finally: TAIL_BYTES_PER_ROW = keep
+        big = os.path.join(td, "big.csv")                                                 # ~40 MB, like NewHat's log
+        with open(big, "w") as f:
+            f.write("slot,z,channel,pad\n")
+            line = "123456,98765.4321,ch33," + "y" * 260 + "\n"
+            for _ in range(140000): f.write(line)
+        tracemalloc.start(); tail_rows(big, 600); peak = tracemalloc.get_traced_memory()[1]; tracemalloc.stop()
+        assert peak < 20e6, f"peak {peak / 1e6:.1f} MB for 600 rows of a 40 MB file"
+    print(f"selftest OK -- tail_rows == whole-file parse for n in 1..25000 (partial last line, grow loop forced); "
+          f"600-row backfill of a 40 MB log peaks at {peak / 1e6:.1f} MB")
+
+
 def main():
+    if "--selftest" in sys.argv:
+        _selftest(); return
     ap = argparse.ArgumentParser(description="bbgad@exchange -- outbound-only NTRIP exchange of 1313 frames")
     ap.add_argument("--caster", required=True); ap.add_argument("--peers", default="")
     ap.add_argument("--password-file", default="/etc/bbg/caster-pw"); ap.add_argument("--me", default=socket.gethostname())
