@@ -67,7 +67,8 @@ short buffer and no `forced` deadline**. The file is the right size and decodes;
 - **NewHat, bbgld pn511 at a 30 s cadence (the lead, 2026-11-06), a host STALL, not shown to drop samples:** the NESDR1 worker
   wrote 1.47 MB/s to a 2020-vintage 32 GB card, and writes queued ~12 s each. bbgld's own logging stalled 44–139 s and
   contobs's guard stopped. **Whether those captures lost samples was not checked.** Fixed by a 240 s cadence: 0.06 MB/s,
-  0.6 s per write.
+  0.6 s per write. Since 2026-11-07 01:53Z NewHat also runs the bbgld RAM spool (deploy/2026-11-07a), with transient raw in
+  /dev/shm: SD writes 65 kB/s in total, the radio worker 0.6 kB/s.
 
 **Detect it from the capture's own record, not from its verdict.** Record (cumulative sample count, host time) for every
 callback. Then check that the fitted rate is within a few ppm of nominal, and that the median-minus-minimum latency is under
