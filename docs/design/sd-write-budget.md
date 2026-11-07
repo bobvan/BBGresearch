@@ -81,6 +81,35 @@ So the evidence that would talk Bob out of his intuition exists, but only for a 
 write-everything spool, 8 GB just postpones the stall, as MadHat shows. With a RAM spool, 8 GB allows the 30 s cadence
 and 2 GB does not, unless the TTL is cut to what decoding actually needs.
 
+## Spend CPU to save writes (Bob, 2026-11-07)
+
+**The cores are idle, and the load average is disk wait.** Measured over one minute on each host, 2026-11-07 [M]:
+
+| | MadHat, pn511 30 s | NewHat, pn511 240 s |
+|---|---|---|
+| CPU busy, per core | 8–16 % | 1–7 % |
+| iowait, per core | 40–63 % | 6–17 % |
+| tasks in uninterruptible disk wait, mean (max) | 7.3 (14) | 1.7 (8) |
+| load average | 9–10 | ~2 |
+
+The blocked tasks are our Python processes, the ext4 journal thread (`jbd2`) and block-layer workers. So the load average
+counts **processes waiting on the card**, not work for the CPU, and on both hosts three of four cores are free. That is
+the imbalance in its operational form, and it sets the design direction:
+
+1. **Spend CPU to reduce writes, everywhere.** Any write stream that can be shrunk by computing first should be.
+2. **Application-level reduction always beats stream compression.** Piping a writer through `zstd` is the obvious first
+   step and costs little, but noise-like raw IQ barely compresses, while demodulating it does: a PN511 session is 41 MB
+   of IQ and a few hundred bytes of observation. **Favour real-time analysis and demodulation of raw IQ, so that a given
+   observation produces the fewest bytes written.** Keep raw only as a deliberate, budgeted sample (CLAUDE.md: *retain a
+   SAMPLE of the raw*).
+3. **Stream raw IQ between cores through shared memory**, never through files on the card. A producer/consumer pipeline
+   of real-time stages (capture, channelize, demodulate, estimate) runs entirely in RAM and on the idle cores, and only
+   its results reach storage. This is the streaming model GNU Radio uses (its blocks pass sample buffers between threads
+   through shared memory), and it is the architecture this imbalance favours. Bob raised GNU Radio's streaming model
+   earlier for this reason.
+4. **Review every write stream** on a host for a CPU-for-bytes trade: the spool (here the big one), the dense EXTINT and
+   latency logs, journald, contobs's per-segment files. Rates in the writer table above; the spool is 90–95 % today.
+
 ## The budget, and the rules that follow
 
 **Budget: 0.2 MB/s sustained per host, averaged over any 10 minutes, all writers together** [D, set from the table: the
@@ -102,7 +131,7 @@ set, the card absorbs one set in roughly 30 s, which is why a capture landing ev
 
 - NewHat: pn511 30 → 240 s (keep_every_k 248 → 31), 2026-11-06 23:04Z, with a reboot. MadHat: the same at its contobs
   segment boundary, ~02:50Z 2026-11-07. Common view stays on the 240 s grid.
-- **Next, a bbgld write-path decision (the lead's):** RAM ring for transient captures, writing only kept ones to the card,
-  or a USB SSD for the spool. The HAT design records the same requirement (`hat-and-injector-architecture.md` H-SW-6,
+- **Decided (Bob, 2026-11-07): rev A Pis get 4 GB, and bbgld gets a RAM spool** that writes only kept captures to the card
+  (the lead building it). A USB SSD for the spool is not the default. The HAT design records the same requirement (`hat-and-injector-architecture.md` H-SW-6,
   Hardy, main 97d0981). With a RAM spool and a 120 s TTL, both hosts could go back to a 30 s cadence inside the budget.
 - Both cards are the same 2020 part, and SD exposes no wear counter, so "worn" is unproven without a card swap.
