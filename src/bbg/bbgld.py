@@ -313,6 +313,12 @@ DEFAULT_POLICY = {
     "kept_raw_pass_max_mb": 300.0,
     "kept_raw_pass_max_files": 50,
     "kept_raw_every_s": 600.0,
+    # RAM SPOOL (2026-11-07, docs/design/sd-write-budget.md): cap on bbgld's OWN transient raw in the RAM spool.  The placer
+    # DEFERS a transient capture that would push it past ram_spool_defer_frac x the cap (cadence degrades, the card is spared);
+    # the worker falls back to the SD spool only past the full cap.  Either raises the spool:ram health alarm (Bob: "something
+    # must watch for this and do something about it").
+    "ram_spool_max_mb": 256.0,
+    "ram_spool_defer_frac": 0.9,
 }
 
 
@@ -1516,7 +1522,9 @@ class RadioManager:
     def spawn(self, r):
         cmd = [sys.executable, os.path.join(HERE, "bbgld_radio.py"), "--device", r["name"], "--serial", r["serial"],
                "--spool", self.spool, "--who", self.who] + (["--fake", "--no-lock"] if self.fake else []) \
-              + (["--ram-spool", self.ram_spool] if getattr(self, "ram_spool", None) else [])
+              + (["--ram-spool", self.ram_spool, "--ram-spool-max-mb",
+                  str((EXEC[0].policy if EXEC[0] else DEFAULT_POLICY).get("ram_spool_max_mb", 256.0))]
+                 if getattr(self, "ram_spool", None) else [])
         r["worker"] = _sp.Popen(cmd, stdin=_sp.PIPE, stdout=_sp.PIPE, stderr=_sp.PIPE, text=True, errors="replace", bufsize=1)
         stderr_init(r["worker"])   # before either thread starts, so nothing races its attributes
         r["state"] = "starting"; r["opens"] += 0; r["spawn_t"] = time.time()
@@ -1614,6 +1622,7 @@ class RadioManager:
 
     def _capture_done(self, r, ev):
         run, rec = r.get("run"), ev.get("rec", {})
+        if rec.get("spool") == "sd-fallback": self._ram_alarm("fallback", rec.get("item") or rec.get("id"), 2 * int(rec.get("nsamp") or 0), time.time())
         r["captures"] += 1; r["last_capture_t"] = time.time(); r["pending"] = None
         r["wedges"] = rec.get("reopens", r["wedges"]); r["opens"] = rec.get("opens", r["opens"])
         if rec.get("t_start") and rec.get("t_end"):
@@ -1646,6 +1655,57 @@ class RadioManager:
             r["run"] = None; r["item"] = None; r["tune"] = None; r["state"] = "ready"
             self._emit({"radio": r["name"], "event": "cycle_done", "item": it.id, "cycles": it.cycles, "t": time.time()})
 
+    def _ram_used(self):
+        n = 0
+        for f in glob.glob(os.path.join(self.ram_spool, "*", "*.iq")):
+            try: n += os.path.getsize(f)
+            except OSError: pass
+        return n
+
+    def _ram_alarm(self, kind, item, nbytes, now, used=None):
+        """Record a RAM-spool DEFERRAL (the placer held a capture back) or SD FALLBACK (the worker wrote raw to the card) and
+        raise the spool:ram health alarm; logged at the 1st, 10th, 100th... of each kind."""
+        ev = getattr(self, "ram_events", None)
+        if ev is None: ev = self.ram_events = collections.deque(maxlen=500)
+        ev.append((now, kind, item, nbytes))
+        cnt = self.ram_counts = getattr(self, "ram_counts", {}); cnt[kind] = cnt.get(kind, 0) + 1; n = cnt[kind]
+        if n in (1, 10, 100) or n % 1000 == 0:
+            log(f"RAM SPOOL {kind.upper()} #{n}: item {item}, {nbytes/1e6:.0f} MB"
+                + (f", bbgld's RAM-spool raw {used/1e6:.0f} MB" if used is not None else "")
+                + (" -- held back to its next slot, the SD card spared" if kind == "deferral" else " -- raw WRITTEN TO THE SD CARD (budget)"))
+        last_h = [e for e in ev if now - e[0] < 3600]
+        nd = sum(1 for e in last_h if e[1] == "deferral"); nf = sum(1 for e in last_h if e[1] == "fallback")
+        HEALTH["spool:ram"] = {"key": "spool:ram", "observer": "bbgld", "ok": False, "received": now, "max_age_s": 3600,
+                               "summary": f"last hour: {nd} capture(s) DEFERRED and {nf} written to the SD card because the RAM "
+                                          f"spool was full (latest: {item}, {nbytes/1e6:.0f} MB)"}
+
+    def ram_gate(self, it, tunes, now, policy=None, used=None):
+        """True = start this capture now.  False = DEFER it to its next slot: it is transient (not a keep slot), a RAM spool
+        is configured, and its raw would push bbgld's own RAM-spool bytes past ram_spool_defer_frac x ram_spool_max_mb.  A keep
+        slot always starts (kept raw goes to the SD spool by design, inside the budget)."""
+        if not getattr(self, "ram_spool", None): return True
+        pol = policy or (EXEC[0].policy if EXEC[0] else DEFAULT_POLICY)
+        slot = int(now // it.period_s) if it.grid_utc else it.cycles
+        if it.keep_every_k > 0 and slot % it.keep_every_k == 0: return True
+        if any(t.get("keep") for t in tunes): return True
+        need = 2 * sum(int(t.get("nsamp", it.nsamp)) for t in tunes)
+        cap = float(pol.get("ram_spool_max_mb", 256.0)) * 1e6 * float(pol.get("ram_spool_defer_frac", 0.9))
+        u = self._ram_used() if used is None else used
+        if u + need <= cap: return True
+        self._ram_alarm("deferral", it.id, need, now, used=u)
+        return False
+
+    def ram_ok(self, now, policy=None):
+        """Called from the sweep: report spool:ram OK (with usage) when there was no deferral or fallback in the last hour,
+        so the key's silence is never read as health and an alarm clears itself."""
+        if not getattr(self, "ram_spool", None): return
+        ev = getattr(self, "ram_events", None) or []
+        if any(now - e[0] < 3600 for e in ev): return
+        pol = policy or (EXEC[0].policy if EXEC[0] else DEFAULT_POLICY)
+        cap = float(pol.get("ram_spool_max_mb", 256.0))
+        HEALTH["spool:ram"] = {"key": "spool:ram", "observer": "bbgld", "ok": True, "received": now, "max_age_s": 600,
+                               "summary": f"RAM spool {self._ram_used()/1e6:.0f} of {cap:.0f} MB; no deferral or SD fallback in the last hour"}
+
     def _seq_done(self, r, ev):
         """A whole cycle came back as one session: emit each segment as a capture (with its session index), close the cycle."""
         run = r.get("run"); r["pending"] = None; r["last_capture_t"] = time.time()
@@ -1655,6 +1715,7 @@ class RadioManager:
         if sess.get("t_start"): self.acct.append((time.time(), r["name"], (run["item"].cls if run else "?"), time.time() - sess["t_start"]))
         for rec in segs:
             if rec.get("iq") and not rec.get("keep"): self.retain.append((time.time() + self.ttl, rec["iq"]))
+            if rec.get("spool") == "sd-fallback": self._ram_alarm("fallback", rec.get("item") or rec.get("id"), 2 * int(rec.get("nsamp") or 0), time.time())
             cap = {"capture": {**{k: rec.get(k) for k in ("id", "device", "label", "item", "cls", "fc_hz", "rate_hz", "direct", "gain_db",
                                                           "nsamp", "adc_peak", "adc_rms", "keep", "adj_ppb", "iq", "meta", "session_id",
                                                           "sample_index_since_session")},
@@ -1739,6 +1800,9 @@ class RadioManager:
                 if not cands: continue
                 it = cands[0]; tunes = it.expand_tunes(r)
                 if not tunes: it.next_start = now + it.period_s; continue
+                if not self.ram_gate(it, tunes, now):
+                    it.next_start = grid_next_start(now + 1.0, it.period_s, it.grid_utc, it.grid_offset_s) if not it.once else now + 30.0
+                    continue
                 it.running_on = r["name"]; it.last_start = now
                 r["run"] = {"item": it, "tunes": tunes, "i": 0, "t0": now}
                 self._emit({"radio": r["name"], "event": "cycle_start", "item": it.id, "cls": it.cls, "who": it.who, "n_tunes": len(tunes), "t": now})
@@ -1796,6 +1860,8 @@ class RadioManager:
             pol = EXEC[0].policy if EXEC[0] else DEFAULT_POLICY
             self._next_kept = now + (0.0 if kl.get("backlog_bytes") else float(pol.get("kept_raw_every_s") or 600.0))
         self.budget_pass(now)
+        try: self.ram_ok(now)
+        except Exception: pass
         return n, b
 
     def kept_pass(self, now=None, policy=None):
@@ -4214,6 +4280,38 @@ def _selftest_bands_override():
           f"re-established once, {j['discarded']} pre-step samples discarded, locked   PASS")
 
 
+def _selftest_ram_gate():
+    """FIRED (2026-11-07, Bob: "something must watch for this and do something about it"): a transient capture that would
+    push bbgld's RAM-spool raw past 90 % of the cap is DEFERRED (not written to the card) and raises spool:ram; a keep slot
+    and a keep tune always start; no RAM spool = no gate; an SD fallback from the worker raises the same alarm; an hour
+    without events reports spool:ram OK with usage."""
+    import types, tempfile
+    m = RadioManager.__new__(RadioManager); m.ram_spool = tempfile.mkdtemp()
+    pol = {"ram_spool_max_mb": 256.0, "ram_spool_defer_frac": 0.9}
+    it = types.SimpleNamespace(id="pn511", period_s=240, grid_utc=True, keep_every_k=31, cycles=0, nsamp=4096000, once=False)
+    tunes = [{"label": f"t{i}", "nsamp": 4096000} for i in range(5)]           # 41 MB
+    now = 240.0 * 31 * 1000 + 240.0                                             # slot 31001: not a keep slot (31001 % 31 = 1)
+    saved = HEALTH.pop("spool:ram", None)
+    try:
+        assert m.ram_gate(it, tunes, now, pol, used=100e6) is True and "spool:ram" not in HEALTH
+        assert m.ram_gate(it, tunes, now, pol, used=200e6) is False                               # 200 + 41 > 230.4
+        h = HEALTH["spool:ram"]; assert h["ok"] is False and "1 capture(s) DEFERRED" in h["summary"], h
+        assert m.ram_gate(it, tunes, 240.0 * 31 * 1000, pol, used=250e6) is True                  # a keep slot always starts
+        assert m.ram_gate(it, [dict(tunes[0], keep=True)], now, pol, used=250e6) is True          # a keep tune always starts
+        m2 = RadioManager.__new__(RadioManager); m2.ram_spool = None
+        assert m2.ram_gate(it, tunes, now, pol, used=10e9) is True                                # no RAM spool, no gate
+        m._ram_alarm("fallback", "watermark-proof", 24_576_000, now + 5)
+        assert "1 written to the SD card" in HEALTH["spool:ram"]["summary"]
+        m.ram_ok(now + 600, pol); assert HEALTH["spool:ram"]["ok"] is False                       # within the hour: still FAIL
+        m.ram_ok(now + 4000, pol); h = HEALTH["spool:ram"]
+        assert h["ok"] is True and "no deferral or SD fallback" in h["summary"], h                # an hour later: OK, with usage
+    finally:
+        HEALTH.pop("spool:ram", None)
+        if saved is not None: HEALTH["spool:ram"] = saved
+    print("  RG. RAM spool gate: a transient capture over 90 % of the cap is DEFERRED with a spool:ram FAIL; keep slots/tunes "
+          "start; no RAM spool, no gate; a worker SD fallback alarms; an hour clean reports OK with usage   PASS")
+
+
 def _selftest_spool_sweep():
     """Retention must survive a restart: an orphaned non-keep IQ past TTL is removed from DISK; keep samples, files with
     no sidecar, files inside TTL and every sidecar stay.  The old in-memory retention leaves the orphan (reproduced)."""
@@ -5021,6 +5119,7 @@ def _selftest():
     _selftest_jump_crosscheck()
     _selftest_ntp_witness()
     _selftest_spool_sweep()
+    _selftest_ram_gate()
     _selftest_kept_cap()
     _selftest_disk_off_timing_path()
     _selftest_retention_off_lock()

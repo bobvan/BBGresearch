@@ -425,12 +425,16 @@ def main():
     ap.add_argument("--serial", required=True)
     ap.add_argument("--spool", required=True)
     ap.add_argument("--ram-spool", default=None, help="tmpfs directory for TRANSIENT raw (kept raw and all sidecars stay in --spool)")
+    ap.add_argument("--ram-spool-max-mb", type=float, default=None, help="cap on this host's bbgld raw in the RAM spool (bbgld policy ram_spool_max_mb)")
     ap.add_argument("--who", default="bbgld")
     ap.add_argument("--fake", action="store_true")
     ap.add_argument("--no-lock", action="store_true", help="selftest only: do not take the radiolock")
     if "--selftest" in sys.argv:                       # BEFORE argparse/hardware: touches nothing
         _selftest(); return
     a = ap.parse_args()
+    if a.ram_spool_max_mb is not None:
+        global RAM_SPOOL_MAX_MB
+        RAM_SPOOL_MAX_MB = float(a.ram_spool_max_mb)
     w = Worker(a.device, a.serial, a.spool, fake=a.fake, who=a.who, ram_spool=a.ram_spool)
     if a.no_lock:
         if w.start(): w.run()
