@@ -1284,6 +1284,14 @@ def grid_next_start(now, period_s, grid_utc=True, offset_s=0.0):
     return day0 + offset_s + k * period_s
 
 
+def keep_slot(it, t):
+    """Is the run of item `it` started at time t a KEEP slot (raw retained on the SD spool)?  ONE rule for the placer's RAM gate
+    and both senders (Caleb, 2026-11-07): a mistake here is silent -- deferring a keep slot loses kept raw.  By the UTC GRID
+    SLOT, not a run-local counter (Survey, 2026-10-05), so two sites keep the same slots."""
+    slot = int(t // it.period_s) if it.grid_utc else it.cycles
+    return it.keep_every_k > 0 and slot % it.keep_every_k == 0
+
+
 class Item:
     """One schedule item: a tune list run as a cycle on one radio, repeating on a period/grid, or once."""
     def __init__(self, d):
@@ -1494,10 +1502,13 @@ def drain_stderr(name, proc):
 class RadioManager:
     """Owns the radios: one worker subprocess each, the placer, the spool's retention, the time accounting."""
     def __init__(self, names, spool, schedule, registry=None, fake=False, who="bbgld", server=None,
-                 retention_ttl_s=600.0, local_map=None, ram_spool=None):
+                 retention_ttl_s=600.0, local_map=None, ram_spool=None, ram_ttl_s=None):
         self.spool, self.schedule, self.fake, self.who, self.server = spool, schedule, fake, who, server
         self.ttl = retention_ttl_s
         self.ram_spool = ram_spool        # tmpfs for TRANSIENT raw (2026-11-07, docs/design/sd-write-budget.md); None = all on SD
+        # RAM raw lives only as long as decoding needs (Caleb, 2026-11-07): MEASURED on NewHat, results 13-34 s after the slot
+        # start (watermark) and 15-20 s (pn511), so 120 s is ~3.5x the worst; occupancy = rate x TTL, ~40-90 MB, not 172-220
+        self.ram_ttl = float(ram_ttl_s) if ram_ttl_s else retention_ttl_s
         reg = registry if registry is not None else _registry_devices()
         self.radios = {}
         for n in names:
@@ -1628,7 +1639,7 @@ class RadioManager:
         if rec.get("t_start") and rec.get("t_end"):
             self.acct.append((rec["t_end"], r["name"], rec.get("cls", "?"), rec["t_end"] - rec["t_start"]))
         if ev.get("iq") and not rec.get("keep"):
-            self.retain.append((time.time() + self.ttl, ev["iq"]))
+            self.retain.append((time.time() + self._ttl_for(ev["iq"]), ev["iq"]))
         cap = {"capture": {**{k: rec.get(k) for k in ("id", "device", "label", "item", "cls", "fc_hz", "rate_hz", "direct", "gain_db",
                                                      "nsamp", "adc_peak", "adc_rms", "clip_frac", "keep", "t_start", "adj_ppb", "iq", "meta")},
                            "ok": ev.get("ok")}}
@@ -1655,6 +1666,11 @@ class RadioManager:
             r["run"] = None; r["item"] = None; r["tune"] = None; r["state"] = "ready"
             self._emit({"radio": r["name"], "event": "cycle_done", "item": it.id, "cycles": it.cycles, "t": time.time()})
 
+    def _ttl_for(self, iq):
+        ram = getattr(self, "ram_spool", None)
+        if ram and os.path.abspath(iq).startswith(os.path.abspath(ram) + os.sep): return getattr(self, "ram_ttl", self.ttl)
+        return self.ttl
+
     def _ram_used(self):
         n = 0
         for f in glob.glob(os.path.join(self.ram_spool, "*", "*.iq")):
@@ -1674,9 +1690,10 @@ class RadioManager:
                 + (f", bbgld's RAM-spool raw {used/1e6:.0f} MB" if used is not None else "")
                 + (" -- held back to its next slot, the SD card spared" if kind == "deferral" else " -- raw WRITTEN TO THE SD CARD (budget)"))
         last_h = [e for e in ev if now - e[0] < 3600]
-        nd = sum(1 for e in last_h if e[1] == "deferral"); nf = sum(1 for e in last_h if e[1] == "fallback")
+        dd = [e for e in last_h if e[1] == "deferral"]; ff = [e for e in last_h if e[1] == "fallback"]
         HEALTH["spool:ram"] = {"key": "spool:ram", "observer": "bbgld", "ok": False, "received": now, "max_age_s": 3600,
-                               "summary": f"last hour: {nd} capture(s) DEFERRED and {nf} written to the SD card because the RAM "
+                               "summary": f"last hour: {len(dd)} deferral(s) of {len({e[2] for e in dd})} item(s) and {len(ff)} "
+                                          f"raw(s) of {len({e[2] for e in ff})} item(s) written to the SD card because the RAM "
                                           f"spool was full (latest: {item}, {nbytes/1e6:.0f} MB)"}
 
     def ram_gate(self, it, tunes, now, policy=None, used=None):
@@ -1685,9 +1702,12 @@ class RadioManager:
         slot always starts (kept raw goes to the SD spool by design, inside the budget)."""
         if not getattr(self, "ram_spool", None): return True
         pol = policy or (EXEC[0].policy if EXEC[0] else DEFAULT_POLICY)
-        slot = int(now // it.period_s) if it.grid_utc else it.cycles
-        if it.keep_every_k > 0 and slot % it.keep_every_k == 0: return True
+        if keep_slot(it, now): return True
         if any(t.get("keep") for t in tunes): return True
+        # PRIORITY (Caleb, 2026-11-07): an ARM item (pn511 common-view sessions on the shared 240 s grid, the RULE 1 watermark
+        # proof) is never deferred -- a slot skipped at one site loses that epoch at BOTH -- so a rare overflow of one of those
+        # goes to the worker's SD fallback, which alarms.  Survey and other non-arm items are what the gate holds back.
+        if getattr(it, "cls", "survey") == "arm": return True
         need = 2 * sum(int(t.get("nsamp", it.nsamp)) for t in tunes)
         cap = float(pol.get("ram_spool_max_mb", 256.0)) * 1e6 * float(pol.get("ram_spool_defer_frac", 0.9))
         u = self._ram_used() if used is None else used
@@ -1714,7 +1734,7 @@ class RadioManager:
         sess = ev.get("session", {})
         if sess.get("t_start"): self.acct.append((time.time(), r["name"], (run["item"].cls if run else "?"), time.time() - sess["t_start"]))
         for rec in segs:
-            if rec.get("iq") and not rec.get("keep"): self.retain.append((time.time() + self.ttl, rec["iq"]))
+            if rec.get("iq") and not rec.get("keep"): self.retain.append((time.time() + self._ttl_for(rec["iq"]), rec["iq"]))
             if rec.get("spool") == "sd-fallback": self._ram_alarm("fallback", rec.get("item") or rec.get("id"), 2 * int(rec.get("nsamp") or 0), time.time())
             cap = {"capture": {**{k: rec.get(k) for k in ("id", "device", "label", "item", "cls", "fc_hz", "rate_hz", "direct", "gain_db",
                                                           "nsamp", "adc_peak", "adc_rms", "keep", "adj_ppb", "iq", "meta", "session_id",
@@ -1732,7 +1752,7 @@ class RadioManager:
     def _send_seq(self, r, run):
         it = run["item"]; tunes = run["tunes"]
         slot = int(run["t0"] // it.period_s) if it.grid_utc else it.cycles
-        keep = it.keep_every_k > 0 and slot % it.keep_every_k == 0
+        keep = keep_slot(it, run["t0"])
         cmd = {"cmd": "capture_seq", "id": f"{it.id}:{slot}", "item": it.id, "cls": it.cls, "keep": keep,
                "rate_hz": it.rate_hz, "direct": tunes[0]["direct"], "gain_db": it.gain_db, "settle_s": it.settle_s,
                # per-tune gain_db passed through (2026-10-05): a PN511 session wants the HF/VHF epoch segment low (comb hot) and the
@@ -1751,8 +1771,7 @@ class RadioManager:
         it, t = run["item"], run["tunes"][run["i"]]
         # keep_every_k by the UTC GRID SLOT, not by a run-local cycle counter (Survey, 2026-10-05): a counter resets on a
         # restart and slips on a skipped slot, so two sites' keep cycles drift apart; the slot index is the clock's.
-        slot = int(run["t0"] // it.period_s) if it.grid_utc else it.cycles
-        keep = bool(t.get("keep")) or (it.keep_every_k > 0 and slot % it.keep_every_k == 0)
+        keep = bool(t.get("keep")) or keep_slot(it, run["t0"])
         cid = f"{it.id}:{it.cycles}:{run['i']}"
         cmd = {"cmd": "capture", "id": cid, "fc_hz": t["fc_hz"], "rate_hz": t.get("rate_hz", it.rate_hz), "direct": t["direct"],
                "gain_db": t.get("gain_db", it.gain_db), "nsamp": t.get("nsamp", it.nsamp), "label": t.get("label"), "item": it.id,
@@ -1835,8 +1854,8 @@ class RadioManager:
         raws = glob.glob(os.path.join(self.spool, "*", "*.iq")) + (glob.glob(os.path.join(ram, "*", "*.iq")) if ram else [])
         for iq in raws:
             try:
-                if now - os.path.getmtime(iq) < self.ttl + 60.0: continue
                 in_ram = bool(ram) and os.path.abspath(iq).startswith(os.path.abspath(ram) + os.sep)
+                if now - os.path.getmtime(iq) < (getattr(self, "ram_ttl", self.ttl) if in_ram else self.ttl) + 60.0: continue
                 if not in_ram:
                     with open(sidecar_of(iq, self.spool, ram)) as f:
                         if json.load(f).get("keep") is not False: continue
@@ -1852,7 +1871,7 @@ class RadioManager:
                 try:
                     # untouched for a whole TTL, not merely "not today's" (Caleb): a capture started at 23:59:5x is written
                     # after midnight into YESTERDAY's directory, so a date test could rmdir it between makedirs and the write
-                    if os.path.isdir(dd) and not os.listdir(dd) and now - os.path.getmtime(dd) > self.ttl + 60.0:
+                    if os.path.isdir(dd) and not os.listdir(dd) and now - os.path.getmtime(dd) > getattr(self, "ram_ttl", self.ttl) + 60.0:
                         os.rmdir(dd)
                 except OSError: pass
         if now >= getattr(self, "_next_kept", 0.0):
@@ -3385,6 +3404,8 @@ def main():
     ap.add_argument("--spool", default=None, help="capture spool directory (default <state dir>/spool)")
     ap.add_argument("--schedule", default=None, help="schedule JSON (items; re-read when it changes)")
     ap.add_argument("--retention-ttl", type=float, default=600.0, help="seconds non-keep raw stays in the spool")
+    ap.add_argument("--ram-ttl", type=float, default=120.0,
+                    help="seconds a TRANSIENT raw stays in the RAM spool (decode needs <= ~35 s, measured 2026-11-07); --retention-ttl still governs the SD spool")
     ap.add_argument("--ram-spool", default=None,
                     help="tmpfs directory for TRANSIENT raw, e.g. /dev/shm/bbgld-spool (kept raw and all sidecars stay in --spool); "
                          "docs/design/sd-write-budget.md.  Default: off (everything on --spool)")
@@ -3464,10 +3485,10 @@ def main():
     if a.radios:
         spool = a.spool or os.path.join(os.path.dirname(a.checkpoint), "spool")
         mgr = RadioManager([n.strip() for n in a.radios.split(",") if n.strip()], spool, Schedule(a.schedule),
-                           fake=a.fake_radios, retention_ttl_s=a.retention_ttl, ram_spool=a.ram_spool)
+                           fake=a.fake_radios, retention_ttl_s=a.retention_ttl, ram_spool=a.ram_spool, ram_ttl_s=a.ram_ttl)
         if a.ram_spool:
             os.makedirs(a.ram_spool, exist_ok=True)
-            log(f"RAM spool: transient raw -> {a.ram_spool} (tmpfs); kept raw and sidecars -> {spool}")
+            log(f"RAM spool: transient raw -> {a.ram_spool} (tmpfs, {a.ram_ttl:.0f} s); kept raw and sidecars -> {spool} ({a.retention_ttl:.0f} s for non-keep there)")
         mgr.budget_frac = a.disk_budget or None
         MANAGER[0] = mgr
         log(f"radios managed: {sorted(mgr.radios)}; spool {spool}; schedule {a.schedule or '(none)'}; "
@@ -4288,20 +4309,25 @@ def _selftest_ram_gate():
     import types, tempfile
     m = RadioManager.__new__(RadioManager); m.ram_spool = tempfile.mkdtemp()
     pol = {"ram_spool_max_mb": 256.0, "ram_spool_defer_frac": 0.9}
-    it = types.SimpleNamespace(id="pn511", period_s=240, grid_utc=True, keep_every_k=31, cycles=0, nsamp=4096000, once=False)
+    it = types.SimpleNamespace(id="survey-x", cls="survey", period_s=240, grid_utc=True, keep_every_k=31, cycles=0, nsamp=4096000, once=False)
     tunes = [{"label": f"t{i}", "nsamp": 4096000} for i in range(5)]           # 41 MB
     now = 240.0 * 31 * 1000 + 240.0                                             # slot 31001: not a keep slot (31001 % 31 = 1)
     saved = HEALTH.pop("spool:ram", None)
     try:
         assert m.ram_gate(it, tunes, now, pol, used=100e6) is True and "spool:ram" not in HEALTH
         assert m.ram_gate(it, tunes, now, pol, used=200e6) is False                               # 200 + 41 > 230.4
-        h = HEALTH["spool:ram"]; assert h["ok"] is False and "1 capture(s) DEFERRED" in h["summary"], h
+        h = HEALTH["spool:ram"]; assert h["ok"] is False and "1 deferral(s) of 1 item(s)" in h["summary"], h
+        assert m.ram_gate(it, tunes, now + 1, pol, used=200e6) is False                           # the same item again
+        assert "2 deferral(s) of 1 item(s)" in HEALTH["spool:ram"]["summary"]                     # distinct items counted
+        arm = types.SimpleNamespace(**{**vars(it), "id": "pn511", "cls": "arm"})
+        assert m.ram_gate(arm, tunes, now, pol, used=250e6) is True                               # an ARM item is never deferred
+        assert keep_slot(it, 240.0 * 31 * 1000) and not keep_slot(it, now)                        # the one keep rule
         assert m.ram_gate(it, tunes, 240.0 * 31 * 1000, pol, used=250e6) is True                  # a keep slot always starts
         assert m.ram_gate(it, [dict(tunes[0], keep=True)], now, pol, used=250e6) is True          # a keep tune always starts
         m2 = RadioManager.__new__(RadioManager); m2.ram_spool = None
         assert m2.ram_gate(it, tunes, now, pol, used=10e9) is True                                # no RAM spool, no gate
         m._ram_alarm("fallback", "watermark-proof", 24_576_000, now + 5)
-        assert "1 written to the SD card" in HEALTH["spool:ram"]["summary"]
+        assert "1 raw(s) of 1 item(s) written to the SD card" in HEALTH["spool:ram"]["summary"]
         m.ram_ok(now + 600, pol); assert HEALTH["spool:ram"]["ok"] is False                       # within the hour: still FAIL
         m.ram_ok(now + 4000, pol); h = HEALTH["spool:ram"]
         assert h["ok"] is True and "no deferral or SD fallback" in h["summary"], h                # an hour later: OK, with usage
@@ -4335,7 +4361,11 @@ def _selftest_spool_sweep():
     orphan_ram = os.path.join(ram, "20261007", "g_ch19.iq"); open(orphan_ram, "wb").write(b"x" * 100)   # NO sidecar anywhere
     t = time.time() - 3600; os.utime(orphan_ram, (t, t))
     assert sidecar_of(r_old, d, ram) == os.path.join(day, "e_ch19.json") and sidecar_of(kept, d, ram) == kept[:-2] + "json"
-    m.ram_spool = ram; n2, _ = m.sweep_spool()
+    m.ram_spool = ram; m.ram_ttl = 120.0
+    r_mid = mkr("h_ch19", 300)          # older than the 120 s RAM TTL, younger than the 600 s SD TTL: swept because it is in RAM
+    n2, _ = m.sweep_spool()
+    assert not os.path.exists(r_mid), "a RAM raw past the RAM TTL must go even though the SD TTL is longer"
+    n2 -= 1
     assert n2 == 2 and not os.path.exists(r_old) and not os.path.exists(orphan_ram) and os.path.exists(r_new) \
         and os.path.exists(os.path.join(day, "e_ch19.json")), n2
     assert os.path.exists(nosc), "an SD raw without a sidecar still stays (only the RAM spool is age-only)"
