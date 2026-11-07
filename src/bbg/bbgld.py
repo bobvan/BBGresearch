@@ -1772,12 +1772,23 @@ class RadioManager:
         for iq in raws:
             try:
                 if now - os.path.getmtime(iq) < self.ttl + 60.0: continue
-                with open(sidecar_of(iq, self.spool, ram)) as f:
-                    if json.load(f).get("keep") is not False: continue
+                in_ram = bool(ram) and os.path.abspath(iq).startswith(os.path.abspath(ram) + os.sep)
+                if not in_ram:
+                    with open(sidecar_of(iq, self.spool, ram)) as f:
+                        if json.load(f).get("keep") is not False: continue
+                # in the RAM spool EVERYTHING is transient by construction (raw_dir sends keep to SD, and keep is decided before
+                # the capture), so age alone decides -- an orphan whose sidecar write failed or never happened (a card hang, a
+                # crash between the two writes) must not live in RAM until reboot (Caleb, 2026-11-07)
                 sz = os.path.getsize(iq); os.unlink(iq); n += 1; b += sz
             except (OSError, ValueError):
                 continue
         if n: log(f"retention sweep: removed {n} expired non-keep raw files ({b/1e6:.0f} MB)")
+        if ram:
+            for dd in glob.glob(os.path.join(ram, "*")):        # empty RAM day directories from earlier days
+                try:
+                    if os.path.isdir(dd) and not os.listdir(dd) and os.path.basename(dd) != time.strftime("%Y%m%d", time.gmtime(now)):
+                        os.rmdir(dd)
+                except OSError: pass
         if now >= getattr(self, "_next_kept", 0.0):
             self.kept_pass(now); kl = self.kept_last
             pol = EXEC[0].policy if EXEC[0] else DEFAULT_POLICY
@@ -4221,11 +4232,15 @@ def _selftest_spool_sweep():
         json.dump({"keep": False, "iq": iq}, open(os.path.join(day, name + ".json"), "w"))
         t = time.time() - age; os.utime(iq, (t, t)); return iq
     r_old, r_new = mkr("e_ch19", 3600), mkr("f_ch19", 10)
+    orphan_ram = os.path.join(ram, "20261007", "g_ch19.iq"); open(orphan_ram, "wb").write(b"x" * 100)   # NO sidecar anywhere
+    t = time.time() - 3600; os.utime(orphan_ram, (t, t))
     assert sidecar_of(r_old, d, ram) == os.path.join(day, "e_ch19.json") and sidecar_of(kept, d, ram) == kept[:-2] + "json"
     m.ram_spool = ram; n2, _ = m.sweep_spool()
-    assert n2 == 1 and not os.path.exists(r_old) and os.path.exists(r_new) and os.path.exists(os.path.join(day, "e_ch19.json")), n2
+    assert n2 == 2 and not os.path.exists(r_old) and not os.path.exists(orphan_ram) and os.path.exists(r_new) \
+        and os.path.exists(os.path.join(day, "e_ch19.json")), n2
+    assert os.path.exists(nosc), "an SD raw without a sidecar still stays (only the RAM spool is age-only)"
     m.ram_spool = None
-    print("  SW. spool retention from disk: an orphan past TTL removed; keep / no-sidecar / fresh / sidecars kept; RAM-spool raw swept via its SD sidecar   PASS")
+    print("  SW. spool retention from disk: an orphan past TTL removed; keep / no-sidecar / fresh / sidecars kept; RAM-spool raw swept via its SD sidecar, and a RAM orphan with NO sidecar swept by age   PASS")
     # DISK BUDGET: a fake filesystem at 90 % of 1000 blocks of 100 B, budget 80 %: the OLDEST raw goes first, until under
     for i, age in enumerate((5 * 86400, 3 * 86400, 1 * 86400, 600)):
         mk(f"k{i}", True, age)

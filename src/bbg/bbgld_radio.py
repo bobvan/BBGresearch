@@ -20,7 +20,7 @@ buffer per capture; `stream_open_t` and `n_retunes` are recorded so the gap is v
 
 --fake synthesises noise plus a tone and obeys the same protocol, so bbgld's placer is testable without hardware.
 """
-import argparse, json, os, socket, sys, time
+import argparse, glob, json, os, socket, sys, time
 T_PROC = time.time()        # before numpy and the rest: the lock_s clock in the ready event
 import numpy as np
 
@@ -384,14 +384,25 @@ class Worker:
 
 
 RAM_SPOOL_HEADROOM = 1.5     # a capture goes to the RAM spool only if the tmpfs has this many times its size free
+RAM_SPOOL_MAX_MB = 256.0     # ... AND bbgld's OWN raw there stays under this (Caleb, 2026-11-07): /dev/shm is shared with
+                             # other tools, and tmpfs pages can be swapped -- on a 2 GB host a big RAM spool goes to zram
 
 
-def raw_dir(spool, ram_spool, day, keep, nbytes, statvfs=os.statvfs):
+def ram_spool_bytes(ram_spool):
+    """bbgld's own raw bytes in the RAM spool (a glob of a few dozen files)."""
+    n = 0
+    for f in glob.glob(os.path.join(ram_spool, "*", "*.iq")):
+        try: n += os.path.getsize(f)
+        except OSError: pass
+    return n
+
+
+def raw_dir(spool, ram_spool, day, keep, nbytes, statvfs=os.statvfs, max_bytes=None, used=None):
     """Where a capture's RAW goes (2026-11-07, Bob: 4 GB Pis and a RAM spool; docs/design/sd-write-budget.md).  A KEPT
     capture goes to the SD spool beside its sidecar.  A transient one goes to the RAM spool (tmpfs), so the card never sees
     it -- the spool was 90-95 % of all SD writes and wrote ~1.4 MB/s at a 30 s pn511 cadence.  If the tmpfs lacks
     RAM_SPOOL_HEADROOM x the capture free, it falls back to the SD spool and SAYS so in the returned tag, rather than fail a
-    capture or fill RAM.  Sidecars always stay on the SD spool (they are the permanent operating-point record, ~2 kB each).
+    capture or fill RAM, and also when bbgld's own RAM-spool bytes would exceed RAM_SPOOL_MAX_MB.  Sidecars always stay on the SD spool (they are the permanent operating-point record, ~2 kB each).
     Returns (directory, tag) with tag in {"sd-keep", "ram", "sd-fallback", "sd"}."""
     if keep or not ram_spool:
         return os.path.join(spool, day), ("sd-keep" if keep else "sd")
@@ -399,7 +410,9 @@ def raw_dir(spool, ram_spool, day, keep, nbytes, statvfs=os.statvfs):
     try:
         os.makedirs(d, exist_ok=True)
         st = statvfs(ram_spool)
-        if st.f_bavail * st.f_frsize >= RAM_SPOOL_HEADROOM * nbytes:
+        cap = RAM_SPOOL_MAX_MB * 1e6 if max_bytes is None else max_bytes
+        own = ram_spool_bytes(ram_spool) if used is None else used
+        if st.f_bavail * st.f_frsize >= RAM_SPOOL_HEADROOM * nbytes and own + nbytes <= cap:
             return d, "ram"
     except OSError:
         pass
@@ -468,6 +481,9 @@ def _selftest():
         assert raw_dir(sd, ram, "20261107", False, 8_192_000, statvfs=lambda _p: _St(10**12)) == (os.path.join(ram, "20261107"), "ram")
         assert raw_dir(sd, ram, "20261107", False, 8_192_000, statvfs=lambda _p: _St(10_000_000)) == (os.path.join(sd, "20261107"), "sd-fallback")
         assert raw_dir(sd, None, "20261107", False, 8_192_000) == (os.path.join(sd, "20261107"), "sd")
+        # the byte cap: plenty of tmpfs free, but bbgld's own raw already at the cap -> SD, tagged
+        assert raw_dir(sd, ram, "20261107", False, 8_192_000, statvfs=lambda _p: _St(10**12), max_bytes=256e6, used=250e6) == (os.path.join(sd, "20261107"), "sd-fallback")
+        assert raw_dir(sd, ram, "20261107", False, 8_192_000, statvfs=lambda _p: _St(10**12), max_bytes=256e6, used=100e6)[1] == "ram"
     print(f"bbgld_radio selftest OK -- open follows the serial when the index moves, and refuses a wrong-serial device; sample 0 recovered to +{err*1e3:.2f} ms (the smallest latency); the 'before' form "
           f"would be +{err_before*1e3:.1f} ms; {st['ncb']} callbacks")
 
