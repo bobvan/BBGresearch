@@ -777,6 +777,18 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
                on-time rows.           - **HAT consequence:** none for the design. On the HAT, TIMEPULSE is always enabled because it is SDP2's
              EXTTS input, and it is never bundled with EXTINT. But **never disable TP1 to cure an EXTINT problem** on
              this receiver family until the mechanism is known; on 10-21 it cost ~1 min of GNSS input to a LOCKED clock.
+         - **MECHANISM FOUND (the lead, NewHat, 2026-11-06 02:30Z, Bob's go) [M]:** TP1's **falling** edge couples into
+           the EXTINT conductor through the twisted EXTINT/TP1/GND run.
+           - While our SDP0 drive is HIGH, the coupled kick dips EXTINT below threshold, and its recovery registers as
+             a second rising edge after ours. TIM-TM2 reports the LAST rising edge, so the stray masks our pulse.
+           - While our line is LOW, the same kick does nothing.
+           - Evidence: the TM2 edge count is +1/s or +2..3/s depending on our phase, and stray fall − rise =
+             490 ms + h.
+           - **The test that closed it:** TP1's width set 10 → **700 ms** (RAM only; it reverts on a power cycle), which
+             moves its falling edge into our LOW half. Result: **0 strays, 188/188 honest EXTINT.**
+           - It is consistent with the marginal-VOH reading [D]: a weak HIGH is what a small kick can dip below Vih.
+           - It also explains outcome (B) of the pin-8 pull only partly. The ~80 s delay before TM2 stopped is still
+             unexplained.
          - **HAT rule [D]:** never bundle or twist a pulse output with EXTINT. Each timing signal runs as its own
            controlled trace or coax with its own ground return: signal plus GND, never signal plus signal. On the HAT
            the board-level rule above already covers this, and on any bench wiring it applies to the cables.
@@ -938,6 +950,19 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
          call (the lead), not a HAT part. Until it is settled, the node build specifies an endurance-rated card [A]
          and the record should carry a card-wear figure beside writeback depth. The arithmetic was checked by the lead:
          1000 × 32 GB = 32 TB, ≈ 260 days at 122 GB/day.
+       - **NewHat's stall cause #2 was its SD card (the lead, 2026-11-06, NewHat rebooted 23:04:40Z) [M per the lead].**
+         The NESDR1 capture spool wrote ~1.5 MB/s, ~1.6 TB in 12 days. Each write queued ~12 s, and the kernel hung
+         `mmc_rescan` for more than 120 s. The card is the same 2020 SanDisk SB32G as MadHat's. pn511 cadence went from
+         30 s to 240 s as the interim cure. **What changes for the node build [D]:** a consumer SD card is not enough for
+         a capture spool, on **latency** as well as wear. So the spool comes off the SD card (a RAM ring with only kept
+         captures written, or a USB SSD). An endurance-rated card is still specified for the OS and logs, but it is not
+         assumed to fix spool latency: it sits on the same SD interface, and no card has been tested at this load.
+         *Superseded the same day by Bob's rule (`docs/design/sd-write-budget.md`, bcec8ba):* design backward from
+         **0.2 MB/s sustained SD writes, all writers together**. A USB SSD is not the default for now (it costs a port and
+         hardware), so the spool goes to RAM. ~~That makes Pi memory size a storage decision: 8 GB holds a 30 s cadence at a
+         600 s TTL and 2 GB does not (the lead) [D].~~ *Corrected the same day (the lead):* the spool's working set is capture
+         rate × TTL, ~180 MB at a 30 s cadence with a 120 s TTL, so a short TTL makes RAM size independent of cadence [D].
+         RAM size is build-plan D9, 4 GB default, pending Bob.
        - **Fill, separately from wear (the lead, 2026-10-18) [M]:** kept raw (`keep_every_k` 248) is never expired.
          NewHat holds 5.5 GB of it since 10-06, growing ~0.5 GB/day. "Keep spool well below full" therefore needs a
          retention bound on kept raw too, not only on the short-lived spool. bbgld deploy/2026-10-18b added that

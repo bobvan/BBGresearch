@@ -37,6 +37,7 @@ So the injector is a revision (2.2 → A), and the HAT is a first schematic.
 | D6 | **PoE on rev A** | an isolated PD + DC/DC is its own bring-up | footprints on all five; populate on 2; 12 V DC on the rest |
 | D7 | **the LF ADC part** (open since the LF PoC) | it is on the injector schematic | pick one now with a DNP bypass. The LF analog SMA (LF section item 5) lets a bought SDR stand in, so a wrong pick costs a part, not a board |
 | D8 | **the outline**: 89 vs 85 mm (HAT item 9) | mechanical | 89 mm; measure a TimeHAT first if one is to hand |
+| D9 | **Pi 5 RAM size** for the five nodes | the RAM spool (H-SW-6) and bbgld's working set. The spool's working set is capture rate × spool TTL, not the cadence: at a 30 s cadence plus watermark (1.53 MB/s) with a 120 s TTL it is ~180 MB (the lead, 2026-11-06) [D] | ~~4 GB default, pending Bob~~ **DECIDED 2026-11-07 (Bob, via the lead): 4 GB, and bbgld gets a RAM spool.** The basis: about 2× NewHat's measured ~0.6 GB for bbgld, the arms and contobs, plus a ≤ 200 MB spool, with zram headroom. 2 GB works but is tight (NewHat's 2 GB is where the exchange leak hurt). 8 GB buys margin, not capability. The production cadence (30 vs 240 s) is a separate science decision, also Bob's |
 
 ## The work, in order
 
@@ -81,4 +82,4 @@ So the injector is a revision (2.2 → A), and the HAT is a first schematic.
 ## What can start today, without any decision
 
 Steps 1 and 2 (the consolidated checklists and the interface freeze), and the i210 MAC/iNVM question (a datasheet read).
-None of them depends on D1–D8, and all of them are needed whatever Bob decides.
+None of them depends on D1–D9, and all of them are needed whatever Bob decides.

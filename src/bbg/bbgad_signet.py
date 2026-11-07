@@ -24,8 +24,9 @@ import argparse, collections, csv, json, math, os, socket, statistics, sys, thre
 
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import rtcm1313 as R
+from csvtail import tail_rows
 
-VERSION = "2026-10-11-session"
+VERSION = "2026-11-06-tailseed"
 H = 15625.0
 GPS_EPOCH_UNIX, GPS_UTC = 315964800, 18
 GOOD = ("LOCKED", "ACQUIRING", "STEADY", "ACQUIRE")   # executive modes steering from GNSS (old names: bbgld before 06m)
@@ -171,7 +172,10 @@ class Arm:
             sig = max(150.0, math.hypot(sd_th, 200.0))
             arm = f"{ARM_PREFIX}:{sid}"
             out.append(("arm", {"name": arm, "sigma_ns": sig, "kind": f"SigNetCorr {sid} via {d['ref']} (remote GNSS)", "auth": "NONE",
-                                "bias": True, "prior_sd_ns": 2000.0, "tx_q_ns2_s": 0.01}))
+                                "bias": True, "prior_sd_ns": 2000.0, "tx_q_ns2_s": 0.01,
+                                # the arm-cell rule (2026-11-05): z is unwrapped to the cell nearest the KF's phase, so its
+                                # integer is the KF's -- bbgld must not let it vote on a move of half a cell or more
+                                "cell_ns": H, "integer_source": "kf"}))
             # TIMESTAMPED (bbgld 2026-10-06): z describes the clock at t_obs; bbgld relates it to now through its own frequency
             # and uncertainty (bbgkf.update age_s).  This replaced an arm-side extrapolation, a stopgap after a 25-40 s
             # receipt lag on MadHat's 260 ns/s free-run warmed the signet2 biases to -10 us.
@@ -212,7 +216,9 @@ def follow(a, arm):
     pending = collections.defaultdict(list); seen_t = {}
     # seed the eps history from the log's tail so smoothing starts warm
     if os.path.exists(a.obs_log):
-        for r in list(csv.DictReader(open(a.obs_log)))[-45:]:
+        # the log's last 45 rows WITHOUT parsing the whole file (2026-11-06: the old list(csv.DictReader(...)) read ~44 MB
+        # on NewHat at every start and left ~177 MB in swap); csvtail returns no rows while the header is still being written
+        for r in tail_rows(a.obs_log, 45)[1]:
             if r.get("channel") == "19" and r.get("eps_ppb"): arm.eps_hist.append(float(r["eps_ppb"]))
     while True:
         try:

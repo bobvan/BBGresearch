@@ -176,6 +176,12 @@ fabric-side wideband capture beyond its 20 MHz window.
 5. **Nothing here changes the HAT or injector boards.** The injector's comb is what makes every settling and
    group-delay question measurable in-data, which is an argument for it, not a change to it.
 
+*Added 2026-11-07 (Hardy), after Bob's "spend CPU to save writes" principle (`sd-write-budget.md`):* both hosts measured
+cores 1–16 % busy, and the load average is tasks blocked on the SD card, not CPU (the lead) [M]. So on today's two- and
+three-receiver nodes the Pi has CPU to spare, and storage writes, not compute, bind first. That strengthens "ARM gating
+first" and gives no new reason for an FPGA. The FPGA question reopens only if a node's demodulation load approaches the
+cores' capacity, which nothing measured so far does [D].
+
 ## Sources
 
 - Xilinx DS190, Zynq-7000 overview: XC7Z010 resources.

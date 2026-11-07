@@ -94,8 +94,11 @@ def main():
     ap.add_argument("--carrier", type=float, default=10e6)
     ap.add_argument("--comb", type=float, default=32000.0)
     ap.add_argument("--nsamp", type=int, default=1 << 24)   # 6.99 s at 2.4 MS/s
-    ap.add_argument("--out", default=os.path.expanduser("~/combcurve.npy"))
-    ap.add_argument("--meta", default=os.path.expanduser("~/combcurve.json"))
+    # 2026-11-06 (SD write budget, docs/design/sd-write-budget.md): this is a DELIBERATE retained-raw capture, 128 MiB
+    # of complex64 in one write, and the old default (~/) put it on the host's SD card -- ~1 min of saturated writes on
+    # the 2020 cards, starving bbgld. Default to RAM; copy it off to gt yourself, then delete it from /dev/shm.
+    ap.add_argument("--out", default="/dev/shm/combcurve.npy")
+    ap.add_argument("--meta", default="/dev/shm/combcurve.json")
     a = ap.parse_args()
 
     from rtlbands import RtlAdapter, tuner_steps
@@ -154,6 +157,9 @@ def main():
             json.dump(meta, fh, indent=2, default=float)
         print(json.dumps(meta, indent=2, default=float))
         print(f"\n  saved {os.path.getsize(a.out)/1e6:.0f} MB to {a.out}")
+        if a.out.startswith("/dev/shm/") or a.meta.startswith("/dev/shm/"):
+            print(f"  ⚠ {a.out} and {a.meta} are in RAM (tmpfs): copy them off to gt now, then delete them here, or "
+                  f"they hold {os.path.getsize(a.out)/2**20:.0f} MiB of the host's memory until reboot (and are lost at it)")
 
 
 if __name__ == "__main__":
