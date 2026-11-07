@@ -1499,6 +1499,12 @@ def drain_stderr(name, proc):
             log(f"radio {name}: raw stderr drain fault {type(e2).__name__}: {e2} -- THE WORKER CAN NOW FREEZE ON A FULL PIPE")
 
 
+# Schedule classes the RAM-spool gate never defers: losing one of their slots is a DETECTION gap (the RULE 1 watermark
+# proof, pn511 common view), not just less data.  Keyed on purpose, because the same item has carried different cls on
+# different hosts (watermark-proof: "arm" on NewHat, "calibration" on MadHat, 2026-11-07).
+NEVER_DEFER_CLASSES = ("arm", "calibration")
+
+
 class RadioManager:
     """Owns the radios: one worker subprocess each, the placer, the spool's retention, the time accounting."""
     def __init__(self, names, spool, schedule, registry=None, fake=False, who="bbgld", server=None,
@@ -1707,7 +1713,10 @@ class RadioManager:
         # PRIORITY (Caleb, 2026-11-07): an ARM item (pn511 common-view sessions on the shared 240 s grid, the RULE 1 watermark
         # proof) is never deferred -- a slot skipped at one site loses that epoch at BOTH -- so a rare overflow of one of those
         # goes to the worker's SD fallback, which alarms.  Survey and other non-arm items are what the gate holds back.
-        if getattr(it, "cls", "survey") == "arm": return True
+        # Exempt by what the item IS FOR (Caleb, 2026-11-07): MadHat's schedule spells the watermark proof cls "calibration",
+        # NewHat's "arm", and the "arm"-only test DEFERRED MadHat's proof at 03:00:25Z.  Both classes are ones whose loss is a
+        # detection gap (RULE 1, common view), so both are exempt; NEVER_DEFER_CLASSES is the one place to widen it.
+        if getattr(it, "cls", "survey") in NEVER_DEFER_CLASSES: return True
         need = 2 * sum(int(t.get("nsamp", it.nsamp)) for t in tunes)
         cap = float(pol.get("ram_spool_max_mb", 256.0)) * 1e6 * float(pol.get("ram_spool_defer_frac", 0.9))
         u = self._ram_used() if used is None else used
@@ -4321,6 +4330,12 @@ def _selftest_ram_gate():
         assert "2 deferral(s) of 1 item(s)" in HEALTH["spool:ram"]["summary"]                     # distinct items counted
         arm = types.SimpleNamespace(**{**vars(it), "id": "pn511", "cls": "arm"})
         assert m.ram_gate(arm, tunes, now, pol, used=250e6) is True                               # an ARM item is never deferred
+        # FIRED on the real divergence (2026-11-07): the two hosts' schedule SHAPES for the watermark proof.  Under the old
+        # "arm"-only test the MadHat shape returned False here, which is the deferral seen live at 03:00:25Z.
+        for host, cls in (("NewHat", "arm"), ("MadHat", "calibration")):
+            wm = types.SimpleNamespace(**{**vars(it), "id": "watermark-proof", "cls": cls, "period_s": 300, "keep_every_k": 48})
+            assert m.ram_gate(wm, tunes[:2], now, pol, used=250e6) is True, (host, cls)           # the proof is exempt on both
+        assert m.ram_gate(it, tunes, now, pol, used=250e6) is False                               # and survey is still gated
         assert keep_slot(it, 240.0 * 31 * 1000) and not keep_slot(it, now)                        # the one keep rule
         assert m.ram_gate(it, tunes, 240.0 * 31 * 1000, pol, used=250e6) is True                  # a keep slot always starts
         assert m.ram_gate(it, [dict(tunes[0], keep=True)], now, pol, used=250e6) is True          # a keep tune always starts
