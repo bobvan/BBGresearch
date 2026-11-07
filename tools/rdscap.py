@@ -9,7 +9,12 @@ Bench rules this follows: holds the radiolock for the WHOLE run (lock what you d
 back; one open per run with retunes; cancels from a separate thread with a hard deadline (rtldirect's pattern); writes
 nothing outside --out.  `--help` touches no hardware.
 
-usage: rdscap.py --serial BBG1 --out DIR [--fc 89.0,91.0,...] [--secs 185] [--gain 19.7] [--rate 2400000]
+usage: rdscap.py --serial BBG1 [--out /dev/shm/DIR] [--fc 89.0,91.0,...] [--secs 185] [--gain 19.7] [--rate 2400000]
+
+SD WRITE BUDGET (docs/design/sd-write-budget.md, rule 2): raw IQ goes to RAM, never the SD card. 2.4 MS/s is 4.8 MB/s,
+and writing it to a Pi's card from the libusb callback dropped samples SILENTLY in 7 of 10 windows on 2026-11-06
+(docs/reference/rtlsdr-gotchas.md). --out defaults to /dev/shm/rds and must be on a tmpfs unless --allow-disk is given;
+pull each window off the host and delete it before the next (one 185 s window is 888 MB).
 """
 import argparse, json, os, subprocess, sys, threading, time, ctypes
 
@@ -24,7 +29,8 @@ def timesync():
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--serial", required=True)
-    ap.add_argument("--out", required=True)
+    ap.add_argument("--out", default="/dev/shm/rds")
+    ap.add_argument("--allow-disk", action="store_true", help="permit a non-tmpfs --out (breaks the SD write budget)")
     ap.add_argument("--fc", default=",".join(f"{f:.1f}" for f in range(89, 108, 2)))
     ap.add_argument("--secs", type=float, default=185.0)
     ap.add_argument("--gain", type=float, default=19.7)
@@ -33,6 +39,15 @@ def main():
     ap.add_argument("--who", default="survey")
     a = ap.parse_args()                                         # --help exits here, before any hardware import
 
+    out_real = os.path.realpath(a.out)
+    fstype = None
+    for line in open("/proc/mounts"):
+        dev, mnt, typ = line.split()[:3]
+        if (out_real + "/").startswith(mnt.rstrip("/") + "/") and (fstype is None or len(mnt) > len(fstype[0])):
+            fstype = (mnt, typ)
+    if (fstype is None or fstype[1] != "tmpfs") and not a.allow_disk:
+        sys.exit(f"refusing --out {a.out}: on {fstype}, not tmpfs. Raw IQ goes to RAM (SD write budget); "
+                 "use /dev/shm/..., or --allow-disk to override knowingly.")
     import numpy as np
     import rtldirect as R                                       # the side copy shipped beside this file
     from radiolock import radio

@@ -54,6 +54,28 @@ VBUS turns out to be ganged, cutting power to BBG0's port takes the network with
   carrying into the node design: this wedge has now hit BBG0 three times.
 - **Taking the host's network off USB** (the Pi 5's built-in Wi-Fi, or Ethernet), so no USB action can strand a remote host.
 
+## Writing raw IQ to a Pi's SD card can drop samples silently, or stall the host — capture to RAM (2026-11-06, two hosts in one day)
+
+**MEASURED, Survey (TimeHat) and the lead (NewHat), 2026-11-06.** Raw RTL IQ at 2.4 MS/s is 4.8 MB/s. Written to the SD
+card from the libusb callback thread, the write blocks often enough that the callbacks fall behind the USB stream. librtlsdr's
+16 × 256 KiB buffers hold only ~1.7 s at that rate, so once the backlog passes that, **samples are dropped with no error, no
+short buffer and no `forced` deadline**. The file is the right size and decodes; only its timing is wrong.
+
+- **TimeHat, RDS survey:** 7 of 10 185 s windows had callback host times up to 2.5 s behind the sample count, so the fitted
+  rate was off by 0.7–6.9 % against a clean window's ≤ 2.3 ppm. Re-captured to `/dev/shm`, every window was clean, at
+  1.1–1.6 ppm with 0.03 ms spread. `docs/measurements/2026-11-06-fm-rds-clock-time-vs-utc.md`.
+- **NewHat, bbgld pn511 at a 30 s cadence (the lead, 2026-11-06), a host STALL, not shown to drop samples:** the NESDR1 worker
+  wrote 1.47 MB/s to a 2020-vintage 32 GB card, and writes queued ~12 s each. bbgld's own logging stalled 44–139 s and
+  contobs's guard stopped. **Whether those captures lost samples was not checked.** Fixed by a 240 s cadence: 0.06 MB/s,
+  0.6 s per write.
+
+**Detect it from the capture's own record, not from its verdict.** Record (cumulative sample count, host time) for every
+callback. Then check that the fitted rate is within a few ppm of nominal, and that the median-minus-minimum latency is under
+~50 ms. A capture that fails either check has lost samples, whatever its `clean` flag says.
+
+**Fix:** capture to RAM (`/dev/shm`), pull, verify by sha256, delete, then take the next window. Or keep the rate the card
+can sustain, measured on that card.
+
 ## The one that cost the most, and why a list is not enough
 
 Item 4 was documented, fixed and persisted on MadHat on 2026-08-29, and the memory that carried it
