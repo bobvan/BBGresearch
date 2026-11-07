@@ -959,8 +959,10 @@ No analog signal crosses between the boards, and no PHC pin leaves the HAT unbuf
          assumed to fix spool latency: it sits on the same SD interface, and no card has been tested at this load.
          *Superseded the same day by Bob's rule (`docs/design/sd-write-budget.md`, bcec8ba):* design backward from
          **0.2 MB/s sustained SD writes, all writers together**. A USB SSD is not the default for now (it costs a port and
-         hardware), so the spool goes to RAM. That makes Pi memory size a storage decision: 8 GB holds a 30 s cadence at a
-         600 s TTL and 2 GB does not (the lead) [D].
+         hardware), so the spool goes to RAM. ~~That makes Pi memory size a storage decision: 8 GB holds a 30 s cadence at a
+         600 s TTL and 2 GB does not (the lead) [D].~~ *Corrected the same day (the lead):* the spool's working set is capture
+         rate × TTL, ~180 MB at a 30 s cadence with a 120 s TTL, so a short TTL makes RAM size independent of cadence [D].
+         RAM size is build-plan D9, 4 GB default, pending Bob.
        - **Fill, separately from wear (the lead, 2026-10-18) [M]:** kept raw (`keep_every_k` 248) is never expired.
          NewHat holds 5.5 GB of it since 10-06, growing ~0.5 GB/day. "Keep spool well below full" therefore needs a
          retention bound on kept raw too, not only on the short-lived spool. bbgld deploy/2026-10-18b added that
