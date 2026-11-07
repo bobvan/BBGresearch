@@ -30,7 +30,32 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__)); TOOLS = os.path.normpath(os.path.join(HERE, "..", "..", "tools"))
 sys.path.insert(0, HERE); sys.path.append(TOOLS)       # TRANSITIONAL: pn511_core lives in tools/ (Survey's)
-VERSION = "2026-10-11-rate"
+VERSION = "2026-11-07-expired"
+
+
+EXPIRED_WINDOW_S = 3600.0
+
+
+def expired_health(store, arm, path, now=None, ram_ttl_hint="RAM TTL"):
+    """A capture's RAW was gone before this arm decoded it -- the RAM spool's TTL (2026-11-07) is too short for the arm's lag,
+    e.g. under a disk stall.  Turn it into a NAMED alarm (Caleb): health spool:expired with the count in the last hour,
+    rather than a fault line and a missing observation."""
+    now = time.time() if now is None else now
+    store.append(now); store[:] = [t for t in store if now - t < EXPIRED_WINDOW_S]
+    return {"health": {"key": "spool:expired", "ok": False, "max_age_s": 3600, "t": now,
+                       "summary": f"{arm}: raw gone before decode, {len(store)} in the last hour ({ram_ttl_hint} too short "
+                                  f"for this arm's lag?); latest {os.path.basename(str(path))}"}}
+
+
+def process_or_expired(arm, segs, store):
+    """arm.process(segs), except that a raw gone before decode becomes ONE spool:expired health message for this session and
+    the connection to bbgld SURVIVES (Caleb, 2026-11-07: it used to raise to the outer handler, tear the connection down and
+    drop the session, leaving only a journal line)."""
+    try:
+        return arm.process(segs)
+    except FileNotFoundError as e:
+        h = expired_health(store, "pn511", e.filename or "?")["health"]
+        return [("health", h)]
 F0 = 32000.0; HALF = 1.0 / 64000.0; HALFF = Fraction(1, 64000)
 T_FIELD = Fraction(313 * 832 * 286, 4500000 * 684)     # 24.1972 ms, exact
 EPOCH_MAX_HZ = 62.5e6                                   # comb carrier-dominant below 1/(2*8 ns): the epoch tune must sit under it
@@ -603,7 +628,7 @@ class Arm:
 
 
 def run(a):
-    arm = Arm(a.state, obslog=a.obslog); sessions = {}; sock = None; announced = set()
+    arm = Arm(a.state, obslog=a.obslog); sessions = {}; sock = None; announced = set(); expired = []
     while True:
         try:
             sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); sock.connect(a.sock); f = sock.makefile("r")
@@ -616,7 +641,7 @@ def run(a):
                 segs = sorted(sessions[sid], key=lambda s: s["sample_index_since_session"])
                 if len(segs) < a.segments: continue
                 del sessions[sid]
-                for kind, p in arm.process(segs):
+                for kind, p in process_or_expired(arm, segs, expired):
                     if kind == "arm":
                         if p["name"] not in announced:
                             send({"hello": {"observer": "pn511", "version": VERSION, "arms": [p]}}); announced.add(p["name"])
@@ -627,6 +652,18 @@ def run(a):
 
 
 def _selftest():
+    # spool:expired (2026-11-07): a session whose raw was unlinked before decode yields ONE health message, no exception
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        arm = Arm(os.path.join(td, "state.json"))
+        gone = os.path.join(td, "gone_ep0.iq")
+        segs = [{"label": "ep0", "fc_hz": 30.048e6, "rate_hz": 2.048e6, "iq": gone, "sample_index_since_session": 0,
+                 "t_session_start": 1.8e9, "session_id": "s"},
+                {"label": "ch19", "fc_hz": 500.80944e6, "rate_hz": 2.048e6, "iq": os.path.join(td, "gone_ch19.iq"),
+                 "sample_index_since_session": 4096000, "t_session_start": 1.8e9, "session_id": "s"}]
+        out = process_or_expired(arm, segs, [])
+        assert len(out) == 1 and out[0][0] == "health" and out[0][1]["key"] == "spool:expired" and "pn511" in out[0][1]["summary"], out
+    print("  spool:expired: a session whose raw is gone yields one named health alarm, and does not raise   PASS")
     # placement eps (2026-10-11): mean of ep0/ep1 when both exist and agree; ep0 alone otherwise.  With independent ~5 ppb fit
     # errors the mean's placement error at 7.5 s is ~1/sqrt(2) of ep0's -- measured on 20k synthetic sessions.
     import random as _r
