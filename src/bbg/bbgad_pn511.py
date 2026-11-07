@@ -39,10 +39,11 @@ EXPIRED_WINDOW_S = 3600.0
 def expired_health(store, arm, path, now=None, ram_ttl_hint="RAM TTL"):
     """A capture's RAW was gone before this arm decoded it -- the RAM spool's TTL (2026-11-07) is too short for the arm's lag,
     e.g. under a disk stall.  Turn it into a NAMED alarm (Caleb): health spool:expired with the count in the last hour,
-    rather than a fault line and a missing observation."""
+    rather than a fault line and a missing observation.  One key PER ARM, so two arms expiring in the same hour do not
+    overwrite each other (Caleb).  Only ever FAIL: it clears by going STALE at max_age_s."""
     now = time.time() if now is None else now
     store.append(now); store[:] = [t for t in store if now - t < EXPIRED_WINDOW_S]
-    return {"health": {"key": "spool:expired", "ok": False, "max_age_s": 3600, "t": now,
+    return {"health": {"key": f"spool:expired:{arm}", "ok": False, "max_age_s": 3600, "t": now,
                        "summary": f"{arm}: raw gone before decode, {len(store)} in the last hour ({ram_ttl_hint} too short "
                                   f"for this arm's lag?); latest {os.path.basename(str(path))}"}}
 
@@ -662,7 +663,7 @@ def _selftest():
                 {"label": "ch19", "fc_hz": 500.80944e6, "rate_hz": 2.048e6, "iq": os.path.join(td, "gone_ch19.iq"),
                  "sample_index_since_session": 4096000, "t_session_start": 1.8e9, "session_id": "s"}]
         out = process_or_expired(arm, segs, [])
-        assert len(out) == 1 and out[0][0] == "health" and out[0][1]["key"] == "spool:expired" and "pn511" in out[0][1]["summary"], out
+        assert len(out) == 1 and out[0][0] == "health" and out[0][1]["key"] == "spool:expired:pn511" and "pn511" in out[0][1]["summary"], out
     print("  spool:expired: a session whose raw is gone yields one named health alarm, and does not raise   PASS")
     # placement eps (2026-10-11): mean of ep0/ep1 when both exist and agree; ep0 alone otherwise.  With independent ~5 ppb fit
     # errors the mean's placement error at 7.5 s is ~1/sqrt(2) of ep0's -- measured on 20k synthetic sessions.

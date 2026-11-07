@@ -32,10 +32,11 @@ EXPIRED_WINDOW_S = 3600.0
 def expired_health(store, arm, path, now=None, ram_ttl_hint="RAM TTL"):
     """A capture's RAW was gone before this arm decoded it -- the RAM spool's TTL (2026-11-07) is too short for the arm's lag,
     e.g. under a disk stall.  Turn it into a NAMED alarm (Caleb): health spool:expired with the count in the last hour,
-    rather than a fault line and a missing observation."""
+    rather than a fault line and a missing observation.  One key PER ARM, so two arms expiring in the same hour do not
+    overwrite each other (Caleb).  Only ever FAIL: it clears by going STALE at max_age_s."""
     now = time.time() if now is None else now
     store.append(now); store[:] = [t for t in store if now - t < EXPIRED_WINDOW_S]
-    return {"health": {"key": "spool:expired", "ok": False, "max_age_s": 3600, "t": now,
+    return {"health": {"key": f"spool:expired:{arm}", "ok": False, "max_age_s": 3600, "t": now,
                        "summary": f"{arm}: raw gone before decode, {len(store)} in the last hour ({ram_ttl_hint} too short "
                                   f"for this arm's lag?); latest {os.path.basename(str(path))}"}}
 
@@ -169,7 +170,7 @@ def _selftest():
     except FileNotFoundError:
         h = expired_health(st, "watermark", "/x/a.iq", now=1000.0)["health"]
     expired_health(st, "watermark", "/x/b.iq", now=1500.0); h2 = expired_health(st, "watermark", "/x/c.iq", now=5000.0)["health"]
-    assert h["key"] == "spool:expired" and h["ok"] is False and "1 in the last hour" in h["summary"], h
+    assert h["key"] == "spool:expired:watermark" and h["ok"] is False and "1 in the last hour" in h["summary"], h
     assert "2 in the last hour" in h2["summary"], h2          # the 1000 s event aged out of the hour, 1500 and 5000 remain
     sys.path.append(TOOLS); import require_signals as RS
     # clip gate: FIRED on a compressed capture, and PASSES the 10-30 rail-touching-but-unclipped case a peak gate would drop
