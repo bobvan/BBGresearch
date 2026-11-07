@@ -183,6 +183,15 @@ def _disk(fn):
     else: DISKW[0].put(fn)
 
 
+def sidecar_of(iq, spool, ram_spool=None):
+    """The JSON sidecar of a spool raw file.  Sidecars always live on the SD spool (<spool>/<day>/<stem>.json); a transient
+    raw in the RAM spool (<ram_spool>/<day>/<stem>.iq, 2026-11-07) maps to the same day and stem there."""
+    if ram_spool and os.path.abspath(iq).startswith(os.path.abspath(ram_spool) + os.sep):
+        day = os.path.basename(os.path.dirname(iq))
+        return os.path.join(spool, day, os.path.basename(iq)[:-2] + "json")
+    return iq[:-2] + "json"
+
+
 def _unlink_expired(paths):
     for path in paths:
         try: os.unlink(path)
@@ -1479,9 +1488,10 @@ def drain_stderr(name, proc):
 class RadioManager:
     """Owns the radios: one worker subprocess each, the placer, the spool's retention, the time accounting."""
     def __init__(self, names, spool, schedule, registry=None, fake=False, who="bbgld", server=None,
-                 retention_ttl_s=600.0, local_map=None):
+                 retention_ttl_s=600.0, local_map=None, ram_spool=None):
         self.spool, self.schedule, self.fake, self.who, self.server = spool, schedule, fake, who, server
         self.ttl = retention_ttl_s
+        self.ram_spool = ram_spool        # tmpfs for TRANSIENT raw (2026-11-07, docs/design/sd-write-budget.md); None = all on SD
         reg = registry if registry is not None else _registry_devices()
         self.radios = {}
         for n in names:
@@ -1505,7 +1515,8 @@ class RadioManager:
     # ---- workers
     def spawn(self, r):
         cmd = [sys.executable, os.path.join(HERE, "bbgld_radio.py"), "--device", r["name"], "--serial", r["serial"],
-               "--spool", self.spool, "--who", self.who] + (["--fake", "--no-lock"] if self.fake else [])
+               "--spool", self.spool, "--who", self.who] + (["--fake", "--no-lock"] if self.fake else []) \
+              + (["--ram-spool", self.ram_spool] if getattr(self, "ram_spool", None) else [])
         r["worker"] = _sp.Popen(cmd, stdin=_sp.PIPE, stdout=_sp.PIPE, stderr=_sp.PIPE, text=True, errors="replace", bufsize=1)
         stderr_init(r["worker"])   # before either thread starts, so nothing races its attributes
         r["state"] = "starting"; r["opens"] += 0; r["spawn_t"] = time.time()
@@ -1756,10 +1767,12 @@ class RadioManager:
         IQ that was meant to expire -- the SD card reached 99 %.  Deletes ONLY a .iq whose own sidecar says keep: false and
         whose mtime is older than TTL + 60 s.  A keep sample, a file without a readable sidecar, and every sidecar stay."""
         now = time.time() if now is None else now; n = b = 0
-        for iq in glob.glob(os.path.join(self.spool, "*", "*.iq")):
+        ram = getattr(self, "ram_spool", None)
+        raws = glob.glob(os.path.join(self.spool, "*", "*.iq")) + (glob.glob(os.path.join(ram, "*", "*.iq")) if ram else [])
+        for iq in raws:
             try:
                 if now - os.path.getmtime(iq) < self.ttl + 60.0: continue
-                with open(iq[:-2] + "json") as f:
+                with open(sidecar_of(iq, self.spool, ram)) as f:
                     if json.load(f).get("keep") is not False: continue
                 sz = os.path.getsize(iq); os.unlink(iq); n += 1; b += sz
             except (OSError, ValueError):
@@ -3293,6 +3306,9 @@ def main():
     ap.add_argument("--spool", default=None, help="capture spool directory (default <state dir>/spool)")
     ap.add_argument("--schedule", default=None, help="schedule JSON (items; re-read when it changes)")
     ap.add_argument("--retention-ttl", type=float, default=600.0, help="seconds non-keep raw stays in the spool")
+    ap.add_argument("--ram-spool", default=None,
+                    help="tmpfs directory for TRANSIENT raw, e.g. /dev/shm/bbgld-spool (kept raw and all sidecars stay in --spool); "
+                         "docs/design/sd-write-budget.md.  Default: off (everything on --spool)")
     ap.add_argument("--disk-budget", type=float, default=0.80,
                     help="fraction of the spool's filesystem above which the OLDEST raw (keep samples included) is removed; 0 = off")
     ap.add_argument("--fake-radios", action="store_true", help="workers synthesise IQ (no hardware, no locks)")
@@ -3369,7 +3385,10 @@ def main():
     if a.radios:
         spool = a.spool or os.path.join(os.path.dirname(a.checkpoint), "spool")
         mgr = RadioManager([n.strip() for n in a.radios.split(",") if n.strip()], spool, Schedule(a.schedule),
-                           fake=a.fake_radios, retention_ttl_s=a.retention_ttl)
+                           fake=a.fake_radios, retention_ttl_s=a.retention_ttl, ram_spool=a.ram_spool)
+        if a.ram_spool:
+            os.makedirs(a.ram_spool, exist_ok=True)
+            log(f"RAM spool: transient raw -> {a.ram_spool} (tmpfs); kept raw and sidecars -> {spool}")
         mgr.budget_frac = a.disk_budget or None
         MANAGER[0] = mgr
         log(f"radios managed: {sorted(mgr.radios)}; spool {spool}; schedule {a.schedule or '(none)'}; "
@@ -4195,7 +4214,18 @@ def _selftest_spool_sweep():
     m = RadioManager.__new__(RadioManager); m.spool, m.ttl, m.retain = d, 600.0, []
     n, _ = m.sweep_spool()
     assert n == 1 and not os.path.exists(orphan) and all(os.path.exists(p) for p in (kept, fresh, nosc, orphan[:-2] + "json")), n
-    print("  SW. spool retention from disk: an orphan past TTL removed; keep / no-sidecar / fresh / sidecars kept   PASS")
+    # RAM spool (2026-11-07): a transient raw in <ram>/<day> past TTL is removed via its sidecar on the SD spool; a fresh one stays
+    ram = os.path.join(d, "ram"); os.makedirs(os.path.join(ram, "20261007"))
+    def mkr(name, age):
+        iq = os.path.join(ram, "20261007", name + ".iq"); open(iq, "wb").write(b"x" * 100)
+        json.dump({"keep": False, "iq": iq}, open(os.path.join(day, name + ".json"), "w"))
+        t = time.time() - age; os.utime(iq, (t, t)); return iq
+    r_old, r_new = mkr("e_ch19", 3600), mkr("f_ch19", 10)
+    assert sidecar_of(r_old, d, ram) == os.path.join(day, "e_ch19.json") and sidecar_of(kept, d, ram) == kept[:-2] + "json"
+    m.ram_spool = ram; n2, _ = m.sweep_spool()
+    assert n2 == 1 and not os.path.exists(r_old) and os.path.exists(r_new) and os.path.exists(os.path.join(day, "e_ch19.json")), n2
+    m.ram_spool = None
+    print("  SW. spool retention from disk: an orphan past TTL removed; keep / no-sidecar / fresh / sidecars kept; RAM-spool raw swept via its SD sidecar   PASS")
     # DISK BUDGET: a fake filesystem at 90 % of 1000 blocks of 100 B, budget 80 %: the OLDEST raw goes first, until under
     for i, age in enumerate((5 * 86400, 3 * 86400, 1 * 86400, 600)):
         mk(f"k{i}", True, age)

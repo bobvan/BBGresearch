@@ -140,8 +140,9 @@ def opened_serial(r):
 
 
 class Worker:
-    def __init__(self, device, serial, spool, fake=False, who="bbgld"):
+    def __init__(self, device, serial, spool, fake=False, who="bbgld", ram_spool=None):
         self.device, self.serial, self.spool, self.fake, self.who = device, serial, spool, fake, who
+        self.ram_spool = ram_spool
         self.handles = {}            # direct -> handle (ONE handle at a time; a dongle cannot be opened twice)
         self.opens = 0; self.reopens = 0; self.captures = 0; self.stream_open_t = {}
         self.index = None; self.xtal_hz = None
@@ -245,9 +246,10 @@ class Worker:
                             "clip_frac": float(np.mean((np.abs(x.real) >= 1.0) | (np.abs(x.imag) >= 1.0)))})
                 day = time.strftime("%Y%m%d", time.gmtime(rec["t_start"])); os.makedirs(os.path.join(self.spool, day), exist_ok=True)
                 stem = f"{time.strftime('%Y%m%dT%H%M%S', time.gmtime(rec['t_start']))}_{self.device}_{(c.get('label') or int(f))}".replace("/", "_").replace(" ", "_")
-                iq_path = os.path.join(self.spool, day, stem + ".iq"); to_u8(x).tofile(iq_path)
+                rdir, rec["spool"] = raw_dir(self.spool, self.ram_spool, day, bool(c.get("keep")), 2 * int(x.size))
+                iq_path = os.path.join(rdir, stem + ".iq"); to_u8(x).tofile(iq_path)
                 rec["iq"] = iq_path; rec["format"] = "u8 IQ interleaved, (v-127.5)/127.5"
-            meta_path = (iq_path[:-3] if iq_path else os.path.join(self.spool, f"fail_{int(rec['t_start'])}_{self.device}")) + ".json"
+            meta_path = (os.path.join(self.spool, day, stem) if iq_path else os.path.join(self.spool, f"fail_{int(rec['t_start'])}_{self.device}")) + ".json"
             rec["t_end"] = time.time(); rec["meta"] = meta_path
             with open(meta_path, "w") as fh: json.dump(rec, fh)
             self.captures += 1
@@ -349,8 +351,9 @@ class Worker:
                 x = (np.frombuffer(seg, dtype=np.uint8).astype(np.float32) - 127.5) / 127.5
                 rec["adc_peak"] = float(np.abs(x).max()); rec["adc_rms"] = float(np.sqrt(np.mean(x * x)))
                 stem = f"{time.strftime('%Y%m%dT%H%M%S', time.gmtime(sess['t_start']))}_{self.device}_{t.get('label')}".replace(" ", "_").replace("/", "_")
-                iq = os.path.join(self.spool, day, stem + ".iq"); open(iq, "wb").write(seg)
-                rec["iq"] = iq; rec["meta"] = iq[:-3] + ".json"; rec["format"] = "u8 IQ interleaved, (v-127.5)/127.5"
+                rdir, rec["spool"] = raw_dir(self.spool, self.ram_spool, day, rec["keep"], len(seg))
+                iq = os.path.join(rdir, stem + ".iq"); open(iq, "wb").write(seg)
+                rec["iq"] = iq; rec["meta"] = os.path.join(self.spool, day, stem + ".json"); rec["format"] = "u8 IQ interleaved, (v-127.5)/127.5"
                 json.dump(rec, open(rec["meta"], "w")); out.append(rec)
             self.captures += len(out)
             emit(ev="capture_seq", id=cid, ok=not rep["forced_deadline"] and all("iq" in o for o in out), segments=out, session=sess, rep=rep)
@@ -380,18 +383,42 @@ class Worker:
         emit(ev="closed", opens=self.opens, reopens=self.reopens, captures=self.captures)
 
 
+RAM_SPOOL_HEADROOM = 1.5     # a capture goes to the RAM spool only if the tmpfs has this many times its size free
+
+
+def raw_dir(spool, ram_spool, day, keep, nbytes, statvfs=os.statvfs):
+    """Where a capture's RAW goes (2026-11-07, Bob: 4 GB Pis and a RAM spool; docs/design/sd-write-budget.md).  A KEPT
+    capture goes to the SD spool beside its sidecar.  A transient one goes to the RAM spool (tmpfs), so the card never sees
+    it -- the spool was 90-95 % of all SD writes and wrote ~1.4 MB/s at a 30 s pn511 cadence.  If the tmpfs lacks
+    RAM_SPOOL_HEADROOM x the capture free, it falls back to the SD spool and SAYS so in the returned tag, rather than fail a
+    capture or fill RAM.  Sidecars always stay on the SD spool (they are the permanent operating-point record, ~2 kB each).
+    Returns (directory, tag) with tag in {"sd-keep", "ram", "sd-fallback", "sd"}."""
+    if keep or not ram_spool:
+        return os.path.join(spool, day), ("sd-keep" if keep else "sd")
+    d = os.path.join(ram_spool, day)
+    try:
+        os.makedirs(d, exist_ok=True)
+        st = statvfs(ram_spool)
+        if st.f_bavail * st.f_frsize >= RAM_SPOOL_HEADROOM * nbytes:
+            return d, "ram"
+    except OSError:
+        pass
+    return os.path.join(spool, day), "sd-fallback"
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--device", required=True, help="registry name, e.g. rtl-BBG0")
     ap.add_argument("--serial", required=True)
     ap.add_argument("--spool", required=True)
+    ap.add_argument("--ram-spool", default=None, help="tmpfs directory for TRANSIENT raw (kept raw and all sidecars stay in --spool)")
     ap.add_argument("--who", default="bbgld")
     ap.add_argument("--fake", action="store_true")
     ap.add_argument("--no-lock", action="store_true", help="selftest only: do not take the radiolock")
     if "--selftest" in sys.argv:                       # BEFORE argparse/hardware: touches nothing
         _selftest(); return
     a = ap.parse_args()
-    w = Worker(a.device, a.serial, a.spool, fake=a.fake, who=a.who)
+    w = Worker(a.device, a.serial, a.spool, fake=a.fake, who=a.who, ram_spool=a.ram_spool)
     if a.no_lock:
         if w.start(): w.run()
         return
@@ -431,6 +458,16 @@ def _selftest():
         except RuntimeError as e: assert "refusing" in str(e), e
     finally:
         g["index_of_serial"], g["opened_serial"] = saved
+    # RAM spool routing (2026-11-07): kept -> SD beside the sidecar; transient -> RAM; RAM short of headroom -> SD, tagged
+    import tempfile
+    class _St:
+        def __init__(self, free): self.f_bavail, self.f_frsize = free, 1
+    with tempfile.TemporaryDirectory() as td:
+        sd, ram = os.path.join(td, "sd"), os.path.join(td, "ram")
+        assert raw_dir(sd, ram, "20261107", True, 8_192_000, statvfs=lambda _p: _St(10**12)) == (os.path.join(sd, "20261107"), "sd-keep")
+        assert raw_dir(sd, ram, "20261107", False, 8_192_000, statvfs=lambda _p: _St(10**12)) == (os.path.join(ram, "20261107"), "ram")
+        assert raw_dir(sd, ram, "20261107", False, 8_192_000, statvfs=lambda _p: _St(10_000_000)) == (os.path.join(sd, "20261107"), "sd-fallback")
+        assert raw_dir(sd, None, "20261107", False, 8_192_000) == (os.path.join(sd, "20261107"), "sd")
     print(f"bbgld_radio selftest OK -- open follows the serial when the index moves, and refuses a wrong-serial device; sample 0 recovered to +{err*1e3:.2f} ms (the smallest latency); the 'before' form "
           f"would be +{err_before*1e3:.1f} ms; {st['ncb']} callbacks")
 
