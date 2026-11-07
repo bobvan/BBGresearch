@@ -1786,7 +1786,9 @@ class RadioManager:
         if ram:
             for dd in glob.glob(os.path.join(ram, "*")):        # empty RAM day directories from earlier days
                 try:
-                    if os.path.isdir(dd) and not os.listdir(dd) and os.path.basename(dd) != time.strftime("%Y%m%d", time.gmtime(now)):
+                    # untouched for a whole TTL, not merely "not today's" (Caleb): a capture started at 23:59:5x is written
+                    # after midnight into YESTERDAY's directory, so a date test could rmdir it between makedirs and the write
+                    if os.path.isdir(dd) and not os.listdir(dd) and now - os.path.getmtime(dd) > self.ttl + 60.0:
                         os.rmdir(dd)
                 except OSError: pass
         if now >= getattr(self, "_next_kept", 0.0):
