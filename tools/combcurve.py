@@ -94,8 +94,11 @@ def main():
     ap.add_argument("--carrier", type=float, default=10e6)
     ap.add_argument("--comb", type=float, default=32000.0)
     ap.add_argument("--nsamp", type=int, default=1 << 24)   # 6.99 s at 2.4 MS/s
-    ap.add_argument("--out", default=os.path.expanduser("~/combcurve.npy"))
-    ap.add_argument("--meta", default=os.path.expanduser("~/combcurve.json"))
+    # 2026-11-06 (SD write budget, docs/design/sd-write-budget.md): this is a DELIBERATE retained-raw capture, 128 MiB
+    # of complex64 in one write, and the old default (~/) put it on the host's SD card -- ~1 min of saturated writes on
+    # the 2020 cards, starving bbgld. Default to RAM; copy it off to gt yourself, then delete it from /dev/shm.
+    ap.add_argument("--out", default="/dev/shm/combcurve.npy")
+    ap.add_argument("--meta", default="/dev/shm/combcurve.json")
     a = ap.parse_args()
 
     from rtlbands import RtlAdapter, tuner_steps
