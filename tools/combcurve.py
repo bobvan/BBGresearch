@@ -157,6 +157,9 @@ def main():
             json.dump(meta, fh, indent=2, default=float)
         print(json.dumps(meta, indent=2, default=float))
         print(f"\n  saved {os.path.getsize(a.out)/1e6:.0f} MB to {a.out}")
+        if a.out.startswith("/dev/shm/") or a.meta.startswith("/dev/shm/"):
+            print(f"  ⚠ {a.out} and {a.meta} are in RAM (tmpfs): copy them off to gt now, then delete them here, or "
+                  f"they hold {os.path.getsize(a.out)/2**20:.0f} MiB of the host's memory until reboot (and are lost at it)")
 
 
 if __name__ == "__main__":
