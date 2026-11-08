@@ -281,6 +281,10 @@ DEFAULT_POLICY = {
     "jump_witness": True,
     "jump_witness_max_age_s": 90.0,
     "jump_crosscheck_warmup_s": 120.0,
+    # how long a phase-move proposal waits for a RESOLVING arm that has not yet observed since the onset (2026-11-08,
+    # MadHat: the 120 s cap expired with pn511 at a 240 s cadence still waiting).  It bounds the holdover accepted while
+    # waiting, and frees a clock whose waiting arm has died.
+    "jump_crosscheck_wait_resolving_s": 1800.0,
     "jump_witness_monitor": True,                 # CONTINUOUS: EXTINT beyond 2B of the witness this long -> HOLDOVER (witness_monitor)
     "jump_witness_monitor_s": 120.0,
     "extint_shape_gate": False,                   # EXTINT pulse-shape gate (2026-11-02): enable PER HOST after its dense log shows >= 99 % clean
@@ -876,7 +880,7 @@ def witness_B(w, now):
     residual is only learned while LOCKED on accepted, shape-passed, monitor-agreeing EXTINT, and only the last
     WRESID_MAX_AGE_S of it counts, so a holdover keeps the last measured bias and a stale one stops widening."""
     B = float(w["bound_ns"])
-    rs = [d for t, d in WRESID if now - t < WRESID_MAX_AGE_S]
+    rs = [d for t, d in tuple(WRESID) if now - t < WRESID_MAX_AGE_S]   # tuple(): an atomic snapshot (see SHARED DEQUES)
     if len(rs) >= WRESID_MIN_N:
         B = max(B, 2.0 * abs(_med(rs)))
     return B
@@ -971,8 +975,11 @@ def _jump_decision_arms(move_ns, now, policy=None, t_onset=None, slewing=False, 
       * while SLEWING the arms' innovations are CORRECTED by the commanded-rate change since the last reanchor
         (slew_contamination) and must be decisive by a small residual margin; with no reanchor known, the fallback is a
         margin of `slew_unc_ns` (or plain defer if that is None too);
-      * DEFER (keep rejecting, re-decide next sample) while resolving arms are waiting or undecided, capped at
+      * DEFER (keep rejecting, re-decide next sample) while resolving arms are UNDECIDED, capped at
         `jump_crosscheck_defer_s`, then adopt UNVERIFIED;
+      * DEFER while a resolving arm is WAITING (no post-onset observation yet) for up to `jump_crosscheck_wait_resolving_s`
+        (default 1800 s), never just the cap: on 2026-11-08 MadHat adopted a bogus +32 us move at the 120 s cap with pn511
+        (240 s cadence) still waiting, and pn511 then read the PHC unmoved;
       * with no resolving arm at all the old behaviour stands (adopt, logged UNVERIFIED), so a clock with no independent arm
         is never stuck holding.
     Policy `jump_crosscheck` False restores the unchecked override."""
@@ -996,7 +1003,17 @@ def _jump_decision_arms(move_ns, now, policy=None, t_onset=None, slewing=False, 
     tag = f"; {how}" if how else ""
     if f + ag == 0:
         cold = now < float(START["t"]) + float(pol.get("jump_crosscheck_warmup_s", 120.0))
-        if (wt or ud or cold) and waited < cap:
+        # A RESOLVING arm that is merely WAITING is waited for (Caleb + Bob, 2026-11-08): MadHat adopted a bogus +32 us move
+        # UNVERIFIED at the 120 s cap with pn511 (240 s cadence) still waiting -- pn511 then read the PHC unmoved to +-0.5 us,
+        # a decisive VETO it never got to cast.  A GNSS reference coming back nominal at a large offset is exactly when the
+        # independent vote must be waited for.  Bounded by jump_crosscheck_wait_resolving_s (the holdover we accept while
+        # waiting; it also frees a clock whose "waiting" arm has died).  The plain cap still governs undecided arms and the
+        # cold start, and a clock with no resolving arm at all is never held.
+        wait_res = float(pol.get("jump_crosscheck_wait_resolving_s", 1800.0))
+        if wt and waited < max(cap, wait_res):
+            parts = [f"{wt} resolving arm(s) have not observed since the onset"] + ([f"{ud} undecided within the margin"] if ud else [])
+            return "defer", f"{', '.join(parts)} -- waiting for them ({waited:.0f} s of {max(cap, wait_res):.0f}{tag})", det
+        if (ud or cold) and waited < cap:
             parts = ([f"{wt} resolving arm(s) have not observed since the onset"] if wt else []) + ([f"{ud} undecided within the margin"] if ud else []) \
                     + ([f"cold start: {now - float(START['t']):.0f} s since process start"] if cold else [])
             return "defer", f"{', '.join(parts)} ({waited:.0f} s of {cap:.0f}{tag})", det
@@ -2182,7 +2199,7 @@ class RadioManager:
 
     def snapshot_accounting(self):
         now = time.time(); out = {}
-        for t_end, radio, cls, secs in self.acct:
+        for t_end, radio, cls, secs in tuple(self.acct):
             if t_end < now - 3600: continue
             out.setdefault(radio, {c: 0.0 for c in CLASSES}); out[radio][cls if cls in CLASSES else "research"] += secs
         for r in self.radios:
@@ -2435,7 +2452,7 @@ class ShadowBank:
         self.t = now; self.hist.append((now, self.I))
 
     def I_at(self, t):
-        h = self.hist
+        h = tuple(self.hist)                           # the shadow-KF thread reads what the EXTINT loop appends
         if not h: return 0.0
         if t >= h[-1][0]: return h[-1][1]
         if t <= h[0][0]: return h[0][1]
@@ -2639,6 +2656,10 @@ def bump_regime(why):
 def regime_id():
     return f"{REGIME['boot']}:{REGIME['n']}"
 CMD = collections.deque(maxlen=600)   # (t_applied_unix, off_ppb, C_at_t): the slew's COMMANDED offsets, in TIME
+# SHARED DEQUES (2026-11-08, MadHat: "EXTINT loop fault: RuntimeError: deque mutated during iteration"): a deque that one
+# thread appends to and another ITERATES in Python must be read through tuple(d) -- an atomic C-level copy under the GIL --
+# never a for/genexpr/comprehension over d itself.  CMD (EXTINT loop + ticker HOLD path), WRESID, EDGES, the servo's hist
+# (EXTINT loop + shadow-KF thread), RadioManager.acct (radio readers + web).  Selftest DQ checks every such read.
 
 
 def _cmd_record(t, off):
@@ -2656,18 +2677,19 @@ def _cmd_displacement(t):
     OWN time (from TIM-TM2's wnR/towMsR), so a message that arrives 30 ms or 1,028 ms after its edge -- or catches up two
     edges in one read -- is corrected for exactly the commands that had acted by THAT edge (2026-10-07 12:17Z MadHat:
     a reader one message behind for 10 s, then caught up, made the sample-counting version reject a 199 us catch-up)."""
-    if not CMD: return 0.0
+    cmd = tuple(CMD)                                   # atomic snapshot: the ticker thread records commands too
+    if not cmd: return 0.0
     last = None
-    for e in CMD:
+    for e in cmd:
         if e[0] <= t: last = e
         else: break
-    if last is None: return CMD[0][2]
+    if last is None: return cmd[0][2]
     t0, o0, c0 = last
     return c0 - PLANT_GAIN * o0 * (t - t0)
 def _cmd_rate(t):
     """The commanded phase RATE in force at t (ns/s): -g * the offset of the last command at or before t (0 if none)."""
     last = None
-    for e in CMD:
+    for e in tuple(CMD):
         if e[0] <= t: last = e
         else: break
     return -PLANT_GAIN * last[1] if last else 0.0
@@ -2868,7 +2890,7 @@ EXTLOG = [None]                          # dense per-sample CSV (every sample, n
 
 def edges_per_s(now=None, window=10.0):
     now = time.time() if now is None else now
-    return sum(1 for t in EDGES if now - t <= window) / window
+    return sum(1 for t in tuple(EDGES) if now - t <= window) / window
 
 
 STEP = {"until": None, "last": None, "count": 0, "discarded": 0}   # the last PHC step; samples of edges before `until` are void
@@ -3171,6 +3193,10 @@ def run_hardware(serial, kf, last, innov, snapshot, open_raw, tm2_stream,
             restarts += 1
             set_loop(state="reopening", last_error=f"{type(e).__name__}: {e}", restarts=restarts)
             log(f"EXTINT loop fault #{restarts}: {type(e).__name__}: {e} -- reopening in {backoff_s:g} s")
+            try:   # WHERE (2026-11-08 MadHat: "deque mutated during iteration" was logged with no line, so it could not be placed)
+                import traceback
+                for fr in traceback.extract_tb(e.__traceback__)[-4:]: log(f"    at {os.path.basename(fr.filename)}:{fr.lineno} in {fr.name}: {fr.line}")
+            except Exception: pass
             try:
                 if fd is not None: os.close(fd)
             except Exception:
@@ -5024,10 +5050,36 @@ def _selftest_jump_crosscheck():
         # Caleb's case 2: re-acquired AFTER the onset (shift ~D), later accept absorbed (~+2 us): must ADOPT, not veto
         reset(); REACQ["ntp:t"] = (now - 15.0, +9_997_000.0); LAST["ntp:t"], INNOV["ntp:t"] = now - 5.0, +2000.0
         d, why, det = jump_decision(D, now, t_onset=t0); assert d == "adopt" and "confirmed" in why, (d, why, det)
-        # waiting: NTP resolves the move but has not observed since the onset -> DEFER, then UNVERIFIED adopt at the cap
+        # waiting: NTP resolves the move but has not observed since the onset -> DEFER past the 120 s cap (2026-11-08: a
+        # waiting RESOLVING arm is waited for), and adopt UNVERIFIED only past jump_crosscheck_wait_resolving_s (a dead arm)
         reset(); LAST["ntp:t"], INNOV["ntp:t"] = now - 100.0, -3000.0
         d, why, _ = jump_decision(D, now, t_onset=t0); assert d == "defer" and "not observed" in why, (d, why)
-        d, why, _ = jump_decision(D, now + 200.0, t_onset=t0); assert d == "adopt" and "UNVERIFIED" in why, (d, why)
+        d, why, _ = jump_decision(D, now + 200.0, t_onset=t0); assert d == "defer" and "waiting for them" in why, (d, why)
+        d, why, _ = jump_decision(D, now + 1900.0, t_onset=t0); assert d == "adopt" and "UNVERIFIED" in why, (d, why)
+        # FIRED -- the MadHat 2026-11-08 replay: GNSS proposes +32,248 ns; the only resolving arm is pn511 (sigma ~1 us, 240 s
+        # cadence), last observed BEFORE the onset.  At onset+120 s (the old cap) it is still waiting: the old rule adopted
+        # UNVERIFIED there.  It must DEFER, and when pn511 reports at onset+250 s with an innovation of ~+0.4 us (the PHC
+        # unmoved), VETO.
+        _kf2 = KF[0]
+        try:
+            KF[0] = _K([_A("extint", 2.19, bias=False), _A("pn511:ch33", 1000.0, bias=True), _A("ntp:t", 500000.0, bias=True)])
+            M = +32_248.0
+            _k = KF[0]                                        # a LEARNED bias (~300 ns), as on MadHat; the fresh prior is 14 us: too coarse
+            for _i in (_k.tx_index["pn511:ch33"], _k.path_index["pn511:ch33"]):
+                for _j in range(_k.n): _k.P[_i][_j] = _k.P[_j][_i] = 0.0
+                _k.P[_i][_i] = 300.0 ** 2 / 2.0
+            reset(); LAST["pn511:ch33"], INNOV["pn511:ch33"] = t0 - 100.0, +150.0; LAST["ntp:t"], INNOV["ntp:t"] = now - 5.0, -2000.0
+            d, why, det = jump_decision(M, t0 + 120.0, t_onset=t0)
+            assert d == "defer" and "waiting for them" in why, (d, why, det)       # the old rule: adopt UNVERIFIED here
+            LAST["pn511:ch33"], INNOV["pn511:ch33"] = t0 + 250.0, +400.0
+            d, why, det = jump_decision(M, t0 + 251.0, t_onset=t0)
+            assert d == "veto", (d, why, det)
+            # ... and the same shape with a REAL move: pn511 reports ~+M -> ADOPT, confirmed
+            reset(); LAST["pn511:ch33"], INNOV["pn511:ch33"] = t0 + 250.0, +31_900.0
+            d, why, det = jump_decision(M, t0 + 251.0, t_onset=t0)
+            assert d == "adopt" and "confirmed" in why, (d, why, det)
+        finally:
+            KF[0] = _kf2
         # slewing with NO margin known: defer (the conservative fallback)
         reset(); LAST["ntp:t"], INNOV["ntp:t"] = now - 20.0, -3000.0
         d, why, _ = jump_decision(D, now, t_onset=t0, slewing=True); assert d == "defer" and "slewing" in why, (d, why)
@@ -5100,7 +5152,42 @@ def _selftest_jump_crosscheck():
         KF[0] = saved[0]; LAST.clear(); LAST.update(saved[1]); INNOV.clear(); INNOV.update(saved[2]); START["t"] = _st
         REFUSED.clear(); REFUSED.update(saved[3]); REACQ.clear(); REACQ.update(saved[4]); SLEW_SEEN.clear(); SLEW_SEEN.update(saved[5]); ANCHOR.clear(); ANCHOR.update(saved[6])
     print("  XC. phase-move cross-check: VETO on post-onset NTP ~0; ADOPT on post-onset agreement, incl. Caleb's stale-accept and "
-          "post-reacquire cases; DEFER while waiting or slewing, UNVERIFIED at the cap; pre-onset-refused arm excluded   PASS")
+          "post-reacquire cases; DEFER while a resolving arm waits (past the cap: the MadHat 11-08 replay VETOES), UNVERIFIED only "
+          "after wait_resolving; DEFER while slewing; pre-onset-refused arm excluded   PASS")
+
+
+def _selftest_shared_deques():
+    """DQ (2026-11-08, MadHat's "EXTINT loop fault: deque mutated during iteration"): (1) STATIC -- no Python-level
+    iteration over a shared deque remains outside a tuple() snapshot; (2) STRESS -- with a 1 us GIL switch interval, a
+    thread appending to CMD while this one evaluates _cmd_displacement/_cmd_rate (and EDGES/WRESID likewise) raises
+    nothing.  FIRED: the stress half raises RuntimeError on the pre-fix code within the run."""
+    import re as _re
+    src = open(__file__).read().split("\ndef _selftest")[0]
+    pat = _re.compile(r"(?:for\s+[^\n]*?\s+in\s+|sum\(1 for t in\s+)(CMD|WRESID|EDGES|self\.acct|self\.hist)\b")
+    bad = [l.strip() for l in src.splitlines() if pat.search(l)]
+    assert not bad, bad
+    saved_cmd, saved_e, saved_w = list(CMD), list(EDGES), list(WRESID)
+    old_si = sys.getswitchinterval(); stop = threading.Event(); errs = []
+    def writer():
+        k = 0
+        while not stop.is_set():
+            k += 1; CMD.append((1e9 + k, float(k % 7), 0.0)); EDGES.append(1e9 + k); WRESID.append((1e9 + k, 1.0))
+    try:
+        CMD.clear(); EDGES.clear(); WRESID.clear()
+        for k in range(600): CMD.append((1e9 - 600 + k, 1.0, 0.0)); WRESID.append((1e9 - 600 + k, 1.0))
+        sys.setswitchinterval(1e-6); th = threading.Thread(target=writer, daemon=True); th.start()
+        t_end = time.time() + 1.0
+        while time.time() < t_end:
+            try:
+                _cmd_displacement(1e9 + 1e6); _cmd_rate(1e9 + 1e6); edges_per_s(1e9 + 1e6, 1e7)
+                witness_B({"bound_ns": 1.0}, 1e9 + 1e6)
+            except RuntimeError as e: errs.append(repr(e)); break
+    finally:
+        stop.set(); sys.setswitchinterval(old_si)
+        CMD.clear(); CMD.extend(saved_cmd); EDGES.clear(); EDGES.extend(saved_e); WRESID.clear(); WRESID.extend(saved_w)
+    assert not errs, errs
+    print("  DQ. shared deques: every cross-thread read is a tuple() snapshot (static scan), and 1 s of a concurrent appender "
+          "at a 1 us switch interval raises nothing   PASS")
 
 
 def _selftest_shape_gate():
@@ -5165,6 +5252,7 @@ def _selftest():
     _selftest_ntp_witness()
     _selftest_spool_sweep()
     _selftest_ram_gate()
+    _selftest_shared_deques()
     _selftest_kept_cap()
     _selftest_disk_off_timing_path()
     _selftest_retention_off_lock()
