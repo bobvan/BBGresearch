@@ -998,7 +998,13 @@ def _jump_decision_arms(move_ns, now, policy=None, t_onset=None, slewing=False, 
         f, ag, un, wt, ud, det = jump_arm_evidence(move_ns, now, t_onset, win, unc_ns=abs(float(slew_unc_ns))); how = "slew margin (no reanchor known)"
     elif slewing:
         f, ag, un, wt, ud, det = jump_arm_evidence(move_ns, now, t_onset, win)
-        if waited < cap: return "defer", f"slewing, no reanchor or margin known ({waited:.0f} s of {cap:.0f})", det
+        # a WAITING resolving arm is waited for here too (Caleb, 2026-11-08): ANCHOR is unknown mostly just after a restart
+        lim = max(cap, float(pol.get("jump_crosscheck_wait_resolving_s", 1800.0))) if wt else cap
+        if waited < lim: return "defer", f"slewing, no reanchor or margin known ({waited:.0f} s of {lim:.0f}" + (f"; {wt} resolving arm(s) waiting" if wt else "") + ")", det
+        if wt:
+            HEALTH["crosscheck:unverified"] = {"key": "crosscheck:unverified", "observer": "bbgld", "ok": False, "received": now,
+                "max_age_s": 3600, "summary": f"phase move {move_ns:+.0f} ns adopted UNVERIFIED while slewing after waiting {waited:.0f} s for "
+                f"{', '.join(n for n, _, _, st in det if str(st).startswith('waiting'))}: did that arm die?"}
         return "adopt", f"UNVERIFIED: still slewing after {waited:.0f} s with no reanchor known (residual risk)", det
     else:
         f, ag, un, wt, ud, det = jump_arm_evidence(move_ns, now, t_onset, win); how = None
@@ -5151,6 +5157,16 @@ def _selftest_jump_crosscheck():
             reset(); SLEW_SEEN["pn:t"] = [(t0 + 30.0, +400.0)]
             d, why, det = jump_decision(+32_248.0, t0 + 200.0, t_onset=t0, slewing=True)
             assert d == "defer" and "waiting for them" in why, (d, why, det)
+            # ... and slewing with NO reanchor known (just after a restart, GAP 2's window): pn511 waiting at onset+200 -> DEFER,
+            # adopt UNVERIFIED (with the crosscheck:unverified alarm) only past wait_resolving (Caleb, 2026-11-08)
+            record_anchor(None, 0.0); reset(); LAST["pn:t"], INNOV["pn:t"] = t0 - 100.0, +150.0
+            d, why, det = jump_decision(+32_248.0, t0 + 200.0, t_onset=t0, slewing=True)
+            assert d == "defer" and "waiting" in why, (d, why, det)
+            _h = HEALTH.pop("crosscheck:unverified", None)
+            d, why, det = jump_decision(+32_248.0, t0 + 1900.0, t_onset=t0, slewing=True)
+            assert d == "adopt" and "UNVERIFIED" in why and HEALTH["crosscheck:unverified"]["ok"] is False, (d, why, det)
+            HEALTH.pop("crosscheck:unverified", None)
+            if _h is not None: HEALTH["crosscheck:unverified"] = _h
             # D: C(t_r) is captured AT the reanchor, so a CMD eviction afterwards cannot move e (read across it, the
             # first surviving entry's C would be taken as C(t_r): -101r instead of -80r)
             CMD.clear(); CMD.append((t_r, off, 0.0)); CMD.append((t0 + 20.0, 0.0, C20)); record_anchor(t_r, r)
