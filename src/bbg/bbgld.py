@@ -820,7 +820,9 @@ def jump_arm_evidence(move_ns, now, t_onset, window_s=180.0, k=3.0, unc_ns=0.0, 
         if rq is not None and float(rq[0]) >= t0:
             y = fix(rq[0], float(rq[1])); src = "reacquire"
             if y is None:
-                n_und += 1; det.append((a.name, None, round(r), "undecided: re-acquired before the last reanchor")); continue
+                # WAITING in substance (Caleb, 2026-11-08): it needs a fresh post-anchor observation, so it is waited for like
+                # any waiting resolving arm -- counted undecided it fell to the 120 s cap, the 11-08 failure under another word
+                n_wait += 1; det.append((a.name, None, round(r), "waiting: re-acquired before the last reanchor (needs a fresh observation)")); continue
         else:
             ys = []
             t_ok = LAST.get(a.name)
@@ -830,7 +832,7 @@ def jump_arm_evidence(move_ns, now, t_onset, window_s=180.0, k=3.0, unc_ns=0.0, 
             fixed = [fix(t, v) for t, v in raw]
             ys += [v for v in fixed if v is not None]
             if not ys and raw:
-                n_und += 1; det.append((a.name, None, round(r), "undecided: observed only before the last reanchor")); continue
+                n_wait += 1; det.append((a.name, None, round(r), "waiting: observed only before the last reanchor (needs a fresh observation)")); continue
             if not ys:
                 n_wait += 1; det.append((a.name, None, round(r), "waiting")); continue
             y = _med(ys); src = "innovation" + (", slew-corrected" if corrected else "")
@@ -1009,6 +1011,8 @@ def _jump_decision_arms(move_ns, now, policy=None, t_onset=None, slewing=False, 
         # independent vote must be waited for.  Bounded by jump_crosscheck_wait_resolving_s (the holdover we accept while
         # waiting; it also frees a clock whose "waiting" arm has died).  The plain cap still governs undecided arms and the
         # cold start, and a clock with no resolving arm at all is never held.
+        # 1800 s is a DEAD-ARM bound, not derived from the holdover spec (every second of waiting is already past 20 ns): about
+        # 7 periods of pn511 at 240 s, by which a silent arm is presumed dead (Caleb, 2026-11-08).
         wait_res = float(pol.get("jump_crosscheck_wait_resolving_s", 1800.0))
         if wt and waited < max(cap, wait_res):
             parts = [f"{wt} resolving arm(s) have not observed since the onset"] + ([f"{ud} undecided within the margin"] if ud else [])
@@ -1017,6 +1021,10 @@ def _jump_decision_arms(move_ns, now, policy=None, t_onset=None, slewing=False, 
             parts = ([f"{wt} resolving arm(s) have not observed since the onset"] if wt else []) + ([f"{ud} undecided within the margin"] if ud else []) \
                     + ([f"cold start: {now - float(START['t']):.0f} s since process start"] if cold else [])
             return "defer", f"{', '.join(parts)} ({waited:.0f} s of {cap:.0f}{tag})", det
+        if wt:   # an arm we WAITED for never reported: loud, because that arm may have died (Caleb, 2026-11-08)
+            HEALTH["crosscheck:unverified"] = {"key": "crosscheck:unverified", "observer": "bbgld", "ok": False, "received": now,
+                "max_age_s": 3600, "summary": f"phase move {move_ns:+.0f} ns adopted UNVERIFIED after waiting {waited:.0f} s for "
+                f"{', '.join(n for n, _, _, st in det if str(st).startswith('waiting'))}: did that arm die?"}
         return "adopt", f"UNVERIFIED: no decisive resolving arm ({un} too coarse, {wt} waiting, {ud} undecided{tag})", det
     if ag > f:
         return "veto", f"{ag} resolving arm(s) see no move ({f} see it){tag}", det
@@ -5055,7 +5063,11 @@ def _selftest_jump_crosscheck():
         reset(); LAST["ntp:t"], INNOV["ntp:t"] = now - 100.0, -3000.0
         d, why, _ = jump_decision(D, now, t_onset=t0); assert d == "defer" and "not observed" in why, (d, why)
         d, why, _ = jump_decision(D, now + 200.0, t_onset=t0); assert d == "defer" and "waiting for them" in why, (d, why)
+        _h = HEALTH.pop("crosscheck:unverified", None)
         d, why, _ = jump_decision(D, now + 1900.0, t_onset=t0); assert d == "adopt" and "UNVERIFIED" in why, (d, why)
+        assert HEALTH.get("crosscheck:unverified", {}).get("ok") is False and "ntp:t" in HEALTH["crosscheck:unverified"]["summary"]
+        HEALTH.pop("crosscheck:unverified", None)
+        if _h is not None: HEALTH["crosscheck:unverified"] = _h
         # FIRED -- the MadHat 2026-11-08 replay: GNSS proposes +32,248 ns; the only resolving arm is pn511 (sigma ~1 us, 240 s
         # cadence), last observed BEFORE the onset.  At onset+120 s (the old cap) it is still waiting: the old rule adopted
         # UNVERIFIED there.  It must DEFER, and when pn511 reports at onset+250 s with an innovation of ~+0.4 us (the PHC
@@ -5127,7 +5139,18 @@ def _selftest_jump_crosscheck():
             CMD.clear(); CMD.append((t_r, off, 0.0)); record_anchor(t0 + 50.0, r)
             reset(); SLEW_SEEN["pn:t"] = [(t0 + 10.0, +5000.0)]
             d, why, det = jump_decision(D, now + 30.0, t_onset=t0, slewing=True)
-            assert d == "defer" and "undecided" in why and "before the last reanchor" in det[0][3], (d, why, det)
+            assert d == "defer" and "have not observed" in why and det[0][3].startswith("waiting: observed only before the last reanchor"), (d, why, det)
+            # ... and it is WAITED FOR past the 120 s cap (Caleb's GAP 1, 2026-11-08): the MadHat shape with a reanchor at
+            # onset+60 s and pn511's only post-onset observation before it -- the pre-fix code called it undecided and adopted
+            # UNVERIFIED at the cap
+            _k = KF[0]                                        # a LEARNED pn bias (~300 ns); a fresh 14 us prior is too coarse for 32 us
+            for _i in (_k.tx_index["pn:t"], _k.path_index["pn:t"]):
+                for _j in range(_k.n): _k.P[_i][_j] = _k.P[_j][_i] = 0.0
+                _k.P[_i][_i] = 300.0 ** 2 / 2.0
+            CMD.clear(); CMD.append((t_r, off, 0.0)); record_anchor(t0 + 60.0, r)
+            reset(); SLEW_SEEN["pn:t"] = [(t0 + 30.0, +400.0)]
+            d, why, det = jump_decision(+32_248.0, t0 + 200.0, t_onset=t0, slewing=True)
+            assert d == "defer" and "waiting for them" in why, (d, why, det)
             # D: C(t_r) is captured AT the reanchor, so a CMD eviction afterwards cannot move e (read across it, the
             # first surviving entry's C would be taken as C(t_r): -101r instead of -80r)
             CMD.clear(); CMD.append((t_r, off, 0.0)); CMD.append((t0 + 20.0, 0.0, C20)); record_anchor(t_r, r)
