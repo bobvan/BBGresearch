@@ -37,14 +37,22 @@ One observation per tie interval (default 30 s) per continuous station:
 - **PHC time, at a tie:** the watermark's comb gives PHC time mod 15.625 µs at a reference sample; SDP0's 1 s transition in
   the same samples gives the cell. ⚠ `contobs_tie` (Survey's tie5) does not time a PPS edge: it folds the comb's ENVELOPE on
   1 s at 2-sample resolution (977 ns at 2.048 MS/s) and takes the transition, the comb-level step that SDP0's state imposes
-  (GLOSSARY δ, the two-state loading). The quantization floor is 977/√12 ≈ 280 ns sd [D], ~28 sd inside the 7.8 µs half-cell,
-  **if the step is clean.** Two conditions (Caleb): the transition must be detectable on THAT chain at the tie tune (a
+  (GLOSSARY δ, the two-state loading). Its quantization floor alone would be 977/√12 ≈ 280 ns sd [D], but **measured it is
+  ~1.7 µs sd with heavy tails** [M, post hoc, Survey 11-08]: tie5 on run5, MadHat sd 1.81 µs (max 3.27, n 138), NewHat
+  sd 1.62 µs (MAD 0.41, max 6.92, n 140); the LIVE contobs_tie rows, NewHat 10-29..11-08, sd 1.64 µs, **max 7.48 µs against
+  the 7.81 µs half-cell** (one tie within 0.33 µs of a wrong cell), 6.9 % beyond 3.91 µs; MadHat max 4.45 µs (n 81).
+  **0 of 941 live ties picked a wrong cell, so contobs's results stand**, but the margin is not comfortable. Likely cause:
+  the envelope is folded on NOMINAL 1 s in dongle samples, ignoring eps (~−3 ppm, ~6 samples/s of smear), with a boxcar
+  and a median threshold. Two conditions (Caleb): the transition must be detectable on THAT chain at the tie tune (a
   property of the injector and combiner, not a law: NewHat's even family was flat in n), so measure its contrast in dB on
   each tie dongle beside f_sb; and the 1 s fold must use the tie's own eps (a 30 ppm crystal smears 1 s by 30 µs). **No integer is carried across a gap or predicted** [D]. The arm's remaining ambiguity is then the
   ATSC **field period, 24.2 ms (half 12.1 ms)**, not the comb cell: it can vouch for any PHC move under ~12 ms, and the NTP
-  witness covers the moves above that (Caleb). ⚠ The measured number is run5's per-host scatter of (transition sample −
-  tau-predicted position) across epochs; it is **not yet on this page** (asked of Survey; Caleb can compute it from the kept
-  epochs on gt) and is required before step 3.
+  witness covers the moves above that (Caleb). **Step-3 precondition (Caleb, Survey):** refold at the eps-corrected period
+  fs·(1+eps), sign pinned by a test that fires, edge located by a fit with a per-tie σ; THEN set a per-tie cell-confidence
+  gate from that method's rows (reject a tie whose transition sits more than ~half the half-cell from its tau-predicted
+  position, count rejections in health, never use a rejected tie as resolving evidence). A resolving witness that is
+  occasionally wrong by exactly one cell is the worst kind. The contobs_tie change is a tool push to the hosts: change
+  notice and Bob's go.
 - **Between ties** (option 2 below, HF epochs), the 30 s z values are field time minus PHC time EXTRAPOLATED from the last tie at its
   rate: independent of the KF but blind to any PHC motion since that tie (an 11-08-style XO pulse, a commanded slew). So
   **only TIE observations are tagged as resolving evidence** for the cross-check (latency ≤ the epoch period, 300 s, which
@@ -59,7 +67,12 @@ One observation per tie interval (default 30 s) per continuous station:
 pages agree.*
 
 1. **Watermark at UHF on the continuous leg (the design answer).** No retune: comb and PPS in band, so every 30 s z is a tie.
-   MadHat's NANO1 sees the comb at UHF [M, 10-05]; FoB1's leg does not. An injector question (Hardy, rev A).
+   MadHat's NANO1 sees the comb at UHF [M, 10-05]; FoB1's leg does not today. Rev A puts a UHF-only comb branch on every
+   U leg (Hardy, I-WM-4) and carries the PPS to both legs (I-WM-2). **Open, unmeasured:** whether a tuner-mode dongle
+   locates the 1 Hz transition at UHF to ≪ 7.8 µs. Cheap to settle on NANO1 under its lock before step 3 counts on option 1.
+   ⚠ **Rev A designs out today's tie signal** (Hardy): I-ISO-3/5 require the comb level independent of PPS state to
+   ≤ 0.01 dB and δ to ≤ 20 ps, so the comb-envelope step contobs_tie uses will vanish. On rev A the tie must locate the PPS
+   EDGE itself, which is in the same samples. Do not build anything (a tie, a pin-state detector) that relies on the level step.
 2. **HF epochs inside the stream (the bench workaround, used for step 1).** Retune for ~1 s every N min to 30.048 MHz.
    **Configuration:** BBG2 (MadHat) and BBG0 (FoB1), RTL-SDR Blog V3, direct sampling `direct=2`, where comb and PPS are
    strong. NOT NANO1, which has no HF path (R820T2, both direct branches unwired; its epoch tune is low VHF in tuner mode).
