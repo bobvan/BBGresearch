@@ -41,7 +41,12 @@ One observation per tie interval (default 30 s) per continuous station:
   ~1.7 µs sd with heavy tails** [M, post hoc, Survey 11-08]: tie5 on run5, MadHat sd 1.81 µs (max 3.27, n 138), NewHat
   sd 1.62 µs (MAD 0.41, max 6.92, n 140); the LIVE contobs_tie rows, NewHat 10-29..11-08, sd 1.64 µs, **max 7.48 µs against
   the 7.81 µs half-cell** (one tie within 0.33 µs of a wrong cell), 6.9 % beyond 3.91 µs; MadHat max 4.45 µs (n 81).
-  **0 of 941 live ties picked a wrong cell, so contobs's results stand**, but the margin is not comfortable. Likely cause:
+  **0 of 941 live ties picked a wrong cell**, but the margin is not comfortable. ⚠ **UNDER REVIEW, 2026-11-09 (Caleb,
+  partial [M]):** on current kept epochs the SDP0 level step is NOT detectable (step_t 0.8–2.0 against a gate of 8), and
+  tie5's sdp0_rise_sample sits at a 16-sample power dip at the epoch start, which looks like the retune transient, not the
+  PPS. Do not cite the scatter or the 0/941 until that is settled. Meanwhile SDP0's EDGES are directly visible at HF as
+  single-sample impulses, 26–36 dB over the median, exactly fs·(1+eps)/2 apart on both tie dongles [M]: the observable rev A
+  needs, working today. Likely cause:
   the envelope is folded on NOMINAL 1 s in dongle samples, ignoring eps (~−3 ppm, ~6 samples/s of smear), with a boxcar
   and a median threshold. Two conditions (Caleb): the transition must be detectable on THAT chain at the tie tune (a
   property of the injector and combiner, not a law: NewHat's even family was flat in n), so measure its contrast in dB on
@@ -80,6 +85,9 @@ pages agree.*
    [M, run5]. This is contobs v6 with `contobs_tie` [M]. Costs: the pilot's cycle count does not survive a retune; and the
    tie crosses tuner mode (UHF) ↔ direct sampling (HF), so the arm's bias includes that path-delay difference -- constant
    per dongle, but it changes with the station, the gain or the branch.
+   **f_sb measured (Caleb, 2026-11-09, partial [M]):** BBG0 (FoB1) pair at ±1580 Hz, 54.9 ppm clear of its null; BBG2
+   (FoB0) a pair at ±6.3 Hz, i.e. 0.22 ppm from its null if it is f_sb (to confirm against MadHat's adj): the crowded regime,
+   within ~0.2 ppm of drift of slow-beat, so step 1 logs f_sb on BBG2 continuously. Levels −35 to −37 dBc on this chain.
    ⚠ **f_sb hazard (Caleb).** Every direct-sampling comb line carries the f_sb sideband pair, f_sb = 28.8 MHz ×
    abs(adj + ε_XO − ε_d) (GLOSSARY). With ~1 s tie windows, f_sb under ~1 Hz (within ~0.035 ppm of the null) stops averaging
    and biases the comb epoch; NewHat sat at BBG0's null on 09-28. **Before step 1's gate is read: measure f_sb on each tie
