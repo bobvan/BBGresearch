@@ -143,12 +143,12 @@ session arms agree.** 11-08 was exactly a PHC frequency excursion in holdover.
 
 | step | what | gate to the next step |
 |---|---|---|
-| 1 | contobs emits its tie-resolved z every 30 s to a file and to bbgld as an **observe-only** arm (logged, KF weight 0); f_sb measured on each tie dongle first | 3 days on both hosts: z against EXTINT within run5's row-D TDEV; no unexplained cell changes; f_sb clear of the null |
-| 2 | bbgld's radio manager owns the continuous radio (lease, radiolock, restart); contobs's standing loop retires | a bbgld restart and a dongle replug both recover with no operator |
+| 1 | **(Bob's go, 2026-11-08)** a causal per-host reducer (Survey: tt5's map, segment by segment as each closing tie arrives, cell from the SDP0 transition) writes the tie-resolved z every 30 s to `/var/lib/bbgld/pn511c-obs.csv`; **no bbgld change** (bbgld has no observe-only arm mode; the socket feed is step 2); reads contobs's files only, touches no radio or pin; f_sb measured on each tie dongle first (Caleb) | 3 days on both hosts: z against EXTINT within run5's row-D TDEV; no unexplained cell changes; f_sb clear of the null |
+| 2 | the reducer feeds bbgld over the socket as an arm (KF weight 0 until step 3, which needs an observe-only arm mode in bbgld); bbgld's radio manager owns the continuous radio (lease, radiolock, restart); contobs's standing loop retires | a bbgld restart and a dongle replug both recover with no operator |
 | 3 | weight in the KF; its TIE observations count as resolving evidence in the phase-move cross-check | a second continuous station or the session-arm attribution rule (above); the transition-location scatter stated [M]; a replayed 11-08 holdover confirmed by the arm's own integer |
 | 4 | shadow-KF time transfer re-measured against the 10-16 campaign (window rms at 1/2/4 h) | report to Bob |
 
-Each step needs Bob's go before it touches a host. Step 1 changes contobs and adds a bbgld arm in observe-only mode.
+Each step needs Bob's go before it touches a host. Step 1 adds a reducer beside contobs and changes neither contobs nor bbgld.
 
 ## Open questions
 
