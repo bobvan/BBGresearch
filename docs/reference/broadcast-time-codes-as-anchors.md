@@ -41,7 +41,7 @@ ATSC 3.0 moves the anchor to the physical layer: the **bootstrap** (A/321) is em
 | RBDS CT (spec) | yes | 0.1 s | ∞ (anchor) | no — 8× short of the PN511 field; unreliable on air |
 | PSIP STT | yes, plus the leap-second count | 1 s | ∞ | no — 80× short of the PN511 field |
 | WWV tick | yes | ~1 ms (HF path) | ∞ | yes — PN511 field at 12× |
-| NTS over a link | yes | ~0.4 ms measured (WiFi) | ∞ | yes — PN511 field at 30× |
+| NTS over a link | yes | ~~~0.4 ms~~ **3.3 ms jitter** measured over WiFi (0.4 ms was the OFFSET; ⚠ corrected 2026-11-09) | ∞ | yes, but ~~at 30×~~ **only at ~3.7×** against the PN511 field's 12.1 ms half-cell; a wired link would do better |
 | ATSC 3.0 bootstrap / BPS | yes | ~1 ms (signalling) → ns (BPS) | ∞ | yes, and potentially the whole ladder in one signal |
 
 **Design consequence:** for a GNSS-less clock with a network link, NTS over the link is a better anchor than either broadcast code (finer, and it resolves the field). For a genuinely cold clock, RBDS CT and PSIP STT give date, time of day and the leap-second count indoors and continuously — which WWV cannot always — but not the field, so they do not shorten the cold ladder; ATSC 3.0, if receivable, would.
