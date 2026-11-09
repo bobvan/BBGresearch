@@ -34,11 +34,17 @@ One observation per tie interval (default 30 s) per continuous station:
 
 - **Field sync:** every field (41.3/s) placed on the stream's sample axis (contobs `fields.jsonl` today). Averaged over the
   interval: ~1,240 fields per 30 s against ~81 for a pn511 session [D].
-- **PHC time, at a tie:** the watermark's comb gives PHC time mod 15.625 µs at a reference sample; the PPS edge in the same
-  samples gives the cell. **No integer is carried across a gap or predicted** [D]. The arm's remaining ambiguity is then the
+- **PHC time, at a tie:** the watermark's comb gives PHC time mod 15.625 µs at a reference sample; SDP0's 1 s transition in
+  the same samples gives the cell. ⚠ `contobs_tie` (Survey's tie5) does not time a PPS edge: it folds the comb's ENVELOPE on
+  1 s at 2-sample resolution (977 ns at 2.048 MS/s) and takes the transition, the comb-level step that SDP0's state imposes
+  (GLOSSARY δ, the two-state loading). The quantization floor is 977/√12 ≈ 280 ns sd [D], ~28 sd inside the 7.8 µs half-cell,
+  **if the step is clean.** Two conditions (Caleb): the transition must be detectable on THAT chain at the tie tune (a
+  property of the injector and combiner, not a law: NewHat's even family was flat in n), so measure its contrast in dB on
+  each tie dongle beside f_sb; and the 1 s fold must use the tie's own eps (a 30 ppm crystal smears 1 s by 30 µs). **No integer is carried across a gap or predicted** [D]. The arm's remaining ambiguity is then the
   ATSC **field period, 24.2 ms (half 12.1 ms)**, not the comb cell: it can vouch for any PHC move under ~12 ms, and the NTP
-  witness covers the moves above that (Caleb). ⚠ This rests on locating the PPS edge at HF to ≪ 7.8 µs; the measured
-  contobs_tie edge precision belongs here **and is not yet stated on this page** (to fill from contobs_tie before step 3).
+  witness covers the moves above that (Caleb). ⚠ The measured number is run5's per-host scatter of (transition sample −
+  tau-predicted position) across epochs; it is **not yet on this page** (asked of Survey; Caleb can compute it from the kept
+  epochs on gt) and is required before step 3.
 - **Between ties** (option 2 below, HF epochs), the 30 s z values are field time minus PHC time EXTRAPOLATED from the last tie at its
   rate: independent of the KF but blind to any PHC motion since that tie (an 11-08-style XO pulse, a commanded slew). So
   **only TIE observations are tagged as resolving evidence** for the cross-check (latency ≤ the epoch period, 300 s, which
@@ -126,7 +132,7 @@ session arms agree.** 11-08 was exactly a PHC frequency excursion in holdover.
 |---|---|---|
 | 1 | contobs emits its tie-resolved z every 30 s to a file and to bbgld as an **observe-only** arm (logged, KF weight 0); f_sb measured on each tie dongle first | 3 days on both hosts: z against EXTINT within run5's row-D TDEV; no unexplained cell changes; f_sb clear of the null |
 | 2 | bbgld's radio manager owns the continuous radio (lease, radiolock, restart); contobs's standing loop retires | a bbgld restart and a dongle replug both recover with no operator |
-| 3 | weight in the KF; its TIE observations count as resolving evidence in the phase-move cross-check | a second continuous station or the session-arm attribution rule (above); the PPS-edge precision stated [M]; a replayed 11-08 holdover confirmed by the arm's own integer |
+| 3 | weight in the KF; its TIE observations count as resolving evidence in the phase-move cross-check | a second continuous station or the session-arm attribution rule (above); the transition-location scatter stated [M]; a replayed 11-08 holdover confirmed by the arm's own integer |
 | 4 | shadow-KF time transfer re-measured against the 10-16 campaign (window rms at 1/2/4 h) | report to Bob |
 
 Each step needs Bob's go before it touches a host. Step 1 changes contobs and adds a bbgld arm in observe-only mode.
