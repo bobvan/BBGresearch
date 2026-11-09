@@ -29,8 +29,10 @@ WHAT IS NOT tt6 (each flagged in the output):
 z_ns: per field, its PHC time folded on the ATSC field period TF (tt5's field phase), unwrapped continuously within a chain
 block; the row is the interval mean, sigma = sd / sqrt(n).  Single-site: no two-site D is formed (the FoB1 geometry rule).
 
-  pn511c.py --host MadHat [--base ~/contobs/standing] [--out /var/lib/bbgld/pn511c-obs.csv] [--state ...] [--once]
+  pn511c.py --host MadHat [--base ~/contobs/standing] [--out ~/pn511c/<host>-pn511c-obs.csv] [--extint /var/lib/bbgld] [--once]
   pn511c.py --selftest
+LIVE (non-root): tails the newest <base>/<host>-*-ch*-* segment from its newest tie and follows a rollover to a new segment
+(a new chain); --out defaults to ~/pn511c/<host>-pn511c-obs.csv because /var/lib/bbgld is root-owned.
 """
 import argparse, csv, glob, json, os, sys, time
 from fractions import Fraction
@@ -457,13 +459,17 @@ def newest_segment(base, host):
 def main():
     ap = argparse.ArgumentParser(description="continuous-arm step 1 reducer (file-only, read-only on hardware)")
     ap.add_argument("--host"); ap.add_argument("--base", default="~/contobs/standing")
-    ap.add_argument("--out", default="/var/lib/bbgld/pn511c-obs.csv"); ap.add_argument("--seg")
+    ap.add_argument("--out", default=None, help="default ~/pn511c/<host>-pn511c-obs.csv (non-root; /var/lib/bbgld is root-owned)")
+    ap.add_argument("--seg")
     ap.add_argument("--from-start", action="store_true", help="replay a whole segment (offline), not from its newest tie")
     ap.add_argument("--once", action="store_true"); ap.add_argument("--poll-s", type=float, default=10.0)
     ap.add_argument("--extint", default="/var/lib/bbgld", help="bbgld's EXTINT log dir (newest extint-*.csv) or one file: exec_mode for the nu window")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
     if a.selftest: return selftest()
+    if not a.host: ap.error("--host is required")
+    if a.out is None: a.out = os.path.expanduser(f"~/pn511c/{a.host}-pn511c-obs.csv")
+    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     seg = a.seg or newest_segment(a.base, a.host); r = None; cur = None
     while True:
         seg = a.seg or newest_segment(a.base, a.host)
@@ -609,7 +615,18 @@ def _truth_rows(d, phc, T0):
 
 
 def _cases(base):
-    """Each selftest case as a function that ASSERTS; the mutant runner re-runs one with its rule removed and expects a failure."""
+    """Each selftest case as a function that ASSERTS; the mutant runner re-runs one with its rule removed and expects a failure.
+
+    TRUTH COMPARISON COVERAGE (98 %).  A row is compared with the truth only if it holds >= 98 % of the fields in its 30 s bin,
+    so a segment boundary inside a bin cannot compare different field sets.  The number is set from CLEAN-SEGMENT coverage
+    MEASURED 2026-11-09: interior rows (not a pair's first or last bin) of the synthetic case (a) hold 99.19-99.64 % of
+    their bin.  It is a SELFTEST rule only -- pn511c applies no coverage filter to real output.  For the record, the
+    11-08 replays' interior rows hold: MadHat median 99.52 %, p5 96.85 % (90 % of rows >= 98 %); NewHat median 89.91 %,
+    p5 64.08 % (19 % >= 98 %): FoB1 loses ~10 % of fields to tt6's field gate, the path-hop gate and far/relock flags.
+
+    ⚠ UNTESTED PATH: the split pair (a commanded move inside a pair).  Test (k) checks the CHAINED TIE TIMES after the move
+    against truth (and that the split rows keep their fields), NOT the split rows' z against truth.  Required before
+    continuous-arm step 3: a synthetic mid-pair commanded slew whose split rows recover z to ~1 ns."""
     CH = 1048576
     def case(name, host="SynthHat", **kw):
         d = os.path.join(base, name); phc, T0 = _synth(d, **kw); out = os.path.join(base, name + ".csv")
