@@ -350,6 +350,30 @@ Coverage: 22,492 s in 9 pieces (gated). Per-field sd of E: 46 ns.
 
 *Measured, one night, one channel, two sites. Not yet repeated.*
 
+> ⚠ **WITHDRAWN 2026-11-09 (Survey, from Caleb's measurement), the block below.** On kept HF epochs from both tie dongles
+> there is **no SDP0 level step** (step_t 0.8–2.0). The `sdp0_rise_sample` that tie5 and contobs_tie report sits at the
+> epoch start: the fold's first bin plus the code's +200-sample offset, at a ~16-sample power dip that looks like the retune
+> transient. The real PPS edges are visible instead as single-sample impulses, 33–36 dB on NewHat BBG0, at half-second
+> spacing, within ±0.5 µs of comb phase 0, and tie5's rise does not track them [M, Caleb, two NewHat epochs]. So the
+> "scatter about the tau-predicted position" below most likely measures **where the retune lands relative to the comb**,
+> not the PPS. **"0 of 941 ties picked a wrong cell" is therefore NOT evidence about the cell at all**, and is withdrawn.
+> Whether run5's integers were right is OPEN. The TDEV above is a relative statistic, so a constant mislabel would not move
+> it, but a varying one would. The lead's reducer is replaying rise-vs-epoch-start over all ties to settle the attribution.
+> The block is kept as written because it was sent to peers.
+>
+> **ADDED 2026-11-08 (Survey, post hoc; Caleb asked for it on record): no tie picked a wrong cell, but the margin was thin.**
+> - **How the cell is resolved:** the SDP0 transition, located as a step in the comb's envelope, picks each tie's 15.625 µs
+>   cell. Its position about the tau-predicted value scatters far more than its 977 ns bin:
+>   - run5: sd 1.62 µs (NewHat) and 1.81 µs (MadHat); max 6.92 and 3.27 µs;
+>   - the live contobs rows, 10-29..11-08: NewHat 941 ties, sd 1.64 µs, **max 7.48 µs** against the 7.81 µs half-cell;
+>     MadHat 81 ties, max 4.45 µs.
+> - **[M] 0 of 941 NewHat and 0 of 81 MadHat live ties, and none in run5, exceeded the half-cell**, so the two-site TDEV above
+>   does not rest on a slipped integer. The closest came within 0.33 µs of a wrong cell.
+> - **Likely cause [D]:** tie5 and contobs_tie fold the envelope on a NOMINAL 1 s in dongle samples, ignoring the dongle's eps,
+>   and threshold the edge at the median. A fix is with Caleb: fold at the eps-corrected period, with a sign test that fires,
+>   and time the edge by a fit with a per-tie σ.
+> - Rows and script: `NOTES/run5-sdp0-scatter/`, gt ~/survey_contobs_ties/.
+
 ## Wander test: two dongles on one antenna (pre-registered by Survey, 2026-10-12, before any data)
 
 **Question.** Is run5's ~20 ns, τc ~5 s field-timing wander made in each receiver, or common to everything upstream of the
