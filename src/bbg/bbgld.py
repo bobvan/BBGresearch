@@ -1530,6 +1530,16 @@ def drain_stderr(name, proc):
             log(f"radio {name}: raw stderr drain fault {type(e2).__name__}: {e2} -- THE WORKER CAN NOW FREEZE ON A FULL PIPE")
 
 
+def _disp_fields(t_start):
+    """cmd_disp_ns / cmd_boot for a capture starting at t_start (phc_disp_ns), or nothing if unknown.  Defined before the
+    function it calls; resolved at call time."""
+    try:
+        if t_start is None: return {}
+        return {"cmd_disp_ns": round(float(phc_disp_ns(float(t_start))), 1), "cmd_boot": REGIME["boot"]}
+    except Exception:
+        return {}
+
+
 # Schedule classes the RAM-spool gate never defers: losing one of their slots is a DETECTION gap (the RULE 1 watermark
 # proof, pn511 common view), not just less data.  Keyed on purpose, because the same item has carried different cls on
 # different hosts (watermark-proof: "arm" on NewHat, "calibration" on MadHat, 2026-11-07).
@@ -1679,7 +1689,7 @@ class RadioManager:
             self.retain.append((time.time() + self._ttl_for(ev["iq"]), ev["iq"]))
         cap = {"capture": {**{k: rec.get(k) for k in ("id", "device", "label", "item", "cls", "fc_hz", "rate_hz", "direct", "gain_db",
                                                      "nsamp", "adc_peak", "adc_rms", "clip_frac", "keep", "t_start", "adj_ppb", "iq", "meta")},
-                           "ok": ev.get("ok")}}
+                           "ok": ev.get("ok"), **_disp_fields(rec.get("t_start"))}}
         if self.server:
             self.server.emit(cap)                                   # every subscriber (a request subscribes implicitly)
             o = run["item"].origin if run else None
@@ -1779,7 +1789,7 @@ class RadioManager:
             cap = {"capture": {**{k: rec.get(k) for k in ("id", "device", "label", "item", "cls", "fc_hz", "rate_hz", "direct", "gain_db",
                                                           "nsamp", "adc_peak", "adc_rms", "keep", "adj_ppb", "iq", "meta", "session_id",
                                                           "sample_index_since_session")},
-                               "t_start": sess.get("t_start"), "ok": bool(rec.get("iq"))}}
+                               "t_start": sess.get("t_start"), "ok": bool(rec.get("iq")), **_disp_fields(sess.get("t_start"))}}
             if self.server: self.server.emit(cap)
         if not ev.get("ok"):
             r["last_error"] = f"capture_seq: {ev.get('rep')}"
@@ -2700,6 +2710,18 @@ def _cmd_displacement(t):
     if last is None: return cmd[0][2]
     t0, o0, c0 = last
     return c0 - PLANT_GAIN * o0 * (t - t0)
+STEPS = []   # (t, ns): PHC phase steps bbgld applied, as a change in (PHC - GNSS); see phc_disp_ns
+
+
+def phc_disp_ns(t):
+    """bbgld's own COMMANDED change of (PHC - GNSS) up to instant t, ns: the slew integral (_cmd_displacement) plus every
+    step applied at or before t.  Sent with each capture as cmd_disp_ns so an arm that unwraps a phase known mod a cell
+    across sessions can add what bbgld moved the clock by between them (2026-11-08 MadHat: a +34 us re-acquire slew
+    landed between two 240 s pn511 sessions and the unwrap took the branch 2 x 15,625 ns off).  Only differences within
+    one bbgld process (cmd_boot) mean anything."""
+    return _cmd_displacement(t) + sum(ns for ts, ns in tuple(STEPS) if ts <= t)
+
+
 def _cmd_rate(t):
     """The commanded phase RATE in force at t (ns/s): -g * the offset of the last command at or before t (0 if none)."""
     last = None
@@ -2935,6 +2957,7 @@ def do_step(steering, ph_ns, now):
     t0 = time.time()
     SHADOWS.clear("PHC stepped")
     steering.phc.step_ns(-float(ph_ns))
+    STEPS.append((t0, -float(ph_ns))); del STEPS[:-1000]                   # (PHC - GNSS) moves by -ph: for phc_disp_ns
     est, err = None, None
     try:
         est = ESTABLISH[0]()
@@ -5229,6 +5252,27 @@ def _selftest_shared_deques():
           "at a 1 us switch interval raises nothing   PASS")
 
 
+def _selftest_phc_disp():
+    """PD (2026-11-08): phc_disp_ns = the slew integral plus every step, as a change in (PHC - GNSS); captures forward it as
+    cmd_disp_ns with cmd_boot, so pn511 can unwrap across bbgld's own moves.  A +16 ppm slew for 2 s moves it by
+    -PLANT_GAIN*32,000 ns; a later step of -ph adds -ph from its time on."""
+    _cmd, _st = list(CMD), list(STEPS)
+    try:
+        CMD.clear(); STEPS.clear(); t0 = 1.0e9
+        _cmd_record(t0, 16000.0); _cmd_record(t0 + 2.0, 0.0)
+        d = phc_disp_ns(t0 + 10.0); assert abs(d - (-PLANT_GAIN * 32000.0)) < 1.0, d
+        STEPS.append((t0 + 20.0, -5000.0))
+        assert abs(phc_disp_ns(t0 + 15.0) - d) < 1e-6 and abs(phc_disp_ns(t0 + 25.0) - (d - 5000.0)) < 1.0
+        f = _disp_fields(t0 + 25.0); assert f["cmd_boot"] == REGIME["boot"] and abs(f["cmd_disp_ns"] - (d - 5000.0)) < 1.0, f
+        assert _disp_fields(None) == {}
+        src = open(__file__).read().split("\ndef _selftest")[0]
+        assert src.count("**_disp_fields(") == 2, "both capture-forwarding paths must carry cmd_disp_ns"
+    finally:
+        CMD.clear(); CMD.extend(_cmd); STEPS.clear(); STEPS.extend(_st)
+    print("  PD. phc_disp_ns: a slew integral and a later step both counted, forwarded with every capture (both paths) as "
+          "cmd_disp_ns + cmd_boot   PASS")
+
+
 def _selftest_shape_gate():
     """SG. EXTINT pulse-shape gate (Caleb, 2026-11-02): our 50 %-duty pulse passes at EITHER sign, glitched seconds go to the
     glitch path, a SLEWED honest sample passes at BOTH signs once the commanded-rate stretch is applied to the magnitude,
@@ -5292,6 +5336,7 @@ def _selftest():
     _selftest_spool_sweep()
     _selftest_ram_gate()
     _selftest_shared_deques()
+    _selftest_phc_disp()
     _selftest_kept_cap()
     _selftest_disk_off_timing_path()
     _selftest_retention_off_lock()
