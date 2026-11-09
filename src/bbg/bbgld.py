@@ -1530,12 +1530,14 @@ def drain_stderr(name, proc):
             log(f"radio {name}: raw stderr drain fault {type(e2).__name__}: {e2} -- THE WORKER CAN NOW FREEZE ON A FULL PIPE")
 
 
-def _disp_fields(t_start):
-    """cmd_disp_ns / cmd_boot for a capture starting at t_start (phc_disp_ns), or nothing if unknown.  Defined before the
-    function it calls; resolved at call time."""
+def _disp_fields(t_start, t_end=None):
+    """cmd_disp_ns / cmd_boot for a capture starting at t_start (phc_disp_ns), and `slewed` if bbgld moved the PHC by a
+    slew or step anywhere in [t_start, t_end] (default: now, when the capture is forwarded).  Nothing if unknown."""
     try:
         if t_start is None: return {}
-        return {"cmd_disp_ns": round(float(phc_disp_ns(float(t_start))), 1), "cmd_boot": REGIME["boot"]}
+        t1 = time.time() if t_end is None else float(t_end)
+        return {"cmd_disp_ns": round(float(phc_disp_ns(float(t_start))), 1), "cmd_boot": REGIME["boot"],
+                "slewed": bool(slewed_between(float(t_start), t1))}
     except Exception:
         return {}
 
@@ -2719,7 +2721,25 @@ def phc_disp_ns(t):
     across sessions can add what bbgld moved the clock by between them (2026-11-08 MadHat: a +34 us re-acquire slew
     landed between two 240 s pn511 sessions and the unwrap took the branch 2 x 15,625 ns off).  Only differences within
     one bbgld process (cmd_boot) mean anything."""
-    return _cmd_displacement(t) + sum(ns for ts, ns in tuple(STEPS) if ts <= t)
+    last = None
+    for e in tuple(STEPS):                              # (t, ns, cumulative): survives truncation (Caleb's nit)
+        if e[0] <= t: last = e
+        else: break
+    return _cmd_displacement(t) + (last[2] if last else 0.0)
+
+
+def slewed_between(t0, t1):
+    """True if bbgld commanded a slew (nonzero offset) or applied a step anywhere in [t0, t1]: a session inside that window
+    measured eps and its A->U bridge on a comb running ppm off, so its y is corrupt (Caleb, 2026-11-08)."""
+    if t0 is None or t1 is None: return False
+    cmd = tuple(CMD); last = None
+    for e in cmd:
+        if e[0] <= t0: last = e
+        elif e[0] <= t1:
+            if e[1]: return True
+        else: break
+    if last is not None and last[1]: return True
+    return any(t0 <= e[0] <= t1 for e in tuple(STEPS))
 
 
 def _cmd_rate(t):
@@ -2957,7 +2977,7 @@ def do_step(steering, ph_ns, now):
     t0 = time.time()
     SHADOWS.clear("PHC stepped")
     steering.phc.step_ns(-float(ph_ns))
-    STEPS.append((t0, -float(ph_ns))); del STEPS[:-1000]                   # (PHC - GNSS) moves by -ph: for phc_disp_ns
+    STEPS.append((t0, -float(ph_ns), (STEPS[-1][2] if STEPS else 0.0) - float(ph_ns))); del STEPS[:-1000]   # (PHC - GNSS) moves by -ph
     est, err = None, None
     try:
         est = ESTABLISH[0]()
@@ -5261,10 +5281,13 @@ def _selftest_phc_disp():
         CMD.clear(); STEPS.clear(); t0 = 1.0e9
         _cmd_record(t0, 16000.0); _cmd_record(t0 + 2.0, 0.0)
         d = phc_disp_ns(t0 + 10.0); assert abs(d - (-PLANT_GAIN * 32000.0)) < 1.0, d
-        STEPS.append((t0 + 20.0, -5000.0))
+        STEPS.append((t0 + 20.0, -5000.0, -5000.0))
         assert abs(phc_disp_ns(t0 + 15.0) - d) < 1e-6 and abs(phc_disp_ns(t0 + 25.0) - (d - 5000.0)) < 1.0
         f = _disp_fields(t0 + 25.0); assert f["cmd_boot"] == REGIME["boot"] and abs(f["cmd_disp_ns"] - (d - 5000.0)) < 1.0, f
         assert _disp_fields(None) == {}
+        assert slewed_between(t0 - 5.0, t0 + 1.0) and slewed_between(t0 + 1.0, t0 + 1.5) and not slewed_between(t0 + 3.0, t0 + 10.0)
+        assert slewed_between(t0 + 19.0, t0 + 21.0) and f["slewed"] is False                    # a step inside; none at +25 s..now
+        del STEPS[:]; STEPS.append((t0 + 50.0, -1.0, -5001.0)); assert abs(phc_disp_ns(t0 + 60.0) - (d - 5001.0)) < 1.0   # truncation-proof
         src = open(__file__).read().split("\ndef _selftest")[0]
         assert src.count("**_disp_fields(") == 2, "both capture-forwarding paths must carry cmd_disp_ns"
     finally:

@@ -335,6 +335,15 @@ def cmd_delta_s(uw, U):
     return -(float(d) - float(prev[1])) * 1e-9
 
 
+def new_unwrap_epoch(uw, U):
+    """True when this capture comes from a NEW bbgld process (cmd_boot changed) whose own commanded PHC move before it is
+    nonzero.  Across a restart cmd_delta_s is 0 by construction (the accumulator restarts), so a startup slew or step would
+    be unmodelled.  A restart with no move carries the integer (nothing commands the PHC while bbgld is down; bbgld is
+    its only writer).  Residual gap, documented: a move by the OLD process after its last capture."""
+    prev = uw.get("cmd"); d = U.get("cmd_disp_ns"); b = U.get("cmd_boot")
+    return prev is not None and b is not None and d is not None and prev[0] != b and abs(float(d)) > 100.0
+
+
 def unwrap_next(prev_unwrapped, y_new, dt=None, rate=None, cmd=0.0):
     """Continue an unwrapped series with a new value known mod HALF: choose the branch nearest the PREDICTED value,
     prev + rate*dt (rate in s/s).  Without a rate, nearest the previous value (the pre-2026-10-11 rule).
@@ -506,6 +515,12 @@ class Arm:
         hf = [s for s in segs if not str(s.get("label", "")).startswith("ch") and s["fc_hz"] < EPOCH_MAX_HZ]
         at = [s for s in segs if str(s.get("label", "")).startswith("ch")]
         if len(hf) < 1 or not at: return [("health", {"key": "pn511:session", "ok": False, "summary": "session lacks an epoch segment (< 62.5 MHz) or an ATSC segment"})]
+        if any(sg.get("slewed") for sg in segs):
+            # bbgld slewed or stepped the PHC during this session (Caleb, 2026-11-08): eps and the A->U bridge were measured on a
+            # comb running ppm off, so y is corrupt.  Touch NO state (prev, steps, eps history) and report nothing; the next
+            # session's prediction carries the move through cmd_disp_ns.
+            return [("health", {"key": "pn511:slewed", "ok": True, "max_age_s": 900,
+                                "summary": "session skipped: bbgld slewed or stepped the PHC during it (state untouched)"})]
         A = hf[0]; xA = u8(A["iq"]); fs = float(A["rate_hz"])
         tauA, eps, nl = comb_epoch(xA, fs, A["fc_hz"]); del xA                # free before the ATSC segments (memory fix)
         if tauA is None: return [("health", {"key": "pn511:epoch", "ok": False, "summary": f"HF comb epoch failed ({nl} lines)"})]
@@ -611,6 +626,13 @@ class Arm:
             dt = None if (prev is None or uw["t"] is None) else th0 - uw["t"]
             r_uw, r_src = unwrap_rate(uw["steps"], self.st.get("rate_ppb", {}).get(arm))
             dcmd = cmd_delta_s(uw, U)
+            if new_unwrap_epoch(uw, U):
+                # a NEW bbgld process that has already moved the PHC before this capture: that move is unmodelled here, so the
+                # integer is not carried across it -- a new unwrap epoch, flagged (Caleb's restart question, 2026-11-08)
+                prev = None; uw["steps"] = []; uw["epoch"] = int(uw.get("epoch", 0)) + 1
+                msgs.append(("health", {"key": f"pn511:unwrap-epoch:ch{ch}", "ok": True, "max_age_s": 3600,
+                                        "summary": f"ch{ch}: new unwrap epoch {uw['epoch']} (bbgld restarted and moved the PHC "
+                                                   f"{float(U['cmd_disp_ns']):+.0f} ns before its first capture)"}))
             yu = unwrap_next(prev, ym, dt, r_uw, dcmd); self.st.setdefault("unwrapped", {})[arm] = yu
             reg = A.get("phc_regime")
             # a step teaches the rate only if it is short and inside one PHC regime (a slew or step moves the PHC phase,
@@ -891,8 +913,21 @@ def _selftest():
     assert abs(good[-1]) < 1e-6 and max(abs(x) for x in good[-4:]) < 1e-6, [round(x * 1e9) for x in good]
     assert abs(abs(bad[-1]) - 2 * HALF) < 1e-6, [round(x * 1e9) for x in bad]      # the fix is what removes the slip
     assert cmd_delta_s({"cmd": (7, 0.0)}, {"cmd_disp_ns": -34000.0, "cmd_boot": 8}) == 0.0   # a bbgld restart: no carry
+    with tempfile.TemporaryDirectory() as td2:
+        a2 = Arm(os.path.join(td2, "st.json")); before = json.dumps(a2.st, sort_keys=True, default=str)
+        segsS = [{"label": "ep0", "fc_hz": 30.048e6, "rate_hz": 2.048e6, "iq": os.path.join(td2, "x.iq"), "sample_index_since_session": 0,
+                  "t_session_start": 1.8e9, "session_id": "s", "slewed": True},
+                 {"label": "ch33", "fc_hz": 584e6, "rate_hz": 2.048e6, "iq": os.path.join(td2, "y.iq"),
+                  "sample_index_since_session": 4096000, "t_session_start": 1.8e9, "session_id": "s", "slewed": True}]
+        out = a2.process(segsS)
+        assert [m[1]["key"] for m in out] == ["pn511:slewed"], out                     # FIRES on 682974f: it opens the raw
+        assert json.dumps(a2.st, sort_keys=True, default=str) == before, "a slewed session must not touch unwrap state"
+    assert new_unwrap_epoch({"cmd": (7, 0.0)}, {"cmd_disp_ns": -30000.0, "cmd_boot": 8})
+    assert not new_unwrap_epoch({"cmd": (7, 0.0)}, {"cmd_disp_ns": 0.0, "cmd_boot": 8})            # restart, no move: carry
+    assert not new_unwrap_epoch({"cmd": (7, 0.0)}, {"cmd_disp_ns": -30000.0, "cmd_boot": 7})       # same process: dcmd handles it
     print(f"  SLEW: a +34 us re-acquire slew between two 240 s sessions -- unwrap back on the pre-event line to "
-          f"{abs(good[-1]) * 1e9:.0f} ns with cmd_disp_ns; {bad[-1] * 1e9:+.0f} ns (2 cells) without it; no carry across a restart   PASS")
+          f"{abs(good[-1]) * 1e9:.0f} ns with cmd_disp_ns; {bad[-1] * 1e9:+.0f} ns (2 cells) without it; no carry across a restart; "
+          f"a session bbgld slewed during is skipped with state untouched; a restart that moved the PHC opens a new unwrap epoch   PASS")
     print("selftest OK -- fold finds a field sync the per-field gate cannot see (to <0.5 sample) and refuses pure noise; comb epoch recovered to <2 ns at two delays (convention pinned), exact field grid gives zero scatter, unwrap follows drift across the cell")
 
 
