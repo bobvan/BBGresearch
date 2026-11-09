@@ -160,6 +160,8 @@ def sdp0_edge(x, fs, eps, B=2, half_w=300):
     step into one half-height step per second -- the split then picks one of them, so a wrong fold shows in the contrast
     at least as surely as in the position.
     ABSENCE IS LOUD: a profile with no significant step (step_t < STEP_T_MIN) returns rise None, never a fitted noise edge.
+    TWO GATES, NOT ONE: step_t >= STEP_T_MIN is DETECTION only.  LOCATION is sigma = sqrt(26)*var/delta^2 (change-point theory,
+    Monte-Carlo-checked); at step_t ~8 about 45 % of edges land > 4 bins out, so a consumer that needs the cell gates on sigma.
     ⚠ THE OBSERVABLE IS BENCH-ERA (Hardy, via the lead, 2026-11-09).  The level step exists because SDP0's state loads the
     I210-T1's resistive combiner (GLOSSARY delta, two-state).  Rev A specifies the comb level INDEPENDENT of PPS state to
     <= 0.01 dB (delta <= 20 ps), so on the HAT this step vanishes, and this function will then return rise None with a
