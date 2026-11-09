@@ -49,7 +49,11 @@ One observation per tie interval (default 30 s) per continuous station:
   edges) repeat at exactly half a PHC second and land ON a comb edge, so they identify which comb edge is the second to
   ±1 sample [M, NewHat]. That is the observable rev A needs; MadHat's margin (26–29 dB, with comb edges and interference
   near) is thinner and unmeasured. Caleb's fold fix reports rise = −1 (absent) rather than the epoch-start sample until the
-  impulse observable lands. Likely cause:
+  impulse observable lands. **Settled 2026-11-09 [M] (pn511c replay, 11-08 21:00–04:04Z, 81 ties per host):** sdp0_rise_sample
+  sits at the fold's first bin (contobs_tie adds +200 samples; MadHat modes 200–224, NewHat 220), i.e. the EPOCH START, not
+  the PPS. So tie5's rise never located the PHC second, the "1.7 µs scatter" measured something else, and **no tie so far
+  has placed an absolute cell**. Continuous chaining within a block is unaffected. On NewHat two kept epochs, the PPS impulses
+  sit within ±0.5 µs of comb phase 0 (Caleb [M]), so the impulse observable is the anchor that will. Likely cause:
   the envelope is folded on NOMINAL 1 s in dongle samples, ignoring eps (~−3 ppm, ~6 samples/s of smear), with a boxcar
   and a median threshold. Two conditions (Caleb): the transition must be detectable on THAT chain at the tie tune (a
   property of the injector and combiner, not a law: NewHat's even family was flat in n), so measure its contrast in dB on
