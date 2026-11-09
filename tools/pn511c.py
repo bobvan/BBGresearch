@@ -8,9 +8,10 @@ spread between the ties) and appends one row per 30 s interval to a CSV.  Reads 
 bbgld state.  Bounded: it never loads a whole-day file -- chunks/fields are read from byte offsets, pilot500.c64 by slice.
 
 WHAT IS NOT tt6 (each flagged in the output):
-  * nu (PHC-minus-carrier rate) is CAUSAL: tt6's median-|closure| grid over the closures seen so far, searched only within
-    +-NU_WIN of the prior median(eps_pilot - eps_tie) (tt6 CHECK 2: that difference is -nu to ~3 ppb), so a few closures
-    cannot alias; `nu_provisional` until NU_MIN closures.
+  * nu (PHC-minus-carrier rate) is CAUSAL: tt6's median-|closure| grid, NARROW (+-10 ppb around the last accepted nu) only
+    while bbgld is LOCKED (its EXTINT log's exec_mode at the tie) and the tie-local prior (pilot end-slope minus eps_tie; tt6
+    CHECK 2) agrees with it to 5 ppb; else WIDE (+-100 ppb around the prior) with the closure history reset (nu_window).
+  * pairs are mapped ONE TIE LATE so a drop reported anywhere from tie a through the next tie invalidates the pair.
   * the ABSOLUTE CELL.  tt6 anchors each chain block to host time (to ~ms; "the cell is arbitrary per block").  Here a
     pluggable ANCHOR gives the PHC time of each tie from the SDP0 1 s transition; the block's first tie is placed in the cell
     nearest the anchor and every later tie's anchor residual is checked against the block's first (a whole-cell chain slip,
@@ -41,9 +42,15 @@ from contobs import pilot_phase, DEC as C_DEC, DEC2 as C_DEC2
 
 P = tc.P; TF = tc.TF
 TF_EXACT = Fraction(313 * 832 * 286, 4500000 * 684)                 # = 313*832/RS exactly, RS = 4.5e6*684/286
-INTERVAL_S = 30.0; NU_WIN = 10e-9; NU_MIN = 6; MARGIN_S = 3.9e-6; JUMP = P / 4
-COLS = ["t_mid_unix", "host", "station", "z_ns", "sigma_ns", "n_fields", "n_hop_segment", "tie_a_iref", "tie_b_iref", "chain_block", "nu_ppb",
-        "nu_provisional", "closure_ns", "anchor_src", "cell_claim", "cell_resid_ns", "cell_jump", "cell_margin_low", "resolving",
+INTERVAL_S = 30.0; NU_WIN = 10e-9; NU_WIN_WIDE = 100e-9; NU_DEPART = 5e-9; NU_MIN = 6; NU_HIST = 50; MARGIN_S = 3.9e-6; JUMP = P / 4
+DROP_FWD = True                       # drop rule through the NEXT tie (mutant: False = only up to the stretch start)
+HOP_K = 30.0; HOP_HIST = 12           # path-hop gate: HOP_K x this site's running MAD-sd of field-vs-running-median (Survey 11-09).
+# K from the 11-08 replay's drop-vs-K curve [M]: FoB0 (MadHat) carries a real 100-300 ns echo population (13.9 % beyond 10x,
+# 1.41 % beyond 30x, 0 beyond 40x; Survey's FoB0 ch33 echo episodes -- the echo metric's business, not this gate's); FoB1
+# (NewHat) 0.46 % beyond 20x, 0.16 % beyond 30x.  30x is the smallest multiple that leaves FoB0's echo population nearly whole
+# and still catches FoB1's 1.031 us second path (33x its 31 ns scale).  5x cut 17 % / 14 %.
+COLS = ["t_mid_unix", "host", "station", "z_ns", "sigma_ns", "n_fields", "n_hop_segment", "hop_k", "hop_scale_ns", "hop_frac_segment", "tie_a_iref", "tie_b_iref", "chain_block", "nu_ppb",
+        "nu_provisional", "nu_window", "exec_mode", "closure_ns", "anchor_src", "cell_claim", "cell_resid_ns", "cell_jump", "cell_margin_low", "resolving",
         "eps_tie_ppm", "fsb_pred_hz", "fsb_state", "segment"]
 
 
@@ -147,13 +154,14 @@ def pilot_slice(d, rows, chunk):
 
 # ---------------------------------------------------------------- the reducer
 class Reducer:
-    def __init__(self, host, seg_dir, out, state=None):
+    def __init__(self, host, seg_dir, out, state=None, extint=None):
         self.host = host; self.d = seg_dir.rstrip("/") + "/"; self.out = out; self.state_path = state
         self.m = json.load(open(self.d + "meta.json")); self.FS = self.m["FS"]; self.CH = self.m["CHUNK"]
         self.station = f"ch{self.m.get('chan', '?')}"
         self.off = {"chunks": 0, "fields": 0, "events": 0, "ties": 0}
         self.C = []; self.F = []; self.trans_hi = []; self.drops = set(); self.ties = []
         self.closures = []; self.T = {}; self.block = 0; self.ref = {}; self.zlast = {}; self.prev_tie = None
+        self.mode = ModeSource(extint); self.nu_acc = None; self.pend = None; self.hops = []
 
     def start_at_latest_tie(self):
         """Fresh start mid-segment: begin at the newest tie (bounded; nothing before it is read)."""
@@ -183,15 +191,23 @@ class Reducer:
             c, self.off["chunks"] = read_lines_until(self.d + "chunks.jsonl", self.off["chunks"], "n0", lim); self.C += c
             f, self.off["fields"] = read_lines_until(self.d + "fields.jsonl", self.off["fields"], "g", lim); self.F += f
             self.ties.append(tie)
-            if self.prev_tie is not None: n += self.process(self.prev_tie, tie)
+            # ONE TIE LATE (Survey 11-09): the pair (a, b) is mapped when the NEXT tie c arrives, so a drop REPORTED anywhere
+            # up to c (reports lag the loss) can still invalidate it
+            if self.pend is not None:
+                n += self.process(self.pend[0], self.pend[1], tie); self._trim(self.pend[1]["n0"])
+            self.pend = (self.prev_tie, tie) if self.prev_tie is not None else None
             self.prev_tie = tie
-            self._trim(tie["n0"])
         return n
+
+    def flush(self):
+        """End of a replay: map the last pending pair (no next tie: drops through end of data count)."""
+        n = self.process(self.pend[0], self.pend[1], None) if self.pend is not None else 0
+        self.pend = None; return n
 
     def _trim(self, n_keep):
         self.C = [r for r in self.C if r["n0"] >= n_keep - self.CH]
         self.F = [r for r in self.F if r["g"] >= n_keep - self.CH]
-        self.ties = self.ties[-4:]
+        self.ties = self.ties[-5:]
 
     def _ctx(self):
         C = self.C; n0 = np.array([r["n0"] for r in C]); th = np.array([r["t"] for r in C]) - tc.T_REF
@@ -207,15 +223,31 @@ class Reducer:
                     PL=PL, n0=n0, th=th, R=R, drops=self.drops, g=g, far=far, rel=rel, ties=ties,
                     ti=np.array([x["iref"] for x in ties]), h=self.host, mode=mode), bad
 
-    def nu_now(self, prior):
-        """Causal nu: tt6's median-|closure| grid over the closures so far, within +-NU_WIN of the prior."""
+    def nu_now(self, prior, closure, mode):
+        """Causal nu (Survey 11-09): NARROW (+-NU_WIN around the last accepted nu, over the closures since the last reset)
+        only while bbgld is LOCKED and the tie-local prior agrees with the last accepted nu to NU_DEPART; otherwise WIDE
+        (+-NU_WIN_WIDE around the prior) with the closure history RESET to this one -- a PHC frequency move (11-08: ~50 ppb
+        in HOLDOVER) makes the old closures describe a different nu.  Returns (nu, provisional, window label)."""
+        why = ("first" if self.nu_acc is None else "mode " + mode if mode != "LOCKED"
+               else "departure %+.1f ppb" % ((prior - self.nu_acc) * 1e9) if abs(prior - self.nu_acc) > NU_DEPART else None)
+        if why is not None:
+            self.closures = [closure]; c0, win = prior, NU_WIN_WIDE
+        else:
+            self.closures = (self.closures + [closure])[-NU_HIST:]; c0, win = self.nu_acc, NU_WIN
         D = np.array([c[0] for c in self.closures]); L = np.array([c[1] for c in self.closures])
-        grid = np.arange(prior - NU_WIN, prior + NU_WIN, 0.002e-9)
+        grid = np.arange(c0 - win, c0 + win, 0.002e-9)
         cost = np.array([np.median(np.abs(tc.wrap(D - v * L))) for v in grid])
-        return float(grid[np.argmin(cost)]), len(D) < NU_MIN
+        if why is None:
+            self.nu_acc = float(grid[np.argmin(cost)])
+        else:
+            # WIDE with a reset history: nu is known only mod P/L (52 ppb at L = 300 s), so +-100 ppb holds ~4 equally good
+            # aliases.  Take the near-minimum (within 1 ns of the best cost) NEAREST THE PRIOR (sd 2-3 ppb << 26 ppb half-spacing)
+            ok = cost <= cost.min() + 1e-9
+            self.nu_acc = float(grid[ok][np.argmin(np.abs(grid[ok] - prior))])
+        return self.nu_acc, len(D) < NU_MIN, ("wide: " + why) if why else "narrow"
 
-    def process(self, ta, tb):
-        """Map the UHF stretch between ties ta and tb, chain, anchor, write rows."""
+    def process(self, ta, tb, tnext=None):
+        """Map the UHF stretch between ties ta and tb (tnext = the following tie, or None at the end), chain, anchor, write rows."""
         if not self.C: return 0
         ctx, bad = self._ctx()
         if ta in bad or tb in bad: self.T.pop(tb["iref"], None); return 0
@@ -226,16 +258,22 @@ class Reducer:
                 rec = tc.map_segment(ctx, a, b); break
         if rec is None or not (rec["a"] and rec["b"]) or rec["a"]["iref"] != ta["iref"] or rec["b"]["iref"] != tb["iref"]:
             return 0
-        # NOT tt6 (flagged): a drop REPORTED between tie a's iref and this stretch's start breaks the sample count under tie a's
-        # y, and a whole-cell loss there passes the wrapped closure.  tt6's drop_after rule only looks AFTER a segment.
-        if any(ta["iref"] <= dn <= rec["lo"] for dn in self.drops):
-            print(f"   {self.host}: drop reported between tie {ta['iref']} and the stretch at {rec['lo']:.0f} -- chain broken", flush=True)
+        # DROP RULE BOTH WAYS (Survey 11-09; NOT tt6, which only looks up to 60 s after a segment): a drop REPORTED anywhere from
+        # tie a through the NEXT tie invalidates this pair (a loss before tie b's iref may be reported after it; reports lag),
+        # and the chain breaks.  A whole-cell loss passes the wrapped closure, so nothing else would catch it.
+        hi_ = (tnext["iref"] if tnext is not None else float("inf")) if DROP_FWD else rec["lo"]
+        if any(ta["iref"] <= dn <= hi_ for dn in self.drops):
+            print(f"   {self.host}: drop reported between tie {ta['iref']} and the next tie -- pair invalidated, chain broken", flush=True)
             self.T.pop(tb["iref"], None); self.T.pop(ta["iref"], None); return 0
         # prior: the PILOT slope fitted at each end (tt6's fa, fb) minus that end's tie eps -- tie-local, so dongle wander
         # inside the stretch cannot bias it (tt6 CHECK 2: eps_tie - eps_pilot = -nu to ~3 ppb sd)
-        pa, pb = rec["eps_pilot_ends"]; prior = 0.5 * ((pa - rec["a"]["eps_tie"]) + (pb - rec["b"]["eps_tie"]))
-        self.closures.append((rec["b"]["tau"] - rec["a"]["tau"] - (rec["b"]["y"] - rec["a"]["y"]), rec["b"]["s"] - rec["a"]["s"]))
-        nu, prov = self.nu_now(prior)
+        pa, pb = rec["eps_pilot_ends"]; qa, qb = pa - rec["a"]["eps_tie"], pb - rec["b"]["eps_tie"]
+        # the two ends agree -> their mean; they DISAGREE by > NU_DEPART -> nu changed inside the pair (the a-end tie may straddle
+        # it, as 11-08's HOLDOVER move would), so take the b-end, which describes the stretch's later state [D, a choice]
+        prior = 0.5 * (qa + qb) if abs(qa - qb) <= NU_DEPART else qb
+        closure = (rec["b"]["tau"] - rec["a"]["tau"] - (rec["b"]["y"] - rec["a"]["y"]), rec["b"]["s"] - rec["a"]["s"])
+        mode = self.mode.at(float(np.interp(tb["iref"], ctx["n0"], ctx["th"])) + tc.T_REF)
+        nu, prov, nuwin = self.nu_now(prior, closure, mode)
         A = {k: anchor_of(t, ctx) for k, t in (("a", ta), ("b", tb))}
         # ONLY A VALIDATED ANCHOR ACTS (places a new block's cell, breaks the chain on a jump).  An unvalidated one (today's
         # sdp0_rise_sample) is REPORTED only: the 11-08 replay put it at the epoch start (retune transient), +-0.5 s off.
@@ -266,7 +304,12 @@ class Reducer:
         o = np.argsort(sec, kind="stable"); su = np.unique(sec)
         for k_, v_ in zip(su, np.split(zf[o], np.where(np.diff(sec[o]))[0] + 1)): m1[k_] = np.median(v_)
         base_ = np.array([np.nanmedian(m1[max(0, i - 30):i + 31]) for i in range(ns_)])
-        keepf = np.abs(zf - base_[sec]) < 500e-9; nhop = int((~keepf).sum())
+        dev = zf - base_[sec]
+        # PER-SITE gate (Survey 11-09; CLAUDE.md: gate on a multiple of the run's own median, never a borrowed constant): HOP_K x
+        # this site's running MAD-sd (median over the last HOP_HIST segments' MAD-sd), not tt6's two-site 500 ns
+        self.hops = (self.hops + [1.4826 * float(np.median(np.abs(dev)))])[-HOP_HIST:]
+        hop_scale = float(np.median(self.hops)); keepf = np.abs(dev) < HOP_K * hop_scale; nhop = int((~keepf).sum())
+        hop_frac = nhop / max(1, keepf.size)
         zf = zf[keepf]; th = th[keepf]
         bins = np.floor((th + tc.T_REF) / INTERVAL_S).astype(np.int64)
         src = A["b"][2] if A["b"] is not None else "none"; validated = V["a"] and V["b"]
@@ -280,8 +323,9 @@ class Reducer:
             rows.append({"t_mid_unix": f"{(bn + 0.5) * INTERVAL_S:.1f}", "host": self.host, "station": self.station,
                          # a cell_jump segment keeps its row (the record) but NOT its z: that z is wrong by whole cells
                          "z_ns": "" if jump else f"{np.mean(zf[q]) * 1e9:.3f}", "sigma_ns": "" if jump else f"{np.std(zf[q]) / np.sqrt(nq) * 1e9:.3f}", "n_fields": nq, "n_hop_segment": nhop,
+                         "hop_k": HOP_K, "hop_scale_ns": f"{hop_scale * 1e9:.1f}", "hop_frac_segment": f"{hop_frac:.4f}",
                          "tie_a_iref": ta["iref"], "tie_b_iref": tb["iref"], "chain_block": self.block, "nu_ppb": f"{nu * 1e9:.3f}",
-                         "nu_provisional": int(prov), "closure_ns": f"{w * 1e9:.3f}", "anchor_src": src, "cell_claim": int(claim),
+                         "nu_provisional": int(prov), "nu_window": nuwin, "exec_mode": mode, "closure_ns": f"{w * 1e9:.3f}", "anchor_src": src, "cell_claim": int(claim),
                          "cell_resid_ns": "" if resid is None else f"{resid * 1e9:.1f}", "cell_jump": int(jump),
                          "cell_margin_low": int(margin_low),
                          "resolving": int(claim and validated and not margin_low and fs_state != "slowbeat"),
@@ -295,6 +339,36 @@ class Reducer:
         return len(rows)
 
 
+class ModeSource:
+    """bbgld's executive mode at a past instant, causally, from its EXTINT log (t_unix col 0, exec_mode col 7).  Follows the
+    newest extint-*.csv in a directory, or one fixed file (replay).  Unknown -> "UNKNOWN", which the nu rule treats as not
+    LOCKED (wide)."""
+    def __init__(self, path=None):
+        self.path = path; self.file = None; self.off = 0; self.last = (None, "UNKNOWN")
+    def _target(self):
+        if not self.path: return None
+        if os.path.isdir(self.path):
+            c = sorted(glob.glob(os.path.join(self.path, "extint-*.csv")))
+            return c[-1] if c else None
+        return self.path
+    def at(self, t):
+        f = self._target()
+        if f is None: return "UNKNOWN"
+        if f != self.file: self.file = f; self.off = 0
+        with open(f, "rb") as fh:
+            fh.seek(self.off)
+            while True:
+                p = fh.tell(); l = fh.readline()
+                if not l or not l.endswith(b"\n"): self.off = p; break
+                if l.startswith(b"#"): continue
+                a = l.split(b",")
+                try: tt = float(a[0]); md = a[7].decode().strip()
+                except (ValueError, IndexError): continue
+                if tt > t: self.off = p; break
+                self.last = (tt, md)
+        return self.last[1] if self.last[0] is not None and t - self.last[0] < 30 else "UNKNOWN"
+
+
 def newest_segment(base, host):
     c = sorted(glob.glob(os.path.join(os.path.expanduser(base), f"{host}-*-ch*-*")), key=os.path.getmtime)
     return c[-1] if c else None
@@ -306,6 +380,7 @@ def main():
     ap.add_argument("--out", default="/var/lib/bbgld/pn511c-obs.csv"); ap.add_argument("--seg")
     ap.add_argument("--from-start", action="store_true", help="replay a whole segment (offline), not from its newest tie")
     ap.add_argument("--once", action="store_true"); ap.add_argument("--poll-s", type=float, default=10.0)
+    ap.add_argument("--extint", default="/var/lib/bbgld", help="bbgld's EXTINT log dir (newest extint-*.csv) or one file: exec_mode for the nu window")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
     if a.selftest: return selftest()
@@ -313,11 +388,12 @@ def main():
     while True:
         seg = a.seg or newest_segment(a.base, a.host)
         if seg and seg != cur:                                    # a rollover: new segment, new chain
-            r = Reducer(a.host, seg, a.out)
+            r = Reducer(a.host, seg, a.out, extint=a.extint)
             if not a.from_start: r.start_at_latest_tie()
             else: r._events([])
             cur = seg; print(f"pn511c: following {os.path.basename(seg)}", flush=True)
         n = r.poll() if r else 0
+        if a.once and r: n += r.flush()
         if n: print(f"pn511c: {n} rows", flush=True)
         if a.once: return
         time.sleep(a.poll_s)
@@ -325,7 +401,7 @@ def main():
 
 # ---------------------------------------------------------------- selftest: a synthetic contobs segment with known truth
 def _synth(d, ed0=0.10e-6, ed1=0.15e-6, nu=48.8e-9, p0=0.123456e-3, nuhf=4, nepochs=4, uhf_s=60.0, drop=None, slip32=None,
-           rise_off_samp=0, host_off=0.0, edge=True):
+           rise_off_samp=0, host_off=0.0, edge=True, nu_step=None, modes=None, hop_frac=0.0):
     """Write a contobs-format segment.  Dongle carrier-time c(n') = s' / (1 + ed(s')), ed drifting ed0 -> ed0+ed1 (so the
     pilot carry matters); PHC = c (1 + nu) + p0; fields at PHC k*TF + phi0 (so the truth z is constant).  Retunes lose 2 samples each (counted).
     drop=(n_at, nsamp, reported); slip32=n_at (lose 32 samples unreported).  Returns the truth function PHC(n')."""
@@ -361,7 +437,13 @@ def _synth(d, ed0=0.10e-6, ed1=0.15e-6, nu=48.8e-9, p0=0.123456e-3, nuhf=4, nepo
     edg = ed0 + ed1 * sum(np.exp(-((G / FS - tm) / 5.0) ** 2) for tm in mids)
     cg = np.r_[0.0, np.cumsum(1.0 / (FS * (1 + edg[:-1])) * 1024.0)]
     cfun = lambda s: np.interp(s, G, cg)
-    phc = lambda n: cfun(sp(n)) * (1 + nu) + p0
+    if nu_step is None:
+        phc = lambda n: cfun(sp(n)) * (1 + nu) + p0
+        nu_at = lambda c: nu
+    else:   # a PHC frequency step of dnu at carrier time c_at (put it at a tie, so each stretch has one nu)
+        c_at, dnu = nu_step
+        phc = lambda n: (lambda c: c * (1 + nu) + p0 + dnu * np.maximum(0.0, c - c_at))(cfun(sp(n)))
+        nu_at = lambda c: nu + (dnu if c > c_at else 0.0)
     nom = 584309440.559
     # chunks + pilot
     rows = []; pil = []; n_ = 0; i = 0
@@ -378,7 +460,7 @@ def _synth(d, ed0=0.10e-6, ed1=0.15e-6, nu=48.8e-9, p0=0.123456e-3, nuhf=4, nepo
         for r in rows: f.write(json.dumps(r) + "\n")
     with open(d + "/events.jsonl", "w") as f:
         for at in trans: f.write(json.dumps({"ev": "transition", "to": "x", "lo": at - CH, "hi": at}) + "\n")
-        if drop and drop[2]: f.write(json.dumps({"ev": "drop", "n0": int(drop[0] // CH * CH)}) + "\n")
+        if drop and drop[2]: f.write(json.dumps({"ev": "drop", "n0": int((drop[3] if len(drop) > 3 else drop[0]) // CH * CH)}) + "\n")
     # fields: carrier times k*TF + phi0 -> recorded index by inverting sp(c^-1); UHF only
     rng = np.random.default_rng(1); F = []
     n_ = 0
@@ -388,7 +470,12 @@ def _synth(d, ed0=0.10e-6, ed1=0.15e-6, nu=48.8e-9, p0=0.123456e-3, nuhf=4, nepo
             nn = np.arange(lo, hi, 64.0); cc = phc(nn)                    # fields at fixed PHC phase: truth constant per interval
             ks = np.arange(np.ceil(cc[0] / TF), np.floor(cc[-1] / TF)); g = np.interp(ks * TF + 0.37e-3, cc, nn)
             g = g + rng.normal(0, 0.001, g.size)                   # 0.5 ns per field: keeps the gate MAD > 0, far under 1 ns
-            for x in g: F.append({"g": float(x), "s": 20.0, "j0": int(x)})
+            hop = np.zeros(g.size, bool)
+            if hop_frac:   # an EPISODIC second path at +1.031 us: one burst of hop_frac of the stretch, long enough (~1 s+) to drag
+                           # tt6's 41-field running median with it (as the real FoB1 hops evidently do), mid-stretch
+                nb_ = int(hop_frac * g.size); i0 = g.size // 2; hop[i0:i0 + nb_] = True
+                g = g + np.where(hop, 1.031e-6 * FS, 0.0)
+            for x, hp in zip(g, hop): F.append({"g": float(x), "s": 20.0, "j0": int(x), **({"hop": 1} if hp else {})})
         n_ += n * CH
     with open(d + "/fields.jsonl", "w") as f:
         for r in F: f.write(json.dumps(r) + "\n")
@@ -399,26 +486,32 @@ def _synth(d, ed0=0.10e-6, ed1=0.15e-6, nu=48.8e-9, p0=0.123456e-3, nuhf=4, nepo
             iref = n_ + n * CH // 2; s_ = sp(iref); tphc = phc(iref)
             sec = np.floor(tphc + (T0 % 1)); n_r = np.interp(sec - (T0 % 1), phc(np.arange(n_ - 3 * FS, n_ + 3 * FS, 16.0)), np.arange(n_ - 3 * FS, n_ + 3 * FS, 16.0))
             T.append({"n0": n_, "nch": n, "iref": int(iref), "tau_ns": float((tphc % P) * 1e9), "rms_rad": 0.01, "chunk_dev_ns": [0, 0, 0, 0],
-                      "eps_tie_ppm": float((1.0 / (FS * (cfun(s_ + 1e4) - cfun(s_ - 1e4)) / 2e4 * (1 + nu)) - 1) * 1e6), "snr_med_db": 50.0,
+                      "eps_tie_ppm": float((1.0 / (FS * (cfun(s_ + 1e4) - cfun(s_ - 1e4)) / 2e4 * (1 + nu_at(cfun(s_)))) - 1) * 1e6), "snr_med_db": 50.0,
                       "sdp0_rise_sample": int(round(n_r)) + rise_off_samp,
                       **({"sdp0_edge": {"sample": int(round(n_r)) + rise_off_samp, "sigma_s": 0.5 / FS, "validated": True}} if edge else {})})
         n_ += n * CH
     with open(d + "/ties.jsonl", "w") as f:
         for r in T: f.write(json.dumps(r) + "\n")
+    if modes is not None:   # a bbgld EXTINT log: t_unix,...,exec_mode (col 7), 1 Hz; modes(t_rel) -> mode string
+        with open(d + "/extint.csv", "w") as f:
+            f.write("# t_unix,phase_ns,accest_ns,ok,applied_ppb,innov_ns,innov_sigma_ns,exec_mode\n")
+            for k in range(int(tot / FS) + 10): f.write(f"{T0 + k:.3f},0,80,1,0,0,0,{modes(k)}\n")
     meta = {"FS": FS, "CHUNK": CH, "DEC": CO.DEC, "chan": 33, "pilot_nominal_hz": nom, "pilot_mix_hz": 0.0, "pilot_mix_nominal_hz": 0.0}
     json.dump(meta, open(d + "/meta.json", "w"))
     return phc, T0
 
 
 def _run(d, out):
-    r = Reducer("SynthHat", d, out); r._events([]); r.poll()
+    ext = d + "/extint.csv" if os.path.exists(d + "/extint.csv") else None
+    r = Reducer("SynthHat", d, out, extint=ext); r._events([]); r.poll(); r.flush()
     if not os.path.exists(out): return []
     return list(csv.DictReader(open(out)))
 
 
 def _truth_rows(d, phc, T0):
     """Truth per 30 s interval, same binning: mean of (PHC time of each kept-UHF field) folded like the reducer."""
-    F = [json.loads(l) for l in open(d + "/fields.jsonl")]; C = [json.loads(l) for l in open(d + "/chunks.jsonl")]
+    F = [json.loads(l) for l in open(d + "/fields.jsonl")]; F = [f for f in F if not f.get("hop")]   # truth: the direct path only
+    C = [json.loads(l) for l in open(d + "/chunks.jsonl")]
     g = np.array([f["g"] for f in F]); n0 = np.array([c["n0"] for c in C]); th = np.array([c["t"] for c in C])
     tp = phc(g) + (T0 - tc.T_REF)                                   # PHC time relative to T_REF
     return g, tp, np.interp(g, n0, th)
@@ -441,6 +534,15 @@ def _cases(base):
             if q.sum() < 20: continue
             e = float(r["z_ns"]) * 1e-9 - np.mean(zt[q]); err.append((e + TF / 2) % TF - TF / 2)
         return np.array(err) if err else np.array([np.inf])
+    def zerr_rel(d, phc, T0, rows):
+        """For runs with NO validated anchor (no cell claim): z is absolute only up to a whole number of cells per chain block
+        (tt6's host-time anchor), so remove the block's whole-cell offset -- a cell slip INSIDE a block still shows as k*P."""
+        e = zerr(d, phc, T0, rows); keep = [r for r in rows if r["z_ns"] != ""]
+        if e.size != len(keep): return np.array([np.inf])
+        blk = np.array([int(r["chain_block"]) for r in keep]); out_ = np.zeros(e.size)
+        for b in np.unique(blk):      # remove ONLY the block's whole-cell offset (the one thing a host-time anchor leaves arbitrary)
+            q = blk == b; out_[q] = e[q] - P * np.round(np.median(e[q]) / P)
+        return out_
     out = {}
     def a():   # known truth to < 1 ns, the dongle wandering mid-stretch (only the pilot carry recovers it)
         d, phc, T0, rows = case("a"); e = zerr(d, phc, T0, rows); out["a"] = (len(rows), float(np.abs(e).max() * 1e9))
@@ -485,7 +587,32 @@ def _cases(base):
                             and r["resolving"] == "0" and r["z_ns"] != "" for r in rows), [(r["anchor_src"], r["cell_jump"]) for r in rows]
         out["g"] = (len(rows), len({r["chain_block"] for r in rows}))
         assert out["g"][1] == 1, out["g"]
-    return dict(a=a, b=b, c=c, d=dd, e=e, f=f, g=gg), out
+    def h():   # a +60 ppb PHC frequency step at tie 3 (300 s stretches), bbgld LOCKED throughout: the prior departs from the
+               # last accepted nu, the window goes WIDE with the history reset, and no cell slips; a HOLDOVER log forces wide too
+        CHL = 1048576; per = int(round(300.0 * 2048000 / CHL))
+        t3 = (4 + per + 4 + per + 2) * CHL / 2048000.0
+        d, phc, T0, rows = case("h", uhf_s=300.0, nu_step=(t3, 60e-9), modes=lambda k: "LOCKED", edge=False)
+        x = zerr_rel(d, phc, T0, rows); out["h"] = (sorted({r["nu_window"] for r in rows}), float(np.abs(x).max() * 1e9))
+        assert any(r["nu_window"].startswith("wide: departure") for r in rows) and np.abs(x).max() < 1e-9, out["h"]
+        d, phc, T0, rows = case("h2", modes=lambda k: "HOLDOVER", edge=False)
+        assert rows and all(r["nu_window"] == "wide: mode HOLDOVER" or r["nu_window"] == "wide: first" for r in rows), {r["nu_window"] for r in rows}
+    def i():   # a 3-cell loss in the epoch just BEFORE tie 3's iref, REPORTED 62 s after the stretch ended (past tt6's 60 s rule,
+               # before tie 4): the pair (2, 3) must be invalidated by the forward drop rule
+        d, phc, T0, rows = case("i", drop=(243 * CH + 100, 96, True, 362 * CH), edge=False)
+        x = zerr_rel(d, phc, T0, rows); out["i"] = (sorted({int(r["chain_block"]) for r in rows}), float(np.abs(x).max() * 1e9))
+        t2 = str(json.loads(open(d + "/ties.jsonl").readlines()[1])["iref"])
+        assert np.abs(x).max() < 1e-9, out["i"]
+        # the rule's OWN observable: the pair (2, 3) is invalidated.  (Its z would still be right without the rule -- tt6's
+        # drop_after plus the segment split at the report kill the pair that would USE the bad tie -- so this rule is
+        # defence in depth, and its mutant fires on this assertion, not on a z error.)
+        assert not any(r["tie_a_iref"] == t2 for r in rows), "pair (2, 3) not invalidated"
+    def j():   # 2 % of fields on a second path at +1.031 us: the per-site gate (HOP_K x own running MAD) removes them
+        d, phc, T0, rows = case("j", hop_frac=0.02)
+        x = zerr(d, phc, T0, rows); fr = np.mean([float(r["hop_frac_segment"]) for r in rows])
+        out["j"] = (float(np.abs(x).max() * 1e9), fr, float(np.median([float(r["hop_scale_ns"]) for r in rows])))
+        frs = [float(r["hop_frac_segment"]) for r in rows]; out["j"] = (out["j"][0], float(np.max(frs)), out["j"][2])
+        assert np.abs(x).max() < 1e-9 and 0.01 < np.max(frs) < 0.05, out["j"]
+    return dict(a=a, b=b, c=c, d=dd, e=e, f=f, g=gg, h=h, i=i, j=j), out
 
 
 def selftest(mutants=True):
@@ -494,7 +621,7 @@ def selftest(mutants=True):
     g = globals()
     try:
         base = tempfile.mkdtemp(); C, out = _cases(base)
-        for k in "abcdefg": C[k]()
+        for k in "abcdefghij": C[k]()
         print(f"  (a) truth: {out['a'][0]} rows, max abs z err {out['a'][1]:.3f} ns (dongle wanders mid-stretch: pilot carry)   PASS")
         print(f"  (b) unreported 32-sample (1-cell) loss after a tie: {out['b'][0]} cell_jump row(s); other rows max err {out['b'][1]:.3f} ns   PASS")
         print(f"  (c) reported 3-cell drop: blocks {out['c'][0]}, max err {out['c'][1]:.3f} ns   PASS")
@@ -502,6 +629,9 @@ def selftest(mutants=True):
         print(f"  (e) rise +6/-6 samples, host +7.0071 ms: max err {out['e6']:.3f} / {out['e-6']:.3f} ns   PASS")
         print("  (f) rise = -1 -> anchor none, no cell claim, never resolving; f_sb states   PASS")
         print(f"  (g) unvalidated rise 0.4 s off: reported only -- {out['g'][0]} rows in {out['g'][1]} block, no cell claim, z kept   PASS")
+        print(f"  (h) +60 ppb PHC step at a tie, LOCKED: windows {out['h'][0]}, max err {out['h'][1]:.3f} ns; HOLDOVER log -> wide   PASS")
+        print(f"  (i) 3-cell loss before tie 3, reported 62 s after the stretch: blocks {out['i'][0]}, max err {out['i'][1]:.3f} ns   PASS")
+        print(f"  (j) 2 % second path at +1.031 us: gate {HOP_K:g} x MAD-sd ({out['j'][2]:.2f} ns), dropped {out['j'][1]*100:.2f} %, max err {out['j'][0]:.3f} ns   PASS")
         if mutants:
             # each rule removed in turn: its case must now FAIL
             M = {}
@@ -528,6 +658,14 @@ def selftest(mutants=True):
             run_mut("(c) drop reports AND anchor check removed", "c", both, unboth)
             run_mut("(d) slice not rebased to global", "d", lambda: g.__setitem__("pilot_slice", ps_norebase), lambda: g.__setitem__("pilot_slice", sv_ps))
             run_mut("(e) no SDP0 anchor (tt6 host-time)", "e", lambda: ANCHORS.clear(), lambda: ANCHORS.extend(sv_anch))
+            def nu_narrow():
+                g["NU_DEPART"] = np.inf; ModeSource.at = lambda self, t: "LOCKED"
+            sv_dep = g["NU_DEPART"]; sv_at = ModeSource.at
+            def un_nu():
+                g["NU_DEPART"] = sv_dep; ModeSource.at = sv_at
+            run_mut("(h) nu never widens (always narrow, history kept)", "h", nu_narrow, un_nu)
+            run_mut("(i) drop rule only up to the stretch start", "i", lambda: g.__setitem__("DROP_FWD", False), lambda: g.__setitem__("DROP_FWD", True))
+            run_mut("(j) no path-hop gate", "j", lambda: g.__setitem__("HOP_K", np.inf), lambda: g.__setitem__("HOP_K", 30.0))
             for k, v in M.items(): print(f"  mutant {k}: {v}")
             exp = {k: ("DID NOT FIRE" if "[expect caught]" in k else "fired") for k in M}
             assert M == exp, (M, exp)
