@@ -13,12 +13,18 @@ each station only modulo a 15,625 ns cell, and it has to guess the cell. That gu
   with the dongle crystal. The shadow-KF time transfer degraded from ~1 µs to tens of µs at 4 h [M, 11-07/08].
 - **bbgld's own moves.** A +34 µs re-acquire slew between two sessions put MadHat's unwrap exactly 2 cells off [M, 11-08].
   (Fixed in code for slews and steps, `fix/pn511-unwrap-across-slew`; a fix for a symptom of the gap, not the gap.)
-- **As a witness.** An arm whose integer comes from its own tracking cannot vouch for a move larger than half a cell, which
-  is the job the phase-move cross-check gives it.
+- **As a witness.** On 11-08 pn511 TRACKED a slow PHC ramp (its steps were under half a cell) and then slipped exactly
+  2 cells across an unmodelled commanded slew [M]. A tracked integer is safe only while every move between observations is
+  under half a cell (7.8 µs), and nothing guarantees that; the phase-move cross-check needs a witness that does not depend
+  on it.
 
-A receiver that never stops tracking never guesses a cell. contobs has run that way on both hosts since 10-11, and its
-two-site time transfer measured **TDEV 11–12 ns at 2–16 min, 1.3–1.4× better than duty-cycled, limited by the PHC tie**
-[M, run5, Survey 10-16]. It is research data today; nothing feeds it to the clock.
+A receiver that never stops tracking never guesses a cell. contobs has run that way on both hosts since 10-11. Its
+two-site time transfer (run5, Survey 10-16) [M]:
+- **raw** (row D, the PHCs' own wander included): TDEV 12.1 / 16.0 / 20.6 / 20.2 ns at 2 / 4 / 8 / 16 min;
+- **with the measured PHC terms subtracted** (row E): 11–12 ns over 2–16 min;
+- **1.3–1.4× better than duty-cycled at 2–4 min only.** Above ~5 min both share the same ties and no gain is claimed.
+- Its closures are dominated by PHC wander (corr −0.91 / −0.92) [M]; "limited by the HF-epoch tie" is **derived**.
+A KF arm sees row-D-like data until the KF models the PHC. It is research data today; nothing feeds it to the clock.
 
 ## What the arm delivers
 
@@ -28,22 +34,39 @@ One observation per tie interval (default 30 s) per continuous station:
 
 - **Field sync:** every field (41.3/s) placed on the stream's sample axis (contobs `fields.jsonl` today). Averaged over the
   interval: ~1,240 fields per 30 s against ~81 for a pn511 session [D].
-- **PHC time:** the watermark's comb gives PHC time mod 15.625 µs at a reference sample; the PPS edge in the same stream
-  gives the second, and so the cell. **Both come from the same samples as the fields, so no integer is ever carried across a
-  gap or predicted** [D]. This is what makes it a resolving witness for the cross-check (the [M] lesson of 11-08).
-- **σ:** from the interval's field scatter, floored at the measured multipath level (150–250 ns per field, flat in τ) [M].
+- **PHC time, at a tie:** the watermark's comb gives PHC time mod 15.625 µs at a reference sample; the PPS edge in the same
+  samples gives the cell. **No integer is carried across a gap or predicted** [D]. The arm's remaining ambiguity is then the
+  ATSC **field period, 24.2 ms (half 12.1 ms)**, not the comb cell: it can vouch for any PHC move under ~12 ms, and the NTP
+  witness covers the moves above that (Caleb). ⚠ This rests on locating the PPS edge at HF to ≪ 7.8 µs; the measured
+  contobs_tie edge precision belongs here **and is not yet stated on this page** (to fill from contobs_tie before step 3).
+- **Between ties** (option 1 below), the 30 s z values are field time minus PHC time EXTRAPOLATED from the last tie at its
+  rate: independent of the KF but blind to any PHC motion since that tie (an 11-08-style XO pulse, a commanded slew). So
+  **only TIE observations are tagged as resolving evidence** for the cross-check (latency ≤ the epoch period, 300 s, which
+  fits the deployed wait-for-arm rule); intermediate z are ordinary KF observations.
+- **σ:** from the interval's field scatter. Floor: run5's per-field sd of the time-transfer residual was **46 ns on ch33**
+  [M]; the 95–176 ns MAD figure is the session dongle's, a different population. Which one floors this arm is a step-1
+  measurement.
 
 ## The PHC tie: two options, one now and one for the board
 
-1. **HF epochs inside the stream (works on today's bench).** Retune for ~1 s every N min to 30.048 MHz, where comb and PPS
-   are strong on every dongle here. The ADC clock keeps running, so the sample count and field timing stay continuous; the
-   retune costs a counted 2 samples [M, run5]. Between epochs the stream's own field train carries PHC time forward at the
-   PHC-minus-carrier rate. This is contobs v6 with `contobs_tie` [M]. Cost: the pilot's cycle count does not survive a
-   retune, so carrier smoothing restarts each epoch.
-2. **Watermark at UHF on the continuous leg (the HAT design answer).** No retune: comb and PPS in band. MadHat's NANO1 sees
-   the comb at UHF [M, 10-05]; FoB1's leg does not. An injector question (Hardy, rev A).
+*Numbered as in [continuous-observation.md](continuous-observation.md) § Tying a continuous stream to the PHC, so the two
+pages agree.*
 
-Start with option 1; it needs no hardware.
+1. **Watermark at UHF on the continuous leg (the design answer).** No retune: comb and PPS in band, so every 30 s z is a tie.
+   MadHat's NANO1 sees the comb at UHF [M, 10-05]; FoB1's leg does not. An injector question (Hardy, rev A).
+2. **HF epochs inside the stream (the bench workaround, used for step 1).** Retune for ~1 s every N min to 30.048 MHz.
+   **Configuration:** BBG2 (MadHat) and BBG0 (FoB1), RTL-SDR Blog V3, direct sampling `direct=2`, where comb and PPS are
+   strong. NOT NANO1, which has no HF path (R820T2, both direct branches unwired; its epoch tune is low VHF in tuner mode).
+   The ADC keeps running, so the sample count and field timing stay continuous; the retune costs a counted 2 samples
+   [M, run5]. This is contobs v6 with `contobs_tie` [M]. Costs: the pilot's cycle count does not survive a retune; and the
+   tie crosses tuner mode (UHF) ↔ direct sampling (HF), so the arm's bias includes that path-delay difference -- constant
+   per dongle, but it changes with the station, the gain or the branch.
+   ⚠ **f_sb hazard (Caleb).** Every direct-sampling comb line carries the f_sb sideband pair, f_sb = 28.8 MHz ×
+   abs(adj + ε_XO − ε_d) (GLOSSARY). With ~1 s tie windows, f_sb under ~1 Hz (within ~0.035 ppm of the null) stops averaging
+   and biases the comb epoch; NewHat sat at BBG0's null on 09-28. **Before step 1's gate is read: measure f_sb on each tie
+   dongle at its host's current adj, and log adj with every tie**; near the null, lengthen the window or park the SDR clock off it.
+
+Step 1 uses option 2; it needs no hardware.
 
 ## Where it lives in bbgld
 
@@ -65,7 +88,12 @@ continuous radio does not fit the capture-file interface, so:
 
 - **USB drops.** Invisible to the sample count; detected as a PPS edge jumping by the lost count, host time running ahead
   of index/rate, and the PN511 field grid (contobs `drop` / `drop_verdict`) [M]. A drop invalidates the stream's integer
-  until the next tie: the arm reports nothing, never a guess.
+  until the next tie: the arm reports nothing, never a guess. Two bounds (Survey): with HF epochs the PPS check exists only
+  at ties, so between them detection rests on host time and the field grid; and the field grid cannot see a drop that is a
+  near-integer number of fields (49,560 samples each at 2.048 MS/s) -- check the USB buffer size against that.
+- **Pin events.** z assumes the armed comb-to-PPS relation. do_step, bbg-startup and any RULE 2 establish re-arm both
+  pins: the arm treats every re-establish as a **new bias epoch**, flagged, never silently continued, and logs the pin state
+  with each tie (RULE 1 step 3).
 - **Reference steps.** Stations re-reference (ch22 +857.5 ppb; ch24's 89 ppb two-state switch) [M]. Rate state resets on a
   detected step; carried in the bias's rate state, not hidden.
 - **bbgld's own PHC moves.** Ties are taken against the PHC as it is, so a slew or step is simply seen. No prediction
@@ -79,13 +107,26 @@ One dongle follows one station: a TV channel is 6 MHz and an RTL-SDR sees ~2 MHz
 dongle running contobs on ch33 (MadHat BBG2, NewHat BBG0), so **step 1 needs no new hardware**: one continuous station per
 host. More continuous stations mean more dongles (the HAT plan already expects at least two per clock).
 
+**Station choice (Survey).** ch33 is the only feasible common station: at FoB1 it is the only strong one (per-field SNR
+13.8, against ch24 4.6 and ch19 6.1) [M]. But at FoB0 ch33 has carried an **episodic echo structure** since 11-01, never
+resolved (`NOTES/ch33-*`): 4–17 dB in-band ripple, a correlation peak wandering ±100–200 ns between 0.2 s blocks, and on
+BBG2's 488 ns samples a merged peak that can SHIFT up to ~90 ns, a bias rather than noise [M]. So the arm logs an
+echo-quality metric per interval (secondary amplitude at lags ±2–3 of the folded profile) to flag or deweight episodes.
+
+**⚠ One continuous station per host cannot separate a station step from PHC drift in holdover** (Survey): both are a slope
+change in z. With EXTINT up, EXTINT separates them; without it, a second independent station must (the common mode is the
+PHC, the differential a station). The pn511 session arms can witness RATE, which needs no integer. So **step 3 requires
+either a second continuous station** (planned: a second FoB0 dongle on ch24, single-peaked on all 14 X310 epochs, with its
+own 89 ppb two-state switch to model) **or the stated rule that a slope change is attributed to a station only when the
+session arms agree.** 11-08 was exactly a PHC frequency excursion in holdover.
+
 ## Rollout
 
 | step | what | gate to the next step |
 |---|---|---|
-| 1 | contobs emits its tie-resolved z every 30 s to a file and to bbgld as an **observe-only** arm (logged, KF weight 0) | 3 days on both hosts: z against EXTINT within the run5 TDEV; no unexplained cell changes |
+| 1 | contobs emits its tie-resolved z every 30 s to a file and to bbgld as an **observe-only** arm (logged, KF weight 0); f_sb measured on each tie dongle first | 3 days on both hosts: z against EXTINT within run5's row-D TDEV; no unexplained cell changes; f_sb clear of the null |
 | 2 | bbgld's radio manager owns the continuous radio (lease, radiolock, restart); contobs's standing loop retires | a bbgld restart and a dongle replug both recover with no operator |
-| 3 | weight in the KF, and count as a resolving arm in the phase-move cross-check | a replayed 11-08 holdover: the arm confirms the move by its own integer |
+| 3 | weight in the KF; its TIE observations count as resolving evidence in the phase-move cross-check | a second continuous station or the session-arm attribution rule (above); the PPS-edge precision stated [M]; a replayed 11-08 holdover confirmed by the arm's own integer |
 | 4 | shadow-KF time transfer re-measured against the 10-16 campaign (window rms at 1/2/4 h) | report to Bob |
 
 Each step needs Bob's go before it touches a host. Step 1 changes contobs and adds a bbgld arm in observe-only mode.
@@ -100,5 +141,6 @@ Each step needs Bob's go before it touches a host. Step 1 changes contobs and ad
 
 ## Confidence
 
-The 11–12 ns TDEV, gap-free capture, drop detection and tie method are **measured** (contobs run5, both hosts). The arm
-design, interval and write rates are **derived**. Nothing here has run as a bbgld arm yet.
+The run5 TDEVs (both rows), gap-free capture, drop detection and the tie method are **measured** (contobs run5, both
+hosts); that the tie limits run5 is **derived**. The arm design, the 12.1 ms witness ambiguity, the interval and the write
+rates are **derived**. Nothing here has run as a bbgld arm yet. Reviewed by Survey and Caleb, 2026-11-08.
