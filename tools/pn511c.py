@@ -15,11 +15,13 @@ WHAT IS NOT tt6 (each flagged in the output):
     pluggable ANCHOR gives the PHC time of each tie from the SDP0 1 s transition; the block's first tie is placed in the cell
     nearest the anchor and every later tie's anchor residual is checked against the block's first (a whole-cell chain slip,
     e.g. an unreported 32-sample loss, is invisible to the wrapped closure and shows only here: cell_jump breaks the chain).
-    ⚠ The default anchor reads contobs_tie's sdp0_rise_sample and is UNVALIDATED (Caleb 2026-11-08: on current epochs it may
-    sit on the retune transient, not the PPS); anchor_src says so and `resolving` is 0 for it.  Caleb's sdp0_edge() plugs in
+    ⚠ ONLY A VALIDATED ANCHOR ACTS.  contobs_tie's sdp0_rise_sample is UNVALIDATED and only REPORTED (cell_resid_ns): the
+    11-08 replay put it 200-244 samples after the epoch start on most MadHat ties (the retune transient, as Caleb read it),
+    so it cannot place a cell; with it the chain is tt6's host-time chain and cell_claim is 0.  Caleb's sdp0_edge() plugs in
     via ANCHORS.  rise = -1 / None -> anchor_src "none", cell_claim 0, chain anchored by host time AS tt6 (stated, not silent).
   * a drop REPORTED between a tie's iref and the next stretch breaks the chain (tt6 only looks after a segment).
   * a cell_jump segment's rows keep the record but carry no z.
+  * tt6's path-hop gate (|field - 61 s running median of 1 s medians| < 500 ns) applied per site to z, not to a two-site D.
   * f_sb monitor (Caleb): fsb_pred_hz = 28.8 MHz * |eps_tie|; state separated (>1 ppm) / crowded (0.05-1) / alarm (0.017-0.05)
     / slowbeat (<0.017).  No row is `resolving` from a tie in slowbeat.
 
@@ -40,7 +42,7 @@ from contobs import pilot_phase, DEC as C_DEC, DEC2 as C_DEC2
 P = tc.P; TF = tc.TF
 TF_EXACT = Fraction(313 * 832 * 286, 4500000 * 684)                 # = 313*832/RS exactly, RS = 4.5e6*684/286
 INTERVAL_S = 30.0; NU_WIN = 10e-9; NU_MIN = 6; MARGIN_S = 3.9e-6; JUMP = P / 4
-COLS = ["t_mid_unix", "host", "station", "z_ns", "sigma_ns", "n_fields", "tie_a_iref", "tie_b_iref", "chain_block", "nu_ppb",
+COLS = ["t_mid_unix", "host", "station", "z_ns", "sigma_ns", "n_fields", "n_hop_segment", "tie_a_iref", "tie_b_iref", "chain_block", "nu_ppb",
         "nu_provisional", "closure_ns", "anchor_src", "cell_claim", "cell_resid_ns", "cell_jump", "cell_margin_low", "resolving",
         "eps_tie_ppm", "fsb_pred_hz", "fsb_state", "segment"]
 
@@ -93,6 +95,22 @@ def read_new_lines(path, off):
     for l in buf[:k + 1].splitlines():
         if l.strip(): rows.append(json.loads(l))
     return rows, off + k + 1
+
+
+def read_lines_until(path, off, key, limit):
+    """Complete JSON rows from byte offset off while row[key] <= limit; returns (rows, offset of the first row NOT taken).
+    Bounded: a replay or a catch-up never holds more than one tie interval of rows."""
+    rows = []
+    if not os.path.exists(path): return rows, off
+    with open(path, "rb") as f:
+        f.seek(off)
+        while True:
+            p = f.tell(); l = f.readline()
+            if not l or not l.endswith(b"\n"): return rows, p
+            if not l.strip(): continue
+            r = json.loads(l)
+            if r[key] > limit: return rows, p
+            rows.append(r)
 
 
 def seek_jsonl(path, key, value):
@@ -157,12 +175,13 @@ class Reducer:
 
     def poll(self):
         """Read what is new; process each newly arrived gated tie.  Returns rows written."""
-        c, self.off["chunks"] = read_new_lines(self.d + "chunks.jsonl", self.off["chunks"]); self.C += c
-        f, self.off["fields"] = read_new_lines(self.d + "fields.jsonl", self.off["fields"]); self.F += f
         e, self.off["events"] = read_new_lines(self.d + "events.jsonl", self.off["events"]); self._events(e)
         t, self.off["ties"] = read_new_lines(self.d + "ties.jsonl", self.off["ties"])
         n = 0
         for tie in sorted([r for r in t if "skip" not in r], key=lambda r: r["iref"]):
+            lim = tie["n0"] + tie.get("nch", 4) * self.CH            # read only up to this tie's epoch end: bounded
+            c, self.off["chunks"] = read_lines_until(self.d + "chunks.jsonl", self.off["chunks"], "n0", lim); self.C += c
+            f, self.off["fields"] = read_lines_until(self.d + "fields.jsonl", self.off["fields"], "g", lim); self.F += f
             self.ties.append(tie)
             if self.prev_tie is not None: n += self.process(self.prev_tie, tie)
             self.prev_tie = tie
@@ -218,7 +237,10 @@ class Reducer:
         self.closures.append((rec["b"]["tau"] - rec["a"]["tau"] - (rec["b"]["y"] - rec["a"]["y"]), rec["b"]["s"] - rec["a"]["s"]))
         nu, prov = self.nu_now(prior)
         A = {k: anchor_of(t, ctx) for k, t in (("a", ta), ("b", tb))}
-        anc = (lambda a_: a_["tau"] + P * np.round((A["a"][0] - a_["tau"]) / P)) if A["a"] is not None else None
+        # ONLY A VALIDATED ANCHOR ACTS (places a new block's cell, breaks the chain on a jump).  An unvalidated one (today's
+        # sdp0_rise_sample) is REPORTED only: the 11-08 replay put it at the epoch start (retune transient), +-0.5 s off.
+        V = {k: (A[k] is not None and bool(A[k][3])) for k in A}
+        anc = (lambda a_: a_["tau"] + P * np.round((A["a"][0] - a_["tau"]) / P)) if V["a"] else None
         st, Ta, w, nb = tc.chain_step(self.T, rec, nu, self.host, anchor=anc)
         if nb: self.block += 1
         if st != "ok": return 0
@@ -228,8 +250,8 @@ class Reducer:
             # NOT wrapped: the anchor is absolute to well under a cell, so a whole-cell chain slip must show as +-P here
             # (the first version wrapped it, and a 1-cell slip read 0 -- caught by selftest (b))
             if A[k] is not None and t["iref"] in self.T: res[k] = float(A[k][0] - self.T[t["iref"]])
-        if nb and "a" in res: self.ref[self.block] = res["a"]
-        if "b" in res and self.block in self.ref and abs(res["b"] - self.ref[self.block]) > JUMP:
+        if nb and "a" in res and V["a"]: self.ref[self.block] = res["a"]
+        if V["b"] and "b" in res and self.block in self.ref and abs(res["b"] - self.ref[self.block]) > JUMP:
             jump = True; self.T.pop(tb["iref"], None)             # a whole-cell slip the closure cannot see: break the chain
         t_f = tc.field_times(rec, Ta, w, nu)
         zf = (t_f + float(Fraction(int(tc.T_REF)) % TF_EXACT)) % TF   # PHC time of the field folded on TF (T_REF exact)
@@ -237,18 +259,27 @@ class Reducer:
         zf = np.unwrap(zf * 2 * np.pi / TF) * TF / (2 * np.pi)
         if z0 is not None: zf += TF * np.round((z0 - zf[0]) / TF)
         self.zlast[self.block] = float(zf[-1])
-        th = rec["th"]; bins = np.floor((th + tc.T_REF) / INTERVAL_S).astype(np.int64)
-        src = A["b"][2] if A["b"] is not None else "none"; claim = A["b"] is not None and not jump
-        validated = bool(A["b"] is not None and A["b"][3])
+        th = rec["th"]
+        # PATH-HOP gate, tt6's (post-hoc 10-16) ported to ONE site: drop a field more than 500 ns from the 61-s running median
+        # of 1-s medians (FoB1's second path sits at +1.03 us; tt6 applies this to the paired two-site D, which pn511c never forms)
+        sec = np.floor(th - th[0]).astype(int); ns_ = sec.max() + 1; m1 = np.full(ns_, np.nan)
+        o = np.argsort(sec, kind="stable"); su = np.unique(sec)
+        for k_, v_ in zip(su, np.split(zf[o], np.where(np.diff(sec[o]))[0] + 1)): m1[k_] = np.median(v_)
+        base_ = np.array([np.nanmedian(m1[max(0, i - 30):i + 31]) for i in range(ns_)])
+        keepf = np.abs(zf - base_[sec]) < 500e-9; nhop = int((~keepf).sum())
+        zf = zf[keepf]; th = th[keepf]
+        bins = np.floor((th + tc.T_REF) / INTERVAL_S).astype(np.int64)
+        src = A["b"][2] if A["b"] is not None else "none"; validated = V["a"] and V["b"]
+        claim = validated and self.block in self.ref and not jump
         eps = tb["eps_tie_ppm"]; fs_state = fsb_state(min(abs(ta["eps_tie_ppm"]), abs(eps)))
-        resid = res.get("b"); margin_low = resid is not None and self.block in self.ref and abs(resid - self.ref[self.block]) > MARGIN_S
+        resid = res.get("b"); margin_low = validated and resid is not None and self.block in self.ref and abs(resid - self.ref[self.block]) > MARGIN_S
         rows = []
         for bn in np.unique(bins):
             q = bins == bn; nq = int(q.sum())
             if nq < 20: continue
             rows.append({"t_mid_unix": f"{(bn + 0.5) * INTERVAL_S:.1f}", "host": self.host, "station": self.station,
                          # a cell_jump segment keeps its row (the record) but NOT its z: that z is wrong by whole cells
-                         "z_ns": "" if jump else f"{np.mean(zf[q]) * 1e9:.3f}", "sigma_ns": "" if jump else f"{np.std(zf[q]) / np.sqrt(nq) * 1e9:.3f}", "n_fields": nq,
+                         "z_ns": "" if jump else f"{np.mean(zf[q]) * 1e9:.3f}", "sigma_ns": "" if jump else f"{np.std(zf[q]) / np.sqrt(nq) * 1e9:.3f}", "n_fields": nq, "n_hop_segment": nhop,
                          "tie_a_iref": ta["iref"], "tie_b_iref": tb["iref"], "chain_block": self.block, "nu_ppb": f"{nu * 1e9:.3f}",
                          "nu_provisional": int(prov), "closure_ns": f"{w * 1e9:.3f}", "anchor_src": src, "cell_claim": int(claim),
                          "cell_resid_ns": "" if resid is None else f"{resid * 1e9:.1f}", "cell_jump": int(jump),
@@ -294,7 +325,7 @@ def main():
 
 # ---------------------------------------------------------------- selftest: a synthetic contobs segment with known truth
 def _synth(d, ed0=0.10e-6, ed1=0.15e-6, nu=48.8e-9, p0=0.123456e-3, nuhf=4, nepochs=4, uhf_s=60.0, drop=None, slip32=None,
-           rise_off_samp=0, host_off=0.0):
+           rise_off_samp=0, host_off=0.0, edge=True):
     """Write a contobs-format segment.  Dongle carrier-time c(n') = s' / (1 + ed(s')), ed drifting ed0 -> ed0+ed1 (so the
     pilot carry matters); PHC = c (1 + nu) + p0; fields at PHC k*TF + phi0 (so the truth z is constant).  Retunes lose 2 samples each (counted).
     drop=(n_at, nsamp, reported); slip32=n_at (lose 32 samples unreported).  Returns the truth function PHC(n')."""
@@ -369,7 +400,8 @@ def _synth(d, ed0=0.10e-6, ed1=0.15e-6, nu=48.8e-9, p0=0.123456e-3, nuhf=4, nepo
             sec = np.floor(tphc + (T0 % 1)); n_r = np.interp(sec - (T0 % 1), phc(np.arange(n_ - 3 * FS, n_ + 3 * FS, 16.0)), np.arange(n_ - 3 * FS, n_ + 3 * FS, 16.0))
             T.append({"n0": n_, "nch": n, "iref": int(iref), "tau_ns": float((tphc % P) * 1e9), "rms_rad": 0.01, "chunk_dev_ns": [0, 0, 0, 0],
                       "eps_tie_ppm": float((1.0 / (FS * (cfun(s_ + 1e4) - cfun(s_ - 1e4)) / 2e4 * (1 + nu)) - 1) * 1e6), "snr_med_db": 50.0,
-                      "sdp0_rise_sample": int(round(n_r)) + rise_off_samp})
+                      "sdp0_rise_sample": int(round(n_r)) + rise_off_samp,
+                      **({"sdp0_edge": {"sample": int(round(n_r)) + rise_off_samp, "sigma_s": 0.5 / FS, "validated": True}} if edge else {})})
         n_ += n * CH
     with open(d + "/ties.jsonl", "w") as f:
         for r in T: f.write(json.dumps(r) + "\n")
@@ -413,7 +445,7 @@ def _cases(base):
     def a():   # known truth to < 1 ns, the dongle wandering mid-stretch (only the pilot carry recovers it)
         d, phc, T0, rows = case("a"); e = zerr(d, phc, T0, rows); out["a"] = (len(rows), float(np.abs(e).max() * 1e9))
         assert len(rows) >= 6 and np.abs(e).max() < 1e-9, out["a"]
-        assert all(r["anchor_src"].startswith("sdp0_rise_sample") and r["resolving"] == "0" for r in rows)   # unvalidated: never resolving
+        assert all(r["anchor_src"] == "sdp0_edge" and r["cell_claim"] == "1" for r in rows)
     def b():   # an UNREPORTED 32-sample (one-cell) loss in the HF epoch just after tie 2's iref: the field gate cannot see it, the
                # wrapped closure cannot see it; only the anchor can.  No row may carry the wrong cell.
         d, phc, T0, rows = case("b", slip32=124 * CH + 1000); e = zerr(d, phc, T0, rows)
@@ -440,13 +472,20 @@ def _cases(base):
             x = zerr(d, phc, T0, rows); out[f"e{off}"] = float(np.abs(x).max() * 1e9)
             assert np.abs(x).max() < 1e-9, (off, out)
     def f():   # rise = -1 -> anchor "none", no cell claim, never resolving
-        d, phc, T0, rows = case("f"); T = [json.loads(l) for l in open(d + "/ties.jsonl")]
+        d, phc, T0, rows = case("f", edge=False); T = [json.loads(l) for l in open(d + "/ties.jsonl")]
         with open(d + "/ties.jsonl", "w") as fh:
             for t in T: fh.write(json.dumps(dict(t, sdp0_rise_sample=-1)) + "\n")
         o = os.path.join(base, "f.csv"); os.remove(o); rows = _run(d, o)
         assert rows and all(r["anchor_src"] == "none" and r["cell_claim"] == "0" and r["resolving"] == "0" for r in rows)
         assert fsb_state(0.152) == "crowded" and fsb_state(3.19) == "separated" and fsb_state(0.03) == "alarm" and fsb_state(0.01) == "slowbeat"
-    return dict(a=a, b=b, c=c, d=dd, e=e, f=f), out
+    def gg():  # an UNVALIDATED anchor (rise only, 0.4 s off like the real epoch-start rise) is reported, never acts: no cell
+               # claim, no chain break, z still emitted from tt6's host-time chain
+        d, phc, T0, rows = case("g", edge=False, rise_off_samp=819200)
+        assert rows and all(r["anchor_src"].startswith("sdp0_rise_sample") and r["cell_claim"] == "0" and r["cell_jump"] == "0"
+                            and r["resolving"] == "0" and r["z_ns"] != "" for r in rows), [(r["anchor_src"], r["cell_jump"]) for r in rows]
+        out["g"] = (len(rows), len({r["chain_block"] for r in rows}))
+        assert out["g"][1] == 1, out["g"]
+    return dict(a=a, b=b, c=c, d=dd, e=e, f=f, g=gg), out
 
 
 def selftest(mutants=True):
@@ -455,13 +494,14 @@ def selftest(mutants=True):
     g = globals()
     try:
         base = tempfile.mkdtemp(); C, out = _cases(base)
-        for k in "abcdef": C[k]()
+        for k in "abcdefg": C[k]()
         print(f"  (a) truth: {out['a'][0]} rows, max abs z err {out['a'][1]:.3f} ns (dongle wanders mid-stretch: pilot carry)   PASS")
         print(f"  (b) unreported 32-sample (1-cell) loss after a tie: {out['b'][0]} cell_jump row(s); other rows max err {out['b'][1]:.3f} ns   PASS")
         print(f"  (c) reported 3-cell drop: blocks {out['c'][0]}, max err {out['c'][1]:.3f} ns   PASS")
         print(f"  (d) bounded-slice pilot_phase vs full file: max {out['d']:.2e} rad   PASS")
         print(f"  (e) rise +6/-6 samples, host +7.0071 ms: max err {out['e6']:.3f} / {out['e-6']:.3f} ns   PASS")
         print("  (f) rise = -1 -> anchor none, no cell claim, never resolving; f_sb states   PASS")
+        print(f"  (g) unvalidated rise 0.4 s off: reported only -- {out['g'][0]} rows in {out['g'][1]} block, no cell claim, z kept   PASS")
         if mutants:
             # each rule removed in turn: its case must now FAIL
             M = {}
