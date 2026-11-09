@@ -41,7 +41,9 @@ One observation per tie interval (default 30 s) per continuous station:
   ~1.7 µs sd with heavy tails** [M, post hoc, Survey 11-08]: tie5 on run5, MadHat sd 1.81 µs (max 3.27, n 138), NewHat
   sd 1.62 µs (MAD 0.41, max 6.92, n 140); the LIVE contobs_tie rows, NewHat 10-29..11-08, sd 1.64 µs, **max 7.48 µs against
   the 7.81 µs half-cell** (one tie within 0.33 µs of a wrong cell), 6.9 % beyond 3.91 µs; MadHat max 4.45 µs (n 81).
-  **0 of 941 live ties picked a wrong cell**, but the margin is not comfortable. ⚠ **UNDER REVIEW, 2026-11-09 (Caleb,
+  **0 of 941 live ties picked a wrong cell**, but the margin is not comfortable. ⚠⚠ **WITHDRAWN 2026-11-09 by Survey:**
+  these figures measured where the RETUNE landed (sdp0_rise_sample is the epoch start), not the cell; they say nothing
+  about cell resolution and must not be cited (continuous-observation.md carries the same dated withdrawal). ⚠ **UNDER REVIEW, 2026-11-09 (Caleb,
   partial [M]):** on current kept epochs the SDP0 level step is NOT detectable (step_t 0.8–2.0 against a gate of 8), and
   tie5's sdp0_rise_sample sits at a 16-sample power dip at the epoch start, which looks like the retune transient, not the
   PPS. Do not cite the scatter or the 0/941 until that is settled. ⚠ An impulse threshold (> 25 dB) catches ~1,700 COMB edges per epoch
