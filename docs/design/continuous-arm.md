@@ -39,7 +39,7 @@ One observation per tie interval (default 30 s) per continuous station:
   ATSC **field period, 24.2 ms (half 12.1 ms)**, not the comb cell: it can vouch for any PHC move under ~12 ms, and the NTP
   witness covers the moves above that (Caleb). ⚠ This rests on locating the PPS edge at HF to ≪ 7.8 µs; the measured
   contobs_tie edge precision belongs here **and is not yet stated on this page** (to fill from contobs_tie before step 3).
-- **Between ties** (option 1 below), the 30 s z values are field time minus PHC time EXTRAPOLATED from the last tie at its
+- **Between ties** (option 2 below, HF epochs), the 30 s z values are field time minus PHC time EXTRAPOLATED from the last tie at its
   rate: independent of the KF but blind to any PHC motion since that tie (an 11-08-style XO pulse, a commanded slew). So
   **only TIE observations are tagged as resolving evidence** for the cross-check (latency ≤ the epoch period, 300 s, which
   fits the deployed wait-for-arm rule); intermediate z are ordinary KF observations.
@@ -136,7 +136,7 @@ Each step needs Bob's go before it touches a host. Step 1 changes contobs and ad
 - **Tie interval and HF-epoch period.** 30 s observations from a 300 s epoch period carry the PHC forward on the field
   train between epochs; the run5 closure failure was PHC wander, not the carry [M]. Whether a shorter epoch period buys
   anything is a measurement for step 1.
-- **Pilot flywheel.** Carrier-smoothed code needs no retune (option 2); with option 1 it restarts each epoch.
+- **Pilot flywheel.** Carrier-smoothed code needs no retune (option 1, UHF watermark); with option 2 (HF epochs) it restarts each epoch.
 - **Which station per host.** ch33 now. The strongest stable station at each site is the choice; Survey's ledger decides.
 
 ## Confidence
