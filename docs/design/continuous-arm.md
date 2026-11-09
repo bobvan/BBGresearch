@@ -44,9 +44,12 @@ One observation per tie interval (default 30 s) per continuous station:
   **0 of 941 live ties picked a wrong cell**, but the margin is not comfortable. ⚠ **UNDER REVIEW, 2026-11-09 (Caleb,
   partial [M]):** on current kept epochs the SDP0 level step is NOT detectable (step_t 0.8–2.0 against a gate of 8), and
   tie5's sdp0_rise_sample sits at a 16-sample power dip at the epoch start, which looks like the retune transient, not the
-  PPS. Do not cite the scatter or the 0/941 until that is settled. Meanwhile SDP0's EDGES are directly visible at HF as
-  single-sample impulses, 26–36 dB over the median, exactly fs·(1+eps)/2 apart on both tie dongles [M]: the observable rev A
-  needs, working today. Likely cause:
+  PPS. Do not cite the scatter or the 0/941 until that is settled. ⚠ An impulse threshold (> 25 dB) catches ~1,700 COMB edges per epoch
+  (Caleb, corrected the same day); what survives is that the STRONGEST impulses (33–36 dB on NewHat, against ~22 dB for comb
+  edges) repeat at exactly half a PHC second and land ON a comb edge, so they identify which comb edge is the second to
+  ±1 sample [M, NewHat]. That is the observable rev A needs; MadHat's margin (26–29 dB, with comb edges and interference
+  near) is thinner and unmeasured. Caleb's fold fix reports rise = −1 (absent) rather than the epoch-start sample until the
+  impulse observable lands. Likely cause:
   the envelope is folded on NOMINAL 1 s in dongle samples, ignoring eps (~−3 ppm, ~6 samples/s of smear), with a boxcar
   and a median threshold. Two conditions (Caleb): the transition must be detectable on THAT chain at the tie tune (a
   property of the injector and combiner, not a law: NewHat's even family was flat in n), so measure its contrast in dB on
@@ -85,9 +88,13 @@ pages agree.*
    [M, run5]. This is contobs v6 with `contobs_tie` [M]. Costs: the pilot's cycle count does not survive a retune; and the
    tie crosses tuner mode (UHF) ↔ direct sampling (HF), so the arm's bias includes that path-delay difference -- constant
    per dongle, but it changes with the station, the gain or the branch.
-   **f_sb measured (Caleb, 2026-11-09, partial [M]):** BBG0 (FoB1) pair at ±1580 Hz, 54.9 ppm clear of its null; BBG2
-   (FoB0) a pair at ±6.3 Hz, i.e. 0.22 ppm from its null if it is f_sb (to confirm against MadHat's adj): the crowded regime,
-   within ~0.2 ppm of drift of slow-beat, so step 1 logs f_sb on BBG2 continuously. Levels −35 to −37 dBc on this chain.
+   **f_sb (Caleb, 2026-11-09).** ~~BBG0 54.9 ppm clear; BBG2 0.22 ppm from its null~~ (**RETRACTED by Caleb the same
+   day: hosts reversed by a peak search that found other features**). With the PHC locked, the distance from the null is
+   abs(eps_tie) from the tie row itself [D, from the 09-30 closure]: **NewHat BBG0 0.152 ppm (predicted f_sb 4.4 Hz, the
+   CROWDED regime, the dongle to watch; its crystal moves ~0.8 ppm/day, so it will cross); MadHat BBG2 3.19 ppm (91.8 Hz,
+   separated).** f_sb is not yet confirmed in the spectra on either dongle (MadHat's unexplained ±6.3 Hz pair at −35 dBc;
+   NewHat's ±3 Hz pair is confounded with the PPS square's 3rd harmonic). **The standing monitor needs no spectra:**
+   alarm when abs(eps_tie) < ~0.05 ppm (f_sb < ~1.4 Hz); below ~0.017 ppm (slow-beat) the tie is invalid.
    ⚠ **f_sb hazard (Caleb).** Every direct-sampling comb line carries the f_sb sideband pair, f_sb = 28.8 MHz ×
    abs(adj + ε_XO − ε_d) (GLOSSARY). With ~1 s tie windows, f_sb under ~1 Hz (within ~0.035 ppm of the null) stops averaging
    and biases the comb epoch; NewHat sat at BBG0's null on 09-28. **Before step 1's gate is read: measure f_sb on each tie
