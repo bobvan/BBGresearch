@@ -94,8 +94,8 @@ acceptance check the design must make possible; **SW** = software that must exis
 | H-PWR-4a | MUST | **The keep-out list (Survey, 11-03):**<br>- LF: NPM 21.4, NAA 24.0, NLK 24.8, NML 25.2, NAU 40.75, WWVB 60.000 kHz; Loran 90–110 kHz.<br>- MF/HF: AM 530–1700 kHz; WWV 2.5/5/10/15/20/25 MHz (WWVH 2.5–15); CHU 3.330 / 7.850 / 14.670 MHz as candidate arms.<br>- VHF: FM 88–108 (the 19 kHz pilot arm); VOR 108–118; airband 118–137 (~~GYY~~ the 120.625 MHz carrier; *label corrected 2026-11-04, Survey: GYY is 134.575*); NOAA 162.400–162.550; TV pilots ch7–13 (174–216; ch9/ch10 locked).<br>- UHF: TV pilots ch14–36 (470–608 MHz) | Survey's review |
 | H-PWR-5 | MUST | +5V_RAW to the ribbon, filtered | IF §3 |
 | H-PWR-6 | MUST | INA226 power monitor (0x40) | H-diagram |
-| H-PWR-7 | MUST | The Pi's 5 A signalling (`PSU_MAX_CURRENT` / `usb_max_current_enable`) handled by firmware config or the HAT+ EEPROM [A] | H7 |
-| H-PWR-8 | DNP | Switchable VBUS for wedged dongles (a small hub), unless Pi 5 per-port switching is proven [A, open] | H7 |
+| H-PWR-7 | MUST | The Pi's 5 A signalling (`PSU_MAX_CURRENT` / `usb_max_current_enable`) handled by firmware config or the HAT+ EEPROM [A]. **Load data point (the lead, NewHat at FoB1, 2026-11-11) [M]:** a Pi 5 with **three RTL-SDRs** (NESDR1, NESDR2, BBG0, all USB 2.0 HS) **plus an EVK-F9T** on USB shows `throttled 0x0` since boot and EXT5V 5.14 V, with no over-current and no USB resets in dmesg. That is the rev A dongle count with margin, on the bench supply; the HAT's own 5.15 V rail must match it under the same load | H7, the lead's 11-11 notice |
+| H-PWR-8 | DNP | Switchable VBUS for wedged dongles (a small hub), unless Pi 5 per-port switching is proven [A, open]. *2026-11-11:* NewHat's network is now wired eth0 (the USB Wi-Fi is removed), so a per-port VBUS test there can no longer strand the host. It is the first host where that test is safe to run remotely, with the lead's go and the radio locks | H7, the lead's 11-11 notice |
 
 ## Other on-board parts
 
