@@ -57,7 +57,7 @@ A device enumerating again looks the same after a logical disconnect as after a 
 |---|---|---|---|
 | P1 | the host's network is not on USB | `for n in /sys/class/net/*; do echo $n $(readlink -f $n/device); done` | any up interface resolves under a `usb` path |
 | P2 | the USB topology, mapped from serial to bus/port | `lsusb -t`; for each device, `cat /sys/bus/usb/devices/*/serial` with the path; record which RP1 controller each sits on | a target's port cannot be identified uniquely |
-| P3 | every radio on the host is locked by the tester | `tools/radiolock.py --status`; take NESDR1, NESDR2 and BBG0. bbgld releases NESDR1, or bbgld's radio worker is told the radio is going away (the lead) | any radio is held by someone else |
+| P3 | every radio on the host is locked by the tester | `tools/radiolock.py --status`; take NESDR2 and BBG0, and **lease NESDR1 from bbgld with `bbgldctl lease rtl-NESDR1`** (the lead): bbgld closes its NESDR1 worker and hands the radio over until the lease ends, so nothing in bbgld has to survive the device vanishing. bbgld loses only its pn511 and watermark-proof captures for the window. Leases are granted only in LOCKED and are **revoked on any mode change** | any radio is held by someone else |
 | P4 | no capture campaign is running | Survey's runs and contobs stopped or finished | anything still writing captures |
 | P5 | the EVK-F9T's power source | ask Bob, or read it off the board: USB only, or a DC jack | if it has external power, witness 1 is void: use witness 2 or stop after S |
 | P6 | bbgld is LOCKED, and its mode is recorded | bbgld state, `exec_mode` | not LOCKED (do not stack a test on a degraded clock) |
@@ -96,6 +96,9 @@ controller's USB2 bus, so the per-controller row is distinguishable). Then:
 - **Witness 1:** target the EVK-F9T's port with the same disable/hold/enable sequence, holding **≥ 10 s**. Read the
   receiver-restart evidence (banner, `msss`, fix gap) from bbgld's logs or the receiver stream. bbgld goes to HOLDOVER and
   must re-acquire on its own, which also tests that path. Expect it, and announce it.
+  ⚠ **That HOLDOVER revokes the NESDR1 lease** (P3), so bbgld takes NESDR1 back mid-step. That is harmless as long as step 3
+  does not toggle NESDR1's port. Finish every dongle-port toggle (steps 1–2) before step 3, and treat NESDR1 as bbgld's
+  again from step 3 on.
 - **Witness 2:** a person watches the target dongle's LED (or an inline meter) through one disable/enable cycle of
   step 1.
 
