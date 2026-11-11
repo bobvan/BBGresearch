@@ -4,6 +4,10 @@
 live host, so it runs only with Bob's go, in a window the lead sets, under the radio locks. Tags: **[M]** measured,
 **[D]** derived, **[A]** assumed.*
 
+**Host: TimeHat, with Bob at the bench (Bob, 2026-11-11)**, "easier to fix if something goes wrong". The NewHat version
+below is kept as the general procedure; **§ TimeHat adaptation** overrides it where they differ. (P5 answered for NewHat:
+its EVK-F9T is powered from USB only, so witness 1 would work there.)
+
 ## The question, and why it decides a part
 
 The zero-sample RTL-SDR wedge survives close/reopen, a USB device reset, unbind/bind, module removal and an xHCI reset. Only
@@ -129,3 +133,41 @@ before and after, and the verdict row from the table above. Then:
 
 **Scope of the result:** it will be a statement about **this Pi 5, this firmware, these ports**. Write it that way. A board
 revision or a firmware change can alter USB power control.
+
+## TimeHat adaptation (2026-11-11)
+
+**Measured read-only by Hardy, 2026-11-11 22:13Z** (`lsusb -t`, sysfs, `radiolock --status`, `pgrep`). Re-measure at the start:
+this is the state then, not a precondition met.
+
+| item | on TimeHat | consequence |
+|---|---|---|
+| network (P1) | `eth0` on RP1's built-in Ethernet and `eth1` on the i226 (PCIe); `wlan0` down (SDIO). **Nothing on USB** | P1 passes as measured; re-check |
+| USB devices (P2) | **one**: BBG1 (Blog V3, serial `BBG1`) on **usb3-port1** (controller `xhci-hcd.1`, USB2 bus). usb1 (`xhci-hcd.0`) is empty. No GNSS on USB: no `cdc_acm`, no `/dev/serial/by-id` (the F9T Caleb saw on bus 1 on 10-20 is not there now) | **S cannot be tested with one device.** Bob plugs **sibling devices** first (below) |
+| port controls | `usb1-port1/2`, `usb3-port1/2` (USB2), `usb2-port1`, `usb4-port1` (USB3), all `disable=0` | the sysfs method is available; no install |
+| owners and locks (P3) | rtl-BBG1 is **Survey's** (two-site run until 12:30Z 11-12); FREE in radiolock at 22:13Z | take the `rtl-BBG1` lock from Survey's hand-off, never attempt-and-retry |
+| bbgld | **not running** (`systemctl is-active bbgld`: inactive) | **no lease step, no HOLDOVER, P6 does not apply** |
+| PHC and PePPAR | `ptp4l -i eth1` runs (PePPAR's shared host); SDP0 `2 0`, the rest `0 0`. ~/peppar-fix is hands-off | USB power does not touch the i226 or ptp4l. Record the pins before and after anyway; touch nothing of PePPAR's |
+| host | Pi 5 Model B Rev 1.1, kernel 6.12.75+rpt-rpi-2712, firmware 2025/11/05 | record with the result |
+
+**Witness V on TimeHat: Bob, with an inline USB power meter, or a USB device with a power LED, on the target port** (witness
+2). No GNSS receiver is on TimeHat's USB, so witness 1 does not exist there. Neither PePPAR's receiver nor anything of theirs
+is used. The meter reading 0 V (or the LED dark) during the 10 s hold, and back after, is the decisive observation.
+
+**Sibling devices for S.** Bob plugs, before step 0:
+- one harmless device in the **other port of BBG1's controller** (usb3-port2), to test S within a controller;
+- one in **each port of the other controller** (usb1-port1, usb1-port2), to test S across controllers.
+A USB flash drive left unmounted, a keyboard or a second meter will do; a meter is best, since it shows its own VBUS. Each
+one's disconnect, or not, is read from the kernel log, and a meter's from its display. **Plugging them is itself a change
+notice** (USB placement): send it, measured, after the fact, and again when they are removed.
+
+**⚠ Step 0 matters more here than anywhere: TimeHat's BBG1 drops off USB when the bench is handled.** The kernel log shows
+**18 disconnects of `usb 3-1` in four clusters** in the 48 h before 22:13Z 11-11 (kernel times in CST, converted):
+22:59–23:00Z and 23:44Z on 11-10, then 02:12Z and 02:19–02:21Z on 11-11. Survey reported two of these clusters; the
+other two are new. All four fit times when Bob was at the bench [A]. So **with Bob at the bench as the witness, nobody
+touches any cable during a toggle, or during the step-0 window.** A drop while hands are on the bench is a confound, not a
+result. Run step 0 for 5 minutes with hands off, and require zero disconnects before step 1.
+
+**Steps on TimeHat:** step 0 (hands off, 5 min); step 1 on BBG1's port usb3-port1, three times, with Bob reading the meter
+or LED each time (this does V at the same time, so step 3 is not needed); step 2 on usb1-port1, a sibling meter as target;
+then remove the siblings. Postconditions as above, minus bbgld; plus BBG1 enumerated on usb3-port1 with a nonzero capture,
+its lock handed back to Survey, and the pins unchanged.
