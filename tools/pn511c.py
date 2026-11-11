@@ -452,7 +452,11 @@ class ModeSource:
 
 
 def newest_segment(base, host):
-    c = sorted(glob.glob(os.path.join(os.path.expanduser(base), f"{host}-*-ch*-*")), key=os.path.getmtime)
+    """The newest contobs segment directory that HAS its meta.json.  A directory without one is not a segment yet (contobs
+    has not started writing) or is an empty leftover: 2026-11-11 MadHat, after the followed segment was archived, the only
+    other directory was an empty one and the reducer crashed on its missing meta.json."""
+    c = [d for d in glob.glob(os.path.join(os.path.expanduser(base), f"{host}-*-ch*-*")) if os.path.isfile(os.path.join(d, "meta.json"))]
+    c.sort(key=os.path.getmtime)
     return c[-1] if c else None
 
 
@@ -474,11 +478,19 @@ def main():
     while True:
         seg = a.seg or newest_segment(a.base, a.host)
         if seg and seg != cur:                                    # a rollover: new segment, new chain
-            r = Reducer(a.host, seg, a.out, extint=a.extint)
-            if not a.from_start: r.start_at_latest_tie()
-            else: r._events([])
+            try:
+                r = Reducer(a.host, seg, a.out, extint=a.extint)
+                if not a.from_start: r.start_at_latest_tie()
+                else: r._events([])
+            except (FileNotFoundError, NotADirectoryError) as e:   # vanished between the scan and the open: wait, never crash
+                print(f"pn511c: segment {os.path.basename(seg)} not readable ({e.__class__.__name__}); waiting", flush=True)
+                r = None; cur = None; time.sleep(a.poll_s); continue
             cur = seg; print(f"pn511c: following {os.path.basename(seg)}", flush=True)
-        n = r.poll() if r else 0
+        try:
+            n = r.poll() if r else 0
+        except (FileNotFoundError, NotADirectoryError) as e:       # the followed segment was archived away mid-read
+            print(f"pn511c: segment {os.path.basename(cur or '')} gone ({e.__class__.__name__}); waiting for the next", flush=True)
+            r = None; cur = None; n = 0
         if a.once and r: n += r.flush()
         if n: print(f"pn511c: {n} rows", flush=True)
         if a.once: return
@@ -756,6 +768,16 @@ def _cases(base):
 
 
 def selftest(mutants=True):
+    # (m) segment selection (2026-11-11, MadHat): only a directory WITH meta.json is a segment; an empty newer one is skipped,
+    # and with none at all the answer is None (wait), never a crash.  FIRES on the pre-fix newest_segment (mtime only).
+    import tempfile as _tf
+    with _tf.TemporaryDirectory() as _b:
+        _good = os.path.join(_b, "Host-X-ch33-20261110T040452Z"); os.makedirs(_good); open(os.path.join(_good, "meta.json"), "w").write("{}")
+        _empty = os.path.join(_b, "Host-X-ch33-20261111T040000Z"); os.makedirs(_empty)
+        os.utime(_good, (1e9, 1e9)); os.utime(_empty, (2e9, 2e9))
+        assert newest_segment(_b, "Host") == _good, newest_segment(_b, "Host")
+        os.remove(os.path.join(_good, "meta.json")); assert newest_segment(_b, "Host") is None
+    print("  (m) segment selection: an empty newer directory is skipped; no segment -> None (wait)   PASS", flush=True)
     import tempfile, shutil
     old_ref = tc.T_REF; tc.T_REF = 1794200000.0
     g = globals()
