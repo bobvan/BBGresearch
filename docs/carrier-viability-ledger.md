@@ -655,6 +655,15 @@ is usable.
 
 ### 9 — ATSC 3.0 / RF12 WBBM-TV · the lighthouse, undetected, ANTENNA-limited
 
+> ### ⚠ UPDATE 2026-11-10/11 (Survey) — DETECTED, and its bootstrap is confirmed
+>
+> On a horizontal 1.14 m VHF dipole at FoB0 (BBG1, 2.4 MS/s) RF12 stood **10.4 dB** over the floor with **no 8VSB pilot**,
+> and the **A/321 bootstrap** correlated at every frame, **246.445 ms** apart, major version 0 / minor version 0; the
+> confirmatory test, registered before its capture, passed on the vertical dipole with a wrong-root control clean
+> (`NOTES/vdipole-20261108/RESULT-bootstrap.md`). One-shot arrival scatter 45–67 ns on ~2 MHz of the 4.5 MHz bootstrap.
+> The antenna-limited reading below stands as the explanation of the earlier nulls. Still open: the A/322 L1 time field
+> (TAI time of each bootstrap), which needs the full channel and the preamble decoder. Paper section 5.9.
+
 | | |
 |---|---|
 | **binding limit** | **antenna/SNR-limited** — ~~detector-limited, not signal-limited~~ **CORRECTED 2026-09-25** |
