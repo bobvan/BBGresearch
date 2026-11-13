@@ -13,6 +13,7 @@ single site in the Chicago metropolitan area.
 
 | Date | Result | Status |
 |---|---|---|
+| 2026-11-13 | [The GNSS timing receiver as the UTC anchor: about 2 ns per sample, 13–30 ns by its own estimate, and a per-start bias of tens of ns](2026-11-13-gnss-anchor-resolution-and-accuracy.md) — derived from five existing pages, no new data; owner page for Figure 6.1's GNSS bar
 | 2026-11-13 | [NTS as a UTC anchor: within 1.28 ms of GPS over Wi-Fi, and 1.23 ms on wired Ethernet — the last hop is not the limit](2026-11-13-nts-anchor-wifi-vs-wired.md) — registered; NewHat witness rows against its GNSS-locked PHC, 52 h Wi-Fi then 27 h wired
 | 2026-11-12 | [Two-site NOAA and ATIS reception, FoB0 × FoB1: no airport voice carrier heard at both sites, and the NOAA test was starved](2026-11-12-two-site-noaa-and-atis-reception.md) — registered (one amendment void, its replacement post hoc and disclosed); BBG1 and NESDR2 on vertical dipoles, 630 airband cycles per site
 | 2026-11-11 | [NOAA Weather Radio's carrier, recovered in the gaps in its speech, resolves to 0.3–0.5 ns](2026-11-11-noaa-in-gap-carrier-phase-resolution.md) — registered; 5–8 gaps (NANO1, DB8e) and ~2,600–2,900 gaps (BBG1, vertical dipole, 90 min)
