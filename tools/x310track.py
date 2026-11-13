@@ -21,6 +21,13 @@ GUARDS (CLAUDE.md RULE 2 and the X310 rows)
   - Output goes to RAM (/dev/shm) only: this tool refuses an OUTDIR outside /dev/shm (the SD write budget).
   - --help and --selftest import no hardware library and touch nothing.
   - Never touches the network link.  RATE is refused above 12.5 MS/s (MadHat's NIC limit).
+KNOWN LIMITS OF THE OUTPUT
+  - IMAGE: the WBX is direct-conversion, so a signal at +d from the tune leaves an image at -d (some tens of dB down).  The
+    tool refuses two carriers at mirror offsets; the operator must also check that no OTHER strong line sits at a carrier's
+    mirror (2 x tune - carrier; recorded as mirrors_hz).  One carrier per track is the clean design for a figure.
+  - The 250-sample average has its first sidelobes only 13 dB down: a VOR's 9960 Hz subcarrier folds to 1960 Hz about 18 dB
+    down.  Harmless for the carrier's phase; a trap when reading the 1020 Hz identifier from the same file.
+  - Block 0 carries the stream's start-up transient; the scorer drops it.
 NOT DONE HERE: a clip check tuned to DC (a low-frequency overload upstream of the DDC is invisible at an offset tune); the
   per-second full-scale fraction is at THIS tune only.  The BasicRX path has no gain element; the WBX is run well below
   full scale (ADC peak a few percent in the 2026-11-13 chain check).
@@ -116,6 +123,11 @@ def selftest(mutants=True):
     for _ in range(5):
         n0, gp = fill_block(recv_exact, buf, st, 1e5); seen.append((n0, gp, bool(np.array_equal(buf.real, (n0 + np.arange(20000)).astype(np.float32)))))
     out["g"] = seen
+    fk2 = Fake(); fk2.i = 100000; st2 = dict(n_abs=0, prev=None, rep=dict(overflows=0, errors=[], gaps=[], lost_samples=0.0, t0_full=None, t0_frac=None))
+    def recv_some_untimed(view):                                                # every third recv carries no timestamp
+        n, ec, t = fk2(view); return n, ec, (None if fk2.calls % 3 == 0 else t)
+    for _ in range(3): fill_block(recv_some_untimed, buf, st2, 1e5)
+    assert not st2["rep"]["gaps"], ("an untimestamped recv faked a gap", st2["rep"]["gaps"])
     assert all(ok for _, _, ok in seen) and [g_ for _, g_, _ in seen] == [False, False, True, False, False] and seen[2][0] == 52777, seen
     assert abs(st["rep"]["lost_samples"] - 7777) < 1e-6 and len(st["rep"]["gaps"]) == 1, st["rep"]
     print(f"selftest: (a) f {out['a'][0]:.6f} Hz (truth 0.137), phase sd {out['a'][1]:.5f} rad (predicted {pred:.5f})  "
@@ -144,7 +156,8 @@ def fill_block(recv, buf, st, rate):
         if time.time() > t_give_up: rep["errors"].append("TIMEOUT filling a block"); return None
         n, ec, t = recv(buf[got:])
         if ec != "NONE":
-            if "OVERFLOW" in ec: rep["overflows"] += 1
+            if "OVERFLOW" in ec: rep["overflows"] += 1                          # md.time_spec is then the overflow's time, not the data's;
+                                                                                # the track is NOT clean from here, so the arithmetic after it is moot
             else: rep["errors"].append(ec); return None
         if n <= 0: continue
         if t is not None:
@@ -157,7 +170,9 @@ def fill_block(recv, buf, st, rate):
                     if got: buf[:n] = buf[got:got + n].copy()
                     got = 0
             st["prev"] = (t, n)
-        got += n
+        elif st["prev"] is not None:
+            st["prev"] = (st["prev"][0], st["prev"][1] + n)                     # a recv with no timestamp: count its samples, or the next
+        got += n                                                                # timestamped recv reports a false gap of exactly n (the lead)
     n0 = st["n_abs"]; st["n_abs"] += len(buf)
     return n0, gap
 
@@ -230,9 +245,10 @@ def track(a):
             n0, gap_in_block = r_
             if gap_in_block: [r.reset_tail() for r in red.values()]
             a_ = np.abs(buf.view(np.float32)); pk = float(a_.max()); fs_frac = float(np.mean(a_ >= 0.98))
-            for nme, r in red.items(): r.block(buf, n0).tofile(fh[nme])
+            n_out = 0
+            for nme, r in red.items(): z = r.block(buf, n0); z.tofile(fh[nme]); n_out = len(z)
             if rep["blocks"] < FULL_KEEP_S: buf.tofile(full)
-            log.write(json.dumps(dict(block=rep["blocks"], n0=int(n0), adc_peak=round(pk, 5), full_scale_frac=fs_frac,
+            log.write(json.dumps(dict(block=rep["blocks"], n0=int(n0), n_out=int(n_out), gap=bool(gap_in_block), adc_peak=round(pk, 5), full_scale_frac=fs_frac,
                                       overflows=rep["overflows"], lost=rep["lost_samples"])) + "\n")
             rep["blocks"] += 1
     finally:
@@ -240,7 +256,10 @@ def track(a):
         [f.close() for f in fh.values()]; full.close(); log.close()
     s1 = sensors(x)
     rep["clean"] = bool(rep["blocks"] >= want and not rep["errors"] and rep["overflows"] == 0 and abs(rep["lost_samples"]) < 1.0)
-    side = dict(tool="x310track.py", sha256=hashlib.sha256(open(__file__, "rb").read()).hexdigest(), utc_set=utc0, conditions=c,
+    import x310cap
+    side = dict(tool="x310track.py", sha256=hashlib.sha256(open(__file__, "rb").read()).hexdigest(),
+                x310cap_path=x310cap.__file__, x310cap_sha256=hashlib.sha256(open(x310cap.__file__, "rb").read()).hexdigest(),
+                mirrors_hz={n: 2 * fc - f for n, f in a["carriers"].items()}, utc_set=utc0, conditions=c,
                 fc_requested_hz=a["fc"], fc_realised_hz=fc, carriers_hz=a["carriers"], offsets_hz={n: f - fc for n, f in a["carriers"].items()},
                 rate_hz=rate, dec=DEC, out_rate_hz=rate / DEC, block_s=BLOCK_S, gain_requested_db=a.get("gain"), gain_readback_db=gain_rb,
                 sensors_start=s0, sensors_end=s1, pins=pins(), secs_requested=a["secs"], report=rep, note=a.get("note", ""),
@@ -290,6 +309,12 @@ def main():
         else: raise SystemExit(f"unknown option {k}")
     if mode not in ("track", "scan") or "sub" not in a or "fc" not in a: raise SystemExit("see --help")
     if mode == "track" and (not a["carriers"] or "secs" not in a): raise SystemExit("track needs --carrier and --secs")
+    check_outdir(out)
+    names = list(a["carriers"])
+    for i_, n1 in enumerate(names):                                             # MIRROR GUARD (the lead's review): a direct-conversion front end
+        for n2 in names[i_ + 1:]:                                               # puts each signal's I/Q image at the opposite offset from the tune
+            if abs((a["carriers"][n1] - a["fc"]) + (a["carriers"][n2] - a["fc"])) < 20e3:
+                raise SystemExit(f"carriers {n1} and {n2} sit at mirror offsets about the tune: each would carry the other's image; move --fc")
     for n, f in a["carriers"].items():
         if abs(f - a["fc"]) > 0.45 * float(a.get("rate", 1e6)): raise SystemExit(f"carrier {n} is outside the capture")
         if abs(f - a["fc"]) < 20e3: raise SystemExit(f"carrier {n} is within 20 kHz of the tune (the DC term); move --fc")
