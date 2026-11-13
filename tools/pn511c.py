@@ -45,6 +45,17 @@ from contobs import pilot_phase, DEC as C_DEC, DEC2 as C_DEC2
 P = tc.P; TF = tc.TF
 TF_EXACT = Fraction(313 * 832 * 286, 4500000 * 684)                 # = 313*832/RS exactly, RS = 4.5e6*684/286
 INTERVAL_S = 30.0; NU_WIN = 10e-9; NU_WIN_WIDE = 100e-9; NU_DEPART = 5e-9; NU_MIN = 6; NU_HIST = 50; MARGIN_S = 3.9e-6; JUMP = P / 4
+# UNEXPLAINED-CHANGE THRESHOLD SCALED TO THE HOST'S OWN SCATTER (the lead, 2026-11-13; CLAUDE.md: gate on a multiple of the run's
+# own spread, never a constant).  The end-prior difference qb - qa has a per-host noise: MEASURED on the 11-10 day segments,
+# MAD-sd 1.71 ppb on MadHat and 3.82 ppb on NewHat, so the fixed 5 ppb was 2.9 sd on MadHat (0.8 % of pairs refused) and 1.3 sd
+# on NewHat (22.7 % refused).  With the gate off, NewHat's refused pairs at 5-8 ppb map as well as its accepted ones (line-fit
+# residual of the 30 s rows: median 71.4 vs 71.0 ns, p90 189 vs 201); 8-12 ppb has a worse tail (p90 288 ns, bow 533 ns).
+# Rule: threshold = DEP_K x MAD-sd of the last DEP_HIST LOCKED, command-free pairs' (qb - qa) -- ALL of them, refused ones
+# included, or the estimate would be biased low by its own cut -- clamped to [NU_DEPART, DEP_MAX]; NU_DEPART until DEP_MIN_N
+# pairs are in.  Causal: the pair being judged is not in its own estimate.  DEP_MAX keeps a real change (11-08: ~50 ppb;
+# selftest l: 30 ppb) refused however noisy the host.
+DEP_K = 2.0; DEP_MAX = 15e-9; DEP_MIN_N = 20; DEP_HIST = 100
+SPLIT_CLOSURE_STEP = True             # a split pair's closure goes in as a step at the command (mutant: False = spread linearly)
 DROP_FWD = True                       # drop rule through the NEXT tie (mutant: False = only up to the stretch start)
 # PATH-HOP GATE FROM THE PHYSICS (Survey's decision, 11-09): a hop is a DISCRETE jump between two correlation peaks of known
 # separation, so drop a field only beyond HALF the measured peak separation for that (site, station).  No separation known ->
@@ -58,7 +69,7 @@ CMD_PPB = 1000.0                      # an applied frequency this far from the p
 CMD_MODES = ("STARTING", "ACQUIRING", "RECOVERING")
 COLS = ["t_mid_unix", "host", "station", "z_ns", "sigma_ns", "n_fields", "n_hop_segment", "hop_frac_segment", "hop_basis", "tie_a_iref", "tie_b_iref", "chain_block", "nu_ppb",
         "nu_provisional", "nu_window", "nu_alias", "cmd_split", "exec_mode", "closure_ns", "anchor_src", "cell_claim", "cell_resid_ns", "cell_jump", "cell_margin_low", "resolving",
-        "eps_tie_ppm", "fsb_pred_hz", "fsb_state", "segment"]
+        "eps_tie_ppm", "fsb_pred_hz", "fsb_state", "segment", "dq_ppb", "dq_thr_ppb"]
 
 
 def fsb_state(eps_ppm):
@@ -168,7 +179,8 @@ class Reducer:
         self.off = {"chunks": 0, "fields": 0, "events": 0, "ties": 0}
         self.C = []; self.F = []; self.trans_hi = []; self.drops = set(); self.ties = []
         self.closures = []; self.T = {}; self.block = 0; self.ref = {}; self.zlast = {}; self.prev_tie = None
-        self.mode = ModeSource(extint); self.nu_acc = None; self.pend = None; self.hops = []
+        self.mode = ModeSource(extint); self.nu_acc = None; self.pend = None; self.hops = []; self.dq = []
+        self.keep_fields = None      # selftest hook: a list to receive (host time, z, is_split) of every reported field
         sep = HOP_SEP.get((host, self.station), (None, "none: no separation measured for this site/station"))
         self.hop_sep, self.hop_why = (sep if hop_sep is False else (hop_sep, "set by caller"))
         self.hop_basis = (f"{host}/{self.station} sep {self.hop_sep * 1e9:.0f} ns, drop > {self.hop_sep * 5e8:.0f} ns ({self.hop_why})"
@@ -234,6 +246,12 @@ class Reducer:
                     PL=PL, n0=n0, th=th, R=R, drops=self.drops, g=g, far=far, rel=rel, ties=ties,
                     ti=np.array([x["iref"] for x in ties]), h=self.host, mode=mode), bad
 
+    def depart_thr(self):
+        """The unexplained-change threshold for the NEXT pair, from the pairs already seen (see DEP_K)."""
+        if len(self.dq) < DEP_MIN_N: return NU_DEPART
+        d = np.array(self.dq); sd = 1.4826 * float(np.median(np.abs(d - np.median(d))))
+        return float(min(max(DEP_K * sd, NU_DEPART), DEP_MAX))
+
     def nu_now(self, prior, closure, mode):
         """Causal nu (Survey 11-09): NARROW (+-NU_WIN around the last accepted nu, over the closures since the last reset)
         only while bbgld is LOCKED and the tie-local prior agrees with the last accepted nu to NU_DEPART; otherwise WIDE
@@ -274,9 +292,9 @@ class Reducer:
         dy = b["y"] - a["y"]; w = float(tc.wrap(b["tau"] - a["tau"] - dy - M(b["s"])))
         if abs(w) > 1e-6:
             print(f"   {self.host}: split segment closure {w * 1e9:.0f} ns -- dropped", flush=True); self.T.pop(b["iref"], None)
-            return "closure", Ta, w, nb, M
+            return "closure", Ta, w, nb, M, 0.5 * (sc + se)
         self.T[b["iref"]] = Ta + dy + float(M(b["s"])) + w
-        return "ok", Ta, w, nb, M
+        return "ok", Ta, w, nb, M, 0.5 * (sc + se)
 
     def process(self, ta, tb, tnext=None):
         """Map the UHF stretch between ties ta and tb (tnext = the following tie, or None at the end), chain, anchor, write rows."""
@@ -302,12 +320,15 @@ class Reducer:
         pa, pb = rec["eps_pilot_ends"]; qa, qb = pa - rec["a"]["eps_tie"], pb - rec["b"]["eps_tie"]
         t_a = float(np.interp(ta["iref"], ctx["n0"], ctx["th"])) + tc.T_REF; t_b = float(np.interp(tb["iref"], ctx["n0"], ctx["th"])) + tc.T_REF
         mode = self.mode.at(t_b); split = None; self.alias = None
-        if abs(qa - qb) > NU_DEPART:
+        thr = self.depart_thr(); dq = qb - qa
+        cmd = self.mode.command(t_a, t_b)
+        if mode == "LOCKED" and cmd is None:
+            self.dq = (self.dq + [dq])[-DEP_HIST:]                # after the threshold was taken: a pair never judges itself
+        if abs(dq) > thr:
             # nu CHANGED INSIDE THE PAIR (Survey 11-09): map it only if EXPLAINED by a commanded move in bbgld's log, split at the
             # command (a-end nu before, b-end after, the commanded displacement between); unexplained -> report NOTHING
-            cmd = self.mode.command(t_a, t_b)
             if cmd is None:
-                print(f"   {self.host}: end priors differ {(qb - qa) * 1e9:+.1f} ppb with no commanded move -- pair not reported", flush=True)
+                print(f"   {self.host}: end priors differ {dq * 1e9:+.1f} ppb (threshold {thr * 1e9:.1f}) with no commanded move -- pair not reported", flush=True)
                 self.T.pop(tb["iref"], None); return 0
             split = cmd
         if split is None:
@@ -325,7 +346,7 @@ class Reducer:
         if split is None:
             st, Ta, w, nb = tc.chain_step(self.T, rec, nu, self.host, anchor=anc)
         else:
-            st, Ta, w, nb, M = self._split_step(rec, qa, qb, split, anc)
+            st, Ta, w, nb, M, s_mid = self._split_step(rec, qa, qb, split, anc)
         if nb: self.block += 1
         if st != "ok": return 0
         # cell check against the block's FIRST tie (its residual is the unknown constant c0 + anchor offset, mod P)
@@ -341,7 +362,11 @@ class Reducer:
             t_f = tc.field_times(rec, Ta, w, nu)
         else:   # piecewise: a-end nu before the command, the commanded displacement across it, b-end nu after
             a_, L_ = rec["a"], rec["b"]["s"] - rec["a"]["s"]
-            t_f = Ta + (rec["sf"] - rec["xp"] - a_["y"]) + M(rec["sf"]) + w * (rec["sf"] - a_["s"]) / L_
+            # the closure goes in AS A STEP AT THE COMMAND, not spread along the pair (2026-11-13): what the split model gets
+            # wrong is the move itself (its displacement, known from a 1 Hz log with the plant gain unapplied, and when the
+            # rate changed), so that is where the misclosure belongs.  Spreading it tilted both halves (selftest k2: 5-7 ns
+            # per field with a linear spread).  Each half then rides on its own end prior alone -- see the row's nu_provisional.
+            t_f = Ta + (rec["sf"] - rec["xp"] - a_["y"]) + M(rec["sf"]) + (w * (rec["sf"] > s_mid) if SPLIT_CLOSURE_STEP else w * (rec["sf"] - a_["s"]) / L_)
         zf = (t_f + float(Fraction(int(tc.T_REF)) % TF_EXACT)) % TF   # PHC time of the field folded on TF (T_REF exact)
         z0 = self.zlast.get(self.block)
         zf = np.unwrap(zf * 2 * np.pi / TF) * TF / (2 * np.pi)
@@ -373,6 +398,7 @@ class Reducer:
         keepf = (np.abs(dev) < 0.5 * self.hop_sep) if self.hop_sep else np.ones(dev.size, bool)   # beyond HALF the separation
         nhop = int((~keepf).sum()); hop_frac = nhop / max(1, keepf.size)
         zf = zf[keepf]; th = th[keepf]
+        if self.keep_fields is not None and not jump: self.keep_fields.append((th + tc.T_REF, zf.copy(), split is not None))
         bins = np.floor((th + tc.T_REF) / INTERVAL_S).astype(np.int64)
         src = A["b"][2] if A["b"] is not None else "none"; validated = V["a"] and V["b"]
         claim = validated and self.block in self.ref and not jump
@@ -391,10 +417,19 @@ class Reducer:
                          "cmd_split": "" if split is None else f"{split[0]:.0f}..{split[1]:.0f} {split[2] * 1e9:+.0f} ns", "exec_mode": mode, "closure_ns": f"{w * 1e9:.3f}", "anchor_src": src, "cell_claim": int(claim),
                          "cell_resid_ns": "" if resid is None else f"{resid * 1e9:.1f}", "cell_jump": int(jump),
                          "cell_margin_low": int(margin_low),
-                         "resolving": int(claim and validated and not margin_low and fs_state != "slowbeat"),
+                         # a split pair never resolves: each half rides on one end prior alone (real priors: 2-4 ppb sd, so up to
+                         # hundreds of ns by mid-pair at 300 s), with no closure of its own to check it
+                         "resolving": int(claim and validated and not margin_low and fs_state != "slowbeat" and split is None),
                          "eps_tie_ppm": f"{eps:.4f}", "fsb_pred_hz": f"{28.8e6 * abs(eps) * 1e-6:.3f}", "fsb_state": fs_state,
-                         "segment": os.path.basename(self.d.rstrip("/"))})
+                         "segment": os.path.basename(self.d.rstrip("/")), "dq_ppb": f"{dq * 1e9:.2f}", "dq_thr_ppb": f"{thr * 1e9:.2f}"})
         new = not os.path.exists(self.out)
+        if not new and not getattr(self, "_schema_ok", False):
+            # never append rows under another version's header (columns were added 2026-11-13): refuse loudly, name the fix
+            with open(self.out) as fh:
+                hdr = next((l for l in fh if not l.startswith("#")), "").strip()
+            if hdr and hdr != ",".join(COLS):
+                raise SystemExit(f"pn511c: {self.out} has a different column header (an older version's file); pass a new --out")
+            self._schema_ok = True
         with open(self.out, "a", newline="") as fh:
             wcsv = csv.DictWriter(fh, COLS)
             if new:
@@ -636,9 +671,9 @@ def _cases(base):
     11-08 replays' interior rows hold: MadHat median 99.52 %, p5 96.85 % (90 % of rows >= 98 %); NewHat median 89.91 %,
     p5 64.08 % (19 % >= 98 %): FoB1 loses ~10 % of fields to tt6's field gate, the path-hop gate and far/relock flags.
 
-    ⚠ UNTESTED PATH: the split pair (a commanded move inside a pair).  Test (k) checks the CHAINED TIE TIMES after the move
-    against truth (and that the split rows keep their fields), NOT the split rows' z against truth.  Required before
-    continuous-arm step 3: a synthetic mid-pair commanded slew whose split rows recover z to ~1 ns."""
+    SPLIT PAIR (a commanded move inside a pair): test (k) checks the CHAINED TIE TIMES after the move against truth, and
+    (k2), added 2026-11-13, checks every reported field of the split pair against truth (see k2 for the numbers and why
+    the bound is 3 ns, not 1).  A split row is always nu_provisional and never resolving."""
     CH = 1048576
     def case(name, host="SynthHat", **kw):
         d = os.path.join(base, name); phc, T0 = _synth(d, **kw); out = os.path.join(base, name + ".csv")
@@ -750,7 +785,7 @@ def _cases(base):
         CHL = 1048576; c0 = (4 + 117 + 4 + 40) * CHL / 2048000.0
         d = os.path.join(base, "k"); phc, T0 = _synth(d, slew=(c0, c0 + 10.0, 20e-6, 30e-9), modes=lambda kk: "LOCKED", field_ref="carrier")
         o = os.path.join(base, "k.csv")
-        r_ = Reducer("SynthHat", d, o, extint=d + "/extint.csv"); r_._events([]); r_.poll(); r_.flush()
+        r_ = Reducer("SynthHat", d, o, extint=d + "/extint.csv"); r_.keep_fields = []; r_._events([]); r_.poll(); r_.flush()
         rows = list(csv.DictReader(l for l in open(o) if not l.startswith("#")))
         sp_ = [r for r in rows if r["cmd_split"]]
         T = [json.loads(l) for l in open(d + "/ties.jsonl")]
@@ -758,13 +793,48 @@ def _cases(base):
         out["k"] = (len(sp_), sp_[0]["cmd_split"] if sp_ else None, max(abs(v) for v in te) if te else np.inf,
                     sum(int(r["n_fields"]) for r in sp_))
         assert sp_ and te and max(abs(v) for v in te) < 1.0 and out["k"][3] > 1000, out["k"]
+        # SPLIT PAIR'S z AGAINST TRUTH, PER FIELD (2026-11-13; this was the UNTESTED PATH).  MEASURED here: 1.7 ns before the
+        # move and 2.3 ns after (5.1 / 7.0 ns with the closure spread linearly, which is what this test caught).  Not the
+        # ~1 ns first asked for: each half of a split pair rides on its end prior alone, and plain pairs here already carry
+        # a +-0.9 ns ramp per field.  The bound asserted is 3 ns, on a synthetic whose priors are good to ~0.1 ppb.  The truth moves inside a 30 s bin
+        # here (the PHC slews 20 us; the fields are carrier-locked), so bin means cannot be compared unless they hold the same
+        # fields.  Instead every field the reducer reported for the split pair (keep_fields hook) is matched to the truth's
+        # field by host time and compared one to one, before AND after the move.
+        g_, tp_, th_ = _truth_rows(d, phc, T0); zt = (tp_ + float(Fraction(int(tc.T_REF)) % TF_EXACT)) % TF
+        s0, s1 = (float(x) for x in sp_[0]["cmd_split"].split()[0].split(".."))
+        kf = [x for x in r_.keep_fields if x[2]]; assert len(kf) == 1, len(kf)
+        tk, zk = kf[0][0], kf[0][1]; ix = np.clip(np.searchsorted(th_, tk), 1, th_.size - 1); ix = np.where(np.abs(th_[ix - 1] - tk) < np.abs(th_[ix] - tk), ix - 1, ix)
+        assert np.abs(th_[ix] - tk).max() < 1e-4, np.abs(th_[ix] - tk).max()          # every reported field found in the truth
+        e_ = zk - zt[ix]; e_ = ((e_ + TF / 2) % TF - TF / 2) * 1e9
+        bef, aft = e_[tk < s0], e_[tk > s1]
+        out["k2"] = (int(bef.size), int(aft.size), float(np.abs(bef).max()) if bef.size else np.inf, float(np.abs(aft).max()) if aft.size else np.inf,
+                     int(((tk >= s0 - 1.0) & (tk <= s1 + 1.0)).sum()))
+        assert bef.size > 300 and aft.size > 300 and out["k2"][2] < 3.0 and out["k2"][3] < 3.0 and out["k2"][4] == 0, out["k2"]
+        assert all(r["resolving"] == "0" and r["nu_provisional"] == "1" for r in sp_), "a split row claims to resolve"
     def l():   # an UNEXPLAINED +30 ppb change mid-pair (no command in the log): that pair reports NOTHING
         CHL = 1048576; cm = (4 + 117 + 4 + 60) * CHL / 2048000.0
         d, phc, T0, rows = case("l", nu_step=(cm, 30e-9), modes=lambda kk: "LOCKED", edge=False)
         t2 = str(json.loads(open(d + "/ties.jsonl").readlines()[1])["iref"])
         out["l"] = (len(rows), sum(r["tie_a_iref"] == t2 for r in rows))
         assert rows and out["l"][1] == 0, out["l"]
-    return dict(a=a, b=b, c=c, d=dd, e=e, f=f, g=gg, h=h, i=i, j=j, j2=j2, k=k, l=l), out
+    def n_():  # the unexplained-change threshold follows the host's own scatter, causally, between its floor and its cap
+        class R_: depart_thr = Reducer.depart_thr
+        rng = np.random.default_rng(7); r_ = R_(); got = {}
+        for name, sd, n in (("few", 3.8e-9, DEP_MIN_N - 1), ("quiet", 1.7e-9, 100), ("noisy", 3.8e-9, 100), ("wild", 40e-9, 100)):
+            r_.dq = list(rng.normal(0, sd, n)); got[name] = r_.depart_thr() * 1e9
+        r_.dq = list(rng.normal(0, 3.8e-9, 99)) + [30e-9]; got["outlier"] = r_.depart_thr() * 1e9   # one real change in the history
+        out["n"] = got
+        assert got["few"] == NU_DEPART * 1e9 and got["quiet"] == NU_DEPART * 1e9, got          # floor: too few pairs, or a quiet host
+        assert 6.0 < got["noisy"] < 9.5 and abs(got["outlier"] - got["noisy"]) < 1.0, got         # ~2 x 3.8 ppb; MAD ignores the outlier
+        assert got["wild"] == DEP_MAX * 1e9 < 30.0, got                                           # cap: a 30 ppb change is still refused
+        # a different header in the output file is refused, never appended to
+        d, phc, T0, rows = case("n_schema"); o = os.path.join(base, "n_schema.csv")
+        txt = open(o).read().replace(",dq_thr_ppb", ",other_col", 1); open(o, "w").write(txt)
+        r2 = Reducer("SynthHat", d, o, extint=None); r2._events([])
+        try: r2.poll(); r2.flush(); refused = False
+        except SystemExit: refused = True
+        assert refused, "an older-schema output file was appended to"
+    return dict(a=a, b=b, c=c, d=dd, e=e, f=f, g=gg, h=h, i=i, j=j, j2=j2, k=k, l=l, n=n_), out
 
 
 def selftest(mutants=True):
@@ -783,7 +853,7 @@ def selftest(mutants=True):
     g = globals()
     try:
         base = tempfile.mkdtemp(); C, out = _cases(base)
-        for k in ("a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "j2", "k", "l"): C[k]()
+        for k in ("a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "j2", "k", "l", "n"): C[k]()
         print(f"  (a) truth: {out['a'][0]} rows, max abs z err {out['a'][1]:.3f} ns (dongle wanders mid-stretch: pilot carry)   PASS")
         print(f"  (b) unreported 32-sample (1-cell) loss after a tie: {out['b'][0]} cell_jump row(s); other rows max err {out['b'][1]:.3f} ns   PASS")
         print(f"  (c) reported 3-cell drop: blocks {out['c'][0]}, max err {out['c'][1]:.3f} ns   PASS")
@@ -796,7 +866,9 @@ def selftest(mutants=True):
         print(f"  (j) 2 % second path at +1.031 us: dropped {out['j'][1]*100:.2f} %, max err {out['j'][0]:.3f} ns [{out['j'][2]}]   PASS")
         print(f"  (j2) no separation + 200 ns echo wander: {out['j2'][1]} fields dropped, wander kept in z, max err {out['j2'][0]:.3f} ns   PASS")
         print(f"  (k) commanded slew mid-pair: {out['k'][0]} split rows ({out['k'][1]}, {out['k'][3]} fields), chained T after the slew within {out['k'][2]:.3f} ns of truth   PASS")
+        print(f"  (k2) split pair's z against truth, per field: {out['k2'][0]} fields before the move max abs err {out['k2'][2]:.3f} ns, {out['k2'][1]} after {out['k2'][3]:.3f} ns, {out['k2'][4]} reported inside it   PASS")
         print(f"  (l) unexplained +30 ppb mid-pair: {out['l'][0]} rows, {out['l'][1]} from that pair   PASS")
+        print("  (n) unexplained-change threshold from the host's own scatter: " + ", ".join(f"{k_} {v_:.1f}" for k_, v_ in out["n"].items()) + " ppb; older-schema output refused   PASS")
         if mutants:
             # each rule removed in turn: its case must now FAIL
             M = {}
@@ -838,6 +910,10 @@ def selftest(mutants=True):
             sv_cmd = ModeSource.command
             run_mut("(k) commanded move ignored (treated as unexplained)", "k", lambda: setattr(ModeSource, "command", lambda self, a, b: None), lambda: setattr(ModeSource, "command", sv_cmd))
             run_mut("(l) mid-pair check off (b-end prior used)", "l", lambda: g.__setitem__("NU_DEPART", np.inf), lambda: g.__setitem__("NU_DEPART", sv_dep))
+            run_mut("(k2) split closure spread linearly along the pair", "k", lambda: g.__setitem__("SPLIT_CLOSURE_STEP", False), lambda: g.__setitem__("SPLIT_CLOSURE_STEP", True))
+            sv_max = g["DEP_MAX"]; sv_k = g["DEP_K"]
+            run_mut("(n) threshold cap removed (a wild host admits a 30 ppb change)", "n", lambda: g.__setitem__("DEP_MAX", np.inf), lambda: g.__setitem__("DEP_MAX", sv_max))
+            run_mut("(n) threshold not scaled (fixed floor on a noisy host)", "n", lambda: g.__setitem__("DEP_K", 0.0), lambda: g.__setitem__("DEP_K", sv_k))
             for k, v in M.items(): print(f"  mutant {k}: {v}")
             exp = {k: ("DID NOT FIRE" if "[expect caught]" in k else "fired") for k in M}
             assert M == exp, (M, exp)
