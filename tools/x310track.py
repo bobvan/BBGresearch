@@ -37,6 +37,7 @@ NOT DONE HERE: a clip check tuned to DC (a low-frequency overload upstream of th
 usage: x310track.py track OUTDIR --sub WBX|Basic [--ant TX/RX|RX2] --fc HZ --carrier NAME=HZ [--carrier ...]
                     --secs S [--gain DB] [--rate HZ] [--note TEXT]
        x310track.py scan  OUTDIR --sub WBX [--ant TX/RX] --fc HZ [--gain DB] [--rate HZ]
+       x310track.py gaindiag OUTDIR --sub WBX --ant TX/RX --fc HZ --gains 19,25,31 [--reps 3] [--rate HZ] [--carrier N=HZ] [--same-device 1]
        x310track.py --selftest
        USRP_LOCK_HELD=1 skips taking the usrp lock when the caller already holds it."""
 import sys, os, json, time, hashlib, contextlib
@@ -377,6 +378,39 @@ def scan(a):
     return 0 if rep["clean"] else 1
 
 
+def gaindiag(a):
+    """DIAGNOSTIC (2026-11-13, after the gain proof refused three times with a non-repeating rms): is the band's power steady,
+    and does a gain change take effect?  Interleaves the gains REPS times.  Default: a FRESH device per measurement with the
+    gain given to the constructor (the fix CLAUDE.md names).  --same-device 1 steps one device with set_ifgr, the path
+    verify_gain uses.  Per measurement: wideband rms and peak, the spread of the rms over 10 ms slices (bursts show as a large
+    max/median), and the absolute level of each --carrier line.  Writes nothing; prints one line per measurement."""
+    sys.path.insert(0, os.path.expanduser("~/bbg/dev/tools"))
+    import uhd
+    from x310cap import X310
+    rate = float(a.get("rate", 1e6)); gains = [float(g) for g in a["gains"].split(",")]; reps = int(a.get("reps", 3)); same = a.get("same-device") == "1"
+    GMAX = 37.5; x = None
+
+    def measure(x, tag):
+        stream_capture(x, uhd, int(0.1 * x.rate)); iq, rep = stream_capture(x, uhd, int(0.5 * x.rate))
+        if iq is None: print(f"{tag}: capture failed {rep}"); return
+        n10 = int(0.01 * x.rate); sl = np.sqrt(np.mean(np.abs(iq[: len(iq) // n10 * n10].reshape(-1, n10)) ** 2, axis=1))
+        w = np.hanning(len(iq)).astype(np.float32); X = np.abs(np.fft.fft(iq * w)) / w.sum(); f = np.fft.fftfreq(len(iq), 1 / x.rate) + x.freq
+        lines = "  ".join(f"{n} {20 * np.log10(X[np.abs(f - fq) < 2000].max()):.1f} dBFS" for n, fq in a["carriers"].items())
+        print(f"{tag}: readback {float(x.u.get_rx_gain(x.ch)):.1f} dB  rms {np.sqrt(np.mean(np.abs(iq) ** 2)):.5f}  peak {np.abs(iq.view(np.float32)).max():.4f}  "
+              f"10 ms slices min/med/max {sl.min():.5f}/{np.median(sl):.5f}/{sl.max():.5f}  clean {rep['clean']}  {lines}", flush=True)
+    if same:
+        x = X310(rate=rate, freq=a["fc"], subdev_match=a["sub"], antenna=a.get("ant")); assert x.gain_max == GMAX, x.gain_max
+    for r in range(reps):
+        for g in gains:
+            if same: x.set_ifgr(GMAX - g); time.sleep(0.3); measure(x, f"same-device rep {r} gain {g:4.1f}")
+            else:
+                y = X310(rate=rate, freq=a["fc"], subdev_match=a["sub"], antenna=a.get("ant"), gain_reduction=GMAX - g)
+                assert y.gain_max == GMAX, y.gain_max
+                measure(y, f"fresh-device rep {r} gain {g:4.1f}"); y.close(); del y
+    if x is not None: x.close()
+    return 0
+
+
 def main():
     if sys.argv[1] == "--selftest": selftest(); return 0
     mode, out = sys.argv[1], sys.argv[2]; a = dict(out=out, carriers={})
@@ -385,9 +419,10 @@ def main():
         v = next(it)
         if k == "--carrier": n, f = v.split("="); a["carriers"][n] = float(f)
         elif k in ("--fc", "--secs", "--gain", "--rate"): a[k[2:]] = float(v)
-        elif k in ("--sub", "--ant", "--note"): a[k[2:]] = v
+        elif k in ("--sub", "--ant", "--note", "--gains", "--reps", "--same-device"): a[k[2:]] = v
         else: raise SystemExit(f"unknown option {k}")
-    if mode not in ("track", "scan") or "sub" not in a or "fc" not in a: raise SystemExit("see --help")
+    if mode not in ("track", "scan", "gaindiag") or "sub" not in a or "fc" not in a: raise SystemExit("see --help")
+    if mode == "gaindiag" and "gains" not in a: raise SystemExit("gaindiag needs --gains")
     if mode == "track" and (not a["carriers"] or "secs" not in a): raise SystemExit("track needs --carrier and --secs")
     check_outdir(out)
     names = list(a["carriers"])
@@ -397,13 +432,13 @@ def main():
                 raise SystemExit(f"carriers {n1} and {n2} sit at mirror offsets about the tune: each would carry the other's image; move --fc")
     for n, f in a["carriers"].items():
         if abs(f - a["fc"]) > 0.45 * float(a.get("rate", 1e6)): raise SystemExit(f"carrier {n} is outside the capture")
-        if abs(f - a["fc"]) < 20e3: raise SystemExit(f"carrier {n} is within 20 kHz of the tune (the DC term); move --fc")
+        if mode != "gaindiag" and abs(f - a["fc"]) < 20e3: raise SystemExit(f"carrier {n} is within 20 kHz of the tune (the DC term); move --fc")
     if os.environ.get("USRP_LOCK_HELD") == "1": lock = contextlib.nullcontext()
     else:
         sys.path.insert(0, os.path.expanduser("~/bbg/prod/tools"))
         from radiolock import radio; lock = radio("survey", f"x310track {mode} {a['sub']} {a.get('ant', '')} {a['fc']/1e6:.3f} MHz", device="usrp")
     with lock:
-        return track(a) if mode == "track" else scan(a)
+        return track(a) if mode == "track" else scan(a) if mode == "scan" else gaindiag(a)
 
 
 if __name__ == "__main__":
