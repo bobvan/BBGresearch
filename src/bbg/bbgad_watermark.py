@@ -23,7 +23,23 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.normpath(os.path.join(HERE, "..", "..", "tools"))
 sys.path.insert(0, HERE); sys.path.append(TOOLS)      # TRANSITIONAL: require_signals lives in tools/ (see bbgld.py)
-VERSION = "2026-10-05"
+VERSION = "2026-11-07-expired"
+
+
+EXPIRED_WINDOW_S = 3600.0
+
+
+def expired_health(store, arm, path, now=None, ram_ttl_hint="RAM TTL"):
+    """A capture's RAW was gone before this arm decoded it -- the RAM spool's TTL (2026-11-07) is too short for the arm's lag,
+    e.g. under a disk stall.  Turn it into a NAMED alarm (Caleb): health spool:expired with the count in the last hour,
+    rather than a fault line and a missing observation.  One key PER ARM, so two arms expiring in the same hour do not
+    overwrite each other (Caleb).  Only ever FAIL: it clears by going STALE at max_age_s."""
+    now = time.time() if now is None else now
+    store.append(now); store[:] = [t for t in store if now - t < EXPIRED_WINDOW_S]
+    return {"health": {"key": f"spool:expired:{arm}", "ok": False, "max_age_s": 3600, "t": now,
+                       "summary": f"{arm}: raw gone before decode, {len(store)} in the last hour ({ram_ttl_hint} too short "
+                                  f"for this arm's lag?); latest {os.path.basename(str(path))}"}}
+
 COMB_HZ = 32000.0
 
 
@@ -107,6 +123,7 @@ def clip_gate(cap, max_frac=CLIP_FRAC_MAX):
 def run(sock_path, expect_path, item_prefix="watermark"):
     ex = Expect(expect_path)
     skipped = {}              # health key -> clipped captures skipped since the last scored one
+    expired = []              # times a raw was gone before analysis (spool:expired)
     while True:
         try:
             c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); c.connect(sock_path); f = c.makefile("r")
@@ -128,7 +145,10 @@ def run(sock_path, expect_path, item_prefix="watermark"):
                         skipped[key] = skipped.get(key, 0) + 1
                         print(f"SKIP {key}: {why_clip}", flush=True); continue
                     meta = json.load(open(cap["meta"])) if cap.get("meta") else cap
-                    comb, pps, longok, RS = analyse(cap["iq"], meta)
+                    try:
+                        comb, pps, longok, RS = analyse(cap["iq"], meta)
+                    except FileNotFoundError:
+                        send(expired_health(expired, "watermark", cap["iq"])); print(f"EXPIRED {cap['iq']}", flush=True); continue
                     ok, summ, det = judge(cap["device"], float(cap["fc_hz"]), comb, pps, longok, ex.get(), RS.COMB_MIN_DB, RS.PPS_MIN_SPLIT_DB)
                     det.update({"adc_peak": cap.get("adc_peak"), "adc_rms": cap.get("adc_rms"), "clip_frac": cap.get("clip_frac"),
                                 "clip_gate": why_clip, "clipped_skipped_before": skipped.pop(key, 0), "capture": cap.get("meta")})
@@ -143,6 +163,15 @@ def run(sock_path, expect_path, item_prefix="watermark"):
 
 
 def _selftest():
+    # spool:expired (2026-11-07): a raw gone before analysis raises FileNotFoundError, which the loop turns into a named alarm
+    st = []
+    try:
+        analyse("/nonexistent/raw-gone-before-decode.iq", {"rate_hz": 2.048e6, "fc_hz": 300e6}); raise AssertionError("no error")
+    except FileNotFoundError:
+        h = expired_health(st, "watermark", "/x/a.iq", now=1000.0)["health"]
+    expired_health(st, "watermark", "/x/b.iq", now=1500.0); h2 = expired_health(st, "watermark", "/x/c.iq", now=5000.0)["health"]
+    assert h["key"] == "spool:expired:watermark" and h["ok"] is False and "1 in the last hour" in h["summary"], h
+    assert "2 in the last hour" in h2["summary"], h2          # the 1000 s event aged out of the hour, 1500 and 5000 remain
     sys.path.append(TOOLS); import require_signals as RS
     # clip gate: FIRED on a compressed capture, and PASSES the 10-30 rail-touching-but-unclipped case a peak gate would drop
     sc, w = clip_gate({"clip_frac": 2.7e-3, "adc_peak": 1.0}); assert not sc and "CLIPPED" in w, w

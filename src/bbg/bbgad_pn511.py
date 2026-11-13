@@ -30,7 +30,33 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__)); TOOLS = os.path.normpath(os.path.join(HERE, "..", "..", "tools"))
 sys.path.insert(0, HERE); sys.path.append(TOOLS)       # TRANSITIONAL: pn511_core lives in tools/ (Survey's)
-VERSION = "2026-10-11-rate"
+VERSION = "2026-11-07-expired"
+
+
+EXPIRED_WINDOW_S = 3600.0
+
+
+def expired_health(store, arm, path, now=None, ram_ttl_hint="RAM TTL"):
+    """A capture's RAW was gone before this arm decoded it -- the RAM spool's TTL (2026-11-07) is too short for the arm's lag,
+    e.g. under a disk stall.  Turn it into a NAMED alarm (Caleb): health spool:expired with the count in the last hour,
+    rather than a fault line and a missing observation.  One key PER ARM, so two arms expiring in the same hour do not
+    overwrite each other (Caleb).  Only ever FAIL: it clears by going STALE at max_age_s."""
+    now = time.time() if now is None else now
+    store.append(now); store[:] = [t for t in store if now - t < EXPIRED_WINDOW_S]
+    return {"health": {"key": f"spool:expired:{arm}", "ok": False, "max_age_s": 3600, "t": now,
+                       "summary": f"{arm}: raw gone before decode, {len(store)} in the last hour ({ram_ttl_hint} too short "
+                                  f"for this arm's lag?); latest {os.path.basename(str(path))}"}}
+
+
+def process_or_expired(arm, segs, store):
+    """arm.process(segs), except that a raw gone before decode becomes ONE spool:expired health message for this session and
+    the connection to bbgld SURVIVES (Caleb, 2026-11-07: it used to raise to the outer handler, tear the connection down and
+    drop the session, leaving only a journal line)."""
+    try:
+        return arm.process(segs)
+    except FileNotFoundError as e:
+        h = expired_health(store, "pn511", e.filename or "?")["health"]
+        return [("health", h)]
 F0 = 32000.0; HALF = 1.0 / 64000.0; HALFF = Fraction(1, 64000)
 T_FIELD = Fraction(313 * 832 * 286, 4500000 * 684)     # 24.1972 ms, exact
 EPOCH_MAX_HZ = 62.5e6                                   # comb carrier-dominant below 1/(2*8 ns): the epoch tune must sit under it
@@ -299,7 +325,26 @@ def station_phase(idx, sU, sA, tauA, fse, fs, t_session, N0=None):
     return float(ym), float(np.median(np.abs(r)) * 1.4826)
 
 
-def unwrap_next(prev_unwrapped, y_new, dt=None, rate=None):
+def cmd_delta_s(uw, U):
+    """How far bbgld MOVED y between this arm's previous session and this one, s: -(change of its commanded (PHC - GNSS)),
+    because y ~ -(PHC - GNSS) + station.  0 when either end lacks cmd_disp_ns or they come from different bbgld processes
+    (a restart resets the accumulator).  2026-11-08 MadHat: a +34 us re-acquire slew between two 240 s sessions, unmodelled,
+    put the unwrap 2 x 15,625 ns off (Caleb's measurement)."""
+    prev = uw.get("cmd"); d = U.get("cmd_disp_ns"); b = U.get("cmd_boot")
+    if prev is None or d is None or b is None or prev[0] != b: return 0.0
+    return -(float(d) - float(prev[1])) * 1e-9
+
+
+def new_unwrap_epoch(uw, U):
+    """True when this capture comes from a NEW bbgld process (cmd_boot changed) whose own commanded PHC move before it is
+    nonzero.  Across a restart cmd_delta_s is 0 by construction (the accumulator restarts), so a startup slew or step would
+    be unmodelled.  A restart with no move carries the integer (nothing commands the PHC while bbgld is down; bbgld is
+    its only writer).  Residual gap, documented: a move by the OLD process after its last capture."""
+    prev = uw.get("cmd"); d = U.get("cmd_disp_ns"); b = U.get("cmd_boot")
+    return prev is not None and b is not None and d is not None and prev[0] != b and abs(float(d)) > 100.0
+
+
+def unwrap_next(prev_unwrapped, y_new, dt=None, rate=None, cmd=0.0):
     """Continue an unwrapped series with a new value known mod HALF: choose the branch nearest the PREDICTED value,
     prev + rate*dt (rate in s/s).  Without a rate, nearest the previous value (the pre-2026-10-11 rule).
 
@@ -309,7 +354,7 @@ def unwrap_next(prev_unwrapped, y_new, dt=None, rate=None):
     every session that is not (MadHat's 225/255 s), and a wrong branch whenever a session is late or missed: 282 of 1488
     MadHat ch19 steps over 10-06..11.  With the rate predicted, 14 (all at restarts or the 10-08 ch24 rate switch)."""
     if prev_unwrapped is None: return y_new
-    pred = prev_unwrapped + (rate * dt if (rate is not None and dt is not None) else 0.0)
+    pred = prev_unwrapped + (rate * dt if (rate is not None and dt is not None) else 0.0) + float(cmd)   # + bbgld's own move
     k = round((pred - y_new) / HALF)
     return y_new + k * HALF
 
@@ -470,6 +515,12 @@ class Arm:
         hf = [s for s in segs if not str(s.get("label", "")).startswith("ch") and s["fc_hz"] < EPOCH_MAX_HZ]
         at = [s for s in segs if str(s.get("label", "")).startswith("ch")]
         if len(hf) < 1 or not at: return [("health", {"key": "pn511:session", "ok": False, "summary": "session lacks an epoch segment (< 62.5 MHz) or an ATSC segment"})]
+        if any(sg.get("slewed") for sg in segs):
+            # bbgld slewed or stepped the PHC during this session (Caleb, 2026-11-08): eps and the A->U bridge were measured on a
+            # comb running ppm off, so y is corrupt.  Touch NO state (prev, steps, eps history) and report nothing; the next
+            # session's prediction carries the move through cmd_disp_ns.
+            return [("health", {"key": "pn511:slewed", "ok": True, "max_age_s": 900,
+                                "summary": "session skipped: bbgld slewed or stepped the PHC during it (state untouched)"})]
         A = hf[0]; xA = u8(A["iq"]); fs = float(A["rate_hz"])
         tauA, eps, nl = comb_epoch(xA, fs, A["fc_hz"]); del xA                # free before the ATSC segments (memory fix)
         if tauA is None: return [("health", {"key": "pn511:epoch", "ok": False, "summary": f"HF comb epoch failed ({nl} lines)"})]
@@ -574,13 +625,22 @@ class Arm:
             uw = self.st.setdefault("unwrap", {}).setdefault(arm, {"t": None, "steps": [], "regime": None})
             dt = None if (prev is None or uw["t"] is None) else th0 - uw["t"]
             r_uw, r_src = unwrap_rate(uw["steps"], self.st.get("rate_ppb", {}).get(arm))
-            yu = unwrap_next(prev, ym, dt, r_uw); self.st.setdefault("unwrapped", {})[arm] = yu
+            dcmd = cmd_delta_s(uw, U)
+            if new_unwrap_epoch(uw, U):
+                # a NEW bbgld process that has already moved the PHC before this capture: that move is unmodelled here, so the
+                # integer is not carried across it -- a new unwrap epoch, flagged (Caleb's restart question, 2026-11-08)
+                prev = None; uw["steps"] = []; uw["epoch"] = int(uw.get("epoch", 0)) + 1
+                msgs.append(("health", {"key": f"pn511:unwrap-epoch:ch{ch}", "ok": True, "max_age_s": 3600,
+                                        "summary": f"ch{ch}: new unwrap epoch {uw['epoch']} (bbgld restarted and moved the PHC "
+                                                   f"{float(U['cmd_disp_ns']):+.0f} ns before its first capture)"}))
+            yu = unwrap_next(prev, ym, dt, r_uw, dcmd); self.st.setdefault("unwrapped", {})[arm] = yu
             reg = A.get("phc_regime")
             # a step teaches the rate only if it is short and inside one PHC regime (a slew or step moves the PHC phase,
             # and with it every y, by an amount no station rate predicts)
             if dt is not None and 0 < dt <= UNWRAP_STEP_MAX_S and (reg is None or reg == uw["regime"]):
-                uw["steps"] = (uw["steps"] + [(yu - prev) / dt])[-UNWRAP_N:]
-            uw.update(t=th0, regime=reg, rate_ns_s=None if r_uw is None else round(r_uw * 1e9, 3), src=r_src)
+                uw["steps"] = (uw["steps"] + [(yu - prev - dcmd) / dt])[-UNWRAP_N:]   # the STATION's rate: bbgld's move removed
+            uw.update(t=th0, regime=reg, rate_ns_s=None if r_uw is None else round(r_uw * 1e9, 3), src=r_src,
+                      cmd=(None if U.get("cmd_disp_ns") is None or U.get("cmd_boot") is None else (U["cmd_boot"], float(U["cmd_disp_ns"]))))
             # DERIVED, not yet validated against a repeat: peak half-width over sqrt(folded SNR).  Multipath (~150-250 ns flat in
             # tau on this observable) will dominate at good SNR; the floor and the KF's own residuals are the real check.
             sig = max(F["hw"] / fse / np.sqrt(F["peak"]) * 1e9, self.floor)
@@ -603,7 +663,7 @@ class Arm:
 
 
 def run(a):
-    arm = Arm(a.state, obslog=a.obslog); sessions = {}; sock = None; announced = set()
+    arm = Arm(a.state, obslog=a.obslog); sessions = {}; sock = None; announced = set(); expired = []
     while True:
         try:
             sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); sock.connect(a.sock); f = sock.makefile("r")
@@ -612,11 +672,13 @@ def run(a):
             for line in f:
                 cap = json.loads(line).get("capture")
                 if not cap or not str(cap.get("item", "")).startswith(a.item) or not cap.get("session_id") or not cap.get("meta"): continue
-                sid = cap["session_id"]; sessions.setdefault(sid, []).append(json.load(open(cap["meta"])))
+                sid = cap["session_id"]; m = json.load(open(cap["meta"]))
+                m.update({k: cap[k] for k in ("cmd_disp_ns", "cmd_boot") if k in cap})   # bbgld's commanded PHC move (2026-11-08)
+                sessions.setdefault(sid, []).append(m)
                 segs = sorted(sessions[sid], key=lambda s: s["sample_index_since_session"])
                 if len(segs) < a.segments: continue
                 del sessions[sid]
-                for kind, p in arm.process(segs):
+                for kind, p in process_or_expired(arm, segs, expired):
                     if kind == "arm":
                         if p["name"] not in announced:
                             send({"hello": {"observer": "pn511", "version": VERSION, "arms": [p]}}); announced.add(p["name"])
@@ -627,6 +689,18 @@ def run(a):
 
 
 def _selftest():
+    # spool:expired (2026-11-07): a session whose raw was unlinked before decode yields ONE health message, no exception
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        arm = Arm(os.path.join(td, "state.json"))
+        gone = os.path.join(td, "gone_ep0.iq")
+        segs = [{"label": "ep0", "fc_hz": 30.048e6, "rate_hz": 2.048e6, "iq": gone, "sample_index_since_session": 0,
+                 "t_session_start": 1.8e9, "session_id": "s"},
+                {"label": "ch19", "fc_hz": 500.80944e6, "rate_hz": 2.048e6, "iq": os.path.join(td, "gone_ch19.iq"),
+                 "sample_index_since_session": 4096000, "t_session_start": 1.8e9, "session_id": "s"}]
+        out = process_or_expired(arm, segs, [])
+        assert len(out) == 1 and out[0][0] == "health" and out[0][1]["key"] == "spool:expired:pn511" and "pn511" in out[0][1]["summary"], out
+    print("  spool:expired: a session whose raw is gone yields one named health alarm, and does not raise   PASS")
     # placement eps (2026-10-11): mean of ep0/ep1 when both exist and agree; ep0 alone otherwise.  With independent ~5 ppb fit
     # errors the mean's placement error at 7.5 s is ~1/sqrt(2) of ep0's -- measured on 20k synthetic sessions.
     import random as _r
@@ -813,6 +887,47 @@ def _selftest():
     e_pb = max(abs(float(d_["idx"]) - tru[n_]) for n_, d_ in enumerate(det))
     assert e_ws < 0.05, (e_ws, e_pb)                       # Survey's pin: windowed-sinc to <0.05 sample where the parabola needs 0.5
     print(f"  field log: {len(i2)} fields walked and logged one row each with the session anchor; windowed-sinc max error {e_ws:.3f} sample vs parabola {e_pb:.3f}; 14-day prune   PASS")
+    # SLEW (Caleb's spec, 2026-11-08, the MadHat replay): station +93 ns/s, sessions every 240 s; the PHC drifts +34 us in
+    # (PHC - GNSS) over a holdover in sub-half-cell steps (y tracks it), then bbgld's re-acquire SLEWS it back -34 us
+    # between two sessions (cmd_disp_ns -34,000).  y_unwrapped must return to the pre-event line within 1 us.  FIRES on the
+    # pre-fix unwrap (cmd ignored): it lands 2 x 15,625 ns off, as MadHat did.
+    def _slew_run(use_cmd):
+        r = 93e-9; t0 = 1.8e9; uw = {"t": None, "steps": [], "regime": None}; prev = None
+        ramp = [0, 0, 0, 0, 0, 2.7e-6, 10.3e-6, 17.4e-6, 22.6e-6, 27.2e-6, 29.9e-6, 32.0e-6, 34.0e-6]   # e = PHC - GNSS, s
+        out = []
+        for k in range(len(ramp) + 4):
+            t = t0 + 240.0 * k
+            slewed = k >= len(ramp); e = (ramp[-1] - 34.0e-6) if slewed else ramp[k]
+            U = {"cmd_disp_ns": (-34000.0 if slewed else 0.0), "cmd_boot": 7}
+            y_true = 1e-6 + r * (t - t0) - e
+            y_mod = ((y_true + HALF / 2) % HALF) - HALF / 2
+            dt = None if uw["t"] is None else t - uw["t"]
+            ra, _ = unwrap_rate([x for x in uw["steps"]], -r * 1e9)
+            dc = cmd_delta_s(uw, U) if use_cmd else 0.0
+            yu = unwrap_next(prev, y_mod, dt, ra, dc)
+            if dt is not None and prev is not None: uw["steps"] = (uw["steps"] + [(yu - prev - dc) / dt])[-UNWRAP_N:]
+            uw.update(t=t, cmd=(U["cmd_boot"], U["cmd_disp_ns"])); prev = yu
+            out.append(yu - (1e-6 + r * (t - t0)))           # against the pre-event line
+        return out
+    good = _slew_run(True); bad = _slew_run(False)
+    assert abs(good[-1]) < 1e-6 and max(abs(x) for x in good[-4:]) < 1e-6, [round(x * 1e9) for x in good]
+    assert abs(abs(bad[-1]) - 2 * HALF) < 1e-6, [round(x * 1e9) for x in bad]      # the fix is what removes the slip
+    assert cmd_delta_s({"cmd": (7, 0.0)}, {"cmd_disp_ns": -34000.0, "cmd_boot": 8}) == 0.0   # a bbgld restart: no carry
+    with tempfile.TemporaryDirectory() as td2:
+        a2 = Arm(os.path.join(td2, "st.json")); before = json.dumps(a2.st, sort_keys=True, default=str)
+        segsS = [{"label": "ep0", "fc_hz": 30.048e6, "rate_hz": 2.048e6, "iq": os.path.join(td2, "x.iq"), "sample_index_since_session": 0,
+                  "t_session_start": 1.8e9, "session_id": "s", "slewed": True},
+                 {"label": "ch33", "fc_hz": 584e6, "rate_hz": 2.048e6, "iq": os.path.join(td2, "y.iq"),
+                  "sample_index_since_session": 4096000, "t_session_start": 1.8e9, "session_id": "s", "slewed": True}]
+        out = a2.process(segsS)
+        assert [m[1]["key"] for m in out] == ["pn511:slewed"], out                     # FIRES on 682974f: it opens the raw
+        assert json.dumps(a2.st, sort_keys=True, default=str) == before, "a slewed session must not touch unwrap state"
+    assert new_unwrap_epoch({"cmd": (7, 0.0)}, {"cmd_disp_ns": -30000.0, "cmd_boot": 8})
+    assert not new_unwrap_epoch({"cmd": (7, 0.0)}, {"cmd_disp_ns": 0.0, "cmd_boot": 8})            # restart, no move: carry
+    assert not new_unwrap_epoch({"cmd": (7, 0.0)}, {"cmd_disp_ns": -30000.0, "cmd_boot": 7})       # same process: dcmd handles it
+    print(f"  SLEW: a +34 us re-acquire slew between two 240 s sessions -- unwrap back on the pre-event line to "
+          f"{abs(good[-1]) * 1e9:.0f} ns with cmd_disp_ns; {bad[-1] * 1e9:+.0f} ns (2 cells) without it; no carry across a restart; "
+          f"a session bbgld slewed during is skipped with state untouched; a restart that moved the PHC opens a new unwrap epoch   PASS")
     print("selftest OK -- fold finds a field sync the per-field gate cannot see (to <0.5 sample) and refuses pure noise; comb epoch recovered to <2 ns at two delays (convention pinned), exact field grid gives zero scatter, unwrap follows drift across the cell")
 
 

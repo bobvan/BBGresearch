@@ -281,6 +281,10 @@ DEFAULT_POLICY = {
     "jump_witness": True,
     "jump_witness_max_age_s": 90.0,
     "jump_crosscheck_warmup_s": 120.0,
+    # how long a phase-move proposal waits for a RESOLVING arm that has not yet observed since the onset (2026-11-08,
+    # MadHat: the 120 s cap expired with pn511 at a 240 s cadence still waiting).  It bounds the holdover accepted while
+    # waiting, and frees a clock whose waiting arm has died.
+    "jump_crosscheck_wait_resolving_s": 1800.0,
     "jump_witness_monitor": True,                 # CONTINUOUS: EXTINT beyond 2B of the witness this long -> HOLDOVER (witness_monitor)
     "jump_witness_monitor_s": 120.0,
     "extint_shape_gate": False,                   # EXTINT pulse-shape gate (2026-11-02): enable PER HOST after its dense log shows >= 99 % clean
@@ -313,6 +317,12 @@ DEFAULT_POLICY = {
     "kept_raw_pass_max_mb": 300.0,
     "kept_raw_pass_max_files": 50,
     "kept_raw_every_s": 600.0,
+    # RAM SPOOL (2026-11-07, docs/design/sd-write-budget.md): cap on bbgld's OWN transient raw in the RAM spool.  The placer
+    # DEFERS a transient capture that would push it past ram_spool_defer_frac x the cap (cadence degrades, the card is spared);
+    # the worker falls back to the SD spool only past the full cap.  Either raises the spool:ram health alarm (Bob: "something
+    # must watch for this and do something about it").
+    "ram_spool_max_mb": 256.0,
+    "ram_spool_defer_frac": 0.9,
 }
 
 
@@ -810,7 +820,9 @@ def jump_arm_evidence(move_ns, now, t_onset, window_s=180.0, k=3.0, unc_ns=0.0, 
         if rq is not None and float(rq[0]) >= t0:
             y = fix(rq[0], float(rq[1])); src = "reacquire"
             if y is None:
-                n_und += 1; det.append((a.name, None, round(r), "undecided: re-acquired before the last reanchor")); continue
+                # WAITING in substance (Caleb, 2026-11-08): it needs a fresh post-anchor observation, so it is waited for like
+                # any waiting resolving arm -- counted undecided it fell to the 120 s cap, the 11-08 failure under another word
+                n_wait += 1; det.append((a.name, None, round(r), "waiting: re-acquired before the last reanchor (needs a fresh observation)")); continue
         else:
             ys = []
             t_ok = LAST.get(a.name)
@@ -820,7 +832,7 @@ def jump_arm_evidence(move_ns, now, t_onset, window_s=180.0, k=3.0, unc_ns=0.0, 
             fixed = [fix(t, v) for t, v in raw]
             ys += [v for v in fixed if v is not None]
             if not ys and raw:
-                n_und += 1; det.append((a.name, None, round(r), "undecided: observed only before the last reanchor")); continue
+                n_wait += 1; det.append((a.name, None, round(r), "waiting: observed only before the last reanchor (needs a fresh observation)")); continue
             if not ys:
                 n_wait += 1; det.append((a.name, None, round(r), "waiting")); continue
             y = _med(ys); src = "innovation" + (", slew-corrected" if corrected else "")
@@ -870,7 +882,7 @@ def witness_B(w, now):
     residual is only learned while LOCKED on accepted, shape-passed, monitor-agreeing EXTINT, and only the last
     WRESID_MAX_AGE_S of it counts, so a holdover keeps the last measured bias and a stale one stops widening."""
     B = float(w["bound_ns"])
-    rs = [d for t, d in WRESID if now - t < WRESID_MAX_AGE_S]
+    rs = [d for t, d in tuple(WRESID) if now - t < WRESID_MAX_AGE_S]   # tuple(): an atomic snapshot (see SHARED DEQUES)
     if len(rs) >= WRESID_MIN_N:
         B = max(B, 2.0 * abs(_med(rs)))
     return B
@@ -965,8 +977,11 @@ def _jump_decision_arms(move_ns, now, policy=None, t_onset=None, slewing=False, 
       * while SLEWING the arms' innovations are CORRECTED by the commanded-rate change since the last reanchor
         (slew_contamination) and must be decisive by a small residual margin; with no reanchor known, the fallback is a
         margin of `slew_unc_ns` (or plain defer if that is None too);
-      * DEFER (keep rejecting, re-decide next sample) while resolving arms are waiting or undecided, capped at
+      * DEFER (keep rejecting, re-decide next sample) while resolving arms are UNDECIDED, capped at
         `jump_crosscheck_defer_s`, then adopt UNVERIFIED;
+      * DEFER while a resolving arm is WAITING (no post-onset observation yet) for up to `jump_crosscheck_wait_resolving_s`
+        (default 1800 s), never just the cap: on 2026-11-08 MadHat adopted a bogus +32 us move at the 120 s cap with pn511
+        (240 s cadence) still waiting, and pn511 then read the PHC unmoved;
       * with no resolving arm at all the old behaviour stands (adopt, logged UNVERIFIED), so a clock with no independent arm
         is never stuck holding.
     Policy `jump_crosscheck` False restores the unchecked override."""
@@ -983,17 +998,39 @@ def _jump_decision_arms(move_ns, now, policy=None, t_onset=None, slewing=False, 
         f, ag, un, wt, ud, det = jump_arm_evidence(move_ns, now, t_onset, win, unc_ns=abs(float(slew_unc_ns))); how = "slew margin (no reanchor known)"
     elif slewing:
         f, ag, un, wt, ud, det = jump_arm_evidence(move_ns, now, t_onset, win)
-        if waited < cap: return "defer", f"slewing, no reanchor or margin known ({waited:.0f} s of {cap:.0f})", det
+        # a WAITING resolving arm is waited for here too (Caleb, 2026-11-08): ANCHOR is unknown mostly just after a restart
+        lim = max(cap, float(pol.get("jump_crosscheck_wait_resolving_s", 1800.0))) if wt else cap
+        if waited < lim: return "defer", f"slewing, no reanchor or margin known ({waited:.0f} s of {lim:.0f}" + (f"; {wt} resolving arm(s) waiting" if wt else "") + ")", det
+        if wt:
+            HEALTH["crosscheck:unverified"] = {"key": "crosscheck:unverified", "observer": "bbgld", "ok": False, "received": now,
+                "max_age_s": 3600, "summary": f"phase move {move_ns:+.0f} ns adopted UNVERIFIED while slewing after waiting {waited:.0f} s for "
+                f"{', '.join(n for n, _, _, st in det if str(st).startswith('waiting'))}: did that arm die?"}
         return "adopt", f"UNVERIFIED: still slewing after {waited:.0f} s with no reanchor known (residual risk)", det
     else:
         f, ag, un, wt, ud, det = jump_arm_evidence(move_ns, now, t_onset, win); how = None
     tag = f"; {how}" if how else ""
     if f + ag == 0:
         cold = now < float(START["t"]) + float(pol.get("jump_crosscheck_warmup_s", 120.0))
-        if (wt or ud or cold) and waited < cap:
+        # A RESOLVING arm that is merely WAITING is waited for (Caleb + Bob, 2026-11-08): MadHat adopted a bogus +32 us move
+        # UNVERIFIED at the 120 s cap with pn511 (240 s cadence) still waiting -- pn511 then read the PHC unmoved to +-0.5 us,
+        # a decisive VETO it never got to cast.  A GNSS reference coming back nominal at a large offset is exactly when the
+        # independent vote must be waited for.  Bounded by jump_crosscheck_wait_resolving_s (the holdover we accept while
+        # waiting; it also frees a clock whose "waiting" arm has died).  The plain cap still governs undecided arms and the
+        # cold start, and a clock with no resolving arm at all is never held.
+        # 1800 s is a DEAD-ARM bound, not derived from the holdover spec (every second of waiting is already past 20 ns): about
+        # 7 periods of pn511 at 240 s, by which a silent arm is presumed dead (Caleb, 2026-11-08).
+        wait_res = float(pol.get("jump_crosscheck_wait_resolving_s", 1800.0))
+        if wt and waited < max(cap, wait_res):
+            parts = [f"{wt} resolving arm(s) have not observed since the onset"] + ([f"{ud} undecided within the margin"] if ud else [])
+            return "defer", f"{', '.join(parts)} -- waiting for them ({waited:.0f} s of {max(cap, wait_res):.0f}{tag})", det
+        if (ud or cold) and waited < cap:
             parts = ([f"{wt} resolving arm(s) have not observed since the onset"] if wt else []) + ([f"{ud} undecided within the margin"] if ud else []) \
                     + ([f"cold start: {now - float(START['t']):.0f} s since process start"] if cold else [])
             return "defer", f"{', '.join(parts)} ({waited:.0f} s of {cap:.0f}{tag})", det
+        if wt:   # an arm we WAITED for never reported: loud, because that arm may have died (Caleb, 2026-11-08)
+            HEALTH["crosscheck:unverified"] = {"key": "crosscheck:unverified", "observer": "bbgld", "ok": False, "received": now,
+                "max_age_s": 3600, "summary": f"phase move {move_ns:+.0f} ns adopted UNVERIFIED after waiting {waited:.0f} s for "
+                f"{', '.join(n for n, _, _, st in det if str(st).startswith('waiting'))}: did that arm die?"}
         return "adopt", f"UNVERIFIED: no decisive resolving arm ({un} too coarse, {wt} waiting, {ud} undecided{tag})", det
     if ag > f:
         return "veto", f"{ag} resolving arm(s) see no move ({f} see it){tag}", det
@@ -1278,6 +1315,14 @@ def grid_next_start(now, period_s, grid_utc=True, offset_s=0.0):
     return day0 + offset_s + k * period_s
 
 
+def keep_slot(it, t):
+    """Is the run of item `it` started at time t a KEEP slot (raw retained on the SD spool)?  ONE rule for the placer's RAM gate
+    and both senders (Caleb, 2026-11-07): a mistake here is silent -- deferring a keep slot loses kept raw.  By the UTC GRID
+    SLOT, not a run-local counter (Survey, 2026-10-05), so two sites keep the same slots."""
+    slot = int(t // it.period_s) if it.grid_utc else it.cycles
+    return it.keep_every_k > 0 and slot % it.keep_every_k == 0
+
+
 class Item:
     """One schedule item: a tune list run as a cycle on one radio, repeating on a period/grid, or once."""
     def __init__(self, d):
@@ -1485,13 +1530,34 @@ def drain_stderr(name, proc):
             log(f"radio {name}: raw stderr drain fault {type(e2).__name__}: {e2} -- THE WORKER CAN NOW FREEZE ON A FULL PIPE")
 
 
+def _disp_fields(t_start, t_end=None):
+    """cmd_disp_ns / cmd_boot for a capture starting at t_start (phc_disp_ns), and `slewed` if bbgld moved the PHC by a
+    slew or step anywhere in [t_start, t_end] (default: now, when the capture is forwarded).  Nothing if unknown."""
+    try:
+        if t_start is None: return {}
+        t1 = time.time() if t_end is None else float(t_end)
+        return {"cmd_disp_ns": round(float(phc_disp_ns(float(t_start))), 1), "cmd_boot": REGIME["boot"],
+                "slewed": bool(slewed_between(float(t_start), t1))}
+    except Exception:
+        return {}
+
+
+# Schedule classes the RAM-spool gate never defers: losing one of their slots is a DETECTION gap (the RULE 1 watermark
+# proof, pn511 common view), not just less data.  Keyed on purpose, because the same item has carried different cls on
+# different hosts (watermark-proof: "arm" on NewHat, "calibration" on MadHat, 2026-11-07).
+NEVER_DEFER_CLASSES = ("arm", "calibration")
+
+
 class RadioManager:
     """Owns the radios: one worker subprocess each, the placer, the spool's retention, the time accounting."""
     def __init__(self, names, spool, schedule, registry=None, fake=False, who="bbgld", server=None,
-                 retention_ttl_s=600.0, local_map=None, ram_spool=None):
+                 retention_ttl_s=600.0, local_map=None, ram_spool=None, ram_ttl_s=None):
         self.spool, self.schedule, self.fake, self.who, self.server = spool, schedule, fake, who, server
         self.ttl = retention_ttl_s
         self.ram_spool = ram_spool        # tmpfs for TRANSIENT raw (2026-11-07, docs/design/sd-write-budget.md); None = all on SD
+        # RAM raw lives only as long as decoding needs (Caleb, 2026-11-07): MEASURED on NewHat, results 13-34 s after the slot
+        # start (watermark) and 15-20 s (pn511), so 120 s is ~3.5x the worst; occupancy = rate x TTL, ~40-90 MB, not 172-220
+        self.ram_ttl = float(ram_ttl_s) if ram_ttl_s else retention_ttl_s
         reg = registry if registry is not None else _registry_devices()
         self.radios = {}
         for n in names:
@@ -1516,7 +1582,9 @@ class RadioManager:
     def spawn(self, r):
         cmd = [sys.executable, os.path.join(HERE, "bbgld_radio.py"), "--device", r["name"], "--serial", r["serial"],
                "--spool", self.spool, "--who", self.who] + (["--fake", "--no-lock"] if self.fake else []) \
-              + (["--ram-spool", self.ram_spool] if getattr(self, "ram_spool", None) else [])
+              + (["--ram-spool", self.ram_spool, "--ram-spool-max-mb",
+                  str((EXEC[0].policy if EXEC[0] else DEFAULT_POLICY).get("ram_spool_max_mb", 256.0))]
+                 if getattr(self, "ram_spool", None) else [])
         r["worker"] = _sp.Popen(cmd, stdin=_sp.PIPE, stdout=_sp.PIPE, stderr=_sp.PIPE, text=True, errors="replace", bufsize=1)
         stderr_init(r["worker"])   # before either thread starts, so nothing races its attributes
         r["state"] = "starting"; r["opens"] += 0; r["spawn_t"] = time.time()
@@ -1614,15 +1682,16 @@ class RadioManager:
 
     def _capture_done(self, r, ev):
         run, rec = r.get("run"), ev.get("rec", {})
+        if rec.get("spool") == "sd-fallback": self._ram_alarm("fallback", rec.get("item") or rec.get("id"), 2 * int(rec.get("nsamp") or 0), time.time())
         r["captures"] += 1; r["last_capture_t"] = time.time(); r["pending"] = None
         r["wedges"] = rec.get("reopens", r["wedges"]); r["opens"] = rec.get("opens", r["opens"])
         if rec.get("t_start") and rec.get("t_end"):
             self.acct.append((rec["t_end"], r["name"], rec.get("cls", "?"), rec["t_end"] - rec["t_start"]))
         if ev.get("iq") and not rec.get("keep"):
-            self.retain.append((time.time() + self.ttl, ev["iq"]))
+            self.retain.append((time.time() + self._ttl_for(ev["iq"]), ev["iq"]))
         cap = {"capture": {**{k: rec.get(k) for k in ("id", "device", "label", "item", "cls", "fc_hz", "rate_hz", "direct", "gain_db",
                                                      "nsamp", "adc_peak", "adc_rms", "clip_frac", "keep", "t_start", "adj_ppb", "iq", "meta")},
-                           "ok": ev.get("ok")}}
+                           "ok": ev.get("ok"), **_disp_fields(rec.get("t_start"))}}
         if self.server:
             self.server.emit(cap)                                   # every subscriber (a request subscribes implicitly)
             o = run["item"].origin if run else None
@@ -1646,6 +1715,69 @@ class RadioManager:
             r["run"] = None; r["item"] = None; r["tune"] = None; r["state"] = "ready"
             self._emit({"radio": r["name"], "event": "cycle_done", "item": it.id, "cycles": it.cycles, "t": time.time()})
 
+    def _ttl_for(self, iq):
+        ram = getattr(self, "ram_spool", None)
+        if ram and os.path.abspath(iq).startswith(os.path.abspath(ram) + os.sep): return getattr(self, "ram_ttl", self.ttl)
+        return self.ttl
+
+    def _ram_used(self):
+        n = 0
+        for f in glob.glob(os.path.join(self.ram_spool, "*", "*.iq")):
+            try: n += os.path.getsize(f)
+            except OSError: pass
+        return n
+
+    def _ram_alarm(self, kind, item, nbytes, now, used=None):
+        """Record a RAM-spool DEFERRAL (the placer held a capture back) or SD FALLBACK (the worker wrote raw to the card) and
+        raise the spool:ram health alarm; logged at the 1st, 10th, 100th... of each kind."""
+        ev = getattr(self, "ram_events", None)
+        if ev is None: ev = self.ram_events = collections.deque(maxlen=500)
+        ev.append((now, kind, item, nbytes))
+        cnt = self.ram_counts = getattr(self, "ram_counts", {}); cnt[kind] = cnt.get(kind, 0) + 1; n = cnt[kind]
+        if n in (1, 10, 100) or n % 1000 == 0:
+            log(f"RAM SPOOL {kind.upper()} #{n}: item {item}, {nbytes/1e6:.0f} MB"
+                + (f", bbgld's RAM-spool raw {used/1e6:.0f} MB" if used is not None else "")
+                + (" -- held back to its next slot, the SD card spared" if kind == "deferral" else " -- raw WRITTEN TO THE SD CARD (budget)"))
+        last_h = [e for e in ev if now - e[0] < 3600]
+        dd = [e for e in last_h if e[1] == "deferral"]; ff = [e for e in last_h if e[1] == "fallback"]
+        HEALTH["spool:ram"] = {"key": "spool:ram", "observer": "bbgld", "ok": False, "received": now, "max_age_s": 3600,
+                               "summary": f"last hour: {len(dd)} deferral(s) of {len({e[2] for e in dd})} item(s) and {len(ff)} "
+                                          f"raw(s) of {len({e[2] for e in ff})} item(s) written to the SD card because the RAM "
+                                          f"spool was full (latest: {item}, {nbytes/1e6:.0f} MB)"}
+
+    def ram_gate(self, it, tunes, now, policy=None, used=None):
+        """True = start this capture now.  False = DEFER it to its next slot: it is transient (not a keep slot), a RAM spool
+        is configured, and its raw would push bbgld's own RAM-spool bytes past ram_spool_defer_frac x ram_spool_max_mb.  A keep
+        slot always starts (kept raw goes to the SD spool by design, inside the budget)."""
+        if not getattr(self, "ram_spool", None): return True
+        pol = policy or (EXEC[0].policy if EXEC[0] else DEFAULT_POLICY)
+        if keep_slot(it, now): return True
+        if any(t.get("keep") for t in tunes): return True
+        # PRIORITY (Caleb, 2026-11-07): an ARM item (pn511 common-view sessions on the shared 240 s grid, the RULE 1 watermark
+        # proof) is never deferred -- a slot skipped at one site loses that epoch at BOTH -- so a rare overflow of one of those
+        # goes to the worker's SD fallback, which alarms.  Survey and other non-arm items are what the gate holds back.
+        # Exempt by what the item IS FOR (Caleb, 2026-11-07): MadHat's schedule spells the watermark proof cls "calibration",
+        # NewHat's "arm", and the "arm"-only test DEFERRED MadHat's proof at 03:00:25Z.  Both classes are ones whose loss is a
+        # detection gap (RULE 1, common view), so both are exempt; NEVER_DEFER_CLASSES is the one place to widen it.
+        if getattr(it, "cls", "survey") in NEVER_DEFER_CLASSES: return True
+        need = 2 * sum(int(t.get("nsamp", it.nsamp)) for t in tunes)
+        cap = float(pol.get("ram_spool_max_mb", 256.0)) * 1e6 * float(pol.get("ram_spool_defer_frac", 0.9))
+        u = self._ram_used() if used is None else used
+        if u + need <= cap: return True
+        self._ram_alarm("deferral", it.id, need, now, used=u)
+        return False
+
+    def ram_ok(self, now, policy=None):
+        """Called from the sweep: report spool:ram OK (with usage) when there was no deferral or fallback in the last hour,
+        so the key's silence is never read as health and an alarm clears itself."""
+        if not getattr(self, "ram_spool", None): return
+        ev = getattr(self, "ram_events", None) or []
+        if any(now - e[0] < 3600 for e in ev): return
+        pol = policy or (EXEC[0].policy if EXEC[0] else DEFAULT_POLICY)
+        cap = float(pol.get("ram_spool_max_mb", 256.0))
+        HEALTH["spool:ram"] = {"key": "spool:ram", "observer": "bbgld", "ok": True, "received": now, "max_age_s": 600,
+                               "summary": f"RAM spool {self._ram_used()/1e6:.0f} of {cap:.0f} MB; no deferral or SD fallback in the last hour"}
+
     def _seq_done(self, r, ev):
         """A whole cycle came back as one session: emit each segment as a capture (with its session index), close the cycle."""
         run = r.get("run"); r["pending"] = None; r["last_capture_t"] = time.time()
@@ -1654,11 +1786,12 @@ class RadioManager:
         sess = ev.get("session", {})
         if sess.get("t_start"): self.acct.append((time.time(), r["name"], (run["item"].cls if run else "?"), time.time() - sess["t_start"]))
         for rec in segs:
-            if rec.get("iq") and not rec.get("keep"): self.retain.append((time.time() + self.ttl, rec["iq"]))
+            if rec.get("iq") and not rec.get("keep"): self.retain.append((time.time() + self._ttl_for(rec["iq"]), rec["iq"]))
+            if rec.get("spool") == "sd-fallback": self._ram_alarm("fallback", rec.get("item") or rec.get("id"), 2 * int(rec.get("nsamp") or 0), time.time())
             cap = {"capture": {**{k: rec.get(k) for k in ("id", "device", "label", "item", "cls", "fc_hz", "rate_hz", "direct", "gain_db",
                                                           "nsamp", "adc_peak", "adc_rms", "keep", "adj_ppb", "iq", "meta", "session_id",
                                                           "sample_index_since_session")},
-                               "t_start": sess.get("t_start"), "ok": bool(rec.get("iq"))}}
+                               "t_start": sess.get("t_start"), "ok": bool(rec.get("iq")), **_disp_fields(sess.get("t_start"))}}
             if self.server: self.server.emit(cap)
         if not ev.get("ok"):
             r["last_error"] = f"capture_seq: {ev.get('rep')}"
@@ -1671,7 +1804,7 @@ class RadioManager:
     def _send_seq(self, r, run):
         it = run["item"]; tunes = run["tunes"]
         slot = int(run["t0"] // it.period_s) if it.grid_utc else it.cycles
-        keep = it.keep_every_k > 0 and slot % it.keep_every_k == 0
+        keep = keep_slot(it, run["t0"])
         cmd = {"cmd": "capture_seq", "id": f"{it.id}:{slot}", "item": it.id, "cls": it.cls, "keep": keep,
                "rate_hz": it.rate_hz, "direct": tunes[0]["direct"], "gain_db": it.gain_db, "settle_s": it.settle_s,
                # per-tune gain_db passed through (2026-10-05): a PN511 session wants the HF/VHF epoch segment low (comb hot) and the
@@ -1690,8 +1823,7 @@ class RadioManager:
         it, t = run["item"], run["tunes"][run["i"]]
         # keep_every_k by the UTC GRID SLOT, not by a run-local cycle counter (Survey, 2026-10-05): a counter resets on a
         # restart and slips on a skipped slot, so two sites' keep cycles drift apart; the slot index is the clock's.
-        slot = int(run["t0"] // it.period_s) if it.grid_utc else it.cycles
-        keep = bool(t.get("keep")) or (it.keep_every_k > 0 and slot % it.keep_every_k == 0)
+        keep = bool(t.get("keep")) or keep_slot(it, run["t0"])
         cid = f"{it.id}:{it.cycles}:{run['i']}"
         cmd = {"cmd": "capture", "id": cid, "fc_hz": t["fc_hz"], "rate_hz": t.get("rate_hz", it.rate_hz), "direct": t["direct"],
                "gain_db": t.get("gain_db", it.gain_db), "nsamp": t.get("nsamp", it.nsamp), "label": t.get("label"), "item": it.id,
@@ -1739,6 +1871,9 @@ class RadioManager:
                 if not cands: continue
                 it = cands[0]; tunes = it.expand_tunes(r)
                 if not tunes: it.next_start = now + it.period_s; continue
+                if not self.ram_gate(it, tunes, now):
+                    it.next_start = grid_next_start(now + 1.0, it.period_s, it.grid_utc, it.grid_offset_s) if not it.once else now + 30.0
+                    continue
                 it.running_on = r["name"]; it.last_start = now
                 r["run"] = {"item": it, "tunes": tunes, "i": 0, "t0": now}
                 self._emit({"radio": r["name"], "event": "cycle_start", "item": it.id, "cls": it.cls, "who": it.who, "n_tunes": len(tunes), "t": now})
@@ -1771,8 +1906,8 @@ class RadioManager:
         raws = glob.glob(os.path.join(self.spool, "*", "*.iq")) + (glob.glob(os.path.join(ram, "*", "*.iq")) if ram else [])
         for iq in raws:
             try:
-                if now - os.path.getmtime(iq) < self.ttl + 60.0: continue
                 in_ram = bool(ram) and os.path.abspath(iq).startswith(os.path.abspath(ram) + os.sep)
+                if now - os.path.getmtime(iq) < (getattr(self, "ram_ttl", self.ttl) if in_ram else self.ttl) + 60.0: continue
                 if not in_ram:
                     with open(sidecar_of(iq, self.spool, ram)) as f:
                         if json.load(f).get("keep") is not False: continue
@@ -1788,7 +1923,7 @@ class RadioManager:
                 try:
                     # untouched for a whole TTL, not merely "not today's" (Caleb): a capture started at 23:59:5x is written
                     # after midnight into YESTERDAY's directory, so a date test could rmdir it between makedirs and the write
-                    if os.path.isdir(dd) and not os.listdir(dd) and now - os.path.getmtime(dd) > self.ttl + 60.0:
+                    if os.path.isdir(dd) and not os.listdir(dd) and now - os.path.getmtime(dd) > getattr(self, "ram_ttl", self.ttl) + 60.0:
                         os.rmdir(dd)
                 except OSError: pass
         if now >= getattr(self, "_next_kept", 0.0):
@@ -1796,6 +1931,8 @@ class RadioManager:
             pol = EXEC[0].policy if EXEC[0] else DEFAULT_POLICY
             self._next_kept = now + (0.0 if kl.get("backlog_bytes") else float(pol.get("kept_raw_every_s") or 600.0))
         self.budget_pass(now)
+        try: self.ram_ok(now)
+        except Exception: pass
         return n, b
 
     def kept_pass(self, now=None, policy=None):
@@ -2088,7 +2225,7 @@ class RadioManager:
 
     def snapshot_accounting(self):
         now = time.time(); out = {}
-        for t_end, radio, cls, secs in self.acct:
+        for t_end, radio, cls, secs in tuple(self.acct):
             if t_end < now - 3600: continue
             out.setdefault(radio, {c: 0.0 for c in CLASSES}); out[radio][cls if cls in CLASSES else "research"] += secs
         for r in self.radios:
@@ -2341,7 +2478,7 @@ class ShadowBank:
         self.t = now; self.hist.append((now, self.I))
 
     def I_at(self, t):
-        h = self.hist
+        h = tuple(self.hist)                           # the shadow-KF thread reads what the EXTINT loop appends
         if not h: return 0.0
         if t >= h[-1][0]: return h[-1][1]
         if t <= h[0][0]: return h[0][1]
@@ -2545,6 +2682,10 @@ def bump_regime(why):
 def regime_id():
     return f"{REGIME['boot']}:{REGIME['n']}"
 CMD = collections.deque(maxlen=600)   # (t_applied_unix, off_ppb, C_at_t): the slew's COMMANDED offsets, in TIME
+# SHARED DEQUES (2026-11-08, MadHat: "EXTINT loop fault: RuntimeError: deque mutated during iteration"): a deque that one
+# thread appends to and another ITERATES in Python must be read through tuple(d) -- an atomic C-level copy under the GIL --
+# never a for/genexpr/comprehension over d itself.  CMD (EXTINT loop + ticker HOLD path), WRESID, EDGES, the servo's hist
+# (EXTINT loop + shadow-KF thread), RadioManager.acct (radio readers + web).  Selftest DQ checks every such read.
 
 
 def _cmd_record(t, off):
@@ -2562,18 +2703,49 @@ def _cmd_displacement(t):
     OWN time (from TIM-TM2's wnR/towMsR), so a message that arrives 30 ms or 1,028 ms after its edge -- or catches up two
     edges in one read -- is corrected for exactly the commands that had acted by THAT edge (2026-10-07 12:17Z MadHat:
     a reader one message behind for 10 s, then caught up, made the sample-counting version reject a 199 us catch-up)."""
-    if not CMD: return 0.0
+    cmd = tuple(CMD)                                   # atomic snapshot: the ticker thread records commands too
+    if not cmd: return 0.0
     last = None
-    for e in CMD:
+    for e in cmd:
         if e[0] <= t: last = e
         else: break
-    if last is None: return CMD[0][2]
+    if last is None: return cmd[0][2]
     t0, o0, c0 = last
     return c0 - PLANT_GAIN * o0 * (t - t0)
+STEPS = []   # (t, ns): PHC phase steps bbgld applied, as a change in (PHC - GNSS); see phc_disp_ns
+
+
+def phc_disp_ns(t):
+    """bbgld's own COMMANDED change of (PHC - GNSS) up to instant t, ns: the slew integral (_cmd_displacement) plus every
+    step applied at or before t.  Sent with each capture as cmd_disp_ns so an arm that unwraps a phase known mod a cell
+    across sessions can add what bbgld moved the clock by between them (2026-11-08 MadHat: a +34 us re-acquire slew
+    landed between two 240 s pn511 sessions and the unwrap took the branch 2 x 15,625 ns off).  Only differences within
+    one bbgld process (cmd_boot) mean anything."""
+    last = None
+    for e in tuple(STEPS):                              # (t, ns, cumulative): survives truncation (Caleb's nit)
+        if e[0] <= t: last = e
+        else: break
+    return _cmd_displacement(t) + (last[2] if last else 0.0)
+
+
+def slewed_between(t0, t1):
+    """True if bbgld commanded a slew (nonzero offset) or applied a step anywhere in [t0, t1]: a session inside that window
+    measured eps and its A->U bridge on a comb running ppm off, so its y is corrupt (Caleb, 2026-11-08)."""
+    if t0 is None or t1 is None: return False
+    cmd = tuple(CMD); last = None
+    for e in cmd:
+        if e[0] <= t0: last = e
+        elif e[0] <= t1:
+            if e[1]: return True
+        else: break
+    if last is not None and last[1]: return True
+    return any(t0 <= e[0] <= t1 for e in tuple(STEPS))
+
+
 def _cmd_rate(t):
     """The commanded phase RATE in force at t (ns/s): -g * the offset of the last command at or before t (0 if none)."""
     last = None
-    for e in CMD:
+    for e in tuple(CMD):
         if e[0] <= t: last = e
         else: break
     return -PLANT_GAIN * last[1] if last else 0.0
@@ -2774,7 +2946,7 @@ EXTLOG = [None]                          # dense per-sample CSV (every sample, n
 
 def edges_per_s(now=None, window=10.0):
     now = time.time() if now is None else now
-    return sum(1 for t in EDGES if now - t <= window) / window
+    return sum(1 for t in tuple(EDGES) if now - t <= window) / window
 
 
 STEP = {"until": None, "last": None, "count": 0, "discarded": 0}   # the last PHC step; samples of edges before `until` are void
@@ -2805,6 +2977,7 @@ def do_step(steering, ph_ns, now):
     t0 = time.time()
     SHADOWS.clear("PHC stepped")
     steering.phc.step_ns(-float(ph_ns))
+    STEPS.append((t0, -float(ph_ns), (STEPS[-1][2] if STEPS else 0.0) - float(ph_ns))); del STEPS[:-1000]   # (PHC - GNSS) moves by -ph
     est, err = None, None
     try:
         est = ESTABLISH[0]()
@@ -3077,6 +3250,10 @@ def run_hardware(serial, kf, last, innov, snapshot, open_raw, tm2_stream,
             restarts += 1
             set_loop(state="reopening", last_error=f"{type(e).__name__}: {e}", restarts=restarts)
             log(f"EXTINT loop fault #{restarts}: {type(e).__name__}: {e} -- reopening in {backoff_s:g} s")
+            try:   # WHERE (2026-11-08 MadHat: "deque mutated during iteration" was logged with no line, so it could not be placed)
+                import traceback
+                for fr in traceback.extract_tb(e.__traceback__)[-4:]: log(f"    at {os.path.basename(fr.filename)}:{fr.lineno} in {fr.name}: {fr.line}")
+            except Exception: pass
             try:
                 if fd is not None: os.close(fd)
             except Exception:
@@ -3319,6 +3496,8 @@ def main():
     ap.add_argument("--spool", default=None, help="capture spool directory (default <state dir>/spool)")
     ap.add_argument("--schedule", default=None, help="schedule JSON (items; re-read when it changes)")
     ap.add_argument("--retention-ttl", type=float, default=600.0, help="seconds non-keep raw stays in the spool")
+    ap.add_argument("--ram-ttl", type=float, default=120.0,
+                    help="seconds a TRANSIENT raw stays in the RAM spool (decode needs <= ~35 s, measured 2026-11-07); --retention-ttl still governs the SD spool")
     ap.add_argument("--ram-spool", default=None,
                     help="tmpfs directory for TRANSIENT raw, e.g. /dev/shm/bbgld-spool (kept raw and all sidecars stay in --spool); "
                          "docs/design/sd-write-budget.md.  Default: off (everything on --spool)")
@@ -3398,10 +3577,10 @@ def main():
     if a.radios:
         spool = a.spool or os.path.join(os.path.dirname(a.checkpoint), "spool")
         mgr = RadioManager([n.strip() for n in a.radios.split(",") if n.strip()], spool, Schedule(a.schedule),
-                           fake=a.fake_radios, retention_ttl_s=a.retention_ttl, ram_spool=a.ram_spool)
+                           fake=a.fake_radios, retention_ttl_s=a.retention_ttl, ram_spool=a.ram_spool, ram_ttl_s=a.ram_ttl)
         if a.ram_spool:
             os.makedirs(a.ram_spool, exist_ok=True)
-            log(f"RAM spool: transient raw -> {a.ram_spool} (tmpfs); kept raw and sidecars -> {spool}")
+            log(f"RAM spool: transient raw -> {a.ram_spool} (tmpfs, {a.ram_ttl:.0f} s); kept raw and sidecars -> {spool} ({a.retention_ttl:.0f} s for non-keep there)")
         mgr.budget_frac = a.disk_budget or None
         MANAGER[0] = mgr
         log(f"radios managed: {sorted(mgr.radios)}; spool {spool}; schedule {a.schedule or '(none)'}; "
@@ -4214,6 +4393,49 @@ def _selftest_bands_override():
           f"re-established once, {j['discarded']} pre-step samples discarded, locked   PASS")
 
 
+def _selftest_ram_gate():
+    """FIRED (2026-11-07, Bob: "something must watch for this and do something about it"): a transient capture that would
+    push bbgld's RAM-spool raw past 90 % of the cap is DEFERRED (not written to the card) and raises spool:ram; a keep slot
+    and a keep tune always start; no RAM spool = no gate; an SD fallback from the worker raises the same alarm; an hour
+    without events reports spool:ram OK with usage."""
+    import types, tempfile
+    m = RadioManager.__new__(RadioManager); m.ram_spool = tempfile.mkdtemp()
+    pol = {"ram_spool_max_mb": 256.0, "ram_spool_defer_frac": 0.9}
+    it = types.SimpleNamespace(id="survey-x", cls="survey", period_s=240, grid_utc=True, keep_every_k=31, cycles=0, nsamp=4096000, once=False)
+    tunes = [{"label": f"t{i}", "nsamp": 4096000} for i in range(5)]           # 41 MB
+    now = 240.0 * 31 * 1000 + 240.0                                             # slot 31001: not a keep slot (31001 % 31 = 1)
+    saved = HEALTH.pop("spool:ram", None)
+    try:
+        assert m.ram_gate(it, tunes, now, pol, used=100e6) is True and "spool:ram" not in HEALTH
+        assert m.ram_gate(it, tunes, now, pol, used=200e6) is False                               # 200 + 41 > 230.4
+        h = HEALTH["spool:ram"]; assert h["ok"] is False and "1 deferral(s) of 1 item(s)" in h["summary"], h
+        assert m.ram_gate(it, tunes, now + 1, pol, used=200e6) is False                           # the same item again
+        assert "2 deferral(s) of 1 item(s)" in HEALTH["spool:ram"]["summary"]                     # distinct items counted
+        arm = types.SimpleNamespace(**{**vars(it), "id": "pn511", "cls": "arm"})
+        assert m.ram_gate(arm, tunes, now, pol, used=250e6) is True                               # an ARM item is never deferred
+        # FIRED on the real divergence (2026-11-07): the two hosts' schedule SHAPES for the watermark proof.  Under the old
+        # "arm"-only test the MadHat shape returned False here, which is the deferral seen live at 03:00:25Z.
+        for host, cls in (("NewHat", "arm"), ("MadHat", "calibration")):
+            wm = types.SimpleNamespace(**{**vars(it), "id": "watermark-proof", "cls": cls, "period_s": 300, "keep_every_k": 48})
+            assert m.ram_gate(wm, tunes[:2], now, pol, used=250e6) is True, (host, cls)           # the proof is exempt on both
+        assert m.ram_gate(it, tunes, now, pol, used=250e6) is False                               # and survey is still gated
+        assert keep_slot(it, 240.0 * 31 * 1000) and not keep_slot(it, now)                        # the one keep rule
+        assert m.ram_gate(it, tunes, 240.0 * 31 * 1000, pol, used=250e6) is True                  # a keep slot always starts
+        assert m.ram_gate(it, [dict(tunes[0], keep=True)], now, pol, used=250e6) is True          # a keep tune always starts
+        m2 = RadioManager.__new__(RadioManager); m2.ram_spool = None
+        assert m2.ram_gate(it, tunes, now, pol, used=10e9) is True                                # no RAM spool, no gate
+        m._ram_alarm("fallback", "watermark-proof", 24_576_000, now + 5)
+        assert "1 raw(s) of 1 item(s) written to the SD card" in HEALTH["spool:ram"]["summary"]
+        m.ram_ok(now + 600, pol); assert HEALTH["spool:ram"]["ok"] is False                       # within the hour: still FAIL
+        m.ram_ok(now + 4000, pol); h = HEALTH["spool:ram"]
+        assert h["ok"] is True and "no deferral or SD fallback" in h["summary"], h                # an hour later: OK, with usage
+    finally:
+        HEALTH.pop("spool:ram", None)
+        if saved is not None: HEALTH["spool:ram"] = saved
+    print("  RG. RAM spool gate: a transient capture over 90 % of the cap is DEFERRED with a spool:ram FAIL; keep slots/tunes "
+          "start; no RAM spool, no gate; a worker SD fallback alarms; an hour clean reports OK with usage   PASS")
+
+
 def _selftest_spool_sweep():
     """Retention must survive a restart: an orphaned non-keep IQ past TTL is removed from DISK; keep samples, files with
     no sidecar, files inside TTL and every sidecar stay.  The old in-memory retention leaves the orphan (reproduced)."""
@@ -4237,7 +4459,11 @@ def _selftest_spool_sweep():
     orphan_ram = os.path.join(ram, "20261007", "g_ch19.iq"); open(orphan_ram, "wb").write(b"x" * 100)   # NO sidecar anywhere
     t = time.time() - 3600; os.utime(orphan_ram, (t, t))
     assert sidecar_of(r_old, d, ram) == os.path.join(day, "e_ch19.json") and sidecar_of(kept, d, ram) == kept[:-2] + "json"
-    m.ram_spool = ram; n2, _ = m.sweep_spool()
+    m.ram_spool = ram; m.ram_ttl = 120.0
+    r_mid = mkr("h_ch19", 300)          # older than the 120 s RAM TTL, younger than the 600 s SD TTL: swept because it is in RAM
+    n2, _ = m.sweep_spool()
+    assert not os.path.exists(r_mid), "a RAM raw past the RAM TTL must go even though the SD TTL is longer"
+    n2 -= 1
     assert n2 == 2 and not os.path.exists(r_old) and not os.path.exists(orphan_ram) and os.path.exists(r_new) \
         and os.path.exists(os.path.join(day, "e_ch19.json")), n2
     assert os.path.exists(nosc), "an SD raw without a sidecar still stays (only the RAM spool is age-only)"
@@ -4881,10 +5107,40 @@ def _selftest_jump_crosscheck():
         # Caleb's case 2: re-acquired AFTER the onset (shift ~D), later accept absorbed (~+2 us): must ADOPT, not veto
         reset(); REACQ["ntp:t"] = (now - 15.0, +9_997_000.0); LAST["ntp:t"], INNOV["ntp:t"] = now - 5.0, +2000.0
         d, why, det = jump_decision(D, now, t_onset=t0); assert d == "adopt" and "confirmed" in why, (d, why, det)
-        # waiting: NTP resolves the move but has not observed since the onset -> DEFER, then UNVERIFIED adopt at the cap
+        # waiting: NTP resolves the move but has not observed since the onset -> DEFER past the 120 s cap (2026-11-08: a
+        # waiting RESOLVING arm is waited for), and adopt UNVERIFIED only past jump_crosscheck_wait_resolving_s (a dead arm)
         reset(); LAST["ntp:t"], INNOV["ntp:t"] = now - 100.0, -3000.0
         d, why, _ = jump_decision(D, now, t_onset=t0); assert d == "defer" and "not observed" in why, (d, why)
-        d, why, _ = jump_decision(D, now + 200.0, t_onset=t0); assert d == "adopt" and "UNVERIFIED" in why, (d, why)
+        d, why, _ = jump_decision(D, now + 200.0, t_onset=t0); assert d == "defer" and "waiting for them" in why, (d, why)
+        _h = HEALTH.pop("crosscheck:unverified", None)
+        d, why, _ = jump_decision(D, now + 1900.0, t_onset=t0); assert d == "adopt" and "UNVERIFIED" in why, (d, why)
+        assert HEALTH.get("crosscheck:unverified", {}).get("ok") is False and "ntp:t" in HEALTH["crosscheck:unverified"]["summary"]
+        HEALTH.pop("crosscheck:unverified", None)
+        if _h is not None: HEALTH["crosscheck:unverified"] = _h
+        # FIRED -- the MadHat 2026-11-08 replay: GNSS proposes +32,248 ns; the only resolving arm is pn511 (sigma ~1 us, 240 s
+        # cadence), last observed BEFORE the onset.  At onset+120 s (the old cap) it is still waiting: the old rule adopted
+        # UNVERIFIED there.  It must DEFER, and when pn511 reports at onset+250 s with an innovation of ~+0.4 us (the PHC
+        # unmoved), VETO.
+        _kf2 = KF[0]
+        try:
+            KF[0] = _K([_A("extint", 2.19, bias=False), _A("pn511:ch33", 1000.0, bias=True), _A("ntp:t", 500000.0, bias=True)])
+            M = +32_248.0
+            _k = KF[0]                                        # a LEARNED bias (~300 ns), as on MadHat; the fresh prior is 14 us: too coarse
+            for _i in (_k.tx_index["pn511:ch33"], _k.path_index["pn511:ch33"]):
+                for _j in range(_k.n): _k.P[_i][_j] = _k.P[_j][_i] = 0.0
+                _k.P[_i][_i] = 300.0 ** 2 / 2.0
+            reset(); LAST["pn511:ch33"], INNOV["pn511:ch33"] = t0 - 100.0, +150.0; LAST["ntp:t"], INNOV["ntp:t"] = now - 5.0, -2000.0
+            d, why, det = jump_decision(M, t0 + 120.0, t_onset=t0)
+            assert d == "defer" and "waiting for them" in why, (d, why, det)       # the old rule: adopt UNVERIFIED here
+            LAST["pn511:ch33"], INNOV["pn511:ch33"] = t0 + 250.0, +400.0
+            d, why, det = jump_decision(M, t0 + 251.0, t_onset=t0)
+            assert d == "veto", (d, why, det)
+            # ... and the same shape with a REAL move: pn511 reports ~+M -> ADOPT, confirmed
+            reset(); LAST["pn511:ch33"], INNOV["pn511:ch33"] = t0 + 250.0, +31_900.0
+            d, why, det = jump_decision(M, t0 + 251.0, t_onset=t0)
+            assert d == "adopt" and "confirmed" in why, (d, why, det)
+        finally:
+            KF[0] = _kf2
         # slewing with NO margin known: defer (the conservative fallback)
         reset(); LAST["ntp:t"], INNOV["ntp:t"] = now - 20.0, -3000.0
         d, why, _ = jump_decision(D, now, t_onset=t0, slewing=True); assert d == "defer" and "slewing" in why, (d, why)
@@ -4932,7 +5188,28 @@ def _selftest_jump_crosscheck():
             CMD.clear(); CMD.append((t_r, off, 0.0)); record_anchor(t0 + 50.0, r)
             reset(); SLEW_SEEN["pn:t"] = [(t0 + 10.0, +5000.0)]
             d, why, det = jump_decision(D, now + 30.0, t_onset=t0, slewing=True)
-            assert d == "defer" and "undecided" in why and "before the last reanchor" in det[0][3], (d, why, det)
+            assert d == "defer" and "have not observed" in why and det[0][3].startswith("waiting: observed only before the last reanchor"), (d, why, det)
+            # ... and it is WAITED FOR past the 120 s cap (Caleb's GAP 1, 2026-11-08): the MadHat shape with a reanchor at
+            # onset+60 s and pn511's only post-onset observation before it -- the pre-fix code called it undecided and adopted
+            # UNVERIFIED at the cap
+            _k = KF[0]                                        # a LEARNED pn bias (~300 ns); a fresh 14 us prior is too coarse for 32 us
+            for _i in (_k.tx_index["pn:t"], _k.path_index["pn:t"]):
+                for _j in range(_k.n): _k.P[_i][_j] = _k.P[_j][_i] = 0.0
+                _k.P[_i][_i] = 300.0 ** 2 / 2.0
+            CMD.clear(); CMD.append((t_r, off, 0.0)); record_anchor(t0 + 60.0, r)
+            reset(); SLEW_SEEN["pn:t"] = [(t0 + 30.0, +400.0)]
+            d, why, det = jump_decision(+32_248.0, t0 + 200.0, t_onset=t0, slewing=True)
+            assert d == "defer" and "waiting for them" in why, (d, why, det)
+            # ... and slewing with NO reanchor known (just after a restart, GAP 2's window): pn511 waiting at onset+200 -> DEFER,
+            # adopt UNVERIFIED (with the crosscheck:unverified alarm) only past wait_resolving (Caleb, 2026-11-08)
+            record_anchor(None, 0.0); reset(); LAST["pn:t"], INNOV["pn:t"] = t0 - 100.0, +150.0
+            d, why, det = jump_decision(+32_248.0, t0 + 200.0, t_onset=t0, slewing=True)
+            assert d == "defer" and "waiting" in why, (d, why, det)
+            _h = HEALTH.pop("crosscheck:unverified", None)
+            d, why, det = jump_decision(+32_248.0, t0 + 1900.0, t_onset=t0, slewing=True)
+            assert d == "adopt" and "UNVERIFIED" in why and HEALTH["crosscheck:unverified"]["ok"] is False, (d, why, det)
+            HEALTH.pop("crosscheck:unverified", None)
+            if _h is not None: HEALTH["crosscheck:unverified"] = _h
             # D: C(t_r) is captured AT the reanchor, so a CMD eviction afterwards cannot move e (read across it, the
             # first surviving entry's C would be taken as C(t_r): -101r instead of -80r)
             CMD.clear(); CMD.append((t_r, off, 0.0)); CMD.append((t0 + 20.0, 0.0, C20)); record_anchor(t_r, r)
@@ -4957,7 +5234,66 @@ def _selftest_jump_crosscheck():
         KF[0] = saved[0]; LAST.clear(); LAST.update(saved[1]); INNOV.clear(); INNOV.update(saved[2]); START["t"] = _st
         REFUSED.clear(); REFUSED.update(saved[3]); REACQ.clear(); REACQ.update(saved[4]); SLEW_SEEN.clear(); SLEW_SEEN.update(saved[5]); ANCHOR.clear(); ANCHOR.update(saved[6])
     print("  XC. phase-move cross-check: VETO on post-onset NTP ~0; ADOPT on post-onset agreement, incl. Caleb's stale-accept and "
-          "post-reacquire cases; DEFER while waiting or slewing, UNVERIFIED at the cap; pre-onset-refused arm excluded   PASS")
+          "post-reacquire cases; DEFER while a resolving arm waits (past the cap: the MadHat 11-08 replay VETOES), UNVERIFIED only "
+          "after wait_resolving; DEFER while slewing; pre-onset-refused arm excluded   PASS")
+
+
+def _selftest_shared_deques():
+    """DQ (2026-11-08, MadHat's "EXTINT loop fault: deque mutated during iteration"): (1) STATIC -- no Python-level
+    iteration over a shared deque remains outside a tuple() snapshot; (2) STRESS -- with a 1 us GIL switch interval, a
+    thread appending to CMD while this one evaluates _cmd_displacement/_cmd_rate (and EDGES/WRESID likewise) raises
+    nothing.  FIRED: the stress half raises RuntimeError on the pre-fix code within the run."""
+    import re as _re
+    src = open(__file__).read().split("\ndef _selftest")[0]
+    pat = _re.compile(r"(?:for\s+[^\n]*?\s+in\s+|sum\(1 for t in\s+)(CMD|WRESID|EDGES|self\.acct|self\.hist)\b")
+    bad = [l.strip() for l in src.splitlines() if pat.search(l)]
+    assert not bad, bad
+    saved_cmd, saved_e, saved_w = list(CMD), list(EDGES), list(WRESID)
+    old_si = sys.getswitchinterval(); stop = threading.Event(); errs = []
+    def writer():
+        k = 0
+        while not stop.is_set():
+            k += 1; CMD.append((1e9 + k, float(k % 7), 0.0)); EDGES.append(1e9 + k); WRESID.append((1e9 + k, 1.0))
+    try:
+        CMD.clear(); EDGES.clear(); WRESID.clear()
+        for k in range(600): CMD.append((1e9 - 600 + k, 1.0, 0.0)); WRESID.append((1e9 - 600 + k, 1.0))
+        sys.setswitchinterval(1e-6); th = threading.Thread(target=writer, daemon=True); th.start()
+        t_end = time.time() + 1.0
+        while time.time() < t_end:
+            try:
+                _cmd_displacement(1e9 + 1e6); _cmd_rate(1e9 + 1e6); edges_per_s(1e9 + 1e6, 1e7)
+                witness_B({"bound_ns": 1.0}, 1e9 + 1e6)
+            except RuntimeError as e: errs.append(repr(e)); break
+    finally:
+        stop.set(); sys.setswitchinterval(old_si)
+        CMD.clear(); CMD.extend(saved_cmd); EDGES.clear(); EDGES.extend(saved_e); WRESID.clear(); WRESID.extend(saved_w)
+    assert not errs, errs
+    print("  DQ. shared deques: every cross-thread read is a tuple() snapshot (static scan), and 1 s of a concurrent appender "
+          "at a 1 us switch interval raises nothing   PASS")
+
+
+def _selftest_phc_disp():
+    """PD (2026-11-08): phc_disp_ns = the slew integral plus every step, as a change in (PHC - GNSS); captures forward it as
+    cmd_disp_ns with cmd_boot, so pn511 can unwrap across bbgld's own moves.  A +16 ppm slew for 2 s moves it by
+    -PLANT_GAIN*32,000 ns; a later step of -ph adds -ph from its time on."""
+    _cmd, _st = list(CMD), list(STEPS)
+    try:
+        CMD.clear(); STEPS.clear(); t0 = 1.0e9
+        _cmd_record(t0, 16000.0); _cmd_record(t0 + 2.0, 0.0)
+        d = phc_disp_ns(t0 + 10.0); assert abs(d - (-PLANT_GAIN * 32000.0)) < 1.0, d
+        STEPS.append((t0 + 20.0, -5000.0, -5000.0))
+        assert abs(phc_disp_ns(t0 + 15.0) - d) < 1e-6 and abs(phc_disp_ns(t0 + 25.0) - (d - 5000.0)) < 1.0
+        f = _disp_fields(t0 + 25.0); assert f["cmd_boot"] == REGIME["boot"] and abs(f["cmd_disp_ns"] - (d - 5000.0)) < 1.0, f
+        assert _disp_fields(None) == {}
+        assert slewed_between(t0 - 5.0, t0 + 1.0) and slewed_between(t0 + 1.0, t0 + 1.5) and not slewed_between(t0 + 3.0, t0 + 10.0)
+        assert slewed_between(t0 + 19.0, t0 + 21.0) and f["slewed"] is False                    # a step inside; none at +25 s..now
+        del STEPS[:]; STEPS.append((t0 + 50.0, -1.0, -5001.0)); assert abs(phc_disp_ns(t0 + 60.0) - (d - 5001.0)) < 1.0   # truncation-proof
+        src = open(__file__).read().split("\ndef _selftest")[0]
+        assert src.count("**_disp_fields(") == 2, "both capture-forwarding paths must carry cmd_disp_ns"
+    finally:
+        CMD.clear(); CMD.extend(_cmd); STEPS.clear(); STEPS.extend(_st)
+    print("  PD. phc_disp_ns: a slew integral and a later step both counted, forwarded with every capture (both paths) as "
+          "cmd_disp_ns + cmd_boot   PASS")
 
 
 def _selftest_shape_gate():
@@ -5021,6 +5357,9 @@ def _selftest():
     _selftest_jump_crosscheck()
     _selftest_ntp_witness()
     _selftest_spool_sweep()
+    _selftest_ram_gate()
+    _selftest_shared_deques()
+    _selftest_phc_disp()
     _selftest_kept_cap()
     _selftest_disk_off_timing_path()
     _selftest_retention_off_lock()
