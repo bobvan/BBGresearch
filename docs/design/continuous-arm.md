@@ -41,7 +41,21 @@ One observation per tie interval (default 30 s) per continuous station:
   ~1.7 µs sd with heavy tails** [M, post hoc, Survey 11-08]: tie5 on run5, MadHat sd 1.81 µs (max 3.27, n 138), NewHat
   sd 1.62 µs (MAD 0.41, max 6.92, n 140); the LIVE contobs_tie rows, NewHat 10-29..11-08, sd 1.64 µs, **max 7.48 µs against
   the 7.81 µs half-cell** (one tie within 0.33 µs of a wrong cell), 6.9 % beyond 3.91 µs; MadHat max 4.45 µs (n 81).
-  **0 of 941 live ties picked a wrong cell, so contobs's results stand**, but the margin is not comfortable. Likely cause:
+  **0 of 941 live ties picked a wrong cell**, but the margin is not comfortable. ⚠⚠ **WITHDRAWN 2026-11-09 by Survey:**
+  these figures measured where the RETUNE landed (sdp0_rise_sample is the epoch start), not the cell; they say nothing
+  about cell resolution and must not be cited (continuous-observation.md carries the same dated withdrawal). ⚠ **UNDER REVIEW, 2026-11-09 (Caleb,
+  partial [M]):** on current kept epochs the SDP0 level step is NOT detectable (step_t 0.8–2.0 against a gate of 8), and
+  tie5's sdp0_rise_sample sits at a 16-sample power dip at the epoch start, which looks like the retune transient, not the
+  PPS. Do not cite the scatter or the 0/941 until that is settled. ⚠ An impulse threshold (> 25 dB) catches ~1,700 COMB edges per epoch
+  (Caleb, corrected the same day); what survives is that the STRONGEST impulses (33–36 dB on NewHat, against ~22 dB for comb
+  edges) repeat at exactly half a PHC second and land ON a comb edge, so they identify which comb edge is the second to
+  ±1 sample [M, NewHat]. That is the observable rev A needs; MadHat's margin (26–29 dB, with comb edges and interference
+  near) is thinner and unmeasured. Caleb's fold fix reports rise = −1 (absent) rather than the epoch-start sample until the
+  impulse observable lands. **Settled 2026-11-09 [M] (pn511c replay, 11-08 21:00–04:04Z, 81 ties per host):** sdp0_rise_sample
+  sits at the fold's first bin (contobs_tie adds +200 samples; MadHat modes 200–224, NewHat 220), i.e. the EPOCH START, not
+  the PPS. So tie5's rise never located the PHC second, the "1.7 µs scatter" measured something else, and **no tie so far
+  has placed an absolute cell**. Continuous chaining within a block is unaffected. On NewHat two kept epochs, the PPS impulses
+  sit within ±0.5 µs of comb phase 0 (Caleb [M]), so the impulse observable is the anchor that will. Likely cause:
   the envelope is folded on NOMINAL 1 s in dongle samples, ignoring eps (~−3 ppm, ~6 samples/s of smear), with a boxcar
   and a median threshold. Two conditions (Caleb): the transition must be detectable on THAT chain at the tie tune (a
   property of the injector and combiner, not a law: NewHat's even family was flat in n), so measure its contrast in dB on
@@ -80,6 +94,13 @@ pages agree.*
    [M, run5]. This is contobs v6 with `contobs_tie` [M]. Costs: the pilot's cycle count does not survive a retune; and the
    tie crosses tuner mode (UHF) ↔ direct sampling (HF), so the arm's bias includes that path-delay difference -- constant
    per dongle, but it changes with the station, the gain or the branch.
+   **f_sb (Caleb, 2026-11-09).** ~~BBG0 54.9 ppm clear; BBG2 0.22 ppm from its null~~ (**RETRACTED by Caleb the same
+   day: hosts reversed by a peak search that found other features**). With the PHC locked, the distance from the null is
+   abs(eps_tie) from the tie row itself [D, from the 09-30 closure]: **NewHat BBG0 0.152 ppm (predicted f_sb 4.4 Hz, the
+   CROWDED regime, the dongle to watch; its crystal moves ~0.8 ppm/day, so it will cross); MadHat BBG2 3.19 ppm (91.8 Hz,
+   separated).** f_sb is not yet confirmed in the spectra on either dongle (MadHat's unexplained ±6.3 Hz pair at −35 dBc;
+   NewHat's ±3 Hz pair is confounded with the PPS square's 3rd harmonic). **The standing monitor needs no spectra:**
+   alarm when abs(eps_tie) < ~0.05 ppm (f_sb < ~1.4 Hz); below ~0.017 ppm (slow-beat) the tie is invalid.
    ⚠ **f_sb hazard (Caleb).** Every direct-sampling comb line carries the f_sb sideband pair, f_sb = 28.8 MHz ×
    abs(adj + ε_XO − ε_d) (GLOSSARY). With ~1 s tie windows, f_sb under ~1 Hz (within ~0.035 ppm of the null) stops averaging
    and biases the comb epoch; NewHat sat at BBG0's null on 09-28. **Before step 1's gate is read: measure f_sb on each tie
@@ -143,9 +164,9 @@ session arms agree.** 11-08 was exactly a PHC frequency excursion in holdover.
 
 | step | what | gate to the next step |
 |---|---|---|
-| 1 | **(Bob's go, 2026-11-08)** a causal per-host reducer (Survey: tt5's map, segment by segment as each closing tie arrives, cell from the SDP0 transition) writes the tie-resolved z every 30 s to `/var/lib/bbgld/pn511c-obs.csv`; **no bbgld change** (bbgld has no observe-only arm mode; the socket feed is step 2); reads contobs's files only, touches no radio or pin; f_sb measured on each tie dongle first (Caleb) | 3 days on both hosts: z against EXTINT within run5's row-D TDEV; no unexplained cell changes; f_sb clear of the null |
+| 1 | **(Bob's go, 2026-11-08)** a causal per-host reducer (Survey: tt5's map, segment by segment as each closing tie arrives, cell from the SDP0 transition) writes the tie-resolved z every 30 s to `/var/lib/bbgld/pn511c-obs.csv`; **no bbgld change** (bbgld has no observe-only arm mode; the socket feed is step 2); reads contobs's files only, touches no radio or pin; f_sb measured on each tie dongle first (Caleb) | 3 days on both hosts, judged PER SITE (Survey, 11-09): **MadHat** z against EXTINT within run5's row-D TDEV; **NewHat** within its own replay baseline (~190–220 ns at 1–4 min, set by FoB1's ch33 channel wander, not the arm); both: no unexplained cell changes, abs(eps_tie) clear of the f_sb alarm. Reducer `tools/pn511c.py` (feature/pn511c-reducer, Survey signed off 64817bd) |
 | 2 | the reducer feeds bbgld over the socket as an arm (KF weight 0 until step 3, which needs an observe-only arm mode in bbgld); bbgld's radio manager owns the continuous radio (lease, radiolock, restart); contobs's standing loop retires | a bbgld restart and a dongle replug both recover with no operator |
-| 3 | weight in the KF; its TIE observations count as resolving evidence in the phase-move cross-check | a second continuous station or the session-arm attribution rule (above); the transition-location scatter stated [M]; a replayed 11-08 holdover confirmed by the arm's own integer |
+| 3 | weight in the KF; its TIE observations count as resolving evidence in the phase-move cross-check (also before it: the unexplained-change threshold scaled to each site's measured two-end scatter, ~16 ppb at NewHat, still tripped by an 11-08-size 50 ppb excursion; NewHat's hop-gate drops split into real 1.03 µs hops vs wander; a synthetic mid-pair slew test for the split path) | a second continuous station or the session-arm attribution rule (above); the transition-location scatter stated [M]; a replayed 11-08 holdover confirmed by the arm's own integer |
 | 4 | shadow-KF time transfer re-measured against the 10-16 campaign (window rms at 1/2/4 h) | report to Bob |
 
 Each step needs Bob's go before it touches a host. Step 1 adds a reducer beside contobs and changes neither contobs nor bbgld.

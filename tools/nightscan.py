@@ -298,6 +298,8 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--note", default="")
     ap.add_argument("--who", default="survey")
+    ap.add_argument("--floor-mb", type=float, default=None, help="disk floor in MB, overriding the derived max(2 GB, 50 raw); "
+                    "for a small RAM --out (e.g. a 1 GB /dev/shm) where the derived floor exceeds the whole filesystem")
     ap.add_argument("--adj-log", default=None, help="servo log to read the PHC's applied adj (ppb) from, per cycle")
     ap.add_argument("--dead-after", type=int, default=12, help="consecutive sample-less captures that make the run ABORT and EXIT (a dead process is what every watch sees; a run cycling on failures is not)")
     ap.add_argument("--selftest", action="store_true")
@@ -345,6 +347,8 @@ def main():
         t_until = calendar.timegm(time.strptime(a.until, "%Y-%m-%dT%H:%M"))     # the string is UTC; mktime would apply local DST
     raw_bytes = 2 * a.nsamp
     floor_bytes = max(2_000_000_000, 50 * raw_bytes)              # derived: 50 raw captures, never under 2 GB
+    if a.floor_mb is not None:                                      # explicit override (I/O only): small RAM targets
+        floor_bytes = int(a.floor_mb * 1e6)
     gain_cycle = [float(v) for v in a.gains.split(",")] if a.gains else None
     if gain_cycle:
         assert all(g >= 0 for g in gain_cycle) and len(gain_cycle) >= 1, gain_cycle

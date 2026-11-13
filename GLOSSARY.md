@@ -439,7 +439,7 @@ Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the 
 - **SoOP floor** — the TDEV level at which a SoOP time observation stops averaging down, measured in **common view** (two
   GNSS-locked clocks, so the transmitter's own clock cancels, as SigNetCorr cancels it in an outage). Single-site TDEV is
   not the floor: it carries the SigClock's wander (NewHat ch19: 1.2 µs at 8.5 h single-site, 10–20 ns in common view). MEASURED
-  2026-10-11, pn511 ch19/24/33, 30 s cadence: 15–17 ns from 2 to 16 min. The **knee** is the oscillator σ_y below which more
+  2026-10-11, pn511 ch19/24/33, 30 s cadence: 15–17 ns from 4 to 16 min, 18 ns at 2 min (⚠ corrected 2026-11-13, Survey: this said "from 2 to 16 min"; the table's 120 s point is 18 ns, re-run reproduced). The **knee** is the oscillator σ_y below which more
   stability buys nothing because the floor dominates: ≈ 1e-10 at 30 s cadence. `docs/design/oscillator-need-and-the-soop-floor.md`.
 - **Stable-enough vs strong-enough** — the ledger's founding distinction. A signal's *level*
   and its *timing usability* are independent axes and can move in opposite directions:
