@@ -13,6 +13,8 @@ single site in the Chicago metropolitan area.
 
 | Date | Result | Status |
 |---|---|---|
+| 2026-11-13 | [NTS as a UTC anchor: within 1.28 ms of GPS over Wi-Fi, and 1.23 ms on wired Ethernet — the last hop is not the limit](2026-11-13-nts-anchor-wifi-vs-wired.md) — registered; NewHat witness rows against its GNSS-locked PHC, 52 h Wi-Fi then 27 h wired
+| 2026-11-12 | [Two-site NOAA and ATIS reception, FoB0 × FoB1: no airport voice carrier heard at both sites, and the NOAA test was starved](2026-11-12-two-site-noaa-and-atis-reception.md) — registered (one amendment void, its replacement post hoc and disclosed); BBG1 and NESDR2 on vertical dipoles, 630 airband cycles per site
 | 2026-11-11 | [NOAA Weather Radio's carrier, recovered in the gaps in its speech, resolves to 0.3–0.5 ns](2026-11-11-noaa-in-gap-carrier-phase-resolution.md) — registered; 5–8 gaps (NANO1, DB8e) and ~2,600–2,900 gaps (BBG1, vertical dipole, 90 min)
 | 2026-11-11 | [The ATSC 3.0 time field, decoded from the air: nanosecond-precise, at GPS rate, and 11.885 s from TAI](2026-11-11-atsc3-rf12-time-field-decoded.md) — X310 on the VHF dipole, 4 × 20 s, 322/324 frames CRC-clean
 | 2026-11-10 | [A vertical VHF dipole at FoB0: NOAA +7 to +13 dB, two airport ATIS carriers detected, separate NOAA references, and the ATSC 3.0 transmitter found](2026-11-10-vertical-vhf-dipole-noaa-airband-vor-atsc3.md) — BBG1, horizontal vs vertical 1.14 m dipoles, registered A/B, plus an overnight airband run and RF12's A/321 bootstrap
