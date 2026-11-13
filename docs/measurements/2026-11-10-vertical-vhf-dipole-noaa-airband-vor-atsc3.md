@@ -153,5 +153,4 @@ temporary move to the horizontal feedline for the RF 12 captures (01:59–02:12Z
 
 Raw on gt: ~/survey_vdipole/raw (TV tunes, VOR, NOAA 10-minute and 90-minute) and ~/survey_airband_v (seg1, seg2), each with
 sha256 lists. NOTES/vdipole-20261108: REGISTRATION (ce3442c8), AMENDMENTS 1–4, DEVIATIONS, RESULT-part1/2/3/4/5, bootstrap
-registration with its amendments and results, ANALYSIS_CODE.SHA256. ⚠ OWNER: the ATSC 3.0 time field (NOTES/atsc3-decode,
-RESULT-rf12-timefield) needs its own page before the paper's section 5.9 is submitted.
+registration with its amendments and results, ANALYSIS_CODE.SHA256. The ATSC 3.0 time field: `2026-11-11-atsc3-rf12-time-field-decoded.md`.
