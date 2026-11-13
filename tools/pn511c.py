@@ -54,7 +54,14 @@ INTERVAL_S = 30.0; NU_WIN = 10e-9; NU_WIN_WIDE = 100e-9; NU_DEPART = 5e-9; NU_MI
 # included, or the estimate would be biased low by its own cut -- clamped to [NU_DEPART, DEP_MAX]; NU_DEPART until DEP_MIN_N
 # pairs are in.  Causal: the pair being judged is not in its own estimate.  DEP_MAX keeps a real change (11-08: ~50 ppb;
 # selftest l: 30 ppb) refused however noisy the host.
-DEP_K = 2.0; DEP_MAX = 15e-9; DEP_MIN_N = 20; DEP_HIST = 100
+# VALIDATED ONLY TO 8 ppb (Survey's review, 11-13): the replay evidence covers 5-8 ppb.  Pairs at 8-12 ppb have a worse tail
+# (p90 residual 277-292 ns against 89-125 ns, n = 16 over three NewHat days, in quiet and noisy hours alike) and 12-15 ppb
+# was never examined; NewHat's scatter is non-stationary (the fan cycling the NIC crystal), so a large dq in a noisy hour
+# may be a real nu excursion.  So a pair admitted with |dq| > DEP_VALID keeps its rows but is nu_provisional and never
+# resolving -- the same standing as a split pair.
+# The history is LOCKED pairs only, but the threshold is applied in every mode: in HOLDOVER and the others it is the last
+# LOCKED estimate, on purpose (a non-LOCKED pair's dq is not prior noise, and nu_now already goes WIDE there).
+DEP_K = 2.0; DEP_MAX = 15e-9; DEP_MIN_N = 20; DEP_HIST = 100; DEP_VALID = 8e-9
 SPLIT_CLOSURE_STEP = True             # a split pair's closure goes in as a step at the command (mutant: False = spread linearly)
 DROP_FWD = True                       # drop rule through the NEXT tie (mutant: False = only up to the stretch start)
 # PATH-HOP GATE FROM THE PHYSICS (Survey's decision, 11-09): a hop is a DISCRETE jump between two correlation peaks of known
@@ -335,7 +342,10 @@ class Reducer:
             prior = 0.5 * (qa + qb)
             closure = (rec["b"]["tau"] - rec["a"]["tau"] - (rec["b"]["y"] - rec["a"]["y"]), rec["b"]["s"] - rec["a"]["s"])
             nu, prov, nuwin = self.nu_now(prior, closure, mode)
+            weak = abs(dq) > DEP_VALID                           # admitted above the validated range: reported, never resolving
+            if weak: prov = True; nuwin += f"; dq {dq * 1e9:+.1f} ppb above the validated {DEP_VALID * 1e9:.0f}"
         else:
+            weak = False
             nu, prov, nuwin = qb, True, f"split: commanded move {split[2] * 1e9:+.0f} ns"
             self.nu_acc = qb; self.closures = []
         A = {k: anchor_of(t, ctx) for k, t in (("a", ta), ("b", tb))}
@@ -404,13 +414,20 @@ class Reducer:
         claim = validated and self.block in self.ref and not jump
         eps = tb["eps_tie_ppm"]; fs_state = fsb_state(min(abs(ta["eps_tie_ppm"]), abs(eps)))
         resid = res.get("b"); margin_low = validated and resid is not None and self.block in self.ref and abs(resid - self.ref[self.block]) > MARGIN_S
+        # A SPLIT ROW'S SIGMA (Survey's review, 11-13): each half rides on one end prior, so the row's sigma is widened in
+        # quadrature by (that prior's sd) x (time to the nearer tie).  The prior's sd is the host's own: MAD-sd of dq / sqrt(2),
+        # or NU_DEPART / 2 until DEP_MIN_N pairs are in.  The 3 ns of selftest k2 holds only for the synthetic's ~0.1 ppb priors.
+        if split is not None:
+            d_ = np.array(self.dq); sd_q = (1.4826 * float(np.median(np.abs(d_ - np.median(d_)))) / np.sqrt(2)) if len(self.dq) >= DEP_MIN_N else NU_DEPART / 2
         rows = []
         for bn in np.unique(bins):
             q = bins == bn; nq = int(q.sum())
             if nq < 20: continue
+            sg = float(np.std(zf[q]) / np.sqrt(nq))
+            if split is not None: sg = float(np.hypot(sg, sd_q * min(np.mean(th[q]) + tc.T_REF - t_a, t_b - (np.mean(th[q]) + tc.T_REF))))
             rows.append({"t_mid_unix": f"{(bn + 0.5) * INTERVAL_S:.1f}", "host": self.host, "station": self.station,
                          # a cell_jump segment keeps its row (the record) but NOT its z: that z is wrong by whole cells
-                         "z_ns": "" if jump else f"{np.mean(zf[q]) * 1e9:.3f}", "sigma_ns": "" if jump else f"{np.std(zf[q]) / np.sqrt(nq) * 1e9:.3f}", "n_fields": nq, "n_hop_segment": nhop,
+                         "z_ns": "" if jump else f"{np.mean(zf[q]) * 1e9:.3f}", "sigma_ns": "" if jump else f"{sg * 1e9:.3f}", "n_fields": nq, "n_hop_segment": nhop,
                          "hop_frac_segment": f"{hop_frac:.4f}", "hop_basis": self.hop_basis,
                          "tie_a_iref": ta["iref"], "tie_b_iref": tb["iref"], "chain_block": self.block, "nu_ppb": f"{nu * 1e9:.3f}",
                          "nu_provisional": int(prov), "nu_window": nuwin, "nu_alias": "" if self.alias is None else self.alias,
@@ -419,7 +436,7 @@ class Reducer:
                          "cell_margin_low": int(margin_low),
                          # a split pair never resolves: each half rides on one end prior alone (real priors: 2-4 ppb sd, so up to
                          # hundreds of ns by mid-pair at 300 s), with no closure of its own to check it
-                         "resolving": int(claim and validated and not margin_low and fs_state != "slowbeat" and split is None),
+                         "resolving": int(claim and validated and not margin_low and fs_state != "slowbeat" and split is None and not weak),
                          "eps_tie_ppm": f"{eps:.4f}", "fsb_pred_hz": f"{28.8e6 * abs(eps) * 1e-6:.3f}", "fsb_state": fs_state,
                          "segment": os.path.basename(self.d.rstrip("/")), "dq_ppb": f"{dq * 1e9:.2f}", "dq_thr_ppb": f"{thr * 1e9:.2f}"})
         new = not os.path.exists(self.out)
@@ -811,6 +828,12 @@ def _cases(base):
                      int(((tk >= s0 - 1.0) & (tk <= s1 + 1.0)).sum()))
         assert bef.size > 300 and aft.size > 300 and out["k2"][2] < 3.0 and out["k2"][3] < 3.0 and out["k2"][4] == 0, out["k2"]
         assert all(r["resolving"] == "0" and r["nu_provisional"] == "1" for r in sp_), "a split row claims to resolve"
+        # each split row's sigma holds at least (prior sd) x (time to the nearer tie); the prior sd is NU_DEPART / 2 here (no history)
+        ta_, tb_ = (r_.T[int(sp_[0][k_])] + tc.T_REF for k_ in ("tie_a_iref", "tie_b_iref"))
+        need = [NU_DEPART / 2 * min(float(r["t_mid_unix"]) - ta_, tb_ - float(r["t_mid_unix"])) * 1e9 for r in sp_]; ss_ = [float(r["sigma_ns"]) for r in sp_]
+        pl_ = [float(r["sigma_ns"]) for r in rows if not r["cmd_split"] and r["sigma_ns"]]
+        out["k3"] = (float(np.median(pl_)), min(ss_), max(ss_))
+        assert all(s_ >= 0.7 * n_ for s_, n_ in zip(ss_, need)) and max(ss_) > 3 * np.median(pl_), (out["k3"], need)
     def l():   # an UNEXPLAINED +30 ppb change mid-pair (no command in the log): that pair reports NOTHING
         CHL = 1048576; cm = (4 + 117 + 4 + 60) * CHL / 2048000.0
         d, phc, T0, rows = case("l", nu_step=(cm, 30e-9), modes=lambda kk: "LOCKED", edge=False)
@@ -834,7 +857,21 @@ def _cases(base):
         try: r2.poll(); r2.flush(); refused = False
         except SystemExit: refused = True
         assert refused, "an older-schema output file was appended to"
-    return dict(a=a, b=b, c=c, d=dd, e=e, f=f, g=gg, h=h, i=i, j=j, j2=j2, k=k, l=l, n=n_), out
+    def n2():  # a +10 ppb unexplained change mid-pair on a host whose history puts the threshold at ~12 ppb: the pair is ADMITTED
+               # (below the threshold) but above the validated 8 ppb, so its rows are provisional and never resolving, while
+               # the other pairs of the same run do resolve (a validated anchor is present)
+        CHL = 1048576; cm = (4 + 117 + 4 + 60) * CHL / 2048000.0
+        d = os.path.join(base, "n2"); phc, T0 = _synth(d, nu_step=(cm, 10e-9), modes=lambda kk: "LOCKED")
+        o = os.path.join(base, "n2.csv"); r_ = Reducer("SynthHat", d, o, extint=d + "/extint.csv")
+        r_.dq = list(np.random.default_rng(3).normal(0, 6e-9, 100)); thr0 = r_.depart_thr() * 1e9
+        r_._events([]); r_.poll(); r_.flush()
+        rows = list(csv.DictReader(l for l in open(o) if not l.startswith("#")))
+        t2 = str(json.loads(open(d + "/ties.jsonl").readlines()[1])["iref"])
+        wk = [r for r in rows if r["tie_a_iref"] == t2]; ot = [r for r in rows if r["tie_a_iref"] != t2]
+        out["n2"] = (thr0, len(wk), sorted({r["resolving"] for r in wk}), sorted({r["nu_provisional"] for r in wk}), sum(r["resolving"] == "1" for r in ot),
+                     wk[0]["dq_ppb"] if wk else None)
+        assert 10.0 < thr0 <= 15.0 and wk and all(r["resolving"] == "0" and r["nu_provisional"] == "1" for r in wk) and out["n2"][4] > 0, out["n2"]
+    return dict(a=a, b=b, c=c, d=dd, e=e, f=f, g=gg, h=h, i=i, j=j, j2=j2, k=k, l=l, n=n_, n2=n2), out
 
 
 def selftest(mutants=True):
@@ -853,7 +890,7 @@ def selftest(mutants=True):
     g = globals()
     try:
         base = tempfile.mkdtemp(); C, out = _cases(base)
-        for k in ("a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "j2", "k", "l", "n"): C[k]()
+        for k in ("a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "j2", "k", "l", "n", "n2"): C[k]()
         print(f"  (a) truth: {out['a'][0]} rows, max abs z err {out['a'][1]:.3f} ns (dongle wanders mid-stretch: pilot carry)   PASS")
         print(f"  (b) unreported 32-sample (1-cell) loss after a tie: {out['b'][0]} cell_jump row(s); other rows max err {out['b'][1]:.3f} ns   PASS")
         print(f"  (c) reported 3-cell drop: blocks {out['c'][0]}, max err {out['c'][1]:.3f} ns   PASS")
@@ -869,6 +906,8 @@ def selftest(mutants=True):
         print(f"  (k2) split pair's z against truth, per field: {out['k2'][0]} fields before the move max abs err {out['k2'][2]:.3f} ns, {out['k2'][1]} after {out['k2'][3]:.3f} ns, {out['k2'][4]} reported inside it   PASS")
         print(f"  (l) unexplained +30 ppb mid-pair: {out['l'][0]} rows, {out['l'][1]} from that pair   PASS")
         print("  (n) unexplained-change threshold from the host's own scatter: " + ", ".join(f"{k_} {v_:.1f}" for k_, v_ in out["n"].items()) + " ppb; older-schema output refused   PASS")
+        print(f"  (k3) split rows' sigma carries the prior term: {out['k3'][1]:.1f}-{out['k3'][2]:.1f} ns against {out['k3'][0]:.2f} ns for plain rows   PASS")
+        print(f"  (n2) +10 ppb mid-pair under a {out['n2'][0]:.1f} ppb threshold: {out['n2'][1]} rows kept (dq {out['n2'][5]} ppb), provisional, none resolving; {out['n2'][4]} other rows resolve   PASS")
         if mutants:
             # each rule removed in turn: its case must now FAIL
             M = {}
@@ -911,6 +950,8 @@ def selftest(mutants=True):
             run_mut("(k) commanded move ignored (treated as unexplained)", "k", lambda: setattr(ModeSource, "command", lambda self, a, b: None), lambda: setattr(ModeSource, "command", sv_cmd))
             run_mut("(l) mid-pair check off (b-end prior used)", "l", lambda: g.__setitem__("NU_DEPART", np.inf), lambda: g.__setitem__("NU_DEPART", sv_dep))
             run_mut("(k2) split closure spread linearly along the pair", "k", lambda: g.__setitem__("SPLIT_CLOSURE_STEP", False), lambda: g.__setitem__("SPLIT_CLOSURE_STEP", True))
+            sv_val = g["DEP_VALID"]
+            run_mut("(n2) no validated-range limit (an 8-15 ppb pair may resolve)", "n2", lambda: g.__setitem__("DEP_VALID", np.inf), lambda: g.__setitem__("DEP_VALID", sv_val))
             sv_max = g["DEP_MAX"]; sv_k = g["DEP_K"]
             run_mut("(n) threshold cap removed (a wild host admits a 30 ppb change)", "n", lambda: g.__setitem__("DEP_MAX", np.inf), lambda: g.__setitem__("DEP_MAX", sv_max))
             run_mut("(n) threshold not scaled (fixed floor on a noisy host)", "n", lambda: g.__setitem__("DEP_K", 0.0), lambda: g.__setitem__("DEP_K", sv_k))
