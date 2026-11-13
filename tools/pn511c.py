@@ -415,7 +415,7 @@ class Reducer:
         eps = tb["eps_tie_ppm"]; fs_state = fsb_state(min(abs(ta["eps_tie_ppm"]), abs(eps)))
         resid = res.get("b"); margin_low = validated and resid is not None and self.block in self.ref and abs(resid - self.ref[self.block]) > MARGIN_S
         # A SPLIT ROW'S SIGMA (Survey's review, 11-13): each half rides on one end prior, so the row's sigma is widened in
-        # quadrature by (that prior's sd) x (time to the nearer tie).  The prior's sd is the host's own: MAD-sd of dq / sqrt(2),
+        # quadrature by (that prior's sd) x (time to ITS OWN tie: tie a before the move, tie b after -- not the nearer one).  The prior's sd is the host's own: MAD-sd of dq / sqrt(2),
         # or NU_DEPART / 2 until DEP_MIN_N pairs are in.  The 3 ns of selftest k2 holds only for the synthetic's ~0.1 ppb priors.
         if split is not None:
             d_ = np.array(self.dq); sd_q = (1.4826 * float(np.median(np.abs(d_ - np.median(d_)))) / np.sqrt(2)) if len(self.dq) >= DEP_MIN_N else NU_DEPART / 2
@@ -424,7 +424,9 @@ class Reducer:
             q = bins == bn; nq = int(q.sum())
             if nq < 20: continue
             sg = float(np.std(zf[q]) / np.sqrt(nq))
-            if split is not None: sg = float(np.hypot(sg, sd_q * min(np.mean(th[q]) + tc.T_REF - t_a, t_b - (np.mean(th[q]) + tc.T_REF))))
+            if split is not None:   # the distance to the row's OWN tie: before the move it rides on tie a's prior, after it on tie b's
+                tm_ = float(np.mean(th[q])) + tc.T_REF
+                sg = float(np.hypot(sg, sd_q * ((tm_ - t_a) if tm_ < split[0] else (t_b - tm_))))
             rows.append({"t_mid_unix": f"{(bn + 0.5) * INTERVAL_S:.1f}", "host": self.host, "station": self.station,
                          # a cell_jump segment keeps its row (the record) but NOT its z: that z is wrong by whole cells
                          "z_ns": "" if jump else f"{np.mean(zf[q]) * 1e9:.3f}", "sigma_ns": "" if jump else f"{sg * 1e9:.3f}", "n_fields": nq, "n_hop_segment": nhop,
@@ -828,9 +830,9 @@ def _cases(base):
                      int(((tk >= s0 - 1.0) & (tk <= s1 + 1.0)).sum()))
         assert bef.size > 300 and aft.size > 300 and out["k2"][2] < 3.0 and out["k2"][3] < 3.0 and out["k2"][4] == 0, out["k2"]
         assert all(r["resolving"] == "0" and r["nu_provisional"] == "1" for r in sp_), "a split row claims to resolve"
-        # each split row's sigma holds at least (prior sd) x (time to the nearer tie); the prior sd is NU_DEPART / 2 here (no history)
+        # each split row's sigma holds at least (prior sd) x (time to its own tie); the prior sd is NU_DEPART / 2 here (no history)
         ta_, tb_ = (r_.T[int(sp_[0][k_])] + tc.T_REF for k_ in ("tie_a_iref", "tie_b_iref"))
-        need = [NU_DEPART / 2 * min(float(r["t_mid_unix"]) - ta_, tb_ - float(r["t_mid_unix"])) * 1e9 for r in sp_]; ss_ = [float(r["sigma_ns"]) for r in sp_]
+        need = [NU_DEPART / 2 * ((float(r["t_mid_unix"]) - ta_) if float(r["t_mid_unix"]) < s0 else (tb_ - float(r["t_mid_unix"]))) * 1e9 for r in sp_]; ss_ = [float(r["sigma_ns"]) for r in sp_]
         pl_ = [float(r["sigma_ns"]) for r in rows if not r["cmd_split"] and r["sigma_ns"]]
         out["k3"] = (float(np.median(pl_)), min(ss_), max(ss_))
         assert all(s_ >= 0.7 * n_ for s_, n_ in zip(ss_, need)) and max(ss_) > 3 * np.median(pl_), (out["k3"], need)
