@@ -162,8 +162,14 @@ def selftest(mutants=True):
     except SystemExit: refused = True
     assert refused, "a gain that reads back but is not in effect was accepted"
     iq, rp = stream_capture(_FX(False), _FU, 30000); assert iq is not None and rp["clean"] and len(iq) == 30000, rp
+    # (i) ladders: two combs (64.000 and 61.066 kHz) plus five lone carriers; the carriers must come back as the rest
+    lone = [112.100115e6, 113.899878e6, 114.549995e6, 116.209317e6, 117.968723e6]
+    fr = [114.596342e6 + 64000.0 * k for k in range(50)] + [110.667580e6 + 61066.0 * k + rng.normal(0, 5) for k in range(30)] + lone
+    lad, rest = find_ladders(fr); out["i"] = [(L["spacing_hz"], L["n"]) for L in lad]
+    assert sorted(round(v) for v in rest) == sorted(round(v) for v in lone) and len(lad) == 2 and {round(L["spacing_hz"] / 10) for L in lad} == {6400, 6107}, (out["i"], rest)
+    d_, S_ = nearest_ladder_line(lad, 114.532342e6 + 100.0); assert abs(d_ - 100.0) < 1.0 and abs(S_ - 64000) < 1, (d_, S_)   # an UNLISTED rung, below the first
     print(f"selftest: (a) f {out['a'][0]:.6f} Hz (truth 0.137), phase sd {out['a'][1]:.5f} rad (predicted {pred:.5f})  "
-          f"(b) f {out['b'][0]:.6f} (truth 0.05)  (c) told 12,345-sample loss: f {out['c'][0]:.6f}, sd {out['c'][1]:.5f}  (d) untold: sd {out['d'][1]:.3f} rad (caught)  (e,f,g) PASS  (h) gain step measured {out['h']:.2f} dB; a gain not in effect is refused")
+          f"(b) f {out['b'][0]:.6f} (truth 0.05)  (c) told 12,345-sample loss: f {out['c'][0]:.6f}, sd {out['c'][1]:.5f}  (d) untold: sd {out['d'][1]:.3f} rad (caught)  (e,f,g,i) PASS  (h) gain step measured {out['h']:.2f} dB; a gain not in effect is refused")
     if mutants:
         g = globals(); g["CARRY_PHASE"] = False
         try:
@@ -207,6 +213,36 @@ def fill_block(recv, buf, st, rate):
         got += n                                                                # timestamped recv reports a false gap of exactly n (the lead)
     n0 = st["n_abs"]; st["n_abs"] += len(buf)
     return n0, gap
+
+
+def find_ladders(freqs_hz, tol_hz=40.0, min_n=6, max_ladders=4):
+    """Group lines that sit on an equal-spacing ladder (a comb from some source), so real carriers are not pushed out of a
+    scan's list.  Returns (ladders, rest): each ladder is dict(spacing_hz, first_hz, last_hz, n, residue_hz, members)."""
+    f = np.array(sorted(freqs_hz), float); used = np.zeros(len(f), bool); ladders = []
+    for _ in range(max_ladders):
+        g = f[~used]
+        if len(g) < min_n: break
+        d = np.diff(g); d = d[(d > 5e3) & (d < 500e3)]
+        if len(d) < min_n - 1: break
+        q = np.round(d / 20.0) * 20.0; vals, cnt = np.unique(q, return_counts=True); S0 = vals[np.argmax(cnt)]
+        if cnt.max() < min_n - 1: break
+        S = float(np.median(d[np.abs(d - S0) <= 40.0])); r = g % S; best = None
+        for r0 in r:                                                             # the residue most lines share
+            m = np.abs((r - r0 + S / 2) % S - S / 2) <= tol_hz
+            if best is None or m.sum() > best.sum(): best = m
+        if best.sum() < min_n: break
+        mem = g[best]; idx = np.flatnonzero(~used)[best]; used[idx] = True
+        ladders.append(dict(spacing_hz=round(S, 1), first_hz=float(mem.min()), last_hz=float(mem.max()), n=int(len(mem)),
+                            residue_hz=round(float(np.median(mem % S)), 1), members=[float(v) for v in mem]))
+    return ladders, [float(v) for v in f[~used]]
+
+
+def nearest_ladder_line(ladders, f_hz):
+    """Distance (Hz) from f_hz to the nearest line of any ladder, EXTENDED beyond the lines actually listed."""
+    out = []
+    for L in ladders:
+        S = L["spacing_hz"]; d = (f_hz - L["first_hz"] + S / 2) % S - S / 2; out.append((abs(d), S))
+    return min(out) if out else (None, None)
 
 
 def check_outdir(d):
@@ -360,8 +396,8 @@ def scan(a):
     n = len(iq); w = np.hanning(n).astype(np.float32); X = np.abs(np.fft.fftshift(np.fft.fft(iq * w))) ** 2
     f = np.fft.fftshift(np.fft.fftfreq(n, 1 / rate)) + c["freq_hz"]; med = np.median(X); db = 10 * np.log10(X / med); df = rate / n
     lines = []; idx = np.argsort(X)[::-1]; taken = np.zeros(n, bool)
-    for k in idx[:20000]:
-        if db[k] < 15 or len(lines) >= 60: break
+    for k in idx[:200000]:
+        if db[k] < 15 or len(lines) >= 600: break
         if taken[k]: continue
         lo, hi = max(0, k - int(25e3 / df)), min(n, k + int(25e3 / df)); taken[lo:hi] = True
         sb = []
@@ -369,12 +405,16 @@ def scan(a):
             j = k + sgn * int(round(9960 / df)); m = slice(max(0, j - int(600 / df)), min(n, j + int(600 / df)))
             sb.append(float(db[m].max()) if m.stop > m.start else None)
         lines.append(dict(mhz=round(float(f[k]) / 1e6, 6), db=round(float(db[k]), 1), sb_minus_9960_db=sb[0], sb_plus_9960_db=sb[1]))
-    a_ = np.abs(iq.view(np.float32))
-    out = dict(tool="x310track.py scan", utc_set=utc0, conditions=c, gain_verified=gv, sensors=s, report=rep,
+    a_ = np.abs(iq.view(np.float32)); ladders, rest = find_ladders([r["mhz"] * 1e6 for r in lines]); restset = {round(v) for v in rest}
+    for r in lines: r["ladder"] = round(r["mhz"] * 1e6) not in restset
+    iqp = os.path.join(a["out"], f"x310scan_{utc0}_{c['freq_hz']/1e6:.1f}MHz.c64"); iq.tofile(iqp)      # kept so a line can be re-examined
+    out = dict(tool="x310track.py scan", iq_file=os.path.basename(iqp), ladders=[{k: v for k, v in L.items() if k != "members"} for L in ladders], utc_set=utc0, conditions=c, gain_verified=gv, sensors=s, report=rep,
                adc_peak=float(a_.max()), bin_hz=df, lines=sorted(lines, key=lambda r: r["mhz"]), pins=pins())
     p = os.path.join(a["out"], f"x310scan_{utc0}_{c['freq_hz']/1e6:.1f}MHz.json"); json.dump(out, open(p, "w"), indent=1)
-    print(f"scan {p}: clean {rep['clean']} ADC peak {out['adc_peak']:.4f}; {len(lines)} lines >= 15 dB")
-    for r in out["lines"]: print(f"   {r['mhz']:.6f} MHz  {r['db']:5.1f} dB   +-9960 Hz sidebands {r['sb_minus_9960_db']:.1f} / {r['sb_plus_9960_db']:.1f} dB")
+    print(f"scan {p}: clean {rep['clean']} ADC peak {out['adc_peak']:.4f}; {len(lines)} lines >= 15 dB, {sum(not r['ladder'] for r in lines)} not on a ladder")
+    for L in out["ladders"]: print(f"   LADDER {L['n']} lines every {L['spacing_hz']:.1f} Hz from {L['first_hz']/1e6:.6f} to {L['last_hz']/1e6:.6f} MHz (residue {L['residue_hz']:.1f} Hz)")
+    for r in out["lines"]:
+        if not r["ladder"]: print(f"   {r['mhz']:.6f} MHz  {r['db']:5.1f} dB   +-9960 Hz sidebands {r['sb_minus_9960_db']:.1f} / {r['sb_plus_9960_db']:.1f} dB")
     return 0 if rep["clean"] else 1
 
 
