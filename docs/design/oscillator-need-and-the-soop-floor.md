@@ -13,7 +13,9 @@ Marks: **[M]** measured, **[D]** derived, **[A]** assumed.
 - **The framing is fair, with one refinement.** The floor that matters is the **common-view** floor: what is left of the
   SoOP phase after the network removes the transmitter's own clock (SigNetCorr). It is not the stability of the raw
   signal at one site.
-- **Measured today [M]:** that floor is **15–17 ns TDEV** from 2 to 16 minutes. Over 1–2 h, from older data, it is
+- **Measured today [M]:** that floor is **15–17 ns TDEV** from 4 to 16 minutes, and 18 ns at 2 minutes (⚠ corrected 2026-11-13, Survey: this said
+  "from 2 to 16 minutes", against this page's own table below; a re-run from the hosts' logs reproduced the table, with 266
+  sessions against the 267 stated). Over 1–2 h, from older data, it is
   **25–30 ns**. This is for three ATSC 1.0 PN511 arms at a 30 s cadence.
 - **Where more oscillator stops helping [D]:** the knee is at **σ_y ≈ 1e-10 over 30–60 s**.
   - Above the knee, the clock's error is the oscillator's walk between observations, about σ_y × 30 s.
