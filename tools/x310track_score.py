@@ -38,7 +38,7 @@ RULES   (all fixed here; none is tuned on data)
             person against FAA data, not here.
          VOR-LIKE iff a and b.  "The station" may be named only if also IDENTIFIED.
 OUTPUT  STEM_<name>_score.json and a printed summary.
-usage: x310track_score.py STEM NAME [--vor]      |      x310track_score.py --selftest"""
+usage: x310track_score.py STEM NAME [--vor] [--skip-fades]      |      x310track_score.py --selftest"""
 import sys, json, os, hashlib
 if "-h" in sys.argv or "--help" in sys.argv or len(sys.argv) < 2: print(__doc__); sys.exit(0)
 import numpy as np
@@ -72,7 +72,7 @@ def stability(x_s):
     out = []
     for tau in TAUS:
         m = int(round(tau * FS10)); terms = len(x_s) - 2 * m
-        if terms < 1: continue
+        if terms < 1 or len(x_s) < 3 * m + 2: continue                             # TDEV needs 3m + 1 points
         (_, ad, _, _) = allantools.oadev(x_s, rate=FS10, data_type="phase", taus=[tau]); (_, td, _, _) = allantools.tdev(x_s, rate=FS10, data_type="phase", taus=[tau])
         if len(ad) == 0 or len(td) == 0: continue
         out.append(dict(tau_s=tau, adev=float(ad[0]), tdev_s=float(td[0]), terms=int(terms), bound=bool(terms < MIN_TERMS)))
@@ -191,6 +191,32 @@ def vor_checks(z4k, fs4k, f0, phR, R, subs=None):
                 vor_like_basis=("30 Hz AM and the 9960 Hz subcarrier" if sub["tested"] else "30 Hz AM only; subcarrier NOT TESTED in this track"), ident=idt)
 
 
+def fade_runs(z, fs, f0, min_run_s=30.0, guard_s=1.0, R=100.0, lim=1.5):
+    """AMENDMENT 2 (POST HOC: written after the 30-minute track of 114.55 MHz was seen to be valid but unscorable, its phase
+    flipping in a few short bursts of fading).  Cut the record at every R-Hz phase step over lim, drop guard_s either side,
+    keep runs of at least min_run_s.  -> list of (i0, i1) in R-Hz samples, the R-Hz complex series, and the unwrapped phase
+    (NaN outside the runs)."""
+    y = z * np.exp(-2j * np.pi * f0 * np.arange(len(z)) / fs); D = int(round(fs / R)); v = y[: len(y) // D * D].reshape(-1, D).mean(axis=1)
+    bad = np.zeros(len(v), bool); k = np.flatnonzero(np.abs(np.angle(v[1:] * np.conj(v[:-1]))) > lim) + 1; g = int(guard_s * R)
+    for i in k: bad[max(0, i - g): i + g] = True
+    d = np.diff(np.r_[1, bad.astype(int), 1]); st, en = np.flatnonzero(d == -1), np.flatnonzero(d == 1)
+    runs = [(int(a_), int(b_)) for a_, b_ in zip(st, en) if (b_ - a_) / R >= min_run_s]; ph = np.full(len(v), np.nan)
+    for a_, b_ in runs: ph[a_:b_] = np.unwrap(np.angle(v[a_:b_]))
+    return runs, v, ph, int(len(k))
+
+
+def stability_runs(runs, ph, R, fc):
+    """Overlapping ADEV and TDEV pooled over the runs: each run is scored alone at 10 Hz, and the variances are averaged
+    with the number of terms as weight.  A tau is reported only from runs at least 4 tau long."""
+    k = int(round(R / FS10)); acc = {}
+    for a_, b_ in runs:
+        x = ph[a_:b_]; x = x[: len(x) // k * k].reshape(-1, k).mean(axis=1) / (2 * np.pi * fc)
+        for r in stability(x):
+            if len(x) / FS10 < 4 * r["tau_s"]: continue
+            c = acc.setdefault(r["tau_s"], [0.0, 0.0, 0, 0]); c[0] += r["adev"] ** 2 * r["terms"]; c[1] += r["tdev_s"] ** 2 * r["terms"]; c[2] += r["terms"]; c[3] += 1
+    return [dict(tau_s=t, adev=float(np.sqrt(c[0] / c[2])), tdev_s=float(np.sqrt(c[1] / c[2])), terms=int(c[2]), runs=int(c[3]), bound=bool(c[2] < MIN_TERMS)) for t, c in sorted(acc.items())]
+
+
 def score(stem, name, vor):
     side = json.load(open(stem + ".json")); secs = [json.loads(l) for l in open(stem + "_seconds.jsonl")]
     fs = side["out_rate_hz"]; fc_car = side["carriers_hz"][name]; z = np.fromfile(f"{stem}_{name}_4k.c64", np.complex64)
@@ -211,6 +237,18 @@ def score(stem, name, vor):
                    stability=stability(ph / (2 * np.pi * fc_car)))
     except ValueError as e:
         out.update(phase_error=str(e), stability=[])
+        if "--skip-fades" in sys.argv:
+            f0 = coarse_freq(z, fs); runs, v100, ph100, nflip = fade_runs(z, fs, f0); used = sum(b_ - a_ for a_, b_ in runs) / 100.0
+            sl = [np.polyfit(np.arange(b_ - a_) / 100.0, ph100[a_:b_], 1)[0] / (2 * np.pi) for a_, b_ in runs]; wts = [b_ - a_ for a_, b_ in runs]
+            off = f0 + float(np.average(sl, weights=wts)) if runs else None
+            out["skip_fades"] = dict(POST_HOC="AMENDMENT 2, written after this track was seen; label any number from it as amended", flips=nflip, runs=len(runs),
+                                     seconds_used=round(used, 1), fraction_used=round(used / (len(z) / fs), 4), offset_hz=(round(off, 4) if off is not None else None),
+                                     offset_ppb=(round(off / fc_car * 1e9, 3) if off is not None else None),
+                                     run_offsets_hz_min_max=[round(f0 + min(sl), 3), round(f0 + max(sl), 3)] if runs else None,
+                                     stability=stability_runs(runs, ph100, 100.0, fc_car))
+            if vor and runs:
+                a_, b_ = max(runs, key=lambda r: r[1] - r[0]); seg = z[a_ * 40: b_ * 40]                # the longest run, scored as its own record
+                f0r, _, _, _, Rr, phRr = phase_series(seg, fs, lvl); out["skip_fades"]["vor_longest_run"] = dict(seconds=(b_ - a_) / 100.0, **vor_checks(seg, fs, f0r, phRr, Rr))
     if vor and phR is not None:
         subs = {k: np.fromfile(f"{stem}_{k}_4k.c64", np.complex64)[n_out[0]:] for k in (name + "_subhi", name + "_sublo") if k in side["carriers_hz"]}
         out["vor"] = vor_checks(z, fs, f0, phR, R, subs or None)
@@ -219,6 +257,11 @@ def score(stem, name, vor):
     print(f"{out['stem']} {name}: VALID {out['valid']} {checks}  level {out['level_db_1hz']} dB/1 Hz  ADC peak {pk:.4f}")
     if "offset_hz" in out: print(f"   offset {out['offset_hz']:+.3f} Hz ({out['offset_ppb']:+.2f} ppb) from {fc_car/1e6:.6f} MHz; unwrapped at {out['unwrap_rate_hz']:.0f} Hz, max step {out['max_phase_step_rad']} rad")
     else: print("   PHASE NOT SCORED:", out["phase_error"])
+    if "skip_fades" in out:
+        k_ = out["skip_fades"]; print(f"   SKIPPING FADES (post hoc): {k_['flips']} flips, {k_['runs']} runs >= 30 s, {k_['seconds_used']} s used ({k_['fraction_used']*100:.1f} %); offset {k_['offset_hz']} Hz ({k_['offset_ppb']} ppb), per-run {k_['run_offsets_hz_min_max']}")
+        for r in k_["stability"]: print(f"      tau {r['tau_s']:>5} s  TDEV {r['tdev_s']*1e9:10.4f} ns  ADEV {r['adev']:.3e}  terms {r['terms']} in {r['runs']} runs{'  (BOUND)' if r['bound'] else ''}")
+        if "vor_longest_run" in k_:
+            v = k_["vor_longest_run"]; i_ = v["ident"]; print(f"      longest run {v['seconds']:.0f} s: 30 Hz AM {v['am_30hz_db']} dB; VOR-like {v['vor_like']} ({v['vor_like_basis']}); identifier identified {i_['identified']} " + (f"letters {i_.get('letters')!r} period {i_.get('period_s')} s marks {i_.get('contrast_sd')} sd fold {i_.get('fold_sd')} sd" if i_.get("found") else str(i_.get("reason"))))
     for r in out["stability"]: print(f"   tau {r['tau_s']:>5} s  TDEV {r['tdev_s']*1e9:10.4f} ns  ADEV {r['adev']:.3e}  terms {r['terms']}{'  (BOUND: < 10 terms)' if r['bound'] else ''}")
     if vor and "ident" in out["vor"]:
         v = out["vor"]; i_ = v["ident"]
@@ -272,9 +315,17 @@ def selftest():
     sub_on = (0.15 * np.exp(1j * 16 * np.sin(2 * np.pi * 30 * t2[: int(fs * 120)])) + nz * (rng.standard_normal(int(fs * 120)) + 1j * rng.standard_normal(int(fs * 120)))).astype(np.complex64)
     sub_off = (nz * (rng.standard_normal(int(fs * 120)) + 1j * rng.standard_normal(int(fs * 120)))).astype(np.complex64)
     assert band_excess_db(sub_on, fs) >= 0.5 and abs(band_excess_db(sub_off, fs)) < 0.2, (band_excess_db(sub_on, fs), band_excess_db(sub_off, fs))
+    # (g) AMENDMENT 2: white phase noise with three pi flips: the frozen rule refuses; skipping the fades gives the clean TDEV
+    zc = np.exp(1j * (2 * np.pi * 0.7 * t + 0.05 * rng.standard_normal(n))).astype(np.complex64); zf = zc.copy()
+    for tf_ in (90.0, 91.3, 250.0): zf[int(tf_ * fs):] *= -1
+    try: phase_series(zf, fs, 40.0); ok = False
+    except ValueError: ok = True
+    runs, v100, ph100, nf = fade_runs(zf, fs, coarse_freq(zf, fs)); sr = {r["tau_s"]: r["tdev_s"] for r in stability_runs(runs, ph100, 100.0, fcar)}
+    _, _, phc, _, _, _ = phase_series(zc, fs, 40.0); sc_ = {r["tau_s"]: r["tdev_s"] for r in stability(phc / (2 * np.pi * fcar))}
+    assert ok and nf == 3 and len(runs) == 3 and all(0.8 < sr[k_] / sc_[k_] < 1.25 for k_ in (0.1, 1, 10)), (ok, nf, runs, sr, sc_)
     print(f"selftest: (a) offset {off:.5f} Hz (truth 3.21), TDEV(0.1 s)/expected {t01 / want:.3f}, TDEV(10)/TDEV(0.1) {t10 / t01:.3f}  (b) random-walk FM does not average down  "
           f"(c) noise refused  (c2) a 2 rad 0.51 Hz swing: refused at 10 Hz, tracked at 100 Hz  (d) synthetic VOR at {lv:.1f} dB: 30 Hz AM {v['am_30hz_db']} dB, "
-          f"identifier {v['ident']['letters']} (period {v['ident']['period_s']} s, mark height {v['ident']['contrast_sd']} sd)  (e) bare carrier: {v0['ident'].get('reason', v0['ident'])}  (f) subcarrier excess on/off   PASS")
+          f"identifier {v['ident']['letters']} (period {v['ident']['period_s']} s, mark height {v['ident']['contrast_sd']} sd)  (e) bare carrier: {v0['ident'].get('reason', v0['ident'])}  (f) subcarrier excess on/off  (g) three pi flips: refused whole, scored in runs   PASS")
 
 
 if __name__ == "__main__":
