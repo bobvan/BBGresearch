@@ -8,10 +8,12 @@ WHAT IT DOES
          index and exact rational arithmetic on the offset, so no step at block edges), then averaged by DEC (250) to 4 kS/s
          and appended to OUTDIR/<stem>_<name>_4k.c64.  4 kS/s keeps the carrier's phase and enough audio to read a VOR's
          1020 Hz Morse identifier.  The first 2 s are also kept at full rate (<stem>_full2s.c64) as the raw sample.
-  scan   One 2 s capture at SCAN_RATE (12.5 MS/s) and a list of the lines >= 15 dB over the median, each with the level of
+  scan   One 2 s capture at --rate (default 5 MS/s) and a list of the lines >= 15 dB over the median, each with the level of
          its +-9960 Hz sidebands (a VOR's signature).  Writes a JSON only.  For finding VOR candidates in 108-118 MHz.
 
 GUARDS (CLAUDE.md RULE 2 and the X310 rows)
+  - Gain: set with x310cap's own setter, then PROVED from the data (the rms must step 6 dB between gain - 6 and gain);
+    a request that did not take, or a compressed front end, refuses.  The BasicRX has no gain and refuses --gain.
   - Reference: clock AND time source are set to external and READ BACK by x310cap.X310 (it refuses otherwise); device time is
     set from the PPS to UTC (rf12cap's method) and checked; ref_locked and lo_locked are recorded at start and end.
   - Loss: any overflow, any driver error, or a gap in the receiver's own timestamps marks the track NOT clean.  A gap's lost
@@ -34,7 +36,7 @@ NOT DONE HERE: a clip check tuned to DC (a low-frequency overload upstream of th
 
 usage: x310track.py track OUTDIR --sub WBX|Basic [--ant TX/RX|RX2] --fc HZ --carrier NAME=HZ [--carrier ...]
                     --secs S [--gain DB] [--rate HZ] [--note TEXT]
-       x310track.py scan  OUTDIR --sub WBX [--ant TX/RX] --fc HZ [--gain DB]
+       x310track.py scan  OUTDIR --sub WBX [--ant TX/RX] --fc HZ [--gain DB] [--rate HZ]
        x310track.py --selftest
        USRP_LOCK_HELD=1 skips taking the usrp lock when the caller already holds it."""
 import sys, os, json, time, hashlib, contextlib
@@ -42,7 +44,7 @@ from fractions import Fraction
 if "-h" in sys.argv or "--help" in sys.argv or len(sys.argv) < 2: print(__doc__); sys.exit(0)
 import numpy as np
 
-DEC, BLOCK_S, FULL_KEEP_S, MAX_RATE, SCAN_RATE = 250, 1.0, 2, 12.5e6, 12.5e6
+DEC, BLOCK_S, FULL_KEEP_S, MAX_RATE, SCAN_RATE = 250, 1.0, 2, 12.5e6, 5e6
 CARRY_PHASE = True                    # selftest mutant: False resets the oscillator each block (must FAIL the selftest)
 
 
@@ -130,8 +132,37 @@ def selftest(mutants=True):
     assert not st2["rep"]["gaps"], ("an untimestamped recv faked a gap", st2["rep"]["gaps"])
     assert all(ok for _, _, ok in seen) and [g_ for _, g_, _ in seen] == [False, False, True, False, False] and seen[2][0] == 52777, seen
     assert abs(st["rep"]["lost_samples"] - 7777) < 1e-6 and len(st["rep"]["gaps"]) == 1, st["rep"]
+    # (h) the gain proof and the streaming capture, against a fake X310: a gain that takes passes; one that reads back
+    #     correctly but is NOT in effect (the X310 trap) refuses.
+    class _TS:
+        def __init__(s, i, r): s.i, s.r = i, r
+        def get_full_secs(s): return 5000 + int(s.i // s.r)
+        def get_frac_secs(s): return (s.i % s.r) / s.r
+    class _MD: error_code = "RXMetadataErrorCode.none"; has_time_spec = True; time_spec = None
+    class _FU:
+        class types:
+            class StreamMode: start_cont = "start"; stop_cont = "stop"
+            class StreamCMD:
+                def __init__(s, mode): s.mode = mode; s.stream_now = False
+    class _FX:
+        def __init__(s, stuck): s.rate = 1e5; s.gain_max = 37.5; s.gain = 37.5; s.eff = 37.5; s.stuck = stuck; s.on = False; s.i = 0; s._md = _MD(); s.rx = s; s.u = s; s.ch = 0
+        def set_ifgr(s, red):
+            s.gain = s.gain_max - red
+            if not s.stuck: s.eff = s.gain
+        def get_rx_gain(s, ch): return s.gain
+        def issue_stream_cmd(s, cmd): s.on = cmd.mode == "start"
+        def recv(s, view, md, to):
+            if not s.on: return 0
+            n = min(len(view), 4096); view[:n] = (10 ** (s.eff / 20) * 1e-3 * (rng.standard_normal(n) + 1j * rng.standard_normal(n))).astype(np.complex64)
+            md.time_spec = _TS(s.i, s.rate); s.i += n; return n
+    gv = verify_gain(_FX(False), _FU, 25.0); out["h"] = gv["measured_step_db"]
+    assert abs(gv["measured_step_db"] - 6.0) < 0.5 and gv["readback_db"] == 25.0, gv
+    try: verify_gain(_FX(True), _FU, 25.0); refused = False
+    except SystemExit: refused = True
+    assert refused, "a gain that reads back but is not in effect was accepted"
+    iq, rp = stream_capture(_FX(False), _FU, 30000); assert iq is not None and rp["clean"] and len(iq) == 30000, rp
     print(f"selftest: (a) f {out['a'][0]:.6f} Hz (truth 0.137), phase sd {out['a'][1]:.5f} rad (predicted {pred:.5f})  "
-          f"(b) f {out['b'][0]:.6f} (truth 0.05)  (c) told 12,345-sample loss: f {out['c'][0]:.6f}, sd {out['c'][1]:.5f}  (d) untold: sd {out['d'][1]:.3f} rad (caught)  (e,f,g) PASS")
+          f"(b) f {out['b'][0]:.6f} (truth 0.05)  (c) told 12,345-sample loss: f {out['c'][0]:.6f}, sd {out['c'][1]:.5f}  (d) untold: sd {out['d'][1]:.3f} rad (caught)  (e,f,g) PASS  (h) gain step measured {out['h']:.2f} dB; a gain not in effect is refused")
     if mutants:
         g = globals(); g["CARRY_PHASE"] = False
         try:
@@ -215,17 +246,64 @@ def open_radio(a, rate):
     x = X310(rate=rate, freq=a["fc"], subdev_match=a["sub"], antenna=a.get("ant"))
     c = x.conditions()
     if c.get("clock_source") != "external" or c.get("time_source") != "external": raise SystemExit(f"refusing: reference not external: {c}")
-    if a.get("gain") is not None:
-        x.u.set_rx_gain(float(a["gain"]), x.ch); time.sleep(0.2)
     utc0 = set_time_utc(x.u, uhd)
-    return x, uhd, utc0
+    gv = None
+    if a.get("gain") is not None:
+        if "Basic" in x.subdev: raise SystemExit("refusing: the BasicRX has no gain element; drop --gain")
+        gv = verify_gain(x, uhd, float(a["gain"]))
+    return x, uhd, utc0, gv
+
+
+GAIN_STEP_DB, GAIN_TOL_DB = 6.0, 1.5
+
+
+def stream_capture(x, uhd, nsamp):
+    """nsamp contiguous samples by the SAME path the tracks use (start_cont, recv into a large view, loss from timestamps).
+    x310cap's own capture() receives packet by packet in Python and lost 28,273 samples at 12.5 MS/s (scan A, 2026-11-13)."""
+    buf = np.empty(int(nsamp), np.complex64); rep = dict(overflows=0, errors=[], gaps=[], lost_samples=0.0, t0_full=None, t0_frac=None)
+    st = dict(n_abs=0, prev=None, rep=rep); md = x._md
+
+    def recv(view):
+        n = x.rx.recv(view[: 1 << 20], md, 3.0); ec = str(md.error_code).split(".")[-1].upper()
+        return n, ec, ((md.time_spec.get_full_secs(), md.time_spec.get_frac_secs()) if md.has_time_spec else None)
+    cmd = uhd.types.StreamCMD(uhd.types.StreamMode.start_cont); cmd.stream_now = True; x.rx.issue_stream_cmd(cmd)
+    try: r_ = fill_block(recv, buf, st, x.rate)
+    finally: x.rx.issue_stream_cmd(uhd.types.StreamCMD(uhd.types.StreamMode.stop_cont)); drain(x, md)
+    rep["clean"] = bool(r_ is not None and not r_[1] and not rep["errors"] and rep["overflows"] == 0)
+    return (buf if r_ is not None else None), rep
+
+
+def drain(x, md):
+    """After stop_cont, read out whatever is still queued so the next stream starts empty."""
+    junk = np.empty(1 << 16, np.complex64); t = time.time() + 1.0
+    while time.time() < t:
+        if x.rx.recv(junk, md, 0.1) <= 0: break
+
+
+def verify_gain(x, uhd, gain_db):
+    """SET the gain with the class's own setter and PROVE it from the data (CLAUDE.md, X310 row: get_rx_gain can confirm a value
+    that is not in effect; scan A recorded 37.5 dB against a request of 25).  The rms at gain - 6 dB and at gain must differ by
+    6 dB within 1.5; anything else (not applied, or a compressed front end) refuses."""
+    rms = {}
+    for g in (gain_db - GAIN_STEP_DB, gain_db):
+        x.set_ifgr(x.gain_max - g); time.sleep(0.3)
+        stream_capture(x, uhd, int(0.1 * x.rate))                                # discard the first capture after a gain change
+        iq, rep = stream_capture(x, uhd, int(0.3 * x.rate))
+        if iq is None: raise SystemExit(f"refusing: gain check capture failed: {rep}")
+        rms[g] = float(np.sqrt(np.mean(np.abs(iq) ** 2)))
+    step = 20 * np.log10(rms[gain_db] / rms[gain_db - GAIN_STEP_DB]); rb = float(x.u.get_rx_gain(x.ch))
+    out = dict(requested_db=gain_db, readback_db=rb, class_gain_db=x.gain, rms_low=rms[gain_db - GAIN_STEP_DB], rms=rms[gain_db],
+               measured_step_db=round(float(step), 2), expected_step_db=GAIN_STEP_DB)
+    if abs(step - GAIN_STEP_DB) > GAIN_TOL_DB or abs(rb - gain_db) > 0.6:
+        raise SystemExit(f"refusing: gain not verified from the data: {out}")
+    return out
 
 
 def track(a):
     check_outdir(a["out"]); os.makedirs(a["out"], exist_ok=True)
     rate = float(a.get("rate", 1e6))
     if rate > MAX_RATE: raise SystemExit("refusing: rate above 12.5 MS/s (MadHat's NIC limit)")
-    x, uhd, utc0 = open_radio(a, rate); rate = x.rate
+    x, uhd, utc0, gv = open_radio(a, rate); rate = x.rate
     c = x.conditions(); fc = c["freq_hz"]; gain_rb = float(x.u.get_rx_gain(x.ch))
     stem = os.path.join(a["out"], f"x310track_{utc0}"); red = {n: Reducer(f - fc, rate) for n, f in a["carriers"].items()}
     fh = {n: open(f"{stem}_{n}_4k.c64", "wb") for n in red}; full = open(f"{stem}_full{FULL_KEEP_S}s.c64", "wb"); log = open(f"{stem}_seconds.jsonl", "w")
@@ -261,7 +339,7 @@ def track(a):
                 x310cap_path=x310cap.__file__, x310cap_sha256=hashlib.sha256(open(x310cap.__file__, "rb").read()).hexdigest(),
                 mirrors_hz={n: 2 * fc - f for n, f in a["carriers"].items()}, utc_set=utc0, conditions=c,
                 fc_requested_hz=a["fc"], fc_realised_hz=fc, carriers_hz=a["carriers"], offsets_hz={n: f - fc for n, f in a["carriers"].items()},
-                rate_hz=rate, dec=DEC, out_rate_hz=rate / DEC, block_s=BLOCK_S, gain_requested_db=a.get("gain"), gain_readback_db=gain_rb,
+                rate_hz=rate, dec=DEC, out_rate_hz=rate / DEC, block_s=BLOCK_S, gain_requested_db=a.get("gain"), gain_readback_db=gain_rb, gain_verified=gv,
                 sensors_start=s0, sensors_end=s1, pins=pins(), secs_requested=a["secs"], report=rep, note=a.get("note", ""),
                 t0="t0_full + t0_frac is the device (UTC, PPS-set) time of sample 0; kept as two numbers on purpose")
     json.dump(side, open(stem + ".json", "w"), indent=1)
@@ -273,8 +351,10 @@ def track(a):
 
 def scan(a):
     check_outdir(a["out"]); os.makedirs(a["out"], exist_ok=True)
-    x, uhd, utc0 = open_radio(a, SCAN_RATE); c = x.conditions(); rate = x.rate
-    x.capture(int(0.5 * rate)); iq, rep = x.capture(int(2 * rate)); s = sensors(x); x.close()
+    rate = float(a.get("rate", SCAN_RATE))
+    if rate > MAX_RATE: raise SystemExit("refusing: rate above 12.5 MS/s (MadHat's NIC limit)")
+    x, uhd, utc0, gv = open_radio(a, rate); c = x.conditions(); rate = x.rate
+    stream_capture(x, uhd, int(0.2 * rate)); iq, rep = stream_capture(x, uhd, int(2 * rate)); s = sensors(x); x.close()
     if iq is None: raise SystemExit(f"scan incomplete: {rep}")
     n = len(iq); w = np.hanning(n).astype(np.float32); X = np.abs(np.fft.fftshift(np.fft.fft(iq * w))) ** 2
     f = np.fft.fftshift(np.fft.fftfreq(n, 1 / rate)) + c["freq_hz"]; med = np.median(X); db = 10 * np.log10(X / med); df = rate / n
@@ -289,12 +369,12 @@ def scan(a):
             sb.append(float(db[m].max()) if m.stop > m.start else None)
         lines.append(dict(mhz=round(float(f[k]) / 1e6, 6), db=round(float(db[k]), 1), sb_minus_9960_db=sb[0], sb_plus_9960_db=sb[1]))
     a_ = np.abs(iq.view(np.float32))
-    out = dict(tool="x310track.py scan", utc_set=utc0, conditions=c, sensors=s, report={k: v for k, v in rep.items() if k != "timestamp_gaps"},
+    out = dict(tool="x310track.py scan", utc_set=utc0, conditions=c, gain_verified=gv, sensors=s, report=rep,
                adc_peak=float(a_.max()), bin_hz=df, lines=sorted(lines, key=lambda r: r["mhz"]), pins=pins())
     p = os.path.join(a["out"], f"x310scan_{utc0}_{c['freq_hz']/1e6:.1f}MHz.json"); json.dump(out, open(p, "w"), indent=1)
     print(f"scan {p}: clean {rep['clean']} ADC peak {out['adc_peak']:.4f}; {len(lines)} lines >= 15 dB")
     for r in out["lines"]: print(f"   {r['mhz']:.6f} MHz  {r['db']:5.1f} dB   +-9960 Hz sidebands {r['sb_minus_9960_db']:.1f} / {r['sb_plus_9960_db']:.1f} dB")
-    return 0
+    return 0 if rep["clean"] else 1
 
 
 def main():
