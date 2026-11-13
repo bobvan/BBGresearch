@@ -1,0 +1,305 @@
+#!/usr/bin/env python3
+"""x310track -- continuous single-carrier phase tracks on the X310 against its external (GNSS) reference (Survey, 2026-11-13).
+Plan: docs/papers/survey/x310-single-station-stability-plan.md.  Derived from x310_pilot_cap.py / rf12cap.py; uses x310cap.X310.
+
+WHAT IT DOES
+  track  One continuous stream (start_cont) at RATE (default 1 MS/s) for SECS.  Each second of samples is mixed, per carrier,
+         to DC with a numerically controlled oscillator whose phase is carried EXACTLY from block to block (an integer sample
+         index and exact rational arithmetic on the offset, so no step at block edges), then averaged by DEC (250) to 4 kS/s
+         and appended to OUTDIR/<stem>_<name>_4k.c64.  4 kS/s keeps the carrier's phase and enough audio to read a VOR's
+         1020 Hz Morse identifier.  The first 2 s are also kept at full rate (<stem>_full2s.c64) as the raw sample.
+  scan   One 2 s capture at SCAN_RATE (12.5 MS/s) and a list of the lines >= 15 dB over the median, each with the level of
+         its +-9960 Hz sidebands (a VOR's signature).  Writes a JSON only.  For finding VOR candidates in 108-118 MHz.
+
+GUARDS (CLAUDE.md RULE 2 and the X310 rows)
+  - Reference: clock AND time source are set to external and READ BACK by x310cap.X310 (it refuses otherwise); device time is
+    set from the PPS to UTC (rf12cap's method) and checked; ref_locked and lo_locked are recorded at start and end.
+  - Loss: any overflow, any driver error, or a gap in the receiver's own timestamps marks the track NOT clean.  A gap's lost
+    samples advance the sample index, so the oscillator stays right, and the gap is recorded.
+  - Operating point INSIDE the output: tune requested and realised, port, gain requested and read back, rate, per-second
+    ADC peak and the fraction of samples at >= 0.98 full scale, the host's PHC pin state, this file's sha256.
+  - Output goes to RAM (/dev/shm) only: this tool refuses an OUTDIR outside /dev/shm (the SD write budget).
+  - --help and --selftest import no hardware library and touch nothing.
+  - Never touches the network link.  RATE is refused above 12.5 MS/s (MadHat's NIC limit).
+NOT DONE HERE: a clip check tuned to DC (a low-frequency overload upstream of the DDC is invisible at an offset tune); the
+  per-second full-scale fraction is at THIS tune only.  The BasicRX path has no gain element; the WBX is run well below
+  full scale (ADC peak a few percent in the 2026-11-13 chain check).
+
+usage: x310track.py track OUTDIR --sub WBX|Basic [--ant TX/RX|RX2] --fc HZ --carrier NAME=HZ [--carrier ...]
+                    --secs S [--gain DB] [--rate HZ] [--note TEXT]
+       x310track.py scan  OUTDIR --sub WBX [--ant TX/RX] --fc HZ [--gain DB]
+       x310track.py --selftest
+       USRP_LOCK_HELD=1 skips taking the usrp lock when the caller already holds it."""
+import sys, os, json, time, hashlib, contextlib
+from fractions import Fraction
+if "-h" in sys.argv or "--help" in sys.argv or len(sys.argv) < 2: print(__doc__); sys.exit(0)
+import numpy as np
+
+DEC, BLOCK_S, FULL_KEEP_S, MAX_RATE, SCAN_RATE = 250, 1.0, 2, 12.5e6, 12.5e6
+CARRY_PHASE = True                    # selftest mutant: False resets the oscillator each block (must FAIL the selftest)
+
+
+class Reducer:
+    """Mix one carrier to DC and decimate, block after block, with the oscillator phase carried exactly.
+    n0 is the absolute sample index of the block's first sample (it advances by lost samples too)."""
+    def __init__(self, f_off_hz, rate_hz):
+        self.r = Fraction(f_off_hz).limit_denominator(10 ** 6) / Fraction(rate_hz).limit_denominator(10 ** 6)   # cycles per sample
+        self.rf = float(self.r); self.tail = np.zeros(0, np.complex64)
+
+    def block(self, x, n0):
+        ph0 = float((self.r * n0) % 1) if CARRY_PHASE else 0.0                  # exact fractional cycles at the block's start
+        y = x * np.exp(-2j * np.pi * (ph0 + self.rf * np.arange(len(x)))).astype(np.complex64)
+        y = np.concatenate([self.tail, y]); k = (len(y) // DEC) * DEC; self.tail = y[k:]
+        return y[:k].reshape(-1, DEC).mean(axis=1).astype(np.complex64)
+
+    def reset_tail(self): self.tail = np.zeros(0, np.complex64)
+
+
+def phase_stats(z, fs):
+    """Frequency (Hz) and detrended phase sd (rad) of a decimated carrier."""
+    ph = np.unwrap(np.angle(z)); t = np.arange(len(ph)) / fs; p = np.polyfit(t, ph, 1)
+    return p[0] / (2 * np.pi), float(np.std(ph - np.polyval(p, t)))
+
+
+def selftest(mutants=True):
+    rng = np.random.default_rng(11); rate = 1e6; nb = 6; out = {}
+
+    def run(f_true, f_off_nominal, gap_at=None, gap=0, amp=1.0, noise=0.01, tell=True):
+        r = Reducer(f_off_nominal, rate); n0 = 0; zs = []; untold = 0
+        for b in range(nb):
+            if gap_at == b:
+                n0 += gap; r.reset_tail()                                      # samples were lost here ...
+                if not tell: untold = gap                                       # ... and the tool is NOT told (the index it gets lags)
+            n = int(rate * BLOCK_S) + (137 if b % 2 else -91)                    # ragged blocks: recv never returns round counts
+            i = n0 + np.arange(n)
+            x = (amp * np.exp(2j * np.pi * ((f_true / rate) * i % 1.0)) + noise * (rng.standard_normal(n) + 1j * rng.standard_normal(n))).astype(np.complex64)
+            zs.append(r.block(x, n0 - untold)); n0 += n
+        return np.concatenate(zs)
+
+    # (a) a tone 0.137 Hz from the nominal carrier, 350 kHz from the tune: frequency recovered, no steps at block edges
+    z = run(350000.137, 350000.0); f, sd = phase_stats(z, rate / DEC); out["a"] = (f, sd)
+    pred = 0.01 / np.sqrt(DEC)                                                   # phase sd of a unit tone after averaging DEC samples
+    assert abs(f - 0.137) < 2e-4 and 0.6 * pred < sd < 1.6 * pred, out["a"]
+    # (b) a NEGATIVE offset that is not a round number (rational arithmetic, sign)
+    z = run(-123456.789 + 0.05, -123456.789); f, sd = phase_stats(z, rate / DEC); out["b"] = (f, sd)
+    assert abs(f - 0.05) < 2e-4 and sd < 1.6 * pred, out["b"]
+    # (c) 12,345 samples lost before block 3, and the tool TOLD so (the index advances): a tone exactly on the nominal carrier
+    #     keeps one constant phase across the loss.  (A tone off nominal would also show the 12 ms hole in the output's time
+    #     axis; the scorer takes each block's time from n0 in the seconds log, never from the sample count.)
+    z = run(350000.0, 350000.0, gap_at=3, gap=12345); f, sd = phase_stats(z, rate / DEC); out["c"] = (f, sd)
+    assert abs(f) < 2e-4 and sd < 1.6 * pred, out["c"]
+    # (d) the same loss NOT told: the oscillator is 12,345 samples behind, a step of frac(0.35 x 12345) = 0.75 cycle.
+    #     This is why the capture loop must take the loss from the timestamps.
+    z = run(350000.0, 350000.0, gap_at=3, gap=12345, tell=False); f, sd = phase_stats(z, rate / DEC); out["d"] = (f, sd)
+    assert sd > 50 * pred, out["d"]
+    # (e) the capture loop's gap arithmetic: timestamps -> lost samples
+    assert lost_between((100, 0.25), 1000, (100, 0.2512345), 1e6) == 234.5 or abs(lost_between((100, 0.25), 1000, (100, 0.2512345), 1e6) - 234.5) < 1e-3
+    assert abs(lost_between((100, 0.999), 1000, (101, 0.0), 1e6)) < 1e-3
+    # (f) OUTDIR outside RAM is refused
+    try: check_outdir("/home/bob/x"); ok = False
+    except SystemExit: ok = True
+    assert ok, "an OUTDIR on the card was accepted"
+    # (g) the capture loop's bookkeeping, against a fake receiver whose samples carry their own absolute index: ragged recv
+    #     sizes, and 7,777 samples lost in the middle of block 2.  Every block must start at the index it reports.
+    class Fake:
+        def __init__(self): self.i = 0; self.calls = 0
+        def __call__(self, view):
+            self.calls += 1
+            if self.i == 45000: self.i += 7777                                  # the loss
+            n = min(len(view), 3000 + 17 * (self.calls % 5)); view[:n] = (self.i + np.arange(n)).astype(np.float32)
+            t = (1000 + int(self.i // 100000), (self.i % 100000) / 1e5); self.i += n
+            return n, "NONE", t
+    fk = Fake(); st = dict(n_abs=0, prev=None, rep=dict(overflows=0, errors=[], gaps=[], lost_samples=0.0, t0_full=None, t0_frac=None)); buf = np.empty(20000, np.complex64); seen = []
+    def recv_exact(view):                                                       # make a recv boundary fall exactly on the loss
+        if fk.i < 45000: view = view[: 45000 - fk.i]
+        return fk(view)
+    for _ in range(5):
+        n0, gp = fill_block(recv_exact, buf, st, 1e5); seen.append((n0, gp, bool(np.array_equal(buf.real, (n0 + np.arange(20000)).astype(np.float32)))))
+    out["g"] = seen
+    assert all(ok for _, _, ok in seen) and [g_ for _, g_, _ in seen] == [False, False, True, False, False] and seen[2][0] == 52777, seen
+    assert abs(st["rep"]["lost_samples"] - 7777) < 1e-6 and len(st["rep"]["gaps"]) == 1, st["rep"]
+    print(f"selftest: (a) f {out['a'][0]:.6f} Hz (truth 0.137), phase sd {out['a'][1]:.5f} rad (predicted {pred:.5f})  "
+          f"(b) f {out['b'][0]:.6f} (truth 0.05)  (c) told 12,345-sample loss: f {out['c'][0]:.6f}, sd {out['c'][1]:.5f}  (d) untold: sd {out['d'][1]:.3f} rad (caught)  (e,f,g) PASS")
+    if mutants:
+        g = globals(); g["CARRY_PHASE"] = False
+        try:
+            selftest(mutants=False); fired = False
+        except AssertionError: fired = True
+        finally: g["CARRY_PHASE"] = True
+        assert fired, "MUTANT SURVIVED: resetting the oscillator each block did not fail the selftest"
+        print("selftest: mutant (oscillator phase not carried between blocks) FIRES   OK")
+
+
+def lost_between(t_prev, n_prev, t_now, rate):
+    """Samples lost between two recv calls, from the receiver's own timestamps given as (full, frac) pairs."""
+    return ((t_now[0] - t_prev[0]) + (t_now[1] - t_prev[1])) * rate - n_prev
+
+
+def fill_block(recv, buf, st, rate):
+    """Fill buf with CONTIGUOUS samples from recv(view) -> (n, error_code, (full, frac) or None).  st carries n_abs (the absolute
+    index of the next sample), prev and the report.  A timestamp gap drops the partial block before it, COUNTS those samples and
+    the lost ones into n_abs, and restarts the block at the first sample after the gap.  Returns (n0, gap_seen) or None on error."""
+    rep = st["rep"]; got = 0; gap = False; t_give_up = time.time() + 30
+    while got < len(buf):
+        if time.time() > t_give_up: rep["errors"].append("TIMEOUT filling a block"); return None
+        n, ec, t = recv(buf[got:])
+        if ec != "NONE":
+            if "OVERFLOW" in ec: rep["overflows"] += 1
+            else: rep["errors"].append(ec); return None
+        if n <= 0: continue
+        if t is not None:
+            if rep["t0_full"] is None: rep["t0_full"], rep["t0_frac"] = int(t[0]), float(t[1])
+            if st["prev"] is not None:
+                lost = lost_between(st["prev"][0], st["prev"][1], t, rate)
+                if abs(lost) > 1.0:
+                    rep["gaps"].append({"at_sample": st["n_abs"] + got, "lost": float(lost)}); rep["lost_samples"] += float(lost)
+                    st["n_abs"] += got + int(round(lost)); gap = True
+                    if got: buf[:n] = buf[got:got + n].copy()
+                    got = 0
+            st["prev"] = (t, n)
+        got += n
+    n0 = st["n_abs"]; st["n_abs"] += len(buf)
+    return n0, gap
+
+
+def check_outdir(d):
+    if not os.path.realpath(d).startswith("/dev/shm/"): raise SystemExit(f"refusing: OUTDIR {d} is not under /dev/shm (RAM); the SD card must not take captures")
+
+
+def pins():
+    import glob
+    out = {}
+    for p in sorted(glob.glob("/sys/class/ptp/ptp*/pins/*")):
+        try: out[p[len("/sys/class/ptp/"):]] = open(p).read().strip()
+        except OSError: pass
+    return out
+
+
+def set_time_utc(u, uhd):
+    last = u.get_time_last_pps().get_full_secs(); t_w = time.time() + 2.5
+    while u.get_time_last_pps().get_full_secs() == last and time.time() < t_w: time.sleep(0.01)
+    if u.get_time_last_pps().get_full_secs() == last: raise SystemExit("refusing: no PPS edge seen on the X310's PPS input in 2.5 s")
+    nxt = int(time.time()) + 1
+    u.set_time_next_pps(uhd.types.TimeSpec(nxt, 0.0)); time.sleep(2.2)
+    tl = u.get_time_last_pps(); full, frac = tl.get_full_secs(), tl.get_frac_secs()
+    if frac != 0.0 or abs(full - time.time()) > 1.0: raise SystemExit(f"refusing: device time after the PPS set reads {full}+{frac}, host UTC {time.time():.3f}")
+    return int(full)
+
+
+def sensors(x):
+    s = {"ref_locked": str(x.u.get_mboard_sensor("ref_locked", 0).value)}
+    try: s["lo_locked"] = str(x.u.get_rx_sensor("lo_locked", x.ch).value)
+    except Exception as e: s["lo_locked"] = f"n/a ({type(e).__name__})"            # the BasicRX has no LO
+    return s
+
+
+def open_radio(a, rate):
+    sys.path.insert(0, os.path.expanduser("~/bbg/dev/tools"))
+    import uhd
+    from x310cap import X310
+    x = X310(rate=rate, freq=a["fc"], subdev_match=a["sub"], antenna=a.get("ant"))
+    c = x.conditions()
+    if c.get("clock_source") != "external" or c.get("time_source") != "external": raise SystemExit(f"refusing: reference not external: {c}")
+    if a.get("gain") is not None:
+        x.u.set_rx_gain(float(a["gain"]), x.ch); time.sleep(0.2)
+    utc0 = set_time_utc(x.u, uhd)
+    return x, uhd, utc0
+
+
+def track(a):
+    check_outdir(a["out"]); os.makedirs(a["out"], exist_ok=True)
+    rate = float(a.get("rate", 1e6))
+    if rate > MAX_RATE: raise SystemExit("refusing: rate above 12.5 MS/s (MadHat's NIC limit)")
+    x, uhd, utc0 = open_radio(a, rate); rate = x.rate
+    c = x.conditions(); fc = c["freq_hz"]; gain_rb = float(x.u.get_rx_gain(x.ch))
+    stem = os.path.join(a["out"], f"x310track_{utc0}"); red = {n: Reducer(f - fc, rate) for n, f in a["carriers"].items()}
+    fh = {n: open(f"{stem}_{n}_4k.c64", "wb") for n in red}; full = open(f"{stem}_full{FULL_KEEP_S}s.c64", "wb"); log = open(f"{stem}_seconds.jsonl", "w")
+    s0 = sensors(x); nblk = int(round(rate * BLOCK_S)); buf = np.empty(nblk, np.complex64); md = x._md
+    rep = dict(overflows=0, errors=[], gaps=[], lost_samples=0.0, t0_full=None, t0_frac=None, blocks=0)
+    cmd = uhd.types.StreamCMD(uhd.types.StreamMode.start_cont); cmd.stream_now = True; x.rx.issue_stream_cmd(cmd)
+    st = dict(n_abs=0, prev=None, rep=rep); t_end = time.time() + float(a["secs"]) + 30; want = int(round(float(a["secs"]) / BLOCK_S))
+
+    def recv(view):
+        n = x.rx.recv(view, md, 3.0); ec = str(md.error_code).split(".")[-1].upper()
+        t = (md.time_spec.get_full_secs(), md.time_spec.get_frac_secs()) if md.has_time_spec else None
+        return n, ec, t
+    try:
+        while rep["blocks"] < want and time.time() < t_end:
+            r_ = fill_block(recv, buf, st, rate)
+            if r_ is None: break
+            n0, gap_in_block = r_
+            if gap_in_block: [r.reset_tail() for r in red.values()]
+            a_ = np.abs(buf.view(np.float32)); pk = float(a_.max()); fs_frac = float(np.mean(a_ >= 0.98))
+            for nme, r in red.items(): r.block(buf, n0).tofile(fh[nme])
+            if rep["blocks"] < FULL_KEEP_S: buf.tofile(full)
+            log.write(json.dumps(dict(block=rep["blocks"], n0=int(n0), adc_peak=round(pk, 5), full_scale_frac=fs_frac,
+                                      overflows=rep["overflows"], lost=rep["lost_samples"])) + "\n")
+            rep["blocks"] += 1
+    finally:
+        stop = uhd.types.StreamCMD(uhd.types.StreamMode.stop_cont); x.rx.issue_stream_cmd(stop)
+        [f.close() for f in fh.values()]; full.close(); log.close()
+    s1 = sensors(x)
+    rep["clean"] = bool(rep["blocks"] >= want and not rep["errors"] and rep["overflows"] == 0 and abs(rep["lost_samples"]) < 1.0)
+    side = dict(tool="x310track.py", sha256=hashlib.sha256(open(__file__, "rb").read()).hexdigest(), utc_set=utc0, conditions=c,
+                fc_requested_hz=a["fc"], fc_realised_hz=fc, carriers_hz=a["carriers"], offsets_hz={n: f - fc for n, f in a["carriers"].items()},
+                rate_hz=rate, dec=DEC, out_rate_hz=rate / DEC, block_s=BLOCK_S, gain_requested_db=a.get("gain"), gain_readback_db=gain_rb,
+                sensors_start=s0, sensors_end=s1, pins=pins(), secs_requested=a["secs"], report=rep, note=a.get("note", ""),
+                t0="t0_full + t0_frac is the device (UTC, PPS-set) time of sample 0; kept as two numbers on purpose")
+    json.dump(side, open(stem + ".json", "w"), indent=1)
+    x.close()
+    print(f"track {stem}: clean {rep['clean']} blocks {rep['blocks']}/{want} overflows {rep['overflows']} lost {rep['lost_samples']:.0f} "
+          f"sensors {s0} -> {s1} gain {gain_rb:.1f} dB fc {fc/1e6:.6f} MHz", flush=True)
+    return 0 if rep["clean"] else 1
+
+
+def scan(a):
+    check_outdir(a["out"]); os.makedirs(a["out"], exist_ok=True)
+    x, uhd, utc0 = open_radio(a, SCAN_RATE); c = x.conditions(); rate = x.rate
+    x.capture(int(0.5 * rate)); iq, rep = x.capture(int(2 * rate)); s = sensors(x); x.close()
+    if iq is None: raise SystemExit(f"scan incomplete: {rep}")
+    n = len(iq); w = np.hanning(n).astype(np.float32); X = np.abs(np.fft.fftshift(np.fft.fft(iq * w))) ** 2
+    f = np.fft.fftshift(np.fft.fftfreq(n, 1 / rate)) + c["freq_hz"]; med = np.median(X); db = 10 * np.log10(X / med); df = rate / n
+    lines = []; idx = np.argsort(X)[::-1]; taken = np.zeros(n, bool)
+    for k in idx[:20000]:
+        if db[k] < 15 or len(lines) >= 60: break
+        if taken[k]: continue
+        lo, hi = max(0, k - int(25e3 / df)), min(n, k + int(25e3 / df)); taken[lo:hi] = True
+        sb = []
+        for sgn in (-1, 1):
+            j = k + sgn * int(round(9960 / df)); m = slice(max(0, j - int(600 / df)), min(n, j + int(600 / df)))
+            sb.append(float(db[m].max()) if m.stop > m.start else None)
+        lines.append(dict(mhz=round(float(f[k]) / 1e6, 6), db=round(float(db[k]), 1), sb_minus_9960_db=sb[0], sb_plus_9960_db=sb[1]))
+    a_ = np.abs(iq.view(np.float32))
+    out = dict(tool="x310track.py scan", utc_set=utc0, conditions=c, sensors=s, report={k: v for k, v in rep.items() if k != "timestamp_gaps"},
+               adc_peak=float(a_.max()), bin_hz=df, lines=sorted(lines, key=lambda r: r["mhz"]), pins=pins())
+    p = os.path.join(a["out"], f"x310scan_{utc0}_{c['freq_hz']/1e6:.1f}MHz.json"); json.dump(out, open(p, "w"), indent=1)
+    print(f"scan {p}: clean {rep['clean']} ADC peak {out['adc_peak']:.4f}; {len(lines)} lines >= 15 dB")
+    for r in out["lines"]: print(f"   {r['mhz']:.6f} MHz  {r['db']:5.1f} dB   +-9960 Hz sidebands {r['sb_minus_9960_db']:.1f} / {r['sb_plus_9960_db']:.1f} dB")
+    return 0
+
+
+def main():
+    if sys.argv[1] == "--selftest": selftest(); return 0
+    mode, out = sys.argv[1], sys.argv[2]; a = dict(out=out, carriers={})
+    it = iter(sys.argv[3:])
+    for k in it:
+        v = next(it)
+        if k == "--carrier": n, f = v.split("="); a["carriers"][n] = float(f)
+        elif k in ("--fc", "--secs", "--gain", "--rate"): a[k[2:]] = float(v)
+        elif k in ("--sub", "--ant", "--note"): a[k[2:]] = v
+        else: raise SystemExit(f"unknown option {k}")
+    if mode not in ("track", "scan") or "sub" not in a or "fc" not in a: raise SystemExit("see --help")
+    if mode == "track" and (not a["carriers"] or "secs" not in a): raise SystemExit("track needs --carrier and --secs")
+    for n, f in a["carriers"].items():
+        if abs(f - a["fc"]) > 0.45 * float(a.get("rate", 1e6)): raise SystemExit(f"carrier {n} is outside the capture")
+        if abs(f - a["fc"]) < 20e3: raise SystemExit(f"carrier {n} is within 20 kHz of the tune (the DC term); move --fc")
+    if os.environ.get("USRP_LOCK_HELD") == "1": lock = contextlib.nullcontext()
+    else:
+        sys.path.insert(0, os.path.expanduser("~/bbg/prod/tools"))
+        from radiolock import radio; lock = radio("survey", f"x310track {mode} {a['sub']} {a.get('ant', '')} {a['fc']/1e6:.3f} MHz", device="usrp")
+    with lock:
+        return track(a) if mode == "track" else scan(a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
