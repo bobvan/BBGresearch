@@ -83,6 +83,12 @@ class X310:
         if antenna:
             self.u.set_rx_antenna(antenna, self.ch)
         self.antenna = self.u.get_rx_antenna(self.ch)
+        # REFUSE A PORT WE DID NOT ASK FOR (2026-11-14, the lead + Survey): on UHD 4 a BasicRX is ONE subdev, "BasicRX (0)",
+        # and the ANTENNA picks the mode -- "A" or "B" real, "AB"/"BA" complex. Survey's tracks opened it with no antenna
+        # and got "AB", so a second input on port B rides in as Q. A request the hardware did not take must stop the run.
+        if antenna and self.antenna != antenna:
+            raise SystemExit(f"  *** refusing: asked antenna {antenna!r} on {self.subdev!r}, hardware reports "
+                             f"{self.antenna!r}; the capture would come from a port nobody chose")
 
         gr = self.u.get_rx_gain_range(self.ch)
         self.gain_max = gr.stop()
