@@ -169,8 +169,14 @@ class X310:
         self.u = None
 
     # ---- capture -------------------------------------------------------------
-    def capture(self, nsamp, timeout_s=3.0):
+    def capture(self, nsamp, timeout_s=3.0, bulk=None):
         """Return (iq complex64, report).  report['clean'] is the verdict.
+
+        bulk (2026-11-14, opt-in): receive STRAIGHT INTO the output array in calls of up to `bulk` samples instead of one
+        packet-sized read at a time.  The lead measured the per-packet loop at 12.5 MS/s on MadHat losing 28,273 samples by
+        timestamp with 0 overflows (68,682 reads in Python); Survey's recv-into-one-view path ran clean.  The same checks
+        apply per call: error_code, and the receiver's timestamp of each call against the expected one.  Default None keeps
+        the old per-packet path for every existing caller.
 
         Loss is judged on the RECEIVER's own timestamps, not on host wall clock.
         """
@@ -189,7 +195,11 @@ class X310:
         t_expect = None
         t_start = time.time()
         while got < nsamp and (time.time() - t_start) < (nsamp / self.rate + 20):
-            n = self.rx.recv(self._buf, self._md, timeout_s)
+            if bulk:
+                view = out[got:got + min(int(bulk), nsamp - got)].reshape(1, -1)   # a contiguous view: UHD writes in place
+                n = self.rx.recv(view, self._md, timeout_s)
+            else:
+                n = self.rx.recv(self._buf, self._md, timeout_s)
             rep["reads"] += 1
             ec = str(self._md.error_code).split(".")[-1].upper()
             if ec != "NONE":
@@ -232,7 +242,8 @@ class X310:
                         rep["lost_samples_ts"] += float(gap)
                 t_expect = t + n / self.rate
             k = min(n, nsamp - got)
-            out[got:got + k] = self._buf[:k]
+            if not bulk:
+                out[got:got + k] = self._buf[:k]
             got += k
 
         rep["received"] = got
@@ -240,6 +251,7 @@ class X310:
                         and rep["overflows"] == 0
                         and abs(rep["lost_samples_ts"]) < 1.0)
         rep["checks_with_power"] = ["hardware timestamps", "driver error_code"]
+        rep["recv_mode"] = f"bulk {int(bulk)}" if bulk else "per-packet"
         if got < nsamp:
             return None, rep
         return out, rep

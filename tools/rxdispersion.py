@@ -69,6 +69,21 @@ def bbgld_active():
     return p.returncode == 0
 
 
+def bbgld_state(log_glob="/var/lib/bbgld/extint-*.csv"):
+    """bbgld's applied frequency adjustment and executive mode, from the last row of its newest EXTINT log (2026-11-14, the
+    lead's review): the pins' sysfs strings are DRIVER state and cannot show a step in adj or a HOLDOVER, and f_m moves
+    with adj. Returns {t, age_s, applied_ppb, exec_mode} or None (no log: not a bbgld host, or not readable)."""
+    import glob as _g
+    try:
+        f = sorted(_g.glob(log_glob))[-1]
+        with open(f, "rb") as fh:
+            fh.seek(0, 2); fh.seek(max(0, fh.tell() - 4096)); last = fh.read().decode(errors="replace").strip().splitlines()[-1]
+        c = last.split(",")
+        return {"t": float(c[0]), "age_s": round(time.time() - float(c[0]), 1), "applied_ppb": float(c[4]), "exec_mode": c[7]}
+    except Exception:
+        return None
+
+
 def pin_state():
     """RULE 1 step 3: record the pins beside the data (DRIVER state, not proof -- the RF coherence is the proof)."""
     out = {}
@@ -458,10 +473,15 @@ def main():
     ap.add_argument("--subdev", default="Basic",
                     help="X310 RX subdev match; Basic RX is LO-FREE, so a retune cannot "
                          "land the LO on a new arbitrary phase and fake a delay change")
-    ap.add_argument("--no-arm", action="store_true",
-                    help="DAEMON MODE: use the comb bbgld has ESTABLISHED; never arm or release a pin. Forced on when "
-                         "bbgld is active. The comb-OFF control then becomes a MANUAL step (--control-only, with the "
-                         "comb cable disconnected at the receiver)")
+    ap.add_argument("--arm", action="store_true",
+                    help="AD-HOC MODE, explicit (2026-11-14, the lead's review): this run arms the comb, releases it for the "
+                         "comb-OFF control and re-arms it. REFUSED if bbgld is active OR SDP1 already reads PEROUT (someone "
+                         "established it). Without --arm the tool is in DAEMON MODE: it never touches a pin and refuses "
+                         "unless SDP1 reads PEROUT; the comb-OFF control is then manual (--control-only, cable off)")
+    ap.add_argument("--no-arm", action="store_true", help="accepted for compatibility; daemon mode is now the default")
+    ap.add_argument("--bulk", type=int, default=1 << 20,
+                    help="X310 receive straight into the output array in calls of this many samples (0 = per-packet). "
+                         "The per-packet loop lost samples at 12.5 MS/s on MadHat (the lead, 2026-11-13)")
     ap.add_argument("--control-only", action="store_true",
                     help="one capture at the first band, labelled COMB DISCONNECTED: run it with the comb cable OFF at the "
                          "receiver; it must give NO coherent peak (RULE 1's negative half, done by hand in daemon mode)")
@@ -504,14 +524,24 @@ def main():
 
     out = []
     dev = "usrp" if x310 else "rspduo"
-    daemon = bbgld_active()
-    if daemon and not a.no_arm:
-        print("  bbgld is ACTIVE on this host: forcing --no-arm (it owns the pins; nothing ad-hoc may arm or release them)")
-        a.no_arm = True
+    # FAIL CLOSED (2026-11-14, the lead's review of 4e41762): the old guard armed whenever `systemctl is-active bbgld`
+    # returned non-zero -- a renamed unit, no systemctl, or bbgld mid-restart all read as "no daemon", and the dangerous
+    # branch was the DEFAULT. Now arming needs an explicit --arm, and --arm is refused if bbgld is active OR the comb is
+    # already established on SDP1. The default touches no pin.
     pins = pin_state()
+    sdp1_perout = str(pins.get("SDP1", "")).split()[:1] == ["2"]
+    if a.arm:
+        if bbgld_active():
+            raise SystemExit("rxdispersion: --arm refused: bbgld is active on this host (it owns the pins)")
+        if sdp1_perout:
+            raise SystemExit(f"rxdispersion: --arm refused: SDP1 already reads PEROUT ({pins.get('SDP1')}): someone "
+                             "established the comb; use daemon mode (no --arm)")
+    a.no_arm = not a.arm
     print(f"  pins at start: {pins}  ({'DAEMON mode: comb as bbgld established it' if a.no_arm else 'AD-HOC mode: this run arms the comb'})")
-    if a.no_arm and str(pins.get("SDP1", "")).split()[:1] != ["2"]:
-        raise SystemExit(f"rxdispersion: --no-arm but SDP1 is not PEROUT ({pins.get('SDP1')}): the comb is not established -- refusing")
+    if a.no_arm and not sdp1_perout:
+        raise SystemExit(f"rxdispersion: daemon mode but SDP1 is not PEROUT ({pins.get('SDP1')}): the comb is not established -- refusing")
+    st0 = bbgld_state()
+    print(f"  bbgld at start: {st0}")
     with radio("rxdisp", what="receiver dispersion via comb-line phase", device=dev), \
          radio("rxdisp", what="comb in use (read-only in daemon mode)" if a.no_arm else "comb on/off (bench-wide)", device="comb"):
         if not a.no_arm:
@@ -564,7 +594,9 @@ def main():
                     r, fcr = rr, rr.freq
             except Exception as e:
                 print(f"  {label:>10}  open/tune failed: {str(e)[:48]}"); continue
-            x, rep = r.capture(int(a.rate * a.secs))
+            x, rep = (r.capture(int(a.rate * a.secs), bulk=(a.bulk or None)) if x310 else r.capture(int(a.rate * a.secs)))
+            stc = bbgld_state()
+            mode_flag = "" if not stc or stc.get("exec_mode") in (None, "LOCKED") else f"  [bbgld {stc.get('exec_mode')}: comb rate not steady]"
             if not x310:
                 del r; r = None
             if x is None or not rep.get("clean"):
@@ -603,12 +635,17 @@ def main():
                 out.append((fcr, g, abs_ns))
             print(f"  {label:>10} {g['lo']['n_lines']:5d}/{g['hi']['n_lines']:<6d} "
                   f"{g['d_tau_ns']:10.1f} {g['df_hz']/1e6:10.3f} "
-                  f"{g['slope_ns_per_mhz']:9.1f} {g['coherence']:6.3f} {abs_s:>12}  {note}")
+                  f"{g['slope_ns_per_mhz']:9.1f} {g['coherence']:6.3f} {abs_s:>12}  {note}"
+                  + (f"  adj {stc['applied_ppb']:.1f} ppb" if stc else "") + mode_flag)
         if not a.no_arm:
             arm_comb(True, int(a.comb_hz))       # ad-hoc mode restores the comb it released for the control
         else:
             end = pin_state()                     # daemon mode touched nothing; say so, and catch anyone who did
             print(f"  pins at end:   {end}" + ("" if end == pins else "   <-- CHANGED during the run: results suspect"))
+            st1 = bbgld_state()
+            print(f"  bbgld at end:  {st1}")
+            if st0 and st1 and abs(st1["applied_ppb"] - st0["applied_ppb"]) > 1000.0:
+                print("  <-- bbgld's applied adj moved by more than 1 ppm during the run: f_m moved with it; check for a slew")
     if not out:
         print("\n  NO band produced a coherent split.  rx dispersion is UNMEASURED,")
         print("  not measured-as-zero.")
