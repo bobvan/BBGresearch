@@ -16,6 +16,8 @@ GUARDS (CLAUDE.md RULE 2 and the X310 rows)
     a request that did not take, or a compressed front end, refuses.  The BasicRX has no gain and refuses --gain.
   - Reference: clock AND time source are set to external and READ BACK by x310cap.X310 (it refuses otherwise); device time is
     set from the PPS to UTC (rf12cap's method) and checked; ref_locked and lo_locked are recorded at start and end.
+  - Start: a track refuses to begin with ref_locked or lo_locked reading false, or with more than three carriers; a sensor
+    unlocked at the END also makes it not clean.  Each block's processing time is logged (proc_ms).
   - Loss: any overflow, any driver error, or a gap in the receiver's own timestamps marks the track NOT clean.  A gap's lost
     samples advance the sample index, so the oscillator stays right, and the gap is recorded.
   - Operating point INSIDE the output: tune requested and realised, port, gain requested and read back, rate, per-second
@@ -46,6 +48,7 @@ if "-h" in sys.argv or "--help" in sys.argv or len(sys.argv) < 2: print(__doc__)
 import numpy as np
 
 DEC, BLOCK_S, FULL_KEEP_S, MAX_RATE, SCAN_RATE = 250, 1.0, 2, 12.5e6, 5e6
+MAX_CARRIERS = 3                      # three ran clean (AM, 2026-11-13); four overflowed (E1: 8 overflows, 746k samples lost)
 CARRY_PHASE = True                    # selftest mutant: False resets the oscillator each block (must FAIL the selftest)
 
 
@@ -105,6 +108,12 @@ def selftest(mutants=True):
     # (e) the capture loop's gap arithmetic: timestamps -> lost samples
     assert lost_between((100, 0.25), 1000, (100, 0.2512345), 1e6) == 234.5 or abs(lost_between((100, 0.25), 1000, (100, 0.2512345), 1e6) - 234.5) < 1e-3
     assert abs(lost_between((100, 0.999), 1000, (101, 0.0), 1e6)) < 1e-3
+    # (f2) a track is refused at the start with a sensor unlocked or with too many carriers; an n/a sensor (BasicRX) passes
+    check_start({"ref_locked": "true", "lo_locked": "n/a (RuntimeError)"}, 3)
+    for bad in (({"ref_locked": "true", "lo_locked": "false"}, 1), ({"ref_locked": "true", "lo_locked": "true"}, 4)):
+        try: check_start(*bad); ok = False
+        except SystemExit: ok = True
+        assert ok, ("a track that cannot be valid was allowed to start", bad)
     # (f) OUTDIR outside RAM is refused
     try: check_outdir("/home/bob/x"); ok = False
     except SystemExit: ok = True
@@ -245,6 +254,14 @@ def nearest_ladder_line(ladders, f_hz):
     return min(out) if out else (None, None)
 
 
+def check_start(sens, n_carriers):
+    """Refuse to START a track that cannot be valid: a sensor reading unlocked, or more carriers than one capture has run clean with.
+    (C3 on 2026-11-13 began with lo_locked false and still called itself clean; E1 overflowed with four carriers.)"""
+    for k, v in sens.items():
+        if str(v).lower() == "false": raise SystemExit(f"refusing to start: {k} reads false ({sens})")
+    if n_carriers > MAX_CARRIERS: raise SystemExit(f"refusing: {n_carriers} carriers in one capture (limit {MAX_CARRIERS}); split the track")
+
+
 def check_outdir(d):
     if not os.path.realpath(d).startswith("/dev/shm/"): raise SystemExit(f"refusing: OUTDIR {d} is not under /dev/shm (RAM); the SD card must not take captures")
 
@@ -344,7 +361,7 @@ def track(a):
     c = x.conditions(); fc = c["freq_hz"]; gain_rb = float(x.u.get_rx_gain(x.ch))
     stem = os.path.join(a["out"], f"x310track_{utc0}"); red = {n: Reducer(f - fc, rate) for n, f in a["carriers"].items()}
     fh = {n: open(f"{stem}_{n}_4k.c64", "wb") for n in red}; full = open(f"{stem}_full{FULL_KEEP_S}s.c64", "wb"); log = open(f"{stem}_seconds.jsonl", "w")
-    s0 = sensors(x); nblk = int(round(rate * BLOCK_S)); buf = np.empty(nblk, np.complex64); md = x._md
+    s0 = sensors(x); check_start(s0, len(red)); nblk = int(round(rate * BLOCK_S)); buf = np.empty(nblk, np.complex64); md = x._md
     rep = dict(overflows=0, errors=[], gaps=[], lost_samples=0.0, t0_full=None, t0_frac=None, blocks=0)
     cmd = uhd.types.StreamCMD(uhd.types.StreamMode.start_cont); cmd.stream_now = True; x.rx.issue_stream_cmd(cmd)
     st = dict(n_abs=0, prev=None, rep=rep); t_end = time.time() + float(a["secs"]) + 30; want = int(round(float(a["secs"]) / BLOCK_S))
@@ -357,20 +374,21 @@ def track(a):
         while rep["blocks"] < want and time.time() < t_end:
             r_ = fill_block(recv, buf, st, rate)
             if r_ is None: break
-            n0, gap_in_block = r_
+            n0, gap_in_block = r_; t_proc = time.time()
             if gap_in_block: [r.reset_tail() for r in red.values()]
             a_ = np.abs(buf.view(np.float32)); pk = float(a_.max()); fs_frac = float(np.mean(a_ >= 0.98))
             n_out = 0
             for nme, r in red.items(): z = r.block(buf, n0); z.tofile(fh[nme]); n_out = len(z)
             if rep["blocks"] < FULL_KEEP_S: buf.tofile(full)
             log.write(json.dumps(dict(block=rep["blocks"], n0=int(n0), n_out=int(n_out), gap=bool(gap_in_block), adc_peak=round(pk, 5), full_scale_frac=fs_frac,
-                                      overflows=rep["overflows"], lost=rep["lost_samples"])) + "\n")
+                                      overflows=rep["overflows"], lost=rep["lost_samples"], proc_ms=round((time.time() - t_proc) * 1e3, 1))) + "\n")
             rep["blocks"] += 1
     finally:
         stop = uhd.types.StreamCMD(uhd.types.StreamMode.stop_cont); x.rx.issue_stream_cmd(stop)
         [f.close() for f in fh.values()]; full.close(); log.close()
     s1 = sensors(x)
-    rep["clean"] = bool(rep["blocks"] >= want and not rep["errors"] and rep["overflows"] == 0 and abs(rep["lost_samples"]) < 1.0)
+    rep["sensors_locked_at_end"] = not any(str(v).lower() == "false" for v in s1.values())
+    rep["clean"] = bool(rep["blocks"] >= want and not rep["errors"] and rep["overflows"] == 0 and abs(rep["lost_samples"]) < 1.0 and rep["sensors_locked_at_end"])
     import x310cap
     side = dict(tool="x310track.py", sha256=hashlib.sha256(open(__file__, "rb").read()).hexdigest(),
                 x310cap_path=x310cap.__file__, x310cap_sha256=hashlib.sha256(open(x310cap.__file__, "rb").read()).hexdigest(),
