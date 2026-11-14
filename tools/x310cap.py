@@ -103,7 +103,16 @@ class X310:
 
     # ---- tuning and gain -----------------------------------------------------
     def set_freq(self, hz):
-        self.u.set_rx_freq(uhd.types.TuneRequest(float(hz)), self.ch)
+        tr = self.u.set_rx_freq(uhd.types.TuneRequest(float(hz)), self.ch)
+        # KEEP THE SPLIT (2026-11-14, the lead's review): get_rx_freq returns the COMBINED frequency (RF LO + DSP), which
+        # hides where the LO actually sits. A tune below a daughterboard's LO range parks the LO and makes up the rest in
+        # the DDC, putting the signal off-centre in the analog baseband filter -- whose group-delay slope then enters any
+        # dispersion measured there. The tune result names both parts.
+        try:
+            self.tune = {"target_rf_hz": float(tr.target_rf_freq), "actual_rf_hz": float(tr.actual_rf_freq),
+                         "target_dsp_hz": float(tr.target_dsp_freq), "actual_dsp_hz": float(tr.actual_dsp_freq)}
+        except Exception:
+            self.tune = None
         time.sleep(0.05)
         self.freq = float(self.u.get_rx_freq(self.ch))
         self.freq_req = float(hz)
@@ -112,9 +121,10 @@ class X310:
     def set_freq_checked(self, hz, tol_hz=2e3):
         """Retune and refuse to continue if the hardware did not go there.
 
-        The X310's readback is the ACTUAL synthesised LO, not an echo of the
-        request, so unlike the RSPduo and the dongle this genuinely reports where
-        the radio is -- which is why the tolerance can be tight.
+        The X310's readback is the ACTUAL combined tune (RF LO + DSP), not an echo
+        of the request, so unlike the RSPduo and the dongle this genuinely reports
+        where the radio is -- which is why the tolerance can be tight. It does NOT
+        show the LO/DSP split; self.tune does (2026-11-14).
         """
         got = self.set_freq(hz)
         if abs(got - float(hz)) > tol_hz:

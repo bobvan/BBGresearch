@@ -596,6 +596,8 @@ def main():
                 print(f"  {label:>10}  open/tune failed: {str(e)[:48]}"); continue
             x, rep = (r.capture(int(a.rate * a.secs), bulk=(a.bulk or None)) if x310 else r.capture(int(a.rate * a.secs)))
             stc = bbgld_state()
+            tune = getattr(r, "tune", None) if x310 else None
+            tune_s = (f"  LO {tune['actual_rf_hz']/1e6:.3f} + DSP {tune['actual_dsp_hz']/1e6:+.3f} MHz" if tune else "")
             mode_flag = "" if not stc or stc.get("exec_mode") in (None, "LOCKED") else f"  [bbgld {stc.get('exec_mode')}: comb rate not steady]"
             if not x310:
                 del r; r = None
@@ -636,7 +638,7 @@ def main():
             print(f"  {label:>10} {g['lo']['n_lines']:5d}/{g['hi']['n_lines']:<6d} "
                   f"{g['d_tau_ns']:10.1f} {g['df_hz']/1e6:10.3f} "
                   f"{g['slope_ns_per_mhz']:9.1f} {g['coherence']:6.3f} {abs_s:>12}  {note}"
-                  + (f"  adj {stc['applied_ppb']:.1f} ppb" if stc else "") + mode_flag)
+                  + (f"  adj {stc['applied_ppb']:.1f} ppb" if stc else "") + tune_s + mode_flag)
         if not a.no_arm:
             arm_comb(True, int(a.comb_hz))       # ad-hoc mode restores the comb it released for the control
         else:
