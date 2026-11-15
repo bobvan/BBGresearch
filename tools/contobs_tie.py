@@ -130,6 +130,103 @@ def best_window(get, nch, fs, ch, fc, eps, s_sign, w=4):
     return int(np.argmin(score)), score, [round(float(v) * 1e9, 3) for v in tc]
 
 
+def _rise_threshold(prof, NB):
+    """tie5's coarse edge: 200-bin circular boxcar, median threshold, first low->high crossing.  Returns the profile bin of
+    the edge (boxcar centre, i.e. index + 100), or None."""
+    sm = np.convolve(np.r_[prof, prof[:200]], np.ones(200) / 200, 'valid')[:NB]
+    hi = sm > np.median(sm); edges = np.where(np.diff(hi.astype(int)) != 0)[0]
+    rise = [int(e) for e in edges if not hi[e] and hi[(e + 1) % NB]]
+    return (rise[0] + 100) % NB if rise else None
+
+
+STEP_T_MIN = 8.0     # step height / its standard error.  ~560 splits are searched, and the max of that many noise t-values is
+                     # ~3.5-4, so a gate at 3 would pass EMPTY profiles (CLAUDE.md: a threshold must know how many bins it searched)
+
+
+def sdp0_edge(x, fs, eps, B=2, half_w=300):
+    """The SDP0 transition in an epoch: the step in comb LEVEL that SDP0's state imposes (an envelope step, NOT a timed PPS
+    impulse), located on the envelope folded over the PHC SECOND.  Returns {"rise": samples from x[0] to the first rising
+    edge (float) or None, "sigma": its 1-sigma in samples, "nominal": tie5's nominal-1 s answer for A/B}, or None if the
+    epoch is shorter than one second.
+
+    FIXED 2026-11-09 (Caleb; found by Survey from run5 and the live rows): tie5 and contobs_tie folded on NOMINAL 1 s
+    (int(fs) samples).  The PHC second lasts fs*(1+eps) dongle samples, with eps this file's convention (positive = the
+    dongle runs FAST; the same eps as pred = -(ch/fs)*eps above).  So every later second landed eps*fs samples off the
+    first, which smeared a 2 s epoch by ~1-3 us at the run's ppm-level eps.  Measured on 941 NewHat live ties: sd 1.64 us,
+    max 7.48 us against the 7.81 us half-cell.  The fold now uses the eps-corrected period, and the edge is the least-squares
+    two-level split around tie5's coarse edge rather than the median threshold, with the split's own 1-sigma interval
+    (where SSE rises by one noise variance), floored at the bin's quantisation B/sqrt(12).  contrast_db is the step's height
+    (high/low power): the per-tie-dongle condition the continuous arm needs, and the TELL of a wrong fold, which splits one
+    step into one half-height step per second -- the split then picks one of them, so a wrong fold shows in the contrast
+    at least as surely as in the position.
+    ABSENCE IS LOUD: a profile with no significant step (step_t < STEP_T_MIN) returns rise None, never a fitted noise edge.
+    TWO GATES, NOT ONE: step_t >= STEP_T_MIN is DETECTION only.  LOCATION is sigma = sqrt(26)*var/delta^2 (change-point theory,
+    Monte-Carlo-checked); at step_t ~8 about 45 % of edges land > 4 bins out, so a consumer that needs the cell gates on sigma.
+    ⚠ THE OBSERVABLE IS BENCH-ERA (Hardy, via the lead, 2026-11-09).  The level step exists because SDP0's state loads the
+    I210-T1's resistive combiner (GLOSSARY delta, two-state).  Rev A specifies the comb level INDEPENDENT of PPS state to
+    <= 0.01 dB (delta <= 20 ps), so on the HAT this step vanishes, and this function will then return rise None with a
+    ~0 dB contrast -- by design, not by fault.  The durable observable is the PPS edge's OWN broadband transient: fold the
+    epoch at the COMB period (31.25 us) to get the comb's template, subtract it, and time the residual impulse.  [D] At HF
+    a single edge carries roughly +8 dB over noise (comb ~+56 dB-Hz spread over 64,000 edges/s, more if the PPS pad is
+    lighter than the comb's), so it is plausible but UNVALIDATED: try it on run5's kept epochs before trusting it.  The swap
+    point is the PROFILE: everything from the coarse edge down works on any profile with one rising transition per second.
+    WHICH eps: the fold needs the PHC second in dongle samples, i.e. dongle against PHC.  The caller's eps is the pilot NCO's,
+    dongle against STATION.  They differ by the station's rate and, in HOLDOVER, the PHC's drift: <= ~50 ppb (11-08), which
+    over a few-second fold is <= ~0.2 ns.  So the pilot eps is right here; do NOT 'correct' it to the PHC's adj."""
+    p = np.abs(x).astype(np.float64) ** 2; nb = p.size // B
+    if nb == 0: return None
+    env = p[:nb * B].reshape(nb, B).mean(1)
+    per = fs * (1.0 + eps) / B                          # the PHC second, in envelope bins (non-integer)
+    if nb < per: return None
+    NB = int(round(per)); use = int(np.floor(nb / per) * per)
+    j = np.arange(use, dtype=np.float64)
+    idx = np.minimum((np.mod((j + 0.5) / per, 1.0) * NB).astype(np.int64), NB - 1)
+    cnt = np.bincount(idx, minlength=NB); prof = np.bincount(idx, env[:use], minlength=NB) / np.maximum(cnt, 1)
+    # tie5's answer (nominal fold), kept beside the new one so the live rows show the change
+    NBn = int(fs) // B; kn = nb // NBn * NBn
+    nominal = None
+    if kn >= NBn:
+        rn = _rise_threshold(env[:kn].reshape(-1, NBn).mean(0), NBn)
+        nominal = None if rn is None else rn * B
+    # REMOVE THE COMB's own envelope structure before fitting the step (2026-11-09, found by the tie selftest): the comb lines
+    # beat in |x|^2 at the comb cell (15.625 us), and since the comb is locked to the PHC it is STATIONARY in this fold, so it
+    # does not average out and swamps a fit at 2-sample resolution (step_t 1.7 vs 10.6 without the comb).  tie5 hid it under
+    # a 390 us boxcar.  Here: the profile's mean at each phase WITHIN a comb cell is subtracted (the step adds the same offset
+    # to every within-cell phase over a whole second, so it survives untouched).
+    cell = fs * (1.0 + eps) / (2 * F0) / B                # one comb cell in envelope bins (~16)
+    ncb = max(int(round(cell)), 1)
+    sub = np.minimum((np.mod(np.arange(NB) / cell, 1.0) * ncb).astype(np.int64), ncb - 1)
+    tmpl = np.bincount(sub, prof, minlength=ncb) / np.maximum(np.bincount(sub, minlength=ncb), 1)
+    prof = prof - tmpl[sub] + tmpl.mean()
+    c = _rise_threshold(prof, NB)
+    if c is None: return {"rise": None, "sigma": None, "nominal": nominal, "contrast_db": None, "step_t": None, "observable": "envelope-level-step"}
+    w = prof[(c + np.arange(-half_w, half_w)) % NB]; n = w.size
+    cs = np.r_[0.0, np.cumsum(w)]; cs2 = np.r_[0.0, np.cumsum(w * w)]
+    m = np.arange(20, n - 20)                            # split before window index m: [0, m) low, [m, n) high
+    sl = cs2[m] - cs[m] ** 2 / m; sr = (cs2[n] - cs2[m]) - (cs[n] - cs[m]) ** 2 / (n - m)
+    sse = sl + sr; k = int(np.argmin(sse))
+    lo = cs[m[k]] / m[k]; hi = (cs[n] - cs[m[k]]) / (n - m[k])
+    var = sse[k] / (n - 3)
+    step_t = float((hi - lo) / np.sqrt(var * (1.0 / m[k] + 1.0 / (n - m[k])))) if var > 0 else float('inf')
+    if hi <= lo or step_t < STEP_T_MIN:                  # no significant RISING step: the observable is absent, say so
+        return {"rise": None, "sigma": None, "nominal": nominal, "contrast_db": None, "step_t": step_t,
+                "observable": "envelope-level-step"}
+    # LOCATION 1-sigma: sqrt(26)*var/delta^2 bins -- the least-squares change point of one step in white noise scatters as
+    # the argmax of a two-sided Brownian motion with drift (Stryhn's variance 26, in units of (sigma/delta)^2).  Checked by
+    # Monte Carlo 2026-11-09 (600 bins, 3000 trials): 11.6/5.0/2.3/0.57 predicted vs 13.3/5.5/2.3/0.51 bins observed at
+    # delta/sigma 0.65/1.0/1.5/3.0.  A Delta-chi2 = 1 interval (the first version) understated it ~10x near the gate.
+    # DETECTION (step_t >= 8) and LOCATION (sigma) are different gates: at step_t ~8, 45 % of edges land > 4 bins out, so a
+    # consumer that needs the cell must gate on sigma, not on step_t.  Floored at the bin's quantisation 1/sqrt(12).
+    sig_bins = max(np.sqrt(26.0) * var / (hi - lo) ** 2, 1.0 / np.sqrt(12.0)) if hi > lo else None
+    edge_bin = (c - half_w + m[k]) % NB                  # first HIGH bin = the boundary
+    # contrast LOCAL to the edge (+-20 bins = +-40 samples): a wrong fold leaves a half-height step there, while a whole-window
+    # mean would dilute that (the two half-steps sit ~eps*fs apart, inside the window)
+    loc_lo = float(w[max(m[k] - 20, 0):m[k]].mean()); loc_hi = float(w[m[k]:m[k] + 20].mean())
+    return {"rise": edge_bin / NB * per * B, "sigma": sig_bins / NB * per * B, "nominal": nominal,
+            "contrast_db": float(10 * np.log10(loc_hi / loc_lo)) if loc_lo > 0 and loc_hi > 0 else None,
+            "step_t": step_t, "observable": "envelope-level-step"}
+
+
 def tie_epoch(x, start, fs, ch, fc, eps, s_sign=None):
     """x: the epoch's ALL-HF chunks, contiguous, complex64 scaled as tie5's (the u8 offset removed; the scale is irrelevant).
     start: global sample index of x[0].  ch: chunk length.  eps: the dongle's scale error (fraction) now.  s_sign: the run's
@@ -162,24 +259,53 @@ def tie_epoch(x, start, fs, ch, fc, eps, s_sign=None):
     tau, rms = _solve_tau(z, s_sign, ns, n0)
     dc = tc - np.polyval([adv, c0], tcen)
     tau_ext = np.polyval([adv, c0], iref / fs) % P
-    B = 2; p = np.abs(x) ** 2; nb = p.size // B; env = p[:nb * B].reshape(nb, B).mean(1)
-    NB = int(fs) // B; k = nb // NB * NB; rise_s = None
-    if k >= NB:
-        prof = env[:k].reshape(-1, NB).mean(0); sm = np.convolve(np.r_[prof, prof[:200]], np.ones(200) / 200, 'valid')[:NB]
-        hi = sm > np.median(sm); edges = np.where(np.diff(hi.astype(int)) != 0)[0]
-        rise = [int(e) for e in edges if not hi[e] and hi[(e + 1) % NB]]
-        rise_s = int(start + (rise[0] * B + 100 * B)) if rise else -1
+    ed = sdp0_edge(x, fs, eps)
+    rise_s = None if ed is None else (-1 if ed["rise"] is None else int(start + round(ed["rise"])))
     row = dict(n0=int(start), nch=int(nch), iref=int(start + iref), tau_ns=float(tau * 1e9), rms_rad=rms,
                chunk_dev_ns=[round(float(v) * 1e9, 3) for v in dc], tau_ext_ns=float(tau_ext * 1e9), eps_tie_ppm=float(-adv * 1e6),
                eps_used_ppm=float(eps * 1e6), d0_hz=d0, d0_raw_hz=d0_raw, d0_ref_hz=d0, d0_edge=bool(d0_edge), d0_sd=d0_sd, snr_med_db=float(np.median(snr)), nlines=int((snr > 10).sum()),
                sdp0_rise_sample=rise_s, s=int(s_sign), s_first=bool(first),
+               sdp0_rise_sigma_ns=None if not ed or ed["sigma"] is None else round(ed["sigma"] / fs * 1e9, 1),
+               sdp0_rise_sample_nominal=None if not ed else (-1 if ed["nominal"] is None else int(start + ed["nominal"])),
+               sdp0_fold="eps", sdp0_step_t=None if not ed or ed.get("step_t") is None else round(ed["step_t"], 1),
+               sdp0_observable=None if not ed else ed.get("observable"), sdp0_contrast_db=None if not ed or ed.get("contrast_db") is None else round(ed["contrast_db"], 2),
                adv_ns={str(q): round(v * 1e9, 3) for q, v in adv_by.items()}, adv_pred_ns=round(pred * 1e9, 3))
     row["s_check"] = ("agree" if s_pref == s_sign else "disagree") if decidable else "undecidable"
     if decidable and s_pref != s_sign: row["s_disagree"] = 1
     return row, s_sign
 
 
+def _selftest_fold():
+    """FIRES (2026-11-09): the SDP0 step repeats every PHC second = fs*(1+eps) dongle samples.  At eps = +-25 ppm the
+    eps-corrected fold must put the edge within 1 us (~2 samples, the 2-sample bin's limit) with sigma < 1 us; folding
+    with the WRONG SIGN of eps, or on NOMINAL 1 s (tie5's fold, kept as `nominal`), must miss by > 5 us.  The large eps is
+    deliberate: at NewHat's small eps a sign error barely smears, so a test there would pass the bug silently (Survey)."""
+    rng = np.random.default_rng(11); fs = 2048000.0; L = 4 * (1 << 20); res = {}
+    for eps_t in (+25e-6, -25e-6):
+        Ps = fs * (1 + eps_t); rise_t = 700000.3
+        i = np.arange(L, dtype=np.float64)
+        level = np.where(np.mod(i - rise_t, Ps) < Ps / 2, 1.5, 1.0)          # high for the half-second after each rise
+        x = (np.sqrt(level) * (1 + 0.05 * (rng.normal(size=L) + 1j * rng.normal(size=L)))).astype(np.complex64)
+        good = sdp0_edge(x, fs, eps_t); bad = sdp0_edge(x, fs, -eps_t)
+        e_good = (good["rise"] - rise_t) / fs * 1e6; e_bad = (bad["rise"] - rise_t) / fs * 1e6
+        e_nom = (good["nominal"] - rise_t) / fs * 1e6
+        xg = 10 ** (good["contrast_db"] / 10) - 1; xb = 10 ** (bad["contrast_db"] / 10) - 1   # excess step height, linear
+        assert abs(e_good) < 1.0 and good["sigma"] / fs * 1e6 < 1.0 and abs(xg - 0.5) < 0.05, (eps_t, e_good, good)
+        # a wrong fold splits the step: the split picks one half-step (position may survive) but the height HALVES
+        assert abs(e_bad) > 5.0 or xb < 0.75 * xg, ("wrong-sign fold not detected", eps_t, e_bad, xb, xg)
+        assert abs(e_nom) > 5.0, ("tie5's nominal fold + threshold should miss", eps_t, e_nom)
+        res[eps_t] = (e_good, good["sigma"] / fs * 1e6, e_bad, xb / xg, e_nom)
+    short = sdp0_edge(np.ones(int(0.5 * fs), np.complex64), fs, 0.0); assert short is None
+    # ABSENCE (the HAT case): no level step at all -> rise None, never a fitted noise edge.  FIRED: without the step_t gate the
+    # least-squares split returns a rising "edge" on pure noise about half the time
+    flat = (1 + 0.05 * (rng.normal(size=L) + 1j * rng.normal(size=L))).astype(np.complex64)
+    nz = sdp0_edge(flat, fs, 3e-6); assert nz is not None and nz["rise"] is None and (nz["step_t"] is None or nz["step_t"] < STEP_T_MIN), nz
+    print("  fold: " + "; ".join(f"eps {k*1e6:+.0f} ppm: eps fold {v[0]:+.2f} us (sigma {v[1]:.2f}); wrong sign {v[2]:+.1f} us with "
+                                 f"step height x{v[3]:.2f}; tie5 nominal fold {v[4]:+.1f} us" for k, v in res.items()) + "   PASS")
+
+
 def _selftest():
+    _selftest_fold()
     """A synthetic epoch with a KNOWN tau: odd comb lines rotating at their baseband frequency in dongle time (so the
     chunk-to-chunk advance is the physical -T*eps), a tuner offset d0, noise and an SDP0-like envelope step.  Fires: tau
     within 0.5 ns at two taus, s = +1 found, the eps the tie implies within 0.02 ppm of truth, the within-epoch chunk
@@ -195,12 +321,18 @@ def _selftest():
             x = (rng.normal(size=L) + 1j * rng.normal(size=L)) * 0.3
             for n in ns:
                 fb = _bb(n, fc, fs, eps, d0); fn = (n - n0) * F0
-                # PHC time of sample (start+j) is tau_true + (j - iref)*(1+eps)/fs past a comb epoch; line phase at iref is
+                # (convention, corrected 2026-11-09: positive eps = FAST dongle, so PHC time of sample (start+j) is tau_true +
+                # (j - iref)/(fs*(1+eps)) past a comb epoch -- _bb DIVIDES by (1+eps) and pred = -(ch/fs)*eps); line phase at iref is
                 # s*2*pi*fn*tau plus a common term, rotating at the line's baseband frequency
                 ph0 = s_true * 2 * np.pi * fn * tau_true + 0.4
                 cyc = (fb / fs) * (i - L // 2); cyc -= np.floor(cyc)
                 x += 0.05 * np.exp(1j * (2 * np.pi * cyc + ph0))
-            x *= np.where(((i + 500000) % fs) < fs / 2, 1.0, 1.05)                 # SDP0 envelope step, 1 Hz
+            # SDP0 step, 1 Hz of PHC time.  2026-11-09: this 5 % step is UNDETECTABLE against these in-phase comb lines (step_t
+            # ~1), and the old assertion only checked that SOME rise came back: tie5's threshold returned sample 5,208 against a
+            # true 523,997 (253 ms off) and passed.  The invariant asserted below is the one that matters: NEVER a confident wrong
+            # edge -- absent, or within 3 sigma.  (A stronger step here pulls d0 onto its own 1 Hz AM sideband and breaks the d0
+            # retry below: a real-data hazard too, if a bench's SDP0 level step is large.)  Detection and position: _selftest_fold.
+            x *= np.where(((i + 500000) % (fs * (1 + eps))) < fs * (1 + eps) / 2, 1.0, 1.05)
             x = x.astype(np.complex64)
             row, s = tie_epoch(x, start, fs, ch, fc, eps)
             err = (row["tau_ns"] - tau_true * 1e9 + P * 5e8) % (P * 1e9) - P * 5e8
@@ -208,7 +340,13 @@ def _selftest():
             assert abs(err) < 0.5, (tau_true, row["tau_ns"], err)
             assert abs(row["eps_tie_ppm"] - eps * 1e6) < 0.02, row["eps_tie_ppm"]
             assert max(abs(v) for v in row["chunk_dev_ns"]) < 1.0, row["chunk_dev_ns"]
-            assert row["nlines"] == len(ns) and row["sdp0_rise_sample"] not in (None, -1), row
+            assert row["nlines"] == len(ns), row
+            rise_true = (fs * (1 + eps) / 2 - 500000) % (fs * (1 + eps))
+            if row["sdp0_rise_sample"] not in (None, -1):                      # if it claims an edge, the edge must be RIGHT
+                sig_s = row["sdp0_rise_sigma_ns"] * 1e-9 * fs
+                assert abs(row["sdp0_rise_sample"] - start - rise_true) <= max(3 * sig_s, 2.5), (row["sdp0_rise_sample"] - start, rise_true, sig_s)
+            else:
+                assert row["sdp0_step_t"] is None or row["sdp0_step_t"] < STEP_T_MIN, row
             assert abs(row["d0_ref_hz"] - d0) < 0.05, (row["d0_raw_hz"], row["d0_ref_hz"], d0)
             # FIRE the refinement: the coarse median happens to land close here, so hand it a coarse d0 0.6 Hz off (the size
             # Survey measured on run5) and require the line-power peak to pull it back
