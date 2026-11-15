@@ -93,3 +93,20 @@ the -00 has no carrier phase [DS]. If a breakout carries the -00, fit one of the
   work, and it goes in rev A's plan.
 
 *Reviewed by the lead from bbgld's side, 2026-11-14: no reason it cannot work; tests 7–10 and the two notes above are his.*
+
+## Breakout boards (web search, 2026-11-14)
+
+- **SparkFun GNSS L1/L5 Breakout – NEO-F10N, SMA (GPS-24114), $41.50 at SparkFun** [vendor page, by search]. Its hardware
+  guide lists the pins the tests need: **EVENT** (the module's interrupt pin, i.e. EXTINT), **PPS**, **SAFE**, **RST**,
+  the UART, an SMA and a backup battery; USB-C goes through a CH340 serial bridge, with cut jumpers (USB-TX, USB-RX) to
+  free the UART, and a PPS LED with its own cut jumper. **Which variant it carries (-00 or -20) was not found.** If it
+  is the -00, tests 5 and 6 need one of Bob's -20 modules swapped on.
+- **Cut the PPS LED jumper before timing tests.** The LED hangs on the TIMEPULSE net, which this page says must carry no
+  load (SAFEBOOT_N), and an LED on a pulse output is what H-GNSS-3 forbids on the HAT.
+- **"Any NEO breakout would work" (Bob): the outline is shared, the pin functions are not.** The 24-pad NEO outline is
+  common, and power, ground, RF, UART, TIMEPULSE, EXTINT, RESET_N and V_BCKP sit on the same pads on the F10N and F10T
+  [DS]. But the F10N marks pads 2, 5–7 and 15–19 **Reserved, not connected** [DS], and on older NEO modules those pads
+  carry USB, I²C and a port-select pin [A, from memory of the NEO-M8/M9 pinouts]. A breakout for one of those ties
+  them to a USB connector, I²C pull-ups or a strap. And an **L1-only breakout may have an L1 filter or LNA in the
+  antenna path, which removes L5** [A]. So a swap onto another NEO breakout can work, after checking its schematic for
+  those pads and for the RF path. The F10N's own breakout avoids both questions.

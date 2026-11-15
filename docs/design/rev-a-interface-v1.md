@@ -39,7 +39,7 @@ mated pair at minimum, dressed and tied down (antenna-port requirement 2).
 | **ADC_CLK** | SDP1 buffer (arm A, SDP1 = 800 kHz) | LF ADC clock select 0 Ω | 800 kHz | footprints only (DNP) |
 | **REF_25M** | TCXO copy buffer (HAT item 2) | Si5351 reference | 25 MHz | footprints only (DNP) |
 
-**Open for Bob (I1):** u.FL plus retention clips (cheap; Bob's 10-20 cabling) against MMCX, which antenna-port
+**I1 DECIDED 2026-11-14 (Bob): u.FL.** The limited mating life does not matter, since the jumpers are mated once and the test-point pairs are meant never to be used, and the small footprint is a benefit. Retention clips stay as an unpopulated option. The question as it was put: **(I1)** u.FL plus retention clips (cheap; Bob's 10-20 cabling) against MMCX, which antenna-port
 requirement 2 prefers. Recommendation: u.FL plus clips for rev A, because a five-board learning build is exactly where
 cheap, re-matable jumpers pay off.
 
@@ -157,7 +157,7 @@ is ON.
 
 | # | item | who |
 |---|---|---|
-| I1 | u.FL + clips, or MMCX, for the board-to-board coax | Bob |
+| I1 | ~~u.FL + clips, or MMCX, for the board-to-board coax~~ **DECIDED 2026-11-14: u.FL** | Bob |
 | I2 | ~~the GPIO alternate-function checks in §5~~ **done 2026-11-03**, except the default pulls [A], which the external pulls make moot | Hardy |
 | I3 | ~~ADC_SDO_B: depends on the LF ADC part~~ settled: one SDO line on SPI0, as a constraint on D7 | — |
 | I4 | review: ~~Caleb (§1, §2, §6), the lead (§5 against bbgld and `establish()`), Survey (§2's external connectors)~~ **all three approved with changes, 2026-11-03; the changes are folded** | hive |
