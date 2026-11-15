@@ -68,6 +68,10 @@ answer. NewHat's EVK-F9T stays as the lab's comparison receiver.
 | 4 | Run test 3 for 24 h | the slow, non-averaging part (position wander, L5 on vs off) |
 | 5 | RAWX + TM2 + NAV-CLOCK at 1 Hz on the one UART, at 115200 and 460800 baud | that one port carries timing and bulk without loss |
 | 6 | Poll for UBX-RXM-TM; else compare TM2 + NAV-CLOCK with rcvTow | whether a PePPAR-style own solution can use the mark |
+| 7 | **Antenna pull (the lead):** remove the antenna for 2 min; log TM2 flags, accEst and NAV-PVT tAcc at 1 Hz | whether accEst rises within seconds, and whether TM2 keeps arriving with no fix. bbgld's GNSS trust rests on accEst, because the X20P's valid flags stayed set on a dead fix |
+| 8 | **Per-start bias (the lead):** in the test 3 setup, restart the F10N five times, cold and warm; report the F10N − F9T mean per start | a constant that changes at each start. Two receivers at FoB0 ranged 115 ns over five starts (`2026-11-13-gnss-anchor-resolution-and-accuracy.md`); for a 20 ns product this matters more than the 30 ns pulse figure |
+| 9 | **Tick autocorrelation (the lead):** TM2 of a STABLE source (the GNSSDO+ PPS, not a sliding one); how long do runs on one tick last? | whether the quantisation averages. TM2 has no qErr; on the HAT's good crystal the mark can sit on one tick for many seconds and bias the servo |
+| 10 | **TM2 latency (the lead):** in test 5, log each TM2's arrival time after its edge with RAWX on, at both baud rates: median and worst case. Also look for the F9T's short-TOW quirk (`2026-10-08-f9t-tm2-tow-short-900ms.md`) on this firmware | bbgld must hold second N's mark before it acts on second N+1 (about 30 ms on MadHat today) |
 
 ⚠ **Check the breakout's variant before buying.** Tests 1–4 run on either variant, but 5 and 6 need the **-20**;
 the -00 has no carrier phase [DS]. If a breakout carries the -00, fit one of the five -20 modules to it, or ask the vendor.
@@ -80,3 +84,12 @@ the -00 has no carrier phase [DS]. If a breakout carries the -00, fit one of the
 - H-GNSS-3: TIMEPULSE (pin 3) → SDP2 with **no pull-down and no load**, because of SAFEBOOT_N. SAFEBOOT_N (pin 1) to a
   test pad. There is no second time pulse and no EXTINT2 to guard.
 - H-GNSS-6: LNA_EN (pin 14) is available to switch an external LNA or antenna bias [DS].
+- **SAFEBOOT_N and the NIC's pin state (the lead):** "no load" on the TIMEPULSE net must include SDP2's *state*. An SDP
+  left as an output driving low, from an earlier PEROUT or a mis-set pin function, at the module's reset would put the
+  module in safeboot. So **buffer the net**: a single-gate buffer between TIMEPULSE and SDP2, input high-impedance, so
+  nothing the NIC does can reach pin 3. Its delay joins the fixed-delay inventory. A rule that the module resets only
+  while SDP2 is an input would depend on driver state, which RULE 1 says not to trust.
+- **Software (the lead):** bbgld's receiver setup is written for the F9T and X20P. Porting it to SPG 6.00 is ordinary
+  work, and it goes in rev A's plan.
+
+*Reviewed by the lead from bbgld's side, 2026-11-14: no reason it cannot work; tests 7–10 and the two notes above are his.*
