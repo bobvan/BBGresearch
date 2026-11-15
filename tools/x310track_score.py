@@ -44,7 +44,8 @@ if "-h" in sys.argv or "--help" in sys.argv or len(sys.argv) < 2: print(__doc__)
 import numpy as np
 import allantools
 
-TAUS = [0.1, 0.3, 1, 3, 10, 30, 100, 300, 1000, 3000]      # 1000 and 3000 s added 2026-11-15 (AMENDMENT 3) for the two-hour tracks, before any was opened; FS10 = 10.0; MIN_TERMS = 10
+TAUS = [0.1, 0.3, 1, 3, 10, 30, 100, 300, 1000, 3000]; FS10 = 10.0; MIN_TERMS = 10
+# 1000 and 3000 s were added 2026-11-15 (AMENDMENT 3) for the two-hour tracks, before any was opened.
 MORSE = {".-": "A", "-...": "B", "-.-.": "C", "-..": "D", ".": "E", "..-.": "F", "--.": "G", "....": "H", "..": "I", ".---": "J", "-.-": "K",
          ".-..": "L", "--": "M", "-.": "N", "---": "O", ".--.": "P", "--.-": "Q", ".-.": "R", "...": "S", "-": "T", "..-": "U", "...-": "V",
          ".--": "W", "-..-": "X", "-.--": "Y", "--..": "Z"}
