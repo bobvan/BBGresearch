@@ -88,11 +88,12 @@ and 50 MHz, with the three 50 MHz captures spread from −0.2 to −5.5 ns.
    +1.6, −4.7; torqued +1.6, +2.4, +1.8, −4.6. 40 MHz: hand −2.9, −2.9, −3.7, −3.8; torqued −3.4, −4.0, −4.1, −5.2.
    The two groups have the same centre and the same spread, and each contains one large jump.
 2. **The unpadded reading is not repeatable across re-makes (MEASURED).** Of 13 re-makes of the RX2 joint without the
-   attenuator, 5 moved the 50 MHz median by more than 2 ns (2.5, 4.8, 2.6, 2.8 and 6.3 ns) and 8 left it within about
+   attenuator, 5 moved the 50 MHz median by more than 2 ns (2.5, 4.8, 2.6, 2.8 and 6.5 ns) and 8 left it within about
    1 ns. The largest jump (+1.8 to −4.7 ns, 6.5 ns) happened on an ordinary hand re-make and persisted through the next,
    torqued, one. So the rewire spread first reported for this session (2.5 ns) understates it.
 3. **With nothing touched, it holds (MEASURED, 2 min).** 15 captures at 50 MHz stayed between −3.6 and −5.3 ns.
-   Re-routing the cable did nothing. Handling the far-end joint moved 50 MHz by about 2 ns.
+   Re-routing the cable did nothing. After the far-end joint was handled, 50 MHz read −2.6 against −4.2 ns: 1.6 ns,
+   one trial, not distinguishable from the re-make and capture scatter.
 4. **The 45 MHz fit fails often, and not for lack of signal (MEASURED).** In every rejected capture that printed
    diagnostics, all 78 windows were over threshold at a median 56 dB, and the grid fit left 0 or 1 line, at a
    constant residual of 243.2–243.3 Hz. The BasicRX fitted 45 MHz every time. Unpadded on the WBX, 31 of 71
@@ -102,17 +103,26 @@ and 50 MHz, with the three 50 MHz captures spread from −0.2 to −5.5 ns.
    7 ns swing across 10 MHz. "Flat to about 2 ns" is withdrawn for the WBX at 40–50 MHz (Caleb).
 6. **A first-capture effect at 50 MHz (hypothesis; Caleb, from 4 points).** With the attenuator, the first 50 MHz
    capture after the retune from 40 MHz read −0.8, −0.9, −0.9 and −2.1 ns against about −3.0 for the others.
+   Against it (Caleb, from the unpadded files): over 19 unpadded runs the first 50 MHz capture minus the mean of the
+   rest has median −0.3 ns, range −1.3 to +0.7. Those retunes were from 45 MHz, not 40, so the hypothesis is weakened,
+   not removed.
 
 ## The 6 dB attenuator: suggestive, not shown
 
 With the attenuator at RX2, four fittings (the first plus three re-makes) agreed to 0.4, 0.5 and 0.8 ns at 40, 45 and
 50 MHz, and none of the 12 captures at 45 MHz was rejected.
 
+Fitting it did not change the readings: 01:52Z read −4.6 / +4.5 / −2.6 ns and 01:56Z, with the attenuator in,
+−4.2 / +3.4 / −2.2 ns. Fitting it was itself a re-make of that joint. Any reading in which the attenuator changes what
+the WBX sees has to accommodate the response staying where it was.
+
 ⚠ **This does not yet show that the attenuator cures the re-make sensitivity.** An earlier version of this result,
 given to Bob and Caleb during the session, said it did. The check: without the attenuator, 8 of 13 re-makes also left
 the reading within about 1 ns, including two runs of three in a row (00:50–00:54Z and 01:26–01:36Z). If a re-make moves
 the reading with probability 5/13, three in a row without a move has probability (8/13)³ = 0.23. Three quiet re-makes
-with the attenuator are what chance alone gives about one time in four. The attenuator result needs 12 or more
+with the attenuator are what chance alone gives about one time in four. That figure treats re-makes as independent,
+which they probably are not: the readings look like two states, and quiet runs cluster. If moves cluster, three quiet
+re-makes in a row are less surprising still; the 0.23 is illustrative and the conclusion does not depend on it. The attenuator result needs 12 or more
 re-makes to mean anything (15 quiet ones would have probability under 0.1 % at that rate). The absence of 45 MHz
 rejects (0 of 12) is no stronger: the unpadded configurations in which 50 MHz read negative, as it did with the
 attenuator, rejected only 5 of 30.
@@ -124,7 +134,9 @@ attenuator, rejected only 5 of 30.
   a 5.5 MHz lever it moves `d_tau` by at most about 0.17 of the ripple's amplitude, so under 1 ns even with total
   reflection at both ends (DERIVED; checked by Caleb).
 - **Withdrawn: the dipole on TX/RX as the cause of the first jump.** The reading did not return when the dipole did,
-  and the same jump later happened with TX/RX untouched.
+  and the same jump later happened with TX/RX untouched. That leaves the 00:41Z row (50 MHz moved 7.7 ns with no RX2
+  re-make) without a tested explanation; TX/RX is the adjacent connector, and handling it may have disturbed the RX2
+  joint.
 - **Open, with the test that separates them (Session A2):**
 
   | reading | 6 dB → 12 dB at RX2 | dipole off, TX/RX terminated | BasicRX |
