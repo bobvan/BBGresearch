@@ -24,7 +24,7 @@ RULES   (all fixed here; none is tuned on data)
   TRUENESS  (f0 + the slope of the unwrapped phase) + the nominal mixing offset, against the carrier frequency GIVEN to the
          tool, in Hz and ppb.  It is the station's offset from that number, against the GNSS-disciplined reference.
   STABILITY overlapping ADEV and standard TDEV (allantools, phase data, rate 10 Hz) at tau = 0.1, 0.3, 1, 3, 10, 30, 100,
-         300 s.  The number of terms is N - 2m (ADEV) with m = tau x 10.  A point with fewer than 10 terms is a BOUND.
+         300 s (and, by AMENDMENT 3, 1000 and 3000 s where a track is long enough).  The number of terms is N - 2m (ADEV) with m = tau x 10.  A point with fewer than 10 terms is a BOUND.
          Nothing is removed first except what the estimators remove themselves (a constant frequency).
   LEVEL  the carrier's power over the median of the 4 kS/s spectrum, scaled to 1 Hz.
   VOR IDENTITY (only with --vor)
@@ -44,7 +44,7 @@ if "-h" in sys.argv or "--help" in sys.argv or len(sys.argv) < 2: print(__doc__)
 import numpy as np
 import allantools
 
-TAUS = [0.1, 0.3, 1, 3, 10, 30, 100, 300]; FS10 = 10.0; MIN_TERMS = 10
+TAUS = [0.1, 0.3, 1, 3, 10, 30, 100, 300, 1000, 3000]      # 1000 and 3000 s added 2026-11-15 (AMENDMENT 3) for the two-hour tracks, before any was opened; FS10 = 10.0; MIN_TERMS = 10
 MORSE = {".-": "A", "-...": "B", "-.-.": "C", "-..": "D", ".": "E", "..-.": "F", "--.": "G", "....": "H", "..": "I", ".---": "J", "-.-": "K",
          ".-..": "L", "--": "M", "-.": "N", "---": "O", ".--.": "P", "--.-": "Q", ".-.": "R", "...": "S", "-": "T", "..-": "U", "...-": "V",
          ".--": "W", "-..-": "X", "-.--": "Y", "--..": "Z"}
