@@ -466,6 +466,39 @@ def _selftest():
     return ok
 
 
+def fs_type(path):
+    """Filesystem type of the mount holding `path` (longest /proc/mounts prefix), or None."""
+    path = os.path.realpath(path); best, typ = "", None
+    try:
+        for ln in open("/proc/mounts"):
+            f = ln.split()
+            if len(f) >= 3 and (path == f[1] or path.startswith(f[1].rstrip("/") + "/")) and len(f[1]) > len(best):
+                best, typ = f[1], f[2]
+    except OSError:
+        return None
+    return typ
+
+
+def save_raw(dirpath, x, meta, secs=None):
+    """Write one capture as int16 interleaved I/Q (.npy) plus a JSON sidecar; return bytes written.
+
+    The X310 streams sc16 on the wire and UHD scales it to fc32 by 1/32768, so round(x*32768) back to int16 is LOSSLESS
+    and half the size of complex64. The sidecar carries the whole operating point (tune, LO/DSP split, rate, gain,
+    antenna, adj, mode, pins, settle, position since retune, the capture report): a raw file is the artefact that
+    outlives the session, so everything needed to re-analyse it must be inside it (CLAUDE.md, *write a gate*)."""
+    import json
+    n = len(x) if not secs else min(len(x), int(round(meta["rate"] * secs)))
+    q = np.empty((n, 2), np.int16)
+    q[:, 0] = np.clip(np.round(x[:n].real * 32768.0), -32768, 32767)
+    q[:, 1] = np.clip(np.round(x[:n].imag * 32768.0), -32768, 32767)
+    stem = os.path.join(dirpath, meta["stem"])
+    np.save(stem + ".npy", q)
+    meta = dict(meta, n_samples=n, format="int16 interleaved I,Q; fc32 = int16/32768", file=os.path.basename(stem) + ".npy")
+    with open(stem + ".json", "w") as fh:
+        json.dump(meta, fh, indent=1, default=str)
+    return q.nbytes
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--bands", default="1e6,3e6,10e6,30e6")
@@ -500,6 +533,20 @@ def main():
                     help="one capture at the first band, labelled COMB DISCONNECTED: run it with the comb cable OFF at the "
                          "receiver; it must give NO coherent peak (RULE 1's negative half, done by hand in daemon mode)")
     ap.add_argument("--reps", type=int, default=1, help="captures per band (the 09-22 table used 3)")
+    ap.add_argument("--settle-s", default="0",
+                    help="seconds to wait after a RETUNE before the first capture there; a comma list (e.g. 0,10) is "
+                         "cycled per VISIT TO EACH TUNE, not per retune, so every tune gets every settle value even when "
+                         "the band count is even (an alternation per retune would alias onto alternate bands). The "
+                         "band x settle cells are printed at the end; look for a zero (2026-11-15, the 50 MHz first-capture "
+                         "pattern)")
+    ap.add_argument("--save-raw", default=None, metavar="DIR",
+                    help="save raw IQ (int16, lossless from sc16) plus a JSON operating-point sidecar for the first "
+                         "--save-raw-n captures after every retune, rejected captures INCLUDED. DIR must be tmpfs "
+                         "(/dev/shm): a Pi's SD budget is 0.2 MB/s and 1 s at 12.5 MS/s is 50 MB; copy it off afterwards")
+    ap.add_argument("--save-raw-n", type=int, default=1, help="captures to save after each retune (default 1)")
+    ap.add_argument("--save-raw-secs", type=float, default=None, help="save only the first S seconds of each capture")
+    ap.add_argument("--save-raw-max-mb", type=float, default=4000.0, help="stop saving (not capturing) past this total")
+    ap.add_argument("--save-raw-any-fs", action="store_true", help="allow a non-tmpfs DIR (never on a Pi's SD card)")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
 
@@ -514,6 +561,17 @@ def main():
     import numpy as np
     from radiolock import radio
     bands = [float(b) for b in a.bands.split(",")]
+    settles = [float(v) for v in str(a.settle_s).split(",")]
+    if any(v < 0 for v in settles):
+        raise SystemExit("rxdispersion: --settle-s must be >= 0")
+    if a.save_raw:
+        os.makedirs(a.save_raw, exist_ok=True)
+        ft = fs_type(a.save_raw)
+        if ft != "tmpfs" and not a.save_raw_any_fs:
+            raise SystemExit(f"rxdispersion: --save-raw {a.save_raw} is on '{ft}', not tmpfs: refusing (SD write budget). "
+                             "Use /dev/shm/..., or --save-raw-any-fs on a host with no SD card")
+        print(f"  saving raw: first {a.save_raw_n} capture(s) after each retune -> {a.save_raw} ({ft}), "
+              f"cap {a.save_raw_max_mb:.0f} MB")
     x310 = a.radio == "x310"
 
     if x310:
@@ -580,6 +638,8 @@ def main():
             seq = [b for b in bands for _ in range(max(1, a.reps))]      # no automatic control: it is --control-only, by hand
         else:
             seq = [b for b in bands for _ in range(max(1, a.reps))] + [None]
+        prev_tune, t_tune, pos = None, None, 0
+        visits, cells, raw_bytes, run_tag = {}, {}, 0, time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
         for fc in seq:                            # None = the comb-OFF control, LAST
             if fc is None:
                 # RULE 1, the negative half: prove the answer came from the COMB.  Run the
@@ -608,6 +668,15 @@ def main():
                     r, fcr = rr, rr.freq
             except Exception as e:
                 print(f"  {label:>10}  open/tune failed: {str(e)[:48]}"); continue
+            if fc != prev_tune or not x310:       # the RSPduo path reopens per capture: every capture is a retune
+                k = visits.get(fc, 0); visits[fc] = k + 1
+                settle = settles[k % len(settles)]
+                if settle > 0:
+                    time.sleep(settle)
+                prev_tune, t_tune, pos = fc, time.time() - settle, 0
+            pos += 1
+            cells[(label, settle)] = cells.get((label, settle), 0) + 1
+            t_since = time.time() - t_tune
             x, rep = (r.capture(int(a.rate * a.secs), bulk=(a.bulk or None)) if x310 else r.capture(int(a.rate * a.secs)))
             stc = bbgld_state()
             tune = getattr(r, "tune", None) if x310 else None
@@ -615,14 +684,28 @@ def main():
             mode_flag = "" if not stc or stc.get("exec_mode") in (None, "LOCKED") else f"  [bbgld {stc.get('exec_mode')}: comb rate not steady]"
             if not x310:
                 del r; r = None
+            pos_s = f"  pos {pos} settle {settle:g}s t+{t_since:.1f}s"
             if x is None or not rep.get("clean"):
-                print(f"  {label:>10}  capture not clean: {str(rep)[:60]}"); continue
+                print(f"  {label:>10}  capture not clean: {str(rep)[:60]}" + pos_s); continue
+            if a.save_raw and pos <= a.save_raw_n:
+                if raw_bytes / 1e6 >= a.save_raw_max_mb:
+                    pos_s += "  [raw NOT saved: cap reached]"
+                else:
+                    stem = f"rxdisp_{run_tag}_{label.replace('.', 'p')}_v{visits[fc]}_pos{pos}"
+                    meta = {"stem": stem, "utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "label": label,
+                            "fc_requested_hz": fc, "fc_readback_hz": fcr, "tune": tune, "rate": a.rate, "secs": a.secs,
+                            "radio": a.radio, "subdev": a.subdev, "antenna": a.antenna, "ifgr": a.ifgr,
+                            "comb_hz": a.comb_hz, "pins": pins, "bbgld": stc, "settle_s": settle, "pos": pos,
+                            "t_since_tune_s": t_since, "visit": visits[fc],
+                            "report": {k_: v for k_, v in rep.items() if k_ not in ("errors",)}, "argv": sys.argv}
+                    raw_bytes += save_raw(a.save_raw, x, meta, a.save_raw_secs)
+                    pos_s += f"  raw {stem}"
             spacing_hz = line_spacing(a.comb_hz)
             g = delay_split(x, a.rate, spacing_hz, min_snr_db=a.min_snr)
             if g is None:
                 why = "; ".join(f"{half}: {v}" for half, v in SPLIT_REJECT.items() if v)
                 print(f"  {label:>10}  too few comb lines above threshold  [{why}]" + (f"  adj {stc['applied_ppb']:.1f} ppb" if stc else "")
-                      + tune_s + f"  recv {rep.get('recv_mode')}"); continue
+                      + tune_s + f"  recv {rep.get('recv_mode')}" + pos_s); continue
             # ABSOLUTE tau needs the sample-0 epoch.  Referencing the peak to the start of
             # the capture and calling it absolute is the exact error this whole tool was
             # rebuilt to avoid, so it is computed only when the epoch is actually there.
@@ -654,7 +737,14 @@ def main():
             print(f"  {label:>10} {g['lo']['n_lines']:5d}/{g['hi']['n_lines']:<6d} "
                   f"{g['d_tau_ns']:10.1f} {g['df_hz']/1e6:10.3f} "
                   f"{g['slope_ns_per_mhz']:9.1f} {g['coherence']:6.3f} {abs_s:>12}  {note}"
-                  + (f"  adj {stc['applied_ppb']:.1f} ppb" if stc else "") + tune_s + f"  recv {rep.get('recv_mode')}" + mode_flag)
+                  + (f"  adj {stc['applied_ppb']:.1f} ppb" if stc else "") + tune_s + f"  recv {rep.get('recv_mode')}" + mode_flag + pos_s)
+        if len(settles) > 1:                     # print the DESIGN MATRIX and look for a zero (CLAUDE.md, *interleave*)
+            labs = sorted({l for l, _ in cells}); print("  band x settle cells (captures):")
+            for l in labs:
+                row = [cells.get((l, s_), 0) for s_ in settles]
+                print(f"    {l:>10} " + " ".join(f"{s_:g}s:{c}" for s_, c in zip(settles, row)) + ("   <-- EMPTY CELL" if 0 in row else ""))
+        if a.save_raw:
+            print(f"  raw saved: {raw_bytes/1e6:.0f} MB in {a.save_raw}  (copy to gt /home, then delete from tmpfs)")
         if not a.no_arm:
             arm_comb(True, int(a.comb_hz))       # ad-hoc mode restores the comb it released for the control
         else:

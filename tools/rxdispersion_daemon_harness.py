@@ -70,3 +70,86 @@ for name, sc, sdp1, extra, want_refused, want_sdpout in cases:
           + ("" if ok else f"   [{refused}] {sd}"))
     assert ok, name
 print("PIN-SAFETY HARNESS: a pin is touched only with --arm, on an ad-hoc host with the comb not yet established   PASS")
+
+
+# ---- 2026-11-15: --save-raw and --settle-s (the lead's request after the 50 MHz first-capture pattern) ----
+#  H  daemon mode, --save-raw on tmpfs, --settle-s 0,0.5, bands 30,31,30,31 x reps 2:
+#     raw saved for pos 1 only, int16 round trip LOSSLESS, sidecar carries the operating point, settle cycles PER TUNE
+#     (each tune sees both values -- a per-retune alternation would give 30 MHz only 0 s and 31 MHz only 0.5 s)
+#  I  --save-raw on a non-tmpfs directory -> refused before any capture
+import json, tempfile, glob, io, numpy as np
+
+class X310Clean(X310):
+    def capture(self, n, bulk=None):
+        rng = np.random.default_rng(7)
+        q = rng.integers(-2000, 2000, size=(n, 2)).astype(np.float32) / 32768.0   # sc16-representable values
+        return (q[:, 0] + 1j * q[:, 1]).astype(np.complex64), {"clean": True, "recv_mode": "bulk", "t0_secs": 1.6}
+    tune = {"actual_rf_hz": 30e6, "actual_dsp_hz": 0.0}
+
+
+def run_raw(extra, outdir):
+    sleeps = []
+    def fake_run(a, **k):
+        if a[:2] == ["systemctl", "is-active"]:
+            return types.SimpleNamespace(returncode=0)
+        raise AssertionError(f"unexpected subprocess: {a}")
+    subprocess.run = fake_run; R.subprocess.run = fake_run
+    R.pin_state = lambda: {"SDP0": "2 0", "SDP1": "2 1", "SDP2": "1 0", "SDP3": "0 0"}
+    R.time.sleep = lambda s: sleeps.append(s)
+    xc.X310 = X310Clean
+    sys.argv = ["rxdispersion.py", "--radio", "x310", "--rate", "12.5e6", "--secs", "0.001",
+                "--bands", "30e6,31e6,30e6,31e6", "--reps", "2", "--save-raw", outdir] + extra
+    buf = io.StringIO(); refused = None
+    try:
+        with contextlib.redirect_stdout(buf):
+            R.main()
+    except SystemExit as e:
+        refused = str(e)
+    xc.X310 = X310
+    return refused, sleeps, buf.getvalue()
+
+
+shm = tempfile.mkdtemp(prefix="rxdisp_h_", dir="/dev/shm")
+refused, sleeps, out = run_raw(["--settle-s", "0,0.5"], shm)
+npys = sorted(glob.glob(os.path.join(shm, "*.npy")))
+okH = refused is None and len(npys) == 4 and all("_pos1" in p for p in npys)
+q = np.load(npys[0]); meta = json.load(open(npys[0][:-4] + ".json"))
+x_ref, _ = X310Clean().capture(int(12.5e6 * 0.001))
+okH &= np.array_equal(q[:, 0], np.round(x_ref.real * 32768).astype(np.int16))           # lossless
+okH &= all(k in meta for k in ("tune", "bbgld", "pins", "settle_s", "pos", "ifgr", "antenna", "rate"))
+okH &= sleeps == [0.5, 0.5]            # visit 2 of each tune: settle[1]; visit 1: settle[0] = 0 -> no sleep
+okH &= "EMPTY CELL" not in out and "30.000M 0s:2 0.5s:2" in " ".join(out.split())
+print(f"  H: save-raw tmpfs + settle 0,0.5 -> {len(npys)} raw files, sleeps {sleeps}, lossless, sidecar ok   {'PASS' if okH else 'FAIL'}")
+if not okH: print(out)
+assert okH, "H"
+for f_ in glob.glob(os.path.join(shm, "*")): os.remove(f_)
+os.rmdir(shm)
+
+home = tempfile.mkdtemp(prefix="rxdisp_i_", dir=os.path.expanduser("~"))
+refused, sleeps, out = run_raw([], home)
+okI = refused is not None and "not tmpfs" in refused and not glob.glob(os.path.join(home, "*"))
+print(f"  I: save-raw on a non-tmpfs dir -> {'REFUSED' if refused else 'ran'}   {'PASS' if okI else 'FAIL'}")
+os.rmdir(home)
+assert okI, "I"
+print("SAVE-RAW / SETTLE HARNESS: PASS")
+
+# J  the empty-cell flag must FIRE on a design that leaves one: each tune visited ONCE with --settle-s 0,0.5 means no tune
+#    ever sees 0.5 s. (A check that has never fired is not evidence -- CLAUDE.md, *add a safeguard*.)
+shm = tempfile.mkdtemp(prefix="rxdisp_j_", dir="/dev/shm")
+refused, sleeps, out = run_raw(["--settle-s", "0,0.5", "--save-raw-n", "0"], shm)   # two visits per tune: no empty cell expected
+def run_once():
+    subprocess.run = lambda a, **k: types.SimpleNamespace(returncode=0)
+    R.subprocess.run = subprocess.run
+    xc.X310 = X310Clean
+    sys.argv = ["rxdispersion.py", "--radio", "x310", "--rate", "12.5e6", "--secs", "0.001",
+                "--bands", "30e6,31e6", "--reps", "1", "--settle-s", "0,0.5"]
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        R.main()
+    xc.X310 = X310
+    return buf.getvalue()
+outJ = run_once()
+okJ = "EMPTY CELL" in outJ and "EMPTY CELL" not in out
+print(f"  J: one visit per tune with two settle values -> empty cell {'FLAGGED' if 'EMPTY CELL' in outJ else 'missed'}   {'PASS' if okJ else 'FAIL'}")
+os.rmdir(shm)
+assert okJ, "J"
