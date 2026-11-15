@@ -133,6 +133,10 @@ def group_delay(x, rate, fc, comb_hz, offset_hz, min_snr_db=10.0):
             "resid_rad": float(np.std(resid)), "median_snr": float(np.median(sn))}
 
 
+SPLIT_REJECT = {}
+REJECT = {}     # why the last delay_xcorr returned None (2026-11-14, the lead: a reject must be data, not one line)
+
+
 def delay_xcorr(x, rate, comb_hz, min_snr_db=6.0, fine=1501, flo=0.05, fhi=0.42, X=None):
     """Group delay by MATCHED FILTER, with no phase unwrapping anywhere.
 
@@ -188,12 +192,15 @@ def delay_xcorr(x, rate, comb_hz, min_snr_db=6.0, fine=1501, flo=0.05, fhi=0.42,
     step = comb_hz / df
     ev_floor_db = 10 * np.log10(2 * np.log(max(3, 2 * half + 1)) / np.log(2))
     ks, js, fmeas = [], [], []
+    snrs, n_win = [], 0
+    REJECT.clear()
     for k in range(-int((anchor - lo_i) / step), int((hi_i - anchor) / step) + 1):
         c0 = int(round(anchor + k * step))
         a_, b_ = max(c0 - half, 2), min(c0 + half + 1, P.size - 2)
         if b_ - a_ < 3:
             continue
         j = a_ + int(np.argmax(P[a_:b_]))
+        n_win += 1; snrs.append(10 * np.log10(P[j] / med))
         # THE THRESHOLD MUST KNOW HOW MANY BINS IT SEARCHED.  P[j] is a window MAXIMUM,
         # not a sample, so comparing it to the global median is an extreme-value test
         # wearing an SNR test's clothes.  For exponential noise the max of M bins already
@@ -208,7 +215,11 @@ def delay_xcorr(x, rate, comb_hz, min_snr_db=6.0, fine=1501, flo=0.05, fhi=0.42,
         if abs(d) > 0.6:
             continue
         ks.append(k); js.append(j); fmeas.append((j + d - half_n) * df)
+    REJECT.update(n_windows=n_win, n_over_threshold=len(ks), threshold_db=round(min_snr_db + ev_floor_db, 1),
+                  median_window_snr_db=round(float(np.median(snrs)), 1) if snrs else None,
+                  max_window_snr_db=round(float(np.max(snrs)), 1) if snrs else None)
     if len(ks) < 8:
+        REJECT["stage"] = "too few windows over the extreme-value threshold"
         return None
     ks = np.asarray(ks, float); js = np.asarray(js, int); fmeas = np.asarray(fmeas)
 
@@ -232,6 +243,8 @@ def delay_xcorr(x, rate, comb_hz, min_snr_db=6.0, fine=1501, flo=0.05, fhi=0.42,
     grid_resid_hz = float(np.std(fmeas - f))
     good = np.abs(f / df - (js - half_n)) < 0.6        # model must still point at its own bin
     if good.sum() < 8:
+        REJECT.update(stage="grid fit: too few lines left pointing at their own bin", n_kept=int(keep.sum()), n_good=int(good.sum()),
+                      grid_resid_hz=round(grid_resid_hz, 3))
         return None
     ks, js, fmeas, f = ks[good], js[good], fmeas[good], f[good]
 
@@ -296,9 +309,10 @@ def delay_split(x, rate, comb_hz, min_snr_db=6.0, guard=0.02):
     """
     n = x.size
     X = np.fft.fft(np.asarray(x, dtype=np.complex128) * np.hanning(n))
-    lo = delay_xcorr(None, rate, comb_hz, min_snr_db, flo=-0.42, fhi=-guard, X=X)
-    hi = delay_xcorr(None, rate, comb_hz, min_snr_db, flo=guard, fhi=0.42, X=X)
+    lo = delay_xcorr(None, rate, comb_hz, min_snr_db, flo=-0.42, fhi=-guard, X=X); rej_lo = dict(REJECT)
+    hi = delay_xcorr(None, rate, comb_hz, min_snr_db, flo=guard, fhi=0.42, X=X); rej_hi = dict(REJECT)
     if lo is None or hi is None:
+        SPLIT_REJECT.clear(); SPLIT_REJECT.update(lo=None if lo is not None else rej_lo, hi=None if hi is not None else rej_hi)
         return None
     period = 1e9 / comb_hz
     d = (hi["tau_ns"] - lo["tau_ns"] + period / 2) % period - period / 2
@@ -606,7 +620,9 @@ def main():
             spacing_hz = line_spacing(a.comb_hz)
             g = delay_split(x, a.rate, spacing_hz, min_snr_db=a.min_snr)
             if g is None:
-                print(f"  {label:>10}  too few comb lines above threshold"); continue
+                why = "; ".join(f"{half}: {v}" for half, v in SPLIT_REJECT.items() if v)
+                print(f"  {label:>10}  too few comb lines above threshold  [{why}]" + (f"  adj {stc['applied_ppb']:.1f} ppb" if stc else "")
+                      + tune_s + f"  recv {rep.get('recv_mode')}"); continue
             # ABSOLUTE tau needs the sample-0 epoch.  Referencing the peak to the start of
             # the capture and calling it absolute is the exact error this whole tool was
             # rebuilt to avoid, so it is computed only when the epoch is actually there.
@@ -638,7 +654,7 @@ def main():
             print(f"  {label:>10} {g['lo']['n_lines']:5d}/{g['hi']['n_lines']:<6d} "
                   f"{g['d_tau_ns']:10.1f} {g['df_hz']/1e6:10.3f} "
                   f"{g['slope_ns_per_mhz']:9.1f} {g['coherence']:6.3f} {abs_s:>12}  {note}"
-                  + (f"  adj {stc['applied_ppb']:.1f} ppb" if stc else "") + tune_s + mode_flag)
+                  + (f"  adj {stc['applied_ppb']:.1f} ppb" if stc else "") + tune_s + f"  recv {rep.get('recv_mode')}" + mode_flag)
         if not a.no_arm:
             arm_comb(True, int(a.comb_hz))       # ad-hoc mode restores the comb it released for the control
         else:
