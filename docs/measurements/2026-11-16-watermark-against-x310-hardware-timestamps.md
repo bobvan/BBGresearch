@@ -34,7 +34,7 @@ other sign raises it to 3.5). Every capture: t0 = T − 1 s + 0.99994 s exactly,
 | 03:40 | split W test leg → resistive two-way → X310 BasicRX A and RSPduo Tuner 1; a 20 cm whip on BasicRX port B |
 | 12:56:35 | a 6 dB attenuator added between split W and that two-way (the X310's comb 5.6 dB lower, measured) |
 | 13:34 | the whip removed from BasicRX port B; B terminated in 50 Ω |
-| 13:43 | 3 dB added at the X310's input and 6 dB at the RSPduo's (the X310's comb a further 4.8 dB lower, measured) |
+| 13:43 | 3 dB added at the X310's input and 6 dB at the RSPduo's. The X310's comb fell by 4.8 dB, measured, not 3: the attenuator fitted on the RSPduo's leg at the same moment changed what the X310's leg receives, another instance of the two legs interacting |
 
 ## Results
 
@@ -64,9 +64,10 @@ Group means of D_corr in ns; ten captures per group unless noted, about 7 s apar
    the second, not separately measured, so this is agreement at that level and no closer.
 3. **With nothing touched, it holds.** B to C, 13 minutes apart: +0.8, +1.0, +0.3 ns, while adj moved by about 120 ppb
    (the lab was warming; the whole first session moved 130 ppb). E to H, 19 minutes apart with a re-open and run F between:
-   −0.5, −0.6, +0.8 ns. So the comb does not wander against the PHC's time at the 1 ns level, at the day's fastest
-   frequency drift. bbgld in LOCKED applies frequency corrections only (the lead, from the code), and its journal shows no
-   step in either window.
+   −0.5, −0.6, +0.8 ns. So D_corr held to about 1 ns over 13 and 19 minutes (two pairs), at the day's fastest frequency
+   drift; in those windows neither the comb against the PHC nor the X310's path moved by more than that, unless they
+   moved oppositely. That was expected: bbgld in LOCKED applies frequency corrections only (the lead, from the code),
+   and its journal shows no step in either window.
 4. **A second receiver on the same resistive splitter moves it.** RSPduo streaming against idle, same wiring:
    - 6 dB ahead of the pair (D against the mean of B and C): −3.4, +0.6, +4.3 ns;
    - plus 3 dB at the X310 and 6 dB at the RSPduo (F against the mean of E and H, the lead's bracket): −2.2 (se 0.7), +0.2,
@@ -99,11 +100,15 @@ reference loop would give: DERIVED, the loop was not observed. The trigger is no
 distribution amplifier's cables were not off limits to bench work at that time, and whether anything was touched is
 being asked.
 
-**What it means.** A receiver that timestamps in hardware can be 100 ns wrong with every one of its own indicators
-reading normal. It was seen here only because the watermark is a second time reference inside the same samples. Any
-X310 time-of-arrival record should be checked for 100 ns steps. The X310 latches its counter at each PPS
-(`get_time_last_pps`), so a nonzero fraction there should show a slip without the watermark; wmcap did not read it
-during these runs and will.
+**What it means.** This X310, on the GNSSDO+ through the distribution amplifier, was 100 ns wrong for four minutes with
+every indicator we read (`ref_locked`, the capture's start time, lost samples) normal. The trigger is unknown and may
+have been bench handling, so this is not a statement about hardware-timestamping receivers in general. It was seen only
+because the watermark is a second time reference inside the same samples. X310 time-of-arrival records should be
+checked for 100 ns steps. A check that does not need the watermark is the lead's suggestion and is **NOT TESTED**: the
+device counts its own clock and latches that count at each PPS (`get_time_last_pps`), so if the count slipped against
+the reference the latched fraction should read 100 ns; if the slip were upstream, on the PPS and the 10 MHz together,
+it would read zero and the watermark would remain the only witness. wmcap now records that fraction after every
+capture (feature/wmcap), so the next occurrence will show which.
 
 ## Limits
 
