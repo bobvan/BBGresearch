@@ -121,6 +121,11 @@ gapped ch10 run. What she did find is a different thing: three AM stations in on
 reference-cycle slip is the same time at every frequency, as this one was to 1 ns across three tunes, with no change in
 level; a path change differs by carrier and moves the amplitude.
 
+**Added 2026-11-16: the trigger, on Bob's say.** Asked whether anything at the bench was touched at about 13:55:35Z,
+Bob answered: "Assume the 7:55:35 thing was something I bumped, but I don't recall it explicitly." So the trigger is
+taken to be bench handling, as an assumption and not an observation. The page therefore cannot say that an untouched
+X310 slips, and cannot exclude it.
+
 ## Limits
 
 - One day, one X310, HF tunes of 5.3, 10.3 and 15.3 MHz, no antenna and no broadcast carrier.
