@@ -118,6 +118,52 @@ def guard_pins(pins):
                                  "established, and this tool never arms a pin")
 
 
+def x310_set_time(u, timespec, now=time.time, sleep=time.sleep):
+    """Set the X310's time from its PPS input to the host's UTC second, and PROVE the second is right.
+
+    Waits for a PPS edge (so the set cannot straddle one), sets the NEXT edge to int(now)+1, then requires the last PPS
+    to be the CURRENT second exactly: 0 <= now - last_pps < 1.2 with a zero fraction.  A looser check (the first version
+    allowed 2 s) passes a device set one second wrong, whose timestamps would then name the wrong second with nothing to
+    flag it (the lead's review, 2026-11-16).  Returns the last-PPS second.  Raises RuntimeError."""
+    last = u.get_time_last_pps().get_full_secs(); t_w = now() + 2.5
+    while u.get_time_last_pps().get_full_secs() == last and now() < t_w: sleep(0.01)
+    if u.get_time_last_pps().get_full_secs() == last: raise RuntimeError("no PPS edge on the X310's PPS input in 2.5 s")
+    u.set_time_next_pps(timespec(float(int(now()) + 1))); sleep(1.6)
+    for attempt in (0, 1):
+        tl = u.get_time_last_pps(); d = now() - tl.get_full_secs()
+        if abs(tl.get_frac_secs()) <= 1e-9 and 0.0 <= d < 1.2: return int(tl.get_full_secs())
+        sleep(0.35)                                                              # one re-read, in case this read fell on a second boundary
+    raise RuntimeError(f"X310 time is not the current second: last_pps {tl.get_full_secs()} + {tl.get_frac_secs()}, host now - last_pps = {d:+.3f} s")
+
+
+def x310_timed_capture(rx, md, rate, n, t_full, t_frac, bulk, now=time.time, sleep=time.sleep):
+    """Receive n samples from a stream command ALREADY issued for (t_full, t_frac), into one array.
+
+    The command is issued seconds ahead, and UHD's recv returns TIMEOUT if nothing arrives within its timeout, so the
+    first recv must not be made early: this waits until 0.5 s before the start and gives the first call a timeout that
+    covers what remains (the first version called recv at once with 3 s and would have timed out on every repetition --
+    the lead's review, 2026-11-16).  Returns (buf complex64, status dict).  status['complete'] = every sample arrived with
+    no driver error; status['lost_samples_ts'] = the gap total by the receiver's own timestamps."""
+    import numpy as np
+    start = t_full + t_frac
+    while now() < start - 0.5: sleep(min(0.05, max(0.0, start - 0.5 - now())))
+    buf = np.zeros(n, np.complex64); got = 0; errs = []; t0 = None; lost = 0.0; t_exp = None; first = True
+    deadline = start + n / rate + 6.0
+    while got < n and now() < deadline:
+        k = rx.recv(buf[got:got + min(bulk, n - got)].reshape(1, -1), md, max(3.0, start - now() + 3.0) if first else 3.0); first = False
+        ec = str(md.error_code).split(".")[-1].upper()
+        if ec != "NONE": errs.append(ec); break
+        if k <= 0: continue
+        if md.has_time_spec:
+            tf, tr = md.time_spec.get_full_secs(), md.time_spec.get_frac_secs()       # kept apart: a float64 epoch quantises at 238 ns
+            if t0 is None: t0 = (int(tf), float(tr))
+            if t_exp is not None: lost += ((tf - t_exp[0]) + (tr - t_exp[1])) * rate
+            t_exp = (tf + int((tr + k / rate) // 1), (tr + k / rate) % 1.0)
+        got += k
+    return buf, {"received": got, "requested": n, "errors": errs, "lost_samples_ts": lost, "t0": t0,
+                 "complete": bool(got >= n and not errs and t0 is not None)}
+
+
 # ---------------------------------------------------------------- receiver workers (one process each: UHD's recv holds the GIL)
 def _save(out, stem, arr, dtype):
     import numpy as np
@@ -144,36 +190,22 @@ def x310_worker(cin, cout, a):
                 X = x310cap.X310(addr=f"addr={a.addr}", rate=a.x310_rate, freq=job["fc"], gain_reduction=0.0,
                                  subdev_match=a.x310_subdev, antenna=a.x310_antenna, clock_source=job["clock"], time_source="external")
                 clock = job["clock"]; u = X.u
-                last = u.get_time_last_pps().get_full_secs(); t_w = time.time() + 2.5
-                while u.get_time_last_pps().get_full_secs() == last and time.time() < t_w: time.sleep(0.01)
-                if u.get_time_last_pps().get_full_secs() == last: raise RuntimeError("no PPS edge on the X310's PPS input in 2.5 s")
-                u.set_time_next_pps(uhd.types.TimeSpec(float(int(time.time()) + 1))); time.sleep(1.6)
-                tl = u.get_time_last_pps()
-                if abs(tl.get_frac_secs()) > 1e-9 or abs(tl.get_full_secs() - time.time()) > 2.0:
-                    raise RuntimeError(f"time not latched to the PPS (last_pps {tl.get_full_secs()} + {tl.get_frac_secs()})")
-                cout.put({"ev": "open", "rx": "x310", "conditions": X.conditions(), "time_set_host_utc": time.time()}); continue
+                pps_second = x310_set_time(u, uhd.types.TimeSpec)
+                cout.put({"ev": "open", "rx": "x310", "conditions": X.conditions(), "time_set_host_utc": time.time(), "last_pps_second": pps_second}); continue
             fcr = X.set_freq_checked(job["fc"]); n = int(round(X.rate * a.x310_span))
             t_full, t_frac = int(job["T"]) - 1, 1.0 - a.x310_pre                  # start at T - pre
             cmd = uhd.types.StreamCMD(uhd.types.StreamMode.num_done); cmd.num_samps = n; cmd.stream_now = False
             cmd.time_spec = uhd.types.TimeSpec(t_full, t_frac); X.rx.issue_stream_cmd(cmd)
-            buf = np.zeros(n, np.complex64); md = uhd.types.RXMetadata(); got = 0; errs = []; t0 = None; lost = 0.0; t_exp = None
-            deadline = time.time() + (job["T"] - time.time()) + a.x310_span + 6.0
-            while got < n and time.time() < deadline:
-                k = X.rx.recv(buf[got:got + min(a.bulk, n - got)].reshape(1, -1), md, 3.0)
-                ec = str(md.error_code).split(".")[-1].upper()
-                if ec != "NONE": errs.append(ec); break
-                if k <= 0: continue
-                if md.has_time_spec:
-                    tf, tr = md.time_spec.get_full_secs(), md.time_spec.get_frac_secs()   # kept apart: a float64 epoch quantises at 238 ns
-                    if t0 is None: t0 = (int(tf), float(tr))
-                    if t_exp is not None: lost += ((tf - t_exp[0]) + (tr - t_exp[1])) * X.rate
-                    t_exp = (tf + int((tr + k / X.rate) // 1), (tr + k / X.rate) % 1.0)
-                got += k
-            clean = got >= n and not errs and t0 is not None and abs(lost) < 0.5
-            rec = {"rx": "x310", "clean": bool(clean), "received": got, "requested": n, "errors": errs, "lost_samples_ts": lost,
-                   "t0_full_secs": t0[0] if t0 else None, "t0_frac_secs": t0[1] if t0 else None,
+            buf, stt = x310_timed_capture(X.rx, uhd.types.RXMetadata(), X.rate, n, t_full, t_frac, a.bulk)
+            t0 = stt["t0"]; clean = stt["complete"] and abs(stt["lost_samples_ts"]) < 0.5
+            t0_is = ("GPS time: clock and time from the external reference" if job["clock"] == "external" else
+                     "DEVICE time only: set from the PPS once at open, then free-running on the internal oscillator; NOT a GPS timestamp, "
+                     "and the commanded start is not T - pre in GPS time")
+            rec = {"rx": "x310", "clean": bool(clean), "received": stt["received"], "requested": n, "errors": stt["errors"],
+                   "lost_samples_ts": stt["lost_samples_ts"], "t0_full_secs": t0[0] if t0 else None, "t0_frac_secs": t0[1] if t0 else None, "t0_is": t0_is,
                    "commanded_start": [t_full, t_frac], "fc_readback_hz": fcr, "tune": X.tune, "conditions": X.conditions()}
-            if clean:
+            if stt["complete"]:                                                     # complete but gapped is still evidence: keep it, marked
+                if not clean: rec["gapped"] = True
                 q, err = _iq_int(buf, 32768.0, np.int16)
                 rec.update(level(buf)); rec["comb_lines"], rec["comb_on_mid_db"], rec["comb_positions"] = comb_indicator(buf, X.rate, fcr)
                 rec.update(file=_save(job["out"], job["stem"] + "_x310", q, np.int16), format="int16 I,Q; fc32 = int16/32768", round_err=err)
@@ -285,6 +317,9 @@ def parse(argv=None):
     if "rtl" in a.have and not a.rtl_serial: ap.error("--rtl-serial is required with rtl")
     if a.x310_rate > 12.5e6: ap.error("refusing an X310 rate above 12.5 MS/s on this host's NIC")
     if "x310" not in a.have and a.clocks != ["external"]: ap.error("--x310-clock needs the x310")
+    if a.clocks[-1] != "external":
+        ap.error("--x310-clock must END on external: the X310 keeps the last clock source it was given, and the next tool to use it "
+                 "would run on the internal oscillator (leave the bench defined)")
     return a
 
 

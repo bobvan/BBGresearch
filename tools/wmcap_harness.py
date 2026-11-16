@@ -14,6 +14,11 @@ backpressure loop.
   H  the cap                    with nothing draining, the run stops after the drain timeout and deletes nothing; with a
                                 drain, it waits and continues
   I  a capture that is not clean is recorded and NOT retried
+  K  the X310's timed capture, FAKE CLOCK: a start 7 s ahead comes back clean and the first recv is not made early (a fake
+                                recv that times out like UHD's shows the first version would have failed every repetition)
+  L  the X310's time set: the current second passes; one second wrong, either way, is refused; no PPS edge is refused
+  M  an --x310-clock list that does not end on external is refused at parse time
+  N  a capture with every sample present but a timestamp gap is complete, flagged, and kept
   J  comb_indicator             fires on a synthetic odd-harmonic comb (in noise, beside a strong carrier) and reads no comb
                                 on noise plus the carrier alone
 """
@@ -118,5 +123,55 @@ comb = sum(0.004 * np.exp(2j * np.pi * ((k * 32000.0) * (1 + 3.8e-6) - fc) * t +
 nl, sc, npos = W.comb_indicator((noise + carrier + comb).astype(np.complex64), R, fc)
 nl0, sc0, _ = W.comb_indicator((noise + carrier).astype(np.complex64), R, fc)
 ok("J comb indicator fires on a comb and not on a carrier", nl >= 0.8 * npos and sc > 10 and nl0 <= 1 and abs(sc0) < 3, f"comb {nl}/{npos} {sc:+.1f} dB; no comb {nl0} lines {sc0:+.1f} dB")
+# ---- the X310's two pure pieces, against a FAKE CLOCK (the lead's review, 2026-11-16: the fakes above have no clock)
+class Clock:
+    def __init__(self, t): self.t = t
+    def now(self): return self.t
+    def sleep(self, dt): self.t += max(dt, 1e-4)
+class Spec:
+    def __init__(self, full, frac=0.0): self.full, self.frac = full, frac
+    def get_full_secs(self): return self.full
+    def get_frac_secs(self): return self.frac
+class MD: pass
+class FakeRx:
+    """UHD's behaviour that matters: recv returns TIMEOUT if the stream has not started within its timeout."""
+    def __init__(self, clk, start, rate, gap_at=None): self.clk, self.start, self.rate, self.sent, self.calls, self.gap_at = clk, start, rate, 0, [], gap_at
+    def recv(self, view, md, timeout):
+        self.calls.append((self.clk.t, timeout)); md.has_time_spec = False
+        if self.clk.t + timeout < self.start: self.clk.t += timeout; md.error_code = "ErrorCode.timeout"; return 0
+        self.clk.t = max(self.clk.t, self.start + self.sent / self.rate); k = view.shape[1]; view[0, :] = 0.25
+        t = self.start + self.sent / self.rate + (3 / self.rate if (self.gap_at is not None and self.sent >= self.gap_at) else 0.0)
+        md.error_code = "ErrorCode.none"; md.has_time_spec = True; md.time_spec = Spec(int(t // 1), t % 1.0); self.sent += k; self.clk.t += k / self.rate; return k
+rate, n = 6.25e6, 750000
+clk = Clock(1000.0); T = 1007.0; rx = FakeRx(clk, T - 60e-6, rate)
+buf, st = W.x310_timed_capture(rx, MD(), rate, n, int(T) - 1, 1.0 - 60e-6, 1 << 18, now=clk.now, sleep=clk.sleep)
+ok("K timed start 7 s ahead: clean, first recv not early", st["complete"] and abs(st["lost_samples_ts"]) < 0.5 and st["t0"][0] == int(T) - 1
+   and abs(st["t0"][1] - (1.0 - 60e-6)) < 1 / rate and rx.calls[0][0] >= T - 0.6, f"first recv at T{rx.calls[0][0] - T:+.2f} s, t0 {st['t0']}")
+clk = Clock(1000.0); rx = FakeRx(clk, T - 60e-6, rate); md = MD(); tmpbuf = np.zeros((1, 1000), np.complex64)
+ok("K the fake does time out an early 3 s recv (so the test above can fail)", rx.recv(tmpbuf, md, 3.0) == 0 and "timeout" in md.error_code)
+clk = Clock(1000.0); rx = FakeRx(clk, T - 60e-6, rate, gap_at=1 << 18)
+buf, st = W.x310_timed_capture(rx, MD(), rate, n, int(T) - 1, 1.0 - 60e-6, 1 << 18, now=clk.now, sleep=clk.sleep)
+ok("N a gapped capture is complete, flagged, and kept for saving", st["complete"] and abs(st["lost_samples_ts"]) >= 0.5, f"lost {st['lost_samples_ts']:.1f} samples by timestamp")
+class FakeU:
+    """A device whose PPS ticks with the fake clock; set_time_next_pps applies `skew` whole seconds of error."""
+    def __init__(self, clk, skew=0, dead=False): self.clk, self.skew, self.dead, self.off = clk, skew, dead, -1000
+    def get_time_last_pps(self): return Spec((1 if self.dead else int(self.clk.t // 1)) + self.off)
+    def set_time_next_pps(self, spec): self.off = int(spec.full) - (int(self.clk.t // 1) + 1) + self.skew
+clk = Clock(5000.3); sec = W.x310_set_time(FakeU(clk), Spec, now=clk.now, sleep=clk.sleep)
+ok("L time set to the current second", sec == int(clk.t // 1), f"last_pps {sec}, host {clk.t:.2f}")
+for skew in (1, -1):
+    clk = Clock(5000.3)
+    try: W.x310_set_time(FakeU(clk, skew=skew), Spec, now=clk.now, sleep=clk.sleep); bad = False
+    except RuntimeError as e: bad = "not the current second" in str(e)
+    ok(f"L time set {skew:+d} s wrong is REFUSED", bad)
+clk = Clock(5000.3)
+try: W.x310_set_time(FakeU(clk, dead=True), Spec, now=clk.now, sleep=clk.sleep); bad = False
+except RuntimeError as e: bad = "no PPS edge" in str(e)
+ok("L no PPS edge is REFUSED", bad)
+# M
+with contextlib.redirect_stderr(io.StringIO()):
+    try: W.parse(base + ["--x310-clock", "external,internal"]); bad = False
+    except SystemExit: bad = True
+ok("M a clock list that does not end on external is refused at parse time", bad)
 import shutil; shutil.rmtree(d)
 print("WMCAP HARNESS: PASS")
