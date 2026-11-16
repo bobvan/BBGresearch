@@ -19,6 +19,10 @@ backpressure loop.
   L  the X310's time set: the current second passes; one second wrong, either way, is refused; no PPS edge is refused
   M  an --x310-clock list that does not end on external is refused at parse time
   N  a capture with every sample present but a timestamp gap is complete, flagged, and kept
+  P  a failed capture stays failed; the receiver is re-opened once before the next repetition and the sidecar says so
+  Q  an optional receiver that keeps failing is re-opened three times, then dropped; the run continues
+  R  a required receiver that keeps failing is re-opened three times, then the run stops
+  S  the X310's PPS latch is read after a capture; a 100 ns fraction is reported
   J  comb_indicator             fires on a synthetic odd-harmonic comb (in noise, beside a strong carrier) and reads no comb
                                 on noise plus the carrier alone
 """
@@ -28,18 +32,23 @@ import numpy as np
 import wmcap as W
 
 LOG = []
+class Spec:
+    def __init__(self, full, frac=0.0): self.full, self.frac = full, frac
+    def get_full_secs(self): return self.full
+    def get_frac_secs(self): return self.frac
 @contextlib.contextmanager
 def fake_radio(who, what="", device=None):
     LOG.append(("lock", device))
     try: yield
     finally: LOG.append(("unlock", device))
 
-def mk_worker(rx, fail_open=False, unclean_at=None):
+def mk_worker(rx, fail_open=False, unclean_at=None, unclean_from=None):
     def worker(cin, cout, a):
         opened = None; n = 0
         while True:
             job = cin.get()
             if job is None: return
+            if job.get("reopen"): opened = None if rx != "x310" else "__reopen__"
             if rx == "x310":
                 if job["clock"] != opened:
                     opened = job["clock"]; cout.put({"ev": "open", "rx": rx, "clock": opened}); continue
@@ -47,7 +56,7 @@ def mk_worker(rx, fail_open=False, unclean_at=None):
                 if fail_open: cout.put({"rx": rx, "clean": False, "exception": "RuntimeError: no device"}); continue
                 opened = True; cout.put({"ev": "open", "rx": rx}); continue
             n += 1
-            if unclean_at == n: cout.put({"rx": rx, "clean": False, "errors": ["OVERFLOW"]}); continue
+            if unclean_at == n or (unclean_from is not None and n >= unclean_from): cout.put({"rx": rx, "clean": False, "errors": ["OVERFLOW"]}); continue
             np.save(os.path.join(job["out"], job["stem"] + f"_{rx}.npy"), np.zeros((25000, 2), np.int16))     # 0.1 MB
             cout.put({"rx": rx, "clean": True, "file": job["stem"] + f"_{rx}.npy", "clock_seen": job["clock"], "comb_lines": 30, "comb_positions": 31,
                       "comb_on_mid_db": 25.0, "adc_peak": 0.2})
@@ -115,6 +124,26 @@ err, out, c = run(base + ["--out", d + "/i"], workers={"x310": mk_worker("x310",
 sides = [json.load(open(f)) for f in sorted(glob.glob(d + "/i/b*.json"))]
 ok("I unclean capture recorded, not retried", err is None and len(sides) == 4 and sum(not s["rx"]["x310"]["clean"] for s in sides) == 1 and "NOT CLEAN" in out
    and json.load(open(d + "/i/run.json"))["reps_not_clean"] == 1)
+# P, Q, R: the capped re-open after a failed capture (the lead's conditions, 2026-11-16)
+err, out, c = run(base + ["--out", d + "/p"], workers={"x310": mk_worker("x310"), "rtl": mk_worker("rtl"), "rsp": mk_worker("rsp", unclean_at=2)})
+sides = [json.load(open(f)) for f in sorted(glob.glob(d + "/p/b*.json"), key=lambda f: json.load(open(f))["i"])]
+ok("P one failed capture -> stays failed, receiver re-opened ONCE before the next repetition, recorded", err is None and len(sides) == 4
+   and [bool(s_["rx"]["rsp"]["clean"]) for s_ in sides] == [True, False, True, True] and [bool(s_["reopened_before"]) for s_ in sides] == [False, False, True, False]
+   and sides[2]["reopened_before"]["rsp"]["ok"] and "OVERFLOW" in sides[2]["reopened_before"]["rsp"]["why"] and len(json.load(open(d + "/p/run.json"))["opens"]["rsp"]) == 2)
+err, out, c = run(["--rtl-serial", "TEST1", "--lead-s", "0.2", "--free-secs", "0.1", "--tunes", "5e6", "--reps", "8", "--out", d + "/q"],
+                  workers={"x310": mk_worker("x310"), "rtl": mk_worker("rtl"), "rsp": mk_worker("rsp", unclean_from=1)})
+nq = len(glob.glob(d + "/q/b*.json")); lastq = json.load(open(sorted(glob.glob(d + "/q/b*.json"), key=lambda f: json.load(open(f))["i"])[-1]))
+ok("Q an OPTIONAL receiver that keeps failing -> 3 re-opens, then dropped, run continues", err is None and nq == 8 and "optional, dropped" in out and set(lastq["rx"]) == {"x310", "rtl"}
+   and out.count("re-opened rsp") == 3)
+err, out, c = run(["--rtl-serial", "TEST1", "--lead-s", "0.2", "--free-secs", "0.1", "--tunes", "5e6", "--reps", "8", "--out", d + "/r"],
+                  workers={"x310": mk_worker("x310"), "rtl": mk_worker("rtl", unclean_from=1), "rsp": mk_worker("rsp")})
+ok("R a REQUIRED receiver that keeps failing -> 3 re-opens, then the run STOPS", err is not None and "more than 3 re-opens" in err and out.count("re-opened rtl") == 3
+   and len(glob.glob(d + "/r/b*.json")) == 4)
+class U:
+    def __init__(self, frac): self.frac = frac
+    def get_time_last_pps(self): return Spec(1794837339, self.frac)
+ok("S the PPS latch is read and a 100 ns fraction is flagged", W.x310_pps_latch(U(0.0)) == {"full": 1794837339, "frac_s": 0.0} and abs(W.x310_pps_latch(U(1e-7))["frac_s"] - 1e-7) < 1e-12
+   and "error" in W.x310_pps_latch(object()))
 # J
 rng = np.random.default_rng(3); R, fc, n = 2.048e6, 10.3e6, 1 << 20; t = np.arange(n) / R
 noise = (rng.standard_normal(n) + 1j * rng.standard_normal(n)).astype(np.complex64) * 0.05
@@ -128,10 +157,6 @@ class Clock:
     def __init__(self, t): self.t = t
     def now(self): return self.t
     def sleep(self, dt): self.t += max(dt, 1e-4)
-class Spec:
-    def __init__(self, full, frac=0.0): self.full, self.frac = full, frac
-    def get_full_secs(self): return self.full
-    def get_frac_secs(self): return self.frac
 class MD: pass
 class FakeRx:
     """UHD's behaviour that matters: recv returns TIMEOUT if the stream has not started within its timeout."""

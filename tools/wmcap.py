@@ -136,6 +136,19 @@ def x310_set_time(u, timespec, now=time.time, sleep=time.sleep):
     raise RuntimeError(f"X310 time is not the current second: last_pps {tl.get_full_secs()} + {tl.get_frac_secs()}, host now - last_pps = {d:+.3f} s")
 
 
+def x310_pps_latch(u):
+    """The X310's own evidence of its time: the device latches its counter at every PPS edge.  Returns
+    {'full': second, 'frac_s': fraction} -- the fraction is ZERO while the counter is where the PPS put it, and reads the
+    slip (100 ns per cycle of the 10 MHz reference) after the counter has moved against the reference.  MEASURED need
+    (2026-11-16, run padG): the X310's time stepped 100 ns between two captures 7 s apart with ref_locked true; only the
+    watermark showed it, because this was not being read.  Read after EVERY capture and recorded whether or not it is
+    zero (the lead's instruction).  Never raises: a failed read is recorded as an error string."""
+    try:
+        tl = u.get_time_last_pps(); return {"full": int(tl.get_full_secs()), "frac_s": float(tl.get_frac_secs())}
+    except Exception as e:
+        return {"error": f"{type(e).__name__}: {e}"}
+
+
 def x310_timed_capture(rx, md, rate, n, t_full, t_frac, bulk, now=time.time, sleep=time.sleep):
     """Receive n samples from a stream command ALREADY issued for (t_full, t_frac), into one array.
 
@@ -201,7 +214,7 @@ def x310_worker(cin, cout, a):
         job = cin.get()
         if job is None: break
         try:
-            if job["clock"] != clock:                                              # a fresh device per clock source
+            if job["clock"] != clock or job.get("reopen"):                         # a fresh device per clock source, or after a failed capture
                 if X is not None: X.close()
                 X = x310cap.X310(addr=f"addr={a.addr}", rate=a.x310_rate, freq=job["fc"], gain_reduction=0.0,
                                  subdev_match=a.x310_subdev, antenna=a.x310_antenna, clock_source=job["clock"], time_source="external")
@@ -220,6 +233,9 @@ def x310_worker(cin, cout, a):
             rec = {"rx": "x310", "clean": bool(clean), "received": stt["received"], "requested": n, "errors": stt["errors"],
                    "lost_samples_ts": stt["lost_samples_ts"], "t0_full_secs": t0[0] if t0 else None, "t0_frac_secs": t0[1] if t0 else None, "t0_is": t0_is,
                    "commanded_start": [t_full, t_frac], "fc_readback_hz": fcr, "tune": X.tune, "conditions": X.conditions()}
+            rec["pps_latch"] = x310_pps_latch(X.u)
+            fr = rec["pps_latch"].get("frac_s")
+            rec["time_slipped"] = None if fr is None else bool(min(fr, 1.0 - fr) > 2e-9)      # recorded, never used to drop a capture
             if stt["complete"]:                                                     # complete but gapped is still evidence: keep it, marked
                 if not clean: rec["gapped"] = True
                 q, err = _iq_int(buf, 32767.0, np.int16)      # UHD scales sc16 to fc32 by 1/32767 (MEASURED 2026-11-16: 32768 left 0.041 LSB)
@@ -239,6 +255,7 @@ def rtl_worker(cin, cout, a):
         job = cin.get()
         if job is None: break
         try:
+            if job.get("reopen") and R is not None: R.close(); R = None
             if R is None:
                 R = rtldirect.Rtl(serial=a.rtl_serial, rate=a.rtl_rate, freq=job["fc"], direct=a.rtl_direct, gain=None)
                 cout.put({"ev": "open", "rx": "rtl", "serial": R.serial, "rate_hz": float(R.rate), "direct": int(R.direct),
@@ -266,6 +283,7 @@ def rsp_worker(cin, cout, a):
         job = cin.get()
         if job is None: break
         try:
+            if job.get("reopen") and R is not None: R.close(); R = None
             if R is None:
                 def _probe(dev):
                     x, rp = dev.capture(1 << 17); return bool(x is not None and rp.get("clean"))
@@ -324,6 +342,7 @@ def parse(argv=None):
     ap.add_argument("--lead-s", type=float, default=7.0, help="how far ahead the target second is chosen")
     ap.add_argument("--out", default=None, help="tmpfs directory (default /dev/shm/wmcap/<run id>)")
     ap.add_argument("--cap-mb", type=float, default=1200.0); ap.add_argument("--drain-timeout-s", type=float, default=900.0)
+    ap.add_argument("--max-reopens", type=int, default=3, help="re-opens of a receiver after a failed capture, per run; then it is dropped if optional or the run stops")
     ap.add_argument("--label", default="", help="free text recorded in every sidecar: wiring, antenna, splitter ports")
     ap.add_argument("--control", action="store_true", help="label the run COMB DISCONNECTED (cable off at the splitter): every capture must read no comb")
     ap.add_argument("--who", default="caleb-wmcap"); ap.add_argument("--plan", action="store_true", help="print the schedule and raw volume; touch nothing")
@@ -374,8 +393,9 @@ def main(argv=None, env=None):
         for r in a.have:
             cin, cout = ctx.Queue(), ctx.Queue(); p = ctx.Process(target=workers[r], args=(cin, cout, a), daemon=True); p.start(); procs[r] = (p, cin, cout)
         try:
-            clock = None
+            clock = None; need_reopen = {}; reopens = {}
             for i, (b, c, carrier, rep) in enumerate(plan):
+                reopened_now = {}
                 fc = carrier + OFFSET_HZ
                 opening = [r for r in list(procs) if (r not in head["opens"]) or (r == "x310" and c != clock)]
                 for r in opening:                                                   # open (or re-open the X310 on a new clock source)
@@ -391,6 +411,18 @@ def main(argv=None, env=None):
                 json.dump(head, open(os.path.join(out, "run.json"), "w"), indent=1, default=_jsonable)
                 if not wait_for_room(out, a.cap_mb, per, a.drain_timeout_s):
                     raise SystemExit(f"wmcap: {out} stayed above {a.cap_mb:.0f} MB for {a.drain_timeout_s:.0f} s -- stopping (nothing is deleted here)")
+                for r in list(need_reopen):                                          # STATE ESTABLISHMENT between repetitions, never a retry of a capture
+                    why = need_reopen.pop(r); reopens[r] = reopens.get(r, 0) + 1
+                    if reopens[r] > a.max_reopens:
+                        msg = f"{r} needed more than {a.max_reopens} re-opens in this run (last: {why})"
+                        if r in a.opt and r in procs: print(f"  {msg}: optional, dropped"); procs[r][1].put(None); procs.pop(r); continue
+                        raise SystemExit(f"wmcap: {msg} -- stopping; a stream that needs re-opening every repetition is a fault")
+                    procs[r][1].put({"fc": fc, "clock": c, "reopen": True})
+                    try: m = procs[r][2].get(timeout=60)
+                    except Exception: m = {"exception": "no reply to re-open in 60 s"}
+                    reopened_now[r] = {"why": why, "ok": m.get("ev") == "open", "n": reopens[r], "reply": m.get("exception")}
+                    if m.get("ev") == "open": head["opens"].setdefault(r, []).append(dict(m, reopen_after=why))
+                    print(f"  re-opened {r} (#{reopens[r]}) after: {why}  -> {'ok' if m.get('ev') == 'open' else m.get('exception')}")
                 T = float(int(time.time() + a.lead_s)); stem = f"b{b}_{c[:3]}_{carrier / 1e6:.3f}MHz_r{rep:03d}".replace(".", "p")
                 for r in procs: procs[r][1].put({"fc": fc, "clock": c, "T": T, "out": out, "stem": stem})
                 recs = {}
@@ -399,7 +431,10 @@ def main(argv=None, env=None):
                     except Exception: recs[r] = {"rx": r, "clean": False, "exception": "no reply"}
                 stc = bbgld_state()
                 side = {"run": run, "i": i, "block": b, "x310_clock": c, "carrier_hz": carrier, "fc_hz": fc, "rep": rep, "T_unix": T, "bbgld": stc,
-                        "pins": pin_state(), "control": bool(a.control), "label": a.label, "rx": recs}
+                        "pins": pin_state(), "control": bool(a.control), "label": a.label, "rx": recs, "reopened_before": reopened_now}
+                for r, v in recs.items():                                           # a failed capture stays failed; the receiver is re-opened before the NEXT one
+                    if not v.get("clean") and not v.get("gapped") and r in procs:
+                        need_reopen[r] = str(v.get("exception") or v.get("errors") or (v.get("report") or {}).get("rate_check") or "capture not clean")[:120]
                 tmp = os.path.join(out, stem + ".json.part"); json.dump(side, open(tmp, "w"), indent=1, default=_jsonable); os.replace(tmp, os.path.join(out, stem + ".json"))
                 allc = all(v.get("clean") for v in recs.values()); n_ok += allc; n_bad += (not allc)
                 flag = "" if not stc or stc.get("exec_mode") in (None, "LOCKED") else f"  [bbgld {stc.get('exec_mode')}]"
