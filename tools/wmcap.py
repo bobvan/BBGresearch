@@ -164,6 +164,22 @@ def x310_timed_capture(rx, md, rate, n, t_full, t_frac, bulk, now=time.time, sle
                  "complete": bool(got >= n and not errs and t0 is not None)}
 
 
+def open_with_warmup(open_fn, probe_fn, close_fn, sleep=time.sleep, say=None):
+    """Open a receiver and PROVE it streams before the run depends on it; re-open ONCE if the first probe returns no data.
+
+    MEASURED 2026-11-16 on MadHat: the first open of the RSPduo after it is plugged in loads its firmware, the device
+    re-enumerates on USB (dmesg: disconnect, new device number), and the stream opened across that returns nothing (the
+    first 18,000,000-sample capture: received 0, one timeout).  The second open works.  This is establishing the state the
+    run depends on (RULE 2), done once at open; it is NOT a retry of a capture, and a capture that fails later is still
+    recorded and never repeated.  Returns (device, n_opens).  Raises RuntimeError if the second probe also fails."""
+    for attempt in (1, 2):
+        dev = open_fn()
+        if probe_fn(dev): return dev, attempt
+        if say: say(f"probe after open #{attempt} returned no clean data")
+        close_fn(dev); sleep(2.0)
+    raise RuntimeError("receiver opened twice and streamed nothing clean either time")
+
+
 # ---------------------------------------------------------------- receiver workers (one process each: UHD's recv holds the GIL)
 def _save(out, stem, arr, dtype):
     import numpy as np
@@ -206,9 +222,10 @@ def x310_worker(cin, cout, a):
                    "commanded_start": [t_full, t_frac], "fc_readback_hz": fcr, "tune": X.tune, "conditions": X.conditions()}
             if stt["complete"]:                                                     # complete but gapped is still evidence: keep it, marked
                 if not clean: rec["gapped"] = True
-                q, err = _iq_int(buf, 32768.0, np.int16)
+                q, err = _iq_int(buf, 32767.0, np.int16)      # UHD scales sc16 to fc32 by 1/32767 (MEASURED 2026-11-16: 32768 left 0.041 LSB)
                 rec.update(level(buf)); rec["comb_lines"], rec["comb_on_mid_db"], rec["comb_positions"] = comb_indicator(buf, X.rate, fcr)
-                rec.update(file=_save(job["out"], job["stem"] + "_x310", q, np.int16), format="int16 I,Q; fc32 = int16/32768", round_err=err)
+                if err < 1e-3: rec.update(file=_save(job["out"], job["stem"] + "_x310", q, np.int16), format="int16 I,Q; fc32 = int16/32767", round_err=err)
+                else: rec.update(file=_save(job["out"], job["stem"] + "_x310", buf, np.complex64), format="complex64 (int16 round trip not exact)", round_err=err)
             cout.put(rec)
         except Exception as e:
             cout.put({"rx": "x310", "clean": False, "exception": f"{type(e).__name__}: {e}"})
@@ -250,11 +267,13 @@ def rsp_worker(cin, cout, a):
         if job is None: break
         try:
             if R is None:
-                R = rspcap.Rsp(devargs="driver=sdrplay,mode=ST", rate=a.rsp_rate, freq=job["fc"], antenna=a.rsp_antenna,
-                               ifgr=a.rsp_ifgr, rfgr=a.rsp_rfgr, agc=False)
+                def _probe(dev):
+                    x, rp = dev.capture(1 << 17); return bool(x is not None and rp.get("clean"))
+                R, n_opens = open_with_warmup(lambda: rspcap.Rsp(devargs="driver=sdrplay,mode=ST", rate=a.rsp_rate, freq=job["fc"], antenna=a.rsp_antenna,
+                                                                 ifgr=a.rsp_ifgr, rfgr=a.rsp_rfgr, agc=False), _probe, lambda dev: dev.close())
                 if abs(R.rate - a.rsp_rate) > 1.0:
                     raise RuntimeError(f"RSPduo rate: asked {a.rsp_rate}, hardware reports {R.rate} (a request can be changed silently)")
-                cout.put({"ev": "open", "rx": "rsp", "conditions": R.conditions()}); continue
+                cout.put({"ev": "open", "rx": "rsp", "conditions": R.conditions(), "opens_needed": n_opens}); continue
             fcr = R.set_freq_checked(job["fc"])
             while time.time() < job["T"] - a.free_secs / 2 - 0.1: time.sleep(0.005)
             t_pre = time.time(); x, rep = R.capture(int(R.rate * a.free_secs)); t_post = time.time()
@@ -300,7 +319,7 @@ def parse(argv=None):
     ap.add_argument("--rtl-serial", default=None, help="REQUIRED with rtl: the dongle's serial (never an index); must not be one bbgld or contobs holds")
     ap.add_argument("--rtl-rate", type=float, default=2.048e6); ap.add_argument("--rtl-direct", type=int, default=2, help="direct-sampling branch: 2 = Q (verify per board)")
     ap.add_argument("--rsp-rate", type=float, default=2e6); ap.add_argument("--rsp-antenna", default="Tuner 1 50 ohm")
-    ap.add_argument("--rsp-ifgr", type=float, default=40.0, help="RSPduo IF gain REDUCTION (larger = less gain)"); ap.add_argument("--rsp-rfgr", type=float, default=0.0)
+    ap.add_argument("--rsp-ifgr", type=float, default=47.0, help="RSPduo IF gain REDUCTION (larger = less gain); 40 read ADC peak 0.616 on the comb, over its 0.4 envelope"); ap.add_argument("--rsp-rfgr", type=float, default=0.0)
     ap.add_argument("--free-secs", type=float, default=9.0, help="capture length of the receivers without timestamps (several pulse edges)")
     ap.add_argument("--lead-s", type=float, default=7.0, help="how far ahead the target second is chosen")
     ap.add_argument("--out", default=None, help="tmpfs directory (default /dev/shm/wmcap/<run id>)")

@@ -168,6 +168,17 @@ clk = Clock(5000.3)
 try: W.x310_set_time(FakeU(clk, dead=True), Spec, now=clk.now, sleep=clk.sleep); bad = False
 except RuntimeError as e: bad = "no PPS edge" in str(e)
 ok("L no PPS edge is REFUSED", bad)
+# O  open_with_warmup: the RSPduo's first open after plug-in streams nothing (measured); one re-open, never more
+seq = iter([False, True]); opened = []; closed = []
+dev, n_op = W.open_with_warmup(lambda: opened.append(1) or len(opened), lambda dv: next(seq), lambda dv: closed.append(dv), sleep=lambda s_: None)
+ok("O first probe empty -> re-opened once and used", n_op == 2 and dev == 2 and closed == [1])
+opened.clear(); closed.clear()
+dev, n_op = W.open_with_warmup(lambda: opened.append(1) or len(opened), lambda dv: True, lambda dv: closed.append(dv), sleep=lambda s_: None)
+ok("O first probe clean -> no re-open", n_op == 1 and not closed)
+opened.clear(); closed.clear()
+try: W.open_with_warmup(lambda: opened.append(1) or len(opened), lambda dv: False, lambda dv: closed.append(dv), sleep=lambda s_: None); bad = False
+except RuntimeError: bad = True
+ok("O two empty probes -> refused, both closed, no third open", bad and len(opened) == 2 and closed == [1, 2])
 # M
 with contextlib.redirect_stderr(io.StringIO()):
     try: W.parse(base + ["--x310-clock", "external,internal"]); bad = False
