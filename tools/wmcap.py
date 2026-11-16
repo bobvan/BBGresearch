@@ -149,6 +149,17 @@ def x310_pps_latch(u):
         return {"error": f"{type(e).__name__}: {e}"}
 
 
+def slip_verdict(latch, clock, tol_s=2e-9):
+    """True/False = the PPS latch does / does not sit on a whole second, on the EXTERNAL clock only.  None when there is no
+    fraction to judge, or on the INTERNAL clock: there the device time free-runs (about -1.29 ppm on this X310), so the
+    latched fraction is microseconds from a whole second within seconds of the open -- correct arithmetic, and a false
+    alarm on every capture (the lead's review, 2026-11-16).  The fraction is still recorded there: it is a direct measure
+    of the free-running clock's accumulated error."""
+    fr = (latch or {}).get("frac_s")
+    if fr is None or clock != "external": return None
+    return bool(min(fr, 1.0 - fr) > tol_s)
+
+
 def x310_timed_capture(rx, md, rate, n, t_full, t_frac, bulk, now=time.time, sleep=time.sleep):
     """Receive n samples from a stream command ALREADY issued for (t_full, t_frac), into one array.
 
@@ -229,13 +240,12 @@ def x310_worker(cin, cout, a):
             t0 = stt["t0"]; clean = stt["complete"] and abs(stt["lost_samples_ts"]) < 0.5
             t0_is = ("GPS time: clock and time from the external reference" if job["clock"] == "external" else
                      "DEVICE time only: set from the PPS once at open, then free-running on the internal oscillator; NOT a GPS timestamp, "
-                     "and the commanded start is not T - pre in GPS time")
+                     "and the commanded start is not T - pre in GPS time; pps_latch.frac_s is this clock's accumulated error, not a slip")
             rec = {"rx": "x310", "clean": bool(clean), "received": stt["received"], "requested": n, "errors": stt["errors"],
                    "lost_samples_ts": stt["lost_samples_ts"], "t0_full_secs": t0[0] if t0 else None, "t0_frac_secs": t0[1] if t0 else None, "t0_is": t0_is,
                    "commanded_start": [t_full, t_frac], "fc_readback_hz": fcr, "tune": X.tune, "conditions": X.conditions()}
             rec["pps_latch"] = x310_pps_latch(X.u)
-            fr = rec["pps_latch"].get("frac_s")
-            rec["time_slipped"] = None if fr is None else bool(min(fr, 1.0 - fr) > 2e-9)      # recorded, never used to drop a capture
+            rec["time_slipped"] = slip_verdict(rec["pps_latch"], job["clock"])               # recorded, never used to drop a capture
             if stt["complete"]:                                                     # complete but gapped is still evidence: keep it, marked
                 if not clean: rec["gapped"] = True
                 q, err = _iq_int(buf, 32767.0, np.int16)      # UHD scales sc16 to fc32 by 1/32767 (MEASURED 2026-11-16: 32768 left 0.041 LSB)

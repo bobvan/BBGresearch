@@ -144,6 +144,9 @@ class U:
     def get_time_last_pps(self): return Spec(1794837339, self.frac)
 ok("S the PPS latch is read and a 100 ns fraction is flagged", W.x310_pps_latch(U(0.0)) == {"full": 1794837339, "frac_s": 0.0} and abs(W.x310_pps_latch(U(1e-7))["frac_s"] - 1e-7) < 1e-12
    and "error" in W.x310_pps_latch(object()))
+ok("S slip verdict: external 0 -> False, external 100 ns -> True, just under a second -> True, INTERNAL -> None, no reading -> None",
+   W.slip_verdict({"frac_s": 0.0}, "external") is False and W.slip_verdict({"frac_s": 1e-7}, "external") is True and W.slip_verdict({"frac_s": 1 - 1e-7}, "external") is True
+   and W.slip_verdict({"frac_s": 3.1e-4}, "internal") is None and W.slip_verdict({"error": "x"}, "external") is None and W.slip_verdict({"frac_s": 1e-9}, "external") is False)
 # J
 rng = np.random.default_rng(3); R, fc, n = 2.048e6, 10.3e6, 1 << 20; t = np.arange(n) / R
 noise = (rng.standard_normal(n) + 1j * rng.standard_normal(n)).astype(np.complex64) * 0.05
