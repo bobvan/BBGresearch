@@ -110,6 +110,17 @@ the reference the latched fraction should read 100 ns; if the slip were upstream
 it would read zero and the watermark would remain the only witness. wmcap now records that fraction after every
 capture (feature/wmcap), so the next occurrence will show which.
 
+**Added 2026-11-16, later the same day: one instance here, none found in Survey's X310 tracks.** Survey checked her
+X310 tracks of 11-13 to 11-15, about 7 hours in all, for a step of this size (her measurement and method: the frozen
+scorer's 10 Hz phase, the mean of the next second minus the mean of the last, with an injected step recovered at full
+size on every track). The largest one-second step found, against what a 100 ns slip would show: the ch26 pilot, 2 h,
+0.22 rad against 1.45; the ch10 pilot, 2 h, 0.71 against 1.45 (her weakest bound); three AM carriers by day 0.16 to 0.27
+against 0.42 to 0.49, and by night 0.14 to 0.32 against the same. Not checked: her second day capture and the first,
+gapped ch10 run. What she did find is a different thing: three AM stations in one capture stepping together by −33,
+−32 and −67 ns for about ten seconds, with an amplitude change. **That contrast is how the two are told apart:** a
+reference-cycle slip is the same time at every frequency, as this one was to 1 ns across three tunes, with no change in
+level; a path change differs by carrier and moves the amplitude.
+
 ## Limits
 
 - One day, one X310, HF tunes of 5.3, 10.3 and 15.3 MHz, no antenna and no broadcast carrier.
