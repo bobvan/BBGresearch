@@ -281,3 +281,9 @@ The tee box is identical. What differs is the pins, the connectors and the drive
   - pins read back and the watermark proven (`require_signals`).
 - **MadHat:** the EXTINT arm step; the foam disturbance time; era D starts.
 - **TimeHat:** the SDP0/SDP3 roles, the 1 PPS alignment result, and whatever PePPAR-Fix needs told.
+
+*Bench state, 2026-11-16 (Caleb's change notice, read back 03:10–03:17Z; Bob's wiring at 03:06Z):* a **resistive two-way
+split now sits in MadHat's watermark line**, after the resistive watermark combiner and ahead of the resistive combiner
+with the DB8e. It stays in. One leg feeds MadHat as before; the other is a standing test feed, terminated in 50 Ω when
+unused. Measured effect [M, Caleb]: the comb at rtl-NANO1 is 4–5 dB lower at 300 MHz (+34.4 dB on the proof), and the tie
+SNR at BBG2 is about 6 dB lower (51–53 dB). The RSPduo is now on MadHat (bus 3 port 2). State doc: `injector-rf-topology`.
