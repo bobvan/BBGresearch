@@ -37,8 +37,8 @@ dongles: a laboratory SDR with and without its external reference, and a mid-gra
 
 | receiver, clock | captures | sample rate error ε | tune error |
 |---|---|---|---|
-| X310, external reference (two blocks) | 80 | **+0.9 ppb** mean, sd 2.3 ppb per 120 ms capture (range −3 to +15) | −0.005 Hz mean, sd 0.019 Hz |
-| X310, internal oscillator | 40 | **−1291 ppb** mean (−1295 at the start of the block to −1288 at its end), sd 3.5 ppb | −0.001 Hz mean, sd 0.022 Hz |
+| X310, external reference (two blocks) | 80 | **+0.9 ppb** mean, sd 2.3 ppb per 120 ms capture | a few mHz, different at each tune and repeatable: see finding 3 |
+| X310, internal oscillator | 40 | **−1291 ppb** mean (−1295 at the start of the block to −1288 at its end), sd 3.5 ppb | the same pattern as on the external reference |
 | RSPduo, its own crystal | 75 | **−127 ppb** mean, drifting from −155 to −121 ppb over 20 min | **−0.489 Hz**, sd 0.0015 Hz, the same at all four tunes |
 
 Per tune (median over ten captures), main run:
@@ -52,18 +52,35 @@ Per tune (median over ten captures), main run:
 | RSPduo, block 1 | −120.9 / −0.488 | −122.0 / −0.488 | −120.8 / −0.489 | −121.0 / −0.488 (5 captures) |
 
 What they say:
-1. **With its external reference, the X310's sample rate error is zero to a part per billion**, and the comb says so:
-   +0.9 ppb with 2.3 ppb of scatter in a 120 ms capture. That is two GNSS-disciplined clocks (the PHC on the X20P, the X310
-   on the GNSSDO+) agreeing in frequency, plus the PHC servo's short-term wander; it is not a statement about either alone.
+1. **With its external reference, the X310 and the comb agree in frequency to about 1 ppb**: +0.9 ppb, sd 2.3 ppb per
+   120 ms capture (standard error 0.26 ppb over 80 captures), with a small positive offset that repeats at every tune
+   (medians +0.6 to +1.3 ppb). One capture read +15 ppb. That is two GNSS-disciplined clocks (the PHC on the X20P, the X310
+   on the GNSSDO+) compared, plus the PHC servo's short-term wander; it is not a statement about either alone.
 2. **Free-running, the same receiver is 1.29 ppm slow, and the comb measures it to a few ppb per capture.** The value
    drifts by 7 ppb over the eight-minute block (warming). September's figure for this oscillator was +1.35 ppm on absolute
-   frequencies, which is the same error seen from the other side.
-3. **The X310's tune error is zero in both states** (|mean| under 0.01 Hz): its digital tuning lands where its driver says
-   (LO 0, DSP at the tune), in its own clock's units.
+   frequencies: the same oscillator and sign, within 0.06 ppm, two months and a different temperature apart.
+3. **The X310's tune error is a few millihertz, repeatable at each tune, and it matches the rounding of a digital tuning
+   word** (the lead's reading of this page's own table, checked here). If the X310's digital downconverter has a 32-bit
+   phase word at its 200 MHz converter clock, its tuning grid is 200 MHz / 2³² = 46.6 mHz, and the nearest grid point to
+   each tune gives frequency set minus frequency requested as below. ASSUMED: the 32-bit word at 200 MHz is not checked
+   against UHD's source or the FPGA.
+
+   | tune | predicted | measured, all blocks (mean ± standard error, n) | internal block alone |
+   |---|---|---|---|
+   | 2.8 MHz | −6.7 mHz | **−6.9 ± 0.1 mHz** (40) | −7.2 ± 0.1 |
+   | 5.3 MHz | −16.0 mHz | **−14.2 ± 0.6 mHz** (40) | −15.6 ± 1.3 |
+   | 10.3 MHz | +11.9 mHz | **+12.2 ± 2.6 mHz** (30) | +16.9 ± 5.1 |
+   | 15.3 MHz | −6.7 mHz | −4.9 ± 6.0 mHz (30) | +0.8 ± 11.1 |
+
+   The first three agree in sign and size; 5.3 MHz is 1.8 mHz (three standard errors) from the prediction, unexplained;
+   15.3 MHz is not resolved. The pattern is the same on the internal oscillator, as it should be: the word is the same,
+   in the receiver's own clock units. So this is the same kind of error as the RTL2832's 6.87 Hz grid, 150 times finer,
+   and the comb resolves it. (The 2.8 and 5.3 MHz rows include the supplementary run's X310 captures.)
 4. **The RSPduo's crystal is 0.12 to 0.16 ppm slow and warms for about ten minutes after it starts streaming.**
 5. **The RSPduo has a tune error too: −0.489 Hz, constant to 0.002 Hz across 2.8 to 15.3 MHz and across both gain
    settings.** It is small and it does not depend on the tune over this range, unlike the RTL2832's rounding (0 to
-   6.87 Hz, different at each tune). Where it comes from in the RSPduo is not known to us.
+   6.87 Hz) and the X310's (0 to 23 mHz), which differ at each tune. A rounding grid would change with the tune, so this
+   is something else; where it comes from in the RSPduo is not known to us.
 
 ## Checks
 
@@ -72,8 +89,10 @@ What they say:
 - **Clipping, checked at zero frequency** (the lead's request; CLAUDE.md's rule): the X310 tuned to 0 Hz with the same
   wiring reads a peak of 0.66 of full scale, in one spike 63.8 µs after the capture start, and 0.15 of full scale
   everywhere else; clip fraction 0. The spike is the PPS edge (60 µs of lead plus the receive delay, which the 10-30 model
-  puts at 3.7 µs at this rate). At 12.5 MS/s the spike's peak is 0.65 to 0.66, so it does not grow with bandwidth and the
-  converter is not clipping on it. So the comb sits at 0.15 of full scale and the pulse at 0.66.
+  puts at 3.7 µs at this rate). At 12.5 MS/s the spike's peak is 0.65 to 0.66. That is the test: a step, such as a
+  pulse's edge, has a peak at a zero-frequency tune set by its height and not by the bandwidth, while a feature narrower
+  than a sample would read higher at the wider bandwidth and could be clipping unseen. It does not grow, so the converter
+  is not clipping on it. So the comb sits at 0.15 of full scale and the pulse at 0.66.
 - **The RSPduo's level:** its ADC peak was 0.61 at the 2.8 MHz tune and 0.52 at 5.3 MHz with IFGR 53, over its 0.4
   operating envelope; with IFGR 59 (the maximum) 0.55 to 0.57 and 0.27. Its tune error is identical in both (−0.488 Hz) and
   its ε differs only by its warm-up drift, so the two results above do not depend on it. Whether that peak is the pulse,
