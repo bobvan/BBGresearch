@@ -54,6 +54,13 @@ def schedule(tunes, reps, clocks):
     return out
 
 
+def next_start_wait(now, last_T, period_s, lead_s):
+    """Seconds to wait before choosing the next target second, so that repetitions are at least period_s apart
+    (target to target).  0 when there is no period, no previous repetition, or the period has already passed."""
+    if not period_s or last_T is None: return 0.0
+    return max(0.0, (last_T + period_s) - lead_s - now)
+
+
 def raw_mb(plan, a, have):
     """Raw megabytes per repetition, per receiver present."""
     mb = {}
@@ -352,6 +359,8 @@ def parse(argv=None):
     ap.add_argument("--lead-s", type=float, default=7.0, help="how far ahead the target second is chosen")
     ap.add_argument("--out", default=None, help="tmpfs directory (default /dev/shm/wmcap/<run id>)")
     ap.add_argument("--cap-mb", type=float, default=1200.0); ap.add_argument("--drain-timeout-s", type=float, default=900.0)
+    ap.add_argument("--period-s", type=float, default=0.0, help="at least this many seconds between repetitions, target second to target second (0 = as fast as "
+                    "the captures allow, about 14 s with the free-running receivers). An overnight run needs it: 9 h at 14 s is 250 GB of raw")
     ap.add_argument("--max-reopens", type=int, default=3, help="re-opens of a receiver after a failed capture, per run; then it is dropped if optional or the run stops")
     ap.add_argument("--label", default="", help="free text recorded in every sidecar: wiring, antenna, splitter ports")
     ap.add_argument("--control", action="store_true", help="label the run COMB DISCONNECTED (cable off at the splitter): every capture must read no comb")
@@ -376,7 +385,7 @@ def main(argv=None, env=None):
     plan = schedule(a.tune_list, a.reps, a.clocks); mb = raw_mb(plan, a, a.have); per = sum(mb.values())
     print(f"  wmcap: {len(plan)} repetitions = {len(a.clocks)} block(s) x {len(a.tune_list)} tune(s) x {a.reps}; receivers {a.have}")
     print(f"  raw per repetition: " + ", ".join(f"{k} {v:.0f} MB" for k, v in mb.items()) + f" = {per:.0f} MB; whole run {per * len(plan) / 1e3:.1f} GB; "
-          f"about {len(plan) * (a.lead_s + a.free_secs / 2 + 3) / 60:.0f} min")
+          f"about {len(plan) * max(a.period_s, a.lead_s + a.free_secs / 2 + 3) / 60:.0f} min")
     if a.plan:
         for b, c, t, r in plan[:: max(1, a.reps)]: print(f"    block {b} clock {c:8s} carrier {t / 1e6:7.3f} MHz, tune {(t + OFFSET_HZ) / 1e6:7.3f} MHz, {a.reps} reps")
         return 0
@@ -403,7 +412,7 @@ def main(argv=None, env=None):
         for r in a.have:
             cin, cout = ctx.Queue(), ctx.Queue(); p = ctx.Process(target=workers[r], args=(cin, cout, a), daemon=True); p.start(); procs[r] = (p, cin, cout)
         try:
-            clock = None; need_reopen = {}; reopens = {}
+            clock = None; need_reopen = {}; reopens = {}; last_T = None; nap = env.get("sleep", time.sleep)
             for i, (b, c, carrier, rep) in enumerate(plan):
                 reopened_now = {}
                 fc = carrier + OFFSET_HZ
@@ -433,7 +442,9 @@ def main(argv=None, env=None):
                     reopened_now[r] = {"why": why, "ok": m.get("ev") == "open", "n": reopens[r], "reply": m.get("exception")}
                     if m.get("ev") == "open": head["opens"].setdefault(r, []).append(dict(m, reopen_after=why))
                     print(f"  re-opened {r} (#{reopens[r]}) after: {why}  -> {'ok' if m.get('ev') == 'open' else m.get('exception')}")
-                T = float(int(time.time() + a.lead_s)); stem = f"b{b}_{c[:3]}_{carrier / 1e6:.3f}MHz_r{rep:03d}".replace(".", "p")
+                w = next_start_wait(time.time(), last_T, a.period_s, a.lead_s)
+                while w > 0: nap(min(w, 5.0)); w = next_start_wait(time.time(), last_T, a.period_s, a.lead_s)     # the locks stay held
+                T = float(int(time.time() + a.lead_s)); last_T = T; stem = f"b{b}_{c[:3]}_{carrier / 1e6:.3f}MHz_r{rep:03d}".replace(".", "p")
                 for r in procs: procs[r][1].put({"fc": fc, "clock": c, "T": T, "out": out, "stem": stem})
                 recs = {}
                 for r in procs:

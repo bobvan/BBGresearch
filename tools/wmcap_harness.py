@@ -23,6 +23,7 @@ backpressure loop.
   Q  an optional receiver that keeps failing is re-opened three times, then dropped; the run continues
   R  a required receiver that keeps failing is re-opened three times, then the run stops
   S  the X310's PPS latch is read after a capture; a 100 ns fraction is reported
+  T  --period-s spaces the repetitions (the overnight run's raw volume depends on it)
   J  comb_indicator             fires on a synthetic odd-harmonic comb (in noise, beside a strong carrier) and reads no comb
                                 on noise plus the carrier alone
 """
@@ -147,6 +148,12 @@ ok("S the PPS latch is read and a 100 ns fraction is flagged", W.x310_pps_latch(
 ok("S slip verdict: external 0 -> False, external 100 ns -> True, just under a second -> True, INTERNAL -> None, no reading -> None",
    W.slip_verdict({"frac_s": 0.0}, "external") is False and W.slip_verdict({"frac_s": 1e-7}, "external") is True and W.slip_verdict({"frac_s": 1 - 1e-7}, "external") is True
    and W.slip_verdict({"frac_s": 3.1e-4}, "internal") is None and W.slip_verdict({"error": "x"}, "external") is None and W.slip_verdict({"frac_s": 1e-9}, "external") is False)
+# T  --period-s: repetitions at least that far apart, target to target; without it they run back to back
+ok("T next_start_wait arithmetic", W.next_start_wait(100.0, None, 120, 7) == 0 and W.next_start_wait(100.0, 90.0, 0, 7) == 0
+   and abs(W.next_start_wait(100.0, 90.0, 120, 7) - 103.0) < 1e-9 and W.next_start_wait(400.0, 90.0, 120, 7) == 0)
+err, out, c = run(["--rtl-serial", "TEST1", "--lead-s", "0.2", "--free-secs", "0.1", "--tunes", "5e6", "--reps", "3", "--period-s", "2", "--out", d + "/t"])
+Ts = sorted(json.load(open(f))["T_unix"] for f in glob.glob(d + "/t/b*.json"))
+ok("T a run with --period-s 2 spaces its repetitions by at least 2 s", err is None and len(Ts) == 3 and min(np.diff(Ts)) >= 2.0 and LOG[-1][0] == "unlock", f"targets {np.diff(Ts)} s apart")
 # J
 rng = np.random.default_rng(3); R, fc, n = 2.048e6, 10.3e6, 1 << 20; t = np.arange(n) / R
 noise = (rng.standard_normal(n) + 1j * rng.standard_normal(n)).astype(np.complex64) * 0.05
