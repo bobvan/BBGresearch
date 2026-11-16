@@ -5,6 +5,8 @@
 # file still being written is *.part and is never listed), take their sha256 ON THE HOST, copy them, verify the sha256
 # HERE, and only then remove exactly those files from the host (the lead's review: removal on a checksum we made, not on
 # rsync's own).  run.json is copied each pass and left in place.  The checksums accumulate in DEST/SHA256SUMS.
+# The host-side checksum and rsync run at nice 19: on 2026-11-16 a 12.5 MS/s sweep plus a 1.1 GB pull with sha256 loaded MadHat
+# enough (load 9.3) to starve its own receive loop and back up bbgld's writer for a minute (the lead).
 # Stops when run.json says the run finished and nothing is left.  Deletes nothing on the destination.
 #   wmcap_pull.sh madhat /dev/shm/wmcap/20261116T030000Z ~/bbg-archive/calibration-paper-sources/wmcap-20261116
 set -u
@@ -14,8 +16,8 @@ mkdir -p "$DEST" || exit 1
 while true; do
   list=$($SSH "$HOST" "cd '$SRC' 2>/dev/null && ls | grep -E '\\.npy\$|^b.*\\.json\$'" | tr '\n' ' ')
   if [ -n "$list" ]; then
-    if $SSH "$HOST" "cd '$SRC' && sha256sum -- $list" > "$DEST/.pull.sha" && [ -s "$DEST/.pull.sha" ] \
-       && printf '%s\n' $list | rsync -a --files-from=- -e "ssh -o BatchMode=yes" "$HOST:$SRC/" "$DEST/" \
+    if $SSH "$HOST" "cd '$SRC' && nice -n 19 sha256sum -- $list" > "$DEST/.pull.sha" && [ -s "$DEST/.pull.sha" ] \
+       && printf '%s\n' $list | rsync -a --files-from=- --rsync-path="nice -n 19 rsync" -e "ssh -o BatchMode=yes" "$HOST:$SRC/" "$DEST/" \
        && (cd "$DEST" && sha256sum -c --quiet .pull.sha); then
       $SSH "$HOST" "cd '$SRC' && rm -f -- $list" && cat "$DEST/.pull.sha" >> "$DEST/SHA256SUMS"
     else
