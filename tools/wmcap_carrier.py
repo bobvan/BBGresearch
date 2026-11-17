@@ -83,14 +83,17 @@ def one(seg, rate, fc, f_c_true, a=0.0, eps=0.0, refine_hz=30.0, tp_expect=None)
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("run_dir"); ap.add_argument("--window-s", type=float, default=0.12); ap.add_argument("--csv")
+    ap.add_argument("--other", default="rtl", help="the receiver compared with the X310: rtl or rsp (the sidecar's key)")
+    ap.add_argument("--edge-half", type=int, default=1, help="1: T's edge is the dominant edge family plus half a second (MEASURED for the RTL on MadHat); 0: it is the dominant family")
+    ap.add_argument("--host-bias-s", type=float, default=0.5, help="how late the host's estimate of the stream start is (MEASURED 0.5 +- 0.2 s for the RTL on MadHat)")
     ap.add_argument("--rtl-shift-s", type=float, default=0.0, help="place the RTL window this long after the edge it found (a whole number of comb cells), e.g. +-0.5 for the other edge of the 1 Hz square")
     ap.add_argument("--carrier-guess-hz", type=float, default=None, help="true RF guess; default the sidecar's carrier_hz")
     a = ap.parse_args(); rows = []
     for jf in sorted(glob.glob(os.path.join(a.run_dir, "b*.json"))):
-        s = json.load(open(jf)); vx, vr = s["rx"].get("x310"), s["rx"].get("rtl")
+        s = json.load(open(jf)); vx, vr = s["rx"].get("x310"), s["rx"].get(a.other)
         if not (vx and vr and vx.get("file") and vr.get("file")): continue
         T = int(s["T_unix"]); guess = a.carrier_guess_hz or s["carrier_hz"]
-        xr = load(os.path.join(a.run_dir, vr["file"]), vr["format"]); rr = vr["rate_hz"]; fcr = vr["freq_hz"]
+        xr = load(os.path.join(a.run_dir, vr["file"]), vr["format"]); cr = vr.get("conditions", vr); rr = cr["rate_hz"]; fcr = cr["freq_hz"]
         hf = harmonic_fit(xr, rr, fcr)
         if hf is None: continue
         eps = hf["eps_ppm"] * 1e-6; ai = hf["intercept_hz"]
@@ -109,9 +112,9 @@ def main():
         fr = np.array([c[0] % 1.0 for c in cands]); zc_ = np.exp(2j * np.pi * fr)
         best = max(range(len(fr)), key=lambda i: np.sum(np.abs(np.angle(zc_ / zc_[i])) < 2 * np.pi * 1e-3)); n_dom = int(np.sum(np.abs(np.angle(zc_ / zc_[best])) < 2 * np.pi * 1e-3))
         if n_dom < 5: continue
-        ks = np.arange(-10, 11); posT = cands[best][0] + (ks + 0.5) * (1 + eps)       # one true second is (1 + eps) file seconds
-        est = float(t_start) + posT - T; i_ = int(np.argmin(np.abs(est - 0.5))); host_resid = float(est[i_]); tpT = (float(posT[i_]), n_dom)
-        if abs(host_resid - 0.5) > 0.45: continue
+        ks = np.arange(-10, 11); posT = cands[best][0] + (ks + 0.5 * a.edge_half) * (1 + eps)       # one true second is (1 + eps) file seconds
+        est = float(t_start) + posT - T; i_ = int(np.argmin(np.abs(est - a.host_bias_s))); host_resid = float(est[i_]); tpT = (float(posT[i_]), n_dom)
+        if abs(host_resid - a.host_bias_s) > 0.45: continue
         xx = load(os.path.join(a.run_dir, vx["file"]), vx["format"]); rx = vx["conditions"]["rate_hz"]; fcx = vx["fc_readback_hz"]
         X = one(xx[:int(a.window_s * rx)], rx, fcx, f_c)
         if X is None: continue
