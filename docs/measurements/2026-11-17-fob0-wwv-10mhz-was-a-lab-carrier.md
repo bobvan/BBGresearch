@@ -45,6 +45,29 @@ Geppetto Electronics GPSDO that Bob runs as an independent reference; switching 
 So two 10 MHz sources were known to leak on this bench the day after these captures. Which of them, or what else, the
 dongles and the RSPduo received at 55 to 62 dB is not established. Bob has offered to find it by switching sources off.
 
+### Dated addition, 2026-11-17 evening: two laboratory 10 MHz lines, then and now (Caleb, with the lead's measurement)
+
+**Today (the lead, MEASURED, RSPduo on the test leg, 8 s FFT, frequencies on the comb's scale):** before 20:33Z the
+strongest line near 10 MHz sat at +23.4 to +23.6 Hz (+2.35 ppm), with a weaker line at 0.0 Hz. Bob then powered off the
+Geppetto GPSDO and its distribution amplifier; the +23.5 Hz line and its companions fell by at least 44 dB and the 0.0 Hz
+line stayed. So there are two sources: **the Geppetto chain, which is not GNSS-locked at present, and a separate
+GNSS-coherent line whose source is still open.** (`wmcap-20261117-f5-rspduo/geppetto-off-2033Z/RESULT.md` in the
+calibration archive.)
+
+**September (re-read from the kept RSPduo raw of item 2, MEASURED):** the same two are there. In all 19 captures the
+strong carrier has a companion **15.6 to 24.4 Hz above it at −17 to −19 dBc**, with an image the same distance below at
+−24 to −28 dBc. The companion was at +24.4 Hz at 03:47Z, +15.6 Hz at 04:44Z, and rose steadily to +22.5 Hz by 09:22Z,
+as a free-running oscillator would overnight; the strong carrier stayed in one bin. (The files are 3,276,800 samples at
+2.048 MS/s, 0.625 Hz bins; an earlier figure of "0.6 Hz bins" was this.) There are also weak symmetric lines at ±3, ±5
+and ±7 Hz, −30 to −40 dBc, not identified.
+
+**Reading.** The comb-corrected dongle captures put September's strong carrier within 0.15 Hz of nominal, so it was the
+GNSS-coherent line, and the companion 1.6 to 2.4 ppm above it fits the Geppetto, then 18 dB the weaker of the two. Today
+the order of strength is reversed. This does not identify the GNSS-coherent source, and it does not explain the +15 ppb:
+a line 15 Hz or more away is resolved in a 1.6 s capture and does not pull the carrier's estimate. **Tier:** the two-line
+structure in September is SHOWN from raw; the identification of the companion with the Geppetto is an inference from its
+offset and drift.
+
 ## What is retracted, in three tiers (the lead's wording rule)
 
 - **SHOWN not to be WWV:** the 2026-09-23 daytime captures (item 1) and the 2026-09-23 night RSPduo raw (item 2).
