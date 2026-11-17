@@ -83,6 +83,8 @@ def one(seg, rate, fc, f_c_true, a=0.0, eps=0.0, refine_hz=30.0, tp_expect=None)
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("run_dir"); ap.add_argument("--window-s", type=float, default=0.12); ap.add_argument("--csv")
+    ap.add_argument("--x310-bits", type=int, default=0, help="re-quantise the X310's samples to this many bits before analysis (0: as captured)")
+    ap.add_argument("--x310-quant", default="peak", help="peak: the N bits span this capture's own peak (a converter with its gain set for the signal); msb: keep the top N of the 16 bits as captured")
     ap.add_argument("--other", default="rtl", help="the receiver compared with the X310: rtl or rsp (the sidecar's key)")
     ap.add_argument("--edge-half", type=int, default=1, help="1: T's edge is the dominant edge family plus half a second (MEASURED for the RTL on MadHat); 0: it is the dominant family")
     ap.add_argument("--host-bias-s", type=float, default=0.5, help="how late the host's estimate of the stream start is (MEASURED 0.5 +- 0.2 s for the RTL on MadHat)")
@@ -116,6 +118,10 @@ def main():
         est = float(t_start) + posT - T; i_ = int(np.argmin(np.abs(est - a.host_bias_s))); host_resid = float(est[i_]); tpT = (float(posT[i_]), n_dom)
         if abs(host_resid - a.host_bias_s) > 0.45: continue
         xx = load(os.path.join(a.run_dir, vx["file"]), vx["format"]); rx = vx["conditions"]["rate_hz"]; fcx = vx["fc_readback_hz"]
+        if a.x310_bits:
+            if a.x310_quant == "msb": step = 2.0 ** (16 - a.x310_bits) / 32767.0
+            else: step = float(max(np.abs(xx.real).max(), np.abs(xx.imag).max())) / (2 ** (a.x310_bits - 1) - 1)
+            xx = (np.round(xx.real / step) + 1j * np.round(xx.imag / step)) * step
         X = one(xx[:int(a.window_s * rx)], rx, fcx, f_c)
         if X is None: continue
         tpe = tpT[0] + a.rtl_shift_s * (1 + eps) / 1.0                               # file seconds (nominal) of the edge to use
