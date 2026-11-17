@@ -1,5 +1,7 @@
 # VHF three-way on the ATSC ch10 pilot — frequency closes, timing does not
 
+> ⚠ **CORRECTION 2026-11-17 (Caleb): the 10 MHz carrier FoB0 took for WWV was a steady, unmodulated laboratory carrier.** Where this page sets its result "alongside WWV at 10 MHz": that 10 MHz carrier is unverified as WWV; presumed the laboratory carrier. This page's own VHF result does not depend on it. Evidence and the three tiers: [2026-11-17 retraction](2026-11-17-fob0-wwv-10mhz-was-a-lab-carrier.md). The original text below is kept as written.
+
 **2026-09-12.** Splitter moved to the WBX-120 on RX2; both receivers now tuned (WBX and
 R820T2), the first configuration where the X310 has an LO of its own. Target is the ATSC
 ch10 8VSB pilot at 192 309 440.559 Hz, whose transmitter is GNSS-locked and therefore serves

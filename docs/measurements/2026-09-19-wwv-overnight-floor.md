@@ -1,5 +1,7 @@
 # The method's floor against caesium: −0.06 ppb at 20 MHz
 
+> ⚠ **CORRECTION 2026-11-17 (Caleb): the 10 MHz carrier FoB0 took for WWV was a steady, unmodulated laboratory carrier.** **Unverified as WWV at every frequency; presumed the laboratory carrier at 10 MHz, and suspect at 20 MHz**, which is the second harmonic of a 10 MHz reference: a measurement referenced to the comb (which is on the GNSS-disciplined PHC) of a GNSS-locked laboratory carrier would read within a part in 10^10 of nominal whatever the receiver's own clock was doing, as the headline does. No ticks were demonstrated in these captures (X310 BasicRX, night of 2026-09-18/19). "Against caesium" is withdrawn until a capture with WWV's modulation supports it. Evidence and the three tiers: [2026-11-17 retraction](2026-11-17-fob0-wwv-10mhz-was-a-lab-carrier.md). The original text below is kept as written.
+
 **Night of 2026-09-18/19, 22:28–05:40, 7.2 h, 2755 blocks.** X310 **BasicRX** —
 LO-free, GNSS-disciplined, hardware-timestamped — 2.0 MS/s, 1.05 s analysed,
 32 kHz comb, 7 dB pad, **TV antenna with no HF resonance**. All five WWV

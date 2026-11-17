@@ -1,5 +1,7 @@
 # Overnight three-way comparison across three WWV frequencies
 
+> ⚠ **CORRECTION 2026-11-17 (Caleb): the 10 MHz carrier FoB0 took for WWV was a steady, unmodulated laboratory carrier.** The 10 MHz arm at 57.3 dB is **unverified as WWV; presumed the laboratory carrier** (03:04 to 10:11Z 2026-09-12, no ticks demonstrated). The 5 and 2.5 MHz arms are unverified. A laboratory leak need not reach two receivers through the splitter alone, so the comparison's common-path premise is not established for that arm either. Evidence and the three tiers: [2026-11-17 retraction](2026-11-17-fob0-wwv-10mhz-was-a-lab-carrier.md). The original text below is kept as written.
+
 **2026-09-12, 03:04–10:11 UTC.** Seven hours, 49 blocks, ~1215 simultaneous captures,
 cycling WWV 10 → 5 → 2.5 MHz. The X310 and the RTL-SDR share one splitter and capture
 together, so transmitter and propagation are common-mode; each block is one invocation with

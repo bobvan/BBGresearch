@@ -1,5 +1,7 @@
 # X310: WBX-120 and LFRX into 50 Ω loads — terminated baseline, 2026-10-06
 
+> ⚠ **CORRECTION 2026-11-17 (Caleb): the 10 MHz carrier FoB0 took for WWV was a steady, unmodulated laboratory carrier.** "WWV work at 10 MHz" on this bench was work on a laboratory carrier; the caution this page gives about a sideband near the carrier stands for any 10 MHz measurement. Evidence and the three tiers: [2026-11-17 retraction](2026-11-17-fob0-wwv-10mhz-was-a-lab-carrier.md). The original text below is kept as written.
+
 **Date:** 2026-10-06, **13:44–13:48Z** by MadHat's clock (LFRX run ended 13:45:09Z, WBX 13:46:31Z, peak check ~13:47Z; an earlier message of mine said 13:50–14:15Z, which was wrong) · **Host:** MadHat (X310 on the lab PTP switch; MadHat's i210 eth1 at 192.168.10.1,
 lead-approved window, no PHC/pin/link changes) · **Receiver:** USRP X310 mboard serial **F4BF0A** (from
 `uhd_find_devices`; the `x310-bringup` memory says F4C016 — the record and the hardware disagree, hardware

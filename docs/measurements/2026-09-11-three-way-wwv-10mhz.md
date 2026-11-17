@@ -1,5 +1,7 @@
 # Three timing methods on WWV 10 MHz, simultaneously
 
+> ⚠ **CORRECTION 2026-11-17 (Caleb): the 10 MHz carrier FoB0 took for WWV was a steady, unmodulated laboratory carrier.** **Unverified as WWV; presumed the laboratory carrier** (2026-09-11 after dark, no ticks demonstrated). The three-way comparison used the carrier as a common tone; a leak need not reach both receivers through the splitter alone, so its common-path premise is not established. Evidence and the three tiers: [2026-11-17 retraction](2026-11-17-fob0-wwv-10mhz-was-a-lab-carrier.md). The original text below is kept as written.
+
 **2026-09-11, after dark.** The same three-way comparison as at 720 kHz, now on WWV's
 10 MHz carrier, with a 32 kHz comb. Only possible after the simultaneous-capture faults were
 fixed (see `docs/reference/simultaneous-capture-on-a-pi.md`) — the X310 needs 25 MS/s to

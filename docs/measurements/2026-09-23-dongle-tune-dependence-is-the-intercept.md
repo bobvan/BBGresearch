@@ -1,5 +1,7 @@
 # The dongle's WWV tune dependence is REAL, and it is the comb INTERCEPT leaking through a slope-only correction
 
+> ⚠ **CORRECTION 2026-11-17 (Caleb): the 10 MHz carrier FoB0 took for WWV was a steady, unmodulated laboratory carrier.** **SHOWN not to be WWV.** These are the captures examined there (BBG0, and BBG2's test and validation). The carrier was a steady unmodulated laboratory 10 MHz carrier. What stands, MEASURED: the tune dependence is real and is the tune rounding, predicted between the two tunes to 0.01 Hz; the sample rate and tune corrections bring both receivers to the same +15 ppb of nominal. What falls: "WWV", "caesium", and any reading of +15 ppb as a statement about WWV or its propagation. Evidence and the three tiers: [2026-11-17 retraction](2026-11-17-fob0-wwv-10mhz-was-a-lab-carrier.md). The original text below is kept as written.
+
 **2026-09-23 · BBG0, RTL-SDR direct sampling on the Q branch (`direct=2`), usual RF chain
 (single feed, antenna+comb+PPS), 2.048 MS/s, 32 kHz PEROUT comb, 1.6 s blocks, tunes
 9.984 and 10.300 MHz INTERLEAVED block-by-block, 2 h, 601 blocks, ADC peak recorded per

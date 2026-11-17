@@ -1,5 +1,7 @@
 # Comb-calibrated dongle vs caesium WWV: −14.9 ± 18.9 ppb, and the residual gate is *harmful*
 
+> ⚠ **CORRECTION 2026-11-17 (Caleb): the 10 MHz carrier FoB0 took for WWV was a steady, unmodulated laboratory carrier.** The 10 MHz arm is **unverified as WWV; presumed the laboratory carrier** (captures 06:24 to 09:24 CDT 2026-09-20, no ticks demonstrated); the 5 MHz arm is unverified. "Against caesium" is withdrawn. The finding about the residual gate does not depend on what the carrier was and stands. Evidence and the three tiers: [2026-11-17 retraction](2026-11-17-fob0-wwv-10mhz-was-a-lab-carrier.md). The original text below is kept as written.
+
 **Run:** 06:24–09:24 CDT, 3575 blocks, 5 and 10 MHz, RTL-SDR direct sampling,
 2.4 MS/s, 2^19 samples (0.218 s), 32 kHz comb, 7 dB pad, permissive 0.5 Hz gate ·
 **Confidence:** measured. First run with gates recording alongside measurements.
