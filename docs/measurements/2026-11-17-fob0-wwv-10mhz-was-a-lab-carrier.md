@@ -2,8 +2,7 @@
 
 **2026-11-17 · Caleb · MEASURED from data already kept; no new capture.** Every FoB0 result that took a strong 10 MHz
 carrier for WWV is affected. This page is the evidence; each affected page carries a dated correction that points here.
-The lead raised the question after Bob, on 2026-11-16, could hear no WWV on any frequency on a tuned loop and heard a
-strong unmodulated carrier on 10 MHz in the lab.
+The lead raised the question after Bob's reports of 2026-11-16, quoted in item 4.
 
 ## The evidence
 
@@ -31,13 +30,20 @@ strong unmodulated carrier on 10 MHz in the lab.
 3. **The record already held the tell.** The 2026-09-24 HF survey found 1.97 dB of one-second tick structure on "WWV 10"
    at 57 dB, against 16.09 dB on WWV 15 at 23 dB, and recorded the anti-correlation as not understood. The tick test was
    right; the 10 MHz carrier was a different signal.
-4. **Bob, 2026-11-16:** no WWV audible on any frequency on a tuned HF loop; a strong unmodulated carrier on 10 MHz.
+4. **Bob, 2026-11-16, in his words.** To Caleb: "Listening for WWV failed at every frequency I tried. I heard a strong
+   carrier on 10 MHz and suspect leakage from lab sources." To the lead: "I don't have a working HF antenna for any WWV
+   frequency. I hear a strong unmodulated carrier on 10 MHz that I suspect is leakage from the lab." So his antenna was
+   not known to be working; his report is the carrier, not a proof of WWV's absence.
 
 ## What it is
 
 Not identified. A 10 MHz carrier in a timing laboratory with several 10 MHz references is most likely leakage from the
 reference distribution; `lab-references` recorded leakage from the rubidium standard through the distribution amplifier
-on September's bench. Bob has offered to find it by switching sources off.
+on September's bench. **A lead from our own record:** the [2026-09-24 LFRX terminated baseline](2026-09-24-lfrx-terminator-baseline.md)
+found, on a TERMINATED X310 input, a line at exactly 10 MHz from the GNSSDO+ path and a second, wandering one from a
+Geppetto Electronics GPSDO that Bob runs as an independent reference; switching the Geppetto off removed the second.
+So two 10 MHz sources were known to leak on this bench the day after these captures. Which of them, or what else, the
+dongles and the RSPduo received at 55 to 62 dB is not established. Bob has offered to find it by switching sources off.
 
 ## What is retracted, in three tiers (the lead's wording rule)
 

@@ -356,7 +356,10 @@ anything before 2026-09-22 is NewHat, and between 09-22 and 09-27 is MadHat.
   `docs/reference/lf-loopstick-guide.md` likewise; **two memory filenames still carry the old name
   (`vlf-loopstick-design`, `vlf-europe-measured`) with their contents corrected.**
 - **WWVB / DCF77 / MSF** — LF time-signal stations (60 / 77.5 / 60 kHz). **WWV** — HF
-  time-signal station (2.5/5/10/15/20/25 MHz), caesium-referenced: our external truth.
+  time-signal station (2.5/5/10/15/20/25 MHz), caesium-referenced: our intended external truth. ⚠ **CORRECTED 2026-11-17 (Caleb): the steady 55–62 dB
+  "WWV 10 MHz" received at FoB0 in September was an unmodulated LAB carrier, not WWV** — so no FoB0 result has WWV as its
+  truth unless WWV's ticks or tones are shown in kept raw for that capture. No WWV frequency is safe by arithmetic (all are
+  multiples of 2.5 MHz, as lab reference outputs and their harmonics are): check what the lab emits there with the antenna off. CLAUDE.md, *use an off-air carrier as EXTERNAL TRUTH*.
 - **EO 13905** — the 2020 US Executive Order on responsible PNT use (policy driver).
 - **Time-source tiers — the four clock classes** — DECIDED (Bob, 2026-09-24; defined in the charter 2026-09-28): use the
   **PTP `clockClass` tiers**, not stratum. Stratum numbers a hierarchy in which accuracy is *necessarily lost* moving down the
