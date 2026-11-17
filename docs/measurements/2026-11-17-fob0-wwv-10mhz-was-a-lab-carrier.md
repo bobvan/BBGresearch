@@ -88,6 +88,13 @@ about +0.25 to +0.31 Hz and not about 0.00, which is the same few tenths of a he
 **So September's +0.17 Hz is not shown to be a property of one source.** With the Geppetto off, the remaining line is
 coherent with the comb to a part in 10⁹.
 
+**The generator alone does not make the +0.2 Hz (MEASURED, 20:46–20:50Z, Geppetto and its amplifier off).** Generator
+stepped 1 → 200 → 2000 → 1 mVpp, three 8 s RSPduo captures at each: the near-nominal line read −0.013 to +0.012 Hz in
+all twelve, at −65 to −68 dBFS, 16 to 18 dB below comb line 313, while the generator's carrier went from −91 to −26 dBFS.
+So the coincidence at 17:31–17:32Z was not the generator by itself. What remains is something that was present from
+16:05 to 17:31Z and absent afterwards, or a combination that needs the Geppetto chain powered; the +23 Hz line itself
+first appeared at about 17:00Z with nobody at the bench. Not resolved.
+
 *A thought, not a finding (Caleb):* in September the comb's clock and the X310's reference were both on the GNSSDO+, so
 a leak of the GNSSDO+'s own 10 MHz should have read 0.00 against the comb then as it does now. +0.17 Hz then argues for
 another source, or a second component, on that bench. The lead's caution: the line presumed to be the rubidium is 48 Hz
