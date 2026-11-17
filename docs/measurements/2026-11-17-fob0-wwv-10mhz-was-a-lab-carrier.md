@@ -45,6 +45,41 @@ Geppetto Electronics GPSDO that Bob runs as an independent reference; switching 
 So two 10 MHz sources were known to leak on this bench the day after these captures. Which of them, or what else, the
 dongles and the RSPduo received at 55 to 62 dB is not established. Bob has offered to find it by switching sources off.
 
+### Dated addition, 2026-11-17 evening: two laboratory 10 MHz lines, then and now (Caleb, with the lead's measurement)
+
+**Today (the lead, MEASURED, RSPduo on the test leg, 8 s FFT, frequencies on the comb's scale):** before 20:33Z the
+strongest line near 10 MHz sat at +23.4 to +23.6 Hz (+2.35 ppm), with a weaker line at 0.0 Hz. Bob then powered off the
+Geppetto GPSDO and its distribution amplifier; the +23.5 Hz line and its companions fell by at least 44 dB and the 0.0 Hz
+line stayed. So there are at least two sources: **the Geppetto chain, which is not GNSS-locked at present, and a separate
+near-nominal line whose source is still open.** (`wmcap-20261117-f5-rspduo/geppetto-off-2033Z/RESULT.md` in the
+calibration archive.)
+
+**September (re-read from the kept RSPduo raw of item 2, MEASURED):** the same two are there. In all 19 captures the
+strong carrier has a companion **15.6 to 24.4 Hz above it at −17 to −19 dBc**, with an image the same distance below at
+−24 to −28 dBc. The companion was at +24.4 Hz at 03:47Z, +15.6 Hz at 04:44Z, and rose steadily to +22.5 Hz by 09:22Z,
+as a free-running oscillator would overnight; the strong carrier stayed in one bin. (The files are 3,276,800 samples at
+2.048 MS/s, 0.625 Hz bins; an earlier figure of "0.6 Hz bins" was this.) There are also weak symmetric lines at ±3, ±5
+and ±7 Hz, −30 to −40 dBc, not identified.
+
+**The strong carrier on the comb's scale, from the same raw (MEASURED).** Eighteen of the 19 captures carry the comb
+(30 odd lines fitted, residual 1 to 9 mHz in 17 of them). On that scale the strong carrier sits **+0.08 to +0.32 Hz from
+exactly 10 MHz, median +0.17 Hz, sd 0.07 Hz**. That is a third receiver, at night, reading what the two dongles read by
+day (+0.15 Hz), so the offset belongs to the carrier against the comb's scale and not to one receiver or one method.
+
+**Two more lines stood today after the Geppetto went off** (the lead): +36.9 Hz at −69.9 dBFS, not identified, and
+−48.0 Hz at −92.9 dBFS, presumed the rubidium standard (recorded near −5 ppm in September). So there are more than two
+laboratory sources near 10 MHz.
+
+**Reading.** September's strong carrier is consistent with the near-nominal line seen today at 0.0 Hz (to the 0.125 Hz
+of today's bins), and not with a source 16 to 24 Hz off; the companion 1.6 to 2.4 ppm above it fits the Geppetto, then
+18 dB the weaker of the two, where today it was the stronger. Whether the near-nominal line is locked to GNSS is NOT
+established: +0.15 Hz is 15 parts per billion, about fifteen times what a GNSS-locked source should read against a
+GNSS-disciplined comb, and it is the residual this page already lists as unexplained. A line 15 Hz or more away is
+resolved in a 1.6 s capture and does not pull the carrier's estimate, so the companion does not explain it either.
+**Tiers:** SHOWN from raw: the two-line structure in September, and the strong carrier's +0.17 Hz on the comb's scale.
+INFERENCES: that September's strong carrier and today's 0.0 Hz line are one source; that the companion is the Geppetto
+(from its offset and its drift); and nothing here shows what that source is.
+
 ## What is retracted, in three tiers (the lead's wording rule)
 
 - **SHOWN not to be WWV:** the 2026-09-23 daytime captures (item 1) and the 2026-09-23 night RSPduo raw (item 2).
