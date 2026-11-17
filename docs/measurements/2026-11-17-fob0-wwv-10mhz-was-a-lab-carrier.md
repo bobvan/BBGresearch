@@ -1,0 +1,61 @@
+# RETRACTION: the "WWV 10 MHz" carrier in FoB0's records was a steady, unmodulated laboratory carrier
+
+**2026-11-17 · Caleb · MEASURED from data already kept; no new capture.** Every FoB0 result that took a strong 10 MHz
+carrier for WWV is affected. This page is the evidence; each affected page carries a dated correction that points here.
+The lead raised the question after Bob, on 2026-11-16, could hear no WWV on any frequency on a tuned loop and heard a
+strong unmodulated carrier on 10 MHz in the lab.
+
+## The evidence
+
+1. **The captures behind the calibration paper's "external truth" were taken in daylight and do not fade.** The BBG0 and
+   BBG2 tune tests and the BBG2 validation (1,201 captures, RTL-SDR direct sampling at 9.984 and 10.300 MHz,
+   `~/bbg-archive/madhat-home/NOTES/bbg0-tune-test.jsonl`, `bbg2-tune-test.jsonl`, `bbg2-validation.jsonl`) ran
+   2026-09-23 13:43–18:36Z, 8:43 AM to 1:36 PM local.
+
+   | run | time, UTC | carrier SNR, median (min–max, sd) | rate-corrected frequency error: first third / last third / sd |
+   |---|---|---|---|
+   | BBG0, 10.300 MHz | 13:43–15:43 | 54.9 dB (52.0–59.2, 1.2) | +1.625 / +1.769 / 0.61 Hz |
+   | BBG0, 9.984 MHz | 13:43–15:43 | 54.9 dB (52.1–59.5, 1.2) | +2.765 / +2.743 / 0.78 Hz |
+   | BBG2, 10.300 MHz | 15:56–16:55 | 56.6 dB (53.3–60.3, 1.4) | +1.679 / +1.698 / 0.054 Hz |
+   | BBG2, 9.984 MHz | 15:56–16:55 | 56.9 dB (54.4–60.5, 1.3) | +2.810 / +2.831 / 0.054 Hz |
+   | BBG2 validation, 10.300 MHz | 17:37–18:36 | 56.2 dB (52.6–60.0, 1.4) | +1.695 / +1.702 / 0.052 Hz |
+   | BBG2 validation, 9.984 MHz | 17:37–18:36 | 56.6 dB (52.9–60.6, 1.6) | +2.815 / +2.813 / 0.057 Hz |
+
+   An HF skywave signal fades by tens of dB and its frequency wanders by tenths of a hertz. This one does neither.
+2. **Raw kept from the night before shows no modulation.** `~/bbg-archive/madhat-home/NOTES/rspduo-wwv-raw`: 19 RSPduo
+   captures of 1.6 s at 9.984 MHz, 2026-09-23 03:47–09:22Z. In every one the carrier is 58 to 62 dB over the floor, in
+   the same 0.6 Hz bin for 5.5 hours, and the spectrum at ±100, ±500, ±600 and ±1000 Hz from it is at the floor, about
+   −50 dBc (a reference offset at ±300 Hz reads the same). WWV's 100 Hz subcarrier would be near −18 dBc and its tones
+   higher. So WWV, if present in those captures at all, was at least 30 dB below this carrier. (In 5 of the 19 a weak
+   line at −27 to −42 dBc appears on one side at 500 Hz; one-sided, so not an amplitude-modulation tone of this carrier.)
+3. **The record already held the tell.** The 2026-09-24 HF survey found 1.97 dB of one-second tick structure on "WWV 10"
+   at 57 dB, against 16.09 dB on WWV 15 at 23 dB, and recorded the anti-correlation as not understood. The tick test was
+   right; the 10 MHz carrier was a different signal.
+4. **Bob, 2026-11-16:** no WWV audible on any frequency on a tuned HF loop; a strong unmodulated carrier on 10 MHz.
+
+## What it is
+
+Not identified. A 10 MHz carrier in a timing laboratory with several 10 MHz references is most likely leakage from the
+reference distribution; `lab-references` recorded leakage from the rubidium standard through the distribution amplifier
+on September's bench. Bob has offered to find it by switching sources off.
+
+## What is retracted, in three tiers (the lead's wording rule)
+
+- **SHOWN not to be WWV:** the 2026-09-23 daytime captures (item 1) and the 2026-09-23 night RSPduo raw (item 2).
+- **PRESUMED the same carrier, not shown:** any other FoB0 "WWV 10 MHz" that was steady at 55 to 62 dB with no ticks
+  demonstrated. Those pages now say "unverified as WWV; presumed the laboratory carrier".
+- **STANDS:** WWV results at other frequencies where tick structure was shown; and every use of the carrier only as a
+  steady tone of known nominal frequency, with its truth claim removed. The method findings that do not depend on what
+  the carrier was keep their MEASURED label: the two corrections (sample rate, tune), and the tune-rounding prediction
+  between two tunes (+1.129 Hz predicted, +1.133 and +1.120 Hz measured).
+
+What falls with it: "external truth", "cesium-referenced", and any reading of the +15 ppb remainder as ionospheric
+Doppler. If the carrier is a GNSS-locked reference, that +0.15 Hz is a residual of the method and is unexplained; if it
+is another source, it is that source's offset. Open until the source is identified.
+
+## The lesson
+
+An SNR gate asks whether there is energy. A carrier at exactly 10 MHz inside a timing laboratory is the laboratory until
+its modulation says otherwise. `tools/wwvtick.py` was written on 2026-09-22 to ask exactly that, on Bob's suggestion
+("a human can tell you in seconds if it's real"), and its negative at 10 MHz was filed as a fault of the tool.
+**No HF carrier is external truth until its ticks, tones or the 29/59 omission are identified in the same captures.**

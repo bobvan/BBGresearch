@@ -1,5 +1,7 @@
 # Why `wwvrun` dropped the intercept — decided from the commit history, not from judgement
 
+> ⚠ **CORRECTION 2026-11-17 (Caleb): the 10 MHz carrier FoB0 took for WWV was a steady, unmodulated laboratory carrier.** The carrier `wwvrun` measured at 10 MHz on this bench was the laboratory carrier, not WWV (SHOWN for the 09-23 captures). The history of the tool told here is unaffected. Evidence and the three tiers: [2026-11-17 retraction](2026-11-17-fob0-wwv-10mhz-was-a-lab-carrier.md). The original text below is kept as written.
+
 **Date:** 2026-09-23 · **Confidence:** the cause is quoted from the tool's own header at the
 commit that created it. · Survey's method: *whether the 09-11 analysis applied the intercept
 is decidable from the code of the day.* It is, and so is why the tool stopped applying it.

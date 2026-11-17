@@ -1,5 +1,7 @@
 # The WWV tune test cannot run on the TV antenna — and a suggestive comb-fit result anyway
 
+> ⚠ **CORRECTION 2026-11-17 (Caleb): the 10 MHz carrier FoB0 took for WWV was a steady, unmodulated laboratory carrier.** The "52 to 62 dB on the RSPduo" that this page contrasts with was the laboratory carrier (SHOWN from that night's kept RSPduo raw), so the contrast is not a receiver comparison on WWV. Whether the 8.5 to 13.9 dB seen here was WWV is unverified. Evidence and the three tiers: [2026-11-17 retraction](2026-11-17-fob0-wwv-10mhz-was-a-lab-carrier.md). The original text below is kept as written.
+
 **2026-09-22, ~01:00 CDT · BBG0 direct sampling, 2.048 MS/s, 32 kHz comb, MadHat ·
 Confidence: measured, toggle-proved · Bob-authorised**
 

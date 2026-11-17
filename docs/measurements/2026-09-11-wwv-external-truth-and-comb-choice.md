@@ -1,5 +1,7 @@
 # WWV as external truth, and how to choose a comb frequency that does not collide
 
+> ⚠ **CORRECTION 2026-11-17 (Caleb): the 10 MHz carrier FoB0 took for WWV was a steady, unmodulated laboratory carrier.** **The external-truth claim is withdrawn: unverified as WWV; presumed the laboratory carrier** (BBG2, 2026-09-11 after dark, no ticks demonstrated). The comb-frequency collision arithmetic does not depend on what the carrier was and stands. Evidence and the three tiers: [2026-11-17 retraction](2026-11-17-fob0-wwv-10mhz-was-a-lab-carrier.md). The original text below is kept as written.
+
 **2026-09-11, after dark. RTL-SDR "BBG2", direct sampling, WWV 10 MHz.** Every result so far
 has been internal: the injector measuring itself, or two of our own receivers compared against
 each other. WWV's carrier is cesium-referenced at NIST, so its true frequency is known *a

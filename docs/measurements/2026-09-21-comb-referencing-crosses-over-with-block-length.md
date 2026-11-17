@@ -1,5 +1,7 @@
 # Comb referencing is 48× harmful at 0.22 s blocks and 2.9× helpful at 3.5 s
 
+> ⚠ **CORRECTION 2026-11-17 (Caleb): the 10 MHz carrier FoB0 took for WWV was a steady, unmodulated laboratory carrier.** Where this page takes a 10 MHz carrier for WWV: unverified as WWV; presumed the laboratory carrier. A result that uses it only as a steady tone stands. Evidence and the three tiers: [2026-11-17 retraction](2026-11-17-fob0-wwv-10mhz-was-a-lab-carrier.md). The original text below is kept as written.
+
 **Dates:** 2026-09-20 06:24–09:24 (short blocks) and 2026-09-21 08:56–13:55 (long blocks) ·
 RTL-SDR direct sampling, 2.4 MS/s, WWV 10 MHz, 32 kHz comb · **Confidence:** measured.
 **Long-block end SETTLED 2026-09-21 on 460 blocks over 5.0 h** (was a 5-block pilot).

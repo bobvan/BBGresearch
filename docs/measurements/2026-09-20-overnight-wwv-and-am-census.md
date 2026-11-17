@@ -1,5 +1,7 @@
 # Overnight 2026-09-19/20: the WWV arm returned nothing, and the AM census measured the comb for the third time
 
+> ⚠ **CORRECTION 2026-11-17 (Caleb): the 10 MHz carrier FoB0 took for WWV was a steady, unmodulated laboratory carrier.** This page reports no usable WWV record, so no truth claim rests on it. Any 10 MHz carrier in its captures is unverified as WWV; presumed the laboratory carrier. Evidence and the three tiers: [2026-11-17 retraction](2026-11-17-fob0-wwv-10mhz-was-a-lab-carrier.md). The original text below is kept as written.
+
 **Run:** `run-tonight.sh`, 21:12–05:12 CDT. Phase 1 desense (reported separately in
 `2026-09-19-desense-7db-verdict.md`), then dongle WWV + X310 AM census concurrently
 on one splitter. 150 / 11,273 / 560 records. **Confidence:** measured.
