@@ -66,6 +66,14 @@ and ±7 Hz, −30 to −40 dBc, not identified.
 exactly 10 MHz, median +0.17 Hz, sd 0.07 Hz**. That is a third receiver, at night, reading what the two dongles read by
 day (+0.15 Hz), so the offset belongs to the carrier against the comb's scale and not to one receiver or one method.
 
+**Today's near-nominal line on the comb's scale, by the same method (MEASURED).** In the three RSPduo captures taken
+after the Geppetto went off (8 s, 28 comb lines, fit residual 0.1 mHz) the line is at **+0.001, −0.001 and +0.003 Hz
+from exactly 10 MHz**; in four captures at 17:59Z, before, −0.032 to +0.006 Hz. So today's line is coherent with the
+comb to about 0.3 parts per billion, and **September's strong carrier, at +0.17 Hz on the comb's scale, was not**. Either
+they are different sources, or one source stood 17 ppb from the comb's scale in September and stands on it now. The
+comb's clock has changed in between (then the network card's clock steered by `ts2phc` to the GNSSDO+; now steered by
+bbgld to its own GNSS receiver), so this does not say which side moved.
+
 **Two more lines stood today after the Geppetto went off** (the lead): +36.9 Hz at −69.9 dBFS, not identified, and
 −48.0 Hz at −92.9 dBFS, presumed the rubidium standard (recorded near −5 ppm in September). So there are more than two
 laboratory sources near 10 MHz.
@@ -77,7 +85,7 @@ established: +0.15 Hz is 15 parts per billion, about fifteen times what a GNSS-l
 GNSS-disciplined comb, and it is the residual this page already lists as unexplained. A line 15 Hz or more away is
 resolved in a 1.6 s capture and does not pull the carrier's estimate, so the companion does not explain it either.
 **Tiers:** SHOWN from raw: the two-line structure in September, and the strong carrier's +0.17 Hz on the comb's scale.
-INFERENCES: that September's strong carrier and today's 0.0 Hz line are one source; that the companion is the Geppetto
+SHOWN: today's line is on the comb's scale to 3 mHz and September's was 0.17 Hz off it. INFERENCES, now weaker: that September's strong carrier and today's 0.0 Hz line are one source (the 0.17 Hz difference counts against it unless the comb's scale moved); that the companion is the Geppetto
 (from its offset and its drift); and nothing here shows what that source is.
 
 ## What is retracted, in three tiers (the lead's wording rule)
