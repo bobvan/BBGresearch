@@ -1,5 +1,24 @@
 # HF time stations overnight: WWV on four bands, CHU on none — and an identity chain that half works
 
+> ⚠ **CORRECTION 2026-11-17 (Survey): the "WWV 10" rows on this page are UNVERIFIED AS WWV; presumed the laboratory carrier.**
+> Tier: PRESUMED the same carrier, not shown. Evidence page:
+> [2026-11-17](2026-11-17-fob0-wwv-10mhz-was-a-lab-carrier.md), which shows from kept data that FoB0's strong 10 MHz
+> carrier of 2026-09-23 was steady, unmodulated and local. Raw from this session has not been looked for or re-examined
+> (2026-11-17); if any is found, the test is the 100 Hz, 500 Hz and 600 Hz tones and the ticks.
+> - **What this page's own numbers say.** "WWV 10" read 56.84 dB with its offset held to 0.05 Hz, and showed **1.97 dB**
+>   of one-second tick structure against **16.09 dB** on WWV 15 at 23 dB. That mismatch was filed below as "something in
+>   the demodulation … not yet understood". The simpler reading is that the 10 MHz carrier carried no ticks because it was
+>   not WWV. Its level did vary (sd 1.87 dB, range 7.34 dB over 68 minutes), less than WWV 5 and WWV 15 (4.2–4.9 dB sd)
+>   and more than the 20 MHz internal feature (0.50 dB), so the fade test on this page does not decide it either way.
+> - **Wrong as written:** "detected" for WWV 10 in every table; the title's "four bands"; "the clean 10 MHz row is not
+>   threatened" (that sentence excluded one internal feature of the receiver, not a carrier radiated in the lab); and
+>   the use of WWV 10 as a positive control for the offset-fraction test and as the strong-carrier case in the tick
+>   comparison.
+> - **Stands:** WWV 15 (16.09 dB of tick fold) and WWV 5 (8.75 dB), which showed the modulation; the CHU non-detections;
+>   the questioning of WWV 20; and every statement about method. A WWV frequency is not safe by arithmetic (a laboratory
+>   reference's harmonics fall on several of them): what identifies WWV is its modulation, shown.
+> - The original text is kept below as written.
+
 **2026-09-24, 01:28–03:20 UTC.** RSPduo 1905005D32 on the single injector feed, VOR dipole
 (cut ~113 MHz) as the antenna, **comb disarmed for the whole session** (Bob-authorised) and
 restored to `SDP1 2 1` afterwards, verified against the as-found readback. *Confidence:

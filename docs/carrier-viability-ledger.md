@@ -719,6 +719,17 @@ limit: propagation-limited (skywave ruins the phase).** Its value is not precisi
 UTC-traceable reference that **shares no infrastructure with GNSS**, which is what integrity
 monitoring against a spoofed anchor needs. Buried at 10 MHz by the lab Rb's leak.
 
+> ⚠ **CORRECTION 2026-11-17 (Survey): no FoB0 record shows WWV received at 10 MHz.** The strong, steady 10 MHz carrier
+> that several pages took for WWV was an unmodulated carrier from the laboratory itself
+> ([evidence](measurements/2026-11-17-fob0-wwv-10mhz-was-a-lab-carrier.md)); its source is not identified, so "the lab Rb's
+> leak" above is one candidate, not a finding. The "WWV 10" row of the
+> [2026-09-24 HF survey](measurements/2026-09-24-hf-time-station-survey.md) (57 dB, 1.97 dB of tick structure) is
+> unverified as WWV and presumed that carrier. **What stands:** this entry's reception claim, which rests on the 600 Hz
+> tone at 5 and 15 MHz and not on 10 MHz; and its argument, which is about the service (a UTC source that shares no
+> infrastructure with GNSS) and does not depend on any reception here. Wherever this ledger counts "WWV lost" under a
+> comb choice, that is arithmetic on WWV's published frequencies and is unaffected. Rule from here on: a carrier on a
+> WWV frequency is called WWV only when its ticks or tones are shown.
+
 ### 12 — Disqualified, with reasons
 
 | signal | why |
