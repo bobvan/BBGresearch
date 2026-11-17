@@ -29,7 +29,9 @@ edge nearest the window's centre and the comb's common phase there; the carrier'
 and carried to that edge (a lever of under 8 µs). Carrier phase minus comb phase, with the edge's sign removed, is the
 carrier's time against the watermark, modulo 100 ns. Edges are counted in comb cells from the watermark's second (the edge
 nearest the pulse), so both receivers are brought to one edge. The RTL's sample rate error and tune error come from its
-own harmonic fit; the X310's clock and timestamps are not used. The quantity reported is RTL minus X310.
+own harmonic fit; the X310's clock and timestamps are not used. The quantity reported is RTL minus X310. The exactly-10 MHz
+line described at the end of this page is 609 Hz from the carrier as received and outside the bins used (8 Hz wide, Hann
+window; the noise bins are 110 to 190 Hz from the carrier), so it does not enter the carrier's phase.
 
 ## Result
 
@@ -54,6 +56,9 @@ own harmonic fit; the X310's clock and timestamps are not used. The quantity rep
   windows), not the carrier's. Not investigated.
 - **Near 6 dB it fails:** the readings scatter across the whole cycle, more than the thermal figure, as a wrapped phase
   does near threshold. **Not measured between 26 and 11 dB.**
+- **What this comparison cannot see: anything common to both receivers.** Both read the same comb and the same carrier
+  through one network, so an error in the comb's own timing, or in the network ahead of the two-way, cancels in the
+  scatter as well as in the mean. It tests the receivers and the recovery, not the watermark's source.
 - The limit is the carrier's strength in the window. A longer window was not tried; the X310 capture is 0.12 s.
 
 ## Three errors on the way, all found from the data
