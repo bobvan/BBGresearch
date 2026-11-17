@@ -1,5 +1,7 @@
 # The comb is phase-modulated at ~4395 Hz, and it explains the "LO offset"
 
+> ⚠ **CORRECTION 2026-11-17 (Caleb): the 10 MHz carrier FoB0 took for WWV was a steady, unmodulated laboratory carrier.** The "WWV at 10 MHz to +0.12 ppb" cited in this page as a case where the artefact vanishes is unverified as WWV; presumed the laboratory carrier (and the +0.12 ppb figure was already withdrawn as a result). The argument about k = 0 does not depend on what the carrier was. Evidence and the three tiers: [2026-11-17 retraction](2026-11-17-fob0-wwv-10mhz-was-a-lab-carrier.md). The original text below is kept as written.
+
 **Date:** 2026-09-18 · **Instrument:** USRP X310 F4BF0A, **BasicRX** RF B
 connector B — LO-free, GNSS-disciplined clock, so neither an LO nor a reference
 error can enter · 4 MS/s, 2.0 s blocks, 0.5 Hz bins · 32 kHz comb, 7 dB pad ·

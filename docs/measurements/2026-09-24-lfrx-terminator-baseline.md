@@ -1,5 +1,7 @@
 # Phase 1: what the X310 + LFRX produces into a 50 Ω terminator
 
+> ⚠ **CORRECTION 2026-11-17 (Caleb): the 10 MHz carrier FoB0 took for WWV was a steady, unmodulated laboratory carrier.** This page's 10 MHz section is now evidence in the retraction: it found two laboratory 10 MHz sources leaking into a terminated input the day after the captures that were taken for WWV. Where it speaks of "WWV measurements" at 10 MHz on this bench, read "measurements of the 10 MHz carrier". Evidence and the three tiers: [2026-11-17 retraction](2026-11-17-fob0-wwv-10mhz-was-a-lab-carrier.md). The original text below is kept as written.
+
 **Date:** 2026-09-24 · **Receiver:** X310 serial F4A668, FW 6.1, FPGA 39.3 (`8e780be`), **LFRX
 on RF B**, `ID: LF RX (0x630f)` · **Input:** 50 Ω terminator, antenna A · **Rate:** 12.5 MS/s,
 tiled · **Reference:** `clock_source` and `time_source` **asserted** `external`,
