@@ -86,6 +86,7 @@ def main():
     ap.add_argument("--x310-bits", type=int, default=0, help="re-quantise the X310's samples to this many bits before analysis (0: as captured)")
     ap.add_argument("--x310-quant", default="peak", help="peak: the N bits span this capture's own peak (a converter with its gain set for the signal); msb: keep the top N of the 16 bits as captured")
     ap.add_argument("--other", default="rtl", help="the receiver compared with the X310: rtl or rsp (the sidecar's key)")
+    ap.add_argument("--edges", default="dominant", help="dominant: one edge of the 1 Hz square wins the chunk search (the RTL); both: either edge may win (MEASURED on the RSPduo), so candidates for T lie every half second and the host clock chooses")
     ap.add_argument("--edge-half", type=int, default=1, help="1: T's edge is the dominant edge family plus half a second (MEASURED for the RTL on MadHat); 0: it is the dominant family")
     ap.add_argument("--host-bias-s", type=float, default=0.5, help="how late the host's estimate of the stream start is (MEASURED 0.5 +- 0.2 s for the RTL on MadHat)")
     ap.add_argument("--rtl-shift-s", type=float, default=0.0, help="place the RTL window this long after the edge it found (a whole number of comb cells), e.g. +-0.5 for the other edge of the 1 Hz square")
@@ -111,12 +112,12 @@ def main():
         # So: the dominant family's fractional position, plus half a second, is where T's edge lies; which second is
         # settled by the host clock, whose estimate of the stream start is LATE by about half a second on this host
         # (edges known to be T - 0.5 s were placed at T - 0.1 to T + 0.2 s), hence the + 0.5 below.
-        fr = np.array([c[0] % 1.0 for c in cands]); zc_ = np.exp(2j * np.pi * fr)
+        per_ = 0.5 if a.edges == 'both' else 1.0; fr = np.array([(c[0] % per_) / per_ for c in cands]); zc_ = np.exp(2j * np.pi * fr)
         best = max(range(len(fr)), key=lambda i: np.sum(np.abs(np.angle(zc_ / zc_[i])) < 2 * np.pi * 1e-3)); n_dom = int(np.sum(np.abs(np.angle(zc_ / zc_[best])) < 2 * np.pi * 1e-3))
         if n_dom < 5: continue
-        ks = np.arange(-10, 11); posT = cands[best][0] + (ks + 0.5 * a.edge_half) * (1 + eps)       # one true second is (1 + eps) file seconds
+        ks = np.arange(-20, 21); posT = cands[best][0] + ((ks * 0.5) if a.edges == 'both' else (ks + 0.5 * a.edge_half)) * (1 + eps)       # one true second is (1 + eps) file seconds
         est = float(t_start) + posT - T; i_ = int(np.argmin(np.abs(est - a.host_bias_s))); host_resid = float(est[i_]); tpT = (float(posT[i_]), n_dom)
-        if abs(host_resid - a.host_bias_s) > 0.45: continue
+        if abs(host_resid - a.host_bias_s) > (0.2 if a.edges == 'both' else 0.45): continue
         xx = load(os.path.join(a.run_dir, vx["file"]), vx["format"]); rx = vx["conditions"]["rate_hz"]; fcx = vx["fc_readback_hz"]
         if a.x310_bits:
             if a.x310_quant == "msb": step = 2.0 ** (16 - a.x310_bits) / 32767.0
