@@ -66,6 +66,34 @@ and ±7 Hz, −30 to −40 dBc, not identified.
 exactly 10 MHz, median +0.17 Hz, sd 0.07 Hz**. That is a third receiver, at night, reading what the two dongles read by
 day (+0.15 Hz), so the offset belongs to the carrier against the comb's scale and not to one receiver or one method.
 
+**Today's near-nominal line on the comb's scale, by the same method (MEASURED; Caleb and the lead independently).**
+Three RSPduo captures sampled from each block of the afternoon's session (8 s, 28 comb lines, fit residual 0.1 to
+1.5 mHz), offset of the line nearest 10 MHz:
+
+| time, UTC | near-nominal line | the +23 Hz (Geppetto) line | generator setting then |
+|---|---|---|---|
+| 16:05–16:08 | **+0.16 to +0.25 Hz**, −67 to −70 dBFS | absent (below −110 dBFS) | 200 mVpp |
+| 16:58–17:01 | +0.13, −0.02, +0.18 Hz, −74 to −75 | absent, then −93, then −74 dBFS at 17:01 | 2000 mVpp |
+| 17:17–17:31 | **+0.19 to +0.27 Hz**, −74 to −75 | −54 dBFS, steady from here on | 630, then 200 mVpp |
+| 17:32–18:05 | **−0.03 to +0.05 Hz**, −70 to −74 | −54 dBFS | 63 down to 1 mVpp |
+| 20:35 (Geppetto and its amplifier off) | **+0.001, −0.001, +0.003 Hz**, −66 to −67 | gone | 1 mVpp |
+
+So today readings near +0.2 Hz and readings at 0.00 Hz both occur, and **+0.2 Hz is September's value** (+0.17 Hz). An
+8 s capture cannot resolve two components 0.2 Hz apart, and September's 1.6 s captures could not either; a blend of a
+component at 0.00 Hz with a second one a few tenths of a hertz above it would read this way. What the second component is
+is not shown. Against its being the Geppetto: the +0.2 Hz reading was present at 16:05Z while the +23 Hz line was absent.
+It disappeared at 17:31–17:32Z, when the generator in the test leg went from 200 to 63 mVpp, and the two are confounded
+in this record (the levels were stepped down in time order). The lead notes that the +23 Hz line's lower image reflects
+about +0.25 to +0.31 Hz and not about 0.00, which is the same few tenths of a hertz.
+**So September's +0.17 Hz is not shown to be a property of one source.** With the Geppetto off, the remaining line is
+coherent with the comb to a part in 10⁹.
+
+*A thought, not a finding (Caleb):* in September the comb's clock and the X310's reference were both on the GNSSDO+, so
+a leak of the GNSSDO+'s own 10 MHz should have read 0.00 against the comb then as it does now. +0.17 Hz then argues for
+another source, or a second component, on that bench. The lead's caution: the line presumed to be the rubidium is 48 Hz
+away, so it is not that. **What would settle it:** one capture of 60 s or more with the Geppetto switched back on, and
+the generator stepped while watching the offset; on Bob's list for his return.
+
 **Two more lines stood today after the Geppetto went off** (the lead): +36.9 Hz at −69.9 dBFS, not identified, and
 −48.0 Hz at −92.9 dBFS, presumed the rubidium standard (recorded near −5 ppm in September). So there are more than two
 laboratory sources near 10 MHz.
@@ -77,7 +105,7 @@ established: +0.15 Hz is 15 parts per billion, about fifteen times what a GNSS-l
 GNSS-disciplined comb, and it is the residual this page already lists as unexplained. A line 15 Hz or more away is
 resolved in a 1.6 s capture and does not pull the carrier's estimate, so the companion does not explain it either.
 **Tiers:** SHOWN from raw: the two-line structure in September, and the strong carrier's +0.17 Hz on the comb's scale.
-INFERENCES: that September's strong carrier and today's 0.0 Hz line are one source; that the companion is the Geppetto
+SHOWN: with the Geppetto off today's line is on the comb's scale to 3 mHz; with it on, readings of 0.00 and of about +0.2 Hz both occur; September's was +0.17 Hz. INFERENCES: that September's strong carrier and today's near-nominal line are one source (not contradicted, since +0.2 Hz occurs today too); that the companion is the Geppetto
 (from its offset and its drift); and nothing here shows what that source is.
 
 ## What is retracted, in three tiers (the lead's wording rule)
