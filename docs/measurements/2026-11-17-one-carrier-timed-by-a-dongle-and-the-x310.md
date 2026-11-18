@@ -4,6 +4,9 @@
 FIGURE 5 of the calibration paper. Replaces the September comparison "on WWV at 57 dB" (5.4 ns), whose carrier was the
 laboratory's 10 MHz ([retraction](2026-11-17-fob0-wwv-10mhz-was-a-lab-carrier.md)).
 
+> **Added 2026-11-17:** the same comparison with a mid-priced receiver in the dongle's place is on
+> [its own page](2026-11-17-one-carrier-timed-by-an-rspduo-and-the-x310.md); it also fills this page's gap between 26 and 11 dB.
+
 ## Conditions
 
 - **Wiring (Bob, via the lead; MadHat's splitter borrowed, so MadHat had no watermark 02:45–04:31Z):** SDP0/SDP1 combiner
