@@ -21,8 +21,8 @@ this page uses unchanged.
   the lead (15:57:29Z) and 2000 mVpp (16:57:40Z); 630, 200, 63, 20, 6, 2, 1 mVpp set by Caleb, one open each, read-backs
   in `GENERATOR_READBACK.log`. Levels are quoted as measured, never as set.
 - **Receivers:** X310 6.25 MS/s, 0.12 s per capture, external reference; its input was weak all session (peak 0.001 to
-  0.008 of full scale), so **the X310 was the weaker receiver of the pair by 6 to 7 dB**. RSPduo 2.0 MS/s, 9 s per
-  capture, IFGR 40 (53 left its peak at 0.026), peak 0.06 to 0.34, never clipped. Comb fitted in every capture (X310
+  0.008 of full scale: the tee and the marginal joint took about 6 dB and more from a leg already behind 6 + 3 dB), so **the X310 was the weaker receiver of the pair by 6 to 7 dB**. RSPduo 2.0 MS/s (read back from the device in all 236 sidecars, and confirmed by the comb: its harmonic fit puts the
+  sample rate −0.07 to −0.14 ppm from 2.0 MS/s, where a promoted rate would show as percent), 9 s per capture, IFGR 40 (53 left its peak at 0.026), peak 0.06 to 0.34, never clipped. Comb fitted in every capture (X310
   83/83 lines, RSPduo 27/27).
 - **Watermark:** MadHat's PHC under bbgld, LOCKED, applied about +29.5 to +29.7 ppm; pins `2 0` / `2 1` at the start and
   end of every run; daemon mode, nothing armed or released.
@@ -78,7 +78,8 @@ RSPduo minus X310, the carrier's time against the watermark, modulo 100 ns, 0.12
    because the puller ran only after the run. From 630 mVpp on the puller runs during the capture.
 2. **Three blocks are one or two pairs short** (20 mVpp 28; 2 and 1 mVpp 29). Not traced; two pullers ran at once for one
    block and a file may have been removed by one while the other was listing. Nothing is quoted beyond the counts.
-3. A 16:15–16:51Z gap in the session is the first run's puller waiting on a run that had been killed.
+3. A 16:15–16:51Z gap in the session is the first run's puller waiting on a run that had been killed; the request for
+   the next level then waited on the lead's session until 16:57:40Z. From 17:16Z Caleb set the generator directly.
 
 ## Also in these captures: the laboratory's 10 MHz lines
 
