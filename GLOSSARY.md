@@ -86,7 +86,12 @@ from σ_x (seconds) without the surrounding sentence. **Write `20.2σ`, `ADEV`, 
   receiver adds after the injection point is common to the signal and the watermark. Use this term in both papers. The
   calibration paper's title says "comb-and-pulse injection": say once that this is watermark timestamping, then use the
   one term. ⚠ **"Comb-timestamping" is RETIRED** (12 uses in the paper drafts on 2026-11-17); it predates the watermark
-  decision and names one component.
+  decision and names one component. ⚠ **Say "MEASURED by watermark timestamping" (or "measured against the watermark"),
+  never "corrected by the watermark"** (Bob, 2026-11-19): the watermark is the measurement's REFERENCE, the scale and the
+  time mark the signal is read against. *Corrections* are a different thing: they are applied for the quirks of the
+  particular SDR and its configuration (its sample-rate error, its tuning offset, a direct-sampling truncation), and they
+  happen to be DETERMINED from the watermark in the same capture. So: "measured by watermark timestamping, with the
+  receiver's sample-rate and tuning errors determined from the watermark in the same capture".
 - **Hardware timestamping** — OUR sense, always defined at first use: the SDR itself labels its samples, from a counter
   running on an external frequency reference and PPS, typically in an FPGA (the X310 here). The time reference enters
   through the receiver's CLOCK, not through its antenna port. ⚠ **The PTTI audience already owns this phrase for PTP:** a
