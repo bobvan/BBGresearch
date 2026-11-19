@@ -115,6 +115,34 @@ resolved in a 1.6 s capture and does not pull the carrier's estimate, so the com
 SHOWN: with the Geppetto off today's line is on the comb's scale to 3 mHz; with it on, readings of 0.00 and of about +0.2 Hz both occur; September's was +0.17 Hz. INFERENCES: that September's strong carrier and today's near-nominal line are one source (not contradicted, since +0.2 Hz occurs today too); that the companion is the Geppetto
 (from its offset and its drift); and nothing here shows what that source is.
 
+### Dated addition, 2026-11-19 00:00–00:20Z: the GNSSDO+ chain cut, step by step (the lead's measurement; Bob at the bench)
+
+With the Geppetto chain still off, Bob cut the GNSSDO+'s chain in four steps and the lead captured on the RSPduo after
+each (three 8 s captures per step, frequencies on the comb's scale, comb line 313 steady at −48.4 to −49.3 dBFS;
+`10mhz-hunt-20261118/RESULT.md` in the calibration archive). Levels in dBFS:
+
+| step | line at exactly 10 MHz | line near +29 Hz | line near −48 Hz |
+|---|---|---|---|
+| 0 baseline, 00:00Z | −74.7 | −70 | −88 |
+| 1 PPS/10 MHz distribution amplifier off, 00:07Z | −84.6 to −87.2 | −79 to −82 | −88 |
+| 2 GNSSDO+ 10 MHz output terminated | −88.9 to −93.2 | −80 to −82 | −87 |
+| 3 GNSSDO+ PPS output on a pad | −89.0 to −89.3 | −81 to −82 | −87 |
+| 4 GNSSDO+ powered off, 00:19Z | −88.2, −96.0, −91.2 | −81 to −83 | −87 to −88 |
+
+- **The distribution amplifier carried about 11 dB of the exact line** and 10 dB of the +29 Hz line.
+- **With the GNSSDO+ powered off the exact line is still there**, 30 to 37 dB over the floor, at 0.00 to −0.10 Hz, and
+  20 dB or more above the comb's half-grid neighbours, so it is not the comb's product. Its level now varies by 8 dB
+  between captures 12 s apart, which two components beating would do.
+- **A state that differs from the baseline:** from step 1 the X310 had no external reference, so it ran on its internal
+  oscillator beside this leg for steps 1 to 4. That oscillator was measured at +1.35 ppm (about +13.5 Hz at 10 MHz), so
+  it is not expected at 0.00 Hz, but it is not excluded as a contributor to other lines.
+- The +29 Hz line (+2.9 ppm, wandering) lost 10 dB with the amplifier and nothing after; not identified. The −48 Hz line
+  did not move.
+
+**So the near-nominal line's source is: not the Geppetto chain, and not only the GNSSDO+ chain.** At least one more
+laboratory source at or very near 10 MHz remains with both off. `lab-references` records the M600 radiating at exactly
+n × 10 MHz; that is the first candidate and is untested.
+
 ## What is retracted, in three tiers (the lead's wording rule)
 
 - **SHOWN not to be WWV:** the 2026-09-23 daytime captures (item 1) and the 2026-09-23 night RSPduo raw (item 2).
