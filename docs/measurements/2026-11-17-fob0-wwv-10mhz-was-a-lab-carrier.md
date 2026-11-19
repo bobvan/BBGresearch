@@ -207,6 +207,14 @@ over 68 minutes) put the carrier at +1.35 Hz, sd 0.05 Hz, in that receiver's own
 crystal was then where it is now. It cannot tell 0.00 from 0.17 Hz, and it argues against the Geppetto (23.5 Hz off) as
 that night's carrier.
 
+### Dated pointer, 2026-11-19: WWV identified at FoB0, by day, with an antenna
+
+The daytime attempt planned above was made on 2026-11-19 and is on [its own page](2026-11-19-wwv-identified-and-its-carrier-on-the-combs-scale.md):
+WWV at 10 MHz identified by its tones in two epochs under the rule frozen the night before, and its carrier read on the
+comb's scale, +0.16 Hz in the morning and 0.00 Hz at midday. That page claims nothing about September, and this
+retraction is unchanged by it: "WWV received at FoB0" is now established for 2026-11-19 with a tuned loop, and remains
+not established for any September capture.
+
 ## What is retracted, in three tiers (the lead's wording rule)
 
 - **SHOWN not to be WWV:** the 2026-09-23 daytime captures (item 1) and the 2026-09-23 night RSPduo raw (item 2).
