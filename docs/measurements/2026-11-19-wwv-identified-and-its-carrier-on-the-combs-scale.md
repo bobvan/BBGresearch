@@ -12,7 +12,8 @@ hashed before the data.** Follows the [retraction](2026-11-17-fob0-wwv-10mhz-was
   LED on a dimmer below full brightness) were on until about 13:35Z and off after (Bob's statement).
 - **Path to the receiver:** the loop on the side port of the SMA tee in MadHat's test leg (in place of the generator's
   cable); MadHat's watermark → split W → test leg → 6 dB → tee → resistive two-way → 6 dB → **RSPduo, Tuner 1 50 Ω**.
-  IFGR 40 all day, 2.0 MS/s, tune 10.3007 MHz. The leg has a marginal joint: comb line 313 read −53.7 to −53.9 dBFS in
+  IFGR 40 all day, 2.0 MS/s, tune 10.3007 MHz. The two-way's other output goes through 3 dB to the X310's BasicRX A,
+  powered and unused; that load is part of the leg. The leg has a marginal joint: comb line 313 read −53.7 to −53.9 dBFS in
   the morning and −47.6 to −49.4 dBFS at midday with nothing touched. Peak 0.23 to 0.25 of full scale in the morning,
   0.47 to 0.49 at midday; clip fraction zero in every capture.
 - **Watermark:** 32 kHz comb and 1 Hz from MadHat's PHC under bbgld, LOCKED since 03:58:06Z, pins `2 0` / `2 1`. All
@@ -83,7 +84,10 @@ by more than half with it.
 
 **What this supports.** WWV's 10 MHz carrier, identified by its tones in the same captures, read
 **+0.003 ± 0.014 Hz from nominal on the comb's scale at midday: +0.3 ± 1.4 parts per billion**, through a mid-priced
-receiver with no reference input, the watermark's scale being its only link to GNSS.
+receiver with no reference input, the watermark's scale being its only link to GNSS. **What is checked against what:**
+the comb's scale is MadHat's network-card clock steered to GNSS by bbgld, so the figure is WWV, which is UTC(NIST) as
+its transmitter realizes it, against GNSS as carried through our own steering, comb and receiver correction. It is a
+check of that chain; it says nothing new about GNSS or about NIST.
 **Its limits.** One midday, one path, 41 minutes. The midday Doppler's own mean is small and not known to be zero, so
 this does not show the scale right to better than that. The scatter is Doppler plus measurement noise, not separated.
 
@@ -123,7 +127,10 @@ will start from (receiver just used, or not), and read the first sidecar's start
 - One impulse through the antenna at 13:24:43.64Z: a single 1 ms excursion to 0.54 of full scale, 2.3 times the
   watermark's larger pulse edge. Cause unknown. (I first reported it as two spikes 50 ms apart; that was wrong, and
   Survey's median fold showed it.)
-- The lead saw a pair at ±120 Hz about the strong carrier at 13:17Z with the room's dimmed lights on; whether it left
-  when they were switched off has not been examined.
+- **A pair at ±120 Hz about the carrier (the lead).** At 13:17Z, lights on: −83 to −86 dBFS under a carrier at −63, about
+  21 dB down. At 17:56:17Z, with the lights off since about 13:35Z by Bob's word, it was still there: +120.00 and
+  −119.88 Hz, −89.4 and −90.3 dBFS, about 27 dB under a carrier at −62.7. So the dimmed lights are not its only cause,
+  if they are a cause at all. Not examined further; and since the M600's line has ±120 Hz sidebands of its own and lay
+  within 0.25 Hz of WWV at midday, which carrier the pair belongs to is open.
 - FoB1 at midday (Survey): a carrier in 5 of 5 pieces on a VHF dipole, not identified; the tones would lie under her
   control level there.
