@@ -209,6 +209,11 @@ anything before 2026-09-22 is NewHat, and between 09-22 and 09-27 is MadHat.
   gain, beamwidth and pointing, and with two halves aimable at different transmitters, "the DB8e" no longer names one pattern.
   Don't write bare "the TV antenna" in anything new: there are now two. Inventory: timelab `rf-inventory.yaml`, `gear.md`.
 
+- **P-LOOP** — the HF antenna, by NAME (Bob, 2026-11-19): a Chameleon CHA P-LOOP 2.0, an electrically small TUNED loop,
+  used INDOORS (a second bedroom at FoB0). It is high-Q and must be peaked for the frequency in use: Bob matched it on 10
+  and 15 MHz; it will not resonate below about 5.2 MHz, so it does not cover WWV at 2.5 or 5 MHz. **Record with every
+  capture which frequency it was tuned for**: off its tuned frequency it is a poor antenna, so "on the P-LOOP" without
+  the tuning is not a condition. First used on the test leg 2026-11-19 13:17Z (tee side port, in the generator's place).
 - **"a $30 dongle" — the phrase is a term of art, the number is STALE** (Bob, 2026-10-01). About twenty
   places in the record — several of them page titles — say *$25* or *$30 dongle*, meaning "a receiver
   cheap enough that the result is a cheap-node result". **MEASURED prices actually paid: BBG0 and BBG1
