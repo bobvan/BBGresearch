@@ -219,5 +219,24 @@ with contextlib.redirect_stderr(io.StringIO()):
     try: W.parse(base + ["--x310-clock", "external,internal"]); bad = False
     except SystemExit: bad = True
 ok("M a clock list that does not end on external is refused at parse time", bad)
+# U  the memory guard (2026-11-19: a 100 s RSPduo capture ran MadHat out of memory).  It must FIRE on that very case.
+GB = 1e9
+aU = W.parse(base + ["--receivers", "rsp", "--optional", "", "--free-secs", "100"])
+try: W.mem_guard(aU, ["rsp"], available=6.7 * GB); bad = False; msg = ""
+except SystemExit as e: bad = True; msg = str(e)
+ok("U the 100 s RSPduo capture that ran MadHat out of memory is REFUSED, and the message names a length", bad and "REFUSED" in msg and "--free-secs must be under" in msg, msg[:90])
+aU = W.parse(base + ["--receivers", "rsp", "--optional", "", "--free-secs", "60"])
+try: W.mem_guard(aU, ["rsp"], available=6.7 * GB); bad = False
+except SystemExit: bad = True
+ok("U a 60 s RSPduo capture is refused too on that host (it took 4.1 GB of 6.7 and was luck)", bad)
+aU = W.parse(base + ["--receivers", "rsp", "--optional", "", "--free-secs", "9"])
+need, avail = W.mem_guard(aU, ["rsp"], available=6.7 * GB)
+ok("U the standard 9 s capture passes and reports its need", 0.5 * GB < need < 1.0 * GB and avail == 6.7 * GB, f"need {need / GB:.2f} GB")
+try: W.mem_guard(aU, ["rsp"], available=1.0 * GB); bad = False
+except SystemExit: bad = True
+ok("U the standard capture is refused on a host with 1 GB available", bad)
+aU = W.parse(base + ["--receivers", "x310,rtl,rsp", "--optional", "", "--free-secs", "9"])
+ok("U concurrent workers ADD", abs(W.mem_need_bytes(aU, ["x310", "rtl", "rsp"]) - sum(W.mem_need_bytes(aU, [r]) for r in ("x310", "rtl", "rsp"))) < 1 and W.mem_need_bytes(aU, ["rtl", "rsp"]) > W.mem_need_bytes(aU, ["rsp"]))
+ok("U MemAvailable is read from this host", W.mem_available_bytes() > 1e8)
 import shutil; shutil.rmtree(d)
 print("WMCAP HARNESS: PASS")

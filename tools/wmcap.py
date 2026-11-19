@@ -70,6 +70,37 @@ def raw_mb(plan, a, have):
     return mb
 
 
+PEAK_BYTES_PER_SAMPLE = {"rtl": 40.0, "rsp": 40.0, "x310": 40.0}
+# MEASURED 2026-11-19 on MadHat (8 GB): a 100 s RSPduo capture (2.0e8 samples) reached 6.8 GB resident in its worker,
+# 34 bytes per sample (complex64 buffer, the comb check's complex128 FFT, the float32 pair and its rounded copy, the
+# int16 file image), ran the host out of memory, killed another agent's run and wedged the receiver.  40 is that with
+# margin.  The workers run concurrently, so their peaks ADD.
+
+
+def mem_available_bytes(path="/proc/meminfo"):
+    for ln in open(path):
+        if ln.startswith("MemAvailable:"): return int(ln.split()[1]) * 1024
+    raise RuntimeError("no MemAvailable in " + path)
+
+
+def mem_need_bytes(a, have):
+    """Peak resident bytes of one repetition, all workers together."""
+    n = {"x310": a.x310_rate * a.x310_span, "rtl": a.rtl_rate * a.free_secs, "rsp": a.rsp_rate * a.free_secs}
+    return sum(n[r] * PEAK_BYTES_PER_SAMPLE[r] for r in have)
+
+
+def mem_guard(a, have, available=None, fraction=0.5):
+    """Refuse a plan whose captures would not fit in memory.  Returns (need, available) or raises SystemExit.
+    Half of what is available NOW is the ceiling: the host runs other agents' work (bbgld, contobs)."""
+    avail = mem_available_bytes() if available is None else available; need = mem_need_bytes(a, have)
+    if need > fraction * avail:
+        longest = fraction * avail / max(1.0, sum({"rtl": a.rtl_rate, "rsp": a.rsp_rate}.get(r, 0.0) * PEAK_BYTES_PER_SAMPLE[r] for r in have))
+        raise SystemExit(f"wmcap: REFUSED -- one repetition needs about {need / 1e9:.1f} GB of memory at its peak and this host has {avail / 1e9:.1f} GB "
+                         f"available; the ceiling is {fraction:.0%} of that.  With these receivers --free-secs must be under about {longest:.0f} s.  "
+                         f"(2026-11-19: a 100 s RSPduo capture ran MadHat out of memory.)")
+    return need, avail
+
+
 def dir_mb(path):
     return sum(os.path.getsize(f) for f in glob.glob(os.path.join(path, "*")) if os.path.isfile(f)) / 1e6
 
@@ -389,6 +420,8 @@ def main(argv=None, env=None):
     if a.plan:
         for b, c, t, r in plan[:: max(1, a.reps)]: print(f"    block {b} clock {c:8s} carrier {t / 1e6:7.3f} MHz, tune {(t + OFFSET_HZ) / 1e6:7.3f} MHz, {a.reps} reps")
         return 0
+    need, avail = mem_guard(a, a.have, available=env.get("mem_available"))
+    print(f"  memory: about {need / 1e9:.2f} GB at the peak of a repetition, {avail / 1e9:.1f} GB available")
     from rxdispersion import pin_state, bbgld_state, fs_type
     from radiolock import radio
     import contextlib
