@@ -61,7 +61,8 @@ hertz on both sides and weaker (−72 to −81 dBFS), and the line within 1/T of
 **Ticks, two registered tests, not merged.** Mine failed in the morning and passed once at midday. Survey's, registered
 separately (a matched filter per second, placed by the watermark's pulse found in the same samples), was **VALID in the
 morning** (122 of 192 seconds detected, false-alarm control 5.2 %, the omitted second 59 undetected in 6 of 6; arrival
-against the watermark's pulse scattering 0.13 ms per tick) and **NOT VALID at midday** (24 % detected). Her account of
+against the watermark's pulse scattering 0.13 ms per tick (robust; a few false detections put the standard deviation at
+6.8 ms)) and **NOT VALID at midday** (24 % detected). Her account of
 the difference: my fold is placed by the host's clock, hers by the pulse in the samples. Her record is hers to publish.
 
 ## The carrier on the comb's scale
@@ -132,5 +133,6 @@ will start from (receiver just used, or not), and read the first sidecar's start
   −119.88 Hz, −89.4 and −90.3 dBFS, about 27 dB under a carrier at −62.7. So the dimmed lights are not its only cause,
   if they are a cause at all. Not examined further; and since the M600's line has ±120 Hz sidebands of its own and lay
   within 0.25 Hz of WWV at midday, which carrier the pair belongs to is open.
-- FoB1 at midday (Survey): a carrier in 5 of 5 pieces on a VHF dipole, not identified; the tones would lie under her
-  control level there.
+- FoB1 at midday (Survey; hers to report): on a VHF dipole, "a steady 10 MHz carrier in 50 of 50 pieces over an hour, NOT
+  identified; not shown to wander with FoB0's". The tones would lie under her control level there, and she says the
+  two-site comparison had little power.
