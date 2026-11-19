@@ -133,6 +133,9 @@ each (three 8 s captures per step, frequencies on the comb's scale, comb line 31
 - **With the GNSSDO+ powered off the exact line is still there**, 30 to 37 dB over the floor, at 0.00 to −0.10 Hz, and
   20 dB or more above the comb's half-grid neighbours, so it is not the comb's product. Its level now varies by 8 dB
   between captures 12 s apart, which two components beating would do.
+- **A state that differs from the baseline:** from step 1 the X310 had no external reference, so it ran on its internal
+  oscillator beside this leg for steps 1 to 4. That oscillator was measured at +1.35 ppm (about +13.5 Hz at 10 MHz), so
+  it is not expected at 0.00 Hz, but it is not excluded as a contributor to other lines.
 - The +29 Hz line (+2.9 ppm, wandering) lost 10 dB with the amplifier and nothing after; not identified. The −48 Hz line
   did not move.
 
