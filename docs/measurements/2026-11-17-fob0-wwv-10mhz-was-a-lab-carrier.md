@@ -143,6 +143,65 @@ each (three 8 s captures per step, frequencies on the comb's scale, comb line 31
 laboratory source at or very near 10 MHz remains with both off. `lab-references` records the M600 radiating at exactly
 n × 10 MHz; that is the first candidate and is untested.
 
+### Dated addition, 2026-11-19 00:21–04:00Z: the exact line was the M600; a WWV lead, and a pre-registered test that failed
+
+All on the RSPduo on the test leg (no antenna of its own), Geppetto chain and GNSSDO+ off as above; data in
+`10mhz-hunt-20261118/` in the calibration archive. Bob at the bench for the switching; the lead's captures unless said.
+
+**The remaining GNSS-coherent line was the M600 (the lead, MEASURED).** With the X310 powered off (03:13Z) the exact
+line was still there, −77 to −88 dBFS. With the **M600 powered off (03:22Z) it was gone**: nothing within 2 Hz above
+−100 dBFS where it had been −82.5, and its ±120 Hz sidebands with it. The M600 was GPS-locked all evening (the ntp
+agent's record), so this is the chassis radiation of a GNSS-locked 10 MHz reference, which `lab-references` had recorded
+"at exactly n × 10 MHz". Earlier, terminating the M600's 10 MHz and PPS output connectors (two loose cables had hung
+from them) removed a wandering line then near +46 Hz by at least 22 dB; what those cables radiated is not known, since
+the M600 itself was locked. **One line survived every step: −43.3 Hz, −77.5 dBFS, steady; unidentified** (the rubidium
+standard has been off for a long time, so it is not that, and it was never one of these lines). After the restore the
+RSPduo's leg was open again (the marginal joint), and with it open neither line was above −100 dBFS, which suggests both
+arrive by the leg's cabling; not to be leaned on until the joint is fixed.
+
+**So, for the source of the laboratory carrier:** the Geppetto chain (unlocked, +2.35 ppm), the GNSSDO+ chain (about
+11 dB of the exact line, through its distribution amplifier) and the M600 (the rest of it) are each SHOWN to put a line
+at or near 10 MHz into a receiver on this bench. The M600 was on the bench and locked in September, so September's
+strong carrier has a named candidate. **Which of them it was in September is not shown, and the +0.17 Hz it stood from
+the comb's scale then is still unexplained.**
+
+**A 60 s capture at 00:21:44.6Z (Caleb) resolved the exact line into two components:** one at −0.004 Hz, −92.3 dBFS
+(by the above, the M600), and one at −0.060 Hz, −90.0 dBFS, drifting downward by about 0.1 Hz within the minute. Survey
+proposed that the drifting one is WWV with ionospheric Doppler. Tested AFTER seeing the data: a symmetric pair at ±500 Hz
+centred at −0.063 Hz, at the noise from second 44.6 to second 59 and present on both sides from second 2 to second 42 of
+minute 22, the minute in which NIST's format table gives WWV its 500 Hz tone; weaker lines at ±100 Hz and +1000 Hz.
+
+**A pre-registered test then FAILED.** Rule and scoring script frozen and hashed before the captures
+(`PREREGISTERED_wwv_identity_0239Z.md`); two 35 s captures either side of 02:40:00Z: no 600 Hz pair before second 45 of
+minute 39, no 500 Hz pair in minute 40. Recorded as a FAIL. Said after scoring, and not as a rescue: no second component
+was resolved from the M600's line by then, and tones on a carrier at or below −105 dBFS would lie about 11 dB under the
+noise of the rule's 2.5 s pieces; the rule's testability clause, mine, did not catch that. (Two earlier registrations
+that night took no data: a 100 s capture ran the host out of memory, see the RSPduo page's companion notes.) A second
+rule with a resolved-carrier gate, a fallback and a seconds-tick test is frozen for a daytime attempt
+(`PREREGISTERED_wwv_identity_v2.md`); run on the data already seen, it passes the 00:21Z capture's tone test and fails
+the 02:40Z captures.
+
+**By ear (Bob):** at about 02:37Z, "I can make out WWV tonight at 10 MHz where it was previously inaudible. I could hear
+5 MHz as well, on just a whip antenna"; by 03:40Z, with the channel clear, nothing on any WWV frequency, which he reads
+as propagation.
+
+**Where this leaves the retraction.** Unchanged for the strong September carrier. Two refinements:
+- **"No WWV" is not shown for September.** What is shown is that WWV, if present in the 09-23 night raw, was at least
+  about 34 dB below the laboratory carrier (the −50 dBc bound on its tones was taken against the combined line; on
+  2026-11-19 the tones were 16 dB under a −90 dBFS line).
+- **WWV received at FoB0 is NOT established:** one lead found after the fact, one pre-registered FAIL without the power
+  to see it, and Bob's ear. A daytime attempt with the laboratory's 10 MHz sources off, an antenna on the leg and the
+  frozen rule is planned.
+- **A third candidate for the +0.15 to +0.2 Hz offset, not shown:** a blend of the laboratory line with WWV's
+  Doppler-shifted carrier. For it: on 2026-11-17 the offset ended at 17:31Z with nothing touched. Against it for
+  September: a carrier 34 dB below a steady 58 to 62 dB line moves a peak estimate by millihertz, not by 0.17 Hz.
+
+**From Survey's record, 2026-09-24 (consistent, not shown):** her "WWV 10" visits (RSPduo, comb disarmed, 197 visits
+over 68 minutes) put the carrier at +1.35 Hz, sd 0.05 Hz, in that receiver's own frame, which is what a carrier at true
+10 MHz would read through this unit's clock error as measured in November, to about 0.03 ppm, on the assumption that its
+crystal was then where it is now. It cannot tell 0.00 from 0.17 Hz, and it argues against the Geppetto (23.5 Hz off) as
+that night's carrier.
+
 ## What is retracted, in three tiers (the lead's wording rule)
 
 - **SHOWN not to be WWV:** the 2026-09-23 daytime captures (item 1) and the 2026-09-23 night RSPduo raw (item 2).
