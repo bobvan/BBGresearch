@@ -148,13 +148,18 @@ n × 10 MHz; that is the first candidate and is untested.
 All on the RSPduo on the test leg (no antenna of its own), Geppetto chain and GNSSDO+ off as above; data in
 `10mhz-hunt-20261118/` in the calibration archive. Bob at the bench for the switching; the lead's captures unless said.
 
-**The remaining GNSS-coherent line was the M600 (the lead, MEASURED).** With the X310 powered off (03:13Z) the exact
+**The remaining GNSS-coherent line was the M600 (the lead, MEASURED).** The 03:13Z and 03:22Z captures were taken while
+MadHat's bbgld was in HOLDOVER (03:00:46Z to 03:58Z, its GNSS antenna having lost power): their levels stand, and their
+frequencies on the comb's scale are good to about 0.3 Hz. The M600 result is a level result, a line 40 dB over the floor
+that is absent after the switch-off, and does not depend on the scale. With the X310 powered off (03:13Z) the exact
 line was still there, −77 to −88 dBFS. With the **M600 powered off (03:22Z) it was gone**: nothing within 2 Hz above
-−100 dBFS where it had been −82.5, and its ±120 Hz sidebands with it. The M600 was GPS-locked all evening (the ntp
-agent's record), so this is the chassis radiation of a GNSS-locked 10 MHz reference, which `lab-references` had recorded
+−100 dBFS where it had been −82.5, and its ±120 Hz sidebands with it. The M600 was GPS-locked when read at about 03:12Z and 03:17Z,
+minutes before the switch-off (the ntp agent; checkmk's GPS-sync check), so this is the chassis radiation of a GNSS-locked 10 MHz reference, which `lab-references` had recorded
 "at exactly n × 10 MHz". Earlier, terminating the M600's 10 MHz and PPS output connectors (two loose cables had hung
 from them) removed a wandering line then near +46 Hz by at least 22 dB; what those cables radiated is not known, since
-the M600 itself was locked. **One line survived every step: −43.3 Hz, −77.5 dBFS, steady; unidentified** (the rubidium
+the M600 itself was locked. That same step RAISED the exact line by about 15 dB and the line near −44 Hz by 5 dB, with
+Bob moving things on the bench at the time: the exact line's level depends on the bench's geometry, which is evidence
+that it is picked up and not conducted at a fixed level. **One line survived every step: near −43 Hz, −77.5 dBFS, steady; unidentified** (the rubidium
 standard has been off for a long time, so it is not that, and it was never one of these lines). After the restore the
 RSPduo's leg was open again (the marginal joint), and with it open neither line was above −100 dBFS, which suggests both
 arrive by the leg's cabling; not to be leaned on until the joint is fixed.
@@ -166,7 +171,7 @@ strong carrier has a named candidate. **Which of them it was in September is not
 the comb's scale then is still unexplained.**
 
 **A 60 s capture at 00:21:44.6Z (Caleb) resolved the exact line into two components:** one at −0.004 Hz, −92.3 dBFS
-(by the above, the M600), and one at −0.060 Hz, −90.0 dBFS, drifting downward by about 0.1 Hz within the minute. Survey
+(presumably the M600, which was on; the GNSSDO+ had been off for two and a half minutes), and one at −0.060 Hz, −90.0 dBFS, drifting downward by about 0.1 Hz within the minute. Survey
 proposed that the drifting one is WWV with ionospheric Doppler. Tested AFTER seeing the data: a symmetric pair at ±500 Hz
 centred at −0.063 Hz, at the noise from second 44.6 to second 59 and present on both sides from second 2 to second 42 of
 minute 22, the minute in which NIST's format table gives WWV its 500 Hz tone; weaker lines at ±100 Hz and +1000 Hz.
