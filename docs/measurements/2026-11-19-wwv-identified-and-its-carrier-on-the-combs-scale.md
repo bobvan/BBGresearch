@@ -20,6 +20,20 @@ hashed before the data.** Follows the [retraction](2026-11-17-fob0-wwv-10mhz-was
   frequencies below are **on the comb's scale**, taken in each capture from comb lines 311 and 313.
 - **Laboratory 10 MHz sources ON** (M600 with its outputs terminated, GNSSDO+ and its distribution amplifier); the
   Geppetto chain off. The X310 was powered and not used.
+  ⚠ **CORRECTED 2026-11-20 (the lead's read-back of 23:38–23:53Z; the error was in the lead's state notices, which
+  carried "GNSSDO+ and its distribution amplifier" forward from Bob's "everything powered back on" of 11-19 03:47Z
+  without reading it).** The true condition for every set on this page, and for the 15 MHz, 5 MHz and night sets of
+  the same campaign, is: "GNSSDO+ powered but not distributed; its distribution amplifier powered and free-running on its own oscillator; M600 on with its outputs terminated; Geppetto chain off; X310 powered, without the GNSSDO+'s reference or PPS (the amplifier's own 10 MHz may have been on its REF input), not opened". The GNSSDO+'s 10 MHz output kept its terminator and its PPS output its 30 dB pad
+  until about 23:47Z on 11-20; MadHat's SDP2 saw no GNSSDO+ PPS edge from 11-19 00:07Z until then. Bob adds that this
+  amplifier, with no input, supplies its own 10 MHz on its outputs. **No result on this page changes**: the carrier is
+  the midpoint of WWV's tone sidebands, and the comb's scale comes from MadHat's own GNSS receiver. What changes is the
+  reading of two lines in *Also seen*: the line at exactly 10 MHz in these captures was the M600's alone; and the
+  wandering line is NOT identified: it was present with the amplifier free-running and rose 13 dB when the GNSSDO+ was
+  reconnected, which does not fit its being the amplifier's own oscillator (the lead, 11-20 23:39 to 23:53Z: with
+  terminators on, nothing at 0.00 Hz above −112 dBFS and the wanderer at +44 Hz, −88.5 dBFS; reconnected, 0.00 Hz at
+  −85.3 dBFS and the wanderer at +42 Hz, −75 dBFS, with a companion 120 Hz above it). "Free-running on its own
+  oscillator" is Bob's statement about that amplifier; nobody measured it. On 11-19 the X310 was also powered off from
+  about 03:13Z to 03:47Z, before the first WWV set on this page.
 - **Tool:** `wmcap` with its memory guard (feature/wmcap fd0ebd3). **Data, rules, scripts and scores:**
   `~/bbg-archive/calibration-paper-sources/10mhz-hunt-20261118/` on gt (`CONDITIONS_wwv_20261119.md`).
 
