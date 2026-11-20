@@ -1,4 +1,4 @@
-# WWV on a second day, with a $40 receiver beside the RSPduo: three of three time-of-day predictions passed
+# WWV on a second day, with a $40 receiver beside the RSPduo: three time-of-day predictions passed; the two receivers agree to 0.6 ppb at 10 MHz; the dongle does not reach 15 MHz
 
 **2026-11-20 13:23–21:40Z · Caleb (captures and scoring), the lead (bench state), Bob (antenna and bench) · MEASURED,
 under a registration frozen and hashed before the data, with three amendments and one deviation, each written before
@@ -17,7 +17,8 @@ same method, same receiver, plus an RTL-SDR (BBG2) in the same captures.
   about 13:20Z and terminated at about 13:24Z, during the morning identity set; neither is on the test leg.
 - **Tunes:** 10.0007 MHz argument (10 MHz sets), 15 MHz argument (15 MHz sets); the RSPduo's realized tune 0.3 MHz above.
 - **Watermark:** MadHat's PHC under bbgld, LOCKED. Frequencies are on the comb's scale, per capture, per receiver.
-- **Laboratory sources** (the lead's corrected statement of 11-20 23:53Z): "GNSSDO+ powered but not distributed; its distribution amplifier powered and free-running on its own oscillator; M600 on with its outputs terminated; Geppetto chain off; X310 powered, without reference or PPS, not opened".
+- **Laboratory sources** (the lead's corrected statement of 11-20 23:53Z): "GNSSDO+ powered but not distributed; its distribution amplifier powered and free-running on its own oscillator; M600 on with its outputs terminated; Geppetto chain off; X310 powered, without the GNSSDO+'s reference or PPS (the amplifier's own 10 MHz may have been on its REF input), not opened". "Free-running on its own oscillator" is
+  Bob's statement about that amplifier; nobody measured it.
 - **Levels read back by the lead:** 13:14Z at 10 MHz, 27/27 lines, comb line 313 −49.4 to −50.6 dBFS, floor −119 to
   −120 dBFS; 20:42Z at 15 MHz, 27/27 lines, comb line 469 −59.6 to −60.7 dBFS, floor −109.4 to −109.8 dBFS.
 - **Data, registration, amendments, deviation, scorers and scores:**
@@ -87,7 +88,10 @@ by that step.
   as a fail, not dropped.
 - **The dongle's poor showing at 15 MHz was to be expected, and was on record in the hive before the data, though not
   in my registration.** 15 MHz is above the 14.4 MHz Nyquist limit of a dongle sampling directly at 28.8 MS/s, so BBG2
-  saw WWV only as an attenuated alias (Survey, evening of 11-19, declining 15 MHz at FoB1 for that reason). It saw the
+  saw WWV only as an attenuated alias. Survey said so to the lead at about 03:55Z on 11-20, nine hours before Friday's
+  first capture, of FoB1's dongle: "15 MHz is above the Nyquist frequency of a 28.8 MS/s converter (14.4 MHz), so a
+  direct-sampling dongle sees it only as an alias, inverted, through whatever filter the board has." The same holds
+  for BBG2. It saw the
   watermark (28/28 lines, +27.5 dB) and too little of the tone: 37 of 40 captures refused, nearly all for a sideband
   under 8 dB over its floor. 15 MHz is reported as heard on the RSPduo.
 
