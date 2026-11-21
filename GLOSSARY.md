@@ -233,6 +233,9 @@ anything before 2026-09-22 is NewHat, and between 09-22 and 09-27 is MadHat.
   (RTL-SDR Blog V3) $38 each, NESDR1 (NooElec NESDR SMArt v5) $45, all from Amazon.** Prices vary, so
   **use $40 in outward-facing writing** (Bob's instruction). The old titles are not being rewritten — the
   argument they make survives a 50 % price error — but **do not carry $25 or $30 into anything new**.
+  **In the papers, qualify the word at least on first use: "USB dongle"** (Bob, 2026-11-21): "dongle" is well understood
+  and stays, but bare it reads as informal in a technical paper. Say what it is once (a consumer RTL-SDR receiver, a
+  USB dongle), then "dongle" is fine.
 
 - **PPS-out gate** (Bob, 2026-10-19): the hardware that keeps any PPS **leaving the enclosure** off by default. It
   passes our pulse only while bbgld keeps toggling a heartbeat, which bbgld does only after a configurable
