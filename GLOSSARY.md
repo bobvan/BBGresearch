@@ -99,9 +99,13 @@ from σ_x (seconds) without the surrounding sentence. **Write `20.2σ`, `ADEV`, 
   So in anything outward-facing, define our use, acknowledge the PTP use, and draw the parallel (Bob): timestamping a
   signal of opportunity where it arrives at an antenna is the radio counterpart of timestamping a PTP packet where it
   arrives at a network card; both move the timestamp as close as possible to the point of arrival. ⚠ **Do not write that
-  watermark timestamping "works as well as" hardware timestamping.** MEASURED: the two agree to about 2 ns within a block
-  on the X310 with the watermark fed through an echo-free network (`docs/measurements/`, 2026-11-16); state it that way,
-  with the condition. That 2 ns also bounds how well we know the hardware-timestamped receiver's own delay.
+  watermark timestamping "works as well as" hardware timestamping.** MEASURED: the two agree to about 2 ns WITHIN A BLOCK of
+  captures on the X310 (2.1 ns, 70 captures in 7 blocks, 2026-11-16), and that was through a shared resistive splitter;
+  BETWEEN blocks the injection network governs: steps of 8 to 16 ns shared by both readings through that splitter, about
+  1 ns with 6 dB of padding and the second receiver idle. State both, each with its condition. ⚠ CORRECTED 2026-11-20
+  (Caleb): this entry said "through an echo-free network" for the within-block figure, which was the lead's error and
+  was repeated to Bob and into the survey paper's draft; the echo-free condition belongs to the between-block agreement.
+  The 2 ns also bounds how well we know the hardware-timestamped receiver's own delay.
 - **Comb** — the fine-phase/frequency component of the watermark: an RF harmonic comb of
   CW lines at exact integer multiples of a PEROUT frequency in the PHC's disciplined
   timebase, usable through UHF. **Line spacing depends on where you look.** The i210 forces
