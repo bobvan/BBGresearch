@@ -100,11 +100,15 @@ from σ_x (seconds) without the surrounding sentence. **Write `20.2σ`, `ADEV`, 
   signal of opportunity where it arrives at an antenna is the radio counterpart of timestamping a PTP packet where it
   arrives at a network card; both move the timestamp as close as possible to the point of arrival. ⚠ **Do not write that
   watermark timestamping "works as well as" hardware timestamping.** MEASURED: the two agree to about 2 ns WITHIN A BLOCK of
-  captures on the X310 (2.1 ns, 70 captures in 7 blocks, 2026-11-16), and that was through a shared resistive splitter;
-  BETWEEN blocks the injection network governs: steps of 8 to 16 ns shared by both readings through that splitter, about
-  1 ns with 6 dB of padding and the second receiver idle. State both, each with its condition. ⚠ CORRECTED 2026-11-20
+  captures on the X310 (2.1 ns, 70 captures in 7 blocks, about two minutes each, 2026-11-16), and that was through a shared
+  resistive splitter with no attenuator;
+  BETWEEN blocks the agreement depends on the network that carries the watermark: steps of 8 to 16 ns in the COMB's
+  timestamp in that session (the pulse's block means ranged about 3 ns), about 1 ns with 6 dB ahead of the splitter and
+  the second receiver idle. State both, each with its condition. ⚠ CORRECTED 2026-11-20
   (Caleb): this entry said "through an echo-free network" for the within-block figure, which was the lead's error and
-  was repeated to Bob and into the survey paper's draft; the echo-free condition belongs to the between-block agreement.
+  was repeated to Bob and into the survey paper's draft. NO session in that comparison was echo-free: the between-block
+  agreement is what depends on the network. The echo-free measurement is a different one (the X310 fed directly: its
+  delay flat to 2.2 ns across 30 to 52 MHz), which is delay across a band, not agreement with hardware timestamps.
   The 2 ns also bounds how well we know the hardware-timestamped receiver's own delay.
 - **Comb** — the fine-phase/frequency component of the watermark: an RF harmonic comb of
   CW lines at exact integer multiples of a PEROUT frequency in the PHC's disciplined
