@@ -8,6 +8,16 @@ No raw capture was kept: the tool had no raw-save switch that night.
 This page records what was measured and what was withdrawn. It does **not** establish a cause. The follow-up session
 (plan: `docs/papers/calibration/bench-plan-x310-weekend.md`, Session A2) is designed to.
 
+> ⚠ **Added 2026-11-22 (the lead; found by Caleb at Bob's prompting): every WBX tune on this page is BELOW or AT the edge
+> of the board's published range.** The UHD manual gives the WBX series as "Frequency Range: 50 MHz to 2.2 GHz"
+> (<https://files.ettus.com/manual/page_dboards.html>, read 2026-11-22). Our unit's driver reports 25 to 2200 MHz and
+> tuned to these frequencies without complaint or DSP offset, so nothing flagged it. The measurements stand as taken, but
+> the WBX's response at 30–50 MHz here (the remake sensitivity, the 7 ns swing across 10 MHz) describes this board
+> **outside its specified band** and must not be read as the response of "a tuner front end" in general. The same holds for
+> the 11-16 WBX group-delay runs at 30–52 MHz (T3, T3b; data in gt `~/bbg-archive/calibration-paper-sources/group-delay-20261116/`).
+> The BasicRX results are unaffected: that board has no tuner. In-band WBX fine time (150 and 500 MHz) is on the
+> [2026-11-22 page](2026-11-22-watermark-against-x310-hardware-timestamps-direct-feed.md).
+
 ## Why
 
 Caleb's session A repeated the 2026-09-22 comb group-delay measurement
