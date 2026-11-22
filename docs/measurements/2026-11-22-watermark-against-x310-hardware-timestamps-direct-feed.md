@@ -76,9 +76,12 @@ the comb edge nearest the hardware's whole second, modulo the 15.625 µs cell (F
 120 of 120 captures fitted. So the comb's fine time is recoverable at VHF and UHF from its sidebands, to the same 2 ns,
 on this receiver.
 
-⚠ **The WBX's published range is 50 MHz to 2.2 GHz** (Ettus/UHD manual, WBX series); our unit's driver reports 25 to
-2200 MHz and tuned to 30.348 MHz with no DSP offset. So the 30.048 MHz tune is **below the published range** and 50 MHz
-is at its edge. (Checked at Bob's prompting, after the run.)
+⚠ **The WBX's published range is 50 MHz to 2.2 GHz** (UHD manual, daughterboards, WBX Series: "Frequency Range: 50 MHz
+to 2.2 GHz", https://files.ettus.com/manual/page_dboards.html, read 2026-11-22); our unit's driver reports 25 to
+2200 MHz and tuned to 30.348 MHz with no DSP offset; why the driver's limit is lower is not verified. So the 30.048 MHz
+tune is **below the published range** and 50 MHz is at its edge. (Checked at Bob's prompting, after the run.) "Below
+range" is not "bad data" for the fine time: the 30.048 MHz row is the best-behaved of the four. It is the PPS edge that
+was not found there.
 
 ## Deviations
 
