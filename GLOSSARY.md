@@ -132,6 +132,24 @@ from σ_x (seconds) without the surrounding sentence. **Write `20.2σ`, `ADEV`, 
   (Caleb, 2026-09-24). A zero-mean per-period jitter puts a PEDESTAL (mid-grid) and no line; a fixed
   asymmetry puts a LINE (on-grid) — so `on_and_mid` separates them, and the even/odd ratio
   is flat in integration time for a fixed asymmetry but falls ~3 dB per doubling for jitter.
+- **Comb edge** — the comb's feature in TIME (Caleb + Bob, 2026-11-21): one sharp transition in each half-period of our
+  32 kHz square wave, so two edges per 31.25 µs period, 15.625 µs apart (an ideal comb has one per period). ⚠ Never "the
+  comb's pulse": in both papers **"pulse" means only the PPS**; write "PPS" or "PPS edge" wherever the bare word could be
+  read as the comb. A comb LINE is the same comb seen in frequency.
+- **Fine time** — where the comb edge falls among the receiver's samples, to a small fraction of a sample. ⚠ NOT "which
+  sample" (that would be good only to the sample spacing, 0.49 µs at 2 MS/s): the receiver's filters pass each comb edge
+  as a smooth curve several samples wide, and fitting that known shape through the folded samples (equivalently, the
+  phase across the comb's lines) places it between samples. One number per capture, from every period at once. Alone it
+  is ambiguous by any whole number of edge spacings: 15.625 µs for our square wave, which is the CELL used throughout
+  ("modulo 15.625 µs").
+- **Coarse time** — which comb edge is the whole second: given by the PPS edge, which need only be found to better than
+  half an edge spacing (half a cell, 7.8 µs). Fine and coarse together give the time of ONE sample, the comb edge at the
+  whole second; every other sample's time follows by counting samples at the rate the comb's line spacing gives, and
+  the host clock says WHICH second. The method needs the PPS edge and the comb edges to keep a FIXED, known relationship
+  (one clock makes both), not to coincide. ⚠ The PPS is injected on the same feed as the comb at both sites, but at a VHF
+  or UHF tune its edge is NOT RESOLVABLE as a time mark (`watermark-expect.json`: "pps": "unresolvable" at 162.55 and
+  300 MHz), so there coarse time is taken at HF epochs by retuning (contobs: 30.048 MHz, every 300 s). Say "not
+  resolvable at that tune", never "not injected".
 - **PPS** — the one-pulse-per-second component of the watermark, from the same clock as the
   comb; resolves the ambiguity cell the comb alone leaves open.
 - **Injector** — the hardware that applies the watermark to the antenna path.
