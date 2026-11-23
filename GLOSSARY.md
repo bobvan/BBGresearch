@@ -231,6 +231,13 @@ anything before 2026-09-22 is NewHat, and between 09-22 and 09-27 is MadHat.
   with one difference that makes it worse: there, two meanings for one word; here, **two names for one
   thing**, which no amount of qualifying the word can fix — only knowing the identity does.
 
+- **The X310's reference, as the papers describe it** (Bob, 2026-11-23): a paper that describes the X310 in its setup
+  also describes its reference clock. Name the device **SparkPNT SXT-D** (our internal "GNSSDO+"; entry above), and
+  describe its correction service in Fugro's own words: **"Fugro AtomiChron real-time PPP corrections for timing
+  applications"** (a quotation supplied by Fugro; capital C in AtomiChron), or close to it. ⚠ Spell it **AtomiChron**,
+  never "Atomichron" or "AtomiCron". Say what the reference supplies to the X310 (10 MHz and PPS) and no more than was
+  measured: nothing in our record tests the service's own accuracy claim.
+
 - **Mornixol · DB8e · DB4e0 / DB4e1 — the TV antennas, by NAME** (Bob, 2026-10-14). **Mornixol** is the directional TV
   antenna every record before 2026-10-14 calls "the TV antenna" / "directional TV antenna" ([Mornixol Outdoor TV
   Antenna](https://www.amazon.com/dp/B0FQ5CD9NT)): in use from 2026-09-15, outdoors since 2026-10-08 19:32Z, on MadHat's feed.
