@@ -169,7 +169,12 @@ from σ_x (seconds) without the surrounding sentence. **Write `20.2σ`, `ADEV`, 
   **Both are still required to correct an external carrier** (+280 ppb was a scale-only correction leaving
   the intercept in): take the scale from the fit, and the offset from *prediction* where it is determinate
   (direct-sampling truncation) or from *cancellation* by measuring the carrier as an offset from the comb
-  lines in the same capture. Supersedes "comb slope / comb intercept" and "comb-line fit" below.
+  lines in the same capture. ⚠ **CORRECTED 2026-11-25:** cancellation removes the receiver's tuning term only, not a displacement that
+  exists only in the injected comb: above HF the received lines are sidebands displaced by `M·f_m`, and a carrier
+  differenced against them keeps `−M·f_m` unless the order M is identified and removed (not implemented for a carrier
+  in any tool here; every UHF frequency result used the slope alone). Valid as stated only where the lines are the
+  comb's true harmonics (HF here). In our fit `f_n` is each line's reconstructed RF frequency (tune plus baseband
+  frequency) against the absolute harmonic number, so the intercept is the tune error only in that representation. Supersedes "comb slope / comb intercept" and "comb-line fit" below.
   ⚠ **NARROWED 2026-10-04 (Caleb, from the lead's placer work): the HF exception applies to DIRECT-SAMPLING boards
   only.** On a board that reaches HF through an upconverter in tuner mode (`hf_tuner` in `radios.json`: BBG3, the
   V4 architecture), the realised HF tune includes the **upconverter's LO**, so the harmonic-fit intercept there
