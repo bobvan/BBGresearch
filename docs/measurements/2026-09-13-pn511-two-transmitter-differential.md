@@ -54,6 +54,22 @@ on which the two peaks disagree inside a 1 s capture. A very persuasive coincide
 the reference offset; what survives is only the *fitted period* error, and that is
 **39.6 ps per field → 0.79 ns over 20 fields.** Three orders of magnitude too small.
 
+> ⚠ **CAUTION added 2026-11-24 (the lead; question raised by Survey from a reviewer's comment): the TDEV table below
+> cannot be trusted to show flicker PM, and the reading "does not average down" is WITHDRAWN as unsupported.**
+> The page names no tool; no `tdev` function existed in `tools/` on 2026-09-13; and the 233-point series is not in any
+> archive searched (gt `~/bbg-archive`, `/exp/lead`, NOTES), so the table cannot be recomputed. Two forms were in use in
+> this project at the time: the standard TDEV (from the modified Allan variance: second differences of τ-averaged phase)
+> and `τ·ADEV/√3` (corrected on the ch26 record on 2026-11-05). They agree at the first τ and diverge after it: for
+> WHITE phase noise the standard form falls as τ^−0.5, while `τ·ADEV/√3` stays FLAT at about the series' own sd. So a
+> flat table is what flicker PM gives in the standard form AND what white PM gives in the other, and the page cannot say
+> which form made it. DERIVED, not measured: the lag-1 autocorrelation of +0.114, which this page calls "wrong answer 1",
+> is what a nearly white series gives and is hard to reconcile with flicker PM; so the likelier reading is that the
+> series was close to white from capture to capture and WOULD average down, the opposite of what is written below.
+> What stands: the per-capture differential scatter (273.8 ns rms, 201.1 ns robust, 233 captures over 179 min, about a
+> quadratic), the absence of correlation with SNR, and the first-τ value of 152.8 ns, which is the same in both forms.
+> What does not: "flat TDEV", "flicker PM", "no averaging-down regime between 46 s and 25 minutes", and the lesson at the
+> end that the TDEV slope "settled it". Multipath remains a candidate cause of the 200 ns, not a demonstrated one.
+
 **The right discriminator is TDEV, not lag-1.**
 
 | τ (s) | 46 | 92 | 185 | 370 | 739 | 1478 |

@@ -232,7 +232,7 @@ between them.**
 ranked on **fractional** stability, never on absolute frequency scatter in Hz, and the reason is
 worth stating because the Hz number is the one that falls out of every measurement first.
 
-**Time error does not depend on carrier frequency.** `TDEV = τ·σ_y(τ)/√3` contains no `f₀`, so a
+**Time error does not depend on carrier frequency.** `TDEV = τ·mod σ_y(τ)/√3` (⚠ *corrected 2026-11-24: the MODIFIED Allan deviation; this line wrote the ordinary one*) contains no `f₀`, so a
 transmitter at `σ_y = 10⁻⁸` delivers **115.5 ns at τ = 20 s whether it is at 720 kHz, 110 MHz or
 518 MHz**. Rank on σ_y.
 
@@ -843,7 +843,7 @@ known, which is what makes the two claims separable.
 ## The decisive test, stated so it can fail
 
 Timing is multipath-limited at ~19 ns *within* a capture and ~250 ns *capture-to-capture*, with
-**flat TDEV — so averaging does not help.** A directional antenna should collapse the
+**flat TDEV — so averaging does not help.** (⚠ *WITHDRAWN 2026-11-24: the table behind this cannot be shown to be a standard TDEV, and its own lag-1 figure points to a near-white series that would average down; see the caution on `measurements/2026-09-13-pn511-two-transmitter-differential.md`*) A directional antenna should collapse the
 capture-to-capture residual by roughly its front-to-back ratio while leaving the within-capture
 SNR-limited scatter alone.
 
