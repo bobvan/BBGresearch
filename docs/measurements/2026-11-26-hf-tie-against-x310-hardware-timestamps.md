@@ -18,7 +18,8 @@ with hardware timestamps (`2026-11-22-watermark-against-x310-hardware-timestamps
   field sync (PN511) in 0.5 s captures at 6.25 MS/s every 30 s, hardware-timestamped; 15:58:10Z 11-25 to 11:58:10Z 11-26.
   2,400 captures of RF 33, 2,361 clean; PPS latch fraction 0.0 and first-sample fraction 0.0 in every capture (the lead).
 - **Under test (B, C).** The standing `contobs` and `pn511c` rows for RF 33, untouched: `rtl-BBG2` on MadHat at FoB0 (B) and
-  `rtl-BBG0` on NewHat at FoB1 (C). `pn511c` (deployed copy `code-712d5e5`) writes one row per 30 s: `z_ns`, the field
+  `rtl-BBG0` on NewHat at FoB1 (C). The antennas are not the X310's: BBG2 is on MadHat's own antenna feed and the X310 on the
+  DB8e, a constant difference far below a cell; FoB1's is a different site and path. `pn511c` (deployed copy `code-712d5e5`) writes one row per 30 s: `z_ns`, the field
   sync's time in PHC time, folded on the field period and unwrapped within a *chain block* (a run of ties chained by
   sample counting). It is **not** folded on the comb cell, so a slipped cell is visible.
 - **Two scorings.** GATED: the standing rows, in which a tie failing the tie-quality gate is dropped and ends its block.
