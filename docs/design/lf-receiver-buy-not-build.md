@@ -395,3 +395,49 @@ marginal. Run overnight first.
 
 **Bench state:** connecting the module is a receiver on a host, so whoever is there sends a change notice. clkPoC3 is
 not a BBG measurement host, and the module shares no RF chain with the watermark.
+
+## London, 2026-12-06 to 12-12: an LF kit from bought parts (Hardy, 2026-11-27, for Bob)
+
+Bob: a week in London; VHF and UHF observations wanted, **eLoran at LF the top priority**; no time for a custom LF SDR.
+He asked for a USB acquisition device at ≥ 200 kS/s, an off-the-shelf TIA, or a complete LF SDR. Desk answer; nothing
+here is measured. **[W]** = web search 2026-11-27, **[D]** derived, **[A]** assumed.
+
+**Sample rate first [D]:** eLoran occupies 90–110 kHz, so 200 kS/s of *real* samples is too slow (Nyquist 100 kHz cuts
+the band in half). It needs ≥ ~250 kS/s real, or an I/Q receiver tuned to 100 kHz with ≥ ~50 kHz of bandwidth.
+
+**1. The complete LF SDR is already owned: the RSPduo.** 1 kHz–2 GHz, two tuners [W, vendor]. Its **Hi-Z port is
+balanced, 1 kΩ, 1 kHz–30 MHz** [W, datasheet by search]. One tuner can sit on 100 kHz while the other does VHF/UHF, so
+one box covers the trip. It runs on a Pi (closed vendor API; brought up on NewHat, `rspduo-bringup-newhat`).
+- **A rod may need no TIA into that port [D].** An untuned winding into a low resistance is flat above R/(2πL): a 7 mH
+  rod into 1 kΩ corners at ~23 kHz, so 60–110 kHz is in the flat region. Gain then comes from the RSP's own LNA.
+  Sensitivity is the unknown.
+- **Unmeasured by us below 1 MHz.** Test at FoB0 before packing: rod → Hi-Z, look for WWVB 60 kHz and for the 6.4 kHz
+  LF comb injected by a turn of wire.
+
+**2. Worth buying as the second receiver: Airspy HF+ Discovery** (~$170 [A]; 0.5 kHz–31 MHz, open driver; shortlist
+above). The best LF dynamic range of the small receivers, and a hedge if the RSPduo is poor at 100 kHz.
+
+**3. A USB audio-class ADC: possible, not the first choice.** The **E1DA Cosmos ADC** samples to 384 kHz ($159 [W]),
+giving 192 kHz of bandwidth: eLoran, MSF 60, DCF77 77.5 and TDF 162 kHz. Linux class-compliant operation was **not
+confirmed** [W], delivery before 12-06 is unchecked, and it still needs an amplifier ahead of it.
+
+**4. An off-the-shelf TIA.** Lab transimpedance amplifiers exist but are priced as instruments [A]. The bought
+equivalent of "TIA + loop" is an **active loop amplifier**: the LZ1AQ AAA-1C (table above; ships from Bulgaria, so
+delivery is the risk) or a UK maker's, ordered to a London address. A PA0RDT-style **mini-whip** is cheap and
+everywhere, but it is an E-field probe and picks up indoor noise; it wants to be outdoors. `lf-tia-bench-build.md` is
+still the same-day build if the rod needs gain.
+
+**Before the trip, at no cost:**
+- **Confirm Anthorn is on the air.** Sources describe the Anthorn eLoran transmitter as in continuous operation for
+  timing, with a national programme due to replace it (initial capability before 2028) [W]. None confirms December
+  2026. A public KiwiSDR in the UK tuned to 100 kHz settles it (`docs/reference/kiwisdr-capture-notes.md`).
+- **Decide what "observation" means**, because it sets the kit. *Detect and record* needs a receiver, an antenna and a
+  laptop. *Timing against UTC via GPS* needs a GNSS-disciplined reference and a watermark in the samples (the RSPduo
+  and the Airspy have no sample timestamps), i.e. a travelling BBG clock, and eLoran cycle identification
+  (`docs/reference/eloran-signal-spec.md`).
+- Record raw I/Q to an SSD or RAM, never a Pi's SD card (`sd-write-budget.md`).
+
+Sources [W]: [SDRplay RSPduo datasheet](https://www.sdrplay.com/docs/RSPduoDatasheetV0.5.pdf);
+[E1DA Cosmos ADC](https://www.linsoul.com/products/e1da-cosmos-adc);
+[Inside GNSS on the UK eLoran programme](https://insidegnss.com/uk-moving-ahead-wants-input-on-eloran-program/);
+[Anthorn Radio Station](https://en.wikipedia.org/wiki/Anthorn_VLF_transmitter).
