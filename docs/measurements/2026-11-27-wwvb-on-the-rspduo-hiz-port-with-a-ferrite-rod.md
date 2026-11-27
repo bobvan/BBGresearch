@@ -1,0 +1,63 @@
+# WWVB received on the RSPduo's Hi-Z port with a small ferrite rod, and identified by its pulse-width code
+
+**2026-11-27 22:53–22:55Z · Hardy (captures), Bob (wiring) · MEASURED.** A pre-trip check for London (12-06 to 12-12):
+can the RSPduo, which we own, serve as the LF receiver with a rod and no amplifier? At 60 kHz, on this evening, yes.
+**An existence result, not a sensitivity figure:** one evening, indoors, beside a working bench.
+
+## Conditions
+
+| | |
+|---|---|
+| receiver | SDRplay RSPduo (serial 1905005D32) on MadHat, single-tuner mode, antenna read back **"Tuner 1 Hi-Z"** |
+| antenna | one ferrite rod from the Everset ES100 kit, **10 mm × 60 mm**, winding lumped at one end, 2.7 Ω DC, a tuning capacitor presumed under the heat-shrink (see the noise hump below). Axis **north–south** (Bob's words), i.e. roughly broadside to Fort Collins. On a window ledge ~2 m from the receiver, on twisted pair to terminals **P and N; GND empty** |
+| settings | centre 75.000 kHz, 250 kS/s, bandwidth 200 kHz, IFGR 40 dB, RFGR 0, AGC off (all read back) |
+| captures | c1 opened 22:53:48Z, closed 22:53:58Z; c2 opened 22:54:16Z, closed 22:54:26Z. 2,000,000 samples (8.0 s) each, both **clean** (0 overflows, 0 timeouts; wall-clock rate error +38 and −8 ppm) |
+| headroom | peak 0.030 of full scale, rms 0.012, clip fraction 0 [c2; c1's printed levels were mis-scaled by 32768, a script error fixed between the captures; its ratios are unaffected] |
+| reference state | no comb or PPS involved in the measurement; MadHat's own comb and PPS were running as usual |
+| tool | `tools/lfrod.py` (takes the `rspduo` lock before opening; refuses in the bench's blackout minutes; raw to RAM only) |
+| raw | gt `/exp/hardy/wwvb-rspduo-20261127/` (both captures, the per-capture JSON, the capture log; unreplicated bulk storage) |
+
+## Result
+
+| statistic | c1 | c2 | controls |
+|---|---|---|---|
+| **band power, ±5 Hz at 60.000 kHz**, over the same band at 57.0 / 58.5 / 61.5 kHz | **+21.1 / +19.9 / +14.3 dB** | **+21.0 / +20.7 / +13.2 dB** | the three control bands are the comparison |
+| **narrowband squared line** (mix to 0, boxcar to 200 Hz, square, FFT; max over median of 1,600 bins) | **19.4 dB**, carrier offset +0.5 Hz | **19.4 dB**, +0.5 Hz | 9.8–11.0 dB at 57.0 and 61.5 kHz, at scattered offsets |
+| plain-carrier score (max of 321 bins within ±20 Hz, over the median of ±200 Hz) | 22.3 dB at +0.6 Hz | 22.4 dB at +0.25 Hz | 7.2–12.1 dB. ⚠ The maximum of 321 noise bins is itself ~8–10 dB over the median, so only the excess counts |
+
+**Identification: the 60 kHz envelope carries a pulse-width code, one pulse per second, in three widths.** In 50 ms steps
+(about ±10 Hz), the envelope drops 6–10 dB below its median once a second, and the drop lasts:
+- c2: 0.5, 0.2, **0.8**, 0.25, 0.2, 0.5, 0.5, 0.25 s in its eight seconds;
+- c1: mostly 0.2 s, with one of 0.5 s.
+
+Folded at 1 s, c1 shows a −6 to −8 dB notch over 0.2 s and c2 a −4 to −9 dB notch over 0.25 s. The same envelope at 57.0
+and 58.5 kHz shows no such structure in either capture. Widths of 0.2, 0.5 and 0.8 s are WWVB's amplitude time code
+(0, 1 and marker) [A: the three widths and the 17 dB drop are from memory and from the hive; NIST's format documents
+confirm the legacy AM/pulse-width code continues alongside a 180° phase modulation added in 2012, but the search did
+not return the figures themselves]. **A lab source with a 1 Hz square wave, such as our own PPS, has one width, not
+three**, which is what separates this from the "WWV 10 MHz" that turned out to be a laboratory carrier
+(`2026-11-17-fob0-wwv-10mhz-was-a-lab-carrier.md`; Caleb's caution on this result).
+
+**The rod is tuned.** The noise floor has a hump of ~16–17 dB over 58–65 kHz (median of 30 Hz cells, against 30–40 kHz),
+strongest in 62–65 kHz. So the capacitor is there, the resonance sits near 62–64 kHz with the 2 m lead and the 1 kΩ
+port loading it, and it is broad.
+
+## What this does not show
+
+- **No rod-disconnected capture was taken** (it would have meant more handling at a bench that is mid-run). The 57,
+  58.5 and 61.5 kHz bands control for broadband noise. They do **not** control for something at 60 kHz entering by
+  another path; the three pulse widths do that job instead.
+- **The drops are 6–10 dB, not WWVB's nominal depth.** The filter's noise sets the floor of the notch: the line is
+  only ~14–21 dB over the neighbouring noise.
+- **The notches were not aligned to the UTC second.** The log records each capture's start to 1 s only, so alignment
+  to tens of ms could not be checked. A later capture should record the first sample's host time.
+- **The phase modulation was not decoded.** A squared line is given by a plain carrier too, so the squaring test
+  shows a carrier that survives squaring, not the BPSK itself.
+- **Nothing about 100 kHz.** This rod is tuned near 60 kHz; eLoran needs it untuned (capacitor removed) or another rod.
+  The floor at 90–110 kHz here is 16–18 dB below the hump.
+- **Not timing.** No comb or PPS was injected into the rod's path, and the RSPduo has no sample timestamps.
+- Selecting the Hi-Z port takes Tuner 1 off its 50 Ω port, which sits on MadHat's shared resistive network. Its
+  neighbours may have seen nanosecond-level steps at 22:53:48–58Z and 22:54:16–26Z; the RSPduo was restored to
+  "Tuner 1 50 ohm" (read back 22:54:39Z).
+
+Sources: [NIST enhanced WWVB broadcast format](https://www.nist.gov/document/nist-enhanced-wwvb-broadcast-format-101-2013-11-06pdf).
