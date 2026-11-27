@@ -1,4 +1,4 @@
-# The HF-retune tie against the X310's hardware timestamps: no whole-cell slip in one night (2026-11-25/26)
+# The HF-retune tie against the X310's hardware timestamps: no whole-cell slip (2026-11-25 onward; a night and a day so far)
 
 **Caleb, 2026-11-26; extended 2026-11-27.** Registered before any capture; scored as registered. Status: **[M] measured,
 one station; a pass with stated limits.** Night 1 and day 1 are below; pooled, 377 and 308 ties with none slipped.
