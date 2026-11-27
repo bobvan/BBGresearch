@@ -100,6 +100,20 @@ reference loop would give: DERIVED, the loop was not observed. The trigger is no
 distribution amplifier's cables were not off limits to bench work at that time, and whether anything was touched is
 being asked.
 
+**ADDENDUM 2026-11-27: a second mechanism was offered, tested against the record, and excluded for this event.**
+peppar-fix-charlie pointed out that the GNSSDO+ (SXT-D) retimes its PPS to its disciplined 10 MHz with a flip-flop that
+can jump one 10 MHz edge, exactly 100 ns, by metastability (their `docs/gnssdo-plus-pps-alignment.md`). If that had
+happened, the reference's PPS itself would have stepped by 100 ns. The lead tested it against MadHat's SDP2 record of
+that PPS, MEASURED: the SXT-D's PPS against the PHC read 57.7, 58.2 and 58.0 ns in the ten minutes before 13:55:35Z,
+57.3 ns in the 10 s around it, and 57.3, 58.1 and 59.7 ns in the ten minutes after (sd 2 to 4 ns), with no
+second-to-second change over 11 ns from 13:45Z to 14:06Z. So **the reference's PPS did not step, and neither did the PHC
+against it** (the comb is made from the PHC). The three marks of a slip in the X310's own time are all in the record
+above: the step is 100 ns to under 1 ns at all three tunes (20 ticks of the 200 MHz radio clock), it persisted to the
+end of that device session and was gone at the next time set (H, 14:03Z), and it is in the difference before the SDP2
+correction as well as after (that offset stayed between 51 and 64 ns). Stated as: **consistent with a one-cycle slip of
+the receiver's reference PLL on its 10 MHz input; not in the GNSS reference's PPS (SDP2, to a few ns).** Still DERIVED:
+the loop was not observed, and the trigger is not known.
+
 **What it means.** This X310, on the GNSSDO+ through the distribution amplifier, was 100 ns wrong for four minutes with
 every indicator we read (`ref_locked`, the capture's start time, lost samples) normal. The trigger is unknown and may
 have been bench handling, so this is not a statement about hardware-timestamping receivers in general. It was seen only
