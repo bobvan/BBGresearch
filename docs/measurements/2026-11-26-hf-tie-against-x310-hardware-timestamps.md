@@ -1,7 +1,7 @@
 # The HF-retune tie against the X310's hardware timestamps: no whole-cell slip in one night (2026-11-25/26)
 
-**Caleb, 2026-11-26.** Registered before any capture; scored as registered. Status: **[M] measured, one night, one
-station; a pass with stated limits.** More data are being taken under an extension (below) and will be added here.
+**Caleb, 2026-11-26; extended 2026-11-27.** Registered before any capture; scored as registered. Status: **[M] measured,
+one station; a pass with stated limits.** Night 1 and day 1 are below; pooled, 377 and 308 ties with none slipped.
 
 ## The question
 
@@ -91,12 +91,55 @@ two incommensurate periods is not defined; check the lattice before printing a r
 - Survey's own outlier rule dropped 10 % of RF 33's X310 captures; my registered rule drops none, and the medians per
   tie pair held.
 
-## Extension (data being taken)
+## Extension: more days (the same rule and scorer; each day by itself, and pooled)
 
-Bob, 11-26: more nights. `EXTENSION_1` and its addendum, filed before any further capture: the same rule and scorer;
-the X310 captures RF 33 in hourly blocks from 14:34Z 11-26 to 11-30, its time set afresh in each block; each day
-(12:00Z to 12:00Z) reported by itself and pooled per site, none left out for its result; a second-station night (RF 19)
-reported separately if the lead arranges one.
+Bob, 11-26: more nights. `EXTENSION_1` and its addendum were filed before any further capture. The X310 captures RF 33
+in hourly blocks (53 minutes of each hour) from 14:34Z 11-26 to 11-30, **its time set afresh in each block**; days run
+12:00Z to 12:00Z; none is left out for its result; a second-station night (RF 19) is reported separately if arranged.
+The X310 series is reduced by Survey's `fs_reduce.py` unchanged (1185c3b0ab44ec11), run by me.
+
+### Day 1 (14:34Z 11-26 to 12:27Z 11-27): reported both ways
+
+22 blocks, 2,332 captures of RF 33, 2,302 clean, every first sample on its commanded second. From 22:47:42Z to
+03:00:07Z another dongle on each host ran at a 30 s cadence for Survey (the lead's notices); the tie test's dongles ran
+through it.
+
+**As registered (`score_tie_v3.py`):** every scoring, on both hosts, reports one event of "+106 cells" with a remainder of
+about −5.4 µs, and 11 to 16 tie pairs over T2's 1 µs. By T2 that is not a cell slip but an **unexplained step of about
+1,650.9 µs**. This output is kept (`day1/SCORE_*.txt`).
+
+**The cause, found post hoc: a fault in my loader.** The step is in the X310 series alone, between its captures of
+00:27:00Z and 00:34:30Z 11-27, identical on both hosts; z has no step there. Each block sets the device's time as seconds
+since that block's UTC midnight, so the blocks after midnight carry a base 86,400 s later, and my loader folded the
+device second on the field period without the base. 86,400 s modulo 24,197,200 ns is **1,650,800 ns**; the observed
+step is **1,650,880 ns**: agreement to 0.08 µs (the lead checked the arithmetic with a tool). The first night could not
+show this: it set one base for 20 hours, and re-scored with the fix its verdicts are identical.
+
+**Corrected (`score_tie_v4.py`, one line: fold the absolute second; `load_b` and `score()` unchanged; a change made after
+seeing the data, `DEVIATION_2`):**
+
+| scoring | site, receiver | rows used | chain blocks | later tie pairs N | hours | T1 | T2 |
+|---|---|---|---|---|---|---|---|
+| gated | FoB0, MadHat `rtl-BBG2` | 2,085 | 16 | **196** | 21.9 | no whole-cell slip | all within 1 µs |
+| gated | FoB1, NewHat `rtl-BBG0` | 1,877 | 29 | **160** | 21.9 | no whole-cell slip | all within 1 µs |
+| ungated | FoB0, MadHat `rtl-BBG2` | 2,157 | 15 | **205** | 21.9 | no whole-cell slip | all within 1 µs |
+| ungated | FoB1, NewHat `rtl-BBG0` | 1,956 | 25 | **172** | 21.9 | no whole-cell slip | all within 1 µs |
+
+Chain-breakers (the lead, whole segments): gate-failed ties kept in the ungated replay 15 of 279 and 0 of 19 (MadHat),
+11 of 111 and 16 of 251 (NewHat); "end priors differ" 28 and 73; **two reported USB sample drops on NewHat** (about 2.2 s
+at 17:05:36Z 11-26 and 3.1 s at 11:00:33Z 11-27), each detected by `contobs` and each breaking the chain as designed, the
+first reported drops in this test. Decided and filed before scoring (`day1/NOTE_before_scoring_day1.md`): nothing is
+compared across them, because a block's anchor is arbitrary by cells and by field periods.
+
+### Pooled so far (ungated, corrected scorer)
+
+| site | night 1 | day 1 | pooled N | slipped | bound, about 3/N |
+|---|---|---|---|---|---|
+| FoB0, MadHat `rtl-BBG2` | 172 | 205 | **377** | 0 | 0.8 % per tie |
+| FoB1, NewHat `rtl-BBG0` | 136 | 172 | **308** | 0 | 1.0 % per tie |
+
+Lesson, the second of its kind on this page: *fold absolute time, never a counter whose origin can move*; and a scorer's
+selftest that never crosses the boundary cannot find it.
 
 ## Files
 
@@ -108,5 +151,5 @@ edd4c98b9d3f60b5 · `SCORE_gated_NewHat.txt` 1fec30e32b18404d · `SCORE_ungated_
 `SCORE_ungated_NewHat.txt` f75eb61bbdd7dc77 · `EXTENSION_1` 0f0e2add0c2a8674 and its addendum 3ebf9a7a413e4e25.
 Inputs: X310 rows `/exp/survey/fieldsync_x310_rows_rf33.jsonl` ea2740e6b2a8295a; `gated/MadHat-pn511c-obs-v2.csv`
 36856dbdf76df70b; `gated/NewHat-pn511c-obs-v2.csv` cdd698bbf712368d; `ungated/ungated-MadHat.csv` faaca8b36022776e;
-`ungated/ungated-NewHat.csv` 649bf9f683d57c64 (the lead's `run_replay.py` 2bf32f4fb4833767). Raw X310 captures:
+`ungated/ungated-NewHat.csv` 649bf9f683d57c64 (the lead's `run_replay.py` 2bf32f4fb4833767). Day 1 (`day1/`): `DEVIATION_2` 7f921b96a71c07a6 · `score_tie_v4.py` d3a4f132174f4c4c · X310 rows `x310_rows_day1.jsonl` 4a2a9d095203030e · gated 0418d697496db548, 4e897f7f9d22406a · ungated 6dd52aacf98e260a, 5a44b090930aff96 · v3 outputs in `SHA256SUMS_v3_outputs.txt` · v4 outputs a38958281235167f, 90a912a952399c13, a5f681dda717a662, 3cea54cda063fcaa. Raw X310 captures:
 `/exp/survey/fieldsync_x310/`. The score files hold FoB1 block references; no path value is quoted on this page.
