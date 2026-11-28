@@ -83,6 +83,12 @@ class X310:
         if antenna:
             self.u.set_rx_antenna(antenna, self.ch)
         self.antenna = self.u.get_rx_antenna(self.ch)
+        # REFUSE A PORT WE DID NOT ASK FOR (2026-11-14, the lead + Survey): on UHD 4 a BasicRX is ONE subdev, "BasicRX (0)",
+        # and the ANTENNA picks the mode -- "A" or "B" real, "AB"/"BA" complex. Survey's tracks opened it with no antenna
+        # and got "AB", so a second input on port B rides in as Q. A request the hardware did not take must stop the run.
+        if antenna and self.antenna != antenna:
+            raise SystemExit(f"  *** refusing: asked antenna {antenna!r} on {self.subdev!r}, hardware reports "
+                             f"{self.antenna!r}; the capture would come from a port nobody chose")
 
         gr = self.u.get_rx_gain_range(self.ch)
         self.gain_max = gr.stop()
@@ -103,7 +109,16 @@ class X310:
 
     # ---- tuning and gain -----------------------------------------------------
     def set_freq(self, hz):
-        self.u.set_rx_freq(uhd.types.TuneRequest(float(hz)), self.ch)
+        tr = self.u.set_rx_freq(uhd.types.TuneRequest(float(hz)), self.ch)
+        # KEEP THE SPLIT (2026-11-14, the lead's review): get_rx_freq returns the COMBINED frequency (RF LO + DSP), which
+        # hides where the LO actually sits. A tune below a daughterboard's LO range parks the LO and makes up the rest in
+        # the DDC, putting the signal off-centre in the analog baseband filter -- whose group-delay slope then enters any
+        # dispersion measured there. The tune result names both parts.
+        try:
+            self.tune = {"target_rf_hz": float(tr.target_rf_freq), "actual_rf_hz": float(tr.actual_rf_freq),
+                         "target_dsp_hz": float(tr.target_dsp_freq), "actual_dsp_hz": float(tr.actual_dsp_freq)}
+        except Exception:
+            self.tune = None
         time.sleep(0.05)
         self.freq = float(self.u.get_rx_freq(self.ch))
         self.freq_req = float(hz)
@@ -112,9 +127,10 @@ class X310:
     def set_freq_checked(self, hz, tol_hz=2e3):
         """Retune and refuse to continue if the hardware did not go there.
 
-        The X310's readback is the ACTUAL synthesised LO, not an echo of the
-        request, so unlike the RSPduo and the dongle this genuinely reports where
-        the radio is -- which is why the tolerance can be tight.
+        The X310's readback is the ACTUAL combined tune (RF LO + DSP), not an echo
+        of the request, so unlike the RSPduo and the dongle this genuinely reports
+        where the radio is -- which is why the tolerance can be tight. It does NOT
+        show the LO/DSP split; self.tune does (2026-11-14).
         """
         got = self.set_freq(hz)
         if abs(got - float(hz)) > tol_hz:
@@ -169,8 +185,14 @@ class X310:
         self.u = None
 
     # ---- capture -------------------------------------------------------------
-    def capture(self, nsamp, timeout_s=3.0):
+    def capture(self, nsamp, timeout_s=3.0, bulk=None):
         """Return (iq complex64, report).  report['clean'] is the verdict.
+
+        bulk (2026-11-14, opt-in): receive STRAIGHT INTO the output array in calls of up to `bulk` samples instead of one
+        packet-sized read at a time.  The lead measured the per-packet loop at 12.5 MS/s on MadHat losing 28,273 samples by
+        timestamp with 0 overflows (68,682 reads in Python); Survey's recv-into-one-view path ran clean.  The same checks
+        apply per call: error_code, and the receiver's timestamp of each call against the expected one.  Default None keeps
+        the old per-packet path for every existing caller.
 
         Loss is judged on the RECEIVER's own timestamps, not on host wall clock.
         """
@@ -189,7 +211,11 @@ class X310:
         t_expect = None
         t_start = time.time()
         while got < nsamp and (time.time() - t_start) < (nsamp / self.rate + 20):
-            n = self.rx.recv(self._buf, self._md, timeout_s)
+            if bulk:
+                view = out[got:got + min(int(bulk), nsamp - got)].reshape(1, -1)   # a contiguous view: UHD writes in place
+                n = self.rx.recv(view, self._md, timeout_s)
+            else:
+                n = self.rx.recv(self._buf, self._md, timeout_s)
             rep["reads"] += 1
             ec = str(self._md.error_code).split(".")[-1].upper()
             if ec != "NONE":
@@ -232,7 +258,8 @@ class X310:
                         rep["lost_samples_ts"] += float(gap)
                 t_expect = t + n / self.rate
             k = min(n, nsamp - got)
-            out[got:got + k] = self._buf[:k]
+            if not bulk:
+                out[got:got + k] = self._buf[:k]
             got += k
 
         rep["received"] = got
@@ -240,6 +267,7 @@ class X310:
                         and rep["overflows"] == 0
                         and abs(rep["lost_samples_ts"]) < 1.0)
         rep["checks_with_power"] = ["hardware timestamps", "driver error_code"]
+        rep["recv_mode"] = f"bulk {int(bulk)}" if bulk else "per-packet"
         if got < nsamp:
             return None, rep
         return out, rep
