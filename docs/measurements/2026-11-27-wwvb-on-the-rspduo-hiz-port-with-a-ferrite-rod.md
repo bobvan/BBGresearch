@@ -61,3 +61,12 @@ port loading it, and it is broad.
   "Tuner 1 50 ohm" (read back 22:54:39Z).
 
 Sources: [NIST enhanced WWVB broadcast format](https://www.nist.gov/document/nist-enhanced-wwvb-broadcast-format-101-2013-11-06pdf).
+
+*Added 2026-11-28 (from Survey's and the lead's notices; their measurement, not mine):* later captures on the same rod
+show **a strong 32 kHz square wave about 53.65 ppm low of the GNSS scale**, so not MadHat's disciplined comb. The
+candidate is TimeHat's i226, whose SDP0 has been armed at 32 kHz since 2026-10-12 on a PHC nobody steers. This page
+never attributes a line to MadHat's comb, and its controls (57.0, 58.5, 61.5 kHz) were chosen clear of 64 kHz; but a
+reader should take any 32/64/96 kHz line in these two captures as **probably that free-running source, not ours**.
+The noise hump over 58–70 kHz is a median over 30 Hz cells across a 12 kHz span, which single lines cannot move, so
+the "rod is tuned" reading does not depend on it. Survey's follow-up (rod A against rod B, the frame read off the air,
+a PPS picked up from a wire beside the rod) is hers to report.
