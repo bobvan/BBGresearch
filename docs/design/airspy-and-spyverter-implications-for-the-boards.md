@@ -45,3 +45,18 @@ A SpyVerter ahead of an Airspy Mini covers 1 kHz–60 MHz with ~5 MHz of bandwid
 identification wants and the RSPduo's narrow LF modes may not give. Whether they arrive in time, and whether a rod
 needs gain ahead of a 50 Ω mixer input, are the two open questions; the RSPduo's Hi-Z port is the proven fallback
 (`2026-11-27-wwvb-on-the-rspduo-hiz-port-with-a-ferrite-rod.md`).
+
+## Is an up-converter an alternative to a dedicated LF SDR? (Bob's question, 2026-11-27)
+
+**Yes, it should be evaluated as one, and it has a real chance of winning** [D]. Three ways to get LF into the host:
+
+| route | for | against |
+|---|---|---|
+| **Up-converter ahead of the node's ordinary VHF/UHF receiver** | one receiver type for every band; the watermark injected ahead of the mixer makes the LO's error and the converter's delay common to comb and signal; several MHz of bandwidth, which eLoran cycle identification wants; nothing custom on our board beyond the amplifier and filter | **the LO sits 60–100 kHz from the wanted signal after conversion** (WWVB lands at 120.060 MHz, eLoran at 120.100 MHz), so the LO's feedthrough and its phase-noise skirt share the passband with a weak signal, and the feedthrough spends the ADC's range [D; the vendor quotes leakage at the RF port, not at the IF port]. 5 dB of loss and a 50 Ω input mean **gain is needed ahead of it**. The AM band is in the same capture unless filtered |
+| **A receiver that tunes LF natively** (HF+ Discovery, RSPduo) | no LO beside the signal; the RSPduo's Hi-Z port took a rod directly and received WWVB (11-27) | narrower: well under 1 MHz of bandwidth; two more receiver types on a node; the RSPduo's vendor API is closed |
+| **A baseband converter with no mixer** (our own ADC, or a 384 kS/s USB audio-class ADC) | the cleanest path: no LO, no tuner | our own ADC's gap-free readout into a Pi is unproven (build plan D7); a bought audio ADC stops at 192 kHz and was not confirmed on Linux |
+
+**How to decide: one bench comparison, all three on the same rod and amplifier with the LF comb injected**, scored on
+the comb-referenced timing noise at 60 and 100 kHz and on the floor beside the LO. The parts for all three are owned or
+on order (RSPduo; HF+ Discovery; SpyVerter + Airspy Mini). The first thing to look at on the converter is the level of
+the 120.000 MHz line at the receiver with the input terminated: that one number says how much range the LO costs.

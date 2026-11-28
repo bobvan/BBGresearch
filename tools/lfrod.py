@@ -75,6 +75,11 @@ def main():
             rec['nsamp'] = n
             rec['t_start_utc'] = time.strftime('%FT%TZ', time.gmtime())
             iq, rep = r.capture(n)
+            t_ret = time.time()
+            # Host time of the FIRST kept sample, estimated as (return time - n/rate).  It is late by the driver's
+            # buffer latency (unmeasured; expect tens of ms), so it bounds alignment to the UTC second, no better.
+            rec['t_first_sample_host_est'] = t_ret - n / float(r.rate)
+            rec['t_first_sample_note'] = 'return time minus n/rate; late by unmeasured buffer latency'
             rec['t_stop_utc'] = time.strftime('%FT%TZ', time.gmtime())
         finally:
             r.close()
