@@ -63,10 +63,27 @@ port loading it, and it is broad.
 Sources: [NIST enhanced WWVB broadcast format](https://www.nist.gov/document/nist-enhanced-wwvb-broadcast-format-101-2013-11-06pdf).
 
 *Added 2026-11-28 (from Survey's and the lead's notices; their measurement, not mine):* later captures on the same rod
-show **a strong 32 kHz square wave about 53.65 ppm low of the GNSS scale**, so not MadHat's disciplined comb. The
-candidate is TimeHat's i226, whose SDP0 has been armed at 32 kHz since 2026-10-12 on a PHC nobody steers. This page
+show **a strong 32 kHz square wave about 53.65 ppm low of the GNSS scale**, so not MadHat's disciplined comb. ~~The
+candidate is TimeHat's i226, whose SDP0 has been armed at 32 kHz since 2026-10-12 on a PHC nobody steers.~~ *Corrected
+2026-11-28 (the lead, measured on Survey's 02:19:51Z capture): it is not a comb from any PHC.* It is a train of pulses at
+**8 kHz, the USB 2.0 high-speed microframe rate**, about 15 µs wide, with a line at every multiple of 8 kHz and nulls at
+64/72 and 112/120 kHz. TimeHat's SDP0, a nixie clock and an ESP32 clock were each switched off with no change. Which
+device and host emit it, and whether it arrives by radiation or by conduction through the receiver, are not established. This page
 never attributes a line to MadHat's comb, and its controls (57.0, 58.5, 61.5 kHz) were chosen clear of 64 kHz; but a
 reader should take any 32/64/96 kHz line in these two captures as **probably that free-running source, not ours**.
 The noise hump over 58–70 kHz is a median over 30 Hz cells across a 12 kHz span, which single lines cannot move, so
 the "rod is tuned" reading does not depend on it. Survey's follow-up (rod A against rod B, the frame read off the air,
 a PPS picked up from a wire beside the rod) is hers to report.
+
+**The same ladder is in this page's two captures (re-read 2026-11-28, mine) [M]:** maximum within ±1 Hz of each multiple
+of 8 kHz on the 53.65 ppm-low scale, over the median of ±150 Hz, 0.125 Hz bins:
+
+| | 32 k | 40 k | 48 k | 56 k | 64 k | 72 k | 80 k | 88 k | 96 k | 104 k | 112 k | 120 k | 128 k |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| c1, dB | +34 | +28 | +16 | +8 | +9 | +7 | +18 | +24 | +22 | +10 | +8 | +6 | +8 |
+| c2, dB | +34 | +28 | +15 | +11 | +9 | +9 | +21 | +24 | +20 | +13 | +10 | +9 | +8 |
+
+Half-way controls (44, 52, 68, … 132 kHz, the same statistic) read +1 to +12 dB, so values under ~12 dB are not
+detections; 60 kHz reads +22 dB there because it is WWVB. The nulls at 64/72 and 112/120 kHz are as the lead found. So
+**88 and 96 kHz carry lines 20–24 dB over the floor inside the eLoran band** on this bench, and "the floor at
+90–110 kHz" quoted above is a median that those lines do not move.

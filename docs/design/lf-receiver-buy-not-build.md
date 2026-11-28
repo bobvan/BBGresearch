@@ -441,3 +441,11 @@ Sources [W]: [SDRplay RSPduo datasheet](https://www.sdrplay.com/docs/RSPduoDatas
 [E1DA Cosmos ADC](https://www.linsoul.com/products/e1da-cosmos-adc);
 [Inside GNSS on the UK eLoran programme](https://insidegnss.com/uk-moving-ahead-wants-input-on-eloran-program/);
 [Anthorn Radio Station](https://en.wikipedia.org/wiki/Anthorn_VLF_transmitter).
+
+*Added 2026-11-28, for the London kit:* **any USB-streaming receiver beside the rod is expected to put lines at multiples
+of 8 kHz into the eLoran band** (88, 96, 104 kHz; injector row I-LF-11; measured on MadHat's bench at +20 to +32 dB at
+88–96 kHz). Their exact frequencies follow that host's USB clock. So in London: the rod as far from the laptop or Pi and
+its USB cables as the lead allows; a first capture read for the 8 kHz ladder before anything else; the rod moved away to
+see whether the ladder falls (radiated) or stays (conducted); and ferrite clamp-on chokes for the USB leads in the bag.
+Stable, narrow lines can be notched in software, but a Loran pulse is 20 kHz wide and its cycle identification is the
+measurement, so removing them at the source comes first.
