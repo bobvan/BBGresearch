@@ -10,6 +10,11 @@ the old one. Outputs of the scorers and the raw captures are not here (available
 | `2026-11-19-wwv/` | `../measurements/2026-11-19-wwv-identified-and-its-carrier-on-the-combs-scale.md`, `../measurements/2026-11-20-wwv-second-day-with-a-dongle-beside-the-rspduo.md` | WWV's identity by its tones, its carrier series, the midday prediction, the second day's three predictions |
 | `2026-11-25-tie-test/` | `../measurements/2026-11-26-hf-tie-against-x310-hardware-timestamps.md` | the HF-retune tie against hardware timestamps, its amendments, extension and scorers (the extension's conditions file is added when the extension ends) |
 
+**Not yet here, and not an omission:** the tie test's `NOTE_extension_conditions.md` (the running record of bench
+conditions during its extension) follows when the extension ends on 2026-11-30. The tie test's X310 series was reduced by
+Survey's `fs_reduce.py` (sha256 1185c3b0ab44ec11...), which with her field-sync registration belongs to the survey's
+registrations and is to be placed beside these by her; until then it is available from the author.
+
 ## sha256 of every file
 
 ```
