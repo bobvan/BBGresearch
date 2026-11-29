@@ -486,3 +486,52 @@ and rate reference between edges; at LF the 32 kHz comb gives only its 32 and 96
 (odd harmonics at 83.2, 96.0 and 108.8 kHz across the eLoran band) is the one that helps, and it needs a second
 periodic output on the clock's NIC. **Unmeasured:** whether the receiver's front end stays linear on the edge's
 impulse, and how precisely one edge can be located at this bandwidth; both are an evening's captures at FoB0.
+
+## London kit and pre-trip checks (Hardy, 2026-11-29; Bob's decisions of 11-27 to 11-29)
+
+**Decided by Bob:** the goal is **eLoran timing against GNSS**; the clock is built like FoB1's, so **a disciplined
+network card supplies the PPS and the comb**; the LF receiver is the **RSPduo on its Hi-Z port**, which stays in London
+afterwards; loopsticks arrive uncapped, with a capacitor assortment. The Airspy order has no shipping date, so nothing
+below depends on it.
+
+**The kit, by function** (FoB1's clock plus an LF path):
+
+| function | part | note |
+|---|---|---|
+| clock | Pi 5, I210-T1 card, GNSS receiver and antenna, as at FoB1; bbgld | its own SD-write budget and RAM spool apply (`sd-write-budget.md`) |
+| watermark source | the card's SDP0 (PPS) and SDP1 (32 kHz comb), through the interim injector parts | RULE 2 then RULE 1 at every start: establish both pins, then prove them from the RF |
+| VHF/UHF | the dongles and antennas chosen for the trip | Survey's and the lead's choice, not covered here |
+| LF receiver | RSPduo, "Tuner 1 Hi-Z", SDRplay API on the Pi | brought up on NewHat and MadHat before; one holder at a time |
+| LF antenna | an uncapped rod on P and N by twisted pair, GND empty | measure each rod's inductance before leaving if possible |
+| **LF watermark coupling** | **2 turns on the rod**, fed from a buffered copy of the PPS (and of the comb) through a series resistor at the source end | section above; the resistor is set at FoB0 so the edge peaks at 10–30 % of full scale |
+| USB hygiene | clamp-on ferrites for every USB lead; the rod and its pair kept away from them | I-LF-11 |
+| spares | resistor and capacitor assortments, twisted pair, tape, a 50 Ω load for any port left open | |
+
+**What the watermark gives at LF with FoB1's settings [D].** The card has the PPS and one periodic output besides
+[A: two periodic-output channels on the i210, from memory; check before relying on it]. With the comb at 32 kHz, its
+odd harmonics in the LF band are **32 and 96 kHz only**: one line inside the eLoran band. So at LF the **PPS edge is the
+main time mark** and the 96 kHz line is a single phase reference; a group delay across 90–110 kHz cannot come from one
+line. Changing the comb to 6.4 kHz would put lines at 83.2, 96.0 and 108.8 kHz, but it changes the VHF/UHF comb the
+rest of the clock is validated on, so it is not proposed for this trip.
+
+⚠ **The comb's LF lines sit beside the USB microframe ladder's.** On MadHat's bench the ladder has lines at 32 and
+96 kHz on a scale 53.65 ppm low, i.e. about 1.7 Hz and 5.2 Hz below the comb's own 32.000 and 96.000 kHz [D from the
+lead's measured scale]. In London the offset will be whatever that Pi's USB clock is. So **identify the comb line by its
+frequency on the GNSS scale, in bins of 1 Hz or finer, never by "the strong line at 96 kHz"**; a capture shorter than
+about a second cannot separate them. And expect the ladder's 88 and 104 kHz lines inside the eLoran band.
+
+**Before leaving, at FoB0, in this order** (each is one evening on MadHat's RSPduo, under its lock, after Survey's
+series ends 15:00Z 11-30):
+1. **The coupling turn:** PPS through 1 kΩ into 2 turns on the rod. Is the edge in the samples, where does it peak, is
+   the front end linear on it (peak, and the spectrum around the edge for intermodulation)?
+2. **An uncapped rod at 100 kHz:** the noise floor's shape from 20 to 200 kHz (is it flat where the R/L corner says?),
+   and the ladder's lines at 88, 96 and 104 kHz with the rod near and far from the USB cables.
+3. **The comb through the same turn:** the 32 and 96 kHz lines located on the GNSS scale beside the ladder's.
+4. **Edge precision:** the scatter of the PPS edge's fitted position over a few hundred seconds at this bandwidth. That
+   number bounds what "timing against GNSS" can mean at LF before any eLoran pulse is involved.
+5. A dress rehearsal of eLoran processing on a recording from a public UK receiver is **not** a substitute for the
+   cycle-identification step, which needs bandwidth those recordings lack; it only checks the pulse-train fold
+   (`2026-11-27-anthorn-eloran-on-air-via-a-uk-kiwisdr.md`).
+
+**Not solved here:** eLoran cycle identification itself (`docs/reference/eloran-signal-spec.md`), and the receiver's
+sample rate and bandwidth choice for it on the RSPduo.
