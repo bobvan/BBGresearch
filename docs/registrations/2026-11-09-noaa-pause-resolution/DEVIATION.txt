@@ -1,0 +1,1 @@
+DEVIATION (before any value was computed): step 2's separate ±7.5 kHz low-pass equals the 15 kS/s Nyquist limit and is undefined; resample_poly's own anti-alias filter supplies that band-limiting, so the extra filter is dropped. Nothing else changes. 2026-11-09T15:57:45Z
