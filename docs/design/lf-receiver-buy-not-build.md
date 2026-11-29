@@ -449,3 +449,40 @@ its USB cables as the lead allows; a first capture read for the 8 kHz ladder bef
 see whether the ladder falls (radiated) or stays (conducted); and ferrite clamp-on chokes for the USB leads in the bag.
 Stable, narrow lines can be notched in software, but a Loran pulse is 20 kHz wide and its cycle identification is the
 measurement, so removing them at the source comes first.
+
+## Coupling the watermark into a rod on the RSPduo's Hi-Z port (Bob's question, 2026-11-29)
+
+For the RSPduo that stays in London, probably with an uncapped (self-resonant) rod on P and N. **Recommendation [D]: do
+not build a resistive combiner at the terminals. Put a coupling turn on the rod.**
+
+**Why not at the terminals.** The technique's one rule is that everything after the injection point is shared by signal
+and watermark. A station's signal is an EMF *in series with* the rod's winding, so it reaches the receiver through the
+divider 1 kΩ / (1 kΩ + Z_rod). A current fed into the P/N node sees the rod as a *shunt*, Z_rod ∥ 1 kΩ. Those are two
+different transfer functions of the same rod, so the rod's delay, which is the largest and most temperature-sensitive
+delay in the chain near its self-resonance, would not cancel. A combiner there also unbalances a balanced input and
+ties the clock host's ground to the receiver's input, which is one of the two candidate paths for the USB microframe
+ladder (I-LF-11).
+
+**What to do instead: one or two turns of insulated wire wound on the rod itself, fed with the watermark current.** The
+turn induces an EMF in the main winding that is in series with the signal's EMF, so the two share the rod, the lead and
+the receiver exactly. It is balanced, isolated (no ground connection), and fixed in place, where a loose wire beside
+the rod (Survey's 6 cm wire of 11-28, which already showed the PPS in the rod's samples) moves when anything is
+bumped. If a wired injection is ever needed, the equivalent is a *series* injection: a few ohms in one rod lead, driven
+through a small isolating transformer.
+
+**A first recipe, to be tried at FoB0 before the trip [A values]:**
+- 2 turns, taped or heat-shrunk at a marked position on the rod; a twisted pair back to the source.
+- **A resistor in series at the source end**, 1 kΩ to start (3.3 mA from a 3.3 V edge), so the cable is driven from a
+  defined impedance and is not a bare stub on a PPS output. The unterminated wire on the distribution amplifier's port
+  3 is the suspect for a +300 ns shift on another port (the lead, 11-28, under test), and rev A's rule is one driver
+  and one series resistor per branch.
+- **Its own buffered output, not a tee from the reference PPS.**
+- Set the resistor so the edge peaks at 10–30 % of the receiver's full scale: read the peak, not the rms.
+- Record the turns, the position, the resistor and the cable length with every capture.
+
+**What the watermark is at LF.** The PPS edge alone may be enough: through an untuned rod it is a wideband impulse once
+a second, i.e. the chain's impulse response, in the same samples as the eLoran pulses. A comb adds a continuous phase
+and rate reference between edges; at LF the 32 kHz comb gives only its 32 and 96 kHz lines, so the 6.4 kHz LF comb
+(odd harmonics at 83.2, 96.0 and 108.8 kHz across the eLoran band) is the one that helps, and it needs a second
+periodic output on the clock's NIC. **Unmeasured:** whether the receiver's front end stays linear on the edge's
+impulse, and how precisely one edge can be located at this bandwidth; both are an evening's captures at FoB0.
