@@ -83,7 +83,7 @@ product with a different error budget — and which their `T`-elimination forecl
 
 **4. Feature correlation, not carrier phase.** Reported position error **3.2–23.3 m**
 (≈ 11–78 ns of range, before geometry and multipath are separated out). Our carrier-phase
-agreement is 5.69 ns at 10 MHz on a *dongle*.
+agreement is 5.43 ns *(5.69 as first computed on an incomplete log; corrected 2026-11-05, `2026-09-12-overnight-three-way-multifrequency.md`)* at 10 MHz on a *dongle*.
 
 ## A correction to our own framing, prompted by this
 

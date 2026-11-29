@@ -109,7 +109,7 @@ comparison from **347 ns to 11 ns**.
 
 | comparison | result |
 |---|---|
-| RTL-SDR comb+PPS vs GNSS-disciplined X310, 10 MHz | **5.69 ns** |
+| RTL-SDR comb+PPS vs GNSS-disciplined X310, 10 MHz | **5.43 ns** *(5.69 as first computed on an incomplete log; corrected 2026-11-05, `2026-09-12-overnight-three-way-multifrequency.md`)* |
 | the same at 720 kHz | 11.1 ns |
 | X310 vs its own GPS reference, identical samples | 2.0–2.9 ns |
 | external truth: WWV 10 MHz, caesium | **+0.12 ppb** |

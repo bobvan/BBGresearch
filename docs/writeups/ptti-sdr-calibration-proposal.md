@@ -79,8 +79,8 @@ Two consequences, both important:
 4. **Direct sampling versus LO mixing, measured side by side** — comb epoch 4.4 ns against
    8.1 ns, on the same signal and the same clock.
 5. **The limit map.** Carrier-phase timestamping works while the carrier period exceeds the
-   epoch uncertainty and fails when it does not: resolved at 10 MHz (100 ns period, 5.69 ns
-   agreement), wrapped at 192 MHz (5.20 ns period, 1.25 ns against 1.50 ns by chance).
+   epoch uncertainty and fails when it does not: resolved at 10 MHz (100 ns period, 5.43 ns
+   agreement *(5.69 as first computed on an incomplete log; corrected 2026-11-05, `2026-09-12-overnight-three-way-multifrequency.md`)*), wrapped at 192 MHz (5.20 ns period, 1.25 ns against 1.50 ns by chance).
 
 ## Proposed shape
 

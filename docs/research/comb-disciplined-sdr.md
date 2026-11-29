@@ -28,13 +28,13 @@ broadcast carrier:
 | comparison | result | where |
 |---|---|---|
 | X310 comb+PPS vs its own GPS reference, *identical samples* | **2.0–2.9 ns** | [overnight](../measurements/2026-09-12-overnight-three-way-multifrequency.md) |
-| **RTL-SDR comb+PPS vs GNSS-disciplined X310**, WWV 10 MHz | **5.69 ns** (17 blocks, 415 captures) | same |
+| **RTL-SDR comb+PPS vs GNSS-disciplined X310**, WWV 10 MHz | **5.43 ns** (17 blocks, 425 captures) *(5.69 as first computed on an incomplete log; corrected 2026-11-05, `2026-09-12-overnight-three-way-multifrequency.md`)* | same |
 | the same at 720 kHz | 11.1 ns (n=20) | [HF closed](../measurements/2026-09-11-three-way-hf-closed.md) |
 | external truth: WWV 10 MHz, comb-calibrated dongle | **+0.0012 Hz (+0.12 ppb)** | [WWV](../measurements/2026-09-11-wwv-external-truth-and-comb-choice.md) |
 | external truth: GNSS-locked ATSC pilot, 192 MHz | **+0.0002 Hz (+0.00 ppb)** | [VHF](../measurements/2026-09-12-vhf-three-way.md) |
 
-**The gap that framed this agenda has closed from ~200× to about 2×.** The dongle is 5.69 ns
-against the instrument's 2.84 ns at 10 MHz, and that 5.69 matches the two receivers' own comb
+**The gap that framed this agenda has closed from ~200× to about 2×.** The dongle is 5.43 ns *(5.69 as first computed on an incomplete log; corrected 2026-11-05, `2026-09-12-overnight-three-way-multifrequency.md`)*
+against the instrument's 2.84 ns at 10 MHz, and that 5.43 matches the two receivers' own comb
 epochs added in quadrature — so at 10 MHz the dongle is no longer limited by being a dongle.
 
 ## Established so far
@@ -56,12 +56,14 @@ All measured on this bench, with conditions in the linked records.
 ## Open questions — revised
 
 **RQ1 — What is the achievable accuracy, and what sets it?** **Largely answered.** 2.0–2.9 ns
-instrument, 5.69 ns dongle, and the mechanism is now named: the **comb fringe itself measures
+instrument, 5.43 ns dongle, and the mechanism is now named: the **comb fringe itself measures
 0.8 ns in a 5 ms window** and degrades to 9 ns over 1.5 s. What degrades it is not the
 receiver but the **PHC servo** — ts2phc holds phase to 4.14 ns sd while its frequency
 correction swings 52.6 ppb, and the loop is visibly under-damped (lag-1 autocorrelation
-+0.572) on stock defaults. Below 10 MHz the dongle becomes carrier-SNR-limited instead:
-5.69 / 60.8 / 108.7 ns at 57 / 26 / 19 dB.
++0.572) on stock defaults. Below 10 MHz the dongle loses the carrier phase altogether: resolved at 57 dB (5.43 ns),
+not resolved at 26 or 19 dB. *(Corrected 2026-11-05: this said "5.69 / 60.8 / 108.7 ns at 57 / 26 / 19 dB"; the
+last two were the wrap ceiling P/√12 of a wrapped-phase sd, not agreements. Rayleigh test: 17/17 blocks resolved at
+10 MHz, 0/16 at 5 and 2.5 MHz. A cliff, not a slope. `2026-09-12-overnight-three-way-multifrequency.md`)*
 
 **RQ2 — Is the gap irreducible?** **Mostly answered: no, and it is nearly gone.** ~2× at
 10 MHz, and attributable rather than merely observed.
@@ -101,8 +103,8 @@ covers three dongles, a BasicRX and a WBX, and both front-end kinds. A sharp ear
 see the table above.** This was the headline experiment and it is done.
 
 **RQ9 (new) — Where does carrier-phase timestamping stop working?** Answered: while the
-carrier period exceeds the epoch uncertainty. Resolved at 10 MHz (100 ns period, 5.69 ns
-agreement); **wrapped at 192 MHz** (5.20 ns period, 1.25 ns against 1.50 by chance). No local
+carrier period exceeds the epoch uncertainty. Resolved at 10 MHz (100 ns period, 5.43 ns
+agreement *(5.69 as first computed on an incomplete log; corrected 2026-11-05, `2026-09-12-overnight-three-way-multifrequency.md`)*); **wrapped at 192 MHz** (5.20 ns period, 1.25 ns against 1.50 by chance). No local
 broadcast rung exists between them — FM's residual carrier is not a stable line, and low-VHF
 ATSC is vacated here.
 

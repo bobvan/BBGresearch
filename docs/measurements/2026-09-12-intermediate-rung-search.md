@@ -56,7 +56,7 @@ another way:
 1. **Improve the comb's epoch** — 4.4 ns in direct sampling against 8.1 ns through a tuner
    says most of the loss is the tuner, and that is our own signal path to attack. Getting
    below 2.6 ns would resolve the ATSC pilot directly and remove the need for a rung at all.
-2. **Stay where the periods are long.** At 10 MHz the period is 100 ns against 5.69 ns of
+2. **Stay where the periods are long.** At 10 MHz the period is 100 ns against 5.43 ns *(5.69 as first computed on an incomplete log; corrected 2026-11-05, `2026-09-12-overnight-three-way-multifrequency.md`)* of
    agreement — twenty times the margin. Absolute-time work belongs down there; VHF is for
    frequency, where it already closes to +0.0002 Hz.
 3. **A rung we generate ourselves.** Nothing requires the middle rung to be a broadcast

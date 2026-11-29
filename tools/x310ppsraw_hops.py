@@ -6,7 +6,8 @@ and the fit t = c + N/rate over 12.5 and 6.25 MS/s. c does not depend on the hal
 import numpy as np, json, sys
 NOISE_Q = 0.999      # keep a shot only if its window peak beats this quantile of NOISE-window peaks of the same run and rate
 STEP_TOL_NS = 5.0    # hops must sit one sample period apart, to within two dither steps
-def reduce(f):
+def reduce(f, keep=None):
+    """keep: optional dict, filled {rate: [(dither_ns, peak_index), ...]} with the shots that passed the gate (for figures)."""
     z=np.load(f); meta=json.loads(str(z["meta"])); cond=json.loads(str(z["cond"])); pre=cond["pre_s"]; out={}
     # a BasicRX at --freq 0 puts the real input on Q (B); a WBX through an LO gives a complex spike of arbitrary phase, so use |x|
     mag = "WBX" in cond.get("frontend", ""); print("  component:", "|x| (WBX)" if mag else "Q (BasicRX B)")
@@ -25,6 +26,7 @@ def reduce(f):
         for d_, k, v in peaks:
             if v < thr: n_weak += 1; continue
             pts.append((d_, k))
+        if keep is not None: keep[rate] = list(pts)
         ks=sorted(set(k for _,k in pts)); X=[]; hs=[]
         steps=sorted(set(d for d,_ in pts))
         for K in ks[1:]:

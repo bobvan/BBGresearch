@@ -13,16 +13,44 @@ its own comb arming.
 
 | WWV | carrier SNR | blocks | reps | X310 comb+PPS vs GPS | **RTL comb+PPS vs X310 GNSS** |
 |---|---|---|---|---|---|
-| 10 MHz | 57.3 dB | 17 | 415 | 2.84 ns | **5.69 ns** |
+| 10 MHz | 57.3 dB | 17 | ~~415~~ **425** | 2.84 ns | ~~5.69 ns~~ **5.43 ns** *(corrected 2026-11-05, below)* |
 | 5 MHz | 25.7 dB | 16 | 400 | 2.93 ns | 60.83 ns |
 | 2.5 MHz | 18.9 dB | 16 | 400 | 2.71 ns | 108.65 ns |
 
 (medians of the per-block standard deviations)
 
+> ⚠ **CORRECTED 2026-11-05 (Caleb, while drawing the paper's F5 from the raw).** The 10 MHz row was computed while
+> the run's LAST block was still in progress. `parse_blocks.py` was written at 10:08Z, and the final 10 MHz block ran
+> 10:02:40–10:11:24Z, so the table held 16 complete blocks plus 15 of the last block's 25 reps: **415**. Over the
+> complete log the same parser gives **425 reps and a median per-block sd of 5.43 ns** (RTL vs comb 4.90 ns). The
+> 5 and 2.5 MHz rows were complete at the time and reproduce exactly (60.83 / 108.65 ns, 2.93 / 2.71 ns), as does the X310 column at 10 MHz (2.84 ns). The quadrature
+> reading below (√(4.9² + 2.8²) = 5.6 ns) is unchanged in substance. Raw and parser, sha256-verified against MadHat:
+> gt `~/bbg-archive/calibration-paper-sources/2026-09-12-three-way-multifrequency/`.
+
+> ⚠⚠ **CORRECTED 2026-11-05 (Caleb), and this one changes the reading: the 5 and 2.5 MHz RTL figures are NOT agreement
+> figures. They are the WRAP CEILING of the statistic.** The RTL column is a linear sd of a phase wrapped into ±P/2, and
+> for a uniformly random phase that statistic is P/√12: **57.7 ns at 5 MHz and 115.5 ns at 2.5 MHz**, against the 60.83
+> and 108.65 recorded. A circular test on the same rows: the Rayleigh test of the 25 reps in each block against a
+> uniform phase (closed-form p, Zar 1999 eq. 27.4; a Monte Carlo threshold was tried first and two blocks sit on it,
+> so its counts moved with the seed):
+>
+> | WWV | blocks resolved, p < 0.05 | p < 0.01 | median R | median circular sd |
+> |---|---|---|---|---|
+> | 10 MHz | **17 / 17** | 17 / 17 (min p 1e-15) | 0.945 | 5.3 ns |
+> | 5 MHz | **1 / 16** (0.8 expected by chance) | 0 / 16 | 0.231 | 54.5 ns (ceiling 57.7) |
+> | 2.5 MHz | **2 / 16** (0.8 expected by chance) | 0 / 16 | 0.206 | 113.1 ns (ceiling 115.5) |
+>
+> So the RTL arm is **resolved at 10 MHz and NOT resolved at 5 or 2.5 MHz**: no agreement was measured there, and
+> "degrading 19× from 10 MHz to 2.5 MHz" describes a statistic saturating, not a receiver degrading. It is a **cliff,
+> not a slope**. The practical reading below, *this method needs a strong carrier*, stands, and more strongly. What
+> must not be quoted is "61 ns at 5 MHz" or "109 ns at 2.5 MHz" as a performance. Same family as CLAUDE.md's
+> *a residual rms ≈ cell/√12 is a uniform wrap, not precision*. The X310 column is an unwrapped absolute offset and is
+> unaffected.
+
 **The X310 arm is independent of frequency at 2.7–2.9 ns**, as it must be — it is the same
 hardware comparing two clocks on identical samples, and the broadcast carrier is only the
-readout. **The RTL arm is entirely governed by carrier SNR**, degrading 19× from 10 MHz to
-2.5 MHz. At 10 MHz the 5.69 ns is consistent with the two receivers' own comb-epoch
+readout. **The RTL arm is entirely governed by carrier SNR**, ~~degrading 19× from 10 MHz to
+2.5 MHz~~ *(corrected 2026-11-05: resolved at 10 MHz, unresolved, at the wrap ceiling, at 5 and 2.5 MHz; see above)*. At 10 MHz the 5.43 ns (5.69 as first computed, on an incomplete log) is consistent with the two receivers' own comb-epoch
 qualities added in quadrature (√(4.9² + 2.8²) = 5.6 ns), so the carrier is not the limit
 there; at 5 and 2.5 MHz it plainly is.
 
@@ -96,11 +124,11 @@ offset of 0 ns with p10/p90 at ∓5 ns. But its offset *tail* reaches **min −4
 the same ~49 ns quantum. So something in the i226's PPS timestamping or PEROUT arming has a
 ~50 ns granularity, and both ts2phc and our epoch see it. Not diagnosed further.
 
-It moves the between-block level only; within a block the X310 arm is 2.7–2.9 ns regardless.
+It moves the between-block level only; within a block the X310 arm is 2.7–2.9 ns regardless. *(Precision added 2026-11-05: as a MEDIAN of per-block sd. 7 of 49 blocks switch during the block and read 10–26 ns; the 42 step-free blocks pool to 2.73 ns. The effect was later traced to the M600's PPS, `2026-09-13-atomichron-reference-swap.md`.)*
 
 ## What this adds
 
-- The **10 MHz figure now rests on 415 captures across 17 independent comb armings**, not a
+- The **10 MHz figure now rests on 425 captures across 17 independent comb armings** *(415 as first written, on an incomplete log; corrected 2026-11-05)*, not a
   single run of 16.
 - **Cross-frequency agreement**: the same technique on three independent carriers gives
   block means consistent with a common offset plus whole comb cells, which one frequency
