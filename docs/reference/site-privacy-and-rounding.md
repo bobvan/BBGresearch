@@ -34,6 +34,11 @@ A time value that is uncertain or rounded to ±u places the receiver in a band 2
 | sunrise and sunset times at a site, to the minute | not published (they are a longitude); "early evening" or a time for a public place instead |
 | raw captures and the unrounded values behind a rounded one | withheld; held by the author |
 
+Not withheld, because it is public geography and applies to the whole metro area: a compass-point direction or a
+round distance from the metro area to a place far outside it ("Fort Collins is roughly west of Chicago, about 1,400 km"),
+and an antenna orientation stated to a compass point. What locates a site is a direction or distance to something
+NEARBY, or anything given to the degree.
+
 The one exception: the survey paper states that the two sites are 16 to 40 km apart, so that a reader knows the
 two-site results are not from receivers on the same bench. Nothing narrower is published anywhere.
 
