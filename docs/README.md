@@ -39,6 +39,7 @@ from.
 ```
 docs/
   measurements/   what was measured, how, and what came out — including what failed
+  registrations/  the registrations, amendments, deviations and scorers of registered measurements, byte for byte; never edited
   design/         decisions and the reasoning behind them
   reference/      durable how-to and specification guidance
   papers/         a paper's skeleton and its claim register — never the numbers themselves
@@ -86,5 +87,4 @@ wins.
 Added 2026-09-09. Standing research questions, kept separate from results and decisions: a
 question, what is established, what is open, and the order to attack it. Where
 `measurements/` records what was found and `design/` records what was decided,
-| `registrations/` | registrations, amendments, deviations and scorers of the registered measurements, byte for byte as fixed before their data existed; never edited |
 `research/` records what is still being asked. See [research/README.md](research/README.md).
