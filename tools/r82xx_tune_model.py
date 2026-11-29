@@ -17,6 +17,13 @@ R820T tuner precision"):
 
 The spectrum is inverted (high-side LO), so a carrier at f appears at  f - (LO_err - DDC_err):  apparent = -(center error).
 
+HOW THE MEASURED VALUES WERE GOT (so that they are not read as harmonic-fit intercepts): at 30.048 MHz, where the comb's
+lines are its true harmonics, the value IS the harmonic-fit intercept net of fc*eps.  At the three UHF tunes it is NOT:
+above HF the fit's intercept carries the generator's sideband displacement and is not used.  There the value is a
+television pilot's offset on the dongle, corrected for the dongle's sample rate by the comb's SLOPE only, minus the same
+pilot's offset measured by the X310 on a GNSS reference (the page's section 'Intercept versus tune', 2026-10-29): a tune
+error from a carrier of known frequency, not from the comb.
+
 MEASURED intercepts (docs/measurements/2026-10-28-ch19-pilot-common-view-two-receivers-comb-corrected.md) against this
 model at IF 3.57 MHz leave the SAME residual at all three UHF tunes (about -60 Hz, mix_div 4) and -3.4 Hz at 30.048 MHz
 (mix_div 64): a fixed offset of about -220 to -240 Hz at the VCO, about a quarter of the synthesizer's smallest step
