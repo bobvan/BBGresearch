@@ -27,17 +27,35 @@ A time value that is uncertain or rounded to ±u places the receiver in a band 2
 | class | rule |
 |---|---|
 | site positions, addresses, coordinates | never published |
-| a bearing or direction from a site to anything | never published |
+| a direction from a site to anything within about 100 km | never published, at any precision; to a distant source, see *Directions* below |
 | a ranking or statement of which site is nearer to a transmitter | never published |
 | a distance from a site to a transmitter or landmark | never published, with the one exception below |
 | a delay, arrival time, or difference of arrival between sites | published only when rounded to, or uncertain at, **0.1 ms or coarser** |
 | sunrise and sunset times at a site, to the minute | not published (they are a longitude); "early evening" or a time for a public place instead |
 | raw captures and the unrounded values behind a rounded one | withheld; held by the author |
 
-Not withheld, because it is public geography and applies to the whole metro area: a compass-point direction or a
-round distance from the metro area to a place far outside it ("Fort Collins is roughly west of Chicago, about 1,400 km"),
-and an antenna orientation stated to a compass point. What locates a site is a direction or distance to something
-NEARBY, or anything given to the degree.
+### Directions
+
+A direction locates a site in proportion to how far away its target is. A direction known to ±δ toward a source at
+range R confines the site to a strip about 2·R·δ wide (δ in radians), so it is judged by the same area test as a
+delay, and as part of the whole published set.
+
+| source and precision | strip width |
+|---|---|
+| 1,400 km away, to a compass point (±22.5°) | about 1,100 km: nothing beyond "in the metro area" |
+| 1,400 km away, to ±3° | about 150 km: the metro's own size |
+| 30 km away, to a compass point (±22.5°) | about 24 km |
+| 30 km away, to ±1° | about 1 km |
+
+- **Not withheld:** a direction or round distance from the metro area to a place far outside it, where the strip is
+  wider than the metro itself. Fort Collins is roughly west of Chicago, about 1,400 km; a loop set broadside to it.
+  Rule of thumb: the source is more than about 500 km away and the direction is no finer than about ±5°.
+- **Withheld:** any direction, at any precision, from a site to a transmitter or landmark inside or near the metro area
+  (within about 100 km). One compass point there is a strip 15 to 45 km wide, and several of them cross. This includes
+  an antenna's azimuth when it is aimed at a local tower. Saying WHAT an antenna is aimed at ("aimed at the downtown
+  towers") gives no azimuth and is fine; the number or compass point is not.
+- **Count the set:** directions to different sources intersect just as delays do. If in doubt, compute the strips and
+  apply the area test.
 
 The one exception: the survey paper states that the two sites are 16 to 40 km apart, so that a reader knows the
 two-site results are not from receivers on the same bench. Nothing narrower is published anywhere.
