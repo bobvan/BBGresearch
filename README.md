@@ -48,6 +48,15 @@ Moreover, a self-funded metro network can't require lab-grade SDRs.
 - **What matters.** Achievable accuracy, coverage and propagation, traceability to UTC,
   resistance to jamming and spoofing, receiver complexity, and cost — versus the alternatives.
 
+## Site privacy: rounded values, withheld raw data
+
+Our observation sites are private homes, and a timing measurement good to nanoseconds is also a position good to
+meters. So this repository **withholds the raw data and publishes location-revealing values only in rounded form**:
+delays, arrival times and differences between sites appear to 0.1 ms or coarser, and positions, bearings and distances
+from a site do not appear at all. The rounding is deliberate and is not the precision of the measurement. Stability,
+noise, frequency offsets, instrument delays and signal levels locate nothing and are published in full.
+The rule and its arithmetic: [`docs/reference/site-privacy-and-rounding.md`](docs/reference/site-privacy-and-rounding.md).
+
 ## The research record
 
 Results are logged as they are produced, rather than only when a topic is finished — the

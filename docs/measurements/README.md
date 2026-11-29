@@ -1,5 +1,10 @@
 # Measurement record
 
+> **Rounded on purpose.** Delays, arrival times and between-site differences on these pages are given to 0.1 ms or
+> coarser, and raw captures are withheld, to protect the sites' locations. Stability and noise figures are not rounded.
+> See [`../reference/site-privacy-and-rounding.md`](../reference/site-privacy-and-rounding.md).
+
+
 Every result this project has produced, with its status. Entries marked **retracted** are
 kept deliberately: a record showing only the findings that survived would overstate how
 much confidence the survivors deserve.
