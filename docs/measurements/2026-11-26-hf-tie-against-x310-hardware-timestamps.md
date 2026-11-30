@@ -1,7 +1,7 @@
-# The HF-retune tie against the X310's hardware timestamps: no whole-cell slip (2026-11-25 onward; a night and a day so far)
+# The HF-retune tie against the X310's hardware timestamps: no whole-cell slip in 1,043 and 818 ties over 110 hours (2026-11-25 to 11-30)
 
 **Caleb, 2026-11-26; extended 2026-11-27.** Registered before any capture; scored as registered. Status: **[M] measured,
-one station; a pass with stated limits.** Night 1 and day 1 are below; pooled, 377 and 308 ties with none slipped.
+one station; a pass with stated limits. FINAL: no slip in 1,043 and 818 ties (FoB0, FoB1) over 110 hours.**
 
 ## The question
 
@@ -131,12 +131,40 @@ at 17:05:36Z 11-26 and 3.1 s at 11:00:33Z 11-27), each detected by `contobs` and
 first reported drops in this test. Decided and filed before scoring (`day1/NOTE_before_scoring_day1.md`): nothing is
 compared across them, because a block's anchor is arbitrary by cells and by field periods.
 
-### Pooled so far (ungated, corrected scorer)
+### Days 2 to 4: scored as registered (`score_tie_v4.py`, fixed before their data were read)
 
-| site | night 1 | day 1 | pooled N | slipped | bound, about 3/N |
-|---|---|---|---|---|---|
-| FoB0, MadHat `rtl-BBG2` | 172 | 205 | **377** | 0 | 0.8 % per tie |
-| FoB1, NewHat `rtl-BBG0` | 136 | 172 | **308** | 0 | 1.0 % per tie |
+Each day: T3 first (two cells injected into one tie of that day's MadHat rows, found as one event of +2), then the four
+scorings. T2: all remainders within 1 µs in every one.
+
+| day (12:00Z to 12:00Z) | X310 blocks, captures (clean) | FoB0 gated / ungated N | FoB1 gated / ungated N | T1 |
+|---|---|---|---|---|
+| 2: 11-27 to 11-28 | 23; 2,438 (2,360) | 203 / **214** | 147 / **165** | no whole-cell slip |
+| 3: 11-28 to 11-29 | 24; 2,544 (2,492) | 219 / **231** | 172 / **191** | no whole-cell slip |
+| 4: 11-29 to 11:27Z 11-30 | 23; 2,438 (2,423) | 218 / **221** | 146 / **154** | no whole-cell slip |
+
+Conditions during the extension, each recorded in `NOTE_extension_conditions.md` before the affected data were read, and
+none used to leave an hour out: Survey's and Hardy's RSPduo captures on the Hi-Z port (the RSPduo shares MadHat's
+resistive network) on three nights; a ferrite rod and a radiating PPS wire at the bench; TimeHat's forgotten SDP0 switched
+off; antenna moves at TimeHat and on the X310's BasicRX; and **the X310's own time stepping by whole reference cycles**
+(+300 ns from 00:53Z 11-28 and −900 ns from 17:10:30Z 11-28, the second as Bob tightened a loose reference connector at
+the X310). The captures flagged by the capture script's PPS-latch rule after each step (67 and 35) were left out, as
+decided before reading; the 16:34Z block's later captures show nothing over T2's limit. **A third reported USB sample
+drop on NewHat** early on 11-30 (the lead, from the replay log), detected by `contobs` and breaking the chain as designed.
+The runner was stopped after the block starting 10:34Z 11-30 (announced the day before).
+
+### Final, pooled (a night and four days, 15:58Z 11-25 to 11:27Z 11-30)
+
+| site | night 1 | day 1 | day 2 | day 3 | day 4 | pooled N | hours | slipped | bound, about 3/N |
+|---|---|---|---|---|---|---|---|---|---|
+| FoB0, MadHat `rtl-BBG2`, ungated | 172 | 205 | 214 | 231 | 221 | **1,043** | 110 | 0 | 0.29 % per tie |
+| FoB1, NewHat `rtl-BBG0`, ungated | 136 | 172 | 165 | 191 | 154 | **818** | 110 | 0 | 0.37 % per tie |
+| FoB0, gated | 165 | 196 | 203 | 219 | 218 | 1,001 | | 0 | |
+| FoB1, gated | 108 | 160 | 147 | 172 | 146 | 733 | | 0 | |
+
+The ties were not that many in a row: chains broke dozens of times each day ("end priors differ", segment rolls, three
+sample drops on NewHat), and nothing is scored across a break. Counting check at a day boundary: days 1 and 2 scored as
+one run give 420 for FoB0 against 205 + 214 = 419, so no tie is counted twice. T3's injection was made in MadHat's rows
+only, on night 1 and on each day.
 
 Lesson, the second of its kind on this page: *fold absolute time, never a counter whose origin can move*; and a scorer's
 selftest that never crosses the boundary cannot find it.
@@ -151,5 +179,5 @@ edd4c98b9d3f60b5 · `SCORE_gated_NewHat.txt` 1fec30e32b18404d · `SCORE_ungated_
 `SCORE_ungated_NewHat.txt` f75eb61bbdd7dc77 · `EXTENSION_1` 0f0e2add0c2a8674 and its addendum 3ebf9a7a413e4e25.
 Inputs: X310 rows `/exp/survey/fieldsync_x310_rows_rf33.jsonl` ea2740e6b2a8295a; `gated/MadHat-pn511c-obs-v2.csv`
 36856dbdf76df70b; `gated/NewHat-pn511c-obs-v2.csv` cdd698bbf712368d; `ungated/ungated-MadHat.csv` faaca8b36022776e;
-`ungated/ungated-NewHat.csv` 649bf9f683d57c64 (the lead's `run_replay.py` 2bf32f4fb4833767). Day 1 (`day1/`): `DEVIATION_2` 7f921b96a71c07a6 · `score_tie_v4.py` d3a4f132174f4c4c · X310 rows `x310_rows_day1.jsonl` 4a2a9d095203030e · gated 0418d697496db548, 4e897f7f9d22406a · ungated 6dd52aacf98e260a, 5a44b090930aff96 · v3 outputs in `SHA256SUMS_v3_outputs.txt` · v4 outputs a38958281235167f, 90a912a952399c13, a5f681dda717a662, 3cea54cda063fcaa. Raw X310 captures:
+`ungated/ungated-NewHat.csv` 649bf9f683d57c64 (the lead's `run_replay.py` 2bf32f4fb4833767). Days 2 to 4 (`day2/` to `day4/`): X310 rows d31c7f99c497f133, eb8628e57a5893d4, 3cbbffe388cb5d10; gated and ungated inputs and the SCORE files' hashes are in the lead's delivery messages and `SHA256` listings beside the files. Day 1 (`day1/`): `DEVIATION_2` 7f921b96a71c07a6 · `score_tie_v4.py` d3a4f132174f4c4c · X310 rows `x310_rows_day1.jsonl` 4a2a9d095203030e · gated 0418d697496db548, 4e897f7f9d22406a · ungated 6dd52aacf98e260a, 5a44b090930aff96 · v3 outputs in `SHA256SUMS_v3_outputs.txt` · v4 outputs a38958281235167f, 90a912a952399c13, a5f681dda717a662, 3cea54cda063fcaa. Raw X310 captures:
 `/exp/survey/fieldsync_x310/`. The score files hold FoB1 block references; no path value is quoted on this page.

@@ -8,12 +8,11 @@ the old one. Outputs of the scorers and the raw captures are not here (available
 |---|---|---|
 | `2026-11-22-x310-direct-feed/` | `../measurements/2026-11-22-watermark-against-x310-hardware-timestamps-direct-feed.md` | watermark against the X310's hardware timestamps, fed directly (P1 to P6) |
 | `2026-11-19-wwv/` | `../measurements/2026-11-19-wwv-identified-and-its-carrier-on-the-combs-scale.md`, `../measurements/2026-11-20-wwv-second-day-with-a-dongle-beside-the-rspduo.md` | WWV's identity by its tones, its carrier series, the midday prediction, the second day's three predictions |
-| `2026-11-25-tie-test/` | `../measurements/2026-11-26-hf-tie-against-x310-hardware-timestamps.md` | the HF-retune tie against hardware timestamps, its amendments, extension and scorers (the extension's conditions file is added when the extension ends) |
+| `2026-11-25-tie-test/` | `../measurements/2026-11-26-hf-tie-against-x310-hardware-timestamps.md` | the HF-retune tie against hardware timestamps, its amendments, extension and scorers (with the extension's conditions file) |
 
-**Not yet here, and not an omission:** the tie test's `NOTE_extension_conditions.md` (the running record of bench
-conditions during its extension) follows when the extension ends on 2026-11-30. The tie test's X310 series was reduced by
-Survey's `fs_reduce.py` (sha256 1185c3b0ab44ec11...), which with her field-sync registration belongs to the survey's
-registrations and is to be placed beside these by her; until then it is available from the author.
+The tie test's X310 series was reduced by Survey's `fs_reduce.py` (sha256 1185c3b0ab44ec11...), which is in
+`2026-11-25-fieldsync-x310/` beside these with her field-sync registration. The tie test's running record of bench
+conditions during its extension, `NOTE_extension_conditions.md`, was added when the extension ended (2026-11-30).
 
 ## sha256 of every file
 
@@ -69,4 +68,5 @@ e21e0708340ec8e35bab2731ad9d35a2d1bd5ad49bf637057f18fef3a1f761e7  2026-11-25-tie
 0b1b4277c85c3e44e8a799cdd9736450d40ddc4953ac7c639e9735192516c0e0  2026-11-25-tie-test/score_tie_v2.py
 ac1230d4eef4f68b2ca6bcdb5a0c09076bce21b875d7f43c4d03fd79d9e84516  2026-11-25-tie-test/score_tie_v3.py
 d3a4f132174f4c4cdb464624db6f3ca4da85e9abc36e24b5869b74d0ba42a7e0  2026-11-25-tie-test/score_tie_v4.py
+dcfc78a19ae3305de956ae707bdcbda743df8e56362076eb54ccef863110e82d  2026-11-25-tie-test/NOTE_extension_conditions.md
 ```
