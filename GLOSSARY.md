@@ -428,6 +428,16 @@ anything before 2026-09-22 is NewHat, and between 09-22 and 09-27 is MadHat.
   "WWV 10 MHz" received at FoB0 in September was an unmodulated LAB carrier, not WWV** — so no FoB0 result has WWV as its
   truth unless WWV's ticks or tones are shown in kept raw for that capture. No WWV frequency is safe by arithmetic (all are
   multiples of 2.5 MHz, as lab reference outputs and their harmonics are): check what the lab emits there with the antenna off. CLAUDE.md, *use an off-air carrier as EXTERNAL TRUTH*.
+  **Time-signal station** (the term, Bob, 2026-11-29): a station whose purpose is to distribute time: WWV, WWVB and
+  their peers. Say "time-signal station", never "national station" or "broadcast time station". It is the contrast to a
+  SoOP time code, below.
+- **SoOP time code** (Bob, 2026-11-29; replaces "broadcast time code" and "metro station time code") — a time-of-day
+  statement carried by a signal of opportunity that was never intended as a time reference: FM RDS clock time, ATSC 1.0
+  PSIP system time, the ATSC 3.0 emission-time field. ⚠ **A code is not a mark.** A *code* labels which second it is
+  (and may be wrong by seconds or hours while the signal's timing is excellent); a *mark* (the field sync, a pilot cycle,
+  a seconds tick) has resolution and no label. One signal can carry both, on different footings: ATSC 3.0's time field is
+  a code that is 11.9 s off, stamped on a frame mark good to nanoseconds. Keep the two apart in every claim: "the time
+  code is wrong" says nothing about the mark, and "the mark is good to 13 ns" says nothing about what time it is.
 - **EO 13905** — the 2020 US Executive Order on responsible PNT use (policy driver).
 - **Time-source tiers — the four clock classes** — DECIDED (Bob, 2026-09-24; defined in the charter 2026-09-28): use the
   **PTP `clockClass` tiers**, not stratum. Stratum numbers a hierarchy in which accuracy is *necessarily lost* moving down the
@@ -494,7 +504,7 @@ Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the 
     timing ~1.17 ppm slow while its pilot within ~70 ppb of nominal"*. That is WRONG. ch22's pilot is itself −1161 ppb
     (X310, `2026-10-29-x310-gnss-referenced-atsc-pilot-offsets.md`); the "~70 ppb" took the pilot as near nominal. **Measured
     instead: pilot and field clock share ONE reference on every station tested**, agreeing to ≤ 2 ppb on the three GPS-referenced
-    stations ch19/24/33 (`docs/papers/survey/claim-register.md`; `2026-10-06-fob0-fob1-pn511-common-view-overnight.md`). The discipline stands; for those stations it is now
+    stations ch19/24/33 (the survey paper's claim register; `2026-10-06-fob0-fob1-pn511-common-view-overnight.md`). The discipline stands; for those stations it is now
     measured rather than assumed. **Since 2026-11-04 ch22's pilot sits at −304.9 ppb**: it stepped +857.5 ppb between 10-31 and 11-04,
     from −1.13 to −1.16 ppm (drifting slowly) through September and October (−1134 ppb on 09-01, −1149 on 09-26, −1161 on 10-29/31).
     Its PN511 field rate stepped with it (+859 ppb; X310, 0.1 s slices: tracking MEASURED, per-cell agreement at 10 ppb not met).
@@ -512,6 +522,13 @@ Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the 
   not the floor: it carries the SigClock's wander (NewHat ch19: 1.2 µs at 8.5 h single-site, 10–20 ns in common view). MEASURED
   2026-10-11, pn511 ch19/24/33, 30 s cadence: 15–17 ns from 4 to 16 min, 18 ns at 2 min (⚠ corrected 2026-11-13, Survey: this said "from 2 to 16 min"; the table's 120 s point is 18 ns, re-run reproduced). The **knee** is the oscillator σ_y below which more
   stability buys nothing because the floor dominates: ≈ 1e-10 at 30 s cadence. `docs/design/oscillator-need-and-the-soop-floor.md`.
+- **Ambiguity resolution chain** — DECIDED (Bob, 2026-11-17; was "ambiguity chain"): the survey paper's term for
+  observables ordered coarse to fine, each resolving the next one's integer, starting from a **UTC anchor**. A **link** is one
+  observable drawn from its half-cell to its resolution; two links **join** when the coarser one's resolution is finer than
+  the next one's half-cell (with a 3× allowance); the chain is **unbroken** when every link from the anchor joins. We resolve
+  ambiguities, we do not chain them, hence the name: it is the AR of PPP-AR in steps, as GNSS does wide-lane then narrow-lane
+  (Melbourne–Wübbena), but across different signals. Pages written before this date say "ambiguity chain"; same thing.
+  the survey paper, section 6.
 - **Stable-enough vs strong-enough** — the ledger's founding distinction. A signal's *level*
   and its *timing usability* are independent axes and can move in opposite directions:
   measured across one sunset, the AM band gained **2.4 dB of median SNR while losing 38 % of

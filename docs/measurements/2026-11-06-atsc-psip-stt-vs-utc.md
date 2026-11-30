@@ -83,5 +83,82 @@ capture, so it cannot come from our clock.
 
 ## Records
 
-Registration, decoder copy, per-channel output and summary: `NOTES/psip-stt-20261106/` (registration sha256 cf9c7fe6…,
+Registration, decoder copy, per-channel output and summary: `docs/registrations/2026-11-06-psip-stt/` (registration sha256 cf9c7fe6…,
 registered 00:50:43Z). Raw IQ: ~/survey_x310/x310stt_20261106_0047/ on gt, sha256-verified against MadHat.
+
+
+## Second epoch, 2026-11-25: again one station of nine within specification, and not the same one
+
+**MEASURED** 2026-11-25 15:54–15:57Z (09:54 CST), nineteen days after the first, on the same receiver, antenna feed
+(DB8e, both halves combined, Channel Master splitter port 1), gain and rate; captured by the lead. Same rule and decoder
+(hashes verified identical), with the comparison registered before any channel was decoded
+(`docs/registrations/2026-11-25-psip-second-epoch/`). RF 22 and 23 overflowed in the first pass and were retaken clean a minute later with their
+own time set. Asked for after review of the survey paper.
+
+| | 11-06 | 11-25 |
+|---|---|---|
+| stations decoded | 9 (RF 19, 21, 22, 24, 25, 26, 27, 35, 36) | 9 (RF 19, 21, 22, 23, 24, 25, 27, 32, 33) |
+| within ±1 s | 1 (RF 35) | 1 (RF 24) |
+| lag of the others | 1.7–2.4 s; two at 18.4–19.0 s; one sends no STT | 1.0–4.2 s; one at 18.9 s |
+| leap-second count | 18 on all | 18 on eight; **17 on RF 23** |
+
+The six stations decoded on both dates (e = stated UTC minus arrival, range over the tables received):
+
+| RF | 11-06 | 11-25 | class |
+|---|---|---|---|
+| 19 | −2.37 to −2.36 s | −2.45 to −2.44 s | out, out |
+| 21 | −1.78 to −1.77 | −1.23 to −1.22 | out, out |
+| 22 | −1.80 to −1.79 | −2.58 to −2.57 | out, out |
+| 24 | −1.73 to −1.72 | −0.75 to −0.74 | out, **within** |
+| 25 | −2.23 to −1.43 | −2.08 to −1.68 | out, out |
+| 27 | −18.36 | −18.87 to −18.86 | out, out |
+
+- **Five of six are persistent** by the comparison fixed in advance; RF 24 moved by a second and into specification.
+  No change exceeds the one-second allowance the rule gives a whole-second field.
+- **Every error on both dates is a lag.** No station stated a time ahead of UTC.
+- **Twelve stations over the two dates,** because which stations decode at this site changes from day to day: RF 26, 35
+  and 36 decoded on 11-06 and not on 11-25, RF 23, 32 and 33 the reverse, at similar received levels. That is our
+  reception, not the stations.
+- **New:** RF 23's leap-second count is 17 where the current value is 18; with it, its stated UTC is 1.0 s behind arrival.
+  RF 32 lags 4.2 s.
+- **Bounds:** two passes of 2 s per station; UHF only; one site.
+
+
+## A day of hourly passes, 2026-11-26/27: one station of eleven inside ±1 s all day; two clocks seen drifting; and a correction to the two-date reading
+
+**MEASURED** 24 passes from 12:29:45Z 11-26 to 11:29:45Z 11-27, the same receiver, feed, gain and decoder, twelve
+stations per pass, each pass with its own time set from the PPS (the lead ran them). Registered the day before
+(`docs/registrations/2026-11-26-psip-hourly-track/`). Asked for by Bob, to see whether the errors drift, step or hold, and whether it is us.
+
+**⚠ Correction to the two sections above.** `system_time` is a whole second, and most stations send the table at an
+interval that is not one second: 990 ms (RF 19, 21, 22, 24, 33), 995 ms (RF 27), 800 ms (RF 25, 35), 313 ms (RF 26). So
+the stated second and the arrival slide against each other, and the error runs through a sawtooth one second deep. A
+2 s look samples that sawtooth at one phase. "One station within ±1 s on each date, not the same one" and "RF 24 moved
+by a second and into specification" were that sampling, not a change at the station. They are withdrawn. The range
+over a day is the honest figure:
+
+| RF | error over the day (stated UTC minus arrival) | table interval | inside ±1 s |
+|---|---|---|---|
+| 23 | −0.27 to −0.65 s | 1,000 ms | **all 24 passes** (leap count 17, not 18) |
+| 35 | −0.40 to −1.33 s | 800 ms | some passes (14 decoded) |
+| 24 | −0.50 to −2.24 s | 990 ms | some |
+| 21 | −1.25 to −2.50 s | 990 ms | none |
+| 22 | −1.15 to −2.67 s | 990 ms | none |
+| 19 | −1.05 to −2.91 s | 990 ms | none |
+| 25 | −1.37 to −2.29 s | 800 ms | none |
+| 33 | −1.97 to −3.60 s | 990 ms | none |
+| 32 | −4.59 to −6.28 s | 1,000 ms | none |
+| 27 | −18.06 to −18.90 s | 995 ms | none |
+| 26 | −18.24 to −19.75 s | 313 ms | none |
+| 36 | no table decoded | — | — |
+
+- **One station of eleven stayed inside the specification all day.** Every error on every pass is a lag.
+- **Two stations send the table exactly once a second, and their clocks show directly.** RF 32's error rises in a
+  straight line, **+10.8 ppm** (0.93 s a day), and was put back by **1.70 s** between the 09:29Z and 10:29Z passes.
+  RF 23's falls at **−3.9 ppm** (0.34 s a day) with no step. These are free-running clocks, one of them reset.
+- **It is not us.** RF 32's readings sit on their line to 2.5 ms rms across 21 passes, each with a fresh time set: that
+  bounds our own pass-to-pass timing. No pass shows the same whole-second shift on all stations.
+- **Deviation:** the registered rule called any persisting change over 0.2 s between passes a step; for the nine
+  stations with a sliding table it reports the sawtooth as steps. Its output is kept
+  (`RESULT-as-registered.txt`) and not used; the table above replaces it.
+- **Bounds:** one day, one site; UHF only; an independent decoder has not been run on PSIP (it has on RDS).
