@@ -123,7 +123,7 @@ of +215 ns) and **−900 ns** from 17:10:30Z 11-28; 2,136 in 21 blocks afterward
 ends of the PPS and 10 MHz connections between the distribution amp and the X310 ... The X310 was loose." MadHat's SDP2
 record of the reference's PPS was steady through both. So the steps are whole cycles, each held until the next time
 set, and seen only when that connection was disturbed: 76 h loose and untouched gave none. For 11-16 that makes **a loose
-reference connection at the receiver** the likely trigger: consistent, not proven for that day. Tight since 17:11Z 11-28.
+reference connection at the receiver** the likely trigger: consistent, not proven for that day. Tight since 17:11Z 11-28. *(Counts replaced later on 11-30 by the lead's final scan of all 93 hourly blocks, 9,858 captures: the 51 blocks starting before 17:34Z 11-28, 5,406 captures, hold the two events and no other (69 captures off zero in block 20261128T003400Z; 34 at −900 ns in block 20261128T163400Z); the 42 blocks from 17:34Z 11-28 to 10:34Z 11-30, 4,452 captures, hold NONE. The "5,373 in 50" and "2,136 in 21" above were the scan of 11-29 with a slightly different split of blocks.)*
 
 **What it means.** This X310, on the GNSSDO+ through the distribution amplifier, was 100 ns wrong for four minutes with
 every indicator we read (`ref_locked`, the capture's start time, lost samples) normal. The trigger is unknown and may
