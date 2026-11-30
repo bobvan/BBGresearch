@@ -119,9 +119,9 @@ the loop was not observed, and the trigger is not known.
 more, and the second time the cause was in Bob's hand. The lead scanned every X310 capture since 11-25 for the PPS latch
 leaving zero: 7,201 captures in a 20 h run with the time set once: none; 5,373 in 50 hourly blocks: two events, both
 whole cycles and both persisting to the block's end: **+300 ns** from 00:53:30Z 11-28 (after one transitional reading
-of +215 ns) and **−900 ns** from 17:10:30Z 11-28; 2,136 in 21 blocks afterwards: none. At 17:11Z Bob had "torqued both
+of +215 ns) and **−900 ns** from 17:10:30Z 11-28; 2,136 in 21 blocks afterwards, as of the scan of 11-29: none. At 17:11Z Bob had "torqued both
 ends of the PPS and 10 MHz connections between the distribution amp and the X310 ... The X310 was loose." MadHat's SDP2
-record of the reference's PPS was steady through both. So the steps are whole cycles, one-way, held until the next time
+record of the reference's PPS was steady through both. So the steps are whole cycles, each held until the next time
 set, and seen only when that connection was disturbed: 76 h loose and untouched gave none. For 11-16 that makes **a loose
 reference connection at the receiver** the likely trigger: consistent, not proven for that day. Tight since 17:11Z 11-28.
 
