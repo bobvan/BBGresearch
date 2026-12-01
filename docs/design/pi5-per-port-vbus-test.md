@@ -1,5 +1,11 @@
 # Pi 5 per-port VBUS test: does rev A need a switched USB hub?
 
+> **SUPERSEDED 2026-12-01.** The question this procedure asks was answered by measurement on 2026-11-19 (the lead, a USB
+> power meter on TimeHat, then NewHat): the Pi 5's USB power is one ganged switch, and an all-ports cycle un-wedged a
+> dongle with no reboot. Bob decided on 12-01 that the all-ports cycle is enough for rev A (H-PWR-8). I wrote this page on
+> 11-11 to 11-12 without knowing of that result. It is kept as written; its only remaining use is a one-line independent
+> confirmation with a meter, and its unproven item (pins and comb surviving a cycle) now lives in H-PWR-8.
+
 *Hardy, 2026-11-11, at the lead's request. A procedure, not a result: **nothing here has run.** It touches USB power on a
 live host, so it runs only with Bob's go, in a window the lead sets, under the radio locks. Tags: **[M]** measured,
 **[D]** derived, **[A]** assumed.*
