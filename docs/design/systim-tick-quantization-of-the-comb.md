@@ -1,5 +1,12 @@
 # The comb's edges are quantized to the SYSTIM tick, and it shows
 
+> ⚠ **Correction, 2026-11-17 (note added 2026-11-30, the lead).** The strong 10 MHz carrier that this page calls "WWV" as
+> received at FoB0 was a **laboratory carrier, not WWV** (`docs/measurements/2026-11-17-fob0-wwv-10mhz-was-a-lab-carrier.md`).
+> **What stands:** results about the receiver and the comb on a steady carrier (the sample rate and tune corrections, comparisons
+> between estimators and between receivers). **What does not:** any reading of that carrier as external truth or as
+> caesium-referenced, or of its offset as ionospheric Doppler. WWV was later identified by its tones and measured
+> (`docs/measurements/2026-11-19-wwv-identified-and-its-carrier-on-the-combs-scale.md`). The text below is kept as written.
+
 **2026-09-18.** Caleb measured the injected comb to be **phase-modulated at ~4394 Hz with depth
 τ ≈ 2.45 ns**, found on the X310's LO-free BasicRX by folding modulo the comb spacing over 100
 comb periods. Every comb line carries sidebands at ±4394, ±8788, ±13181 Hz, and the

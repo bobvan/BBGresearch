@@ -1,5 +1,12 @@
 # A PTTI proposal on comb+PPS calibration of SDRs — reassessed
 
+> ⚠ **Correction, 2026-11-17 (note added 2026-11-30, the lead).** The strong 10 MHz carrier that this page calls "WWV" as
+> received at FoB0 was a **laboratory carrier, not WWV** (`docs/measurements/2026-11-17-fob0-wwv-10mhz-was-a-lab-carrier.md`).
+> **What stands:** results about the receiver and the comb on a steady carrier (the sample rate and tune corrections, comparisons
+> between estimators and between receivers). **What does not:** any reading of that carrier as external truth or as
+> caesium-referenced, or of its offset as ionospheric Doppler. WWV was later identified by its tones and measured
+> (`docs/measurements/2026-11-19-wwv-identified-and-its-carrier-on-the-combs-scale.md`). The text below is kept as written.
+
 *2026-09-12. Supersedes the per-topic verdicts in `ptti-ion-venue-fit.md`, which remain
 correct on venue fit; what has changed is our own readiness, and the framing.*
 

@@ -1,5 +1,12 @@
 # The comb frequency must not divide the receiver's ADC rate
 
+> ⚠ **Correction, 2026-11-17 (note added 2026-11-30, the lead).** The strong 10 MHz carrier that this page calls "WWV" as
+> received at FoB0 was a **laboratory carrier, not WWV** (`docs/measurements/2026-11-17-fob0-wwv-10mhz-was-a-lab-carrier.md`).
+> **What stands:** results about the receiver and the comb on a steady carrier (the sample rate and tune corrections, comparisons
+> between estimators and between receivers). **What does not:** any reading of that carrier as external truth or as
+> caesium-referenced, or of its offset as ionospheric Doppler. WWV was later identified by its tones and measured
+> (`docs/measurements/2026-11-19-wwv-identified-and-its-carrier-on-the-combs-scale.md`). The text below is kept as written.
+
 **Date:** 2026-09-21 · **Confidence:** derived, with one measured corroboration; the
 discriminating experiment is not yet run. · Credit: Survey proposed the fold mechanism
 after observing parity structure; the arithmetic and the constraint below are the

@@ -6,7 +6,7 @@ versions aaec6d6 and a473fd0). Saved outputs: gt `~/bbg-archive/calibration-pape
 No raw capture was kept: the tool had no raw-save switch that night.
 
 This page records what was measured and what was withdrawn. It does **not** establish a cause. The follow-up session
-(plan: `docs/papers/calibration/bench-plan-x310-weekend.md`, Session A2) is designed to.
+(plan: the calibration paper's bench plan for that weekend, Session A2; kept with the paper, not in this repository) is designed to.
 
 > ⚠ **Added 2026-11-22 (the lead; found by Caleb at Bob's prompting): every WBX tune on this page is BELOW or AT the edge
 > of the board's published range.** The UHD manual gives the WBX series as "Frequency Range: 50 MHz to 2.2 GHz"

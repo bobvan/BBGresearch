@@ -3,7 +3,7 @@
 **MEASURED** 2026-11-16 03:57–04:32Z, FoB0, MadHat. Caleb ran it (the lead handed over usrp, rspduo and comb for it and
 reviewed the tool); Bob wired it and was asleep during the run. Tool `tools/wmcap.py` at 747ae03 (branch `feature/wmcap`;
 wmcap.py sha256 594cd34b…), analysis `tools/wmcap_reduce.py` at c0c9649. This is session C of
-`docs/papers/calibration/bench-plan-x310-weekend.md`, run without a dongle (MadHat's USB ports were full).
+the calibration paper's bench plan for that weekend (kept with the paper, not in this repository), run without a dongle (MadHat's USB ports were full).
 
 ## Why
 

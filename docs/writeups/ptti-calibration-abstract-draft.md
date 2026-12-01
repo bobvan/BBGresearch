@@ -7,6 +7,13 @@
 
 # PTTI abstract — draft 4 (2026-09-24)
 
+> ⚠ **Correction, 2026-11-17 (note added 2026-11-30, the lead).** The strong 10 MHz carrier that this page calls "WWV" as
+> received at FoB0 was a **laboratory carrier, not WWV** (`docs/measurements/2026-11-17-fob0-wwv-10mhz-was-a-lab-carrier.md`).
+> **What stands:** results about the receiver and the comb on a steady carrier (the sample rate and tune corrections, comparisons
+> between estimators and between receivers). **What does not:** any reading of that carrier as external truth or as
+> caesium-referenced, or of its offset as ionospheric Doppler. WWV was later identified by its tones and measured
+> (`docs/measurements/2026-11-19-wwv-identified-and-its-carrier-on-the-combs-scale.md`). The text below is kept as written.
+
 > **Draft 6 (2026-09-30) is current: `review-copies/ptti-calibration-abstract-draft6-plaintext.txt`** — draft 5 plus Bob's 09-30 decisions (A and B applied; C, D as one sentence each; E–H as two estimator-discipline sentences; two narrative sentences rewritten as statements; the tick sentence upgraded to a demonstration; four receivers of three architectures with a note that more are expected). Prep and rationale: `ptti-calibration-abstract-prep-2026-09-30.md`.
 
 > **Draft 5 (2026-09-28) is the plain-text, five-section version at `review-copies/ptti-calibration-abstract-draft5-plaintext.txt`** — draft 4's content re-sectioned Objectives / Methodology / Results / Conclusions / Significance, with Caleb's addition C2 (the sampling-clock beat) applied in Results. Options A and B remain unapplied, Bob's call.

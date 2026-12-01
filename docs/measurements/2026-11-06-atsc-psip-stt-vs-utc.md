@@ -5,7 +5,7 @@ any channel was decoded.
 
 ## Why
 
-ATSC 1.0 carries the time of day in the PSIP System Time Table (STT, A/65). It is one of the broadcast time codes a survey
+ATSC 1.0 carries the time of day in the PSIP System Time Table (STT, A/65). It is one of the SoOP time codes a survey
 of signals of opportunity should measure rather than assume, alongside FM RDS clock time
 (`docs/reference/broadcast-time-codes-as-anchors.md`). A/65 defines `system_time` as a count of GPS seconds since
 1980-01-06T00:00:00Z, and `GPS_UTC_offset` as the leap seconds between GPS time and UTC. The time is to be "accurate and

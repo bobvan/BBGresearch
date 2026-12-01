@@ -1,5 +1,12 @@
 # Prep for the calibration-abstract rewrite — 2026-09-30
 
+> ⚠ **Correction, 2026-11-17 (note added 2026-11-30, the lead).** The strong 10 MHz carrier that this page calls "WWV" as
+> received at FoB0 was a **laboratory carrier, not WWV** (`docs/measurements/2026-11-17-fob0-wwv-10mhz-was-a-lab-carrier.md`).
+> **What stands:** results about the receiver and the comb on a steady carrier (the sample rate and tune corrections, comparisons
+> between estimators and between receivers). **What does not:** any reading of that carrier as external truth or as
+> caesium-referenced, or of its offset as ionospheric Doppler. WWV was later identified by its tones and measured
+> (`docs/measurements/2026-11-19-wwv-identified-and-its-carrier-on-the-combs-scale.md`). The text below is kept as written.
+
 **Two tasks Bob set on the evening of 09-29, for the session on 09-30.** (1) Review what changed
 between the survey abstract Bob started with and where it ended, and name the change in tone.
 (2) Inventory the calibration work for content the calibration abstract has left out, on the
@@ -9,7 +16,7 @@ applied to any draft.
 
 Endpoints reviewed: survey `2964dce` (2,449 words, 09-28) → `344d429` (1,725 words, Bob's
 09-29 pass). Calibration: draft 5 plain text (1,017 words). Inventory source: the claim
-register (`docs/papers/calibration/claim-register.md`), the paper outline, and the measurement
+register (kept with the paper, not in this repository), the paper outline, and the measurement
 index — not memory.
 
 ---
