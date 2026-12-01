@@ -529,7 +529,7 @@ Therefore:
 - The **scaffolding stays out of the repo** (`tmux-up`,
   `NOTES/`) via `.git/info/exclude` — it's agent/host-specific, not project content. Commit
   only the real research artifacts (`README.md`, analyses, figures, bibliographies).
-- Commit trailer: `Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>`.
+- Commit trailer: a `Co-Authored-By: Claude <model> <noreply@anthropic.com>` line naming the model that wrote the commit, and **no `Claude-Session:` line** (Bob, 2026-11-28: session links stay out of the public repository; the pre-push hook refuses them).
 
 ## Conventions inherited from the fleet
 - **Non-textual outputs** (`.pdf`, `.docx`, plots) land on a headless LXC — pull them to
