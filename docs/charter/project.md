@@ -18,12 +18,30 @@ Our approach of using SoOP contrasts with that of BPS in that BPS requires expen
 
 A network of BBG clocks may have some independence from GNSS when it has access to other time references (e.g. LF or HF time stations or NTP over NTS). However, none of these sources can match the precision of GNSS that is required by many applications, so we are careful not to frame BBG as independent of GNSS. And we note that even BPS stations with cesium references have no independence from GNSS unless they have some other traceable path to an NMI.
 
+**Trust**. A clock that takes its time from one source has to believe that source. A BBG clock does not. It checks every
+time and frequency reference it has against the others, and against its own running clock, and it keeps a reference
+only while they agree.
+
+At startup a BBG clock takes the time of day from the Internet using Network Time Security (NTS), which proves the
+answer came from the server it asked and was not altered on the way.
+It forms a consensus from a configurable list of NTS servers, then compares that with GNSS, with what other
+BBG clocks report, and with broadcast time signals where it can receive them. There is a window at startup when a clock
+has little history of its own and must accept what its references tell it. We acknowledge that window and work to keep
+it short.
+
+After startup the clock has something a spoofer cannot easily fake: its own recent past, and an ensemble of broadcast
+transmitters whose clocks are independent of one another. A reference that suddenly disagrees with the clock's own
+stability, or with the ensemble, is treated as suspect and set aside, whether it is a broadcast signal or GNSS itself.
+
+So our aim is more than backing GNSS with broadcast signals. It is to deliver a realization of UTC that is more
+trustworthy than GNSS alone, because it does not depend on any single source being honest.
+
 ## Constraints
 
 Our research is constrained by several factors:
 
 * The work is self funded
-* Our survey is limited to the Chicago metro area where Bob lives
+* Our survey is limited to the Chicago metro area where Bob lives, and London where he visits
 * Clocks will be hosted by “Friends of Bob”
 * All work must be open source
 * Any hardware designs must work worldwide, though signal ledgers will differ by metro and region
