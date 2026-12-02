@@ -314,13 +314,14 @@ and so the cable; and whether a second output is free for a 6.4 kHz LF comb, whi
   off the network.
 - **Two external PPS connectors.** Whether they are two independently configurable outputs or one signal fanned out is
   **unknown** until a read-only look, on Bob's go. No other connector can be given a signal by configuration.
-- **So the count of independent periodic outputs is one or two, not three.** A 6.4 kHz LF comb beside a 32 kHz comb and
+- ~~**So the count of independent periodic outputs is one or two, not three.**~~ *Corrected the same day (PePPAR-Fix, through the lead):* **at most two, possibly none**, from their records; it cannot be given as a number until their read-only look, which will also read each usable output's configured signal standard and nominal level. A 6.4 kHz LF comb beside a 32 kHz comb and
   a PPS is **not available from this board as it stands**.
 - **Signal standard and level into 50 Ω: not recorded.** They are a bench measurement, below.
 - **Frequency:** exactly 32,000 Hz and 1 Hz from one stage by integer division, edges on a grid, 50 % duty achievable in
   principle. The configuration may not persist across a power cycle, so the test is one session.
 
 **Consequence for London [D].** The watermark needs a comb **and** a PPS at once.
+- **If no output is usable:** the board cannot supply the watermark at all, and the question is closed for this board.
 - **If the two connectors are independent:** one carries 32 kHz and the other the PPS, the injector's two inputs are
   fed as today, and the rod's two turns take the PPS through the tap resistor described above. Usable, with no LF comb.
 - **If they are one signal:** the board gives a comb or a PPS, not both. It is then **not usable for the London node as
@@ -345,3 +346,10 @@ the table row from the readings.
    DC and a 3.3 V edge.
 
 Record the scope's bandwidth beside the rise time: a slow scope reports its own rise time.
+
+⚠ **Size nothing from the data sheet's unloaded figures (PePPAR-Fix's warning, 2026-12-02).** The 1.2 to 3.3 V LVCMOS
+levels are logic levels into a light load, not a 50 Ω source. Into 50 Ω, expect about half the unloaded swing if the
+board has a series resistor sized for a line, and a hard-loaded, degraded edge if it has none. So the table above gives
+each standard's level **relative to the i210's pin in the same circumstances**, which the i210's own unmeasured output
+impedance already blurs by several dB; the pad for arm B is set from the loaded reading in step 2, never from the
+table. The connector type is not in anyone's records either: it is read off the box.
