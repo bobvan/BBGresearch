@@ -535,3 +535,13 @@ series ends 15:00Z 11-30):
 
 **Not solved here:** eLoran cycle identification itself (`docs/reference/eloran-signal-spec.md`), and the receiver's
 sample rate and bandwidth choice for it on the RSPduo.
+
+*Results, 2026-12-02 (the pre-trip session on MadHat):* checks 1 and 4 above are done on a tuned rod, checks 2 and 3 are
+not. The PPS through two turns needs **50 dB of pad** to keep the RSPduo linear, and one edge then times to about
+300 ns ([2026-12-02-pps-into-a-rod-by-two-turns.md](../measurements/2026-12-02-pps-into-a-rod-by-two-turns.md)). The
+USB ladder **enters through the RSPduo, not the rod**, so moving the rod will not remove it, and no cable of eight
+did; plan on software notches, and take a short cable in the rooftop enclosure without expecting it to help
+([2026-12-02-usb-ladder-enters-through-the-rspduo.md](../measurements/2026-12-02-usb-ladder-enters-through-the-rspduo.md)).
+Bob's plan as of 12-01: the London node is a **weatherproof rooftop enclosure left on site**, as NewHat was at FoB1.
+Keep the RSPduo's unused 50 Ω port terminated. Still open for the kit: the untuned-rod look at 100 kHz, the comb
+through the turns, a high-speed USB isolator or powered hub, and a rod that works from inside or beside a compact box.
