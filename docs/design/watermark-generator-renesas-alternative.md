@@ -336,7 +336,7 @@ and so the cable; and whether a second output is free for a 6.4 kHz LF comb, whi
 once, and the chip can make both and more. What decides it is now **how many outputs reach a connector**:
 - **at least two:** usable, comb on one and PPS on the other, the rod's two turns fed from the PPS through the tap
   resistor;
-- **a third:** an LF comb as well, which puts three lines across the eLoran band where the RF comb puts one;
+- **a third:** an LF comb as well, which puts **two lines inside the 90–110 kHz eLoran band and one just below it**, where the RF comb puts one (corrected 2026-12-02: this said "three lines across"). **The gain is not the count:** lines 12.5 or 12.8 kHz apart give a group-delay estimate across the band, which one line cannot (the lead);
 - **only one:** as the struck text above says for "one signal": not usable as it stands without hardware of our own.
 
 **The comb's frequency becomes a choice, and 50 % duty depends on it [D].** An output's duty is exactly 50 % only when

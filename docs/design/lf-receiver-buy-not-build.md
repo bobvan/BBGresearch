@@ -487,7 +487,7 @@ through a small isolating transformer.
 **What the watermark is at LF.** The PPS edge alone may be enough: through an untuned rod it is a wideband impulse once
 a second, i.e. the chain's impulse response, in the same samples as the eLoran pulses. A comb adds a continuous phase
 and rate reference between edges; at LF the 32 kHz comb gives only its 32 and 96 kHz lines, so the 6.4 kHz LF comb
-(odd harmonics at 83.2, 96.0 and 108.8 kHz across the eLoran band) is the one that helps, and it needs a second
+(odd harmonics at 83.2, 96.0 and 108.8 kHz: **two inside the 90–110 kHz eLoran band and one just below it**; corrected 2026-12-02, this said "across the eLoran band") is the one that helps, and it needs a second
 periodic output on the clock's NIC. **Unmeasured:** whether the receiver's front end stays linear on the edge's
 impulse, and how precisely one edge can be located at this bandwidth; both are an evening's captures at FoB0.
 
@@ -515,7 +515,7 @@ below depends on it.
 [A: two periodic-output channels on the i210, from memory; check before relying on it]. With the comb at 32 kHz, its
 odd harmonics in the LF band are **32 and 96 kHz only**: one line inside the eLoran band. So at LF the **PPS edge is the
 main time mark** and the 96 kHz line is a single phase reference; a group delay across 90–110 kHz cannot come from one
-line. Changing the comb to 6.4 kHz would put lines at 83.2, 96.0 and 108.8 kHz, but it changes the VHF/UHF comb the
+line. Changing the comb to 6.4 kHz would put lines at 83.2, 96.0 and 108.8 kHz (two inside the band, one just below), but it changes the VHF/UHF comb the
 rest of the clock is validated on, so it is not proposed for this trip.
 *Added 2026-12-02:* where the comb comes from an integer divider whose duty is exact only for an even divisor
 (`watermark-generator-renesas-alternative.md`), **6,250 Hz is the choice we would make in place of 6,400 Hz**: its period
