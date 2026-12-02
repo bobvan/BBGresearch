@@ -1,7 +1,7 @@
 # WWVB on a ferrite rod with a PPS pickup in the same samples: the time code reads correctly, the second mark matches the path to a millisecond, and the carrier phase holds to 0.2 µs over five minutes
 
-**MEASURED** 2026-11-28 01:39–14:59Z (night 1), 2026-11-28 23:14Z – 2026-11-29 13:04Z (night 2) and 2026-11-29 21:04Z –
-2026-11-30 14:59Z (night 3, the registered repeat), at FoB0. Author:
+**MEASURED** 2026-11-28 01:39–14:59Z (night 1), 2026-11-28 23:14Z – 2026-11-29 13:04Z (night 2), 2026-11-29 21:04Z –
+2026-11-30 14:59Z (night 3, the registered repeat), 2026-12-01 03:07–14:59Z (night 4, dense) and 15:17–19:29Z (by day), at FoB0. Author:
 Survey. First detection of WWVB on this rod and receiver was Hardy's, 2026-11-27 22:52Z. Night 1 was registered before
 its first capture, with one amendment after the first three captures; night 2 was registered with predictions from
 night 1 and lost its reference after 45 minutes. Registrations, scorers and hashes: available from the author (they state the
@@ -116,6 +116,69 @@ across sunrise (within 40 ns throughout 11:30–14:30Z).
   present in 87 % of captures and in thirteen consecutive hours, its carrier a median 11 parts in 10⁹ from nominal with
   a scatter of 13 from one 70 s capture to the next.
 
+## Result, night 4 (2026-12-01 03:07–14:59Z), dense: the sunrise step is 11.8 µs, and night 1's 22 µs was a half-cycle too many
+
+**MEASURED**, registered before the first capture, scorers frozen; taken after the survey paper was submitted, so none
+of it is in that paper. One capture every 2 minutes in place of every 5, with no hourly gap, so that the phase could be
+followed through sunrise without losing a half-cycle. 347 captures, the PPS pair in every one; four captures lost; none
+from 13:33 to 13:46Z (a daily excluded window, and one capture more by a scheduling fault of the author's).
+
+| prediction, fixed beforehand | result | verdict |
+|---|---|---|
+| night steadiness, 04Z–11Z: median change between captures 2 minutes apart ≤ 0.3 µs | 0.13 µs (90th percentile 0.36 µs) | **pass** |
+| no join through 11:30Z–14:30Z is uncertain, other than across the excluded window | none | **pass** |
+| sunrise: from the median of 10–11Z to the median of 14–15Z the phase rises 10 to 30 µs | **11.8 µs** | **pass** |
+| time code correct in ≥ 95 % of frames in hours with the carrier ≥ 30 dB over the floor | 235 of 236 | **pass** |
+
+- **The sunrise step, followed capture by capture.** The phase sat within a fraction of a microsecond all night, began
+  to move at about 12:30Z, rose between about 13:10Z and 13:35Z and then held within 1.9 µs for the daylight hour. The
+  largest change between consecutive captures was 3.3 µs, under the 4.17 µs at which a half-cycle would be lost, and
+  1.2 µs across the 16-minute gap. The carrier arrives earlier by day.
+- ⚠ **This corrects night 1.** Its "about 22 µs" was read from captures 5 minutes apart with two steps near the limit;
+  the page said then that it could be off by a multiple of 8.33 µs, and it was, by one. Night 3's failed sunrise test
+  is explained the same way: too few captures in the fast part.
+- **Time code over the whole run:** 339 of 347 frames correct, 7 with an unreadable symbol and 1 read in full with a
+  wrong bit, all eight in the weak hour after sunrise.
+- **Navy VLF stations, a valid test this time.** After night 3, "present" was made to require each keying line within
+  ±0.1 Hz of its place on the GPS (GNSS) frequency scale, and a fresh control was chosen. Both controls: 0 of 347. The
+  station at **25.2 kHz was received** in 289 captures and in ten consecutive hours; its carrier, inferred from the keying
+  lines, read a median 11 parts in 10⁹ below nominal with a scatter of 10 from one 70 s capture to the next. The same
+  11 appeared on night 3, so it may be a bias of this method; the claim is "on frequency to about a part in 10⁸".
+  24.0 kHz showed the lines in 156 captures and does not meet the rule for "received". 24.8, 21.4 and 40.75 kHz: none.
+
+## Result, by day (2026-12-01 15:17–19:29Z): a stability curve of the carrier phase
+
+**MEASURED**, registered before the first capture. 127 captures 2 minutes apart, none lost, one unbroken series.
+
+| averaging time | TDEV of WWVB's carrier phase against the PPS |
+|---|---|
+| 2 min | 0.23 µs |
+| 4 min | 0.21 µs |
+| 8 min | 0.18 µs |
+| 16 min | 0.18 µs |
+| 32 min | 0.22 µs |
+| 64 min | 0.50 µs (32 terms) |
+
+- The one prediction, 0.05 to 0.5 µs at 2 minutes, passed. Two independent calculations agree to three figures.
+- Over the 4.2 hours the phase moved later by 0.7 µs per hour, about 4 µs in all: the daytime path changing, which is
+  also what turns the curve upward at an hour.
+- This is WWVB's carrier **as received**: transmitter, a 1,400 km path, the rod and the PPS pickup, against the SXT-D's
+  PPS. It is modulo half a cycle with an unknown constant: a stability, not a time. One day.
+
+## Conditions found afterwards, 2026-12-02 (Hardy's LF session on the same receiver)
+
+- **The 8 kHz ladder is the receiver's own.** It is unchanged with the rod removed, with 1 kΩ across the antenna
+  terminals and with the other antenna socket unplugged, so it enters through the RSPduo's USB side or inside it. The
+  earlier attribution on this page to a streaming dongle on the same host is withdrawn (that dongle was stopped for
+  seven minutes on night 4 and no line changed).
+- **The unselected 50 Ω socket carried the watermark feed in every capture on this page,** and at LF the receiver's
+  port isolation lets our own comb through: the weak line at exactly 96,000 Hz on the GPS scale was ours.
+- **Neither touches the WWVB results.** They rest on the 60 kHz carrier and on the PPS radiated from the wire. That
+  pair of impulses is the wire's and not the watermark's PPS leaking through the other socket: with the feed connected
+  and no wire, the one-second fold showed nothing, and when the wire came loose on night 2 the pair vanished.
+- Statements on this page about what else is or is not present at LF should be read with both in mind.
+- The rod was disconnected and the receiver's USB cable changed on 2026-12-02: the configuration of these runs has ended.
+
 ## ⚠ Correction, 2026-11-30: "never read cleanly and wrong" said less than it seemed; six frames were misread
 
 The tables above report "a frame read cleanly that stated a wrong time: none". By construction that cannot fail: the
@@ -142,13 +205,13 @@ wrong bit, and a receiver would need the code's own redundancy across minutes to
   21.4 kHz never. Station identities are from a frequency list, not decoded. A frequency test against the PPS is
   registered for the third night; on two night-1 captures tried while writing the scorer, 25.2 and 24.0 kHz read within
   about 15 parts in 10⁹ of nominal.
-- **A ladder of lines at multiples of 8 kHz, 53.65 ppm low,** 20 to 43 dB over the floor (the lead's identification:
-  the USB 2.0 microframe rate of a streaming dongle on the same host; derived, not proven). WWVB sits 4 kHz clear of it;
-  two of its lines fall inside the 90 to 110 kHz eLoran band.
+- **A ladder of lines at multiples of 8 kHz, 53.65 ppm low,** 20 to 43 dB over the floor: the USB 2.0 microframe rate.
+  ⚠ It is the receiver's own (see *Conditions found afterwards*), not a dongle's as first written here. WWVB sits 4 kHz
+  clear of it; two of its lines fall inside the 90 to 110 kHz eLoran band.
 
 ## Bounds
 
-- One site, one rod, one receiver; two complete nights with a reference, the second a registered repeat.
+- One site, one rod, one receiver; three complete nights with a reference and one daytime run.
 - The time-code check compares with the host's UTC minute, so it tests the minute, hour, day and year fields and the
   marker positions. DUT1, leap-second and daylight-saving bits were read and not checked against a source.
 - The second mark's agreement with the path rested on a scorer corrected after night 1's registered test; night 3
