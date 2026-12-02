@@ -299,7 +299,7 @@ the PPS 50 to 60 dB down ([measured](../measurements/2026-12-02-pps-into-a-rod-b
 high impedance, so the cable is not a stub on the PPS line; the rest of the 50 to 60 dB is a pad at the rod end. The
 two paths then differ by their cable lengths (about 5 ns per meter [A]), which is recorded, not assumed equal. ~~⚠ An
 unterminated wire hung directly on a PPS output is the suspect for a +300 ns shift seen on a neighboring output of a
-distribution amplifier (the lead, 2026-11-28, under test), so the resistor goes at the tap, never at the far end.~~ *(Withdrawn 2026-12-02: the distribution-amplifier steps were whole 10 MHz cycle slips of the
+distribution amplifier (the lead, 2026-11-28, under test), so the resistor goes at the tap, never at the far end.~~ *(Withdrawn 2026-12-02: the steps once blamed on the distribution amplifier were whole 10 MHz cycle slips of the
 X310's reference loop from a loose reference connector, not a stub effect; the lead. The resistor at the tap stays, on
 general grounds [D]: it keeps the main line matched and the rod's cable from loading it.)* On
 the rev A boards the rod coupling gets its own buffered branch.
@@ -316,13 +316,13 @@ and so the cable; and whether a second output is free for a 6.4 kHz LF comb, whi
   off the network.
 - **Two external PPS connectors.** Whether they are two independently configurable outputs or one signal fanned out is
   **unknown** until a read-only look, on Bob's go. No other connector can be given a signal by configuration.
-- ~~**So the count of independent periodic outputs is one or two, not three.**~~ *Corrected the same day (PePPAR-Fix, through the lead):* **at most two, possibly none**, from their records; it cannot be given as a number until their read-only look, which will also read each usable output's configured signal standard and nominal level. A 6.4 kHz LF comb beside a 32 kHz comb and
+- ~~**So the count of independent periodic outputs is one or two, not three.**~~ ~~*Corrected the same day (PePPAR-Fix, through the lead):* **at most two, possibly none**, from their records; it cannot be given as a number until their read-only look, which will also read each usable output's configured signal standard and nominal level.~~ *Corrected again, later the same day, after PePPAR-Fix's read-only look (their earlier answer rested on reads that returned nothing real):* **the output channels are independent, each with its own divider, duty and phase, and three or more can run at once**, all integer divisions of the one source that also makes the PPS. So a comb, a PPS and an LF comb are available together **in the chip's configuration. How many of them reach a connector is not yet known**: that is Bob's eyes on the box. The signal standard of the reachable outputs is their next read. A 6.4 kHz LF comb beside a 32 kHz comb and
   a PPS is **not available from this board as it stands**.
 - **Signal standard and level into 50 Ω: not recorded.** They are a bench measurement, below.
 - **Frequency:** exactly 32,000 Hz and 1 Hz from one stage by integer division, edges on a grid, 50 % duty achievable in
   principle. The configuration may not persist across a power cycle, so the test is one session.
 
-**Consequence for London [D].** The watermark needs a comb **and** a PPS at once.
+~~**Consequence for London [D].** The watermark needs a comb **and** a PPS at once.
 - **If no output is usable:** the board cannot supply the watermark at all, and the question is closed for this board.
 - **If the two connectors are independent:** one carries 32 kHz and the other the PPS, the injector's two inputs are
   fed as today, and the rod's two turns take the PPS through the tap resistor described above. Usable, with no LF comb.
@@ -330,7 +330,27 @@ and so the cable; and whether a second output is free for a 6.4 kHz LF comb, whi
   it stands**. The ways round it are all hardware: a divider of our own that makes the PPS from the comb (÷32,000,
   needing a reset to pick the right edge of the second), or a tap inside the board, which is the board owner's to
   offer. Taking the PPS from another clock while the comb comes from this one is not a way round it, since the two
-  must share one timebase.
+  must share one timebase.~~
+
+**Consequence for London, restated 2026-12-02 after the read-only look [D].** The watermark needs a comb and a PPS at
+once, and the chip can make both and more. What decides it is now **how many outputs reach a connector**:
+- **at least two:** usable, comb on one and PPS on the other, the rod's two turns fed from the PPS through the tap
+  resistor;
+- **a third:** an LF comb as well, which puts three lines across the eLoran band where the RF comb puts one;
+- **only one:** as the struck text above says for "one signal": not usable as it stands without hardware of our own.
+
+**The comb's frequency becomes a choice, and 50 % duty depends on it [D].** An output's duty is exactly 50 % only when
+its integer divisor is even; with an odd divisor the high and low times differ by one period of the stage being
+divided. For a stage at 500 MHz to 1 GHz [DS] that is an edge asymmetry of up to **about 1 ns, some five times the
+i210's measured 212 ps**. The even-to-odd line ratio is abs(tan(π·δ·f)): at δ = 1 ns the even lines are 10 dB below the
+odd at 100 MHz, 3 dB **above** them at 300 MHz and 24 dB above at 519 MHz, against −9 dB at 519 MHz for the i210. So a
+comb whose divisor is odd is a different comb at UHF. Whether 32,000 Hz is such a case on a given source is that
+source's arithmetic; **31,250 Hz, 40,000 Hz and 25,000 Hz are frequencies we could choose instead**, and each still
+divides one second exactly (32, 25 and 40 µs), as the comb-epoch rule needs. For the injector nothing changes with the
+frequency. For the software a great deal does: 79 files under `tools/` and `src/bbg/` contain a literal 32 kHz or
+64 kHz, and 38 take the comb frequency as a parameter (a count by pattern on 2026-12-02, not an audit). **A comb at any
+frequency but 32 kHz makes the frequency a parameter everywhere, with the line spacing and the harmonic indexing
+derived from it.**
 
 **The bench step that comes before any A/B: read the output's standard, swing and edge.** Bob's hands, a scope; I name
 the table row from the readings.
