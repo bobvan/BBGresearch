@@ -345,7 +345,7 @@ divided. The edge asymmetry δ, as this project defines it (one edge's displacem
 difference: for a stage at 500 MHz to 1 GHz [DS], **0.5 to 1 ns, up to five times the i210's measured 212 ps**. The even-to-odd line ratio is abs(tan(π·δ·f)): at δ = 1 ns the even lines are 10 dB below the
 odd at 100 MHz, 3 dB **above** them at 300 MHz and 24 dB above at 519 MHz, against −9 dB at 519 MHz for the i210. So a
 comb whose divisor is odd is a different comb at UHF. Whether 32,000 Hz is such a case on a given source is that
-source's arithmetic; **31,250 Hz, 40,000 Hz and 25,000 Hz are frequencies we could choose instead**, and each still
+source's arithmetic; **31,250 Hz, 40,000 Hz and 25,000 Hz are frequencies we could choose instead** (and **6,250 Hz in place of 6,400 Hz** for an LF comb: 160 µs, odd harmonics at 81.25, 93.75 and 106.25 kHz), and each still
 divides one second exactly (32, 25 and 40 µs), as the comb-epoch rule needs. For the injector nothing changes with the
 frequency. For the software a great deal does: 79 files under `tools/` and `src/bbg/` contain a literal 32 kHz or
 64 kHz, and 38 take the comb frequency as a parameter (a count by pattern on 2026-12-02, not an audit). **A comb at any
