@@ -17,16 +17,24 @@
 #     job's hashing and copying of a 379-file segment at 05:30Z cost Survey's 2 h X310 track on MadHat one overflow and
 #     297,109 samples at 05:30:41.9Z.  The finished segments wait for the next night; FORCE=1 overrides.  The host-side
 #     hashing also runs at idle CPU and I/O priority.  `contobs_dailyarchive.sh --selftest` fires the guard on canned status text.
+#   * ...BUT NOT WHEN THE CARD IS NEARLY FULL (2026-12-02): skipping protects one capture; a full card stops contobs for
+#     everyone.  Twice the skip let a card reach contobs's 78 % stop: 11-26 (usrp held by the tie blocks) and 12-01 (the
+#     rspduo lock happened to be held for a 70 s capture at 05:30Z; contobs was down 13.6 h).  So: at or above
+#     OVERRIDE_PCT (75 %) the host is archived even while a radio is held, and the log says so.  Cron runs this twice a
+#     day, so a skipped host gets a second chance 12 h later.
 # Log: /exp/lead/contobs_archive/<host>/standing/rotate.log (one line per action, UTC).  DRY=1 prints what it would archive and touches nothing.
 set -u
 PATH=/usr/local/bin:/usr/bin:/bin
 MINFREE_GB=20
+OVERRIDE_PCT=${CONTOBS_OVERRIDE_PCT:-75}
 ROOT=${CONTOBS_ARCHIVE_ROOT:-/exp/lead/contobs_archive}
 mountpoint -q /exp || { echo "$(date -u +%FT%TZ) /exp is not mounted (gt off Deca?): nothing archived" >&2; exit 1; }
 [ -d "$ROOT" ] && [ -w "$ROOT" ] || { echo "$(date -u +%FT%TZ) $ROOT missing or not writable: nothing archived" >&2; exit 1; }
 declare -A PREFIX=([madhat]=MadHat [newhat]=NewHat)
 # radiolock --status lines on stdin -> the holders that make this host BUSY for our purposes (stdout; empty = not busy)
 busy_holders(){ grep -E '[[:space:]]HELD[[:space:]]' | grep -vE 'bbgld worker for |contobs ch[0-9]+ continuous' ; }
+# decide BUSYLINE DISKPCT -> go | skip | override   (busy and the card below OVERRIDE_PCT: skip; busy and at/above it: override)
+decide(){ if [ -z "$1" ]; then echo go; elif [ "${2:-0}" -ge "$OVERRIDE_PCT" ] 2>/dev/null; then echo override; else echo skip; fi; }
 if [ "${1:-}" = "--selftest" ]; then
   quiet='  rtl-BBG2     HELD  lead on MadHat pid 1, 3.0 min: contobs ch33 continuous
   rtl-NANO1    HELD  bbgld on MadHat pid 2, 9.0 min: bbgld worker for rtl-NANO1
@@ -38,7 +46,9 @@ if [ "${1:-}" = "--selftest" ]; then
   [ -n "$(echo "$busy" | busy_holders)" ] || { echo "selftest FAILED: a held usrp did not read as busy"; exit 1; }
   [ -n "$(echo "$dongle" | busy_holders)" ] || { echo "selftest FAILED: a held dongle did not read as busy"; exit 1; }
   [ -z "$(printf "" | busy_holders)" ] || { echo "selftest FAILED: empty status read as busy"; exit 1; }
-  echo "selftest OK: standing users are not busy; a held usrp and a held dongle are (an EMPTY status is handled by the caller as unreadable)"; exit 0
+  [ "$(decide "" 77)" = go ] && [ "$(decide "x HELD y" 60)" = skip ] && [ "$(decide "x HELD y" $OVERRIDE_PCT)" = override ] && [ "$(decide "x HELD y" 77)" = override ] && [ "$(decide "x HELD y" "")" = skip ] \
+    || { echo "selftest FAILED: decide() (go / skip / override at $OVERRIDE_PCT %)"; exit 1; }
+  echo "selftest OK: standing users are not busy; a held usrp and a held dongle are; a busy host is skipped below $OVERRIDE_PCT % of card and archived at or above it (an EMPTY status is handled by the caller as unreadable)"; exit 0
 fi
 free_gb=$(df -BG --output=avail "$ROOT" | tail -1 | tr -dc 0-9)
 for h in madhat newhat; do
@@ -50,7 +60,11 @@ for h in madhat newhat; do
     st=$(ssh -o BatchMode=yes -o ConnectTimeout=60 $h 'python3 ~/bbg/prod/tools/radiolock.py --status' 2>/dev/null)
     if ! echo "$st" | grep -qE '[[:space:]](HELD|FREE)'; then log "$h: radio status unreadable; skipped for tonight (FORCE=1 overrides)"; [ -n "${DRY:-}" ] && echo "DRY $h: skipped, status unreadable"; continue; fi
     bh=$(echo "$st" | busy_holders | head -1)
-    if [ -n "$bh" ]; then log "$h: a radio is in use ($(echo $bh | cut -c1-110)); skipped for tonight"; [ -n "${DRY:-}" ] && echo "DRY $h: skipped, radio in use: $(echo $bh | cut -c1-90)"; continue; fi
+    pct=$(ssh -o BatchMode=yes -o ConnectTimeout=60 $h 'df --output=pcent / | tail -1' 2>/dev/null | tr -dc 0-9)
+    case "$(decide "$bh" "$pct")" in
+      skip) log "$h: a radio is in use ($(echo $bh | cut -c1-110)); card at ${pct:-?} % (< $OVERRIDE_PCT): skipped this run"; [ -n "${DRY:-}" ] && echo "DRY $h: skipped, radio in use: $(echo $bh | cut -c1-90)"; continue;;
+      override) log "$h: a radio is in use ($(echo $bh | cut -c1-110)) BUT the card is at $pct % (>= $OVERRIDE_PCT): archiving anyway, so that contobs is not stopped at 78 %"; [ -n "${DRY:-}" ] && echo "DRY $h: OVERRIDE, card at $pct %";;
+    esac
   fi
   DONE=$(ssh -o BatchMode=yes -o ConnectTimeout=60 $h "grep '\"segment_end\"' ~/contobs/standing.log 2>/dev/null | grep -oE '$P-[A-Za-z0-9]+-ch[0-9]+-20[0-9]{6}T[0-9]{6}Z' | sort -u") \
     || { log "$h: unreachable or no standing.log; skipped"; continue; }
