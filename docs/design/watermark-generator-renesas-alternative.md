@@ -242,3 +242,66 @@ without needing the answer to it.
 **PoC step 1 now has a sharper pre-registration:** run the ClockMatrix comb **unsteered** (DCO frozen, FRAC chosen as
 above), then **steered** at a slow rate. Predicted: unsteered shows no sawtooth sidebands at any tune; steered shows a
 first-order sideband no stronger than ≈ −27.6 dB at 519 MHz, at an offset that moves with the applied steering.
+
+### Taking a ClockMatrix output to the injector's inputs: the electrical interface (Hardy, 2026-12-02)
+
+*Asked by the lead, for Bob's question of 12-02: can a Timebeat board give a usable 32 kHz comb and PPS for the London
+rooftop node? This section covers the electrical interface only. Caleb designs the measurement. **Written before the
+board's own output properties are known** (its connector, signal standard and level into 50 Ω have been asked of
+PePPAR-Fix); it is conditional on those three, and uses only the chip's public data sheet and our own injector. Board
+wiring stays out of this repository (CLAUDE.md, publishing table). Tags: **[DS]** the 8A34002 data sheet (doclib
+`8a34002-datasheet`), **[M]** measured here, **[D]** derived, **[A]** assumed.*
+
+**What our injector expects today.** A **3.3 V LVCMOS** square from the i210's pins: the comb through **13 dB** of pad and
+the PPS through **3 dB** (the interim injector's values), into a resistive network; on rev A, a 50 Ω line with a series
+resistor at the source, a shunt at each step attenuator's output and 0 to 31.75 dB of attenuation per path
+(`rev-a-interface-v1.md`). Every path already has a series capacitor: the comb's high-pass and the PPS's ~100 kHz
+high-pass, so **only edges are used, and the PPS's width does not matter to the injector**.
+
+**What the chip can put out [DS].** Each output is either a pair of **LVCMOS** copies, at 1.2 to 3.3 V on that output's
+own supply pin, or one **differential** pair with a selectable swing of **410, 600, 750 or 900 mV** and a selectable
+common-mode level of 0.9 to 2.3 V. Duty is programmable (50 % by default). Which of these a given board uses is the
+board's property, not the chip's.
+
+| the board's output | level against a 3.3 V edge [D] | comb path (13 dB today) | PPS path (3 dB today) | DC block |
+|---|---|---|---|---|
+| **LVCMOS, 3.3 V** | 0 dB | unchanged | unchanged | the paths' own capacitors serve; check the pad or DSA sees 0 VDC |
+| LVCMOS, 2.5 V | −2.4 dB | pad 13 → ~10.5 dB | pad 3 → ~0.5 dB | same |
+| LVCMOS, 1.8 V | −5.3 dB | pad 13 → ~7.5 dB | **2.3 dB short with no pad at all** | same |
+| differential, one leg used, 900 mV | about −11 dB | pad 13 → ~2 dB | **8 dB short** | **needed**: the leg sits at 0.9–2.3 V |
+| differential, one leg used, 410 mV | about −18 dB | **5 dB short with no pad** | **15 dB short** | needed |
+
+- **A 3.3 V or 2.5 V LVCMOS output needs only a pad change.** That is the case to hope for.
+- **A 1.8 V or a differential output needs a level restorer for the PPS, and for the comb if the swing is low.** The
+  simple one is a **differential-to-3.3 V-CMOS line receiver** (or a fast comparator), which also keeps both legs
+  terminated as their standard wants. It puts an active part, its delay and its own edge asymmetry into the path, so its
+  δ has to be measured as the i210 buffer's was. A wideband 1:1 transformer (balun) on the pair recovers 6 dB with no
+  active part, and may be enough for the comb.
+- **On the unused leg:** terminate it as the used one is terminated. An unbalanced load on a differential driver
+  changes its edge shape.
+- **Source impedance.** The LVCMOS driver's impedance is programmable and in the tens of ohms [DS, its Table 34; value
+  not copied here]. A series resistor at the board end bringing the total to ~50 Ω keeps the cable matched, as on rev A.
+- **Edges.** A CMOS or differential clock output from this chip is at least as fast as the i210's pin [A], so the comb's
+  reach to UHF is not at risk; whether it is *too* strong at VHF/UHF for the present pads is a level measurement at
+  first light.
+- **Duty and line spacing.** At 50 % duty the comb has odd harmonics only, as the i210's has, so the 64 kHz line
+  spacing and every tool built on it carry over for an A/B. A different duty would add even lines: keep 50 % for the
+  comparison.
+
+**The injector's generator-agnostic input, for London, would need:** (1) the pad values above, or a step attenuator
+with range to spare; (2) a footprint for a line receiver ahead of the PPS path, bypassable by 0 Ω; (3) a DC block on
+each input that does not rely on the path's own high-pass; (4) 50 Ω termination options for both legs of a pair. Rev A's
+checklist has (1) and (3) for LVCMOS; (2) and (4) are new and would be DNP footprints.
+
+**One output for both the injector's PPS and the two-turn rod coupling? Yes, for the trip [D].** The rod's winding wants
+the PPS 50 to 60 dB down ([measured](../measurements/2026-12-02-pps-into-a-rod-by-two-turns.md), I-LF-12). A **resistor of
+1 kΩ or more at the tap, at the source end**, takes about 0.2 dB from the main line and presents the rod's cable as a
+high impedance, so the cable is not a stub on the PPS line; the rest of the 50 to 60 dB is a pad at the rod end. The
+two paths then differ by their cable lengths (about 5 ns per metre [A]), which is recorded, not assumed equal. ⚠ An
+unterminated wire hung directly on a PPS output is the suspect for a +300 ns shift seen on a neighboring output of a
+distribution amplifier (the lead, 2026-11-28, under test), so the resistor goes at the tap, never at the far end. On
+the rev A boards the rod coupling gets its own buffered branch.
+
+**What this section cannot say until the board's properties arrive:** which row of the table applies; the connector
+and so the cable; and whether a second output is free for a 6.4 kHz LF comb, which the eLoran band would use
+(`lf-receiver-buy-not-build.md`).
