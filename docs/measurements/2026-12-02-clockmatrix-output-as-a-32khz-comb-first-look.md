@@ -22,9 +22,9 @@ The board is described here by its properties only. How it makes its outputs is 
 - **P1 (31,250 Hz at 50 %: evens at least 30 dB under) and P3 (no sideband ladder within 30 dB): consistent, not
   decided.** The analyzer's floor through this path gives bounds of 18 to 23 dB (P1) and 13 to 19 dB (P3). The
   i210's ladder at these frequencies is within a few dB of its lines and would have been plain.
-- **Property, as measured:** at an odd division this output comes out symmetric to under 0.15 ns of edge
-  displacement, whatever its duty setting reads back; a duty count commanded off half is honored, one count moving
-  the edge by 2.0 ns.
+- **Property, as measured:** at an odd division (32,000 Hz), with the duty set to the count nearest half, this output
+  comes out symmetric to under 0.15 ns of edge displacement; at an even division (31,250 Hz) a duty count commanded
+  off half is honored, one count moving the edge by 2.0 ns.
 
 ## Conditions
 
@@ -116,5 +116,6 @@ no sideband ladder down to the analyzer's bound, on one board, one output, one a
 
 It does not show that the comb is usable for watermark timestamping. Not tested: the harmonic-fit residual and
 intercept on a receiver; the comb edge against the board's PPS; HF and 519 MHz; levels through an injector's pads; any
-change with temperature or over hours; the output taken out of synchronization. Those are the receiver session's, with
+change with temperature or over hours; the output taken out of synchronization; at an odd division, any duty setting
+other than the count nearest half, and the automatic setting. Those are the receiver session's, with
 its own registration.
