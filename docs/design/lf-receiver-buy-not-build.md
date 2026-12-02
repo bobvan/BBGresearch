@@ -519,8 +519,8 @@ line. Changing the comb to 6.4 kHz would put lines at 83.2, 96.0 and 108.8 kHz, 
 rest of the clock is validated on, so it is not proposed for this trip.
 *Added 2026-12-02:* where the comb comes from an integer divider whose duty is exact only for an even divisor
 (`watermark-generator-renesas-alternative.md`), **6,250 Hz is the choice we would make in place of 6,400 Hz**: its period
-is 160 µs, which divides one second, and its odd harmonics at 81.25, 93.75 and 106.25 kHz also put three lines across
-the eLoran band [D]. 6.4 kHz stays right for the i210, whose realizable set it belongs to.
+is 160 µs, which divides one second, and its odd harmonics at 81.25, 93.75 and 106.25 kHz put two lines inside
+the 90 to 110 kHz eLoran band and one just below it [D]. 6.4 kHz stays right for the i210, whose realizable set it belongs to.
 
 ⚠ **The comb's LF lines sit beside the USB microframe ladder's.** On MadHat's bench the ladder has lines at 32 and
 96 kHz on a scale 53.65 ppm low, i.e. about 1.7 Hz and 5.2 Hz below the comb's own 32.000 and 96.000 kHz [D from the
