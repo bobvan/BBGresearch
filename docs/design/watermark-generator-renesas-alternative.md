@@ -297,9 +297,11 @@ checklist has (1) and (3) for LVCMOS; (2) and (4) are new and would be DNP footp
 the PPS 50 to 60 dB down ([measured](../measurements/2026-12-02-pps-into-a-rod-by-two-turns.md), I-LF-12). A **resistor of
 1 kΩ or more at the tap, at the source end**, takes about 0.2 dB from the main line and presents the rod's cable as a
 high impedance, so the cable is not a stub on the PPS line; the rest of the 50 to 60 dB is a pad at the rod end. The
-two paths then differ by their cable lengths (about 5 ns per meter [A]), which is recorded, not assumed equal. ⚠ An
+two paths then differ by their cable lengths (about 5 ns per meter [A]), which is recorded, not assumed equal. ~~⚠ An
 unterminated wire hung directly on a PPS output is the suspect for a +300 ns shift seen on a neighboring output of a
-distribution amplifier (the lead, 2026-11-28, under test), so the resistor goes at the tap, never at the far end. On
+distribution amplifier (the lead, 2026-11-28, under test), so the resistor goes at the tap, never at the far end.~~ *(Withdrawn 2026-12-02: the distribution-amplifier steps were whole 10 MHz cycle slips of the
+X310's reference loop from a loose reference connector, not a stub effect; the lead. The resistor at the tap stays, on
+general grounds [D]: it keeps the main line matched and the rod's cable from loading it.)* On
 the rev A boards the rod coupling gets its own buffered branch.
 
 **What this section cannot say until the board's properties arrive:** which row of the table applies; the connector

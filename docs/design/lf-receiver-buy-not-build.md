@@ -473,8 +473,12 @@ through a small isolating transformer.
 **A first recipe, to be tried at FoB0 before the trip [A values]:**
 - 2 turns, taped or heat-shrunk at a marked position on the rod; a twisted pair back to the source.
 - **A resistor in series at the source end**, 1 kΩ to start (3.3 mA from a 3.3 V edge), so the cable is driven from a
-  defined impedance and is not a bare stub on a PPS output. The unterminated wire on the distribution amplifier's port
-  3 is the suspect for a +300 ns shift on another port (the lead, 11-28, under test), and rev A's rule is one driver
+  defined impedance and is not a bare stub on a PPS output. ~~The unterminated wire on the distribution amplifier's port
+  3 is the suspect for a +300 ns shift on another port (the lead, 11-28, under test)~~ *(Withdrawn: that theory was
+  dropped on 11-28. The +100, +300 and −900 ns steps were the X310's reference loop slipping whole 10 MHz cycles when a
+  loose reference connector at the X310 was disturbed; none in 4,452 captures since it was tightened. The lead,
+  12-02. The series resistor is still good practice, on general grounds [D], with no measured fault behind it.)*
+  Rev A's rule is one driver
   and one series resistor per branch.
 - **Its own buffered output, not a tee from the reference PPS.**
 - Set the resistor so the edge peaks at 10–30 % of the receiver's full scale: read the peak, not the rms.

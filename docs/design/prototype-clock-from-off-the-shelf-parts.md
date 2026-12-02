@@ -32,7 +32,7 @@ build of bought parts can work at all. What it does **not** calibrate is the sam
 On a board these are fixed by layout and are the same on five units. On a connectorized unit they are that unit's own,
 set by its cable lengths (about 5 ns per meter [A]) and its joints. So **each unit needs its constants measured in place
 at commissioning and re-measured after any re-make**, and the 20 ns target then rests on those measurements staying
-put. The evidence that they may not: the 6.5 ns re-make result (row 4) and the pad disagreements. The evidence that
+put. The evidence that they may not: the 6.5 ns re-make result (row 4), the pad disagreements, and **the strongest case on record: a hand-tightened SMA on the X310's reference line, disturbed, cost steps of +100, +300 and −900 ns**, whole 10 MHz cycles of its reference loop, until it was tightened on 11-28 (none in 4,452 captures since; the lead). The evidence that
 they can: FoB1 has run for two months on such a build.
 
 ## Reading the table
