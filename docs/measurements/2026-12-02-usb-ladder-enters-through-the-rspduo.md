@@ -8,7 +8,7 @@ A pre-London check of the RSPduo as an LF receiver. The companion page is
 
 | | |
 |---|---|
-| receiver | SDRplay RSPduo on MadHat (Pi 5), single-tuner mode, **"Tuner 1 Hi-Z"** (read back each open), centre 75.000 kHz (one capture at 100 kHz), 250 kS/s, bandwidth 200 kHz, IFGR 40, RFGR 0, AGC off |
+| receiver | SDRplay RSPduo on MadHat (Pi 5), single-tuner mode, **"Tuner 1 Hi-Z"** (read back each open), center 75.000 kHz (one capture at 100 kHz), 250 kS/s, bandwidth 200 kHz, IFGR 40, RFGR 0, AGC off |
 | captures | 8.0 s each, all reported clean (0 overflows, 0 timeouts); device opened and closed per capture under the `rspduo` lock; antenna restored to "Tuner 1 50 ohm" after each set |
 | what was on P and N | varied, stated per row: rod A (the ES100 kit rod, tuned near 60 kHz, ~2 m twisted pair, GND empty); open terminals; 1 kΩ across them |
 | "Tuner 1 50 ohm" SMA | carried MadHat's watermark feed (comb + PPS, the test leg's two-way) until Bob unplugged it before 01:26:57Z; on a 50 Ω load from about 01:34Z |
