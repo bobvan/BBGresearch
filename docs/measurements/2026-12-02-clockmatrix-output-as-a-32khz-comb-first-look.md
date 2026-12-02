@@ -20,7 +20,7 @@ The board is described here by its properties only. How it makes its outputs is 
   duty deliberately set one count off half (run B3), an even family appeared at the level the law gives for
   δ = 2.0 ns, to under 1 dB at 91 and 151 MHz, and the odd family vanished at 251 MHz, its predicted null.
 - **P1 (31,250 Hz at 50 %: evens at least 30 dB under) and P3 (no sideband ladder within 30 dB): consistent, not
-  decided.** The analyzer's floor through this path gives bounds of 18 to 23 dB (P1) and 13 to 19 dB (P3). The
+  decided.** The analyzer's floor through this path gives bounds of 18 to 23 dB (P1) and 12 to 18 dB (P3). The
   i210's ladder at these frequencies is within a few dB of its lines and would have been plain.
 - **Property, as measured:** at an odd division (32,000 Hz), with the duty set to the count nearest half, this output
   comes out symmetric to under 0.15 ns of edge displacement; at an even division (31,250 Hz) a duty count commanded
@@ -102,7 +102,9 @@ displacement. The other two registered outcomes (1.0 ns; the duty setting not ac
 ### Sideband ladder
 
 In no state and no span is there a discrete line off the harmonics more than 8 dB over the floor. Relative to the
-comb's lines that is a bound of 19 dB at 91 MHz, 16 dB at 151 MHz and 13 dB at 251 MHz.
+comb's lines that is a bound of 18 dB at 91 MHz, 15 dB at 151 MHz and 12 dB at 251 MHz (RBW 200 Hz pass; the weaker of
+B1 and B2). ⚠ Corrected the same day: this page first said 19, 16 and 13 dB, each rounded up from 18.6, 15.4 and 12.2;
+a bound is rounded toward the weaker claim.
 
 ## What does not fit
 
