@@ -44,7 +44,7 @@ The board is described here by its properties only. How it makes its outputs is 
 - **Reading rule, registered:** a split is read only where the weaker family clears the floor by 10 dB; otherwise it
   is a bound. Families are indexed by absolute harmonic number of the comb frequency.
 - **Tool:** `tools/tinysa_look.py` as run, sha256 `12207dd2ef10637f…`. Its "strongest off-harmonic line" figure
-  reports the noise floor when no line exists; every statement here about absent lines comes from a list of all
+  reports the noise floor when no line exists (corrected in the tool afterwards: it now lists off-harmonic peaks); every statement here about absent lines comes from a list of all
   local peaks more than 8 dB over the floor, made from the saved sweeps.
 - **Registered files:** `docs/registrations/2026-12-02-clockmatrix-comb-look/` (frozen predictions `165fa23d…`,
   written 19:29Z; look order `f4812e10…`; B3 addendum `5e102d67…`, written 20:12Z, before B3).
@@ -90,7 +90,13 @@ at 351 MHz. This is a second sign that δ is small, and it does not depend on th
 | 351 MHz | no useful bound | +5.9 | no useful bound | +2.7 | does not fit, see below |
 
 Bounds are from the RBW 200 Hz pass. In B3 the odd family fell from B1 by 2.1 dB at 91 MHz and 5.4 dB at 151 MHz
-(the law gives 1.5 and 4.7). B3 was scored by the rule in its addendum as outcome X: one duty count is 2.0 ns of edge
+(the law gives 1.5 and 4.7).
+
+**B3 is what the result rests on.** Before it, the 0.15 ns at 32,000 Hz was an absence: no even line had been seen in
+any state of this output, so nothing showed that this path and script could see one. After it, the same path and
+script had read an even family at its predicted level, and the absence became a bound.
+
+B3 was scored by the rule in its addendum as outcome X: one duty count is 2.0 ns of edge
 displacement. The other two registered outcomes (1.0 ns; the duty setting not acting) are excluded.
 
 ### Sideband ladder
