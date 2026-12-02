@@ -341,8 +341,8 @@ once, and the chip can make both and more. What decides it is now **how many out
 
 **The comb's frequency becomes a choice, and 50 % duty depends on it [D].** An output's duty is exactly 50 % only when
 its integer divisor is even; with an odd divisor the high and low times differ by one period of the stage being
-divided. For a stage at 500 MHz to 1 GHz [DS] that is an edge asymmetry of up to **about 1 ns, some five times the
-i210's measured 212 ps**. The even-to-odd line ratio is abs(tan(π·δ·f)): at δ = 1 ns the even lines are 10 dB below the
+divided. The edge asymmetry δ, as this project defines it (one edge's displacement from the half-period point), is HALF that
+difference: for a stage at 500 MHz to 1 GHz [DS], **0.5 to 1 ns, up to five times the i210's measured 212 ps**. The even-to-odd line ratio is abs(tan(π·δ·f)): at δ = 1 ns the even lines are 10 dB below the
 odd at 100 MHz, 3 dB **above** them at 300 MHz and 24 dB above at 519 MHz, against −9 dB at 519 MHz for the i210. So a
 comb whose divisor is odd is a different comb at UHF. Whether 32,000 Hz is such a case on a given source is that
 source's arithmetic; **31,250 Hz, 40,000 Hz and 25,000 Hz are frequencies we could choose instead**, and each still
