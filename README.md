@@ -16,7 +16,7 @@ backed by broadcast time transfer. The authority on the project's goals is the c
 ## What this is, and what it is not
 
 - **Broadcast-backed, not a GNSS backup.** We do not offer an alternative to GNSS, and we do not claim independence
-  from it. Nothing else available matches its precision. BBG carries GNSS time across the boundary of a local outage,
+  from it. Nothing else available matches its precision and reach. BBG carries GNSS time across the boundary of a local outage,
   or through a wall.
 - **Signals of opportunity (SoOP), unmodified.** We use broadcast signals as they are transmitted today. That is the
   contrast with the Broadcast Positioning System (BPS), which builds a timing signal into upgraded television
@@ -30,6 +30,7 @@ backed by broadcast time transfer. The authority on the project's goals is the c
 - **Assembly, not invention.** The methods come from VLBI, fiber metrology and GNSS receiver calibration. What is new
   here is putting them together so that an inexpensive receiver with no timebase of its own can timestamp a signal it
   did not generate. Prior art is cited, not claimed.
+- **No single source taken on faith.** A BBG clock checks GNSS, authenticated Internet time, other BBG clocks and an ensemble of independent broadcast clocks against each other, and against its own stability.
 
 ## How it works, in three sentences
 
@@ -41,10 +42,16 @@ without GNSS can apply what the others measured to the same broadcasts it hears.
 
 ## Where the work stands (December 2026)
 
-- **Step 0, done:** the two things the idea cannot do without. A survey shows that suitable signals exist in one
-  metro area, and a calibration study shows that their arrival can be timestamped against GNSS on inexpensive
-  receivers. Both were submitted to the ION Precise Time and Time Interval meeting (PTTI 2027). Neither paper claims
-  broadcast time transfer; they establish its foundations. The repository as those papers cite it is tagged
+- **Step 0, done:** the two things the BBG idea cannot do without.
+  Initial research resulted in two papers submitted for 
+  the ION Precise Time and Time Interval meeting (PTTI 2027).
+  - A survey showed that suitable signals exist in one
+    metro area, Chicago.
+  - A calibration study showed that signal arrival can be timestamped against GNSS on inexpensive
+    receivers.
+
+  Neither paper claimed
+  broadcast time transfer; they established its foundations. The repository as those papers cite it is tagged
   [`ptti2027-submission`](https://github.com/bobvan/BBGresearch/tree/ptti2027-submission).
 - **Step 1, under way:** time-transfer experiments between two bench clocks at two sites in the Chicago area, and the
   hardware design of prototype clocks.
@@ -52,8 +59,8 @@ without GNSS can apply what the others measured to the same broadcasts it hears.
 
 ## Constraints
 
-- The work is self-funded: no FPGAs and no atomic clock ensembles.
-- The survey is of the Chicago metro area. Hardware designs must work worldwide; the list of usable signals will
+- The work is self-funded: no fancy FPGAs and no atomic clock ensembles.
+- The survey is of the Chicago and London metro areas. Hardware designs must work worldwide; the list of usable signals will
   differ by region.
 - Clocks are hosted by friends of Bob.
 - All work is open source.
