@@ -305,3 +305,43 @@ the rev A boards the rod coupling gets its own buffered branch.
 **What this section cannot say until the board's properties arrive:** which row of the table applies; the connector
 and so the cable; and whether a second output is free for a 6.4 kHz LF comb, which the eLoran band would use
 (`lf-receiver-buy-not-build.md`).
+
+#### What PePPAR-Fix could say of the board, and the bench step it leaves (2026-12-02)
+
+*Relayed by the lead as properties; nothing here is board wiring.*
+
+- **The unit is the OTC, `otcBob1`,** and Bob is present for any change: a bad output configuration can take that host
+  off the network.
+- **Two external PPS connectors.** Whether they are two independently configurable outputs or one signal fanned out is
+  **unknown** until a read-only look, on Bob's go. No other connector can be given a signal by configuration.
+- **So the count of independent periodic outputs is one or two, not three.** A 6.4 kHz LF comb beside a 32 kHz comb and
+  a PPS is **not available from this board as it stands**.
+- **Signal standard and level into 50 Ω: not recorded.** They are a bench measurement, below.
+- **Frequency:** exactly 32,000 Hz and 1 Hz from one stage by integer division, edges on a grid, 50 % duty achievable in
+  principle. The configuration may not persist across a power cycle, so the test is one session.
+
+**Consequence for London [D].** The watermark needs a comb **and** a PPS at once.
+- **If the two connectors are independent:** one carries 32 kHz and the other the PPS, the injector's two inputs are
+  fed as today, and the rod's two turns take the PPS through the tap resistor described above. Usable, with no LF comb.
+- **If they are one signal:** the board gives a comb or a PPS, not both. It is then **not usable for the London node as
+  it stands**. The ways round it are all hardware: a divider of our own that makes the PPS from the comb (÷32,000,
+  needing a reset to pick the right edge of the second), or a tap inside the board, which is the board owner's to
+  offer. Taking the PPS from another clock while the comb comes from this one is not a way round it, since the two
+  must share one timebase.
+
+**The bench step that comes before any A/B: read the output's standard, swing and edge.** Bob's hands, a scope; I name
+the table row from the readings.
+1. **Unloaded first:** the output into the scope at 1 MΩ, DC-coupled, a short cable. Read the high and low levels, the
+   DC average, the period, the duty, and the 10–90 % rise and fall times (the cable will ring; read the levels on the
+   flat parts). A swing near 3.3, 2.5 or 1.8 V from 0 V means LVCMOS at that supply. A swing of a few hundred mV riding
+   on 0.9 to 2.3 V means one leg of a differential pair.
+2. **Then loaded, through a pad:** the output into a 10 dB (or larger) 50 Ω pad, then the scope at 50 Ω. The pad keeps
+   a CMOS driver from being asked for tens of mA into a bare 50 Ω DC load [A: the driver's rated load was not read].
+   The loaded swing against the unloaded one gives the source impedance, R_s = R_load × (V_open / V_loaded − 1), with
+   R_load the pad's 50 Ω input.
+3. **Both connectors, both readings**, and whether the two move together when one is reconfigured, which is the
+   independence question answered from outside.
+4. If the spectrum analyzer is used instead: a DC block and at least 30 dB of pad ahead of it, since the output carries
+   DC and a 3.3 V edge.
+
+Record the scope's bandwidth beside the rise time: a slow scope reports its own rise time.
