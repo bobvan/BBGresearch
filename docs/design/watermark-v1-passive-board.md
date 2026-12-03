@@ -1,0 +1,126 @@
+# Watermark V1: a passive injector on perfboard, for the London node
+
+*Hardy, 2026-12-03, at Bob's request. **A plan, not a schematic.** Values are starting points with their arithmetic shown,
+to be set by measurement on the bench before the trip. Tags: **[M]** measured here (page cited), **[D]** derived, **[A]**
+assumed. Rev A's injector checklist (`rev-a-requirements-injector.md`) is the source of most rules below; this board is
+its passive, hand-built subset.*
+
+## What it does
+
+Takes two or three 3.3 V square waves (PPS, Comb1 at 32 kHz, an optional vernier comb), attenuates them, and adds them to
+the signal from two or three antennas, driving two or three 50 Ω outputs to receivers and one twisted pair to the LF
+rod's coupling turns. SMA female everywhere except the twisted pair. Jumpers on two-row 0.1" headers set the levels in
+London.
+
+## The one topology decision: inject by TAPS, not by combiners
+
+**Each antenna has a straight 50 Ω through path from its SMA input to its SMA output. The watermark is added to that path
+through a high-value resistor (a "tap") at one point.** No resistive combiner sits in the antenna path. Reasons, each from
+something measured or decided here:
+
+- **The antenna path is barely touched.** A 1 kΩ tap across a line that sees 25 Ω (antenna and receiver in parallel)
+  costs about 0.2 dB [D]. A resistive two-way costs 6 dB in each direction (I-ISO-2).
+- **The watermark is not sent back out of the antenna at full level.** The tap attenuates toward the antenna as much as
+  toward the receiver, about 32 dB at 1 kΩ [D], where a combiner passes it at 6 dB.
+- **Each source drives its own taps and nothing else.** Our comb's edge asymmetry was slaved to the PPS pin's state
+  because both drove one resistive network [M, `2026-09-24-comb-asymmetry-is-slaved-to-sdp0.md`]. Separate taps to each
+  line mean no shared node between PPS and comb before the line (I-ISO-3).
+- **The level is set by the tap resistor, and hardly at all by the source.** The tap is 20 to 1,000 times the source's
+  impedance, so a 3.3 V pin, a ClockMatrix output or a generator give nearly the same level through the same tap.
+
+## Block plan
+
+```
+ SMA  PPS  ──┬─[TERM jumper: 51 Ω to ground, ON only if the source drives 50 Ω]
+             ├─[C_pps]──┬─[tap header]── line A
+             │          ├─[tap header]── line B
+             │          ├─[tap header]── line C
+             │          └─[LF header: 33k / 100k / 330k / 1M]──┐
+ SMA  COMB1 ─┬─[TERM]──[R_sum 100 Ω]──┐                        │
+ SMA  COMB2 ─┬─[TERM]──[R_sum 100 Ω]──┴─ comb node ─[C_comb]─┬─[tap header]── line A
+                                                             ├─[tap header]── line B
+                                                             ├─[tap header]── line C
+                                                             └─[LF header]─────┤
+                                                                               └── LF select ── twisted pair ── 2 turns on the rod
+ SMA ANT A ─────────────── line A ──────────────── SMA OUT A
+ SMA ANT B ─────────────── line B ──────────────── SMA OUT B
+ SMA ANT C ─────────────── line C ──────────────── SMA OUT C
+ each line: a DC bleed to ground behind a jumper, and a footprint for a low-capacitance TVS at the ANT SMA (I-LEG-10)
+```
+
+**Splitting an antenna between two receivers is a separate, fixed module on the same board** (its own SMA in and two SMA
+outs, a three-resistor 50 Ω splitter), cabled in or out by hand. **Routing is done with SMA cables, not jumpers** (see
+*Limits*).
+
+## Starting values [D]
+
+**Comb taps (per line, one jumper selects one resistor; more than one jumper puts them in parallel):**
+
+| tap | 32 kHz fundamental at the receiver | per line at 30 MHz (n = 939) | current from the source per tap |
+|---|---|---|---|
+| 330 Ω | −6.6 dBm | about −66 dBm | 9.3 mA |
+| **1 kΩ** | **−15.8 dBm** | **about −75 dBm** | 3.2 mA |
+| 3.3 kΩ | −26.0 dBm | about −86 dBm | 1.0 mA |
+| 10 kΩ | −35.6 dBm | about −95 dBm | 0.3 mA |
+
+From a 3.3 V square (fundamental 2.10 V peak) into a line seeing 25 Ω; harmonic n is 20·log10(n) under the
+fundamental for an ideal square. **1 kΩ is about the level the FoB0 interim injector delivers today** (my estimate of
+12-02, ±6 dB), so it is the default.
+
+**PPS taps:** the same arithmetic; offer 470 Ω, 1.5 kΩ, 4.7 kΩ and 15 kΩ. The level a dongle needs and the level that
+makes a receiver limit are both receiver-specific, so this is set by a step on the bench (below).
+
+**The LF turns:** a current source, I = 3.3 V / R into a winding of a few ohms. The two-turn coupling on MadHat was linear
+at 50 dB of pad and limited at 30 dB [M, `2026-12-02-pps-into-a-rod-by-two-turns.md`], which corresponds to a series
+resistance near **165 kΩ** for linear and **17 kΩ** for limiting [D, from that chain's pads; ±several dB]. So offer
+**33 k, 100 k, 330 k and 1 M** (100, 33, 10 and 3.3 µA), and expect 330 k to be the working value. A jumper selects PPS
+only, comb only, or both into the turns.
+
+**Summing the two combs:** each comb through 100 Ω to a common node, so an undriven comb input (no cable, or a cable with
+its far end open) changes the other comb's level by under 1 dB [D]. If an input is unused, put its TERM jumper on.
+
+**DC blocks:** C_comb 100 nF (film or C0G) gives a 1.6 kHz corner through a 1 kΩ tap, which passes a 6.25 kHz vernier
+comb; C_pps 4.7 nF C0G as in rev A (about 100 kHz corner through ~330 Ω), so only the PPS edges reach the line [D].
+
+## Rules carried from what we measured
+
+1. **Don't overload a NIC pin.** An i210 pin is specified for about 6 mA [A, its data sheet's VOH condition], and its load
+   is part of the comb's shape (rule 3 above). **The total current a source supplies through all its taps must stay
+   under about 6 mA**: three 1 kΩ comb taps draw about 10 mA. With an i210 as the source, use 1.5 kΩ or higher with three
+   lines, and never the TERM jumper. A ClockMatrix output drove 50 Ω directly [M, about +9.6 dBm into 50 Ω derived,
+   `2026-12-02-clockmatrix-output-as-a-32khz-comb-first-look.md`], so it can take the TERM jumper and any tap.
+2. **Prove linearity by a step, never by a clip gate.** At each receiver, move a tap one column (about 10 dB) and require
+   the line or the edge to move by that much (I-LF-13). The RSPduo limited below ADC full scale with clip_frac 0.
+3. **Terminate every unused port.** An unselected input on the RSPduo passed our comb into its Hi-Z capture [M]. Unused
+   OUT and ANT connectors get a 50 Ω load.
+4. **Shield the board.** Open-microstrip dividers radiated the comb into receivers with the feed unplugged [M,
+   I-SH-2]. Build in a die-cast box with the SMAs as bulkheads, ground the box at one point, and keep the twisted pair's
+   entry away from the antenna inputs.
+5. **A jumper change is a re-make.** Re-making one SMA joint moved a comb delay reading by up to 6.5 ns, and a loose
+   reference connector cost whole-cycle steps of 100 to 900 ns [M]. After any jumper or cable change, re-measure the
+   comb-to-PPS offset before trusting a timing.
+6. **Record every jumper position with every capture.** A tap value is a claim until stepped (RULE 2).
+
+## Limits of a perfboard and jumpers
+
+- **Above about 100 MHz the tap resistor stops setting the level.** One pickoff of 1 pF of stray capacitance (a header
+  pin and a jumper are about that) is 318 Ω at 500 MHz and 1.6 kΩ at 100 MHz [D]. So a 10 kΩ tap is a ~1 pF capacitor
+  at UHF, and the UHF comb level is set by layout, not by the jumper. Rev A handles this with a UHF-only branch through a
+  set capacitor (I-WM-4). For V1: **measure the UHF level of each tap setting once**, and if UHF needs less, add a fixed
+  SMA pad on that OUT.
+- **Jumpers in a 50 Ω antenna path would be stubs at UHF.** That is why routing is by cable and the antenna lines run
+  straight, connector to connector, on short wires over a ground plane (copper-clad perfboard, or copper tape under the
+  board).
+- **A source cable is not terminated at the board** unless TERM is on, so a long cable rings at UHF. Keep source cables
+  short (under 30 cm) and of fixed length; the ringing is then repeatable and calibrated out with the rest.
+
+## Open questions for Bob
+
+1. **The twisted pair** is assumed to drive the coupling turns, while the rod's own winding goes straight to the RSPduo's
+   Hi-Z terminals and does not pass through this board. Correct?
+2. **The sources in London:** an i210 card's pins (current-limited; rule 1), a ClockMatrix board (50 Ω-capable), or both?
+   If the i210, a single 3.3 V buffer chip per input makes rule 1 go away at the cost of a power wire. Passive is fine if
+   the taps stay at 1.5 kΩ or more.
+3. **The vernier comb's frequency,** which sets C_comb: 100 nF covers anything from about 5 kHz up.
+4. **Box size and connector count:** 3 sources + 3 ANT + 3 OUT + the splitter module's 3 + the twisted pair is 12 SMAs
+   and a gland.
