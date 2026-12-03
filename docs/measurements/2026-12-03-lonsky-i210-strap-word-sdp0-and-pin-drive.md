@@ -88,6 +88,18 @@ timestamps are identical to the nanosecond** (e.g. 1796340007.327560425 on both)
 pins and both channels timestamp it. Either can be ts2phc's input; the other stays an input nothing arms (the
 no-output marker refuses it as a PEROUT).
 
+⚠ **5 ms is the lab distribution amplifier's pulse width, not a property of this card: set and verify it per source**
+(the lead). In London the EXTTS source is the node's own GNSS receiver, whose PPS width is its own setting (u-blox
+CFG-TP; not 5 ms by default). ts2phc needs `extts_polarity both` and a DECLARED pulsewidth equal to the MEASURED one,
+or it alternates edges and parks at the midpoint (`ts2phc-pulsewidth-midpoint`, recurred twice). When that receiver is
+wired to SDP1+SDP2, measure its width there with `sdpin.py --pins 1,2` before configuring anything.
+
+**SDP0 has two loads in London** (the lead): the injector's PPS tap and the GNSS receiver's EXTINT (TIM-TM2, for
+bbgld's EXTINT discipline). Take the EXTINT feed from the PIN side, ahead of V1's 560 Ω and its DC block, so EXTINT sees
+the full logic swing rather than the tapped and AC-coupled copy; an EXTINT input is high impedance, so it adds no
+meaningful current to the pin [D]. Record that cable's length beside the EXTINT results, since it delays the edge EXTINT
+timestamps.
+
 **SDP3** → tinySA on clkPoC3 (pad as Bob cabled it, not stepped), same method as SDP0 above, PEROUT chan 1 at 1.25 MHz,
 armed 23:26:0xZ for about 15 s:
 
