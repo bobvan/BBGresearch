@@ -14,23 +14,28 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 FS_COUNTS = 2048.0          # a 12-bit converter; airspy_rx INT16_IQ is checked against this, not assumed (see adc_max below)
 
-def spectrum(x, rate, nfft=1 << 16):
-    """Welch power spectrum of complex x, dBFS per bin (full scale = FS_COUNTS), frequencies in Hz from the tune."""
-    w = np.hanning(nfft); acc = np.zeros(nfft); n = 0
-    for i in range(0, len(x) - nfft + 1, nfft):
-        acc += np.abs(np.fft.fftshift(np.fft.fft(x[i:i + nfft] * w))) ** 2; n += 1
-    p = acc / max(n, 1) / (np.sum(w) ** 2) / FS_COUNTS ** 2
-    return np.fft.fftshift(np.fft.fftfreq(nfft, 1 / rate)), 10 * np.log10(p + 1e-30), n
+NFFT = 1 << 16
 
-def analyse(raw, rate):
-    """raw: int16 array, I and Q interleaved."""
+def analyse(raw, rate, chunk_segments=4):
+    """raw: int16, I and Q interleaved: an ndarray or an np.memmap of the capture file.  Everything ACCUMULATES over chunks
+    of chunk_segments x NFFT samples, so peak memory is a few chunks (about 25 MB), never a multiple of the file: a
+    whole-file float conversion needs 8 to 10 times the file, which is what took MadHat down on 2026-11-19."""
     from tinysa_look import line_threshold
-    i, q = raw[0::2].astype(np.float32), raw[1::2].astype(np.float32); x = i + 1j * q
-    r = dict(n_samples=int(len(x)), adc_max=float(max(np.abs(i).max(), np.abs(q).max())), rms_counts=float(np.sqrt(np.mean(np.abs(x) ** 2) / 2)),
-             dc_i=float(i.mean()), dc_q=float(q.mean()))
-    r["peak_frac"] = r["adc_max"] / FS_COUNTS; r["clip_frac"] = float(np.mean((np.abs(i) >= FS_COUNTS - 1) | (np.abs(q) >= FS_COUNTS - 1)))
-    f, p, nseg = spectrum(x - x.mean(), rate); keep = np.abs(f) < 0.45 * rate; f, p = f[keep], p[keep]
-    thr, how = line_threshold(p); rbw = rate / (1 << 16) * 1.5
+    n = len(raw) // 2; w = np.hanning(NFFT).astype(np.float32); acc = np.zeros(NFFT); nseg = 0
+    amax = 0.0; s2 = 0.0; si = 0.0; sq = 0.0; railed = 0; used = 0; step = chunk_segments * NFFT
+    for a in range(0, n, step):
+        blk = np.asarray(raw[2 * a:2 * min(a + step, n)]); i = blk[0::2].astype(np.float32); q = blk[1::2].astype(np.float32)
+        amax = max(amax, float(np.abs(i).max()), float(np.abs(q).max())); s2 += float(np.sum(i * i) + np.sum(q * q)); si += float(i.sum()); sq += float(q.sum())
+        railed += int(np.count_nonzero((np.abs(i) >= FS_COUNTS - 1) | (np.abs(q) >= FS_COUNTS - 1))); used += len(i)
+        x = (i - i.mean()) + 1j * (q - q.mean())                                          # the DC bin only; per chunk
+        for k in range(0, len(x) - NFFT + 1, NFFT):
+            acc += np.abs(np.fft.fftshift(np.fft.fft(x[k:k + NFFT] * w))) ** 2; nseg += 1
+        del blk, i, q, x
+    r = dict(n_samples=int(used), adc_max=amax, rms_counts=math.sqrt(s2 / max(used, 1) / 2), dc_i=si / max(used, 1), dc_q=sq / max(used, 1))
+    r["peak_frac"] = amax / FS_COUNTS; r["clip_frac"] = railed / max(used, 1)
+    f = np.fft.fftshift(np.fft.fftfreq(NFFT, 1 / rate)); p = 10 * np.log10(acc / max(nseg, 1) / (float(np.sum(w)) ** 2) / FS_COUNTS ** 2 + 1e-30)
+    keep = np.abs(f) < 0.45 * rate; f, p = f[keep], p[keep]
+    thr, how = line_threshold(p); rbw = rate / NFFT * 1.5
     pk = [k for k in range(1, len(p) - 1) if p[k] > thr and p[k] >= p[k - 1] and p[k] >= p[k + 1]]
     pk = sorted(pk, key=lambda k: -p[k])[:12]
     r.update(floor_dbfs_bin=float(np.median(p)), floor_dbfs_hz=float(np.median(p) - 10 * math.log10(rbw)), rbw_hz=rbw, n_segments=nseg,
@@ -59,21 +64,26 @@ if __name__ == "__main__":
     if g.selftest: selftest(); sys.exit(0)
     if not (g.serial and g.device): ap.error("--serial and --device are required")
     n = int(g.rate * g.seconds); need = 4 * n; avail = int(open("/proc/meminfo").read().split("MemAvailable:")[1].split()[0]) * 1024
-    if need * 4 > avail: ap.error(f"capture of {need/1e6:.0f} MB needs about {need*4/1e6:.0f} MB to analyse; only {avail/1e6:.0f} MB available: shorten --seconds")
+    # The file sits in /dev/shm, which IS memory.  The analysis is chunked and needs little more, but the margin is kept
+    # at ten times the file (the lead, 2026-12-03): this host has under 1 GB and other things run on it.
+    if need * 10 > avail: ap.error(f"a capture of {need/1e6:.0f} MB wants {need*10/1e6:.0f} MB available; only {avail/1e6:.0f} MB: shorten --seconds or lower --rate")
     from radiolock import radio
     os.makedirs(g.out, exist_ok=True); rec = dict(label=g.label, serial=g.serial, rate=g.rate, gains_set=dict(lna=g.lna, mixer=g.mixer, vga=g.vga),
-                                                  t_host_utc=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), tunes=[])
+                                                  t_host_utc=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), mem_available_bytes_at_start=avail,
+                                                  capture_bytes=need, tunes=[])
     with radio(g.who, f"airspy baseline: {g.label}", device=g.device):
         rec["info"] = subprocess.run(["airspy_info"], capture_output=True, text=True, timeout=20).stdout
         for tune in [float(x) for x in g.tunes.split(",")]:
             fn = f"/dev/shm/airspy-{g.label}-{int(tune)}.iq"; t0 = time.time()
             cp = subprocess.run(["airspy_rx", "-s", g.serial, "-r", fn, "-f", f"{tune/1e6:.6f}", "-a", str(int(g.rate)), "-t", "2", "-l", str(g.lna), "-m", str(g.mixer),
                                  "-v", str(g.vga), "-n", str(n)], capture_output=True, text=True, timeout=60 + 10 * g.seconds)
-            dt = time.time() - t0; tail = (cp.stdout + cp.stderr).strip().splitlines()[-3:]
+            dt = time.time() - t0; alltext = (cp.stdout + cp.stderr).strip().splitlines(); tail = alltext[-3:]
+            loss = [l for l in alltext if any(w in l.lower() for w in ("drop", "lost", "overrun", "overflow", "underrun"))]   # what the tool SAYS about loss, kept whole
             if cp.returncode or not os.path.exists(fn): print(f"  {tune/1e6:.3f} MHz: airspy_rx FAILED rc={cp.returncode}: {tail}"); rec["tunes"].append(dict(tune=tune, error=tail)); continue
-            raw = np.fromfile(fn, np.int16); r = analyse(raw, g.rate); r.update(tune=tune, asked=n, wall_s=dt, tool_tail=tail); rec["tunes"].append(r)
-            if not g.keep: os.remove(fn)
+            raw = np.memmap(fn, np.int16, mode="r"); r = analyse(raw, g.rate); del raw
+            if not g.keep: os.remove(fn)                                                   # before anything else is built
+            r.update(tune=tune, asked=n, wall_s=dt, tool_output=alltext[-12:], tool_loss_lines=loss); rec["tunes"].append(r)
             print(f"  {tune/1e6:8.3f} MHz: {r['n_samples']}/{n} samples; rms {r['rms_counts']:.1f} counts, peak {r['peak_frac']:.3f} of full scale, railed {r['clip_frac']:.2e}, "
-                  f"DC {r['dc_i']:+.1f}/{r['dc_q']:+.1f}; floor {r['floor_dbfs_hz']:.1f} dBFS/Hz; {len(r['spurs'])} spur(s) over the threshold"
+                  f"DC {r['dc_i']:+.1f}/{r['dc_q']:+.1f}; floor {r['floor_dbfs_hz']:.1f} dBFS/Hz; {len(r['spurs'])} spur(s) over the threshold; tool says of loss: {loss if loss else 'nothing'}"
                   + ("".join(f"; {f/1e6:+.3f} MHz {p:.1f} dBFS" for f, p in r["spurs"][:4])))
     p = os.path.join(g.out, f"airspy-{g.label}-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}.json"); json.dump(rec, open(p, "w")); print("  saved", p)
