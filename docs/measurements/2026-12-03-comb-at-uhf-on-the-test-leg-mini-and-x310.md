@@ -49,7 +49,7 @@ band, and inside ch33 there is none; in-band mean power was used (+10.3 dB).
 
 ## 3. At an empty tune, 611 MHz: both receivers see it, the Mini only at higher gain
 
-611 MHz is the centre of ch37 (608 to 614 MHz), reserved in the US for radio astronomy with no TV allocation (Survey's
+611 MHz is the center of ch37 (608 to 614 MHz), reserved in the US for radio astronomy with no TV allocation (Survey's
 choice, by rule; no earlier measurement vouched for it). Looked at once: 24 dB quieter in band than 587 MHz.
 
 | receiver | gains | comb |
