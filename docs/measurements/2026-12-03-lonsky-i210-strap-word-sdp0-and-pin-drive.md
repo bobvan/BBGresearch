@@ -111,3 +111,15 @@ armed 23:26:0xZ for about 15 s:
 
 A clean square (odd harmonics within 1.4 dB of 1/n, even 61.6 dB down). So all three of the card's connections work as
 mapped: SDP0 out, SDP3 out, SDP1+SDP2 in. Pins left `0 0` on all four, nothing armed.
+
+**What the even line says about δ, read correctly [D] (Caleb's arithmetic, checked).** "Even 61.6 dB down" above is
+against the FUNDAMENTAL, which is the wrong reference for the asymmetry law: `|tan(π·δ·f)|` compares an even line with
+the ODD ENVELOPE AT ITS OWN FREQUENCY, i.e. for a square the fundamental − 20 log n (−6.0 dB at n = 2). On that basis the
+2.5 MHz line is 55.6 dB under for SDP3 (ratio 1.66e−3) and 58.6 dB under for SDP0 (1.17e−3), so δ = ratio/(π·2.5 MHz) ≈
+**212 ps (SDP3) and 150 ps (SDP0)** at a 1.25 MHz PEROUT. Conditions inside the claim: each pin driving a bare 30 dB pad
+(the ~5× overload above), tinySA at 10 kHz RBW, ±1–2 dB, so about ±25 % in δ. Two caveats beyond the level error: the even
+lines sat only ~10–12 dB over the local ±50 kHz median, which is marginal for this instrument (`tinysa.py`: require the
+weak family ~10 dB clear); and the tinySA's own second-order distortion at −18 dBm input is not bounded here, and would
+add to an even line. So these are UPPER-ish estimates of δ under overload, not measurements of δ proper. They are the
+overloaded reference Caleb's T5 compares against at rated current. The same fundamental-versus-envelope slip cost a 2×
+on 12-02 (10 MHz outputs: 18 and 45 ps quoted where 36 and 65–90 ps were right), hence spelling it out.
