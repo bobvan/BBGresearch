@@ -181,3 +181,21 @@ predictions in `docs/registrations/2026-12-03-airspy-r2-on-ptboat/`):
    nor excluded by any of this. The absence of a sideband ladder, which is the larger difference from the i210, does
    not depend on it.
 4. Without the capacitor, the R2 railed at gains 10/10/10 on this source through 30 dB: the gain ceiling there.
+
+⚠ **Corrected 2026-12-03 02:28Z: item 2 is resolved, and not in the instruments.** The analyzer was put back on that
+connector (same 30 dB and capacitor) and read all 21 harmonics from 10 to 210 MHz (40 kHz spans, RBW 1000 Hz, two
+scans). It now AGREES with the receiver: even line against its odd neighbors −33.4, −29.7, −27.4, −24.8, −23.7, −21.4,
+−21.3, −20.0, −18.5 dB at 40 to 200 MHz (the receiver: −30.8, −29.9, −25.8, −24.8, −23.5, −21.7, −21.2, −19.5, −18.6),
+within 0.5 dB from 100 MHz up; exponent 1.08 ± 0.02; about 175 ps. **So the source changed:** the same analyzer on the
+same path read the 40 MHz even line 41.8 dB under its neighbors at 20:44Z 12-02 and 33.4 dB under at 02:26Z 12-03.
+Stated with its configuration: this board's 10 MHz output, nominally at one setting, had an edge displacement of
+about 65 to 90 ps on 12-02 and about 175 ps on 12-03. Between the two it was written to 32,000 Hz and restored, the
+board's software was restarted, and five and a half hours passed. Which of the three did it is not known; every
+setting of that output that can be read back is reported identical before and after (PePPAR-Fix). So the edge
+displacement of these outputs is **not a fixed property**, and a comb's symmetry may differ from one bring-up to the
+next. For scale, the vendor guarantees the single-ended duty cycle only as 47 to 53 % at a 3.3 V or 2.5 V output supply
+(45 to 55 % at 1.8 V or 1.5 V), and gives 20 % to 80 % rise and fall times at 3.3 V of 100 to 115 ps minimum, 254 to
+275 ps typical and 380 to 510 ps maximum, by the output-impedance setting (Renesas 8A34002 data sheet, August 13, 2023,
+Table 37, pages 89 to 90; figures as read from the table by the lead, not by me). At 3.3 V, which our measured level
+indicates [derived], 47 to 53 % at 10 MHz is ±3 ns: 175 ps is about seventeen times inside the guarantee. A run reading the ratio every ten
+minutes overnight, with nothing done to the board, was started at 02:32Z to test time and temperature alone.
