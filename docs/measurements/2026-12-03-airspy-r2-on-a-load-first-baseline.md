@@ -6,6 +6,16 @@ A baseline of the receiver alone, before it is given anything to receive. Every 
 (serial ending 2E596AD7, firmware v1.0.0-rc10 of 2016-09-19), with its input on a 50 Ω load, at gains LNA 5, mixer 5,
 VGA 5, on clkPoC3**. It is not a statement about the model.
 
+⚠ **Corrected 2026-12-03 03:10Z: every "dBFS" on this page is 24.1 dB too high, every "fraction of full scale" is 16
+times too high, and "no sample at the rails" was not a clip test.** The tool took full scale as 2048 counts. The
+receiver's library writes its 16-bit samples as the 12-bit converter's value less 2048, shifted left four places
+(libairspy, `airspy.c`, `convert_samples_int16`), so full scale is ±32,768 and one converter step is 16 counts. The
+"railed" count was therefore a count of samples above 1/16 of full scale. Subtract 24.1 dB from every dBFS figure below
+(floor −112 → −136 dBFS/Hz at 10 MS/s; spurs −68 → −92 dBFS) and divide every peak fraction by 16 (the start-up
+transient was 0.41 of full scale, not six times). The levels in counts, the steadiness, the kurtosis and the spur offsets
+are unchanged. **This unit's converter was never checked for clipping**; it is no longer on a bus to check. The tool now
+reads the clip from the converter's own samples (`airspy_rx -t 4`).
+
 ## Conditions
 
 - **Host:** clkPoC3, a Raspberry Pi Compute Module 4 (905 MB of memory, USB 2 only), with a tinySA Ultra on the same

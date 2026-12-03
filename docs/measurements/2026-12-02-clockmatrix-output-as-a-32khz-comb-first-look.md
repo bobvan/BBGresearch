@@ -181,6 +181,10 @@ predictions in `docs/registrations/2026-12-03-airspy-r2-on-ptboat/`):
    nor excluded by any of this. The absence of a sideband ladder, which is the larger difference from the i210, does
    not depend on it.
 4. Without the capacitor, the R2 railed at gains 10/10/10 on this source through 30 dB: the gain ceiling there.
+   ⚠ **Retracted 2026-12-03 03:10Z:** "railed" was a count of samples above 1/16 of full scale, from a wrong full scale
+   in the tool (see the R2 baseline page's correction). Whether the R2's converter clipped there was never measured. For
+   comparison, an Airspy Mini at gains 10/10/10 on a strong FM station on the test leg read its converter at 0.70 of full
+   scale with no sample at the rails. The R2's ratio results above do not depend on this: they held across ten gain settings.
 
 ⚠ **Corrected 2026-12-03 02:28Z: item 2 is resolved, and not in the instruments.** The analyzer was put back on that
 connector (same 30 dB and capacitor) and read all 21 harmonics from 10 to 210 MHz (40 kHz spans, RBW 1000 Hz, two
