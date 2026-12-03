@@ -72,7 +72,7 @@
    "lock": ".radio-rtl-NESDR1.lock",
    "direct_branch": 2,
    "direct_branch_basis": "measured 2026-09-27 by ADC-liveness sweep (tools/adcsweep.py: distinct ADC codes per tune, no comb, no antenna): direct=2 LIVE at every tune 0.5-14 MHz (higher rms than BBG0 at MF, but BOTH units SATURATE below ~2 MHz on a bare whip -- peak 1.414 = railed; compare at HF); direct=1 stuck (dead constant) above 2 MHz. RETRACTS the 2026-09-26 'I branch' reading, which scored a dead-constant stream with a comb discriminant under uncontrolled AGC.",
-   "desc": "NooElec NESDR SMArt v5 (Bob's, arrived 2026-09-26; EEPROM serial written to NESDR1). Spec'd 100 kHz-1.75 GHz. MEASURED 2026-09-26 (go/no-go, watermark comb): tuner VHF/UHF solid (disc 20.2 dB @112 MHz, 14.7 @519). Direct-samples on the Q BRANCH (direct=2) like the Blog units -- the 09-26 'I branch' finding is RETRACTED (dead-constant stream mis-scored; AGC was uncontrolled). Vendor's '+15 dB HF SNR' is not yet tested cleanly: MF saturates on a bare whip; compare at HF with the operating point gated. \u26a0 LEVELS from 2026-09-26 are DETECTIONS ONLY (in-line pads found MISLABELLED that evening, plus the resistive-split coupling): the HEARD/absent verdicts and the branch finding stand, the line/peak figures do not. Chain-independent reference: docs/measurements/2026-09-26-nesdr1-terminated-baseline.md. Quantitative comparison is Caleb's. Travel candidate for FoB1. Spec: https://www.nooelec.com/store/sdr/sdr-receivers/nesdr-smart-sdr.html"
+   "desc": "NooElec NESDR SMArt v5 (Bob's, arrived 2026-09-26; EEPROM serial written to NESDR1). Spec'd 100 kHz-1.75 GHz. MEASURED 2026-09-26 (go/no-go, watermark comb): tuner VHF/UHF solid (disc 20.2 dB @112 MHz, 14.7 @519). Direct-samples on the Q BRANCH (direct=2) like the Blog units -- the 09-26 'I branch' finding is RETRACTED (dead-constant stream mis-scored; AGC was uncontrolled). Vendor's '+15 dB HF SNR' is not yet tested cleanly: MF saturates on a bare whip; compare at HF with the operating point gated. ⚠ LEVELS from 2026-09-26 are DETECTIONS ONLY (in-line pads found MISLABELLED that evening, plus the resistive-split coupling): the HEARD/absent verdicts and the branch finding stand, the line/peak figures do not. Chain-independent reference: docs/measurements/2026-09-26-nesdr1-terminated-baseline.md. Quantitative comparison is Caleb's. Travel candidate for FoB1. Spec: https://www.nooelec.com/store/sdr/sdr-receivers/nesdr-smart-sdr.html"
   },
   "rtl-NESDR2": {
    "kind": "rtl",
@@ -118,6 +118,14 @@
    "lock": ".radio-rx888-04BE.lock",
    "resource": "usb 04b4:00f3 (FX3 DFU) / 04b4:00f1 (running), FX3 serial 0000000004BE; SoapySDR driver=SDDC",
    "desc": "RX-888 MkII (FX3 + 130 MS/s ADC; HF direct + R828D VHF). History: MadHat 09-27 dropped off the bus even in DFU with usb4-port1 SuperSpeed config errors; TimeHat 10-05/06 firmware upload OK then never re-enumerated, same config error. docs/reference/rx888-mkii.md, lab-instruments.md."
+  },
+  "airspy-2E596AD7": {
+   "kind": "airspy",
+   "lock": ".radio-airspy-2E596AD7.lock",
+   "resource": "usb:1d50:60a1 serial=0x637862DC2E596AD7 (airspy_rx -s 0x637862DC2E596AD7)",
+   "desc": "Airspy R2 (board 'AIRSPY', firmware v1.0.0-rc10 2016-09-19), arrived 2026-12-02. First seen on clkPoC3 (a Compute Module 4, 905 MB RAM, USB 2 only), input on a 50 ohm load. Tools: Debian airspy 1.0.10 (airspy_info, airspy_rx); no SoapySDR module installed.",
+   "range": "24 - 1700 MHz by the vendor's tool; sample rates as the board reports them: 10 and 2.5 MS/s.",
+   "traps": "No hardware timestamps. 10 MS/s is 40 MB/s as 16-bit IQ: capture to /dev/shm only, and size it against free memory first (clkPoC3 has under 1 GB). Sample loss on a USB 2 host at 10 MS/s is NOT yet tested: a terminated input cannot show it. The name uses the low 32 bits of the serial."
   }
  }
 }
