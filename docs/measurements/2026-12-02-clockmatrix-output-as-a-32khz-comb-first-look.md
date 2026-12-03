@@ -16,6 +16,9 @@ The board is described here by its properties only. How it makes its outputs is 
   at 91 MHz, 20 dB at 151 MHz and 18 dB at 251 MHz, where the prediction was "equal". By the same law that bounds δ at
   **under 0.15 ns** (0.21 ns at 91 and 151 MHz, 0.15 ns at 251 MHz). The prediction was wrong in our favor: the
   i210's δ is 0.212 ns.
+  ⚠ **Corrected 2026-12-03:** "in our favor" claims too much. Under 0.15 ns is a BOUND, and a later measurement on
+  the second board's 10 MHz output found 185 ps, which these bounds exclude only by 1 to 1.4 dB. The comb is not
+  shown to be much better than the i210's 212 ps. See *Addendum, 2026-12-03*.
 - **The absence is a real bound, because the detector was then made to fire.** With the output at 31,250 Hz and its
   duty deliberately set one count off half (run B3), an even family appeared at the level the law gives for
   δ = 2.0 ns, to under 1 dB at 91 and 151 MHz, and the odd family vanished at 251 MHz, its predicted null.
@@ -50,6 +53,9 @@ The board is described here by its properties only. How it makes its outputs is 
   written 19:29Z; look order `f4812e10…`; B3 addendum `5e102d67…`, written 20:12Z, before B3).
 - **Deviation, recorded before the first sweep:** the "before" step ran ahead of the load control, because the output
   was already cabled. The load control (the path's source end on 50 Ω) was not run on this day.
+  **Taken 2026-12-03 02:09 to 02:12Z**, analyzer on a 50 Ω load, both passes: no line in any of the four spans (maxima
+  4.8 to 7.1 dB over floors of −114 to −115.5 dBm at RBW 1000 Hz, three scans; 2.7 to 4.0 dB over −118 to −119.5 dBm
+  at RBW 200 Hz, two scans). Nothing in these spans was the analyzer's.
 - The analyzer host's system clock was poor that day (about 49 ms off); times are to the second at best.
 
 ## The runs
@@ -67,6 +73,10 @@ The board is described here by its properties only. How it makes its outputs is 
 The fundamental reads −41.0 dBm. The four spans are empty (no line over the floor's own maxima). The 2nd harmonic at
 20 MHz is −94.7 dBm; allowing the path's tilt that is about 59 dB under the fundamental at the source, **δ of about
 18 ps** on an even division. This is the tightest symmetry number of the day.
+
+⚠ **Corrected 2026-12-03: that figure was computed wrongly.** It took the 2nd harmonic against the FUNDAMENTAL. The law
+compares an even line with its ODD NEIGHBORS at the same frequency, which at 20 MHz means the fundamental's level scaled
+by 1/n. Done so from the same record it is **about 36 ps**, not 18.
 
 ### Odd-family medians, dBm at the analyzer (RBW 1000 Hz)
 
@@ -119,6 +129,9 @@ a bound is rounded toward the weaker claim.
 
 ## What this does and does not show
 
+⚠ **Corrected 2026-12-03:** "more symmetric than the i210's" below is not shown; read it as "with an edge displacement
+under 0.15 ns as a bound" (see the addendum).
+
 It shows that the output, at the 32,000 Hz our software assumes, is a square wave more symmetric than the i210's, with
 no sideband ladder down to the analyzer's bound, on one board, one output, one afternoon, through one path.
 
@@ -127,3 +140,44 @@ intercept on a receiver; the comb edge against the board's PPS; HF and 519 MHz; 
 change with temperature or over hours; the output taken out of synchronization; at an odd division, any duty setting
 other than the count nearest half, and the automatic setting. Those are the receiver session's, with
 its own registration.
+
+## Addendum, 2026-12-03: a second board, and what the 10 MHz outputs say about symmetry
+
+**A second board (host ptBoat), same analyzer, same 30 dB and capacitor** (its 10 MHz output's odd harmonics matched the
+first board's within 0.4 dB to 150 MHz, so the path is the same in effect). Predictions frozen before the look
+(`FROZEN_PREDICTIONS_ptboat_20261202.md`, `5a4a5e75…`), with recorded changes in `LOOK_ORDER_notes.md`.
+
+- **The result repeats.** With that board's 10 MHz output written to 32,000 Hz at the duty count nearest half
+  (21:45:04Z 12-02), its panel connector labeled 10 MHz showed odd harmonics only: −92.8, −95.7, −98.9 and −103.9 dBm at
+  91, 151, 251 and 351 MHz (first board: −92.7, −95.1, −97.3, −107.7). No even line: bounds 21, 22 and 15 dB under the
+  odd lines at 91, 151 and 251 MHz (RBW 200 Hz, two scans). No off-harmonic line in sweeps averaged over three to six
+  scans. Q1 to Q3 hold; the registered 20 dB of Q1 is reached at 91 and 151 MHz, not at 251. 351 MHz, not scored, is
+  3.8 dB stronger than on the first board.
+- **Two-comb and crosstalk questions (Q4 to Q6): NOT TESTED.** A spare output written to 32,000 Hz produced nothing at
+  the panel connectors labeled Freq A or Freq B. As first written the output was not enabled; once enabled, Freq A was
+  still empty (seven spans, 1 to 251 MHz, four scans); Freq B was not swept in that state. Which outputs reach those
+  connectors is not established. A 1 Hz output on them is not excluded by this instrument.
+- **The board was returned to its prior state** at 23:48:58Z 12-02 (10 MHz on that connector; the spare as it was before).
+
+**The 10 MHz output measured with a receiver** (an Airspy R2, 02:00 to 02:18Z 12-03; conditions and registered
+predictions in `docs/registrations/2026-12-03-airspy-r2-on-ptboat/`):
+
+1. **On ptBoat's 10 MHz output as it was that night, through 30 dB and the capacitor, at R2 gains 5/5/5: a fixed edge
+   displacement of about 185 ps.** Nine even harmonics from 40 to 200 MHz, each against the mean of its two odd
+   neighbors: −30.8, −29.9, −25.8, −24.8, −23.5, −21.7, −21.2, −19.5, −18.6 dB. Fitted exponent 0.91 ± 0.06 (a fixed
+   displacement gives 1, a rise/fall-time difference 2). Every line read at two baseband offsets, agreeing within
+   0.7 dB. The receiver's input stage was cleared as the origin **at 100 MHz only**, by a source-side step (the
+   capacitor in and out: the ratio moved from −26.0 to −25.6 dB where a receiver-made product would have fallen 11 dB
+   or more; ten gain settings without the capacitor gave −26.0 to −26.1 dB). The other eight even lines rest on the
+   smoothness of the law, not on a step of their own.
+2. **The tinySA on the same output five and a half hours earlier gave less: about 90 ps at 20 MHz and 65 ps at
+   40 MHz** (corrected as above; this page's source said 45 ps). At 40 MHz the two instruments differ by 11 dB.
+   **Unexplained.** They are two instruments and two source states: between them the output was written to 32,000 Hz
+   and restored, and the board's software was restarted (02:06:27Z). They are not averaged and neither is preferred.
+3. **For the comb:** 185 ps at 32,000 Hz would put the even family 25.5, 21.1 and 16.6 dB under the odd one at 91, 151
+   and 251 MHz. The bounds exclude that by 1.4 dB at 251 MHz on the first board and by 1 dB at 151 MHz on ptBoat:
+   marginally. So at 32,000 Hz the edge displacement is under 0.15 ns **as a bound**, and the comb is **not shown to be
+   much better than the i210's 212 ps**. The candidate of one small fixed step of a few tens of ps is neither supported
+   nor excluded by any of this. The absence of a sideband ladder, which is the larger difference from the i210, does
+   not depend on it.
+4. Without the capacitor, the R2 railed at gains 10/10/10 on this source through 30 dB: the gain ceiling there.
