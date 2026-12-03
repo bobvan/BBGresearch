@@ -345,6 +345,7 @@ if a.align:
     print("  NOTE: --align is now the default and is ignored; pass --start-in-past to opt out.")
 
 # --- all refusals happen here, before the mux is touched ---------------------
+from phcguard import require_output_allowed; require_output_allowed(a.dev, [a.pin], "sdpout")   # bridged/no-output pins (LonSky)
 per_ns, _ = refuse_if_walking(a.freq, a.allow_walk)
 refuse_if_odd_period(per_ns)
 refuse_if_not_realised(a.freq, per_ns)

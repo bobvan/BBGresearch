@@ -424,6 +424,12 @@ def establish(dev, comb_hz=32000.0, pps_hz=1.0, comb_pin=(1, 1), pps_pin=(0, 0),
     """
     _phc_write_guard("establish", dev)
     import os
+    # ⚠ BEFORE any release: a card can declare pins that must never be outputs (LonSky: SDP1+SDP2 bridged to the GNSS
+    # PPS). The MadHat default comb_pin=(1, 1) would drive the comb into a receiver's output there. Refuse first, so a
+    # refusal leaves the pins exactly as found (the release-then-fail interval, 2026-09-28).
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from phcguard import require_output_allowed
+    require_output_allowed(dev, [comb_pin[0], pps_pin[0]], "establish")
     # ⚠ RESOLVE THE HELPERS AGAINST THIS MODULE, NEVER THE CWD, AND CHECK THEM BEFORE
     # RELEASING ANYTHING.  Both halves were MEASURED failures on 2026-09-28, NewHat:
     # `sdpout` defaulted to the bare name "sdpout.py", so with cwd=/home/bob it resolved to
