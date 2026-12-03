@@ -5,7 +5,91 @@ to be set by measurement on the bench before the trip. Tags: **[M]** measured he
 assumed. Rev A's injector checklist (`rev-a-requirements-injector.md`) is the source of most rules below; this board is
 its passive, hand-built subset.*
 
-## What it does
+## REVISION 2 (2026-12-03): SMA tees on the board's edge. This governs; the text after it is revision 1, kept
+
+**Bob's design.** The antennas and the receivers already have SMA cables. So each receiver's line gets **one SMA tee**,
+and **the tee's branch plugs straight into an SMA connector on the edge of the watermark board**. The board no longer
+has ANT and OUT connectors of its own: only the source inputs (PPS, Comb1, optional vernier), one tap connector per
+receiver line, and the twisted pair to the rod's coupling turns.
+
+### Per line, behind its board-edge connector
+
+```
+ antenna cable ── SMA tee ── receiver cable
+                     │  (the tee's branch, plugged into the board edge)
+                 [SMA on the board edge]
+                     │  ← the line node: the connector's center pin
+          ┌──────────┼──────────┐
+       [R_pps]    [R_comb1]  [R_comb2]     each R soldered with one end ON the pin (≤ 3 R bodies at the pin)
+          │          │          │
+      [jumper]   [jumper]   [jumper]       selects which R value is fitted, on the R's far side
+          │          │          │
+       [C_blk]    [C_blk]    [C_blk]       one fixed C0G per source per line, 100 nF, value written on the board
+          │          │          │
+       PPS bus   Comb1 bus   Comb2 bus     from the source inputs
+```
+
+**One connector and one tee per line carry all the sources.** The sources meet only at the line itself, each through its
+own tap resistor of hundreds of ohms or more. That is the original tap topology, with no low-resistance node shared by
+two sources [D]. One tee per line instead of one per source per line keeps the stubs and the stack of adapters short.
+
+### The stub: on the board's edge it is a few cm and harmless below 1 GHz
+
+The tee's branch plus a board-edge SMA plus the pad is about **2.5 to 3 cm** of open stub off the antenna line. Its first
+quarter-wave notch is at about **1.7 to 2.1 GHz** [D, velocity factor 0.7 to 0.85], well above the 608 MHz top of the UHF
+TV band. Below that the stub is a small shunt capacitance: at **3 pF** it costs **0.04 dB at 200 MHz, 0.3 dB at 600 MHz
+and 0.7 dB at 900 MHz** [D]. So:
+- **keep the tap connector at the very edge, with its pin a few mm from the resistors;**
+- **at most three resistor bodies on the pin**, about 0.3 pF each [A], so the jumper selection is on their far side and
+  an unselected resistor floats there;
+- **measure each line's through loss and return loss once** with the NanoVNA (antenna cable to receiver cable, through
+  the tee, board fitted), up to 1 GHz. That number goes in the record.
+
+### The DC block: one per source per line, on the SOURCE side of the tap resistor (Caleb's recommendation, 2026-12-03)
+
+Caleb recommends a block on every path, PPS and comb: a fixed C0G part, the same value everywhere, the value written on
+the board and checked once on a meter. Reasons: without it, DC flows from the source through each tap into the antenna's
+DC short (a dipole's balun), a steady load on an i210 pin that changes with the PPS's state (the family of the measured
+SDP0-state effect on the comb); and the PPS's 1 Hz baseline step would reach DC-coupled front ends (his 09-24
+DC-tune clip). On the comb a linear high-pass cannot make even harmonics, and its corner is far below the lines, so δ is
+unaffected to first order. **The danger is a block of unknown value**, as the "15 something" that behaved as 15 pF showed.
+
+**Which side of the resistor?** Ideal series elements commute, so the transfer function is the same either way. The
+physical differences all favor **R at the pin, C behind it**:
+- the line node then carries only the resistor's small body, the least capacitance on the antenna path;
+- the resistor limits any surge arriving from the antenna (static, a nearby strike) before it reaches the capacitor and
+  the source;
+- with one C per line, each line's corner is set by its own C and R and does not change when another line's tap is
+  changed. One shared C per source ahead of the fan-out would move every line's corner with any jumper.
+
+**The PPS corner with 100 nF** [D]: 4.5 kHz at 330 Ω, 1.6 kHz at 1 kΩ, 480 Hz at 3.3 kΩ, 160 Hz at 10 kΩ, all under Caleb's
+10 kHz limit, so the edge's decay time (35 µs to 1 ms) is always longer than the few µs it is read in. In London the PPS
+gives coarse time only (within 7.8 µs). **The edge's shape still changes with the tap value**, so it is one calibrated
+constant per configuration (rule 5). The LF turns get the same 100 nF part for uniformity; behind 330 kΩ its corner is
+about 5 Hz.
+
+### The source side is unchanged
+
+The source drives its taps directly, as in revision 1. The current limit for an i210 pin (rule 1) stands. With the
+block in place there is no DC current, and the peak current is ±1.6 mA per 1 kΩ tap. 1 kΩ is about today's comb level
+(table below).
+
+### Tests to run before the trip (Bob: "well before we go")
+
+In this order, one line built first:
+1. **Antenna path:** NanoVNA through-loss and return loss of one line, tee on the board, to 1 GHz. Pass: under 0.5 dB to
+   600 MHz.
+2. **Level and linearity at each receiver** for the 1 kΩ and 3.3 kΩ taps, comb and PPS: a 10 dB step must move the line
+   or edge by 10 dB within tolerance; UHF read first (the Airspy Mini did not see the comb at 587 MHz on 12-03).
+3. **Caleb's DC-block A-B-A** (registered by him): the i210 comb and PPS through one tee, with and without the 100 nF,
+   on δ at HF and the PPS edge on the X310.
+4. **Radiation:** source inputs unplugged at the board, the comb looked for at each receiver; the board is unshielded,
+   so this is the check that tells whether a cover is needed.
+5. **The rod's turns** through the board's LF feed, PPS and comb, with the linearity step (I-LF-13).
+
+## Revision 1 (2026-12-03, superseded by revision 2 above where they differ)
+
+### What it does
 
 Takes two or three 3.3 V square waves (PPS, Comb1 at 32 kHz, an optional vernier comb), attenuates them, and adds them to
 the signal from two or three antennas, driving two or three 50 Ω outputs to receivers and one twisted pair to the LF
