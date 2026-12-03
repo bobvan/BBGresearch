@@ -78,3 +78,24 @@ measured there]: on MadHat SDP0 → 3 dB pad and SDP1 → 12 dB pad, each into a
 
 **Until then, don't leave a bare pad on a pin**: on LonSky the pin was armed ~1 min and released; a PPS left running
 into the pad would source ~41 mA for half of each second.
+
+## Addendum 23:25Z: SDP3 and the bridged EXTTS pair proven [M]
+
+**SDP1 + SDP2, the lab distribution amplifier's 1 PPS** (Bob), `sdpin.py --pins 1,2 --seconds 12` under the `comb`
+lock, inputs only: EXTTS chan 0 on SDP1 and chan 1 on SDP2 each logged **24 events (12 pulses, both edges), pulse width
+5.000 ms, period 1.000019030 s** (the PHC is free-running, −19.03 ppm against the source), and **the two channels'
+timestamps are identical to the nanosecond** (e.g. 1796340007.327560425 on both). So the bridge carries the PPS to both
+pins and both channels timestamp it. Either can be ts2phc's input; the other stays an input nothing arms (the
+no-output marker refuses it as a PEROUT).
+
+**SDP3** → tinySA on clkPoC3 (pad as Bob cabled it, not stepped), same method as SDP0 above, PEROUT chan 1 at 1.25 MHz,
+armed 23:26:0xZ for about 15 s:
+
+| | 1.25 MHz | 2.5 MHz | 3.75 MHz | 6.25 MHz | 8.75 MHz |
+|---|---|---|---|---|---|
+| pins all `0 0` (23:25:52Z) | −96.1 | −99.2 | −98.7 | −98.3 | −99.4 dBm |
+| SDP3 at 1.25 MHz (23:26:07Z) | **−18.6** | −80.2 | **−26.7** | **−31.8** | **−35.4** dBm |
+| after `sdprelease --pin 3` (23:26:21Z) | −96.1 | −98.2 | −97.2 | −100.8 | −99.4 dBm |
+
+A clean square (odd harmonics within 1.4 dB of 1/n, even 61.6 dB down). So all three of the card's connections work as
+mapped: SDP0 out, SDP3 out, SDP1+SDP2 in. Pins left `0 0` on all four, nothing armed.
