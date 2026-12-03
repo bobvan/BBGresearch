@@ -10,7 +10,7 @@ VGA 5, on clkPoC3**. It is not a statement about the model.
 
 - **Host:** clkPoC3, a Raspberry Pi Compute Module 4 (905 MB of memory, USB 2 only), with a tinySA Ultra on the same
   USB hub. Debian `airspy` 1.0.10 (`airspy_rx`, 16-bit I and Q).
-- **Tool:** `tools/airspy_baseline.py`, sha256 `2ec8f085a7eb2210…`. One-second captures to `/dev/shm`, analysed in chunks,
+- **Tool:** `tools/airspy_baseline.py`, sha256 `2ec8f085a7eb2210…`. One-second captures to `/dev/shm`, analyzed in chunks,
   deleted after. The first 65,536 samples of each capture are skipped (see the first finding).
 - **Tunes:** 30, 91, 151, 251, 351, 519 and 900 MHz, at 10 MS/s and at 2.5 MS/s.
 - **Full scale** is taken as 2048 counts (a 12-bit converter). Spectra: 65,536-point Hann segments; a spur is a peak
