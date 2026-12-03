@@ -11,10 +11,14 @@ has a 1 GHz clock behind its EXTINT input. Each latches the edge on an internal 
 the latch phase steps by an arbitrary fraction of a tick each second. So the quantization does not appear as missing
 values, or as a sawtooth line in the spectrum. It appears as **flat (uniform) noise exactly one tick wide**:
 
-| receiver, firmware | short-term noise, kurtosis (Gaussian 3.0, uniform 1.8) | width of the flat top | a clock with that period |
+| receiver, firmware | short-term noise, kurtosis (Gaussian 3.0; uniform 1.8, or **1.91 after the 21 s high-pass**) | width of the flat top, sd·√12 / 0.975 | a clock with that period |
 |---|---|---|---|
-| **u-blox ZED-F9P**, HPG 1.51 | 1.90 stationary, 2.01 fixed position | **7.7 ns**, both segments | about **125 MHz** (8 ns) |
-| **u-blox NEO-F10N**, SPGL1L5 6.00 | 1.86, 2.00 | **15.6 ns** and 15.4 ns | about **64 MHz** (15.625 ns) |
+| **u-blox ZED-F9P**, HPG 1.51 | 1.90 stationary, 2.01 fixed position | **7.95 and 7.88 ns** | about **125 MHz** (8 ns) |
+| **u-blox NEO-F10N**, SPGL1L5 6.00 | 1.86, 2.00 | **16.03 and 15.81 ns** | about **64 MHz** (15.625 ns) |
+
+**The filter's own effect, and the correction (Caleb's review, by simulation):** a pure uniform of width T passed through the same 21 s high-pass reads sd·√12 = 0.975 T and kurtosis 1.91, not 1.80. So the measured 1.86 to 1.90 is what a pure latch gives after this filter, with little else added (2.00 to 2.01 in the fixed segment shows a little more), and the widths above are corrected by 1/0.975; uncorrected they read 7.7 and 15.4 to 15.6 ns. The corrected widths sit closer to 8 and 15.625 ns. If the latch phase sweeps slowly (near a hanging bridge), successive values correlate and the high-pass removes more, so the width is a lower bound in that case too.
+
+**The flat tops are each receiver's own, not the shared PPS's (Caleb's review, measured):** the two receivers' high-passed residuals are uncorrelated: r = −0.005 (stationary segment, n = 1,669) and +0.021 (fixed segment, n = 1,777). Anything from the common lab PPS, or any other common cause, would appear in both and correlate; at r of about 0.02 a common component is at most a couple of percent of the variance.
 
 A histogram of the residuals in 1 ns bins shows it directly: the F9P's sit in a band about 8 ns wide with sharp edges,
 the F10N's in a band about 16 ns wide. Gaussian noise would round off at the edges.
@@ -25,7 +29,7 @@ fraction of the tick), the error freezes for minutes and does not average away: 
 on a time pulse. The bridge is as tall as the tick, so the F10N's bridges are twice the F9P's. This is a candidate (not
 shown) for the F10N's TDEV rising again at long averaging times, below.
 
-**For the London node: the F9P over the F10N**, by half the quantization and less long-term wander. Both are well inside
+**For the London node: the F9P over the F10N**, by half the quantization, which carries the choice on its own; its smaller long-term wander adds to it. Both are well inside
 a 20 ns RMS target after averaging.
 
 ## Conditions
@@ -45,9 +49,9 @@ a 20 ns RMS target after averaging.
   u-blox's key list; the values are as read.
 - **Segments:** 30 min each, 19:35:22 to 20:05:54Z (both stationary) and 20:06:17 to 20:36:25Z (F9P fixed).
 - **Tools:** `tools/tm2_h2h.py` (logger, read-only on the receivers), `tools/tm2_h2h_analyse.py` (scatter, TDEV, and
-  the latch test: remove a 21 s moving mean, then kurtosis and sd·√12).
+  the latch test: remove a 21 s moving mean, then kurtosis and sd·√12, to be divided by 0.975 for this filter).
 - **Raw data:** gt `~/bbg-archive/tm2-h2h-20261203/` (sha256 `0a32c4bebd744749…` and `26b0c71dd3f27181…`, with the
-  scripts as run).
+  scripts as run; Caleb's independent check `review_caleb_20261203.py`, sha256 `5ff998b7ce1ab770…`).
 
 ## Numbers
 

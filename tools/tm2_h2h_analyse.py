@@ -70,7 +70,7 @@ def main(path):
         ok = ~np.isnan(sx); xf = np.where(ok, sx, np.nanmean(sx))
         hp = xf - np.convolve(xf, np.ones(21) / 21, mode="same"); hp = hp[10:-10][ok[10:-10]]
         sd = hp.std(); ku = np.mean((hp - hp.mean())**4) / sd**4
-        print(f"   latch: high-passed sd {sd:.2f} ns, kurtosis {ku:.2f} (Gaussian 3.0, uniform 1.8), width if uniform {sd*12**0.5:.1f} ns")
+        print(f"   latch: high-passed sd {sd:.2f} ns, kurtosis {ku:.2f} (Gaussian 3.0; a pure latch reads 1.91 after this filter), width if uniform {sd*12**0.5/0.975:.1f} ns (sd*sqrt12/0.975, the filter corrected)")
     names = list(rows)
     if len(names) == 2:
         a, b = names; common = sorted(set(rows[a]) & set(rows[b]))
