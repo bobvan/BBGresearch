@@ -68,6 +68,23 @@ gives coarse time only (within 7.8 µs). **The edge's shape still changes with t
 constant per configuration (rule 5). The LF turns get the same 100 nF part for uniformity; behind 330 kΩ its corner is
 about 5 Hz.
 
+### Surge and static protection: where it lives now (the lead's follow-up)
+
+Revision 1 had a low-capacitance TVS footprint at each ANT connector (I-LEG-10). With tees there is no ANT connector on
+the board, and on a roof **the antenna cable is the surge path into the receiver as much as into the board**. So:
+- **Into the board's sources, the tap resistor is the protection.** A surge on the line reaches the board through at
+  least 330 Ω, then the 100 nF, before any source pin [D].
+- **Into the receivers, the board adds nothing.** Their own input protection is what they have; for V1 that is
+  **deliberately none of ours, with the rooftop risk stated**: a strike near the antennas would reach the receivers by
+  the coax whatever this board does.
+- **An optional TVS footprint at each tap connector's pin** (DNP), for a part of **≤ 0.5 pF** [A, low-capacitance ESD
+  diodes of that class exist]. It adds to the stub: 3.5 pF instead of 3 pF costs about 0.05 dB more at 600 MHz [D], so it
+  goes in the stub budget and the NanoVNA measurement of test 1 is made with it fitted if it is fitted. A diode
+  that conducts on strong in-band peaks makes intermodulation (I-LEG-10), so it is chosen for its off-state capacitance
+  and leakage, not only its clamp voltage.
+- **The cheaper rooftop measures,** outside this board: DC-grounded antennas (a dipole's balun already is one), the coax
+  shields bonded to the enclosure where they enter, and a bought coaxial arrestor at the entry if Bob wants one.
+
 ### The source side is unchanged
 
 The source drives its taps directly, as in revision 1. The current limit for an i210 pin (rule 1) stands. With the
@@ -85,6 +102,9 @@ In this order, one line built first:
    on δ at HF and the PPS edge on the X310.
 4. **Radiation:** source inputs unplugged at the board, the comb looked for at each receiver; the board is unshielded,
    so this is the check that tells whether a cover is needed.
+   **A reference level at UHF:** on the test leg the X310 saw the interim injector's comb at 611 MHz (an empty channel)
+   with a margin of +12.7 dB at 26.5 dB gain (`2026-12-03-comb-at-uhf-on-the-test-leg-mini-and-x310.md`). Read V1's UHF
+   level (test 2) and its radiated level (this test) at the same tune on the same receiver and compare with that.
 5. **The rod's turns** through the board's LF feed, PPS and comb, with the linearity step (I-LF-13).
 
 ## Revision 1 (2026-12-03, superseded by revision 2 above where they differ)
