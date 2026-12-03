@@ -553,3 +553,9 @@ did; plan on software notches, and take a short cable in the rooftop enclosure w
 Bob's plan as of 12-01: the London node is a **weatherproof rooftop enclosure left on site**, as NewHat was at FoB1.
 Keep the RSPduo's unused 50 Ω port terminated. Still open for the kit: the untuned-rod look at 100 kHz, the comb
 through the turns, a high-speed USB isolator or powered hub, and a rod that works from inside or beside a compact box.
+
+*Added 2026-12-03, for the London roof (the lead's point):* the RJ-45 arrestor on the PoE feed protects the indoor side
+only if its ground is a real one: the building's protective earth, or a ground rod bonded to it. A ground to a vent pipe,
+a railing or roof sheeting that is not bonded to the building's earth can make the arrestor itself the path a strike takes
+toward the indoor equipment. **Check what earth is available on that roof before the trip**, and plan the wire: short
+and heavy, from the arrestor to that earth, with the enclosure and coax shields bonded at the same point.
