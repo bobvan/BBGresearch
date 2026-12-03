@@ -304,9 +304,22 @@ X310's reference loop from a loose reference connector, not a stub effect; the l
 general grounds [D]: it keeps the main line matched and the rod's cable from loading it.)* On
 the rev A boards the rod coupling gets its own buffered branch.
 
-**What this section cannot say until the board's properties arrive:** which row of the table applies; the connector
+**The table's row, named from measurement (2026-12-03).** What was measured: **the 10 MHz output on each of two boards
+is single-ended and reads alike to 0.4 dB at 10 MHz and its odd harmonics to 150 MHz; other outputs were not measured**
+([first-look page](../measurements/2026-12-02-clockmatrix-output-as-a-32khz-comb-first-look.md)). **Its level into 50 Ω
+is about +9.6 dBm [D]**, from two inputs on that page: −41.0 dBm at the analyzer (−40.9 dBm on the second board),
+through one 30 dB pad and a series capacitor that *behaves as* 15 pF, which is 20.6 dB at 10 MHz against 100 Ω (the
+lead's arithmetic). **That figure is only as good as the capacitor's value, which was inferred from the shape of the
+harmonics and not read off the part.** A 3.3 V square from a matched 50 Ω source gives +10.4 dBm at its fundamental
+[D], so this points to the **first row, within about 1 dB: the i210's pads are the starting point** (comb 13 dB, PPS
+3 dB), then equalized by measurement as Caleb's registration says. A DC block is needed. A receiver needs its own pad
+on this source: an Airspy R2 railed on it through 30 dB **without the capacitor, at its highest gains (10/10/10)** [M,
+the same page]. Which outputs reach which connectors is not established, so the London outcomes above still turn on
+that.
+
+~~**What this section cannot say until the board's properties arrive:** which row of the table applies; the connector
 and so the cable; and whether a second output is free for a 6.4 kHz LF comb, which the eLoran band would use
-(`lf-receiver-buy-not-build.md`).
+(`lf-receiver-buy-not-build.md`).~~
 
 #### What PePPAR-Fix could say of the board, and the bench step it leaves (2026-12-02)
 
@@ -338,6 +351,17 @@ once, and the chip can make both and more. What decides it is now **how many out
   resistor;
 - **a third:** an LF comb as well, which puts **two lines inside the 90–110 kHz eLoran band and one just below it**, where the RF comb puts one (corrected 2026-12-02: this said "three lines across"). **The gain is not the count:** lines 12.5 or 12.8 kHz apart give a group-delay estimate across the band, which one line cannot (the lead);
 - **only one:** as the struck text above says for "one signal": not usable as it stands without hardware of our own.
+
+⚠ **CORRECTED 2026-12-03: the prediction in the next paragraph FAILED when measured.** At exactly 32,000 Hz, with the
+duty set to the count nearest half, a ClockMatrix output on a Timebeat board showed **no even family**: the edge
+displacement is **under 0.15 ns as a bound on one board and under about 0.3 ns on the second**, where this paragraph predicted 0.5 to 1 ns
+([2026-12-02-clockmatrix-output-as-a-32khz-comb-first-look.md](../measurements/2026-12-02-clockmatrix-output-as-a-32khz-comb-first-look.md),
+Caleb; the detector was then made to fire on a deliberately offset duty). Why an odd division comes out symmetric is
+not known. It is a bound, **not shown better than the i210's 212 ps**: a receiver read about 185 ps on one board's
+10 MHz output. So **32,000 Hz is usable as far as duty goes**, the alternative frequencies below are not needed for
+that reason, and the 79 files with a literal 32 kHz are not forced to change by it. The general statement (an integer
+divider's duty is exact only for an even divisor) was sound arithmetic applied to a part that does something finer;
+the lesson is that I derived a board's behavior from its data sheet's block diagram.
 
 **The comb's frequency becomes a choice, and 50 % duty depends on it [D].** An output's duty is exactly 50 % only when
 its integer divisor is even; with an odd divisor the high and low times differ by one period of the stage being
