@@ -59,6 +59,9 @@ carries the antenna and MadHat's watermark (comb at a PEROUT of 32,000 Hz).
   - **30.5 MHz: SEEN.** 32 and 64 kHz both score +27.5 and +27.0 dB, the unrelated spacings (12.5, 25, 50, 100 kHz)
     at most +18.0: a margin of 9.5 dB. The tie between 32 and 64 kHz is what the comb does at HF.
   - **91 MHz: MARGINAL.** 32 kHz +11.7 dB against 100 kHz +8.2. The FM station is the likely spoiler, unproven.
+  - ⚠ **Superseded the same night (03:43 to 04:01Z):** see
+    `2026-12-03-comb-at-uhf-on-the-test-leg-mini-and-x310.md`: 587 MHz is inside ch33, where neither receiver saw the
+    comb; at an empty tune (611 MHz) both did, the Mini at gains 10/10/10 and above, not at 5/5/5.
   - **587 MHz: NOT SEEN, cause not separated.** Every spacing within 1 dB of every other. No other receiver was read
     on this leg at 587 MHz, so whether the leg carries too little comb there or this receiver misses it is not known.
 - **As registered the prediction FAILED at all three tunes,** partly through an error in it: it listed 8 kHz, a quarter
