@@ -388,6 +388,20 @@ synchronized` was still `no` at 02:49Z and flipped to **`yes` at 02:56:33Z** —
 `stratum1.time.cifelli.xyz` (.PPS.), Cloudflare / txryan / wiktel as candidates, offset −0.4 ms, sys_jitter
 3.3 ms over WiFi: ~8 min from restart to a selected peer. Verify `yes` before trusting a PHC step.
 
+### 5b · The boot clock when timesyncd is replaced (Hardy, 2026-12-03, learned on LonSky)
+
+**Disabling systemd-timesyncd also removes the only thing that saves the time across a power loss** on a Pi 5 with no
+RTC cell: ntpsec writes no stamp. On LonSky, after timesyncd was replaced by ntpsec with NTS, a power pull brought the
+clock back 2 h 41 min slow (the time timesyncd was disabled), and with `tos minsane 3` and only two NTS sources yet sane,
+ntpd did not step it for minutes; an NTS server whose certificate was newer than the slow clock failed its TLS
+handshake [M, the lead and Hardy, 2026-12-03]. So, whenever timesyncd is removed:
+
+| item | install | VERIFY | expected |
+|---|---|---|---|
+| a time-saver | `apt install fake-hwclock` (Debian masks its legacy `fake-hwclock.service` on purpose; the units that run are `fake-hwclock-load.service` at boot and `fake-hwclock-save.timer` hourly) | `systemctl is-enabled fake-hwclock-load.service fake-hwclock-save.timer`; after a reboot, `uptime -s` and `journalctl -b -u ntpsec \| grep stepped` | `enabled enabled`; boot time near the true time; one step of seconds, not hours. LonSky 2026-12-03: restored to within 17 s, stepped 17.48 s at 47 s after boot |
+| more NTS servers than `minsane` needs | `server … nts iburst` lines from several operators | `ntpq -pn` | at least three marked `*` or `+` within minutes of boot |
+| an RTC cell (optional) | on J5. A **primary** CR2032 needs **no** `dtparam=rtc_bbat_vchg` (the Pi 5 does not charge unless that is set); set it **only** for the rechargeable cell. Never trickle-charge a primary lithium cell | `grep -i bbat /boot/firmware/config.txt` | nothing, for a CR2032 |
+
 ## 6 · Before the first real run on the host — the fire test
 
 Run, on the host, in this order, and keep the output with the host's record:

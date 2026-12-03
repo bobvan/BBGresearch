@@ -559,3 +559,9 @@ only if its ground is a real one: the building's protective earth, or a ground r
 a railing or roof sheeting that is not bonded to the building's earth can make the arrestor itself the path a strike takes
 toward the indoor equipment. **Check what earth is available on that roof before the trip**, and plan the wire: short
 and heavy, from the arrestor to that earth, with the enclosure and coax shields bonded at the same point.
+
+*Added 2026-12-03, LonSky's clock (Bob's go for all four fixes):* fake-hwclock installed (restore checked at a reboot:
+17 s, stepped at 47 s), twelve NTS servers from several European operators with `minsane 3` kept, and an RTC cell:
+**CR2032, charging disabled** (no `dtparam=rtc_bbat_vchg` in config.txt, deliberately: a primary cell must not be
+trickle-charged; do not "fix" this). A GNSS time source at boot was proposed by the lead and is NOT done without Bob's word.
+`host-commissioning.md` §5b.
