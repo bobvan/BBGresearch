@@ -77,6 +77,11 @@ the board, and on a roof **the antenna cable is the surge path into the receiver
 - **Into the receivers, the board adds nothing.** Their own input protection is what they have; for V1 that is
   **deliberately none of ours, with the rooftop risk stated**: a strike near the antennas would reach the receivers by
   the coax whatever this board does.
+  **DECIDED (Bob, 2026-12-03): no protection of our own for V1. Everything on the roof is sacrificial in a strike; the
+  indoor equipment is not.** The roof-to-indoor path is the PoE Ethernet cable, and Bob fits an **RJ-45 lightning
+  arrestor, grounded at the roof**, on it. [D, a suggestion, not decided:] bond the arrestor's ground, the enclosure and
+  the coax shields to one point there, so that a strike's ground rise does not drive current through the node between
+  them.
 - **An optional TVS footprint at each tap connector's pin** (DNP), for a part of **≤ 0.5 pF** [A, low-capacitance ESD
   diodes of that class exist]. It adds to the stub: 3.5 pF instead of 3 pF costs about 0.05 dB more at 600 MHz [D], so it
   goes in the stub budget and the NanoVNA measurement of test 1 is made with it fitted if it is fitted. A diode
