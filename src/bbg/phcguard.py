@@ -51,6 +51,8 @@ def require_writable(dev="/dev/ptp0", tool=None, markers=None):
 #     /etc/bbg/sdp-no-output   or   ~/.config/bbg/sdp-no-output
 #     <clock_name> <pin> [<pin> ...] -- <reason>
 #     98b78523d913 1 2 -- SDP1+SDP2 bridged, GNSS PPS in; never drive (Hardy 2026-12-03)
+# The marker MUST stay world-readable (0644): establish() runs as the user, and an UNREADABLE marker forbids EVERY
+# pin (fail-safe, kept on purpose), so a root-only marker makes every run refuse, including the compliant pins.
 NO_OUTPUT_MARKERS = ("/etc/bbg/sdp-no-output", os.path.expanduser("~/.config/bbg/sdp-no-output"))
 
 

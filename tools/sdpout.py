@@ -332,6 +332,8 @@ if a.cmd == "caps":
     sys.exit(0)
 if c["n_pins"] == 0: sys.exit("  this clock has NO programmable pins")
 
+# ⚠ DELIBERATE ORDER (Caleb's review of dfb522d, 2026-12-03): `off` exits BEFORE the no-output guard below, so a
+# pin that a hand sysfs write left driving can always be stopped. Do not move the guard above this branch.
 if a.cmd == "off":
     # Releasing the pin mux does NOT stop the channel -- disable the channel first.
     try:
