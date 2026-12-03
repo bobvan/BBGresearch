@@ -76,14 +76,16 @@ if __name__ == "__main__":
     # at ten times the file (the lead, 2026-12-03): this host has under 1 GB and other things run on it.
     if need * 10 > avail: ap.error(f"a capture of {need/1e6:.0f} MB wants {need*10/1e6:.0f} MB available; only {avail/1e6:.0f} MB: shorten --seconds or lower --rate")
     from radiolock import radio
-    os.makedirs(g.out, exist_ok=True); rec = dict(label=g.label, serial=g.serial, rate=g.rate, gains_set=dict(lna=g.lna, mixer=g.mixer, vga=g.vga),
+    os.makedirs(g.out, exist_ok=True); rec = dict(label=g.label, serial=g.serial, rate=g.rate, gains_set=dict(lna=g.lna, mixer=g.mixer, vga=g.vga), bias_tee_set="off (-b 0), not readable back",
                                                   t_host_utc=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), mem_available_bytes_at_start=avail,
                                                   capture_bytes=need, tunes=[])
     with radio(g.who, f"airspy baseline: {g.label}", device=g.device):
         rec["info"] = subprocess.run(["airspy_info"], capture_output=True, text=True, timeout=20).stdout
         for tune in [float(x) for x in g.tunes.split(",")]:
             fn = f"/dev/shm/airspy-{g.label}-{int(tune)}.iq"; t0 = time.time()
-            cp = subprocess.run(["airspy_rx", "-s", g.serial, "-r", fn, "-f", f"{tune/1e6:.6f}", "-a", str(int(g.rate)), "-t", "2", "-l", str(g.lna), "-m", str(g.mixer),
+            # "-b 0" on EVERY capture: the bias tee would put DC on whatever is connected, its state cannot be read back,
+            # and a default is not a setting (RULE 2: set what you depend on).
+            cp = subprocess.run(["airspy_rx", "-s", g.serial, "-r", fn, "-f", f"{tune/1e6:.6f}", "-a", str(int(g.rate)), "-t", "2", "-b", "0", "-l", str(g.lna), "-m", str(g.mixer),
                                  "-v", str(g.vga), "-n", str(n)], capture_output=True, text=True, timeout=60 + 10 * g.seconds)
             dt = time.time() - t0; alltext = (cp.stdout + cp.stderr).strip().splitlines(); tail = alltext[-3:]
             loss = [l for l in alltext if any(w in l.lower() for w in ("drop", "lost", "overrun", "overflow", "underrun"))]   # what the tool SAYS about loss, kept whole
