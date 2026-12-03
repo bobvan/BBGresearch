@@ -126,6 +126,14 @@
    "desc": "Airspy R2 (board 'AIRSPY', firmware v1.0.0-rc10 2016-09-19), arrived 2026-12-02. First seen on clkPoC3 (a Compute Module 4, 905 MB RAM, USB 2 only), input on a 50 ohm load. Tools: Debian airspy 1.0.10 (airspy_info, airspy_rx); no SoapySDR module installed.",
    "range": "24 - 1700 MHz by the vendor's tool; sample rates as the board reports them: 10 and 2.5 MS/s.",
    "traps": "No hardware timestamps. SKIP THE START of every capture: the first dozen samples carry two Q samples near 13,000 counts (six times full scale); airspy_baseline.py skips 65,536. MEASURED 2026-12-03 on a 50 ohm load at gains 5/5/5 on clkPoC3 (docs/measurements/2026-12-03-airspy-r2-on-a-load-first-baseline.md): 10 MS/s is the cleaner mode on this unit (13 counts rms, steady), with a fixed spur family about 100 kHz apart at +3.1 to +4.4 MHz from center, to -68 dBFS, at the same baseband offsets at every tune (receiver or host pickup: not separated); 2.5 MS/s is unsteady (1 ms blocks 6 to 23 counts) with two level states by tune and spurs at +0.85 to +1.05 MHz to -64 dBFS. 10 MS/s is 40 MB/s as 16-bit IQ: capture to /dev/shm only, sized against free memory first (clkPoC3 has under 1 GB). Sample loss on a USB 2 host is NOT tested: a terminated input cannot show it. The name uses the low 32 bits of the serial."
+  },
+  "airspy-2E9C7DD7": {
+   "kind": "airspy",
+   "lock": ".radio-airspy-2E9C7DD7.lock",
+   "resource": "usb:1d50:60a1 serial=0x637862DC2E9C7DD7 (airspy_rx -s 0x637862DC2E9C7DD7)",
+   "desc": "Airspy Mini (Bob's identification; the USB descriptor reads only 'AIRSPY SN:637862DC2E9C7DD7', declared 500 mA), arrived 2026-12-02. First seen 2026-12-03 on clkPoC3 in the port the R2 had, input on a 50 ohm load. Serial read from sysfs before the device was ever opened. Not yet baselined: board identity, firmware and sample rates to be read with airspy_info under this lock.",
+   "range": "not yet read from the device; the vendor's figure for the Mini is 24 - 1700 MHz at 6 or 3 MS/s (from memory, unchecked).",
+   "traps": "Shares USB vendor and product ids with the R2 (airspy-2E596AD7): ALWAYS open by serial, never by index. No hardware timestamps. Assume the R2's start-up transient until shown otherwise (skip the first samples). Capture to /dev/shm only on clkPoC3, sized against free memory. Sample loss NOT tested."
   }
  }
 }
