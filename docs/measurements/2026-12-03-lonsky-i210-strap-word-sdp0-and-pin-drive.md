@@ -127,12 +127,22 @@ on 12-02 (10 MHz outputs: 18 and 45 ps quoted where 36 and 65–90 ps were right
 ## Addendum 2026-12-04: at rated current the SDP0-state effect almost vanishes (Caleb's measurement, reported here)
 
 From Caleb's DC-block run on this card through V1 (`docs/measurements/2026-12-04-london-i210-comb-at-rated-current-dcblock-arm-a.md`; the numbers are his [M]): with SDP3 at rated current, through 1 kΩ into the ~25 Ω line node, **SDP0's logic state moves the comb by under
-0.2 dB**, against **+7.1 dB** in September with the pins driving pads directly (the ~5× overload above), and **δ = 1.0 ns**.
+0.2 dB**, against **+7.1 dB** in September with the pins driving pads directly (the ~5× overload above), and ~~**δ = 1.0 ns**~~.
 That is the direction the overload hypothesis predicts for the state dependence: the two-state behaviour largely went
 away when the overload did. Two conditions inside that claim: the δ figures are not like for like (the September
 212 ps was SDP0-LOW, 1.3–11.2 MHz, through a 13 dB pad and a combiner; Caleb's page carries tonight's conditions), and
 the run was on a single-line perfboard whose DC blocks failed partway through (see `watermark-v1-passive-board.md`).
 The calibration paper's revision list carries it (Caleb).
+
+*CORRECTED 2026-12-04 (Caleb, measured and registered first): **"δ = 1.0 ns" is WITHDRAWN as a property of the pin or its
+line.** It was the truncation of the comb's edges onto the 8 ns tick when the PHC's frequency adjustment is EXACTLY zero:
+LonSky was free-running at 0.000000 ppb that night. On the same card and one-line board, even against odd harmonics at
+30.5 / 91 MHz: servo running −38 / −35 dB (floors); adj set to 0, −20.4 / −10.6 dB (predicted −20.3 / −10.6 for 1.0 ns),
+sideband spacing 7,999.5 Hz; servo back, −41 / −29 dB. Under discipline the split reads 0.05 to 0.14 ns from 30 to 611 MHz.
+The DC-load explanation also FAILED its test: a 50 Ω load on the tee with the blocks shorted gave no rise. **The SDP0-state
+result above (under 0.2 dB at rated current) STANDS.** See the correction on Caleb's arm-A page
+(`2026-12-04-london-i210-comb-at-rated-current-dcblock-arm-a.md`). Lesson for anyone measuring a comb's even/odd split on
+a free-running card: record `adj`, and never measure at adj = 0.*
 
 ## Addendum 2026-12-04 02:56Z: LonSky disciplined, and the ADJ_SETOFFSET sign on kernel 6.18 (the lead's finding)
 

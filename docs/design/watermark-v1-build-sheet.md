@@ -87,8 +87,10 @@ line from everything behind it), the capacitor on the source side.
 7. **Wires from the card: as short as the box allows**, and written down (length of each).
 8. **Label J1 MF, J2 VHF, J3 UHF** on the board. A line on the wrong connector gets the wrong filter.
 9. **Never connect a pad or a 50 Ω load directly to SDP0 or SDP3.** The taps are the pins' only loads. And **nothing
-   DC-coupled on the COMB bus at all**: the LF feed and the EXTINT wire hang on the PPS bus only (Caleb, 12-04: the pin's DC
-   load is the suspect for the comb's even/odd split; a jumper test is pending). Keep it so.
+   DC-coupled on the COMB bus at all**: the LF feed and the EXTINT wire hang on the PPS bus only (good practice: rated pin current, and
+   the 12-03 overload result. *Corrected 12-04: an earlier version said the pin's DC load was the suspect for the comb's
+   even/odd split; Caleb's jumper test cleared it, and that split was the 8 ns tick at a frequency adjustment of exactly zero.*)
+   Keep it so.
 
 ## Checks before it goes in the box
 
