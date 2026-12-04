@@ -87,17 +87,24 @@ Predicted attenuation of the high-pass, C in against C shorted, at the line [D]:
 | PPS (27 pF), dB | −39.6 | −25.7 | −19.7 | −13.8 | −6.7 | −2.8 | −0.4 | 0.0 | 0.0 | 0.0 |
 
 1. **Comb transfer, tinySA at the line** (tee's receiver side, through 20 dB; the tee's other side on a 50 Ω load; the
-   tinySA's input is now free): read the comb's odd lines nearest 0.5, 1, 2, 5, 10, 30 and 100 MHz with C in and C shorted,
-   PPS pin held at a steady driven state. **Pass:** the difference follows the table within ±2 dB wherever both readings
-   clear the floor by 10 dB, and is ≤ 0.5 dB at 100 MHz. The tinySA's own floor limits the deepest points; a point below
-   the floor is reported as a bound.
+   tinySA's input is now free): read the comb's odd lines nearest 0.5, 1, 2, 5, 10, 30 and 100 MHz, **C shorted, C in, C
+   shorted again (A-B-A)**, since each jumper move is a change beside the C and tonight's fault was an intermittent contact.
+   **Only the jumper moves**: pad, cables, RBW, attenuator and scans per point are fixed and recorded, so the comparison is
+   a RATIO on one instrument at one setting, far better than the tinySA's absolute ±1–2 dB. PPS pin held driven throughout.
+   **The deliverable is the measured CORNER** (Caleb): 15 pF cannot be checked on a meter and +0.5 pF of stray moves the
+   corner from 10.06 to 9.73 MHz, so fit f_c to the C-in/C-shorted ratio over all the tunes. **Pass:** fitted f_c within
+   ±20 % of 10.1 MHz, and every point within 2 dB of the first-order curve at the fitted f_c, wherever both readings clear
+   the floor by 10 dB (a point under the floor is reported as a bound).
 2. **PPS shape, Bob's scope at the line:** a step with C shorted, a ~17 ns-decay spike with C in, same leading edge.
 3. **At the receiver, BBG1 in tuner mode** at fixed gain on its FM antenna: comb grid score and converter RMS at an FM
-   window, C in against C shorted. **Pass:** the comb within 0.5 dB; RMS no higher with C in. Then BBG1 at 30 MHz: the
-   PPS edge still found (the envelope-peak detector), its time moved by no more than a few ns, against the predicted
-   group delay of 1.5 ns.
+   window, A-B-A. **Pass:** the comb within 0.5 dB; RMS no higher with C in. Then BBG1 at 30 MHz: the PPS **found in both
+   arms, and its offset to the comb unchanged within the arm-to-arm scatter.** *Not* "moved by 1.5 ns": BBG1 has no
+   timestamps, so its only PPS timing is PPS against comb in the same capture, and both move LATE together at 30 MHz (comb
+   1.60 ns, PPS 1.54 ns), a predicted change of −0.06 ns, far under any scatter we have (Caleb). The absolute 1.5 ns would
+   need hardware timestamps (the X310) and is not worth a session.
 4. The comb's arm (SDP3) and the PPS (SDP0) established after any PHC step (step first, then arm), and LonSky's servo
-   running. Caleb registers it as a new arm; this is a proposal for his registration, not the registration.
+   running. Caleb registers it as a new arm with these criteria when Bob confirms Friday; this page is the proposal, not
+   the registration.
 
 ## REVISION 2 (2026-12-03): SMA tees on the board's edge. This governs; the text after it is revision 1, kept
 
