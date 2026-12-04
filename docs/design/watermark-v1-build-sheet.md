@@ -1,0 +1,116 @@
+# Watermark V1: build sheet for the three-line London board
+
+*Hardy, 2026-12-04, for Bob at the bench. One page to build from. The reasoning, the measurements and the history are in
+`watermark-v1-passive-board.md` (revision 3 governs); this sheet only says what to build. **Values are PROVISIONAL until
+today's test of the VHF values on the one-line board passes** (Caleb's registration); if it changes a value, this sheet
+changes with it. Confidence: values [D], not yet measured on this board.*
+
+## What it is
+
+Two 3.3 V square waves from LonSky's network card (PPS on SDP0, 32 kHz comb on SDP3) are added to three antenna lines
+through high-value taps. Each antenna line passes straight through an SMA tee; the tee's branch plugs into this board.
+The board never sits in the antenna path. A fourth output feeds the PPS alone, as a small current, to two turns on the
+LF rod.
+
+## Schematic
+
+```
+ FROM LONSKY'S CARD (short wires to a terminal block; record their lengths)
+
+   SDP0 (PPS) ──●──────────────────────────────────────────────  PPS BUS
+                ├──────────────────────────► to the GNSS receiver's EXTINT (plain wire, from HERE, the pin side)
+                └──[ R7 12 kΩ ]────────────► LF feed: twisted pair, ITS OWN CABLE ──► two turns on the rod
+   SDP3 (comb) ─────────────────────────────────────────────────  COMB BUS
+   GND ─────────●──────────────────────────► LF pair return, EXTINT return, and all three SMA shells
+
+ ONE TAP PAIR PER LINE (three times: J1 MF, J2 VHF, J3 UHF)
+
+   COMB BUS ──┤├───[ R ]───┐
+              Cc    Rc     │   short trace, 5–10 mm
+                           ●─────────────────────────(o)  J  edge SMA, female ── tee BRANCH
+   PPS BUS ───┤├───[ R ]───┘
+              Cp    Rp
+
+ EACH ANTENNA LINE (off the board)
+
+   antenna ───────[ tee through ]─────── receiver
+                        │ branch
+                        J
+```
+
+Order along each tap is **bus → capacitor → resistor → SMA**: the resistor is nearest the connector (it isolates the
+line from everything behind it), the capacitor on the source side.
+
+## Values
+
+| line | connector | receiver in London | comb tap (Rc + Cc) | PPS tap (Rp + Cp) |
+|---|---|---|---|---|
+| **MF** | J1 | Blog V3, direct sampling, with a pad ahead of it | R1 **3.3 kΩ** + C1 **1.0 nF** | R2 **560 Ω** + C2 **5.6 nF** |
+| **VHF** | J2 | dongle, tuner mode: FM, DAB, airband | R3 **1 kΩ** + C3 **15 pF** | R4 **560 Ω** + C4 **27 pF** |
+| **UHF** | J3 | RSPduo, 50 Ω port: DVB-T | R5 **1 kΩ** + C5 **15 pF** | R6 **560 Ω** + C6 **27 pF** |
+| **LF** | twisted pair | RSPduo Hi-Z, on the rod | none | R7 **12 kΩ**, no capacitor |
+
+- **Capacitors: C0G (NP0), 5 % or better, 0805 or larger, or leaded.** Acceptable substitutes if the exact value is not
+  in the drawer: 15 pF → 12 to 18 pF; 27 pF → 22 to 33 pF; 1.0 nF as is; 5.6 nF → 4.7 to 6.8 nF. **Write the fitted
+  value of every part on the board and in the record**: the timing correction is computed from them.
+- **Resistors: 1 %, 0805 or larger, or leaded.**
+- **No jumpers on this board.** (The one-line test board keeps its bypass jumpers; this one does not need them.)
+- **LF spares to carry, not fitted:** 39 kΩ (the tested 10 dB step down) and 3.9 kΩ (untested: use only after a 10 dB
+  step from it has been shown to scale; never lower).
+
+## Parts
+
+| qty | part |
+|---|---|
+| 3 | SMA female, board-edge, with ground legs on both faces of the board |
+| 3 | SMA tee (female–male–female or as the cables need), plus one spare |
+| 1 | 3.3 kΩ; 2 × 1 kΩ; 3 × 560 Ω; 1 × 12 kΩ (and spares of each) |
+| 1 | 1.0 nF; 1 × 5.6 nF; 2 × 15 pF; 2 × 27 pF, all C0G (and spares of each) |
+| 1 | terminal block or header, 3-way, for SDP0, SDP3 and GND from the card |
+| 1 | 2-way terminal for the LF twisted pair; 2-way for the EXTINT wire and its return |
+| — | perfboard; twisted pair for the LF feed in its own jacket; insulated wire for the rod's two turns |
+
+## Build rules (each one comes from something that went wrong this week)
+
+1. **Keep the parts off the connector.** Run a short trace or wire, 5 to 10 mm, from each SMA's center pin to the point
+   where its two resistors meet. Nothing is soldered directly onto the SMA's center pin except that trace.
+2. **Solder every SMA's ground legs on both faces.** Tightening a cable must stress metal, not the parts' joints.
+3. **Keep each tap compact and the three lines apart.** The two resistors of one line meet at one point; do not run one
+   line's tap node alongside another's.
+4. **One ground.** All three SMA shells, the card's GND wire, the LF pair's return and the EXTINT return join on the
+   board.
+5. **The LF feed goes in its own cable**, routed away from the rod's output lead to the receiver. In a shared jacket the
+   PPS crossed straight into the receiver's lead (measured 12-04).
+6. **The EXTINT wire leaves from the PPS input terminal**, ahead of every resistor and capacitor.
+7. **Wires from the card: as short as the box allows**, and written down (length of each).
+8. **Label J1 MF, J2 VHF, J3 UHF** on the board. A line on the wrong connector gets the wrong filter.
+9. **Never connect a pad or a 50 Ω load directly to SDP0 or SDP3.** The taps are the pins' only loads.
+
+## Checks before it goes in the box
+
+With the board unpowered and nothing plugged in, on a meter:
+
+| measure | expect |
+|---|---|
+| each resistor, across its own leads | its value (the capacitor in series blocks every other path) |
+| each SMA center pin to GND | open |
+| each SMA center pin to the PPS bus, and to the comb bus | open (through a capacitor) |
+| PPS bus to comb bus; each bus to GND | open |
+| PPS bus to the far end of the LF pair's signal wire | 12 kΩ |
+| SMA shell to SMA shell to GND terminal | under 1 Ω |
+
+Then powered, with LonSky's PPS and comb established (after any clock step), each line on its tee with a 50 Ω load on
+the antenna side:
+
+| check | how | expect |
+|---|---|---|
+| J2 and J3 | tinySA through 20 dB on the tee's receiver side | comb lines present near 100 MHz; about 20 dB weaker at 1 MHz than a line without the capacitor (the high-pass) |
+| J1 | a dongle in direct sampling, or the tinySA | comb lines present at 1 MHz |
+| LF | RSPduo Hi-Z on the rod | the PPS pair, 5 ms apart with today's lab source, at about the 12-04 level; no dip after the edge |
+| after tightening any connector | re-read that line's level | unchanged, and the background not raised (an intermittent contact looks like noise, not like a dead line) |
+| one cold start of LonSky with the board attached | power off, power on | the card appears; nothing on the board prevents it |
+
+## What to record with the board
+
+Fitted value of every part; wire lengths from the card; which receiver and antenna is on which connector; the tee and
+pad on each line; the LF resistor in use; date built.
