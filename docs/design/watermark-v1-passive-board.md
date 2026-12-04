@@ -91,6 +91,20 @@ either way). 60 dB (also measured linear) is ×3.16: about 39 kΩ.
   the linearity test, and use 3.9 kΩ only after a 10 dB step from it has been shown to scale.** Never below 3.9 kΩ.
 - **Pin current:** 0.27 mA at 12 kΩ, 0.85 mA at 3.9 kΩ, inside the 8 mA rating. No DC block: the turns pass DC (half of
   each second) and the rod needs the PPS's slow content.
+- **MEASURED 2026-12-04 on MadHat's RSPduo Hi-Z, our FoB0 rod, the lab DA's 3.3 V PPS through a series resistor at the DA
+  end (Hardy; Bob at the bench; three 8 s captures per state, 250 kS/s, IFGR 40; files in `/exp/hardy/lf-session-20261202/`):**
+  - **Run the drive pair in its OWN cable, away from the antenna's output pair.** With the drive pair in the same jacket
+    as the rod's Hi-Z pair, more than half the PPS edge reached the receiver by crosstalk, bypassing the turns: a
+    10 → 32 kΩ step (−10.1 dB of current) moved the edge only ~2 dB; with the pair open at the turns the edge stayed at
+    0.09–0.13 of full scale; open at both ends it vanished; and the crosstalk raised the edge-blanked floor at 90–100 kHz
+    by about 5 dB. In separate cables the crosstalk is gone.
+  - **Separate cables, the feed is LINEAR:** second edge (1 s fold, both edges paired 5 ms apart) 0.023–0.028 of full
+    scale at 32 kΩ, 0.072–0.080 at 10 kΩ: **+9.3 dB for a +10.1 dB current step**; no post-edge dip at either.
+  - **Against 12-02's pads, same metric:** 50 dB gave 0.046–0.053, 60 dB 0.012–0.017. So 32 kΩ is about −5.5 dB and
+    10 kΩ about +3.7 dB from the 50 dB point, and **≈ 15–18 kΩ reproduces it**; 12 kΩ is about +2 dB, inside the ±3 dB
+    claimed above. The current model holds; the earlier 10 kΩ surprise was the crosstalk.
+  - Same captures, lines over their ±200–600 Hz neighbours: NAA 24.0 kHz 11–12 dB, NML 25.2 kHz 6–16 dB (falling through
+    the morning), WWVB 0–6 dB around sunrise (15.5 dB at 03:20Z on 12-02).
 - **Edges:** the turns short the pair at the far end, so the pair's capacitance sees only microvolts and does not slow the
   edge. The resistor's own ~0.2 pF shunt passes the edge's fastest content above ~5 MHz, a small overshoot, harmless for an
   edge timed to ~300 ns.
