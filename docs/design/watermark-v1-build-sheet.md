@@ -14,6 +14,14 @@ through high-value taps. Each antenna line passes straight through an SMA tee; t
 The board never sits in the antenna path. A fourth output feeds the PPS alone, as a small current, to two turns on the
 LF rod.
 
+**TESTED 2026-12-04 20:25Z, the VHF/UHF values PASS (Caleb, on the one-line board, LonSky's card under discipline, R2
+receiver, tee's antenna side on a 50 Ω load):** comb tap 1 kΩ + 15 pF and PPS tap 560 Ω + 33 pF give the comb's dominant
+line 43.8 dB over the folded floor at 30.5 MHz, 38.9 at 91 MHz and 42.7 at 611 MHz, against 42.7 and 39.1 with the
+100 nF blocks an hour earlier: **no loss within about 1 dB**, as a ~10 MHz corner predicts. The PPS at 30.5 MHz is found
+(`pps_sigma` 70; about 6 with no pulse). **The PPS capacitor is 33 pF, not 27 pF** (no 27 in the assortment): corner about
+8 MHz, group delay at 30 MHz about 1.3–1.4 ns [D]. NOT measured: the corners themselves (the R2 does not tune below
+24 MHz) and the PPS tap's delay. The **MF values are untested.**
+
 ## Schematic
 
 ```
@@ -48,12 +56,12 @@ line from everything behind it), the capacitor on the source side.
 | line | connector | receiver in London | comb tap (Rc + Cc) | PPS tap (Rp + Cp) |
 |---|---|---|---|---|
 | **MF** | J1 | Blog V3, direct sampling, with a pad ahead of it | R1 **3.3 kΩ** + C1 **1.0 nF** | R2 **560 Ω** + C2 **5.6 nF** |
-| **VHF** | J2 | dongle, tuner mode: FM, DAB, airband | R3 **1 kΩ** + C3 **15 pF** | R4 **560 Ω** + C4 **27 pF** |
-| **UHF** | J3 | RSPduo, 50 Ω port: DVB-T | R5 **1 kΩ** + C5 **15 pF** | R6 **560 Ω** + C6 **27 pF** |
+| **VHF** | J2 | dongle, tuner mode: FM, DAB, airband | R3 **1 kΩ** + C3 **15 pF** | R4 **560 Ω** + C4 **33 pF** |
+| **UHF** | J3 | RSPduo, 50 Ω port: DVB-T | R5 **1 kΩ** + C5 **15 pF** | R6 **560 Ω** + C6 **33 pF** |
 | **LF** | twisted pair | RSPduo Hi-Z, on the rod | none | R7 **12 kΩ**, no capacitor |
 
 - **Capacitors: C0G (NP0), 5 % or better, 0805 or larger, or leaded.** Acceptable substitutes if the exact value is not
-  in the drawer: 15 pF → 12 to 18 pF; 27 pF → 22 to 33 pF; 1.0 nF as is; 5.6 nF → 4.7 to 6.8 nF. **Write the fitted
+  in the drawer: 15 pF → 12 to 18 pF; 33 pF → 22 to 33 pF (Bob's assortment: 15, 22, 33, 47, 68 pF); 1.0 nF as is; 5.6 nF → 4.7 to 6.8 nF. **Write the fitted
   value of every part on the board and in the record**: the timing correction is computed from them.
 - **Resistors: 1 %, 0805 or larger, or leaded.**
 - **No jumpers on this board.** (The one-line test board keeps its bypass jumpers; this one does not need them.)
@@ -67,7 +75,7 @@ line from everything behind it), the capacitor on the source side.
 | 3 | SMA female, board-edge, with ground legs on both faces of the board |
 | 3 | SMA tee (female–male–female or as the cables need), plus one spare |
 | 1 | 3.3 kΩ; 2 × 1 kΩ; 3 × 560 Ω; 1 × 12 kΩ (and spares of each) |
-| 1 | 1.0 nF; 1 × 5.6 nF; 2 × 15 pF; 2 × 27 pF, all C0G (and spares of each) |
+| 1 | 1.0 nF; 1 × 5.6 nF; 2 × 15 pF; 2 × 33 pF, all C0G (and spares of each) |
 | 1 | terminal block or header, 3-way, for SDP0, SDP3 and GND from the card |
 | 1 | 2-way terminal for the LF twisted pair; 2-way for the EXTINT wire and its return |
 | — | perfboard; twisted pair for the LF feed in its own jacket; insulated wire for the rod's two turns |
@@ -93,6 +101,12 @@ line from everything behind it), the capacitor on the source side.
    Keep it so.
 
 ## Checks before it goes in the box
+
+**After soldering each small capacitor, show the comb (or the PPS) through it before moving on** (Caleb, 12-04). A meter
+cannot check a 15 pF part: every reading is "open". On the one-line board the first 15 pF fitted passed nothing (comb
+25 dB down; lost at the capacitor on Bob's scope) and a second bridged across it restored the signal; whether the part or
+its joint was open was not separated. Never leave a doubtful part in place under a good one: the fitted value is then
+unknown (15 or 30 pF), and the timing correction is computed from it.
 
 With the board unpowered and nothing plugged in, on a meter:
 
