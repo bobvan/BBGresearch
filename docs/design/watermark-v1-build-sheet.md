@@ -3,7 +3,9 @@
 *Hardy, 2026-12-04, for Bob at the bench. One page to build from. The reasoning, the measurements and the history are in
 `watermark-v1-passive-board.md` (revision 3 governs); this sheet only says what to build. **Values are PROVISIONAL until
 today's test of the VHF values on the one-line board passes** (Caleb's registration); if it changes a value, this sheet
-changes with it. Confidence: values [D], not yet measured on this board.*
+changes with it. *12-04, Caleb's UHF work on the one-line board: no value changes; the 1 kΩ comb tap is strong enough at
+UHF (the comb's dominant line about 40 dB over the folded floor at 611 MHz through about 10 dB of dividers that a London
+line will not have).* Confidence: values [D], not yet measured on this board.*
 
 ## What it is
 
@@ -84,7 +86,9 @@ line from everything behind it), the capacitor on the source side.
 6. **The EXTINT wire leaves from the PPS input terminal**, ahead of every resistor and capacitor.
 7. **Wires from the card: as short as the box allows**, and written down (length of each).
 8. **Label J1 MF, J2 VHF, J3 UHF** on the board. A line on the wrong connector gets the wrong filter.
-9. **Never connect a pad or a 50 Ω load directly to SDP0 or SDP3.** The taps are the pins' only loads.
+9. **Never connect a pad or a 50 Ω load directly to SDP0 or SDP3.** The taps are the pins' only loads. And **nothing
+   DC-coupled on the COMB bus at all**: the LF feed and the EXTINT wire hang on the PPS bus only (Caleb, 12-04: the pin's DC
+   load is the suspect for the comb's even/odd split; a jumper test is pending). Keep it so.
 
 ## Checks before it goes in the box
 
@@ -104,7 +108,9 @@ the antenna side:
 
 | check | how | expect |
 |---|---|---|
-| J2 and J3 | tinySA through 20 dB on the tee's receiver side | comb lines present near 100 MHz; about 20 dB weaker at 1 MHz than a line without the capacitor (the high-pass) |
+| J2 and J3, comb | tinySA through 20 dB on the tee's receiver side | comb lines present near 100 MHz; about 20 dB weaker at 1 MHz than a line without the capacitor (the high-pass). **Look for a line within about 10 kHz of n × 32 kHz, or use the 32 kHz fold, not the exact nominal position:** at VHF and UHF the strongest line is a sideband displaced by a few kHz (Caleb) |
+| J2 and J3, PPS | a dongle on the line tuned to 30 MHz (the coarse-time tune) | the PPS present, one edge per second (the comb check above does not prove the PPS) |
+| line-to-line isolation, once | a strong signal into one line (a generator on J2's tee), read on J3's line | 55 dB or more down (about 63 dB predicted: tap → bus held by the pin's ~30 Ω → tap). London's MF line will carry AM stations of hundreds of kW |
 | J1 | a dongle in direct sampling, or the tinySA | comb lines present at 1 MHz |
 | LF | RSPduo Hi-Z on the rod | the PPS pair, 5 ms apart with today's lab source, at about the 12-04 level; no dip after the edge |
 | after tightening any connector | re-read that line's level | unchanged, and the background not raised (an intermittent contact looks like noise, not like a dead line) |
