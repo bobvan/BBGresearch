@@ -16,10 +16,18 @@ it differs from revisions 1 and 2 below.
 
 | line | receiver and mode | antenna (Survey §7) | band and bandwidth | comb tap | PPS tap |
 |---|---|---|---|---|---|
-| **MF** | RTL-SDR Blog V3, direct sampling (`direct=2`), 2.048 MS/s | the rod or a loop; 9 kHz raster | 693–1458 kHz (BBC 5 Live 909, talkSPORT 1089, Droitwich 693/1053, Lyca 1458) | **3.3 kΩ + 1.0 nF** | **560 Ω + 5.6 nF** |
-| **VHF** | RTL-SDR (tuner mode), 2.4 MS/s windows | FM half-wave dipole ~1.5 m tip to tip; DAB vertical dipole 64 cm | FM 88–108 (pilot, RDS CT), DAB blocks 11A–12C 217–227 (1.54 MHz blocks), VOR/airband 108–137 | **1 kΩ + 15 pF** | **560 Ω + 27 pF** |
-| **UHF/VHF on the RSPduo** | RSPduo Tuner 2, 50 Ω port, 8–10 MS/s for a whole DVB-T multiplex | UHF TV horizontal dipole 26–30 cm, broadside to Crystal Palace | DVB-T/T2 ch 22–35 (482–586 MHz); DAB as above | **1 kΩ + 15 pF** | **560 Ω + 27 pF** |
+| **MF** | RTL-SDR Blog V3, direct sampling (`direct=2`), 2.048 MS/s, **a pad ahead of it** (it saturates below ~2 MHz on a bare whip) | **UNKNOWN, Bob's call**; NOT the rod (that is on the RSPduo's Hi-Z); Survey recommends a small loop or a few metres of wire; 9 kHz raster | 693, 909, 1053, 1089, 1458 kHz (Droitwich, BBC 5 Live, talkSPORT, Lyca) | **3.3 kΩ + 1.0 nF** | **560 Ω + 5.6 nF** |
+| **VHF** | RTL-SDR (tuner mode), 2.4 MS/s windows | FM half-wave dipole ~1.5 m tip to tip; DAB vertical dipole 64 cm | FM 88–108 (pilot, RDS CT), DAB blocks 11A–12C 217–227 (a 1.537 MHz block taken whole at 2.048 MS/s), VOR 108–118, airband 118–137; one-off TETRA ~392 MHz and LTE looks | **1 kΩ + 15 pF** | **560 Ω + 27 pF** |
+| **UHF on the RSPduo** | RSPduo Tuner 2, 50 Ω port, single-tuner mode, 8–10 MS/s for a whole DVB-T multiplex; ONE tuner switched on a schedule between Hi-Z and Tuner 2 | UHF TV horizontal dipole 26–30 cm, broadside to Crystal Palace | **DVB-T/T2 only**, ch 22–35 (474–590 MHz). Not DAB: DAB wants a VERTICAL dipole, UHF TV a horizontal one, and one socket takes one antenna | **1 kΩ + 15 pF** | **560 Ω + 27 pF** |
 | **LF** | RSPduo Hi-Z, 250 kS/s | ferrite rod, two coupling turns | MSF 60, DCF77 77.5, eLoran 100, ALS162 162 kHz | **none** (the comb's 96 and 160 kHz lines fall in these bands) | **PPS only, no DC block:** pin → 1 kΩ → twisted pair → 50 dB SMA pad → two turns (below) |
+
+*Line map checked by Survey, 2026-12-04, against her plan of record:* LF and VHF right; Tuner 2 is DVB-T only (DAB is
+the dongle's); the MF antenna is undecided and is not the rod. **Open, and it bears on the LF band:** does a watermark on
+Tuner 2's socket reach the Hi-Z capture? Tuner 1's socket was MEASURED to leak into Hi-Z (I-LF-14); Tuner 2's was not
+tested (Survey's T3 mirror test fell with dual-tuner mode). If it leaks, the comb reaches the LF band through the receiver,
+not through the PPS-only LF feed. Tuner 2's 15 pF high-pass already puts the comb's LF lines 40 dB down at the tap
+(−40 dB at 100 kHz [D]), which bounds the worst of it; Survey offers to run the on/off/on test on MadHat once the feed is
+on Tuner 2's socket.
 
 So there are **two value sets plus the LF feed**, not one per band: everything tuned ≥ 30 MHz shares one set. Every
 value below is [D] from tonight's arithmetic (R_total = R + 25 Ω node + ~30 Ω pin driver); none is measured yet.
