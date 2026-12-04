@@ -74,13 +74,20 @@ On the one-line board the 100 nF blocks passed the comb and the PPS at 23:50Z. B
 the receiver-side pad and torqued the connectors, **both signals fell about 27 dB at the X310** (BasicRX A, comb odd
 lines −80.4 → −107.5 dBFS at 5.3 MHz; PPS transient 11× → 1.6× the background), with the X310's per-bin floor up about
 15 dB. Bob's scope located the loss **in the blocks**, and **shorting them restored the signal exactly**. So a block, or
-its solder joint, beside the board-edge SMA cracked or unseated under the torque applied to that connector [M, Caleb's
-DC-block page, `topic/dcblock-arm-a`, in review].
+its solder joint, beside the board-edge SMA cracked or unseated under the torque applied to that connector [M, Caleb,
+`docs/measurements/2026-12-04-london-i210-comb-at-rated-current-dcblock-arm-a.md`].
 
 *Correction to my own diagnosis that evening (Hardy):* I told Bob the 15 dB floor rise pointed to a break in the line from
 the tee to the X310, not on the board, because a board fault would leave the X310 still terminated by the tee's 50 Ω
-load. The scope said otherwise. The floor rise is therefore **not explained** by a cracked block, and stays an open
-observation, not evidence for either location; my discriminator was wrong.
+load. The scope said otherwise; my discriminator was wrong. It assumed the fault would be an OPEN (no signal, a clean
+50 Ω floor). **Caleb's reading [D], from the spread of the line's power:** the comb's power was not lost but SCATTERED.
+In the bad 10 dB capture (23:59Z) the line n = 167 (5.344 MHz) had its peak 26 dB down (−106.1 against −80.0 dBFS) but
+its power summed over ±16 kHz only 5 dB down (−83.3 against −78.2 dB), its peak displaced to −14.7 kHz. A cracked block
+making intermittent, noisy contact while the pins drive through it modulates the signal with the contact noise, which
+spreads the comb's and the PPS's energy across the band: the line weakens, the floor rises, the total stays roughly where
+it was. So the floor rise is **a candidate consistent with an intermittent contact in a block**, and needs no break in
+the tee-to-X310 line. Capture: `~/bbg-archive/calibration-paper-sources/dcblock-ab-20261203/captures-setup-20261203/p10b/`
+(not committed).
 
 **For London's build:**
 - **Keep the blocks (and the tap Rs) off the connector's pad.** Put them a short trace away from the edge SMA, not
@@ -88,6 +95,8 @@ observation, not evidence for either location; my discriminator was wrong.
   well under 1 pF.
 - **Relieve the strain:** a board-edge SMA with solid ground lugs soldered both sides, or a bulkhead SMA on the
   enclosure with a short jumper to the board, so torque goes into metal and not into the board's joints.
+- **An intermittent block is worse than an open one:** it does not look dead, it looks like noise (a weaker line and
+  a higher floor), so a level check must read the line's peak AND its floor, not just whether anything arrives.
 - **Treat a torqued joint as a test of every part within a few millimetres of it:** after any connector is tightened or
   swapped, re-read the line's level before trusting the next measurement.
 - **Prefer parts that tolerate flex:** a C0G in 0805 or larger, or a leaded part with formed leads, over a small
