@@ -565,3 +565,46 @@ and heavy, from the arrestor to that earth, with the enclosure and coax shields 
 **CR2032, charging disabled** (no `dtparam=rtc_bbat_vchg` in config.txt, deliberately: a primary cell must not be
 trickle-charged; do not "fix" this). A GNSS time source at boot was proposed by the lead and is NOT done without Bob's word.
 `host-commissioning.md` §5b.
+
+*Added 2026-12-04, the rod's orientation (Hardy; Bob at the bench):* MEASURED on MadHat's RSPduo, Tuner 1 Hi-Z, our FoB0
+rod with the two-turn PPS feed (10 kΩ at the DA end, its own cable), 75 kHz, 250 kS/s, IFGR 40, three 8 s captures per
+state, edges blanked; each line's peak over its ±200–600 Hz neighbours, 3.8 Hz bins (files `/exp/hardy/lf-session-20261202/`,
+`pos1_*`, `pos2ns_*`; script `rodpos.py`):
+
+| rod (same spot, ~2 m from the bench electronics) | WWVB 60 kHz over neighbours | NAA 24.0 kHz | NML 25.2 kHz (line level) | floor 90–100 kHz | PPS edge |
+|---|---|---|---|---|---|
+| axis east–west, 14:02Z | 0.7–0.8 dB | 10.7–11.3 dB | −4.3 to −6.7 dB | about −11.8 dB | 0.076–0.081 |
+| **axis north–south, 14:05Z** | **6.8–7.1 dB** | **12.7–13.5 dB** | −2.6 to −3.1 dB | about −10.4 dB | 0.073–0.085 |
+
+- **North–south is the better axis here**, as Bob expected: WWVB +6 dB over its neighbours (received line about +8.5 dB),
+  well after local sunrise; NAA +2 dB; NML's line +3 dB (its margin about unchanged, the floor rising about 1.4 dB). That
+  is the rod's broadside rule: best with its axis at right angles to the arrival direction, and WWVB (Colorado) and NAA
+  (Maine) arrive from roughly west and east. **The PPS did not move**, so the turns stayed put: the check that each move
+  changed only the antenna.
+- **An earlier session read east–west as better for WWVB. Treat that as CONFOUNDED**, not as a result: it was taken at a
+  different time of night while WWVB was fading, with the 6 cm PPS wire and the shared-jacket drive pair (now known to
+  couple the PPS into the Hi-Z leads, see `watermark-v1-passive-board.md`, LF feed) still present, and the rod handled
+  between captures. A clean repeat at night with the rod north–south would settle it.
+- **Moving the rod away from a metal window frame** (same direction, 14:02Z against 13:52Z) changed nothing beyond the
+  capture-to-capture scatter: NAA's line within 0.5 dB.
+- WWVB earlier the same morning, axis east–west, around sunrise: 0–6 dB; on 12-02 at 03:20Z: 15.5 dB.
+
+**For London [D, bearings from the transmitters' published locations, approximate]:** one rod, well aimed, covers the
+time stations; two need not be combined.
+
+| station | from London, roughly | best rod axis | with the axis at about 40° (NE–SW) |
+|---|---|---|---|
+| MSF 60 kHz and eLoran 100 kHz, Anthorn | north-northwest, about 330° | about 60° | about −0.5 dB |
+| DCF77 77.5 kHz, Mainflingen | east, about 105° | about 15° | about −0.8 dB |
+| ALS162 162 kHz, Allouis | south-southeast, about 160° | about 70° | about −1.3 dB |
+
+- **Axis about 40° (NE–SW): all three within about 1.3 dB of their best.** Record the rod, its length, its axis and the
+  feed resistor with every capture.
+- **Two crossed rods summed in series or parallel do NOT give an all-round pattern:** the sum is one figure-eight aimed
+  between them, with nulls, i.e. the same as rotating one rod. An all-round pattern needs a 90° phase shift between the
+  rods, feasible at one frequency and hard across 60–162 kHz.
+- **If two rods go up anyway** (to compare, or as a spare): **switch, do not sum.** A relay the Pi drives on a schedule,
+  like the RSPduo's own Hi-Z/Tuner 2 schedule, with the unselected rod left open; cross the rods at their centres so they
+  barely couple; put the two-turn PPS windings of both rods **in series** so one feed resistor sets the same current in
+  both, and record which rod was selected (their couplings differ). The RSPduo cannot take both at once: its Hi-Z input
+  is on one tuner, and in dual-tuner mode through Soapy the Hi-Z input does not reach the capture (Survey).
