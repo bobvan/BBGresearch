@@ -133,3 +133,18 @@ away when the overload did. Two conditions inside that claim: the δ figures are
 212 ps was SDP0-LOW, 1.3–11.2 MHz, through a 13 dB pad and a combiner; Caleb's page carries tonight's conditions), and
 the run was on a single-line perfboard whose DC blocks failed partway through (see `watermark-v1-passive-board.md`).
 The calibration paper's revision list carries it (Caleb).
+
+## Addendum 2026-12-04 02:56Z: LonSky disciplined, and the ADJ_SETOFFSET sign on kernel 6.18 (the lead's finding)
+
+The lead disciplined LonSky's PHC to the lab PPS on SDP1 with `tools/extts_servo.py` (locked about 02:53:40Z, phase
+within ±27 ns, frequency about −18,780 ppb, consistent with the −19.03 ppm free-run sdpin measured at 23:25Z), after
+`ts2phc` with the same pin skipped every pulse, reading each about 340 ms late (cause open; it is not cleared by the
+sdpin result above, which records timestamps and not delivery time). Then the comb (SDP3, 32 kHz) and PPS (SDP0) were
+established after the last step, and Caleb proved the comb from the RF on BBG1 by causality (32 → 31.25 → 32 kHz). SDP0's
+PPS has NOT been shown from the RF since. [M, the lead and Caleb]
+
+**On this host's kernel (6.18.65) the i210's `ADJ_SETOFFSET` is NOT sign-inverted** [M, the lead]: `tm2servo` assumes it
+is, from an older kernel. Verify the sign on every host and kernel, never assume it: step by a known small offset and read
+PHC − REALTIME back. Two other lessons from the same hour: a hand PHC step after the pins are armed kills the comb on SDP3
+while sysfs still prints `2 1` (step first, then arm), and the servo here is a transient unit, so a reboot ends it and
+nothing re-arms the pins.
