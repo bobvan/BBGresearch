@@ -589,16 +589,16 @@ state, edges blanked; each line's peak over its ±200–600 Hz neighbours, 3.8 H
   capture-to-capture scatter: NAA's line within 0.5 dB.
 - WWVB earlier the same morning, axis east–west, around sunrise: 0–6 dB; on 12-02 at 03:20Z: 15.5 dB.
 
-**For London [D, bearings from the transmitters' published locations, approximate]:** one rod, well aimed, covers the
+**For London [D; great-circle bearings from central London to the transmitters' published sites, CHECKED by Survey 12-04; response taken as \|sin(bearing − axis)\|]:** one rod, well aimed, covers the
 time stations; two need not be combined.
 
 | station | from London, roughly | best rod axis | with the axis at about 40° (NE–SW) |
 |---|---|---|---|
-| MSF 60 kHz and eLoran 100 kHz, Anthorn | north-northwest, about 330° | about 60° | about −0.5 dB |
-| DCF77 77.5 kHz, Mainflingen | east, about 105° | about 15° | about −0.8 dB |
-| ALS162 162 kHz, Allouis | south-southeast, about 160° | about 70° | about −1.3 dB |
+| MSF 60 kHz and eLoran 100 kHz (and GQD 19.6 kHz), Anthorn | north-northwest, 332° | 62° | −0.7 dB |
+| DCF77 77.5 kHz, Mainflingen | east, 101° | 11° | −1.2 dB |
+| ALS162 162 kHz, Allouis | south-southeast, 160° | 70° | −1.2 dB |
 
-- **Axis about 40° (NE–SW): all three within about 1.3 dB of their best.** Record the rod, its length, its axis and the
+- **Axis about 40° (NE–SW): all three within about 1.2 dB of their best**, and 40° is the axis that maximises the worst of the three (Survey's scan of 0–180°). Record the rod, its length, its axis and the
   feed resistor with every capture.
 - **Two crossed rods summed in series or parallel do NOT give an all-round pattern:** the sum is one figure-eight aimed
   between them, with nulls, i.e. the same as rotating one rod. An all-round pattern needs a 90° phase shift between the
