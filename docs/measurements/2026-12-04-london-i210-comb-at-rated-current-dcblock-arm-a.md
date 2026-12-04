@@ -22,6 +22,10 @@
 > shorted: no rise). Not tested: other rational points of the adjustment; zero adjustment on MadHat's card.
 > **A use:** strong even harmonics with sidebands at exactly 8,000 Hz mean the clock is not being steered.
 
+> **Added 2026-12-04 19:18Z (Caleb, MEASURED):** the same 100 nF blocks pass the comb at full level (jumpers out against
+> in: 42.7 against 42.8 dB at 30.5 MHz, 39.1 against 39.6 dB at 91 MHz, Airspy R2). The loss of that night was an
+> intermittent contact, not failed capacitors. `2026-12-04-v1-one-line-board-vhf-uhf-values-and-comb-corner.md`.
+
 ## Result
 
 - **At rated pin current, SDP0's state does not move the comb.** The even family differs by +0.06 ± 0.26 dB (5.3 MHz)

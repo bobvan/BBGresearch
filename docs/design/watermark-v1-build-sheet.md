@@ -21,6 +21,9 @@ line 43.8 dB over the folded floor at 30.5 MHz, 38.9 at 91 MHz and 42.7 at 611 M
 (`pps_sigma` 70; about 6 with no pulse). **The PPS capacitor is 33 pF, not 27 pF** (no 27 in the assortment): corner about
 8 MHz, group delay at 30 MHz about 1.3–1.4 ns [D]. NOT measured: the corners themselves (the R2 does not tune below
 24 MHz) and the PPS tap's delay. The **MF values are untested.**
+*Added 20:43Z: the COMB tap's corner is now MEASURED on the RSPduo: **9 ± 1 MHz** with one 15 pF (planned 10.3), so the
+board adds at most a few pF of stray. The PPS tap's corner is still calculated only.
+`docs/measurements/2026-12-04-v1-one-line-board-vhf-uhf-values-and-comb-corner.md`.*
 
 ## Schematic
 
