@@ -132,6 +132,12 @@ from σ_x (seconds) without the surrounding sentence. **Write `20.2σ`, `ADEV`, 
   (Caleb, 2026-09-24). A zero-mean per-period jitter puts a PEDESTAL (mid-grid) and no line; a fixed
   asymmetry puts a LINE (on-grid) — so `on_and_mid` separates them, and the even/odd ratio
   is flat in integration time for a fixed asymmetry but falls ~3 dB per doubling for jitter.
+  ⚠ **NARROWED 2026-12-04 (Caleb, MEASURED on LonSky's card): "their errors cancel" holds at a GENERIC `adj` and FAILS at
+  `adj` = 0 exactly.** The half-period is 1953.125 ticks, so at zero adjustment the two edges take different sets of
+  four sub-tick phases and truncation leaves the falling edge 1.000 ns early: even/odd −20.4 dB at 30.5 MHz and −10.6 dB
+  at 91 MHz (−20.3 and −10.6 predicted), back to the floor under discipline. A free-running PHC at zero adjustment is
+  therefore NOT a fair sample of the comb; other rational points are untested.
+  `docs/measurements/2026-12-04-london-i210-comb-at-rated-current-dcblock-arm-a.md`.
 - **Comb edge** — the comb's feature in TIME (Caleb + Bob, 2026-11-21): one sharp transition in each half-period of our
   32 kHz square wave, so two edges per 31.25 µs period, 15.625 µs apart (an ideal comb has one per period). ⚠ Never "the
   comb's pulse": in both papers **"pulse" means only the PPS**; write "PPS" or "PPS edge" wherever the bare word could be

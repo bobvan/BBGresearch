@@ -2,6 +2,26 @@
 
 **2026-12-04, Caleb. MEASURED, registered before the look; one arm of an A-B run (the DC blocks failed).**
 
+> ⚠ **CORRECTED 2026-12-04 19:11Z (Caleb, MEASURED, registered before the look): the 1.0 ns below is NOT a property of
+> the driver, the tap or its load. It is the truncation of the comb's edges onto the card's 8 ns tick at a frequency
+> adjustment of EXACTLY ZERO**, which is how LonSky's clock was running that night (free, `phc_ctl` reading 0.000000 ppb).
+> The comb's half-period is 1953.125 ticks, so at zero adjustment the rising edges' sub-tick phases are 0, .25, .5, .75
+> and the falling edges' .125, .375, .625, .875: truncation moves the falling edges 1.000 ns earlier on average. At a
+> generic adjustment both edges sweep the tick uniformly and the difference vanishes (computed: −0.002 ns at −19.3 ppm).
+> **Test, same card and board, Airspy R2, even harmonics against odd:** servo running (about −19.3 ppm): −38 dB at
+> 30.5 MHz and −35 dB at 91 MHz (floors); servo stopped and the adjustment set to exactly 0: **−20.4 and −10.6 dB,
+> against −20.3 and −10.6 predicted for 1.0 ns**, with the sideband spacing at 7,999.5 Hz (8,000 predicted); servo
+> running again: −41 and −29 dB (floors). At zero adjustment the sideband spacing is 32 kHz / 4, so the even harmonics
+> ARE the odd lines' fourth-order sidebands: one thing seen two ways.
+> **What stands:** the measurement (the even family scaled 10 dB with the pad: it was the source's), and the SDP0-state
+> result. **What is withdrawn:** every reading of 1.0 ns as belonging to "that driver in that circuit", the comparison
+> with the paper's 212 ps as a load effect (MadHat's 212 ps was measured at about +28 ppm, so it is not this effect and
+> the two are different quantities), and the section *What 1.0 ns means for London*: a disciplined node does not show
+> it. On this card under discipline the even/odd split reads as 0.05 to 0.14 ns (30 to 611 MHz, three receivers, same
+> day). **Also tested and FAILED:** that the pin's DC load sets the asymmetry (a 50 Ω load on the tee with the blocks
+> shorted: no rise). Not tested: other rational points of the adjustment; zero adjustment on MadHat's card.
+> **A use:** strong even harmonics with sidebands at exactly 8,000 Hz mean the clock is not being steered.
+
 ## Result
 
 - **At rated pin current, SDP0's state does not move the comb.** The even family differs by +0.06 ± 0.26 dB (5.3 MHz)
