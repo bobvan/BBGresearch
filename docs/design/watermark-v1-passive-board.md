@@ -109,6 +109,57 @@ the loose tee: scattering fits either)*, and needs no clean break anywhere. Capt
 - **Prefer parts that tolerate flex:** a C0G in 0805 or larger, or a leaded part with formed leads, over a small
   ceramic chip directly under a connector.
 
+### PROPOSAL (not decided): make each tap a HIGH-PASS, per line, to give the converter its headroom back (2026-12-04)
+
+**Why.** MEASURED by Caleb on LonSky's V1 line into BBG1 (direct sampling, `direct=2`, 5.3 MHz, behind 16 dB): with the
+tee's antenna port open, the converter's RMS and the comb's lines move together exactly (+3.9 dB each against a 50 Ω load
+on that port; steady peak 0.24). So **the watermark sets a direct-sampling receiver's converter level**, and padding the
+whole line to make room costs signal at every band. Bob's question: take the useless power out of the watermark instead.
+A 50 % square puts **81 % of its power in the fundamental** (8/π²), and nearly all the rest in low harmonics, so a
+high-pass on the tap removes most of it while leaving the timed bands untouched. The PPS's power is almost all below a
+few kHz (a 1 Hz, 50 % square); a high-pass leaves its edge.
+
+**How.** The tap is already pin → C → R → line, so the block capacitor IS the high-pass: corner f_c = 1/(2π·R_total·C),
+R_total ≈ R + 25 Ω (the line node) + ~30 Ω (the pin's driver, [D] from 12-03). [D] for the 1 kΩ comb tap, R_total ≈
+1055 Ω, power summed over the odd harmonics with the first-order response:
+
+| C | f_c | comb power left | watermark time offset at 1 / 2.5 / 5 / 10 / 30 MHz | line loss at 1 / 2.5 MHz |
+|---|---|---|---|---|
+| 100 nF (today) | 1.5 kHz | 0 dB | 0.24 / 0.04 / 0.01 / 0 / 0 ns | 0 / 0 dB |
+| 1.5 nF | 101 kHz | **−6.9 dB** | 16 / 2.6 / 0.6 / 0.16 / 0.02 ns | 0.04 / 0.01 dB |
+| 1 nF | 151 kHz | −8.7 dB | 24 / 3.8 / 1.0 / 0.24 / 0.03 ns | 0.10 / 0.02 dB |
+| 470 pF | 321 kHz | −12.0 dB | 49 / 8.1 / 2.0 / 0.51 / 0.06 ns | 0.43 / 0.07 dB |
+| 220 pF | 686 kHz | −15.3 dB | 96 / 17 / 4.3 / 1.1 / 0.12 ns | 1.67 / 0.32 dB |
+| 100 pF (the lead's example) | 1.5 MHz | −18.7 dB | 157 / 35 / 9.3 / 2.4 / 0.27 ns | 5.2 / 1.4 dB |
+
+(time offset = the high-pass's phase lead at that frequency, atan(f_c/f)/(2πf): the watermark arrives EARLY by that much.)
+
+**The constraints, named:**
+1. **The corner sits below the lowest band timed ON THAT LINE, and the choice is per line.** V1 has one tap per receiver
+   line, so the MF/HF line and the VHF/UHF line can carry different capacitors. London's MF dongle wants f_c ≲ 100–150 kHz
+   (1–1.5 nF: −7 to −9 dB of comb power, the fundamental and third harmonic gone); a VHF/UHF-only line can take 100 pF or
+   less at no timing cost (0.27 ns at 30 MHz, nothing at UHF).
+2. **The offset is deterministic, and it must be applied, not ignored.** It is a delay of the watermark that the signal
+   does not share, so it enters the result directly; it is also **dispersive** (it varies across a band: 100 pF gives 14 ns at
+   4 MHz and 6.5 ns at 6 MHz), so a fit for a single delay across a wide band is biased. Compute it from R and C and record
+   both values beside every result. Uncertainty [D]: C0G ±5 %, R ±1 %, the driver's resistance unmeasured at rated current,
+   so about ±6 % of the offset: ±0.6 ns at 5 MHz with 100 pF, ±0.06 ns with 1.5 nF.
+3. **The PPS becomes a spike, not a step, and it still times.** Through 560 Ω (R_total ≈ 615 Ω) the decay constant is
+   615 ns at 1 nF, 135 ns at 220 pF, 62 ns at 100 pF. Coarse time needs the edge only to half a cell (7.8 µs), so any of
+   these serves; but **the PPS detector must expect an impulse, not a step**, and its template has to say so. It also removes
+   the PPS's 1 Hz flat tops, the content behind the DC-tune clip.
+4. **The LF rod keeps its own path.** Its coupling turns need the comb's fundamental and the PPS's slow content; this
+   proposal is for the receiver lines only.
+5. **Caleb's DC-block A-B registration was written for 100 nF.** A different capacitor is a separate arm or a revision,
+   never a silent swap.
+6. **Not the antenna side.** The bursty peaks with the antenna connected (to 0.41, about 2 dB more floor) are an antenna-side
+   load; Bob's suspect is a 5 kW FM station on 90.1 MHz, whose alias at 28.8 MS/s lands at 3.7 MHz (90.1 − 3 × 28.8). A tap
+   high-pass does nothing for that; it needs its own look.
+
+Precedent: the 15 pF part on the tinySA path removed the comb's low-frequency power and helped the analyzer (the lead).
+Status: [D] throughout; the next step is one line built with 1.5 nF (comb) and about 2.7 nF (PPS, the same corner through
+615 Ω), read against 100 nF on BBG1 for converter RMS, line level at 5 MHz, and the PPS edge.
+
 ### Surge and static protection: where it lives now (the lead's follow-up)
 
 Revision 1 had a low-capacitance TVS footprint at each ANT connector (I-LEG-10). With tees there is no ANT connector on
