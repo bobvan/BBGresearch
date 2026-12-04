@@ -134,6 +134,14 @@
    "desc": "Airspy Mini (Bob's identification; the USB descriptor reads only 'AIRSPY SN:637862DC2E9C7DD7', declared 500 mA), arrived 2026-12-02. First seen 2026-12-03 on clkPoC3 in the port the R2 had, input on a 50 ohm load. Serial read from sysfs before the device was ever opened. Not yet baselined: board identity, firmware and sample rates to be read with airspy_info under this lock.",
    "range": "not yet read from the device; the vendor's figure for the Mini is 24 - 1700 MHz at 6 or 3 MS/s (from memory, unchecked).",
    "traps": "Shares USB vendor and product ids with the R2 (airspy-2E596AD7): ALWAYS open by serial, never by index. No hardware timestamps. Assume the R2's start-up transient until shown otherwise (skip the first samples). Capture to /dev/shm only on clkPoC3, sized against free memory. Sample loss NOT tested. FULL SCALE as for the R2: +-32768 in INT16; clip from -t 4. MEASURED 2026-12-03 on the test leg at 91 MHz (a strong FM station): converter peak 0.009 / 0.042 / 0.70 of full scale at gains 0/5/10 (each), no sample at the rails."
+  },
+  "rspduo-24051EF434": {
+   "kind": "sdrplay",
+   "lock": ".radio-rspduo-24051EF434.lock",
+   "resource": "driver=sdrplay,serial=24051EF434 (SoapySDR; ALWAYS pass the serial: MadHat's RSPduo is the registry's `rspduo`)",
+   "desc": "SDRplay RSPduo, Bob's SECOND unit, plugged into LonSky 2026-12-04 (usb 1-2, 1df7:3020) for the wideband UHF comparison and London; serial read from the SDRplay API's device listing at 17:3xZ (the USB descriptor carries no serial string). SDRplay API 3.15 and SoapySDRPlay3 8ef31b2 on LonSky (Hardy, 12-03).",
+   "range": "as MadHat's RSPduo; not yet measured on this unit.",
+   "traps": "Everything in the `rspduo` entry applies until shown otherwise on THIS unit: no hardware timestamps; gain is a REDUCTION (IFGR); ADC peak under 0.4; no capture over about 40 s at a high rate; the front end can limit below full scale (step the source 10 dB). MEASURED on MadHat's unit 12-03 (Survey): in dual-tuner mode both tuners follow one frequency and Hi-Z selection reads back selected while absent from the capture: use SINGLE-tuner mode and prove the port from the RF. Not yet baselined."
   }
  }
 }
