@@ -123,3 +123,14 @@ weak family ~10 dB clear); and the tinySA's own second-order distortion at −18
 add to an even line. So these are UPPER-ish estimates of δ under overload, not measurements of δ proper. They are the
 overloaded reference Caleb's T5 compares against at rated current. The same fundamental-versus-envelope slip cost a 2×
 on 12-02 (10 MHz outputs: 18 and 45 ps quoted where 36 and 65–90 ps were right), hence spelling it out.
+
+## Addendum 2026-12-04: at rated current the SDP0-state effect almost vanishes (Caleb's measurement, reported here)
+
+From Caleb's DC-block run on this card through V1 (his page, `topic/dcblock-arm-a`, in review; the numbers are his
+[M]): with SDP3 at rated current, through 1 kΩ into the ~25 Ω line node, **SDP0's logic state moves the comb by under
+0.2 dB**, against **+7.1 dB** in September with the pins driving pads directly (the ~5× overload above), and **δ = 1.0 ns**.
+That is the direction the overload hypothesis predicts for the state dependence: the two-state behaviour largely went
+away when the overload did. Two conditions inside that claim: the δ figures are not like for like (the September
+212 ps was SDP0-LOW, 1.3–11.2 MHz, through a 13 dB pad and a combiner; Caleb's page carries tonight's conditions), and
+the run was on a single-line perfboard whose DC blocks failed partway through (see `watermark-v1-passive-board.md`).
+The calibration paper's 212 ps is the lead's to revisit with Caleb's page in hand.

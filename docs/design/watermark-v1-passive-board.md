@@ -68,6 +68,31 @@ gives coarse time only (within 7.8 µs). **The edge's shape still changes with t
 constant per configuration (rule 5). The LF turns get the same 100 nF part for uniformity; behind 330 kΩ its corner is
 about 5 Hz.
 
+### ⚠ The one-line build's DC blocks failed under connector torque (MEASURED 2026-12-03, Caleb and Bob)
+
+On the one-line board the 100 nF blocks passed the comb and the PPS at 23:50Z. Between 23:52 and 23:55Z, while Bob swapped
+the receiver-side pad and torqued the connectors, **both signals fell about 27 dB at the X310** (BasicRX A, comb odd
+lines −80.4 → −107.5 dBFS at 5.3 MHz; PPS transient 11× → 1.6× the background), with the X310's per-bin floor up about
+15 dB. Bob's scope located the loss **in the blocks**, and **shorting them restored the signal exactly**. So a block, or
+its solder joint, beside the board-edge SMA cracked or unseated under the torque applied to that connector [M, Caleb's
+DC-block page, `topic/dcblock-arm-a`, in review].
+
+*Correction to my own diagnosis that evening (Hardy):* I told Bob the 15 dB floor rise pointed to a break in the line from
+the tee to the X310, not on the board, because a board fault would leave the X310 still terminated by the tee's 50 Ω
+load. The scope said otherwise. The floor rise is therefore **not explained** by a cracked block, and stays an open
+observation, not evidence for either location; my discriminator was wrong.
+
+**For London's build:**
+- **Keep the blocks (and the tap Rs) off the connector's pad.** Put them a short trace away from the edge SMA, not
+  hard against its centre pin, so flex at the connector does not reach their joints. Stub budget: a few mm of trace adds
+  well under 1 pF.
+- **Relieve the strain:** a board-edge SMA with solid ground lugs soldered both sides, or a bulkhead SMA on the
+  enclosure with a short jumper to the board, so torque goes into metal and not into the board's joints.
+- **Treat a torqued joint as a test of every part within a few millimetres of it:** after any connector is tightened or
+  swapped, re-read the line's level before trusting the next measurement.
+- **Prefer parts that tolerate flex:** a C0G in 0805 or larger, or a leaded part with formed leads, over a small
+  ceramic chip directly under a connector.
+
 ### Surge and static protection: where it lives now (the lead's follow-up)
 
 Revision 1 had a low-capacitance TVS footprint at each ANT connector (I-LEG-10). With tees there is no ANT connector on
