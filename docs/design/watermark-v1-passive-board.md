@@ -29,6 +29,11 @@ not through the PPS-only LF feed. Tuner 2's 15 pF high-pass already puts the com
 (−40 dB at 100 kHz [D]), which bounds the worst of it; Survey offers to run the on/off/on test on MadHat once the feed is
 on Tuner 2's socket.
 
+*AMENDED 2026-12-04 (fitted and tested): **the VHF/UHF PPS capacitor is 33 pF, not 27 pF*** (Bob's assortment has 15, 22,
+33, 47, 68 pF). With 560 Ω: corner about 8 MHz (was 9.6), group delay at 30 MHz about 1.3–1.4 ns (was 1.5), decay about
+20 ns (was 17) [D]. The "27 pF" in the tables and notes of this section is the prediction as written; the board and
+`watermark-v1-build-sheet.md` carry 33 pF.
+
 So there are **two value sets plus the LF feed**, not one per band: everything tuned ≥ 30 MHz shares one set. Every
 value below is [D] from tonight's arithmetic (R_total = R + 25 Ω node + ~30 Ω pin driver); none is measured yet.
 
@@ -135,6 +140,19 @@ Predicted attenuation of the high-pass, C in against C shorted, at the line [D]:
 |---|---|---|---|---|---|---|---|---|---|---|
 | comb (15 pF), dB | −40.0 | −26.1 | −20.1 | −14.2 | −7.0 | −3.0 | −0.5 | 0.0 | 0.0 | 0.0 |
 | PPS (27 pF), dB | −39.6 | −25.7 | −19.7 | −13.8 | −6.7 | −2.8 | −0.4 | 0.0 | 0.0 | 0.0 |
+
+**MEASURED 2026-12-04 (Caleb, `docs/measurements/2026-12-04-v1-one-line-board-vhf-uhf-values-and-comb-corner.md`), beside
+the predicted comb row above:** comb tap 1 kΩ + 15 pF on the one-line board, RSPduo, capacitor in against shorted, about
+500 lines:
+
+| band, MHz | 0.7–2 | 2–4 | 4–6 | 6–8 | 8–10 | 10–14 | 14–20 | 20–32 |
+|---|---|---|---|---|---|---|---|---|
+| measured, dB | −17.0 | −11.9 | −5.3 | −3.7 | −2.5 | −1.3 | −0.5 | −0.1 |
+
+**Corner 9 ± 1 MHz** (8.5 fitting all lines, 9.95 below 10 MHz) against 10.1 predicted, so the strays are a few pF at
+most, and the first-order prediction holds. At 30.5, 91 and 611 MHz the comb is within about 1 dB of the 100 nF arm. The
+PPS tap's corner (33 pF) was not measured; the PPS is found at 30.5 MHz. The test as planned below was replaced by this
+RSPduo ratio (the tinySA plan was not needed).
 
 1. **Comb transfer, tinySA at the line** (tee's receiver side, through 20 dB; the tee's other side on a 50 Ω load; the
    tinySA's input is now free): read the comb's odd lines nearest 0.5, 1, 2, 5, 10, 30 and 100 MHz, **C shorted, C in, C
