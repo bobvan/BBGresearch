@@ -123,7 +123,7 @@ few kHz (a 1 Hz, 50 % square); a high-pass leaves its edge.
 R_total ≈ R + 25 Ω (the line node) + ~30 Ω (the pin's driver, [D] from 12-03). [D] for the 1 kΩ comb tap, R_total ≈
 1055 Ω, power summed over the odd harmonics with the first-order response:
 
-| C | f_c | comb power left | watermark GROUP delay (early) at 1 / 2.5 / 5 / 10 / 30 MHz | phase delay, same tunes | line loss at 1 / 2.5 MHz |
+| C | f_c | comb power left | group delay: the watermark arrives LATE by, at 1 / 2.5 / 5 / 10 / 30 MHz | phase delay (opposite sign: EARLY), same tunes | comb-line attenuation at 1 / 2.5 MHz |
 |---|---|---|---|---|---|
 | 100 nF (today) | 1.5 kHz | 0 dB | 0.24 / 0.04 / 0.01 / 0 / 0 ns | same | 0 / 0 dB |
 | 1.5 nF | 101 kHz | **−6.9 dB** | 15.9 / 2.6 / 0.64 / 0.16 / 0.02 ns | 16.0 / 2.6 / 0.64 / 0.16 / 0.02 ns | 0.04 / 0.01 dB |
@@ -132,20 +132,25 @@ R_total ≈ R + 25 Ω (the line node) + ~30 Ω (the pin's driver, [D] from 12-03
 | 220 pF | 686 kHz | −15.3 dB | 74 / 16.2 / 4.3 / 1.1 / 0.12 ns | 96 / 17.0 / 4.3 / 1.1 / 0.12 ns | 1.67 / 0.32 dB |
 | 100 pF (the lead's example) | 1.5 MHz | −18.7 dB | 73 / 28 / 8.8 / 2.35 / 0.27 ns | 157 / 35 / 9.3 / 2.4 / 0.27 ns | 5.2 / 1.4 dB |
 
-**Group delay, not phase delay, is the correction** (the lead's review, 12-04). Group delay = f_c / (2π(f² + f_c²)); phase
-delay = atan(f_c/f) / (2πf). The watermark's fine time comes from the SLOPE of the comb lines' phase against frequency, so
+**Group delay, not phase delay, is the correction, and its sign is LATE** (the lead's and Caleb's reviews, 12-04). For a
+first-order high-pass the phase LEADS, so the phase delay is negative (−atan(f_c/f)/(2πf): EARLY), while the group delay,
+−dφ/dω = **+f_c / (2π(f² + f_c²))**, is POSITIVE: the watermark's fine time arrives **LATE**. Well above f_c the two have
+the same size and OPPOSITE sign. Caleb's `comb_epoch` maximizes \|Σ w_n exp(2πi f_n τ)\|, so a common phase is free and
+it fits the slope: the group delay. The watermark's fine time comes from the SLOPE of the comb lines' phase against frequency, so
 it sees the **group** delay; that is the one to compute and apply. Phase delay matters only to a measurement that uses a
 single line's absolute phase (a carrier-cycle comparison), and the two agree only where f ≫ f_c (the 1.5 nF row agrees to
-0.1 ns at 1 MHz; the 100 pF row differs by 2× at 1 MHz). *Corrected in place before merge: the first version of this table
-gave phase delay under a "time offset" heading; CLAUDE.md's "inject a GROUP delay, not a phase delay" row exists because
-the wrong one has already cost a 2×.*
+0.1 ns at 1 MHz; the 100 pF row differs by 2× at 1 MHz). *Corrected twice (2026-12-04): the first version gave phase delay under a "time offset" heading (the lead); the
+merged second version (ff7b680) gave group-delay VALUES but labeled them "(early)", the phase delay's sign (Caleb). A
+correction applied with the wrong sign doubles the error instead of removing it. CLAUDE.md's "inject a GROUP delay, not
+a phase delay" row exists because the wrong one has already cost a 2×.* The column "line loss" was also relabeled: it is
+the comb line's own attenuation through the high-pass; the antenna path does not pass through the tap.
 
 **The constraints, named:**
 1. **The corner sits below the lowest band timed ON THAT LINE, and the choice is per line.** V1 has one tap per receiver
    line, so the MF/HF line and the VHF/UHF line can carry different capacitors. London's MF dongle wants f_c ≲ 100–150 kHz
    (1–1.5 nF: −7 to −9 dB of comb power, the fundamental and third harmonic gone); a VHF/UHF-only line can take 100 pF or
    less at no timing cost (0.27 ns at 30 MHz, nothing at UHF).
-2. **The offset is deterministic, and it must be applied, not ignored: the GROUP delay at the tune.** It is a delay of
+2. **The offset is deterministic, and it must be applied, not ignored: the GROUP delay at the tune, as a LATE watermark** (subtract it from the watermark's arrival time, i.e. the signal's time measured against the watermark comes out early by that much until corrected). It is a delay of
    the watermark that the signal does not share, so it enters the result directly; it is also **dispersive** (it varies
    across a band: 100 pF gives 13.1 ns of group delay at 4 MHz and 6.3 ns at 6 MHz), so a fit for a single delay across a
    wide band is biased. Compute it from R and C and record both values beside every result. Uncertainty [D]: C0G ±5 %,
@@ -153,8 +158,10 @@ the wrong one has already cost a 2×.*
    ±0.04 ns with 1.5 nF.
 3. **The PPS becomes a spike, not a step, and it still times.** Through 560 Ω (R_total ≈ 615 Ω) the decay constant is
    615 ns at 1 nF, 135 ns at 220 pF, 62 ns at 100 pF. Coarse time needs the edge only to half a cell (7.8 µs), so any of
-   these serves; but **the PPS detector must expect an impulse, not a step**, and its template has to say so. It also removes
-   the PPS's 1 Hz flat tops, the content behind the DC-tune clip.
+   these serves. The edge detector (`wmcap_time.pulse_edge`) takes the notched envelope's PEAK, which suits an impulse
+   (Caleb): the PPS template is the envelope peak. **The PPS's own group delay through its high-pass, at the receiver's
+   tune, belongs beside the comb's** (e.g. about 0.6 ns at 5 MHz for 2.7 nF through 615 Ω), since coarse and fine time
+   must keep a fixed, known relationship. It also removes the PPS's 1 Hz flat tops, the content behind the DC-tune clip.
 4. **The LF rod keeps its own path.** Its coupling turns need the comb's fundamental and the PPS's slow content; this
    proposal is for the receiver lines only.
 5. **Caleb's DC-block A-B registration was written for 100 nF.** A different capacitor is a separate arm or a revision,
