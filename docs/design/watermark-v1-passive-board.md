@@ -19,7 +19,7 @@ it differs from revisions 1 and 2 below.
 | **MF** | RTL-SDR Blog V3, direct sampling (`direct=2`), 2.048 MS/s, **a pad ahead of it** (it saturates below ~2 MHz on a bare whip) | **UNKNOWN, Bob's call**; NOT the rod (that is on the RSPduo's Hi-Z); Survey recommends a small loop or a few metres of wire; 9 kHz raster | 693, 909, 1053, 1089, 1458 kHz (Droitwich, BBC 5 Live, talkSPORT, Lyca) | **3.3 kΩ + 1.0 nF** | **560 Ω + 5.6 nF** |
 | **VHF** | RTL-SDR (tuner mode), 2.4 MS/s windows | FM half-wave dipole ~1.5 m tip to tip; DAB vertical dipole 64 cm | FM 88–108 (pilot, RDS CT), DAB blocks 11A–12C 217–227 (a 1.537 MHz block taken whole at 2.048 MS/s), VOR 108–118, airband 118–137; one-off TETRA ~392 MHz and LTE looks | **1 kΩ + 15 pF** | **560 Ω + 27 pF** |
 | **UHF on the RSPduo** | RSPduo Tuner 2, 50 Ω port, single-tuner mode, 8–10 MS/s for a whole DVB-T multiplex; ONE tuner switched on a schedule between Hi-Z and Tuner 2 | UHF TV horizontal dipole 26–30 cm, broadside to Crystal Palace | **DVB-T/T2 only**, ch 22–35 (474–590 MHz). Not DAB: DAB wants a VERTICAL dipole, UHF TV a horizontal one, and one socket takes one antenna | **1 kΩ + 15 pF** | **560 Ω + 27 pF** |
-| **LF** | RSPduo Hi-Z, 250 kS/s | ferrite rod, two coupling turns | MSF 60, DCF77 77.5, eLoran 100, ALS162 162 kHz | **none** (the comb's 96 and 160 kHz lines fall in these bands) | **PPS only, no DC block:** pin → **160 kΩ** → twisted pair → two turns (below; replaces 1 kΩ + 50 dB of SMA pads) |
+| **LF** | RSPduo Hi-Z, 250 kS/s | ferrite rod, two coupling turns | MSF 60, DCF77 77.5, eLoran 100, ALS162 162 kHz | **none** (the comb's 96 and 160 kHz lines fall in these bands) | **PPS only, no DC block:** pin → **12 kΩ** → twisted pair → two turns (below; replaces 50 dB of SMA pads) |
 
 *Line map checked by Survey, 2026-12-04, against her plan of record:* LF and VHF right; Tuner 2 is DVB-T only (DAB is
 the dongle's); the MF antenna is undecided and is not the rod. **Open, and it bears on the LF band:** does a watermark on
@@ -46,7 +46,7 @@ value below is [D] from tonight's arithmetic (R_total = R + 25 Ω node + ~30 Ω 
 - **VHF/UHF is the easy case:** a 10 MHz corner removes 27 dB of comb power the tuner never needed, at sub-ns cost in
   band. The PPS there is used only at the 30 MHz coarse-time tune (it is not resolvable at VHF/UHF), where its group delay
   is 1.5 ns.
-- **Pin current.** DC: only the LF feed draws it (3.3 V through 1 kΩ into the pad: about 3 mA when high), inside the 8 mA
+- **Pin current.** DC: only the LF feed draws it (3.3 V through 12 kΩ: about 0.27 mA when high), inside the 8 mA
   rating. The blocked taps draw charging current at each edge only (peak 3.3 V / R_total for a few τ); four PPS taps edging
   together could briefly sum above 8 mA [A: an edge-rate transient into a capacitive load, which CMOS outputs are built
   for, not the sustained overload of 12-03]. If that worries us, raise the VHF lines' PPS R to 1 kΩ.
@@ -68,27 +68,32 @@ ratio means nothing: what couples into the rod is the CURRENT in the turns, and 
 the right part is a **current-setting series resistor** many orders larger than the winding, which makes the current
 independent of the rod, its length, the pair and frequency.
 
-**The target current [D]:** the measured linear point of 12-02 was 1 kΩ in series, then a 50 dB pi pad (7.9 kΩ series,
-50.3 Ω shunts), into the turns. Into a ~1 Ω load that delivers **≈ 5.9 µA per volt of source**: **20 µA from a 3.3 V
-source** (30 µA if the distribution amplifier's port gave 5 V; its amplitude was not recorded, so this carries that factor).
-So **R ≈ 3.3 V / 20 µA ≈ 160 kΩ** reproduces "50 dB"; 60 dB (also measured linear) is ×3.16, about 510 kΩ.
+**The target current [D], CORRECTED 2026-12-04 (Bob checked the bench, still wired):** ~~the measured linear point of 12-02
+was 1 kΩ in series, then a 50 dB pi pad … 20 µA from a 3.3 V source … R ≈ 160 kΩ~~. There was **no series 1 kΩ**: the
+distribution amplifier's **3.3 V output went straight into the 50 dB of SMA pads**. The pi pad (7906 Ω series, 50.3 Ω
+shunts) into a ~1 Ω load then delivers **≈ 205–415 µA**, the range set by the amplifier's unknown output impedance:
+415 µA from a stiff source, 256 µA through ~30 Ω, 205 µA through 50 Ω (a 50 Ω output into the pad halves the drive). So
+**12-02's "50 dB" was 20 to 26 dB more current than this section first assumed**, and the matching series resistor from
+the i210's pin (3.3 V, ~30 Ω) is **R ≈ 8–16 kΩ**: take **12 kΩ** (E24, the middle of the range, within ±3 dB of 12-02
+either way). 60 dB (also measured linear) is ×3.16: about 39 kΩ.
 
 ```
- SDP0 (PPS, 3.3 V) ──[ R_LF 160 kΩ ]──── twisted pair ─────── turn 1 ┐
-      on V1, at the pin                                               │  two turns, insulated wire,
- GND ───────────────────────────────── twisted pair return ── turn 2 ┘  wound over the rod's own winding
+ SDP0 (PPS, 3.3 V) ──[ R_LF 12 kΩ ]──── twisted pair ─────── turn 1 ┐
+      on V1, at the pin                                              │  two turns, insulated wire,
+ GND ──────────────────────────────── twisted pair return ── turn 2 ┘  wound over the rod's own winding
 ```
 
-- **One resistor, at the board end, no jumper.** Bring spares for one 10 dB step each way: **51 kΩ (−40 dB equivalent),
-  160 kΩ (−50), 510 kΩ (−60)**. A swap is also the I-LF-13 linearity test: 160 k → 510 k must drop the PPS edge by
-  10 dB in the RSPduo's Hi-Z capture (12-02: 11–12 dB per 10 dB step at 50 and 60 dB; limited at 20–30 dB).
-- **Pin current:** 21 µA. Negligible. No DC block: the turns pass DC (21 µA, half of each second) and the rod needs the
-  PPS's slow content.
+- **One resistor, at the board end, no jumper.** Spares for one 10 dB step each way: **3.9 kΩ (−40 dB equivalent),
+  12 kΩ (−50), 39 kΩ (−60)**. A swap is also the I-LF-13 linearity test: 12 k → 39 k must drop the PPS edge by 10 dB in the
+  RSPduo's Hi-Z capture (12-02: 11–12 dB per 10 dB step at 50 and 60 dB; limited at 20–30 dB). Do not go below 3.9 kΩ: 20 and
+  30 dB limited the front end on 12-02.
+- **Pin current:** 0.27 mA at 12 kΩ, 0.85 mA at 3.9 kΩ, inside the 8 mA rating. No DC block: the turns pass DC (half of
+  each second) and the rod needs the PPS's slow content.
 - **Edges:** the turns short the pair at the far end, so the pair's capacitance sees only microvolts and does not slow the
   edge. The resistor's own ~0.2 pF shunt passes the edge's fastest content above ~5 MHz, a small overshoot, harmless for an
   edge timed to ~300 ns.
 - **Why the 12-02 pads worked and this is equivalent:** both are a high source impedance into a near short; the pad
-  version just made the high impedance out of 1 kΩ + 7.9 kΩ and threw away 95 % of the current in its shunts.
+  version made it out of its 7.9 kΩ series arm and threw away the rest of the source current in its input shunt.
 - **The London rods differ from ours** (20 mm, 5/10/15/20 cm, one 0.1 mm main winding, MMCX output, "100 kHz"), so the
   coupling, and therefore the level at the receiver, will differ from 12-02 by an unknown factor even at the same current:
   hence the spares. Wind the two turns over the rod's own winding and record which rod (length), where on it, and R_LF.

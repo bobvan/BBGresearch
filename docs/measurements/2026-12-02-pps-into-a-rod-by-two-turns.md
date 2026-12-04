@@ -11,7 +11,7 @@
 | receiver | SDRplay RSPduo on MadHat, "Tuner 1 Hi-Z", center 75.000 kHz, 250 kS/s (4 µs per sample), bandwidth 200 kHz, IFGR 40, RFGR 0, AGC off; the "Tuner 1 50 ohm" SMA unplugged |
 | antenna | rod A (ES100 kit rod, 10 × 60 mm, tuned near 60 kHz) on P and N by ~2 m of twisted pair, GND empty |
 | coupling | **two turns of wire wound on rod A** (position on the rod not recorded) |
-| source | the GNSSDO+'s PPS from the distribution amplifier's port 3, a **5.000 ms pulse**, on 3–4 m of CAT5 with **1 kΩ in series at the amplifier end**, then SMA pads totalling **20, 30, 50 or 60 dB** (Bob's values, not stepped by me), then the two turns |
+| source | the GNSSDO+'s PPS from the distribution amplifier's port 3, a **5.000 ms pulse**, on 3–4 m of CAT5 ~~with **1 kΩ in series at the amplifier end**~~ *(CORRECTED 2026-12-04, Bob, from the bench, still wired: there was NO series 1 kΩ; the amplifier's 3.3 V output went straight into the pads)*, then SMA pads totalling **20, 30, 50 or 60 dB** (Bob's values, not stepped by me), then the two turns |
 | analysis | band-limited to RF 15–170 kHz first (the receiver puts a strong line of its own at RF 0 Hz, which otherwise dominates the envelope); the edge pair found as two features exactly 1,250 samples apart in the 1 s fold |
 | captures | 8 s each (`tools/lfrod.py`), and one of 70 s at 50 dB (Survey's capture tool); all clean |
 
