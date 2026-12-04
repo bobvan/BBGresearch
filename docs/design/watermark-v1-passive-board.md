@@ -85,8 +85,10 @@ either way). 60 dB (also measured linear) is ×3.16: about 39 kΩ.
 
 - **One resistor, at the board end, no jumper.** Spares for one 10 dB step each way: **3.9 kΩ (−40 dB equivalent),
   12 kΩ (−50), 39 kΩ (−60)**. A swap is also the I-LF-13 linearity test: 12 k → 39 k must drop the PPS edge by 10 dB in the
-  RSPduo's Hi-Z capture (12-02: 11–12 dB per 10 dB step at 50 and 60 dB; limited at 20–30 dB). Do not go below 3.9 kΩ: 20 and
-  30 dB limited the front end on 12-02.
+  RSPduo's Hi-Z capture (12-02: 11–12 dB per 10 dB step at 50 and 60 dB; limited at 20–30 dB). **3.9 kΩ is UNTESTED**
+  (Caleb): 12-02 measured linear at 50 and 60 dB and limited at 20 and 30 dB, and **40 dB was never measured**, so the
+  "−40 dB equivalent" sits between a known-linear and a known-limited level. In London **start at 12 kΩ, step to 39 kΩ for
+  the linearity test, and use 3.9 kΩ only after a 10 dB step from it has been shown to scale.** Never below 3.9 kΩ.
 - **Pin current:** 0.27 mA at 12 kΩ, 0.85 mA at 3.9 kΩ, inside the 8 mA rating. No DC block: the turns pass DC (half of
   each second) and the rod needs the PPS's slow content.
 - **Edges:** the turns short the pair at the far end, so the pair's capacitance sees only microvolts and does not slow the
