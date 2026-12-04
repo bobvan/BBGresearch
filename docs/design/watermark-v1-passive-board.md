@@ -68,25 +68,32 @@ gives coarse time only (within 7.8 µs). **The edge's shape still changes with t
 constant per configuration (rule 5). The LF turns get the same 100 nF part for uniformity; behind 330 kΩ its corner is
 about 5 Hz.
 
-### ⚠ The one-line build's DC blocks failed under connector torque (MEASURED 2026-12-03, Caleb and Bob)
+### ⚠ The one-line build lost its signal to an intermittent contact under connector torque: the blocks or a loose tee (MEASURED 2026-12-03, Caleb and Bob; location AMENDED 12-04)
 
 On the one-line board the 100 nF blocks passed the comb and the PPS at 23:50Z. Between 23:52 and 23:55Z, while Bob swapped
 the receiver-side pad and torqued the connectors, **both signals fell about 27 dB at the X310** (BasicRX A, comb odd
 lines −80.4 → −107.5 dBFS at 5.3 MHz; PPS transient 11× → 1.6× the background), with the X310's per-bin floor up about
-15 dB. Bob's scope located the loss **in the blocks**, and **shorting them restored the signal exactly**. So a block, or
-its solder joint, beside the board-edge SMA cracked or unseated under the torque applied to that connector [M, Caleb,
+15 dB. Bob's scope located the loss **in the blocks**, and **shorting them restored the signal exactly**. ~~So a block, or
+its solder joint, beside the board-edge SMA cracked or unseated under the torque applied to that connector~~ [M, Caleb,
 `docs/measurements/2026-12-04-london-i210-comb-at-rated-current-dcblock-arm-a.md`].
+
+*Amended 2026-12-04 (Bob, through Caleb):* "I did find a loose connector when moving the SMA tee to an antenna and BBG1."
+So an **intermittent contact in the path is confirmed**, but **where it was is not separated**: the scope put the loss at
+the blocks and shorting them restored the signal, and the tee was found loose afterwards. A cracked or unseated block is
+now **one candidate beside the loose tee**, not a finding. The London advice below stands as a precaution either way
+(Caleb amended his page the same way).
 
 *Correction to my own diagnosis that evening (Hardy):* I told Bob the 15 dB floor rise pointed to a break in the line from
 the tee to the X310, not on the board, because a board fault would leave the X310 still terminated by the tee's 50 Ω
-load. The scope said otherwise; my discriminator was wrong. It assumed the fault would be an OPEN (no signal, a clean
+load. The scope said otherwise; my discriminator was wrong ~~in its conclusion~~ *(amended 12-04: the loose tee is in
+the line I named, so that location is back in play; what was wrong is the reasoning, below)*. It assumed the fault would be an OPEN (no signal, a clean
 50 Ω floor). **Caleb's reading [D], from the spread of the line's power:** the comb's power was not lost but SCATTERED.
 In the bad 10 dB capture (23:59Z) the line n = 167 (5.344 MHz) had its peak 26 dB down (−106.1 against −80.0 dBFS) but
 its power summed over ±16 kHz only 5 dB down (−83.3 against −78.2 dB), its peak displaced to −14.7 kHz. A cracked block
 making intermittent, noisy contact while the pins drive through it modulates the signal with the contact noise, which
 spreads the comb's and the PPS's energy across the band: the line weakens, the floor rises, the total stays roughly where
-it was. So the floor rise is **a candidate consistent with an intermittent contact in a block**, and needs no break in
-the tee-to-X310 line. Capture: `~/bbg-archive/calibration-paper-sources/dcblock-ab-20261203/captures-setup-20261203/p10b/`
+it was. So the floor rise is **a candidate consistent with an intermittent contact** ~~in a block~~ *(12-04: in a block or at
+the loose tee: scattering fits either)*, and needs no clean break anywhere. Capture: `~/bbg-archive/calibration-paper-sources/dcblock-ab-20261203/captures-setup-20261203/p10b/`
 (not committed).
 
 **For London's build:**
