@@ -103,6 +103,11 @@ either way). 60 dB (also measured linear) is ×3.16: about 39 kΩ.
   - **Against 12-02's pads, same metric:** 50 dB gave 0.046–0.053, 60 dB 0.012–0.017. So 32 kΩ is about −5.5 dB and
     10 kΩ about +3.7 dB from the 50 dB point, and **≈ 15–18 kΩ reproduces it**; 12 kΩ is about +2 dB, inside the ±3 dB
     claimed above. The current model holds; the earlier 10 kΩ surprise was the crosstalk.
+    The comparison is sound on two counts (Caleb): the receiver settings match 12-02's (IFGR 40, RFGR 0, AGC off,
+    250 kS/s); and 12-02 cannot have carried a large crosstalk path, since its pads were at the ROD end, so the pair
+    carried the full 3.3 V in every state and a crosstalk path would not have scaled with the pad steps, yet 12-02 stepped
+    11–12 dB per 10 dB (bounding any such path below its 60 dB reading, 0.012–0.017). The reference matched is the turns'
+    coupling.
   - Same captures, lines over their ±200–600 Hz neighbours: NAA 24.0 kHz 11–12 dB, NML 25.2 kHz 6–16 dB (falling through
     the morning), WWVB 0–6 dB around sunrise (15.5 dB at 03:20Z on 12-02).
 - **Edges:** the turns short the pair at the far end, so the pair's capacitance sees only microvolts and does not slow the
