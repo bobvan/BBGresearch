@@ -5,6 +5,92 @@ to be set by measurement on the bench before the trip. Tags: **[M]** measured he
 assumed. Rev A's injector checklist (`rev-a-requirements-injector.md`) is the source of most rules below; this board is
 its passive, hand-built subset.*
 
+## REVISION 3 (2026-12-04): DECIDED: taps and SMA tees, one fixed RC per line chosen by band, no value jumpers
+
+**Bob, 2026-12-04:** the one-line results are good; London goes with the **tap design** (not splitters or combiners) and
+**SMA tees form the injection point**. Each line gets the **RC values for the band it observes**, which fits the variety of
+antennas and signals; the values are chosen so that **no jumpers are needed to select R or C**. This section governs where
+it differs from revisions 1 and 2 below.
+
+### Lines for London, from Survey's frequency plan (NOTES/london-202612/frequency-plan.md, 12-02)
+
+| line | receiver and mode | antenna (Survey §7) | band and bandwidth | comb tap | PPS tap |
+|---|---|---|---|---|---|
+| **MF** | RTL-SDR Blog V3, direct sampling (`direct=2`), 2.048 MS/s | the rod or a loop; 9 kHz raster | 693–1458 kHz (BBC 5 Live 909, talkSPORT 1089, Droitwich 693/1053, Lyca 1458) | **3.3 kΩ + 1.0 nF** | **560 Ω + 5.6 nF** |
+| **VHF** | RTL-SDR (tuner mode), 2.4 MS/s windows | FM half-wave dipole ~1.5 m tip to tip; DAB vertical dipole 64 cm | FM 88–108 (pilot, RDS CT), DAB blocks 11A–12C 217–227 (1.54 MHz blocks), VOR/airband 108–137 | **1 kΩ + 15 pF** | **560 Ω + 27 pF** |
+| **UHF/VHF on the RSPduo** | RSPduo Tuner 2, 50 Ω port, 8–10 MS/s for a whole DVB-T multiplex | UHF TV horizontal dipole 26–30 cm, broadside to Crystal Palace | DVB-T/T2 ch 22–35 (482–586 MHz); DAB as above | **1 kΩ + 15 pF** | **560 Ω + 27 pF** |
+| **LF** | RSPduo Hi-Z, 250 kS/s | ferrite rod, two coupling turns | MSF 60, DCF77 77.5, eLoran 100, ALS162 162 kHz | **none** (the comb's 96 and 160 kHz lines fall in these bands) | **PPS only, no DC block:** pin → 1 kΩ → twisted pair → 50 dB SMA pad → two turns (below) |
+
+So there are **two value sets plus the LF feed**, not one per band: everything tuned ≥ 30 MHz shares one set. Every
+value below is [D] from tonight's arithmetic (R_total = R + 25 Ω node + ~30 Ω pin driver); none is measured yet.
+
+### The values and what they cost [D]
+
+| set | corner (comb / PPS) | comb power left at the receiver | watermark group delay, LATE (comb), at its band | comb-line loss in band | PPS decay constant |
+|---|---|---|---|---|---|
+| MF: 3.3 kΩ + 1.0 nF; 560 Ω + 5.6 nF | 47 / 46 kHz | −3.6 dB from the high-pass (0–14.4 MHz), plus **−10.0 dB** from 3.3 kΩ instead of 1 kΩ | about 15 ns at 693 kHz, 9 at 909, 3.5 at 1458 kHz | 0.02 dB at 693 kHz | 3.4 µs |
+| VHF and UHF: 1 kΩ + 15 pF; 560 Ω + 27 pF | 10.1 / 9.6 MHz | **−26.9 dB** | 1.6 ns at 30 MHz (the coarse-time tune), 0.20 at 88, 0.14 at 108, 0.03 at 222, 0.006 at 500 MHz | 0.46 dB at 30 MHz, 0.06 at 88 MHz | 17 ns |
+
+- **MF is the hard case.** The band sits only 20× above the comb's fundamental, so a corner high enough to remove much
+  comb power would put tens of ns of dispersive delay on the watermark (1.5 nF on 1 kΩ: 33 ns at 693 kHz). So the MF line
+  takes most of its headroom from a **higher tap resistance** (3.3 kΩ, −10 dB of comb level overall; AM carriers here are
+  200–400 kW) and only a gentle high-pass. Its group delay is large but deterministic: record R and C, apply it.
+- **VHF/UHF is the easy case:** a 10 MHz corner removes 27 dB of comb power the tuner never needed, at sub-ns cost in
+  band. The PPS there is used only at the 30 MHz coarse-time tune (it is not resolvable at VHF/UHF), where its group delay
+  is 1.5 ns.
+- **Pin current.** DC: only the LF feed draws it (3.3 V through 1 kΩ into the pad: about 3 mA when high), inside the 8 mA
+  rating. The blocked taps draw charging current at each edge only (peak 3.3 V / R_total for a few τ); four PPS taps edging
+  together could briefly sum above 8 mA [A: an edge-rate transient into a capacitive load, which CMOS outputs are built
+  for, not the sustained overload of 12-03]. If that worries us, raise the VHF lines' PPS R to 1 kΩ.
+- **Stray capacitance.** At 15 and 27 pF the parts' own strays matter: a 0603/0805 resistor's ~0.1–0.3 pF and the jumper
+  pads add in parallel, and above ~500 MHz the 1 kΩ is bypassed by its own capacitance anyway (the "~1 pF tap at UHF"
+  note in revision 1). Use C0G, ±5 % or better.
+- **Group delay is LATE, and the correction is applied per line at the tune** (see the high-pass proposal below).
+
+### The LF feed: PPS into the rod's two turns, no DC block (Bob)
+
+```
+ SDP0 (PPS) ──[1 kΩ]──┬── twisted pair (3–4 m) ──[ 50 dB SMA pad ]──┬── turn 1 ┐
+     on V1, at the pin│                                     at the rod│          │ two turns on the rod
+ GND ─────────────────┴── twisted pair return ───────────────────────┴── turn 2 ┘
+```
+
+This is the configuration MEASURED linear on 12-02 (`2026-12-02-pps-into-a-rod-by-two-turns.md`: 1 kΩ in series at the
+source, 3–4 m of CAT5, then 50 dB of SMA pads; edges equal, 11–12 dB per 10 dB step; limiting at 20–30 dB). The **1 kΩ at
+the pin is not optional**: a pad's input is ~50 Ω, and a pin straight into it runs at ~5× its rating (12-03). It also
+keeps the twisted pair driven from ~1 kΩ, so its ~200 pF costs a 0.2 µs edge, not a slow one. No DC block: the rod needs
+the PPS's slow content and the turns pass DC. No comb on this feed (its 3rd and 5th harmonics land at 96 and 160 kHz).
+Optional on the board: a DNP 3.3 Ω-to-ground footprint after the 1 kΩ, which would make the board itself a 50 dB divider
+if the SMA pad is ever left behind [A: an untested alternative; the measured path is the SMA pad].
+
+### Jumpers: none for values; keep one bypass jumper per C for the Friday test only
+
+With one fixed RC per line, **no R or C selection jumpers are needed.** For the bench test below, each C keeps its bypass
+jumper (C shorted = the pre-proposal, DC-coupled tap), so "C in" and "C shorted" can be compared on the same line; for
+London the jumpers are removed or left open, and the label says which.
+
+### Friday's test: the rebuilt VHF line (1 kΩ + 15 pF comb, 560 Ω + 27 pF PPS)
+
+Predicted attenuation of the high-pass, C in against C shorted, at the line [D]:
+
+| MHz | 0.1 | 0.5 | 1 | 2 | 5 | 10 | 30 | 100 | 220 | 500 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| comb (15 pF), dB | −40.0 | −26.1 | −20.1 | −14.2 | −7.0 | −3.0 | −0.5 | 0.0 | 0.0 | 0.0 |
+| PPS (27 pF), dB | −39.6 | −25.7 | −19.7 | −13.8 | −6.7 | −2.8 | −0.4 | 0.0 | 0.0 | 0.0 |
+
+1. **Comb transfer, tinySA at the line** (tee's receiver side, through 20 dB; the tee's other side on a 50 Ω load; the
+   tinySA's input is now free): read the comb's odd lines nearest 0.5, 1, 2, 5, 10, 30 and 100 MHz with C in and C shorted,
+   PPS pin held at a steady driven state. **Pass:** the difference follows the table within ±2 dB wherever both readings
+   clear the floor by 10 dB, and is ≤ 0.5 dB at 100 MHz. The tinySA's own floor limits the deepest points; a point below
+   the floor is reported as a bound.
+2. **PPS shape, Bob's scope at the line:** a step with C shorted, a ~17 ns-decay spike with C in, same leading edge.
+3. **At the receiver, BBG1 in tuner mode** at fixed gain on its FM antenna: comb grid score and converter RMS at an FM
+   window, C in against C shorted. **Pass:** the comb within 0.5 dB; RMS no higher with C in. Then BBG1 at 30 MHz: the
+   PPS edge still found (the envelope-peak detector), its time moved by no more than a few ns, against the predicted
+   group delay of 1.5 ns.
+4. The comb's arm (SDP3) and the PPS (SDP0) established after any PHC step (step first, then arm), and LonSky's servo
+   running. Caleb registers it as a new arm; this is a proposal for his registration, not the registration.
+
 ## REVISION 2 (2026-12-03): SMA tees on the board's edge. This governs; the text after it is revision 1, kept
 
 **Bob's design.** The antennas and the receivers already have SMA cables. So each receiver's line gets **one SMA tee**,
