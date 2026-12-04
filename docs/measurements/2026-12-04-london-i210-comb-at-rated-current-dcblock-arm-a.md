@@ -45,7 +45,7 @@ search's expected winner, and any level budget near 500 MHz, where the odd lines
   DC-tune clip check read a peak of 0.13 of full scale.
 - **Analysis:** `docs/registrations/2026-12-03-dcblock-v1/analyse_armA.py`: the comb's rate fitted per capture; the
   PPS edge from the comb-notched envelope; each half of the capture (5 ms kept clear of the edge) gives every even line
-  against the mean of its two odd neighbours, floor-subtracted; δ = atan(10^(r/20)) / (π f).
+  against the mean of its two odd neighbors, floor-subtracted; δ = atan(10^(r/20)) / (π f).
 
 ## Also measured
 
