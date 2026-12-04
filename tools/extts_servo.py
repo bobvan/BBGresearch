@@ -1,23 +1,38 @@
 #!/usr/bin/env python3
 """extts_servo.py -- discipline a PHC to a PPS on one of its own EXTTS pins (ad hoc mode only).
 
-The lead, 2026-12-04, for LonSky: ts2phc 4.2 with the generic source skipped every pulse there (it reads each
-event ~340 ms late and checks the READ time against the pulse-width window), while the same config runs on NewHat.
-This uses our own pieces: tm2servo's Phc (clock_adjtime, with the i210's sign-inverted ADJ_SETOFFSET handled) and
-PePPAR-Fix's PIServo (verbatim there, our sign), and sdpin's EXTTS ioctls.
+The lead, 2026-12-04, for LonSky: ts2phc 4.2 with the generic source skipped every pulse there (it read each event
+~340 ms late and checks the READ time against the pulse-width window; cause open), while the same config runs on
+NewHat.  Built from our own pieces: tm2servo's Phc (whose step_ns MEASURES the kernel's ADJ_SETOFFSET sign and verifies
+every step) and PIServo (PePPAR-Fix's, our sign), and sdpin's EXTTS ioctls.
 
-  extts_servo.py /dev/ptpN --pin 1 [--chan 0] [--pulsewidth-ms 5] [--seconds 0] [--log FILE]
+  extts_servo.py /dev/ptpN --pin 1 [--chan 0] [--pulsewidth-ms 5] [--seconds 0] [--log FILE] [--max-lost 10]
 
-The i210 timestamps BOTH edges whatever the flags.  We keep the edge within +-pulsewidth/2 of a PHC second (the
-rising edge of a PPS whose rising edge is on the second) and drop the other, so the declared pulse width must be the
-MEASURED one (the ts2phc-pulsewidth-midpoint trap).  Phase = PHC time of that edge, signed to +-500 ms.  The first
-sample farther than 20 us from zero is STEPPED once (only then), and frequency steers from there; nothing steps again.
-A step kills a frequency-mode PEROUT (the comb): establish the comb AFTER this has locked, never before.
-Refuses a PHC that phcguard marks off-limits, and never makes a pin an output."""
+EDGES.  The i210 timestamps BOTH edges whatever the flags.  An edge is RISING only when the NEXT edge arrives one pulse
+width later (one edge of lookahead): the first of such a pair is the rising edge (the PPS's second), the second is the
+falling one.  An edge whose pair is not seen is not used.  So a start inside the pulse, or right after a step, can never
+lock onto the falling edge (Caleb's review, 2026-12-04: the earlier "the first event is rising" rule would have locked
+5 ms off the second whenever the start fell inside the pulse).  The declared pulse width must be the MEASURED one.
+
+STEPS.  The first confirmed rising edge farther than 20 us from zero is stepped once (step_ns verifies the PHC moved
+by what was asked).  Pairing restarts after the step, and the step is accepted only if the next CONFIRMED rising edge
+sits within a tenth of the step's size of zero.  Nothing steps again.  A step kills a frequency-mode PEROUT: establish
+the comb AFTER lock, never before.
+
+LOSS OF LOCK IS LOUD.  After lock, every confirmed rising edge beyond +-pulsewidth/2 is printed and counted; --max-lost
+in a row exits non-zero (the servo would otherwise run on, steering nothing, looking healthy).
+
+Refuses a PHC that phcguard marks off-limits, and refuses to run at all if that guard cannot be loaded (fail closed).
+Never makes a pin an output."""
 import argparse, fcntl, os, select, struct, sys, time
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "bbg"))
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE); sys.path.insert(0, os.path.join(HERE, "..", "src", "bbg"))
 from tm2servo import Phc, PIServo                                   # noqa: E402
+try:
+    from phcguard import require_writable                            # noqa: E402
+except ImportError as e:
+    sys.exit(f"  REFUSING: the PHC guard (src/bbg/phcguard.py) could not be loaded ({e}); it protects PHCs that are "
+             "off-limits (TimeHat's).  Fix the path; this tool does not run unguarded.")
 
 PTP_CLK_MAGIC = ord('=')
 def _ioc(d, nr, size): return (d << 30) | (size << 16) | (PTP_CLK_MAGIC << 8) | nr
@@ -30,63 +45,53 @@ def main():
     ap.add_argument("dev"); ap.add_argument("--pin", type=int, required=True); ap.add_argument("--chan", type=int, default=0)
     ap.add_argument("--pulsewidth-ms", type=float, default=5.0); ap.add_argument("--seconds", type=float, default=0.0)
     ap.add_argument("--kp", type=float, default=0.704); ap.add_argument("--ki", type=float, default=0.256)
-    ap.add_argument("--log")
+    ap.add_argument("--max-lost", type=int, default=10); ap.add_argument("--log")
     a = ap.parse_args()                                               # --help ends here, before any device is opened
-    try:
-        from phcguard import require_writable
-        require_writable(a.dev)
-    except ImportError:
-        pass
-    win = int(a.pulsewidth_ms * 1e6 / 2)
+    require_writable(a.dev)
+    pw = int(a.pulsewidth_ms * 1e6); win = pw // 2; tol = 200_000
     fd = open(a.dev, "rb+", buffering=0)
     fcntl.ioctl(fd, PIN_SET2, struct.pack("<64sIII5I", b"", a.pin, PF_EXTTS, a.chan, 0, 0, 0, 0, 0))
     fcntl.ioctl(fd, EXTTS1, struct.pack("<II2I", a.chan, ENABLE, 0, 0))
-    phc = Phc(a.dev); f0 = phc.get_freq_ppb()
-    servo = PIServo(a.kp, a.ki, initial_freq=f0); stepped = False
+    phc = Phc(a.dev); f0 = phc.get_freq_ppb(); servo = PIServo(a.kp, a.ki, initial_freq=f0)
     log = open(a.log, "a") if a.log else None
-    print(f"  EXTTS chan {a.chan} <- SDP{a.pin}; keep edges within +-{win/1e6:.1f} ms of the second; start adjfine {f0:+.1f} ppb", flush=True)
+    print(f"  EXTTS chan {a.chan} <- SDP{a.pin}; pulse width {a.pulsewidth_ms} ms; start adjfine {f0:+.1f} ppb", flush=True)
+    held = None                    # (t_ev_ns, sec, nsec): an edge waiting for its partner
+    stepped = False; verify_step = None; locked = False; lost = 0; n = 0
     t_end = time.monotonic() + a.seconds if a.seconds > 0 else None
-    n = 0; prev = None; want_after_step = None
-    def step_plain(ns):
-        """ADJ_SETOFFSET with the PLAIN sign, then verify on the next rising edge.  MEASURED 2026-12-04 on LonSky
-        (i210, kernel 6.18.65): ADJ_SETOFFSET is NOT inverted -- tm2servo's step_ns (which inverts, measured
-        inverted 2026-09-19 on an older kernel) moved the phase +7.98 ms when asked for -7.98 ms.  So the sign is a
-        property of the kernel, not the part: never assume it, verify it."""
-        from tm2servo import Timex, ADJ_SETOFFSET, ADJ_NANO
-        tx = Timex(); tx.modes = ADJ_SETOFFSET | ADJ_NANO
-        sec_ = int(ns // 1_000_000_000); tx.time_sec, tx.time_usec = sec_, int(ns - sec_ * 1_000_000_000)
-        phc._adj(tx)
     while t_end is None or time.monotonic() < t_end:
         r, _, _ = select.select([fd], [], [], 2.0)
         if not r:
-            print("  no event in 2 s", flush=True); continue
+            print("  no EXTTS event in 2 s", flush=True); continue
         buf = os.read(fd.fileno(), EVENT_SZ * 16)
         for i in range(0, len(buf) - EVENT_SZ + 1, EVENT_SZ):
             sec, nsec, _r, idx, _fl, _a, _b = struct.unpack(EVENT_FMT, buf[i:i+EVENT_SZ])
             if idx != a.chan:
                 continue
-            ph = nsec if nsec < 500_000_000 else nsec - 1_000_000_000      # PHC ahead of the pulse = positive
-            pw = int(a.pulsewidth_ms * 1e6)
             t_ev = sec * 1_000_000_000 + nsec
-            is_falling = prev is not None and abs((t_ev - prev) - pw) < 200_000   # 5 ms after the previous edge
-            prev = t_ev
-            if is_falling:
-                continue                                                  # only rising edges carry the second
-            if want_after_step is not None:
-                if abs(ph) > abs(want_after_step) / 2:
-                    sys.exit(f"  STEP DID NOT TAKE: asked to bring {want_after_step:+d} ns to zero, now {ph:+d} ns "
-                             "(wrong sign on this kernel?). Nothing further steered.")
-                print(f"  step verified: next rising edge at {ph:+d} ns", flush=True); want_after_step = None
+            if held is None or abs((t_ev - held[0]) - pw) > tol:
+                held = (t_ev, sec, nsec); continue                  # not (yet) a pair: hold this one, wait for the next
+            _t, rsec, rnsec = held; held = None                       # held was RISING: this one is its falling edge
+            ph = rnsec if rnsec < 500_000_000 else rnsec - 1_000_000_000   # PHC ahead of the pulse = positive
+            if verify_step is not None:
+                if abs(ph) > max(abs(verify_step) // 10, 20_000):
+                    sys.exit(f"  STEP NOT CONFIRMED: stepped to remove {verify_step:+d} ns, next confirmed rising edge at "
+                             f"{ph:+d} ns.  Stopping; nothing further steered.")
+                print(f"  step confirmed: next rising edge at {ph:+d} ns", flush=True); verify_step = None
             if not stepped and abs(ph) > 20_000:
-                step_plain(-ph); stepped = True; want_after_step = ph
-                print(f"  STEP {-ph:+d} ns (once, plain sign)", flush=True); servo.reset(phc.get_freq_ppb()); continue
+                moved = phc.step_ns(-ph); stepped = True; verify_step = ph; held = None
+                print(f"  STEP {-ph:+d} ns (once; PHC moved {moved:+d} ns)", flush=True)
+                servo.reset(phc.get_freq_ppb()); continue
             if abs(ph) > win:
+                lost += 1
+                print(f"  LOST: confirmed rising edge at {ph:+d} ns, beyond +-{win} ns ({lost} in a row)", flush=True)
+                if log: log.write(f"{time.time():.3f},{rsec},{ph},LOST\n"); log.flush()
+                if locked and lost >= a.max_lost:
+                    sys.exit(f"  LOSS OF LOCK: {lost} confirmed rising edges in a row beyond +-{win} ns. Exiting non-zero.")
                 continue
-            stepped = True
-            f = servo.update(float(-ph), 1.0)                             # PHC ahead -> slow it: our plant, tm2servo's sign
+            stepped = True; lost = 0; locked = True
+            f = servo.update(float(-ph), 1.0)                         # PHC ahead -> slow it (tm2servo's plant and sign)
             phc.set_freq_ppb(f); n += 1
-            if log:
-                log.write(f"{time.time():.3f},{sec},{ph},{f:.1f}\n"); log.flush()
+            if log: log.write(f"{time.time():.3f},{rsec},{ph},{f:.1f}\n"); log.flush()
             if n % 10 == 1 or abs(ph) > 1000:
                 print(f"  {n:6d}  phase {ph:+9d} ns  freq {f:+12.1f} ppb", flush=True)
 

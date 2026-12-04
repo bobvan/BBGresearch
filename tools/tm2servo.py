@@ -73,6 +73,9 @@ class Timex(ctypes.Structure):
 
 _libc = ctypes.CDLL("libc.so.6", use_errno=True)
 
+class Timespec(ctypes.Structure):
+    _fields_ = [("tv_sec", ctypes.c_long), ("tv_nsec", ctypes.c_long)]
+
 class Phc:
     def __init__(self, dev):
         self.fd = os.open(dev, os.O_RDWR)
@@ -89,16 +92,42 @@ class Phc:
     def get_freq_ppb(self):
         tx = Timex(); self._adj(tx)
         return tx.freq * 1000.0 / 65536.0
-    def step_ns(self, ns):
-        """MEASURED 2026-09-19 on the i210: ADJ_SETOFFSET is SIGN-INVERTED.  Asking for
-        -57.7 ms moved the phase +58.1 ms.  Our own memory recorded the same on the i226
-        (dont-hand-roll-phc-discipline), so it is an Intel/igb+igc property, not one part.
-        The inversion is applied HERE so callers can use the honest sign."""
-        ns = -ns
+    sign = None                                          # +1 plain, -1 inverted: MEASURED per host, cached
+    def _adjoffset_raw(self, ns):
         tx = Timex(); tx.modes = ADJ_SETOFFSET | ADJ_NANO
         s = int(ns // 1_000_000_000); r = int(ns - s * 1_000_000_000)
         tx.time_sec, tx.time_usec = s, r                # tv_usec holds ns under ADJ_NANO
         self._adj(tx)
+    def phc_minus_realtime_ns(self):
+        """PHC minus CLOCK_REALTIME, bracketed by two REALTIME reads (good to tens of us: enough to see a sign)."""
+        ts = Timespec(); rt = Timespec()
+        _libc.clock_gettime(0, ctypes.byref(rt)); a = rt.tv_sec * 10**9 + rt.tv_nsec
+        _libc.clock_gettime(self.clkid, ctypes.byref(ts)); p = ts.tv_sec * 10**9 + ts.tv_nsec
+        _libc.clock_gettime(0, ctypes.byref(rt)); b = rt.tv_sec * 10**9 + rt.tv_nsec
+        return p - (a + b) // 2
+    def _measure_sign(self, probe_ns=1_000_000):
+        d0 = self.phc_minus_realtime_ns(); self._adjoffset_raw(probe_ns); d1 = self.phc_minus_realtime_ns()
+        self._adjoffset_raw(-probe_ns)                  # undo: net zero whatever the sign
+        moved = d1 - d0
+        if abs(moved - probe_ns) < probe_ns // 4: return +1
+        if abs(moved + probe_ns) < probe_ns // 4: return -1
+        raise RuntimeError(f"ADJ_SETOFFSET sign probe inconclusive: asked {probe_ns:+d} ns, moved {moved:+d} ns")
+    def step_ns(self, ns):
+        """Step the PHC by `ns` with the HONEST sign (positive = PHC forward).
+
+        THE SIGN OF ADJ_SETOFFSET IS A PROPERTY OF THE KERNEL, NOT OF THE PART.  MEASURED inverted on the i210 on
+        2026-09-19 (asking for -57.7 ms moved the phase +58.1 ms; our memory recorded the same on the i226), and
+        MEASURED PLAIN on LonSky's i210 under kernel 6.18.65 on 2026-12-04 (asked -7.98 ms, moved +7.98 ms through the
+        old inverting code).  So it is never assumed: the first step on a host measures it with a +1 ms probe that is
+        undone (net zero), caches it, and every step is checked against PHC minus REALTIME afterwards.  A step also
+        kills a frequency-mode PEROUT (the comb): step first, then arm."""
+        if Phc.sign is None:
+            Phc.sign = self._measure_sign()
+            print(f"  ADJ_SETOFFSET sign on this host: {'PLAIN' if Phc.sign > 0 else 'INVERTED'} (measured)", flush=True)
+        d0 = self.phc_minus_realtime_ns(); self._adjoffset_raw(Phc.sign * ns); moved = self.phc_minus_realtime_ns() - d0
+        if abs(ns) >= 400_000 and abs(moved - ns) > abs(ns) // 4:
+            raise RuntimeError(f"step_ns: asked {ns:+d} ns, PHC moved {moved:+d} ns: refusing to continue")
+        return moved
 
 # ---------------------------------------------------------------- PePPAR-Fix servo.py, verbatim
 class PIServo:
