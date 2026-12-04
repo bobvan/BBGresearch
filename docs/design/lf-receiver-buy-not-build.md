@@ -599,7 +599,9 @@ time stations; two need not be combined.
 | ALS162 162 kHz, Allouis | south-southeast, 160° | 70° | −1.2 dB |
 
 - **Axis about 40° (NE–SW): all three within about 1.2 dB of their best**, and 40° is the axis that maximises the worst of the three (Survey's scan of 0–180°). Record the rod, its length, its axis and the
-  feed resistor with every capture.
+  feed resistor with every capture. **Privacy (Caleb):** record the London site's rod axis only to the nearest 10–20°, and never
+  a bearing measured from the site to a transmitter: these bearings are from central London, a public reference point, but
+  three precise bearings from the site itself would triangulate a residence (a withheld class).
 - **Two crossed rods summed in series or parallel do NOT give an all-round pattern:** the sum is one figure-eight aimed
   between them, with nulls, i.e. the same as rotating one rod. An all-round pattern needs a 90° phase shift between the
   rods, feasible at one frequency and hard across 60–162 kHz.
