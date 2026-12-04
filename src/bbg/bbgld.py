@@ -2976,14 +2976,22 @@ def do_step(steering, ph_ns, now):
     can describe the edge a full second earlier (the late regime), so the cut is on the EDGE's time, never on arrival."""
     t0 = time.time()
     SHADOWS.clear("PHC stepped")
-    steering.phc.step_ns(-float(ph_ns))
+    step_err = None
+    try:
+        steering.phc.step_ns(-float(ph_ns))   # MEASURES the kernel's ADJ_SETOFFSET sign once per process, verifies the step
+    except Exception as e:                    # an inconclusive sign probe or a step that did not take: never skip ESTABLISH
+        step_err = f"{type(e).__name__}: {e}"
+        log(f"PHC STEP FAILED VERIFICATION ({step_err}); re-establishing the pins anyway; the clock is NOT trustworthy")
     STEPS.append((t0, -float(ph_ns), (STEPS[-1][2] if STEPS else 0.0) - float(ph_ns))); del STEPS[:-1000]   # (PHC - GNSS) moves by -ph
     est, err = None, None
     try:
         est = ESTABLISH[0]()
     except Exception as e:
         err = f"{type(e).__name__}: {e}"
-    STEP.update(until=time.time() + 1.0, last={"t": t0, "ns": -float(ph_ns), "established": est is not None, "error": err},
+    if step_err:
+        err = f"step: {step_err}" + (f"; establish: {err}" if err else "")
+    STEP.update(until=time.time() + 1.0, last={"t": t0, "ns": -float(ph_ns), "established": est is not None, "error": err,
+                                               "step_verified": step_err is None},
                 count=STEP["count"] + 1)
     bump_regime("step")
     GOOD.clear(); GATE.update(consecutive=0); GATE["pending"].clear(); SLEW["last"] = None

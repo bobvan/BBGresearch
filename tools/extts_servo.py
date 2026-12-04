@@ -47,6 +47,10 @@ def main():
     ap.add_argument("--kp", type=float, default=0.704); ap.add_argument("--ki", type=float, default=0.256)
     ap.add_argument("--max-lost", type=int, default=10); ap.add_argument("--log")
     a = ap.parse_args()                                               # --help ends here, before any device is opened
+    if 350.0 <= a.pulsewidth_ms <= 650.0:
+        sys.exit(f"  REFUSING --pulsewidth-ms {a.pulsewidth_ms}: near half a second, rising-to-falling and falling-to-rising "
+                 "are both about 500 ms, so the pair test cannot tell the edges apart and could lock 500 ms off the second "
+                 "(Caleb's review).  Set the PPS source to a short pulse (u-blox: CFG-TP) and declare the MEASURED width.")
     require_writable(a.dev)
     pw = int(a.pulsewidth_ms * 1e6); win = pw // 2; tol = 200_000
     fd = open(a.dev, "rb+", buffering=0)

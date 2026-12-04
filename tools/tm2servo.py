@@ -92,7 +92,7 @@ class Phc:
     def get_freq_ppb(self):
         tx = Timex(); self._adj(tx)
         return tx.freq * 1000.0 / 65536.0
-    sign = None                                          # +1 plain, -1 inverted: MEASURED per host, cached
+    sign = None                                          # +1 plain, -1 inverted: MEASURED once per PROCESS, cached
     def _adjoffset_raw(self, ns):
         tx = Timex(); tx.modes = ADJ_SETOFFSET | ADJ_NANO
         s = int(ns // 1_000_000_000); r = int(ns - s * 1_000_000_000)
@@ -118,7 +118,7 @@ class Phc:
         THE SIGN OF ADJ_SETOFFSET IS A PROPERTY OF THE KERNEL, NOT OF THE PART.  MEASURED inverted on the i210 on
         2026-09-19 (asking for -57.7 ms moved the phase +58.1 ms; our memory recorded the same on the i226), and
         MEASURED PLAIN on LonSky's i210 under kernel 6.18.65 on 2026-12-04 (asked -7.98 ms, moved +7.98 ms through the
-        old inverting code).  So it is never assumed: the first step on a host measures it with a +1 ms probe that is
+        old inverting code).  So it is never assumed: the first step in each process measures it with a +1 ms probe that is
         undone (net zero), caches it, and every step is checked against PHC minus REALTIME afterwards.  A step also
         kills a frequency-mode PEROUT (the comb): step first, then arm."""
         if Phc.sign is None:
