@@ -59,6 +59,13 @@ search's expected winner, and any level budget near 500 MHz, where the odd lines
   the X310 and its floor rose 15 dB; Bob's scope located the loss in the blocks, and shorting them restored the signal
   exactly (−80.4 dBFS, as at 23:51Z). A capacitor that cracks or unseats when the SMA beside it is torqued will do it in
   the field too: V1 should place the blocks away from the edge connector or relieve the strain.
+  ⚠ **Amended 2026-12-04 (Bob):** when he later moved the SMA tee to an antenna and BBG1, he found a **loose connector**
+  on it. So an intermittent contact is confirmed in the path, which fits the reading that the comb's power was scattered
+  rather than lost (its line 26 dB down at the peak but only 5 dB down summed over ±16 kHz, the floor up 15 dB). Where
+  the bad contact was, at the tee's loose connector or at a block, is NOT separated: the scope placed the loss at the
+  blocks and shorting them restored the signal, and the tee was found loose afterwards. "Cracked or unseated under
+  torque" is therefore one candidate, not a finding; the London advice (blocks off the connector's pad, strain relief,
+  re-read peak and floor after any connector is torqued) stands as a precaution either way.
 - **Two slips of mine:** a wrong hash sent for the frozen registration (corrected within a minute), and one capture
   window moved the wrong way (it caught the PPS's half-second edge; the linearity result did not depend on it).
 
