@@ -452,3 +452,27 @@ by Caleb on J1 / BBG4 (16 dB pad, `direct=2`, 1.0 MHz, no tee):
   −50.8, −50.6, −52.0, −50.6 dBFS; the one low read belonged to a single epoch, cause not identified (the bench being
   packed around it, or how the pins come up at arming). It does not matter for timing.
 - Still owed for "LonSky as it will run": the PCIe ribbon reseated, the CR2032, a reboot, and a reboot on PoE power.
+
+## Reboot readiness check — 2026-12-05 23:32Z (Bob: "without me touching anything")
+
+LonSky rebooted cleanly at **23:32:01Z**, cabling untouched, and came up with no hand on it:
+
+| stage | time (Z) | what the log shows |
+|---|---|---|
+| boot | 23:32:13 | wall clock restored by fake-hwclock about 18 s off |
+| card found | 23:32:09 (pre-sync stamp) | `PHC /dev/ptp0 (98b78523d913)`, by clock_name |
+| wall clock | 23:34:3x | waited ~2.5 min for NTS; ntpsec stepped 18.26 s; `NTPSynchronized=yes` |
+| PHC second | 23:34:38 | "PHC stepped to TAI: was −16.995 s, now 37.000 s ahead of REALTIME" |
+| servo | 23:34:4x | STEP −5.08 ms, confirmed (+6.3 µs), then +71, −2, −8 ns |
+| pins | **23:35:11** | "ESTABLISHED (after a STEP; NEW COMB EPOCH)": comb 32,000 Hz (3,1), PPS (0,0) |
+
+**Reboot to armed: 3 min 10 s**, of which about 2.5 min is the wait for a synchronized wall clock. After it: pins
+`2 0 / 1 0 / 0 0 / 2 1`, card `Mem+ BusMaster+`, **no** "PCIe link lost" this boot, no failed units, `throttled=0x0`,
+both RTL dongles, the RSPduo and the u-blox on USB.
+
+**RF proof (Caleb, 23:35:36Z, J1 / BBG4, 16 dB pad, `direct=2`, 1.0 MHz, no tee):** comb 23 lines at −50.6 dBFS, 64.0 dB
+over the floor; PPS slot +17.7 dB (next +0.4); the same as before the reboot.
+
+- **Open every RTL dongle by SERIAL, never by index** (Caleb): the dongles' USB index follows enumeration order, not the
+  port, and has differed between sessions on this host. BBG1 and BBG4 have unique serials for exactly this.
+- **Not tested:** a cold start (power off, power on), PoE power, and the node in its enclosure.
