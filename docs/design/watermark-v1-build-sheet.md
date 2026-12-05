@@ -77,6 +77,14 @@ a single part beats 4.7 ∥ 1.0, one joint fewer and a known value). Corners [D]
 not matter. **The 1.0 nF is the one whose value enters the timing correction** (about 15 ns at 693 kHz, 3.5 ns at
 1458 kHz): if it is C0G, ±5 % is ±0.8 ns at 693 kHz; if it is X7R (common at this size), allow ±15 %, about ±2.3 ns at
 693 kHz and ±0.5 ns at 1458 kHz, and say which it is in the record. These MF values are untested.
+**DECIDED 2026-12-05 (Bob): no C0G in the drawer; the assortment is generic multilayer ceramic, dielectric unmarked, and
+we live with it.** So on this board: treat the nF parts (C1 1.0 nF, C2 4.7 nF) as **X7R-class: ±15 %, and not constant**
+(value moves with temperature and with the voltage across it; Caleb). The MF comb's timing correction is therefore
+**approximate: about 15 ± 2.3 ns at 693 kHz, 3.5 ± 0.5 ns at 1458 kHz**, small against the MF arm's own precision (tens
+of ns) and the 20 ns goal. The pF parts (15 and 33 pF) are of unmarked dielectric too; at those values multilayer
+ceramics are usually class 1 (C0G) [A, not verified], and Caleb's measured corner on the one-line board (9 ± 1 MHz
+against 10.1 predicted) bounds them at room temperature. Their timing terms are 0.2 ns or less in the VHF and UHF bands,
+so their tolerance does not matter there.
 
 ## Parts
 
