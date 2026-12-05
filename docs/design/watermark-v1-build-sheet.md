@@ -384,3 +384,46 @@ not on the roof.
   `direct=1`: 2 codes, comb 47 dB lower (the unwired branch on this unit too). BBG1 at 21:56Z: rms 0.016, comb
   −50.5 dBFS, 65.1 dB, +17.7 dB. **Equal within 1 dB: either dongle can take the MF line.** So the two roof dongles are
   **BBG1 and BBG4**; which is on J1 and which on J2 is still to be recorded when fitted.
+
+## Milestone 1 — all roof receivers on the bench, 2026-12-05 23:01–23:11Z
+
+**Conditions:** LonSky under `bbg-watermark.service` (servo on its own F9P's PPS, pins established 22:44:56Z), one
+"PCIe link lost" in dmesg (18:38:30Z). **NO TEE on any line** (Bob): J1 → cable → 16 dB pad on BBG4's input; J2 → BBG1
+direct; J3 → RSPduo 24051EF434 Tuner 2 direct. So every level below is about **5.8 dB higher [D] than with a matched
+antenna on a tee**, and not comparable with the earlier tee reads without that.
+
+**Part 1, comb and PPS on each line with its London receiver (Caleb, 23:01–23:08Z):**
+
+| line / receiver | comb | PPS (slot test, largest / next) | converter |
+|---|---|---|---|
+| J1 / BBG4, 16 dB pad, `direct=2`, 1.0 MHz | 23 lines, −50.8 dBFS, 63.7 dB over the floor | +17.8 / +0.5 dB | peak 0.58, rms 0.0166 |
+| J2 / BBG1, tuner, 30.5 MHz | dominant line 46.0 / 58.7 / 64.4 / 68.0 dB over the fold floor at gains 0 / 7.7 / 12.5 / 19.7 dB | +5.3 / +5.6 / +4.6 dB at gains 0 / 7.7 / 12.5; **GONE at 19.7 (+0.8) and 40.2** | ADC peak 0.69 at 19.7 with nothing at the rails; 1.0 at 40.2 |
+| J2 / BBG1, 97 MHz, gain 19.7 | 60.0 dB | — | peak 0.44 |
+| J2 / BBG1, 220 MHz, gain 40.2 | 49.4 dB | — | peak 0.96 |
+| J3 / RSPduo T2, 30.5 MHz, IFGR 59 | 48.0 dB (LNA state 3) and 67.1 dB (state 0) | +5.9 and +4.7 dB | peak 0.018 and 0.21 |
+| J3 / RSPduo T2, 611 MHz, IFGR 40 | 44.3 dB | none at UHF, as known | peak 0.85 |
+| J3 / RSPduo T2, 530 MHz, IFGR 40 | 38.9 dB | none | peak 1.00, CLIPPED |
+
+**Part 2, all three streaming at once (Hardy, 60 s from ~23:08:30Z and 30 s from ~23:10:15Z, samples discarded, under
+their locks):** BBG1 (222 MHz, gain 20, 2.048 MS/s) and BBG4 (`direct=2`, 1 MHz, 2.048 MS/s): rc 0, no lost-sample
+lines; RSPduo Tuner 2 (611 MHz, 8 MS/s): 99.96–99.97 % of the expected samples, 0 overflows, 0 timeouts. EXT5V
+5.11–5.14 V (5.13 idle), `throttled=0x0`; the servo within −21 to +39 ns; no new link-lost line. Not tested: PoE power,
+the enclosure, more than 60 s.
+
+**PASS for presence and for the load. THE FINDING: on J2 and J3 the watermark alone drives the receivers out of their
+envelope at the gains stations will want.** BBG1's tuner limits on the comb's edges between gains 12.5 and 19.7 dB (the
+PPS slot vanishes with the ADC peak at 0.69 and nothing clipped: a front end limiting ahead of the converter, the
+CLAUDE.md "impulsive signal" row again), and the RSPduo sits at 0.85–1.00 at IFGR 40. The comb is 40–68 dB over the
+floor where about 24 dB has been ample. A pad cannot fix it (it lowers stations too) and the tee's 6 dB is not enough.
+
+**PROPOSED CHANGE (Caleb's values, agreed by Hardy; Bob to decide now or in London), resistors only, capacitors kept:**
+
+| line | comb tap | PPS tap | [D] |
+|---|---|---|---|
+| **J2** (BBG1, VHF) | R3 1 kΩ → **4.7 kΩ** | R4 560 Ω → **2.2 kΩ** | −13.1 / −11.3 dB; corners 2.2 / 2.1 MHz; with a tee the tuner's limit moves from gain 12.5–19.7 to about 32–39 (assumes the limit moves dB for dB; not tested) |
+| **J3** (RSPduo, UHF) | R5 1 kΩ → **2.2 kΩ** | R6 560 Ω → **1 kΩ** | −6.6 / −4.7 dB; corners 4.7 / 4.6 MHz; with a tee the peak at IFGR 40 falls to about 0.20–0.24 and the comb inside a strong channel stays about 21–25 dB |
+| J1 (BBG4, MF) | unchanged | unchanged | passed |
+
+J2 first: it cannot work as built at FM/DAB gains. If J3 is left as built, run the RSPduo at IFGR 46–50 as a stopgap.
+The comb's group delay stays under 0.4 ns at 30 MHz and 0.05 ns at 88 MHz on either line. Test after each change:
+J2 at gains 19.7 and 40 (the PPS slot back at 30.5 MHz; the peak at 220 MHz); J3 at IFGR 40 at 611 and 530 MHz.
