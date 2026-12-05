@@ -17,6 +17,13 @@ lead's two-day plan. Items marked **?** are not decided or not known to me: fill
 | ☐ | weatherproof enclosure, glands, mounting | plastic: no ground plane, hence dipoles |
 | ☐ | Ethernet cable for the roof run | **?** length |
 
+**Cold-start check (do once before packing, and again on site):** `lspci -vv` shows the i210 with `Mem+ BusMaster+`;
+`dmesg` has no `PCIe link lost`; the card found by `clock_name` 98b78523d913; the receiver's PPS on SDP1+SDP2 (100 ms
+pulse) by `sdpin.py`; the servo locked; THEN the pins established, and the comb and PPS proven from the RF and by
+TIM-TM2. On 12-05 the card dropped off PCIe during wiring and sysfs, `phc_ctl` and `sdpin.py` all kept answering over a
+dead card for 49 minutes. Reseat the PCIe ribbon at both ends, check its latches, and give the card and ribbon strain
+relief before the roof.
+
 ## 2. Watermark V1
 
 | ✓ | item | note |

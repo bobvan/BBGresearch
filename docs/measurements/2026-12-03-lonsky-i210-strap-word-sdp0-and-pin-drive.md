@@ -158,3 +158,45 @@ is, from an older kernel. Verify the sign on every host and kernel, never assume
 PHC − REALTIME back. Two other lessons from the same hour: a hand PHC step after the pins are armed kills the comb on SDP3
 while sysfs still prints `2 1` (step first, then arm), and the servo here is a transient unit, so a reboot ends it and
 nothing re-arms the pins.
+
+## Addendum 2026-12-05: the card dropped off PCIe under the driver, and everything kept "reading" for 49 minutes
+
+**What happened [M].** At **18:38:30Z** LonSky's kernel logged `igb 0001:01:00.0 eth1: PCIe link lost` with an `igb_rd32`
+warning trace, while Bob was wiring J1 and the GNSS receiver's leads. `lspci` afterwards showed the card with `Mem−
+BusMaster−` (its command register cleared: the device had been reset or lost power under the driver). From that second
+there was **no comb on SDP3 and no PPS on SDP0**, while:
+
+- sysfs kept printing the pin table (`SDP0 2 0`, `SDP3 2 1`);
+- `phc_ctl` kept answering with a frequency offset (−18,848 ppb), the driver's memory, not the card;
+- `sdpin.py` armed EXTTS without error and reported **0 events** on SDP1+SDP2 (twice) and on SDP0;
+- `sdprelease.py` reported a pin "genuinely released".
+
+**What I got wrong in that interval (18:41–18:44Z), all WITHDRAWN:** three zero-event reads taken as evidence that the
+F9P's PPS was not reaching the card; a "protective release" of SDP0 against a suspected output-to-output fight, which
+changed driver state only; and "a wire swap is not supported", inferred from a read of a dead device. The lead's
+TIM-TM2 silence at 18:42:48Z and Caleb's state read (pins, adj) in the same minutes have the same explanation. The
+truthful sources were **`dmesg` and `lspci`**; an RF read would have been the third. Bob, at the bench, saw nothing on
+SDP0 on his scope and suspected the card had reset: he was right.
+
+**Recovery [M].** PCI remove + rescan of that device only at 19:27:22–27Z (no reboot, USB untouched): igb re-probed,
+`Mem+ BusMaster+`; the PHC restarts from system time with zero adjustment and all four pins `0 0`. Identify the card by
+`clock_name` after a rescan, never by `ptp0` (the RP1's clock is also a ptp device here); it was still `/dev/ptp0`.
+
+**The GNSS receiver's PPS on the bridged pair [M], 19:27:4xZ,** `sdpin.py --pins 1,2`, 12 s: 24 events on each channel,
+**pulse width 100.002 ms**, period 1.000018423 s (PHC free at −18.42 ppm), the two channels identical to the ns. The lead
+then restarted the servo on it (declared width 100 ms): one step of −2.99 ms, locked at +5.6 ns mean, 7.9 ns sd, and a
+whole +37 s step to put the PHC on TAI; both steps with no output armed. **LonSky is disciplined by its own receiver:
+the London configuration.**
+
+**Not known: the cause.** Candidates: the Pi 5's PCIe ribbon or its latches, or the card's seating, disturbed by hands
+on the board (the lead's first suspect); a momentary short on a bus during wiring (Caleb's). So before the outputs are
+driven again: the build sheet's meter checks on the board as it stands, and the ribbon reseated at both ends. Outputs
+held undriven until then.
+
+**Rules this adds:**
+1. **A pin table and a PHC that answer are not a live card.** Before believing any zero from this card, check
+   `dmesg | grep -i "link lost"` and `lspci -vv` (`Mem+ BusMaster+`). A detector that returns zero on a dead device is
+   the "null without a positive control" case again.
+2. **Health item for an unattended node:** watch the kernel log for `PCIe link lost`; nothing else reports it, and
+   nothing re-arms the pins after it.
+3. **Strain relief on the card and its ribbon** before it goes on a roof.
