@@ -1,0 +1,19 @@
+# LonSky, ad hoc mode (no bbgld): discipline the i210's PHC to the GNSS receiver's PPS on SDP1.
+# The lead, 2026-12-05.  Installed as /etc/systemd/system/bbg-extts-servo.service; enabled.
+# It finds the card by clock_name (the ptp number can change), waits for a synchronized wall clock (so the PHC is
+# set to the right second), puts the PHC on TAI, then runs tools/extts_servo.py.  It never arms an output:
+# bbg-establish.service does that, once, after lock.  Restart=on-failure: a loss of lock exits non-zero, and a restart
+# re-acquires (possibly with a step), after which bbg-establish must run again (it is PartOf this unit).
+[Unit]
+Description=BBG ad hoc EXTTS servo (LonSky: GNSS PPS on SDP1 -> i210 PHC)
+After=time-sync.target network-online.target
+Wants=time-sync.target
+[Service]
+Type=simple
+Environment=BBG_CLOCK_NAME=98b78523d913 BBG_PPS_PIN=1 BBG_PPS_WIDTH_MS=100
+ExecStartPre=/bin/sh -c 'echo "bbg-extts-servo provenance: $(git -c safe.directory=* -C /home/bob/bbg/prod describe --always --dirty --tags) on $(hostname)"'
+ExecStart=/usr/bin/python3 -u /home/bob/bbg/prod/deploy/lonsky/boot_servo.py
+Restart=on-failure
+RestartSec=10
+[Install]
+WantedBy=multi-user.target

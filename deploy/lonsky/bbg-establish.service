@@ -1,0 +1,16 @@
+# LonSky, ad hoc mode: arm the watermark pins ONCE, after the servo has locked (step first, then arm).
+# PPS on SDP0 (0,0), comb 32,000 Hz on SDP3 (3,1); SDP1+SDP2 are GNSS PPS inputs and are refused by phcguard.
+# The lead, 2026-12-05.  PartOf the servo: when the servo restarts (it may step), this runs again.
+[Unit]
+Description=BBG ad hoc establish (LonSky: PPS SDP0, comb SDP3) after servo lock
+After=bbg-extts-servo.service
+Requires=bbg-extts-servo.service
+PartOf=bbg-extts-servo.service
+[Service]
+Type=oneshot
+WorkingDirectory=/home/bob/bbg/prod/tools
+RemainAfterExit=yes
+Environment=BBG_CLOCK_NAME=98b78523d913
+ExecStart=/usr/bin/python3 -u /home/bob/bbg/prod/deploy/lonsky/boot_establish.py
+[Install]
+WantedBy=multi-user.target
