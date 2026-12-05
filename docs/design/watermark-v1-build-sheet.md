@@ -181,3 +181,14 @@ antenna side (Bob's statement), then a resistive two-way divider and a Wilkinson
   not crowd out a strong station**; a weak one is untested. With the amplifier in place of the load the comb moved about
   +2 dB at 30.5 MHz, −5 at 91, −3 at 530, −2 at 611: the tap divides against whatever the line presents, and an
   amplifier's output is not 50 Ω (Bob).
+
+- **CORRECTION 2026-12-05, the PPS at VHF (Caleb's scan, 03:36–03:43Z; R2 directly on J2's tee, the DB8e through the CM
+  amplifier on the antenna side, gains 5/5/5, 3.3 s, slot test):** largest slot / second largest: 30.5 MHz +5.1 / +0.6 dB;
+  40 MHz +6.4 / +1.1; 50 MHz +5.5 / +1.2; 60 MHz +6.1 / +1.3; **75 MHz +7.1 / +3.4**; 91 MHz +0.7 / +0.6 with the
+  converter peak five times higher (0.173 against 0.03–0.05) and the slot spread collapsed to 0.15 dB. So **the PPS edge
+  holds 5 to 7 dB over a comb edge from 30 to 75 MHz: there is no fade.** "Not resolved at 91 MHz" above was the FM
+  broadcast band through an antenna burying every comb edge, **not** a lack of VHF content in the PPS edge; that negative
+  needs its condition named. *My hypothesis of a capacitive load on SDP0 (a ~53 MHz low-pass) is WRONG:* nothing but
+  the board is on the pin (Bob), and the scan shows no such roll-off. No resistor to add. UHF (611 MHz: +2.2 / +2.0 with
+  the antenna on) is still open, pending an SDP0 toggle. **For London:** the VHF line's coarse time may not need 30 MHz
+  at all, if a quiet tune near its working bands shows the PPS slot; 75 MHz does at FoB0.

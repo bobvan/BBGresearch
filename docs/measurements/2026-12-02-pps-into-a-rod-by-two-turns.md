@@ -64,3 +64,17 @@ tuned rod and the 250 kS/s rate; an untuned rod and a wider capture would sharpe
 The LF watermark coupling is a winding on the rod fed through **about 50 to 60 dB of fixed attenuation** from a 3.3 V
 edge; its linearity is proved by a pad step, never by a clip gate; and the edge should be blanked (a few ms) before
 any spectral estimate of the band. Injector rows I-LF-12 and I-LF-13.
+
+
+## Caution added 2026-12-05: the "after the edge" column is not, by itself, a limiting indicator (Survey and Hardy)
+
+Re-read on the raw envelope (`abs(x − mean)`, no filtering; mean 0.1–0.6 ms after each edge over the median 20–80 ms
+after), the excursion is **antisymmetric**: 30 dB pads **+0.65 dB after the first edge and −0.71 dB after the second**,
+−0.01 dB between them; 50 dB pads +0.07 / −0.04; the 12-04 10 kΩ feed +0.08 / −0.09 (Survey's independent version:
++0.68 / −0.73, +0.05 / −0.09, and 0.08–0.09 on the night of 12-05). The 30 dB figure is ten times the 50 dB one for
+20 dB more drive, i.e. it **scales linearly with the edge**: it is the edge's own slow tail adding to or subtracting from
+the background, not a receiver gone deaf. My 12-04 "dip" statistic looked only after the stronger edge of each second,
+which is why it read "−0.7 dB on every edge". So: **the evidence that 20 and 30 dB limited is the step that did not scale
+(3 dB for 10) and the flat top, not this column**, and a "no dip" reading does not prove linearity; only a step does
+(12-04: +9.3 dB for +10.1 on the 10 kΩ feed). The table's "level falls to under half of normal and takes > 150 µs to
+recover" at 30 dB was read from the first samples after the edge and has not been re-examined.
