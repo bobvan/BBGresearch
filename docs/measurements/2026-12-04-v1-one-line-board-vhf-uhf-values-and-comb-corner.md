@@ -3,6 +3,19 @@
 **2026-12-04, Caleb, with Bob at the bench. MEASURED. The pass/fail reading was agreed before the parts went in; the
 corner measurement was not pre-registered (its method was stated to Bob before the data, its analysis is post hoc).**
 
+> ⚠ **CORRECTED 2026-12-05 03:30Z (Caleb): the "PPS at 30.5 MHz, `pps_sigma` = 70" in section 2 is WITHDRAWN as evidence
+> of the PPS.** `pps_sigma` folds the envelope at the half-second, and the half-second holds exactly 32,000 comb edges,
+> so the comb alone gives a large prominence; its own docstring says the absolute value means something only between the
+> off and on arms of a toggle. I used it with no off arm. On the three-line board's J2 it read 223 to 1,092 at 91, 530
+> and 611 MHz, where the PPS is not resolved. **What replaces it** (`pps_slot.py`: fold at the half-second, take each of
+> the 32,000 comb-edge slots' peak, ask whether ONE slot stands above all others; on constructed data it is silent with
+> no PPS, +1.3 against +1.3 dB, and fires for a PPS edge equal to a comb edge, +3.1 against +1.3 dB, and 5 dB hotter,
+> +5.0 against +1.4 dB): Airspy R2 directly on J2's tee (same values: 1 kΩ + 15 pF, 560 Ω + 33 pF), 3.3 s, 03:26 to
+> 03:29Z: **30.5 MHz: largest slot +7.2 dB over the median slot, second largest elsewhere +0.8 dB: PPS present.**
+> 91 MHz +0.7 / +0.5; 530 MHz +2.4 / +2.4; 611 MHz +2.0 / +2.0: **not resolved at VHF or UHF.** The tee's antenna side
+> changed from the 50 Ω load to an antenna through an amplifier/splitter during those minutes, and which was on for
+> each tune is not known. Nothing here measured the PPS on the ONE-LINE board; that statement is now unsupported.
+
 ## Conditions
 
 LonSky's London i210 (PPS on SDP0, 32 kHz comb on SDP3), disciplined by `extts_servo` at about −19.3 ppm throughout.
