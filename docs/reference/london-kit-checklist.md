@@ -51,6 +51,8 @@ relief before the roof.
 
 ## 4. Receivers and antennas
 
+*Roof line map decided 12-05 (Bob, through Survey): one RSPduo, TWO Blog V3 dongles (BBG1 and a second, serial being set), the F9P; whips of 44 cm (MF), 59 cm (VHF) and 15 cm (UHF) with ground tails and ferrites; a 50 Ω load on the RSPduo's Tuner 1 socket always. The Airspy R2 and the TEF6686 are NOT on the roof. Full map: `watermark-v1-build-sheet.md`.*
+
 | ✓ | item | note |
 |---|---|---|
 | ☐ | RSPduo, serial **?** (MadHat's 1905005D32 is running Survey's series until 13:30Z 12-05) | LF on Hi-Z, DVB-T on the 50 Ω port, switched on a schedule |

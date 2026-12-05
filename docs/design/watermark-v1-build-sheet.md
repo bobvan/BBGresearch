@@ -344,3 +344,33 @@ London's). LonSky's servo locked, pins `2 0` / `2 1`. The dongle's crystal was n
   keep the corner near 33 kHz and the correction near 11 ns at 693 kHz, C1 would go to about 0.47 nF (two 1.0 nF in
   series is 0.5 nF: 31.7 kHz). Left alone with 1.0 nF, 10 kΩ puts the corner at 15.8 kHz and the correction at about
   5.2 ns at 693 kHz: also usable, if recorded.
+
+## The roof line map — Bob's decision, 2026-12-05 (through Survey; an initial plan, subject to what is found on site)
+
+LonSky's four USB ports carry the F9P, ONE RSPduo and TWO RTL-SDR Blog V3 dongles. The Airspy R2 and the TEF6686 are
+not on the roof.
+
+| board | receiver | antenna | job |
+|---|---|---|---|
+| **J1** (MF taps) | Blog V3, direct sampling (`direct=2`), with a pad | 44 cm whip | 693–1458 kHz |
+| **J2** (VHF taps) | Blog V3, tuner mode | 59 cm whip | DAB 217–227 MHz, FM 88–106 MHz, airband one-offs |
+| **J3** (UHF taps) | RSPduo Tuner 2, 50 Ω | 15 cm whip | DVB-T 474–586 MHz, short wide looks |
+| **LF feed** (10 kΩ, own cable) | RSPduo Hi-Z | the rod (loopstick), PPS only | MSF, DCF77, eLoran, ALS162 |
+| — | RSPduo Tuner 1, 50 Ω | **a 50 Ω load, nothing else, ever** | (its socket leaks into Hi-Z, I-LF-14) |
+
+- BBG1 is one of the two dongles; the second is being given its serial (Bob and Caleb). **Which dongle is on J1 and which
+  on J2: to be recorded when fitted.**
+- The RSPduo is switched between Hi-Z and Tuner 2 on a schedule (1.4 s, Survey 12-03).
+- **Whips with no ground plane:** Survey's ground tails (15 cm at the UHF whip, 32 cm at the VHF whip) and ferrite clamps
+  attach at each antenna connector and do not conflict with the taps: the board's ground is the SMA shells' ground. One
+  consequence to expect, not a fault: a whip is not 50 Ω, and the comb's level at the receiver depends on what the line
+  presents (−5 to +2 dB was seen on 12-05 when an amplifier replaced a load), so **read each line's comb level again
+  with its real antenna on.**
+- **Coarse time on J2 and J3** at a quiet tune from 30 to 75 MHz: the PPS passes these taps there (J2 +5 to +7 dB over a
+  comb edge from 30 to 75 MHz; J3 +4.3 to +5.6 dB from 30 to 60 MHz and about +3 dB at 75 MHz with the EXTINT wire on).
+  Prefer a tune at or below 60 MHz on J3.
+- **Still open: does the comb on Tuner 2's socket reach the Hi-Z capture?** Survey's on/off/on test, to be run when the
+  parts are in the roof enclosure, with J3's tap and its 10 MHz high-pass in place. **The OFF arm is driven, never NONE:**
+  move SDP3 from 32,000 Hz to **31,250 Hz** and back (both realisable, both divide one second), so the comb's LF lines
+  move from 96 and 160 kHz to 93.75 and 156.25 kHz and back. Each move re-arms the comb and so moves its epoch: a change
+  notice each time, and no capture that needs the comb's epoch across the test.
