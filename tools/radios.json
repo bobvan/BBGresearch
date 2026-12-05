@@ -94,9 +94,11 @@
   "rtl-BBG4": {
    "kind": "rtl",
    "lock": ".radio-rtl-BBG4.lock",
+   "direct_branch": 2,
+   "direct_branch_basis": "MEASURED 2026-12-05 22:42Z on LonSky WITH A STIMULUS (the V1 board's MF line J1: 32 kHz comb and PPS through a 16 dB pad): direct=2 (Q) LIVE: 27 distinct codes, rms 2.3 LSB, 23 comb lines 0.25-1.8 MHz at -49.8 dBFS median, 64.8 dB over the floor; direct=1 (I): 2 codes, rms 0.7 LSB, the same lines 47 dB lower. BBG1 (Blog V3) on the same tee and pad 46 min earlier: -50.5 dBFS, 65.1 dB over the floor, rms 2.0 LSB.",
    "desc": "RTL-SDR Blog V3c (USB-C; Bob, 2026-12-05). TRAVELS TO LONDON. EEPROM as shipped: Realtek / RTL2838UHIDIR / serial 00000001, R820T tuner (the same product string as BBG1 and BBG2); serial written BBG4 on LonSky 2026-12-05 22:35Z (as-shipped EEPROM dump kept on LonSky, ~/airspy-look/bbg4_eeprom_as_shipped_20261205.bin, sha256 9569b65212b95ee9...).",
-   "range": "as a Blog V3; not yet measured on this unit.",
-   "traps": "direct_branch is NOT recorded on purpose: not yet measured WITH A STIMULUS on this board (a load cannot tell a wired branch from an unwired one). Do not infer it from BBG0/BBG1/BBG2. Crystal not read."
+   "range": "as a Blog V3: direct sampling at MF measured equal to BBG1 within 1 dB (2026-12-05); tuner mode checked on a load only (clean captures at 100, 519, 1000 MHz).",
+   "traps": "Sample clock against LonSky's disciplined PHC: -0.8 ppm (one 3.3 s fold, 2026-12-05; BBG1 read +0.2 ppm the same way); crystal frequency not read back by the capture path. Not compared with a V3 in tuner mode."
   },
   "rtl-NANO1": {
    "kind": "rtl",
