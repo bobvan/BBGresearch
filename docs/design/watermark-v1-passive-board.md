@@ -115,6 +115,21 @@ either way). 60 dB (also measured linear) is ×3.16: about 39 kΩ.
     coupling.
   - Same captures, lines over their ±200–600 Hz neighbours: NAA 24.0 kHz 11–12 dB, NML 25.2 kHz 6–16 dB (falling through
     the morning), WWVB 0–6 dB around sunrise (15.5 dB at 03:20Z on 12-02).
+  - **The step repeated AT NIGHT (Survey, Bob's hands, 2026-12-05, on her running WWVB series; same feed, rod N–S):**
+    10 kΩ → 32 kΩ at 03:51Z and back at 04:08Z. PPS edge, median one-second fold, 15–170 kHz, fixed notches at WWVB, the
+    Navy lines and k × 8 kHz, per 70 s capture: 10 kΩ 0.0478–0.0572 of full scale (n = 4); 32 kΩ 0.0158–0.0195 (n = 7);
+    10 kΩ again 0.0548–0.0562 (n = 3). **Down −8.9 dB, up +10.1 dB for 10.1 expected: linear at night**, within the ~1 dB
+    capture-to-capture scatter. WWVB's line did not move across either swap (28.7–30.0 dB). The feed is at 10 kΩ since
+    04:08Z.
+  - **An estimator trap from that night (Survey):** excising "bins above 8× the local spectral median" before folding
+    COMPRESSES a strong pulse train, because a 1 Hz train is a line spectrum and its own lines get excised, more the
+    stronger it is (it read 12-02's 30 → 50 dB of pad as −6.6 dB; fixed notches read −20.5). Presence tests survive it;
+    amplitudes do not. Use fixed notches for any level.
+  - **What that does to "20 and 30 dB limited" [D, re-read of 12-02, not a new measurement]:** with fixed notches the
+    30 dB point is 0.458 against 0.043 at 50 dB, the full 20 dB, and the raw peaks agree (0.43 against 0.041–0.053). The
+    step that failed on 12-02 was **20 → 30 dB** (3 dB for 10). So 30 dB was at the edge of the linear range, not clearly
+    inside the limited one, and the 3.9 kΩ spare (40 dB equivalent) is more likely linear than the caution above
+    suggests. It stays "untested": the rule to step from it before trusting it is unchanged.
 - **Edges:** the turns short the pair at the far end, so the pair's capacitance sees only microvolts and does not slow the
   edge. The resistor's own ~0.2 pF shunt passes the edge's fastest content above ~5 MHz, a small overshoot, harmless for an
   edge timed to ~300 ns.
