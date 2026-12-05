@@ -57,7 +57,7 @@ relief before the roof.
 |---|---|---|
 | ☐ | RSPduo, serial **?** (MadHat's 1905005D32 is running Survey's series until 13:30Z 12-05) | LF on Hi-Z, DVB-T on the 50 Ω port, switched on a schedule |
 | ☐ | RTL-SDR for VHF (FM, DAB, airband): BBG1 | on LonSky since 12-04 |
-| ☐ | RTL-SDR Blog V3 for MF, direct sampling: serial **?** | unique EEPROM serial before it joins |
+| ☐ | second RTL-SDR: **BBG4** (Blog V3c, USB-C; serial written 12-05; `direct=2` verified live) | unique EEPROM serial before it joins |
 | ☐ | USB cables (short, good) and a spare | |
 | ☐ | half-wave dipoles: DAB vertical 64 cm tip to tip; UHF TV horizontal 26–30 cm; FM about 1.5 m | telescopic rabbit ears cover all three; record length and orientation |
 | ☐ | ferrite clamps or 1:1 baluns for each dipole feed | |

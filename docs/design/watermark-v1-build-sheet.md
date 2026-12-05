@@ -328,9 +328,10 @@ London's). LonSky's servo locked, pins `2 0` / `2 1`. The dongle's crystal was n
 |---|---|
 | operating point | rms 0.016 of full scale (about 2 LSB of the 8-bit converter); ADC peak 0.67 and 0.62 in two captures, no sample at the rails, 4e−7 of samples above 0.5, 99.99th percentile 0.085; capture clean |
 | comb | 23 odd lines from 0.25 to 1.8 MHz, all found; median −50.5 dBFS (−63.5 to −48.5), **64.7 dB over the local floor** (−115.6 dBFS per 0.98 Hz bin) |
-| off-air, on that antenna | strongest carriers −74.6 dBFS (1080 kHz) and −74.7 (920 kHz), the rest −82 and below: **the comb's lines are 24 dB above the strongest AM carrier here** |
+| the largest non-comb lines | −74.6 dBFS (1080 kHz) and −74.7 (920 kHz), the rest −82 and below: the comb's lines are about 24 dB above them. ~~"the strongest AM carrier here"~~ *CORRECTED 12-05 (Caleb): these are NOT shown to be AM stations and almost certainly are the receiver's own spurs: they sit symmetric about the 1000 kHz tune (±80 kHz); on BBG4 in the same place the strongest are at ±240 kHz, and they appear at the same level (−73.8 dBFS) on BBG4's UNWIRED branch, where no antenna signal can reach. **No off-air station was identified on the VHF dipole, so this capture says nothing about the comb against stations.*** |
 | PPS, slot test, 3.3 s | one slot +17.7 dB over the median slot, the next +0.7 (RSPduo on a load: +18.6; calculated 17.8) |
 
+- *(The conclusions below do not rest on the withdrawn "AM carrier" comparison: they rest on the comb's 65 dB over the floor and the converter's operating point.)*
 - **The comb is far from too weak: no second 4.7 kΩ, no second 1.0 nF.** The contingency written above (bridging for
   +6 dB) is the wrong direction for what was measured. It stays on the page as a calculation; do not fit it.
 - **The watermark is most of what this converter sees** (rms 2 LSB, nearly all comb and PPS), with about 28 dB between
@@ -374,3 +375,10 @@ not on the roof.
   move SDP3 from 32,000 Hz to **31,250 Hz** and back (both realisable, both divide one second), so the comb's LF lines
   move from 96 and 160 kHz to 93.75 and 156.25 kHz and back. Each move re-arms the comb and so moves its epoch: a change
   notice each time, and no capture that needs the comb's epoch across the test.
+
+- **BBG4, the second roof dongle, MEASURED 22:42Z 12-05 (Caleb):** a new RTL-SDR Blog V3c (USB-C), serial BBG4 written
+  today, travels to London. On J1's tee with the same 16 dB pad and VHF dipole, `direct=2` (Q, the wired branch): rms
+  0.0178 (2.3 LSB), peak 0.59, comb 23 lines at −49.8 dBFS median, 64.8 dB over the floor, PPS slot +17.7 dB (next +0.9).
+  `direct=1`: 2 codes, comb 47 dB lower (the unwired branch on this unit too). BBG1 at 21:56Z: rms 0.016, comb
+  −50.5 dBFS, 65.1 dB, +17.7 dB. **Equal within 1 dB: either dongle can take the MF line.** So the two roof dongles are
+  **BBG1 and BBG4**; which is on J1 and which on J2 is still to be recorded when fitted.
