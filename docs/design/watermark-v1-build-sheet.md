@@ -17,8 +17,8 @@ LF rod.
 **TESTED 2026-12-04 20:25Z, the VHF/UHF values PASS (Caleb, on the one-line board, LonSky's card under discipline, R2
 receiver, tee's antenna side on a 50 Ω load):** comb tap 1 kΩ + 15 pF and PPS tap 560 Ω + 33 pF give the comb's dominant
 line 43.8 dB over the folded floor at 30.5 MHz, 38.9 at 91 MHz and 42.7 at 611 MHz, against 42.7 and 39.1 with the
-100 nF blocks an hour earlier: **no loss within about 1 dB**, as a ~10 MHz corner predicts. The PPS at 30.5 MHz is found
-(`pps_sigma` 70; about 6 with no pulse). **The PPS capacitor is 33 pF, not 27 pF** (no 27 in the assortment): corner about
+100 nF blocks an hour earlier: **no loss within about 1 dB**, as a ~10 MHz corner predicts. ~~The PPS at 30.5 MHz is found
+(`pps_sigma` 70; about 6 with no pulse).~~ *CORRECTED 2026-12-05 (Caleb): `pps_sigma` without an off arm is NOT evidence of the PPS.* It folds at the half-second, which holds exactly 32,000 comb edges, so the comb alone gives a large value (223 to 1092 at 91–611 MHz on J2). The PPS at 30.5 MHz IS shown, by a slot test at 03:26Z on J2 direct into the R2: the largest of the 32,000 comb-edge slots +7.2 dB over the median slot, the next +0.8 dB (`pps_slot.py`, new, not yet validated on a constructed case). **The PPS capacitor is 33 pF, not 27 pF** (no 27 in the assortment): corner about
 8 MHz, group delay at 30 MHz about 1.3–1.4 ns [D]. NOT measured: the corners themselves (the R2 does not tune below
 24 MHz) and the PPS tap's delay. The **MF values are untested.**
 *Added 20:43Z: the COMB tap's corner is now MEASURED on the RSPduo: **9 ± 1 MHz** with one 15 pF (planned 10.3), so the
@@ -128,7 +128,7 @@ the antenna side:
 | check | how | expect |
 |---|---|---|
 | J2 and J3, comb | tinySA through 20 dB on the tee's receiver side | comb lines present near 100 MHz; about 20 dB weaker at 1 MHz than a line without the capacitor (the high-pass). **Look for a line within about 10 kHz of n × 32 kHz, or use the 32 kHz fold, not the exact nominal position:** at VHF and UHF the strongest line is a sideband displaced by a few kHz (Caleb) |
-| J2 and J3, PPS | a dongle on the line tuned to 30 MHz (the coarse-time tune) | the PPS present, one edge per second (the comb check above does not prove the PPS) |
+| J2 and J3, PPS | a receiver on the line tuned to 30 MHz (the coarse-time tune); **the slot test, or an on/off toggle of SDP0, never `pps_sigma` alone** | ONE comb-edge slot per half-second standing several dB above all the others (J2, 12-05: +7.2 dB against +0.8) |
 | line-to-line isolation, once | a strong signal into one line (a generator on J2's tee), read on J3's line | 55 dB or more down (about 63 dB predicted: tap → bus held by the pin's ~30 Ω → tap). London's MF line will carry AM stations of hundreds of kW |
 | J1 | a dongle in direct sampling, or the tinySA | comb lines present at 1 MHz |
 | LF | RSPduo Hi-Z on the rod | the PPS pair, 5 ms apart with today's lab source, at about the 12-04 level; no dip after the edge |
@@ -155,7 +155,7 @@ antenna side (Bob's statement), then a resistive two-way divider and a Wilkinson
 | comb at 30.5 MHz | 42.7 dB | 46.8 dB | 46.7 dB |
 | comb at 91 MHz | 36.9 dB | 40.4 dB | 40.3 dB |
 | comb at 611 MHz (gains 10/10/10) | 36.8 dB | 41.7 dB | 47.1 dB |
-| PPS at 30.5 MHz, `pps_sigma` | 98 | 147 | 232 |
+| ~~PPS at 30.5 MHz, `pps_sigma`~~ (withdrawn as evidence of the PPS, see below) | ~~98~~ | ~~147~~ | ~~232~~ |
 
 - Even harmonics against odd at 30.5 and 91 MHz: at the floor every time (−43 and −35 dB on J2).
 - RSPduo line ladder, 0.7 to 32 MHz (about 500 odd lines), permanent against tacked: within 0.3 dB in every band except
@@ -163,7 +163,21 @@ antenna side (Bob's statement), then a resistive two-way divider and a Wilkinson
   within 1.4 dB everywhere; corner near 11 MHz by that cross-board reference (rougher than the one-line board's 9 ± 1 MHz:
   J2 has no jumper to short).
 - **Not explained, both in the favorable direction:** the 611 MHz line rose 5.4 dB from tacked to permanent while the
-  R2's converter peak fell from 0.22 to 0.12, and `pps_sigma` rose from 147 to 232. Lead dress at UHF is the candidate; not
+  R2's converter peak fell from 0.22 to 0.12, and ~~`pps_sigma` rose from 147 to 232~~ (that statistic follows the comb, so it restates the comb's rise). Lead dress at UHF is the candidate; not
   tested.
 - **Not tested:** J2 feeding its London receiver directly (no dividers: about 10 dB hotter); J3; J1; the LF feed on this
   board.
+
+- **The PPS on J2 (Caleb, 03:26–03:29Z, R2 directly on J2's tee, 3.3 s, slot test):** 30.5 MHz: shown (+7.2 dB, next slot
+  +0.8, slot spread 0.6 dB). **91, 530 and 611 MHz: NOT resolved** (largest slot +0.7, +2.4, +2.0 dB with the second
+  equal to it; bound: a PPS slot less than about 2 dB over a comb slot, in 3.3 s, on this chain). Conditions not fully
+  known: the tee's antenna side changed from the 50 Ω load to the DB8e through the CM amplifier during those minutes. So
+  **as built, coarse time still comes from the 30 MHz tune.** Why the PPS edge does not stand out at UHF is not known (the
+  two edges adding with a varying RF phase, or less UHF content in the PPS edge); the honest test before lowering the PPS
+  resistor is a toggle of SDP0 at 611 MHz.
+- **J2 direct into the R2, no dividers, on the DB8e through the CM amplifier (Caleb):** ch33 field sync 1.6 ns per field
+  at gains 10/10/10 and 1.2 ns at 12/12/12 (1.50 through the dividers that afternoon); comb 31 and 27 dB over the fold
+  floor inside the channel; converter peak 0.65 and 0.70, the R2's front end limiting near 0.7. **So the 1 kΩ comb tap does
+  not crowd out a strong station**; a weak one is untested. With the amplifier in place of the load the comb moved about
+  +2 dB at 30.5 MHz, −5 at 91, −3 at 530, −2 at 611: the tap divides against whatever the line presents, and an
+  amplifier's output is not 50 Ω (Bob).

@@ -151,7 +151,7 @@ the predicted comb row above:** comb tap 1 kΩ + 15 pF on the one-line board, RS
 
 **Corner 9 ± 1 MHz** (8.5 fitting all lines, 9.95 below 10 MHz) against 10.1 predicted, so the strays are a few pF at
 most, and the first-order prediction holds. At 30.5, 91 and 611 MHz the comb is within about 1 dB of the 100 nF arm. The
-PPS tap's corner (33 pF) was not measured; the PPS is found at 30.5 MHz. The test as planned below was replaced by this
+PPS tap's corner (33 pF) was not measured; ~~the PPS is found at 30.5 MHz~~ *(corrected 12-05, Caleb: that rested on `pps_sigma` with no off arm, which the comb alone satisfies; the PPS at 30.5 MHz is shown instead by the slot test of 03:26Z on J2, +7.2 dB against +0.8; at 91, 530 and 611 MHz it is not resolved; see the build sheet's record).* The test as planned below was replaced by this
 RSPduo ratio (the tinySA plan was not needed).
 
 1. **Comb transfer, tinySA at the line** (tee's receiver side, through 20 dB; the tee's other side on a 50 Ω load; the
