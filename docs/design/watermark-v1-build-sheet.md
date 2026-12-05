@@ -284,3 +284,36 @@ antenna side (Bob's statement), then a resistive two-way divider and a Wilkinson
   wants a **series resistor, 330–560 Ω, where the EXTINT wire leaves the PPS terminal**; its test is the same A-B at
   75 MHz (expect about +5.9 dB with the resistor in and the wire on) plus a TIM-TM2 read for the fixed shift it adds to
   EXTINT. Bob's call whether to fit it.
+
+### J1 (MF) — built and PASSED its first test, 2026-12-05 (Bob built; Caleb measured, 21:28Z)
+
+Fitted, per Bob: comb 4.7 kΩ + 1.0 nF, PPS 560 Ω + 4.7 nF. J1 on a tee, a 50 Ω load on the antenna side, the second
+RSPduo's Tuner 2 (50 Ω port) directly on the receiver side, 8 MS/s, 1.2 s, IF gain reduction 59, LNA state 3 (converter
+peak 0.10 and 0.07; at LNA state 0 the peak was 0.58 and 0.44, outside the 0.4 envelope, not used). LonSky's servo locked
+on its own F9P (−3 ns, −19,205 ppb), pins `2 0` / `2 1`, established 21:20:22Z after the card's re-probe.
+
+| band | 0.6–1.0 MHz | 1.0–1.7 MHz | 1.7–3 MHz | 3–5 MHz | 5–7.2 MHz |
+|---|---|---|---|---|---|
+| comb, odd lines, median over the local floor | 55.1 dB (10 lines) | 58.2 dB (22) | 56.7 dB (39) | 52.9 dB (61) | 46.0 dB (37) |
+
+- Every one of 179 lines found, none under 15 dB. The lowest lines: 32 kHz 25 dB over the floor, 96 kHz 30, 160 kHz
+  35, 224 kHz 38: weaker toward LF, but that slope includes the RSPduo's own response on this port, so it is **not** a
+  corner measurement.
+- **PPS, slot test at 4 MHz, 3.3 s: one slot +18.6 dB over the median slot, the next +1.3 dB.** Present, and the size
+  fits the taps: a PPS edge through 615 Ω against a comb edge through 4,755 Ω is 17.8 dB [D].
+- R2 on J1 with the DB8e via the CM amplifier (21:20:50Z): comb at 30.5 MHz 46.5 dB over the folded floor, against J3's
+  54.9 dB in that arrangement: 8.4 dB lower (the 4.7 kΩ tap is 13.1 dB below a 1 kΩ one [D]; the remainder not examined).
+- **The corner will NOT be measured** (Caleb's advice, taken): at 33.5 kHz only the 32, 96 and 160 kHz lines carry the
+  information, at 25–35 dB over the floor, which gives the corner to perhaps 20 %, no better than the capacitor's ±15 %.
+  **The comb's correction stands as calculated: 11.1 ± 1.7 ns at 693 kHz** (6.4, 4.5, 2.5 ns at 909, 1089, 1458 kHz).
+- **Not tested:** J1 into its London receiver (the Blog V3 in direct sampling, with its pad). That read decides whether
+  the second 4.7 kΩ and 1.0 nF are bridged on.
+
+### All three lines and the node, 2026-12-05 21:20Z
+
+- **The comb after the 21:20:22Z establish is proven from the RF** (Caleb, on J1), and **SDP0's PPS by TIM-TM2** (the
+  lead, 21:20:47Z): 21 marks in 21 s, 500.000 ms wide, rising edge +3.8 ns mean, 6.9 ns sd of the UTC second. That is
+  the closed loop: the F9P's PPS disciplines the PHC through SDP1, and the PHC's PPS on SDP0 is timestamped by the same
+  F9P on EXTINT (the scatter includes the F9P's 8 ns latch).
+- Built and passed: J2 (VHF), J3 (UHF), J1 (MF). Still to do on this board: the LF feed (10 kΩ on its own marked pair),
+  the cold start with everything attached, and J1 into the London dongle.
