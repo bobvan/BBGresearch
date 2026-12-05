@@ -477,3 +477,37 @@ over the floor; PPS slot +17.7 dB (next +0.4); the same as before the reboot.
   guarantees it across a boot or a replug (not observed to change on this host on 12-05). BBG1 and BBG4 have unique
   serials for exactly this.
 - **Not tested:** a cold start (power off, power on), PoE power, and the node in its enclosure.
+
+## Cold start on the 5 V supply — 2026-12-05 23:40–23:44Z
+
+Clean shutdown at **23:40:05Z**, power removed and restored by Bob (cabling untouched), answering by 23:41:00Z. No hand
+on it after power-on:
+
+| stage | time (Z) | what the log shows |
+|---|---|---|
+| boot | 23:40:40 by the restored clock | fake-hwclock's saved time; ntpsec later stepped it 40.43 s (about the time it was off) |
+| card found | — | `PHC /dev/ptp0 (98b78523d913)` |
+| wall clock | ~23:42:4x | about 2.5 min waiting for NTS; `NTPSynchronized=yes` |
+| PHC second | 23:42:49 | "PHC stepped to TAI: was −39.007 s, now 37.000 s ahead of REALTIME" |
+| servo | — | STEP −2.00 ms, confirmed (+6.7 µs), then +70, +28, −7 ns |
+| pins | **23:43:22** | "ESTABLISHED (after a STEP; NEW COMB EPOCH)" |
+
+**Power-on to armed: about 2 min 45 s.** After it: pins `2 0 / 1 0 / 0 0 / 2 1`, card `Mem+ BusMaster+`, no "PCIe link
+lost", no failed units, EXT5V 5.15 V, `throttled=0x0`, both RTLs, the RSPduo and the u-blox on USB.
+
+**RF proof (Caleb, 23:43:39Z and 23:44:02Z, J1 / BBG4, 16 dB pad, `direct=2`, 1.0 MHz, no tee):** comb 23 lines at −52.5
+and −52.6 dBFS, 62.6 and 62.9 dB over the floor; PPS slot +17.9 dB (next +0.5). **PASS for presence.**
+
+**The comb's level has TWO STATES, up to 2 dB apart, set at each establish** (Caleb; this replaces "allow 1.5 dB across
+a re-arm" above). Eight arm events read on this line on 12-05: −49.8, −50.3, −50.8, −50.6, **−52.0** (after test 2's
+establish), −50.6, −50.6 (reboot), **−52.5** (cold start). Within an epoch the level is steady; it changes only at an
+establish; comb, PPS and pedestal move together (the PPS-to-comb slot stays +17.2 to +18.3 dB). The cold start's low read
+came with nobody near the bench, so "the bench being packed" is out. **Cause not identified.** Candidates, all untested:
+the SDP outputs' swing or drive differing between arms; the state the bridged inputs (SDP1+SDP2), or SDP2 at function 0,
+are left in at each arm changing a load both outputs share (Caleb); and, not yet excluded, **the receiver**: all eight
+reads are from one dongle (BBG4), so this is a claim about what BBG4's converter saw, and a second receiver on another
+line seeing the same step at the same establish would be needed to put it on the card (Hardy). It does not touch timing as
+far as either of us can see. **For any level budget: ±1 dB about the mean, by epoch.** A London step: a scope on SDP0 and
+SDP3 across a few establishes (the swing, or the edge?), and one establish read on two lines at once.
+
+Not tested yet: PoE power; the node in its enclosure.
