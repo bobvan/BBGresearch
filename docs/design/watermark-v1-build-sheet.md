@@ -220,4 +220,20 @@ antenna side (Bob's statement), then a resistive two-way divider and a Wilkinson
   PPS at 30–100 MHz and may weaken it further at UHF, where it is not seen anyway. The check is Caleb's slot test on J2
   at 30.5 and 75 MHz against the night of 12-04/05 (+5 to +7 dB): if 75 MHz has dropped, fit about 100 Ω where the wire
   leaves the bus.
-- **J3 (UHF) wired (Bob, ~16:52Z):** 1 kΩ + 15 pF comb, 560 Ω + 33 pF PPS. Not yet measured.
+- **J3 (UHF) wired (Bob, ~16:52Z):** 1 kΩ + 15 pF comb, 560 Ω + 33 pF PPS.
+- **J3 PASSED for the comb, and for the PPS at the coarse-time tune (Caleb, 16:53–17:00Z):** R2 directly on J3's tee,
+  the DB8e through the CM amplifier on the antenna side (Bob), the EXTINT wire on the PPS terminal, LonSky's servo
+  locked, no step, pins `2 0` / `2 1`.
+
+  | | 30.5 MHz | 91 MHz | 611 MHz |
+  |---|---|---|---|
+  | comb on J3, dominant line over the folded floor | 54.9 dB (gains 5/5/5, converter peak 0.058) | 36.5 dB (5/5/5, peak 0.167, FM in band) | 49.2 dB (10/10/10, peak 0.336) |
+  | J2 in the same arrangement, the night before | 54.4 dB | 34.7 dB | 46.9 dB |
+
+  PPS by the slot test, 3.3 s, gains 5/5/5, largest / next slot: 30.5 MHz +5.6 / +0.8 dB; 40 MHz +4.4 / +1.3; 50 MHz
+  +4.3 / +1.1; 60 MHz +5.5 / +1.2; 75 MHz +3.3 / +2.7, +3.4 / +2.2, +2.9 / +1.8 (three reads). Not measured on J3: its
+  corner, and the PPS at UHF.
+- **The EXTINT wire's effect is NOT yet known.** J3's 75 MHz PPS slot (about +3 dB) is lower than J2's single read the
+  night before (+7.1 / +3.4), but that compares two lines, with the wire and J3's tap both added in between, and the J2
+  read may have been a high draw. The test: wire lifted at the PPS terminal against wire on, on J3 as it stands, several
+  reads each way. *My prediction above ("should not touch the PPS at 30–100 MHz") is a calculation, not a result.*
