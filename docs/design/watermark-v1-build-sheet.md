@@ -473,6 +473,6 @@ both RTL dongles, the RSPduo and the u-blox on USB.
 **RF proof (Caleb, 23:35:36Z, J1 / BBG4, 16 dB pad, `direct=2`, 1.0 MHz, no tee):** comb 23 lines at −50.6 dBFS, 64.0 dB
 over the floor; PPS slot +17.7 dB (next +0.4); the same as before the reboot.
 
-- **Open every RTL dongle by SERIAL, never by index** (Caleb): the dongles' USB index follows enumeration order, not the
-  port, and has differed between sessions on this host. BBG1 and BBG4 have unique serials for exactly this.
+- **Open every RTL dongle by SERIAL, never by index** (the standing rule; BBG1 and BBG4 have unique serials for exactly
+  this). No index swap was observed across this reboot: index 0 was BBG4 and index 1 BBG1 before and after.
 - **Not tested:** a cold start (power off, power on), PoE power, and the node in its enclosure.
