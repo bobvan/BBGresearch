@@ -207,3 +207,17 @@ antenna side (Bob's statement), then a resistive two-way divider and a Wilkinson
   the board is on the pin (Bob), and the scan shows no such roll-off. No resistor to add. UHF (611 MHz: +2.2 / +2.0 with
   the antenna on) is still open, pending an SDP0 toggle. **For London:** the VHF line's coarse time may not need 30 MHz
   at all, if a quiet tune near its working bands shows the PPS slot; 75 MHz does at FoB0.
+
+### The EXTINT wire and J3 — 2026-12-05
+
+- **SDP0 → the F9P's EXTINT (Bob, ~16:52Z):** tapped at the board's PPS input terminal, about 20 cm of wire, no series
+  resistor. **Confirmed from the receiver (the lead, 16:53–16:55Z):** TIM-TM2 rising edges at +73 to +90 ns of the UTC
+  second (12 samples, mean +75 ns, sd 8.7 ns), pulse 500.000 ms wide, i.e. LonSky's own SDP0 (the lab PPS on that input
+  was 5.000 ms wide and read +57 ns, sd 2.4, on 12-03). **SDP0's PPS on this host is a 500 ms pulse**: anything assuming
+  a short pulse must use the rising edge or be told 500 ms.
+- **Its load on the PPS bus [D, not measured]:** 20 cm of single wire plus the input is some 15–25 pF, which on the pin's
+  ~30 Ω is a corner near 200–350 MHz, and as an open stub it is a quarter wave near 300 MHz. So it should not touch the
+  PPS at 30–100 MHz and may weaken it further at UHF, where it is not seen anyway. The check is Caleb's slot test on J2
+  at 30.5 and 75 MHz against the night of 12-04/05 (+5 to +7 dB): if 75 MHz has dropped, fit about 100 Ω where the wire
+  leaves the bus.
+- **J3 (UHF) wired (Bob, ~16:52Z):** 1 kΩ + 15 pF comb, 560 Ω + 33 pF PPS. Not yet measured.
