@@ -1,0 +1,100 @@
+# London kit checklist (trip 2026-12-06 to 12-12)
+
+*Hardy, 2026-12-05, for Bob's packing. A list to tick, not a design. Sources: `docs/design/watermark-v1-build-sheet.md`,
+`watermark-v1-passive-board.md` (revision 3), `lf-receiver-buy-not-build.md` (London kit), Survey's frequency plan, the
+lead's two-day plan. Items marked **?** are not decided or not known to me: fill them in or strike them.*
+
+## 1. The rooftop node (LonSky)
+
+| ✓ | item | note |
+|---|---|---|
+| ☐ | LonSky (Pi 5) with the London i210 card fitted | SDP0 PPS out, SDP3 comb out, SDP1+SDP2 bridged = GNSS PPS in; `/etc/bbg/sdp-no-output` in place |
+| ☐ | its travel power supply (5 V 5 A) and PoE parts | read `vcgencmd get_throttled` with every radio streaming before leaving |
+| ☐ | SD card as commissioned, and a cloned spare | |
+| ☐ | **CR2032 on J5** | charging stays DISABLED (no `rtc_bbat_vchg`); do not "fix" this |
+| ☐ | GNSS receiver (the F9P), its antenna and cable | PPS to SDP1+SDP2: **measure its pulse width there before configuring**; SDP0 to its EXTINT from the pin side |
+| ☐ | RJ-45 lightning arrestor and an earth lead | needs a real, bonded earth at the roof: check on arrival |
+| ☐ | weatherproof enclosure, glands, mounting | plastic: no ground plane, hence dipoles |
+| ☐ | Ethernet cable for the roof run | **?** length |
+
+## 2. Watermark V1
+
+| ✓ | item | note |
+|---|---|---|
+| ☐ | the three-line board (J1 MF, J2 VHF, J3 UHF), labeled | J2 built and passed 12-05; J3, J1 **?** |
+| ☐ | 3 SMA tees + 1 spare | |
+| ☐ | the wires from the card to the board | lengths written down |
+| ☐ | spares: 3.3 kΩ, 1 kΩ, 560 Ω, 220 Ω; 15 pF, 33 pF, 1.0 nF, 4.7 nF (a few of each) | 220 Ω only if the PPS is to be pushed harder (0.8 dB of antenna loss) |
+| ☐ | soldering iron, solder, perfboard offcut, side cutters | a tap value may change on site |
+| ☐ | 50 Ω loads × 4 | antenna stand-ins; one for any unused line |
+| ☐ | SMA pads: 3, 6, 10, 20 dB (two of each if possible) | the MF dongle needs one ahead of it |
+| ☐ | FM band-stop filter | 90.9 MHz drove a dongle's tuner to the rails here; a London roof will be worse |
+| ☐ | SMA cables, assorted, and adapters (SMA–MCX, SMA–BNC, barrels) | |
+
+## 3. LF (the rod on the RSPduo's Hi-Z input)
+
+| ✓ | item | note |
+|---|---|---|
+| ☐ | MMCX-to-SMA lead | the London rods have MMCX outputs |
+| ☐ | twisted pair in ITS OWN jacket for the PPS feed | never in the rod's output cable (measured 12-04) |
+| ☐ | insulated wire for two turns on the rod | wound over the rod's own winding |
+| ☐ | feed resistors: **12 kΩ** fitted; spares 39 kΩ (tested step) and 3.9 kΩ (untested: step from it first; never lower) | FoB0's test feed used 10 kΩ |
+| ☐ | (rods are waiting in London: 20 mm, 5/10/15/20 cm) | one rod, axis about 40° (NE–SW); record the axis to the nearest 10–20° only |
+| ☐ | a compass (or phone) | for the rod's axis |
+
+## 4. Receivers and antennas
+
+| ✓ | item | note |
+|---|---|---|
+| ☐ | RSPduo, serial **?** (MadHat's 1905005D32 is running Survey's series until 13:30Z 12-05) | LF on Hi-Z, DVB-T on the 50 Ω port, switched on a schedule |
+| ☐ | RTL-SDR for VHF (FM, DAB, airband): BBG1 | on LonSky since 12-04 |
+| ☐ | RTL-SDR Blog V3 for MF, direct sampling: serial **?** | unique EEPROM serial before it joins |
+| ☐ | USB cables (short, good) and a spare | |
+| ☐ | half-wave dipoles: DAB vertical 64 cm tip to tip; UHF TV horizontal 26–30 cm; FM about 1.5 m | telescopic rabbit ears cover all three; record length and orientation |
+| ☐ | ferrite clamps or 1:1 baluns for each dipole feed | |
+| ☐ | MF antenna: **?** (a small loop or a few metres of wire; not the rod) | Bob's call |
+| ☐ | TEF6686 radio and its USB lead | indoor RDS verification only |
+
+## 5. TimeHat: a possible second, indoor observation point (the lead, 12-05; pack now, build in London if time allows)
+
+*Needs PePPAR-Fix's leave to use that host's clock card (the lead is asking). Until given, the card is off-limits.*
+
+| ✓ | item | note |
+|---|---|---|
+| ☐ | TimeHat with its power supply | |
+| ☐ | whatever lead brings out its i226 SDP pins | **?** which pins are reachable |
+| ☐ | one more dongle: serial **?** | BBG1 is LonSky's now |
+| ☐ | two telescoping whips | hotel room, indoors |
+| ☐ | a resistive combiner, or two SMA tees | |
+| ☐ | pads 3, 10 and 13 dB | |
+| ☐ | spare 1 kΩ and 560 Ω resistors and DC-block capacitors (15 pF, 33 pF; 100 nF) | in case taps are preferred to a combiner |
+| ☐ | three 50 Ω loads | |
+| ☐ | SMA cables and adapters to spare | |
+| ☐ | tinySA Ultra with a 30 dB pad and a DC block | the quickest proof on site that a comb comes out |
+
+**What this week taught that applies to a watermark built on site:**
+
+1. **Keep the pins within their rating: never a bare 50 Ω load or pad on a pin.** An i210 pin into 50 Ω ran at about
+   five times its rating (12-03). The i226's rating is not in our record: assume no more than the i210's, so at least
+   560 Ω in series with each pin before any pad or combiner.
+2. **Never measure a comb with the clock's frequency adjustment at exactly zero.** A free-running card at adj = 0 shows
+   a false 1 ns edge asymmetry (12-04). If the clock is not disciplined, set its adjustment a few ppm off zero and
+   record it.
+3. **Step first, then arm.** A clock step kills the comb while the pin still reads as armed. Establish the pins after
+   the last step, and nothing re-arms them after a reboot.
+4. **Prove both signals from the RF.** The comb: by the 32 kHz fold, or a line within about 10 kHz of n × 32 kHz. The
+   PPS: by the slot test or an off/on toggle, never `pps_sigma` alone, at a QUIET tune from 30 MHz up (75 MHz worked
+   here; 91 MHz did not, the FM band buries every edge; UHF not shown).
+5. **A loose connector looks like noise, not like a dead line.** After tightening anything, re-read the level and the
+   floor.
+6. Our tools were exercised on the i210 driver; on the i226 their support is inherited, not verified. Read the pin
+   table before and after every command.
+
+## 6. Tools and records
+
+| ✓ | item |
+|---|---|
+| ☐ | tinySA Ultra, NanoVNA, multimeter, scope **?** |
+| ☐ | SMA torque wrench or a firm hand, and the habit of re-reading after tightening |
+| ☐ | laptop with ssh to LonSky; the repository at the current main |
+| ☐ | a notebook for what the tools cannot record: wire lengths, fitted part values, pad values, antenna lengths and orientations, which receiver is on which line |
