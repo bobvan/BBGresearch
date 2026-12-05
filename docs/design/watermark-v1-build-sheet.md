@@ -139,3 +139,31 @@ the antenna side:
 
 Fitted value of every part; wire lengths from the card; which receiver and antenna is on which connector; the tee and
 pad on each line; the LF resistor in use; date built.
+
+## Build record
+
+### J2 (VHF) — built and PASSED, 2026-12-05 (Bob built; Caleb measured)
+
+Fitted, per Bob: comb 1 kΩ + 15 pF, PPS 560 Ω + 33 pF. MEASURED on LonSky, card under discipline (about −19.2 ppm), pins
+SDP0 `2 0` / SDP3 `2 1`, no clock step; chain unchanged throughout: J2 on the tee's branch, a 50 Ω load on the tee's
+antenna side (Bob's statement), then a resistive two-way divider and a Wilkinson (about 10 dB) to the Airspy R2 (10 MS/s,
+1.2 s) and the RSPduo. Comb = its dominant line over the folded floor on the R2; PPS = `require_signals.pps_sigma` on
+3.3 s at 30.5 MHz (about 6 with no pulse; no off arm).
+
+| reading | old one-line board, 02:43Z | J2 tacked, 02:55Z | J2 soldered permanently, 03:15Z |
+|---|---|---|---|
+| comb at 30.5 MHz | 42.7 dB | 46.8 dB | 46.7 dB |
+| comb at 91 MHz | 36.9 dB | 40.4 dB | 40.3 dB |
+| comb at 611 MHz (gains 10/10/10) | 36.8 dB | 41.7 dB | 47.1 dB |
+| PPS at 30.5 MHz, `pps_sigma` | 98 | 147 | 232 |
+
+- Even harmonics against odd at 30.5 and 91 MHz: at the floor every time (−43 and −35 dB on J2).
+- RSPduo line ladder, 0.7 to 32 MHz (about 500 odd lines), permanent against tacked: within 0.3 dB in every band except
+  2 to 6 MHz, where the permanent joints read 1.0 to 1.3 dB lower. Against the old board's single-15 pF reading J2 is
+  within 1.4 dB everywhere; corner near 11 MHz by that cross-board reference (rougher than the one-line board's 9 ± 1 MHz:
+  J2 has no jumper to short).
+- **Not explained, both in the favorable direction:** the 611 MHz line rose 5.4 dB from tacked to permanent while the
+  R2's converter peak fell from 0.22 to 0.12, and `pps_sigma` rose from 147 to 232. Lead dress at UHF is the candidate; not
+  tested.
+- **Not tested:** J2 feeding its London receiver directly (no dividers: about 10 dB hotter); J3; J1; the LF feed on this
+  board.
