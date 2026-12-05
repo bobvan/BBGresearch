@@ -99,6 +99,17 @@ relief before the roof.
 6. Our tools were exercised on the i210 driver; on the i226 their support is inherited, not verified. Read the pin
    table before and after every command.
 
+## 5b. Backups and spares decided 12-05 (Bob, through the lead)
+
+| ✓ | item | note |
+|---|---|---|
+| ☐ | second RSPduo, 1905005D32 (MadHat's) | BACKUP; 24051EF434 is the primary, on LonSky |
+| ☐ | rod A with its PPS pair (from FoB0) | BACKUP LF antenna; its FoB0 orientation mark is void once moved: orient on a known station (MSF 60 kHz, DCF77) |
+| ☐ | clkPoC3 as a spare Pi | a Compute Module 4 class board, 905 MB RAM, USB 2 only |
+| ☐ | tinySA Ultra | **?** unplugged 12-05: travelling or staying? It is the quickest comb check for TimeHat |
+| ☐ | the bench 5 V 5 A supply | for the first-night PoE-against-5 V floor comparison (12-05: the floor rose 4 to 8 dB on PoE at the sensitive settings) |
+| ☐ | ferrite clamps, a handful | PoE cable at the box; each receiver's USB lead; antenna feeds |
+
 ## 6. Tools and records
 
 | ✓ | item |

@@ -515,3 +515,48 @@ across a few opens, and wiggle J1's connectors while reading. It does not touch 
 For a level budget on J1: ±1 dB, by epoch.
 
 Not tested yet: PoE power; the node in its enclosure.
+
+## Cold start on PoE — 2026-12-05 23:48–23:56Z
+
+Shut down and powered up on PoE by Bob; reachable by its name as before; no hand on it after power-on.
+
+| stage | time (Z) | what the log shows |
+|---|---|---|
+| boot | 23:48:35 by the restored clock | 179.6 s off (ntpsec's step) |
+| wall clock | — | about 3.5 min waiting for NTS (2.5 min on the bench supply's network); three NTS sources selected |
+| PHC second | 23:52:22 | "PHC stepped to TAI: was −178.151 s, now 37.000 s" |
+| servo | — | STEP −3.29 ms, confirmed (+6.7 µs), then +56, +27, −10 ns |
+| pins | **23:52:55** | "ESTABLISHED (after a STEP; NEW COMB EPOCH)" |
+
+**Power-on to armed: about 4 min 20 s**, nearly all of it the wall-clock wait. Pins `2 0 / 1 0 / 0 0 / 2 1`, card `Mem+
+BusMaster+`, no link-lost line, no failed units.
+
+**The supply on PoE (Hardy):** EXT5V **4.96 V** idle (5.15 V on the bench supply), `throttled=0x0`. With all three
+receivers streaming (30 s from 23:53:10Z): 4.94–4.97 V, `throttled=0x0`; BBG1 and BBG4 no lost samples; RSPduo 99.94 %,
+0 overflows; the servo within −9 to +43 ns. **PASS for the supply under load.**
+
+**RF (Caleb, 23:54:10–23:55:38Z, no tees): PASS for presence on all three lines.** J1 / BBG4: comb −50.9 dBFS (two reads
+90 s apart), PPS slot +18.3 dB. J2 / BBG1 (30.5 MHz): 45.8 dB at gain 0, 56.7 dB at gain 7.7. J3 / RSPduo T2 (30.5 MHz,
+IFGR 59): 47.7 dB at LNA state 3, 59.1 dB at LNA state 0.
+
+**THE FINDING: on PoE the noise floor is higher wherever the receiver's own noise does not set it.**
+
+| read | bench supply | PoE | change |
+|---|---|---|---|
+| J1 / BBG4 floor, dBFS per bin | −114.4 to −115.1 | −110.7 | **+3.9 dB** (comb unchanged; margin 64 → 59.7 dB) |
+| J3 / RSPduo, LNA state 0, comb over the floor | 67.1 dB | 59.1 dB (same ADC peak, 0.203 against 0.209) | **floor up about 8 dB** |
+| J2 / BBG1, gain 7.7 | 58.7, 59.6 dB | 56.7 dB | 2 to 3 dB |
+| J2 / BBG1, gain 0 | 46.0, 45.7 dB | 45.8 dB | none |
+| J3 / RSPduo, LNA state 3 | 48.0, 48.4 dB | 47.7 dB | none |
+
+Same signal, higher floor, only at the sensitive settings: **added broadband noise reaching the receivers at 1 MHz and at
+30.5 MHz with PoE powering the node.** The PoE converter is the obvious suspect; the path is not identified (conducted on
+the 5 V rail into the dongles' USB power, or picked up by lines that today have no tees or antennas). Not measured: UHF,
+VHF at working gains, the noise's spectrum (lines or broadband), or whether it is there with antennas on tees.
+
+- **First night in London, before any level or sensitivity figure is trusted:** the floor on PoE against the floor on a
+  5 V supply, per line, antennas on. Carry the bench 5 V supply for that comparison.
+- **Things to try if it is there [A, untested]:** ferrite clamps on the PoE cable at the box and on each receiver's USB
+  lead; the PoE splitter as far from the receivers and the rod as the box allows; the rod's output lead away from it.
+- J1 / BBG4 was in its HIGH level state this epoch (−50.9 dBFS) while J2 and J3 at low gain sat where they have in
+  every epoch: consistent with the two-state effect being J1 / BBG4's; no new information beyond that.
