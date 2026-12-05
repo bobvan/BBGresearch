@@ -498,16 +498,20 @@ lost", no failed units, EXT5V 5.15 V, `throttled=0x0`, both RTLs, the RSPduo and
 **RF proof (Caleb, 23:43:39Z and 23:44:02Z, J1 / BBG4, 16 dB pad, `direct=2`, 1.0 MHz, no tee):** comb 23 lines at −52.5
 and −52.6 dBFS, 62.6 and 62.9 dB over the floor; PPS slot +17.9 dB (next +0.5). **PASS for presence.**
 
-**The comb's level has TWO STATES, up to 2 dB apart, set at each establish** (Caleb; this replaces "allow 1.5 dB across
-a re-arm" above). Eight arm events read on this line on 12-05: −49.8, −50.3, −50.8, −50.6, **−52.0** (after test 2's
-establish), −50.6, −50.6 (reboot), **−52.5** (cold start). Within an epoch the level is steady; it changes only at an
-establish; comb, PPS and pedestal move together (the PPS-to-comb slot stays +17.2 to +18.3 dB). The cold start's low read
-came with nobody near the bench, so "the bench being packed" is out. **Cause not identified.** Candidates, all untested:
-the SDP outputs' swing or drive differing between arms; the state the bridged inputs (SDP1+SDP2), or SDP2 at function 0,
-are left in at each arm changing a load both outputs share (Caleb); and, not yet excluded, **the receiver**: all eight
-reads are from one dongle (BBG4), so this is a claim about what BBG4's converter saw, and a second receiver on another
-line seeing the same step at the same establish would be needed to put it on the card (Hardy). It does not touch timing as
-far as either of us can see. **For any level budget: ±1 dB about the mean, by epoch.** A London step: a scope on SDP0 and
-SDP3 across a few establishes (the swing, or the edge?), and one establish read on two lines at once.
+**J1 / BBG4 reads in two level states about 2 dB apart; the effect is NOT in the card's outputs** (Caleb, tested at
+once on Hardy's caution; this replaces "allow 1.5 dB across a re-arm" above). Eight arm events read on J1 / BBG4 on
+12-05: −49.8, −50.3, −50.8, −50.6, **−52.0** (after test 2's establish), −50.6, −50.6 (reboot), **−52.5** (cold start).
+Within an epoch the level is steady; comb, PPS and pedestal move together (the PPS-to-comb slot stays +17.2 to +18.3 dB).
+**The control, MEASURED 23:44:56Z in the cold start's LOW epoch:** J2 / BBG1 (tuner, 30.5 MHz) 45.7 dB at gain 0 and
+59.6 dB at gain 7.7 (23:01Z: 46.0 and 58.7); J3 / RSPduo Tuner 2 (30.5 MHz, IFGR 59, LNA state 3) 48.4 dB (23:01Z: 48.0).
+Changes −0.3, +0.9, +0.4 dB: **the other two lines did not step while J1 / BBG4 was 1.9 dB down.** The buses are common
+to all three lines, so a step in the card's outputs would show on all of them. *Withdrawn (Caleb): "a property of how the
+outputs come up at arming", and the candidates about the SDP rail and the input pins.* The effect is **in J1's line or in
+BBG4; not separated**: BBG4 (a direct-sampling level state set when the dongle is opened or powered; one low read
+followed a power-off, the other followed neither a replug nor a reboot), or J1's path (its tap, SMA, cable or pad: a
+contact sitting in one of two states would look the same, and this board has shown that fault twice). The control was
+cut short by the shutdown (J3 at LNA state 0 and a closing J1 read were not taken). **Test:** swap BBG4 for BBG1 on J1
+across a few opens, and wiggle J1's connectors while reading. It does not touch timing as far as either of us can see.
+For a level budget on J1: ±1 dB, by epoch.
 
 Not tested yet: PoE power; the node in its enclosure.
