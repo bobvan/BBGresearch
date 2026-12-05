@@ -87,9 +87,9 @@ against 10.1 predicted) bounds them at room temperature. Their timing terms are 
 so their tolerance does not matter there.
 
 *MF comb resistor, 2026-12-05 (Bob has no 3.3 kΩ; drawer: 1, 2, 2.2, 4.7, 5.6 kΩ …):* **R1 = one 4.7 kΩ**, a single part
-rather than 2.2 k + 1 k in series. [D], with R_total ≈ 4.7 kΩ + 55 Ω: comb level −13.5 dB against a 1 kΩ tap (3.3 kΩ
-was −10.4 dB); corner with 1.0 nF 33 kHz (was 47); comb group delay about **11.2 ns at 693 kHz, 7.0 at 909, 5.3 at
-1089, 2.6 at 1458 kHz**, and with the unmarked 1.0 nF taken as ±15 %: ±1.7 ns at 693 kHz. This supersedes the 15 ns
+rather than 2.2 k + 1 k in series. [D], with R_total ≈ 4.7 kΩ + 55 Ω: comb level −13.1 dB against a 1 kΩ tap (3.3 kΩ
+was −10.4 dB); corner with 1.0 nF 33 kHz (was 47); comb group delay about **11.1 ns at 693 kHz, 6.4 at 909, 4.5 at
+1089, 2.5 at 1458 kHz**, and with the unmarked 1.0 nF taken as ±15 %: ±1.7 ns at 693 kHz. This supersedes the 15 ns
 figures in the notes above. It errs toward headroom for a direct-sampling dongle; **if the comb proves too weak at MF,
 solder a second 4.7 kΩ across R1** (2.35 kΩ: +6 dB) and record it. Untested, like the rest of the MF line.
 
