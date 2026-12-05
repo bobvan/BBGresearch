@@ -31,7 +31,7 @@ relief before the roof.
 | ☐ | the three-line board (J1 MF, J2 VHF, J3 UHF), labeled | J2 built and passed 12-05; J3, J1 **?** |
 | ☐ | 3 SMA tees + 1 spare | |
 | ☐ | the wires from the card to the board | lengths written down |
-| ☐ | spares: 4.7 kΩ and 1.0 nF (two of each: the MF comb tap, and one of each to bridge across it for +6 dB), 1 kΩ, 560 Ω, 220 Ω; 15 pF, 33 pF, 1.0 nF, 4.7 nF (a few of each) | 220 Ω only if the PPS is to be pushed harder (0.8 dB of antenna loss) |
+| ☐ | spares: 4.7 kΩ and 1.0 nF (spares for the MF comb tap; the +6 dB bridge is NOT wanted, measured 12-05), 10 kΩ (the MF comb tap's likely change is a LARGER resistor), 1 kΩ, 560 Ω, 220 Ω; 15 pF, 33 pF, 1.0 nF, 4.7 nF (a few of each) | 220 Ω only if the PPS is to be pushed harder (0.8 dB of antenna loss) |
 | ☐ | soldering iron, solder, perfboard offcut, side cutters | a tap value may change on site |
 | ☐ | 50 Ω loads × 4 | antenna stand-ins; one for any unused line |
 | ☐ | SMA pads: 3, 6, 10, 20 dB (two of each if possible) | the MF dongle needs one ahead of it |

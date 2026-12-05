@@ -317,3 +317,30 @@ on its own F9P (−3 ns, −19,205 ppb), pins `2 0` / `2 1`, established 21:20:2
   F9P on EXTINT (the scatter includes the F9P's 8 ns latch).
 - Built and passed: J2 (VHF), J3 (UHF), J1 (MF). Still to do on this board: the LF feed (10 kΩ on its own marked pair),
   the cold start with everything attached, and J1 into the London dongle.
+
+### J1 into its London receiver — 2026-12-05 21:56–21:57Z (Caleb): the bridge parts are NOT wanted
+
+J1 as built on a tee; receiver side a **16 dB pad then BBG1 (Blog V3), direct sampling, Q branch, 2.048 MS/s, tuned
+1.0 MHz, 1.2 s**; antenna side a vertical VHF dipole (Bob: a poor MF antenna, so the off-air level here is not
+London's). LonSky's servo locked, pins `2 0` / `2 1`. The dongle's crystal was not reported by this capture path.
+
+| | |
+|---|---|
+| operating point | rms 0.016 of full scale (about 2 LSB of the 8-bit converter); ADC peak 0.67 and 0.62 in two captures, no sample at the rails, 4e−7 of samples above 0.5, 99.99th percentile 0.085; capture clean |
+| comb | 23 odd lines from 0.25 to 1.8 MHz, all found; median −50.5 dBFS (−63.5 to −48.5), **64.7 dB over the local floor** (−115.6 dBFS per 0.98 Hz bin) |
+| off-air, on that antenna | strongest carriers −74.6 dBFS (1080 kHz) and −74.7 (920 kHz), the rest −82 and below: **the comb's lines are 24 dB above the strongest AM carrier here** |
+| PPS, slot test, 3.3 s | one slot +17.7 dB over the median slot, the next +0.7 (RSPduo on a load: +18.6; calculated 17.8) |
+
+- **The comb is far from too weak: no second 4.7 kΩ, no second 1.0 nF.** The contingency written above (bridging for
+  +6 dB) is the wrong direction for what was measured. It stays on the page as a calculation; do not fit it.
+- **The watermark is most of what this converter sees** (rms 2 LSB, nearly all comb and PPS), with about 28 dB between
+  that rms and the 0.4 peak envelope left for London's stations. The 0.6–0.7 peaks are single samples (PPS edges and
+  impulsive bursts), not sustained.
+- **NOT answered here, a site step:** the level of London's AM stations on a real MF antenna, which decides the pad. Set
+  the pad so the converter's peak stays under 0.4 with the antenna on **at night**, then confirm the comb is still 30 dB
+  or more over the floor.
+- **If the stations turn out weak against the comb, the lever is a LARGER comb resistor, not a smaller one** (a pad
+  lowers stations and comb together, so it cannot fix their ratio). [D] 10 kΩ in place of 4.7 kΩ is −6.5 dB of comb; to
+  keep the corner near 33 kHz and the correction near 11 ns at 693 kHz, C1 would go to about 0.47 nF (two 1.0 nF in
+  series is 0.5 nF: 31.7 kHz). Left alone with 1.0 nF, 10 kΩ puts the corner at 15.8 kHz and the correction at about
+  5.2 ns at 693 kHz: also usable, if recorded.
