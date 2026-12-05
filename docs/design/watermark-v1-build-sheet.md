@@ -58,7 +58,7 @@ line from everything behind it), the capacitor on the source side.
 
 | line | connector | receiver in London | comb tap (Rc + Cc) | PPS tap (Rp + Cp) |
 |---|---|---|---|---|
-| **MF** | J1 | Blog V3, direct sampling, with a pad ahead of it | R1 **3.3 kΩ** + C1 **1.0 nF** | R2 **560 Ω** + C2 **4.7 nF** |
+| **MF** | J1 | Blog V3, direct sampling, with a pad ahead of it | R1 **4.7 kΩ** + C1 **1.0 nF** | R2 **560 Ω** + C2 **4.7 nF** |
 | **VHF** | J2 | dongle, tuner mode: FM, DAB, airband | R3 **1 kΩ** + C3 **15 pF** | R4 **560 Ω** + C4 **33 pF** |
 | **UHF** | J3 | RSPduo, 50 Ω port: DVB-T | R5 **1 kΩ** + C5 **15 pF** | R6 **560 Ω** + C6 **33 pF** |
 | **LF** | twisted pair | RSPduo Hi-Z, on the rod | none | R7 **12 kΩ**, no capacitor |
@@ -86,13 +86,23 @@ ceramics are usually class 1 (C0G) [A, not verified], and Caleb's measured corne
 against 10.1 predicted) bounds them at room temperature. Their timing terms are 0.2 ns or less in the VHF and UHF bands,
 so their tolerance does not matter there.
 
+*MF comb resistor, 2026-12-05 (Bob has no 3.3 kΩ; drawer: 1, 2, 2.2, 4.7, 5.6 kΩ …):* **R1 = one 4.7 kΩ**, a single part
+rather than 2.2 k + 1 k in series. [D], with R_total ≈ 4.7 kΩ + 55 Ω: comb level −13.5 dB against a 1 kΩ tap (3.3 kΩ
+was −10.4 dB); corner with 1.0 nF 33 kHz (was 47); comb group delay about **11.2 ns at 693 kHz, 7.0 at 909, 5.3 at
+1089, 2.6 at 1458 kHz**, and with the unmarked 1.0 nF taken as ±15 %: ±1.7 ns at 693 kHz. This supersedes the 15 ns
+figures in the notes above. It errs toward headroom for a direct-sampling dongle; **if the comb proves too weak at MF,
+solder a second 4.7 kΩ across R1** (2.35 kΩ: +6 dB) and record it. Untested, like the rest of the MF line.
+
+*The EXTINT wire stays as it is, no series resistor (Bob and Caleb, 12-05):* no net benefit was found in improving the
+PPS at 75 MHz, so that work is dropped; coarse time uses the 30 MHz tune, which the wire does not affect.
+
 ## Parts
 
 | qty | part |
 |---|---|
 | 3 | SMA female, board-edge, with ground legs on both faces of the board |
 | 3 | SMA tee (female–male–female or as the cables need), plus one spare |
-| 1 | 3.3 kΩ; 2 × 1 kΩ; 3 × 560 Ω; 1 × 12 kΩ (and spares of each) |
+| 1 | 4.7 kΩ; 2 × 1 kΩ; 3 × 560 Ω; 1 × 12 kΩ (and spares of each) |
 | 1 | 1.0 nF; 1 × 4.7 nF; 2 × 15 pF; 2 × 33 pF (C0G for the pF parts; the nF parts as available, dielectric recorded) |
 | 1 | terminal block or header, 3-way, for SDP0, SDP3 and GND from the card |
 | 1 | 2-way terminal for the LF twisted pair; 2-way for the EXTINT wire and its return |
