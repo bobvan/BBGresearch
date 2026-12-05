@@ -38,7 +38,7 @@ lead's two-day plan. Items marked **?** are not decided or not known to me: fill
 | ☐ | MMCX-to-SMA lead | the London rods have MMCX outputs |
 | ☐ | twisted pair in ITS OWN jacket for the PPS feed | never in the rod's output cable (measured 12-04) |
 | ☐ | insulated wire for two turns on the rod | wound over the rod's own winding |
-| ☐ | feed resistors: **12 kΩ** fitted; spares 39 kΩ (tested step) and 3.9 kΩ (untested: step from it first; never lower) | FoB0's test feed used 10 kΩ |
+| ☐ | feed resistors: **10 kΩ** fitted (the measured value); for the 10 dB step 47 kΩ ∥ 100 kΩ = 32 kΩ; 22 kΩ; 4.7 kΩ (untested: step from it first; never lower) | LonSky's PPS is a 500 ms pulse: the edges are 500 ms apart, not 5 ms |
 | ☐ | (rods are waiting in London: 20 mm, 5/10/15/20 cm) | one rod, axis about 40° (NE–SW); record the axis to the nearest 10–20° only |
 | ☐ | a compass (or phone) | for the rod's axis |
 

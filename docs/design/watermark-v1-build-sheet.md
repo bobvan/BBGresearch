@@ -32,7 +32,7 @@ board adds at most a few pF of stray. The PPS tap's corner is still calculated o
 
    SDP0 (PPS) ──●──────────────────────────────────────────────  PPS BUS
                 ├──────────────────────────► to the GNSS receiver's EXTINT (plain wire, from HERE, the pin side)
-                └──[ R7 12 kΩ ]────────────► LF feed: twisted pair, ITS OWN CABLE ──► two turns on the rod
+                └──[ R7 10 kΩ ]────────────► LF feed: twisted pair, ITS OWN CABLE ──► two turns on the rod
    SDP3 (comb) ─────────────────────────────────────────────────  COMB BUS
    GND ─────────●──────────────────────────► LF pair return, EXTINT return, and all three SMA shells
 
@@ -61,15 +61,23 @@ line from everything behind it), the capacitor on the source side.
 | **MF** | J1 | Blog V3, direct sampling, with a pad ahead of it | R1 **4.7 kΩ** + C1 **1.0 nF** | R2 **560 Ω** + C2 **4.7 nF** |
 | **VHF** | J2 | dongle, tuner mode: FM, DAB, airband | R3 **1 kΩ** + C3 **15 pF** | R4 **560 Ω** + C4 **33 pF** |
 | **UHF** | J3 | RSPduo, 50 Ω port: DVB-T | R5 **1 kΩ** + C5 **15 pF** | R6 **560 Ω** + C6 **33 pF** |
-| **LF** | twisted pair | RSPduo Hi-Z, on the rod | none | R7 **12 kΩ**, no capacitor |
+| **LF** | twisted pair | RSPduo Hi-Z, on the rod | none | R7 **10 kΩ**, no capacitor |
 
 - **Capacitors: C0G (NP0), 5 % or better, 0805 or larger, or leaded.** Acceptable substitutes if the exact value is not
   in the drawer: 15 pF → 12 to 18 pF; 33 pF → 22 to 33 pF (Bob's assortment: 15, 22, 33, 47, 68 pF); 1.0 nF as is; 5.6 nF → 4.7 to 6.8 nF. **Write the fitted
   value of every part on the board and in the record**: the timing correction is computed from them.
 - **Resistors: 1 %, 0805 or larger, or leaded.**
 - **No jumpers on this board.** (The one-line test board keeps its bypass jumpers; this one does not need them.)
-- **LF spares to carry, not fitted:** 39 kΩ (the tested 10 dB step down) and 3.9 kΩ (untested: use only after a 10 dB
-  step from it has been shown to scale; never lower).
+- **R7 is 10 kΩ, DECIDED 2026-12-05 (Bob): the value that was MEASURED**, not the 12 kΩ first calculated. On the FoB0
+  rod from the lab amplifier's 3.3 V PPS it is linear by a 10 dB step by day (+9.3 dB for 10.1, 12-04) and by night
+  (−8.9 / +10.1 dB, 12-05, Survey), and sits about 3.7 dB above 12-02's 50 dB-pad point.
+- **LF step resistors to carry, from Bob's drawer (22, 47, 100 kΩ):** **47 kΩ ∥ 100 kΩ = 32 kΩ** is the tested 10 dB
+  step down (the linearity check: the PPS edge must fall about 10 dB); 22 kΩ is −6.4 dB. Going up is UNTESTED: 4.7 kΩ
+  would be +6.3 dB, to be used only after a step from it has been shown to scale; never lower.
+- **Two differences in London, both to expect:** (1) the source is LonSky's SDP0, whose PPS is a **500 ms pulse**, so the
+  two edges are **500 ms apart, not 5 ms** as from the lab amplifier: any scorer that looks for a pair 5.00 ms apart must
+  be told. (2) The rods are different (20 mm, 5–20 cm), so the level at the same current will differ: run the 32 kΩ step
+  there before trusting an edge time.
 
 *MF capacitors, 2026-12-05 (Bob's drawer: 1, 1.5, 2.2, 3.3, 4.7, 6.8, 10 nF):* **C1 = 1.0 nF, C2 = one 4.7 nF** (not 5.6:
 a single part beats 4.7 ∥ 1.0, one joint fewer and a known value). Corners [D]: comb 47 kHz (3.3 kΩ + 1.0 nF), PPS
@@ -102,7 +110,7 @@ PPS at 75 MHz, so that work is dropped; coarse time uses the 30 MHz tune, which 
 |---|---|
 | 3 | SMA female, board-edge, with ground legs on both faces of the board |
 | 3 | SMA tee (female–male–female or as the cables need), plus one spare |
-| 1 | 4.7 kΩ; 2 × 1 kΩ; 3 × 560 Ω; 1 × 12 kΩ (and spares of each) |
+| 1 | 4.7 kΩ; 2 × 1 kΩ; 3 × 560 Ω; 1 × 10 kΩ (and spares of each) |
 | 1 | 1.0 nF; 1 × 4.7 nF; 2 × 15 pF; 2 × 33 pF (C0G for the pF parts; the nF parts as available, dielectric recorded) |
 | 1 | terminal block or header, 3-way, for SDP0, SDP3 and GND from the card |
 | 1 | 2-way terminal for the LF twisted pair; 2-way for the EXTINT wire and its return |
@@ -144,7 +152,7 @@ With the board unpowered and nothing plugged in, on a meter:
 | each SMA center pin to GND | open |
 | each SMA center pin to the PPS bus, and to the comb bus | open (through a capacitor) |
 | PPS bus to comb bus; each bus to GND | open |
-| PPS bus to the far end of the LF pair's signal wire | 12 kΩ |
+| PPS bus to the far end of the LF pair's signal wire | 10 kΩ |
 | SMA shell to SMA shell to GND terminal | under 1 Ω |
 
 Then powered, with LonSky's PPS and comb established (after any clock step), each line on its tee with a 50 Ω load on
