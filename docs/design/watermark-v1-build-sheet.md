@@ -58,7 +58,7 @@ line from everything behind it), the capacitor on the source side.
 
 | line | connector | receiver in London | comb tap (Rc + Cc) | PPS tap (Rp + Cp) |
 |---|---|---|---|---|
-| **MF** | J1 | Blog V3, direct sampling, with a pad ahead of it | R1 **3.3 kΩ** + C1 **1.0 nF** | R2 **560 Ω** + C2 **5.6 nF** |
+| **MF** | J1 | Blog V3, direct sampling, with a pad ahead of it | R1 **3.3 kΩ** + C1 **1.0 nF** | R2 **560 Ω** + C2 **4.7 nF** |
 | **VHF** | J2 | dongle, tuner mode: FM, DAB, airband | R3 **1 kΩ** + C3 **15 pF** | R4 **560 Ω** + C4 **33 pF** |
 | **UHF** | J3 | RSPduo, 50 Ω port: DVB-T | R5 **1 kΩ** + C5 **15 pF** | R6 **560 Ω** + C6 **33 pF** |
 | **LF** | twisted pair | RSPduo Hi-Z, on the rod | none | R7 **12 kΩ**, no capacitor |
@@ -71,6 +71,13 @@ line from everything behind it), the capacitor on the source side.
 - **LF spares to carry, not fitted:** 39 kΩ (the tested 10 dB step down) and 3.9 kΩ (untested: use only after a 10 dB
   step from it has been shown to scale; never lower).
 
+*MF capacitors, 2026-12-05 (Bob's drawer: 1, 1.5, 2.2, 3.3, 4.7, 6.8, 10 nF):* **C1 = 1.0 nF, C2 = one 4.7 nF** (not 5.6:
+a single part beats 4.7 ∥ 1.0, one joint fewer and a known value). Corners [D]: comb 47 kHz (3.3 kΩ + 1.0 nF), PPS
+55 kHz (560 Ω + 4.7 nF); the PPS corner only shapes the coarse-time spike (decay about 2.9 µs), so its exact value does
+not matter. **The 1.0 nF is the one whose value enters the timing correction** (about 15 ns at 693 kHz, 3.5 ns at
+1458 kHz): if it is C0G, ±5 % is ±0.8 ns at 693 kHz; if it is X7R (common at this size), allow ±15 %, about ±2.3 ns at
+693 kHz and ±0.5 ns at 1458 kHz, and say which it is in the record. These MF values are untested.
+
 ## Parts
 
 | qty | part |
@@ -78,7 +85,7 @@ line from everything behind it), the capacitor on the source side.
 | 3 | SMA female, board-edge, with ground legs on both faces of the board |
 | 3 | SMA tee (female–male–female or as the cables need), plus one spare |
 | 1 | 3.3 kΩ; 2 × 1 kΩ; 3 × 560 Ω; 1 × 12 kΩ (and spares of each) |
-| 1 | 1.0 nF; 1 × 5.6 nF; 2 × 15 pF; 2 × 33 pF, all C0G (and spares of each) |
+| 1 | 1.0 nF; 1 × 4.7 nF; 2 × 15 pF; 2 × 33 pF (C0G for the pF parts; the nF parts as available, dielectric recorded) |
 | 1 | terminal block or header, 3-way, for SDP0, SDP3 and GND from the card |
 | 1 | 2-way terminal for the LF twisted pair; 2-way for the EXTINT wire and its return |
 | — | perfboard; twisted pair for the LF feed in its own jacket; insulated wire for the rod's two turns |
