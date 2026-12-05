@@ -7,7 +7,7 @@ corner measurement was not pre-registered (its method was stated to Bob before t
 > of the PPS.** `pps_sigma` folds the envelope at the half-second, and the half-second holds exactly 32,000 comb edges,
 > so the comb alone gives a large prominence; its own docstring says the absolute value means something only between the
 > off and on arms of a toggle. I used it with no off arm. On the three-line board's J2 it read 223 to 1,092 at 91, 530
-> and 611 MHz, where the PPS is not resolved. **What replaces it** (`pps_slot.py`: fold at the half-second, take each of
+> and 611 MHz, where the PPS is not resolved. **What replaces it** (`pps_slot.py`, in `docs/registrations/2026-12-05-pps-toggle-uhf/`: fold at the half-second, take each of
 > the 32,000 comb-edge slots' peak, ask whether ONE slot stands above all others; on constructed data it is silent with
 > no PPS, +1.3 against +1.3 dB, and fires for a PPS edge equal to a comb edge, +3.1 against +1.3 dB, and 5 dB hotter,
 > +5.0 against +1.4 dB): Airspy R2 directly on J2's tee (same values: 1 kΩ + 15 pF, 560 Ω + 33 pF), 3.3 s, 03:26 to
@@ -15,6 +15,12 @@ corner measurement was not pre-registered (its method was stated to Bob before t
 > 91 MHz +0.7 / +0.5; 530 MHz +2.4 / +2.4; 611 MHz +2.0 / +2.0: **not resolved at VHF or UHF.** The tee's antenna side
 > changed from the 50 Ω load to an antenna through an amplifier/splitter during those minutes, and which was on for
 > each tune is not known. Nothing here measured the PPS on the ONE-LINE board; that statement is now unsupported.
+> **Added 03:47Z, two later readings that supersede the "not resolved at VHF or UHF" above:** (1) with the antenna on,
+> the PPS slot holds +5.5 to +7.1 dB at 40, 50, 60 and 75 MHz; the 91 MHz miss was FM broadcast through the antenna
+> burying every comb edge (converter peak five times higher), not the PPS. (2) At 611 MHz a registered SDP0 toggle
+> (1 Hz, 5 Hz, 1 Hz; the 30.5 MHz control showed one slot, five slots 6,400 apart, one slot) showed nothing on the
+> pattern: the PPS is NOT visible at 611 MHz on J2 as built, antenna on, 3.3 s; bound about 2 dB.
+> `docs/registrations/2026-12-05-pps-toggle-uhf/`; script `pps_slot.py` is there.
 
 ## Conditions
 

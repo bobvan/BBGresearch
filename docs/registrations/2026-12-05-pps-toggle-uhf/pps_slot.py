@@ -20,3 +20,4 @@ slot = (np.arange(nb) / per).astype(int) % 32000; pk = np.zeros(32000); np.maxim
 i = int(np.argmax(pk)); far = np.ones(32000, bool); far[[(i + k) % 32000 for k in range(-2, 3)]] = False
 print("  folds %.1f; clock %+.1f ppm; largest slot %.1f dB over the median slot; 99.9th pct %.1f dB; second largest elsewhere %.1f dB; slot spread (sd, dB) %.2f" % (
     e.size / (r / 2), d * 1e6, 10 * np.log10(pk[i] / np.median(pk)), 10 * np.log10(np.percentile(pk, 99.9) / np.median(pk)), 10 * np.log10(pk[far].max() / np.median(pk)), np.std(10 * np.log10(pk / np.median(pk)))))
+top = np.argsort(pk)[::-1][:8]; print("  top slots (index: dB over median): " + "  ".join("%d:%.1f" % (j, 10 * np.log10(pk[j] / np.median(pk))) for j in top))
