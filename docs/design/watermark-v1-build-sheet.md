@@ -88,10 +88,10 @@ so their tolerance does not matter there.
 
 *MF comb resistor, 2026-12-05 (Bob has no 3.3 kΩ; drawer: 1, 2, 2.2, 4.7, 5.6 kΩ …):* **R1 = one 4.7 kΩ**, a single part
 rather than 2.2 k + 1 k in series. [D], with R_total ≈ 4.7 kΩ + 55 Ω: comb level −13.1 dB against a 1 kΩ tap (3.3 kΩ
-was −10.4 dB); corner with 1.0 nF 33 kHz (was 47); comb group delay about **11.1 ns at 693 kHz, 6.4 at 909, 4.5 at
+was −10.0 dB); corner with 1.0 nF 33 kHz (was 47); comb group delay about **11.1 ns at 693 kHz, 6.4 at 909, 4.5 at
 1089, 2.5 at 1458 kHz**, and with the unmarked 1.0 nF taken as ±15 %: ±1.7 ns at 693 kHz. This supersedes the 15 ns
 figures in the notes above. It errs toward headroom for a direct-sampling dongle; **if the comb proves too weak at MF,
-solder a second 4.7 kΩ across R1** (2.35 kΩ: +6 dB) and record it. Untested, like the rest of the MF line.
+solder a second 4.7 kΩ across R1** (2.35 kΩ: +6 dB) and record it. That alone moves the corner to 66 kHz and the comb's group delay to about 21 ns at 693 kHz (12.5 at 909, 4.9 at 1458); **to keep the corner and the delay where they were, also change C1 to 2.2 nF** (30 kHz; about 10 ns at 693 kHz, 5.8 at 909, 2.3 at 1458). Either is usable if the fitted values are recorded; the second keeps the correction, and its uncertainty, small. Untested, like the rest of the MF line.
 
 *The EXTINT wire stays as it is, no series resistor (Bob and Caleb, 12-05):* no net benefit was found in improving the
 PPS at 75 MHz, so that work is dropped; coarse time uses the 30 MHz tune, which the wire does not affect.
