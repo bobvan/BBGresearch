@@ -1,0 +1,19 @@
+# LonSky, ad hoc mode (no bbgld): ONE unit that disciplines the i210's PHC to the GNSS receiver's PPS and arms the
+# watermark pins after lock.  The lead, 2026-12-05; reworked after Hardy's review (one supervisor instead of two units,
+# so "step first, then arm" does not depend on how systemd propagates an automatic restart).
+# Install: /etc/systemd/system/bbg-watermark.service, enabled.  Runs as root from bob's checkout (acceptable for this
+# trip; anyone who can write that checkout can run code as root).
+[Unit]
+Description=BBG ad hoc watermark (LonSky: GNSS PPS on SDP1 -> PHC; PPS out SDP0, comb SDP3)
+After=time-sync.target network-online.target
+Wants=time-sync.target
+[Service]
+Type=simple
+WorkingDirectory=/home/bob/bbg/prod/tools
+Environment=BBG_CLOCK_NAME=98b78523d913 BBG_PPS_PIN=1 BBG_PPS_WIDTH_MS=100 BBG_COMB_HZ=32000
+ExecStartPre=/bin/sh -c 'echo "bbg-watermark provenance: $(git -c safe.directory=* -C /home/bob/bbg/prod describe --always --dirty --tags) on $(hostname)"'
+ExecStart=/usr/bin/python3 -u /home/bob/bbg/prod/deploy/lonsky/boot_watermark.py
+Restart=always
+RestartSec=15
+[Install]
+WantedBy=multi-user.target
