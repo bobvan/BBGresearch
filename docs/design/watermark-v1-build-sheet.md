@@ -72,12 +72,22 @@ line from everything behind it), the capacitor on the source side.
   rod from the lab amplifier's 3.3 V PPS it is linear by a 10 dB step by day (+9.3 dB for 10.1, 12-04) and by night
   (−8.9 / +10.1 dB, 12-05, Survey), and sits about 3.7 dB above 12-02's 50 dB-pad point.
 - **LF step resistors to carry, from Bob's drawer (22, 47, 100 kΩ):** **47 kΩ ∥ 100 kΩ = 32 kΩ** is the tested 10 dB
-  step down (the linearity check: the PPS edge must fall about 10 dB); 22 kΩ is −6.4 dB. Going up is UNTESTED: 4.7 kΩ
-  would be +6.3 dB, to be used only after a step from it has been shown to scale; never lower.
+  step down (the linearity check: the PPS edge must fall about 10 dB); 22 kΩ is −6.8 dB. Going up is UNTESTED: 4.7 kΩ
+  would be +6.6 dB, to be used only after a step from it has been shown to scale; never lower.
 - **Two differences in London, both to expect:** (1) the source is LonSky's SDP0, whose PPS is a **500 ms pulse**, so the
   two edges are **500 ms apart, not 5 ms** as from the lab amplifier: any scorer that looks for a pair 5.00 ms apart must
   be told. (2) The rods are different (20 mm, 5–20 cm), so the level at the same current will differ: run the 32 kΩ step
   there before trusting an edge time.
+  (The step figures here are plain resistor ratios from 10 kΩ: 32 kΩ −10.1 dB, 22 kΩ −6.8 dB, 4.7 kΩ +6.6 dB; *corrected
+  12-05, Caleb: 22 kΩ and 4.7 kΩ were first written −6.4 and +6.3.*)
+- **Which edge is the second? (Survey, 12-05.)** With the edges exactly 500 ms apart, spacing no longer says which is the
+  rising, on-time one, and the i210 cannot make an asymmetric pulse (the igb driver refuses any duty but 50 %). Working
+  method: **the host clock picks the edge** (LonSky under NTS is good to far better than 250 ms). Its check: **polarity**:
+  the rising and falling edges give impulses of opposite sign in the rod. So **mark the drive pair's two ends, record
+  which wire is on the PPS side and the sense of the two turns, and never reverse the pair**: a reversed pair is a silent
+  500 ms error. Calibrate "which sign is rising" once on site against the host clock; do not derive it (it also depends
+  on the rod's own winding and the receiver's polarity). And because the two edges are of opposite sign, **a scorer that
+  folds at the half-second must fold their magnitudes, or they cancel** (Caleb).
 
 *MF capacitors, 2026-12-05 (Bob's drawer: 1, 1.5, 2.2, 3.3, 4.7, 6.8, 10 nF):* **C1 = 1.0 nF, C2 = one 4.7 nF** (not 5.6:
 a single part beats 4.7 ∥ 1.0, one joint fewer and a known value). Corners [D]: comb 47 kHz (3.3 kΩ + 1.0 nF), PPS
