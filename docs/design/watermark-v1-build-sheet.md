@@ -427,3 +427,28 @@ floor where about 24 dB has been ample. A pad cannot fix it (it lowers stations 
 J2 first: it cannot work as built at FM/DAB gains. If J3 is left as built, run the RSPduo at IFGR 46–50 as a stopgap.
 The comb's group delay stays under 0.4 ns at 30 MHz and 0.05 ns at 88 MHz on either line. Test after each change:
 J2 at gains 19.7 and 40 (the PPS slot back at 30.5 MHz; the peak at 220 MHz); J3 at IFGR 40 at 611 and 530 MHz.
+
+## Decisions and tests after milestone 1 — 2026-12-05 23:15–23:24Z
+
+**The J2 / J3 resistor change is NOT made tonight (Bob).** The board travels as built (J2 and J3: 1 kΩ + 15 pF, 560 Ω +
+33 pF); the change proposed above is a London step, with the parts and the iron in the kit. Until then: J3's RSPduo at
+IFGR 46–50, and J2's dongle kept at low gain (the PPS slot is lost above about gain 12.5 with no tee).
+
+**The boot supervisor (`bbg-watermark.service`, `deploy/lonsky/`) passed its three fault tests**, each proven from the RF
+by Caleb on J1 / BBG4 (16 dB pad, `direct=2`, 1.0 MHz, no tee):
+
+| test | what was done | the unit's log | RF after (comb; PPS slot) |
+|---|---|---|---|
+| reference, 23:01:27Z | — | — | −50.8 dBFS, 63.7 dB over the floor; +17.8 dB |
+| 1. kill the servo child, 23:15:25Z | `kill -9` | restarted in 10 s; "PHC already on TAI: no step"; first sample −72 ns; **no STEP, no ESTABLISHED** | 23:18:34Z: −50.6 dBFS, 63.7 dB; +17.6 dB: unchanged |
+| 2. forced step, 23:18:57Z | unit stopped, PHC moved +100 µs with the pins armed, unit started | STEP −95.7 µs, lock, **ESTABLISHED (after a STEP; NEW COMB EPOCH) 23:19:31Z**: 33 s | 23:20:57Z: −52.0 dBFS, 63.0 dB; +17.7 dB |
+| 3. card off the bus and back, 23:21:23Z | PCI remove + rescan with the unit running | servo died (no such device); **"PHC stepped to TAI: was 0.000 s, now 37.000 s"**; STEP −1.05 ms; lock; **ESTABLISHED 23:22:08Z**: 45 s | 23:23:41Z and :55Z: −50.6 dBFS, 64.1 and 63.9 dB; +17.2 and +18.3 dB |
+
+- In tests 2 and 3 the comb was dead from the step or the remove until ESTABLISHED (34 s and 45 s), and its epoch is
+  new each time; the log line gives the second and the reason.
+- The step itself is good to about 10 µs here (asked −95.7 µs, moved −100.2 µs, next edge at −12.7 µs); the servo slews
+  out the rest in about 10 s.
+- **Level across a re-arm: allow 1.5 dB.** Six establishes or handovers read on this line today gave −49.8, −50.3,
+  −50.8, −50.6, −52.0, −50.6 dBFS; the one low read belonged to a single epoch, cause not identified (the bench being
+  packed around it, or how the pins come up at arming). It does not matter for timing.
+- Still owed for "LonSky as it will run": the PCIe ribbon reseated, the CR2032, a reboot, and a reboot on PoE power.
