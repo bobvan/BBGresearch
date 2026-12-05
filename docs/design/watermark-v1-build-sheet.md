@@ -237,3 +237,22 @@ antenna side (Bob's statement), then a resistive two-way divider and a Wilkinson
   night before (+7.1 / +3.4), but that compares two lines, with the wire and J3's tap both added in between, and the J2
   read may have been a high draw. The test: wire lifted at the PPS terminal against wire on, on J3 as it stands, several
   reads each way. *My prediction above ("should not touch the PPS at 30–100 MHz") is a calculation, not a result.*
+
+- **The EXTINT wire's effect, MEASURED (Caleb, A-B-A on J3 as it stands: R2 direct, DB8e via the CM amplifier, gains
+  5/5/5, 3.3 s, slot test, largest slot over the median slot; servo locked, pins `2 0` / `2 1` throughout):**
+
+  | 75 MHz | reads | mean |
+  |---|---|---|
+  | wire ON, 16:56–17:00Z | +3.3, +3.4, +2.9 dB | +3.2 dB |
+  | wire LIFTED at the PPS terminal, 17:12–17:14Z | +5.3, +5.8, +6.7 dB | +5.9 dB |
+  | wire BACK ON, 17:28–17:30Z | +3.5, +2.9, +3.9 dB | +3.4 dB |
+
+  **The wire costs the PPS slot about 2.6 dB at 75 MHz**, it returns with the wire, and the arms do not overlap. At
+  30.5 MHz (one read each: +5.6, +5.8, +5.1) there is no effect. Since the slot is the comb edge plus the PPS edge, that
+  is roughly 4 dB off the PPS edge itself at 75 MHz [D, Caleb's random-phase model]. **My calculation above (15–25 pF,
+  "should not touch the PPS at 30–100 MHz") was WRONG**: the F9P input's own capacitance, or the wire as a stub, adds; not
+  separated.
+- **Consequence:** coarse time at 30.5 MHz is untouched, so nothing is broken as built. A quiet-tune coarse time near VHF
+  wants a **series resistor, 330–560 Ω, where the EXTINT wire leaves the PPS terminal**; its test is the same A-B at
+  75 MHz (expect about +5.9 dB with the resistor in and the wire on) plus a TIM-TM2 read for the fixed shift it adds to
+  EXTINT. Bob's call whether to fit it.
