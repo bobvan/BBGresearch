@@ -353,14 +353,16 @@ not on the roof.
 
 | board | receiver | antenna | job |
 |---|---|---|---|
-| **J1** (MF taps) | Blog V3, direct sampling (`direct=2`), with a pad | 44 cm whip | 693–1458 kHz |
-| **J2** (VHF taps) | Blog V3, tuner mode | 59 cm whip | DAB 217–227 MHz, FM 88–106 MHz, airband one-offs |
+| **J1** (MF taps) | **BBG4** (Blog V3c), direct sampling (`direct=2`), with a pad | 44 cm whip | 693–1458 kHz |
+| **J2** (VHF taps) | **BBG1** (Blog V3), tuner mode | 59 cm whip | DAB 217–227 MHz, FM 88–106 MHz, airband one-offs |
 | **J3** (UHF taps) | RSPduo Tuner 2, 50 Ω | 15 cm whip | DVB-T 474–586 MHz, short wide looks |
 | **LF feed** (10 kΩ, own cable) | RSPduo Hi-Z | the rod (loopstick), PPS only | MSF, DCF77, eLoran, ALS162 |
 | — | RSPduo Tuner 1, 50 Ω | **a 50 Ω load, nothing else, ever** | (its socket leaks into Hi-Z, I-LF-14) |
 
-- BBG1 is one of the two dongles; the second is being given its serial (Bob and Caleb). **Which dongle is on J1 and which
-  on J2: to be recorded when fitted.**
+- **BBG4 on J1, BBG1 on J2: Bob's decision, 2026-12-05, "subject to change later".** A stated assignment, not yet
+  RF-verified on either line. Reason (Caleb): BBG4 is measured in direct sampling at MF, equal to BBG1, and has never been
+  compared in tuner mode on a real signal; BBG1 has months of tuner-mode record. If they are ever swapped, BBG4's first
+  night on J2 should include a tuner-mode check against a known station.
 - The RSPduo is switched between Hi-Z and Tuner 2 on a schedule (1.4 s, Survey 12-03).
 - **Whips with no ground plane:** Survey's ground tails (15 cm at the UHF whip, 32 cm at the VHF whip) and ferrite clamps
   attach at each antenna connector and do not conflict with the taps: the board's ground is the SMA shells' ground. One
