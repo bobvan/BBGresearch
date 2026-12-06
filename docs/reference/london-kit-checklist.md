@@ -6,9 +6,35 @@ lead's two-day plan. Items marked **?** are not decided or not known to me: fill
 
 ## 0. On site, FIRST, before anything is trusted
 
-**ONE order on site: Survey's ten steps** (`NOTES/london-202612/first-day-on-site.md`, in her worktree; indoors first,
-receivers attached one at a time; then the roof, repeating steps 0, 1 and 7). This section is the hardware's
-preconditions and cautions for those steps, not a second list:
+**ONE order on site: Survey's ten steps, inlined here** (source: Survey, 2026-12-06; she checked it carries no
+position, bearing, address or network name). Everything in it is UNTESTED on LonSky: her dry run there did not happen.
+Captures to `/tmp` (never `/dev/shm` on LonSky). Lock before any open. Record with every capture: the rod (which, its
+axis to the nearest 10–20°), the whip (which, length, orientation, tail), pad values, `adj`, and the comb's epoch (the
+unit's journal line).
+
+INDOORS, receivers attached one at a time:
+
+0. **Inventory, measured not remembered:** `lsusb`, `/dev/serial/by-id`, `radiolock --status`, the watermark unit's
+   journal line, `adj`.
+1. **RSPduo alone, single tuner, Hi-Z + rod:** one 20 s capture. Is the PPS pair present? The edges are 500 ms apart
+   here (LonSky's SDP0), not 5 ms: scorers need gap = 500. The on-time edge by the host clock; calibrate the polarity once.
+2. **The 10 kΩ → 32 kΩ resistor step** on the rod chosen (expect −10 dB). No edge timing before it passes.
+3. **Rod choice** (ten minutes): the longest rod with no resonance in 30–200 kHz; the flatter rod wins for timing.
+4. **Tuner 2 leak test:** UHF tap on Tuner 2, capture Hi-Z; comb 32,000 → 31,250 → 32,000 Hz (`sdpout.py`): do the lines
+   at 96 / 160 kHz follow to 93.75 / 156.25 kHz? Three captures per state. If they do: Tuner 2 unplugged for LF, or accept
+   and notch. **See the caution below.**
+5. **Switching test** (`rsp_switch.py --out /tmp/survey-lf`): 1.4 s on MadHat; confirm here.
+6. **The USB ladder's line scale on this host** (k × 8 kHz × (1 + e)): measure e.
+7. **Each receiver with its whip:** the comb's level on J1 / J2 / J3 with the REAL whip on; J1's pad at night, peak < 0.4.
+8. **The quiet tune for coarse time:** PPS slot test at a few tunes in 30–75 MHz (≤ 60 MHz on J3); pick by measurement.
+9. **All three receivers together:** one full cycle; `EXT5V` and throttling read (`usb_max_current_enable=1` is set);
+   bytes written per cycle; the card's write rate.
+10. **Signal looks, each for presence only:** MSF 60, DCF77 77.5, eLoran 100, Allouis 162, GQD 19.6 kHz; DAB blocks;
+    DVB-T multiplexes (whip horizontal against vertical, once); FM and RDS (the TEF radio as the check, indoors).
+
+THEN the roof: repeat 0, 1 and 7 (levels change with the site), and start the schedule.
+
+**The hardware's condition for each step** (not a second list):
 
 | Survey's step | what it is | the hardware's condition for it |
 |---|---|---|
@@ -17,11 +43,11 @@ preconditions and cautions for those steps, not a second list:
 | 2 | the 10 kΩ → 32 kΩ step on the rod | 47 kΩ ∥ 100 kΩ; expect about −10 dB; redo it, and the polarity calibration, whenever the rod changes |
 | 3 | rod choice | the longest rod with no resonance in 30–200 kHz; the flatter one wins for timing |
 | 4 | the Tuner 2 → Hi-Z leak test, comb moved 32,000 → 31,250 → 32,000 Hz | **see the caution below** |
-| 5, 6 | switching; the USB ladder's scale | open every receiver by serial |
+| 5, 6 | switching; the USB ladder's scale | Tuner 1's socket on its 50 Ω load, Tuner 2 on J3; open every receiver by serial |
 | 7 | each line's comb level with its real whip; J1's pad at night | prove the comb and PPS from the RF per line first; J2 and J3 carry the as-built taps (too strong: the resistor change is a London step); J1's two level states (±1 dB) |
 | 8 | the quiet tune for coarse time, 30–75 MHz, slot test | at or below 60 MHz on J3 (the EXTINT wire costs 2.6 dB at 75 MHz) |
 | 9 | all three together | read `EXT5V` and `get_throttled`, and `dmesg` for "over-current"; bench reference on an 802.3at port, worst case: min 4.888 V, `0x0`, none. Then PoE against the bench 5 V supply for the floor (4 dB higher on PoE on 12-05) |
-| 10 | presence looks | — |
+| 10 | presence looks | nothing beyond step 7's |
 
 **CAUTION for step 4 (the lead): the comb's frequency is changed by hand while `bbg-watermark.service` owns the pins.**
 The supervisor will not undo it (it arms only at first lock and after a step), but: take LonSky's `comb` lock; use
