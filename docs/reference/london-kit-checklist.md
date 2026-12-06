@@ -144,6 +144,39 @@ relief before the roof.
 | ☐ | SMA cables and adapters to spare | |
 | ☐ | tinySA Ultra with a 30 dB pad and a DC block | the quickest proof on site that a comb comes out |
 
+**TimeHat's state for the trip (2026-12-06; Bob: PePPAR-Fix's work there is mothballed, and the BBGresearch hive
+supervises the host for at least this trip).** Kernel 6.18.50+rpt-rpi-2712 (booted 12:05:32Z by PePPAR-Fix on Bob's word;
+clean). `ptp4l@eth1` stopped (PePPAR-Fix) and DISABLED 12:18:39Z (Hardy); the peppar-supervisor line in user bob's
+crontab COMMENTED OUT 12:20Z (it relaunches their engine, which takes ptp0 and the pins); `phc-pps-out.service` left
+disabled. Pins armed 12:18:54Z with `sdpout.py` under the host's comb lock, replacing PePPAR-Fix's hand arming: **SDP0
+(SMA1 / J4) = 1 Hz PPS, SDP3 = 32,000 Hz comb**, SDP1 and SDP2 unused; the i226's PHC free-running at a frequency offset
+of exactly 0 ppb, disciplined by nothing, not stepped. `usb_max_current_enable=1` already set. `~/bbg/prod` at main.
+**Driver state only: nothing is proven from the RF yet**, and `sdpout.py`'s alignment rules (which edge the START field
+names) were learned on the i210 and are untested on this i226. Not touched: `~/peppar-fix`, `~/igc-wedge-data`, the igc
+module and its parameters, the 6.12.75 fallback kernel. The host carries a note of all this, with the undo list:
+`~/BBG-REHEARSAL-20261206-README.txt`.
+
+**NOTHING ARMS TIMEHAT'S PINS AT BOOT (Bob accepts a manual restart).** The tell: no comb on the dongle after a power
+cut, and the pins read `0 0`. To re-arm, from `~/bbg/prod/tools` on TimeHat, in this order:
+
+```
+systemctl is-active ptp4l@eth1                                    # must say: inactive
+sudo python3 sdpout.py /dev/ptp0 perout --pin 0 --chan 0 --freq 1
+sudo python3 sdpout.py /dev/ptp0 perout --pin 3 --chan 1 --freq 32000
+cat /sys/class/ptp/ptp0/pins/*                                    # expect 2 0 / 0 0 / 0 0 / 2 1
+```
+
+then PROVE the comb and the PPS from the RF on a dongle (the fold for the comb; the slot test for the PPS at a quiet
+tune from 30 MHz up). The pin table is not proof.
+
+**Updates on TimeHat (Bob allows them; PePPAR-Fix's caution):** an update may stage a kernel that takes effect only at
+the next boot, and the card's driver there is a patched igc built by DKMS. After ANY update that touches `linux-image`,
+BEFORE the next reboot: `uname -r`, `ls /lib/modules`, and `dkms status | grep igc` must show a build for the new
+version; otherwise a power cycle brings up a kernel with no `ptp0`. No upgrade is to be run before the rehearsal.
+
+**To give the host back to PePPAR-Fix:** `sudo systemctl enable --now ptp4l@eth1`; uncomment the peppar-supervisor line
+in user bob's crontab (backup: `~/crontab.bak-20261206-bbg`); `phc-pps-out.service` stays disabled.
+
 **The plan for TimeHat's watermark (Bob, 12-06): the ONE-LINE V1 board, one antenna, one splitter, two receivers.** *[D] for the board; UNTESTED for the source: everything measured on this board was driven by LonSky's i210, and TimeHat's card is an i226.*
 
 ```
