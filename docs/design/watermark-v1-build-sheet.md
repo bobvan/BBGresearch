@@ -560,3 +560,11 @@ VHF at working gains, the noise's spectrum (lines or broadband), or whether it i
   lead; the PoE splitter as far from the receivers and the rod as the box allows; the rod's output lead away from it.
 - J1 / BBG4 was in its HIGH level state this epoch (−50.9 dBFS) while J2 and J3 at low gain sat where they have in
   every epoch: consistent with the two-state effect being J1 / BBG4's; no new information beyond that.
+
+## Two clock-only power cycles with the CR2032 fitted — 2026-12-06 00:00–00:15Z
+
+Bob asked for time checks only (no radio reads). Detail in `docs/reference/host-commissioning.md` §5b. Second cycle, off
+about 6 min: boot 00:12:37Z, wall clock right from the RTC (ntpsec's step 0.161 s), "PHC stepped to TAI: was −0.160 s"
+at 00:14:14Z, "ESTABLISHED (after a STEP; NEW COMB EPOCH)" at **00:14:47Z**: **2 min 10 s from power-on to armed** (the
+lead's read-back). PPS proven by TIM-TM2 at 00:15:09–33Z: 24 marks in 24 s, 500.0 ms pulses, rising edge +7.4 ns mean,
+5.3 ns sd (the lead). **The comb after these two cycles is NOT proven from the RF**: it is the first on-site check.

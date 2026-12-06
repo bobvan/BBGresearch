@@ -4,6 +4,21 @@
 `watermark-v1-passive-board.md` (revision 3), `lf-receiver-buy-not-build.md` (London kit), Survey's frequency plan, the
 lead's two-day plan. Items marked **?** are not decided or not known to me: fill them in or strike them.*
 
+## 0. On site, FIRST, before anything is trusted
+
+1. **Prove the comb and the PPS from the RF on each line** (J1, J2, J3) with its receiver and its antenna on a tee, and
+   the PPS by TIM-TM2. The pin table and the supervisor's log are not proof. *(The comb was last RF-proven at 23:55Z
+   12-05, on PoE; after the two later power cycles only the PPS was proven, by TIM-TM2 at 00:15Z 12-06: +7.4 ns mean,
+   5.3 ns sd.)*
+2. `dmesg | grep -i "link lost"` is empty, and `lspci -vv` shows the card `Mem+ BusMaster+`.
+3. The floor on PoE against the floor on the bench 5 V supply, per line, antennas on (12-05: 4 to 8 dB higher on PoE at
+   the sensitive settings).
+4. Then the open items carried from the bench: the J2 / J3 resistor change; J1's pad set at night; J1's two level
+   states (swap the dongles on J1; wiggle its connectors); the rod's 32 kΩ step; the Tuner 2 → Hi-Z leak test.
+
+**Before the roof box is closed (Bob, the lead):** reseat the PCIe ribbon and look at both latches; ONE boot; the kernel
+log checked for "link lost"; strain relief on the card and ribbon.
+
 ## 1. The rooftop node (LonSky)
 
 | ✓ | item | note |
