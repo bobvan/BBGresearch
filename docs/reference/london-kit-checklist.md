@@ -26,6 +26,9 @@ INDOORS, receivers attached one at a time:
 5. **Switching test** (`rsp_switch.py --out /tmp/survey-lf`): 1.4 s on MadHat; confirm here.
 6. **The USB ladder's line scale on this host** (k × 8 kHz × (1 + e)): measure e.
 7. **Each receiver with its whip:** the comb's level on J1 / J2 / J3 with the REAL whip on; J1's pad at night, peak < 0.4.
+   **The read that decides the J2 / J3 resistor question (Caleb):** with the real whip on its tee, read the converter's
+   PEAK at the gain the stations need (J2: BBG1 in tuner mode; J3: the RSPduo). Under 0.4, and the PPS slot still present
+   at 30 MHz, means the taps stay as built; otherwise fit the larger resistors (J2: 4.7 kΩ / 2.2 kΩ; J3: 2.2 kΩ / 1 kΩ).
 8. **The quiet tune for coarse time:** PPS slot test at a few tunes in 30–75 MHz (≤ 60 MHz on J3); pick by measurement.
 9. **All three receivers together:** one full cycle; `EXT5V` and throttling read (`usb_max_current_enable=1` is set);
    bytes written per cycle; the card's write rate.
