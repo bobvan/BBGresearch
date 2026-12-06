@@ -601,4 +601,8 @@ rebooted 01:51:15Z. With EXT5V and the throttle flag logged every second, abort 
   are in flash and came back.
 - The wait for `NTPSynchronized` varied from 1 min 20 s to 6.5 min across the night's boots, with ntpsec already
   holding peers within a few ms: the boot-to-armed time is set by that wait, not by the card or the servo.
-- New comb epoch 01:58:25Z. **The comb is not RF-proven since that reboot.**
+- New comb epoch 01:58:25Z. ~~The comb is not RF-proven since that reboot.~~ **RF-proven (Caleb, 02:03:52Z, J1 / BBG4,
+  16 dB pad, `direct=2`, 1.0 MHz, no tee, on PoE with the flag set):** comb 23 lines at −50.8 dBFS, 59.5 dB over the
+  floor; PPS slot +17.7 dB (next +0.6); rms 0.0172.
+- **The raised floor on PoE REPRODUCES:** −110.3 dBFS per bin in that read, against −110.7 at 23:54Z on PoE and −114.4
+  to −115.1 on the bench supply: the same 4 dB, across a reboot and two hours.

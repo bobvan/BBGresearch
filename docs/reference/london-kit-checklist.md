@@ -7,9 +7,8 @@ lead's two-day plan. Items marked **?** are not decided or not known to me: fill
 ## 0. On site, FIRST, before anything is trusted
 
 1. **Prove the comb and the PPS from the RF on each line** (J1, J2, J3) with its receiver and its antenna on a tee, and
-   the PPS by TIM-TM2. The pin table and the supervisor's log are not proof. *(The comb was last RF-proven at 23:55Z
-   12-05, on PoE; after the two later power cycles only the PPS was proven, by TIM-TM2 at 00:15Z 12-06: +7.4 ns mean,
-   5.3 ns sd.)*
+   the PPS by TIM-TM2. The pin table and the supervisor's log are not proof. *(Last proven on the bench: the comb and PPS on J1 / BBG4 at 02:03:52Z 12-06, on PoE, after the
+   last reboot; all three lines at 23:55Z 12-05.)*
 2. `dmesg | grep -i "link lost"` is empty, and `lspci -vv` shows the card `Mem+ BusMaster+`.
 3. The floor on PoE against the floor on the bench 5 V supply, per line, antennas on (12-05: 4 to 8 dB higher on PoE at
    the sensitive settings).
