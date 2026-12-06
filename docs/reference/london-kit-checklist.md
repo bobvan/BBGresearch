@@ -12,7 +12,9 @@ lead's two-day plan. Items marked **?** are not decided or not known to me: fill
 2. `dmesg | grep -i "link lost"` is empty, and `lspci -vv` shows the card `Mem+ BusMaster+`.
 3. The floor on PoE against the floor on the bench 5 V supply, per line, antennas on (12-05: 4 to 8 dB higher on PoE at
    the sensitive settings).
-4. Then the open items carried from the bench: the J2 / J3 resistor change; J1's pad set at night; J1's two level
+4. **Before the box is closed:** read `vcgencmd pmic_read_adc EXT5V_V` and `vcgencmd get_throttled` with ALL radios
+   streaming, on the London injector and cable (bench, worst case, 802.3at port: min 4.888 V, `0x0`, no over-current line).
+5. Then the open items carried from the bench: the J2 / J3 resistor change; J1's pad set at night; J1's two level
    states (swap the dongles on J1; wiggle its connectors); the rod's 32 kΩ step; the Tuner 2 → Hi-Z leak test.
 
 **Before the roof box is closed (Bob, the lead):** reseat the PCIe ribbon and look at both latches; ONE boot; the kernel
@@ -23,7 +25,7 @@ log checked for "link lost"; strain relief on the card and ribbon.
 | ✓ | item | note |
 |---|---|---|
 | ☐ | LonSky (Pi 5) with the London i210 card fitted | SDP0 PPS out, SDP3 comb out, SDP1+SDP2 bridged = GNSS PPS in; `/etc/bbg/sdp-no-output` in place |
-| ☐ | its travel power supply (5 V 5 A) and PoE parts: **the PoE source and the splitter must be 802.3at (25 W) or better** | `usb_max_current_enable=1` is set in config.txt (12-06): on PoE the Pi otherwise holds USB to 600 mA and a heavy radio load power-cycles every USB device. On an 802.3af (15 W) source that flag risks a rail sag: check the London source's class first |
+| ☐ | its travel power supply (5 V 5 A) and PoE parts: **the PoE source and the splitter must be 802.3at (25 W) or better** | `usb_max_current_enable=1` is set in config.txt (12-06): on PoE the Pi otherwise holds USB to 600 mA and a heavy radio load power-cycles every USB device. On an 802.3af (15 W) source that flag risks a rail sag. **London's injector: Bob has ordered one that supports 802.3at** (12-06), the class the flag was tested on. Still to check on site: the injector's model and rated output once in hand, and the roof Ethernet run's length (a long run's loss comes out of the same 25 W) |
 | ☐ | SD card as commissioned, and a cloned spare | |
 | ☑ | **CR2032 on J5** | FITTED 12-05 (3.36 V; clock right to 0.16 s after 6 min off). Charging stays DISABLED (no `rtc_bbat_vchg`); do not "fix" this |
 | ☐ | GNSS receiver (the F9P), its antenna and cable | PPS to SDP1+SDP2: **measure its pulse width there before configuring**; SDP0 to its EXTINT from the pin side |
