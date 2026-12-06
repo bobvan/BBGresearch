@@ -630,7 +630,7 @@ A winding spread along the whole rod gets somewhat less than these.
 
 **Three things that qualify the gain:**
 
-1. **The receiver's input loads the winding.** The RSPduo's Hi-Z input is about 1 kΩ [A, not checked], and the winding's
+1. **The receiver's input loads the winding.** The RSPduo's Hi-Z input is about 1 kΩ [A: Survey's and my recollection of the vendor's specification, "1 kΩ balanced"; not checked against a cached datasheet], and the winding's
    inductance rises with the same effective permeability as its signal. Where the winding's reactance exceeds the load,
    the output stops growing with rod length (the signal and the inductance cancel); a longer rod then mostly extends the
    flat response downward in frequency. How much of the 16 dB survives depends on the windings' inductance, which is not
@@ -638,7 +638,8 @@ A winding spread along the whole rod gets somewhat less than these.
 2. **Self-resonance.** More inductance on the same winding lowers the frequency at which it resonates with its own
    capacitance and the lead's (roughly 100 pF per metre of MMCX lead [A]). A resonance inside 60–162 kHz peaks the
    response there, rolls it off above, and makes the delay through the rod change steeply near it, which matters for
-   timing. The longest rod is the most at risk. Keep the lead short.
+   timing. The longest rod is the most at risk. Keep the lead short. We have met this already: rod A at FoB0 shows a tuning hump at 58–65 kHz (12-02), on the
+   rod the WWVB timing used.
 3. **Outside noise grows with the signal.** Atmospheric noise and nearby magnetic interference rise by the same factor,
    so a longer rod buys nothing against them.
 
@@ -651,7 +652,12 @@ resistor step on the rod chosen; and it needs more clearance from metal.
 
 **Choose on site, about ten minutes:** each rod in the same place, on the same axis, on the same short lead: read MSF's
 level, the floor, and the USB lines at 96 and 104 kHz; look across 30–200 kHz for a resonance peak. **Take the longest
-rod with no resonance in the band** (start with the 20 cm; the 15 cm is the likely fallback). Record which rod.
+rod with no resonance in the band** (start with the 20 cm; the 15 cm is the likely fallback). The sweep is ALSO the test
+for a fitted resonating capacitor (the listing's "Frequency support: 100KHz" may mean one, or only a recommended band): a
+sharp peak, with a Q well above an untuned winding's. **Between two rods with similar signal, the FLATTER one wins over
+the louder one for timing** (Survey): use the PPS edge's width, or the delay at 60 kHz, as the tie-breaker. **Record which
+rod, and redo BOTH calibrations whenever the rod is changed:** the 10 dB resistor step, and the PPS polarity that marks
+the on-time edge (it is per rod and per winding sense); the rod's delay near any resonance enters every LF time.
 
 **Placement near metal [D, standard behaviour; one FoB0 data point]:** any conducting metal pushes the field away
 (a rod pointing at a large sheet loses most of its signal; one lying parallel to it can still work); steel also draws
