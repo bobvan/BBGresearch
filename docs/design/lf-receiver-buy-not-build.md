@@ -610,3 +610,55 @@ time stations; two need not be combined.
   barely couple; put the two-turn PPS windings of both rods **in series** so one feed resistor sets the same current in
   both, and record which rod was selected (their couplings differ). The RSPduo cannot take both at once: its Hi-Z input
   is on one tuner, and in dual-tuner mode through Soapy the Hi-Z input does not reach the capture (Survey).
+
+*Added 2026-12-06, choosing among the London rods by LENGTH (Hardy, for Bob; all [D] or [A], nothing here is measured):*
+the rods waiting in London are 20 mm in diameter, 5, 10, 15 or 20 cm long, all with the same winding (one 0.1 mm wire),
+MMCX output.
+
+**What length does.** A rod concentrates the field through its winding by an effective permeability set almost entirely
+by its length-to-diameter ratio, not by the ferrite grade (prolate-ellipsoid demagnetizing factor; winding near the
+middle; the same figures to 10 % for a material permeability of 400 or 2000):
+
+| length | length / diameter | effective permeability | open-circuit signal against the 5 cm rod |
+|---|---|---|---|
+| 5 cm | 2.5 | about 7 | 0 dB |
+| 10 cm | 5 | about 17 | +7.5 dB |
+| 15 cm | 7.5 | about 30 | +12 dB |
+| 20 cm | 10 | about 45 | +16 dB |
+
+A winding spread along the whole rod gets somewhat less than these.
+
+**Three things that qualify the gain:**
+
+1. **The receiver's input loads the winding.** The RSPduo's Hi-Z input is about 1 kΩ [A, not checked], and the winding's
+   inductance rises with the same effective permeability as its signal. Where the winding's reactance exceeds the load,
+   the output stops growing with rod length (the signal and the inductance cancel); a longer rod then mostly extends the
+   flat response downward in frequency. How much of the 16 dB survives depends on the windings' inductance, which is not
+   known.
+2. **Self-resonance.** More inductance on the same winding lowers the frequency at which it resonates with its own
+   capacitance and the lead's (roughly 100 pF per metre of MMCX lead [A]). A resonance inside 60–162 kHz peaks the
+   response there, rolls it off above, and makes the delay through the rod change steeply near it, which matters for
+   timing. The longest rod is the most at risk. Keep the lead short.
+3. **Outside noise grows with the signal.** Atmospheric noise and nearby magnetic interference rise by the same factor,
+   so a longer rod buys nothing against them.
+
+**Where length does pay:** against anything that does NOT come through the rod. The USB 8 kHz ladder (lines at 96 and
+104 kHz, inside the eLoran band) enters through the RSPduo, not the rod [M, 12-02], and conducted supply noise would be
+the same (the floor was 4 dB higher on PoE on 12-05). Every dB of rod signal is a dB against those.
+
+**Side effects of a longer rod:** the two-turn PPS coupling rises with it (the same ferrite), so repeat the 10 dB
+resistor step on the rod chosen; and it needs more clearance from metal.
+
+**Choose on site, about ten minutes:** each rod in the same place, on the same axis, on the same short lead: read MSF's
+level, the floor, and the USB lines at 96 and 104 kHz; look across 30–200 kHz for a resonance peak. **Take the longest
+rod with no resonance in the band** (start with the 20 cm; the 15 cm is the likely fallback). Record which rod.
+
+**Placement near metal [D, standard behaviour; one FoB0 data point]:** any conducting metal pushes the field away
+(a rod pointing at a large sheet loses most of its signal; one lying parallel to it can still work); steel also draws
+the field in and is lossy, so it is the worse neighbour; a closed metal loop (a window frame, a railing, the rim of a
+metal box) acts as a shorted turn and carries building noise to the rod, whatever the metal. An aluminium box a
+millimetre thick is a complete shield at these frequencies (skin depth about 0.3 mm at 60–100 kHz). So: a rod length
+clear of small metal parts and several of large ones; plastic mounting, no bolt or bracket along the rod; never inside a
+metal box. At FoB0 on 12-04, moving the rod away from a metal window frame changed NAA by less than 0.5 dB: one position,
+not a rule. On a roof the noisy things (the Pi, the PoE cable and splitter, USB leads) matter more than passive metal:
+keep the rod and its lead away from them, and judge each position by MSF's level over the floor.
