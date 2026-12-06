@@ -568,3 +568,37 @@ about 6 min: boot 00:12:37Z, wall clock right from the RTC (ntpsec's step 0.161 
 at 00:14:14Z, "ESTABLISHED (after a STEP; NEW COMB EPOCH)" at **00:14:47Z**: **2 min 10 s from power-on to armed** (the
 lead's read-back). PPS proven by TIM-TM2 at 00:15:09–33Z: 24 marks in 24 s, 500.0 ms pulses, rising edge +7.4 ns mean,
 5.3 ns sd (the lead). **The comb after these two cycles is NOT proven from the RF**: it is the first on-site check.
+
+## USB over-current on PoE, and the fix — 2026-12-06 01:35–02:03Z (the lead's tests; Hardy's confirmations)
+
+**The failure [M, the lead].** On PoE, a worst-case load (BBG1 and BBG4 BOTH in tuner mode at 2.4 MS/s and gain 49.6,
+then the RSPduo started at 8 MS/s, four cores busy) tripped the Pi's USB limit **4 times in 4** (01:35:49, 01:36:53,
+01:37:46, 01:38:29Z): the kernel logged "over-current change" on every root-hub port and **all four USB devices
+disconnected and re-enumerated**: both dongles, the RSPduo and the F9P, which lost power for about a second each time.
+EXT5V stayed 4.92–4.96 V and `throttled=0x0`: the rail was fine; the USB limit switch tripped. Cause: on PoE the Pi
+cannot learn that its supply is good for 5 A, so it holds USB to **600 mA** (`usb_max_current_enable=0`; with a 5 A PD
+supply it allows 1.6 A by itself). The supervisor rode through each event: 34 "no EXTTS event in 2 s" lines, **no LOST,
+no STEP, no re-establish**; the comb's epoch stood.
+
+**This qualifies milestone 1.** "All roof receivers streaming at once" passed three times (twice on the 5 V supply, once
+on PoE at 23:53Z) with **the roof plan's modes** (BBG1 tuner at gain 20, BBG4 in direct sampling, RSPduo 8 MS/s), and
+that pass stands for those modes. It was not a worst case: a second tuner at top gain was enough to trip the limit.
+
+**The fix [M, the lead; Bob's go: "make the change assuming the needed power is available"; the switch port is rated
+25 W].** `/boot/firmware/config.txt` gained **`usb_max_current_enable=1`** (backup `config.txt.bak-20261206-usbmax`),
+rebooted 01:51:15Z. With EXT5V and the throttle flag logged every second, abort armed at 4.75 V:
+
+| load | when (Z) | min EXT5V | throttled | over-current |
+|---|---|---|---|---|
+| the roof plan's modes | 01:57:40–01:59:43 | 4.919 V | 0x0 | none |
+| worst case (as above) | 02:00:26–02:02:29 | 4.888 V (idle 4.96) | 0x0 | **none**; all three radios alive; SoC 68 °C after two minutes on an open bench |
+
+- **The flag is right ONLY where the PoE source can supply it: 802.3at (25 W) or better at the source AND at the
+  splitter.** On an 802.3af (15 W) source the same flag moves the failure from "USB drops for a second" to the 5 V rail
+  sagging under the whole board. In London: check the source's class before trusting it; if it is 802.3af, remove the
+  flag or keep the load at the roof plan's modes.
+- An over-current event power-cycles the F9P: any setting held only in its RAM is lost. Its pulse and TIM-TM2 settings
+  are in flash and came back.
+- The wait for `NTPSynchronized` varied from 1 min 20 s to 6.5 min across the night's boots, with ntpsec already
+  holding peers within a few ms: the boot-to-armed time is set by that wait, not by the card or the servo.
+- New comb epoch 01:58:25Z. **The comb is not RF-proven since that reboot.**

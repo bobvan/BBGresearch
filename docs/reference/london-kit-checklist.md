@@ -24,7 +24,7 @@ log checked for "link lost"; strain relief on the card and ribbon.
 | ✓ | item | note |
 |---|---|---|
 | ☐ | LonSky (Pi 5) with the London i210 card fitted | SDP0 PPS out, SDP3 comb out, SDP1+SDP2 bridged = GNSS PPS in; `/etc/bbg/sdp-no-output` in place |
-| ☐ | its travel power supply (5 V 5 A) and PoE parts | read `vcgencmd get_throttled` with every radio streaming before leaving |
+| ☐ | its travel power supply (5 V 5 A) and PoE parts: **the PoE source and the splitter must be 802.3at (25 W) or better** | `usb_max_current_enable=1` is set in config.txt (12-06): on PoE the Pi otherwise holds USB to 600 mA and a heavy radio load power-cycles every USB device. On an 802.3af (15 W) source that flag risks a rail sag: check the London source's class first |
 | ☐ | SD card as commissioned, and a cloned spare | |
 | ☑ | **CR2032 on J5** | FITTED 12-05 (3.36 V; clock right to 0.16 s after 6 min off). Charging stays DISABLED (no `rtc_bbat_vchg`); do not "fix" this |
 | ☐ | GNSS receiver (the F9P), its antenna and cable | PPS to SDP1+SDP2: **measure its pulse width there before configuring**; SDP0 to its EXTINT from the pin side |
