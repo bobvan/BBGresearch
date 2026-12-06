@@ -6,19 +6,37 @@ lead's two-day plan. Items marked **?** are not decided or not known to me: fill
 
 ## 0. On site, FIRST, before anything is trusted
 
-1. **Prove the comb and the PPS from the RF on each line** (J1, J2, J3) with its receiver and its antenna on a tee, and
-   the PPS by TIM-TM2. The pin table and the supervisor's log are not proof. *(Last proven on the bench: the comb and PPS on J1 / BBG4 at 02:03:52Z 12-06, on PoE, after the
-   last reboot; all three lines at 23:55Z 12-05.)*
-2. `dmesg | grep -i "link lost"` is empty, and `lspci -vv` shows the card `Mem+ BusMaster+`.
-3. The floor on PoE against the floor on the bench 5 V supply, per line, antennas on (12-05: 4 to 8 dB higher on PoE at
-   the sensitive settings).
-4. **Before the box is closed:** read `vcgencmd pmic_read_adc EXT5V_V` and `vcgencmd get_throttled` with ALL radios
-   streaming, on the London injector and cable (bench, worst case, 802.3at port: min 4.888 V, `0x0`, no over-current line).
-5. Then the open items carried from the bench: the J2 / J3 resistor change; J1's pad set at night; J1's two level
-   states (swap the dongles on J1; wiggle its connectors); the rod's 32 kΩ step; the Tuner 2 → Hi-Z leak test.
+**ONE order on site: Survey's ten steps** (`NOTES/london-202612/first-day-on-site.md`, in her worktree; indoors first,
+receivers attached one at a time; then the roof, repeating steps 0, 1 and 7). This section is the hardware's
+preconditions and cautions for those steps, not a second list:
 
-**Before the roof box is closed (Bob, the lead):** reseat the PCIe ribbon and look at both latches; ONE boot; the kernel
-log checked for "link lost"; strain relief on the card and ribbon.
+| Survey's step | what it is | the hardware's condition for it |
+|---|---|---|
+| 0 | inventory, measured | `dmesg` has no "PCIe link lost"; `lspci -vv` shows the card `Mem+ BusMaster+`; `bbg-watermark` active with an ESTABLISHED line; the F9P's PPS arriving (no "no EXTTS event" lines); TIM-TM2 shows SDP0's 500 ms pulse |
+| 1 | RSPduo alone, Hi-Z, the rod: PPS pair present | the pair is 500 ms apart (LonSky's PPS), not 5 ms; the drive pair in its own cable, ends marked, never reversed |
+| 2 | the 10 kΩ → 32 kΩ step on the rod | 47 kΩ ∥ 100 kΩ; expect about −10 dB; redo it, and the polarity calibration, whenever the rod changes |
+| 3 | rod choice | the longest rod with no resonance in 30–200 kHz; the flatter one wins for timing |
+| 4 | the Tuner 2 → Hi-Z leak test, comb moved 32,000 → 31,250 → 32,000 Hz | **see the caution below** |
+| 5, 6 | switching; the USB ladder's scale | open every receiver by serial |
+| 7 | each line's comb level with its real whip; J1's pad at night | prove the comb and PPS from the RF per line first; J2 and J3 carry the as-built taps (too strong: the resistor change is a London step); J1's two level states (±1 dB) |
+| 8 | the quiet tune for coarse time, 30–75 MHz, slot test | at or below 60 MHz on J3 (the EXTINT wire costs 2.6 dB at 75 MHz) |
+| 9 | all three together | read `EXT5V` and `get_throttled`, and `dmesg` for "over-current"; bench reference on an 802.3at port, worst case: min 4.888 V, `0x0`, none. Then PoE against the bench 5 V supply for the floor (4 dB higher on PoE on 12-05) |
+| 10 | presence looks | — |
+
+**CAUTION for step 4 (the lead): the comb's frequency is changed by hand while `bbg-watermark.service` owns the pins.**
+The supervisor will not undo it (it arms only at first lock and after a step), but: take LonSky's `comb` lock; use
+`sdpout.py` on pin 3, channel 1 (the guard refuses pins 1 and 2); send a change notice with each new epoch; **restore
+32,000 Hz and prove it from the RF afterwards**; and know that **if the supervisor or its servo restarts with a step
+mid-test, it silently puts 32,000 Hz back**, so read the unit's journal for an ESTABLISHED line before believing which
+frequency a capture was taken at.
+
+*Last proven on the bench:* the comb and PPS on J1 / BBG4 at 02:03:52Z 12-06, on PoE; all three lines at 23:55Z 12-05.
+In the roof enclosure (03:37Z 12-06, no receivers attached): card on the bus, F9P locked indoors, PPS in and out
+proven by the servo and TIM-TM2 (+14 ns, 4.5 ns sd), pins established; no RF.
+
+**Before the roof box is closed (Bob, the lead):** the PCIe ribbon reseated, both latches looked at; the F9P's PPS wire
+and the EXTINT wire SECURED (the PPS wire needed reseating in the box on 12-06 before any edge arrived); ONE boot; the
+kernel log checked for "link lost"; strain relief on the card and ribbon.
 
 ## 1. The rooftop node (LonSky)
 
