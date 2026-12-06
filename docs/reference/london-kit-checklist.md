@@ -144,7 +144,7 @@ relief before the roof.
 | ☐ | SMA cables and adapters to spare | |
 | ☐ | tinySA Ultra with a 30 dB pad and a DC block | the quickest proof on site that a comb comes out |
 
-**The plan for TimeHat's watermark (Bob, 12-06): the ONE-LINE V1 board, one antenna, one splitter, two receivers.**
+**The plan for TimeHat's watermark (Bob, 12-06): the ONE-LINE V1 board, one antenna, one splitter, two receivers.** *[D] for the board; UNTESTED for the source: everything measured on this board was driven by LonSky's i210, and TimeHat's card is an i226.*
 
 ```
  i226 PPS pin ──┐                         antenna (whip)
@@ -155,8 +155,10 @@ relief before the roof.
 
 - The tee's node still sees the antenna in parallel with one 50 Ω input (the splitter's), so the tap levels are as
   designed. The splitter then divides the stations and the watermark TOGETHER, so their ratio at each receiver is that
-  of a single line. This arrangement is the one measured at FoB0 on 12-04/05: the one-line board through a resistive
-  two-way and a Wilkinson (about 10 dB) to two receivers gave the comb 41–47 dB over the folded floor at 611 MHz.
+  of a single line. This arrangement is the one measured at FoB0 on 12-04: the one-line board through a resistive
+  two-way and a Wilkinson (about 10 dB) to two receivers gave the comb **40 to 43 dB** over the folded floor at 611 MHz
+  (41.5 dB on the R2 and 40.3 dB on the RSPduo at 18:43Z; 42.7 dB on the R2 at 20:25Z). *Corrected 12-06 (Caleb): this
+  first said "41–47 dB"; the 47 was J2 of the three-line board.*
 - **Resistive or Wilkinson [D]:** a **resistive** two-way (6 dB to each receiver, only 6 dB between them) is flat from
   VHF to UHF: use it if either receiver works below about 300 MHz. Our **Wilkinson** loses 3.5 dB and isolates the
   receivers by 25.6 dB at 519 MHz but only 5.7 dB at 100 MHz (CLAUDE.md): use it only if both receivers are at UHF.
@@ -166,8 +168,21 @@ relief before the roof.
   tap pairs (four more parts, which can be built dead-bug on a second edge SMA with the iron in the kit).
 - **No MF from this board:** its taps are high-passed at about 10 MHz. Its values are the same as J2's and J3's, so the
   same on-site read applies (kit list step 7: the converter's peak at the gain the stations need).
-- **Record which capacitors are on the one-line board:** a first 15 pF on its comb tap passed nothing on 12-04 and a
-  second was bridged across it; if the first was not removed the fitted value is unknown (15 or 30 pF).
+- **The one-line board's values are KNOWN** (*corrected 12-06, Caleb; this first said "15 or 30 pF, unknown"*): comb
+  tap 1 kΩ + ONE 15 pF (Bob, 12-04 about 20:40Z: "One 15 pF removed, joints re-flowed, comb jumper out"), **measured
+  corner 9 ± 1 MHz**; PPS tap 560 Ω + 33 pF
+  (`docs/measurements/2026-12-04-v1-one-line-board-vhf-uhf-values-and-comb-corner.md`, section 3).
+- **Its last known state is a FAULT; fix and check it before trusting it on TimeHat (Caleb).** At 20:47Z 12-04, after
+  its comb jumper was pulled, the comb read 3.3 to 4.0 dB low in every band (resistive, not located); at 02:43Z 12-05
+  it read 42.7 / 36.9 / 36.8 dB at 30.5 / 91 / 611 MHz against 43.8 / 38.9 / 42.7 at its best: 2 dB low at 91 MHz and
+  6 dB low at 611 MHz. It still carries its two bypass JUMPER headers, where its contact faults lived: **both jumpers
+  OUT**. So: re-flow the comb tap's joints and the header, then one read through it at 91 and 611 MHz against the "best"
+  figures.
+- **TimeHat's source is an i226, not the i210 everything here was measured with.** Its pins' drive, its edge tick and
+  which pins are free are not in our record for this purpose; its SDPs have been NONE since 11-28; the host is
+  PePPAR-Fix's (hands off their tree; who arms the pins there is the lead's to settle). **The first step on TimeHat is
+  RULE 1: arm, then prove the comb and the PPS from the RF, and read the sideband spacing before assuming the i210's
+  8 ns structure.**
 
 **What this week taught that applies to a watermark built on site:**
 
