@@ -144,6 +144,31 @@ relief before the roof.
 | ☐ | SMA cables and adapters to spare | |
 | ☐ | tinySA Ultra with a 30 dB pad and a DC block | the quickest proof on site that a comb comes out |
 
+**The plan for TimeHat's watermark (Bob, 12-06): the ONE-LINE V1 board, one antenna, one splitter, two receivers.**
+
+```
+ i226 PPS pin ──┐                         antenna (whip)
+ i226 comb pin ─┴─ one-line V1 board ──(branch)──[ tee ]── splitter ──┬── receiver 1
+                   (comb 1 kΩ + 15 pF,                                └── receiver 2
+                    PPS 560 Ω + 33 pF)
+```
+
+- The tee's node still sees the antenna in parallel with one 50 Ω input (the splitter's), so the tap levels are as
+  designed. The splitter then divides the stations and the watermark TOGETHER, so their ratio at each receiver is that
+  of a single line. This arrangement is the one measured at FoB0 on 12-04/05: the one-line board through a resistive
+  two-way and a Wilkinson (about 10 dB) to two receivers gave the comb 41–47 dB over the folded floor at 611 MHz.
+- **Resistive or Wilkinson [D]:** a **resistive** two-way (6 dB to each receiver, only 6 dB between them) is flat from
+  VHF to UHF: use it if either receiver works below about 300 MHz. Our **Wilkinson** loses 3.5 dB and isolates the
+  receivers by 25.6 dB at 519 MHz but only 5.7 dB at 100 MHz (CLAUDE.md): use it only if both receivers are at UHF.
+  Either way two dongles on one splitter see each other's leakage; a spur common to both is the tell.
+- **Not two antennas from one board through a splitter on the BRANCH side:** a splitter port is 50 Ω, so hanging one on
+  each tee's branch loads each antenna line by about 3.5 dB and couples the two antennas together. Two antennas need two
+  tap pairs (four more parts, which can be built dead-bug on a second edge SMA with the iron in the kit).
+- **No MF from this board:** its taps are high-passed at about 10 MHz. Its values are the same as J2's and J3's, so the
+  same on-site read applies (kit list step 7: the converter's peak at the gain the stations need).
+- **Record which capacitors are on the one-line board:** a first 15 pF on its comb tap passed nothing on 12-04 and a
+  second was bridged across it; if the first was not removed the fitted value is unknown (15 or 30 pF).
+
 **What this week taught that applies to a watermark built on site:**
 
 1. **Keep the pins within their rating: never a bare 50 Ω load or pad on a pin.** An i210 pin into 50 Ω ran at about
