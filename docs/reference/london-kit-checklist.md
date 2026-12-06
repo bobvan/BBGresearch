@@ -11,7 +11,7 @@ lead's two-day plan. Items marked **?** are not decided or not known to me: fill
 | ☐ | LonSky (Pi 5) with the London i210 card fitted | SDP0 PPS out, SDP3 comb out, SDP1+SDP2 bridged = GNSS PPS in; `/etc/bbg/sdp-no-output` in place |
 | ☐ | its travel power supply (5 V 5 A) and PoE parts | read `vcgencmd get_throttled` with every radio streaming before leaving |
 | ☐ | SD card as commissioned, and a cloned spare | |
-| ☐ | **CR2032 on J5** | charging stays DISABLED (no `rtc_bbat_vchg`); do not "fix" this |
+| ☑ | **CR2032 on J5** | FITTED 12-05 (3.36 V; clock right to 0.16 s after 6 min off). Charging stays DISABLED (no `rtc_bbat_vchg`); do not "fix" this |
 | ☐ | GNSS receiver (the F9P), its antenna and cable | PPS to SDP1+SDP2: **measure its pulse width there before configuring**; SDP0 to its EXTINT from the pin side |
 | ☐ | RJ-45 lightning arrestor and an earth lead | needs a real, bonded earth at the roof: check on arrival |
 | ☐ | weatherproof enclosure, glands, mounting | plastic: no ground plane, hence dipoles |
@@ -106,7 +106,7 @@ relief before the roof.
 | ☐ | second RSPduo, 1905005D32 (MadHat's) | BACKUP; 24051EF434 is the primary, on LonSky |
 | ☐ | rod A with its PPS pair (from FoB0) | BACKUP LF antenna; its FoB0 orientation mark is void once moved: orient on a known station (MSF 60 kHz, DCF77) |
 | ☐ | clkPoC3 as a spare Pi | a Compute Module 4 class board, 905 MB RAM, USB 2 only |
-| ☐ | tinySA Ultra | **?** unplugged 12-05: travelling or staying? It is the quickest comb check for TimeHat |
+| ☐ | tinySA Ultra | TRAVELS (Bob, 12-05): the quickest comb check for TimeHat |
 | ☐ | the bench 5 V 5 A supply | for the first-night PoE-against-5 V floor comparison (12-05: the floor rose 4 to 8 dB on PoE at the sensitive settings) |
 | ☐ | ferrite clamps, a handful | PoE cable at the box; each receiver's USB lead; antenna feeds |
 

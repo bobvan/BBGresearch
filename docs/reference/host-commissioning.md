@@ -402,6 +402,21 @@ handshake [M, the lead and Hardy, 2026-12-03]. So, whenever timesyncd is removed
 | more NTS servers than `minsane` needs | `server … nts iburst` lines from several operators | `ntpq -pn` | at least three marked `*` or `+` within minutes of boot |
 | an RTC cell (optional) | on J5. A **primary** CR2032 needs **no** `dtparam=rtc_bbat_vchg` (the Pi 5 does not charge unless that is set); set it **only** for the rechargeable cell. Never trickle-charge a primary lithium cell | `grep -i bbat /boot/firmware/config.txt` | nothing, for a CR2032 |
 
+**5b, added 2026-12-06 (Hardy, MEASURED on LonSky): with an RTC cell fitted, the stock `fake-hwclock load` UNDOES it.**
+The kernel sets the clock from the RTC at about 1.5 s of boot; `fake-hwclock load` (no argument) then ALWAYS sets the
+saved, older time. First power cycle with the CR2032 in: RTC set 00:00:08, fake-hwclock put it back 42 s, ntpsec stepped
++46.4 s. Fix: a drop-in, `/etc/systemd/system/fake-hwclock-load.service.d/10-rtc-first.conf`, replacing ExecStart with a
+shell line that restores the saved time **only when the system clock is behind it** (i.e. the RTC lost its time) and
+never moves the clock backwards. Second power cycle, off about 6 min: RTC set 00:12:38, "clock (RTC) is ahead of the
+saved time; left alone", LonSky within 0.03 s of another host at first contact, and **ntpsec's step was 0.161 s**. The
+"restore" branch was checked as logic only, not exercised with a dead RTC. Cell: CR2032, 3.36 V read back,
+`charging_voltage` 0 (charging disabled, as it must be for a primary cell).
+
+| item | VERIFY after a power cycle | expected |
+|---|---|---|
+| RTC first | `dmesg \| grep rpi-rtc`; `journalctl -b \| grep fake-hwclock:` | "setting system clock to <the right time>"; "left alone" |
+| the step | `journalctl -b -u ntpsec \| grep stepped` | under a second (0.161 s on LonSky), not the off time |
+
 ## 6 · Before the first real run on the host — the fire test
 
 Run, on the host, in this order, and keep the output with the host's record:
