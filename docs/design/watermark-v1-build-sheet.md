@@ -593,6 +593,14 @@ rebooted 01:51:15Z. With EXT5V and the throttle flag logged every second, abort 
 | the roof plan's modes | 01:57:40–01:59:43 | 4.919 V | 0x0 | none |
 | worst case (as above) | 02:00:26–02:02:29 | 4.888 V (idle 4.96) | 0x0 | **none**; all three radios alive; SoC 68 °C after two minutes on an open bench |
 
+- **Power drawn at the switch port during those two phases [M, ops/unifi's port telemetry, relayed by the lead; raw
+  series kept on gt as poe_mon.csv]:** the port negotiated Class 4 (802.3at), 53.4 V, no port event. Draw AT THE PORT
+  (so including the splitter's and the cable's loss): **idle about 6.2 W** (5.1 W a few minutes after the test); **the
+  roof plan's modes about 8.6–8.8 W**; **worst case 14.5–14.6 W**. Conditions: the controller's telemetry is stepped and
+  lags the load by 1.5–2 min, and each phase lasted only 2 min, so the phases were assigned by de-lagging, not by
+  timestamp, and the worst case may not have settled: **treat 14.6 W as "at least"**. Margin [D]: an 802.3at source
+  guarantees 25.5 W at the device, so the worst case uses under 60 % of it; an 802.3af source guarantees 12.95 W: the
+  roof plan's modes fit, the worst case does NOT. That is the number behind "802.3at or better".
 - **The flag is right ONLY where the PoE source can supply it: 802.3at (25 W) or better at the source AND at the
   splitter.** On an 802.3af (15 W) source the same flag moves the failure from "USB drops for a second" to the 5 V rail
   sagging under the whole board. In London: check the source's class before trusting it; if it is 802.3af, remove the
