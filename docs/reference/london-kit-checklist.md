@@ -6,6 +6,28 @@ lead's two-day plan. Items marked **?** are not decided or not known to me: fill
 
 ## 0. On site, FIRST, before anything is trusted
 
+**OPEN FAULT on LonSky, 2026-12-07 (found in London; NOT fixed when Bob left the site):** nothing on LonSky is timed.
+
+- **SDP0's PPS does not reach the board's PPS bus.** With SDP0 armed (1 kHz, and 1 Hz) Bob's DC meter read the comb bus
+  at 1.63 V (right) and the **PPS bus at a steady 2.55 V**, where a driven bus averages 1.65 V and, at 1 Hz, swings
+  between about 0 and 3.3 V each half second. Read [D]: the pin is not driving the bus: an open, or nearly open, between
+  SDP0's header pin and the PPS terminal; not located (card joint, wire, or board). The other reading, an output fighting
+  an output (the two F9P wires swapped at the receiver), is not excluded.
+- **The F9P's PPS does not reach SDP1+SDP2** (the supervisor logs "no EXTTS event"): the wire that already needed
+  reseating in the box on 12-06, or no pulse from the receiver indoors.
+- So the PHC is undisciplined, the supervisor has not established the pins, and any armed output is free-running.
+
+**The fix, next visit, about 20 minutes, in this order:**
+
+1. Power OFF. Ohm-check SDP0's header pin to the board's PPS terminal (under 1 Ω), and the F9P's PPS pin to the bridged
+   SDP1+SDP2 joint. Re-make whichever is open. Check the two F9P wires are not swapped at the receiver: its PPS OUT goes to
+   SDP1+SDP2; its EXTINT comes FROM the board's PPS terminal.
+2. Secure both wires and the card's reworked joints (a tie, or a dab of glue).
+3. Power on. Then: `sdpin.py --pins 1,2` shows the F9P's 100 ms pulse on both; TIM-TM2 shows SDP0's 500 ms pulse; the meter
+   on the PPS bus averages 1.65 V (and swings at 1 Hz).
+4. One boot to the supervisor's ESTABLISHED line; then the RF proof per line (step 7).
+
+
 **ONE order on site: Survey's ten steps, inlined here** (source: Survey, 2026-12-06; she checked it carries no
 position, bearing, address or network name). Everything in it is UNTESTED on LonSky: her dry run there did not happen.
 Captures to `/tmp` (never `/dev/shm` on LonSky). Lock before any open. Record with every capture: the rod (which, its
