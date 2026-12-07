@@ -16,14 +16,21 @@ lead's two-day plan. Items marked **?** are not decided or not known to me: fill
 - **The F9P's PPS does not reach SDP1+SDP2** (the supervisor logs "no EXTTS event"): the wire that already needed
   reseating in the box on 12-06, or no pulse from the receiver indoors.
 - So the PHC is undisciplined, the supervisor has not established the pins, and any armed output is free-running.
+- **State left 17:47:31Z 12-07 (the lead, verified):** SDP0 RELEASED (it reached nothing, the break is unlocated in a box
+  that has travelled, and an output fighting an output is not ruled out); pins `0 0 / 1 0 / 0 0 / 2 1`; the comb on SDP3
+  stays armed at 32,000 Hz on the free-running PHC (adj 0: nothing is timed, and even/odd figures are suspect). TIM-TM2
+  on the F9P read THOUSANDS of edges per second that day: the comb crossing EXTINT's threshold on a floating PPS bus.
+  **If the F9P's pulse returns by itself, the supervisor steps and ESTABLISHES both pins again: check its journal for an
+  ESTABLISHED line before assuming this state.**
 
 **The fix, next visit, about 20 minutes, in this order:**
 
 1. Power OFF. Ohm-check SDP0's header pin to the board's PPS terminal (under 1 Ω), and the F9P's PPS pin to the bridged
    SDP1+SDP2 joint. Re-make whichever is open. Check the two F9P wires are not swapped at the receiver: its PPS OUT goes to
-   SDP1+SDP2; its EXTINT comes FROM the board's PPS terminal.
+   SDP1+SDP2; its EXTINT comes FROM the board's PPS terminal. **Look at the connector or joint that SDP0 and SDP1 SHARE at
+   the card:** both let go on one trip (the lead).
 2. Secure both wires and the card's reworked joints (a tie, or a dab of glue).
-3. Power on. Then: `sdpin.py --pins 1,2` shows the F9P's 100 ms pulse on both; TIM-TM2 shows SDP0's 500 ms pulse; the meter
+3. Power on. Then: `sdpin.py --pins 1,2` shows the F9P's 100 ms pulse on both; TIM-TM2 shows SDP0's 500 ms pulse at **ONE edge pair per second** (the count is the pass, not only the width); the meter
    on the PPS bus averages 1.65 V (and swings at 1 Hz).
 4. One boot to the supervisor's ESTABLISHED line; then the RF proof per line (step 7).
 
