@@ -42,6 +42,17 @@ A 16 ns grid matches nothing either. The 3.2 and 6.4 ns grids give the same spec
 separated** here. The R2 itself is not the source of the ladder: on LonSky's i210 the same receiver showed the i210's
 predicted 10.4 kHz ladder (`2026-12-04` W1 parity outcome).
 
+**The driver favours 3.2 ns [D; added 2026-12-08, the lead's derivation, prompted by Bob, checked by Caleb].** TimeHat's
+igc source (`igc-6.18.50-ppsfix.2`, `igc_ptp.c`, `igc_ptp_adjfine_i225`, read on the host) writes
+`TIMINCA = (scaled_ppm << 14) / 78125`, i.e. an increment correction of ppm × 2³⁰ / 78,125. If that register holds a
+per-tick correction in units of 2⁻³² ns [A: not from a datasheet], it equals ppm × 10⁻⁶ × T × 2³² with **T = 3.2 ns**: SYSTIM
+advances on a 312.5 MHz clock, the 2.5 Gb/s line rate over 8, as the i210's 125 MHz is 1 Gb/s over 8. The same assumption
+applied to igb's i210 formula (`(scaled_ppm << 13) / 15625` [A: recalled from upstream `igb_ptp.c`, not re-read]) gives
+T = 8 ns, the tick MEASURED on the i210, which is the check that the assumption reads the register correctly. It also
+excludes a 5 ns grid (the 2.5GBASE-T symbol clock, 200 MBd): 15,625 ns is a whole number of 5 ns ticks, so that grid would
+give no ladder at all. **Caveat:** the SYSTIM increment is not necessarily the PEROUT edge's granularity (an edge could be
+retimed on a divided clock, e.g. 6.4 ns), so this favours 3.2 ns without settling it.
+
 **Discriminating test, not run** (it needs the servo stopped and a frequency write, Bob's call): at `adj` = −38.4 ppm a
 3.2 ns grid becomes tick-clean (the ladder vanishes), while a 6.4 ns grid gives a period-2 pattern. The sideband also moves
 at −0.31 Hz/ppb (3.2 ns) or −0.16 Hz/ppb (6.4 ns).
