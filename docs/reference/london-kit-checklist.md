@@ -30,9 +30,16 @@ lead's two-day plan. Items marked **?** are not decided or not known to me: fill
    SDP1+SDP2; its EXTINT comes FROM the board's PPS terminal. **Look at the connector or joint that SDP0 and SDP1 SHARE at
    the card:** both let go on one trip (the lead).
 2. Secure both wires and the card's reworked joints (a tie, or a dab of glue).
-3. Power on. Then: `sdpin.py --pins 1,2` shows the F9P's 100 ms pulse on both; TIM-TM2 shows SDP0's 500 ms pulse at **ONE edge pair per second** (the count is the pass, not only the width); the meter
+3. Power on. Then, for the F9P's pulse on SDP1+SDP2: **read the supervisor's journal first** (added 12-08, Hardy and the
+   lead): its servo already holds the EXTTS channel, and a second reader would split the event queue with it. The pass is
+   the "no EXTTS event in 2 s" line stopping and edge pairs 100 ms apart. Run `sdpin.py --pins 1,2` (on LonSky at
+   `~/bbg/prod/tools/`) only if the journal is unclear, with the service stopped and that announced first. Also: TIM-TM2 shows SDP0's 500 ms pulse at **ONE edge pair per second** (the count is the pass, not only the width); the meter
    on the PPS bus averages 1.65 V (and swings at 1 Hz).
 4. One boot to the supervisor's ESTABLISHED line; then the RF proof per line (step 7).
+5. **The 10 kΩ → 32 kΩ step on LonSky's rod** (step 2 of the ten below; 47 kΩ ∥ 100 kΩ, expect about −10 dB), on the
+   same visit, because it needs hands (added 12-08, the lead). The question is open on BOTH rods: on TimeHat's rod at FiL1
+   Survey measured the PPS pair at about three times FoB0's level through 10 kΩ on 12-08 [M, hers], so the step is owed
+   there too. No edge timing on either rod before its own step passes.
 
 
 **ONE order on site: Survey's ten steps, inlined here** (source: Survey, 2026-12-06; she checked it carries no
