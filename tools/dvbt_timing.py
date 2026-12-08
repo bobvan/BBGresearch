@@ -43,6 +43,10 @@ def analyse(r, fs, N=8192, G=256, max_symbols=None, bands=(7.6e6, 5.6e6, 3.6e6, 
     nsym_avail = (len(r) - 2 * L) // L
     S = nsym_avail if max_symbols is None else min(nsym_avail, max_symbols)
     p0, ph0 = coarse(r, N, G, 0, 20)
+    # p0 is the guard-correlation peak taken modulo L, so it can refer to the SECOND symbol slot: count symbols from p0,
+    # with one spare, or the last "symbol" runs past the end of the data (found 2026-12-08 on constructed data, where it
+    # read 4 samples wrong and tilted the fitted rate by 2 ppb at 1,200 symbols).
+    S = min(S, (len(r) - p0) // L - 2)
     cfo = -ph0 * fs / (2 * np.pi * N)
     end0 = p0 + (S - 25) * L
     p1, _ = coarse(r, N, G, end0 - L // 2, 20)
@@ -109,16 +113,24 @@ def analyse(r, fs, N=8192, G=256, max_symbols=None, bands=(7.6e6, 5.6e6, 3.6e6, 
         if len(sel) < 6: continue
         e, a = fit(ref, sel)
         t = omega - omega[0] + e                                 # arrival (samples) up to a constant
-        c = np.polyfit(sidx, t, 1); res = t - np.polyval(c, sidx)
+        # straight line with an outlier guard: refit without symbols more than 10 MADs (and 0.05 sample) from the line;
+        # the count is reported, never hidden
+        keep = np.ones(len(t), bool)
+        for _ in range(3):
+            c = np.polyfit(sidx[keep], t[keep], 1); res = t - np.polyval(c, sidx)
+            mad = 1.4826 * np.median(np.abs(res[keep] - np.median(res[keep])))
+            keep = np.abs(res - np.median(res[keep])) <= max(10 * mad, 0.05)
+        excluded = int((~keep).sum())
+        res = res[keep]; sidx_k = sidx[keep]
         rate_ppb = (c[0] / L - 1) * 1e9                          # receiver samples per transmitter sample - 1, in ppb
         mad = 1.4826 * np.median(np.abs(res - np.median(res)))
         blocks = {}
         for m in (8, 26, 68):                                   # 26 symbols = 24.0 ms, about one ATSC field; 68 = a DVB-T frame
             nb = len(res) // m
             if nb >= 4: blocks[m] = round(float(res[:nb * m].reshape(nb, m).mean(axis=1).std() / fs * 1e9), 3)
-        out["bands"].append({"band_mhz": round(B / 1e6, 2), "pilots": int(len(sel)), "rate_ppb": round(float(rate_ppb), 2),
+        out["bands"].append({"band_mhz": round(B / 1e6, 2), "pilots": int(len(sel)), "rate_ppb": round(float(rate_ppb), 2), "excluded": excluded,
                              "sd_ns": round(float(res.std() / fs * 1e9), 3), "robust_sd_ns": round(float(mad / fs * 1e9), 3),
-                             "block_sd_ns": blocks, "res": res, "omega": omega + e - e})
+                             "block_sd_ns": blocks, "res": res, "omega": omega[keep], "sidx": sidx_k})
     return out
 
 def synth(rng, D, kact, pil, pv, q, H, N, G):
@@ -157,11 +169,12 @@ def selftest():
         out["symbols"], out["cfo_hz"], out["pilots_found"], out["coh_pilot_min"], out["coh_median_all"]))
     truth = D[:out["symbols"]]
     tc = np.polyfit(np.arange(len(truth)), truth, 1); twob = truth - np.polyval(tc, np.arange(len(truth)))
+    tslope = (tc[0] / L) * 1e9                                    # the truth's own fitted rate (the wobble tilts a line)
     for b in out["bands"]:
-        err = b["res"] - twob
-        print("  band %.1f MHz, %d pilots: rate %.2f ppb (true %.2f); residual sd %.3f ns (truth's wobble alone %.3f ns); estimator error sd %.3f ns" % (
-            b["band_mhz"], b["pilots"], b["rate_ppb"], rho * 1e9, b["sd_ns"], twob.std() / fs * 1e9, err.std() / fs * 1e9))
-    ok = abs(out["cfo_hz"] - 137) < 2 and 150 <= out["pilots_found"] <= 200 and all(abs(b["rate_ppb"] - rho * 1e9) < 20 for b in out["bands"])
+        err = b["res"] - twob[b["sidx"]]
+        print("  band %.1f MHz, %d pilots: rate %.2f ppb (injected %.2f; the truth's own fitted slope %.2f); excluded %d; residual sd %.3f ns (truth's wobble alone %.3f ns); estimator error sd %.3f ns" % (
+            b["band_mhz"], b["pilots"], b["rate_ppb"], rho * 1e9, tslope, b["excluded"], b["sd_ns"], twob.std() / fs * 1e9, err.std() / fs * 1e9))
+    ok = abs(out["cfo_hz"] - 137) < 2 and 150 <= out["pilots_found"] <= 200 and all(abs(b["rate_ppb"] - tslope) < 1.5 and b["excluded"] == 0 for b in out["bands"])
     print("selftest", "PASS" if ok else "FAIL")
     return ok
 
@@ -177,5 +190,5 @@ if __name__ == "__main__":
     print("file %s: %d symbols, cfo %.1f Hz, coherent carriers %d (8K mode has 177 continual pilots), excluded as flipping %s, in-band but not a standard position %s, used %d, max flip kept %.4f, coherence min %.3f, others median %.3f" % (
         A.file, out["symbols"], out["cfo_hz"], out["pilots_found"], out["excluded_flipping"], out["excluded_not_standard_in_band"], out["pilots_used"], out["flip_max_kept"], out["coh_pilot_min"], out["coh_median_all"]))
     for b in out["bands"]:
-        print("  band %.1f MHz, %3d pilots: symbol clock vs sample clock %+.2f ppb; timing sd per symbol %.3f ns (robust %.3f), block means of 8/26/68 symbols %s ns" % (
-            b["band_mhz"], b["pilots"], b["rate_ppb"], b["sd_ns"], b["robust_sd_ns"], b["block_sd_ns"]))
+        print("  band %.1f MHz, %3d pilots: symbol clock vs sample clock %+.2f ppb; timing sd per symbol %.3f ns (robust %.3f), block means of 8/26/68 symbols %s ns; symbols excluded as outliers %d" % (
+            b["band_mhz"], b["pilots"], b["rate_ppb"], b["sd_ns"], b["robust_sd_ns"], b["block_sd_ns"], b["excluded"]))

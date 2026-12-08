@@ -33,7 +33,17 @@ the symbol's arrival to a small fraction of a sample (a first version unwrapped 
 noise: kept out).
 
 Constructed 8K signal (multipath, 300 Hz offset, a known 0.03-sample timing wobble, a known −4.1 ppm rate): estimator
-error **0.08 / 0.22 / 0.76 ns per symbol at 30 / 20 / 10 dB SNR** over the full band; the rate within 0.5 ppb.
+error **0.08 / 0.22 / 0.76 ns per symbol at 30 / 20 / 10 dB SNR** over the full band.
+
+**Rate bias, checked at the measured rate (the lead's review):** constructed cases at −150 ppb, 600 to 3,200 symbols, 10 to
+30 dB, with and without multipath and a wobble: the fitted rate is within **±0.05 ppb** of the truth's own fitted slope at
+full width and within 0.7 ppb at 2.2 MHz, so it is negligible beside the ±10 to 19 ppb of (c). (The selftest's "2292.8
+against 2300 ppb" is not an estimator error: its injected wobble tilts any line fit, and the truth's own fitted slope is
+2292.8.) **A bug found on the way and fixed before any number here was final:** the guard-correlation peak is taken modulo
+one symbol, so it can lock on the second slot, and the last "symbol" then ran past the end of the data; on constructed data
+it read 4 samples wrong and tilted the rate by 2 ppb at 1,200 symbols. The symbol count now starts from the peak with a
+spare, and the line fit carries an outlier guard that reports what it excludes. Both real captures were re-run: **zero
+symbols excluded, every figure unchanged to 0.01 ns and 0.01 ppb** (a live stream has signal after its last symbol).
 
 ## (b) Timing scatter against bandwidth [M]
 
@@ -42,7 +52,7 @@ symbols (24.0 ms, about one ATSC field) and 68 (one DVB-T frame):
 
 | channel | band | pilots | per symbol | 24 ms blocks | 68-symbol blocks |
 |---|---|---|---|---|---|
-| ch 23 | 7.6 MHz | 175 | **0.56 ns** | 0.48 ns | 0.46 ns |
+| ch 23 | 7.6 MHz | 177 | **0.56 ns** | 0.48 ns | 0.46 ns |
 | | 5.6 MHz | 130 | 0.66 | 0.47 | 0.43 |
 | | 3.6 MHz | 83 | 0.86 | 0.43 | 0.39 |
 | | 2.2 MHz | 55 | 1.43 | 0.66 | 0.56 |
