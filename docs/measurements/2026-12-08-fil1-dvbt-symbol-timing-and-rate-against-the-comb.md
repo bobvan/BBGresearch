@@ -18,7 +18,7 @@ side: (a) an estimator, (b) the scatter against bandwidth, (c) the multiplex mea
 | chain | a whip on a tee carrying TimeHat's one-line watermark board, a resistive divider, this leg to the RSPduo (Survey's site log) |
 | watermark | TimeHat's i226: 32 kHz comb on SDP3, PPS on SDP0, PHC disciplined by `tm2servo` from its F9P; edges on a 3.2 or 6.4 ns grid (`2026-12-08-timehat-i226-comb-edges-on-a-3p2-or-6p4ns-grid.md`) |
 | captures | ch 23, 490 MHz, 3.0 s, 10:01:23Z, peak 0.127, clean (gt `/exp/survey/london_dvbt/dvb23_a_3s.cs16`, sha256 8b0c60b33310eb5a…); ch 22, 482 MHz, 2.0 s, about 10:15Z (TimeHat `/tmp/survey-keep/dvb22_1208T1015_2s.cs16`, tmpfs) |
-| mode | 8K, 64-QAM, CR 2/3, GI 1/32 (Survey decoded ch 23 with every sync byte good; ch 22 assumed the same) |
+| mode | 8K, GI 1/32, 64-QAM on both: **ch 23 CR 2/3** (Survey decoded it, every sync byte good); **ch 22 CR 3/4** [M, by decode, Survey 12-08: 26,064 packets in 2 s, 12 % transport-error flags at 3/4, against 49 % at 2/3]. *Corrected 12-08 (Survey): this row first said ch 22 was "assumed the same" as ch 23. The timing results do not depend on the code rate: the continual pilots are the same in both.* |
 | tools | `tools/dvbt_timing.py` (selftest passes), `tools/comb_vs_dvbt.py` |
 
 ## (a) The estimator [M on constructed data]
