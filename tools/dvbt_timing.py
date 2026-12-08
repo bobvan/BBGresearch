@@ -76,6 +76,10 @@ def analyse(r, fs, N=8192, G=256, max_symbols=None, bands=(7.6e6, 5.6e6, 3.6e6, 
     flip = (dev > np.pi / 2).mean(axis=0)
     flipped = pil[flip > 0.02]
     pil = pil[flip <= 0.02]
+    if len(pil) < 20:
+        # no repeating carriers: not a DVB-T 8K signal (absent, too weak, another mode, or DVB-T2). Say so; never fit noise.
+        raise SystemExit("NO DVB-T 8K continual pilots found: %d coherent carriers (8K mode has 177); coherence median %.3f. "
+                         "Not a DVB-T 8K multiplex at this tune, or too weak; nothing fitted." % (len(pil), float(np.median(coh))))
     extras = []
     if N == 8192 and standard:
         kin = k[pil].astype(int); isstd = np.isin(kin, CP_8K_FROM_CENTRE)
