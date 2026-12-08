@@ -40,6 +40,14 @@ lead's two-day plan. Items marked **?** are not decided or not known to me: fill
    same visit, because it needs hands (added 12-08, the lead). The question is open on BOTH rods: on TimeHat's rod at FiL1
    Survey measured the PPS pair at about three times FoB0's level through 10 kΩ on 12-08 [M, hers], so the step is owed
    there too. No edge timing on either rod before its own step passes.
+   **FiL1's rod, 12-08 (Survey MEASURED, Hi-Z, 75 kHz, 250 kS/s, IFGR 40, 70 s, median fold; Bob's hands):** the PPS
+   pair read 0.164/0.161 FS with two turns (07:23Z); one LOOSE larger turn 0.042/0.033 (07:52Z); one SNUG turn
+   0.053/0.039 (08:01Z); two turns re-wound 0.079/0.074 FS, edges equal (08:12Z). MSF, DCF77 and band floors steady
+   throughout, so the rod and site did not move. **Two lessons [D]:** the turn count does not set the level alone (one turn
+   cost 10–12 dB, not 6; re-winding two turns did NOT return the first level), so **WHERE the turns sit is worth about
+   6 dB: tape them once placed, and re-measure after any touch**. Hardy's predictions failed three times; read the level,
+   do not predict it. **State left 08:12Z: two turns, 10 kΩ, 0.079 FS (about 1.5× FoB0's level), a sensible operating
+   point; the 32 kΩ step on THIS configuration is still owed.**
 
 
 **ONE order on site: Survey's ten steps, inlined here** (source: Survey, 2026-12-06; she checked it carries no
