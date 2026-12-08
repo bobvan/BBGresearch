@@ -373,6 +373,13 @@ anything before 2026-09-22 is NewHat, and between 09-22 and 09-27 is MadHat.
   are publishable; a site's physical **location is NOT** — a deployed site is a private residence, and
   positions are a NEVER row (CLAUDE.md publishing policy). Refer to a site by its label, never by
   address, coordinates, or a distance that locates it.
+- **Sites — the FiL scheme** (Bob, 2026-12-08) — the London counterpart of FoB: observation sites in London are named
+  **FiL*n*** ("Friends in London"). **FiL0** = the site where **LonSky** is installed (the rooftop node; the one system
+  meant to stay in London). **FiL1** = Bob's hotel room during the December 2026 trip, where **TimeHat** observes. As
+  with FoB, the **names and roles** are publishable and a site's **location is NOT**: no address, coordinates, building
+  or network name, and no distance or bearing that locates it. Records made on 2026-12-07 before this entry say "London",
+  "the roof" or "the hotel room": LonSky's are FiL0 and TimeHat's are FiL1, except that LonSky's captures of 12-07 were
+  taken at FiL0 indoors, before the roof.
 
 ## The domain
 
