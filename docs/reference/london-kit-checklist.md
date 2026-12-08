@@ -6,6 +6,28 @@ lead's two-day plan. Items marked **?** are not decided or not known to me: fill
 
 ## 0. On site, FIRST, before anything is trusted
 
+**FOR THE MORNING VISIT, 12-09 (state 18:12Z 12-08: LonSky OFF; Bob: "The enclosure is plastic. We will have to wait
+for morning to repair LonSky.")** What 12-08 found [M]: Bob's rewiring at 12:28Z made the F9P's PPS reach SDP1 (the
+supervisor locks) and SDP0 reach EXTINT (one mark a second, +22 ns; the falling edge weak, ~5 dB under the rising one
+in the RF on J1). After BOXING (17:05Z) SDP0's PPS was gone everywhere: absent on J1 and J2 (Caleb), absent on the rod
+(Survey), EXTINT silent (the lead; the F9P's config is unchanged, so not a lost setting). So the break is SDP0 to the
+board's PPS terminal, disturbed in boxing; the comb (SDP3) and SDP1 were fine. In order:
+
+1. **Pi out, power OFF. SDP0's wire and joints, card header pin to the board's PPS input terminal:** ohm it (under
+   1 Ω), re-make the open one, and **secure BOTH ends** (glue or a tie): this joint has now let go twice.
+2. **The PCIe ribbon and both latches** while the Pi is out: reseat and close firmly (two link-losses on TimeHat's
+   ribbon 12-07/08; LonSky's on 12-05).
+3. **The rod: INSIDE the plastic box first** (Bob's choice), about 35 cm from the Pi and PoE gear, where Survey's 17:16Z
+   capture saw the LF floor up 25 to 38 dB. Cheap tries first: the rod END-ON to the electronics while keeping its
+   axis at about 75°; ferrites on the USB and PoE leads. **Fallback: an outside mount**, at least a rod length from the
+   Pi and PoE gear. The deciding capture can be taken on the roof.
+4. **Power-up, then the checks, in order:** Hardy and the lead watch the supervisor's journal (ESTABLISHED, a NEW comb
+   epoch) and dmesg for "link lost"; the lead reads TIM-TM2 (one mark a second); then ONE capture each: Caleb J1 (PPS
+   back, about +15 dB) and J3 (a channel Survey has seen at FiL0, a little more attenuation: peak was 0.53); Survey the
+   rod (stations back, PPS about 0.058 FS, and its polarity).
+
+The 12-07 record below is kept as found; its four-step fix was done on 12-08 and held until boxing.
+
 **OPEN FAULT on LonSky, 2026-12-07 (found in London; NOT fixed when Bob left the site):** nothing on LonSky is timed.
 
 - **SDP0's PPS does not reach the board's PPS bus.** With SDP0 armed (1 kHz, and 1 Hz) Bob's DC meter read the comb bus
