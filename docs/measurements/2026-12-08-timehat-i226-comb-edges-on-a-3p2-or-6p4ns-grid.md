@@ -38,6 +38,12 @@ a T-ns grid, simulated at the same `adj` (≈ 0):
 | 50 MHz | −13.8 / −17.0 dB | −14.4 / −17.1 | −10.5 / −3.5 |
 | 75 MHz | −11.2 / −13.6 dB | −10.0 / −14.2 | −8.0 / +3.5 |
 
+**A second receiver agrees** [M, added 2026-12-08]: the Airspy Mini (`airspy-2E9C7DD7`, 6 MS/s, gains 5/5/5, on the same
+line through the Wilkinson) at 30.5 MHz, 10:01:46Z, after a reboot and a PCIe re-probe of the card (09:11 to 09:13Z, a new
+comb epoch): line 43.7 dB over the fold floor; −20.2 / −21.2 dB at −/+12 kHz and −26.1 / −28.8 dB at −/+24 kHz, against
+−19.3 / −21.0 and −25.6 / −26.4 simulated; PPS one slot per second at +8.2 dB, next +2.0. So the ladder belongs to the
+source, not to the R2, and the card re-emitted after its re-probe.
+
 A 16 ns grid matches nothing either. The 3.2 and 6.4 ns grids give the same spectrum at this `adj`, so they are **not
 separated** here. The R2 itself is not the source of the ladder: on LonSky's i210 the same receiver showed the i210's
 predicted 10.4 kHz ladder (`2026-12-04` W1 parity outcome).
