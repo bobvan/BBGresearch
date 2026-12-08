@@ -359,6 +359,13 @@ not on the roof.
 | **LF feed** (10 kΩ, own cable) | RSPduo Hi-Z | the rod (loopstick), PPS only | MSF, DCF77, eLoran, ALS162 |
 | — | RSPduo Tuner 1, 50 Ω | **a 50 Ω load, nothing else, ever** | (its socket leaks into Hi-Z, I-LF-14) |
 
+- **RF-VERIFIED at FiL0, 2026-12-08 13:00Z (Caleb, MEASURED; after Bob's SDP wiring fix and the 12:28:33Z comb
+  epoch):** J1 = BBG4 with the 16 dB pad on its input, J2 = BBG1, J3 = RSPduo 24051EF434. On site the two dongles had
+  been found SWAPPED (BBG1 on J1, with NO pad: it clipped, peak 1.0 at 1 MHz) by RF fingerprint 12:30–12:39Z; Bob chose
+  to swap back to this map rather than move the pad. J1's converter peak reads **0.84 in daytime** (rms 0.025), so the
+  night pad check (kit list) is live: at night MF is stronger. The PPS falling edge reaches the RF on J1 about 5 dB under
+  the rising one (two slots exactly 500 ms apart at 30.5 MHz), consistent with the weak falling edge TIM-TM2 sees on the
+  PPS bus (the lead, 12:30Z).
 - **BBG4 on J1, BBG1 on J2: Bob's decision, 2026-12-05, "subject to change later".** A stated assignment, not yet
   RF-verified on either line. Reason (Caleb): BBG4 is measured in direct sampling at MF, equal to BBG1, and has never been
   compared in tuner mode on a real signal; BBG1 has months of tuner-mode record. If they are ever swapped, BBG4's first
