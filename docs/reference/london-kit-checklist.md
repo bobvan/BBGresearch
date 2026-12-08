@@ -48,6 +48,10 @@ lead's two-day plan. Items marked **?** are not decided or not known to me: fill
    6 dB: tape them once placed, and re-measure after any touch**. Hardy's predictions failed three times; read the level,
    do not predict it. **State left 08:12Z: two turns, 10 kΩ, 0.079 FS (about 1.5× FoB0's level), a sensible operating
    point; the 32 kΩ step on THIS configuration is still owed.**
+   **DEFERRED (Bob, 12-08):** the step needs soldering, which cannot be done at FiL1, and doing it at FiL0 would stop
+   FiL1's observations; Bob put observations first and Hardy agreed. So LF edge timing at FiL1 proceeds, every result
+   flagged *linearity not proven on this rod*, raw kept for re-reading. Evidence short of proof [D]: about 1.5× FoB0's
+   level, where the step passed; far below the ~0.5 FS where the Hi-Z front end limited on 12-02; edges equal.
 
 
 **ONE order on site: Survey's ten steps, inlined here** (source: Survey, 2026-12-06; she checked it carries no
