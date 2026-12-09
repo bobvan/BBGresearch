@@ -366,6 +366,12 @@ not on the roof.
   night pad check (kit list) is live: at night MF is stronger. The PPS falling edge reaches the RF on J1 about 5 dB under
   the rising one (two slots exactly 500 ms apart at 30.5 MHz), consistent with the weak falling edge TIM-TM2 sees on the
   PPS bus (the lead, 12:30Z).
+- **OPEN, for the next board revision, not London: the PPS bus's weak FALLING edge** [M, the lead's TIM-TM2 on LonSky,
+  12-08 12:30Z and again 12-09 10:19Z after the SDP0 repair]: the rising edge is marked once a second (+8.9 ns mean,
+  4.9 ns sd on 12-09) while the falling edge's stamp goes stale and the edge count sometimes steps by 2 or 3 (extra edge
+  pairs); in the RF on J1 the falling edge is ~5 dB under the rising one (Caleb, 12-08). Read [D, Hardy]: a slow falling
+  edge on a loaded bus, with comb crosstalk re-crossing EXTINT's threshold. Harmless for timing (the rising edge is
+  used), but any check that COUNTS TIM-TM2 edges reads it as a fault. Candidate fix: a buffer driving the PPS bus.
 - **BBG4 on J1, BBG1 on J2: Bob's decision, 2026-12-05, "subject to change later".** A stated assignment, not yet
   RF-verified on either line. Reason (Caleb): BBG4 is measured in direct sampling at MF, equal to BBG1, and has never been
   compared in tuner mode on a real signal; BBG1 has months of tuner-mode record. If they are ever swapped, BBG4's first
