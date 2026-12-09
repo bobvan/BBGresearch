@@ -607,6 +607,8 @@ rebooted 01:51:15Z. With EXT5V and the throttle flag logged every second, abort 
 | worst case (as above) | 02:00:26–02:02:29 | 4.888 V (idle 4.96) | 0x0 | **none**; all three radios alive; SoC 68 °C after two minutes on an open bench |
 | **London**, FiL0, 12-08: roof plan (BBG1 tuner 222 MHz gain 20, BBG4 direct 1 MHz, RSPduo 8 MS/s) | 14:18:20–14:19:08 | 4.937 V | 0x0 | none |
 | **London**, FiL0, 12-08: worst case (both dongles tuner gain 49.6, RSPduo 8 MS/s, four cores) | 14:19:25–14:20:43 | 4.899 V | 0x0 | **none**; all radios alive; SoC 64.8 °C open on the table; 0 link lost; bbg-watermark locked throughout (−8 ns at the end) |
+| **London, ON THE ROOF**, FiL0, 12-09, box closed and mounted: roof plan | 12:00:30–12:01:18 | 4.925 V (idle 4.97) | 0x0 | none |
+| **London, ON THE ROOF**, FiL0, 12-09: worst case | 12:01:35–12:02:37 | 4.887 V | 0x0 | **none**; 0 link lost; servo locked throughout (−13 ns after); box 45–53 °C under the worst case [M, the lead] |
 
 - **The London rows [M, the lead, 12-08]:** on the power path Bob had LonSky on, by his plan the London PoE injector
   (NOT verified from the host). Radios held under their locks 14:18:08–14:20:43Z, nothing else changed. No port-power
