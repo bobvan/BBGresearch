@@ -42,7 +42,7 @@ statistics only. **Use the round-to-round sd: about 1 ppb on the carrier, and 1 
 - **12D: no DAB.** Bound: J2 whip, gain 7.7, 6 s, a null-symbol test reading −0.6 dB against a −3 dB threshold.
 
 **A second London series, earlier method, different comb:** DVB-T at FiL1 (TimeHat's i226 comb, 12-08), symbol clock
-against the comb **−2.6 ± 9.7 ppb (ch 22) and −18.6 ± 18.6 ppb (ch 23)**
+against the comb **−2.6 ± 9.7 ppb (ch 23) and −18.6 ± 18.6 ppb (ch 22)**
 (`2026-12-08-fil1-dvbt-symbol-timing-and-rate-against-the-comb.md`). Those used full-capture rate estimates, which this page
 shows are biased by receiver wander at about the 1 ppb level. That bias is far inside their stated uncertainty.
 
