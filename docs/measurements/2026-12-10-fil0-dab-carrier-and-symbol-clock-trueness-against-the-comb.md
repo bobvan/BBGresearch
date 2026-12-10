@@ -126,6 +126,9 @@ fixed before any field use:
 
 ## Data
 
-Raw (int16 I/Q, zstd) for rounds 1 and 3, every capture's operating point (`<block>.json`: gain, peak, rms, the servo line),
-and every result (`<block>.result.json`) are in `/exp/caleb/fil0-dab-trueness-20261210/`. The archive's hashes were
-verified against the source before the RAM-disk copies were removed. Round 2 keeps results and operating points only.
+Raw (int16 I/Q, zstd) for rounds 1 and 3 and the 23:58Z 12-09 look at 12B, every capture's operating point
+(`<block>.json`: gain, peak, rms, the servo line) and every result (`<block>.result.json`); round 2 keeps operating points and
+results only. **Kept under `/home` (replicated): `~/bbg-archive/calibration-paper-sources/fil0-dab-trueness-20261210/`**, with
+`SHA256SUMS` (62 files), because the set backs a slide and London captures cannot be re-taken. A working copy is in
+`/exp/caleb/fil0-dab-trueness-20261210/` (bulk, unreplicated). Both were hash-verified against the source before the
+RAM-disk copies on LonSky were removed.
