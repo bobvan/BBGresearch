@@ -203,3 +203,15 @@ next. For scale, the vendor guarantees the single-ended duty cycle only as 47 to
 Table 37, pages 89 to 90; figures as read from the table by the lead, not by me). At 3.3 V, which our measured level
 indicates [derived], 47 to 53 % at 10 MHz is ±3 ns: 175 ps is about seventeen times inside the guarantee. A run reading the ratio every ten
 minutes overnight, with nothing done to the board, was started at 02:32Z to test time and temperature alone.
+
+**The overnight run's result** (added 2026-12-10; scored 2026-12-03 13:2xZ against a criterion written before the run,
+`OVERNIGHT_RATIO_criterion_20261203.md` sha256 `b48afa13365f2930...`; outcome `ed875c46d9931e5e...`, log `ratio.jsonl`
+`c16c4896edfe29f1...`, all kept under `~/bbg-archive/calibration-paper-sources/clockmatrix-comb-20261202/`). Same output, same
+analyzer, path and settings as the 02:28Z reading above; nothing written to the board. **HELD, as registered:** 66 complete
+readings from 02:32:50 to 13:20:54Z 12-03 (about 11 h). The 40 MHz even line against its odd neighbors ranged −33.92 to
+−33.23 dB (sd 0.16 dB), the 100 MHz one −25.26 to −24.58 dB (sd 0.16 dB); successive-difference sd 0.20 and 0.23 dB, so
+the registered 1.0 dB rule stood and was never crossed. Analyzer host 28.7 to 36.0 °C. **So, within one initialization of
+the board's software, this output's edge displacement held to about 0.6 dB at 100 MHz over 11 h, against the 8.4 dB at
+40 MHz to be explained.** Time and temperature over one night are excluded as the cause. **A restart was NOT tested:**
+PePPAR-Fix read the board-software service as never restarted (NRestarts 0, running from 02:06:27Z), so the change
+between bring-ups is still unexplained, and a write and a restart remain the two candidates.
