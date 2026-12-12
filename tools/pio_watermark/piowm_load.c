@@ -25,7 +25,9 @@ static void usage(void) {
          "  Loads a 32,000 Hz comb and a 1 Hz PPS (counted from the comb) onto two Pi 5 GPIO pins via the RP1 PIO.\n"
          "  --slip lengthen: every M-th comb period is 5 ns longer (comb slower); shorten: 5 ns shorter.\n"
          "  Rate offset = 1/(6250*M): M=8 is 20 ppm. Default free-running. H default 3200 (100 ms).\n"
-         "  Without --arm nothing is touched. UNTESTED on hardware.");
+         "  Without --arm nothing is touched. UNTESTED on hardware.\n"
+         "  It does NOT check the pins are free: run 'pinctrl get <comb>,<pps>' first; both must be inputs.\n"
+         "  It does NOT log the slip schedule: add that before any steered capture (README).");
 }
 
 int main(int argc, char **argv) {

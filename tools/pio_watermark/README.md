@@ -15,6 +15,30 @@ generate the PPS and comb itself, with fine frequency control, without an i210?
   pin; how far up in frequency the comb reaches; whether the host can feed M values fast enough for fine control.
 - The first pulse after start is a transient, one comb period short: discard it.
 
+## What to expect, and what must be recorded (the lead's review, 2026-12-12; all [D])
+
+1. **The slips are the i210's edge sawtooth by another route.** Edges sit on a 5 ns grid (8 ns on the i210, 3.2 or
+   6.4 ns on the i226). Each slip is a phase step of 2π·f_RF·5 ns, and slipping every M-th period puts PM sidebands at
+   f_comb/M (4 kHz at M = 8, the same kHz region as the i210's f_m at tens of ppm). So the claim to test is **"a 5 ns
+   grid, crossover (f_RF × tick = 0.5) at 100 MHz", not "clean"**. The first RF test reads the sideband ladder by
+   ORDER at two tunes (the 2026-09-26 method), and **never judges it at a multiple of 200 MHz**, where a slip is a
+   whole number of RF cycles and invisible.
+2. **Steering resolution, and the slip schedule.** At fixed M the rate step is 1/(6250·M), which is coarse; ppb-level
+   control means a time-varying M fed from Linux. **The slip schedule must be deterministic or LOGGED (the period
+   index of every slip):** a capture that straddles a slip carries a 5 ns step in comb time, and an unlogged schedule
+   is the unrecorded-operating-point trap. The loader as written does not log; add that before any steered capture.
+3. **The PPS is counted from the comb**, so its interval moves with the slips (selftest check 5) and the comb-to-PPS
+   relationship is preserved by construction. The Pi's Ethernet PHC (`gem-ptp-timer`) has **no EXTTS, no PEROUT and
+   no pins** [M, LonSky], so discipline can only be closed through a GNSS receiver's time mark of the PIO PPS, as the
+   first test does.
+4. **One crystal, two clocks.** The PIO clock (`clk_sys`, 200 MHz) and the Ethernet timestamp clock (`clk_eth_tsu`,
+   50 MHz) both come from the one 50 MHz crystal [M, LonSky's clock tree]. That buys one rate estimate serving both.
+   It does not buy a common correction: the PIO slips and the PHC's frequency adjustment are applied separately, and
+   the time offset between the two is not observable in hardware.
+5. **Before arming, check the pins yourself:** `pinctrl get <comb-pin>,<pps-pin>` must show both as inputs with
+   nothing else driving them. The loader does NOT check this (whether piolib can read a pin's current function is not
+   known to me), so it cannot refuse a pin another driver is using.
+
 **First test at FoB0** (a spare Pi 5, nothing else on the two pins): build, run free-running, put the PPS pin on a
 GNSS receiver's EXTINT through a suitable level (3.3 V CMOS) and read UBX-TIM-TM2: the per-second scatter is the PPS
 jitter plus the crystal; the drift is the crystal's offset, which sets M. Then the comb pin through a pad into a
