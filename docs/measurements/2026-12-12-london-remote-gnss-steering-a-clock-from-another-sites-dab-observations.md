@@ -10,8 +10,9 @@ without GNSS takes UTC via GPS from a clock that has it, through signals of oppo
 
 ## Result
 
-**A clock steered only by paired DAB observations from a second site stayed within 0.63 µs rms of GPS for 8.25 hours.
-In the hour before, free-running on its last frequency, the same clock drifted 28 µs.**
+**A clock steered only by paired DAB observations from a second site held 0.63 µs rms against its own GNSS (range −3.68
+to +1.13 µs) for 8.25 hours. In the hour before, free-running on its last frequency, the same clock drifted 28 µs; had
+it coasted through the steered night at its hand-over frequency it would have ended about 192 µs off [D].**
 
 | run (UTC) | free run, 1 h unless noted | steered from the other site | DAB observations against truth, steered phase |
 |---|---|---|---|
@@ -19,10 +20,11 @@ In the hour before, free-running on its last frequency, the same clock drifted 2
 | run 1, 12-11 08:36 | 3.4 µs rms, end +7.1 µs | 1 h: **5.5 µs** rms (−9.4 to +2.6 µs) | 29, sd 1.78 µs |
 | run 2, 12-11 11:57 | 2.4 µs rms, end +4.8 µs | 1 h: **0.85 µs** rms (−2.2 to +1.5 µs) | 23, sd 0.93 µs |
 | run 3, 12-11 15:10 | 8.0 µs rms, end +17.4 µs | 1 h: **0.46 µs** rms (−0.88 to +0.69 µs) | 24, sd 89 ns |
-| **overnight, 12-11/12** | 12.4 µs rms, end **−28.5 µs** | **8.25 h: 0.63 µs rms** (−3.68 to +1.13 µs) | 203 used of 205, **sd 101 ns** |
+| **overnight, 12-11/12** | 12.4 µs rms, end **−28.5 µs** | **8.25 h: 0.63 µs rms** (−3.68 to +1.13 µs) | 202 used, 2 rejected, of 204; **sd 102 ns** |
 
 On its own GNSS, settled, the clock under test sits at about 30 ns rms (28 to 39 ns across the baselines).
-The overnight steered run by hour: 355, 573, 1251, 401, 267, 900, 384, 182, 108 ns rms.
+The overnight steered run by hour: 355, 573, 1251, 401, 267, 900, 384, 182, 108 ns rms. The one-hour free runs ended
+between 4.8 and 28.5 µs off, in both directions; 28 µs is the largest, not the typical one.
 
 **Read the table as a development record, not five equal trials.** Each run changed something, named below. Run 1 did
 *worse* than its free run; the reasons were found the same day and are part of the result.
@@ -34,6 +36,14 @@ The overnight steered run by hour: 355, 573, 1251, 401, 267, 900, 384, 182, 108 
   u-blox F9P's UBX-TIM-TM2 time mark of the SDP0 pulse.
 - **Truth:** that same TIM-TM2 phase, **logged every second and never applied** during a test. So GNSS was present and
   measured throughout; "loss of GNSS" means the servo was stopped. Every figure in the result column is this phase.
+  Checked (Caleb, from the archive): in all six truth files accEst 31 to 38 ns, every mark valid, no gap over 2.0 s, largest
+  one-second step 29 ns; the loop only logs the time mark while steering and the pairing never reads it. **Two limits:**
+  (a) truth's ZERO is the baseline's: any constant offset of that receiver, antenna and cable is common, so the result is
+  "held to where its own GNSS had it", not absolute time; (b) the "30 ns rms on its own GNSS" is the servo's in-loop
+  residual against the same receiver, a floor of the loop, not an accuracy. Truth and every observation hang on the SAME
+  SDP0 edge, so the claim is about the clock's PPS output (Hardy). **The best independent evidence:** through the −3.7 µs
+  excursion the DAB observations read truth to +2 to +147 ns while it moved 3 µs: two GNSS receivers at two sites
+  agreeing on one clock.
 - **The reference clock:** LonSky at FiL0 (on a roof): a Pi 5 with an Intel i210, PHC disciplined to its own F9P throughout.
 - **The observations:** DAB multiplexes (blocks 11A to 12C) captured at both sites in the same UTC second, each capture
   timing the DAB frame against that host's own PHC PPS, which is in the same capture (Survey's `dab_pps`; RTL-SDR Blog V3
@@ -65,21 +75,25 @@ morning and a slow "bias wander" first blamed on the broadcast networks: LonSky'
 0.9 µs while its clock was locked, which six independent networks cannot do. With the edge timed to a fraction of a
 sample, on five kept raw sequences the rate spread fell from 0.085 to 0.013 ppm (four of the five are archived), and
 against truth the observation error fell from **1.78 µs (run 1: 30 observations in its free run, and 29 in its steered
-hour) to 75 ns (run 3's free run, 25 observations) and 101 ns (overnight steered run, 203; this last and the per-block
-figures below are the lead's scoring of Survey's observations against the TM2 truth)**. Per block overnight, mean and sd of the error: 11A +76/39, 11B −20/29, 11D +198/122, 12B +56/59,
-12C −6/29 ns. So the per-capture noise is tens of ns and the residual is a per-block bias of up to ~200 ns.
+hour) to 75 ns (run 3's free run, 25 observations) and 102 ns (overnight steered run, 204; this last and the per-block
+figures below are the lead's scoring of Survey's observations against the TM2 truth, reproduced by Caleb)**. Per block overnight, mean and sd of the error: 11A +76/39, 11B −20/29, 11D +198/122, 12B +56/59,
+12C −6/29 ns. So the per-capture noise is tens of ns and the residual is a per-block bias of up to ~200 ns; all four
+errors over 400 ns are block 11D's, so per-block bias drift is the next limit on the observations.
 
 ### Block 12A is two-state, and is excluded
 Block 12A's pair difference switches between two values many error bars apart (the size is withheld under the site rule:
 it is a between-site timing difference). The likely cause [A] is one site's receiver changing which transmitter of that
 single-frequency network it locks to; both sites' transmitter-identifier (TII) results are archived, and the test has
 not been done. One such reading moved
-the filter's state by 2.3 µs in a dry run before the block was excluded.
+the filter's state by microseconds in a dry run before the block was excluded. Excluding it leaves a 4-minute hole in
+every 12 minutes; the largest crystal event of the night began in one.
 
-### The loop: four mistakes, each found by replay on the run's own data
+### The loop: five mistakes, four found by replay on the run's own data and one by the reviewer
 A replay drives the same filter code with the run's real crystal rate (from truth and the applied frequency) and its real
 observation errors. It reproduced each run before any fix was credited: 5.2 µs for run 1 (5.5 measured), 541 ns for run 3
-(464 measured).
+(464 measured), and the overnight at 631 ns rms and 3561 ns worst (628 and 3683 measured; Caleb). **Two cautions:** the
+replay seeds the filter with the true initial rate, where the real run starts from the servo's mean with a 2 ppb prior;
+and every "would have" figure below is IN-SAMPLE, tuned on the hour it is scored on.
 1. **Tuned on one calm hour.** The crystal's natural rate was steady to 4 ppb in run 1's free run and then moved 16 ppb in
    the steered hour. *Never tune a loop on one hour of one crystal.* The same hour replays at 1.6 µs with the later
    settings.
@@ -90,16 +104,29 @@ observation errors. It reproduced each run before any fix was credited: 5.2 µs 
    about 300 ns with that, against 541 ns without.
 4. **A gate that could lock out, or be talked round.** A rejected observation re-opens the filter when a second one
    agrees; after 12A, the second must come from a different signal. Both directions are in the tool's self-test.
+5. **The 3σ gate rejected only true readings (Caleb).** Both overnight rejections were block 12C observations with a
+   +2 ns error; the second was a correct reading of the midnight excursion, refused four minutes before its −3683 ns
+   worst. With the gate at 4σ or wider the night replays at 572 ns rms, worst 3167 ns (in-sample). The gate was
+   tightened to defend against 12A, which was then excluded anyway.
 
-The frequency actuator was checked, because the crystal's wander looked suspicious: at 13 and 14 clean steps of applied
-frequency (2 to 10 ppb) the clock's drift rate changed by −0.93 and −0.99 ns/s per ppb (expected −1).
+The truth chain's scale and sign were checked, because the crystal's wander looked suspicious (the actuator itself is a
+digital register, exact by construction): at each clean step of applied frequency, the clock's drift rate should change
+by −1 ns/s per ppb. Overnight, 65 steps: **−1.00 ± 0.05** (Caleb's regression; runs 1 to 3: −1.02 ± 0.08, −0.94 ± 0.09,
+−0.82 ± 0.18 on 13, 9 and 11 steps; the lead's first figures, −0.93 and −0.99, lacked their uncertainties).
 
 ## What limits it now [D]
-- **The crystal between observations.** TimeHat's free-running rate changes by about 1.5 ppb (sd) every two minutes and
-  occasionally by 20 ppb in ten (just before 00:00Z on 12-12, the −3.7 µs excursion; again near 03:20Z). Its range over
-  the tests was 16 to 51 ppb. The cause is not established [A: temperature in the room].
-- **Latency and cadence:** one observation per two minutes, two minutes old. Replay puts the floor near 300 ns for this
-  crystal at this cadence; the observations themselves (100 ns) are no longer the limit.
+- **The crystal between observations.** Overnight its natural rate (5-minute means, derived from truth and the applied
+  correction) ran in a sawtooth between 19 and 37 ppb: a slow climb over about three hours, then a fall of about 15 ppb
+  within 20 minutes, twice (just before 00:00Z, the −3.7 µs excursion, and near 03:15Z). Over all the tests it ranged 16 to
+  51 ppb. TimeHat sat on a desk beside a radiator and a window (Bob), which fits a thermostat cycle [A]; no temperature or
+  fan log exists, and both should be logged next time.
+- **Part of the short-term wander is the test's own cadence [M, Caleb]:** folded on the capture cycle, the rate shows a
+  120 s line of 1.22 ppb peak to peak overnight (2.2 ppb in run 3; a 600 s line of 5.6 ppb on night 1's 10-minute
+  cadence), i.e. the two-minute analysis on TimeHat disturbs the crystal or the time mark (Hardy's suspect: fan and CPU
+  bursts). It is worth only about 15 ns of phase, so it is not what limits 0.63 µs.
+- **Latency and cadence:** one observation per two minutes, two minutes old. **No floor is established:** the overnight's
+  hours ran from 108 to 1251 ns rms with the crystal's state, and the setting that replays run 3's calm hour at 302 ns
+  replays the overnight at 958 ns. The observations themselves (100 ns) are no longer the limit.
 - So the levers are a steadier oscillator, faster analysis, or more signals per minute, in that order of likely gain.
 
 ## What this does and does not show
@@ -107,13 +134,18 @@ frequency (2 to 10 ppb) the clock's drift rate changed by −0.93 and −0.99 ns
   Pis directly, paired and filtered on the clock under test, steering its PHC by frequency alone; and that DAB common view
   between these sites, on consumer receivers, gave about 100 ns per two-minute capture over one night, with the biases
   learned against GNSS until its loss (per-capture noise within a block 30 to 120 ns; the rest is frozen-bias error).
+- **A holdover aid, not yet time transfer to a clock that never had GNSS.** Each block's bias contains the whole
+  between-site path and equipment delay, and was learned from the steered clock's OWN GNSS minutes to hours before the
+  loss. The indoor case, a clock with no GNSS of its own, needs that bias from somewhere else (a calibrated receiver
+  delay and a known path); nothing here shows it.
 - **GNSS was withheld, not lost.** The receiver kept its fix; nothing tests re-acquisition, a real outage's start, or a
   spoofed fix.
 - **The biases were learned against GNSS** until the moment of loss and then frozen. They held for 9.4 h overnight (the
   largest per-block mean error 198 ns). How long they hold beyond that is not measured.
 - **Unequal durations.** The free runs were 1 h (3 h on night 1) and the steered runs up to 8.25 h, so "28 µs against
   0.63 µs" compares an hour of coasting with a night of steering, in the steering's disfavour. No 8-hour free run of this
-  crystal exists; night 1's reached 75 µs in 3 h.
+  crystal exists; night 1's reached 75 µs in 3 h. The like-for-like figure is derived, not measured: integrating the
+  crystal's measured rate over the steered night against its hand-over frequency gives **+192 µs at the end** [D].
 - **One signal class.** LF (eLoran, the time-signal stations), DVB-T and FM were captured in pairs but not used in the loop:
   their observables were not real-time ready. Five DAB blocks carried it.
 - **Not bbgld or bbgnd.** The loop is a test script (`tools/remote_gnss/`); it has no arm biases as filter states, no

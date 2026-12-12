@@ -1,6 +1,7 @@
 # tools/remote_gnss: the London remote-GNSS test scripts, as run (2026-12-10 to 12)
 
 Result and conditions: `docs/measurements/2026-12-12-london-remote-gnss-steering-a-clock-from-another-sites-dab-observations.md`.
+As run, byte for byte, except one comment in `remotekf.py` redacted (it quoted a withheld between-site timing value).
 These are TEST scripts for one host (TimeHat: PHC `/dev/ptp0`, paths under `/home/bob`), kept so the result can be audited.
 They are not bbgld. They steer by frequency only, never step the PHC, never touch the pins.
 
