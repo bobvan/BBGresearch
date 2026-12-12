@@ -55,7 +55,7 @@ The overnight steered run by hour: 355, 573, 1251, 401, 267, 900, 384, 182, 108 
 | run 1 | every 2 min, **paired on TimeHat** from LonSky's files; fixed one-hour calibration | two-state Kalman filter, slow (q 0.05 ppb/√s, τ 600 s), wide prior | worse than coasting: retuned on one calm hour, then the crystal's rate moved 46 → 30 ppb |
 | run 2 | same estimator; **bias tracked while on GNSS, frozen at loss**; 12A excluded | q 0.2, τ 300 s, 3σ gate, **prior from the lock state** (100 ns, 2 ppb) | 0.85 µs with the crystal moving 33 to 47.5 ppb; replay says the observations now limit it |
 | run 3 | **PPS edge timed to a fraction of a sample** | unchanged | observations 20× better; the loop's 0.46 µs is its own handling of late observations |
-| overnight | error bars floored at 150 ns; bias from 8 pairs | **late observations carried forward**; a rejected reading re-opens the filter only if a *different* block agrees | 0.63 µs over 8.25 h, through two crystal events and a 16-minute loss of observations |
+| overnight | error bars floored at 150 ns; bias from 8 pairs | **late observations carried forward**; a rejected reading re-opens the filter only if a *different* block agrees | 0.63 µs over 8.25 h, through two crystal events and a gap in the observations (no capture between 23:12 and 23:28Z served) |
 
 ### The observation error was our own capture method (Survey)
 Until 14:04:33Z on 12-11 `dab_pps` placed each PPS edge on a 4-sample grid (about 2 µs). The receiver's sample rate, taken
@@ -64,14 +64,16 @@ each step moved every block's timing together by about 0.9 µs. That produced a 
 morning and a slow "bias wander" first blamed on the broadcast networks: LonSky's own all-block series moved ±0.4 to
 0.9 µs while its clock was locked, which six independent networks cannot do. With the edge timed to a fraction of a
 sample, on five kept raw sequences the rate spread fell from 0.085 to 0.013 ppm (four of the five are archived), and
-against truth the observation error fell from **1.78 µs (run 1) to 75 ns (run 3's free run, 25 observations) and 101 ns
-(overnight, 203)**. Per block overnight, mean and sd of the error: 11A +76/39, 11B −20/29, 11D +198/122, 12B +56/59,
+against truth the observation error fell from **1.78 µs (run 1: 30 observations in its free run, and 29 in its steered
+hour) to 75 ns (run 3's free run, 25 observations) and 101 ns (overnight steered run, 203; this last and the per-block
+figures below are the lead's scoring of Survey's observations against the TM2 truth)**. Per block overnight, mean and sd of the error: 11A +76/39, 11B −20/29, 11D +198/122, 12B +56/59,
 12C −6/29 ns. So the per-capture noise is tens of ns and the residual is a per-block bias of up to ~200 ns.
 
 ### Block 12A is two-state, and is excluded
 Block 12A's pair difference switches between two values many error bars apart (the size is withheld under the site rule:
 it is a between-site timing difference). The likely cause [A] is one site's receiver changing which transmitter of that
-single-frequency network it locks to; the transmitter identifiers in the captures can test that. One such reading moved
+single-frequency network it locks to; both sites' transmitter-identifier (TII) results are archived, and the test has
+not been done. One such reading moved
 the filter's state by 2.3 µs in a dry run before the block was excluded.
 
 ### The loop: four mistakes, each found by replay on the run's own data
@@ -103,7 +105,8 @@ frequency (2 to 10 ppb) the clock's drift rate changed by −0.93 and −0.99 ns
 ## What this does and does not show
 - **Shows:** the remote-GNSS data flow end to end at two real sites: observations made at both, exchanged between the two
   Pis directly, paired and filtered on the clock under test, steering its PHC by frequency alone; and that DAB common view
-  between these sites supports about 100 ns per two-minute capture on consumer receivers.
+  between these sites, on consumer receivers, gave about 100 ns per two-minute capture over one night, with the biases
+  learned against GNSS until its loss (per-capture noise within a block 30 to 120 ns; the rest is frozen-bias error).
 - **GNSS was withheld, not lost.** The receiver kept its fix; nothing tests re-acquisition, a real outage's start, or a
   spoofed fix.
 - **The biases were learned against GNSS** until the moment of loss and then frozen. They held for 9.4 h overnight (the
@@ -120,14 +123,20 @@ frequency (2 to 10 ppb) the clock's drift rate changed by −0.93 and −0.99 ns
 ## Known defects in the data
 - Observations before 14:04:33Z 12-11 carry the 4-sample edge error (night 1, runs 1 and 2).
 - Overnight, 21:40 to 23:12Z: each block's bias was taken over a shrinking set of baseline pairs (a 3-hour age limit
-  wrongly applied to a frozen bias), adding steps of up to a few hundred ns; then no observations from 23:12 to 23:28Z.
-  Fixed at 23:28:06Z without stopping the run; the loop coasted within 0.65 µs. The night can be recomputed with correct
+  wrongly applied to a frozen bias), adding steps of up to a few hundred ns; then the feed fell silent: the last
+  observation written was the 23:12 capture (at 23:14:58Z) and the next lines came at 23:28:06Z, back-filled from the
+  captures in between. Fixed at 23:28:06Z without stopping the run; the loop coasted within 0.65 µs. The night can be recomputed with correct
   frozen biases from the archive.
-- Night 1's corrections were computed on the workstation, not on the clock; blocks 12A and 12B were dropped from them.
+- Night 1's corrections were computed on the workstation, not on the clock. Block 12A was dropped throughout; 12B only
+  from 22:48Z, so it is in the 15-pair free-run fit (reading about 2.4 µs high), and one 12B correction was sent by hand
+  at 22:49:00Z for the rehearsal.
+- After any change to the estimator, observations resume only when each block again has three baseline pairs (about
+  40 minutes at the two-minute cadence). Run 1's observations are in `obs_morning_20261211.csv`, the later runs' in `obs.csv`.
 - Run 1's refreshed biases were never applied (the hand-over trigger watched the wrong log file).
 
 ## Where the data is
 Private archive (it holds between-site timing at full precision): `~/bbg-archive/london-remote-gnss-202612/` on the
 workstation, with `SHA256SUMS`: `timehat-holdtest/` (truth, loop logs, sequence logs, phase history), `survey/` (every
 DAB result at both sites, the paired raw for runs 2, 3 and the overnight, the PPS-timing test raw, scripts as run, a
-README of defects), `analysis/` (replays and slides). Tools as run: `tools/remote_gnss/`.
+README of defects), `analysis/` (replays and slides). The loop's tools as run: `tools/remote_gnss/`. **Survey's capture
+and pairing code (`dab_pps`, `obs_pair2.py`) is not in this repository**; it is in the private archive's `survey/scripts/`.
