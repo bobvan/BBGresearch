@@ -116,8 +116,8 @@ by −1 ns/s per ppb. Overnight, 65 steps: **−1.00 ± 0.05** (Caleb's regressi
 
 ## What limits it now [D]
 - **The crystal between observations.** Overnight its natural rate (5-minute means, derived from truth and the applied
-  correction) ran in a sawtooth between 19 and 37 ppb: a slow climb over about three hours, then a fall of about 15 ppb
-  within 20 minutes, twice (just before 00:00Z, the −3.7 µs excursion, and near 03:15Z). Over all the tests it ranged 16 to
+  correction) ran in a sawtooth between 19 and 38 ppb with a cycle of about 3.3 h: a climb over 2 to 2.5 h, then a fall of about
+  15 ppb within 20 minutes, twice (14.8 ppb from 23:50Z, the −3.7 µs excursion, and 15.8 ppb from 03:08Z; Caleb). Over all the tests it ranged 16 to
   51 ppb. TimeHat sat on a desk beside a radiator and a window (Bob), which fits a thermostat cycle [A]; no temperature or
   fan log exists, and both should be logged next time.
 - **Part of the short-term wander is the test's own cadence [M, Caleb]:** folded on the capture cycle, the rate shows a
@@ -145,7 +145,7 @@ by −1 ns/s per ppb. Overnight, 65 steps: **−1.00 ± 0.05** (Caleb's regressi
 - **Unequal durations.** The free runs were 1 h (3 h on night 1) and the steered runs up to 8.25 h, so "28 µs against
   0.63 µs" compares an hour of coasting with a night of steering, in the steering's disfavour. No 8-hour free run of this
   crystal exists; night 1's reached 75 µs in 3 h. The like-for-like figure is derived, not measured: integrating the
-  crystal's measured rate over the steered night against its hand-over frequency gives **+192 µs at the end** [D].
+  crystal's measured rate over the steered night against its hand-over frequency gives **+192 µs at the end** [D] (182 to 202 µs for a ±5 % uncertainty in the frequency control's scale; Caleb).
 - **One signal class.** LF (eLoran, the time-signal stations), DVB-T and FM were captured in pairs but not used in the loop:
   their observables were not real-time ready. Five DAB blocks carried it.
 - **Not bbgld or bbgnd.** The loop is a test script (`tools/remote_gnss/`); it has no arm biases as filter states, no
