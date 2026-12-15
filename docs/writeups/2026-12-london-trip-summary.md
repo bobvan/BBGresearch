@@ -1,0 +1,93 @@
+# London, December 2026: what we did and what we found
+
+**The lead, 2026-12-14, for Bob. A summary of the record, not a new result.** Each item names its page or says where it
+still lives only in working notes. Marks: **[M]** measured, **[D]** derived. Everything here is preliminary: one week, two
+sites, consumer receivers. Sites are named FiL0 (a rooftop, where the node LonSky stays) and FiL1 (indoors, where
+TimeHat observed for the week); their locations are not published.
+
+## In one paragraph
+
+We took two BBG clocks to London, left one running on a roof, surveyed what a European city offers for time transfer,
+and ran the project's first **remote-GNSS** test: a clock with its GNSS withheld was steered for 8.25 hours using only
+broadcast observations shared with the other site, and held 0.63 µs rms while the same clock, coasting, drifted 28 µs in
+an hour. Digital radio (DAB) turned out to be the best signal we have measured anywhere: every multiplex is locked to
+GPS, and two-site observations agree with GNSS truth to about 100 ns per capture on $40-class receivers.
+
+## 1. A node that stays: LonSky at FiL0
+
+- **Built, fixed and installed** [M]: a Pi 5 with an i210, the V1 watermark board, two RTL-SDR dongles, an RSPduo, an LF
+  rod and a u-blox F9P, on PoE in a weatherproof box. Two wiring faults (the PPS bus and the GNSS pulse) and a PCIe
+  ribbon were found and fixed on site; the watermark was then proven from the RF on every line (`watermark-v1-build-sheet.md`,
+  `london-kit-checklist.md`).
+- **Power is adequate** [M]: 4.89 to 4.94 V at the Pi under the roof plan and the worst-case load, no throttling.
+- **It restarts itself**: a boot supervisor waits for network time, sets the PHC, disciplines it from the GNSS pulse and
+  establishes the comb and PPS. A deliberate USB power cycle (12-10) showed it can recover a stuck receiver remotely:
+  all devices returned, the comb kept its epoch, and two side effects were found (the servo follows the receiver's first
+  pulses after power-up, a few µs for 13 s; the GNSS serial port returns in the wrong mode).
+- **Still open:** no automatic start for the survey captures, no watchdog, no automatic recovery if the card drops off
+  its bus, and no sensor for the enclosure's air temperature (CPU temperature is logged). Monitoring is being arranged.
+
+## 2. What the instruments taught us
+
+- **The i226 is not an i210** [M]: its comb edges sit on a 3.2 or 6.4 ns grid, not 8 ns, so no i210 comb figure carries
+  over (`2026-12-08-timehat-i226-comb-edges-on-a-3p2-or-6p4ns-grid.md`). 32 kHz remains the right comb rate
+  (`comb-frequency-choice.md`).
+- **Hardware that fails quietly** [M]: TimeHat's network card dropped off PCIe three times; an RSPduo tuner went 35 dB
+  deaf for a day with no error and recovered only on a USB power cycle; one feed lost its PPS at a tee. Each is now a
+  requirement or a monitoring item (`rev-a-requirements-hat.md`, H-PWR-8).
+- **The V1 board's PPS bus has a weak falling edge** [M], harmless for rising-edge timing, open for the next revision.
+- **The rod belongs outside the box** [M]: inside it lost 15 to 25 dB; outside, with a ferrite on the PoE lead, the LF
+  floors fell 13 to 15 dB. A roof interferer near 77 to 85 kHz remains.
+
+## 3. The survey: what London offers
+
+| signal | finding | status |
+|---|---|---|
+| **DAB carrier and clock** | all seven multiplexes heard are within 2.0 ppb of GPS in carrier (mean +0.02, sd 0.98 ppb) and within 8.5 ppb in symbol clock, one capture excepted [M] | page, 12-10 |
+| **DAB timing, two sites** | pair observations agree with GNSS truth to about 100 ns per capture once the PPS edge is timed to a fraction of a sample (before that fix: 1.8 µs, our own error) [M]; the transmitter identifiers decode at both sites; one multiplex is two-state and one wanders | page, 12-12; identifiers in notes |
+| **DAB timing, one site** | at FiL0 against its own GNSS, four multiplexes hold 25 to 47 ns (robust sd), TDEV 14 to 19 ns at 4 h [M, Survey, 12-14] | notes only |
+| **DVB-T** | per-symbol timing 0.6 to 0.8 ns at FiL1 [M]; at FiL0 three multiplexes track GPS (about 90 to 110 ns hourly) and **three do not**: they drift smoothly on free-running references, carrier and symbol clock together [M, Survey, 12-14] | page, 12-08; the rest notes only |
+| **LF time signals** | at FiL0 overnight, MSF and the French 162 kHz station decode in 97 and 98 of 98 captures; DCF77 is heard and never decodes (the roof interferer sits beside it); FiL1 decodes DCF77 instead [M] | first-look page 12-07; the rest notes only |
+| **eLoran (Anthorn)** | detected at both sites; arrivals 26 to 30 µs earlier than distance predicts at both; carrier timing between the sites scatters 241 ns over six hours, 125 ns without one outlying capture [M, Survey] | notes and a slide only |
+
+The contrast with Chicago is the survey's headline: there, TV pilots spread over hundreds of ppb with two stations near
+zero; in London every DAB multiplex sits at zero, because a single-frequency network forces GPS discipline on its
+transmitters. Half the DVB-T multiplexes do not share that discipline.
+
+## 4. Remote GNSS: the main experiment
+
+**Page:** `2026-12-12-london-remote-gnss-steering-a-clock-from-another-sites-dab-observations.md` (reviewed by Survey and
+Caleb), tools in `tools/remote_gnss/`.
+
+- **Design:** TimeHat's GNSS servo was stopped; its own GNSS time mark was logged every second as truth and never
+  applied. A filter on TimeHat steered its clock from DAB observations paired with LonSky's, exchanged directly between
+  the two Pis.
+- **Result** [M]: 0.63 µs rms for 8.25 h (−3.7 to +1.1 µs), against 12.4 µs rms and a 28 µs end offset in the one-hour
+  free run before. Had it coasted through that night at its hand-over frequency it would have ended about 192 µs off [D].
+- **It was not easy**: the clock sat beside a radiator, and its crystal's rate ran in a 3.3-hour sawtooth between 19 and
+  38 ppb with two falls of about 15 ppb in 20 minutes.
+- **How we got there** (four runs in two days): the first night's loop was too slow (9.2 µs); the first daytime run did
+  *worse* than coasting; then the observation error was traced to our own capture method and fixed, and five mistakes in
+  the loop were found by replaying each run on its own data.
+- **What it is not:** the biases were learned from the clock's own GNSS before the loss, so this is a **holdover aid**,
+  not yet time transfer to a clock that never had GNSS. GNSS was withheld, not lost. One crystal, one site pair, DAB only.
+
+## 5. What it changes
+
+- **For the papers and talks:** London adds a second city and a second kind of network to the survey; DAB at zero
+  beside Chicago's spread is a one-slide result, and the remote-GNSS night is the first end-to-end demonstration of the
+  charter's central class.
+- **For the hardware:** a steadier oscillator is now the measured limit of remote steering; quiet failures need
+  detection per receiver; the Pi 5's own I/O block and a clock generator with several comb outputs are both on the FoB0
+  list (`watermark-experiments-beyond-the-i210.md`, in review; `tools/pio_watermark/`).
+- **For the software:** arm biases must be tracked while GNSS is up and frozen at its loss; late observations must be
+  carried forward; a rejection must not lock the filter out or be re-opened by the signal that caused it.
+
+## 6. Owed
+
+- Measurement pages for: the two-site eLoran result, the single-site DAB and DVB-T series, the LF overnight decodes,
+  and the two-site DAB identification.
+- The test of what makes one DAB multiplex two-state (the identifiers are archived).
+- LonSky's resilience work and its monitoring.
+- Data: the paired raw behind the remote-GNSS result is archived with checksums; the LF, DVB-T and FM pairs are on
+  storage that is not backed up.
