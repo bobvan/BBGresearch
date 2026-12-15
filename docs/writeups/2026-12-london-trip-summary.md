@@ -12,7 +12,8 @@ and ran the project's first **remote-GNSS** test: a clock with its GNSS withheld
 broadcast observations shared with the other site, and held 0.63 µs rms while the same clock, coasting, drifted 28 µs in
 an hour. Digital radio (DAB) turned out to be the best signal we have measured anywhere: every multiplex heard is within
 2 ppb of GPS in carrier, and two-site observations agree with GNSS truth to about 100 ns per capture on consumer
-receivers.
+receivers (a $40 dongle at one site, an Airspy R2 at the other). In timing the multiplexes are not all alike: at each
+site one wanders or switches between two states, and it is a different one at each site.
 
 ## 1. A node that stays: LonSky at FiL0
 
@@ -46,8 +47,9 @@ receivers.
   Each is now a requirement or a monitoring item (`rev-a-requirements-hat.md`, H-PWR-8).
 - **The V1 board's PPS bus has a weak falling edge** [M], harmless for rising-edge timing, open for the next revision.
 - **The rod belongs outside the box** [M]: on the roof, inside the box, it lost 15 to 25 dB of signal-to-noise;
-  moved outside, with a ferrite on the PoE lead, the LF floors fell 13 to 15 dB (Survey's figures; an earlier indoor
-  read with the rod 35 cm from the Pi showed the floor up 25 to 38 dB). A roof interferer near 77 to 85 kHz remains.
+  moving it outside lowered the LF floors 15 to 24 dB, and a further 13 to 15 dB came when a ferrite was fitted to the
+  PoE lead and the PPS lead reconnected in one visit, so that step cannot be credited to either alone (Survey's
+  figures; an earlier indoor read with the rod 35 cm from the Pi showed the floor up 25 to 38 dB). A roof interferer at 48 to 51 and 77 to 85 kHz remains.
 
 ## 3. The survey: what London offers
 
@@ -55,10 +57,10 @@ receivers.
 |---|---|---|
 | **DAB carrier and clock** | all seven multiplexes heard are within 2.0 ppb of GPS in carrier (mean +0.02, sd 0.98 ppb) and within 8.5 ppb in symbol clock, one capture excepted [M] | page, 12-10 |
 | **DAB timing, two sites** | pair observations agree with GNSS truth to about 100 ns per capture once the PPS edge is timed to a fraction of a sample (before that fix: 1.8 µs, our own error) [M]; the transmitter identifiers decode at both sites; one multiplex is two-state and one wanders | page, 12-12; identifiers in notes |
-| **DAB timing, one site** | at FiL0 against its own GNSS, four multiplexes hold 25 to 47 ns (robust sd), TDEV 14 to 19 ns at 4 h [M, Survey, 12-14] | notes only |
-| **DVB-T** | per-symbol timing 0.6 to 0.8 ns at FiL1 [M]; at FiL0 three multiplexes track GPS (about 90 to 110 ns hourly) and **three do not**: they drift smoothly on free-running references, carrier and symbol clock together [M, Survey, 12-14] | page, 12-08; the rest notes only |
-| **LF time signals** | at FiL0 overnight, MSF and the French 162 kHz station decode in 97 and 98 of 98 captures; DCF77 is heard and never decodes (the roof interferer sits beside it); FiL1 decodes DCF77 instead [M] | first-look page 12-07; the rest notes only |
-| **eLoran (Anthorn)** | detected at both sites; arrivals tens of µs earlier than distance predicts, alike at both; carrier timing between the sites scatters 241 ns over six hours, 125 ns without one outlying capture [M, Survey] | notes and a slide only |
+| **DAB timing, one site** | at FiL0 against its own GNSS, four multiplexes hold 25 to 47 ns (robust sd, n = 138 each), TDEV 14 to 19 ns at 4 h; an UPPER BOUND: the timing carried a 238 ns float rounding of the Unix time, found and fixed 12-14; a fifth wanders (about 500 ns) and a sixth is two-state [M, Survey] | notes only |
+| **DVB-T** | per-symbol timing 0.6 to 0.8 ns at FiL1 [M]; at FiL0 three multiplexes track GPS (85 to 108 ns hourly as first computed, but that figure is dominated by the same float rounding; the first corrected capture agrees within itself to a few ns, n = 1, and the hourly figure is being re-measured) and **three do not**: they drift smoothly on free-running references (3.0e-8, 1.8e-7, 4.6e-8), carrier and symbol clock together [M, Survey] | page, 12-08; the rest notes only |
+| **LF time signals** | at FiL0, per night over five nights, MSF decodes in 93 to 96 of 96 captures and the French 162 kHz station in 96 of 96; DCF77's time code rarely decodes there (1 to 3 of 96; a roof interferer sits beside it) though its phase code is detected in some captures; FiL1 was the reverse (DCF77 74 to 83, MSF 18 to 25 of 96) [M, Survey] | first-look page 12-07; the rest notes only |
+| **eLoran (Anthorn)** | detected at both sites; arrivals tens of µs earlier than distance predicts, alike at both; carrier timing between the sites: 714 ns per pair (circular sd modulo the 5 µs carrier period, 63 pairs over 25 h, unstitched); 241 ns on one favourable evening when 17 pairs could be stitched [M, Survey] | notes and a slide only |
 
 The contrast with Chicago is the survey's headline: there, TV pilots spread over hundreds of ppb with two stations near
 zero; in London every DAB multiplex sits within 2 ppb of zero, as a single-frequency network's need for common
