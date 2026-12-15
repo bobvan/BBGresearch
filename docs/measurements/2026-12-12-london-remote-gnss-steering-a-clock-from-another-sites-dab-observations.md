@@ -153,6 +153,14 @@ by −1 ns/s per ppb. Overnight, 65 steps: **−1.00 ± 0.05** (Caleb's regressi
 - **Sample:** one pair of sites, one oscillator, one receiver pair, three days in December.
 
 ## Known defects in the data
+- ⚠ **Added 2026-12-15 (Survey):** each host's frame phase was computed with the Unix second as a float64 (238 ns
+  resolution) before the modulo; the median over ~200 frames dithers that rounding and does not remove it. Measured
+  afterwards at FiL0 on 39 captures: exact minus float = +40 ns mean (common, removed by the pair difference and the
+  per-block bias), 20 ns sd per host per capture, so about 28 ns sd per pair [D: TimeHat's half assumed alike; it cannot
+  be re-measured]. It is INCLUDED in every observation error on this page, so those figures stand as measured and are
+  slight upper bounds (75, 89 and 102 ns would be about 70, 84 and 98 ns without it). Fixed 2026-12-14 17:34Z. The
+  recognisable form of the trap: a Unix time added to a sub-microsecond quantity before a modulo; take the modulo on
+  the integer second first.
 - Observations before 14:04:33Z 12-11 carry the 4-sample edge error (night 1, runs 1 and 2).
 - Overnight, 21:40 to 23:12Z: each block's bias was taken over a shrinking set of baseline pairs (a 3-hour age limit
   wrongly applied to a frozen bias), adding steps of up to a few hundred ns; then the feed fell silent: the last
