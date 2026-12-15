@@ -10,8 +10,9 @@ TimeHat observed for the week); their locations are not published.
 We took two BBG clocks to London, left one running on a roof, surveyed what a European city offers for time transfer,
 and ran the project's first **remote-GNSS** test: a clock with its GNSS withheld was steered for 8.25 hours using only
 broadcast observations shared with the other site, and held 0.63 µs rms while the same clock, coasting, drifted 28 µs in
-an hour. Digital radio (DAB) turned out to be the best signal we have measured anywhere: every multiplex is locked to
-GPS, and two-site observations agree with GNSS truth to about 100 ns per capture on $40-class receivers.
+an hour. Digital radio (DAB) turned out to be the best signal we have measured anywhere: every multiplex heard is within
+2 ppb of GPS in carrier, and two-site observations agree with GNSS truth to about 100 ns per capture on consumer
+receivers.
 
 ## 1. A node that stays: LonSky at FiL0
 
@@ -33,8 +34,8 @@ GPS, and two-site observations agree with GNSS truth to about 100 ns per capture
   over (`2026-12-08-timehat-i226-comb-edges-on-a-3p2-or-6p4ns-grid.md`). 32 kHz remains the right comb rate
   (`comb-frequency-choice.md`).
 - **Hardware that fails quietly** [M]: TimeHat's network card dropped off PCIe three times; an RSPduo tuner went 35 dB
-  deaf for a day with no error and recovered only on a USB power cycle; one feed lost its PPS at a tee. Each is now a
-  requirement or a monitoring item (`rev-a-requirements-hat.md`, H-PWR-8).
+  deaf for a day and a half with no error (taking that feed's PPS with it) and recovered only on a USB power cycle.
+  Each is now a requirement or a monitoring item (`rev-a-requirements-hat.md`, H-PWR-8).
 - **The V1 board's PPS bus has a weak falling edge** [M], harmless for rising-edge timing, open for the next revision.
 - **The rod belongs outside the box** [M]: inside it lost 15 to 25 dB; outside, with a ferrite on the PoE lead, the LF
   floors fell 13 to 15 dB. A roof interferer near 77 to 85 kHz remains.
@@ -48,11 +49,11 @@ GPS, and two-site observations agree with GNSS truth to about 100 ns per capture
 | **DAB timing, one site** | at FiL0 against its own GNSS, four multiplexes hold 25 to 47 ns (robust sd), TDEV 14 to 19 ns at 4 h [M, Survey, 12-14] | notes only |
 | **DVB-T** | per-symbol timing 0.6 to 0.8 ns at FiL1 [M]; at FiL0 three multiplexes track GPS (about 90 to 110 ns hourly) and **three do not**: they drift smoothly on free-running references, carrier and symbol clock together [M, Survey, 12-14] | page, 12-08; the rest notes only |
 | **LF time signals** | at FiL0 overnight, MSF and the French 162 kHz station decode in 97 and 98 of 98 captures; DCF77 is heard and never decodes (the roof interferer sits beside it); FiL1 decodes DCF77 instead [M] | first-look page 12-07; the rest notes only |
-| **eLoran (Anthorn)** | detected at both sites; arrivals 26 to 30 µs earlier than distance predicts at both; carrier timing between the sites scatters 241 ns over six hours, 125 ns without one outlying capture [M, Survey] | notes and a slide only |
+| **eLoran (Anthorn)** | detected at both sites; arrivals tens of µs earlier than distance predicts, alike at both; carrier timing between the sites scatters 241 ns over six hours, 125 ns without one outlying capture [M, Survey] | notes and a slide only |
 
 The contrast with Chicago is the survey's headline: there, TV pilots spread over hundreds of ppb with two stations near
-zero; in London every DAB multiplex sits at zero, because a single-frequency network forces GPS discipline on its
-transmitters. Half the DVB-T multiplexes do not share that discipline.
+zero; in London every DAB multiplex sits within 2 ppb of zero, as a single-frequency network's need for common
+timing would explain [D]. Half the DVB-T multiplexes do not share that discipline.
 
 ## 4. Remote GNSS: the main experiment
 
@@ -66,7 +67,7 @@ Caleb), tools in `tools/remote_gnss/`.
   free run before. Had it coasted through that night at its hand-over frequency it would have ended about 192 µs off [D].
 - **It was not easy**: the clock sat beside a radiator, and its crystal's rate ran in a 3.3-hour sawtooth between 19 and
   38 ppb with two falls of about 15 ppb in 20 minutes.
-- **How we got there** (four runs in two days): the first night's loop was too slow (9.2 µs); the first daytime run did
+- **How we got there** (five runs in three days): the first night's loop was too slow (9.2 µs); the first daytime run did
   *worse* than coasting; then the observation error was traced to our own capture method and fixed, and five mistakes in
   the loop were found by replaying each run on its own data.
 - **What it is not:** the biases were learned from the clock's own GNSS before the loss, so this is a **holdover aid**,
