@@ -17,16 +17,23 @@ receivers.
 ## 1. A node that stays: LonSky at FiL0
 
 - **Built, fixed and installed** [M]: a Pi 5 with an i210, the V1 watermark board, two RTL-SDR dongles, an RSPduo, an LF
-  rod and a u-blox F9P, on PoE in a weatherproof box. Two wiring faults (the PPS bus and the GNSS pulse) and a PCIe
-  ribbon were found and fixed on site; the watermark was then proven from the RF on every line (`watermark-v1-build-sheet.md`,
+  rod and a u-blox F9P, on PoE in a weatherproof box. Four faults were found and fixed on site (the PPS wire twice,
+  the GNSS pulse wire, a GNSS antenna connector, two swapped receivers with a pad missing), all mechanical, all from
+  transport or boxing; the PCIe ribbon was reseated as a precaution. The watermark was then proven from the RF on every line (`watermark-v1-build-sheet.md`,
   `london-kit-checklist.md`).
-- **Power is adequate** [M]: 4.89 to 4.94 V at the Pi under the roof plan and the worst-case load, no throttling.
+- **Power is adequate** [M]: 4.89 to 4.94 V at the Pi under the roof plan and the worst-case load, no throttling and
+  no USB over-current (the injector's rating is by plan, not read from the host).
 - **It restarts itself**: a boot supervisor waits for network time, sets the PHC, disciplines it from the GNSS pulse and
-  establishes the comb and PPS. A deliberate USB power cycle (12-10) showed it can recover a stuck receiver remotely:
-  all devices returned, the comb kept its epoch, and two side effects were found (the servo follows the receiver's first
+  establishes the comb and PPS. Every boot is a new comb epoch, and with no GNSS fix there is no pulse and so no
+  watermark. A deliberate USB power cycle (12-10) showed it can recover a stuck receiver remotely: all devices
+  returned, the supervisor neither stepped nor re-established, the comb and PPS were found at their usual levels in
+  the next captures, and two side effects were found (the servo follows the receiver's first
   pulses after power-up, a few µs for 13 s; the GNSS serial port returns in the wrong mode).
+- **Settled on site:** the rod passed its linearity step (10 to 32 kΩ: −9.7 and +9.6 dB against 10.1 expected); the
+  MF line needs no extra pad (its peak, 0.73 of full scale day and night, is the comb's).
 - **Still open:** no automatic start for the survey captures, no watchdog, no automatic recovery if the card drops off
-  its bus, and no sensor for the enclosure's air temperature (CPU temperature is logged). Monitoring is being arranged.
+  its bus, no sensor for the enclosure's air temperature (CPU temperature is logged), and no record here of how the
+  hole drilled for the rod's lead was sealed. Monitoring is being arranged.
 
 ## 2. What the instruments taught us
 
@@ -34,11 +41,13 @@ receivers.
   over (`2026-12-08-timehat-i226-comb-edges-on-a-3p2-or-6p4ns-grid.md`). 32 kHz remains the right comb rate
   (`comb-frequency-choice.md`).
 - **Hardware that fails quietly** [M]: TimeHat's network card dropped off PCIe three times; an RSPduo tuner went 35 dB
-  deaf for a day and a half with no error (taking that feed's PPS with it) and recovered only on a USB power cycle.
+  deaf for about 34 hours with no error (taking that feed's PPS with it): a stuck state, not damage, cleared only by a
+  USB replug and a driver-service restart.
   Each is now a requirement or a monitoring item (`rev-a-requirements-hat.md`, H-PWR-8).
 - **The V1 board's PPS bus has a weak falling edge** [M], harmless for rising-edge timing, open for the next revision.
-- **The rod belongs outside the box** [M]: inside it lost 15 to 25 dB; outside, with a ferrite on the PoE lead, the LF
-  floors fell 13 to 15 dB. A roof interferer near 77 to 85 kHz remains.
+- **The rod belongs outside the box** [M]: on the roof, inside the box, it lost 15 to 25 dB of signal-to-noise;
+  moved outside, with a ferrite on the PoE lead, the LF floors fell 13 to 15 dB (Survey's figures; an earlier indoor
+  read with the rod 35 cm from the Pi showed the floor up 25 to 38 dB). A roof interferer near 77 to 85 kHz remains.
 
 ## 3. The survey: what London offers
 
