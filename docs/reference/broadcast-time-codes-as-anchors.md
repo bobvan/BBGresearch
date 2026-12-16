@@ -4,6 +4,15 @@
 
 **Short answer: yes, both are anchors, and both are coarse ones — RBDS CT to 0.1 s by specification (worse in practice), PSIP STT to 1 s — so neither resolves the next rung below the second (the ATSC PN511 field, 24.2 ms cell), and a millisecond-class mark (WWV, NTS over a link, or an ATSC 3.0 bootstrap) is still needed between them and the ladder. What they add that WWV does not: they are present 24 h/day indoors on the signals we already receive, and PSIP carries the leap-second count.**
 
+> ⚠ **2026-12-16 (Survey): measured since, and this page's answer is narrowed.** Everything above was written from the standards
+> before any measurement. On the air, no Chicago station met its own specification: RDS clock time was 0.25 s to 15 s late,
+> and PSIP 0.3 to 19.8 s late, with drifts and resets. That makes them **not anchors at all**, not merely coarse ones. Two codes
+> that this page did not cover, or covered only from the standard, behave differently. Each is defined as the emission time of
+> a frame feature, and each is late by a **constant**: ATSC 3.0's time field in Chicago (11.885 s), and DAB's FIG 0/10 in
+> London (0.87 to 0.92 s, unchanged to within 0.05 ms for a week at two sites). Once that constant is calibrated by one clock
+> with GNSS, DAB is an anchor at 0.1 ms. The comparison, with London's RDS and DVB-T measured as well:
+> [`2026-12-16-soop-time-codes-chicago-and-london.md`](../measurements/2026-12-16-soop-time-codes-chicago-and-london.md).
+
 ## FM RBDS Clock Time (group 4A)
 
 | item | value | source |
