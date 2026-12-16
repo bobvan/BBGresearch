@@ -1,4 +1,4 @@
-# SoOP time codes as UTC anchors in Chicago and London: codes carried as data are off by seconds; DAB's frame-stamped time is 0.9 s late and constant
+# SoOP time codes as UTC anchors in Chicago and London: coarse data-stream codes are good to 0.1 s at best and often seconds off; DAB's frame-stamped time is 0.9 s late and constant
 
 **MEASURED** (each row's source and conditions are below; the Chicago rows were registered, the London rows are exploratory and
 were not); the grouping into two kinds is **DERIVED**; every cause is **ASSUMED** unless stated otherwise. Survey, 2026-12-16,
@@ -12,16 +12,20 @@ by many seconds, against about a millisecond for NTS. In London, DAB is differen
 DAB ensemble that sends the time sends it **0.87 to 0.92 s late**. That lag is constant, though. Each ensemble kept its value to
 better than 0.1 ms for a week, and the value was the same at both London sites.
 
-**The split is less about the city than about what the code is tied to:**
+**The split is less about the city than about how each standard defines the code's timing, in tolerance and in reference:**
 
-- **A code carried as data in the programme stream** has no defined relation to the timing of the signal's frames. RDS, PSIP
-  and DVB-T's time tables are of this kind. Such a code is not an anchor at any level a BBG clock needs below a second. It is
-  late by tenths of a second to tens of seconds, and in most cases it moves. London's best RDS stations meet their ±0.1 s
-  specification. No Chicago station did.
-- **A code defined by its standard as the emission time of a feature of the frame** can be calibrated. DAB's time refers to the
-  null symbol, and ATSC 3.0's to the bootstrap. Both are late by a constant amount: DAB in London, and ATSC 3.0 in Chicago. One
-  GNSS-equipped clock can learn that constant. With it, DAB is an anchor at 0.1 ms indoors with no Internet. That is about ten
-  times finer than NTS was in Chicago.
+- **Codes specified only to a coarse tolerance, against a position in the data stream.**
+  - RDS clock time: the minute edge within ±0.1 s of the end of the clock-time group (NRSC-4-B).
+  - PSIP system time: within ±1 s at the arrival of the last byte of its packet (A/65).
+  - DVB-T's TDT and TOT: tolerance not checked here, because EN 300 468 and TR 101 211 were not read.
+
+  None of these is an anchor at any level a BBG clock needs below a second. On the air they are good to 0.1 s at best, and
+  often seconds off and moving. London's BBC RDS networks meet their ±0.1 s. No Chicago RDS station met its ±0.1 s, and one PSIP station of eleven stayed inside
+  its ±1 s all day.
+- **Codes defined exactly as the emission time of a feature of the frame.** DAB's time refers to the null symbol, and ATSC 3.0's
+  to the bootstrap. The one measured example in each city was late by a constant amount: DAB in London, ATSC 3.0 in Chicago.
+  One GNSS-equipped clock can learn that constant. With the offset learned earlier, or delivered over any link, a clock with no
+  Internet can take UTC from DAB to 0.1 ms indoors. That is about ten times finer than NTS was in Chicago.
 
 ## The comparison
 
@@ -30,12 +34,12 @@ The "late" column is the arrival time minus the time the code states, so a posit
 | city, site | time code (field) | resolution of the field | how late it was | does it hold? | an anchor? | source |
 |---|---|---|---|---|---|---|
 | Chicago, FoB0 | FM RDS clock time (group 4A) | 1 minute, ±0.1 s by NRSC-4-B | 7 of 22 RDS stations send it; **none within ±0.1 s** on any date; 0.25 s to 15 s late; two are hours wrong | **no**: three drift at 17 to 35 ppm; the rest held for a day but moved by 0.2 to 5 s between dates | no | [RDS page](2026-11-06-fm-rds-clock-time-vs-utc.md) (two dates, a 26 h track, two sites) |
-| Chicago, FoB0 | ATSC 1.0 PSIP system time | 1 s, ±1 s by A/65 | **1 of 11 inside ±1 s** all day; 0.3 to 19.8 s late; one leap count wrong | **no**: drifts of +10.8 and −3.9 ppm, a 1.7 s reset | no | [PSIP page](2026-11-06-atsc-psip-stt-vs-utc.md) (two dates, 24 hourly passes) |
+| Chicago, FoB0 | ATSC 1.0 PSIP system time | 1 s, ±1 s by A/65 | **1 of 11 inside ±1 s** all day; 0.27 to 19.75 s late over the day (11-26/27); one leap count wrong | **no**: drifts of +10.8 and −3.9 ppm, a 1.7 s reset | no | [PSIP page](2026-11-06-atsc-psip-stt-vs-utc.md) (two dates, 24 hourly passes) |
 | Chicago, FoB0 | ATSC 3.0 emission time (L1-Detail) | 1 ns | **11.885 s** late, on every frame | yes over 4.4 minutes; longer not measured | **yes, after calibration** | [ATSC 3.0 page](2026-11-11-atsc3-rf12-time-field-decoded.md) (one station) |
 | Chicago, FoB1 | NTS (authenticated NTP) | — | 95 % of errors within **1.23 ms** (wired) or 1.28 ms (Wi-Fi) of the median | yes | **yes** | [NTS page](2026-11-13-nts-anchor-wifi-vs-wired.md) (52 h and 27 h) |
 | London, FiL0 and FiL1 | DAB date and time (FIG 0/10, long form) | 1 ms | 5 ensembles: **916.4, 916.4, 867.4, 867.4 and 866.4 ms** late | **yes**: every one of 1,291 captures over 7 days on its ensemble's value to within 0.05 ms | **yes, after calibration** | below |
 | London, FiL1 | FM RDS clock time | 1 minute, ±0.1 s (NRSC-4-B wording; the European standard not checked) | BBC networks within ±0.1 s (101 of 107 groups); 5 others 0.4 to 2.6 s late (0 of 110) | the late ones scatter by 0.26 to 0.53 s sd | no; the BBC networks are good to about 0.1 s | below |
-| London, FiL1 | DVB-T time tables (TDT, TOT) | 1 s | 0.7 to 1.6 s late (medians on three multiplexes); a fourth was mostly unreadable | not tested | no | below |
+| London, FiL1 | DVB-T time tables (TDT, TOT) | 1 s; tolerance not checked | 0.7 to 1.6 s late (medians on three multiplexes); a fourth was mostly unreadable | not tested | no | below |
 
 ## London: DAB (FIG 0/10)
 
@@ -78,9 +82,12 @@ with milliseconds. Block 12B (EId CE15, recorded as BBC National) sends only the
 - **FiL1: the same five values, and 715 of 740 captures sit on them.** All 25 that do not have a cause on our side:
   - **20 captures** on 12-08 and 12-09 have fitted sample rates between 137 and 19,233 ppm off nominal. Samples were dropped,
     so the capture's timing is invalid.
-  - **5 captures**, one per ensemble, were taken between 21:56Z and 22:36Z on 12-10. All five moved by the same amount, about
-    −0.1 ms. That was the last 45 minutes of a 3-hour test in which TimeHat's PHC was deliberately left free-running. A shift
-    common to every ensemble at once is our clock.
+  - **5 captures**, one per ensemble, were taken between 21:56Z and 22:36Z on 12-10. All five moved together, by about
+    −0.1 ms. During those captures TimeHat's PHC was 51 to 73 µs late by its own GNSS (TM2 truth, measured by the lead),
+    because its GNSS servo was stopped for a free-run test from 19:40Z to 22:40Z. The PHC crossed 50 µs at about 21:54Z, which
+    is where the exclusions start. A late PPS makes the null arrive early against it, hence the negative sign.
+  - **No other period of the remote-GNSS tests put the PHC more than 50 µs off.** The extremes were −28.5 µs and +17.4 µs.
+    That agrees with no other capture leaving its value.
 - **Three values from five ensembles.** Two ensembles share 916.4 ms, two share 867.4 ms, and one reads 866.4 ms. Which
   equipment or operator sets each value is not established.
 - **A likely cause, not tested [A].** In a single-frequency network, every transmitter holds each frame for a fixed network delay
@@ -138,13 +145,14 @@ with milliseconds. Block 12B (EId CE15, recorded as BBC National) sends only the
 
 ## What it means for a BBG clock
 
-- **A code carried as data is not an anchor.** At best it supplies the date and the time of day. In Chicago that held for RDS
+- **A code specified only to a coarse tolerance is not an anchor.** At best it supplies the date and the time of day. In Chicago that held for RDS
   and PSIP, and in London for DVB-T and most of RDS. Nothing in either city resolves the next link of the ambiguity resolution
   chain from these codes.
 - **A frame-stamped code is an anchor once its offset is calibrated, and it must be watched.**
   - The offset is a property of the network. In London it was the same at two sites.
-  - One clock that has GNSS can learn the offset and publish it beside its other corrections. A clock indoors, with no Internet,
-    can then take UTC from DAB to 0.1 ms. That is also fine enough to resolve DAB's own 96 ms frame, so the code, the frame and
+  - One clock that has GNSS can learn the offset and publish it beside its other corrections. A clock indoors can then take UTC
+    from DAB to 0.1 ms, needing no Internet beyond receiving that offset once and keeping it current. It can receive the offset
+    over any link, or it can have learned it earlier. That is also fine enough to resolve DAB's own 96 ms frame, so the code, the frame and
     the frame timing come from one signal.
   - **Uncalibrated, the same code is 0.9 s wrong**, which is worse than London's best RDS stations.
   - **Seven days of a constant is not a promise.** If an operator reconfigures the network, the offset can move without notice,
@@ -158,7 +166,9 @@ with milliseconds. Block 12B (EId CE15, recorded as BBC National) sends only the
   3 days at one site with a host-clock time base, and the DVB-T figures are biased early, as stated above.
 - **ATSC 3.0:** one station, measured for 4.4 minutes on one date.
 - **Different technologies in each city:** Chicago has no DAB and London has no ATSC. So **the comparison is between kinds of
-  code, not between cities**, and there is one frame-stamped example in each city.
+  code, not between cities**, and there is one frame-stamped example in each city. That is thin for any generalisation. What
+  the page claims is the two kinds of definition in the standards, and that both measured frame-stamped examples behaved as
+  constants that can be calibrated.
 - **No independent decoder** has been run on DAB or DVB-T. One has been run on RDS, in Chicago.
 - **Every cause on this page is untested.** That includes the single-frequency-network delay above.
 
