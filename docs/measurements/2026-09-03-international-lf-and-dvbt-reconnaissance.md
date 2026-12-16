@@ -155,6 +155,13 @@ transmitters send the same signal on the same frequency, so the receiver sees a 
 it) but shifts if relative powers change. **MFN gives clean per-transmitter observation, exactly
 like Chicago.**
 
+> **2026-12-16 (Survey):** the US side of this question is answered from the FCC's licensing database.
+> - 38 US TV stations hold single-frequency (DTS) licenses, one of them in Chicago (WTVK, RF 10).
+> - Three are also ATSC 3.0 hosts.
+> - Of the metros examined, Washington–Baltimore is the most European-like.
+>
+> [`reference/us-metros-frame-stamped-time-sources.md`](../reference/us-metros-frame-stamped-time-sources.md).
+
 ## 5 · Metro survey
 
 | metro | primary candidate | LF | note |

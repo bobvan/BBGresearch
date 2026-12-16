@@ -13,6 +13,10 @@
 > London (0.87 to 0.92 s, unchanged to within 0.05 ms for a week at two sites). Once that constant is calibrated by one clock
 > with GNSS, and delivered to other clocks and kept current, DAB is an anchor at 0.1 ms. The comparison, with London's RDS and DVB-T measured as well:
 > [`2026-12-16-soop-time-codes-chicago-and-london.md`](../measurements/2026-12-16-soop-time-codes-chicago-and-london.md).
+>
+> **Also 2026-12-16:** a third frame-stamped code exists on US FM. HD Radio's frame number (ALFN) counts frames from the
+> GPS epoch, so each frame edge is a GPS-time mark. Each station also signals a "time locked to GPS" bit, and must not send
+> clock data without it (NRSC-5 SIS Transport §5.4). Unmeasured here: [`us-metros-frame-stamped-time-sources.md`](us-metros-frame-stamped-time-sources.md) §5.
 
 ## FM RBDS Clock Time (group 4A)
 

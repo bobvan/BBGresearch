@@ -311,6 +311,12 @@ These are **low-power stations** — KPDS-LD and WTVK — and the counterintuiti
 the LPTV operators are GPS-locked while the UHF majors run free. ch7 is the undisciplined control
 in the same band, same antenna, same capture, 5,700× further off nominal.
 
+> **2026-12-16 (Survey), from the FCC's licensing database:** WTVK's lock now has a likely explanation. LMS lists WTVK as a
+> **full-service** station (not LPTV) holding an active **DTS (single-frequency) license**: 2 transmitters licensed, and a
+> permit for 4 granted 2026-03-18. The rule requires a DTS station's transmitters to be synchronized. KPDS-LD has no DTS
+> record, so its lock is still unexplained. Neither license proves the transmitters are on the air.
+> [`reference/us-metros-frame-stamped-time-sources.md`](reference/us-metros-frame-stamped-time-sources.md) §2.
+
 **ch9 and ch10 do not share a clock**, proven the hard way: their differential is *worse* than
 either channel alone at long τ (12.5 ns vs 4.9 and 7.8 at 100 s). Independent wander adds.
 
@@ -736,8 +742,8 @@ monitoring against a spoofed anchor needs. Buried at 10 MHz by the lab Rb's leak
 |---|---|
 | **Paging 929–932 MHz** | carriers are real (29–46.8 dB, continuous) but the 2441.9 Hz "symbol clock" was **RETRACTED** as a search artifact; no frame sync recovered |
 | **Airband 118–137 MHz** | carrier exists only while someone is talking — **availability-limited** by design. Also: one wideband AM transmission reads as ~13 peaks to a 40 kHz dedup picker |
-| **Low VHF ch2–6** | empty; US broadcasters abandoned it |
-| **HD Radio** | test void — 99.94% clipping, autogain failed |
+| **Low VHF ch2–6** | empty; US broadcasters abandoned it. ⚠ 2026-12-16: LMS lists WRME-LD as an ATSC 3.0 host on RF 6 (82–88 MHz) in the Chicago market; whether it reaches FoB0 or FoB1 is unchecked |
+| **HD Radio** | test void — 99.94% clipping, autogain failed. ⚠ 2026-12-16: by its standard the frame number is GPS time and each station signals a "time locked to GPS" bit, so it deserves a proper test (`reference/us-metros-frame-stamped-time-sources.md` §5) |
 
 ## ⚠ Everything in this ledger is conditioned on detectability
 
