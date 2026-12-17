@@ -35,13 +35,20 @@ GNSS, and everything it knows about UTC comes from bbgnd plus its own surveyed p
 | watermark | TimeHat's own PHC: PPS on SDP0, 32 kHz comb on SDP3, through the one-line V1 injector that went to FiL1 with it (comb 1 kΩ + 15 pF, PPS 560 Ω + 33 pF), its branch into an SMA tee on the whip line, never straight into the dongle | inspect its joints first (LonSky's broke twice in transport). Established at the start of each run (RULE 2) and proved from the RF on THIS dongle at FoB0 (RULE 1): comb at the PN511 tunes, PPS at a quiet tune from 30 to 75 MHz, converter peak under 0.4. The i226's PEROUT edges sit on a 3.2 or 6.4 ns grid, not the i210's 8 ns, so f_m and anything derived from the 8 ns tick must be re-derived (CLAUDE.md, comb-analysis row) |
 | GNSS | **none used.** Either unplug the F9P's antenna, or keep the F9P logging UBX-TIM-TM2 as a second truth that no software applies | Bob's choice. Logging-only is how London ran. Its time mark carries a hidden latch quantization of about 8 ns with no qErr (`2026-12-03-f9p-and-f10n-extint-latch-quantization.md`): a cross-check at 100 ns, not at 20 |
 | network | bbgnd's /SIGNET mount (SigNetCorr for ATSC 1.0 PN511 ch19, ch24, ch33, today from MadHat and NewHat); NTS optional | caster credentials stay off the repository |
-| PPS OUT | a **buffered copy of SDP0**: a small CMOS fan-out (for example a dual 74LVC buffer on 3.3 V) fed from SDP0's SMA, one output to the injector and the other through about 50 Ω series into the TICC | not a second pin: the i226 has two periodic outputs and the watermark uses both, and assigning one to another pin moves it rather than copying it (Hardy). The buffer keeps the TICC cable off the injector and protects the pin (a bare pin into 50 Ω runs tens of mA). It changes the watermark's source, so RULE 1 is re-proved after fitting it |
-| truth | a TICC: channel A the lab PPS (GNSSDO+, the same distribution that MadHat's SDP2 witnesses), channel B TimeHat's PPS OUT | record both cable delays; the TICC's zero is the lab PPS, good to a few ns of UTC via GPS [A]. TimeHat's edge sits on the i226's 3.2 or 6.4 ns grid, so the series carries an edge-quantization sawtooth of up to one tick [D]: name it beside any few-ns result |
+| PPS OUT | a **buffered copy of SDP0**: a small CMOS fan-out (for example a dual 74LVC buffer on 3.3 V) fed from SDP0's output, one output to the injector and the other through about 50 Ω series into the TICC | not a second pin: the i226 has two periodic outputs and the watermark uses both, and assigning one to another pin moves it rather than copying it (Hardy). The buffer keeps the TICC cable off the injector and protects the pin (a bare pin into 50 Ω runs tens of mA). It changes SDP0's load (a load change on SDP0 moved the comb 3.5 dB through a resistive combiner on 09-27), so RULE 1 is re-proved after fitting it |
+| truth | a TICC: channel A the lab PPS (GNSSDO+, the same distribution that MadHat's SDP2 witnesses), channel B TimeHat's PPS OUT | record both cable delays; the TICC's zero is the lab PPS, good to a few ns of UTC via GPS [A]. Match the two edges at the TICC (amplitude, rise time, threshold) and record both rise times. TimeHat's edge truncates onto the i226's 3.2 or 6.4 ns grid with a phase that depends on `adj`, and it can PARK at one value for long periods (at `adj` = 0 it never moves) [D, Caleb]: budget it as a bias of up to one grid step, which Phase 0 absorbs only if the phase is the same then and later, not as noise that averages |
 
-**Phase 0, before any cold start:** run TimeHat on its own F9P (`tm2servo`) for an hour and read the TICC. That
-calibrates the truth path's constant (cables, buffer, pin, PHC-to-PPS) against GNSS on this bench, so later TICC readings
-are errors against UTC via GPS rather than against an unknown offset. **The F9P needs a sky-view antenna for this** (a
-split from a roof antenna); an indoor GNSS solution would calibrate against its own multipath bias (Hardy).
+**Phase 0, before any cold start: calibrate against the LAB PPS, not the F9P** (Caleb). Run `ts2phc` on TimeHat from
+the lab PPS into a free EXTTS pin (SDP1 or SDP2) for an hour and read the TICC. That gives the pin, buffer and cable
+constant directly, against the same edge the TICC uses as its zero, so later readings are errors against the lab PPS
+rather than against an unknown offset. **Phase 0b**, only if the F9P stays as a second truth: an hour on the F9P
+(`tm2servo`), which measures the F9P's own antenna, cable and receiver bias against the lab PPS. It needs a sky-view
+antenna (a split from a roof antenna); an indoor GNSS solution would calibrate against its own multipath bias (Hardy).
+
+**Two references, reported apart (Caleb).** The network's UTC comes from MadHat's and NewHat's own GNSS, not from the lab
+PPS. Log MadHat's lab-PPS witness (its SDP2) through every run, and report TimeHat against the lab PPS and the network
+against the lab PPS separately. NewHat at FoB1 has no lab witness, so a result from the NewHat-only bbgnd carries NewHat's
+receiver and antenna bias unmeasured: it is "against NewHat's UTC" unless that bias is bounded or calibrated.
 
 **Before a multi-hour run (Hardy):**
 
@@ -50,8 +57,26 @@ split from a roof antenna); an indoor GNSS solution would calibrate against its 
 - read `config.txt` for a forced Gen3 link and the link's ASPM state (`lspci` LnkCtl); returning to Gen2 or disabling L1
   for the run are host changes on a box shared with PePPAR-Fix, so they need Bob's go and a word to PePPAR-Fix;
 - run on the 5 V 5 A supply and log `get_throttled`;
-- **a `link lost` ENDS that run.** Recovery restarts the PHC from system time, which is a new cold start; never splice
-  across it. The TICC is itself a detector: the PPS stops.
+- **a `link lost` ENDS that run.** Recovery restarts the PHC from system time at zero adjustment with the pins dead,
+  which is an unplanned cold start; never splice across it. The TICC is itself a detector: the PPS stops.
+- raw IQ goes to a RAM spool, never the SD card (Survey saw silent sample loss on TimeHat writing raw to the card); and no
+  remote USB power cycle to un-wedge the dongle unless TimeHat's network is wired.
+
+**The i226 watermark at a cold start (Caleb).** Nothing yet validates it at 20 to 100 ns: London steered this i226 to
+0.63 µs, not to ns. So:
+
+- **order:** step the PHC (host time plus the 37 s TAI offset) FIRST, then establish and prove the pins. A step killed the
+  frequency-mode comb on the i210 (09-28) and is untested on the i226. After arming, only slews; any later step is a
+  re-arm, a re-proof and a logged event;
+- **`adj` = 0 is suspect:** on the i210 a free-running PHC at exactly zero adjustment showed a fake 1.0 ns edge
+  displacement, and the i226's half-period is also a fractional number of grid steps. Trust no comb fine time until
+  `adj` has left 0, and record `adj` with every capture;
+- **free grid resolution:** a cold start sweeps `adj` from 0 to the crystal's correction by itself, which is the one
+  thing that separates the 3.2 from the 6.4 ns grid. Log `adj` and the comb's sideband offsets during acquisition;
+- **the dongle's crystal:** record its offset and keep the PHC a few ppm away from it, or the sampling-clock beat
+  (GLOSSARY *f_sb*) slows and fine time degrades;
+- **anything that assumes the 8 ns tick** (sideband-order identification, the f_m prediction, M·f_m) is re-derived before
+  any ns claim at UHF.
 
 ## The signal chain from a cold start
 
@@ -61,8 +86,8 @@ the chain below.
 
 | link | gives | arm A (NTS allowed) | arm B (Bob's hope: broadcast only) |
 |---|---|---|---|
-| which second and which 12 ms | the coarse anchor | NTS, ms [M: bbgad@ntp runs on both hosts] | an **HD Radio** frame edge, labeled, its bias published by bbgnd |
-| which comb edge is the second | the watermark's coarse time | TimeHat's PPS at a quiet tune from 30 MHz up | same |
+| which second, and which PN511 field (half-cell 12.1 ms) | the coarse anchor | NTS: it must be good to about 4 ms (the 3× allowance); measure it, do not assume it | an **HD Radio** frame edge, labeled, its bias published by bbgnd |
+| which comb edge is the second (the comb cell, half-cell 7.8 µs) | the watermark's coarse time | TimeHat's PPS at a quiet tune, carried to the UHF capture by an **unbroken sample count** | same |
 | the PN511 field, to tens of ns | fine time | bbgnd's SigNetCorr plus TimeHat's own PN511 observations (`bbgad@pn511`, `bbgad@signet`) | same |
 
 - **Arm A uses parts that exist.** bbgnd publishes the three PN511 SigClocks now, and the signet arm is live, though
@@ -77,10 +102,16 @@ the chain below.
   anchor; DAB is not on air here, and ATSC 3.0 needs the X310's 6 MHz.
 - **Step 0 for arm B:** a 10-minute HD Radio look on TimeHat's own whip and dongle, before anyone builds it. Whether an
   indoor whip decodes HD Radio there at all is the open risk (Survey offers to run it once TimeHat is set up).
-- **The integer must come from the chain, never from the filter.** The signet arm today unwraps its phase to the cell
-  nearest the KF's own prediction, which is circular at a cold start (CLAUDE.md, *let a WRAPPED arm vote against… the
-  estimator that supplies its integer*). In this experiment the KF has no prediction worth trusting until the chain has
-  supplied one.
+- **There are TWO integers, and the chain must supply both, never the filter (Caleb).** The signet arm today unwraps
+  its phase to the comb cell nearest the KF's own prediction, which is circular at a cold start (CLAUDE.md, *let a WRAPPED
+  arm vote against… the estimator that supplies its integer*).
+  - The **PN511 field** (24.2 ms) comes from NTS or HD Radio, easily.
+  - The **comb cell** (15.625 µs) NTS can never supply. TimeHat's PPS at a quiet tune resolves it for a UHF capture only
+    if the HF epoch and the UHF capture share one unbroken sample count (a dongle has no timestamps; host time is good
+    to ms). `tools/contobs.py` already retunes inside one continuous stream, and a retune shifts the sample count by about
+    2 µs, which it closes with the PN511 field train across the epoch. Make "no drop between the HF epoch and the UHF
+    capture" a logged check. Without it, the comb cell needs a µs anchor good to about 2.6 µs, which HD Radio's steadiest
+    stations meet only marginally.
 
 ## What is logged
 
@@ -106,7 +137,8 @@ From these, offline, for gate thresholds of 1 µs, 100 ns and 20 ns:
 
 - **TimeHat shares FoB0 with MadHat**, so with MadHat in the SigNetCorr most propagation error is common and the result
   is flattering. A second, dev bbgnd (`bbgnd_dev.py`) fed by **NewHat only** gives a true between-site baseline (FoB1 to
-  FoB0) with the live bbgnd untouched. Run both; the difference is the baseline's cost.
+  FoB0) with the live bbgnd untouched. Run both; the difference is the baseline's cost, with NewHat's own GNSS bias in
+  it unless bounded (above).
 - **The building excess does not cancel in either**, because TimeHat's whip is indoors and the GNSS clocks' antennas are
   not. That is the quantity the design note needs.
 
@@ -114,11 +146,13 @@ From these, offline, for gate thresholds of 1 µs, 100 ns and 20 ns:
 
 1. **TimeHat's availability.** It is shared with PePPAR-Fix and a hand-back was pending; confirm with them before taking
    it.
-2. **Software on TimeHat:** bbgld (the production path, which needs an i226 pin layout and a start with no local GNSS)
-   or the London loop (`tools/remote_gnss/`) extended with SigNetCorr and an uncertainty estimate. Hardy and Caleb to
-   say which is closer.
+2. **Software on TimeHat (Caleb's recommendation):** the London loop (`tools/remote_gnss/`), extended with SigNetCorr
+   input, the two integers above and an uncertainty, for **Phase 1** (accuracy, building excess, time to usable time, the
+   uncertainty scored offline): it has already steered this i226 for 8.25 h. **bbgld** for **Phase 2**, once it has an
+   i226 pin layout, a start with no local GNSS and a fixed signet unwrap: it is the product, and the gate-honesty test is
+   ultimately its test.
 3. **Which TICC,** and where its two cables run; and a PPS buffer (a spare 1-in-N PPS distribution amplifier would do,
    but not the lab GNSSDO+ amplifier, which carries the wrong source). The TICC's input impedance is not recorded [A];
    if it is 50 Ω terminated, the buffer is mandatory.
-4. **The F9P:** unplugged, or logging as a second truth.
+4. **The F9P:** unplugged, or logging as a second truth (then Phase 0b, with a sky-view antenna).
 5. **Arm B:** a go for the HD Radio arm on a GNSS clock and in bbgnd.

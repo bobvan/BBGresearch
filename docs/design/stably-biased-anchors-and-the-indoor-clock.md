@@ -12,7 +12,7 @@ signal? Could they help both the clock that never hears GNSS and gets its time o
 
 ## Short answer [D]
 
-**They remove the need to carry a clock in order to resolve the integer. They cannot remove the one quantity each site
+**They remove the need to carry a clock in order to resolve the signal's integer. They cannot remove the one quantity each site
 must calibrate for itself: the delay from the transmitter to its own antenna.** And the anchor in the right precision class
 for the 20 ns target, ATSC 3.0, has been measured to step, so the bias must come from a network that keeps measuring it,
 never from a value learned once.
@@ -40,6 +40,9 @@ and publish it (a SigNetCorr), and the measurement serves every receiver. With t
   cell to resolve, so no carried clock and no NTS anchor are needed for it.
 - **Recovery is automatic.** After a power cut or a reception outage the clock reads the label again; nothing has to be
   re-commissioned.
+- **The watermark's own integer is not the anchor's to remove.** The comb cell (15.625 µs) that places the samples in
+  time still comes from the clock's own injected PPS, carried to the capture by an unbroken sample count, or from an
+  anchor good to a few µs; the anchor removes the SIGNAL's integers, not this one (Caleb).
 - **The site's constant is untouched.** The anchor transfers the transmitter's time to the antenna; the path from there
   to the samples is still this site's to know.
 
