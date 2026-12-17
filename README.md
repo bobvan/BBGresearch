@@ -38,7 +38,8 @@ A clock with a sky view disciplines its hardware clock to GNSS and timestamps th
 make those timestamps trustworthy on a $40 software-defined radio, the clock injects a **timing watermark** (a comb of
 spectral lines and one pulse per second, both from the disciplined clock) into the receiver's antenna path, and
 recovers the time of every sample from it afterward. Clocks exchange their observations over the Internet, so a clock
-without GNSS can apply what the others measured to the same broadcasts it hears.
+without GNSS can apply what the others measured to the same broadcasts it hears. The technique is introduced in
+[`docs/reference/watermark-timestamping-introduction.md`](docs/reference/watermark-timestamping-introduction.md).
 
 ## Where the work stands (December 2026)
 

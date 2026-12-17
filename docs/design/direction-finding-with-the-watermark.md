@@ -5,6 +5,8 @@ until after PTTI. We should write them up so we don't lose them, but set them as
 (2026-12-11 and 12-12); the reasoning is the lead's replies of those days, collected here by Hardy on 2026-12-17 with two
 hardware notes added. Marks: **[M]** measured elsewhere in the record, **[D]** derived, **[A]** assumed.
 
+*The technique itself is introduced in [`watermark-timestamping-introduction.md`](../reference/watermark-timestamping-introduction.md).*
+
 ## The question
 
 Can the watermark make several cheap, independently clocked receivers (RTL-SDR dongles) **coherent** enough to measure
