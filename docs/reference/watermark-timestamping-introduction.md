@@ -82,8 +82,11 @@ carry the watermark.
   three sample rates agreed within 2.8 ns after the receiver's delay model [M]
   ([`2026-11-22`](../measurements/2026-11-22-watermark-against-x310-hardware-timestamps-direct-feed.md)).
 - **Through a shared resistive splitter:** about **2 ns within a block** of captures, but **steps of 8 to 16 ns between
-  blocks**, which fell to about 1 ns with 6 dB of padding ahead of the splitter and the second receiver idle [M]
-  ([`2026-11-16`](../measurements/2026-11-16-watermark-against-x310-hardware-timestamps.md)). So the agreement between
+  blocks** in the comb's timestamp (the PPS's block means ranged about 3 ns), which fell to about 1 ns with 6 dB of
+  padding ahead of the splitter and the second receiver idle [M]
+  ([`2026-11-16`](../measurements/2026-11-16-watermark-against-x310-hardware-timestamps.md)). That page also shows a
+  100 ns step that was the X310's own time slipping one 10 MHz cycle, from reference connectors later found loose; it is
+  not counted in the 8 to 16 ns. So the agreement between
   blocks depends on the network that carries the watermark, and the two must be quoted with their conditions; the
   results do **not** say that watermark timestamping works as well as hardware timestamping in general.
 - **On a dongle, through its tuner:** the comb proven present from the RF at 50 to 519 MHz [M]
