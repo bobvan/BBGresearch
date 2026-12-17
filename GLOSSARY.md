@@ -456,10 +456,13 @@ anything before 2026-09-22 is NewHat, and between 09-22 and 09-27 is MadHat.
   WBBM-TV RF 12, read 15.438 s late at 15:30–16:21Z and 15.476 s from 16:41Z, so its bias stepped twice in five weeks; see
   the "Stably" warning below);
   DAB's FIG 0/10 (0.87–0.92 s late, each ensemble constant to 0.05 ms for 7 days at two sites); an HD Radio L1 frame edge
-  (0.07–0.73 s off the GPS frame grid, 6 of 17 Chicago stations within 4 µs over 8 h, one night at one site). It is one of
+  (0.07–0.73 s from the nearest GPS frame-grid point; 6 of 17 Chicago stations within 4 µs over 8 h, one night at
+  one site). It is one of
   three classes, sorted by WHO OWNS THE BIAS, not by its size:
-  - **true by design:** an operator keeps the emission on UTC and answers for it, so only the path remains, which a
-    receiver can compute alone (GNSS, NTS, WWV, WWVB; eLoran expected);
+  - **kept true** (Bob, 2026-12-17; named "true by design" until then, renamed on Caleb's point): an operator keeps the
+    emission on UTC and answers for it, so only the path remains, which a receiver can compute alone (GNSS, NTS, WWV,
+    WWVB; eLoran expected). ⚠ Not "by design": DAB, ATSC 3.0 and HD Radio are true by their standards' design; as
+    operated here they are stably biased;
   - **stably biased:** the bias belongs to the transmitter chain, so no geometry predicts it. It is usable only after a
     clock that already has UTC measures it and publishes it (a SigNetCorr), and only while that value is current. So a
     stably biased anchor TRANSFERS UTC and cannot SUPPLY it. Because the bias is at the transmitter, one measurement
@@ -468,12 +471,13 @@ anything before 2026-09-22 is NewHat, and between 09-22 and 09-27 is MadHat.
   ⚠ Size does not sort them: calibrated DAB (0.05 ms) beats WWV's seconds tick, whose skywave path is uncertain by
   several ms. ⚠ **"Stably", never "reliably":** the constancy is observed, not promised; WCHI-FM 95.5's frame edge stepped
   0.86 s at 04:16Z on 2026-12-17 without notice. WBBM-TV's ATSC 3.0 bias stepped +3.552 s between 2026-11-11 and
-  2026-12-17 15:30Z, and +38.0 ms between 16:21 and 16:41Z on 2026-12-17, holding to about 15 ns rms for 5 h after. In
-  both steps the frame EMISSION moved against GPS while the time-field values stayed on one GPS-locked grid (constant to
-  0.3 ns across the five weeks), so the frame mark steps, not only the code. **A published bias therefore carries its AGE
+  2026-12-17 15:30Z, and +38.0 ms between 16:21 and 16:41Z on 2026-12-17, holding to about 15 ns rms for 5 h after. The
+  38.0 ms step moved the frame EMISSION against GPS while the time-field values stayed on one GPS-locked grid (constant to
+  0.3 ns across the five weeks), so the frame mark steps, not only the code; of the 3.552 s, at least the sub-frame part
+  was emission (its whole frames cannot be told from a relabel). **A published bias therefore carries its AGE
   and a STEP DETECTOR, never a fixed calibration** (Caleb). ⚠ **Classify per station and per observable, never per standard:**
-  London's BBC RDS meets its ±0.1 s where no Chicago RDS station does; an HD Radio station's frame edge (0.07–0.73 s off)
-  and its frame count (whole hours ± about 16 s off) are separate observables, both constant over one night. In
+  London's BBC RDS meets its ±0.1 s where no Chicago RDS station does; an HD Radio station's frame edge (0.07–0.73 s from
+  the nearest grid point) and its frame count (whole hours plus 15–19 s off, for 11 of 13 lock-bit stations) are separate observables, both constant over one night. In
   outward-facing writing the metrology pair is *true* versus *precise but not true* (trueness, ISO 5725).
 - **EO 13905** — the 2020 US Executive Order on responsible PNT use (policy driver).
 - **Time-source tiers — the four clock classes** — DECIDED (Bob, 2026-09-24; defined in the charter 2026-09-28): use the
