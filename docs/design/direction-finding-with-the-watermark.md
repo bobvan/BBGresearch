@@ -59,7 +59,7 @@ finding is the dominant intended use of such hardware.
   a regulatory look before anyone builds it; injecting at each antenna's base by cable avoids it and loses the
   feedline cancellation. *Hardy, 2026-12-17:* the record now holds a measured example of how far a small radiator
   reaches. The X310's own broadband noise, leaving through its receive port and radiated by a 1.14 m VHF dipole, raised
-  the floor of a dongle on a separate antenna system at FoB0 by about 4 dB of the 7 dB total near 162 MHz [M, Survey,
+  the floor of a dongle on a separate antenna system at FoB0 near 162 MHz: about 72 % of a 7 dB rise came by that route [M, Survey,
   2026-12-16/17, `madhat-research-host`]. A deliberately radiated comb will reach neighboring receivers the same way.
 - **Ambiguity at UHF.** A roof is about a meter across: fine at VHF (3 m wavelength), but above about 150 MHz four
   antennas more than half a wavelength apart leave ambiguous bearings.
