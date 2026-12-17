@@ -30,8 +30,10 @@ finding is the dominant intended use of such hardware.
   leaves each dongle on its own crystal and puts one comb into all of them: in each capture the comb line nearest the
   signal carries that dongle's oscillator phase and timing at that instant. Subtract it, and the channel-to-channel
   phase that remains is the signal's. Calibration is continuous, in band, and survives retuning.
-- Our comb lines stand 40 to 50 dB over the floor [M, many watermark proofs], enough for about a degree of phase in a
-  short window [D]; the comb's own flaws (edge asymmetry, sidebands) are common to every channel and cancel.
+- The watermark proofs' DISCRIMINANT (on-grid median minus mid-grid median, a contrast, not a line's SNR) runs +22 to
+  +42 dB [M, MadHat, 2026-12-16]. The per-line SNR in a direction-finding integration window is not measured [A]; IF it
+  is 30 dB or more, a line's phase is good to about a degree [D]. The comb's own flaws (edge asymmetry, sidebands) are
+  common to every channel and cancel.
 - **The radiated form cancels more:** each dongle hears the watermark through its own antenna, feedline and tuner, the
   path the wanted signal takes, so oscillator, feedline length and receiver delay cancel together. What remains per
   antenna is one fixed geometric term, the path from the central whip to that antenna.
@@ -58,14 +60,16 @@ finding is the dominant intended use of such hardware.
 - **Radiating a comb is an intentional emission in every band.** The power needed at under a meter is tiny, but it needs
   a regulatory look before anyone builds it; injecting at each antenna's base by cable avoids it and loses the
   feedline cancellation. *Hardy, 2026-12-17:* the record now holds a measured example of how far a small radiator
-  reaches. The X310's own broadband noise, leaving through its receive port and radiated by a 1.14 m VHF dipole, raised
+  reaches. The X310's own broadband noise, leaving through its receive port and out along the 1.14 m VHF dipole's feed
+  (radiated by the dipole is the likely mechanism [D]; conduction along the coax shield gives the same A/B), raised
   the floor of a dongle on a separate antenna system at FoB0 near 162 MHz: about 72 % of a 7 dB rise came by that route [M, Survey,
   2026-12-16/17, `madhat-research-host`]. A deliberately radiated comb will reach neighboring receivers the same way.
 - **Ambiguity at UHF.** A roof is about a meter across: fine at VHF (3 m wavelength), but above about 150 MHz four
   antennas more than half a wavelength apart leave ambiguous bearings.
 - **Multipath off the vehicle** typically limits vehicle direction finders to several degrees, whatever the electronics.
-- **A strong comb beside 8-bit converters can desensitize them** (seen in London, where the comb dominated a receiver's
-  level).
+- **A strong comb beside 8-bit converters can desensitize them.** Measured at FoB0: below about 3 MHz the comb is about
+  87 % of a dongle's floor power, so its level sets the receiver's sensitivity there (CLAUDE.md, the "set the comb
+  LEVEL" row).
 - **The output is relative to the vehicle;** absolute bearing needs its heading.
 
 ## Latency, eight dongles streaming [D]
