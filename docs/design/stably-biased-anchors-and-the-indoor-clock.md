@@ -61,9 +61,9 @@ building excess is small against 20 ns, it needs no carried clock at all. Whethe
 
 | anchor | precision class | stability of the bias | source |
 |---|---|---|---|
-| **ATSC 3.0** time field on the frame edge (WBBM-TV, RF 12, Chicago) | ns: about 15 ns rms over 5 h at one site, between steps | **steps:** +3.55 s between 11-11 and 12-17, +38.0 ms between 16:21 and 16:41Z on 12-17. The frame EMISSION moved; the labels stayed on one GPS-locked grid | Survey, 2026-12-17; GLOSSARY *Stably biased* (corrected) |
+| **ATSC 3.0** time field on the frame edge (WBBM-TV, RF 12, Chicago) | ns: between steps, arrival against GPS held to about 15 ns rms over 5 h (16 epochs of 5 s) at one site; 3–10 ns per frame within a capture | **steps:** +3.55 s between 11-11 and 12-17, +38.0 ms between 16:21 and 16:41Z on 12-17. The 38.0 ms step moved the emission, with the labels on one grid; of the 3.55 s, at least the sub-frame part did (whole frames cannot be told from a relabel) | Survey, 2026-12-17; GLOSSARY *Stably biased* (corrected) |
 | **DAB** FIG 0/10 on the frame (London) | sub-µs: a clock steered from another site's DAB observations held 0.63 µs rms for 8.25 h | code constant to 0.05 ms for 7 days at two sites | [`2026-12-12` London page](../measurements/2026-12-12-london-remote-gnss-steering-a-clock-from-another-sites-dab-observations.md); [`2026-12-16`](../measurements/2026-12-16-soop-time-codes-chicago-and-london.md) |
-| **HD Radio** L1 frame edge (Chicago) | µs: 6 of 17 stations within 4 µs over 8 h | 0.07–0.73 s off the GPS frame grid, one night at one site | GLOSSARY *Stably biased* |
+| **HD Radio** L1 frame edge (Chicago) | µs: 6 of 17 stations within 4 µs over 8 h; others wandered up to about 125 µs | edges 0.07–0.73 s from the nearest GPS frame-grid point (all 17), and the ALFN label wrong by whole hours plus 15–19 s on most GPS-locked stations; one station's label and edge stepped together; one night at one site | GLOSSARY *Stably biased*; Survey, 2026-12-17 |
 
 Read across the rows [D]:
 
@@ -71,13 +71,15 @@ Read across the rows [D]:
   It can serve only through a SigNetCorr that GNSS clocks keep re-measuring, published with its age and a step detector
   (Caleb's rule, now in the GLOSSARY). A step as large as 38 ms is visible to the indoor clock on its own, because its
   oscillator holds far better than that over minutes; a step of a few ns is not, and only the network sees it.
-- **DAB and HD Radio are a broadcast coarse link.** At µs they resolve a PN511 field (half-cell 12 ms) with four orders of
-  magnitude to spare, so they can replace NTS at the start of the ambiguity resolution chain. In Chicago, with no DAB,
-  the chain would be: HD Radio frame edge (labeled, bias from bbgnd) → ATSC 1.0 PN511 field (bbgnd's SigNetCorr) →
-  the watermark. That is broadcast-only once the biases are cached, and the Internet is needed only to refresh them.
-- **BPS is the true-by-design version of the same signal.** Its aim is to keep the ATSC 3.0 emission on UTC and answer
-  for it, which would move ATSC 3.0 from the second row of the GLOSSARY's three classes to the first. Until then, a
-  network of GNSS clocks has to supply the bias.
+- **DAB and HD Radio are a broadcast coarse link.** Even the HD Radio stations that wander by about 100 µs resolve a
+  PN511 field (half-cell 12 ms) with two orders of magnitude to spare, and the steady ones with four, so they can replace
+  NTS at the start of the ambiguity resolution chain; what matters is the step detector. In Chicago, with no DAB, the
+  chain would be: HD Radio frame edge (labeled, bias from bbgnd) → ATSC 1.0 PN511 field (bbgnd's SigNetCorr), each
+  measured against the watermark, whose own 15.625 µs cell its PPS resolves. HD Radio's label is the ALFN frame count;
+  the published bias carries the label's error (whole hours plus seconds) and the edge's sub-frame offset, and the step
+  detector watches both. That is broadcast-only once the biases are cached; the Internet is needed only to refresh them.
+- **BPS** aims to keep the ATSC 3.0 emission on UTC and answer for it, which would move it into the first of the
+  GLOSSARY's three classes. Until then, a network of GNSS clocks has to supply the bias.
 
 ## The test
 

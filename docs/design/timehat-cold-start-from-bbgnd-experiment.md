@@ -56,9 +56,16 @@ the chain below.
 
 - **Arm A uses parts that exist.** bbgnd publishes the three PN511 SigClocks now, and the signet arm is live, though
   observe-only.
-- **Arm B needs new work:** an HD Radio arm on MadHat or NewHat feeding bbgnd a SigNetCorr for a few GPS-locked stations,
-  and the same arm on TimeHat. Survey's HD Radio tools are the starting point. In Chicago HD Radio is the narrowband
-  labeled anchor (µs class, GLOSSARY *Stably biased*); DAB is not on air here, and ATSC 3.0 needs the X310's 6 MHz.
+- **Arm B needs new work, moderate in size (Survey):** (a) commit her HD Radio timing tool with selftests, and the
+  nrsc5 timing patch as a patch file (both unversioned today); (b) `bbgad@hdradio`: per station about 10 s at 1.488 MS/s
+  in tuner mode, raw in `/dev/shm`, writing only the station, the ALFN label and the edge against the watermark, which
+  fits the SD write budget; (c) bbgnd: a SigNetCorr per HD Radio station (label integer plus sub-frame offset, minus the
+  path), with its age and a step detector on both parts. The coarse role needs only the ms class, which HD Radio gives
+  with orders to spare even on a dongle. Start with GPS-locked stations that held to a few µs over a night and are
+  decoded by both GNSS clocks; leave out any station that has stepped. In Chicago HD Radio is the narrowband labeled
+  anchor; DAB is not on air here, and ATSC 3.0 needs the X310's 6 MHz.
+- **Step 0 for arm B:** a 10-minute HD Radio look on TimeHat's own whip and dongle, before anyone builds it. Whether an
+  indoor whip decodes HD Radio there at all is the open risk (Survey offers to run it once TimeHat is set up).
 - **The integer must come from the chain, never from the filter.** The signet arm today unwraps its phase to the cell
   nearest the KF's own prediction, which is circular at a cold start (CLAUDE.md, *let a WRAPPED arm vote against… the
   estimator that supplies its integer*). In this experiment the KF has no prediction worth trusting until the chain has
