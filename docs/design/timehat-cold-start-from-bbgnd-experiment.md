@@ -41,7 +41,20 @@ GNSS, and everything it knows about UTC comes from bbgnd plus its own surveyed p
 **Phase 0, before any cold start: calibrate against the LAB PPS, not the F9P** (Caleb). Run `ts2phc` on TimeHat from
 the lab PPS into a free EXTTS pin (SDP1 or SDP2) for an hour and read the TICC. That gives the pin, buffer and cable
 constant directly, against the same edge the TICC uses as its zero, so later readings are errors against the lab PPS
-rather than against an unknown offset. **Phase 0b**, only if the F9P stays as a second truth: an hour on the F9P
+rather than against an unknown offset. Before the lab PPS goes into either pin (Hardy):
+
+- **find which pin is free on the BOARD, not just in sysfs.** In London SDP1 was marked input-only on TimeHat
+  (`/etc/bbg/sdp-no-output`), which suggests the board routes something else to it (perhaps the GNSS slot's PPS). Two
+  drivers on one pin is the failure LonSky had. Find what else is on SDP1 and SDP2 and use the one with nothing on it;
+- **check the level.** An i226 SDP is a 3.3 V pin, and the lab PPS amplifier's output level is not in our record. Measure
+  it at the end of the cable, or read the amplifier's spec, before connecting, and fit about 1 kΩ in series at TimeHat's
+  end in any case: it limits current if the level is high and damps ringing on an unterminated line (ringing on a slow
+  PPS edge gave LonSky extra edge pairs);
+- **validate one event per second on the rising edge.** TimeHat's `igc` carries PePPAR-Fix's edge-check parameters, and
+  one EXTTS event per pulse was measured there, while the usual i210 `ts2phc` setup (both polarities plus a pulse width)
+  assumes two. Confirm exactly one event per second, on the rising edge, against the lab PPS before it serves as truth.
+
+**Phase 0b**, only if the F9P stays as a second truth: an hour on the F9P
 (`tm2servo`), which measures the F9P's own antenna, cable and receiver bias against the lab PPS. It needs a sky-view
 antenna (a split from a roof antenna); an indoor GNSS solution would calibrate against its own multipath bias (Hardy).
 
