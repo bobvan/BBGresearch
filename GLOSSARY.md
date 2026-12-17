@@ -451,6 +451,24 @@ anything before 2026-09-22 is NewHat, and between 09-22 and 09-27 is MadHat.
   a seconds tick) has resolution and no label. One signal can carry both, on different footings: ATSC 3.0's time field is
   a code that is 11.9 s off, stamped on a frame mark good to nanoseconds. Keep the two apart in every claim: "the time
   code is wrong" says nothing about the mark, and "the mark is good to 13 ns" says nothing about what time it is.
+- **Stably biased** (Bob, 2026-12-17) — a time anchor whose offset from UTC is large but CONSTANT, and set at the
+  transmitter rather than by the path. MEASURED examples: ATSC 3.0's time field (11.885 s late; one station, 4.4 min);
+  DAB's FIG 0/10 (0.87–0.92 s late, each ensemble constant to 0.05 ms for 7 days at two sites); an HD Radio L1 frame edge
+  (0.07–0.73 s off the GPS frame grid, 6 of 17 Chicago stations within 4 µs over 8 h, one night at one site). It is one of
+  three classes, sorted by WHO OWNS THE BIAS, not by its size:
+  - **true by design:** an operator keeps the emission on UTC and answers for it, so only the path remains, which a
+    receiver can compute alone (GNSS, NTS, WWV, WWVB; eLoran expected);
+  - **stably biased:** the bias belongs to the transmitter chain, so no geometry predicts it. It is usable only after a
+    clock that already has UTC measures it and publishes it (a SigNetCorr), and only while that value is current. So a
+    stably biased anchor TRANSFERS UTC and cannot SUPPLY it. Because the bias is at the transmitter, one measurement
+    serves every receiver; the PTTI analogue is a GNSS satellite clock without its broadcast clock correction;
+  - **bias wanders:** seconds, and moving (Chicago's RDS clock time and ATSC 1.0 PSIP): the date and roughly the second.
+  ⚠ Size does not sort them: calibrated DAB (0.05 ms) beats WWV's seconds tick, whose skywave path is uncertain by
+  several ms. ⚠ **"Stably", never "reliably":** the constancy is observed, not promised; WCHI-FM 95.5's frame edge stepped
+  0.86 s at 04:16Z on 2026-12-17 without notice. ⚠ **Classify per station and per observable, never per standard:**
+  London's BBC RDS meets its ±0.1 s where no Chicago RDS station does; an HD Radio station's frame edge (0.07–0.73 s off)
+  and its frame count (whole hours ± about 16 s off) are separate observables, both constant over one night. In
+  outward-facing writing the metrology pair is *true* versus *precise but not true* (trueness, ISO 5725).
 - **EO 13905** — the 2020 US Executive Order on responsible PNT use (policy driver).
 - **Time-source tiers — the four clock classes** — DECIDED (Bob, 2026-09-24; defined in the charter 2026-09-28): use the
   **PTP `clockClass` tiers**, not stratum. Stratum numbers a hierarchy in which accuracy is *necessarily lost* moving down the
