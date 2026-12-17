@@ -131,6 +131,12 @@ the chain below.
 - Every second: the TICC difference (truth), and TimeHat's estimate of its own offset and its 1-sigma uncertainty.
 - Every observation: arm, accepted or refused, residual.
 - Health: pins, PCIe link, PHC adjustment, dongle state, bbgnd freshness.
+- **Which multipath component is locked (Caleb).** `contobs` acquires on the EARLIEST candidate path (an assumption it
+  records) and then tracks the one nearest its prediction; at FoB1 ch33 already showed two paths 1.03 µs apart within
+  1 dB. Indoors on a whip the multipath will be worse, so which path is locked is part of the building excess this run
+  measures, and it can flip at any relock after an epoch. Log the per-field candidate count, relative level and
+  alternative, and every `epoch_shift`, beside the TICC, and score the building excess per locked path, or a path flip
+  reads as a step in the excess.
 
 From these, offline, for gate thresholds of 1 µs, 100 ns and 20 ns:
 
