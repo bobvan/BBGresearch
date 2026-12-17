@@ -200,7 +200,7 @@ class X310:
         out = np.empty(nsamp, np.complex64)
         rep = {"requested": nsamp, "received": 0, "reads": 0, "errors": [],
                "overflows": 0, "timestamp_gaps": [], "lost_samples_ts": 0,
-               "t0_secs": None}
+               "t0_secs": None, "t0_full_secs": None, "t0_frac_secs": None}
 
         cmd = uhd.types.StreamCMD(uhd.types.StreamMode.num_done)
         cmd.num_samps = nsamp
@@ -227,7 +227,19 @@ class X310:
             if n <= 0:
                 continue
             if self._md.has_time_spec:
-                t = self._md.time_spec.get_real_secs()
+                # FULL AND FRAC SECONDS ARE KEPT APART (Survey, 2026-12-16). get_real_secs()
+                # returns one float64, and at a referenced epoch (~1.8e9 s) a float64 resolves
+                # only 238 ns: 2.4 samples at 10 MS/s. That faked "gaps" of 2.38 samples here
+                # and rounded t0. So loss detection runs on time RELATIVE to the first packet,
+                # built from the integer and fractional parts separately, and t0 is also
+                # reported as the pair t0_full_secs + t0_frac_secs. t0_secs stays for old
+                # callers and carries the 238 ns rounding: never take it modulo 1 s for timing.
+                ts = self._md.time_spec
+                full, frac = int(ts.get_full_secs()), float(ts.get_frac_secs())
+                if rep["t0_secs"] is None:
+                    full0, frac0 = full, frac
+                    rep["t0_full_secs"], rep["t0_frac_secs"] = full0, frac0
+                t = float(full - full0) + (frac - frac0)     # seconds since sample 0, exact to ~1e-16 s
                 if rep["t0_secs"] is None:
                     # THE EPOCH OF SAMPLE 0, in the receiver's own disciplined time.
                     # Loss detection only ever used timestamp DIFFERENCES, so this value
@@ -236,7 +248,7 @@ class X310:
                     # adds to every delay in the capture, and a band-to-band comparison
                     # is unobservable rather than merely noisy -- which is the state the
                     # untimestamped receivers are permanently in.
-                    rep["t0_secs"] = float(t)
+                    rep["t0_secs"] = float(full0) + frac0
                     # ...BUT ONLY IF IT IS REFERENCED TO ANYTHING. Caleb, 2026-09-24:
                     # this class sets time_source=external and verifies the readback, and
                     # NEVER CALLS set_time_next_pps -- so the device clock starts at zero
@@ -248,7 +260,7 @@ class X310:
                     # absolute work. Referenced device time is a real epoch (~1.8e9 s);
                     # unreferenced is seconds-since-boot. The separation is ~5 orders, so
                     # the test is blunt on purpose and cannot straddle.
-                    rep["time_referenced"] = bool(t > TIME_REFERENCED_MIN_SECS)
+                    rep["time_referenced"] = bool(full0 > TIME_REFERENCED_MIN_SECS)
                 if t_expect is not None:
                     # a gap here is loss, and its size names the lost samples
                     gap = (t - t_expect) * self.rate
