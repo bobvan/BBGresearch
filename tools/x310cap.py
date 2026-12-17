@@ -37,8 +37,13 @@ returns the reduction actually applied after snapping to the hardware's step, so
 the recorded condition is what the hardware did, not what we asked for.
 """
 import time
+import sys
+import types
 import numpy as np
-import uhd
+try:
+    import uhd
+except ImportError:            # only --selftest may run without UHD; X310() needs the real one
+    uhd = None
 
 # A referenced device clock reads a real epoch (~1.8e9 s); an unreferenced one reads
 # seconds since device creation (~1 s). Five orders apart, so no value can straddle.
@@ -200,7 +205,8 @@ class X310:
         out = np.empty(nsamp, np.complex64)
         rep = {"requested": nsamp, "received": 0, "reads": 0, "errors": [],
                "overflows": 0, "timestamp_gaps": [], "lost_samples_ts": 0,
-               "t0_secs": None, "t0_full_secs": None, "t0_frac_secs": None}
+               "t0_secs": None, "t0_full_secs": None, "t0_frac_secs": None,
+               "t0_at_sample": None}
 
         cmd = uhd.types.StreamCMD(uhd.types.StreamMode.num_done)
         cmd.num_samps = nsamp
@@ -233,13 +239,10 @@ class X310:
                 # and rounded t0. So loss detection runs on time RELATIVE to the first packet,
                 # built from the integer and fractional parts separately, and t0 is also
                 # reported as the pair t0_full_secs + t0_frac_secs. t0_secs stays for old
-                # callers and carries the 238 ns rounding: never take it modulo 1 s for timing.
+                # callers and carries the 238 ns rounding: never use it for sub-microsecond
+                # timing; use t0_full_secs + t0_frac_secs. `--selftest` keeps this trap shut.
                 ts = self._md.time_spec
                 full, frac = int(ts.get_full_secs()), float(ts.get_frac_secs())
-                if rep["t0_secs"] is None:
-                    full0, frac0 = full, frac
-                    rep["t0_full_secs"], rep["t0_frac_secs"] = full0, frac0
-                t = float(full - full0) + (frac - frac0)     # seconds since sample 0, exact to ~1e-16 s
                 if rep["t0_secs"] is None:
                     # THE EPOCH OF SAMPLE 0, in the receiver's own disciplined time.
                     # Loss detection only ever used timestamp DIFFERENCES, so this value
@@ -248,7 +251,12 @@ class X310:
                     # adds to every delay in the capture, and a band-to-band comparison
                     # is unobservable rather than merely noisy -- which is the state the
                     # untimestamped receivers are permanently in.
+                    full0, frac0 = full, frac
+                    rep["t0_full_secs"], rep["t0_frac_secs"] = full0, frac0
                     rep["t0_secs"] = float(full0) + frac0
+                    # The epoch belongs to the first TIME-STAMPED packet, which is sample 0
+                    # only if nothing came before it (Caleb, 2026-12-16): record which sample.
+                    rep["t0_at_sample"] = got
                     # ...BUT ONLY IF IT IS REFERENCED TO ANYTHING. Caleb, 2026-09-24:
                     # this class sets time_source=external and verifies the readback, and
                     # NEVER CALLS set_time_next_pps -- so the device clock starts at zero
@@ -260,7 +268,11 @@ class X310:
                     # absolute work. Referenced device time is a real epoch (~1.8e9 s);
                     # unreferenced is seconds-since-boot. The separation is ~5 orders, so
                     # the test is blunt on purpose and cannot straddle.
+                    # Test full0, the ABSOLUTE epoch, never t below: t is relative and is
+                    # ~0 on the first packet, so "t > TIME_REFERENCED_MIN_SECS" would read
+                    # False on every capture.
                     rep["time_referenced"] = bool(full0 > TIME_REFERENCED_MIN_SECS)
+                t = float(full - full0) + (frac - frac0)     # seconds since the first stamped packet, exact
                 if t_expect is not None:
                     # a gap here is loss, and its size names the lost samples
                     gap = (t - t_expect) * self.rate
@@ -283,3 +295,74 @@ class X310:
         if got < nsamp:
             return None, rep
         return out, rep
+
+
+# ---- selftest: a simulated receiver, no hardware, no UHD needed ---------------
+def _selftest():
+    """The 238 ns trap (Survey, 2026-12-16), kept shut. A simulated receiver hands out packets
+    whose time_spec is exact (integer + fraction, as UHD does). Asserts: a referenced capture
+    with no loss reads clean with 0 gaps; a 7-sample drop reads exactly 7; a capture across a
+    whole second reads clean; an unreferenced one is clean and time_referenced is False; and the
+    OLD single-float comparison, run on the same packets, DOES fake gaps (so the test can fire)."""
+    global uhd
+    if uhd is None:
+        uhd = types.SimpleNamespace(types=types.SimpleNamespace(
+            StreamCMD=lambda mode: types.SimpleNamespace(num_samps=0, stream_now=False),
+            StreamMode=types.SimpleNamespace(num_done=0)))
+
+    class TS:
+        def __init__(s, full, frac): s.full, s.frac = full, frac
+        def get_full_secs(s): return s.full
+        def get_frac_secs(s): return s.frac
+        def get_real_secs(s): return s.full + s.frac
+
+    class MD:
+        error_code, has_time_spec, time_spec = "ErrorCode.NONE", True, None
+
+    class RX:
+        def __init__(s, rate, pkt, full0, frac0, drop_at, drop):
+            s.rate, s.pkt, s.i, s.full0, s.frac0, s.drop_at, s.drop = rate, pkt, 0, full0, frac0, drop_at, drop
+        def issue_stream_cmd(s, c): pass
+        def recv(s, buf, md, to):
+            k = s.i * s.pkt + (s.drop if s.drop_at is not None and s.i >= s.drop_at else 0)
+            tf = s.frac0 + k / s.rate
+            md.time_spec = TS(s.full0 + int(tf // 1), tf % 1)
+            s.i += 1
+            return s.pkt
+
+    def run(full0, frac0, drop_at=None, drop=0):
+        o = object.__new__(X310)
+        o.rate, o._md = 10e6, MD()
+        o.rx = RX(o.rate, 1000, full0, frac0, drop_at, drop)
+        o._buf = np.zeros((1, 1000), np.complex64)
+        return o.capture(200_000)[1]
+
+    epoch = 1_797_465_600
+    r = run(epoch, 0.3333333)
+    assert r["clean"] and not r["timestamp_gaps"] and r["time_referenced"], r
+    assert r["t0_full_secs"] == epoch and abs(r["t0_frac_secs"] - 0.3333333) < 1e-12 and r["t0_at_sample"] == 0, r
+    r = run(epoch, 0.3333333, 50, 7)
+    assert not r["clean"] and len(r["timestamp_gaps"]) == 1 and abs(r["lost_samples_ts"] - 7) < 1e-6, r
+    r = run(epoch, 0.9999)
+    assert r["clean"] and not r["timestamp_gaps"], r
+    r = run(1, 0.624)
+    assert r["clean"] and r["time_referenced"] is False, r
+    # the old comparison on the same packets: single floats at a 1.8e9 s epoch
+    rx, md, fake, t_exp = RX(10e6, 1000, epoch, 0.3333333, None, 0), MD(), 0, None
+    for _ in range(200):
+        rx.recv(None, md, 0)
+        t = md.time_spec.get_real_secs()
+        if t_exp is not None and abs((t - t_exp) * 10e6) > 1.0:
+            fake += 1
+        t_exp = t + 1000 / 10e6
+    assert fake > 10, f"the old single-float path should fake gaps here, got {fake}"
+    print(f"x310cap selftest OK: referenced clean, 7-sample drop = 7.000, second crossing clean, "
+          f"unreferenced flagged; the old single-float path faked {fake} gaps on the same packets")
+
+
+if __name__ == "__main__":
+    if "--selftest" in sys.argv[1:]:
+        _selftest()
+    else:
+        print(__doc__.strip().splitlines()[0])
+        print("usage: import x310cap (no command-line capture); python3 x310cap.py --selftest")
