@@ -140,6 +140,9 @@ required each logged step to match the located loss could never pass the R2's on
 written. Now: a stepped retune that lies between the first and last Q is covered by test 3, which counts every sample
 between the two PPS edges and so cannot be hidden from; it is explained, its residual recorded as the floor shift and
 flagged when half a quantum or more. A stepped retune OUTSIDE the Q bracket is covered by no comb test and stays fatal.
+**Amended the same afternoon (main b71f762):** that rule first ran only when a loss had been LOCATED, so a step with NO loss
+(test 3 passing) was still fatal; TimeHat's first RAM-spooled cycle (§6) was refused on it. Now test 1 PASS + test 3 PASS +
+every stepped retune inside the Q bracket is explained the same way, with the residuals recorded against a located count of 0.
 
 ## 5. What this does NOT show
 
@@ -155,7 +158,60 @@ flagged when half a quantum or more. A stepped retune OUTSIDE the Q bracket is c
   by test 1. **Condition named (the lead, read back on gt's clock, 14:5xZ): the raw was going to the SD CARD**, because the RAM-spool cap (1024 MB)
   was below the sequence's 1.03 GB and three sequences wrote at 2.8 MB/s (`../design/sd-write-budget.md`: 0.2 MB/s is the
   card's budget); a queue-full under an SD write stall, three sequences 14:35, 14:40 and 14:45Z. Cap raised to 2048 MB and bbgld restarted at about 14:51Z; the first RAM-spooled cycle is 14:55Z and the drops stopped. The wms
-  verdicts on those captures were pending when this was written; the 14:35Z one may have expired from the spool.
+  verdicts on those captures were pending when this was written; the 14:35Z raw expired before an arm reached it (no verdict).
+
+## 6. The first production cycles, both producers (2026-12-18 14:55–15:45Z)
+
+The arms run `wms.solve` on every capture bbgld spools; these are the first cycles under bbgld, with the Mini on TimeHat
+(6 MS/s, Q 30.048 5 s / X-fm 105.5 13 s / Q 5 s / X-rf12 207 5 s / Q 5 s) and the R2 on MadHat (10 MS/s, the same plan, item
+`coldstart`, from 15:04Z on Bob's go). Sidecars are on each host's card under `/var/lib/bbgld/spool/20261218/`; raws expire
+from RAM after 280 s. Steps below are test 2's count-against-PHC steps at the four retunes, in samples (tolerance 1,000).
+The R2 rows are the lead's readings of the sidecars; the TimeHat 14:55Z sidecar I read myself.
+
+| cycle | unit | test 1 | steps Q→X-fm / X-fm→Q / Q→X-rf12 / X-rf12→Q | read |
+|---|---|---|---|---|
+| 14:55Z (26032b7a) | Mini | PASS, 0 dropped, 3,176 transfers | +3,519 / +242 / +120 / +91 | **no loss** (test 3 passed to 23 samples across the stepped retune): a 3.5 k delivery-floor shift at the first retune. Refused by the old gate (§4 amendment), would PASS under b71f762 [M] |
+| 15:04Z (150442) | R2 | FAIL: 131,072 reported dropped in 2 transfers | 8,251 / 8,213 / 9,866 / 137,582 | one block per retune plus floor; the fourth carries the two whole-transfer drops plus 6,510 (0.79 block, not a quantum). bbgld had restarted 40 s before and the NANO1 worker was in a reopen loop: the restart window, not separated |
+| 15:10Z (151000) | R2 | PASS, 0 dropped | 8,237 / 8,172 / 8,165 / 12,563 | one block per retune with the host quiet: **the R2 under bbgld loses a block on every `set_freq`**, as §1; the last retune's floor moved 4,371, the largest yet (5 s segments, the lowest-decile floor sees more of the USB schedule) |
+| 15:25Z (f8226b87) | Mini | PASS | 11,713 / −227 / 624 / 91 | one block plus the same 3.5 k floor shift at the first retune; refused on **test 4 closure 62.1 ns** (below) |
+| 15:35Z (36da1c6b) | Mini | PASS | 136 / 285 / 31 / 8,290 | one block at the LAST retune only (X-rf12→Q3), no floor shift at the first; refused on **test 4 closure 75.8 ns**, the HD arm alone |
+
+**The 3,519-sample floor shift at Q→X-fm recurs on the Mini** (14:55Z, 15:25Z): same retune, same size to 2 samples, with
+no loss on one and a loss on the other; absent at 15:35Z (136). A floor shift that repeats to 2 samples is not jitter; it
+is the delivery latency settling to a different level after the first retune of the sequence (the stream starts at Q
+30.048 MHz), on some cycles. Not explained. The block losses on the Mini land at different retunes on different cycles
+(the first at 15:25Z, the last at 15:35Z, three of six in the morning's runs), as §2b found.
+
+**Three defects in the solution that the bench captures could not show, found by these cycles [M]:**
+
+1. *A gate with no path for the no-loss step* (14:55Z): fixed in b71f762, §4.
+2. *Memory.* `wms.solve` materialised each segment as complex128 (16 bytes a sample, 28 at peak through the conversion):
+   X-fm at 10 MS/s is 2.1 GB, and two arms solve the same capture at once. MadHat (8 GB): two minutes after its two arms
+   began on the first 1.3 GB capture, the kernel's oom-killer took bbgad_hdradio at 15:11:16Z (anon-rss 2.86 GB; bbgad_atsc3
+   had read 4.7 GB RSS with 1.4 GB in /dev/shm), bbgld's last health line was 15:15:51Z, the journal ends 15:16:07Z, and the
+   BCM2835 hardware watchdog reset the host at 15:21:49Z (5 min timeout; nobody rebooted it), LOCKED again 15:24:25Z (the
+   lead, from the kernel log). TimeHat's kernel killed bbgad_hdradio at 15:30:58Z (anon-rss 2.80 GB, the other arm at 2.1 GB).
+   Fix: every analysis streams blocks from the capture file through a `pread` source (proof slices, a 2^21-sample rate FFT,
+   one fold window, one 120,000-sample fine-time block, chunked PPS power, 64-sample edge windows). MEASURED on one simulated
+   10 MS/s capture (Q 2 s / X 13 s / Q 2 s, 680 MB): peak RSS 367 MB streamed against 5,814 MB for the old code on the same
+   file, every number identical (PPS edge samples to 0.01, comb-at-X to 0.01 ns; the rate differs 0.9 ppb from the shorter
+   FFT); after trimming the FFT temporaries, 199 MB on the production plan (Q 5 / X 13 / Q 5). The selftest now solves
+   that plan in a child process and asserts the peak (VmHWM, not `ru_maxrss`: an exec'd child's `ru_maxrss` carries the
+   forking parent's high-water mark, 8,739 MB from the simulation in both). The arms' own decode paths were the larger
+   half: Survey measured `channelize()` of a 13 s block at 10 MS/s peaking at 6.69 GB and `analyse_channel()` at 2.64 GB on
+   gt, so the OOMs were decode plus solve together; her branch streams both to 1.0 and 0.8 GB behind a MemAvailable gate
+   (`fix/arm-memory-streaming`).
+3. *A one-sided closure test.* Test 4 as written runs once for three Q, extrapolating Q2's fitted end phase and end RATE
+   linearly across the 5 s X-rf12 excursion to Q3's start, and never tests the Q0→Q2 gap across the 13 s X-fm. 62 and 76 ns
+   over 5 s is 12 to 15 ppb between Q2's end rate and the gap's mean rate: the Mini's clock moving between tunes (a retune
+   changes the tuner's dissipation) or the quadratic's endpoint derivative; the morning's Mini captures, with 0.8 to 2 s
+   excursions, closed to 0.1 ns, so the 50 ns tolerance had never met a 5 s excursion. Not a wrong block assignment (5.96 µs),
+   not a loss (test 3 fails at 23 samples; 62 ns is 0.37 sample), not a residual of the count (the count moves by whole
+   blocks). The consequence is in the marks: inside an X their time rides the bridge, so across the 13 s X-fm it is
+   uncertain by of order 100 ns with no test on that gap. The watermark is present during X; the fix is fine time from the
+   X's own comb edges, the bridge for the cell integer only, closure on every pair by both end rates. Proposed, awaiting
+   Bob's decision; a kept raw is requested to separate clock wander (comb-at-X residuals bowing, sd well above the morning's
+   2.9 ns) from a fit artefact.
 
 ## Lessons
 
@@ -169,6 +225,10 @@ flagged when half a quantum or more. A stepped retune OUTSIDE the Q bracket is c
   by running the thing on the hardware it exists for.
 - **An earlier null is a bound on where it was looked for.** "No retune shift" held for the stream it was measured on
   and was read as a property of the receiver; the race simply had not fired there.
+- **The production path is the test the bench cannot run** (§6). Three defects in the solution survived a green selftest,
+  four real captures and a review, and the first hour under bbgld found all three: each lived in a condition the bench
+  captures never had (a step without a loss, two arms on one 13 s excursion, a 5 s excursion). A selftest asserts what its
+  author thought to vary; the daemon varies everything else.
 
 ## Archive
 
