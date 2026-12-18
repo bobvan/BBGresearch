@@ -50,6 +50,12 @@ CLOSURE_TOL_NS = 50.0         # test 4, when a mark inside the gap RIDES the bri
 CLOSURE_INT_TOL_NS = 3906.25  # test 4 when every X in the gap has its own comb fine time: the bridge then carries only the cell
                               # INTEGER, and a quarter cell is the integer check
 X_FIT_RMS_MAX_NS = 50.0       # the in-X fine-time fit (comb minus bridge, smoothed) must leave less than this, else the bridge stays
+X_PREPASS_S = 1.0             # the excursion's candidate families are scored on their FIRST and LAST second (coherence, D, sd, and the
+                              # DRIFT of D between the two); only the picked family gets the full per-block series. Profiled 12-18
+                              # (16:20Z, gt): six full series per excursion were 76 of a 120 s solve. The pick and its fine time are
+                              # unchanged by construction. The last second is required: a family at +8,774 Hz on 105.5 MHz read sd 36 ns
+                              # over the first second and 464 ns over the excursion (its D drifts by hundreds of ns: not locked to our
+                              # comb), and a first-second-only pre-pass made it a usable candidate and refused the excursion as ambiguous
 X_FAMILY_TIE_COH = 0.02       # families whose coherence is within this of the best are TIED; the tie goes to the smaller |off_hz| (nearest the
                               # fundamental), and the record says which rule picked.  A sideband family (f_m multiples: 12 kHz on the i226 at
                               # adj 0, 8 kHz on an i210) is as coherent as the line and MEASURED to agree with it in D to under 1 ns (16:35Z Mini,
@@ -339,14 +345,21 @@ def _q_anchor(src, a, b, o, fs):
 def _x_families(src, a, b, o, fs, H):
     """Every strong family at the excursion tune against the bridge H; -> (families, the best family's (t_s, D_s, coh) per block),
     D = comb fine time minus the bridge, unwrapped about its circular mean."""
-    fams = []; series = {}
-    for off, lev in folded_families(src, a, b, fs, top=6):
-        s_ = fine_series(src, a, b, o, fs, off); d = (s_[:, 1] - np.array([H(t) for t in s_[:, 0] / fs]) + CELL / 2) % CELL - CELL / 2
+    def one(off, a_, b_):
+        s_ = fine_series(src, a_, b_, o, fs, off); d = (s_[:, 1] - np.array([H(t) for t in s_[:, 0] / fs]) + CELL / 2) % CELL - CELL / 2
         dm = np.angle(np.mean(np.exp(2j * np.pi * d / CELL))) * CELL / (2 * np.pi); d = dm + ((d - dm + CELL / 2) % CELL - CELL / 2)
-        fams.append({"off_hz": off, "power_db": lev, "coh": float(np.median(s_[:, 2])), "D_ns": float(np.median(d) * 1e9), "sd_ns": float(d.std() * 1e9), "n": int(d.size)})
-        series[off] = np.c_[s_[:, 0] / fs, d, s_[:, 2]]
+        return {"coh": float(np.median(s_[:, 2])), "D_ns": float(np.median(d) * 1e9), "sd_ns": float(d.std() * 1e9), "n": int(d.size)}, np.c_[s_[:, 0] / fs, d, s_[:, 2]]
+    fams = []; w = int(X_PREPASS_S * fs); bp, ap = min(b, a + w), max(a, b - w)      # the pre-pass spans: first and last second
+    for off, lev in folded_families(src, a, b, fs, top=6):
+        f1, _ = one(off, a, bp); f2, _ = one(off, ap, b) if ap > bp else (f1, None)
+        drift = f2["D_ns"] - f1["D_ns"]
+        fams.append({"off_hz": off, "power_db": lev, "coh": min(f1["coh"], f2["coh"]), "D_ns": 0.5 * (f1["D_ns"] + f2["D_ns"]),
+                     "sd_ns": max(f1["sd_ns"], f2["sd_ns"], abs(drift) / 2), "sd_first_ns": f1["sd_ns"], "n": f1["n"] + (f2["n"] if ap > bp else 0), "D_drift_ns": drift,
+                     "span_s": (bp - a + (b - ap if ap > bp else 0)) / fs, "prepass": True})
     best = pick_family(fams)
-    return fams, (series[best["off_hz"]] if best else None)
+    if best is None: return fams, None
+    full, ser = one(best["off_hz"], a, b); best.update(full); best["span_s"] = (b - a) / fs; best["prepass"] = False   # the pick: whole excursion
+    return fams, ser
 
 
 def pick_family(fams):
@@ -708,7 +721,7 @@ def fine_time_source(rec, n):
 
 # ------------------------------------------------------------------------------------------------------- selftest
 def _sim(fs=6e6, plan=((30.048e6, 1.2), (207.0e6, 0.8), (30.048e6, 1.2)), eps=-3.5e-6, ramp=8e-9, tick_ns=3.2, d=0.9e-6,
-         pps_at_s=1.0, drop_at=None, seed=3, phc0_ns=1_234_567_891_000_000_000, x_comb_amp=0.25, x_wobble_ns=0.0):
+         pps_at_s=1.0, drop_at=None, seed=3, phc0_ns=1_234_567_891_000_000_000, x_comb_amp=0.25, x_wobble_ns=0.0, x_drifter_ns=0.0, x_drifter_amp=0.25):
     """A physically simulated stream: comb edges on the tick grid, a PPS square's edges at every whole and half PHC
     second (the comb edge at the whole second coincides with the PPS edge: one clock), band-limited, the receiver's rate
     (1+eps) wandering by `ramp`/s, a band delay at 207 MHz of -3.9 ns, Gaussian noise, and a transfer log with latency.
@@ -737,13 +750,20 @@ def _sim(fs=6e6, plan=((30.048e6, 1.2), (207.0e6, 0.8), (30.048e6, 1.2)), eps=-3
         kp = np.arange(int(np.floor(tn[0] / 0.5)) - 1, int(np.ceil(tn[-1] / 0.5)) + 1)
         te = np.r_[te, kp * 0.5 + dd]; sg = np.r_[sg, np.where(kp % 2 == 0, 1.0, -1.0)]; amp = np.r_[amp, np.full(kp.size, 2.0 if fc < 1e8 else 0.0)]
         y = np.zeros(n, np.complex128); lo = 0.3 + 0.001 * i
-        # sample index of each edge: invert t_true locally (linear in the segment)
-        ne = np.interp(te, tn, np.arange(s - H, s + n + H)); c = np.round(ne).astype(np.int64)
-        ph = sg * amp * np.exp(-2j * np.pi * (fc * (1 + 2e-7) * te) + 1j * lo)
-        for o in range(-H, H + 1):
-            si = c + o; ok = (si >= s) & (si < s + n); tau = (si[ok] - ne[ok]) / fs
-            h = 2 * B / fs * np.sinc(2 * B * tau) * (0.5 + 0.5 * np.cos(np.pi * tau / half))
-            np.add.at(y, si[ok] - s, ph[ok] * h)
+        def add_edges(te_, sg_, amp_, fcar):
+            # sample index of each edge: invert t_true locally (linear in the segment); band-limited edge shape
+            ne = np.interp(te_, tn, np.arange(s - H, s + n + H)); c = np.round(ne).astype(np.int64)
+            ph = sg_ * amp_ * np.exp(-2j * np.pi * (fcar * te_) + 1j * lo)
+            for o in range(-H, H + 1):
+                si = c + o; ok = (si >= s) & (si < s + n); tau = (si[ok] - ne[ok]) / fs
+                h = 2 * B / fs * np.sinc(2 * B * tau) * (0.5 + 0.5 * np.cos(np.pi * tau / half))
+                np.add.at(y, si[ok] - s, ph[ok] * h)
+        add_edges(te, sg, amp, fc * (1 + 2e-7))
+        if fc > 1e8 and x_drifter_ns:
+            # a DRIFTING edge-like family (the +8,774 Hz family of 105.5 MHz on 16:20Z): the comb's own edge train at the comb's level,
+            # 12,815 Hz up in carrier (its lines land at -16,960 Hz on the fold), sliding x_drifter_ns in time across the excursion
+            kc = k.size; tslide = x_drifter_ns * 1e-9 * np.clip((te[:kc] - tn[0]) / (tn[-1] - tn[0]), 0, 1)
+            add_edges(te[:kc] + tslide, sg[:kc], np.full(kc, x_drifter_amp), fc * (1 + 2e-7) + 12815.0)
         y *= 3000.0; y += 400.0 * (rng.standard_normal(n) + 1j * rng.standard_normal(n))
         if fc > 1e8:   # a strong broadcast-like family of unrelated lines, to tempt a power-ranked family choice
             ph0 = np.exp(2j * np.pi * rng.random()); CH = 1 << 22            # chunked: the broadcast form was 13 x n complex128 at once
@@ -810,6 +830,18 @@ def _selftest(quick=False):
         # D = comb minus bridge in Phi (T = t - Phi): a later PHC time for the same sample is a SMALLER Phi, so the +40 ns wobble
         # reads negative, its median about -0.7 x 40 plus the -3.9 ns band delay
         assert -45.0 < ftw["D_median_ns"] < -20.0 and ftw["pp_ns"] > 25.0 and fine_time_source(rw, nsw[1]) == "comb_at_X", {k: ftw[k] for k in ("D_median_ns", "pp_ns", "rms_ns", "deg")}
+        # ---- a DRIFTING coherent family at the X (the +8,774 Hz family on 105.5 MHz, 12-18): coherent over a second, its time
+        #      sliding 1.5 us across the excursion. The pre-pass scores the first AND last second: the drift excludes it from the
+        #      ambiguity candidates. A first-second-only score (the pre-pass's first version) would have admitted it (sd_first under
+        #      200 ns) and refused the excursion as ambiguous; this case fires on that predicate
+        xd, sided, truthd = _sim(plan=((30.048e6, 1.2), (207.0e6, 3.0), (30.048e6, 1.2)), x_drifter_ns=1500.0); pd_ = os.path.join(td, "drift.cs16"); xd.tofile(pd_)
+        rd = solve(np.memmap(pd_, dtype=np.int16, mode="r"), sided); xdr = rd["x"][0]; fd = [f for f in xdr["families"] if abs(f["off_hz"] + 16960.0) < 400]
+        assert rd["verdict"] == "PASS" and xdr["fine_time"]["source"] == "comb_at_X" and not xdr["family_pick"]["ambiguous"], (rd["why"], xdr["fine_time"].get("why"), xdr["family_pick"])
+        assert fd and fd[0]["coh"] >= COH_MIN and abs(fd[0]["D_drift_ns"]) > 500 and fd[0]["sd_ns"] > 4 * X_FIT_RMS_MAX_NS, fd
+        assert fd[0]["sd_first_ns"] < 4 * X_FIT_RMS_MAX_NS, fd                    # the one-second score alone WOULD have admitted it
+        assert all(abs(c["off_hz"] + 16960.0) > 400 for c in xdr["family_pick"]["candidates"]), xdr["family_pick"]
+        e_d = [((t_of(rd, n)[0] - truthd(n)[0]) + (t_of(rd, n)[1] - truthd(n)[1] - 3.9e-9)) * 1e9 for n in nsw]
+        assert max(abs(e) for e in e_d) < 4.0, e_d
         # ---- the mirror: NO comb at X -> the fine time rides the bridge, the record says so, the band delay is the carried bound
         xn, siden, truthn = _sim(plan=((30.048e6, 1.2), (207.0e6, 3.0), (30.048e6, 1.2)), x_comb_amp=0.0); pn_ = os.path.join(td, "nocomb.cs16"); xn.tofile(pn_)
         rn = solve(np.memmap(pn_, dtype=np.int16, mode="r"), siden); ftn = rn["x"][0]["fine_time"]
