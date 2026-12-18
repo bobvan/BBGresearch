@@ -175,3 +175,21 @@ From these, offline, for gate thresholds of 1 µs, 100 ns and 20 ns:
    if it is 50 Ω terminated, the buffer is mandatory.
 4. **The F9P:** unplugged, or logging as a second truth (then Phase 0b, with a sky-view antenna).
 5. **Arm B:** a go for the HD Radio arm on a GNSS clock and in bbgnd.
+
+## Addendum, 2026-12-18: three traps from the first day the arms ran (Survey)
+
+Arm B is built (`src/bbg/bbgad_hdradio.py`, `src/bbg/bbgad_atsc3.py`, `bbgad_remote.py`; the HD Radio timing tool and
+the nrsc5 patch are committed, `tools/hdfold/`, `tools/nrsc5/`). The first day it ran on TimeHat and MadHat produced
+three failures that an arm design should expect, each measured and each fixed on `main` the same day.
+
+| trap | what happened | mechanism | fix |
+|---|---|---|---|
+| **one capture, several events** | each arm solved the same 790 MB capture five times, and the later attempts found the raw expired (the spool TTL is 280 s; one attempt took 4.5 min) | bbgld emits one capture event per SEGMENT of a sequence, all naming the same iq file; the pn511 path wants it that way | the arms keep the last 64 iq paths processed and skip a repeat (12-18, main `0d8aabb`) |
+| **whole-segment arrays** | MadHat (8 GB) was OOM-killed and watchdog-reset two minutes after both arms started on the first 10 MS/s capture; TimeHat's kernel killed the HD arm at 2.8 GB on a 6 MS/s one | MEASURED on gt, fresh process per path, synthetic segments at the Airspy R2's sizes: the HD channelizer of one 13 s block at 10 MS/s peaked at **6.69 GB** (the whole X segment as complex64 at 28 B/sample, then a complex128 mixing exponential of the whole block); the ATSC 3.0 analysis of a 5 s segment at 2.64 GB | stream the first stage from the memory map in chunks (4 M samples; 1 s): **1.01 GB** and **0.77 GB**, outputs identical to the whole-segment code (asserted in both selftests); and a memory gate before the solve and each station: free memory minus the arm's declared need must leave a 1.5 GB floor or the capture is refused and the gate's numbers recorded (main `7198818`) |
+| **a dead segment hangs the search** | the memory gate's own test hung for 600 s on its default-floor case | the bootstrap finder's threshold is a multiple of the median correlation; on an all-zero segment (a stalled receiver, a test file) the median is zero, so EVERY sample passes and the pairwise-spacing loop runs over millions of candidates. A stalled Airspy would have looked like a slow arm at 100 % CPU for hours | no marks when the floor is zero, and candidates capped at the 20,000 strongest (same commit) |
+
+Two lessons that outlive the fixes. **A test of a reconnect or event loop must have the failure's shape:** the arms' first
+spin (29,755 reconnects in six minutes when bbgld refused their hello) did not reproduce in a harness that closed the
+socket before reading the hello, because the arm's send then failed into the branch that already slept; it reproduced
+when the harness consumed the hello first. **And a gate's test finds other bugs:** the dead-segment hang surfaced only
+because the memory gate was tested on a capture of zeros, the input nobody writes a decoder for.
