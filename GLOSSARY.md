@@ -603,9 +603,13 @@ Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the 
   decision points were both being called "the desk" in the lead's reports; only one is named that in code.
   - **Marks desk** (bbgnd side; `bbgnd_marks.Desk`, Survey, 2026-12-18): bbgnd's front desk for MARK observations from producers.
     It takes each producer's labelled or label-free marks off the caster, dedups and orders them, keeps one track per CONFIGURED
-    SigClock with segments that restart on any provenance change (the arm's `core_version`), confirms a station bias B, raises
-    and confirms step candidates, and publishes the result as a SigNetCorr (the 1313 SIGCORR frame, with its age and flags:
-    LABEL_FREE, STEP_PENDING). It is network-side bookkeeping on observations other clocks made; it owns no radio and no PHC.
+    SigClock with segments that restart on any change of a provenance key (receiver serial, chain, band-delay and retune
+    calibration ids, the arm's core version, site-constant version), confirms a station bias B, raises and confirms step
+    candidates, and publishes the result as a SigNetCorr (the 1313 SIGCORR frame, with its age and flags: LABEL_FREE,
+    STEP_PENDING). For a LABEL-FREE track the frame carries theta folded to (−P/2, P/2] with `period_ns` and `grid_phase_ns`,
+    so a consumer can count on the grid without a label; since 771bc5a a label-free mark inside a labelled segment is measured
+    on the station's LABEL grid and confirms the fraction only, so only a labelled mark can move the integer. It is
+    network-side bookkeeping on observations other clocks made; it owns no radio and no PHC.
   - **Cold-start decision** (consumer side; `bbgld_coldstart.decide`, run by `bbgad@remote`): on a clock with no GNSS, the one
     step from "no second" to "a second": it takes the published SigNetCorrs, the clock's own marks from its arms, and the owners
     table, and either proposes a PHC step (label station, E0, owners) or refuses with the gate that emptied the set. It runs before
