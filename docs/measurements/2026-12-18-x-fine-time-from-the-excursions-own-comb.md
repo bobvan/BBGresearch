@@ -87,7 +87,9 @@ not move linearly between anchors. The per-tune constant at 207 moved from −13
   mark in the gap rides the bridge.
 - **Band delay.** With the excursion's own comb as fine time, the excursion band's delay is common to comb and signal and
   cancels: `band_delay` = 0.0, source `comb_at_X` (the arms' contract already said so). On the bridge the carried calibration
-  applies where one exists, else the 50 ns `assumed0` bound. The per-tune constant is recorded as `band_delay_measured`
+  applies where one exists **at the segment's gains** (the lead's review: the morning's −3.9 ns was measured at 11/8/5, today's
+  207 MHz excursions run at 14/8/5 and read −14 and −26 against the bridge, so a cal is a value at a configuration and is keyed
+  by it), else the 50 ns `assumed0` bound with the non-applying cal named. The per-tune constant is recorded as `band_delay_measured`
   (comb minus bridge, with the segment's lna/mixer/vga and the note that it includes the bridge's error), a record, not a
   calibration.
 - **A broken anchor is refused by name** (`fix/wms-anchor-gate`, same day): a Q whose fit rms exceeds 50 ns (the 16:00Z
