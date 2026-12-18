@@ -135,6 +135,25 @@ families disagree by more than 50 ns. The selftest cannot exercise this: its exc
   and the clipped count; over 50 ns with anything clipped, or more than 5 % clipped, the excursion rides the bridge, the
   tolerance drops to 50 ns and the closure catches the slip. Full run OK, 14m03 (commit 757e505).
 
+## 4a. The cost, and the pre-pass [M]
+
+Profiled on gt (cProfile, the 16:20Z capture, 208 M samples): 120 s of solve, of which 76 s was the excursion family
+search, which ran the full per-block fine series for all six candidate families on each excursion and kept the best; the
+three anchors 16 s, the five comb proofs 27 s (the median over eight rival grids), the folded families 14 s. On MadHat's
+Pi 5 at 10 MS/s (330 M samples, one core, no threaded FFT) a solve took about 15 min, each arm solving the same capture,
+against a 300 s cadence: the arms fell behind and raws expired (cadence 900 s as the interim).
+
+The pre-pass: each candidate family is scored on the excursion's FIRST and LAST second (coherence, D, sd, and the drift of D
+between the two); only the picked family gets the full series. Regression on the 16:20Z record: the fine time identical to the
+printed digits at both tunes, the same family by the same rule; solve CPU 11m05 → 4m12 (2.6×), wall on gt 2m51 → 1m18.
+**The last second is load-bearing.** The pre-pass's first version scored the first second only, and on the real capture the
++8,774 Hz family at 105.5 MHz read sd 36 ns over that second (464 ns over the excursion: its time against our comb slides
+by about 1.5 µs), so it became a usable candidate, the ambiguity gate fired, and the real excursion went to the bridge. Scored
+over first and last second it reads sd 741 ns with a drift of 1,483 ns and is excluded as the full series excluded it. The
+selftest now carries that family: an edge train at the comb's level sliding 1.5 µs across a 3 s excursion, coherence 1.0,
+sd 145 ns over its first second (admitted by a one-second score), sd 437 ns and drift 875 ns over the two (excluded), the
+comb picked and `t_of` within 3 ns.
+
 ## 5. What this does NOT show
 
 - The family question on an i210 host (MadHat: 8 ns grid, f_m moving with adj): the records keep every family, so the R2's first clean capture answers it.
@@ -149,6 +168,9 @@ families disagree by more than 50 ns. The selftest cannot exercise this: its exc
 
 ## Lessons
 
+- **A score over a sub-span is a different statistic from the same score over the span.** The one-second pre-pass admitted a
+  family the full-excursion score excluded, because what excluded it was its DRIFT, invisible inside one second. When a
+  statistic is moved to a shorter span for speed, ask which of its exclusions depended on the length.
 - **A check named for the method it does not use.** Test 4 was "Q-X-Q closure against the Hermite prediction" and extrapolated
   one anchor linearly; `t_of` was documented as "fine time from the comb" and counted straight from one edge. Both were right
   for the 0.8 to 2 s excursions they were written against and wrong by hundreds of ns at 13 s. Read what the function
