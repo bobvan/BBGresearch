@@ -269,7 +269,22 @@ def chan_to_input(j, fs):
 # the watermark is removed from the copy the DECODER sees, and only there: the comb is located from the data of the same segment
 # (no PHC or host time read), the notch is zero-phase and unity-gain off the lines (overlap-added Hann blocks), so the frame
 # position nrsc5 reports is the same sample it would be without it; not applied when no comb is measured, and the record says so.
-COMB_HZ = 32000.0; NOTCH_HZ = 1000.0; NOTCH_MIN_DB = 3.0     # applied when the lines stand >= 3 dB over their LOCAL floor AND the fold's best phase beats its runner-up by >= 3 dB
+COMB_HZ = 32000.0; NOTCH_HZ = 1000.0; NOTCH_MIN_DB = 3.0
+# TWO PASSES under a TIME BUDGET (the lead, from the first notched production run, 2026-12-18 23:38Z: MadHat's HD arm took
+# 13.4 min on one capture against a 10 min cadence, three stations through the fold path at 2-4 min each, and the next raw
+# EXPIRED unread, so the arm labelled every other capture).  Pass 1: the stock decode of every station, strongest first (the
+# labels come from here, and 106.7 labelled in the first two minutes); pass 2: the fold for the stations that gave no stock
+# frame, strongest first, each started only while the capture's elapsed time is under the budget.  A station not folded for
+# time is recorded as such.  The budget is a constant below the shortest cadence in use, not the cadence itself.
+HD_TIME_BUDGET_S = float(os.environ.get("HD_TIME_BUDGET_S", "360"))
+
+
+def fold_candidates(stations, stock_ok, elapsed_s, budget_s=HD_TIME_BUDGET_S):
+    """The stations to take to the fold pass, strongest first, when the capture's elapsed time is still under the budget;
+    [] once it is not (the caller re-checks before EACH fold, since one fold can take minutes).  stations: [(st_hz, level_db)];
+    stock_ok: the set of st_hz that gave a stock frame."""
+    if elapsed_s >= budget_s: return []
+    return [(st, lvl) for st, lvl in sorted(stations, key=lambda t: -t[1]) if st not in stock_ok]     # applied when the lines stand >= 3 dB over their LOCAL floor AND the fold's best phase beats its runner-up by >= 3 dB
 
 
 def locate_comb(x, fs, comb_hz=COMB_HZ, nfft=1 << 20, local_hz=4000.0, line_hz=150.0):
@@ -350,10 +365,9 @@ def label_gps_ns(alfn):
     return Fr(alfn) * TF * 10 ** 9
 
 
-def decode_station(y, workdir, tag, allow_fold=True, level_db=None):
-    """Stock first; then the fold at N in FOLD_NS behind the block-scatter gate.  Returns a dict with the chosen frame,
-    the path taken and the gate record, or None."""
-    import hd_fold18 as H
+def stock_decode(y, workdir, tag, level_db=None):
+    """The stock nrsc5 decode.  -> (dec or None, base): dec when a frame decoded (path 'stock'); base carries what the run saw
+    (SIS, lock, PIDS counts) for the fold pass and the 'none' record."""
     sync, blocks, pids, sis = nrsc5_run(y, workdir, tag)
     fr = frames_from(blocks, pids_by_block_index(blocks, pids)); n_across = alfn_across(fr)
     lock = [p["b65"] for p in pids if p["ok"]]
@@ -363,8 +377,22 @@ def decode_station(y, workdir, tag, allow_fold=True, level_db=None):
         sc = block_scatter_us(blocks)
         return base | {"path": "stock", "N": 1, "frame": fr[0], "n_frames": len(fr), "blocks": len(blocks),
                        "blk_scatter_us": sc and sc[0], "frame_rate_ppb_chan": sc and sc[1], "frame_rate_sd_ppb_chan": sc and sc[2],
-                       "gate": {"accepted": True, "why": "stock"}}
+                       "gate": {"accepted": True, "why": "stock"}}, base
+    return None, base
+
+
+def decode_station(y, workdir, tag, allow_fold=True, level_db=None):
+    """Stock first; then the fold at N in FOLD_NS behind the block-scatter gate.  Returns a dict with the chosen frame,
+    the path taken and the gate record, or None."""
+    dec, base = stock_decode(y, workdir, tag, level_db)
+    if dec: return dec
     if not allow_fold: return None
+    return fold_decode(y, workdir, tag, base)
+
+
+def fold_decode(y, workdir, tag, base):
+    """The fold pass alone (two to four minutes a station on a Pi 5): N in FOLD_NS behind the block-scatter gate."""
+    import hd_fold18 as H
     H.MASK = True
     tau0 = 0.0; W = 20e-6 * H.TF                                   # +-20 ppm residual on top of the watermark's rate correction
     for N in FOLD_NS:
@@ -380,7 +408,7 @@ def decode_station(y, workdir, tag, allow_fold=True, level_db=None):
         rate_chan = (H.TF / (H.TF + float(tau)) - 1.0) * 1e9                # frequency error from the fold's period
         rate_sd_chan = (0.4 / N) / float(H.TF) * 1e9                         # a BOUND: the fold's tau refinement step, not a fit sd
         gate = {"accepted": bool(ffr) and sc is not None and sc[0] < GATE_SCATTER_US,
-                "blk_scatter_us": sc and sc[0], "frame_rate_ppb_chan": rate_chan, "frame_rate_sd_ppb_chan": rate_sd_chan, "hd_level_db": level_db,
+                "blk_scatter_us": sc and sc[0], "frame_rate_ppb_chan": rate_chan, "frame_rate_sd_ppb_chan": rate_sd_chan, "hd_level_db": base.get("hd_level_db"),
                 # the limits are CONSTANTS calibrated on one capture (the lead, 12-18): the level is recorded so the scatter limit can be
                 # restated as a multiple of the station's expected single-block scatter at its level once rows allow; 1.5 us stays the ceiling
                 "limit_us": GATE_SCATTER_US, "unique_rate": ut, "unique_fold": un, "fold_score": round(float(sc_fold), 3),
@@ -590,17 +618,45 @@ def process_capture(cap, producer, marks_log, send, workdir, allow_fold=True):
         notch = dict(loc, applied=apply_notch, notch_hz=NOTCH_HZ, band_fraction=round(2 * NOTCH_HZ / COMB_HZ, 3), min_db=NOTCH_MIN_DB)
         print(f"  comb in the band: lines {loc['contrast_db']:+.1f} dB over their local floor ({loc['lines_over_3db']:.0%} of {loc['n_lines']} over 3 dB; band-wide {loc['contrast_band_db']:+.1f} dB; "
               f"phase {loc['line_phase_hz']} Hz by {loc['second_phase_margin_db']:+.1f} dB) at {loc['bin_hz']} Hz bins -> notch {'applied' if apply_notch else 'NOT applied'}", flush=True)
-        for st, lvl in hd_stations(x0, fs, float(seg["fc_hz"])):
-            ok, g = mem_gate(MEM_NEED_GB, f"before {st / 1e6:.1f} MHz"); mem_log.append(g)
-            if not ok:
-                print(f"REFUSE {side.get('capture_id')}: memory floor ({g})", flush=True); refused_mem = True; break
+        stations = sorted(hd_stations(x0, fs, float(seg["fc_hz"])), key=lambda t: -t[1]); t_seg0 = time.monotonic()
+        stock_ok, bases = set(), {}
+        def channel(st):
             y = channelize_stream(mm, a, b, fs, float(seg["fc_hz"]), st)
             if apply_notch:
                 y, nl = notch_comb(y, float(FS), (loc["line_phase_hz"] - (st - float(seg["fc_hz"]))) % COMB_HZ); notch["n_lines_in_channel"] = nl
-            dec = decode_station(y, workdir, f"hd{st // 1000}", allow_fold, level_db=lvl)
-            if not dec or dec.get("path") == "none":
-                print(f"  {st / 1e6:.1f} MHz lvl {lvl:+.1f} dB: no frame ({(dec or {}).get('gate')})", flush=True); continue
+            return y
+        # pass 1: stock, strongest first; pass 2: the fold for the rest while the budget lasts
+        plan = [(st, lvl, "stock") for st, lvl in stations]
+        folds = None
+        while plan or folds is None:
+            if not plan:
+                folds = fold_candidates(stations, stock_ok, time.monotonic() - t_seg0)
+                skipped = [(st, lvl) for st, lvl in sorted(stations, key=lambda t: -t[1]) if st not in stock_ok and (st, lvl) not in folds]
+                for st, lvl in skipped:
+                    print(f"  {st / 1e6:.1f} MHz lvl {lvl:+.1f} dB: no stock frame; fold NOT run (time budget {HD_TIME_BUDGET_S:.0f} s spent)", flush=True)
+                plan = [(st, lvl, "fold") for st, lvl in folds]
+                if not plan: break
+            st, lvl, which = plan.pop(0)
+            if which == "fold" and time.monotonic() - t_seg0 >= HD_TIME_BUDGET_S:
+                for st2, lvl2, _ in [(st, lvl, which)] + plan:
+                    print(f"  {st2 / 1e6:.1f} MHz lvl {lvl2:+.1f} dB: no stock frame; fold NOT run (time budget {HD_TIME_BUDGET_S:.0f} s spent)", flush=True)
+                break
+            if which == "fold" and not allow_fold: break
+            ok, g = mem_gate(MEM_NEED_GB, f"before {st / 1e6:.1f} MHz ({which})"); mem_log.append(g)
+            if not ok:
+                print(f"REFUSE {side.get('capture_id')}: memory floor ({g})", flush=True); refused_mem = True; break
+            y = channel(st)
+            if which == "stock":
+                dec, base = stock_decode(y, workdir, f"hd{st // 1000}", level_db=lvl); bases[st] = base
+                if dec: stock_ok.add(st)
+                else:
+                    print(f"  {st / 1e6:.1f} MHz lvl {lvl:+.1f} dB: no stock frame ({base['n_pids_ok']}/{base['n_pids']} PIDS)" + ("" if allow_fold else " (fold off)"), flush=True); continue
+            else:
+                dec = fold_decode(y, workdir, f"hd{st // 1000}", bases[st])
+                if not dec or dec.get("path") == "none":
+                    print(f"  {st / 1e6:.1f} MHz lvl {lvl:+.1f} dB: no frame ({(dec or {}).get('gate')})", flush=True); continue
             o, local = observation(cap, seg, rec, st, dec, producer, side, notch=notch)
+            local["elapsed_s"] = round(time.monotonic() - t_seg0, 1)                   # when in the capture's budget this station landed
             o["slewed"] = local["slewed"] = slewed
             local["wms_record"] = how                                        # sidecar | read | solved: which arm paid for the solve
             local["mem"] = list(mem_log)        # the gate's numbers at every check so far: a PASS carries the operating point it was taken at
@@ -783,6 +839,13 @@ def _selftest(raw, fs, fc, seconds=8.0):
     assert abs(mark_sd_ns({"path": "fold4", "blk_scatter_us": 0.4}) - math.hypot(100.0, FOLD_SD_FLOOR_NS)) < 1e-9
     assert mark_sd_ns({"path": "fold4", "blk_scatter_us": 0.16}) > 2.2e3 / 3, "three fold marks 2.2 us apart must not read as a step at K_STEP"
     ran.append("fold sd floor")
+    # the two-pass planner: the fold list is strongest-first among the stations without a stock frame, and EMPTY once the budget
+    # is spent (the production case: 13.4 min on a 10 min cadence)
+    _sts = [(101.9e6, 5.6), (102.7e6, 5.3), (106.7e6, 5.3), (104.3e6, 1.9), (107.9e6, 2.2)]
+    assert fold_candidates(_sts, {102.7e6, 106.7e6}, 10.0, 360.0) == [(101.9e6, 5.6), (107.9e6, 2.2), (104.3e6, 1.9)]
+    assert fold_candidates(_sts, {102.7e6, 106.7e6}, 360.0, 360.0) == [] and fold_candidates(_sts, set(), 1000.0, 360.0) == []
+    assert fold_candidates(_sts, {st for st, _ in _sts}, 0.0, 360.0) == []
+    ran.append("two-pass planner")
     if not raw or not os.path.exists(raw):
         print("SKIPPED: end-to-end (needs --raw, an sc16 FM-band capture, with --fs and --fc)", flush=True)
         print(f"bbgad_hdradio selftest OK -- ran: {', '.join(ran)}; SKIPPED: end-to-end (needs --raw)", flush=True); return
