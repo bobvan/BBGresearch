@@ -3901,7 +3901,6 @@ def _selftest_daemon():
         c3.sendall((json.dumps({"hello": {"observer": "hdradio", "version": "t", "arms": ["hdradio"]}}) + "\n").encode())
         c3.sendall((json.dumps({"obs": {"arm": "hdradio", "sigclock": "hd:fac1", "mark_phc_ns": 123, "sd_ns": 50.0,
                                         "capture_id": "c"}}) + "\n").encode())
-        c3.sendall((json.dumps({"hello": {"observer": "hdradio", "version": "t", "arms": ["hdradio"]}}) + "\n").encode())
         time.sleep(0.3)
         ob = srv.observers["hdradio"]
         assert ob["state"] == "connected" and ob["arms"] == ["hdradio"], ob
