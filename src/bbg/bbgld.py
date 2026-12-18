@@ -3005,12 +3005,31 @@ def slew_cap_ppb(ph_ns, policy):
     return float(policy.get("slew_limit_ppb", 100000.0))
 
 
+def _establish_kwargs(policy):
+    """The pin map establish() is called with.  Policy `remote_pins` (dev, comb_pin, pps_pin, comb_hz, pps_hz, and
+    release_extts_chan when sdprelease must borrow a NAMED EXTTS channel) wins; without it, MadHat's historical map
+    (comb SDP1 ch1, PPS SDP0 ch0 on /dev/ptp0).  Found 2026-12-18 while deploying to TimeHat (comb SDP3, SDP1 the
+    harness's EXTTS): the hardcoded map would have passed the REMOTE preflight (which read the policy) and then had
+    establish() refuse SDP1 AFTER both PEROUTs were released -- a correct end state with a dangerous interval."""
+    rp = dict((policy or {}).get("remote_pins") or {})
+    comb_pin, pps_pin = int(rp.get("comb_pin", 1)), int(rp.get("pps_pin", 0))
+    kw = {"dev": rp.get("dev") or "/dev/ptp0", "comb_hz": float(rp.get("comb_hz", 32000.0)), "pps_hz": float(rp.get("pps_hz", 1.0)),
+          "comb_pin": (comb_pin, int(rp.get("comb_chan", 1))), "pps_pin": (pps_pin, int(rp.get("pps_chan", 0)))}
+    if rp.get("release_extts_chan") is not None: kw["release_extts_chan"] = int(rp["release_extts_chan"])
+    return kw
+
+
 def _establish_pins():
     """Re-arm both PEROUTs after a step (a step kills the frequency-mode comb: RULE 1, step first THEN arm).  Returns the
-    dict establish() reports, or raises.  Replaced in the selftest."""
+    dict establish() reports, or raises.  Replaced in the selftest.  The pin map comes from the policy (_establish_kwargs)."""
     sys.path.insert(0, TOOLS)
     from require_signals import establish
-    return establish("/dev/ptp0", comb_hz=32000.0, pps_hz=1.0)
+    kw = _establish_kwargs(EXEC[0].policy if EXEC[0] else None)
+    dev = kw.pop("dev")
+    if not str(dev).startswith("/dev/"):                      # a clock_name in the policy (remote_setup resolves the same way)
+        from airspy_stream import resolve_ptp
+        dev, _name = resolve_ptp(dev)
+    return establish(dev, **kw)
 
 
 ESTABLISH = [_establish_pins]
@@ -5569,6 +5588,11 @@ def _selftest_remote():
     saved = (KF[0], REMOTE[0], dict(STATE["loop"]), dict(REMOTE_LOG)); n_steps0 = len(STEPS); step0 = dict(STEP); regime0 = dict(REGIME)
     with tempfile.TemporaryDirectory() as td:
         pp = os.path.join(td, "policy.json"); json.dump({"gnss": "none", "steer_in": ["REMOTE"], "remote_qual_n": 2}, open(pp, "w"))
+        # the establish hook takes its pin map from the policy (TimeHat: comb SDP3 ch1, PPS SDP0 ch0, sdprelease borrows EXTTS ch1);
+        # without remote_pins it is MadHat's historical map, unchanged
+        th = _establish_kwargs({"gnss": "none", "remote_pins": {"dev": "54494d45006b", "comb_pin": 3, "pps_pin": 0, "release_extts_chan": 1}})
+        assert th["comb_pin"] == (3, 1) and th["pps_pin"] == (0, 0) and th["release_extts_chan"] == 1 and th["dev"] == "54494d45006b", th
+        assert _establish_kwargs(None) == {"dev": "/dev/ptp0", "comb_hz": 32000.0, "pps_hz": 1.0, "comb_pin": (1, 1), "pps_pin": (0, 0)}
         try:
             KF[0] = _K([_A("remote", 15.0, bias=False)]); record_anchor(None, 0.0)
             ex = Executive(pp); assert ex.policy["gnss"] == "none" and "REMOTE" in ex.policy["steer_in"]
