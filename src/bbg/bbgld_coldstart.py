@@ -51,6 +51,25 @@ def _usable(corr, o, policy, log):
     return True
 
 
+def _identify(o, corrs, log):
+    """Which SigClock an observation belongs to (Survey, 2026-12-18).  SigClocks are named by STATION IDENTITY (HD facility
+    id, ATSC 3.0 BSID), never by frequency: two sites can receive different co-channel stations on one frequency, and a
+    frequency name would silently merge two transmitters.  A LABEL observation decoded its station, so it must name its
+    SigClock.  A MARK-ONLY (folded) observation has no PIDS and carries only `freq_hz`: it is matched to the ONE published
+    SigClock on that frequency, tagged identity_inferred, and refused when none or several are published there."""
+    if o.get("sigclock"):
+        return o
+    f = o.get("freq_hz")
+    if o.get("label_gps_ns") is not None:
+        log.append({"sigclock": None, "freq_hz": f, "refused": "a decoded label must name its station"}); return None
+    hits = sorted(n for n, c in corrs.items() if c is not None and f is not None and c.get("freq_hz") == f)
+    if len(hits) != 1:
+        log.append({"sigclock": None, "freq_hz": f, "refused": (f"no SigClock published on {f} Hz" if not hits else
+                    f"{len(hits)} SigClocks published on {f} Hz ({', '.join(hits)}): identity ambiguous")})
+        return None
+    return dict(o, sigclock=hits[0], identity_inferred=True)
+
+
 def decide(corrs, obs, owners, policy=None):
     """corrs: {sigclock: sigcorr2_decode dict}.  obs: [{'sigclock','mark_ns' (int, PHC),'label_gps_ns' (int/Fraction/None),
     'sd_ns' (the mark's sd INCLUDING its band-delay bound),'wms_verdict'}].  owners: {sigclock: owner}.
@@ -58,6 +77,7 @@ def decide(corrs, obs, owners, policy=None):
     'first_blind_n', 'would_open', 'why', 'candidates', 'refusals'}."""
     pol = dict(POLICY, **(policy or {}))
     refusals = []
+    obs = [r for r in (_identify(o, corrs, refusals) for o in obs) if r is not None]
     use = [o for o in obs if _usable(corrs.get(o["sigclock"]), o, pol, refusals)]
     C = {o["sigclock"]: corrs[o["sigclock"]] for o in use}
     sd_of = {o["sigclock"]: math.hypot(o["sd_ns"], C[o["sigclock"]]["sd_theta_ns"]) for o in use}
@@ -127,8 +147,9 @@ def _selftest():
     B = {"HD-A": 3 * 3600e9 + 17.25e9 + 123456.0, "HD-B": 15.9e9 + 7_500.0, "RF12": 15.438e9 + 1_234.0}
     owners = {"HD-A": "owner1", "HD-B": "owner2", "RF12": "owner3"}
 
+    FREQ = {"HD-A": 105_900_000, "HD-B": 99_500_000, "RF12": 207_000_000, "HD-A2": 105_900_000}
     def corr(sc, period, phase, sd_theta, age_s=60.0, flags=2):
-        f = R.sigcorr2_encode(sc, 1, 3 if period == TF else 4, NOW - int(age_s * 1e9), B[sc], 0.0, sd_theta, 0.0, 0.0, 2,
+        f = R.sigcorr2_encode(sc, FREQ[sc], 3 if period == TF else 4, NOW - int(age_s * 1e9), B[sc], 0.0, sd_theta, 0.0, 0.0, 2,
                               flags, "FoB0", period, float(phase), 0, 0, NOW)
         return R.sigcorr2_decode(R.parse_frames(f)[0][0])
 
@@ -197,6 +218,20 @@ def _selftest():
     d = decide(corrs(), sc9, owners)
     assert not d["ok"] and d["why"] == "no label passes its check", d
     assert all(any(r["fail"] for r in c["check"]["rows"]) for c in d["candidates"]), d
+    # 11. IDENTITY (Survey): a folded mark carries only its frequency.  Matched to the one SigClock published there, it
+    #     still carries the step; with a second (co-channel) SigClock published on that frequency it is refused, and the
+    #     decision goes ahead without it; a decoded label that does not name its station is refused
+    sc11 = scene(); sc11[1] = dict(sc11[1], freq_hz=FREQ["HD-B"]); del sc11[1]["sigclock"]
+    d = decide(corrs(), sc11, owners)
+    assert d["ok"] and abs(float(d["step_ns"] - E)) < 60 and any(e["sigclock"] == "HD-B" for e in
+                                                                 [x for c in d["candidates"] for x in c.get("evidence", [])]), d
+    B["HD-A2"] = B["HD-B"] + 3_333.0
+    d = decide(corrs(**{"HD-A2": corr("HD-A2", TF, 0, 100.0)}), [dict(sc11[0]), dict(sc11[1], freq_hz=FREQ["HD-A"]), sc11[2]],
+               owners)
+    assert any("ambiguous" in r["refused"] for r in d["refusals"]) and d["ok"], d
+    sc11b = scene(); del sc11b[0]["sigclock"]; sc11b[0]["freq_hz"] = FREQ["HD-A"]
+    d = decide(corrs(), sc11b, owners)
+    assert not d["ok"] and any("must name its station" in r["refused"] for r in d["refusals"]), d
     # 10. no decoded label at all: refused
     sc10 = scene(); sc10[0]["label_gps_ns"] = None
     assert decide(corrs(), sc10, owners)["why"] == "no decoded label"
@@ -205,7 +240,8 @@ def _selftest():
           "passing (an 800 ns HD mark keeps it shut: blind to N = 1,297); exact with the PHC near zero or 3 years off; a one-frame label error is refused; a 1,297-frame error under a weak RF12 is accepted but keeps the gate "
           "shut; STEP_PENDING, stale, UNLOCKED, a failed watermark verdict and a single owner are each refused with the "
           "reason logged; two right labels agree on one step, and a wrong one is attributed by that station's own mark; an unpublished "
-          "+19 us edge step is refused; no label, no step")
+          "+19 us edge step is refused; no label, no step; a folded mark known only by frequency is matched to the one "
+          "SigClock published there and refused when a co-channel second one makes it ambiguous")
 
 
 if __name__ == "__main__":

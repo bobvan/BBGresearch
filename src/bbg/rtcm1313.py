@@ -213,7 +213,12 @@ def sigcorr2_decode(p):
 #   * the label is EXACT: an integer ns plus num/den (HD's frame is 65536/44100 s, so labels are not whole ns); den 0 = none.
 #   * a verdict code of 0 means NO VERDICT STATED, which bbgnd refuses (it is never read as "no drop").
 #   * a systematic sd of NaN means not stated; none stated at all is refused downstream.
-MARK_FMT = ">16s16sBIqqqIIfB24s24s8s12s12s12s12sHfffffff"
+#   * core_version: the decoder's code version with the nrsc5 patch hash folded in.  The mark's CONVENTION lives in that
+#     code (block window and phase-slope sign, CP offset, RF12's symbol-0 rule), so it is part of the provenance key
+#     (Survey, 2026-12-18): a decoder change is a new segment, never a step on every station at once.
+#   * sd_ns is the mark's RANDOM sd (edge scatter, or from the fold's N via the gain law); systematic terms go separately.
+#   * lock_frac is the HD lock bit's fraction over the capture; an HD observation without it is UNLOCKED at bbgnd.
+MARK_FMT = ">16s16sBIqqqIIfB24s24s8s12s12s12s12s16sHfffffff"
 VERDICTS = {0: None, 1: "PASS", 2: "FAIL:drop", 3: "FAIL:carry", 4: "FAIL:comb", 5: "FAIL:pps", 255: "FAIL:other"}
 _VERDICT_CODE = {v: k for k, v in VERDICTS.items()}
 SYS_SD = ("band_delay", "pre_injection", "chain")
@@ -249,7 +254,7 @@ def mark_encode(o):
                        int(o["t_gps_ns"]), int(o["mark_gps_ns"]), li, rn, rd, float(o["sd_ns"]), _VERDICT_CODE[v],
                        b("wms_id", 24), b("capture_id", 24), b("chain", 8), b("receiver_serial", 12),
                        b("band_delay_source", 12), b("band_delay_cal_id", 12), b("retune_cal_id", 12),
-                       int(o.get("site_const_version") or 0),
+                       b("core_version", 16), int(o.get("site_const_version") or 0),
                        *[float(sysd.get(k, nan)) for k in SYS_SD],
                        *[nan if o.get(k) is None else float(o[k])
                          for k in ("lock_frac", "frame_rate_ppb", "frame_rate_sd_ppb", "wm_rate_sd_ppb")])
@@ -260,7 +265,7 @@ def mark_decode(p):
     """-> the observation dict bbgnd_marks consumes, or None if not an OBS version-2 payload."""
     from fractions import Fraction
     if msg_number(p) != MSG or p[2] != SUB_OBS or p[3] != 2: return None
-    (prod, sid, obs, fhz, t, mark, li, rn, rd, sd, vc, wid, cid, ch, rs, bds, bdc, rtc, scv,
+    (prod, sid, obs, fhz, t, mark, li, rn, rd, sd, vc, wid, cid, ch, rs, bds, bdc, rtc, core, scv,
      *fl) = struct.unpack(MARK_FMT, p[4:4 + struct.calcsize(MARK_FMT)])
     sysv, (lf, fr, frs, wms) = fl[:3], fl[3:]
     fin = lambda x: None if x != x else x
@@ -268,7 +273,7 @@ def mark_decode(p):
             "label_gps_ns": None if rd == 0 else li + Fraction(rn, rd), "sd_ns": sd,
             "wms_verdict": VERDICTS.get(vc, "FAIL:other"), "wms_id": _s(wid), "capture_id": _s(cid), "chain": _s(ch),
             "receiver_serial": _s(rs), "band_delay_source": _s(bds), "band_delay_cal_id": _s(bdc), "retune_cal_id": _s(rtc),
-            "site_const_version": scv, "systematic_sd_ns": {k: x for k, x in zip(SYS_SD, sysv) if x == x},
+            "core_version": _s(core), "site_const_version": scv, "systematic_sd_ns": {k: x for k, x in zip(SYS_SD, sysv) if x == x},
             "lock_frac": fin(lf), "frame_rate_ppb": fin(fr), "frame_rate_sd_ppb": fin(frs), "wm_rate_sd_ppb": fin(wms)}
 
 
@@ -348,13 +353,14 @@ def _selftest():
           "t_gps_ns": 1_480_000_000_123_456_789, "mark_gps_ns": 1_480_000_017_250_123_456,
           "label_gps_ns": 995_910_647 * TF, "sd_ns": 210.5, "wms_verdict": "PASS", "wms_id": "wms-20261218-0001",
           "capture_id": "cap-0001", "chain": "airspy6", "receiver_serial": "2E9C7DD7", "band_delay_source": "comb_at_X",
-          "band_delay_cal_id": "cal-207-1", "retune_cal_id": None, "site_const_version": 3,
+          "band_delay_cal_id": "cal-207-1", "retune_cal_id": None, "core_version": "a1b2c3d+nr9f8e", "site_const_version": 3,
           "systematic_sd_ns": {"band_delay": 30.0, "pre_injection": 5.0}, "lock_frac": 1.0, "frame_rate_ppb": 0.25,
           "frame_rate_sd_ppb": 0.5, "wm_rate_sd_ppb": 0.3}
     fm = mark_encode(om); dm = mark_decode(parse_frames(fm)[0][0])
     assert dm["label_gps_ns"] == om["label_gps_ns"] and isinstance(dm["label_gps_ns"], Fraction)    # exact, not a float
     for k in ("producer", "sigclock", "observable", "freq_hz", "t_gps_ns", "mark_gps_ns", "wms_verdict", "wms_id", "capture_id",
-              "chain", "receiver_serial", "band_delay_source", "band_delay_cal_id", "site_const_version", "systematic_sd_ns"):
+              "chain", "receiver_serial", "band_delay_source", "band_delay_cal_id", "core_version", "site_const_version",
+              "systematic_sd_ns"):
         assert dm[k] == om[k], (k, dm[k], om[k])
     for k in ("lock_frac", "frame_rate_ppb", "frame_rate_sd_ppb", "wm_rate_sd_ppb"):     # float32 on the wire
         assert abs(dm[k] - om[k]) <= 1e-6 * max(1.0, abs(om[k])), (k, dm[k], om[k])

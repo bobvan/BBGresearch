@@ -57,7 +57,8 @@ WINDOW = 12                  # confirmed observations kept per segment (1 h at S
 STALE_S = 1200.0             # a producer whose last confirmation is older than this is not used
 LOCK_MIN = 0.99              # HD lock-bit fraction below this -> UNLOCKED
 UNLOCK_CLEAR_N = 3           # consecutive locked observations to clear UNLOCKED
-PROV_KEYS = ("chain", "receiver_serial", "band_delay_source", "band_delay_cal_id", "retune_cal_id", "site_const_version")
+PROV_KEYS = ("chain", "receiver_serial", "band_delay_source", "band_delay_cal_id", "retune_cal_id", "core_version",
+             "site_const_version")                       # core_version: the decoder's mark convention (Survey)
 K_RATE = 5.0                 # frame rate further than this many sd from zero -> UNLOCKED
 PAIR_S = 600.0               # a producer's offset sample needs a reference confirmation within this
 OFFSET_N = 6                 # offset samples kept (median)
@@ -209,7 +210,9 @@ class SigClockMarks:
     def _lock_state(self, tr, o):
         why = []
         lf = o.get("lock_frac")
-        if lf is not None and lf < LOCK_MIN: why.append(f"lock bit fraction {lf:.3f} < {LOCK_MIN}")
+        if lf is None and self.observable == R.OBS_HD_FRAME:
+            why.append("no HD lock bit reported")               # a MISSING bit is not a locked one (Survey's point 3)
+        elif lf is not None and lf < LOCK_MIN: why.append(f"lock bit fraction {lf:.3f} < {LOCK_MIN}")
         r = o.get("frame_rate_ppb")
         if r is not None:
             sdr = math.hypot(o.get("frame_rate_sd_ppb") or 0.0, o.get("wm_rate_sd_ppb") or 0.0)
@@ -400,7 +403,7 @@ def _selftest():
         NCAP[0] += 1
         d = {"wms_verdict": "PASS", "wms_id": f"wms-{NCAP[0]}", "capture_id": f"cap-{NCAP[0]}", "chain": chain,
              "receiver_serial": "SN-1", "band_delay_source": "assumed0", "band_delay_cal_id": None, "retune_cal_id": None,
-             "site_const_version": 1, "systematic_sd_ns": {"band_delay": 400.0 if chain != "x310" else 50.0,
+             "core_version": "core-1", "site_const_version": 1, "systematic_sd_ns": {"band_delay": 400.0 if chain != "x310" else 50.0,
                                                             "pre_injection": 5.0}}
         d.update(kw); return d
 
@@ -493,7 +496,8 @@ def _selftest():
                     (dict(chain="hackrf"), "chain"), (dict(label_gps_ns=None), "no label")):
         e = st.observe(hd_obs("MadHat", 16, Bs, **kw)); assert e["event"] == "refused" and why in e["why"], (kw, e)
     # --- UNLOCKED: lock bit, a rate far from zero against its sd, and a rate with no sd each SET it ...
-    for kw in (dict(lock_frac=0.0), dict(frame_rate_ppb=50.0), dict(frame_rate_ppb=2.0, frame_rate_sd_ppb=0.0, wm_rate_sd_ppb=0.0)):
+    for kw in (dict(lock_frac=0.0), dict(lock_frac=None), dict(lock_frac=_DROP), dict(frame_rate_ppb=50.0),
+               dict(frame_rate_ppb=2.0, frame_rate_sd_ppb=0.0, wm_rate_sd_ppb=0.0)):
         e = st.observe(hd_obs("MadHat", 16, Bs, **kw)); assert e["unlocked"] is True, (kw, e)
         assert st.publish(T0 + 16 * MIN5)["flags"] & FLAG_UNLOCKED
     # ... and it CLEARS only after UNLOCK_CLEAR_N consecutive locked observations, not the next good one (Caleb)
@@ -529,6 +533,10 @@ def _selftest():
     pp = sp.publish(T0 + 9 * MIN5)
     assert pp and pp["steps"] == 0 and not pp["flags"] & FLAG_STEP_PENDING and abs(pp["theta_ns"] - B_hd - 3000) < 600, pp
     assert pp["sd_parts"]["band_delay"] == 30.0
+    # a DECODER change (core_version) is a provenance change too: every station's mark may move by one constant
+    sv = fresh()
+    e = sv.observe(hd_obs("MadHat", 8, B_hd + 700, sd=200.0, core_version="core-2"))
+    assert e["event"] == "provenance_change" and set(e["changed"]) == {"core_version"} and sv.tracks["MadHat"].steps == 0, e
     # --- END TO END: publish -> 1313 v2 frame -> decode -> a consumer at the reference site recovers its PHC error
     pe = st2.publish(T0 + 7 * MIN5 + 30 * 10 ** 9)
     fr = R.sigcorr2_encode(pe["sig_id"], pe["freq_hz"], pe["observable"], pe["epoch_gps_ns"], pe["theta_ns"], pe["omega_ns_s"],
@@ -547,9 +555,9 @@ def _selftest():
           f"a +3.2 us epoch on a steady 0.84 us station whose producer understates its sd is flagged by the fixed rule "
           f"(limit {c_fixed:.0f} ns) and confirmed by the scatter-scaled one ({c_new:.0f} ns), which still confirms a +19 us "
           "edge step; a failed, MISSING or null watermark verdict, missing ids, no systematic sd, an unvalidated chain and no "
-          "label are each refused with the reason; a producer's provenance change starts a new segment and is never booked "
+          "label are each refused with the reason; a producer's provenance change (calibration or decoder version) starts a new segment and is never booked "
           "as the station's step (the same +3 us with unchanged provenance is a step candidate); sd_theta carries the "
-          "systematic sd as a floor; UNLOCKED set by lock bit, by rate against its sd, and by a rate with no sd, and cleared "
+          "systematic sd as a floor; UNLOCKED set by lock bit, by a MISSING HD lock bit, by rate against its sd, and by a rate with no sd, and cleared "
           f"only after {UNLOCK_CLEAR_N} consecutive locked observations; the second producer carries the "
           "SigClock when the reference goes stale; nothing published when all are stale; end to end through a 1313 v2 frame "
           f"a consumer recovers its PHC error to {abs(Ec - float(E)):.0f} ns")

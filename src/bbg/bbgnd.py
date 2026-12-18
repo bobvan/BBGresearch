@@ -588,6 +588,7 @@ def _selftest_marks():
              "mark_gps_ns": int(lab + Fraction(B[sig]) + PATH[prod] + Fraction(rnd.gauss(0, sd))), "label_gps_ns": lab,
              "sd_ns": sd, "wms_verdict": "PASS", "wms_id": f"w{n_cap[0]}", "capture_id": f"{prod}-{sig}-{n_cap[0]}",
              "chain": "airspy6" if sig == "HD-T" else "x310", "receiver_serial": "SN", "band_delay_source": "assumed0",
+             "core_version": "core-1",
              "site_const_version": 1, "systematic_sd_ns": {"band_delay": 400.0 if sig == "HD-T" else 50.0, "pre_injection": 5.0},
              "lock_frac": 1.0 if sig == "HD-T" else None, "frame_rate_ppb": 0.1, "frame_rate_sd_ppb": 0.5, "wm_rate_sd_ppb": 0.3}
         o.update(kw); return o
