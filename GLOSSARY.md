@@ -495,6 +495,31 @@ anything before 2026-09-22 is NewHat, and between 09-22 and 09-27 is MadHat.
   London's BBC RDS meets its ±0.1 s where no Chicago RDS station does; an HD Radio station's frame edge (0.07–0.73 s from
   the nearest grid point) and its frame count (whole hours plus 15–19 s off, for 11 of 13 lock-bit stations) are separate observables, both constant over one night. In
   outward-facing writing the metrology pair is *true* versus *precise but not true* (trueness, ISO 5725).
+- **Time mark · label · tie · station bias** (Bob's question, Survey's wording, 2026-12-18; Bob to veto). Four words for
+  four things that were running together as "label", "time mark", "tag" and "code":
+  - **Time mark** (or **mark**): one recurrence of a feature in a signal whose ARRIVAL we can time against the watermark:
+    an HD Radio frame sync, an ATSC 3.0 bootstrap, a PN511 field sync, a pilot cycle, a seconds tick. **A signal's periodic
+    structure IS its train of marks**; one mark has resolution (ns) and no name, so alone it is ambiguous by its period,
+    which is its CELL (1.486 s HD frames, 0.246 s RF12 frames, 24.2 ms ATSC 1.0 fields). Measuring a mark is
+    *timestamping* it: OUR clock's time for ITS arrival. Say "mark", never "pulse" (the PPS) or "tick" (the PHC).
+  - **Label**: the SIGNAL'S OWN name for a mark, carried in its data and bound to that mark: a **counter** (HD Radio's ALFN,
+    one count per frame) or a **time statement** (ATSC 3.0's emission-time field, DAB's FIG 0/10). The station labels; we
+    only read. A label says WHICH mark in the station's count or time scale and carries no UTC meaning of its own: an ALFN
+    is a number, and RF12's field is 15.4 s off. A **labelled mark** is a mark whose label was decoded in the SAME capture.
+    Relation to *SoOP time code* above: a code that is **frame-stamped** (bound to a mark) is a label; a code floating in
+    the data with no mark (RDS clock time, PSIP) labels nothing we can time. ⚠ Not "tag" or "time tag": in GNSS usage those
+    mean a timestamp, our act, and the muddle is exactly the one this entry exists to end.
+  - **Tie** (the act) and **station bias** B (the result): a BBG clock WITH GNSS ties a labelled mark to UTC: **B = arrival on
+    UTC via GPS − the label's nominal time** (for a counter, the count on the station's nominal grid). B is a property of the
+    station's SigClock (whole hours plus 15–19 s plus a fraction for HD; 0.9 s DAB; 15.4 s RF12), constant until the station
+    re-references, so it is PUBLISHED through bbgnd as the SigNetCorr theta, with its age and a step detector (*Stably
+    biased*). A clock WITHOUT GNSS then reads UTC from its own labelled mark and the published B: E0 = arrival − (label + B).
+    This is the mechanism; one labelled mark at one GNSS-timed producer is what starts it for a station, and every later
+    one refreshes it.
+  - **Counting** is what a **label-free** track does: with no label it counts periods from a configured grid and knows B only
+    modulo the period (the desk folds and flags it LABEL_FREE). **A label-free track cannot anchor the second** (the cold
+    start refuses it as the anchor since 2026-12-18 and uses it mark-only); it can CHECK a label from another station whose
+    period differs (RF12's 0.246 s against HD's 1.486 s resolves a one-frame HD error).
 - **EO 13905** — the 2020 US Executive Order on responsible PNT use (policy driver).
 - **Time-source tiers — the four clock classes** — DECIDED (Bob, 2026-09-24; defined in the charter 2026-09-28): use the
   **PTP `clockClass` tiers**, not stratum. Stratum numbers a hierarchy in which accuracy is *necessarily lost* moving down the
