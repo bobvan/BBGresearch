@@ -94,6 +94,30 @@ not move linearly between anchors. The per-tune constant at 207 moved from −13
   card-kept capture had a 1.44 M-sample reported drop inside Q3: fit rms 507 ns, rate 1,074 ppb off, and everything downstream
   failed without naming it).
 
+### 3a. Which family: the sideband families carry the same edge time as the line [M]
+
+Survey's review question: at an excursion tune the received comb energy is split between each line and its PM sidebands at
+multiples of f_m, and a sideband family is as coherent with the bridge as the line (same clock) and on the same grid, so the
+pick by coherence could take a sideband whose fine time differs from the edge by a fraction of the sawtooth. ⚠ **On TimeHat
+the card is an i226: edges on a 3.2 ns grid, f_m = 12 kHz at adj 0, M at 207 MHz about 0.67** (re-derive M from the host's
+grid; the i210 figures, 8 ns and 8 kHz, gave 1.7 and were the first number both of us reached for, the slip CLAUDE.md's
+i226 row exists to stop). Measured from the records, every family with coherence ≥ 0.9 at each tune:
+
+| capture | tune | families (offset Hz · coherence · D ns · sd ns) | spread in D |
+|---|---|---|---|
+| 16:20Z | 105.5 | +4,363 · 0.995 · +10.4 · 17.5; −7,637 · 0.986 · +10.9 · 18.4; +16,362 · 0.939 · +7.4 · 20.2 | 3.5 ns |
+| 16:20Z | 207 | −3,279 · 0.989 · −13.8 · 3.4; +8,721 · 0.965 · −13.5 · 6.2 (−15,279 at 0.9 reads −14.0) | 0.3 ns |
+| 16:35Z | 105.5 | +4,362 · 1.0 · −5.6 · 12.2; −7,638 · 1.0 · −6.4 · 13.5; +16,362 · 0.9 · −6.2 · 16.5 | 0.8 ns |
+| 16:35Z | 207 | −3,278 · 1.0 · −25.9 · 4.1; +8,722 · 1.0 · −26.2 · 6.9; −15,278 · 0.9 · −26.6 · 13.5 | 0.7 ns |
+
+The coherent families sit 12,000 Hz apart (f_m on this card) and agree in D within their own scatter, so on this receiver the
+pick cannot move the time. One more family at 105.5 (+8,775 Hz, coherence 1.0, D +7,571 / −2,464 ns, sd 460 to 500) is the
+square wave's OTHER edge, half a cell away: a real second edge, not a disagreement about this one; its sd excludes it from the
+candidates, and the quarter-cell check against the bridge is what keeps the wrong edge out in general. The code now picks
+deterministically (highest coherence; a tie within 0.02 to the smallest offset: the 105.5 pick on 16:20Z was by that rule),
+records the usable candidates and their spread, and refuses the family (source `bridge`, "family ambiguous") when usable
+families disagree by more than 50 ns. The selftest cannot exercise this: its excursion comb has no tick, so one family.
+
 ## 4. Results [M]
 
 - **Clean 16:20Z**: PASS; both excursions `comb_at_X` (fit rms 4.2 ns at 105.5 over 637 blocks, cubic, peak-to-peak 47 ns of
@@ -111,6 +135,7 @@ not move linearly between anchors. The per-tune constant at 207 moved from −13
 
 ## 5. What this does NOT show
 
+- The family question on an i210 host (MadHat: 8 ns grid, f_m moving with adj): the records keep every family, so the R2's first clean capture answers it.
 - Whether the −13.8 / −25.9 ns constant at 207 is the receiver or the bridge: one more clean capture with both fine times
   recorded decides it (the branch records both).
 - The same for the Mini's −50 ppb ramp inside Q0 on every capture: a stream-start transient by its shape; its origin
