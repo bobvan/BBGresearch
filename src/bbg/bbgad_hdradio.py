@@ -1,0 +1,378 @@
+#!/usr/bin/env python3
+"""bbgad@hdradio -- HD Radio frame marks for the cold start (Survey, 2026-12-18; design: bbgld-cold-start-from-hd-radio.md).
+
+For every FM-band excursion (role X) of a capture that carries a PASSING watermark solution, find the HD stations in the
+band, decode each with the patched nrsc5 (HDT BLK / HDT PIDS logging), and emit ONE observation per station per capture:
+  mark      the start of symbol 0 of L1 block 0 of the first complete frame, as a PHC time from the watermark
+            (wms.t_of: comb fine time + PPS cell + the second), never from any host clock;
+  label     the ALFN of that frame, as the exact GPS-scale time ALFN * 65536/44100 s (a Fraction; remainders are 1/441 ns);
+  quality   lock-bit fraction over the CRC-good PIDS, frames used, the mark's random sd (block scatter / sqrt(16)), the
+            station's frame-clock rate against the watermark rate, facility id and name from SIS;
+  provenance capture_id, wms_id and verdict, chain id, core_version (this file's version + the nrsc5 patch hash),
+            band-delay source/cal, systematic sds (band delay, chain, pre-injection) SEPARATE from the random sd.
+The decode is tried STOCK first (one frame).  Where stock finds no complete frame the frame FOLD runs at N = 4 then 8
+(Bob, 2026-12-18: "folding 8 frames or fewer"), with the phase-and-frequency TRACKING fold (a TCXO receiver's LO wanders
+by f_RF x eps), the measured-amplitude line mask that shields the reference subcarriers, the carrier from the sideband
+edges, and the notch before decode (tools/hdfold/hd_fold18).  A folded mark is ACCEPTED only on the WITHIN-FOLD BLOCK
+SCATTER (the decoder's own block timings inside the folded frame, residual sd after a linear fit; wrong marks read
+2-5 us, right ones under 1 us), never on decode success and never on the uniqueness flags or the fold score, which do
+not separate them [M, 12-18].  Each observation's local record carries N, the tracker's step rms, the block scatter and
+the mask record, so a reader can see why the mark was accepted.
+
+Outputs: (a) to bbgld's socket, the observation for the local chain (mark_phc exact, label, quality) as an 'obs' message;
+(b) when --marks-log is given (a LOCKED producer), one rtcm1313.mark_to_json line per observation for bbgad@exchange;
+(c) the local record <marks-log>.records.jsonl.  A mark-only observation (no label) goes to bbgld only, never on the wire.
+
+    bbgad_hdradio.py --sock /run/bbgld/bbgad.sock --producer MadHat --marks-log /var/lib/bbg/hd-marks.jsonl
+    bbgad_hdradio.py --selftest [--raw FILE --fs 10e6 --fc 105.5e6]     # end to end through a FAKE capture
+"""
+import argparse, hashlib, json, os, re, socket, subprocess, sys, tempfile, time
+from fractions import Fraction as Fr
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
+for p in (HERE, os.path.join(ROOT, "tools"), os.path.join(ROOT, "tools", "hdfold")):
+    if p not in sys.path: sys.path.append(p)
+VERSION = "2026-12-18-fold8"
+NRSC5 = os.environ.get("NRSC5", "/home/bob/src/nrsc5/build/src/nrsc5")
+NRSC5_PATCH_SHA = os.environ.get("NRSC5_PATCH_SHA", "6d00ed3b")   # sha256 of the HDT-logging patch (git diff), first 8 hex
+CORE_VERSION = f"hd{VERSION[2:4]}{VERSION[5:7]}{VERSION[8:10]}-{NRSC5_PATCH_SHA}"[:16]   # 16-byte wire field
+FS = Fr(1488375, 2)                 # nrsc5's input rate, 744187.5 S/s
+TF = Fr(65536, 44100)               # L1 frame period, s
+TF_SAMP = 1105920                   # frames in samples at FS (exact)
+BLK = 69120                         # L1 block, samples
+GPS0 = 315964800
+FOLD_NS = (4, 8)                    # Bob 2026-12-18: 8 frames or fewer
+GATE_SCATTER_US = 1.5               # within-fold block scatter accepted below this (calibration: rerun 8 pending)
+# NO rate term in the gate (12-18, MEASURED): a real station runs +458 ppb against the GPS-locked X310 (its SigClock rate, wanted by
+# bbgnd, recorded beside every observation), and the scatter alone fires on a 2 samples/frame period error (1.8 us on two stations)
+CHAIN_ID = "chan6v1"                # 8-byte wire field: this channelizer (decimate to ~1 MS/s, rational to FS); its group delay is ZERO
+                                    # by construction (scipy.signal.resample_poly is delay-compensated), proven by the chain selftest
+HD_LO, HD_HI = 125e3, 200e3
+
+
+# ------------------------------------------------------------------------------------------------------ nrsc5 I/O
+def nrsc5_run(y, workdir, tag):
+    """Decode a cf32 stream at FS; returns (sync, blocks[(bc, abs, slope)], pids{bc: ...}, sis{fac, name}).  Logs are
+    read from a pipe and never kept."""
+    fn = os.path.join(workdir, f"{tag}.cf32"); y.astype(np.complex64).tofile(fn)
+    try:
+        p = subprocess.run([NRSC5, "-r", fn, "-o", "/dev/null", "-t", "raw", "-l", "1", "0"], stdout=subprocess.DEVNULL,
+                           stderr=subprocess.PIPE, text=True, timeout=900)
+    finally:
+        os.remove(fn)
+    L = p.stderr.splitlines(); blocks = []; pids = {}; fac = None; name = None
+    for l in L:
+        if l.startswith("HDT BLK"):
+            _, _, bc, a, sl = l.split(); blocks.append((int(bc), int(a), float(sl)))
+        elif l.startswith("HDT PIDS"):
+            v = list(map(int, l.split()[2:]))
+            if v[0] not in pids: pids[v[0]] = {"ok": v[1], "b65": v[4], "p": 2 * v[5] + v[6], "bc": v[0]}
+        else:
+            m = re.search(r"FCC facility ID: (\d+)", l)
+            if m: fac = int(m.group(1))
+            m = re.search(r"Station name: (.*)", l)
+            if m: name = m.group(1).strip()
+    return any("Synchronized" in l for l in L), blocks, pids, {"fac": fac, "name": name}
+
+
+def frames_from(blocks, pids_by_index):
+    """Complete frames: 16 consecutive blocks bc 0..15 with BLK spacing; ALFN from the 16 CRC-good PIDS two-bit fields."""
+    out = []
+    for i, (bc, a, sl) in enumerate(blocks):
+        if bc != 0 or i + 16 > len(blocks): continue
+        fr = blocks[i:i + 16]
+        if [b[0] for b in fr] != list(range(16)) or any(abs(fr[k + 1][1] - fr[k][1] - BLK) > 3 for k in range(15)): continue
+        pp = [pids_by_index.get(i + k) for k in range(16)]
+        ok = all(p and p["ok"] for p in pp)
+        alfn = sum(p["p"] << (2 * k) for k, p in enumerate(pp)) if ok else None
+        out.append({"i": i, "abs": fr[0][1], "slope": fr[0][2], "alfn": alfn,
+                    "blk_scatter_samp": float(np.std([fr[k][1] + fr[k][2] - (fr[0][1] + fr[0][2]) - k * BLK for k in range(16)]))})
+    return out
+
+
+def pids_by_block_index(blocks, pids):
+    """nrsc5 prints HDT PIDS per block counter value; map them onto the block LIST by order of appearance of each bc."""
+    seen = {}; out = {}
+    for i, (bc, a, sl) in enumerate(blocks):
+        seen.setdefault(bc, []).append(i)
+    # the PIDS dict keeps the FIRST PIDS per bc (one per capture at most in this logging); attach it to every block of that bc
+    for bc, p in pids.items():
+        for i in seen.get(bc, []): out[i] = p
+    return out
+
+
+def block_scatter_us(blocks):
+    """The production gate: the decoder's block timings against block index, residual sd after a linear fit, in us.
+    ROBUST to nrsc5 re-originating its sample counter inside a long stream (rerun 7 read 1.6 s of 'scatter' from one
+    such jump): consecutive spacings are reduced mod the frame, a jump larger than 100 us between neighbours breaks the
+    series into runs, the rate comes from the longest run, and the sd is the MAD-scaled residual over ALL runs each
+    about its own origin.  Returns (scatter_us, frame_clock_rate_ppb_vs_channel) or None."""
+    if len(blocks) < 6: return None
+    pos = np.array([a + sl for _, a, sl in blocks], float)
+    d = np.diff(pos); nb = np.round(d / BLK); res_sp = d - nb * BLK
+    cut = np.flatnonzero(np.abs(res_sp) > 100e-6 * float(FS)) + 1          # run boundaries (counter jumps)
+    runs = np.split(np.arange(len(pos)), cut); runs = [r for r in runs if len(r) >= 4]
+    if not runs: return None
+    long = max(runs, key=len); n = np.cumsum(np.concatenate([[0], nb[long[:-1]]]))
+    co = np.polyfit(n, pos[long], 1); rate = co[0] / BLK
+    res = []
+    for r in runs:
+        n = np.cumsum(np.concatenate([[0], nb[r[:-1]]])); y = pos[r] - n * co[0]; res.extend(y - np.median(y))
+    res = np.array(res); sd = 1.4826 * np.median(np.abs(res - np.median(res))) if len(res) >= 6 else float(np.std(res))
+    return float(sd / float(FS) * 1e6), float((rate - 1) * 1e9)
+
+
+# ------------------------------------------------------------------------------------------------------ channelizer
+def channelize(x, fs, fc, st_hz):
+    """Band centre fc at rate fs -> the station at FS.  Delay-compensated (resample_poly), so channel sample j is input sample
+    j * fs / FS exactly; the chain selftest proves it at two input rates."""
+    from scipy.signal import resample_poly
+    off = st_hz - fc; k = np.arange(len(x), dtype=np.float64)
+    y = (x * np.exp(-2j * np.pi * off * k / fs)).astype(np.complex64)
+    d = max(1, int(fs // 1.0e6)); y = resample_poly(y, 1, d).astype(np.complex64) if d > 1 else y
+    q = FS / Fr(int(round(fs)), d)
+    return resample_poly(y, q.numerator, q.denominator).astype(np.complex64)
+
+
+def chan_to_input(j, fs):
+    """Channel sample index (float) -> input-stream sample index (float), for the mark's PHC time."""
+    return float(j) * float(fs) / float(FS)
+
+
+def hd_stations(x, fs, fc, min_db=1.0):
+    """Candidate HD stations: odd-100-kHz FM channels inside the usable band whose digital sidebands stand min_db over the
+    floor between channels (a cheap screen; nrsc5 decides)."""
+    n = 1 << 20; X = np.abs(np.fft.fftshift(np.fft.fft(x[:n] * np.hanning(n)))) ** 2; f = np.fft.fftshift(np.fft.fftfreq(n, 1 / fs)) + fc
+    usable = 0.4 * fs - 0.2e6; out = []
+    for st in np.arange(np.ceil((fc - usable) / 2e5) * 2e5 + 1e5, fc + usable, 2e5):
+        sb = X[(np.abs(f - st) > HD_LO) & (np.abs(f - st) < HD_HI)]; fl = X[(np.abs(f - st) > 205e3) & (np.abs(f - st) < 245e3)]
+        if sb.size and fl.size:
+            d = 10 * np.log10(np.median(sb) / np.median(fl)); out.append((round(float(st)), round(float(d), 1)))
+    return [(s, d) for s, d in out if d >= min_db]
+
+
+# ------------------------------------------------------------------------------------------------------ the mark
+def label_gps_ns(alfn):
+    """ALFN -> exact GPS-scale label in ns: ALFN * 65536/44100 s."""
+    return Fr(alfn) * TF * 10 ** 9
+
+
+def decode_station(y, workdir, tag, allow_fold=True, level_db=None):
+    """Stock first; then the fold at N in FOLD_NS behind the block-scatter gate.  Returns a dict with the chosen frame,
+    the path taken and the gate record, or None."""
+    import hd_fold18 as H
+    sync, blocks, pids, sis = nrsc5_run(y, workdir, tag)
+    fr = frames_from(blocks, pids_by_block_index(blocks, pids))
+    lock = [p["b65"] for p in pids.values() if p["ok"]]
+    base = {"sis": sis, "lock_frac": (float(np.mean(lock)) if lock else None), "n_pids_ok": len(lock), "hd_level_db": level_db}
+    if fr:
+        sc = block_scatter_us(blocks)
+        return base | {"path": "stock", "N": 1, "frame": fr[0], "n_frames": len(fr), "blocks": len(blocks),
+                       "blk_scatter_us": sc and sc[0], "frame_rate_ppb_chan": sc and sc[1], "gate": {"accepted": True, "why": "stock"}}
+    if not allow_fold: return None
+    H.MASK = True
+    tau0 = 0.0; W = 20e-6 * H.TF                                   # +-20 ppm residual on top of the watermark's rate correction
+    for N in FOLD_NS:
+        if (N - 1) * (H.TF + W) + H.LF + 1 > len(y): break
+        delta, tau, _, _, ud, ut = H.acquire(y, N, tau0, W)
+        Yb, nu, tau, sc_fold, f, un = H.fold_tracked(y, N, tau, delta)
+        trk = dict(H.LAST_TRACK); msk = dict(H.LAST_MASK)
+        sync, fblocks, fpids, _ = nrsc5_run(H.tile(Yb, f, nu, tau, 4), workdir, f"{tag}_f{N}")
+        ffr = frames_from(fblocks, pids_by_block_index(fblocks, fpids))
+        sc = block_scatter_us(fblocks)
+        steps = np.diff(trk.get("shift_hz") or [0.0, 0.0])
+        # the station's frame-clock rate in the FOLD path is the fold's period tau (the tiled stream's block slope is the tile spacing, not the station)
+        rate_chan = float(tau) / H.TF * 1e9
+        gate = {"accepted": bool(ffr) and sc is not None and sc[0] < GATE_SCATTER_US,
+                "blk_scatter_us": sc and sc[0], "frame_rate_ppb_chan": rate_chan, "hd_level_db": level_db,
+                # the limits are CONSTANTS calibrated on one capture (the lead, 12-18): the level is recorded so the scatter limit can be
+                # restated as a multiple of the station's expected single-block scatter at its level once rows allow; 1.5 us stays the ceiling
+                "limit_us": GATE_SCATTER_US, "unique_rate": ut, "unique_fold": un, "fold_score": round(float(sc_fold), 3),
+                "tracker_step_rms_hz": round(float(np.sqrt(np.mean(steps ** 2))), 3), "coh": trk.get("coh"),
+                "mask": {k: msk.get(k) for k in ("masked_frac", "n_runs", "ref_bins_lost")}}
+        if gate["accepted"]:
+            # the fold's frame 0 is the first frame's position; nrsc5's abs is within the TILED stream (tile m <-> frame m)
+            return base | {"path": f"fold{N}", "N": N, "frame": ffr[0], "n_frames": len(ffr), "blocks": len(fblocks),
+                           "blk_scatter_us": sc[0], "frame_rate_ppb_chan": rate_chan, "gate": gate, "fold": {"nu": nu, "tau": float(tau), "delta_hz": delta}}
+        last = gate
+    return base | {"path": "none", "gate": last if 'last' in dir() else None}
+
+
+def observation(cap, seg, rec, st_hz, dec, producer, side):
+    """One observation dict (the form rtcm1313.mark_encode takes), plus its local record."""
+    import wms
+    fr = dec["frame"]; j = fr["abs"] + fr["slope"]                     # mark in CHANNEL samples (frame-0 symbol-0 start)
+    n_in = seg["first_sample"] + chan_to_input(j, float(side["conditions"]["rate_hz"]))
+    whole, frac = wms.t_of(rec, n_in)                                   # PHC time: (whole s, fraction s)
+    mark_ns = int(whole) * 10 ** 9 + int(round(float(frac) * 1e9))
+    alfn = fr["alfn"]
+    sd_ns = (dec["blk_scatter_us"] or 2.0) * 1e3 / 4.0                 # 16 blocks -> /sqrt(16); random part only
+    bd = (rec.get("band_delay") or {})
+    sysd = {"band_delay": float(bd.get("sd_ns", 2.0)), "chain": 100.0, "pre_injection": float(side.get("pre_injection_sd_ns", 20.0))}
+    sig = f"hd:fac{dec['sis']['fac']}" if dec["sis"]["fac"] else f"HD-{int(round(st_hz / 1e3))}"
+    o = {"producer": producer, "sigclock": sig, "observable": 3, "freq_hz": int(st_hz),
+         "t_gps_ns": mark_ns, "mark_gps_ns": mark_ns, "label_gps_ns": (label_gps_ns(alfn) if alfn is not None else None),
+         "sd_ns": round(sd_ns, 1), "wms_verdict": rec.get("verdict"), "wms_id": rec.get("wms_id"), "capture_id": side.get("capture_id"),
+         "chain": CHAIN_ID, "receiver_serial": str(side.get("receiver", {}).get("serial", ""))[:12],
+         "band_delay_source": str(bd.get("source", "assumed0"))[:12], "band_delay_cal_id": str(bd.get("cal_id") or "")[:12],
+         "retune_cal_id": str((rec.get("retune_correction") or {}).get("cal_id") or "")[:12],
+         "core_version": CORE_VERSION, "site_const_version": int(side.get("site_const_version", 1)),
+         "systematic_sd_ns": sysd, "lock_frac": dec["lock_frac"],
+         "frame_rate_ppb": (None if dec.get("frame_rate_ppb_chan") is None else dec["frame_rate_ppb_chan"] + float(rec.get("rate_ppb") or 0.0)),
+         "frame_rate_sd_ppb": None, "wm_rate_sd_ppb": rec.get("rate_sd_ppb")}
+    local = {"capture_id": side.get("capture_id"), "sigclock": sig, "path": dec["path"], "N": dec.get("N"), "gate": dec.get("gate"),
+             "hd_level_db": dec.get("hd_level_db"), "blk_scatter_us": dec.get("blk_scatter_us"), "frame_rate_ppb": dec.get("frame_rate_ppb_chan"),
+             "n_frames": dec.get("n_frames"), "blocks": dec.get("blocks"), "sis": dec["sis"], "alfn": alfn, "core_version": CORE_VERSION}
+    return o, local
+
+
+# ------------------------------------------------------------------------------------------------------ the arm
+def process_capture(cap, producer, marks_log, send, workdir, allow_fold=True):
+    import wms
+    side = json.load(open(cap["meta"])); rec = side.get("wms")
+    if rec is None:
+        mm, side2 = wms.load_capture(cap["iq"], cap["meta"]); rec = wms.solve(mm, side2); del mm
+    if rec.get("verdict") != "PASS":
+        print(f"REFUSE {side.get('capture_id')}: wms {rec.get('verdict')} {rec.get('why')}", flush=True); return []
+    fs = float(side["conditions"]["rate_hz"]); out = []
+    mm = np.memmap(cap["iq"], np.int16, "r")
+    for seg in side["segments"]:
+        if seg.get("role") != "X" or not (88e6 <= float(seg["freq"]) <= 108e6): continue
+        a, b = seg["first_sample"] + int(0.5 * fs), seg["last_sample"]
+        x = np.asarray(mm[2 * a:2 * b], np.float32) / 32767.0; x = x[0::2] + 1j * x[1::2]
+        seg = dict(seg, first_sample=a)
+        for st, lvl in hd_stations(x, fs, float(seg["freq"])):
+            y = channelize(x, fs, float(seg["freq"]), st)
+            dec = decode_station(y, workdir, f"hd{st // 1000}", allow_fold, level_db=lvl)
+            if not dec or dec.get("path") == "none":
+                print(f"  {st / 1e6:.1f} MHz lvl {lvl:+.1f} dB: no frame ({(dec or {}).get('gate')})", flush=True); continue
+            o, local = observation(cap, seg, rec, st, dec, producer, side)
+            send({"obs": {"arm": "hdradio", "sigclock": o["sigclock"], "mark_phc_ns": o["mark_gps_ns"],
+                          "label_gps_ns": (str(o["label_gps_ns"]) if o["label_gps_ns"] is not None else None),
+                          "sd_ns": o["sd_ns"], "lock_frac": o["lock_frac"], "path": dec["path"], "capture_id": o["capture_id"]}})
+            if marks_log and o["label_gps_ns"] is not None:
+                import rtcm1313
+                rtcm1313.mark_encode(o)                                  # refuses before anything is written
+                with open(marks_log, "a") as fh: fh.write(rtcm1313.mark_to_json(o) + "\n")
+                with open(marks_log + ".records.jsonl", "a") as fh: fh.write(json.dumps(local, default=str) + "\n")
+            print(f"  {st / 1e6:.1f} MHz lvl {lvl:+.1f} dB: {dec['path']} frames {dec['n_frames']} lock {o['lock_frac']} sd {o['sd_ns']} ns "
+                  f"label {'yes' if o['label_gps_ns'] is not None else 'no'} -> {o['sigclock']}", flush=True)
+            out.append(o)
+    return out
+
+
+def run(sock_path, producer, marks_log, item_prefix="hd"):
+    workdir = tempfile.mkdtemp(prefix="hdradio_", dir="/dev/shm")
+    while True:
+        try:
+            c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); c.connect(sock_path); f = c.makefile("r")
+            send = lambda m: c.sendall((json.dumps(m) + "\n").encode())
+            send({"hello": {"observer": "hdradio", "version": VERSION, "core_version": CORE_VERSION, "arms": ["hdradio"]}})
+            send({"subscribe": {"all": True}})
+            print(f"connected to {sock_path}; items starting '{item_prefix}'; core {CORE_VERSION}", flush=True)
+            for line in f:
+                m = json.loads(line); cap = m.get("capture")
+                if not cap or not cap.get("ok") or not str(cap.get("item", "")).startswith(item_prefix) or not cap.get("iq") or not cap.get("meta"):
+                    continue
+                try:
+                    process_capture(cap, producer, marks_log, send, workdir)
+                except FileNotFoundError:
+                    print(f"EXPIRED {cap.get('iq')}", flush=True)
+                except Exception as e:
+                    print(f"fault on {cap.get('iq')}: {type(e).__name__}: {e}", flush=True)
+        except Exception as e:
+            print(f"bbgld connection fault: {type(e).__name__}: {e}; retry in 5 s", flush=True); time.sleep(5)
+
+
+# ------------------------------------------------------------------------------------------------------ selftest
+def _chain_selftest():
+    """The chain's delay: a train of smooth 40 us raised-cosine pulses at a known input time, channelized from 10 MS/s and
+    from 6 MS/s, must map back (chan_to_input) to the same input time, within 0.1 us absolute and 10 ns between the two
+    rates.  (A bare impulse biases the centroid by +0.17 us at BOTH rates: the estimator, not the chain; measured 12-18.)"""
+    errs = []
+    for fs in (10e6, 6e6):
+        n = int(2.0 * fs); x = np.zeros(n, np.complex64); t_true = 0.7312345; w = int(40e-6 * fs)
+        for k in range(20):
+            c = (t_true + k * 0.05) * fs; i = np.arange(int(c) - w, int(c) + w + 1)
+            x[i] = (0.5 * (1 + np.cos(np.pi * (i - c) / w))).astype(np.complex64)
+        y = channelize(x, fs, 100.0e6, 100.0e6); env = np.abs(y); W = 40
+        j = int(np.argmax(env[: int(0.76 * float(FS))])); seg = env[j - W:j + W + 1]
+        jf = j - W + float(np.sum(np.arange(2 * W + 1) * seg) / np.sum(seg))
+        errs.append((fs, (chan_to_input(jf, fs) / fs - t_true) * 1e6))
+    assert max(abs(e) for _, e in errs) < 0.1, errs
+    assert abs(errs[0][1] - errs[1][1]) < 0.01, errs
+    return errs
+
+
+def _selftest(raw, fs, fc, seconds=8.0):
+    import rtcm1313, wms
+    errs = _chain_selftest()
+    print(f"chain selftest OK: pulse time recovered through channelize() to {max(abs(e) for _, e in errs):.3f} us at both rates", flush=True)
+    if not raw or not os.path.exists(raw):
+        print("selftest: no raw given or not found; the end-to-end part needs --raw (an sc16 FM-band capture)"); return
+    n = int(seconds * fs); mm = np.memmap(raw, np.int16, "r")[: 2 * n]
+    # a FAKE capture: one X segment holding the raw, a PASSING wms record whose t_of is a linear map from an anchor
+    wd = tempfile.mkdtemp(prefix="hdself_", dir="/dev/shm"); iq = os.path.join(wd, "fake.cs16"); mm.tofile(iq)
+    S0 = 1_400_000_000
+    rec = {"verdict": "PASS", "why": [], "wms_id": "selftest-wms-00000000001", "rate_sd_ppb": 0.5,
+           "band_delay": {"ns": 0.0, "sd_ns": 2.0, "source": "assumed0", "cal_id": None},
+           "retune_correction": {"cal_id": None}, "_linear": {"n0": 0, "whole": S0, "frac": 0.25, "fs": fs}}
+    side = {"capture_id": "selftest-cap-0000000001", "conditions": {"rate_hz": fs}, "receiver": {"serial": "selftest"},
+            "segments": [{"role": "X", "freq": fc, "first_sample": 0, "last_sample": n}], "wms": rec, "site_const_version": 1}
+    meta = os.path.join(wd, "fake.json"); json.dump(side, open(meta, "w"))
+    # t_of for the fake record: a linear map (the real one is wms.t_of on a solved record)
+    real_t_of = wms.t_of
+    def fake_t_of(r, nn):
+        if "_linear" in r:
+            L = r["_linear"]; t = Fr(L["whole"]) + Fr(str(L["frac"])) + (Fr(nn) - L["n0"]) / Fr(str(L["fs"]))
+            return int(t), float(t - int(t))
+        return real_t_of(r, nn)
+    wms.t_of = fake_t_of
+    sent = []; log = os.path.join(wd, "marks.jsonl")
+    cap = {"ok": True, "item": "hd-selftest", "iq": iq, "meta": meta, "device": "selftest", "fc_hz": fc}
+    obs = process_capture(cap, "SelfTest", log, sent.append, wd, allow_fold=True)
+    assert obs, "no observation from the fake capture"
+    # (1) wire round trip exact; (2) the mark is inside the capture's PHC span; (3) the label's remainder is 1/441 ns
+    for o in obs:
+        back = rtcm1313.mark_decode(rtcm1313.payload_of(rtcm1313.mark_encode(o))) if hasattr(rtcm1313, "payload_of") else None
+        line = rtcm1313.mark_to_json(o); o2 = rtcm1313.mark_from_json(line)
+        assert o2["label_gps_ns"] == o["label_gps_ns"] and o2["mark_gps_ns"] == o["mark_gps_ns"], "json round trip"
+        assert S0 * 10 ** 9 <= o["mark_gps_ns"] <= (S0 + seconds + 1) * 10 ** 9, o["mark_gps_ns"]
+        if o["label_gps_ns"] is not None: assert Fr(o["label_gps_ns"]).denominator in (1, 3, 7, 9, 21, 49, 63, 147, 441), o["label_gps_ns"]
+    # (4) the gate must FIRE: a fold of the strongest station at a WRONG period (tau off by 2 samples/frame) must be refused
+    import hd_fold18 as H
+    x = np.asarray(mm, np.float32) / 32767.0; x = x[0::2] + 1j * x[1::2]
+    st = max(hd_stations(x, fs, fc), key=lambda t: t[1])[0]; y = channelize(x, fs, fc, st)
+    # (fold() refines tau over +-3 samples/frame, so a wrong tau handed to it is NOT a wrong fold: build the bad case by hand)
+    def plain_fold(stride_err):
+        idx = np.arange(H.LF)[None, :] + np.round(np.arange(4) * (H.TF + stride_err)).astype(int)[:, None]
+        return np.tile(y[idx].mean(0)[:H.TF], 4).astype(np.complex64)
+    _, fb, fp, _ = nrsc5_run(plain_fold(2.0), wd, "bad"); scb = block_scatter_us(fb)
+    fired = scb is None or scb[0] >= GATE_SCATTER_US or not frames_from(fb, pids_by_block_index(fb, fp))
+    assert fired, f"gate did not fire on a wrong-period fold (+2 samples/frame): {scb}"
+    _, gb, gp, _ = nrsc5_run(plain_fold(0.0), wd, "good"); scg_ = block_scatter_us(gb)
+    assert scg_ is not None and scg_[0] < GATE_SCATTER_US and frames_from(gb, pids_by_block_index(gb, gp)), f"gate fired on a right-period fold: {scg_}"
+    # (5) the records file names the path and the gate for every accepted observation
+    recs = [json.loads(l) for l in open(log + ".records.jsonl")] if os.path.exists(log + ".records.jsonl") else []
+    assert all(r.get("gate") for r in recs), recs
+    n_lines = sum(1 for _ in open(log)) if os.path.exists(log) else 0
+    for fn in (iq, meta, log, log + ".records.jsonl"):
+        if os.path.exists(fn): os.remove(fn)
+    os.rmdir(wd)
+    print(f"bbgad_hdradio selftest OK -- {len(obs)} observation(s) from the fake capture ({[o['sigclock'] for o in obs]}), paths "
+          f"{[r['path'] for r in recs]}, {n_lines} MARK line(s) written and read back exact, labels' remainders on 1/441 ns, "
+          f"the +2 samples/frame fold refused (scatter {scb and round(scb[0], 2)} us) and the right-period one accepted "
+          f"(scatter {round(scg_[0], 2)} us), chain delay {max(abs(e) for _, e in errs):.3f} us")
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(description="bbgad@hdradio -- HD Radio frame marks for the cold start")
+    ap.add_argument("--sock", default="/run/bbgld/bbgad.sock"); ap.add_argument("--producer", default=os.uname().nodename)
+    ap.add_argument("--marks-log", default=None); ap.add_argument("--item-prefix", default="hd")
+    ap.add_argument("--selftest", action="store_true"); ap.add_argument("--raw"); ap.add_argument("--fs", type=float, default=10e6)
+    ap.add_argument("--fc", type=float, default=105.5e6)
+    a = ap.parse_args()
+    if a.selftest: _selftest(a.raw, a.fs, a.fc); sys.exit(0)
+    run(a.sock, a.producer, a.marks_log, a.item_prefix)

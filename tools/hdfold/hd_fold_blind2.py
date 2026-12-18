@@ -47,11 +47,15 @@ def decode_counts(y, W):
     # within-fold block-timing scatter (the production gate, 12-18): the decoder's own block positions inside the
     # folded frame against block index, residual sd after a linear fit, in us. An INTERVAL statistic: no absolute time.
     if len(blk) >= 6:
-        bc = np.array([int(b[2]) for b in blk], float); pos = np.array([int(b[3]) + float(b[4]) for b in blk])
-        pos = pos - np.round((pos - pos[0]) / H.BLK) * H.BLK * 0          # positions are absolute within the tile stream
-        co = np.polyfit(bc, pos, 1); res = pos - np.polyval(co, bc)
-        r['blk_scatter_us'] = round(float(np.std(res) / H.FS * 1e6), 3)
-    else: r['blk_scatter_us'] = None
+        pos = np.array([int(b[3]) + float(b[4]) for b in blk]); d = np.diff(pos); nb = np.round(d / H.BLK); rs = d - nb * H.BLK
+        cut = np.flatnonzero(np.abs(rs) > 100e-6 * H.FS) + 1; runs = [q for q in np.split(np.arange(len(pos)), cut) if len(q) >= 4]
+        if runs:
+            lg = max(runs, key=len); n = np.cumsum(np.concatenate([[0], nb[lg[:-1]]])); co = np.polyfit(n, pos[lg], 1); res = []
+            for q in runs:
+                n = np.cumsum(np.concatenate([[0], nb[q[:-1]]])); y = pos[q] - n * co[0]; res.extend(y - np.median(y))
+            res = np.array(res); sd = 1.4826 * np.median(np.abs(res - np.median(res))) if len(res) >= 6 else float(np.std(res))
+            r['blk_scatter_us'] = round(float(sd / H.FS * 1e6), 3); r['blk_runs'] = len(runs)
+        else: r['blk_scatter_us'] = None
     del L; return r
 
 
