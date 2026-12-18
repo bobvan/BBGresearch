@@ -88,10 +88,25 @@ def _notch_carriers(Pw, rate, n, k=8, width_hz=20e3):
     spacing, so it scores like a comb and scores every rival alike. Measured: an un-notched
     ATSC pilot gave 8/12.5/16/32/64/100 kHz all within 0.5 dB of each other."""
     w = max(int(width_hz / (rate / n)), 8)
+    # ONE median for the fill (Caleb, 2026-12-18): this loop took a fresh full-spectrum median after every notch, 8 per call,
+    # 45,141 of them in one wms.solve on MadHat's plan = 30 s of 95 on gt (a third of the solve, the same fraction on the Pi).
+    # After a notch the median moves by the notched points' rank share (2w+1 of n: about 0.2 % at 10 MS/s), under 0.01 dB
+    # on the fold's on-minus-mid median over slices; CHECKED on the 16:20Z TimeHat capture, every proof value within 0.05 dB
+    med = float(np.median(Pw))
     for _ in range(k):
         i = int(np.argmax(Pw))
-        Pw[(np.arange(i - w, i + w + 1)) % n] = np.median(Pw)
+        Pw[(np.arange(i - w, i + w + 1)) % n] = med
     return Pw
+
+
+_HANN = {}
+def _hanning(n):
+    """np.hanning(n), built once per length: wms.solve asked for the same windows 4,440 times (4.6 s of 95 on gt)."""
+    w = _HANN.get(n)
+    if w is None:
+        if len(_HANN) > 32: _HANN.clear()
+        w = _HANN[n] = np.hanning(n)
+    return w
 
 
 def comb_grid_db(x, rate, comb_hz):
@@ -105,7 +120,7 @@ def comb_grid_db(x, rate, comb_hz):
         raise ValueError(f"rate/comb = {rate/comb_hz} must be an integer for an exact fold")
     spb = 1 << int(np.floor(np.log2(x.size / per)))
     n = per * spb
-    X = np.fft.fft(x[:n] * np.hanning(n))
+    X = np.fft.fft(x[:n] * _hanning(n))
     Pw = _notch_carriers(X.real.astype(np.float64)**2 + X.imag.astype(np.float64)**2, rate, n)
     # MEDIAN, NOT MEAN, ACROSS THE FOLD ROWS. This is RULE 1's own protection -- "a median
     # over grid points cannot be moved by a handful of carriers; the same code with a mean

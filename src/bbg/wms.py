@@ -26,7 +26,7 @@ THE DROP VERDICT, four tests, each with its number and tolerance, PASS only if a
                                                     # a PPS, a wandering receiver rate, a drop that must be CAUGHT
     python3 wms.py CAPTURE.cs16 [--json OUT]        # the sidecar is CAPTURE.json beside it (or airspy_stream's meta path)
 """
-import argparse, hashlib, json, os, sys
+import argparse, hashlib, json, os, sys, time
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -420,6 +420,7 @@ def _compositions(k, m):
 
 
 def solve(mm, side, device=None):
+    _t0w, _t0c = time.perf_counter(), time.process_time()
     fs = float(side["rate_hz"]); segs = side["segments"]; st = int(SETTLE_S * fs); device = device or side.get("device")
     Q = [g for g in segs if (g.get("role") or "").upper().startswith("Q")]
     X = [g for g in segs if g not in Q]
@@ -665,6 +666,9 @@ def solve(mm, side, device=None):
                                                 f"by {corr['discriminator']} ({corr['score_ns'] if corr['score_ns'] is not None else float('nan'):.0f} ns; "
                                                 f"next candidate {scored[1]['score_ns'] if len(scored) > 1 else float('nan'):.0f} ns)"}
     rec["verdict"] = "PASS" if not rec["why"] else "FAIL"
+    # The solve's own cost, in the record, so every host reports it every cycle: wall against CPU tells arithmetic from waiting
+    # (MadHat, 2026-12-18: 18 min wall on a solve whose arithmetic is 2 to 4 min of one Pi core, the process at 54 to 62 % CPU).
+    rec["solve_wall_s"] = round(time.perf_counter() - _t0w, 2); rec["solve_cpu_s"] = round(time.process_time() - _t0c, 2)
     src.close()
     return rec
 
