@@ -319,6 +319,22 @@ side with the oscillator per the placement rule above, and both are DNP-able.
    LPTV-over-IMD 2 dB per dB. The footprint is a 0/10/20 dB jumper-selectable pad, sized from first light's AGC
    back-off and stepped after install; the UHF-only comb branch provision stands and does not replace the pad.
 
+5. **Keep the receive antennas OFF the board stack** (Hardy, 2026-12-18, from Caleb's measurement). **MEASURED** at FoB0
+   on TimeHat (a Pi 5 with a TimeHAT i226 and the V1 one-line board, open on the bench, no enclosure), an Airspy Mini at
+   LNA/mixer/VGA 11/8/5 and a 48 cm whip, one capture per state (Caleb, 2026-12-18 00:39Z):
+   - with the whip on the tee at the HAT, the VHF floor sat **7 to 9 dB above a 50 Ω load's**;
+   - with the whip moved about 3 m away on coax, nothing else moved, the 207/211 MHz floor fell **to the load's level**
+     and FM SNR rose about 7 dB.
+
+   So the stack's own broadband noise set the VHF floor at the whip base. Requirements [D]:
+   - **No whip on the enclosure beside the electronics:** antennas on a feedline, or mounted with real separation. The
+     separation that is enough is **not measured** (somewhere between 0 and 3 m): measure the floor against a load at
+     about 0.3 and 1 m before the enclosure layout is fixed.
+   - **The Pi 5 itself is unshielded.** The ABS enclosure's case rests on module-level shield cans (section *ABS is also
+     the right RF choice*), and the Pi is not canned. Either the antennas stay away from it, or something screens it.
+   - **LonSky may already show this** [A]: its whips are on its unshielded box beside the Pi. If anyone revisits its
+     floors, read them against a 50 Ω load first.
+
 ## The oscillator thermal island (Bob, 2026-10-15)
 
 **The idea (Bob).** While GNSS is applied, the servo's `adj` measures the oscillator's frequency to ppb or better.
