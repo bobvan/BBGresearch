@@ -59,6 +59,21 @@ date) with six hours on a second date, and amends the ATSC 3.0 row of
 - Values below a millisecond of the lateness are locating (the arrival includes the path delay to the site) and stay in
   the survey's NOTES; differences and spreads are quoted in full.
 
+## Addendum 2026-12-18: 15.603 s from a second receiver by watermark timestamping, +127 ms in about 30 hours
+
+The arm that produces RF12's marks for bbgnd (`bbgad_atsc3`, main b828810) now decodes the L1-Detail time field itself
+and labels its mark with it, so the station bias B = mark − label is formed by the desk from a producer running
+unattended, not from a one-off decode. The first such bias on the corrected scale (the arm's first deployed version
+had shifted the label to GPS and read 19.000 s large; corrected the same evening, the control being this page's 15.438 s
+reproduced to the millisecond on the 12-17 raw) came from MadHat's Airspy R2 at 10 MS/s on the outdoor feed, the mark
+timed against the watermark, at **22:55Z: lateness 15.603 s** (desk segment a3label2, 2 of 4 frames decoded, mark sd
+3.3 ns). Against this page's 15.476 s from 16:41Z on 12-17 that is **+127 ms in about 30 hours**, the third move of the
+field on our record (+3.552 s between 11-11 and 12-17, +38.0 ms inside one hour on 12-17). The code is the same on both
+days, a frame-index slip would be a whole period of 246 ms, and a locked producer's PHC cannot be 127 ms off, so the move
+is the station's. When inside the 30 hours it happened is not known: the label-free marks of the day are folded on an
+arbitrary configured phase and cannot date a label move. Consequence as before: the field is a usable UTC anchor only
+with a bias that is current, hence the desk's age and step detector on every published bias.
+
 ## Data
 
 NOTES/atsc3-20261217 (per-frame rows for every capture, private: full-precision arrivals); raw IQ under /exp/survey on
