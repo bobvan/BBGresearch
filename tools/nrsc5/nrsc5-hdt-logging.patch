@@ -1,0 +1,132 @@
+diff --git a/src/acquire.c b/src/acquire.c
+index bf8bb04..b41e3cc 100644
+--- a/src/acquire.c
++++ b/src/acquire.c
+@@ -253,6 +253,8 @@ void acquire_process(acquire_t *st)
+ 
+         fftwf_execute((st->mode == NRSC5_MODE_FM) ? st->fft_plan_fm : st->fft_plan_am);
+         fftshift(st->fftout, st->fft);
++        if (st->input->sync.idx < BLKSZ)
++            st->input->sync.sym_abs[st->input->sync.idx] = st->abs_total - (long long)st->idx + (long long)i * st->fftcp + samperr;
+         sync_push(&st->input->sync, st->fftout);
+     }
+ 
+@@ -283,6 +285,7 @@ unsigned int acquire_push(acquire_t *st, const float complex *buf, const unsigne
+ 
+     memcpy(&st->in_buffer[st->idx], buf, sizeof(float complex) * pushed);
+     st->idx += pushed;
++    st->abs_total += pushed;
+ 
+     return pushed;
+ }
+@@ -300,6 +303,7 @@ void acquire_reset(acquire_t *st)
+ 
+ void acquire_init(acquire_t *st, input_t *input)
+ {
++    st->abs_total = 0;
+     int i;
+ 
+     st->mode = NRSC5_MODE_FM;
+diff --git a/src/acquire.h b/src/acquire.h
+index 52bb1b4..e2dc242 100644
+--- a/src/acquire.h
++++ b/src/acquire.h
+@@ -21,6 +21,7 @@ typedef struct
+     fftwf_plan fft_plan_am;
+ 
+     unsigned int idx;
++    long long abs_total;   /* survey-hdt: samples ever pushed into in_buffer */
+     float prev_angle;
+     float complex phase;
+     int keep_extra;
+diff --git a/src/decode.c b/src/decode.c
+index 9abcba2..1ff4874 100644
+--- a/src/decode.c
++++ b/src/decode.c
+@@ -468,7 +468,7 @@ void decode_process_pids(decode_t *st, const unsigned int bc)
+ 
+     nrsc5_conv_decode_pids(st->viterbi_pids, st->scrambler_pids);
+     descramble(st->scrambler_pids, PIDS_FRAME_LEN);
+-    pids_frame_push(&st->pids, st->scrambler_pids);
++    pids_frame_push(&st->pids, st->scrambler_pids, bc);
+ }
+ 
+ void decode_process_pids_am(decode_t *st, const uint8_t* sbit)
+@@ -501,7 +501,7 @@ void decode_process_pids_am(decode_t *st, const uint8_t* sbit)
+ 
+     nrsc5_conv_decode_e2_e3(st->viterbi_pids, st->scrambler_pids, PIDS_FRAME_LEN);
+     descramble(st->scrambler_pids, PIDS_FRAME_LEN);
+-    pids_frame_push(&st->pids, st->scrambler_pids);
++    pids_frame_push(&st->pids, st->scrambler_pids, 255);
+ }
+ 
+ void decode_process_p1_p3_am(decode_t *st, const unsigned int bc)
+diff --git a/src/pids.c b/src/pids.c
+index 8dbf51c..ab35f8b 100644
+--- a/src/pids.c
++++ b/src/pids.c
+@@ -1029,7 +1029,7 @@ static void sis_decode(pids_t *st, const uint8_t *bits)
+         report(st);
+ }
+ 
+-void pids_frame_push(pids_t *st, const uint8_t *bits)
++void pids_frame_push(pids_t *st, const uint8_t *bits, unsigned int bc)
+ {
+     uint8_t pids[PIDS_FRAME_LEN];
+ 
+@@ -1038,6 +1038,10 @@ void pids_frame_push(pids_t *st, const uint8_t *bits)
+         pids[i] = bits[((i>>3)<<3) + 7 - (i & 7)];
+     }
+ 
++    {
++        const int ok = check_crc12(pids);
++        fprintf(stderr, "HDT PIDS %u %d %d %d %d %d %d\n", bc, ok, pids[0], pids[64], pids[65], pids[66], pids[67]);
++    }
+     if (check_crc12(pids))
+     {
+         const int type = pids[0];
+diff --git a/src/pids.h b/src/pids.h
+index 85b8fb5..d178546 100644
+--- a/src/pids.h
++++ b/src/pids.h
+@@ -95,5 +95,5 @@ typedef struct
+     int alert_timeout;
+ } pids_t;
+ 
+-void pids_frame_push(pids_t *st, const uint8_t *bits);
++void pids_frame_push(pids_t *st, const uint8_t *bits, unsigned int bc);
+ void pids_init(pids_t *st, struct input_t *input);
+diff --git a/src/sync.c b/src/sync.c
+index 2e6a161..19b1073 100644
+--- a/src/sync.c
++++ b/src/sync.c
+@@ -436,6 +436,7 @@ void sync_process_fm(sync_t *st)
+             samperr += phase_diff(st->phases[UB_END - i - PARTITION_WIDTH_FM][0], st->phases[UB_END - i][0]);
+         }
+         samperr = samperr / (partitions_per_band * 2) * FFT_FM / PARTITION_WIDTH_FM / (2 * FLOAT_PI);
++        st->hdt_slope = samperr;
+ 
+         for (i = 0; i < partitions_per_band * PARTITION_WIDTH_FM + 1; i += PARTITION_WIDTH_FM)
+         {
+@@ -597,6 +598,8 @@ void sync_process_fm(sync_t *st)
+             }
+         }
+ 
++        if (st->input->sync_state == SYNC_STATE_FINE)
++            fprintf(stderr, "HDT BLK %u %lld %.4f\n", st->bc, st->sym_abs[0], st->hdt_slope);
+         decode_push_pm(&st->input->decode, buffer_pm, st->bc);
+         if (out_px1 > 0)
+         {
+diff --git a/src/sync.h b/src/sync.h
+index ff40b75..ce8e25b 100644
+--- a/src/sync.h
++++ b/src/sync.h
+@@ -19,6 +19,8 @@ typedef struct
+     unsigned int bc;
+     unsigned int offset_history;
+     int samperr;
++    long long sym_abs[BLKSZ];   /* survey-hdt */
++    float hdt_slope;            /* survey-hdt: phase-slope timing of symbol 0, samples */
+     float angle;
+ 
+     float alpha;
