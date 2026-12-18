@@ -193,3 +193,36 @@ spin (29,755 reconnects in six minutes when bbgld refused their hello) did not r
 socket before reading the hello, because the arm's send then failed into the branch that already slept; it reproduced
 when the harness consumed the hello first. **And a gate's test finds other bugs:** the dead-segment hang surfaced only
 because the memory gate was tested on a capture of zeros, the input nobody writes a decoder for.
+
+### Addendum, 2026-12-18 evening: the HD label that never came, and where it was lost (Survey)
+
+On the arms' first day no HD Radio mark carried its label. MadHat's records explained themselves (zero PIDS blocks
+decoded on every station, a level question for the bench). TimeHat's did not: its one station at 106.7 MHz decoded PIDS
+with lock 1.0 in eight of nine marks, three to eight complete frames per capture, and never an ALFN. The label needs
+the sixteen two-bit PIDS fields of a frame, each behind its own CRC, and I had read the failure as probability: all
+sixteen good in one frame is p^16 in the per-block success rate, 18 % at p = 0.9 and 3 % at 0.8, where the 12-17 survey
+rows that labelled every time had p = 1.0. That reading was right and it was not the cause.
+
+The cause was in the parser. nrsc5 prints one `HDT PIDS` line per decoded block; the arm kept only the FIRST line per
+block counter for the whole capture (a comment claimed one per capture, which the patch never did) and attached it to
+every frame. So one failed CRC in the first frame denied the ALFN to every later frame, however clean, and a capture's
+label probability was p^16 of its FIRST frame only, with the later frames unable to help. Nothing was wrong with any
+number the arm printed: lock_frac, n_pids_ok and the frame count were all correct, and the records that would have shown
+sixteen good blocks in a later frame were written only for labelled marks, so the defect hid behind its own gap
+(`computed, then dropped`: the local record now goes out for every mark, label or not, since 7ac670e).
+
+Fix, in 343d253 (main 58c2c64): every PIDS line is kept and the j-th with counter bc maps to the j-th block with that
+bc, as both are printed; and the ALFN is assembled ACROSS the capture's frames. The counter increments by one per frame,
+so field k of frame m is ((A + m) >> 2k) & 3: A is solved from the low field up, each field from any frame that decoded
+it, with the carry the solved lower fields determine; every decoded field of every frame is then checked against A and
+one disagreement refuses the set. The label needs one good block per field in any frame instead of sixteen in one,
+(1 − (1 − p)^F)^16: 99.5 % at p = 0.8 over five frames. Tested on synthetic PIDS (39 of 40 five-frame sets labelled at
+p = 0.8; a corrupted field refused once) and MEASURED on the 12-16 X310 capture at 105.5 MHz, 10 MS/s: the arm from
+main labels 7 of 9 stations and the fixed arm 9 of 9, every other figure identical, the two rescued being 102.7 and
+106.7 MHz, the second of them TimeHat's station. A label-free HD mark now goes on the wire as well, flagged, and
+bbgnd keeps it as a phase-only track (B mod one frame, 1.486 s) that cannot anchor the second until a label promotes it.
+
+The lesson is the one CLAUDE.md already carries, in a form it did not: **a value kept once and reused is a default
+wearing a measurement's clothes.** The first PIDS per counter looked like data, was data, and was applied to fifteen
+frames it was never measured on. And the probabilistic reading was dangerous precisely because it was true: it
+accounted for the symptom, so the parser was never suspected until the assembly code made me read it.
