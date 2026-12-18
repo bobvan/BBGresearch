@@ -30,6 +30,10 @@ import math, sys
 K_STEP = 5.0                 # a step candidate is this many sd (pair) from the prediction ...
 FLOOR_NS = {3: 2000.0,       # ... and at least this far: HD frame clocks (edge scatter 0.2-0.8 us on clean records)
             4: 60.0}         #     ATSC 3.0 bootstrap clocks (15 ns across epochs)
+SCATTER_MIN_N = 4            # ... and at least K_STEP x the segment's OWN residual scatter once it has this many points
+                             # (Survey, 2026-12-18: one locked HD station ran 0.84 us sd, 3.5 us p-p over 13 epochs, so a
+                             # fixed 2 us floor would flag it routinely; and a producer's per-capture sd can understate the
+                             # epoch-to-epoch scatter, 6 ns within a capture against 15 ns between on RF12)
 CONFIRM_N = 2                # candidates that must agree to confirm a step
 WINDOW = 12                  # confirmed observations kept per segment (1 h at Survey's 5 min cadence)
 STALE_S = 1200.0             # a producer whose last confirmation is older than this is not used
@@ -70,6 +74,15 @@ def _fit(seg):
     return t0, B0, a, b, cov
 
 
+def _scatter(seg):
+    """rms of the segment's residuals about its own fit (ns), or 0.0 below SCATTER_MIN_N points."""
+    if len(seg) < SCATTER_MIN_N: return 0.0
+    t0, B0, a, b, _ = _fit(seg)
+    r = [float(B - B0) - a - (b or 0.0) * (t - t0) / 1e9 for t, B, _ in seg]
+    dof = len(seg) - (2 if b is not None else 1)
+    return math.sqrt(sum(x * x for x in r) / max(dof, 1))
+
+
 def _predict(seg, t):
     """-> (B Fraction, sd_ns, omega_ns_s or None, sd_omega or None) at t."""
     t0, B0, a, b, cov = _fit(seg)
@@ -101,6 +114,7 @@ class SigClockMarks:
         self.period = Fraction(period_ns); self.grid_phase_ns = float(grid_phase_ns)
         self.ref = ref; self.chains_ok = set(chains_ok)
         self.tracks = {}; self.offset_samples = {}          # producer -> [Fraction], B_producer - B_ref
+        self.k_scatter = K_STEP                             # 0 restores the fixed-floor rule (the selftest's control)
 
     # ------------------------------------------------------------------ observations
     def observe(self, o):
@@ -123,8 +137,9 @@ class SigClockMarks:
             return dict(ev, event="first")
         pred, sdp, _, _ = _predict(tr.seg, t)
         d = B - pred
-        thr = max(K_STEP * math.hypot(sd, sdp), FLOOR_NS.get(self.observable, 0.0))
-        ev.update(pred_ns=float(pred), resid_ns=float(d), limit_ns=thr)
+        scat = _scatter(tr.seg)
+        thr = max(K_STEP * math.hypot(sd, sdp), FLOOR_NS.get(self.observable, 0.0), self.k_scatter * scat)
+        ev.update(pred_ns=float(pred), resid_ns=float(d), limit_ns=thr, scatter_ns=scat)
         if abs(d) <= thr:
             cleared = len(tr.cand)
             if cleared: tr.outliers += cleared; tr.cand = []
@@ -133,7 +148,7 @@ class SigClockMarks:
             return dict(ev, event="confirm", outliers_cleared=cleared)
         if tr.cand:
             tc, Bc, sdc = tr.cand[-1]
-            lim = max(K_STEP * math.hypot(sd, sdc), FLOOR_NS.get(self.observable, 0.0))
+            lim = max(K_STEP * math.hypot(sd, sdc), FLOOR_NS.get(self.observable, 0.0), self.k_scatter * scat)
             if abs(B - Bc) <= lim:
                 tr.cand.append((t, B, sd))
                 if len(tr.cand) >= CONFIRM_N:
@@ -280,6 +295,30 @@ def _selftest():
     assert e["event"] == "step_confirmed" and e["kind"] == "edge" and abs(e["fold_ns"] - 38.0e6) < 100, e
     # a 60 ns change on RF12 is under the floor: confirmed, not a step
     assert rf.observe(b_obs(8, B12 + 38.0e6 + 40))["event"] == "confirm"
+    # --- a STEADY but noisier locked station whose producer UNDERSTATES its sd (reports 50 ns; the epochs scatter
+    #     +-840 ns, Survey's 0.84 us station): deterministic, so the test does not ride on a tail.  A +3.2 us epoch is
+    #     3.8 x the scatter.  Under the fixed rule the limit is ~2.8 us (5 x the reported sd and the line's chi2-inflated
+    #     sd), so it is flagged; under the scatter-scaled rule the limit is 5 x 840 ns and it is confirmed.  A real
+    #     +19 us edge step is still caught.
+    def run(k_scatter, extra):
+        s_ = SigClockMarks("HD-Y", 3, 1, TF, 0, "MadHat", {"airspy6"}); s_.k_scatter = k_scatter
+        for k in range(12):
+            t = T0 + k * MIN5; lab = int(t / TF) * TF
+            s_.observe({"producer": "MadHat", "t_gps_ns": t, "label_gps_ns": lab, "sd_ns": 50.0, "chain": "airspy6",
+                        "mark_gps_ns": int(lab + Fraction(B_hd) + (840 if k % 2 else -840)), "lock_frac": 1.0})
+        evs = []
+        for j, x in enumerate(extra):
+            t = T0 + (12 + j) * MIN5; lab = int(t / TF) * TF
+            evs.append(s_.observe({"producer": "MadHat", "t_gps_ns": t, "label_gps_ns": lab, "sd_ns": 50.0,
+                                   "chain": "airspy6", "mark_gps_ns": int(lab + Fraction(B_hd) + x), "lock_frac": 1.0}))
+        return s_, evs
+    _, (e_fixed,) = run(0.0, [3200])
+    _, (e_new,) = run(K_STEP, [3200])
+    assert e_fixed["event"] == "step_candidate" and e_new["event"] == "confirm", (e_fixed, e_new)
+    assert e_new["limit_ns"] > 4000 and e_fixed["limit_ns"] < 3000, (e_new["limit_ns"], e_fixed["limit_ns"])
+    s_st, evs = run(K_STEP, [19_000, 19_000])
+    assert evs[-1]["event"] == "step_confirmed" and evs[-1]["kind"] == "edge", evs
+    c_fixed, c_new = e_fixed["limit_ns"], e_new["limit_ns"]
     # --- refusals, each with its reason
     for kw, why in ((dict(drop=True), "drop"), (dict(chain="hackrf"), "chain"), (dict(label_gps_ns=None), "no label")):
         e = st.observe(hd_obs("MadHat", 16, Bs, **kw)); assert e["event"] == "refused" and why in e["why"], e
@@ -309,7 +348,10 @@ def _selftest():
     assert abs(Ec - float(E)) < 2000, Ec - float(E)
     print("selftest OK -- steady B published with epoch = last confirmation and an offset learned for the second producer; "
           "an outlier sets STEP_PENDING and clears without a step; a 14,557-frame LABEL step and +19 us / +38.0 ms EDGE steps "
-          "are confirmed and classified; RF12 noise under its floor is not a step; drop/chain/no-label refused with reasons; "
+          "are confirmed and classified; RF12 noise under its floor is not a step; "
+          f"a +3.2 us epoch on a steady 0.84 us station whose producer understates its sd is flagged by the fixed rule "
+          f"(limit {c_fixed:.0f} ns) and confirmed by the scatter-scaled one ({c_new:.0f} ns), which still confirms a +19 us "
+          "edge step; drop/chain/no-label refused with reasons; "
           "UNLOCKED set by lock bit, by rate against its sd, and by a rate with no sd; the second producer carries the "
           "SigClock when the reference goes stale; nothing published when all are stale; end to end through a 1313 v2 frame "
           f"a consumer recovers its PHC error to {abs(Ec - float(E)):.0f} ns")
