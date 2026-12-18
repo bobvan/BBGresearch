@@ -107,9 +107,31 @@ def set_loop(**kw):
         STATE["loop"].update(kw); STATE["loop"]["updated"] = time.time()
 
 
+def _finite(o):
+    """o with every non-finite float replaced by None (JSON null), for the wire only; STATE keeps the value."""
+    if isinstance(o, float): return o if math.isfinite(o) else None
+    if isinstance(o, dict): return {k: _finite(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)): return [_finite(v) for v in o]
+    return o
+
+
+def state_json(obj=None):
+    """STATE (or obj) as STRICT JSON.  Python writes inf/nan as the bare words Infinity/NaN, which are not JSON: a
+    browser's JSON.parse refuses the WHOLE message for one of them, and the dashboard then renders nothing.  Found
+    2026-12-18 on MadHat and NewHat, both blank since bbgld's last start: a latency quantile past the top bin reads inf
+    (latency.Path.quantile, deliberately -- a false bound would be worse), and the NTP arms' sigma_ns (0.5-2 ms) overflows
+    its 1 ns..2.1 ms histogram.  So on the wire a non-finite number is null, meaning "not finite" (for a quantile:
+    past the top bin).  Fast path unchanged when everything is finite.  Call under LOCK when obj is STATE."""
+    o = STATE if obj is None else obj
+    try:
+        return json.dumps(o, allow_nan=False)
+    except ValueError:
+        return json.dumps(_finite(o), allow_nan=False)
+
+
 def publish():
     with LOCK:
-        blob = json.dumps(STATE)
+        blob = state_json()
     for q in list(SUBS):
         try:
             q.put_nowait(blob)
@@ -3440,7 +3462,7 @@ function render(s){
 const es=new EventSource('/api/stream');
 es.onopen=()=>{st.textContent='connected';st.className='pill'};  // render() decides live/dead from s.loop
 es.onerror=()=>{st.textContent='reconnecting';st.className='pill'};
-es.onmessage=e=>render(JSON.parse(e.data));
+es.onmessage=e=>{try{render(JSON.parse(e.data))}catch(x){st.textContent='page error: '+x.message;st.className='pill dead'}};  // a render fault is SHOWN, never a blank page
 </script>"""
 
 
@@ -3460,7 +3482,7 @@ class H(BaseHTTPRequestHandler):
             self.wfile.write(PAGE.encode())
         elif self.path == "/api/state":
             with LOCK:
-                b = json.dumps(STATE).encode()
+                b = state_json().encode()
             self._hdr("application/json"); self.wfile.write(b)
         elif self.path == "/api/stream":
             q = queue.Queue(maxsize=4); SUBS.append(q)
@@ -3468,7 +3490,7 @@ class H(BaseHTTPRequestHandler):
                       [("Cache-Control", "no-cache"), ("Connection", "keep-alive")])
             try:
                 with LOCK:
-                    self.wfile.write(b"data: " + json.dumps(STATE).encode() + b"\n\n")
+                    self.wfile.write(b"data: " + state_json().encode() + b"\n\n")
                 self.wfile.flush()
                 while True:
                     self.wfile.write(b"data: " + q.get().encode() + b"\n\n")
@@ -5354,7 +5376,31 @@ def _selftest_shape_gate():
           "sample passes at BOTH signs (magnitude stretch), strays and no-falling-field rejected; a 3 ppm-off HOLD base still admits honest edges (20 us)   PASS")
 
 
+def _selftest_state_json():
+    """The 2026-12-18 blank dashboard: reproduce it, then show the wire is strict JSON and unchanged when finite."""
+    def strict(b):
+        return json.loads(b, parse_constant=lambda c: (_ for _ in ()).throw(ValueError(f"non-JSON constant {c}")))
+    pth = latency.Path("arm:ntp:x:sigma_ns", "n/a", unit="ns", lo=1.0)
+    for v in (5e5, 7e5, 2.2e6, 3e6, 4e6): pth.record(v)                 # NTP-class sigmas, some past the 2.1 ms top bin
+    snap = pth.snapshot()
+    assert snap["p99_le"] == math.inf                                    # the histogram's honest answer
+    st = {"latency": {"paths": {"arm:ntp:x:sigma_ns": snap}}, "nan": float("nan"), "t": (1.5, -math.inf)}
+    try:
+        strict(json.dumps(st)); raise AssertionError("the bug did not reproduce")
+    except ValueError:
+        pass                                                             # json.dumps writes Infinity: what the page choked on
+    w = strict(state_json(st))
+    assert w["latency"]["paths"]["arm:ntp:x:sigma_ns"]["p99_le"] is None and w["nan"] is None and w["t"] == [1.5, None]
+    assert snap["p99_le"] == math.inf and math.isnan(st["nan"])          # the caller's object is untouched
+    fin = {"a": 1.25, "b": [1, 2.5, None, "x"], "c": {"d": 3}}
+    assert state_json(fin) == json.dumps(fin)                            # fast path: byte-identical
+    assert "page error" in PAGE and "es.onmessage=e=>{try{render" in PAGE  # a render fault is shown, not a blank page
+    print("selftest state_json OK -- a latency quantile past the top bin (inf) reproduces the blank page's non-JSON "
+          "'Infinity'; the wire now carries null for every non-finite number and is unchanged when finite")
+
+
 def _selftest():
+    _selftest_state_json()
     _selftest_shape_gate()
     _selftest_shadow_kf()
     _selftest_hold_avg()
