@@ -100,7 +100,13 @@ from σ_x (seconds) without the surrounding sentence. **Write `20.2σ`, `ADEV`, 
   count against PHC, PPS against comb, closure between anchors), refusing the capture if any fails. It measures and LOCATES the
   Airspy's lost retune blocks from the PPS-against-comb test (12-18). Its record gives the arms `t_of` (PHC time of any recorded
   sample), `band_delay` and `retune_correction`; "wms PASS" is the verdict an arm's mark inherits. Say "the watermark solution"
-  in prose; "wms" is the module and the record.
+  in prose; "wms" is the module and the record. ⚠ **CHANGED 2026-12-18 evening (Bob's go 16:52Z): fine time INSIDE an excursion
+  comes from that excursion's OWN comb edges** (gated: coherence, the comb proven at the excursion tune, agreement with the bridge
+  to a quarter cell, fit rms under 50 ns); the bridge carries only the CELL INTEGER, and the closure test runs on every gap with
+  both end rates. Until then `t_of` counted straight from the nearest anchor at its harmonic-fit rate, which on a 13 s excursion
+  read up to 0.6 µs off with a 0.7 µs jump at the midpoint (MEASURED, TimeHat Mini, 16:20Z). Each excursion's record names its
+  **fine-time source**: `comb_at_X`, `bridge` (no usable comb at that tune, with why), `count` (no anchor on one side); a sample
+  inside an anchor is `anchor`. `2026-12-18-x-fine-time-from-the-excursions-own-comb.md`.
 - **Hardware timestamping** — OUR sense, always defined at first use: the SDR itself labels its samples, from a counter
   running on an external frequency reference and PPS, typically in an FPGA (the X310 here). The time reference enters
   through the receiver's CLOCK, not through its antenna port. ⚠ **The PTTI audience already owns this phrase for PTP:** a
