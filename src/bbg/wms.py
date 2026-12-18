@@ -41,6 +41,9 @@ BLOCK = 120000                # fold block, samples (20 ms at 6 MS/s; a whole nu
 COH_MIN = 0.9                 # a family below this coherence is not the comb
 SECOND_MARGIN_S = 0.25        # the edge's PHC bound must be this close to a whole/half second
 CLOSURE_TOL_NS = 50.0         # test 4
+PPS_EDGE_TOL_CELL = 0.25      # test 3's tolerance in cells: it decides the CELL integer across the bracket, and the PPS edge's own
+                              # scatter is samples (0.03-0.07 on the Mini at 6 dB margin, 3.2 at 4.6 dB, 21.8 on the R2 at 10 MS/s);
+                              # finer slips are test 4's and comb-at-X's to catch (50 ns)
 BAND_DELAY = {"airspy-2E9C7DD7": {207.0e6: {"ns": -3.9, "sd_ns": 2.0, "cal_id": "mini207-1218",
                                             "basis": "2026-12-18-timehat-mini-band-delay-and-i226-tick.md, one session"}}}
 
@@ -318,8 +321,9 @@ def solve(mm, side, device=None):
             ka = round((qb["second"]["phc_s"] + qb["second"]["edge_at"]) - (qa["second"]["phc_s"] + qa["second"]["edge_at"]))
             r = 0.5 * (qa["rate"]["r"] + qb["rate"]["r"]); pred = ka * fs / r; got = qb["pps"]["edge_sample"] - qa["pps"]["edge_sample"]
             sd = fs * ka * max(qa["rate"]["sd_ppm"], qb["rate"]["sd_ppm"]) * 1e-6
-            tol = max(0.5, 4 * sd, fs * ka * abs(qa["rate"]["r_ppm"] - qb["rate"]["r_ppm"]) * 1e-6)
-            t3.append({"q": [qa["i"], qb["i"]], "seconds": ka, "gap_samples": float(got - pred), "tol_samples": float(tol), "pass": bool(abs(got - pred) <= tol)})
+            tol = max(PPS_EDGE_TOL_CELL * CELL * fs, 4 * sd, fs * ka * abs(qa["rate"]["r_ppm"] - qb["rate"]["r_ppm"]) * 1e-6)
+            t3.append({"q": [qa["i"], qb["i"]], "seconds": ka, "gap_samples": float(got - pred), "tol_samples": float(tol), "pass": bool(abs(got - pred) <= tol),
+                       "pps_margins_db": [qa["pps"]["margin_db"], qb["pps"]["margin_db"]]})
         out["tests"]["3_pps_vs_comb"] = {"pairs": t3, "pass": bool(t3) and all(p["pass"] for p in t3)}
         t4 = []
         for i in range(2, len(qfits)):
