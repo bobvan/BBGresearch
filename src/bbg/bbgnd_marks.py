@@ -70,8 +70,11 @@ PAIR_S = 600.0               # a producer's offset sample needs a reference conf
 OFFSET_N = 6                 # offset samples kept (median)
 SLOPE_MIN_N, SLOPE_MIN_S = 3, 600.0
 FLAG_REF_RELATIVE, FLAG_STEP_PENDING, FLAG_UNLOCKED, FLAG_LABEL_FREE = 2, 4, 8, 16     # rtcm1313's values
-MARK_ONLY_OK = {4}           # observables whose label-free marks bbgnd accepts: ATSC 3.0 bootstrap (B mod P on a known
-                             # grid).  HD (3) is NOT here: a label-free HD mark stays local to its bbgld (agreed 12-18)
+MARK_ONLY_OK = {3, 4}        # observables whose label-free marks bbgnd accepts as B mod P on the known grid: ATSC 3.0 bootstrap (4),
+                             # and since 12-18 evening HD Radio (3) too, as a PHASE-ONLY track: an HD mark without its ALFN is a phase
+                             # mod one frame (1.486 s) and CANNOT anchor the second; a consumer may use it only with an independent
+                             # anchor good to half a frame, and the label, when a producer decodes one, promotes the track as for RF12.
+                             # (Opened by the lead and Survey after a day in which no producer decoded an ALFN and nothing reached the desk.)
 
 
 def _fold(d, P):
@@ -171,7 +174,7 @@ class SigClockMarks:
             return dict(ev, event="refused", why="no systematic sd stated (band delay, pre-injection, chain)")
         label_free = o.get("label_gps_ns") is None
         if label_free and self.observable not in MARK_ONLY_OK:
-            return dict(ev, event="refused", why="no label (a label-free mark is accepted only on a known grid: observable 4)")
+            return dict(ev, event="refused", why=f"no label (a label-free mark is accepted only on a known grid: observables {sorted(MARK_ONLY_OK)})")
         tr = self.tracks.setdefault(o["producer"], Track(o["producer"]))
         self._lock_state(tr, o)
         t, sd = o["t_gps_ns"], float(o["sd_ns"])
@@ -564,8 +567,12 @@ def _selftest():
     pr = rr.publish(T0 + 11 * MIN5)
     assert abs(pr["omega_ns_s"] - rate) < 0.03 and pr["flags"] & FLAG_LABEL_FREE and rr.tracks["MadHat"].steps == 0, pr
     assert abs(float(_fold(Fraction(pr["theta_ns"]) - Fraction(B_ramp(11)), P12))) < 40, (pr["theta_ns"], B_ramp(11))
-    # label-free HD is still refused: HD mark-only stays local to bbgld
-    e = st.observe(hd_obs("MadHat", 16, Bs, label_gps_ns=None)); assert e["event"] == "refused" and "observable 4" in e["why"], e
+    # label-free HD on a LABELLED track (since 12-18 evening): accepted, unwrapped to the prediction, the label stays in charge
+    e = st.observe(hd_obs("MadHat", 16, Bs, label_gps_ns=None)); assert e["event"] == "confirm" and e["label_free"], e
+    assert st.tracks["MadHat"].label_free is False, "a label-free mark must not demote a labelled HD track"
+    # and an observable outside MARK_ONLY_OK is still refused label-free
+    so = SigClockMarks("OTHER-TEST", 1, 100_100_000, TF, 0, "MadHat", {"airspy6"})
+    e = so.observe(hd_obs("MadHat", 16, Bs, label_gps_ns=None)); assert e["event"] == "refused" and "observable" in e["why"], e
     # the wire carries the flag
     w = R.sigcorr2_encode(pm["sig_id"], pm["freq_hz"], pm["observable"], pm["epoch_gps_ns"], pm["theta_ns"], pm["omega_ns_s"],
                           pm["sd_theta_ns"], 0.0, 0.0, pm["n_clocks"], pm["flags"], pm["ref"], pm["period_ns"],
@@ -600,7 +607,7 @@ def _selftest():
     for kw, why in ((dict(wms_verdict="FAIL:drop"), "verdict 'FAIL:drop'"), (dict(wms_verdict=_DROP), "no watermark verdict"),
                     (dict(wms_verdict=None), "no watermark verdict"), (dict(wms_id=None), "wms_id"),
                     (dict(capture_id=_DROP), "capture_id"), (dict(systematic_sd_ns=_DROP), "systematic sd"),
-                    (dict(chain="hackrf"), "chain"), (dict(label_gps_ns=None), "no label"),
+                    (dict(chain="hackrf"), "chain"),       # (label_gps_ns=None is ACCEPTED on observable 3 since 12-18 evening: tested above)
                     (dict(site_const_version=0), "site_const_version"), (dict(site_const_version=_DROP), "site_const_version")):
         e = st.observe(hd_obs("MadHat", 16, Bs, **kw)); assert e["event"] == "refused" and why in e["why"], (kw, e)
     # --- UNLOCKED: lock bit, a rate far from zero against its sd, and a rate with no sd each SET it ...
@@ -657,6 +664,18 @@ def _selftest():
     mark_c = int(lab + Fraction(B_hd + 19_000) + E)              # same site as the reference: no path term
     Ec = S.label_error_ns(mark_c, lab, d["theta_ns"])
     assert abs(Ec - float(E)) < 2000, Ec - float(E)
+    # --- LABEL-FREE HD marks on a FRESH track (observable 3, since 12-18 evening): accepted as a PHASE-ONLY track on the frame
+    #     grid (period TF, 1.486 s), published with FLAG_LABEL_FREE; one labelled mark then promotes the track, never demoted after
+    rh = SigClockMarks("hd:fac25053", 3, 106_700_000, TF, 0, "MadHat", {"airspy6"}); B_HD = 123456.0
+    for k in range(6):
+        e = rh.observe(hd_obs("MadHat", 30 + k, B_HD, label_gps_ns=None)); assert e["event"] in ("first", "confirm") and e["label_free"], e
+    assert rh.tracks["MadHat"].label_free is True
+    ph = rh.publish(T0 + 35 * MIN5 + 10 ** 9)
+    assert ph["flags"] & FLAG_LABEL_FREE and abs(ph["theta_ns"]) <= float(TF) / 2, ph
+    e = rh.observe(hd_obs("MadHat", 36, B_HD)); assert e["event"] == "confirm" and not e["label_free"], e
+    assert rh.tracks["MadHat"].label_free is False
+    e = rh.observe(hd_obs("MadHat", 37, B_HD, label_gps_ns=None)); assert e["event"] == "confirm" and rh.tracks["MadHat"].label_free is False, e
+    print("label-free HD marks: accepted on observable 3 as a phase-only track, FLAG_LABEL_FREE published, promoted by one label and not demoted", flush=True)
     print("selftest OK -- steady B published with epoch = last confirmation and an offset learned for the second producer; "
           "an outlier sets STEP_PENDING and clears without a step; a 14,557-frame LABEL step and +19 us / +38.0 ms EDGE steps "
           "are confirmed and classified; RF12 noise under its floor is not a step; "

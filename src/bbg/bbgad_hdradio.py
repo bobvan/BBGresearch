@@ -21,7 +21,7 @@ the mask record, so a reader can see why the mark was accepted.
 
 Outputs: (a) to bbgld's socket, the observation for the local chain (mark_phc exact, label, quality) as an 'obs' message;
 (b) when --marks-log is given (a LOCKED producer), one rtcm1313.mark_to_json line per observation for bbgad@exchange;
-(c) the local record <marks-log>.records.jsonl.  A mark-only observation (no label) goes to bbgld only, never on the wire.
+(c) the local record <marks-log>.records.jsonl.  A mark-only observation (no label) goes on the wire too, flagged label-free (since 12-18 evening): bbgnd keeps it as a PHASE-ONLY track, never an anchor for the second.
 
     bbgad_hdradio.py --sock /run/bbgld/bbgad.sock --producer <host> --marks-log /var/lib/bbgld/hdradio-marks.jsonl
     bbgad_hdradio.py --selftest [--raw FILE --fs HZ --fc HZ]     # end to end through a FAKE capture (an FM-band sc16 raw)
@@ -34,7 +34,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 for p in (HERE, os.path.join(ROOT, "tools"), os.path.join(ROOT, "tools", "hdfold")):
     if p not in sys.path: sys.path.append(p)
-VERSION = "2026-12-18-fold8e"
+VERSION = "2026-12-18-fold8f"
 NRSC5 = os.environ.get("NRSC5", "/home/bob/src/nrsc5/build/src/nrsc5")
 NRSC5_PATCH_SHA = os.environ.get("NRSC5_PATCH_SHA", "6d00ed3b")   # sha256 of the HDT-logging patch (git diff), first 8 hex
 CORE_VERSION = f"hd{VERSION[2:4]}{VERSION[5:7]}{VERSION[8:10]}-{NRSC5_PATCH_SHA}"[:16]   # 16-byte wire field
@@ -401,7 +401,11 @@ def process_capture(cap, producer, marks_log, send, workdir, allow_fold=True):
             send({"obs": {"arm": "hdradio", "sigclock": o["sigclock"], "mark_phc_ns": o["mark_gps_ns"],
                           "label_gps_ns": (str(o["label_gps_ns"]) if o["label_gps_ns"] is not None else None),
                           "sd_ns": o["sd_ns"], "lock_frac": o["lock_frac"], "path": dec["path"], "capture_id": o["capture_id"]}})
-            if marks_log and o["label_gps_ns"] is not None:
+            if marks_log:
+                # EVERY observation is written: the MARK line (label-free marks included, FLAG_LABEL_FREE travels on the wire and
+                # bbgnd keeps them as PHASE-ONLY tracks: a mark without its ALFN is a phase mod one frame, 1.486 s, and cannot anchor
+                # the second; only a labelled mark does HD's job in the chain) and the local record.  Until 12-18 both were written
+                # only for labelled marks, so a day of label-free marks left no n_pids_ok, blocks or level anywhere (computed, dropped)
                 import rtcm1313
                 rtcm1313.mark_encode(o)                                  # refuses before anything is written
                 with open(marks_log, "a") as fh: fh.write(rtcm1313.mark_to_json(o) + "\n")
