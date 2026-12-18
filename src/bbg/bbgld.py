@@ -1252,10 +1252,15 @@ class ObserverServer:
                     prev = self.observers.get(name)
                     if prev and prev.get("version") != ver:
                         log(f"bbgad {name}: VERSION CHANGE {prev['version']} -> {ver}")
+                    # An arm named by a bare STRING (bbgad@hdradio / @atsc3 send ["hdradio"]) is a MARK producer, not a KF arm:
+                    # listed on the observer, never registered in the KF.  A dict registers as before.  Found live 2026-12-18
+                    # on TimeHat: a["name"] on a str raised TypeError, which closed the socket, and the arm's immediate
+                    # reconnect made a 30,000-line journal flood in six minutes.
+                    arms = h.get("arms") or []
                     self.observers[name] = {"name": name, "version": ver, "connected": time.time(),
-                                            "last_msg": time.time(), "arms": [a["name"] for a in h.get("arms", [])],
-                                            "state": "connected", "n_obs": 0}
-                    for a in h.get("arms", []):
+                                            "last_msg": time.time(), "arms": [a if isinstance(a, str) else a["name"] for a in arms],
+                                            "state": "connected", "n_obs": 0, "n_marks": 0, "last_mark": None}
+                    for a in [a for a in arms if isinstance(a, dict)]:
                         register_arm(a["name"], a.get("sigma_ns", 100.0), bias=a.get("bias", True),
                                      kind=a.get("kind", "SoOP"), auth=a.get("auth", "NONE"), observer=name,
                                      tx_q=a.get("tx_q_ns2_s"), prior_sd_ns=a.get("prior_sd_ns"), rate=bool(a.get("rate")),
@@ -1266,6 +1271,14 @@ class ObserverServer:
                     if name is None:
                         log("bbgad: observation before hello ignored"); continue
                     o = m["obs"]
+                    if "z_ns" not in o and "mark_phc_ns" in o:
+                        # a MARK (a time code's label on a PHC time, from bbgad@hdradio / @atsc3), not a KF observation: the
+                        # decision on it is bbgad@remote's (marks log -> bbgnd -> SigNetCorr -> remote decision), so bbgld
+                        # counts it and shows the latest per observer.  Found live 2026-12-18 (KeyError 'z_ns' otherwise).
+                        ob = self.observers[name]; ob["last_msg"] = time.time(); ob["n_marks"] = ob.get("n_marks", 0) + 1
+                        ob["last_mark"] = {"arm": o.get("arm"), "sigclock": o.get("sigclock"), "sd_ns": o.get("sd_ns"),
+                                           "capture_id": o.get("capture_id"), "t": time.time()}
+                        continue
                     self._lat_obs(name, o.get("arm"), o.get("t"), o.get("t_obs"), t_rx)
                     try:
                         observe(o["arm"], float(o["z_ns"]), o.get("sigma_ns"), o.get("t"), o.get("t_obs"))
@@ -3882,8 +3895,23 @@ def _selftest_daemon():
         c2 = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); c2.connect(sock)
         c2.sendall((json.dumps({"hello": {"observer": "nts-peers", "version": "v2", "arms": []}}) + "\n").encode())
         time.sleep(0.3); c2.close()
+        # a decoder arm: hello names its arm by a bare string and its obs is a MARK (no z_ns).  The socket STAYS open, the KF
+        # does not grow, the mark is counted and shown.  (2026-12-18: this hello raised TypeError and closed the socket.)
+        c3 = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); c3.connect(sock)
+        c3.sendall((json.dumps({"hello": {"observer": "hdradio", "version": "t", "arms": ["hdradio"]}}) + "\n").encode())
+        c3.sendall((json.dumps({"obs": {"arm": "hdradio", "sigclock": "hd:fac1", "mark_phc_ns": 123, "sd_ns": 50.0,
+                                        "capture_id": "c"}}) + "\n").encode())
+        c3.sendall((json.dumps({"hello": {"observer": "hdradio", "version": "t", "arms": ["hdradio"]}}) + "\n").encode())
+        time.sleep(0.3)
+        ob = srv.observers["hdradio"]
+        assert ob["state"] == "connected" and ob["arms"] == ["hdradio"], ob
+        assert not any(a.name == "hdradio" for a in KF[0].arms), "a string-named arm is a mark producer, not a KF arm"
+        assert ob["n_marks"] == 1 and ob["n_obs"] == 0 and ob["last_mark"]["sigclock"] == "hd:fac1", ob
+        c3.close()
     assert "VERSION CHANGE v1 -> v2" in out.getvalue(), out.getvalue()
-    print("  E. bbgad socket: hello grows the KF, obs updates it, disconnect = stale, version change logged   PASS")
+    assert "connection fault" not in out.getvalue(), out.getvalue()
+    print("  E. bbgad socket: hello grows the KF, obs updates it, disconnect = stale, version change logged;\n"
+          "     a string-named arm stays off the KF and its MARK is counted, socket open                        PASS")
     # F. executive: COLD -> ACQUIRE on EXTINT, -> HOLDOVER on loss, -> RECOVER on return, -> STEADY after N consistent.
     ex = Executive(now=0.0)
     assert ex.step(1.0, None) == "STARTING"
