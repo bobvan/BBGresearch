@@ -1,0 +1,308 @@
+#!/usr/bin/env python3
+"""bbgad@remote -- the REMOTE-GNSS arm for a BBG clock with no GNSS of its own (2026-12-18).
+
+docs/design/bbgld-cold-start-from-hd-radio.md, "The executive: a no-GNSS start".  Stateless, the churn tier: it holds nothing
+a restart cannot rebuild from the caster and the local logs.
+
+  in:  /SIGNET from the caster (outbound GET, like every connection a clock makes): bbgnd's SigNetCorr VERSION 2 for every
+       mark-on-grid SigClock (rtcm1313.sigcorr2_decode; version-1 PN511 corrections on the same mount are skipped).
+       The local producing arms' MARK logs (bbgad@hdradio, bbgad@atsc3: one rtcm1313.mark_to_json line per observation),
+       tailed from their current end, so an old observation is never replayed as a fresh one.
+  decide: bbgld_coldstart.decide on each CAPTURE SET -- the marks whose PHC times fall within --group-s of each other (one
+       label station plus the marks that check it) -- with the station owners from --owners (JSON {sigclock: owner}).
+  out: to bbgld's socket, {"remote": {...}} for EVERY decision, accepted or refused, so bbgld's would-open log sees each one;
+       a JSON line per decision to --log; a health report.
+
+Times.  A mark's time is the producer's PHC time, which on a no-GNSS clock is wrong by the very error being estimated.  So
+the message carries `t_phc_ns` (the set's PHC time) and `phase_ns` (the PHC's error, PHC - GPS, at that PHC time) and keeps
+them apart from `t`, the host's REALTIME at send (for transit latency only).  Nothing here subtracts a PHC time from a
+REALTIME one, and bbgld must not either (the cold-start run's blind rule).  Correction ages come from the message's own two
+stamps plus the time since receipt on the MONOTONIC clock: no local wall clock enters a decision.
+
+    bbgad_remote.py --caster gt:2113 --marks-log /var/lib/bbgld/hd-marks.jsonl --marks-log /var/lib/bbgld/a3-marks.jsonl \\
+                    --owners /etc/bbg/owners.json [--sock /run/bbgld/bbgad.sock]           bbgad_remote.py --selftest
+"""
+import argparse, json, math, os, socket, sys, threading, time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import rtcm1313 as R                                                   # noqa: E402
+import bbgld_coldstart as CS                                           # noqa: E402
+
+VERSION = "remote-2026-12-18a"
+LOCK = threading.Lock()
+LATEST = {}                      # sigclock -> sigcorr2_decode dict + "rx_mono" (receipt on the monotonic clock)
+
+
+# ------------------------------------------------------------------ /SIGNET
+def signet_reader(caster, mount, stop=None, latest=LATEST):
+    """Keep the latest SIGCORR v2 per SigClock.  Reconnects forever (or until `stop` is set)."""
+    while not (stop and stop.is_set()):
+        try:
+            h, p = caster.split(":"); s = socket.create_connection((h, int(p)), timeout=30)
+            s.sendall(f"GET /{mount} HTTP/1.0\r\nUser-Agent: NTRIP bbgad-remote/{VERSION}\r\n\r\n".encode())
+            head = s.recv(64)
+            if not head.startswith(b"ICY 200") and not head.startswith(b"HTTP/1.1 200"):
+                raise ConnectionError(f"no live /{mount} ({head[:20]!r})")
+            buf = head.split(b"\r\n\r\n", 1)[1] if b"\r\n\r\n" in head else b""
+            s.settimeout(5 if stop else 120)
+            while not (stop and stop.is_set()):
+                frames, used = R.parse_frames(buf); buf = buf[used:]
+                for pl in frames:
+                    d = R.sigcorr2_decode(pl)                    # None for a version-1 (PN511) correction: skipped
+                    if d and d["kind"] == "SigNetCorr":
+                        d["rx_mono"] = time.monotonic()
+                        with LOCK: latest[d["sigclock"]] = d
+                try:
+                    c = s.recv(4096)
+                except socket.timeout:
+                    if stop: continue
+                    raise
+                if not c: raise ConnectionError("caster closed /" + mount)
+                buf += c
+        except Exception as e:
+            if stop and stop.is_set(): return
+            print(f"signet read: {type(e).__name__}: {e}; retry in 15 s", flush=True)
+            (stop.wait(15) if stop else time.sleep(15))
+
+
+def corrs_now(latest=LATEST, now_mono=None):
+    """The corrections as bbgld_coldstart.decide takes them, each age advanced by the time since receipt (monotonic)."""
+    nm = time.monotonic() if now_mono is None else now_mono
+    with LOCK: items = list(latest.items())
+    out = {}
+    for name, d in items:
+        c = dict(d); c["age_s"] = float(d["age_s"]) + max(0.0, nm - d["rx_mono"]); out[name] = c
+    return out
+
+
+# ------------------------------------------------------------------ the marks logs
+class MarkTail:
+    """Tail one marks log from its current END (a restart never replays old marks as fresh); survives truncation."""
+    def __init__(self, path, from_start=False):
+        self.path, self.off = path, 0
+        if not from_start:
+            try: self.off = os.path.getsize(path)
+            except OSError: self.off = 0
+
+    def read_new(self):
+        try:
+            size = os.path.getsize(self.path)
+        except OSError:
+            return []
+        if size < self.off: self.off = 0                             # truncated or rotated: start over
+        if size == self.off: return []
+        with open(self.path, "rb") as f:
+            f.seek(self.off); chunk = f.read(size - self.off)
+        last_nl = chunk.rfind(b"\n")
+        if last_nl < 0: return []                                     # a partial line: wait for its newline
+        self.off += last_nl + 1
+        out = []
+        for raw in chunk[:last_nl].split(b"\n"):
+            if not raw.strip(): continue
+            try: out.append(R.mark_from_json(raw.decode()))
+            except Exception as e: print(f"marks {self.path}: bad line skipped ({type(e).__name__}: {e})", flush=True)
+        return out
+
+
+def to_obs(m):
+    """A MARK line -> the observation bbgld_coldstart.decide takes.  sd includes the producer's systematic sds (the band-delay
+    bound, pre-injection, chain), as the consumer's rule requires."""
+    sysd = m.get("systematic_sd_ns") or {}
+    sd = math.sqrt(float(m["sd_ns"]) ** 2 + sum(float(v) ** 2 for v in sysd.values()))
+    return {"sigclock": m.get("sigclock"), "freq_hz": m.get("freq_hz"), "mark_ns": int(m["mark_gps_ns"]),
+            "label_gps_ns": m.get("label_gps_ns"), "sd_ns": sd, "wms_verdict": m.get("wms_verdict"), "t_phc_ns": int(m["t_gps_ns"]),
+            "capture_id": m.get("capture_id"), "producer": m.get("producer")}
+
+
+def group_sets(obs, group_s):
+    """Capture sets: observations whose PHC times fall within group_s of the set's first, in time order."""
+    sets, cur = [], []
+    for o in sorted(obs, key=lambda o: o["t_phc_ns"]):
+        if cur and o["t_phc_ns"] - cur[0]["t_phc_ns"] > group_s * 1e9:
+            sets.append(cur); cur = []
+        cur.append(o)
+    if cur: sets.append(cur)
+    return sets
+
+
+# ------------------------------------------------------------------ the decision and its message
+def decide_set(obs, corrs, owners, policy=None):
+    d = CS.decide(corrs, [dict(o) for o in obs], owners, policy)
+    ages = [corrs[n]["age_s"] for n in {o["sigclock"] for o in obs if o.get("sigclock") in corrs}]
+    t_phc = max(o["t_phc_ns"] for o in obs)
+    msg = {"t": time.time(), "t_phc_ns": t_phc, "ok": bool(d["ok"]), "why": d.get("why"),
+           "n_obs": len(obs), "stations": sorted({o["sigclock"] for o in obs if o.get("sigclock")}),
+           "corr_age_s_max": (max(ages) if ages else None), "n_refusals": len(d.get("refusals", [])),
+           "refusals": [r.get("refused") for r in d.get("refusals", [])][:8]}
+    if d["ok"]:
+        msg.update(phase_ns=float(d["step_ns"]), phase_frac=str(d["step_ns"]), sd_ns=float(d["sd_ns"]), label=d["label"],
+                   owners=d["owners"], n_owners=len(d["owners"]), first_blind_n=d["first_blind_n"], would_open=bool(d["would_open"]))
+    else:
+        msg.update(phase_ns=None, sd_ns=None, would_open=False)
+    return msg, d
+
+
+def send(sock, obj):
+    sock.sendall((json.dumps(obj, allow_nan=False, default=str) + "\n").encode())
+
+
+def run_once(tails, corrs, owners, policy, group_s, sock, logf, now=None):
+    """Read every new mark, decide per set, send and log.  -> the messages sent (for the selftest)."""
+    new = []
+    for t in tails: new.extend(to_obs(m) for m in t.read_new())
+    out = []
+    for s in group_sets(new, group_s):
+        msg, d = decide_set(s, corrs, owners, policy)
+        out.append(msg)
+        if sock is not None:
+            try: send(sock, {"remote": msg})
+            except Exception as e: print(f"bbgld socket: {type(e).__name__}: {e}", flush=True)
+        if logf is not None:
+            logf.write(json.dumps({"msg": msg, "candidates": d.get("candidates"), "refusals": d.get("refusals")}, default=str) + "\n"); logf.flush()
+        state = f"phase {msg['phase_ns']:+.0f} ns sd {msg['sd_ns']:.0f} owners {msg['n_owners']}" if msg["ok"] else f"refused: {msg['why']}"
+        print(f"remote: set of {msg['n_obs']} ({', '.join(msg['stations'])}): {state}", flush=True)
+    return out
+
+
+def connect_bbgld(path):
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); s.connect(path)
+    send(s, {"hello": {"observer": "remote", "version": VERSION, "arms": []}})
+    return s
+
+
+def main():
+    ap = argparse.ArgumentParser(description="bbgad@remote -- remote-GNSS arm: SigNetCorrs + local marks -> bbgld")
+    ap.add_argument("--caster", default="gt:2113"); ap.add_argument("--mount", default="SIGNET")
+    ap.add_argument("--marks-log", action="append", default=[], help="a producing arm's MARK JSONL (repeatable)")
+    ap.add_argument("--owners", default="/etc/bbg/owners.json", help="JSON {sigclock: owner}")
+    ap.add_argument("--policy", default=None, help="JSON overrides for bbgld_coldstart.POLICY (min_owners, max_age_s, ...)")
+    ap.add_argument("--group-s", type=float, default=30.0, help="marks within this many seconds (PHC) form one capture set")
+    ap.add_argument("--poll-s", type=float, default=2.0)
+    ap.add_argument("--sock", default="/run/bbgld/bbgad.sock"); ap.add_argument("--log", default="/var/lib/bbgld/remote-decisions.jsonl")
+    ap.add_argument("--from-start", action="store_true", help="read the marks logs from their beginning (replay; never on a live clock)")
+    ap.add_argument("--selftest", action="store_true")
+    a = ap.parse_args()
+    if a.selftest:
+        _selftest(); return
+    owners = json.load(open(a.owners)) if os.path.exists(a.owners) else {}
+    if not owners: print(f"WARNING: no owners file at {a.owners}: every decision will fail min_owners", flush=True)
+    policy = json.load(open(a.policy)) if a.policy else None
+    threading.Thread(target=signet_reader, args=(a.caster, a.mount), daemon=True).start()
+    tails = [MarkTail(p, a.from_start) for p in a.marks_log]
+    logf = open(a.log, "a") if a.log else None
+    sock = None; last_health = 0.0; n_ok = n_ref = 0
+    print(f"bbgad@remote {VERSION}: /{a.mount} from {a.caster}; marks {a.marks_log}; owners {sorted(owners)}", flush=True)
+    while True:
+        if sock is None:
+            try: sock = connect_bbgld(a.sock)
+            except OSError as e:
+                print(f"bbgld socket {a.sock}: {e}; retry", flush=True); time.sleep(5); continue
+        msgs = run_once(tails, corrs_now(), owners, policy, a.group_s, sock, logf)
+        n_ok += sum(1 for m in msgs if m["ok"]); n_ref += sum(1 for m in msgs if not m["ok"])
+        if time.time() - last_health > 60:
+            c = corrs_now(); fresh = sum(1 for d in c.values() if d["age_s"] < CS.POLICY["max_age_s"])
+            try:
+                send(sock, {"health": {"key": "remote:feed", "ok": fresh > 0, "max_age_s": 180, "t": time.time(),
+                                       "summary": f"{fresh}/{len(c)} SigNetCorrs fresh; decisions ok {n_ok} refused {n_ref}"}})
+            except Exception as e:
+                print(f"bbgld socket: {e}; reconnecting", flush=True); sock = None
+            last_health = time.time()
+        time.sleep(a.poll_s)
+
+
+# ------------------------------------------------------------------ selftest
+def _selftest():
+    """A real in-process caster carrying bbgnd-shaped SIGCORR v2 frames, three MARK lines at a hidden PHC error through the
+    tail -> group -> decide -> message path to a fake bbgld socket: the phase recovers E to the RF12 mark's precision with two
+    owners; a stale correction refuses with its age; a label-only set refuses on owners; the tail never replays."""
+    import tempfile, types
+    from fractions import Fraction
+    import bbgnd_caster as C
+    spw = "s"; C.READER_PW[0] = "r"
+    ls = socket.socket(); ls.bind(("127.0.0.1", 0)); ls.listen(8); port = ls.getsockname()[1]
+    def acc():
+        while True:
+            c, ad = ls.accept(); threading.Thread(target=C.serve, args=(c, ad, spw), daemon=True).start()
+    threading.Thread(target=acc, daemon=True).start()
+    TF = Fraction(65536 * 10 ** 9, 44100); P12 = Fraction(2218 * 10 ** 6, 9); G12 = Fraction(100_300_0000, 9)
+    T = 1_480_000_000 * 10 ** 9 + 123_456_789; E = Fraction(-7_312_456_789_321, 1000); NOW = T + 60 * 10 ** 9
+    B = {"HD-A": 3 * 3600e9 + 17.25e9 + 123456.0, "HD-B": 15.9e9 + 7_500.0, "RF12": 15.438e9 + 1_234.0}
+    FREQ = {"HD-A": 100_100_000, "HD-B": 100_300_000, "RF12": 207_000_000}
+    owners = {"HD-A": "owner1", "HD-B": "owner2", "RF12": "owner3"}
+    def corr_frame(sc, period, phase, sd, age_s=60.0, flags=2):
+        return R.sigcorr2_encode(sc, FREQ[sc], 3 if period == TF else 4, NOW - int(age_s * 1e9), B[sc], 0.0, sd, 0.0, 0.0, 2,
+                                 flags, "FoB0", period, float(phase), 0, 0, NOW)
+    # the publisher: SOURCE /SIGNET, as bbgnd does; a version-1 heartbeat first, which the reader must skip
+    pub = socket.create_connection(("127.0.0.1", port)); pub.sendall(f"SOURCE {spw} /SIGNET\r\nSource-Agent: NTRIP t\r\n\r\n".encode())
+    assert pub.recv(64).startswith(b"ICY 200")
+    pub.sendall(R.hb_encode("bbgnd", NOW, "?", "deadbee", None, None, 0))
+    for sc, P, g, sd in (("HD-A", TF, 0, 50.0), ("HD-B", TF, 0, 50.0), ("RF12", P12, G12, 10.0)):
+        pub.sendall(corr_frame(sc, P, g, sd))
+    latest = {}; stop = threading.Event()
+    threading.Thread(target=signet_reader, args=(f"127.0.0.1:{port}", "SIGNET", stop, latest), daemon=True).start()
+    for _ in range(100):
+        with LOCK: n = len(latest)
+        if n == 3: break
+        time.sleep(0.05)
+    assert n == 3, f"reader kept {n} of 3 SigNetCorrs"
+    c0 = corrs_now(latest)
+    assert all(abs(c0[k]["age_s"] - 60.0) < 2.0 for k in c0) and c0["RF12"]["observable_code"] == 4, c0["RF12"]
+    # the marks log: one capture set at the hidden error E, written by two "arms"
+    def mark(sc, P, g, sd, label, t_off_ns=0):
+        n = int((T - g) / P) + 3; lab = g + n * P
+        m = int(lab + Fraction(B[sc]) + E + Fraction(sd * 0.3))
+        return R.mark_to_json({"producer": "TimeHat", "sigclock": sc, "observable": 3 if P == TF else 4, "freq_hz": FREQ[sc],
+                               "t_gps_ns": T + E.numerator // E.denominator + t_off_ns, "mark_gps_ns": m,
+                               "label_gps_ns": lab if label else None, "sd_ns": sd, "wms_verdict": "PASS", "wms_id": f"w-{sc}",
+                               "capture_id": f"c-{sc}", "chain": "airspy6", "systematic_sd_ns": {"band_delay": 2.0}}) + "\n"
+    with tempfile.TemporaryDirectory() as td:
+        mp = os.path.join(td, "marks.jsonl"); open(mp, "w").write(mark("HD-A", TF, 0, 200.0, True, -5 * 10 ** 9))   # pre-existing: never replayed
+        tail = MarkTail(mp)
+        assert tail.read_new() == [], "a tail starts at the END of the log"
+        # the fake bbgld
+        sp = os.path.join(td, "b.sock"); srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); srv.bind(sp); srv.listen(1)
+        got = []
+        def fake_bbgld():
+            c, _ = srv.accept(); f = c.makefile("r")
+            for line in f: got.append(json.loads(line))
+        threading.Thread(target=fake_bbgld, daemon=True).start()
+        sock = connect_bbgld(sp)
+        logp = os.path.join(td, "dec.jsonl"); logf = open(logp, "a")
+        with open(mp, "a") as f:
+            f.write(mark("HD-A", TF, 0, 200.0, True) + mark("HD-B", TF, 0, 200.0, False, 2 * 10 ** 9) + mark("RF12", P12, G12, 10.0, False, 4 * 10 ** 9))
+        msgs = run_once([tail], corrs_now(latest), owners, None, 30.0, sock, logf)
+        assert len(msgs) == 1 and msgs[0]["ok"], msgs
+        m = msgs[0]
+        assert abs(m["phase_ns"] - float(E)) < 60 and m["sd_ns"] < 25 and m["n_owners"] == 2 and m["label"] == "HD-A", m
+        assert m["would_open"] and Fraction(m["phase_frac"]) == Fraction(m["phase_frac"]) and m["corr_age_s_max"] < 70, m
+        assert "t_phc_ns" in m and m["t_phc_ns"] == T + E.numerator // E.denominator + 4 * 10 ** 9, m
+        # 2. a label and a checking mark from ONE owner: refused on owners, with the reason (the same two stations pass under
+        #    the real owners, so the refusal is the owners rule and nothing else)
+        with open(mp, "a") as f: f.write(mark("HD-A", TF, 0, 200.0, True, 600 * 10 ** 9) + mark("RF12", P12, G12, 10.0, False, 602 * 10 ** 9))
+        r2 = run_once([tail], corrs_now(latest), dict(owners, RF12="owner1"), None, 30.0, sock, logf)
+        assert len(r2) == 1 and not r2[0]["ok"] and "owners" in r2[0]["why"] and r2[0]["phase_ns"] is None, r2
+        # 3. stale corrections (the reader's receipt age pushes them past max_age_s): refused, the age in the refusals
+        with open(mp, "a") as f:
+            f.write(mark("HD-A", TF, 0, 200.0, True, 1200 * 10 ** 9) + mark("RF12", P12, G12, 10.0, False, 1204 * 10 ** 9))
+        old = corrs_now(latest, now_mono=time.monotonic() + 2000.0)
+        r3 = run_once([tail], old, owners, None, 30.0, sock, logf)
+        assert len(r3) == 1 and not r3[0]["ok"] and any("old" in str(x) for x in r3[0]["refusals"]) and r3[0]["corr_age_s_max"] > 2000, r3
+        # 4. two sets in one read are decided apart; a partial trailing line waits
+        with open(mp, "a") as f:
+            f.write(mark("HD-A", TF, 0, 200.0, True, 2400 * 10 ** 9) + mark("RF12", P12, G12, 10.0, False, 2402 * 10 ** 9)
+                    + mark("HD-A", TF, 0, 200.0, True, 3000 * 10 ** 9) + mark("RF12", P12, G12, 10.0, False, 3001 * 10 ** 9) + '{"partial')
+        r4 = run_once([tail], corrs_now(latest), owners, None, 30.0, sock, logf)
+        assert len(r4) == 2 and all(x["ok"] for x in r4), r4
+        assert run_once([tail], corrs_now(latest), owners, None, 30.0, sock, logf) == []        # the partial line is not a set
+        time.sleep(0.3); logf.close()
+        assert got[0] == {"hello": {"observer": "remote", "version": VERSION, "arms": []}} and len(got) == 6, (len(got), got[:1])
+        assert all("remote" in g for g in got[1:]) and got[1]["remote"]["ok"] and not got[2]["remote"]["ok"], got[1:3]
+        assert len(open(logp).read().splitlines()) == 5
+    stop.set()
+    print(f"bbgad_remote selftest OK -- /SIGNET v2 read through a real caster (a v1 heartbeat skipped), three MARK lines at a hidden "
+          f"error recovered to {m['phase_ns'] - float(E):+.1f} ns (sd {m['sd_ns']:.1f}, {m['n_owners']} owners), one owner refused on "
+          f"owners, stale corrections refused by receipt age, two sets decided apart, a partial line and pre-existing lines never read")
+
+
+if __name__ == "__main__":
+    main()
