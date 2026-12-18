@@ -26,8 +26,13 @@ Derived, assuming the i226's PEROUT edges step on the **3.2 ns** SYSTIM tick tha
 (207 MHz, adj 0, the Airspy Mini, one capture; archive `~/bbg-archive/timehat-band-delay-calretune6-20261218/`). The
 32 kHz comb's half-period is 4,882.8125 ticks, a 16-phase truncation sawtooth with f_m = 12 kHz at adj 0; at 207 MHz the
 −12 kHz sideband is the strongest family, the carrier 5.6 dB below it and −24 kHz 11.8 dB below, matching a simulated
-3.2 ns truncation to 0.2 dB; the 6.4 ns hypothesis's strongest family (+26 kHz) is absent, about 25 dB down. One tune,
-one capture: the 6.4 ns grid is excluded there, not everywhere.
+3.2 ns truncation to 0.2 dB; the 6.4 ns hypothesis's strongest family (+26 kHz) is absent, about 25 dB down. The same
+capture's second tune, **30.248 MHz**, agrees: the second and third strongest families are −12 kHz (−19.4 dB) and +12 kHz
+(−21.1 dB), the 3.2 ns prediction (−19.3/−21.0), while a 6.4 ns grid would put the ±26 kHz families at −12.4 and
+−15.8 dB and they are not among the three strongest (≥ 21 dB down, at least 8.6 dB short). **So 6.4 ns is excluded at two
+tunes, 30.248 and 207 MHz, on one card, one capture, adj 0.** Why 12-08 could not separate them (Caleb): at low frequency
+6.4 ns's second-order ±12 kHz nearly equals 3.2 ns's first-order ±12 kHz, and that page compared only ±12/±24 kHz;
+6.4 ns's first-order ±26 kHz was never looked for.
 Walking the constraint chain below on that tick:
 
 | # | constraint | on the i226 |
