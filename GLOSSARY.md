@@ -92,6 +92,15 @@ from σ_x (seconds) without the surrounding sentence. **Write `20.2σ`, `ADEV`, 
   particular SDR and its configuration (its sample-rate error, its tuning offset, a direct-sampling truncation), and they
   happen to be DETERMINED from the watermark in the same capture. So: "measured by watermark timestamping, with the
   receiver's sample-rate and tuning errors determined from the watermark in the same capture".
+- **wms (watermark solution)** — the software half of watermark timestamping, `src/bbg/wms.py` (Caleb, 2026-12-17; Bob asked
+  for the term 12-18): from one capture and its sidecar it proves the comb at each anchor tune (the **Q** segments), takes the
+  receiver's rate from the harmonic-fit slope, fine time from the comb edges, the cell from the PPS edge and the second from
+  the PHC reads logged with the capture, carries time across each excursion (the **X** segments, the station's tune) with a
+  bridge between the two anchors that it checks against the comb at the excursion tune, and runs four tests (transport counts,
+  count against PHC, PPS against comb, closure between anchors), refusing the capture if any fails. It measures and LOCATES the
+  Airspy's lost retune blocks from the PPS-against-comb test (12-18). Its record gives the arms `t_of` (PHC time of any recorded
+  sample), `band_delay` and `retune_correction`; "wms PASS" is the verdict an arm's mark inherits. Say "the watermark solution"
+  in prose; "wms" is the module and the record.
 - **Hardware timestamping** — OUR sense, always defined at first use: the SDR itself labels its samples, from a counter
   running on an external frequency reference and PPS, typically in an FPGA (the X310 here). The time reference enters
   through the receiver's CLOCK, not through its antenna port. ⚠ **The PTTI audience already owns this phrase for PTP:** a
