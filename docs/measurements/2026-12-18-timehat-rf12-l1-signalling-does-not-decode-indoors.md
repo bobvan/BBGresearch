@@ -49,3 +49,27 @@ is **not available** as a label; the bootstrap mark is.
 
 TimeHat: `/dev/shm/keep-rf12-20261218T2030/` (RAM; gone at reboot). Kept: `NOTES/atsc3-decode/timehat-20261218/`
 (`yield.jsonl`, `yield.err`, `segments.json`, the harness). No arrival or delay was computed; nothing here locates a site.
+
+## Addendum, 2026-12-18 20:55Z capture: after Bob moved the antenna, still 0 of 20, and about 1 dB worse at 207 MHz
+
+Bob moved TimeHat's whip to a window ledge, still indoors, a bit over 2 m from the host and the bench items (about 3 m
+before), between the 20:40Z and 20:45Z captures. The 20:55Z capture, the second after the move, was copied RAM to RAM
+and run through the same harness under the same blind rules (the segment table is bbgld's fixed schedule; the raw's
+byte count matched the 20:30Z capture's exactly, and 20 bootstraps at 207 MHz confirmed the segment).
+
+| quantity | 20:30Z, before the move | 20:55Z, after |
+|---|---|---|
+| bootstraps found | 20 | 20 |
+| bootstrap q, median | 363 | **190** |
+| CFO | +744 to +749 Hz | +727 to +737 Hz |
+| L1-Basic nv, median | 0.65 | **0.83** |
+| L1-Basic CRC pass | 0 of 20 | **0 of 20** |
+| arm's a3:rf12 mark sd (four captures around each) | 3.4 to 3.9 ns, q 356 to 557 | 4.4 to 5.4 ns, q 188 to 251 |
+
+So the move cost about 1 dB at 207 MHz, and the gap to a decode is now about 6 dB. The same move helped FM: TimeHat's
+HD station at 106.7 MHz read +7.5 and +8.8 dB on the two post-move captures against +3.2 to +4.0 dB before, with 7 frames
+and a label on both (frame scatter 125 to 136 ns against 280 to 560 ns before). One room spot, two bands, opposite signs,
+which is what an indoor placement does: the station levels moved, as Hardy predicted when the move was announced. The
+conclusion stands: at this receiver indoors the ATSC 3.0 time field needs either an antenna with gain toward the
+transmitter or the soft-combining decoder; the whip's room position is not the lever. Outputs:
+`NOTES/atsc3-decode/timehat-20261218/post-move-2055/`.
