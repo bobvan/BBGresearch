@@ -102,8 +102,12 @@ not move linearly between anchors. The per-tune constant at 207 moved from −13
 - **Selftest** (constructed, as the lead asked): a 40 ns half-sine clock wander inside a 3 s excursion, zero at both ends so
   no anchor sees it: the comb at X carries `t_of` to within 4 ns of truth where the straight count is off by 56 ns at
   mid-excursion; the mirror, no comb at X (amplitude 0): PASS, source `bridge`, why recorded, the carried 207 MHz calibration
-  applied as the band delay, `t_of` within 8 ns on the sim's smooth clock; a drop inside an anchor refuses by name. Full run
-  (duration in the branch's commit) OK.
+  applied as the band delay, `t_of` within 8 ns on the sim's smooth clock; a drop inside an anchor refuses by name. **And a gate
+  the selftest forced:** a 6-sample (1 µs) slip inside an excursion left the 4-MAD-clipped fit reading 8 ns on its surviving
+  blocks while the residual over ALL blocks was 264 ns (the clipped points carried the step), so that excursion would have taken
+  its own comb and the gap's closure would have run at the quarter-cell tolerance. The fit now reports the all-block residual
+  and the clipped count; over 50 ns with anything clipped, or more than 5 % clipped, the excursion rides the bridge, the
+  tolerance drops to 50 ns and the closure catches the slip. Full run OK, 14m03 (commit 757e505).
 
 ## 5. What this does NOT show
 
