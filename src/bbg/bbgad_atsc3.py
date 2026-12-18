@@ -40,6 +40,11 @@ for p in (HERE, os.path.join(ROOT, "tools")):
 import atsc3_boot as B
 from bbgad_hdradio import band_delay_of, verdict_code, frame_rate_true_ppb
 
+# VERSION bump rule (the lead, 2026-12-18, after Caleb's question): bump when the TIME an accepted mark receives or its LABEL
+# could change (fine time, integer, rate, band-delay method, label assembly); NOT for speed, acceptance, records or other
+# bookkeeping.  The string feeds core_version on the wire, and the desk restarts every track on a change (provenance_change
+# plus a two-observation warm-up), so a bookkeeping bump costs ten minutes of every producer's marks for nothing.  wms.VERSION
+# follows the same rule.  (share1/share2 tonight were bookkeeping bumps made before the rule; left as they are.)
 VERSION = "2026-12-18-a3share2"
 MARK_CONVENTION = "boot1"                 # the mark's convention (A-part start, parabolic peak); bump it when the convention moves
 CORE_VERSION = core_version_tag("a3", VERSION, _wms.VERSION, MARK_CONVENTION)

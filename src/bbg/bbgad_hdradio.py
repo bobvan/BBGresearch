@@ -48,6 +48,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 for p in (HERE, os.path.join(ROOT, "tools"), os.path.join(ROOT, "tools", "hdfold")):
     if p not in sys.path: sys.path.append(p)
+# VERSION bump rule (the lead, 2026-12-18, after Caleb's question): bump when the TIME an accepted mark receives or its LABEL
+# could change (fine time, integer, rate, band-delay method, label assembly); NOT for speed, acceptance, records or other
+# bookkeeping.  The string feeds core_version on the wire, and the desk restarts every track on a change (provenance_change
+# plus a two-observation warm-up), so a bookkeeping bump costs ten minutes of every producer's marks for nothing.  wms.VERSION
+# follows the same rule.  (share1/share2 tonight were bookkeeping bumps made before the rule; left as they are.)
 VERSION = "2026-12-18-share2"
 ARM_NAME = "hdradio"
 NRSC5 = os.environ.get("NRSC5", "/home/bob/src/nrsc5/build/src/nrsc5")
