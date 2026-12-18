@@ -4,9 +4,12 @@
 
 For every TV-band excursion (role X) of a capture that carries a PASSING watermark solution, correlate the channel against
 bootstrap symbol 0, fit one straight line (period and offset) through every bootstrap found, and emit ONE mark-only
-observation: the fitted A-part start of the FIRST bootstrap as a PHC time through wms.t_of (never a host clock), no label
-(the station's L1 is not decoded; bbgnd carries the grid: its period P, phase and epoch, and corrects each mark by B mod P),
-the station's frame-clock rate against the watermark from the fitted period, and the mark's random sd from the residual
+observation: the fitted A-part start of the FIRST bootstrap as a PHC time through wms.t_of (never a host clock), WITH the
+station's own LABEL for that mark when its L1 decodes (atsc3_label: the L1-Detail emission-time field of at least two frames,
+agreeing to the field's 1 ns grid, moved to frame 0 of the fit by whole periods; GPS = TAI - 19 s), so that the desk forms the
+whole station bias B = mark - label and publishes it (Bob, 2026-12-18: producers decode the station's timestamps and the bias
+flows through bbgnd; no one-off calibration).  Without a decodable L1 (TimeHat's indoor whip) the observation is mark-only and
+the record says why; bbgnd then carries B mod P only.  Also against the watermark from the fitted period, and the mark's random sd from the residual
 about the line.  Plausibility gate, recorded with every observation: at least MIN_MARKS bootstraps, the fitted period
 within PERIOD_TOL_PPM of P (RF12's 2218/9 ms; other configurations are refused until their period is tabled), residual sd
 under RESID_MAX_NS.  No fold: a producer on an indoor whip heard every RF12 bootstrap (244 of 244 at 11/8/5) and the line through them is the
@@ -38,6 +41,7 @@ ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 for p in (HERE, os.path.join(ROOT, "tools")):
     if p not in sys.path: sys.path.append(p)
 import atsc3_boot as B
+import atsc3_label as LB
 from bbgad_hdradio import band_delay_of, verdict_code, frame_rate_true_ppb
 
 # VERSION bump rule (the lead, 2026-12-18, after Caleb's question): bump when the TIME an accepted mark receives or its LABEL
@@ -45,7 +49,7 @@ from bbgad_hdradio import band_delay_of, verdict_code, frame_rate_true_ppb
 # bookkeeping.  The string feeds core_version on the wire, and the desk restarts every track on a change (provenance_change
 # plus a two-observation warm-up), so a bookkeeping bump costs ten minutes of every producer's marks for nothing.  wms.VERSION
 # follows the same rule.  (share1/share2 tonight were bookkeeping bumps made before the rule; left as they are.)
-VERSION = "2026-12-18-a3share2"
+VERSION = "2026-12-18-a3label1"            # a mark's LABEL can now be set: bump (rule: TIME or LABEL could change)
 MARK_CONVENTION = "boot1"                 # the mark's convention (A-part start, parabolic peak); bump it when the convention moves
 CORE_VERSION = core_version_tag("a3", VERSION, _wms.VERSION, MARK_CONVENTION)
 ARM_NAME = "atsc3"
@@ -179,8 +183,9 @@ def analyse_channel(x, fs, marks=None):
     return fit, gate
 
 
-def observation(seg, rec, fit, gate, producer, side):
+def observation(seg, rec, fit, gate, producer, side, label=None):
     import wms
+    lab_ns = None if label is None else label.get("label_gps_ns")
     fs = float(side["rate_hz"]); n_in = seg["start"] + bs_to_input(fit["a"], fs)
     whole, frac = wms.t_of(rec, n_in)
     xr = next((x for x in rec.get("x", []) if x.get("i") == seg.get("i")), None); bd = band_delay_of(xr)
@@ -196,7 +201,7 @@ def observation(seg, rec, fit, gate, producer, side):
                 "pre_injection": ("sidecar" if "pre_injection_sd_ns" in side else "placeholder-20ns")}
     dev = str(rec.get("device") or side.get("device") or "")
     o = {"producer": producer, "sigclock": sig, "observable": OBS_ATSC3_BOOT, "freq_hz": int(round(float(seg["fc_hz"]))),
-         "t_gps_ns": mark_phc_ns, "mark_gps_ns": mark_phc_ns, "label_gps_ns": None, "sd_ns": round(float(sd_ns), 1),
+         "t_gps_ns": mark_phc_ns, "mark_gps_ns": mark_phc_ns, "label_gps_ns": lab_ns, "sd_ns": round(float(sd_ns), 1),
          "wms_verdict": verdict_code(rec), "wms_id": rec.get("wms_id"), "capture_id": side.get("capture_id"),
          "chain": CHAIN_ID, "receiver_serial": dev.split("-", 1)[-1][:12], "band_delay_source": str(bd.get("source"))[:12],
          "band_delay_cal_id": str(bd.get("cal_id") or "")[:12], "retune_cal_id": str(((xr or {}).get("retune_correction") or {}).get("cal_id") or "")[:12],
@@ -208,7 +213,8 @@ def observation(seg, rec, fit, gate, producer, side):
              "fine_time_source": (wms.fine_time_source(rec, n_in) if hasattr(wms, "fine_time_source") else "count"),   # which path timed it (wms 12-18)
              "mark_phc_ns": mark_phc_ns, "time_scale": "phc (GPS scale only on a LOCKED producer)",
              "systematic_provenance": sys_prov, "mark_input_sample": n_in, "q_used": q.get("i"), "wm_r": r, "frame_rate_ppb": frame_rate_ppb,
-             "core_version": CORE_VERSION, "versions": {"arm": VERSION, "wms": _wms.VERSION, "convention": MARK_CONVENTION}}
+             "core_version": CORE_VERSION, "versions": {"arm": VERSION, "wms": _wms.VERSION, "convention": MARK_CONVENTION},
+             "label": label}                                              # the frames tried, which decoded, agreement, why (or None)
     return o, local
 
 
@@ -325,14 +331,16 @@ def process_capture(cap, producer, marks_log, send):
         ok, g = mem_gate(MEM_NEED_GB, f"before {float(seg['fc_hz']) / 1e6:.0f} MHz"); mem_log.append(g)
         if not ok:
             print(f"REFUSE {side.get('capture_id')}: memory floor ({g})", flush=True); refused_mem = True; break
-        fit, gate = analyse_channel(None, fs, marks=find_marks_stream(mm, a, b, fs))
+        marks = find_marks_stream(mm, a, b, fs); fit, gate = analyse_channel(None, fs, marks=marks)
         if not gate["accepted"]:
             print(f"  {float(seg['fc_hz']) / 1e6:.0f} MHz: refused {gate}", flush=True); continue
-        o, local = observation(seg, rec, fit, gate, producer, side)
+        # the LABEL: the station's L1-Detail time field for the fitted first bootstrap (None, with the reason, when it does not decode)
+        lab = LB.label_for_mark(lambda lo, hi: wms.iq(mm, a + lo, min(a + hi, b)), fs, fit, marks, tv_channel(float(seg["fc_hz"])))
+        o, local = observation(seg, rec, fit, gate, producer, side, label=lab)
         o["slewed"] = local["slewed"] = slewed
         local["wms_record"] = how                                        # sidecar | read | solved: which arm paid for the solve
         local["mem"] = list(mem_log)        # the gate's numbers at every check so far: a PASS carries the operating point it was taken at
-        send({"obs": {"arm": "atsc3", "sigclock": o["sigclock"], "mark_phc_ns": o["mark_gps_ns"], "label_gps_ns": None, "sd_ns": o["sd_ns"],
+        send({"obs": {"arm": "atsc3", "sigclock": o["sigclock"], "mark_phc_ns": o["mark_gps_ns"], "label_gps_ns": o["label_gps_ns"], "sd_ns": o["sd_ns"],
                       "frame_rate_ppb": o["frame_rate_ppb"], "n_marks": fit["n"], "capture_id": o["capture_id"]}})
         if marks_log:
             import rtcm1313
@@ -340,7 +348,8 @@ def process_capture(cap, producer, marks_log, send):
             with open(marks_log, "a") as fh: fh.write(rtcm1313.mark_to_json(o) + "\n")
             with open(marks_log + ".records.jsonl", "a") as fh: fh.write(json.dumps(local, default=str) + "\n")
         print(f"  {o['sigclock']}: {fit['n']} bootstraps, resid sd {fit['resid_sd_ns']:.1f} ns, period {gate['period_err_ppm']:+.2f} ppm, "
-              f"q {fit['q_median']:.0f}, mark sd {o['sd_ns']} ns, rate {o['frame_rate_ppb']:+.1f} ppb", flush=True)
+              f"q {fit['q_median']:.0f}, mark sd {o['sd_ns']} ns, rate {o['frame_rate_ppb']:+.1f} ppb, "
+              f"label {'yes' if o['label_gps_ns'] is not None else 'no'} ({lab['n_l1d']}/{lab['n_tried']} frames{'' if o['label_gps_ns'] is not None else ': ' + str(lab.get('why'))})", flush=True)
         out.append(o)
     if refused_mem: _record_refusal(marks_log, side, "memory", mem_log)
     return out
@@ -472,6 +481,8 @@ def _selftest(raw=None):
     assert any(json.loads(l).get("refused") == "slewed" for l in open(log + ".records.jsonl")), "no refusal record"
     assert all(o.get("slewed") is False for o in obs)
     assert len(obs) == 1 and obs[0]["sigclock"] == "a3:rf12" and obs[0]["observable"] == OBS_ATSC3_BOOT and obs[0]["label_gps_ns"] is None, obs
+    _lab0 = json.loads(open(log + ".records.jsonl").read().splitlines()[0])["label"]
+    assert _lab0["label_gps_ns"] is None and _lab0["n_l1b"] == 0 and "need 2" in _lab0["why"], _lab0      # bootstraps alone: mark-only, and the record says why
     o = obs[0]; o2 = rtcm1313.mark_from_json(rtcm1313.mark_to_json(o)); assert o2["mark_gps_ns"] == o["mark_gps_ns"] and o2["label_gps_ns"] is None
     assert S0 * 10 ** 9 <= o["mark_gps_ns"] <= (S0 + 6) * 10 ** 9
     # the true first-mark time through the fake t_of: samples occur at fs_true = fs / r, so nominal sample time t maps to t * r
@@ -480,7 +491,29 @@ def _selftest(raw=None):
     assert abs(o["frame_rate_ppb"] + 3500.0) < 5.0, o["frame_rate_ppb"]            # an on-frequency train against a receiver 3.5 ppm slow
     print(f"fake capture OK: {o['sigclock']} mark {o['mark_gps_ns'] - pred:+.1f} ns from truth through t_of, rate {o['frame_rate_ppb']:+.1f} ppb (expect -3500), "
           f"sd {o['sd_ns']} ns, MARK line exact", flush=True)
-    n_real = None
+    # (5) LABELLED frames: bootstraps followed by a first preamble symbol carrying L1-Basic and L1-Detail with the time field
+    #     tai0 + k P; through the whole arm the observation carries label_gps_ns == the field of the fitted first frame, in GPS
+    TAI0, NS0 = 1_800_000_000, 123_456_789
+    yl, trl = LB.synth_labelled_stream(fs, 1.2, 0.0512, TAI0, NS0, rng, snr_db=12.0, cfo_hz=750.0)
+    obsl = process_capture(fake_capture(yl, fs, 207e6, "lab"), "SelfTest", log, sent.append)
+    assert len(obsl) == 1 and obsl[0]["label_gps_ns"] == trl["label_gps_ns"], (obsl[0].get("label_gps_ns") if obsl else None, trl["label_gps_ns"])
+    _labl = json.loads(open(log + ".records.jsonl").read().splitlines()[-1])["label"]
+    assert _labl["n_l1d"] >= 2 and _labl["agree_ns"] is not None and _labl["agree_ns"] <= LB.AGREE_NS and _labl["time_info_flag"] == 3, _labl
+    assert sent[-1]["obs"]["label_gps_ns"] == trl["label_gps_ns"]                                   # the label reaches bbgld's socket too
+    o2l = rtcm1313.mark_from_json(rtcm1313.mark_to_json(obsl[0])); assert o2l["label_gps_ns"] == trl["label_gps_ns"]   # and the MARK line
+    print(f"labelled frames OK: {_labl['n_l1d']}/{_labl['n_tried']} frames decoded L1-Detail, agree {_labl['agree_ns']} ns, label == the field of the first frame (GPS = TAI - 19 s), MARK line and socket carry it", flush=True)
+    # FIRE the label gate: one frame's field moved by +1 ms (a field not stepping whole periods) -> frames disagree -> NO label,
+    # the mark still emitted; and time_info_flag 0 (no time field in L1-Detail) -> no label with that reason
+    yc, _ = LB.synth_labelled_stream(fs, 1.2, 0.0512, TAI0, NS0, rng, snr_db=12.0, cfo_hz=0.0, corrupt_frame=(1, 1_000_000))
+    obsc = process_capture(fake_capture(yc, fs, 207e6, "cor"), "SelfTest", log, sent.append)
+    _labc = json.loads(open(log + ".records.jsonl").read().splitlines()[-1])["label"]
+    assert len(obsc) == 1 and obsc[0]["label_gps_ns"] is None and "disagree" in _labc["why"], _labc
+    y0, _ = LB.synth_labelled_stream(fs, 1.2, 0.0512, TAI0, NS0, rng, snr_db=12.0, time_info_flag=0)
+    obs0 = process_capture(fake_capture(y0, fs, 207e6, "tif0"), "SelfTest", log, sent.append)
+    _lab0f = json.loads(open(log + ".records.jsonl").read().splitlines()[-1])["label"]
+    assert len(obs0) == 1 and obs0[0]["label_gps_ns"] is None and "no time field" in _lab0f["why"], _lab0f
+    print(f"label gate fired: a +1 ms field on one frame -> {_labc['why']}; time_info_flag 0 -> {_lab0f['why']}; marks still emitted", flush=True)
+    n_real = None; lab_real = None
     if raw and os.path.exists(raw):
         # (4) a real X310 capture (12.5 MS/s, 5 s) as a fake capture: marks, period, residual; no absolute comparison (that is locating)
         meta = json.load(open(os.path.splitext(raw)[0] + ".json")); fsr = float(meta["rate_hz"]); nr = int(min(meta["nsamp"], 5 * fsr))
@@ -490,12 +523,16 @@ def _selftest(raw=None):
         obsr = process_capture(fake_capture(xr, fsr, float(meta["fc_hz"]), "real"), "SelfTest", log, sent.append)
         assert len(obsr) == 1 and obsr[0]["sigclock"] == f"a3:rf{tv_channel(float(meta['fc_hz']))}", obsr
         n_real = (fitr["n"], fitr["resid_sd_ns"], gater["period_err_ppm"], fitr["q_median"])
-        print(f"real capture OK: {fitr['n']} bootstraps in 5 s, resid sd {fitr['resid_sd_ns']:.1f} ns, period {gater['period_err_ppm']:+.3f} ppm vs 2218/9 ms, q {fitr['q_median']:.0f}", flush=True)
+        lab_real = json.loads(open(log + ".records.jsonl").read().splitlines()[-1])["label"]
+        assert obsr[0]["label_gps_ns"] is not None and lab_real["n_l1d"] >= 2 and lab_real["time_info_flag"] in (1, 2, 3), lab_real   # the value itself is not printed
+        print(f"real capture OK: {fitr['n']} bootstraps in 5 s, resid sd {fitr['resid_sd_ns']:.1f} ns, period {gater['period_err_ppm']:+.3f} ppm vs 2218/9 ms, q {fitr['q_median']:.0f}; "
+              f"LABEL decoded from {lab_real['n_l1d']}/{lab_real['n_tried']} frames, agree {lab_real['agree_ns']} ns, time_info_flag {lab_real['time_info_flag']}", flush=True)
     for fn in os.listdir(wd): os.remove(os.path.join(wd, fn))
     os.rmdir(wd)
     print(f"bbgad_atsc3 selftest OK -- synthetic 6 MS/s train found whole ({fit['n']} marks, first mark {err_ns:+.1f} ns) and identically by the streamed search, gate fired on noise and on a "
           f"+200 ppm period, fake capture through the real t_of to {o['mark_gps_ns'] - pred:+.1f} ns with the rate sign checked, MARK line exact"
-          + (f", real X310 capture: {n_real[0]} bootstraps, resid sd {n_real[1]:.1f} ns, period {n_real[2]:+.3f} ppm" if n_real else ", no --raw given"), flush=True)
+          + f"; labelled frames carry the field as the label and the gate fired on a disagreeing field and on no field"
+          + (f", real X310 capture: {n_real[0]} bootstraps, resid sd {n_real[1]:.1f} ns, period {n_real[2]:+.3f} ppm, label from {lab_real['n_l1d']} frames" if n_real else ", no --raw given"), flush=True)
 
 
 if __name__ == "__main__":
