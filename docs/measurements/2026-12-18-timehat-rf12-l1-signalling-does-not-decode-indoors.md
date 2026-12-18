@@ -73,3 +73,25 @@ which is what an indoor placement does: the station levels moved, as Hardy predi
 conclusion stands: at this receiver indoors the ATSC 3.0 time field needs either an antenna with gain toward the
 transmitter or the soft-combining decoder; the whip's room position is not the lever. Outputs:
 `NOTES/atsc3-decode/timehat-20261218/post-move-2055/`.
+
+## Addendum, 21:15Z: MadHat's outdoor feed decodes RF12's L1 on every frame, about 4 dB above the threshold
+
+Bob asked whether TimeHat's Mini on an outdoor feed would get the time field. The nearest measurement without moving a
+cable: MadHat's Airspy R2 (10 MS/s) on the watermarked outdoor Wilkinson feed at FoB0, whose 21:15Z coldstart capture
+carries the same RF12 segment (207 MHz, 4.6 s after a 0.3 s settle). The segment was sliced from the raw by byte offset
+on MadHat and decoded on gt with the same harness.
+
+| quantity | MadHat R2, outdoor feed, 10 MS/s | TimeHat Mini, indoor whip, 6 MS/s (20:55Z) |
+|---|---|---|
+| bootstraps found | 19 | 20 |
+| bootstrap q, median | 1,263 | 190 |
+| L1-Basic nv, median | **0.32** | 0.83 |
+| L1-Basic CRC | **19 of 19** | 0 of 20 |
+| L1-Detail CRC | **19 of 19** | not reached |
+| time-field step between frames | 246,444,444 to 246,444,445 ns | not available |
+
+So at FoB0 an outdoor feed decodes the field on every frame, with the L1-Basic cells about 4 dB cleaner than they need
+to be (the X310 outdoors read 0.20; the threshold sits between TimeHat's 0.65 and MadHat's 0.32). Which antenna feeds that
+Wilkinson is Bob's to state; the DB8e is a UHF design and its 207 MHz response is unspecified, so if TimeHat's feed is
+to be the DB8e through the CM-3424 distribution amplifier, this row transfers only if that is the same antenna. The field
+values themselves stay in NOTES (an ATSC 3.0 arrival against the field is locating below a millisecond).
