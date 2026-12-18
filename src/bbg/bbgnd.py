@@ -570,8 +570,8 @@ def _selftest_marks():
     threading.Thread(target=acc, daemon=True).start()
     caster = f"127.0.0.1:{port}"
     cache = tempfile.mkdtemp(prefix="bbgnd-marks-selftest-")
-    TF = Fraction(65536 * 10 ** 9, 44100); P12 = Fraction(2218 * 10 ** 6, 9); G12 = Fraction(1006000000, 9)
-    cfg = {"HD-T": {"observable": 3, "freq_hz": 105_900_000, "period_ns": str(TF), "grid_phase_ns": "0", "ref": "MadHat",
+    TF = Fraction(65536 * 10 ** 9, 44100); P12 = Fraction(2218 * 10 ** 6, 9); G12 = Fraction(100_300_0000, 9)
+    cfg = {"HD-T": {"observable": 3, "freq_hz": 100_100_000, "period_ns": str(TF), "grid_phase_ns": "0", "ref": "MadHat",
                     "chains_ok": ["airspy6"]},
            "RF12-T": {"observable": 4, "freq_hz": 207_000_000, "period_ns": str(P12), "grid_phase_ns": str(G12),
                       "ref": "MadHat", "chains_ok": ["x310"]}}

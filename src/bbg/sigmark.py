@@ -173,7 +173,7 @@ def _selftest():
     assert abs(bad - float(E)) > 30, f"float form unexpectedly exact ({bad - float(E)})"
     lab2 = (alfn1 + 403) * TF_HD_NS
     mark2 = int(lab2 + _F(B_hd2) + E)
-    g12 = Fraction(1006000000, 9)                                          # RF12's grid phase, GPS scale (Survey [M])
+    g12 = Fraction(100_300_0000, 9)                                          # RF12's grid phase, GPS scale (Survey [M])
     lab3 = g12 + (int(GPS0 / P12) + 77) * P12
     mark3 = int(lab3 + _F(B_12) + E)
     marks = [("HD-2", mark2, B_hd2, TF_HD_NS, 0, 800.0), ("RF12", mark3, B_12, P12, float(g12), 15.0)]

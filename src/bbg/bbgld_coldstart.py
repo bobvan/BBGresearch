@@ -140,14 +140,14 @@ def _selftest():
     import random
     import rtcm1313 as R
     rnd = random.Random(1218)
-    TF = S.TF_HD_NS; P12 = Fraction(2218 * 10 ** 6, 9); G12 = Fraction(1006000000, 9)
+    TF = S.TF_HD_NS; P12 = Fraction(2218 * 10 ** 6, 9); G12 = Fraction(100_300_0000, 9)
     T = 1_480_000_000 * 10 ** 9 + 123_456_789                       # GPS time of the capture set
     E = Fraction(-7_312_456_789_321, 1000)                           # the clock's hidden error (the blind step's kind)
     NOW = T + 60 * 10 ** 9
     B = {"HD-A": 3 * 3600e9 + 17.25e9 + 123456.0, "HD-B": 15.9e9 + 7_500.0, "RF12": 15.438e9 + 1_234.0}
     owners = {"HD-A": "owner1", "HD-B": "owner2", "RF12": "owner3"}
 
-    FREQ = {"HD-A": 105_900_000, "HD-B": 99_500_000, "RF12": 207_000_000, "HD-A2": 105_900_000}
+    FREQ = {"HD-A": 100_100_000, "HD-B": 99_500_000, "RF12": 207_000_000, "HD-A2": 100_100_000}
     def corr(sc, period, phase, sd_theta, age_s=60.0, flags=2):
         f = R.sigcorr2_encode(sc, FREQ[sc], 3 if period == TF else 4, NOW - int(age_s * 1e9), B[sc], 0.0, sd_theta, 0.0, 0.0, 2,
                               flags, "FoB0", period, float(phase), 0, 0, NOW)

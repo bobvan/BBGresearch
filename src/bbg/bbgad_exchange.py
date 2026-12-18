@@ -241,7 +241,7 @@ def _selftest_marks_push():
     threading.Thread(target=acc, daemon=True).start()
     TF = Fraction(65536 * 10 ** 9, 44100)
     def line(i, **kw):
-        o = {"producer": "MadHat", "sigclock": "HD-105900", "observable": 3, "freq_hz": 105_900_000,
+        o = {"producer": "MadHat", "sigclock": "HD-TEST", "observable": 3, "freq_hz": 100_100_000,
              "t_gps_ns": 1_480_000_000 * 10 ** 9 + i, "mark_gps_ns": 1_480_000_017 * 10 ** 9 + i,
              "label_gps_ns": (995_910_647 + i) * TF, "sd_ns": 200.0, "wms_verdict": "PASS", "wms_id": f"w{i}",
              "capture_id": f"c{i}", "chain": "airspy6", "systematic_sd_ns": {"band_delay": 400.0}}

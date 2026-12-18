@@ -396,7 +396,7 @@ def _selftest():
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import rtcm1313 as R, sigmark as S
     rnd = random.Random(20261218)
-    TF = Fraction(65536 * 10 ** 9, 44100); P12 = Fraction(2218 * 10 ** 6, 9); G12 = Fraction(1006000000, 9)
+    TF = Fraction(65536 * 10 ** 9, 44100); P12 = Fraction(2218 * 10 ** 6, 9); G12 = Fraction(100_300_0000, 9)
     T0 = 1_480_000_000 * 10 ** 9; MIN5 = 300 * 10 ** 9
     PATH = {"MadHat": 0, "NewHat": 31_250}                     # receive-path term (ns), a site constant: never a real value
     NCAP = [0]
@@ -422,7 +422,7 @@ def _selftest():
 
     B_hd = 3 * 3600e9 + 17.25e9 + 123456.0
     # --- steady: two producers, reference first; confirmations advance the epoch; offset learned
-    st = SigClockMarks("HD-105900", 3, 105_900_000, TF, 0, "MadHat", {"airspy6", "rtl2p4"})
+    st = SigClockMarks("HD-TEST", 3, 100_100_000, TF, 0, "MadHat", {"airspy6", "rtl2p4"})
     for k in range(12):
         for p in ("MadHat", "NewHat"):
             e = st.observe(hd_obs(p, k, B_hd))

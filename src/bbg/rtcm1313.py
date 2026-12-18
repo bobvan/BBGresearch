@@ -219,6 +219,10 @@ def sigcorr2_decode(p):
 #   * sd_ns is the mark's RANDOM sd (edge scatter, or from the fold's N via the gain law); systematic terms go separately.
 #   * lock_frac is the HD lock bit's fraction over the capture; an HD observation without it is UNLOCKED at bbgnd.
 #   * site_const_version: None and 0 are one value on the wire, so versions start at 1 and bbgnd refuses 0 as unstated.
+#   * receiver_serial (12 B) is the serial AFTER the driver prefix ("2E9C7DD7" from "airspy-2E9C7DD7"), on both sides
+#     (Caleb's worker and Survey's arm send it so; bbgnd keys the provenance on the string as sent).
+#   * Selftest fixtures use FICTITIOUS station frequencies (HD-TEST at 100.1 MHz): a fixture naming a real frequency beside
+#     a producer host reads as "which site receives which emitter", a withheld class in this public repository.
 MARK_FMT = ">16s16sBIqqqIIfB24s24s8s12s12s12s12s16sHfffffff"
 VERDICTS = {0: None, 1: "PASS", 2: "FAIL:drop", 3: "FAIL:carry", 4: "FAIL:comb", 5: "FAIL:pps", 255: "FAIL:other"}
 _VERDICT_CODE = {v: k for k, v in VERDICTS.items()}
@@ -330,11 +334,11 @@ def _selftest():
     from fractions import Fraction
     TF = Fraction(65536 * 10 ** 9, 44100)                                        # HD's L1 frame, exactly, in ns
     B = 3 * 3600e9 + 17.25e9 + 123456.789                                         # hours + 15-19 s + an edge offset
-    f2 = sigcorr2_encode("HD-105900", 105_900_000, OBS_HD_FRAME, 1_480_000_000_000_000_000, B, 0.0, 800.0, 1e-3, 0.0, 2,
+    f2 = sigcorr2_encode("HD-TEST", 100_100_000, OBS_HD_FRAME, 1_480_000_000_000_000_000, B, 0.0, 800.0, 1e-3, 0.0, 2,
                          FLAG_REF_RELATIVE | FLAG_STEP_PENDING, "FoB0", TF, 0.0, 1, 1_479_999_000_000_000_000,
                          1_480_000_300_000_000_000)
     p2, _ = parse_frames(f2); s2 = sigcorr2_decode(p2[0])
-    assert s2["sigclock"] == "HD-105900" and s2["freq_hz"] == 105_900_000 and s2["observable"] == "HD frame"
+    assert s2["sigclock"] == "HD-TEST" and s2["freq_hz"] == 100_100_000 and s2["observable"] == "HD frame"
     assert s2["theta_ns"] == B and s2["period_ns"] == TF and s2["step_pending"] and not s2["unlocked"] and s2["steps"] == 1
     assert abs(s2["age_s"] - 300.0) < 1e-9 and s2["last_step_gps_ns"] == 1_479_999_000_000_000_000
     assert sigcorr_decode(p2[0]) is None and sigcorr2_decode(pc[0]) is None        # neither version's decoder takes the other
@@ -350,7 +354,7 @@ def _selftest():
             continue
         raise AssertionError(f"sigcorr2_encode accepted {bad}")
     # --- OBS v2, a MARK observation: exact label, verdict, ids, provenance key, systematic sds; refusals
-    om = {"producer": "MadHat", "sigclock": "HD-105900", "observable": OBS_HD_FRAME, "freq_hz": 105_900_000,
+    om = {"producer": "MadHat", "sigclock": "HD-TEST", "observable": OBS_HD_FRAME, "freq_hz": 100_100_000,
           "t_gps_ns": 1_480_000_000_123_456_789, "mark_gps_ns": 1_480_000_017_250_123_456,
           "label_gps_ns": 995_910_647 * TF, "sd_ns": 210.5, "wms_verdict": "PASS", "wms_id": "wms-20261218-0001",
           "capture_id": "cap-0001", "chain": "airspy6", "receiver_serial": "2E9C7DD7", "band_delay_source": "comb_at_X",
@@ -373,7 +377,7 @@ def _selftest():
     dm2 = mark_decode(parse_frames(mark_encode(om2))[0][0])
     assert dm2["wms_verdict"] is None and dm2["label_gps_ns"] is None and dm2["frame_rate_ppb"] is None
     assert dm2["lock_frac"] is None and dm2["systematic_sd_ns"] == {}
-    lab12 = Fraction(1006000000, 9) + 6_005_410_282 * P12
+    lab12 = Fraction(100_300_0000, 9) + 6_005_410_282 * P12
     assert mark_decode(parse_frames(mark_encode(dict(om, label_gps_ns=lab12)))[0][0])["label_gps_ns"] == lab12
     for bad in (dict(systematic_sd_ns={"band": 1.0}), dict(label_gps_ns=Fraction(1, 2 ** 33)),
                 dict(wms_id="w" * 25), dict(sigclock="S" * 17)):
