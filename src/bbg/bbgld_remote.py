@@ -476,6 +476,10 @@ class RemoteClock:
         except Exception as e:
             err = f"{type(e).__name__}: {e}"
             self.log(f"step sequence failed after release began ({err}); re-establishing the pins NOW")
+            if rel is not None:
+                # the STEPPER raised after ADJ_SETOFFSET may have run: the PHC moved by an unknown amount up to |ph| (Caleb).  Say so
+                # in the KF, so no later path meets a multi-second innovation against a sd of tens of ns
+                self.kf.reanchor(0.0, self.kf.x[1], max(abs(ph), 1.0), math.sqrt(max(self.kf.P[1][1], 100.0)))
         try:
             est = self.establish()                                                            # 5. establish, then re-prove (RULE 1)
         except Exception as e:
@@ -810,6 +814,12 @@ def _selftest():
     rc5 = RemoteClock(BBGKalman([Arm("remote", 15.0, bias=False)]), sim5, Sim._St(sim5), est5, rel_half, lambda dev: pins_ok, dict(POLICY), log, evs.append, now=T0)
     e = rc5.on_decision(decision(sim5, 15.0), T0)
     assert e["event"] == "step_failed" and c5["est"] == 1 and rc5.mode == "HOLDOVER" and not sim5.steps and rc5.step_blocked, (e, c5, rc5.mode)
+    sim7 = Sim(-2e9, 0.0, 0.0)
+    class BadSt:
+        def step(s, ns): sim7.phase += ns // 3; raise RuntimeError("step asked -2000.000 ms, PHC moved +667 ms: refusing")
+    rc7 = RemoteClock(BBGKalman([Arm("remote", 15.0, bias=False)]), sim7, BadSt(), establish, release, lambda dev: pins_ok, dict(POLICY), log, evs.append, now=T0)
+    e = rc7.on_decision(decision(sim7, 15.0), T0)
+    assert e["event"] == "step_failed" and rc7.mode == "HOLDOVER" and rc7.step_blocked and math.sqrt(rc7.kf.P[0][0]) >= 2e9 - 1, (e, math.sqrt(rc7.kf.P[0][0]))
     sim6 = Sim(-2e9, 0.0, 0.0)
     def est6(): raise PermissionError("open('/dev/ptp0'): EACCES")
     rc6 = RemoteClock(BBGKalman([Arm("remote", 15.0, bias=False)]), sim6, Sim._St(sim6), est6, release, lambda dev: pins_ok, dict(POLICY), log, evs.append, now=T0)
@@ -817,7 +827,7 @@ def _selftest():
     assert e["event"] == "step_failed" and rc6.mode == "ENDED" and "undefined" in rc6.reason and len(sim6.steps) == 1, (e, rc6.mode, rc6.reason)
     print("  5. preflight refuses, NOTHING released: both EXTTS channels busy; TimeHat's table with the default pins (SDP1 reads EXTTS: "
           "'not ours'); with comb_pin 3 the release borrows ch1 for SDP0. A release failing after the first pin -> establish() once, "
-          "HOLDOVER, step blocked; establish failing after the step -> ENDED 'pins undefined'")
+          "HOLDOVER, step blocked; a stepper that raises after moving leaves the KF's phase sd = |ph|; establish failing after the step -> ENDED 'pins undefined'")
     # --- 6. the row and the blind stepper on a fake clock pair
     r = rc.would_open_row(sim.t); assert row_csv(r).count(",") == len(ROW_COLS) - 1 and set(r["checks"]) == {"mode", "bias", "obs_age", "corr_age", "qual", "kill_n"}
     assert all(("chk_" + k) in ROW_COLS for k in r["checks"])
