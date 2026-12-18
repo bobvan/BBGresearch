@@ -174,19 +174,23 @@ The R2 rows are the lead's readings of the sidecars; the TimeHat 14:55Z sidecar 
 | 15:04Z (150442) | R2 | FAIL: 131,072 reported dropped in 2 transfers | 8,251 / 8,213 / 9,866 / 137,582 | one block per retune plus floor; the fourth carries the two whole-transfer drops plus 6,510 (0.79 block, not a quantum). bbgld had restarted 40 s before and the NANO1 worker was in a reopen loop: the restart window, not separated |
 | 15:10Z (151000) | R2 | PASS, 0 dropped | 8,237 / 8,172 / 8,165 / 12,563 | one block per retune with the host quiet: **the R2 under bbgld loses a block on every `set_freq`**, as §1; the last retune's floor moved 4,371, the largest yet (5 s segments, the lowest-decile floor sees more of the USB schedule) |
 | 15:25Z (f8226b87) | Mini | PASS | 11,713 / −227 / 624 / 91 | one block plus the same 3.5 k floor shift at the first retune; refused on **test 4 closure 62.1 ns** (below) |
-| 15:35Z (36da1c6b) | Mini | PASS | (not read) | refused on **test 4 closure 75.8 ns**, the HD arm alone |
+| 15:35Z (36da1c6b) | Mini | PASS | 136 / 285 / 31 / 8,290 | one block at the LAST retune only (X-rf12→Q3), no floor shift at the first; refused on **test 4 closure 75.8 ns**, the HD arm alone |
 
 **The 3,519-sample floor shift at Q→X-fm recurs on the Mini** (14:55Z, 15:25Z): same retune, same size to 2 samples, with
-no loss on one and a loss on the other. A floor shift that repeats to 2 samples is not jitter; it is the delivery latency
-settling to a different level after the first retune of the sequence (the stream starts at Q 30.048 MHz). Not explained.
+no loss on one and a loss on the other; absent at 15:35Z (136). A floor shift that repeats to 2 samples is not jitter; it
+is the delivery latency settling to a different level after the first retune of the sequence (the stream starts at Q
+30.048 MHz), on some cycles. Not explained. The block losses on the Mini land at different retunes on different cycles
+(the first at 15:25Z, the last at 15:35Z, three of six in the morning's runs), as §2b found.
 
 **Three defects in the solution that the bench captures could not show, found by these cycles [M]:**
 
 1. *A gate with no path for the no-loss step* (14:55Z): fixed in b71f762, §4.
 2. *Memory.* `wms.solve` materialised each segment as complex128 (16 bytes a sample, 28 at peak through the conversion):
-   X-fm at 10 MS/s is 2.1 GB, and two arms solve the same capture at once. MadHat (8 GB) stopped answering at 15:12Z, two
-   minutes after its two arms began on the first 1.3 GB capture (bbgad_atsc3 at 4.7 GB RSS, 1.4 GB in /dev/shm; the lead's
-   reading, kernel log unread); TimeHat's kernel killed bbgad_hdradio at 15:30:58Z (anon-rss 2.80 GB, the other arm at 2.1 GB).
+   X-fm at 10 MS/s is 2.1 GB, and two arms solve the same capture at once. MadHat (8 GB): two minutes after its two arms
+   began on the first 1.3 GB capture, the kernel's oom-killer took bbgad_hdradio at 15:11:16Z (anon-rss 2.86 GB; bbgad_atsc3
+   had read 4.7 GB RSS with 1.4 GB in /dev/shm), bbgld's last health line was 15:15:51Z, the journal ends 15:16:07Z, and the
+   BCM2835 hardware watchdog reset the host at 15:21:49Z (5 min timeout; nobody rebooted it), LOCKED again 15:24:25Z (the
+   lead, from the kernel log). TimeHat's kernel killed bbgad_hdradio at 15:30:58Z (anon-rss 2.80 GB, the other arm at 2.1 GB).
    Fix: every analysis streams blocks from the capture file through a `pread` source (proof slices, a 2^21-sample rate FFT,
    one fold window, one 120,000-sample fine-time block, chunked PPS power, 64-sample edge windows). MEASURED on one simulated
    10 MS/s capture (Q 2 s / X 13 s / Q 2 s, 680 MB): peak RSS 367 MB streamed against 5,814 MB for the old code on the same
