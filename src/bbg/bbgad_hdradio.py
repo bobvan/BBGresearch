@@ -342,6 +342,9 @@ def run(sock_path, producer, marks_log, item_prefix="hd"):
                     print(f"EXPIRED {cap.get('iq')}", flush=True)
                 except Exception as e:
                     print(f"fault on {cap.get('iq')}: {type(e).__name__}: {e}", flush=True)
+            # a clean EOF (bbgld closed the socket: a restart, or it refused our hello) must back off like a fault does,
+            # or this loop reconnects at once and spins: 29,755 reconnects in six minutes on TimeHat, 12-19 (the lead)
+            print(f"bbgld closed the connection; retry in 5 s", flush=True); time.sleep(5)
         except Exception as e:
             print(f"bbgld connection fault: {type(e).__name__}: {e}; retry in 5 s", flush=True); time.sleep(5)
 
