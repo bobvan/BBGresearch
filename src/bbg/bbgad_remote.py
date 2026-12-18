@@ -129,12 +129,16 @@ def group_sets(obs, group_s):
 # ------------------------------------------------------------------ the decision and its message
 def decide_set(obs, corrs, owners, policy=None):
     d = CS.decide(corrs, [dict(o) for o in obs], owners, policy)
-    ages = [corrs[n]["age_s"] for n in {o["sigclock"] for o in obs if o.get("sigclock") in corrs}]
+    used = {o["sigclock"] for o in obs if o.get("sigclock") in corrs}
+    ages = [corrs[n]["age_s"] for n in used]
+    # the corrections' own published sd (a BIAS common to every decision until the correction changes; bbgld's gate adds it to
+    # the KF's sd rather than letting repeated decisions average it away, Hardy 2026-12-18)
+    sds = [float(corrs[n].get("sd_theta_ns") or 0.0) for n in used]
     t_phc = max(o["t_phc_ns"] for o in obs)
     msg = {"t": time.time(), "t_phc_ns": t_phc, "ok": bool(d["ok"]), "why": d.get("why"),
            "n_obs": len(obs), "stations": sorted({o["sigclock"] for o in obs if o.get("sigclock")}),
-           "corr_age_s_max": (max(ages) if ages else None), "n_refusals": len(d.get("refusals", [])),
-           "refusals": [r.get("refused") for r in d.get("refusals", [])][:8]}
+           "corr_age_s_max": (max(ages) if ages else None), "corr_sd_ns_max": (max(sds) if sds else None),
+           "n_refusals": len(d.get("refusals", [])), "refusals": [r.get("refused") for r in d.get("refusals", [])][:8]}
     if d["ok"]:
         msg.update(phase_ns=float(d["step_ns"]), phase_frac=str(d["step_ns"]), sd_ns=float(d["sd_ns"]), label=d["label"],
                    owners=d["owners"], n_owners=len(d["owners"]), first_blind_n=d["first_blind_n"], would_open=bool(d["would_open"]))
@@ -279,6 +283,7 @@ def _selftest():
         m = msgs[0]
         assert abs(m["phase_ns"] - float(E)) < 60 and m["sd_ns"] < 25 and m["n_owners"] == 2 and m["label"] == "HD-A", m
         assert m["would_open"] and Fraction(m["phase_frac"]) == Fraction(m["phase_frac"]) and m["corr_age_s_max"] < 70, m
+        assert m["corr_sd_ns_max"] == 50.0, m          # HD-A/HD-B published at 50 ns, RF12 at 10: the max is what bbgld's gate adds
         assert "t_phc_ns" in m and m["t_phc_ns"] == T + E.numerator // E.denominator + 4 * 10 ** 9, m
         # 2. a label and a checking mark from ONE owner: refused on owners, with the reason (the same two stations pass under
         #    the real owners, so the refusal is the owners rule and nothing else)

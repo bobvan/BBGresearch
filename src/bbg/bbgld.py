@@ -3092,7 +3092,8 @@ def remote_setup(ex, steering, phc_dev, log_dir, fake=False):
     enders = None
     if not fake:
         cfg = dict(RM.POLICY["remote_enders"], **(pol.get("remote_enders") or {}))
-        probes, fatal = RM.host_probes(cfg, pins["dev"]); enders = RM.RunEnders(probes, fatal, every_s=float(cfg.get("every_s", 10.0)))
+        probes, fatal = RM.host_probes(cfg, pins["dev"], run_start=time.time())
+        enders = RM.RunEnders(probes, fatal, every_s=float(cfg.get("every_s", 10.0)), warn=log)
     if log_dir:
         try:
             os.makedirs(log_dir, exist_ok=True)
@@ -5554,12 +5555,14 @@ def _selftest_remote():
             now = time.time(); ex.step(now, None, None, []); assert ex.mode == "STARTING"
             remote_ingest({"ok": False, "why": "no decoded label", "phase_ns": None}, "remote")
             assert rc.n_refused == 1 and not steps
-            remote_ingest({"ok": True, "phase_ns": -7_312_456_789.0, "sd_ns": 14.0, "n_owners": 2, "label": "HD-A", "corr_age_s_max": 60.0}, "remote")
+            remote_ingest({"ok": True, "phase_ns": -7_312_456_789.0, "sd_ns": 14.0, "n_owners": 2, "label": "HD-A", "corr_age_s_max": 60.0,
+                           "corr_sd_ns_max": 12.0}, "remote")
             assert len(steps) == 1 and abs(steps[0] - 7_312_456_789) < 2 and rc.mode == "REMOTE"
             ex.step(now + 1, None, None, []); assert ex.mode == "REMOTE" and ex.may_steer() and STATE["mode"]["name"] in ("REMOTE", "STARTING")
             tick_once(LAST, now=now + 1, ex=ex, steering=None, dt=1.0)
             assert STATE["loop"]["state"] == "remote" and STATE["remote"]["mode"] == "REMOTE" and STATE["remote"]["class"] == "remote GNSS"
-            remote_ingest({"ok": True, "phase_ns": 12.0, "sd_ns": 14.0, "n_owners": 2, "label": "HD-A", "corr_age_s_max": 61.0}, "remote")
+            remote_ingest({"ok": True, "phase_ns": 12.0, "sd_ns": 14.0, "n_owners": 2, "label": "HD-A", "corr_age_s_max": 61.0,
+                           "corr_sd_ns_max": 12.0}, "remote")
             assert len(steps) == 1 and st.phc.f != 1000.0 and LAST["remote"] is not None
             rc.enders = RM.RunEnders({"dmesg": lambda: "igc eth1: Reset adapter"}, {"dmesg": r"Reset adapter"}, every_s=0.0)
             tick_once(LAST, now=now + 2, ex=ex, steering=None, dt=1.0); ex.step(now + 2, None, None, [])

@@ -10,9 +10,11 @@ MODES (mirrored into bbgld's Executive, so policy steer_in / lease_modes / surve
   REMOTE    -- steering from remote GNSS through bbgnd's corrections (DECIDED Bob 2026-12-18: not LOCKED, which keeps its
                GLOSSARY meaning).  The class reported beside it is "remote GNSS".
   HOLDOVER  -- no accepted decision for remote_stale_s: frequency held (frequency-only steering holds by doing nothing).
-  ENDED     -- a run-ender fired (dmesg link lost / Tx Unit Hang / Reset adapter, lspci Mem-/BusMaster-, carrier change,
-               pin state moved, the Airspy left USB, get_throttled): frequency held, nothing steered again, the reason
-               logged.  bbgld detects and stops; it never repairs mid-run; recovery is a new cold start.
+  ENDED     -- a run-ender fired (dmesg link lost / Tx Unit Hang / Reset adapter stamped AFTER this run's start, lspci
+               Mem-/BusMaster-, the PCI config vendor ID reading 0xffff, the PHC's clock_name changed or gone, carrier
+               change, pin state moved, the Airspy left USB, get_throttled), or was already present when the run started:
+               frequency held, nothing steered again, the reason logged.  bbgld detects and stops; it never repairs
+               mid-run; recovery is a new cold start.
 
 THE ONE STEP.  The first accepted decision whose |phase| exceeds step_above_ns is stepped out, ONCE per process:
   1. PREFLIGHT from sysfs (no ioctl): an EXTTS channel the release helper may borrow for each PEROUT pin, by the same
@@ -37,11 +39,14 @@ input).  The write is f_new = f_applied + (rate + phase/tau)/g, the commanded ch
 removes the phase over about remote_tau_s while cancelling the measured drift: a deadbeat on the KF, not a PI, because
 the sample interval is irregular and long.  Within remote_slew_fast_above_ns the cap is the gentle one.
 
-THE WOULD-OPEN LOG (Hardy, for HAT item 10): one row per second -- mode and class, the KF's |phase| + k sd against the
-gate, the age of the observation that justifies it and the oldest correction's age (each against its own limit: no
-1 Hz witness here), the qualification counter, and a SIMULATED gate: enable takes effect at the next SDP0 falling edge
-(the next whole second), disable at once, a 2 s timeout, KILL_N asserted through any step or re-arm.  A closure caused
-by bbgld's own lateness (no row for > 2 s) is logged apart from a failed check.
+THE WOULD-OPEN LOG (Hardy, for HAT item 10): one row per second -- mode and class, the bias term |phase| + k·hypot(KF sd,
+the corrections' own published sd) against the gate (the correction's sd is a bias and must not average down, Hardy), the
+age of the observation that justifies it and the oldest correction's age (each against its own limit: no 1 Hz witness
+here), the qualification counter, the six checks as columns, and a SIMULATED gate: enable takes effect at the next
+flip-flop clock (SDP0's FALLING edge, at remote_gate_clk_phase_s in the second: 0.5 for an i210 PPS rising on the second,
+0.0 for TimeHat's i226 rising at +500 ms), disable at once, a retriggerable 2 s one-shot, KILL_N asserted through any
+step or re-arm.  A closure caused by bbgld's own lateness (no row for > 2 s) is logged apart from a failed check, with
+gate_closed_at = last row + timeout, when the hardware would have closed, not when software noticed.
 
 Pure where it can be: the clock, the pins, the probes and the logger are injected, so the selftest drives the whole
 path on a simulated PHC.  Nothing here touches hardware except through the injected callables.
@@ -62,8 +67,12 @@ POLICY = {
     "remote_gentle_ppb": 2000.0,        # the cap inside remote_slew_fast_above_ns
     "remote_slew_fast_above_ns": 10000.0,
     "remote_qual_n": 3,                 # consecutive accepted decisions inside the gate before the simulated gate may open
-    "remote_gate_ns": 100.0,            # HAT item 10's default bound; remote GNSS is opt-in with its own bound
-    "remote_gate_k": 3.0,
+    "remote_gate_ns": 100.0,            # HAT item 10's default bound (Bob, 10-20, for LOCKED; the no-GNSS class is not looser, Hardy)
+    "remote_gate_k": 3.0,               # the bias term is |phase| + k * hypot(KF sd, the corrections' own published sd): a confident
+                                        # filter fed by an uncertain bias must not open the gate (Hardy, 12-18)
+    "remote_gate_clk_phase_s": 0.5,     # where in the second the gate's flip-flop clocks: SDP0's FALLING edge.  i210 PPS rising on the
+                                        # second -> 0.5; TimeHat's i226 rising at +500 ms -> 0.0.  Set from the per-card edge fact; logged
+    "remote_gate_timeout_s": 2.0,       # retriggerable one-shot: the gate closes this long after the LAST toggle
     "remote_obs_max_age_s": 900.0,      # the justifying observation's age limit (the no-GNSS freshness bound)
     "remote_corr_max_age_s": 900.0,     # the oldest correction's age limit
     "remote_sd_floor_ns": 15.0,         # a decision's sd is floored here (RF12's epoch-to-epoch scatter)
@@ -157,38 +166,75 @@ class BlindStepper:
 
 
 # ------------------------------------------------------------------ run-enders
+CHANGE_ENDS = ("carrier_changes", "pins", "usb", "pci", "pci_vendor", "clock_name")
+
+
 class RunEnders:
-    """Each probe returns a STATE string (or raises); a probe whose state CHANGES from its baseline, or matches a fatal
-    pattern, ends the run.  probes: {name: callable()}; fatal: {name: regex matched against the state}.  Polled every
-    every_s; each poll is logged with its numbers by the caller."""
-    def __init__(self, probes, fatal=None, every_s=10.0):
+    """Each probe returns a STATE string (or raises); a probe whose state CHANGES from its baseline (CHANGE_ENDS), or matches a
+    fatal pattern, ends the run.  probes: {name: callable()}; fatal: {name: regex matched against the state}.  Polled every
+    every_s, and ONCE AT START by the owner (a fatal already present refuses the run).  A probe that raises is a WARNING
+    (logged through `warn`), never silently a non-fatal state: a permissions problem would otherwise disarm an ender."""
+    def __init__(self, probes, fatal=None, every_s=10.0, warn=None):
         self.probes, self.fatal, self.every_s = dict(probes), dict(fatal or {}), every_s
         self.baseline, self.last_poll, self.last = {}, None, {}
+        self.warn = warn or (lambda s: None); self.warned = set()
 
-    def poll(self, now):
+    def poll(self, now, force=False):
         """-> (reason or None, states)."""
-        if self.last_poll is not None and now - self.last_poll < self.every_s: return None, self.last
+        if not force and self.last_poll is not None and now - self.last_poll < self.every_s: return None, self.last
         self.last_poll = now; states = {}
         for name, fn in self.probes.items():
             try: states[name] = str(fn())
-            except Exception as e: states[name] = f"probe error: {type(e).__name__}: {e}"
+            except Exception as e:
+                states[name] = f"probe error: {type(e).__name__}: {e}"
+                if name not in self.warned:
+                    self.warned.add(name); self.warn(f"run-ender probe {name} FAILED ({states[name]}): this ender is DISARMED until it reads")
         self.last = states
         for name, st in states.items():
             pat = self.fatal.get(name)
             if pat and re.search(pat, st): return f"{name}: {st[:160]}", states
+            if st.startswith("probe error"): continue
             if name not in self.baseline: self.baseline[name] = st
-            elif st != self.baseline[name] and name in ("carrier_changes", "pins", "usb", "pci"):
+            elif st != self.baseline[name] and name in CHANGE_ENDS:
                 return f"{name} changed: {self.baseline[name][:80]!r} -> {st[:80]!r}", states
         return None, states
 
 
-def host_probes(cfg, dev):
-    """The real probes for a Pi host (each is a thin read; errors become probe-error states, never exceptions)."""
+_ISO = re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:[.,](\d+))?([+-]\d{2}:?\d{2}|Z)?")
+
+
+def dmesg_line_time(line):
+    """The epoch time of a `dmesg --time-format iso` line, or None."""
+    import datetime
+    m = _ISO.match(line)
+    if not m: return None
+    s = m.group(1) + ("." + m.group(2)[:6] if m.group(2) else "")
+    tz = m.group(3) or "+00:00"
+    if tz == "Z": tz = "+00:00"
+    if ":" not in tz: tz = tz[:3] + ":" + tz[3:]
+    try: return datetime.datetime.fromisoformat(s + tz).timestamp()
+    except ValueError: return None
+
+
+def dmesg_recent(lines, run_start, pattern=r"link lost|Tx Unit Hang|Reset adapter"):
+    """The last matching line stamped AT OR AFTER run_start, else 'clean'.  A stale 'link lost' from before this run (the ring
+    keeps it) must not end a fresh run (Hardy); an unstamped matching line is reported, since its age is unknown."""
+    hits = []
+    for l in lines:
+        if not re.search(pattern, l, re.I): continue
+        t = dmesg_line_time(l)
+        if t is None or t >= run_start: hits.append(l)
+    return hits[-1] if hits else "clean"
+
+
+def host_probes(cfg, dev, run_start):
+    """The real probes for a Pi host (thin reads; an exception is reported by RunEnders as a probe error and warned once).
+    run_start: epoch time this run began; dmesg lines before it do not count."""
     iface = cfg.get("iface", "eth1")
     def dmesg():
         p = subprocess.run(["dmesg", "--time-format", "iso"], capture_output=True, text=True, timeout=5)
-        lines = [l for l in p.stdout.splitlines()[-400:] if re.search(r"link lost|Tx Unit Hang|Reset adapter", l, re.I)]
-        return lines[-1] if lines else "clean"
+        if p.returncode != 0: raise RuntimeError(f"dmesg rc {p.returncode}: {p.stderr.strip()[:80]}")
+        return dmesg_recent(p.stdout.splitlines()[-2000:], run_start)
     def carrier(): return open(f"/sys/class/net/{iface}/carrier_changes").read().strip()
     def pins():
         t, _ = read_pins_sysfs(dev); return " ".join(f"{p}:{f}/{c}" for p, (f, c) in sorted(t.items()))
@@ -197,6 +243,15 @@ def host_probes(cfg, dev):
         p = subprocess.run(["lspci", "-vv", "-s", cfg["pci"]], capture_output=True, text=True, timeout=5)
         m = re.search(r"Control:.*?(Mem[+-]).*?(BusMaster[+-])", p.stdout, re.S)
         return f"{m.group(1)} {m.group(2)}" if m else "no Control line"
+    def pci_vendor():
+        # the strongest no-root read for a dead link (Hardy): the config space's vendor ID reads 0xffff
+        if not cfg.get("pci"): return "n/a"
+        addr = cfg["pci"] if cfg["pci"].count(":") == 2 else "0000:" + cfg["pci"]
+        with open(f"/sys/bus/pci/devices/{addr}/config", "rb") as f: b = f.read(2)
+        return f"vendor 0x{int.from_bytes(b, 'little'):04x}"
+    def clock_name():
+        name = os.path.basename(os.path.realpath(dev)) if dev.startswith("/dev/") else dev
+        return open(f"/sys/class/ptp/{name}/clock_name").read().strip()      # the PHC can vanish while the netdev stays
     def usb():
         if not cfg.get("usb_serial"): return "n/a"
         for s in glob.glob("/sys/bus/usb/devices/*/serial"):
@@ -207,8 +262,10 @@ def host_probes(cfg, dev):
     def throttled():
         p = subprocess.run(["vcgencmd", "get_throttled"], capture_output=True, text=True, timeout=5)
         return p.stdout.strip() or "n/a"
-    return ({"dmesg": dmesg, "carrier_changes": carrier, "pins": pins, "pci": pci, "usb": usb, "throttled": throttled},
-            {"dmesg": r"link lost|Tx Unit Hang|Reset adapter", "pci": r"Mem-|BusMaster-", "usb": r"ABSENT", "throttled": r"0x[0-9a-f]*[1-9a-f]"})
+    return ({"dmesg": dmesg, "carrier_changes": carrier, "pins": pins, "pci": pci, "pci_vendor": pci_vendor, "clock_name": clock_name,
+             "usb": usb, "throttled": throttled},
+            {"dmesg": r"link lost|Tx Unit Hang|Reset adapter", "pci": r"Mem-|BusMaster-", "pci_vendor": r"0xffff", "usb": r"ABSENT",
+             "throttled": r"0x[0-9a-f]*[1-9a-f]"})
 
 
 # ------------------------------------------------------------------ the executive
@@ -224,11 +281,18 @@ class RemoteClock:
         self.mode, self.since, self.reason = "STARTING", now, "no GNSS: waiting for the first accepted remote decision"
         self.f_applied = None                       # the adjfine in force (ppb); read once from the PHC on first use
         self.steps, self.step_rec, self.qual, self.kill_n = 0, None, 0, True
-        self.last_ok_t, self.last_obs_t, self.last_corr_age = None, None, None
+        self.last_ok_t, self.last_obs_t, self.last_corr_age, self.last_corr_sd = None, None, None, None
         self.n_ok = self.n_refused = 0
         self.last_decision = None
         self.enders = enders
-        self.gate = {"open": False, "pending_since": None, "closures": 0, "late_closures": 0, "last_row_t": None}
+        self.gate = {"open": False, "pending_since": None, "closures": 0, "late_closures": 0, "last_row_t": None, "closed_at": None}
+        self.log(f"would-open gate model: {self._p('remote_gate_ns'):.0f} ns at k = {self._p('remote_gate_k'):.1f} (bias includes the "
+                 f"corrections' sd), clocks at +{self._p('remote_gate_clk_phase_s'):.1f} s in the second, timeout {self._p('remote_gate_timeout_s'):.1f} s")
+        if self.enders is not None:
+            why, states = self.enders.poll(now, force=True)                     # a fatal already present refuses the run (Hardy)
+            if why:
+                self._go("ENDED", f"run-ender present at START: {why}", now)
+                self.events({"event": "run_ended", "t": now, "why": why, "states": states, "at_start": True})
 
     def _p(self, k): return self.policy.get(k, POLICY[k])
 
@@ -254,7 +318,8 @@ class RemoteClock:
         self.n_ok += 1; self.last_ok_t = now
         self.last_obs_t = now if d.get("t_obs") is None else float(d["t_obs"])
         self.last_corr_age = d.get("corr_age_s_max")
-        ev.update(phase_ns=ph, sd_ns=sd, owners=d.get("n_owners"), label=d.get("label"))
+        self.last_corr_sd = d.get("corr_sd_ns_max")          # the corrections' own published sd: a BIAS, it does not average down
+        ev.update(phase_ns=ph, sd_ns=sd, owners=d.get("n_owners"), label=d.get("label"), corr_sd_ns=self.last_corr_sd)
         pol_step = self.policy.get("step_allowed", True)
         if self.steps == 0 and pol_step and abs(ph) > float(self.policy.get("step_above_ns", 50e6)):
             try:
@@ -274,7 +339,7 @@ class RemoteClock:
             ev.update(innov_ns=float(y), innov_sd_ns=float(S))
             if self.mode == "HOLDOVER": self._go("REMOTE", "accepted decision returned", now)
         ev["steer"] = self.steer(now)
-        inside = abs(self.kf.x[0]) + self._p("remote_gate_k") * math.sqrt(max(self.kf.P[0][0], 0.0)) <= self._p("remote_gate_ns")
+        inside = self.bias_term() <= self._p("remote_gate_ns")
         self.qual = self.qual + 1 if inside else 0
         if self.kill_n and self.qual >= int(self._p("remote_qual_n")):
             self.kill_n = False; self.log(f"would-open: KILL_N released after {self.qual} qualifying decisions (simulated; no gate on this host)")
@@ -335,29 +400,41 @@ class RemoteClock:
             self._go("HOLDOVER", f"no accepted decision for {now - self.last_ok_t:.0f} s", now); self.qual = 0; self.kill_n = True
         return self.would_open_row(now)
 
+    def bias_term(self):
+        """|phase| + k * hypot(KF phase sd, the corrections' own sd).  With no correction sd known the term is infinite: the gate
+        cannot open on a bias whose uncertainty was never stated."""
+        sd = math.sqrt(max(float(self.kf.P[0][0]), 0.0))
+        if self.last_corr_sd is None: return math.inf
+        return abs(float(self.kf.x[0])) + self._p("remote_gate_k") * math.hypot(sd, float(self.last_corr_sd))
+
     def would_open_row(self, now):
-        sd = math.sqrt(max(float(self.kf.P[0][0]), 0.0)); ph = float(self.kf.x[0])
+        sd = math.sqrt(max(float(self.kf.P[0][0]), 0.0)); ph = float(self.kf.x[0]); bt = self.bias_term()
         obs_age = None if self.last_obs_t is None else now - self.last_obs_t
-        checks = {"mode": self.mode == "REMOTE", "bias": abs(ph) + self._p("remote_gate_k") * sd <= self._p("remote_gate_ns"),
+        checks = {"mode": self.mode == "REMOTE", "bias": bt <= self._p("remote_gate_ns"),
                   "obs_age": obs_age is not None and obs_age <= self._p("remote_obs_max_age_s"),
                   "corr_age": self.last_corr_age is not None and self.last_corr_age <= self._p("remote_corr_max_age_s"),
                   "qual": self.qual >= int(self._p("remote_qual_n")), "kill_n": not self.kill_n}
         want_open = all(checks.values())
-        g = self.gate; late = g["last_row_t"] is not None and now - g["last_row_t"] > 2.0
+        g = self.gate; tmo = self._p("remote_gate_timeout_s"); clk = self._p("remote_gate_clk_phase_s")
+        late = g["last_row_t"] is not None and now - g["last_row_t"] > tmo
         if late and g["open"]:
-            g["open"] = False; g["pending_since"] = None; g["late_closures"] += 1          # our own lateness: a 2 s timeout
+            # our own lateness: a RETRIGGERABLE one-shot closed at last toggle + timeout, not when software noticed (Hardy)
+            g["open"] = False; g["pending_since"] = None; g["late_closures"] += 1; g["closed_at"] = g["last_row_t"] + tmo
         elif not want_open and g["open"]:
-            g["open"] = False; g["pending_since"] = None; g["closures"] += 1               # a failed check: disable at once
+            g["open"] = False; g["pending_since"] = None; g["closures"] += 1; g["closed_at"] = now      # a failed check: disable at once
         elif want_open and not g["open"]:
             if g["pending_since"] is None: g["pending_since"] = now
-            elif math.floor(now) > math.floor(g["pending_since"]): g["open"] = True; g["pending_since"] = None   # next SDP0 falling edge
+            elif math.floor(now - clk) > math.floor(g["pending_since"] - clk):                    # the flip-flop clocks at +clk in the second
+                g["open"] = True; g["pending_since"] = None
         elif not want_open: g["pending_since"] = None
         g["last_row_t"] = now
-        return {"t": now, "mode": self.mode, "class": CLASS.get(self.mode, "?"), "phase_ns": ph, "sd_ns": sd,
-                "bias_plus_ksd_ns": abs(ph) + self._p("remote_gate_k") * sd, "gate_ns": self._p("remote_gate_ns"),
-                "obs_age_s": obs_age, "corr_age_s": self.last_corr_age, "qual": self.qual, "kill_n": self.kill_n,
-                "checks": checks, "gate_open": g["open"], "gate_closures": g["closures"], "gate_late_closures": g["late_closures"],
-                "steps": self.steps, "f_applied_ppb": self.f_applied}
+        row = {"t": now, "mode": self.mode, "class": CLASS.get(self.mode, "?"), "phase_ns": ph, "sd_ns": sd, "corr_sd_ns": self.last_corr_sd,
+               "bias_plus_ksd_ns": (None if bt == math.inf else bt), "gate_ns": self._p("remote_gate_ns"),
+               "obs_age_s": obs_age, "corr_age_s": self.last_corr_age, "qual": self.qual, "kill_n": self.kill_n,
+               "checks": checks, "gate_open": g["open"], "gate_closures": g["closures"], "gate_late_closures": g["late_closures"],
+               "gate_closed_at": g["closed_at"], "steps": self.steps, "f_applied_ppb": self.f_applied}
+        for k, v in checks.items(): row["chk_" + k] = v
+        return row
 
     def snapshot(self):
         return {"mode": self.mode, "class": CLASS.get(self.mode, "?"), "since": self.since, "reason": self.reason, "steps": self.steps,
@@ -365,8 +442,9 @@ class RemoteClock:
                 "last_ok_t": self.last_ok_t, "f_applied_ppb": self.f_applied, "gate": dict(self.gate), "enders": (self.enders.last if self.enders else None)}
 
 
-ROW_COLS = ("t", "mode", "class", "phase_ns", "sd_ns", "bias_plus_ksd_ns", "gate_ns", "obs_age_s", "corr_age_s", "qual", "kill_n",
-            "gate_open", "gate_closures", "gate_late_closures", "steps", "f_applied_ppb")
+ROW_COLS = ("t", "mode", "class", "phase_ns", "sd_ns", "corr_sd_ns", "bias_plus_ksd_ns", "gate_ns", "obs_age_s", "corr_age_s", "qual", "kill_n",
+            "chk_mode", "chk_bias", "chk_obs_age", "chk_corr_age", "chk_qual", "chk_kill_n",
+            "gate_open", "gate_closures", "gate_late_closures", "gate_closed_at", "steps", "f_applied_ppb")
 
 
 def row_csv(r):
@@ -402,7 +480,7 @@ def _selftest():
     def establish(): calls["est"] += 1; return {"pins_readback": "fake"}
     def decision(ph_true, sd, ok=True, t_obs=None, corr_age=60.0, **kw):
         d = {"ok": ok, "phase_ns": ph_true + rng.gauss(0, sd), "sd_ns": sd, "n_owners": 2, "label": "HD-A", "corr_age_s_max": corr_age,
-             "t_obs": t_obs}
+             "corr_sd_ns_max": 10.0, "t_obs": t_obs}
         d.update(kw); return d
     # --- 1. cold start: PHC 7.3 s off, drift +40 ppb unknown, decisions every 30 s with 15 ns sd
     sim = Sim(-7_312_456_789.0, 27_800.0, 27_840.0)                       # natural drift 27,840 ns/s; found at 27,800 -> +12 ns/s residual (g)
@@ -455,18 +533,52 @@ def _selftest():
     assert abs(sim.phase) < 200 and worst_over > -2000, (sim.phase, worst_over)
     print(f"  3. a refused decision writes nothing; an 80 ms move AFTER the one step is slewed at the {POLICY['remote_max_ppb']/1e3:.0f} ppm cap "
           f"(no second step), back to {sim.phase:+.0f} ns in 50 min, overshoot {worst_over:+.0f} ns")
+    # --- 3b. the gate's bias term carries the corrections' sd: a confident KF on a 120 ns correction cannot open a 100 ns gate
+    assert rc.last_corr_sd == 10.0 and evs[-1].get("corr_sd_ns") == 10.0          # the decision's correction sd reaches the gate
+    def gate_rc(clk):
+        g = RemoteClock(BBGKalman([Arm("remote", 15.0, bias=False)]), sim, Sim._St(sim), establish, release, lambda dev: pins_ok,
+                        dict(POLICY, remote_gate_clk_phase_s=clk), log, evs.append, now=T0)
+        g.kf.reanchor(10.0, 0.0, 5.0, 1.0)                                   # a CONFIDENT filter: |phase| 10, sd 5
+        g.mode, g.last_obs_t, g.last_corr_age, g.last_corr_sd, g.qual, g.kill_n = "REMOTE", T0, 10.0, 10.0, 9, False
+        return g
+    gc = gate_rc(0.0)
+    assert not gc.would_open_row(T0 + 0.2)["gate_open"] and not gc.would_open_row(T0 + 0.7)["gate_open"]       # same second: pending
+    r = gc.would_open_row(T0 + 1.1); assert r["gate_open"] and r["chk_bias"] and abs(r["bias_plus_ksd_ns"] - (10 + 3 * math.hypot(5, 10))) < 1e-6, r
+    gc.last_corr_sd = 120.0                                                  # SigNetCorr publishes 107-127 ns tonight (Hardy)
+    r = gc.would_open_row(T0 + 2.1); assert not r["chk_bias"] and not r["gate_open"] and r["gate_closures"] == 1 and r["gate_closed_at"] == T0 + 2.1, r
+    gc.last_corr_sd = 10.0; gc.would_open_row(T0 + 3.1); r = gc.would_open_row(T0 + 4.1); assert r["gate_open"]
+    # a late row: the retriggerable one-shot closed at last_row + timeout, not when the row arrived
+    r = gc.would_open_row(T0 + 6.8)
+    assert not r["gate_open"] and r["gate_closed_at"] == T0 + 4.1 + 2.0 and r["gate_late_closures"] == 1, r
+    gh = gate_rc(0.5)                                                        # an i210 PPS rising on the second clocks the gate at +0.5
+    assert not gh.would_open_row(T0 + 0.2)["gate_open"] and gh.would_open_row(T0 + 0.7)["gate_open"]
+    print("  3b. the gate's bias term is |phase| + k*hypot(KF sd, correction sd): a 120 ns correction closes it on a confident KF "
+          "(closed_at = the row); a row 2.7 s late records closed_at = last row + 2.0; the gate clocks at +clk in the second (0.0 and 0.5 tested)")
     # --- 4. a run-ender fires: ENDED, frequency held, later decisions ignored, the reason logged
     states = {"dmesg": "clean", "carrier_changes": "3"}
+    warns = []
     en = RunEnders({"dmesg": lambda: states["dmesg"], "carrier_changes": lambda: states["carrier_changes"]},
-                   {"dmesg": r"link lost|Tx Unit Hang|Reset adapter"}, every_s=10.0)
+                   {"dmesg": r"link lost|Tx Unit Hang|Reset adapter"}, every_s=10.0, warn=warns.append)
     rc.enders = en; now += 1; rc.tick(now, dt=1.0); assert rc.mode == "REMOTE"
-    states["dmesg"] = "2026-12-18T15:00:00 igc 0000:01:00.0 eth1: PCIe link lost"; now += 10; r = rc.tick(now, dt=1.0)
+    states["dmesg"] = "2026-12-18T15:00:00,123456+00:00 igc 0000:01:00.0 eth1: PCIe link lost"; now += 10; r = rc.tick(now, dt=1.0)
     assert rc.mode == "ENDED" and "link lost" in rc.reason and r["kill_n"] and not r["gate_open"], (rc.mode, rc.reason)
     f_end = sim.f; e = rc.on_decision(decision(sim.phase, 15.0, t_obs=now), now)
     assert e["event"] == "ignored" and sim.f == f_end
     en2 = RunEnders({"carrier_changes": lambda: states["carrier_changes"]}, every_s=10.0)
     assert en2.poll(0.0)[0] is None; states["carrier_changes"] = "4"; assert "carrier_changes changed" in en2.poll(20.0)[0]
-    print("  4. 'PCIe link lost' in dmesg -> ENDED, frequency held, decisions ignored; a carrier_changes increment ends a run too")
+    # a probe that raises warns once and disarms only itself; a stale dmesg line from before the run does not count
+    def boom(): raise PermissionError("dmesg: read kernel buffer failed")
+    en3 = RunEnders({"dmesg": boom, "clock_name": lambda: "98b78523d913"}, {"dmesg": r"link lost"}, every_s=0.0, warn=warns.append)
+    assert en3.poll(0.0)[0] is None and en3.poll(1.0)[0] is None and len(warns) == 1 and "DISARMED" in warns[0]
+    stale = "2026-12-18T14:00:00+00:00 igc eth1: PCIe link lost"; fresh = "2026-12-18T16:00:00+00:00 igc eth1: PCIe link lost"
+    t_run = dmesg_line_time("2026-12-18T15:00:00+00:00 x")
+    assert dmesg_recent([stale], t_run) == "clean" and dmesg_recent([stale, fresh], t_run) == fresh and dmesg_recent(["igc: link lost"], t_run) != "clean"
+    # a fatal already present at START refuses the run before any decision
+    rc4 = RemoteClock(BBGKalman([Arm("remote", 15.0, bias=False)]), sim, Sim._St(sim), establish, release, lambda dev: pins_ok, dict(POLICY),
+                      log, evs.append, now=T0, enders=RunEnders({"pci_vendor": lambda: "vendor 0xffff"}, {"pci_vendor": r"0xffff"}))
+    assert rc4.mode == "ENDED" and "at START" in rc4.reason and rc4.on_decision(decision(0.0, 15.0), T0)["event"] == "ignored"
+    print("  4. 'PCIe link lost' in dmesg -> ENDED, frequency held, decisions ignored; a carrier_changes increment ends a run too; a raising "
+          "probe warns once and disarms only itself; a dmesg line from before the run is ignored, an unstamped one counts; vendor 0xffff at START -> ENDED")
     # --- 5. the preflight refuses BEFORE any release when both EXTTS channels are held by other pins (TimeHat's hazard)
     sim2 = Sim(-2e9, 0.0, 0.0); kf2 = BBGKalman([Arm("remote", 15.0, bias=False)]); calls2 = {"rel": 0}
     busy = ({0: (2, 0), 1: (2, 1), 2: (1, 0), 3: (1, 1)}, 2)
@@ -480,6 +592,7 @@ def _selftest():
           "makes SDP0's release borrow ch1")
     # --- 6. the row and the blind stepper on a fake clock pair
     r = rc.would_open_row(now); assert row_csv(r).count(",") == len(ROW_COLS) - 1 and set(r["checks"]) == {"mode", "bias", "obs_age", "corr_age", "qual", "kill_n"}
+    assert all(("chk_" + k) in ROW_COLS for k in r["checks"])
     class FakePhc:
         clkid = 7
         def __init__(s): s.off = 5_000_000; s.sign = -1
