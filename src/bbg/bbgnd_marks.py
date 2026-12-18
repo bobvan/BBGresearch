@@ -138,6 +138,8 @@ class Track:
         self.steps = 0; self.last_step_t = None; self.last_step_kind = None; self.outliers = 0
         self.unlocked = False; self.unlocked_why = None; self.locked_run = 0; self.label_free = False
         self.prov = None; self.prov_changes = 0; self.sys_sd = None; self.sys_sd_parts = None
+        self.label_ref = None       # a label seen in THIS segment (Fraction): the station's label grid, L_ref + k P, for its label-free marks
+        self.cand_lf = []           # per candidate: was it label-free (a step built from label-free marks alone has its size only mod P)
 
     @property
     def pending(self):
@@ -185,24 +187,32 @@ class SigClockMarks:
         self._lock_state(tr, o)
         t, sd = o["t_gps_ns"], float(o["sd_ns"])
         m = Fraction(o["mark_gps_ns"])
+        key = tuple(o.get(k) for k in PROV_KEYS)
+        tr0 = tr if (tr.seg and key == tr.prov) else None            # the segment this mark joins, if it joins one
         if label_free:
             # the provisional label is the grid point nearest the mark, so B is B mod P in (-P/2, P/2]: the quantity the
             # label check uses (sigmark.grid_label_ns).  A whole-period change is invisible here BY CONSTRUCTION (that is
             # the mark-only immunity); an edge step under P/2 is seen as on a labelled track.
-            n = round((m - self.grid_phase) / self.period)
-            B = m - (self.grid_phase + n * self.period)
+            # THE GRID: in a segment that holds a label, the station's own label grid (L_ref + k P, exact); only in a segment
+            # with no label yet the configured grid phase.  The two differ by an arbitrary offset mod P, so folding a mark on
+            # the configured grid inside a labelled segment reads that offset as a step (MEASURED live 2026-12-18 22:46Z: MadHat's
+            # RF12 label-free mark against a labelled B raised a -95.9 ms step_candidate; nothing had stepped; the lead).
+            g = tr0.label_ref if (tr0 is not None and tr0.label_ref is not None) else self.grid_phase
+            n = round((m - g) / self.period)
+            B = m - (g + n * self.period)
         else:
             B = m - Fraction(o["label_gps_ns"])
-        key = tuple(o.get(k) for k in PROV_KEYS)
         ev.update(B_ns=float(B), sd_ns=sd, unlocked=tr.unlocked, unlocked_why=tr.unlocked_why, label_free=label_free)
         if tr.seg and key != tr.prov:
             old = dict(zip(PROV_KEYS, tr.prov)); new = dict(zip(PROV_KEYS, key))
-            tr.seg = [(t, B, sd)]; tr.cand = []; tr.last_confirm = t; tr.prov = key; tr.prov_changes += 1; tr.label_free = label_free
+            tr.seg = [(t, B, sd)]; tr.cand = []; tr.cand_lf = []; tr.last_confirm = t; tr.prov = key; tr.prov_changes += 1; tr.label_free = label_free
+            tr.label_ref = None if label_free else Fraction(o["label_gps_ns"])
             tr.sys_sd = math.sqrt(sum(float(x) ** 2 for x in sysd.values())); tr.sys_sd_parts = dict(sysd)
             self._reset_offsets(tr.producer)
             return dict(ev, event="provenance_change", changed={k: (old[k], new[k]) for k in PROV_KEYS if old[k] != new[k]})
         if not tr.seg:
             tr.seg = [(t, B, sd)]; tr.last_confirm = t; tr.prov = key; tr.label_free = label_free
+            tr.label_ref = None if label_free else Fraction(o["label_gps_ns"])
             tr.sys_sd = math.sqrt(sum(float(x) ** 2 for x in sysd.values())); tr.sys_sd_parts = dict(sysd)
             return dict(ev, event="first")
         pred, sdp, _, _ = _predict(tr.seg, t)
@@ -226,6 +236,8 @@ class SigClockMarks:
                 pred += k * self.period
             tr.label_free = False; promoted = int(k)
             ev.update(promoted=True, shift_periods=promoted)
+        if not label_free: tr.label_ref = Fraction(o["label_gps_ns"])        # the latest label names the grid for the marks that follow
+        ev["B_ns"] = float(B)                                                # the event carries the UNWRAPPED B (a label-free mark's integer from the segment)
         d = B - pred
         scat = _scatter(tr.seg)
         thr = max(K_STEP * math.hypot(sd, sdp), FLOOR_NS.get(self.observable, 0.0), self.k_scatter * scat)
@@ -233,7 +245,7 @@ class SigClockMarks:
         ev.update(pred_ns=float(pred), resid_ns=float(d), limit_ns=thr, scatter_ns=scat)
         if abs(d) <= thr:
             cleared = len(tr.cand)
-            if cleared: tr.outliers += cleared; tr.cand = []
+            if cleared: tr.outliers += cleared; tr.cand = []; tr.cand_lf = []
             tr.seg = (tr.seg + [(t, B, sd)])[-WINDOW:]; tr.last_confirm = t
             tr.sys_sd = math.sqrt(sum(float(x) ** 2 for x in sysd.values())); tr.sys_sd_parts = dict(sysd)
             self._learn_offset(tr, t)
@@ -243,22 +255,23 @@ class SigClockMarks:
             lim = max(K_STEP * math.hypot(sd, sdc), FLOOR_NS.get(self.observable, 0.0), self.k_scatter * scat)
             if len(tr.seg) < 2: lim = max(lim, RATE_PRIOR * abs(t - tc))                 # the pair test, same allowance
             if abs(B - Bc) <= lim:
-                tr.cand.append((t, B, sd))
+                tr.cand.append((t, B, sd)); tr.cand_lf.append(label_free)
                 if len(tr.cand) >= CONFIRM_N:
                     d0 = tr.cand[0][1] - _predict(tr.seg, tr.cand[0][0])[0]
                     f = _fold(d0, self.period)
                     kind = "label" if abs(f) <= thr else "edge"
                     tr.steps += 1; tr.last_step_t = tr.cand[0][0]; tr.last_step_kind = kind
-                    tr.seg = tr.cand[-WINDOW:]; tr.cand = []; tr.last_confirm = t
+                    mod_p = tr.label_free or all(tr.cand_lf)       # label-free track, or a step seen by label-free marks alone: size only mod P
+                    tr.seg = tr.cand[-WINDOW:]; tr.cand = []; tr.cand_lf = []; tr.last_confirm = t
                     self._reset_offsets(tr.producer)
                     return dict(ev, event="step_confirmed", kind=kind, step_ns=float(d0),
                                 frames=int(round(d0 / self.period)) if kind == "label" else None,
                                 fold_ns=float(f), first_t=tr.last_step_t,
-                                size_mod_p=tr.label_free)         # on a label-free track the size is known only mod P
+                                size_mod_p=mod_p)
                 return dict(ev, event="step_candidate", n_cand=len(tr.cand))
-            tr.cand = [(t, B, sd)]
+            tr.cand = [(t, B, sd)]; tr.cand_lf = [label_free]
             return dict(ev, event="step_candidate_replaced", n_cand=1)
-        tr.cand = [(t, B, sd)]
+        tr.cand = [(t, B, sd)]; tr.cand_lf = [label_free]
         return dict(ev, event="step_candidate", n_cand=1)
 
     def _lock_state(self, tr, o):
@@ -594,6 +607,22 @@ def _selftest():
     pr = rr.publish(T0 + 11 * MIN5)
     assert abs(pr["omega_ns_s"] - rate) < 0.03 and pr["flags"] & FLAG_LABEL_FREE and rr.tracks["MadHat"].steps == 0, pr
     assert abs(float(_fold(Fraction(pr["theta_ns"]) - Fraction(B_ramp(11)), P12))) < 40, (pr["theta_ns"], B_ramp(11))
+    # THE LIVE CASE (the lead, 2026-12-18 22:46Z): the configured grid phase sits an arbitrary 96 ms off the station's label
+    # grid (the config was set from label-free marks).  In a labelled segment a label-free mark must be measured on the LABEL
+    # grid: confirmed, whole (same integer as the labelled B), the integer untouched; a label-free residual over the limit is a
+    # step candidate on the fraction; a step confirmed from label-free marks alone carries size_mod_p
+    rg = SigClockMarks("ATSC3-RF12-BOOT", 4, 207_000_000, P12, G12 + Fraction(95_877_195), "MadHat", {"x310"})
+    for k in range(4): assert rg.observe(b_obs(k, B12))["event"] in ("first", "confirm")
+    e = rg.observe(b_obs(4, B12, label_gps_ns=None))
+    assert e["event"] == "confirm" and e["label_free"] and abs(e["B_ns"] - B12) < 100, ("label-free mark on the configured grid inside a labelled segment", e)
+    assert rg.tracks["MadHat"].label_free is False
+    e = rg.observe(b_obs(5, B12 + float(2 * P12), label_gps_ns=None))               # two whole periods: invisible, integer kept
+    assert e["event"] == "confirm" and abs(e["B_ns"] - B12) < 100, e
+    pg = rg.publish(T0 + 5 * MIN5 + 10 ** 9); assert not pg["flags"] & FLAG_LABEL_FREE and abs(pg["theta_ns"] - B12) < 100, pg
+    e = rg.observe(b_obs(6, B12 + 300_000, label_gps_ns=None)); assert e["event"] == "step_candidate", e        # a 300 us fraction step
+    e = rg.observe(b_obs(7, B12 + 300_000, label_gps_ns=None))
+    assert e["event"] == "step_confirmed" and e["kind"] == "edge" and e["size_mod_p"] is True and abs(e["step_ns"] - 300_000) < 100, e
+    e = rg.observe(b_obs(8, B12 + 300_000)); assert e["event"] == "confirm" and abs(e["B_ns"] - (B12 + 300_000)) < 100, e   # the label agrees
     # label-free HD on a LABELLED track (since 12-18 evening): accepted, unwrapped to the prediction, the label stays in charge
     e = st.observe(hd_obs("MadHat", 16, Bs, label_gps_ns=None)); assert e["event"] == "confirm" and e["label_free"], e
     assert st.tracks["MadHat"].label_free is False, "a label-free mark must not demote a labelled HD track"
