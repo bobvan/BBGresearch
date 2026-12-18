@@ -63,7 +63,7 @@ def wander(y, adev_1s, fc_hz=105e6, seed=7):
 
 
 def lines(y, st_hz, grid_hz=40000.0, grid_ppm=36.0, width_hz=150.0, level_db=44.0, floor_var=None, seed=11, ripple_hz=0.0):
-    """Inject TimeHat's 40 kHz line set [M 12-17/18: 120 lines, +22 dB over the floor at 1 Hz bins, 100-200 Hz wide,
+    """Inject the indoor site's 40 kHz line set [M 12-17/18: 120 lines, +22 dB over the floor at 1 Hz bins, 100-200 Hz wide,
     spacing +35..38 ppm off 40.000 kHz]: at every multiple of grid_hz*(1+grid_ppm e-6) within +-400 kHz of the station,
     a narrowband noise line (Gaussian, width_hz rms FM-like spread) with integrated power level_db over the floor
     density x 1 Hz. floor_var = per-sample floor variance (complex) in this stream's units."""
