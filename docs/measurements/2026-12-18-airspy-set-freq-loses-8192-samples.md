@@ -150,9 +150,12 @@ flagged when half a quantum or more. A stepped retune OUTSIDE the Q bracket is c
 - Anything about other Airspy firmware; both units run v1.0.0-rc10 of 2016.
 - The other loss (the lead, 2026-12-18 14:35Z): TimeHat's first production capture under bbgld (Mini, 6 MS/s, a five-segment
   Q / X / Q / X / Q plan) had libairspy report `dropped_samples` = 262,144 in ONE transfer, and the count stepped 262,164
-  samples at the same retune. That is 4 × 65,536, libairspy's own queue-full drop path firing at a retune under bbgld's load
-  on the Pi 5: a DIFFERENT loss from the silent 8,192 (reported, whole transfers, load-dependent), caught by test 1. The
-  wms result on that capture was pending when this page was written.
+  samples at the same retune; the 14:45Z sequence reported 2,097,152. That is libairspy's own queue-full drop path firing
+  in whole transfers (4 × 65,536, 32 × 65,536): a DIFFERENT loss from the silent 8,192 (reported, whole transfers), caught
+  by test 1. **Condition named (the lead, read back on gt's clock, 14:5xZ): the raw was going to the SD CARD**, because the RAM-spool cap (1024 MB)
+  was below the sequence's 1.03 GB and three sequences wrote at 2.8 MB/s (`../design/sd-write-budget.md`: 0.2 MB/s is the
+  card's budget); a queue-full under an SD write stall, three sequences 14:35, 14:40 and 14:45Z. Cap raised to 2048 MB and bbgld restarted at about 14:51Z; the first RAM-spooled cycle is 14:55Z and the drops stopped. The wms
+  verdicts on those captures were pending when this was written; the 14:35Z one may have expired from the spool.
 
 ## Lessons
 
