@@ -3,6 +3,14 @@
 *Caleb, 2026-12-08. Registered before any read (with PePPAR-Fix's predictions, written before any measurement), then
 scored. Confidence: [M] measured, [D] derived, [A] assumed. No position, bearing or address is given or needed here.*
 
+> ⚠ **NARROWED 2026-12-18 (Caleb): the grid is 3.2 ns; 6.4 ns is excluded** [M, TimeHat's i226 at FoB0, `adj` = 0, the
+> Airspy Mini, one capture, at 30.248 and 207 MHz]. A 6.4 ns grid also puts FIRST-order sidebands at ±26 kHz (about
+> −12 dB re the carrier at 30 MHz, and the strongest family at 207 MHz), a position a 3.2 ns grid cannot populate. They
+> are absent at both tunes. This page's "3.2 and 6.4 ns give the same spectrum" (§2) was true only of the ±12 and ±24 kHz
+> offsets it compared, where 6.4 ns's second order nearly equals 3.2 ns's first: a scope error in the comparison, not a
+> limit of the data. The title is kept as the record. Evidence:
+> [`2026-12-18-timehat-mini-band-delay-and-i226-tick.md`](2026-12-18-timehat-mini-band-delay-and-i226-tick.md) §4.
+
 ## Why it matters
 
 The charter gives every BBG clock an **Intel i226** for its PHC and watermark. Everything this project knows about the
@@ -28,6 +36,8 @@ Odd line over the fold floor: **35.0 dB at 30.5 MHz, 24.2 dB at 50 MHz, 20.5 dB 
 identified). Fitted comb rate against the R2: 0.0 ppm.
 
 ## 2. The edge grid is 3.2 or 6.4 ns, not 8 ns [M by the match across three tunes]
+
+*(2026-12-18: narrowed to 3.2 ns, see the note at the top. The "not separated" below holds for the ±12/±24 kHz levels only.)*
 
 The sideband ladder sits at **±12 kHz and ±24 kHz** from each line; at ±8 kHz the fold is at its floor. A 32 kHz square on
 a T-ns grid, simulated at the same `adj` (≈ 0):
