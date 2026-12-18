@@ -13,11 +13,14 @@ Times are ns on the GPS scale.  `mark_ns` is an int (a PHC reading); labels and 
 is 65536/44100 s, not a whole number of ns); B is the published double.  EVERYTHING is computed in Fraction and only the
 small result becomes a float: a float64 at GPS-epoch ns (~1.4e18) has a spacing of 256 ns, so mark - (label + B) in floats
 is wrong by up to ~128 ns before any physics (memory ns-timing-arithmetic-traps).  The selftest shows the float form failing.
+E ITSELF stays a Fraction end to end (Caleb, 2026-12-18): it is small only when the PHC is near the truth, and a no-GNSS cold
+start (no RTC, no NTP) may find the PHC near ZERO, where E is about -1.4e18 ns and float(E) is wrong by ~20 ns.  Floats are
+used only for residuals and sds.
 
     python3 sigmark.py --selftest
 """
 from fractions import Fraction
-import math, sys
+import functools, math, sys
 
 TF_HD_NS = Fraction(65536 * 10 ** 9, 44100)        # HD Radio L1 frame, exact
 
@@ -27,8 +30,8 @@ def _F(x):
 
 
 def label_error_ns(mark_ns, label_ns, B_ns):
-    """E = mark - label - B for a station whose label was decoded.  Returns a float (small)."""
-    return float(_F(mark_ns) - _F(label_ns) - _F(B_ns))
+    """E = mark - label - B for a station whose label was decoded.  An exact Fraction (E need not be small)."""
+    return _F(mark_ns) - _F(label_ns) - _F(B_ns)
 
 
 def grid_label_ns(mark_ns, B_ns, E0_ns, period_ns, grid_phase_ns=0):
@@ -41,13 +44,21 @@ def grid_label_ns(mark_ns, B_ns, E0_ns, period_ns, grid_phase_ns=0):
 
 
 def mark_only(mark_ns, B_ns, E0_ns, period_ns, grid_phase_ns=0):
-    """-> {'label_ns', 'n', 'E_ns', 'resid_ns'}: the PHC error from a mark-only station, and its residual against E0."""
+    """-> {'label_ns', 'n', 'E_ns' (Fraction), 'resid_ns' (float)}: the PHC error from a mark-only station, and its residual
+    against E0."""
     lab, n = grid_label_ns(mark_ns, B_ns, E0_ns, period_ns, grid_phase_ns)
     E = _F(mark_ns) - lab - _F(B_ns)
-    return {"label_ns": lab, "n": n, "E_ns": float(E), "resid_ns": float(E - _F(E0_ns))}
+    return {"label_ns": lab, "n": n, "E_ns": E, "resid_ns": float(E - _F(E0_ns))}
 
 
 BLIND_CAP = 200_000                                 # label errors searched for a blind spot (~3.4 days of HD frames)
+K = 4.0                                             # sds on EACH side: false alarm (limit >= K sd) and miss (alias >= limit + K sd)
+
+
+def total_sd(sd):
+    """An sd given as a number, or as NAMED COMPONENTS {name: sd} combined in quadrature (Caleb: the residual's TOTAL --
+    mark scatter, B's sd grown with age, watermark carry, band delay -- and a gate is data, so the parts are recorded)."""
+    return math.sqrt(sum(float(v) ** 2 for v in sd.values())) if isinstance(sd, dict) else float(sd)
 
 
 def _blind_state(label_period_ns, period_ns, lim_ns):
@@ -61,6 +72,11 @@ def _blind_state(label_period_ns, period_ns, lim_ns):
 def first_blind_n(states, cap=BLIND_CAP):
     """The smallest label error N > 0 (in label periods) that EVERY (a, q, m) state is blind to, or None below cap.
     Integer arithmetic only: one modular step per N per state."""
+    return _first_blind_n(tuple(states), cap)
+
+
+@functools.lru_cache(maxsize=256)
+def _first_blind_n(states, cap):
     if not states: return 1
     r = [0] * len(states)
     for N in range(1, cap + 1):
@@ -73,11 +89,19 @@ def first_blind_n(states, cap=BLIND_CAP):
 
 
 def check_before_index(E0_ns, sd0_ns, marks, tol_ns, label_period_ns=TF_HD_NS):
-    """marks: [(name, mark_ns, B_ns, period_ns, grid_phase_ns, sd_ns)] from OTHER stations.  -> dict with every number that
-    decided it (a gate is DATA).  Per row:
-      * limit = min(tol, 4 sd of the pair).  A pair whose 4 sd EXCEEDS tol is UNINFORMATIVE (Survey's review, 2026-12-18):
-        neither pass nor fail.  Before this rule a weak pair sat at the cap, passed, and made the check succeed with
-        nothing checked -- a safeguard that passes vacuously.
+    """marks: [(name, mark_ns, B_ns, period_ns, grid_phase_ns, sd)] from OTHER stations; sd0 and each sd may be a number or
+    NAMED COMPONENTS (total_sd).  E0 may be a Fraction and is used exactly.  -> dict with every number that decided it (a
+    gate is DATA).  sigma below is the PAIR's total sd, hypot(sd0, sd).  Per row:
+      * A pair with K*sigma > tol is UNINFORMATIVE (Survey's review, 2026-12-18): neither pass nor fail.  Before this rule a
+        weak pair sat at the cap, passed, and made the check succeed with nothing checked -- a vacuous safeguard.
+      * The limit is never under K*sigma (the FALSE-ALARM side: a correct label fails ~6e-5 of the time).  For a
+        label_check row every nonzero alias of a whole-frame label error is a multiple of the lattice step D = P/q, so the
+        limit WIDENS to D - K*sigma when that is larger: the nearest alias stays K*sigma outside it (the MISS side), and
+        an unmodelled systematic of a few sigma does not raise a false alarm.  Capped at tol.
+      * BLIND (Caleb's Monte Carlo, 2026-12-18): a lattice point counts as unseen when its alias is within limit + K*sigma,
+        not merely within the limit.  The limit is not a hard edge: at an honest 800 ns pair sd, N = 1,297 (alias -4.535 us
+        against a 3.2 us limit) passed 1 time in 21, while the hard-edge rule reported it ruled out.  Now first_blind_n says
+        1,297 there, which is the truth; it reaches q (54,341) only for sigma < D/(2K), about 567 ns.
       * label_check: whether the row's period differs from the label's.  A mark on the SAME grid (another HD station) is
         blind to every whole-period label error (q == 1), though it still sees an edge step or a stale B in E0, so its
         informative FAILURE still vetoes.
@@ -86,16 +110,21 @@ def check_before_index(E0_ns, sd0_ns, marks, tol_ns, label_period_ns=TF_HD_NS):
     DETECTION and the caller must not index (two detect, a third resolves).  'first_blind_n' at the top level is the smallest
     label error that every informative passing label_check row is blind to: what the success does NOT rule out."""
     rows, states = [], []
+    s0 = total_sd(sd0_ns)
     for name, mark, B, P, g, sd in marks:
         r = mark_only(mark, B, E0_ns, P, g)
-        four_sd = 4.0 * math.hypot(sd0_ns, sd)
-        informative = four_sd <= tol_ns
-        lim = min(tol_ns, four_sd)
-        a, q, m = _blind_state(label_period_ns, P, lim)
-        label_check = q > 1
+        sigma = math.hypot(s0, total_sd(sd))
+        ksd = K * sigma
+        informative = ksd <= tol_ns
+        rat = _F(label_period_ns) / _F(P)
+        label_check = rat.denominator > 1
+        D = float(_F(P) / rat.denominator) if label_check else 0.0
+        lim = min(tol_ns, max(ksd, D - ksd - 1.0))
+        a, q, m = _blind_state(label_period_ns, P, lim + ksd)
         ok_row = abs(r["resid_ns"]) <= lim
-        row = {"name": name, "resid_ns": r["resid_ns"], "limit_ns": lim, "four_sd_ns": four_sd, "informative": informative,
-               "label_check": label_check, "pass": informative and ok_row, "fail": informative and not ok_row, "n": r["n"],
+        row = {"name": name, "resid_ns": r["resid_ns"], "limit_ns": lim, "sigma_ns": sigma, "k_sd_ns": ksd,
+               "lattice_ns": D, "informative": informative, "label_check": label_check, "pass": informative and ok_row,
+               "fail": informative and not ok_row, "n": r["n"], "sd": sd, "sd0": sd0_ns,
                "first_blind_n": first_blind_n([(a, q, m)]) if label_check else 1}
         rows.append(row)
         if row["pass"] and label_check: states.append((a, q, m))
@@ -136,7 +165,7 @@ def _selftest():
     lab1 = alfn1 * TF_HD_NS
     mark1 = int(lab1 + _F(B_hd1) + E)                                      # the PHC reads arrival + E (truncated to ns)
     E0 = label_error_ns(mark1, lab1, B_hd1)
-    assert abs(E0 - float(E)) < 1.0, E0 - float(E)
+    assert isinstance(E0, Fraction) and abs(E0 - E) < 1, float(E0 - E)
     # the FLOAT form is wrong at this magnitude: this is the trap the module exists for
     bad = float(mark1) - (float(lab1) + B_hd1)
     assert abs(bad - float(E)) > 30, f"float form unexpectedly exact ({bad - float(E)})"
@@ -148,7 +177,16 @@ def _selftest():
     marks = [("HD-2", mark2, B_hd2, TF_HD_NS, 0, 800.0), ("RF12", mark3, B_12, P12, float(g12), 15.0)]
     good = check_before_index(E0, 800.0, marks, tol)
     assert good["ok"] and good["n_pass"] == 2 and all(abs(r["resid_ns"]) < 2 for r in good["rows"]), good
-    assert good["first_blind_n"] == 54341, good["first_blind_n"]           # honest sds: blind only to the 22.4 h cycle
+    # at an honest 800 ns the pair cannot rule out N = 1,297 (Caleb's Monte Carlo below): first_blind_n SAYS so
+    assert good["first_blind_n"] == 1297, good["first_blind_n"]
+    # sd as named components, recorded: the same total gives the same verdict
+    comp = check_before_index(E0, {"mark": 600.0, "B": math.sqrt(800.0 ** 2 - 600.0 ** 2)}, marks, tol)
+    assert comp["ok"] and comp["first_blind_n"] == 1297 and comp["rows"][1]["sd0"]["mark"] == 600.0
+    marks400 = [("HD-2", mark2, B_hd2, TF_HD_NS, 0, 400.0), ("RF12", mark3, B_12, P12, float(g12), 15.0)]
+    g400 = check_before_index(E0, 400.0, marks400, tol)
+    rf400 = [x for x in g400["rows"] if x["name"] == "RF12"][0]
+    assert g400["ok"] and g400["first_blind_n"] == 54341, g400             # sigma < D/8: blind only to the 22.4 h cycle
+    assert abs(rf400["limit_ns"] - (4535.147 - 4 * rf400["sigma_ns"] - 1)) < 0.01   # widened to D - 4 sigma
     hd2_row = [x for x in good["rows"] if x["name"] == "HD-2"][0]
     assert not hd2_row["label_check"] and hd2_row["first_blind_n"] == 1
     # --- the VACUOUS PASS, fired (Survey's review): a correct label, but the only other-period checker is too noisy
@@ -166,9 +204,8 @@ def _selftest():
     hd2s = [x for x in st["rows"] if x["name"] == "HD-2"][0]
     assert hd2s["fail"] and not st["ok"], st
     # --- FIRE it: the label station's label is wrong by N frames.  N=1 and N=14557 are caught (by RF12; never by HD-2).
-    #     N=1297 shifts RF12 by -4.5 us, inside the +-20 us cap: it is caught ONLY because the 4-sd limit is 3.2 us when
-    #     both sds are honest (800 ns HD, 15 ns RF12).  A weak HD decode (13-83 us scatter) lifts the limit to the cap
-    #     and N=1297 passes: the documented blind spot.  And HD-2 never sees any whole-frame error: every HD grid has the
+    #     N=1297 shifts RF12 by -4.5 us, inside the +-20 us cap.  NOISELESS it fails the 3.2 us limit at 800 ns; WITH
+    #     noise it passes ~5 % of the time (the Monte Carlo below), which is why first_blind_n reports 1,297 at 800 ns.  And HD-2 never sees any whole-frame error: every HD grid has the
     #     same period and phase, so a mark-only HD station is NO check on an HD label.  Both asserted so neither is forgotten.
     for N, caught in ((1, True), (14557, True)):
         E0w = label_error_ns(mark1, lab1 + N * TF_HD_NS, B_hd1)
@@ -184,15 +221,46 @@ def _selftest():
     # the same N=1297 error with the middling RF12 PASSES: exactly what mid['first_blind_n'] said it could not rule out
     rm = check_before_index(E0w, 800.0, [("RF12", mark3, B_12, P12, float(g12), 4000.0)], tol)
     assert rm["ok"], rm
+    # --- Caleb's Monte Carlo (2026-12-18), through the module: Gaussian noise on each mark, label wrong by N = 1,297
+    import random
+    rnd = random.Random(1297)
+    def mc(sd_hd, trials):
+        miss = false = 0
+        for _ in range(trials):
+            m1 = int(lab1 + _F(B_hd1) + E + _F(rnd.gauss(0, sd_hd)))
+            m2 = int(lab2 + _F(B_hd2) + E + _F(rnd.gauss(0, sd_hd)))
+            m3 = int(lab3 + _F(B_12) + E + _F(rnd.gauss(0, 15.0)))
+            mk = [("HD-2", m2, B_hd2, TF_HD_NS, 0, sd_hd), ("RF12", m3, B_12, P12, float(g12), 15.0)]
+            if check_before_index(label_error_ns(m1, lab1 + 1297 * TF_HD_NS, B_hd1), sd_hd, mk, tol)["ok"]: miss += 1
+            if not check_before_index(label_error_ns(m1, lab1, B_hd1), sd_hd, mk, tol)["ok"]: false += 1
+        return miss / trials, false / trials
+    miss800, fa800 = mc(800.0, 600)
+    miss400, fa400 = mc(400.0, 600)
+    assert 0.02 < miss800 < 0.09 and fa800 < 0.01, (miss800, fa800)       # ~4.8 %: real, and now REPORTED as blind
+    assert miss400 == 0 and fa400 == 0, (miss400, fa400)
+    # --- E is NOT small in a no-GNSS cold start: the PHC may be near ZERO (no RTC, no NTP), or years off
+    for tag, Ex in (("PHC near zero", -(lab1 + _F(B_hd1)) + Fraction(123_456_789_321, 1000)),
+                    ("PHC +3 years", Fraction(3 * 365 * 86400 * 10 ** 9) + Fraction(17_321, 1000))):
+        x1 = int(lab1 + _F(B_hd1) + Ex); x3 = int(lab3 + _F(B_12) + Ex)
+        Ex0 = label_error_ns(x1, lab1, B_hd1)
+        assert abs(Ex0 - Ex) < 1, (tag, float(Ex0 - Ex))
+        rx = check_before_index(Ex0, 400.0, [("RF12", x3, B_12, P12, float(g12), 15.0)], tol)
+        assert rx["ok"] and abs(rx["rows"][0]["resid_ns"]) < 2, (tag, rx["rows"][0]["resid_ns"])
+        fl = float(Ex0)                                                      # the pre-fix path: E0 through a float
+        r_fl = mark_only(x3, B_12, fl, P12, float(g12))["resid_ns"]      # what the float path REPORTED (truth ~0)
+        if tag == "PHC near zero":
+            near_zero_float_err = abs(r_fl)
+            assert near_zero_float_err > 5, r_fl                             # the defect Caleb measured (20.9 ns)
     # --- grid_label_ns at a half-period boundary does not crash and picks a neighbour deterministically
     lab_b, n_b = grid_label_ns(0, 0, 0, P12, 0)
     assert lab_b == 0 and n_b == 0
-    print("selftest OK -- E from a label station exact at GPS-epoch ns (the float form is off by "
-          f"{abs(bad - float(E)):.0f} ns); mark-only stations index on their own grids; the page's alias table "
-          f"reproduced (N=1 7.41 ms, N=14557 -69.0 ms, first danger N=1297, 1 in {54341 / len(small):.0f} at +-20 us); "
-          "check-before-index FIRES on N=1 and N=14557, and on N=1297 only through RF12's 4-sd limit (HD-2 cannot see it); "
-          "a noisy checker is UNINFORMATIVE, never a vacuous pass; an HD mark alone licenses nothing; a +19 us edge step is "
-          "vetoed by HD-2; each success reports the first label error it cannot rule out (54,341 honest, 1,297 at 4 us)")
+    print("selftest OK -- E exact at GPS-epoch ns (the float form is off by "
+          f"{abs(bad - float(E)):.0f} ns) and kept exact when the PHC is near zero (through a float the residual was off by "
+          f"{near_zero_float_err:.0f} ns) or 3 years off; the page's alias table reproduced (N=1 7.41 ms, N=14557 -69.0 ms, "
+          f"first danger N=1297, 1 in {54341 / len(small):.0f} at +-20 us); check-before-index FIRES on N=1 and N=14557; "
+          f"N=1297 is missed {100 * miss800:.1f} % at 800 ns (Monte Carlo, 600 trials) and first_blind_n now SAYS 1297 there, "
+          f"while at 400 ns it is missed {100 * miss400:.0f} % and first_blind_n is 54,341; sds as named components; a noisy "
+          "checker is UNINFORMATIVE, never a vacuous pass; an HD mark alone licenses nothing; a +19 us edge step is vetoed")
 
 
 if __name__ == "__main__":

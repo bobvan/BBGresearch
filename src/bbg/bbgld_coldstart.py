@@ -54,7 +54,8 @@ def _usable(corr, o, policy, log):
 def decide(corrs, obs, owners, policy=None):
     """corrs: {sigclock: sigcorr2_decode dict}.  obs: [{'sigclock','mark_ns' (int, PHC),'label_gps_ns' (int/Fraction/None),
     'sd_ns' (the mark's sd INCLUDING its band-delay bound),'wms_verdict'}].  owners: {sigclock: owner}.
-    -> {'ok', 'step_ns', 'sd_ns', 'label', 'owners', 'first_blind_n', 'would_open', 'why', 'candidates', 'refusals'}."""
+    -> {'ok', 'step_ns' (an exact Fraction: the PHC's error, so the step is -step_ns), 'sd_ns', 'label', 'owners',
+    'first_blind_n', 'would_open', 'why', 'candidates', 'refusals'}."""
     pol = dict(POLICY, **(policy or {}))
     refusals = []
     use = [o for o in obs if _usable(corrs.get(o["sigclock"]), o, pol, refusals)]
@@ -75,11 +76,15 @@ def decide(corrs, obs, owners, policy=None):
                 if row["pass"]:
                     ev.append((name, S.mark_only(mark, B, E0, P, g)["E_ns"], sd))
             own = {owners.get(n) for n, _, _ in ev if row_counts(n, L["sigclock"], chk) and owners.get(n)}
+            # E stays EXACT (Fraction): it need not be small (a PHC near zero puts it at ~-1.4e18 ns).  Average the
+            # small float differences from the label's E0, then add E0 back exactly.
             w = [1.0 / max(sd, 1e-3) ** 2 for _, _, sd in ev]
-            mean = sum(wi * e for wi, (_, e, _) in zip(w, ev)) / sum(w)
+            dev = [float(e - E0) for _, e, _ in ev]
+            dmean = sum(wi * d for wi, d in zip(w, dev)) / sum(w)
+            mean = E0 + Fraction(dmean)
             sd = 1.0 / math.sqrt(sum(w))
             if len(ev) > 1:
-                chi2 = sum(wi * (e - mean) ** 2 for wi, (_, e, _) in zip(w, ev)) / (len(ev) - 1)
+                chi2 = sum(wi * (d - dmean) ** 2 for wi, d in zip(w, dev)) / (len(ev) - 1)
                 if chi2 > 1.0: sd *= math.sqrt(chi2)
             cand.update(step_ns=mean, sd_ns=sd, owners=sorted(own), evidence=[{"sigclock": n, "E_ns": e, "sd_ns": s}
                                                                              for n, e, s in ev])
@@ -93,9 +98,9 @@ def decide(corrs, obs, owners, policy=None):
     best = min(good, key=lambda c: c["sd_ns"])
     # two passing candidates that disagree are a DETECTION, unresolved: refuse
     for c in good:
-        if abs(c["step_ns"] - best["step_ns"]) > 4.0 * math.hypot(c["sd_ns"], best["sd_ns"]) + 1.0:
+        if abs(float(c["step_ns"] - best["step_ns"])) > 4.0 * math.hypot(c["sd_ns"], best["sd_ns"]) + 1.0:
             return {"ok": False, "why": f"passing labels {best['label']} and {c['label']} disagree by "
-                    f"{c['step_ns'] - best['step_ns']:+.0f} ns", "candidates": cands, "refusals": refusals, "would_open": False}
+                    f"{float(c['step_ns'] - best['step_ns']):+.0f} ns", "candidates": cands, "refusals": refusals, "would_open": False}
     fb = best["check"]["first_blind_n"]
     reasons = []
     if 3.0 * best["sd_ns"] > pol["gate_ns"]: reasons.append(f"3 sd = {3 * best['sd_ns']:.0f} ns > {pol['gate_ns']:.0f} ns")
@@ -128,7 +133,7 @@ def _selftest():
         return R.sigcorr2_decode(R.parse_frames(f)[0][0])
 
     def corrs(**kw):
-        c = {"HD-A": corr("HD-A", TF, 0, 300.0), "HD-B": corr("HD-B", TF, 0, 300.0), "RF12": corr("RF12", P12, G12, 10.0)}
+        c = {"HD-A": corr("HD-A", TF, 0, 100.0), "HD-B": corr("HD-B", TF, 0, 100.0), "RF12": corr("RF12", P12, G12, 10.0)}
         c.update(kw); return c
 
     def ob(sc, period, phase, sd, label=True, label_err_frames=0, verdict="PASS", extra=0.0):
@@ -137,14 +142,25 @@ def _selftest():
         return {"sigclock": sc, "mark_ns": mark, "label_gps_ns": (lab + label_err_frames * period) if label else None,
                 "sd_ns": sd, "wms_verdict": verdict}
 
-    def scene(hd_err=0, rf_sd=15.0, rf_label=False, **kw):
-        return [ob("HD-A", TF, 0, 800.0, label_err_frames=hd_err), ob("HD-B", TF, 0, 800.0, label=False),
+    def scene(hd_err=0, rf_sd=15.0, rf_label=False, hd_sd=200.0):
+        # 200 ns: an HD mark averaged over a 6 s capture (64 blocks at Survey's 0.69 us per block; folded detector)
+        return [ob("HD-A", TF, 0, hd_sd, label_err_frames=hd_err), ob("HD-B", TF, 0, hd_sd, label=False),
                 ob("RF12", P12, G12, rf_sd, label=rf_label)]
 
     # 1. tonight's chain: one HD label, RF12 bootstrap marks, a second HD mark: the step is RF12-precise
     d = decide(corrs(), scene(), owners)
-    assert d["ok"] and d["label"] == "HD-A" and abs(d["step_ns"] - float(E)) < 60 and d["sd_ns"] < 25, d
+    assert d["ok"] and d["label"] == "HD-A" and abs(float(d["step_ns"] - E)) < 60 and d["sd_ns"] < 25, d
     assert set(d["owners"]) == {"owner1", "owner3"} and d["first_blind_n"] == 54341 and d["would_open"], d
+    # 1b. an honest 800 ns HD mark: the step is still RF12-precise, but N = 1,297 cannot be ruled out (sigmark's Monte
+    #     Carlo: missed ~5 %), so the gate stays shut and says why
+    d = decide(corrs(), scene(hd_sd=800.0), owners)
+    assert d["ok"] and abs(d["step_ns"] - E) < 60 and d["first_blind_n"] == 1297 and not d["would_open"], d
+    # 1c. a PHC near ZERO (no RTC, no NTP): E ~ -1.48e18 ns, kept exact through the decision
+    for Ez in (-(T - 12_345_678_901), Fraction(3 * 365 * 86400 * 10 ** 9) + 17):
+        E_save = E; E = Fraction(Ez)
+        d = decide(corrs(), scene(), owners)
+        assert d["ok"] and isinstance(d["step_ns"], Fraction) and abs(float(d["step_ns"] - E)) < 60, (Ez, d.get("why"))
+        E = E_save
     # 2. the HD label wrong by one frame: RF12 fails the check, nothing is stepped
     d = decide(corrs(), scene(hd_err=1), owners)
     assert not d["ok"] and d["why"] == "no label passes its check", d
@@ -167,7 +183,7 @@ def _selftest():
     # 7. RF12's L1 also decoded: two labels, both right -> both candidates pass on the SAME evidence and give the same
     #    weighted step (a tie, so which label is named does not matter); owners >= 2
     d = decide(corrs(), scene(rf_label=True), owners)
-    assert d["ok"] and abs(d["step_ns"] - float(E)) < 60 and len(d["owners"]) >= 2, d
+    assert d["ok"] and abs(float(d["step_ns"] - E)) < 60 and len(d["owners"]) >= 2, d
     assert all(c["check"]["ok"] for c in d["candidates"]) and \
         abs(d["candidates"][0]["step_ns"] - d["candidates"][1]["step_ns"]) < 1e-3
     # 8. two labels, HD-A's wrong by one frame: HD-A's candidate fails; RF12's passes, HD-A's MARK agrees (B mod Tf is
@@ -177,7 +193,7 @@ def _selftest():
     assert d["ok"] and d["label"] == "RF12" and not hd_c["check"]["ok"], d
     # 9. an EDGE step at HD-A not yet in bbgnd (+19 us in its mark): HD-B's mark vetoes HD-A's candidate; with RF12's L1
     #    decoded, RF12's candidate fails too, because HD-A's mark disagrees there -> refused, nothing stepped
-    sc9 = scene(rf_label=True); sc9[0] = ob("HD-A", TF, 0, 800.0, extra=19_000)
+    sc9 = scene(rf_label=True); sc9[0] = ob("HD-A", TF, 0, 200.0, extra=19_000)
     d = decide(corrs(), sc9, owners)
     assert not d["ok"] and d["why"] == "no label passes its check", d
     assert all(any(r["fail"] for r in c["check"]["rows"]) for c in d["candidates"]), d
@@ -185,8 +201,8 @@ def _selftest():
     sc10 = scene(); sc10[0]["label_gps_ns"] = None
     assert decide(corrs(), sc10, owners)["why"] == "no decoded label"
     print("selftest OK -- tonight's chain (one HD label, RF12 marks) steps to the hidden error within "
-          f"{abs(decide(corrs(), scene(), owners)['step_ns'] - float(E)):.0f} ns on RF12's precision with the gate test "
-          "passing; a one-frame label error is refused; a 1,297-frame error under a weak RF12 is accepted but keeps the gate "
+          f"{abs(float(decide(corrs(), scene(), owners)['step_ns'] - E)):.0f} ns on RF12's precision with the gate test "
+          "passing (an 800 ns HD mark keeps it shut: blind to N = 1,297); exact with the PHC near zero or 3 years off; a one-frame label error is refused; a 1,297-frame error under a weak RF12 is accepted but keeps the gate "
           "shut; STEP_PENDING, stale, UNLOCKED, a failed watermark verdict and a single owner are each refused with the "
           "reason logged; two right labels agree on one step, and a wrong one is attributed by that station's own mark; an unpublished "
           "+19 us edge step is refused; no label, no step")
