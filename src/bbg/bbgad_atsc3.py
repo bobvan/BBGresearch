@@ -18,6 +18,20 @@ averaging.  SigClock named by RF channel ("a3:rf12"); the facility is not read w
 import argparse, hashlib, json, os, socket, sys, tempfile, time
 from fractions import Fraction as Fr
 import numpy as np
+import wms as _wms                                                      # for the version tag on the wire
+
+
+def core_version_tag(arm, arm_version, wms_version, extra=None):
+    """The mark's core_version on the wire (16 bytes): WHICH CODE made the mark, so bbgnd's desk starts a new segment on any change
+    (PROV_KEYS) instead of booking a method change as the station's step.  Until 12-18 evening it carried the arm's date and (HD)
+    the nrsc5 patch and NOT the watermark solver's version, so the 18:00Z and 18:45Z a3:rf12 marks, timed by two solver versions,
+    were provenance-identical on the wire and the +98 ns between them was a step_candidate.  Layout: arm + four hex of the arm's
+    VERSION + four of wms.VERSION (+ four of extra, the nrsc5 patch for HD); the full strings travel in the local record."""
+    h = lambda s: hashlib.sha256(str(s).encode()).hexdigest()[:4]
+    tag = f"{arm}{h(arm_version)}{h(wms_version)}" + (h(extra) if extra else "")
+    assert len(tag.encode()) <= 16, tag
+    return tag
+
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
@@ -26,9 +40,10 @@ for p in (HERE, os.path.join(ROOT, "tools")):
 import atsc3_boot as B
 from bbgad_hdradio import band_delay_of, verdict_code, frame_rate_true_ppb
 
-VERSION = "2026-12-18-a3share1"
+VERSION = "2026-12-18-a3share2"
+MARK_CONVENTION = "boot1"                 # the mark's convention (A-part start, parabolic peak); bump it when the convention moves
+CORE_VERSION = core_version_tag("a3", VERSION, _wms.VERSION, MARK_CONVENTION)
 ARM_NAME = "atsc3"
-CORE_VERSION = "a3-1218-boot1"                      # 16-byte wire field; the mark's convention (A-part start, parabolic peak) lives here
 CHAIN_ID = "a3rs1"                                  # the resampling chain (delay-compensated rational resample to 6.144 MS/s)
 OBS_ATSC3_BOOT = 4
 FS_BS = B.FS_BS
@@ -188,7 +203,7 @@ def observation(seg, rec, fit, gate, producer, side):
              "fine_time_source": (wms.fine_time_source(rec, n_in) if hasattr(wms, "fine_time_source") else "count"),   # which path timed it (wms 12-18)
              "mark_phc_ns": mark_phc_ns, "time_scale": "phc (GPS scale only on a LOCKED producer)",
              "systematic_provenance": sys_prov, "mark_input_sample": n_in, "q_used": q.get("i"), "wm_r": r, "frame_rate_ppb": frame_rate_ppb,
-             "core_version": CORE_VERSION}
+             "core_version": CORE_VERSION, "versions": {"arm": VERSION, "wms": _wms.VERSION, "convention": MARK_CONVENTION}}
     return o, local
 
 
@@ -393,6 +408,9 @@ def _selftest(raw=None):
     assert _need < 2.0, _need
     assert mem_gate(_need, "test", avail_gb=6.0)[0] and not mem_gate(_need, "test", avail_gb=1.2)[0], _need
     print(f"memory gate OK: need {_need:.2f} GB for a 130 M-sample segment; passes at 6.0 GB free, refuses at 1.2 GB free", flush=True)
+    _t = core_version_tag("a3", VERSION, _wms.VERSION, MARK_CONVENTION); assert _t == CORE_VERSION and len(_t.encode()) <= 16, _t
+    assert core_version_tag("a3", VERSION, "another-wms", MARK_CONVENTION) != _t and core_version_tag("a3", VERSION, _wms.VERSION, "boot2") != _t
+    print(f"core_version OK: {_t} (a3 + arm + wms + convention hashes), changes with the solver version", flush=True)
     rng = np.random.default_rng(7)
     # (1) synthetic train at the Mini's 6 MS/s, an indoor-whip SNR, 750 Hz CFO: marks, period and the FIRST mark against truth
     fs = 6e6; y, truth = synth_train(fs, 5.0, 0.1234567, float(P_S), snr_db=-3.0, cfo_hz=750.0, rng=rng)

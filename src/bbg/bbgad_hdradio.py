@@ -29,16 +29,30 @@ Outputs: (a) to bbgld's socket, the observation for the local chain (mark_phc ex
 import argparse, hashlib, json, os, re, socket, subprocess, sys, tempfile, time
 from fractions import Fraction as Fr
 import numpy as np
+import wms as _wms                                                      # for the version tag on the wire
+
+
+def core_version_tag(arm, arm_version, wms_version, extra=None):
+    """The mark's core_version on the wire (16 bytes): WHICH CODE made the mark, so bbgnd's desk starts a new segment on any change
+    (PROV_KEYS) instead of booking a method change as the station's step.  Until 12-18 evening it carried the arm's date and (HD)
+    the nrsc5 patch and NOT the watermark solver's version, so the 18:00Z and 18:45Z a3:rf12 marks, timed by two solver versions,
+    were provenance-identical on the wire and the +98 ns between them was a step_candidate.  Layout: arm + four hex of the arm's
+    VERSION + four of wms.VERSION (+ four of extra, the nrsc5 patch for HD); the full strings travel in the local record."""
+    h = lambda s: hashlib.sha256(str(s).encode()).hexdigest()[:4]
+    tag = f"{arm}{h(arm_version)}{h(wms_version)}" + (h(extra) if extra else "")
+    assert len(tag.encode()) <= 16, tag
+    return tag
+
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 for p in (HERE, os.path.join(ROOT, "tools"), os.path.join(ROOT, "tools", "hdfold")):
     if p not in sys.path: sys.path.append(p)
-VERSION = "2026-12-18-share1"
+VERSION = "2026-12-18-share2"
 ARM_NAME = "hdradio"
 NRSC5 = os.environ.get("NRSC5", "/home/bob/src/nrsc5/build/src/nrsc5")
 NRSC5_PATCH_SHA = os.environ.get("NRSC5_PATCH_SHA", "6d00ed3b")   # sha256 of the HDT-logging patch (git diff), first 8 hex
-CORE_VERSION = f"hd{VERSION[2:4]}{VERSION[5:7]}{VERSION[8:10]}-{NRSC5_PATCH_SHA}"[:16]   # 16-byte wire field
+CORE_VERSION = core_version_tag("hd", VERSION, _wms.VERSION, NRSC5_PATCH_SHA)
 FS = Fr(1488375, 2)                 # nrsc5's input rate, 744187.5 S/s
 TF = Fr(65536, 44100)               # L1 frame period, s
 TF_SAMP = 1105920                   # frames in samples at FS (exact)
@@ -376,7 +390,8 @@ def observation(cap, seg, rec, st_hz, dec, producer, side):
              "frame_rate_ppb": frame_rate_ppb, "wm_r": r, "band_delay": bd, "systematic_provenance": sys_prov, "mark_input_sample": n_in, "q_used": q.get("i"),
              "fine_time_source": (wms.fine_time_source(rec, n_in) if hasattr(wms, "fine_time_source") else "count"),   # which path timed it (wms 12-18)
              "n_frames": dec.get("n_frames"), "blocks": dec.get("blocks"), "sis": dec["sis"], "alfn": alfn, "alfn_source": fr.get("alfn_source"),
-             "n_pids_ok": dec.get("n_pids_ok"), "n_pids": dec.get("n_pids"), "core_version": CORE_VERSION}
+             "n_pids_ok": dec.get("n_pids_ok"), "n_pids": dec.get("n_pids"), "core_version": CORE_VERSION,
+             "versions": {"arm": VERSION, "wms": _wms.VERSION, "nrsc5_patch": NRSC5_PATCH_SHA}}
     return o, local
 
 
@@ -616,6 +631,12 @@ def _selftest(raw, fs, fc, seconds=8.0):
     for f in fr_: f["alfn"] = None
     assert alfn_across(fr_) == 0, "an inconsistent field set must refuse"
     print(f"ALFN across frames OK: {hits}/40 five-frame sets at p = 0.8 fully labelled (a clean frame alone: 3 %), tiled m = 0, inconsistent set refused", flush=True)
+    # core_version carries the SOLVER's version: a different wms.VERSION gives a different tag (the desk's provenance rule then
+    # starts a new segment), the arm's and the patch's too, and the tag fits the 16-byte wire field
+    _t = core_version_tag("hd", VERSION, _wms.VERSION, NRSC5_PATCH_SHA); assert _t == CORE_VERSION and len(_t.encode()) <= 16, _t
+    assert core_version_tag("hd", VERSION, "another-wms", NRSC5_PATCH_SHA) != _t and core_version_tag("hd", "v0", _wms.VERSION, NRSC5_PATCH_SHA) != _t
+    assert core_version_tag("hd", VERSION, _wms.VERSION, "deadbeef") != _t
+    print(f"core_version OK: {_t} (hd + arm + wms + nrsc5 hashes), changes with the solver version", flush=True)
     errs = _chain_selftest()
     print(f"chain selftest OK: pulse time recovered through channelize() to {max(abs(e) for _, e in errs):.3f} us at both rates; channelize_stream identical to channelize at both", flush=True)
     # (1b) the slewed refusal needs only a sidecar, so it runs WITHOUT a raw file: a stand-in capture of 1,000 zero samples
