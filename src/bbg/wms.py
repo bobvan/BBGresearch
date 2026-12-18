@@ -62,8 +62,16 @@ X_BRIDGE_AGREE_S = CELL / 4   # and the comb at X must agree with the bridge to 
 PPS_EDGE_TOL_CELL = 0.25      # test 3's tolerance in cells: it decides the CELL integer across the bracket, and the PPS edge's own
                               # scatter is samples (0.03-0.07 on the Mini at 6 dB margin, 3.2 at 4.6 dB, 21.8 on the R2 at 10 MS/s);
                               # finer slips are test 4's and comb-at-X's to catch (50 ns)
-BAND_DELAY = {"airspy-2E9C7DD7": {207.0e6: {"ns": -3.9, "sd_ns": 2.0, "cal_id": "mini207-1218",
+BAND_DELAY = {"airspy-2E9C7DD7": {207.0e6: {"ns": -3.9, "sd_ns": 2.0, "cal_id": "mini207-1218", "gains": {"lna": 11, "mixer": 8, "vga": 5},
                                             "basis": "2026-12-18-timehat-mini-band-delay-and-i226-tick.md, one session"}}}
+# a band-delay cal is a value AT A CONFIGURATION: it applies only to a segment at the cal's gains (the lead, 12-18: today's
+# records at 14/8/5 read -14 and -26 ns at 207 against the morning's -3.9 at 11/8/5), else the mark carries assumed0's bound
+
+
+def cal_applies(bd, gains):
+    """True when the segment's gains equal the cal's on every key the cal names (a cal without gains applies to nothing)."""
+    cg = (bd or {}).get("gains") or {}
+    return bool(cg) and all((gains or {}).get(k) == v for k, v in cg.items())
 
 
 # ------------------------------------------------------------------------------------------------------ primitives
@@ -619,8 +627,9 @@ def solve(mm, side, device=None):
         # with the X's OWN comb as fine time, the X band's delay is common to comb and signal and cancels (0.0, source comb_at_X,
         # the arms' contract); a mark that rides the bridge needs the carried calibration, or carries the 50 ns bound
         xr["band_delay"] = ({"source": "comb_at_X", "ns": 0.0, "sd_ns": max(1.0, best["sd_ns"] / np.sqrt(max(best["n"], 1))), "cal_id": None} if own
-                            else {"source": "cal", "ns": bd["ns"], "sd_ns": bd["sd_ns"], "cal_id": bd["cal_id"]} if bd
-                            else {"source": "assumed0", "ns": 0.0, "sd_ns": 50.0, "cal_id": None, "bound": "unmeasured; 50 ns assumed; the mark rides the bridge"})
+                            else {"source": "cal", "ns": bd["ns"], "sd_ns": bd["sd_ns"], "cal_id": bd["cal_id"], "gains": bd["gains"]} if bd and cal_applies(bd, xr.get("gains"))
+                            else {"source": "assumed0", "ns": 0.0, "sd_ns": 50.0, "cal_id": None, "bound": "unmeasured; 50 ns assumed; the mark rides the bridge",
+                                  **({"cal_not_applied": f"{bd['cal_id']} is at gains {bd['gains']}, this segment at {xr.get('gains')}"} if bd else {})})
         o = xr["offset_samples"]; closure = best["D_ns"] if best["present"] else (t4[0]["closure_ns"] if t4 else None)
         if corr is None:
             xr["retune_correction"] = {"method": "none", "samples": 0, "ns": 0.0, "sd_ns": 0.0, "closure_ns": closure, "cal_id": None,
@@ -741,7 +750,7 @@ def _sim(fs=6e6, plan=((30.048e6, 1.2), (207.0e6, 0.8), (30.048e6, 1.2)), eps=-3
             for c0 in range(0, n, CH):
                 tt = np.arange(s + c0, s + min(c0 + CH, n)) / fs
                 for m in range(-6, 7): y[c0:c0 + tt.size] += 2500.0 * ph0 * np.exp(2j * np.pi * (-28627.0 + 64000.0 * m) * tt)
-        parts.append(y); segs.append({"i": i, "role": "Q" if fc < 1e8 else "X", "fc_hz": fc, "start": s, "end": s + n}); s += n
+        parts.append(y); segs.append({"i": i, "role": "Q" if fc < 1e8 else "X", "fc_hz": fc, "start": s, "end": s + n, "lna": 11, "mixer": 8, "vga": 5}); s += n
     x = np.concatenate(parts)
     if drop_at is not None:
         x = np.r_[x[:drop_at[0]], x[drop_at[0] + drop_at[1]:]]      # samples LOST, count continues
@@ -808,6 +817,10 @@ def _selftest(quick=False):
         # on the bridge the X band's delay is NOT common to comb and signal: the carried calibration applies (the sim's device has one
         # at 207 MHz), else the 50 ns assumed0 bound
         assert rn["x"][0]["band_delay"]["source"] == "cal" and rn["x"][0]["band_delay"]["ns"] == -3.9 and fine_time_source(rn, nsw[1]) == "bridge", rn["x"][0]["band_delay"]
+        # a cal is a value AT A CONFIGURATION: the same capture with the excursion at other gains gets assumed0, the mismatch named
+        siden["segments"][1]["lna"] = 14; rg = solve(np.memmap(pn_, dtype=np.int16, mode="r"), siden); bdg = rg["x"][0]["band_delay"]
+        assert bdg["source"] == "assumed0" and "mini207-1218" in bdg.get("cal_not_applied", "") and bdg["sd_ns"] == 50.0, bdg
+        assert cal_applies({"gains": {"lna": 11}}, {"lna": 11, "vga": 5}) and not cal_applies({"gains": {"lna": 11}}, {"lna": 14}) and not cal_applies({}, {"lna": 11})
         assert rn["tests"]["4_closure"]["pairs"][0]["tol_ns"] == CLOSURE_TOL_NS and rn["tests"]["4_closure"]["pass"], rn["tests"]["4_closure"]
         e_br = [((t_of(rn, n)[0] - truthn(n)[0]) + (t_of(rn, n)[1] - truthn(n)[1])) * 1e9 for n in nsw]
         assert max(abs(e) for e in e_br) < 8.0, e_br                                  # a smooth clock: the bridge is right to a few ns
