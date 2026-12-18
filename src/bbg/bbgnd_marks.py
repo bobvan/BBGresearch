@@ -13,14 +13,24 @@ decoded label, so B_obs = mark - label (ns, exact).  bbgnd keeps, per SigClock a
     (mark-only use is immune to it), anything else an EDGE step;
   * UNLOCKED: the lock-bit fraction below LOCK_MIN, OR the station's frame rate (against the producer's GPS-locked
     watermark) further than K_RATE sd from zero, where the sd is the rate's own and the RECEIVER-rate uncertainty from the
-    watermark (Survey: never a constant).  The rate test can SET the flag, never clear it; a rate with no sd sets it.
+    watermark (Survey: never a constant).  A rate with no sd sets it.  Once set it CLEARS only after UNLOCK_CLEAR_N
+    consecutive locked observations (Caleb, 2026-12-18: it used to clear on the next good capture);
+  * PROVENANCE (Caleb, 2026-12-18): each segment is keyed on the producer's chain, receiver serial, band-delay source and
+    cal_id, retune cal_id and site-constant version.  A change of key is OUR change -- a recalibration, a cable, a
+    receiver swap -- not the station's, so it starts a NEW segment (and resets that producer's offsets) as a
+    "provenance_change", never a step: before this a +3 us chain-delay correction was booked as the station's edge step
+    and published as STEP_PENDING.  A station step at the same instant is absorbed into the new segment (not detected);
+  * a SYSTEMATIC sd per producer (band delay, pre-injection site constant, chain residual): intercepts that no fit's
+    scatter can see, so sd_theta = hypot(fit sd, systematic sd, offset sd).
   * the producer's learned offset against the REFERENCE producer (theta is REF_RELATIVE until bbgnd removes geometry),
     so a second producer can carry the SigClock while the reference is away.
 
 publish() gives the fields for rtcm1313.sigcorr2_encode: theta = B at the epoch, epoch = the last CONFIRMATION (not the
 last change), steps and the last step, flags, and bbgnd's own now.  Every observe() returns an event dict carrying the
-numbers that decided it (a gate is DATA).  Refused: a capture with a drop, a chain not validated for mixing (Survey: a
-chain-delay error is an intercept, invisible downstream), no label.  Pure; no I/O.
+numbers that decided it (a gate is DATA), with the watermark solution and capture ids.  REFUSED: a watermark verdict that is
+not exactly "PASS" (a MISSING verdict is refused, never read as "no drop": Caleb), no wms_id or capture_id, a chain not
+validated for mixing (Survey: a chain-delay error is an intercept, invisible downstream), no stated systematic sd, no
+label.  A segment is usable once it holds CONFIRM_N observations.  Pure; no I/O.
 
     python3 bbgnd_marks.py --selftest
 """
@@ -38,6 +48,8 @@ CONFIRM_N = 2                # candidates that must agree to confirm a step
 WINDOW = 12                  # confirmed observations kept per segment (1 h at Survey's 5 min cadence)
 STALE_S = 1200.0             # a producer whose last confirmation is older than this is not used
 LOCK_MIN = 0.99              # HD lock-bit fraction below this -> UNLOCKED
+UNLOCK_CLEAR_N = 3           # consecutive locked observations to clear UNLOCKED
+PROV_KEYS = ("chain", "receiver_serial", "band_delay_source", "band_delay_cal_id", "retune_cal_id", "site_const_version")
 K_RATE = 5.0                 # frame rate further than this many sd from zero -> UNLOCKED
 PAIR_S = 600.0               # a producer's offset sample needs a reference confirmation within this
 OFFSET_N = 6                 # offset samples kept (median)
@@ -98,14 +110,16 @@ class Track:
     def __init__(self, producer):
         self.producer = producer; self.seg = []; self.cand = []; self.last_confirm = None
         self.steps = 0; self.last_step_t = None; self.last_step_kind = None; self.outliers = 0
-        self.unlocked = False; self.unlocked_why = None
+        self.unlocked = False; self.unlocked_why = None; self.locked_run = 0
+        self.prov = None; self.prov_changes = 0; self.sys_sd = None; self.sys_sd_parts = None
 
     @property
     def pending(self):
         return bool(self.cand)
 
     def usable(self, now):
-        return bool(self.seg) and self.last_confirm is not None and (now - self.last_confirm) / 1e9 <= STALE_S
+        return (len(self.seg) >= CONFIRM_N and self.last_confirm is not None and (now - self.last_confirm) / 1e9 <= STALE_S
+                and self.sys_sd is not None)
 
 
 class SigClockMarks:
@@ -118,22 +132,38 @@ class SigClockMarks:
 
     # ------------------------------------------------------------------ observations
     def observe(self, o):
-        """o: {'producer','t_gps_ns','mark_gps_ns','label_gps_ns' (int/Fraction/None),'sd_ns','chain','drop',
+        """o: {'producer','t_gps_ns','mark_gps_ns','label_gps_ns' (int/Fraction/None),'sd_ns','wms_verdict','wms_id',
+        'capture_id','systematic_sd_ns' ({name: sd}, e.g. band_delay, pre_injection, chain), the PROV_KEYS,
         'lock_frac' (HD, else None),'frame_rate_ppb','frame_rate_sd_ppb','wm_rate_sd_ppb'}.  -> event dict."""
-        ev = {"sigclock": self.sigclock, "producer": o["producer"], "t_gps_ns": o["t_gps_ns"]}
-        if o.get("drop"):
-            return dict(ev, event="refused", why="capture has a sample drop")
+        ev = {"sigclock": self.sigclock, "producer": o["producer"], "t_gps_ns": o["t_gps_ns"],
+              "wms_id": o.get("wms_id"), "capture_id": o.get("capture_id")}
+        v = o.get("wms_verdict")
+        if v != "PASS":
+            return dict(ev, event="refused", why="no watermark verdict" if v is None else f"watermark verdict {v!r}")
+        if not o.get("wms_id") or not o.get("capture_id"):
+            return dict(ev, event="refused", why="no wms_id or capture_id (provenance cannot be traced)")
         if o.get("chain") not in self.chains_ok:
             return dict(ev, event="refused", why=f"chain {o.get('chain')!r} not validated for mixing")
+        sysd = o.get("systematic_sd_ns")
+        if not isinstance(sysd, dict) or not sysd:
+            return dict(ev, event="refused", why="no systematic sd stated (band delay, pre-injection, chain)")
         if o.get("label_gps_ns") is None:
             return dict(ev, event="refused", why="no label (a mark-only observation is no use to bbgnd)")
         tr = self.tracks.setdefault(o["producer"], Track(o["producer"]))
         self._lock_state(tr, o)
         t, sd = o["t_gps_ns"], float(o["sd_ns"])
         B = Fraction(o["mark_gps_ns"]) - Fraction(o["label_gps_ns"])
+        key = tuple(o.get(k) for k in PROV_KEYS)
         ev.update(B_ns=float(B), sd_ns=sd, unlocked=tr.unlocked, unlocked_why=tr.unlocked_why)
+        if tr.seg and key != tr.prov:
+            old = dict(zip(PROV_KEYS, tr.prov)); new = dict(zip(PROV_KEYS, key))
+            tr.seg = [(t, B, sd)]; tr.cand = []; tr.last_confirm = t; tr.prov = key; tr.prov_changes += 1
+            tr.sys_sd = math.sqrt(sum(float(x) ** 2 for x in sysd.values())); tr.sys_sd_parts = dict(sysd)
+            self._reset_offsets(tr.producer)
+            return dict(ev, event="provenance_change", changed={k: (old[k], new[k]) for k in PROV_KEYS if old[k] != new[k]})
         if not tr.seg:
-            tr.seg = [(t, B, sd)]; tr.last_confirm = t
+            tr.seg = [(t, B, sd)]; tr.last_confirm = t; tr.prov = key
+            tr.sys_sd = math.sqrt(sum(float(x) ** 2 for x in sysd.values())); tr.sys_sd_parts = dict(sysd)
             return dict(ev, event="first")
         pred, sdp, _, _ = _predict(tr.seg, t)
         d = B - pred
@@ -144,6 +174,7 @@ class SigClockMarks:
             cleared = len(tr.cand)
             if cleared: tr.outliers += cleared; tr.cand = []
             tr.seg = (tr.seg + [(t, B, sd)])[-WINDOW:]; tr.last_confirm = t
+            tr.sys_sd = math.sqrt(sum(float(x) ** 2 for x in sysd.values())); tr.sys_sd_parts = dict(sysd)
             self._learn_offset(tr, t)
             return dict(ev, event="confirm", outliers_cleared=cleared)
         if tr.cand:
@@ -178,7 +209,14 @@ class SigClockMarks:
                 why.append("frame rate given with no uncertainty")
             elif abs(r) > K_RATE * sdr:
                 why.append(f"frame rate {r:+.2f} ppb is {abs(r) / sdr:.1f} sd from zero")
-        tr.unlocked = bool(why); tr.unlocked_why = "; ".join(why) or None
+        if why:
+            tr.unlocked = True; tr.unlocked_why = "; ".join(why); tr.locked_run = 0
+        else:
+            tr.locked_run += 1
+            if tr.unlocked and tr.locked_run >= UNLOCK_CLEAR_N:
+                tr.unlocked = False; tr.unlocked_why = None
+            elif tr.unlocked:
+                tr.unlocked_why = f"clearing: {tr.locked_run} of {UNLOCK_CLEAR_N} consecutive locked observations"
 
     def _learn_offset(self, tr, t):
         if tr.producer == self.ref: return
@@ -219,17 +257,22 @@ class SigClockMarks:
             sp, chosen, off = best; off_sd = sp if math.isfinite(sp) else FLOOR_NS.get(self.observable, 0.0); via = "offset"
         B, sdB, om, sdom = _predict(chosen.seg, chosen.last_confirm)
         theta = B - off
+        sd_theta = math.sqrt(sdB ** 2 + off_sd ** 2 + chosen.sys_sd ** 2)
         flags = FLAG_REF_RELATIVE
         if any(tr.pending for tr in usable.values()): flags |= FLAG_STEP_PENDING
         if any(tr.unlocked for tr in usable.values()): flags |= FLAG_UNLOCKED
         last = [tr.last_step_t for tr in self.tracks.values() if tr.last_step_t]
         return {"sig_id": self.sigclock, "freq_hz": self.freq_hz, "observable": self.observable,
                 "epoch_gps_ns": chosen.last_confirm, "theta_ns": float(theta), "omega_ns_s": om if om is not None else 0.0,
-                "sd_theta_ns": math.hypot(sdB, off_sd), "sd_omega_ns_s": sdom if sdom is not None else float("nan"), "cov": 0.0,
+                "sd_theta_ns": sd_theta, "sd_omega_ns_s": sdom if sdom is not None else float("nan"), "cov": 0.0,
                 "n_clocks": len(usable), "flags": flags, "ref": self.ref, "period_ns": self.period,
                 "grid_phase_ns": self.grid_phase_ns, "steps": max((tr.steps for tr in self.tracks.values()), default=0),
                 "last_step_gps_ns": max(last) if last else 0, "now_gps_ns": now_gps_ns,
-                "via": via, "producer": chosen.producer}
+                "via": via, "producer": chosen.producer, "sd_parts": {"fit": sdB, "offset": off_sd,
+                                                                       **(chosen.sys_sd_parts or {})}}
+
+
+_DROP = object()          # selftest: a keyword set to this REMOVES the field (a missing field, not a None)
 
 
 def _selftest():
@@ -240,16 +283,26 @@ def _selftest():
     TF = Fraction(65536 * 10 ** 9, 44100); P12 = Fraction(2218 * 10 ** 6, 9); G12 = Fraction(1006000000, 9)
     T0 = 1_480_000_000 * 10 ** 9; MIN5 = 300 * 10 ** 9
     PATH = {"MadHat": 0, "NewHat": 31_250}                     # receive-path term (ns), a site constant: never a real value
+    NCAP = [0]
+    def prov(chain, **kw):
+        """Every field the interface requires of a producer's observation (the selftest must not lean on a missing one)."""
+        NCAP[0] += 1
+        d = {"wms_verdict": "PASS", "wms_id": f"wms-{NCAP[0]}", "capture_id": f"cap-{NCAP[0]}", "chain": chain,
+             "receiver_serial": "SN-1", "band_delay_source": "assumed0", "band_delay_cal_id": None, "retune_cal_id": None,
+             "site_const_version": 1, "systematic_sd_ns": {"band_delay": 400.0 if chain != "x310" else 50.0,
+                                                            "pre_injection": 5.0}}
+        d.update(kw); return d
 
     def hd_obs(prod, k, B_true, sd=500.0, **kw):
         t = T0 + k * MIN5
         alfn = int(t / TF)
         lab = alfn * TF
         mark = int(lab + Fraction(B_true) + PATH[prod] + Fraction(rnd.gauss(0, sd)))
-        o = {"producer": prod, "t_gps_ns": t, "mark_gps_ns": mark, "label_gps_ns": lab, "sd_ns": sd, "chain": "airspy6",
-             "drop": False, "lock_frac": 1.0, "frame_rate_ppb": rnd.gauss(0, 0.5), "frame_rate_sd_ppb": 0.5,
-             "wm_rate_sd_ppb": 0.3}
-        o.update(kw); return o
+        o = {"producer": prod, "t_gps_ns": t, "mark_gps_ns": mark, "label_gps_ns": lab, "sd_ns": sd, **prov("airspy6"),
+             "lock_frac": 1.0, "frame_rate_ppb": rnd.gauss(0, 0.5), "frame_rate_sd_ppb": 0.5, "wm_rate_sd_ppb": 0.3}
+        o.update(kw)
+        for k in [k for k, v in kw.items() if v is _DROP]: del o[k]
+        return o
 
     B_hd = 3 * 3600e9 + 17.25e9 + 123456.0
     # --- steady: two producers, reference first; confirmations advance the epoch; offset learned
@@ -260,6 +313,8 @@ def _selftest():
             assert e["event"] in ("first", "confirm"), e
     pub = st.publish(T0 + 11 * MIN5 + 10 ** 9)
     assert pub["via"] == "reference" and abs(pub["theta_ns"] - B_hd) < 1500 and not pub["flags"] & FLAG_STEP_PENDING, pub
+    # the systematic sd is a FLOOR under the fit's: 12 points shrink the fit sd, never the band delay (Caleb)
+    assert pub["sd_theta_ns"] >= 400.0 and pub["sd_parts"]["band_delay"] == 400.0 and pub["sd_parts"]["fit"] < 400.0, pub
     assert pub["epoch_gps_ns"] == T0 + 11 * MIN5 and pub["n_clocks"] == 2 and pub["steps"] == 0
     o_nh, _ = st.offset("NewHat"); assert abs(float(o_nh) - 31_250) < 1500, o_nh
     # --- one OUTLIER (+50 us): pending at once, then cleared by a normal observation; B unchanged, no step
@@ -286,7 +341,7 @@ def _selftest():
     def b_obs(k, B_true, sd=15.0):
         t = T0 + k * MIN5; n = int((t - G12) / P12); lab = G12 + n * P12
         return {"producer": "MadHat", "t_gps_ns": t, "mark_gps_ns": int(lab + Fraction(B_true) + Fraction(rnd.gauss(0, sd))),
-                "label_gps_ns": lab, "sd_ns": sd, "chain": "x310", "drop": False, "lock_frac": None, "frame_rate_ppb": 0.1,
+                "label_gps_ns": lab, "sd_ns": sd, **prov("x310"), "lock_frac": None, "frame_rate_ppb": 0.1,
                 "frame_rate_sd_ppb": 0.2, "wm_rate_sd_ppb": 0.1}
     rf = SigClockMarks("ATSC3-RF12-BOOT", 4, 207_000_000, P12, float(G12), "MadHat", {"x310"})
     B12 = 15.438e9 + 1234.0
@@ -304,13 +359,13 @@ def _selftest():
         s_ = SigClockMarks("HD-Y", 3, 1, TF, 0, "MadHat", {"airspy6"}); s_.k_scatter = k_scatter
         for k in range(12):
             t = T0 + k * MIN5; lab = int(t / TF) * TF
-            s_.observe({"producer": "MadHat", "t_gps_ns": t, "label_gps_ns": lab, "sd_ns": 50.0, "chain": "airspy6",
+            s_.observe({"producer": "MadHat", "t_gps_ns": t, "label_gps_ns": lab, "sd_ns": 50.0, **prov("airspy6"),
                         "mark_gps_ns": int(lab + Fraction(B_hd) + (840 if k % 2 else -840)), "lock_frac": 1.0})
         evs = []
         for j, x in enumerate(extra):
             t = T0 + (12 + j) * MIN5; lab = int(t / TF) * TF
             evs.append(s_.observe({"producer": "MadHat", "t_gps_ns": t, "label_gps_ns": lab, "sd_ns": 50.0,
-                                   "chain": "airspy6", "mark_gps_ns": int(lab + Fraction(B_hd) + x), "lock_frac": 1.0}))
+                                   **prov("airspy6"), "mark_gps_ns": int(lab + Fraction(B_hd) + x), "lock_frac": 1.0}))
         return s_, evs
     _, (e_fixed,) = run(0.0, [3200])
     _, (e_new,) = run(K_STEP, [3200])
@@ -320,13 +375,22 @@ def _selftest():
     assert evs[-1]["event"] == "step_confirmed" and evs[-1]["kind"] == "edge", evs
     c_fixed, c_new = e_fixed["limit_ns"], e_new["limit_ns"]
     # --- refusals, each with its reason
-    for kw, why in ((dict(drop=True), "drop"), (dict(chain="hackrf"), "chain"), (dict(label_gps_ns=None), "no label")):
-        e = st.observe(hd_obs("MadHat", 16, Bs, **kw)); assert e["event"] == "refused" and why in e["why"], e
-    # --- UNLOCKED: lock bit, a rate far from zero against its sd, and a rate with no sd; a locked one stays clear
-    for kw, flag in ((dict(lock_frac=0.0), True), (dict(frame_rate_ppb=50.0), True),
-                     (dict(frame_rate_ppb=2.0, frame_rate_sd_ppb=0.0, wm_rate_sd_ppb=0.0), True), (dict(frame_rate_ppb=1.0), False)):
-        e = st.observe(hd_obs("MadHat", 16, Bs, **kw)); assert e["unlocked"] is flag, (kw, e)
-        assert bool(st.publish(T0 + 16 * MIN5)["flags"] & FLAG_UNLOCKED) is flag
+    # --- refusals, each with its reason.  A MISSING verdict is refused, never read as "no drop" (Caleb)
+    for kw, why in ((dict(wms_verdict="FAIL:drop"), "verdict 'FAIL:drop'"), (dict(wms_verdict=_DROP), "no watermark verdict"),
+                    (dict(wms_verdict=None), "no watermark verdict"), (dict(wms_id=None), "wms_id"),
+                    (dict(capture_id=_DROP), "capture_id"), (dict(systematic_sd_ns=_DROP), "systematic sd"),
+                    (dict(chain="hackrf"), "chain"), (dict(label_gps_ns=None), "no label")):
+        e = st.observe(hd_obs("MadHat", 16, Bs, **kw)); assert e["event"] == "refused" and why in e["why"], (kw, e)
+    # --- UNLOCKED: lock bit, a rate far from zero against its sd, and a rate with no sd each SET it ...
+    for kw in (dict(lock_frac=0.0), dict(frame_rate_ppb=50.0), dict(frame_rate_ppb=2.0, frame_rate_sd_ppb=0.0, wm_rate_sd_ppb=0.0)):
+        e = st.observe(hd_obs("MadHat", 16, Bs, **kw)); assert e["unlocked"] is True, (kw, e)
+        assert st.publish(T0 + 16 * MIN5)["flags"] & FLAG_UNLOCKED
+    # ... and it CLEARS only after UNLOCK_CLEAR_N consecutive locked observations, not the next good one (Caleb)
+    for j in range(UNLOCK_CLEAR_N):
+        st.observe(hd_obs("MadHat", 16, Bs, frame_rate_ppb=1.0))
+        want = j + 1 >= UNLOCK_CLEAR_N
+        assert (not st.tracks["MadHat"].unlocked) is want, (j, st.tracks["MadHat"].unlocked_why)
+        assert bool(st.publish(T0 + 16 * MIN5)["flags"] & FLAG_UNLOCKED) is (not want)
     # --- the reference goes away: NewHat carries it via its learned offset (relearned after the label step)
     for k in range(17, 23): st.observe(hd_obs("NewHat", k, Bs)); st.observe(hd_obs("MadHat", k, Bs))
     for k in range(23, 30): st.observe(hd_obs("NewHat", k, Bs))
@@ -334,6 +398,26 @@ def _selftest():
     assert pa["via"] == "offset" and pa["producer"] == "NewHat" and abs(pa["theta_ns"] - Bs) < 2000, pa
     # --- everyone stale: nothing published
     assert st.publish(T0 + 29 * MIN5 + int(STALE_S * 1e9) + 1) is None
+    # --- a PRODUCER's provenance change is not the STATION's step (Caleb).  Control first: +3 us with the SAME provenance
+    #     is a candidate (the detector still works); then +3 us with a new band-delay calibration is a provenance change:
+    #     new segment, no step, no STEP_PENDING, offsets reset, usable again after CONFIRM_N observations
+    def fresh():
+        s_ = SigClockMarks("HD-P", 3, 1, TF, 0, "MadHat", {"airspy6"})
+        for k in range(8): s_.observe(hd_obs("MadHat", k, B_hd, sd=200.0))
+        return s_
+    sc = fresh()
+    e = sc.observe(hd_obs("MadHat", 8, B_hd + 3000, sd=200.0)); assert e["event"] == "step_candidate", e
+    sp = fresh()
+    newcal = dict(band_delay_source="comb_at_X", band_delay_cal_id="cal-207-1", systematic_sd_ns={"band_delay": 30.0,
+                                                                                                   "pre_injection": 5.0})
+    e = sp.observe(hd_obs("MadHat", 8, B_hd + 3000, sd=200.0, **newcal))
+    assert e["event"] == "provenance_change" and set(e["changed"]) == {"band_delay_source", "band_delay_cal_id"}, e
+    trp = sp.tracks["MadHat"]
+    assert trp.steps == 0 and trp.prov_changes == 1 and not trp.pending and sp.publish(T0 + 8 * MIN5) is None
+    e = sp.observe(hd_obs("MadHat", 9, B_hd + 3000, sd=200.0, **newcal)); assert e["event"] == "confirm", e
+    pp = sp.publish(T0 + 9 * MIN5)
+    assert pp and pp["steps"] == 0 and not pp["flags"] & FLAG_STEP_PENDING and abs(pp["theta_ns"] - B_hd - 3000) < 600, pp
+    assert pp["sd_parts"]["band_delay"] == 30.0
     # --- END TO END: publish -> 1313 v2 frame -> decode -> a consumer at the reference site recovers its PHC error
     pe = st2.publish(T0 + 7 * MIN5 + 30 * 10 ** 9)
     fr = R.sigcorr2_encode(pe["sig_id"], pe["freq_hz"], pe["observable"], pe["epoch_gps_ns"], pe["theta_ns"], pe["omega_ns_s"],
@@ -351,8 +435,11 @@ def _selftest():
           "are confirmed and classified; RF12 noise under its floor is not a step; "
           f"a +3.2 us epoch on a steady 0.84 us station whose producer understates its sd is flagged by the fixed rule "
           f"(limit {c_fixed:.0f} ns) and confirmed by the scatter-scaled one ({c_new:.0f} ns), which still confirms a +19 us "
-          "edge step; drop/chain/no-label refused with reasons; "
-          "UNLOCKED set by lock bit, by rate against its sd, and by a rate with no sd; the second producer carries the "
+          "edge step; a failed, MISSING or null watermark verdict, missing ids, no systematic sd, an unvalidated chain and no "
+          "label are each refused with the reason; a producer's provenance change starts a new segment and is never booked "
+          "as the station's step (the same +3 us with unchanged provenance is a step candidate); sd_theta carries the "
+          "systematic sd as a floor; UNLOCKED set by lock bit, by rate against its sd, and by a rate with no sd, and cleared "
+          f"only after {UNLOCK_CLEAR_N} consecutive locked observations; the second producer carries the "
           "SigClock when the reference goes stale; nothing published when all are stale; end to end through a 1313 v2 frame "
           f"a consumer recovers its PHC error to {abs(Ec - float(E)):.0f} ns")
 
