@@ -75,6 +75,9 @@ def judge(radio, fc_hz, comb_db, pps_db, pps_ok_len, expect, comb_min, pps_min):
 
 def analyse(iq_path, meta):
     import require_signals as RS
+    # refuse a record this arm does not understand (2026-12-18): the Airspy worker's shared int16 stream, or a non-u8 format
+    if meta.get("iq_shared") or (meta.get("format") is not None and not str(meta.get("format")).startswith("u8 IQ")):
+        raise ValueError(f"capture {meta.get('id')}: iq_shared={meta.get('iq_shared')} format={meta.get('format')!r}: not a u8 per-segment capture -- refused")
     x = from_u8(np.fromfile(iq_path, dtype=np.uint8))
     rate = float(meta["rate_hz"])
     if abs(rate / COMB_HZ - round(rate / COMB_HZ)) > 1e-9:
@@ -165,6 +168,12 @@ def run(sock_path, expect_path, item_prefix="watermark"):
 def _selftest():
     # spool:expired (2026-11-07): a raw gone before analysis raises FileNotFoundError, which the loop turns into a named alarm
     st = []
+    try:
+        analyse("/nonexistent/raw-gone-before-decode.iq", {"rate_hz": 2.048e6, "fc_hz": 300e6}); raise AssertionError("no error")
+    except FileNotFoundError: pass
+    try:
+        analyse("/nonexistent/x.cs16", {"rate_hz": 6e6, "fc_hz": 30.048e6, "iq_shared": True, "format": "int16 IQ"}); raise AssertionError("iq_shared accepted")
+    except ValueError: pass
     try:
         analyse("/nonexistent/raw-gone-before-decode.iq", {"rate_hz": 2.048e6, "fc_hz": 300e6}); raise AssertionError("no error")
     except FileNotFoundError:

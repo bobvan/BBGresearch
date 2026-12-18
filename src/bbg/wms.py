@@ -22,7 +22,7 @@ THE DROP VERDICT, four tests, each with its number and tolerance, PASS only if a
   1, 2  the transport tests from airspy_stream (counts; count against PHC elapsed);
   3     PPS against comb: the PPS interval in samples against the comb rate's prediction;
   4     Q-X-Q closure: the last Q's anchors against the Hermite prediction from the two before, in ns.
-    python3 wms.py --selftest                       # a physically simulated stream: comb edges truncated onto a 3.2 ns grid,
+    python3 wms.py --selftest [--quick]             # a physically simulated stream: comb edges truncated onto a 3.2 ns grid,
                                                     # a PPS, a wandering receiver rate, a drop that must be CAUGHT
     python3 wms.py CAPTURE.cs16 [--json OUT]        # the sidecar is CAPTURE.json beside it (or airspy_stream's meta path)
 """
@@ -352,7 +352,8 @@ def _sim(fs=6e6, plan=((30.048e6, 1.2), (207.0e6, 0.8), (30.048e6, 1.2)), eps=-3
     return xi, side, truth
 
 
-def _selftest():
+def _selftest(quick=False):
+    """quick: the clean stream and the 1,000-sample loss only (about 1 min); the full run (about 3 min) is the merge gate."""
     import tempfile
     with tempfile.TemporaryDirectory() as td:
         # 1. clean: PASS; the comb proved on both Q; t_of recovers the truth to a few ns; comb-at-X finds the coherent family
@@ -366,7 +367,10 @@ def _selftest():
         assert max(abs(e) for e in errs) < 10.0, errs
         xq = r["x"][0]; assert xq["comb_at_x"]["present"] and xq["band_delay"]["source"] == "comb_at_X", xq["comb_at_x"]
         pw = max(xq["families"], key=lambda f: f["power_db"]); assert pw["coh"] < COH_MIN and abs(pw["off_hz"] + 28627) < 300, pw
-        assert abs(xq["comb_at_x"]["D_ns"] + 3.9) < 2.0, xq["comb_at_x"]      # the simulated band delay, read from the comb at X
+        # comb-at-X must read the INJECTED band delay (-3.9 ns at 207 MHz in _sim) within its own sd of the mean
+        fb = [f for f in xq["families"] if f["off_hz"] == xq["comb_at_x"]["family_off_hz"]][0]
+        tol = max(1.5, 3 * fb["sd_ns"] / np.sqrt(fb["n"]))
+        assert abs(xq["comb_at_x"]["D_ns"] - (-3.9)) < tol, (xq["comb_at_x"], tol)
         assert r["tests"]["3_pps_vs_comb"]["pass"] and r["tests"]["4_closure"]["pass"] is None   # only two Q: no triple
         d_sim = xq["comb_at_x"]["D_ns"]
         # 2. a 1,000-sample loss inside the excursion: test 3 FAILS (the PPS interval is short of the comb's prediction)
@@ -374,6 +378,10 @@ def _selftest():
         r2 = solve(np.memmap(p2, dtype=np.int16, mode="r"), side2)
         g3 = r2["tests"]["3_pps_vs_comb"]["pairs"][0]
         assert r2["verdict"] == "FAIL" and not g3["pass"] and abs(g3["gap_samples"] + 1000) < 5, g3
+        if quick:
+            print(f"wms selftest --quick OK -- clean PASS, t_of within {max(abs(e) for e in errs):.1f} ns, band delay {d_sim:+.1f} ns "
+                  f"(injected -3.9, tol {tol:.1f}); a 1,000-sample loss FAILS test 3 ({g3['gap_samples']:+.0f} samples); test 4 and the "
+                  "transport-FAIL case are in the full run"); return
         # 3. three Q and two X: test 4 runs and passes on a clean stream; a loss between the last pair FAILS it
         plan = ((30.048e6, 1.2), (207.0e6, 0.8), (30.048e6, 1.2), (207.0e6, 0.8), (30.048e6, 1.2))
         xi3, side3, truth3 = _sim(plan=plan); p3 = os.path.join(td, "three.cs16"); xi3.tofile(p3)
@@ -389,13 +397,13 @@ def _selftest():
         assert solve(mm, side5)["verdict"] == "FAIL"
     print(f"wms selftest OK -- clean stream PASS, t_of within {max(abs(e) for e in errs):.1f} ns of truth at three samples, comb proved "
           f"64k over rivals on every Q; comb-at-X picks the coherent family (the strongest power, an unrelated line set, has coherence "
-          f"{pw['coh']:.2f}) and reads the simulated band delay as {d_sim:+.1f} ns; a 1,000-sample loss FAILS test 3 "
+          f"{pw['coh']:.2f}) and reads the injected band delay (-3.9 ns) as {d_sim:+.1f} ns (tol {tol:.1f}); a 1,000-sample loss FAILS test 3 "
           f"({g3['gap_samples']:+.0f} samples); a 6-sample slip FAILS test 4 ({t4['closure_ns']:+.0f} ns; clean closure {c4:+.1f} ns); "
           "a transport FAIL is a FAIL")
 
 
 def main():
-    if "--selftest" in sys.argv: _selftest(); return
+    if "--selftest" in sys.argv: _selftest(quick="--quick" in sys.argv); return
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cs16"); ap.add_argument("--side", default=None); ap.add_argument("--json", default=None)
     a = ap.parse_args(); mm, side = load_capture(a.cs16, a.side); r = solve(mm, side)

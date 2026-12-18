@@ -63,11 +63,22 @@ EPOCH_MAX_HZ = 62.5e6                                   # comb carrier-dominant 
 T_EPOCH = 1791200000                                    # fixed integer origin for the global field count (host time)
 
 
-def u8(path):
+def refuse_unknown_record(rec, path=None):
+    """A consumer must REFUSE a record it does not understand, never read it anyway (the lead, 2026-12-18): handed an
+    Airspy worker's record (iq_shared: one int16 stream file shared by every segment) this decoder would have read the
+    whole stream as one uint8 segment and gone on without error.  Accepts only u8 IQ, one file per segment."""
+    rec = rec or {}
+    if rec.get("iq_shared"): raise ValueError(f"record {rec.get('id')}: iq_shared (one stream file, int16): not a u8 per-segment capture -- refused")
+    fmt = rec.get("format")
+    if fmt is not None and not str(fmt).startswith("u8 IQ"): raise ValueError(f"record {rec.get('id')}: format {fmt!r} is not u8 IQ -- refused")
+
+
+def u8(path, rec=None):
     """MEMORY FIX (Bob-approved queued item; urgent after NewHat's 31 s host freeze, 2026-10-29): complex64, not complex128.
     The samples are 8-bit, so double precision carried nothing but bytes; bbgad@pn511 peaked at 734 MB on a 2 GB host.
     RULE (Caleb): any INDEX arithmetic on this output must be done in float64 -- under numpy 2's weak-scalar rules a Python
     int plus a float32 stays float32, which rounds sample positions to 0.25 at index ~4 M (field_walk was exactly that trap)."""
+    refuse_unknown_record(rec, path)
     u = np.fromfile(path, dtype=np.uint8).astype(np.float32)
     return (((u[0::2] - 127.5) + 1j * (u[1::2] - 127.5)) / 127.5).astype(np.complex64)
 
@@ -521,12 +532,12 @@ class Arm:
             # session's prediction carries the move through cmd_disp_ns.
             return [("health", {"key": "pn511:slewed", "ok": True, "max_age_s": 900,
                                 "summary": "session skipped: bbgld slewed or stepped the PHC during it (state untouched)"})]
-        A = hf[0]; xA = u8(A["iq"]); fs = float(A["rate_hz"])
+        A = hf[0]; xA = u8(A["iq"], A); fs = float(A["rate_hz"])
         tauA, eps, nl = comb_epoch(xA, fs, A["fc_hz"]); del xA                # free before the ATSC segments (memory fix)
         if tauA is None: return [("health", {"key": "pn511:epoch", "ok": False, "summary": f"HF comb epoch failed ({nl} lines)"})]
         msgs = []; clo = None; epsB = None; epoch_ok = True
         if len(hf) >= 2:
-            B = hf[-1]; tauB, epsB, nlB = comb_epoch(u8(B["iq"]), fs, B["fc_hz"])
+            B = hf[-1]; tauB, epsB, nlB = comb_epoch(u8(B["iq"], B), fs, B["fc_hz"])
             if tauB is not None:
                 e = (eps + epsB) / 2; dt = (B["sample_index_since_session"] - A["sample_index_since_session"]) / (fs * (1 - e)) + (tauB - tauA)
                 k = dt / HALF; clo = (k - round(k)) * HALF * 1e9; nret = B.get("retunes_before", 0) - A.get("retunes_before", 0)
@@ -567,7 +578,7 @@ class Arm:
             ch = int(str(U["label"])[2:]); pilot = P.channel_edge(ch) + P.PILOT_OFFSET; lo = float(U["fc_hz"]); off = lo - pilot
             ref = _reference(P, fs, lo, pilot, ((off - 0.45 * fs, off + 0.45 * fs),))
             step = float(T_FIELD) * fse                      # samples per field at the TRUE sample rate
-            xU = u8(U["iq"])
+            xU = u8(U["iq"], U)
             cU = _correlate(xU, ref)
             try:                                              # LOG-ONLY: a pilot failure must never cost the arm its observation
                 pl = pilot_and_near_line(xU, fs, -off)
@@ -689,6 +700,12 @@ def run(a):
 
 
 def _selftest():
+    # a record this decoder does not understand is REFUSED before any read (2026-12-18): an Airspy worker's shared int16
+    # stream (iq_shared), or a non-u8 format; a plain u8 record with or without a format field passes
+    for bad in ({"id": "a", "iq_shared": True, "format": "int16 IQ"}, {"id": "b", "format": "cs16"}):
+        try: refuse_unknown_record(bad); raise AssertionError(f"{bad} accepted")
+        except ValueError: pass
+    refuse_unknown_record({"id": "c", "format": "u8 IQ interleaved, (v-127.5)/127.5"}); refuse_unknown_record({}); refuse_unknown_record(None)
     # spool:expired (2026-11-07): a session whose raw was unlinked before decode yields ONE health message, no exception
     import tempfile
     with tempfile.TemporaryDirectory() as td:

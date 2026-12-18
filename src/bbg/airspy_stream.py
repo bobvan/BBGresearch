@@ -45,11 +45,37 @@ SAMPLE_INT16_IQ = 2                  # enum airspy_sample_type
 
 
 # ---------------------------------------------------------------------------------------------------------------- PHC
+REFUSED_CLOCKS = ("gem-ptp-timer",)     # the Pi 5's own MAC PHC: reads that look fine and mean nothing (the lead, 2026-12-18)
+
+
+def resolve_ptp(spec, sysfs="/sys/class/ptp", dev="/dev"):
+    """A PHC by CLOCK NAME or by path.  A /dev/ptpN number is a POSITION: on TimeHat ptp0 is the i226 and ptp1 the Pi's
+    gem-ptp-timer today, and a PCI rescan can swap them (LonSky, 12-05).  So a name ("54494d45006b") is matched against
+    every /sys/class/ptp/*/clock_name and must match exactly one; a path is accepted but its name is read back; and a
+    clock in REFUSED_CLOCKS is refused either way.  -> (path, clock_name)."""
+    names = {}
+    for d in sorted(os.listdir(sysfs)):
+        try: names[d] = open(os.path.join(sysfs, d, "clock_name")).read().strip()
+        except OSError: names[d] = None
+    if spec.startswith("/") or spec.startswith("ptp"):
+        base = os.path.basename(spec)
+        if base not in names: raise RuntimeError(f"{spec}: no such PHC in {sysfs} ({sorted(names)})")
+        name = names[base]
+    else:
+        hits = [d for d, n in names.items() if n == spec]
+        if len(hits) != 1: raise RuntimeError(f"clock_name {spec!r}: {len(hits)} PHCs match in {sysfs} ({names}) -- refusing")
+        base, name = hits[0], spec
+    if name in REFUSED_CLOCKS: raise RuntimeError(f"{base} is {name!r}: not a reference PHC, refusing")
+    return os.path.join(dev, base), name
+
+
 class Phc:
-    """A PHC as a POSIX clock.  now_ns() is clock_gettime_ns on its dynamic clock id: an int, never a float epoch."""
-    def __init__(self, path="/dev/ptp0"):
-        self.path = path; self.fd = os.open(path, os.O_RDONLY); self.clk = ((~self.fd) << 3) | 3
-        self.sys = "/sys/class/ptp/" + os.path.basename(path)
+    """A PHC as a POSIX clock, resolved by resolve_ptp (a clock name or a path; the Pi's own PHC refused).  now_ns() is
+    clock_gettime_ns on its dynamic clock id: an int, never a float epoch."""
+    def __init__(self, spec="/dev/ptp0", sysfs="/sys/class/ptp", dev="/dev"):
+        self.path, self.name = resolve_ptp(spec, sysfs, dev)
+        self.fd = os.open(self.path, os.O_RDONLY); self.clk = ((~self.fd) << 3) | 3
+        self.sys = os.path.join(sysfs, os.path.basename(self.path))
 
     def now_ns(self):
         return time.clock_gettime_ns(self.clk)
@@ -253,7 +279,8 @@ class Stream:
                "segments": segs, "count": st["count"], "overrun": st["overrun"], "forced_deadline": ctl["forced"],
                "streaming_at_stop": ctl["streaming_at_stop"], "control_err": ctl["err"], "block_cb_s": block_cb_s,
                "transfers": {"count_after": log_n, "phc_ns": log_t, "dropped_samples": log_d, "sample_count": log_s},
-               "ptp": {"path": phc.path, "clock_name": phc.clock_name(), "pins_before": pins_before, "pins_after": phc.pins(),
+               "ptp": {"path": phc.path, "clock_name": phc.clock_name(), "resolved_name": getattr(phc, "name", None),
+                       "pins_before": pins_before, "pins_after": phc.pins(),
                        "adj_ppb_before": adj_before, "adj_ppb_after": phc.adj_ppb(), "adj_sign": "kernel freq: positive = PHC fast"},
                "blind_no_host_clock": True}
         rec["transport"] = transport_verdict(rec)
@@ -423,7 +450,7 @@ class FakeLib:
 class FakePhc:
     """A PHC that advances with the samples (plus a small delivery latency), never touching a real clock."""
     def __init__(self, t0_ns=1_234_567_890_123_456_789):
-        self.t_ns = t0_ns; self.path = "fake"
+        self.t_ns = t0_ns; self.path = "fake"; self.name = "fake"
     def advance(self, s): self.t_ns += int(round(s * 1e9))
     def now_ns(self): return self.t_ns + 150_000
     def clock_name(self): return "fake"
@@ -485,6 +512,17 @@ def _selftest():
         finally:
             SETTLE_TRANSFERS = saved
     assert parse_plan("1e6:1:0,0,0:Q")[0]["fc_hz"] == 1e6
+    # resolve_ptp on a fake sysfs: by name; by path with the name read back; the Pi's own PHC refused by name and by path;
+    # an ambiguous or absent name refused
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        for d, n in (("ptp0", "gem-ptp-timer"), ("ptp1", "54494d45006b"), ("ptp2", "dup"), ("ptp3", "dup")):
+            os.makedirs(os.path.join(td, d)); open(os.path.join(td, d, "clock_name"), "w").write(n + "\n")
+        assert resolve_ptp("54494d45006b", td, "/fakedev") == ("/fakedev/ptp1", "54494d45006b")
+        assert resolve_ptp("/fakedev/ptp1", td, "/fakedev") == ("/fakedev/ptp1", "54494d45006b")
+        for bad in ("gem-ptp-timer", "/fakedev/ptp0", "dup", "nosuch", "/fakedev/ptp9"):
+            try: resolve_ptp(bad, td, "/fakedev"); raise AssertionError(f"{bad} resolved")
+            except RuntimeError: pass
     L = FakeLib(SER, phc=FakePhc())
     assert resolve_serial(L, "airspy-2E9C7DD7") == (SER, 1) and resolve_serial(L, "0x637862DC2E9C7DD7")[0] == SER
     try: resolve_serial(L, "airspy-DEADBEEF"); raise AssertionError("an absent suffix resolved")
@@ -503,7 +541,8 @@ def main():
     ap.add_argument("--plan", required=True, help="FC:SECS:LNA,MIX,VGA:ROLE;...  (ROLE Q = quiet tune, X = excursion)")
     ap.add_argument("--rate", type=float, default=6e6); ap.add_argument("--settle-s", type=float, default=0.05)
     ap.add_argument("--label", required=True); ap.add_argument("--out", default="/dev/shm/airspy")
-    ap.add_argument("--ptp", default="/dev/ptp0"); ap.add_argument("--who", default="caleb")
+    ap.add_argument("--ptp", default="/dev/ptp0", help="the reference PHC by CLOCK NAME (preferred: a number is a position) or path; the Pi's gem-ptp-timer is refused")
+    ap.add_argument("--who", default="caleb")
     ap.add_argument("--purpose", default="airspy_stream: one stream, retunes, transport verdict")
     ap.add_argument("--establish-id", default=None)
     ap.add_argument("--block-cb-s", type=float, default=None, help="HARDWARE DROP TEST: one callback sleeps this long")
