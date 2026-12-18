@@ -11,7 +11,12 @@ pilots, L1-Basic (16K LDPC 3/15, BCH, CRC-32) then L1-Detail (its mode from L1-B
 read.  The label for the ARM'S mark (the fitted A-part start of the first bootstrap, frame k = 0 of the fit) is
 field_k - k * P with P the exact frame period, from every frame that decoded; at least NEED frames must decode and agree
 to the field's own 1 ns grid, else no label is emitted and the record says why (the station stays mark-only for that
-capture).  TAI -> GPS by the constant 19 s.
+capture).  SCALE: the label is left on TAI, seconds since 1970 as A/331 defines the field, because the MARK is a PHC time and
+the PHC is TAI-numbered (PHC - REALTIME = +37 s); the desk's B = mark - label is then the field's lateness plus propagation,
+and it reproduces the 12-17 page (15.438 s on the X310 raw, arrival on TAI minus field).  The first deployed version
+(a3label1, 22:27Z to 22:5xZ on 2026-12-18) subtracted 19 s 'to GPS' and so published B 19 s large: a scale error the lead
+caught against that page at the first labelled mark; the wire key stays label_gps_ns (the HD arm's name), read it as 'the
+label on the mark's scale'.
 
 What the label refers to: A/322 defines the L1D time as the time of the first sample of the frame's bootstrap, that is the
 C part of symbol 0; the arm's mark convention (boot1) is the A-part start, 520 samples at 6.144 MS/s = 84.635 us later.
@@ -28,7 +33,7 @@ from math import gcd
 import atsc3_preamble as P, atsc3_l1 as L1, atsc3_l1d as L1D
 import atsc3_boot as B
 
-GPS_MINUS_TAI_S = -19                               # GPS = TAI - 19 s (constant since 1980)
+LABEL_SCALE = "TAI, seconds since 1970-01-01 (A/331), the PHC's own numbering; NOT shifted to GPS"
 FS_BS, FS_PHY = B.FS_BS, P.FS_PHY
 P_NS = B.P_RF12 * 10 ** 9                           # exact frame period, ns (Fraction)
 C_PART = 520                                        # samples at 6.144 MS/s between the bootstrap's first sample and the A-part start
@@ -86,8 +91,8 @@ def decode_frame(x, fs, t_c_s, cfg, iters_b=50, iters_d=200):
     out.update(tai_sec=int(tf["tai_sec"]), ns=int(ns)); return out
 
 
-def field_gps_ns(fr):
-    return (fr["tai_sec"] + GPS_MINUS_TAI_S) * 10 ** 9 + fr["ns"]
+def field_label_ns(fr):
+    return fr["tai_sec"] * 10 ** 9 + fr["ns"]
 
 
 def label_for_mark(read_iq, fs, fit, marks, channel, need=NEED, n_try=N_TRY):
@@ -95,7 +100,7 @@ def label_for_mark(read_iq, fs, fit, marks, channel, need=NEED, n_try=N_TRY):
     read_iq(lo, hi) -> input-rate IQ for input samples [lo, hi) of the segment (the arm passes a wms.iq closure);
     marks: [(pos_bs, q)] as find_marks_stream returns them (bs-rate samples from the segment start).
     -> dict(label_gps_ns (int|None), frames [...], n_tried, n_l1b, n_l1d, agree_ns, time_info_flag, refers, why)."""
-    rep = {"label_gps_ns": None, "frames": [], "n_tried": 0, "n_l1b": 0, "n_l1d": 0, "agree_ns": None, "refers": LABEL_REFERS}
+    rep = {"label_gps_ns": None, "frames": [], "n_tried": 0, "n_l1b": 0, "n_l1d": 0, "agree_ns": None, "refers": LABEL_REFERS, "scale": LABEL_SCALE}
     cfg = L1_CFG.get(channel)
     if cfg is None: rep["why"] = f"RF channel {channel} not tabled in L1_CFG (first-preamble carrier count unknown)"; return rep
     per_in = fit["period"] * fs / FS_BS
@@ -111,7 +116,7 @@ def label_for_mark(read_iq, fs, fit, marks, channel, need=NEED, n_try=N_TRY):
         fr = decode_frame(x, fs, (c_in - lo) / fs, cfg); fr["k"] = k; fr["q"] = round(float(q)); rep["frames"].append(fr); rep["n_tried"] += 1
         rep["n_l1b"] += int(fr["l1b_crc"]); rep["n_l1d"] += int(fr["l1d_crc"])
         if fr["l1d_crc"]:
-            labels.append(Fr(field_gps_ns(fr)) - k * P_NS); rep["time_info_flag"] = fr.get("time_info_flag")
+            labels.append(Fr(field_label_ns(fr)) - k * P_NS); rep["time_info_flag"] = fr.get("time_info_flag")
         if len(labels) >= need: break
     if len(labels) < need:
         rep["why"] = f"{len(labels)} frame(s) with a time field, need {need} ({rep['n_l1b']} L1-Basic, {rep['n_l1d']} L1-Detail of {rep['n_tried']} tried)"
@@ -184,7 +189,7 @@ def synth_labelled_stream(fs, seconds, t0_s, tai0_sec, ns0, rng, snr_db=12.0, cf
     kk = np.arange(n); x = x * np.exp(2j * np.pi * cfo_hz * kk / fs).astype(np.complex64)
     pw = np.mean(np.abs(x[np.abs(x) > 0]) ** 2); nv = 10 ** (-snr_db / 10) * pw
     x = x + np.sqrt(nv / 2) * (rng.standard_normal(n) + 1j * rng.standard_normal(n))
-    truth = {"c_start_s": np.array(c_starts), "label_gps_ns": (tai0_sec + GPS_MINUS_TAI_S) * 10 ** 9 + ns0, "frames": k}
+    truth = {"c_start_s": np.array(c_starts), "label_gps_ns": tai0_sec * 10 ** 9 + ns0, "frames": k}
     return x.astype(np.complex64), truth
 
 

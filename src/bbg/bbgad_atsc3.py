@@ -6,7 +6,7 @@ For every TV-band excursion (role X) of a capture that carries a PASSING waterma
 bootstrap symbol 0, fit one straight line (period and offset) through every bootstrap found, and emit ONE mark-only
 observation: the fitted A-part start of the FIRST bootstrap as a PHC time through wms.t_of (never a host clock), WITH the
 station's own LABEL for that mark when its L1 decodes (atsc3_label: the L1-Detail emission-time field of at least two frames,
-agreeing to the field's 1 ns grid, moved to frame 0 of the fit by whole periods; GPS = TAI - 19 s), so that the desk forms the
+agreeing to the field's 1 ns grid, moved to frame 0 of the fit by whole periods, on TAI as the PHC is), so that the desk forms the
 whole station bias B = mark - label and publishes it (Bob, 2026-12-18: producers decode the station's timestamps and the bias
 flows through bbgnd; no one-off calibration).  Without a decodable L1 (TimeHat's indoor whip) the observation is mark-only and
 the record says why; bbgnd then carries B mod P only.  Also against the watermark from the fitted period, and the mark's random sd from the residual
@@ -49,7 +49,7 @@ from bbgad_hdradio import band_delay_of, verdict_code, frame_rate_true_ppb
 # bookkeeping.  The string feeds core_version on the wire, and the desk restarts every track on a change (provenance_change
 # plus a two-observation warm-up), so a bookkeeping bump costs ten minutes of every producer's marks for nothing.  wms.VERSION
 # follows the same rule.  (share1/share2 tonight were bookkeeping bumps made before the rule; left as they are.)
-VERSION = "2026-12-18-a3label1"            # a mark's LABEL can now be set: bump (rule: TIME or LABEL could change)
+VERSION = "2026-12-18-a3label2"            # label on the PHC's TAI scale (a3label1 shifted it to GPS, B read 19 s large): LABEL changed, bump
 MARK_CONVENTION = "boot1"                 # the mark's convention (A-part start, parabolic peak); bump it when the convention moves
 CORE_VERSION = core_version_tag("a3", VERSION, _wms.VERSION, MARK_CONVENTION)
 ARM_NAME = "atsc3"
@@ -501,7 +501,7 @@ def _selftest(raw=None):
     assert _labl["n_l1d"] >= 2 and _labl["agree_ns"] is not None and _labl["agree_ns"] <= LB.AGREE_NS and _labl["time_info_flag"] == 3, _labl
     assert sent[-1]["obs"]["label_gps_ns"] == trl["label_gps_ns"]                                   # the label reaches bbgld's socket too
     o2l = rtcm1313.mark_from_json(rtcm1313.mark_to_json(obsl[0])); assert o2l["label_gps_ns"] == trl["label_gps_ns"]   # and the MARK line
-    print(f"labelled frames OK: {_labl['n_l1d']}/{_labl['n_tried']} frames decoded L1-Detail, agree {_labl['agree_ns']} ns, label == the field of the first frame (GPS = TAI - 19 s), MARK line and socket carry it", flush=True)
+    print(f"labelled frames OK: {_labl['n_l1d']}/{_labl['n_tried']} frames decoded L1-Detail, agree {_labl['agree_ns']} ns, label == the field of the first frame (on TAI, the PHC's scale), MARK line and socket carry it", flush=True)
     # FIRE the label gate: one frame's field moved by +1 ms (a field not stepping whole periods) -> frames disagree -> NO label,
     # the mark still emitted; and time_info_flag 0 (no time field in L1-Detail) -> no label with that reason
     yc, _ = LB.synth_labelled_stream(fs, 1.2, 0.0512, TAI0, NS0, rng, snr_db=12.0, cfo_hz=0.0, corrupt_frame=(1, 1_000_000))
