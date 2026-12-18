@@ -599,6 +599,20 @@ Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the 
   - **In running text:** "sig clock", "local sig correction", "network sig correction".
   - **"Tracking" is deliberately NOT used for this:** to a GNSS reader it means a receiver's signal-tracking loops.
   - `docs/design/bbgnd-transmitter-filter.md`, `docs/design/inter-clock-exchange-over-ntrip.md`.
+- **Marks desk · cold-start decision** (Bob's question, the lead's wording, 2026-12-18; Survey coined "Desk", Bob to veto). Two
+  decision points were both being called "the desk" in the lead's reports; only one is named that in code.
+  - **Marks desk** (bbgnd side; `bbgnd_marks.Desk`, Survey, 2026-12-18): bbgnd's front desk for MARK observations from producers.
+    It takes each producer's labelled or label-free marks off the caster, dedups and orders them, keeps one track per CONFIGURED
+    SigClock with segments that restart on any provenance change (the arm's `core_version`), confirms a station bias B, raises
+    and confirms step candidates, and publishes the result as a SigNetCorr (the 1313 SIGCORR frame, with its age and flags:
+    LABEL_FREE, STEP_PENDING). It is network-side bookkeeping on observations other clocks made; it owns no radio and no PHC.
+  - **Cold-start decision** (consumer side; `bbgld_coldstart.decide`, run by `bbgad@remote`): on a clock with no GNSS, the one
+    step from "no second" to "a second": it takes the published SigNetCorrs, the clock's own marks from its arms, and the owners
+    table, and either proposes a PHC step (label station, E0, owners) or refuses with the gate that emptied the set. It runs before
+    the KF has anything to steer on and once per set of observations; after an accepted step the KF takes over.
+  - ⚠ **Neither is the KF.** The KF inside bbgld steers the PHC continuously from arm observations once a second is known; the
+    marks desk forms what the network publishes, the cold-start decision consumes it once. The lead's "remote desk" (today's
+    reports) meant the cold-start decision: RETIRED, say "the cold-start decision" or "bbgad@remote". A desk is always bbgnd's.
 - **SoOP floor** — the TDEV level at which a SoOP time observation stops averaging down, measured in **common view** (two
   GNSS-locked clocks, so the transmitter's own clock cancels, as SigNetCorr cancels it in an outage). Single-site TDEV is
   not the floor: it carries the SigClock's wander (NewHat ch19: 1.2 µs at 8.5 h single-site, 10–20 ns in common view). MEASURED
