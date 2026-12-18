@@ -50,6 +50,10 @@ CLOSURE_TOL_NS = 50.0         # test 4, when a mark inside the gap RIDES the bri
 CLOSURE_INT_TOL_NS = 3906.25  # test 4 when every X in the gap has its own comb fine time: the bridge then carries only the cell
                               # INTEGER, and a quarter cell is the integer check
 X_FIT_RMS_MAX_NS = 50.0       # the in-X fine-time fit (comb minus bridge, smoothed) must leave less than this, else the bridge stays
+X_FAMILY_TIE_COH = 0.02       # families whose coherence is within this of the best are TIED; the tie goes to the smaller |off_hz| (nearest the
+                              # fundamental), and the record says which rule picked.  A sideband family (f_m multiples: 12 kHz on the i226 at
+                              # adj 0, 8 kHz on an i210) is as coherent as the line and MEASURED to agree with it in D to under 1 ns (16:35Z Mini,
+                              # both tunes), so the pick does not move the time; the ambiguity gate below is for the case where it would
 X_FIT_CLIP_MAX = 0.05         # and may clip no more than this fraction of its blocks: a STEP inside the excursion (a sample slip) puts the
                               # minority side outside 4 MAD and the clipped fit then reads clean on the survivors (found by the selftest's
                               # 6-sample slip, 12-18); a Gaussian series clips well under 1 %
@@ -333,8 +337,27 @@ def _x_families(src, a, b, o, fs, H):
         dm = np.angle(np.mean(np.exp(2j * np.pi * d / CELL))) * CELL / (2 * np.pi); d = dm + ((d - dm + CELL / 2) % CELL - CELL / 2)
         fams.append({"off_hz": off, "power_db": lev, "coh": float(np.median(s_[:, 2])), "D_ns": float(np.median(d) * 1e9), "sd_ns": float(d.std() * 1e9), "n": int(d.size)})
         series[off] = np.c_[s_[:, 0] / fs, d, s_[:, 2]]
-    best = max(fams, key=lambda f: f["coh"]) if fams else None
+    best = pick_family(fams)
     return fams, (series[best["off_hz"]] if best else None)
+
+
+def pick_family(fams):
+    """The family whose fine time the excursion uses: the most coherent; a tie (coherence within X_FAMILY_TIE_COH of the best) goes
+    to the smallest |off_hz|.  Deterministic and stated, so the record never depends on list order (Survey, 12-18)."""
+    if not fams: return None
+    cmax = max(f["coh"] for f in fams); tied = [f for f in fams if f["coh"] >= cmax - X_FAMILY_TIE_COH]
+    return min(tied, key=lambda f: abs(f["off_hz"]))
+
+
+def family_ambiguity(fams, best):
+    """Among families that would pass the gates on their own (coherence >= COH_MIN, raw sd under 4x the fit limit), the spread of D:
+    two usable families that disagree by more than X_FIT_RMS_MAX_NS make the pick ambiguous (a sideband picked for the line)."""
+    cands = [f for f in fams if f["coh"] >= COH_MIN and f["sd_ns"] < 4 * X_FIT_RMS_MAX_NS]
+    spread = (max(f["D_ns"] for f in cands) - min(f["D_ns"] for f in cands)) if len(cands) > 1 else 0.0
+    return {"candidates": [{"off_hz": round(f["off_hz"], 1), "coh": round(f["coh"], 3), "D_ns": round(f["D_ns"], 1), "sd_ns": round(f["sd_ns"], 1)} for f in cands],
+            "D_spread_ns": spread, "ambiguous": spread > X_FIT_RMS_MAX_NS,
+            "picked": {"off_hz": round(best["off_hz"], 1), "rule": ("highest coherence" if sum(1 for f in fams if f["coh"] >= best["coh"] - X_FAMILY_TIE_COH) == 1
+                                                                   else f"coherence tie (within {X_FAMILY_TIE_COH}) to the smallest |off_hz|")}}
 
 
 def fit_D(ser):
@@ -429,14 +452,18 @@ def solve(mm, side, device=None):
                 xr["band_delay"] = {"source": "bridge", "ns": 0.0, "sd_ns": 30.0, "cal_id": None}; out["x"].append(xr); continue
             (jp, qp), (jn, qn) = prev[-1], nxt[0]
             H, moved = hermite(qp, qn); xr["carry"] = {"method": "bracket-hermite", "carry_s": qn["t0"] - qp["t1"], "cells_moved": moved, "bridge_q": [qs[jp]["i"], qs[jn]["i"]]}
-            fams, ser = _x_families(src, a, b, o, fs, H); best = max(fams, key=lambda f: f["coh"]); xr["families"] = fams
+            fams, ser = _x_families(src, a, b, o, fs, H); best = pick_family(fams); xr["families"] = fams; xr["family_pick"] = family_ambiguity(fams, best)
             xr["comb_at_x"] = {"family_off_hz": best["off_hz"], "coh": best["coh"], "D_ns": best["D_ns"], "sd_ns": best["sd_ns"], "n": best["n"], "present": best["coh"] >= COH_MIN}
             xr["proof"] = comb_proof(src, a, b, fs, min_db=PROOF_MIN_DB_X)   # RULE 1 at the excursion tune: notched, median grid against rivals
             # ---- the X's fine time: its OWN comb edges where they are proven and agree with the bridge, else the bridge (Bob's go, 12-18)
             ft = fit_D(ser) if ser is not None else None; why_x = []
             if not xr["comb_at_x"]["present"]: why_x.append(f"family coherence {best['coh']:.2f} < {COH_MIN}")
-            if not xr["proof"]["present"]: why_x.append(f"comb not proven at {g['fc_hz'] / 1e6:.3f} MHz (64k {xr['proof']['db'].get(64000, -99):.1f} dB)")
-            if ft is None: why_x.append("fewer than 8 coherent blocks")
+            if not xr["proof"]["present"]:
+                pdb = xr["proof"]["db"]; rival = max(v for k, v in pdb.items() if k not in (64000, 32000, 16000))
+                why_x.append(f"comb not proven at {g['fc_hz'] / 1e6:.3f} MHz: 64k {pdb.get(64000, -99):.1f} dB (floor {PROOF_MIN_DB_X:.1f}), best rival {rival:.1f} dB (needs +3)")
+            if xr["family_pick"]["ambiguous"]:
+                why_x.append(f"family ambiguous: {len(xr['family_pick']['candidates'])} usable families spread {xr['family_pick']['D_spread_ns']:.0f} ns in D > {X_FIT_RMS_MAX_NS:.0f}")
+            if ft is None: why_x.append(f"{int((ser[:, 2] >= 0.5).sum()) if ser is not None else 0} of {ser.shape[0] if ser is not None else 0} blocks coherent, need 8")
             else:
                 if abs(ft["D_median_ns"]) * 1e-9 > X_BRIDGE_AGREE_S: why_x.append(f"comb minus bridge {ft['D_median_ns']:.0f} ns: beyond a quarter cell of the bridge")
                 if ft["rms_ns"] > X_FIT_RMS_MAX_NS: why_x.append(f"in-X fit rms {ft['rms_ns']:.0f} ns > {X_FIT_RMS_MAX_NS:.0f}")
@@ -445,7 +472,10 @@ def solve(mm, side, device=None):
                 elif ft["n_clipped"] > X_FIT_CLIP_MAX * (ft["n"] + ft["n_clipped"]):
                     why_x.append(f"in-X fit clipped {ft['n_clipped']} of {ft['n'] + ft['n_clipped']} blocks (rms over all {ft['rms_all_ns']:.0f} ns): a step inside the excursion")
             if ft is not None:
-                xr["fine_time"] = dict(ft, source=("comb_at_X" if not why_x else "bridge"), bridge_disagreement_ns=ft["D_median_ns"], why=why_x)
+                xr["fine_time"] = dict(ft, source=("comb_at_X" if not why_x else "bridge"), bridge_disagreement_ns=ft["D_median_ns"], why=why_x,
+                                       summary=(f"comb_at_X: family {best['off_hz']:+.0f} Hz coh {best['coh']:.2f}, comb minus bridge median {ft['D_median_ns']:+.1f} ns, "
+                                                f"fit deg {ft['deg']} rms {ft['rms_ns']:.1f} ns over {ft['n']} blocks ({ft['n_clipped']} clipped), pp {ft['pp_ns']:.1f} ns"
+                                                if not why_x else "bridge: " + "; ".join(why_x)))
             else:
                 xr["fine_time"] = {"source": "bridge", "why": why_x, "D_ns_blocks": [], "n": 0}
             # the per-tune constant, RECORDED as a band-delay measurement with its conditions: comb minus bridge INCLUDES the
