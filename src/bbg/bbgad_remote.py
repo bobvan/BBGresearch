@@ -29,6 +29,7 @@ import rtcm1313 as R                                                   # noqa: E
 import bbgld_coldstart as CS                                           # noqa: E402
 
 VERSION = "remote-2026-12-18a"
+MARKS_LOGS = ["/var/lib/bbgld/hdradio-marks.jsonl", "/var/lib/bbgld/atsc3-marks.jsonl"]   # bbgad@hdradio / bbgad@atsc3 defaults
 LOCK = threading.Lock()
 LATEST = {}                      # sigclock -> sigcorr2_decode dict + "rx_mono" (receipt on the monotonic clock)
 
@@ -173,7 +174,8 @@ def connect_bbgld(path):
 def main():
     ap = argparse.ArgumentParser(description="bbgad@remote -- remote-GNSS arm: SigNetCorrs + local marks -> bbgld")
     ap.add_argument("--caster", default="gt:2113"); ap.add_argument("--mount", default="SIGNET")
-    ap.add_argument("--marks-log", action="append", default=[], help="a producing arm's MARK JSONL (repeatable)")
+    ap.add_argument("--marks-log", action="append", default=None,
+                    help=f"a producing arm's MARK JSONL (repeatable); default {MARKS_LOGS} (the arms' own defaults, Survey 2026-12-18)")
     ap.add_argument("--owners", default="/etc/bbg/owners.json", help="JSON {sigclock: owner}")
     ap.add_argument("--policy", default=None, help="JSON overrides for bbgld_coldstart.POLICY (min_owners, max_age_s, ...)")
     ap.add_argument("--group-s", type=float, default=30.0, help="marks within this many seconds (PHC) form one capture set")
@@ -188,7 +190,9 @@ def main():
     if not owners: print(f"WARNING: no owners file at {a.owners}: every decision will fail min_owners", flush=True)
     policy = json.load(open(a.policy)) if a.policy else None
     threading.Thread(target=signet_reader, args=(a.caster, a.mount), daemon=True).start()
-    tails = [MarkTail(p, a.from_start) for p in a.marks_log]
+    # the HD arm writes a MARK line only for a LABELLED observation (HD mark-only stays bbgld-local); the atsc3 arm writes
+    # every accepted one, label None.  A missing file is tailed from its creation (MarkTail reads size 0 until it appears).
+    tails = [MarkTail(p, a.from_start) for p in (a.marks_log if a.marks_log is not None else MARKS_LOGS)]
     logf = open(a.log, "a") if a.log else None
     sock = None; last_health = 0.0; n_ok = n_ref = 0
     print(f"bbgad@remote {VERSION}: /{a.mount} from {a.caster}; marks {a.marks_log}; owners {sorted(owners)}", flush=True)
