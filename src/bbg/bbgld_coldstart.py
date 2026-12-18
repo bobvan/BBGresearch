@@ -83,6 +83,14 @@ def decide(corrs, obs, owners, policy=None):
     sd_of = {o["sigclock"]: math.hypot(o["sd_ns"], C[o["sigclock"]]["sd_theta_ns"]) for o in use}
     cands = []
     for L in [o for o in use if o.get("label_gps_ns") is not None]:
+        if C[L["sigclock"]].get("label_free"):
+            # A LABEL_FREE correction carries theta = B mod period (the desk folds it: the producer never saw this station's
+            # label), so it fixes the second to within one period only.  Using it in label_error_ns would make E0 wrong by
+            # whole periods with nothing to say so (Survey, 2026-12-18: found while reading the gate for the lead).  The
+            # station stays a MARK-ONLY owner (grid_label_ns is invariant to a whole-period shift of B); it cannot be the anchor.
+            refusals.append({"sigclock": L["sigclock"], "refused": "label-free correction (theta is B mod period) cannot "
+                                                                    "anchor the second; station used mark-only"})
+            continue
         cL = C[L["sigclock"]]
         E0 = S.label_error_ns(L["mark_ns"], L["label_gps_ns"], cL["theta_ns"])
         sd0 = sd_of[L["sigclock"]]
@@ -194,6 +202,16 @@ def _selftest():
                     (dict(RF12=corr("RF12", P12, G12, 10.0, flags=2 | 8)), "UNLOCKED")):
         d = decide(corrs(**kw), scene(), owners)
         assert not d["ok"] and any(why in r["refused"] for r in d["refusals"]), (why, d)
+    # 4b. a LABEL-FREE RF12 correction (flags 2 | 16, theta folded mod P) may serve as the mark-only checker (same step as
+    #     case 1) but never as the anchor: with RF12 the only labelled station, the decision refuses and names the gate
+    kw_lf = dict(RF12=corr("RF12", P12, G12, 10.0, flags=2 | 16))
+    d = decide(corrs(**kw_lf), scene(), owners)
+    assert d["ok"] and d["label"] == "HD-A" and abs(float(d["step_ns"] - E)) < 60 and "owner3" in d["owners"], d
+    sc_lf = [ob("HD-A", TF, 0, 200.0, label=False), ob("HD-B", TF, 0, 200.0, label=False), ob("RF12", P12, G12, 15.0, label=True)]
+    d = decide(corrs(**kw_lf), sc_lf, owners)
+    assert not d["ok"] and any("label-free" in r["refused"] for r in d["refusals"]), d
+    d = decide(corrs(), sc_lf, owners)                               # control: the same scene with a WHOLE RF12 theta anchors
+    assert d["ok"] and d["label"] == "RF12", d
     # 5. a failed watermark verdict on RF12's capture: refused the same way
     sc5 = scene(); sc5[2]["wms_verdict"] = "FAIL:drop"
     d = decide(corrs(), sc5, owners)
