@@ -174,6 +174,10 @@ The R2 rows are the lead's readings of the sidecars; the TimeHat 14:55Z sidecar 
 | 15:04Z (150442) | R2 | FAIL: 131,072 reported dropped in 2 transfers | 8,251 / 8,213 / 9,866 / 137,582 | one block per retune plus floor; the fourth carries the two whole-transfer drops plus 6,510 (0.79 block, not a quantum). bbgld had restarted 40 s before and the NANO1 worker was in a reopen loop: the restart window, not separated |
 | 15:10Z (151000) | R2 | PASS, 0 dropped | 8,237 / 8,172 / 8,165 / 12,563 | one block per retune with the host quiet: **the R2 under bbgld loses a block on every `set_freq`**, as §1; the last retune's floor moved 4,371, the largest yet (5 s segments, the lowest-decile floor sees more of the USB schedule) |
 | 15:25Z (f8226b87) | Mini | PASS | 11,713 / −227 / 624 / 91 | one block plus the same 3.5 k floor shift at the first retune; refused on **test 4 closure 62.1 ns** (below) |
+| 16:00Z (card keep) | Mini | FAIL: 1,441,792 dropped in 1 transfer, INSIDE Q3 | 8,473 / 8,353 / 96 / 8,490 | the keep-to-card cycle (SD stall): three blocks lost at retunes 0, 1, 3 (test 3 −16,388.0 and −8,202.6) and the drop wrecks Q3's anchor (fit rms 507 ns, rate 1,074 ppb off), so the location could not close (1,071 ns) and closure read −6,484 ns; refused on test 1 and on those without NAMING the anchor: anchor gate added (fit rms > 50 ns refuses by name) [M] |
+| 16:20Z (RAM copy) | Mini | PASS, 0 dropped | 178 / 335 / 34 / 178 | clean; wms PASS, closure +26.5 ns; the closure look above [M] |
+| 16:25Z, 16:30Z | Mini | PASS | 3,565 / 166 / 178 / 85; 77 / 3,159 / 580 / 144 | PASSED under e532be4 (streamed wms), marks produced; the 3.5 k floor shift at retune 0 then at retune 1 (the lead) |
+| 16:35Z (48b9e085) | Mini | PASS | 3,523 / 264 / 113 / 106 | refused on **test 4 closure −55.6 ns**; its record (the first written) read above |
 | 15:35Z (36da1c6b) | Mini | PASS | 136 / 285 / 31 / 8,290 | one block at the LAST retune only (X-rf12→Q3), no floor shift at the first; refused on **test 4 closure 75.8 ns**, the HD arm alone |
 
 **The 3,519-sample floor shift at Q→X-fm recurs on the Mini** (14:55Z, 15:25Z): same retune, same size to 2 samples, with
@@ -210,8 +214,25 @@ is the delivery latency settling to a different level after the first retune of 
    blocks). The consequence is in the marks: inside an X their time rides the bridge, so across the 13 s X-fm it is
    uncertain by of order 100 ns with no test on that gap. The watermark is present during X; the fix is fine time from the
    X's own comb edges, the bridge for the cell integer only, closure on every pair by both end rates. Proposed, awaiting
-   Bob's decision; a kept raw is requested to separate clock wander (comb-at-X residuals bowing, sd well above the morning's
-   2.9 ns) from a fit artefact.
+   Bob's decision.
+
+   **MEASURED on a clean capture (16:20Z, a RAM copy by the lead's hand, no drops, steps 178 / 335 / 34 / 178; wms PASS,
+   closure as written +26.5 ns) and on the 16:35Z refusal record (−55.6 ns) [M].** Anchors: fit rms 3.6 / 0.5 / 1.7 ns
+   (16:20Z) and 4.2 / 2.0 / 1.6 (16:35Z), coherence 0.998. **The Mini's rate ramps inside the first anchor on every
+   capture**: Q0 −3479 → −3535 ppb start to end at 16:20Z, −3477 → −3527 at 16:35Z (and −3468 → −3526 at 16:00Z), while Q2
+   and Q3 hold within 5 to 27 ppb; by Q2 the rate is back up 41 ppb. A stream-start transient of the receiver's clock.
+   Closure three ways: gap 1 (14.1 s, X-fm, never tested as written) one-sided from Q0's end rate **+338.5 / +352.9 ns**,
+   from Q2's start rate −241.3 / +32.5, trapezoid +48.6 / +192.7; gap 2 (6.1 s, X-rf12) +26.5 / −55.6 one-sided, −0.3 /
+   −25.2 from the other end, +13.1 / −40.4 trapezoid. So test 4 would refuse every capture if it ran on the first gap, and
+   no rule from the anchors' end rates predicts the gap to better than tens of ns: the rate does not move linearly.
+   Comb-at-X against the bridge, per 20 ms block: **at 207 MHz flat, sd 3.4 and 4.1 ns** (237 blocks, coherence 0.989) at a
+   constant **−13.8 and −25.9 ns** on the two captures, same gains (14/8/5), 15 min apart; at 105.5 MHz sd 17.5 and 12.2 ns
+   with a bow (+9 → +27 → −19 ns by tenths of the 13 s excursion at 16:20Z), median +10.4 and −5.6. The comb at X measures
+   the bridge's error directly: tens of ns across 13 s, a few ns across 5 s, plus a constant per tune that moved 12 ns in
+   15 min and is not the morning's band delay (−3.9 ± 1.0 ns at 207, §1 of the band-delay page, other gains). `wms` records
+   `band_delay` = 0.0 when comb-at-X is present (the D is a check, not applied), so every 207 mark today carries about −14 to
+   −26 ns and every 105.5 mark the bow. Data: `/exp/caleb/timehat-keep-20261218T1620/` on gt (raw and sidecar),
+   `/exp/caleb/timehat-refusals-20261218/` (the record); look script `closure_look.py` with them.
 
 ## Lessons
 
