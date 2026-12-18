@@ -269,21 +269,40 @@ def chan_to_input(j, fs):
 # the watermark is removed from the copy the DECODER sees, and only there: the comb is located from the data of the same segment
 # (no PHC or host time read), the notch is zero-phase and unity-gain off the lines (overlap-added Hann blocks), so the frame
 # position nrsc5 reports is the same sample it would be without it; not applied when no comb is measured, and the record says so.
-COMB_HZ = 32000.0; NOTCH_HZ = 1000.0; NOTCH_MIN_DB = 3.0
+COMB_HZ = 32000.0; NOTCH_HZ = 1000.0; NOTCH_MIN_DB = 3.0     # applied when the lines stand >= 3 dB over their LOCAL floor AND the fold's best phase beats its runner-up by >= 3 dB
 
 
-def locate_comb(x, fs, comb_hz=COMB_HZ, nfft=1 << 20):
+def locate_comb(x, fs, comb_hz=COMB_HZ, nfft=1 << 20, local_hz=4000.0, line_hz=150.0):
     """The comb's line phase in the input baseband and its contrast, from the data: the power spectrum of the first nfft samples
     (~9.5 Hz bins at 10 MS/s) folded modulo the comb spacing.  The receiver's scale error moves a line by under a bin across the
-    band here, so one phase serves the whole band.  -> {line_phase_hz, contrast_db (on-grid vs mid-grid median), bin_hz}."""
-    n = min(len(x), nfft); X = np.abs(np.fft.fft(x[:n])) ** 2; f = np.fft.fftfreq(n, 1 / fs); phase = np.mod(f, comb_hz)
+    band here, so one phase serves the whole band.  CONTRAST is each line against its LOCAL floor (the median power within
+    +-local_hz of the line, the line's own +-line_hz excluded), the median over the lines: a comb measure that does not depend on
+    what else is in the band (the first version compared the lines to the whole band's mid-grid median, which in an FM band is
+    broadcast power and read +16.4 and +6.5 dB on two captures of one unchanged comb; 2026-12-18 23:xxZ).  Also returned: the
+    band-wide mid-grid figure as `contrast_band_db` for continuity, the fraction of lines individually over 3 dB, and the
+    second-best fold phase's margin, so a wrong phase cannot pass as a comb.  -> dict."""
+    n = min(len(x), nfft); X = np.abs(np.fft.fft(x[:n])) ** 2; f = np.fft.fftfreq(n, 1 / fs); phase = np.mod(f, comb_hz); bw = fs / n
     FB = 320; fe = np.linspace(0, comb_hz, FB + 1); idx = np.minimum((phase / comb_hz * FB).astype(int), FB - 1)
     lg = 10 * np.log10(X + 1e-30); fine = np.bincount(idx, lg, FB) / np.maximum(np.bincount(idx, None, FB), 1)
-    k = int(np.argmax(fine)); line_phase = 0.5 * (fe[k] + fe[k + 1])
+    order = np.argsort(fine)[::-1]; k = int(order[0]); line_phase = 0.5 * (fe[k] + fe[k + 1])
+    far = [j for j in order[1:] if min(abs(j - k), FB - abs(j - k)) > 3]; second_margin_db = float(fine[k] - fine[far[0]]) if far else 0.0
     d = np.mod(f - line_phase + comb_hz / 2, comb_hz) - comb_hz / 2
-    on = np.abs(d) < 3 * fs / n; mid = np.abs(d) > comb_hz / 4
-    contrast = 10 * np.log10(np.median(X[on]) / np.median(X[mid])) if on.any() and mid.any() else 0.0
-    return {"line_phase_hz": round(float(line_phase), 1), "contrast_db": round(float(contrast), 2), "bin_hz": round(fs / n, 2)}
+    on = np.abs(d) < 3 * bw; mid = np.abs(d) > comb_hz / 4
+    band = 10 * np.log10(np.median(X[on]) / np.median(X[mid])) if on.any() and mid.any() else 0.0   # the first version's figure, kept for continuity
+    # per line: the line's power (max within +-3 bins) over the median of its local floor
+    per = []
+    for fl in np.arange(line_phase - comb_hz * np.ceil(fs / 2 / comb_hz), fs / 2, comb_hz):
+        if abs(fl) > 0.47 * fs: continue
+        i0 = int(round(fl / bw)); w_line = int(line_hz / bw); w_loc = int(local_hz / bw)
+        lo, hi = i0 - w_loc, i0 + w_loc + 1; ii = np.arange(lo, hi) % n
+        seg = X[ii]; core = np.abs(np.arange(lo, hi) - i0) <= w_line
+        # the core's ENERGY over what the floor predicts for that many bins (a max over the core would be an extreme-value
+        # statistic: on noise alone it read +7.6 dB with every line "over 3 dB"; the energy ratio reads 0 dB there)
+        floor = np.median(seg[~core]) / np.log(2.0); nc = int(core.sum())      # median -> mean for exponential (noise) power: unbiased, still robust to lines
+        if floor > 0 and nc: per.append(10 * np.log10(seg[core].sum() / (nc * floor)))
+    per = np.array(per) if per else np.zeros(1)
+    return {"line_phase_hz": round(float(line_phase), 1), "contrast_db": round(float(np.median(per)), 2), "contrast_band_db": round(float(band), 2),
+            "lines_over_3db": round(float(np.mean(per > 3.0)), 3), "n_lines": int(per.size), "second_phase_margin_db": round(second_margin_db, 2), "bin_hz": round(bw, 2)}
 
 
 def notch_comb(y, fs, line_phase_hz, comb_hz=COMB_HZ, notch_hz=NOTCH_HZ, nb=1 << 17):
@@ -567,9 +586,10 @@ def process_capture(cap, producer, marks_log, send, workdir, allow_fold=True):
         a, b = seg["start"] + int(wms.SETTLE_S * fs), seg["end"]
         seg = dict(seg, start=a)
         x0 = wms.iq(mm, a, min(b, a + (1 << 20)))
-        loc = locate_comb(x0, fs); apply_notch = loc["contrast_db"] >= NOTCH_MIN_DB
+        loc = locate_comb(x0, fs); apply_notch = loc["contrast_db"] >= NOTCH_MIN_DB and loc["second_phase_margin_db"] >= NOTCH_MIN_DB
         notch = dict(loc, applied=apply_notch, notch_hz=NOTCH_HZ, band_fraction=round(2 * NOTCH_HZ / COMB_HZ, 3), min_db=NOTCH_MIN_DB)
-        print(f"  comb in the band: lines {loc['contrast_db']:+.1f} dB over mid-grid at {loc['bin_hz']} Hz bins -> notch {'applied' if apply_notch else 'NOT applied (under the floor)'}", flush=True)
+        print(f"  comb in the band: lines {loc['contrast_db']:+.1f} dB over their local floor ({loc['lines_over_3db']:.0%} of {loc['n_lines']} over 3 dB; band-wide {loc['contrast_band_db']:+.1f} dB; "
+              f"phase {loc['line_phase_hz']} Hz by {loc['second_phase_margin_db']:+.1f} dB) at {loc['bin_hz']} Hz bins -> notch {'applied' if apply_notch else 'NOT applied'}", flush=True)
         for st, lvl in hd_stations(x0, fs, float(seg["fc_hz"])):
             ok, g = mem_gate(MEM_NEED_GB, f"before {st / 1e6:.1f} MHz"); mem_log.append(g)
             if not ok:
@@ -733,9 +753,15 @@ def _selftest(raw, fs, fc, seconds=8.0):
     _lines = np.arange(8350.0 - 160 * COMB_HZ, _fs / 2, COMB_HZ); _lines = _lines[np.abs(_lines) < 0.45 * _fs]
     _amp = np.sqrt(10 ** (15 / 10) * (_fs / _n) / _fs) * 3        # a line 15 dB over the noise in one 9.5 Hz bin (x3 margin for the window)
     for _fl in _lines: _x += (_amp * np.exp(2j * np.pi * _fl * _k / _fs)).astype(np.complex64)
-    _loc = locate_comb(_x, _fs); assert abs(_loc["line_phase_hz"] - 8350.0) < 2 * _loc["bin_hz"] + 60 and _loc["contrast_db"] >= NOTCH_MIN_DB, _loc
-    _loc0 = locate_comb(_x - _x + (_rng.standard_normal(_n) + 1j * _rng.standard_normal(_n)).astype(np.complex64), _fs)
-    assert _loc0["contrast_db"] < NOTCH_MIN_DB, ("noise alone must not be read as a comb", _loc0)
+    _loc = locate_comb(_x, _fs); assert abs(_loc["line_phase_hz"] - 8350.0) < 2 * _loc["bin_hz"] + 60 and _loc["contrast_db"] >= NOTCH_MIN_DB and _loc["second_phase_margin_db"] >= NOTCH_MIN_DB, _loc
+    _loc0 = locate_comb((_rng.standard_normal(_n) + 1j * _rng.standard_normal(_n)).astype(np.complex64), _fs)
+    assert abs(_loc0["contrast_db"]) < 1.0 and _loc0["second_phase_margin_db"] < 1.0 and _loc0["lines_over_3db"] < 0.1, ("noise alone must read ~0 dB with no phase margin", _loc0)
+    # the contrast is LOCAL: a strong wideband signal elsewhere in the band (an FM station 30 dB up over 200 kHz, far from most lines)
+    # moves the band-wide figure and not the local one by more than a dB
+    _xs = _x.copy(); _fm = 10 ** (30 / 20) * (_rng.standard_normal(_n) + 1j * _rng.standard_normal(_n)).astype(np.complex64) * np.float32(np.sqrt(0.5))
+    _Xf = np.fft.fft(_fm); _ff = np.fft.fftfreq(_n, 1 / _fs); _Xf[np.abs(_ff - 2.3e6) > 100e3] = 0; _xs += np.fft.ifft(_Xf).astype(np.complex64)
+    _locs = locate_comb(_xs, _fs)
+    assert abs(_locs["contrast_db"] - _loc["contrast_db"]) < 1.0 and abs(_locs["line_phase_hz"] - _loc["line_phase_hz"]) < 60, (_loc, _locs)
     _fc = float(FS); _m = 1 << 19; _kk = np.arange(_m); _ph = 8350.0 - 16 * COMB_HZ            # a channel at FS with lines at the same phase
     _yc = (_rng.standard_normal(_m) + 1j * _rng.standard_normal(_m)).astype(np.complex64) * np.float32(np.sqrt(0.5))
     for _fl in np.arange(_ph - 12 * COMB_HZ, _fc / 2, COMB_HZ):
@@ -748,7 +774,8 @@ def _selftest(raw, fs, fc, seconds=8.0):
     assert _lp < 0.3 * 10 ** (-20 / 20), ("lines not removed", _lp)
     assert abs(abs(_t1) / abs(_t0) - 1) < 0.01 and abs(np.angle(_t1 / _t0)) < 0.01, ("off-grid tone changed", abs(_t1) / abs(_t0), np.angle(_t1 / _t0))
     assert len(_yn) == len(_yc) and _nl == int(np.ceil(_fc / COMB_HZ))
-    print(f"comb notch OK: located at {_loc['line_phase_hz']} Hz ({_loc['contrast_db']:+.1f} dB, truth 8350), noise alone {_loc0['contrast_db']:+.1f} dB -> not applied; "
+    print(f"comb notch OK: located at {_loc['line_phase_hz']} Hz ({_loc['contrast_db']:+.1f} dB local, phase margin {_loc['second_phase_margin_db']:+.1f} dB, truth 8350), noise alone {_loc0['contrast_db']:+.1f} dB margin {_loc0['second_phase_margin_db']:+.1f} -> not applied; "
+          f"a 30 dB wideband signal in the band moves the local figure {_locs['contrast_db'] - _loc['contrast_db']:+.2f} dB and the band-wide one {_locs['contrast_band_db'] - _loc['contrast_band_db']:+.2f} dB; "
           f"lines removed to < -20 dB, off-grid tone gain {abs(_t1) / abs(_t0):.4f} phase {np.angle(_t1 / _t0) * 1e3:+.2f} mrad", flush=True)
     ran.append("comb notch")
     # the fold-path sd floor: a stock mark keeps scatter/4; a fold mark carries the measured alignment floor in quadrature
