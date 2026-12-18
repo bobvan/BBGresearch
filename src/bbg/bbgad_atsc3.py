@@ -1,0 +1,260 @@
+#!/usr/bin/env python3
+"""bbgad@atsc3 -- ATSC 3.0 bootstrap MARKS for the cold start (Survey, 2026-12-18; design: bbgld-cold-start-from-hd-radio.md,
+"RF12, B mod P").
+
+For every TV-band excursion (role X) of a capture that carries a PASSING watermark solution, correlate the channel against
+bootstrap symbol 0, fit one straight line (period and offset) through every bootstrap found, and emit ONE mark-only
+observation: the fitted A-part start of the FIRST bootstrap as a PHC time through wms.t_of (never a host clock), no label
+(the station's L1 is not decoded; bbgnd carries the grid: its period P, phase and epoch, and corrects each mark by B mod P),
+the station's frame-clock rate against the watermark from the fitted period, and the mark's random sd from the residual
+about the line.  Plausibility gate, recorded with every observation: at least MIN_MARKS bootstraps, the fitted period
+within PERIOD_TOL_PPM of P (RF12's 2218/9 ms; other configurations are refused until their period is tabled), residual sd
+under RESID_MAX_NS.  No fold: a producer on an indoor whip heard every RF12 bootstrap (244 of 244 at 11/8/5) and the line through them is the
+averaging.  SigClock named by RF channel ("a3:rf12"); the facility is not read without L1.
+
+    bbgad_atsc3.py --sock /run/bbgld/bbgad.sock --producer <host> --marks-log /var/lib/bbg/a3-marks.jsonl
+    bbgad_atsc3.py --selftest [--raw FILE.sc16]        # synthetic train + chain delay + (with --raw) a real capture as a fake one
+"""
+import argparse, json, os, socket, sys, tempfile, time
+from fractions import Fraction as Fr
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
+for p in (HERE, os.path.join(ROOT, "tools")):
+    if p not in sys.path: sys.path.append(p)
+import atsc3_boot as B
+from bbgad_hdradio import band_delay_of, verdict_code, frame_rate_true_ppb
+
+VERSION = "2026-12-18-a3mark1"
+CORE_VERSION = "a3-1218-boot1"                      # 16-byte wire field; the mark's convention (A-part start, parabolic peak) lives here
+CHAIN_ID = "a3rs1"                                  # the resampling chain (delay-compensated rational resample to 6.144 MS/s)
+OBS_ATSC3_BOOT = 4
+FS_BS = B.FS_BS
+P_S = B.P_RF12                                      # exact, s
+PER_BS = float(P_S) * FS_BS                         # period in 6.144 MS/s samples at rate 1
+MIN_MARKS, PERIOD_TOL_PPM, RESID_MAX_NS, Q_THR = 4, 50.0, 1000.0, 100.0
+
+
+def tv_channel(fc_hz):
+    """US TV channel number for a center frequency, or None."""
+    f = fc_hz / 1e6
+    for ch, c in ((2, 57), (3, 63), (4, 69), (5, 79), (6, 85)):
+        if abs(f - c) < 0.5: return ch
+    if 176.5 < f < 216.5: return 7 + int(round((f - 177) / 6))
+    if 472.5 < f < 608.5: return 14 + int(round((f - 473) / 6))
+    return None
+
+
+def to_bs_rate(x, fs):
+    """Channel at fs -> 6.144 MS/s, band-limited, delay-compensated (both stages resample_poly)."""
+    from scipy.signal import resample_poly
+    y = B.bandlimit(x, fs)
+    q = Fr(int(round(FS_BS)), int(round(fs)))
+    return resample_poly(y, q.numerator, q.denominator).astype(np.complex64)
+
+
+def bs_to_input(j, fs):
+    """6.144 MS/s sample index (float) -> input-stream sample index (float)."""
+    return float(j) * float(fs) / FS_BS
+
+
+def grid_fit(marks):
+    """Marks (pos, q) -> dict: a (fitted position at k = 0), period (samples), resid_sd_ns, n, ks; None if too few."""
+    if len(marks) < 2: return None
+    pos = np.array([m[0] for m in marks]); k = np.round((pos - pos[0]) / PER_BS)
+    A = np.vstack([np.ones_like(k), k]).T; c, *_ = np.linalg.lstsq(A, pos, rcond=None)
+    res = (pos - A @ c) / FS_BS * 1e9
+    return {"a": float(c[0]), "period": float(c[1]), "resid_sd_ns": float(np.std(res)), "n": int(len(pos)), "k_max": int(k.max()),
+            "q_median": float(np.median([m[1] for m in marks]))}
+
+
+def analyse_channel(x, fs):
+    """-> (fit, gate) for one X segment's IQ at fs."""
+    y = to_bs_rate(x, fs)
+    marks = B.find_bootstraps(y, thr=Q_THR)
+    fit = grid_fit(marks)
+    if fit is None:
+        return None, {"accepted": False, "why": f"{len(marks)} bootstrap(s) found, need {MIN_MARKS}", "n": len(marks)}
+    rate_chan = (PER_BS / fit["period"] - 1.0) * 1e9                       # frequency error vs the channel's sample clock
+    gate = {"n": fit["n"], "min_marks": MIN_MARKS, "period_err_ppm": (fit["period"] / PER_BS - 1.0) * 1e6, "period_tol_ppm": PERIOD_TOL_PPM,
+            "resid_sd_ns": fit["resid_sd_ns"], "resid_max_ns": RESID_MAX_NS, "q_median": fit["q_median"]}
+    gate["accepted"] = fit["n"] >= MIN_MARKS and abs(gate["period_err_ppm"]) < PERIOD_TOL_PPM and fit["resid_sd_ns"] < RESID_MAX_NS
+    fit["rate_chan_ppb"] = rate_chan
+    return fit, gate
+
+
+def observation(seg, rec, fit, gate, producer, side):
+    import wms
+    fs = float(side["rate_hz"]); n_in = seg["start"] + bs_to_input(fit["a"], fs)
+    whole, frac = wms.t_of(rec, n_in)
+    xr = next((x for x in rec.get("x", []) if x.get("i") == seg.get("i")), None); bd = band_delay_of(xr)
+    # PHC time.  On a LOCKED producer the PHC is on the GPS scale and the wire's t_gps_ns/mark_gps_ns are literally that; on a
+    # REMOTE producer the PHC is NOT GPS until bbgld's estimate maps it, so the value is named PHC here and the record says so
+    mark_phc_ns = int(whole) * 10 ** 9 + int(round(float(frac) * 1e9)) - int(round(float(bd.get("ns") or 0.0)))
+    q = min([q for q in rec["q"] if "second" in q], key=lambda q: abs(q["pps"]["edge_sample"] - n_in))
+    r = float(q["rate"]["r"]); frame_rate_ppb = frame_rate_true_ppb(fit["rate_chan_ppb"], r)
+    ch = tv_channel(float(seg["fc_hz"])); sig = f"a3:rf{ch}" if ch else f"a3:{int(round(float(seg['fc_hz']) / 1e3))}"
+    sd_ns = max(1.0, fit["resid_sd_ns"] / np.sqrt(fit["n"]))                # random part: the line's intercept
+    sysd = {"band_delay": float(bd.get("sd_ns", 50.0)), "chain": float(side.get("chain_sd_ns", 100.0)), "pre_injection": float(side.get("pre_injection_sd_ns", 20.0))}
+    sys_prov = {"band_delay": bd.get("source"), "chain": ("sidecar" if "chain_sd_ns" in side else "placeholder-100ns"),
+                "pre_injection": ("sidecar" if "pre_injection_sd_ns" in side else "placeholder-20ns")}
+    dev = str(rec.get("device") or side.get("device") or "")
+    o = {"producer": producer, "sigclock": sig, "observable": OBS_ATSC3_BOOT, "freq_hz": int(round(float(seg["fc_hz"]))),
+         "t_gps_ns": mark_phc_ns, "mark_gps_ns": mark_phc_ns, "label_gps_ns": None, "sd_ns": round(float(sd_ns), 1),
+         "wms_verdict": verdict_code(rec), "wms_id": rec.get("wms_id"), "capture_id": side.get("capture_id"),
+         "chain": CHAIN_ID, "receiver_serial": dev.split("-", 1)[-1][:12], "band_delay_source": str(bd.get("source"))[:12],
+         "band_delay_cal_id": str(bd.get("cal_id") or "")[:12], "retune_cal_id": str(((xr or {}).get("retune_correction") or {}).get("cal_id") or "")[:12],
+         "core_version": CORE_VERSION, "site_const_version": int(side.get("site_const_version", 1)), "systematic_sd_ns": sysd,
+         "lock_frac": None, "frame_rate_ppb": frame_rate_ppb, "frame_rate_sd_ppb": None, "wm_rate_sd_ppb": float(q["rate"]["sd_ppm"]) * 1e3}
+    local = {"capture_id": side.get("capture_id"), "device": dev, "sigclock": sig, "gate": gate, "fit": fit, "band_delay": bd,
+             "mark_phc_ns": mark_phc_ns, "time_scale": "phc (GPS scale only on a LOCKED producer)",
+             "systematic_provenance": sys_prov, "mark_input_sample": n_in, "q_used": q.get("i"), "wm_r": r, "frame_rate_ppb": frame_rate_ppb,
+             "core_version": CORE_VERSION}
+    return o, local
+
+
+def process_capture(cap, producer, marks_log, send):
+    import wms
+    mm, side = wms.load_capture(cap["iq"], cap["meta"]); rec = side.get("wms") or wms.solve(mm, side)
+    if rec.get("verdict") != "PASS":
+        print(f"REFUSE {side.get('capture_id')}: wms {rec.get('verdict')} {rec.get('why')}", flush=True); return []
+    fs = float(side["rate_hz"]); out = []
+    for seg in side["segments"]:
+        if (seg.get("role") or "").upper().startswith("Q") or tv_channel(float(seg["fc_hz"])) is None: continue
+        a, b = seg["start"] + int(wms.SETTLE_S * fs), seg["end"]
+        x = wms.iq(mm, a, b); seg = dict(seg, start=a)
+        fit, gate = analyse_channel(x, fs)
+        if not gate["accepted"]:
+            print(f"  {float(seg['fc_hz']) / 1e6:.0f} MHz: refused {gate}", flush=True); continue
+        o, local = observation(seg, rec, fit, gate, producer, side)
+        send({"obs": {"arm": "atsc3", "sigclock": o["sigclock"], "mark_phc_ns": o["mark_gps_ns"], "label_gps_ns": None, "sd_ns": o["sd_ns"],
+                      "frame_rate_ppb": o["frame_rate_ppb"], "n_marks": fit["n"], "capture_id": o["capture_id"]}})
+        if marks_log:
+            import rtcm1313
+            rtcm1313.mark_encode(o)
+            with open(marks_log, "a") as fh: fh.write(rtcm1313.mark_to_json(o) + "\n")
+            with open(marks_log + ".records.jsonl", "a") as fh: fh.write(json.dumps(local, default=str) + "\n")
+        print(f"  {o['sigclock']}: {fit['n']} bootstraps, resid sd {fit['resid_sd_ns']:.1f} ns, period {gate['period_err_ppm']:+.2f} ppm, "
+              f"q {fit['q_median']:.0f}, mark sd {o['sd_ns']} ns, rate {o['frame_rate_ppb']:+.1f} ppb", flush=True)
+        out.append(o)
+    return out
+
+
+def run(sock_path, producer, marks_log, item_prefix="atsc3"):
+    while True:
+        try:
+            c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); c.connect(sock_path); f = c.makefile("r")
+            send = lambda m: c.sendall((json.dumps(m) + "\n").encode())
+            send({"hello": {"observer": "atsc3", "version": VERSION, "core_version": CORE_VERSION, "arms": ["atsc3"]}})
+            send({"subscribe": {"all": True}})
+            print(f"connected to {sock_path}; items starting '{item_prefix}'; core {CORE_VERSION}", flush=True)
+            for line in f:
+                m = json.loads(line); cap = m.get("capture")
+                if not cap or not cap.get("ok") or not str(cap.get("item", "")).startswith(item_prefix) or not cap.get("iq") or not cap.get("meta"):
+                    continue
+                try: process_capture(cap, producer, marks_log, send)
+                except FileNotFoundError: print(f"EXPIRED {cap.get('iq')}", flush=True)
+                except Exception as e: print(f"fault on {cap.get('iq')}: {type(e).__name__}: {e}", flush=True)
+        except Exception as e:
+            print(f"bbgld connection fault: {type(e).__name__}: {e}; retry in 5 s", flush=True); time.sleep(5)
+
+
+# ------------------------------------------------------------------------------------------------------ selftest
+def synth_train(fs, seconds, t0_s, period_s, snr_db, cfo_hz, rng):
+    """Bootstrap symbol 0 (with CP) every period_s from t0_s, at 6.144 MS/s, then resampled to fs, noise added; returns
+    the stream and the true A-part start times (s) of each bootstrap."""
+    from scipy.signal import resample_poly
+    n = int(seconds * FS_BS); x = np.zeros(n, np.complex64); s = B.sym0_with_cp(); truth = []
+    t = t0_s
+    while (t + 2568 / FS_BS) < seconds:
+        i0 = int(round(t * FS_BS)); x[i0:i0 + 2568] = s; truth.append(i0 / FS_BS + 520 / FS_BS); t += period_s
+    q = Fr(int(round(fs)), int(round(FS_BS))); y = resample_poly(x, q.numerator, q.denominator)
+    k = np.arange(len(y)); y = y * np.exp(2j * np.pi * cfo_hz * k / fs)
+    nv = 10 ** (-snr_db / 10) * np.mean(np.abs(s) ** 2) * (2568 / (period_s * FS_BS)) ** 0      # noise relative to symbol power
+    y = y + np.sqrt(nv / 2) * (rng.standard_normal(len(y)) + 1j * rng.standard_normal(len(y)))
+    return y.astype(np.complex64), np.array(truth)
+
+
+def _chain_selftest():
+    """A smooth 40 us pulse train at known times through to_bs_rate at 12.5, 10 and 6 MS/s must map back (bs_to_input) to
+    the same input time within 0.1 us; the chain adds no delay."""
+    errs = []
+    for fs in (12.5e6, 10e6, 6e6):
+        n = int(1.0 * fs); x = np.zeros(n, np.complex64); t_true = 0.3312345; w = int(40e-6 * fs)
+        for k in range(8):
+            c = (t_true + k * 0.08) * fs; i = np.arange(int(c) - w, int(c) + w + 1); x[i] = (0.5 * (1 + np.cos(np.pi * (i - c) / w))).astype(np.complex64)
+        y = to_bs_rate(x, fs); env = np.abs(y); W = int(40e-6 * FS_BS)
+        j = int(np.argmax(env[: int(0.37 * FS_BS)])); seg = env[j - W:j + W + 1]; jf = j - W + float(np.sum(np.arange(2 * W + 1) * seg) / np.sum(seg))
+        errs.append((fs, (bs_to_input(jf, fs) / fs - t_true) * 1e6))
+    assert max(abs(e) for _, e in errs) < 0.1, errs
+    return errs
+
+
+def _selftest(raw=None):
+    import rtcm1313, wms
+    errs = _chain_selftest(); print(f"chain selftest OK: pulse time through to_bs_rate to {max(abs(e) for _, e in errs):.3f} us at 12.5/10/6 MS/s", flush=True)
+    rng = np.random.default_rng(7)
+    # (1) synthetic train at the Mini's 6 MS/s, an indoor-whip SNR, 750 Hz CFO: marks, period and the FIRST mark against truth
+    fs = 6e6; y, truth = synth_train(fs, 5.0, 0.1234567, float(P_S), snr_db=-3.0, cfo_hz=750.0, rng=rng)
+    fit, gate = analyse_channel(y, fs)
+    assert gate["accepted"], gate
+    t_mark = bs_to_input(fit["a"], fs) / fs; k0 = int(np.argmin(np.abs(truth - t_mark))); err_ns = (t_mark - truth[k0]) * 1e9
+    assert fit["n"] == len(truth) and abs(gate["period_err_ppm"]) < 1.0 and abs(err_ns) < 100.0, (fit, gate, err_ns)
+    print(f"synthetic train OK: {fit['n']}/{len(truth)} bootstraps, q {fit['q_median']:.0f}, period {gate['period_err_ppm']:+.3f} ppm, "
+          f"resid sd {fit['resid_sd_ns']:.1f} ns, first mark {err_ns:+.1f} ns from truth", flush=True)
+    # (2) FIRE the gate: noise alone -> no marks; a train at the wrong period (+200 ppm) -> refused on period
+    yn = (rng.standard_normal(int(2 * fs)) + 1j * rng.standard_normal(int(2 * fs))).astype(np.complex64)
+    _, gn = analyse_channel(yn, fs); assert not gn["accepted"], gn
+    yw, _ = synth_train(fs, 5.0, 0.05, float(P_S) * (1 + 200e-6), snr_db=-3.0, cfo_hz=0.0, rng=rng)
+    _, gw = analyse_channel(yw, fs); assert not gw["accepted"] and abs(gw["period_err_ppm"] - 200) < 5, gw
+    print(f"gate fired: noise -> {gn.get('why') or gn}; +200 ppm train -> period {gw['period_err_ppm']:+.1f} ppm refused", flush=True)
+    # (3) the synthetic stream as a FAKE capture through the whole arm: a wms record of the real shape, the real t_of, MARK line exact
+    wd = tempfile.mkdtemp(prefix="a3self_", dir="/dev/shm"); S0 = 1_400_000_000
+    def fake_capture(y, fs, fc, tag):
+        v = np.empty(2 * len(y), np.int16); sc = 0.5 / max(np.abs(y).max(), 1e-9); v[0::2] = np.round(y.real * sc * 32767); v[1::2] = np.round(y.imag * sc * 32767)
+        iq = os.path.join(wd, f"{tag}.cs16"); v.tofile(iq)
+        rec = {"verdict": "PASS", "why": [], "wms_id": "selftest-wms-00000000001", "device": "airspy-SELFTEST", "rate_hz": fs,
+               "q": [{"i": 0, "rate": {"r": 1.0 + 3.5e-6, "r_ppm": 3.5, "sd_ppm": 0.0005}, "pps": {"edge_sample": 0.0}, "n_edge": 0.0, "second": {"phc_s": S0, "edge_at": 0.0}}],
+               "x": [{"i": 1, "band_delay": {"source": "comb_at_X", "ns": 0.0, "sd_ns": 1.0, "cal_id": None}, "retune_correction": {"method": "none", "cal_id": None}}]}
+        side = {"capture_id": "selftest-cap-0000000001", "rate_hz": fs, "device": "airspy-SELFTEST", "site_const_version": 1,
+                "segments": [{"i": 1, "role": "X", "fc_hz": fc, "start": -int(wms.SETTLE_S * fs), "end": len(y)}], "wms": rec}
+        meta = os.path.join(wd, f"{tag}.json"); json.dump(side, open(meta, "w"))
+        return {"ok": True, "item": "atsc3-selftest", "iq": iq, "meta": meta}
+    sent = []; log = os.path.join(wd, "marks.jsonl")
+    obs = process_capture(fake_capture(y, fs, 207e6, "syn"), "SelfTest", log, sent.append)
+    assert len(obs) == 1 and obs[0]["sigclock"] == "a3:rf12" and obs[0]["observable"] == OBS_ATSC3_BOOT and obs[0]["label_gps_ns"] is None, obs
+    o = obs[0]; o2 = rtcm1313.mark_from_json(rtcm1313.mark_to_json(o)); assert o2["mark_gps_ns"] == o["mark_gps_ns"] and o2["label_gps_ns"] is None
+    assert S0 * 10 ** 9 <= o["mark_gps_ns"] <= (S0 + 6) * 10 ** 9
+    # the true first-mark time through the fake t_of: samples occur at fs_true = fs / r, so nominal sample time t maps to t * r
+    pred = S0 * 10 ** 9 + truth[k0] * (1 + 3.5e-6) * 1e9
+    assert abs(o["mark_gps_ns"] - pred) < 100.0, (o["mark_gps_ns"] - pred)
+    assert abs(o["frame_rate_ppb"] + 3500.0) < 5.0, o["frame_rate_ppb"]            # an on-frequency train against a receiver 3.5 ppm slow
+    print(f"fake capture OK: {o['sigclock']} mark {o['mark_gps_ns'] - pred:+.1f} ns from truth through t_of, rate {o['frame_rate_ppb']:+.1f} ppb (expect -3500), "
+          f"sd {o['sd_ns']} ns, MARK line exact", flush=True)
+    n_real = None
+    if raw and os.path.exists(raw):
+        # (4) a real X310 capture (12.5 MS/s, 5 s) as a fake capture: marks, period, residual; no absolute comparison (that is locating)
+        meta = json.load(open(os.path.splitext(raw)[0] + ".json")); fsr = float(meta["rate_hz"]); nr = int(min(meta["nsamp"], 5 * fsr))
+        v = np.memmap(raw, np.int16, "r")[: 2 * nr]; xr = np.asarray(v, np.float32) / 32767.0; xr = (xr[0::2] + 1j * xr[1::2]).astype(np.complex64)
+        fitr, gater = analyse_channel(xr, fsr)
+        assert gater["accepted"] and fitr["n"] >= 15 and fitr["resid_sd_ns"] < 100.0, (fitr, gater)
+        obsr = process_capture(fake_capture(xr, fsr, float(meta["fc_hz"]), "real"), "SelfTest", log, sent.append)
+        assert len(obsr) == 1 and obsr[0]["sigclock"] == f"a3:rf{tv_channel(float(meta['fc_hz']))}", obsr
+        n_real = (fitr["n"], fitr["resid_sd_ns"], gater["period_err_ppm"], fitr["q_median"])
+        print(f"real capture OK: {fitr['n']} bootstraps in 5 s, resid sd {fitr['resid_sd_ns']:.1f} ns, period {gater['period_err_ppm']:+.3f} ppm vs 2218/9 ms, q {fitr['q_median']:.0f}", flush=True)
+    for fn in os.listdir(wd): os.remove(os.path.join(wd, fn))
+    os.rmdir(wd)
+    print(f"bbgad_atsc3 selftest OK -- synthetic 6 MS/s train found whole ({fit['n']} marks, first mark {err_ns:+.1f} ns), gate fired on noise and on a "
+          f"+200 ppm period, fake capture through the real t_of to {o['mark_gps_ns'] - pred:+.1f} ns with the rate sign checked, MARK line exact"
+          + (f", real X310 capture: {n_real[0]} bootstraps, resid sd {n_real[1]:.1f} ns, period {n_real[2]:+.3f} ppm" if n_real else ", no --raw given"), flush=True)
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(description="bbgad@atsc3 -- ATSC 3.0 bootstrap marks for the cold start")
+    ap.add_argument("--sock", default="/run/bbgld/bbgad.sock"); ap.add_argument("--producer", default=os.uname().nodename)
+    ap.add_argument("--marks-log", default=None); ap.add_argument("--item-prefix", default="atsc3")
+    ap.add_argument("--selftest", action="store_true"); ap.add_argument("--raw")
+    a = ap.parse_args()
+    if a.selftest: _selftest(a.raw); sys.exit(0)
+    run(a.sock, a.producer, a.marks_log, a.item_prefix)

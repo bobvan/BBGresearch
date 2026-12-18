@@ -23,8 +23,8 @@ Outputs: (a) to bbgld's socket, the observation for the local chain (mark_phc ex
 (b) when --marks-log is given (a LOCKED producer), one rtcm1313.mark_to_json line per observation for bbgad@exchange;
 (c) the local record <marks-log>.records.jsonl.  A mark-only observation (no label) goes to bbgld only, never on the wire.
 
-    bbgad_hdradio.py --sock /run/bbgld/bbgad.sock --producer MadHat --marks-log /var/lib/bbg/hd-marks.jsonl
-    bbgad_hdradio.py --selftest [--raw FILE --fs 10e6 --fc 105.5e6]     # end to end through a FAKE capture
+    bbgad_hdradio.py --sock /run/bbgld/bbgad.sock --producer <host> --marks-log /var/lib/bbg/hd-marks.jsonl
+    bbgad_hdradio.py --selftest [--raw FILE --fs HZ --fc HZ]     # end to end through a FAKE capture (an FM-band sc16 raw)
 """
 import argparse, hashlib, json, os, re, socket, subprocess, sys, tempfile, time
 from fractions import Fraction as Fr
@@ -239,8 +239,10 @@ def observation(cap, seg, rec, st_hz, dec, producer, side):
     whole, frac = wms.t_of(rec, n_in)                                   # PHC time: (whole s, fraction s); the second stays an int
     xr = next((x for x in rec.get("x", []) if x.get("i") == seg.get("i")), None)
     bd = band_delay_of(xr)
-    # D(X) - D(Q) < 0 means this band reaches the converter EARLIER than the comb's band: the antenna-referred mark is later by -D
-    mark_ns = int(whole) * 10 ** 9 + int(round(float(frac) * 1e9)) - int(round(float(bd.get("ns") or 0.0)))
+    # D(X) - D(Q) < 0 means this band reaches the converter EARLIER than the comb's band: the antenna-referred mark is later by -D.
+    # PHC time: on a LOCKED producer the PHC is on the GPS scale and the wire's t_gps_ns/mark_gps_ns are literally that; on a
+    # REMOTE producer it is NOT GPS until bbgld's estimate maps it, so the value is named PHC here and the record says so
+    mark_phc_ns = int(whole) * 10 ** 9 + int(round(float(frac) * 1e9)) - int(round(float(bd.get("ns") or 0.0)))
     q = min([q for q in rec["q"] if "second" in q], key=lambda q: abs(q["pps"]["edge_sample"] - n_in))
     r = float(q["rate"]["r"]); wm_sd_ppb = float(q["rate"]["sd_ppm"]) * 1e3
     rc = dec.get("frame_rate_ppb_chan")
@@ -254,7 +256,7 @@ def observation(cap, seg, rec, st_hz, dec, producer, side):
     sig = f"hd:fac{dec['sis']['fac']}" if dec["sis"]["fac"] else f"HD-{int(round(st_hz / 1e3))}"
     dev = str(rec.get("device") or side.get("device") or "")
     o = {"producer": producer, "sigclock": sig, "observable": 3, "freq_hz": int(st_hz),
-         "t_gps_ns": mark_ns, "mark_gps_ns": mark_ns, "label_gps_ns": (label_gps_ns(alfn) if alfn is not None else None),
+         "t_gps_ns": mark_phc_ns, "mark_gps_ns": mark_phc_ns, "label_gps_ns": (label_gps_ns(alfn) if alfn is not None else None),
          "sd_ns": round(sd_ns, 1), "wms_verdict": verdict_code(rec), "wms_id": rec.get("wms_id"), "capture_id": side.get("capture_id"),
          "chain": CHAIN_ID, "receiver_serial": dev.split("-", 1)[-1][:12],          # 12-byte field: the serial, not the driver prefix
          "band_delay_source": str(bd.get("source"))[:12], "band_delay_cal_id": str(bd.get("cal_id") or "")[:12],
@@ -263,6 +265,7 @@ def observation(cap, seg, rec, st_hz, dec, producer, side):
          "systematic_sd_ns": sysd, "lock_frac": dec["lock_frac"], "frame_rate_ppb": frame_rate_ppb,
          "frame_rate_sd_ppb": None, "wm_rate_sd_ppb": wm_sd_ppb}
     local = {"capture_id": side.get("capture_id"), "device": dev, "sigclock": sig, "path": dec["path"], "N": dec.get("N"), "gate": dec.get("gate"),
+             "mark_phc_ns": mark_phc_ns, "time_scale": "phc (GPS scale only on a LOCKED producer)",
              "hd_level_db": dec.get("hd_level_db"), "blk_scatter_us": dec.get("blk_scatter_us"), "frame_rate_ppb_chan": rc,
              "frame_rate_ppb": frame_rate_ppb, "wm_r": r, "band_delay": bd, "systematic_provenance": sys_prov, "mark_input_sample": n_in, "q_used": q.get("i"),
              "n_frames": dec.get("n_frames"), "blocks": dec.get("blocks"), "sis": dec["sis"], "alfn": alfn, "core_version": CORE_VERSION}
@@ -420,7 +423,9 @@ if __name__ == "__main__":
     ap.add_argument("--sock", default="/run/bbgld/bbgad.sock"); ap.add_argument("--producer", default=os.uname().nodename)
     ap.add_argument("--marks-log", default=None); ap.add_argument("--item-prefix", default="hd")
     ap.add_argument("--selftest", action="store_true"); ap.add_argument("--raw"); ap.add_argument("--fs", type=float, default=10e6)
-    ap.add_argument("--fc", type=float, default=105.5e6)
+    ap.add_argument("--fc", type=float, default=None, help="the raw's center frequency, Hz (required with --raw)")
     a = ap.parse_args()
-    if a.selftest: _selftest(a.raw, a.fs, a.fc); sys.exit(0)
+    if a.selftest:
+        if a.raw and a.fc is None: ap.error("--fc is required with --raw")
+        _selftest(a.raw, a.fs, a.fc); sys.exit(0)
     run(a.sock, a.producer, a.marks_log, a.item_prefix)
