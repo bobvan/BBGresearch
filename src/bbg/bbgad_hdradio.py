@@ -34,7 +34,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 for p in (HERE, os.path.join(ROOT, "tools"), os.path.join(ROOT, "tools", "hdfold")):
     if p not in sys.path: sys.path.append(p)
-VERSION = "2026-12-18-fold8c"
+VERSION = "2026-12-18-fold8d"
 NRSC5 = os.environ.get("NRSC5", "/home/bob/src/nrsc5/build/src/nrsc5")
 NRSC5_PATCH_SHA = os.environ.get("NRSC5_PATCH_SHA", "6d00ed3b")   # sha256 of the HDT-logging patch (git diff), first 8 hex
 CORE_VERSION = f"hd{VERSION[2:4]}{VERSION[5:7]}{VERSION[8:10]}-{NRSC5_PATCH_SHA}"[:16]   # 16-byte wire field
@@ -370,8 +370,24 @@ def _selftest(raw, fs, fc, seconds=8.0):
     import rtcm1313, wms
     errs = _chain_selftest()
     print(f"chain selftest OK: pulse time recovered through channelize() to {max(abs(e) for _, e in errs):.3f} us at both rates", flush=True)
+    # (1b) the slewed refusal needs only a sidecar, so it runs WITHOUT a raw file: a stand-in capture of 1,000 zero samples
+    # whose message says slewed is refused before any decoding: no obs, nothing sent, no MARK line, a refusal record
+    wd0 = tempfile.mkdtemp(prefix="hdself_sl_", dir="/dev/shm"); iq0 = os.path.join(wd0, "x.cs16"); meta0 = iq0[:-5] + ".json"
+    np.zeros(2 * 1000, np.int16).tofile(iq0)
+    json.dump({"capture_id": "selftest-slewed-00000001", "rate_hz": fs, "device": "airspy-SELFTEST", "segments": []}, open(meta0, "w"))
+    log0 = os.path.join(wd0, "marks.jsonl"); sent0 = []
+    assert process_capture({"ok": True, "item": "hd-selftest", "iq": iq0, "meta": meta0, "slewed": True, "cmd_disp_ns": 12345, "cmd_boot": False},
+                           "SelfTest", log0, sent0.append, wd0) == []
+    assert not os.path.exists(log0) and not sent0, "a slewed capture produced output"
+    ref0 = [json.loads(l) for l in open(log0 + ".records.jsonl")]
+    assert len(ref0) == 1 and ref0[0]["refused"] == "slewed" and ref0[0]["cmd_disp_ns"] == 12345, ref0
+    for fn in os.listdir(wd0): os.remove(os.path.join(wd0, fn))
+    os.rmdir(wd0)
+    print("slewed refusal OK: a capture flagged slewed by bbgld is refused before decoding (no obs, nothing sent, no MARK line, one refusal record)", flush=True)
+    ran = ["chain", "slewed refusal"]
     if not raw or not os.path.exists(raw):
-        print("selftest: no raw given or not found; the end-to-end part needs --raw (an sc16 FM-band capture)"); return
+        print("SKIPPED: end-to-end (needs --raw, an sc16 FM-band capture, with --fs and --fc)", flush=True)
+        print(f"bbgad_hdradio selftest OK -- ran: {', '.join(ran)}; SKIPPED: end-to-end (needs --raw)", flush=True); return
     n = int(seconds * fs); mm = np.memmap(raw, np.int16, "r")[: 2 * n]
     # a FAKE capture: one X segment holding the raw, a PASSING wms record whose t_of is a linear map from an anchor
     wd = tempfile.mkdtemp(prefix="hdself_", dir="/dev/shm"); iq = os.path.join(wd, "fake.cs16"); mm.tofile(iq)
@@ -401,12 +417,7 @@ def _selftest(raw, fs, fc, seconds=8.0):
     sent = []; log = os.path.join(wd, "marks.jsonl")
     cap = {"ok": True, "item": "hd-selftest", "iq": iq, "meta": meta, "device": "selftest", "fc_hz": fc}
     obs = process_capture(cap, "SelfTest", log, sent.append, wd, allow_fold=True)
-    # a capture that straddles a PHC move (bbgld `slewed`) is REFUSED before decoding: no obs, no MARK line, nothing sent, a refusal record
-    _n_log = sum(1 for _ in open(log)) if os.path.exists(log) else 0; _n_sent = len(sent)
-    assert process_capture(dict(cap, slewed=True), "SelfTest", log, sent.append, wd, allow_fold=True) == []
-    assert (sum(1 for _ in open(log)) if os.path.exists(log) else 0) == _n_log and len(sent) == _n_sent
-    assert any(json.loads(l).get("refused") == "slewed" for l in open(log + ".records.jsonl")), "no refusal record"
-    assert all(o.get("slewed") is False for o in obs)
+    assert all(o.get("slewed") is False for o in obs)                      # the slewed case itself ran above, before the raw check
     assert obs, "no observation from the fake capture"
     # (1) wire round trip exact; (2) the mark is inside the capture's PHC span; (3) the label's remainder is 1/441 ns
     for o in obs:
@@ -439,7 +450,8 @@ def _selftest(raw, fs, fc, seconds=8.0):
     for fn in (iq, meta, log, log + ".records.jsonl"):
         if os.path.exists(fn): os.remove(fn)
     os.rmdir(wd)
-    print(f"bbgad_hdradio selftest OK -- {len(obs)} observation(s) from the fake capture ({[o['sigclock'] for o in obs]}), paths "
+    ran.append("end-to-end")
+    print(f"bbgad_hdradio selftest OK -- ran: {', '.join(ran)}; {len(obs)} observation(s) from the fake capture ({[o['sigclock'] for o in obs]}), paths "
           f"{[r['path'] for r in recs]}, {n_lines} MARK line(s) written and read back exact, labels' remainders on 1/441 ns, "
           f"the +2 samples/frame fold refused (scatter {scb and round(scb[0], 2)} us) and the right-period one accepted "
           f"(scatter {round(scg_[0], 2)} us), band-delay exclusivity fired on 3 mixed records, the rate sign (r = 1 + 3.5e-6 -> -3500 ppb) and verdict classes checked, chain delay {max(abs(e) for _, e in errs):.3f} us")
