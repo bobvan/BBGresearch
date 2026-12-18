@@ -181,6 +181,19 @@ def observation(seg, rec, fit, gate, producer, side):
     return o, local
 
 
+
+def write_refusal_record(cap, rec):
+    """A REFUSED capture's wms record, written beside its sidecar as <capture>.wms.json so the refusal can be read after the raw
+    expires (the record has no raw in it: verdict, why, tests, anchors, excursions).  The raw lives for 280 s and an arm takes
+    minutes per capture, so until 2026-12-18 a refusal left only the printed why.  Never raises: a write failure is logged."""
+    try:
+        path = os.path.splitext(cap["meta"])[0] + ".wms.json"
+        with open(path + ".tmp", "w") as fh: json.dump(rec, fh, default=str)
+        os.replace(path + ".tmp", path); return path
+    except Exception as e:                                                   # noqa: BLE001 -- the arm goes on either way
+        print(f"refusal record not written: {e}", flush=True); return None
+
+
 def process_capture(cap, producer, marks_log, send):
     import wms
     mm, side = wms.load_capture(cap["iq"], cap["meta"])
@@ -203,6 +216,7 @@ def process_capture(cap, producer, marks_log, send):
         _record_refusal(marks_log, side, "memory", mem_log); return []
     rec = side.get("wms") or wms.solve(mm, side)
     if rec.get("verdict") != "PASS":
+        write_refusal_record(cap, rec)
         print(f"REFUSE {side.get('capture_id')}: wms {rec.get('verdict')} {rec.get('why')}", flush=True); return []
     for seg in side["segments"]:
         if (seg.get("role") or "").upper().startswith("Q") or tv_channel(float(seg["fc_hz"])) is None: continue
