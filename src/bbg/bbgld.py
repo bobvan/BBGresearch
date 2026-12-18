@@ -264,7 +264,9 @@ class Checkpoint:
 
 
 # ---------------------------------------------------------------- the executive: phase machine + policy
-MODES = ("STARTING", "ACQUIRING", "LOCKED", "HOLDOVER", "RECOVERING", "CALIBRATING")
+MODES = ("STARTING", "ACQUIRING", "LOCKED", "HOLDOVER", "RECOVERING", "CALIBRATING", "REMOTE", "ENDED")
+# REMOTE (DECIDED Bob 2026-12-18): a clock with NO GNSS of its own steering from remote GNSS through bbgnd's corrections
+# (bbgld_remote; host policy "gnss": "none").  LOCKED keeps its meaning, steering from its own GNSS.  ENDED: a run-ender fired.
 # EXECUTIVE "MODE" (Bob, 2026-10-06): was "phase", which the UI also used for the clock's phase against frequency.  Names follow
 # ITU-T clock modes where they fit (locked, holdover, free-run).  Old names are still ACCEPTED wherever they are read (policy
 # steer_in / survey_weight keys, schedule items' "phases"), so host files written before the rename keep working.
@@ -276,7 +278,13 @@ def to_mode(name):
     return MODE_ALIASES.get(name, name)
 DEFAULT_POLICY = {
     # explore (survey) weight vs exploit (KF pricing) weight, by phase -- Bob's budget, not a constant
-    "survey_weight": {"STARTING": 0.0, "ACQUIRING": 1.0, "LOCKED": 0.2, "HOLDOVER": 0.0, "RECOVERING": 0.1, "CALIBRATING": 1.0},
+    "survey_weight": {"STARTING": 0.0, "ACQUIRING": 1.0, "LOCKED": 0.2, "HOLDOVER": 0.0, "RECOVERING": 0.1, "CALIBRATING": 1.0,
+                      "REMOTE": 0.2, "ENDED": 0.0},
+    # GNSS SOURCE (2026-12-18): "extint" = this clock's own receiver on EXTINT (TIM-TM2), the default; "none" = NO GNSS of its own
+    # (TimeHat's cold start): no TIM-TM2 reader, the phase-defining arm is `remote`, fed by bbgad@remote's decisions, and the
+    # executive is bbgld_remote's (STARTING -> REMOTE / HOLDOVER / ENDED; the one step; the would-open log; run-enders).
+    # Steering in REMOTE needs "REMOTE" in steer_in; without it the decisions are logged and nothing is written to the PHC.
+    "gnss": "extint",
     # CALIBRATE (Bob, 2026-10-05): host commissioning -- the PHC FREE-RUNS at the servo's held frequency while EXTINT is
     # still measured and logged every second (measured, never applied), giving the oscillator's own ADEV/PSD, the local-
     # holdover E(tau) directly, and a noise model for the KF; meanwhile the radios are free for site survey and arm warming
@@ -357,6 +365,7 @@ class Executive:
         self.policy = dict(DEFAULT_POLICY)
         self.consistent = 0
         self.slewing = False                  # set by the EXTINT path; a slewing clock is ACQUIRING, never LOCKED
+        self.remote = None                    # a bbgld_remote.RemoteClock when policy gnss == "none": it owns the mode
         self.reload_policy()
 
     def reload_policy(self):
@@ -402,6 +411,11 @@ class Executive:
         """extint_age_s None = never seen.  extint_innov = (y, S) of the latest EXTINT update, if any."""
         p = self.policy
         if slewing is not None: self.slewing = bool(slewing)
+        if self.remote is not None:
+            # no GNSS of its own: the remote executive decides (STARTING / REMOTE / HOLDOVER / ENDED) and this one mirrors it,
+            # so steer_in, lease_modes and survey_weight read the mode as for any other
+            self._go(self.remote.mode, self.remote.reason, now)
+            return self.mode
         have_extint = extint_age_s is not None and extint_age_s <= p["holdover_after_s"]
         cu = self.calibrate_until()
         if self.mode == "CALIBRATING":
@@ -1269,6 +1283,11 @@ class ObserverServer:
                         ob = self.observers[name]; ob["last_msg"] = time.time(); ob["n_obs"] += len(o["items"])
                     except (KeyError, ValueError, ZeroDivisionError) as e:
                         log(f"bbgad {name}: {e}")
+                elif "remote" in m:
+                    if name is None:
+                        log("bbgad: remote decision before hello ignored"); continue
+                    remote_ingest(m["remote"], name, t_rx)
+                    self.observers[name]["last_msg"] = time.time()
                 elif "witness" in m:
                     if name is None:
                         log("bbgad: witness before hello ignored"); continue
@@ -2422,6 +2441,11 @@ def kf_loop(serial, fake, ex, obs_server, steering, ckpt):
 
     last = LAST; innov = INNOV
     threading.Thread(target=ticker, args=(last, ex, steering), daemon=True).start()
+    if REMOTE[0] is not None:
+        # no GNSS of its own: no TIM-TM2 reader; the decisions arrive on the bbgad socket (remote_ingest) and the ticker does the rest
+        set_loop(state="remote", serial="none (gnss: none)", last_error=None)
+        while True:
+            snapshot(); time.sleep(1.0)
     if fake:
         import random
         rng = random.Random(1)
@@ -2992,6 +3016,101 @@ def _establish_pins():
 ESTABLISH = [_establish_pins]
 
 
+# ---------------------------------------------------------------- REMOTE: a clock with no GNSS of its own (bbgld_remote)
+REMOTE = [None]                 # the bbgld_remote.RemoteClock, when policy gnss == "none"
+REMOTE_LOG = {"events": None, "rows": None}
+
+
+def _remote_event(ev):
+    f = REMOTE_LOG["events"]
+    if f is not None:
+        try: f.write(json.dumps(ev, default=str, allow_nan=False) + "\n"); f.flush()
+        except Exception as e: log(f"remote event log fault: {type(e).__name__}: {e}")
+
+
+def remote_ingest(d, observer, t_rx=None):
+    """One bbgad@remote decision ({"remote": {...}}): bbgld_coldstart.decide's result for a capture set, accepted or refused.
+    Every one is logged (the would-open log sees refusals too); an accepted one steers through the RemoteClock."""
+    rc = REMOTE[0]
+    if rc is None:
+        log(f"bbgad {observer}: remote decision ignored (policy gnss is not 'none')"); return
+    now = time.time() if t_rx is None else float(t_rx)
+    try:
+        with LOCK:
+            ev = rc.on_decision(dict(d, observer=observer), now)
+            if ev.get("event") == "decision":
+                LAST["remote"], INNOV["remote"] = now, ev.get("innov_ns")
+        if ev.get("event") == "decision":
+            st = ev.get("steer") or {}
+            log(f"remote decision ({d.get('label')}, {d.get('n_owners')} owners): phase {float(d['phase_ns']):+.0f} ns sd {ev['sd_ns']:.0f}"
+                + (f"; STEP {ev['step']['realised_ns']/1e6:+.3f} ms" if ev.get("step") else
+                   f"; innov {ev.get('innov_ns', 0.0):+.0f} ns; adjfine {st.get('f_applied_ppb', 0.0):+.1f} ppb (df {st.get('df_ppb', 0.0):+.2f}); qual {ev.get('qual')}"))
+        elif ev.get("event") == "refused":
+            log(f"remote decision REFUSED by bbgad@remote: {d.get('why')}")
+        else:
+            log(f"remote decision {ev.get('event')}: {ev.get('why') or ev.get('error')}")
+    except Exception as e:
+        log(f"remote decision fault: {type(e).__name__}: {e}")
+
+
+def _remote_tick(now):
+    rc = REMOTE[0]
+    with LOCK:
+        row = rc.tick(now, dt=None)                       # tick_once already predicted the KF
+        STATE["remote"] = rc.snapshot()
+        STATE["loop"]["state"] = "remote"; STATE["loop"]["serial"] = "none (gnss: none)"
+    f = REMOTE_LOG["rows"]
+    if f is not None:
+        try: f.write(__import__("bbgld_remote").row_csv(row) + "\n"); f.flush()
+        except Exception as e: log(f"would-open log fault: {type(e).__name__}: {e}")
+
+
+class _NullPhc:
+    """A PHC that is never written: REMOTE without "REMOTE" in steer_in, or observe-only.  Reads pass through if a real one is given."""
+    def __init__(self, real=None): self.real = real; self.f = 0.0
+    def get_freq_ppb(self): return self.real.get_freq_ppb() if self.real is not None else self.f
+    def set_freq_ppb(self, v): self.f = v; log(f"remote (observe-only): would set adjfine {v:+.1f} ppb")
+
+
+class _NullStepper:
+    def step(self, ns): log(f"remote (observe-only): would STEP {ns/1e6:+.3f} ms"); return {"asked_ns": int(ns), "realised_ns": 0, "sign": 0}
+
+
+def remote_setup(ex, steering, phc_dev, log_dir, fake=False):
+    """Build the RemoteClock for policy gnss == "none" and hand it to the executive.  Returns it."""
+    import bbgld_remote as RM
+    pol = ex.policy; pins = dict(RM.POLICY["remote_pins"], **(pol.get("remote_pins") or {})); pins.setdefault("dev", phc_dev)
+    steer_ok = steering is not None and "REMOTE" in pol.get("steer_in", [])
+    if steer_ok:
+        phc, stepper = steering.phc, RM.BlindStepper(steering.phc)
+    else:
+        phc, stepper = _NullPhc(getattr(steering, "phc", None) or PHC_RO[0]), _NullStepper()
+        log("remote: observe-only (no --steer, or 'REMOTE' not in steer_in): decisions logged, the PHC never written")
+    release = (lambda chans: RM.release_pins(pins["dev"], chans, TOOLS)) if (steer_ok and not fake) else (lambda chans: log(f"remote: would release {chans}") or [])
+    establish = ESTABLISH[0] if (steer_ok and not fake) else (lambda: {"pins_readback": "not touched (observe-only)"})
+    pins_reader = RM.read_pins_sysfs if not fake else (lambda dev: ({0: (2, 0), 1: (2, 1), 2: (0, 0), 3: (0, 0)}, 2))
+    enders = None
+    if not fake:
+        cfg = dict(RM.POLICY["remote_enders"], **(pol.get("remote_enders") or {}))
+        probes, fatal = RM.host_probes(cfg, pins["dev"]); enders = RM.RunEnders(probes, fatal, every_s=float(cfg.get("every_s", 10.0)))
+    if log_dir:
+        try:
+            os.makedirs(log_dir, exist_ok=True)
+            REMOTE_LOG["events"] = open(os.path.join(log_dir, time.strftime("remote-events-%Y%m%dT%H%M%SZ.jsonl", time.gmtime())), "a")
+            rp = os.path.join(log_dir, time.strftime("wouldopen-%Y%m%dT%H%M%SZ.csv", time.gmtime()))
+            REMOTE_LOG["rows"] = open(rp, "a"); REMOTE_LOG["rows"].write("# " + ",".join(RM.ROW_COLS) + "\n")
+            log(f"remote: would-open log {rp} (one row a second), events beside it")
+        except Exception as e:
+            log(f"remote logs NOT opened ({e})")
+    pol2 = dict(pol); pol2["remote_pins"] = pins
+    rc = RM.RemoteClock(KF[0], phc, stepper, establish, release, pins_reader, pol2, log, _remote_event, enders=enders)
+    REMOTE[0] = rc; ex.remote = rc
+    ARMINFO["remote"] = {"kind": "REMOTE (defines phase: bbgad@remote decisions)", "auth": "bbgnd", "observer": "remote", "stale_s": pol.get("remote_stale_s", 900.0), "sigma_ns": 15.0}
+    LAST["remote"] = None; INNOV["remote"] = None
+    log(f"remote executive armed: steering {'ON' if steer_ok else 'OFF'}, pins {pins}, run-enders {'ON' if enders else 'off (fake)'}")
+    return rc
+
+
 def do_step(steering, ph_ns, now):
     """STEP the PHC by -ph (tm2servo's verified sign), then re-establish the pins, re-anchor the KF at zero phase and
     restart the gate's reference.  Samples describing edges before the step (and the re-arm) are void: on this F9T a TM2
@@ -3323,7 +3442,9 @@ def tick_once(last, stale_s=STALE_S, now=None, ex=None, steering=None, dt=None):
         ex.reload_policy()
         soop = [KF[0].bias_sd(a.name) for a in KF[0].arms if a.bias] if KF[0] else []
         ex.step(now, age, None, soop)
-        if steering is not None and not ex.may_steer() and (age is None or age > stale_s):
+        if REMOTE[0] is not None:
+            _remote_tick(now)                        # no EXTINT: the remote executive's second (gate row, run-enders, staleness)
+        elif steering is not None and not ex.may_steer() and (age is None or age > stale_s):
             steering.on_extint(0.0, False)          # hold the integral; never freeze the output
     publish()
     return STATE["loop"]["state"]
@@ -3566,7 +3687,13 @@ def main():
     ARMINFO["extint"] = {"kind": "EXTINT (defines phase)", "auth": "GNSS", "observer": "bbgld", "stale_s": STALE_S, "sigma_ns": 2.19}
     LAST["extint"] = None; INNOV["extint"] = None
     ex = Executive(a.policy); EXEC[0] = ex
-    ckpt = None if a.no_checkpoint else Checkpoint(a.checkpoint)
+    remote_mode = ex.policy.get("gnss") == "none"
+    if remote_mode:
+        # the phase-defining arm is `remote` (bbgad@remote's decisions), not EXTINT; a checkpoint from an EXTINT era is not restored
+        KF[0] = BBGKalman([Arm("remote", 15.0, bias=False)]); record_anchor(None, 0.0)
+        ARMINFO.pop("extint", None); LAST.pop("extint", None); INNOV.pop("extint", None)
+        log("policy gnss: none -- NO GNSS of its own; phase is defined by bbgad@remote's decisions (bbgld_remote)")
+    ckpt = None if (a.no_checkpoint or remote_mode) else Checkpoint(a.checkpoint)
     restored = None
     if ckpt:
         STATE["checkpoint"]["path"] = a.checkpoint
@@ -3603,6 +3730,8 @@ def main():
             PHC_RO[0] = Phc(a.phc); log(f"PHC {a.phc} opened read-only for the sidecar's adj: {PHC_RO[0].get_freq_ppb():+.1f} ppb")
         except Exception as e:
             log(f"PHC not readable ({type(e).__name__}: {e}); sidecars will carry adj_ppb=null")
+    if remote_mode:
+        remote_setup(ex, steering, a.phc, os.path.dirname(a.checkpoint), fake=a.fake)
     mgr = None
     if a.radios:
         spool = a.spool or os.path.join(os.path.dirname(a.checkpoint), "spool")
@@ -5401,7 +5530,57 @@ def _selftest_state_json():
           "'Infinity'; the wire now carries null for every non-finite number and is unchanged when finite")
 
 
+def _selftest_remote():
+    """policy gnss: none -- the executive mirrors the RemoteClock; a {"remote": ...} decision through remote_ingest steps once,
+    enters REMOTE, writes the gate row and the event log; a refused decision is logged and steers nothing; a run-ender ENDS it."""
+    import tempfile, bbgld_remote as RM
+    from bbgkf import BBGKalman as _K, Arm as _A
+    saved = (KF[0], REMOTE[0], dict(STATE["loop"]), dict(REMOTE_LOG))
+    with tempfile.TemporaryDirectory() as td:
+        pp = os.path.join(td, "policy.json"); json.dump({"gnss": "none", "steer_in": ["REMOTE"], "remote_qual_n": 2}, open(pp, "w"))
+        try:
+            KF[0] = _K([_A("remote", 15.0, bias=False)]); record_anchor(None, 0.0)
+            ex = Executive(pp); assert ex.policy["gnss"] == "none" and "REMOTE" in ex.policy["steer_in"]
+            class _P:
+                f = 1000.0; clkid = 0
+                def get_freq_ppb(s): return s.f
+                def set_freq_ppb(s, v): s.f = v
+            class _S:
+                phc = _P()
+            st = _S(); steps = []
+            rc = remote_setup(ex, st, "/dev/ptp0", td, fake=True)
+            rc.stepper = type("St", (), {"step": lambda s, ns: steps.append(ns) or {"asked_ns": ns, "realised_ns": ns, "sign": 1}})()
+            assert REMOTE[0] is rc and ex.remote is rc and "remote" in ARMINFO
+            now = time.time(); ex.step(now, None, None, []); assert ex.mode == "STARTING"
+            remote_ingest({"ok": False, "why": "no decoded label", "phase_ns": None}, "remote")
+            assert rc.n_refused == 1 and not steps
+            remote_ingest({"ok": True, "phase_ns": -7_312_456_789.0, "sd_ns": 14.0, "n_owners": 2, "label": "HD-A", "corr_age_s_max": 60.0}, "remote")
+            assert len(steps) == 1 and abs(steps[0] - 7_312_456_789) < 2 and rc.mode == "REMOTE"
+            ex.step(now + 1, None, None, []); assert ex.mode == "REMOTE" and ex.may_steer() and STATE["mode"]["name"] in ("REMOTE", "STARTING")
+            tick_once(LAST, now=now + 1, ex=ex, steering=None, dt=1.0)
+            assert STATE["loop"]["state"] == "remote" and STATE["remote"]["mode"] == "REMOTE" and STATE["remote"]["class"] == "remote GNSS"
+            remote_ingest({"ok": True, "phase_ns": 12.0, "sd_ns": 14.0, "n_owners": 2, "label": "HD-A", "corr_age_s_max": 61.0}, "remote")
+            assert len(steps) == 1 and st.phc.f != 1000.0 and LAST["remote"] is not None
+            rc.enders = RM.RunEnders({"dmesg": lambda: "igc eth1: Reset adapter"}, {"dmesg": r"Reset adapter"}, every_s=0.0)
+            tick_once(LAST, now=now + 2, ex=ex, steering=None, dt=1.0); ex.step(now + 2, None, None, [])
+            assert rc.mode == "ENDED" and ex.mode == "ENDED" and not ex.may_steer()
+            rows = open([os.path.join(td, f) for f in os.listdir(td) if f.startswith("wouldopen-")][0]).read().splitlines()
+            evs = open([os.path.join(td, f) for f in os.listdir(td) if f.startswith("remote-events-")][0]).read().splitlines()
+            assert len(rows) == 3 and rows[0].startswith("# t,mode") and len(evs) == 4, (rows, len(evs))     # refused, step, decision, run_ended
+            print("  R. REMOTE (gnss: none): refused decision steers nothing; the first accepted one STEPS -7.312 s once and enters REMOTE "
+                  "(mirrored by the executive, steer allowed); the next steers; a 'Reset adapter' run-ender -> ENDED, steer refused; "
+                  f"{len(rows) - 1} gate rows and {len(evs)} events logged   PASS")
+        finally:
+            for f in (REMOTE_LOG["events"], REMOTE_LOG["rows"]):
+                try: f.close()
+                except Exception: pass
+            KF[0], REMOTE[0] = saved[0], saved[1]; REMOTE_LOG.update(saved[3])
+            with LOCK: STATE["loop"].clear(); STATE["loop"].update(saved[2]); STATE.pop("remote", None)
+            ARMINFO.pop("remote", None); LAST.pop("remote", None); INNOV.pop("remote", None)
+
+
 def _selftest():
+    _selftest_remote()
     _selftest_state_json()
     _selftest_shape_gate()
     _selftest_shadow_kf()
