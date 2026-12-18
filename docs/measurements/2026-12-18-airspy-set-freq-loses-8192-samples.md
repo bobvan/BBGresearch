@@ -147,6 +147,21 @@ chosen record under its own tolerance. Selftest, built because the 18:45Z raw ex
 (τ 3 s) with one block lost at the first retune of a Q 1.2 / X 6 / Q 1.2 plan: D 1.0 ns against the rival's 5,964, located;
 gap 1's closure 155 ns, which the old score would have refused.
 
+**Amended 2026-12-18 night (the location's COST; main 09d9f5f):** the location enumerated the assignments of the lost blocks to
+the retunes and rebuilt everything per assignment. MEASURED on TimeHat (Mini, 6 MS/s, three segments; 14 captures): 75 s with
+no block lost, 195 s with one, 300 s with one at each retune, so about 110 s per lost block, 1.5 times the whole clean solve;
+and the Mini loses a block at about half its retunes (8 of 14 captures), so the location was the common path. On MadHat (R2,
+10 MS/s, five segments, a block at EVERY retune, so two per gap and 3 × 3 = 9 assignments) the solve took 18 min on one Pi
+core; the same 21:15Z capture on one gt core, single-threaded, took 590.8 s, of which 574.6 s was ten calls of the build (57 s
+each), so the 18 min was the location and nothing else (a Pi core is 2.3 to 6× slower per operation on this work, measured with
+the same functions on both hosts). What the rebuild repeated for nothing: a Q's offset is FIXED across assignments (test 3 fixes
+each pair's total), so its anchor and PPS cell are the same every time; the comb proof at an excursion does not depend on the
+offset; and an excursion's series takes only k + 1 distinct offsets in a gap of k blocks. Those calls are now memoized inside
+the solve on (segment, offset): same function, same arguments, so the record is byte-identical to the unmemoized one (checked
+on four simulations and on the real 21:15Z capture). MEASURED after: TimeHat 21:20Z, one block at the second retune, 86.5 s
+(was about 195); the MadHat 21:15Z raw on one gt core 590.8 → 176.9 s, located at one block per retune, both excursions timed
+from their own comb. About 11 s per lost block remains, which is the excursion's own measurement at each distinct offset.
+
 **The trap: a logged test-2 step is lost samples PLUS the change in the delivery-latency floor at that retune.** On
 r2comb1 the steps were 12,716 and 7,684 for 8,192 lost at each: the floor moved +4,524 and −508 samples. A rule that
 required each logged step to match the located loss could never pass the R2's only working mode, and was the first thing
