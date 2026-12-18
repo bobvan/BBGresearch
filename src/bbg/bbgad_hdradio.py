@@ -34,7 +34,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 for p in (HERE, os.path.join(ROOT, "tools"), os.path.join(ROOT, "tools", "hdfold")):
     if p not in sys.path: sys.path.append(p)
-VERSION = "2026-12-18-fold8"
+VERSION = "2026-12-18-fold8b"
 NRSC5 = os.environ.get("NRSC5", "/home/bob/src/nrsc5/build/src/nrsc5")
 NRSC5_PATCH_SHA = os.environ.get("NRSC5_PATCH_SHA", "6d00ed3b")   # sha256 of the HDT-logging patch (git diff), first 8 hex
 CORE_VERSION = f"hd{VERSION[2:4]}{VERSION[5:7]}{VERSION[8:10]}-{NRSC5_PATCH_SHA}"[:16]   # 16-byte wire field
@@ -122,7 +122,11 @@ def block_scatter_us(blocks):
     for r in runs:
         n = np.cumsum(np.concatenate([[0], nb[r[:-1]]])); y = pos[r] - n * co[0]; res.extend(y - np.median(y))
     res = np.array(res); sd = 1.4826 * np.median(np.abs(res - np.median(res))) if len(res) >= 6 else float(np.std(res))
-    return float(sd / float(FS) * 1e6), float((1.0 / rate - 1.0) * 1e9)      # RATE (frequency) error: a long period is a SLOW clock
+    nl = np.cumsum(np.concatenate([[0], nb[long[:-1]]])); ss = float(np.sum((nl - nl.mean()) ** 2))
+    rate_sd = float(sd / np.sqrt(ss) / BLK * 1e9) if ss > 0 else None       # the slope's sd over the longest run, in ppb
+    # (scatter_us, RATE ppb, rate sd ppb): the RATE (frequency) error, a long period is a SLOW clock; the sd feeds bbgnd's
+    # lock test, which otherwise falls back to the watermark's rate sd alone and reads fit noise as a clock off GPS
+    return float(sd / float(FS) * 1e6), float((1.0 / rate - 1.0) * 1e9), rate_sd
 
 
 # ------------------------------------------------------------------------------------------------------ channelizer
@@ -171,7 +175,8 @@ def decode_station(y, workdir, tag, allow_fold=True, level_db=None):
     if fr:
         sc = block_scatter_us(blocks)
         return base | {"path": "stock", "N": 1, "frame": fr[0], "n_frames": len(fr), "blocks": len(blocks),
-                       "blk_scatter_us": sc and sc[0], "frame_rate_ppb_chan": sc and sc[1], "gate": {"accepted": True, "why": "stock"}}
+                       "blk_scatter_us": sc and sc[0], "frame_rate_ppb_chan": sc and sc[1], "frame_rate_sd_ppb_chan": sc and sc[2],
+                       "gate": {"accepted": True, "why": "stock"}}
     if not allow_fold: return None
     H.MASK = True
     tau0 = 0.0; W = 20e-6 * H.TF                                   # +-20 ppm residual on top of the watermark's rate correction
@@ -186,8 +191,9 @@ def decode_station(y, workdir, tag, allow_fold=True, level_db=None):
         steps = np.diff(trk.get("shift_hz") or [0.0, 0.0])
         # the station's frame-clock rate in the FOLD path is the fold's period tau (the tiled stream's block slope is the tile spacing, not the station)
         rate_chan = (H.TF / (H.TF + float(tau)) - 1.0) * 1e9                # frequency error from the fold's period
+        rate_sd_chan = (0.4 / N) / float(H.TF) * 1e9                         # a BOUND: the fold's tau refinement step, not a fit sd
         gate = {"accepted": bool(ffr) and sc is not None and sc[0] < GATE_SCATTER_US,
-                "blk_scatter_us": sc and sc[0], "frame_rate_ppb_chan": rate_chan, "hd_level_db": level_db,
+                "blk_scatter_us": sc and sc[0], "frame_rate_ppb_chan": rate_chan, "frame_rate_sd_ppb_chan": rate_sd_chan, "hd_level_db": level_db,
                 # the limits are CONSTANTS calibrated on one capture (the lead, 12-18): the level is recorded so the scatter limit can be
                 # restated as a multiple of the station's expected single-block scatter at its level once rows allow; 1.5 us stays the ceiling
                 "limit_us": GATE_SCATTER_US, "unique_rate": ut, "unique_fold": un, "fold_score": round(float(sc_fold), 3),
@@ -196,7 +202,8 @@ def decode_station(y, workdir, tag, allow_fold=True, level_db=None):
         if gate["accepted"]:
             # the fold's frame 0 is the first frame's position; nrsc5's abs is within the TILED stream (tile m <-> frame m)
             return base | {"path": f"fold{N}", "N": N, "frame": ffr[0], "n_frames": len(ffr), "blocks": len(fblocks),
-                           "blk_scatter_us": sc[0], "frame_rate_ppb_chan": rate_chan, "gate": gate, "fold": {"nu": nu, "tau": float(tau), "delta_hz": delta}}
+                           "blk_scatter_us": sc[0], "frame_rate_ppb_chan": rate_chan, "frame_rate_sd_ppb_chan": rate_sd_chan, "gate": gate,
+                           "fold": {"nu": nu, "tau": float(tau), "delta_hz": delta}}
         last = gate
     return base | {"path": "none", "gate": last if 'last' in dir() else None}
 
@@ -263,7 +270,8 @@ def observation(cap, seg, rec, st_hz, dec, producer, side):
          "retune_cal_id": str(((xr or {}).get("retune_correction") or {}).get("cal_id") or "")[:12],
          "core_version": CORE_VERSION, "site_const_version": int(side.get("site_const_version", 1)),
          "systematic_sd_ns": sysd, "lock_frac": dec["lock_frac"], "frame_rate_ppb": frame_rate_ppb,
-         "frame_rate_sd_ppb": None, "wm_rate_sd_ppb": wm_sd_ppb}
+         "frame_rate_sd_ppb": (None if dec.get("frame_rate_sd_ppb_chan") is None else round(float(dec["frame_rate_sd_ppb_chan"]), 2)),
+         "wm_rate_sd_ppb": wm_sd_ppb}
     local = {"capture_id": side.get("capture_id"), "device": dev, "sigclock": sig, "path": dec["path"], "N": dec.get("N"), "gate": dec.get("gate"),
              "mark_phc_ns": mark_phc_ns, "time_scale": "phc (GPS scale only on a LOCKED producer)",
              "hd_level_db": dec.get("hd_level_db"), "blk_scatter_us": dec.get("blk_scatter_us"), "frame_rate_ppb_chan": rc,

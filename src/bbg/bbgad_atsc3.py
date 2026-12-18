@@ -26,7 +26,7 @@ for p in (HERE, os.path.join(ROOT, "tools")):
 import atsc3_boot as B
 from bbgad_hdradio import band_delay_of, verdict_code, frame_rate_true_ppb
 
-VERSION = "2026-12-18-a3mark1"
+VERSION = "2026-12-18-a3mark2"
 CORE_VERSION = "a3-1218-boot1"                      # 16-byte wire field; the mark's convention (A-part start, parabolic peak) lives here
 CHAIN_ID = "a3rs1"                                  # the resampling chain (delay-compensated rational resample to 6.144 MS/s)
 OBS_ATSC3_BOOT = 4
@@ -66,6 +66,7 @@ def grid_fit(marks):
     A = np.vstack([np.ones_like(k), k]).T; c, *_ = np.linalg.lstsq(A, pos, rcond=None)
     res = (pos - A @ c) / FS_BS * 1e9
     return {"a": float(c[0]), "period": float(c[1]), "resid_sd_ns": float(np.std(res)), "n": int(len(pos)), "k_max": int(k.max()),
+            "k_ss": float(np.sum((k - k.mean()) ** 2)),            # sum of squares of the index: the slope's lever arm
             "q_median": float(np.median([m[1] for m in marks]))}
 
 
@@ -81,6 +82,11 @@ def analyse_channel(x, fs):
             "resid_sd_ns": fit["resid_sd_ns"], "resid_max_ns": RESID_MAX_NS, "q_median": fit["q_median"]}
     gate["accepted"] = fit["n"] >= MIN_MARKS and abs(gate["period_err_ppm"]) < PERIOD_TOL_PPM and fit["resid_sd_ns"] < RESID_MAX_NS
     fit["rate_chan_ppb"] = rate_chan
+    # the rate's own uncertainty (ppb): the fitted slope's sd, resid_sd / sqrt(sum (k - kbar)^2), as a fraction of the period.
+    # bbgnd's lock test (|rate| > K sd) uses it; without it the test falls back to the watermark's rate sd alone (~1 ppb)
+    # and the fit noise of a 5 s capture (about 1.6 ppb at 20 marks, 10 ns) reads as a frame clock off GPS (e2e, 12-18)
+    per_ns = PER_BS / FS_BS * 1e9
+    fit["rate_chan_sd_ppb"] = (fit["resid_sd_ns"] / np.sqrt(fit["k_ss"]) / per_ns * 1e9) if fit["k_ss"] > 0 else None
     return fit, gate
 
 
@@ -106,7 +112,9 @@ def observation(seg, rec, fit, gate, producer, side):
          "chain": CHAIN_ID, "receiver_serial": dev.split("-", 1)[-1][:12], "band_delay_source": str(bd.get("source"))[:12],
          "band_delay_cal_id": str(bd.get("cal_id") or "")[:12], "retune_cal_id": str(((xr or {}).get("retune_correction") or {}).get("cal_id") or "")[:12],
          "core_version": CORE_VERSION, "site_const_version": int(side.get("site_const_version", 1)), "systematic_sd_ns": sysd,
-         "lock_frac": None, "frame_rate_ppb": frame_rate_ppb, "frame_rate_sd_ppb": None, "wm_rate_sd_ppb": float(q["rate"]["sd_ppm"]) * 1e3}
+         "lock_frac": None, "frame_rate_ppb": frame_rate_ppb,
+         "frame_rate_sd_ppb": (None if fit.get("rate_chan_sd_ppb") is None else round(float(fit["rate_chan_sd_ppb"]), 3)),
+         "wm_rate_sd_ppb": float(q["rate"]["sd_ppm"]) * 1e3}
     local = {"capture_id": side.get("capture_id"), "device": dev, "sigclock": sig, "gate": gate, "fit": fit, "band_delay": bd,
              "mark_phc_ns": mark_phc_ns, "time_scale": "phc (GPS scale only on a LOCKED producer)",
              "systematic_provenance": sys_prov, "mark_input_sample": n_in, "q_used": q.get("i"), "wm_r": r, "frame_rate_ppb": frame_rate_ppb,
