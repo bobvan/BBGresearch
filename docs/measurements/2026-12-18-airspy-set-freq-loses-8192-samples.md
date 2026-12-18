@@ -193,8 +193,10 @@ settling to a different level after the first retune of the sequence (the stream
    file, every number identical (PPS edge samples to 0.01, comb-at-X to 0.01 ns; the rate differs 0.9 ppb from the shorter
    FFT); after trimming the FFT temporaries, 199 MB on the production plan (Q 5 / X 13 / Q 5). The selftest now solves
    that plan in a child process and asserts the peak (VmHWM, not `ru_maxrss`: an exec'd child's `ru_maxrss` carries the
-   forking parent's high-water mark, 8,739 MB from the simulation in both). The arms still materialise the X segment for
-   their own decode (1.0 GB at 10 MS/s as complex64), which is theirs to stream.
+   forking parent's high-water mark, 8,739 MB from the simulation in both). The arms' own decode paths were the larger
+   half: Survey measured `channelize()` of a 13 s block at 10 MS/s peaking at 6.69 GB and `analyse_channel()` at 2.64 GB on
+   gt, so the OOMs were decode plus solve together; her branch streams both to 1.0 and 0.8 GB behind a MemAvailable gate
+   (`fix/arm-memory-streaming`).
 3. *A one-sided closure test.* Test 4 as written runs once for three Q, extrapolating Q2's fitted end phase and end RATE
    linearly across the 5 s X-rf12 excursion to Q3's start, and never tests the Q0→Q2 gap across the 13 s X-fm. 62 and 76 ns
    over 5 s is 12 to 15 ppb between Q2's end rate and the gap's mean rate: the Mini's clock moving between tunes (a retune
