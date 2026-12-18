@@ -424,15 +424,17 @@ class RemoteClock:
             g["open"] = False; g["pending_since"] = None; g["closures"] += 1; g["closed_at"] = now      # a failed check: disable at once
         elif want_open and not g["open"]:
             if g["pending_since"] is None: g["pending_since"] = now
-            elif math.floor(now - clk) > math.floor(g["pending_since"] - clk):                    # the flip-flop clocks at +clk in the second
-                g["open"] = True; g["pending_since"] = None
+            else:
+                edge = math.floor(g["pending_since"] - clk) + 1 + clk                             # the first flip-flop clock after the pass
+                if now >= edge:                                                                   # (opened_at is the EDGE, not this row)
+                    g["open"] = True; g["pending_since"] = None; g["opened_at"] = edge
         elif not want_open: g["pending_since"] = None
         g["last_row_t"] = now
         row = {"t": now, "mode": self.mode, "class": CLASS.get(self.mode, "?"), "phase_ns": ph, "sd_ns": sd, "corr_sd_ns": self.last_corr_sd,
                "bias_plus_ksd_ns": (None if bt == math.inf else bt), "gate_ns": self._p("remote_gate_ns"),
                "obs_age_s": obs_age, "corr_age_s": self.last_corr_age, "qual": self.qual, "kill_n": self.kill_n,
                "checks": checks, "gate_open": g["open"], "gate_closures": g["closures"], "gate_late_closures": g["late_closures"],
-               "gate_closed_at": g["closed_at"], "steps": self.steps, "f_applied_ppb": self.f_applied}
+               "gate_opened_at": g.get("opened_at"), "gate_closed_at": g["closed_at"], "steps": self.steps, "f_applied_ppb": self.f_applied}
         for k, v in checks.items(): row["chk_" + k] = v
         return row
 
@@ -444,7 +446,7 @@ class RemoteClock:
 
 ROW_COLS = ("t", "mode", "class", "phase_ns", "sd_ns", "corr_sd_ns", "bias_plus_ksd_ns", "gate_ns", "obs_age_s", "corr_age_s", "qual", "kill_n",
             "chk_mode", "chk_bias", "chk_obs_age", "chk_corr_age", "chk_qual", "chk_kill_n",
-            "gate_open", "gate_closures", "gate_late_closures", "gate_closed_at", "steps", "f_applied_ppb")
+            "gate_open", "gate_closures", "gate_late_closures", "gate_opened_at", "gate_closed_at", "steps", "f_applied_ppb")
 
 
 def row_csv(r):
@@ -552,8 +554,25 @@ def _selftest():
     assert not r["gate_open"] and r["gate_closed_at"] == T0 + 4.1 + 2.0 and r["gate_late_closures"] == 1, r
     gh = gate_rc(0.5)                                                        # an i210 PPS rising on the second clocks the gate at +0.5
     assert not gh.would_open_row(T0 + 0.2)["gate_open"] and gh.would_open_row(T0 + 0.7)["gate_open"]
+    # Hardy's invariant: the gate never opens within the second a check first passes; opened_at - first-pass time in (0, 1] s at
+    # both phases, whatever the row cadence's offset -- opened_at is the clock EDGE, not the row that noticed it
+    lat = []
+    for clk in (0.0, 0.5):
+        for k in range(40):
+            gq = gate_rc(clk); gq.qual = 0                                    # checks fail until qual is set
+            t_first = T0 + 100 + rng.random(); t = t_first - 1.0 - rng.random(); t_pass = None
+            while True:
+                t += 1.0                                                      # 1 Hz rows at a random offset in the second
+                if t >= t_first: gq.qual = 9
+                r = gq.would_open_row(t)
+                if t_pass is None and r["chk_qual"]: t_pass = t                 # the first row whose checks pass (want_open)
+                if r["gate_open"]: break
+                assert t < t_first + 4, (clk, t_first)
+            lat.append((clk, r["gate_opened_at"] - t_pass))
+    assert all(0 < l <= 1.0 for _, l in lat), (min(lat, key=lambda x: x[1]), max(lat, key=lambda x: x[1]))
     print("  3b. the gate's bias term is |phase| + k*hypot(KF sd, correction sd): a 120 ns correction closes it on a confident KF "
-          "(closed_at = the row); a row 2.7 s late records closed_at = last row + 2.0; the gate clocks at +clk in the second (0.0 and 0.5 tested)")
+          "(closed_at = the row); a row 2.7 s late records closed_at = last row + 2.0; the gate clocks at +clk in the second (0.0 and 0.5 tested); "
+          f"opened_at - want_open in ({min(l for _, l in lat):.2f}, {max(l for _, l in lat):.2f}] s over 80 random row offsets at both phases")
     # --- 4. a run-ender fires: ENDED, frequency held, later decisions ignored, the reason logged
     states = {"dmesg": "clean", "carrier_changes": "3"}
     warns = []
