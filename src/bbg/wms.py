@@ -4,7 +4,7 @@ docs/design/bbgld-cold-start-from-hd-radio.md, "Interfaces", B.  Comb only plus 
 
 Per QUIET segment (role Q, the 30.048 MHz tune where the PPS is resolvable):
   proof   RULE 1 on EVERY capture: require_signals.comb_grid_db (carriers notched, MEDIAN fold) on the 64 kHz grid against
-          its rivals, after an exact 16/15 resample (6 MS/s / 32 kHz = 187.5 is not an integer), median over 0.4 s slices;
+          its rivals, after an exact rational resample (6 MS/s / 32 kHz = 187.5 is not an integer: 16/15; the R2's 10 MS/s: 28/25), median over 0.4 s slices;
   rate    the receiver's rate against the PHC, from the harmonic-fit SLOPE across the 64 kHz lines (immune to a common
           displacement), with its sd;
   anchor  fine time: the comb's phase slope across its lines, folded on ONE GLOBAL 375-sample grid (fold_grid 375,
@@ -53,19 +53,47 @@ def fold_grid(fs):
     return r.numerator * (1 if r.denominator == 1 else 1), r.denominator   # (grid samples, periods per grid)
 
 
-def resample_16_15(x):
-    n = (x.size // 15) * 15; x = x[:n]; m = n * 16 // 15
-    X = np.fft.fft(x.astype(np.complex128)); Y = np.zeros(m, np.complex128); h = n // 2
-    Y[:h] = X[:h]; Y[m - (n - h):] = X[h:]
+def exact_ratio(fs, pmax=32):
+    """The rational p/q nearest 1 (p, q <= pmax; downsampling penalised, since it discards band edges) that makes fs*p/q a
+    whole multiple of the 64 kHz LINE spacing (which the 32 kHz grid then divides too), so comb_grid_db can fold both:
+    6 MS/s -> 16/15 (6.4), 10 MS/s -> 28/25 (11.2), 2.5 MS/s -> 32/25 (3.2); a multiple already -> 1/1.  ⚠ First built on
+    the 32 kHz grid: at 10 MS/s that chose 6/5 = 12 MS/s, where 64 kHz does not divide, and the 64k rival silently
+    vanished from the proof (MadHat R2, 2026-12-18)."""
+    from fractions import Fraction
+    r = Fraction(fs).limit_denominator(10 ** 6) / Fraction(LINE_HZ); best = None
+    for q in range(1, pmax + 1):
+        for p in range(1, pmax + 1):
+            if (r * p / q).denominator == 1:
+                k = (abs(np.log(p / q)) + (0.1 if p < q else 0.0), p)
+                if best is None or k < best[0]: best = (k, p, q)
+    if best is None: raise ValueError(f"rate {fs}: no exact fold with p, q <= {pmax}")
+    return best[1], best[2]
+
+
+def resample_rational(x, p, q):
+    """Exact p/q resampling of complex baseband by FFT (zero-pad up, or keep the central band down): a CW line keeps its
+    frequency exactly.  resample_16_15 of comb_rival.py, generalised."""
+    if p == q: return x
+    n = (x.size // q) * q; x = x[:n]; m = n * p // q
+    X = np.fft.fft(x.astype(np.complex128)); Y = np.zeros(m, np.complex128); k = min(n, m); h = k // 2
+    Y[:h] = X[:h]; Y[m - (k - h):] = X[n - (k - h):]
     return (np.fft.ifft(Y) * (m / n)).astype(np.complex64)
 
 
-def comb_proof(x, fs, slice_s=0.4):
-    """RULE 1: the hive's detector on the 64k grid and its rivals; -> {grid: median dB}, verdict."""
+EPS_MAX = 20e-6               # the largest receiver-vs-PHC rate error the proof must survive (a cold PHC at adj 0 against a
+                              # dongle crystal; the Mini reads 3.5 ppm)
+
+
+def comb_proof(x, fs, slice_s=None):
+    """RULE 1: the hive's detector on the 64k grid and its rivals; -> {grid: median dB}, verdict.
+    SHORT SLICES (comb_rival.py's rule, re-learned here on the 10 MS/s simulation): the lines sit at n x 64 kHz x (1 + eps),
+    so across the band they are spread by eps x fs/2, and a slice whose bins are finer than that smears the fold's on-grid
+    column (0.4 s slices: 17 dB at 6.4 MS/s, 4 dB at 11.2 MS/s for the SAME comb).  The slice is sized so that spread is
+    under one bin at EPS_MAX, the median over slices is reported, and the slice length is recorded."""
     import require_signals as RS
-    if abs(fs / F_COMB - round(fs / F_COMB)) > 1e-9:
-        if abs(fs * 16 / 15 / F_COMB - round(fs * 16 / 15 / F_COMB)) > 1e-9: raise ValueError(f"rate {fs}: no exact fold")
-        x = resample_16_15(x); fs = fs * 16 / 15
+    p, q = exact_ratio(fs)
+    if (p, q) != (1, 1): x = resample_rational(x, p, q); fs = fs * p / q
+    if slice_s is None: slice_s = max(0.005, min(0.4, 2.0 / (EPS_MAX * fs)))
     L = int(fs * slice_s); ns = max(1, x.size // L); out = {}
     for g in RIVALS:
         if abs(fs / g - round(fs / g)) > 1e-9: continue
@@ -224,6 +252,7 @@ def solve(mm, side, device=None):
     tr = side.get("transport") or {}
     rec["tests"]["1_counts"] = tr.get("test1_counts", {"pass": False}); rec["tests"]["2_count_vs_phc"] = tr.get("test2_count_vs_phc", {"pass": False})
     if tr.get("verdict") != "PASS": rec["why"].append(f"transport {tr.get('verdict')}: {tr.get('why')}")
+    rec["transport_steps_samples"] = [st.get("step_samples") for st in (tr.get("test2_count_vs_phc") or {}).get("steps", [])]   # a gate is data
     # ---- each Q: proof, rate, anchor, PPS
     qfits = []
     for g in Q:
@@ -313,7 +342,7 @@ def _sim(fs=6e6, plan=((30.048e6, 1.2), (207.0e6, 0.8), (30.048e6, 1.2)), eps=-3
     rng = np.random.default_rng(seed); parts = []; segs = []; s = 0; t_rx0 = 0.3217
     def t_true(n): return n / fs / (1 + eps) + 0.5 * ramp * (n / fs) ** 2 + t_rx0
     for i, (fc, secs) in enumerate(plan):
-        n = int(secs * fs); H = 48; B = 2.6e6; half = H / fs
+        n = int(secs * fs); H = 48; B = 0.43 * fs; half = H / fs      # the front end passes 86 % of the band at any rate
         tn = t_true(np.arange(s - H, s + n + H))                        # PHC time of each sample
         dd = d + (-3.9e-9 if fc > 1e8 else 0.0)
         k0 = int(np.floor((tn[0] - dd) / 15.625e-6)) - 1; k1 = int(np.ceil((tn[-1] - dd) / 15.625e-6)) + 1
@@ -392,7 +421,15 @@ def _selftest(quick=False):
         r4 = solve(np.memmap(p4, dtype=np.int16, mode="r"), side4)
         t4 = r4["tests"]["4_closure"]["triples"][0]
         assert not t4["pass"] and abs(abs(t4["closure_ns"]) - 1000.0) < 100, t4        # 6 samples = 1.0 us, caught by closure
-        # 4. a transport FAIL in the sidecar is a FAIL here whatever the RF says
+        # 4. a transport FAIL in the sidecar is a FAIL here whatever the RF says; the exact-fold ratio for the R2's rates
+        assert exact_ratio(6e6) == (16, 15) and exact_ratio(10e6) == (28, 25) and exact_ratio(2.5e6) == (32, 25) and exact_ratio(2.048e6) == (1, 1)
+        for fs_ in (6e6, 10e6, 2.5e6):
+            p_, q_ = exact_ratio(fs_); assert (fs_ * p_ / q_) % LINE_HZ == 0, (fs_, p_, q_)       # BOTH grids fold exactly
+        y = resample_rational(np.exp(2j * np.pi * 64000.0 * np.arange(1_000_000) / 10e6).astype(np.complex64), 28, 25)
+        assert abs(np.argmax(np.abs(np.fft.fft(y))) * 11.2e6 / y.size - 64000.0) < 10, "a line moved under 28/25 resampling"
+        xi6, side6, _ = _sim(fs=10e6, plan=((30.048e6, 1.0),)); x6 = (xi6[0::2].astype(np.float32) + 1j * xi6[1::2].astype(np.float32)).astype(np.complex64)
+        pr = comb_proof(x6[2_000_000:], 10e6)
+        assert pr["present"] and 64000 in pr["db"] and 32000 in pr["db"], pr      # the simulated comb proved at the R2's rate
         side5 = dict(side, transport={"verdict": "FAIL", "why": ["libairspy dropped 65536"], "test1_counts": {"pass": False}, "test2_count_vs_phc": {"pass": True}})
         assert solve(mm, side5)["verdict"] == "FAIL"
     print(f"wms selftest OK -- clean stream PASS, t_of within {max(abs(e) for e in errs):.1f} ns of truth at three samples, comb proved "

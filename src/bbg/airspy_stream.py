@@ -21,7 +21,7 @@ settle = (8 + 2) x transfer + settle_s x rate, counted in SAMPLES, never a fixed
 TRANSPORT VERDICT (tests 1 and 2 of the watermark solution's four; 3 and 4 need the comb and the PPS):
   1. counts: every transfer the same size, sum(dropped_samples) == 0, streaming true at the stop, no ring overrun;
   2. count against PHC ELAPSED time: the step in the deficit floor (PHC elapsed x nominal rate - count; latency only ADDS,
-     so the floor is the loss floor) between adjacent segments must stay under STEP_TOL samples.  Half a transfer: any
+     so the floor is the loss floor) between adjacent segments must stay under max(STEP_TOL_MIN, 8 x floor noise) samples.  Any
      lost transfer fails it.  Smaller losses (the 8,192-sample kind, origin open) are left to tests 3 and 4, which resolve
      them; a read-latency step of ~3,400 samples was seen mid-segment with NO loss (2026-12-17/18), so a tighter tolerance
      here would fail clean captures.
@@ -40,7 +40,10 @@ import numpy as np
 STREAM_VERSION = "2026-12-18-libairspy-direct"
 RAW_BUFFER_COUNT = 8                 # libairspy 1.0.10 airspy.c:45
 SETTLE_TRANSFERS = RAW_BUFFER_COUNT + 2
-STEP_TOL = 32768                     # test 2: half a 65,536-sample transfer
+STEP_TOL_MIN = 1000                  # test 2: the design's ~1,000 samples (the floor for the tolerance)
+STEP_TOL_FLOOR_K = 8                 # ... or 8x the measured within-segment floor noise, whichever is larger
+STEP_TOL_LEGACY = 32768              # the first build's constant (half a transfer): it PASSED a consistent 8,200-sample step
+                                     # at every retune on MadHat's R2 at 10 MS/s (2026-12-18) where the floor noise was 20-30
 SAMPLE_INT16_IQ = 2                  # enum airspy_sample_type
 
 
@@ -307,15 +310,21 @@ def transport_verdict(rec):
     steps = []
     if n.size > 3:
         deficit = (t - t[0]) * 1e-9 * rec["rate_hz"] - (n - n[0])
-        floors = []
+        floors = []; noise = []
         for g in rec["segments"]:
             m = (n > g["start"]) & (n <= g["end"])
-            if m.sum() >= 3: floors.append((g["i"], float(np.percentile(deficit[m], 2))))
+            if m.sum() >= 3:
+                dd = np.sort(deficit[m]); lo = dd[:max(3, int(0.1 * dd.size))]
+                floors.append((g["i"], float(np.percentile(dd, 2)))); noise.append(float(lo.std()))
         steps = [{"from": a[0], "to": b[0], "step_samples": round(b[1] - a[1], 1)} for a, b in zip(floors, floors[1:])]
     worst = max([abs(x["step_samples"]) for x in steps], default=0.0)
-    t2 = {"pass": worst <= STEP_TOL, "tol_samples": STEP_TOL, "worst_step_samples": worst, "steps": steps,
-          "note": "rate nominal; a few-ppm receiver rate adds ~6 samples per second between floors"}
-    if not t2["pass"]: why.append(f"count vs PHC: a {worst:.0f}-sample step (tol {STEP_TOL})")
+    floor_sd = float(np.median(noise)) if steps else 0.0     # MEDIAN over segments: one segment with a loss inside it must not loosen the tolerance
+    tol = max(STEP_TOL_MIN, STEP_TOL_FLOOR_K * floor_sd)
+    t2 = {"pass": worst <= tol, "tol_samples": tol, "floor_noise_samples": floor_sd, "worst_step_samples": worst, "steps": steps,
+          "note": "rate nominal; a few-ppm receiver rate adds ~6 samples per second between floors; the tolerance is the larger "
+                  "of STEP_TOL_MIN and STEP_TOL_FLOOR_K x the sd of each segment's lowest-decile deficits (the floor noise)"}
+    if not t2["pass"]: why.append(f"count vs PHC: a {worst:.0f}-sample step across a retune (tol {tol:.0f}; floor noise {floor_sd:.0f}): "
+                                  "a silent loss of that many samples, OR the delivery floor moved; the comb (wms tests 3-4) decides")
     lat = None
     if n.size > 3:
         lat_ns = (t - t[0]) - (n - n[0]) / rec["rate_hz"] * 1e9      # delivery delay relative to the first callback
