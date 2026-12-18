@@ -6,7 +6,8 @@ precision").*
 
 ## Why it matters
 
-The TimeHat cold start (`../design/bbgld-cold-start-from-hd-radio.md`) takes coarse time from the PPS at a quiet tune Q
+The TimeHat cold start (`../design/timehat-cold-start-from-bbgnd-experiment.md`; the cold-start design page itself is a
+draft on the lead's branch `feature/bbgld-cold-start-hdradio`, not yet on main) takes coarse time from the PPS at a quiet tune Q
 (30.048 MHz) and then times RF12 (ATSC 3.0, 207 MHz) on the same receiver. Two numbers decide how that carry is done:
 
 - **the receiver's band delay** D(207) − D(30.048): the group-delay difference between the two tunes, which enters a mark
