@@ -327,8 +327,12 @@ RETUNE_QUANTUM = 8192         # samples lost by the Airspy on SOME airspy_set_fr
                               # TimeHat's Mini at 6 MS/s, 2026-12-18 (3 of 6 retunes); the R2 at 10 MS/s lost on every call
                               # (about 8,203 each over two; its quantum is not pinned).  A race between the control transfer
                               # and the bulk stream, silent to libairspy's dropped_samples.
-LOCATE_TOL_NS = 100.0         # the winning assignment's comb-at-X D (and closure) must be inside this ...
-LOCATE_MARGIN_NS = 1000.0     # ... and every rival outside this, or the loss is not LOCATED and the capture is refused.
+LOCATE_TOL_NS = 500.0         # the winning assignment's comb-at-X D must be inside this (the bridge's error: tens of ns, a couple of
+                              # hundred behind a ramping anchor; assignments differ by 8192 samples mod the cell = 5,958 ns at 6 MS/s) ...
+LOCATE_MARGIN_NS = 2000.0     # ... and every rival outside this, or the loss is not LOCATED and the capture is refused. Was 100/1000 with
+                              # test 4's closure in the score: the closure cannot discriminate assignments of a pair (test 3 fixes the
+                              # pair's total) and carried gap 1's bridge error (+103 ns, TimeHat 18:45Z) as a floor; test 4 is now judged
+                              # on the chosen record under its own tolerance
                               # The rivals' separation is set by the RATE: a wrong assignment moves X by 8192 samples, which is
                               # 87.38 cells at 6 MS/s (rival D 5.96 us) and 52.43 cells at 10 MS/s (6.7 us).  At a rate where
                               # 8192/fs is near a whole number of cells every candidate lands inside LOCATE_TOL and this test
@@ -547,20 +551,20 @@ def solve(mm, side, device=None):
                     offsets[g["i"]] = cum; cum += lost_at.get(g["i"], 0) * RETUNE_QUANTUM
                 w = []; r = build(offsets, w)
                 dx = [abs(x["comb_at_x"]["D_ns"]) for x in r["x"] if x.get("comb_at_x", {}).get("present")]
-                cl = [abs(t["closure_ns"]) for t in r["tests"]["4_closure"]["triples"]]
-                # comb-at-X ASSIGNS (a wrong assignment moves X by 8192 samples, not a whole number of cells); test 4
-                # only CHECKS the total between consecutive Q, which test 3 already fixed, so it is the same for every
-                # assignment of one pair and never chooses between them
-                score = max(dx + cl) if (dx or cl) else None
+                cl = [abs(t["closure_ns"]) for t in r["tests"]["4_closure"]["pairs"]]
+                # comb-at-X ASSIGNS (a wrong assignment moves X by 8192 samples, not a whole number of cells); test 4 only CHECKS
+                # the total between consecutive Q, which test 3 already fixed, so it is the same for every assignment of one pair
+                # and never chooses between them; it is recorded beside the score and judged on the chosen record
+                score = max(dx) if dx else None
                 disc = "comb_at_X" if dx else "none"
-                cands.append({"lost_at": {str(k_): v for k_, v in lost_at.items()}, "offsets": offsets, "score_ns": score, "r": r, "why": w,
-                              "discriminator": disc, "gap_after": [p["gap_samples"] for p in r["tests"]["3_pps_vs_comb"]["pairs"]]})
+                cands.append({"lost_at": {str(k_): v for k_, v in lost_at.items()}, "offsets": offsets, "score_ns": score, "closure_ns": (max(cl) if cl else None),
+                              "r": r, "why": w, "discriminator": disc, "gap_after": [p["gap_samples"] for p in r["tests"]["3_pps_vs_comb"]["pairs"]]})
             scored = [c for c in cands if c["score_ns"] is not None]
             if len(cands) == 1:
                 # one retune between the Q pair (a Q -> Q plan): test 3 alone places the blocks; nothing to choose
                 win = cands[0]; win["discriminator"] = "unique"
                 if win["score_ns"] is not None and win["score_ns"] > LOCATE_TOL_NS:
-                    rec["why"].append(f"retune loss of {ks} x {RETUNE_QUANTUM} at the only retune does not close: {win['score_ns']:.0f} ns")
+                    rec["why"].append(f"retune loss of {ks} x {RETUNE_QUANTUM} at the only retune does not close on the comb at X: {win['score_ns']:.0f} ns")
                 else: chosen, corr = win["r"], win; why0 = win["why"]
             elif not any(c["discriminator"] == "comb_at_X" for c in scored):
                 rec["why"].append(f"retune loss of {ks} x {RETUNE_QUANTUM} samples cannot be LOCATED among {len(cands)} assignments: no coherent comb at any "
@@ -569,11 +573,13 @@ def solve(mm, side, device=None):
                 scored.sort(key=lambda c: c["score_ns"]); win = scored[0]
                 rival = scored[1]["score_ns"] if len(scored) > 1 else float("inf")
                 if win["score_ns"] > LOCATE_TOL_NS or rival < LOCATE_MARGIN_NS:
-                    rec["why"].append(f"retune loss of {ks} x {RETUNE_QUANTUM} not located: best assignment {win['lost_at']} closes to {win['score_ns']:.0f} ns, next {rival:.0f} ns")
+                    rec["why"].append(f"retune loss of {ks} x {RETUNE_QUANTUM} not located: best assignment {win['lost_at']} leaves comb-at-X D {win['score_ns']:.0f} ns "
+                                      f"(bound {LOCATE_TOL_NS:.0f}), next {rival:.0f} ns (needs {LOCATE_MARGIN_NS:.0f})")
                 else:
                     chosen, corr = win["r"], win; why0 = win["why"]
             rec["retune_loss"] = {"quantum": RETUNE_QUANTUM, "blocks_per_pair": ks, "gap_samples": [p["gap_samples"] for p in t3],
-                                  "candidates": [{"lost_at": c["lost_at"], "score_ns": c["score_ns"], "gap_after": c["gap_after"]} for c in cands]}
+                                  "candidates": [{"lost_at": c["lost_at"], "score_ns": c["score_ns"], "closure_ns": c.get("closure_ns"), "discriminator": c["discriminator"],
+                                                  "gap_after": c["gap_after"]} for c in cands]}
     rec["why"].extend(why0); rec["q"], rec["x"] = chosen["q"], chosen["x"]; rec["tests"].update(chosen["tests"])
     rec["segment_offsets"] = {str(g["i"]): (corr["offsets"][g["i"]] if corr else 0) for g in segs}; rec["segments"] = segs
     if not rec["tests"]["3_pps_vs_comb"]["pass"] and not any(w.startswith("test 3") or "retune loss" in w for w in rec["why"]):
@@ -721,7 +727,7 @@ def fine_time_source(rec, n):
 
 # ------------------------------------------------------------------------------------------------------- selftest
 def _sim(fs=6e6, plan=((30.048e6, 1.2), (207.0e6, 0.8), (30.048e6, 1.2)), eps=-3.5e-6, ramp=8e-9, tick_ns=3.2, d=0.9e-6,
-         pps_at_s=1.0, drop_at=None, seed=3, phc0_ns=1_234_567_891_000_000_000, x_comb_amp=0.25, x_wobble_ns=0.0, x_drifter_ns=0.0, x_drifter_amp=0.25):
+         pps_at_s=1.0, drop_at=None, seed=3, phc0_ns=1_234_567_891_000_000_000, x_comb_amp=0.25, x_wobble_ns=0.0, x_drifter_ns=0.0, x_drifter_amp=0.25, start_transient=None):
     """A physically simulated stream: comb edges on the tick grid, a PPS square's edges at every whole and half PHC
     second (the comb edge at the whole second coincides with the PPS edge: one clock), band-limited, the receiver's rate
     (1+eps) wandering by `ramp`/s, a band delay at 207 MHz of -3.9 ns, Gaussian noise, and a transfer log with latency.
@@ -738,7 +744,13 @@ def _sim(fs=6e6, plan=((30.048e6, 1.2), (207.0e6, 0.8), (30.048e6, 1.2)), eps=-3
         for a_, b_ in xs:
             m = (n >= a_) & (n < b_); w[m] = x_wobble_ns * 1e-9 * np.sin(np.pi * (n[m] - a_) / (b_ - a_))
         return float(w[0]) if scalar else w
-    def t_true(n): return n / fs / (1 + eps) + 0.5 * ramp * (n / fs) ** 2 + t_rx0 + wobble(n)
+    def transient(n):
+        """A stream-start RATE transient A ppb decaying with tau s (the Mini's ramp inside Q0): its phase is A*tau*(1 - exp(-t/tau)),
+        which no trapezoid between anchors integrates exactly, so gap 1's closure carries the error."""
+        if not start_transient: return 0.0
+        A, tau = start_transient; t = np.asarray(n, float) / fs
+        return A * 1e-9 * tau * (1.0 - np.exp(-t / tau))
+    def t_true(n): return n / fs / (1 + eps) + 0.5 * ramp * (n / fs) ** 2 + t_rx0 + wobble(n) + transient(n)
     for i, (fc, secs) in enumerate(plan):
         n = int(secs * fs); H = 48; B = 0.43 * fs; half = H / fs      # the front end passes 86 % of the band at any rate
         tn = t_true(np.arange(s - H, s + n + H))                        # PHC time of each sample
@@ -842,6 +854,17 @@ def _selftest(quick=False):
         assert all(abs(c["off_hz"] + 16960.0) > 400 for c in xdr["family_pick"]["candidates"]), xdr["family_pick"]
         e_d = [((t_of(rd, n)[0] - truthd(n)[0]) + (t_of(rd, n)[1] - truthd(n)[1] - 3.9e-9)) * 1e9 for n in nsw]
         assert max(abs(e) for e in e_d) < 4.0, e_d
+        # ---- LOCATION under a ramping first anchor (TimeHat 18:45Z: "closes to 109 ns, next 5,931", refused on the old 100 ns bound):
+        #      a 250 ppb stream-start transient (tau 3 s) puts over 100 ns into gap 1's trapezoid closure; one block lost at the
+        #      first retune. The old score (max of D and closure) refused it on the closure floor; the score on comb-at-X D locates it
+        xl, sidel, _ = _sim(plan=((30.048e6, 1.2), (207.0e6, 6.0), (30.048e6, 1.2)), start_transient=(250.0, 3.0),
+                            drop_at=(int(1.2 * 6e6) + 50, RETUNE_QUANTUM)); pl_ = os.path.join(td, "loc.cs16"); xl.tofile(pl_)
+        rl = solve(np.memmap(pl_, dtype=np.int16, mode="r"), sidel); rlc = rl["retune_loss"]["candidates"]
+        win = min(rlc, key=lambda c: c["score_ns"] if c["score_ns"] is not None else 1e9)
+        rcx = rl["x"][0]["retune_correction"]
+        assert rl["verdict"] == "PASS" and rcx["method"] == "count" and rcx["samples"] == RETUNE_QUANTUM and win["lost_at"] == {"0": 1, "1": 0}, (rl["why"], rcx, rlc)
+        assert win["score_ns"] < LOCATE_TOL_NS and win["closure_ns"] > 100.0, win      # D locates it; the closure floor (old score) would not
+        assert rl["tests"]["4_closure"]["pass"] and abs(rl["tests"]["4_closure"]["pairs"][0]["closure_ns"]) > 100.0, rl["tests"]["4_closure"]
         # ---- the mirror: NO comb at X -> the fine time rides the bridge, the record says so, the band delay is the carried bound
         xn, siden, truthn = _sim(plan=((30.048e6, 1.2), (207.0e6, 3.0), (30.048e6, 1.2)), x_comb_amp=0.0); pn_ = os.path.join(td, "nocomb.cs16"); xn.tofile(pn_)
         rn = solve(np.memmap(pn_, dtype=np.int16, mode="r"), siden); ftn = rn["x"][0]["fine_time"]
