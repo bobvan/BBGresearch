@@ -204,6 +204,74 @@ def sigcorr2_decode(p):
             "bbgnd_now_gps_ns": now, "age_s": (now - ep) / 1e9}
 
 
+# ------------------------------------------------------------------ OBS version 2: a MARK observation (2026-12-18)
+# One producer's observation of one mark-on-grid SigClock (docs/design/bbgld-cold-start-from-hd-radio.md, "Interfaces"):
+# the mark's time on the producer's GNSS-locked PHC and its decoded label, with the watermark solution's verdict and ids, the
+# producer's provenance key and its systematic sds.  bbgnd_marks consumes the decoded dict as is.
+#   * mark_gps_ns is a RAW ARRIVAL at a producer, which locates its site: it travels ONLY on that clock's "<clock>-OBS" upload
+#     mount, readable by bbgnd alone (bbgnd_caster).  Never put a MARK frame on a public mount.
+#   * the label is EXACT: an integer ns plus num/den (HD's frame is 65536/44100 s, so labels are not whole ns); den 0 = none.
+#   * a verdict code of 0 means NO VERDICT STATED, which bbgnd refuses (it is never read as "no drop").
+#   * a systematic sd of NaN means not stated; none stated at all is refused downstream.
+MARK_FMT = ">16s16sBIqqqIIfB24s24s8s12s12s12s12sHfffffff"
+VERDICTS = {0: None, 1: "PASS", 2: "FAIL:drop", 3: "FAIL:carry", 4: "FAIL:comb", 5: "FAIL:pps", 255: "FAIL:other"}
+_VERDICT_CODE = {v: k for k, v in VERDICTS.items()}
+SYS_SD = ("band_delay", "pre_injection", "chain")
+
+
+def _s(b):
+    v = b.rstrip(b"\0").decode()
+    return v or None
+
+
+def mark_encode(o):
+    """o: the dict bbgnd_marks.SigClockMarks.observe() takes (plus 'sigclock', 'observable', 'freq_hz').  Raises rather than
+    round anything that must arrive exact."""
+    from fractions import Fraction
+    lab = o.get("label_gps_ns")
+    if lab is None:
+        li, rn, rd = 0, 0, 0
+    else:
+        F = Fraction(lab); li = F.numerator // F.denominator; rem = F - li
+        rn, rd = rem.numerator, rem.denominator
+        if rd >= 2 ** 32: raise ValueError(f"label {F} ns: remainder denominator {rd} does not fit uint32")
+    v = o.get("wms_verdict")
+    if v not in _VERDICT_CODE: v = "FAIL:other"
+    nan = float("nan")
+    sysd = o.get("systematic_sd_ns") or {}
+    unknown = set(sysd) - set(SYS_SD)
+    if unknown: raise ValueError(f"systematic sd components {sorted(unknown)} have no field on the wire")
+    def b(k, n):                     # a string too long for its field is REFUSED: a truncated id can collide (dedup keys)
+        x = ("" if o.get(k) is None else str(o[k])).encode()
+        if len(x) > n: raise ValueError(f"{k} {o[k]!r} is longer than its {n}-byte field")
+        return x
+    body = struct.pack(MARK_FMT, b("producer", 16), b("sigclock", 16), int(o["observable"]), int(o.get("freq_hz") or 0),
+                       int(o["t_gps_ns"]), int(o["mark_gps_ns"]), li, rn, rd, float(o["sd_ns"]), _VERDICT_CODE[v],
+                       b("wms_id", 24), b("capture_id", 24), b("chain", 8), b("receiver_serial", 12),
+                       b("band_delay_source", 12), b("band_delay_cal_id", 12), b("retune_cal_id", 12),
+                       int(o.get("site_const_version") or 0),
+                       *[float(sysd.get(k, nan)) for k in SYS_SD],
+                       *[nan if o.get(k) is None else float(o[k])
+                         for k in ("lock_frac", "frame_rate_ppb", "frame_rate_sd_ppb", "wm_rate_sd_ppb")])
+    return frame(payload(SUB_OBS, 2, body))
+
+
+def mark_decode(p):
+    """-> the observation dict bbgnd_marks consumes, or None if not an OBS version-2 payload."""
+    from fractions import Fraction
+    if msg_number(p) != MSG or p[2] != SUB_OBS or p[3] != 2: return None
+    (prod, sid, obs, fhz, t, mark, li, rn, rd, sd, vc, wid, cid, ch, rs, bds, bdc, rtc, scv,
+     *fl) = struct.unpack(MARK_FMT, p[4:4 + struct.calcsize(MARK_FMT)])
+    sysv, (lf, fr, frs, wms) = fl[:3], fl[3:]
+    fin = lambda x: None if x != x else x
+    return {"producer": _s(prod), "sigclock": _s(sid), "observable": obs, "freq_hz": fhz, "t_gps_ns": t, "mark_gps_ns": mark,
+            "label_gps_ns": None if rd == 0 else li + Fraction(rn, rd), "sd_ns": sd,
+            "wms_verdict": VERDICTS.get(vc, "FAIL:other"), "wms_id": _s(wid), "capture_id": _s(cid), "chain": _s(ch),
+            "receiver_serial": _s(rs), "band_delay_source": _s(bds), "band_delay_cal_id": _s(bdc), "retune_cal_id": _s(rtc),
+            "site_const_version": scv, "systematic_sd_ns": {k: x for k, x in zip(SYS_SD, sysv) if x == x},
+            "lock_frac": fin(lf), "frame_rate_ppb": fin(fr), "frame_rate_sd_ppb": fin(frs), "wm_rate_sd_ppb": fin(wms)}
+
+
 def _selftest():
     # CRC-24Q known answer: RTCM 1005-style reference vector is not at hand; use the defining property instead --
     # a frame's CRC over (header+payload+crc) residue is zero, and a single flipped bit is always caught.
@@ -259,6 +327,41 @@ def _selftest():
         except ValueError:
             continue
         raise AssertionError(f"sigcorr2_encode accepted {bad}")
+    # --- OBS v2, a MARK observation: exact label, verdict, ids, provenance key, systematic sds; refusals
+    om = {"producer": "MadHat", "sigclock": "HD-105900", "observable": OBS_HD_FRAME, "freq_hz": 105_900_000,
+          "t_gps_ns": 1_480_000_000_123_456_789, "mark_gps_ns": 1_480_000_017_250_123_456,
+          "label_gps_ns": 995_910_647 * TF, "sd_ns": 210.5, "wms_verdict": "PASS", "wms_id": "wms-20261218-0001",
+          "capture_id": "cap-0001", "chain": "airspy6", "receiver_serial": "2E9C7DD7", "band_delay_source": "comb_at_X",
+          "band_delay_cal_id": "cal-207-1", "retune_cal_id": None, "site_const_version": 3,
+          "systematic_sd_ns": {"band_delay": 30.0, "pre_injection": 5.0}, "lock_frac": 1.0, "frame_rate_ppb": 0.25,
+          "frame_rate_sd_ppb": 0.5, "wm_rate_sd_ppb": 0.3}
+    fm = mark_encode(om); dm = mark_decode(parse_frames(fm)[0][0])
+    assert dm["label_gps_ns"] == om["label_gps_ns"] and isinstance(dm["label_gps_ns"], Fraction)    # exact, not a float
+    for k in ("producer", "sigclock", "observable", "freq_hz", "t_gps_ns", "mark_gps_ns", "wms_verdict", "wms_id", "capture_id",
+              "chain", "receiver_serial", "band_delay_source", "band_delay_cal_id", "site_const_version", "systematic_sd_ns"):
+        assert dm[k] == om[k], (k, dm[k], om[k])
+    for k in ("lock_frac", "frame_rate_ppb", "frame_rate_sd_ppb", "wm_rate_sd_ppb"):     # float32 on the wire
+        assert abs(dm[k] - om[k]) <= 1e-6 * max(1.0, abs(om[k])), (k, dm[k], om[k])
+    assert dm["retune_cal_id"] is None and abs(dm["sd_ns"] - 210.5) < 1e-3
+    assert obs_decode(parse_frames(fm)[0][0]) is None and mark_decode(parse_frames(fo)[0][0]) is None   # v1 and v2 apart
+    # a MISSING verdict stays missing on the wire (never becomes PASS), an absent label stays absent, NaN rates stay None,
+    # an RF12 label (den 9) round-trips
+    om2 = dict(om, wms_verdict=None, label_gps_ns=None, frame_rate_ppb=None, lock_frac=None, systematic_sd_ns={})
+    dm2 = mark_decode(parse_frames(mark_encode(om2))[0][0])
+    assert dm2["wms_verdict"] is None and dm2["label_gps_ns"] is None and dm2["frame_rate_ppb"] is None
+    assert dm2["lock_frac"] is None and dm2["systematic_sd_ns"] == {}
+    lab12 = Fraction(1006000000, 9) + 6_005_410_282 * P12
+    assert mark_decode(parse_frames(mark_encode(dict(om, label_gps_ns=lab12)))[0][0])["label_gps_ns"] == lab12
+    for bad in (dict(systematic_sd_ns={"band": 1.0}), dict(label_gps_ns=Fraction(1, 2 ** 33)),
+                dict(wms_id="w" * 25), dict(sigclock="S" * 17)):
+        try:
+            mark_encode(dict(om, **bad))
+        except ValueError:
+            continue
+        raise AssertionError(f"mark_encode accepted {bad}")
+    print(f"selftest OK -- 1313/OBS v2 MARK ({len(fm)} B) carries an exact label (HD 1/441 ns, RF12 1/9 ns), the verdict "
+          "(a missing one stays missing), ids, provenance and systematic sds, and refuses what it cannot carry (an id too long "
+          "is refused, never truncated); ", end="")
     print(f"selftest OK -- 1313/SIGCORR v2 ({len(f2)} B) carries B of hours to the ns, an exact period, its flags and age, "
           "and refuses what it cannot carry; ", end="")
     print(f"selftest OK -- 1313/SIGCORR ({len(fs_)} B) round-trips as a SigNetCorr; ", end="")

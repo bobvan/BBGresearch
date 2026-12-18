@@ -24,13 +24,21 @@ import rtcm1313 as R
 import bbgnd_txfilter as T
 import bbgnd_dev as DEV
 import bbgnd_sig as SIG
+import bbgnd_marks as MK
 from bbgnd_sig import HIST_PREFIX as SIGHIST
 
-VERSION = "2026-10-11-signals"
+VERSION = "2026-12-18-marks"
 GPS_EPOCH_UNIX, GPS_UTC = 315964800, 18
 LOCK = threading.Lock()
 STATE = {"t": None, "version": VERSION, "code": None, "clocks": {}, "signals": [], "sites": {}, "notes": [], "last_solve": None}
 DEFAULT_RATE = {19: -92.46, 24: -78.93, 33: -22.85}          # station rates, ppb, measured 2026-10-06 (fallback prior)
+MARKS = [None]                 # bbgnd_marks.Desk when --marks-config is given: mark-on-grid SigClocks (HD, ATSC 3.0 bootstrap)
+GPS_MINUS_UNIX_NS = (GPS_UTC - GPS_EPOCH_UNIX) * 10 ** 9
+
+
+def gps_now_ns():
+    """GPS time now, in INTEGER ns (a float at this magnitude quantizes at 238 ns: memory ns-timing-arithmetic-traps)."""
+    return time.time_ns() + GPS_MINUS_UNIX_NS
 
 
 # ------------------------------------------------------------------ clocks: heartbeats through the caster
@@ -160,11 +168,17 @@ def obs_reader(caster, mount, reader_pw, cache):
             s.settimeout(120)
             while True:
                 frames, used = R.parse_frames(buf); buf = buf[used:]
-                new = []
+                new = []; marks_new = []
                 for pl in frames:
                     d = R.obs_decode(pl)
                     if d and (d["slot240"], d["channel"]) not in seen:
                         seen.add((d["slot240"], d["channel"])); new.append(d)
+                    m = R.mark_decode(pl) if MARKS[0] is not None else None
+                    if m is not None and MARKS[0].ingest(m, mount_clock=clock) is not None:
+                        marks_new.append(m)                   # duplicates (caster replay, clock re-send) return None
+                if marks_new:                                 # the raw observations, EXACT, in the reader-only cache
+                    with open(os.path.join(cache, f"{clock}-marks.jsonl"), "a") as f:
+                        for m in marks_new: f.write(MK.obs_to_json(m) + "\n")
                 if new:
                     fresh = not os.path.exists(path)
                     with open(path, "a", newline="") as f:
@@ -334,8 +348,13 @@ def publisher(a, src_pw):
                         n += 1
                 else:
                     s.sendall(R.hb_encode("bbgnd", int((now - GPS_EPOCH_UNIX + GPS_UTC) * 1e9), "?", VERSION[-7:], None, None, 0))
+                nm = 0
+                if MARKS[0] is not None:                      # mark-on-grid SigClocks: 1313 SIGCORR v2, stamped bbgnd_now
+                    for name, fr, info in MARKS[0].publish_frames(gps_now_ns()):
+                        if fr is not None: s.sendall(fr); nm += 1
                 with LOCK:
-                    STATE["published"] = {"t": now, "n": n, "mount": a.publish_mount}
+                    STATE["published"] = {"t": now, "n": n, "marks": nm, "mount": a.publish_mount}
+                    if MARKS[0] is not None: STATE["marks"] = MARKS[0].summary()
                 time.sleep(a.publish_s)
         except Exception as e:
             note(f"publish: {type(e).__name__}: {e}"); time.sleep(10)
@@ -489,8 +508,12 @@ def main():
     ap.add_argument("--source-password-file", default="~/.bbg-caster-pw", help="caster source password, to publish SigNetCorr")
     ap.add_argument("--dev-from", default="2026-10-08T20:48:00Z",
                     help="earliest data the deviation plots use (default: after the field-count fix and NANO1's antenna)")
+    ap.add_argument("--marks-config", default=None,
+                    help="JSON of mark-on-grid SigClocks (bbgnd_marks.load_config): enables OBS v2 ingest and SIGCORR v2")
+    ap.add_argument("--selftest", action="store_true", help="the mark path end to end through an in-process caster")
     ap.add_argument("--backfill-h", type=float, default=None,
                     help="one-off: replay the solve over the last N hours into the SigNetCorr history, then exit")
+    if "--selftest" in sys.argv: return _selftest_marks()
     a = ap.parse_args()
     a.site = dict(x.split("=", 1) for x in a.site); ARGS[0] = a
     try:
@@ -507,12 +530,141 @@ def main():
     a.dev_from_t = iso(a.dev_from)
     if a.backfill_h:
         backfill(a, cache, a.backfill_h); return
+    if a.marks_config:
+        MARKS[0] = start_marks(a.marks_config, cache)
     src_pw = open(os.path.expanduser(a.source_password_file)).read().strip()
     reader_pw = open(os.path.expanduser(a.reader_password_file)).read().strip()
     threading.Thread(target=watcher, args=(a.caster, reader_pw, cache), daemon=True).start()
     threading.Thread(target=solver, args=(a,), daemon=True).start()
     threading.Thread(target=publisher, args=(a, src_pw), daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", a.port), H).serve_forever()
+
+
+def start_marks(config, cache):
+    """The mark desk, rebuilt from bbgnd's own cache (every <clock>-marks.jsonl) before any live frame is read."""
+    desk = MK.Desk(config, log_path=os.path.join(cache, "marks-events.jsonl"))
+    rows = []
+    for path in sorted(glob.glob(os.path.join(cache, "*-marks.jsonl"))):
+        clock = os.path.basename(path)[:-len("-marks.jsonl")]
+        for line in open(path):
+            if line.strip(): rows.append((clock, MK.obs_from_json(line)))
+    n = desk.replay(rows)
+    note(f"marks: {len(desk.sc)} SigClocks configured, {n} cached observations replayed")
+    return desk
+
+
+def _selftest_marks():
+    """END TO END through a real caster (bbgnd_caster.serve, in process): two producers push OBS v2 MARK frames to their
+    upload mounts; bbgnd's own obs_reader ingests them; bbgnd's own publisher sends SIGCORR v2 to /SIGNET; a consumer reads
+    /SIGNET like any clock and bbgld_coldstart.decide recovers its hidden PHC error.  Then the refusals that matter on the
+    wire, a restart that rebuilds the same state from the cache, and the event log."""
+    import tempfile, types, random
+    from fractions import Fraction
+    import bbgnd_caster as C, bbgld_coldstart as CS
+    rnd = random.Random(20261218)
+    spw, rpw = "src-pw", "reader-pw"; C.READER_PW[0] = rpw
+    ls = socket.socket(); ls.bind(("127.0.0.1", 0)); ls.listen(16); port = ls.getsockname()[1]
+    def acc():
+        while True:
+            c, ad = ls.accept(); threading.Thread(target=C.serve, args=(c, ad, spw), daemon=True).start()
+    threading.Thread(target=acc, daemon=True).start()
+    caster = f"127.0.0.1:{port}"
+    cache = tempfile.mkdtemp(prefix="bbgnd-marks-selftest-")
+    TF = Fraction(65536 * 10 ** 9, 44100); P12 = Fraction(2218 * 10 ** 6, 9); G12 = Fraction(1006000000, 9)
+    cfg = {"HD-T": {"observable": 3, "freq_hz": 105_900_000, "period_ns": str(TF), "grid_phase_ns": "0", "ref": "MadHat",
+                    "chains_ok": ["airspy6"]},
+           "RF12-T": {"observable": 4, "freq_hz": 207_000_000, "period_ns": str(P12), "grid_phase_ns": str(G12),
+                      "ref": "MadHat", "chains_ok": ["x310"]}}
+    MARKS[0] = start_marks(cfg, cache)
+    B = {"HD-T": 3 * 3600e9 + 17.25e9 + 123456.0, "RF12-T": 15.438e9 + 1234.0}
+    PATH = {"MadHat": 0, "NewHat": 31_250}                       # a receive-path term at NewHat (synthetic)
+    GRID = {"HD-T": (TF, Fraction(0)), "RF12-T": (P12, G12)}
+    now = gps_now_ns(); n_cap = [0]
+    def mk(prod, sig, t, **kw):
+        P, g = GRID[sig]; n = (t - g) // P; lab = g + n * P
+        sd = 200.0 if sig == "HD-T" else 15.0
+        n_cap[0] += 1
+        o = {"producer": prod, "sigclock": sig, "observable": 3 if sig == "HD-T" else 4, "freq_hz": 1, "t_gps_ns": t,
+             "mark_gps_ns": int(lab + Fraction(B[sig]) + PATH[prod] + Fraction(rnd.gauss(0, sd))), "label_gps_ns": lab,
+             "sd_ns": sd, "wms_verdict": "PASS", "wms_id": f"w{n_cap[0]}", "capture_id": f"{prod}-{sig}-{n_cap[0]}",
+             "chain": "airspy6" if sig == "HD-T" else "x310", "receiver_serial": "SN", "band_delay_source": "assumed0",
+             "site_const_version": 1, "systematic_sd_ns": {"band_delay": 400.0 if sig == "HD-T" else 50.0, "pre_injection": 5.0},
+             "lock_frac": 1.0 if sig == "HD-T" else None, "frame_rate_ppb": 0.1, "frame_rate_sd_ppb": 0.5, "wm_rate_sd_ppb": 0.3}
+        o.update(kw); return o
+    def source(mount):
+        c = socket.create_connection(("127.0.0.1", port)); c.sendall(f"SOURCE {spw} /{mount}\r\nSource-Agent: t\r\n\r\n".encode())
+        assert c.recv(64).startswith(b"ICY 200"); return c
+    up = {"MadHat": source("MADHAT-OBS"), "NewHat": source("NEWHAT-OBS")}
+    sent = []
+    for k in range(11, -1, -1):                                  # 12 epochs, 5 min apart, ending now
+        t = now - k * 300 * 10 ** 9
+        for prod in ("MadHat", "NewHat"):
+            for sig in ("HD-T", "RF12-T"):
+                o = mk(prod, sig, t + (7 if prod == "NewHat" else 0)); sent.append(o)
+                up[prod].sendall(R.mark_encode(o))
+    dup = sent[0]; up["MadHat"].sendall(R.mark_encode(dup))      # a re-send: deduplicated
+    impostor = mk("NewHat", "HD-T", now + 1)                     # NewHat's frame on MadHat's mount: refused
+    up["MadHat"].sendall(R.mark_encode(impostor))
+    failed = mk("MadHat", "HD-T", now + 2, wms_verdict="FAIL:drop"); up["MadHat"].sendall(R.mark_encode(failed))
+    unknown = mk("MadHat", "HD-T", now + 3, sigclock="HD-NOPE"); up["MadHat"].sendall(R.mark_encode(unknown))
+    nexp = len(sent) + 3
+    for m in ("MADHAT-OBS", "NEWHAT-OBS"):
+        threading.Thread(target=obs_reader, args=(caster, m, rpw, cache), daemon=True).start()
+    t_end = time.time() + 20
+    while sum(v for k, v in MARKS[0].counts.items() if k != "duplicate") < nexp and time.time() < t_end: time.sleep(0.05)
+    while MARKS[0].counts["duplicate"] < 1 and time.time() < t_end: time.sleep(0.05)
+    c = MARKS[0].counts
+    assert sum(v for k, v in c.items() if k != "duplicate") == nexp and c["duplicate"] >= 1, dict(c)
+    assert c["refused"] == 3 and c["step_candidate"] == 0 and c["provenance_change"] == 0, dict(c)
+    whys = [json.loads(l).get("why") or "" for l in open(os.path.join(cache, "marks-events.jsonl"))]
+    for w in ("upload mount", "verdict 'FAIL:drop'", "not configured"):
+        assert any(w in x for x in whys), (w, whys)
+    # bbgnd's own publisher -> /SIGNET -> a consumer reading it like any clock
+    a = types.SimpleNamespace(caster=caster, publish_mount="SIGNET", publish_s=0.2)
+    threading.Thread(target=publisher, args=(a, spw), daemon=True).start()
+    while True:                                                  # the publisher registers /SIGNET asynchronously
+        sub = socket.create_connection(("127.0.0.1", port)); sub.sendall(b"GET /SIGNET HTTP/1.0\r\nUser-Agent: NTRIP t\r\n\r\n")
+        sub.settimeout(5); buf = sub.recv(64)
+        if buf.startswith(b"ICY 200") or time.time() > t_end: break
+        sub.close(); time.sleep(0.1)
+    assert buf.startswith(b"ICY 200"), buf
+    buf = buf.split(b"\r\n\r\n", 1)[1] if b"\r\n\r\n" in buf else b""
+    corrs = {}
+    while len(corrs) < 2 and time.time() < t_end + 10:
+        fr, used = R.parse_frames(buf); buf = buf[used:]
+        for pl in fr:
+            d = R.sigcorr2_decode(pl)
+            if d: corrs[d["sigclock"]] = d
+        if len(corrs) < 2: buf += sub.recv(4096)
+    assert set(corrs) == {"HD-T", "RF12-T"}, corrs
+    for name, d in corrs.items():
+        assert d["n_clocks"] == 2 and not d["step_pending"] and not d["unlocked"] and d["age_s"] < 5, d
+        assert abs(d["theta_ns"] - B[name]) < (300 if name == "HD-T" else 30), (name, d["theta_ns"] - B[name])
+        assert d["sd_theta_ns"] >= (400.0 if name == "HD-T" else 50.0)           # the systematic floor survives the wire
+    # the consumer: a cold PHC, hidden error E, one HD label and RF12 bootstrap marks, at the reference site
+    E = -(now - 12_345_678_901) + Fraction(321, 1000)            # a PHC near zero: the no-GNSS cold start's case
+    t_c = now + 30 * 10 ** 9
+    def cobs(sig, label):
+        P, g = GRID[sig]; n = (t_c - g) // P + 1; lab = g + n * P
+        return {"sigclock": sig, "mark_ns": int(lab + Fraction(B[sig]) + E), "label_gps_ns": lab if label else None,
+                "sd_ns": 200.0 if sig == "HD-T" else 15.0, "wms_verdict": "PASS"}
+    dec = CS.decide(corrs, [cobs("HD-T", True), cobs("RF12-T", False)], {"HD-T": "owner1", "RF12-T": "owner2"},
+                    policy={"min_owners": 2})
+    assert dec["ok"] and abs(float(dec["step_ns"] - E)) < 100, (dec.get("why"), float(dec.get("step_ns", 0) - E))
+    # a RESTART: a fresh desk from bbgnd's cache gives the same publication (replay is deterministic, duplicates skipped)
+    live = {n: p for n, f, p in MARKS[0].publish_frames(now + 10 ** 9) if f}
+    desk2 = start_marks(cfg, cache)
+    again = {n: p for n, f, p in desk2.publish_frames(now + 10 ** 9) if f}
+    assert set(again) == set(live) and all(abs(again[n]["theta_ns"] - live[n]["theta_ns"]) < 1e-6 for n in live), (again, live)
+    assert desk2.counts["refused"] == 3, dict(desk2.counts)
+    ncache = sum(1 for p in glob.glob(os.path.join(cache, "*-marks.jsonl")) for _ in open(p))
+    assert ncache == nexp, (ncache, nexp)                         # every non-duplicate observation cached once, exactly
+    import shutil; shutil.rmtree(cache)                          # only the directory this test made (mkdtemp above)
+    print(f"selftest OK -- {len(sent)} MARK frames from two producers through a real caster into bbgnd's obs_reader; a "
+          "re-send deduplicated; an impostor producer, a FAIL verdict and an unconfigured SigClock refused and logged; "
+          "bbgnd's publisher sent SIGCORR v2 to /SIGNET, read back like any clock with the systematic sd floor intact; a "
+          f"consumer with its PHC near zero recovered its hidden error to {abs(float(dec['step_ns'] - E)):.0f} ns through "
+          "bbgld_coldstart; a restart rebuilt the same publication from the cache")
 
 
 if __name__ == "__main__":

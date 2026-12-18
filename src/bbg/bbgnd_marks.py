@@ -30,12 +30,20 @@ last change), steps and the last step, flags, and bbgnd's own now.  Every observ
 numbers that decided it (a gate is DATA), with the watermark solution and capture ids.  REFUSED: a watermark verdict that is
 not exactly "PASS" (a MISSING verdict is refused, never read as "no drop": Caleb), no wms_id or capture_id, a chain not
 validated for mixing (Survey: a chain-delay error is an intercept, invisible downstream), no stated systematic sd, no
-label.  A segment is usable once it holds CONFIRM_N observations.  Pure; no I/O.
+label.  A segment is usable once it holds CONFIRM_N observations.  SigClockMarks is pure; no I/O.
+
+Desk (2026-12-18) is bbgnd's front desk for them: one SigClockMarks per CONFIGURED SigClock, observations as
+rtcm1313.mark_decode gives them, dedup on (producer, sigclock, capture_id) (the caster replays and clocks re-send), time
+order per (sigclock, producer), the frame's producer checked against the upload mount it came on, every decision appended
+to an event log (JSON lines), replay from bbgnd's cache on restart, and publish_frames() giving the 1313 SIGCORR v2 frames.
 
     python3 bbgnd_marks.py --selftest
 """
 from fractions import Fraction
-import math, sys
+import collections, json, math, os, sys, threading, time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import rtcm1313 as R                                                     # noqa: E402
 
 K_STEP = 5.0                 # a step candidate is this many sd (pair) from the prediction ...
 FLOOR_NS = {3: 2000.0,       # ... and at least this far: HD frame clocks (edge scatter 0.2-0.8 us on clean records)
@@ -270,6 +278,119 @@ class SigClockMarks:
                 "last_step_gps_ns": max(last) if last else 0, "now_gps_ns": now_gps_ns,
                 "via": via, "producer": chosen.producer, "sd_parts": {"fit": sdB, "offset": off_sd,
                                                                        **(chosen.sys_sd_parts or {})}}
+
+
+# ------------------------------------------------------------------ bbgnd's front desk
+def _frac(x):
+    """'num/den', an int, or a Fraction -> Fraction (config and cache carry exact values as strings)."""
+    return x if isinstance(x, Fraction) else Fraction(str(x))
+
+
+def load_config(cfg):
+    """cfg: a path to JSON, or the dict itself: {sigclock: {'observable', 'freq_hz', 'period_ns' ('num/den'),
+    'grid_phase_ns' ('num/den'), 'ref' (producer), 'chains_ok' [..]}} -> {sigclock: SigClockMarks}."""
+    if isinstance(cfg, str): cfg = json.load(open(os.path.expanduser(cfg)))
+    out = {}
+    for name, c in cfg.items():
+        P, g = _frac(c["period_ns"]), _frac(c.get("grid_phase_ns", 0))
+        if not 0 <= g < P: raise ValueError(f"{name}: grid phase {g} not in [0, period)")
+        out[name] = SigClockMarks(name, int(c["observable"]), int(c.get("freq_hz", 0)), P, float(g), c["ref"], c["chains_ok"])
+    return out
+
+
+def obs_to_json(o):
+    """A mark observation as one JSON line, EXACT (the label as 'num/den')."""
+    d = dict(o)
+    if d.get("label_gps_ns") is not None: d["label_gps_ns"] = str(Fraction(d["label_gps_ns"]))
+    return json.dumps(d, sort_keys=True, allow_nan=False, default=str)
+
+
+def obs_from_json(line):
+    d = json.loads(line)
+    if d.get("label_gps_ns") is not None: d["label_gps_ns"] = Fraction(d["label_gps_ns"])
+    return d
+
+
+def _ev_json(ev):
+    return json.dumps({k: (str(v) if isinstance(v, Fraction) else v) for k, v in ev.items()}, sort_keys=True,
+                      default=str, allow_nan=False)
+
+
+class Desk:
+    def __init__(self, cfg, log_path=None):
+        self.sc = load_config(cfg); self.log_path = log_path
+        self.seen = set(); self.last_t = {}; self.lock = threading.Lock()
+        self.counts = collections.Counter(); self.last_event = {}; self.last_pub = {}
+
+    def _log(self, ev):
+        if self.log_path:
+            with open(self.log_path, "a") as f: f.write(_ev_json(ev) + "\n")
+
+    def ingest(self, o, mount_clock=None, log=True):
+        """-> the event dict, or None for a DUPLICATE (counted, not logged: replays are routine).  mount_clock: the clock
+        whose upload mount the frame came on; a frame naming another producer is refused (a clock posts only as itself)."""
+        prod, sig, cid = o.get("producer"), o.get("sigclock"), o.get("capture_id")
+        key = (prod, sig, cid)
+        with self.lock:
+            if cid and key in self.seen:
+                self.counts["duplicate"] += 1; return None
+            base = {"sigclock": sig, "producer": prod, "t_gps_ns": o.get("t_gps_ns"), "wms_id": o.get("wms_id"),
+                    "capture_id": cid, "rx_unix": round(time.time(), 3)}
+            sc = self.sc.get(sig)
+            if mount_clock is not None and (prod or "").upper() != mount_clock.upper():
+                ev = dict(base, event="refused", why=f"producer {prod!r} on {mount_clock}'s upload mount")
+            elif sc is None:
+                ev = dict(base, event="refused", why=f"SigClock {sig!r} not configured at bbgnd")
+            elif o.get("t_gps_ns") is None or o["t_gps_ns"] <= self.last_t.get((sig, prod), -1):
+                ev = dict(base, event="refused", why="out of order (not after this producer's last accepted observation)")
+            else:
+                ev = dict(sc.observe(o), wms_id=o.get("wms_id"), capture_id=cid, rx_unix=base["rx_unix"])
+                if ev["event"] != "refused": self.last_t[(sig, prod)] = o["t_gps_ns"]
+            if cid: self.seen.add(key)
+            self.counts[ev["event"]] += 1; self.last_event[sig] = ev
+            if log: self._log(ev)
+            return ev
+
+    def replay(self, observations):
+        """Rebuild state from bbgnd's cache: [(mount_clock, observation)] in time order, not re-logged.  -> count.  The
+        MOUNT travels with each cached row: the cache is per upload mount, and a frame refused there because it named
+        another producer must be refused again on replay, not booked as that producer's (found by the selftest)."""
+        rows = sorted(observations, key=lambda mo: (mo[1].get("t_gps_ns") or 0, mo[1].get("producer") or ""))
+        for mount_clock, o in rows: self.ingest(o, mount_clock=mount_clock, log=False)
+        self._log({"event": "replayed", "n": len(rows), "rx_unix": round(time.time(), 3)})
+        return len(rows)
+
+    def publish_frames(self, now_gps_ns):
+        """-> [(sigclock, frame bytes or None, publish dict or reason)] for every configured SigClock."""
+        out = []
+        with self.lock:
+            for name, sc in self.sc.items():
+                pub = sc.publish(now_gps_ns)
+                if pub is None:
+                    out.append((name, None, "no usable producer")); continue
+                fr = R.sigcorr2_encode(pub["sig_id"], pub["freq_hz"], pub["observable"], pub["epoch_gps_ns"],
+                                       pub["theta_ns"], pub["omega_ns_s"], pub["sd_theta_ns"], pub["sd_omega_ns_s"],
+                                       pub["cov"], pub["n_clocks"], pub["flags"], pub["ref"], pub["period_ns"],
+                                       pub["grid_phase_ns"], pub["steps"], pub["last_step_gps_ns"], pub["now_gps_ns"])
+                self.last_pub[name] = pub
+                out.append((name, fr, pub))
+        return out
+
+    def summary(self):
+        """For bbgnd's /api/state: per SigClock the last event and the last publication (no raw arrivals: those locate a
+        producer's site and stay in the reader-only cache)."""
+        with self.lock:
+            sig = {}
+            for name, sc in self.sc.items():
+                pub = self.last_pub.get(name) or {}
+                le = self.last_event.get(name) or {}
+                sig[name] = {"producers": {p: {"steps": tr.steps, "prov_changes": tr.prov_changes, "outliers": tr.outliers,
+                                               "pending": tr.pending, "unlocked": tr.unlocked, "n_seg": len(tr.seg)}
+                                           for p, tr in sc.tracks.items()},
+                             "last_event": {k: le.get(k) for k in ("event", "producer", "why", "kind", "capture_id")},
+                             "published": {k: pub.get(k) for k in ("epoch_gps_ns", "flags", "via", "producer", "steps",
+                                                                   "n_clocks", "sd_theta_ns")}}
+            return {"counts": dict(self.counts), "sigclocks": sig}
 
 
 _DROP = object()          # selftest: a keyword set to this REMOVES the field (a missing field, not a None)
