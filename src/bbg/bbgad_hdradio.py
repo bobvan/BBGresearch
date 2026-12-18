@@ -34,7 +34,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 for p in (HERE, os.path.join(ROOT, "tools"), os.path.join(ROOT, "tools", "hdfold")):
     if p not in sys.path: sys.path.append(p)
-VERSION = "2026-12-18-fold8f"
+VERSION = "2026-12-18-fold8g"
 NRSC5 = os.environ.get("NRSC5", "/home/bob/src/nrsc5/build/src/nrsc5")
 NRSC5_PATCH_SHA = os.environ.get("NRSC5_PATCH_SHA", "6d00ed3b")   # sha256 of the HDT-logging patch (git diff), first 8 hex
 CORE_VERSION = f"hd{VERSION[2:4]}{VERSION[5:7]}{VERSION[8:10]}-{NRSC5_PATCH_SHA}"[:16]   # 16-byte wire field
@@ -54,7 +54,7 @@ HD_LO, HD_HI = 125e3, 200e3
 
 # ------------------------------------------------------------------------------------------------------ nrsc5 I/O
 def nrsc5_run(y, workdir, tag):
-    """Decode a cf32 stream at FS; returns (sync, blocks[(bc, abs, slope)], pids{bc: ...}, sis{fac, name}).  Logs are
+    """Decode a cf32 stream at FS; returns (sync, blocks[(bc, abs, slope)], pids[{bc, ok, b65, p}] in order, sis{fac, name}).  Logs are
     read from a pipe and never kept."""
     fn = os.path.join(workdir, f"{tag}.cf32"); y.astype(np.complex64).tofile(fn)
     try:
@@ -62,13 +62,16 @@ def nrsc5_run(y, workdir, tag):
                            stderr=subprocess.PIPE, text=True, timeout=900)
     finally:
         os.remove(fn)
-    L = p.stderr.splitlines(); blocks = []; pids = {}; fac = None; name = None
+    L = p.stderr.splitlines(); blocks = []; pids = []; fac = None; name = None
     for l in L:
         if l.startswith("HDT BLK"):
             _, _, bc, a, sl = l.split(); blocks.append((int(bc), int(a), float(sl)))
         elif l.startswith("HDT PIDS"):
             v = list(map(int, l.split()[2:]))
-            if v[0] not in pids: pids[v[0]] = {"ok": v[1], "b65": v[4], "p": 2 * v[5] + v[6], "bc": v[0]}
+            # EVERY PIDS line is kept, in order (one per decoded block).  Until 12-18 evening only the FIRST per bc was kept and then
+            # attached to every frame, so one failed CRC in the first frame denied the ALFN to every frame of the capture: TimeHat's
+            # "lock 1.0, eight frames, no label"
+            pids.append({"ok": v[1], "b65": v[4], "p": 2 * v[5] + v[6], "bc": v[0]})
         else:
             m = re.search(r"FCC facility ID: (\d+)", l)
             if m: fac = int(m.group(1))
@@ -87,19 +90,46 @@ def frames_from(blocks, pids_by_index):
         pp = [pids_by_index.get(i + k) for k in range(16)]
         ok = all(p and p["ok"] for p in pp)
         alfn = sum(p["p"] << (2 * k) for k, p in enumerate(pp)) if ok else None
-        out.append({"i": i, "abs": fr[0][1], "slope": fr[0][2], "alfn": alfn,
+        fields = {k: p["p"] for k, p in enumerate(pp) if p and p["ok"]}        # the CRC-good two-bit fields, for alfn_across
+        out.append({"i": i, "abs": fr[0][1], "slope": fr[0][2], "alfn": alfn, "alfn_source": ("frame" if ok else None), "fields": fields,
                     "blk_scatter_samp": float(np.std([fr[k][1] + fr[k][2] - (fr[0][1] + fr[0][2]) - k * BLK for k in range(16)]))})
     return out
 
 
+def alfn_across(frames, tiled=False):
+    """Fill the ALFN of frames that lack one from the CRC-good fields of ALL the capture's frames.  The ALFN counts up by one per
+    frame, so field k (bits 2k, 2k+1) of frame m is ((A + m) >> 2k) & 3, m the frame's index from the first complete frame by block
+    position (m = 0 for every frame of a TILED fold stream, which repeats one frame).  A is solved field by field from the low end,
+    each from any frame that decoded it, the carry from the fields already known; then every decoded field of every frame is
+    checked against A, and one mismatch refuses the whole thing (nothing is labelled from an inconsistent set).  Needs one good
+    block per field in any frame instead of 16 good blocks in one frame: at a per-block PIDS success p over F frames the label
+    probability goes from p^16 to (1 - (1 - p)^F)^16.  Returns the number of frames labelled this way."""
+    if not frames: return 0
+    a0 = frames[0]["abs"]; ms = [0 if tiled else int(round((f["abs"] - a0) / TF_SAMP)) for f in frames]
+    A = 0
+    for k in range(16):
+        src = next(((f, m) for f, m in zip(frames, ms) if k in f["fields"]), None)
+        if src is None: return 0
+        f, m = src; carry = (A + m) >> (2 * k)
+        A |= ((f["fields"][k] - carry) & 3) << (2 * k)
+    for f, m in zip(frames, ms):
+        if any(((A + m) >> (2 * k)) & 3 != v for k, v in f["fields"].items()): return 0
+    n = 0
+    for f, m in zip(frames, ms):
+        if f["alfn"] is None: f["alfn"] = A + m; f["alfn_source"] = "across"; n += 1
+    return n
+
+
 def pids_by_block_index(blocks, pids):
-    """nrsc5 prints HDT PIDS per block counter value; map them onto the block LIST by order of appearance of each bc."""
+    """nrsc5 prints one HDT PIDS line per decoded block; the j-th PIDS with block counter bc belongs to the j-th BLK line with that
+    bc (both are printed in decode order).  -> {block list index: pids dict}."""
     seen = {}; out = {}
     for i, (bc, a, sl) in enumerate(blocks):
         seen.setdefault(bc, []).append(i)
-    # the PIDS dict keeps the FIRST PIDS per bc (one per capture at most in this logging); attach it to every block of that bc
-    for bc, p in pids.items():
-        for i in seen.get(bc, []): out[i] = p
+    nth = {}
+    for p in pids:
+        j = nth.get(p["bc"], 0); nth[p["bc"]] = j + 1
+        if j < len(seen.get(p["bc"], [])): out[seen[p["bc"]][j]] = p
     return out
 
 
@@ -235,9 +265,10 @@ def decode_station(y, workdir, tag, allow_fold=True, level_db=None):
     the path taken and the gate record, or None."""
     import hd_fold18 as H
     sync, blocks, pids, sis = nrsc5_run(y, workdir, tag)
-    fr = frames_from(blocks, pids_by_block_index(blocks, pids))
-    lock = [p["b65"] for p in pids.values() if p["ok"]]
-    base = {"sis": sis, "lock_frac": (float(np.mean(lock)) if lock else None), "n_pids_ok": len(lock), "hd_level_db": level_db}
+    fr = frames_from(blocks, pids_by_block_index(blocks, pids)); n_across = alfn_across(fr)
+    lock = [p["b65"] for p in pids if p["ok"]]
+    base = {"sis": sis, "lock_frac": (float(np.mean(lock)) if lock else None), "n_pids_ok": len(lock), "n_pids": len(pids), "hd_level_db": level_db,
+            "alfn_across": n_across}
     if fr:
         sc = block_scatter_us(blocks)
         return base | {"path": "stock", "N": 1, "frame": fr[0], "n_frames": len(fr), "blocks": len(blocks),
@@ -252,7 +283,7 @@ def decode_station(y, workdir, tag, allow_fold=True, level_db=None):
         Yb, nu, tau, sc_fold, f, un = H.fold_tracked(y, N, tau, delta)
         trk = dict(H.LAST_TRACK); msk = dict(H.LAST_MASK)
         sync, fblocks, fpids, _ = nrsc5_run(H.tile(Yb, f, nu, tau, 4), workdir, f"{tag}_f{N}")
-        ffr = frames_from(fblocks, pids_by_block_index(fblocks, fpids))
+        ffr = frames_from(fblocks, pids_by_block_index(fblocks, fpids)); alfn_across(ffr, tiled=True)
         sc = block_scatter_us(fblocks)
         steps = np.diff(trk.get("shift_hz") or [0.0, 0.0])
         # the station's frame-clock rate in the FOLD path is the fold's period tau (the tiled stream's block slope is the tile spacing, not the station)
@@ -342,7 +373,8 @@ def observation(cap, seg, rec, st_hz, dec, producer, side):
              "mark_phc_ns": mark_phc_ns, "time_scale": "phc (GPS scale only on a LOCKED producer)",
              "hd_level_db": dec.get("hd_level_db"), "blk_scatter_us": dec.get("blk_scatter_us"), "frame_rate_ppb_chan": rc,
              "frame_rate_ppb": frame_rate_ppb, "wm_r": r, "band_delay": bd, "systematic_provenance": sys_prov, "mark_input_sample": n_in, "q_used": q.get("i"),
-             "n_frames": dec.get("n_frames"), "blocks": dec.get("blocks"), "sis": dec["sis"], "alfn": alfn, "core_version": CORE_VERSION}
+             "n_frames": dec.get("n_frames"), "blocks": dec.get("blocks"), "sis": dec["sis"], "alfn": alfn, "alfn_source": fr.get("alfn_source"),
+             "n_pids_ok": dec.get("n_pids_ok"), "n_pids": dec.get("n_pids"), "core_version": CORE_VERSION}
     return o, local
 
 
@@ -483,6 +515,33 @@ def _selftest(raw, fs, fc, seconds=8.0):
     assert _need < 2.0, _need
     assert mem_gate(_need, "test", avail_gb=6.0)[0] and not mem_gate(_need, "test", avail_gb=1.2)[0], _need
     print(f"memory gate OK: need {_need:.2f} GB for a 130 M-sample segment; passes at 6.0 GB free, refuses at 1.2 GB free", flush=True)
+    # the ALFN assembled ACROSS frames: synthetic PIDS for frames A, A+1, ..., every block CRC-good with probability p, blocks
+    # spaced as nrsc5 prints them.  Where no single frame is clean the per-frame ALFN is None and alfn_across recovers A for
+    # every frame; a tiled stream (one frame repeated) is solved with m = 0; one corrupted field refuses the whole set
+    import random as _r; _rng = _r.Random(11); A_true = 996977841
+    def synth(F, p, tiled=False, corrupt=False):
+        blocks, pids = [], []
+        for m in range(F):
+            Am = A_true if tiled else A_true + m
+            for k in range(16):
+                blocks.append((k, m * TF_SAMP + k * BLK, 0.1)); ok = 1 if _rng.random() < p else 0
+                v = ((Am >> (2 * k)) & 3); v = (v + 1) & 3 if (corrupt and m == F - 1 and k == 7 and ok) else v
+                pids.append({"ok": ok, "b65": 1, "p": v, "bc": k})
+        return blocks, pids
+    hits = 0
+    for trial in range(40):
+        b_, p_ = synth(5, 0.8); fr_ = frames_from(b_, pids_by_block_index(b_, p_)); assert len(fr_) == 5, len(fr_)
+        clean = sum(1 for f in fr_ if f["alfn"] is not None); n_ = alfn_across(fr_)
+        assert all(f["alfn"] == A_true + i for i, f in enumerate(fr_)) or any(f["alfn"] is None for f in fr_), [f["alfn"] for f in fr_]
+        hits += all(f["alfn"] is not None for f in fr_)
+    assert hits >= 30, hits                                                     # (1 - 0.2^5)^16 = 99.5 % expected; clean frames 3 % each
+    b_, p_ = synth(4, 0.7, tiled=True); fr_ = frames_from(b_, pids_by_block_index(b_, p_)); alfn_across(fr_, tiled=True)
+    assert all(f["alfn"] in (A_true, None) for f in fr_) and fr_[0]["alfn"] == A_true, [f["alfn"] for f in fr_]
+    b_, p_ = synth(5, 1.0, corrupt=True); fr_ = frames_from(b_, pids_by_block_index(b_, p_))
+    assert fr_[-1]["alfn"] is not None and fr_[-1]["alfn"] != A_true + 4, "the corrupted clean frame carries a wrong per-frame ALFN, as before"
+    for f in fr_: f["alfn"] = None
+    assert alfn_across(fr_) == 0, "an inconsistent field set must refuse"
+    print(f"ALFN across frames OK: {hits}/40 five-frame sets at p = 0.8 fully labelled (a clean frame alone: 3 %), tiled m = 0, inconsistent set refused", flush=True)
     errs = _chain_selftest()
     print(f"chain selftest OK: pulse time recovered through channelize() to {max(abs(e) for _, e in errs):.3f} us at both rates; channelize_stream identical to channelize at both", flush=True)
     # (1b) the slewed refusal needs only a sidecar, so it runs WITHOUT a raw file: a stand-in capture of 1,000 zero samples
