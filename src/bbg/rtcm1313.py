@@ -7,7 +7,7 @@ Sub-types (docs/design/inter-clock-exchange-over-ntrip.md §3): 1 BBG-OBS, 2 BBG
 Bodies are fixed-layout big-endian (struct), version-tagged, parsed by us -- pyrtcm returns type + raw payload, which is
 all we rely on (PePPAR-Fix's production pattern).  Positions are never encoded (a NEVER row).
 """
-import struct
+import json, struct
 
 MSG = 1313
 SUB_OBS, SUB_SIGCORR, SUB_HB = 1, 2, 3
@@ -270,6 +270,22 @@ def mark_decode(p):
             "receiver_serial": _s(rs), "band_delay_source": _s(bds), "band_delay_cal_id": _s(bdc), "retune_cal_id": _s(rtc),
             "site_const_version": scv, "systematic_sd_ns": {k: x for k, x in zip(SYS_SD, sysv) if x == x},
             "lock_frac": fin(lf), "frame_rate_ppb": fin(fr), "frame_rate_sd_ppb": fin(frs), "wm_rate_sd_ppb": fin(wms)}
+
+
+def mark_to_json(o):
+    """A mark observation as ONE JSON line, exact: the label as 'num/den'.  The form a producing arm appends to its marks
+    log, bbgad@exchange pushes, and bbgnd caches."""
+    from fractions import Fraction
+    d = dict(o)
+    if d.get("label_gps_ns") is not None: d["label_gps_ns"] = str(Fraction(d["label_gps_ns"]))
+    return json.dumps(d, sort_keys=True, allow_nan=False, default=str)
+
+
+def mark_from_json(line):
+    from fractions import Fraction
+    d = json.loads(line)
+    if d.get("label_gps_ns") is not None: d["label_gps_ns"] = Fraction(d["label_gps_ns"])
+    return d
 
 
 def _selftest():

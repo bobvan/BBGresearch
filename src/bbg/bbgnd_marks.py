@@ -298,17 +298,7 @@ def load_config(cfg):
     return out
 
 
-def obs_to_json(o):
-    """A mark observation as one JSON line, EXACT (the label as 'num/den')."""
-    d = dict(o)
-    if d.get("label_gps_ns") is not None: d["label_gps_ns"] = str(Fraction(d["label_gps_ns"]))
-    return json.dumps(d, sort_keys=True, allow_nan=False, default=str)
-
-
-def obs_from_json(line):
-    d = json.loads(line)
-    if d.get("label_gps_ns") is not None: d["label_gps_ns"] = Fraction(d["label_gps_ns"])
-    return d
+obs_to_json, obs_from_json = R.mark_to_json, R.mark_from_json      # one JSON form, defined beside the frame
 
 
 def _ev_json(ev):
