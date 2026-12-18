@@ -363,6 +363,15 @@ class Desk:
         self.seen = set(); self.last_t = {}; self.lock = threading.Lock()
         self.counts = collections.Counter(); self.last_event = {}; self.last_pub = {}
 
+    def _hd_by_frequency(self, freq_hz):
+        """-> (the one configured HD SigClock at freq_hz, None) or (None, why)."""
+        try: f = int(freq_hz)
+        except (TypeError, ValueError): return None, "HD mark without a decoded station id and without a frequency"
+        hits = [c for c in self.sc.values() if c.observable == R.OBS_HD_FRAME and c.freq_hz == f]
+        if len(hits) == 1: return hits[0], None
+        if not hits: return None, f"no HD SigClock configured at {f / 1e6:.1f} MHz (mark without a decoded station id)"
+        return None, f"{len(hits)} HD SigClocks configured at {f / 1e6:.1f} MHz; a mark without a decoded station id cannot pick one"
+
     def _log(self, ev):
         if self.log_path:
             with open(self.log_path, "a") as f: f.write(_ev_json(ev) + "\n")
@@ -377,15 +386,25 @@ class Desk:
                 self.counts["duplicate"] += 1; return None
             base = {"sigclock": sig, "producer": prod, "t_gps_ns": o.get("t_gps_ns"), "wms_id": o.get("wms_id"),
                     "capture_id": cid, "rx_unix": round(time.time(), 3)}
-            sc = self.sc.get(sig)
+            sc = self.sc.get(sig); named_why = None
+            if sc is None and o.get("observable") == R.OBS_HD_FRAME and str(sig).startswith("HD-"):
+                # a label-free HD mark without a decoded SIS is named by the arm as HD-<kHz>; the desk names it from its own
+                # configuration: the ONE HD SigClock configured at that frequency (12-18 evening: five such marks a day were
+                # refused as "not configured", closing the label-free path opened at 7ac670e one hop later).  None or two
+                # configured there refuses; the event carries the wire name beside the configured one
+                sc, named_why = self._hd_by_frequency(o.get("freq_hz"))
+                if sc is not None:
+                    base.update(sigclock=sc.sigclock, wire_sigclock=sig, named_by="frequency"); o = dict(o, sigclock=sc.sigclock)
+                    sig = sc.sigclock                                 # key keeps the WIRE name: a replay arrives under it
             if mount_clock is not None and (prod or "").upper() != mount_clock.upper():
                 ev = dict(base, event="refused", why=f"producer {prod!r} on {mount_clock}'s upload mount")
             elif sc is None:
-                ev = dict(base, event="refused", why=f"SigClock {sig!r} not configured at bbgnd")
+                ev = dict(base, event="refused", why=named_why or f"SigClock {sig!r} not configured at bbgnd")
             elif o.get("t_gps_ns") is None or o["t_gps_ns"] <= self.last_t.get((sig, prod), -1):
                 ev = dict(base, event="refused", why="out of order (not after this producer's last accepted observation)")
             else:
                 ev = dict(sc.observe(o), wms_id=o.get("wms_id"), capture_id=cid, rx_unix=base["rx_unix"])
+                if "wire_sigclock" in base: ev.update(wire_sigclock=base["wire_sigclock"], named_by="frequency")
                 if ev["event"] != "refused": self.last_t[(sig, prod)] = o["t_gps_ns"]
             if cid: self.seen.add(key)
             self.counts[ev["event"]] += 1; self.last_event[sig] = ev
@@ -675,6 +694,24 @@ def _selftest():
     e = rh.observe(hd_obs("MadHat", 36, B_HD)); assert e["event"] == "confirm" and not e["label_free"], e
     assert rh.tracks["MadHat"].label_free is False
     e = rh.observe(hd_obs("MadHat", 37, B_HD, label_gps_ns=None)); assert e["event"] == "confirm" and rh.tracks["MadHat"].label_free is False, e
+    # --- the DESK names a label-free HD mark by FREQUENCY: HD-<kHz> from the arm (no SIS) lands on the one configured HD
+    #     SigClock at that frequency, the event carrying both names; none or two configured there refuses with the reason
+    cfgd = {"hd:facA": {"observable": 3, "freq_hz": 100_100_000, "period_ns": f"{TF.numerator}/{TF.denominator}", "grid_phase_ns": "0",
+                        "ref": "MadHat", "chains_ok": ["airspy6"]},
+            "hd:facB": {"observable": 3, "freq_hz": 100_900_000, "period_ns": f"{TF.numerator}/{TF.denominator}", "grid_phase_ns": "0",
+                        "ref": "MadHat", "chains_ok": ["airspy6"]},
+            "hd:facB2": {"observable": 3, "freq_hz": 100_900_000, "period_ns": f"{TF.numerator}/{TF.denominator}", "grid_phase_ns": "0",
+                         "ref": "MadHat", "chains_ok": ["airspy6"]}}
+    dk = Desk(cfgd)
+    def wire(sig, freq, k): return dict(hd_obs("MadHat", 40 + k, 1000.0, label_gps_ns=None), sigclock=sig, observable=3, freq_hz=freq)
+    o0 = wire("HD-100100", 100_100_000, 0)
+    e = dk.ingest(o0); assert e["event"] == "first" and e["sigclock"] == "hd:facA" and e["wire_sigclock"] == "HD-100100" and e["named_by"] == "frequency", e
+    e = dk.ingest(wire("HD-100100", 100_100_000, 1)); assert e["event"] == "confirm" and e["sigclock"] == "hd:facA" and dk.last_event["hd:facA"] is e, e
+    e = dk.ingest(wire("HD-101700", 101_700_000, 2)); assert e["event"] == "refused" and "no HD SigClock configured at 101.7 MHz" in e["why"], e
+    e = dk.ingest(wire("HD-100900", 100_900_000, 3)); assert e["event"] == "refused" and "2 HD SigClocks configured at 100.9 MHz" in e["why"], e
+    e = dk.ingest(dict(wire("hd:facA", 100_100_000, 4), label_gps_ns=None)); assert e["event"] == "confirm" and "wire_sigclock" not in e, e   # named by the arm: untouched
+    assert dk.ingest(o0) is None and dk.counts["duplicate"] == 1, "a replay under the wire name must still dedupe"
+    print("desk names label-free HD by frequency OK: HD-100100 -> hd:facA (both names on the event), none at 101.7 refused, two at 100.9 refused, replay deduped", flush=True)
     print("label-free HD marks: accepted on observable 3 as a phase-only track, FLAG_LABEL_FREE published, promoted by one label and not demoted", flush=True)
     print("selftest OK -- steady B published with epoch = last confirmation and an offset learned for the second producer; "
           "an outlier sets STEP_PENDING and clears without a step; a 14,557-frame LABEL step and +19 us / +38.0 ms EDGE steps "
