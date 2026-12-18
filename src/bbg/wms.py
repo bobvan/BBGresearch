@@ -409,7 +409,30 @@ def solve(mm, side, device=None):
     # ---- the transport verdict: a FAIL that the located retune loss EXPLAINS is recorded, not fatal; anything else is
     if tr.get("verdict") != "PASS":
         t1ok = (tr.get("test1_counts") or {}).get("pass", False); explained = False
-        if corr is not None and t1ok:
+        t3ok = bool(t3) and rec["tests"]["3_pps_vs_comb"]["pass"]
+        if corr is None and t1ok and t3ok:
+            # NO loss located and test 3 PASSES: every sample between the first and last PPS edge is accounted for, so a
+            # test-2 step at a retune INSIDE the Q bracket is the delivery floor moving, by measurement, not lost samples.
+            # MEASURED on TimeHat's first RAM-spooled production cycle (2026-12-18 14:55Z, Mini, 6 MS/s): a 3,519-sample
+            # step at Q -> X-fm with test 3 passing to 23 samples over the 18 s span; refused by the gate below before this
+            # branch existed.  A stepped retune OUTSIDE the bracket is covered by no comb test: fatal.
+            steps = (tr.get("test2_count_vs_phc") or {}).get("steps", [])
+            qi_all = [q["i"] for q in r0["q"]]; lo, hi = (min(qi_all), max(qi_all)) if qi_all else (None, None)
+            tol2 = float((tr.get("test2_count_vs_phc") or {}).get("tol_samples") or 0)
+            resid = [(st_["from"], float(st_["step_samples"]), 0, float(st_["step_samples"])) for st_ in steps]
+            rec["transport_step_residual_samples"] = [{"retune": a, "logged": b, "located": c, "residual": d, "covered_by_test3": (lo is not None and lo <= a < hi)}
+                                                      for a, b, c, d in resid]
+            uncovered = [(a, round(b)) for a, b, c, d in resid if abs(d) > tol2 and not (lo is not None and lo <= a < hi)]
+            if steps and not uncovered:
+                explained = True
+                rec["transport_explained"] = (f"test 2 steps {[round(b) for _, b, _, _ in resid]} with NO loss: test 3 passes "
+                                              f"({[round(p_['gap_samples'], 1) for p_ in t3]} of {[round(p_['tol_samples'], 1) for p_ in t3]} samples) across the Q{lo}..Q{hi} "
+                                              "bracket that holds every stepped retune, so the steps are the delivery floor moving, not lost samples")
+                big = [(a, round(d)) for a, b, c, d in resid if abs(d) >= RETUNE_QUANTUM / 2]
+                if big: rec["transport_floor_shift_warning"] = f"delivery-floor shift of half a quantum or more at retunes {big} (samples): not lost samples (test 3 counts those), but large"
+            else:
+                rec["why"].append(f"transport FAIL not explained: steps {uncovered} (retune, logged samples) at retunes outside the Q bracket Q{lo}..Q{hi}, which no comb test counts")
+        elif corr is not None and t1ok:
             # VERIFIED, not asserted: each logged test-2 step must equal the blocks located at THAT retune x quantum, within
             # test 3's tolerance (a 50,000-sample step with one located block is NOT explained; the lead's review)
             # A logged step is lost samples PLUS any change in the delivery-latency floor at that retune (MEASURED on the R2
@@ -588,6 +611,18 @@ def _selftest(quick=False):
         rq = solve(np.memmap(pq, dtype=np.int16, mode="r"), sideq)
         assert rq["verdict"] == "PASS" and "transport_explained" in rq and "transport_floor_shift_warning" in rq, (rq["why"], rq.get("transport_floor_shift_warning"))
         assert rq["transport_step_residual_samples"][0]["residual"] == 50000.0 - RETUNE_QUANTUM and rq["transport_step_residual_samples"][0]["covered_by_test3"]
+        # a test-2 step with NO loss (test 3 passes): inside the Q bracket it is the floor moving -> explained, PASS (TimeHat 14:55Z)
+        sidef = json.loads(json.dumps(side)); sidef["transport"] = {"verdict": "FAIL", "why": ["count vs PHC: a 3519-sample step"], "test1_counts": {"pass": True},
+                                                                   "test2_count_vs_phc": {"pass": False, "tol_samples": 1000, "steps": [{"from": 0, "to": 1, "step_samples": 3519.1}, {"from": 1, "to": 2, "step_samples": 242.1}], "floor_noise_samples": 21.0}}
+        rf_ = solve(mm, sidef)
+        assert rf_["verdict"] == "PASS" and "with NO loss" in rf_["transport_explained"] and "transport_floor_shift_warning" not in rf_, (rf_["why"], rf_.get("transport_explained"))
+        assert rf_["transport_step_residual_samples"][0]["residual"] == 3519.1 and rf_["x"][0]["retune_correction"]["method"] == "none"
+        # ... the same step logged at a retune OUTSIDE the bracket (trailing X) with no loss: FAIL
+        xiq, sideq, _ = _sim(plan=((30.048e6, 1.2), (207.0e6, 0.8), (30.048e6, 1.2), (207.0e6, 0.8))); pq = os.path.join(td, "fs2.cs16"); xiq.tofile(pq)
+        sideq["transport"] = {"verdict": "FAIL", "why": ["count vs PHC"], "test1_counts": {"pass": True},
+                              "test2_count_vs_phc": {"pass": False, "tol_samples": 1000, "steps": [{"from": 0, "to": 1, "step_samples": 30.0}, {"from": 1, "to": 2, "step_samples": 10.0}, {"from": 2, "to": 3, "step_samples": 3519.0}], "floor_noise_samples": 20.0}}
+        rq = solve(np.memmap(pq, dtype=np.int16, mode="r"), sideq)
+        assert rq["verdict"] == "FAIL" and any("outside the Q bracket" in w for w in rq["why"]), rq["why"]
         # ... but a logged step at a retune OUTSIDE the Q bracket (a trailing X after the last Q) is covered by no comb test: FAIL
         plan_tail = ((30.048e6, 1.2), (207.0e6, 0.8), (30.048e6, 1.2), (207.0e6, 0.8))
         xiq, sideq, _ = _sim(plan=plan_tail, drop_at=(side["segments"][1]["start"] + 100, RETUNE_QUANTUM)); pq = os.path.join(td, "rl2b.cs16"); xiq.tofile(pq)
@@ -633,7 +668,7 @@ def _selftest(quick=False):
     print(f"wms selftest OK -- clean stream PASS, t_of within {max(abs(e) for e in errs):.1f} ns of truth at three samples, comb proved "
           f"64k over rivals on every Q; comb-at-X picks the coherent family (the strongest power, an unrelated line set, has coherence "
           f"{pw['coh']:.2f}) and reads the injected band delay (-3.9 ns) as {d_sim:+.1f} ns (tol {tol:.1f}); a 1,000-sample loss FAILS test 3 "
-          f"({g3['gap_samples']:+.0f} samples, not a quantum, remainder printed); 8192-sample retune losses at retune 1, at retune 2 and 2 x at retune 1 are LOCATED by comb-at-X and corrected (PASS, t_of within 10 ns) with the logged test-2 steps resolved against them (a step inside the Q bracket is explained, its floor-shift residual recorded and flagged at half a quantum; a step at a retune outside the Q bracket is FATAL); with no comb at X the loss is refused as not locatable (two Q, and three Q: test 4 checks the total and cannot assign); a 6-sample slip FAILS test 4 ({t4['closure_ns']:+.0f} ns; clean closure {c4:+.1f} ns); "
+          f"({g3['gap_samples']:+.0f} samples, not a quantum, remainder printed); 8192-sample retune losses at retune 1, at retune 2 and 2 x at retune 1 are LOCATED by comb-at-X and corrected (PASS, t_of within 10 ns) with the logged test-2 steps resolved against them (a step inside the Q bracket is explained, its floor-shift residual recorded and flagged at half a quantum; a step at a retune outside the Q bracket is FATAL; a step with NO loss and test 3 passing inside the bracket is the floor moving, explained); with no comb at X the loss is refused as not locatable (two Q, and three Q: test 4 checks the total and cannot assign); a 6-sample slip FAILS test 4 ({t4['closure_ns']:+.0f} ns; clean closure {c4:+.1f} ns); "
           "a transport FAIL is a FAIL")
 
 
