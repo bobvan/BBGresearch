@@ -33,6 +33,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.normpath(os.path.join(HERE, "..", "..", "tools"))
 sys.path.insert(0, HERE); sys.path.append(TOOLS)
 VERSION = "2026-12-18-x-fine-time"
+# VERSION changes when the time an ACCEPTED mark receives could change: a change of method in the fine time, the cell integer, the rate
+# or the band delay. It does NOT change for a speed-up that is bit-identical on the regression capture, nor for a change in which
+# captures are accepted (a location or refusal rule). The arms hash it into core_version, and the desk starts a new segment on a
+# change, so a bump means "the marks' time may have stepped" and nothing else (the lead + Survey + Caleb, 2026-12-18).
 F_COMB = 32000.0; LINE_HZ = 64000.0; CELL = 1 / LINE_HZ          # 15.625 us
 RIVALS = (32000.0, 64000.0, 16000.0, 12800.0, 20000.0, 25000.0, 40000.0, 50000.0)
 PROOF_MIN_DB = 8.0            # 64k on-minus-mid must clear this AND beat every rival that is not its submultiple
