@@ -151,13 +151,22 @@ def mem_available_gb():
     return None
 
 
-def mem_gate(need_gb, where):
-    """-> (ok, dict): ok when MemAvailable - need >= floor (or MemAvailable is unreadable: not a Linux host, do not refuse)."""
-    av = mem_available_gb(); ok = av is None or (av - need_gb) >= MEM_FLOOR_GB
+def mem_gate(need_gb, where, avail_gb=None):
+    """-> (ok, dict): ok when MemAvailable - need >= floor (or MemAvailable is unreadable: not a Linux host, do not refuse).
+    avail_gb overrides the /proc/meminfo reading, for the selftest only."""
+    av = mem_available_gb() if avail_gb is None else avail_gb; ok = av is None or (av - need_gb) >= MEM_FLOOR_GB
     return ok, {"where": where, "mem_available_gb": (None if av is None else round(av, 2)), "need_gb": round(need_gb, 2), "floor_gb": MEM_FLOOR_GB}
 
-MEM_NEED_GB = float(os.environ.get("BBGAD_MEM_NEED_GB", "1.1"))      # this arm's streaming peak per station: MEASURED 1.01 GB on gt 12-18, a 13 s block at 10 MS/s, 4 M-sample chunks (was 6.69 GB whole)
-WMS_SOLVE_BYTES_PER_SAMPLE = 32.0    # wms.solve's peak per sample of its largest segment, a MODEL (wms.iq alone is 28 B/sample); calibrate on TimeHat
+MEM_NEED_GB = float(os.environ.get("BBGAD_MEM_NEED_GB", "1.1"))  # the arm's own decode need; the solve term is BBGAD_WMS_SOLVE_GB      # this arm's streaming peak per station: MEASURED 1.01 GB on gt 12-18, a 13 s block at 10 MS/s, 4 M-sample chunks (was 6.69 GB whole)
+WMS_SOLVE_GB = float(os.environ.get("BBGAD_WMS_SOLVE_GB", "0.3"))         # wms.solve streamed (Caleb, feature/wms-memory e532be4): VmHWM < 300 MB asserted in
+                                                                        # its selftest, independent of segment length.  Replaces a 32 B/sample MODEL that
+                                                                        # refused six of six MadHat captures on 12-18 (need 5.26 GB against 5.95 free)
+
+
+def capture_need_gb(side):
+    """This arm's expected peak on a capture: its own streamed decode (MEM_NEED_GB) plus the watermark solve unless the sidecar
+    already carries the record.  One function so the gate's test can call it on a sidecar of any segment length."""
+    return MEM_NEED_GB + (0.0 if side.get("wms") else WMS_SOLVE_GB)
 
 
 def _record_refusal(marks_log, side, why, mem_log):
@@ -365,9 +374,7 @@ def process_capture(cap, producer, marks_log, send, workdir, allow_fold=True):
                                      "cmd_boot": cap.get("cmd_boot")}, default=str) + "\n")
         return []
     fs = float(side["rate_hz"]); out = []; mem_log = []; refused_mem = False
-    seg_max = max((int(sg["end"]) - int(sg["start"])) for sg in side["segments"]) if side.get("segments") else 0
-    need_solve = (0.0 if side.get("wms") else WMS_SOLVE_BYTES_PER_SAMPLE * seg_max / 1e9)
-    ok, g = mem_gate(need_solve + MEM_NEED_GB, "before wms.solve"); mem_log.append(g)
+    ok, g = mem_gate(capture_need_gb(side), "before wms.solve"); mem_log.append(g)
     if not ok:
         print(f"REFUSE {side.get('capture_id')}: memory floor ({g})", flush=True)
         _record_refusal(marks_log, side, "memory", mem_log); return []
@@ -390,6 +397,7 @@ def process_capture(cap, producer, marks_log, send, workdir, allow_fold=True):
                 print(f"  {st / 1e6:.1f} MHz lvl {lvl:+.1f} dB: no frame ({(dec or {}).get('gate')})", flush=True); continue
             o, local = observation(cap, seg, rec, st, dec, producer, side)
             o["slewed"] = local["slewed"] = slewed
+            local["mem"] = list(mem_log)        # the gate's numbers at every check so far: a PASS carries the operating point it was taken at
             send({"obs": {"arm": "hdradio", "sigclock": o["sigclock"], "mark_phc_ns": o["mark_gps_ns"],
                           "label_gps_ns": (str(o["label_gps_ns"]) if o["label_gps_ns"] is not None else None),
                           "sd_ns": o["sd_ns"], "lock_frac": o["lock_frac"], "path": dec["path"], "capture_id": o["capture_id"]}})
@@ -465,6 +473,12 @@ def _chain_selftest():
 
 def _selftest(raw, fs, fc, seconds=8.0):
     import rtcm1313, wms
+    # the memory gate's NEED must not grow with the segment: a 130 M-sample X segment (13 s at 10 MS/s, MadHat's) on a host with
+    # 6 GB free PASSES the gate, and on one with 1.2 GB free is refused.  A 32 B/sample model refused MadHat six of six (12-18)
+    _side = {"segments": [{"start": 0, "end": 130_000_000, "role": "X"}]}; _need = capture_need_gb(_side)
+    assert _need < 2.0, _need
+    assert mem_gate(_need, "test", avail_gb=6.0)[0] and not mem_gate(_need, "test", avail_gb=1.2)[0], _need
+    print(f"memory gate OK: need {_need:.2f} GB for a 130 M-sample segment; passes at 6.0 GB free, refuses at 1.2 GB free", flush=True)
     errs = _chain_selftest()
     print(f"chain selftest OK: pulse time recovered through channelize() to {max(abs(e) for _, e in errs):.3f} us at both rates; channelize_stream identical to channelize at both", flush=True)
     # (1b) the slewed refusal needs only a sidecar, so it runs WITHOUT a raw file: a stand-in capture of 1,000 zero samples
