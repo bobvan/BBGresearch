@@ -321,15 +321,28 @@ side with the oscillator per the placement rule above, and both are DNP-able.
 
 5. **Keep the receive antennas OFF the board stack** (Hardy, 2026-12-18, from Caleb's measurement). **MEASURED** at FoB0
    on TimeHat (a Pi 5 with a TimeHAT i226 and the V1 one-line board, open on the bench, no enclosure), an Airspy Mini at
-   LNA/mixer/VGA 11/8/5 and a 48 cm whip, one capture per state (Caleb, 2026-12-18 00:39Z):
-   - with the whip on the tee at the HAT, the VHF floor sat **7 to 9 dB above a 50 Ω load's**;
-   - with the whip moved about 3 m away on coax, nothing else moved, the 207/211 MHz floor fell **to the load's level**
-     and FM SNR rose about 7 dB.
+   LNA/mixer/VGA 11/8/5 and a 48 cm whip (Caleb, 2026-12-18; each figure from 1 s of a 5 s capture, comb on; the floor
+   is the 10th percentile of 10 kHz blocks' median 1 Hz density, which ignores the comb's lines):
+   - **50 Ω load on the tee at the HAT** (00:27Z): the floor reads the receiver's own, so with the Mini also at the stack
+     nothing enters by conduction or coupling into the receiver; what follows enters by the antenna.
+   - **Whip on the tee at the HAT** (00:33Z; also 00:15Z): the floor **7.7 to 9.4 dB above the load's** (8.6 / 7.7 /
+     7.7 dB at 105.5 / 207 / 211 MHz at 00:33Z; 9.4 dB at FM at 00:15Z).
+   - **Whip about 3 m away on coax** (Bob's move 00:39Z, read 00:40Z, nothing else moved): **at 207/211 MHz the floor
+     fell to the load's level** (−114.7 / −119.9 against the load's −115.2 / −118.9 dBFS/Hz, from −107.5 / −111.2 at
+     the HAT).
+   - **FM is a placement effect, not a falling floor:** there the floor ROSE 3 dB (−113.0 against −116.1 dBFS/Hz at the
+     HAT), still about 12 dB above the load's (−124.7), and FM's SNR rose about 7 dB only because the stations arrived
+     about 10 dB stronger at the new spot.
 
-   So the stack's own broadband noise set the VHF floor at the whip base. Requirements [D]:
-   - **No whip on the enclosure beside the electronics:** antennas on a feedline, or mounted with real separation. The
-     separation that is enough is **not measured** (somewhere between 0 and 3 m): measure the floor against a load at
-     about 0.3 and 1 m before the enclosure layout is fixed.
+   One move changed two things, the distance from the stack AND the whip's place in the room, so **"the stack's own
+   broadband noise set the VHF floor at the whip base" is the leading explanation [D], not yet a measurement.**
+   Requirements [D]:
+   - **Measure the floor against the load at about 0.3 m and 1 m as well, all three distances along ONE line from the
+     Pi.** A floor that falls monotonically with distance turns the explanation into [M], and the same series sizes the
+     separation that is enough, which is not known (somewhere between 0 and 3 m). Do it before the enclosure layout is
+     fixed.
+   - **No whip on the enclosure beside the electronics,** unless that series shows the separation is small: antennas on
+     a feedline, or mounted with real separation.
    - **The Pi 5 itself is unshielded.** The ABS enclosure's case rests on module-level shield cans (section *ABS is also
      the right RF choice*), and the Pi is not canned. Either the antennas stay away from it, or something screens it.
    - **LonSky may already show this** [A]: its whips are on its unshielded box beside the Pi. If anyone revisits its
