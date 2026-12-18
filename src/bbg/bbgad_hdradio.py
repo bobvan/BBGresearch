@@ -53,7 +53,7 @@ for p in (HERE, os.path.join(ROOT, "tools"), os.path.join(ROOT, "tools", "hdfold
 # bookkeeping.  The string feeds core_version on the wire, and the desk restarts every track on a change (provenance_change
 # plus a two-observation warm-up), so a bookkeeping bump costs ten minutes of every producer's marks for nothing.  wms.VERSION
 # follows the same rule.  (share1/share2 tonight were bookkeeping bumps made before the rule; left as they are.)
-VERSION = "2026-12-18-share2"
+VERSION = "2026-12-18-notch1"        # the comb notch before the stock decode (Bob, 12-18 eve): the set of labelled stations changes, bump
 ARM_NAME = "hdradio"
 NRSC5 = os.environ.get("NRSC5", "/home/bob/src/nrsc5/build/src/nrsc5")
 NRSC5_PATCH_SHA = os.environ.get("NRSC5_PATCH_SHA", "6d00ed3b")   # sha256 of the HDT-logging patch (git diff), first 8 hex
@@ -262,6 +262,43 @@ def chan_to_input(j, fs):
     return float(j) * float(fs) / float(FS)
 
 
+# ------------------------------------------------------------------------------------------------- the comb notch
+# MEASURED 2026-12-18 on MadHat's R2 (comb lines 14.7 dB over the floor between them at 9.5 Hz bins, HD stations +1 to +6 dB):
+# the stock nrsc5 decode locked 1 station on the capture as recorded and 4 with +-1 kHz notched at every comb line (6.2 % of the
+# band), among them the station TimeHat labels; the fold path already masks the lines (hd_fold18.MASK) and was unaffected.  So
+# the watermark is removed from the copy the DECODER sees, and only there: the comb is located from the data of the same segment
+# (no PHC or host time read), the notch is zero-phase and unity-gain off the lines (overlap-added Hann blocks), so the frame
+# position nrsc5 reports is the same sample it would be without it; not applied when no comb is measured, and the record says so.
+COMB_HZ = 32000.0; NOTCH_HZ = 1000.0; NOTCH_MIN_DB = 3.0
+
+
+def locate_comb(x, fs, comb_hz=COMB_HZ, nfft=1 << 20):
+    """The comb's line phase in the input baseband and its contrast, from the data: the power spectrum of the first nfft samples
+    (~9.5 Hz bins at 10 MS/s) folded modulo the comb spacing.  The receiver's scale error moves a line by under a bin across the
+    band here, so one phase serves the whole band.  -> {line_phase_hz, contrast_db (on-grid vs mid-grid median), bin_hz}."""
+    n = min(len(x), nfft); X = np.abs(np.fft.fft(x[:n])) ** 2; f = np.fft.fftfreq(n, 1 / fs); phase = np.mod(f, comb_hz)
+    FB = 320; fe = np.linspace(0, comb_hz, FB + 1); idx = np.minimum((phase / comb_hz * FB).astype(int), FB - 1)
+    lg = 10 * np.log10(X + 1e-30); fine = np.bincount(idx, lg, FB) / np.maximum(np.bincount(idx, None, FB), 1)
+    k = int(np.argmax(fine)); line_phase = 0.5 * (fe[k] + fe[k + 1])
+    d = np.mod(f - line_phase + comb_hz / 2, comb_hz) - comb_hz / 2
+    on = np.abs(d) < 3 * fs / n; mid = np.abs(d) > comb_hz / 4
+    contrast = 10 * np.log10(np.median(X[on]) / np.median(X[mid])) if on.any() and mid.any() else 0.0
+    return {"line_phase_hz": round(float(line_phase), 1), "contrast_db": round(float(contrast), 2), "bin_hz": round(fs / n, 2)}
+
+
+def notch_comb(y, fs, line_phase_hz, comb_hz=COMB_HZ, notch_hz=NOTCH_HZ, nb=1 << 17):
+    """Zero the bins within +-notch_hz of every comb line (lines at line_phase_hz + k comb_hz in this stream's baseband), in
+    Hann-windowed blocks at 50 % overlap added back (the periodic Hann sums to one), so off the notches the gain is one and the
+    phase zero: the stream's timing is untouched.  Returns (y_notched, n_lines_in_band)."""
+    f = np.fft.fftfreq(nb, 1 / fs); d = np.mod(f - line_phase_hz + comb_hz / 2, comb_hz) - comb_hz / 2
+    mask = np.abs(d) <= notch_hz; n_lines = int(np.ceil(fs / comb_hz))
+    h = nb // 2; w = (0.5 - 0.5 * np.cos(2 * np.pi * np.arange(nb) / nb)).astype(np.float32)
+    n = len(y); z = np.zeros(n + 2 * nb, np.complex64); z[nb:nb + n] = y; out = np.zeros_like(z)
+    for s0 in range(0, n + nb, h):
+        blk = np.fft.fft(z[s0:s0 + nb] * w); blk[mask] = 0; out[s0:s0 + nb] += np.fft.ifft(blk).astype(np.complex64)
+    return out[nb:nb + n], n_lines
+
+
 def hd_stations(x, fs, fc, min_db=1.0):
     """Candidate HD stations: odd-100-kHz FM channels inside the usable band whose digital sidebands stand min_db over the
     floor between channels (a cheap screen; nrsc5 decides)."""
@@ -354,7 +391,7 @@ def verdict_code(rec):
     return "FAIL:other"
 
 
-def observation(cap, seg, rec, st_hz, dec, producer, side):
+def observation(cap, seg, rec, st_hz, dec, producer, side, notch=None):
     """One observation dict (the form rtcm1313.mark_encode takes), plus its local record.  rec is wms.solve's record."""
     import wms
     fs = float(side["rate_hz"])
@@ -396,6 +433,8 @@ def observation(cap, seg, rec, st_hz, dec, producer, side):
              "fine_time_source": (wms.fine_time_source(rec, n_in) if hasattr(wms, "fine_time_source") else "count"),   # which path timed it (wms 12-18)
              "n_frames": dec.get("n_frames"), "blocks": dec.get("blocks"), "sis": dec["sis"], "alfn": alfn, "alfn_source": fr.get("alfn_source"),
              "n_pids_ok": dec.get("n_pids_ok"), "n_pids": dec.get("n_pids"), "core_version": CORE_VERSION,
+             "comb_notch": notch,                                          # what the decoder saw: the comb measured, the notch applied or not
+             "label_scale": "ALFN * 65536/44100 s from the GPS epoch 1980-01-06 (no 1970 epoch, no leap seconds); the mark is PHC time, so B carries the epoch constant",
              "versions": {"arm": VERSION, "wms": _wms.VERSION, "nrsc5_patch": NRSC5_PATCH_SHA}}
     return o, local
 
@@ -512,15 +551,21 @@ def process_capture(cap, producer, marks_log, send, workdir, allow_fold=True):
         if (seg.get("role") or "").upper().startswith("Q") or not (88e6 <= float(seg["fc_hz"]) <= 108e6): continue
         a, b = seg["start"] + int(wms.SETTLE_S * fs), seg["end"]
         seg = dict(seg, start=a)
-        for st, lvl in hd_stations(wms.iq(mm, a, min(b, a + (1 << 20))), fs, float(seg["fc_hz"])):
+        x0 = wms.iq(mm, a, min(b, a + (1 << 20)))
+        loc = locate_comb(x0, fs); apply_notch = loc["contrast_db"] >= NOTCH_MIN_DB
+        notch = dict(loc, applied=apply_notch, notch_hz=NOTCH_HZ, band_fraction=round(2 * NOTCH_HZ / COMB_HZ, 3), min_db=NOTCH_MIN_DB)
+        print(f"  comb in the band: lines {loc['contrast_db']:+.1f} dB over mid-grid at {loc['bin_hz']} Hz bins -> notch {'applied' if apply_notch else 'NOT applied (under the floor)'}", flush=True)
+        for st, lvl in hd_stations(x0, fs, float(seg["fc_hz"])):
             ok, g = mem_gate(MEM_NEED_GB, f"before {st / 1e6:.1f} MHz"); mem_log.append(g)
             if not ok:
                 print(f"REFUSE {side.get('capture_id')}: memory floor ({g})", flush=True); refused_mem = True; break
             y = channelize_stream(mm, a, b, fs, float(seg["fc_hz"]), st)
+            if apply_notch:
+                y, nl = notch_comb(y, float(FS), (loc["line_phase_hz"] - (st - float(seg["fc_hz"]))) % COMB_HZ); notch["n_lines_in_channel"] = nl
             dec = decode_station(y, workdir, f"hd{st // 1000}", allow_fold, level_db=lvl)
             if not dec or dec.get("path") == "none":
                 print(f"  {st / 1e6:.1f} MHz lvl {lvl:+.1f} dB: no frame ({(dec or {}).get('gate')})", flush=True); continue
-            o, local = observation(cap, seg, rec, st, dec, producer, side)
+            o, local = observation(cap, seg, rec, st, dec, producer, side, notch=notch)
             o["slewed"] = local["slewed"] = slewed
             local["wms_record"] = how                                        # sidecar | read | solved: which arm paid for the solve
             local["mem"] = list(mem_log)        # the gate's numbers at every check so far: a PASS carries the operating point it was taken at
@@ -664,6 +709,33 @@ def _selftest(raw, fs, fc, seconds=8.0):
     _shared_record_cases(wds, iqs, {"capture_id": "selftest-cap-share", "rate_hz": 6e6, "segments": [], "wms": _rec0}, None, _rec0)
     os.remove(iqs); os.rmdir(wds)
     ran = ["chain", "slewed refusal", "shared wms record"]
+    # the COMB NOTCH: (a) a synthetic band with 32 kHz lines at a known phase (the live 8,350 Hz) 15 dB over the floor is located
+    # to a fine bin and read as present; (b) the notch at channel rate removes the lines (> 20 dB) and leaves an off-grid tone's
+    # amplitude and PHASE unchanged (zero-phase, unity gain: the frame timing nrsc5 reads cannot move); (c) noise alone reads under
+    # the floor, so the notch is NOT applied.  Both branches run.
+    _rng = np.random.default_rng(1218); _fs = 10e6; _n = 1 << 20; _k = np.arange(_n)
+    _x = (_rng.standard_normal(_n) + 1j * _rng.standard_normal(_n)).astype(np.complex64) * np.float32(np.sqrt(0.5))
+    _lines = np.arange(8350.0 - 160 * COMB_HZ, _fs / 2, COMB_HZ); _lines = _lines[np.abs(_lines) < 0.45 * _fs]
+    _amp = np.sqrt(10 ** (15 / 10) * (_fs / _n) / _fs) * 3        # a line 15 dB over the noise in one 9.5 Hz bin (x3 margin for the window)
+    for _fl in _lines: _x += (_amp * np.exp(2j * np.pi * _fl * _k / _fs)).astype(np.complex64)
+    _loc = locate_comb(_x, _fs); assert abs(_loc["line_phase_hz"] - 8350.0) < 2 * _loc["bin_hz"] + 60 and _loc["contrast_db"] >= NOTCH_MIN_DB, _loc
+    _loc0 = locate_comb(_x - _x + (_rng.standard_normal(_n) + 1j * _rng.standard_normal(_n)).astype(np.complex64), _fs)
+    assert _loc0["contrast_db"] < NOTCH_MIN_DB, ("noise alone must not be read as a comb", _loc0)
+    _fc = float(FS); _m = 1 << 19; _kk = np.arange(_m); _ph = 8350.0 - 16 * COMB_HZ            # a channel at FS with lines at the same phase
+    _yc = (_rng.standard_normal(_m) + 1j * _rng.standard_normal(_m)).astype(np.complex64) * np.float32(np.sqrt(0.5))
+    for _fl in np.arange(_ph - 12 * COMB_HZ, _fc / 2, COMB_HZ):
+        if abs(_fl) < 0.45 * _fc: _yc += (0.3 * np.exp(2j * np.pi * _fl * _kk / _fc)).astype(np.complex64)
+    _ft = _ph + 0.5 * COMB_HZ + 1234.5; _tone = (0.2 * np.exp(2j * np.pi * _ft * _kk / _fc + 0.7j)).astype(np.complex64); _yc += _tone
+    _yn, _nl = notch_comb(_yc, _fc, _ph % COMB_HZ)
+    def _proj(v, f): return np.vdot(np.exp(2j * np.pi * f * _kk / _fc), v) / _m          # complex amplitude at f
+    _lp = max(abs(_proj(_yn, _fl)) for _fl in np.arange(_ph - 12 * COMB_HZ, _fc / 2, COMB_HZ) if abs(_fl) < 0.45 * _fc)
+    _t0, _t1 = _proj(_yc, _ft), _proj(_yn, _ft)
+    assert _lp < 0.3 * 10 ** (-20 / 20), ("lines not removed", _lp)
+    assert abs(abs(_t1) / abs(_t0) - 1) < 0.01 and abs(np.angle(_t1 / _t0)) < 0.01, ("off-grid tone changed", abs(_t1) / abs(_t0), np.angle(_t1 / _t0))
+    assert len(_yn) == len(_yc) and _nl == int(np.ceil(_fc / COMB_HZ))
+    print(f"comb notch OK: located at {_loc['line_phase_hz']} Hz ({_loc['contrast_db']:+.1f} dB, truth 8350), noise alone {_loc0['contrast_db']:+.1f} dB -> not applied; "
+          f"lines removed to < -20 dB, off-grid tone gain {abs(_t1) / abs(_t0):.4f} phase {np.angle(_t1 / _t0) * 1e3:+.2f} mrad", flush=True)
+    ran.append("comb notch")
     if not raw or not os.path.exists(raw):
         print("SKIPPED: end-to-end (needs --raw, an sc16 FM-band capture, with --fs and --fc)", flush=True)
         print(f"bbgad_hdradio selftest OK -- ran: {', '.join(ran)}; SKIPPED: end-to-end (needs --raw)", flush=True); return
@@ -734,6 +806,7 @@ def _selftest(raw, fs, fc, seconds=8.0):
     recs = [json.loads(l) for l in open(log + ".records.jsonl")] if os.path.exists(log + ".records.jsonl") else []
     recs = [r for r in recs if not r.get("refused")]                       # refusal records carry no gate
     assert all(r.get("gate") and r.get("band_delay") and r.get("frame_rate_ppb") is not None for r in recs), recs
+    assert all(r.get("comb_notch") is not None and "applied" in r["comb_notch"] and r.get("label_scale") for r in recs), "records must say whether the notch was applied"
     assert all(abs((r["frame_rate_ppb"] - r["frame_rate_ppb_chan"]) + 3500.0) < 0.5 for r in recs), [(r["frame_rate_ppb"], r["frame_rate_ppb_chan"]) for r in recs]
     assert all(r["systematic_provenance"]["chain"] == "placeholder-100ns" for r in recs)
     n_lines = sum(1 for _ in open(log)) if os.path.exists(log) else 0
