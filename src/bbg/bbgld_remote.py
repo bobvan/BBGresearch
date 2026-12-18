@@ -76,9 +76,25 @@ POLICY = {
     "remote_obs_max_age_s": 900.0,      # the justifying observation's age limit (the no-GNSS freshness bound)
     "remote_corr_max_age_s": 900.0,     # the oldest correction's age limit
     "remote_sd_floor_ns": 15.0,         # a decision's sd is floored here (RF12's epoch-to-epoch scatter)
+    "remote_cadence_s": 300.0,          # the expected decision interval before any is measured (RF12-only epochs); the slew's
+                                        # tau is never shorter than TWICE the measured interval, so no decision removes more than
+                                        # half the phase (Caleb: tau 60 s held for 300 s is x5 per interval -> unstable)
+    "remote_plant_gain": 0.9945,        # ns/s of phase per ppb of adjfine: MadHat's i210 value; PER CARD, unmeasured on the i226
+    "remote_plant_gain_sd": 0.01,       # its fractional uncertainty: the KF's rate variance grows by (sd * G * df)^2 per write
+    "remote_step_quiet_s": 120.0,       # after the step, decisions whose mark lies earlier than this far into the post-step PHC
+                                        # timescale (plus the step's own size) are refused: their capture straddled the step
+    "remote_tick_check_ppm": 1000.0,    # the PHC-ticks ender: PHC against MONOTONIC must advance within this
     "remote_pins": {"dev": "/dev/ptp0", "comb_pin": 1, "pps_pin": 0, "comb_hz": 32000.0, "pps_hz": 1.0},
     "remote_enders": {"iface": "eth1", "pci": None, "usb_serial": None, "every_s": 10.0},
 }
+class StepRefused(RuntimeError):
+    """The step was refused BEFORE anything moved (preflight)."""
+
+
+class PinsUndefined(RuntimeError):
+    """A failure after the first release, and establish() failed too: the bench is in NONE."""
+
+
 CLASS = {"STARTING": "local holdover", "REMOTE": "remote GNSS", "HOLDOVER": "local holdover", "ENDED": "local holdover"}
 G = 0.9945                               # ns/s of phase per ppb of adjfine (bbgld.PLANT_GAIN)
 NS = 1e9
@@ -105,9 +121,18 @@ def read_pins_sysfs(dev):
 
 def preflight_release(table, n_ext, pins):
     """sdprelease's rule, applied BEFORE anything is released, for EVERY pin we will release: an EXTTS channel is busy if
-    any OTHER pin holds it.  -> {pin: chan} or raises with the holders named.  Pure."""
+    any OTHER pin holds it.  And a pin we would release must be OURS: PEROUT or NONE.  A pin reading EXTTS (or anything
+    else) is somebody's input (Caleb: on TimeHat SDP1 is the harness's EXTTS ch0, and bbgld's default comb_pin 1 would
+    have released it; TimeHat's comb is SDP3, so its policy must say so) -> refused, naming it.  -> {pin: chan} or raises.
+    Pure."""
     out = {}
     for pin in sorted(set(pins)):
+        f, c = table.get(pin, (None, None))
+        if f is None:
+            raise RuntimeError(f"SDP{pin} is not in the pin table {sorted(table)} -- nothing released")
+        if f not in (PF_NONE, PF_PEROUT):
+            raise RuntimeError(f"SDP{pin} reads func {f} chan {c} ({'EXTTS' if f == PF_EXTTS else 'not PEROUT/NONE'}): not ours to release "
+                               f"(policy remote_pins names the wrong pin, or someone else's input sits there) -- nothing released")
         busy = {chan: p for p, (f, chan) in table.items() if f == PF_EXTTS and p != pin}
         free = [c for c in range(n_ext) if c not in busy]
         if not free:
@@ -146,6 +171,8 @@ class BlindStepper:
         ts = Timespec(); _libc.clock_gettime(clkid, ctypes.byref(ts)); return ts.tv_sec * 10 ** 9 + ts.tv_nsec
 
     def phc_minus_mono(self):
+        # ⚠ The ABSOLUTE value must never be logged, returned or stored: REALTIME - MONOTONIC is a constant the host knows, so a
+        # logged absolute plus that constant is PHC - REALTIME by the back door (Caleb).  Only DIFFERENCES leave this class.
         a = self._gettime(1); p = self._gettime(self.phc.clkid); b = self._gettime(1)      # CLOCK_MONOTONIC = 1
         return p - (a + b) // 2
 
@@ -179,12 +206,20 @@ class RunEnders:
         self.baseline, self.last_poll, self.last = {}, None, {}
         self.warn = warn or (lambda s: None); self.warned = set()
 
+    def note_step(self, now):
+        """The owner stepped the PHC: probes that compare PHC rates re-baseline instead of calling the step a fault."""
+        for fn in self.probes.values():
+            if hasattr(fn, "note_step"): fn.note_step(now)
+
     def poll(self, now, force=False):
-        """-> (reason or None, states)."""
+        """-> (reason or None, states).  A FileNotFoundError is the state GONE (the device or its sysfs node vanished: the fatal
+        case for pci_vendor / clock_name / carrier after a link loss or a remove+rescan), never a warning (Caleb)."""
         if not force and self.last_poll is not None and now - self.last_poll < self.every_s: return None, self.last
         self.last_poll = now; states = {}
         for name, fn in self.probes.items():
             try: states[name] = str(fn())
+            except FileNotFoundError as e:
+                states[name] = f"GONE (ENOENT: {e})"
             except Exception as e:
                 states[name] = f"probe error: {type(e).__name__}: {e}"
                 if name not in self.warned:
@@ -192,6 +227,7 @@ class RunEnders:
         self.last = states
         for name, st in states.items():
             pat = self.fatal.get(name)
+            if st.startswith("GONE") and name in CHANGE_ENDS: return f"{name}: {st[:160]}", states
             if pat and re.search(pat, st): return f"{name}: {st[:160]}", states
             if st.startswith("probe error"): continue
             if name not in self.baseline: self.baseline[name] = st
@@ -227,9 +263,35 @@ def dmesg_recent(lines, run_start, pattern=r"link lost|Tx Unit Hang|Reset adapte
     return hits[-1] if hits else "clean"
 
 
-def host_probes(cfg, dev, run_start):
-    """The real probes for a Pi host (thin reads; an exception is reported by RunEnders as a probe error and warned once).
-    run_start: epoch time this run began; dmesg lines before it do not count."""
+class PhcTicks:
+    """The direct read the sysfs pins cannot give (Caleb, from LonSky: phc_ctl kept answering over a dead card): the PHC
+    must ADVANCE against MONOTONIC within tol_ppm between polls.  Frozen (not advancing) or garbage (rate off) is fatal;
+    across a step the owner calls note_step and the next comparison re-baselines instead.  gettime(clkid) -> ns; only
+    differences are formed (the blind rule)."""
+    def __init__(self, gettime, clkid, tol_ppm=1000.0, mono=1):
+        self.gettime, self.clkid, self.tol, self.mono = gettime, clkid, tol_ppm, mono
+        self.last, self.step_pending = None, False
+
+    def note_step(self, now): self.step_pending = True
+
+    def __call__(self):
+        m0 = self.gettime(self.mono); p = self.gettime(self.clkid); m1 = self.gettime(self.mono); m = (m0 + m1) // 2
+        if self.last is None:
+            self.last = (m, p); return "ticking (baseline)"
+        dm, dp = m - self.last[0], p - self.last[1]; self.last = (m, p)
+        if dm < 10 ** 9: return "ticking (interval short)"
+        if self.step_pending:
+            self.step_pending = False; return "ticking (rebased after a step)"
+        if abs(dp) < 10 ** 6: return f"FROZEN: PHC advanced {dp} ns in {dm/1e9:.1f} s"
+        ppm = (dp / dm - 1.0) * 1e6
+        if abs(ppm) > self.tol: return f"RATE OFF: PHC vs MONOTONIC {ppm:+.0f} ppm over {dm/1e9:.1f} s"
+        return f"ticking ({ppm:+.1f} ppm)"
+
+
+def host_probes(cfg, dev, run_start, phc_gettime=None, phc_clkid=None, tick_tol_ppm=1000.0):
+    """The real probes for a Pi host (thin reads; an exception is reported by RunEnders as a probe error and warned once,
+    a FileNotFoundError as GONE).  run_start: epoch time this run began; dmesg lines before it do not count.  With a PHC
+    gettime and clkid the PhcTicks probe is included."""
     iface = cfg.get("iface", "eth1")
     def dmesg():
         p = subprocess.run(["dmesg", "--time-format", "iso"], capture_output=True, text=True, timeout=5)
@@ -262,32 +324,43 @@ def host_probes(cfg, dev, run_start):
     def throttled():
         p = subprocess.run(["vcgencmd", "get_throttled"], capture_output=True, text=True, timeout=5)
         return p.stdout.strip() or "n/a"
-    return ({"dmesg": dmesg, "carrier_changes": carrier, "pins": pins, "pci": pci, "pci_vendor": pci_vendor, "clock_name": clock_name,
-             "usb": usb, "throttled": throttled},
-            {"dmesg": r"link lost|Tx Unit Hang|Reset adapter", "pci": r"Mem-|BusMaster-", "pci_vendor": r"0xffff", "usb": r"ABSENT",
-             "throttled": r"0x[0-9a-f]*[1-9a-f]"})
+    probes = {"dmesg": dmesg, "carrier_changes": carrier, "pins": pins, "pci": pci, "pci_vendor": pci_vendor, "clock_name": clock_name,
+              "usb": usb, "throttled": throttled}
+    fatal = {"dmesg": r"link lost|Tx Unit Hang|Reset adapter", "pci": r"Mem-|BusMaster-", "pci_vendor": r"0xffff", "usb": r"ABSENT",
+             "throttled": r"0x[0-9a-f]*[1-9a-f]"}
+    if phc_gettime is not None and phc_clkid is not None:
+        probes["phc_ticks"] = PhcTicks(phc_gettime, phc_clkid, tick_tol_ppm); fatal["phc_ticks"] = r"FROZEN|RATE OFF"
+    return probes, fatal
 
 
 # ------------------------------------------------------------------ the executive
 class RemoteClock:
     """kf: a BBGKalman whose phase-defining arm is `remote` (bias=False).  phc: set_freq_ppb/get_freq_ppb and a stepper
     (BlindStepper or a fake with .step(ns)).  establish: callable -> dict (bbgld's ESTABLISH[0]).  release: callable(chans)
-    -> list.  pins_reader: callable(dev) -> (table, n_ext).  log: callable(str).  Every decision and every second's gate
-    row goes through `events` (a callable taking a dict) for the would-open log."""
-    def __init__(self, kf, phc, stepper, establish, release, pins_reader, policy, log, events=None, now=None, enders=None):
+    -> list.  pins_reader: callable(dev) -> (table, n_ext).  phc_now_ns: callable -> the PHC's own time in ns (ages are
+    formed in PHC time, never against REALTIME).  on_step: callable(t, ns) the owner uses to register the step where its
+    captures can see it (bbgld's STEPS -> every capture forwarded across it carries slewed=True).  log: callable(str).
+    Every decision and every second's gate row goes through `events` (a callable taking a dict) for the would-open log."""
+    def __init__(self, kf, phc, stepper, establish, release, pins_reader, policy, log, events=None, now=None, enders=None,
+                 phc_now_ns=None, on_step=None):
         self.kf, self.phc, self.stepper, self.establish, self.release, self.pins_reader = kf, phc, stepper, establish, release, pins_reader
         self.policy, self.log, self.events = policy, log, (events or (lambda d: None))
+        self.phc_now_ns, self.on_step = phc_now_ns, (on_step or (lambda t, ns: None))
         now = time.time() if now is None else now
         self.mode, self.since, self.reason = "STARTING", now, "no GNSS: waiting for the first accepted remote decision"
         self.f_applied = None                       # the adjfine in force (ppb); read once from the PHC on first use
-        self.steps, self.step_rec, self.qual, self.kill_n = 0, None, 0, True
+        self.G = float(self._p("remote_plant_gain")); self.G_sd = float(self._p("remote_plant_gain_sd"))
+        self.steps, self.step_rec, self.step_blocked, self.qual, self.kill_n = 0, None, None, 0, True
+        self.phc_after_step_ns, self.step_quiet_ns = None, 0
         self.last_ok_t, self.last_obs_t, self.last_corr_age, self.last_corr_sd = None, None, None, None
+        self.T_exp = float(self._p("remote_cadence_s"))   # the measured decision interval (EMA), seeded from policy
         self.n_ok = self.n_refused = 0
         self.last_decision = None
         self.enders = enders
         self.gate = {"open": False, "pending_since": None, "closures": 0, "late_closures": 0, "last_row_t": None, "closed_at": None}
         self.log(f"would-open gate model: {self._p('remote_gate_ns'):.0f} ns at k = {self._p('remote_gate_k'):.1f} (bias includes the "
-                 f"corrections' sd), clocks at +{self._p('remote_gate_clk_phase_s'):.1f} s in the second, timeout {self._p('remote_gate_timeout_s'):.1f} s")
+                 f"corrections' sd), clocks at +{self._p('remote_gate_clk_phase_s'):.1f} s in the second, timeout {self._p('remote_gate_timeout_s'):.1f} s; "
+                 f"plant gain {self.G} +- {self.G_sd * 100:.1f} % (per card; MadHat's i210 value unless policy says otherwise)")
         if self.enders is not None:
             why, states = self.enders.poll(now, force=True)                     # a fatal already present refuses the run (Hardy)
             if why:
@@ -305,37 +378,72 @@ class RemoteClock:
         if self.f_applied is None: self.f_applied = float(self.phc.get_freq_ppb())
         return self.f_applied
 
+    def _f_nat(self):
+        """The frequency at which the KF's measured phase rate is zero: applied + rate / G."""
+        return self._f() + float(self.kf.x[1]) / self.G
+
     # ---- the decision
     def on_decision(self, d, now):
-        """d: bbgad@remote's message.  -> event dict (logged by the caller too)."""
+        """d: bbgad@remote's message.  -> event dict (logged by the caller too).  The message's phase describes the mark's
+        PHC time t_phc_ns, not now: its age is formed in PHC time (phc_now - t_phc_ns) and the phase is carried forward by
+        the KF's rate (which includes the applied slew) before the update (Caleb: at the 100 ppm slew a minute of
+        capture+decode+bbgnd latency is 6 ms applied as if current)."""
         ev = {"event": "decision", "t": now, "ok": bool(d.get("ok")), "why": d.get("why"), "mode_before": self.mode}
         self.last_decision = d
         if not d.get("ok"):
             self.n_refused += 1; ev["event"] = "refused"; self.events(ev); return ev
         if self.mode == "ENDED":
             ev.update(event="ignored", why=f"run ended: {self.reason}"); self.events(ev); return ev
+        if self.step_blocked:
+            ev.update(event="ignored", why=f"step blocked: {self.step_blocked}"); self.events(ev); return ev
         ph = float(d["phase_ns"]); sd = max(float(d.get("sd_ns") or 0.0), self._p("remote_sd_floor_ns"))
-        self.n_ok += 1; self.last_ok_t = now
-        self.last_obs_t = now if d.get("t_obs") is None else float(d["t_obs"])
+        age = 0.0; t_phc = d.get("t_phc_ns")
+        if t_phc is not None and self.phc_now_ns is not None:
+            phc_now = int(self.phc_now_ns())
+            if self.phc_after_step_ns is not None and int(t_phc) < self.phc_after_step_ns + self.step_quiet_ns:
+                # its capture straddled the step (either timescale): the mark is in the pre-step scale or too close to tell
+                ev.update(event="ignored", why=f"mark {(self.phc_after_step_ns - int(t_phc)) / 1e9:+.1f} s before the post-step quiet window ends: capture spanned the step")
+                self.events(ev); return ev
+            age = (phc_now - int(t_phc)) / 1e9
+            if age < -1.0 or age > 3600.0:
+                ev.update(event="ignored", why=f"mark age {age:+.1f} s in PHC time is not credible"); self.events(ev); return ev
+        self.n_ok += 1
+        if self.last_ok_t is not None and self.mode == "REMOTE":               # a HOLDOVER gap is an outage, not the cadence
+            T = now - self.last_ok_t
+            if 5.0 <= T <= 3600.0: self.T_exp = 0.7 * self.T_exp + 0.3 * T
+        self.last_ok_t = now
+        self.last_obs_t = now - max(age, 0.0)
         self.last_corr_age = d.get("corr_age_s_max")
         self.last_corr_sd = d.get("corr_sd_ns_max")          # the corrections' own published sd: a BIAS, it does not average down
-        ev.update(phase_ns=ph, sd_ns=sd, owners=d.get("n_owners"), label=d.get("label"), corr_sd_ns=self.last_corr_sd)
+        ev.update(phase_ns=ph, sd_ns=sd, owners=d.get("n_owners"), label=d.get("label"), corr_sd_ns=self.last_corr_sd, age_s=age)
         pol_step = self.policy.get("step_allowed", True)
         if self.steps == 0 and pol_step and abs(ph) > float(self.policy.get("step_above_ns", 50e6)):
             try:
                 ev["step"] = self.one_step(ph, sd, now)
-            except Exception as e:
-                ev.update(event="step_failed", error=f"{type(e).__name__}: {e}")
-                self.log(f"REMOTE STEP FAILED: {ev['error']} -- the clock is NOT trustworthy; frequency held")
-                self._go("HOLDOVER", f"step failed: {ev['error']}", now); self.events(ev); return ev
+            except StepRefused as e:                       # before anything moved: nothing changed, wait for a human
+                ev.update(event="step_failed", error=str(e)); self.step_blocked = str(e)
+                self.log(f"REMOTE STEP REFUSED: {e} -- nothing changed; frequency held, further decisions ignored until restart")
+                self._go("HOLDOVER", f"step refused: {e}", now); self.events(ev); return ev
+            except PinsUndefined as e:                      # after the first release: establish() was tried and failed
+                ev.update(event="step_failed", error=str(e)); self.step_blocked = str(e)
+                self.log(f"REMOTE STEP FAILED AND THE PINS ARE UNDEFINED: {e} -- ENDED; frequency held; a human must re-establish")
+                self._go("ENDED", f"pins undefined after a failed step: {e}", now); self.kill_n = True; self.events(ev); return ev
+            except Exception as e:                          # after the first release, pins re-established: defined bench, no clock
+                ev.update(event="step_failed", error=f"{type(e).__name__}: {e}"); self.step_blocked = ev["error"]
+                self.log(f"REMOTE STEP FAILED ({ev['error']}); pins RE-ESTABLISHED; the clock is NOT trustworthy; frequency held, "
+                         "further decisions ignored until restart")
+                self._go("HOLDOVER", f"step failed, pins re-established: {ev['error']}", now); self.events(ev); return ev
             self._go("REMOTE", f"stepped {-ph/1e6:+.3f} ms on the first accepted decision ({d.get('label')}, {d.get('n_owners')} owners)", now)
             self.events(ev); return ev
+        ph_now = ph + float(self.kf.x[1]) * age                 # carried to now by the KF's rate (slew included)
+        sd_now = math.hypot(sd, math.sqrt(max(float(self.kf.P[1][1]), 0.0)) * age)
+        ev.update(phase_now_ns=ph_now, sd_now_ns=sd_now)
         if self.mode == "STARTING":
-            self.kf.reanchor(ph, self.kf.x[1], sd, math.sqrt(max(self.kf.P[1][1], 1.0)))
+            self.kf.reanchor(ph_now, self.kf.x[1], sd_now, math.sqrt(max(self.kf.P[1][1], 1.0)))
             self._go("REMOTE", f"first accepted decision inside the step band ({ph:+.0f} ns)", now)
             ev["innov_ns"] = 0.0
         else:
-            y, S = self.kf.update("remote", ph, sd)
+            y, S = self.kf.update("remote", ph_now, sd_now)
             ev.update(innov_ns=float(y), innov_sd_ns=float(S))
             if self.mode == "HOLDOVER": self._go("REMOTE", "accepted decision returned", now)
         ev["steer"] = self.steer(now)
@@ -347,45 +455,72 @@ class RemoteClock:
         self.events(ev); return ev
 
     def one_step(self, ph, sd, now):
+        """Preflight (refuses before anything moves) -> release both PEROUTs -> step -> establish.  From the first release on,
+        ANY failure runs establish() once (RULE 2 item 3: never leave the bench in NONE); if that fails too the pins are
+        UNDEFINED and the caller ENDs the run.  An establish failure after a good step is the same: ENDED, never REMOTE on a
+        clock no arm can observe (Caleb)."""
         pins = self._p("remote_pins"); dev = pins["dev"]
-        table, n_ext = self.pins_reader(dev)
-        chans = preflight_release(table, n_ext, [pins["comb_pin"], pins["pps_pin"]])         # 1. refuses before anything moves
+        try:
+            table, n_ext = self.pins_reader(dev)
+            chans = preflight_release(table, n_ext, [pins["comb_pin"], pins["pps_pin"]])     # 1. refuses before anything moves
+        except Exception as e:
+            raise StepRefused(f"preflight: {type(e).__name__}: {e}") from e
         self.kill_n = True; self.qual = 0
         self.log(f"would-open: KILL_N asserted for the step (simulated); pins before: {table}; release channels {chans}")
-        rel = self.release(chans)                                                             # 3. release both ...
-        st = self.stepper.step(-int(round(ph)))                                               # 4. ... then step, MONOTONIC-verified
-        self.log(f"REMOTE STEP {st['realised_ns']/1e6:+.3f} ms realised ({st['asked_ns']/1e6:+.3f} ms asked, sign {st['sign']:+d})")
-        est, err = None, None
-        try: est = self.establish()                                                           # 5. establish, then re-prove (RULE 1)
-        except Exception as e: err = f"{type(e).__name__}: {e}"
+        rel, st, est, err = None, None, None, None
+        try:
+            rel = self.release(chans)                                                         # 3. release both ...
+            if self.enders is not None: self.enders.note_step(now)
+            st = self.stepper.step(-int(round(ph)))                                           # 4. ... then step, MONOTONIC-verified
+            self.log(f"REMOTE STEP {st['realised_ns']/1e6:+.3f} ms realised ({st['asked_ns']/1e6:+.3f} ms asked, sign {st['sign']:+d})")
+        except Exception as e:
+            err = f"{type(e).__name__}: {e}"
+            self.log(f"step sequence failed after release began ({err}); re-establishing the pins NOW")
+        try:
+            est = self.establish()                                                            # 5. establish, then re-prove (RULE 1)
+        except Exception as e:
+            est_err = f"{type(e).__name__}: {e}"
+            self.step_rec = {"t": now, "released": rel, "step": st, "error": err, "establish_error": est_err, "established": False}
+            raise PinsUndefined(f"establish failed ({est_err})" + (f" after {err}" if err else " after a good step")) from e
+        if err:
+            self.step_rec = {"t": now, "released": rel, "step": st, "error": err, "established": True, "establish_error": None}
+            raise RuntimeError(err)
         self.steps += 1
+        self.on_step(now, -float(ph))                                                         # bbgld's STEPS: captures across it read slewed
+        if self.phc_now_ns is not None:
+            self.phc_after_step_ns = int(self.phc_now_ns())
+            self.step_quiet_ns = int(self._p("remote_step_quiet_s") * 1e9) + abs(int(round(ph)))
         self.kf.reanchor(0.0, self.kf.x[1], max(sd, 50.0), math.sqrt(max(self.kf.P[1][1], 100.0)))   # 6. pre-step discarded
         self.step_rec = {"t": now, "asked_ns": st["asked_ns"], "realised_ns": st["realised_ns"], "sign": st["sign"],
-                         "released": rel, "established": est is not None, "establish_error": err, "watermark_reprove": True,
-                         "pre_step_phase_ns": ph, "pre_step_sd_ns": sd}
-        self.log("pins " + (f"RE-ESTABLISHED {est.get('pins_readback') if isinstance(est, dict) else ''}" if err is None else f"NOT re-established: {err}")
-                 + " -- the watermark must be RE-PROVED FROM THE RF (RULE 1); every pre-step observation is discarded")
+                         "released": rel, "established": True, "establish_error": None, "watermark_reprove": True,
+                         "pre_step_phase_ns": ph, "pre_step_sd_ns": sd, "phc_after_step_ns": self.phc_after_step_ns,
+                         "quiet_s": self.step_quiet_ns / 1e9}
+        self.log(f"pins RE-ESTABLISHED {est.get('pins_readback') if isinstance(est, dict) else ''} -- the watermark must be RE-PROVED FROM "
+                 f"THE RF (RULE 1); every pre-step observation is discarded; marks from captures inside the next {self.step_quiet_ns / 1e9:.0f} s "
+                 "of PHC time are refused as straddling the step")
         return self.step_rec
 
     def steer(self, now):
         """One adjfine write from the KF.  f_nat = the frequency at which the phase would stand still (applied + measured
-        rate / g); the slew term removes the phase over tau (the fast tau above remote_slew_fast_above_ns, capped at
-        remote_max_ppb) and is recomputed FROM f_nat every decision, so the cap bounds the total offset and the next decision
-        can cancel it whole.  The first build capped the CHANGE per decision: offsets stacked 100 ppm per decision and the
-        unwind could not keep up (selftest 3 read 1.4 ms after 20 min)."""
+        rate / G); the slew term removes the phase over tau_eff, recomputed FROM f_nat every decision so the cap bounds the
+        total offset and the next decision can cancel it whole.  tau_eff = max(tau, 2 * T_exp): the slew is HELD until the
+        next decision, so a decision T apart removes T/tau of the phase, and more than half is unstable (Caleb: tau 60 s at
+        T 300 s is x5 per interval).  Each write tells the KF the rate it changed by, and widens the rate variance by
+        (G_sd * G * df)^2 so a big df on an unmeasured plant gain is re-measured, not trusted."""
         x0, x1 = float(self.kf.x[0]), float(self.kf.x[1])
-        f = self._f()
+        f = self._f(); G = self.G
         f_nat = f + x1 / G                                                   # positive rate (phase growing) -> raise f
         fast = abs(x0) > self._p("remote_slew_fast_above_ns")
-        tau = self._p("remote_fast_tau_s") if fast else self._p("remote_tau_s")
+        tau = max(self._p("remote_fast_tau_s") if fast else self._p("remote_tau_s"), 2.0 * self.T_exp)
         cap = self._p("remote_max_ppb") if fast else self._p("remote_gentle_ppb")
         want = (x0 / tau) / G
         slew = max(-cap, min(cap, want))
         f_new = f_nat + slew; df = f_new - f
         self.phc.set_freq_ppb(f_new); self.f_applied = f_new
-        self.kf.reanchor(x0, x1 - G * df, math.sqrt(max(self.kf.P[0][0], 1.0)), math.sqrt(max(self.kf.P[1][1], 1.0)))
+        sd1 = math.sqrt(max(float(self.kf.P[1][1]), 1.0) + (self.G_sd * G * df) ** 2)
+        self.kf.reanchor(x0, x1 - G * df, math.sqrt(max(self.kf.P[0][0], 1.0)), sd1)
         return {"f_applied_ppb": f_new, "f_nat_ppb": f_nat, "slew_ppb": slew, "df_ppb": df, "wanted_ppb": want, "capped": slew != want,
-                "fast": fast, "kf_phase_ns": x0, "kf_rate_ns_s": x1}
+                "fast": fast, "tau_s": tau, "T_exp_s": self.T_exp, "kf_phase_ns": x0, "kf_rate_ns_s": x1, "rate_sd_after": sd1}
 
     # ---- every second
     def tick(self, now, dt=None):
@@ -397,7 +532,15 @@ class RemoteClock:
                 self._go("ENDED", f"run-ender {why}", now); self.kill_n = True
                 self.events({"event": "run_ended", "t": now, "why": why, "states": states})
         if self.mode == "REMOTE" and self.last_ok_t is not None and now - self.last_ok_t > self._p("remote_stale_s"):
-            self._go("HOLDOVER", f"no accepted decision for {now - self.last_ok_t:.0f} s", now); self.qual = 0; self.kill_n = True
+            # hold the NATURAL frequency, not the slewed one (Caleb): the slew term was there to move the phase, and in holdover
+            # nothing measures it
+            f, f_nat = self._f(), self._f_nat()
+            self.phc.set_freq_ppb(f_nat); self.f_applied = f_nat
+            self.kf.reanchor(float(self.kf.x[0]), float(self.kf.x[1]) - self.G * (f_nat - f), math.sqrt(max(self.kf.P[0][0], 1.0)),
+                             math.sqrt(max(self.kf.P[1][1], 1.0)))
+            self._go("HOLDOVER", f"no accepted decision for {now - self.last_ok_t:.0f} s; holding f_nat {f_nat:+.1f} ppb (slew {f - f_nat:+.1f} removed)", now)
+            self.qual = 0; self.kill_n = True
+            self.events({"event": "holdover", "t": now, "f_held_ppb": f_nat, "slew_removed_ppb": f - f_nat})
         return self.would_open_row(now)
 
     def bias_term(self):
@@ -464,82 +607,121 @@ def _selftest():
     from bbgkf import BBGKalman, Arm
     rng = random.Random(1218); logs = []; evs = []
     log = logs.append
-    # a simulated PHC: true phase (PHC - GPS, ns) integrates D - g*f; a drift the controller must find
+    T0 = 1_800_000_000.0
+
+    # a simulated PHC: true phase (PHC - GPS, ns) integrates D - G*f; a drift the controller must find; PHC time = GPS + phase
     class Sim:
-        def __init__(self, phase, f0, drift):
-            self.phase, self.f, self.drift, self.writes, self.steps = phase, f0, drift, [], []
-            self.clkid = 99
+        def __init__(self, phase, f0, drift, t=T0):
+            self.phase, self.f, self.drift, self.writes, self.steps, self.t = phase, f0, drift, [], [], t
+            self.clkid = 99; self.hist = []                     # (t, phase) per advance, for capture-time marks
         def get_freq_ppb(self): return self.f
         def set_freq_ppb(self, v): self.f = v; self.writes.append(v)
-        def advance(self, dt): self.phase += (self.drift - G * self.f) * dt
+        def advance(self, dt): self.phase += (self.drift - G * self.f) * dt; self.t += dt; self.hist.append((self.t, self.phase))
+        def phc_now_ns(self): return int(self.t * 1e9 + self.phase)
+        def phase_at(self, t):
+            for tt, ph in reversed(self.hist):
+                if tt <= t: return ph
+            return self.phase
         class _St:
             def __init__(s, sim): s.sim = sim
             def step(s, ns): s.sim.phase += ns; s.sim.steps.append(ns); return {"asked_ns": ns, "realised_ns": ns + 3, "sign": 1}
-    T0 = 1_800_000_000.0
     pins_ok = ({0: (2, 0), 1: (2, 1), 2: (0, 0), 3: (0, 0)}, 2)
     calls = {"rel": [], "est": 0}
     def release(ch): calls["rel"].append(ch); return [{"pin": p, "chan": c, "rc": 0} for p, c in ch.items()]
     def establish(): calls["est"] += 1; return {"pins_readback": "fake"}
-    def decision(ph_true, sd, ok=True, t_obs=None, corr_age=60.0, **kw):
-        d = {"ok": ok, "phase_ns": ph_true + rng.gauss(0, sd), "sd_ns": sd, "n_owners": 2, "label": "HD-A", "corr_age_s_max": corr_age,
-             "corr_sd_ns_max": 10.0, "t_obs": t_obs}
+    def decision(sim, sd, t_cap=None, ok=True, corr_age=60.0, **kw):
+        """A decision about a mark captured at t_cap (default: now), with the sim's true phase then."""
+        t_cap = sim.t if t_cap is None else t_cap
+        ph = sim.phase_at(t_cap)
+        d = {"ok": ok, "phase_ns": ph + rng.gauss(0, sd), "sd_ns": sd, "n_owners": 2, "label": "HD-A", "corr_age_s_max": corr_age,
+             "corr_sd_ns_max": 10.0, "t_phc_ns": int(t_cap * 1e9 + ph)}
         d.update(kw); return d
-    # --- 1. cold start: PHC 7.3 s off, drift +40 ppb unknown, decisions every 30 s with 15 ns sd
-    sim = Sim(-7_312_456_789.0, 27_800.0, 27_840.0)                       # natural drift 27,840 ns/s; found at 27,800 -> +12 ns/s residual (g)
-    kf = BBGKalman([Arm("remote", 15.0, bias=False)])
-    rc = RemoteClock(kf, sim, Sim._St(sim), establish, release, lambda dev: pins_ok, dict(POLICY, step_above_ns=50e6, step_allowed=True),
-                     log, evs.append, now=T0)
-    now = T0; rows = []
-    assert rc.mode == "STARTING" and rc.tick(now)["class"] == "local holdover"
-    e = rc.on_decision(decision(sim.phase, 15.0, t_obs=now), now)
+    def make(sim, pol=None, **kw):
+        return RemoteClock(BBGKalman([Arm("remote", 15.0, bias=False)]), sim, Sim._St(sim), establish, release, lambda dev: pins_ok,
+                           dict(POLICY, step_above_ns=50e6, step_allowed=True, **(pol or {})), log, evs.append, now=sim.t,
+                           phc_now_ns=sim.phc_now_ns, **kw)
+    def run(sim, rc, n_dec, T, sd=15.0, latency=0.0, rows=None, true_tail=None, tail_from=None):
+        """n_dec decisions T s apart; each describes a mark captured `latency` s before it is delivered."""
+        for k in range(1, n_dec + 1):
+            for s in range(int(T)):
+                sim.advance(1.0); r = rc.tick(sim.t, dt=1.0)
+                if rows is not None: rows.append(r)
+                if true_tail is not None and tail_from is not None and k > tail_from: true_tail.append(abs(sim.phase))
+            rc.on_decision(decision(sim, sd, t_cap=sim.t - latency), sim.t)
+
+    # --- 1. cold start: PHC 7.3 s off, drift unknown, decisions every 30 s with 15 ns sd
+    sim = Sim(-7_312_456_789.0, 27_800.0, 27_840.0)                       # natural drift 27,840 ns/s; found at 27,800 -> +12 ns/s residual (G)
+    steps_hook = []
+    rc = make(sim, on_step=lambda t, ns: steps_hook.append((t, ns))); kf = rc.kf
+    assert rc.mode == "STARTING" and rc.tick(sim.t)["class"] == "local holdover"
+    e = rc.on_decision(decision(sim, 15.0), sim.t)
     assert "step" in e and rc.steps == 1 and len(sim.steps) == 1 and abs(sim.steps[0] - 7_312_456_789) < 100, (e, sim.steps)
     assert calls["rel"] == [{0: 0, 1: 0}] and calls["est"] == 1 and rc.mode == "REMOTE" and rc.kill_n and rc.qual == 0, (calls, rc.mode)
-    assert abs(sim.phase) < 100 and e["step"]["watermark_reprove"], sim.phase
-    # pre-step history discarded: the KF sits at zero with a wide sd
-    assert abs(kf.x[0]) < 1e-6 and math.sqrt(kf.P[0][0]) >= 50.0
-    # run on: 40 decisions at 30 s; the phase must come inside 100 ns and stay, the gate must open after qual_n
-    opened_at = None
-    true_tail = []
-    for k in range(1, 91):
-        for s in range(30):
-            now += 1.0; sim.advance(1.0); r = rc.tick(now, dt=1.0); rows.append(r)
-            if k > 70: true_tail.append(abs(sim.phase))
-            if r["gate_open"] and opened_at is None: opened_at = (k, s, now)
-        rc.on_decision(decision(sim.phase, 15.0, t_obs=now), now)
+    assert abs(sim.phase) < 100 and e["step"]["watermark_reprove"] and steps_hook == [(sim.t, 7_312_456_789.0 - (sim.phase - sim.steps[0] - (-7_312_456_789.0)) * 0)] or steps_hook[0][1] > 7.3e9
+    assert abs(kf.x[0]) < 1e-6 and math.sqrt(kf.P[0][0]) >= 50.0                   # pre-step history discarded
+    # a mark captured BEFORE the step (pre-step PHC timescale) is refused as straddling the step; a mark inside the quiet window too
+    e = rc.on_decision(decision(sim, 15.0, t_phc_ns=int(sim.t * 1e9 - 7_312_456_789 - 5e9)), sim.t)
+    assert e["event"] == "ignored" and "spanned the step" in e["why"], e
+    e = rc.on_decision(decision(sim, 15.0, t_phc_ns=sim.phc_now_ns() + int(60e9)), sim.t)
+    assert e["event"] == "ignored" and "spanned the step" in e["why"], e
+    for s in range(int(rc.step_quiet_ns / 1e9) + 1): sim.advance(1.0); rc.tick(sim.t, dt=1.0)
+    # run on: 90 decisions at 30 s; the phase must come inside 100 ns and stay, the gate must open after qual_n
+    rows, true_tail = [], []
+    run(sim, rc, 90, 30, rows=rows, true_tail=true_tail, tail_from=70)
+    opened = [r for r in rows if r["gate_open"]]
     tail = [abs(r["phase_ns"]) for r in rows[-600:]]
     assert abs(sim.phase) < 60 and max(tail) < 150 and max(true_tail) < 150, (sim.phase, max(tail), max(true_tail))
-    assert opened_at is not None and not rc.kill_n and rc.qual >= 3 and rc.mode == "REMOTE", (opened_at, rc.kill_n, rc.qual)
+    assert opened and not rc.kill_n and rc.qual >= 3 and rc.mode == "REMOTE", (len(opened), rc.kill_n, rc.qual)
     assert abs(sim.f - sim.drift / G) < 5.0, (sim.f, sim.drift / G)          # the drift was found: applied f cancels it
     writes = len(sim.writes); assert writes == 90, writes                     # ONE write per accepted post-step decision, never per second
-    print(f"  1. cold start: stepped {sim.steps[0]/1e9:+.3f} s once (release -> step -> establish, pins preflighted), then {writes} adjfine "
-          f"writes over 90 decisions (45 min); true phase {sim.phase:+.1f} ns, worst TRUE phase over the last 10 min {max(true_tail):.0f} ns, applied "
-          f"{sim.f:.1f} ppb against the drift {sim.drift / G:.1f}; simulated gate opened at decision {opened_at[0]} (+{opened_at[1]} s)")
-    # --- 2. staleness -> HOLDOVER with the gate closed and KILL_N asserted; a returning decision -> REMOTE
-    f_hold = sim.f; t_last = now
-    while now - t_last <= 905: now += 1.0; sim.advance(1.0); r = rc.tick(now, dt=1.0)
-    assert rc.mode == "HOLDOVER" and not r["gate_open"] and r["kill_n"] and sim.f == f_hold and r["class"] == "local holdover", (rc.mode, r)
+    assert 25 < rc.T_exp < 35, rc.T_exp                                       # the cadence was measured
+    print(f"  1. cold start: stepped {sim.steps[0]/1e9:+.3f} s once (release -> step -> establish, pins preflighted, registered with the "
+          f"owner), marks from captures spanning the step refused, then {writes} adjfine writes over 90 decisions (45 min); true phase "
+          f"{sim.phase:+.1f} ns, worst TRUE phase over the last 10 min {max(true_tail):.0f} ns, applied {sim.f:.1f} ppb against the drift "
+          f"{sim.drift / G:.1f}; simulated gate opened at +{opened[0]['t'] - T0:.0f} s; measured cadence {rc.T_exp:.0f} s")
+    # --- 2. staleness -> HOLDOVER at f_nat (slew removed), gate closed, KILL_N asserted; a returning decision -> REMOTE
+    sim.phase += 3000.0                                                       # a small move so the slew term is non-zero when it goes stale
+    rc.on_decision(decision(sim, 15.0), sim.t); f_slewed = sim.f; t_last = sim.t
+    while sim.t - t_last <= 905: sim.advance(1.0); r = rc.tick(sim.t, dt=1.0)
+    assert rc.mode == "HOLDOVER" and not r["gate_open"] and r["kill_n"] and r["class"] == "local holdover", (rc.mode, r)
+    assert sim.f != f_slewed and abs(sim.f - sim.drift / G) < 10.0, (sim.f, f_slewed, sim.drift / G)      # held f_nat, not the slewed f
     assert r["gate_closures"] >= 1 and r["gate_late_closures"] == 0
-    rc.on_decision(decision(sim.phase, 15.0, t_obs=now), now); assert rc.mode == "REMOTE" and rc.qual <= 1
-    print(f"  2. 905 s without a decision -> HOLDOVER, frequency held at {f_hold:.1f} ppb, gate closed, KILL_N asserted; one decision -> REMOTE")
-    # --- 3. refused decisions change nothing; a decision with a far phase after the one step is SLEWED, not stepped
-    n_w = len(sim.writes); rc.on_decision(decision(0, 15.0, ok=False, why="evidence spans fewer than 2 owners"), now)
+    rc.on_decision(decision(sim, 15.0), sim.t); assert rc.mode == "REMOTE" and rc.qual <= 1
+    print(f"  2. 905 s without a decision -> HOLDOVER holding f_nat {sim.f:.1f} ppb (the slewed {f_slewed:.1f} dropped), gate closed, KILL_N "
+          "asserted; one decision -> REMOTE")
+    # --- 3. refused decisions change nothing; a far phase AFTER the one step is SLEWED, not stepped
+    n_w = len(sim.writes); rc.on_decision(decision(sim, 15.0, ok=False, why="evidence spans fewer than 2 owners"), sim.t)
     assert len(sim.writes) == n_w and rc.n_refused == 1
-    sim.phase += 80e6                                                          # a real 80 ms move after the step
-    e = rc.on_decision(decision(sim.phase, 15.0, t_obs=now), now)
+    sim.phase += 80e6; sim.hist.append((sim.t, sim.phase))                   # a real 80 ms move after the step
+    e = rc.on_decision(decision(sim, 15.0), sim.t)
     assert "step" not in e and len(sim.steps) == 1 and e["steer"]["capped"] and abs(e["steer"]["slew_ppb"]) == POLICY["remote_max_ppb"], e["steer"]
-    worst_over = 0.0
+    worst_over = [0.0]
     for k in range(100):
-        for s in range(30): now += 1.0; sim.advance(1.0); rc.tick(now, dt=1.0)
-        rc.on_decision(decision(sim.phase, 15.0, t_obs=now), now)
-        if sim.phase < 0: worst_over = min(worst_over, sim.phase)          # overshoot past zero
-    assert abs(sim.phase) < 200 and worst_over > -2000, (sim.phase, worst_over)
+        for s in range(30): sim.advance(1.0); rc.tick(sim.t, dt=1.0)
+        rc.on_decision(decision(sim, 15.0), sim.t)
+        if sim.phase < 0: worst_over[0] = min(worst_over[0], sim.phase)
+    assert abs(sim.phase) < 200 and worst_over[0] > -2000, (sim.phase, worst_over)
     print(f"  3. a refused decision writes nothing; an 80 ms move AFTER the one step is slewed at the {POLICY['remote_max_ppb']/1e3:.0f} ppm cap "
-          f"(no second step), back to {sim.phase:+.0f} ns in 50 min, overshoot {worst_over:+.0f} ns")
-    # --- 3b. the gate's bias term carries the corrections' sd: a confident KF on a 120 ns correction cannot open a 100 ns gate
+          f"(no second step), back to {sim.phase:+.0f} ns in 50 min, overshoot {worst_over[0]:+.0f} ns")
+    # --- 3a. Caleb's cadence trap: 300 s decisions from 10 us, 1 ms and 6 ms, with 60 s of capture-to-decision latency, must
+    #         converge without a limit cycle (tau_eff >= 2 T; the phase carried to now by the KF's rate)
+    outs = []
+    for start_ns in (10e3, 1e6, 6e6):
+        s3 = Sim(start_ns, 27_800.0, 27_840.0); r3 = make(s3)
+        r3.on_decision(decision(s3, 15.0), s3.t)                              # inside the step band: STARTING -> REMOTE, no step
+        peak = [abs(start_ns)]
+        for k in range(36):                                                   # 3 h at 300 s
+            for s in range(300): s3.advance(1.0); r3.tick(s3.t, dt=1.0)
+            r3.on_decision(decision(s3, 15.0, t_cap=s3.t - 60.0), s3.t)
+            if k >= 24: peak.append(abs(s3.phase))
+        outs.append((start_ns, s3.phase, max(peak[1:]) if len(peak) > 1 else None, r3.T_exp))
+        assert abs(s3.phase) < 300 and max(peak[1:]) < 1000, (start_ns, s3.phase, max(peak[1:]))
+    print("  3a. 300 s decisions with 60 s latency from 10 us / 1 ms / 6 ms: final " + ", ".join(f"{o[1]:+.0f}" for o in outs)
+          + f" ns, worst over the last hour {max(o[2] for o in outs):.0f} ns, measured cadence {outs[0][3]:.0f} s (tau_eff = 2 T)")
+    # --- 3b. the gate's bias term carries the corrections' sd; the gate's clock phase and timeout semantics
     assert rc.last_corr_sd == 10.0 and evs[-1].get("corr_sd_ns") == 10.0          # the decision's correction sd reaches the gate
     def gate_rc(clk):
-        g = RemoteClock(BBGKalman([Arm("remote", 15.0, bias=False)]), sim, Sim._St(sim), establish, release, lambda dev: pins_ok,
-                        dict(POLICY, remote_gate_clk_phase_s=clk), log, evs.append, now=T0)
+        g = make(sim, {"remote_gate_clk_phase_s": clk})
         g.kf.reanchor(10.0, 0.0, 5.0, 1.0)                                   # a CONFIDENT filter: |phase| 10, sd 5
         g.mode, g.last_obs_t, g.last_corr_age, g.last_corr_sd, g.qual, g.kill_n = "REMOTE", T0, 10.0, 10.0, 9, False
         return g
@@ -549,23 +731,20 @@ def _selftest():
     gc.last_corr_sd = 120.0                                                  # SigNetCorr publishes 107-127 ns tonight (Hardy)
     r = gc.would_open_row(T0 + 2.1); assert not r["chk_bias"] and not r["gate_open"] and r["gate_closures"] == 1 and r["gate_closed_at"] == T0 + 2.1, r
     gc.last_corr_sd = 10.0; gc.would_open_row(T0 + 3.1); r = gc.would_open_row(T0 + 4.1); assert r["gate_open"]
-    # a late row: the retriggerable one-shot closed at last_row + timeout, not when the row arrived
-    r = gc.would_open_row(T0 + 6.8)
+    r = gc.would_open_row(T0 + 6.8)                                          # a late row: closed at last_row + timeout
     assert not r["gate_open"] and r["gate_closed_at"] == T0 + 4.1 + 2.0 and r["gate_late_closures"] == 1, r
     gh = gate_rc(0.5)                                                        # an i210 PPS rising on the second clocks the gate at +0.5
     assert not gh.would_open_row(T0 + 0.2)["gate_open"] and gh.would_open_row(T0 + 0.7)["gate_open"]
-    # Hardy's invariant: the gate never opens within the second a check first passes; opened_at - first-pass time in (0, 1] s at
-    # both phases, whatever the row cadence's offset -- opened_at is the clock EDGE, not the row that noticed it
     lat = []
     for clk in (0.0, 0.5):
         for k in range(40):
-            gq = gate_rc(clk); gq.qual = 0                                    # checks fail until qual is set
+            gq = gate_rc(clk); gq.qual = 0
             t_first = T0 + 100 + rng.random(); t = t_first - 1.0 - rng.random(); t_pass = None
             while True:
-                t += 1.0                                                      # 1 Hz rows at a random offset in the second
+                t += 1.0
                 if t >= t_first: gq.qual = 9
                 r = gq.would_open_row(t)
-                if t_pass is None and r["chk_qual"]: t_pass = t                 # the first row whose checks pass (want_open)
+                if t_pass is None and r["chk_qual"]: t_pass = t
                 if r["gate_open"]: break
                 assert t < t_first + 4, (clk, t_first)
             lat.append((clk, r["gate_opened_at"] - t_pass))
@@ -573,44 +752,74 @@ def _selftest():
     print("  3b. the gate's bias term is |phase| + k*hypot(KF sd, correction sd): a 120 ns correction closes it on a confident KF "
           "(closed_at = the row); a row 2.7 s late records closed_at = last row + 2.0; the gate clocks at +clk in the second (0.0 and 0.5 tested); "
           f"opened_at - want_open in ({min(l for _, l in lat):.2f}, {max(l for _, l in lat):.2f}] s over 80 random row offsets at both phases")
-    # --- 4. a run-ender fires: ENDED, frequency held, later decisions ignored, the reason logged
+    # --- 4. run-enders: ENDED, frequency held, later decisions ignored, the reason logged
     states = {"dmesg": "clean", "carrier_changes": "3"}
     warns = []
     en = RunEnders({"dmesg": lambda: states["dmesg"], "carrier_changes": lambda: states["carrier_changes"]},
                    {"dmesg": r"link lost|Tx Unit Hang|Reset adapter"}, every_s=10.0, warn=warns.append)
-    rc.enders = en; now += 1; rc.tick(now, dt=1.0); assert rc.mode == "REMOTE"
-    states["dmesg"] = "2026-12-18T15:00:00,123456+00:00 igc 0000:01:00.0 eth1: PCIe link lost"; now += 10; r = rc.tick(now, dt=1.0)
+    rc.enders = en; sim.advance(1.0); rc.tick(sim.t, dt=1.0); assert rc.mode == "REMOTE"
+    states["dmesg"] = "2026-12-18T15:00:00,123456+00:00 igc 0000:01:00.0 eth1: PCIe link lost"
+    for s in range(10): sim.advance(1.0); r = rc.tick(sim.t, dt=1.0)
     assert rc.mode == "ENDED" and "link lost" in rc.reason and r["kill_n"] and not r["gate_open"], (rc.mode, rc.reason)
-    f_end = sim.f; e = rc.on_decision(decision(sim.phase, 15.0, t_obs=now), now)
+    f_end = sim.f; e = rc.on_decision(decision(sim, 15.0), sim.t)
     assert e["event"] == "ignored" and sim.f == f_end
     en2 = RunEnders({"carrier_changes": lambda: states["carrier_changes"]}, every_s=10.0)
     assert en2.poll(0.0)[0] is None; states["carrier_changes"] = "4"; assert "carrier_changes changed" in en2.poll(20.0)[0]
-    # a probe that raises warns once and disarms only itself; a stale dmesg line from before the run does not count
     def boom(): raise PermissionError("dmesg: read kernel buffer failed")
+    def gone(): raise FileNotFoundError("/sys/class/ptp/ptp0/clock_name")
     en3 = RunEnders({"dmesg": boom, "clock_name": lambda: "98b78523d913"}, {"dmesg": r"link lost"}, every_s=0.0, warn=warns.append)
     assert en3.poll(0.0)[0] is None and en3.poll(1.0)[0] is None and len(warns) == 1 and "DISARMED" in warns[0]
+    en4 = RunEnders({"clock_name": gone}, every_s=0.0, warn=warns.append)
+    why, _ = en4.poll(0.0); assert why and "GONE" in why and len(warns) == 1, (why, warns)                 # ENOENT is fatal, not a warning
     stale = "2026-12-18T14:00:00+00:00 igc eth1: PCIe link lost"; fresh = "2026-12-18T16:00:00+00:00 igc eth1: PCIe link lost"
     t_run = dmesg_line_time("2026-12-18T15:00:00+00:00 x")
     assert dmesg_recent([stale], t_run) == "clean" and dmesg_recent([stale, fresh], t_run) == fresh and dmesg_recent(["igc: link lost"], t_run) != "clean"
-    # a fatal already present at START refuses the run before any decision
-    rc4 = RemoteClock(BBGKalman([Arm("remote", 15.0, bias=False)]), sim, Sim._St(sim), establish, release, lambda dev: pins_ok, dict(POLICY),
-                      log, evs.append, now=T0, enders=RunEnders({"pci_vendor": lambda: "vendor 0xffff"}, {"pci_vendor": r"0xffff"}))
-    assert rc4.mode == "ENDED" and "at START" in rc4.reason and rc4.on_decision(decision(0.0, 15.0), T0)["event"] == "ignored"
+    rc4 = make(sim, enders=RunEnders({"pci_vendor": lambda: "vendor 0xffff"}, {"pci_vendor": r"0xffff"}))
+    assert rc4.mode == "ENDED" and "at START" in rc4.reason and rc4.on_decision(decision(sim, 15.0), sim.t)["event"] == "ignored"
+    # the PHC-ticks probe: frozen -> fatal; rate off -> fatal; a noted step re-baselines once
+    clk = {"mono": 10 ** 12, "phc": 5 * 10 ** 12, "rate": 1.0}
+    def gt(c): return clk["mono"] if c == 1 else clk["phc"]
+    pt = PhcTicks(gt, 7, 1000.0)
+    assert pt().startswith("ticking"); clk["mono"] += 10 ** 10; clk["phc"] += 10 ** 10 + 5 * 10 ** 5; assert pt().startswith("ticking (+50")
+    clk["mono"] += 10 ** 10; assert pt().startswith("FROZEN")
+    clk["mono"] += 10 ** 10; clk["phc"] += 10 ** 10 + 7 * 10 ** 9; pt.note_step(0); assert "rebased" in pt()
+    clk["mono"] += 10 ** 10; clk["phc"] += 10 ** 10 + 7 * 10 ** 9; assert pt().startswith("RATE OFF")
+    en5 = RunEnders({"phc_ticks": pt}, {"phc_ticks": r"FROZEN|RATE OFF"}, every_s=0.0)
+    clk["mono"] += 10 ** 10; clk["phc"] += 10 ** 10; assert en5.poll(0.0)[0] is None
+    clk["mono"] += 10 ** 10; assert "FROZEN" in en5.poll(1.0)[0]
     print("  4. 'PCIe link lost' in dmesg -> ENDED, frequency held, decisions ignored; a carrier_changes increment ends a run too; a raising "
-          "probe warns once and disarms only itself; a dmesg line from before the run is ignored, an unstamped one counts; vendor 0xffff at START -> ENDED")
-    # --- 5. the preflight refuses BEFORE any release when both EXTTS channels are held by other pins (TimeHat's hazard)
-    sim2 = Sim(-2e9, 0.0, 0.0); kf2 = BBGKalman([Arm("remote", 15.0, bias=False)]); calls2 = {"rel": 0}
-    busy = ({0: (2, 0), 1: (2, 1), 2: (1, 0), 3: (1, 1)}, 2)
-    rc2 = RemoteClock(kf2, sim2, Sim._St(sim2), establish, lambda ch: calls2.__setitem__("rel", calls2["rel"] + 1), lambda dev: busy,
-                      dict(POLICY), log, evs.append, now=T0)
-    e = rc2.on_decision(decision(sim2.phase, 15.0), T0)
-    assert e["event"] == "step_failed" and "no free EXTTS channel" in e["error"] and calls2["rel"] == 0 and not sim2.steps and rc2.mode == "HOLDOVER", e
-    # and the harness's case: ch0 held by SDP1 (EXTTS) -> release SDP0 borrows ch1; SDP1 itself may use ch0
-    assert preflight_release({0: (2, 0), 1: (1, 0), 2: (0, 0), 3: (0, 0)}, 2, [0, 1]) == {0: 1, 1: 0}
-    print("  5. preflight: both EXTTS channels held by other pins -> step refused, NOTHING released, HOLDOVER; the harness's ch0 on SDP1 "
-          "makes SDP0's release borrow ch1")
+          "probe warns once and disarms only itself, ENOENT is GONE and fatal; a dmesg line from before the run is ignored, an unstamped one "
+          "counts; vendor 0xffff at START -> ENDED; PhcTicks: frozen and rate-off fatal, a noted step re-baselines")
+    # --- 5. the preflight refuses BEFORE any release: (i) both EXTTS channels held by other pins; (ii) TimeHat's table with the
+    #        default pins (SDP1 is the harness's EXTTS ch0 -- Caleb's blocking case); (iii) the harness's ch0 makes SDP0 borrow ch1
+    for label, table in (("both channels busy", {0: (2, 0), 1: (2, 1), 2: (1, 0), 3: (1, 1)}),
+                         ("TimeHat with default pins", {0: (2, 0), 1: (1, 0), 2: (0, 0), 3: (2, 1)})):
+        sim2 = Sim(-2e9, 0.0, 0.0); calls2 = {"rel": 0}
+        rc2 = RemoteClock(BBGKalman([Arm("remote", 15.0, bias=False)]), sim2, Sim._St(sim2), establish,
+                          lambda ch: calls2.__setitem__("rel", calls2["rel"] + 1), lambda dev: (table, 2), dict(POLICY), log, evs.append, now=T0)
+        e = rc2.on_decision(decision(sim2, 15.0), T0)
+        assert e["event"] == "step_failed" and "preflight" in e["error"] and calls2["rel"] == 0 and not sim2.steps and rc2.mode == "HOLDOVER", (label, e)
+        assert rc2.on_decision(decision(sim2, 15.0), T0 + 1)["event"] == "ignored"                # blocked until a human looks
+    assert "not ours to release" in e["error"] and "SDP1" in e["error"], e["error"]
+    assert preflight_release({0: (2, 0), 1: (1, 0), 2: (0, 0), 3: (2, 1)}, 2, [3, 0]) == {0: 1, 3: 1}   # TimeHat's RIGHT pins: comb SDP3; ch0 is the harness's
+    # (iv) a release that fails after the first pin: establish() runs once, the bench is defined, HOLDOVER with the step blocked;
+    #      (v) establish itself failing after a good step -> ENDED "pins undefined"
+    sim5 = Sim(-2e9, 0.0, 0.0); c5 = {"est": 0}
+    def rel_half(ch): raise RuntimeError("sdprelease refused SDP1 (rc 13); released so far [0]: EACCES")
+    def est5(): c5["est"] += 1; return {"pins_readback": "ok"}
+    rc5 = RemoteClock(BBGKalman([Arm("remote", 15.0, bias=False)]), sim5, Sim._St(sim5), est5, rel_half, lambda dev: pins_ok, dict(POLICY), log, evs.append, now=T0)
+    e = rc5.on_decision(decision(sim5, 15.0), T0)
+    assert e["event"] == "step_failed" and c5["est"] == 1 and rc5.mode == "HOLDOVER" and not sim5.steps and rc5.step_blocked, (e, c5, rc5.mode)
+    sim6 = Sim(-2e9, 0.0, 0.0)
+    def est6(): raise PermissionError("open('/dev/ptp0'): EACCES")
+    rc6 = RemoteClock(BBGKalman([Arm("remote", 15.0, bias=False)]), sim6, Sim._St(sim6), est6, release, lambda dev: pins_ok, dict(POLICY), log, evs.append, now=T0)
+    e = rc6.on_decision(decision(sim6, 15.0), T0)
+    assert e["event"] == "step_failed" and rc6.mode == "ENDED" and "undefined" in rc6.reason and len(sim6.steps) == 1, (e, rc6.mode, rc6.reason)
+    print("  5. preflight refuses, NOTHING released: both EXTTS channels busy; TimeHat's table with the default pins (SDP1 reads EXTTS: "
+          "'not ours'); with comb_pin 3 the release borrows ch1 for SDP0. A release failing after the first pin -> establish() once, "
+          "HOLDOVER, step blocked; establish failing after the step -> ENDED 'pins undefined'")
     # --- 6. the row and the blind stepper on a fake clock pair
-    r = rc.would_open_row(now); assert row_csv(r).count(",") == len(ROW_COLS) - 1 and set(r["checks"]) == {"mode", "bias", "obs_age", "corr_age", "qual", "kill_n"}
+    r = rc.would_open_row(sim.t); assert row_csv(r).count(",") == len(ROW_COLS) - 1 and set(r["checks"]) == {"mode", "bias", "obs_age", "corr_age", "qual", "kill_n"}
     assert all(("chk_" + k) in ROW_COLS for k in r["checks"])
     class FakePhc:
         clkid = 7

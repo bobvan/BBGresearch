@@ -108,6 +108,10 @@ class MarkTail:
 def to_obs(m):
     """A MARK line -> the observation bbgld_coldstart.decide takes.  sd includes the producer's systematic sds (the band-delay
     bound, pre-injection, chain), as the consumer's rule requires."""
+    if m.get("slewed"):
+        # the producing arm says bbgld slewed or STEPPED the PHC while this capture was open (bbgld's capture message carries
+        # `slewed`; the arms are asked to copy it into the mark): its PHC times straddle the move, so it is not an observation
+        return None
     sysd = m.get("systematic_sd_ns") or {}
     sd = math.sqrt(float(m["sd_ns"]) ** 2 + sum(float(v) ** 2 for v in sysd.values()))
     return {"sigclock": m.get("sigclock"), "freq_hz": m.get("freq_hz"), "mark_ns": int(m["mark_gps_ns"]),
@@ -154,7 +158,7 @@ def send(sock, obj):
 def run_once(tails, corrs, owners, policy, group_s, sock, logf, now=None):
     """Read every new mark, decide per set, send and log.  -> the messages sent (for the selftest)."""
     new = []
-    for t in tails: new.extend(to_obs(m) for m in t.read_new())
+    for t in tails: new.extend(o for o in (to_obs(m) for m in t.read_new()) if o is not None)
     out = []
     for s in group_sets(new, group_s):
         msg, d = decide_set(s, corrs, owners, policy)

@@ -3076,23 +3076,51 @@ class _NullStepper:
     def step(self, ns): log(f"remote (observe-only): would STEP {ns/1e6:+.3f} ms"); return {"asked_ns": int(ns), "realised_ns": 0, "sign": 0}
 
 
-def remote_setup(ex, steering, phc_dev, log_dir, fake=False):
-    """Build the RemoteClock for policy gnss == "none" and hand it to the executive.  Returns it."""
+def _remote_on_step(t0, ns):
+    """RemoteClock stepped the PHC: register it where bbgld's captures see it, exactly as do_step does, so every capture
+    forwarded across the step carries slewed=True (pn511 honours it; the HD and ATSC3 arms are asked to) and the arms'
+    cmd_disp_ns bookkeeping stays right (Caleb's 1c)."""
+    STEPS.append((t0, float(ns), (STEPS[-1][2] if STEPS else 0.0) + float(ns))); del STEPS[:-1000]
+    STEP.update(until=time.time() + 1.0, last={"t": t0, "ns": float(ns), "established": True, "error": None, "step_verified": True, "remote": True},
+                count=STEP["count"] + 1)
+    bump_regime("step")
+    with LOCK:
+        record_anchor(time.time(), _cmd_rate(time.time()))
+        STATE["step"] = dict(STEP["last"], watermark_reprove=True)
+
+
+def remote_setup(ex, steering, phc_dev, log_dir, fake=False, phc_now_ns=None):
+    """Build the RemoteClock for policy gnss == "none" and hand it to the executive.  Returns it.  The PHC is resolved by
+    CLOCK NAME when policy remote_pins.dev is one (a /dev/ptpN number is a position that a PCI remove+rescan can change,
+    Caleb's 1d); a path is accepted but its name is read back and the Pi's own gem-ptp-timer refused."""
     import bbgld_remote as RM
     pol = ex.policy; pins = dict(RM.POLICY["remote_pins"], **(pol.get("remote_pins") or {})); pins.setdefault("dev", phc_dev)
+    if not fake:
+        try:
+            from airspy_stream import resolve_ptp
+            path, name = resolve_ptp(pins["dev"]); log(f"remote: PHC {pins['dev']!r} resolved to {path} (clock_name {name})"); pins["dev"] = path
+        except Exception as e:
+            log(f"remote: PHC {pins['dev']!r} NOT resolved ({type(e).__name__}: {e}); using it as given")
     steer_ok = steering is not None and "REMOTE" in pol.get("steer_in", [])
     if steer_ok:
         phc, stepper = steering.phc, RM.BlindStepper(steering.phc)
     else:
         phc, stepper = _NullPhc(getattr(steering, "phc", None) or PHC_RO[0]), _NullStepper()
         log("remote: observe-only (no --steer, or 'REMOTE' not in steer_in): decisions logged, the PHC never written")
+    real_phc = getattr(steering, "phc", None) or PHC_RO[0]
+    if phc_now_ns is None and real_phc is not None and not fake:
+        clkid = real_phc.clkid; gt = RM.BlindStepper._libc_gettime
+        phc_now_ns = lambda: gt(clkid)                                        # the PHC's own time: ages in PHC time, never REALTIME
     release = (lambda chans: RM.release_pins(pins["dev"], chans, TOOLS)) if (steer_ok and not fake) else (lambda chans: log(f"remote: would release {chans}") or [])
     establish = ESTABLISH[0] if (steer_ok and not fake) else (lambda: {"pins_readback": "not touched (observe-only)"})
     pins_reader = RM.read_pins_sysfs if not fake else (lambda dev: ({0: (2, 0), 1: (2, 1), 2: (0, 0), 3: (0, 0)}, 2))
     enders = None
     if not fake:
         cfg = dict(RM.POLICY["remote_enders"], **(pol.get("remote_enders") or {}))
-        probes, fatal = RM.host_probes(cfg, pins["dev"], run_start=time.time())
+        probes, fatal = RM.host_probes(cfg, pins["dev"], run_start=time.time(),
+                                       phc_gettime=(RM.BlindStepper._libc_gettime if real_phc is not None else None),
+                                       phc_clkid=(real_phc.clkid if real_phc is not None else None),
+                                       tick_tol_ppm=float(pol.get("remote_tick_check_ppm", RM.POLICY["remote_tick_check_ppm"])))
         enders = RM.RunEnders(probes, fatal, every_s=float(cfg.get("every_s", 10.0)), warn=log)
     if log_dir:
         try:
@@ -3104,11 +3132,13 @@ def remote_setup(ex, steering, phc_dev, log_dir, fake=False):
         except Exception as e:
             log(f"remote logs NOT opened ({e})")
     pol2 = dict(pol); pol2["remote_pins"] = pins
-    rc = RM.RemoteClock(KF[0], phc, stepper, establish, release, pins_reader, pol2, log, _remote_event, enders=enders)
+    rc = RM.RemoteClock(KF[0], phc, stepper, establish, release, pins_reader, pol2, log, _remote_event, enders=enders,
+                        phc_now_ns=phc_now_ns, on_step=(_remote_on_step if steer_ok else None))
     REMOTE[0] = rc; ex.remote = rc
     ARMINFO["remote"] = {"kind": "REMOTE (defines phase: bbgad@remote decisions)", "auth": "bbgnd", "observer": "remote", "stale_s": pol.get("remote_stale_s", 900.0), "sigma_ns": 15.0}
     LAST["remote"] = None; INNOV["remote"] = None
-    log(f"remote executive armed: steering {'ON' if steer_ok else 'OFF'}, pins {pins}, run-enders {'ON' if enders else 'off (fake)'}")
+    log(f"remote executive armed: steering {'ON' if steer_ok else 'OFF'}, pins {pins}, run-enders {'ON' if enders else 'off (fake)'}, "
+        f"PHC-time ages {'ON' if phc_now_ns else 'off'}")
     return rc
 
 
@@ -5536,7 +5566,7 @@ def _selftest_remote():
     enters REMOTE, writes the gate row and the event log; a refused decision is logged and steers nothing; a run-ender ENDS it."""
     import tempfile, bbgld_remote as RM
     from bbgkf import BBGKalman as _K, Arm as _A
-    saved = (KF[0], REMOTE[0], dict(STATE["loop"]), dict(REMOTE_LOG))
+    saved = (KF[0], REMOTE[0], dict(STATE["loop"]), dict(REMOTE_LOG)); n_steps0 = len(STEPS); step0 = dict(STEP); regime0 = dict(REGIME)
     with tempfile.TemporaryDirectory() as td:
         pp = os.path.join(td, "policy.json"); json.dump({"gnss": "none", "steer_in": ["REMOTE"], "remote_qual_n": 2}, open(pp, "w"))
         try:
@@ -5555,9 +5585,12 @@ def _selftest_remote():
             now = time.time(); ex.step(now, None, None, []); assert ex.mode == "STARTING"
             remote_ingest({"ok": False, "why": "no decoded label", "phase_ns": None}, "remote")
             assert rc.n_refused == 1 and not steps
+            n_steps0 = len(STEPS); rc.on_step = _remote_on_step
             remote_ingest({"ok": True, "phase_ns": -7_312_456_789.0, "sd_ns": 14.0, "n_owners": 2, "label": "HD-A", "corr_age_s_max": 60.0,
                            "corr_sd_ns_max": 12.0}, "remote")
             assert len(steps) == 1 and abs(steps[0] - 7_312_456_789) < 2 and rc.mode == "REMOTE"
+            assert len(STEPS) == n_steps0 + 1 and abs(STEPS[-1][1] - 7_312_456_789) < 2 and STATE["step"]["remote"] and STATE["step"]["watermark_reprove"]
+            assert slewed_between(now - 1, now + 1)                              # a capture forwarded across the step reads slewed
             ex.step(now + 1, None, None, []); assert ex.mode == "REMOTE" and ex.may_steer() and STATE["mode"]["name"] in ("REMOTE", "STARTING")
             tick_once(LAST, now=now + 1, ex=ex, steering=None, dt=1.0)
             assert STATE["loop"]["state"] == "remote" and STATE["remote"]["mode"] == "REMOTE" and STATE["remote"]["class"] == "remote GNSS"
@@ -5577,7 +5610,8 @@ def _selftest_remote():
             for f in (REMOTE_LOG["events"], REMOTE_LOG["rows"]):
                 try: f.close()
                 except Exception: pass
-            KF[0], REMOTE[0] = saved[0], saved[1]; REMOTE_LOG.update(saved[3])
+            KF[0], REMOTE[0] = saved[0], saved[1]; REMOTE_LOG.update(saved[3]); del STEPS[n_steps0:]
+            STEP.clear(); STEP.update(step0); REGIME.clear(); REGIME.update(regime0)      # the hook set STEP["until"]: later cases' edges would be void
             with LOCK: STATE["loop"].clear(); STATE["loop"].update(saved[2]); STATE.pop("remote", None)
             ARMINFO.pop("remote", None); LAST.pop("remote", None); INNOV.pop("remote", None)
 
