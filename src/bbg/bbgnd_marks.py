@@ -63,7 +63,9 @@ K_RATE = 5.0                 # frame rate further than this many sd from zero ->
 PAIR_S = 600.0               # a producer's offset sample needs a reference confirmation within this
 OFFSET_N = 6                 # offset samples kept (median)
 SLOPE_MIN_N, SLOPE_MIN_S = 3, 600.0
-FLAG_REF_RELATIVE, FLAG_STEP_PENDING, FLAG_UNLOCKED = 2, 4, 8     # rtcm1313's values
+FLAG_REF_RELATIVE, FLAG_STEP_PENDING, FLAG_UNLOCKED, FLAG_LABEL_FREE = 2, 4, 8, 16     # rtcm1313's values
+MARK_ONLY_OK = {4}           # observables whose label-free marks bbgnd accepts: ATSC 3.0 bootstrap (B mod P on a known
+                             # grid).  HD (3) is NOT here: a label-free HD mark stays local to its bbgld (agreed 12-18)
 
 
 def _fold(d, P):
@@ -119,7 +121,7 @@ class Track:
     def __init__(self, producer):
         self.producer = producer; self.seg = []; self.cand = []; self.last_confirm = None
         self.steps = 0; self.last_step_t = None; self.last_step_kind = None; self.outliers = 0
-        self.unlocked = False; self.unlocked_why = None; self.locked_run = 0
+        self.unlocked = False; self.unlocked_why = None; self.locked_run = 0; self.label_free = False
         self.prov = None; self.prov_changes = 0; self.sys_sd = None; self.sys_sd_parts = None
 
     @property
@@ -135,6 +137,7 @@ class SigClockMarks:
     def __init__(self, sigclock, observable, freq_hz, period_ns, grid_phase_ns, ref, chains_ok):
         self.sigclock, self.observable, self.freq_hz = sigclock, observable, freq_hz
         self.period = Fraction(period_ns); self.grid_phase_ns = float(grid_phase_ns)
+        self.grid_phase = Fraction(grid_phase_ns)           # exact where the config gave an exact value
         self.ref = ref; self.chains_ok = set(chains_ok)
         self.tracks = {}; self.offset_samples = {}          # producer -> [Fraction], B_producer - B_ref
         self.k_scatter = K_STEP                             # 0 restores the fixed-floor rule (the selftest's control)
@@ -158,25 +161,41 @@ class SigClockMarks:
         sysd = o.get("systematic_sd_ns")
         if not isinstance(sysd, dict) or not sysd:
             return dict(ev, event="refused", why="no systematic sd stated (band delay, pre-injection, chain)")
-        if o.get("label_gps_ns") is None:
-            return dict(ev, event="refused", why="no label (a mark-only observation is no use to bbgnd)")
+        label_free = o.get("label_gps_ns") is None
+        if label_free and self.observable not in MARK_ONLY_OK:
+            return dict(ev, event="refused", why="no label (a label-free mark is accepted only on a known grid: observable 4)")
         tr = self.tracks.setdefault(o["producer"], Track(o["producer"]))
         self._lock_state(tr, o)
         t, sd = o["t_gps_ns"], float(o["sd_ns"])
-        B = Fraction(o["mark_gps_ns"]) - Fraction(o["label_gps_ns"])
+        m = Fraction(o["mark_gps_ns"])
+        if label_free:
+            # the provisional label is the grid point nearest the mark, so B is B mod P in (-P/2, P/2]: the quantity the
+            # label check uses (sigmark.grid_label_ns).  A whole-period change is invisible here BY CONSTRUCTION (that is
+            # the mark-only immunity); an edge step under P/2 is seen as on a labelled track.
+            n = round((m - self.grid_phase) / self.period)
+            B = m - (self.grid_phase + n * self.period)
+        else:
+            B = m - Fraction(o["label_gps_ns"])
         key = tuple(o.get(k) for k in PROV_KEYS)
-        ev.update(B_ns=float(B), sd_ns=sd, unlocked=tr.unlocked, unlocked_why=tr.unlocked_why)
+        ev.update(B_ns=float(B), sd_ns=sd, unlocked=tr.unlocked, unlocked_why=tr.unlocked_why, label_free=label_free)
         if tr.seg and key != tr.prov:
             old = dict(zip(PROV_KEYS, tr.prov)); new = dict(zip(PROV_KEYS, key))
-            tr.seg = [(t, B, sd)]; tr.cand = []; tr.last_confirm = t; tr.prov = key; tr.prov_changes += 1
+            tr.seg = [(t, B, sd)]; tr.cand = []; tr.last_confirm = t; tr.prov = key; tr.prov_changes += 1; tr.label_free = label_free
             tr.sys_sd = math.sqrt(sum(float(x) ** 2 for x in sysd.values())); tr.sys_sd_parts = dict(sysd)
             self._reset_offsets(tr.producer)
             return dict(ev, event="provenance_change", changed={k: (old[k], new[k]) for k in PROV_KEYS if old[k] != new[k]})
         if not tr.seg:
-            tr.seg = [(t, B, sd)]; tr.last_confirm = t; tr.prov = key
+            tr.seg = [(t, B, sd)]; tr.last_confirm = t; tr.prov = key; tr.label_free = label_free
             tr.sys_sd = math.sqrt(sum(float(x) ** 2 for x in sysd.values())); tr.sys_sd_parts = dict(sysd)
             return dict(ev, event="first")
         pred, sdp, _, _ = _predict(tr.seg, t)
+        if label_free or tr.label_free:
+            # a label-free segment lives on the circle mod P: unwrap each B to the cell nearest the PREDICTION so a B
+            # near +-P/2 does not split the track, and so a labelled observation joining a label-free track (or the
+            # reverse) differs from it by at most half a period.  The integer this chooses feeds nothing but continuity:
+            # the step test below still runs on the folded residual, and a mark-only track cannot see a label step at all.
+            tr.label_free = True
+            B = pred + _fold(B - pred, self.period)
         d = B - pred
         scat = _scatter(tr.seg)
         thr = max(K_STEP * math.hypot(sd, sdp), FLOOR_NS.get(self.observable, 0.0), self.k_scatter * scat)
@@ -272,6 +291,8 @@ class SigClockMarks:
         theta = B - off
         sd_theta = math.sqrt(sdB ** 2 + off_sd ** 2 + chosen.sys_sd ** 2)
         flags = FLAG_REF_RELATIVE
+        if chosen.label_free:
+            theta = _fold(theta, self.period); flags |= FLAG_LABEL_FREE     # B mod P: a label CHECK, never a label
         if any(tr.pending for tr in usable.values()): flags |= FLAG_STEP_PENDING
         if any(tr.unlocked for tr in usable.values()): flags |= FLAG_UNLOCKED
         last = [tr.last_step_t for tr in self.tracks.values() if tr.last_step_t]
@@ -454,11 +475,12 @@ def _selftest():
     st2.observe(hd_obs("MadHat", 6, B_hd + 19_000)); e = st2.observe(hd_obs("MadHat", 7, B_hd + 19_000))
     assert e["event"] == "step_confirmed" and e["kind"] == "edge" and abs(e["step_ns"] - 19_000) < 2000, e
     # --- RF12's +38.0 ms emission step: an EDGE step on the bootstrap grid
-    def b_obs(k, B_true, sd=15.0):
+    def b_obs(k, B_true, sd=15.0, **kw):
         t = T0 + k * MIN5; n = int((t - G12) / P12); lab = G12 + n * P12
-        return {"producer": "MadHat", "t_gps_ns": t, "mark_gps_ns": int(lab + Fraction(B_true) + Fraction(rnd.gauss(0, sd))),
-                "label_gps_ns": lab, "sd_ns": sd, **prov("x310"), "lock_frac": None, "frame_rate_ppb": 0.1,
-                "frame_rate_sd_ppb": 0.2, "wm_rate_sd_ppb": 0.1}
+        o = {"producer": "MadHat", "t_gps_ns": t, "mark_gps_ns": int(lab + Fraction(B_true) + Fraction(rnd.gauss(0, sd))),
+             "label_gps_ns": lab, "sd_ns": sd, **prov("x310"), "lock_frac": None, "frame_rate_ppb": 0.1,
+             "frame_rate_sd_ppb": 0.2, "wm_rate_sd_ppb": 0.1}
+        o.update(kw); return o
     rf = SigClockMarks("ATSC3-RF12-BOOT", 4, 207_000_000, P12, float(G12), "MadHat", {"x310"})
     B12 = 15.438e9 + 1234.0
     for k in range(6): assert rf.observe(b_obs(k, B12))["event"] in ("first", "confirm")
@@ -466,6 +488,37 @@ def _selftest():
     assert e["event"] == "step_confirmed" and e["kind"] == "edge" and abs(e["fold_ns"] - 38.0e6) < 100, e
     # a 60 ns change on RF12 is under the floor: confirmed, not a step
     assert rf.observe(b_obs(8, B12 + 38.0e6 + 40))["event"] == "confirm"
+    # --- LABEL-FREE RF12 marks (bbgad_atsc3's bootstrap arm sends label None): accepted on observable 4 as B mod P,
+    #     published with FLAG_LABEL_FREE and theta folded to (-P/2, P/2]; an edge step is seen, a whole-period
+    #     (label) step is invisible by construction; a B sitting at +P/2 does not split the track (unwrap to prediction)
+    rm = SigClockMarks("ATSC3-RF12-BOOT", 4, 207_000_000, P12, G12, "MadHat", {"x310"})
+    for k in range(6):
+        e = rm.observe(b_obs(k, B12, label_gps_ns=None)); assert e["event"] in ("first", "confirm") and e["label_free"], e
+    pm = rm.publish(T0 + 5 * MIN5 + 10 ** 9)
+    assert pm["flags"] & FLAG_LABEL_FREE and abs(pm["theta_ns"] - float(_fold(Fraction(B12), P12))) < 100, pm
+    assert abs(pm["theta_ns"]) <= float(P12) / 2, pm
+    rm.observe(b_obs(6, B12 + 38.0e6, label_gps_ns=None)); e = rm.observe(b_obs(7, B12 + 38.0e6, label_gps_ns=None))
+    assert e["event"] == "step_confirmed" and e["kind"] == "edge" and abs(e["fold_ns"] - 38.0e6) < 100, e
+    e = rm.observe(b_obs(8, B12 + 38.0e6 + float(3 * P12), label_gps_ns=None))       # three whole periods: unseen
+    assert e["event"] == "confirm", e
+    p_after = rm.publish(T0 + 8 * MIN5 + 10 ** 9)
+    assert abs(p_after["theta_ns"] - float(_fold(Fraction(B12) + Fraction(38_000_000), P12))) < 100, p_after
+    # a labelled observation joining the label-free track agrees mod P: confirmed, not a step
+    assert rm.observe(b_obs(9, B12 + 38.0e6))["event"] == "confirm"
+    # the wrap case: true B at +P/2 - 1 us, noise straddles the fold; nothing splits
+    rw = SigClockMarks("ATSC3-RF12-BOOT", 4, 207_000_000, P12, G12, "MadHat", {"x310"})
+    Bw = float(P12) / 2 - 1000.0
+    for k in range(8):
+        e = rw.observe(b_obs(k, Bw, sd=2000.0, label_gps_ns=None)); assert e["event"] in ("first", "confirm"), (k, e)
+    pw = rw.publish(T0 + 7 * MIN5 + 10 ** 9)
+    assert abs(abs(pw["theta_ns"]) - float(P12) / 2) < 10_000 and pw["flags"] & FLAG_LABEL_FREE, pw
+    # label-free HD is still refused: HD mark-only stays local to bbgld
+    e = st.observe(hd_obs("MadHat", 16, Bs, label_gps_ns=None)); assert e["event"] == "refused" and "observable 4" in e["why"], e
+    # the wire carries the flag
+    w = R.sigcorr2_encode(pm["sig_id"], pm["freq_hz"], pm["observable"], pm["epoch_gps_ns"], pm["theta_ns"], pm["omega_ns_s"],
+                          pm["sd_theta_ns"], 0.0, 0.0, pm["n_clocks"], pm["flags"], pm["ref"], pm["period_ns"],
+                          pm["grid_phase_ns"], pm["steps"], pm["last_step_gps_ns"], pm["now_gps_ns"])
+    dw = R.sigcorr2_decode(R.parse_frames(w)[0][0]); assert dw["label_free"] and dw["flags"] & R.FLAG_LABEL_FREE, dw
     # --- a STEADY but noisier locked station whose producer UNDERSTATES its sd (reports 50 ns; the epochs scatter
     #     +-840 ns, Survey's 0.84 us station): deterministic, so the test does not ride on a tail.  A +3.2 us epoch is
     #     3.8 x the scatter.  Under the fixed rule the limit is ~2.8 us (5 x the reported sd and the line's chi2-inflated

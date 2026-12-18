@@ -167,6 +167,8 @@ SIGCORR2_FMT = ">B16sIBqddfffBB8sQIdHqq"
 OBS_HD_FRAME, OBS_ATSC3_BOOT = 3, 4
 OBSERVABLES.update({OBS_HD_FRAME: "HD frame", OBS_ATSC3_BOOT: "ATSC3 bootstrap"})
 FLAG_STEP_PENDING, FLAG_UNLOCKED = 4, 8       # a step seen and not re-confirmed: DO NOT USE; HD lock bit 0: no mark-only use
+FLAG_LABEL_FREE = 16                           # theta is B mod period, from label-free marks (RF12's bootstrap grid): it
+                                               # checks a label against the grid and can NEVER supply a whole-frame label
 THETA_MAX_NS = 2.0 ** 53                       # beyond ~104 days a double no longer resolves 1 ns: refuse, never round
 
 
@@ -199,7 +201,8 @@ def sigcorr2_decode(p):
             "freq_hz": fhz, "observable": OBSERVABLES.get(obs, str(obs)), "observable_code": obs, "epoch_gps_ns": ep,
             "theta_ns": th, "omega_ns_s": om, "sd_theta_ns": sdt, "sd_omega_ns_s": sdo, "cov": cv, "n_clocks": n,
             "geometry_removed": bool(fl & FLAG_GEOMETRY_REMOVED), "ref_relative": bool(fl & FLAG_REF_RELATIVE),
-            "step_pending": bool(fl & FLAG_STEP_PENDING), "unlocked": bool(fl & FLAG_UNLOCKED), "ref": ref.rstrip(b"\0").decode(),
+            "step_pending": bool(fl & FLAG_STEP_PENDING), "unlocked": bool(fl & FLAG_UNLOCKED),
+            "label_free": bool(fl & FLAG_LABEL_FREE), "flags": fl, "ref": ref.rstrip(b"\0").decode(),
             "period_ns": Fraction(pn, pd), "grid_phase_ns": gph, "steps": st, "last_step_gps_ns": lst or None,
             "bbgnd_now_gps_ns": now, "age_s": (now - ep) / 1e9}
 
