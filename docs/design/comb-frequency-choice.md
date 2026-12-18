@@ -22,21 +22,28 @@ ambiguity instead of 10 µs.
 
 Derived, assuming the i226's PEROUT edges step on the **3.2 ns** SYSTIM tick that the igc driver's arithmetic favours
 (`docs/measurements/2026-12-08-timehat-i226-comb-edges-on-a-3p2-or-6p4ns-grid.md`; a 6.4 ns edge grid is not excluded).
+**Update 2026-12-18 (Hardy, from Caleb's measurement): the 3.2 ns tick is now MEASURED** on TimeHat's i226 at one tune
+(207 MHz, adj 0, the Airspy Mini, one capture; archive `~/bbg-archive/timehat-band-delay-calretune6-20261218/`). The
+32 kHz comb's half-period is 4,882.8125 ticks, a 16-phase truncation sawtooth with f_m = 12 kHz at adj 0; at 207 MHz the
+−12 kHz sideband is the strongest family, the carrier 5.6 dB below it and −24 kHz 11.8 dB below, matching a simulated
+3.2 ns truncation to 0.2 dB; the 6.4 ns hypothesis's strongest family (+26 kHz) is absent, about 25 dB down. One tune,
+one capture: the 6.4 ns grid is excluded there, not everywhere.
 Walking the constraint chain below on that tick:
 
 | # | constraint | on the i226 |
 |---|---|---|
 | 1 | realisable (integer-ns half-period, a whole number of cycles per second) | **unchanged**: the driver writes FREQOUT in whole ns; 64 and 12.8 kHz stay silently wrong |
-| 2 | null-safe | **moves.** A null (tick-clean half-period at `adj` = 0) needs 3.2 ns to divide the half-period, i.e. 16 to divide `per_ns`: c ≤ 5. So c ∈ {6, 7, 8} is null-safe (one family more than the i210's {7, 8}). But nulls sit CLOSER in `adj`: for 32 kHz, ±38.4 ppm (the i210's ±64), because 15,625 ns is 4,882.8125 ticks, not 1,953.125 |
+| 2 | null-safe | **moves.** A null (tick-clean half-period at `adj` = 0) needs 3.2 ns to divide the half-period, i.e. 16 to divide `per_ns`: c ≤ 5. So c ∈ {6, 7, 8} is null-safe (one family more than the i210's {7, 8}). But the nearest null sits CLOSER in `adj`: for 32 kHz at **−38.4 ppm** (and **+166.4 ppm** on the other side), against the i210's **+64** (and −448), because 15,625 ns is 4,882.8125 ticks, not 1,953.125. ⚠ *Corrected 2026-12-18 (Hardy): this cell said "±38.4 ppm (the i210's ±64)"; the nulls are NOT symmetric. A null is where 4,882.8125/(1 + adj) is a whole number of ticks: 4,883 at adj = −38.4 ppm, 4,882 at +166.4 ppm (sign: positive adj speeds the PHC, as CLAUDE.md pins it).* |
 | 3 | c = 8 dominates c = 7 (carriers lost) | **unchanged**: a property of the frequency, not the card. The new c = 6 members (8, 40, 200 kHz) lose more carriers still |
-| 4 | crystal position against the nearest null | re-check per card: TimeHat's i226 ran +24 ppb under discipline (12-08), far from ±38.4 ppm |
+| 4 | crystal position against the nearest null | re-check per card: TimeHat's i226 ran +24 ppb under discipline (12-08), far from −38.4 ppm |
 | 5 | the RTL-SDR fringe hop that killed 160 kHz | **unchanged**: a property of the receiver |
 
 **So 32 kHz stays the standard comb on an i226.** What the finer tick changes is the comb's QUALITY at a given frequency
 (about 8 dB less sideband power; the true line dominates its sidebands up to roughly 100 MHz instead of 40 MHz), not the
 choice of frequency. At a null the static edge offset is bounded by one tick, 3.2 ns rather than 8, so the closer nulls are
-also a smaller hazard. If the edge grid turns out to be 6.4 ns, the nearest 32 kHz null moves to about ±166 ppm and the
-conclusion is the same.
+also a smaller hazard. ~~If the edge grid turns out to be 6.4 ns, the nearest 32 kHz null moves to about ±166 ppm and the
+conclusion is the same.~~ *(2026-12-18: 6.4 ns is excluded at the one tune measured; for the record its nulls would be at
++166.4 and −243 ppm.)*
 
 ## The collision rule and the achievable set
 A collision happens exactly when the target is an integer multiple of the comb frequency; even
