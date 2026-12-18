@@ -325,6 +325,7 @@ def process_capture(cap, producer, marks_log, send, workdir, allow_fold=True):
 
 def run(sock_path, producer, marks_log, item_prefix="hd"):
     workdir = tempfile.mkdtemp(prefix="hdradio_", dir="/dev/shm")
+    import collections; seen = collections.deque(maxlen=64)      # iq paths already processed (a sequence is ~5 events)
     while True:
         try:
             c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); c.connect(sock_path); f = c.makefile("r")
@@ -336,6 +337,10 @@ def run(sock_path, producer, marks_log, item_prefix="hd"):
                 m = json.loads(line); cap = m.get("capture")
                 if not cap or not cap.get("ok") or not str(cap.get("item", "")).startswith(item_prefix) or not cap.get("iq") or not cap.get("meta"):
                     continue
+                # bbgld emits one capture event PER SEGMENT of a sequence, all naming the same iq: process each capture ONCE
+                # (TimeHat 12-18: five events per sequence, so each arm solved the same 790 MB five times and the raw had expired)
+                if cap["iq"] in seen: continue
+                seen.append(cap["iq"])
                 try:
                     process_capture(cap, producer, marks_log, send, workdir)
                 except FileNotFoundError:
@@ -343,7 +348,7 @@ def run(sock_path, producer, marks_log, item_prefix="hd"):
                 except Exception as e:
                     print(f"fault on {cap.get('iq')}: {type(e).__name__}: {e}", flush=True)
             # a clean EOF (bbgld closed the socket: a restart, or it refused our hello) must back off like a fault does,
-            # or this loop reconnects at once and spins: 29,755 reconnects in six minutes on TimeHat, 12-19 (the lead)
+            # or this loop reconnects at once and spins: 29,755 reconnects in six minutes on TimeHat, 12-18 (the lead)
             print(f"bbgld closed the connection; retry in 5 s", flush=True); time.sleep(5)
         except Exception as e:
             print(f"bbgld connection fault: {type(e).__name__}: {e}; retry in 5 s", flush=True); time.sleep(5)
