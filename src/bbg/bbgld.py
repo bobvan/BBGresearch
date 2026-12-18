@@ -115,7 +115,7 @@ def _finite(o):
     return o
 
 
-def state_json(obj=None):
+def state_json(obj=None, **kw):
     """STATE (or obj) as STRICT JSON.  Python writes inf/nan as the bare words Infinity/NaN, which are not JSON: a
     browser's JSON.parse refuses the WHOLE message for one of them, and the dashboard then renders nothing.  Found
     2026-12-18 on MadHat and NewHat, both blank since bbgld's last start: a latency quantile past the top bin reads inf
@@ -124,9 +124,9 @@ def state_json(obj=None):
     past the top bin).  Fast path unchanged when everything is finite.  Call under LOCK when obj is STATE."""
     o = STATE if obj is None else obj
     try:
-        return json.dumps(o, allow_nan=False)
+        return json.dumps(o, allow_nan=False, **kw)
     except ValueError:
-        return json.dumps(_finite(o), allow_nan=False)
+        return json.dumps(_finite(o), allow_nan=False, **kw)
 
 
 def publish():
@@ -3361,7 +3361,7 @@ def latency_minute(now):
         with LOCK:
             row["mode"] = STATE.get("mode", {}).get("name"); row["edges_per_s"] = STATE["loop"].get("edges_per_s")
             row["loop_state"] = STATE["loop"].get("state")
-        line = json.dumps(row, separators=(",", ":")) + "\n"
+        line = state_json(row, separators=(",", ":")) + "\n"     # strict JSON: the same quantiles reach jq (Hardy)
         def _w():
             try:
                 with open(path, "a") as fh: fh.write(line)
@@ -5394,6 +5394,8 @@ def _selftest_state_json():
     assert snap["p99_le"] == math.inf and math.isnan(st["nan"])          # the caller's object is untouched
     fin = {"a": 1.25, "b": [1, 2.5, None, "x"], "c": {"d": 3}}
     assert state_json(fin) == json.dumps(fin)                            # fast path: byte-identical
+    assert state_json(fin, separators=(",", ":")) == json.dumps(fin, separators=(",", ":"))   # the minute log's form
+    assert strict(state_json(st, separators=(",", ":")))["nan"] is None
     assert "page error" in PAGE and "es.onmessage=e=>{try{render" in PAGE  # a render fault is shown, not a blank page
     print("selftest state_json OK -- a latency quantile past the top bin (inf) reproduces the blank page's non-JSON "
           "'Infinity'; the wire now carries null for every non-finite number and is unchanged when finite")
