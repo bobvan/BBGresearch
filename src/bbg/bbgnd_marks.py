@@ -153,6 +153,8 @@ class SigClockMarks:
             return dict(ev, event="refused", why="no wms_id or capture_id (provenance cannot be traced)")
         if o.get("chain") not in self.chains_ok:
             return dict(ev, event="refused", why=f"chain {o.get('chain')!r} not validated for mixing")
+        if not o.get("site_const_version"):                # the wire carries None as 0, so 0 means NOT STATED (Caleb)
+            return dict(ev, event="refused", why="no site_const_version stated (0 or missing)")
         sysd = o.get("systematic_sd_ns")
         if not isinstance(sysd, dict) or not sysd:
             return dict(ev, event="refused", why="no systematic sd stated (band delay, pre-injection, chain)")
@@ -493,7 +495,8 @@ def _selftest():
     for kw, why in ((dict(wms_verdict="FAIL:drop"), "verdict 'FAIL:drop'"), (dict(wms_verdict=_DROP), "no watermark verdict"),
                     (dict(wms_verdict=None), "no watermark verdict"), (dict(wms_id=None), "wms_id"),
                     (dict(capture_id=_DROP), "capture_id"), (dict(systematic_sd_ns=_DROP), "systematic sd"),
-                    (dict(chain="hackrf"), "chain"), (dict(label_gps_ns=None), "no label")):
+                    (dict(chain="hackrf"), "chain"), (dict(label_gps_ns=None), "no label"),
+                    (dict(site_const_version=0), "site_const_version"), (dict(site_const_version=_DROP), "site_const_version")):
         e = st.observe(hd_obs("MadHat", 16, Bs, **kw)); assert e["event"] == "refused" and why in e["why"], (kw, e)
     # --- UNLOCKED: lock bit, a rate far from zero against its sd, and a rate with no sd each SET it ...
     for kw in (dict(lock_frac=0.0), dict(lock_frac=None), dict(lock_frac=_DROP), dict(frame_rate_ppb=50.0),

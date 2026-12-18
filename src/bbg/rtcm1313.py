@@ -218,6 +218,7 @@ def sigcorr2_decode(p):
 #     (Survey, 2026-12-18): a decoder change is a new segment, never a step on every station at once.
 #   * sd_ns is the mark's RANDOM sd (edge scatter, or from the fold's N via the gain law); systematic terms go separately.
 #   * lock_frac is the HD lock bit's fraction over the capture; an HD observation without it is UNLOCKED at bbgnd.
+#   * site_const_version: None and 0 are one value on the wire, so versions start at 1 and bbgnd refuses 0 as unstated.
 MARK_FMT = ">16s16sBIqqqIIfB24s24s8s12s12s12s12s16sHfffffff"
 VERDICTS = {0: None, 1: "PASS", 2: "FAIL:drop", 3: "FAIL:carry", 4: "FAIL:comb", 5: "FAIL:pps", 255: "FAIL:other"}
 _VERDICT_CODE = {v: k for k, v in VERDICTS.items()}
