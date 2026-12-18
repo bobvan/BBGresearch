@@ -26,7 +26,7 @@ Outputs: (a) to bbgld's socket, the observation for the local chain (mark_phc ex
     bbgad_hdradio.py --sock /run/bbgld/bbgad.sock --producer <host> --marks-log /var/lib/bbgld/hdradio-marks.jsonl
     bbgad_hdradio.py --selftest [--raw FILE --fs HZ --fc HZ]     # end to end through a FAKE capture (an FM-band sc16 raw)
 """
-import argparse, hashlib, json, os, re, socket, subprocess, sys, tempfile, time
+import argparse, hashlib, json, math, os, re, socket, subprocess, sys, tempfile, time
 from fractions import Fraction as Fr
 import numpy as np
 import wms as _wms                                                      # for the version tag on the wire
@@ -312,6 +312,20 @@ def hd_stations(x, fs, fc, min_db=1.0):
 
 
 # ------------------------------------------------------------------------------------------------------ the mark
+# A FOLD-path mark's position carries the fold's own alignment (the tau refinement, nrsc5's sync on a tiled stream), which the
+# block scatter of the tiled stream does not see.  MEASURED 2026-12-18 on MadHat's 21:15Z capture, 106.7 MHz, the same notched
+# channel decoded both ways: fold4 mark minus stock mark = -1.65 us (-1.23 channel samples of 1.34 us), one capture, one station.
+# Without this floor three fold-only marks (sd 40-139 ns) 2.2 us apart read as a confirmed edge step on hd:fac25053 (the lead,
+# 23:08Z); the station had not been shown to move.  The floor is one measured difference, not a distribution: a floor, not a sd.
+FOLD_SD_FLOOR_NS = 1650.0
+
+
+def mark_sd_ns(dec):
+    """the mark's random sd: block scatter / sqrt(16 blocks); on a fold path with the alignment floor added in quadrature."""
+    sd = (dec.get("blk_scatter_us") or 2.0) * 1e3 / 4.0
+    return math.hypot(sd, FOLD_SD_FLOOR_NS) if str(dec.get("path", "")).startswith("fold") else sd
+
+
 def label_gps_ns(alfn):
     """ALFN -> exact GPS-scale label in ns: ALFN * 65536/44100 s."""
     return Fr(alfn) * TF * 10 ** 9
@@ -409,7 +423,7 @@ def observation(cap, seg, rec, st_hz, dec, producer, side, notch=None):
     rc = dec.get("frame_rate_ppb_chan")
     frame_rate_ppb = None if rc is None else frame_rate_true_ppb(rc, r)             # the channel is cut at the NOMINAL rate
     alfn = fr["alfn"]
-    sd_ns = (dec["blk_scatter_us"] or 2.0) * 1e3 / 4.0                 # 16 blocks -> /sqrt(16); random part only
+    sd_ns = mark_sd_ns(dec)                                            # 16 blocks -> /sqrt(16); plus the fold's alignment floor on a fold path
     sysd = {"band_delay": float(bd.get("sd_ns", 50.0)), "chain": float(side.get("chain_sd_ns", 100.0)),
             "pre_injection": float(side.get("pre_injection_sd_ns", 20.0))}
     sys_prov = {"band_delay": bd.get("source"), "chain": ("sidecar" if "chain_sd_ns" in side else "placeholder-100ns"),
@@ -434,6 +448,7 @@ def observation(cap, seg, rec, st_hz, dec, producer, side, notch=None):
              "n_frames": dec.get("n_frames"), "blocks": dec.get("blocks"), "sis": dec["sis"], "alfn": alfn, "alfn_source": fr.get("alfn_source"),
              "n_pids_ok": dec.get("n_pids_ok"), "n_pids": dec.get("n_pids"), "core_version": CORE_VERSION,
              "comb_notch": notch,                                          # what the decoder saw: the comb measured, the notch applied or not
+             "sd_floor_ns": (FOLD_SD_FLOOR_NS if dec["path"].startswith("fold") else None),   # the fold alignment floor, when it is in sd_ns
              "label_scale": "ALFN * 65536/44100 s from the GPS epoch 1980-01-06 (no 1970 epoch, no leap seconds); the mark is PHC time, so B carries the epoch constant",
              "versions": {"arm": VERSION, "wms": _wms.VERSION, "nrsc5_patch": NRSC5_PATCH_SHA}}
     return o, local
@@ -736,6 +751,11 @@ def _selftest(raw, fs, fc, seconds=8.0):
     print(f"comb notch OK: located at {_loc['line_phase_hz']} Hz ({_loc['contrast_db']:+.1f} dB, truth 8350), noise alone {_loc0['contrast_db']:+.1f} dB -> not applied; "
           f"lines removed to < -20 dB, off-grid tone gain {abs(_t1) / abs(_t0):.4f} phase {np.angle(_t1 / _t0) * 1e3:+.2f} mrad", flush=True)
     ran.append("comb notch")
+    # the fold-path sd floor: a stock mark keeps scatter/4; a fold mark carries the measured alignment floor in quadrature
+    assert abs(mark_sd_ns({"path": "stock", "blk_scatter_us": 0.4}) - 100.0) < 1e-9
+    assert abs(mark_sd_ns({"path": "fold4", "blk_scatter_us": 0.4}) - math.hypot(100.0, FOLD_SD_FLOOR_NS)) < 1e-9
+    assert mark_sd_ns({"path": "fold4", "blk_scatter_us": 0.16}) > 2.2e3 / 3, "three fold marks 2.2 us apart must not read as a step at K_STEP"
+    ran.append("fold sd floor")
     if not raw or not os.path.exists(raw):
         print("SKIPPED: end-to-end (needs --raw, an sc16 FM-band capture, with --fs and --fc)", flush=True)
         print(f"bbgad_hdradio selftest OK -- ran: {', '.join(ran)}; SKIPPED: end-to-end (needs --raw)", flush=True); return
