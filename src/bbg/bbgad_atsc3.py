@@ -26,7 +26,7 @@ for p in (HERE, os.path.join(ROOT, "tools")):
 import atsc3_boot as B
 from bbgad_hdradio import band_delay_of, verdict_code, frame_rate_true_ppb
 
-VERSION = "2026-12-18-a3mark3"
+VERSION = "2026-12-18-a3stream"
 CORE_VERSION = "a3-1218-boot1"                      # 16-byte wire field; the mark's convention (A-part start, parabolic peak) lives here
 CHAIN_ID = "a3rs1"                                  # the resampling chain (delay-compensated rational resample to 6.144 MS/s)
 OBS_ATSC3_BOOT = 4
@@ -59,6 +59,42 @@ def bs_to_input(j, fs):
     return float(j) * float(fs) / FS_BS
 
 
+# ------------------------------------------------------------------------------------------------------ memory gate
+# MadHat (8 GB) stopped answering at 15:12Z on 12-18, two minutes after both arms started on the first 10 MS/s coldstart
+# capture (1.3 GB in /dev/shm): bbgad_atsc3 at 4.7 GB RSS, hdradio starting (the lead).  Two rules follow.  (1) Never hold a
+# whole X segment and its derived arrays: the arms stream their first stage from the mmap in chunks (below).  (2) Refuse a
+# capture, logged and recorded, when MemAvailable minus this arm's expected need is under a floor, and stop mid-capture if
+# the host falls under the floor while we run (the other arm, or the spool, may have taken it).  The need is a model, so its
+# numbers are recorded with every verdict for calibration: MEASURED on gt 12-18 with the streaming code (probe in the survey's
+# NOTES/fold-prototype-20261218/scripts): see the constants' comments.  Override: BBGAD_MEM_FLOOR_GB, BBGAD_MEM_NEED_GB.
+MEM_FLOOR_GB = float(os.environ.get("BBGAD_MEM_FLOOR_GB", "1.5"))     # keep this much free for the host, the spool and the other arm
+
+
+def mem_available_gb():
+    try:
+        with open("/proc/meminfo") as fh:
+            for line in fh:
+                if line.startswith("MemAvailable:"): return int(line.split()[1]) / 1e6
+    except OSError:
+        pass
+    return None
+
+
+def mem_gate(need_gb, where):
+    """-> (ok, dict): ok when MemAvailable - need >= floor (or MemAvailable is unreadable: not a Linux host, do not refuse)."""
+    av = mem_available_gb(); ok = av is None or (av - need_gb) >= MEM_FLOOR_GB
+    return ok, {"where": where, "mem_available_gb": (None if av is None else round(av, 2)), "need_gb": round(need_gb, 2), "floor_gb": MEM_FLOOR_GB}
+
+MEM_NEED_GB = float(os.environ.get("BBGAD_MEM_NEED_GB", "0.9"))      # this arm's streaming peak: MEASURED 0.77 GB on gt 12-18, a 5 s segment at 10 MS/s, 1 s chunks (was 2.64 GB whole)
+WMS_SOLVE_BYTES_PER_SAMPLE = 32.0    # wms.solve's peak per sample of its largest segment, a MODEL (wms.iq alone is 28 B/sample); calibrate on TimeHat
+
+
+def _record_refusal(marks_log, side, why, mem_log):
+    if marks_log:
+        with open(marks_log + ".records.jsonl", "a") as fh:
+            fh.write(json.dumps({"capture_id": side.get("capture_id"), "refused": why, "mem": mem_log}, default=str) + "\n")
+
+
 def grid_fit(marks):
     """Marks (pos, q) -> dict: a (fitted position at k = 0), period (samples), resid_sd_ns, n, ks; None if too few."""
     if len(marks) < 2: return None
@@ -70,10 +106,33 @@ def grid_fit(marks):
             "q_median": float(np.median([m[1] for m in marks]))}
 
 
-def analyse_channel(x, fs):
-    """-> (fit, gate) for one X segment's IQ at fs."""
-    y = to_bs_rate(x, fs)
-    marks = B.find_bootstraps(y, thr=Q_THR)
+def find_marks_stream(mm, a, b, fs, chunk_s=1.0, overlap_in=20000):
+    """Bootstrap marks (position in 6.144 MS/s samples from input sample a, quality) over input samples [a, b) of the mmap,
+    streamed in chunks so no whole-segment array exists: each chunk is read with an overlap on both sides, converted
+    (to_bs_rate is FIR, so the overlap absorbs its edges), searched, and only marks whose start lies in the chunk's own
+    region are kept.  Chunk starts are multiples of the rate ratio's denominator, so a chunk's first output sample has an
+    exact integer index and the concatenation is the whole-segment result (proven by the selftest: identical marks)."""
+    import wms
+    q = Fr(int(round(FS_BS)), int(round(fs))); den = q.denominator
+    L = max(den, (int(chunk_s * fs) // den) * den); n = b - a; marks = []
+    s = 0
+    while s < n:
+        e = min(n, s + L); lo_in = max(0, s - overlap_in); hi_in = min(n, e + overlap_in)
+        lo_in -= lo_in % den                                     # keep the chunk start on the exact output grid
+        y = to_bs_rate(wms.iq(mm, a + lo_in, a + hi_in), fs)
+        j0 = lo_in * q.numerator // den                          # output index of this chunk's first sample (exact)
+        lo_bs = s * q.numerator / den - j0; hi_bs = e * q.numerator / den - j0
+        for pos, qual in B.find_bootstraps(y, thr=Q_THR):
+            if lo_bs <= pos < hi_bs: marks.append((pos + j0, qual))
+        s = e
+    return marks
+
+
+def analyse_channel(x, fs, marks=None):
+    """-> (fit, gate) for one X segment's IQ at fs (x), or for marks already found by find_marks_stream (x unused)."""
+    if marks is None:
+        y = to_bs_rate(x, fs)
+        marks = B.find_bootstraps(y, thr=Q_THR)
     fit = grid_fit(marks)
     if fit is None:
         return None, {"accepted": False, "why": f"{len(marks)} bootstrap(s) found, need {MIN_MARKS}", "n": len(marks)}
@@ -135,15 +194,24 @@ def process_capture(cap, producer, marks_log, send):
                 fh.write(json.dumps({"capture_id": side.get("capture_id"), "refused": "slewed", "cmd_disp_ns": cap.get("cmd_disp_ns"),
                                      "cmd_boot": cap.get("cmd_boot")}, default=str) + "\n")
         return []
+    fs = float(side["rate_hz"]); out = []; mem_log = []; refused_mem = False
+    seg_max = max((int(sg["end"]) - int(sg["start"])) for sg in side["segments"]) if side.get("segments") else 0
+    need_solve = (0.0 if side.get("wms") else WMS_SOLVE_BYTES_PER_SAMPLE * seg_max / 1e9)
+    ok, g = mem_gate(need_solve + MEM_NEED_GB, "before wms.solve"); mem_log.append(g)
+    if not ok:
+        print(f"REFUSE {side.get('capture_id')}: memory floor ({g})", flush=True)
+        _record_refusal(marks_log, side, "memory", mem_log); return []
     rec = side.get("wms") or wms.solve(mm, side)
     if rec.get("verdict") != "PASS":
         print(f"REFUSE {side.get('capture_id')}: wms {rec.get('verdict')} {rec.get('why')}", flush=True); return []
-    fs = float(side["rate_hz"]); out = []
     for seg in side["segments"]:
         if (seg.get("role") or "").upper().startswith("Q") or tv_channel(float(seg["fc_hz"])) is None: continue
         a, b = seg["start"] + int(wms.SETTLE_S * fs), seg["end"]
-        x = wms.iq(mm, a, b); seg = dict(seg, start=a)
-        fit, gate = analyse_channel(x, fs)
+        seg = dict(seg, start=a)
+        ok, g = mem_gate(MEM_NEED_GB, f"before {float(seg['fc_hz']) / 1e6:.0f} MHz"); mem_log.append(g)
+        if not ok:
+            print(f"REFUSE {side.get('capture_id')}: memory floor ({g})", flush=True); refused_mem = True; break
+        fit, gate = analyse_channel(None, fs, marks=find_marks_stream(mm, a, b, fs))
         if not gate["accepted"]:
             print(f"  {float(seg['fc_hz']) / 1e6:.0f} MHz: refused {gate}", flush=True); continue
         o, local = observation(seg, rec, fit, gate, producer, side)
@@ -158,6 +226,7 @@ def process_capture(cap, producer, marks_log, send):
         print(f"  {o['sigclock']}: {fit['n']} bootstraps, resid sd {fit['resid_sd_ns']:.1f} ns, period {gate['period_err_ppm']:+.2f} ppm, "
               f"q {fit['q_median']:.0f}, mark sd {o['sd_ns']} ns, rate {o['frame_rate_ppb']:+.1f} ppb", flush=True)
         out.append(o)
+    if refused_mem: _record_refusal(marks_log, side, "memory", mem_log)
     return out
 
 
@@ -231,6 +300,16 @@ def _selftest(raw=None):
     assert fit["n"] == len(truth) and abs(gate["period_err_ppm"]) < 1.0 and abs(err_ns) < 100.0, (fit, gate, err_ns)
     print(f"synthetic train OK: {fit['n']}/{len(truth)} bootstraps, q {fit['q_median']:.0f}, period {gate['period_err_ppm']:+.3f} ppm, "
           f"resid sd {fit['resid_sd_ns']:.1f} ns, first mark {err_ns:+.1f} ns from truth", flush=True)
+    # (1s) the STREAMED search (find_marks_stream, 1 s chunks from a memmap) must return the whole-segment marks exactly:
+    # same count, positions identical to 1e-6 sample at 6.144 MS/s.  The whole-segment path is what an 8 GB host cannot afford
+    import wms as _w
+    v = np.empty(2 * len(y), np.int16); sc = 0.5 / max(np.abs(y).max(), 1e-9); v[0::2] = np.round(y.real * sc * 32767); v[1::2] = np.round(y.imag * sc * 32767)
+    _p = tempfile.mktemp(suffix=".cs16", dir="/dev/shm"); v.tofile(_p); _mm = np.memmap(_p, dtype=np.int16, mode="r")
+    m_whole = B.find_bootstraps(to_bs_rate(_w.iq(_mm, 0, len(y)), fs), thr=Q_THR); m_str = find_marks_stream(_mm, 0, len(y), fs)
+    assert len(m_whole) == len(m_str) == fit["n"], (len(m_whole), len(m_str))
+    dpos = max(abs(a_[0] - b_[0]) for a_, b_ in zip(sorted(m_whole), sorted(m_str))); assert dpos < 1e-6, dpos
+    del _mm; os.remove(_p)
+    print(f"streamed search OK: {len(m_str)} marks identical to the whole-segment search (max position difference {dpos:.1e} samples)", flush=True)
     # (2) FIRE the gate: noise alone -> no marks; a train at the wrong period (+200 ppm) -> refused on period
     yn = (rng.standard_normal(int(2 * fs)) + 1j * rng.standard_normal(int(2 * fs))).astype(np.complex64)
     _, gn = analyse_channel(yn, fs); assert not gn["accepted"], gn
@@ -279,7 +358,7 @@ def _selftest(raw=None):
         print(f"real capture OK: {fitr['n']} bootstraps in 5 s, resid sd {fitr['resid_sd_ns']:.1f} ns, period {gater['period_err_ppm']:+.3f} ppm vs 2218/9 ms, q {fitr['q_median']:.0f}", flush=True)
     for fn in os.listdir(wd): os.remove(os.path.join(wd, fn))
     os.rmdir(wd)
-    print(f"bbgad_atsc3 selftest OK -- synthetic 6 MS/s train found whole ({fit['n']} marks, first mark {err_ns:+.1f} ns), gate fired on noise and on a "
+    print(f"bbgad_atsc3 selftest OK -- synthetic 6 MS/s train found whole ({fit['n']} marks, first mark {err_ns:+.1f} ns) and identically by the streamed search, gate fired on noise and on a "
           f"+200 ppm period, fake capture through the real t_of to {o['mark_gps_ns'] - pred:+.1f} ns with the rate sign checked, MARK line exact"
           + (f", real X310 capture: {n_real[0]} bootstraps, resid sd {n_real[1]:.1f} ns, period {n_real[2]:+.3f} ppm" if n_real else ", no --raw given"), flush=True)
 

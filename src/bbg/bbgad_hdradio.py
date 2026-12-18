@@ -34,7 +34,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 for p in (HERE, os.path.join(ROOT, "tools"), os.path.join(ROOT, "tools", "hdfold")):
     if p not in sys.path: sys.path.append(p)
-VERSION = "2026-12-18-fold8d"
+VERSION = "2026-12-18-fold8e"
 NRSC5 = os.environ.get("NRSC5", "/home/bob/src/nrsc5/build/src/nrsc5")
 NRSC5_PATCH_SHA = os.environ.get("NRSC5_PATCH_SHA", "6d00ed3b")   # sha256 of the HDT-logging patch (git diff), first 8 hex
 CORE_VERSION = f"hd{VERSION[2:4]}{VERSION[5:7]}{VERSION[8:10]}-{NRSC5_PATCH_SHA}"[:16]   # 16-byte wire field
@@ -129,6 +129,43 @@ def block_scatter_us(blocks):
     return float(sd / float(FS) * 1e6), float((1.0 / rate - 1.0) * 1e9), rate_sd
 
 
+
+# ------------------------------------------------------------------------------------------------------ memory gate
+# MadHat (8 GB) stopped answering at 15:12Z on 12-18, two minutes after both arms started on the first 10 MS/s coldstart
+# capture (1.3 GB in /dev/shm): bbgad_atsc3 at 4.7 GB RSS, hdradio starting (the lead).  Two rules follow.  (1) Never hold a
+# whole X segment and its derived arrays: the arms stream their first stage from the mmap in chunks (below).  (2) Refuse a
+# capture, logged and recorded, when MemAvailable minus this arm's expected need is under a floor, and stop mid-capture if
+# the host falls under the floor while we run (the other arm, or the spool, may have taken it).  The need is a model, so its
+# numbers are recorded with every verdict for calibration: MEASURED on gt 12-18 with the streaming code (probe in the survey's
+# NOTES/fold-prototype-20261218/scripts): see the constants' comments.  Override: BBGAD_MEM_FLOOR_GB, BBGAD_MEM_NEED_GB.
+MEM_FLOOR_GB = float(os.environ.get("BBGAD_MEM_FLOOR_GB", "1.5"))     # keep this much free for the host, the spool and the other arm
+
+
+def mem_available_gb():
+    try:
+        with open("/proc/meminfo") as fh:
+            for line in fh:
+                if line.startswith("MemAvailable:"): return int(line.split()[1]) / 1e6
+    except OSError:
+        pass
+    return None
+
+
+def mem_gate(need_gb, where):
+    """-> (ok, dict): ok when MemAvailable - need >= floor (or MemAvailable is unreadable: not a Linux host, do not refuse)."""
+    av = mem_available_gb(); ok = av is None or (av - need_gb) >= MEM_FLOOR_GB
+    return ok, {"where": where, "mem_available_gb": (None if av is None else round(av, 2)), "need_gb": round(need_gb, 2), "floor_gb": MEM_FLOOR_GB}
+
+MEM_NEED_GB = float(os.environ.get("BBGAD_MEM_NEED_GB", "1.1"))      # this arm's streaming peak per station: MEASURED 1.01 GB on gt 12-18, a 13 s block at 10 MS/s, 4 M-sample chunks (was 6.69 GB whole)
+WMS_SOLVE_BYTES_PER_SAMPLE = 32.0    # wms.solve's peak per sample of its largest segment, a MODEL (wms.iq alone is 28 B/sample); calibrate on TimeHat
+
+
+def _record_refusal(marks_log, side, why, mem_log):
+    if marks_log:
+        with open(marks_log + ".records.jsonl", "a") as fh:
+            fh.write(json.dumps({"capture_id": side.get("capture_id"), "refused": why, "mem": mem_log}, default=str) + "\n")
+
+
 # ------------------------------------------------------------------------------------------------------ channelizer
 def channelize(x, fs, fc, st_hz):
     """Band centre fc at rate fs -> the station at FS.  Delay-compensated (resample_poly), so channel sample j is input sample
@@ -137,6 +174,26 @@ def channelize(x, fs, fc, st_hz):
     off = st_hz - fc; k = np.arange(len(x), dtype=np.float64)
     y = (x * np.exp(-2j * np.pi * off * k / fs)).astype(np.complex64)
     d = max(1, int(fs // 1.0e6)); y = resample_poly(y, 1, d).astype(np.complex64) if d > 1 else y
+    q = FS / Fr(int(round(fs)), d)
+    return resample_poly(y, q.numerator, q.denominator).astype(np.complex64)
+
+
+def channelize_stream(mm, a, b, fs, fc, st_hz, chunk=4_000_000, overlap=8192):
+    """channelize() without the whole-segment arrays: input samples [a, b) of the mmap, mixed and decimated by d in chunks
+    (chunk starts on multiples of d, an overlap on both sides for the FIR's edges, the chunk's own region kept), then the
+    rational stage on the ~1 MS/s stream as before.  The chain selftest proves it equals channelize() on the same samples."""
+    import wms
+    from scipy.signal import resample_poly
+    off = st_hz - fc; d = max(1, int(fs // 1.0e6)); n = b - a
+    L = max(d, (chunk // d) * d); parts = []; s = 0
+    while s < n:
+        e = min(n, s + L); lo = max(0, s - overlap); lo -= lo % d; hi = min(n, e + overlap)
+        k = np.arange(lo, hi, dtype=np.float64)                              # index within the segment, as channelize()
+        y = (wms.iq(mm, a + lo, a + hi) * np.exp(-2j * np.pi * off * k / fs)).astype(np.complex64)
+        y = resample_poly(y, 1, d).astype(np.complex64) if d > 1 else y
+        parts.append(y[(s - lo) // d: (s - lo) // d + (e - s + d - 1) // d])    # this chunk's own output samples
+        s = e
+    y = np.concatenate(parts) if len(parts) > 1 else parts[0]
     q = FS / Fr(int(round(fs)), d)
     return resample_poly(y, q.numerator, q.denominator).astype(np.complex64)
 
@@ -294,16 +351,26 @@ def process_capture(cap, producer, marks_log, send, workdir, allow_fold=True):
                 fh.write(json.dumps({"capture_id": side.get("capture_id"), "refused": "slewed", "cmd_disp_ns": cap.get("cmd_disp_ns"),
                                      "cmd_boot": cap.get("cmd_boot")}, default=str) + "\n")
         return []
+    fs = float(side["rate_hz"]); out = []; mem_log = []; refused_mem = False
+    seg_max = max((int(sg["end"]) - int(sg["start"])) for sg in side["segments"]) if side.get("segments") else 0
+    need_solve = (0.0 if side.get("wms") else WMS_SOLVE_BYTES_PER_SAMPLE * seg_max / 1e9)
+    ok, g = mem_gate(need_solve + MEM_NEED_GB, "before wms.solve"); mem_log.append(g)
+    if not ok:
+        print(f"REFUSE {side.get('capture_id')}: memory floor ({g})", flush=True)
+        _record_refusal(marks_log, side, "memory", mem_log); return []
     rec = side.get("wms") or wms.solve(mm, side)
     if rec.get("verdict") != "PASS":
         print(f"REFUSE {side.get('capture_id')}: wms {rec.get('verdict')} {rec.get('why')}", flush=True); return []
-    fs = float(side["rate_hz"]); out = []
     for seg in side["segments"]:
+        if refused_mem: break
         if (seg.get("role") or "").upper().startswith("Q") or not (88e6 <= float(seg["fc_hz"]) <= 108e6): continue
         a, b = seg["start"] + int(wms.SETTLE_S * fs), seg["end"]
-        x = wms.iq(mm, a, b); seg = dict(seg, start=a)
-        for st, lvl in hd_stations(x, fs, float(seg["fc_hz"])):
-            y = channelize(x, fs, float(seg["fc_hz"]), st)
+        seg = dict(seg, start=a)
+        for st, lvl in hd_stations(wms.iq(mm, a, min(b, a + (1 << 20))), fs, float(seg["fc_hz"])):
+            ok, g = mem_gate(MEM_NEED_GB, f"before {st / 1e6:.1f} MHz"); mem_log.append(g)
+            if not ok:
+                print(f"REFUSE {side.get('capture_id')}: memory floor ({g})", flush=True); refused_mem = True; break
+            y = channelize_stream(mm, a, b, fs, float(seg["fc_hz"]), st)
             dec = decode_station(y, workdir, f"hd{st // 1000}", allow_fold, level_db=lvl)
             if not dec or dec.get("path") == "none":
                 print(f"  {st / 1e6:.1f} MHz lvl {lvl:+.1f} dB: no frame ({(dec or {}).get('gate')})", flush=True); continue
@@ -320,6 +387,7 @@ def process_capture(cap, producer, marks_log, send, workdir, allow_fold=True):
             print(f"  {st / 1e6:.1f} MHz lvl {lvl:+.1f} dB: {dec['path']} frames {dec['n_frames']} lock {o['lock_frac']} sd {o['sd_ns']} ns "
                   f"label {'yes' if o['label_gps_ns'] is not None else 'no'} -> {o['sigclock']}", flush=True)
             out.append(o)
+    if refused_mem: _record_refusal(marks_log, side, "memory", mem_log)
     return out
 
 
@@ -366,6 +434,13 @@ def _chain_selftest():
             c = (t_true + k * 0.05) * fs; i = np.arange(int(c) - w, int(c) + w + 1)
             x[i] = (0.5 * (1 + np.cos(np.pi * (i - c) / w))).astype(np.complex64)
         y = channelize(x, fs, 100.0e6, 100.0e6); env = np.abs(y); W = 40
+        # the STREAMED channelizer (chunks from a memmap, the production path) must equal channelize() sample for sample
+        import wms as _w
+        v = np.empty(2 * n, np.int16); v[0::2] = np.round(x.real * 20000); v[1::2] = np.round(x.imag * 20000)
+        _p = tempfile.mktemp(suffix=".cs16", dir="/dev/shm"); v.tofile(_p); _mm = np.memmap(_p, dtype=np.int16, mode="r")
+        y0 = channelize(_w.iq(_mm, 0, n), fs, 105.5e6, 103.5e6); y1 = channelize_stream(_mm, 0, n, fs, 105.5e6, 103.5e6, chunk=3_000_000)
+        assert len(y0) == len(y1) and np.max(np.abs(y0 - y1)) == 0.0, (len(y0), len(y1), float(np.max(np.abs(y0 - y1))))
+        del _mm; os.remove(_p)
         j = int(np.argmax(env[: int(0.76 * float(FS))])); seg = env[j - W:j + W + 1]
         jf = j - W + float(np.sum(np.arange(2 * W + 1) * seg) / np.sum(seg))
         errs.append((fs, (chan_to_input(jf, fs) / fs - t_true) * 1e6))
@@ -377,7 +452,7 @@ def _chain_selftest():
 def _selftest(raw, fs, fc, seconds=8.0):
     import rtcm1313, wms
     errs = _chain_selftest()
-    print(f"chain selftest OK: pulse time recovered through channelize() to {max(abs(e) for _, e in errs):.3f} us at both rates", flush=True)
+    print(f"chain selftest OK: pulse time recovered through channelize() to {max(abs(e) for _, e in errs):.3f} us at both rates; channelize_stream identical to channelize at both", flush=True)
     # (1b) the slewed refusal needs only a sidecar, so it runs WITHOUT a raw file: a stand-in capture of 1,000 zero samples
     # whose message says slewed is refused before any decoding: no obs, nothing sent, no MARK line, a refusal record
     wd0 = tempfile.mkdtemp(prefix="hdself_sl_", dir="/dev/shm"); iq0 = os.path.join(wd0, "x.cs16"); meta0 = iq0[:-5] + ".json"

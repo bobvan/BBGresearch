@@ -45,6 +45,9 @@ def bandlimit(x, fs, edge=2.94e6):
     return oaconvolve(x, h.astype(np.float32), mode="same").astype(np.complex64)
 
 
+MAX_CAND = 20000                     # candidate cap in find_bootstraps: 3000-sample spacing keeps at most 2048 of them per 6.144 M samples
+
+
 def find_bootstraps(x6144, thr=100):
     """(position of the A-part start in samples, sub-sample refined; quality = peak over the median of the normalized
     correlation), one per bootstrap, >= 3000 samples apart."""
@@ -52,7 +55,12 @@ def find_bootstraps(x6144, thr=100):
     e = np.cumsum(np.concatenate([[0], np.abs(x6144) ** 2]))
     rho = c / np.maximum((e[2048:] - e[:-2048]) * EA, 1e-12)
     med = np.median(rho); pk = []
-    for i in np.flatnonzero(rho >= thr * med)[np.argsort(-rho[rho >= thr * med])]:
+    # a dead segment (all zeros: a stalled receiver, a test file) has med == 0, so EVERY sample passes thr * med and the
+    # spacing loop below runs over millions of candidates for hours (found by the memory-gate test, 12-18): no floor, no marks.
+    # And cap the candidates at the strongest MAX_CAND: a real segment has at most ~5 bootstraps per second
+    if not np.isfinite(med) or med <= 0: return []
+    cand = np.flatnonzero(rho >= thr * med); cand = cand[np.argsort(-rho[cand])][:MAX_CAND]
+    for i in cand:
         if all(abs(i - j) >= 3000 for j in pk): pk.append(int(i))
     out = []
     for p in sorted(pk):                              # parabolic sub-sample refinement of the A-part start
