@@ -7,7 +7,7 @@ Sub-types (docs/design/inter-clock-exchange-over-ntrip.md §3): 1 BBG-OBS, 2 BBG
 Bodies are fixed-layout big-endian (struct), version-tagged, parsed by us -- pyrtcm returns type + raw payload, which is
 all we rely on (PePPAR-Fix's production pattern).  Positions are never encoded (a NEVER row).
 """
-import struct
+import json, struct
 
 MSG = 1313
 SUB_OBS, SUB_SIGCORR, SUB_HB = 1, 2, 3
@@ -153,6 +153,151 @@ def sigcorr_decode(p):
             "ref_relative": bool(fl & FLAG_REF_RELATIVE), "ref": ref.rstrip(b"\0").decode()}
 
 
+# --- BBG-SIGCORR (sub-type 2, VERSION 2) -- a SigClock whose observable is a MARK on a LABEL GRID (2026-12-18) ---------
+# For the no-GNSS cold start (docs/design/bbgld-cold-start-from-hd-radio.md, "Interfaces").  One number per SigClock:
+# theta = B = arrival(GPS) - t(label), in ns, a double: NOT reduced mod anything, because a split into whole periods plus a
+# remainder is a rounding convention a producer and a consumer could apply differently (an edge 0.73 s off the grid sits
+# 13 ms from HD's half-frame boundary).  `epoch` is the last CONFIRMING observation (re-measured, no step), never the last
+# change; `bbgnd_now` is stamped on every message, so age = bbgnd_now - epoch needs no local clock (a no-NTP consumer's
+# REALTIME is not a clock).  The period is an exact RATIONAL in ns so no consumer re-derives it; grid_phase is the label
+# grid's phase mod the period on the GPS scale (0 for HD by the ALFN's definition; measured for an ATSC 3.0 station).
+# Version 1 stays for PN511 and the pilot.  sigcorr_decode() is UNCHANGED and still refuses version 2, so a v1 consumer
+# (bbgad_signet) can never ingest a mark-on-grid SigClock as a PN511 one.
+SIGCORR2_FMT = ">B16sIBqddfffBB8sQIdHqq"
+OBS_HD_FRAME, OBS_ATSC3_BOOT = 3, 4
+OBSERVABLES.update({OBS_HD_FRAME: "HD frame", OBS_ATSC3_BOOT: "ATSC3 bootstrap"})
+FLAG_STEP_PENDING, FLAG_UNLOCKED = 4, 8       # a step seen and not re-confirmed: DO NOT USE; HD lock bit 0: no mark-only use
+THETA_MAX_NS = 2.0 ** 53                       # beyond ~104 days a double no longer resolves 1 ns: refuse, never round
+
+
+def sigcorr2_encode(sig_id, freq_hz, observable, epoch_gps_ns, theta_ns, omega_ns_s, sd_theta_ns, sd_omega_ns_s, cov,
+                    n_clocks, flags, ref, period_ns, grid_phase_ns, steps, last_step_gps_ns, now_gps_ns, source=SIGCORR_NET):
+    """period_ns: a fractions.Fraction (or int) -- the mark's exact period in ns.  Raises on a value that would not
+    survive the wire exactly (NaN theta, |theta| >= 2**53 ns, a period whose numerator or denominator does not fit)."""
+    from fractions import Fraction
+    p = Fraction(period_ns)
+    if not (theta_ns == theta_ns) or abs(theta_ns) >= THETA_MAX_NS:
+        raise ValueError(f"theta {theta_ns!r} ns cannot be carried to 1 ns in a double")
+    if p <= 0 or p.numerator >= 2 ** 64 or p.denominator >= 2 ** 32:
+        raise ValueError(f"period {p} ns does not fit uint64/uint32")
+    if not 0 <= grid_phase_ns < p:
+        raise ValueError(f"grid phase {grid_phase_ns} ns is not in [0, period)")
+    body = struct.pack(SIGCORR2_FMT, source, sig_id.encode()[:16], int(freq_hz), observable, int(epoch_gps_ns), float(theta_ns),
+                       float(omega_ns_s), float(sd_theta_ns), float(sd_omega_ns_s), float(cov), n_clocks, flags, ref.encode()[:8],
+                       p.numerator, p.denominator, float(grid_phase_ns), min(int(steps), 65535), int(last_step_gps_ns or 0),
+                       int(now_gps_ns))
+    return frame(payload(SUB_SIGCORR, 2, body))
+
+
+def sigcorr2_decode(p):
+    """-> dict, or None if not a SIGCORR version-2 payload.  age_s comes from the message's own two stamps."""
+    from fractions import Fraction
+    if msg_number(p) != MSG or p[2] != SUB_SIGCORR or p[3] != 2: return None
+    (src, sid, fhz, obs, ep, th, om, sdt, sdo, cv, n, fl, ref, pn, pd, gph, st, lst, now) = \
+        struct.unpack(SIGCORR2_FMT, p[4:4 + struct.calcsize(SIGCORR2_FMT)])
+    return {"kind": "SigNetCorr" if src == SIGCORR_NET else "SigLocalCorr", "version": 2, "sigclock": sid.rstrip(b"\0").decode(),
+            "freq_hz": fhz, "observable": OBSERVABLES.get(obs, str(obs)), "observable_code": obs, "epoch_gps_ns": ep,
+            "theta_ns": th, "omega_ns_s": om, "sd_theta_ns": sdt, "sd_omega_ns_s": sdo, "cov": cv, "n_clocks": n,
+            "geometry_removed": bool(fl & FLAG_GEOMETRY_REMOVED), "ref_relative": bool(fl & FLAG_REF_RELATIVE),
+            "step_pending": bool(fl & FLAG_STEP_PENDING), "unlocked": bool(fl & FLAG_UNLOCKED), "ref": ref.rstrip(b"\0").decode(),
+            "period_ns": Fraction(pn, pd), "grid_phase_ns": gph, "steps": st, "last_step_gps_ns": lst or None,
+            "bbgnd_now_gps_ns": now, "age_s": (now - ep) / 1e9}
+
+
+# ------------------------------------------------------------------ OBS version 2: a MARK observation (2026-12-18)
+# One producer's observation of one mark-on-grid SigClock (docs/design/bbgld-cold-start-from-hd-radio.md, "Interfaces"):
+# the mark's time on the producer's GNSS-locked PHC and its decoded label, with the watermark solution's verdict and ids, the
+# producer's provenance key and its systematic sds.  bbgnd_marks consumes the decoded dict as is.
+#   * mark_gps_ns is a RAW ARRIVAL at a producer, which locates its site: it travels ONLY on that clock's "<clock>-OBS" upload
+#     mount, readable by bbgnd alone (bbgnd_caster).  Never put a MARK frame on a public mount.
+#   * the label is EXACT: an integer ns plus num/den (HD's frame is 65536/44100 s, so labels are not whole ns); den 0 = none.
+#   * a verdict code of 0 means NO VERDICT STATED, which bbgnd refuses (it is never read as "no drop").
+#   * a systematic sd of NaN means not stated; none stated at all is refused downstream.
+#   * core_version: the decoder's code version with the nrsc5 patch hash folded in.  The mark's CONVENTION lives in that
+#     code (block window and phase-slope sign, CP offset, RF12's symbol-0 rule), so it is part of the provenance key
+#     (Survey, 2026-12-18): a decoder change is a new segment, never a step on every station at once.
+#   * sd_ns is the mark's RANDOM sd (edge scatter, or from the fold's N via the gain law); systematic terms go separately.
+#   * lock_frac is the HD lock bit's fraction over the capture; an HD observation without it is UNLOCKED at bbgnd.
+#   * site_const_version: None and 0 are one value on the wire, so versions start at 1 and bbgnd refuses 0 as unstated.
+#   * receiver_serial (12 B) is the serial AFTER the driver prefix ("2E9C7DD7" from "airspy-2E9C7DD7"), on both sides
+#     (Caleb's worker and Survey's arm send it so; bbgnd keys the provenance on the string as sent).
+#   * Selftest fixtures use FICTITIOUS station frequencies (HD-TEST at 100.1 MHz): a fixture naming a real frequency beside
+#     a producer host reads as "which site receives which emitter", a withheld class in this public repository.
+MARK_FMT = ">16s16sBIqqqIIfB24s24s8s12s12s12s12s16sHfffffff"
+VERDICTS = {0: None, 1: "PASS", 2: "FAIL:drop", 3: "FAIL:carry", 4: "FAIL:comb", 5: "FAIL:pps", 255: "FAIL:other"}
+_VERDICT_CODE = {v: k for k, v in VERDICTS.items()}
+SYS_SD = ("band_delay", "pre_injection", "chain")
+
+
+def _s(b):
+    v = b.rstrip(b"\0").decode()
+    return v or None
+
+
+def mark_encode(o):
+    """o: the dict bbgnd_marks.SigClockMarks.observe() takes (plus 'sigclock', 'observable', 'freq_hz').  Raises rather than
+    round anything that must arrive exact."""
+    from fractions import Fraction
+    lab = o.get("label_gps_ns")
+    if lab is None:
+        li, rn, rd = 0, 0, 0
+    else:
+        F = Fraction(lab); li = F.numerator // F.denominator; rem = F - li
+        rn, rd = rem.numerator, rem.denominator
+        if rd >= 2 ** 32: raise ValueError(f"label {F} ns: remainder denominator {rd} does not fit uint32")
+    v = o.get("wms_verdict")
+    if v not in _VERDICT_CODE: v = "FAIL:other"
+    nan = float("nan")
+    sysd = o.get("systematic_sd_ns") or {}
+    unknown = set(sysd) - set(SYS_SD)
+    if unknown: raise ValueError(f"systematic sd components {sorted(unknown)} have no field on the wire")
+    def b(k, n):                     # a string too long for its field is REFUSED: a truncated id can collide (dedup keys)
+        x = ("" if o.get(k) is None else str(o[k])).encode()
+        if len(x) > n: raise ValueError(f"{k} {o[k]!r} is longer than its {n}-byte field")
+        return x
+    body = struct.pack(MARK_FMT, b("producer", 16), b("sigclock", 16), int(o["observable"]), int(o.get("freq_hz") or 0),
+                       int(o["t_gps_ns"]), int(o["mark_gps_ns"]), li, rn, rd, float(o["sd_ns"]), _VERDICT_CODE[v],
+                       b("wms_id", 24), b("capture_id", 24), b("chain", 8), b("receiver_serial", 12),
+                       b("band_delay_source", 12), b("band_delay_cal_id", 12), b("retune_cal_id", 12),
+                       b("core_version", 16), int(o.get("site_const_version") or 0),
+                       *[float(sysd.get(k, nan)) for k in SYS_SD],
+                       *[nan if o.get(k) is None else float(o[k])
+                         for k in ("lock_frac", "frame_rate_ppb", "frame_rate_sd_ppb", "wm_rate_sd_ppb")])
+    return frame(payload(SUB_OBS, 2, body))
+
+
+def mark_decode(p):
+    """-> the observation dict bbgnd_marks consumes, or None if not an OBS version-2 payload."""
+    from fractions import Fraction
+    if msg_number(p) != MSG or p[2] != SUB_OBS or p[3] != 2: return None
+    (prod, sid, obs, fhz, t, mark, li, rn, rd, sd, vc, wid, cid, ch, rs, bds, bdc, rtc, core, scv,
+     *fl) = struct.unpack(MARK_FMT, p[4:4 + struct.calcsize(MARK_FMT)])
+    sysv, (lf, fr, frs, wms) = fl[:3], fl[3:]
+    fin = lambda x: None if x != x else x
+    return {"producer": _s(prod), "sigclock": _s(sid), "observable": obs, "freq_hz": fhz, "t_gps_ns": t, "mark_gps_ns": mark,
+            "label_gps_ns": None if rd == 0 else li + Fraction(rn, rd), "sd_ns": sd,
+            "wms_verdict": VERDICTS.get(vc, "FAIL:other"), "wms_id": _s(wid), "capture_id": _s(cid), "chain": _s(ch),
+            "receiver_serial": _s(rs), "band_delay_source": _s(bds), "band_delay_cal_id": _s(bdc), "retune_cal_id": _s(rtc),
+            "core_version": _s(core), "site_const_version": scv, "systematic_sd_ns": {k: x for k, x in zip(SYS_SD, sysv) if x == x},
+            "lock_frac": fin(lf), "frame_rate_ppb": fin(fr), "frame_rate_sd_ppb": fin(frs), "wm_rate_sd_ppb": fin(wms)}
+
+
+def mark_to_json(o):
+    """A mark observation as ONE JSON line, exact: the label as 'num/den'.  The form a producing arm appends to its marks
+    log, bbgad@exchange pushes, and bbgnd caches."""
+    from fractions import Fraction
+    d = dict(o)
+    if d.get("label_gps_ns") is not None: d["label_gps_ns"] = str(Fraction(d["label_gps_ns"]))
+    return json.dumps(d, sort_keys=True, allow_nan=False, default=str)
+
+
+def mark_from_json(line):
+    from fractions import Fraction
+    d = json.loads(line)
+    if d.get("label_gps_ns") is not None: d["label_gps_ns"] = Fraction(d["label_gps_ns"])
+    return d
+
+
 def _selftest():
     # CRC-24Q known answer: RTCM 1005-style reference vector is not at hand; use the defining property instead --
     # a frame's CRC over (header+payload+crc) residue is zero, and a single flipped bit is always caught.
@@ -185,6 +330,67 @@ def _selftest():
     assert sc["kind"] == "SigNetCorr" and sc["sigclock"] == "ATSC24-PN511" and sc["channel"] == 24 and sc["observable"] == "PN511"
     assert abs(sc["theta_ns"] - 8273.125) < 1e-9 and sc["ref_relative"] and not sc["geometry_removed"] and sc["ref"] == "FoB1"
     assert obs_decode(pc[0]) is None and hb_decode(pc[0]) is None and sigcorr_decode(po[0]) is None
+    # version 2: an HD frame clock whose B is hours plus seconds, carried to the ns; and the v1 decoder REFUSES it
+    from fractions import Fraction
+    TF = Fraction(65536 * 10 ** 9, 44100)                                        # HD's L1 frame, exactly, in ns
+    B = 3 * 3600e9 + 17.25e9 + 123456.789                                         # hours + 15-19 s + an edge offset
+    f2 = sigcorr2_encode("HD-TEST", 100_100_000, OBS_HD_FRAME, 1_480_000_000_000_000_000, B, 0.0, 800.0, 1e-3, 0.0, 2,
+                         FLAG_REF_RELATIVE | FLAG_STEP_PENDING, "FoB0", TF, 0.0, 1, 1_479_999_000_000_000_000,
+                         1_480_000_300_000_000_000)
+    p2, _ = parse_frames(f2); s2 = sigcorr2_decode(p2[0])
+    assert s2["sigclock"] == "HD-TEST" and s2["freq_hz"] == 100_100_000 and s2["observable"] == "HD frame"
+    assert s2["theta_ns"] == B and s2["period_ns"] == TF and s2["step_pending"] and not s2["unlocked"] and s2["steps"] == 1
+    assert abs(s2["age_s"] - 300.0) < 1e-9 and s2["last_step_gps_ns"] == 1_479_999_000_000_000_000
+    assert sigcorr_decode(p2[0]) is None and sigcorr2_decode(pc[0]) is None        # neither version's decoder takes the other
+    P12 = Fraction(2218 * 10 ** 6, 9)                                            # an ATSC 3.0 frame period, 246.444... ms
+    s3 = sigcorr2_decode(parse_frames(sigcorr2_encode("ATSC3-RF12-BOOT", 207_000_000, OBS_ATSC3_BOOT, 1, -2.5e9, 0, 15, 0, 0,
+                                                      2, 0, "FoB0", P12, 1234.5, 0, 0, 2))[0][0])
+    assert s3["period_ns"] == P12 and s3["grid_phase_ns"] == 1234.5 and s3["last_step_gps_ns"] is None
+    for bad in (dict(theta=float("nan")), dict(theta=2.0 ** 53), dict(period=Fraction(1, 2 ** 33)), dict(phase=float(P12))):
+        try:
+            sigcorr2_encode("X", 1, 4, 0, bad.get("theta", 0.0), 0, 0, 0, 0, 0, 0, "", bad.get("period", P12),
+                            bad.get("phase", 0.0), 0, 0, 0)
+        except ValueError:
+            continue
+        raise AssertionError(f"sigcorr2_encode accepted {bad}")
+    # --- OBS v2, a MARK observation: exact label, verdict, ids, provenance key, systematic sds; refusals
+    om = {"producer": "MadHat", "sigclock": "HD-TEST", "observable": OBS_HD_FRAME, "freq_hz": 100_100_000,
+          "t_gps_ns": 1_480_000_000_123_456_789, "mark_gps_ns": 1_480_000_017_250_123_456,
+          "label_gps_ns": 995_910_647 * TF, "sd_ns": 210.5, "wms_verdict": "PASS", "wms_id": "wms-20261218-0001",
+          "capture_id": "cap-0001", "chain": "airspy6", "receiver_serial": "2E9C7DD7", "band_delay_source": "comb_at_X",
+          "band_delay_cal_id": "cal-207-1", "retune_cal_id": None, "core_version": "a1b2c3d+nr9f8e", "site_const_version": 3,
+          "systematic_sd_ns": {"band_delay": 30.0, "pre_injection": 5.0}, "lock_frac": 1.0, "frame_rate_ppb": 0.25,
+          "frame_rate_sd_ppb": 0.5, "wm_rate_sd_ppb": 0.3}
+    fm = mark_encode(om); dm = mark_decode(parse_frames(fm)[0][0])
+    assert dm["label_gps_ns"] == om["label_gps_ns"] and isinstance(dm["label_gps_ns"], Fraction)    # exact, not a float
+    for k in ("producer", "sigclock", "observable", "freq_hz", "t_gps_ns", "mark_gps_ns", "wms_verdict", "wms_id", "capture_id",
+              "chain", "receiver_serial", "band_delay_source", "band_delay_cal_id", "core_version", "site_const_version",
+              "systematic_sd_ns"):
+        assert dm[k] == om[k], (k, dm[k], om[k])
+    for k in ("lock_frac", "frame_rate_ppb", "frame_rate_sd_ppb", "wm_rate_sd_ppb"):     # float32 on the wire
+        assert abs(dm[k] - om[k]) <= 1e-6 * max(1.0, abs(om[k])), (k, dm[k], om[k])
+    assert dm["retune_cal_id"] is None and abs(dm["sd_ns"] - 210.5) < 1e-3
+    assert obs_decode(parse_frames(fm)[0][0]) is None and mark_decode(parse_frames(fo)[0][0]) is None   # v1 and v2 apart
+    # a MISSING verdict stays missing on the wire (never becomes PASS), an absent label stays absent, NaN rates stay None,
+    # an RF12 label (den 9) round-trips
+    om2 = dict(om, wms_verdict=None, label_gps_ns=None, frame_rate_ppb=None, lock_frac=None, systematic_sd_ns={})
+    dm2 = mark_decode(parse_frames(mark_encode(om2))[0][0])
+    assert dm2["wms_verdict"] is None and dm2["label_gps_ns"] is None and dm2["frame_rate_ppb"] is None
+    assert dm2["lock_frac"] is None and dm2["systematic_sd_ns"] == {}
+    lab12 = Fraction(100_300_0000, 9) + 6_005_410_282 * P12
+    assert mark_decode(parse_frames(mark_encode(dict(om, label_gps_ns=lab12)))[0][0])["label_gps_ns"] == lab12
+    for bad in (dict(systematic_sd_ns={"band": 1.0}), dict(label_gps_ns=Fraction(1, 2 ** 33)),
+                dict(wms_id="w" * 25), dict(sigclock="S" * 17)):
+        try:
+            mark_encode(dict(om, **bad))
+        except ValueError:
+            continue
+        raise AssertionError(f"mark_encode accepted {bad}")
+    print(f"selftest OK -- 1313/OBS v2 MARK ({len(fm)} B) carries an exact label (HD 1/441 ns, RF12 1/9 ns), the verdict "
+          "(a missing one stays missing), ids, provenance and systematic sds, and refuses what it cannot carry (an id too long "
+          "is refused, never truncated); ", end="")
+    print(f"selftest OK -- 1313/SIGCORR v2 ({len(f2)} B) carries B of hours to the ns, an exact period, its flags and age, "
+          "and refuses what it cannot carry; ", end="")
     print(f"selftest OK -- 1313/SIGCORR ({len(fs_)} B) round-trips as a SigNetCorr; ", end="")
     print(f"selftest OK -- 1313/HB ({len(f)} B) and 1313/OBS ({len(fo)} B) round-trip, missing values survive as empty, "
           "decoders refuse each other's sub-type, garbage skipped, every tested single-bit flip rejected")
