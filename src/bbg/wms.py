@@ -1,0 +1,411 @@
+#!/usr/bin/env python3
+"""wms -- the WATERMARK SOLUTION for one airspy_stream capture (layer B of the cold-start provenance; Caleb, 2026-12-18).
+docs/design/bbgld-cold-start-from-hd-radio.md, "Interfaces", B.  Comb only plus the PPS: no host clock is read.
+
+Per QUIET segment (role Q, the 30.048 MHz tune where the PPS is resolvable):
+  proof   RULE 1 on EVERY capture: require_signals.comb_grid_db (carriers notched, MEDIAN fold) on the 64 kHz grid against
+          its rivals, after an exact 16/15 resample (6 MS/s / 32 kHz = 187.5 is not an integer), median over 0.4 s slices;
+  rate    the receiver's rate against the PHC, from the harmonic-fit SLOPE across the 64 kHz lines (immune to a common
+          displacement), with its sd;
+  anchor  fine time: the comb's phase slope across its lines, folded on ONE GLOBAL 375-sample grid (fold_grid 375,
+          grid_origin 0: a block's phase is relative to its FIRST sample, and 65,536 mod 375 = 286, the 12-18 defect),
+          fitted per Q by a quadratic (the Mini's rate wanders ppb/s), and the Q-to-Q bridge is a cubic HERMITE matching
+          phase AND rate at both edges (a straight line was wrong by up to 4 ns on calretune6);
+  cell    the PPS: the segment's power folded at one PHC second with the comb's rate; the best slot, the next slot, the
+          margin in dB, and the edge refined to a fraction of a sample; the comb edge nearest it is the whole second;
+  second  which PHC second: the least-delayed PHC read bounds the edge's PHC time from above; it is named only if that
+          bound sits within SECOND_MARGIN_S of a whole or half second (a 1 Hz square has both edges; which one stands out
+          is the injector's).
+Per EXCURSION (role X): the comb family chosen by COHERENCE, never by power (at 207 MHz the strongest folded powers are
+not the comb), its fine time against the Q bridge (comb-at-X), and the carry.
+THE DROP VERDICT, four tests, each with its number and tolerance, PASS only if all pass:
+  1, 2  the transport tests from airspy_stream (counts; count against PHC elapsed);
+  3     PPS against comb: the PPS interval in samples against the comb rate's prediction;
+  4     Q-X-Q closure: the last Q's anchors against the Hermite prediction from the two before, in ns.
+    python3 wms.py --selftest                       # a physically simulated stream: comb edges truncated onto a 3.2 ns grid,
+                                                    # a PPS, a wandering receiver rate, a drop that must be CAUGHT
+    python3 wms.py CAPTURE.cs16 [--json OUT]        # the sidecar is CAPTURE.json beside it (or airspy_stream's meta path)
+"""
+import argparse, hashlib, json, os, sys
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TOOLS = os.path.normpath(os.path.join(HERE, "..", "..", "tools"))
+sys.path.insert(0, HERE); sys.path.append(TOOLS)
+VERSION = "2026-12-18-hermite-coherence"
+F_COMB = 32000.0; LINE_HZ = 64000.0; CELL = 1 / LINE_HZ          # 15.625 us
+RIVALS = (32000.0, 64000.0, 16000.0, 12800.0, 20000.0, 25000.0, 40000.0, 50000.0)
+PROOF_MIN_DB = 8.0            # 64k on-minus-mid must clear this AND beat every rival that is not its submultiple
+SETTLE_S = 0.25               # discarded at the start of every segment before any statistic
+BLOCK = 120000                # fold block, samples (20 ms at 6 MS/s; a whole number of 375)
+COH_MIN = 0.9                 # a family below this coherence is not the comb
+SECOND_MARGIN_S = 0.25        # the edge's PHC bound must be this close to a whole/half second
+CLOSURE_TOL_NS = 50.0         # test 4
+BAND_DELAY = {"airspy-2E9C7DD7": {207.0e6: {"ns": -3.9, "sd_ns": 2.0, "cal_id": "mini207-1218",
+                                            "basis": "2026-12-18-timehat-mini-band-delay-and-i226-tick.md, one session"}}}
+
+
+# ------------------------------------------------------------------------------------------------------ primitives
+def fold_grid(fs):
+    """The global fold grid: the smallest whole number of samples holding a whole number of comb periods."""
+    from fractions import Fraction
+    r = Fraction(fs).limit_denominator(10 ** 6) / Fraction(F_COMB)      # samples per period
+    return r.numerator * (1 if r.denominator == 1 else 1), r.denominator   # (grid samples, periods per grid)
+
+
+def resample_16_15(x):
+    n = (x.size // 15) * 15; x = x[:n]; m = n * 16 // 15
+    X = np.fft.fft(x.astype(np.complex128)); Y = np.zeros(m, np.complex128); h = n // 2
+    Y[:h] = X[:h]; Y[m - (n - h):] = X[h:]
+    return (np.fft.ifft(Y) * (m / n)).astype(np.complex64)
+
+
+def comb_proof(x, fs, slice_s=0.4):
+    """RULE 1: the hive's detector on the 64k grid and its rivals; -> {grid: median dB}, verdict."""
+    import require_signals as RS
+    if abs(fs / F_COMB - round(fs / F_COMB)) > 1e-9:
+        if abs(fs * 16 / 15 / F_COMB - round(fs * 16 / 15 / F_COMB)) > 1e-9: raise ValueError(f"rate {fs}: no exact fold")
+        x = resample_16_15(x); fs = fs * 16 / 15
+    L = int(fs * slice_s); ns = max(1, x.size // L); out = {}
+    for g in RIVALS:
+        if abs(fs / g - round(fs / g)) > 1e-9: continue
+        out[int(g)] = float(np.median([RS.comb_grid_db(x[i * L:(i + 1) * L], fs, g) for i in range(ns)]))
+    d64 = out.get(64000, -99.0)
+    rivals = {g: v for g, v in out.items() if g not in (64000, 32000)}
+    ok = d64 >= PROOF_MIN_DB and all(d64 > v + 3.0 for v in rivals.values())
+    return {"present": bool(ok), "db": out, "min_db": PROOF_MIN_DB, "slices": ns, "slice_s": slice_s}
+
+
+def comb_rate(x, fs, min_snr_db=12.0):
+    """Receiver rate against the PHC from the harmonic-fit SLOPE over the 64 kHz lines (Survey's seqpps.comb_rate, on an
+    array).  -> r = observed spacing / 64 kHz; samples per PHC second = fs / r."""
+    n = min(1 << 23, 1 << int(np.floor(np.log2(x.size))))
+    X = np.abs(np.fft.fftshift(np.fft.fft(x[:n] * np.hanning(n).astype(np.float32)))) ** 2
+    df = fs / n; f = (np.arange(n) - n // 2) * df; M = int(0.45 * fs // LINE_HZ); W = max(2, int(3000 / df)); rows = []
+    c_est, best = 0.0, -1.0
+    for m in (-1, 0, 1):
+        k = int(round(m * LINE_HZ / df)) + n // 2; j = k - W + int(np.argmax(X[k - W:k + W]))
+        if X[j] > best: best, c_est = X[j], f[j] - m * LINE_HZ
+    for m in range(-M, M + 1):
+        k = int(round((m * LINE_HZ + c_est) / df)) + n // 2; lo, hi = k - W, k + W
+        if lo < 2 or hi > n - 2: continue
+        w = X[lo:hi]; j = int(np.argmax(w)); med = np.median(w); snr = 10 * np.log10(w[j] / med) if med > 0 else 0.0
+        if snr < min_snr_db or j < 1 or j > w.size - 2: continue
+        y0, y1, y2 = np.log(w[j - 1]), np.log(w[j]), np.log(w[j + 1]); den = y0 - 2 * y1 + y2
+        rows.append((m, f[lo + j] + (0.5 * (y0 - y2) / den if den else 0.0) * df, snr))
+    if len(rows) < 8: return {"ok": False, "why": f"{len(rows)} lines over {min_snr_db} dB", "n_lines": len(rows)}
+    R = np.array(rows); keep = np.ones(len(R), bool)
+    for _ in range(5):
+        co = np.polyfit(R[keep, 0], R[keep, 1], 1); res = R[:, 1] - np.polyval(co, R[:, 0])
+        s = np.median(np.abs(res[keep] - np.median(res[keep]))) * 1.4826 + 1e-9; nk = np.abs(res) < 4 * s
+        if nk.sum() < 8 or (nk == keep).all(): break
+        keep = nk
+    co, cov = np.polyfit(R[keep, 0], R[keep, 1], 1, cov=True); r = abs(co[0]) / LINE_HZ
+    return {"ok": True, "r": float(r), "r_ppm": float((r - 1) * 1e6), "sd_ppm": float(np.sqrt(cov[0, 0]) / LINE_HZ * 1e6),
+            "n_lines": int(keep.sum()), "intercept_hz": float(co[1]), "resid_hz": float(np.std(R[keep, 1] - np.polyval(co, R[keep, 0])))}
+
+
+def folded_families(x, fs, top=6, sep_hz=1500.0, bw=1.5e6):
+    """The strongest line families by folded power: [(offset_hz in [-32k, 32k), dB over the folded median)]."""
+    G, _ = fold_grid(fs); NF = G * 4096; nb = int(round(NF * LINE_HZ / fs))             # bins per 64 kHz
+    fr = np.fft.fftfreq(NF, 1 / fs); m = np.abs(fr) < bw; idx = np.round(fr[m] / (fs / NF)).astype(int) % nb
+    P = np.zeros(nb); w = np.hanning(NF).astype(np.float32); n = 0
+    for i in range(x.size // NF):
+        X = np.abs(np.fft.fft(x[i * NF:(i + 1) * NF] * w)) ** 2; P += np.bincount(idx, X[m], nb); n += 1
+    P /= max(n, 1); L = 10 * np.log10(P / np.median(P)); df = fs / NF; out = []; Lm = L.copy()
+    for _ in range(top):
+        j = int(np.argmax(Lm)); a, b, c = np.log(P[j - 1]), np.log(P[j]), np.log(P[(j + 1) % nb])
+        off = (j + 0.5 * (a - c) / (a - 2 * b + c)) * df; out.append((float((off + F_COMB) % LINE_HZ - F_COMB), float(L[j])))
+        k = int(sep_hz / df); Lm[np.arange(j - k, j + k + 1) % nb] = -99
+    return out
+
+
+def fine_series(x, s0, fs, f0, blk=BLOCK, kmax=96):
+    """Per block: (centre sample, fine time mod CELL, coherence, amplitude).  Blocks start on the GLOBAL grid."""
+    G, per = fold_grid(fs); a = (-s0) % G; x = x[a:]; s0 += a; blk = (blk // G) * G
+    y = x * np.exp(-2j * np.pi * f0 * (s0 + np.arange(x.size)) / fs).astype(np.complex64)
+    K = np.array([k for k in range(-kmax, kmax + 1) if k % (2 * per) == 0]); fr = K / (2 * per) * LINE_HZ; out = []
+    g = np.arange(-CELL / 2, CELL / 2, 5e-9)
+    for i in range(y.size // blk):
+        W = y[i * blk:(i + 1) * blk].reshape(-1, G).mean(0); z = np.fft.fft(W)[K % G]
+        a_ = np.abs(z); w = np.minimum(a_, 3 * np.median(a_)); u = w * z / a_.clip(1e-30)
+        S = np.abs(np.exp(2j * np.pi * np.outer(g, fr)) @ u); g0 = g[np.argmax(S)]
+        f = np.arange(g0 - 6e-9, g0 + 6e-9, 0.05e-9); S2 = np.abs(np.exp(2j * np.pi * np.outer(f, fr)) @ u); t = f[np.argmax(S2)]
+        out.append((s0 + i * blk + blk / 2, float(t), float(S2.max() / w.sum()), float(np.abs(np.sum(z * np.exp(2j * np.pi * t * fr))) / z.size)))
+    return np.array(out)
+
+
+def unwrap_cell(t): return np.unwrap(np.asarray(t) * 2 * np.pi / CELL) * CELL / (2 * np.pi)
+
+
+def q_fit(series, fs):
+    """Quadratic fit of a Q segment's fine time (unwrapped) in seconds of sample count: -> dict with poly and rms."""
+    t = series[:, 0] / fs; u = unwrap_cell(series[:, 1]); p = np.polyfit(t - t.mean(), u, 2)
+    return {"t_mid": float(t.mean()), "p": p.tolist(), "rms_ns": float(np.std(u - np.polyval(p, t - t.mean())) * 1e9),
+            "t0": float(t[0]), "t1": float(t[-1]), "n": int(len(t)), "coh": float(np.median(series[:, 2]))}
+
+
+def q_eval(q, t):
+    p = np.poly1d(q["p"]); return float(p(t - q["t_mid"])), float(p.deriv()(t - q["t_mid"]))
+
+
+def hermite(qa, qb):
+    """Phase across the gap from qa's end to qb's start, matching phase AND rate at both edges; qb moved by whole cells
+    onto qa's extrapolation.  -> (f(t), cells moved)."""
+    ta, tb = qa["t1"], qb["t0"]; pa, ra = q_eval(qa, ta); pb, rb = q_eval(qb, tb)
+    k = np.round((pb - (pa + ra * (tb - ta))) / CELL); pb -= CELL * k; h = tb - ta
+    def f(t):
+        s = (t - ta) / h
+        return (2*s**3 - 3*s**2 + 1) * pa + (s**3 - 2*s**2 + s) * h * ra + (-2*s**3 + 3*s**2) * pb + (s**3 - s**2) * h * rb
+    return f, int(k)
+
+
+def pps_cell(x, s0, fs, r, bin_s=2e-6, ncand=4):
+    """Fold the segment's power at one PHC second (fs / r samples); -> the best slot and its rivals, the edge refined."""
+    dec = max(1, int(round(fs * bin_s))); per = fs / r / dec
+    e = (np.abs(x[:(x.size // dec) * dec]) ** 2).reshape(-1, dec).mean(1); nb = int(per)
+    ph = np.minimum((np.arange(e.size) % per).astype(np.int64), nb - 1)
+    prof = np.bincount(ph, weights=e, minlength=nb)[:nb] / np.maximum(np.bincount(ph, minlength=nb)[:nb], 1)
+    md = np.median(prof); p2 = prof.copy(); cands = []
+    for _ in range(ncand):
+        i = int(np.argmax(p2)); p2[[(i + k) % nb for k in range(-20, 21)]] = md
+        cands.append({"sample": float(s0 + i * dec), "db": float(10 * np.log10(prof[i] / md))})
+    best = cands[0]
+    rival = max([c["db"] for c in cands[1:] if abs(((c["sample"] - best["sample"]) / (fs / r / 2)) % 1 - 0.5) > 0.45] + [float(10 * np.log10(p2.max() / md))])
+    n0 = refine_edge(x, s0, best["sample"], fs / r)
+    return {"edge_sample": n0, "db": best["db"], "next_db": rival, "margin_db": best["db"] - rival, "candidates": cands, "bin_s": dec / fs}
+
+
+def refine_edge(x, s0, n0, per, W=32, U=16):
+    """Sub-sample edge: average the upsampled POWER around every occurrence at period per (Survey's refine_edge)."""
+    acc = np.zeros(2 * W * U); cnt = 0; j = int(np.ceil((s0 + W - n0) / per))
+    while True:
+        p = n0 + j * per; c = int(np.floor(p)); fr = p - c
+        if c + W >= s0 + x.size: break
+        if c - W >= s0:
+            Z = np.fft.fft(x[c - W - s0:c + W - s0]); Zu = np.zeros(2 * W * U, complex); Zu[:W] = Z[:W]; Zu[-W:] = Z[-W:]
+            acc += np.roll(np.abs(np.fft.ifft(Zu)) ** 2, -int(round(fr * U))); cnt += 1
+        j += 1
+    if cnt == 0: return float(n0)
+    lo, hi = (W - 10) * U, (W + 10) * U; i = lo + int(np.argmax(acc[lo:hi])); y0, y1, y2 = acc[i - 1], acc[i], acc[i + 1]
+    den = y0 - 2 * y1 + y2; d = (i + (0.5 * (y0 - y2) / den if den else 0.0)) / U - W
+    return float(n0 + d)
+
+
+def read_bound(side):
+    """From the per-transfer PHC reads: t_upper(n) (ns, float) = the tightest upper bound on sample n's PHC time, and the
+    delivery latency's spread about it.  Latency only ADDS, so the least-delayed read is the bound."""
+    T = side["transfers"]; n = np.asarray(T["count_after"], np.float64); t = np.asarray(T["phc_ns"], np.float64); fs = side["rate_hz"]
+    lat = t - n / fs * 1e9; i = int(np.argmin(lat)); t0, n0 = t[i], n[i]
+    return (lambda s: t0 + (s - n0) / fs * 1e9), {"rel_min_ms": 0.0, "rel_median_ms": float(np.median(lat - lat[i]) / 1e6),
+                                                 "rel_max_ms": float((lat - lat[i]).max() / 1e6), "n_reads": int(n.size)}
+
+
+# ---------------------------------------------------------------------------------------------------------- solve
+def load_capture(cs16, side_path=None):
+    side = json.load(open(side_path or (os.path.splitext(cs16)[0] + ".json")))
+    mm = np.memmap(cs16, dtype=np.int16, mode="r")
+    return mm, side
+
+
+def iq(mm, a, b):
+    v = np.asarray(mm[2 * a:2 * b], np.float32); return (v[0::2] + 1j * v[1::2]).astype(np.complex64)
+
+
+def solve(mm, side, device=None):
+    fs = float(side["rate_hz"]); segs = side["segments"]; st = int(SETTLE_S * fs); device = device or side.get("device")
+    Q = [g for g in segs if (g.get("role") or "").upper().startswith("Q")]
+    X = [g for g in segs if g not in Q]
+    rec = {"wms_version": VERSION, "capture_id": side.get("capture_id"), "device": device, "rate_hz": fs,
+           "fold_grid": fold_grid(fs)[0], "grid_origin": 0, "q": [], "x": [], "tests": {}, "why": []}
+    rec["wms_id"] = hashlib.sha256(f"{side.get('capture_id')}|{VERSION}|{fs}|{SETTLE_S}|{BLOCK}".encode()).hexdigest()[:24]
+    tb, lat = read_bound(side); rec["read_latency"] = lat
+    # ---- transport (tests 1, 2) from the sidecar
+    tr = side.get("transport") or {}
+    rec["tests"]["1_counts"] = tr.get("test1_counts", {"pass": False}); rec["tests"]["2_count_vs_phc"] = tr.get("test2_count_vs_phc", {"pass": False})
+    if tr.get("verdict") != "PASS": rec["why"].append(f"transport {tr.get('verdict')}: {tr.get('why')}")
+    # ---- each Q: proof, rate, anchor, PPS
+    qfits = []
+    for g in Q:
+        a, b = g["start"] + st, g["end"]; x = iq(mm, a, b); q = {"i": g["i"], "fc_hz": g["fc_hz"]}
+        q["proof"] = comb_proof(x, fs)
+        if not q["proof"]["present"]: rec["why"].append(f"Q{g['i']}: comb not proved {q['proof']['db']}"); rec["q"].append(q); continue
+        q["rate"] = comb_rate(x, fs)
+        if not q["rate"]["ok"]: rec["why"].append(f"Q{g['i']}: no rate ({q['rate']['why']})"); rec["q"].append(q); continue
+        fam = folded_families(x, fs, top=3); off = fam[0][0]
+        ser = fine_series(x, a, fs, off); fit = q_fit(ser, fs); fit.update(family_off_hz=off, family_db=fam[0][1])
+        if fit["coh"] < COH_MIN: rec["why"].append(f"Q{g['i']}: fine-time coherence {fit['coh']:.2f} < {COH_MIN}")
+        q["anchor"] = fit; qfits.append(fit)
+        pc = pps_cell(x, a, fs, q["rate"]["r"]); q["pps"] = pc
+        # the comb edge nearest the PPS edge, on the comb's own fine time at that instant: n_edge (fractional sample)
+        tau, _ = q_eval(fit, pc["edge_sample"] / fs)        # fine time (s) of the comb edge grid at that instant, mod CELL
+        cell_samples = CELL * fs / q["rate"]["r"]
+        k = np.round((pc["edge_sample"] / fs - tau) / CELL)
+        q["n_edge"] = float((tau + k * CELL) * fs)            # the comb edge nearest the PPS edge, in samples
+        q["pps_minus_edge_ns"] = float((pc["edge_sample"] - q["n_edge"]) / fs * 1e9)
+        q["cell_margin_ns"] = float(CELL / 2 * 1e9 - abs(q["pps_minus_edge_ns"]))
+        # the second: the read bound at the edge, named at the nearest whole/half second
+        tb_ns = tb(pc["edge_sample"]); frac = (tb_ns % 1e9) / 1e9; near = round(frac * 2) / 2
+        q["second"] = {"t_upper_ns": int(tb_ns), "phc_s": int(tb_ns // 1e9) + (1 if near == 1.0 else 0), "edge_at": (0.0 if near in (0.0, 1.0) else 0.5),
+                       "margin_s": float(SECOND_MARGIN_S - abs(frac - near))}
+        if q["second"]["margin_s"] < 0: rec["why"].append(f"Q{g['i']}: edge {frac:.3f} s past the read bound, outside the second margin")
+        if pc["margin_db"] < 3.0: rec["why"].append(f"Q{g['i']}: PPS slot margin {pc['margin_db']:.1f} dB < 3")
+        rec["q"].append(q)
+    # ---- test 3: PPS against comb, between consecutive Q
+    qs = [q for q in rec["q"] if "pps" in q]; t3 = []
+    for qa, qb in zip(qs, qs[1:]):
+        ka = round((qb["second"]["phc_s"] + qb["second"]["edge_at"]) - (qa["second"]["phc_s"] + qa["second"]["edge_at"]))
+        r = 0.5 * (qa["rate"]["r"] + qb["rate"]["r"]); pred = ka * fs / r; got = qb["pps"]["edge_sample"] - qa["pps"]["edge_sample"]
+        sd = fs * ka * max(qa["rate"]["sd_ppm"], qb["rate"]["sd_ppm"]) * 1e-6
+        tol = max(0.5, 4 * sd, fs * ka * abs(qa["rate"]["r_ppm"] - qb["rate"]["r_ppm"]) * 1e-6)
+        t3.append({"q": [qa["i"], qb["i"]], "seconds": ka, "gap_samples": float(got - pred), "tol_samples": float(tol), "pass": bool(abs(got - pred) <= tol)})
+    rec["tests"]["3_pps_vs_comb"] = {"pairs": t3, "pass": bool(t3) and all(p["pass"] for p in t3)}
+    if not rec["tests"]["3_pps_vs_comb"]["pass"]: rec["why"].append("test 3: " + ("no Q pair" if not t3 else f"{[p['gap_samples'] for p in t3 if not p['pass']]} samples"))
+    # ---- test 4: Q-X-Q closure: predict the last Q's anchor from the Hermite of the previous two
+    t4 = []
+    for i in range(2, len(qfits)):
+        H, _ = hermite(qfits[i - 2], qfits[i - 1]); qc = qfits[i]
+        # extrapolate the bridge's end state linearly to qc's start, then compare qc's own phase there (mod CELL)
+        pb, rb = q_eval(qfits[i - 1], qfits[i - 1]["t1"]); pred = pb + rb * (qc["t0"] - qfits[i - 1]["t1"]); got, _ = q_eval(qc, qc["t0"])
+        d = ((got - pred) + CELL / 2) % CELL - CELL / 2
+        t4.append({"q": [qfits[i - 2]["n"], qfits[i - 1]["n"], qc["n"]], "closure_ns": float(d * 1e9), "tol_ns": CLOSURE_TOL_NS, "pass": bool(abs(d * 1e9) <= CLOSURE_TOL_NS)})
+    rec["tests"]["4_closure"] = {"triples": t4, "pass": all(p["pass"] for p in t4) if t4 else None}
+    if t4 and not rec["tests"]["4_closure"]["pass"]: rec["why"].append(f"test 4: closure {[p['closure_ns'] for p in t4 if not p['pass']]} ns")
+    # ---- excursions: family by coherence, fine time against the bridge, carry, band delay
+    for g in X:
+        a, b = g["start"] + st, g["end"]; x = iq(mm, a, b); xr = {"i": g["i"], "fc_hz": g["fc_hz"]}
+        prev = [q for q in qfits if q["t1"] <= a / fs]; nxt = [q for q in qfits if q["t0"] >= b / fs]
+        if not prev or not nxt: xr["carry"] = None; rec["x"].append(xr); continue
+        H, moved = hermite(prev[-1], nxt[0]); xr["carry"] = {"method": "bracket-hermite", "carry_s": nxt[0]["t0"] - prev[-1]["t1"], "cells_moved": moved}
+        fams = []
+        for off, lev in folded_families(x, fs, top=6):
+            s = fine_series(x, a, fs, off); d = (s[:, 1] - np.array([H(t) for t in s[:, 0] / fs]) + CELL / 2) % CELL - CELL / 2
+            dm = np.angle(np.mean(np.exp(2j * np.pi * d / CELL))) * CELL / (2 * np.pi); d = dm + ((d - dm + CELL / 2) % CELL - CELL / 2)
+            fams.append({"off_hz": off, "power_db": lev, "coh": float(np.median(s[:, 2])), "D_ns": float(np.median(d) * 1e9), "sd_ns": float(d.std() * 1e9), "n": int(d.size)})
+        best = max(fams, key=lambda f: f["coh"]); xr["families"] = fams
+        xr["comb_at_x"] = {"family_off_hz": best["off_hz"], "coh": best["coh"], "D_ns": best["D_ns"], "sd_ns": best["sd_ns"], "present": best["coh"] >= COH_MIN}
+        bd = (BAND_DELAY.get(device) or {}).get(g["fc_hz"])
+        xr["band_delay"] = ({"source": "comb_at_X", "ns": 0.0, "sd_ns": max(1.0, best["sd_ns"] / np.sqrt(best["n"])), "cal_id": None} if best["coh"] >= COH_MIN
+                            else {"source": "cal", "ns": bd["ns"], "sd_ns": bd["sd_ns"], "cal_id": bd["cal_id"]} if bd
+                            else {"source": "assumed0", "ns": 0.0, "sd_ns": 50.0, "cal_id": None, "bound": "unmeasured; 50 ns assumed"})
+        xr["retune_correction"] = {"method": "none", "basis": "Mini closure 0 +-5 ns, 2026-12-18", "cal_id": None}
+        rec["x"].append(xr)
+    rec["verdict"] = "PASS" if not rec["why"] else "FAIL"
+    return rec
+
+
+def t_of(rec, n):
+    """PHC time of sample n from the nearest Q anchor: (whole PHC seconds, fraction).  Fine time from the comb, the cell
+    from the PPS, the second from the reads.  Valid only on a PASS."""
+    q = min([q for q in rec["q"] if "second" in q], key=lambda q: abs(q["pps"]["edge_sample"] - n))
+    fs = rec["rate_hz"] / q["rate"]["r"]
+    # whole seconds stay an INT: a float64 at 1.2e9 s resolves only 238 ns (memory ns-timing-arithmetic-traps)
+    dt = q["second"]["edge_at"] + (n - q["n_edge"]) / fs; w = int(np.floor(dt)); return q["second"]["phc_s"] + w, dt - w
+
+
+# ------------------------------------------------------------------------------------------------------- selftest
+def _sim(fs=6e6, plan=((30.048e6, 1.2), (207.0e6, 0.8), (30.048e6, 1.2)), eps=-3.5e-6, ramp=8e-9, tick_ns=3.2, d=0.9e-6,
+         pps_at_s=1.0, drop_at=None, seed=3, phc0_ns=1_234_567_891_000_000_000):
+    """A physically simulated stream: comb edges on the tick grid, a PPS square's edges at every whole and half PHC
+    second (the comb edge at the whole second coincides with the PPS edge: one clock), band-limited, the receiver's rate
+    (1+eps) wandering by `ramp`/s, a band delay at 207 MHz of -3.9 ns, Gaussian noise, and a transfer log with latency.
+    Sample n's PHC time (truth): t(n) = n/fs/(1+eps) + 0.5*ramp*(n/fs)^2 + t_rx0."""
+    rng = np.random.default_rng(seed); parts = []; segs = []; s = 0; t_rx0 = 0.3217
+    def t_true(n): return n / fs / (1 + eps) + 0.5 * ramp * (n / fs) ** 2 + t_rx0
+    for i, (fc, secs) in enumerate(plan):
+        n = int(secs * fs); H = 48; B = 2.6e6; half = H / fs
+        tn = t_true(np.arange(s - H, s + n + H))                        # PHC time of each sample
+        dd = d + (-3.9e-9 if fc > 1e8 else 0.0)
+        k0 = int(np.floor((tn[0] - dd) / 15.625e-6)) - 1; k1 = int(np.ceil((tn[-1] - dd) / 15.625e-6)) + 1
+        k = np.arange(k0, k1); te = np.floor(k * 15625.0 / tick_ns) * tick_ns * 1e-9 + dd       # comb edges (PHC s), truncated
+        sg = np.where(k % 2 == 0, 1.0, -1.0); amp = np.ones(k.size) * (1.0 if fc < 1e8 else 0.25)   # X: the comb 12 dB down, as at 207 MHz on calretune6
+        # the PPS: edges at whole (+) and half (-) seconds, 6 dB stronger than a comb edge at Q
+        kp = np.arange(int(np.floor(tn[0] / 0.5)) - 1, int(np.ceil(tn[-1] / 0.5)) + 1)
+        te = np.r_[te, kp * 0.5 + dd]; sg = np.r_[sg, np.where(kp % 2 == 0, 1.0, -1.0)]; amp = np.r_[amp, np.full(kp.size, 2.0 if fc < 1e8 else 0.0)]
+        y = np.zeros(n, np.complex128); lo = 0.3 + 0.001 * i
+        # sample index of each edge: invert t_true locally (linear in the segment)
+        ne = np.interp(te, tn, np.arange(s - H, s + n + H)); c = np.round(ne).astype(np.int64)
+        ph = sg * amp * np.exp(-2j * np.pi * (fc * (1 + 2e-7) * te) + 1j * lo)
+        for o in range(-H, H + 1):
+            si = c + o; ok = (si >= s) & (si < s + n); tau = (si[ok] - ne[ok]) / fs
+            h = 2 * B / fs * np.sinc(2 * B * tau) * (0.5 + 0.5 * np.cos(np.pi * tau / half))
+            np.add.at(y, si[ok] - s, ph[ok] * h)
+        y *= 3000.0; y += 400.0 * (rng.standard_normal(n) + 1j * rng.standard_normal(n))
+        if fc > 1e8:   # a strong broadcast-like family of unrelated lines, to tempt a power-ranked family choice
+            tt = np.arange(s, s + n) / fs; y += 2500.0 * np.exp(2j * np.pi * (-28627.0 + 64000.0 * np.arange(-6, 7)[:, None]) * tt[None, :]).sum(0) * np.exp(2j * np.pi * rng.random())
+        parts.append(y); segs.append({"i": i, "role": "Q" if fc < 1e8 else "X", "fc_hz": fc, "start": s, "end": s + n}); s += n
+    x = np.concatenate(parts)
+    if drop_at is not None: x = np.r_[x[:drop_at[0]], x[drop_at[0] + drop_at[1]:]]      # samples LOST, count continues
+    cnt = np.arange(65536, x.size + 1, 65536); lat = rng.uniform(1e6, 4e6, cnt.size)
+    # the PHC reads: truth of the LAST sample delivered (+ latency); a lost block makes later reads later for the count
+    lost_before = lambda c: (drop_at[1] if drop_at is not None and c > drop_at[0] else 0)
+    phc = [int(phc0_ns + t_true(c + lost_before(c)) * 1e9 + l) for c, l in zip(cnt, lat)]
+    xi = np.empty(2 * x.size, np.int16); xi[0::2] = np.clip(np.round(x.real), -32768, 32767); xi[1::2] = np.clip(np.round(x.imag), -32768, 32767)
+    side = {"capture_id": "simcap", "device": "airspy-2E9C7DD7", "rate_hz": fs, "segments": segs,
+            "transfers": {"count_after": cnt.tolist(), "phc_ns": phc, "dropped_samples": [0] * cnt.size, "sample_count": [65536] * cnt.size},
+            "transport": {"verdict": "PASS", "test1_counts": {"pass": True}, "test2_count_vs_phc": {"pass": True}}}
+    def truth(n):
+        """(whole PHC seconds as an int, fraction) of sample n IN THE INJECTION-POINT FRAME: the ADC saw the sample d later
+        than a signal at the injector would be timed, and the watermark removes exactly that d (it is common to comb, PPS and
+        signal after the injection point).  Never one float at 1.2e9 s (238 ns resolution)."""
+        f = (phc0_ns % 10 ** 9) / 1e9 + t_true(n + lost_before(n)) - d; w = int(np.floor(f)); return phc0_ns // 10 ** 9 + w, f - w
+    return xi, side, truth
+
+
+def _selftest():
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        # 1. clean: PASS; the comb proved on both Q; t_of recovers the truth to a few ns; comb-at-X finds the coherent family
+        xi, side, truth = _sim(); p = os.path.join(td, "sim.cs16"); xi.tofile(p); mm = np.memmap(p, dtype=np.int16, mode="r")
+        r = solve(mm, side)
+        assert r["verdict"] == "PASS", r["why"]
+        assert all(q["proof"]["present"] for q in r["q"]) and all(q["proof"]["db"][64000] > q["proof"]["db"][16000] for q in r["q"])
+        errs = []
+        for n in (4_000_000, 7_300_000, 17_000_000):
+            w, f = t_of(r, n); wt, ft = truth(n); errs.append((w - wt) * 1e9 + (f - ft) * 1e9)
+        assert max(abs(e) for e in errs) < 10.0, errs
+        xq = r["x"][0]; assert xq["comb_at_x"]["present"] and xq["band_delay"]["source"] == "comb_at_X", xq["comb_at_x"]
+        pw = max(xq["families"], key=lambda f: f["power_db"]); assert pw["coh"] < COH_MIN and abs(pw["off_hz"] + 28627) < 300, pw
+        assert abs(xq["comb_at_x"]["D_ns"] + 3.9) < 2.0, xq["comb_at_x"]      # the simulated band delay, read from the comb at X
+        assert r["tests"]["3_pps_vs_comb"]["pass"] and r["tests"]["4_closure"]["pass"] is None   # only two Q: no triple
+        d_sim = xq["comb_at_x"]["D_ns"]
+        # 2. a 1,000-sample loss inside the excursion: test 3 FAILS (the PPS interval is short of the comb's prediction)
+        xi2, side2, _ = _sim(drop_at=(9_500_000, 1000)); p2 = os.path.join(td, "drop.cs16"); xi2.tofile(p2)
+        r2 = solve(np.memmap(p2, dtype=np.int16, mode="r"), side2)
+        g3 = r2["tests"]["3_pps_vs_comb"]["pairs"][0]
+        assert r2["verdict"] == "FAIL" and not g3["pass"] and abs(g3["gap_samples"] + 1000) < 5, g3
+        # 3. three Q and two X: test 4 runs and passes on a clean stream; a loss between the last pair FAILS it
+        plan = ((30.048e6, 1.2), (207.0e6, 0.8), (30.048e6, 1.2), (207.0e6, 0.8), (30.048e6, 1.2))
+        xi3, side3, truth3 = _sim(plan=plan); p3 = os.path.join(td, "three.cs16"); xi3.tofile(p3)
+        r3 = solve(np.memmap(p3, dtype=np.int16, mode="r"), side3)
+        assert r3["verdict"] == "PASS" and r3["tests"]["4_closure"]["pass"], (r3["why"], r3["tests"]["4_closure"])
+        c4 = r3["tests"]["4_closure"]["triples"][0]["closure_ns"]
+        xi4, side4, _ = _sim(plan=plan, drop_at=(21_000_000, 6)); p4 = os.path.join(td, "slip.cs16"); xi4.tofile(p4)
+        r4 = solve(np.memmap(p4, dtype=np.int16, mode="r"), side4)
+        t4 = r4["tests"]["4_closure"]["triples"][0]
+        assert not t4["pass"] and abs(abs(t4["closure_ns"]) - 1000.0) < 100, t4        # 6 samples = 1.0 us, caught by closure
+        # 4. a transport FAIL in the sidecar is a FAIL here whatever the RF says
+        side5 = dict(side, transport={"verdict": "FAIL", "why": ["libairspy dropped 65536"], "test1_counts": {"pass": False}, "test2_count_vs_phc": {"pass": True}})
+        assert solve(mm, side5)["verdict"] == "FAIL"
+    print(f"wms selftest OK -- clean stream PASS, t_of within {max(abs(e) for e in errs):.1f} ns of truth at three samples, comb proved "
+          f"64k over rivals on every Q; comb-at-X picks the coherent family (the strongest power, an unrelated line set, has coherence "
+          f"{pw['coh']:.2f}) and reads the simulated band delay as {d_sim:+.1f} ns; a 1,000-sample loss FAILS test 3 "
+          f"({g3['gap_samples']:+.0f} samples); a 6-sample slip FAILS test 4 ({t4['closure_ns']:+.0f} ns; clean closure {c4:+.1f} ns); "
+          "a transport FAIL is a FAIL")
+
+
+def main():
+    if "--selftest" in sys.argv: _selftest(); return
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("cs16"); ap.add_argument("--side", default=None); ap.add_argument("--json", default=None)
+    a = ap.parse_args(); mm, side = load_capture(a.cs16, a.side); r = solve(mm, side)
+    out = json.dumps(r, default=float, allow_nan=False)
+    if a.json: open(a.json, "w").write(out)
+    print(json.dumps({"verdict": r["verdict"], "why": r["why"], "wms_id": r["wms_id"],
+                      "q": [{"i": q["i"], "proof64k": q.get("proof", {}).get("db", {}).get(64000), "r_ppm": q.get("rate", {}).get("r_ppm"),
+                             "pps_db": q.get("pps", {}).get("db"), "margin_db": q.get("pps", {}).get("margin_db"), "second_margin_s": q.get("second", {}).get("margin_s")} for q in r["q"]],
+                      "x": [{"i": x["i"], "fam": x.get("comb_at_x"), "band_delay": x.get("band_delay")} for x in r["x"]]}, default=float))
+
+
+if __name__ == "__main__":
+    main()
