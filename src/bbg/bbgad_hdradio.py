@@ -23,7 +23,7 @@ Outputs: (a) to bbgld's socket, the observation for the local chain (mark_phc ex
 (b) when --marks-log is given (a LOCKED producer), one rtcm1313.mark_to_json line per observation for bbgad@exchange;
 (c) the local record <marks-log>.records.jsonl.  A mark-only observation (no label) goes to bbgld only, never on the wire.
 
-    bbgad_hdradio.py --sock /run/bbgld/bbgad.sock --producer <host> --marks-log /var/lib/bbg/hd-marks.jsonl
+    bbgad_hdradio.py --sock /run/bbgld/bbgad.sock --producer <host> --marks-log /var/lib/bbgld/hdradio-marks.jsonl
     bbgad_hdradio.py --selftest [--raw FILE --fs HZ --fc HZ]     # end to end through a FAKE capture (an FM-band sc16 raw)
 """
 import argparse, hashlib, json, os, re, socket, subprocess, sys, tempfile, time
@@ -429,11 +429,13 @@ def _selftest(raw, fs, fc, seconds=8.0):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="bbgad@hdradio -- HD Radio frame marks for the cold start")
     ap.add_argument("--sock", default="/run/bbgld/bbgad.sock"); ap.add_argument("--producer", default=os.uname().nodename)
-    ap.add_argument("--marks-log", default=None); ap.add_argument("--item-prefix", default="hd")
+    # the marks log: one rtcm1313.mark_to_json line per observation, appended; bbgad@remote tails it; "" turns it off
+    ap.add_argument("--marks-log", default="/var/lib/bbgld/hdradio-marks.jsonl")
+    ap.add_argument("--item-prefix", default="hd")
     ap.add_argument("--selftest", action="store_true"); ap.add_argument("--raw"); ap.add_argument("--fs", type=float, default=10e6)
     ap.add_argument("--fc", type=float, default=None, help="the raw's center frequency, Hz (required with --raw)")
     a = ap.parse_args()
     if a.selftest:
         if a.raw and a.fc is None: ap.error("--fc is required with --raw")
         _selftest(a.raw, a.fs, a.fc); sys.exit(0)
-    run(a.sock, a.producer, a.marks_log, a.item_prefix)
+    run(a.sock, a.producer, a.marks_log or None, a.item_prefix)

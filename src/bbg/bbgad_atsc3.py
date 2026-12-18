@@ -12,7 +12,7 @@ within PERIOD_TOL_PPM of P (RF12's 2218/9 ms; other configurations are refused u
 under RESID_MAX_NS.  No fold: a producer on an indoor whip heard every RF12 bootstrap (244 of 244 at 11/8/5) and the line through them is the
 averaging.  SigClock named by RF channel ("a3:rf12"); the facility is not read without L1.
 
-    bbgad_atsc3.py --sock /run/bbgld/bbgad.sock --producer <host> --marks-log /var/lib/bbg/a3-marks.jsonl
+    bbgad_atsc3.py --sock /run/bbgld/bbgad.sock --producer <host> --marks-log /var/lib/bbgld/atsc3-marks.jsonl
     bbgad_atsc3.py --selftest [--raw FILE.sc16]        # synthetic train + chain delay + (with --raw) a real capture as a fake one
 """
 import argparse, json, os, socket, sys, tempfile, time
@@ -261,8 +261,10 @@ def _selftest(raw=None):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="bbgad@atsc3 -- ATSC 3.0 bootstrap marks for the cold start")
     ap.add_argument("--sock", default="/run/bbgld/bbgad.sock"); ap.add_argument("--producer", default=os.uname().nodename)
-    ap.add_argument("--marks-log", default=None); ap.add_argument("--item-prefix", default="atsc3")
+    # the marks log: one rtcm1313.mark_to_json line per observation, appended; bbgad@remote tails it; "" turns it off
+    ap.add_argument("--marks-log", default="/var/lib/bbgld/atsc3-marks.jsonl")
+    ap.add_argument("--item-prefix", default="atsc3")
     ap.add_argument("--selftest", action="store_true"); ap.add_argument("--raw")
     a = ap.parse_args()
     if a.selftest: _selftest(a.raw); sys.exit(0)
-    run(a.sock, a.producer, a.marks_log, a.item_prefix)
+    run(a.sock, a.producer, a.marks_log or None, a.item_prefix)
