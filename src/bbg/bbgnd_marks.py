@@ -52,6 +52,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rtcm1313 as R                                                     # noqa: E402
 
 K_STEP = 5.0                 # a step candidate is this many sd (pair) from the prediction ...
+RATE_PRIOR = 1e-10           # while a segment has ONE point its prediction carries no rate, so the step limit also allows
+                             # RATE_PRIOR x the gap (270 ns at 45 min): MEASURED 12-18 on MadHat's a3:rf12, three marks 45 min
+                             # apart collinear to 2 ns at +3.55e-11 read as step_candidate then step_candidate_replaced against
+                             # the 60 ns floor, so the track could never confirm.  1e-10 is loose for any plausible station or
+                             # reference and a 38 ms emission step still fails it by five orders.  Not applied once the segment
+                             # fits its own rate (two points), where the prediction's sd grows with the gap by itself
 FLOOR_NS = {3: 2000.0,       # ... and at least this far: HD frame clocks (edge scatter 0.2-0.8 us on clean records)
             4: 60.0}         #     ATSC 3.0 bootstrap clocks (15 ns across epochs)
 SCATTER_MIN_N = 4            # ... and at least K_STEP x the segment's OWN residual scatter once it has this many points
@@ -223,6 +229,7 @@ class SigClockMarks:
         d = B - pred
         scat = _scatter(tr.seg)
         thr = max(K_STEP * math.hypot(sd, sdp), FLOOR_NS.get(self.observable, 0.0), self.k_scatter * scat)
+        if len(tr.seg) < 2: thr = max(thr, RATE_PRIOR * abs(t - tr.seg[-1][0]))      # no rate known yet: allow a plausible one
         ev.update(pred_ns=float(pred), resid_ns=float(d), limit_ns=thr, scatter_ns=scat)
         if abs(d) <= thr:
             cleared = len(tr.cand)
@@ -234,6 +241,7 @@ class SigClockMarks:
         if tr.cand:
             tc, Bc, sdc = tr.cand[-1]
             lim = max(K_STEP * math.hypot(sd, sdc), FLOOR_NS.get(self.observable, 0.0), self.k_scatter * scat)
+            if len(tr.seg) < 2: lim = max(lim, RATE_PRIOR * abs(t - tc))                 # the pair test, same allowance
             if abs(B - Bc) <= lim:
                 tr.cand.append((t, B, sd))
                 if len(tr.cand) >= CONFIRM_N:
@@ -713,6 +721,22 @@ def _selftest():
     assert dk.ingest(o0) is None and dk.counts["duplicate"] == 1, "a replay under the wire name must still dedupe"
     print("desk names label-free HD by frequency OK: HD-100100 -> hd:facA (both names on the event), none at 101.7 refused, two at 100.9 refused, replay deduped", flush=True)
     print("label-free HD marks: accepted on observable 3 as a phase-only track, FLAG_LABEL_FREE published, promoted by one label and not demoted", flush=True)
+    # --- RATE PRIOR on a one-point segment: a 3.6e-11 ramp observed every 45 min (MadHat's a3:rf12 on 12-18) CONFIRMS and fits
+    #     its rate; a 38 ms emission step at the same cadence is still a step; a +300 ns jump once the rate is fitted is a candidate
+    rp = SigClockMarks("rp:rf12", 4, 207_000_000, P12, float(G12), "MadHat", {"x310"}); RATE = 3.6e-11; B0 = 67_425_037.0
+    def ramp(k): return B0 + RATE * (k * MIN5)
+    for k, want in ((0, "first"), (9, "confirm"), (18, "confirm"), (27, "confirm")):
+        e = rp.observe(b_obs(k, ramp(k), sd=3.0, label_gps_ns=None)); assert e["event"] == want, (k, e)
+    assert len(rp.tracks["MadHat"].seg) == 4 and rp.tracks["MadHat"].steps == 0
+    pub = rp.publish(T0 + 27 * MIN5 + 10 ** 9); assert abs(pub["omega_ns_s"] - RATE * 1e9) < 0.005, pub["omega_ns_s"]   # 0.036 ns/s fitted
+    e = rp.observe(b_obs(36, ramp(36) + 300.0, sd=3.0, label_gps_ns=None)); assert e["event"] == "step_candidate", e      # rate known: no allowance
+    e = rp.observe(b_obs(45, ramp(45), sd=3.0, label_gps_ns=None)); assert e["event"] == "confirm" and e["outliers_cleared"] == 1, e
+    rs = SigClockMarks("rs:rf12", 4, 207_000_000, P12, float(G12), "MadHat", {"x310"})
+    e = rs.observe(b_obs(0, B0, sd=3.0, label_gps_ns=None)); assert e["event"] == "first"
+    e = rs.observe(b_obs(9, B0 + 38.0e6, sd=3.0, label_gps_ns=None)); assert e["event"] == "step_candidate" and e["limit_ns"] < 400, e
+    e = rs.observe(b_obs(18, B0 + 38.0e6, sd=3.0, label_gps_ns=None)); assert e["event"] == "step_confirmed" and e["kind"] == "edge", e
+    print("rate prior OK: a 3.6e-11 ramp at 45 min cadence confirms on a one-point segment (limit 270 ns) and fits 0.036 ns/s; a 38 ms step "
+          "still steps; a +300 ns jump with the rate known is a candidate", flush=True)
     print("selftest OK -- steady B published with epoch = last confirmation and an offset learned for the second producer; "
           "an outlier sets STEP_PENDING and clears without a step; a 14,557-frame LABEL step and +19 us / +38.0 ms EDGE steps "
           "are confirmed and classified; RF12 noise under its floor is not a step; "
