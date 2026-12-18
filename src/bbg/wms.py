@@ -443,17 +443,28 @@ def solve(mm, side, device=None):
         if not q["rate"]["ok"]: rec["why"].append(f"Q{g['i']}: no rate ({q['rate']['why']})"); rec["q"].append(q); continue
         qinfo.append((g, a, b, q))
 
+    # The heavy calls, memoized on what they actually depend on, so that locating a retune loss does not redo them per candidate
+    # assignment (Caleb, 2026-12-18, from the lead's TimeHat timing: 75 s clean, 300 s with one block lost at each retune): a Q's
+    # offset is FIXED across assignments (test 3 fixes each pair's total), so its anchor and PPS cell are computed once; the proof
+    # at an X does not depend on the offset at all; and an X's series takes only k + 1 distinct offsets in a gap of k blocks.
+    # Same function, same arguments -> the same value, so the records are bit-identical to the unmemoized build.
+    import copy
+    memo = {}
+    def once(key, fn):
+        if key not in memo: memo[key] = fn()
+        return copy.deepcopy(memo[key])
+
     def build(offsets, why):
         """Everything that depends on the TRUE sample index (recorded index + samples lost before that segment): anchors,
         PPS cell, the second, tests 3-4, the excursions.  offsets: {segment i: lost samples before it}."""
         out = {"q": [], "x": [], "tests": {}}; qfits = []
         for g, a, b, q0 in qinfo:
             q = dict(q0); o = offsets.get(g["i"], 0)
-            fit = _q_anchor(src, a, b, o, fs)
+            fit = once(("anchor", g["i"], o), lambda: _q_anchor(src, a, b, o, fs))
             if fit["coh"] < COH_MIN: why.append(f"Q{g['i']}: fine-time coherence {fit['coh']:.2f} < {COH_MIN}")
             if fit["rms_ns"] > ANCHOR_RMS_MAX_NS: why.append(f"Q{g['i']}: anchor fit rms {fit['rms_ns']:.0f} ns > {ANCHOR_RMS_MAX_NS:.0f}: a drop or a step inside the anchor")
             q["anchor"] = fit; qfits.append(fit)
-            pc = pps_cell(src, a, b, o, fs, q["rate"]["r"]); q["pps"] = pc
+            pc = once(("pps", g["i"], o), lambda: pps_cell(src, a, b, o, fs, q["rate"]["r"])); q["pps"] = pc
             tau, _ = q_eval(fit, pc["edge_sample"] / fs); k = np.round((pc["edge_sample"] / fs - tau) / CELL)
             q["n_edge"] = float((tau + k * CELL) * fs)                      # TRUE index of the comb edge nearest the PPS edge
             q["pps_minus_edge_ns"] = float((pc["edge_sample"] - q["n_edge"]) / fs * 1e9)
@@ -482,9 +493,10 @@ def solve(mm, side, device=None):
                 xr["band_delay"] = {"source": "bridge", "ns": 0.0, "sd_ns": 30.0, "cal_id": None}; out["x"].append(xr); continue
             (jp, qp), (jn, qn) = prev[-1], nxt[0]
             H, moved = hermite(qp, qn); xr["carry"] = {"method": "bracket-hermite", "carry_s": qn["t0"] - qp["t1"], "cells_moved": moved, "bridge_q": [qs[jp]["i"], qs[jn]["i"]]}
-            fams, ser = _x_families(src, a, b, o, fs, H); best = pick_family(fams); xr["families"] = fams; xr["family_pick"] = family_ambiguity(fams, best)
+            fams, ser = once(("xfam", g["i"], o, qs[jp]["offset_samples"], qs[jn]["offset_samples"]), lambda: _x_families(src, a, b, o, fs, H))
+            best = pick_family(fams); xr["families"] = fams; xr["family_pick"] = family_ambiguity(fams, best)
             xr["comb_at_x"] = {"family_off_hz": best["off_hz"], "coh": best["coh"], "D_ns": best["D_ns"], "sd_ns": best["sd_ns"], "n": best["n"], "present": best["coh"] >= COH_MIN}
-            xr["proof"] = comb_proof(src, a, b, fs, min_db=PROOF_MIN_DB_X)   # RULE 1 at the excursion tune: notched, median grid against rivals
+            xr["proof"] = once(("proof_x", g["i"]), lambda: comb_proof(src, a, b, fs, min_db=PROOF_MIN_DB_X))   # RULE 1 at the excursion tune: notched, median grid against rivals
             # ---- the X's fine time: its OWN comb edges where they are proven and agree with the bridge, else the bridge (Bob's go, 12-18)
             ft = fit_D(ser) if ser is not None else None; why_x = []
             if not xr["comb_at_x"]["present"]: why_x.append(f"family coherence {best['coh']:.2f} < {COH_MIN}")
