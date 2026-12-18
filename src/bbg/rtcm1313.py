@@ -153,6 +153,57 @@ def sigcorr_decode(p):
             "ref_relative": bool(fl & FLAG_REF_RELATIVE), "ref": ref.rstrip(b"\0").decode()}
 
 
+# --- BBG-SIGCORR (sub-type 2, VERSION 2) -- a SigClock whose observable is a MARK on a LABEL GRID (2026-12-18) ---------
+# For the no-GNSS cold start (docs/design/bbgld-cold-start-from-hd-radio.md, "Interfaces").  One number per SigClock:
+# theta = B = arrival(GPS) - t(label), in ns, a double: NOT reduced mod anything, because a split into whole periods plus a
+# remainder is a rounding convention a producer and a consumer could apply differently (an edge 0.73 s off the grid sits
+# 13 ms from HD's half-frame boundary).  `epoch` is the last CONFIRMING observation (re-measured, no step), never the last
+# change; `bbgnd_now` is stamped on every message, so age = bbgnd_now - epoch needs no local clock (a no-NTP consumer's
+# REALTIME is not a clock).  The period is an exact RATIONAL in ns so no consumer re-derives it; grid_phase is the label
+# grid's phase mod the period on the GPS scale (0 for HD by the ALFN's definition; measured for an ATSC 3.0 station).
+# Version 1 stays for PN511 and the pilot.  sigcorr_decode() is UNCHANGED and still refuses version 2, so a v1 consumer
+# (bbgad_signet) can never ingest a mark-on-grid SigClock as a PN511 one.
+SIGCORR2_FMT = ">B16sIBqddfffBB8sQIdHqq"
+OBS_HD_FRAME, OBS_ATSC3_BOOT = 3, 4
+OBSERVABLES.update({OBS_HD_FRAME: "HD frame", OBS_ATSC3_BOOT: "ATSC3 bootstrap"})
+FLAG_STEP_PENDING, FLAG_UNLOCKED = 4, 8       # a step seen and not re-confirmed: DO NOT USE; HD lock bit 0: no mark-only use
+THETA_MAX_NS = 2.0 ** 53                       # beyond ~104 days a double no longer resolves 1 ns: refuse, never round
+
+
+def sigcorr2_encode(sig_id, freq_hz, observable, epoch_gps_ns, theta_ns, omega_ns_s, sd_theta_ns, sd_omega_ns_s, cov,
+                    n_clocks, flags, ref, period_ns, grid_phase_ns, steps, last_step_gps_ns, now_gps_ns, source=SIGCORR_NET):
+    """period_ns: a fractions.Fraction (or int) -- the mark's exact period in ns.  Raises on a value that would not
+    survive the wire exactly (NaN theta, |theta| >= 2**53 ns, a period whose numerator or denominator does not fit)."""
+    from fractions import Fraction
+    p = Fraction(period_ns)
+    if not (theta_ns == theta_ns) or abs(theta_ns) >= THETA_MAX_NS:
+        raise ValueError(f"theta {theta_ns!r} ns cannot be carried to 1 ns in a double")
+    if p <= 0 or p.numerator >= 2 ** 64 or p.denominator >= 2 ** 32:
+        raise ValueError(f"period {p} ns does not fit uint64/uint32")
+    if not 0 <= grid_phase_ns < p:
+        raise ValueError(f"grid phase {grid_phase_ns} ns is not in [0, period)")
+    body = struct.pack(SIGCORR2_FMT, source, sig_id.encode()[:16], int(freq_hz), observable, int(epoch_gps_ns), float(theta_ns),
+                       float(omega_ns_s), float(sd_theta_ns), float(sd_omega_ns_s), float(cov), n_clocks, flags, ref.encode()[:8],
+                       p.numerator, p.denominator, float(grid_phase_ns), min(int(steps), 65535), int(last_step_gps_ns or 0),
+                       int(now_gps_ns))
+    return frame(payload(SUB_SIGCORR, 2, body))
+
+
+def sigcorr2_decode(p):
+    """-> dict, or None if not a SIGCORR version-2 payload.  age_s comes from the message's own two stamps."""
+    from fractions import Fraction
+    if msg_number(p) != MSG or p[2] != SUB_SIGCORR or p[3] != 2: return None
+    (src, sid, fhz, obs, ep, th, om, sdt, sdo, cv, n, fl, ref, pn, pd, gph, st, lst, now) = \
+        struct.unpack(SIGCORR2_FMT, p[4:4 + struct.calcsize(SIGCORR2_FMT)])
+    return {"kind": "SigNetCorr" if src == SIGCORR_NET else "SigLocalCorr", "version": 2, "sigclock": sid.rstrip(b"\0").decode(),
+            "freq_hz": fhz, "observable": OBSERVABLES.get(obs, str(obs)), "observable_code": obs, "epoch_gps_ns": ep,
+            "theta_ns": th, "omega_ns_s": om, "sd_theta_ns": sdt, "sd_omega_ns_s": sdo, "cov": cv, "n_clocks": n,
+            "geometry_removed": bool(fl & FLAG_GEOMETRY_REMOVED), "ref_relative": bool(fl & FLAG_REF_RELATIVE),
+            "step_pending": bool(fl & FLAG_STEP_PENDING), "unlocked": bool(fl & FLAG_UNLOCKED), "ref": ref.rstrip(b"\0").decode(),
+            "period_ns": Fraction(pn, pd), "grid_phase_ns": gph, "steps": st, "last_step_gps_ns": lst or None,
+            "bbgnd_now_gps_ns": now, "age_s": (now - ep) / 1e9}
+
+
 def _selftest():
     # CRC-24Q known answer: RTCM 1005-style reference vector is not at hand; use the defining property instead --
     # a frame's CRC over (header+payload+crc) residue is zero, and a single flipped bit is always caught.
@@ -185,6 +236,31 @@ def _selftest():
     assert sc["kind"] == "SigNetCorr" and sc["sigclock"] == "ATSC24-PN511" and sc["channel"] == 24 and sc["observable"] == "PN511"
     assert abs(sc["theta_ns"] - 8273.125) < 1e-9 and sc["ref_relative"] and not sc["geometry_removed"] and sc["ref"] == "FoB1"
     assert obs_decode(pc[0]) is None and hb_decode(pc[0]) is None and sigcorr_decode(po[0]) is None
+    # version 2: an HD frame clock whose B is hours plus seconds, carried to the ns; and the v1 decoder REFUSES it
+    from fractions import Fraction
+    TF = Fraction(65536 * 10 ** 9, 44100)                                        # HD's L1 frame, exactly, in ns
+    B = 3 * 3600e9 + 17.25e9 + 123456.789                                         # hours + 15-19 s + an edge offset
+    f2 = sigcorr2_encode("HD-105900", 105_900_000, OBS_HD_FRAME, 1_480_000_000_000_000_000, B, 0.0, 800.0, 1e-3, 0.0, 2,
+                         FLAG_REF_RELATIVE | FLAG_STEP_PENDING, "FoB0", TF, 0.0, 1, 1_479_999_000_000_000_000,
+                         1_480_000_300_000_000_000)
+    p2, _ = parse_frames(f2); s2 = sigcorr2_decode(p2[0])
+    assert s2["sigclock"] == "HD-105900" and s2["freq_hz"] == 105_900_000 and s2["observable"] == "HD frame"
+    assert s2["theta_ns"] == B and s2["period_ns"] == TF and s2["step_pending"] and not s2["unlocked"] and s2["steps"] == 1
+    assert abs(s2["age_s"] - 300.0) < 1e-9 and s2["last_step_gps_ns"] == 1_479_999_000_000_000_000
+    assert sigcorr_decode(p2[0]) is None and sigcorr2_decode(pc[0]) is None        # neither version's decoder takes the other
+    P12 = Fraction(2218 * 10 ** 6, 9)                                            # an ATSC 3.0 frame period, 246.444... ms
+    s3 = sigcorr2_decode(parse_frames(sigcorr2_encode("ATSC3-RF12-BOOT", 207_000_000, OBS_ATSC3_BOOT, 1, -2.5e9, 0, 15, 0, 0,
+                                                      2, 0, "FoB0", P12, 1234.5, 0, 0, 2))[0][0])
+    assert s3["period_ns"] == P12 and s3["grid_phase_ns"] == 1234.5 and s3["last_step_gps_ns"] is None
+    for bad in (dict(theta=float("nan")), dict(theta=2.0 ** 53), dict(period=Fraction(1, 2 ** 33)), dict(phase=float(P12))):
+        try:
+            sigcorr2_encode("X", 1, 4, 0, bad.get("theta", 0.0), 0, 0, 0, 0, 0, 0, "", bad.get("period", P12),
+                            bad.get("phase", 0.0), 0, 0, 0)
+        except ValueError:
+            continue
+        raise AssertionError(f"sigcorr2_encode accepted {bad}")
+    print(f"selftest OK -- 1313/SIGCORR v2 ({len(f2)} B) carries B of hours to the ns, an exact period, its flags and age, "
+          "and refuses what it cannot carry; ", end="")
     print(f"selftest OK -- 1313/SIGCORR ({len(fs_)} B) round-trips as a SigNetCorr; ", end="")
     print(f"selftest OK -- 1313/HB ({len(f)} B) and 1313/OBS ({len(fo)} B) round-trip, missing values survive as empty, "
           "decoders refuse each other's sub-type, garbage skipped, every tested single-bit flip rejected")
