@@ -1,0 +1,170 @@
+# The Airspy loses exactly 8,192 samples on some `airspy_set_freq` calls, silently; the watermark counts and locates them
+
+*Caleb, 2026-12-18. Confidence: [M] measured, [D] derived, [A] assumed. Two receivers, two hosts, one day. No position,
+bearing or address is given or needed; the watermark's own timing is published at full precision
+(`../reference/site-privacy-and-rounding.md`).*
+
+## Why it matters
+
+A BBG clock times a broadcast signal by carrying time from an anchor tune, where the comb and PPS are resolved, to the
+station's tune, through ONE continuous stream that the receiver retunes between segments. Every sample's time is its
+index at the receiver's rate. A sample lost at the retune that nothing reports moves every later index: 8,192 samples
+is 1.365 ms at 6 MS/s and 0.819 ms at 10 MS/s, against a target of 20 ns. The question since 12-17 (memory
+`soapyairspy-silent-sample-loss`) was whether the Airspy's retune costs samples, and where in the stack. This page settles
+the first and bounds the second, and records how the watermark solution (`wms`, GLOSSARY) now measures and corrects it
+per capture.
+
+## Conditions
+
+| | MadHat, Airspy R2 | TimeHat, Airspy Mini |
+|---|---|---|
+| receiver | `airspy-2E596AD7`, firmware AirSpy NOS v1.0.0-rc10 (2016-09-19) | `airspy-2E9C7DD7`, firmware AirSpy MINI v1.0.0-rc10 (2016-09-19) |
+| software | `src/bbg/airspy_stream.py` (stream version `2026-12-18-libairspy-direct`) through **libairspy 1.0.11 by ctypes**, no SoapySDR; one stream, `airspy_set_freq` between segments from the capture thread; 65,536-sample INT16_IQ transfers; `dropped_samples` read per transfer | same |
+| rate | 10 MS/s (and 2.5 MS/s, the R2's other rate) | 6 MS/s |
+| gains | LNA 5 / mixer 5 / VGA 5, AGC off, bias off | LNA 11 / mixer 8 / VGA 5, AGC off, bias off |
+| PHC | i210 `001b21efd8bf` = /dev/ptp0, disciplined (adj +28,948 ppb); pins `2 0 / 2 1 / 1 0 / 0 0` before and after every run | i226 `54494d45006b` = /dev/ptp0, free-running at adj 0 during the blind cold-start run; pins `2 0 / 1 0 / 0 0 / 2 1` before and after |
+| count against the PHC | every transfer's cumulative sample count paired with a PHC read taken after it (latency recorded) | same |
+| RF | 03:3x–04:0xZ: Bob's short bench whip, NO watermark. From about 12:53Z: Bob's Wilkinson split carrying the injector network's comb and PPS (change notice, the lead) | the one-line V1 injector into the whip line, then a Wilkinson to the Mini (comb +30 dB, PPS slot 24–27 dB at Q) |
+| plans | Q 30.048 MHz / X 162.55 MHz / Q (1.5 or 2.0 s / 1.0 s / 1.5 or 2.0 s); Q / Q / Q all 30.048 (1 s each); Q 4 s with no retune | Q 30.048 / X 207.0 / Q (2.0 / 1.0 / 2.0 s); Q / Q / Q all 30.048 (1.5 s each) |
+| lock and blind rules | radiolock `airspy-2E596AD7`, run as root (ptp0 root-only) | radiolock `airspy-2E9C7DD7`, run as bob, no pins touched; outputs sealed (`chmod 000`) because the capture carries PHC times during the blind run; this page quotes sample counts, dB and ns differences only, never a PHC time |
+| analysis | `airspy_stream.transport_verdict` (tests 1 and 2) on the sidecar; `wms.solve` (tests 3 and 4, comb-at-X) on the raw | same |
+
+The four tests, as `wms` names them: **1** the transfer log's own drop count; **2** the cumulative count against the PHC
+reads (a step in the delivery floor at a retune); **3** PPS edge to PPS edge in samples against the comb's rate (the exact
+count of samples between two seconds); **4** closure of the comb's phase carried from one anchor to the next.
+
+## 1. Count against the PHC: every `set_freq` on the R2 at 10 MS/s costs about 8,200 samples [M]
+
+Six runs with the whip and no watermark (03:3x–04:0xZ). Test 2's step is the change in the delivery-floor deficit
+(count minus PHC-elapsed × rate, lowest decile per segment) across each retune.
+
+| run | rate | plan | test-2 steps (samples) | libairspy `dropped_samples` |
+|---|---|---|---|---|
+| r2clean1 | 10 MS/s | Q / X / Q | +8,210, +8,212 | 0 |
+| r2clean2 | 10 MS/s | Q / X / Q | +8,215, +8,151 | 0 |
+| r2same | 10 MS/s | Q / Q / Q, all 30.048 MHz | +8,213, +8,151 | 0 |
+| r2block | 10 MS/s | Q / X / Q, callback blocked 0.4 s | +8,242, +8,156 | **3,538,944** in one transfer |
+| r2low | 2.5 MS/s | Q / X / Q | −27, −3 | 0 |
+| r2noretune | 10 MS/s | Q, 4 s, no retune | none | 0 |
+
+- The step follows the **call**, not the frequency: r2same retunes to the same frequency and steps the same.
+- At 2.5 MS/s there is no step (r2low); with no retune there is none (r2noretune).
+- libairspy's own drop path works: blocking the callback made it report 3.5 M dropped samples (r2block). The 8,200 is not
+  on that path.
+- Within a segment the floor noise is 12–35 samples (sd of the lowest-decile deficits), so a step of 8,200 is 230 to 700
+  sd. The first build's test-2 tolerance (32,768, half a transfer) passed r2clean1 and r2clean2; it is now
+  max(1,000, 8 × the median segment floor noise). A safeguard that has never fired on the thing it exists for is not a
+  safeguard (CLAUDE.md, *add a safeguard*).
+
+Counting alone cannot say whether 8,200 samples were LOST or the delivery floor MOVED by 0.82 ms per call; the comb
+decides.
+
+## 2. The comb says LOST, and exactly 8,192 per event [M]
+
+### 2a. R2 with the watermark feed, 10 MS/s (r2comb1, about 13:00Z)
+
+Comb proved on both anchors (64 kHz grid +25.0 / +24.9 dB; 32 kHz 9.7; rivals under 3.7), receiver rate −0.031 /
+−0.026 ppm, PPS slot 20.4 / 20.6 dB with margins 7.3 / 5.5 dB over the next slot. **Test 3: the count between the two PPS
+edges is 16,405.8 samples SHORT of the comb's prediction over two retunes** (tolerance 0.5 sample at that build; a quarter
+cell, 39 samples at 10 MS/s, since). Test 2 logged +12,716 and +7,684.
+
+| quantity | value |
+|---|---|
+| test-3 gap | −16,405.8 samples = −2 × 8,192 − 21.8 |
+| comb-at-X, 162.55 MHz, with one block assigned to EACH retune | **+15.8 ns**, coherence 1.00, sd 2.9 ns over 62 blocks |
+| the same with both blocks at retune 1, or both at retune 2 | +6,716 and +6,684 ns |
+| residual after the correction | 21.8 samples = the PPS edge's own scatter at 10 MS/s (slot margin 5.5 dB) |
+
+Two blocks of 8,192 were lost, one at each retune. A block put at the wrong retune moves the excursion by 8,192 samples
+= 52.43 comb cells, and the 0.43 cell shows as 6.7 µs; the right assignment closes to 16 ns [D].
+
+### 2b. Mini on TimeHat, 6 MS/s (13:02–13:06Z), the exactness
+
+Comb +30.3 / +30.2 dB on the 64 kHz grid, rate +3.48 to +3.52 ppm (the free-running i226 against the Mini's crystal), PPS
+slot 24–27 dB with margins 3.8 to 6.7 dB.
+
+| run | plan | test-2 steps (samples) | test 3 (samples, tolerance 23.4) | where, by comb-at-X / closure |
+|---|---|---|---|---|
+| mclean1 | Q / X 207 / Q | +12, +40 | −0.18 | no loss; **comb-at-X −0.0 ns**, coherence 0.99, sd 3.3 ns over 37 blocks |
+| mclean2 | Q / X 207 / Q | +70, **+8,234** | **−8,188.8** | one block at retune 2: comb-at-X −2.4 ns; the rival assignment (retune 1) 5,961 ns |
+| msame | Q / Q / Q, all 30.048 | **+8,209, +8,237** | **−8,192.07, −8,192.03** | one block at each retune (forced: one retune per Q pair); test-4 closure −0.1 ns |
+| mblock | Q / X 207 / Q, callback blocked | +684,184, +20 | not run (test 1 fails) | libairspy reported 1,900,544 dropped |
+
+- **The quantum is exactly 8,192 samples**: msame's two gaps read 8,192.07 and 8,192.03 against a PPS-edge scatter of a
+  few hundredths of a sample at 6 dB margin. One 32 KB USB block of INT16 IQ.
+- **It fires on SOME calls**: 3 of the 6 retunes in these three runs (0 of 2, 1 of 2, 2 of 2). On the R2 at 10 MS/s it
+  fired on every call counted (8 of 8 in §1, 2 of 2 in §2a).
+- A wrong assignment at 6 MS/s moves the excursion 8,192 samples = 87.38 cells; the 0.38 cell is 5.96 µs, mclean2's
+  5,961 ns [D].
+- mclean1 is also the first closure of the Hermite carry from Q across a 1 s excursion to 207 MHz against the comb there:
+  0.0 ns, with the band delay D(207) − D(30.048) = −3.9 ns of 12-18 inside it (the carry is checked against the comb at X,
+  so the band delay is measured, not assumed).
+
+### 2c. The R2's other rate: no loss, and no comb (r2comb_low, 2.5 MS/s)
+
+Test 2 steps −13 and +610 (floor noise 6); **the comb proof fails**: 64 kHz grid +4.7 / +4.9 dB against the 8 dB gate,
+where the same feed gives +25 dB at 10 MS/s. The converter peak reads 0.009 against 0.058 at 10 MS/s: about 16 dB
+lower. So 2.5 MS/s avoids the loss and cannot carry the watermark; **10 MS/s with the per-capture correction is the R2's
+working mode** [M for this unit and feed].
+
+## 3. Where in the stack [D], and what is bounded
+
+- Above libairspy is excluded: the stream is read by ctypes from libairspy's callback, no SoapySDR, and the loss is below
+  one transfer (65,536) while libairspy's own queue drop is whole transfers and was shown to fire (r2block, mblock).
+- The loss is tied to the `airspy_set_freq` control transfer on the SAME USB device while the bulk stream runs, and it
+  does not depend on the frequency changing (r2same, msame). The reading is a **race between the control transfer and the
+  bulk stream in the firmware or the USB stack, dropping one 32 KB block**. Not shown: which side drops it. The 12-17
+  SoapySDR captures (Survey's `seqcap`) lost 8,192 or 2 × 8,192 at retunes too, so it is not a property of the ctypes
+  path either.
+- The R2's count-step quantum is pinned only by the comb (2 × 8,192 over two retunes); its individual steps (8,151 to
+  8,242) scatter by the delivery floor, see §4.
+- Bound on the 12-17 "no retune shift (0 ± 5 ns)" from `calretune6`: that stream's count against the PHC showed no
+  step at any of its 16 retunes, so the race did not fire there. The result stands for that stream and says nothing about
+  the rate at which the race fires.
+
+## 4. What `wms` does with it, and the trap in the count step
+
+`wms.solve` (main since f00abb3) reads a test-3 gap within test 3's own tolerance of −k × 8,192 as a retune loss, enumerates
+the assignments of the k blocks to the retunes between the Q pair, rebuilds anchors, PPS cell, second and the excursions on
+the true index for each, and chooses by comb-at-X (the only discriminator: test 4 checks the TOTAL between consecutive Q,
+which test 3 already fixed, so it cannot assign). The winner must close under 100 ns with every rival beyond 1 µs; a
+capture whose loss cannot be located is refused, as is a gap that is not a whole number of blocks (its remainder printed,
+so a device with another block size is seen). The record carries `retune_correction` {method count, samples, lost_at,
+discriminator, closure_ns} per excursion, and `t_of` maps a recorded index through the located loss. Selftest: 8,192 at
+retune 1, at retune 2, 2 × 8,192, a non-quantum 1,000 (refused), no comb at X with two or three Q (refused).
+
+**The trap: a logged test-2 step is lost samples PLUS the change in the delivery-latency floor at that retune.** On
+r2comb1 the steps were 12,716 and 7,684 for 8,192 lost at each: the floor moved +4,524 and −508 samples. A rule that
+required each logged step to match the located loss could never pass the R2's only working mode, and was the first thing
+written. Now: a stepped retune that lies between the first and last Q is covered by test 3, which counts every sample
+between the two PPS edges and so cannot be hidden from; it is explained, its residual recorded as the floor shift and
+flagged when half a quantum or more. A stepped retune OUTSIDE the Q bracket is covered by no comb test and stays fatal.
+
+## 5. What this does NOT show
+
+- Why the race fires on some calls and not others, and which side (firmware or host USB) drops the block. A capture
+  that retunes from another thread, or that pauses the stream around the retune, was not tried.
+- Whether the lost 8,192 samples are the block in flight AT the retune (so the time of the loss is the retune) or a block
+  shortly after. The correction does not need to know: the count before the next anchor is what it fixes.
+- Anything about other Airspy firmware; both units run v1.0.0-rc10 of 2016.
+
+## Lessons
+
+- **A count against a clock finds a candidate; only a second, independent count proves it.** Test 2 said "about 8,200
+  per call, cumulative"; the alternative (the floor moving) was open until the PPS-against-comb count closed it. The
+  same shape as the comb-grid test: a transport check and a physics check that agree are two witnesses.
+- **The number that pins a quantum is the one with the smallest noise, not the one measured most often.** Eight R2
+  steps of 8,151 to 8,242 did not pin it; two Mini gaps of 8,192.07 and 8,192.03 did.
+- **A tolerance that never fired was not a tolerance** (test 2 at 32,768), and **a check that could never pass the real
+  instrument was not a check** (the per-step rule in §4). Both were written in good faith on the same day; both were caught
+  by running the thing on the hardware it exists for.
+- **An earlier null is a bound on where it was looked for.** "No retune shift" held for the stream it was measured on
+  and was read as a property of the receiver; the race simply had not fired there.
+
+## Archive
+
+MadHat runs: `~/bbg-archive/madhat-r2-transport-20261218/` (sidecars, wms records, README with the six-run table;
+raws deleted after analysis). TimeHat runs: sidecars and wms records sealed at
+`/home/bob/sealed-airspy-caleb-20261218T1307Z` on TimeHat until the cold start is scored; the four raws (480 MB in
+/dev/shm) deleted 2026-12-18 ~14:00Z on Bob's instruction. Registry rows: `tools/radios.json`, both Airspys. Memory:
+`soapyairspy-silent-sample-loss`.
