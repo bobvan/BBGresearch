@@ -134,6 +134,19 @@ so a device with another block size is seen). The record carries `retune_correct
 discriminator, closure_ns} per excursion, and `t_of` maps a recorded index through the located loss. Selftest: 8,192 at
 retune 1, at retune 2, 2 × 8,192, a non-quantum 1,000 (refused), no comb at X with two or three Q (refused).
 
+**Amended 2026-12-18 evening (the location score; `feature/wms-locate-on-comb`):** the winner's score was the maximum of its
+comb-at-X D AND its test-4 closure, bounded at 100 ns. TimeHat's 18:45Z capture was refused with *"best assignment closes to
+109 ns, next 5,931"*: the right assignment unambiguous and 9 ns over the bound. The closure term cannot choose between
+assignments of one pair (test 3 fixes the pair's total, so every assignment closes the same) and only adds the bridge's gap
+error as a floor; with the Mini's rate ramp inside Q0 that floor read +49 (16:20Z), +193 (16:35Z) and about +103 ns
+(18:45Z, the −5,854.7 closure plus the 5,958 ns one block moves). A lost block shifts every later excursion's D by 5,958 ns
+(8,192 samples modulo the cell at 6 MS/s) and leaves the in-X series smooth, so D after the candidate retune against that
+spacing is the discriminator, and now the only one in the score: bound 500 ns (ten times the bridge's error, and the marks no
+longer ride the bridge), every rival at least 2 µs away, the closure recorded beside each candidate and test 4 judged on the
+chosen record under its own tolerance. Selftest, built because the 18:45Z raw expired: a 250 ppb stream-start rate transient
+(τ 3 s) with one block lost at the first retune of a Q 1.2 / X 6 / Q 1.2 plan: D 1.0 ns against the rival's 5,964, located;
+gap 1's closure 155 ns, which the old score would have refused.
+
 **The trap: a logged test-2 step is lost samples PLUS the change in the delivery-latency floor at that retune.** On
 r2comb1 the steps were 12,716 and 7,684 for 8,192 lost at each: the floor moved +4,524 and −508 samples. A rule that
 required each logged step to match the located loss could never pass the R2's only working mode, and was the first thing
