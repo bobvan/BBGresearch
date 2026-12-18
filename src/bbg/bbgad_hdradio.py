@@ -34,7 +34,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 for p in (HERE, os.path.join(ROOT, "tools"), os.path.join(ROOT, "tools", "hdfold")):
     if p not in sys.path: sys.path.append(p)
-VERSION = "2026-12-18-fold8g"
+VERSION = "2026-12-18-share1"
+ARM_NAME = "hdradio"
 NRSC5 = os.environ.get("NRSC5", "/home/bob/src/nrsc5/build/src/nrsc5")
 NRSC5_PATCH_SHA = os.environ.get("NRSC5_PATCH_SHA", "6d00ed3b")   # sha256 of the HDT-logging patch (git diff), first 8 hex
 CORE_VERSION = f"hd{VERSION[2:4]}{VERSION[5:7]}{VERSION[8:10]}-{NRSC5_PATCH_SHA}"[:16]   # 16-byte wire field
@@ -381,16 +382,88 @@ def observation(cap, seg, rec, st_hz, dec, producer, side):
 
 # ------------------------------------------------------------------------------------------------------ the arm
 
-def write_refusal_record(cap, rec):
-    """A REFUSED capture's wms record, written beside its sidecar as <capture>.wms.json so the refusal can be read after the raw
-    expires (the record has no raw in it: verdict, why, tests, anchors, excursions).  The raw lives for 280 s and an arm takes
-    minutes per capture, so until 2026-12-18 a refusal left only the printed why.  Never raises: a write failure is logged."""
+def capture_identity(cap, side):
+    """What a shared wms record is keyed on beside wms_version: the raw's byte count, the sidecar's sha256 (the sidecar carries the
+    segments and the transport verdict the solve depends on) and the capture id."""
+    with open(cap["meta"], "rb") as fh: sha = hashlib.sha256(fh.read()).hexdigest()
+    return {"capture_id": side.get("capture_id"), "iq_bytes": os.path.getsize(cap["iq"]), "meta_sha256": sha}
+
+
+def write_wms_record(cap, rec):
+    """The capture's wms record, PASS or refused, beside its sidecar as <capture>.wms.json (tmp + os.replace), so it can be read
+    after the raw expires (280 s) and, since 12-18 evening, by the OTHER arm so a capture is solved once.  Numbers are written as
+    floats (default=float, as wms's own selftest does), not strings: the reading arm computes with them.  Never raises."""
     try:
         path = os.path.splitext(cap["meta"])[0] + ".wms.json"
-        with open(path + ".tmp", "w") as fh: json.dump(rec, fh, default=str)
+        with open(path + ".tmp", "w") as fh: json.dump(rec, fh, default=float)
         os.replace(path + ".tmp", path); return path
     except Exception as e:                                                   # noqa: BLE001 -- the arm goes on either way
-        print(f"refusal record not written: {e}", flush=True); return None
+        print(f"wms record not written: {e}", flush=True); return None
+
+
+def shared_wms_record(cap, side, mm, solve=None, arm=None):
+    """ONE wms.solve per capture across the arms (the lead, 12-18: both arms solved the same 10 MS/s capture, one core each, so
+    half of a 30 min cycle was one solve done twice).  Under a BLOCKING flock on <capture>.wms.lock, so the second arm waits for
+    the first's solve instead of racing it: an existing <capture>.wms.json whose wms_version equals the running wms and whose
+    capture identity (bytes, sidecar sha, capture id) matches is read; otherwise solve and write.  A sidecar already carrying a
+    solve wins.  Any failure of the lock, the identity or the read falls back to solving: bookkeeping never refuses a capture.
+    -> (rec, how) with how in sidecar | read | solved."""
+    import wms, fcntl
+    if side.get("wms"): return side["wms"], "sidecar"
+    solve = solve or wms.solve; base = os.path.splitext(cap["meta"])[0]; path = base + ".wms.json"
+    try: ident = capture_identity(cap, side)
+    except Exception as e:                                                   # noqa: BLE001
+        print(f"wms record: identity failed ({e}); solving", flush=True); return solve(mm, side), "solved"
+    lk = None
+    try: lk = open(base + ".wms.lock", "a+"); fcntl.flock(lk, fcntl.LOCK_EX)
+    except Exception as e:                                                   # noqa: BLE001
+        print(f"wms record: lock failed ({e}); solving unlocked", flush=True)
+    try:
+        if os.path.exists(path):
+            try:
+                with open(path) as fh: old = json.load(fh)
+                if old.get("wms_version") == wms.VERSION and old.get("capture") == ident: return old, "read"
+            except Exception as e:                                           # noqa: BLE001
+                print(f"wms record unreadable ({e}); solving", flush=True)
+        rec = solve(mm, side); rec["capture"] = ident; rec["solved_by"] = arm or ARM_NAME; write_wms_record(cap, rec)
+        return rec, "solved"
+    finally:
+        if lk is not None:
+            try: fcntl.flock(lk, fcntl.LOCK_UN); lk.close()
+            except Exception: pass                                           # noqa: BLE001
+
+
+def _shared_record_cases(wd, iq, side, mm, rec):
+    """Selftest of shared_wms_record: two arms on one capture make ONE solve and the second reads; a record from another wms version
+    or another sidecar is re-solved; an arm arriving while the other holds the lock WAITS and then reads (the lock is tested by a
+    child process that holds it, so the blocking branch has run once).  rec is a PASSING record of the real shape."""
+    import subprocess, wms
+    side_nw = {k: v for k, v in side.items() if k != "wms"}; meta = os.path.join(wd, "shared.json"); json.dump(side_nw, open(meta, "w"))
+    cap = {"ok": True, "item": "selftest", "iq": iq, "meta": meta}; base = os.path.splitext(meta)[0]; path = base + ".wms.json"; calls = []
+    def fake_solve(mm_, side_): calls.append(1); return dict(json.loads(json.dumps(rec, default=float)), wms_version=wms.VERSION)
+    r1, h1 = shared_wms_record(cap, side_nw, mm, solve=fake_solve, arm="A"); assert (h1, len(calls)) == ("solved", 1), (h1, calls)
+    r2, h2 = shared_wms_record(cap, side_nw, mm, solve=fake_solve, arm="B")
+    assert (h2, len(calls), r2["solved_by"]) == ("read", 1, "A") and r2["capture"]["iq_bytes"] == os.path.getsize(iq), (h2, calls, r2.get("solved_by"))
+    old = json.load(open(path)); json.dump(dict(old, wms_version="older"), open(path, "w"))
+    _, h3 = shared_wms_record(cap, side_nw, mm, solve=fake_solve, arm="B"); assert (h3, len(calls)) == ("solved", 2), "another wms version must re-solve"
+    json.dump(dict(side_nw, note="sidecar changed"), open(meta, "w"))
+    _, h4 = shared_wms_record(cap, side_nw, mm, solve=fake_solve, arm="B"); assert (h4, len(calls)) == ("solved", 3), "another sidecar must re-solve"
+    # the WAIT: a child takes the lock, flags it, sleeps, writes a valid record, releases; the parent arrives meanwhile and must read
+    os.remove(path); want = dict(fake_solve(None, None), capture=capture_identity(cap, side_nw), solved_by="child")
+    json.dump(want, open(path + ".child", "w")); flag = base + ".locked"
+    child = subprocess.Popen([sys.executable, "-c", "import fcntl, os, sys, time\nb, p, f = sys.argv[1:4]\nlk = open(b + '.wms.lock', 'a+')\n"
+                              "fcntl.flock(lk, fcntl.LOCK_EX); open(f, 'w').close(); time.sleep(1.2); os.replace(p + '.child', p); fcntl.flock(lk, fcntl.LOCK_UN)",
+                              base, path, flag])
+    t0 = time.time()
+    while not os.path.exists(flag) and time.time() - t0 < 10: time.sleep(0.02)
+    assert os.path.exists(flag), "child never took the lock"
+    def no_solve(mm_, side_): raise AssertionError("solved while the other arm held the lock")
+    t1 = time.time(); r5, h5 = shared_wms_record(cap, side_nw, mm, solve=no_solve, arm="B"); waited = time.time() - t1; child.wait(10)
+    assert (h5, r5["solved_by"]) == ("read", "child") and waited >= 0.8, (h5, r5.get("solved_by"), waited)
+    for fn in (meta, path, base + ".wms.lock", flag):
+        if os.path.exists(fn): os.remove(fn)
+    print(f"shared wms record OK: two arms one solve (second read), another wms version and another sidecar re-solved, "
+          f"the waiting arm blocked {waited:.2f} s on the lock and then read the child's record", flush=True)
 
 
 def process_capture(cap, producer, marks_log, send, workdir, allow_fold=True):
@@ -411,10 +484,9 @@ def process_capture(cap, producer, marks_log, send, workdir, allow_fold=True):
     if not ok:
         print(f"REFUSE {side.get('capture_id')}: memory floor ({g})", flush=True)
         _record_refusal(marks_log, side, "memory", mem_log); return []
-    rec = side.get("wms") or wms.solve(mm, side)
+    rec, how = shared_wms_record(cap, side, mm)                          # one solve per capture across the arms; the record is written
     if rec.get("verdict") != "PASS":
-        write_refusal_record(cap, rec)
-        print(f"REFUSE {side.get('capture_id')}: wms {rec.get('verdict')} {rec.get('why')}", flush=True); return []
+        print(f"REFUSE {side.get('capture_id')}: wms {rec.get('verdict')} {rec.get('why')} (record {how})", flush=True); return []
     for seg in side["segments"]:
         if refused_mem: break
         if (seg.get("role") or "").upper().startswith("Q") or not (88e6 <= float(seg["fc_hz"]) <= 108e6): continue
@@ -430,6 +502,7 @@ def process_capture(cap, producer, marks_log, send, workdir, allow_fold=True):
                 print(f"  {st / 1e6:.1f} MHz lvl {lvl:+.1f} dB: no frame ({(dec or {}).get('gate')})", flush=True); continue
             o, local = observation(cap, seg, rec, st, dec, producer, side)
             o["slewed"] = local["slewed"] = slewed
+            local["wms_record"] = how                                        # sidecar | read | solved: which arm paid for the solve
             local["mem"] = list(mem_log)        # the gate's numbers at every check so far: a PASS carries the operating point it was taken at
             send({"obs": {"arm": "hdradio", "sigclock": o["sigclock"], "mark_phc_ns": o["mark_gps_ns"],
                           "label_gps_ns": (str(o["label_gps_ns"]) if o["label_gps_ns"] is not None else None),
@@ -559,7 +632,12 @@ def _selftest(raw, fs, fc, seconds=8.0):
     for fn in os.listdir(wd0): os.remove(os.path.join(wd0, fn))
     os.rmdir(wd0)
     print("slewed refusal OK: a capture flagged slewed by bbgld is refused before decoding (no obs, nothing sent, no MARK line, one refusal record)", flush=True)
-    ran = ["chain", "slewed refusal"]
+    # the shared wms record, on a tiny stand-in raw (the helper never reads the samples; its identity is the file's size)
+    wds = tempfile.mkdtemp(prefix="hdshare_", dir="/dev/shm"); iqs = os.path.join(wds, "tiny.cs16"); np.zeros(4096, np.int16).tofile(iqs)
+    _rec0 = {"verdict": "PASS", "why": [], "wms_id": "selftest-wms-00000000001", "device": "airspy-SELFTEST", "rate_hz": 6e6, "q": [], "x": []}
+    _shared_record_cases(wds, iqs, {"capture_id": "selftest-cap-share", "rate_hz": 6e6, "segments": [], "wms": _rec0}, None, _rec0)
+    os.remove(iqs); os.rmdir(wds)
+    ran = ["chain", "slewed refusal", "shared wms record"]
     if not raw or not os.path.exists(raw):
         print("SKIPPED: end-to-end (needs --raw, an sc16 FM-band capture, with --fs and --fc)", flush=True)
         print(f"bbgad_hdradio selftest OK -- ran: {', '.join(ran)}; SKIPPED: end-to-end (needs --raw)", flush=True); return
@@ -594,6 +672,17 @@ def _selftest(raw, fs, fc, seconds=8.0):
     obs = process_capture(cap, "SelfTest", log, sent.append, wd, allow_fold=True)
     assert all(o.get("slewed") is False for o in obs)                      # the slewed case itself ran above, before the raw check
     assert obs, "no observation from the fake capture"
+    # the same capture through the REAL path from a pre-written record (no sidecar solve, no wms.solve): the other arm's case, and
+    # the proof that a record read back from JSON times the marks exactly as the in-memory one did
+    side_nw = {k: v for k, v in side.items() if k != "wms"}; meta_nw = os.path.join(wd, "fake_nw.json"); json.dump(side_nw, open(meta_nw, "w"))
+    cap_nw = dict(cap, meta=meta_nw); json.dump(dict(rec, wms_version=wms.VERSION, capture=capture_identity(cap_nw, side_nw), solved_by="other-arm"),
+                                                open(os.path.join(wd, "fake_nw.wms.json"), "w"), default=float)
+    obs_nw = process_capture(cap_nw, "SelfTest", log, sent.append, wd, allow_fold=True)
+    assert [(o["sigclock"], o["mark_gps_ns"], o["sd_ns"]) for o in obs_nw] == [(o["sigclock"], o["mark_gps_ns"], o["sd_ns"]) for o in obs], "read record != in-memory record"
+    assert json.loads(open(log + ".records.jsonl").read().splitlines()[-1]).get("wms_record") == "read"
+    for fn in (meta_nw, os.path.join(wd, "fake_nw.wms.json"), os.path.join(wd, "fake_nw.wms.lock")):
+        if os.path.exists(fn): os.remove(fn)
+    print("shared record through the real path OK: marks from the read-back record identical to the in-memory ones", flush=True)
     # (1) wire round trip exact; (2) the mark is inside the capture's PHC span; (3) the label's remainder is 1/441 ns
     for o in obs:
         back = rtcm1313.mark_decode(rtcm1313.payload_of(rtcm1313.mark_encode(o))) if hasattr(rtcm1313, "payload_of") else None
