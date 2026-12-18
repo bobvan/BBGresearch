@@ -240,96 +240,195 @@ def iq(mm, a, b):
     v = np.asarray(mm[2 * a:2 * b], np.float32); return (v[0::2] + 1j * v[1::2]).astype(np.complex64)
 
 
+RETUNE_QUANTUM = 8192         # samples lost by the Airspy on SOME airspy_set_freq calls, MEASURED exactly (8192.07, 8192.03) on
+                              # TimeHat's Mini at 6 MS/s, 2026-12-18 (3 of 6 retunes); the R2 at 10 MS/s lost on every call
+                              # (about 8,203 each over two; its quantum is not pinned).  A race between the control transfer
+                              # and the bulk stream, silent to libairspy's dropped_samples.
+QUANTUM_TOL = 40              # test 3's gap must sit within this of -k x quantum to be read as a retune loss
+LOCATE_TOL_NS = 100.0         # the winning assignment's comb-at-X D (and closure) must be inside this ...
+LOCATE_MARGIN_NS = 1000.0     # ... and every rival outside this, or the loss is not LOCATED and the capture is refused
+
+
+def _q_anchor(x, a, fs, fit_only=False):
+    fam = folded_families(x, fs, top=3); off = fam[0][0]
+    ser = fine_series(x, a, fs, off); fit = q_fit(ser, fs); fit.update(family_off_hz=off, family_db=fam[0][1]); return fit
+
+
+def _x_families(x, a, fs, H):
+    fams = []
+    for off, lev in folded_families(x, fs, top=6):
+        s_ = fine_series(x, a, fs, off); d = (s_[:, 1] - np.array([H(t) for t in s_[:, 0] / fs]) + CELL / 2) % CELL - CELL / 2
+        dm = np.angle(np.mean(np.exp(2j * np.pi * d / CELL))) * CELL / (2 * np.pi); d = dm + ((d - dm + CELL / 2) % CELL - CELL / 2)
+        fams.append({"off_hz": off, "power_db": lev, "coh": float(np.median(s_[:, 2])), "D_ns": float(np.median(d) * 1e9), "sd_ns": float(d.std() * 1e9), "n": int(d.size)})
+    return fams
+
+
+def _compositions(k, m):
+    """All ways to put k identical blocks into m ordered retunes."""
+    if m == 1: yield (k,); return
+    for first in range(k + 1):
+        for rest in _compositions(k - first, m - 1): yield (first,) + rest
+
+
 def solve(mm, side, device=None):
     fs = float(side["rate_hz"]); segs = side["segments"]; st = int(SETTLE_S * fs); device = device or side.get("device")
     Q = [g for g in segs if (g.get("role") or "").upper().startswith("Q")]
     X = [g for g in segs if g not in Q]
     rec = {"wms_version": VERSION, "capture_id": side.get("capture_id"), "device": device, "rate_hz": fs,
            "fold_grid": fold_grid(fs)[0], "grid_origin": 0, "q": [], "x": [], "tests": {}, "why": []}
-    rec["wms_id"] = hashlib.sha256(f"{side.get('capture_id')}|{VERSION}|{fs}|{SETTLE_S}|{BLOCK}".encode()).hexdigest()[:24]
+    rec["wms_id"] = hashlib.sha256(f"{side.get('capture_id')}|{VERSION}|{fs}|{SETTLE_S}|{BLOCK}|{RETUNE_QUANTUM}".encode()).hexdigest()[:24]
     tb, lat = read_bound(side); rec["read_latency"] = lat
     # ---- transport (tests 1, 2) from the sidecar
     tr = side.get("transport") or {}
     rec["tests"]["1_counts"] = tr.get("test1_counts", {"pass": False}); rec["tests"]["2_count_vs_phc"] = tr.get("test2_count_vs_phc", {"pass": False})
-    if tr.get("verdict") != "PASS": rec["why"].append(f"transport {tr.get('verdict')}: {tr.get('why')}")
-    rec["transport_steps_samples"] = [st.get("step_samples") for st in (tr.get("test2_count_vs_phc") or {}).get("steps", [])]   # a gate is data
-    # ---- each Q: proof, rate, anchor, PPS
-    qfits = []
+    rec["transport_verdict"] = tr.get("verdict"); rec["transport_why"] = tr.get("why")
+    rec["transport_steps_samples"] = [st_.get("step_samples") for st_ in (tr.get("test2_count_vs_phc") or {}).get("steps", [])]   # a gate is data
+    # ---- each Q: proof and rate (offset-independent)
+    qinfo = []
     for g in Q:
         a, b = g["start"] + st, g["end"]; x = iq(mm, a, b); q = {"i": g["i"], "fc_hz": g["fc_hz"]}
         q["proof"] = comb_proof(x, fs)
         if not q["proof"]["present"]: rec["why"].append(f"Q{g['i']}: comb not proved {q['proof']['db']}"); rec["q"].append(q); continue
         q["rate"] = comb_rate(x, fs)
         if not q["rate"]["ok"]: rec["why"].append(f"Q{g['i']}: no rate ({q['rate']['why']})"); rec["q"].append(q); continue
-        fam = folded_families(x, fs, top=3); off = fam[0][0]
-        ser = fine_series(x, a, fs, off); fit = q_fit(ser, fs); fit.update(family_off_hz=off, family_db=fam[0][1])
-        if fit["coh"] < COH_MIN: rec["why"].append(f"Q{g['i']}: fine-time coherence {fit['coh']:.2f} < {COH_MIN}")
-        q["anchor"] = fit; qfits.append(fit)
-        pc = pps_cell(x, a, fs, q["rate"]["r"]); q["pps"] = pc
-        # the comb edge nearest the PPS edge, on the comb's own fine time at that instant: n_edge (fractional sample)
-        tau, _ = q_eval(fit, pc["edge_sample"] / fs)        # fine time (s) of the comb edge grid at that instant, mod CELL
-        cell_samples = CELL * fs / q["rate"]["r"]
-        k = np.round((pc["edge_sample"] / fs - tau) / CELL)
-        q["n_edge"] = float((tau + k * CELL) * fs)            # the comb edge nearest the PPS edge, in samples
-        q["pps_minus_edge_ns"] = float((pc["edge_sample"] - q["n_edge"]) / fs * 1e9)
-        q["cell_margin_ns"] = float(CELL / 2 * 1e9 - abs(q["pps_minus_edge_ns"]))
-        # the second: the read bound at the edge, named at the nearest whole/half second
-        tb_ns = tb(pc["edge_sample"]); frac = (tb_ns % 1e9) / 1e9; near = round(frac * 2) / 2
-        q["second"] = {"t_upper_ns": int(tb_ns), "phc_s": int(tb_ns // 1e9) + (1 if near == 1.0 else 0), "edge_at": (0.0 if near in (0.0, 1.0) else 0.5),
-                       "margin_s": float(SECOND_MARGIN_S - abs(frac - near))}
-        if q["second"]["margin_s"] < 0: rec["why"].append(f"Q{g['i']}: edge {frac:.3f} s past the read bound, outside the second margin")
-        if pc["margin_db"] < 3.0: rec["why"].append(f"Q{g['i']}: PPS slot margin {pc['margin_db']:.1f} dB < 3")
-        rec["q"].append(q)
-    # ---- test 3: PPS against comb, between consecutive Q
-    qs = [q for q in rec["q"] if "pps" in q]; t3 = []
-    for qa, qb in zip(qs, qs[1:]):
-        ka = round((qb["second"]["phc_s"] + qb["second"]["edge_at"]) - (qa["second"]["phc_s"] + qa["second"]["edge_at"]))
-        r = 0.5 * (qa["rate"]["r"] + qb["rate"]["r"]); pred = ka * fs / r; got = qb["pps"]["edge_sample"] - qa["pps"]["edge_sample"]
-        sd = fs * ka * max(qa["rate"]["sd_ppm"], qb["rate"]["sd_ppm"]) * 1e-6
-        tol = max(0.5, 4 * sd, fs * ka * abs(qa["rate"]["r_ppm"] - qb["rate"]["r_ppm"]) * 1e-6)
-        t3.append({"q": [qa["i"], qb["i"]], "seconds": ka, "gap_samples": float(got - pred), "tol_samples": float(tol), "pass": bool(abs(got - pred) <= tol)})
-    rec["tests"]["3_pps_vs_comb"] = {"pairs": t3, "pass": bool(t3) and all(p["pass"] for p in t3)}
-    if not rec["tests"]["3_pps_vs_comb"]["pass"]: rec["why"].append("test 3: " + ("no Q pair" if not t3 else f"{[p['gap_samples'] for p in t3 if not p['pass']]} samples"))
-    # ---- test 4: Q-X-Q closure: predict the last Q's anchor from the Hermite of the previous two
-    t4 = []
-    for i in range(2, len(qfits)):
-        H, _ = hermite(qfits[i - 2], qfits[i - 1]); qc = qfits[i]
-        # extrapolate the bridge's end state linearly to qc's start, then compare qc's own phase there (mod CELL)
-        pb, rb = q_eval(qfits[i - 1], qfits[i - 1]["t1"]); pred = pb + rb * (qc["t0"] - qfits[i - 1]["t1"]); got, _ = q_eval(qc, qc["t0"])
-        d = ((got - pred) + CELL / 2) % CELL - CELL / 2
-        t4.append({"q": [qfits[i - 2]["n"], qfits[i - 1]["n"], qc["n"]], "closure_ns": float(d * 1e9), "tol_ns": CLOSURE_TOL_NS, "pass": bool(abs(d * 1e9) <= CLOSURE_TOL_NS)})
-    rec["tests"]["4_closure"] = {"triples": t4, "pass": all(p["pass"] for p in t4) if t4 else None}
-    if t4 and not rec["tests"]["4_closure"]["pass"]: rec["why"].append(f"test 4: closure {[p['closure_ns'] for p in t4 if not p['pass']]} ns")
-    # ---- excursions: family by coherence, fine time against the bridge, carry, band delay
-    for g in X:
-        a, b = g["start"] + st, g["end"]; x = iq(mm, a, b); xr = {"i": g["i"], "fc_hz": g["fc_hz"]}
-        prev = [q for q in qfits if q["t1"] <= a / fs]; nxt = [q for q in qfits if q["t0"] >= b / fs]
-        if not prev or not nxt: xr["carry"] = None; rec["x"].append(xr); continue
-        H, moved = hermite(prev[-1], nxt[0]); xr["carry"] = {"method": "bracket-hermite", "carry_s": nxt[0]["t0"] - prev[-1]["t1"], "cells_moved": moved}
-        fams = []
-        for off, lev in folded_families(x, fs, top=6):
-            s = fine_series(x, a, fs, off); d = (s[:, 1] - np.array([H(t) for t in s[:, 0] / fs]) + CELL / 2) % CELL - CELL / 2
-            dm = np.angle(np.mean(np.exp(2j * np.pi * d / CELL))) * CELL / (2 * np.pi); d = dm + ((d - dm + CELL / 2) % CELL - CELL / 2)
-            fams.append({"off_hz": off, "power_db": lev, "coh": float(np.median(s[:, 2])), "D_ns": float(np.median(d) * 1e9), "sd_ns": float(d.std() * 1e9), "n": int(d.size)})
-        best = max(fams, key=lambda f: f["coh"]); xr["families"] = fams
-        xr["comb_at_x"] = {"family_off_hz": best["off_hz"], "coh": best["coh"], "D_ns": best["D_ns"], "sd_ns": best["sd_ns"], "present": best["coh"] >= COH_MIN}
-        bd = (BAND_DELAY.get(device) or {}).get(g["fc_hz"])
-        xr["band_delay"] = ({"source": "comb_at_X", "ns": 0.0, "sd_ns": max(1.0, best["sd_ns"] / np.sqrt(best["n"])), "cal_id": None} if best["coh"] >= COH_MIN
+        qinfo.append((g, a, b, q))
+
+    def build(offsets, why):
+        """Everything that depends on the TRUE sample index (recorded index + samples lost before that segment): anchors,
+        PPS cell, the second, tests 3-4, the excursions.  offsets: {segment i: lost samples before it}."""
+        out = {"q": [], "x": [], "tests": {}}; qfits = []
+        for g, a, b, q0 in qinfo:
+            q = dict(q0); o = offsets.get(g["i"], 0); x = iq(mm, a, b); at = a + o
+            fit = _q_anchor(x, at, fs)
+            if fit["coh"] < COH_MIN: why.append(f"Q{g['i']}: fine-time coherence {fit['coh']:.2f} < {COH_MIN}")
+            q["anchor"] = fit; qfits.append(fit)
+            pc = pps_cell(x, at, fs, q["rate"]["r"]); q["pps"] = pc
+            tau, _ = q_eval(fit, pc["edge_sample"] / fs); k = np.round((pc["edge_sample"] / fs - tau) / CELL)
+            q["n_edge"] = float((tau + k * CELL) * fs)                      # TRUE index of the comb edge nearest the PPS edge
+            q["pps_minus_edge_ns"] = float((pc["edge_sample"] - q["n_edge"]) / fs * 1e9)
+            q["cell_margin_ns"] = float(CELL / 2 * 1e9 - abs(q["pps_minus_edge_ns"]))
+            tb_ns = tb(pc["edge_sample"] - o); frac = (tb_ns % 1e9) / 1e9; near = round(frac * 2) / 2
+            q["second"] = {"t_upper_ns": int(tb_ns), "phc_s": int(tb_ns // 1e9) + (1 if near == 1.0 else 0), "edge_at": (0.0 if near in (0.0, 1.0) else 0.5),
+                           "margin_s": float(SECOND_MARGIN_S - abs(frac - near))}
+            if q["second"]["margin_s"] < 0: why.append(f"Q{g['i']}: edge {frac:.3f} s past the read bound, outside the second margin")
+            if pc["margin_db"] < 3.0: why.append(f"Q{g['i']}: PPS slot margin {pc['margin_db']:.1f} dB < 3")
+            q["offset_samples"] = o; out["q"].append(q)
+        qs = out["q"]; t3 = []
+        for qa, qb in zip(qs, qs[1:]):
+            ka = round((qb["second"]["phc_s"] + qb["second"]["edge_at"]) - (qa["second"]["phc_s"] + qa["second"]["edge_at"]))
+            r = 0.5 * (qa["rate"]["r"] + qb["rate"]["r"]); pred = ka * fs / r; got = qb["pps"]["edge_sample"] - qa["pps"]["edge_sample"]
+            sd = fs * ka * max(qa["rate"]["sd_ppm"], qb["rate"]["sd_ppm"]) * 1e-6
+            tol = max(0.5, 4 * sd, fs * ka * abs(qa["rate"]["r_ppm"] - qb["rate"]["r_ppm"]) * 1e-6)
+            t3.append({"q": [qa["i"], qb["i"]], "seconds": ka, "gap_samples": float(got - pred), "tol_samples": float(tol), "pass": bool(abs(got - pred) <= tol)})
+        out["tests"]["3_pps_vs_comb"] = {"pairs": t3, "pass": bool(t3) and all(p["pass"] for p in t3)}
+        t4 = []
+        for i in range(2, len(qfits)):
+            pb, rb = q_eval(qfits[i - 1], qfits[i - 1]["t1"]); qc = qfits[i]
+            pred = pb + rb * (qc["t0"] - qfits[i - 1]["t1"]); got, _ = q_eval(qc, qc["t0"]); d = ((got - pred) + CELL / 2) % CELL - CELL / 2
+            t4.append({"q": [qs[i - 2]["i"], qs[i - 1]["i"], qs[i]["i"]], "closure_ns": float(d * 1e9), "tol_ns": CLOSURE_TOL_NS, "pass": bool(abs(d * 1e9) <= CLOSURE_TOL_NS)})
+        out["tests"]["4_closure"] = {"triples": t4, "pass": all(p["pass"] for p in t4) if t4 else None}
+        for g in X:
+            a, b = g["start"] + st, g["end"]; o = offsets.get(g["i"], 0); xr = {"i": g["i"], "fc_hz": g["fc_hz"], "offset_samples": o}
+            prev = [q for q in qfits if q["t1"] <= (a + o) / fs]; nxt = [q for q in qfits if q["t0"] >= (b + o) / fs]
+            if not prev or not nxt: xr["carry"] = None; out["x"].append(xr); continue
+            H, moved = hermite(prev[-1], nxt[0]); xr["carry"] = {"method": "bracket-hermite", "carry_s": nxt[0]["t0"] - prev[-1]["t1"], "cells_moved": moved}
+            fams = _x_families(iq(mm, a, b), a + o, fs, H); best = max(fams, key=lambda f: f["coh"]); xr["families"] = fams
+            xr["comb_at_x"] = {"family_off_hz": best["off_hz"], "coh": best["coh"], "D_ns": best["D_ns"], "sd_ns": best["sd_ns"], "n": best["n"], "present": best["coh"] >= COH_MIN}
+            out["x"].append(xr)
+        return out
+
+    def pps_edge_sample(q): return q["pps"]["edge_sample"]
+    why0 = []; r0 = build({}, why0)
+    # ---- a RETUNE LOSS: test 3 short by a whole number of quanta -> locate the blocks among the retunes by the comb at X / closure
+    t3 = r0["tests"]["3_pps_vs_comb"]["pairs"]; chosen, corr = r0, None
+    if t3 and not r0["tests"]["3_pps_vs_comb"]["pass"]:
+        ks = [int(round(-p["gap_samples"] / RETUNE_QUANTUM)) for p in t3]
+        quantised = all(k >= 0 and abs(p["gap_samples"] + k * RETUNE_QUANTUM) <= QUANTUM_TOL for p, k in zip(t3, ks))
+        if not quantised:
+            rem = [round(p["gap_samples"] + k * RETUNE_QUANTUM, 1) for p, k in zip(t3, ks)]
+            rec["why"].append(f"test 3: {[round(p['gap_samples'], 1) for p in t3 if not p['pass']]} samples short: NOT a whole number of "
+                              f"{RETUNE_QUANTUM}-sample retune losses (remainder {rem} samples against {QUANTUM_TOL}): a different loss, or a device with another block size")
+        else:
+            qi = [q["i"] for q in r0["q"]]; cands = []
+            # retunes between consecutive Q: the segment transitions i -> i+1 ... ; each pair's k blocks spread over its retunes
+            per_pair = []
+            for (qa_i, qb_i), k in zip(zip(qi, qi[1:]), ks):
+                retunes = list(range(qa_i, qb_i)); per_pair.append([dict(zip(retunes, c)) for c in _compositions(k, len(retunes))])
+            import itertools
+            for combo in itertools.product(*per_pair):
+                lost_at = {}
+                for d in combo: lost_at.update(d)                      # retune j (transition j -> j+1) lost lost_at[j] blocks
+                offsets = {}; cum = 0
+                for g in segs:
+                    offsets[g["i"]] = cum; cum += lost_at.get(g["i"], 0) * RETUNE_QUANTUM
+                w = []; r = build(offsets, w)
+                dx = [abs(x["comb_at_x"]["D_ns"]) for x in r["x"] if x.get("comb_at_x", {}).get("present")]
+                cl = [abs(t["closure_ns"]) for t in r["tests"]["4_closure"]["triples"]]
+                score = max(dx + cl) if (dx or cl) else None
+                disc = "+".join([d for d, v in (("comb_at_X", dx), ("test4", cl)) if v]) or "none"
+                cands.append({"lost_at": {str(k_): v for k_, v in lost_at.items()}, "offsets": offsets, "score_ns": score, "r": r, "why": w,
+                              "discriminator": disc, "gap_after": [p["gap_samples"] for p in r["tests"]["3_pps_vs_comb"]["pairs"]]})
+            scored = [c for c in cands if c["score_ns"] is not None]
+            if not scored:
+                rec["why"].append(f"retune loss of {ks} x {RETUNE_QUANTUM} samples cannot be LOCATED: no coherent comb at any excursion and fewer than three Q")
+            else:
+                scored.sort(key=lambda c: c["score_ns"]); win = scored[0]
+                rival = scored[1]["score_ns"] if len(scored) > 1 else float("inf")
+                if win["score_ns"] > LOCATE_TOL_NS or rival < LOCATE_MARGIN_NS:
+                    rec["why"].append(f"retune loss of {ks} x {RETUNE_QUANTUM} not located: best assignment {win['lost_at']} closes to {win['score_ns']:.0f} ns, next {rival:.0f} ns")
+                else:
+                    chosen, corr = win["r"], win; why0 = win["why"]
+            rec["retune_loss"] = {"quantum": RETUNE_QUANTUM, "blocks_per_pair": ks, "gap_samples": [p["gap_samples"] for p in t3],
+                                  "candidates": [{"lost_at": c["lost_at"], "score_ns": c["score_ns"], "gap_after": c["gap_after"]} for c in cands]}
+    rec["why"].extend(why0); rec["q"], rec["x"] = chosen["q"], chosen["x"]; rec["tests"].update(chosen["tests"])
+    rec["segment_offsets"] = {str(g["i"]): (corr["offsets"][g["i"]] if corr else 0) for g in segs}; rec["segments"] = segs
+    if not rec["tests"]["3_pps_vs_comb"]["pass"] and not any(w.startswith("test 3") or "retune loss" in w for w in rec["why"]):
+        rec["why"].append("test 3: " + ("no Q pair" if not t3 else f"{[round(p['gap_samples'], 1) for p in rec['tests']['3_pps_vs_comb']['pairs'] if not p['pass']]} samples"))
+    t4 = rec["tests"]["4_closure"]["triples"]
+    if t4 and not rec["tests"]["4_closure"]["pass"]: rec["why"].append(f"test 4: closure {[round(p['closure_ns'], 1) for p in t4 if not p['pass']]} ns")
+    # ---- the transport verdict: a FAIL that the located retune loss EXPLAINS is recorded, not fatal; anything else is
+    if tr.get("verdict") != "PASS":
+        t1ok = (tr.get("test1_counts") or {}).get("pass", False)
+        if corr is not None and t1ok: rec["transport_explained"] = f"test 2 steps {rec['transport_steps_samples']} = the located retune loss {corr['lost_at']} x {RETUNE_QUANTUM}"
+        else: rec["why"].append(f"transport {tr.get('verdict')}: {tr.get('why')}")
+    # ---- per-excursion records: band delay and the retune correction in the agreed shape
+    for xr in rec["x"]:
+        if xr.get("carry") is None: continue
+        best = xr["comb_at_x"]; bd = (BAND_DELAY.get(device) or {}).get(xr["fc_hz"])
+        xr["band_delay"] = ({"source": "comb_at_X", "ns": 0.0, "sd_ns": max(1.0, best["sd_ns"] / np.sqrt(best["n"])), "cal_id": None} if best["present"]
                             else {"source": "cal", "ns": bd["ns"], "sd_ns": bd["sd_ns"], "cal_id": bd["cal_id"]} if bd
                             else {"source": "assumed0", "ns": 0.0, "sd_ns": 50.0, "cal_id": None, "bound": "unmeasured; 50 ns assumed"})
-        xr["retune_correction"] = {"method": "none", "basis": "Mini closure 0 +-5 ns, 2026-12-18", "cal_id": None}
-        rec["x"].append(xr)
+        o = xr["offset_samples"]; closure = best["D_ns"] if best["present"] else (t4[0]["closure_ns"] if t4 else None)
+        if corr is None:
+            xr["retune_correction"] = {"method": "none", "samples": 0, "ns": 0.0, "sd_ns": 0.0, "closure_ns": closure, "cal_id": None,
+                                       "discriminator": "none", "basis": "test 3 within tolerance: no retune loss in this capture"}
+        else:
+            resid = max(abs(p["gap_samples"] + k * RETUNE_QUANTUM) for p, k in zip(t3, ks))
+            xr["retune_correction"] = {"method": "count", "samples": o, "ns": o / fs * 1e9, "sd_ns": resid / fs * 1e9, "closure_ns": closure, "cal_id": None,
+                                       "discriminator": corr["discriminator"], "lost_at": corr["lost_at"], "quantum": RETUNE_QUANTUM,
+                                       "basis": f"measured in THIS capture: test 3 short by {ks} x {RETUNE_QUANTUM}, located at retunes {corr['lost_at']} "
+                                                f"by comb-at-X/closure ({corr['score_ns']:.0f} ns; next candidate {scored[1]['score_ns'] if len(scored) > 1 else float('nan'):.0f} ns)"}
     rec["verdict"] = "PASS" if not rec["why"] else "FAIL"
     return rec
 
 
+def true_index(rec, n):
+    """A RECORDED sample index -> the true count (recorded + samples lost before its segment)."""
+    offs = rec.get("segment_offsets", {}); segs = rec.get("segments")
+    if not offs or not segs: return n
+    for g in segs:
+        if g["start"] <= n < g["end"]: return n + offs[str(g["i"])]
+    return n
+
+
 def t_of(rec, n):
-    """PHC time of sample n from the nearest Q anchor: (whole PHC seconds, fraction).  Fine time from the comb, the cell
-    from the PPS, the second from the reads.  Valid only on a PASS."""
-    q = min([q for q in rec["q"] if "second" in q], key=lambda q: abs(q["pps"]["edge_sample"] - n))
+    """PHC time of RECORDED sample n from the nearest Q anchor: (whole PHC seconds, fraction).  Fine time from the comb,
+    the cell from the PPS, the second from the reads, the retune loss before n added.  Valid only on a PASS."""
+    nt = true_index(rec, n)
+    q = min([q for q in rec["q"] if "second" in q], key=lambda q: abs(q["pps"]["edge_sample"] - nt))
     fs = rec["rate_hz"] / q["rate"]["r"]
     # whole seconds stay an INT: a float64 at 1.2e9 s resolves only 238 ns (memory ns-timing-arithmetic-traps)
-    dt = q["second"]["edge_at"] + (n - q["n_edge"]) / fs; w = int(np.floor(dt)); return q["second"]["phc_s"] + w, dt - w
+    dt = q["second"]["edge_at"] + (nt - q["n_edge"]) / fs; w = int(np.floor(dt)); return q["second"]["phc_s"] + w, dt - w
 
 
 # ------------------------------------------------------------------------------------------------------- selftest
@@ -407,10 +506,28 @@ def _selftest(quick=False):
         r2 = solve(np.memmap(p2, dtype=np.int16, mode="r"), side2)
         g3 = r2["tests"]["3_pps_vs_comb"]["pairs"][0]
         assert r2["verdict"] == "FAIL" and not g3["pass"] and abs(g3["gap_samples"] + 1000) < 5, g3
+        rl_ok = True
         if quick:
             print(f"wms selftest --quick OK -- clean PASS, t_of within {max(abs(e) for e in errs):.1f} ns, band delay {d_sim:+.1f} ns "
                   f"(injected -3.9, tol {tol:.1f}); a 1,000-sample loss FAILS test 3 ({g3['gap_samples']:+.0f} samples); test 4 and the "
                   "transport-FAIL case are in the full run"); return
+        # 2b. RETUNE LOSSES of exactly one quantum (8192): at retune 1 (the X segment's first samples) and at retune 2 (Q-after's
+        #     first samples): each is LOCATED by comb-at-X, the record says method count with the right retune, t_of stays within
+        #     10 ns of truth, the verdict is PASS and the sidecar's transport FAIL is explained; two quanta at retune 1 likewise
+        for where, lost_at, nblk in ((side["segments"][1]["start"] + 100, {"0": 1, "1": 0}, 1), (side["segments"][2]["start"] + 100, {"0": 0, "1": 1}, 1),
+                                     (side["segments"][1]["start"] + 100, {"0": 2, "1": 0}, 2)):
+            xiq, sideq, truthq = _sim(drop_at=(where, nblk * RETUNE_QUANTUM)); pq = os.path.join(td, "rl.cs16"); xiq.tofile(pq)
+            sideq["transport"] = {"verdict": "FAIL", "why": ["count vs PHC: a 8200-sample step"], "test1_counts": {"pass": True}, "test2_count_vs_phc": {"pass": False}}
+            rq = solve(np.memmap(pq, dtype=np.int16, mode="r"), sideq); rc = rq["x"][0].get("retune_correction")
+            assert rq["verdict"] == "PASS", (lost_at, rq["why"])
+            assert rc["method"] == "count" and rc["lost_at"] == lost_at and rc["discriminator"] == "comb_at_X" and abs(rc["closure_ns"]) < 50, rc
+            assert rq["x"][0]["offset_samples"] == (nblk * RETUNE_QUANTUM if lost_at["0"] else 0) and "transport_explained" in rq
+            e = []
+            for n in (4_000_000, 7_300_000, 17_000_000):
+                w, f = t_of(rq, n); wt, ft = truthq(n); e.append((w - wt) * 1e9 + (f - ft) * 1e9)
+            assert max(abs(v) for v in e) < 10.0, (lost_at, e)
+        # a NON-quantum loss (1,000 samples) stays a FAIL, with its remainder printed
+        assert any("NOT a whole number" in w and "remainder" in w for w in r2["why"]), r2["why"]
         # 3. three Q and two X: test 4 runs and passes on a clean stream; a loss between the last pair FAILS it
         plan = ((30.048e6, 1.2), (207.0e6, 0.8), (30.048e6, 1.2), (207.0e6, 0.8), (30.048e6, 1.2))
         xi3, side3, truth3 = _sim(plan=plan); p3 = os.path.join(td, "three.cs16"); xi3.tofile(p3)
@@ -435,7 +552,7 @@ def _selftest(quick=False):
     print(f"wms selftest OK -- clean stream PASS, t_of within {max(abs(e) for e in errs):.1f} ns of truth at three samples, comb proved "
           f"64k over rivals on every Q; comb-at-X picks the coherent family (the strongest power, an unrelated line set, has coherence "
           f"{pw['coh']:.2f}) and reads the injected band delay (-3.9 ns) as {d_sim:+.1f} ns (tol {tol:.1f}); a 1,000-sample loss FAILS test 3 "
-          f"({g3['gap_samples']:+.0f} samples); a 6-sample slip FAILS test 4 ({t4['closure_ns']:+.0f} ns; clean closure {c4:+.1f} ns); "
+          f"({g3['gap_samples']:+.0f} samples, not a quantum, remainder printed); 8192-sample retune losses at retune 1, at retune 2 and 2 x at retune 1 are LOCATED by comb-at-X and corrected (PASS, t_of within 10 ns); a 6-sample slip FAILS test 4 ({t4['closure_ns']:+.0f} ns; clean closure {c4:+.1f} ns); "
           "a transport FAIL is a FAIL")
 
 
