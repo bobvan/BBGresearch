@@ -111,11 +111,12 @@ working mode** [M for this unit and feed].
 
 - Above libairspy is excluded: the stream is read by ctypes from libairspy's callback, no SoapySDR, and the loss is below
   one transfer (65,536) while libairspy's own queue drop is whole transfers and was shown to fire (r2block, mblock).
-- The loss is tied to the `airspy_set_freq` control transfer on the SAME USB device while the bulk stream runs, and it
-  does not depend on the frequency changing (r2same, msame). The reading is a **race between the control transfer and the
-  bulk stream in the firmware or the USB stack, dropping one 32 KB block**. Not shown: which side drops it. The 12-17
-  SoapySDR captures (Survey's `seqcap`) lost 8,192 or 2 × 8,192 at retunes too, so it is not a property of the ctypes
-  path either.
+- MEASURED: the loss is tied to the `airspy_set_freq` CALL on the same USB device while the bulk stream runs, not to the
+  frequency changing (r2same, msame); it is one 32 KB block (8192.07 / 8192.03); it happens on some calls. The READING,
+  not measured: a race between the control transfer and the bulk stream in the firmware or the USB stack. Which side drops
+  the block is not shown; the discriminating test is in §5 (a stream paused around the retune, or a retune from another
+  thread). The 12-17 SoapySDR captures (Survey's `seqcap`) lost 8,192 or 2 × 8,192 at retunes too, so it is not a property
+  of the ctypes path either.
 - The R2's count-step quantum is pinned only by the comb (2 × 8,192 over two retunes); its individual steps (8,151 to
   8,242) scatter by the delivery floor, see §4.
 - Bound on the 12-17 "no retune shift (0 ± 5 ns)" from `calretune6`: that stream's count against the PHC showed no
@@ -147,6 +148,11 @@ flagged when half a quantum or more. A stepped retune OUTSIDE the Q bracket is c
 - Whether the lost 8,192 samples are the block in flight AT the retune (so the time of the loss is the retune) or a block
   shortly after. The correction does not need to know: the count before the next anchor is what it fixes.
 - Anything about other Airspy firmware; both units run v1.0.0-rc10 of 2016.
+- The other loss (the lead, 2026-12-18 14:35Z): TimeHat's first production capture under bbgld (Mini, 6 MS/s, a five-segment
+  Q / X / Q / X / Q plan) had libairspy report `dropped_samples` = 262,144 in ONE transfer, and the count stepped 262,164
+  samples at the same retune. That is 4 × 65,536, libairspy's own queue-full drop path firing at a retune under bbgld's load
+  on the Pi 5: a DIFFERENT loss from the silent 8,192 (reported, whole transfers, load-dependent), caught by test 1. The
+  wms result on that capture was pending when this page was written.
 
 ## Lessons
 
