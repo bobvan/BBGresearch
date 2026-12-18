@@ -94,10 +94,12 @@ def check_before_index(E0_ns, sd0_ns, marks, tol_ns, label_period_ns=TF_HD_NS):
     gate is DATA).  sigma below is the PAIR's total sd, hypot(sd0, sd).  Per row:
       * A pair with K*sigma > tol is UNINFORMATIVE (Survey's review, 2026-12-18): neither pass nor fail.  Before this rule a
         weak pair sat at the cap, passed, and made the check succeed with nothing checked -- a vacuous safeguard.
-      * The limit is never under K*sigma (the FALSE-ALARM side: a correct label fails ~6e-5 of the time).  For a
-        label_check row every nonzero alias of a whole-frame label error is a multiple of the lattice step D = P/q, so the
-        limit WIDENS to D - K*sigma when that is larger: the nearest alias stays K*sigma outside it (the MISS side), and
-        an unmodelled systematic of a few sigma does not raise a false alarm.  Capped at tol.
+      * The limit is K*sigma, capped at tol (the FALSE-ALARM side: a correct label fails ~6e-5 of the time).  It is NOT
+        widened toward the alias lattice.  A build of 2026-12-18 widened it to D - K*sigma (D = P/q, the lattice step)
+        and Caleb's re-review caught the regression: a limit wider than the noise gives back the check's power against
+        NON-lattice errors (a stale B, a us edge step), and more so as the decode gets better -- at sigma_HD 100 ns the
+        limit was 4.1 us and a 3.5 us error (35 sigma) passed.  The miss side is a CONSTRAINT (K*sigma <= D - K*sigma),
+        reported through first_blind_n, never a target.  Unmodelled systematics belong IN sigma, as named components.
       * BLIND (Caleb's Monte Carlo, 2026-12-18): a lattice point counts as unseen when its alias is within limit + K*sigma,
         not merely within the limit.  The limit is not a hard edge: at an honest 800 ns pair sd, N = 1,297 (alias -4.535 us
         against a 3.2 us limit) passed 1 time in 21, while the hard-edge rule reported it ruled out.  Now first_blind_n says
@@ -119,7 +121,7 @@ def check_before_index(E0_ns, sd0_ns, marks, tol_ns, label_period_ns=TF_HD_NS):
         rat = _F(label_period_ns) / _F(P)
         label_check = rat.denominator > 1
         D = float(_F(P) / rat.denominator) if label_check else 0.0
-        lim = min(tol_ns, max(ksd, D - ksd - 1.0))
+        lim = min(tol_ns, ksd)
         a, q, m = _blind_state(label_period_ns, P, lim + ksd)
         ok_row = abs(r["resid_ns"]) <= lim
         row = {"name": name, "resid_ns": r["resid_ns"], "limit_ns": lim, "sigma_ns": sigma, "k_sd_ns": ksd,
@@ -186,7 +188,13 @@ def _selftest():
     g400 = check_before_index(E0, 400.0, marks400, tol)
     rf400 = [x for x in g400["rows"] if x["name"] == "RF12"][0]
     assert g400["ok"] and g400["first_blind_n"] == 54341, g400             # sigma < D/8: blind only to the 22.4 h cycle
-    assert abs(rf400["limit_ns"] - (4535.147 - 4 * rf400["sigma_ns"] - 1)) < 0.01   # widened to D - 4 sigma
+    assert abs(rf400["limit_ns"] - 4 * rf400["sigma_ns"]) < 1e-9             # K sigma, NOT widened toward the lattice
+    # Caleb's regression, fired: a NON-lattice error (a stale B or an edge step) on RF12 must fail however sharp the HD
+    # decode.  The widened limit (D - 4 sigma) passed 3.5 us at sigma_HD 100 ns and 2.5 us at 400 ns.
+    for sd_hd, err in ((100.0, 3500), (400.0, 2500)):
+        mk_e = [("RF12", mark3 + err, B_12, P12, float(g12), 15.0)]
+        rr = check_before_index(E0, sd_hd, mk_e, tol)
+        assert rr["rows"][0]["fail"] and not rr["ok"], (sd_hd, err, rr["rows"][0])
     hd2_row = [x for x in good["rows"] if x["name"] == "HD-2"][0]
     assert not hd2_row["label_check"] and hd2_row["first_blind_n"] == 1
     # --- the VACUOUS PASS, fired (Survey's review): a correct label, but the only other-period checker is too noisy
@@ -259,7 +267,8 @@ def _selftest():
           f"{near_zero_float_err:.0f} ns) or 3 years off; the page's alias table reproduced (N=1 7.41 ms, N=14557 -69.0 ms, "
           f"first danger N=1297, 1 in {54341 / len(small):.0f} at +-20 us); check-before-index FIRES on N=1 and N=14557; "
           f"N=1297 is missed {100 * miss800:.1f} % at 800 ns (Monte Carlo, 600 trials) and first_blind_n now SAYS 1297 there, "
-          f"while at 400 ns it is missed {100 * miss400:.0f} % and first_blind_n is 54,341; sds as named components; a noisy "
+          f"while at 400 ns it is missed {100 * miss400:.0f} % and first_blind_n is 54,341; the limit stays 4 sigma, so a "
+          "3.5 us non-lattice error fails at sigma_HD 100 ns (Caleb's regression); sds as named components; a noisy "
           "checker is UNINFORMATIVE, never a vacuous pass; an HD mark alone licenses nothing; a +19 us edge step is vetoed")
 
 
