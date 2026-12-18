@@ -26,7 +26,7 @@ for p in (HERE, os.path.join(ROOT, "tools")):
 import atsc3_boot as B
 from bbgad_hdradio import band_delay_of, verdict_code, frame_rate_true_ppb
 
-VERSION = "2026-12-18-a3mark2"
+VERSION = "2026-12-18-a3mark3"
 CORE_VERSION = "a3-1218-boot1"                      # 16-byte wire field; the mark's convention (A-part start, parabolic peak) lives here
 CHAIN_ID = "a3rs1"                                  # the resampling chain (delay-compensated rational resample to 6.144 MS/s)
 OBS_ATSC3_BOOT = 4
@@ -124,7 +124,18 @@ def observation(seg, rec, fit, gate, producer, side):
 
 def process_capture(cap, producer, marks_log, send):
     import wms
-    mm, side = wms.load_capture(cap["iq"], cap["meta"]); rec = side.get("wms") or wms.solve(mm, side)
+    mm, side = wms.load_capture(cap["iq"], cap["meta"])
+    slewed = bool(cap.get("slewed"))                 # bbgld: it slewed or stepped the PHC inside this capture's window
+    if slewed:
+        # the PHC times straddle the move, so a mark from this capture is NOT an observation (Caleb, bbgld REMOTE review 1c);
+        # refused before the watermark solve, recorded so the gap has a reason, nothing sent and no MARK line
+        print(f"REFUSE {side.get('capture_id')}: capture spans a PHC slew or step (bbgld slewed=True)", flush=True)
+        if marks_log:
+            with open(marks_log + ".records.jsonl", "a") as fh:
+                fh.write(json.dumps({"capture_id": side.get("capture_id"), "refused": "slewed", "cmd_disp_ns": cap.get("cmd_disp_ns"),
+                                     "cmd_boot": cap.get("cmd_boot")}, default=str) + "\n")
+        return []
+    rec = side.get("wms") or wms.solve(mm, side)
     if rec.get("verdict") != "PASS":
         print(f"REFUSE {side.get('capture_id')}: wms {rec.get('verdict')} {rec.get('why')}", flush=True); return []
     fs = float(side["rate_hz"]); out = []
@@ -136,6 +147,7 @@ def process_capture(cap, producer, marks_log, send):
         if not gate["accepted"]:
             print(f"  {float(seg['fc_hz']) / 1e6:.0f} MHz: refused {gate}", flush=True); continue
         o, local = observation(seg, rec, fit, gate, producer, side)
+        o["slewed"] = local["slewed"] = slewed
         send({"obs": {"arm": "atsc3", "sigclock": o["sigclock"], "mark_phc_ns": o["mark_gps_ns"], "label_gps_ns": None, "sd_ns": o["sd_ns"],
                       "frame_rate_ppb": o["frame_rate_ppb"], "n_marks": fit["n"], "capture_id": o["capture_id"]}})
         if marks_log:
@@ -230,7 +242,13 @@ def _selftest(raw=None):
         meta = os.path.join(wd, f"{tag}.json"); json.dump(side, open(meta, "w"))
         return {"ok": True, "item": "atsc3-selftest", "iq": iq, "meta": meta}
     sent = []; log = os.path.join(wd, "marks.jsonl")
-    obs = process_capture(fake_capture(y, fs, 207e6, "syn"), "SelfTest", log, sent.append)
+    cap0 = fake_capture(y, fs, 207e6, "syn"); obs = process_capture(cap0, "SelfTest", log, sent.append)
+    # a capture that straddles a PHC move (bbgld `slewed`) is REFUSED before decoding: no obs, no MARK line, nothing sent, a refusal record
+    _n_log = sum(1 for _ in open(log)) if os.path.exists(log) else 0; _n_sent = len(sent)
+    assert process_capture(dict(cap0, slewed=True), "SelfTest", log, sent.append) == []
+    assert (sum(1 for _ in open(log)) if os.path.exists(log) else 0) == _n_log and len(sent) == _n_sent
+    assert any(json.loads(l).get("refused") == "slewed" for l in open(log + ".records.jsonl")), "no refusal record"
+    assert all(o.get("slewed") is False for o in obs)
     assert len(obs) == 1 and obs[0]["sigclock"] == "a3:rf12" and obs[0]["observable"] == OBS_ATSC3_BOOT and obs[0]["label_gps_ns"] is None, obs
     o = obs[0]; o2 = rtcm1313.mark_from_json(rtcm1313.mark_to_json(o)); assert o2["mark_gps_ns"] == o["mark_gps_ns"] and o2["label_gps_ns"] is None
     assert S0 * 10 ** 9 <= o["mark_gps_ns"] <= (S0 + 6) * 10 ** 9

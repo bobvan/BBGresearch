@@ -34,7 +34,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 for p in (HERE, os.path.join(ROOT, "tools"), os.path.join(ROOT, "tools", "hdfold")):
     if p not in sys.path: sys.path.append(p)
-VERSION = "2026-12-18-fold8b"
+VERSION = "2026-12-18-fold8c"
 NRSC5 = os.environ.get("NRSC5", "/home/bob/src/nrsc5/build/src/nrsc5")
 NRSC5_PATCH_SHA = os.environ.get("NRSC5_PATCH_SHA", "6d00ed3b")   # sha256 of the HDT-logging patch (git diff), first 8 hex
 CORE_VERSION = f"hd{VERSION[2:4]}{VERSION[5:7]}{VERSION[8:10]}-{NRSC5_PATCH_SHA}"[:16]   # 16-byte wire field
@@ -283,7 +283,18 @@ def observation(cap, seg, rec, st_hz, dec, producer, side):
 # ------------------------------------------------------------------------------------------------------ the arm
 def process_capture(cap, producer, marks_log, send, workdir, allow_fold=True):
     import wms
-    mm, side = wms.load_capture(cap["iq"], cap["meta"]); rec = side.get("wms") or wms.solve(mm, side)
+    mm, side = wms.load_capture(cap["iq"], cap["meta"])
+    slewed = bool(cap.get("slewed"))                 # bbgld: it slewed or stepped the PHC inside this capture's window
+    if slewed:
+        # the PHC times straddle the move, so a mark from this capture is NOT an observation (Caleb, bbgld REMOTE review 1c);
+        # refused before the watermark solve, recorded so the gap has a reason, nothing sent and no MARK line
+        print(f"REFUSE {side.get('capture_id')}: capture spans a PHC slew or step (bbgld slewed=True)", flush=True)
+        if marks_log:
+            with open(marks_log + ".records.jsonl", "a") as fh:
+                fh.write(json.dumps({"capture_id": side.get("capture_id"), "refused": "slewed", "cmd_disp_ns": cap.get("cmd_disp_ns"),
+                                     "cmd_boot": cap.get("cmd_boot")}, default=str) + "\n")
+        return []
+    rec = side.get("wms") or wms.solve(mm, side)
     if rec.get("verdict") != "PASS":
         print(f"REFUSE {side.get('capture_id')}: wms {rec.get('verdict')} {rec.get('why')}", flush=True); return []
     fs = float(side["rate_hz"]); out = []
@@ -297,6 +308,7 @@ def process_capture(cap, producer, marks_log, send, workdir, allow_fold=True):
             if not dec or dec.get("path") == "none":
                 print(f"  {st / 1e6:.1f} MHz lvl {lvl:+.1f} dB: no frame ({(dec or {}).get('gate')})", flush=True); continue
             o, local = observation(cap, seg, rec, st, dec, producer, side)
+            o["slewed"] = local["slewed"] = slewed
             send({"obs": {"arm": "hdradio", "sigclock": o["sigclock"], "mark_phc_ns": o["mark_gps_ns"],
                           "label_gps_ns": (str(o["label_gps_ns"]) if o["label_gps_ns"] is not None else None),
                           "sd_ns": o["sd_ns"], "lock_frac": o["lock_frac"], "path": dec["path"], "capture_id": o["capture_id"]}})
@@ -389,6 +401,12 @@ def _selftest(raw, fs, fc, seconds=8.0):
     sent = []; log = os.path.join(wd, "marks.jsonl")
     cap = {"ok": True, "item": "hd-selftest", "iq": iq, "meta": meta, "device": "selftest", "fc_hz": fc}
     obs = process_capture(cap, "SelfTest", log, sent.append, wd, allow_fold=True)
+    # a capture that straddles a PHC move (bbgld `slewed`) is REFUSED before decoding: no obs, no MARK line, nothing sent, a refusal record
+    _n_log = sum(1 for _ in open(log)) if os.path.exists(log) else 0; _n_sent = len(sent)
+    assert process_capture(dict(cap, slewed=True), "SelfTest", log, sent.append, wd, allow_fold=True) == []
+    assert (sum(1 for _ in open(log)) if os.path.exists(log) else 0) == _n_log and len(sent) == _n_sent
+    assert any(json.loads(l).get("refused") == "slewed" for l in open(log + ".records.jsonl")), "no refusal record"
+    assert all(o.get("slewed") is False for o in obs)
     assert obs, "no observation from the fake capture"
     # (1) wire round trip exact; (2) the mark is inside the capture's PHC span; (3) the label's remainder is 1/441 ns
     for o in obs:
@@ -413,6 +431,7 @@ def _selftest(raw, fs, fc, seconds=8.0):
     assert scg_ is not None and scg_[0] < GATE_SCATTER_US and frames_from(gb, pids_by_block_index(gb, gp)), f"gate fired on a right-period fold: {scg_}"
     # (5) the records file names the path and the gate for every accepted observation
     recs = [json.loads(l) for l in open(log + ".records.jsonl")] if os.path.exists(log + ".records.jsonl") else []
+    recs = [r for r in recs if not r.get("refused")]                       # refusal records carry no gate
     assert all(r.get("gate") and r.get("band_delay") and r.get("frame_rate_ppb") is not None for r in recs), recs
     assert all(abs((r["frame_rate_ppb"] - r["frame_rate_ppb_chan"]) + 3500.0) < 0.5 for r in recs), [(r["frame_rate_ppb"], r["frame_rate_ppb_chan"]) for r in recs]
     assert all(r["systematic_provenance"]["chain"] == "placeholder-100ns" for r in recs)
