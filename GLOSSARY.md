@@ -449,7 +449,8 @@ anything before 2026-09-22 is NewHat, and between 09-22 and 09-27 is MadHat.
   PSIP system time, the ATSC 3.0 emission-time field. ⚠ **A code is not a mark.** A *code* labels which second it is
   (and may be wrong by seconds or hours while the signal's timing is excellent); a *mark* (the field sync, a pilot cycle,
   a seconds tick) has resolution and no label. One signal can carry both, on different footings: ATSC 3.0's time field is
-  a code that is 11.9 s off, stamped on a frame mark good to nanoseconds. Keep the two apart in every claim: "the time
+  a code that is 11.9 s off, stamped on a frame mark good to nanoseconds (⚠ the 11.9 s is the 11-11 value; on 12-17 it read
+  15.4 s and stepped 38 ms within the day, so the code's offset has an AGE: `2026-12-17-rf12-emission-time-field-lateness-and-a-38ms-grid-step.md`; the *Stably biased* entry below has the detail). Keep the two apart in every claim: "the time
   code is wrong" says nothing about the mark, and "the mark is good to 13 ns" says nothing about what time it is.
 - **Stably biased** (Bob, 2026-12-17) — a time anchor whose offset from UTC is large but CONSTANT, and set at the
   transmitter rather than by the path. MEASURED examples: ATSC 3.0's time field (11.885 s late; one station, 4.4 min; ⚠ CORRECTED 2026-12-17: that station,

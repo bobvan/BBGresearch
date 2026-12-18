@@ -37,7 +37,7 @@ The "late" column is the arrival time minus the time the code states, so a posit
 |---|---|---|---|---|---|---|
 | Chicago, FoB0 | FM RDS clock time (group 4A) | 1 minute, ±0.1 s by NRSC-4-B | 7 of 22 RDS stations send it; **none within ±0.1 s** on any date; 0.25 s to 15 s late; two are hours wrong | **no**: three drift at 17 to 35 ppm; the rest held for a day but moved by 0.2 to 5 s between dates | no | [RDS page](2026-11-06-fm-rds-clock-time-vs-utc.md) (two dates, a 26 h track, two sites) |
 | Chicago, FoB0 | ATSC 1.0 PSIP system time | 1 s, ±1 s by A/65 | **1 of 11 inside ±1 s** all day; 0.27 to 19.75 s late over the day (11-26/27); one leap count wrong | **no**: drifts of +10.8 and −3.9 ppm, a 1.7 s reset | no | [PSIP page](2026-11-06-atsc-psip-stt-vs-utc.md) (two dates, 24 hourly passes) |
-| Chicago, FoB0 | ATSC 3.0 emission time (L1-Detail) | 1 ns | **11.885 s** late, on every frame | yes over 4.4 minutes; longer not measured | **yes, after calibration** | [ATSC 3.0 page](2026-11-11-atsc3-rf12-time-field-decoded.md) (one station) |
+| Chicago, FoB0 | ATSC 3.0 emission time (L1-Detail) | 1 ns | **11.885 s** late, on every frame (11-11); **15.438 then 15.476 s** on 12-17 (⚠ amended 12-18) | yes over 4.4 minutes (11-11); **on 12-17: to 0.1 ms over five hours, with ONE +38.0 ms step of the frame grid at 16:20 to 16:40Z, and +3.552 s between the two dates** | **yes, after calibration, while the calibration is fresh** | [ATSC 3.0 page](2026-11-11-atsc3-rf12-time-field-decoded.md), [12-17 step page](2026-12-17-rf12-emission-time-field-lateness-and-a-38ms-grid-step.md) (one station) |
 | Chicago, FoB1 | NTS (authenticated NTP) | — | 95 % of errors within **1.23 ms** (wired) or 1.28 ms (Wi-Fi) of the median | yes | **yes** | [NTS page](2026-11-13-nts-anchor-wifi-vs-wired.md) (52 h and 27 h) |
 | London, FiL0 and FiL1 | DAB date and time (FIG 0/10, long form) | 1 ms | 5 ensembles measured: **916.4, 916.4, 867.4, 867.4 and 866.4 ms** late | **yes**: every one of 1,291 captures over 7 days on its ensemble's value to within 0.05 ms | **yes, after calibration** | below |
 | London, FiL1 | FM RDS clock time | 1 minute, ±0.1 s (NRSC-4-B wording; the European standard not checked) | BBC networks within ±0.1 s on median; by group, 94 of 107 surely within and 6 outside, with our side assumed within 40 ms; 5 others 0.4 to 2.6 s late (0 of 110) | the late ones scatter by 0.26 to 0.53 s sd | no; the BBC networks are good to about 0.1 s | below |
@@ -209,7 +209,13 @@ with milliseconds. Block 12B (EId CE15, recorded as BBC National) sends only the
     second is secured at FiL0 only.
   - RDS and DVB-T rest on 3 days at one site, timed by a host clock whose offset was not recorded.
   - The DVB-T figures understate arrival, as stated above, and are against the stated whole second.
-- **ATSC 3.0:** one station, measured for 4.4 minutes on one date.
+- **ATSC 3.0:** one station, measured for 4.4 minutes on one date. ⚠ **Amended 2026-12-18 (Survey):** a second date,
+  2026-12-17, six hours in 5 s captures every 20 min, changes the reading: the lateness was **15.438 s**, not 11.885 s
+  (+3.552 s between the dates, not a whole second so not ours), and it **stepped +38.0 ms within the day** (the bootstrap
+  arrival grid moved; the stated-time grid did not). Within a capture it is constant to 0.01 µs and across five hours to
+  0.1 ms. So a frame-stamped code is a constant that can be calibrated, and the calibration has an age: it was re-set
+  twice in six weeks. The page's claim that "both measured frame-stamped examples behaved as constants" holds within a
+  day for ATSC 3.0; across dates it does not. [12-17 step page](2026-12-17-rf12-emission-time-field-lateness-and-a-38ms-grid-step.md).
 - **Different technologies in each city:** Chicago has no DAB and London has no ATSC. So **the comparison is between kinds of
   code, not between cities**, and there is one frame-stamped example in each city. That is thin for any generalisation. What
   the page claims is the two kinds of definition in the standards, and that both measured frame-stamped examples behaved as
