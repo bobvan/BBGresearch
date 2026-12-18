@@ -30,7 +30,7 @@ TOOLS = os.path.normpath(os.path.join(HERE, "..", "..", "tools"))
 # tm2servo (Phc, PIServo, tm2_stream, open_raw), rtldirect, radiolock, nightscan (plan, set_gain), and the
 # registry tools/radios.json.  Promotion is coordinated with the hive (those files are shared).
 sys.path.insert(0, HERE); sys.path.append(TOOLS)
-WORKER_VERSION = "2026-10-12-open-by-serial"
+WORKER_VERSION = "2026-12-18-airspy-worker"
 R820T_STEPS = [0.0, 0.9, 1.4, 2.7, 3.7, 7.7, 8.7, 12.5, 14.4, 15.7, 16.6, 19.7, 20.7, 22.9, 25.4, 28.0, 29.7,
                32.8, 33.8, 36.4, 37.2, 38.6, 40.2, 42.1, 43.4, 43.9, 44.5, 48.0, 49.6]
 
@@ -383,6 +383,128 @@ class Worker:
         emit(ev="closed", opens=self.opens, reopens=self.reopens, captures=self.captures)
 
 
+# ============================================================================== the AIRSPY worker (Caleb, 2026-12-18)
+def airspy_gains(g, default=(11, 8, 5)):
+    """A tune's gains for an Airspy: {"lna","mixer","vga"}, "11,8,5", or None -> the default (the Mini's UHF point of
+    2026-12-17, LNA 11 / mixer 8 / VGA 5).  An RTL-style single number is REFUSED: it names no Airspy stage."""
+    if g is None: return dict(zip(("lna", "mixer", "vga"), default))
+    if isinstance(g, dict): return {k: int(g[k]) for k in ("lna", "mixer", "vga")}
+    if isinstance(g, str): return dict(zip(("lna", "mixer", "vga"), (int(v) for v in g.split(","))))
+    raise ValueError(f"Airspy gains must be {{lna,mixer,vga}} or 'l,m,v', not {g!r}")
+
+
+class AirspyWorker:
+    """The same JSON protocol as Worker, over airspy_stream: ONE libairspy stream per capture_seq, retuned between
+    segments on a control thread, every sample counted, the PHC read in every callback, and the transport verdict
+    (tests 1 and 2) in the sidecar.  Every segment record points at the ONE stream file with its sample range
+    (sample_index_since_session / nsamp): the watermark solution needs the whole stream, and slicing would double the RAM.
+    So a capture is KEPT whole if any tune asks, and its raw is one retention entry.  --fake runs airspy_stream's FakeLib
+    and FakePhc: no device, no /dev/ptp0."""
+    def __init__(self, device, serial, spool, fake=False, who="bbgld", ram_spool=None, ptp="/dev/ptp0"):
+        self.device, self.serial_arg, self.spool, self.fake, self.who = device, serial, spool, fake, who
+        self.ram_spool, self.ptp = ram_spool, ptp
+        self.opens = 0; self.reopens = 0; self.captures = 0; self.lib = None; self.phc = None; self.serial = None; self.info = {}
+        self.t_locked = None
+
+    def start(self):
+        import airspy_stream as AS
+        t_enum = time.time()
+        try:
+            if self.fake:
+                self.phc = AS.FakePhc(); self.lib = AS.FakeLib(0x637862DC2E9C7DD7, phc=self.phc)
+            else:
+                self.lib = AS.load_lib(); self.phc = AS.Phc(self.ptp)
+            self.serial, n = AS.resolve_serial(self.lib, self.serial_arg)
+            st = AS.Stream(self.lib, self.serial, self.phc)
+            try: self.info = st.open()
+            finally: st.close()
+            self.opens += 1
+        except Exception as e:
+            emit(ev="absent", error=f"{type(e).__name__}: {e}"); return False
+        emit(ev="ready", serial=self.info.get("receiver_serial"), serial_full=self.info.get("serial"), index=None, xtal_hz=None,
+             receiver=self.info, kind="airspy",
+             lock_s=(round(self.t_locked - T_PROC, 2) if self.t_locked else None), enum_s=round(time.time() - t_enum, 2))
+        return True
+
+    def _run(self, c, tunes, cid):
+        import airspy_stream as AS
+        rate = float(c.get("rate_hz", 6e6)); settle_s = float(c.get("settle_s", 0.05))
+        plan = [{"fc_hz": float(t["fc_hz"]), "secs": int(t.get("nsamp", 1 << 22)) / rate, "role": t.get("role") or t.get("label"),
+                 **airspy_gains(t.get("gain_db", c.get("gain_db")))} for t in tunes]
+        keep = bool(c.get("keep", False)) or any(bool(t.get("keep")) for t in tunes)
+        sess = {"session_id": f"{self.device}-{int(time.time()*1000)}", "rate_hz": rate, "t_start": time.time()}
+        day = time.strftime("%Y%m%d", time.gmtime(sess["t_start"])); meta_dir = os.path.join(self.spool, day)
+        stem = f"{time.strftime('%Y%m%dT%H%M%S', time.gmtime(sess['t_start']))}_{self.device}_{(c.get('label') or c.get('item') or cid)}".replace("/", "_").replace(" ", "_").replace(":", "-")
+        nbytes = int(sum(p["secs"] for p in plan) * rate * 4 * 1.3)
+        rdir, tag = raw_dir(self.spool, self.ram_spool, day, keep, nbytes)
+        rec = AS.capture(self.lib, self.serial, self.phc, plan, rdir, stem, rate=rate, settle_s=settle_s,
+                         establish_id=c.get("bench_state_id"), device=self.device, meta_dir=meta_dir)
+        self.opens += 1
+        rec.update({"device": self.device, "serial": self.info.get("receiver_serial"), "item": c.get("item"), "cls": c.get("cls"),
+                    "keep": keep, "spool": tag, "session_id": sess["session_id"], "host": socket.gethostname(),
+                    "worker_version": WORKER_VERSION, "worker_kind": "airspy", "adj_ppb_cmd": c.get("adj_ppb"),
+                    "phc_regime": c.get("phc_regime"), "pins_cmd": c.get("pins"), "t_session_start": sess["t_start"]})
+        with open(rec["meta"], "w") as fh: json.dump(rec, fh)      # the layer-A sidecar, with bbgld's fields added
+        lv = {l["i"]: l for l in rec["levels"]}; out = []
+        for g, t in zip(rec["segments"], tunes):
+            l = lv.get(g["i"], {})
+            out.append({"id": f"{cid}:{t.get('label')}", "device": self.device, "serial": rec["serial"], "label": t.get("label"),
+                        "item": c.get("item"), "cls": c.get("cls"), "keep": keep, "fc_hz": g["fc_hz"], "fc_req_hz": g["fc_hz"],
+                        "fc_is": "REQUESTED (libairspy has no frequency readback)", "rate_hz": rate, "direct": 0,
+                        "gain_db": None, "gains": {k: g[k] for k in ("lna", "mixer", "vga")},
+                        "gain_db_is": "Airspy stages lna/mixer/vga (register values 0-15), not dB", "xtal_hz": None,
+                        "session_id": sess["session_id"], "sample_index_since_session": g["start"], "nsamp": g["end"] - g["start"],
+                        "retune_call_index": g["call_count"], "retunes_before": g["i"], "settle_n": g["settle_n"],
+                        "retune_shift_note": "Airspy Mini: no retune shift (closure 0 +-5 ns, 2026-12-18); nothing applied",
+                        "adc_peak": l.get("peak"), "adc_rms": l.get("rms"), "clip_frac": l.get("clip_frac"),
+                        "adj_ppb": rec["ptp"].get("adj_ppb_before"), "pins": rec["ptp"].get("pins_before"),
+                        "iq": rec["iq"], "iq_shared": True, "format": rec["iq_format"], "meta": rec["meta"], "capture_id": rec["capture_id"],
+                        "spool": tag, "transport": rec["transport"]["verdict"], "worker_version": WORKER_VERSION})
+        self.captures += len(out)
+        rep = {"forced_deadline": rec["forced_deadline"], "total_samples": rec["count"], "transport": rec["transport"],
+               "capture_id": rec["capture_id"], "meta": rec["meta"], "n_callbacks": len(rec["transfers"]["phc_ns"])}
+        return out, sess, rep
+
+    def capture_seq(self, c):
+        cid = c["id"]
+        try:
+            out, sess, rep = self._run(c, c["tunes"], cid)
+            emit(ev="capture_seq", id=cid, ok=(rep["transport"]["verdict"] == "PASS"), segments=out, session=sess, rep=rep)
+        except Exception as e:
+            self.reopens += 1
+            emit(ev="capture_seq", id=cid, ok=False, segments=[], session={"t_start": time.time()}, rep={"err": f"{type(e).__name__}: {e}"})
+
+    def capture(self, c):
+        cid = c["id"]
+        try:
+            out, sess, rep = self._run(dict(c, tunes=None), [dict(c, label=c.get("label") or "cap")], cid)
+            rec = dict(out[0], rep=rep, t_start=sess["t_start"], t_end=time.time())
+            emit(ev="capture", id=cid, ok=(rep["transport"]["verdict"] == "PASS"), iq=rec["iq"], meta=rec["meta"], rec=rec)
+        except Exception as e:
+            self.reopens += 1
+            emit(ev="capture", id=cid, ok=False, iq=None, meta=None, rec={"err": f"{type(e).__name__}: {e}", "t_start": time.time(), "t_end": time.time()})
+
+    def run(self):
+        for line in sys.stdin:
+            line = line.strip()
+            if not line: continue
+            try: c = json.loads(line)
+            except ValueError: emit(ev="fault", error="bad JSON command"); continue
+            cmd = c.get("cmd")
+            if cmd == "capture": self.capture(c)
+            elif cmd == "capture_seq": self.capture_seq(c)
+            elif cmd == "ping": emit(ev="pong", opens=self.opens, reopens=self.reopens, captures=self.captures, t=time.time())
+            elif cmd == "close": break
+            else: emit(ev="fault", error=f"unknown cmd {cmd}")
+        emit(ev="closed", opens=self.opens, reopens=self.reopens, captures=self.captures)
+
+
+def registry_kind(device, path=os.path.join(TOOLS, "radios.json")):
+    try:
+        with open(path) as f: return json.load(f).get("devices", {}).get(device, {}).get("kind", "rtl")
+    except Exception: return "rtl"
+
+
 RAM_SPOOL_HEADROOM = 1.5     # a capture goes to the RAM spool only if the tmpfs has this many times its size free
 RAM_SPOOL_MAX_MB = 256.0     # ... AND bbgld's OWN raw there stays under this (Caleb, 2026-11-07): /dev/shm is shared with
                              # other tools, and tmpfs pages can be swapped -- on a 2 GB host a big RAM spool goes to zram
@@ -429,13 +551,19 @@ def main():
     ap.add_argument("--who", default="bbgld")
     ap.add_argument("--fake", action="store_true")
     ap.add_argument("--no-lock", action="store_true", help="selftest only: do not take the radiolock")
+    ap.add_argument("--kind", default=None, help="rtl | airspy (default: the registry's kind for --device)")
+    ap.add_argument("--ptp", default="/dev/ptp0", help="airspy: the PHC read in every callback")
     if "--selftest" in sys.argv:                       # BEFORE argparse/hardware: touches nothing
         _selftest(); return
     a = ap.parse_args()
     if a.ram_spool_max_mb is not None:
         global RAM_SPOOL_MAX_MB
         RAM_SPOOL_MAX_MB = float(a.ram_spool_max_mb)
-    w = Worker(a.device, a.serial, a.spool, fake=a.fake, who=a.who, ram_spool=a.ram_spool)
+    kind = a.kind or registry_kind(a.device)
+    if kind == "airspy":
+        w = AirspyWorker(a.device, a.serial, a.spool, fake=a.fake, who=a.who, ram_spool=a.ram_spool, ptp=a.ptp)
+    else:
+        w = Worker(a.device, a.serial, a.spool, fake=a.fake, who=a.who, ram_spool=a.ram_spool)
     if a.no_lock:
         if w.start(): w.run()
         return
@@ -488,6 +616,32 @@ def _selftest():
         # the byte cap: plenty of tmpfs free, but bbgld's own raw already at the cap -> SD, tagged
         assert raw_dir(sd, ram, "20261107", False, 8_192_000, statvfs=lambda _p: _St(10**12), max_bytes=256e6, used=250e6) == (os.path.join(sd, "20261107"), "sd-fallback")
         assert raw_dir(sd, ram, "20261107", False, 8_192_000, statvfs=lambda _p: _St(10**12), max_bytes=256e6, used=100e6)[1] == "ram"
+    # the AIRSPY worker (2026-12-18), fake lib and PHC, through capture_seq: event shape as the RTL worker's, one shared stream
+    # file, per-segment ranges, transport PASS; a bad gain spec refused; the registry names the kind
+    evs = []; g = globals(); saved_emit = g["emit"]; g["emit"] = lambda **ev: evs.append(ev)
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            aw = AirspyWorker("airspy-2E9C7DD7", "2E9C7DD7", os.path.join(td, "sd"), fake=True, ram_spool=os.path.join(td, "ram"))
+            assert aw.start() and evs[-1]["ev"] == "ready" and evs[-1]["serial"] == "2E9C7DD7", evs[-1]
+            aw.capture_seq({"cmd": "capture_seq", "id": "cs:1", "item": "cs", "cls": "arm", "rate_hz": 6e6, "settle_s": 0.02,
+                            "tunes": [{"label": "Q", "fc_hz": 30.048e6, "nsamp": 600000, "gain_db": "11,8,5"},
+                                      {"label": "X", "fc_hz": 207e6, "nsamp": 300000, "gain_db": {"lna": 12, "mixer": 8, "vga": 5}},
+                                      {"label": "Q2", "fc_hz": 30.048e6, "nsamp": 600000}]})
+            e = evs[-1]; assert e["ev"] == "capture_seq" and e["ok"] and len(e["segments"]) == 3, e.get("rep")
+            s0, s1, s2 = e["segments"]
+            assert s0["iq"] == s1["iq"] == s2["iq"] and os.path.exists(s0["iq"]) and os.path.exists(s0["meta"])
+            assert s1["sample_index_since_session"] > s0["sample_index_since_session"] + s0["nsamp"] and s1["gains"]["lna"] == 12
+            assert s0["nsamp"] == 600000 and s1["transport"] == "PASS" and s0["spool"] == "ram" and s0["adc_peak"] is not None
+            assert os.path.getsize(s0["iq"]) == 4 * e["rep"]["total_samples"]
+            side = json.load(open(s0["meta"])); assert side["capture_id"] == s0["capture_id"] and side["blind_no_host_clock"]
+            try: airspy_gains(29.7); raise AssertionError("an RTL dB figure was accepted as Airspy gains")
+            except ValueError: pass
+            aw.capture({"cmd": "capture", "id": "c:1", "fc_hz": 100e6, "rate_hz": 6e6, "nsamp": 300000, "label": "fm"})
+            assert evs[-1]["ev"] == "capture" and evs[-1]["ok"] and evs[-1]["rec"]["nsamp"] == 300000, evs[-1].get("rec")
+    finally:
+        g["emit"] = saved_emit
+    assert registry_kind("airspy-2E9C7DD7") == "airspy" and registry_kind("rtl-BBG0") == "rtl" and registry_kind("no-such") == "rtl"
+    print("airspy worker: ready/capture_seq/capture through the protocol on a fake lib, one shared stream file, transport PASS; ")
     print(f"bbgld_radio selftest OK -- open follows the serial when the index moves, and refuses a wrong-serial device; sample 0 recovered to +{err*1e3:.2f} ms (the smallest latency); the 'before' form "
           f"would be +{err_before*1e3:.1f} ms; {st['ncb']} callbacks")
 

@@ -114,11 +114,26 @@ def load_lib():
            "airspy_version_string_read": ([P, ctypes.c_char_p, ctypes.c_uint8], ctypes.c_int),
            "airspy_board_partid_serialno_read": ([P, ctypes.POINTER(PartSerial)], ctypes.c_int),
            "airspy_board_id_read": ([P, ctypes.POINTER(ctypes.c_uint8)], ctypes.c_int),
-           "airspy_lib_version": ([ctypes.POINTER(LibVersion)], None)}
+           "airspy_lib_version": ([ctypes.POINTER(LibVersion)], None),
+           "airspy_list_devices": ([ctypes.POINTER(ctypes.c_uint64), ctypes.c_int], ctypes.c_int)}
     for k, (a, r) in sig.items():
         f = getattr(L, k); f.argtypes = a; f.restype = r
     L.lib_file = name
     return L
+
+
+def resolve_serial(lib, name_or_serial):
+    """The 64-bit serial from a registry name's suffix ("airspy-2E9C7DD7" or "2E9C7DD7": the LOW 32 bits, the radiolock
+    name) or a full "0x637862DC2E9C7DD7".  Lists the bus and matches the suffix; refuses an absent or AMBIGUOUS match
+    (the Mini and R2 share USB ids, so a suffix must name exactly one device).  -> (serial, n_on_bus)."""
+    s = str(name_or_serial).split("-")[-1]
+    if s.lower().startswith("0x") or len(s) > 8: return int(s, 16), None
+    n = lib.airspy_list_devices(None, 0)
+    if n <= 0: raise RuntimeError(f"no Airspy on the bus (airspy_list_devices {n})")
+    arr = (ctypes.c_uint64 * n)(); lib.airspy_list_devices(arr, n)
+    hits = [int(v) for v in arr if (int(v) & 0xFFFFFFFF) == int(s, 16)]
+    if len(hits) != 1: raise RuntimeError(f"serial suffix {s}: {len(hits)} of {n} Airspys match -- refusing")
+    return hits[0], n
 
 
 def _ok(rc, what):
@@ -311,9 +326,10 @@ def parse_plan(s):
 
 
 def capture(lib, serial, phc, plan, out_dir, label, rate=6e6, settle_s=0.05, establish_id=None, device=None,
-            block_cb_s=None):
-    """Open, configure, stream the plan, write LABEL.cs16 (ring trimmed to the count) and LABEL.json (layer A)."""
-    os.makedirs(out_dir, exist_ok=True)
+            block_cb_s=None, meta_dir=None):
+    """Open, configure, stream the plan, write LABEL.cs16 (ring trimmed to the count) into out_dir and LABEL.json (layer A)
+    into meta_dir (default out_dir; bbgld keeps sidecars on the SD spool while raw may live in RAM)."""
+    os.makedirs(out_dir, exist_ok=True); meta_dir = meta_dir or out_dir; os.makedirs(meta_dir, exist_ok=True)
     ring_path = os.path.join(out_dir, label + ".cs16")
     s = Stream(lib, serial, phc)
     try:
@@ -325,9 +341,10 @@ def capture(lib, serial, phc, plan, out_dir, label, rate=6e6, settle_s=0.05, est
     ring.flush(); del ring
     os.truncate(ring_path, 4 * cnt)                       # the file holds exactly the samples copied
     rec.update({"capture_id": uuid.uuid4().hex[:24], "label": label, "device": device, "receiver": info, "plan": plan,
-                "levels": levels, "establish_id": establish_id, "iq": os.path.basename(ring_path),
+                "levels": levels, "establish_id": establish_id, "iq_name": os.path.basename(ring_path),
                 "iq_format": "int16 IQ interleaved, full scale 32768", "iq_sha256": sha256_file(ring_path)})
-    with open(os.path.join(out_dir, label + ".json"), "w") as f: json.dump(rec, f)
+    rec["iq"] = ring_path; rec["meta"] = os.path.join(meta_dir, label + ".json")
+    with open(rec["meta"], "w") as f: json.dump(rec, f)
     return rec
 
 
@@ -347,6 +364,9 @@ class FakeLib:
         self.wrong_serial, self.phc, self.queue_s = wrong_serial, phc, queue_s
         self.freq_calls = []; self.tune_idx = 0; self.pending = []; self.streaming = 0; self.lib_file = "fake"
 
+    def airspy_list_devices(self, buf, n):
+        if n == 0 or buf is None: return 1
+        buf[0] = self.serial; return 1
     def airspy_open_sn(self, pdev, sn): pdev._obj.value = 1; return 0
     def airspy_close(self, d): return 0
     def airspy_board_partid_serialno_read(self, d, p):
@@ -465,6 +485,10 @@ def _selftest():
         finally:
             SETTLE_TRANSFERS = saved
     assert parse_plan("1e6:1:0,0,0:Q")[0]["fc_hz"] == 1e6
+    L = FakeLib(SER, phc=FakePhc())
+    assert resolve_serial(L, "airspy-2E9C7DD7") == (SER, 1) and resolve_serial(L, "0x637862DC2E9C7DD7")[0] == SER
+    try: resolve_serial(L, "airspy-DEADBEEF"); raise AssertionError("an absent suffix resolved")
+    except RuntimeError as e: assert "0 of 1" in str(e), e
     print(f"airspy_stream selftest OK -- clean PASS (worst count-vs-PHC step {res['clean']:.0f} samples, no old-tune leak past the "
           f"settle); a reported drop FAILS test 1; a SILENT loss passes test 1 and FAILS test 2 ({res['silent']:.0f}-sample step); "
           f"a dead stream FAILS; a blocked callback overflows the queue and FAILS ({res['block']} samples dropped); a wrong-serial "
@@ -474,7 +498,7 @@ def _selftest():
 def main():
     if "--selftest" in sys.argv: _selftest(); return
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--serial", required=True, help="e.g. 0x637862DC2E9C7DD7")
+    ap.add_argument("--serial", required=True, help="0x637862DC2E9C7DD7, or the registry suffix 2E9C7DD7 (matched on the bus)")
     ap.add_argument("--device", required=True, help="radiolock name, e.g. airspy-2E9C7DD7")
     ap.add_argument("--plan", required=True, help="FC:SECS:LNA,MIX,VGA:ROLE;...  (ROLE Q = quiet tune, X = excursion)")
     ap.add_argument("--rate", type=float, default=6e6); ap.add_argument("--settle-s", type=float, default=0.05)
@@ -494,7 +518,7 @@ def main():
     from radiolock import radio
     phc = Phc(a.ptp); lib = load_lib()
     with radio(a.who, a.purpose, device=a.device):
-        r = capture(lib, int(a.serial, 0), phc, plan, out, a.label, rate=a.rate, settle_s=a.settle_s,
+        r = capture(lib, resolve_serial(lib, a.serial)[0], phc, plan, out, a.label, rate=a.rate, settle_s=a.settle_s,
                     establish_id=a.establish_id, device=a.device, block_cb_s=a.block_cb_s)
     t = r["transport"]
     print(json.dumps({"label": a.label, "count": r["count"], "verdict": t["verdict"], "why": t["why"],
