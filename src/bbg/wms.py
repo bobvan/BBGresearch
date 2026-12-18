@@ -247,9 +247,14 @@ RETUNE_QUANTUM = 8192         # samples lost by the Airspy on SOME airspy_set_fr
                               # TimeHat's Mini at 6 MS/s, 2026-12-18 (3 of 6 retunes); the R2 at 10 MS/s lost on every call
                               # (about 8,203 each over two; its quantum is not pinned).  A race between the control transfer
                               # and the bulk stream, silent to libairspy's dropped_samples.
-QUANTUM_TOL = 40              # test 3's gap must sit within this of -k x quantum to be read as a retune loss
 LOCATE_TOL_NS = 100.0         # the winning assignment's comb-at-X D (and closure) must be inside this ...
-LOCATE_MARGIN_NS = 1000.0     # ... and every rival outside this, or the loss is not LOCATED and the capture is refused
+LOCATE_MARGIN_NS = 1000.0     # ... and every rival outside this, or the loss is not LOCATED and the capture is refused.
+                              # The rivals' separation is set by the RATE: a wrong assignment moves X by 8192 samples, which is
+                              # 87.38 cells at 6 MS/s (rival D 5.96 us) and 52.43 cells at 10 MS/s (6.7 us).  At a rate where
+                              # 8192/fs is near a whole number of cells every candidate lands inside LOCATE_TOL and this test
+                              # REFUSES: that is correct, so do not widen the margin to make a new rate pass (the lead, 12-18).
+                              # A retune loss is read from test 3 only when its gap sits within test 3's OWN tolerance of
+                              # -k x quantum (no second constant: 40 > 23.4 at 6 MS/s was a hole that let k = 0 through).
 
 
 def _q_anchor(x, a, fs, fit_only=False):
@@ -347,11 +352,12 @@ def solve(mm, side, device=None):
     t3 = r0["tests"]["3_pps_vs_comb"]["pairs"]; chosen, corr = r0, None
     if t3 and not r0["tests"]["3_pps_vs_comb"]["pass"]:
         ks = [int(round(-p["gap_samples"] / RETUNE_QUANTUM)) for p in t3]
-        quantised = all(k >= 0 and abs(p["gap_samples"] + k * RETUNE_QUANTUM) <= QUANTUM_TOL for p, k in zip(t3, ks))
+        quantised = sum(ks) > 0 and all(k >= 0 and abs(p["gap_samples"] + k * RETUNE_QUANTUM) <= p["tol_samples"] for p, k in zip(t3, ks))
         if not quantised:
             rem = [round(p["gap_samples"] + k * RETUNE_QUANTUM, 1) for p, k in zip(t3, ks)]
             rec["why"].append(f"test 3: {[round(p['gap_samples'], 1) for p in t3 if not p['pass']]} samples short: NOT a whole number of "
-                              f"{RETUNE_QUANTUM}-sample retune losses (remainder {rem} samples against {QUANTUM_TOL}): a different loss, or a device with another block size")
+                              f"{RETUNE_QUANTUM}-sample retune losses (remainder {rem} samples against {[round(p['tol_samples'], 1) for p in t3]}): "
+                              "a different loss, or a device with another block size")
         else:
             qi = [q["i"] for q in r0["q"]]; cands = []
             # retunes between consecutive Q: the segment transitions i -> i+1 ... ; each pair's k blocks spread over its retunes
@@ -368,13 +374,23 @@ def solve(mm, side, device=None):
                 w = []; r = build(offsets, w)
                 dx = [abs(x["comb_at_x"]["D_ns"]) for x in r["x"] if x.get("comb_at_x", {}).get("present")]
                 cl = [abs(t["closure_ns"]) for t in r["tests"]["4_closure"]["triples"]]
+                # comb-at-X ASSIGNS (a wrong assignment moves X by 8192 samples, not a whole number of cells); test 4
+                # only CHECKS the total between consecutive Q, which test 3 already fixed, so it is the same for every
+                # assignment of one pair and never chooses between them
                 score = max(dx + cl) if (dx or cl) else None
-                disc = "+".join([d for d, v in (("comb_at_X", dx), ("test4", cl)) if v]) or "none"
+                disc = "comb_at_X" if dx else "none"
                 cands.append({"lost_at": {str(k_): v for k_, v in lost_at.items()}, "offsets": offsets, "score_ns": score, "r": r, "why": w,
                               "discriminator": disc, "gap_after": [p["gap_samples"] for p in r["tests"]["3_pps_vs_comb"]["pairs"]]})
             scored = [c for c in cands if c["score_ns"] is not None]
-            if not scored:
-                rec["why"].append(f"retune loss of {ks} x {RETUNE_QUANTUM} samples cannot be LOCATED: no coherent comb at any excursion and fewer than three Q")
+            if len(cands) == 1:
+                # one retune between the Q pair (a Q -> Q plan): test 3 alone places the blocks; nothing to choose
+                win = cands[0]; win["discriminator"] = "unique"
+                if win["score_ns"] is not None and win["score_ns"] > LOCATE_TOL_NS:
+                    rec["why"].append(f"retune loss of {ks} x {RETUNE_QUANTUM} at the only retune does not close: {win['score_ns']:.0f} ns")
+                else: chosen, corr = win["r"], win; why0 = win["why"]
+            elif not any(c["discriminator"] == "comb_at_X" for c in scored):
+                rec["why"].append(f"retune loss of {ks} x {RETUNE_QUANTUM} samples cannot be LOCATED among {len(cands)} assignments: no coherent comb at any "
+                                  "excursion (test 4 checks the total between Q and cannot assign it)")
             else:
                 scored.sort(key=lambda c: c["score_ns"]); win = scored[0]
                 rival = scored[1]["score_ns"] if len(scored) > 1 else float("inf")
@@ -392,9 +408,21 @@ def solve(mm, side, device=None):
     if t4 and not rec["tests"]["4_closure"]["pass"]: rec["why"].append(f"test 4: closure {[round(p['closure_ns'], 1) for p in t4 if not p['pass']]} ns")
     # ---- the transport verdict: a FAIL that the located retune loss EXPLAINS is recorded, not fatal; anything else is
     if tr.get("verdict") != "PASS":
-        t1ok = (tr.get("test1_counts") or {}).get("pass", False)
-        if corr is not None and t1ok: rec["transport_explained"] = f"test 2 steps {rec['transport_steps_samples']} = the located retune loss {corr['lost_at']} x {RETUNE_QUANTUM}"
-        else: rec["why"].append(f"transport {tr.get('verdict')}: {tr.get('why')}")
+        t1ok = (tr.get("test1_counts") or {}).get("pass", False); explained = False
+        if corr is not None and t1ok:
+            # VERIFIED, not asserted: each logged test-2 step must equal the blocks located at THAT retune x quantum, within
+            # test 3's tolerance (a 50,000-sample step with one located block is NOT explained; the lead's review)
+            steps = (tr.get("test2_count_vs_phc") or {}).get("steps", []); tol = max(p["tol_samples"] for p in t3)
+            pred_steps = {str(st_["from"]): corr["lost_at"].get(str(st_["from"]), 0) * RETUNE_QUANTUM for st_ in steps}
+            miss = [(st_["from"], st_["step_samples"], pred_steps[str(st_["from"])]) for st_ in steps
+                    if abs(st_["step_samples"] - pred_steps[str(st_["from"])]) > tol + 8 * float((tr.get("test2_count_vs_phc") or {}).get("floor_noise_samples", 0))]
+            if steps and not miss:
+                explained = True
+                rec["transport_explained"] = f"test 2 steps {rec['transport_steps_samples']} match the located retune loss {corr['lost_at']} x {RETUNE_QUANTUM} within {tol:.0f} samples"
+            else:
+                rec["why"].append(f"transport FAIL not explained by the located loss {corr['lost_at']} x {RETUNE_QUANTUM}: steps {[(a, round(b), c) for a, b, c in miss]} (retune, logged, predicted)")
+        if not explained and not any(w.startswith("transport FAIL not explained") for w in rec["why"]):
+            rec["why"].append(f"transport {tr.get('verdict')}: {tr.get('why')}")
     # ---- per-excursion records: band delay and the retune correction in the agreed shape
     for xr in rec["x"]:
         if xr.get("carry") is None: continue
@@ -411,7 +439,8 @@ def solve(mm, side, device=None):
             xr["retune_correction"] = {"method": "count", "samples": o, "ns": o / fs * 1e9, "sd_ns": resid / fs * 1e9, "closure_ns": closure, "cal_id": None,
                                        "discriminator": corr["discriminator"], "lost_at": corr["lost_at"], "quantum": RETUNE_QUANTUM,
                                        "basis": f"measured in THIS capture: test 3 short by {ks} x {RETUNE_QUANTUM}, located at retunes {corr['lost_at']} "
-                                                f"by comb-at-X/closure ({corr['score_ns']:.0f} ns; next candidate {scored[1]['score_ns'] if len(scored) > 1 else float('nan'):.0f} ns)"}
+                                                f"by {corr['discriminator']} ({corr['score_ns'] if corr['score_ns'] is not None else float('nan'):.0f} ns; "
+                                                f"next candidate {scored[1]['score_ns'] if len(scored) > 1 else float('nan'):.0f} ns)"}
     rec["verdict"] = "PASS" if not rec["why"] else "FAIL"
     return rec
 
@@ -437,7 +466,7 @@ def t_of(rec, n):
 
 # ------------------------------------------------------------------------------------------------------- selftest
 def _sim(fs=6e6, plan=((30.048e6, 1.2), (207.0e6, 0.8), (30.048e6, 1.2)), eps=-3.5e-6, ramp=8e-9, tick_ns=3.2, d=0.9e-6,
-         pps_at_s=1.0, drop_at=None, seed=3, phc0_ns=1_234_567_891_000_000_000):
+         pps_at_s=1.0, drop_at=None, seed=3, phc0_ns=1_234_567_891_000_000_000, x_comb_amp=0.25):
     """A physically simulated stream: comb edges on the tick grid, a PPS square's edges at every whole and half PHC
     second (the comb edge at the whole second coincides with the PPS edge: one clock), band-limited, the receiver's rate
     (1+eps) wandering by `ramp`/s, a band delay at 207 MHz of -3.9 ns, Gaussian noise, and a transfer log with latency.
@@ -450,7 +479,7 @@ def _sim(fs=6e6, plan=((30.048e6, 1.2), (207.0e6, 0.8), (30.048e6, 1.2)), eps=-3
         dd = d + (-3.9e-9 if fc > 1e8 else 0.0)
         k0 = int(np.floor((tn[0] - dd) / 15.625e-6)) - 1; k1 = int(np.ceil((tn[-1] - dd) / 15.625e-6)) + 1
         k = np.arange(k0, k1); te = np.floor(k * 15625.0 / tick_ns) * tick_ns * 1e-9 + dd       # comb edges (PHC s), truncated
-        sg = np.where(k % 2 == 0, 1.0, -1.0); amp = np.ones(k.size) * (1.0 if fc < 1e8 else 0.25)   # X: the comb 12 dB down, as at 207 MHz on calretune6
+        sg = np.where(k % 2 == 0, 1.0, -1.0); amp = np.ones(k.size) * (1.0 if fc < 1e8 else x_comb_amp)   # X: the comb 12 dB down, as at 207 MHz on calretune6; 0 = no comb at X
         # the PPS: edges at whole (+) and half (-) seconds, 6 dB stronger than a comb edge at Q
         kp = np.arange(int(np.floor(tn[0] / 0.5)) - 1, int(np.ceil(tn[-1] / 0.5)) + 1)
         te = np.r_[te, kp * 0.5 + dd]; sg = np.r_[sg, np.where(kp % 2 == 0, 1.0, -1.0)]; amp = np.r_[amp, np.full(kp.size, 2.0 if fc < 1e8 else 0.0)]
@@ -467,7 +496,11 @@ def _sim(fs=6e6, plan=((30.048e6, 1.2), (207.0e6, 0.8), (30.048e6, 1.2)), eps=-3
             tt = np.arange(s, s + n) / fs; y += 2500.0 * np.exp(2j * np.pi * (-28627.0 + 64000.0 * np.arange(-6, 7)[:, None]) * tt[None, :]).sum(0) * np.exp(2j * np.pi * rng.random())
         parts.append(y); segs.append({"i": i, "role": "Q" if fc < 1e8 else "X", "fc_hz": fc, "start": s, "end": s + n}); s += n
     x = np.concatenate(parts)
-    if drop_at is not None: x = np.r_[x[:drop_at[0]], x[drop_at[0] + drop_at[1]:]]      # samples LOST, count continues
+    if drop_at is not None:
+        x = np.r_[x[:drop_at[0]], x[drop_at[0] + drop_at[1]:]]      # samples LOST, count continues
+        for g in segs:                                                # the worker records boundaries in the RECORDED frame
+            for key in ("start", "end"):
+                if g[key] > drop_at[0]: g[key] = max(drop_at[0], g[key] - drop_at[1])
     cnt = np.arange(65536, x.size + 1, 65536); lat = rng.uniform(1e6, 4e6, cnt.size)
     # the PHC reads: truth of the LAST sample delivered (+ latency); a lost block makes later reads later for the count
     lost_before = lambda c: (drop_at[1] if drop_at is not None and c > drop_at[0] else 0)
@@ -521,7 +554,10 @@ def _selftest(quick=False):
         for where, lost_at, nblk in ((side["segments"][1]["start"] + 100, {"0": 1, "1": 0}, 1), (side["segments"][2]["start"] + 100, {"0": 0, "1": 1}, 1),
                                      (side["segments"][1]["start"] + 100, {"0": 2, "1": 0}, 2)):
             xiq, sideq, truthq = _sim(drop_at=(where, nblk * RETUNE_QUANTUM)); pq = os.path.join(td, "rl.cs16"); xiq.tofile(pq)
-            sideq["transport"] = {"verdict": "FAIL", "why": ["count vs PHC: a 8200-sample step"], "test1_counts": {"pass": True}, "test2_count_vs_phc": {"pass": False}}
+            steps_logged = [{"from": 0, "to": 1, "step_samples": 8200.0 if lost_at["0"] else 30.0}, {"from": 1, "to": 2, "step_samples": 8200.0 * nblk if lost_at["1"] else (8200.0 * (nblk - 1) + 20.0 if nblk > 1 else 20.0)}]
+            if lost_at["0"] and nblk > 1: steps_logged[0]["step_samples"] = 8200.0 * nblk; steps_logged[1]["step_samples"] = 20.0
+            sideq["transport"] = {"verdict": "FAIL", "why": ["count vs PHC: a 8200-sample step"], "test1_counts": {"pass": True},
+                                  "test2_count_vs_phc": {"pass": False, "steps": steps_logged, "floor_noise_samples": 20.0}}
             rq = solve(np.memmap(pq, dtype=np.int16, mode="r"), sideq); rc = rq["x"][0].get("retune_correction")
             assert rq["verdict"] == "PASS", (lost_at, rq["why"])
             assert rc["method"] == "count" and rc["lost_at"] == lost_at and rc["discriminator"] == "comb_at_X" and abs(rc["closure_ns"]) < 50, rc
@@ -532,6 +568,25 @@ def _selftest(quick=False):
             assert max(abs(v) for v in e) < 10.0, (lost_at, e)
         # a NON-quantum loss (1,000 samples) stays a FAIL, with its remainder printed
         assert any("NOT a whole number" in w and "remainder" in w for w in r2["why"]), r2["why"]
+        # transport_explained is VERIFIED: the same located loss with a sidecar logging a 50,000-sample step is NOT explained -> FAIL
+        xiq, sideq, _ = _sim(drop_at=(side["segments"][1]["start"] + 100, RETUNE_QUANTUM)); pq = os.path.join(td, "rl2.cs16"); xiq.tofile(pq)
+        sideq["transport"] = {"verdict": "FAIL", "why": ["count vs PHC: a 50000-sample step"], "test1_counts": {"pass": True},
+                              "test2_count_vs_phc": {"pass": False, "steps": [{"from": 0, "to": 1, "step_samples": 50000.0}, {"from": 1, "to": 2, "step_samples": 10.0}], "floor_noise_samples": 20.0}}
+        rq = solve(np.memmap(pq, dtype=np.int16, mode="r"), sideq)
+        assert rq["verdict"] == "FAIL" and "transport_explained" not in rq and any("not explained" in w for w in rq["why"]), rq["why"]
+        # REFUSAL branches (ask which branch has never run): the same loss with NO comb at X and two Q cannot be located
+        xiq, sideq, _ = _sim(drop_at=(side["segments"][1]["start"] + 100, RETUNE_QUANTUM), x_comb_amp=0.0); pq = os.path.join(td, "rl3.cs16"); xiq.tofile(pq)
+        rq = solve(np.memmap(pq, dtype=np.int16, mode="r"), sideq)
+        assert rq["verdict"] == "FAIL" and any("cannot be LOCATED" in w for w in rq["why"]), rq["why"]
+        assert not any((x.get("retune_correction") or {}).get("method") == "count" for x in rq["x"]) and not rq["x"][0]["comb_at_x"]["present"]
+        # ... and with THREE Q and no comb at X, test 4 checks the total and cannot assign: every candidate scores alike -> refused
+        plan5 = ((30.048e6, 1.2), (207.0e6, 0.8), (30.048e6, 1.2), (207.0e6, 0.8), (30.048e6, 1.2))
+        xiq, sideq, _ = _sim(plan=plan5, drop_at=(side["segments"][1]["start"] + 100, RETUNE_QUANTUM), x_comb_amp=0.0); pq = os.path.join(td, "rl4.cs16"); xiq.tofile(pq)
+        rq = solve(np.memmap(pq, dtype=np.int16, mode="r"), sideq)
+        assert rq["verdict"] == "FAIL" and any("cannot be LOCATED" in w and "cannot assign" in w for w in rq["why"]), rq["why"]
+        assert not any((x.get("retune_correction") or {}).get("method") == "count" for x in rq["x"])
+        assert rq["tests"]["4_closure"]["pass"], rq["tests"]["4_closure"]       # the total still closes: the loss is real and whole
+        refusals_ok = True
         # 3. three Q and two X: test 4 runs and passes on a clean stream; a loss between the last pair FAILS it
         plan = ((30.048e6, 1.2), (207.0e6, 0.8), (30.048e6, 1.2), (207.0e6, 0.8), (30.048e6, 1.2))
         xi3, side3, truth3 = _sim(plan=plan); p3 = os.path.join(td, "three.cs16"); xi3.tofile(p3)
@@ -556,7 +611,7 @@ def _selftest(quick=False):
     print(f"wms selftest OK -- clean stream PASS, t_of within {max(abs(e) for e in errs):.1f} ns of truth at three samples, comb proved "
           f"64k over rivals on every Q; comb-at-X picks the coherent family (the strongest power, an unrelated line set, has coherence "
           f"{pw['coh']:.2f}) and reads the injected band delay (-3.9 ns) as {d_sim:+.1f} ns (tol {tol:.1f}); a 1,000-sample loss FAILS test 3 "
-          f"({g3['gap_samples']:+.0f} samples, not a quantum, remainder printed); 8192-sample retune losses at retune 1, at retune 2 and 2 x at retune 1 are LOCATED by comb-at-X and corrected (PASS, t_of within 10 ns); a 6-sample slip FAILS test 4 ({t4['closure_ns']:+.0f} ns; clean closure {c4:+.1f} ns); "
+          f"({g3['gap_samples']:+.0f} samples, not a quantum, remainder printed); 8192-sample retune losses at retune 1, at retune 2 and 2 x at retune 1 are LOCATED by comb-at-X and corrected (PASS, t_of within 10 ns) with the logged test-2 steps verified against them (a 50,000-sample step is NOT explained); with no comb at X the loss is refused as not locatable (two Q, and three Q: test 4 checks the total and cannot assign); a 6-sample slip FAILS test 4 ({t4['closure_ns']:+.0f} ns; clean closure {c4:+.1f} ns); "
           "a transport FAIL is a FAIL")
 
 
