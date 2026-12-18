@@ -32,10 +32,12 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.normpath(os.path.join(HERE, "..", "..", "tools"))
 sys.path.insert(0, HERE); sys.path.append(TOOLS)
-VERSION = "2026-12-18-hermite-coherence"
+VERSION = "2026-12-18-x-fine-time"
 F_COMB = 32000.0; LINE_HZ = 64000.0; CELL = 1 / LINE_HZ          # 15.625 us
 RIVALS = (32000.0, 64000.0, 16000.0, 12800.0, 20000.0, 25000.0, 40000.0, 50000.0)
 PROOF_MIN_DB = 8.0            # 64k on-minus-mid must clear this AND beat every rival that is not its submultiple
+PROOF_MIN_DB_X = 4.0          # at an EXCURSION tune the comb is weaker by design (12 dB down at 207 MHz on the Mini, calretune6) so the
+                              # floor is lower; the structured spread (64k over every rival by 3 dB) is still required and is the tell
 SETTLE_S = 0.25               # discarded at the start of every segment before any statistic
 BLOCK = 120000                # fold block, samples (20 ms at 6 MS/s; a whole number of 375)
 COH_MIN = 0.9                 # a family below this coherence is not the comb
@@ -44,12 +46,32 @@ ANCHOR_RMS_MAX_NS = 50.0      # a Q anchor whose quadratic fit leaves more than 
                               # the anchor holding a 1,441,792-sample reported drop read 507 ns and a rate 1,074 ppb off, and every
                               # downstream verdict (comb-at-X at 207, closure, block location) failed without naming it.
 SECOND_MARGIN_S = 0.25        # the edge's PHC bound must be this close to a whole/half second
-CLOSURE_TOL_NS = 50.0         # test 4
+CLOSURE_TOL_NS = 50.0         # test 4, when a mark inside the gap RIDES the bridge (no comb fine time at that X)
+CLOSURE_INT_TOL_NS = 3906.25  # test 4 when every X in the gap has its own comb fine time: the bridge then carries only the cell
+                              # INTEGER, and a quarter cell is the integer check
+X_FIT_RMS_MAX_NS = 50.0       # the in-X fine-time fit (comb minus bridge, smoothed) must leave less than this, else the bridge stays
+X_FAMILY_TIE_COH = 0.02       # families whose coherence is within this of the best are TIED; the tie goes to the smaller |off_hz| (nearest the
+                              # fundamental), and the record says which rule picked.  A sideband family (f_m multiples: 12 kHz on the i226 at
+                              # adj 0, 8 kHz on an i210) is as coherent as the line and MEASURED to agree with it in D to under 1 ns (16:35Z Mini,
+                              # both tunes), so the pick does not move the time; the ambiguity gate below is for the case where it would
+X_FIT_CLIP_MAX = 0.05         # and may clip no more than this fraction of its blocks: a STEP inside the excursion (a sample slip) puts the
+                              # minority side outside 4 MAD and the clipped fit then reads clean on the survivors (found by the selftest's
+                              # 6-sample slip, 12-18); a Gaussian series clips well under 1 %
+X_BRIDGE_AGREE_S = CELL / 4   # and the comb at X must agree with the bridge to a quarter cell before it replaces it (Survey's
+                              # condition, 12-18: half a cell is the limit of the wrap; a quarter is the margin)
 PPS_EDGE_TOL_CELL = 0.25      # test 3's tolerance in cells: it decides the CELL integer across the bracket, and the PPS edge's own
                               # scatter is samples (0.03-0.07 on the Mini at 6 dB margin, 3.2 at 4.6 dB, 21.8 on the R2 at 10 MS/s);
                               # finer slips are test 4's and comb-at-X's to catch (50 ns)
-BAND_DELAY = {"airspy-2E9C7DD7": {207.0e6: {"ns": -3.9, "sd_ns": 2.0, "cal_id": "mini207-1218",
+BAND_DELAY = {"airspy-2E9C7DD7": {207.0e6: {"ns": -3.9, "sd_ns": 2.0, "cal_id": "mini207-1218", "gains": {"lna": 11, "mixer": 8, "vga": 5},
                                             "basis": "2026-12-18-timehat-mini-band-delay-and-i226-tick.md, one session"}}}
+# a band-delay cal is a value AT A CONFIGURATION: it applies only to a segment at the cal's gains (the lead, 12-18: today's
+# records at 14/8/5 read -14 and -26 ns at 207 against the morning's -3.9 at 11/8/5), else the mark carries assumed0's bound
+
+
+def cal_applies(bd, gains):
+    """True when the segment's gains equal the cal's on every key the cal names (a cal without gains applies to nothing)."""
+    cg = (bd or {}).get("gains") or {}
+    return bool(cg) and all((gains or {}).get(k) == v for k, v in cg.items())
 
 
 # ------------------------------------------------------------------------------------------------------ primitives
@@ -95,7 +117,7 @@ MEM_MAX_MB = 300              # peak RSS of one solve() on a 10 MS/s production 
 PROOF_MAX_S = 1.0             # the proof reads at most this much of a segment: enough slices for a robust median, bounded memory
 
 
-def comb_proof(src, a, b, fs, slice_s=None, max_s=PROOF_MAX_S):
+def comb_proof(src, a, b, fs, slice_s=None, max_s=PROOF_MAX_S, min_db=PROOF_MIN_DB):
     """RULE 1: the hive's detector on the 64k grid and its rivals; -> {grid: median dB}, verdict.
     SHORT SLICES (comb_rival.py's rule, re-learned here on the 10 MS/s simulation): the lines sit at n x 64 kHz x (1 + eps),
     so across the band they are spread by eps x fs/2, and a slice whose bins are finer than that smears the fold's on-grid
@@ -115,8 +137,8 @@ def comb_proof(src, a, b, fs, slice_s=None, max_s=PROOF_MAX_S):
     out = {g: float(np.median(v)) for g, v in vals.items()}
     d64 = out.get(64000, -99.0)
     rivals = {g: v for g, v in out.items() if g not in (64000, 32000)}
-    ok = d64 >= PROOF_MIN_DB and all(d64 > v + 3.0 for v in rivals.values())
-    return {"present": bool(ok), "db": out, "min_db": PROOF_MIN_DB, "slices": ns, "slice_s": slice_s, "read_s": (b - a) / fs}
+    ok = d64 >= min_db and all(d64 > v + 3.0 for v in rivals.values())
+    return {"present": bool(ok), "db": out, "min_db": min_db, "slices": ns, "slice_s": slice_s, "read_s": (b - a) / fs}
 
 
 RATE_MAX_N = 1 << 21          # samples the rate fit transforms (2.1 M: 4.8 Hz bins at 10 MS/s; a complex64 FFT of n costs about 40 n bytes
@@ -315,12 +337,58 @@ def _q_anchor(src, a, b, o, fs):
 
 
 def _x_families(src, a, b, o, fs, H):
-    fams = []
+    """Every strong family at the excursion tune against the bridge H; -> (families, the best family's (t_s, D_s, coh) per block),
+    D = comb fine time minus the bridge, unwrapped about its circular mean."""
+    fams = []; series = {}
     for off, lev in folded_families(src, a, b, fs, top=6):
         s_ = fine_series(src, a, b, o, fs, off); d = (s_[:, 1] - np.array([H(t) for t in s_[:, 0] / fs]) + CELL / 2) % CELL - CELL / 2
         dm = np.angle(np.mean(np.exp(2j * np.pi * d / CELL))) * CELL / (2 * np.pi); d = dm + ((d - dm + CELL / 2) % CELL - CELL / 2)
         fams.append({"off_hz": off, "power_db": lev, "coh": float(np.median(s_[:, 2])), "D_ns": float(np.median(d) * 1e9), "sd_ns": float(d.std() * 1e9), "n": int(d.size)})
-    return fams
+        series[off] = np.c_[s_[:, 0] / fs, d, s_[:, 2]]
+    best = pick_family(fams)
+    return fams, (series[best["off_hz"]] if best else None)
+
+
+def pick_family(fams):
+    """The family whose fine time the excursion uses: the most coherent; a tie (coherence within X_FAMILY_TIE_COH of the best) goes
+    to the smallest |off_hz|.  Deterministic and stated, so the record never depends on list order (Survey, 12-18)."""
+    if not fams: return None
+    cmax = max(f["coh"] for f in fams); tied = [f for f in fams if f["coh"] >= cmax - X_FAMILY_TIE_COH]
+    return min(tied, key=lambda f: abs(f["off_hz"]))
+
+
+def family_ambiguity(fams, best):
+    """Among families that would pass the gates on their own (coherence >= COH_MIN, raw sd under 4x the fit limit), the spread of D:
+    two usable families that disagree by more than X_FIT_RMS_MAX_NS make the pick ambiguous (a sideband picked for the line)."""
+    cands = [f for f in fams if f["coh"] >= COH_MIN and f["sd_ns"] < 4 * X_FIT_RMS_MAX_NS]
+    spread = (max(f["D_ns"] for f in cands) - min(f["D_ns"] for f in cands)) if len(cands) > 1 else 0.0
+    return {"candidates": [{"off_hz": round(f["off_hz"], 1), "coh": round(f["coh"], 3), "D_ns": round(f["D_ns"], 1), "sd_ns": round(f["sd_ns"], 1)} for f in cands],
+            "D_spread_ns": spread, "ambiguous": spread > X_FIT_RMS_MAX_NS,
+            "picked": {"off_hz": round(best["off_hz"], 1), "rule": ("highest coherence" if sum(1 for f in fams if f["coh"] >= best["coh"] - X_FAMILY_TIE_COH) == 1
+                                                                   else f"coherence tie (within {X_FAMILY_TIE_COH}) to the smallest |off_hz|")}}
+
+
+def fit_D(ser):
+    """The in-X fine time: comb minus bridge per block, fitted by a robust low-order polynomial in time (degree by block count:
+    3 from 150 blocks, 2 from 60, else 1; 4-MAD clipping, three passes).  -> dict, or None when fewer than 8 blocks survive."""
+    t, d, c = ser[:, 0], ser[:, 1], ser[:, 2]; ok = c >= 0.5
+    if ok.sum() < 8: return None
+    deg = 3 if ok.sum() >= 150 else (2 if ok.sum() >= 60 else 1); tm = float(t[ok].mean())
+    for _ in range(3):
+        pcoef = np.polyfit(t[ok] - tm, d[ok], deg); res = d - np.polyval(pcoef, t - tm)
+        sc = np.median(np.abs(res[ok] - np.median(res[ok]))) * 1.4826 + 1e-12; nk = ok & (np.abs(res) < 4 * sc)
+        if nk.sum() < 8 or (nk == ok).all(): break
+        ok = nk
+    res = d[ok] - np.polyval(pcoef, t[ok] - tm); fitted = np.polyval(pcoef, t[ok] - tm); ok0 = c >= 0.5
+    res_all = d[ok0] - np.polyval(pcoef, t[ok0] - tm)
+    return {"deg": deg, "p": pcoef.tolist(), "t_mid": tm, "t0": float(t[ok][0]), "t1": float(t[ok][-1]), "n": int(ok.sum()), "n_blocks": int(t.size),
+            "n_clipped": int(ok0.sum() - ok.sum()), "rms_all_ns": float(res_all.std() * 1e9), "rms_ns": float(res.std() * 1e9), "D_median_ns": float(np.median(d[ok]) * 1e9), "pp_ns": float((fitted.max() - fitted.min()) * 1e9),
+            "D_ns_blocks": [round(float(v * 1e9), 1) for v in d], "coh_blocks_median": float(np.median(c)), "block_dt_s": float(np.median(np.diff(t))) if t.size > 1 else None}
+
+
+def eval_D(ft, t):
+    """The fitted comb-minus-bridge at time t (seconds of sample count), held at the ends outside the fitted span."""
+    return float(np.polyval(ft["p"], min(max(t, ft["t0"]), ft["t1"]) - ft["t_mid"]))
 
 
 def _compositions(k, m):
@@ -383,20 +451,60 @@ def solve(mm, side, device=None):
             t3.append({"q": [qa["i"], qb["i"]], "seconds": ka, "gap_samples": float(got - pred), "tol_samples": float(tol), "pass": bool(abs(got - pred) <= tol),
                        "pps_margins_db": [qa["pps"]["margin_db"], qb["pps"]["margin_db"]]})
         out["tests"]["3_pps_vs_comb"] = {"pairs": t3, "pass": bool(t3) and all(p["pass"] for p in t3)}
-        t4 = []
-        for i in range(2, len(qfits)):
-            pb, rb = q_eval(qfits[i - 1], qfits[i - 1]["t1"]); qc = qfits[i]
-            pred = pb + rb * (qc["t0"] - qfits[i - 1]["t1"]); got, _ = q_eval(qc, qc["t0"]); d = ((got - pred) + CELL / 2) % CELL - CELL / 2
-            t4.append({"q": [qs[i - 2]["i"], qs[i - 1]["i"], qs[i]["i"]], "closure_ns": float(d * 1e9), "tol_ns": CLOSURE_TOL_NS, "pass": bool(abs(d * 1e9) <= CLOSURE_TOL_NS)})
-        out["tests"]["4_closure"] = {"triples": t4, "pass": all(p["pass"] for p in t4) if t4 else None}
         for g in X:
-            a, b = g["start"] + st, g["end"]; o = offsets.get(g["i"], 0); xr = {"i": g["i"], "fc_hz": g["fc_hz"], "offset_samples": o}
-            prev = [q for q in qfits if q["t1"] <= (a + o) / fs]; nxt = [q for q in qfits if q["t0"] >= (b + o) / fs]
-            if not prev or not nxt: xr["carry"] = None; out["x"].append(xr); continue
-            H, moved = hermite(prev[-1], nxt[0]); xr["carry"] = {"method": "bracket-hermite", "carry_s": nxt[0]["t0"] - prev[-1]["t1"], "cells_moved": moved}
-            fams = _x_families(src, a, b, o, fs, H); best = max(fams, key=lambda f: f["coh"]); xr["families"] = fams
+            a, b = g["start"] + st, g["end"]; o = offsets.get(g["i"], 0); xr = {"i": g["i"], "fc_hz": g["fc_hz"], "offset_samples": o,
+                                                                                "gains": {k: g[k] for k in ("lna", "mixer", "vga", "gain_db") if k in g}}
+            prev = [(j, q) for j, q in enumerate(qfits) if q["t1"] <= (a + o) / fs]; nxt = [(j, q) for j, q in enumerate(qfits) if q["t0"] >= (b + o) / fs]
+            if not prev or not nxt:
+                xr["carry"] = None; xr["fine_time"] = {"source": "count", "why": "no anchor on one side: a straight count from the nearest anchor"}
+                xr["band_delay"] = {"source": "bridge", "ns": 0.0, "sd_ns": 30.0, "cal_id": None}; out["x"].append(xr); continue
+            (jp, qp), (jn, qn) = prev[-1], nxt[0]
+            H, moved = hermite(qp, qn); xr["carry"] = {"method": "bracket-hermite", "carry_s": qn["t0"] - qp["t1"], "cells_moved": moved, "bridge_q": [qs[jp]["i"], qs[jn]["i"]]}
+            fams, ser = _x_families(src, a, b, o, fs, H); best = pick_family(fams); xr["families"] = fams; xr["family_pick"] = family_ambiguity(fams, best)
             xr["comb_at_x"] = {"family_off_hz": best["off_hz"], "coh": best["coh"], "D_ns": best["D_ns"], "sd_ns": best["sd_ns"], "n": best["n"], "present": best["coh"] >= COH_MIN}
+            xr["proof"] = comb_proof(src, a, b, fs, min_db=PROOF_MIN_DB_X)   # RULE 1 at the excursion tune: notched, median grid against rivals
+            # ---- the X's fine time: its OWN comb edges where they are proven and agree with the bridge, else the bridge (Bob's go, 12-18)
+            ft = fit_D(ser) if ser is not None else None; why_x = []
+            if not xr["comb_at_x"]["present"]: why_x.append(f"family coherence {best['coh']:.2f} < {COH_MIN}")
+            if not xr["proof"]["present"]:
+                pdb = xr["proof"]["db"]; rival = max(v for k, v in pdb.items() if k not in (64000, 32000, 16000))
+                why_x.append(f"comb not proven at {g['fc_hz'] / 1e6:.3f} MHz: 64k {pdb.get(64000, -99):.1f} dB (floor {PROOF_MIN_DB_X:.1f}), best rival {rival:.1f} dB (needs +3)")
+            if xr["family_pick"]["ambiguous"]:
+                why_x.append(f"family ambiguous: {len(xr['family_pick']['candidates'])} usable families spread {xr['family_pick']['D_spread_ns']:.0f} ns in D > {X_FIT_RMS_MAX_NS:.0f}")
+            if ft is None: why_x.append(f"{int((ser[:, 2] >= 0.5).sum()) if ser is not None else 0} of {ser.shape[0] if ser is not None else 0} blocks coherent, need 8")
+            else:
+                if abs(ft["D_median_ns"]) * 1e-9 > X_BRIDGE_AGREE_S: why_x.append(f"comb minus bridge {ft['D_median_ns']:.0f} ns: beyond a quarter cell of the bridge")
+                if ft["rms_ns"] > X_FIT_RMS_MAX_NS: why_x.append(f"in-X fit rms {ft['rms_ns']:.0f} ns > {X_FIT_RMS_MAX_NS:.0f}")
+                if ft["rms_all_ns"] > X_FIT_RMS_MAX_NS and ft["n_clipped"]:         # the clipped points carry a step the survivors hide
+                    why_x.append(f"in-X fit rms over ALL blocks {ft['rms_all_ns']:.0f} ns > {X_FIT_RMS_MAX_NS:.0f} ({ft['n_clipped']} clipped): a step inside the excursion")
+                elif ft["n_clipped"] > X_FIT_CLIP_MAX * (ft["n"] + ft["n_clipped"]):
+                    why_x.append(f"in-X fit clipped {ft['n_clipped']} of {ft['n'] + ft['n_clipped']} blocks (rms over all {ft['rms_all_ns']:.0f} ns): a step inside the excursion")
+            if ft is not None:
+                xr["fine_time"] = dict(ft, source=("comb_at_X" if not why_x else "bridge"), bridge_disagreement_ns=ft["D_median_ns"], why=why_x,
+                                       summary=(f"comb_at_X: family {best['off_hz']:+.0f} Hz coh {best['coh']:.2f}, comb minus bridge median {ft['D_median_ns']:+.1f} ns, "
+                                                f"fit deg {ft['deg']} rms {ft['rms_ns']:.1f} ns over {ft['n']} blocks ({ft['n_clipped']} clipped), pp {ft['pp_ns']:.1f} ns"
+                                                if not why_x else "bridge: " + "; ".join(why_x)))
+            else:
+                xr["fine_time"] = {"source": "bridge", "why": why_x, "D_ns_blocks": [], "n": 0}
+            # the per-tune constant, RECORDED as a band-delay measurement with its conditions: comb minus bridge INCLUDES the
+            # bridge's own error (tens of ns across 13 s on the Mini, 12-18), so it is a record, not a calibration
+            xr["band_delay_measured"] = {"comb_minus_bridge_ns": (ft or {}).get("D_median_ns"), "sd_ns": best["sd_ns"], "n": best["n"], "fc_hz": g["fc_hz"],
+                                         "gains": xr["gains"], "includes": "the bridge's error across the excursion", "cal_id": None}
             out["x"].append(xr)
+        # ---- test 4 on EVERY consecutive anchor pair (the first gap was never tested before 12-18): the gap's phase from both
+        # end rates (trapezoid), each one-sided prediction recorded; the tolerance is the cell-integer check where every X in
+        # the gap has its own comb fine time, and CLOSURE_TOL_NS where a mark in the gap rides the bridge
+        t4 = []
+        for i in range(1, len(qfits)):
+            qa_, qb_ = qfits[i - 1], qfits[i]; pa, ra = q_eval(qa_, qa_["t1"]); pb, rb = q_eval(qb_, qb_["t0"]); h = qb_["t0"] - qa_["t1"]
+            wrap = lambda v: float((((v) + CELL / 2) % CELL - CELL / 2) * 1e9)
+            trap, left, right = wrap(pb - (pa + 0.5 * (ra + rb) * h)), wrap(pb - (pa + ra * h)), wrap(pb - (pa + rb * h))
+            inx = [x for x in out["x"] if (x.get("carry") or {}).get("bridge_q") == [qs[i - 1]["i"], qs[i]["i"]]]
+            rides = [x["i"] for x in inx if x.get("fine_time", {}).get("source") != "comb_at_X"]
+            tol = CLOSURE_TOL_NS if (rides or not inx) else CLOSURE_INT_TOL_NS
+            t4.append({"q": [qs[i - 1]["i"], qs[i]["i"]], "gap_s": float(h), "closure_ns": trap, "left_ns": left, "right_ns": right,
+                       "rate_change_ppb": float((rb - ra) * 1e9), "x_on_bridge": rides, "tol_ns": tol, "pass": bool(abs(trap) <= tol)})
+        out["tests"]["4_closure"] = {"pairs": t4, "triples": t4, "pass": all(p["pass"] for p in t4) if t4 else None}
         return out
 
     def pps_edge_sample(q): return q["pps"]["edge_sample"]
@@ -515,10 +623,13 @@ def solve(mm, side, device=None):
     # ---- per-excursion records: band delay and the retune correction in the agreed shape
     for xr in rec["x"]:
         if xr.get("carry") is None: continue
-        best = xr["comb_at_x"]; bd = (BAND_DELAY.get(device) or {}).get(xr["fc_hz"])
-        xr["band_delay"] = ({"source": "comb_at_X", "ns": 0.0, "sd_ns": max(1.0, best["sd_ns"] / np.sqrt(best["n"])), "cal_id": None} if best["present"]
-                            else {"source": "cal", "ns": bd["ns"], "sd_ns": bd["sd_ns"], "cal_id": bd["cal_id"]} if bd
-                            else {"source": "assumed0", "ns": 0.0, "sd_ns": 50.0, "cal_id": None, "bound": "unmeasured; 50 ns assumed"})
+        best = xr["comb_at_x"]; bd = (BAND_DELAY.get(device) or {}).get(xr["fc_hz"]); own = xr.get("fine_time", {}).get("source") == "comb_at_X"
+        # with the X's OWN comb as fine time, the X band's delay is common to comb and signal and cancels (0.0, source comb_at_X,
+        # the arms' contract); a mark that rides the bridge needs the carried calibration, or carries the 50 ns bound
+        xr["band_delay"] = ({"source": "comb_at_X", "ns": 0.0, "sd_ns": max(1.0, best["sd_ns"] / np.sqrt(max(best["n"], 1))), "cal_id": None} if own
+                            else {"source": "cal", "ns": bd["ns"], "sd_ns": bd["sd_ns"], "cal_id": bd["cal_id"], "gains": bd["gains"]} if bd and cal_applies(bd, xr.get("gains"))
+                            else {"source": "assumed0", "ns": 0.0, "sd_ns": 50.0, "cal_id": None, "bound": "unmeasured; 50 ns assumed; the mark rides the bridge",
+                                  **({"cal_not_applied": f"{bd['cal_id']} is at gains {bd['gains']}, this segment at {xr.get('gains')}"} if bd else {})})
         o = xr["offset_samples"]; closure = best["D_ns"] if best["present"] else (t4[0]["closure_ns"] if t4 else None)
         if corr is None:
             xr["retune_correction"] = {"method": "none", "samples": 0, "ns": 0.0, "sd_ns": 0.0, "closure_ns": closure, "cal_id": None,
@@ -544,25 +655,77 @@ def true_index(rec, n):
     return n
 
 
+def _segment_of(rec, n):
+    for g in rec.get("segments") or []:
+        if g["start"] <= n < g["end"]: return g
+    return None
+
+
+def _phi_of(rec, nt, seg):
+    """The unwrapped comb fine time Phi(t) at true index nt (seconds of sample count) and the anchor it is continuous with:
+    inside a Q its own fit; inside an X the Hermite bridge from the previous anchor plus, where the X's own comb supplies the
+    fine time, the fitted comb-minus-bridge; -> (phi, reference q, source) or None where no bridge exists."""
+    fs = rec["rate_hz"]; t = nt / fs; qs = {q["i"]: q for q in rec["q"] if "anchor" in q}
+    if seg is not None and (seg.get("role") or "").upper().startswith("Q") and seg["i"] in qs:
+        q = qs[seg["i"]]; return q_eval(q["anchor"], t)[0], q, "anchor"
+    xr = next((x for x in rec.get("x", []) if seg is not None and x["i"] == seg["i"]), None)
+    if xr is None or not (xr.get("carry") or {}).get("bridge_q"): return None
+    ip, inx = xr["carry"]["bridge_q"]; qp, qn = qs[ip], qs[inx]; H, _ = hermite(qp["anchor"], qn["anchor"]); phi = H(t)
+    ft = xr.get("fine_time") or {}
+    if ft.get("source") == "comb_at_X": return phi + eval_D(ft, t), qp, "comb_at_X"
+    return phi, qp, "bridge"
+
+
 def t_of(rec, n):
-    """PHC time of RECORDED sample n from the nearest Q anchor: (whole PHC seconds, fraction).  Fine time from the comb,
-    the cell from the PPS, the second from the reads, the retune loss before n added.  Valid only on a PASS."""
+    """PHC time of RECORDED sample n: (whole PHC seconds, fraction).  T(n) = T(anchor edge) + (t - t_edge) - (Phi(t) - Phi(t_edge)),
+    t the sample count in nominal seconds and Phi the unwrapped comb fine time: inside a Q from its fit, inside an X from the X's
+    OWN comb edges on the bridge's cell integer (fine_time.source comb_at_X), else from the bridge.  The cell from the PPS, the
+    second from the reads, the retune loss before n added.  Valid only on a PASS.  Before 2026-12-18 this was a straight count
+    from the nearest anchor at that anchor's mean rate (t_of_count), which across a 13 s excursion carried the clock's wander
+    and jumped where the nearest anchor changed."""
+    nt = true_index(rec, n); seg = _segment_of(rec, n); got = _phi_of(rec, nt, seg) if seg is not None else None
+    if got is None: return t_of_count(rec, n)
+    phi, q, _ = got; fs = rec["rate_hz"]; t_edge = q["n_edge"] / fs; phi_edge = q_eval(q["anchor"], t_edge)[0]
+    # whole seconds stay an INT: a float64 at 1.2e9 s resolves only 238 ns (memory ns-timing-arithmetic-traps)
+    dt = q["second"]["edge_at"] + (nt / fs - t_edge) - (phi - phi_edge); w = int(np.floor(dt)); return q["second"]["phc_s"] + w, dt - w
+
+
+def t_of_count(rec, n):
+    """The pre-2026-12-18 model: a straight count from the NEAREST anchor's edge at that anchor's harmonic-fit rate.  Kept for the
+    comparison the record promises (both fine times for the first weeks) and as the fallback where no bridge exists."""
     nt = true_index(rec, n)
     q = min([q for q in rec["q"] if "second" in q], key=lambda q: abs(q["pps"]["edge_sample"] - nt))
     fs = rec["rate_hz"] / q["rate"]["r"]
-    # whole seconds stay an INT: a float64 at 1.2e9 s resolves only 238 ns (memory ns-timing-arithmetic-traps)
     dt = q["second"]["edge_at"] + (nt - q["n_edge"]) / fs; w = int(np.floor(dt)); return q["second"]["phc_s"] + w, dt - w
+
+
+def fine_time_source(rec, n):
+    """Which fine time a mark at RECORDED sample n carries: 'anchor' (inside a Q), 'comb_at_X' (the X's own comb), 'bridge'
+    (no usable comb at that X: the Hermite bridge), or 'count' (no bridge: the straight count).  For the arms' mark records."""
+    seg = _segment_of(rec, n); got = _phi_of(rec, true_index(rec, n), seg) if seg is not None else None
+    return got[2] if got is not None else "count"
 
 
 # ------------------------------------------------------------------------------------------------------- selftest
 def _sim(fs=6e6, plan=((30.048e6, 1.2), (207.0e6, 0.8), (30.048e6, 1.2)), eps=-3.5e-6, ramp=8e-9, tick_ns=3.2, d=0.9e-6,
-         pps_at_s=1.0, drop_at=None, seed=3, phc0_ns=1_234_567_891_000_000_000, x_comb_amp=0.25):
+         pps_at_s=1.0, drop_at=None, seed=3, phc0_ns=1_234_567_891_000_000_000, x_comb_amp=0.25, x_wobble_ns=0.0):
     """A physically simulated stream: comb edges on the tick grid, a PPS square's edges at every whole and half PHC
     second (the comb edge at the whole second coincides with the PPS edge: one clock), band-limited, the receiver's rate
     (1+eps) wandering by `ramp`/s, a band delay at 207 MHz of -3.9 ns, Gaussian noise, and a transfer log with latency.
     Sample n's PHC time (truth): t(n) = n/fs/(1+eps) + 0.5*ramp*(n/fs)^2 + t_rx0."""
     rng = np.random.default_rng(seed); parts = []; segs = []; s = 0; t_rx0 = 0.3217
-    def t_true(n): return n / fs / (1 + eps) + 0.5 * ramp * (n / fs) ** 2 + t_rx0
+    xs = []; s_ = 0                                                       # the excursions' sample spans, for the wobble
+    for fc, secs in plan:
+        if fc > 1e8: xs.append((s_, s_ + int(secs * fs)))
+        s_ += int(secs * fs)
+    def wobble(n):
+        """A clock-phase wander of x_wobble_ns inside each excursion, a half sine that is ZERO at both ends, so the anchors
+        never see it and only the comb at X can: the bridge is then wrong by up to x_wobble_ns mid-excursion."""
+        scalar = np.ndim(n) == 0; n = np.atleast_1d(np.asarray(n, float)); w = np.zeros_like(n)
+        for a_, b_ in xs:
+            m = (n >= a_) & (n < b_); w[m] = x_wobble_ns * 1e-9 * np.sin(np.pi * (n[m] - a_) / (b_ - a_))
+        return float(w[0]) if scalar else w
+    def t_true(n): return n / fs / (1 + eps) + 0.5 * ramp * (n / fs) ** 2 + t_rx0 + wobble(n)
     for i, (fc, secs) in enumerate(plan):
         n = int(secs * fs); H = 48; B = 0.43 * fs; half = H / fs      # the front end passes 86 % of the band at any rate
         tn = t_true(np.arange(s - H, s + n + H))                        # PHC time of each sample
@@ -587,7 +750,7 @@ def _sim(fs=6e6, plan=((30.048e6, 1.2), (207.0e6, 0.8), (30.048e6, 1.2)), eps=-3
             for c0 in range(0, n, CH):
                 tt = np.arange(s + c0, s + min(c0 + CH, n)) / fs
                 for m in range(-6, 7): y[c0:c0 + tt.size] += 2500.0 * ph0 * np.exp(2j * np.pi * (-28627.0 + 64000.0 * m) * tt)
-        parts.append(y); segs.append({"i": i, "role": "Q" if fc < 1e8 else "X", "fc_hz": fc, "start": s, "end": s + n}); s += n
+        parts.append(y); segs.append({"i": i, "role": "Q" if fc < 1e8 else "X", "fc_hz": fc, "start": s, "end": s + n, "lna": 11, "mixer": 8, "vga": 5}); s += n
     x = np.concatenate(parts)
     if drop_at is not None:
         x = np.r_[x[:drop_at[0]], x[drop_at[0] + drop_at[1]:]]      # samples LOST, count continues
@@ -629,7 +792,38 @@ def _selftest(quick=False):
         fb = [f for f in xq["families"] if f["off_hz"] == xq["comb_at_x"]["family_off_hz"]][0]
         tol = max(1.5, 3 * fb["sd_ns"] / np.sqrt(fb["n"]))
         assert abs(xq["comb_at_x"]["D_ns"] - (-3.9)) < tol, (xq["comb_at_x"], tol)
-        assert r["tests"]["3_pps_vs_comb"]["pass"] and r["tests"]["4_closure"]["pass"] is None   # only two Q: no triple
+        assert r["tests"]["3_pps_vs_comb"]["pass"] and r["tests"]["4_closure"]["pass"]            # two Q: ONE gap, tested (since 12-18)
+        assert r["tests"]["4_closure"]["pairs"][0]["tol_ns"] == CLOSURE_INT_TOL_NS and r["x"][0]["fine_time"]["source"] == "comb_at_X", r["tests"]["4_closure"]
+        # ---- the X's OWN comb as fine time (Bob's go, 12-18): a 40 ns half-sine clock wander inside a 3 s excursion, zero at both
+        #      ends so no anchor sees it; the bridge (and the old straight count) are wrong by 40 ns mid-excursion, the comb at X right
+        xw, sidew, truthw = _sim(plan=((30.048e6, 1.2), (207.0e6, 3.0), (30.048e6, 1.2)), x_wobble_ns=40.0); pw_ = os.path.join(td, "wob.cs16"); xw.tofile(pw_)
+        rw = solve(np.memmap(pw_, dtype=np.int16, mode="r"), sidew); ftw = rw["x"][0]["fine_time"]
+        assert rw["verdict"] == "PASS" and ftw["source"] == "comb_at_X", (rw["why"], ftw.get("why"))
+        xs0 = sidew["segments"][1]["start"]; nsw = [int(xs0 + fr_ * 3.0 * 6e6) for fr_ in (0.25, 0.5, 0.75)]
+        # truth for a SIGNAL in the X band: _sim's truth is the injection-point time through the Q band; the X band is 3.9 ns
+        # earlier (its injected band delay), so a sample in X holds injector time 3.9 ns later.  With the X's own comb as fine
+        # time that band delay is common to comb and signal and cancels, which is why band_delay reads 0.0 for comb_at_X
+        tx = lambda n: (truthw(n)[0], truthw(n)[1] + 3.9e-9)
+        e_new = [((t_of(rw, n)[0] - tx(n)[0]) + (t_of(rw, n)[1] - tx(n)[1])) * 1e9 for n in nsw]
+        e_old = [((t_of_count(rw, n)[0] - tx(n)[0]) + (t_of_count(rw, n)[1] - tx(n)[1])) * 1e9 for n in nsw]
+        assert max(abs(e) for e in e_new) < 4.0 and abs(e_old[1]) > 25.0, (e_new, e_old)
+        # D = comb minus bridge in Phi (T = t - Phi): a later PHC time for the same sample is a SMALLER Phi, so the +40 ns wobble
+        # reads negative, its median about -0.7 x 40 plus the -3.9 ns band delay
+        assert -45.0 < ftw["D_median_ns"] < -20.0 and ftw["pp_ns"] > 25.0 and fine_time_source(rw, nsw[1]) == "comb_at_X", {k: ftw[k] for k in ("D_median_ns", "pp_ns", "rms_ns", "deg")}
+        # ---- the mirror: NO comb at X -> the fine time rides the bridge, the record says so, the band delay is the carried bound
+        xn, siden, truthn = _sim(plan=((30.048e6, 1.2), (207.0e6, 3.0), (30.048e6, 1.2)), x_comb_amp=0.0); pn_ = os.path.join(td, "nocomb.cs16"); xn.tofile(pn_)
+        rn = solve(np.memmap(pn_, dtype=np.int16, mode="r"), siden); ftn = rn["x"][0]["fine_time"]
+        assert rn["verdict"] == "PASS" and ftn["source"] == "bridge" and ftn["why"], (rn["why"], ftn)
+        # on the bridge the X band's delay is NOT common to comb and signal: the carried calibration applies (the sim's device has one
+        # at 207 MHz), else the 50 ns assumed0 bound
+        assert rn["x"][0]["band_delay"]["source"] == "cal" and rn["x"][0]["band_delay"]["ns"] == -3.9 and fine_time_source(rn, nsw[1]) == "bridge", rn["x"][0]["band_delay"]
+        # a cal is a value AT A CONFIGURATION: the same capture with the excursion at other gains gets assumed0, the mismatch named
+        siden["segments"][1]["lna"] = 14; rg = solve(np.memmap(pn_, dtype=np.int16, mode="r"), siden); bdg = rg["x"][0]["band_delay"]
+        assert bdg["source"] == "assumed0" and "mini207-1218" in bdg.get("cal_not_applied", "") and bdg["sd_ns"] == 50.0, bdg
+        assert cal_applies({"gains": {"lna": 11}}, {"lna": 11, "vga": 5}) and not cal_applies({"gains": {"lna": 11}}, {"lna": 14}) and not cal_applies({}, {"lna": 11})
+        assert rn["tests"]["4_closure"]["pairs"][0]["tol_ns"] == CLOSURE_TOL_NS and rn["tests"]["4_closure"]["pass"], rn["tests"]["4_closure"]
+        e_br = [((t_of(rn, n)[0] - truthn(n)[0]) + (t_of(rn, n)[1] - truthn(n)[1])) * 1e9 for n in nsw]
+        assert max(abs(e) for e in e_br) < 8.0, e_br                                  # a smooth clock: the bridge is right to a few ns
         d_sim = xq["comb_at_x"]["D_ns"]
         # 2. a 1,000-sample loss inside the excursion: test 3 FAILS (the PPS interval is short of the comb's prediction)
         # a drop INSIDE an anchor (the 16:00Z TimeHat capture: 1.44 M samples reported dropped inside Q3) is refused BY NAME
@@ -705,7 +899,10 @@ def _selftest(quick=False):
         rq = solve(np.memmap(pq, dtype=np.int16, mode="r"), sideq)
         assert rq["verdict"] == "FAIL" and any("cannot be LOCATED" in w and "cannot assign" in w for w in rq["why"]), rq["why"]
         assert not any((x.get("retune_correction") or {}).get("method") == "count" for x in rq["x"])
-        assert rq["tests"]["4_closure"]["pass"], rq["tests"]["4_closure"]       # the total still closes: the loss is real and whole
+        # test 4 on EVERY gap (since 12-18 evening): the gap holding the UNLOCATED block (offsets 0) misses by the block's non-integer
+        # cell part, 8192 / 6 MS/s = 87.38 cells -> 0.38 x 15.625 us = 5.96 us; the gap without a loss still closes (the loss is real and whole)
+        c4 = {tuple(p_["q"]): p_ for p_ in rq["tests"]["4_closure"]["pairs"]}
+        assert not c4[(0, 2)]["pass"] and abs(abs(c4[(0, 2)]["closure_ns"]) - 5958.0) < 60.0 and c4[(2, 4)]["pass"], rq["tests"]["4_closure"]
         refusals_ok = True
         # 2c. MEMORY: a production-shaped 10 MS/s capture (MadHat's coldstart item: Q 5 s / X 13 s / Q 5 s, 230 M samples, 920 MB) solved in a CHILD
         #     process must peak under MEM_MAX_MB of RSS, read as VmHWM from /proc/self/status.  NOT ru_maxrss: an exec'd child's
@@ -733,8 +930,11 @@ def _selftest(quick=False):
         c4 = r3["tests"]["4_closure"]["triples"][0]["closure_ns"]
         xi4, side4, _ = _sim(plan=plan, drop_at=(21_000_000, 6)); p4 = os.path.join(td, "slip.cs16"); xi4.tofile(p4)
         r4 = solve(np.memmap(p4, dtype=np.int16, mode="r"), side4)
-        t4 = r4["tests"]["4_closure"]["triples"][0]
-        assert not t4["pass"] and abs(abs(t4["closure_ns"]) - 1000.0) < 100, t4        # 6 samples = 1.0 us, caught by closure
+        # 6 samples = 1.0 us lost INSIDE the second X: the X's own fine time breaks (a 1 us step in its comb-minus-bridge series, fit
+        # rms far over 50 ns), so that X rides the bridge, the pair's tolerance drops to 50 ns, and the closure catches the slip
+        t4 = {tuple(p_["q"]): p_ for p_ in r4["tests"]["4_closure"]["pairs"]}[(2, 4)]; ftx = [x for x in r4["x"] if x["i"] == 3][0]["fine_time"]
+        assert ftx["source"] == "bridge" and any("in-X fit" in w for w in ftx["why"]), ftx.get("why")
+        assert not t4["pass"] and t4["x_on_bridge"] == [3] and abs(abs(t4["closure_ns"]) - 1000.0) < 100, t4
         # 4. a transport FAIL in the sidecar is a FAIL here whatever the RF says; the exact-fold ratio for the R2's rates
         assert exact_ratio(6e6) == (16, 15) and exact_ratio(10e6) == (28, 25) and exact_ratio(2.5e6) == (32, 25) and exact_ratio(2.048e6) == (1, 1)
         for fs_ in (6e6, 10e6, 2.5e6):
