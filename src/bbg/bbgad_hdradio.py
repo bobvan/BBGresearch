@@ -397,6 +397,7 @@ def process_capture(cap, producer, marks_log, send, workdir, allow_fold=True):
                 print(f"  {st / 1e6:.1f} MHz lvl {lvl:+.1f} dB: no frame ({(dec or {}).get('gate')})", flush=True); continue
             o, local = observation(cap, seg, rec, st, dec, producer, side)
             o["slewed"] = local["slewed"] = slewed
+            local["mem"] = list(mem_log)        # the gate's numbers at every check so far: a PASS carries the operating point it was taken at
             send({"obs": {"arm": "hdradio", "sigclock": o["sigclock"], "mark_phc_ns": o["mark_gps_ns"],
                           "label_gps_ns": (str(o["label_gps_ns"]) if o["label_gps_ns"] is not None else None),
                           "sd_ns": o["sd_ns"], "lock_frac": o["lock_frac"], "path": dec["path"], "capture_id": o["capture_id"]}})

@@ -237,6 +237,7 @@ def process_capture(cap, producer, marks_log, send):
             print(f"  {float(seg['fc_hz']) / 1e6:.0f} MHz: refused {gate}", flush=True); continue
         o, local = observation(seg, rec, fit, gate, producer, side)
         o["slewed"] = local["slewed"] = slewed
+        local["mem"] = list(mem_log)        # the gate's numbers at every check so far: a PASS carries the operating point it was taken at
         send({"obs": {"arm": "atsc3", "sigclock": o["sigclock"], "mark_phc_ns": o["mark_gps_ns"], "label_gps_ns": None, "sd_ns": o["sd_ns"],
                       "frame_rate_ppb": o["frame_rate_ppb"], "n_marks": fit["n"], "capture_id": o["capture_id"]}})
         if marks_log:
