@@ -342,6 +342,7 @@ def observation(cap, seg, rec, st_hz, dec, producer, side):
              "mark_phc_ns": mark_phc_ns, "time_scale": "phc (GPS scale only on a LOCKED producer)",
              "hd_level_db": dec.get("hd_level_db"), "blk_scatter_us": dec.get("blk_scatter_us"), "frame_rate_ppb_chan": rc,
              "frame_rate_ppb": frame_rate_ppb, "wm_r": r, "band_delay": bd, "systematic_provenance": sys_prov, "mark_input_sample": n_in, "q_used": q.get("i"),
+             "fine_time_source": (wms.fine_time_source(rec, n_in) if hasattr(wms, "fine_time_source") else "count"),   # which path timed it (wms 12-18)
              "n_frames": dec.get("n_frames"), "blocks": dec.get("blocks"), "sis": dec["sis"], "alfn": alfn, "core_version": CORE_VERSION}
     return o, local
 
