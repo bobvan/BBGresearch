@@ -108,7 +108,8 @@ def block_scatter_us(blocks):
     ROBUST to nrsc5 re-originating its sample counter inside a long stream (rerun 7 read 1.6 s of 'scatter' from one
     such jump): consecutive spacings are reduced mod the frame, a jump larger than 100 us between neighbours breaks the
     series into runs, the rate comes from the longest run, and the sd is the MAD-scaled residual over ALL runs each
-    about its own origin.  Returns (scatter_us, frame_clock_rate_ppb_vs_channel) or None."""
+    about its own origin.  Returns (scatter_us, frame_clock_RATE_ppb_vs_channel) or None; the rate is a FREQUENCY error
+    (negative when the frames come long), the SigClock convention, not the period error hd_time.py printed."""
     if len(blocks) < 6: return None
     pos = np.array([a + sl for _, a, sl in blocks], float)
     d = np.diff(pos); nb = np.round(d / BLK); res_sp = d - nb * BLK
@@ -121,7 +122,7 @@ def block_scatter_us(blocks):
     for r in runs:
         n = np.cumsum(np.concatenate([[0], nb[r[:-1]]])); y = pos[r] - n * co[0]; res.extend(y - np.median(y))
     res = np.array(res); sd = 1.4826 * np.median(np.abs(res - np.median(res))) if len(res) >= 6 else float(np.std(res))
-    return float(sd / float(FS) * 1e6), float((rate - 1) * 1e9)
+    return float(sd / float(FS) * 1e6), float((1.0 / rate - 1.0) * 1e9)      # RATE (frequency) error: a long period is a SLOW clock
 
 
 # ------------------------------------------------------------------------------------------------------ channelizer
@@ -184,7 +185,7 @@ def decode_station(y, workdir, tag, allow_fold=True, level_db=None):
         sc = block_scatter_us(fblocks)
         steps = np.diff(trk.get("shift_hz") or [0.0, 0.0])
         # the station's frame-clock rate in the FOLD path is the fold's period tau (the tiled stream's block slope is the tile spacing, not the station)
-        rate_chan = float(tau) / H.TF * 1e9
+        rate_chan = (H.TF / (H.TF + float(tau)) - 1.0) * 1e9                # frequency error from the fold's period
         gate = {"accepted": bool(ffr) and sc is not None and sc[0] < GATE_SCATTER_US,
                 "blk_scatter_us": sc and sc[0], "frame_rate_ppb_chan": rate_chan, "hd_level_db": level_db,
                 # the limits are CONSTANTS calibrated on one capture (the lead, 12-18): the level is recorded so the scatter limit can be
@@ -200,30 +201,70 @@ def decode_station(y, workdir, tag, allow_fold=True, level_db=None):
     return base | {"path": "none", "gate": last if 'last' in dir() else None}
 
 
+def band_delay_of(xr):
+    """The excursion's band-delay record, CHECKED: comb_at_X means zero and no cal; cal means a cal_id and a value; never both
+    (the lead's contract, 12-18).  Raises on a record that mixes them."""
+    bd = (xr or {}).get("band_delay") or {"source": "assumed0", "ns": 0.0, "sd_ns": 50.0, "cal_id": None}
+    src = bd.get("source")
+    if src == "comb_at_X" and (bd.get("cal_id") or float(bd.get("ns") or 0.0) != 0.0):
+        raise ValueError(f"band delay comb_at_X with a cal/value {bd}: comb at X and a carried calibration are exclusive")
+    if src == "cal" and not bd.get("cal_id"):
+        raise ValueError(f"band delay from cal without a cal_id {bd}")
+    return bd
+
+
+def frame_rate_true_ppb(rate_chan_ppb, r):
+    """The station's frame-clock RATE against the watermark, from the rate read off a channel cut at the NOMINAL sample rate.
+    wms: fs_true = rate_hz / r, so every channel interval is r times too short in time; a frequency read off it is r times
+    too high: true = (1 + rc) / r - 1  (first order: rc - (r - 1), the lead's form, 12-18)."""
+    return ((1.0 + rate_chan_ppb * 1e-9) / r - 1.0) * 1e9
+
+
+def verdict_code(rec):
+    """rtcm1313's verdict vocabulary from wms's record: PASS, or FAIL:<class> from the first reason (drop/carry/comb/pps/other)."""
+    if rec.get("verdict") == "PASS": return "PASS"
+    why = " ".join(rec.get("why") or []).lower()
+    for key, cls in (("transport", "drop"), ("comb not proved", "comb"), ("no rate", "comb"), ("pps slot", "pps"), ("test 3", "pps"),
+                     ("closure", "carry"), ("test 4", "carry"), ("coherence", "carry")):
+        if key in why: return f"FAIL:{cls}"
+    return "FAIL:other"
+
+
 def observation(cap, seg, rec, st_hz, dec, producer, side):
-    """One observation dict (the form rtcm1313.mark_encode takes), plus its local record."""
+    """One observation dict (the form rtcm1313.mark_encode takes), plus its local record.  rec is wms.solve's record."""
     import wms
+    fs = float(side["rate_hz"])
     fr = dec["frame"]; j = fr["abs"] + fr["slope"]                     # mark in CHANNEL samples (frame-0 symbol-0 start)
-    n_in = seg["first_sample"] + chan_to_input(j, float(side["conditions"]["rate_hz"]))
-    whole, frac = wms.t_of(rec, n_in)                                   # PHC time: (whole s, fraction s)
-    mark_ns = int(whole) * 10 ** 9 + int(round(float(frac) * 1e9))
+    n_in = seg["start"] + chan_to_input(j, fs)
+    whole, frac = wms.t_of(rec, n_in)                                   # PHC time: (whole s, fraction s); the second stays an int
+    xr = next((x for x in rec.get("x", []) if x.get("i") == seg.get("i")), None)
+    bd = band_delay_of(xr)
+    # D(X) - D(Q) < 0 means this band reaches the converter EARLIER than the comb's band: the antenna-referred mark is later by -D
+    mark_ns = int(whole) * 10 ** 9 + int(round(float(frac) * 1e9)) - int(round(float(bd.get("ns") or 0.0)))
+    q = min([q for q in rec["q"] if "second" in q], key=lambda q: abs(q["pps"]["edge_sample"] - n_in))
+    r = float(q["rate"]["r"]); wm_sd_ppb = float(q["rate"]["sd_ppm"]) * 1e3
+    rc = dec.get("frame_rate_ppb_chan")
+    frame_rate_ppb = None if rc is None else frame_rate_true_ppb(rc, r)             # the channel is cut at the NOMINAL rate
     alfn = fr["alfn"]
     sd_ns = (dec["blk_scatter_us"] or 2.0) * 1e3 / 4.0                 # 16 blocks -> /sqrt(16); random part only
-    bd = (rec.get("band_delay") or {})
-    sysd = {"band_delay": float(bd.get("sd_ns", 2.0)), "chain": 100.0, "pre_injection": float(side.get("pre_injection_sd_ns", 20.0))}
+    sysd = {"band_delay": float(bd.get("sd_ns", 50.0)), "chain": float(side.get("chain_sd_ns", 100.0)),
+            "pre_injection": float(side.get("pre_injection_sd_ns", 20.0))}
+    sys_prov = {"band_delay": bd.get("source"), "chain": ("sidecar" if "chain_sd_ns" in side else "placeholder-100ns"),
+                "pre_injection": ("sidecar" if "pre_injection_sd_ns" in side else "placeholder-20ns")}   # named so nobody reads them as measured
     sig = f"hd:fac{dec['sis']['fac']}" if dec["sis"]["fac"] else f"HD-{int(round(st_hz / 1e3))}"
+    dev = str(rec.get("device") or side.get("device") or "")
     o = {"producer": producer, "sigclock": sig, "observable": 3, "freq_hz": int(st_hz),
          "t_gps_ns": mark_ns, "mark_gps_ns": mark_ns, "label_gps_ns": (label_gps_ns(alfn) if alfn is not None else None),
-         "sd_ns": round(sd_ns, 1), "wms_verdict": rec.get("verdict"), "wms_id": rec.get("wms_id"), "capture_id": side.get("capture_id"),
-         "chain": CHAIN_ID, "receiver_serial": str(side.get("receiver", {}).get("serial", ""))[:12],
-         "band_delay_source": str(bd.get("source", "assumed0"))[:12], "band_delay_cal_id": str(bd.get("cal_id") or "")[:12],
-         "retune_cal_id": str((rec.get("retune_correction") or {}).get("cal_id") or "")[:12],
+         "sd_ns": round(sd_ns, 1), "wms_verdict": verdict_code(rec), "wms_id": rec.get("wms_id"), "capture_id": side.get("capture_id"),
+         "chain": CHAIN_ID, "receiver_serial": dev.split("-", 1)[-1][:12],          # 12-byte field: the serial, not the driver prefix
+         "band_delay_source": str(bd.get("source"))[:12], "band_delay_cal_id": str(bd.get("cal_id") or "")[:12],
+         "retune_cal_id": str(((xr or {}).get("retune_correction") or {}).get("cal_id") or "")[:12],
          "core_version": CORE_VERSION, "site_const_version": int(side.get("site_const_version", 1)),
-         "systematic_sd_ns": sysd, "lock_frac": dec["lock_frac"],
-         "frame_rate_ppb": (None if dec.get("frame_rate_ppb_chan") is None else dec["frame_rate_ppb_chan"] + float(rec.get("rate_ppb") or 0.0)),
-         "frame_rate_sd_ppb": None, "wm_rate_sd_ppb": rec.get("rate_sd_ppb")}
-    local = {"capture_id": side.get("capture_id"), "sigclock": sig, "path": dec["path"], "N": dec.get("N"), "gate": dec.get("gate"),
-             "hd_level_db": dec.get("hd_level_db"), "blk_scatter_us": dec.get("blk_scatter_us"), "frame_rate_ppb": dec.get("frame_rate_ppb_chan"),
+         "systematic_sd_ns": sysd, "lock_frac": dec["lock_frac"], "frame_rate_ppb": frame_rate_ppb,
+         "frame_rate_sd_ppb": None, "wm_rate_sd_ppb": wm_sd_ppb}
+    local = {"capture_id": side.get("capture_id"), "device": dev, "sigclock": sig, "path": dec["path"], "N": dec.get("N"), "gate": dec.get("gate"),
+             "hd_level_db": dec.get("hd_level_db"), "blk_scatter_us": dec.get("blk_scatter_us"), "frame_rate_ppb_chan": rc,
+             "frame_rate_ppb": frame_rate_ppb, "wm_r": r, "band_delay": bd, "systematic_provenance": sys_prov, "mark_input_sample": n_in, "q_used": q.get("i"),
              "n_frames": dec.get("n_frames"), "blocks": dec.get("blocks"), "sis": dec["sis"], "alfn": alfn, "core_version": CORE_VERSION}
     return o, local
 
@@ -231,20 +272,16 @@ def observation(cap, seg, rec, st_hz, dec, producer, side):
 # ------------------------------------------------------------------------------------------------------ the arm
 def process_capture(cap, producer, marks_log, send, workdir, allow_fold=True):
     import wms
-    side = json.load(open(cap["meta"])); rec = side.get("wms")
-    if rec is None:
-        mm, side2 = wms.load_capture(cap["iq"], cap["meta"]); rec = wms.solve(mm, side2); del mm
+    mm, side = wms.load_capture(cap["iq"], cap["meta"]); rec = side.get("wms") or wms.solve(mm, side)
     if rec.get("verdict") != "PASS":
         print(f"REFUSE {side.get('capture_id')}: wms {rec.get('verdict')} {rec.get('why')}", flush=True); return []
-    fs = float(side["conditions"]["rate_hz"]); out = []
-    mm = np.memmap(cap["iq"], np.int16, "r")
+    fs = float(side["rate_hz"]); out = []
     for seg in side["segments"]:
-        if seg.get("role") != "X" or not (88e6 <= float(seg["freq"]) <= 108e6): continue
-        a, b = seg["first_sample"] + int(0.5 * fs), seg["last_sample"]
-        x = np.asarray(mm[2 * a:2 * b], np.float32) / 32767.0; x = x[0::2] + 1j * x[1::2]
-        seg = dict(seg, first_sample=a)
-        for st, lvl in hd_stations(x, fs, float(seg["freq"])):
-            y = channelize(x, fs, float(seg["freq"]), st)
+        if (seg.get("role") or "").upper().startswith("Q") or not (88e6 <= float(seg["fc_hz"]) <= 108e6): continue
+        a, b = seg["start"] + int(wms.SETTLE_S * fs), seg["end"]
+        x = wms.iq(mm, a, b); seg = dict(seg, start=a)
+        for st, lvl in hd_stations(x, fs, float(seg["fc_hz"])):
+            y = channelize(x, fs, float(seg["fc_hz"]), st)
             dec = decode_station(y, workdir, f"hd{st // 1000}", allow_fold, level_db=lvl)
             if not dec or dec.get("path") == "none":
                 print(f"  {st / 1e6:.1f} MHz lvl {lvl:+.1f} dB: no frame ({(dec or {}).get('gate')})", flush=True); continue
@@ -316,20 +353,28 @@ def _selftest(raw, fs, fc, seconds=8.0):
     # a FAKE capture: one X segment holding the raw, a PASSING wms record whose t_of is a linear map from an anchor
     wd = tempfile.mkdtemp(prefix="hdself_", dir="/dev/shm"); iq = os.path.join(wd, "fake.cs16"); mm.tofile(iq)
     S0 = 1_400_000_000
-    rec = {"verdict": "PASS", "why": [], "wms_id": "selftest-wms-00000000001", "rate_sd_ppb": 0.5,
-           "band_delay": {"ns": 0.0, "sd_ns": 2.0, "source": "assumed0", "cal_id": None},
-           "retune_correction": {"cal_id": None}, "_linear": {"n0": 0, "whole": S0, "frac": 0.25, "fs": fs}}
-    side = {"capture_id": "selftest-cap-0000000001", "conditions": {"rate_hz": fs}, "receiver": {"serial": "selftest"},
-            "segments": [{"role": "X", "freq": fc, "first_sample": 0, "last_sample": n}], "wms": rec, "site_const_version": 1}
+    # a wms record of the REAL shape (wms.solve's), so the real t_of runs: one Q anchor with the comb edge at sample 0 on the whole
+    # second S0, rate exactly nominal, and one X excursion carrying a CALIBRATED band delay (so the cal branch is exercised)
+    rec = {"verdict": "PASS", "why": [], "wms_id": "selftest-wms-00000000001", "device": "airspy-SELFTEST", "rate_hz": fs,
+           "q": [{"i": 0, "rate": {"r": 1.0 + 3.5e-6, "r_ppm": 3.5, "sd_ppm": 0.0005}, "pps": {"edge_sample": 0.0}, "n_edge": 0.0,
+                  "second": {"phc_s": S0, "edge_at": 0.0}}],
+           "x": [{"i": 1, "band_delay": {"source": "cal", "ns": -3.9, "sd_ns": 2.0, "cal_id": "mini207-1218"},
+                  "retune_correction": {"method": "none", "cal_id": None}}]}
+    side = {"capture_id": "selftest-cap-0000000001", "rate_hz": fs, "device": "airspy-SELFTEST", "site_const_version": 1,
+            "segments": [{"i": 1, "role": "X", "fc_hz": fc, "start": -int(wms.SETTLE_S * fs), "end": n}], "wms": rec}
     meta = os.path.join(wd, "fake.json"); json.dump(side, open(meta, "w"))
-    # t_of for the fake record: a linear map (the real one is wms.t_of on a solved record)
-    real_t_of = wms.t_of
-    def fake_t_of(r, nn):
-        if "_linear" in r:
-            L = r["_linear"]; t = Fr(L["whole"]) + Fr(str(L["frac"])) + (Fr(nn) - L["n0"]) / Fr(str(L["fs"]))
-            return int(t), float(t - int(t))
-        return real_t_of(r, nn)
-    wms.t_of = fake_t_of
+    # the exclusivity check must FIRE on a record that mixes comb-at-X with a carried calibration, and pass the two honest forms
+    for bad in ({"source": "comb_at_X", "ns": 0.0, "sd_ns": 1.0, "cal_id": "mini207-1218"}, {"source": "comb_at_X", "ns": -3.9, "sd_ns": 1.0, "cal_id": None},
+                {"source": "cal", "ns": -3.9, "sd_ns": 2.0, "cal_id": None}):
+        try: band_delay_of({"band_delay": bad}); raise AssertionError(f"band-delay exclusivity did not fire on {bad}")
+        except ValueError: pass
+    band_delay_of({"band_delay": {"source": "comb_at_X", "ns": 0.0, "sd_ns": 1.0, "cal_id": None}}); band_delay_of(rec["x"][0])
+    # the rate SIGN: a receiver sampling slow by 3.5 ppm (r = 1 + 3.5e-6) makes a channel cut at the nominal rate read every frame
+    # interval too short, so a station exactly on frequency reads +3500 ppb on the channel and must come out 0 against the watermark
+    assert abs(frame_rate_true_ppb(3500.0, 1 + 3.5e-6)) < 0.05, frame_rate_true_ppb(3500.0, 1 + 3.5e-6)
+    assert abs(frame_rate_true_ppb(0.0, 1 + 3.5e-6) + 3500.0) < 0.05
+    assert verdict_code({"verdict": "FAIL", "why": ["Q0: PPS slot margin 1.2 dB < 3"]}) == "FAIL:pps"
+    assert verdict_code({"verdict": "FAIL", "why": ["transport FAIL: gap"]}) == "FAIL:drop" and verdict_code({"verdict": "FAIL", "why": ["x"]}) == "FAIL:other"
     sent = []; log = os.path.join(wd, "marks.jsonl")
     cap = {"ok": True, "item": "hd-selftest", "iq": iq, "meta": meta, "device": "selftest", "fc_hz": fc}
     obs = process_capture(cap, "SelfTest", log, sent.append, wd, allow_fold=True)
@@ -340,6 +385,7 @@ def _selftest(raw, fs, fc, seconds=8.0):
         line = rtcm1313.mark_to_json(o); o2 = rtcm1313.mark_from_json(line)
         assert o2["label_gps_ns"] == o["label_gps_ns"] and o2["mark_gps_ns"] == o["mark_gps_ns"], "json round trip"
         assert S0 * 10 ** 9 <= o["mark_gps_ns"] <= (S0 + seconds + 1) * 10 ** 9, o["mark_gps_ns"]
+        assert o["band_delay_source"] == "cal" and o["band_delay_cal_id"] == "mini207-1218" and o["receiver_serial"] == "SELFTEST", o
         if o["label_gps_ns"] is not None: assert Fr(o["label_gps_ns"]).denominator in (1, 3, 7, 9, 21, 49, 63, 147, 441), o["label_gps_ns"]
     # (4) the gate must FIRE: a fold of the strongest station at a WRONG period (tau off by 2 samples/frame) must be refused
     import hd_fold18 as H
@@ -356,7 +402,9 @@ def _selftest(raw, fs, fc, seconds=8.0):
     assert scg_ is not None and scg_[0] < GATE_SCATTER_US and frames_from(gb, pids_by_block_index(gb, gp)), f"gate fired on a right-period fold: {scg_}"
     # (5) the records file names the path and the gate for every accepted observation
     recs = [json.loads(l) for l in open(log + ".records.jsonl")] if os.path.exists(log + ".records.jsonl") else []
-    assert all(r.get("gate") for r in recs), recs
+    assert all(r.get("gate") and r.get("band_delay") and r.get("frame_rate_ppb") is not None for r in recs), recs
+    assert all(abs((r["frame_rate_ppb"] - r["frame_rate_ppb_chan"]) + 3500.0) < 0.5 for r in recs), [(r["frame_rate_ppb"], r["frame_rate_ppb_chan"]) for r in recs]
+    assert all(r["systematic_provenance"]["chain"] == "placeholder-100ns" for r in recs)
     n_lines = sum(1 for _ in open(log)) if os.path.exists(log) else 0
     for fn in (iq, meta, log, log + ".records.jsonl"):
         if os.path.exists(fn): os.remove(fn)
@@ -364,7 +412,7 @@ def _selftest(raw, fs, fc, seconds=8.0):
     print(f"bbgad_hdradio selftest OK -- {len(obs)} observation(s) from the fake capture ({[o['sigclock'] for o in obs]}), paths "
           f"{[r['path'] for r in recs]}, {n_lines} MARK line(s) written and read back exact, labels' remainders on 1/441 ns, "
           f"the +2 samples/frame fold refused (scatter {scb and round(scb[0], 2)} us) and the right-period one accepted "
-          f"(scatter {round(scg_[0], 2)} us), chain delay {max(abs(e) for _, e in errs):.3f} us")
+          f"(scatter {round(scg_[0], 2)} us), band-delay exclusivity fired on 3 mixed records, the rate sign (r = 1 + 3.5e-6 -> -3500 ppb) and verdict classes checked, chain delay {max(abs(e) for _, e in errs):.3f} us")
 
 
 if __name__ == "__main__":
