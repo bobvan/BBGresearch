@@ -39,6 +39,10 @@ PROOF_MIN_DB = 8.0            # 64k on-minus-mid must clear this AND beat every 
 SETTLE_S = 0.25               # discarded at the start of every segment before any statistic
 BLOCK = 120000                # fold block, samples (20 ms at 6 MS/s; a whole number of 375)
 COH_MIN = 0.9                 # a family below this coherence is not the comb
+ANCHOR_RMS_MAX_NS = 50.0      # a Q anchor whose quadratic fit leaves more than this rms is BROKEN (a drop or a step inside it) and
+                              # is refused BY NAME.  MEASURED 2026-12-18, TimeHat Mini 6 MS/s, 5 s anchors: healthy 0.65 and 4.7 ns;
+                              # the anchor holding a 1,441,792-sample reported drop read 507 ns and a rate 1,074 ppb off, and every
+                              # downstream verdict (comb-at-X at 207, closure, block location) failed without naming it.
 SECOND_MARGIN_S = 0.25        # the edge's PHC bound must be this close to a whole/half second
 CLOSURE_TOL_NS = 50.0         # test 4
 PPS_EDGE_TOL_CELL = 0.25      # test 3's tolerance in cells: it decides the CELL integer across the bracket, and the PPS edge's own
@@ -357,6 +361,7 @@ def solve(mm, side, device=None):
             q = dict(q0); o = offsets.get(g["i"], 0)
             fit = _q_anchor(src, a, b, o, fs)
             if fit["coh"] < COH_MIN: why.append(f"Q{g['i']}: fine-time coherence {fit['coh']:.2f} < {COH_MIN}")
+            if fit["rms_ns"] > ANCHOR_RMS_MAX_NS: why.append(f"Q{g['i']}: anchor fit rms {fit['rms_ns']:.0f} ns > {ANCHOR_RMS_MAX_NS:.0f}: a drop or a step inside the anchor")
             q["anchor"] = fit; qfits.append(fit)
             pc = pps_cell(src, a, b, o, fs, q["rate"]["r"]); q["pps"] = pc
             tau, _ = q_eval(fit, pc["edge_sample"] / fs); k = np.round((pc["edge_sample"] / fs - tau) / CELL)
@@ -627,6 +632,12 @@ def _selftest(quick=False):
         assert r["tests"]["3_pps_vs_comb"]["pass"] and r["tests"]["4_closure"]["pass"] is None   # only two Q: no triple
         d_sim = xq["comb_at_x"]["D_ns"]
         # 2. a 1,000-sample loss inside the excursion: test 3 FAILS (the PPS interval is short of the comb's prediction)
+        # a drop INSIDE an anchor (the 16:00Z TimeHat capture: 1.44 M samples reported dropped inside Q3) is refused BY NAME
+        xia, sidea, _ = _sim(drop_at=(side["segments"][2]["start"] + 3_000_000, 100_000)); pa_ = os.path.join(td, "anchor.cs16"); xia.tofile(pa_)
+        ra_ = solve(np.memmap(pa_, dtype=np.int16, mode="r"), sidea)
+        assert ra_["verdict"] == "FAIL" and any(w.startswith("Q2: anchor fit rms") for w in ra_["why"]), ra_["why"]
+        rms_by_i = {q["i"]: q["anchor"]["rms_ns"] for q in ra_["q"]}
+        assert rms_by_i[2] > ANCHOR_RMS_MAX_NS and rms_by_i[0] < ANCHOR_RMS_MAX_NS, rms_by_i
         xi2, side2, _ = _sim(drop_at=(9_500_000, 1000)); p2 = os.path.join(td, "drop.cs16"); xi2.tofile(p2)
         r2 = solve(np.memmap(p2, dtype=np.int16, mode="r"), side2)
         g3 = r2["tests"]["3_pps_vs_comb"]["pairs"][0]
