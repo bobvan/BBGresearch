@@ -279,13 +279,23 @@ COMB_HZ = 32000.0; NOTCH_HZ = 1000.0; NOTCH_MIN_DB = 3.0
 # frame, strongest first, each started only while the capture's elapsed time is under the budget.  A station not folded for
 # time is recorded as such.  The budget is a constant below the shortest cadence in use, not the cadence itself.
 HD_TIME_BUDGET_S = float(os.environ.get("HD_TIME_BUDGET_S", "360"))
+# The budget is the whole capture's wall time, from the raw's arrival: the watermark SOLVE counts (4.7 min on MadHat, the lead,
+# 2026-12-19 00:30Z), and a fold is admitted only if it can FINISH inside the budget: elapsed + its expected duration <= budget.
+# The first version started the clock after the solve and gated only the START of a fold, so the last fold overran by minutes
+# and the 00:10Z raw expired unread (MadHat: 4.7 min solve + 6 min budget + a 4 min fold against a 10 min cadence).
+FOLD_EST_S = 240.0                   # a fold's expected wall time before this process has measured one (2-4 min on a Pi 5)
+_FOLD_SECONDS = []                   # this process's measured fold durations; the estimate is the max of the last five
 
 
-def fold_candidates(stations, stock_ok, elapsed_s, budget_s=HD_TIME_BUDGET_S):
-    """The stations to take to the fold pass, strongest first, when the capture's elapsed time is still under the budget;
-    [] once it is not (the caller re-checks before EACH fold, since one fold can take minutes).  stations: [(st_hz, level_db)];
-    stock_ok: the set of st_hz that gave a stock frame."""
-    if elapsed_s >= budget_s: return []
+def fold_estimate_s():
+    return max(_FOLD_SECONDS[-5:]) if _FOLD_SECONDS else FOLD_EST_S
+
+
+def fold_candidates(stations, stock_ok, elapsed_s, budget_s=HD_TIME_BUDGET_S, fold_s=None):
+    """The stations to take to the fold pass, strongest first, while a fold started now would still END inside the budget;
+    [] otherwise (the caller re-checks before EACH fold with the time then).  stations: [(st_hz, level_db)]; stock_ok: the set
+    of st_hz that gave a stock frame; fold_s: a fold's expected duration (default this process's estimate)."""
+    if elapsed_s + (fold_estimate_s() if fold_s is None else fold_s) > budget_s: return []
     return [(st, lvl) for st, lvl in sorted(stations, key=lambda t: -t[1]) if st not in stock_ok]     # applied when the lines stand >= 3 dB over their LOCAL floor AND the fold's best phase beats its runner-up by >= 3 dB
 
 
@@ -596,6 +606,7 @@ def _shared_record_cases(wd, iq, side, mm, rec):
 
 def process_capture(cap, producer, marks_log, send, workdir, allow_fold=True):
     import wms
+    t_cap0 = time.monotonic()                        # the budget clock: from the raw's arrival, the solve included
     mm, side = wms.load_capture(cap["iq"], cap["meta"])
     slewed = bool(cap.get("slewed"))                 # bbgld: it slewed or stepped the PHC inside this capture's window
     if slewed:
@@ -613,6 +624,8 @@ def process_capture(cap, producer, marks_log, send, workdir, allow_fold=True):
         print(f"REFUSE {side.get('capture_id')}: memory floor ({g})", flush=True)
         _record_refusal(marks_log, side, "memory", mem_log); return []
     rec, how = shared_wms_record(cap, side, mm)                          # one solve per capture across the arms; the record is written
+    solve_s = round(time.monotonic() - t_cap0, 1)
+    print(f"  watermark record {how} in {solve_s:.0f} s; time budget {HD_TIME_BUDGET_S:.0f} s, a fold expected to take {fold_estimate_s():.0f} s", flush=True)
     if rec.get("verdict") != "PASS":
         print(f"REFUSE {side.get('capture_id')}: wms {rec.get('verdict')} {rec.get('why')} (record {how})", flush=True); return []
     for seg in side["segments"]:
@@ -625,7 +638,7 @@ def process_capture(cap, producer, marks_log, send, workdir, allow_fold=True):
         notch = dict(loc, applied=apply_notch, notch_hz=NOTCH_HZ, band_fraction=round(2 * NOTCH_HZ / COMB_HZ, 3), min_db=NOTCH_MIN_DB)
         print(f"  comb in the band: lines {loc['contrast_db']:+.1f} dB over their local floor ({loc['lines_over_3db']:.0%} of {loc['n_lines']} over 3 dB; band-wide {loc['contrast_band_db']:+.1f} dB; "
               f"phase {loc['line_phase_hz']} Hz by {loc['second_phase_margin_db']:+.1f} dB) at {loc['bin_hz']} Hz bins -> notch {'applied' if apply_notch else 'NOT applied'}", flush=True)
-        stations = sorted(hd_stations(x0, fs, float(seg["fc_hz"])), key=lambda t: -t[1]); t_seg0 = time.monotonic()
+        stations = sorted(hd_stations(x0, fs, float(seg["fc_hz"])), key=lambda t: -t[1]); t_seg0 = t_cap0
         stock_ok, bases = set(), {}
         def channel(st):
             y = channelize_stream(mm, a, b, fs, float(seg["fc_hz"]), st)
@@ -640,13 +653,13 @@ def process_capture(cap, producer, marks_log, send, workdir, allow_fold=True):
                 folds = fold_candidates(stations, stock_ok, time.monotonic() - t_seg0)
                 skipped = [(st, lvl) for st, lvl in sorted(stations, key=lambda t: -t[1]) if st not in stock_ok and (st, lvl) not in folds]
                 for st, lvl in skipped:
-                    print(f"  {st / 1e6:.1f} MHz lvl {lvl:+.1f} dB: no stock frame; fold NOT run (time budget {HD_TIME_BUDGET_S:.0f} s spent)", flush=True)
+                    print(f"  {st / 1e6:.1f} MHz lvl {lvl:+.1f} dB: no stock frame; fold NOT run (at {time.monotonic() - t_seg0:.0f} s a {fold_estimate_s():.0f} s fold would end past the {HD_TIME_BUDGET_S:.0f} s budget)", flush=True)
                 plan = [(st, lvl, "fold") for st, lvl in folds]
                 if not plan: break
             st, lvl, which = plan.pop(0)
-            if which == "fold" and time.monotonic() - t_seg0 >= HD_TIME_BUDGET_S:
+            if which == "fold" and time.monotonic() - t_seg0 + fold_estimate_s() > HD_TIME_BUDGET_S:
                 for st2, lvl2, _ in [(st, lvl, which)] + plan:
-                    print(f"  {st2 / 1e6:.1f} MHz lvl {lvl2:+.1f} dB: no stock frame; fold NOT run (time budget {HD_TIME_BUDGET_S:.0f} s spent)", flush=True)
+                    print(f"  {st2 / 1e6:.1f} MHz lvl {lvl2:+.1f} dB: no stock frame; fold NOT run (at {time.monotonic() - t_seg0:.0f} s a {fold_estimate_s():.0f} s fold would end past the {HD_TIME_BUDGET_S:.0f} s budget)", flush=True)
                 break
             if which == "fold" and not allow_fold: break
             ok, g = mem_gate(MEM_NEED_GB, f"before {st / 1e6:.1f} MHz ({which})"); mem_log.append(g)
@@ -659,11 +672,12 @@ def process_capture(cap, producer, marks_log, send, workdir, allow_fold=True):
                 else:
                     print(f"  {st / 1e6:.1f} MHz lvl {lvl:+.1f} dB: no stock frame ({base['n_pids_ok']}/{base['n_pids']} PIDS)" + ("" if allow_fold else " (fold off)"), flush=True); continue
             else:
-                dec = fold_decode(y, workdir, f"hd{st // 1000}", bases[st])
+                t_f0 = time.monotonic(); dec = fold_decode(y, workdir, f"hd{st // 1000}", bases[st]); _FOLD_SECONDS.append(time.monotonic() - t_f0)
                 if not dec or dec.get("path") == "none":
                     print(f"  {st / 1e6:.1f} MHz lvl {lvl:+.1f} dB: no frame ({(dec or {}).get('gate')})", flush=True); continue
             o, local = observation(cap, seg, rec, st, dec, producer, side, notch=notch)
-            local["elapsed_s"] = round(time.monotonic() - t_seg0, 1)                   # when in the capture's budget this station landed
+            local["elapsed_s"] = round(time.monotonic() - t_seg0, 1)                   # when in the capture's budget this station landed (from the raw's arrival)
+            local["solve_s"] = solve_s; local["budget_s"] = HD_TIME_BUDGET_S; local["fold_est_s"] = round(fold_estimate_s(), 1)
             o["slewed"] = local["slewed"] = slewed
             local["wms_record"] = how                                        # sidecar | read | solved: which arm paid for the solve
             local["mem"] = list(mem_log)        # the gate's numbers at every check so far: a PASS carries the operating point it was taken at
@@ -849,9 +863,17 @@ def _selftest(raw, fs, fc, seconds=8.0):
     # the two-pass planner: the fold list is strongest-first among the stations without a stock frame, and EMPTY once the budget
     # is spent (the production case: 13.4 min on a 10 min cadence)
     _sts = [(101.9e6, 5.6), (102.7e6, 5.3), (106.7e6, 5.3), (104.3e6, 1.9), (107.9e6, 2.2)]
-    assert fold_candidates(_sts, {102.7e6, 106.7e6}, 10.0, 360.0) == [(101.9e6, 5.6), (107.9e6, 2.2), (104.3e6, 1.9)]
-    assert fold_candidates(_sts, {102.7e6, 106.7e6}, 360.0, 360.0) == [] and fold_candidates(_sts, set(), 1000.0, 360.0) == []
-    assert fold_candidates(_sts, {st for st, _ in _sts}, 0.0, 360.0) == []
+    assert fold_candidates(_sts, {102.7e6, 106.7e6}, 10.0, 360.0, 240.0) == [(101.9e6, 5.6), (107.9e6, 2.2), (104.3e6, 1.9)]
+    assert fold_candidates(_sts, {102.7e6, 106.7e6}, 120.0, 360.0, 240.0) != [] and fold_candidates(_sts, {102.7e6, 106.7e6}, 121.0, 360.0, 240.0) == []   # must END inside
+    assert fold_candidates(_sts, {102.7e6, 106.7e6}, 360.0, 360.0, 240.0) == [] and fold_candidates(_sts, set(), 1000.0, 360.0, 240.0) == []
+    assert fold_candidates(_sts, {st for st, _ in _sts}, 0.0, 360.0, 240.0) == []
+    # the fold estimate: the default before any fold, then the max of the last five measured (MadHat's 4.7 min solve + a
+    # 240 s fold leaves no fold inside a 360 s budget: the production case, decided by the estimate, not by an overrun)
+    _saved = list(_FOLD_SECONDS); del _FOLD_SECONDS[:]
+    assert fold_estimate_s() == FOLD_EST_S and fold_candidates(_sts, {102.7e6, 106.7e6}, 282.0, 360.0) == []
+    _FOLD_SECONDS.extend([130.0, 95.0, 210.0, 60.0, 70.0, 80.0]); assert fold_estimate_s() == 210.0
+    assert fold_candidates(_sts, {102.7e6, 106.7e6}, 150.0, 360.0) != [] and fold_candidates(_sts, {102.7e6, 106.7e6}, 151.0, 360.0) == []
+    del _FOLD_SECONDS[:]; _FOLD_SECONDS.extend(_saved)
     ran.append("two-pass planner")
     # the label scale (2026-12-19): TAI since 1970, so a label for a 2026 frame sits near 1.8e18 ns and a B against a TAI-numbered
     # PHC is the station's lateness in seconds, which the wire carries (rtcm1313 refuses a theta a double cannot carry to 1 ns)
