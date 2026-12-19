@@ -205,13 +205,27 @@ def _disk(fn):
     else: DISKW[0].put(fn)
 
 
+# EVERY raw format a worker writes into a spool day (2026-12-19, the lead): RTL-SDR workers write .iq (u8), the Airspy worker
+# writes .cs16 (airspy_stream).  Until today every retention path globbed "*.iq" only, so an Airspy host's kept raw escaped
+# the TTL sweep, the kept-raw cap AND the disk-budget guard: MadHat's card held two kept coldstart captures (1.7 GB) from
+# 12-18 that nothing would ever have removed.  Add a format here, never at a glob.
+RAW_EXTS = (".iq", ".cs16")
+
+
+def raw_files(root):
+    """Every raw file one level down (<root>/<day>/<stem><ext>) in any RAW_EXTS format."""
+    return [p for e in RAW_EXTS for p in glob.glob(os.path.join(root, "*", "*" + e))]
+
+
 def sidecar_of(iq, spool, ram_spool=None):
-    """The JSON sidecar of a spool raw file.  Sidecars always live on the SD spool (<spool>/<day>/<stem>.json); a transient
-    raw in the RAM spool (<ram_spool>/<day>/<stem>.iq, 2026-11-07) maps to the same day and stem there."""
+    """The JSON sidecar of a spool raw file, of any RAW_EXTS format.  Sidecars always live on the SD spool
+    (<spool>/<day>/<stem>.json); a transient raw in the RAM spool (<ram_spool>/<day>/<stem><ext>, 2026-11-07) maps to the
+    same day and stem there.  (Until 2026-12-19 this stripped two characters, which for a .cs16 gave '<stem>.csjson'.)"""
+    stem = os.path.splitext(os.path.basename(iq))[0]
     if ram_spool and os.path.abspath(iq).startswith(os.path.abspath(ram_spool) + os.sep):
         day = os.path.basename(os.path.dirname(iq))
-        return os.path.join(spool, day, os.path.basename(iq)[:-2] + "json")
-    return iq[:-2] + "json"
+        return os.path.join(spool, day, stem + ".json")
+    return os.path.join(os.path.dirname(iq), stem + ".json")
 
 
 def _unlink_expired(paths):
@@ -1776,7 +1790,7 @@ class RadioManager:
 
     def _ram_used(self):
         n = 0
-        for f in glob.glob(os.path.join(self.ram_spool, "*", "*.iq")):
+        for f in raw_files(self.ram_spool):
             try: n += os.path.getsize(f)
             except OSError: pass
         return n
@@ -1957,7 +1971,7 @@ class RadioManager:
         whose mtime is older than TTL + 60 s.  A keep sample, a file without a readable sidecar, and every sidecar stay."""
         now = time.time() if now is None else now; n = b = 0
         ram = getattr(self, "ram_spool", None)
-        raws = glob.glob(os.path.join(self.spool, "*", "*.iq")) + (glob.glob(os.path.join(ram, "*", "*.iq")) if ram else [])
+        raws = raw_files(self.spool) + (raw_files(ram) if ram else [])
         for iq in raws:
             try:
                 in_ram = bool(ram) and os.path.abspath(iq).startswith(os.path.abspath(ram) + os.sep)
@@ -2000,9 +2014,9 @@ class RadioManager:
         self.kept_last = {"t": now, "removed_age": 0, "removed_size": 0, "bytes": 0, "kept_bytes": None, "backlog_bytes": 0}
         if not max_d and not max_gb: return 0, 0
         kept = []
-        for iq in glob.glob(os.path.join(self.spool, "*", "*.iq")):
+        for iq in raw_files(self.spool):
             try:
-                with open(iq[:-2] + "json") as f:
+                with open(sidecar_of(iq, self.spool)) as f:
                     if json.load(f).get("keep") is not True: continue
                 kept.append((os.path.getmtime(iq), iq, os.path.getsize(iq)))
             except (OSError, ValueError):
@@ -2044,7 +2058,7 @@ class RadioManager:
         used_blocks = st.f_blocks - st.f_bavail; u = used_blocks / st.f_blocks
         if u <= frac: return 0, 0
         olds = []
-        for iq in glob.glob(os.path.join(self.spool, "*", "*.iq")):
+        for iq in raw_files(self.spool):
             try: olds.append((os.path.getmtime(iq), iq, os.path.getsize(iq)))
             except OSError: pass
         olds.sort(); need = (used_blocks - round(frac * st.f_blocks)) * st.f_frsize; n = b = 0; age = None   # whole blocks: exact
@@ -4703,6 +4717,18 @@ def _selftest_spool_sweep():
     assert n2 == 2 and not os.path.exists(r_old) and not os.path.exists(orphan_ram) and os.path.exists(r_new) \
         and os.path.exists(os.path.join(day, "e_ch19.json")), n2
     assert os.path.exists(nosc), "an SD raw without a sidecar still stays (only the RAM spool is age-only)"
+    # EVERY RAW FORMAT (2026-12-19): an Airspy .cs16 non-keep orphan past TTL goes exactly as a .iq does, its sidecar found by
+    # stem (the old two-character strip gave '<stem>.csjson' and the file was skipped forever); a kept .cs16 stays here
+    def mk16(name, keep, age):
+        p = os.path.join(day, name + ".cs16"); open(p, "wb").write(b"x" * 100)
+        json.dump({"keep": keep, "iq": p}, open(os.path.join(day, name + ".json"), "w"))
+        t = time.time() - age; os.utime(p, (t, t)); return p
+    assert sidecar_of(os.path.join(day, "q.cs16"), d) == os.path.join(day, "q.json")
+    assert sidecar_of(os.path.join(ram, "20261007", "q.cs16"), d, ram) == os.path.join(day, "q.json")
+    o16, k16 = mk16("m_airspy", False, 3600), mk16("n_airspy", True, 3600)
+    n3, _ = m.sweep_spool()
+    assert n3 == 1 and not os.path.exists(o16) and os.path.exists(k16) and os.path.exists(o16[:-5] + ".json"), n3
+    os.unlink(k16)                                # out of the disk-budget arithmetic below, which counts .iq bytes only
     m.ram_spool = None
     print("  SW. spool retention from disk: an orphan past TTL removed; keep / no-sidecar / fresh / sidecars kept; RAM-spool raw swept via its SD sidecar, and a RAM orphan with NO sidecar swept by age   PASS")
     # DISK BUDGET: a fake filesystem at 90 % of 1000 blocks of 100 B, budget 80 %: the OLDEST raw goes first, until under
@@ -4757,8 +4783,20 @@ def _selftest_kept_cap():
     big = mk("big", True, 30 * 86400); open(big, "wb").write(b"x" * 2_000_000); t = time.time() - 30 * 86400; os.utime(big, (t, t))
     n, _ = m.kept_pass(policy=pol)
     assert n == 1 and not os.path.exists(big) and m.kept_last["backlog_bytes"] == 0, (n, m.kept_last)
+    # AN AIRSPY'S KEPT RAW (2026-12-19): a kept .cs16 past 7 d goes like a kept .iq; a fresh one stays.  Until today the cap
+    # globbed *.iq only (MadHat: two kept coldstart .cs16, 1.7 GB, that no pass could ever have removed).  CONTROL: the same
+    # file under the pre-fix glob is invisible to the pass (so this case fires on the old code and passes on the new)
+    def mk16(name, keep, age):
+        p = os.path.join(day, name + ".cs16"); open(p, "wb").write(b"x" * 100)
+        json.dump({"keep": keep, "iq": p}, open(os.path.join(day, name + ".json"), "w"))
+        t = time.time() - age; os.utime(p, (t, t)); return p
+    old16, new16 = mk16("a16", True, 9 * 86400), mk16("b16", True, 3600)
+    assert old16 not in glob.glob(os.path.join(day, "*.iq")) and old16 in raw_files(d)
+    n, _ = m.kept_pass(policy={"kept_raw_max_days": 7.0, "kept_raw_max_gb": None})
+    assert n == 1 and not os.path.exists(old16) and os.path.exists(new16) and os.path.exists(os.path.join(day, "a16.json")), n
     print("  KC. kept raw cap: 7 d removes the 2 oldest kept; a 250 B cap then the oldest until under; non-keep, "
-          "sidecar-less and every sidecar kept; both null = no-op; a 2-file pass cap drains 5 over 3 passes; one file over the pass cap still goes   PASS")
+          "sidecar-less and every sidecar kept; both null = no-op; a 2-file pass cap drains 5 over 3 passes; one file over the pass cap still goes; "
+          "a kept Airspy .cs16 past 7 d goes too   PASS")
 
 
 def _selftest_disk_off_timing_path():
