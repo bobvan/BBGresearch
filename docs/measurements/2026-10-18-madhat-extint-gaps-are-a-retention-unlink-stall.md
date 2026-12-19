@@ -24,7 +24,7 @@ This is a **crystal-independent** bug, in the class Bob allows fixing (`no-softw
 | host | MadHat (Pi 5), bbgld pid 1363752, code `deploy/2026-10-11n-140-g4daf070`, receiver on `/dev/ttyACM0` |
 | storage | `/dev/mmcblk0`, SD card `SB32G`, manufactured 03/2020, ext4 `noatime`, 79% full, about 23 MB permanently in `Writeback` |
 | load | NANO1 schedule: `pn511` every 30 s, `watermark-proof` every 300 s (2 × 24 MB `.iq`), `commissioning-survey` every 480 s; `--retention-ttl 600` |
-| EXTINT data | `extint-20261013T133808Z.csv`, last 40,000 rows (11.8 h, to 13:42Z 10-18); a gap is a row interval > 2.5 s |
+| EXTINT data | `extint-20261013T133808Z.csv`, last 40,000 rows (11.8 h, to 13:42Z 10-18); a gap is a row interval > 2.5 s. ⚠ **MOVED 2026-12-19 (the lead):** `extint-20261013T133808Z.csv` left MadHat's SD card in a disk cleanup and is on gt at `/exp/lead/bbgld-archive/madhat-20261219/extint-20261013T133808Z.csv`, sha256-verified against the host copy before that was removed (`loose.host.sha256` and `archive.log` beside it). |
 | sampler | read-only, 1 Hz, run from `/dev/shm`. Per sample: `/proc/diskstats` for mmcblk0, plus every bbgld thread in D state with its tid, `wchan`, syscall number and the file behind arg0. Two runs: 13:45:34–13:55:33Z (no tids) and 13:48:23–14:03:22Z (tids) |
 | comparison | NewHat: same card model (`SB32G`), 0 hung tasks in dmesg, about 5 gaps/h |
 

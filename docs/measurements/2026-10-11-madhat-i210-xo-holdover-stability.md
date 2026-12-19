@@ -4,7 +4,7 @@
 **Window:** 2026-10-10 16:46:40Z → 2026-10-11 01:35Z (30,960 edges, 787 missing), when bbgld squelched every EXTINT sample
 because the X20P's accEst stood at ~1,031 ns (> ACC_MAX_NS 1,000) and MadHat held its last applied frequency
 (`2026-10-11-madhat-x20p-tacc-1us-free-run.md`, the lead). bbgld still logged the squelched samples, so
-`/var/lib/bbgld/extint-20261010T031626Z.csv` column `phase_ns` is PHC − X20P time, every second, with adj held.
+`/var/lib/bbgld/extint-20261010T031626Z.csv` column `phase_ns` is PHC − X20P time, every second, with adj held. ⚠ **MOVED 2026-12-19 (the lead):** `extint-20261010T031626Z.csv` left MadHat's SD card in a disk cleanup and is on gt at `/exp/lead/bbgld-archive/madhat-20261219/extint-20261010T031626Z.csv`, sha256-verified against the host copy before that was removed (`loose.host.sha256` and `archive.log` beside it).
 **Tool:** `tools/xoadev.py` (gap-aware overlapping ADEV on the phase series).
 
 ## A trap this series had to avoid: index by EDGE time, not arrival
