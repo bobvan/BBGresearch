@@ -1,9 +1,19 @@
-# TimeHat's comb at 207 MHz, level and delay, by what was on the antenna port: six states in one night
+# TimeHat's comb at 207 MHz, level and delay, by what was on the antenna port of a version-1.0 resistive injector: six states in one night
 
 *Caleb, 2026-12-19. Confidence: [M] measured, [D] derived, [A] assumed. One receiver (the Airspy Mini on TimeHat at FoB0,
 6 MS/s, gains 11-8-5 throughout), the watermark-solution records of 2026-12-18 20:45Z to 12-19 02:40Z. Asked for by Hardy
 for the injector requirement I-ISO-6 (the comb's level and delay must not depend on what is on the ANT port). Every delay
 here is a DIFFERENCE between two tunes of one receiver, in nanoseconds; no position, no absolute time.*
+
+## Which injector this is about (Bob, 2026-12-19 03:0xZ)
+
+Every figure below was taken through the **version-1.0 watermark injector path: 50 Ω resistive combiners and splitters**,
+the design on TimeHat's tee and on MadHat's chain today. It is NOT the design of future builds. **LonSky's injector is
+tap-based**, it has worked well there, and Bob plans to continue the tap design in future clock builds; a tap is expected to
+couple the antenna back toward the comb and PPS sources much more weakly than a resistive combiner does, so the level and
+delay dependence measured here should be far smaller on it. That expectation is untested [A]: the per-board I-ISO-6 test
+(a load, an open, a short and the site antenna, within 0.5 dB and 1 ns) is the measurement, and this page is the v1.0
+baseline it is compared against. Name the injector in any claim drawn from this page.
 
 ## What was measured, and what it is not
 
@@ -51,7 +61,7 @@ over 15 PASS captures: the 20:41Z move raised the comb at 207 by 7 dB and left i
   in-X fit still good (rms 6 ns): the comb's EDGE at 207 arrived 47 ns differently relative to its edge at 30 MHz, which a
   resistive split feeding two mismatched antennas does by echo (the hive has measured ±15 ns of ripple through resistive
   splits before: `sma-joints-pad-not-torque`). So the requirement's 1 ns is exceeded by one to two orders of magnitude by
-  ordinary antenna changes on this injector, and a band-delay calibration keyed on gains alone (the Mini's −3.9 ns at 207) is
+  ordinary antenna changes on the v1.0 resistive injector, and a band-delay calibration keyed on gains alone (the Mini's −3.9 ns at 207) is
   not a calibration of the comb's delay unless the antenna state is a key too. Until the injector isolates the ANT port,
   record the antenna with every capture and re-key.
 - **The in-X fit rms tripled on the dipole** (1.8 to 6 to 7 ns) while the family fell 12 dB: the fine time at 207 is noisier
