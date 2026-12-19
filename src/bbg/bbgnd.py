@@ -607,8 +607,12 @@ def _selftest_marks():
     impostor = mk("NewHat", "HD-T", now + 1)                     # NewHat's frame on MadHat's mount: refused
     up["MadHat"].sendall(R.mark_encode(impostor))
     failed = mk("MadHat", "HD-T", now + 2, wms_verdict="FAIL:drop"); up["MadHat"].sendall(R.mark_encode(failed))
+    # two unconfigured SigClocks, one per refusal branch (246ed41 split them, and this test then failed on main until 2026-12-19
+    # because its one unknown, HD-named, was taken down the name-by-frequency path and refused in that path's words): an HD
+    # wire name with no HD SigClock at its frequency, and a non-HD name the intake has never heard of
     unknown = mk("MadHat", "HD-T", now + 3, sigclock="HD-NOPE"); up["MadHat"].sendall(R.mark_encode(unknown))
-    nexp = len(sent) + 3
+    unknown2 = mk("MadHat", "RF12-T", now + 4, sigclock="RF-NOPE"); up["MadHat"].sendall(R.mark_encode(unknown2))
+    nexp = len(sent) + 4
     for m in ("MADHAT-OBS", "NEWHAT-OBS"):
         threading.Thread(target=obs_reader, args=(caster, m, rpw, cache), daemon=True).start()
     t_end = time.time() + 20
@@ -616,9 +620,9 @@ def _selftest_marks():
     while MARKS[0].counts["duplicate"] < 1 and time.time() < t_end: time.sleep(0.05)
     c = MARKS[0].counts
     assert sum(v for k, v in c.items() if k != "duplicate") == nexp and c["duplicate"] >= 1, dict(c)
-    assert c["refused"] == 3 and c["step_candidate"] == 0 and c["provenance_change"] == 0, dict(c)
+    assert c["refused"] == 4 and c["step_candidate"] == 0 and c["provenance_change"] == 0, dict(c)
     whys = [json.loads(l).get("why") or "" for l in open(os.path.join(cache, "marks-events.jsonl"))]
-    for w in ("upload mount", "verdict 'FAIL:drop'", "not configured"):
+    for w in ("upload mount", "verdict 'FAIL:drop'", "no HD SigClock configured at", "'RF-NOPE' not configured"):
         assert any(w in x for x in whys), (w, whys)
     # bbgnd's own publisher -> /SIGNET -> a consumer reading it like any clock
     a = types.SimpleNamespace(caster=caster, publish_mount="SIGNET", publish_s=0.2)
@@ -657,12 +661,12 @@ def _selftest_marks():
     desk2 = start_marks(cfg, cache)
     again = {n: p for n, f, p in desk2.publish_frames(now + 10 ** 9) if f}
     assert set(again) == set(live) and all(abs(again[n]["theta_ns"] - live[n]["theta_ns"]) < 1e-6 for n in live), (again, live)
-    assert desk2.counts["refused"] == 3, dict(desk2.counts)
+    assert desk2.counts["refused"] == 4, dict(desk2.counts)
     ncache = sum(1 for p in glob.glob(os.path.join(cache, "*-marks.jsonl")) for _ in open(p))
     assert ncache == nexp, (ncache, nexp)                         # every non-duplicate observation cached once, exactly
     import shutil; shutil.rmtree(cache)                          # only the directory this test made (mkdtemp above)
     print(f"selftest OK -- {len(sent)} MARK frames from two producers through a real caster into bbgnd's obs_reader; a "
-          "re-send deduplicated; an impostor producer, a FAIL verdict and an unconfigured SigClock refused and logged; "
+          "re-send deduplicated; an impostor producer, a FAIL verdict and two unconfigured SigClocks (one per branch) refused and logged; "
           "bbgnd's publisher sent SIGCORR v2 to /SIGNET, read back like any clock with the systematic sd floor intact; a "
           f"consumer with its PHC near zero recovered its hidden error to {abs(float(dec['step_ns'] - E)):.0f} ns through "
           "bbgld_coldstart; a restart rebuilt the same publication from the cache")
