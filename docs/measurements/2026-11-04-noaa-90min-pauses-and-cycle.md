@@ -23,7 +23,7 @@ model (2026-11-04) made two testable claims:
 | receiver | BBG1 (RTL-SDR Blog V3) on TimeHat, `rtl_sdr`, 240 kS/s centred on 162.475 MHz, gain 29.7 dB |
 | antenna | the 1.14 m VHF dipole, horizontal, direct to the receiver; no pad, no injector |
 | record | 5400 s continuous, 1.296e9 samples exactly, return code 0; ADC peak 0.122, no clipping |
-| raw | streamed to the analysis host and not kept (a recorded limit: this record cannot be re-analysed) |
+| raw | streamed to the analysis host and not kept (a recorded limit: this record cannot be re-analysed). ⚠ **CORRECTED 2026-12-19 (Survey): a full copy WAS kept.** TimeHat also wrote the whole record to its own disk (`noaa_20261104.u8`, 2,592,000,000 bytes, 1.296e9 samples from 03:22:59Z, with its sidecar, log and stderr), and it was archived on 2026-12-01 with TimeHat's SHA256SUMS to `~/bbg-archive/survey-noaa-timehat-20261104/` on gt, where it was re-verified on 2026-12-19. So this record CAN be re-analysed. Found while classifying /home for the move to bulk storage; it stays on /home as a paper source. |
 
 ## Method (as frozen)
 
