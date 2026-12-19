@@ -155,12 +155,28 @@ def send(sock, obj):
     sock.sendall((json.dumps(obj, allow_nan=False, default=str) + "\n").encode())
 
 
-def run_once(tails, corrs, owners, policy, group_s, sock, logf, now=None):
-    """Read every new mark, decide per set, send and log.  -> the messages sent (for the selftest)."""
-    new = []
-    for t in tails: new.extend(o for o in (to_obs(m) for m in t.read_new()) if o is not None)
-    out = []
-    for s in group_sets(new, group_s):
+HOLD_S, QUIET_S = 120.0, 45.0      # a capture set is decided once it is this old AND this quiet (wall time since its marks ARRIVED)
+PENDING = []                       # observations read but not yet decided: a set stays open across polls until it is quiet
+
+
+def run_once(tails, corrs, owners, policy, group_s, sock, logf, now=None, hold_s=HOLD_S, quiet_s=QUIET_S):
+    """Read every new mark, decide per set, send and log.  -> the messages sent (for the selftest).
+
+    A set is HELD across polls (the lead, 2026-12-19, after TimeHat's first label decision was refused with ZERO checker rows):
+    the HD arm writes a capture's label a minute or more after the solve and the atsc3 arm writes its RF12 mark at its own
+    time, so grouping only the marks read in ONE 2 s poll put every capture's marks in sets of one, and the label never met
+    its other-period checker.  Now a set is decided when hold_s has passed since its first mark ARRIVED and quiet_s since its
+    last, or 5 x hold_s regardless; hold_s = 0 decides at once (the selftest's single-poll cases)."""
+    now = time.time() if now is None else now
+    for t in tails:
+        for o in (to_obs(m) for m in t.read_new()):
+            if o is not None: o["_arrived"] = now; PENDING.append(o)
+    out, keep = [], []
+    for s in group_sets(PENDING, group_s):
+        first = min(o["_arrived"] for o in s); last = max(o["_arrived"] for o in s)
+        if not (hold_s <= 0 or (now - first >= hold_s and now - last >= quiet_s) or now - first >= 5 * hold_s):
+            keep.extend(s); continue
+        s = [{k: v for k, v in o.items() if k != "_arrived"} for o in s]
         msg, d = decide_set(s, corrs, owners, policy)
         out.append(msg)
         if sock is not None:
@@ -170,6 +186,7 @@ def run_once(tails, corrs, owners, policy, group_s, sock, logf, now=None):
             logf.write(json.dumps({"msg": msg, "candidates": d.get("candidates"), "refusals": d.get("refusals")}, default=str) + "\n"); logf.flush()
         state = f"phase {msg['phase_ns']:+.0f} ns sd {msg['sd_ns']:.0f} owners {msg['n_owners']}" if msg["ok"] else f"refused: {msg['why']}"
         print(f"remote: set of {msg['n_obs']} ({', '.join(msg['stations'])}): {state}", flush=True)
+    PENDING[:] = keep
     return out
 
 
@@ -186,7 +203,10 @@ def main():
                     help=f"a producing arm's MARK JSONL (repeatable); default {MARKS_LOGS} (the arms' own defaults, Survey 2026-12-18)")
     ap.add_argument("--owners", default="/etc/bbg/owners.json", help="JSON {sigclock: owner}")
     ap.add_argument("--policy", default=None, help="JSON overrides for bbgld_coldstart.POLICY (min_owners, max_age_s, ...)")
-    ap.add_argument("--group-s", type=float, default=30.0, help="marks within this many seconds (PHC) form one capture set")
+    ap.add_argument("--group-s", type=float, default=60.0, help="marks within this many seconds (PHC) form one capture set "
+                    "(a capture's HD and RF12 excursions are up to ~30 s apart; captures are 300 s or more apart)")
+    ap.add_argument("--hold-s", type=float, default=HOLD_S, help="decide a set this many seconds after its first mark arrived ...")
+    ap.add_argument("--quiet-s", type=float, default=QUIET_S, help="... and this many after its last (the two arms write minutes apart)")
     ap.add_argument("--poll-s", type=float, default=2.0)
     ap.add_argument("--sock", default="/run/bbgld/bbgad.sock"); ap.add_argument("--log", default="/var/lib/bbgld/remote-decisions.jsonl")
     ap.add_argument("--from-start", action="store_true", help="read the marks logs from their beginning (replay; never on a live clock)")
@@ -209,7 +229,7 @@ def main():
             try: sock = connect_bbgld(a.sock)
             except OSError as e:
                 print(f"bbgld socket {a.sock}: {e}; retry", flush=True); time.sleep(5); continue
-        msgs = run_once(tails, corrs_now(), owners, policy, a.group_s, sock, logf)
+        msgs = run_once(tails, corrs_now(), owners, policy, a.group_s, sock, logf, hold_s=a.hold_s, quiet_s=a.quiet_s)
         n_ok += sum(1 for m in msgs if m["ok"]); n_ref += sum(1 for m in msgs if not m["ok"])
         if time.time() - last_health > 60:
             c = corrs_now(); fresh = sum(1 for d in c.values() if d["age_s"] < CS.POLICY["max_age_s"])
@@ -282,7 +302,7 @@ def _selftest():
         logp = os.path.join(td, "dec.jsonl"); logf = open(logp, "a")
         with open(mp, "a") as f:
             f.write(mark("HD-A", TF, 0, 200.0, True) + mark("HD-B", TF, 0, 200.0, False, 2 * 10 ** 9) + mark("RF12", P12, G12, 10.0, False, 4 * 10 ** 9))
-        msgs = run_once([tail], corrs_now(latest), owners, None, 30.0, sock, logf)
+        msgs = run_once([tail], corrs_now(latest), owners, None, 30.0, sock, logf, hold_s=0.0)
         assert len(msgs) == 1 and msgs[0]["ok"], msgs
         m = msgs[0]
         assert abs(m["phase_ns"] - float(E)) < 60 and m["sd_ns"] < 25 and m["n_owners"] == 2 and m["label"] == "HD-A", m
@@ -292,25 +312,36 @@ def _selftest():
         # 2. a label and a checking mark from ONE owner: refused on owners, with the reason (the same two stations pass under
         #    the real owners, so the refusal is the owners rule and nothing else)
         with open(mp, "a") as f: f.write(mark("HD-A", TF, 0, 200.0, True, 600 * 10 ** 9) + mark("RF12", P12, G12, 10.0, False, 602 * 10 ** 9))
-        r2 = run_once([tail], corrs_now(latest), dict(owners, RF12="owner1"), None, 30.0, sock, logf)
+        r2 = run_once([tail], corrs_now(latest), dict(owners, RF12="owner1"), None, 30.0, sock, logf, hold_s=0.0)
         assert len(r2) == 1 and not r2[0]["ok"] and "owners" in r2[0]["why"] and r2[0]["phase_ns"] is None, r2
         # 3. stale corrections (the reader's receipt age pushes them past max_age_s): refused, the age in the refusals
         with open(mp, "a") as f:
             f.write(mark("HD-A", TF, 0, 200.0, True, 1200 * 10 ** 9) + mark("RF12", P12, G12, 10.0, False, 1204 * 10 ** 9))
         old = corrs_now(latest, now_mono=time.monotonic() + 2000.0)
-        r3 = run_once([tail], old, owners, None, 30.0, sock, logf)
+        r3 = run_once([tail], old, owners, None, 30.0, sock, logf, hold_s=0.0)
         assert len(r3) == 1 and not r3[0]["ok"] and any("old" in str(x) for x in r3[0]["refusals"]) and r3[0]["corr_age_s_max"] > 2000, r3
         # 4. two sets in one read are decided apart; a partial trailing line waits
         with open(mp, "a") as f:
             f.write(mark("HD-A", TF, 0, 200.0, True, 2400 * 10 ** 9) + mark("RF12", P12, G12, 10.0, False, 2402 * 10 ** 9)
                     + mark("HD-A", TF, 0, 200.0, True, 3000 * 10 ** 9) + mark("RF12", P12, G12, 10.0, False, 3001 * 10 ** 9) + '{"partial')
-        r4 = run_once([tail], corrs_now(latest), owners, None, 30.0, sock, logf)
+        r4 = run_once([tail], corrs_now(latest), owners, None, 30.0, sock, logf, hold_s=0.0)
         assert len(r4) == 2 and all(x["ok"] for x in r4), r4
-        assert run_once([tail], corrs_now(latest), owners, None, 30.0, sock, logf) == []        # the partial line is not a set
+        assert run_once([tail], corrs_now(latest), owners, None, 30.0, sock, logf, hold_s=0.0) == []   # the partial line is not a set
+        # 5. the LIVE shape (TimeHat 2026-12-19 00:46Z): the label arrives in one poll, its RF12 checker two polls later.  Held
+        #    sets keep the label waiting (no "set of 1" decision with zero checker rows); the set is decided once old AND quiet,
+        #    with both marks, and the partial line from case 4 stays a partial line throughout
+        with open(mp, "a") as f: f.write('"}\n' + mark("HD-A", TF, 0, 200.0, True, 3600 * 10 ** 9))
+        t0 = 1.0e9
+        assert run_once([tail], corrs_now(latest), owners, None, 30.0, sock, logf, now=t0) == [], "the label alone must WAIT"
+        with open(mp, "a") as f: f.write(mark("RF12", P12, G12, 10.0, False, 3604 * 10 ** 9))
+        assert run_once([tail], corrs_now(latest), owners, None, 30.0, sock, logf, now=t0 + 70.0) == [], "neither old nor quiet: wait"
+        r5 = run_once([tail], corrs_now(latest), owners, None, 30.0, sock, logf, now=t0 + 130.0)
+        assert len(r5) == 1 and r5[0]["ok"] and r5[0]["n_obs"] == 2 and r5[0]["n_owners"] == 2, r5
+        assert PENDING == [], PENDING
         time.sleep(0.3); logf.close()
-        assert got[0] == {"hello": {"observer": "remote", "version": VERSION, "arms": []}} and len(got) == 6, (len(got), got[:1])
+        assert got[0] == {"hello": {"observer": "remote", "version": VERSION, "arms": []}} and len(got) == 7, (len(got), got[:1])
         assert all("remote" in g for g in got[1:]) and got[1]["remote"]["ok"] and not got[2]["remote"]["ok"], got[1:3]
-        assert len(open(logp).read().splitlines()) == 5
+        assert len(open(logp).read().splitlines()) == 6
     stop.set()
     print(f"bbgad_remote selftest OK -- /SIGNET v2 read through a real caster (a v1 heartbeat skipped), three MARK lines at a hidden "
           f"error recovered to {m['phase_ns'] - float(E):+.1f} ns (sd {m['sd_ns']:.1f}, {m['n_owners']} owners), one owner refused on "
