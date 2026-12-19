@@ -24,6 +24,16 @@ import numpy as np
 import wms as _wms                                                      # for the version tag on the wire
 
 
+def site_const_version(side):
+    """The mark's site_const_version on the wire: WHICH SITE CONSTANTS (antenna, feed, coax) the mark was timed through, so bbgnd's
+    desk starts a new segment when they change instead of booking an antenna swap as the station's step.  The sidecar's value if
+    bbgld wrote one, else the arm's SITE_CONST_VERSION environment (the arm's env file: a cable or antenna change is announced by
+    bumping it there and restarting the arm in an idle window, no bbgld restart), else 1.  Added 2026-12-19 01:50Z when the roof
+    VHF-high dipole replaced TimeHat's whip (tens of ns of roof coax on every mark at that site), with no way to say so on the wire."""
+    e = os.environ.get("SITE_CONST_VERSION")
+    return int(side["site_const_version"]) if side.get("site_const_version") is not None else (int(e) if e else 1)
+
+
 def core_version_tag(arm, arm_version, wms_version, extra=None):
     """The mark's core_version on the wire (16 bytes): WHICH CODE made the mark, so bbgnd's desk starts a new segment on any change
     (PROV_KEYS) instead of booking a method change as the station's step.  Until 12-18 evening it carried the arm's date and (HD)
@@ -205,7 +215,7 @@ def observation(seg, rec, fit, gate, producer, side, label=None):
          "wms_verdict": verdict_code(rec), "wms_id": rec.get("wms_id"), "capture_id": side.get("capture_id"),
          "chain": CHAIN_ID, "receiver_serial": dev.split("-", 1)[-1][:12], "band_delay_source": str(bd.get("source"))[:12],
          "band_delay_cal_id": str(bd.get("cal_id") or "")[:12], "retune_cal_id": str(((xr or {}).get("retune_correction") or {}).get("cal_id") or "")[:12],
-         "core_version": CORE_VERSION, "site_const_version": int(side.get("site_const_version", 1)), "systematic_sd_ns": sysd,
+         "core_version": CORE_VERSION, "site_const_version": site_const_version(side), "systematic_sd_ns": sysd,
          "lock_frac": None, "frame_rate_ppb": frame_rate_ppb,
          "frame_rate_sd_ppb": (None if fit.get("rate_chan_sd_ppb") is None else round(float(fit["rate_chan_sd_ppb"]), 3)),
          "wm_rate_sd_ppb": float(q["rate"]["sd_ppm"]) * 1e3}
@@ -423,6 +433,10 @@ def _selftest(raw=None):
     assert mem_gate(_need, "test", avail_gb=6.0)[0] and not mem_gate(_need, "test", avail_gb=1.2)[0], _need
     print(f"memory gate OK: need {_need:.2f} GB for a 130 M-sample segment; passes at 6.0 GB free, refuses at 1.2 GB free", flush=True)
     _t = core_version_tag("a3", VERSION, _wms.VERSION, MARK_CONVENTION); assert _t == CORE_VERSION and len(_t.encode()) <= 16, _t
+    _e = os.environ.pop("SITE_CONST_VERSION", None)                     # site constants: the sidecar's value wins, else the arm's env, else 1
+    assert site_const_version({}) == 1 and site_const_version({"site_const_version": 3}) == 3
+    os.environ["SITE_CONST_VERSION"] = "7"; assert site_const_version({}) == 7 and site_const_version({"site_const_version": 3}) == 3
+    os.environ.pop("SITE_CONST_VERSION"); _e and os.environ.__setitem__("SITE_CONST_VERSION", _e)
     assert core_version_tag("a3", VERSION, "another-wms", MARK_CONVENTION) != _t and core_version_tag("a3", VERSION, _wms.VERSION, "boot2") != _t
     print(f"core_version OK: {_t} (a3 + arm + wms + convention hashes), changes with the solver version", flush=True)
     rng = np.random.default_rng(7)
