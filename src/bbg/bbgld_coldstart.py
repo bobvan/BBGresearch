@@ -44,6 +44,18 @@ def _usable(corr, o, policy, log):
         log.append({"sigclock": sc, "refused": "no SigNetCorr"}); return False
     if corr["age_s"] > policy["max_age_s"]:
         log.append({"sigclock": sc, "refused": f"correction {corr['age_s']:.0f} s old (> {policy['max_age_s']:.0f})"}); return False
+    # THE UNCERTAINTY WINDOW (Bob, 2026-12-19 02:55Z: "allow anchoring within an uncertainty window, independent of the absolute
+    # offset"): a drifting station is not banned as a class; it is usable while its bias, propagated to NOW, is known well enough.
+    # The intake's sd_theta already holds the rate's wander up to the PUBLICATION (bbgnd's clock); what it cannot hold is the time
+    # the frame has then spent in this host's hands, age_rx_s (the reader's receipt age), over which the published rate's own sd
+    # (sd_omega, floored by the intake at the station's wander) grows the error.  sd_use = hypot(sd_theta, sd_omega x age_rx_s)
+    # must sit under the check's cap, or the correction is refused by name.  An HD exciter at the 50 ppb floor is usable for
+    # 400 s after receipt at the 20 us cap; a GPS-locked ATSC 3.0 station for days; 105.1's own wander shortens its window.
+    sd_use = math.hypot(float(corr.get("sd_theta_ns") or 0.0), float(corr.get("sd_omega_ns_s") or 0.0) * float(corr.get("age_rx_s") or 0.0))
+    if sd_use > policy["tol_ns"]:
+        log.append({"sigclock": sc, "refused": f"uncertainty window: sd {sd_use:.0f} ns (sd_theta {float(corr.get('sd_theta_ns') or 0):.0f}, "
+                                              f"sd_omega {float(corr.get('sd_omega_ns_s') or 0):.1f} ns/s x {float(corr.get('age_rx_s') or 0):.0f} s "
+                                              f"since receipt) > {policy['tol_ns']:.0f}"}); return False
     if corr["step_pending"]:
         log.append({"sigclock": sc, "refused": "STEP_PENDING"}); return False
     if corr["unlocked"]:
@@ -229,6 +241,18 @@ def _selftest():
     kw_s = dict(kw_d); kw_s["HD-A"] = corr("HD-A", TF, 0, 300.0, age_s=800.0, flags=2 | 8, omega=0.0, theta=B["HD-A"] + 18.6 * 800.0)
     d = decide(corrs(**kw_s), scene(), owners)
     assert not d["ok"] and d["why"] == "no label passes its check", d
+    # 4b. THE UNCERTAINTY WINDOW (Bob, 2026-12-19): the same drifting label station, its rate's sd on the wire at the intake's 50 ppb
+    #     floor (50 ns/s), held in this host's hands for 800 s after receipt: sd_use = hypot(300, 50 x 800) = 40 us > the 20 us cap,
+    #     refused BY NAME and the decision has no label.  Held 200 s: 10 us, inside the window, the label anchors and the step is
+    #     RF12-precise.  So a drifting station is gated by what its bias is known to NOW, never banned as a class; and a correction
+    #     with no sd_omega on the wire (every frame before this) is unchanged (age_rx_s absent -> window = sd_theta alone)
+    kw_w = dict(kw_d); kw_w["HD-A"] = dict(kw_d["HD-A"], sd_omega_ns_s=50.0, age_rx_s=800.0)
+    d = decide(corrs(**kw_w), scene(), owners)
+    assert not d["ok"] and d["why"] == "no decoded label" and any(r["sigclock"] == "HD-A" and "uncertainty window" in r["refused"]
+                                                                   and "sd 4000" in r["refused"] for r in d["refusals"]), d
+    kw_w["HD-A"] = dict(kw_d["HD-A"], sd_omega_ns_s=50.0, age_rx_s=200.0)
+    d = decide(corrs(**kw_w), scene(), owners)
+    assert d["ok"] and d["label"] == "HD-A" and abs(float(d["step_ns"] - E)) < 60, d
     d = decide(corrs(**{"HD-B": corr("HD-B", TF, 0, 100.0, flags=2 | 8)}), scene(), owners)
     assert d["ok"] and abs(float(d["step_ns"] - E)) < 60 and not any(e["sigclock"] == "HD-B" for c in d["candidates"] for e in c.get("evidence", [])), d
     assert any(r["sigclock"] == "HD-B" and "label integer only" in r["refused"] for r in d["refusals"]), d["refusals"]

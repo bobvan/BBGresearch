@@ -72,8 +72,9 @@ def corrs_now(latest=LATEST, now_mono=None):
     with LOCK: items = list(latest.items())
     out = {}
     for name, d in items:
-        c = dict(d); c["age_s"] = float(d["age_s"]) + max(0.0, nm - d["rx_mono"]); out[name] = c
-    return out
+        c = dict(d); c["age_rx_s"] = max(0.0, nm - d["rx_mono"]); c["age_s"] = float(d["age_s"]) + c["age_rx_s"]; out[name] = c
+    return out                       # age_rx_s: time in THIS host's hands since receipt, over which sd_omega grows the bias error
+                                     # (bbgld_coldstart's uncertainty window); the published sd_theta covers the age before publication
 
 
 # ------------------------------------------------------------------ the marks logs
