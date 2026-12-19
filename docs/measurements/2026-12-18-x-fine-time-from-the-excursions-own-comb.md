@@ -157,8 +157,18 @@ comb picked and `t_of` within 3 ns.
 ## 5. What this does NOT show
 
 - The family question on an i210 host (MadHat: 8 ns grid, f_m moving with adj): the records keep every family, so the R2's first clean capture answers it.
-- Whether the −13.8 / −25.9 ns constant at 207 is the receiver or the bridge: one more clean capture with both fine times
-  recorded decides it (the branch records both).
+- ~~Whether the −13.8 / −25.9 ns constant at 207 is the receiver or the bridge: one more clean capture with both fine times
+  recorded decides it (the branch records both).~~ **CLOSED 2026-12-19 01:30Z, from TimeHat's own records:** over the 61
+  PASS captures of 2026-12-18 16:35Z to 12-19 01:10Z (every X-rf12 timed from its own comb), comb minus bridge at 207 MHz is
+  **−10.3 ns mean, sd 5.0, range −23.8 to +1.3**. The two values above sit inside that scatter, which is the bridge's error
+  over the 6.1 s carry (the Mini's rate ramp), not a moving constant; one capture cannot read the constant to better than
+  about ±5 ns, sixty read it to ±0.6. Two whip changes on TimeHat are in the same series and both moved the COMB, because the
+  whip is the comb's load at the tee: Bob's antenna move at 20:41Z raised the 207 family from 25.9 to 32.9 dB and halved the
+  in-X fit rms (3.6 → 1.8 ns); the cut to 34 cm at 01:02Z lowered it 32.9 → 30.0 dB (Survey measured −3.65 dB in absolute
+  power). Across both, comb minus bridge did not move beyond the scatter (−10.8 ± 6.2 before the first, −10.1 ± 4.8 between,
+  −10.8 ± 1.6 on the two captures after the second), so the band-delay calibration keyed on gains (mini207-1218, −3.9 ns)
+  survives a load change of this size; the mean of −10 ns against the cal's −3.9 is the bridge's own bias on this plan (the
+  anchors' rate ramp enters the Hermite one way), to be read again on the 10 s X-rf12 segment in force since 01:14Z.
 - The same for the Mini's −50 ppb ramp inside Q0 on every capture: a stream-start transient by its shape; its origin
   (tuner dissipation after the stream opens, the Airspy's clock) was not tested. A longer first anchor, or a discarded first
   segment, would be the experiment.
