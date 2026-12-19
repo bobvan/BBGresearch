@@ -72,7 +72,9 @@ def _theta_now(c):
     The desk publishes theta at its EPOCH and the station's omega beside it; a drifting HD exciter (-18.6 ppb measured)
     moves 22 us in a 20 min age, past the check's 20 us cap.  The age is the correction's own (bbgnd's clock at publish),
     never this host's PHC, whose error is the thing being solved.  The wander over the age is already in sd_theta."""
-    return c["theta_ns"] + c["omega_ns_s"] * c["age_s"]
+    # EXACT: SIGCORR v3 (2026-12-19) delivers theta as a Fraction of any size (a 27-year B for an unreferenced exciter counter), and
+    # Fraction + float is a float again, which at 8.5e17 ns resolves 128 ns.  Fraction(float) is the float's exact value
+    return Fraction(c["theta_ns"]) + Fraction(c["omega_ns_s"] * c["age_s"])
 
 
 def _identify(o, corrs, log):
@@ -184,7 +186,7 @@ def _selftest():
     def corr(sc, period, phase, sd_theta, age_s=60.0, flags=2, omega=0.0, theta=None):
         # theta defaults to B at the capture: with a rate, the published (epoch) value is B - omega x age so that
         # theta + omega x age is B again (the desk's convention)
-        th = B[sc] - omega * age_s if theta is None else theta
+        th = Fraction(B[sc]) - Fraction(omega * age_s) if theta is None else theta      # exact, as the intake publishes it
         f = R.sigcorr2_encode(sc, FREQ[sc], 3 if period == TF else 4, NOW - int(age_s * 1e9), th, omega, sd_theta, 0.0, 0.0, 2,
                               flags, "FoB0", period, float(phase), 0, 0, NOW)
         return R.sigcorr2_decode(R.parse_frames(f)[0][0])
@@ -218,6 +220,13 @@ def _selftest():
         d = decide(corrs(), scene(), owners)
         assert d["ok"] and isinstance(d["step_ns"], Fraction) and abs(float(d["step_ns"] - E)) < 60, (Ez, d.get("why"))
         E = E_save
+    # 1d. a 27-YEAR station bias (hd:fac67073's class: an exciter counter near the year 2000, B ~8.5e17 ns) on SIGCORR v3, with
+    #     a rate and an age, kept EXACT from the wire through theta + omega x age to the step: the decision lands within the noise.
+    #     (A float path loses 128 ns at this magnitude before any rounding of the answer.)
+    B_save = B["HD-A"]; B["HD-A"] = Fraction(850_700_000_123_456_789) + Fraction(1, 4)
+    d = decide(corrs(**{"HD-A": corr("HD-A", TF, 0, 100.0, age_s=600.0, omega=-773.2)}), scene(), owners)
+    assert d["ok"] and d["label"] == "HD-A" and abs(float(d["step_ns"] - E)) < 60 and d["sd_ns"] < 25, (d.get("why"), float(d["step_ns"] - E) if d["ok"] else None)
+    B["HD-A"] = B_save
     # 2. the HD label wrong by one frame: RF12 fails the check, nothing is stepped
     d = decide(corrs(), scene(hd_err=1), owners)
     assert not d["ok"] and d["why"] == "no label passes its check", d

@@ -394,7 +394,8 @@ class SigClockMarks:
         if any(tr.unlocked for tr in usable.values()): flags |= FLAG_UNLOCKED
         last = [tr.last_step_t for tr in self.tracks.values() if tr.last_step_t]
         return {"sig_id": self.sigclock, "freq_hz": self.freq_hz, "observable": self.observable,
-                "epoch_gps_ns": chosen.last_confirm, "theta_ns": float(theta), "omega_ns_s": om if om is not None else 0.0,
+                "epoch_gps_ns": chosen.last_confirm, "theta_ns": float(theta), "theta_exact_ns": theta,      # exact for the wire (v3)
+                "omega_ns_s": om if om is not None else 0.0,
                 "sd_theta_ns": sd_theta, "sd_omega_ns_s": sd_omega, "cov": 0.0,
                 "n_clocks": len(usable), "flags": flags, "ref": self.ref, "period_ns": self.period,
                 "grid_phase_ns": self.grid_phase_ns, "steps": max((tr.steps for tr in self.tracks.values()), default=0),
@@ -501,8 +502,10 @@ class Desk:
                 if pub is None:
                     out.append((name, None, "no usable producer")); continue
                 try:
+                    # theta goes to the wire EXACT (SIGCORR v3 carries whole seconds + ns of any size, 2026-12-19); the float
+                    # theta_ns stays in the dict for display and the event log
                     fr = R.sigcorr2_encode(pub["sig_id"], pub["freq_hz"], pub["observable"], pub["epoch_gps_ns"],
-                                           pub["theta_ns"], pub["omega_ns_s"], pub["sd_theta_ns"], pub["sd_omega_ns_s"],
+                                           pub.get("theta_exact_ns", pub["theta_ns"]), pub["omega_ns_s"], pub["sd_theta_ns"], pub["sd_omega_ns_s"],
                                            pub["cov"], pub["n_clocks"], pub["flags"], pub["ref"], pub["period_ns"],
                                            pub["grid_phase_ns"], pub["steps"], pub["last_step_gps_ns"], pub["now_gps_ns"])
                 except ValueError as e:
@@ -862,18 +865,33 @@ def _selftest():
     print("label-free HD marks: accepted on observable 3 as a phase-only track, FLAG_LABEL_FREE published, promoted by one label and not demoted", flush=True)
     # --- ONE SigClock the WIRE cannot carry must not block the others (the lead, 2026-12-19 00:09Z: the first WHOLE HD
     #     publication, B 3.16e17 ns on the 1980-epoch label, raised in bbgnd's publisher thread on every tick and no frame went
-    #     out, RF12's included).  facA gets a B the wire refuses (a double cannot carry 3.16e17 ns to 1 ns), facB a normal one:
-    #     facB's frame goes out, facA is a refusal naming the reason, with a publish_refused event
+    #     out, RF12's included).  Since SIGCORR v3 (2026-12-19, Bob) the wire CARRIES a B of any size: facA's 27-year B (hd:fac67073's
+    #     class) goes out and decodes to the published value within the double's resolution inside a second.  The skip path is
+    #     then exercised with a constructed refusal (the encoder patched to raise for facA): facB's frame goes out, facA is a
+    #     refusal naming the reason, with a publish_refused event
     dw = Desk({k: cfgd[k] for k in ("hd:facA", "hd:facB")})
-    B_BIG = 315_964_819e9 + 15e9
+    B_BIG = 850_700_000_123_456_789                                            # ~27 years, what a year-2000 exciter counter gives
     for k in range(3):
         assert dw.ingest(dict(hd_obs("MadHat", 50 + k, B_BIG), sigclock="hd:facA", observable=3, freq_hz=100_100_000))["event"] in ("first", "confirm")
         assert dw.ingest(dict(hd_obs("MadHat", 50 + k, 15e9), sigclock="hd:facB", observable=3, freq_hz=100_900_000))["event"] in ("first", "confirm")
     frames = dict((n, (fr, why)) for n, fr, why in dw.publish_frames(T0 + 52 * MIN5 + 10 ** 9))
+    assert frames["hd:facA"][0] is not None and frames["hd:facB"][0] is not None, frames
+    dA = R.sigcorr2_decode(R.parse_frames(frames["hd:facA"][0])[0][0]); pubA = frames["hd:facA"][1]
+    assert dA["version"] == 3 and abs(dA["theta_ns"] - Fraction(pubA["theta_exact_ns"])) < Fraction(1, 10 ** 6), (dA["theta_ns"], pubA["theta_exact_ns"])
+    assert abs(float(dA["theta_ns"] - B_BIG)) < 1500 and dA["theta_s"] == 850_700_000, (float(dA["theta_ns"] - B_BIG), dA["theta_s"])
+    _enc = R.sigcorr2_encode
+    def _enc_refusing(sig_id, *a, **kw):
+        if sig_id == "hd:facA": raise ValueError("theta cannot be carried (constructed refusal)")
+        return _enc(sig_id, *a, **kw)
+    R.sigcorr2_encode = _enc_refusing
+    try:
+        frames = dict((n, (fr, why)) for n, fr, why in dw.publish_frames(T0 + 52 * MIN5 + 2 * 10 ** 9))
+    finally:
+        R.sigcorr2_encode = _enc
     assert frames["hd:facB"][0] is not None and isinstance(frames["hd:facB"][1], dict), frames["hd:facB"]
     assert frames["hd:facA"][0] is None and "wire refused" in frames["hd:facA"][1] and "cannot be carried" in frames["hd:facA"][1], frames["hd:facA"]
-    assert dw.last_event["hd:facA"]["event"] == "publish_refused" and "hd:facA" not in dw.last_pub and "hd:facB" in dw.last_pub
-    print("publisher skip OK: a SigClock whose theta the wire refuses (3.16e17 ns) is a logged refusal and the other SigClock's frame still goes out", flush=True)
+    assert dw.last_event["hd:facA"]["event"] == "publish_refused" and "hd:facB" in dw.last_pub
+    print("publisher skip OK: a 27-year B rides SIGCORR v3 exactly; a SigClock whose frame the encoder refuses is a logged refusal and the other SigClock's frame still goes out", flush=True)
     # --- RATE PRIOR on a one-point segment: a 3.6e-11 ramp observed every 45 min (MadHat's a3:rf12 on 12-18) CONFIRMS and fits
     #     its rate; a 38 ms emission step at the same cadence is still a step; a +300 ns jump once the rate is fitted is a candidate
     rp = SigClockMarks("rp:rf12", 4, 207_000_000, P12, float(G12), "MadHat", {"x310"}); RATE = 3.6e-11; B0 = 67_425_037.0

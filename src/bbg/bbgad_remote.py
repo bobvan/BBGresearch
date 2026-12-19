@@ -45,11 +45,17 @@ def signet_reader(caster, mount, stop=None, latest=LATEST):
             if not head.startswith(b"ICY 200") and not head.startswith(b"HTTP/1.1 200"):
                 raise ConnectionError(f"no live /{mount} ({head[:20]!r})")
             buf = head.split(b"\r\n\r\n", 1)[1] if b"\r\n\r\n" in head else b""
-            s.settimeout(5 if stop else 120)
+            s.settimeout(5 if stop else 120); unknown_seen = set()
             while not (stop and stop.is_set()):
                 frames, used = R.parse_frames(buf); buf = buf[used:]
                 for pl in frames:
                     d = R.sigcorr2_decode(pl)                    # None for a version-1 (PN511) correction: skipped
+                    if d is None:
+                        # a SIGCORR version this decoder does not know is NOT skipped quietly (SIGCORR v3, 2026-12-19: a consumer
+                        # left on an older decoder would otherwise age its cached corrections to stale with nothing in its log)
+                        v = R.sigcorr_version(pl)
+                        if v not in (None, 1) and v not in unknown_seen:
+                            unknown_seen.add(v); print(f"SIGCORR version {v} on /{mount} is not one this decoder reads {R.SIGCORR_VERSIONS}: update the host", flush=True)
                     if d and d["kind"] == "SigNetCorr":
                         d["rx_mono"] = time.monotonic()
                         with LOCK: latest[d["sigclock"]] = d

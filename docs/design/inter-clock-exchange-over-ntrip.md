@@ -46,6 +46,18 @@ Draft payload (one proprietary type, sub-typed; all times GPS, all values intege
 |---|---|---|
 | 1 | **BBG-OBS** | reporter id; GPS epoch (s + ns); arm id (kind + transmitter id: ATSC channel + FCC facility id, FM/AM frequency + call, PN511/pilot/comb/EXTTS); value z (ns, LSB 0.1 ns, signed 40-bit); σ (ns); reporter clock class (local GNSS / remote GNSS / remote holdover / local holdover); flags (calibrated path? watermark proven?) |
 | 2 | **BBG-SIGCORR** | transmitter id; GPS epoch; clock offset vs UTC-via-GPS (ns); rate (ppb, LSB 0.001); σ_offset, σ_rate; reporter id and class; validity (s) |
+
+> **BBG-SIGCORR body versions (as built, `src/bbg/rtcm1313.py`).** Version 1: PN511 and the pilot (offset a double, ns).
+> Version 2 (2026-12-18): a SigClock whose observable is a MARK on a LABEL GRID (HD frame, ATSC 3.0 bootstrap): offset `theta`
+> = B = arrival minus label, a double in ns, with the exact rational period, the grid phase, step count and flags; it refused
+> any `theta` beyond 2^53 ns (about 104 days), because a double no longer resolves 1 ns there. **Version 3 (2026-12-19, Bob:
+> "we will need it for dynamic range"):** the same body with `theta` as **int64 whole seconds plus a double of nanoseconds in
+> [0, 1e9)**, so a station bias of any size travels to 1 ns and better; it was forced by two live refusals, the first whole HD
+> publication on the 1980-epoch label (B 3.16e17 ns, 2026-12-18) and 105.1 MHz's exciter counter near the year 2000 (B about
+> 8.5e17 ns, 2026-12-19). The decoder takes versions 2 and 3 and returns a version-3 `theta` as an exact Fraction; a consumer
+> must keep its arithmetic exact (Fraction plus float is a float again, and 8.5e17 + 12.3 in a double is 8.5e17 to 128 ns).
+> Transition: deploy the consumers before bbgnd emits version 3; a consumer on an older decoder now logs the unknown version
+> instead of skipping it quietly.
 | 3 | **BBG-HB** | reporter id; GPS epoch; code version (git describe hash, 7 hex); executive phase; EXTINT age; arm count |
 
 Positions are **never** carried (RTCM 1005/1006 station coordinates included) — a NEVER row; site labels only.

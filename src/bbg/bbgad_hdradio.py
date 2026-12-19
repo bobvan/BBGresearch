@@ -890,16 +890,16 @@ def _selftest(raw, fs, fc, seconds=8.0):
     del _FOLD_SECONDS[:]; _FOLD_SECONDS.extend(_saved)
     ran.append("two-pass planner")
     # the label scale (2026-12-19): TAI since 1970, so a label for a 2026 frame sits near 1.8e18 ns and a B against a TAI-numbered
-    # PHC is the station's lateness in seconds, which the wire carries (rtcm1313 refuses a theta a double cannot carry to 1 ns)
+    # PHC is the station's lateness in seconds.  Until 2026-12-19 the wire (SIGCORR v2, a double) refused a theta it could not
+    # carry to 1 ns, which is how the 1980-epoch label failed live; SIGCORR v3 (Bob, 2026-12-19) carries whole seconds + ns of any
+    # size, so the old-convention B now rides the wire EXACTLY, and the label scale stands on its own merit: B is lateness
     import rtcm1313 as _R
     _alfn = 996_962_571                                    # fac25053's ALFN decoded 2026-12-18 23:34Z
     _lab = label_gps_ns(_alfn); _tai_2026 = Fr((2026 - 1970) * 365.25 * 86400 * 10 ** 9)
     assert abs(_lab - _tai_2026) < Fr(400 * 86400 * 10 ** 9), float(_lab)                 # within a year of 2026 on the TAI scale
     _B_old = float(GPS_EPOCH_TAI_NS + 15 * 10 ** 9)                                       # what the old convention put on the wire
-    try:
-        _R.sigcorr2_encode("hd:x", 106_700_000, 3, 1, _B_old, 0.0, 100.0, 0.0, 0.0, 1, 2, "FoB0", float(TF * 10 ** 9), 0.0, 0, 0, 2); _refused = False
-    except ValueError: _refused = True
-    assert _refused, "the old-convention B must be refused by the wire (that is the live failure)"
+    _d = _R.sigcorr2_decode(_R.parse_frames(_R.sigcorr2_encode("hd:x", 106_700_000, 3, 1, _B_old, 0.0, 100.0, 0.0, 0.0, 1, 2, "FoB0", float(TF * 10 ** 9), 0.0, 0, 0, 2))[0][0])
+    assert _d["version"] == 3 and _d["theta_ns"] == Fr(_B_old), _d["theta_ns"]            # v3 carries it exactly (v2 refused it)
     _R.sigcorr2_encode("hd:x", 106_700_000, 3, 1, 15e9, 0.0, 100.0, 0.0, 0.0, 1, 2, "FoB0", float(TF * 10 ** 9), 0.0, 0, 0, 2)
     assert (GPS_EPOCH_TAI_NS - 315_964_800 * 10 ** 9) == 19 * 10 ** 9
     ran.append("label scale")

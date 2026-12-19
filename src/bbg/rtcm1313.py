@@ -7,7 +7,7 @@ Sub-types (docs/design/inter-clock-exchange-over-ntrip.md §3): 1 BBG-OBS, 2 BBG
 Bodies are fixed-layout big-endian (struct), version-tagged, parsed by us -- pyrtcm returns type + raw payload, which is
 all we rely on (PePPAR-Fix's production pattern).  Positions are never encoded (a NEVER row).
 """
-import json, struct
+import json, math, struct
 
 MSG = 1313
 SUB_OBS, SUB_SIGCORR, SUB_HB = 1, 2, 3
@@ -169,35 +169,81 @@ OBSERVABLES.update({OBS_HD_FRAME: "HD frame", OBS_ATSC3_BOOT: "ATSC3 bootstrap"}
 FLAG_STEP_PENDING, FLAG_UNLOCKED = 4, 8       # a step seen and not re-confirmed: DO NOT USE; HD lock bit 0: no mark-only use
 FLAG_LABEL_FREE = 16                           # theta is B mod period, from label-free marks (RF12's bootstrap grid): it
                                                # checks a label against the grid and can NEVER supply a whole-frame label
-THETA_MAX_NS = 2.0 ** 53                       # beyond ~104 days a double no longer resolves 1 ns: refuse, never round
+THETA_MAX_NS = 2.0 ** 53                       # VERSION 2 ONLY: beyond ~104 days a double no longer resolves 1 ns: refuse, never round
+
+# --- BBG-SIGCORR (sub-type 2, VERSION 3) -- theta as WHOLE SECONDS plus NANOSECONDS (Bob, 2026-12-19 02:55Z) ------------
+# Same body as version 2 except theta: int64 whole seconds (floor) + double nanoseconds in [0, 1e9).  A station bias of any
+# size travels to 1 ns and better (the double's resolution inside a second is ~1e-7 ns): the first whole HD publication
+# (B 3.16e17 ns on the 1980-epoch label, 2026-12-18) and hd:fac67073 (105.1 MHz, an exciter counter near the year 2000, B about
+# 8.5e17 ns, 2026-12-19 02:08Z) were both refused by the version-2 guard, and Bob's word is that the dynamic range is needed, not
+# the guard.  The decoder returns theta_ns as an EXACT Fraction for version 3 (a float for version 2), so a consumer must keep
+# its arithmetic exact: Fraction + float is a float again, and 8.5e17 + 12.3 in a double is 8.5e17 to 128 ns.
+# Transition: sigcorr2_decode() takes versions 2 AND 3; the encoder emits 3 unless version=2 is asked for.  Deploy the
+# consumers (bbgad_remote on the hosts) before bbgnd emits 3, or a consumer still on the old decoder skips every frame.
+SIGCORR3_FMT = ">B16sIBqqddfffBB8sQIdHqq"
+SIGCORR_VERSIONS = (2, 3)
+NS_PER_S = 10 ** 9
+
+
+def split_theta_ns(theta_ns):
+    """theta (int, float or Fraction, ns) -> (whole seconds int, floor; nanoseconds Fraction in [0, 1e9)).  Exact."""
+    from fractions import Fraction
+    th = Fraction(theta_ns)                               # Fraction(float) is exact; raises on NaN/inf
+    s = th // NS_PER_S
+    return int(s), th - s * NS_PER_S
 
 
 def sigcorr2_encode(sig_id, freq_hz, observable, epoch_gps_ns, theta_ns, omega_ns_s, sd_theta_ns, sd_omega_ns_s, cov,
-                    n_clocks, flags, ref, period_ns, grid_phase_ns, steps, last_step_gps_ns, now_gps_ns, source=SIGCORR_NET):
-    """period_ns: a fractions.Fraction (or int) -- the mark's exact period in ns.  Raises on a value that would not
-    survive the wire exactly (NaN theta, |theta| >= 2**53 ns, a period whose numerator or denominator does not fit)."""
+                    n_clocks, flags, ref, period_ns, grid_phase_ns, steps, last_step_gps_ns, now_gps_ns, source=SIGCORR_NET,
+                    version=3):
+    """period_ns: a fractions.Fraction (or int) -- the mark's exact period in ns.  theta_ns: int, float or Fraction.
+    Version 3 (default) carries theta of any size as whole seconds + nanoseconds; version 2 keeps the double and its guard.
+    Raises on a value that would not survive the wire exactly (NaN/inf theta; |theta| >= 2**53 ns at version 2; a period
+    whose numerator or denominator does not fit)."""
     from fractions import Fraction
     p = Fraction(period_ns)
-    if not (theta_ns == theta_ns) or abs(theta_ns) >= THETA_MAX_NS:
+    if isinstance(theta_ns, float) and not math.isfinite(theta_ns):
+        raise ValueError(f"theta {theta_ns!r} ns is not finite")
+    if version == 2 and abs(theta_ns) >= THETA_MAX_NS:
         raise ValueError(f"theta {theta_ns!r} ns cannot be carried to 1 ns in a double")
     if p <= 0 or p.numerator >= 2 ** 64 or p.denominator >= 2 ** 32:
         raise ValueError(f"period {p} ns does not fit uint64/uint32")
     if not 0 <= grid_phase_ns < p:
         raise ValueError(f"grid phase {grid_phase_ns} ns is not in [0, period)")
-    body = struct.pack(SIGCORR2_FMT, source, sig_id.encode()[:16], int(freq_hz), observable, int(epoch_gps_ns), float(theta_ns),
-                       float(omega_ns_s), float(sd_theta_ns), float(sd_omega_ns_s), float(cov), n_clocks, flags, ref.encode()[:8],
-                       p.numerator, p.denominator, float(grid_phase_ns), min(int(steps), 65535), int(last_step_gps_ns or 0),
-                       int(now_gps_ns))
-    return frame(payload(SUB_SIGCORR, 2, body))
+    tail = (float(omega_ns_s), float(sd_theta_ns), float(sd_omega_ns_s), float(cov), n_clocks, flags, ref.encode()[:8],
+            p.numerator, p.denominator, float(grid_phase_ns), min(int(steps), 65535), int(last_step_gps_ns or 0), int(now_gps_ns))
+    head = (source, sig_id.encode()[:16], int(freq_hz), observable, int(epoch_gps_ns))
+    if version == 2:
+        body = struct.pack(SIGCORR2_FMT, *head, float(theta_ns), *tail)
+    elif version == 3:
+        ts, tfrac = split_theta_ns(theta_ns)
+        if not -2 ** 63 <= ts < 2 ** 63: raise ValueError(f"theta {theta_ns!r} ns: whole seconds do not fit int64")
+        body = struct.pack(SIGCORR3_FMT, *head, ts, float(tfrac), *tail)
+    else:
+        raise ValueError(f"SIGCORR version {version} is not one this encoder writes {SIGCORR_VERSIONS}")
+    return frame(payload(SUB_SIGCORR, version, body))
+
+
+def sigcorr_version(p):
+    """-> the SIGCORR sub-type version of a 1313 payload, or None if it is not a SIGCORR payload at all."""
+    return p[3] if msg_number(p) == MSG and p[2] == SUB_SIGCORR else None
 
 
 def sigcorr2_decode(p):
-    """-> dict, or None if not a SIGCORR version-2 payload.  age_s comes from the message's own two stamps."""
+    """-> dict, or None if not a SIGCORR version-2 or version-3 payload.  age_s comes from the message's own two stamps.
+    theta_ns is a float for version 2 and an EXACT Fraction for version 3 (also given as theta_s + theta_frac_ns)."""
     from fractions import Fraction
-    if msg_number(p) != MSG or p[2] != SUB_SIGCORR or p[3] != 2: return None
-    (src, sid, fhz, obs, ep, th, om, sdt, sdo, cv, n, fl, ref, pn, pd, gph, st, lst, now) = \
-        struct.unpack(SIGCORR2_FMT, p[4:4 + struct.calcsize(SIGCORR2_FMT)])
-    return {"kind": "SigNetCorr" if src == SIGCORR_NET else "SigLocalCorr", "version": 2, "sigclock": sid.rstrip(b"\0").decode(),
+    if msg_number(p) != MSG or p[2] != SUB_SIGCORR or p[3] not in SIGCORR_VERSIONS: return None
+    ver = p[3]
+    if ver == 2:
+        (src, sid, fhz, obs, ep, th, om, sdt, sdo, cv, n, fl, ref, pn, pd, gph, st, lst, now) = \
+            struct.unpack(SIGCORR2_FMT, p[4:4 + struct.calcsize(SIGCORR2_FMT)]); ts = tfrac = None
+    else:
+        (src, sid, fhz, obs, ep, ts, tfrac, om, sdt, sdo, cv, n, fl, ref, pn, pd, gph, st, lst, now) = \
+            struct.unpack(SIGCORR3_FMT, p[4:4 + struct.calcsize(SIGCORR3_FMT)])
+        th = Fraction(ts) * NS_PER_S + Fraction(tfrac)       # exact: the double's value, not a rounding of it
+    return {"kind": "SigNetCorr" if src == SIGCORR_NET else "SigLocalCorr", "version": ver, "sigclock": sid.rstrip(b"\0").decode(),
+            "theta_s": ts, "theta_frac_ns": tfrac,
             "freq_hz": fhz, "observable": OBSERVABLES.get(obs, str(obs)), "observable_code": obs, "epoch_gps_ns": ep,
             "theta_ns": th, "omega_ns_s": om, "sd_theta_ns": sdt, "sd_omega_ns_s": sdo, "cov": cv, "n_clocks": n,
             "geometry_removed": bool(fl & FLAG_GEOMETRY_REMOVED), "ref_relative": bool(fl & FLAG_REF_RELATIVE),
@@ -339,8 +385,8 @@ def _selftest():
     B = 3 * 3600e9 + 17.25e9 + 123456.789                                         # hours + 15-19 s + an edge offset
     f2 = sigcorr2_encode("HD-TEST", 100_100_000, OBS_HD_FRAME, 1_480_000_000_000_000_000, B, 0.0, 800.0, 1e-3, 0.0, 2,
                          FLAG_REF_RELATIVE | FLAG_STEP_PENDING, "FoB0", TF, 0.0, 1, 1_479_999_000_000_000_000,
-                         1_480_000_300_000_000_000)
-    p2, _ = parse_frames(f2); s2 = sigcorr2_decode(p2[0])
+                         1_480_000_300_000_000_000, version=2)                   # the VERSION-2 round trip (v3 below)
+    p2, _ = parse_frames(f2); s2 = sigcorr2_decode(p2[0]); assert s2["version"] == 2 and isinstance(s2["theta_ns"], float)
     assert s2["sigclock"] == "HD-TEST" and s2["freq_hz"] == 100_100_000 and s2["observable"] == "HD frame"
     assert s2["theta_ns"] == B and s2["period_ns"] == TF and s2["step_pending"] and not s2["unlocked"] and s2["steps"] == 1
     assert abs(s2["age_s"] - 300.0) < 1e-9 and s2["last_step_gps_ns"] == 1_479_999_000_000_000_000
@@ -349,13 +395,40 @@ def _selftest():
     s3 = sigcorr2_decode(parse_frames(sigcorr2_encode("ATSC3-RF12-BOOT", 207_000_000, OBS_ATSC3_BOOT, 1, -2.5e9, 0, 15, 0, 0,
                                                       2, 0, "FoB0", P12, 1234.5, 0, 0, 2))[0][0])
     assert s3["period_ns"] == P12 and s3["grid_phase_ns"] == 1234.5 and s3["last_step_gps_ns"] is None
-    for bad in (dict(theta=float("nan")), dict(theta=2.0 ** 53), dict(period=Fraction(1, 2 ** 33)), dict(phase=float(P12))):
+    # VERSION 3 (2026-12-19): theta as whole seconds + nanoseconds.  (a) a 27-year station bias (hd:fac67073's) with a 1/4 ns
+    # remainder round-trips EXACTLY; (b) a negative theta splits by floor and round-trips; (c) a small theta is unchanged in
+    # value and the Fraction equals the float; (d) the same value at version 2 is refused by the guard; (e) v1 refuses v3 and
+    # the v2/v3 decoder refuses v1; (f) a version-2 frame still decodes (the transition)
+    B27 = Fraction(850_700_000_123_456_789) + Fraction(1, 4)
+    f3 = sigcorr2_encode("hd:fac67073", 105_100_000, OBS_HD_FRAME, 1_480_000_000_000_000_000, B27, -773.2, 29_400.0, 50.0, 0.0, 1,
+                         FLAG_REF_RELATIVE, "FoB0", TF, 0.0, 1, 0, 1_480_000_300_000_000_000)
+    p3, _ = parse_frames(f3); s3b = sigcorr2_decode(p3[0])
+    assert s3b["version"] == 3 and isinstance(s3b["theta_ns"], Fraction) and s3b["theta_ns"] == B27, (s3b["theta_ns"], B27)
+    assert s3b["theta_s"] == 850_700_000 and s3b["theta_frac_ns"] == 123_456_789.25 and s3b["period_ns"] == TF and s3b["omega_ns_s"] == -773.2
+    sneg = sigcorr2_decode(parse_frames(sigcorr2_encode("x", 1, OBS_ATSC3_BOOT, 1, -2.5e9, 0, 1, 0, 0, 1, 0, "FoB0", P12, 0.0, 0, 0, 2))[0][0])
+    assert sneg["theta_s"] == -3 and sneg["theta_frac_ns"] == 0.5e9 and sneg["theta_ns"] == Fraction(-2_500_000_000), sneg
+    ssm = sigcorr2_decode(parse_frames(sigcorr2_encode("x", 1, OBS_HD_FRAME, 1, 123456.789, 0, 1, 0, 0, 1, 0, "FoB0", TF, 0.0, 0, 0, 2))[0][0])
+    assert ssm["theta_ns"] == Fraction(123456.789) and float(ssm["theta_ns"]) == 123456.789, ssm["theta_ns"]
+    try:
+        sigcorr2_encode("x", 1, OBS_HD_FRAME, 1, float(B27), 0, 1, 0, 0, 1, 0, "FoB0", TF, 0.0, 0, 0, 2, version=2); refused = False
+    except ValueError: refused = True
+    assert refused, "version 2 must still refuse a theta a double cannot carry"
+    assert sigcorr_decode(p3[0]) is None and sigcorr2_decode(pc[0]) is None and sigcorr_version(p3[0]) == 3 and sigcorr_version(p2[0]) == 2
+    assert sigcorr_version(po[0]) is None
+    assert sigcorr2_decode(p2[0])["version"] == 2 and sigcorr2_decode(p2[0])["theta_ns"] == B      # v2 frames still decode
+    try:
+        sigcorr2_encode("x", 1, OBS_HD_FRAME, 1, float("nan"), 0, 1, 0, 0, 1, 0, "FoB0", TF, 0.0, 0, 0, 2); refused = False
+    except ValueError: refused = True
+    assert refused, "a NaN theta must be refused at version 3"
+    print("SIGCORR v3 OK: a 27-year theta with a 1/4 ns remainder round-trips exactly as whole seconds + ns; v2 still decodes and still refuses it", flush=True)
+    for bad in (dict(theta=float("nan")), dict(theta=2.0 ** 53, version=2), dict(period=Fraction(1, 2 ** 33)), dict(phase=float(P12))):
         try:
             sigcorr2_encode("X", 1, 4, 0, bad.get("theta", 0.0), 0, 0, 0, 0, 0, 0, "", bad.get("period", P12),
-                            bad.get("phase", 0.0), 0, 0, 0)
+                            bad.get("phase", 0.0), 0, 0, 0, version=bad.get("version", 3))
         except ValueError:
             continue
         raise AssertionError(f"sigcorr2_encode accepted {bad}")
+    assert sigcorr2_decode(parse_frames(sigcorr2_encode("X", 1, 4, 0, 2.0 ** 53, 0, 0, 0, 0, 0, 0, "", P12, 0.0, 0, 0, 0))[0][0])["theta_ns"] == 2 ** 53
     # --- OBS v2, a MARK observation: exact label, verdict, ids, provenance key, systematic sds; refusals
     om = {"producer": "MadHat", "sigclock": "HD-TEST", "observable": OBS_HD_FRAME, "freq_hz": 100_100_000,
           "t_gps_ns": 1_480_000_000_123_456_789, "mark_gps_ns": 1_480_000_017_250_123_456,
