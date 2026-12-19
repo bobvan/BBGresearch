@@ -52,12 +52,38 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rtcm1313 as R                                                     # noqa: E402
 
 K_STEP = 5.0                 # a step candidate is this many sd (pair) from the prediction ...
-RATE_PRIOR = 1e-10           # while a segment has ONE point its prediction carries no rate, so the step limit also allows
-                             # RATE_PRIOR x the gap (270 ns at 45 min): MEASURED 12-18 on MadHat's a3:rf12, three marks 45 min
-                             # apart collinear to 2 ns at +3.55e-11 read as step_candidate then step_candidate_replaced against
-                             # the 60 ns floor, so the track could never confirm.  1e-10 is loose for any plausible station or
-                             # reference and a 38 ms emission step still fails it by five orders.  Not applied once the segment
-                             # fits its own rate (two points), where the prediction's sd grows with the gap by itself
+# THE STATION CLOCK MODEL, per observable (Survey, 2026-12-19 00:30Z; the lead's finding).  A SigClock is a CLOCK: its B
+# has a rate against UTC via GPS and that rate wanders.  Two allowances follow, both scaling with the gap since the last
+# confirmed point, so the limit is a time x a rate, never a constant:
+RATE_PRIOR = {3: 1e-6,       # while a segment has ONE point its prediction carries no rate, so the step limit also allows
+              4: 1e-10}      # RATE_PRIOR x the gap.  ATSC 3.0 bootstrap clocks (4): MEASURED 12-18 on MadHat's a3:rf12, three
+                             # marks 45 min apart collinear to 2 ns at +3.55e-11; 1e-10 is loose for a GPS-locked station and a
+                             # 38 ms emission step still fails it by five orders.  HD frame clocks (3): the exciter is NOT
+                             # GPS-locked at the ppb level -- MEASURED 12-18/19 on MadHat's hd:fac25053, B -22,286 ns in 1200 s
+                             # (-18.6 ppb; both marks stock, sd 123 and 90 ns), which the old single 1e-10 read as a
+                             # step_candidate so the station never went whole and the cold-start consumer never saw a label;
+                             # one HD station measured +458 ppb against the X310 (12-18).  1e-6 still fails a 38 ms step by 30x
+RATE_WANDER = {3: 5e-9,      # ... and at EVERY n the rate itself wanders between captures: sigma_rw x the gap is added in
+               4: 1e-12}     # quadrature to the prediction's sd, in the step test, the pair test and the published sd_theta and
+                             # sd_omega.  Without it the fit's covariance knows an HD exciter's rate to ~0.1 ppb formally after
+                             # two points and fires a step on every later point however the one-point allowance is set.  It
+                             # covers the CHANGE of rate between captures (the fit carries the rate itself from two points on),
+                             # so it is far below RATE_PRIOR.  PROVISIONAL for HD (5e-9 = 5 ppb): to be MEASURED from the
+                             # record from the third point on (fac25053's 00:00Z capture says whether the -18.6 ppb is steady).
+                             # K_STEP x 5 ppb x 1200 s = 30 us at a 20 min cadence, 7.5 us at 5 min: the selftest's 19 and 50 us
+                             # edge steps are still seen at 5 min, and 30 us is three orders below what the chain needs of a
+                             # label's B (a fraction of RF12's 123 ms half-cell).  Drafts at 50 and 10 ppb hid the selftest's
+                             # own 50 and 19 us steps: the gap from the last CONFIRMED point grows while candidates accumulate,
+                             # so K_STEP x sigma_rw x gap must stay under a step worth catching at two cadences.  ATSC 3.0
+                             # (4): 1e-12 is what RF12's record supports (three marks collinear to 2 ns over 45 min); 1e-10
+                             # would have passed the selftest's 300 ns ramp residual at 45 min
+RATE_SD_FLOOR_PPB = {3: 50.0,  # the LOCK test's floor on the producer's within-capture frame rate sd: a different quantity
+                     4: 0.0}   # from the wander.  MEASURED 12-18 on hd:fac25053: +66 +-12 ppb from 13 s of block timing in the
+                               # 23:20Z capture against -18.6 ppb between the 23:20Z and 23:40Z marks, an error of at least
+                               # 85 ppb on a claimed 12, so the 13 s rate is not usable at the 10 ppb level and the lock test
+                               # was reading the producer's optimism as a station fault.  UNLOCKED then means a frame clock
+                               # grossly off GPS (K_RATE x 50 = 250 ppb; the +458 ppb station is), not one that drifts: drift
+                               # is the step test's business, with the clock model above.  Provisional, from one instance
 FLOOR_NS = {3: 2000.0,       # ... and at least this far: HD frame clocks (edge scatter 0.2-0.8 us on clean records)
             4: 60.0}         #     ATSC 3.0 bootstrap clocks (15 ns across epochs)
 SCATTER_MIN_N = 4            # ... and at least K_STEP x the segment's OWN residual scatter once it has this many points
@@ -160,6 +186,7 @@ class SigClockMarks:
         self.ref = ref; self.chains_ok = set(chains_ok)
         self.tracks = {}; self.offset_samples = {}          # producer -> [Fraction], B_producer - B_ref
         self.k_scatter = K_STEP                             # 0 restores the fixed-floor rule (the selftest's control)
+        self.rate_wander = RATE_WANDER.get(observable, 1e-10)   # the clock model's sigma_rw; 0 switches it off (the selftest's control)
 
     # ------------------------------------------------------------------ observations
     def observe(self, o):
@@ -215,7 +242,7 @@ class SigClockMarks:
             tr.label_ref = None if label_free else Fraction(o["label_gps_ns"])
             tr.sys_sd = math.sqrt(sum(float(x) ** 2 for x in sysd.values())); tr.sys_sd_parts = dict(sysd)
             return dict(ev, event="first")
-        pred, sdp, _, _ = _predict(tr.seg, t)
+        pred, sdp, om_fit, _ = _predict(tr.seg, t)
         promoted = 0
         if label_free:
             # A label-free B lives on the circle mod P: unwrap it to the cell nearest the PREDICTION so a B near +-P/2
@@ -240,8 +267,12 @@ class SigClockMarks:
         ev["B_ns"] = float(B)                                                # the event carries the UNWRAPPED B (a label-free mark's integer from the segment)
         d = B - pred
         scat = _scatter(tr.seg)
-        thr = max(K_STEP * math.hypot(sd, sdp), FLOOR_NS.get(self.observable, 0.0), self.k_scatter * scat)
-        if len(tr.seg) < 2: thr = max(thr, RATE_PRIOR * abs(t - tr.seg[-1][0]))      # no rate known yet: allow a plausible one
+        sdw = self._wander_ns(abs(t - tr.seg[-1][0]))                                  # the rate's wander over the gap
+        thr = max(K_STEP * math.hypot(sd, sdp, sdw), FLOOR_NS.get(self.observable, 0.0), self.k_scatter * scat)
+        if om_fit is None:
+            # no rate in the fit yet (one point, or under SLOPE_MIN_N / SLOPE_MIN_S): the prediction is a MEAN, whose error on a
+            # drifting station is the rate x the span back to the segment's first point, so allow RATE_PRIOR x that span
+            thr = max(thr, self._prior_ns(abs(t - tr.seg[0][0])))
         ev.update(pred_ns=float(pred), resid_ns=float(d), limit_ns=thr, scatter_ns=scat)
         if abs(d) <= thr:
             cleared = len(tr.cand)
@@ -252,9 +283,12 @@ class SigClockMarks:
             return dict(ev, event="confirm", outliers_cleared=cleared)
         if tr.cand:
             tc, Bc, sdc = tr.cand[-1]
-            lim = max(K_STEP * math.hypot(sd, sdc), FLOOR_NS.get(self.observable, 0.0), self.k_scatter * scat)
-            if len(tr.seg) < 2: lim = max(lim, RATE_PRIOR * abs(t - tc))                 # the pair test, same allowance
-            if abs(B - Bc) <= lim:
+            # the pair test compares the candidates' RESIDUALS from the segment's prediction, not their raw Bs: a drifting
+            # station's two candidates differ by rate x gap in B (22 us at 18.6 ppb over 20 min) and would never agree
+            dc = Bc - _predict(tr.seg, tc)[0]
+            lim = max(K_STEP * math.hypot(sd, sdc, self._wander_ns(abs(t - tc))), FLOOR_NS.get(self.observable, 0.0), self.k_scatter * scat)
+            if om_fit is None: lim = max(lim, self._prior_ns(abs(t - tc)))             # the pair test, same allowance
+            if abs(d - dc) <= lim:
                 tr.cand.append((t, B, sd)); tr.cand_lf.append(label_free)
                 if len(tr.cand) >= CONFIRM_N:
                     d0 = tr.cand[0][1] - _predict(tr.seg, tr.cand[0][0])[0]
@@ -274,6 +308,14 @@ class SigClockMarks:
         tr.cand = [(t, B, sd)]; tr.cand_lf = [label_free]
         return dict(ev, event="step_candidate", n_cand=1)
 
+    def _prior_ns(self, gap_ns):
+        """The one-point rate allowance over a gap (ns): RATE_PRIOR for this observable x the gap."""
+        return RATE_PRIOR.get(self.observable, 1e-10) * gap_ns
+
+    def _wander_ns(self, gap_ns):
+        """The rate-wander sd over a gap (ns): RATE_WANDER for this observable x the gap."""
+        return self.rate_wander * gap_ns
+
     def _lock_state(self, tr, o):
         why = []
         lf = o.get("lock_frac")
@@ -282,11 +324,14 @@ class SigClockMarks:
         elif lf is not None and lf < LOCK_MIN: why.append(f"lock bit fraction {lf:.3f} < {LOCK_MIN}")
         r = o.get("frame_rate_ppb")
         if r is not None:
-            sdr = math.hypot(o.get("frame_rate_sd_ppb") or 0.0, o.get("wm_rate_sd_ppb") or 0.0)
-            if not sdr > 0:
+            sdr0 = math.hypot(o.get("frame_rate_sd_ppb") or 0.0, o.get("wm_rate_sd_ppb") or 0.0)
+            # HONEST sd (2026-12-19): the producer's within-capture rate understates its own error (RATE_SD_FLOOR_PPB), so
+            # the test floors the sd there; drift is the step test's business, with the clock model above
+            sdr = math.hypot(sdr0, RATE_SD_FLOOR_PPB.get(self.observable, 0.0))
+            if not sdr0 > 0:
                 why.append("frame rate given with no uncertainty")
             elif abs(r) > K_RATE * sdr:
-                why.append(f"frame rate {r:+.2f} ppb is {abs(r) / sdr:.1f} sd from zero")
+                why.append(f"frame rate {r:+.2f} ppb is {abs(r) / sdr:.1f} sd from zero (sd floored at {RATE_SD_FLOOR_PPB.get(self.observable, 0.0):.0f} ppb)")
         if why:
             tr.unlocked = True; tr.unlocked_why = "; ".join(why); tr.locked_run = 0
         else:
@@ -335,7 +380,13 @@ class SigClockMarks:
             sp, chosen, off = best; off_sd = sp if math.isfinite(sp) else FLOOR_NS.get(self.observable, 0.0); via = "offset"
         B, sdB, om, sdom = _predict(chosen.seg, chosen.last_confirm)
         theta = B - off
-        sd_theta = math.sqrt(sdB ** 2 + off_sd ** 2 + chosen.sys_sd ** 2)
+        # the published theta is B at ITS EPOCH (last_confirm); the station's rate omega travels beside it and the consumer
+        # propagates theta + omega x age.  The rate's WANDER over the publication's age goes into sd_theta here, and into
+        # sd_omega as the floor of the rate's uncertainty, so a consumer that reads sd_theta alone is not told the B of a
+        # drifting exciter is known to the fit's 100 ns (a consumer must NOT add sd_omega x age on top: it is in sd_theta)
+        sdw = self._wander_ns(max(now_gps_ns - chosen.last_confirm, 0))
+        sd_theta = math.sqrt(sdB ** 2 + off_sd ** 2 + chosen.sys_sd ** 2 + sdw ** 2)
+        sd_omega = math.hypot(sdom if sdom is not None else 0.0, self.rate_wander * 1e9)
         flags = FLAG_REF_RELATIVE
         if chosen.label_free:
             theta = _fold(theta, self.period); flags |= FLAG_LABEL_FREE     # B mod P: a label CHECK, never a label
@@ -344,11 +395,11 @@ class SigClockMarks:
         last = [tr.last_step_t for tr in self.tracks.values() if tr.last_step_t]
         return {"sig_id": self.sigclock, "freq_hz": self.freq_hz, "observable": self.observable,
                 "epoch_gps_ns": chosen.last_confirm, "theta_ns": float(theta), "omega_ns_s": om if om is not None else 0.0,
-                "sd_theta_ns": sd_theta, "sd_omega_ns_s": sdom if sdom is not None else float("nan"), "cov": 0.0,
+                "sd_theta_ns": sd_theta, "sd_omega_ns_s": sd_omega, "cov": 0.0,
                 "n_clocks": len(usable), "flags": flags, "ref": self.ref, "period_ns": self.period,
                 "grid_phase_ns": self.grid_phase_ns, "steps": max((tr.steps for tr in self.tracks.values()), default=0),
                 "last_step_gps_ns": max(last) if last else 0, "now_gps_ns": now_gps_ns,
-                "via": via, "producer": chosen.producer, "sd_parts": {"fit": sdB, "offset": off_sd,
+                "via": via, "producer": chosen.producer, "sd_parts": {"fit": sdB, "offset": off_sd, "wander": sdw,
                                                                        **(chosen.sys_sd_parts or {})}}
 
 
@@ -641,6 +692,7 @@ def _selftest():
     #     +19 us edge step is still caught.
     def run(k_scatter, extra):
         s_ = SigClockMarks("HD-Y", 3, 1, TF, 0, "MadHat", {"airspy6"}); s_.k_scatter = k_scatter
+        if k_scatter == 0: s_.rate_wander = 0.0           # the fixed-rule control also runs without the clock model, which alone passes 3.2 us at 5 min
         for k in range(12):
             t = T0 + k * MIN5; lab = int(t / TF) * TF
             s_.observe({"producer": "MadHat", "t_gps_ns": t, "label_gps_ns": lab, "sd_ns": 50.0, **prov("airspy6"),
@@ -667,16 +719,63 @@ def _selftest():
                     (dict(site_const_version=0), "site_const_version"), (dict(site_const_version=_DROP), "site_const_version")):
         e = st.observe(hd_obs("MadHat", 16, Bs, **kw)); assert e["event"] == "refused" and why in e["why"], (kw, e)
     # --- UNLOCKED: lock bit, a rate far from zero against its sd, and a rate with no sd each SET it ...
-    for kw in (dict(lock_frac=0.0), dict(lock_frac=None), dict(lock_frac=_DROP), dict(frame_rate_ppb=50.0),
+    for kw in (dict(lock_frac=0.0), dict(lock_frac=None), dict(lock_frac=_DROP), dict(frame_rate_ppb=458.0),
                dict(frame_rate_ppb=2.0, frame_rate_sd_ppb=0.0, wm_rate_sd_ppb=0.0)):
         e = st.observe(hd_obs("MadHat", 16, Bs, **kw)); assert e["unlocked"] is True, (kw, e)
         assert st.publish(T0 + 16 * MIN5)["flags"] & FLAG_UNLOCKED
+    # ... the HONEST test: the live case, +66 ppb with a claimed sd of 12 (5.4 sd from zero), does NOT set it: the sd is floored
+    #     at RATE_SD_FLOOR_PPB (50 ppb: hypot gives 51, 1.3 sd), so a drifting exciter is the step test's business, not a lock failure
+    st_h = SigClockMarks("HD-H", 3, 1, TF, 0, "MadHat", {"airspy6"})
+    for k in range(3): st_h.observe(hd_obs("MadHat", k, Bs, frame_rate_ppb=66.09, frame_rate_sd_ppb=12.0, wm_rate_sd_ppb=1.0))
+    assert not st_h.tracks["MadHat"].unlocked, st_h.tracks["MadHat"].unlocked_why
     # ... and it CLEARS only after UNLOCK_CLEAR_N consecutive locked observations, not the next good one (Caleb)
     for j in range(UNLOCK_CLEAR_N):
         st.observe(hd_obs("MadHat", 16, Bs, frame_rate_ppb=1.0))
         want = j + 1 >= UNLOCK_CLEAR_N
         assert (not st.tracks["MadHat"].unlocked) is want, (j, st.tracks["MadHat"].unlocked_why)
         assert bool(st.publish(T0 + 16 * MIN5)["flags"] & FLAG_UNLOCKED) is (not want)
+    # --- THE DRIFTING EXCITER (the lead, 2026-12-19 00:10Z): hd:fac25053's two stock labels 20 min apart differed in B by
+    #     -22,286 ns (-18.6 ppb) against a 2 us limit, so the second was a step_candidate and the station never went whole.
+    #     Under the clock model: the second and third points confirm on the no-rate prior (1e-6 x the span), the fourth and
+    #     later on the fitted rate plus the wander (K_STEP x 5 ppb x 1200 s = 30 us); the publication carries omega near -18.6 ns/s with
+    #     sd_omega floored at the wander and sd_theta widened by the wander over the age; a 4-frame label step (a counter
+    #     reset) and a +200 us edge step still step.  CONTROL: the same drift under the old single 1e-10 prior (set on the
+    #     instance via rate_wander 0 and the table bypassed) is a candidate at the second point, as it was live
+    MIN20 = 4 * MIN5; RATE = -18.6e-9
+    def drift_obs(k, extra=0.0, **kw):
+        t = T0 + k * MIN20; alfn = int(t / TF); lab = alfn * TF
+        B_k = B_hd + RATE * (k * MIN20) + extra
+        return {"producer": "MadHat", "t_gps_ns": t, "mark_gps_ns": int(lab + Fraction(B_k) + Fraction(rnd.gauss(0, 100.0))),
+                "label_gps_ns": lab, "sd_ns": 100.0, **prov("airspy6"), "lock_frac": 1.0, "frame_rate_ppb": 66.09,
+                "frame_rate_sd_ppb": 12.0, "wm_rate_sd_ppb": 1.0, **kw}
+    sd_ = SigClockMarks("hd:drift", 3, 106_700_000, TF, 0, "MadHat", {"airspy6"})
+    assert sd_.observe(drift_obs(0))["event"] == "first"
+    e1 = sd_.observe(drift_obs(1)); assert e1["event"] == "confirm" and abs(e1["resid_ns"] + 22_320) < 1000, e1   # the live -22.3 us
+    for k in range(2, 8):      # k = 2 still rides the prior (the fit takes a slope from SLOPE_MIN_N = 3 points); from k = 3 the rate is fitted
+        e = sd_.observe(drift_obs(k)); assert e["event"] == "confirm" and (k < 3 or e["limit_ns"] < 40_000), (k, e)
+    pd_ = sd_.publish(T0 + 7 * MIN20 + 60 * 10 ** 9)
+    assert pd_ and not pd_["flags"] & (FLAG_LABEL_FREE | FLAG_STEP_PENDING | FLAG_UNLOCKED), pd_
+    assert abs(pd_["omega_ns_s"] + 18.6) < 0.5 and pd_["sd_omega_ns_s"] >= 5.0 and pd_["sd_parts"]["wander"] > 250, pd_
+    assert pd_["sd_theta_ns"] > pd_["sd_parts"]["fit"], pd_["sd_parts"]            # widened by the wander over the age
+    e = sd_.observe(drift_obs(8, extra=4 * float(TF))); assert e["event"] == "step_candidate", e
+    e = sd_.observe(drift_obs(9, extra=4 * float(TF))); assert e["event"] == "step_confirmed" and e["kind"] == "label" and e["frames"] == 4, e
+    assert sd_.observe(drift_obs(10, extra=4 * float(TF)))["event"] == "confirm"       # the new segment's third point: its rate is fitted from here
+    # (a CORNER, accepted: for the two cadences after any step the new segment has no rate and the full prior governs, so a
+    #  second step inside that window, under 1e-6 x the span, would be confirmed into the new segment rather than flagged)
+    e = sd_.observe(drift_obs(11, extra=4 * float(TF) + 200_000.0)); assert e["event"] == "step_candidate", e
+    e = sd_.observe(drift_obs(12, extra=4 * float(TF) + 200_000.0)); assert e["event"] == "step_confirmed" and e["kind"] == "edge", e
+    assert not sd_.tracks["MadHat"].unlocked, sd_.tracks["MadHat"].unlocked_why     # +66 +-12 ppb within-capture: locked under the floor
+    old_prior = RATE_PRIOR[3]; RATE_PRIOR[3] = 1e-10
+    try:
+        sc_ = SigClockMarks("hd:drift0", 3, 106_700_000, TF, 0, "MadHat", {"airspy6"}); sc_.rate_wander = 0.0
+        sc_.observe(drift_obs(0)); e0 = sc_.observe(drift_obs(1))
+        assert e0["event"] == "step_candidate" and e0["limit_ns"] < 3000, e0        # the live failure, reproduced
+    finally:
+        RATE_PRIOR[3] = old_prior
+    print(f"station clock model OK: a -18.6 ppb HD exciter at 20 min cadence confirms whole from the second point (resid {e1['resid_ns']:+.0f} ns "
+          f"under {e1['limit_ns']:.0f}), limits < 40 us once the rate is fitted, publishes omega {pd_['omega_ns_s']:+.2f} ns/s sd {pd_['sd_omega_ns_s']:.1f} and "
+          f"sd_theta {pd_['sd_theta_ns']:.0f} ns (fit {pd_['sd_parts']['fit']:.0f}); a 4-frame label step and a +200 us edge step still step; "
+          f"the old single prior reproduces the live step_candidate (limit {e0['limit_ns']:.0f} ns)")
     # --- the reference goes away: NewHat carries it via its learned offset (relearned after the label step)
     for k in range(17, 23): st.observe(hd_obs("NewHat", k, Bs)); st.observe(hd_obs("MadHat", k, Bs))
     for k in range(23, 30): st.observe(hd_obs("NewHat", k, Bs))
@@ -686,23 +785,24 @@ def _selftest():
     assert st.publish(T0 + 29 * MIN5 + int(STALE_S * 1e9) + 1) is None
     # --- a PRODUCER's provenance change is not the STATION's step (Caleb).  Control first: +3 us with the SAME provenance
     #     is a candidate (the detector still works); then +3 us with a new band-delay calibration is a provenance change:
-    #     new segment, no step, no STEP_PENDING, offsets reset, usable again after CONFIRM_N observations
+    #     new segment, no step, no STEP_PENDING, offsets reset, usable again after CONFIRM_N observations.  (+30 us since the
+    #     clock model: +3 us at 5 min is inside the HD rate wander's allowance, 7.6 us)
     def fresh():
         s_ = SigClockMarks("HD-P", 3, 1, TF, 0, "MadHat", {"airspy6"})
         for k in range(8): s_.observe(hd_obs("MadHat", k, B_hd, sd=200.0))
         return s_
     sc = fresh()
-    e = sc.observe(hd_obs("MadHat", 8, B_hd + 3000, sd=200.0)); assert e["event"] == "step_candidate", e
+    e = sc.observe(hd_obs("MadHat", 8, B_hd + 30_000, sd=200.0)); assert e["event"] == "step_candidate", e
     sp = fresh()
     newcal = dict(band_delay_source="comb_at_X", band_delay_cal_id="cal-207-1", systematic_sd_ns={"band_delay": 30.0,
                                                                                                    "pre_injection": 5.0})
-    e = sp.observe(hd_obs("MadHat", 8, B_hd + 3000, sd=200.0, **newcal))
+    e = sp.observe(hd_obs("MadHat", 8, B_hd + 30_000, sd=200.0, **newcal))
     assert e["event"] == "provenance_change" and set(e["changed"]) == {"band_delay_source", "band_delay_cal_id"}, e
     trp = sp.tracks["MadHat"]
     assert trp.steps == 0 and trp.prov_changes == 1 and not trp.pending and sp.publish(T0 + 8 * MIN5) is None
-    e = sp.observe(hd_obs("MadHat", 9, B_hd + 3000, sd=200.0, **newcal)); assert e["event"] == "confirm", e
+    e = sp.observe(hd_obs("MadHat", 9, B_hd + 30_000, sd=200.0, **newcal)); assert e["event"] == "confirm", e
     pp = sp.publish(T0 + 9 * MIN5)
-    assert pp and pp["steps"] == 0 and not pp["flags"] & FLAG_STEP_PENDING and abs(pp["theta_ns"] - B_hd - 3000) < 600, pp
+    assert pp and pp["steps"] == 0 and not pp["flags"] & FLAG_STEP_PENDING and abs(pp["theta_ns"] - B_hd - 30_000) < 600, pp
     assert pp["sd_parts"]["band_delay"] == 30.0
     # a DECODER change (core_version) is a provenance change too: every station's mark may move by one constant
     sv = fresh()

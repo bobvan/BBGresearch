@@ -47,8 +47,20 @@ def _usable(corr, o, policy, log):
     if corr["step_pending"]:
         log.append({"sigclock": sc, "refused": "STEP_PENDING"}); return False
     if corr["unlocked"]:
-        log.append({"sigclock": sc, "refused": "UNLOCKED"}); return False
+        # UNLOCKED (2026-12-19, Survey + the lead): the station's frame clock is off GPS, but an off-frequency exciter does
+        # not move whole frames, so its LABEL still fixes the integer; its MARK is refused for fine time (it is kept out of
+        # the mark-only checkers and the owners below).  The flag stays on the wire as information
+        log.append({"sigclock": sc, "refused": "UNLOCKED: mark not used for fine time (label integer only)"})
+        return o.get("label_gps_ns") is not None
     return True
+
+
+def _theta_now(c):
+    """A correction's theta propagated to its publication time by its own rate: theta + omega x age (Survey, 2026-12-19).
+    The desk publishes theta at its EPOCH and the station's omega beside it; a drifting HD exciter (-18.6 ppb measured)
+    moves 22 us in a 20 min age, past the check's 20 us cap.  The age is the correction's own (bbgnd's clock at publish),
+    never this host's PHC, whose error is the thing being solved.  The wander over the age is already in sd_theta."""
+    return c["theta_ns"] + c["omega_ns_s"] * c["age_s"]
 
 
 def _identify(o, corrs, log):
@@ -92,10 +104,11 @@ def decide(corrs, obs, owners, policy=None):
                                                                     "anchor the second; station used mark-only"})
             continue
         cL = C[L["sigclock"]]
-        E0 = S.label_error_ns(L["mark_ns"], L["label_gps_ns"], cL["theta_ns"])
+        E0 = S.label_error_ns(L["mark_ns"], L["label_gps_ns"], _theta_now(cL))
         sd0 = sd_of[L["sigclock"]]
-        marks = [(o["sigclock"], o["mark_ns"], C[o["sigclock"]]["theta_ns"], C[o["sigclock"]]["period_ns"],
-                  C[o["sigclock"]]["grid_phase_ns"], sd_of[o["sigclock"]]) for o in use if o["sigclock"] != L["sigclock"]]
+        marks = [(o["sigclock"], o["mark_ns"], _theta_now(C[o["sigclock"]]), C[o["sigclock"]]["period_ns"],
+                  C[o["sigclock"]]["grid_phase_ns"], sd_of[o["sigclock"]])
+                 for o in use if o["sigclock"] != L["sigclock"] and not C[o["sigclock"]]["unlocked"]]
         chk = S.check_before_index(E0, sd0, marks, pol["tol_ns"], label_period_ns=cL["period_ns"])
         cand = {"label": L["sigclock"], "E0_ns": E0, "sd0_ns": sd0, "check": chk}
         if chk["ok"]:
@@ -156,8 +169,11 @@ def _selftest():
     owners = {"HD-A": "owner1", "HD-B": "owner2", "RF12": "owner3"}
 
     FREQ = {"HD-A": 100_100_000, "HD-B": 99_500_000, "RF12": 207_000_000, "HD-A2": 100_100_000}
-    def corr(sc, period, phase, sd_theta, age_s=60.0, flags=2):
-        f = R.sigcorr2_encode(sc, FREQ[sc], 3 if period == TF else 4, NOW - int(age_s * 1e9), B[sc], 0.0, sd_theta, 0.0, 0.0, 2,
+    def corr(sc, period, phase, sd_theta, age_s=60.0, flags=2, omega=0.0, theta=None):
+        # theta defaults to B at the capture: with a rate, the published (epoch) value is B - omega x age so that
+        # theta + omega x age is B again (the desk's convention)
+        th = B[sc] - omega * age_s if theta is None else theta
+        f = R.sigcorr2_encode(sc, FREQ[sc], 3 if period == TF else 4, NOW - int(age_s * 1e9), th, omega, sd_theta, 0.0, 0.0, 2,
                               flags, "FoB0", period, float(phase), 0, 0, NOW)
         return R.sigcorr2_decode(R.parse_frames(f)[0][0])
 
@@ -202,6 +218,20 @@ def _selftest():
                     (dict(RF12=corr("RF12", P12, G12, 10.0, flags=2 | 8)), "UNLOCKED")):
         d = decide(corrs(**kw), scene(), owners)
         assert not d["ok"] and any(why in r["refused"] for r in d["refusals"]), (why, d)
+    # 4a. THE DRIFTING EXCITER (2026-12-19): HD-A's exciter runs -18.6 ppb, its correction is 800 s old (under max_age 900) and UNLOCKED.  With
+    #     theta propagated by omega x age the label anchors and the step is RF12-precise; the UNLOCKED refusal names the mark
+    #     only.  CONTROL: the same correction with omega 0 (theta stale by 14.9 us) fails the check (working limit min(20 us cap, 4 sd)).  And an UNLOCKED
+    #     mark-only station (HD-B) is left out of the checkers and the decision still steps
+    kw_d = dict(RF12=corr("RF12", P12, G12, 10.0), **{"HD-A": corr("HD-A", TF, 0, 300.0, age_s=800.0, flags=2 | 8, omega=-18.6)})
+    d = decide(corrs(**kw_d), scene(), owners)
+    assert d["ok"] and d["label"] == "HD-A" and abs(float(d["step_ns"] - E)) < 60, d
+    assert any(r["sigclock"] == "HD-A" and "label integer only" in r["refused"] for r in d["refusals"]), d["refusals"]
+    kw_s = dict(kw_d); kw_s["HD-A"] = corr("HD-A", TF, 0, 300.0, age_s=800.0, flags=2 | 8, omega=0.0, theta=B["HD-A"] + 18.6 * 800.0)
+    d = decide(corrs(**kw_s), scene(), owners)
+    assert not d["ok"] and d["why"] == "no label passes its check", d
+    d = decide(corrs(**{"HD-B": corr("HD-B", TF, 0, 100.0, flags=2 | 8)}), scene(), owners)
+    assert d["ok"] and abs(float(d["step_ns"] - E)) < 60 and not any(e["sigclock"] == "HD-B" for c in d["candidates"] for e in c.get("evidence", [])), d
+    assert any(r["sigclock"] == "HD-B" and "label integer only" in r["refused"] for r in d["refusals"]), d["refusals"]
     # 4b. a LABEL-FREE RF12 correction (flags 2 | 16, theta folded mod P) may serve as the mark-only checker (same step as
     #     case 1) but never as the anchor: with RF12 the only labelled station, the decision refuses and names the gate
     kw_lf = dict(RF12=corr("RF12", P12, G12, 10.0, flags=2 | 16))
@@ -256,8 +286,9 @@ def _selftest():
     print("selftest OK -- tonight's chain (one HD label, RF12 marks) steps to the hidden error within "
           f"{abs(float(decide(corrs(), scene(), owners)['step_ns'] - E)):.0f} ns on RF12's precision with the gate test "
           "passing (an 800 ns HD mark keeps it shut: blind to N = 1,297); exact with the PHC near zero or 3 years off; a one-frame label error is refused; a 1,297-frame error under a weak RF12 is accepted but keeps the gate "
-          "shut; STEP_PENDING, stale, UNLOCKED, a failed watermark verdict and a single owner are each refused with the "
-          "reason logged; two right labels agree on one step, and a wrong one is attributed by that station's own mark; an unpublished "
+          "shut; STEP_PENDING, stale, an UNLOCKED checker, a failed watermark verdict and a single owner are each refused with the "
+          "reason logged; an UNLOCKED label station anchors the integer with its theta propagated by omega x age (a stale theta fails the check); "
+          "two right labels agree on one step, and a wrong one is attributed by that station's own mark; an unpublished "
           "+19 us edge step is refused; no label, no step; a folded mark known only by frequency is matched to the one "
           "SigClock published there and refused when a co-channel second one makes it ambiguous")
 
