@@ -381,7 +381,12 @@ not on the roof.
   attach at each antenna connector and do not conflict with the taps: the board's ground is the SMA shells' ground. One
   consequence to expect, not a fault: a whip is not 50 Ω, and the comb's level at the receiver depends on what the line
   presents (−5 to +2 dB was seen on 12-05 when an amplifier replaced a load), so **read each line's comb level again
-  with its real antenna on.**
+  with its real antenna on.** **MEASURED again 2026-12-19 on TimeHat at FoB0 (the lead; Bob's whip change):** shortening the
+  tee's whip from about 48 to 34 cm lowered the comb at 207 MHz by **3.6 dB** with the floor flat, and restoring it
+  restored the level. The whip IS the comb's load at the tee, so **any antenna change is an injector change: re-read the
+  comb level per tune after it, and treat the pre-change level as history.** For the injector board this is the case for
+  isolating the injection point from the antenna port (a pad or a buffer between them), so the comb level stops
+  depending on what antenna the site hangs on the line.
 - **Coarse time on J2 and J3** at a quiet tune from 30 to 75 MHz: the PPS passes these taps there (J2 +5 to +7 dB over a
   comb edge from 30 to 75 MHz; J3 +4.3 to +5.6 dB from 30 to 60 MHz and about +3 dB at 75 MHz with the EXTINT wire on).
   Prefer a tune at or below 60 MHz on J3.
