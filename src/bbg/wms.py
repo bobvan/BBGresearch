@@ -39,7 +39,12 @@ VERSION = "2026-12-18-x-fine-time"
 # change, so a bump means "the marks' time may have stepped" and nothing else (the lead + Survey + Caleb, 2026-12-18).
 F_COMB = 32000.0; LINE_HZ = 64000.0; CELL = 1 / LINE_HZ          # 15.625 us
 RIVALS = (32000.0, 64000.0, 16000.0, 12800.0, 20000.0, 25000.0, 40000.0, 50000.0)
-PROOF_MIN_DB = 8.0            # 64k on-minus-mid must clear this AND beat every rival that is not its submultiple
+PROOF_MIN_DB = 8.0            # 64k on-minus-mid must clear this AND beat every CONTAINING rival by 3 dB (a grid whose lines land on
+                              # every 64k point: 12.8k, 16k, or a multiple of 64k).  ⚠ 2026-12-19: the rule was "beat EVERY rival", and it
+                              # refused six TimeHat captures whose comb read 30 dB because an INDEPENDENT 40 kHz raster (a real emitter
+                              # at FoB0, 27 dB) was in the band: 64 is not a multiple of 40, so that grid cannot make the 64k column and
+                              # cannot masquerade as the comb.  Non-containing rivals are RECORDED (independent_rasters), never refused.
+                              # `2026-12-19-a-40khz-raster-at-fob0-and-the-proofs-rival-rule.md`
 PROOF_MIN_DB_X = 4.0          # at an EXCURSION tune the comb is weaker by design (12 dB down at 207 MHz on the Mini, calretune6) so the
                               # floor is lower; the structured spread (64k over every rival by 3 dB) is still required and is the tell
 SETTLE_S = 0.25               # discarded at the start of every segment before any statistic
@@ -146,9 +151,11 @@ def comb_proof(src, a, b, fs, slice_s=None, max_s=PROOF_MAX_S, min_db=PROOF_MIN_
         for g in vals: vals[g].append(RS.comb_grid_db(x[:L], fs_r, g))
     out = {g: float(np.median(v)) for g, v in vals.items()}
     d64 = out.get(64000, -99.0)
-    rivals = {g: v for g, v in out.items() if g not in (64000, 32000)}
-    ok = d64 >= min_db and all(d64 > v + 3.0 for v in rivals.values())
-    return {"present": bool(ok), "db": out, "min_db": min_db, "slices": ns, "slice_s": slice_s, "read_s": (b - a) / fs}
+    judged = {g: v for g, v in out.items() if g not in (64000, 32000) and (64000 % g == 0 or g % 64000 == 0)}   # grids that CONTAIN the 64k grid
+    indep = [{"grid_hz": g, "db": round(v, 2)} for g, v in out.items() if g not in (64000, 32000) and g not in judged and v >= min_db]
+    ok = d64 >= min_db and all(d64 > v + 3.0 for v in judged.values())
+    return {"present": bool(ok), "db": out, "min_db": min_db, "slices": ns, "slice_s": slice_s, "read_s": (b - a) / fs,
+            "judged_rivals": sorted(judged), "independent_rasters": indep}
 
 
 RATE_MAX_N = 1 << 21          # samples the rate fit transforms (2.1 M: 4.8 Hz bins at 10 MS/s; a complex64 FFT of n costs about 40 n bytes
@@ -501,7 +508,7 @@ def solve(mm, side, device=None):
             ft = fit_D(ser) if ser is not None else None; why_x = []
             if not xr["comb_at_x"]["present"]: why_x.append(f"family coherence {best['coh']:.2f} < {COH_MIN}")
             if not xr["proof"]["present"]:
-                pdb = xr["proof"]["db"]; rival = max(v for k, v in pdb.items() if k not in (64000, 32000, 16000))
+                pdb = xr["proof"]["db"]; rival = max([v for k, v in pdb.items() if k in xr["proof"]["judged_rivals"]] or [-99.0])
                 why_x.append(f"comb not proven at {g['fc_hz'] / 1e6:.3f} MHz: 64k {pdb.get(64000, -99):.1f} dB (floor {PROOF_MIN_DB_X:.1f}), best rival {rival:.1f} dB (needs +3)")
             if xr["family_pick"]["ambiguous"]:
                 why_x.append(f"family ambiguous: {len(xr['family_pick']['candidates'])} usable families spread {xr['family_pick']['D_spread_ns']:.0f} ns in D > {X_FIT_RMS_MAX_NS:.0f}")
@@ -747,7 +754,7 @@ def fine_time_source(rec, n):
 
 # ------------------------------------------------------------------------------------------------------- selftest
 def _sim(fs=6e6, plan=((30.048e6, 1.2), (207.0e6, 0.8), (30.048e6, 1.2)), eps=-3.5e-6, ramp=8e-9, tick_ns=3.2, d=0.9e-6,
-         pps_at_s=1.0, drop_at=None, seed=3, phc0_ns=1_234_567_891_000_000_000, x_comb_amp=0.25, x_wobble_ns=0.0, x_drifter_ns=0.0, x_drifter_amp=0.25, start_transient=None):
+         pps_at_s=1.0, drop_at=None, seed=3, phc0_ns=1_234_567_891_000_000_000, x_comb_amp=0.25, x_wobble_ns=0.0, x_drifter_ns=0.0, x_drifter_amp=0.25, start_transient=None, q_raster=None):
     """A physically simulated stream: comb edges on the tick grid, a PPS square's edges at every whole and half PHC
     second (the comb edge at the whole second coincides with the PPS edge: one clock), band-limited, the receiver's rate
     (1+eps) wandering by `ramp`/s, a band delay at 207 MHz of -3.9 ns, Gaussian noise, and a transfer log with latency.
@@ -802,6 +809,11 @@ def _sim(fs=6e6, plan=((30.048e6, 1.2), (207.0e6, 0.8), (30.048e6, 1.2)), eps=-3
             for c0 in range(0, n, CH):
                 tt = np.arange(s + c0, s + min(c0 + CH, n)) / fs
                 for m in range(-6, 7): y[c0:c0 + tt.size] += 2500.0 * ph0 * np.exp(2j * np.pi * (-28627.0 + 64000.0 * m) * tt)
+        if fc < 1e8 and q_raster:
+            # an INDEPENDENT CW raster in the anchor band (spacing, offset, amplitude): the 40 kHz raster of FoB0, 2026-12-18.  Built on the
+            # FFT grid (lines to 1 Hz), one transform pair instead of hundreds of complex exponentials over the segment
+            S, c, A = q_raster; fl = np.arange(-int(0.45 * fs // S) * S + c, 0.45 * fs, S); ph0 = np.exp(2j * np.pi * rng.random())
+            Y = np.fft.fft(y); Y[np.round(fl * n / fs).astype(np.int64) % n] += A * n * ph0; y = np.fft.ifft(Y)
         parts.append(y); segs.append({"i": i, "role": "Q" if fc < 1e8 else "X", "fc_hz": fc, "start": s, "end": s + n, "lna": 11, "mixer": 8, "vga": 5}); s += n
     x = np.concatenate(parts)
     if drop_at is not None:
@@ -1019,13 +1031,37 @@ def _selftest(quick=False):
         xi6, side6, _ = _sim(fs=10e6, plan=((30.048e6, 1.0),)); x6 = (xi6[0::2].astype(np.float32) + 1j * xi6[1::2].astype(np.float32)).astype(np.complex64)
         pr = comb_proof(lambda i, j: x6[i:j], 2_000_000, x6.size, 10e6)
         assert pr["present"] and 64000 in pr["db"] and 32000 in pr["db"], pr      # the simulated comb proved at the R2's rate
+        # 5. THE RIVAL RULE (2026-12-19, the 40 kHz raster of FoB0): +3 dB is judged against CONTAINING grids only (12.8k, 16k, multiples
+        #    of 64k); a non-containing raster is RECORDED, never refused.  Fires once (a 16k raster within 3 dB of the comb: refused on the
+        #    rule with the floor passed) and passes a compliant case (the same raster 1.8 dB lower); a 40k raster 0.7 dB under the
+        #    comb passes and is in the record.  ⚠ The simulated comb is flat across the band, so "score 1 dB under" means per-line
+        #    parity, which also breaks the PPS slot fold (a 25 us pulse train of the comb's power); the real raster's lines were
+        #    16 dB under the comb's strongest and only its MEDIAN line within 3 dB, so the solve-level case uses a weaker raster.
+        def _qp(S, A):
+            xi_, side_, _ = _sim(plan=((30.048e6, 1.0),), q_raster=(S, 5000.0, A)); x_ = (xi_[0::2].astype(np.float32) + 1j * xi_[1::2].astype(np.float32)).astype(np.complex64)
+            return comb_proof(lambda i, j: x_[i:j], 1_500_000, x_.size, 6e6)
+        p40 = _qp(40000.0, 22.0); d64_ = p40["db"][64000]
+        assert p40["present"] and d64_ >= PROOF_MIN_DB and d64_ - 3.0 < p40["db"][40000] < d64_, p40["db"]      # "beat every rival" refused this
+        assert [r_["grid_hz"] for r_ in p40["independent_rasters"]] == [40000] and p40["judged_rivals"] == [12800, 16000], p40
+        p16 = _qp(16000.0, 26.0)
+        assert not p16["present"] and p16["db"][64000] >= PROOF_MIN_DB and p16["db"][16000] >= p16["db"][64000] - 3.0, p16["db"]   # FIRES on the rule
+        p16c = _qp(16000.0, 20.0)
+        assert p16c["present"] and p16c["db"][16000] < p16c["db"][64000] - 3.0 and p16c["independent_rasters"] == [], p16c["db"]     # the compliant case PASSES
+        xi9, side9, _ = _sim(q_raster=(40000.0, 5000.0, 10.0)); p9 = os.path.join(td, "raster40.cs16"); xi9.tofile(p9)   # 12: PPS margin 3.8; 18: 2.7, refused
+        r9 = solve(np.memmap(p9, dtype=np.int16, mode="r"), side9)
+        assert r9["verdict"] == "PASS" and all(any(ir["grid_hz"] == 40000 for ir in q_["proof"]["independent_rasters"]) for q_ in r9["q"]), (r9["why"], [q_["proof"] for q_ in r9["q"]])
+        xi10, side10, _ = _sim(q_raster=(16000.0, 5000.0, 26.0)); p10 = os.path.join(td, "raster16.cs16"); xi10.tofile(p10)
+        r10 = solve(np.memmap(p10, dtype=np.int16, mode="r"), side10)
+        assert r10["verdict"] == "FAIL" and any(w.startswith("Q0: comb not proved") for w in r10["why"]), r10["why"]
+        raster_note = (f"rival rule: comb {p40['db'][64000]:.1f} dB with a 40k raster at {p40['db'][40000]:.1f} PASSES and records it; "
+                       f"a 16k raster at {p16['db'][16000]:.1f} against {p16['db'][64000]:.1f} REFUSES, at {p16c['db'][16000]:.1f} passes")
         side5 = dict(side, transport={"verdict": "FAIL", "why": ["libairspy dropped 65536"], "test1_counts": {"pass": False}, "test2_count_vs_phc": {"pass": True}})
         assert solve(mm, side5)["verdict"] == "FAIL"
     print(f"wms selftest OK -- clean stream PASS, t_of within {max(abs(e) for e in errs):.1f} ns of truth at three samples, comb proved "
           f"64k over rivals on every Q; comb-at-X picks the coherent family (the strongest power, an unrelated line set, has coherence "
           f"{pw['coh']:.2f}) and reads the injected band delay (-3.9 ns) as {d_sim:+.1f} ns (tol {tol:.1f}); a 1,000-sample loss FAILS test 3 "
           f"({g3['gap_samples']:+.0f} samples, not a quantum, remainder printed); 8192-sample retune losses at retune 1, at retune 2 and 2 x at retune 1 are LOCATED by comb-at-X and corrected (PASS, t_of within 10 ns) peak RSS {mem_mb:.0f} MB on a 10 MS/s Q 5 s / X 13 s / Q 5 s capture (MadHat's plan) solved in a child (bound {MEM_MAX_MB}, VmHWM); with the logged test-2 steps resolved against them (a step inside the Q bracket is explained, its floor-shift residual recorded and flagged at half a quantum; a step at a retune outside the Q bracket is FATAL; a step with NO loss and test 3 passing inside the bracket is the floor moving, explained); with no comb at X the loss is refused as not locatable (two Q, and three Q: test 4 checks the total and cannot assign); a 6-sample slip FAILS test 4 ({t4['closure_ns']:+.0f} ns; clean closure {c4:+.1f} ns); "
-          "a transport FAIL is a FAIL")
+          "a transport FAIL is a FAIL; " + raster_note)
 
 
 def main():
