@@ -55,10 +55,15 @@ nearest approach to a 64k line is 0.9 kHz, so it does not enter the anchor fit, 
 about 40,000.96 Hz, 24 ppm high [D]: a crystal- or PLL-derived source, not a free-running switcher (which would not hold
 harmonic 752 to 20 Hz for 2 s).
 
+**Entry path at TimeHat, MEASURED 01:40Z:** Bob moved TimeHat's Mini from the indoor whip to the roof VHF dipole at 01:37Z;
+on the first dipole capture the 40k score fell from 23.6 to **2.5 dB** (margin 27.5) with the comb unchanged at 30.1 dB and
+the PPS slot up to 24.9. The raster came in through the whip standing beside the kit, not through the injector and not inside
+the receiver; MadHat's antenna feed is the suspect there by the same logic, and its 40k score is the monitor.
+
 Not identified. Two sources, one near each receiver, fit better than one room emitter: the time courses are independent
 and the widths differ by three to four times, where one emitter would show one width at both receivers. The kit the two
 hosts share is the Pi 5 and its supply, an Airspy on USB, and the USB cabling; TimeHat's 20:41Z step came with the antenna
-being moved, so at least there it enters through the antenna rather than the injector. What identifies it is a power
+being moved, and the dipole capture above shows it enters through the whip. What identifies it is a power
 cycle of suspects against the 5-minute TimeHat record (the 40k score is in every record's Q proof), which is Bob's call; a
 30 dB raster on a whip at 27 to 33 MHz would also show on a spectrum analyser in seconds.
 
