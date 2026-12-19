@@ -615,9 +615,9 @@ Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the 
   (the charter's point restated). **"Desk" is RETIRED** for the whole; the entry below keeps the mechanism and names the stages.
 - **Marks desk · cold-start decision** (Bob's question, the lead's wording, 2026-12-18; Survey coined "Desk"; ⚠ RETIRED as a
   name 2026-12-19 by Bob in favour of **paper clock** for what bbgnd maintains, the entry above; the intake stage it described is
-  **mark intake** (the lead's proposal, Survey to confirm), and the code name `bbgnd_marks.Desk` stays until renamed). Two
+  **mark intake** (confirmed by Survey, 2026-12-19), and the code name `bbgnd_marks.Desk` stays until renamed). Two
   decision points were both being called "the desk" in the lead's reports; only one is named that in code.
-  - **Marks desk** → **mark intake** (bbgnd side; `bbgnd_marks.Desk`, Survey, 2026-12-18): the paper clock's input stage for MARK observations from producers.
+  - **Marks desk** → **mark intake** (bbgnd side; `bbgnd_marks.Desk`, Survey, 2026-12-18): the paper clock's input stage for MARK observations and their LABELS from producers (B = mark − label is what it estimates).
     It takes each producer's labelled or label-free marks off the caster, dedups and orders them, keeps one track per CONFIGURED
     SigClock with segments that restart on any change of a provenance key (receiver serial, chain, band-delay and retune
     calibration ids, the arm's core version, site-constant version), confirms a station bias B, raises and confirms step
