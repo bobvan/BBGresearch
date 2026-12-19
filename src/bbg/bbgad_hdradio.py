@@ -53,7 +53,9 @@ for p in (HERE, os.path.join(ROOT, "tools"), os.path.join(ROOT, "tools", "hdfold
 # bookkeeping.  The string feeds core_version on the wire, and the desk restarts every track on a change (provenance_change
 # plus a two-observation warm-up), so a bookkeeping bump costs ten minutes of every producer's marks for nothing.  wms.VERSION
 # follows the same rule.  (share1/share2 tonight were bookkeeping bumps made before the rule; left as they are.)
-VERSION = "2026-12-18-notch1"        # the comb notch before the stock decode (Bob, 12-18 eve): the set of labelled stations changes, bump
+VERSION = "2026-12-19-tai1"          # the LABEL is now on the PHC's TAI scale (seconds since 1970), not GPS seconds since 1980: every label moves, bump
+# (2026-12-18-notch1: the comb notch before the stock decode (Bob, 12-18 eve): the set of labelled stations changes)
+GPS_EPOCH_TAI_NS = (315_964_800 + 19) * 10 ** 9   # 1980-01-06T00:00:00 UTC is unix 315,964,800 s, and TAI - UTC was 19 s then: GPS time t is TAI 315,964,819 + t
 ARM_NAME = "hdradio"
 NRSC5 = os.environ.get("NRSC5", "/home/bob/src/nrsc5/build/src/nrsc5")
 NRSC5_PATCH_SHA = os.environ.get("NRSC5_PATCH_SHA", "6d00ed3b")   # sha256 of the HDT-logging patch (git diff), first 8 hex
@@ -361,8 +363,13 @@ def mark_sd_ns(dec):
 
 
 def label_gps_ns(alfn):
-    """ALFN -> exact GPS-scale label in ns: ALFN * 65536/44100 s."""
-    return Fr(alfn) * TF * 10 ** 9
+    """ALFN -> the exact label in ns on the PHC's own scale: TAI seconds since 1970 (PHC - REALTIME = +37 s on a LOCKED producer),
+    i.e. the GPS epoch in that numbering plus ALFN * 65536/44100 s.  The wire key keeps its name (label_gps_ns).
+    Until 2026-12-19 the label was GPS seconds since 1980 alone, so an HD B carried the epoch constant, 3.16e17 ns: fine for
+    the desk's arithmetic (B absorbs any constant) but NOT for the wire, whose theta is a double that resolves 64 ns there, and
+    rtcm1313 rightly refused the first whole HD publication (the lead, 00:09Z).  On the TAI scale an HD B is the station's
+    emission lateness in seconds, like RF12's 15.6 s, and the same scale as the ATSC 3.0 label (A/331 TAI seconds since 1970)."""
+    return GPS_EPOCH_TAI_NS + Fr(alfn) * TF * 10 ** 9
 
 
 def stock_decode(y, workdir, tag, level_db=None):
@@ -496,7 +503,7 @@ def observation(cap, seg, rec, st_hz, dec, producer, side, notch=None):
              "n_pids_ok": dec.get("n_pids_ok"), "n_pids": dec.get("n_pids"), "core_version": CORE_VERSION,
              "comb_notch": notch,                                          # what the decoder saw: the comb measured, the notch applied or not
              "sd_floor_ns": (FOLD_SD_FLOOR_NS if dec["path"].startswith("fold") else None),   # the fold alignment floor, when it is in sd_ns
-             "label_scale": "ALFN * 65536/44100 s from the GPS epoch 1980-01-06 (no 1970 epoch, no leap seconds); the mark is PHC time, so B carries the epoch constant",
+             "label_scale": "TAI seconds since 1970 (the PHC's own numbering): GPS epoch 315,964,819 s + ALFN * 65536/44100 s; since 2026-12-19-tai1 (was GPS seconds since 1980, so B carried 3.16e17 ns)",
              "versions": {"arm": VERSION, "wms": _wms.VERSION, "nrsc5_patch": NRSC5_PATCH_SHA}}
     return o, local
 
@@ -846,6 +853,20 @@ def _selftest(raw, fs, fc, seconds=8.0):
     assert fold_candidates(_sts, {102.7e6, 106.7e6}, 360.0, 360.0) == [] and fold_candidates(_sts, set(), 1000.0, 360.0) == []
     assert fold_candidates(_sts, {st for st, _ in _sts}, 0.0, 360.0) == []
     ran.append("two-pass planner")
+    # the label scale (2026-12-19): TAI since 1970, so a label for a 2026 frame sits near 1.8e18 ns and a B against a TAI-numbered
+    # PHC is the station's lateness in seconds, which the wire carries (rtcm1313 refuses a theta a double cannot carry to 1 ns)
+    import rtcm1313 as _R
+    _alfn = 996_962_571                                    # fac25053's ALFN decoded 2026-12-18 23:34Z
+    _lab = label_gps_ns(_alfn); _tai_2026 = Fr((2026 - 1970) * 365.25 * 86400 * 10 ** 9)
+    assert abs(_lab - _tai_2026) < Fr(400 * 86400 * 10 ** 9), float(_lab)                 # within a year of 2026 on the TAI scale
+    _B_old = float(GPS_EPOCH_TAI_NS + 15 * 10 ** 9)                                       # what the old convention put on the wire
+    try:
+        _R.sigcorr2_encode("hd:x", 106_700_000, 3, 1, _B_old, 0.0, 100.0, 0.0, 0.0, 1, 2, "FoB0", float(TF * 10 ** 9), 0.0, 0, 0, 2); _refused = False
+    except ValueError: _refused = True
+    assert _refused, "the old-convention B must be refused by the wire (that is the live failure)"
+    _R.sigcorr2_encode("hd:x", 106_700_000, 3, 1, 15e9, 0.0, 100.0, 0.0, 0.0, 1, 2, "FoB0", float(TF * 10 ** 9), 0.0, 0, 0, 2)
+    assert (GPS_EPOCH_TAI_NS - 315_964_800 * 10 ** 9) == 19 * 10 ** 9
+    ran.append("label scale")
     if not raw or not os.path.exists(raw):
         print("SKIPPED: end-to-end (needs --raw, an sc16 FM-band capture, with --fs and --fc)", flush=True)
         print(f"bbgad_hdradio selftest OK -- ran: {', '.join(ran)}; SKIPPED: end-to-end (needs --raw)", flush=True); return

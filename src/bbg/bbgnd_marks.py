@@ -500,10 +500,20 @@ class Desk:
                 pub = sc.publish(now_gps_ns)
                 if pub is None:
                     out.append((name, None, "no usable producer")); continue
-                fr = R.sigcorr2_encode(pub["sig_id"], pub["freq_hz"], pub["observable"], pub["epoch_gps_ns"],
-                                       pub["theta_ns"], pub["omega_ns_s"], pub["sd_theta_ns"], pub["sd_omega_ns_s"],
-                                       pub["cov"], pub["n_clocks"], pub["flags"], pub["ref"], pub["period_ns"],
-                                       pub["grid_phase_ns"], pub["steps"], pub["last_step_gps_ns"], pub["now_gps_ns"])
+                try:
+                    fr = R.sigcorr2_encode(pub["sig_id"], pub["freq_hz"], pub["observable"], pub["epoch_gps_ns"],
+                                           pub["theta_ns"], pub["omega_ns_s"], pub["sd_theta_ns"], pub["sd_omega_ns_s"],
+                                           pub["cov"], pub["n_clocks"], pub["flags"], pub["ref"], pub["period_ns"],
+                                           pub["grid_phase_ns"], pub["steps"], pub["last_step_gps_ns"], pub["now_gps_ns"])
+                except ValueError as e:
+                    # ONE SigClock the wire cannot carry must not block the others (the lead, 2026-12-19 00:09Z: the first
+                    # WHOLE HD publication, B 3.16e17 ns on the old 1980-epoch label, raised in the publisher thread on every
+                    # tick, so no frame went out, RF12's included, and TimeHat's cached corrections aged toward stale).
+                    # Logged as an event, published as a refusal, the rest of the frames go out
+                    ev = {"sigclock": name, "event": "publish_refused", "why": str(e), "theta_ns": pub["theta_ns"],
+                          "producer": pub["producer"], "rx_unix": round(time.time(), 3)}
+                    self.last_event[name] = ev; self._log(ev)
+                    out.append((name, None, f"wire refused: {e}")); continue
                 self.last_pub[name] = pub
                 out.append((name, fr, pub))
         return out
@@ -850,6 +860,20 @@ def _selftest():
     assert dk.ingest(o0) is None and dk.counts["duplicate"] == 1, "a replay under the wire name must still dedupe"
     print("desk names label-free HD by frequency OK: HD-100100 -> hd:facA (both names on the event), none at 101.7 refused, two at 100.9 refused, replay deduped", flush=True)
     print("label-free HD marks: accepted on observable 3 as a phase-only track, FLAG_LABEL_FREE published, promoted by one label and not demoted", flush=True)
+    # --- ONE SigClock the WIRE cannot carry must not block the others (the lead, 2026-12-19 00:09Z: the first WHOLE HD
+    #     publication, B 3.16e17 ns on the 1980-epoch label, raised in bbgnd's publisher thread on every tick and no frame went
+    #     out, RF12's included).  facA gets a B the wire refuses (a double cannot carry 3.16e17 ns to 1 ns), facB a normal one:
+    #     facB's frame goes out, facA is a refusal naming the reason, with a publish_refused event
+    dw = Desk({k: cfgd[k] for k in ("hd:facA", "hd:facB")})
+    B_BIG = 315_964_819e9 + 15e9
+    for k in range(3):
+        assert dw.ingest(dict(hd_obs("MadHat", 50 + k, B_BIG), sigclock="hd:facA", observable=3, freq_hz=100_100_000))["event"] in ("first", "confirm")
+        assert dw.ingest(dict(hd_obs("MadHat", 50 + k, 15e9), sigclock="hd:facB", observable=3, freq_hz=100_900_000))["event"] in ("first", "confirm")
+    frames = dict((n, (fr, why)) for n, fr, why in dw.publish_frames(T0 + 52 * MIN5 + 10 ** 9))
+    assert frames["hd:facB"][0] is not None and isinstance(frames["hd:facB"][1], dict), frames["hd:facB"]
+    assert frames["hd:facA"][0] is None and "wire refused" in frames["hd:facA"][1] and "cannot be carried" in frames["hd:facA"][1], frames["hd:facA"]
+    assert dw.last_event["hd:facA"]["event"] == "publish_refused" and "hd:facA" not in dw.last_pub and "hd:facB" in dw.last_pub
+    print("publisher skip OK: a SigClock whose theta the wire refuses (3.16e17 ns) is a logged refusal and the other SigClock's frame still goes out", flush=True)
     # --- RATE PRIOR on a one-point segment: a 3.6e-11 ramp observed every 45 min (MadHat's a3:rf12 on 12-18) CONFIRMS and fits
     #     its rate; a 38 ms emission step at the same cadence is still a step; a +300 ns jump once the rate is fitted is a candidate
     rp = SigClockMarks("rp:rf12", 4, 207_000_000, P12, float(G12), "MadHat", {"x310"}); RATE = 3.6e-11; B0 = 67_425_037.0
