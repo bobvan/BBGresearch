@@ -599,9 +599,25 @@ Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the 
   - **In running text:** "sig clock", "local sig correction", "network sig correction".
   - **"Tracking" is deliberately NOT used for this:** to a GNSS reader it means a receiver's signal-tracking loops.
   - `docs/design/bbgnd-transmitter-filter.md`, `docs/design/inter-clock-exchange-over-ntrip.md`.
-- **Marks desk · cold-start decision** (Bob's question, the lead's wording, 2026-12-18; Survey coined "Desk", Bob to veto). Two
+- **Paper clock** (Bob, 2026-12-19, replacing "desk" as the name for what bbgnd maintains; the metrology term for a timescale
+  that exists only as computed numbers, formed from physical clocks it does not own, as TAI and the USNO master clock are; the
+  GPS community's "composite clock" is the same idea). bbgnd's paper clock is the ensemble of a metro's SigClocks, each a
+  station's exciter observed by the BBG clocks that still have GNSS, weighted by observed stability and referenced to UTC via
+  GPS through those producers. It has two outputs, and they map onto the mark and label vocabulary: the **ensemble rate**, the
+  metro's second (the "slope"; a rate needs no label, so every track contributes, label-free ones included), and the **ensemble
+  origin**, the metro's zero (the "intercept"; it needs labelled marks tied by GNSS-holding clocks, which is the tie and the
+  station bias B). Bob's framing answers the role question: bbgnd does math; relaying and anonymizing are things it does on the
+  way, and the position-privacy rule falls out of the same place. ⚠ Not "metro paper clock": one bbgnd serves one metro by
+  definition (Bob). ⚠ As of 2026-12-19 the code estimates each SigClock's B and rate separately from the producers, which is the
+  INPUT stage of a paper clock; the cross-station combination is design, not code. ⚠ The members differ by four orders in
+  stability (GPS-locked ATSC 3.0 against free-running HD exciters), so the ensemble rate rides on the locked stations, and in a
+  metro-wide GNSS loss those drift too: the paper clock transfers UTC via GPS across the denial boundary and does not replace it
+  (the charter's point restated). **"Desk" is RETIRED** for the whole; the entry below keeps the mechanism and names the stages.
+- **Marks desk · cold-start decision** (Bob's question, the lead's wording, 2026-12-18; Survey coined "Desk"; ⚠ RETIRED as a
+  name 2026-12-19 by Bob in favour of **paper clock** for what bbgnd maintains, the entry above; the intake stage it described is
+  **mark intake** (the lead's proposal, Survey to confirm), and the code name `bbgnd_marks.Desk` stays until renamed). Two
   decision points were both being called "the desk" in the lead's reports; only one is named that in code.
-  - **Marks desk** (bbgnd side; `bbgnd_marks.Desk`, Survey, 2026-12-18): bbgnd's front desk for MARK observations from producers.
+  - **Marks desk** → **mark intake** (bbgnd side; `bbgnd_marks.Desk`, Survey, 2026-12-18): the paper clock's input stage for MARK observations from producers.
     It takes each producer's labelled or label-free marks off the caster, dedups and orders them, keeps one track per CONFIGURED
     SigClock with segments that restart on any change of a provenance key (receiver serial, chain, band-delay and retune
     calibration ids, the arm's core version, site-constant version), confirms a station bias B, raises and confirms step
