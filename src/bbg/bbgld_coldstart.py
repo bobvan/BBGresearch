@@ -42,6 +42,11 @@ def _usable(corr, o, policy, log):
         log.append({"sigclock": sc, "refused": f"watermark verdict {o.get('wms_verdict')!r}"}); return False
     if corr is None:
         log.append({"sigclock": sc, "refused": "no SigNetCorr"}); return False
+    if corr["age_s"] < -60.0:
+        # a correction FROM THE FUTURE (2026-12-19): its two stamps are on different scales, so its age, its staleness and
+        # theta + omega x age are all wrong (the ten-year age that kept every label check failing at TimeHat)
+        log.append({"sigclock": sc, "refused": f"correction age {corr['age_s']:.0f} s (from the future: its epoch and bbgnd's now "
+                                              f"are on different scales)"}); return False
     if corr["age_s"] > policy["max_age_s"]:
         log.append({"sigclock": sc, "refused": f"correction {corr['age_s']:.0f} s old (> {policy['max_age_s']:.0f})"}); return False
     # THE UNCERTAINTY WINDOW (Bob, 2026-12-19 02:55Z: "allow anchoring within an uncertainty window, independent of the absolute
@@ -236,7 +241,9 @@ def _selftest():
     # 4. RF12 STEP_PENDING, stale, or UNLOCKED: no other-period checker remains -> refused, each refusal logged
     for kw, why in ((dict(RF12=corr("RF12", P12, G12, 10.0, flags=2 | 4)), "STEP_PENDING"),
                     (dict(RF12=corr("RF12", P12, G12, 10.0, age_s=1000)), "old"),
-                    (dict(RF12=corr("RF12", P12, G12, 10.0, flags=2 | 8)), "UNLOCKED")):
+                    (dict(RF12=corr("RF12", P12, G12, 10.0, flags=2 | 8)), "UNLOCKED"),
+                    # 2026-12-19: an epoch on TAI-since-1970 against bbgnd's now on GPS-since-1980 -> age -3.16e8 s
+                    (dict(RF12=corr("RF12", P12, G12, 10.0, age_s=-315_964_819 + 500)), "from the future")):
         d = decide(corrs(**kw), scene(), owners)
         assert not d["ok"] and any(why in r["refused"] for r in d["refusals"]), (why, d)
     # 4a. THE DRIFTING EXCITER (2026-12-19): HD-A's exciter runs -18.6 ppb, its correction is 800 s old (under max_age 900) and UNLOCKED.  With

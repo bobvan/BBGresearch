@@ -502,6 +502,12 @@ class Desk:
                 if pub is None:
                     out.append((name, None, "no usable producer")); continue
                 try:
+                    # ONE SCALE (2026-12-19): an epoch AFTER now means bbgnd's now and the producers' times are on different
+                    # scales (marks are PHC, TAI since 1970); every age on the wire would be wrong by the difference.  Refused
+                    # loudly here rather than published (the 10-year age it produced was silent everywhere downstream)
+                    if pub["epoch_gps_ns"] - now_gps_ns > 60 * 10 ** 9:
+                        raise ValueError(f"epoch {(pub['epoch_gps_ns'] - now_gps_ns) / 1e9:.0f} s AFTER now: bbgnd's now is not on "
+                                         f"the producers' scale (PHC, TAI since 1970)")
                     # theta goes to the wire EXACT (SIGCORR v3 carries whole seconds + ns of any size, 2026-12-19); the float
                     # theta_ns stays in the dict for display and the event log
                     fr = R.sigcorr2_encode(pub["sig_id"], pub["freq_hz"], pub["observable"], pub["epoch_gps_ns"],
@@ -892,6 +898,12 @@ def _selftest():
     assert frames["hd:facA"][0] is None and "wire refused" in frames["hd:facA"][1] and "cannot be carried" in frames["hd:facA"][1], frames["hd:facA"]
     assert dw.last_event["hd:facA"]["event"] == "publish_refused" and "hd:facB" in dw.last_pub
     print("publisher skip OK: a 27-year B rides SIGCORR v3 exactly; a SigClock whose frame the encoder refuses is a logged refusal and the other SigClock's frame still goes out", flush=True)
+    # ONE SCALE (2026-12-19): bbgnd handed a "now" on GPS-since-1980 while the observations are PHC (TAI since 1970) is
+    # 315,964,819 s early; every publication is then refused by name, none goes out with a ten-year negative age
+    wrong = dict((n, (fr, why)) for n, fr, why in dw.publish_frames(T0 + 52 * MIN5 + 10 ** 9 - 315_964_819 * 10 ** 9))
+    assert all(fr is None and "AFTER now" in str(why) for fr, why in wrong.values()), wrong
+    assert dw.last_event["hd:facB"]["event"] == "publish_refused" and "producers' scale" in dw.last_event["hd:facB"]["why"]
+    print("one scale OK: a now 3.16e8 s behind the observations (GPS-1980 against TAI-1970) refuses every publication by name", flush=True)
     # --- RATE PRIOR on a one-point segment: a 3.6e-11 ramp observed every 45 min (MadHat's a3:rf12 on 12-18) CONFIRMS and fits
     #     its rate; a 38 ms emission step at the same cadence is still a step; a +300 ns jump once the rate is fitted is a candidate
     rp = SigClockMarks("rp:rf12", 4, 207_000_000, P12, float(G12), "MadHat", {"x310"}); RATE = 3.6e-11; B0 = 67_425_037.0

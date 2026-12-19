@@ -41,6 +41,20 @@ def gps_now_ns():
     return time.time_ns() + GPS_MINUS_UNIX_NS
 
 
+TAI_MINUS_UTC = GPS_UTC + 19                                     # 37 s; TAI - GPS = 19 s by definition
+
+
+def marks_now_ns():
+    """NOW on the scale every MARK observation is stamped in: the producers' PHC, TAI seconds since 1970 (PHC - REALTIME =
+    +37 s on a locked producer, MEASURED on MadHat 2026-12-19: +36.999 s; bbgad_hdradio.label_gps_ns).  The wire keys still
+    say "gps".  Until 2026-12-19 the publisher handed the mark intake gps_now_ns() (GPS since 1980), 315,964,819 s BEHIND its
+    observations, so every SIGCORR v2/v3 age read about -3.16e8 s (the lead, found asking why TimeHat's labels never pass):
+    the consumer's theta + omega x age then moved each station by omega x 10 years (RF12 3 ms, a locked HD exciter 86 ms,
+    105.1 178 s), and no label could pass its RF12 check; and the intake's staleness test, its wander-to-publication term and
+    the consumer's max-age refusal all saw a negative interval and passed silently."""
+    return time.time_ns() + TAI_MINUS_UTC * 10 ** 9
+
+
 # ------------------------------------------------------------------ clocks: heartbeats through the caster
 def sourcetable(caster):
     h, p = caster.split(":")
@@ -350,7 +364,7 @@ def publisher(a, src_pw):
                     s.sendall(R.hb_encode("bbgnd", int((now - GPS_EPOCH_UNIX + GPS_UTC) * 1e9), "?", VERSION[-7:], None, None, 0))
                 nm = 0
                 if MARKS[0] is not None:                      # mark-on-grid SigClocks: 1313 SIGCORR v2, stamped bbgnd_now
-                    for name, fr, info in MARKS[0].publish_frames(gps_now_ns()):
+                    for name, fr, info in MARKS[0].publish_frames(marks_now_ns()):   # the PRODUCERS' scale
                         if fr is not None: s.sendall(fr); nm += 1
                 with LOCK:
                     STATE["published"] = {"t": now, "n": n, "marks": nm, "mount": a.publish_mount}
@@ -579,7 +593,7 @@ def _selftest_marks():
     B = {"HD-T": 3 * 3600e9 + 17.25e9 + 123456.0, "RF12-T": 15.438e9 + 1234.0}
     PATH = {"MadHat": 0, "NewHat": 31_250}                       # a receive-path term at NewHat (synthetic)
     GRID = {"HD-T": (TF, Fraction(0)), "RF12-T": (P12, G12)}
-    now = gps_now_ns(); n_cap = [0]
+    now = marks_now_ns(); n_cap = [0]                              # observations on the producers' TAI-1970 scale, as in production
     def mk(prod, sig, t, **kw):
         P, g = GRID[sig]; n = (t - g) // P; lab = g + n * P
         sd = 200.0 if sig == "HD-T" else 15.0
@@ -643,7 +657,7 @@ def _selftest_marks():
         if len(corrs) < 2: buf += sub.recv(4096)
     assert set(corrs) == {"HD-T", "RF12-T"}, corrs
     for name, d in corrs.items():
-        assert d["n_clocks"] == 2 and not d["step_pending"] and not d["unlocked"] and d["age_s"] < 5, d
+        assert d["n_clocks"] == 2 and not d["step_pending"] and not d["unlocked"] and 0 <= d["age_s"] < 5, d   # two-sided: -3.16e8 s passed "< 5"
         assert abs(d["theta_ns"] - B[name]) < (300 if name == "HD-T" else 30), (name, d["theta_ns"] - B[name])
         assert d["sd_theta_ns"] >= (400.0 if name == "HD-T" else 50.0)           # the systematic floor survives the wire
     # the consumer: a cold PHC, hidden error E, one HD label and RF12 bootstrap marks, at the reference site
