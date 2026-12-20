@@ -547,7 +547,7 @@ class AirspyWorker:
     def __init__(self, device, serial, spool, fake=False, who="bbgld", ram_spool=None, ptp="/dev/ptp0"):
         self.device, self.serial_arg, self.spool, self.fake, self.who = device, serial, spool, fake, who
         self.ram_spool, self.ptp = ram_spool, ptp
-        self.opens = 0; self.reopens = 0; self.captures = 0; self.lib = None; self.phc = None; self.serial = None; self.info = {}
+        self.opens = 0; self.reopens = 0; self.skips = 0; self.captures = 0; self.lib = None; self.phc = None; self.serial = None; self.info = {}
         self.t_locked = None
 
     def start(self):
@@ -580,7 +580,8 @@ class AirspyWorker:
         day = time.strftime("%Y%m%d", time.gmtime(sess["t_start"])); meta_dir = os.path.join(self.spool, day)
         stem = f"{time.strftime('%Y%m%dT%H%M%S', time.gmtime(sess['t_start']))}_{self.device}_{(c.get('label') or c.get('item') or cid)}".replace("/", "_").replace(" ", "_").replace(":", "-")
         nbytes = int(sum(p["secs"] for p in plan) * rate * 4 * 1.3)
-        rdir, tag = raw_dir_or_skip(self.spool, self.ram_spool, day, keep, nbytes)     # never a big raw to the SD card
+        rdir, tag = raw_dir_or_skip(self.spool, self.ram_spool, day, keep, nbytes, keep_sd_ok=bool(c.get("keep_sd_ok")))   # never a big raw to the card
+        if tag == "ram-keep-demoted": keep = False                 # transient now: bbgld's RAM TTL removes it like any other
         rec = AS.capture(self.lib, self.serial, self.phc, plan, rdir, stem, rate=rate, settle_s=settle_s,
                          establish_id=c.get("bench_state_id"), device=self.device, meta_dir=meta_dir)
         self.opens += 1
@@ -614,6 +615,9 @@ class AirspyWorker:
         try:
             out, sess, rep = self._run(c, c["tunes"], cid)
             emit(ev="capture_seq", id=cid, ok=(rep["transport"]["verdict"] == "PASS"), segments=out, session=sess, rep=rep)
+        except SpoolSkip as e:                                   # no place for the raw: not a device fault, no reopen
+            self.skips += 1
+            emit(ev="capture_seq", id=cid, ok=False, segments=[], session={"t_start": time.time()}, rep={"err": str(e), "skipped": "spool"})
         except Exception as e:
             self.reopens += 1
             emit(ev="capture_seq", id=cid, ok=False, segments=[], session={"t_start": time.time()}, rep={"err": f"{type(e).__name__}: {e}"})
@@ -624,6 +628,9 @@ class AirspyWorker:
             out, sess, rep = self._run(dict(c, tunes=None), [dict(c, label=c.get("label") or "cap")], cid)
             rec = dict(out[0], rep=rep, t_start=sess["t_start"], t_end=time.time())
             emit(ev="capture", id=cid, ok=(rep["transport"]["verdict"] == "PASS"), iq=rec["iq"], meta=rec["meta"], rec=rec)
+        except SpoolSkip as e:
+            self.skips += 1
+            emit(ev="capture", id=cid, ok=False, iq=None, meta=None, rec={"err": str(e), "skipped": "spool", "t_start": time.time(), "t_end": time.time()})
         except Exception as e:
             self.reopens += 1
             emit(ev="capture", id=cid, ok=False, iq=None, meta=None, rec={"err": f"{type(e).__name__}: {e}", "t_start": time.time(), "t_end": time.time()})
@@ -694,12 +701,25 @@ SD_FALLBACK_MAX_MB = 64.0    # a TRANSIENT capture larger than this never falls 
                              # losing one capture is the cheaper failure.  RTL captures (a few MB) keep the old fallback.
 
 
-def raw_dir_or_skip(spool, ram_spool, day, keep, nbytes, **kw):
-    """raw_dir, except that a TRANSIENT capture over SD_FALLBACK_MAX_MB that does not fit the RAM spool RAISES instead of
-    falling back to the SD card (see SD_FALLBACK_MAX_MB).  A KEPT capture is not affected (a deliberate SD write)."""
+class SpoolSkip(RuntimeError):
+    """A capture refused for want of a place to put its raw: NOT a device fault, so it never counts as a reopen (Hardy)."""
+
+
+def raw_dir_or_skip(spool, ram_spool, day, keep, nbytes, keep_sd_ok=False, **kw):
+    """raw_dir, except that a capture over SD_FALLBACK_MAX_MB never goes to the SD card by default (see SD_FALLBACK_MAX_MB).
+    A TRANSIENT one that does not fit the RAM spool raises SpoolSkip.  A KEPT one (Hardy and Caleb: 12-18's MadHat stall was a
+    kept 1.38 GB R2 raw streamed to the card) is DEMOTED to a transient RAM capture, tag "ram-keep-demoted", so the arms still
+    get it and its raw is not kept; if RAM cannot take it either, SpoolSkip.  keep_sd_ok=True (a schedule item's explicit
+    opt-in, for a deliberate one-off) restores the old SD keep."""
+    big = nbytes > SD_FALLBACK_MAX_MB * 1e6
+    if keep and big and not keep_sd_ok:
+        rdir, tag = raw_dir(spool, ram_spool, day, False, nbytes, **kw)
+        if tag == "ram": return rdir, "ram-keep-demoted"
+        raise SpoolSkip(f"SKIPPED: a {nbytes / 1e6:.0f} MB KEPT capture is over SD_FALLBACK_MAX_MB {SD_FALLBACK_MAX_MB:.0f} (no keep_sd_ok) "
+                        f"and does not fit the RAM spool either: never to the SD card")
     rdir, tag = raw_dir(spool, ram_spool, day, keep, nbytes, **kw)
-    if tag == "sd-fallback" and nbytes > SD_FALLBACK_MAX_MB * 1e6:
-        raise RuntimeError(f"SKIPPED: a {nbytes / 1e6:.0f} MB transient capture does not fit the RAM spool (cap {RAM_SPOOL_MAX_MB:.0f} MB, "
+    if tag == "sd-fallback" and big:
+        raise SpoolSkip(f"SKIPPED: a {nbytes / 1e6:.0f} MB transient capture does not fit the RAM spool (cap {RAM_SPOOL_MAX_MB:.0f} MB, "
                            f"headroom x{RAM_SPOOL_HEADROOM}) and is over SD_FALLBACK_MAX_MB {SD_FALLBACK_MAX_MB:.0f}: never to the SD card")
     return rdir, tag
 
@@ -785,10 +805,15 @@ def _selftest():
         big = 1_790_000_000; kw_full = dict(statvfs=lambda _p: _St(10**12), max_bytes=2048e6, used=1_380_000_000)
         assert raw_dir(sd, ram, "20261220", False, big, **kw_full)[1] == "sd-fallback"
         try: raw_dir_or_skip(sd, ram, "20261220", False, big, **kw_full); raise AssertionError("a 1.79 GB transient went to the SD card")
-        except RuntimeError as e: assert "SKIPPED" in str(e) and "never to the SD card" in str(e), e
+        except SpoolSkip as e: assert "SKIPPED" in str(e) and "never to the SD card" in str(e), e
         assert raw_dir_or_skip(sd, ram, "20261220", False, big, statvfs=lambda _p: _St(10**12), max_bytes=4096e6, used=0)[1] == "ram"
         assert raw_dir_or_skip(sd, ram, "20261220", False, 8_192_000, statvfs=lambda _p: _St(10_000_000))[1] == "sd-fallback"
-        assert raw_dir_or_skip(sd, ram, "20261220", True, big, **kw_full)[1] == "sd-keep"
+        # KEPT and big (Hardy, Caleb): never to the card by default; demoted to RAM when it fits, else skipped; keep_sd_ok opts in
+        assert raw_dir_or_skip(sd, ram, "20261220", True, big, statvfs=lambda _p: _St(10**12), max_bytes=4096e6, used=0) == (os.path.join(ram, "20261220"), "ram-keep-demoted")
+        try: raw_dir_or_skip(sd, ram, "20261220", True, big, **kw_full); raise AssertionError("a KEPT 1.79 GB capture went to the SD card")
+        except SpoolSkip as e: assert "KEPT" in str(e), e
+        assert raw_dir_or_skip(sd, ram, "20261220", True, big, keep_sd_ok=True, **kw_full)[1] == "sd-keep"
+        assert raw_dir_or_skip(sd, ram, "20261220", True, 8_192_000, **kw_full)[1] == "sd-keep"          # a small keep is unchanged
     # the AIRSPY worker (2026-12-18), fake lib and PHC, through capture_seq: event shape as the RTL worker's, one shared stream
     # file, per-segment ranges, transport PASS; a bad gain spec refused; the registry names the kind
     evs = []; g = globals(); saved_emit = g["emit"]; g["emit"] = lambda **ev: evs.append(ev)
@@ -811,6 +836,22 @@ def _selftest():
             except ValueError: pass
             aw.capture({"cmd": "capture", "id": "c:1", "fc_hz": 100e6, "rate_hz": 6e6, "nsamp": 300000, "label": "fm"})
             assert evs[-1]["ev"] == "capture" and evs[-1]["ok"] and evs[-1]["rec"]["nsamp"] == 300000, evs[-1].get("rec")
+            # THE SKIP, end to end (2026-12-20): a capture_seq whose raw has no place is reported ok=False with "skipped", the
+            # worker survives, and reopens does NOT move (Hardy: a run of honest skips must not read as a wedged radio)
+            saved_rd = g["raw_dir_or_skip"]
+            def _no_place(*_a, **_k): raise SpoolSkip("SKIPPED: test, no place for the raw: never to the SD card")
+            g["raw_dir_or_skip"] = _no_place
+            try:
+                r0 = aw.reopens
+                aw.capture_seq({"cmd": "capture_seq", "id": "cs:skip", "item": "cs", "cls": "arm", "rate_hz": 6e6, "settle_s": 0.02,
+                                "tunes": [{"label": "Q", "fc_hz": 30.048e6, "nsamp": 600000}]})
+                e = evs[-1]; assert e["ev"] == "capture_seq" and not e["ok"] and e["rep"].get("skipped") == "spool", e
+                assert aw.reopens == r0 and aw.skips == 1, (aw.reopens, aw.skips)
+            finally:
+                g["raw_dir_or_skip"] = saved_rd
+            aw.capture_seq({"cmd": "capture_seq", "id": "cs:2", "item": "cs", "cls": "arm", "rate_hz": 6e6, "settle_s": 0.02,
+                            "tunes": [{"label": "Q", "fc_hz": 30.048e6, "nsamp": 600000}]})
+            assert evs[-1]["ev"] == "capture_seq" and evs[-1]["ok"], evs[-1].get("rep")           # and the next slot captures
     finally:
         g["emit"] = saved_emit
     assert registry_kind("airspy-2E9C7DD7") == "airspy" and registry_kind("rtl-BBG0") == "rtl" and registry_kind("no-such") == "rtl"
