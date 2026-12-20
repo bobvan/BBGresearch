@@ -472,7 +472,7 @@ def _selftest(raw=None):
         rec = {"verdict": "PASS", "why": [], "wms_id": "selftest-wms-00000000001", "device": "airspy-SELFTEST", "rate_hz": fs,
                "q": [{"i": 0, "rate": {"r": 1.0 + 3.5e-6, "r_ppm": 3.5, "sd_ppm": 0.0005}, "pps": {"edge_sample": 0.0}, "n_edge": 0.0, "second": {"phc_s": S0, "edge_at": 0.0}}],
                "x": [{"i": 1, "band_delay": {"source": "comb_at_X", "ns": 0.0, "sd_ns": 1.0, "cal_id": None}, "retune_correction": {"method": "none", "cal_id": None}}]}
-        side = {"capture_id": "selftest-cap-0000000001", "rate_hz": fs, "device": "airspy-SELFTEST", "site_const_version": 1,
+        side = {"capture_id": "selftest-cap-0000000001", "rate_hz": fs, "device": "airspy-SELFTEST", "sample_type": "INT16_IQ", "site_const_version": 1,
                 "segments": [{"i": 1, "role": "X", "fc_hz": fc, "start": -int(wms.SETTLE_S * fs), "end": len(y)}], "wms": rec}
         meta = os.path.join(wd, f"{tag}.json"); json.dump(side, open(meta, "w"))
         return {"ok": True, "item": "atsc3-selftest", "iq": iq, "meta": meta}

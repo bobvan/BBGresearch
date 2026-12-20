@@ -819,7 +819,7 @@ def _selftest(raw, fs, fc, seconds=8.0):
     # whose message says slewed is refused before any decoding: no obs, nothing sent, no MARK line, a refusal record
     wd0 = tempfile.mkdtemp(prefix="hdself_sl_", dir="/dev/shm"); iq0 = os.path.join(wd0, "x.cs16"); meta0 = iq0[:-5] + ".json"
     np.zeros(2 * 1000, np.int16).tofile(iq0)
-    json.dump({"capture_id": "selftest-slewed-00000001", "rate_hz": fs, "device": "airspy-SELFTEST", "segments": []}, open(meta0, "w"))
+    json.dump({"capture_id": "selftest-slewed-00000001", "rate_hz": fs, "device": "airspy-SELFTEST", "sample_type": "INT16_IQ", "segments": []}, open(meta0, "w"))
     log0 = os.path.join(wd0, "marks.jsonl"); sent0 = []
     assert process_capture({"ok": True, "item": "hd-selftest", "iq": iq0, "meta": meta0, "slewed": True, "cmd_disp_ns": 12345, "cmd_boot": False},
                            "SelfTest", log0, sent0.append, wd0) == []
@@ -832,7 +832,7 @@ def _selftest(raw, fs, fc, seconds=8.0):
     # the shared wms record, on a tiny stand-in raw (the helper never reads the samples; its identity is the file's size)
     wds = tempfile.mkdtemp(prefix="hdshare_", dir="/dev/shm"); iqs = os.path.join(wds, "tiny.cs16"); np.zeros(4096, np.int16).tofile(iqs)
     _rec0 = {"verdict": "PASS", "why": [], "wms_id": "selftest-wms-00000000001", "device": "airspy-SELFTEST", "rate_hz": 6e6, "q": [], "x": []}
-    _shared_record_cases(wds, iqs, {"capture_id": "selftest-cap-share", "rate_hz": 6e6, "segments": [], "wms": _rec0}, None, _rec0)
+    _shared_record_cases(wds, iqs, {"capture_id": "selftest-cap-share", "rate_hz": 6e6, "sample_type": "INT16_IQ", "segments": [], "wms": _rec0}, None, _rec0)
     os.remove(iqs); os.rmdir(wds)
     ran = ["chain", "slewed refusal", "shared wms record"]
     # the COMB NOTCH: (a) a synthetic band with 32 kHz lines at a known phase (the live 8,350 Hz) 15 dB over the floor is located
@@ -917,7 +917,7 @@ def _selftest(raw, fs, fc, seconds=8.0):
                   "second": {"phc_s": S0, "edge_at": 0.0}}],
            "x": [{"i": 1, "band_delay": {"source": "cal", "ns": -3.9, "sd_ns": 2.0, "cal_id": "mini207-1218"},
                   "retune_correction": {"method": "none", "cal_id": None}}]}
-    side = {"capture_id": "selftest-cap-0000000001", "rate_hz": fs, "device": "airspy-SELFTEST", "site_const_version": 1,
+    side = {"capture_id": "selftest-cap-0000000001", "rate_hz": fs, "device": "airspy-SELFTEST", "sample_type": "INT16_IQ", "site_const_version": 1,
             "segments": [{"i": 1, "role": "X", "fc_hz": fc, "start": -int(wms.SETTLE_S * fs), "end": n}], "wms": rec}
     meta = os.path.join(wd, "fake.json"); json.dump(side, open(meta, "w"))
     # the exclusivity check must FIRE on a record that mixes comb-at-X with a carried calibration, and pass the two honest forms
