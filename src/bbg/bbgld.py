@@ -4161,6 +4161,10 @@ def _selftest_radios():
         m = json.loads(line)
         if "capture" in m and m["capture"]["cls"] == "calibration": got.append(m["capture"]["label"])
     assert got == ["cal1", "cal2"], got
+    # the item leaves on the tick that sees its sequence DONE, which can follow the last capture's delivery by a tick: wait for it,
+    # bounded (failed 1 in 4 under load on the rtl-one-stream merge, 2026-12-20, asserting on the same tick)
+    t3 = time.time()
+    while any(i.id.startswith("req-") for i in mgr.schedule.items.values()) and time.time() - t3 < 3: mgr.tick(); time.sleep(0.02)
     assert not any(i.id.startswith("req-") for i in mgr.schedule.items.values()), "one-shot must leave the schedule when done"
     # a request CUT by preempt must tell its requester (Caleb, 2026-10-12: bbgldctl request otherwise waits forever)
     c.sendall((json.dumps({"request": {"radio": "rtl-A", "who": "caleb", "nsamp": 16384,
