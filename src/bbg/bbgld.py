@@ -1408,6 +1408,9 @@ class Item:
         _m = d.get("modes", d.get("phases"))      # e.g. ["CALIBRATING"]: run only while the executive is in these modes
         self.modes = None if _m is None else [to_mode(x) for x in _m]   # legacy "phases" and old names accepted
         self.seq = bool(d.get("seq", False))      # R1: the whole cycle as ONE continuous session (shared sample count)
+        # "one" (2026-12-20): an RTL seq item written as ONE stream file with the PHC read per callback (bbgld_radio
+        # capture_stream), the layout the watermark solution reads; absent = the per-segment files every existing item uses
+        self.stream = d.get("stream")
         self.settle_s = float(d.get("settle_s", 0.3))
         self.next_start = d.get("next_start", 0.0); self.cycles = 0; self.last_start = None; self.running_on = None
         self.spent = collections.deque()      # (t_end, secs) for duty budget
@@ -1881,6 +1884,7 @@ class RadioManager:
                           "gain_db": t.get("gain_db", it.gain_db)} for t in tunes],
                "adj_ppb": (STATE["steer"].get("applied_ppb") if STATE.get("steer") else None), "pins": _pins_now(),
                "phc_regime": regime_id()}
+        if it.stream: cmd["stream"] = it.stream          # only when the item asks: every existing command is unchanged
         r["pending"] = cmd["id"]; r["tune"] = "seq: " + ",".join(str(t.get("label")) for t in tunes)[:60]; r["item"] = it.id; r["state"] = "busy"
         try:
             r["worker"].stdin.write(json.dumps(cmd) + "\n"); r["worker"].stdin.flush()
