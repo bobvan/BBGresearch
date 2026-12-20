@@ -221,7 +221,9 @@ def rate_sd_candidates(blocks):
     runs = [r for r in np.split(np.arange(len(pos)), cut) if len(r) >= 4]
     if not runs: return None
     L = max(runs, key=len); n = np.cumsum(np.concatenate([[0], nb[L[:-1]]])); y = pos[L]
-    if len(n) < 24: return {"n_run": int(len(n)), "run_s": round(float((n[-1] - n[0]) * BLK / float(FS)), 2)}
+    # n_runs (Caleb): white_ppb equals the wire's sd only for ONE run; block_scatter_us takes its MAD over ALL runs, so on an
+    # nrsc5 re-origination (rerun 7) the two differ, and the pair test splits those marks out by this field
+    if len(n) < 24: return {"n_run": int(len(n)), "n_runs": len(runs), "run_s": round(float((n[-1] - n[0]) * BLK / float(FS)), 2)}
     co = np.polyfit(n, y, 1); e = y - np.polyval(co, n)
     def ppb(slope): return (BLK / slope - 1.0) * 1e9                        # the frame-rate convention block_scatter_us uses
     def to_ppb_sd(sd_slope): return float(sd_slope * BLK / co[0] ** 2 * 1e9)
@@ -233,7 +235,7 @@ def rate_sd_candidates(blocks):
     sdr = 1.4826 * np.median(np.abs(e - np.median(e)))
     h = len(n) // 2
     c2 = np.polyfit(x, y, 2)
-    return {"n_run": int(len(n)), "run_s": round(float((n[-1] - n[0]) * BLK / float(FS)), 2),
+    return {"n_run": int(len(n)), "n_runs": len(runs), "run_s": round(float((n[-1] - n[0]) * BLK / float(FS)), 2),
             "white_ppb": round(to_ppb_sd(sdr / np.sqrt(np.sum(x ** 2))), 2), "hac16_ppb": round(hac(16), 2),
             "half_diff_ppb": round(float(ppb(np.polyfit(n[h:], y[h:], 1)[0]) - ppb(np.polyfit(n[:h], y[:h], 1)[0])), 1),   # 2nd half - 1st
             "quad_dr_ppb": round(float(-2 * c2[0] * (n[-1] - n[0]) / BLK * 1e9), 1),       # the quadratic's rate change across the run
@@ -829,7 +831,10 @@ def _rate_cand_selftest():
     # a SLOWER block period reads as a NEGATIVE frame rate (block_scatter_us's convention), so a rising period is a falling rate
     assert abs(q + 600) < 60 and abs(hh + 300) < 50 and 1.0 < w2 / wsd < 1.7, (q, hh, w2, wsd)
     short = rate_sd_candidates(blocks_of(base[:20] + rng.normal(0, sd_s, 20)))
-    assert short == {"n_run": 20, "run_s": round(float(19 * BLK / float(FS)), 2)}, short
+    assert short == {"n_run": 20, "n_runs": 1, "run_s": round(float(19 * BLK / float(FS)), 2)}, short
+    # two runs (a re-origination mid-stream): n_runs says so, and white_ppb stays the LONGEST run's (block_scatter_us pools)
+    two = rate_sd_candidates(blocks_of(np.concatenate([base[:90], base[90:] + 5000.0]) + rng.normal(0, sd_s, N)))
+    assert two["n_runs"] == 2 and two["n_run"] == 90, two
     print(f"rate-sd candidates OK -- white timing noise: HAC/white {rel:.2f}, half-run and quadratic spreads {hd / wsd:.1f}x and {qd / wsd:.1f}x "
           f"the white sd (theory 4.0 and 7.7); a 600 ppb rate ramp: quadratic {q:+.0f} ppb, half-run {hh:+.0f} ppb, white sd only "
           f"{w2:.1f} against {wsd:.1f} ppb; a 20-block run carries only its size", flush=True)
