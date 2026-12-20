@@ -275,6 +275,14 @@ class SigClockMarks:
                 tr.seg = [(tt, BB + shift, ss) for tt, BB, ss in tr.seg]
                 tr.cand = [(tt, BB + shift, ss) for tt, BB, ss in tr.cand]
                 pred += shift
+                # the OFFSETS pairing with this track move with it (Survey, 2026-12-20): an offset sample is B_p - B_ref, so a
+                # promoted reference lowers every producer's samples by the shift and a promoted producer raises its own.
+                # Until 12-20 they stayed, and an offset learned before a promotion was wrong by k P - seam on the offset path
+                # (selftest, off-lattice config: 15.5 s after the chosen track's promotion, 7.8 s after the reference's).  Latent while MadHat was the only producer.
+                if tr.producer == self.ref:
+                    self.offset_samples = {pp: [x - shift for x in sm] for pp, sm in self.offset_samples.items()}
+                elif tr.producer in self.offset_samples:
+                    self.offset_samples[tr.producer] = [x + shift for x in self.offset_samples[tr.producer]]
             tr.label_free = False; promoted = int(k)
             ev.update(promoted=True, shift_periods=promoted)
             if seam: ev["grid_seam_ns"] = float(seam)
@@ -408,6 +416,15 @@ class SigClockMarks:
             sp, chosen, off = best; off_sd = sp if math.isfinite(sp) else FLOOR_NS.get(self.observable, 0.0); via = "offset"
         B, sdB, om, sdom = _predict(chosen.seg, chosen.last_confirm)
         theta = B - off
+        # THE FRAME theta lives in (Survey, 2026-12-20): via the reference it is the reference's own B; via an offset it is
+        # B_chosen - (B_chosen - B_ref), i.e. still the REFERENCE track's frame -- its grid (the label grid if it holds a label,
+        # else the configured one) and its integer.  So the published grid follows the reference on both paths.  (It followed
+        # the CHOSEN track until 12-20: on a station configured off its label lattice, a label-free second producer carrying
+        # the SigClock published the configured grid beside a theta on the reference's label grid: the published-grid error
+        # fixed earlier on the reference path, here by another path; a consumer's E off by 11.4 ms in the selftest.  Latent
+        # while MadHat was the only producer.)
+        frame = ref if ref is not None else self.tracks.get(self.ref)
+        if frame is None: frame = chosen
         # the published theta is B at ITS EPOCH (last_confirm); the station's rate omega travels beside it and the consumer
         # propagates theta + omega x age.  The rate's WANDER over the publication's age goes into sd_theta here, and into
         # sd_omega as the floor of the rate's uncertainty, so a consumer that reads sd_theta alone is not told the B of a
@@ -416,7 +433,10 @@ class SigClockMarks:
         sd_theta = math.sqrt(sdB ** 2 + off_sd ** 2 + chosen.sys_sd ** 2 + sdw ** 2)
         sd_omega = math.hypot(sdom if sdom is not None else 0.0, self.rate_wander * 1e9)
         flags = FLAG_REF_RELATIVE
-        if chosen.label_free:
+        # label-free if the chosen track has no label (its integer is continuity only) OR, on the offset path, the reference
+        # frame theta lives in has none (its integer is arbitrary): until 12-20 a labelled second producer carrying a never-
+        # labelled reference published that arbitrary integer as a label (selftest: -76.6 ms for a true 15.44 s)
+        if chosen.label_free or frame.label_free:
             theta = _fold(theta, self.period); flags |= FLAG_LABEL_FREE     # B mod P: a label CHECK, never a label
         if any(tr.pending for tr in usable.values()): flags |= FLAG_STEP_PENDING
         if any(tr.unlocked for tr in usable.values()): flags |= FLAG_UNLOCKED
@@ -426,7 +446,7 @@ class SigClockMarks:
                 "omega_ns_s": om if om is not None else 0.0,
                 "sd_theta_ns": sd_theta, "sd_omega_ns_s": sd_omega, "cov": 0.0,
                 "n_clocks": len(usable), "flags": flags, "ref": self.ref, "period_ns": self.period,
-                "grid_phase_ns": self._published_grid(chosen), "steps": max((tr.steps for tr in self.tracks.values()), default=0),
+                "grid_phase_ns": self._published_grid(frame), "steps": max((tr.steps for tr in self.tracks.values()), default=0),
                 "last_step_gps_ns": max(last) if last else 0, "now_gps_ns": now_gps_ns,
                 "via": via, "producer": chosen.producer, "sd_parts": {"fit": sdB, "offset": off_sd, "wander": sdw,
                                                                        **(chosen.sys_sd_parts or {})}}
@@ -1035,6 +1055,68 @@ def _selftest():
     e = rs.observe(b_obs(18, B0 + 38.0e6, sd=3.0, label_gps_ns=None)); assert e["event"] == "step_confirmed" and e["kind"] == "edge", e
     print("rate prior OK: a 3.6e-11 ramp at 45 min cadence confirms on a one-point segment (limit 270 ns) and fits 0.036 ns/s; a 38 ms step "
           "still steps; a +300 ns jump with the rate known is a candidate", flush=True)
+    # --- THE OFFSET PATH'S FRAME (Survey, 2026-12-20, from the intake question for the metro plan): when the reference is not
+    #     usable, theta = B_chosen - offset, and the offset is B_chosen - B_ref, so theta lives in the REFERENCE track's frame
+    #     (its grid, its integer).  Three things must follow the reference, not the chosen track: (1) the published grid;
+    #     (2) the label-free flag (a reference that never held a label has an arbitrary integer, which a labelled chosen track
+    #     must not publish as if labelled); (3) a PROMOTION of either track moves its B by k P - seam, so the offsets pairing
+    #     with it must move by the same amount, or every offset learned before it is wrong by that much.  Each case below is
+    #     an obs-4 station configured OFF its label lattice (as the live RF12 config was until 12-20), with a second producer.
+    GQ = 100_000_000                                                    # a configured grid OFF the label lattice G12 mod P12 (fictitious)
+    def qo(prod, k, B_true, labelled=True, sd=15.0):
+        t = T0 + k * MIN5; n = int((t - G12) / P12); lab = G12 + n * P12
+        return {"producer": prod, "t_gps_ns": t, "mark_gps_ns": int(lab + Fraction(B_true) + PATH[prod] + Fraction(rnd.gauss(0, sd))),
+                "label_gps_ns": (lab if labelled else None), "sd_ns": sd, **prov("x310"), "lock_frac": None, "frame_rate_ppb": 0.1,
+                "frame_rate_sd_ppb": 0.2, "wm_rate_sd_ppb": 0.1}
+    def consumer_E(pub, k, E_true):
+        """a consumer at the REFERENCE's path (theta is REF_RELATIVE), label-free: its E from the published theta and grid"""
+        t = T0 + k * MIN5; n = int((t - G12) / P12); lab = G12 + n * P12
+        m = int(lab + Fraction(B12) + E_true)
+        return float(S.mark_only(m, Fraction(pub["theta_ns"]), 0, P12, pub["grid_phase_ns"])["E_ns"])
+    E_c = -23_456_789
+    # (1) the grid: MadHat labelled, NewHat label-free; MadHat goes stale; NewHat carries it via the offset
+    q1 = SigClockMarks("q1:rf12", 4, 207_000_000, P12, GQ, "MadHat", {"x310"})
+    for k in range(6):
+        q1.observe(qo("MadHat", k, B12)); q1.observe(qo("NewHat", k, B12, labelled=False))
+    for k in range(6, 10): q1.observe(qo("NewHat", k, B12, labelled=False))
+    p1 = q1.publish(T0 + 9 * MIN5 + 10 ** 9)
+    assert p1["via"] == "offset" and p1["producer"] == "NewHat" and p1["flags"] & FLAG_LABEL_FREE, p1
+    assert abs(p1["grid_phase_ns"] - float(G12 % P12)) < 2.0, ("offset path published the chosen track's configured grid", p1["grid_phase_ns"])
+    assert abs(consumer_E(p1, 10, E_c) - E_c) < 200, consumer_E(p1, 10, E_c) - E_c
+    # (2a) a promotion of the CHOSEN track: NewHat label-free, then labelled at k = 6; MadHat stale from k = 6
+    q2 = SigClockMarks("q2:rf12", 4, 207_000_000, P12, GQ, "MadHat", {"x310"})
+    for k in range(6):
+        q2.observe(qo("MadHat", k, B12)); q2.observe(qo("NewHat", k, B12, labelled=False))
+    e = q2.observe(qo("NewHat", 6, B12)); assert e.get("promoted") and e["event"] == "confirm", e
+    for k in range(7, 10): q2.observe(qo("NewHat", k, B12))
+    p2 = q2.publish(T0 + 9 * MIN5 + 10 ** 9)
+    assert p2["via"] == "offset" and not p2["flags"] & FLAG_LABEL_FREE, p2
+    assert abs(p2["theta_ns"] - B12) < 200, ("offsets learned before the chosen track's promotion were not moved with it", p2["theta_ns"] - B12)
+    # (2b) a promotion of the REFERENCE: MadHat label-free, labelled at k = 6; NewHat labelled throughout; MadHat stale from k = 7
+    q3 = SigClockMarks("q3:rf12", 4, 207_000_000, P12, GQ, "MadHat", {"x310"})
+    for k in range(6):
+        q3.observe(qo("MadHat", k, B12, labelled=False)); q3.observe(qo("NewHat", k, B12))
+    e = q3.observe(qo("MadHat", 6, B12)); assert e.get("promoted"), e
+    for k in range(6, 11): q3.observe(qo("NewHat", k, B12))
+    p3 = q3.publish(T0 + 10 * MIN5 + 10 ** 9)
+    assert p3["via"] == "offset" and not p3["flags"] & FLAG_LABEL_FREE, p3
+    assert abs(p3["theta_ns"] - B12) < 200, ("offsets learned before the reference's promotion were not moved with it", p3["theta_ns"] - B12)
+    # (3) a reference that never held a label, carried by a LABELLED producer: theta has the reference's arbitrary integer,
+    #     so it must go out folded and flagged label-free, on the reference's (configured) grid, and still give the consumer E
+    q4 = SigClockMarks("q4:rf12", 4, 207_000_000, P12, GQ, "MadHat", {"x310"})
+    for k in range(6):
+        q4.observe(qo("MadHat", k, B12, labelled=False)); q4.observe(qo("NewHat", k, B12))
+    for k in range(6, 10): q4.observe(qo("NewHat", k, B12))
+    p4 = q4.publish(T0 + 9 * MIN5 + 10 ** 9)
+    assert p4["via"] == "offset" and p4["flags"] & FLAG_LABEL_FREE and abs(p4["theta_ns"]) <= float(P12) / 2, \
+        ("a label-free reference frame went out unflagged through a labelled producer", p4["flags"], p4["theta_ns"])
+    assert abs(p4["grid_phase_ns"] - float(Fraction(GQ) % P12)) < 2.0 and abs(consumer_E(p4, 10, E_c) - E_c) < 200, (p4["grid_phase_ns"], consumer_E(p4, 10, E_c) - E_c)
+    # CONTROL: with the reference usable nothing changes (via reference, its own frame), in all four
+    for q in (q1, q2, q3, q4):
+        pr = q.publish(T0 + 5 * MIN5 + 10 ** 9); assert pr["via"] == "reference", pr["via"]
+    print("offset path OK: on an obs-4 station configured off its lattice, a second producer carrying the SigClock publishes the "
+          "REFERENCE's grid and integer state; offsets move with a promotion of either track; a never-labelled reference goes out "
+          "label-free through a labelled producer; a consumer recovers E in every case", flush=True)
     print("selftest OK -- steady B published with epoch = last confirmation and an offset learned for the second producer; "
           "an outlier sets STEP_PENDING and clears without a step; a 14,557-frame LABEL step and +19 us / +38.0 ms EDGE steps "
           "are confirmed and classified; RF12 noise under its floor is not a step; "
