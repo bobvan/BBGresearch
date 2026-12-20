@@ -179,7 +179,17 @@ take NewHat's own GNSS as truth. It is the most direct demonstration that distri
   - **A tap board delivers the same symmetric PPS,** so accepting one is a **wms requirement** for every tap-design node,
     ahead of the FoB1 visit. Caleb's proposal: allow either edge where the two are exactly 0.5 s apart, with a guard on
     the chosen edge's position by the PHC reads.
-  - **That opens route (a′):** HD Radio on BBG0's leg with no visit, if its whip hears HD (a look is next).
+  - **That opens route (a′):** HD Radio on BBG0's leg with no visit, if its whip hears HD.
+  - **BBG0's whip does hear HD** (Survey, MEASURED, 04:11Z): all 11 configured HD SigClocks within its six tunes decoded
+    stock and labelled, with block scatter 0.04 to 0.44 µs. So route (a′) has its stations.
+
+  Route (a′) still needs:
+  - the u8 reader and the symmetric-PPS fix in wms (Caleb);
+  - an answer for fine time and band delay at FM on BBG0, where the comb is weak (1.2 to 2.7 dB over its local floor),
+    so fine time comes from the bridge rather than the excursion's own comb;
+  - BBG0 moved from its standing contobs run to bbgld's schedule. Its PN511 job is already done by NESDR1's arm.
+
+  The tap board's job narrows to RF12 on the dipole.
 
   The arm starts only after TimeHat is scored. Until then its marks would reach the live intake and change TimeHat's
   inputs.
