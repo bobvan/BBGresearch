@@ -289,14 +289,15 @@ class Worker:
         deadline = time.time() + need_total / rate * timeout_factor + 5.0
         def _ctl():
             try:
+                ncalls = 0        # in-stream set_center_freq calls, COUNTED AT THE CALL (Caleb): a retry or second tune is counted too
                 for i, (fc, n, g) in enumerate(plan):
-                    p0 = p1 = None
+                    p0 = p1 = None; calls_before = ncalls
                     # what the worker DID, not the gain in force (Caleb, 2026-12-20): segment 0's write is the preamble's, below
                     wrote = bool(g is not None and self.set_gain is not None)
                     if i > 0:
                         call = st["total"]
                         if phc is not None: p0 = phc.now_ns()
-                        _lib.rtlsdr_set_center_freq(r.dev, int(fc))
+                        _lib.rtlsdr_set_center_freq(r.dev, int(fc)); ncalls += 1
                         if wrote: self.set_gain(r, g)
                         if phc is not None: p1 = phc.now_ns()
                     else:
@@ -309,7 +310,7 @@ class Worker:
                         time.sleep(0.005)
                     segs.append((float(_lib.rtlsdr_get_center_freq(r.dev)), start, n, call, seg_gain))
                     segx.append({"call_count_after": call_after, "phc_call_ns": p0, "phc_call_after_ns": p1, "settle_n": inflight + settle,
-                                 "gain_written": wrote, "retune_calls": (1 if i > 0 else 0)})
+                                 "gain_written": wrote, "retune_calls": ncalls - calls_before})
             finally:
                 done.set()
                 for _ in range(100):
