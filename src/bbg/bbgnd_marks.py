@@ -59,7 +59,7 @@ RATE_PRIOR = {3: 1e-6,       # while a segment has ONE point its prediction carr
               4: 1e-10}      # RATE_PRIOR x the gap.  ATSC 3.0 bootstrap clocks (4): MEASURED 12-18 on MadHat's a3:rf12, three
                              # marks 45 min apart collinear to 2 ns at +3.55e-11; 1e-10 is loose for a GPS-locked station and a
                              # 38 ms emission step still fails it by five orders.  HD frame clocks (3): the exciter is NOT
-                             # GPS-locked at the ppb level -- MEASURED 12-18/19 on MadHat's hd:fac25053, B -22,286 ns in 1200 s
+                             # GPS-locked at the ppb level -- MEASURED 12-18/19 on the labelled HD station, B -22,286 ns in 1200 s
                              # (-18.6 ppb; both marks stock, sd 123 and 90 ns), which the old single 1e-10 read as a
                              # step_candidate so the station never went whole and the cold-start consumer never saw a label;
                              # one HD station measured +458 ppb against the X310 (12-18).  1e-6 still fails a 38 ms step by 30x
@@ -69,7 +69,7 @@ RATE_WANDER = {3: 5e-9,      # ... and at EVERY n the rate itself wanders betwee
                              # two points and fires a step on every later point however the one-point allowance is set.  It
                              # covers the CHANGE of rate between captures (the fit carries the rate itself from two points on),
                              # so it is far below RATE_PRIOR.  PROVISIONAL for HD (5e-9 = 5 ppb): to be MEASURED from the
-                             # record from the third point on (fac25053's 00:00Z capture says whether the -18.6 ppb is steady).
+                             # record from the third point on (that station's 00:00Z capture says whether the -18.6 ppb is steady).
                              # K_STEP x 5 ppb x 1200 s = 30 us at a 20 min cadence, 7.5 us at 5 min: the selftest's 19 and 50 us
                              # edge steps are still seen at 5 min, and 30 us is three orders below what the chain needs of a
                              # label's B (a fraction of RF12's 123 ms half-cell).  Drafts at 50 and 10 ppb hid the selftest's
@@ -78,7 +78,7 @@ RATE_WANDER = {3: 5e-9,      # ... and at EVERY n the rate itself wanders betwee
                              # (4): 1e-12 is what RF12's record supports (three marks collinear to 2 ns over 45 min); 1e-10
                              # would have passed the selftest's 300 ns ramp residual at 45 min
 RATE_SD_FLOOR_PPB = {3: 50.0,  # the LOCK test's floor on the producer's within-capture frame rate sd: a different quantity
-                     4: 0.0}   # from the wander.  MEASURED 12-18 on hd:fac25053: +66 +-12 ppb from 13 s of block timing in the
+                     4: 0.0}   # from the wander.  MEASURED 12-18 on the labelled HD station: +66 +-12 ppb from 13 s of block timing in the
                                # 23:20Z capture against -18.6 ppb between the 23:20Z and 23:40Z marks, an error of at least
                                # 85 ppb on a claimed 12, so the 13 s rate is not usable at the 10 ppb level and the lock test
                                # was reading the producer's optimism as a station fault.  UNLOCKED then means a frame clock
@@ -823,7 +823,7 @@ def _selftest():
         want = j + 1 >= UNLOCK_CLEAR_N
         assert (not st.tracks["MadHat"].unlocked) is want, (j, st.tracks["MadHat"].unlocked_why)
         assert bool(st.publish(T0 + 16 * MIN5)["flags"] & FLAG_UNLOCKED) is (not want)
-    # --- THE DRIFTING EXCITER (the lead, 2026-12-19 00:10Z): hd:fac25053's two stock labels 20 min apart differed in B by
+    # --- THE DRIFTING EXCITER (the lead, 2026-12-19 00:10Z): the labelled HD station's two stock labels 20 min apart differed in B by
     #     -22,286 ns (-18.6 ppb) against a 2 us limit, so the second was a step_candidate and the station never went whole.
     #     Under the clock model: the second and third points confirm on the no-rate prior (1e-6 x the span), the fourth and
     #     later on the fitted rate plus the wander (K_STEP x 5 ppb x 1200 s = 30 us); the publication carries omega near -18.6 ns/s with
@@ -837,7 +837,7 @@ def _selftest():
         return {"producer": "MadHat", "t_gps_ns": t, "mark_gps_ns": int(lab + Fraction(B_k) + Fraction(rnd.gauss(0, 100.0))),
                 "label_gps_ns": lab, "sd_ns": 100.0, **prov("airspy6"), "lock_frac": 1.0, "frame_rate_ppb": 66.09,
                 "frame_rate_sd_ppb": 12.0, "wm_rate_sd_ppb": 1.0, **kw}
-    sd_ = SigClockMarks("hd:drift", 3, 106_700_000, TF, HDG, "MadHat", {"airspy6"})
+    sd_ = SigClockMarks("hd:drift", 3, 106_600_000, TF, HDG, "MadHat", {"airspy6"})
     assert sd_.observe(drift_obs(0))["event"] == "first"
     e1 = sd_.observe(drift_obs(1)); assert e1["event"] == "confirm" and abs(e1["resid_ns"] + 22_320) < 1000, e1   # the live -22.3 us
     for k in range(2, 8):      # k = 2 still rides the prior (the fit takes a slope from SLOPE_MIN_N = 3 points); from k = 3 the rate is fitted
@@ -856,7 +856,7 @@ def _selftest():
     assert not sd_.tracks["MadHat"].unlocked, sd_.tracks["MadHat"].unlocked_why     # +66 +-12 ppb within-capture: locked under the floor
     old_prior = RATE_PRIOR[3]; RATE_PRIOR[3] = 1e-10
     try:
-        sc_ = SigClockMarks("hd:drift0", 3, 106_700_000, TF, HDG, "MadHat", {"airspy6"}); sc_.rate_wander = 0.0
+        sc_ = SigClockMarks("hd:drift0", 3, 106_600_000, TF, HDG, "MadHat", {"airspy6"}); sc_.rate_wander = 0.0
         sc_.observe(drift_obs(0)); e0 = sc_.observe(drift_obs(1))
         assert e0["event"] == "step_candidate" and e0["limit_ns"] < 3000, e0        # the live failure, reproduced
     finally:
@@ -911,7 +911,7 @@ def _selftest():
     assert abs(Ec - float(E)) < 2000, Ec - float(E)
     # --- LABEL-FREE HD marks on a FRESH track (observable 3, since 12-18 evening): accepted as a PHASE-ONLY track on the frame
     #     grid (period TF, 1.486 s), published with FLAG_LABEL_FREE; one labelled mark then promotes the track, never demoted after
-    rh = SigClockMarks("hd:fac25053", 3, 106_700_000, TF, HDG, "MadHat", {"airspy6"}); B_HD = 123456.0
+    rh = SigClockMarks("hd:facL", 3, 106_600_000, TF, HDG, "MadHat", {"airspy6"}); B_HD = 123456.0
     for k in range(6):
         e = rh.observe(hd_obs("MadHat", 30 + k, B_HD, label_gps_ns=None)); assert e["event"] in ("first", "confirm") and e["label_free"], e
     assert rh.tracks["MadHat"].label_free is True
@@ -926,13 +926,13 @@ def _selftest():
     #     a -180.2 ms step_candidate here, as it did live on four stations).  (c) The labelled publication carries the LABEL grid, so a
     #     label-free consumer on the NTS path recovers E from this station alone; with the configured grid on the wire it is refused
     import bbgld_coldstart as CS
-    base = {"observable": 3, "freq_hz": 106_700_000, "period_ns": f"{TF.numerator}/{TF.denominator}", "ref": "MadHat", "chains_ok": ["airspy6"]}
+    base = {"observable": 3, "freq_hz": 106_600_000, "period_ns": f"{TF.numerator}/{TF.denominator}", "ref": "MadHat", "chains_ok": ["airspy6"]}
     try:
         load_config({"hd:x": dict(base, grid_phase_ns="0")}); raise AssertionError("an HD grid of 0 must be refused")
     except ValueError as ex:
         assert "ALFN grid" in str(ex), ex
     assert load_config({"hd:x": dict(base)})["hd:x"].grid_phase == HDG and load_config({"hd:x": dict(base, grid_phase_ns=HDGs)})["hd:x"].grid_phase == HDG
-    rs = SigClockMarks("hd:seam", 3, 106_700_000, TF, 0, "MadHat", {"airspy6"})        # the old wrong grid, forced past load_config
+    rs = SigClockMarks("hd:seam", 3, 106_600_000, TF, 0, "MadHat", {"airspy6"})        # the old wrong grid, forced past load_config
     for k in range(6): assert rs.observe(hd_obs("MadHat", 60 + k, B_HD, label_gps_ns=None))["event"] in ("first", "confirm")
     e = rs.observe(hd_obs("MadHat", 66, B_HD))
     assert e["event"] == "confirm" and e["promoted"] and abs(e["grid_seam_ns"] - float(_fold(HDG, TF))) < 1, e
@@ -973,7 +973,7 @@ def _selftest():
     print("label-free HD marks: accepted on observable 3 as a phase-only track, FLAG_LABEL_FREE published, promoted by one label and not demoted", flush=True)
     # --- ONE SigClock the WIRE cannot carry must not block the others (the lead, 2026-12-19 00:09Z: the first WHOLE HD
     #     publication, B 3.16e17 ns on the 1980-epoch label, raised in bbgnd's publisher thread on every tick and no frame went
-    #     out, RF12's included).  Since SIGCORR v3 (2026-12-19, Bob) the wire CARRIES a B of any size: facA's 27-year B (hd:fac67073's
+    #     out, RF12's included).  Since SIGCORR v3 (2026-12-19, Bob) the wire CARRIES a B of any size: facA's 27-year B (one HD exciter's
     #     class) goes out and decodes to the published value within the double's resolution inside a second.  The skip path is
     #     then exercised with a constructed refusal (the encoder patched to raise for facA): facB's frame goes out, facA is a
     #     refusal naming the reason, with a publish_refused event

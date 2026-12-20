@@ -175,7 +175,7 @@ THETA_MAX_NS = 2.0 ** 53                       # VERSION 2 ONLY: beyond ~104 day
 # --- BBG-SIGCORR (sub-type 2, VERSION 3) -- theta as WHOLE SECONDS plus NANOSECONDS (Bob, 2026-12-19 02:55Z) ------------
 # Same body as version 2 except theta: int64 whole seconds (floor) + double nanoseconds in [0, 1e9).  A station bias of any
 # size travels to 1 ns and better (the double's resolution inside a second is ~1e-7 ns): the first whole HD publication
-# (B 3.16e17 ns on the 1980-epoch label, 2026-12-18) and hd:fac67073 (105.1 MHz, an exciter counter near the year 2000, B about
+# (B 3.16e17 ns on the 1980-epoch label, 2026-12-18) and one HD exciter (a counter near the year 2000, B about
 # 8.5e17 ns, 2026-12-19 02:08Z) were both refused by the version-2 guard, and Bob's word is that the dynamic range is needed, not
 # the guard.  The decoder returns theta_ns as an EXACT Fraction for version 3 (a float for version 2), so a consumer must keep
 # its arithmetic exact: Fraction + float is a float again, and 8.5e17 + 12.3 in a double is 8.5e17 to 128 ns.
@@ -396,12 +396,12 @@ def _selftest():
     s3 = sigcorr2_decode(parse_frames(sigcorr2_encode("ATSC3-RF12-BOOT", 207_000_000, OBS_ATSC3_BOOT, 1, -2.5e9, 0, 15, 0, 0,
                                                       2, 0, "FoB0", P12, 1234.5, 0, 0, 2))[0][0])
     assert s3["period_ns"] == P12 and s3["grid_phase_ns"] == 1234.5 and s3["last_step_gps_ns"] is None
-    # VERSION 3 (2026-12-19): theta as whole seconds + nanoseconds.  (a) a 27-year station bias (hd:fac67073's) with a 1/4 ns
+    # VERSION 3 (2026-12-19): theta as whole seconds + nanoseconds.  (a) a 27-year station bias (one HD exciter's) with a 1/4 ns
     # remainder round-trips EXACTLY; (b) a negative theta splits by floor and round-trips; (c) a small theta is unchanged in
     # value and the Fraction equals the float; (d) the same value at version 2 is refused by the guard; (e) v1 refuses v3 and
     # the v2/v3 decoder refuses v1; (f) a version-2 frame still decodes (the transition)
     B27 = Fraction(850_700_000_123_456_789) + Fraction(1, 4)
-    f3 = sigcorr2_encode("hd:fac67073", 105_100_000, OBS_HD_FRAME, 1_480_000_000_000_000_000, B27, -773.2, 29_400.0, 50.0, 0.0, 1,
+    f3 = sigcorr2_encode("hd:facE27", 105_000_000, OBS_HD_FRAME, 1_480_000_000_000_000_000, B27, -773.2, 29_400.0, 50.0, 0.0, 1,
                          FLAG_REF_RELATIVE, "FoB0", TF, 0.0, 1, 0, 1_480_000_300_000_000_000)
     p3, _ = parse_frames(f3); s3b = sigcorr2_decode(p3[0])
     assert s3b["version"] == 3 and isinstance(s3b["theta_ns"], Fraction) and s3b["theta_ns"] == B27, (s3b["theta_ns"], B27)

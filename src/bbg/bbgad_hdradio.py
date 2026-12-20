@@ -285,7 +285,7 @@ COMB_HZ = 32000.0; NOTCH_HZ = 1000.0; NOTCH_MIN_DB = 3.0
 # TWO PASSES under a TIME BUDGET (the lead, from the first notched production run, 2026-12-18 23:38Z: MadHat's HD arm took
 # 13.4 min on one capture against a 10 min cadence, three stations through the fold path at 2-4 min each, and the next raw
 # EXPIRED unread, so the arm labelled every other capture).  Pass 1: the stock decode of every station, strongest first (the
-# labels come from here, and 106.7 labelled in the first two minutes); pass 2: the fold for the stations that gave no stock
+# labels come from here, and one station labelled in the first two minutes); pass 2: the fold for the stations that gave no stock
 # frame, strongest first, each started only while the capture's elapsed time is under the budget.  A station not folded for
 # time is recorded as such.  The budget is a constant below the shortest cadence in use, not the cadence itself.
 HD_TIME_BUDGET_S = float(os.environ.get("HD_TIME_BUDGET_S", "360"))
@@ -369,9 +369,9 @@ def hd_stations(x, fs, fc, min_db=1.0):
 
 # ------------------------------------------------------------------------------------------------------ the mark
 # A FOLD-path mark's position carries the fold's own alignment (the tau refinement, nrsc5's sync on a tiled stream), which the
-# block scatter of the tiled stream does not see.  MEASURED 2026-12-18 on MadHat's 21:15Z capture, 106.7 MHz, the same notched
+# block scatter of the tiled stream does not see.  MEASURED 2026-12-18 on MadHat's 21:15Z capture, one HD station, the same notched
 # channel decoded both ways: fold4 mark minus stock mark = -1.65 us (-1.23 channel samples of 1.34 us), one capture, one station.
-# Without this floor three fold-only marks (sd 40-139 ns) 2.2 us apart read as a confirmed edge step on hd:fac25053 (the lead,
+# Without this floor three fold-only marks (sd 40-139 ns) 2.2 us apart read as a confirmed edge step on the labelled HD station (the lead,
 # 23:08Z); the station had not been shown to move.  The floor is one measured difference, not a distribution: a floor, not a sd.
 FOLD_SD_FLOOR_NS = 1650.0
 
@@ -876,17 +876,17 @@ def _selftest(raw, fs, fc, seconds=8.0):
     ran.append("fold sd floor")
     # the two-pass planner: the fold list is strongest-first among the stations without a stock frame, and EMPTY once the budget
     # is spent (the production case: 13.4 min on a 10 min cadence)
-    _sts = [(101.9e6, 5.6), (102.7e6, 5.3), (106.7e6, 5.3), (104.3e6, 1.9), (107.9e6, 2.2)]
-    assert fold_candidates(_sts, {102.7e6, 106.7e6}, 10.0, 360.0, 240.0) == [(101.9e6, 5.6), (107.9e6, 2.2), (104.3e6, 1.9)]
-    assert fold_candidates(_sts, {102.7e6, 106.7e6}, 120.0, 360.0, 240.0) != [] and fold_candidates(_sts, {102.7e6, 106.7e6}, 121.0, 360.0, 240.0) == []   # must END inside
-    assert fold_candidates(_sts, {102.7e6, 106.7e6}, 360.0, 360.0, 240.0) == [] and fold_candidates(_sts, set(), 1000.0, 360.0, 240.0) == []
+    _sts = [(101.8e6, 5.6), (102.6e6, 5.3), (106.6e6, 5.3), (104.2e6, 1.9), (107.8e6, 2.2)]
+    assert fold_candidates(_sts, {102.6e6, 106.6e6}, 10.0, 360.0, 240.0) == [(101.8e6, 5.6), (107.8e6, 2.2), (104.2e6, 1.9)]
+    assert fold_candidates(_sts, {102.6e6, 106.6e6}, 120.0, 360.0, 240.0) != [] and fold_candidates(_sts, {102.6e6, 106.6e6}, 121.0, 360.0, 240.0) == []   # must END inside
+    assert fold_candidates(_sts, {102.6e6, 106.6e6}, 360.0, 360.0, 240.0) == [] and fold_candidates(_sts, set(), 1000.0, 360.0, 240.0) == []
     assert fold_candidates(_sts, {st for st, _ in _sts}, 0.0, 360.0, 240.0) == []
     # the fold estimate: the default before any fold, then the max of the last five measured (MadHat's 4.7 min solve + a
     # 240 s fold leaves no fold inside a 360 s budget: the production case, decided by the estimate, not by an overrun)
     _saved = list(_FOLD_SECONDS); del _FOLD_SECONDS[:]
-    assert fold_estimate_s() == FOLD_EST_S and fold_candidates(_sts, {102.7e6, 106.7e6}, 282.0, 360.0) == []
+    assert fold_estimate_s() == FOLD_EST_S and fold_candidates(_sts, {102.6e6, 106.6e6}, 282.0, 360.0) == []
     _FOLD_SECONDS.extend([130.0, 95.0, 210.0, 60.0, 70.0, 80.0]); assert fold_estimate_s() == 210.0
-    assert fold_candidates(_sts, {102.7e6, 106.7e6}, 150.0, 360.0) != [] and fold_candidates(_sts, {102.7e6, 106.7e6}, 151.0, 360.0) == []
+    assert fold_candidates(_sts, {102.6e6, 106.6e6}, 150.0, 360.0) != [] and fold_candidates(_sts, {102.6e6, 106.6e6}, 151.0, 360.0) == []
     del _FOLD_SECONDS[:]; _FOLD_SECONDS.extend(_saved)
     ran.append("two-pass planner")
     # the label scale (2026-12-19): TAI since 1970, so a label for a 2026 frame sits near 1.8e18 ns and a B against a TAI-numbered
@@ -894,13 +894,13 @@ def _selftest(raw, fs, fc, seconds=8.0):
     # carry to 1 ns, which is how the 1980-epoch label failed live; SIGCORR v3 (Bob, 2026-12-19) carries whole seconds + ns of any
     # size, so the old-convention B now rides the wire EXACTLY, and the label scale stands on its own merit: B is lateness
     import rtcm1313 as _R
-    _alfn = 996_962_571                                    # fac25053's ALFN decoded 2026-12-18 23:34Z
+    _alfn = 996_962_571                                    # an ALFN decoded off air 2026-12-18 23:34Z
     _lab = label_gps_ns(_alfn); _tai_2026 = Fr((2026 - 1970) * 365.25 * 86400 * 10 ** 9)
     assert abs(_lab - _tai_2026) < Fr(400 * 86400 * 10 ** 9), float(_lab)                 # within a year of 2026 on the TAI scale
     _B_old = float(GPS_EPOCH_TAI_NS + 15 * 10 ** 9)                                       # what the old convention put on the wire
-    _d = _R.sigcorr2_decode(_R.parse_frames(_R.sigcorr2_encode("hd:x", 106_700_000, 3, 1, _B_old, 0.0, 100.0, 0.0, 0.0, 1, 2, "FoB0", float(TF * 10 ** 9), 0.0, 0, 0, 2))[0][0])
+    _d = _R.sigcorr2_decode(_R.parse_frames(_R.sigcorr2_encode("hd:x", 106_600_000, 3, 1, _B_old, 0.0, 100.0, 0.0, 0.0, 1, 2, "FoB0", float(TF * 10 ** 9), 0.0, 0, 0, 2))[0][0])
     assert _d["version"] == 3 and _d["theta_ns"] == Fr(_B_old), _d["theta_ns"]            # v3 carries it exactly (v2 refused it)
-    _R.sigcorr2_encode("hd:x", 106_700_000, 3, 1, 15e9, 0.0, 100.0, 0.0, 0.0, 1, 2, "FoB0", float(TF * 10 ** 9), 0.0, 0, 0, 2)
+    _R.sigcorr2_encode("hd:x", 106_600_000, 3, 1, 15e9, 0.0, 100.0, 0.0, 0.0, 1, 2, "FoB0", float(TF * 10 ** 9), 0.0, 0, 0, 2)
     assert (GPS_EPOCH_TAI_NS - 315_964_800 * 10 ** 9) == 19 * 10 ** 9
     ran.append("label scale")
     if not raw or not os.path.exists(raw):

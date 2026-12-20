@@ -101,7 +101,12 @@ with a bias that is current, hence the desk's age and step detector on every pub
   start of the first bootstrap, and the frames are uniform modulo P, so which bootstrap comes first cannot matter. The
   move of nearly the same size on 12-19 came with no deploy, the code version unchanged and the producer ruled out (the
   lead: the one labelled HD station spanning it moved 0.001 ms, and MadHat's PHC logged no step or mode change). That
-  makes the station the likelier source of both, but the record cannot exclude the deploy for the first.
+  makes the station the likelier source of both, but the record cannot exclude the deploy for the first. *Added later on 2026-12-20:* MadHat's journal for 22:15Z to 22:36Z shows one service event, the arm's
+  restart for that deploy at 22:27:36Z, and no bbgld restart, PHC step or mode change (the lead). The arm keeps no state
+  between captures: each mark comes from its own capture's samples and that capture's own watermark solve. The marks on
+  both sides are alike (mark sd 3.0 to 3.4 ns, frame rate within 8 ppb of the nominal period, watermark verdict PASS), so
+  both sides mark real bootstraps. And 83.1 ms is not a whole number of seconds modulo P (one second is 14.2 ms modulo P),
+  so it is not a slip of our integer second. No mechanism on our side is known; only the coincidence in time remains.
 - **RF12's lateness, quoted to 0.1 ms for site privacy:** 15.6026 s from 2026-12-18 22:50Z to 2026-12-19 17:00Z, then
   about 83.8 ms more.
 - **The lesson for BBG is the one this page already draws, made sharper:** this station moved its emission timing at least five
