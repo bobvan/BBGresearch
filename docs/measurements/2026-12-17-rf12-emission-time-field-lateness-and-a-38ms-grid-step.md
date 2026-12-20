@@ -71,8 +71,43 @@ timed against the watermark, at **22:55Z: lateness 15.603 s** (desk segment a3la
 field on our record (+3.552 s between 11-11 and 12-17, +38.0 ms inside one hour on 12-17). The code is the same on both
 days, a frame-index slip would be a whole period of 246 ms, and a locked producer's PHC cannot be 127 ms off, so the move
 is the station's. When inside the 30 hours it happened is not known: the label-free marks of the day are folded on an
-arbitrary configured phase and cannot date a label move. Consequence as before: the field is a usable UTC anchor only
+arbitrary configured phase and cannot date a label move. ⚠ *Corrected 2026-12-20 (Survey): that is true of a move of the FIELD, not of the frames, and every move here is the frames. See the next addendum, which dates most of the 127 ms.* Consequence as before: the field is a usable UTC anchor only
 with a bias that is current, hence the desk's age and step detector on every published bias.
+
+
+## Addendum 2026-12-20: the field never moved; the 127 ms is the frames moving, and they moved again on 12-19
+
+**Status: measured, except the split noted as inferred.**
+
+- **The stated-time field did not move between dates.** Reduced modulo P, all 382 frames that the X310 decoded on
+  2026-12-17 (15:40Z to 21:40Z) sit on one lattice. Every label MadHat's producer has decoded since 2026-12-18 22:50Z sits
+  on that same lattice. So every move in RF12's bias on our record is the frames moving against the times stamped on them,
+  as the 38.0 ms step was.
+- **A move of the frames shows in a mark with no label**: it moves the mark's arrival phase modulo P (a whole-period move
+  would not show, and none is needed to account for what follows). The addendum above wrongly said the day's label-free
+  marks could not date the move; that is true only of a move in the field.
+- **Dated from MadHat's marks** (Airspy R2, watermark-timestamped; its RF12 marks begin 2026-12-18 18:00Z). Only changes
+  between consecutive marks are quoted:
+
+  | when | move of the frames | how it was seen |
+  |---|---|---|
+  | 2026-12-17 16:20Z to 16:40Z | +38.0 ms | X310, labelled (this page) |
+  | 2026-12-17 21:40Z to 2026-12-18 18:00Z | +43.5 ms, **inferred** | the remainder of the 127 ms; no receiver was on RF12 then, so one move or several |
+  | 2026-12-18 22:20Z to 22:30Z | +83.1 ms | arrival phase, label-free mark then labelled mark |
+  | 2026-12-19 17:00Z to 17:10Z | +83.8 ms | labelled on both sides; the label lattice unchanged; caught by bbgnd's step detector |
+
+- **The 22:30Z move is not certain to be the station's.** It falls minutes after the deploy that added the label to the
+  arm (main 2a0606a, about 22:24Z). That change does not touch how the mark is timed: the mark is still the fitted A-part
+  start of the first bootstrap, and the frames are uniform modulo P, so which bootstrap comes first cannot matter. The
+  move of nearly the same size on 12-19 came with no deploy, the code version unchanged and the producer ruled out (the
+  lead: the one labelled HD station spanning it moved 0.001 ms, and MadHat's PHC logged no step or mode change). That
+  makes the station the likelier source of both, but the record cannot exclude the deploy for the first.
+- **RF12's lateness, quoted to 0.1 ms for site privacy:** 15.6026 s from 2026-12-18 22:50Z to 2026-12-19 17:00Z, then
+  about 83.8 ms more.
+- **The lesson for BBG is the one this page already draws, made sharper:** this station moved its emission timing at least five
+  times in about five weeks (+3.552 s, itself one move or several, +38.0 ms, about +43.5 ms, +83.1 ms and +83.8 ms), always the frames against their
+  stamps, and the stamps themselves held. A bias is usable only while it is current, and the step detector is what keeps
+  it so.
 
 ## Data
 
