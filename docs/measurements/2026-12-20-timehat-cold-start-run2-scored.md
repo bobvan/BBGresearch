@@ -129,9 +129,10 @@ and a measured rate sd in the claim; that is design work, not a defect found her
 Run 1's page left open whether the rate-aware wms gets the 17:30Z capture (taken at −55.7 ppm) RIGHT, not just PASSING.
 Caleb's double difference against truth answers it: RF12 stepped **+59.54 ms** between 09:20 and 09:30Z on 12-20 (a station
 event: MadHat, GNSS-locked, and TimeHat, on truth, both see it; bbgnd raised the step candidate at 09:35:33Z and confirmed it
-at 09:45:33Z). TimeHat's 17:30Z mark under the rate-aware fold reads that step **within 2 ns of MadHat's** measurement of
-it near 17:30Z; the watermark solution TimeHat ran would have read it 0.36 µs off (its smeared fine time). One mark at
-one rate; the simulation sweep covers the rest of the envelope. It is RF12's third step in five weeks (+3.552 s by 12-17,
+at 09:45:33Z). TimeHat's 17:30Z mark under the rate-aware fold reads that step **within 2 ns of MadHat's** near 17:30Z
+(+1.9 ns; +9.1 ns against all 47 post-step marks), inside the 11 to 27 ns scatter of either population. The watermark
+solution TimeHat ran refused the capture (coherence 0.72), and its fine time, computed anyway, reads the step 0.36 µs off
+(−365 ns; Caleb re-ran the deployed version on the same sample). One mark at one rate; the simulation sweep covers the rest of the envelope. It is RF12's third step in five weeks (+3.552 s by 12-17,
 +38.0 ms on 12-17, +59.54 ms on 12-20), which is the reason a published bias carries its age and a step detector.
 
 ## Not established

@@ -303,6 +303,11 @@ Scored on bbgld's per-second would-open log (its phase estimate, sd, |phase| + k
 - A TRUTH comparison of the 17:30Z capture's mark under the rate-aware wms. That wms PASSES the capture on real data, and
   in simulation from −160 to +160 ppm in both signs (PASS at +20, +55.7, +100 and +160 ppm), with t_of within 7 ns of truth.
   47763a8's rate refusals begin from about −35 ppm. The deployed 47763a8 wms was never simulated at positive ε.
+  ⚠ **CLOSED 2026-12-20 (Caleb, MEASURED):** RF12 stepped +59.54 ms at 09:20–09:30Z (MadHat and truth both see it; bbgnd
+  confirmed the step at 09:45:33Z), and TimeHat's 17:30Z mark under the rate-aware fold reads that step within 2 ns of
+  MadHat's near 17:30Z (+1.9 ns), inside the 11 to 27 ns scatter of either population; the deployed wms refused the capture,
+  and its fine time, computed anyway, reads the step 0.36 µs off. One mark at one rate.
+  `2026-12-20-timehat-cold-start-run2-scored.md`, *What run 1's open item became*.
 - One run, one indoor whip, one producer on the same site; the between-site case (NewHat as producer) did not run.
 
 ## Evidence
