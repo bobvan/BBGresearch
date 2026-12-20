@@ -557,6 +557,12 @@ anything before 2026-09-22 is NewHat, and between 09-22 and 09-27 is MadHat.
   bbgld hosts, runs the clustering/selection (reject falsetickers, weight survivors, compare against its own timebase) and
   the network solve, and is the trustworthy reference for hosts booting. **At least two per metro** — two detect a
   disagreement, three resolve it. `docs/design/bbg-time-distribution-and-trust.md`, `network-observability.md`.
+  ⚠ **NOT an authority** (Bob, 2026-12-20): bbgnd is an **analysis center**, a collection and processing point for
+  common-view observations. A BBG clock takes its products (SigNetCorrs) as a remote FEED beside its own observations and
+  decides for itself; its own evidence can refuse a product (the NTS path refuses a SigNetCorr 38 ms off). "Trustworthy
+  reference for hosts booting" above is the 2026-09-27 wording, and it applies to bbgnd's role as an NTS source, which the clock
+  then weighs as it weighs any other. "Remote" in REMOTE mode and `bbgad@remote` names the feed, not who decides.
+  `docs/design/bbgnd-as-an-analysis-center.md`, *The clock decides*.
 ## The survey
 
 Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the reasoning.
@@ -599,6 +605,17 @@ Survey's vocabulary, from `docs/carrier-viability-ledger.md`, which carries the 
   - **In running text:** "sig clock", "local sig correction", "network sig correction".
   - **"Tracking" is deliberately NOT used for this:** to a GNSS reader it means a receiver's signal-tracking loops.
   - `docs/design/bbgnd-transmitter-filter.md`, `docs/design/inter-clock-exchange-over-ntrip.md`.
+- **Frequency ensemble · time-anchor ensemble** (Bob, 2026-12-20). Two ways of combining clocks; do not let one stand
+  for the other. A **frequency ensemble** combines members' RATES into one timescale, weighted by stability: every
+  member contributes and an error is diluted (bbgnd's paper clock, its ensemble rate; the KF inside bbgld). A
+  **time-anchor ensemble** combines independent statements of WHICH second, and where in it (NTS operators, SoOP labels
+  and marks through an analysis center's products, the clock's own GNSS). It combines by AGREEMENT within each member's
+  bound (Marzullo), never by averaging: a member outside its bound is refused by name, and a split is a detection.
+  Members are counted by **PROVENANCE**, not by number: the servers of one NTS operator are one witness, and so is every
+  SoOP anchor resting on one bbgnd and its producers. Hence the cold start's rule (Bob, 2026-12-20): at least two NTS
+  operators for the second, and one SoOP for the fine time; a second broadcaster is a confirmation, not a requirement.
+  Each clock forms its own time-anchor ensemble (`bbgld_coldstart.decide`); a frequency ensemble can be formed centrally.
+  `docs/design/bbgnd-as-an-analysis-center.md`, *The clock decides*.
 - **Paper clock** (Bob, 2026-12-19, replacing "desk" as the name for what bbgnd maintains; the metrology term for a timescale
   that exists only as computed numbers, formed from physical clocks it does not own, as TAI and the USNO master clock are; the
   GPS community's "composite clock" is the same idea). bbgnd's paper clock is the ensemble of a metro's SigClocks, each a

@@ -32,6 +32,32 @@ Vocabulary that follows: bbgld is an **observation site** (or a station, where t
 right); bbgnd is an **analysis center for signals of opportunity**; a SigNetCorr is a **clock product**; the paper
 clock is the **reference timescale** the products are expressed against.
 
+## The clock decides: products are a witness, not an authority
+
+Bob, 2026-12-20: *"If we think of bbgnd as an Analysis Center, then it's not authoritative, it's just a collection
+and processing point for common view observations. So I think of bbgld as having a remote feed from bbgnd, along
+with its own local observations, making independent decisions. I'm seeing the difference here between a frequency
+ensemble, and a time anchor ensemble."*
+
+The IGS picture already works this way. A PPP user is not commanded by an analysis center. It takes the clock products
+as inputs beside its own observations, forms its own solution, and runs its own integrity checks (RAIM, residual
+tests). A product that fails them is excluded, and the center is not consulted. A BBG clock stands in the same place,
+and the two kinds of combination it meets are different in kind:
+
+| | frequency ensemble | time-anchor ensemble |
+|---|---|---|
+| combines | members' RATES (and phase continuity) into one timescale | independent statements of WHICH second, and where in it |
+| how | weighted by stability; every member contributes, and an error is diluted by the others' weight | by AGREEMENT within each member's bound (Marzullo); a member outside its bound is refused by name, a split is a detection; never averaged |
+| members counted by | weight | PROVENANCE: the servers of one NTS operator are one witness, and every SoOP anchor resting on one bbgnd and its producers is one witness |
+| who forms it | can be formed centrally: bbgnd's paper clock (its ensemble rate); locally, the KF inside bbgld | each clock, for itself: `bbgld_coldstart.decide` |
+| a bad member is | a weighting problem | a detection |
+
+So bbgnd's SigNetCorrs enter a clock's time-anchor ensemble as one witness among the clock's own: its NTS reads (at
+least two operators agreeing) and, when it has one, its own GNSS. The clock refuses a product its own evidence
+contradicts. MEASURED in the selftest, live as a dry run on TimeHat from 2026-12-20: a SigNetCorr 38 ms off is refused
+by NTS by name, and the other stations carry the step. "Remote" in bbgld's REMOTE mode and in `bbgad@remote` names
+the FEED, not who decides. The decision runs on the clock.
+
 ## Where the analogy bends
 
 **The sources do not move, and that is the central difference.** In GNSS, satellite motion decorrelates orbit
