@@ -361,6 +361,18 @@ class SigClockMarks:
         return med, spread
 
     # ------------------------------------------------------------------ publication
+    def _published_grid(self, tr):
+        """THE GRID B WAS DEFINED ON, which is the one a consumer's label-free marks must be folded on (2026-12-20, the lead: NTS
+        caught it).  In a segment holding a label, observe() measures every mark against the station's own label grid (L_ref +
+        k P) and B = mark - label; only before any label does it use the configured grid_phase.  The two differ by an
+        arbitrary offset mod P, and publishing the CONFIGURED phase beside a labelled B put a label-free consumer that offset
+        away from the truth: MEASURED 2026-12-20 on a3:rf12, configured 183.130712 ms, labels at 10.666667 ms mod P, so
+        MadHat's own RF12 mark read E = +73.98 ms label-free against -0.000005 ms labelled, and TimeHat's label-free RF12 sat
+        +77.8 ms from six NTS operators (bound 21 ms).  It also made RF12 a wrong checker for every HD label on the label path."""
+        if tr is not None and tr.label_ref is not None:
+            return float(tr.label_ref % self.period)
+        return float(self.grid_phase % self.period)
+
     def publish(self, now_gps_ns):
         """-> dict of sigcorr2_encode's arguments (by name), or None if no producer can carry it.  'why' says which."""
         usable = {p: tr for p, tr in self.tracks.items() if tr.usable(now_gps_ns)}
@@ -398,7 +410,7 @@ class SigClockMarks:
                 "omega_ns_s": om if om is not None else 0.0,
                 "sd_theta_ns": sd_theta, "sd_omega_ns_s": sd_omega, "cov": 0.0,
                 "n_clocks": len(usable), "flags": flags, "ref": self.ref, "period_ns": self.period,
-                "grid_phase_ns": self.grid_phase_ns, "steps": max((tr.steps for tr in self.tracks.values()), default=0),
+                "grid_phase_ns": self._published_grid(chosen), "steps": max((tr.steps for tr in self.tracks.values()), default=0),
                 "last_step_gps_ns": max(last) if last else 0, "now_gps_ns": now_gps_ns,
                 "via": via, "producer": chosen.producer, "sd_parts": {"fit": sdB, "offset": off_sd, "wander": sdw,
                                                                        **(chosen.sys_sd_parts or {})}}
@@ -643,6 +655,21 @@ def _selftest():
     assert e["event"] == "step_confirmed" and e["kind"] == "edge" and abs(e["fold_ns"] - 38.0e6) < 100, e
     # a 60 ns change on RF12 is under the floor: confirmed, not a step
     assert rf.observe(b_obs(8, B12 + 38.0e6 + 40))["event"] == "confirm"
+    # --- THE PUBLISHED GRID (2026-12-20): the live config gave RF12 a grid phase (183.130712 ms) that is NOT its label grid.
+    #     Labelled marks define B against their labels; the frame must carry THAT grid, so a consumer folding a label-free
+    #     mark recovers the same E as a labelled one.  (Every case above configured the label grid itself, so this never ran.)
+    rg = SigClockMarks("ATSC3-RF12-GRID", 4, 207_000_000, P12, 183_130_712, "MadHat", {"x310"})
+    for k in range(6): assert rg.observe(b_obs(k, B12))["event"] in ("first", "confirm")
+    pg = rg.publish(T0 + 5 * MIN5 + 10 ** 9)
+    assert abs(pg["grid_phase_ns"] - float(G12 % P12)) < 2.0 and abs(pg["theta_ns"] - B12) < 100, (pg["grid_phase_ns"], float(G12 % P12))
+    o9 = b_obs(9, B12); E_true = -23_456_789                         # a consumer whose PHC is 23.5 ms behind (inside P/2), label-free
+    m9 = o9["mark_gps_ns"] + E_true
+    E_free = S.mark_only(m9, Fraction(pg["theta_ns"]), 0, P12, pg["grid_phase_ns"])["E_ns"]
+    assert abs(float(E_free) - E_true) < 100, float(E_free) - E_true
+    R.sigcorr2_encode(**{k: pg[k] for k in ("sig_id", "freq_hz", "observable", "epoch_gps_ns", "theta_ns", "omega_ns_s", "sd_theta_ns",
+                         "sd_omega_ns_s", "cov", "n_clocks", "flags", "ref", "period_ns", "grid_phase_ns", "steps", "last_step_gps_ns",
+                         "now_gps_ns")})                                 # the published grid is in [0, P): the wire accepts it
+    print("published grid OK: a labelled B goes out on its LABEL grid, not the configured one; a label-free consumer recovers E", flush=True)
     # --- LABEL-FREE RF12 marks (bbgad_atsc3's bootstrap arm sends label None): accepted on observable 4 as B mod P,
     #     published with FLAG_LABEL_FREE and theta folded to (-P/2, P/2]; an edge step is seen, a whole-period
     #     (label) step is invisible by construction; a B sitting at +P/2 does not split the track (unwrap to prediction)

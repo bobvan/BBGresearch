@@ -160,7 +160,8 @@ def sigcorr_decode(p):
 # 13 ms from HD's half-frame boundary).  `epoch` is the last CONFIRMING observation (re-measured, no step), never the last
 # change; `bbgnd_now` is stamped on every message, so age = bbgnd_now - epoch needs no local clock (a no-NTP consumer's
 # REALTIME is not a clock).  The period is an exact RATIONAL in ns so no consumer re-derives it; grid_phase is the label
-# grid's phase mod the period on the GPS scale (0 for HD by the ALFN's definition; measured for an ATSC 3.0 station).
+# grid's phase mod the period on the LABELS' scale, the grid the published B was defined on (0 for HD by the ALFN's
+# definition; for an ATSC 3.0 station its time field's grid: a3:rf12 96000000/9 ns on TAI since 1970, 2026-12-20).
 # Version 1 stays for PN511 and the pilot.  sigcorr_decode() is UNCHANGED and still refuses version 2, so a v1 consumer
 # (bbgad_signet) can never ingest a mark-on-grid SigClock as a PN511 one.
 SIGCORR2_FMT = ">B16sIBqddfffBB8sQIdHqq"
