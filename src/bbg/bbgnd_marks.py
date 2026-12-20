@@ -78,12 +78,20 @@ RATE_WANDER = {3: 5e-9,      # ... and at EVERY n the rate itself wanders betwee
                              # (4): 1e-12 is what RF12's record supports (three marks collinear to 2 ns over 45 min); 1e-10
                              # would have passed the selftest's 300 ns ramp residual at 45 min
 RATE_SD_FLOOR_PPB = {3: 50.0,  # the LOCK test's floor on the producer's within-capture frame rate sd: a different quantity
-                     4: 0.0}   # from the wander.  MEASURED 12-18 on the labelled HD station: +66 +-12 ppb from 13 s of block timing in the
+                     4: 10.0}  # from the wander.  MEASURED 12-18 on the labelled HD station: +66 +-12 ppb from 13 s of block timing in the
                                # 23:20Z capture against -18.6 ppb between the 23:20Z and 23:40Z marks, an error of at least
                                # 85 ppb on a claimed 12, so the 13 s rate is not usable at the 10 ppb level and the lock test
                                # was reading the producer's optimism as a station fault.  UNLOCKED then means a frame clock
                                # grossly off GPS (K_RATE x 50 = 250 ppb; the +458 ppb station is), not one that drifts: drift
-                               # is the step test's business, with the clock model above.  Provisional, from one instance
+                               # is the step test's business, with the clock model above.  Provisional, from one instance.
+                               # ATSC 3.0 (4), 2026-12-20 (Survey, MEASURED; the lead set 10): RF12 at MadHat read UNLOCKED in six
+                               # episodes over 38 h (8 h 10 min; 'frame rate -12 to -22 ppb is 5-7 sd from zero') while its frame
+                               # PHASE, GNSS-locked, was flat to <= 0.02 ppb through every one: the per-capture rate's error is
+                               # not in its sd (cause open; Caleb: not wms's first-anchor bias at MadHat, where RF12 pairs with Q4).
+                               # 246 recent marks: median -6.5, min -21.7, sd 2.9 median.  Floor 0 flagged 20; 5 flagged 0 with
+                               # ~15 % margin, which rate_at's ~-3.3 ppb shift there would use up; 10 gives >= 50 ppb.  It costs no
+                               # detection: a real 50 ppb drift moves RF12's phase 30 us in one 10 min cadence, against the step
+                               # test's ~0.1-0.2 us limit.  Interim, until the lock test reads the phase fit's omega
 FLOOR_NS = {3: 2000.0,       # ... and at least this far: HD frame clocks (edge scatter 0.2-0.8 us on clean records)
             4: 60.0}         #     ATSC 3.0 bootstrap clocks (15 ns across epochs)
 SCATTER_MIN_N = 4            # ... and at least K_STEP x the segment's OWN residual scatter once it has this many points
@@ -697,6 +705,20 @@ def _selftest():
     for k in range(6): assert rf.observe(b_obs(k, B12))["event"] in ("first", "confirm")
     rf.observe(b_obs(6, B12 + 38.0e6)); e = rf.observe(b_obs(7, B12 + 38.0e6))
     assert e["event"] == "step_confirmed" and e["kind"] == "edge" and abs(e["fold_ns"] - 38.0e6) < 100, e
+    # --- RF12's LOCK FLOOR (2026-12-20): the live spurious UNLOCKED, -21.7 ppb with a claimed sd of 1 (21.7 sd), stays LOCKED under
+    #     RATE_SD_FLOOR_PPB[4] = 10 (hypot gives 10.05, 2.2 sd); a frame clock 100 ppb off GPS is still UNLOCKED.  CONTROL: the same
+    #     -21.7 ppb under the old floor 0 sets UNLOCKED, as it did live
+    ru = SigClockMarks("ATSC3-RF12-LOCK", 4, 207_000_000, P12, float(G12), "MadHat", {"x310"})
+    for k in range(3): ru.observe(b_obs(k, B12, frame_rate_ppb=-21.7, frame_rate_sd_ppb=1.0, wm_rate_sd_ppb=0.1))
+    assert not ru.tracks["MadHat"].unlocked, ru.tracks["MadHat"].unlocked_why
+    ru.observe(b_obs(3, B12, frame_rate_ppb=-100.0, frame_rate_sd_ppb=1.0, wm_rate_sd_ppb=0.1)); assert ru.tracks["MadHat"].unlocked
+    old_floor = RATE_SD_FLOOR_PPB[4]; RATE_SD_FLOOR_PPB[4] = 0.0
+    try:
+        r0 = SigClockMarks("ATSC3-RF12-LOCK0", 4, 207_000_000, P12, float(G12), "MadHat", {"x310"})
+        r0.observe(b_obs(0, B12, frame_rate_ppb=-21.7, frame_rate_sd_ppb=1.0, wm_rate_sd_ppb=0.1))
+        assert r0.tracks["MadHat"].unlocked and "sd from zero" in r0.tracks["MadHat"].unlocked_why, r0.tracks["MadHat"].unlocked_why
+    finally:
+        RATE_SD_FLOOR_PPB[4] = old_floor
     # a 60 ns change on RF12 is under the floor: confirmed, not a step
     assert rf.observe(b_obs(8, B12 + 38.0e6 + 40))["event"] == "confirm"
     # --- THE PUBLISHED GRID (2026-12-20): the live config gave RF12 a grid phase that is NOT its label grid (here a FICTITIOUS
