@@ -150,6 +150,19 @@ take NewHat's own GNSS as truth. It is the most direct demonstration that distri
   Airspy's int16 single-stream layout) and RTL captures written as one retune stream by `bbgld_radio`. The HD arm's
   channelizer is rate-agnostic, and nrsc5 with its patch must be built on NewHat.
 
+  ⚠ **MEASURED later on 2026-12-20 (Caleb, change-free; Hardy's reading):** no NewHat receiver can give a wms PASS today,
+  for two different reasons.
+  - **NESDR2 on the attic dipole:** no usable watermark. The comb is not proved at 30.048, 103.5 or 207 MHz, and the PPS
+    slot margin is 0.45 dB. The dipole does hear RF12, 30.4 dB over the floor in a 1.8 MHz slice, unclipped.
+  - **NESDR1 on the whip leg:** the comb is strong (43.1 dB at 30.048 MHz, anchor fit 1.45 ns rms), but the PPS slot
+    margin is 0.00 dB, so a solve has no cell. A Wilkinson off that leg would inherit the same deficit.
+
+  Hardy's recommendation is now a **V1 one-line tap board on the dipole feed**, with J2's values (1 kΩ + 15 pF comb,
+  560 Ω + 33 pF PPS): PPS +5 to +7 dB over a comb edge from 30 to 75 MHz at FoB0. It gives the antenna that hears RF12
+  its own watermark at a ratio known to work. Bob builds it at home and installs it on a visit, and a RULE 1 re-proof of
+  every NewHat leg follows. A free test runs first: an anchor-tune and gain sweep on NESDR1 for PPS margin, in case the
+  whip leg can be rescued remotely.
+
   The arm starts only after TimeHat is scored. Until then its marks would reach the live intake and change TimeHat's
   inputs.
 - **M2. Geometry and producer combination in the intake.** Validated by withholding NewHat.
