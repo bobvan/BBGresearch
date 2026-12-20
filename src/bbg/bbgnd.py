@@ -418,6 +418,9 @@ ul{margin:0;padding-left:18px;color:var(--mut);font-size:12px}
 <h1>SigClocks watched <span id=solve class=pill></span> <span id=pub class=pill></span></h1>
 <p>A SigClock is the clock behind one observable signal. Its SigNetCorr is bbgnd's estimate from every contributing clock's observations. Rate is against UTC via GPS; negative means the clock runs slow.</p>
 <div class=wrap><table><thead><tr><th>SigClock</th><th>SigNetCorr rate</th><th>phase &plusmn;</th><th>observed by</th></tr></thead><tbody id=sigs></tbody></table></div>
+<h1>station biases &middot; mark intake <span id=mcount class=pill></span></h1>
+<p>One row per configured station that publishes a time mark. Bias is the station's offset from UTC via GPS: when its labelled mark leaves the transmitter, minus what the label says, as measured by the GNSS-locked producers. It is shown to 0.1 ms (finer values are a delay to a producer's site and stay on the caster). Rate is the bias's drift; a GPS-locked exciter sits near 0 ppb. Age is since the last confirming observation.</p>
+<div class=wrap><table><thead><tr><th>station</th><th>bias</th><th>bias &plusmn;</th><th>rate</th><th>status</th><th>last confirmed</th><th>producers</th><th>last event</th></tr></thead><tbody id=marks></tbody></table></div>
 <h1>notes</h1><ul id=notes></ul>
 <script>
 const f=(v,d)=>v===null||v===undefined?'&mdash;':(+v).toFixed(d);
@@ -442,6 +445,22 @@ function render(s){
  const P=s.published; pub.textContent=P?`SigNetCorr published to /${P.mount} ${age(now-P.t)}`:'not published yet';
  pub.className='pill '+(P&&now-P.t<90?'ok':'warn');
  notes.innerHTML=(s.notes||[]).map(n=>`<li>${n}</li>`).join('');
+ const OBS={3:'HD Radio frame',4:'ATSC 3.0 bootstrap'}, M=(s.marks||{}).sigclocks||{}, nowtai=now+37;
+ const us=v=>v===null||v===undefined?'&mdash;':v<1000?f(v,0)+' ns':v<1e6?f(v/1e3,1)+' &micro;s':f(v/1e6,1)+' ms';
+ const rows=Object.entries(M).sort((a,b)=>((a[1].published||{}).freq_hz||0)-((b[1].published||{}).freq_hz||0));
+ let npub=0;
+ marks.innerHTML=rows.map(([n,v])=>{const P=v.published||{}, has=P.B_s_0p1ms!==undefined; npub+=has;
+  const st=!has?'<span class=pill>not published</span>':[P.unlocked?'<span class="pill warn">unlocked</span>':'<span class="pill ok">locked</span>',
+   P.label_free?`<span class="pill warn">label-free &middot; mod ${f(P.period_ns/1e6,1)} ms</span>`:'',(P.flags&4)?'<span class="pill bad">step pending</span>':''].join(' ');
+  const pr=Object.entries(v.producers||{}).map(([p,t])=>`<div><span class=nm>${p}</span> <span class=un>${t.steps} steps${t.unlocked?' &middot; unlocked':''}${t.pending?' &middot; pending':''}</span></div>`).join('')||'<span class=un>none</span>';
+  const le=v.last_event||{};
+  return `<tr><td class=nm>${n}<span class=sub>${P.freq_hz?f(P.freq_hz/1e6,1)+' MHz &middot; ':''}${OBS[P.observable]||''}</span></td>
+  <td>${has?P.B_s_0p1ms+' s':'&mdash;'}</td><td>${us(P.sd_theta_ns)}</td>
+  <td>${has?f(P.omega_ns_s,3)+' ppb':'&mdash;'}<span class=sub>${P.sd_omega_ns_s!=null?'&plusmn; '+f(P.sd_omega_ns_s,3):''}</span></td>
+  <td style="text-align:left">${st}</td><td>${P.epoch_gps_ns?age(nowtai-P.epoch_gps_ns/1e9):'&mdash;'}<span class=sub>${P.n_clocks!=null?P.n_clocks+' producer'+(P.n_clocks==1?'':'s'):''}</span></td>
+  <td style="text-align:left">${pr}</td><td style="text-align:left" class=un>${le.event||''}${le.why?' &middot; '+le.why:''}</td></tr>`}).join('')
+  ||'<tr><td colspan=8 class=un>no mark intake configured</td></tr>';
+ mcount.textContent=npub+' of '+rows.length+' published';
 }
 async function tick(){try{const r=await fetch('api/state');render(await r.json())}catch(e){st.textContent='bbgnd unreachable';st.className='pill bad'}}
 tick();setInterval(tick,5000);

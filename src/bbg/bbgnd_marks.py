@@ -540,7 +540,19 @@ class Desk:
                                            for p, tr in sc.tracks.items()},
                              "last_event": {k: le.get(k) for k in ("event", "producer", "why", "kind", "capture_id")},
                              "published": {k: pub.get(k) for k in ("epoch_gps_ns", "flags", "via", "producer", "steps",
-                                                                   "n_clocks", "sd_theta_ns")}}
+                                                                   "n_clocks", "sd_theta_ns", "sd_omega_ns_s", "omega_ns_s",
+                                                                   "freq_hz", "observable")}}
+                if pub:
+                    # THE STATION BIAS for the page (Bob, 2026-12-19: "see the biases it computes for each station"), ROUNDED to
+                    # 0.1 ms: at ns a field-labelled theta is a delay to the producer's site and stays on the caster
+                    # (docs/reference/site-privacy-and-rounding.md); at 0.1 ms it says what the station's clock is doing
+                    # (RF12 15.4 s late, an HD exciter 27 years off) and nothing about where anyone listens.  A string, exact.
+                    th = Fraction(pub.get("theta_exact_ns", pub["theta_ns"]))
+                    q = round(th / 100_000)                       # whole 0.1 ms
+                    sig[name]["published"]["B_s_0p1ms"] = f"{'-' if q < 0 else ''}{abs(q) // 10_000}.{abs(q) % 10_000:04d}"
+                    sig[name]["published"]["period_ns"] = float(pub["period_ns"]) if pub.get("period_ns") is not None else None
+                    sig[name]["published"]["label_free"] = bool(pub["flags"] & R.FLAG_LABEL_FREE)
+                    sig[name]["published"]["unlocked"] = bool(pub["flags"] & R.FLAG_UNLOCKED)
             return {"counts": dict(self.counts), "sigclocks": sig}
 
 
