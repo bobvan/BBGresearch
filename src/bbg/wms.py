@@ -504,6 +504,7 @@ LOCATE_MARGIN_NS = 2000.0     # ... and every rival outside this, or the loss is
 LOCATE_VERIFY_NS = 100.0      # the winner's comb-at-X D from its OWN build must agree with the analytic score to this, or the loss is
                               # not located (2026-12-20): the analytic shift is exact up to the fold grid's block choice (a few ns)
 LOCATE_VERIFY_ALL = False     # True: build EVERY candidate as well and record its built score beside the analytic one (selftest only)
+LOCATE_EDGE_BUILD = True      # a decision within LOCATE_VERIFY_NS of LOCATE_TOL or LOCATE_MARGIN is taken on BUILT scores (False: selftest control only)
 
 
 def _wrap_cell_ns(v):
@@ -875,18 +876,22 @@ def solve(mm, side, device=None):
                 # excursion's offset, and D moves by exactly that offset / fs mod the cell (the anchors' offsets, so the bridges,
                 # are the same for every assignment: test 3 fixed each pair's total).  The winner is then BUILT and its own D must
                 # agree with the analytic score (LOCATE_VERIFY_NS).  Was one full build per assignment: 57 for [18, 2] (14 min)
-                base = cands[0]; wb = []; rb = build(base["offsets"], wb); nbuild += 1
+                # c0, never "base": solve's outer `base` (the RTL retune-slip offsets) is what a refused record reports below (Survey)
+                c0 = cands[0]; wb = []; rb = build(c0["offsets"], wb); nbuild += 1
+                # which excursions discriminate is taken from the base build ONLY: comb presence at X (a coherence median) does not
+                # depend on the shift, which the all-candidate agreement on real captures supports (<= 0.2 ns, MadHat 12-18); if it
+                # ever did, the winner's own build below is the only guard, and it refuses on disagreement (the lead's review)
                 dbase = {x["i"]: x["comb_at_x"]["D_ns"] for x in rb["x"] if x.get("comb_at_x", {}).get("present")}
                 cl = [abs(t["closure_ns"]) for t in rb["tests"]["4_closure"]["pairs"]]
                 gap_after = [p["gap_samples"] for p in rb["tests"]["3_pps_vs_comb"]["pairs"]]
                 for c in cands:
-                    dx = {i: _wrap_cell_ns(d0 + (c["offsets"][i] - base["offsets"][i]) / fs * 1e9) for i, d0 in dbase.items()}
+                    dx = {i: _wrap_cell_ns(d0 + (c["offsets"][i] - c0["offsets"][i]) / fs * 1e9) for i, d0 in dbase.items()}
                     # comb-at-X ASSIGNS (a wrong assignment moves X by 8192 samples, not a whole number of cells); test 4 only CHECKS
                     # the total between consecutive Q, which test 3 already fixed, so it is the same for every assignment of one pair
                     # and never chooses between them; it is recorded beside the score and judged on the chosen record
                     c.update(score_ns=(max(abs(v) for v in dx.values()) if dx else None), D_ns=dx, discriminator=("comb_at_X" if dx else "none"),
                              closure_ns=(max(cl) if cl else None), gap_after=gap_after, score_method="analytic")
-                    if c is base: c.update(r=rb, why=wb, score_method="built", score_built_ns=c["score_ns"])
+                    if c is c0: c.update(r=rb, why=wb, score_method="built", score_built_ns=c["score_ns"])
                     elif LOCATE_VERIFY_ALL:
                         wv = []; rv = build(c["offsets"], wv); nbuild += 1
                         dv = [abs(x["comb_at_x"]["D_ns"]) for x in rv["x"] if x.get("comb_at_x", {}).get("present")]
@@ -909,10 +914,25 @@ def solve(mm, side, device=None):
                     rec["why"].append(f"retune loss of {ks} x {QN} samples cannot be LOCATED among {len(cands)} assignments: no coherent comb at any "
                                       "excursion (test 4 checks the total between Q and cannot assign it)")
                 else:
-                    scored.sort(key=lambda c: c["score_ns"]); win = scored[0]
-                    rival = scored[1]["score_ns"] if len(scored) > 1 else float("inf")
-                    if win["score_ns"] > LOCATE_TOL_NS or rival < LOCATE_MARGIN_NS:
-                        rec["why"].append(f"retune loss of {ks} x {QN} not located: best assignment {win['lost_at']} leaves comb-at-X D {win['score_ns']:.0f} ns "
+                    scored.sort(key=lambda c: c["score_ns"]); win = scored[0]; rest = scored[1:]
+                    # NEAR A BOUND, decide on BUILT scores (the lead's review, 12-20): the analytic score is good to a few ns, so a
+                    # winner within LOCATE_VERIFY_NS of LOCATE_TOL, or a rival within it of LOCATE_MARGIN, is BUILT and its own D
+                    # decides -- the old loop's rule for the same candidates, so new and old agree by construction, not only on
+                    # the captures tried.  Far from both bounds the analytic score decides; at most a few extra builds, at the edge
+                    if LOCATE_EDGE_BUILD:
+                        if win["score_ns"] <= LOCATE_TOL_NS + LOCATE_VERIFY_NS: built(win)
+                        if rest and rest[0]["score_ns"] >= LOCATE_MARGIN_NS - LOCATE_VERIFY_NS:
+                            for c in rest:
+                                if c["score_ns"] < LOCATE_MARGIN_NS + LOCATE_VERIFY_NS: built(c)
+                    sc = lambda c: c["score_built_ns"] if c.get("score_built_ns") is not None else c["score_ns"]
+                    off = [c for c in [win] + rest if c.get("score_built_ns") is not None and abs(c["score_built_ns"] - c["score_ns"]) > LOCATE_VERIFY_NS]
+                    win_s = sc(win); rival = min([sc(c) for c in rest] or [float("inf")])
+                    if off:
+                        rec["why"].append(f"retune loss of {ks} x {QN} not located: the analytic score is off its own build by more than "
+                                          f"{LOCATE_VERIFY_NS:.0f} ns for {[c['lost_at'] for c in off]} "
+                                          f"({[(round(c['score_ns']), round(c['score_built_ns'])) for c in off]} ns)")
+                    elif win_s > LOCATE_TOL_NS or rival < LOCATE_MARGIN_NS:
+                        rec["why"].append(f"retune loss of {ks} x {QN} not located: best assignment {win['lost_at']} leaves comb-at-X D {win_s:.0f} ns "
                                           f"(bound {LOCATE_TOL_NS:.0f}), next {rival:.0f} ns (needs {LOCATE_MARGIN_NS:.0f})")
                     else:
                         built(win); dv = win["score_built_ns"]
@@ -922,6 +942,9 @@ def solve(mm, side, device=None):
                                               f"bound {LOCATE_TOL_NS:.0f})")
                         else:
                             chosen, corr = win["r"], win; why0 = win["why"]
+                            if rest:
+                                rc_ = min(rest, key=sc); win["rival_ns"] = sc(rc_)
+                                win["rival_method"] = "built" if rc_.get("score_built_ns") is not None else "analytic"
             rec["retune_loss"] = {"quantum": QN, "blocks_per_pair": ks, "gap_samples": [p["gap_samples"] for p in t3], "builds": nbuild,
                                   "by_construction": amb, "score_method": ("none: refused by construction" if amb is not None else
                                                                            "analytic from one build, the winner built and checked"),
@@ -1011,8 +1034,8 @@ def solve(mm, side, device=None):
             xr["retune_correction"] = {"method": "count", "samples": o, "ns": o / fs * 1e9, "sd_ns": resid / fs * 1e9, "closure_ns": closure, "cal_id": None,
                                        "discriminator": corr["discriminator"], "lost_at": corr["lost_at"], "quantum": QN,
                                        "basis": f"measured in THIS capture: test 3 short by {ks} x {QN}, located at retunes {corr['lost_at']} "
-                                                f"by {corr['discriminator']} ({corr['score_ns'] if corr['score_ns'] is not None else float('nan'):.0f} ns; "
-                                                f"next candidate {scored[1]['score_ns'] if len(scored) > 1 else float('nan'):.0f} ns)"}
+                                                f"by {corr['discriminator']} ({corr.get('score_built_ns', corr['score_ns']) if corr.get('score_built_ns', corr['score_ns']) is not None else float('nan'):.0f} ns built; "
+                                                f"next candidate {corr.get('rival_ns', float('nan')):.0f} ns {corr.get('rival_method', '')})".replace(" )", ")")}
     rec["verdict"] = "PASS" if not rec["why"] else "FAIL"
     # The solve's own cost, in the record, so every host reports it every cycle: wall against CPU tells arithmetic from waiting
     # (MadHat, 2026-12-18: 18 min wall on a solve whose arithmetic is 2 to 4 min of one Pi core, the process at 54 to 62 % CPU).
@@ -1359,6 +1382,7 @@ def _selftest(quick=False):
         #     6 and 10 MS/s, and the loss is still located and corrected; the 2-block rival sits where the cell arithmetic puts
         #     it (8192 x 2 / 10 MS/s mod 15.625 us = 2,225 ns from whole; 1 block = 6,700 ns)
         global LOCATE_VERIFY_ALL
+        edge_note = []
         for fs_, nblk, at, la in ((6e6, 2, 1, {"0": 2, "1": 0}), (10e6, 2, 2, {"0": 0, "1": 2})):
             _, s0_, _ = _sim(fs=fs_)
             xiq, sideq, truthq = _sim(fs=fs_, drop_at=(s0_["segments"][at]["start"] + 100, nblk * RETUNE_QUANTUM)); pq = os.path.join(td, "rl_fast.cs16"); xiq.tofile(pq)
@@ -1380,6 +1404,33 @@ def _selftest(quick=False):
             for n in (int(0.4 * fs_), int(1.6 * fs_), int(2.6 * fs_)):
                 w, f = t_of(rq, n); wt, ft = truthq(n); e.append((w - wt) * 1e9 + (f - ft) * 1e9)
             assert max(abs(v) for v in e) < 10.0, (fs_, e)
+            # (iii) THE EDGES FIRE (the lead's review, 12-20): set a bound BETWEEN a candidate's analytic and built scores, so a
+            #       decision on the analytic score and one on the built score (the old loop's rule) come out different, and require
+            #       LOCATE_EDGE_BUILD to give the BUILT one.  6 MS/s: the WINNER's edge, LOCATE_TOL between its scores (the winner is
+            #       not the base build: analytic 10.5, built 1.1 ns); without the edge build the analytic gate refuses a capture the
+            #       old loop accepts.  10 MS/s: the RIVAL's edge, LOCATE_MARGIN between the runner-up's scores (analytic 2,228.8,
+            #       built 2,223.2 ns), the dangerous direction: without the edge build an unbuilt rival lets through an acceptance
+            #       the old loop refuses
+            winc = min(cs_, key=lambda c: c["score_built_ns"])
+            if fs_ == 6e6:
+                a_, b_ = winc["score_ns"], winc["score_built_ns"]; name = "LOCATE_TOL_NS"; mid = 0.5 * (a_ + b_)
+                want = {True: b_ <= mid, False: False}
+            else:
+                riv = min((c for c in cs_ if c is not winc), key=lambda c: c["score_built_ns"])
+                a_, b_ = riv["score_ns"], riv["score_built_ns"]; name = "LOCATE_MARGIN_NS"; mid = 0.5 * (a_ + b_)
+                want = {True: b_ >= mid, False: a_ >= mid}
+            assert want[True] != want[False], (fs_, name, a_, b_)          # the bound must separate the two rules, or nothing is shown
+            g_ = globals(); saved_b = g_[name]
+            try:
+                g_[name] = mid
+                for edge in (True, False):
+                    g_["LOCATE_EDGE_BUILD"] = edge
+                    re_ = solve(np.memmap(pq, dtype=np.int16, mode="r"), sideq)
+                    assert (re_["verdict"] == "PASS") == want[edge], (fs_, name, mid, edge, a_, b_, re_["why"])
+            finally:
+                g_[name] = saved_b; g_["LOCATE_EDGE_BUILD"] = True
+            edge_note.append(f"{name} at {mid:.1f} ns between analytic {a_:.1f} and built {b_:.1f} ({fs_ / 1e6:g} MS/s): "
+                             f"{'PASS' if want[True] else 'FAIL'} on the built score, {'PASS' if want[False] else 'FAIL'} without the edge build")
         # (ii) BY CONSTRUCTION: the boundary is predicted, not tuned.  With d the smallest block shift inside
         #      LOCATE_MARGIN - LOCATE_TOL of a whole cell, assignment m of k blocks around one excursion has a rival iff m >= d or
         #      m <= k - d, so EVERY assignment has one iff k >= 2d - 1.  d is computed here from the cell arithmetic alone, not by
@@ -1666,7 +1717,7 @@ def _selftest(quick=False):
     print(f"wms selftest OK -- clean stream PASS, t_of within {max(abs(e) for e in errs):.1f} ns of truth at three samples, comb proved "
           f"64k over rivals on every Q; comb-at-X picks the coherent family (the strongest power, an unrelated line set, has coherence "
           f"{pw['coh']:.2f}) and reads the injected band delay (-3.9 ns) as {d_sim:+.1f} ns (tol {tol:.1f}); a 1,000-sample loss FAILS test 3 "
-          f"({g3['gap_samples']:+.0f} samples, not a quantum, remainder printed); 8192-sample retune losses at retune 1, at retune 2 and 2 x at retune 1 are LOCATED by comb-at-X and corrected (PASS, t_of within 10 ns) peak RSS {mem_mb:.0f} MB on a 10 MS/s Q 5 s / X 13 s / Q 5 s capture (MadHat's plan) solved in a child (bound {MEM_MAX_MB}, VmHWM); with the logged test-2 steps resolved against them (a step inside the Q bracket is explained, its floor-shift residual recorded and flagged at half a quantum; a step at a retune outside the Q bracket is FATAL; a step with NO loss and test 3 passing inside the bracket is the floor moving, explained); with no comb at X the loss is refused as not locatable (two Q, and three Q: test 4 checks the total and cannot assign); a 6-sample slip FAILS test 4 ({t4['closure_ns']:+.0f} ns; clean closure {c4:+.1f} ns); "
+          f"({g3['gap_samples']:+.0f} samples, not a quantum, remainder printed); 8192-sample retune losses at retune 1, at retune 2 and 2 x at retune 1 are LOCATED by comb-at-X and corrected (PASS, t_of within 10 ns); location from ONE build, the analytic score of every assignment within 25 ns of its own build at 6 and 10 MS/s, the edges decided on BUILT scores ({'; '.join(edge_note)}), the by-construction boundary at 13 blocks (10 MS/s) and 9 (6 MS/s), both sides, and an 18-block loss at 10 MS/s refused with no build; peak RSS {mem_mb:.0f} MB on a 10 MS/s Q 5 s / X 13 s / Q 5 s capture (MadHat's plan) solved in a child (bound {MEM_MAX_MB}, VmHWM); with the logged test-2 steps resolved against them (a step inside the Q bracket is explained, its floor-shift residual recorded and flagged at half a quantum; a step at a retune outside the Q bracket is FATAL; a step with NO loss and test 3 passing inside the bracket is the floor moving, explained); with no comb at X the loss is refused as not locatable (two Q, and three Q: test 4 checks the total and cannot assign); a 6-sample slip FAILS test 4 ({t4['closure_ns']:+.0f} ns; clean closure {c4:+.1f} ns); "
           "a transport FAIL is a FAIL; " + raster_note + u8_note + "; " + ra_note)
 
 
