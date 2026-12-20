@@ -175,6 +175,11 @@ EPS_MAX = 20e-6               # the receiver-vs-PHC rate the proof's slices are 
                               # max(EPS_MAX, |measured eps|): TimeHat's PHC, slewed by bbgld to -55.7 ppm, put the comb 52 ppm from
                               # the Mini, and at -152 ppm (simulated) the EPS_MAX slices smeared the 64k column to 3.7 dB
 PROOF_SLICE_MIN_S = 0.001     # the shortest proof slice (was 0.005): at 160 ppm and 11.2 MS/s the slice must be 1.1 ms
+EPS_FOLD_MAX = 390e-6         # the largest |eps| the fold unwraps across 20 ms blocks (|eps| x BLOCK/fs < CELL/2): the proof is never
+                              # sized beyond it (the lead, review of ed3cb10)
+RATE_SD_SIZE_PPM = 0.1        # comb_rate sizes the proof only when its sd is under this: MEASURED 2.5 ppb median, 3.0 max over 312 TimeHat
+                              # anchors, so 40x margin; an absent comb can still fit 8 'lines' from carriers (12 dB in a +-3 kHz window is
+                              # ~1.6 dB over that window's noise maximum), and its rate then must not size anything (the lead)
 
 
 MEM_MAX_MB = 300              # peak RSS of one solve() on a 10 MS/s production capture, asserted in the selftest (2c)
@@ -193,7 +198,7 @@ def comb_proof(src, a, b, fs, slice_s=None, max_s=PROOF_MAX_S, min_db=PROOF_MIN_
     memory on 2026-12-18 when whole 10 MS/s segments were materialised)."""
     import require_signals as RS
     pq, qq = exact_ratio(fs); fs_r = fs * pq / qq
-    eps_sized = max(EPS_MAX, abs(float(eps)))
+    eps_sized = max(EPS_MAX, min(abs(float(eps)), EPS_FOLD_MAX))
     if slice_s is None: slice_s = max(PROOF_SLICE_MIN_S, min(0.4, 2.0 / (eps_sized * fs_r)))
     L = int(fs_r * slice_s); Lr = -(-L * qq // pq) if (pq, qq) != (1, 1) else L; Lr = -(-Lr // qq) * qq
     b = min(b, a + int(max_s * fs)); ns = max(1, (b - a) // Lr); vals = {int(g): [] for g in RIVALS if abs(fs_r / g - round(fs_r / g)) <= 1e-9}
@@ -277,7 +282,14 @@ def fine_series(src, a, b, o, fs, f0, blk=BLOCK, kmax=96, fr_max=FINE_FR_MAX, r=
     the old fold exactly.  Until then every block was folded at the NOMINAL period, which
     smears line fr by 2 pi fr eps x the block: TimeHat's fine-time coherence fell to 0.72 at 52 ppm and wms refused every
     capture after bbgld's runaway slew.  The fine time keeps its meaning: the edge relative to n0 on the nominal global grid,
-    walking at eps across blocks (q_fit's rate term), so blocks unwrap only while |eps| x blk < CELL / 2 (390 ppm at 20 ms)."""
+    walking at eps across blocks (q_fit's rate term), so blocks unwrap only while |eps| x blk < CELL / 2 (390 ppm at 20 ms).
+    FRAME (the lead's question, 12-20): the fine time is in RECEIVER (sample-count) seconds on the nominal grid, Phi(t) = r c - eps t
+    for edges at sample-count times j CELL / r + c, which is what t_of consumes (T - T_edge = dt - dPhi = r dt).  MEASURED on pure
+    lines (no noise, known r and c): within -0.90..+0.85 ns of it at -160 ppm, -0.33..+0.37 at -55.7, -0.04..+0.01 at -3.5, against
+    up to +15.4 ns from r x Phi.  That residual is periodic in Phi with the cell (corr -0.94 with sin(2 pi Phi / CELL)) and scales
+    with eps: the sub-block FFT's leakage between adjacent lines (a line at K(1 + eps) is off-bin by K eps).  The EXACT kernel at
+    fr x r leaves under 0.08 ns at all three, so a leakage-matrix correction would remove it; not done (0.025 ns at the Mini's
+    3.5 ppm, and it averages over a cell's walk), recorded with its bound."""
     G, per = fold_grid(fs); s0 = a + o; a_ = (-s0) % G; a += a_; s0 += a_; blk = (blk // G) * G
     if fr_max: kmax = min(kmax, int(fr_max * fs * 2 * per / LINE_HZ))  # in band only (FINE_FR_MAX): no alias carries a wrong label
     K = np.array([k for k in range(-kmax, kmax + 1) if k % (2 * per) == 0]); fr = K / (2 * per) * LINE_HZ; out = []
@@ -650,7 +662,8 @@ def solve(mm, side, device=None):
         a, b = g["start"] + st, g["end"]; q = {"i": g["i"], "fc_hz": g["fc_hz"]}
         try: rate = comb_rate(src, a, b, fs)         # first, so the proof's slices are sized for the MEASURED rate (2026-12-20)
         except Exception as e: rate = {"ok": False, "why": f"{type(e).__name__}: {e}"}
-        q["proof"] = comb_proof(src, a, b, fs, eps=((rate["r"] - 1.0) if rate["ok"] else 0.0)); q["rate"] = rate
+        trusted = bool(rate["ok"]) and float(rate.get("sd_ppm", np.inf)) <= RATE_SD_SIZE_PPM      # else EPS_MAX sizes the proof
+        q["proof"] = comb_proof(src, a, b, fs, eps=((rate["r"] - 1.0) if trusted else 0.0)); q["proof"]["eps_from_rate"] = trusted; q["rate"] = rate
         if not q["proof"]["present"]: rec["why"].append(f"Q{g['i']}: comb not proved {q['proof']['db']}"); rec["q"].append(q); continue
         if not q["rate"]["ok"]: rec["why"].append(f"Q{g['i']}: no rate ({q['rate']['why']})"); rec["q"].append(q); continue
         qinfo.append((g, a, b, q))

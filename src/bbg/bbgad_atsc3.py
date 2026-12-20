@@ -219,7 +219,7 @@ def observation(seg, rec, fit, gate, producer, side, label=None):
          "core_version": CORE_VERSION, "site_const_version": site_const_version(side), "systematic_sd_ns": sysd,
          "lock_frac": None, "frame_rate_ppb": frame_rate_ppb,
          "frame_rate_sd_ppb": (None if fit.get("rate_chan_sd_ppb") is None else round(float(fit["rate_chan_sd_ppb"]), 3)),
-         "wm_rate_sd_ppb": float(q["rate"]["sd_ppm"]) * 1e3}
+         "wm_rate_sd_ppb": float(np.hypot(float(q["rate"]["sd_ppm"]) * 1e3, r_info.get("sd_add_ppb", 0.0)))}   # a fallback adds its sd
     local = {"capture_id": side.get("capture_id"), "device": dev, "sigclock": sig, "gate": gate, "fit": fit, "band_delay": bd,
              "fine_time_source": (wms.fine_time_source(rec, n_in) if hasattr(wms, "fine_time_source") else "count"),   # which path timed it (wms 12-18)
              "mark_phc_ns": mark_phc_ns, "time_scale": "phc (GPS scale only on a LOCKED producer)",
