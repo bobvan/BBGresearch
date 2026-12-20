@@ -30,7 +30,7 @@ TOOLS = os.path.normpath(os.path.join(HERE, "..", "..", "tools"))
 # tm2servo (Phc, PIServo, tm2_stream, open_raw), rtldirect, radiolock, nightscan (plan, set_gain), and the
 # registry tools/radios.json.  Promotion is coordinated with the hive (those files are shared).
 sys.path.insert(0, HERE); sys.path.append(TOOLS)
-WORKER_VERSION = "2026-12-18-airspy-worker"
+WORKER_VERSION = "2026-12-20-rtl-gain-written"
 R820T_STEPS = [0.0, 0.9, 1.4, 2.7, 3.7, 7.7, 8.7, 12.5, 14.4, 15.7, 16.6, 19.7, 20.7, 22.9, 25.4, 28.0, 29.7,
                32.8, 33.8, 36.4, 37.2, 38.6, 40.2, 42.1, 43.4, 43.9, 44.5, 48.0, 49.6]
 
@@ -140,9 +140,9 @@ def opened_serial(r):
 
 
 class Worker:
-    def __init__(self, device, serial, spool, fake=False, who="bbgld", ram_spool=None):
+    def __init__(self, device, serial, spool, fake=False, who="bbgld", ram_spool=None, ptp="/dev/ptp0"):
         self.device, self.serial, self.spool, self.fake, self.who = device, serial, spool, fake, who
-        self.ram_spool = ram_spool
+        self.ram_spool = ram_spool; self.ptp = ptp; self.phc = None     # the PHC: opened only by a one-stream capture_seq
         self.handles = {}            # direct -> handle (ONE handle at a time; a dongle cannot be opened twice)
         self.opens = 0; self.reopens = 0; self.captures = 0; self.stream_open_t = {}
         self.index = None; self.xtal_hz = None
@@ -263,10 +263,13 @@ class Worker:
             emit(ev="capture", id=cid, ok=False, iq=None, meta=None, rec=rec)
 
     # ------------------------------------------------------------------ R1: one session, several tunes, ONE sample count
-    def _session(self, r, plan, rate, settle_s, bufs=4, buflen=65536, timeout_factor=3.0):
+    def _session(self, r, plan, rate, settle_s, bufs=4, buflen=65536, timeout_factor=3.0, phc=None):
         """Run ONE read_async session and retune between segments without stopping the stream, so every sample has an
         index since session start (R1, Survey 2026-10-03; warm-up rules in docs/design/bbgld-radios-and-captures.md §8).
         plan: [(fc_hz, nsamp, gain_db|None)].  Returns (u8 bytes, [(fc_real, start_idx, nsamp, retune_call_idx)], rep).
+        phc (2026-12-20, one-stream items only): read the PHC FIRST in every callback and either side of every retune, as the
+        Airspy worker does, so the watermark solution can run transport test 2 and carry the second; rep gains 'transfers',
+        'transfer_expected' and 'segx'.  Without it the session is the old one.
         Small buffers bound the in-flight samples (bufs*buflen/2 = 131k samples = 64 ms at 2.048 MS/s) that arrive AFTER a
         retune call but were taken BEFORE it; the settle window is counted from call_idx + that bound, in SAMPLES, never
         a fixed time (the glitch window differs by band and dongle).  Cancel is issued OFF the callback thread with a hard
@@ -274,28 +277,40 @@ class Worker:
         import ctypes, threading
         from rtldirect import _lib, CB
         chunks = []; st = {"total": 0, "forced": False, "t0": float("inf"), "ncb": 0}
+        log_n, log_t, log_s = [], [], []; segx = []
         inflight = bufs * buflen // 2; settle = int(settle_s * rate)
         def _cb(buf, blen, ctx):
+            t = phc.now_ns() if phc is not None else None      # FIRST: the latest instant at which these samples existed
             chunks.append(ctypes.string_at(buf, int(blen))); st["total"] += int(blen) // 2
+            if phc is not None: log_n.append(st["total"]); log_t.append(t); log_s.append(int(blen) // 2)
             sample0_update(st, time.time(), st["total"], rate)
         segs = []; done = threading.Event()
         need_total = sum(n for _, n, _ in plan) + len(plan) * (settle + inflight) + inflight
         deadline = time.time() + need_total / rate * timeout_factor + 5.0
         def _ctl():
             try:
+                ncalls = 0        # in-stream set_center_freq calls, COUNTED AT THE CALL (Caleb): a retry or second tune is counted too
                 for i, (fc, n, g) in enumerate(plan):
+                    p0 = p1 = None; calls_before = ncalls
+                    # what the worker DID, not the gain in force (Caleb, 2026-12-20): segment 0's write is the preamble's, below
+                    wrote = bool(g is not None and self.set_gain is not None)
                     if i > 0:
                         call = st["total"]
-                        _lib.rtlsdr_set_center_freq(r.dev, int(fc))
-                        if g is not None and self.set_gain is not None: self.set_gain(r, g)
+                        if phc is not None: p0 = phc.now_ns()
+                        _lib.rtlsdr_set_center_freq(r.dev, int(fc)); ncalls += 1
+                        if wrote: self.set_gain(r, g)
+                        if phc is not None: p1 = phc.now_ns()
                     else:
                         call = 0
+                    call_after = st["total"] if i > 0 else 0
                     seg_gain = r.gain     # the gain IN FORCE for this segment (the sidecar used to log the last-set one)
                     start = call + inflight + settle
                     while st["total"] < start + n:
                         if time.time() > deadline: st["forced"] = True; return
                         time.sleep(0.005)
                     segs.append((float(_lib.rtlsdr_get_center_freq(r.dev)), start, n, call, seg_gain))
+                    segx.append({"call_count_after": call_after, "phc_call_ns": p0, "phc_call_after_ns": p1, "settle_n": inflight + settle,
+                                 "gain_written": wrote, "retune_calls": ncalls - calls_before})
             finally:
                 done.set()
                 for _ in range(100):
@@ -314,10 +329,15 @@ class Worker:
                                          "settle_samples": settle,
                                          "t_sample0": (st["t0"] if st["ncb"] else None), "n_callbacks": st["ncb"],
                                          "t_read_async": st.get("t_read_async"),
-                                         "preamble_gain_written": bool(plan[0][2] is not None and self.set_gain is not None)}
+                                         "preamble_gain_written": bool(plan[0][2] is not None and self.set_gain is not None),
+                                         **({"transfers": {"count_after": log_n, "phc_ns": log_t, "sample_count": log_s,
+                                                           "dropped_samples": [0] * len(log_n)},
+                                             "transfer_expected": buflen // 2, "segx": segx} if phc is not None else {})}
 
     def capture_seq(self, c):
         """One schedule cycle captured as ONE continuous session: segments share a sample count (R1)."""
+        if c.get("stream") == "one":
+            return self.capture_stream(c)
         from rtldirect import _lib
         cid = c["id"]; rate = float(c.get("rate_hz", 2.048e6)); d = int(c.get("direct", 0)); settle_s = float(c.get("settle_s", 0.3))
         tunes = c["tunes"]; gain = c.get("gain_db", 29.7)
@@ -364,6 +384,57 @@ class Worker:
             self.handles[d] = None; self.reopens += 1
             emit(ev="capture_seq", id=cid, ok=False, segments=[], session=sess, rep={"err": f"{type(e).__name__}: {e}"})
 
+    def capture_stream(self, c):
+        """capture_seq with "stream": "one" (2026-12-20, the lead; the contract agreed with Caleb for wms's u8 reader): the
+        whole session as ONE u8 stream file, every segment record pointing at it by sample range, the PHC read in every
+        callback and either side of every retune, and a layer-A sidecar in the Airspy worker's shape (rtl_stream_record), so
+        the watermark solution can run the same four tests on an RTL as on an Airspy.  Opt-in per schedule item: every
+        existing item (PN511 and its arm read per-segment .iq files) is untouched."""
+        cid = c["id"]; rate = float(c.get("rate_hz", 2.048e6)); d = int(c.get("direct", 0)); settle_s = float(c.get("settle_s", 0.3))
+        tunes = c["tunes"]; gain = c.get("gain_db", 29.7)
+        sess = {"session_id": f"{self.device}-{int(time.time()*1000)}", "rate_hz": rate, "t_start": time.time()}
+        unnamed = [i for i, t in enumerate(tunes) if not (t.get("role") or t.get("label"))]
+        if unnamed:     # wms classes a segment by role.upper().startswith("Q"): an unnamed one would SILENTLY become an X (Caleb)
+            emit(ev="capture_seq", id=cid, ok=False, segments=[], session=sess,
+                 rep={"err": f"refused before capture: one-stream tunes {unnamed} carry neither role nor label (wms classes Q/X by role)"})
+            return
+        try:
+            if self.fake: raise RuntimeError("capture_stream has no fake mode; the selftest drives rtl_stream_record")
+            import airspy_stream as AS
+            if self.phc is None: self.phc = AS.Phc(self.ptp)
+            r = self.handles.get(d)
+            if r is None: r = self.open_handle(d, rate, float(tunes[0]["fc_hz"]), gain)
+            pins_before, adj_before = self.phc.pins(), self.phc.adj_ppb()
+            raw, segs, rep = self._session(r, [(float(t["fc_hz"]), int(t.get("nsamp", 1 << 21)), (t.get("gain_db", gain) if d == 0 else None))
+                                               for t in tunes], rate, settle_s, phc=self.phc)
+            day = time.strftime("%Y%m%d", time.gmtime(sess["t_start"])); meta_dir = os.path.join(self.spool, day); os.makedirs(meta_dir, exist_ok=True)
+            keep = bool(c.get("keep", False)) or any(bool(t.get("keep")) for t in tunes)
+            stem = f"{time.strftime('%Y%m%dT%H%M%S', time.gmtime(sess['t_start']))}_{self.device}_{(c.get('item') or cid)}".replace("/", "_").replace(" ", "_").replace(":", "-")
+            rdir, tag = raw_dir(self.spool, self.ram_spool, day, keep, len(raw))
+            iq = os.path.join(rdir, stem + ".iq")
+            with open(iq, "wb") as fh: fh.write(raw)
+            rec = rtl_stream_record(raw, segs, rep, tunes, rate, d, {"path": self.phc.path, "clock_name": self.phc.clock_name(),
+                                    "resolved_name": getattr(self.phc, "name", None), "pins_before": pins_before, "pins_after": self.phc.pins(),
+                                    "adj_ppb_before": adj_before, "adj_ppb_after": self.phc.adj_ppb(), "adj_sign": "kernel freq: positive = PHC fast"})
+            rec.update({"label": stem, "device": self.device, "receiver": {"serial": self.serial, "receiver_serial": str(self.serial)[:12],
+                        "xtal_hz": self.xtal_hz}, "establish_id": c.get("bench_state_id"), "iq_name": os.path.basename(iq),
+                        "iq_sha256": AS.sha256_file(iq), "iq": iq, "meta": os.path.join(meta_dir, stem + ".json"),
+                        "item": c.get("item"), "cls": c.get("cls"), "keep": keep, "spool": tag, "session_id": sess["session_id"],
+                        "host": socket.gethostname(), "worker_version": WORKER_VERSION, "worker_kind": "rtl", "adj_ppb_cmd": c.get("adj_ppb"),
+                        "phc_regime": c.get("phc_regime"), "pins_cmd": c.get("pins"), "t_session_start": sess["t_start"], "opens": self.opens})
+            with open(rec["meta"], "w") as fh: json.dump(rec, fh)
+            out = stream_segment_records(rec, tunes, cid, self.device, self.serial, self.xtal_hz, c, sess, adj_before, pins_before)
+            self.captures += len(out)
+            emit(ev="capture_seq", id=cid, ok=(rec["transport"]["verdict"] == "PASS" and len(out) == len(tunes)), segments=out, session=sess,
+                 rep={"forced_deadline": rec["forced_deadline"], "total_samples": rec["count"], "transport": rec["transport"],
+                      "capture_id": rec["capture_id"], "meta": rec["meta"], "n_callbacks": len(rec["transfers"]["phc_ns"])})
+        except Exception as e:
+            try:
+                if self.handles.get(d) is not None: self.handles[d].close()
+            except Exception: pass
+            self.handles[d] = None; self.reopens += 1
+            emit(ev="capture_seq", id=cid, ok=False, segments=[], session=sess, rep={"err": f"{type(e).__name__}: {e}"})
+
     def run(self):
         for line in sys.stdin:
             line = line.strip()
@@ -384,6 +455,79 @@ class Worker:
 
 
 # ============================================================================== the AIRSPY worker (Caleb, 2026-12-18)
+U8_FORMAT = "u8 IQ interleaved, (v-127.5)/127.5"
+
+
+def u8_levels(raw, segs):
+    """Per-segment ADC peak and rms on the (v-127.5)/127.5 scale, and the clip fraction: a code of 0 or 255 on either rail."""
+    v = np.frombuffer(raw, dtype=np.uint8); out = []
+    for g in segs:
+        x = v[2 * g["start"]:2 * g["end"]]
+        if x.size == 0: out.append({"i": g["i"], "peak": None}); continue
+        f = (x.astype(np.float32) - 127.5) / 127.5
+        out.append({"i": g["i"], "peak": float(np.abs(f).max()), "clip_frac": float(np.mean((x == 0) | (x == 255))),
+                    "rms": float(np.sqrt(np.mean(f.astype(np.float64) ** 2)))})
+    return out
+
+
+def rtl_stream_record(raw, segs, rep, tunes, rate, direct, ptp):
+    """The layer-A record of a one-stream RTL capture, in the Airspy worker's shape (airspy_stream.Stream.run), with the
+    transport verdict (tests 1 and 2) from airspy_stream.transport_verdict.  PURE (no device), so the selftest drives it.
+    segs: _session's [(fc_real, start, n, call, gain)]; rep: _session's report WITH 'transfers', 'transfer_expected', 'segx'.
+    librtlsdr reports no dropped samples, so test 1 cannot see a lost transfer: the zeros are labelled as such, and a loss
+    shows in test 2 (count against the PHC) and in the comb (wms tests 3-4)."""
+    import uuid
+    import airspy_stream as AS
+    if any(not (t.get("role") or t.get("label")) for t in tunes):
+        raise ValueError("one-stream tunes must each carry a role or a label (wms classes Q/X by role)")
+    count = len(raw) // 2
+    S = []
+    for i, ((fc, start, n, call, g), x, t) in enumerate(zip(segs, rep["segx"], tunes)):
+        S.append({"i": i, "role": t.get("role") or t.get("label"), "fc_hz": float(fc), "fc_req_hz": float(t["fc_hz"]), "gain_db": g,
+                  "call_count": int(call), "call_count_after": int(x["call_count_after"]), "phc_call_ns": x["phc_call_ns"],
+                  "phc_call_after_ns": x["phc_call_after_ns"], "settle_n": int(x["settle_n"]), "start": int(start), "end": int(start + n),
+                  # True/False = the worker did / did not write a gain with this segment's retune (segment 0: the preamble's);
+                  # None = not recorded (a session from before 2026-12-20-rtl-gain-written).  gain_db stays the gain IN FORCE.
+                  "gain_written": x.get("gain_written"),
+                  # in-stream set_center_freq calls the worker made before this segment's samples (segment 0 is tuned before the
+                  # stream starts: 0); wms counts the RTL retune slip from it first (Caleb's retune_calls(), 2026-12-20)
+                  "retune_calls": x.get("retune_calls")})
+    rec = {"stream_version": f"rtl-{WORKER_VERSION}", "rate_hz": float(rate), "sample_type": "U8_IQ", "direct": int(direct),
+           "settle_n": (S[-1]["settle_n"] if S else None), "transfer_expected": int(rep["transfer_expected"]), "segments": S,
+           "count": count, "overrun": False, "forced_deadline": bool(rep.get("forced_deadline")), "streaming_at_stop": None,
+           "control_err": (None if len(S) == len(tunes) else f"{len(S)} of {len(tunes)} segments completed"),
+           "transfers": rep["transfers"], "dropped_samples_is": "not reported by librtlsdr (zeros); a lost transfer shows in test 2 and the comb",
+           "ptp": ptp, "capture_id": uuid.uuid4().hex[:24], "iq_format": U8_FORMAT, "format": U8_FORMAT,
+           "levels": u8_levels(raw, S), "plan": [{"fc_hz": float(t["fc_hz"]), "nsamp": int(t.get("nsamp", 0)), "label": t.get("label")} for t in tunes]}
+    if any(g["end"] > count for g in S):
+        rec["control_err"] = "; ".join(x for x in (rec["control_err"], f"a segment ends past the stream ({count} samples)") if x)
+    rec["transport"] = AS.transport_verdict(rec)
+    return rec
+
+
+def stream_segment_records(rec, tunes, cid, device, serial, xtal_hz, c, sess, adj_before, pins_before):
+    """bbgld's per-segment records for a one-stream RTL capture: every one points at the ONE stream file by sample range."""
+    lv = {l["i"]: l for l in rec["levels"]}; out = []
+    for g, t in zip(rec["segments"], tunes):
+        l = lv.get(g["i"], {})
+        out.append({"id": f"{cid}:{t.get('label')}", "device": device, "serial": serial, "label": t.get("label"),
+                    "item": c.get("item"), "cls": c.get("cls"), "keep": rec.get("keep"), "fc_hz": g["fc_hz"], "fc_req_hz": g["fc_req_hz"],
+                    "rate_hz": rec["rate_hz"], "direct": rec["direct"], "gain_db": g["gain_db"],
+                    "gain_db_is": "NOMINAL step label (librtlsdr cached echo), not a measured gain", "xtal_hz": xtal_hz,
+                    "session_id": sess["session_id"], "sample_index_since_session": g["start"], "nsamp": g["end"] - g["start"],
+                    "retune_call_index": g["call_count"], "retunes_before": g["i"], "settle_n": g["settle_n"], "gain_written": g.get("gain_written"),
+                    "retune_calls": g.get("retune_calls"),
+                    "retune_shift_note": ("MEASURED: 2 samples lost per tuner-mode set_center_freq, a call to the same frequency included, "
+                                         "a gain write adding none: BBG1 and NANO1 at 2.048 MS/s (2026-10-06, "
+                                         "docs/measurements/2026-10-06-tuner-vs-direct-epoch-closure-bbg1.md), BBG0 at 2.4 MS/s "
+                                         "(2026-12-20, captures A, B, C); direct-sampling retunes about 0 (BBG1, 2026-10-06)"),
+                    "adc_peak": l.get("peak"), "adc_rms": l.get("rms"), "clip_frac": l.get("clip_frac"),
+                    "adj_ppb": adj_before, "pins": pins_before, "iq": rec.get("iq"), "iq_shared": True, "format": rec["iq_format"],
+                    "meta": rec.get("meta"), "capture_id": rec["capture_id"], "spool": rec.get("spool"), "transport": rec["transport"]["verdict"],
+                    "worker_version": WORKER_VERSION})
+    return out
+
+
 def airspy_gains(g, default=(11, 8, 5)):
     """A tune's gains for an Airspy: {"lna","mixer","vga"}, "11,8,5", or None -> the default (the Mini's UHF point of
     2026-12-17, LNA 11 / mixer 8 / VGA 5).  An RTL-style single number is REFUSED: it names no Airspy stage."""
@@ -513,7 +657,7 @@ RAM_SPOOL_MAX_MB = 256.0     # ... AND bbgld's OWN raw there stays under this (C
 def ram_spool_bytes(ram_spool):
     """bbgld's own raw bytes in the RAM spool (a glob of a few dozen files)."""
     n = 0
-    for f in glob.glob(os.path.join(ram_spool, "*", "*.iq")):
+    for f in [p for e in (".iq", ".cs16") for p in glob.glob(os.path.join(ram_spool, "*", "*" + e))]:   # every raw format: .cs16 escaped this cap until 2026-12-20
         try: n += os.path.getsize(f)
         except OSError: pass
     return n
@@ -552,7 +696,7 @@ def main():
     ap.add_argument("--fake", action="store_true")
     ap.add_argument("--no-lock", action="store_true", help="selftest only: do not take the radiolock")
     ap.add_argument("--kind", default=None, help="rtl | airspy (default: the registry's kind for --device)")
-    ap.add_argument("--ptp", default="/dev/ptp0", help="airspy: the PHC read in every callback")
+    ap.add_argument("--ptp", default="/dev/ptp0", help="the PHC read in every callback (airspy; rtl for a one-stream item)")
     if "--selftest" in sys.argv:                       # BEFORE argparse/hardware: touches nothing
         _selftest(); return
     a = ap.parse_args()
@@ -563,7 +707,7 @@ def main():
     if kind == "airspy":
         w = AirspyWorker(a.device, a.serial, a.spool, fake=a.fake, who=a.who, ram_spool=a.ram_spool, ptp=a.ptp)
     else:
-        w = Worker(a.device, a.serial, a.spool, fake=a.fake, who=a.who, ram_spool=a.ram_spool)
+        w = Worker(a.device, a.serial, a.spool, fake=a.fake, who=a.who, ram_spool=a.ram_spool, ptp=a.ptp)
     if a.no_lock:
         if w.start(): w.run()
         return
@@ -642,6 +786,72 @@ def _selftest():
         g["emit"] = saved_emit
     assert registry_kind("airspy-2E9C7DD7") == "airspy" and registry_kind("rtl-BBG0") == "rtl" and registry_kind("no-such") == "rtl"
     print("airspy worker: ready/capture_seq/capture through the protocol on a fake lib, one shared stream file, transport PASS; ")
+    # ONE-STREAM RTL (2026-12-20): the layer-A record in the Airspy shape, its transport verdict FIRING on a transfer lost at a
+    # retune (librtlsdr reports no drops, so test 2 is the only transport witness) and PASSING a compliant stream; the opt-in
+    # routes only a "stream": "one" command; the RAM spool counts .cs16 as well as .iq.
+    import random as _rnd
+    rng = _rnd.Random(7); rate = 2.4e6; B = 32768; K = 240; T0n = 1_800_000_000 * 10 ** 9
+    tunes = [{"label": "Q0", "fc_hz": 30.048e6, "nsamp": 1_200_000}, {"label": "X1", "fc_hz": 101.5e6, "nsamp": 2_400_000},
+             {"label": "Q2", "fc_hz": 30.048e6, "nsamp": 1_200_000}]
+    settle_n = 4 * 65536 // 2 + int(0.3 * rate)
+    def _stream(lost_at=None, unrecorded=False):
+        n_after, t_ns, sizes = [], [], []; extra = 0
+        for k in range(K):
+            if lost_at is not None and k == lost_at: extra += int(round(B / rate * 1e9))     # a transfer's time passes, no samples
+            n_after.append((k + 1) * B); sizes.append(B)
+            t_ns.append(T0n + int(round((k + 1) * B / rate * 1e9)) + extra + int(rng.uniform(1e6, 3e6)))
+        segs, segx, pos = [], [], 0
+        for i, t in enumerate(tunes):
+            call = 0 if i == 0 else pos; start = call + settle_n; segs.append((t["fc_hz"], start, t["nsamp"], call, 19.7))
+            segx.append({"call_count_after": call if i else 0, "phc_call_ns": None if i == 0 else T0n, "phc_call_after_ns": None if i == 0 else T0n,
+                         "settle_n": settle_n, **({} if unrecorded else {"gain_written": i != 1, "retune_calls": (1 if i else 0)})}); pos = start + t["nsamp"]
+        raw = bytearray(rng.randrange(100, 156) for _ in range(2 * K * B))
+        q0 = segs[0][1]; raw[2 * q0:2 * q0 + 2000] = bytes([255]) * 2000          # a rail hit inside Q0: clip_frac must see it
+        rep = {"forced_deadline": False, "transfers": {"count_after": n_after, "phc_ns": t_ns, "sample_count": sizes, "dropped_samples": [0] * K},
+               "transfer_expected": B, "segx": segx}
+        return rtl_stream_record(bytes(raw), segs, rep, tunes, rate, 0, {"path": "/dev/ptp0"})
+    ok = _stream()
+    assert ok["transport"]["verdict"] == "PASS", ok["transport"]
+    assert ok["sample_type"] == "U8_IQ" and ok["format"] == U8_FORMAT and ok["count"] == K * B and len(ok["segments"]) == 3
+    assert ok["levels"][0]["clip_frac"] > 0 and ok["levels"][1]["clip_frac"] == 0, ok["levels"]
+    x1 = ok["segments"][1]; assert x1["start"] < x1["end"] <= ok["count"] and x1["fc_req_hz"] == 101.5e6 and x1["role"] == "X1"
+    lost_k = (ok["segments"][1]["start"] - 4 * B) // B                               # a transfer lost just before X1's data
+    bad = _stream(lost_at=lost_k)
+    t2 = bad["transport"]["test2_count_vs_phc"]
+    assert bad["transport"]["verdict"] == "FAIL" and abs(t2["worst_step_samples"] - B) < 0.1 * B, t2
+    ok["iq"], ok["meta"], ok["keep"], ok["spool"] = "/x/s.iq", "/x/s.json", False, "ram"
+    segrecs = stream_segment_records(ok, tunes, "cs:9", "rtl-NESDR1", "NESDR1", 28.8e6, {"item": "hd"}, {"session_id": "s"}, 24330.0, {})
+    assert len(segrecs) == 3 and all(r["iq"] == "/x/s.iq" and r["iq_shared"] for r in segrecs)
+    assert [r["sample_index_since_session"] for r in segrecs] == [g["start"] for g in ok["segments"]]
+    assert [g["gain_written"] for g in ok["segments"]] == [True, False, True] == [r["gain_written"] for r in segrecs], ok["segments"]
+    assert [g["retune_calls"] for g in ok["segments"]] == [0, 1, 1] == [r["retune_calls"] for r in segrecs], ok["segments"]
+    # THE CONTRACT wms's retune-slip count reads from this writer (wms.rtl_retune_slip / retune_calls, Survey's note on 9130d12):
+    # per capture 'direct' and 'sample_type', per segment 'call_count', 'phc_call_ns' and 'retune_calls'.  A rename here refuses
+    # every u8 capture at once, so pin the names from the writer's side; renaming one must fail THIS test.
+    assert ok["direct"] == 0 and ok["sample_type"] == "U8_IQ" and ok["rate_hz"] == rate, (ok["direct"], ok["sample_type"])
+    for g_ in ok["segments"]:
+        assert all(k in g_ for k in ("i", "start", "end", "call_count", "phc_call_ns", "retune_calls")), sorted(g_)
+    assert ok["segments"][0]["call_count"] == 0 and ok["segments"][0]["phc_call_ns"] is None and all(
+        g_["call_count"] > 0 and g_["phc_call_ns"] is not None for g_ in ok["segments"][1:]), ok["segments"]
+    _un = _stream(unrecorded=True)["segments"]
+    assert [g["gain_written"] for g in _un] == [None, None, None] == [g["retune_calls"] for g in _un]   # absent = unknown, never False / 0
+    routed = []
+    w = Worker("rtl-T", "T", "/nonexistent"); w.capture_stream = lambda c: routed.append(c["id"])
+    w.capture_seq({"id": "one:1", "stream": "one", "tunes": tunes})
+    assert routed == ["one:1"], routed
+    evs2 = []; g["emit"] = lambda **ev: evs2.append(ev)                    # an unnamed tune: refused BEFORE any device or PHC
+    try:
+        Worker("rtl-T", "T", "/nonexistent").capture_stream({"id": "one:2", "tunes": [{"label": "Q0", "fc_hz": 30.048e6}, {"fc_hz": 101.5e6}]})
+    finally:
+        g["emit"] = saved_emit
+    assert evs2 and not evs2[-1]["ok"] and "neither role nor label" in evs2[-1]["rep"]["err"] and "[1]" in evs2[-1]["rep"]["err"], evs2
+    import tempfile as _tf
+    with _tf.TemporaryDirectory() as td:
+        os.makedirs(os.path.join(td, "20261220"))
+        open(os.path.join(td, "20261220", "a.iq"), "wb").write(b"x" * 100); open(os.path.join(td, "20261220", "b.cs16"), "wb").write(b"x" * 300)
+        assert ram_spool_bytes(td) == 400, ram_spool_bytes(td)
+    print(f"one-stream rtl: layer-A record in the Airspy shape, transport PASS on a compliant stream and FAIL on a transfer lost at a "
+          f"retune ({t2['worst_step_samples']:.0f}-sample step, tol {t2['tol_samples']:.0f}); opt-in routes only stream=one; RAM spool counts .cs16")
     print(f"bbgld_radio selftest OK -- open follows the serial when the index moves, and refuses a wrong-serial device; sample 0 recovered to +{err*1e3:.2f} ms (the smallest latency); the 'before' form "
           f"would be +{err_before*1e3:.1f} ms; {st['ncb']} callbacks")
 
