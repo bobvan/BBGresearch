@@ -38,7 +38,11 @@ import math, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sigmark as S                                                    # noqa: E402
 
-POLICY = {"max_age_s": 900.0,        # three missed 5 min confirmations [open on the page: 10-15 min]
+POLICY = {"max_age_s": 1500.0,       # >= producer cadence + decode latency + ONE refused producer capture (Survey, 2026-12-20):
+                                     # MadHat 10 min + ~5 min + 10 min.  900 s (it assumed 5 min confirmations) failed on the FIRST
+                                     # refusal by construction: run 2 lost the 18:35Z decision to one wms-refused MadHat capture
+                                     # (docs/measurements/2026-12-20-timehat-cold-start-run2-scored.md).  Next: grow the correction's sd with
+                                     # its age (RATE_WANDER x age, once checked against measured scatter) and keep this as a backstop
           "tol_ns": 20_000.0,        # the check's cap; the working limit is min(cap, 4 sd of the pair)
           "min_owners": 2,           # [open for Bob: 2 or 3]
           "gate_ns": 100.0,          # HAT item 10 default: |bias| + 3 sd <= 100 ns
@@ -436,13 +440,13 @@ def _selftest():
     assert d["ok"] and d["first_blind_n"] == 1297 and not d["would_open"] and "blind" in d["why"], d
     # 4. RF12 STEP_PENDING, stale, or UNLOCKED: no other-period checker remains -> refused, each refusal logged
     for kw, why in ((dict(RF12=corr("RF12", P12, G12, 10.0, flags=2 | 4)), "STEP_PENDING"),
-                    (dict(RF12=corr("RF12", P12, G12, 10.0, age_s=1000)), "old"),
+                    (dict(RF12=corr("RF12", P12, G12, 10.0, age_s=POLICY["max_age_s"] + 100)), "old"),
                     (dict(RF12=corr("RF12", P12, G12, 10.0, flags=2 | 8)), "UNLOCKED"),
                     # 2026-12-19: an epoch on TAI-since-1970 against bbgnd's now on GPS-since-1980 -> age -3.16e8 s
                     (dict(RF12=corr("RF12", P12, G12, 10.0, age_s=-315_964_819 + 500)), "from the future")):
         d = decide(corrs(**kw), scene(), owners)
         assert not d["ok"] and any(why in r["refused"] for r in d["refusals"]), (why, d)
-    # 4a. THE DRIFTING EXCITER (2026-12-19): HD-A's exciter runs -18.6 ppb, its correction is 800 s old (under max_age 900) and UNLOCKED.  With
+    # 4a. THE DRIFTING EXCITER (2026-12-19): HD-A's exciter runs -18.6 ppb, its correction is 800 s old (under max_age) and UNLOCKED.  With
     #     theta propagated by omega x age the label anchors and the step is RF12-precise; the UNLOCKED refusal names the mark
     #     only.  CONTROL: the same correction with omega 0 (theta stale by 14.9 us) fails the check (working limit min(20 us cap, 4 sd)).  And an UNLOCKED
     #     mark-only station (HD-B) is left out of the checkers and the decision still steps
