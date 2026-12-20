@@ -683,9 +683,11 @@ def _selftest_marks():
     E = -(now - 12_345_678_901) + Fraction(321, 1000)            # a PHC near zero: the no-GNSS cold start's case
     t_c = now + 30 * 10 ** 9
     def cobs(sig, label):
-        P, g = GRID[sig]; n = (t_c - g) // P + 1; lab = g + n * P
+        # the frame ARRIVING just after t_c (true arrival = label + B): the two marks sit within a frame of each other in PHC time,
+        # as one capture's do (decide() carries them to one epoch; counting labels from t_c put them B apart).  PHC still: rate 0
+        P, g = GRID[sig]; n = (t_c - Fraction(B[sig]) - g) // P + 1; lab = g + n * P
         return {"sigclock": sig, "mark_ns": int(lab + Fraction(B[sig]) + E), "label_gps_ns": lab if label else None,
-                "sd_ns": 200.0 if sig == "HD-T" else 15.0, "wms_verdict": "PASS"}
+                "sd_ns": 200.0 if sig == "HD-T" else 15.0, "wms_verdict": "PASS", "frame_rate_ppb": 0.0, "frame_rate_sd_ppb": 2.0}
     dec = CS.decide(corrs, [cobs("HD-T", True), cobs("RF12-T", False)], {"HD-T": "owner1", "RF12-T": "owner2"},
                     policy={"min_owners": 2})
     assert dec["ok"] and abs(float(dec["step_ns"] - E)) < 100, (dec.get("why"), float(dec.get("step_ns", 0) - E))

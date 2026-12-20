@@ -7,6 +7,15 @@ own observations from one capture set, and returns a DECISION with every number 
 not touch the PHC: the step itself is bbgld's existing step path (EXTTS preflight, PPS-out gate closed, PEROUTs released,
 step, re-establish, re-prove -- step first, then arm).
 
+  0. CARRY every mark to ONE epoch (Survey, 2026-12-20, from TimeHat's scoring): a capture set's marks are seconds apart (HD
+     18 s before RF12 in one coldstart capture), and the PHC's error E moves at its own rate between them, so E from two marks
+     compared or averaged at their own times differs by rate x gap -- 20 us to 0.35 ms on TimeHat while its steering ran away,
+     the 19 "detection" refusals.  The rate comes from the marks themselves: each carries frame_rate_ppb, the station's frame
+     rate measured against the WATERMARK (PHC time) in that capture, so the PHC's rate is -(frame_rate_ppb + omega), omega the
+     station's published dB/dt (sign MEASURED on TimeHat's labelled marks, below).  It exists before any decision (a KF's rate
+     does not), and it is independent of the steering law.  The set's rate is their weighted mean (sds floored at what was
+     measured), and the decision is E at the EPOCH: by default the most precise mark's own time, which decide_set
+     then stamps the message with (t_phc_ns), so the step keeps that mark's precision.
   1. Refuse a correction that is stale (bbgnd_now - epoch > max_age_s, from the message's own two stamps: no local clock),
      STEP_PENDING, or UNLOCKED; refuse an observation whose watermark verdict is not PASS.  Each refusal is logged.
   2. For each observation with a decoded LABEL: E0 = mark - (label + B), exact (sigmark).  Then CHECK BEFORE INDEXING
@@ -34,7 +43,19 @@ POLICY = {"max_age_s": 900.0,        # three missed 5 min confirmations [open on
           "min_owners": 2,           # [open for Bob: 2 or 3]
           "gate_ns": 100.0,          # HAT item 10 default: |bias| + 3 sd <= 100 ns
           "blind_min_n": 54341,      # blind only to the 22.4 h HD/RF12 cycle, or better
-          "nts_join": 3.0}           # NTS (or a joined set) indexes a station only if its bound <= (half-period)/3: the chain's join
+          "nts_join": 3.0,           # NTS (or a joined set) indexes a station only if its bound <= (half-period)/3: the chain's join
+          "rate_prior_ppb": 5000.0,  # no mark in the set carries a rate: carry nothing and widen each mark by this x its distance
+                                     # from the epoch (a TCXO's tolerance with margin), so marks seconds apart stop checking each other
+          "rate_clip_k": 5.0}        # a member rate this many of its own sd from the set's weighted median is dropped, by name
+
+# THE FLOOR on a mark's own PHC-rate sd, by observable (3 HD frame, 4 ATSC 3.0 frame).  MEASURED on TimeHat 2026-12-20, the 3.5 h
+# after the cold-start step, against truth (PPS on the PHC), rates -0.34 to -19 ppm: -(frame_rate_ppb + p) had median -60 ppb and
+# sd ~100-120 on the two on-frequency HD stations (fac74178, fac28621, whose B was flat to +-1 ns/s), where their own sds said
+# 5-25; RF12's -frame_rate_ppb matched truth to 12-20 ppb where its sd said 1-8.  The floors are those errors: 130 ppb and 20 ppb,
+# 2.5 ns and 0.4 ns over 19 s.  NOTE (not this fix): theta is B at the correction's publication, not at each mark's time; for a
+# locked station omega x (mark - publication) is under a ns, for an off-frequency one it is not -- its mark is UNLOCKED anyway.
+RATE_SD_FLOOR_PPB = {3: 130.0, 4: 20.0}
+RATE_SD_DEFAULT_PPB = 200.0
 
 
 def _usable(corr, o, policy, log):
@@ -71,6 +92,50 @@ def _usable(corr, o, policy, log):
         log.append({"sigclock": sc, "refused": "UNLOCKED: mark not used for fine time (label integer only)"})
         return o.get("label_gps_ns") is not None
     return True
+
+
+def _phc_rate(use, C, pol):
+    """The PHC's rate (dE/dt, ns per PHC second; positive = the PHC gaining) from the set's own marks.  Per mark:
+    p = -(frame_rate_ppb + omega).  SIGN MEASURED, not assumed (TimeHat 2026-12-20, labelled HD marks over 3.5 h against
+    truth): B = mark - label - E_truth (the desk's B) of the off-frequency fac67073 fitted dB/dt = +590 ns/s where -(fr + p)
+    read +479 from 27 marks -- the same sign, so omega = dB/dt = -s and fr = s - p.  UNLOCKED stations are not members (their
+    omega does not track).  -> record dict: ok, ppb, sd_ppb, source, members."""
+    mem = []
+    for o in use:
+        c = C[o["sigclock"]]
+        if c["unlocked"] or o.get("frame_rate_ppb") is None:
+            continue
+        fl = RATE_SD_FLOOR_PPB.get(c.get("observable_code"), RATE_SD_DEFAULT_PPB)     # the decoded dict names it; the code is the key
+        sd = math.hypot(float(o.get("frame_rate_sd_ppb") or 0.0), float(o.get("wm_rate_sd_ppb") or 0.0), fl,
+                        float(c.get("sd_omega_ns_s") or 0.0))
+        mem.append({"sigclock": o["sigclock"], "p_ppb": -(float(o["frame_rate_ppb"]) + float(c.get("omega_ns_s") or 0.0)),
+                    "sd_ppb": sd, "kept": True})
+    if not mem:
+        return {"ok": False, "ppb": 0.0, "sd_ppb": float(pol["rate_prior_ppb"]), "source": "prior: no mark carries a rate",
+                "members": []}
+    srt = sorted(mem, key=lambda m: m["p_ppb"]); w = [1.0 / m["sd_ppb"] ** 2 for m in srt]; acc, med = 0.0, srt[0]["p_ppb"]
+    for m, wi in zip(srt, w):                                        # the weighted median: one wild member cannot move it
+        acc += wi
+        if acc >= 0.5 * sum(w): med = m["p_ppb"]; break
+    for m in mem:
+        m["kept"] = abs(m["p_ppb"] - med) <= pol["rate_clip_k"] * m["sd_ppb"]
+    k = [m for m in mem if m["kept"]]
+    w = [1.0 / m["sd_ppb"] ** 2 for m in k]
+    pm = sum(wi * m["p_ppb"] for wi, m in zip(w, k)) / sum(w); sd = 1.0 / math.sqrt(sum(w))
+    if len(k) > 1:
+        chi2 = sum(wi * (m["p_ppb"] - pm) ** 2 for wi, m in zip(w, k)) / (len(k) - 1)
+        if chi2 > 1.0: sd *= math.sqrt(chi2)
+    return {"ok": True, "ppb": pm, "sd_ppb": sd, "source": f"{len(k)} of {len(mem)} marks' watermark rates", "members": mem}
+
+
+def _carry(o, rate, epoch_ns):
+    """One mark carried to the epoch: E(epoch) = E(mark) + p (epoch - mark), i.e. the MARK moves by p x gap (exactly the change
+    in the PHC's error), and its sd grows by the rate's sd x gap.  The gap is a PHC-time difference, so the PHC's own offset
+    cancels in it (E may be seconds; p x E is not needed)."""
+    gap_s = float(Fraction(epoch_ns) - Fraction(o["mark_ns"])) / 1e9
+    sh = rate["ppb"] * gap_s; sdc = rate["sd_ppb"] * abs(gap_s)
+    return dict(o, mark_ns=Fraction(o["mark_ns"]) + Fraction(sh), sd_ns=math.hypot(float(o["sd_ns"]), sdc),
+                mark_raw_ns=o["mark_ns"], carry_ns=sh, carry_sd_ns=sdc, gap_s=gap_s)
 
 
 def _theta_now(c):
@@ -190,18 +255,40 @@ def _decide_nts(nts, use, C, sd_of, cands, owners, pol, refusals):
                 would_open=not reasons, why="; ".join(reasons) or "all gate tests pass")
 
 
-def decide(corrs, obs, owners, policy=None, nts=None):
+def decide(corrs, obs, owners, policy=None, nts=None, epoch_ns=None):
     """corrs: {sigclock: sigcorr2_decode dict}.  obs: [{'sigclock','mark_ns' (int, PHC),'label_gps_ns' (int/Fraction/None),
     'sd_ns' (the mark's sd INCLUDING its band-delay bound),'wms_verdict'}].  owners: {sigclock: owner}.
     -> {'ok', 'step_ns' (an exact Fraction: the PHC's error, so the step is -step_ns), 'sd_ns', 'label', 'owners',
     'first_blind_n', 'would_open', 'why', 'candidates', 'refusals', 'anchor'}.
     nts: bbgld_nts.consensus() at the set's PHC time, or None.  Agreeing NTS takes the NTS path (_decide_nts: no owner count);
-    an NTS split (operators heard but disagreeing) refuses; NTS unheard falls back to the label path with its owner rule."""
+    an NTS split (operators heard but disagreeing) refuses; NTS unheard falls back to the label path with its owner rule.
+    epoch_ns: the PHC time the decision is FOR; default the MOST PRECISE usable mark's own time (it then carries nothing, so the
+    step keeps its precision), else the latest mark.  Every mark is carried there first (step 0), and the result names it:
+    'epoch_phc_ns' (decide_set stamps the decision with it), 'phc_rate_ppb' (dE/dt; None when no mark carried a rate),
+    'phc_rate_sd_ppb', 'rate' (the members)."""
     pol = dict(POLICY, **(policy or {}))
     refusals = []
     obs = [r for r in (_identify(o, corrs, refusals) for o in obs) if r is not None]
     use = [o for o in obs if _usable(corrs.get(o["sigclock"]), o, pol, refusals)]
     C = {o["sigclock"]: corrs[o["sigclock"]] for o in use}
+    fine_ok = [o for o in use if not C[o["sigclock"]]["unlocked"]]
+    if epoch_ns is None and fine_ok:
+        epoch_ns = min(fine_ok, key=lambda o: math.hypot(float(o["sd_ns"]), float(C[o["sigclock"]]["sd_theta_ns"])))["mark_ns"]
+    if epoch_ns is None and obs:
+        epoch_ns = max(o["mark_ns"] for o in obs)
+    rate = _phc_rate(use, C, pol)
+    use = [_carry(o, rate, epoch_ns) for o in use]
+    res = _decide_routes(corrs, use, C, owners, pol, nts, refusals)
+    # phc_rate_ppb is a MEASUREMENT or None (Caleb, 2026-12-20): with no rate on the wire the prior is this carry's widening, not
+    # a rate, and a consumer that took 0 +- 5000 ppb as one would seed its KF and size its step from it
+    res.update(epoch_phc_ns=epoch_ns, phc_rate_ppb=rate["ppb"] if rate["ok"] else None,
+               phc_rate_sd_ppb=rate["sd_ppb"] if rate["ok"] else None, rate=dict(rate, carried=[
+        {"sigclock": o["sigclock"], "gap_s": round(o["gap_s"], 3), "carry_ns": round(o["carry_ns"], 1), "carry_sd_ns": round(o["carry_sd_ns"], 1)}
+        for o in use]))
+    return res
+
+
+def _decide_routes(corrs, use, C, owners, pol, nts, refusals):
     sd_of = {o["sigclock"]: math.hypot(o["sd_ns"], C[o["sigclock"]]["sd_theta_ns"]) for o in use}
     cands = []
     for L in [o for o in use if o.get("label_gps_ns") is not None]:
@@ -305,11 +392,15 @@ def _selftest():
         c = {"HD-A": corr("HD-A", TF, 0, 100.0), "HD-B": corr("HD-B", TF, 0, 100.0), "RF12": corr("RF12", P12, G12, 10.0)}
         c.update(kw); return c
 
-    def ob(sc, period, phase, sd, label=True, label_err_frames=0, verdict="PASS", extra=0.0):
-        n = int((T - phase) / period) + 3; lab = phase + n * period
+    def ob(sc, period, phase, sd, label=True, label_err_frames=0, verdict="PASS", extra=0.0, fr=0.0):
+        # fr: the mark's watermark frame rate (ppb).  These scenes hold the PHC still and the stations on frequency, so 0.
+        # The label is the one whose frame ARRIVES near T (true arrival = label + B): every mark of a set lands within a period
+        # of T + E in PHC time, as a real capture's do.  (Before the epoch carry, labels were counted from T itself, which put
+        # HD-A's mark three hours from the others in PHC time; nothing then depended on a mark's time.)
+        n = int((T - Fraction(B[sc]) - phase) / period) + 3; lab = phase + n * period
         mark = int(lab + Fraction(B[sc]) + E + Fraction(rnd.gauss(0, sd)) + Fraction(extra))
         return {"sigclock": sc, "mark_ns": mark, "label_gps_ns": (lab + label_err_frames * period) if label else None,
-                "sd_ns": sd, "wms_verdict": verdict}
+                "sd_ns": sd, "wms_verdict": verdict, "frame_rate_ppb": fr, "frame_rate_sd_ppb": 2.0}
 
     def scene(hd_err=0, rf_sd=15.0, rf_label=False, hd_sd=200.0):
         # 200 ns: an HD mark averaged over a 6 s capture (64 blocks at Survey's 0.69 us per block; folded detector)
@@ -485,6 +576,111 @@ def _selftest():
     # 12h. an UNLOCKED station's mark carries no fine time on the NTS path either
     d = decide(corrs(**{"HD-B": corr("HD-B", TF, 0, 100.0, flags=2 | 8)}), nolab, owners, nts=N())
     assert d["ok"] and "HD-B" not in d["confirmations"] and d["fine"] == "RF12", d
+    # 13. THE EPOCH CARRY (Survey, 2026-12-20: TimeHat's 19 "detection" refusals).  A PHYSICAL plant, built from the physics and
+    #     not from the code's formula: the frame that arrives t_off after T; the PHC's error then is E + p x t_off (the PHC gaining
+    #     at p); the station's frames at fractional error s, which the WATERMARK (PHC time) sees as (1 + s)/(1 + p) - 1; omega on
+    #     the wire is the desk's dB/dt, 1/(1 + s) - 1.  B is held at B[sc] for each station's ONE mark (theta + omega x age is B at
+    #     the capture; see the NOTE at RATE_SD_FLOOR_PPB).
+    def ob_t(sc, period, phase, sd, t_off_s, p_ppb, s_ppb=0.0, label=False, rate=True, fr_flip=False, p2_ppb=None, t_w_s=None):
+        # p2_ppb / t_w_s: an adjfine WRITE at T + t_w_s takes the PHC from p_ppb to p2_ppb; each mark's capture sees its own segment
+        n = int((T + int(t_off_s * 1e9) - Fraction(B[sc]) - phase) / period); lab = phase + n * period
+        t_true = lab + Fraction(B[sc]); u = (t_true - T) / 10 ** 9
+        if p2_ppb is None:
+            Et = E + Fraction(p_ppb) * u
+        else:
+            tw = Fraction(t_w_s); Et = E + Fraction(p_ppb) * min(u, tw) + Fraction(p2_ppb) * max(u - tw, 0)
+            if u > tw: p_ppb = p2_ppb
+        o = {"sigclock": sc, "mark_ns": int(t_true + Et + Fraction(rnd.gauss(0, sd))), "label_gps_ns": lab if label else None,
+             "sd_ns": sd, "wms_verdict": "PASS"}
+        fr = ((1 + s_ppb * 1e-9) / (1 + p_ppb * 1e-9) - 1) * 1e9
+        if rate: o.update(frame_rate_ppb=(-fr if fr_flip else fr), frame_rate_sd_ppb=2.0)
+        return o, Et
+
+    def set_t(p_ppb, hd_label=False, rate=True, fr_flip=False):
+        # TimeHat's coldstart capture: the HD marks 18 and 17 s before RF12's (05:40Z on 12-20: p = -18.8 ppm)
+        (a, _), (b, _), (r, Er) = (ob_t("HD-A", TF, 0, 200.0, -18.0, p_ppb, label=hd_label, rate=rate, fr_flip=fr_flip),
+                                   ob_t("HD-B", TF, 0, 200.0, -17.0, p_ppb, rate=rate, fr_flip=fr_flip),
+                                   ob_t("RF12", P12, G12, 15.0, 0.0, p_ppb, rate=rate, fr_flip=fr_flip))
+        return [a, b, r], Er
+    NO_CARRY = {"rate_prior_ppb": 0.0}                               # no rate on the wire and no allowance: the code before the carry
+    # 13a. the NTS path at -18.8 ppm: carried, it steps RF12-precise AT RF12's mark (the epoch), the HD marks confirming.  CONTROL:
+    #      without the carry the same scene is TimeHat's refusal, a 0.34 ms "detection".  MUTANT: the carry's sign reversed
+    #      (frame rates negated) doubles the disagreement and must refuse too
+    sc13, Er = set_t(-18_811.0)
+    d = decide(corrs(), sc13, owners, nts=N())
+    assert d["ok"] and d["fine"] == "RF12" and abs(float(d["step_ns"] - Er)) < 60 and set(d["confirmations"]) == {"HD-A", "HD-B"}, d
+    assert d["epoch_phc_ns"] == sc13[2]["mark_ns"] and abs(d["phc_rate_ppb"] + 18_811.0) < 60 and d["phc_rate_sd_ppb"] < 25, d["rate"]
+    s13a = float(d["step_ns"] - Er)
+    sc0, _ = set_t(-18_811.0, rate=False)
+    d0 = decide(corrs(), sc0, owners, NO_CARRY, nts=N())
+    assert not d0["ok"] and "detection" in d0["why"] and d0["rate"]["source"].startswith("prior"), d0
+    scm, _ = set_t(-18_811.0, fr_flip=True)
+    dm = decide(corrs(), scm, owners, nts=N())
+    assert not dm["ok"] and "detection" in dm["why"], ("MUTANT survived", dm.get("why"), dm["rate"])
+    # 13b. the label path, HD-A's label decoded 18 s before RF12: carried, RF12 passes the label's check and the step is RF12-precise;
+    #      without the carry RF12 fails the check (no label passes); the reversed carry fails as well
+    scl, Er = set_t(-18_811.0, hd_label=True)
+    d = decide(corrs(), scl, owners)
+    assert d["ok"] and d["label"] == "HD-A" and abs(float(d["step_ns"] - Er)) < 60 and d["sd_ns"] < 25, d.get("why")
+    scl0, _ = set_t(-18_811.0, hd_label=True, rate=False)
+    assert decide(corrs(), scl0, owners, NO_CARRY)["why"] == "no label passes its check"
+    sclm, _ = set_t(-18_811.0, hd_label=True, fr_flip=True)
+    assert not decide(corrs(), sclm, owners)["ok"], "MUTANT survived on the label path"
+    # 13c. NO RATE ON THE WIRE (an older arm): nothing is carried and each mark is widened by the 5 ppm prior x its gap, so at
+    #      TimeHat's 04:20Z rate (-1.33 ppm, the 24 us refusals) the HD marks confirm loosely and the step is still RF12-precise
+    scp, Er = set_t(-1_328.0, rate=False)
+    assert not decide(corrs(), scp, owners, NO_CARRY, nts=N())["ok"]          # what the code did before the carry
+    d = decide(corrs(), scp, owners, nts=N())
+    assert d["ok"] and abs(float(d["step_ns"] - Er)) < 60 and d["rate"]["source"].startswith("prior"), d.get("why")
+    assert d["phc_rate_ppb"] is None and d["phc_rate_sd_ppb"] is None, (d["phc_rate_ppb"], d["phc_rate_sd_ppb"])   # the prior is not a rate
+    # 13d. THE OMEGA SIGN, on an off-frequency station (s = -590 ppb, fac67073's class on TimeHat) that is the ONLY mark with a
+    #      rate: p = -(fr + omega) recovers the PHC's -1.3 ppm, and the decision steps.  MUTANT: omega published with its sign
+    #      reversed (theta still exact at the capture) puts 1180 ppb x 18 s = 21 us into the carry, and must refuse
+    s_off = -590.0; om = (1.0 / (1.0 + s_off * 1e-9) - 1.0) * 1e9
+    (a, _), (b, _), (r, Er) = (ob_t("HD-A", TF, 0, 200.0, 0.0, -1_328.0, s_ppb=s_off), ob_t("HD-B", TF, 0, 200.0, -17.0, -1_328.0, rate=False),
+                               ob_t("RF12", P12, G12, 15.0, -18.0, -1_328.0, rate=False))
+    d = decide(corrs(**{"HD-A": corr("HD-A", TF, 0, 100.0, omega=om)}), [a, b, r], owners, nts=N())
+    assert d["ok"] and abs(float(d["step_ns"] - Er)) < 60 and abs(d["phc_rate_ppb"] + 1_328.0) < 5 and \
+        [m["sigclock"] for m in d["rate"]["members"]] == ["HD-A"], (d.get("why"), d["rate"])
+    d = decide(corrs(**{"HD-A": corr("HD-A", TF, 0, 100.0, omega=-om)}), [a, b, r], owners, nts=N())
+    assert not d["ok"] and "detection" in d["why"], ("MUTANT survived: omega sign", d.get("why"), d["rate"])
+    # 13e. ONE WILD RATE among three (a member 40 ppm off, its sd claiming 130 ppb) is dropped by the weighted median, by name
+    scw, Er = set_t(-18_811.0); scw[1] = dict(scw[1], frame_rate_ppb=scw[1]["frame_rate_ppb"] + 40_000.0)
+    d = decide(corrs(), scw, owners, nts=N())
+    assert d["ok"] and abs(float(d["step_ns"] - Er)) < 60 and [m["sigclock"] for m in d["rate"]["members"] if not m["kept"]] == ["HD-B"], d["rate"]
+    # 13f. SCALE MUTANTS (Caleb's review): the CODE's rate scaled 2x, 0.5x and 1.01x -- a unit or order slip that a sign test cannot
+    #      see -- must refuse at -18.8 ppm over 18 s (340, 170 and 3.4 us against K x hypot of a few hundred ns)
+    _orig = globals()["_phc_rate"]
+    try:
+        for f in (2.0, 0.5, 1.01):
+            globals()["_phc_rate"] = lambda use, C, pol, f=f: (lambda r: dict(r, ppb=r["ppb"] * f))(_orig(use, C, pol))
+            dm = decide(corrs(), sc13, owners, nts=N())
+            assert not dm["ok"] and "detection" in dm["why"], ("SCALE MUTANT survived", f, dm.get("why"))
+    finally:
+        globals()["_phc_rate"] = _orig
+    # 13g. LARGE RATES (Caleb's rate-aware fold lets marks arrive out to +-160 ppm): carried, the set steps RF12-precise on both
+    #      paths.  p = -(fr + omega) is dE per PHC SECOND, exact to fr x omega x 1e-9 (with fr = (1+s)/(1+p) - 1 and omega =
+    #      1/(1+s) - 1, 1 - (1+omega)(1+fr) = p/(1+p), and the gap is in PHC time, gap_true x (1+p)): 0.1 ppb at 160 ppm
+    for pr in (-160_000.0, -52_000.0, 52_000.0, 160_000.0):
+        scL, ErL = set_t(pr); d = decide(corrs(), scL, owners, nts=N())
+        assert d["ok"] and d["fine"] == "RF12" and abs(float(d["step_ns"] - ErL)) < 60 and set(d["confirmations"]) == {"HD-A", "HD-B"}, (pr, d.get("why"))
+        scL, ErL = set_t(pr, hd_label=True); d = decide(corrs(), scL, owners)
+        assert d["ok"] and d["label"] == "HD-A" and abs(float(d["step_ns"] - ErL)) < 60, (pr, d.get("why"))
+    # 13h. AN ADJFINE WRITE INSIDE THE SET (the lead: in REMOTE a steer lands on decision receipt): the PHC goes from -0.14 to -10.14
+    #      ppm 9 s before RF12's mark, so the HD marks measured the old rate and RF12 the new.  The clip drops the HD rates by name,
+    #      the one carry is ~90 us wrong for the HD marks, and the decision must REFUSE as a detection -- never step wrong
+    (a_, _), (b_, _), (r_, _) = (ob_t("HD-A", TF, 0, 200.0, -18.0, -140.0, p2_ppb=-10_140.0, t_w_s=-9.0),
+                                 ob_t("HD-B", TF, 0, 200.0, -17.0, -140.0, p2_ppb=-10_140.0, t_w_s=-9.0),
+                                 ob_t("RF12", P12, G12, 15.0, 0.0, -140.0, p2_ppb=-10_140.0, t_w_s=-9.0))
+    d = decide(corrs(), [a_, b_, r_], owners, nts=N())
+    assert not d["ok"] and "detection" in d["why"] and \
+        sorted(m["sigclock"] for m in d["rate"]["members"] if not m["kept"]) == ["HD-A", "HD-B"], (d.get("why"), d["rate"])
+    print(f"epoch carry OK -- at TimeHat's -18.8 ppm the HD marks 17-18 s before RF12 are carried to RF12's mark and the step lands "
+          f"{s13a:+.0f} ns from the truth there (NTS path) and RF12-precise on the label path; the same scene without the carry is "
+          "TimeHat's 'detection', and the carry with its sign reversed refuses (mutant); with no rate on the wire the 5 ppm prior "
+          "widens instead of refusing at -1.3 ppm; the omega sign is fixed by an off-frequency station (a reversed omega refuses); "
+          "one wild member rate is dropped by name; the rate scaled 2x, 0.5x or 1.01x refuses (scale mutants); +-52 and +-160 ppm "
+          "step RF12-precise; an adjfine write inside the set refuses as a detection with the stale rates dropped by name", flush=True)
     print("NTS path OK -- no label anywhere steps RF12-precise from NTS (a real 6-operator consensus too); one broadcaster suffices; "
           "a 38 ms-off correction is refused by NTS and the others carry the step; a wide NTS bound indexes HD first, then RF12; "
           "two stations inside NTS but 5 ms apart, a passing label 1,297 frames off, and an NTS split are each refused as detections; "
