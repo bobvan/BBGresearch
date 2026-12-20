@@ -1,0 +1,12 @@
+[Unit]
+Description=bbg-eth1watch -- date any movement of eth1's (igc/i226) error, timeout and reset counters (read-only)
+After=network.target
+
+[Service]
+ExecStart=/usr/local/lib/bbg/eth1watch.sh
+Restart=always
+RestartSec=30
+Nice=10
+
+[Install]
+WantedBy=multi-user.target
