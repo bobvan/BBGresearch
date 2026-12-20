@@ -67,6 +67,8 @@ constant. It bears on the lead's −985 ns constant in the 10-06 free-run test, 
 session. **To prove it:** repeat at a second sample rate (2.4 MS/s should give 833 ns per retune), and count retunes per
 session in bbgld's record.
 
+**PROVED 2026-12-20 at the second rate (Caleb).** On NewHat, BBG0 (Blog V3, tuner mode) at **2.4 MS/s** in one `read_async` stream lost −826.1, −829.1 and −827.5 ns at three retunes (two samples are 833.3 ns there; a fixed ~1 µs would be 2.36 samples), the PPS reading −1.92 to −2.08 samples independently, with a call to the SAME frequency and a retune without a gain write slipping the same. So it is two samples per `set_center_freq`, not a delay. The watermark solution now counts it from the record (`feature/wms-rtl-retune-slip`). `2026-12-20-bbg0-loses-two-samples-at-every-retune.md`.
+
 **Checked the same day by the lead against bbgld's logs.** Two results:
 - **NANO1 (R820T2, MadHat) slips like BBG1.** The epoch closure over a session's four retunes is −3955 ns overnight and −3936 ns
   today, about −984 to −989 ns per retune against 976.6 for two samples. That holds across the replug. So the two-sample
