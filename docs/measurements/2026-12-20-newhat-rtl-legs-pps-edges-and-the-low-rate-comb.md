@@ -81,7 +81,9 @@ samples, so a lost USB transfer (32,768 samples) is 1,024 whole cells and leaves
 the count against the PHC, the PPS against the comb and the position guard can see it, and the RTL's loss quantum is not
 measured, so wms refuses a counted loss on a u8 capture by name and never corrects it. At 2.4 MS/s the same transfer
 moves fine time by 2.9 µs modulo a cell, which the anchor fit would refuse. **Recommendation: 2.4 MS/s for one-stream RTL
-items** (bbgld's BBG0 item already uses it). The record carries `transfer_mod_cell_ns`.
+items** (bbgld's BBG0 item already uses it). The record carries `transfer_mod_cell_ns`. Shown on synthetic u8 captures in
+wms's selftest (case 13, 84f793e): a lost transfer INSIDE an anchor breaks that anchor's fit at 2.4 MS/s (710 ns rms, refused
+by name), while the same loss at 2.048 MS/s leaves it at 13.8 ns, inside the 50 ns gate.
 
 ## 5. BBG0's comb at the six FM tunes is weak per line but provable by the fold [M]
 
@@ -114,9 +116,30 @@ measured. The proposal (to the lead, not done): lower the gate at X to about 0.7
 comb's 0.88, after the first one-stream capture on BBG0 (Q 30.048 / X FM / Q 30.048) shows comb-minus-bridge agreeing at
 those tunes.
 
+## 6. The PPS fold's fixed 2 µs bins under-read a straddling PPS edge [M]
+
+Found while adding the 2.4 MS/s selftest cases, and present at every rate: wms folds the PPS power into bins of about 2 µs
+(4, 5, 12 and 20 samples at 2.048, 2.4, 6 and 10 MS/s), fixed from the segment's start. A PPS edge that falls across a bin
+boundary loses part of its power to the neighbouring bin, while the rival is the best-placed of tens of thousands of comb
+edges and keeps its best-placed bin. Moving the fold's start by 0 to one bin of samples:
+
+| capture | PPS slot | rival | margin moves by |
+|---|---|---|---|
+| synthetic u8, 2.4 MS/s, PPS 2x the comb | 12.6 to 15.5 dB | 11.1 to 11.4 | up to 2.9 dB |
+| MadHat R2, Q0, 10 MS/s (2026-12-18 22:00Z) | 25.0 to 27.2 | 17.3 to 17.8 | up to about 1.7 |
+| BBG0 L leg, 30.048 MHz, 2.048 MS/s (contobs epoch) | 27.3 to 28.7 | 13.5 to 14.9 | little: a cell is exactly 8 bins, so the comb edges move with the PPS |
+
+So the margin carries a chance term of up to about 2 to 3 dB set by where the bin grid falls, against the PPS. It costs
+availability, never a wrong time: the edge itself is refined separately (`refine_edge`) and the margin only gates. It matters
+where margins are near the 3 dB gate (TimeHat's Mini reads 4.4 to 5.5 dB on the four kept captures), not on BBG0's leg (15 dB
+over a comb edge). Not changed in b16b0d1 or 84f793e. The fix proposed (not done): score each slot as the larger of its bin
+and the sum with its stronger neighbour, so a straddling edge keeps its power; that changes acceptance only and needs its own
+regression.
+
 ## Files
 
 - NESDR1 sweep raw and meta, sha256-checked: gt `/exp/caleb/nesdr1-ppssweep-20261220T035753Z/` (deleted from NewHat by name).
 - BBG0 contobs epoch chunks (read-only copy): gt `/exp/caleb/bbg0-contobs-epoch-20261220/`.
 - Survey's BBG0 FM raw: gt `/exp/survey/nh0fm_20261220/`.
-- The wms change and its selftest (case 13 fires each rule both ways): `src/bbg/wms.py` on `feature/wms-u8-reader`.
+- The wms change and its selftest (case 13 fires each rule both ways, at 2.048 and 2.4 MS/s): `src/bbg/wms.py` on
+  `feature/wms-u8-reader` (b16b0d1, 84f793e; VERSION `2026-12-20-pps-edge`).
