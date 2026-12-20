@@ -60,6 +60,17 @@ multipath does not interpolate (Result 5). It is the building excess that the Ti
 Once geometry is removed, every producer's B for a station estimates one transmitter-frame quantity. They can then be
 averaged, weighted by their sd, instead of failing over.
 
+⚠ **Not in the code today (Survey, 2026-12-20, from `bbgnd_marks.py`):** tracks are per producer and `publish()`
+takes ONE track, so no cross-producer combination of B exists anywhere. A second producer's label-free marks build its
+own track, which never holds a label and so folds on the configured grid. The learned offset to the reference carries
+the integer, but on the offset path the published theta is folded mod P and flagged label-free, so that integer is
+**thrown away** and a consumer gets a label check only. The combination this section describes is new design (M2): a
+weighted, offset-corrected B across usable tracks, which keeps the integer while each label-free track stays continuous
+(no provenance change, no step), as "one label, many marks" already does within a track. A latent bug on the same path:
+it publishes the CHOSEN track's configured grid beside a theta in the reference's label frame. The two agree today,
+because every configured grid equals its label lattice, but an ATSC 3.0 station configured off its lattice would
+re-create the 74 ms error of 2026-12-20.
+
 Their disagreement is the **only** detector of a producer's constant bias. A lone producer's bias is absorbed into the
 station's B and leaves its residuals clean (Result 5). Two producers detect a fault; three name the producer. So
 **three producers per SigClock** is the least that lets the network defend itself.
@@ -132,6 +143,12 @@ take NewHat's own GNSS as truth. It is the most direct demonstration that distri
   - (a) an HD item on a whip-leg RTL, with no visit, if the whip hears enough stations;
   - (b) an Airspy Mini in NESDR2's USB place, fed by a Wilkinson after the injection point on a whip leg. That needs a
     visit, and it brings RF12 too.
+
+  Route (a), 2026-12-20 [M]: the watermark reaches NESDR1, the whip-leg RTL bbgld already runs (comb +49.5 to +53.4
+  dB, PPS parity +4.4 to +6.3 dB at 162.55 and 300 MHz). Whether the whip hears HD is unmeasured, and Survey has a short
+  lease for a look. It also needs code, which every RTL-only node will need too: a u8 reader in wms (it reads only the
+  Airspy's int16 single-stream layout) and RTL captures written as one retune stream by `bbgld_radio`. The HD arm's
+  channelizer is rate-agnostic, and nrsc5 with its patch must be built on NewHat.
 
   The arm starts only after TimeHat is scored. Until then its marks would reach the live intake and change TimeHat's
   inputs.
