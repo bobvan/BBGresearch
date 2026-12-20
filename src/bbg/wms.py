@@ -19,7 +19,9 @@ Per QUIET segment (role Q, the 30.048 MHz tune where the PPS is resolvable):
           is named whole or half second by that bound, and the edge must sit within SECOND_POS_MIN_S..SECOND_POS_MAX_S of it
           (the POSITION GUARD, 2026-12-20: a structure that wins every fold off the second is refused by where it is).
 Samples: the sidecar's sample_type (INT16_IQ from the Airspy worker, U8_IQ from bbgld's one-stream RTL item); a missing or
-unknown type is refused.  A counted loss is located only where the receiver's loss quantum is measured (RETUNE_QUANTA).
+unknown type is refused.  A counted loss is located only where the receiver's loss quantum is measured (RETUNE_QUANTA).  An
+RTL one-stream capture in tuner mode loses RTL_RETUNE_SLIP samples at EVERY retune its record says the worker made: that is
+COUNTED, not detected, and tests 3 and 4 then check it in the capture (RTL_SLIP_RATES; direct sampling is refused by name).
 Per EXCURSION (role X): the comb family chosen by COHERENCE, never by power (at 207 MHz the strongest folded powers are
 not the comb), its fine time against the Q bridge (comb-at-X), and the carry.
 THE DROP VERDICT, four tests, each with its number and tolerance, PASS only if all pass:
@@ -464,6 +466,49 @@ RETUNE_QUANTA = {"INT16_IQ": RETUNE_QUANTUM, "U8_IQ": None}
                               # by sample_type, standing for the DRIVER (libairspy int16, librtlsdr u8).  The RTL's is UNMEASURED: its
                               # natural unit is one USB transfer (32,768 samples at bbgld's buflen), and a loss there need not sit at a
                               # retune, so a counted loss on a U8_IQ capture is REFUSED by name, never located or corrected with 8192.
+                              # What IS measured on the RTL is the retune SLIP below, which is deterministic and counted, not located.
+RTL_RETUNE_SLIP = 2           # samples an RTL2832U stream LOSES on EVERY rtlsdr_set_center_freq in TUNER mode (direct 0), a call to the
+                              # same frequency included and a gain write adding none.  MEASURED 2026-10-06 at 2.048 MS/s on BBG1
+                              # (-981.8 ns per retune) and NANO1 (-984 to -989), where 2 samples are 976.6 ns, and 2026-12-20 at 2.4 MS/s
+                              # on BBG0 (captures A, B, C on NewHat: -826.1, -829.1, -827.5 ns per retune, PPS -1.92 to -2.08 samples),
+                              # where 2 samples are 833.3 ns: so it is SAMPLES, not a delay.  The remainder past exactly 2 is -8..+7 ns,
+                              # mixed in sign, inside the receiver's rate wander across a 0.7 s gap.  Counted from the RECORD (a retune
+                              # the sidecar says the worker made), never from a segment's position.  A MISCOUNT leaves whole samples
+                              # in test 4's closure (417 ns each at 2.4 MS/s): where a mark rides the bridge, test 4's 50 ns refuses
+                              # it; where every excursion has its own comb, test 4 is the cell-integer check and passes, and no mark
+                              # moves (each segment's fine time is its own comb's).  Comb-minus-bridge cannot see an even miscount.
+RTL_SLIP_RATES = (2.048e6, 2.4e6)   # the rates the slip is measured at; at any other rate the count is refused by name.  Direct sampling
+                              # (direct 1 or 2) is refused too: "about 0" there is ONE dongle (BBG1, 2.048 MS/s, 10-06), the standing
+                              # the 2-sample slip had before 2026-12-20 (the lead's review).
+
+
+def retune_calls(g):
+    """How many in-stream retunes the worker RECORDED before segment g's samples: an explicit 'retune_calls' if the record carries
+    one; else the one-stream call record (bbgld_radio._session): call_count 0 with no PHC read around a call is the first segment,
+    tuned before the stream started, anything else one set_center_freq.  None when the record says neither (refused, not guessed)."""
+    if g.get("retune_calls") is not None: return int(g["retune_calls"])
+    if "call_count" not in g: return None
+    return 0 if (int(g["call_count"]) == 0 and g.get("phc_call_ns") is None) else 1
+
+
+def rtl_retune_slip(side, fs, segs):
+    """The counted slip of an RTL one-stream capture -> (offsets {segment i: samples lost before it}, record), or (None, why)."""
+    d = side.get("direct")
+    if d is None: return None, "retune slip: a U8_IQ capture whose sidecar has no 'direct': the RTL retune slip depends on the mode, and is not guessed"
+    if int(d) != 0: return None, (f"retune slip: direct={int(d)} (direct sampling): the slip there is about 0 on ONE dongle (BBG1, 2.048 MS/s), "
+                                  "not measured enough to count, so the capture is refused by name")
+    if not any(abs(fs - r_) < 1.0 for r_ in RTL_SLIP_RATES):
+        return None, (f"retune slip: {fs / 1e6:.4f} MS/s: the RTL retune slip ({RTL_RETUNE_SLIP} samples) is measured only at "
+                      f"{[r_ / 1e6 for r_ in RTL_SLIP_RATES]} MS/s")
+    calls = [retune_calls(g) for g in sorted(segs, key=lambda g: g["start"])]
+    if any(c is None for c in calls): return None, "retune slip: a segment's record carries no retune call record (call_count / retune_calls): not counted"
+    offsets, cum = {}, 0
+    for g, c in zip(sorted(segs, key=lambda g: g["start"]), calls):
+        cum += RTL_RETUNE_SLIP * c; offsets[g["i"]] = cum
+    return offsets, {"per_retune_samples": RTL_RETUNE_SLIP, "direct": 0, "rate_hz": fs, "retune_calls": calls,
+                     "offsets": {str(k): v for k, v in offsets.items()},
+                     "basis": (f"counted: {RTL_RETUNE_SLIP} samples per recorded tuner-mode retune, MEASURED on BBG1 and NANO1 at 2.048 MS/s "
+                               "(2026-10-06) and BBG0 at 2.4 MS/s (2026-12-20, captures A, B, C)")}
                               # ⚠ At 2.048 MS/s a cell is exactly 32 samples, so ANY lost transfer is a whole number of cells: invisible to
                               # the anchors' fine time; only tests 2 and 3 and the position guard see it (the record's transfer_mod_cell_ns).
 
@@ -559,6 +604,13 @@ def solve(mm, side, device=None):
         m = (te / fs) % CELL; rec["transfer_mod_cell_ns"] = float(min(m, CELL - m) * 1e9)
     rec["wms_id"] = hashlib.sha256(f"{side.get('capture_id')}|{VERSION}|{fs}|{SETTLE_S}|{BLOCK}|{quantum}".encode()).hexdigest()[:24]
     tb, lat = read_bound(side); rec["read_latency"] = lat; src = source(mm)
+    # ---- the RTL retune slip: COUNTED from the record before anything reads a true index (a refusal is recorded; the solve goes on
+    # uncorrected so the record still carries every number)
+    base, slip = {}, None
+    if stype == "U8_IQ":
+        base, slip = rtl_retune_slip(side, fs, segs)
+        if base is None: rec["why"].append(slip); base, slip = {}, None
+        else: rec["retune_slip"] = slip
     # ---- transport (tests 1, 2) from the sidecar
     tr = side.get("transport") or {}
     rec["tests"]["1_counts"] = tr.get("test1_counts", {"pass": False}); rec["tests"]["2_count_vs_phc"] = tr.get("test2_count_vs_phc", {"pass": False})
@@ -691,15 +743,16 @@ def solve(mm, side, device=None):
         return out
 
     def pps_edge_sample(q): return q["pps"]["edge_sample"]
-    why0 = []; r0 = build({}, why0)
+    why0 = []; r0 = build(base, why0)
     # ---- a RETUNE LOSS: test 3 short by a whole number of quanta -> locate the blocks among the retunes by the comb at X / closure
     t3 = r0["tests"]["3_pps_vs_comb"]["pairs"]; chosen, corr = r0, None
     # QN: the measured quantum where there is one; on a U8_IQ capture (none measured) a loss never reaches the location below, and
     # QN is only the unit of the floor-shift warning: one USB transfer
     QN = quantum or int(side.get("transfer_expected") or RETUNE_QUANTUM)
     if t3 and not r0["tests"]["3_pps_vs_comb"]["pass"] and quantum is None:
-        rec["why"].append(f"test 3: {[round(p['gap_samples'], 1) for p in t3 if not p['pass']]} samples off the comb's count on a {stype} capture: "
-                          "this receiver's loss quantum is UNMEASURED (RETUNE_QUANTA), so a loss is neither located nor corrected")
+        rec["why"].append(f"test 3: {[round(p['gap_samples'], 1) for p in t3 if not p['pass']]} samples off the comb's count on a {stype} capture"
+                          + (f" after the counted retune slip ({slip['per_retune_samples']} per retune)" if slip else "") +
+                          ": a loss of any other size is UNMEASURED on this receiver (RETUNE_QUANTA), so it is neither located nor corrected")
     elif t3 and not r0["tests"]["3_pps_vs_comb"]["pass"]:
         ks = [int(round(-p["gap_samples"] / QN)) for p in t3]
         quantised = sum(ks) > 0 and all(k >= 0 and abs(p["gap_samples"] + k * QN) <= p["tol_samples"] for p, k in zip(t3, ks))
@@ -753,7 +806,7 @@ def solve(mm, side, device=None):
                                   "candidates": [{"lost_at": c["lost_at"], "score_ns": c["score_ns"], "closure_ns": c.get("closure_ns"), "discriminator": c["discriminator"],
                                                   "gap_after": c["gap_after"]} for c in cands]}
     rec["why"].extend(why0); rec["q"], rec["x"] = chosen["q"], chosen["x"]; rec["tests"].update(chosen["tests"])
-    rec["segment_offsets"] = {str(g["i"]): (corr["offsets"][g["i"]] if corr else 0) for g in segs}; rec["segments"] = segs
+    rec["segment_offsets"] = {str(g["i"]): (corr["offsets"][g["i"]] if corr else base.get(g["i"], 0)) for g in segs}; rec["segments"] = segs
     if not rec["tests"]["3_pps_vs_comb"]["pass"] and not any(w.startswith("test 3") or "retune loss" in w for w in rec["why"]):
         rec["why"].append("test 3: " + ("no Q pair" if not t3 else f"{[round(p['gap_samples'], 1) for p in rec['tests']['3_pps_vs_comb']['pairs'] if not p['pass']]} samples"))
     t4 = rec["tests"]["4_closure"]["triples"]
@@ -822,7 +875,12 @@ def solve(mm, side, device=None):
                             else {"source": "assumed0", "ns": 0.0, "sd_ns": 50.0, "cal_id": None, "bound": "unmeasured; 50 ns assumed; the mark rides the bridge",
                                   **({"cal_not_applied": f"{bd['cal_id']} is at gains {bd['gains']}, this segment at {xr.get('gains')}"} if bd else {})})
         o = xr["offset_samples"]; closure = best["D_ns"] if best["present"] else (t4[0]["closure_ns"] if t4 else None)
-        if corr is None:
+        if corr is None and slip:
+            g3 = max([abs(p["gap_samples"]) for p in rec["tests"]["3_pps_vs_comb"]["pairs"]] or [0.0])
+            xr["retune_correction"] = {"method": "count-slip", "samples": o, "ns": o / fs * 1e9, "sd_ns": g3 / fs * 1e9, "closure_ns": closure, "cal_id": None,
+                                       "discriminator": "record", "per_retune_samples": slip["per_retune_samples"],
+                                       "basis": slip["basis"] + f"; checked in THIS capture by test 3 (worst {g3:.2f} samples after the count) and test 4"}
+        elif corr is None:
             xr["retune_correction"] = {"method": "none", "samples": 0, "ns": 0.0, "sd_ns": 0.0, "closure_ns": closure, "cal_id": None,
                                        "discriminator": "none", "basis": "test 3 within tolerance: no retune loss in this capture"}
         else:
@@ -903,7 +961,8 @@ def fine_time_source(rec, n):
 # ------------------------------------------------------------------------------------------------------- selftest
 def _sim(fs=6e6, plan=((30.048e6, 1.2), (207.0e6, 0.8), (30.048e6, 1.2)), eps=-3.5e-6, ramp=8e-9, tick_ns=3.2, d=0.9e-6,
          pps_at_s=1.0, drop_at=None, seed=3, phc0_ns=1_234_567_891_000_000_000, x_comb_amp=0.25, x_wobble_ns=0.0, x_drifter_ns=0.0, x_drifter_amp=0.25, start_transient=None, q_raster=None,
-         fmt="INT16_IQ", host="TimeHat", xfer=65536, pps_sym=False, pps_amps=None, pps_late=None):
+         fmt="INT16_IQ", host="TimeHat", xfer=65536, pps_sym=False, pps_amps=None, pps_late=None, slip=None, calls=None, calls_field=False,
+         direct=0):
     """A physically simulated stream: comb edges on the tick grid, a PPS square's edges at every whole and half PHC
     second (the comb edge at the whole second coincides with the PPS edge: one clock), band-limited, the receiver's rate
     (1+eps) wandering by `ramp`/s, a band delay at 207 MHz of -3.9 ns, Gaussian noise, and a transfer log with latency.
@@ -912,7 +971,10 @@ def _sim(fs=6e6, plan=((30.048e6, 1.2), (207.0e6, 0.8), (30.048e6, 1.2)), eps=-3
     xfer is the transfer size the PHC reads are logged at; pps_sym gives the half-second edge the comb's sign there (the two edges then
     fold EQUAL, as a high-pass tap's spikes or NewHat's L leg do: by default the falling edge cancels the coincident comb edge);
     pps_amps {segment: (whole, half)} sets the two edges' amplitudes per Q; pps_late (s, amp) adds an edge-like structure that late
-    after every whole second, which is 2,016 cells exactly at 31.5 ms."""
+    after every whole second, which is 2,016 cells exactly at 31.5 ms.
+    The RTL retune slip (U8_IQ only): `slip` samples (default RTL_RETUNE_SLIP) are LOST 100 samples into each segment after the
+    first, per retune; `calls` (default 0 then 1 per segment) is how many retunes precede each segment, recorded the live way
+    (call_count, phc_call_ns) and, with calls_field, also as 'retune_calls'.  drop_at adds one loss of its own on top."""
     rng = np.random.default_rng(seed); parts = []; segs = []; s = 0; t_rx0 = 0.3217
     xs = []; s_ = 0                                                       # the excursions' sample spans, for the wobble
     for fc, secs in plan:
@@ -974,14 +1036,23 @@ def _sim(fs=6e6, plan=((30.048e6, 1.2), (207.0e6, 0.8), (30.048e6, 1.2)), eps=-3
             Y = np.fft.fft(y); Y[np.round(fl * n / fs).astype(np.int64) % n] += A * n * ph0; y = np.fft.ifft(Y)
         parts.append(y); segs.append({"i": i, "role": "Q" if fc < 1e8 else "X", "fc_hz": fc, "start": s, "end": s + n, "lna": 11, "mixer": 8, "vga": 5}); s += n
     x = np.concatenate(parts)
-    if drop_at is not None:
-        x = np.r_[x[:drop_at[0]], x[drop_at[0] + drop_at[1]:]]      # samples LOST, count continues
+    u8 = fmt == "U8_IQ"; slip = (RTL_RETUNE_SLIP if u8 else 0) if slip is None else int(slip)
+    calls = list(calls) if calls is not None else [0] + [1] * (len(segs) - 1)
+    drops = ([tuple(drop_at)] if drop_at is not None else []) + [(g["start"] + 100, slip * c) for g, c in zip(segs, calls) if slip * c]
+    drops.sort()
+    for p0_, n_ in sorted(drops, reverse=True):                       # TRUE-frame positions, removed last first so each stays valid
+        x = np.r_[x[:p0_], x[p0_ + n_:]]                              # samples LOST, count continues
         for g in segs:                                                # the worker records boundaries in the RECORDED frame
             for key in ("start", "end"):
-                if g[key] > drop_at[0]: g[key] = max(drop_at[0], g[key] - drop_at[1])
+                if g[key] > p0_: g[key] = max(p0_, g[key] - n_)
+    rdrops = [(p0_ - sum(n2 for p2, n2 in drops if p2 < p0_), n_) for p0_, n_ in drops]   # each loss's RECORDED position
+    if u8:
+        for g, c in zip(segs, calls):
+            g.update(call_count=(0 if c == 0 else max(0, g["start"] - 1000)), phc_call_ns=(None if c == 0 else phc0_ns + 1), gain_db=15.7)
+            if calls_field: g["retune_calls"] = c
     cnt = np.arange(xfer, x.size + 1, xfer); lat = rng.uniform(1e6, 4e6, cnt.size)
     # the PHC reads: truth of the LAST sample delivered (+ latency); a lost block makes later reads later for the count
-    lost_before = lambda c: (drop_at[1] if drop_at is not None and c > drop_at[0] else 0)
+    lost_before = lambda c: sum(n_ for r_, n_ in rdrops if c > r_)
     phc = [int(phc0_ns + t_true(c + lost_before(c)) * 1e9 + l) for c, l in zip(cnt, lat)]
     if fmt == "U8_IQ":
         k_ = 0.6 * 127.5 / max(np.abs(x.real).max(), np.abs(x.imag).max())
@@ -989,6 +1060,7 @@ def _sim(fs=6e6, plan=((30.048e6, 1.2), (207.0e6, 0.8), (30.048e6, 1.2)), eps=-3
     else:
         xi = np.empty(2 * x.size, np.int16); xi[0::2] = np.clip(np.round(x.real), -32768, 32767); xi[1::2] = np.clip(np.round(x.imag), -32768, 32767)
     side = {"capture_id": "simcap", "device": ("rtl-SIM" if fmt == "U8_IQ" else "airspy-2E9C7DD7"), "rate_hz": fs, "segments": segs,
+            **({"direct": direct} if u8 and direct is not None else {}),
             "sample_type": fmt, "host": host, "transfer_expected": xfer,
             "transfers": {"count_after": cnt.tolist(), "phc_ns": phc, "dropped_samples": [0] * cnt.size, "sample_count": [xfer] * cnt.size},
             "transport": {"verdict": "PASS", "test1_counts": {"pass": True}, "test2_count_vs_phc": {"pass": True}}}
@@ -1234,6 +1306,7 @@ def _selftest(quick=False):
         u_ok, s_ok, tr_ok, mm_ok = _u8("u8ok"); e_ok = _terr(u_ok, s_ok, tr_ok)
         assert u_ok["verdict"] == "PASS" and max(abs(e) for e in e_ok) < 10.0, (u_ok["why"], e_ok)
         assert u_ok["sample_type"] == "U8_IQ" and u_ok["retune_quantum"] is None and u_ok["transfer_mod_cell_ns"] == 0.0, u_ok
+        assert u_ok["retune_slip"]["retune_calls"] == [0, 1, 1] and u_ok["segment_offsets"] == {"0": 0, "1": 2, "2": 4}, u_ok.get("retune_slip")
         #  b. the in-band harmonic cap FIRES: the same anchor without it (kmax 96 past Nyquist) reads the aliased-label sawtooth
         g0_ = s_ok["segments"][0]; a0_, b0_ = g0_["start"] + int(SETTLE_S * F8), g0_["end"]; src_ = source(mm_ok)
         f0_ = folded_families(src_, a0_, b0_, F8, top=1)[0][0]
@@ -1268,7 +1341,7 @@ def _selftest(quick=False):
         #     cost a straddling PPS edge up to 2.9 dB in this sim while the comb-edge rivals keep their best-aligned bin (a pre-existing
         #     bias, found here, not changed here), so the default 2x PPS sits on the 3 dB gate at one anchor.
         F24 = 2.4e6; A24 = {0: (4.0, 4.0), 2: (4.0, 4.0)}
-        u_24, s_24, tr_24, _ = _u8("u8ok24", fs_=F24, pps_amps=A24); e_24 = _terr(u_24, s_24, tr_24)
+        u_24, s_24, tr_24, mm_24 = _u8("u8ok24", fs_=F24, pps_amps=A24); e_24 = _terr(u_24, s_24, tr_24)
         assert u_24["verdict"] == "PASS" and max(abs(e) for e in e_24) < 10.0 and abs(u_24["transfer_mod_cell_ns"] - 2916.67) < 0.1, (u_24["why"], e_24, u_24["transfer_mod_cell_ns"])
         u_24l, _, _, _ = _u8("u8loss24", fs_=F24, pps_amps=A24, drop_at=(s_24["segments"][1]["start"] + 1000, 32768))
         assert u_24l["verdict"] == "FAIL" and any("UNMEASURED" in w for w in u_24l["why"]) and "retune_loss" not in u_24l, u_24l["why"]
@@ -1278,12 +1351,52 @@ def _selftest(quick=False):
         u_20q, _, _, _ = _u8("u8lossQ20", pps_amps=A24, drop_at=(s_ok["segments"][0]["start"] + int(0.6 * (s_ok["segments"][0]["end"] - s_ok["segments"][0]["start"])), 32768))
         assert u_20q["verdict"] == "FAIL" and not any(w.startswith("Q0: anchor fit rms") for w in u_20q["why"]), u_20q["why"]   # ... at 2.048 it cannot
         rms24q, rms20q = u_24q["q"][0]["anchor"]["rms_ns"], u_20q["q"][0]["anchor"]["rms_ns"]
+        #  j-m. THE RTL RETUNE SLIP (2026-12-20): every u8 sim above LOSES RTL_RETUNE_SLIP samples at each recorded retune, as BBG0 does
+        #     (captures A, B, C), and passes only because the slip is COUNTED from the record.  Here the count FIRES both ways and
+        #     follows the record, not the segment's position (the lead's review).
+        assert u_24["segment_offsets"] == {"0": 0, "1": 2, "2": 4} and u_24["x"][0]["retune_correction"]["method"] == "count-slip", u_24["x"][0].get("retune_correction")
+        #  j. no count (the sidecar's 'direct' removed): refused by name, and the closure carries the whole uncounted slip (4 samples,
+        #     1,667 ns) where the counted one closes to a few ns
+        s_nod = dict(s_24); s_nod.pop("direct"); r_nod = solve(mm_24, s_nod)
+        assert r_nod["verdict"] == "FAIL" and any("no 'direct'" in w for w in r_nod["why"]), r_nod["why"]
+        cl_nod = max(abs(p_["closure_ns"]) for p_ in r_nod["tests"]["4_closure"]["pairs"]); cl_24 = max(abs(p_["closure_ns"]) for p_ in u_24["tests"]["4_closure"]["pairs"])
+        assert 1500 < cl_nod < 1800 and cl_24 < 20, (cl_nod, cl_24)
+        #  k. a MISCOUNT (a dongle slipping 3 per retune, counted as 2), in the two regimes test 4 has.  With the excursion on the
+        #     BRIDGE (no comb at X) its marks would move (the bridge carries the count) and test 4's 50 ns REFUSES it; with the excursion
+        #     on its OWN comb test 4 is the cell-integer check, the miscount PASSES it, and no mark moves: every segment's fine time is
+        #     its own comb's and the cell integer tolerates a quarter cell.  Comb-minus-bridge is blind to an EVEN miscount (the X's
+        #     error sits halfway between the anchors'), so the closure is the only witness, and it is recorded either way.
+        u_k1, _, _, _ = _u8("u8slip3b", fs_=F24, pps_amps=A24, slip=3, x_comb_amp=0.0)
+        assert u_k1["verdict"] == "FAIL" and any(w.startswith("test 4: closure") for w in u_k1["why"]) and u_k1["x"][0]["fine_time"]["source"] == "bridge", u_k1["why"]
+        cl_k = max(abs(p_["closure_ns"]) for p_ in u_k1["tests"]["4_closure"]["pairs"])
+        u_k2, s_k2, tr_k2, _ = _u8("u8slip3c", fs_=F24, pps_amps=A24, slip=3); e_k2 = _terr(u_k2, s_k2, tr_k2)
+        cl_k2 = max(abs(p_["closure_ns"]) for p_ in u_k2["tests"]["4_closure"]["pairs"])
+        assert u_k2["x"][0]["fine_time"]["source"] == "comb_at_X" and u_k2["verdict"] == "PASS" and 700 < cl_k2 < 950 and max(abs(e) for e in e_k2) < 10.0, (u_k2["why"], cl_k2, e_k2)
+        #  l. TWO retunes recorded before Q2 (6 samples lost before it) PASS with retune_calls in the record; the same capture with the
+        #     field stripped is read the live way (one call per segment, 4 samples) and FAILS.  The excursion has no comb, so its mark
+        #     rides the bridge and test 4 is the 50 ns check (on its own comb the miscount would pass harmlessly: case k)
+        u_l2, s_l2, tr_l2, mm_l2 = _u8("u8calls", fs_=F24, pps_amps=A24, calls=[0, 1, 2], calls_field=True, x_comb_amp=0.0); e_l2 = _terr(u_l2, s_l2, tr_l2)
+        assert u_l2["verdict"] == "PASS" and u_l2["segment_offsets"] == {"0": 0, "1": 2, "2": 6} and max(abs(e) for e in e_l2) < 10.0, (u_l2["why"], e_l2)
+        s_l3 = json.loads(json.dumps(s_l2))
+        for g_ in s_l3["segments"]: g_.pop("retune_calls")
+        r_l3 = solve(mm_l2, s_l3)
+        assert r_l3["verdict"] == "FAIL" and any(w.startswith("test 4: closure") for w in r_l3["why"]) and r_l3["segment_offsets"] == {"0": 0, "1": 2, "2": 4}, (r_l3["why"], r_l3["segment_offsets"])
+        #  m. refused by name before any count: direct sampling, an unmeasured rate, a segment with no call record
+        assert rtl_retune_slip(dict(s_24, direct=2), F24, s_24["segments"])[0] is None
+        assert "measured only at" in rtl_retune_slip(s_24, 2.88e6, s_24["segments"])[1]
+        segs_nc = [dict(g_) for g_ in s_24["segments"]]; segs_nc[1].pop("call_count")
+        assert rtl_retune_slip(s_24, F24, segs_nc)[0] is None and retune_calls(segs_nc[0]) == 0
         u8_note = (f"; u8 (one-stream RTL, 2.048 MS/s): PASS to {max(abs(e) for e in e_ok):.1f} ns, anchor {rms_cap:.2f} ns capped against {rms_old:.0f} ns "
                    f"with aliased harmonics, a lost 32,768-sample transfer refused by name; a symmetric PPS PASSES on either edge (test 3 2.5 s, "
                    f"t_of within {max(abs(e) for e in e_s):.1f} ns) and is refused from an unlisted host; a late structure winning every fold is "
                    f"refused by the position guard alone ({u_t['q'][0]['second']['position_ms']:+.1f} ms); a missing or mismatched sample_type raises; "
                    f"at 2.4 MS/s (the deployed rate) PASS to {max(abs(e) for e in e_24):.1f} ns, a lost transfer refused by name, and a loss inside an "
-                   f"anchor breaks its fit ({rms24q:.0f} ns, refused) where at 2.048 MS/s the same loss reads {rms20q:.1f} ns")
+                   f"anchor breaks its fit ({rms24q:.0f} ns, refused) where at 2.048 MS/s the same loss reads {rms20q:.1f} ns; the RTL retune slip "
+                   f"({RTL_RETUNE_SLIP} per recorded retune) is counted in every u8 case (uncounted, the closure carries {cl_nod:.0f} ns and the capture is "
+                   f"refused by name); a 3-sample slip counted as 2 FAILS test 4 with the excursion on the bridge ({cl_k:.0f} ns) and passes the cell-integer "
+                   f"check on its own comb ({cl_k2:.0f} ns) with every mark within {max(abs(e) for e in e_k2):.1f} ns; two recorded retunes before one "
+                   f"segment PASS (t_of within {max(abs(e) for e in e_l2):.1f} ns) and FAIL when read as one; direct sampling, an unmeasured rate and a "
+                   "missing call record are refused by name")
         # 14. THE FOLD'S BIN PHASE (2026-12-20): the PPS margin and the refined edge must not depend on where the 2 us bin grid falls.
         #     Moving the fold's start through one bin, the 2-bin score (PPS_SCORE_BINS) holds the margin's swing under 0.5 dB and the
         #     edge under 0.1 sample; the old 1-bin score (span=1) FIRES the defect on the same data: a margin swing over 2 dB at 2.4 MS/s
