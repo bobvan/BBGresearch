@@ -52,14 +52,15 @@ for p in (HERE, os.path.join(ROOT, "tools")):
     if p not in sys.path: sys.path.append(p)
 import atsc3_boot as B
 import atsc3_label as LB
-from bbgad_hdradio import band_delay_of, verdict_code, frame_rate_true_ppb
+from bbgad_hdradio import band_delay_of, verdict_code, frame_rate_true_ppb, wm_rate_for
 
 # VERSION bump rule (the lead, 2026-12-18, after Caleb's question): bump when the TIME an accepted mark receives or its LABEL
 # could change (fine time, integer, rate, band-delay method, label assembly); NOT for speed, acceptance, records or other
 # bookkeeping.  The string feeds core_version on the wire, and the desk restarts every track on a change (provenance_change
 # plus a two-observation warm-up), so a bookkeeping bump costs ten minutes of every producer's marks for nothing.  wms.VERSION
 # follows the same rule.  (share1/share2 tonight were bookkeeping bumps made before the rule; left as they are.)
-VERSION = "2026-12-18-a3label2"            # label on the PHC's TAI scale (a3label1 shifted it to GPS, B read 19 s large): LABEL changed, bump
+VERSION = "2026-12-20-rate-at"             # frame_rate_ppb converted with wms.rate_at across the segment (Caleb): the RATE changed, bump
+# 2026-12-18-a3label2: label on the PHC's TAI scale (a3label1 shifted it to GPS, B read 19 s large): LABEL changed, bump
 MARK_CONVENTION = "boot1"                 # the mark's convention (A-part start, parabolic peak); bump it when the convention moves
 CORE_VERSION = core_version_tag("a3", VERSION, _wms.VERSION, MARK_CONVENTION)
 ARM_NAME = "atsc3"
@@ -203,7 +204,7 @@ def observation(seg, rec, fit, gate, producer, side, label=None):
     # REMOTE producer the PHC is NOT GPS until bbgld's estimate maps it, so the value is named PHC here and the record says so
     mark_phc_ns = int(whole) * 10 ** 9 + int(round(float(frac) * 1e9)) - int(round(float(bd.get("ns") or 0.0)))
     q = min([q for q in rec["q"] if "second" in q], key=lambda q: abs(q["pps"]["edge_sample"] - n_in))
-    r = float(q["rate"]["r"]); frame_rate_ppb = frame_rate_true_ppb(fit["rate_chan_ppb"], r)
+    r, r_info = wm_rate_for(rec, seg, q); frame_rate_ppb = frame_rate_true_ppb(fit["rate_chan_ppb"], r)   # the rate across seg (Caleb 12-20)
     ch = tv_channel(float(seg["fc_hz"])); sig = f"a3:rf{ch}" if ch else f"a3:{int(round(float(seg['fc_hz']) / 1e3))}"
     sd_ns = max(1.0, fit["resid_sd_ns"] / np.sqrt(fit["n"]))                # random part: the line's intercept
     sysd = {"band_delay": float(bd.get("sd_ns", 50.0)), "chain": float(side.get("chain_sd_ns", 100.0)), "pre_injection": float(side.get("pre_injection_sd_ns", 20.0))}
@@ -222,7 +223,7 @@ def observation(seg, rec, fit, gate, producer, side, label=None):
     local = {"capture_id": side.get("capture_id"), "device": dev, "sigclock": sig, "gate": gate, "fit": fit, "band_delay": bd,
              "fine_time_source": (wms.fine_time_source(rec, n_in) if hasattr(wms, "fine_time_source") else "count"),   # which path timed it (wms 12-18)
              "mark_phc_ns": mark_phc_ns, "time_scale": "phc (GPS scale only on a LOCKED producer)",
-             "systematic_provenance": sys_prov, "mark_input_sample": n_in, "q_used": q.get("i"), "wm_r": r, "frame_rate_ppb": frame_rate_ppb,
+             "systematic_provenance": sys_prov, "mark_input_sample": n_in, "q_used": q.get("i"), "wm_r": r, "wm_r_info": r_info, "frame_rate_ppb": frame_rate_ppb,
              "core_version": CORE_VERSION, "versions": {"arm": VERSION, "wms": _wms.VERSION, "convention": MARK_CONVENTION},
              "label": label}                                              # the frames tried, which decoded, agreement, why (or None)
     return o, local

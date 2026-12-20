@@ -63,7 +63,8 @@ for p in (HERE, os.path.join(ROOT, "tools"), os.path.join(ROOT, "tools", "hdfold
 # bookkeeping.  The string feeds core_version on the wire, and the desk restarts every track on a change (provenance_change
 # plus a two-observation warm-up), so a bookkeeping bump costs ten minutes of every producer's marks for nothing.  wms.VERSION
 # follows the same rule.  (share1/share2 tonight were bookkeeping bumps made before the rule; left as they are.)
-VERSION = "2026-12-19-tai1"          # the LABEL is now on the PHC's TAI scale (seconds since 1970), not GPS seconds since 1980: every label moves, bump
+VERSION = "2026-12-20-rate-at"       # frame_rate_ppb converted with wms.rate_at across the segment, not the nearest anchor's comb_rate (Caleb)
+# 2026-12-19-tai1: the LABEL is now on the PHC's TAI scale (seconds since 1970), not GPS seconds since 1980: every label moves, bump
 # (2026-12-18-notch1: the comb notch before the stock decode (Bob, 12-18 eve): the set of labelled stations changes)
 GPS_EPOCH_TAI_NS = (315_964_800 + 19) * 10 ** 9   # 1980-01-06T00:00:00 UTC is unix 315,964,800 s, and TAI - UTC was 19 s then: GPS time t is TAI 315,964,819 + t
 ARM_NAME = "hdradio"
@@ -469,6 +470,25 @@ def frame_rate_true_ppb(rate_chan_ppb, r):
     return ((1.0 + rate_chan_ppb * 1e-9) / r - 1.0) * 1e9
 
 
+def wm_rate_for(rec, seg, q):
+    """The receiver-vs-PHC rate r to convert a frame rate measured across segment seg (its analysed span [start, end)): wms's
+    rate_at over that span (the fine-time model's mean rate there), falling back to the nearest anchor q's comb_rate where wms
+    has no rate_at or no bridge.  -> (r, info for the record).
+    WHY (Caleb, 2026-12-20, MEASURED on 90 TimeHat captures): the nearest anchor's comb_rate is read from that anchor's first
+    0.35 s, and the Mini's rate drifts through a capture: HD (converted at Q0) read -51 ppb against truth's PHC rate, RF12 (at
+    Q2/Q4) +10/-5; over the segment the fine-time model reads +0.7 and -1.3/+1.2 ppb."""
+    import wms
+    rq = float(q["rate"]["r"])
+    if hasattr(wms, "rate_at"):
+        try:
+            ra = wms.rate_at(rec, int(seg["start"]), int(seg["end"]))
+            if ra.get("source") != "count":
+                return float(ra["r"]), {"source": ra["source"], "span_s": ra.get("span_s"), "r_q": rq, "q": q.get("i")}
+        except Exception as e:                                                        # noqa: BLE001
+            return rq, {"source": "comb_rate", "why": f"rate_at: {type(e).__name__}: {e}", "r_q": rq, "q": q.get("i")}
+    return rq, {"source": "comb_rate", "r_q": rq, "q": q.get("i")}
+
+
 def verdict_code(rec):
     """rtcm1313's verdict vocabulary from wms's record: PASS, or FAIL:<class> from the first reason (drop/carry/comb/pps/other)."""
     if rec.get("verdict") == "PASS": return "PASS"
@@ -493,7 +513,7 @@ def observation(cap, seg, rec, st_hz, dec, producer, side, notch=None):
     # REMOTE producer it is NOT GPS until bbgld's estimate maps it, so the value is named PHC here and the record says so
     mark_phc_ns = int(whole) * 10 ** 9 + int(round(float(frac) * 1e9)) - int(round(float(bd.get("ns") or 0.0)))
     q = min([q for q in rec["q"] if "second" in q], key=lambda q: abs(q["pps"]["edge_sample"] - n_in))
-    r = float(q["rate"]["r"]); wm_sd_ppb = float(q["rate"]["sd_ppm"]) * 1e3
+    r, r_info = wm_rate_for(rec, seg, q); wm_sd_ppb = float(q["rate"]["sd_ppm"]) * 1e3     # sd: the anchor's, conservative
     rc = dec.get("frame_rate_ppb_chan")
     frame_rate_ppb = None if rc is None else frame_rate_true_ppb(rc, r)             # the channel is cut at the NOMINAL rate
     alfn = fr["alfn"]
@@ -517,7 +537,7 @@ def observation(cap, seg, rec, st_hz, dec, producer, side, notch=None):
     local = {"capture_id": side.get("capture_id"), "device": dev, "sigclock": sig, "path": dec["path"], "N": dec.get("N"), "gate": dec.get("gate"),
              "mark_phc_ns": mark_phc_ns, "time_scale": "phc (GPS scale only on a LOCKED producer)",
              "hd_level_db": dec.get("hd_level_db"), "blk_scatter_us": dec.get("blk_scatter_us"), "frame_rate_ppb_chan": rc,
-             "frame_rate_ppb": frame_rate_ppb, "wm_r": r, "band_delay": bd, "systematic_provenance": sys_prov, "mark_input_sample": n_in, "q_used": q.get("i"),
+             "frame_rate_ppb": frame_rate_ppb, "wm_r": r, "wm_r_info": r_info, "band_delay": bd, "systematic_provenance": sys_prov, "mark_input_sample": n_in, "q_used": q.get("i"),
              "fine_time_source": (wms.fine_time_source(rec, n_in) if hasattr(wms, "fine_time_source") else "count"),   # which path timed it (wms 12-18)
              "n_frames": dec.get("n_frames"), "blocks": dec.get("blocks"), "sis": dec["sis"], "alfn": alfn, "alfn_source": fr.get("alfn_source"),
              "n_pids_ok": dec.get("n_pids_ok"), "n_pids": dec.get("n_pids"), "core_version": CORE_VERSION,

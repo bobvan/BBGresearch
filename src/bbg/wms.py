@@ -972,6 +972,35 @@ def t_of(rec, n):
     dt = q["second"]["edge_at"] + (nt / fs - t_edge) - (phi - phi_edge); w = int(np.floor(dt)); return q["second"]["phc_s"] + w, dt - w
 
 
+def rate_at(rec, n, n2=None, h_s=0.05):
+    """The receiver-vs-PHC rate r (samples per PHC second = rate_hz / r, comb_rate's convention) at RECORDED sample n, or its
+    MEAN over [n, n2) when n2 is given (both in one segment): from the fine-time model t_of uses, dT/dt = 1 - Phi'(t), so
+    r = 1 - Phi' (the anchor's walk inside a Q, the bridge's derivative plus comb-minus-bridge inside an X).  -> dict
+    {r, source, segment}.  Valid only on a PASS.
+    WHY (2026-12-20, MEASURED on TimeHat): comb_rate reads r from the FIRST 2^21 samples of an anchor (0.35 s at 6 MS/s) while
+    the Mini's rate drifts through a capture, so the nearest anchor's comb_rate missed the rate at the stream's first anchor by
+    -50 to -60 ppb and the arms' frame rates by as much (HD, converted at Q0); with the walk interpolated to the mark, RF12 and HD
+    matched truth's PHC rate to 2-4 ppb on 90 captures.  Where no bridge exists, the nearest anchor's comb_rate (source 'count')."""
+    seg = _segment_of(rec, n); fs = float(rec["rate_hz"])
+    if seg is not None and n2 is not None and not (seg["start"] <= n2 - 1 < seg["end"]):
+        raise ValueError(f"rate_at: [{n}, {n2}) is not inside one segment")
+    def phi(m):
+        got = _phi_of(rec, true_index(rec, m), seg) if seg is not None else None
+        return None if got is None else (got[0], got[2])
+    if n2 is not None:
+        a, b = phi(n), phi(n2 - 1)
+        if a is not None and b is not None and n2 - 1 > n:
+            dt = (n2 - 1 - n) / fs; return {"r": float(1.0 - (b[0] - a[0]) / dt), "source": a[1], "segment": seg["i"], "span_s": dt}
+    else:
+        h = max(1, int(h_s * fs)); lo, hi = max(seg["start"], n - h) if seg else n, min(seg["end"] - 1, n + h) if seg else n
+        a, b = (phi(lo), phi(hi)) if hi > lo else (None, None)
+        if a is not None and b is not None:
+            return {"r": float(1.0 - (b[0] - a[0]) / ((hi - lo) / fs)), "source": a[1], "segment": seg["i"]}
+    nt = true_index(rec, n)
+    q = min([q for q in rec["q"] if "second" in q], key=lambda q: abs(q["pps"]["edge_sample"] - nt))
+    return {"r": float(q["rate"]["r"]), "source": "count", "segment": (seg or {}).get("i"), "q": q["i"]}
+
+
 def t_of_count(rec, n):
     """The pre-2026-12-18 model: a straight count from the NEAREST anchor's edge at that anchor's harmonic-fit rate.  Kept for the
     comparison the record promises (both fine times for the first weeks) and as the fallback where no bridge exists."""
@@ -1123,6 +1152,27 @@ def _selftest(quick=False):
         assert abs(xq["comb_at_x"]["D_ns"] - (-3.9)) < tol, (xq["comb_at_x"], tol)
         assert r["tests"]["3_pps_vs_comb"]["pass"] and r["tests"]["4_closure"]["pass"]            # two Q: ONE gap, tested (since 12-18)
         assert r["tests"]["4_closure"]["pairs"][0]["tol_ns"] == CLOSURE_INT_TOL_NS and r["x"][0]["fine_time"]["source"] == "comb_at_X", r["tests"]["4_closure"]
+        # ---- rate_at (2026-12-20): the receiver-vs-PHC rate across a segment from the fine-time model, against truth's mean rate
+        #      there, with _sim's rate ramping 8 ppb/s.  It must hold to 1 ppb on the excursion and on an anchor; the nearest
+        #      anchor's comb_rate (that anchor's first 0.35 s, what the arms used until this date) FIRES: off by the ramp x the delay
+        def _rate_true_r(n1, n2):                       # truth's mean r over [n1, n2]: PHC seconds per sample x rate_hz
+            (w1, f1), (w2, f2) = truth(n1), truth(n2); return ((w2 - w1) + (f2 - f1)) * side["rate_hz"] / (n2 - n1)
+        ra_err = {}
+        for g_ in side["segments"]:
+            a_, b_ = g_["start"] + int(SETTLE_S * side["rate_hz"]), g_["end"]
+            ra_err[g_["i"]] = (rate_at(r, a_, b_)["r"] - _rate_true_r(a_, b_)) * 1e9
+        xg_ = side["segments"][1]; a_, b_ = xg_["start"] + int(SETTLE_S * side["rate_hz"]), xg_["end"]
+        q0_ = r["q"][0]; cr_err = (q0_["rate"]["r"] - _rate_true_r(a_, b_)) * 1e9
+        # MEASURED on this sim (12-20): anchors 0.6 ppb, the excursion's own comb 1.8-3.9 ppb (at -3.5/-55.7 ppm, +8/-20 ppb/s);
+        # the nearest anchor's comb_rate missed the excursion by -8.9 to +27.4 ppb.  Bounds: anchors 1.5, excursion 5, and the
+        # old rate must miss by more than twice what rate_at does there (the firing half)
+        xi_ = xg_["i"]
+        assert max(abs(v) for k_, v in ra_err.items() if k_ != xi_) < 1.5 and abs(ra_err[xi_]) < 5.0, ra_err
+        assert abs(cr_err) > max(5.0, 2 * abs(ra_err[xi_])), (ra_err, cr_err)
+        assert rate_at(r, (a_ + b_) // 2)["source"] == "comb_at_X"
+        ra_note = (f"rate_at within {max(abs(v) for k_, v in ra_err.items() if k_ != xi_):.2f} ppb of truth's mean rate on the anchors and "
+                   f"{ra_err[xi_]:+.2f} on the excursion (the nearest anchor's comb_rate, read from its first 0.35 s, misses the "
+                   f"excursion's by {cr_err:+.1f} ppb under the 8 ppb/s ramp: FIRES)")
         # ---- the X's OWN comb as fine time (Bob's go, 12-18): a 40 ns half-sine clock wander inside a 3 s excursion, zero at both
         #      ends so no anchor sees it; the bridge (and the old straight count) are wrong by 40 ns mid-excursion, the comb at X right
         xw, sidew, truthw = _sim(plan=((30.048e6, 1.2), (207.0e6, 3.0), (30.048e6, 1.2)), x_wobble_ns=40.0); pw_ = os.path.join(td, "wob.cs16"); xw.tofile(pw_)
@@ -1475,7 +1525,7 @@ def _selftest(quick=False):
           f"64k over rivals on every Q; comb-at-X picks the coherent family (the strongest power, an unrelated line set, has coherence "
           f"{pw['coh']:.2f}) and reads the injected band delay (-3.9 ns) as {d_sim:+.1f} ns (tol {tol:.1f}); a 1,000-sample loss FAILS test 3 "
           f"({g3['gap_samples']:+.0f} samples, not a quantum, remainder printed); 8192-sample retune losses at retune 1, at retune 2 and 2 x at retune 1 are LOCATED by comb-at-X and corrected (PASS, t_of within 10 ns) peak RSS {mem_mb:.0f} MB on a 10 MS/s Q 5 s / X 13 s / Q 5 s capture (MadHat's plan) solved in a child (bound {MEM_MAX_MB}, VmHWM); with the logged test-2 steps resolved against them (a step inside the Q bracket is explained, its floor-shift residual recorded and flagged at half a quantum; a step at a retune outside the Q bracket is FATAL; a step with NO loss and test 3 passing inside the bracket is the floor moving, explained); with no comb at X the loss is refused as not locatable (two Q, and three Q: test 4 checks the total and cannot assign); a 6-sample slip FAILS test 4 ({t4['closure_ns']:+.0f} ns; clean closure {c4:+.1f} ns); "
-          "a transport FAIL is a FAIL; " + raster_note + u8_note)
+          "a transport FAIL is a FAIL; " + raster_note + u8_note + "; " + ra_note)
 
 
 def main():
