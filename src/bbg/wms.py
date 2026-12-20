@@ -38,7 +38,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.normpath(os.path.join(HERE, "..", "..", "tools"))
 sys.path.insert(0, HERE); sys.path.append(TOOLS)
-VERSION = "2026-12-20-pps-edge"
+VERSION = "2026-12-20-rate-fold"
 # (2026-12-18-x-fine-time: fine time inside an excursion from that excursion's own comb)
 # VERSION changes when the time an ACCEPTED mark receives could change: a change of method in the fine time, the cell integer, the rate
 # or the band delay. It does NOT change for a speed-up that is bit-identical on the regression capture, nor for a change in which
@@ -170,25 +170,31 @@ def resample_rational(x, p, q):
     return (np.fft.ifft(Y) * (m / n)).astype(np.complex64)
 
 
-EPS_MAX = 20e-6               # the largest receiver-vs-PHC rate error the proof must survive (a cold PHC at adj 0 against a
-                              # dongle crystal; the Mini reads 3.5 ppm)
+EPS_MAX = 20e-6               # the receiver-vs-PHC rate the proof's slices are sized for when no rate is measured (a cold PHC at
+                              # adj 0 against a dongle crystal; the Mini reads 3.5 ppm).  Since 2026-12-20 the proof is sized for
+                              # max(EPS_MAX, |measured eps|): TimeHat's PHC, slewed by bbgld to -55.7 ppm, put the comb 52 ppm from
+                              # the Mini, and at -152 ppm (simulated) the EPS_MAX slices smeared the 64k column to 3.7 dB
+PROOF_SLICE_MIN_S = 0.001     # the shortest proof slice (was 0.005): at 160 ppm and 11.2 MS/s the slice must be 1.1 ms
 
 
 MEM_MAX_MB = 300              # peak RSS of one solve() on a 10 MS/s production capture, asserted in the selftest (2c)
 PROOF_MAX_S = 1.0             # the proof reads at most this much of a segment: enough slices for a robust median, bounded memory
 
 
-def comb_proof(src, a, b, fs, slice_s=None, max_s=PROOF_MAX_S, min_db=PROOF_MIN_DB):
+def comb_proof(src, a, b, fs, slice_s=None, max_s=PROOF_MAX_S, min_db=PROOF_MIN_DB, eps=0.0):
     """RULE 1: the hive's detector on the 64k grid and its rivals; -> {grid: median dB}, verdict.
     SHORT SLICES (comb_rival.py's rule, re-learned here on the 10 MS/s simulation): the lines sit at n x 64 kHz x (1 + eps),
     so across the band they are spread by eps x fs/2, and a slice whose bins are finer than that smears the fold's on-grid
     column (0.4 s slices: 17 dB at 6.4 MS/s, 4 dB at 11.2 MS/s for the SAME comb).  The slice is sized so that spread is
-    under one bin at EPS_MAX, the median over slices is reported, and the slice length is recorded.
+    under one bin at max(EPS_MAX, |eps|) (eps: the MEASURED receiver-vs-PHC rate, comb_rate's r - 1; 2026-12-20), the median
+    over slices is reported, and the slice length is recorded.  The detector itself (require_signals.comb_grid_db) is untouched:
+    a shorter slice costs per-slice SNR (about 10 log10 of the length ratio), never the fold's exactness.
     STREAMED: each slice is read from src(i, j) and resampled on its own, so the working set is one slice (MadHat ran out of
     memory on 2026-12-18 when whole 10 MS/s segments were materialised)."""
     import require_signals as RS
     pq, qq = exact_ratio(fs); fs_r = fs * pq / qq
-    if slice_s is None: slice_s = max(0.005, min(0.4, 2.0 / (EPS_MAX * fs_r)))
+    eps_sized = max(EPS_MAX, abs(float(eps)))
+    if slice_s is None: slice_s = max(PROOF_SLICE_MIN_S, min(0.4, 2.0 / (eps_sized * fs_r)))
     L = int(fs_r * slice_s); Lr = -(-L * qq // pq) if (pq, qq) != (1, 1) else L; Lr = -(-Lr // qq) * qq
     b = min(b, a + int(max_s * fs)); ns = max(1, (b - a) // Lr); vals = {int(g): [] for g in RIVALS if abs(fs_r / g - round(fs_r / g)) <= 1e-9}
     for i in range(ns):
@@ -200,7 +206,7 @@ def comb_proof(src, a, b, fs, slice_s=None, max_s=PROOF_MAX_S, min_db=PROOF_MIN_
     judged = {g: v for g, v in out.items() if g not in (64000, 32000) and (64000 % g == 0 or g % 64000 == 0)}   # grids that CONTAIN the 64k grid
     indep = [{"grid_hz": g, "db": round(v, 2)} for g, v in out.items() if g not in (64000, 32000) and g not in judged and v >= min_db]
     ok = d64 >= min_db and all(d64 > v + 3.0 for v in judged.values())
-    return {"present": bool(ok), "db": out, "min_db": min_db, "slices": ns, "slice_s": slice_s, "read_s": (b - a) / fs,
+    return {"present": bool(ok), "db": out, "min_db": min_db, "slices": ns, "slice_s": slice_s, "read_s": (b - a) / fs, "eps_sized": eps_sized,
             "judged_rivals": sorted(judged), "independent_rasters": indep}
 
 
@@ -238,11 +244,14 @@ def comb_rate(src, a, b, fs, min_snr_db=12.0):
             "n_lines": int(keep.sum()), "intercept_hz": float(co[1]), "resid_hz": float(np.std(R[keep, 1] - np.polyval(co, R[keep, 0]))), "n_fft": n}
 
 
-def folded_families(src, a, b, fs, top=6, sep_hz=1500.0, bw=1.5e6):
+def folded_families(src, a, b, fs, top=6, sep_hz=1500.0, bw=1.5e6, r=1.0):
     """The strongest line families by folded power: [(offset_hz in [-32k, 32k), dB over the folded median)].  One FFT window
-    (G x 4096 samples) in memory at a time."""
+    (G x 4096 samples) in memory at a time.
+    RATE-AWARE (2026-12-20): the lines sit at c + m x 64 kHz x r, r the measured receiver-vs-PHC rate (comb_rate), so the
+    spectrum is folded at f / r, where they sit at c / r + m x 64 kHz exactly; the offset returned is c (the receiver's frame).
+    Folding at f (r = 1) spread a family by +-bw x (r - 1): +-78 Hz, 10 bins, at 52 ppm (TimeHat, 2026-12-20)."""
     G, _ = fold_grid(fs); NF = G * 2048; nb = int(round(NF * LINE_HZ / fs))             # bins per 64 kHz (7.8 Hz at 10 MS/s; was 4096)
-    fr = np.fft.fftfreq(NF, 1 / fs); m = np.abs(fr) < bw; idx = np.round(fr[m] / (fs / NF)).astype(int) % nb
+    fr = np.fft.fftfreq(NF, 1 / fs); m = np.abs(fr) < bw; idx = np.round(fr[m] / float(r) / (fs / NF)).astype(int) % nb
     P = np.zeros(nb); k_ = np.arange(NF, dtype=np.float32); w = (0.5 - 0.5 * np.cos((2 * np.pi / (NF - 1)) * k_)).astype(np.float32); del k_; n = 0
     for i in range((b - a) // NF):
         x = src(a + i * NF, a + (i + 1) * NF); x *= w; Z = np.fft.fft(x); del x
@@ -251,23 +260,41 @@ def folded_families(src, a, b, fs, top=6, sep_hz=1500.0, bw=1.5e6):
     P /= max(n, 1); L = 10 * np.log10(P / np.median(P)); df = fs / NF; out = []; Lm = L.copy()
     for _ in range(top):
         j = int(np.argmax(Lm)); a_, b_, c_ = np.log(P[j - 1]), np.log(P[j]), np.log(P[(j + 1) % nb])
-        off = (j + 0.5 * (a_ - c_) / (a_ - 2 * b_ + c_)) * df; out.append((float((off + F_COMB) % LINE_HZ - F_COMB), float(L[j])))
+        off = (j + 0.5 * (a_ - c_) / (a_ - 2 * b_ + c_)) * df; out.append((float(((off + F_COMB) % LINE_HZ - F_COMB) * r), float(L[j])))
         k = int(sep_hz / df); Lm[np.arange(j - k, j + k + 1) % nb] = -99
     return out
 
 
-def fine_series(src, a, b, o, fs, f0, blk=BLOCK, kmax=96, fr_max=FINE_FR_MAX):
+def fine_series(src, a, b, o, fs, f0, blk=BLOCK, kmax=96, fr_max=FINE_FR_MAX, r=1.0):
     """Per block: (centre TRUE sample, fine time mod CELL, coherence, amplitude).  src(i, j) reads RECORDED samples i..j;
     o = true index - recorded index (samples lost before this segment).  Blocks start on the GLOBAL grid of the true index;
-    one block is in memory at a time."""
+    one block is in memory at a time.
+    RATE-AWARE (Survey's finding, 2026-12-20): a line at fr (PHC frame) sits at fr x r in the receiver's, r the MEASURED rate
+    (comb_rate).  Each line is evaluated as sum_n y(n) exp(-2 pi i fr r (n - n0) / fs): with n - n0 = m G + j that is
+    sum_m exp(-2 pi i K m eps) FFT_G(y_m)[K] times exp(-2 pi i K eps j / G), K = fr G / fs, eps = r - 1, and the last factor is
+    taken at the sub-block's centre (j = (G - 1) / 2): exact in phase to first order, an amplitude loss of (pi K eps)^2 / 6
+    (0.04 % at K = 96, 160 ppm); the phases are referenced to the block's centre, where its fine time is labelled.  r = 1 is
+    the old fold exactly.  Until then every block was folded at the NOMINAL period, which
+    smears line fr by 2 pi fr eps x the block: TimeHat's fine-time coherence fell to 0.72 at 52 ppm and wms refused every
+    capture after bbgld's runaway slew.  The fine time keeps its meaning: the edge relative to n0 on the nominal global grid,
+    walking at eps across blocks (q_fit's rate term), so blocks unwrap only while |eps| x blk < CELL / 2 (390 ppm at 20 ms)."""
     G, per = fold_grid(fs); s0 = a + o; a_ = (-s0) % G; a += a_; s0 += a_; blk = (blk // G) * G
     if fr_max: kmax = min(kmax, int(fr_max * fs * 2 * per / LINE_HZ))  # in band only (FINE_FR_MAX): no alias carries a wrong label
     K = np.array([k for k in range(-kmax, kmax + 1) if k % (2 * per) == 0]); fr = K / (2 * per) * LINE_HZ; out = []
     g = np.arange(-CELL / 2, CELL / 2, 5e-9); E = np.exp(2j * np.pi * np.outer(g, fr))
+    eps = float(r) - 1.0
+    if eps:
+        # phases referenced to the block's CENTRE (n0 + blk/2, where the block's fine time is labelled; K is even, so the whole-
+        # period part of that shift is 1): referenced to n0 the series read eps x blk/2 early (-33 ns at -3.5 ppm, simulated)
+        Mb = blk // G; mm = np.arange(Mb) + (G - 1) / (2.0 * G) - Mb / 2.0
+        ROT = np.exp(-2j * np.pi * np.outer(mm, K * eps)).astype(np.complex64)
     for i in range((b - a) // blk):
         x = src(a + i * blk, a + (i + 1) * blk); n0 = s0 + i * blk
         y = x * np.exp(-2j * np.pi * f0 * (n0 + np.arange(blk)) / fs).astype(np.complex64)
-        W = y.reshape(-1, G).mean(0); z = np.fft.fft(W)[K % G]
+        if eps:
+            z = (np.fft.fft(y.reshape(-1, G), axis=1)[:, K % G] * ROT).mean(0)
+        else:
+            W = y.reshape(-1, G).mean(0); z = np.fft.fft(W)[K % G]
         am = np.abs(z); w = np.minimum(am, 3 * np.median(am)); u = w * z / am.clip(1e-30)
         S = np.abs(E @ u); g0 = g[np.argmax(S)]
         f = np.arange(g0 - 6e-9, g0 + 6e-9, 0.05e-9); S2 = np.abs(np.exp(2j * np.pi * np.outer(f, fr)) @ u); t = f[np.argmax(S2)]
@@ -513,20 +540,21 @@ def rtl_retune_slip(side, fs, segs):
                               # the anchors' fine time; only tests 2 and 3 and the position guard see it (the record's transfer_mod_cell_ns).
 
 
-def _q_anchor(src, a, b, o, fs):
-    fam = folded_families(src, a, b, fs, top=3); off = fam[0][0]
-    ser = fine_series(src, a, b, o, fs, off); fit = q_fit(ser, fs); fit.update(family_off_hz=off, family_db=fam[0][1]); return fit
+def _q_anchor(src, a, b, o, fs, r=1.0):
+    fam = folded_families(src, a, b, fs, top=3, r=r); off = fam[0][0]
+    ser = fine_series(src, a, b, o, fs, off, r=r); fit = q_fit(ser, fs); fit.update(family_off_hz=off, family_db=fam[0][1], fold_r=float(r)); return fit
 
 
-def _x_families(src, a, b, o, fs, H):
+def _x_families(src, a, b, o, fs, H, r=1.0):
     """Every strong family at the excursion tune against the bridge H; -> (families, the best family's (t_s, D_s, coh) per block),
-    D = comb fine time minus the bridge, unwrapped about its circular mean."""
+    D = comb fine time minus the bridge, unwrapped about its circular mean.  r: the receiver-vs-PHC rate across the excursion
+    (the bracketing anchors' mean), for the rate-aware fold."""
     def one(off, a_, b_):
-        s_ = fine_series(src, a_, b_, o, fs, off); d = (s_[:, 1] - np.array([H(t) for t in s_[:, 0] / fs]) + CELL / 2) % CELL - CELL / 2
+        s_ = fine_series(src, a_, b_, o, fs, off, r=r); d = (s_[:, 1] - np.array([H(t) for t in s_[:, 0] / fs]) + CELL / 2) % CELL - CELL / 2
         dm = np.angle(np.mean(np.exp(2j * np.pi * d / CELL))) * CELL / (2 * np.pi); d = dm + ((d - dm + CELL / 2) % CELL - CELL / 2)
         return {"coh": float(np.median(s_[:, 2])), "D_ns": float(np.median(d) * 1e9), "sd_ns": float(d.std() * 1e9), "n": int(d.size)}, np.c_[s_[:, 0] / fs, d, s_[:, 2]]
     fams = []; w = int(X_PREPASS_S * fs); bp, ap = min(b, a + w), max(a, b - w)      # the pre-pass spans: first and last second
-    for off, lev in folded_families(src, a, b, fs, top=6):
+    for off, lev in folded_families(src, a, b, fs, top=6, r=r):
         f1, _ = one(off, a, bp); f2, _ = one(off, ap, b) if ap > bp else (f1, None)
         drift = f2["D_ns"] - f1["D_ns"]
         fams.append({"off_hz": off, "power_db": lev, "coh": min(f1["coh"], f2["coh"]), "D_ns": 0.5 * (f1["D_ns"] + f2["D_ns"]),
@@ -620,9 +648,10 @@ def solve(mm, side, device=None):
     qinfo = []
     for g in Q:
         a, b = g["start"] + st, g["end"]; q = {"i": g["i"], "fc_hz": g["fc_hz"]}
-        q["proof"] = comb_proof(src, a, b, fs)
+        try: rate = comb_rate(src, a, b, fs)         # first, so the proof's slices are sized for the MEASURED rate (2026-12-20)
+        except Exception as e: rate = {"ok": False, "why": f"{type(e).__name__}: {e}"}
+        q["proof"] = comb_proof(src, a, b, fs, eps=((rate["r"] - 1.0) if rate["ok"] else 0.0)); q["rate"] = rate
         if not q["proof"]["present"]: rec["why"].append(f"Q{g['i']}: comb not proved {q['proof']['db']}"); rec["q"].append(q); continue
-        q["rate"] = comb_rate(src, a, b, fs)
         if not q["rate"]["ok"]: rec["why"].append(f"Q{g['i']}: no rate ({q['rate']['why']})"); rec["q"].append(q); continue
         qinfo.append((g, a, b, q))
 
@@ -650,7 +679,7 @@ def solve(mm, side, device=None):
         tbt = lambda s_true: tb.t0_ns + (s_true - n0t) * rq / fs * 1e9
         for g, a, b, q0 in qinfo:
             q = dict(q0); o = offsets.get(g["i"], 0)
-            fit = once(("anchor", g["i"], o), lambda: _q_anchor(src, a, b, o, fs))
+            fit = once(("anchor", g["i"], o), lambda: _q_anchor(src, a, b, o, fs, q["rate"]["r"]))
             if fit["coh"] < COH_MIN: why.append(f"Q{g['i']}: fine-time coherence {fit['coh']:.2f} < {COH_MIN}")
             if fit["rms_ns"] > ANCHOR_RMS_MAX_NS: why.append(f"Q{g['i']}: anchor fit rms {fit['rms_ns']:.0f} ns > {ANCHOR_RMS_MAX_NS:.0f}: a drop or a step inside the anchor")
             q["anchor"] = fit; qfits.append(fit)
@@ -694,10 +723,11 @@ def solve(mm, side, device=None):
                 xr["band_delay"] = {"source": "bridge", "ns": 0.0, "sd_ns": 30.0, "cal_id": None}; out["x"].append(xr); continue
             (jp, qp), (jn, qn) = prev[-1], nxt[0]
             H, moved = hermite(qp, qn); xr["carry"] = {"method": "bracket-hermite", "carry_s": qn["t0"] - qp["t1"], "cells_moved": moved, "bridge_q": [qs[jp]["i"], qs[jn]["i"]]}
-            fams, ser = once(("xfam", g["i"], o, qs[jp]["offset_samples"], qs[jn]["offset_samples"]), lambda: _x_families(src, a, b, o, fs, H))
+            r_x = 0.5 * (qs[jp]["rate"]["r"] + qs[jn]["rate"]["r"])             # the receiver-vs-PHC rate across the excursion
+            fams, ser = once(("xfam", g["i"], o, qs[jp]["offset_samples"], qs[jn]["offset_samples"]), lambda: _x_families(src, a, b, o, fs, H, r_x))
             best = pick_family(fams); xr["families"] = fams; xr["family_pick"] = family_ambiguity(fams, best)
             xr["comb_at_x"] = {"family_off_hz": best["off_hz"], "coh": best["coh"], "D_ns": best["D_ns"], "sd_ns": best["sd_ns"], "n": best["n"], "present": best["coh"] >= COH_MIN}
-            xr["proof"] = once(("proof_x", g["i"]), lambda: comb_proof(src, a, b, fs, min_db=PROOF_MIN_DB_X))   # RULE 1 at the excursion tune: notched, median grid against rivals
+            xr["proof"] = once(("proof_x", g["i"]), lambda: comb_proof(src, a, b, fs, min_db=PROOF_MIN_DB_X, eps=r_x - 1.0))   # RULE 1 at the excursion tune: notched, median grid against rivals
             # ---- the X's fine time: its OWN comb edges where they are proven and agree with the bridge, else the bridge (Bob's go, 12-18)
             ft = fit_D(ser) if ser is not None else None; why_x = []
             if not xr["comb_at_x"]["present"]: why_x.append(f"family coherence {best['coh']:.2f} < {COH_MIN}")
@@ -1418,6 +1448,27 @@ def _selftest(quick=False):
         except ValueError as ex_: assert "half a comb-edge spacing" in str(ex_), ex_
         u8_note += (f"; the fold's bin phase: margin swing {ph14[('2.4', 1)][0]:.1f} -> {ph14[('2.4', 2)][0]:.2f} dB (2.4 MS/s) and refined-edge "
                     f"spread {ph14[('6', 1)][1]:.1f} -> {ph14[('6', 2)][1]:.2f} samples (6 MS/s) with the 2-bin score")
+        # 15. THE RATE ENVELOPE (2026-12-20; Survey's finding from TimeHat's runaway, where bbgld slewed the PHC to -55.7 ppm and wms
+        #     refused every capture): the anchors and excursions fold, prove and pick families at the MEASURED receiver-vs-PHC rate.
+        #     At -160 and +100 ppm (6 MS/s, the Mini's plan, both signs) the capture PASSES with t_of within 10 ns of truth; and the
+        #     -160 ppm anchor folded at the NOMINAL period (r = 1, the code before this date) FIRES: its coherence falls under COH_MIN.
+        env = {}
+        for e_ in (-160e-6, 100e-6):
+            xe, se, te = _sim(eps=e_); pe = os.path.join(td, f"eps{e_ * 1e6:+.0f}.cs16"); xe.tofile(pe)
+            mme = np.memmap(pe, dtype=np.int16, mode="r"); re_ = solve(mme, se); ee = []
+            for g_ in se["segments"]:
+                n_ = (g_["start"] + g_["end"]) // 2; w_, f_ = t_of(re_, n_); wt_, ft_ = te(n_); ee.append((w_ - wt_) * 1e9 + (f_ - ft_) * 1e9)
+            assert re_["verdict"] == "PASS" and max(abs(x_) for x_ in ee) < 10.0, (e_, re_["why"], ee)
+            env[e_] = {"err": max(abs(x_) for x_ in ee), "proof": re_["q"][0]["proof"]["db"][64000], "x": re_["x"][0]["fine_time"]["source"]}
+            if e_ < 0:
+                g_ = se["segments"][0]; a_, b_ = g_["start"] + int(SETTLE_S * se["rate_hz"]), g_["end"]; srce = source(mme)
+                env["coh_nominal"] = _q_anchor(srce, a_, b_, 0, se["rate_hz"], 1.0)["coh"]
+                env["coh_rate"] = _q_anchor(srce, a_, b_, 0, se["rate_hz"], re_["q"][0]["rate"]["r"])["coh"]; srce.close()
+                assert env["coh_nominal"] < COH_MIN <= env["coh_rate"], env
+            del mme
+        u8_note += (f"; the rate envelope: at -160 and +100 ppm PASS with t_of within {env[-160e-6]['err']:.1f} and {env[100e-6]['err']:.1f} ns "
+                    f"(Q proof {env[-160e-6]['proof']:.1f} dB on the shorter slices; X on {env[-160e-6]['x']}), and the -160 ppm anchor folded "
+                    f"at the nominal period FIRES (coherence {env['coh_nominal']:.2f} against {env['coh_rate']:.3f} at the measured rate)")
         side5 = dict(side, transport={"verdict": "FAIL", "why": ["libairspy dropped 65536"], "test1_counts": {"pass": False}, "test2_count_vs_phc": {"pass": True}})
         assert solve(mm, side5)["verdict"] == "FAIL"
     print(f"wms selftest OK -- clean stream PASS, t_of within {max(abs(e) for e in errs):.1f} ns of truth at three samples, comb proved "
