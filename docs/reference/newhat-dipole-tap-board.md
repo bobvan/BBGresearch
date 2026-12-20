@@ -59,7 +59,12 @@ SDP0 feeds the L leg's combiner and the F9T's EXTINT, unpadded and DC-coupled.
     **Fit a 51 Ω resistor in series at the TEE end of each branch cable** (source termination): the board's input still
     sees the full swing after one transit, the reflection returns into 51 Ω instead of the shared node, and there is no DC
     load added to SDP0 (build rule 9: never a 50 Ω load to ground on a pin). Keep the branch cables as short as the layout
-    allows. A 50 Ω termination at the board's input would match the cable too but would double the pins' load current
+    allows. Caleb's model of it [D, lossless line, vf 0.695, pin output 25 Ω, 30/50/100 cm]: the worst change at the
+    shared node goes from about −18 dB (bare stub) to **−2.4 dB** at the cable's quarter wave; −1.2 to −2.3 dB at 162.55 MHz
+    and −0.5 to −2.3 dB at 300 MHz (NESDR1's tunes), by length; and the level at the board is flat to −0.3 to −0.6 dB,
+    where the bare stub swung up to +26 dB. **Measure and record each branch cable's length** beside the step-2 baseline,
+    since the residual dip still lands at a length-dependent frequency.
+    A 50 Ω termination at the board's input would match the cable too but would double the pins' load current
     (SDP1 already drives about 50 Ω through its splitter): do not.
   - **Check at home in minutes:** the tinySA swept through the dipole tee with the board on, and through a stand-in for
     the SDP1 tee with the branch cable and its 51 Ω fitted, looking for a notch below 600 MHz.
