@@ -30,7 +30,7 @@ TOOLS = os.path.normpath(os.path.join(HERE, "..", "..", "tools"))
 # tm2servo (Phc, PIServo, tm2_stream, open_raw), rtldirect, radiolock, nightscan (plan, set_gain), and the
 # registry tools/radios.json.  Promotion is coordinated with the hive (those files are shared).
 sys.path.insert(0, HERE); sys.path.append(TOOLS)
-WORKER_VERSION = "2026-12-20-rtl-one-stream"
+WORKER_VERSION = "2026-12-20-rtl-gain-written"
 R820T_STEPS = [0.0, 0.9, 1.4, 2.7, 3.7, 7.7, 8.7, 12.5, 14.4, 15.7, 16.6, 19.7, 20.7, 22.9, 25.4, 28.0, 29.7,
                32.8, 33.8, 36.4, 37.2, 38.6, 40.2, 42.1, 43.4, 43.9, 44.5, 48.0, 49.6]
 
@@ -291,11 +291,13 @@ class Worker:
             try:
                 for i, (fc, n, g) in enumerate(plan):
                     p0 = p1 = None
+                    # what the worker DID, not the gain in force (Caleb, 2026-12-20): segment 0's write is the preamble's, below
+                    wrote = bool(g is not None and self.set_gain is not None)
                     if i > 0:
                         call = st["total"]
                         if phc is not None: p0 = phc.now_ns()
                         _lib.rtlsdr_set_center_freq(r.dev, int(fc))
-                        if g is not None and self.set_gain is not None: self.set_gain(r, g)
+                        if wrote: self.set_gain(r, g)
                         if phc is not None: p1 = phc.now_ns()
                     else:
                         call = 0
@@ -306,7 +308,8 @@ class Worker:
                         if time.time() > deadline: st["forced"] = True; return
                         time.sleep(0.005)
                     segs.append((float(_lib.rtlsdr_get_center_freq(r.dev)), start, n, call, seg_gain))
-                    segx.append({"call_count_after": call_after, "phc_call_ns": p0, "phc_call_after_ns": p1, "settle_n": inflight + settle})
+                    segx.append({"call_count_after": call_after, "phc_call_ns": p0, "phc_call_after_ns": p1, "settle_n": inflight + settle,
+                                 "gain_written": wrote})
             finally:
                 done.set()
                 for _ in range(100):
@@ -481,7 +484,10 @@ def rtl_stream_record(raw, segs, rep, tunes, rate, direct, ptp):
     for i, ((fc, start, n, call, g), x, t) in enumerate(zip(segs, rep["segx"], tunes)):
         S.append({"i": i, "role": t.get("role") or t.get("label"), "fc_hz": float(fc), "fc_req_hz": float(t["fc_hz"]), "gain_db": g,
                   "call_count": int(call), "call_count_after": int(x["call_count_after"]), "phc_call_ns": x["phc_call_ns"],
-                  "phc_call_after_ns": x["phc_call_after_ns"], "settle_n": int(x["settle_n"]), "start": int(start), "end": int(start + n)})
+                  "phc_call_after_ns": x["phc_call_after_ns"], "settle_n": int(x["settle_n"]), "start": int(start), "end": int(start + n),
+                  # True/False = the worker did / did not write a gain with this segment's retune (segment 0: the preamble's);
+                  # None = not recorded (a session from before 2026-12-20-rtl-gain-written).  gain_db stays the gain IN FORCE.
+                  "gain_written": x.get("gain_written")})
     rec = {"stream_version": f"rtl-{WORKER_VERSION}", "rate_hz": float(rate), "sample_type": "U8_IQ", "direct": int(direct),
            "settle_n": (S[-1]["settle_n"] if S else None), "transfer_expected": int(rep["transfer_expected"]), "segments": S,
            "count": count, "overrun": False, "forced_deadline": bool(rep.get("forced_deadline")), "streaming_at_stop": None,
@@ -505,7 +511,7 @@ def stream_segment_records(rec, tunes, cid, device, serial, xtal_hz, c, sess, ad
                     "rate_hz": rec["rate_hz"], "direct": rec["direct"], "gain_db": g["gain_db"],
                     "gain_db_is": "NOMINAL step label (librtlsdr cached echo), not a measured gain", "xtal_hz": xtal_hz,
                     "session_id": sess["session_id"], "sample_index_since_session": g["start"], "nsamp": g["end"] - g["start"],
-                    "retune_call_index": g["call_count"], "retunes_before": g["i"], "settle_n": g["settle_n"],
+                    "retune_call_index": g["call_count"], "retunes_before": g["i"], "settle_n": g["settle_n"], "gain_written": g.get("gain_written"),
                     "retune_shift_note": "MEASURED 2026-10-05 (BBG3): ~1.0 us per set_center_freq, deterministic; RTL retune LOSS unmeasured",
                     "adc_peak": l.get("peak"), "adc_rms": l.get("rms"), "clip_frac": l.get("clip_frac"),
                     "adj_ppb": adj_before, "pins": pins_before, "iq": rec.get("iq"), "iq_shared": True, "format": rec["iq_format"],
@@ -780,7 +786,7 @@ def _selftest():
     tunes = [{"label": "Q0", "fc_hz": 30.048e6, "nsamp": 1_200_000}, {"label": "X1", "fc_hz": 101.5e6, "nsamp": 2_400_000},
              {"label": "Q2", "fc_hz": 30.048e6, "nsamp": 1_200_000}]
     settle_n = 4 * 65536 // 2 + int(0.3 * rate)
-    def _stream(lost_at=None):
+    def _stream(lost_at=None, unrecorded=False):
         n_after, t_ns, sizes = [], [], []; extra = 0
         for k in range(K):
             if lost_at is not None and k == lost_at: extra += int(round(B / rate * 1e9))     # a transfer's time passes, no samples
@@ -790,7 +796,7 @@ def _selftest():
         for i, t in enumerate(tunes):
             call = 0 if i == 0 else pos; start = call + settle_n; segs.append((t["fc_hz"], start, t["nsamp"], call, 19.7))
             segx.append({"call_count_after": call if i else 0, "phc_call_ns": None if i == 0 else T0n, "phc_call_after_ns": None if i == 0 else T0n,
-                         "settle_n": settle_n}); pos = start + t["nsamp"]
+                         "settle_n": settle_n, **({} if unrecorded else {"gain_written": i != 1})}); pos = start + t["nsamp"]
         raw = bytearray(rng.randrange(100, 156) for _ in range(2 * K * B))
         q0 = segs[0][1]; raw[2 * q0:2 * q0 + 2000] = bytes([255]) * 2000          # a rail hit inside Q0: clip_frac must see it
         rep = {"forced_deadline": False, "transfers": {"count_after": n_after, "phc_ns": t_ns, "sample_count": sizes, "dropped_samples": [0] * K},
@@ -809,6 +815,8 @@ def _selftest():
     segrecs = stream_segment_records(ok, tunes, "cs:9", "rtl-NESDR1", "NESDR1", 28.8e6, {"item": "hd"}, {"session_id": "s"}, 24330.0, {})
     assert len(segrecs) == 3 and all(r["iq"] == "/x/s.iq" and r["iq_shared"] for r in segrecs)
     assert [r["sample_index_since_session"] for r in segrecs] == [g["start"] for g in ok["segments"]]
+    assert [g["gain_written"] for g in ok["segments"]] == [True, False, True] == [r["gain_written"] for r in segrecs], ok["segments"]
+    assert [g["gain_written"] for g in _stream(unrecorded=True)["segments"]] == [None, None, None]     # absent = unknown, never False
     routed = []
     w = Worker("rtl-T", "T", "/nonexistent"); w.capture_stream = lambda c: routed.append(c["id"])
     w.capture_seq({"id": "one:1", "stream": "one", "tunes": tunes})
