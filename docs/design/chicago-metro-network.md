@@ -163,6 +163,15 @@ take NewHat's own GNSS as truth. It is the most direct demonstration that distri
   every NewHat leg follows. A free test runs first: an anchor-tune and gain sweep on NESDR1 for PPS margin, in case the
   whip leg can be rescued remotely.
 
+  ⚠ **Later the same night (Caleb, MEASURED):**
+  - **NESDR1's leg:** no tune from 30 to 140 MHz resolves its PPS, because that leg has no PPS cable.
+  - **BBG0's leg (L) does carry one,** 15 dB over a comb edge. wms still REFUSES it: its margin rule takes the PPS's own
+    falling edge, equal in strength, as the rival.
+  - **A tap board delivers the same symmetric PPS,** so accepting one is a **wms requirement** for every tap-design node,
+    ahead of the FoB1 visit. Caleb's proposal: allow either edge where the two are exactly 0.5 s apart, with a guard on
+    the chosen edge's position by the PHC reads.
+  - **That opens route (a′):** HD Radio on BBG0's leg with no visit, if its whip hears HD (a look is next).
+
   The arm starts only after TimeHat is scored. Until then its marks would reach the live intake and change TimeHat's
   inputs.
 - **M2. Geometry and producer combination in the intake.** Validated by withholding NewHat.
