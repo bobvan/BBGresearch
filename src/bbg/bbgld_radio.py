@@ -30,7 +30,7 @@ TOOLS = os.path.normpath(os.path.join(HERE, "..", "..", "tools"))
 # tm2servo (Phc, PIServo, tm2_stream, open_raw), rtldirect, radiolock, nightscan (plan, set_gain), and the
 # registry tools/radios.json.  Promotion is coordinated with the hive (those files are shared).
 sys.path.insert(0, HERE); sys.path.append(TOOLS)
-WORKER_VERSION = "2026-12-20-rtl-gain-written"
+WORKER_VERSION = "2026-12-20-no-sd-big-raw"
 R820T_STEPS = [0.0, 0.9, 1.4, 2.7, 3.7, 7.7, 8.7, 12.5, 14.4, 15.7, 16.6, 19.7, 20.7, 22.9, 25.4, 28.0, 29.7,
                32.8, 33.8, 36.4, 37.2, 38.6, 40.2, 42.1, 43.4, 43.9, 44.5, 48.0, 49.6]
 
@@ -580,7 +580,7 @@ class AirspyWorker:
         day = time.strftime("%Y%m%d", time.gmtime(sess["t_start"])); meta_dir = os.path.join(self.spool, day)
         stem = f"{time.strftime('%Y%m%dT%H%M%S', time.gmtime(sess['t_start']))}_{self.device}_{(c.get('label') or c.get('item') or cid)}".replace("/", "_").replace(" ", "_").replace(":", "-")
         nbytes = int(sum(p["secs"] for p in plan) * rate * 4 * 1.3)
-        rdir, tag = raw_dir(self.spool, self.ram_spool, day, keep, nbytes)
+        rdir, tag = raw_dir_or_skip(self.spool, self.ram_spool, day, keep, nbytes)     # never a big raw to the SD card
         rec = AS.capture(self.lib, self.serial, self.phc, plan, rdir, stem, rate=rate, settle_s=settle_s,
                          establish_id=c.get("bench_state_id"), device=self.device, meta_dir=meta_dir)
         self.opens += 1
@@ -685,6 +685,25 @@ def raw_dir(spool, ram_spool, day, keep, nbytes, statvfs=os.statvfs, max_bytes=N
     return os.path.join(spool, day), "sd-fallback"
 
 
+SD_FALLBACK_MAX_MB = 64.0    # a TRANSIENT capture larger than this never falls back to the SD card: it is SKIPPED, with the reason
+                             # (the lead, 2026-12-20, MEASURED on MadHat): the 19:30Z Airspy R2 capture (1.38 GB, estimated 1.79)
+                             # fell back when the RAM spool counted .cs16 for the first time with the restart's capture still in
+                             # RAM; the card took 178 MB in 15 min, mmc_rescan hung > 240 s, journald was killed, and the host
+                             # answered neither ssh nor ping for ~10 min.  The SD budget is 0.2 MB/s for ALL writers
+                             # (docs/design/sd-write-budget.md), so a big raw on the card is a host fault, not a slower capture:
+                             # losing one capture is the cheaper failure.  RTL captures (a few MB) keep the old fallback.
+
+
+def raw_dir_or_skip(spool, ram_spool, day, keep, nbytes, **kw):
+    """raw_dir, except that a TRANSIENT capture over SD_FALLBACK_MAX_MB that does not fit the RAM spool RAISES instead of
+    falling back to the SD card (see SD_FALLBACK_MAX_MB).  A KEPT capture is not affected (a deliberate SD write)."""
+    rdir, tag = raw_dir(spool, ram_spool, day, keep, nbytes, **kw)
+    if tag == "sd-fallback" and nbytes > SD_FALLBACK_MAX_MB * 1e6:
+        raise RuntimeError(f"SKIPPED: a {nbytes / 1e6:.0f} MB transient capture does not fit the RAM spool (cap {RAM_SPOOL_MAX_MB:.0f} MB, "
+                           f"headroom x{RAM_SPOOL_HEADROOM}) and is over SD_FALLBACK_MAX_MB {SD_FALLBACK_MAX_MB:.0f}: never to the SD card")
+    return rdir, tag
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--device", required=True, help="registry name, e.g. rtl-BBG0")
@@ -760,6 +779,16 @@ def _selftest():
         # the byte cap: plenty of tmpfs free, but bbgld's own raw already at the cap -> SD, tagged
         assert raw_dir(sd, ram, "20261107", False, 8_192_000, statvfs=lambda _p: _St(10**12), max_bytes=256e6, used=250e6) == (os.path.join(sd, "20261107"), "sd-fallback")
         assert raw_dir(sd, ram, "20261107", False, 8_192_000, statvfs=lambda _p: _St(10**12), max_bytes=256e6, used=100e6)[1] == "ram"
+        # NEVER A BIG RAW TO THE CARD (2026-12-20, MadHat's 19:30Z R2 capture): a transient 1.79 GB that does not fit RAISES; the same
+        # size that fits goes to RAM; a small one still falls back (tagged); a KEPT big one is a deliberate SD write.  CONTROL: plain
+        # raw_dir on the failing case returns the SD card, as it did live
+        big = 1_790_000_000; kw_full = dict(statvfs=lambda _p: _St(10**12), max_bytes=2048e6, used=1_380_000_000)
+        assert raw_dir(sd, ram, "20261220", False, big, **kw_full)[1] == "sd-fallback"
+        try: raw_dir_or_skip(sd, ram, "20261220", False, big, **kw_full); raise AssertionError("a 1.79 GB transient went to the SD card")
+        except RuntimeError as e: assert "SKIPPED" in str(e) and "never to the SD card" in str(e), e
+        assert raw_dir_or_skip(sd, ram, "20261220", False, big, statvfs=lambda _p: _St(10**12), max_bytes=4096e6, used=0)[1] == "ram"
+        assert raw_dir_or_skip(sd, ram, "20261220", False, 8_192_000, statvfs=lambda _p: _St(10_000_000))[1] == "sd-fallback"
+        assert raw_dir_or_skip(sd, ram, "20261220", True, big, **kw_full)[1] == "sd-keep"
     # the AIRSPY worker (2026-12-18), fake lib and PHC, through capture_seq: event shape as the RTL worker's, one shared stream
     # file, per-segment ranges, transport PASS; a bad gain spec refused; the registry names the kind
     evs = []; g = globals(); saved_emit = g["emit"]; g["emit"] = lambda **ev: evs.append(ev)
