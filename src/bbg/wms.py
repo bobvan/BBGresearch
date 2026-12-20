@@ -307,7 +307,7 @@ def pps_cell(src, a, b, o, fs, r, bin_s=2e-6, ncand=4, chunk=1 << 22, edge_sep_s
     candidates near a whole number of half seconds from the best (the partner among them) plus that bin, so a symmetric PPS read
     a margin of 0 and a structure between the half seconds was never judged."""
     span = PPS_SCORE_BINS if span is None else span
-    dec = max(1, int(round(fs * bin_s))); per = fs / r / dec; s0 = a + o
+    dec = max(1, int(round(fs * bin_s))); reach = refine_reach(span, dec, fs); per = fs / r / dec; s0 = a + o
     n = ((b - a) // dec) * dec; chunk = (chunk // dec) * dec; parts = []
     for i in range(0, n, chunk):
         x = src(a + i, a + min(i + chunk, n)); parts.append((np.abs(x) ** 2).reshape(-1, dec).mean(1))
@@ -331,8 +331,6 @@ def pps_cell(src, a, b, o, fs, r, bin_s=2e-6, ncand=4, chunk=1 << 22, edge_sep_s
     near_p = lambda i: partner is not None and min((i - partner) % nb, (partner - i) % nb) <= 20
     rivals = [c["db"] for c, i in zip(cands[1:], ib[1:]) if not near_p(i)] + [float(10 * np.log10(p2.max() / md))]
     rival = max(rivals)
-    reach = 10 if span == 1 else max(10, (span // 2 + 1) * dec + 3)   # the edge lies within span*dec/2 of the seed, plus one bin of
-                                       # smear (the fold's per-second bin index floors a non-integer bins-per-second, so one PPS moves by a bin)
     n0 = refine_edge(src, a, b, o, best["sample"], fs / r, reach=reach)
     out = {"edge_sample": n0, "db": best["db"], "next_db": rival, "margin_db": best["db"] - rival, "candidates": cands, "bin_s": dec / fs,
            "score_bins": span, "refine_reach": reach, "edge_sep_s": edge_sep_s}
@@ -340,6 +338,21 @@ def pps_cell(src, a, b, o, fs, r, bin_s=2e-6, ncand=4, chunk=1 << 22, edge_sep_s
         out["partner"] = {"db": (float(10 * np.log10(prof[partner] / md)) if prof[partner] > 0 else None),   # None: no sample folded there
                           "offset_s": float(((partner - ib[0]) % nb) * dec / fs * r), "excused": True}
     return out
+
+
+def refine_reach(span, dec, fs):
+    """refine_edge's search half-width (samples) for pps_cell: the edge lies within span*dec/2 of the seed, plus one bin of smear (the
+    fold's per-second bin index floors a non-integer bins-per-second, so one PPS moves by a bin); span 1 keeps the old 10.  RAISES
+    (never clamps: a clamp would quietly cut the reach below where the edge can be) when the reach is HALF a comb-edge spacing
+    (0.5 CELL fs) or more, where the search could land on the NEIGHBOURING comb edge: n_edge would then pick the wrong edge, every
+    mark would move a whole cell, and test 3 could still pass because both anchors move together (the lead, 2026-12-20).  It holds
+    with about 30 % to spare at 10, 6, 2.4 and 2.048 MS/s (43/78, 27/47, 13/18.75, 11/16); the old fixed 10 broke it below ~1.3 MS/s."""
+    reach = 10 if span == 1 else max(10, (span // 2 + 1) * dec + 3)
+    half = 0.5 * CELL * fs
+    if reach >= half:
+        raise ValueError(f"pps_cell: refine reach {reach} samples >= half a comb-edge spacing ({half:.2f} samples at {fs / 1e6:g} MS/s): "
+                         f"the edge search could take the neighbouring comb edge and move every mark a cell")
+    return reach
 
 
 def refine_edge(src, a, b, o, n0, per, W=32, U=16, reach=10):
@@ -1285,6 +1298,11 @@ def _selftest(quick=False):
         src24.close(); src6.close()
         assert ph14[("2.4", 2)][0] < 0.5 and ph14[("6", 2)][0] < 0.5 and ph14[("2.4", 2)][1] < 0.1 and ph14[("6", 2)][1] < 0.1, ph14
         assert ph14[("2.4", 1)][0] > 2.0 and ph14[("6", 1)][1] > 1.0, ph14                 # the old score FIRES on the same data
+        #     and the reach guard: under half a comb-edge spacing at every rate in use, RAISES where it is not (1.024 MS/s: 10 >= 8),
+        #     before any sample is read
+        assert [refine_reach(PPS_SCORE_BINS, max(1, int(round(f_ * 2e-6))), f_) for f_ in (10e6, 6e6, 2.4e6, 2.048e6)] == [43, 27, 13, 11]
+        try: pps_cell(lambda i_, j_: None, 0, 10 ** 6, 0, 1.024e6, 1.0); raise AssertionError("a reach over half a comb-edge spacing was accepted")
+        except ValueError as ex_: assert "half a comb-edge spacing" in str(ex_), ex_
         u8_note += (f"; the fold's bin phase: margin swing {ph14[('2.4', 1)][0]:.1f} -> {ph14[('2.4', 2)][0]:.2f} dB (2.4 MS/s) and refined-edge "
                     f"spread {ph14[('6', 1)][1]:.1f} -> {ph14[('6', 2)][1]:.2f} samples (6 MS/s) with the 2-bin score")
         side5 = dict(side, transport={"verdict": "FAIL", "why": ["libairspy dropped 65536"], "test1_counts": {"pass": False}, "test2_count_vs_phc": {"pass": True}})
