@@ -27,6 +27,7 @@ import argparse, json, math, os, socket, sys, threading, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rtcm1313 as R                                                   # noqa: E402
 import bbgld_coldstart as CS                                           # noqa: E402
+import bbgld_nts as NT                                                    # noqa: E402
 
 VERSION = "remote-2026-12-18a"
 MARKS_LOGS = ["/var/lib/bbgld/hdradio-marks.jsonl", "/var/lib/bbgld/atsc3-marks.jsonl"]   # bbgad@hdradio / bbgad@atsc3 defaults
@@ -138,8 +139,8 @@ def group_sets(obs, group_s):
 
 
 # ------------------------------------------------------------------ the decision and its message
-def decide_set(obs, corrs, owners, policy=None):
-    d = CS.decide(corrs, [dict(o) for o in obs], owners, policy)
+def decide_set(obs, corrs, owners, policy=None, nts=None):
+    d = CS.decide(corrs, [dict(o) for o in obs], owners, policy, nts=nts)
     used = {o["sigclock"] for o in obs if o.get("sigclock") in corrs}
     ages = [corrs[n]["age_s"] for n in used]
     # the corrections' own published sd (a BIAS common to every decision until the correction changes; bbgld's gate adds it to
@@ -149,10 +150,13 @@ def decide_set(obs, corrs, owners, policy=None):
     msg = {"t": time.time(), "t_phc_ns": t_phc, "ok": bool(d["ok"]), "why": d.get("why"),
            "n_obs": len(obs), "stations": sorted({o["sigclock"] for o in obs if o.get("sigclock")}),
            "corr_age_s_max": (max(ages) if ages else None), "corr_sd_ns_max": (max(sds) if sds else None),
-           "n_refusals": len(d.get("refusals", [])), "refusals": [r.get("refused") for r in d.get("refusals", [])][:8]}
+           "n_refusals": len(d.get("refusals", [])), "refusals": [r.get("refused") for r in d.get("refusals", [])][:8],
+           # the anchor and NTS's VERDICT travel to bbgld; NTS's estimate of the PHC's error does not (the decision record holds it)
+           "anchor": d.get("anchor"), "nts_why": (nts or {}).get("why") if nts is not None else None}
     if d["ok"]:
         msg.update(phase_ns=float(d["step_ns"]), phase_frac=str(d["step_ns"]), sd_ns=float(d["sd_ns"]), label=d["label"],
-                   owners=d["owners"], n_owners=len(d["owners"]), first_blind_n=d["first_blind_n"], would_open=bool(d["would_open"]))
+                   owners=d["owners"], n_owners=len(d["owners"]), first_blind_n=d["first_blind_n"], would_open=bool(d["would_open"]),
+                   operators=d.get("operators"), fine=d.get("fine"), confirmations=d.get("confirmations"))
     else:
         msg.update(phase_ns=None, sd_ns=None, would_open=False)
     return msg, d
@@ -166,7 +170,22 @@ HOLD_S, QUIET_S = 120.0, 45.0      # a capture set is decided once it is this ol
 PENDING = []                       # observations read but not yet decided: a set stays open across polls until it is quiet
 
 
-def run_once(tails, corrs, owners, policy, group_s, sock, logf, now=None, hold_s=HOLD_S, quiet_s=QUIET_S):
+def _state(msg):
+    # BLIND (TimeHat): the journal line never carries the phase -- an accepted decision's phase IS the PHC's error, to ns.
+    # It goes to bbgld and to the decision record, not to anything an agent's monitor reads
+    if not msg["ok"]: return f"refused: {msg['why']}"
+    return (f"ACCEPTED, anchor {msg['anchor']} ({msg['label']}), sd {msg['sd_ns']:.0f} ns, "
+            + (f"{len(msg.get('operators') or [])} NTS operators" if msg["anchor"] == "nts" else f"owners {msg['n_owners']}"))
+
+
+def _record(msg, d, dry=False):
+    r = {"msg": msg, "candidates": d.get("candidates"), "refusals": d.get("refusals"), "nts": d.get("nts"),
+         "chain": d.get("chain"), "labels": d.get("labels"), "evidence": d.get("evidence")}
+    if dry: r["dry_run"] = True
+    return json.dumps(r, default=str) + "\n"
+
+
+def run_once(tails, corrs, owners, policy, group_s, sock, logf, now=None, hold_s=HOLD_S, quiet_s=QUIET_S, nts_feed=None, nts_dry=False):
     """Read every new mark, decide per set, send and log.  -> the messages sent (for the selftest).
 
     A set is HELD across polls (the lead, 2026-12-19, after TimeHat's first label decision was refused with ZERO checker rows):
@@ -184,17 +203,34 @@ def run_once(tails, corrs, owners, policy, group_s, sock, logf, now=None, hold_s
         if not (hold_s <= 0 or (now - first >= hold_s and now - last >= quiet_s) or now - first >= 5 * hold_s):
             keep.extend(s); continue
         s = [{k: v for k, v in o.items() if k != "_arrived"} for o in s]
-        msg, d = decide_set(s, corrs, owners, policy)
+        # NTS at the set's own PHC time (bbgld_nts: exchanges re-referenced to the PHC, consensus over operators); None = no feed
+        nts = NT.consensus(nts_feed.snapshot(), max(o["t_phc_ns"] for o in s), policy) if nts_feed is not None else None
+        if nts is not None and nts_dry:
+            # DRY RUN: the NTS path is decided and RECORDED beside the live decision, which stays the label path (nothing NTS-anchored
+            # reaches bbgld, so nothing NTS-anchored can step the PHC).  Arming is a flag change, after review
+            msg_d, d_d = decide_set(s, corrs, owners, policy, nts=nts)
+            if logf is not None: logf.write(_record(msg_d, d_d, dry=True)); logf.flush()
+            print(f"remote: set of {msg_d['n_obs']} ({', '.join(msg_d['stations'])}): NTS DRY RUN: {_state(msg_d)}", flush=True)
+            nts = None
+        msg, d = decide_set(s, corrs, owners, policy, nts=nts)
         out.append(msg)
         if sock is not None:
             try: send(sock, {"remote": msg})
             except Exception as e: print(f"bbgld socket: {type(e).__name__}: {e}", flush=True)
-        if logf is not None:
-            logf.write(json.dumps({"msg": msg, "candidates": d.get("candidates"), "refusals": d.get("refusals")}, default=str) + "\n"); logf.flush()
-        state = f"phase {msg['phase_ns']:+.0f} ns sd {msg['sd_ns']:.0f} owners {msg['n_owners']}" if msg["ok"] else f"refused: {msg['why']}"
-        print(f"remote: set of {msg['n_obs']} ({', '.join(msg['stations'])}): {state}", flush=True)
+        if logf is not None: logf.write(_record(msg, d)); logf.flush()
+        print(f"remote: set of {msg['n_obs']} ({', '.join(msg['stations'])}): {_state(msg)}", flush=True)
     PENDING[:] = keep
     return out
+
+
+def nts_health(feed):
+    """The NTS feed's state for the health line: operators agreeing now and the half-width.  Never the PHC's error (BLIND)."""
+    if feed is None: return ""
+    rows = feed.snapshot()
+    if not rows: return "; NTS: no exchanges yet" + (f" ({feed.fault})" if feed.fault else "")
+    c = NT.consensus(rows, max(r["t_phc_ns"] for r in rows))
+    return (f"; NTS {c['n_operators']}/{c['n_heard']} operators agree, half-width {c['h_ns'] / 1e6:.1f} ms" if c["ok"]
+            else f"; {c['why']}")
 
 
 def connect_bbgld(path):
@@ -217,6 +253,11 @@ def main():
     ap.add_argument("--poll-s", type=float, default=2.0)
     ap.add_argument("--sock", default="/run/bbgld/bbgad.sock"); ap.add_argument("--log", default="/var/lib/bbgld/remote-decisions.jsonl")
     ap.add_argument("--from-start", action="store_true", help="read the marks logs from their beginning (replay; never on a live clock)")
+    ap.add_argument("--nts-rawstats", default=None, help="ntpd's rawstats file (e.g. /var/log/ntpsec/rawstats): enables the NTS anchor "
+                    "(Bob, 2026-12-20); ntpd must be measure-only (every server noselect, `disable ntp`)")
+    ap.add_argument("--nts-dry-run", action="store_true", help="decide and record the NTS path beside every decision, but send bbgld "
+                    "only the label path's (so nothing NTS-anchored can step the PHC)")
+    ap.add_argument("--ptp", default="/dev/ptp0", help="the PHC the marks are stamped on (for the NTS feed's PHC - REALTIME ring)")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
     if a.selftest:
@@ -225,6 +266,9 @@ def main():
     if not owners: print(f"WARNING: no owners file at {a.owners}: every decision will fail min_owners", flush=True)
     policy = json.load(open(a.policy)) if a.policy else None
     threading.Thread(target=signet_reader, args=(a.caster, a.mount), daemon=True).start()
+    feed = None
+    if a.nts_rawstats:
+        feed = NT.NtsFeed(a.nts_rawstats, a.ptp); threading.Thread(target=feed.run, daemon=True).start()
     # the HD arm writes a MARK line only for a LABELLED observation (HD mark-only stays bbgld-local); the atsc3 arm writes
     # every accepted one, label None.  A missing file is tailed from its creation (MarkTail reads size 0 until it appears).
     tails = [MarkTail(p, a.from_start) for p in (a.marks_log if a.marks_log is not None else MARKS_LOGS)]
@@ -236,13 +280,14 @@ def main():
             try: sock = connect_bbgld(a.sock)
             except OSError as e:
                 print(f"bbgld socket {a.sock}: {e}; retry", flush=True); time.sleep(5); continue
-        msgs = run_once(tails, corrs_now(), owners, policy, a.group_s, sock, logf, hold_s=a.hold_s, quiet_s=a.quiet_s)
+        msgs = run_once(tails, corrs_now(), owners, policy, a.group_s, sock, logf, hold_s=a.hold_s, quiet_s=a.quiet_s, nts_feed=feed,
+                        nts_dry=a.nts_dry_run)
         n_ok += sum(1 for m in msgs if m["ok"]); n_ref += sum(1 for m in msgs if not m["ok"])
         if time.time() - last_health > 60:
             c = corrs_now(); fresh = sum(1 for d in c.values() if d["age_s"] < CS.POLICY["max_age_s"])
             try:
                 send(sock, {"health": {"key": "remote:feed", "ok": fresh > 0, "max_age_s": 180, "t": time.time(),
-                                       "summary": f"{fresh}/{len(c)} SigNetCorrs fresh; decisions ok {n_ok} refused {n_ref}"}})
+                                       "summary": f"{fresh}/{len(c)} SigNetCorrs fresh; decisions ok {n_ok} refused {n_ref}" + nts_health(feed)}})
             except Exception as e:
                 print(f"bbgld socket: {e}; reconnecting", flush=True); sock = None
             last_health = time.time()
@@ -345,14 +390,35 @@ def _selftest():
         r5 = run_once([tail], corrs_now(latest), owners, None, 30.0, sock, logf, now=t0 + 130.0)
         assert len(r5) == 1 and r5[0]["ok"] and r5[0]["n_obs"] == 2 and r5[0]["n_owners"] == 2, r5
         assert PENDING == [], PENDING
+        # 6. THE NTS ANCHOR (Bob, 2026-12-20): a set with NO decoded label (TimeHat's state) refuses without a feed and is accepted
+        #    with one, RF12-precise, anchor "nts", and the journal-bound message carries NTS's verdict but not its estimate
+        def lf():
+            with open(mp, "a") as f: f.write(mark("HD-B", TF, 0, 200.0, False, 4200 * 10 ** 9) + mark("RF12", P12, G12, 10.0, False, 4204 * 10 ** 9))
+        t_set = T + E.numerator // E.denominator + 4204 * 10 ** 9
+        rows = [{"server": f"x.op{k}.net", "t_phc_ns": t_set - 20 * 10 ** 9, "E_ns": float(E) + e_ms * 1e6, "bound_ns": b_ms * 1e6}
+                for k, (e_ms, b_ms) in enumerate(((3, 10), (-5, 14), (1, 19), (8, 20)))]
+        lf(); r6 = run_once([tail], corrs_now(latest), owners, None, 30.0, sock, logf, hold_s=0.0)
+        assert len(r6) == 1 and not r6[0]["ok"] and r6[0]["why"] == "no decoded label" and r6[0]["anchor"] == "label", r6
+        lf(); r6 = run_once([tail], corrs_now(latest), owners, None, 30.0, sock, logf, hold_s=0.0, nts_feed=types.SimpleNamespace(snapshot=lambda: rows))
+        assert len(r6) == 1 and r6[0]["ok"] and r6[0]["anchor"] == "nts" and r6[0]["fine"] == "RF12" and abs(r6[0]["phase_ns"] - float(E)) < 60, r6
+        assert len(r6[0]["operators"]) == 4 and "E_ns" not in json.dumps(r6[0]) and "operators agree" in r6[0]["nts_why"], r6
+        # 6b. DRY RUN: the same set with the feed and --nts-dry-run: bbgld is sent the LABEL path's refusal, and the record holds both
+        lf(); r6 = run_once([tail], corrs_now(latest), owners, None, 30.0, sock, logf, hold_s=0.0,
+                            nts_feed=types.SimpleNamespace(snapshot=lambda: rows), nts_dry=True)
+        assert len(r6) == 1 and not r6[0]["ok"] and r6[0]["anchor"] == "label" and r6[0]["why"] == "no decoded label", r6
         time.sleep(0.3); logf.close()
-        assert got[0] == {"hello": {"observer": "remote", "version": VERSION, "arms": []}} and len(got) == 7, (len(got), got[:1])
+        assert got[0] == {"hello": {"observer": "remote", "version": VERSION, "arms": []}} and len(got) == 10, (len(got), got[:1])
         assert all("remote" in g for g in got[1:]) and got[1]["remote"]["ok"] and not got[2]["remote"]["ok"], got[1:3]
-        assert len(open(logp).read().splitlines()) == 6
+        recs = [json.loads(x) for x in open(logp).read().splitlines()]
+        assert len(recs) == 10 and recs[-3]["nts"]["ok"] and recs[-3]["nts"]["E_ns"] is not None and recs[-3]["chain"], recs[-3].keys()
+        assert recs[-2]["dry_run"] and recs[-2]["msg"]["ok"] and recs[-2]["msg"]["anchor"] == "nts" and "dry_run" not in recs[-1], recs[-2:]
+        assert not any(g["remote"].get("anchor") == "nts" for g in got[-1:]), got[-1]
     stop.set()
     print(f"bbgad_remote selftest OK -- /SIGNET v2 read through a real caster (a v1 heartbeat skipped), three MARK lines at a hidden "
           f"error recovered to {m['phase_ns'] - float(E):+.1f} ns (sd {m['sd_ns']:.1f}, {m['n_owners']} owners), one owner refused on "
-          f"owners, stale corrections refused by receipt age, two sets decided apart, a partial line and pre-existing lines never read")
+          f"owners, stale corrections refused by receipt age, two sets decided apart, a partial line and pre-existing lines never read; "
+          f"a set with no label refused without NTS and accepted RF12-precise with it, NTS's estimate in the record and not the message; "
+          f"a dry run records the NTS decision and sends bbgld the label path's")
 
 
 if __name__ == "__main__":

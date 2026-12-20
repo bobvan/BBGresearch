@@ -33,7 +33,8 @@ POLICY = {"max_age_s": 900.0,        # three missed 5 min confirmations [open on
           "tol_ns": 20_000.0,        # the check's cap; the working limit is min(cap, 4 sd of the pair)
           "min_owners": 2,           # [open for Bob: 2 or 3]
           "gate_ns": 100.0,          # HAT item 10 default: |bias| + 3 sd <= 100 ns
-          "blind_min_n": 54341}      # blind only to the 22.4 h HD/RF12 cycle, or better
+          "blind_min_n": 54341,      # blind only to the 22.4 h HD/RF12 cycle, or better
+          "nts_join": 3.0}           # NTS (or a joined set) indexes a station only if its bound <= (half-period)/3: the chain's join
 
 
 def _usable(corr, o, policy, log):
@@ -101,11 +102,99 @@ def _identify(o, corrs, log):
     return dict(o, sigclock=hits[0], identity_inferred=True)
 
 
-def decide(corrs, obs, owners, policy=None):
+def _wmean(ev):
+    """[(name, E exact, sd)] -> (weighted mean, exact; its sd, inflated by sqrt(chi2/dof) when the members disagree)."""
+    E_ref = ev[0][1]
+    w = [1.0 / max(sd, 1e-3) ** 2 for _, _, sd in ev]
+    dev = [float(e - E_ref) for _, e, _ in ev]
+    dm = sum(wi * d for wi, d in zip(w, dev)) / sum(w)
+    sd = 1.0 / math.sqrt(sum(w))
+    if len(ev) > 1:
+        chi2 = sum(wi * (d - dm) ** 2 for wi, d in zip(w, dev)) / (len(ev) - 1)
+        if chi2 > 1.0: sd *= math.sqrt(chi2)
+    return E_ref + Fraction(dm), sd
+
+
+def _nts_record(nts):
+    # the NTS interval as the decision record keeps it (E_ns is the PHC's error to a few ms: the record only, never a journal line)
+    return {k: nts.get(k) for k in ("ok", "split", "E_ns", "h_ns", "n_operators", "n_heard", "members", "why", "per_operator")}
+
+
+def _decide_nts(nts, use, C, sd_of, cands, owners, pol, refusals):
+    """THE TIME-ANCHOR ENSEMBLE (Bob, 2026-12-20): the clock decides for itself.  NTS, at least two operators agreeing within their
+    bounds, says WHICH second; bbgnd's clock products and this clock's own marks say WHERE in it, to ns.  Neither is an authority:
+    each is a witness, and a witness that disagrees beyond its bound is refused by name, never averaged in.  A chain, coarse to
+    fine: NTS indexes every station whose half-period is at least nts_join x its bound; those stations, combined, index the rest.
+    The second broadcaster is a confirmation, not a requirement, so owners are recorded and not counted (they all share bbgnd's
+    provenance; the NTS operators do not)."""
+    K = S.K
+    E_nts = Fraction(nts["E_ns"]); h = float(nts["h_ns"])
+    pending = [o for o in use if not C[o["sigclock"]]["unlocked"]]
+    prior_E, prior_b, src = E_nts, h, "NTS"
+    acc, chain, refused_by_nts = [], [], 0
+    while pending:
+        joined = []
+        for o in list(pending):
+            c = C[o["sigclock"]]
+            if prior_b > float(c["period_ns"]) / 2.0 / pol["nts_join"]:
+                continue
+            pending.remove(o)
+            sd = sd_of[o["sigclock"]]
+            m = S.mark_only(o["mark_ns"], _theta_now(c), prior_E, c["period_ns"], c["grid_phase_ns"])
+            r = float(m["E_ns"] - prior_E)
+            if abs(r) > prior_b + K * sd:
+                refused_by_nts += 1
+                refusals.append({"sigclock": o["sigclock"], "refused": f"implied time {r / 1e6:+.3f} ms from {src}, outside its bound "
+                                                                        f"{prior_b / 1e6:.3f} ms + {K:.0f} sd ({sd:.0f} ns)"})
+                continue
+            joined.append((o["sigclock"], m["E_ns"], sd))
+        if not joined:
+            break
+        chain.append({"from": src, "bound_ns": prior_b, "joined": [n for n, _, _ in joined]})
+        acc += joined
+        prior_E, sd_acc = _wmean(acc)
+        prior_b, src = K * sd_acc, "the stations already joined"
+    for o in pending:
+        refusals.append({"sigclock": o["sigclock"], "refused": f"not indexed: the finest bound reached ({prior_b / 1e6:.3f} ms) exceeds "
+                                                                f"a third of its half-period ({float(C[o['sigclock']]['period_ns']) / 6e6:.3f} ms)"})
+    base = {"anchor": "nts", "nts": _nts_record(nts), "chain": chain, "candidates": cands, "refusals": refusals,
+            "operators": nts.get("members"), "first_blind_n": None}
+    if not acc:
+        why = ("no SoOP mark agrees with NTS" if refused_by_nts else
+               "no SoOP mark can be indexed by NTS" if use else "no usable SoOP mark")
+        return dict(base, ok=False, why=why, would_open=False)
+    for i in range(len(acc)):
+        for j in range(i + 1, len(acc)):
+            (a, Ea, sa), (b, Eb, sb) = acc[i], acc[j]
+            if abs(float(Ea - Eb)) > K * math.hypot(sa, sb) + 1.0:
+                return dict(base, ok=False, would_open=False, why=f"{a} and {b} each agree with NTS but disagree with each other by "
+                                                                   f"{float(Ea - Eb):+.0f} ns: detection")
+    mean, sd = _wmean(acc)
+    fine = min(acc, key=lambda t: t[2])[0]
+    labels = []
+    for c in cands:
+        # a decoded label is one more anchor of WHICH frame.  One that passes its own check and disagrees is a detection; one that
+        # failed its own check is already attributed (by the other stations' marks), and NTS is logged beside it
+        dE = float(c["E0_ns"] - mean); P = float(C[c["label"]]["period_ns"])
+        agree = abs(dE) <= K * math.hypot(c["sd0_ns"], sd) + 1.0
+        labels.append({"label": c["label"], "own_check": c["check"]["ok"], "agrees": agree, "frames_off": round(dE / P)})
+        if c["check"]["ok"] and not agree:
+            return dict(base, ok=False, would_open=False, labels=labels,
+                        why=f"label {c['label']} passes its own check but is {round(dE / P)} frames from the NTS-anchored marks: detection")
+    reasons = [f"3 sd = {3 * sd:.0f} ns > {pol['gate_ns']:.0f} ns"] if 3.0 * sd > pol["gate_ns"] else []
+    return dict(base, ok=True, step_ns=mean, sd_ns=sd, label=f"NTS+{fine}", fine=fine,
+                confirmations=[n for n, _, _ in acc if n != fine], owners=sorted({owners[n] for n, _, _ in acc if owners.get(n)}),
+                labels=labels, evidence=[{"sigclock": n, "E_ns": e, "sd_ns": s} for n, e, s in acc],
+                would_open=not reasons, why="; ".join(reasons) or "all gate tests pass")
+
+
+def decide(corrs, obs, owners, policy=None, nts=None):
     """corrs: {sigclock: sigcorr2_decode dict}.  obs: [{'sigclock','mark_ns' (int, PHC),'label_gps_ns' (int/Fraction/None),
     'sd_ns' (the mark's sd INCLUDING its band-delay bound),'wms_verdict'}].  owners: {sigclock: owner}.
     -> {'ok', 'step_ns' (an exact Fraction: the PHC's error, so the step is -step_ns), 'sd_ns', 'label', 'owners',
-    'first_blind_n', 'would_open', 'why', 'candidates', 'refusals'}."""
+    'first_blind_n', 'would_open', 'why', 'candidates', 'refusals', 'anchor'}.
+    nts: bbgld_nts.consensus() at the set's PHC time, or None.  Agreeing NTS takes the NTS path (_decide_nts: no owner count);
+    an NTS split (operators heard but disagreeing) refuses; NTS unheard falls back to the label path with its owner rule."""
     pol = dict(POLICY, **(policy or {}))
     refusals = []
     obs = [r for r in (_identify(o, corrs, refusals) for o in obs) if r is not None]
@@ -149,6 +238,20 @@ def decide(corrs, obs, owners, policy=None):
             cand.update(step_ns=mean, sd_ns=sd, owners=sorted(own), evidence=[{"sigclock": n, "E_ns": e, "sd_ns": s}
                                                                              for n, e, s in ev])
         cands.append(cand)
+    if nts is not None and nts.get("ok"):
+        return _decide_nts(nts, use, C, sd_of, cands, owners, pol, refusals)
+    if nts is not None and nts.get("split"):
+        return {"ok": False, "anchor": "nts", "nts": _nts_record(nts), "why": f"NTS operators disagree: detection ({nts.get('why')})",
+                "candidates": cands, "refusals": refusals, "would_open": False}
+    res = _decide_label(cands, owners, pol, refusals)
+    res["anchor"] = "label"
+    if nts is not None:
+        res["nts"] = _nts_record(nts)
+        res["why"] = f"{res['why']} (label path: {nts.get('why')})"
+    return res
+
+
+def _decide_label(cands, owners, pol, refusals):
     good = [c for c in cands if c["check"]["ok"] and len(c["owners"]) >= pol["min_owners"]]
     if not good:
         why = ("no decoded label" if not cands else
@@ -323,6 +426,66 @@ def _selftest():
     # 10. no decoded label at all: refused
     sc10 = scene(); sc10[0]["label_gps_ns"] = None
     assert decide(corrs(), sc10, owners)["why"] == "no decoded label"
+    # 12. THE NTS PATH (Bob, 2026-12-20): a time-anchor ensemble.  NTS (>= 2 operators agreeing) says which second; one SoOP the fine time
+    import bbgld_nts as NT
+    def N(off_ms=4.0, h_ms=10.0):
+        return {"ok": True, "E_ns": float(E) + off_ms * 1e6, "h_ns": h_ms * 1e6, "n_operators": 4, "n_heard": 5,
+                "members": ["op1", "op2", "op3", "op4"], "why": "NTS: test interval"}
+    nolab = [ob("HD-A", TF, 0, 200.0, label=False), ob("HD-B", TF, 0, 200.0, label=False), ob("RF12", P12, G12, 15.0, label=False)]
+    # 12a. TIMEHAT'S CASE: no label decoded anywhere.  The label path refuses ("no decoded label"); the NTS path steps RF12-precise
+    #      with the gate test passing, the HD marks as confirmations
+    assert decide(corrs(), nolab, owners)["why"] == "no decoded label"
+    d = decide(corrs(), nolab, owners, nts=N())
+    assert d["ok"] and d["anchor"] == "nts" and d["fine"] == "RF12" and abs(float(d["step_ns"] - E)) < 60 and d["would_open"], d
+    assert set(d["confirmations"]) == {"HD-A", "HD-B"} and d["chain"][0]["from"] == "NTS" and d["first_blind_n"] is None, d
+    #      ... and from a REAL consensus over six simulated operators, each honest within its RFC 5905 bound
+    rows = [{"server": f"t.op{k}.net", "t_phc_ns": T, "E_ns": float(E) + rnd.uniform(-0.9, 0.9) * b * 1e6, "bound_ns": b * 1e6}
+            for k, b in enumerate((10, 14, 19, 20, 15, 30))]
+    cn = NT.consensus(rows, T); assert cn["ok"], cn
+    d = decide(corrs(), nolab, owners, nts=cn); assert d["ok"] and abs(float(d["step_ns"] - E)) < 60, (cn, d.get("why"))
+    # 12b. ONE broadcaster under ONE owner suffices: a second is a confirmation, not a requirement
+    d = decide(corrs(), [nolab[2]], {"RF12": "owner3"}, nts=N())
+    assert d["ok"] and d["fine"] == "RF12" and d["confirmations"] == [] and abs(float(d["step_ns"] - E)) < 60, d
+    # 12c. RF12's correction 38 ms off (WBBM's 12-17 step, before bbgnd has it): refused BY NTS, by name; the HD marks carry the
+    #      step; RF12 alone: refused
+    bad = dict(RF12=corr("RF12", P12, G12, 10.0, theta=Fraction(B["RF12"]) + 38_000_000))
+    d = decide(corrs(**bad), nolab, owners, nts=N())
+    assert d["ok"] and d["fine"] != "RF12" and abs(float(d["step_ns"] - E)) < 1000 and \
+        any(r["sigclock"] == "RF12" and "from NTS" in r["refused"] for r in d["refusals"]), d
+    d = decide(corrs(**bad), [nolab[2]], owners, nts=N())
+    assert not d["ok"] and d["why"] == "no SoOP mark agrees with NTS", d
+    # 12d. NTS too wide to index RF12 directly (60 ms > 41 ms): the HD marks join first and index RF12, a two-link chain, still
+    #      RF12-precise; RF12 alone cannot be indexed and is refused by name
+    d = decide(corrs(), nolab, owners, nts=N(h_ms=60.0, off_ms=20.0))
+    assert d["ok"] and d["fine"] == "RF12" and len(d["chain"]) == 2 and d["chain"][1]["joined"] == ["RF12"] and \
+        abs(float(d["step_ns"] - E)) < 60, d
+    d = decide(corrs(), [nolab[2]], owners, nts=N(h_ms=60.0))
+    assert not d["ok"] and any("not indexed" in r["refused"] for r in d["refusals"]), d
+    # 12e. two stations each inside NTS's bound but 5 ms apart (HD-B's published bias wrong by 5 ms): a detection, refused
+    d = decide(corrs(**{"HD-B": corr("HD-B", TF, 0, 100.0, theta=Fraction(B["HD-B"]) + 5_000_000)}), nolab, owners, nts=N())
+    assert not d["ok"] and "detection" in d["why"], d
+    # 12f. labels on the NTS path: a right label agrees; a one-frame error (fails its own check) is attributed and the step goes
+    #      ahead; a 1,297-frame error that PASSES its own check under a weak RF12 (the label path accepts it, blind to N = 1,297)
+    #      disagrees with NTS by 1,297 frames: a detection, refused
+    d = decide(corrs(), scene(), owners, nts=N())
+    assert d["ok"] and d["labels"] == [{"label": "HD-A", "own_check": True, "agrees": True, "frames_off": 0}], d
+    d = decide(corrs(), scene(hd_err=1), owners, nts=N())
+    assert d["ok"] and abs(float(d["step_ns"] - E)) < 60 and not d["labels"][0]["own_check"] and d["labels"][0]["frames_off"] == -1, d
+    assert decide(corrs(), scene(hd_err=1297, rf_sd=4000.0), owners)["ok"]
+    d = decide(corrs(), scene(hd_err=1297, rf_sd=4000.0), owners, nts=N())
+    assert not d["ok"] and "-1297 frames" in d["why"] and "detection" in d["why"], d
+    # 12g. NTS unheard -> the label path with its owner rule, and the record says so; NTS heard but split -> refused, a detection
+    d = decide(corrs(), scene(), owners, nts={"ok": False, "n_heard": 1, "why": "NTS: 1 operator(s) heard"})
+    assert d["ok"] and d["anchor"] == "label" and "label path" in d["why"], d
+    d = decide(corrs(), scene(), owners, nts={"ok": False, "split": True, "n_heard": 4, "why": "NTS: 2 of 4 operators agree, not a majority"})
+    assert not d["ok"] and "disagree: detection" in d["why"], d
+    # 12h. an UNLOCKED station's mark carries no fine time on the NTS path either
+    d = decide(corrs(**{"HD-B": corr("HD-B", TF, 0, 100.0, flags=2 | 8)}), nolab, owners, nts=N())
+    assert d["ok"] and "HD-B" not in d["confirmations"] and d["fine"] == "RF12", d
+    print("NTS path OK -- no label anywhere steps RF12-precise from NTS (a real 6-operator consensus too); one broadcaster suffices; "
+          "a 38 ms-off correction is refused by NTS and the others carry the step; a wide NTS bound indexes HD first, then RF12; "
+          "two stations inside NTS but 5 ms apart, a passing label 1,297 frames off, and an NTS split are each refused as detections; "
+          "a one-frame label error is attributed; NTS unheard falls back to the label path", flush=True)
     print("selftest OK -- tonight's chain (one HD label, RF12 marks) steps to the hidden error within "
           f"{abs(float(decide(corrs(), scene(), owners)['step_ns'] - E)):.0f} ns on RF12's precision with the gate test "
           "passing (an 800 ns HD mark keeps it shut: blind to N = 1,297); exact with the PHC near zero or 3 years off; a one-frame label error is refused; a 1,297-frame error under a weak RF12 is accepted but keeps the gate "
