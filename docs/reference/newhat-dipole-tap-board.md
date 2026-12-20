@@ -48,6 +48,14 @@ SDP0 feeds the L leg's combiner and the F9T's EXTINT, unpadded and DC-coupled.
 - **PPS input:** a tee (or a parallel wire, as the lead allows) on SDP0's lead, to the board's PPS input.
 - **The line:** the board's SMA → the branch of an SMA tee in the dipole's coax, **at the receiver end**; the tee's
   through path joins the dipole to the receiver.
+- **⚠ The tap's PPS will have two EQUAL edges, and today's wms refuses that** (Caleb, 2026-12-20, MEASURED on NewHat's L
+  leg). The PPS tap is a series RC, a high-pass, so it passes the rising and the falling edge as equal spikes of opposite
+  sign. wms currently treats the PPS's own other edge as the rival, so a symmetric PPS reads a margin of 0 and the capture
+  is refused; MadHat passes only because its falling edge is 6.3 dB down. NewHat's L leg is the control: its unpadded
+  PPS stands 15 dB over a comb edge on BBG0 and its two edges are equal. **So the board needs Caleb's wms fix (pick the
+  on-time edge from the PHC reads that bracket every capture, not from the edges' sizes) before step 3 below can pass.**
+  A hardware workaround (a diode in the PPS tap to pass one polarity) is NOT recommended: the spike at the tap is a few
+  hundred mV, near a Schottky's knee, so it would distort and attenuate the very edge being timed.
 - **Expect lower levels than at FoB0** [D]: there the pins drove only the taps; here SDP1 and SDP0 already drive about
   50 Ω networks, so the pin voltage, and both the comb and the PPS at the tap, sit roughly 4 dB lower. The ratio, which
   is what the slot test needs, should survive.
@@ -81,7 +89,7 @@ finding). So in this order, by the lead and Caleb under the locks:
    parity. A change against the pre-visit numbers is expected; record it as the new baseline in the change notice.
 3. **The new line:** the comb proved at 30.048 MHz and at the station tunes (FM, 207 MHz); **the PPS slot test at
    30.048 MHz: expect +5 to +7 dB less the ~4 dB above [D]**; the receiver's peak under its limit (0.4 for an RTL; the
-   Airspy's own clip check). A wms PASS on one full capture is the acceptance.
+   Airspy's own clip check). A wms PASS on one full capture is the acceptance, **once the symmetric-edge fix is in wms** (see above); before that, the slot test alone shows the PPS is present.
 4. **With and without the 6 dB pad** on the antenna side (if Bob fits it): keep whichever gives the PPS slot margin at
    30 MHz with RF12 still decoding; record the choice.
 5. A change notice with the new baselines, and the state doc (`newhat-measurement-host`, `injector-rf-topology`).
