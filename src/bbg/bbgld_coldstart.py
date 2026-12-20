@@ -41,7 +41,7 @@ import sigmark as S                                                    # noqa: E
 POLICY = {"max_age_s": 1500.0,       # >= producer cadence + decode latency + ONE refused producer capture (Survey, 2026-12-20):
                                      # MadHat 10 min + ~5 min + 10 min.  900 s (it assumed 5 min confirmations) failed on the FIRST
                                      # refusal by construction: run 2 lost the 18:35Z decision to one wms-refused MadHat capture
-                                     # (docs/measurements/2026-12-20-timehat-cold-start-run2-scored.md).  Next: grow the correction's sd with
+                                     # (run 2's scoring: docs/measurements/2026-12-20-timehat-cold-start-run2-scored.md).  Next: grow the correction's sd with
                                      # its age (RATE_WANDER x age, once checked against measured scatter) and keep this as a backstop
           "tol_ns": 20_000.0,        # the check's cap; the working limit is min(cap, 4 sd of the pair)
           "min_owners": 2,           # [open for Bob: 2 or 3]
@@ -438,6 +438,12 @@ def _selftest():
     # 3. the HD label wrong by 1,297 frames with a weak RF12 (4 us): accepted, but the blind spot keeps the gate shut
     d = decide(corrs(), scene(hd_err=1297, rf_sd=4000.0), owners)
     assert d["ok"] and d["first_blind_n"] == 1297 and not d["would_open"] and "blind" in d["why"], d
+    # 3b. RUN 2's CASE (2026-12-20): one refused MadHat capture leaves RF12's correction ~1400 s old; it is ACCEPTED and the step is
+    #     RF12-precise.  The FIRING half of the max_age raise: the same correction under the old 900 s limit is refused as old
+    d = decide(corrs(RF12=corr("RF12", P12, G12, 10.0, age_s=1400.0)), scene(), owners)
+    assert d["ok"] and abs(float(d["step_ns"] - E)) < 60 and d["sd_ns"] < 25, (d.get("why"), d.get("refusals"))
+    d = decide(corrs(RF12=corr("RF12", P12, G12, 10.0, age_s=1400.0)), scene(), owners, policy=dict(POLICY, max_age_s=900.0))
+    assert not d["ok"] and any(r.get("sigclock") == "RF12" and "old" in r["refused"] for r in d["refusals"]), d
     # 4. RF12 STEP_PENDING, stale, or UNLOCKED: no other-period checker remains -> refused, each refusal logged
     for kw, why in ((dict(RF12=corr("RF12", P12, G12, 10.0, flags=2 | 4)), "STEP_PENDING"),
                     (dict(RF12=corr("RF12", P12, G12, 10.0, age_s=POLICY["max_age_s"] + 100)), "old"),
