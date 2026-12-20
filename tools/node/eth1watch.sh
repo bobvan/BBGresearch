@@ -22,7 +22,14 @@ full start; prev=$(state); last_full=$(date +%s)
 while sleep "$PERIOD"; do
   cur=$(state)
   if [ "$cur" != "$prev" ]; then
-    diff <(printf '%s\n' "$prev") <(printf '%s\n' "$cur") | grep -E '^[<>]' | tr '\n' ' ' | sed "s/^/$(date -u +%FT%TZ) CHANGE /; s/ *$/\n/" >> "$LOG"
+    d=$(diff <(printf '%s\n' "$prev") <(printf '%s\n' "$cur") | grep -E '^[<>]' | tr '\n' ' ' | sed 's/ *$//')
+    # THE FINGERPRINT (alpha, 2026-12-20): tx_hwtstamp_timeouts is the ethtool form of the "Tx timestamp timeout" line that
+    # DEFINES the igc wedge; tx_timeout_count the hang/reset cascade; tx_hwtstamp_skipped moving WITHOUT timeouts is contention,
+    # not loss.  Tag the line with which moved, and send it to the journal at warning so it sits beside dmesg
+    fp=$(printf '%s\n' "$d" | grep -oE '> (tx_hwtstamp_timeouts|tx_timeout_count|tx_hwtstamp_skipped|rx_hwtstamp_cleared):' | sed 's/[>: ]//g' | sort -u | tr '\n' ',' | sed 's/,$//')
+    tag=CHANGE; [ -n "$fp" ] && tag="FINGERPRINT[$fp]"
+    line="$(date -u +%FT%TZ) $tag $d"; echo "$line" >> "$LOG"
+    [ -n "$fp" ] && logger -p daemon.warning -t bbg-eth1watch "$line"
     prev=$cur
   fi
   now=$(date +%s); if [ $((now - last_full)) -ge "$FULL_EVERY" ]; then full hourly; last_full=$now; fi
