@@ -117,7 +117,9 @@ def _wmean(ev):
 
 def _nts_record(nts):
     # the NTS interval as the decision record keeps it (E_ns is the PHC's error to a few ms: the record only, never a journal line)
-    return {k: nts.get(k) for k in ("ok", "split", "E_ns", "h_ns", "n_operators", "n_heard", "members", "why", "per_operator")}
+    # roots / n_roots: the independent witnesses consensus counted (Survey, 2026-12-20) -- computed there, so KEPT here, never dropped
+    return {k: nts.get(k) for k in ("ok", "split", "E_ns", "h_ns", "n_operators", "n_heard", "n_roots", "roots", "members", "why",
+                                    "per_operator")}
 
 
 def _decide_nts(nts, use, C, sd_of, cands, owners, pol, refusals):
@@ -443,6 +445,7 @@ def _selftest():
             for k, b in enumerate((10, 14, 19, 20, 15, 30))]
     cn = NT.consensus(rows, T); assert cn["ok"], cn
     d = decide(corrs(), nolab, owners, nts=cn); assert d["ok"] and abs(float(d["step_ns"] - E)) < 60, (cn, d.get("why"))
+    assert d["nts"]["n_roots"] == 6 and len(d["nts"]["roots"]) == 6, d["nts"]          # the witnesses counted reach the record
     # 12b. ONE broadcaster under ONE owner suffices: a second is a confirmation, not a requirement
     d = decide(corrs(), [nolab[2]], {"RF12": "owner3"}, nts=N())
     assert d["ok"] and d["fine"] == "RF12" and d["confirmations"] == [] and abs(float(d["step_ns"] - E)) < 60, d
