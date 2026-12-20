@@ -187,7 +187,11 @@ take NewHat's own GNSS as truth. It is the most direct demonstration that distri
   - the u8 reader and the symmetric-PPS fix in wms (Caleb);
   - an answer for fine time and band delay at FM on BBG0, where the comb is weak (1.2 to 2.7 dB over its local floor),
     so fine time comes from the bridge rather than the excursion's own comb;
-  - BBG0 moved from its standing contobs run to bbgld's schedule. Its PN511 job is already done by NESDR1's arm.
+  - ~~BBG0 moved from its standing contobs run to bbgld's schedule.~~ **Done 2026-12-20 04:29Z (Bob's instruction):**
+    contobs ended, and BBG0 runs a report-only watermark proof on bbgld's schedule every 300 s, at the anchor and six FM
+    tunes, so the L leg's watermark is recorded continuously before any HD item exists. Its PN511 job was already done
+    by NESDR1's arm. The HD item comes with the code. Its excursions need **10 s or more per FM tune** (Survey): an L1
+    frame is 1.486 s and nrsc5 acquires before its first frame, so the proof's 2 s per tune cannot carry a decode.
 
   The tap board's job narrows to RF12 on the dipole.
 
