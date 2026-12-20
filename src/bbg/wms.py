@@ -501,6 +501,52 @@ LOCATE_MARGIN_NS = 2000.0     # ... and every rival outside this, or the loss is
                               # REFUSES: that is correct, so do not widen the margin to make a new rate pass (the lead, 12-18).
                               # A retune loss is read from test 3 only when its gap sits within test 3's OWN tolerance of
                               # -k x quantum (no second constant: 40 > 23.4 at 6 MS/s was a hole that let k = 0 through).
+LOCATE_VERIFY_NS = 100.0      # the winner's comb-at-X D from its OWN build must agree with the analytic score to this, or the loss is
+                              # not located (2026-12-20): the analytic shift is exact up to the fold grid's block choice (a few ns)
+LOCATE_VERIFY_ALL = False     # True: build EVERY candidate as well and record its built score beside the analytic one (selftest only)
+
+
+def _wrap_cell_ns(v):
+    c = CELL * 1e9; return float((v + c / 2) % c - c / 2)
+
+
+def x_offsets(lost_at, segs, qn):
+    """{segment i: samples lost before it} for an assignment {retune j (transition j -> j+1): blocks}, in segment order."""
+    offsets, cum = {}, 0
+    for g in segs:
+        offsets[g["i"]] = cum; cum += lost_at.get(g["i"], 0) * qn
+    return offsets
+
+
+def locate_ambiguous(per_pair, segs, xd, fs, qn):
+    """BY CONSTRUCTION, before any build (Caleb, 2026-12-20): comb-at-X sees an assignment only through each excursion's
+    shift modulo the cell, so two assignments of a Q pair whose excursion shifts all differ by less than
+    LOCATE_MARGIN_NS - LOCATE_TOL_NS mod the cell are told apart by NO comb: the winner's (at most LOCATE_TOL) plus that
+    difference keeps the rival under LOCATE_MARGIN, which refuses.  Pairs are independent (an excursion's shift depends on
+    its own pair only), so the capture is unlocatable iff SOME pair has a within-pair rival for EVERY composition.  At
+    10 MS/s one 8192-block is 52.4288 cells and 7 blocks are 367.0016 cells, 25 ns from whole: a pair with 13 or more
+    blocks around one excursion can never be located (MadHat's R2, 20:10Z on 12-20: [18, 2] blocks, 57 builds, 14 min).
+    xd: the excursions with an anchor on each side (the only discriminators).  -> None, or the pair and an example."""
+    lim = LOCATE_MARGIN_NS - LOCATE_TOL_NS
+    for p, comps in enumerate(per_pair):
+        if len(comps) < 2: continue
+        xs = sorted({i for c in comps for i in xd if min(c) <= i <= max(c)})          # the pair's excursions: segments inside its retunes
+        offs = [x_offsets(c, segs, qn) for c in comps]
+        ex = None; every = True
+        for a in range(len(comps)):
+            riv = None
+            for b in range(len(comps)):
+                if a == b: continue
+                d = [_wrap_cell_ns((offs[a][i] - offs[b][i]) / fs * 1e9) for i in xs]
+                if all(abs(v) < lim for v in d): riv = (b, d); break
+            if riv is None: every = False; break
+            if ex is None: ex = {"a": {str(k): v for k, v in comps[a].items()}, "b": {str(k): v for k, v in comps[riv[0]].items()},
+                                 "D_diff_ns": [round(v, 1) for v in riv[1]]}
+        if every:
+            return {"pair": p, "compositions": len(comps), "excursions": xs, "limit_ns": lim, "example": ex}
+    return None
+
+
 RETUNE_QUANTA = {"INT16_IQ": RETUNE_QUANTUM, "U8_IQ": None}
                               # by sample_type, standing for the DRIVER (libairspy int16, librtlsdr u8).  The RTL's is UNMEASURED: its
                               # natural unit is one USB transfer (32,768 samples at bbgld's buflen), and a loss there need not sit at a
@@ -814,40 +860,74 @@ def solve(mm, side, device=None):
             for combo in itertools.product(*per_pair):
                 lost_at = {}
                 for d in combo: lost_at.update(d)                      # retune j (transition j -> j+1) lost lost_at[j] blocks
-                offsets = {}; cum = 0
-                for g in segs:
-                    offsets[g["i"]] = cum; cum += lost_at.get(g["i"], 0) * QN
-                w = []; r = build(offsets, w)
-                dx = [abs(x["comb_at_x"]["D_ns"]) for x in r["x"] if x.get("comb_at_x", {}).get("present")]
-                cl = [abs(t["closure_ns"]) for t in r["tests"]["4_closure"]["pairs"]]
-                # comb-at-X ASSIGNS (a wrong assignment moves X by 8192 samples, not a whole number of cells); test 4 only CHECKS
-                # the total between consecutive Q, which test 3 already fixed, so it is the same for every assignment of one pair
-                # and never chooses between them; it is recorded beside the score and judged on the chosen record
-                score = max(dx) if dx else None
-                disc = "comb_at_X" if dx else "none"
-                cands.append({"lost_at": {str(k_): v for k_, v in lost_at.items()}, "offsets": offsets, "score_ns": score, "closure_ns": (max(cl) if cl else None),
-                              "r": r, "why": w, "discriminator": disc, "gap_after": [p["gap_samples"] for p in r["tests"]["3_pps_vs_comb"]["pairs"]]})
-            scored = [c for c in cands if c["score_ns"] is not None]
-            if len(cands) == 1:
-                # one retune between the Q pair (a Q -> Q plan): test 3 alone places the blocks; nothing to choose
-                win = cands[0]; win["discriminator"] = "unique"
-                if win["score_ns"] is not None and win["score_ns"] > LOCATE_TOL_NS:
-                    rec["why"].append(f"retune loss of {ks} x {QN} at the only retune does not close on the comb at X: {win['score_ns']:.0f} ns")
-                else: chosen, corr = win["r"], win; why0 = win["why"]
-            elif not any(c["discriminator"] == "comb_at_X" for c in scored):
-                rec["why"].append(f"retune loss of {ks} x {QN} samples cannot be LOCATED among {len(cands)} assignments: no coherent comb at any "
-                                  "excursion (test 4 checks the total between Q and cannot assign it)")
+                cands.append({"lost_at": {str(k_): v for k_, v in lost_at.items()}, "offsets": x_offsets(lost_at, segs, QN)})
+            # (b) BY CONSTRUCTION first (2026-12-20): an assignment no comb can tell from a rival is refused before any build
+            xd = [g["i"] for g in X if any(q < g["i"] for q in qi) and any(q > g["i"] for q in qi)]
+            amb = locate_ambiguous(per_pair, segs, xd, fs, QN) if len(cands) > 1 else None
+            nbuild = 0
+            if amb is not None:
+                ex = amb["example"]
+                rec["why"].append(f"retune loss of {ks} x {QN} cannot be LOCATED by construction: at {fs / 1e6:g} MS/s every one of the "
+                                  f"{amb['compositions']} assignments of Q pair {amb['pair']} has a rival whose excursion shift differs by less "
+                                  f"than {amb['limit_ns']:.0f} ns mod the cell (e.g. {ex['a']} vs {ex['b']}: {ex['D_diff_ns']} ns), so no comb can choose")
             else:
-                scored.sort(key=lambda c: c["score_ns"]); win = scored[0]
-                rival = scored[1]["score_ns"] if len(scored) > 1 else float("inf")
-                if win["score_ns"] > LOCATE_TOL_NS or rival < LOCATE_MARGIN_NS:
-                    rec["why"].append(f"retune loss of {ks} x {QN} not located: best assignment {win['lost_at']} leaves comb-at-X D {win['score_ns']:.0f} ns "
-                                      f"(bound {LOCATE_TOL_NS:.0f}), next {rival:.0f} ns (needs {LOCATE_MARGIN_NS:.0f})")
+                # (a) the score of EVERY assignment from ONE build (2026-12-20): comb-at-X sees an assignment only through each
+                # excursion's offset, and D moves by exactly that offset / fs mod the cell (the anchors' offsets, so the bridges,
+                # are the same for every assignment: test 3 fixed each pair's total).  The winner is then BUILT and its own D must
+                # agree with the analytic score (LOCATE_VERIFY_NS).  Was one full build per assignment: 57 for [18, 2] (14 min)
+                base = cands[0]; wb = []; rb = build(base["offsets"], wb); nbuild += 1
+                dbase = {x["i"]: x["comb_at_x"]["D_ns"] for x in rb["x"] if x.get("comb_at_x", {}).get("present")}
+                cl = [abs(t["closure_ns"]) for t in rb["tests"]["4_closure"]["pairs"]]
+                gap_after = [p["gap_samples"] for p in rb["tests"]["3_pps_vs_comb"]["pairs"]]
+                for c in cands:
+                    dx = {i: _wrap_cell_ns(d0 + (c["offsets"][i] - base["offsets"][i]) / fs * 1e9) for i, d0 in dbase.items()}
+                    # comb-at-X ASSIGNS (a wrong assignment moves X by 8192 samples, not a whole number of cells); test 4 only CHECKS
+                    # the total between consecutive Q, which test 3 already fixed, so it is the same for every assignment of one pair
+                    # and never chooses between them; it is recorded beside the score and judged on the chosen record
+                    c.update(score_ns=(max(abs(v) for v in dx.values()) if dx else None), D_ns=dx, discriminator=("comb_at_X" if dx else "none"),
+                             closure_ns=(max(cl) if cl else None), gap_after=gap_after, score_method="analytic")
+                    if c is base: c.update(r=rb, why=wb, score_method="built", score_built_ns=c["score_ns"])
+                    elif LOCATE_VERIFY_ALL:
+                        wv = []; rv = build(c["offsets"], wv); nbuild += 1
+                        dv = [abs(x["comb_at_x"]["D_ns"]) for x in rv["x"] if x.get("comb_at_x", {}).get("present")]
+                        c["score_built_ns"] = max(dv) if dv else None
+                def built(c):
+                    nonlocal nbuild
+                    if "r" not in c:
+                        w = []; c["r"] = build(c["offsets"], w); c["why"] = w; nbuild += 1
+                    dv = [abs(x["comb_at_x"]["D_ns"]) for x in c["r"]["x"] if x.get("comb_at_x", {}).get("present")]
+                    c["score_built_ns"] = max(dv) if dv else None
+                    return c
+                scored = [c for c in cands if c["score_ns"] is not None]
+                if len(cands) == 1:
+                    # one retune between the Q pair (a Q -> Q plan): test 3 alone places the blocks; nothing to choose
+                    win = cands[0]; win["discriminator"] = "unique"
+                    if win["score_ns"] is not None and win["score_ns"] > LOCATE_TOL_NS:
+                        rec["why"].append(f"retune loss of {ks} x {QN} at the only retune does not close on the comb at X: {win['score_ns']:.0f} ns")
+                    else: chosen, corr = win["r"], win; why0 = win["why"]
+                elif not any(c["discriminator"] == "comb_at_X" for c in scored):
+                    rec["why"].append(f"retune loss of {ks} x {QN} samples cannot be LOCATED among {len(cands)} assignments: no coherent comb at any "
+                                      "excursion (test 4 checks the total between Q and cannot assign it)")
                 else:
-                    chosen, corr = win["r"], win; why0 = win["why"]
-            rec["retune_loss"] = {"quantum": QN, "blocks_per_pair": ks, "gap_samples": [p["gap_samples"] for p in t3],
-                                  "candidates": [{"lost_at": c["lost_at"], "score_ns": c["score_ns"], "closure_ns": c.get("closure_ns"), "discriminator": c["discriminator"],
-                                                  "gap_after": c["gap_after"]} for c in cands]}
+                    scored.sort(key=lambda c: c["score_ns"]); win = scored[0]
+                    rival = scored[1]["score_ns"] if len(scored) > 1 else float("inf")
+                    if win["score_ns"] > LOCATE_TOL_NS or rival < LOCATE_MARGIN_NS:
+                        rec["why"].append(f"retune loss of {ks} x {QN} not located: best assignment {win['lost_at']} leaves comb-at-X D {win['score_ns']:.0f} ns "
+                                          f"(bound {LOCATE_TOL_NS:.0f}), next {rival:.0f} ns (needs {LOCATE_MARGIN_NS:.0f})")
+                    else:
+                        built(win); dv = win["score_built_ns"]
+                        if dv is None or abs(dv - win["score_ns"]) > LOCATE_VERIFY_NS or dv > LOCATE_TOL_NS:
+                            rec["why"].append(f"retune loss of {ks} x {QN} not located: the winner {win['lost_at']}'s own build gives comb-at-X D "
+                                              f"{dv if dv is None else round(dv)} ns against the analytic {win['score_ns']:.0f} ns (agree to {LOCATE_VERIFY_NS:.0f}, "
+                                              f"bound {LOCATE_TOL_NS:.0f})")
+                        else:
+                            chosen, corr = win["r"], win; why0 = win["why"]
+            rec["retune_loss"] = {"quantum": QN, "blocks_per_pair": ks, "gap_samples": [p["gap_samples"] for p in t3], "builds": nbuild,
+                                  "by_construction": amb, "score_method": ("none: refused by construction" if amb is not None else
+                                                                           "analytic from one build, the winner built and checked"),
+                                  "candidates": [{"lost_at": c["lost_at"], "score_ns": c.get("score_ns"), "score_built_ns": c.get("score_built_ns"),
+                                                  "closure_ns": c.get("closure_ns"), "discriminator": c.get("discriminator"),
+                                                  "gap_after": c.get("gap_after")} for c in cands]}
     rec["why"].extend(why0); rec["q"], rec["x"] = chosen["q"], chosen["x"]; rec["tests"].update(chosen["tests"])
     rec["segment_offsets"] = {str(g["i"]): (corr["offsets"][g["i"]] if corr else base.get(g["i"], 0)) for g in segs}; rec["segments"] = segs
     if not rec["tests"]["3_pps_vs_comb"]["pass"] and not any(w.startswith("test 3") or "retune loss" in w for w in rec["why"]):
@@ -1274,6 +1354,55 @@ def _selftest(quick=False):
             for n in (4_000_000, 7_300_000, 17_000_000):
                 w, f = t_of(rq, n); wt, ft = truthq(n); e.append((w - wt) * 1e9 + (f - ft) * 1e9)
             assert max(abs(v) for v in e) < 10.0, (lost_at, e)
+        # 2c. LOCATION FROM ONE BUILD (2026-12-20, MadHat's 20:10Z R2 capture: [18, 2] blocks, 57 builds, 14 min).
+        #     (i) the analytic score of EVERY assignment agrees with that assignment's own full build (LOCATE_VERIFY_ALL), at
+        #     6 and 10 MS/s, and the loss is still located and corrected; the 2-block rival sits where the cell arithmetic puts
+        #     it (8192 x 2 / 10 MS/s mod 15.625 us = 2,225 ns from whole; 1 block = 6,700 ns)
+        global LOCATE_VERIFY_ALL
+        for fs_, nblk, at, la in ((6e6, 2, 1, {"0": 2, "1": 0}), (10e6, 2, 2, {"0": 0, "1": 2})):
+            _, s0_, _ = _sim(fs=fs_)
+            xiq, sideq, truthq = _sim(fs=fs_, drop_at=(s0_["segments"][at]["start"] + 100, nblk * RETUNE_QUANTUM)); pq = os.path.join(td, "rl_fast.cs16"); xiq.tofile(pq)
+            sideq["transport"] = {"verdict": "FAIL", "why": ["count vs PHC: a step"], "test1_counts": {"pass": True},
+                                  "test2_count_vs_phc": {"pass": False, "floor_noise_samples": 20.0, "steps": [
+                                      {"from": 0, "to": 1, "step_samples": 8200.0 * nblk if la["0"] else 30.0},
+                                      {"from": 1, "to": 2, "step_samples": 8200.0 * nblk if la["1"] else 20.0}]}}
+            LOCATE_VERIFY_ALL = True
+            try: rq = solve(np.memmap(pq, dtype=np.int16, mode="r"), sideq)
+            finally: LOCATE_VERIFY_ALL = False
+            rl_ = rq["retune_loss"]; cs_ = rl_["candidates"]
+            assert rq["verdict"] == "PASS" and rq["x"][0]["retune_correction"]["lost_at"] == la, (fs_, rq["why"])
+            assert all(c["score_built_ns"] is not None and abs(c["score_ns"] - c["score_built_ns"]) < 25.0 for c in cs_), (fs_, cs_)
+            cell_ns = CELL * 1e9; pred = {k: min((k * RETUNE_QUANTUM / fs_ * 1e9) % cell_ns, cell_ns - (k * RETUNE_QUANTUM / fs_ * 1e9) % cell_ns) for k in (1, 2)}
+            for c in cs_:
+                k = abs(int(c["lost_at"]["0"]) - int(la["0"]))
+                if k: assert abs(c["score_ns"] - pred[k]) < 60.0, (fs_, c, pred)
+            e = []
+            for n in (int(0.4 * fs_), int(1.6 * fs_), int(2.6 * fs_)):
+                w, f = t_of(rq, n); wt, ft = truthq(n); e.append((w - wt) * 1e9 + (f - ft) * 1e9)
+            assert max(abs(v) for v in e) < 10.0, (fs_, e)
+        # (ii) BY CONSTRUCTION: the boundary is predicted, not tuned.  With d the smallest block shift inside
+        #      LOCATE_MARGIN - LOCATE_TOL of a whole cell, assignment m of k blocks around one excursion has a rival iff m >= d or
+        #      m <= k - d, so EVERY assignment has one iff k >= 2d - 1.  d is computed here from the cell arithmetic alone, not by
+        #      locate_ambiguous: at 10 MS/s d = 7 (367.0016 cells, 25 ns), so 13 is ambiguous and 12 is not; at 6 MS/s d = 5
+        #      (436.9067 cells, 1,458 ns), so 9 is and 8 is not.  Both sides of each boundary
+        segs3 = [{"i": 0}, {"i": 1}, {"i": 2}]; lim_ = LOCATE_MARGIN_NS - LOCATE_TOL_NS
+        for fs_, d_want in ((10e6, 7), (6e6, 5)):
+            d_ = next(k for k in range(1, 200) if abs(_wrap_cell_ns(k * RETUNE_QUANTUM / fs_ * 1e9)) < lim_); assert d_ == d_want, (fs_, d_)
+            lo, hi = 2 * d_ - 2, 2 * d_ - 1
+            pp = lambda k: [[dict(zip([0, 1], c)) for c in _compositions(k, 2)]]
+            assert locate_ambiguous(pp(lo), segs3, [1], fs_, RETUNE_QUANTUM) is None, (fs_, lo)
+            amb_ = locate_ambiguous(pp(hi), segs3, [1], fs_, RETUNE_QUANTUM); assert amb_ is not None and amb_["pair"] == 0, (fs_, hi)
+        assert locate_ambiguous([[dict(zip([0, 1], c)) for c in _compositions(2, 2)]], segs3, [1], 10e6, RETUNE_QUANTUM) is None
+        #      ... and end to end: the 20:10Z case (18 blocks at the first retune, 10 MS/s) is REFUSED with the reason and NO location
+        #      build; the old loop built 19 times here and refused on "D 17 vs 21 ns"
+        _, s0_, _ = _sim(fs=10e6)
+        xiq, sideq, _ = _sim(fs=10e6, drop_at=(s0_["segments"][1]["start"] + 100, 18 * RETUNE_QUANTUM)); pq = os.path.join(td, "rl_18.cs16"); xiq.tofile(pq)
+        sideq["transport"] = {"verdict": "FAIL", "why": ["count vs PHC: a step"], "test1_counts": {"pass": True},
+                              "test2_count_vs_phc": {"pass": False, "floor_noise_samples": 20.0, "steps": [{"from": 0, "to": 1, "step_samples": 8200.0 * 18},
+                                                                                                           {"from": 1, "to": 2, "step_samples": 20.0}]}}
+        rq = solve(np.memmap(pq, dtype=np.int16, mode="r"), sideq); rl_ = rq["retune_loss"]
+        assert rq["verdict"] == "FAIL" and rl_["builds"] == 0 and rl_["by_construction"]["pair"] == 0, (rq["why"], rl_.get("builds"))
+        assert any("by construction" in w for w in rq["why"]) and abs(rl_["by_construction"]["example"]["D_diff_ns"][0]) < 30.0, rq["why"]
         # a NON-quantum loss (1,000 samples) stays a FAIL, with its remainder printed
         assert any("NOT a whole number" in w and "remainder" in w for w in r2["why"]), r2["why"]
         # transport_explained is VERIFIED: the same located loss with a sidecar logging a 50,000-sample step is NOT explained -> FAIL
