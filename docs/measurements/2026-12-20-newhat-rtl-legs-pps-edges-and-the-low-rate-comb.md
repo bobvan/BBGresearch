@@ -132,9 +132,24 @@ edges and keeps its best-placed bin. Moving the fold's start by 0 to one bin of 
 So the margin carries a chance term of up to about 2 to 3 dB set by where the bin grid falls, against the PPS. It costs
 availability, never a wrong time: the edge itself is refined separately (`refine_edge`) and the margin only gates. It matters
 where margins are near the 3 dB gate (TimeHat's Mini reads 4.4 to 5.5 dB on the four kept captures), not on BBG0's leg (15 dB
-over a comb edge). Not changed in b16b0d1 or 84f793e. The fix proposed (not done): score each slot as the larger of its bin
-and the sum with its stronger neighbour, so a straddling edge keeps its power; that changes acceptance only and needs its own
-regression.
+over a comb edge). Not changed in b16b0d1 or 84f793e.
+
+**And the refined edge was often not the PPS edge at all [M].** `refine_edge` searched ±10 samples from the best bin's START,
+and with 12- and 20-sample bins (6 and 10 MS/s), plus up to one bin of smear between seconds (the fold floors a non-integer
+number of bins per second), the edge often lay out of reach. On MadHat's Q0 (12-18 22:00Z) the averaged power four seconds
+deep has the PPS edge (on its coincident comb edge) 41 dB over the floor, 28 samples (2.8 µs) AFTER the old refined edge,
+where there is only noise. On the four kept captures the old edges sat 10.6 to 37.5 samples (1.5 to 3.7 µs) before the true
+ones on 9 of 12 anchors, and test 3 (the PPS against the comb's count) read −21 to +8 samples on captures with no loss. The cell
+survived, since the comb edge at the second needs only ±7.8 µs, but up to 3.7 µs of that was being spent on noise, and the
+counting suffered: one capture's second gap read −8,202.6 samples where the loss is one quantum.
+
+**Fixed** on `feature/wms-pps-fold-phase` (acceptance only; no time moves): each slot is scored as the sum of two adjacent
+bins (`PPS_SCORE_BINS`), refine is seeded at the span's middle, and its reach covers the span plus the smear (2 bins + 3
+samples). Moving the fold's start through one bin, the margin's swing falls from 3.0 to 0.3 dB (sim, 2.4 MS/s) and from 2.1
+to 0.4 dB (MadHat Q0), and the refined edge's spread from 20.0 samples to 0.00 (MadHat). On the four kept captures: verdicts,
+seconds, segment offsets and refusal reasons unchanged; t_of within 0.01 ns (the anchor fit is now evaluated at the true edge
+rather than up to 3.7 µs from it); test 3 −3.7 to +0.3 samples; the lost-block gap −8,192.0; margins MadHat 7.5–9.3 → 9.3–9.6
+dB and TimeHat 4.4–5.5 → 4.2–6.3 dB.
 
 ## Files
 

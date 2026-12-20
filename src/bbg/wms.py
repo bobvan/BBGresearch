@@ -84,6 +84,15 @@ PPS_EDGE_SEP_S = {"TimeHat": 0.5, "MadHat": 0.5, "NewHat": 0.5}
                               # refused, as before).  MEASURED 2026-12-20: NewHat's L leg (BBG0, PPS unpadded, DC) folds its two edges to
                               # 27.3 and 27.15 dB, so the old rule read a margin of 0.13 dB on a PPS 15 dB over a comb edge.
 PPS_PARTNER_TOL_S = 6e-6      # the partner window about best +/- the separation (3 bins of 2 us; the two edges are exact on the PHC's tick)
+PPS_SCORE_BINS = 2            # pps_cell scores each slot as the sum of this many adjacent 2 us fold bins, and seeds refine_edge at the
+                              # span's middle with a reach covering it (2026-12-20).  With one bin, a PPS edge straddling a bin boundary
+                              # lost up to 2.9 dB (sim, 2.4 MS/s) while its rival, the best-placed of the comb edges, kept its best bin:
+                              # MEASURED on MadHat's R2 (Q0 12-18 22:00Z, 10 MS/s) the slot moved 2.2 dB with the fold's start and the
+                              # rival 0.5.  And the seed (the best bin's START) was often more than a bin from the edge, out of refine_edge's
+                              # +/-10 samples: on that Q0 the old refined edge sat 28 samples (2.8 us) BEFORE the true one (41 dB over the
+                              # floor there, noise at the old position), and on the four kept captures 10 to 37 samples off, so test 3 read
+                              # -21 to +8 samples on clean captures (now -3.7 to +0.3).  The cell survived (n_edge needs only +/-7.8 us), the
+                              # counting did not always: one capture's -8,202.6 is now the quantum, -8,192.0.  Acceptance only: no time moves.
 SAMPLE_TYPES = {"INT16_IQ": (np.int16, 0.0, 1.0),               # libairspy int16, used raw (every threshold here is a ratio)
                 "U8_IQ": (np.uint8, 127.5, 1.0 / 127.5)}        # librtlsdr u8, (v - 127.5) / 127.5 (bbgld_radio's one-stream RTL record)
 FINE_FR_MAX = 0.4             # fine_series sums comb lines only to |f| <= this x fs (2026-12-20): at 2.048 MS/s (one period per 64-sample
@@ -289,7 +298,7 @@ def hermite(qa, qb):
     return f, int(k)
 
 
-def pps_cell(src, a, b, o, fs, r, bin_s=2e-6, ncand=4, chunk=1 << 22, edge_sep_s=None):
+def pps_cell(src, a, b, o, fs, r, bin_s=2e-6, ncand=4, chunk=1 << 22, edge_sep_s=None, span=None):
     """Fold the segment's power at one PHC second (fs / r samples); -> the best slot and its rivals, the edge refined.
     Power is decimated chunk by chunk; sample labels are TRUE indices (recorded + o).
     RIVALS (2026-12-20): every candidate but the best, and the strongest bin outside the candidates' windows.  With edge_sep_s
@@ -297,6 +306,7 @@ def pps_cell(src, a, b, o, fs, r, bin_s=2e-6, ncand=4, chunk=1 << 22, edge_sep_s
     is EXCUSED and recorded (partner_db); without it the partner stays a rival.  Until 2026-12-20 the rivals were only the
     candidates near a whole number of half seconds from the best (the partner among them) plus that bin, so a symmetric PPS read
     a margin of 0 and a structure between the half seconds was never judged."""
+    span = PPS_SCORE_BINS if span is None else span
     dec = max(1, int(round(fs * bin_s))); per = fs / r / dec; s0 = a + o
     n = ((b - a) // dec) * dec; chunk = (chunk // dec) * dec; parts = []
     for i in range(0, n, chunk):
@@ -304,10 +314,12 @@ def pps_cell(src, a, b, o, fs, r, bin_s=2e-6, ncand=4, chunk=1 << 22, edge_sep_s
     e = np.concatenate(parts); del parts; nb = int(per)
     ph = np.minimum((np.arange(e.size) % per).astype(np.int64), nb - 1)
     prof = np.bincount(ph, weights=e, minlength=nb)[:nb] / np.maximum(np.bincount(ph, minlength=nb)[:nb], 1)
+    if span > 1: prof = sum(np.roll(prof, -k) for k in range(span))     # slot i scores bins i..i+span-1 (PPS_SCORE_BINS)
     md = np.median(prof); p2 = prof.copy(); cands = []; ib = []
+    seed_at = 0.0 if span == 1 else span / 2.0                           # span 1: the bin's start, as before 2026-12-20
     for _ in range(ncand):
         i = int(np.argmax(p2)); p2[[(i + k) % nb for k in range(-20, 21)]] = md; ib.append(i)
-        cands.append({"sample": float(s0 + i * dec), "db": float(10 * np.log10(prof[i] / md))})
+        cands.append({"sample": float(s0 + (i + seed_at) * dec), "db": float(10 * np.log10(prof[i] / md))})
     best = cands[0]; partner = None
     if edge_sep_s:
         tolb = max(1, int(np.ceil(PPS_PARTNER_TOL_S * fs / dec)))
@@ -319,19 +331,22 @@ def pps_cell(src, a, b, o, fs, r, bin_s=2e-6, ncand=4, chunk=1 << 22, edge_sep_s
     near_p = lambda i: partner is not None and min((i - partner) % nb, (partner - i) % nb) <= 20
     rivals = [c["db"] for c, i in zip(cands[1:], ib[1:]) if not near_p(i)] + [float(10 * np.log10(p2.max() / md))]
     rival = max(rivals)
-    n0 = refine_edge(src, a, b, o, best["sample"], fs / r)
+    reach = 10 if span == 1 else max(10, (span // 2 + 1) * dec + 3)   # the edge lies within span*dec/2 of the seed, plus one bin of
+                                       # smear (the fold's per-second bin index floors a non-integer bins-per-second, so one PPS moves by a bin)
+    n0 = refine_edge(src, a, b, o, best["sample"], fs / r, reach=reach)
     out = {"edge_sample": n0, "db": best["db"], "next_db": rival, "margin_db": best["db"] - rival, "candidates": cands, "bin_s": dec / fs,
-           "edge_sep_s": edge_sep_s}
+           "score_bins": span, "refine_reach": reach, "edge_sep_s": edge_sep_s}
     if partner is not None:
         out["partner"] = {"db": (float(10 * np.log10(prof[partner] / md)) if prof[partner] > 0 else None),   # None: no sample folded there
                           "offset_s": float(((partner - ib[0]) % nb) * dec / fs * r), "excused": True}
     return out
 
 
-def refine_edge(src, a, b, o, n0, per, W=32, U=16):
+def refine_edge(src, a, b, o, n0, per, W=32, U=16, reach=10):
     """Sub-sample edge: average the upsampled POWER around every occurrence at period per (Survey's refine_edge).  n0 and the
-    result are TRUE indices; the 2W-sample windows are read from src at recorded index true - o."""
-    acc = np.zeros(2 * W * U); cnt = 0; s0 = a + o; j = int(np.ceil((s0 + W - n0) / per))
+    result are TRUE indices; the 2W-sample windows are read from src at recorded index true - o.  The peak is sought within
+    +/- reach samples of n0 (10 until 2026-12-20, when a 20-sample fold bin at 10 MS/s put the seed out of reach: pps_cell)."""
+    W = max(W, reach + 8); acc = np.zeros(2 * W * U); cnt = 0; s0 = a + o; j = int(np.ceil((s0 + W - n0) / per))
     while True:
         p = n0 + j * per; c = int(np.floor(p)); fr = p - c
         if c + W >= b + o: break
@@ -340,7 +355,7 @@ def refine_edge(src, a, b, o, n0, per, W=32, U=16):
             acc += np.roll(np.abs(np.fft.ifft(Zu)) ** 2, -int(round(fr * U))); cnt += 1
         j += 1
     if cnt == 0: return float(n0)
-    lo, hi = (W - 10) * U, (W + 10) * U; i = lo + int(np.argmax(acc[lo:hi])); y0, y1, y2 = acc[i - 1], acc[i], acc[i + 1]
+    lo, hi = (W - reach) * U, (W + reach) * U; i = lo + int(np.argmax(acc[lo:hi])); y0, y1, y2 = acc[i - 1], acc[i], acc[i + 1]
     den = y0 - 2 * y1 + y2; d = (i + (0.5 * (y0 - y2) / den if den else 0.0)) / U - W
     return float(n0 + d)
 
@@ -1256,6 +1271,22 @@ def _selftest(quick=False):
                    f"refused by the position guard alone ({u_t['q'][0]['second']['position_ms']:+.1f} ms); a missing or mismatched sample_type raises; "
                    f"at 2.4 MS/s (the deployed rate) PASS to {max(abs(e) for e in e_24):.1f} ns, a lost transfer refused by name, and a loss inside an "
                    f"anchor breaks its fit ({rms24q:.0f} ns, refused) where at 2.048 MS/s the same loss reads {rms20q:.1f} ns")
+        # 14. THE FOLD'S BIN PHASE (2026-12-20): the PPS margin and the refined edge must not depend on where the 2 us bin grid falls.
+        #     Moving the fold's start through one bin, the 2-bin score (PPS_SCORE_BINS) holds the margin's swing under 0.5 dB and the
+        #     edge under 0.1 sample; the old 1-bin score (span=1) FIRES the defect on the same data: a margin swing over 2 dB at 2.4 MS/s
+        #     (a straddling PPS edge loses power, its comb-edge rivals do not) and an edge spread over 1 sample at 6 MS/s (seed out of reach).
+        def _phase(src_, g_, fs_, span_):
+            a_, b_ = g_["start"] + int(SETTLE_S * fs_), g_["end"]; r_ = comb_rate(src_, a_, b_, fs_)["r"]; d_ = max(1, int(round(fs_ * 2e-6)))
+            ps_ = [pps_cell(src_, a_ + k, b_, 0, fs_, r_, edge_sep_s=0.5, span=span_) for k in range(d_ + 1)]
+            m_ = [p_["margin_db"] for p_ in ps_]; e_ = [p_["edge_sample"] for p_ in ps_]; return max(m_) - min(m_), max(e_) - min(e_)
+        _, s_24d, _, mm_24d = _u8("u8phase24", fs_=F24); src24 = source(mm_24d); src6 = source(mm)
+        ph14 = {(lab, sp): _phase(sr_, g_, f_, sp) for lab, sr_, g_, f_ in (("2.4", src24, s_24d["segments"][0], F24), ("6", src6, side["segments"][0], side["rate_hz"]))
+                for sp in (1, 2)}
+        src24.close(); src6.close()
+        assert ph14[("2.4", 2)][0] < 0.5 and ph14[("6", 2)][0] < 0.5 and ph14[("2.4", 2)][1] < 0.1 and ph14[("6", 2)][1] < 0.1, ph14
+        assert ph14[("2.4", 1)][0] > 2.0 and ph14[("6", 1)][1] > 1.0, ph14                 # the old score FIRES on the same data
+        u8_note += (f"; the fold's bin phase: margin swing {ph14[('2.4', 1)][0]:.1f} -> {ph14[('2.4', 2)][0]:.2f} dB (2.4 MS/s) and refined-edge "
+                    f"spread {ph14[('6', 1)][1]:.1f} -> {ph14[('6', 2)][1]:.2f} samples (6 MS/s) with the 2-bin score")
         side5 = dict(side, transport={"verdict": "FAIL", "why": ["libairspy dropped 65536"], "test1_counts": {"pass": False}, "test2_count_vs_phc": {"pass": True}})
         assert solve(mm, side5)["verdict"] == "FAIL"
     print(f"wms selftest OK -- clean stream PASS, t_of within {max(abs(e) for e in errs):.1f} ns of truth at three samples, comb proved "
