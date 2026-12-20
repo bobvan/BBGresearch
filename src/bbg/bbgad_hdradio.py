@@ -203,6 +203,43 @@ def block_scatter_us(blocks):
 MEM_FLOOR_GB = float(os.environ.get("BBGAD_MEM_FLOOR_GB", "1.5"))     # keep this much free for the host, the spool and the other arm
 
 
+def rate_sd_candidates(blocks):
+    """CANDIDATE rate uncertainties for the stock path, RECORDED ONLY (the local record), never on the wire: the wire's
+    frame_rate_sd_ppb stays block_scatter_us's white-residual slope sd until a day of marks picks its replacement.
+    MEASURED 2026-12-20 (Survey; NOTES/timehat-scoring-review-20261220/hd_nframes.*): that sd is ~5x too small at every
+    n_frames on TimeHat (n 7-8: a robust 37-41 ppb per mark against 8 claimed; two HD stations in ONE capture give x5.2, so it
+    is not the watermark's rate) and x3.6 to x15 by station pair on MadHat.  nrsc5's block timings on Caleb's kept Airspy
+    captures (MadHat R2 and TimeHat's Mini) show why: per-STATION timing WANDER over seconds (not common to the stations of
+    one capture), whose quadratic term is 2-5x its white-noise sd and whose half-run rates differ by ~4x theirs, while the
+    residuals after the linear fit look nearly white (lag-1 autocorrelation 0.1-0.6), so a residual-based estimator (HAC) only
+    reaches 2-3x.  So the raw quantities are recorded, signed, and the HD-pair test (same-capture HD a - HD b over many
+    captures) decides which, at what scale, becomes the sd.  All on the LONGEST run, as the rate is.  -> dict or None."""
+    if len(blocks) < 6: return None
+    pos = np.array([a + sl for _, a, sl in blocks], float)
+    d = np.diff(pos); nb = np.round(d / BLK); res_sp = d - nb * BLK
+    cut = np.flatnonzero(np.abs(res_sp) > 100e-6 * float(FS)) + 1
+    runs = [r for r in np.split(np.arange(len(pos)), cut) if len(r) >= 4]
+    if not runs: return None
+    L = max(runs, key=len); n = np.cumsum(np.concatenate([[0], nb[L[:-1]]])); y = pos[L]
+    if len(n) < 24: return {"n_run": int(len(n)), "run_s": round(float((n[-1] - n[0]) * BLK / float(FS)), 2)}
+    co = np.polyfit(n, y, 1); e = y - np.polyval(co, n)
+    def ppb(slope): return (BLK / slope - 1.0) * 1e9                        # the frame-rate convention block_scatter_us uses
+    def to_ppb_sd(sd_slope): return float(sd_slope * BLK / co[0] ** 2 * 1e9)
+    x = n - n.mean(); w = x / np.sum(x ** 2)
+    def hac(Lb):                                                             # Newey-West (Bartlett) sd of the OLS slope
+        v = np.sum(w ** 2 * e ** 2)
+        for k in range(1, min(Lb, len(e) - 1) + 1): v += 2 * (1 - k / (Lb + 1)) * np.sum(w[k:] * w[:-k] * e[k:] * e[:-k])
+        return to_ppb_sd(np.sqrt(max(v, 0.0)))
+    sdr = 1.4826 * np.median(np.abs(e - np.median(e)))
+    h = len(n) // 2
+    c2 = np.polyfit(x, y, 2)
+    return {"n_run": int(len(n)), "run_s": round(float((n[-1] - n[0]) * BLK / float(FS)), 2),
+            "white_ppb": round(to_ppb_sd(sdr / np.sqrt(np.sum(x ** 2))), 2), "hac16_ppb": round(hac(16), 2),
+            "half_diff_ppb": round(float(ppb(np.polyfit(n[h:], y[h:], 1)[0]) - ppb(np.polyfit(n[:h], y[:h], 1)[0])), 1),   # 2nd half - 1st
+            "quad_dr_ppb": round(float(-2 * c2[0] * (n[-1] - n[0]) / BLK * 1e9), 1),       # the quadratic's rate change across the run
+            "acf1": round(float(np.corrcoef(e[:-1], e[1:])[0, 1]), 3)}
+
+
 def mem_available_gb():
     try:
         with open("/proc/meminfo") as fh:
@@ -404,6 +441,7 @@ def stock_decode(y, workdir, tag, level_db=None):
         sc = block_scatter_us(blocks)
         return base | {"path": "stock", "N": 1, "frame": fr[0], "n_frames": len(fr), "blocks": len(blocks),
                        "blk_scatter_us": sc and sc[0], "frame_rate_ppb_chan": sc and sc[1], "frame_rate_sd_ppb_chan": sc and sc[2],
+                       "rate_sd_cand": rate_sd_candidates(blocks),
                        "gate": {"accepted": True, "why": "stock"}}, base
     return None, base
 
@@ -521,6 +559,7 @@ def observation(cap, seg, rec, st_hz, dec, producer, side, notch=None):
              "fine_time_source": (wms.fine_time_source(rec, n_in) if hasattr(wms, "fine_time_source") else "count"),   # which path timed it (wms 12-18)
              "n_frames": dec.get("n_frames"), "blocks": dec.get("blocks"), "sis": dec["sis"], "alfn": alfn, "alfn_source": fr.get("alfn_source"),
              "n_pids_ok": dec.get("n_pids_ok"), "n_pids": dec.get("n_pids"), "core_version": CORE_VERSION,
+             "rate_sd_cand": dec.get("rate_sd_cand"),     # candidate rate sds, record only (rate_sd_candidates); None on a fold path
              "comb_notch": notch,                                          # what the decoder saw: the comb measured, the notch applied or not
              "sd_floor_ns": (FOLD_SD_FLOOR_NS if dec["path"].startswith("fold") else None),   # the fold alignment floor, when it is in sd_ns
              "label_scale": "TAI seconds since 1970 (the PHC's own numbering): GPS epoch 315,964,819 s + ALFN * 65536/44100 s; since 2026-12-19-tai1 (was GPS seconds since 1980, so B carried 3.16e17 ns)",
@@ -768,8 +807,37 @@ def _chain_selftest():
     return errs
 
 
+def _rate_cand_selftest():
+    """rate_sd_candidates on synthetic nrsc5 block timings (137 blocks, 12.7 s): with WHITE timing noise the HAC sd agrees
+    with the white one and the half-run difference and quadratic stay near their noise; with a known rate RAMP across the
+    run (what nrsc5's per-station wander does) the quadratic recovers the ramp and the half-run difference is half of it,
+    while the white sd grows only by the ramp's leftover curvature (x1.4 here, against a ramp 90x it) -- the case the wire's
+    sd misses.  A short run carries its size and nothing else."""
+    rng = np.random.default_rng(5); N = 137; nb = np.arange(N, dtype=float)
+    def blocks_of(pos): return [(int(k % 16), int(np.floor(p)), float(p - np.floor(p))) for k, p in enumerate(pos)]
+    sd_s = 0.3e-6 * float(FS)                                                 # 0.3 us of block-timing noise, in channel samples
+    base = 1000.0 + nb * BLK * (1 + 50e-9)
+    wh = [rate_sd_candidates(blocks_of(base + rng.normal(0, sd_s, N))) for _ in range(200)]
+    rel = np.median([c["hac16_ppb"] / c["white_ppb"] for c in wh]); hd = np.std([c["half_diff_ppb"] for c in wh]); qd = np.std([c["quad_dr_ppb"] for c in wh])
+    wsd = np.median([c["white_ppb"] for c in wh])
+    assert 0.7 < rel < 1.3, rel                                                # white noise: HAC ~ white
+    assert 2.5 < hd / wsd < 5.5 and 5.0 < qd / wsd < 10.5, (hd / wsd, qd / wsd)   # their white-noise spreads (theory 4.0 and 7.7)
+    T = (N - 1) * BLK / float(FS); dr = 600e-9                               # a 600 ppb rate change across the run
+    t = nb * BLK / float(FS); ramp = (dr / (2 * T)) * t ** 2 * float(FS)      # phase (samples) of a linearly changing rate
+    rp = [rate_sd_candidates(blocks_of(base + ramp + rng.normal(0, sd_s, N))) for _ in range(50)]
+    q = np.median([c["quad_dr_ppb"] for c in rp]); hh = np.median([c["half_diff_ppb"] for c in rp]); w2 = np.median([c["white_ppb"] for c in rp])
+    # a SLOWER block period reads as a NEGATIVE frame rate (block_scatter_us's convention), so a rising period is a falling rate
+    assert abs(q + 600) < 60 and abs(hh + 300) < 50 and 1.0 < w2 / wsd < 1.7, (q, hh, w2, wsd)
+    short = rate_sd_candidates(blocks_of(base[:20] + rng.normal(0, sd_s, 20)))
+    assert short == {"n_run": 20, "run_s": round(float(19 * BLK / float(FS)), 2)}, short
+    print(f"rate-sd candidates OK -- white timing noise: HAC/white {rel:.2f}, half-run and quadratic spreads {hd / wsd:.1f}x and {qd / wsd:.1f}x "
+          f"the white sd (theory 4.0 and 7.7); a 600 ppb rate ramp: quadratic {q:+.0f} ppb, half-run {hh:+.0f} ppb, white sd only "
+          f"{w2:.1f} against {wsd:.1f} ppb; a 20-block run carries only its size", flush=True)
+
+
 def _selftest(raw, fs, fc, seconds=8.0):
     import rtcm1313, wms
+    _rate_cand_selftest()
     # the memory gate's NEED must not grow with the segment: a 130 M-sample X segment (13 s at 10 MS/s, MadHat's) on a host with
     # 6 GB free PASSES the gate, and on one with 1.2 GB free is refused.  A 32 B/sample model refused MadHat six of six (12-18)
     _side = {"segments": [{"start": 0, "end": 130_000_000, "role": "X"}]}; _need = capture_need_gb(_side)
