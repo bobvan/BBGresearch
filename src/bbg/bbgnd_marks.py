@@ -435,6 +435,7 @@ class Desk:
         self.sc = load_config(cfg); self.log_path = log_path
         self.seen = set(); self.last_t = {}; self.lock = threading.Lock()
         self.counts = collections.Counter(); self.last_event = {}; self.last_pub = {}
+        self.shown_B = {}      # per SigClock: the bias the page shows, in whole 0.1 ms (sticky: see summary())
 
     def _hd_by_frequency(self, freq_hz):
         """-> (the one configured HD SigClock at freq_hz, None) or (None, why)."""
@@ -547,8 +548,15 @@ class Desk:
                     # 0.1 ms: at ns a field-labelled theta is a delay to the producer's site and stays on the caster
                     # (docs/reference/site-privacy-and-rounding.md); at 0.1 ms it says what the station's clock is doing
                     # (RF12 15.4 s late, an HD exciter 27 years off) and nothing about where anyone listens.  A string, exact.
+                    # STICKY (Survey's review, 2026-12-20): a near-constant GPS-locked station republished every few minutes would
+                    # FLICKER between two rounded values when it sits near a boundary, and the fraction of refreshes on the upper
+                    # value measures its distance from that boundary to a few ns over a day -- a leak straight to ns.  So the shown
+                    # value changes only when the exact theta has moved MORE than 0.1 ms from it: the display error is at most
+                    # 0.1 ms (the rule's "0.1 ms or coarser") and a straddling station cannot flicker.
                     th = Fraction(pub.get("theta_exact_ns", pub["theta_ns"]))
-                    q = round(th / 100_000)                       # whole 0.1 ms
+                    q = self.shown_B.get(name)
+                    if q is None or abs(th - q * 100_000) > 100_000:
+                        q = round(th / 100_000); self.shown_B[name] = q       # whole 0.1 ms
                     sig[name]["published"]["B_s_0p1ms"] = f"{'-' if q < 0 else ''}{abs(q) // 10_000}.{abs(q) % 10_000:04d}"
                     sig[name]["published"]["period_ns"] = float(pub["period_ns"]) if pub.get("period_ns") is not None else None
                     sig[name]["published"]["label_free"] = bool(pub["flags"] & R.FLAG_LABEL_FREE)
@@ -915,6 +923,17 @@ def _selftest():
     wrong = dict((n, (fr, why)) for n, fr, why in dw.publish_frames(T0 + 52 * MIN5 + 10 ** 9 - 315_964_819 * 10 ** 9))
     assert all(fr is None and "AFTER now" in str(why) for fr, why in wrong.values()), wrong
     assert dw.last_event["hd:facB"]["event"] == "publish_refused" and "producers' scale" in dw.last_event["hd:facB"]["why"]
+    # STICKY BIAS (Survey's review): theta straddling a 0.1 ms boundary, jittering +-30 ns, never flickers; a real 0.25 ms move updates
+    sk = Desk({k: cfgd[k] for k in ("hd:facB",)}); shown = []
+    for k, jit in enumerate((+30, -30, +30, -30, +30)):
+        sk.last_pub["hd:facB"] = dict(pub_like := {"theta_ns": 15_438_150_000 + jit, "theta_exact_ns": Fraction(15_438_150_000 + jit),
+                                                   "flags": 2, "period_ns": TF, "epoch_gps_ns": 1}, )
+        shown.append(sk.summary()["sigclocks"]["hd:facB"]["published"]["B_s_0p1ms"])
+    assert len(set(shown)) == 1, shown
+    sk.last_pub["hd:facB"] = dict(pub_like, theta_ns=15_438_400_000, theta_exact_ns=Fraction(15_438_400_000))
+    moved = sk.summary()["sigclocks"]["hd:facB"]["published"]["B_s_0p1ms"]
+    assert moved == "15.4384" and moved != shown[0], (moved, shown[0])
+    print("sticky bias OK: a station straddling a 0.1 ms boundary shows one value; a 0.25 ms move updates it", flush=True)
     print("one scale OK: a now 3.16e8 s behind the observations (GPS-1980 against TAI-1970) refuses every publication by name", flush=True)
     # --- RATE PRIOR on a one-point segment: a 3.6e-11 ramp observed every 45 min (MadHat's a3:rf12 on 12-18) CONFIRMS and fits
     #     its rate; a 38 ms emission step at the same cadence is still a step; a +300 ns jump once the rate is fitted is a candidate
