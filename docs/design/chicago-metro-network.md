@@ -1,0 +1,163 @@
+# A Chicago metro network of BBG clocks
+
+**Status:** plan (Bob's goal, 2026-12-20; the lead's write-up). Only milestone M1 is in progress. The confidence marks
+are the house ones: [M] measured, [D] derived, [A] assumed, [code] what the code does today.
+
+## The goal
+
+Bob, 2026-12-20: *"a geographically-distributed set of clocks around the Chicago metro, all contributing to metro
+area frequency and time ensembles."* The two ensembles are the GLOSSARY's. A **frequency ensemble** combines rates and
+dilutes an error. A **time-anchor ensemble** combines independent statements of which second it is, by agreement, and
+counts members by provenance. bbgnd's **paper clock** is the frequency ensemble plus an origin. Each clock forms its own
+time-anchor ensemble.
+
+## Where we are (2026-12-20)
+
+| clock | site | GNSS | contributes | consumes |
+|---|---|---|---|---|
+| MadHat | FoB0 | sky view | HD Radio and RF12 labelled marks, the **only** mark producer (8 SigClocks) [M]; ATSC 1.0 field sync (PN511) | |
+| NewHat | FoB1 | sky view | PN511 only; no marks [M] | |
+| TimeHat | FoB0, indoors | none | nothing | SigNetCorrs and NTS; its PHC was stepped by bbgld at 2026-12-20 02:24:39Z; scored about 2026-12-21 02:25Z |
+| LonSky | FiL0 | sky view | London, outside this metro | |
+
+bbgnd's mark intake today [code, `src/bbg/bbgnd_marks.py`]:
+
+- It estimates each SigClock's bias B and rate from **one reference producer**. A second producer is carried by an
+  offset learned against the reference, and only while the reference is unusable. That is **failover, not averaging**.
+- It publishes theta **reference-relative**: theta includes the path from the transmitter to the reference producer's
+  site. That is right for a consumer at the reference's site, which TimeHat is. Any other consumer is off by its path
+  difference.
+- It forms no combination across stations. The paper clock is design.
+
+## What a metro network needs, in the order the pieces block each other
+
+### 1. Geometry in the mark intake [D]
+
+Light covers 1 km in 3.336 µs. So two sites a few kilometres apart differ by microseconds, up to tens of microseconds,
+in their path to one transmitter. A reference-relative theta hands that difference to every consumer that is not at
+the reference's site. It is invisible to the second, which NTS bounds to about 20 ms, and three orders of magnitude
+outside the 20 ns target.
+
+The fix:
+- bbgnd reduces each producer's mark to the **transmitter**, by subtracting that producer's geometric path;
+- it publishes theta in the transmitter frame;
+- each consumer adds its own path.
+
+That needs three things:
+
+- **Producer positions:** surveyed by the producers' own GNSS, held by bbgnd, and never committed.
+- **The consumer's position:** an error of 3 m costs about 10 ns.
+- **Transmitter phase centres:** start from the map position in public records. The exciter-to-antenna delay is
+  lumped along the line of sight, and the network can solve for it from four well-spread observers
+  (`network-observability.md`, Result 2).
+
+After geometry, each producer keeps a path term b of its own (cable, receiver, multipath). It is **static**, and it is
+what the learned offset then estimates (Result 6). A consumer's own b cannot be predicted from the network, because
+multipath does not interpolate (Result 5). It is the building excess that the TimeHat experiment measures.
+
+### 2. Combining producers, and naming a bad one [D]
+
+Once geometry is removed, every producer's B for a station estimates one transmitter-frame quantity. They can then be
+averaged, weighted by their sd, instead of failing over.
+
+Their disagreement is the **only** detector of a producer's constant bias. A lone producer's bias is absorbed into the
+station's B and leaves its residuals clean (Result 5). Two producers detect a fault; three name the producer. So
+**three producers per SigClock** is the least that lets the network defend itself.
+
+### 3. Labelling producers and label-free producers: the cost lever [D; one test pending]
+
+A label is the station's, and it is the same at every site. Once one producer decodes it, the integer of every other
+producer's mark follows, because the label periods are about four orders larger than any between-site path. The
+periods are 246 ms for RF12 and 1.486 s for an HD Radio frame.
+
+So the metro needs **one or two labelling producers per station**. Every other site can contribute label-free marks,
+which carry the full rate (a frequency ensemble needs no label) and the fraction of B. This decides the hardware at
+each site:
+
+- **HD Radio labels fit an RTL-SDR**: a light track at FoB1 decoded them on one RTL at 1.49 MS/s on 2026-12-17 [M,
+  Survey].
+- **RF12's label needs L1-Detail**, which is carried in the first preamble symbol across the whole occupied channel
+  (about 5.8 MHz). That calls for a wideband receiver, an Airspy Mini as on TimeHat.
+- **RF12's MARK might come from one RTL slice** [D]. PN511 kept 12σ in one 2.4 MHz slice of its 5.8 MHz, and sub-bands
+  combined non-coherently at almost no loss (`docs/measurements/2026-09-13-two-dongle-subbands.md`). This has not been
+  tested on the ATSC 3.0 bootstrap. The test is offline: band-limit kept wideband RF12 raw to a tapered 2.4 MHz slice
+  and run the bootstrap detector on it (requested of Survey, 2026-12-20).
+- **Stitching several RTLs** to recover the label is possible in principle: the watermark gives each its rate, tuning
+  offset and time, and the preamble's pilots would absorb a fixed phase per slice. But it would be a receiver nobody
+  here has built. It also needs every slice on one antenna feed, so a site visit is needed either way. Not proposed.
+
+If the slice test passes, most sites are RTL-only nodes, and only the labelling sites need a wideband receiver and
+more RAM (decision 3 below).
+
+### 4. The producer kit [M unless marked]
+
+From FoB0 and FoB1:
+
+- **Timing core:** GNSS with sky view, a PHC (i210 or i226), and the injector.
+- **The watermark must reach every receiver whose marks are published**, because the intake refuses a mark without a
+  wms PASS. At FoB1 it reaches the whip legs only; the attic dipole is not watermarked (the 2026-11-14 registration).
+- **Receivers:** RTLs for HD Radio and PN511. A wideband receiver at the labelling sites, for RF12.
+- **RAM:**
+  - a 6 MS/s capture sequence needs about 1 GB of spool;
+  - a 10 MS/s sequence needs about 1.3 GB;
+  - each streamed arm adds about 0.4 GB (Hardy, `rev-a-requirements-hat.md` H-SW-11);
+  - NewHat has 2 GB.
+- **USB:** 1.6 A on a 5 A supply. Three RTLs and the u-blox draw about 1.0 to 1.1 A [A].
+- **SD:** a write budget of 0.2 MB/s (`sd-write-budget.md`).
+- **The site:** a network path to the caster, power, and a host willing to keep the clock.
+- **Remote limits:** a wedged dongle needs a power cycle, and a VBUS cycle drops every USB device on the host.
+
+### 5. Validation that needs no indoor clock [D]
+
+Every producer has GNSS, so every producer is its own truth. Withhold one producer at a time from the solve, and
+predict its clock from the others' products: `bbgnd_txfilter.py`'s method for PN511. The miss is the network's
+between-site error. It is measured continuously, with no blind and no TICC.
+
+With two producers this can start as soon as geometry lands: withhold NewHat, predict it from MadHat's products, and
+take NewHat's own GNSS as truth. It is the most direct demonstration that distributed sites contribute.
+
+### 6. The paper clock, and a second bbgnd [D]
+
+- **The ensemble rate** combines every station's rate, weighted by stability. It rides on the GPS-locked members (RF12
+  and the GPS-referenced ATSC 1.0 stations), because the free-running HD exciters are four orders less stable.
+- **The ensemble origin** needs labelled marks tied by producers that hold GNSS.
+- **In a metro-wide GNSS loss** the paper clock carries UTC via GPS across the denial boundary; it does not replace GPS
+  (the charter).
+- **A second bbgnd** (the GLOSSARY's "at least two per metro") detects a fault in the first. It counts as a second
+  time-anchor witness only if its products rest on producers the first does not use.
+
+## Milestones
+
+- **M1. NewHat produces HD Radio marks.** It needs a watermarked receiver, by one of two routes:
+  - (a) an HD item on a whip-leg RTL, with no visit, if the whip hears enough stations;
+  - (b) an Airspy Mini in NESDR2's USB place, fed by a Wilkinson after the injection point on a whip leg. That needs a
+    visit, and it brings RF12 too.
+
+  The arm starts only after TimeHat is scored. Until then its marks would reach the live intake and change TimeHat's
+  inputs.
+- **M2. Geometry and producer combination in the intake.** Validated by withholding NewHat.
+- **M3. RF12 at NewHat.** Label-free from an RTL slice if the test passes, otherwise from the Mini.
+- **M4. FoB2 and FoB3.** Four well-spread producers make the phase centres solvable and give three producers per
+  SigClock.
+- **M5. The paper clock, and a second bbgnd.**
+
+## Decisions for Bob
+
+1. **NewHat's route to HD marks:** (a) or (b) in M1.
+2. **One Airspy Mini for NewHat**, after Hardy's remote audibility check of RF12 on the existing receivers.
+3. **Revisit D9** (`rev-a-five-board-build-plan.md`: a 4 GB Pi 5, decided 2026-11-07 when the arms were narrowband RTL
+   work). Hardy proposes 8 GB for any node that produces or consumes ATSC 3.0 or wideband HD marks, keeping 4 GB for
+   RTL-only nodes. The slice test in section 3 decides how many nodes fall in each class.
+4. **FoB2 and FoB3:** their hosts and their hardware. Which sites they are stays in NOTES.
+
+## Privacy
+
+- **Positions:** held by bbgnd only, never committed.
+- **Which site hears which station:** NOTES only. No facility id goes in a commit message or a code comment.
+- **Delays and between-site differences:** in this repo at 0.1 ms or coarser (`docs/reference/site-privacy-and-rounding.md`).
+
+## Related
+
+`network-observability.md` (the observation equation, datum and quorum), `bbgnd-as-an-analysis-center.md` (the clock
+decides), `bbgnd-transmitter-filter.md` (the PN511 network filter), `timehat-cold-start-from-bbgnd-experiment.md`
+(the consumer test and its geometry caveat).
