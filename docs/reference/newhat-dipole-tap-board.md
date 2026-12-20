@@ -110,8 +110,9 @@ finding). So in this order, by the lead and Caleb under the locks:
 
 1. **Card and pins:** 0 `link lost` in dmesg; pins still `2 0 / 2 1` (an unplugged lead does not change the pin state, so
    no re-arm and no new comb epoch); bbgld back to LOCKED; TIM-TM2 one mark per second.
-2. **The existing legs, as a NEW baseline:** NESDR1 (U) and BBG0 (L): watermark proof at their usual tunes and the PPS
-   parity. A change against the pre-visit numbers is expected; record it as the new baseline in the change notice.
+2. **The existing legs, as a NEW baseline:** NESDR1 (U) and BBG0 (L): watermark proof at their usual tunes, and the PPS
+   by the SLOT TEST at 30.048 MHz. ⚠ Not by the PPS parity split the watermark arm reports: the comb dominates it (the
+   lead, 2026-12-20: NESDR1 reads +6.4 dB there with no PPS cable at all, BBG0 +2.1 dB). A change against the pre-visit numbers is expected; record it as the new baseline in the change notice.
    **But compare at each leg's OWN tunes first** (162.55 and 300 MHz for NESDR1): a loss confined to one tune while the
    others hold is a stub notch, to fix, not a baseline to adopt.
 3. **The new line:** the comb proved at 30.048 MHz and at the station tunes (FM, 207 MHz); **the PPS slot test at
@@ -123,5 +124,8 @@ finding). So in this order, by the lead and Caleb under the locks:
    30 MHz with RF12 still decoding; record the choice.
 5. A change notice with the new baselines, and the state doc (`newhat-measurement-host`, `injector-rf-topology`).
 
-Before the visit, take the reference numbers for step 2 (the current NESDR1 and BBG0 proofs and PPS parity), so the
-change can be measured rather than remembered.
+Before the visit, take the reference numbers for step 2, so the change can be measured rather than remembered. The comb
+half is already recorded: since 2026-12-20 04:29Z bbgld's report-only watermark-proof item reads BBG0 every 300 s at
+30.048 MHz and six FM tunes (comb +31.3 dB at 30.048, +17.7 to +27.1 dB at the FM tunes on `comb_grid_db`, 04:32:45Z
+cycle) [M, the lead]; take NESDR1's at 162.55 and 300 MHz, and one PPS slot test on each leg at 30.048 MHz, the week
+before the visit.
