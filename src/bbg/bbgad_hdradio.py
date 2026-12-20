@@ -63,7 +63,8 @@ for p in (HERE, os.path.join(ROOT, "tools"), os.path.join(ROOT, "tools", "hdfold
 # bookkeeping.  The string feeds core_version on the wire, and the desk restarts every track on a change (provenance_change
 # plus a two-observation warm-up), so a bookkeeping bump costs ten minutes of every producer's marks for nothing.  wms.VERSION
 # follows the same rule.  (share1/share2 tonight were bookkeeping bumps made before the rule; left as they are.)
-VERSION = "2026-12-19-tai1"          # the LABEL is now on the PHC's TAI scale (seconds since 1970), not GPS seconds since 1980: every label moves, bump
+VERSION = "2026-12-20-rate-at"       # frame_rate_ppb converted with wms.rate_at across the segment, not the nearest anchor's comb_rate (Caleb)
+# 2026-12-19-tai1: the LABEL is now on the PHC's TAI scale (seconds since 1970), not GPS seconds since 1980: every label moves, bump
 # (2026-12-18-notch1: the comb notch before the stock decode (Bob, 12-18 eve): the set of labelled stations changes)
 GPS_EPOCH_TAI_NS = (315_964_800 + 19) * 10 ** 9   # 1980-01-06T00:00:00 UTC is unix 315,964,800 s, and TAI - UTC was 19 s then: GPS time t is TAI 315,964,819 + t
 ARM_NAME = "hdradio"
@@ -469,6 +470,54 @@ def frame_rate_true_ppb(rate_chan_ppb, r):
     return ((1.0 + rate_chan_ppb * 1e-9) / r - 1.0) * 1e9
 
 
+FALLBACK_RATE_SD_PPB = 60.0     # added in quadrature to a FALLBACK mark's wm_rate_sd_ppb: the nearest anchor's comb_rate missed the rate
+                                # at the mark by -50 to -60 ppb at TimeHat's Q0 (MEASURED 12-20), so its sd must carry that (Survey)
+
+
+def wm_rate_for(rec, seg, q, span=None):
+    """The receiver-vs-PHC rate r to convert a frame rate measured across segment seg: wms's rate_at over span (recorded samples
+    [n_a, n_b), the frame rate's own run when the arm knows it) or else the analysed span [seg start, seg end); falling back to
+    the nearest anchor q's comb_rate where wms has no rate_at, no bridge ('count'), or rate_at raised: every fallback names its
+    why and adds FALLBACK_RATE_SD_PPB (info["sd_add_ppb"]) to the rate sd the caller publishes.  -> (r, info for the record).
+    SPAN (MEASURED 12-20, 82 TimeHat PASS records): the Mini's rate drifts a median -14.9 ppb across the 13 s X-fm, so a partial
+    run differs from the segment mean by 13.8 ppb (1.9 s run), 6.4 (7.4 s), 3.8 (9.7 s), median at the worse end.
+    WHY (Caleb, 2026-12-20, MEASURED on 90 TimeHat captures): the nearest anchor's comb_rate is read from that anchor's first
+    0.35 s, and the Mini's rate drifts through a capture: HD (converted at Q0) read -51 ppb against truth's PHC rate, RF12 (at
+    Q2/Q4) +10/-5; over the segment the fine-time model reads +0.7 and -1.3/+1.2 ppb."""
+    import wms
+    rq = float(q["rate"]["r"]); na, nb = (int(span[0]), int(span[1])) if span else (int(seg["start"]), int(seg["end"]))
+    fb = lambda why: (rq, {"source": "comb_rate", "why": why, "sd_add_ppb": FALLBACK_RATE_SD_PPB, "r_q": rq, "q": q.get("i")})
+    if not hasattr(wms, "rate_at"): return fb("wms has no rate_at")
+    try: ra = wms.rate_at(rec, na, nb)
+    except Exception as e:                                                            # noqa: BLE001
+        return fb(f"rate_at: {type(e).__name__}: {e}")
+    if ra.get("source") == "count": return fb("rate_at: no bridge (count)")
+    return float(ra["r"]), {"source": ra["source"], "span_s": ra.get("span_s"), "span": "run" if span else "segment", "r_q": rq, "q": q.get("i")}
+
+
+def _wm_rate_selftest():
+    """wm_rate_for's three paths FIRE (Survey's review of 7a36cc5): a PASS-shaped record gives the model's rate (source anchor, the
+    quadratic's slope), an X with no bridge falls back with why 'no bridge (count)', and a raising rate_at falls back with ITS why;
+    both fallbacks carry the added sd.  A broad except would otherwise route every mark through the biased fallback silently."""
+    import wms
+    eps = -3.5e-6; fs = 6e6
+    rec = {"rate_hz": fs, "segments": [{"i": 0, "role": "Q", "start": 0, "end": 6_000_000}, {"i": 1, "role": "X-fm", "start": 6_000_000, "end": 12_000_000}],
+           "q": [{"i": 0, "anchor": {"t_mid": 0.5, "p": [0.0, -eps, 1e-6], "t0": 0.0, "t1": 1.0}, "rate": {"r": 1.0 + eps + 50e-9, "sd_ppm": 0.0025},
+                  "pps": {"edge_sample": 3e6}, "second": {"phc_s": 1, "edge_at": 0.0}, "n_edge": 3e6}], "x": []}
+    r, info = wm_rate_for(rec, rec["segments"][0], rec["q"][0])
+    assert info["source"] == "anchor" and "sd_add_ppb" not in info and abs((r - (1.0 + eps)) * 1e9) < 0.01, (r, info)   # NOT comb_rate's +50 ppb
+    r, info = wm_rate_for(rec, rec["segments"][1], rec["q"][0])
+    assert info["source"] == "comb_rate" and info["why"] == "rate_at: no bridge (count)" and info["sd_add_ppb"] == FALLBACK_RATE_SD_PPB, info
+    keep = wms.rate_at
+    def boom(*a, **k): raise RuntimeError("selftest")
+    wms.rate_at = boom
+    try: r, info = wm_rate_for(rec, rec["segments"][0], rec["q"][0])
+    finally: wms.rate_at = keep
+    assert info["source"] == "comb_rate" and info["why"] == "rate_at: RuntimeError: selftest" and r == rec["q"][0]["rate"]["r"], info
+    r, info = wm_rate_for(rec, rec["segments"][0], rec["q"][0], span=(1_000_000, 4_000_000))
+    assert info["span"] == "run" and info["source"] == "anchor", info
+
+
 def verdict_code(rec):
     """rtcm1313's verdict vocabulary from wms's record: PASS, or FAIL:<class> from the first reason (drop/carry/comb/pps/other)."""
     if rec.get("verdict") == "PASS": return "PASS"
@@ -493,7 +542,15 @@ def observation(cap, seg, rec, st_hz, dec, producer, side, notch=None):
     # REMOTE producer it is NOT GPS until bbgld's estimate maps it, so the value is named PHC here and the record says so
     mark_phc_ns = int(whole) * 10 ** 9 + int(round(float(frac) * 1e9)) - int(round(float(bd.get("ns") or 0.0)))
     q = min([q for q in rec["q"] if "second" in q], key=lambda q: abs(q["pps"]["edge_sample"] - n_in))
-    r = float(q["rate"]["r"]); wm_sd_ppb = float(q["rate"]["sd_ppm"]) * 1e3
+    # the rate across the frame rate's OWN run when the decoder says where it is (Survey's run_chan, the longest run's first and last
+    # block start in CHANNEL samples, mapped as n_in is; bugfix/hdradio-rate-sd), else across seg; a fallback adds its sd
+    rc_ = (dec.get("rate_sd_cand") or {}).get("run_chan"); span = None
+    if rc_:
+        na = int(seg["start"]) + int(round(float(chan_to_input(rc_[0], fs))))
+        nb = min(int(seg["end"]), int(seg["start"]) + int(round(float(chan_to_input(rc_[1], fs)))) + 1)
+        span = (na, nb) if nb - na > 1 else None
+    r, r_info = wm_rate_for(rec, seg, q, span=span)
+    wm_sd_ppb = float(np.hypot(float(q["rate"]["sd_ppm"]) * 1e3, r_info.get("sd_add_ppb", 0.0)))
     rc = dec.get("frame_rate_ppb_chan")
     frame_rate_ppb = None if rc is None else frame_rate_true_ppb(rc, r)             # the channel is cut at the NOMINAL rate
     alfn = fr["alfn"]
@@ -517,7 +574,7 @@ def observation(cap, seg, rec, st_hz, dec, producer, side, notch=None):
     local = {"capture_id": side.get("capture_id"), "device": dev, "sigclock": sig, "path": dec["path"], "N": dec.get("N"), "gate": dec.get("gate"),
              "mark_phc_ns": mark_phc_ns, "time_scale": "phc (GPS scale only on a LOCKED producer)",
              "hd_level_db": dec.get("hd_level_db"), "blk_scatter_us": dec.get("blk_scatter_us"), "frame_rate_ppb_chan": rc,
-             "frame_rate_ppb": frame_rate_ppb, "wm_r": r, "band_delay": bd, "systematic_provenance": sys_prov, "mark_input_sample": n_in, "q_used": q.get("i"),
+             "frame_rate_ppb": frame_rate_ppb, "wm_r": r, "wm_r_info": r_info, "band_delay": bd, "systematic_provenance": sys_prov, "mark_input_sample": n_in, "q_used": q.get("i"),
              "fine_time_source": (wms.fine_time_source(rec, n_in) if hasattr(wms, "fine_time_source") else "count"),   # which path timed it (wms 12-18)
              "n_frames": dec.get("n_frames"), "blocks": dec.get("blocks"), "sis": dec["sis"], "alfn": alfn, "alfn_source": fr.get("alfn_source"),
              "n_pids_ok": dec.get("n_pids_ok"), "n_pids": dec.get("n_pids"), "core_version": CORE_VERSION,
@@ -903,6 +960,7 @@ def _selftest(raw, fs, fc, seconds=8.0):
     _R.sigcorr2_encode("hd:x", 106_600_000, 3, 1, 15e9, 0.0, 100.0, 0.0, 0.0, 1, 2, "FoB0", float(TF * 10 ** 9), 0.0, 0, 0, 2)
     assert (GPS_EPOCH_TAI_NS - 315_964_800 * 10 ** 9) == 19 * 10 ** 9
     ran.append("label scale")
+    _wm_rate_selftest(); ran.append("wm rate paths")
     if not raw or not os.path.exists(raw):
         print("SKIPPED: end-to-end (needs --raw, an sc16 FM-band capture, with --fs and --fc)", flush=True)
         print(f"bbgad_hdradio selftest OK -- ran: {', '.join(ran)}; SKIPPED: end-to-end (needs --raw)", flush=True); return

@@ -29,7 +29,8 @@ for x, g in zip(rec["x"], [s for s in side["segments"] if not (s.get("role") or 
     if not x.get("comb_at_x"): print("X", x["i"], "no comb_at_x"); continue
     a, b = g["start"] + st, g["end"]; o = x["offset_samples"]
     prev = [q for q in qf if q["t1"] <= (a + o) / fs][-1]; nxt = [q for q in qf if q["t0"] >= (b + o) / fs][0]
-    H, _ = wms.hermite(prev, nxt); s_ = wms.fine_series(src, a, b, o, fs, x["comb_at_x"]["family_off_hz"])
+    r_x = 0.5 * (prev.get("fold_r", 1.0) + nxt.get("fold_r", 1.0))           # the rate-aware fold (wms 2026-12-20-rate-fold)
+    H, _ = wms.hermite(prev, nxt); s_ = wms.fine_series(src, a, b, o, fs, x["comb_at_x"]["family_off_hz"], r=r_x)
     t = s_[:, 0] / fs; d = (s_[:, 1] - np.array([H(tt) for tt in t]) + wms.CELL / 2) % wms.CELL - wms.CELL / 2
     dm = np.angle(np.mean(np.exp(2j * np.pi * d / wms.CELL))) * wms.CELL / (2 * np.pi); d = dm + ((d - dm + wms.CELL / 2) % wms.CELL - wms.CELL / 2); d *= 1e9
     tt = t - t[0]; ok = s_[:, 2] >= 0.5
