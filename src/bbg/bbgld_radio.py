@@ -389,6 +389,11 @@ class Worker:
         cid = c["id"]; rate = float(c.get("rate_hz", 2.048e6)); d = int(c.get("direct", 0)); settle_s = float(c.get("settle_s", 0.3))
         tunes = c["tunes"]; gain = c.get("gain_db", 29.7)
         sess = {"session_id": f"{self.device}-{int(time.time()*1000)}", "rate_hz": rate, "t_start": time.time()}
+        unnamed = [i for i, t in enumerate(tunes) if not (t.get("role") or t.get("label"))]
+        if unnamed:     # wms classes a segment by role.upper().startswith("Q"): an unnamed one would SILENTLY become an X (Caleb)
+            emit(ev="capture_seq", id=cid, ok=False, segments=[], session=sess,
+                 rep={"err": f"refused before capture: one-stream tunes {unnamed} carry neither role nor label (wms classes Q/X by role)"})
+            return
         try:
             if self.fake: raise RuntimeError("capture_stream has no fake mode; the selftest drives rtl_stream_record")
             import airspy_stream as AS
@@ -469,6 +474,8 @@ def rtl_stream_record(raw, segs, rep, tunes, rate, direct, ptp):
     shows in test 2 (count against the PHC) and in the comb (wms tests 3-4)."""
     import uuid
     import airspy_stream as AS
+    if any(not (t.get("role") or t.get("label")) for t in tunes):
+        raise ValueError("one-stream tunes must each carry a role or a label (wms classes Q/X by role)")
     count = len(raw) // 2
     S = []
     for i, ((fc, start, n, call, g), x, t) in enumerate(zip(segs, rep["segx"], tunes)):
@@ -806,6 +813,12 @@ def _selftest():
     w = Worker("rtl-T", "T", "/nonexistent"); w.capture_stream = lambda c: routed.append(c["id"])
     w.capture_seq({"id": "one:1", "stream": "one", "tunes": tunes})
     assert routed == ["one:1"], routed
+    evs2 = []; g["emit"] = lambda **ev: evs2.append(ev)                    # an unnamed tune: refused BEFORE any device or PHC
+    try:
+        Worker("rtl-T", "T", "/nonexistent").capture_stream({"id": "one:2", "tunes": [{"label": "Q0", "fc_hz": 30.048e6}, {"fc_hz": 101.5e6}]})
+    finally:
+        g["emit"] = saved_emit
+    assert evs2 and not evs2[-1]["ok"] and "neither role nor label" in evs2[-1]["rep"]["err"] and "[1]" in evs2[-1]["rep"]["err"], evs2
     import tempfile as _tf
     with _tf.TemporaryDirectory() as td:
         os.makedirs(os.path.join(td, "20261220"))
